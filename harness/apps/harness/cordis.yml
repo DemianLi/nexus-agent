@@ -159,6 +159,12 @@
 - id: present
   name: '@nexus/plugin-present'
 
+# **畫圖**（#3302）：一顆 `diagram` 工具，模型只給類型、標題與資料，排版由程式確定性產生。SVG 放在工具結果的 `artifact`
+# （不送模型、跟結果落盤），經 wire 的 `ToolEntry.figure` 直接顯示在那則回答裡，不必呼叫 `present`。代價是多一顆面向模型的工具
+# （schema 約 330 B，計入 `context-budget.test.ts` 的上限）；關掉它（`disabled: true`）工具就不在，已經畫出的圖照樣顯示。
+- id: diagram
+  name: '@nexus/plugin-diagram'
+
 # **例外五：提問與提交紀錄**（#669）。這兩顆以前由 `createCliAgent` 在程式碼裡掛，patch 指不到、`--dump-config` 印不出來；
 # 部署方想在多人共用的主機上關掉 `ask_user_question`，寫 `- id: ask-user` ＋ `disabled: true` 只會得到一行「找不到 id」。
 # 搬進清單之後它們跟其他列一樣：看得見、關得掉。

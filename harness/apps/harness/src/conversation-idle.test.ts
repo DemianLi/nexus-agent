@@ -19,7 +19,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
 import { ConversationControl } from './conversation-control.js';
-import { PluginFailureOutbox } from './front-plugin-failures.js';
 import { foldTurn, loopbackRequest, silentIo } from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import {
@@ -591,44 +590,5 @@ describe('前台搜尋前的排空（#2689）', () => {
     expect((await flush(p)).status).toBe(204);
     expect((await flush(p, 'other')).status).toBe(404);
     expect(p.r.created).toEqual(['t1']);
-  });
-});
-
-describe('plugin-failures 內部路由', () => {
-  const url = (threadId = 't1') => `${BASE}/internal/threads/${threadId}/plugin-failures`;
-
-  it('GET 接留著的、POST 回條放掉它；回條讀不懂是 400；別條 thread 與沒接上都是 404', async () => {
-    const outbox = new PluginFailureOutbox({ warn: () => undefined });
-    outbox.noteSelfDisabled({ id: 'row-a', module: 'm' });
-    const p = await conversation({
-      pluginFailures: {
-        stream: () => outbox.stream(),
-        ackBody: (body) => outbox.ackBody(body),
-      },
-    });
-    const stream = await p.r.handler.handle(loopbackRequest(url()));
-    expect(stream.status).toBe(200);
-    expect(stream.headers.get('content-type')).toBe('text/event-stream');
-    const reader = stream.body!.getReader();
-    const first = new TextDecoder().decode((await reader.read()).value);
-    expect(first).toContain('"kind":"self-disabled"');
-    await reader.cancel();
-
-    const post = (body: string) =>
-      p.r.handler.handle(loopbackRequest(url(), { method: 'POST', body }));
-    expect((await post('{"boot":"x"')).status).toBe(400);
-    expect((await post('{"boot":"x"}')).status).toBe(400);
-    expect((await post(JSON.stringify({ boot: outbox.boot, seq: 1 }))).status).toBe(204);
-    const again = await p.r.handler.handle(loopbackRequest(url()));
-    await again.body?.cancel();
-    await expect(outbox.flush()).resolves.toBeUndefined();
-    expect(
-      (await p.r.handler.handle(loopbackRequest(url('別條'), { method: 'POST', body: '{}' })))
-        .status,
-    ).toBe(404);
-    expect((await p.r.handler.handle(loopbackRequest(url(), { method: 'PUT' }))).status).toBe(405);
-
-    const bare = await conversation({});
-    expect((await bare.r.handler.handle(loopbackRequest(url()))).status).toBe(404);
   });
 });

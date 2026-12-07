@@ -725,14 +725,6 @@ export interface WireHandlerOptions {
    */
   readonly turnFailures?: () => Response;
   /**
-   * 對話行程答前台的 `plugin-failures`（{@link internalThreadPath}）：`GET` 是一條 SSE，這個行程發現的「掛不上的列」與
-   * 「插件自己停用」推給前台；`POST` 是前台的回條，本文讀不懂回 `false`。`front-plugin-failures.ts`。
-   */
-  readonly pluginFailures?: {
-    readonly stream: () => Response;
-    readonly ackBody: (body: unknown) => boolean;
-  };
-  /**
    * 這台 handler 手上沒有 thread、工作在別的行程裡跑（per-thread 的前台）：
    * 封存問「還有什麼在跑」、帶 `stopActivity` 時請它停，都問這一組，不看本地的記憶體。對話行程那一側答的是 {@link internalThreadPath}。
    */
@@ -1041,7 +1033,6 @@ function historyQueryOf(search: URLSearchParams): ThreadHistoryQuery | Response 
  * 對話行程給前台的內部路由：`activity` 用 GET 問還有什麼在跑，`stop` 用 POST 請它停，
  * `plugins` 用 GET 問這條 thread 綁著哪幾列（{@link WireHandlerOptions.liveBindings}），
  * `turn-failures` 用 GET 接這個行程的回合失敗（{@link WireHandlerOptions.turnFailures}），
- * `plugin-failures` 用 GET 接這個行程發現的掛不上的列、用 POST 回條（{@link WireHandlerOptions.pluginFailures}），
  * `fork-seed` 用 POST 交出分叉子 thread 的 seed，`fork-adopt` 用 POST 照 seed 建子 thread（`forkSeedRoute`／`forkAdoptRoute`），
  * `flush` 用 POST 請它把還沒落盤的事件寫出去（見 `flushRoute`）。
  */
@@ -1052,7 +1043,6 @@ export function internalThreadPath(
     | 'stop'
     | 'plugins'
     | 'turn-failures'
-    | 'plugin-failures'
     | 'fork-seed'
     | 'fork-adopt'
     | 'flush'
@@ -5152,7 +5142,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   ): Response | Promise<Response> | undefined {
     if (options.boundThread === undefined || principal.kind !== 'owner') return undefined;
     const match =
-      /^\/internal\/threads\/([^/]+)\/(activity|stop|plugins|turn-failures|plugin-failures|fork-seed|fork-adopt|flush|release)$/u.exec(
+      /^\/internal\/threads\/([^/]+)\/(activity|stop|plugins|turn-failures|fork-seed|fork-adopt|flush|release)$/u.exec(
         pathname,
       );
     if (match === null) return undefined;
@@ -5166,21 +5156,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     if (match[2] === 'turn-failures' && request.method === 'GET') {
       return options.turnFailures?.() ?? new Response('not found', { status: 404 });
-    }
-    if (match[2] === 'plugin-failures') {
-      const link = options.pluginFailures;
-      if (link === undefined) return new Response('not found', { status: 404 });
-      if (request.method === 'GET') return link.stream();
-      if (request.method === 'POST') {
-        return request.json().then(
-          (body: unknown) =>
-            link.ackBody(body)
-              ? new Response(null, { status: 204 })
-              : new Response('bad ack', { status: 400 }),
-          () => new Response('bad ack', { status: 400 }),
-        );
-      }
-      return new Response('method not allowed', { status: 405 });
     }
     if (match[2] === 'stop' && request.method === 'POST') {
       stopActivityOf(threadId);

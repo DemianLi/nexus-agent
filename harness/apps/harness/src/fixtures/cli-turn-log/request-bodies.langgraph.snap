@@ -18,15 +18,12 @@
                   "type": "object",
                   "properties": {
                     "id": {
-                      "type": "string",
-                      "description": "Answer key."
+                      "type": "string"
                     },
                     "question": {
-                      "type": "string",
-                      "description": "The specific question."
+                      "type": "string"
                     },
                     "header": {
-                      "description": "Short title.",
                       "type": "string"
                     },
                     "options": {
@@ -36,11 +33,9 @@
                         "type": "object",
                         "properties": {
                           "label": {
-                            "type": "string",
-                            "description": "Short label shown to the user."
+                            "type": "string"
                           },
                           "description": {
-                            "description": "One-line trade-off.",
                             "type": "string"
                           }
                         },
@@ -50,7 +45,7 @@
                       }
                     },
                     "multi_select": {
-                      "description": "Allow several choices. Default false.",
+                      "description": "Allow several choices.",
                       "type": "boolean"
                     }
                   },
@@ -86,6 +81,42 @@
             },
             "required": [
               "objective"
+            ]
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "diagram",
+          "description": "Draw a diagram shown in your reply.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "flow",
+                  "tree",
+                  "bar",
+                  "line",
+                  "pie",
+                  "timeline",
+                  "sequence",
+                  "gantt"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "data": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "data"
             ]
           }
         }
@@ -627,15 +658,12 @@
                   "type": "object",
                   "properties": {
                     "id": {
-                      "type": "string",
-                      "description": "Answer key."
+                      "type": "string"
                     },
                     "question": {
-                      "type": "string",
-                      "description": "The specific question."
+                      "type": "string"
                     },
                     "header": {
-                      "description": "Short title.",
                       "type": "string"
                     },
                     "options": {
@@ -645,11 +673,9 @@
                         "type": "object",
                         "properties": {
                           "label": {
-                            "type": "string",
-                            "description": "Short label shown to the user."
+                            "type": "string"
                           },
                           "description": {
-                            "description": "One-line trade-off.",
                             "type": "string"
                           }
                         },
@@ -659,7 +685,7 @@
                       }
                     },
                     "multi_select": {
-                      "description": "Allow several choices. Default false.",
+                      "description": "Allow several choices.",
                       "type": "boolean"
                     }
                   },
@@ -695,6 +721,42 @@
             },
             "required": [
               "objective"
+            ]
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "diagram",
+          "description": "Draw a diagram shown in your reply.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "flow",
+                  "tree",
+                  "bar",
+                  "line",
+                  "pie",
+                  "timeline",
+                  "sequence",
+                  "gantt"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "data": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "data"
             ]
           }
         }

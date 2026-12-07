@@ -246,32 +246,6 @@ describe('寫的一側：投影與雜湊', () => {
     expect(first.build).toEqual(build);
   });
 
-  it('readOnlyKey（對話行程）：鍵檔不在就不建，等到上限後只少雜湊那一格；鍵檔後來由前台建好就用它', async () => {
-    const home = join(privateDir('nexus-hdr-home-'), 'home');
-    const env = { [HARNESS_HOME_ENV]: home };
-    const base = { entries, env, build: { commit: null, dirty: null }, cwd: process.cwd() };
-    const warnings: string[] = [];
-    const missing = await resolveSessionHeaderMetadata({
-      ...base,
-      warn: (message) => warnings.push(message),
-      readOnlyKey: true,
-      keyWaitMs: 120,
-    });
-    expect('configHash' in missing).toBe(false);
-    expect(warnings.join('\n')).toContain('建檔由前台做');
-    expect(existsSync(join(home, CONFIG_HASH_KEY_FILE))).toBe(false);
-
-    const pending = resolveSessionHeaderMetadata({
-      ...base,
-      warn: () => undefined,
-      readOnlyKey: true,
-      keyWaitMs: 5000,
-    });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const created = await resolveSessionHeaderMetadata({ ...base, warn: () => undefined });
-    expect((await pending).configHash).toBe(created.configHash);
-  });
-
   it('鍵檔權限過寬：講一聲、只少雜湊那一格，不擋', async () => {
     const home = privateDir('nexus-hdr-home-');
     const keyFile = join(home, CONFIG_HASH_KEY_FILE);

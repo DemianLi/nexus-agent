@@ -253,6 +253,37 @@ export interface AiEntry {
   readonly mismatch?: { readonly expected: ReplyDigest; readonly actual: ReplyDigest };
 }
 
+/** 畫圖工具的名字。圖只認這個工具的結果；插件那一側有同名常數，`diagram-tool.test.ts` 核對兩邊一致。 */
+export const DIAGRAM_TOOL_NAME = 'diagram';
+
+/** 一張圖的 SVG 位元組上限：超過就不送，改帶 {@link ToolFigure.withheld}。工具那一側有自己的同值上限，兩邊各守各的。 */
+export const FIGURE_MAX_BYTES = 262_144;
+
+/** 工具畫出來的一張圖。`svg` 與 `withheld` 恰有一個。 */
+export interface ToolFigure {
+  readonly type: string;
+  readonly title: string;
+  readonly svg?: string;
+  readonly withheld?: string;
+}
+
+/**
+ * 認線上來的 `figure`：形狀不對、`svg` 與 `withheld` 不是恰有一個、或 `svg` 超過上限都當沒有。
+ * 資料是別的行程給的，進畫面前走這一關。
+ */
+export function parseToolFigure(value: unknown): ToolFigure | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { type, title, svg, withheld } = value as Record<string, unknown>;
+  if (typeof type !== 'string' || typeof title !== 'string') return undefined;
+  if (typeof svg === 'string' && withheld === undefined) {
+    return new TextEncoder().encode(svg).length > FIGURE_MAX_BYTES
+      ? undefined
+      : { type, title, svg };
+  }
+  if (typeof withheld === 'string' && svg === undefined) return { type, title, withheld };
+  return undefined;
+}
+
 export interface ToolEntry {
   readonly kind: 'tool';
   readonly id: string;
@@ -314,6 +345,12 @@ export interface ToolEntry {
    * 格式 16 以前的日誌接回來沒有這一格。
    */
   readonly meta?: unknown;
+  /**
+   * 這次呼叫畫出的圖（#3302）：畫圖工具把 SVG 放在結果的 `artifact`（不送模型），由 harness 抽成這一格，畫面直接把它顯示在那則回答裡。
+   * 即時與重新整理走同一條抽取規則（harness 的 `tool-result-text.ts`）。只有成功的有；超過 {@link FIGURE_MAX_BYTES} 的不帶 `svg`、
+   * 改帶 `withheld`（為什麼不顯示的一句話）。
+   */
+  readonly figure?: ToolFigure;
   /**
    * 這一顆委派呼叫派出的子代理是哪一份會話（[#1023](https://github.com/DemianLi/nexus-agent/issues/1023)）：`id` 是子會話
    * 日誌的 id，拿它去找那個子代理的軌跡與用量。前景與背景都有，來源是 root 日誌的 `subagent/catalog`（見 `subagent-catalog.ts`）。
@@ -2104,6 +2141,8 @@ interface ToolData {
   readonly failed?: boolean;
   /** `tool-finished` 專用：給專屬卡的結構化結果（#617），見 {@link ToolEntry.meta}。 */
   readonly meta?: unknown;
+  /** `tool-finished` 專用：畫圖工具畫出的圖（#3302），見 {@link ToolEntry.figure}。 */
+  readonly figure?: unknown;
   /**
    * 失敗的錯誤碼（#667），見 {@link ToolEntry.errorCode}。`tool-finished` 由 pump 在失敗那一支放，
    * `tool-error` 是協定 `ToolErrorData` 本來就有的 `code`。
@@ -2245,6 +2284,7 @@ function reduceTool(
             errorCode: undefined,
             text: undefined,
             meta: undefined,
+            figure: undefined,
             ...(rest.startedAt === undefined ? timeField('startedAt', time) : {}),
           };
         }),
@@ -2277,6 +2317,7 @@ function reduceTool(
           text: data.message,
           // 同 `text`：照這一顆換掉。pump 的更正幀只差 meta 時也會來（#617）。
           meta: failed ? undefined : data.meta,
+          figure: failed ? undefined : parseToolFigure(data.figure),
           ...(failed ? { error: data.message ?? '未指名的錯誤' } : {}),
           ...(failed && data.code !== undefined ? { errorCode: data.code } : {}),
           ...timeField('settledAt', time),
