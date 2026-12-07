@@ -517,7 +517,7 @@ vendor 的 SG 元件不受外觀護欄檢查（vendor README「護欄放行」�
 - 欄位：帳號（`autocomplete="username"`）、密碼（`current-password`）。Tab 順序就是畫面順序：帳號 → 密碼 → 送出。掛上時焦點在帳號欄，Enter 在任一欄都送出。
 - 欄位與按鈕的觸控高度 44px，`lg` 以上回到 36px（§9），用既有的 `h-11 lg:h-9`，不加 token。
 - 成功換頁用 `location.replace`（`./`），按上一頁回不到表單。
-- **「改用重設符記登入」暫時不顯示**，也沒有別的入口連到它：現在沒有地方能發符記（命令列沒有入口，要等 [#3752](https://github.com/DemianLi/nexus-agent/issues/3752) 的 API 與 [#3754](https://github.com/DemianLi/nexus-agent/issues/3754) 的管理頁）。serve 那一側的符記登入與強制改密碼照舊保留；能發符記的那張卡合併時，在那張卡裡把畫面這一半打開。
+- **「改用重設符記登入」暫時不顯示**，也沒有別的入口連到它：發符記的端點有了（[#3752](https://github.com/DemianLi/nexus-agent/issues/3752)，`POST /auth/accounts/<id>/reset-token`），但還沒有發符記的畫面（[#3754](https://github.com/DemianLi/nexus-agent/issues/3754) 的管理頁）。serve 那一側的符記登入與強制改密碼照舊保留；帳號管理頁那張卡合併時，在那張卡裡把畫面這一半打開。
 - 對話中途失效被導回來的，標題下多一句「登入已失效，請重新登入。登入後回到原本的對話。」（一般進來的沒有）。
 
 **失敗訊息**放在常駐的 `role="alert"` 容器裡（先掛空的、再填字；每次送出先清空，同一句才會再被唸一次）：
