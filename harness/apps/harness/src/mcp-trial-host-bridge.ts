@@ -2,8 +2,8 @@
  * per-thread 的前台與對話行程，啟動時的試組用的宿主門面。
  *
  * 試組只驗設定與組裝，不需要連線。沒有這個門面時，試組走連線池、在這個行程裡自己起 MCP server（`per-thread.integration.test.ts`〈per-thread：MCP 經宿主連〉的行程樹斷言抓得到）。
- * 對話行程的真門面在試組時還沒接上宿主，經它 `open` 會等到時限才回 `host_unavailable`；前台試組時還沒連宿主。有了這個門面，`mcp/client` 的 `open` 當場回一份空清單，列的設定照樣經 `MCP_HOST_ROW_SERVICE` 驗過；其他服務一律當宿主不在。
- * 真正的連線在前台開始聽之後（`per-thread-mcp-report.ts`，報連不上的 server）與 thread 組裝時才向真的宿主 `open`。
+ * 對話行程的真門面在試組時還沒接上宿主，經它 `open` 會等到時限才回 `host_unavailable`；前台沒有宿主。有了這個門面，`mcp/client` 的 `open` 當場回一份空清單，列的設定照樣經 `MCP_HOST_ROW_SERVICE` 驗過；其他服務一律當宿主不在。
+ * 真正的連線在 thread 組裝時才向真的宿主 `open`。
  *
  * @module
  */
