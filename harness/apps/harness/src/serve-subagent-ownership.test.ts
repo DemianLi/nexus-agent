@@ -278,22 +278,17 @@ describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
     expect(await client.runCancel('alpha')).toMatchObject({ type: 'success' });
   });
 
-  it('run.cancel 的冷讀拋錯（header 壞了）：照常受理，但記一行 warn，不是默默放行', async () => {
+  it('run.cancel 的冷讀拋錯（header 壞了）：帳號的閘門讀不出擁有者，照拒，不放行', async () => {
     const subagent = await dispatchRealSubagent();
     await serve?.close();
     serve = undefined;
     // 找不到 root 那一份就拋錯：前提（它在）照樣成立才寫壞。
     await rewriteSessionHeader(subagent.directory, 'alpha', () => '{壞掉');
 
-    const lines: string[] = [];
-    const second = await start(subagent.root, PLAIN_TURNS, undefined, (line) => lines.push(line));
+    const second = await start(subagent.root, PLAIN_TURNS);
     const client = await serveClient(second.running);
 
-    expect(await client.runCancel('alpha')).toMatchObject({
-      type: 'success',
-      result: { accepted: true },
-    });
-    expect(lines.some((line) => line.includes('run.cancel 查不了 "alpha"'))).toBe(true);
+    expect(await client.runCancel('alpha')).toMatchObject({ type: 'error' });
   });
 
   it('子代理自己那條路（subagent.history）不受影響：照樣讀得到', async () => {
