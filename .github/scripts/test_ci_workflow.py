@@ -868,6 +868,27 @@ class SandboxSpawner(unittest.TestCase):
         )
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 
+    def test_runs_startup_config_errors_under_per_thread(self) -> None:
+        """設定錯在 per-thread 下也要起不來（#3851）：env 沒設時照 single 跑、照樣綠，所以 env 要釘；`-t` 對到的支數也釘，改名後不會靜靜變少。"""
+        step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑設定錯起不來')
+        self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+        match = re.fullmatch(
+            r"pnpm --filter @nexus/harness --fail-if-no-match exec vitest run ((?:src/\S+ )+)-t '([^']+)' --testTimeout=60000",
+            step['run'],
+        )
+        self.assertIsNotNone(match, step['run'])
+        files = match.group(1).split()
+        pattern = re.compile(match.group(2))
+        counts = {}
+        for file in files:
+            source = (ROOT / 'harness/apps/harness' / f'{file}.test.ts').read_text(encoding='utf-8')
+            titles = re.findall(r"^\s*(?:it|describe)(?:\.skipIf\([^)]*\))?\('([^']*)'", source, re.MULTILINE)
+            counts[file] = len([title for title in titles if pattern.search(title)])
+        self.assertEqual(
+            counts,
+            {'src/embed/serve-login': 6, 'src/serve-ops-endpoints': 1, 'src/serve-plugin-journal': 1},
+        )
+
     def test_per_thread_thread_search_filter_matches_one_test(self) -> None:
         """`-t` 篩不到任何一支時 vitest 4 回 exit 0（全部 skipped），測試改名後這一步會靜靜變綠：名字要恰好對到一支 it。"""
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑內容搜尋')
