@@ -23,12 +23,13 @@ import {
 import type { SessionStore, StoredSessionHeader } from '@nexus/core';
 
 import {
+  accessOfHeader,
   isListedThread,
   sortThreadSummaries,
   summarizeStoredThread,
   tooLargeSummary,
 } from './session-list.js';
-import type { StoredThreadList, StoredThreadSummary } from './session-list.js';
+import type { StoredThreadAccess, StoredThreadList, StoredThreadSummary } from './session-list.js';
 import { assertThreadTitleLimits } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
 
@@ -68,6 +69,7 @@ interface Entry {
   /** 讀這一列時那一份的 revision；重讀 touch 過的那條時拿不到，留空，下一次重掃一定重讀。 */
   readonly revision: string | undefined;
   readonly row: Row;
+  readonly access: StoredThreadAccess;
 }
 
 /**
@@ -120,7 +122,12 @@ export function createThreadIndex(store: SessionStore, options: ThreadIndexOptio
     } catch (error: unknown) {
       const row = rowAfterOpenFailure(error);
       if (row === 'gone') entries.delete(id);
-      else entries.set(id, { revision: undefined, row });
+      else
+        entries.set(id, {
+          revision: undefined,
+          row,
+          access: entries.get(id)?.access ?? { profile: 'full' },
+        });
       return;
     }
     if (!isListedThread(header, options.cwd)) {
@@ -145,9 +152,13 @@ export function createThreadIndex(store: SessionStore, options: ThreadIndexOptio
       entries.delete(header.id);
     } else if (row === 'too-large') {
       const kept = entries.get(header.id)?.row;
-      entries.set(header.id, { revision: undefined, row: kept ?? tooLargeSummary(header) });
+      entries.set(header.id, {
+        revision: undefined,
+        row: kept ?? tooLargeSummary(header),
+        access: accessOfHeader(header),
+      });
     } else {
-      entries.set(header.id, { revision, row });
+      entries.set(header.id, { revision, row, access: accessOfHeader(header) });
     }
   }
 
@@ -206,13 +217,18 @@ export function createThreadIndex(store: SessionStore, options: ThreadIndexOptio
       revalidate();
       await drainDirty(signal);
       const items: StoredThreadSummary[] = [];
+      const access = new Map<string, StoredThreadAccess>();
       let unreadable = headerUnreadable;
-      for (const { row } of entries.values()) {
-        if (row === 'unreadable') unreadable += 1;
-        else items.push(row);
+      for (const { row, access: rowAccess } of entries.values()) {
+        if (row === 'unreadable') {
+          unreadable += 1;
+        } else {
+          items.push(row);
+          access.set(row.threadId, rowAccess);
+        }
       }
       sortThreadSummaries(items);
-      return { items, unreadable };
+      return { items, unreadable, access };
     },
     touch(threadId) {
       // 還沒開始建：建置本身會讀到現在的磁碟，不用記（對話行程永遠不建，標記也就不會一直長）。

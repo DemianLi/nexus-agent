@@ -159,10 +159,8 @@ describe('嵌入版 thread 誰開就歸誰（#2370）', () => {
     // 另一次登入的同一個人打得開。
     const aliceAgain = await embedLogin(first, where, 'crm', 'alice', 's-alice-2');
     expect(await aliceAgain.client.threadHistory('e1')).toMatchObject({ kind: 'ok' });
-    // 擁有者打得開任何一條。
-    expect(await (await hostClients(first)).full.threadHistory('e1')).toMatchObject({
-      kind: 'ok',
-    });
+    // 帳號（獨立頁面登入）打不開嵌入身分開的：開發者管理員也一樣（#3755）。
+    await expectNotOwned((await hostClients(first)).full, 'e1');
 
     const again = await start(where);
     await expectNotOwned((await embedLogin(again, where, 'crm', 'bob', 's-bob')).client, 'e1');

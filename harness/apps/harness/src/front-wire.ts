@@ -429,7 +429,12 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
    * 來源開不起來（名額滿）時回那一份，排在參數與切點的檢查之前；分不出去的、子 thread 建不起來的，原樣回對話行程的那一份；`fork-adopt` 回的不是 2xx（例如本文超過上限的 413）時回 `unknown_error`，
    * 已經開好的子行程照閒置時間收。
    */
-  async function forkAcross(request: Request, route: Route, id: number): Promise<Response> {
+  async function forkAcross(
+    request: Request,
+    route: Route,
+    id: number,
+    principal: WirePrincipal,
+  ): Promise<Response> {
     const body = await request.text();
     const unreachable = (threadId: string): Response =>
       json(errorResponse(id, 'unknown_error', `thread "${threadId}" 的對話行程連不上，請重試。`));
@@ -450,7 +455,11 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       childId,
       child,
       'fork-adopt',
-      JSON.stringify({ id, fork: result.fork }),
+      JSON.stringify({
+        id,
+        fork: result.fork,
+        ...(principal.kind === 'account' && { accountId: principal.accountId }),
+      }),
       request.signal,
     );
     if (adopted === undefined) return unreachable(childId);
@@ -575,6 +584,11 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         if (refusal !== undefined) return refusal;
         if (!EMBED_ROUTE_KINDS.has(route.kind)) return new Response('not found', { status: 404 });
       }
+      // 帳號：那條 thread 要是這個帳號的。在 `ensure` 之前擋，不為一條會被拒的 thread 起對話行程；對話行程收到之後照樣再核一次。
+      if (principal.kind === 'account') {
+        const notYours = await local.accountRefusal(pathname, principal);
+        if (notYours !== undefined) return notYours;
+      }
       // `@` 的會話候選是冷讀整個會話根，為一份清單起一個行程是反的；嵌入路由打不到它（`EMBED_ROUTE_KINDS`）。
       if (route.kind === 'session-references') return local.handle(request);
       if (route.kind === 'command') {
@@ -598,7 +612,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
             : null;
         if (forkId !== null) {
           if (admissionStopped) return serverClosing(forkId);
-          return forkAcross(request, route, forkId);
+          return forkAcross(request, route, forkId, principal);
         }
         if (admissionStopped) {
           if (route.method === SUBAGENT_SEND_METHOD) {

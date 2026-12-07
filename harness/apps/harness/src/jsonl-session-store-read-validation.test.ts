@@ -185,15 +185,26 @@ describe('header', () => {
     expect(await lengths(directory)).toEqual([1, 1]);
   });
 
+  it('帳號開的：只有 owner、沒有 embedOrigin 與 profile，讀得出（#3755）', async () => {
+    const directory = await written([usage], { owner: { userId: 'acct-1' } });
+    expect(await lengths(directory)).toEqual([1, 1]);
+  });
+
   it.each([
     ['createdAt 是 -1', { createdAt: -1 }, 'createdAt'],
     ['cwd 是相對路徑', { cwd: 'relative/dir' }, 'cwd'],
     ['多一個沒人寫過的鍵 foo', { foo: 1 }, 'foo'],
     ['profile 不是 embed（#2367 只寫 embed）', { profile: 'full' }, 'profile'],
     [
-      'owner 沒有 embedOrigin（#2370）',
+      'profile: embed 的 owner 沒有 embedOrigin（#2370）',
       { profile: 'embed', owner: { userId: 'u' } },
-      'embedOrigin',
+      'owner',
+    ],
+    ['embedOrigin 沒有 owner', { profile: 'embed', embedOrigin: ORIGIN }, 'owner'],
+    [
+      '帳號的 owner 帶了 profile: embed 以外的 profile',
+      { profile: 'full', owner: { userId: 'u' } },
+      'profile',
     ],
     ['owner 沒有 profile: embed', { owner: { userId: 'u' }, embedOrigin: ORIGIN }, 'profile'],
     ['owner 的 userId 是空字串', { ...OWNED, owner: { userId: '' } }, 'owner'],
