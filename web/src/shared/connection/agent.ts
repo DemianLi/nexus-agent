@@ -30,9 +30,9 @@ export interface AgentClientOptions {
    */
   readonly onUnauthorized?: () => void;
   /**
-   * 獨立頁面的登入失效了：client 的請求（上行與兩條下行）回 401 時呼叫，叫完照樣把回應交回去，**不改變任何錯誤的型別**：
-   * 下行的 401 仍是一般的錯誤，呼叫端照斷線退避重開，重新登入之後自己接回來。請求發出之後才呼叫
-   * {@link AgentConnection.renewStreams} 的（換過一代），回來的 401 不叫：那是重新登入之前的請求。
+   * 獨立頁面的登入失效了：client 的請求（上行與兩條下行）回 401 時呼叫，叫完照樣把回應交回去，**不改變任何錯誤的型別**。
+   * 獨立頁面（`App`）在這裡存下草稿、導回登入頁，不在原頁重連。請求發出之後才呼叫
+   * {@link AgentConnection.renewStreams} 的（換過一代），回來的 401 不叫。
    */
   readonly onSignedOut?: () => void;
 }
@@ -133,7 +133,7 @@ export interface AgentConnection {
    *   serve 在升級與每開一條串流時驗 cookie（用升級當下那顆），不因 cookie 過期切掉已開的串流。
    *
    * 已經退回 SSE 的下行不經 socket，兩種都不動它（SSE 每個請求帶當下的 cookie，下次重開就是新的）。注入了 `fetch` 時沒有 socket，只換代：
-   * 之前發出的請求回 401 不叫 {@link AgentClientOptions.onSignedOut}。獨立頁面重新登入之後也呼叫它（`closeOpen: true`，可能換了人）。
+   * 之前發出的請求回 401 不叫 {@link AgentClientOptions.onSignedOut}。
    */
   renewStreams(options: { readonly closeOpen: boolean }): void;
 }
@@ -239,7 +239,7 @@ export function createAgentConnection(options: AgentClientOptions = {}): AgentCo
   const baseUrl = `${mount}${options.routePrefix ?? ''}`;
   const fetch = options.fetch ?? clockedFetch();
   const onUnauthorized = options.onUnauthorized;
-  // `renewStreams` 每叫一次加一：`onSignedOut` 拿它分辨請求是不是在重新登入之前發出的。
+  // `renewStreams` 每叫一次加一：`onSignedOut` 拿它分辨請求是不是在換代之前發出的。
   let epoch = 0;
   const signedOut = (inner: typeof globalThis.fetch) =>
     signedOutWatch(inner, options.onSignedOut, () => epoch);
