@@ -46,10 +46,12 @@ pub trait Connector: Send + Sync + 'static {
     /// 照 `server` 連一代。錯誤字串裡出現的 `secrets` 要先換掉。
     /// 回錯之前要自己把開出來的東西真的關掉，池不替失敗的嘗試叫 [`Generation::close`]；
     /// 停掉監督者時這個 future 可能在任何 await 點被丟掉，開出來的東西要靠 drop 收。
+    /// 只該進伺服器日誌、不該隨錯誤字串傳出去的（stdio server 的 stderr 尾段）寫進 `log`。
     fn connect(
         &self,
         server: &Server,
         secrets: &[String],
+        log: &Log,
     ) -> impl Future<Output = Result<Self::Generation, String>> + Send;
 }
 
@@ -451,17 +453,18 @@ impl<C: Connector> Hooks for PoolHooks<C> {
         if !matches!(wiring.server.connection, Connection::Stdio(_)) {
             return wiring
                 .connector
-                .connect(&wiring.server, &wiring.secrets)
+                .connect(&wiring.server, &wiring.secrets, &wiring.log)
                 .await;
         }
-        let (connector, server, secrets) = (
+        let (connector, server, secrets, log) = (
             Arc::clone(&wiring.connector),
             wiring.server.clone(),
             wiring.secrets.clone(),
+            wiring.log.clone(),
         );
         let mut slot = wiring.attempt.lock().await;
         let task = slot.insert(tokio::spawn(async move {
-            connector.connect(&server, &secrets).await
+            connector.connect(&server, &secrets, &log).await
         }));
         let outcome = task.await;
         slot.take();

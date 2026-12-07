@@ -43,10 +43,18 @@ import type { LiveModelConfig } from './settings/live-model.js';
 import { startupEntryMounted, startupSetting } from './settings/startup.js';
 import { threadTitlePlugin } from './settings/thread-title.js';
 import type { ThreadTitleConfig } from './settings/thread-title.js';
-import { declaresOffEffort, findModelEntry, singleDigitModelIds } from './model-catalog.js';
+import {
+  declaredEfforts,
+  declaresOffEffort,
+  findModelEntry,
+  reasoningCannotBeOff,
+  singleDigitModelIds,
+  titleEffort,
+} from './model-catalog.js';
+import type { ModelEntry } from './model-catalog.js';
 import { resolveDefaultModel } from './model-provider.js';
 import type { ModelSelectionPolicy } from './model-selection-policy.js';
-import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
+import { threadTitleLlmPlugin, titleMaxOutputTokens } from './settings/thread-title-llm.js';
 import type { AttachmentStore } from './attachment-store.js';
 import type { ToolResultStashOptions } from './tool-result-stash.js';
 import type { ThreadTitleLlmConfig } from './settings/thread-title-llm.js';
@@ -1478,7 +1486,7 @@ export function mcpCredentialsOf(credentials: CredentialService): McpCredentials
 }
 
 /**
- * 背景子代理被指定模型時建的那一顆：同一個端點、另一個型錄 id，推理強度 `off` 時關推理。
+ * 背景子代理被指定模型時建的那一顆：同一個端點、另一個型錄 id，指定了推理等級就送那一級（沒指定用那顆的 `defaultEffort`）。
  *
  * **要接全機的並行閘**：子代理的請求是並行請求的大宗（每個主對話最多 8 個背景子代理），漏接這一處，閘就管不到最會
  * 衝量的那一類。抽成具名函式，是為了它測得到（`request-gate-wiring.test.ts`）；`requestGate` 是**必傳的位置參數**，
@@ -1495,25 +1503,51 @@ export function liveSubagentModelFor(
 ): (choice: ModelChoice) => BaseChatModel {
   return (choice) =>
     createLiveModel({ ...liveModel, modelId: choice.model }, undefined, credentials, {
-      ...(choice.effort === 'off' && { thinkingOff: true }),
+      ...(choice.effort !== undefined && { effort: choice.effort }),
       ...(requestGate !== undefined && { requestGate }),
     });
 }
 
 /**
- * 標題請求要記的推理強度。標題那顆以 `purpose: 'session-title'` 建，`live-model` 會依型錄條目關推理（`thinkingOffBody`）；這裡用
- * 同一個判準（{@link declaresOffEffort}）決定記不記 `'off'`，只讓紀錄多一格，不碰送出去的請求。
+ * 標題送到某顆模型的推理等級與輸出上限。送出去的（`createLiveModel` 的 `effort`、`maxOutputTokens`）與
+ * `session/title-llm-request` 記的（`reasoningEffort`、`maxTokens`）都出自這裡。
  *
- * @param models - `live-model` 的型錄。
- * @param modelId - 這顆標題模型的 id。
- * @returns 條目宣告了 `off` 就 `{ reasoningEffort: 'off' }`；沒宣告（或不在型錄）就 `{}`，紀錄上沒有這個 key。
+ * @param entry - 這顆標題模型的型錄條目。
+ * @param config - `thread-title-llm` 那一列。
+ * @returns `effort` 缺席就是什麼都不送，紀錄上也沒有這個 key。
  */
-function titleReasoningEffort(
-  models: LiveModelConfig['models'],
-  modelId: string,
-): { readonly reasoningEffort?: string } {
-  const entry = findModelEntry(models, modelId);
-  return entry !== undefined && declaresOffEffort(entry) ? { reasoningEffort: 'off' } : {};
+function titleRequestOf(
+  entry: ModelEntry,
+  config: ThreadTitleLlmConfig,
+): { readonly effort?: string; readonly maxTokens: number } {
+  const effort = titleEffort(entry, config.reasoningEffort);
+  return {
+    ...(effort !== undefined && { effort }),
+    maxTokens: titleMaxOutputTokens(config, reasoningCannotBeOff(entry)),
+  };
+}
+
+/**
+ * 起動時講一次的那一行：標題模型關不掉推理，又沒有等級可送（`thread-title-llm` 沒設 `reasoningEffort`、模型也沒寫 `defaultEffort`）。
+ * 這時標題請求照端點預設的推理量跑，推理可能用完輸出上限。
+ *
+ * @param liveModel - `live-model` 那一列。
+ * @param config - `thread-title-llm` 那一列。
+ * @returns 那一行；不必講就 `undefined`（標題模型不在型錄裡也是，組裝時另有訊息）。
+ */
+export function titleReasoningWarning(
+  liveModel: LiveModelConfig,
+  config: ThreadTitleLlmConfig,
+): string | undefined {
+  const modelId = config.modelId ?? liveModel.modelId;
+  const entry = findModelEntry(liveModel.models, modelId);
+  if (entry === undefined || !reasoningCannotBeOff(entry)) return undefined;
+  if (titleEffort(entry, config.reasoningEffort) !== undefined) return undefined;
+  return (
+    `[標題] 標題模型 "${modelId}" 關不掉推理，也沒有指定等級：標題請求照端點預設的推理量跑，` +
+    `輸出上限 ${String(titleMaxOutputTokens(config, true))} token 可能被推理用完。` +
+    '在 thread-title-llm 設 reasoningEffort，或在型錄那一筆寫 defaultEffort'
+  );
 }
 
 /**
@@ -1537,19 +1571,34 @@ function titleLlmFor(
   const requestGate = options.requestGate;
   const modelId = config.modelId ?? liveModel.modelId;
   const followedTitleModels = new Map<string, BaseChatModel>();
-  if (findModelEntry(liveModel.models, modelId) === undefined) {
-    const known = liveModel.models.map((entry) => entry.id).join('、');
+  const entry = findModelEntry(liveModel.models, modelId);
+  if (entry === undefined) {
+    const known = liveModel.models.map((each) => each.id).join('、');
     throw new Error(
       `thread-title-llm（#settings/thread-title-llm）的 modelId "${modelId}" 不在 live-model 的 models 型錄裡（型錄有：${known}）`,
     );
   }
+  const effort = config.reasoningEffort;
+  if (
+    effort !== undefined &&
+    !declaresOffEffort(entry) &&
+    !declaredEfforts(entry).includes(effort)
+  ) {
+    throw new Error(
+      `thread-title-llm（#settings/thread-title-llm）的 reasoningEffort "${effort}" 不是模型 "${modelId}" 宣告過的等級` +
+        `（宣告過的：${declaredEfforts(entry).join('、') || '沒有'}）`,
+    );
+  }
+  const own = titleRequestOf(entry, config);
   return createSessionTitleLlm({
     model: createLiveModel({ ...liveModel, modelId }, 'session-title', credentials, {
-      maxOutputTokens: config.maxOutputTokens,
+      maxOutputTokens: own.maxTokens,
+      ...(own.effort !== undefined && { effort: own.effort }),
       ...(requestGate !== undefined && { requestGate }),
     }),
     route: { provider: liveModel.baseUrl, model: modelId },
-    ...titleReasoningEffort(liveModel.models, modelId),
+    maxTokens: own.maxTokens,
+    ...(own.effort !== undefined && { reasoningEffort: own.effort }),
     config,
     limits,
     // 標題不在模型呼叫圖裡，SDK 層也不重試：自己吃同一份政策，不記日誌。
@@ -1560,7 +1609,9 @@ function titleLlmFor(
       config.modelId === undefined && {
         follow: (mainRoute: ModelRoute) => {
           if (mainRoute.model === modelId) return undefined;
-          if (findModelEntry(liveModel.models, mainRoute.model) === undefined) return undefined;
+          const followedEntry = findModelEntry(liveModel.models, mainRoute.model);
+          if (followedEntry === undefined) return undefined;
+          const request = titleRequestOf(followedEntry, config);
           let followed = followedTitleModels.get(mainRoute.model);
           if (followed === undefined) {
             followed = createLiveModel(
@@ -1568,7 +1619,8 @@ function titleLlmFor(
               'session-title',
               credentials,
               {
-                maxOutputTokens: config.maxOutputTokens,
+                maxOutputTokens: request.maxTokens,
+                ...(request.effort !== undefined && { effort: request.effort }),
                 ...(requestGate !== undefined && { requestGate }),
               },
             );
@@ -1577,7 +1629,8 @@ function titleLlmFor(
           return {
             model: followed,
             route: { provider: liveModel.baseUrl, model: mainRoute.model },
-            ...titleReasoningEffort(liveModel.models, mainRoute.model),
+            maxTokens: request.maxTokens,
+            ...(request.effort !== undefined && { reasoningEffort: request.effort }),
           };
         },
       }),

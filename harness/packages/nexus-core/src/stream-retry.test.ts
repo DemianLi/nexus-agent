@@ -9,11 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureModelCall } from './model-call-scope.js';
 import { LLM_FAILURE_FALLBACK_MESSAGE } from './llm-failure.js';
 import { createModelCallRecorder } from './model-calls.js';
+import { streamFailureReporter } from '@nexus/model';
 import { SessionLog } from './session-log.js';
 import {
   createStreamRetryMiddleware,
   noteStreamFailure,
-  streamFailureReporter,
   STREAM_RETRY_SIGNAL,
   streamRetryDelayMs,
   streamRetrySignalOf,

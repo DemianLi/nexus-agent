@@ -333,6 +333,12 @@ export function apply(ctx: Context): void {
     expect(await messagesOf(code)).toEqual([]);
   });
 
+  it('`@nexus/model` 是定義套件，插件可以 import（`ModelPort` 住在那裡，不在 `@nexus/core`）', async () => {
+    const code =
+      "import type { ModelPort } from '@nexus/model'; import { collectModelStream } from '@nexus/model'; export const x = [collectModelStream] as unknown as ModelPort[];";
+    expect(await messagesOf(code)).toEqual([]);
+  });
+
   it('`@nexus/cordis`、`@nexus/sdk`、`@nexus/tools` 不是 `@nexus/core`：前綴相近的不誤殺', async () => {
     const code =
       "import { a } from '@nexus/cordis'; import { b } from '@nexus/core-types'; export const x = [a, b];";
