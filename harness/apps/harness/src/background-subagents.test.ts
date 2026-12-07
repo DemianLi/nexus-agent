@@ -1424,6 +1424,7 @@ describe('產品組裝上的背景子代理', () => {
     };
     const model = makeModel(turns);
     const built = await createNexusAgent({
+      historySource: 'state',
       model,
       checkpointer: new PrunedMemorySaver(),
       plugins: [plugin],
@@ -1704,6 +1705,7 @@ describe('產品組裝上的背景子代理', () => {
       },
     };
     const built = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({ turns: [] }),
       checkpointer: new PrunedMemorySaver(),
       plugins: [plugin],
@@ -1840,6 +1842,7 @@ describe('產品組裝上的背景子代理', () => {
         },
       };
       const built = await createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({ turns: [] }),
         checkpointer: new PrunedMemorySaver(),
         plugins: [plugin],

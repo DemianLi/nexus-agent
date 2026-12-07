@@ -106,6 +106,7 @@ describe('skills 進到 system prompt', () => {
     };
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [createSkillsPlugin({ sources: ['/skills/'] }), guard],
@@ -144,6 +145,7 @@ describe('skills 進到 system prompt', () => {
     const model = new ScriptedChatModel({ turns: [{ content: '好。' }] });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [createSkillsPlugin({ sources: ['/base/', '/proj/'] })],
@@ -194,6 +196,7 @@ describe('skills 的快取邊界', () => {
 
       const model = new ScriptedChatModel({ turns: [{ content: '一。' }, { content: '二。' }] });
       const { agent, dispose } = await createNexusAgent({
+        historySource: 'state',
         model,
         backend: new CountingBackend({ rootDir: root }),
         plugins: [createSkillsPlugin({ sources: [source] })],
@@ -247,6 +250,7 @@ describe('subagent 的 skills 邊界', () => {
     const model = threeTurns('general-purpose');
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [createSkillsPlugin({ sources: ['/skills/'] })],
@@ -276,6 +280,7 @@ describe('subagent 的 skills 邊界', () => {
     const model = threeTurns('writer');
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [createSkillsPlugin({ sources: ['/skills/'] }), crew],
@@ -317,6 +322,7 @@ describe('基座驗證了但不擋的那些', () => {
     const model = new ScriptedChatModel({ turns: [{ content: '好。' }] });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [createSkillsPlugin({ sources: ['/skills/'] })],

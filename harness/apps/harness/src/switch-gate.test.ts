@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import ts from 'typescript';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { greenManifestSpecifiers } from './conformance-coverage.js';
 import {
@@ -63,17 +63,13 @@ const EXPECTED_V2 = [
 ];
 const EXPECTED_MIGRATED = ['@nexus/plugin-system-prompt'];
 
-const EXPECTED_ROWS = 61;
+const EXPECTED_ROWS = 60;
 
 const PENDING = [
   'plugin:@nexus/plugin-system-prompt [contract]',
   'row:system-prompt [contract]',
   'row:live-model [row-form]',
   'row:cli-script [row-form]',
-  'row:history-source [row-form]',
-  'plugin:@nexus/plugin-mcp [config-form]',
-  'plugin:@nexus/plugin-plan-mode [config-form]',
-  'plugin:@nexus/plugin-present [config-form]',
 ];
 
 let real: SwitchGateInput;
@@ -188,9 +184,34 @@ describe('卡的四個突變：各自轉紅並指名', () => {
     expect(await added({ destinations })).toEqual(['row:tool-fs [row-form]']);
   });
 
-  it('套件放行的表單缺口要算違規', () => {
-    expect(CONFIG_FORM_VIOLATIONS).not.toEqual([]);
-    expect(keysOf(realViolations)).toEqual(expect.arrayContaining(keysOf(CONFIG_FORM_VIOLATIONS)));
+  it('套件放行的表單缺口要算違規（缺口表現在是空的，塞一筆進去看）', async () => {
+    expect(CONFIG_FORM_VIOLATIONS).toEqual([]);
+    expect(real.knownGaps).toEqual([]);
+    vi.resetModules();
+    vi.doMock('./kernel-conformance-config-form.js', () => ({
+      CONFIG_FORM_GAPS: [
+        {
+          manifestId: 'todo',
+          packageName: '@nexus/plugin-todo',
+          kind: 'refine',
+          path: ['x'],
+          reason: '測試用',
+          closingIssue: 1,
+        },
+      ],
+    }));
+    try {
+      const gate = await import('./switch-gate.js');
+      expect(keysOf(gate.CONFIG_FORM_VIOLATIONS)).toEqual([
+        'plugin:@nexus/plugin-todo [config-form]',
+      ]);
+      expect(await added({ knownGaps: gate.CONFIG_FORM_VIOLATIONS })).toEqual([
+        'plugin:@nexus/plugin-todo [config-form]',
+      ]);
+    } finally {
+      vi.doUnmock('./kernel-conformance-config-form.js');
+      vi.resetModules();
+    }
   });
 });
 

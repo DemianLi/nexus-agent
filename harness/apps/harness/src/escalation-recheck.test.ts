@@ -97,6 +97,7 @@ async function assemble(loop: (typeof LOOPS)[number]): Promise<Built> {
     grants: sandbox.grants,
   });
   const { agent, dispose, services } = await createNexusAgent({
+    historySource: 'state',
     model: new ScriptedChatModel({ turns: TURNS }),
     backend,
     plugins: [

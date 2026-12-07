@@ -442,10 +442,9 @@ function messagesOf(derived: DerivedConversation, subagent = false): BaseMessage
     throw new Error(
       subagent
         ? `這個子代理的日誌推不回它的模型歷史${where}。${HISTORY_LOG_NO_FALLBACK}` +
-            `要讓它繼續：把 history-source 那一列寫成 source: state（它從空歷史開始，舊內容不進模型）；或另派一個新的子代理。`
+            `要讓它繼續：另派一個新的子代理。`
         : `這條對話的日誌推不回模型歷史${where}。${HISTORY_LOG_NO_FALLBACK}` +
-            `要在這條對話上繼續：把 history-source 那一列寫成 source: state，或 CLI 帶 --history-source state` +
-            `（模型從空歷史開始，舊內容不進模型）；或另開一條對話。`,
+            `要繼續：另開一條對話，舊日誌留著當紀錄。`,
     );
   }
   return derived.messages.map((message) => {

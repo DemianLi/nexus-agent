@@ -181,6 +181,7 @@ describe('模型真的收到的 read_file', () => {
 
   async function build(baseURL: string) {
     return createNexusAgent({
+      historySource: 'state',
       model: new ChatOpenAI({
         model: 'fake',
         apiKey: 'sk-loopback',

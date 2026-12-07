@@ -42,6 +42,7 @@ describe('摘要提示詞在產品路徑上', () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-sp-'));
     const model = new ScriptedChatModel({ turns: numberedTurns(30) });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       checkpointer: new MemorySaver(),
@@ -100,6 +101,7 @@ describe('摘要提示詞在產品路徑上', () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-sp-'));
     const model = new ScriptedChatModel({ turns: numberedTurns(60) });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       checkpointer: new MemorySaver(),
@@ -163,6 +165,7 @@ describe('摘要提示詞在產品路徑上', () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       checkpointer: new MemorySaver(),
@@ -218,6 +221,7 @@ describe('摘要提示詞在產品路徑上', () => {
       ],
     });
     const built = await createNexusAgent({
+      historySource: 'state',
       model: rootModel,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       checkpointer: new MemorySaver(),
