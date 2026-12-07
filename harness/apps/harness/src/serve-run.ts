@@ -2670,7 +2670,7 @@ async function startServer(
     options.front !== undefined && startupSetting(plugins, processModelPlugin).composition;
   if (composition) warn(MCP_REPORT_COMPOSITION_NOTICE);
   const mcpHostReport =
-    options.front === undefined
+    options.front === undefined || composition
       ? undefined
       : startMcpHostReport({
           token: options.front.supervisor.hostToken,
