@@ -50,6 +50,7 @@ describe('createNexusAgent', () => {
     const model = new ScriptedChatModel({ turns: BOTH_TOOLS });
 
     const { agent } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [createEchoPlugin(), createNotePlugin()],
     });
@@ -71,6 +72,7 @@ describe('createNexusAgent', () => {
     const order = async (toolOrder?: readonly string[]): Promise<readonly string[]> => {
       const model = new ScriptedChatModel({ turns: [{ content: '不做事。' }] });
       const { agent } = await createNexusAgent({
+        historySource: 'state',
         model,
         plugins: [createEchoPlugin(), createNotePlugin({ deny: false })],
         ...(toolOrder !== undefined && { toolOrder }),
@@ -106,7 +108,11 @@ describe('createNexusAgent', () => {
     // fixture 的 deny 是 `/secrets/**` 且 except `/secrets/public/**`。基座只要看到
     // 規則就會跑 validatePermissionPaths()（非絕對路徑、含 ".." 或 "~" 一律拋錯），
     // 那道檢查 fold 看不到，所以這條同時是「fold 的輸出真的過得了基座那關」的證據。
-    const { agent } = await createNexusAgent({ model, plugins: [createNotePlugin()] });
+    const { agent } = await createNexusAgent({
+      historySource: 'state',
+      model,
+      plugins: [createNotePlugin()],
+    });
 
     const result = await agent.invoke(toAgentInvocation('寫檔。'));
     const files = Object.keys(virtualFilesOf(result));
@@ -118,9 +124,16 @@ describe('createNexusAgent', () => {
   it('awaitsAnswer 給 true（#2360）：langgraph 沒有 checkpointer 在組裝期就拋（中斷接不回來）；native 不要 checkpointer', async () => {
     const model = () => new ScriptedChatModel({ turns: [{ content: '好。' }] });
     await expect(
-      createNexusAgent({ model: model(), agentLoop: 'langgraph', awaitsAnswer: true, plugins: [] }),
+      createNexusAgent({
+        historySource: 'state',
+        model: model(),
+        agentLoop: 'langgraph',
+        awaitsAnswer: true,
+        plugins: [],
+      }),
     ).rejects.toThrow('awaitsAnswer 給了 true，但 langgraph 沒有 checkpointer 就接不回中斷');
     const native = await createNexusAgent({
+      historySource: 'state',
       model: model(),
       agentLoop: 'native',
       awaitsAnswer: true,
@@ -140,6 +153,7 @@ describe('createNexusAgent', () => {
     });
 
     const { agent } = await createNexusAgent({
+      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [
@@ -179,6 +193,7 @@ describe('createNexusAgent', () => {
     // 沒給 `backend`。fold 對「有人掛了路由卻沒有兜底的那個」是報錯的，所以這一條
     // 組得起來就等於證明了組裝點自己補上了 default backend。
     const { agent } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [createMountPlugin('/memories/'), createEchoPlugin()],
     });
@@ -192,6 +207,7 @@ describe('createNexusAgent', () => {
     const model = new ScriptedChatModel({ turns: [{ content: '好。' }] });
 
     const { agent } = await createNexusAgent({
+      historySource: 'state',
       model,
       systemPrompt: '你是 nexus 的測試 agent。',
       plugins: [createEchoPlugin()],
@@ -208,6 +224,7 @@ describe('createNexusAgent', () => {
     // `BASE_TOOL_NAMES` 那份名單，這兩件事都會被誤判成「指向不存在的工具」。
     await expect(
       createNexusAgent({
+        historySource: 'state',
         model,
         checkpointer: new MemorySaver(),
         toolOrder: ['task', '<unlisted-tools>'],
@@ -229,6 +246,7 @@ describe('createNexusAgent', () => {
   describe('載入期失敗', () => {
     it('兩個 plugin 註冊同名工具 → 報錯且指名兩個 plugin 與工具名', async () => {
       const failure = await createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({ turns: [] }),
         plugins: [createEchoPlugin(), createEchoPlugin({ prefix: '第二份' })],
       }).catch((error: unknown) => (error as Error).message);
@@ -245,6 +263,7 @@ describe('createNexusAgent', () => {
       // `apply` 或 `name` 就會在展開時掉掉，而那份文件會變成錯的。這條測試用真的
       // `createEchoPlugin()` 守著它；`@nexus/harness` 是唯一相依全部 plugin 的地方。
       const failure = await createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({ turns: [] }),
         plugins: [
           { ...createEchoPlugin(), id: 'echo-main' },
@@ -271,6 +290,7 @@ describe('createNexusAgent', () => {
     it('requires 缺件 → 報錯', async () => {
       await expect(
         createNexusAgent({
+          historySource: 'state',
           model: new ScriptedChatModel({ turns: [] }),
           plugins: [{ plugin: { name: 'needs-mcp', requires: ['mcp'], apply: () => {} } }],
         }),
@@ -282,6 +302,7 @@ describe('createNexusAgent', () => {
       // ——只驗組得起來的話，「閘門被靜靜地丟掉了」也會讓它綠。
       await expect(
         createNexusAgent({
+          historySource: 'state',
           model: new ScriptedChatModel({ turns: [] }),
           plugins: [
             createNotePlugin(),
@@ -302,6 +323,7 @@ describe('createNexusAgent', () => {
     it('工具名撞到基座內建的 → 報錯且指名是誰註冊的', async () => {
       await expect(
         createNexusAgent({
+          historySource: 'state',
           model: new ScriptedChatModel({ turns: [] }),
           plugins: [createEchoPlugin(), createToolPlugin('write_file')],
         }),
@@ -311,6 +333,7 @@ describe('createNexusAgent', () => {
     it('註冊到 subagent 層的工具撞到基座內建的也擋 —— 基座自己不查那一層', async () => {
       await expect(
         createNexusAgent({
+          historySource: 'state',
           model: new ScriptedChatModel({ turns: [] }),
           plugins: [
             {
@@ -334,6 +357,7 @@ describe('createNexusAgent', () => {
       // 但基座的 BUILTIN_TOOL_NAMES 檢查不看有沒有 async subagent，一律拒絕。
       await expect(
         createNexusAgent({
+          historySource: 'state',
           model: new ScriptedChatModel({ turns: [] }),
           plugins: [createToolPlugin('start_async_task')],
         }),
@@ -345,6 +369,7 @@ describe('createNexusAgent', () => {
     it('subagent 定義自帶的工具撞到基座內建的也擋 —— 那些工具不經過 registry', async () => {
       await expect(
         createNexusAgent({
+          historySource: 'state',
           model: new ScriptedChatModel({ turns: [] }),
           plugins: [
             {
@@ -381,6 +406,7 @@ describe('迴圈上限', () => {
   it('沒傳就套預設，而且真的會擋下來', async () => {
     const model = new LoopingChatModel();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [createEchoPlugin()],
       // **摘要關掉是為了隔離變數，不是為了讓數字好看。** 跑滿的迴圈會累積約 98 則訊息，
@@ -409,6 +435,7 @@ describe('迴圈上限', () => {
   it('傳進來的值蓋得掉預設', async () => {
     const model = new LoopingChatModel();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [createEchoPlugin()],
       recursionLimit: 8,
@@ -439,6 +466,7 @@ describe('迴圈上限', () => {
       options: Partial<Parameters<typeof createNexusAgent>[0]>,
     ): Promise<string> => {
       const { agent, dispose, attachSession } = await createNexusAgent({
+        historySource: 'state',
         model: new LoopingChatModel(),
         plugins: [createEchoPlugin()],
         repeatReminder: false,
@@ -531,6 +559,7 @@ describe('迴圈上限', () => {
     const rounds = async (repeatReminder: false | undefined): Promise<number> => {
       const model = new LoopingChatModel();
       const { agent, dispose, attachSession } = await createNexusAgent({
+        historySource: 'state',
         model,
         plugins: [createEchoPlugin()],
         recursionLimit: 8,
@@ -562,6 +591,7 @@ describe('迴圈上限', () => {
     const rounds = async (stepInbox: boolean): Promise<number> => {
       const model = new LoopingChatModel();
       const { agent, dispose } = await createNexusAgent({
+        historySource: 'state',
         model,
         plugins: [createEchoPlugin()],
         summarization: false,
@@ -582,6 +612,7 @@ describe('迴圈上限', () => {
   it('正常收工的對話不受影響 —— 上限擋的是跑掉，不是複雜', async () => {
     const model = new ScriptedChatModel({ turns: BOTH_TOOLS });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [createEchoPlugin(), createNotePlugin()],
     });
@@ -649,6 +680,7 @@ describe('createNexusAgent 的可少掛條目', () => {
     };
     const model = new ScriptedChatModel({ turns: [{ content: '好。' }] });
     const handle = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [echo, broken, colliding],
       optionalEntries: new Set([echo, broken, colliding]),
@@ -682,6 +714,7 @@ describe('createNexusAgent 的可少掛條目', () => {
       plugin: { name: 'consumer', requires: ['shared-thing'], apply: () => undefined },
     };
     const handle = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({ turns: [] }),
       plugins: [provider, consumer],
       optionalEntries: new Set([provider, consumer]),
@@ -709,6 +742,7 @@ describe('createNexusAgent 的可少掛條目', () => {
     const listedBroken = throwing('listed-broken');
     const hostBroken = throwing('host-broken');
     const failure = createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({ turns: [] }),
       plugins: [hostBroken, listed, listedBroken],
       optionalEntries: new Set([listed, listedBroken]),
@@ -725,6 +759,7 @@ describe('createNexusAgent 的可少掛條目', () => {
   it('沒給 `optionalEntries`：照舊全有全無，一列 `apply` 拋錯就整個失敗', async () => {
     await expect(
       createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({ turns: [] }),
         plugins: [createEchoPlugin(), throwing('broken')],
       }),

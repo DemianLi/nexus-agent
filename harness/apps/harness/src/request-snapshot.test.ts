@@ -40,6 +40,9 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { listenHttp, replyCompletion } from './fake-openai.testkit.js';
 import { TEST_PLAN_GUIDANCE, testPlanModePlugin } from './fixtures.js';
 
+/** 跑在 `vitest.native.config.ts` 下：沒指定 loop 的組裝都是 native。 */
+const NATIVE = process.env['NEXUS_TEST_AGENT_LOOP'] === 'native';
+
 /** 一次請求的 body 裡我們關心的那幾格。 */
 interface Body {
   readonly model?: string;
@@ -422,7 +425,8 @@ describe('記不進去，這次請求不送（#1726）', () => {
       retrying,
     );
     breakFirst(sessions.root, type, broken);
-    // LangChain 重拋 handler 的錯之前自己印一行（`@langchain/core` `callbacks/manager.js:376`）：收起來，也斷言它真的印了。
+    // langgraph 下 LangChain 重拋 handler 的錯之前自己印一行（`@langchain/core` `callbacks/manager.js:376`）；native 而且 history-source=log
+    // 時快照在進 callback 之前就寫（#2361），不印。收起來，斷言印了幾行（`expectNotSent`）。
     const printed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const thrown = await runTurn(agent, '一', quiet, sessions.root).then(
@@ -460,10 +464,16 @@ describe('記不進去，這次請求不送（#1726）', () => {
     expect(eventsOf(result.first.events, 'turn/failed')).toEqual([
       expect.objectContaining({ message: result.broken.message }),
     ]);
-    // chat model 也標 `handleLLMStart`（`manager.js` 那一行寫死的字），一行、帶原錯。
-    expect(result.lines).toEqual([
-      `Error in handler RequestSnapshotHandler, handleLLMStart: Error: ${result.broken.message}`,
-    ]);
+    // langgraph：快照在模型被叫的那一刻由 callback 寫，LangChain 重拋之前印一行，chat model 也標 `handleLLMStart`
+    // （`manager.js` 那一行寫死的字），帶原錯。native 而且 history-source=log：快照在推導之前就寫（`preRecordRequestSnapshot`，#2361），
+    // 拋錯時還沒進 callback，一行都不印。
+    expect(result.lines).toEqual(
+      NATIVE
+        ? []
+        : [
+            `Error in handler RequestSnapshotHandler, handleLLMStart: Error: ${result.broken.message}`,
+          ],
+    );
     // 第二輪照常送出，那一份快照歸給第二次呼叫。
     expect(result.bodies).toHaveLength(1);
   }

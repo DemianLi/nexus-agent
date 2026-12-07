@@ -202,6 +202,7 @@ async function measure(
   const root = temps.tempDir('nexus-gate-order-');
   const backend = new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' });
   const { agent, dispose } = await createNexusAgent({
+    historySource: 'state',
     model: submitScript(),
     backend,
     checkpointer: new MemorySaver(),

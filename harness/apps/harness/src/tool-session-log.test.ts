@@ -96,6 +96,7 @@ describe('模型工具與會話日誌', () => {
       ],
     });
     const { agent, attachSession, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [writerPlugin(false)],
@@ -125,6 +126,7 @@ describe('模型工具與會話日誌', () => {
     // **刻意不呼叫 `attachSession`。** 接線是組裝點的一步，沒有東西攔得住它被略過，
     // 而略過的下場必須說得出口——同 `/goal` 的 `GOAL_NOT_ATTACHED_MESSAGE`。
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [writerPlugin(false)],
@@ -162,6 +164,7 @@ describe('模型工具與會話日誌', () => {
       ],
     });
     const { agent, attachSession, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [writerPlugin(true)],
@@ -215,6 +218,7 @@ describe('模型工具與會話日誌', () => {
       ],
     });
     const { agent, attachSession, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [writerPlugin(true)],

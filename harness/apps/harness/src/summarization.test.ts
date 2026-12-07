@@ -140,6 +140,7 @@ describe('同名取代是唯一的縫', () => {
     const model = new ScriptedChatModel({ turns: [{ content: '好。' }] });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [markerSummarization()],
@@ -251,6 +252,7 @@ describe('同名取代是唯一的縫', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [markerSummarization(), crew],
@@ -295,6 +297,7 @@ describe('offload 失敗是 fail-open', () => {
     // 要有 checkpointer 加同一個 thread_id，訊息才會累積——少了它每次 invoke 都是新的
     // state，訊息數永遠回到 1，`trigger` 一輩子碰不到。
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend,
       checkpointer: new MemorySaver(),
@@ -370,6 +373,7 @@ describe('/conversation_history 的另一個寫入者', () => {
     const model = new ScriptedChatModel({ turns: [{ content: '收到。' }] });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root, mode }),
       plugins: [],
@@ -465,6 +469,7 @@ describe('deny 規則擋得住工具，擋不住 offload', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [denyHistory],
@@ -492,6 +497,7 @@ describe('deny 規則擋得住工具，擋不住 offload', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend,
       checkpointer: new MemorySaver(),
@@ -539,6 +545,7 @@ describe('read-only 的逃生口：摘要器的 backend 是獨立的一格', () 
     });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: readOnlyRoot, mode: 'read-only' }),
       checkpointer: new MemorySaver(),
@@ -606,6 +613,7 @@ describe('fraction 型別的門檻在我們的模型上是壞的', () => {
     };
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend,
       checkpointer: new MemorySaver(),
@@ -710,7 +718,11 @@ describe('subagent 自帶的 middleware 到得了那個 subagent', () => {
       ],
     });
 
-    const { agent, dispose } = await createNexusAgent({ model, plugins: [crew] });
+    const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
+      model,
+      plugins: [crew],
+    });
     try {
       await agent.invoke(toAgentInvocation('叫 writer 去做事。'));
     } finally {
@@ -740,6 +752,7 @@ describe('摘要的私有欄位不上 graph', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend,
       checkpointer: new MemorySaver(),
@@ -978,6 +991,7 @@ describe('我們配的那份打底到每個 subagent', () => {
     const model = crewModel();
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [crew, createEchoPlugin()],
@@ -1047,6 +1061,7 @@ describe('我們配的那份打底到每個 subagent', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [withOwn],
@@ -1151,6 +1166,7 @@ describe('關掉摘要是真的關掉', () => {
       });
       assertBaseWouldSummarize(model);
       const { agent, dispose } = await createNexusAgent({
+        historySource: 'state',
         model,
         plugins: [crew],
         summarization: false,
@@ -1194,7 +1210,7 @@ describe('關掉摘要是真的關掉', () => {
       turns: [...chunkRounds('收工。'), { content: '備料，摘要器動手才會用到。' }],
     });
     assertBaseWouldSummarize(model);
-    const { agent, dispose } = await createNexusAgent({ model, ...how });
+    const { agent, dispose } = await createNexusAgent({ historySource: 'state', model, ...how });
     try {
       await agent.invoke(toAgentInvocation('去拿。'));
     } finally {
@@ -1226,6 +1242,7 @@ describe('關掉摘要是真的關掉', () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [
         crew,
@@ -1279,7 +1296,11 @@ describe('預設門檻在跑滿的迴圈裡摘要一次', () => {
 
   it('模型被叫的次數比迴圈上限換算多一次，多的那次是摘要器', async () => {
     const model = new LoopingChatModel({ argsFor: bulkyArgs });
-    const { agent, dispose } = await createNexusAgent({ model, plugins: [createEchoPlugin()] });
+    const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
+      model,
+      plugins: [createEchoPlugin()],
+    });
 
     try {
       await expect(agent.invoke(toAgentInvocation('一直跑'))).rejects.toThrow(/Recursion limit/);
@@ -1305,6 +1326,7 @@ describe('預設門檻在跑滿的迴圈裡摘要一次', () => {
   it('條目 `disabled: true` 之後，多的那一次不見了', async () => {
     const model = new LoopingChatModel({ argsFor: bulkyArgs });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [createEchoPlugin(), { plugin: summarizationPlugin, disabled: true }],
     });
@@ -1348,6 +1370,7 @@ describe('一般長對話不會退化成逐輪重摘', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       checkpointer: new MemorySaver(),
@@ -1490,7 +1513,11 @@ describe('壓縮前先剪掉過大的工具結果', () => {
    */
   it('零 plugin 的預設組裝就會剪，而且剪出來是頭 ＋ 標記 ＋ 尾', async () => {
     const model = bulkTurns(12);
-    const { agent, dispose } = await createNexusAgent({ model, plugins: [bulkPlugin(BULK)] });
+    const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
+      model,
+      plugins: [bulkPlugin(BULK)],
+    });
     try {
       await agent.invoke(toAgentInvocation('去拿十二坨。'));
     } finally {
@@ -1517,6 +1544,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
     const small = '小'.repeat(100);
     const model = bulkTurns();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [bulkPlugin(small)],
       summarization: { trigger: [{ type: 'messages', value: 2 }] },
@@ -1539,6 +1567,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   it('壓力沒到就不剪，即使結果已經超出預算', async () => {
     const model = bulkTurns();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [bulkPlugin(BULK)],
       // 4 萬字元約 1 萬 token，離門檻遠得很；訊息也只有四則。
@@ -1567,6 +1596,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   it('剪完壓力落回門檻下，摘要那次模型呼叫沒有發生', async () => {
     const model = bulkTurns();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [bulkPlugin(BULK)],
       summarization: {
@@ -1620,6 +1650,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
     };
     const model = bulkTurns(1, 3);
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend,
       plugins: [bulkPlugin(BULK), bare],
@@ -1650,6 +1681,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   it('關掉摘要就一起沒有剪刀', async () => {
     const model = bulkTurns();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [bulkPlugin(BULK)],
       summarization: false,
@@ -1671,6 +1703,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   it('toolResultPruning: false 時壓力達標也不剪', async () => {
     const model = bulkTurns();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [bulkPlugin(BULK)],
       summarization: { trigger: [{ type: 'messages', value: 2 }] },
@@ -1695,6 +1728,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
     // 則數門檻要「摘得到東西」才算壓力：保留量壓到 1，這一步真的會摘要；條目那次吃那一輪索引條目，現況那次吃備料。
     const model = bulkTurns(1, 1, true);
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [bulkPlugin(medium)],
       summarization: { trigger: [{ type: 'messages', value: 2 }], retainTokens: 1 },
@@ -1713,6 +1747,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   it('toolResultPruning 不成立時組裝當場拋', async () => {
     await expect(
       createNexusAgent({
+        historySource: 'state',
         model: bulkTurns(),
         plugins: [],
         toolResultPruning: { thresholdChars: 1_000, headChars: 1_000 },
@@ -1736,6 +1771,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
     // 摘要器真的可能在 subagent 那一輪動手，而它一動手就要有地方寫歷史——不給 backend
     // 的話 `summarizeMessages` 會在 `resolveBackend` 當場炸掉。
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({
         rootDir: await mkdtemp(join(tmpdir(), 'nexus-prune-sub-')),
@@ -1773,6 +1809,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend,
       checkpointer: new MemorySaver(),
@@ -1820,6 +1857,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   it('超過 8 萬字元的結果輪不到剪刀——基座先把它搬去檔案系統', async () => {
     const model = bulkTurns();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [bulkPlugin('X'.repeat(80_001))],
       summarization: { trigger: [{ type: 'tokens', value: 5_000 }] },
@@ -1849,6 +1887,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
     const root = await mkdtemp(join(tmpdir(), 'prune-spill-'));
     const model = bulkTurns();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [bulkPlugin(varied)],
       summarization: { trigger: [{ type: 'tokens', value: 5_000 }] },
@@ -1885,6 +1924,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
       // 同上一組的覆寫那條：保留量壓到 1，則數門檻才摘得到東西、才算壓力。
       const model = bulkTurns(1, 1, true);
       const { agent, dispose } = await createNexusAgent({
+        historySource: 'state',
         model,
         plugins: [
           bulkPlugin(medium),
@@ -1910,6 +1950,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
     it('條目 `disabled: true` → 壓力達標也不剪，摘要照跑', async () => {
       const model = bulkTurns();
       const { agent, dispose } = await createNexusAgent({
+        historySource: 'state',
         model,
         plugins: [bulkPlugin(BULK), { plugin: toolResultPrunerPlugin, disabled: true }],
         summarization: { trigger: [{ type: 'messages', value: 2 }] },
@@ -1927,6 +1968,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
     it('組裝點明著傳的贏過條目', async () => {
       const model = bulkTurns();
       const { agent, dispose } = await createNexusAgent({
+        historySource: 'state',
         model,
         plugins: [
           bulkPlugin(BULK),

@@ -162,6 +162,7 @@ describe('read：只有 read_file 裡去掉行尾 `\\r`', () => {
   it('read_file 讀 CRLF 檔：每一行都不以 `\\r` 結尾，版本仍對原文算（讀完直接改不被擋）', async () => {
     await writeFile(join(root, 'c.txt'), 'one\r\ntwo\r\nthree\r\n');
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({
         turns: [
           { content: '', toolCalls: [{ name: 'read_file', args: { file_path: '/c.txt' } }] },

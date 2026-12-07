@@ -65,6 +65,7 @@ describe('skills 掃描不完整的下一次 invoke', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const model = new ScriptedChatModel({ turns: [{ content: '一。' }, { content: '二。' }] });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new FlakyBackend({ rootDir: root }),
       plugins: [createSkillsPlugin({ sources: ['/skills/'] })],
@@ -95,6 +96,7 @@ describe('同一次請求裡 skills、中段與記憶都在', () => {
     );
     const model = new ScriptedChatModel({ turns: [{ content: '知道了。' }] });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [

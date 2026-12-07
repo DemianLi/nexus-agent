@@ -72,6 +72,7 @@ async function run(
       ? undefined
       : new ContainedFilesystemBackend({ rootDir: options.root, mode: 'workspace-write' });
   const { agent, dispose } = await createNexusAgent({
+    historySource: 'state',
     model,
     plugins: [...options.plugins],
     ...(backend !== undefined && { backend }),
@@ -464,6 +465,7 @@ describe('子代理也拿同一份白名單', { timeout: 30_000 }, () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [WORKER, toolFs({ write: false, edit: false })],
       checkpointer: new MemorySaver(),

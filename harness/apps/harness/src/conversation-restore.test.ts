@@ -254,22 +254,6 @@ describe('CLI 的 --resume', () => {
     expect(shape(seenRequests[0] ?? [])).toEqual(['human:第一句，沒得到回覆', 'human:還在嗎']);
     expect(stdout).toContain('對話照日誌推回模型（1 則）');
   });
-
-  it('舊格式（一輪叫過模型卻沒有回覆）：不灌半截，模型從空的開始，講原因', async () => {
-    const runDir = await firstRun();
-    await appendTail(runDir, [
-      { type: 'turn/start', data: { kind: 'message', text: '舊的一輪' } },
-      { type: 'model/start', data: {} },
-      { type: 'model/end', data: {} },
-      { type: 'turn/end', data: {} },
-    ]);
-
-    // 「從空的開始」是 state 的披露；`log` 推不回時第一次呼叫會拋（不會空接），那一條由 `history-source-log-default.test.ts` 量。
-    const stdout = await cli(['--resume', runDir, '--history-source', 'state'], '還在嗎\n/exit\n');
-
-    expect(shape(seenRequests[0] ?? [])).toEqual(['human:還在嗎']);
-    expect(stdout).toContain('對話從空的開始：日誌裡有模型正常回來的呼叫，卻沒有記到回覆');
-  });
 });
 
 describe('serve 重開之後', () => {

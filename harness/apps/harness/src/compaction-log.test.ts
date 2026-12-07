@@ -93,6 +93,7 @@ async function run(
   const backend = new ContainedFilesystemBackend({ rootDir: backendRoot });
   const saver = new MemorySaver();
   const { agent, attachSession, dispose } = await createNexusAgent({
+    historySource: 'state',
     model,
     backend,
     checkpointer: saver,
