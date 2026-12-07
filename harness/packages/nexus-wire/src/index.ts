@@ -325,11 +325,15 @@ export type {
   QuestionOrigin,
   QuestionItem,
   ToolEntry,
+  ToolFigure,
   TurnStopCause,
 } from './conversation.js';
 export {
   APPROVAL_PENDING_KIND,
   DELEGATION_TOOL_NAMES,
+  DIAGRAM_TOOL_NAME,
+  FIGURE_MAX_BYTES,
+  parseToolFigure,
   isBackgroundSubagentMeta,
   QUESTION_PENDING_KIND,
   UNFINISHED_TOOL_CODE,

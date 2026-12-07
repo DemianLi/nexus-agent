@@ -71,6 +71,7 @@ export const EMBED_READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'get_goal',
   'todo_write',
   'present',
+  'diagram',
   'history_read',
   'history_search',
 ]);
