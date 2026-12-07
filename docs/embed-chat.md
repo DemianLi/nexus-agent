@@ -419,7 +419,7 @@ Vite 不改 Origin。key 用 `^` 開頭的 RegExp：字串 key 比的是前綴�
 
 ### 登入
 
-架 serve 的人在 serve 的主機上建一個帳號（`account add`），把帳號與密碼交給工程師。工程師開 `http://localhost:<port>/nexus/`：請求經 `/nexus/` 那一條轉給 serve，沒登入被轉到 `/nexus/login`，登入之後落在 `/nexus/`，也就是 serve 的獨立頁面；再開工程師自己的頁面，元件就帶著這個 cookie。這個帳號要建成開發者管理員（`pnpm --filter @nexus/harness account add --id <帳號> --role developer-admin`）；一般帳號在元件裡開對話會被擋（`thread_not_owned`），正式上線見〈換票登入〉。
+架 serve 的人在 serve 的主機上建一個帳號（`account add`），把帳號與密碼交給工程師。工程師開 `http://localhost:<port>/nexus/`：請求經 `/nexus/` 那一條轉給 serve，沒登入被轉到 `/nexus/login`，登入之後落在 `/nexus/`，也就是 serve 的獨立頁面；再開工程師自己的頁面，元件就帶著這個 cookie。這個帳號要建成開發者管理員（`pnpm --filter @nexus/harness account add --id <帳號> --role developer-admin`）；一般帳號在元件裡開對話會被擋（`thread_not_owned`），正式上線見〈換票登入〉。副作用：開發者管理員在元件裡新開的對話不記是誰開的（嵌入路由只記嵌入身分為擁有者，見 `harness/apps/harness/src/wire-handler.ts` 的 `threadOrError`），所以每個開發者管理員都打得開這類對話。
 
 ### 注意事項
 
