@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Page, type WebSocketRoute } from 'playwright-core';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { E2E_ACCOUNT, E2E_OTHER_ACCOUNT, startE2eServe } from './serve';
@@ -91,12 +91,20 @@ test('serve 要求換密碼時強制改密碼（login 回應為攔截）', async
   });
 });
 
+async function waitReady(page: Page): Promise<void> {
+  await page
+    .getByRole('main')
+    .getByRole('status')
+    .filter({ hasText: /^就緒$/u })
+    .waitFor();
+}
+
 test('對話頁與登出鈕', async () => {
   await eachMode('conversation', async (page, url, serve) => {
     await serve.signIn(page);
     await page.goto(url);
     await page.getByRole('textbox', { name: '要說的話' }).waitFor();
-    await expect.poll(() => page.getByRole('main').getByRole('status').textContent()).toBe('就緒');
+    await waitReady(page);
   });
 });
 
@@ -116,12 +124,30 @@ async function expireSession(page: Page, url: string): Promise<void> {
   await page.request.post(`${origin}/auth/logout`, { headers: { origin }, data: {} });
 }
 
+/** 要在頁面開 socket 之前掛。 */
+async function routeMux(page: Page): Promise<WebSocketRoute[]> {
+  const open: WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/threads\/mux$/u, (socket) => {
+    socket.connectToServer();
+    open.push(socket);
+  });
+  return open;
+}
+
+async function dropMux(open: WebSocketRoute[]): Promise<void> {
+  await Promise.all(open.splice(0).map((socket) => socket.close()));
+}
+
 test('對話中途失效：回到登入頁，同一個帳號登回來草稿還在、焦點在輸入框', async () => {
   await eachMode('relogin-same', async (page, url, _serve, snap) => {
+    const mux = await routeMux(page);
     await page.goto(url);
     await signInThroughPage(page, E2E_ACCOUNT);
+    await waitReady(page);
+    await page.waitForLoadState('networkidle');
     await page.getByRole('textbox', { name: '要說的話' }).fill('打到一半的字');
     await expireSession(page, url);
+    await dropMux(mux);
     await page.waitForURL(/\/login$/u);
     await page.getByText('登入已失效，請重新登入。登入後回到原本的對話。').waitFor();
     await snap('relogin-login-page');
@@ -139,7 +165,7 @@ test('按送出才發現失效：送出的那一句不丟，同一個帳號登�
   await eachMode('relogin-submit', async (page, url) => {
     await page.goto(url);
     await signInThroughPage(page, E2E_ACCOUNT);
-    await expect.poll(() => page.getByRole('main').getByRole('status').textContent()).toBe('就緒');
+    await waitReady(page);
     await page.getByRole('textbox', { name: '要說的話' }).fill('按送出那一句');
     await expireSession(page, url);
     await page.getByRole('button', { name: '送出' }).click();
@@ -157,7 +183,7 @@ test('對話中途失效後換別的帳號登入：看不到前一個人的草�
     await signInThroughPage(page, E2E_ACCOUNT);
     await page.getByRole('textbox', { name: '要說的話' }).fill('前一頁的字');
     await page.goto(`${url}?next=1`);
-    await expect.poll(() => page.getByRole('main').getByRole('status').textContent()).toBe('就緒');
+    await waitReady(page);
     await page.getByRole('textbox', { name: '要說的話' }).fill('前一個人的字');
     expect(await page.evaluate(() => history.length)).toBeGreaterThan(1);
     await expireSession(page, url);

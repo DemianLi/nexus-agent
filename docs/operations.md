@@ -1892,7 +1892,7 @@ nexus-agent serve --process-model per-thread
 - **執行檔不能帶 setuid／setgid，node 行程不能帶 capability**（例如對 node 做過 `setcap cap_net_bind_service`）。監督行程替子行程設了「父行程死了就跟著死」（`PR_SET_PDEATHSIG`），這兩種情形下核心在 exec 時會把它清掉，監督行程被 `SIGKILL` 時就留下孤兒，所以起動時查到就拒起。capability 是看 serve 自己行程的 `CapPrm`，以 root 跑時不查（root 本來就有全部的 capability）；監督行程執行檔上的 file capability 查不到、**不擋**，不要對它做 `setcap`。要綁 1024 以下的 port，放在反向代理後面（見〈放在反向代理後面〉）。
 - `composition`（布林，預設 `false`）**是測試路徑用的開關，出貨不開**；出貨的切換見 [#3383](https://github.com/DemianLi/nexus-agent/issues/3383)。`true` 時啟動器在 `supervisorBinary` 旁邊找 `nexus-composition`，給監督行程帶 `--composition`，每條對話起一對（組合行程加葉子）；旁邊沒有這一支就拒起。**關著（省略也是關）時給監督行程的命令列與沒有這個鍵時逐字相同。**只在 `per-thread` 下有作用。離線包不帶 `nexus-composition`，同監督行程要自己放。
   - 開著而且啟動器解得出會話日誌根時，會話日誌由組合行程寫（[#2571](https://github.com/DemianLi/nexus-agent/issues/2571)）：讀、續接與舊版遷移照舊在對話行程，磁碟上的位元組相同。併批窗口固定 10 ms，`session-persistence` 的 `windowMs` 這時不生效。組合行程不在了，這條對話之後的事件寫不進去。
-  - 開著時，`contract: 'v2'` 的列（出貨的函式插件除了 `system-prompt` 都是）不經 Cordis，而是核心掛在葉子上（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：啟動器把一棵沒有列、只寫了宿主提供哪些服務的期望樹寫成 harness home 的 `composition-tree.json`，給組合行程 `--tree <檔>`，給對話行程 `--kernel`；這些列由 serve 每次讀清單時整份經葉子對組合行程的 `tree` 呼叫送去，組合行程用內核的 `commit` 提交（先掛後卸，候選不健康就整次被拒），回覆在提交結束才送。每一列帶清單上的 `config`；整次被拒時這幾列判成掉了（掉在 `apply`，訊息是內核給的原因），記不記 `failed` 照〈被拒絕、掛不上、自己停用也進紀錄〉的規則。沒有 `manifest` 的插件照舊走相容層。宿主提供的服務是 `tools`、`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`、`projections`、`skillSources`、`commands`、`memory`：期望樹檔的 `host` 列這九項；清單掛著落盤時另有 `sessionDurability`，不寫進檔，由 `tree` 每次帶上。v2 的列拿到的這些 handle 都接在對話行程自己持有的物件上：讀的方法取 `LeafTree.hostService`，登記的方法經 `LeafTree.adoptKernel*`，登記者是那一列；這個模式的對話行程不建 Cordis 的 `Context` 與插件樹，不是 `v2` 的函式插件列只掛得了由宿主掛的 `system-prompt`，其他的判成掉了。組合行程收尾（stdin 讀到 EOF 或 SIGTERM）時，葉子還連著就先對它發 `dispose`、等回報，最多 5 秒；監督行程只在葉子已經不在時才關組合行程的 stdin，所以經監督行程收尾時沒有東西要卸。私有根孤兒暫存的背景清掃在這個模式下登記在 serve 自己的收尾清單上，不掛在 Cordis 的 effect 上。
+  - 開著時，`contract: 'v2'` 的列（出貨的函式插件都是）不經 Cordis，而是核心掛在葉子上（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：啟動器把一棵沒有列、只寫了宿主提供哪些服務的期望樹寫成 harness home 的 `composition-tree.json`，給組合行程 `--tree <檔>`，給對話行程 `--kernel`；這些列由 serve 每次讀清單時整份經葉子對組合行程的 `tree` 呼叫送去，組合行程用內核的 `commit` 提交（先掛後卸，候選不健康就整次被拒），回覆在提交結束才送。每一列帶清單上的 `config`；整次被拒時這幾列判成掉了（掉在 `apply`，訊息是內核給的原因），記不記 `failed` 照〈被拒絕、掛不上、自己停用也進紀錄〉的規則。沒有 `manifest` 的插件照舊走相容層。宿主提供的服務是 `tools`、`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`、`projections`、`skillSources`、`commands`、`memory`：期望樹檔的 `host` 列這九項；清單掛著落盤時另有 `sessionDurability`，不寫進檔，由 `tree` 每次帶上。v2 的列拿到的這些 handle 都接在對話行程自己持有的物件上：讀的方法取 `LeafTree.hostService`，登記的方法經 `LeafTree.adoptKernel*`，登記者是那一列；這個模式的對話行程不建 Cordis 的 `Context` 與插件樹，不是 `v2` 的函式插件列判成掉了。組合行程收尾（stdin 讀到 EOF 或 SIGTERM）時，葉子還連著就先對它發 `dispose`、等回報，最多 5 秒；監督行程只在葉子已經不在時才關組合行程的 stdin，所以經監督行程收尾時沒有東西要卸。私有根孤兒暫存的背景清掃在這個模式下登記在 serve 自己的收尾清單上，不掛在 Cordis 的 effect 上。
 - `startTimeoutMs`（毫秒，非負整數，`0` 不判）交給監督行程的 `--start-timeout-ms`：對話行程從起行程到它回 `ready` 的上限，已指派 thread 與預熱池裡的都算；逾時被殺，那條 thread 的前台請求回「對話行程沒起來（stalled）」。**省略就不傳旗標，用監督行程的預設（30000），行為與沒有這個鍵時相同。**只在 `per-thread` 下有作用。
   成對的（組合行程加葉子）從起到讀到組合行程的 `ready` 算一筆，補葉子時另算一筆，過了就整對收、`down` 帶 `stalled`；`nexus-agent serve` 起的是不成對的，從 spawn 到讀到對話行程自己的 `ready` 算一筆，預熱池裡的也算，過了殺它；已指派的回 `down(stalled)`，預熱池的沒有 thread、不回 `down`，之後照預熱池的退避再補：從退避起點（`--front-restart-ms` 與 100 毫秒的較大者）起、每失敗一次加倍、最多 30 秒。距上一次預熱失敗至少 60 秒，或這個預熱行程到過 `ready`、活過 60 秒才死，等待就回到起點；看的是失敗的時間，不看有沒有行程被指派走。永不 `ready` 的預熱行程每次要活到逾時才死，預設 30 秒，所以等待長到 30 秒那一輪之後會回到起點重來，補的間隔仍至少隔一個逾時。旗標小於 100 毫秒（含 0）時退避起點是 100 毫秒，前台重起的間隔仍是旗標本身。`startTimeoutMs` 的預設 30000 是跟 `--host-ready-timeout-ms` 取同一個值；依據是 CI 兩輪共 40 個樣本，冷起動 1.4–2.3 秒（最大 2274 ms）。量的是跑原始碼的對話行程，不含外掛與 MCP，也不是客戶主機，所以只說 30 秒對這個量測有餘裕，不是對任何部署都夠（細節見 [#2852](https://github.com/DemianLi/nexus-agent/issues/2852)）。
 - **一條 thread 一直死會被放慢重起**（#2815）：同一條 thread 的行程（成對是一對）連續死在 60 秒內（`--front-restart-ms` 大過 30 秒時是實際上限的兩倍），第一次照常重起，第二次起前台再要它時監督行程先不起，只回上一次的死因（`down`），等一個窗過了才又起；窗從退避起點（`--front-restart-ms` 與 100 毫秒的較大者，預設 1 秒）起、每連續失敗一次加倍、最多 30 秒（起點比 30 秒大就用它），不放棄。別的 thread 不受影響。逐出（`evicted`）與停機不算失敗。
@@ -1913,6 +1913,12 @@ nexus-agent serve --process-model per-thread
   掉列紀錄檔由各對話行程直接寫同一個檔，路徑與格式同 `single`。
 - **插件模組每個對話行程各求值一次、各試組一次**（`single` 整台一次），所以求值的總次數跟著起過的行程數走；清單本身在起動與組裝綁著的那條 thread 時各讀一次。
   起動試組實測約 19 ms（主機負載約 12 時量的）；預熱的行程在綁 thread 之前就做完，不在請求路徑上，只有預熱池空了的冷開才算進第一句的延遲。
+- **連不上的 MCP server 在開始聽之後才報**（跟 `single` 不同，是宣告的偏差）：起動前的試組不連 MCP（前台沒有宿主連線，對話行程的宿主還沒接上）。前台開始聽之後用監督行程給的 token 連宿主，等宿主就緒，把清單再組一次：清單上每一列 MCP 各向宿主 `open` 一次，連不上的照 `single` 那一段（`警告：N 則外掛掛上時交出的話：`，底下一行 `<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`）印進伺服器日誌，再收掉、關掉這條宿主連線。
+  - 不擋起動：`single` 在印網址之前報，`per-thread` 在之後、宿主就緒時報。
+  - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。宿主的取用最多等 5 秒，起得慢的 server 報 `still connecting after <ms>ms`；`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）才報，沒有自己的上限。
+  - 一個前台報一次，對話行程不報；前台被監督行程重起時再報一次。thread 組裝時的 `[組裝] thread … 警告：` 兩種模式都照舊。
+  - 宿主的連線不回收（[`host-mcp.md`](host-mcp.md)〈stdio〉的「池不回收」），所以這一次 `open` 會讓 stdio server 在起動時就起在宿主底下（連得上的也是），之後的對話共用它。
+  - **組合模式（`composition` 開著）不報**：宿主帶 `--mcp-composition-only`，前台的 `open` 一律回 `denied`，照常報會把每一列都印成連不上。前台改記一行 `[MCP] 組合模式開著：MCP 只由組合行程代發，起動時不報連不上的 MCP server，要等 thread 組裝時才看得到`。
 - **試組掉了的列每個行程各記各的**：前台起動時試組掉了的列，每個新起的對話行程會再試一次；同一個行程裡設定沒變就不再試，改了才重試。
   `single` 整台記一份，只試一次。多試的那一次代價是那一列自己的 `apply`，實測跟沒有掉列的試組分不出差別（量測雜訊之內）。
 - **「啟動時讀一次」的列**（例如 `thread-title`）改了：寫入口回 `restart`，落盤開著時，前台在下一次綁上或放掉一條 thread 時記一次「已儲存，待重啟」（落盤關掉時 `per-thread` 不記這一句，見 [#2529](https://github.com/DemianLi/nexus-agent/issues/2529)）。在 `per-thread` 下：
@@ -1948,7 +1954,7 @@ nexus-agent serve --process-model per-thread
     到它又收下一條連線之前不重記。要放寬就調高宿主的硬上限（`ulimit -Hn`，或服務管理器的 `LimitNOFILE`）。
 - **重起**：宿主結束之後照退避重起：第一次等 1 秒，之後每次加倍，最長 30 秒；活過 60 秒才結束的，下一次回到 1 秒。
   新的宿主一 `ready`，監督行程就把整張身分表重送一次，已經在跑的前台與對話行程拿原本的 token 重連就好。
-  對話行程拿到 token 就去連宿主，斷了自己重連（見下面〈對話行程連宿主〉）；前台只收下 token，不連宿主。
+  對話行程拿到 token 就去連宿主，斷了自己重連（見下面〈對話行程連宿主〉）；前台只在開始聽之後連一次，報完連不上的 MCP server 就關（見上面「連不上的 MCP server 在開始聽之後才報」；組合模式開著時不連）。
   - 宿主在 `ready` 之前連續失敗 5 次，整台停機，結束碼 4。起了 30 秒還沒 `ready` 的，殺掉，也算一次失敗。
   - `ready` 之後才死的不算進這個次數，一律照退避重起，不會讓整台停機。
   - 插件清單壞了（下面〈插件清單〉）時怎麼處理，看這台 serve 起來之後宿主有沒有 `ready` 過，見下面〈插件清單〉。
@@ -1990,7 +1996,7 @@ nexus-agent serve --process-model per-thread
     - 同一份環境解得出代理（`HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY`，解法與模型請求那條相同）：那一列多一個 `proxy`。解的環境與模型請求看的是同一份：帶 `--live` 時是行程環境加上兩層 `.env`（目前資料夾、harness home；行程環境優先，其次目前資料夾，最後 home），沒帶 `--live` 只有行程環境。`.env` 的值不會進行程環境，監督行程與子行程繼承的環境不變。任何一份 `.env` 壞了（設了只有啟動環境能設的名字，目前資料夾那份設代理也算），啟動器就丟錯，不再等前台起來才丟。
     - 沒設 `NODE_EXTRA_CA_CERTS`：那一列不帶 `roots`，宿主不信任任何 https 憑證：網址是 https 的 MCP server 連不上，錯誤訊息指名 `NODE_EXTRA_CA_CERTS`；http 與 stdio 的 server 照常。只設代理、沒設根，那一列只帶 `proxy`。
     - `NODE_EXTRA_CA_CERTS` 指的檔讀不了、是空檔或裡面有認不得的憑證：`mcp` 插件照常掛上，改用空信任庫，標準錯誤記一行 `nexus-host: mcp 警告：…`（指名檔案與原因）；https 的 MCP server 在 `open` 時被拒，錯誤訊息同樣指名檔案與原因，http 與 stdio 的 server 照常。
-    - **per-thread 的對話行程連 MCP 一律走宿主**（`mcp` 沒掛上時，工具連不上，不退回 TS 自己連）：每條對話向宿主 `open` 一份綁定，同一份設定整台共用一份連線。單行程（`single`）、CLI 與前台的試組不經宿主，照舊由 TS 自己連。
+    - **per-thread 的對話行程連 MCP 一律走宿主**（`mcp` 沒掛上時，工具連不上，不退回 TS 自己連）：每條對話向宿主 `open` 一份綁定，同一份設定整台共用一份連線。單行程（`single`）與 CLI 不經宿主，照舊由 TS 自己連；前台與對話行程起動前的試組用不連線的門面，不連任何 server。前台開始聽之後經宿主各 `open` 一次（組合模式開著時不做），見上面「連不上的 MCP server 在開始聽之後才報」。
     - 宿主重起（崩潰、被監督行程重起）時，對話行程自己重連宿主（重連間隔封頂 1 秒），執行中的 MCP 工具呼叫回「結果不明」、不自動重送；呼叫進來時綁定還沒回來的，最多等 5 秒，到了回 `server is disconnected`。
   - 宿主只在起來時讀這個檔。環境變了之後（包括帶 `--live` 時 `.env` 裡的代理），要重起 serve 才會重寫並讀到；單獨結束宿主行程，監督行程重起的宿主讀的是同一份舊檔。前台被重起時會重讀 `.env`、模型請求吃到新的代理，宿主清單不會跟著重讀，兩邊要等 serve 重起才一致。
   - 檔案是 JSON 陣列，一列一個插件：`name`（必填）、`config`（選填，交給插件自己判）、`disabled`（選填，`true` 或 `false`；`null` 當沒寫）。
@@ -3371,6 +3377,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 - **`config` 是整份替換**：想只改後綴，其餘格子要一起重述，否則回到預設值（`core` 的預設是不開、身分句的預設是開）。
 - **插值是嚴格的**：只認 `{{model}}`（這個 agent 的模型）與 `{{cwd}}`，寫了別的名字就是
   **啟動失敗**（CLI 與 `serve` 都在進對話、印網址之前報出來，指名是哪一格哪個變數）。不是空字串、也不是原樣保留。
+  組合模式例外：這一列由內核在接上橋之後才掛，`serve` 起得來，但每條 thread 都建不起來（訊息指名那個變數記在 serve 的日誌）。
 - **`{{cwd}}` 是 `/`**：agent 看到的檔案系統是虛擬的（掛了 `--workspace` 也是），
   真實路徑不會告訴模型。
 - 沒有任何一段有字（身分句與核心都關掉、其餘都空）時，這顆 middleware 根本不掛。
