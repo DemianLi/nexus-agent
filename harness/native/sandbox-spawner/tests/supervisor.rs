@@ -5119,3 +5119,40 @@ fn model_request_round_trip_and_supervisor_cpu() {
         assert!(h.wait_exit().success());
     }
 }
+
+/// 組合行程的 `hello` 也帶模型請求上限（拿假對話行程當組合行程：不宣告 loop、不連橋，只記收到的 `hello`）。葉子的紀錄是 `.l.sock.log`，不算。
+#[test]
+fn the_composition_hello_carries_the_model_request_limit_too() {
+    let mut h = Harness::start(Options {
+        composition: Some(example("fake_conversation")),
+        extra: vec![
+            "--model-requests",
+            "3",
+            "--composition-arg",
+            "--no-loop",
+            "--composition-arg",
+            "--no-register",
+        ],
+        ..Options::default()
+    });
+    h.ensure("a");
+    let run = h.dir.join("run");
+    let heard = || {
+        std::fs::read_dir(&run)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                let name = path.to_string_lossy();
+                name.ends_with(".sock.log") && !name.ends_with(".l.sock.log")
+            })
+            .any(|path| {
+                std::fs::read_to_string(path)
+                    .unwrap_or_default()
+                    .lines()
+                    .any(|line| line == "model-requests 3")
+            })
+    };
+    assert!(wait_until(heard));
+}
