@@ -116,6 +116,7 @@ interface Session {
 /** 產品路徑建 agent（`approvals.gate`），接上真的 handler 與真的 client，零 port。 */
 async function open(threadId: string, tools: readonly string[]): Promise<Session> {
   const built = await createNexusAgent({
+    historySource: 'state',
     model: scripted(tools),
     checkpointer: new MemorySaver(),
     plugins: [spyPlugin(tools), gatePlugin(tools)],

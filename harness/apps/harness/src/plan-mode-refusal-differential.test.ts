@@ -83,6 +83,7 @@ function exitVerdicts(events: readonly SessionEvent[]): unknown[] {
 async function run(scenario: Scenario): Promise<Fingerprint> {
   const model = new ScriptedChatModel({ turns: SCRIPT });
   const { agent, attachSession, dispose } = await createNexusAgent({
+    historySource: 'state',
     model,
     plugins: [
       createHostServicesPlugin({ channel: { kind: 'policy-never' } }),

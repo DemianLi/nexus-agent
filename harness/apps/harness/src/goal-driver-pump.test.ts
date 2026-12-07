@@ -115,6 +115,7 @@ async function build(options: {
   const state: ScriptedModelState = { turn: 0, boundToolNames: [], lastPrompt: [], prompts: [] };
   const violations: string[] = [];
   const { agent, dispose, attachSession, services } = await createNexusAgent({
+    historySource: 'state',
     model: new ScriptedChatModel({ turns: options.turns, shared: state }) as never,
     plugins: [
       plugin,

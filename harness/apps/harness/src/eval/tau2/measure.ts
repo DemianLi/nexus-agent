@@ -6,7 +6,7 @@ import { tagModelRoute } from '@nexus/core';
 
 import { ScriptedChatModel } from '../../scripted-model.js';
 import { toAgentInvocation } from '../../messages.js';
-import { openBenchmarkAgent } from '../assembly.js';
+import { openBenchmarkAgent, THREAD_ID } from '../assembly.js';
 import { loadTau2Plugins, MCP_SERVER_NAME, policySkillFiles } from './composition.js';
 import type { DomainDescription } from './protocol.js';
 import { startToolServer, ToolGate } from './tool-server.js';
@@ -36,8 +36,9 @@ export async function composeTau2(
       sharedFiles: policySkillFiles(domain.policy, withoutPolicySkill),
     });
     try {
+      opened.beginTurn('你好');
       await opened.agent.invoke(toAgentInvocation('你好'), {
-        configurable: { thread_id: 'tau2-compose' },
+        configurable: { thread_id: THREAD_ID },
       });
     } finally {
       await opened.dispose();

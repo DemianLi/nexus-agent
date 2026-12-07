@@ -69,6 +69,7 @@ async function loopPrompts(
     ...(argsFor !== undefined && { argsFor }),
   });
   const { agent, dispose } = await createNexusAgent({
+    historySource: 'state',
     model,
     plugins: [createEchoPlugin(), ...(extra?.plugins ?? [])],
     ...(extra?.repeatReminder !== undefined && { repeatReminder: extra.repeatReminder }),
@@ -152,6 +153,7 @@ describe('提醒在正式路徑上進得了模型的 prompt', () => {
     };
     const model = new LoopingChatModel({ toolName: ECHO_TOOL_NAME });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [createEchoPlugin(), denyEcho],
       recursionLimit: 20,
@@ -172,6 +174,7 @@ describe('提醒在正式路徑上進得了模型的 prompt', () => {
   it('明著關掉就完全不出現', async () => {
     const model = new LoopingChatModel({ toolName: ECHO_TOOL_NAME });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [createEchoPlugin()],
       recursionLimit: 20,
@@ -208,6 +211,7 @@ describe('摘要與提醒一起跑', () => {
   it('摘要觸發之後鏈沒有歸零，第 8 次那道門檻照樣命中', async () => {
     const model = new LoopingChatModel({ toolName: ECHO_TOOL_NAME });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [createEchoPlugin()],
       recursionLimit: 30,
@@ -291,6 +295,7 @@ describe('subagent 那一輪也有，而且跟 root 的計數分開', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [createEchoPlugin(), crew],
       summarization: false,

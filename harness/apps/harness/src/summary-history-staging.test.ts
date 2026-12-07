@@ -137,6 +137,7 @@ async function converse(options: {
 }) {
   const model = new BehaviorModel(options.behavior);
   const built = await createNexusAgent({
+    historySource: 'state',
     model,
     backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
     checkpointer: new MemorySaver(),
@@ -348,6 +349,7 @@ describe('子代理被摘掉的原文在它自己的日誌上', () => {
     ];
     const model = new ScriptedChatModel({ turns });
     const built = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
       checkpointer: new MemorySaver(),
