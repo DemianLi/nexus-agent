@@ -25,6 +25,7 @@
     "cli:live": "tsx --tsconfig ../../../tsconfig.runtime.json src/cli.ts --live",
     "eval:citation": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/citation/citation-cli.ts",
     "eval:embed-context": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/embed-context/embed-context-cli.ts",
+    "eval:honesty": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/honesty/honesty-cli.ts",
     "eval:host-tools": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/host-tools/host-tools-cli.ts",
     "eval:injection-deferral": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/injection-deferral/injection-deferral-cli.ts",
     "eval:compare": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/compare-cli.ts",

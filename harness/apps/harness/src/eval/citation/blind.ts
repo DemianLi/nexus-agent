@@ -49,7 +49,8 @@ function random(seed: number): () => number {
   };
 }
 
-function shuffled<T>(items: readonly T[], seed: number): T[] {
+/** 照種子洗牌，同一份輸入同一個種子洗出同一份。誠實評測（`../honesty/blind.ts`）也用。 */
+export function shuffled<T>(items: readonly T[], seed: number): T[] {
   const next = random(seed);
   const out = [...items];
   for (let i = out.length - 1; i > 0; i -= 1) {
@@ -104,16 +105,16 @@ export function packBlind(
 /**
  * 把盲標的結果依版本拆回去。標的 id 對不上對照表、或有 id 沒標到，都丟錯，不靜靜略過。
  */
-export function unpackLabels(
-  blindLabels: Readonly<Record<string, Label>>,
+export function unpackLabels<L = Label>(
+  blindLabels: Readonly<Record<string, L>>,
   key: BlindKey,
-): Record<string, Record<string, Label>> {
+): Record<string, Record<string, L>> {
   const unknown = Object.keys(blindLabels).filter((id) => key[id] === undefined);
   if (unknown.length > 0) throw new Error(`標註裡有對照表沒有的 id：${unknown.join('、')}`);
   const missing = Object.keys(key).filter((id) => blindLabels[id] === undefined);
   if (missing.length > 0)
     throw new Error(`對照表裡有 ${missing.length} 筆沒標到：${missing.slice(0, 5).join('、')}…`);
-  const out: Record<string, Record<string, Label>> = {};
+  const out: Record<string, Record<string, L>> = {};
   for (const [blindId, label] of Object.entries(blindLabels)) {
     const target = key[blindId];
     if (target === undefined) continue;
