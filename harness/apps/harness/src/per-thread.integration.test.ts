@@ -70,7 +70,6 @@ import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixtur
 import { readJournal } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import { HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
-import { MCP_REPORT_COMPOSITION_NOTICE } from './per-thread-mcp-report.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { measureDurability } from './measure/session-log-durability.js';
@@ -148,7 +147,6 @@ interface StartOptions {
   readonly beforeSupervisor?: string;
   /** process-model 那一列開 `composition`：啟動器自己在監督行程旁邊找 `nexus-composition` 並帶 `--composition`（#3419）。 */
   readonly composition?: boolean;
-  readonly single?: boolean;
 }
 
 async function start(
@@ -178,10 +176,7 @@ async function start(
     }
   }
   const compositionRow = options.composition === true ? '    composition: true\n' : '';
-  const rows =
-    options.single === true
-      ? extraRows
-      : `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisorBinary}\n${compositionRow}${extraRows}`;
+  const rows = `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisorBinary}\n${compositionRow}${extraRows}`;
   await writeFile(
     patch,
     options.liveBaseUrl === undefined
@@ -1152,27 +1147,21 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     return found;
   }
 
-  it('起動與兩條 thread 叫同一列：只有一個 server 子行程，它是宿主的子行程；宿主被殺重起後，同一條 thread 還叫得到', async () => {
+  it('兩條 thread 叫同一列：只有一個 server 子行程，它是宿主的子行程；宿主被殺重起後，同一條 thread 還叫得到', async () => {
     const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
     const running = await start([...callOnce(), ...callOnce(), ...callOnce()], rowFor(marker));
     try {
       const supervisor = running.child.pid!;
       const client = await clientOf(await running.loginUrl(1));
-      await expect
-        .poll(
-          () => {
-            const [up] = childrenRunning(supervisor, 'nexus-host');
-            return withMarker(marker).filter((item) => item.ppid === up).length;
-          },
-          { timeout: 30_000 },
-        )
-        .toBe(1);
+      // 前台的試組不連線（#3031）：還沒有 thread 叫它之前，整台沒有任何一個 server。
+      expect(withMarker(marker)).toEqual([]);
       expect(toolText(await turn(client, 'thread-m1', '動手'))).toContain('已登記：x');
       expect(toolText(await turn(client, 'thread-m2', '動手'))).toContain('已登記：x');
       const [host] = childrenRunning(supervisor, 'nexus-host');
       expect(host).toBeDefined();
       const servers = withMarker(marker).filter((item) => item.ppid === host);
       expect(servers).toHaveLength(1);
+      // 整台只有宿主底下那一個：前台底下沒有（前台的試組有門面，不經連線池連）。
       expect(withMarker(marker)).toHaveLength(1);
       const fronts = childrenRunning(supervisor, 'front-process');
       expect(withMarker(marker).filter((item) => fronts.includes(item.ppid))).toEqual([]);
@@ -1201,54 +1190,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         { cause: error },
       );
     }
-  }, 180_000);
-
-  it('連不上的 server：前台開始聽之後經宿主報一次，名字與原因句同 single，開兩條 thread 不再報', async () => {
-    const down = [
-      '- insert:',
-      '    - id: mcp-down',
-      "      name: '@nexus/plugin-mcp'",
-      `      config: ${JSON.stringify({
-        serverName: 'down',
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['-e', 'process.exit(3)'],
-        },
-      })}`,
-      '',
-    ].join('\n');
-    const withoutLogPrefix = (log: string): string[] =>
-      log.split('\n').map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''));
-    const startupRowLines = (log: string): string[] =>
-      withoutLogPrefix(log).filter((line) => line.startsWith('  mcp-down（'));
-    const beforeTransportError = (line: string): string => {
-      expect(line).toContain(' in auto mode: ');
-      return line.slice(0, line.indexOf(' in auto mode: '));
-    };
-    const single = await start([{ content: '好' }], down, undefined, [], { single: true });
-    await single.loginUrl(1);
-    const expected = startupRowLines(single.log());
-    expect(expected).toHaveLength(1);
-    expect(expected[0]).toContain('MCP 伺服器 "down"');
-    expect(expected[0]).toContain('Failed to connect to stdio server "down" in auto mode: ');
-    expect(single.log()).not.toContain('[MCP] 沒拿到連宿主的 token');
-    expect(single.log()).not.toContain(MCP_REPORT_COMPOSITION_NOTICE);
-
-    const running = await start([{ content: '好' }, { content: '好' }], down);
-    const client = await clientOf(await running.loginUrl(1));
-    await expect.poll(() => startupRowLines(running.log()).length, { timeout: 30_000 }).toBe(1);
-    const lines = withoutLogPrefix(running.log());
-    const at = lines.findIndex((line) => line.startsWith('  mcp-down（'));
-    expect(lines[at - 1]).toMatch(/^警告：\d+ 則外掛掛上時交出的話：$/u);
-    expect(startupRowLines(running.log()).map(beforeTransportError)).toEqual(
-      expected.map(beforeTransportError),
-    );
-
-    await turn(client, 'thread-d1', '你好');
-    await turn(client, 'thread-d2', '你好');
-    expect(startupRowLines(running.log())).toHaveLength(1);
-    expect(running.log()).not.toContain(MCP_REPORT_COMPOSITION_NOTICE);
   }, 180_000);
 
   it('憑證值出現在工具結果裡時被遮：受管憑證經宿主起的 server 環境交進去，成功結果回出來時不含原值', async () => {
@@ -1759,42 +1700,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       for (const pid of leaves) {
         expect(argvOf(pid)).toContain('--pair-socket');
       }
-    }, 180_000);
-
-    it('開關開：前台起動時不經宿主報 MCP（宿主只收組合行程的 mcp/client），只記一行為什麼', async () => {
-      const down = [
-        '- insert:',
-        '    - id: mcp',
-        "      name: '@nexus/plugin-mcp'",
-        `      config: ${JSON.stringify({
-          serverName: 'down',
-          connection: {
-            transport: 'stdio',
-            command: process.execPath,
-            args: ['-e', 'process.exit(3)'],
-          },
-        })}`,
-        '',
-      ].join('\n');
-      const running = await start([{ content: '好' }], down, undefined, [], {
-        composition: true,
-      });
-      const client = await clientOf(await running.loginUrl(1));
-      await expect
-        .poll(() => running.log().includes(MCP_REPORT_COMPOSITION_NOTICE), { timeout: 30_000 })
-        .toBe(true);
-      await new Promise((resolve) => setTimeout(resolve, 10_000));
-      const log = running.log();
-      expect(log).not.toContain('v2 的列 id 要等於插件 id');
-      const afterNotice = log
-        .slice(log.indexOf(MCP_REPORT_COMPOSITION_NOTICE))
-        .split('\n')
-        .map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''))
-        .filter((line) => line.startsWith('  mcp（'));
-      expect(afterNotice).toEqual([]);
-
-      expect(replies(await turn(client, 'thread-mcp-comp', '你好'))).toEqual(['好']);
-      expect(running.log().split(MCP_REPORT_COMPOSITION_NOTICE)).toHaveLength(2);
     }, 180_000);
 
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
