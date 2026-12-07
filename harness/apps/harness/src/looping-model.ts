@@ -28,6 +28,9 @@ import type { BaseChatModelParams } from '@langchain/core/language_models/chat_m
 import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { ChatResult } from '@langchain/core/outputs';
+import type { ModelDescription, ModelPort, ModelRequest, ModelStreamChunk } from '@nexus/model';
+
+import { chunkOfMessage } from './base-chat-openai.js';
 
 export interface LoopingChatModelOptions extends BaseChatModelParams {
   /** 每一輪要呼叫的工具名。預設 `echo`。 */
@@ -52,7 +55,7 @@ export interface LoopingChatModelOptions extends BaseChatModelParams {
 }
 
 /** 每一輪都回同一個工具呼叫的假模型。 */
-export class LoopingChatModel extends BaseChatModel {
+export class LoopingChatModel extends BaseChatModel implements ModelPort {
   /** 被問了幾輪。護欄停在哪裡就看它。 */
   calls = 0;
 
@@ -84,13 +87,31 @@ export class LoopingChatModel extends BaseChatModel {
     return this;
   }
 
+  async *streamChunks(request: ModelRequest): AsyncGenerator<ModelStreamChunk> {
+    request.signal?.throwIfAborted();
+    yield chunkOfMessage(await this.nextMessage(request.messages));
+  }
+
+  describeModel(): ModelDescription {
+    return { model: 'looping', route: { model: 'looping' }, displayName: this._llmType() };
+  }
+
+  previewParams(request: Omit<ModelRequest, 'messages'>): Readonly<Record<string, unknown>> {
+    return { model: 'looping', ...request.params };
+  }
+
   async _generate(messages: BaseMessage[]): Promise<ChatResult> {
+    const message = await this.nextMessage(messages);
+    return { generations: [{ text: message.text, message }], llmOutput: {} };
+  }
+
+  private async nextMessage(messages: readonly BaseMessage[]): Promise<AIMessage> {
     this.calls += 1;
     this.seen.push([...messages]);
     if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
 
     const content = '再來一次。';
-    const message = new AIMessage({
+    return new AIMessage({
       content,
       tool_calls: [
         {
@@ -102,6 +123,5 @@ export class LoopingChatModel extends BaseChatModel {
       ],
       usage_metadata: { input_tokens: 100, output_tokens: 10, total_tokens: 110 },
     });
-    return { generations: [{ text: content, message }], llmOutput: {} };
   }
 }
