@@ -138,7 +138,11 @@ test('對話中途失效：回到登入頁，同一個帳號登回來草稿還�
     const mux = await routeMux(page);
     await page.goto(url);
     await signInThroughPage(page, E2E_ACCOUNT);
-    await expect.poll(() => page.getByRole('main').getByRole('status').textContent()).toBe('就緒');
+    await page
+      .getByRole('main')
+      .getByRole('status')
+      .filter({ hasText: /^就緒$/u })
+      .waitFor();
     await page.waitForLoadState('networkidle');
     await page.getByRole('textbox', { name: '要說的話' }).fill('打到一半的字');
     await expireSession(page, url);
