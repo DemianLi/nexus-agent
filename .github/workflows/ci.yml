@@ -568,6 +568,56 @@ jobs:
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      # 其餘八個代表檔用 per-thread 各跑一次（#2341）：只在合併後完整一輪跑，PR 上是 skipped、不擋合併；完整一輪 gate 要 success，紅了就是 develop 紅。
+      # env 要釘，理由同「per-thread 跑內容搜尋」。
+      - name: per-thread 跑 serve-browser-auth
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-browser-auth.test.ts
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      - name: per-thread 跑 embed/serve-login
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login.test.ts
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      - name: per-thread 跑 serve-ops-endpoints
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-ops-endpoints.test.ts
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      - name: per-thread 跑 serve-plugin-journal
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-plugin-journal.test.ts
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      - name: per-thread 跑 serve-session-references
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-session-references.test.ts
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      - name: per-thread 跑 serve-thread-fork
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork.test.ts
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      - name: per-thread 跑 serve-thread-reread
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-reread.test.ts
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      - name: per-thread 跑 goal-server-closing-wire
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/goal-server-closing-wire.test.ts
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
 
   # arm64 的 spawner 只在合併後完整一輪編與測（#1827 D55），不進包、不掛 Release（#1946 issuecomment-6508052433）。
   # 用 GitHub 的 arm64 runner 原生編，不交叉編譯：同一台機器順便在 aarch64 的真核心上跑整合測試。
