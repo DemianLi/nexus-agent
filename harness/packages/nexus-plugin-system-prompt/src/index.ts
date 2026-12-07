@@ -3,8 +3,8 @@
  *
  * ## 形狀
  *
- * 具名匯出 `name`／`inject`／`Config`／`manifest`，**沒有 default**。相依是 `@nexus/sdk`、`@nexus/system-prompt`（服務的定義）
- * 與 `zod`：**沒有一行 `@nexus/core`**（決議 §3-4 第 17 條；lint 規則擋它）。
+ * 具名匯出 `name`／`inject`／`Config`／`manifest`（`contract: 'v2'`）／`plugin`／`apply`，**沒有 default**。相依是 `@nexus/sdk`、
+ * `@nexus/system-prompt`（服務的定義）與 `zod`：**沒有一行 `@nexus/core`、`@nexus/cordis`**（決議 §3-4 第 17 條；lint 規則擋前者）。
  *
  * - **提供一個服務**：`systemPrompt`（`@nexus/system-prompt` 1.2.0），登記內容在 {@link SystemPromptRegistrations}。
  *   **這一列的設定是服務自己的設定**：這個服務建好之後自己登記 {@link systemPromptSectionsOf} 的段。
@@ -20,7 +20,8 @@
  * 是普通的字；代入進去的值不會再被掃一次。
  *
  * **掛載當下驗語法與名字，值每次模型呼叫才取**：這一列自己登記 `model`、`cwd` 兩個名字，掛載當下先用一組
- * 空值把部署方寫的文字走一遍（{@link assertTemplatesValid}），寫壞的設定（`{{modle}}`、`{{a b}}`）當場拋 → 這一列掉 → 必掛 → 起不來。訊息是 `SystemPromptTemplateError`。
+ * 空值把部署方寫的文字走一遍（{@link assertTemplatesValid}），寫壞的設定（`{{modle}}`、`{{a b}}`）當場拋 → 這一列掉 → 必掛。訊息是 `SystemPromptTemplateError`。
+ * single 與 CLI 在啟動時掛，所以起不來；組合模式由內核在接上橋之後掛，serve 起得來，每條 thread 建不起來。
  * 我們的名字在掛載當下就全部知道，所以不必等到第一輪才全面失敗。
  * 值（`model`、`cwd`）是宿主每次呼叫交的：`model` 跟著那一步實際用的模型走。
  *
@@ -46,7 +47,8 @@
  * @module
  */
 
-import { defineManifest, injectOf } from '@nexus/sdk';
+import { injectOf } from '@nexus/sdk';
+import { defineManifestV2, definePluginV2, defineProvide } from '@nexus/sdk/v2';
 import {
   assertSectionRegistrable,
   interpolateStrict,
@@ -60,6 +62,7 @@ import {
 } from '@nexus/system-prompt';
 import type {
   PromptSection,
+  SystemPrompt,
   SystemPromptAssembly,
   SystemPromptVariables,
 } from '@nexus/system-prompt';
@@ -209,11 +212,14 @@ export const inject = injectOf();
 /** 設定的 schema，與 {@link manifest}.config 是同一個物件（一致性套件比對）。 */
 export const Config = systemPromptConfigSchema;
 
-export const manifest = defineManifest({
+const provided = defineProvide<SystemPrompt>()(systemPromptToken.name, systemPromptToken.version);
+
+export const manifest = defineManifestV2({
   id: 'system-prompt',
   version: '1.0.0',
   owner: '平台團隊',
-  provides: [{ token: systemPromptToken.name, version: systemPromptToken.version }],
+  contract: 'v2',
+  provides: [provided],
   consumes: [],
   config: systemPromptConfigSchema,
   // 換程式碼要重啟行程；設定一改，下一條 thread 看到新的前後綴，開著的不動（決議 §3-2 第 6 條）。
@@ -277,3 +283,22 @@ export class SystemPromptRegistrations {
   /** 目前登記的段與變數名的總數。 */
   readonly registrations = (): number => this.#sections.length + this.#variables.length;
 }
+
+/** 組合模式由內核呼叫：回傳 `systemPrompt` 服務。single 與 CLI 不呼叫它，經 {@link hostMount} 由宿主掛。 */
+export const plugin = definePluginV2({
+  manifest,
+  apply(_handles, config) {
+    assertTemplatesValid(config, SYSTEM_PROMPT_VARIABLE_NAMES);
+    const registrations = new SystemPromptRegistrations();
+    const service: SystemPrompt = {
+      section: (section) => registrations.prepareSection(section)(),
+      variable: (variableName) => registrations.prepareVariable(variableName)(),
+      assemble: async () => registrations.assemble(),
+    };
+    for (const variable of SYSTEM_PROMPT_VARIABLE_NAMES) service.variable(variable);
+    for (const section of systemPromptSectionsOf(config)) service.section(section);
+    return { [systemPromptToken.name]: service };
+  },
+});
+
+export const apply = plugin.apply;

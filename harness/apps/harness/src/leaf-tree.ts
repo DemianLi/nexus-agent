@@ -5,14 +5,12 @@ import { CommandRegistrations } from '@nexus/commands/provider';
 import { assertLoadableMemoryPath, concludeTurn } from '@nexus/core';
 import type { EventName, Events, SessionStore } from '@nexus/core';
 import { FsLookupSource } from '@nexus/fs/provider';
-import type * as SystemPromptPlugin from '@nexus/plugin-system-prompt';
 import { ProjectionRegistrations } from '@nexus/projections/provider';
 import type { ServiceToken } from '@nexus/sdk';
 import { sessionDurabilityToken } from '@nexus/session';
 import type { SessionLog } from '@nexus/session';
 import { SessionRegistrations } from '@nexus/session/provider';
 import { SkillSourceRegistrations } from '@nexus/skills/provider';
-import { SYSTEM_PROMPT_VARIABLE_NAMES, systemPromptToken } from '@nexus/system-prompt';
 import type { ToolGate } from '@nexus/tools/provider';
 import { ToolRegistrations } from '@nexus/tools/provider';
 
@@ -21,7 +19,6 @@ import {
   DEFAULT_EVENT_INTERCEPT_GRANTS,
 } from './event-intercept-grants.js';
 import type { EventInterceptGrants } from './event-intercept-grants.js';
-import { isHostMountModule } from './host-mount.js';
 import { KERNEL_DURABLE_HOST_SERVICES, kernelRowOf } from './kernel-tree.js';
 import type { KernelHostService, KernelRow } from './kernel-tree.js';
 import {
@@ -43,7 +40,6 @@ import type {
   TreeRowInput,
   TreeSnapshot,
 } from './plugin-host.js';
-import { normalizedConfig } from './plugin-row-state.js';
 import type { Manifest } from '@nexus/sdk';
 import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
 import type { ThreadServiceGrants } from './thread-service-grants.js';
@@ -485,14 +481,13 @@ export class LeafTree implements FunctionPluginHost {
       this.#durable ? KERNEL_DURABLE_HOST_SERVICES : [],
     );
     const verdicts = new Map<string, RowVerdict>();
-    const prompts: AdoptedService[] = [];
     for (const row of input.rows) {
       verdicts.set(
         row.id,
-        row.contract === 'v2' ? this.#kernelVerdict(row) : this.#hostVerdict(row, prompts),
+        row.contract === 'v2' ? this.#kernelVerdict(row) : this.#nonV2Verdict(row),
       );
     }
-    const adopted = [...this.#kernelServices, ...prompts];
+    const adopted = this.#kernelServices;
     return snapshotOfVerdicts(input.rows, verdicts, this.#registries, {
       read: (token: ServiceToken<unknown>) => {
         const found = adopted.find((service) => service.name === token.name);
@@ -501,6 +496,11 @@ export class LeafTree implements FunctionPluginHost {
           : { value: found.value, provider: found.source, version: found.version };
       },
       adopted: this.#kernelServices,
+      ...(this.awaitingKernel && {
+        rowsAwaitingKernel: new Set(
+          input.rows.filter((row) => row.contract === 'v2').map((row) => row.id),
+        ),
+      }),
     });
   }
 
@@ -536,37 +536,13 @@ export class LeafTree implements FunctionPluginHost {
     return this.#active(treeId(row.id));
   }
 
-  #hostVerdict(row: TreeRowInput, prompts: AdoptedService[]): RowVerdict {
+  #nonV2Verdict(row: TreeRowInput): RowVerdict {
     if (row.disabled) return { kind: 'off' };
-    const id = treeId(row.id);
-    const dropped = (message: string): RowVerdict => ({ kind: 'dropped', stage: 'apply', message });
-    if (!isHostMountModule(row.leafModule)) {
-      return dropped(
-        `${row.id} 不是 v2 的插件：組合模式的葉子沒有 Cordis 樹，掛不了舊契約的函式插件`,
-      );
-    }
-    if (prompts.length > 0) return dropped(`服務 ${systemPromptToken.name} 已經有人提供`);
-    const definition = row.leafModule as unknown as typeof SystemPromptPlugin;
-    try {
-      const config = definition.Config.parse(normalizedConfig(row.config));
-      definition.assertTemplatesValid(config, SYSTEM_PROMPT_VARIABLE_NAMES);
-      const registrations = new definition.SystemPromptRegistrations();
-      for (const variable of SYSTEM_PROMPT_VARIABLE_NAMES) {
-        registrations.prepareVariable(variable)();
-      }
-      for (const section of definition.systemPromptSectionsOf(config)) {
-        registrations.prepareSection(section)();
-      }
-      prompts.push({
-        source: id,
-        name: systemPromptToken.name,
-        version: systemPromptToken.version,
-        value: { assemble: async () => registrations.assemble() },
-      });
-    } catch (error) {
-      return dropped(error instanceof Error ? error.message : String(error));
-    }
-    return this.#active(id);
+    return {
+      kind: 'dropped',
+      stage: 'apply',
+      message: `${row.id} 不是 v2 的插件：組合模式的葉子沒有 Cordis 樹，掛不了舊契約的函式插件`,
+    };
   }
 
   async #commitKernel(

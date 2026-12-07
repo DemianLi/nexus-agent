@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -14,9 +15,10 @@ import {
 import type { Supply, Target } from './composition-inventory.testkit.js';
 import { repositoryRoot } from './repository-root.js';
 
-const KNOWN: Readonly<Record<string, readonly string[]>> = {
-  '#3415': ['@nexus/plugin-system-prompt｜ctx.effect'],
-};
+const KNOWN: Readonly<Record<string, readonly string[]>> = {};
+
+const PROBE_ENTRY = fileURLToPath(new URL('./composition-inventory.fixture.ts', import.meta.url));
+const PROBE: Target = { id: '假插件', entries: [PROBE_ENTRY], files: [PROBE_ENTRY] };
 
 const TAKES_NOTHING = ['#settings/live-model', '#settings/scripted-model'];
 
@@ -37,13 +39,6 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
     uses = await usesOf(targets);
     supply = await currentSupply();
   }, 120_000);
-
-  it('上樹那一份在 harness 的套件才多掃轉接檔', () => {
-    const adapted = targets.filter((target) =>
-      target.entries.some((entry) => entry.endsWith('/cordis-system-prompt.ts')),
-    );
-    expect(adapted.map((target) => target.id)).toEqual(['@nexus/plugin-system-prompt']);
-  });
 
   it('缺口與已知名單一字不差：名單外多一項紅，名單上的項目組合模式已經有了也紅', () => {
     expect(gapsOf(uses, supply)).toEqual(known);
@@ -76,40 +71,23 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
   });
 
   it('突變：一顆插件多取一項不存在的服務，缺口多出來', async () => {
-    const target = targets.find((one) => one.id === '@nexus/plugin-system-prompt')!;
-    const entry = target.entries[0]!;
-    const source = readFileSync(entry, 'utf8');
+    const source = readFileSync(PROBE_ENTRY, 'utf8');
     const mutated = source.replace(
-      'apply(ctx: Context, config: SystemPromptConfig): void {',
-      "$&\n  service(ctx, defineToken<{ ping(): void }>('nope', '1.0.0')).ping();",
+      'void ctx;',
+      "service(ctx, defineToken<{ ping(): void }>('nope', '1.0.0')).ping();",
     );
     expect(mutated).not.toBe(source);
-    const changed = await usesOf([target], {
-      [entry]: `import { defineToken, service } from '@nexus/sdk';\n${mutated}`,
+    const baseline = gapsOf(await usesOf([PROBE]), supply);
+    const changed = await usesOf([PROBE], {
+      [PROBE_ENTRY]: `import { defineToken, service } from '@nexus/sdk';\n${mutated}`,
     });
-    const added = gapsOf(changed, supply).filter((one) => !known.includes(one));
-    expect(added).toEqual([
-      '@nexus/plugin-system-prompt｜nope.ping',
-      '@nexus/plugin-system-prompt｜服務 nope',
-    ]);
+    const added = gapsOf(changed, supply).filter((one) => !baseline.includes(one));
+    expect(added).toEqual(['假插件｜nope.ping', '假插件｜服務 nope']);
   }, 120_000);
 
-  it('缺口卡補上能力而名單沒縮：紅', () => {
-    const closed: Supply = {
-      ...supply,
-      services: new Set([...supply.services, 'ctx']),
-      handles: new Map([...supply.handles, ['ctx', 'raw']]),
-    };
-    expect(gapsOf(uses, closed)).not.toEqual(known);
-    expect(known.filter((one) => !gapsOf(uses, closed).includes(one))).toContain(
-      '@nexus/plugin-system-prompt｜ctx.effect',
-    );
-  });
-
-  it('突變：葉子收不了提供的服務，提供服務的項目回到缺口', () => {
-    const added = gapsOf(uses, { ...supply, provides: false }).filter(
-      (one) => !known.includes(one),
-    );
-    expect(added).toContain('@nexus/plugin-system-prompt｜提供 systemPrompt');
-  });
+  it('突變：葉子收不了提供的服務，提供服務的項目回到缺口', async () => {
+    const probe = await usesOf([PROBE]);
+    expect(gapsOf(probe, supply)).not.toContain('假插件｜提供 inventoryProbe');
+    expect(gapsOf(probe, { ...supply, provides: false })).toContain('假插件｜提供 inventoryProbe');
+  }, 120_000);
 });
