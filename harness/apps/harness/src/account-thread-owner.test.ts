@@ -533,7 +533,9 @@ describe('全域下行只送自己的 thread 的框', () => {
 });
 
 describe('per-thread 前台：記憶體與磁碟上都還沒有的新 thread，問它的對話行程（#3822）', () => {
-  type LiveAccess = NonNullable<NonNullable<WireHandlerOptions['threadActivityElsewhere']>['access']>;
+  type LiveAccess = NonNullable<
+    NonNullable<WireHandlerOptions['threadActivityElsewhere']>['access']
+  >;
 
   /**
    * 前台的形狀：記憶體裡沒有 thread，全域下行由外面接進來的 `tnew` 講話；磁碟上一開始沒有它（還沒第一次落盤）。
@@ -687,6 +689,15 @@ describe('對話行程的 access 路由：只答綁著的那一條、只給主�
     await handler.close();
   });
 
+  it('POST：不答', async () => {
+    const { handler } = await rig({ boundThread: () => 'ta' });
+    const response = await send(handler, 'owner', internalThreadPath('ta', 'access'), {
+      method: 'POST',
+    });
+    expect(response.status).not.toBe(200);
+    await handler.close();
+  });
+
   it('帳號問：不答', async () => {
     const { handler } = await rig({ boundThread: () => 'ta' });
     const response = await ask(handler, 'a', 'ta');
@@ -732,17 +743,24 @@ describe('前台的 socket 轉送：access 問那條 thread 的對話行程', ()
     expect(asked).toEqual([]);
   });
 
+  it('非 2xx：拋', async () => {
+    await expect(port(new Response('nope', { status: 500 })).access('tnew')).rejects.toThrow(
+      '回 500（access）',
+    );
+  });
+
   it.each([
-    ['非 2xx', new Response('nope', { status: 500 })],
+    ['body 是 null', null],
     ['沒有 access 這一格', {}],
     ['access 不是物件', { access: 'a' }],
     ['設定檔認不得', { access: { profile: 'other' } }],
     ['擁有者不是物件', { access: { profile: 'full', owner: 'acc-a' } }],
+    ['擁有者是 null', { access: { profile: 'full', owner: null } }],
     ['擁有者沒有 userId', { access: { profile: 'full', owner: { kind: 'account' } } }],
     ['帳號以外的 kind', { access: { profile: 'full', owner: { kind: 'x', userId: 'u' } } }],
     ['嵌入擁有者缺欄位', { access: { profile: 'full', owner: { userId: 'u', embedder: 'crm' } } }],
-  ])('%s：拋', async (_name, reply) => {
-    await expect(port(reply).access('tnew')).rejects.toThrow();
+  ])('%s：拋認不得', async (_name, reply) => {
+    await expect(port(reply).access('tnew')).rejects.toThrow('的對話行程回的 access 認不得');
   });
 });
 
