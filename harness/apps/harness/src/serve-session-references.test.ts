@@ -92,6 +92,7 @@ describe('GET /threads/:id/session-references', () => {
       id: 'elsewhere',
       createdAt: 5,
       cwd: '/別的專案',
+      owner: { userId: 'serve-test' },
     });
     await other.append([
       {
@@ -312,6 +313,7 @@ describe('候選上限，從 serve 組裝起', () => {
         id,
         createdAt: 100 + at,
         cwd: process.cwd(),
+        owner: { userId: 'serve-test' },
       });
       await session.append([
         {

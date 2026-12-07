@@ -605,6 +605,8 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
       ['plugins', 'GET'],
       ['stop', 'POST'],
       ['turn-failures', 'GET'],
+      ['plugin-failures', 'GET'],
+      ['plugin-failures', 'POST'],
       ['fork-seed', 'POST'],
       ['fork-adopt', 'POST'],
       ['flush', 'POST'],

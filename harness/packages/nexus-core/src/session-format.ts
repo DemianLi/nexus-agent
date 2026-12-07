@@ -250,6 +250,7 @@ export const SESSION_FORMAT_EDGES: readonly SessionFormatEdge[] = [
     ref: '#2649',
     readerBranch: 'harness/packages/nexus-core/src/subagent-mention.ts',
   },
+  { from: 56, to: 57, kind: 'additive', ref: '#3755' },
 ];
 
 /** 產品用的目錄。模組載入時就驗，不合就拋。 */

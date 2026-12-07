@@ -65,9 +65,16 @@ describe('嵌入連線碰非嵌入版的 thread（#2367）', () => {
     const reached = new Promise<void>((resolve) => {
       asked = resolve;
     });
+    let asks = 0;
     const { handler, built } = rig(
       () =>
         new Promise((resolve) => {
+          asks += 1;
+          // 只有第一問（嵌入連線的）停住；獨立頁面那一條的閘（帳號的擁有者檢查）也問一次，照實答「磁碟上還沒有」。
+          if (asks > 1) {
+            resolve(undefined);
+            return;
+          }
           release = resolve;
           asked();
         }),

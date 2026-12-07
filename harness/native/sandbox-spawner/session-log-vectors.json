@@ -200,7 +200,7 @@
     }
   ],
   "write": {
-    "header": { "version": 56, "id": "vector-session", "createdAt": 1700000000000 },
+    "header": { "version": 57, "id": "vector-session", "createdAt": 1700000000000 },
     "batches": [
       [
         { "type": "turn/start", "seq": 0, "time": 1700000000001, "data": {} },
@@ -220,6 +220,6 @@
         }
       ]
     ],
-    "file": "{\"type\":\"session\",\"version\":56,\"id\":\"vector-session\",\"createdAt\":1700000000000}\n{\"type\":\"turn/start\",\"seq\":0,\"time\":1700000000001,\"data\":{}}\n{\"type\":\"request/system\",\"seq\":1,\"time\":1700000000002,\"data\":{\"system\":\"中文、\\\"引號\\\"、\u2028、\\u0001\",\"reason\":\"change\"}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":1700000000003,\"data\":{\"n\":[1.5,1e+21,null,true]}}\n"
+    "file": "{\"type\":\"session\",\"version\":57,\"id\":\"vector-session\",\"createdAt\":1700000000000}\n{\"type\":\"turn/start\",\"seq\":0,\"time\":1700000000001,\"data\":{}}\n{\"type\":\"request/system\",\"seq\":1,\"time\":1700000000002,\"data\":{\"system\":\"中文、\\\"引號\\\"、\u2028、\\u0001\",\"reason\":\"change\"}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":1700000000003,\"data\":{\"n\":[1.5,1e+21,null,true]}}\n"
   }
 }

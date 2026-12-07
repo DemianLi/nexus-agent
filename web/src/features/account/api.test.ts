@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { changePassword, login, logout, tokenLogin } from '@/features/account/api';
+import { changePassword, login, logout } from '@/features/account/api';
 import { fakeServe } from '@/test/account-serve';
 
 describe('account api', () => {
@@ -38,14 +38,6 @@ describe('account api', () => {
         throw new TypeError('Failed to fetch');
       }),
     ).toEqual({ kind: 'offline' });
-  });
-
-  it('用重設符記登入送 auth/token-login', async () => {
-    const { fetch, calls } = fakeServe({
-      'auth/token-login': () => Response.json({ mustChangePassword: true }),
-    });
-    expect(await tokenLogin('a', 'tok', fetch)).toEqual({ kind: 'ok', mustChangePassword: true });
-    expect(calls[0]?.body).toEqual({ id: 'a', token: 'tok' });
   });
 
   it.each([

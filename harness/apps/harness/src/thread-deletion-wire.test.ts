@@ -66,6 +66,7 @@ function listedOnDisk(titles: Record<string, string>) {
       .filter((id) => existsSync(join(projectDir, sessionDirectoryName(id))))
       .map((id) => ({ threadId: id, updatedAt: 1, blank: false, title: titles[id] })),
     unreadable: 0,
+    access: new Map(Object.keys(titles).map((id) => [id, { profile: 'full' as const }])),
   });
 }
 

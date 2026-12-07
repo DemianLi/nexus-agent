@@ -124,6 +124,7 @@ function front(
   const local = {
     admit: () => undefined,
     embedRefusal: async () => undefined,
+    accountRefusal: async () => undefined,
     handle: async () => new Response('local', { status: 418 }),
     close: async () => {},
     stopAdmission: () => {},
@@ -298,6 +299,8 @@ describe('createFrontWireHandler 的內部路由', () => {
       ['plugins', 'GET'],
       ['activity', 'GET'],
       ['turn-failures', 'GET'],
+      ['plugin-failures', 'GET'],
+      ['plugin-failures', 'POST'],
       ['stop', 'POST'],
       ['fork-seed', 'POST'],
       ['fork-adopt', 'POST'],
@@ -939,5 +942,87 @@ describe('createFrontWireHandler 的核准', () => {
     expect((await sent.response).status).toBe(200);
     expect(h.approvals).toEqual([]);
     expect(h.bodies).toEqual([sent.body]);
+  });
+});
+
+describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
+  const BOB = { kind: 'account', accountId: 'acc-b', role: 'user', loginId: 'l-b' } as const;
+
+  function accountFront(socket: string, ensured: string[], refuse: (path: string) => boolean) {
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    const local = {
+      admit: () => undefined,
+      embedRefusal: async () => undefined,
+      accountRefusal: async (pathname: string) =>
+        refuse(pathname) ? new Response('thread_not_owned', { status: 200 }) : undefined,
+      handle: async () => new Response('local', { status: 418 }),
+      close: async () => {},
+      stopAdmission: () => {},
+    } as unknown as IdleSweepingWireHandler;
+    return createFrontWireHandler({
+      local,
+      supervisor: supervisorAnswering(socket, ensured),
+      forwarder,
+      auth: { authenticate: () => BOB },
+      newThreadId: () => 'child-1',
+    });
+  }
+
+  it('被拒的 thread 在 ensure 之前就回：不起對話行程、不轉送、分叉也不碰來源', async () => {
+    const upstream = await conversation((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{}');
+    });
+    const ensured: string[] = [];
+    const handler = accountFront(upstream.socket, ensured, (path) => path.includes('/ta'));
+    for (const [path, body] of [
+      ['/threads/ta/history', undefined],
+      ['/threads/ta/commands/run.start', '{"id":1,"method":"run.start","params":{}}'],
+      [
+        '/threads/ta/commands/thread.fork',
+        '{"id":2,"method":"thread.fork","params":{"messageId":"m"}}',
+      ],
+    ] as const) {
+      const response = await handler.handle(
+        new Request(`http://nexus.test${path}`, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: { 'content-type': 'application/json' },
+          ...(body !== undefined && { body }),
+        }),
+      );
+      expect(await response.text()).toBe('thread_not_owned');
+    }
+    expect(ensured).toEqual([]);
+    expect(upstream.seen).toEqual([]);
+  });
+
+  it('自己的 thread 照轉；分叉把分叉的帳號放進 fork-adopt，子 thread 歸分叉的人', async () => {
+    const bodies: string[] = [];
+    const upstream = await conversation((request, response) => {
+      let text = '';
+      request.on('data', (chunk: Buffer) => (text += chunk.toString()));
+      request.on('end', () => {
+        bodies.push(`${request.url ?? ''} ${text}`);
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          request.url?.endsWith('fork-seed') === true
+            ? JSON.stringify({ fork: { sourceHeader: { id: 'tb' }, seed: [] } })
+            : JSON.stringify({ type: 'success', id: 2, result: { ok: true } }),
+        );
+      });
+    });
+    const ensured: string[] = [];
+    const handler = accountFront(upstream.socket, ensured, () => false);
+    await handler.handle(
+      new Request('http://nexus.test/threads/tb/commands/thread.fork', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{"id":2,"method":"thread.fork","params":{"messageId":"m"}}',
+      }),
+    );
+    const adopt = bodies.find((entry) => entry.includes('fork-adopt'));
+    expect(adopt).toContain('"accountId":"acc-b"');
+    expect(ensured).toEqual(['tb', 'child-1']);
   });
 });

@@ -64,7 +64,7 @@ function isCount(value: unknown): value is number {
  *
  * **白名單讀盤也能用同一份**：它是任何一版寫過的鍵的聯集。`StoredSessionHeader` 從第一版起只加不減，50 以前是
  * 10 個鍵，51 加了 `origin`、`isSeeded`（50 的白名單會把它們判成壞檔，所以升版），53 加了 `profile`（只准 `'embed'`），
- * 54 加了 `owner`、`embedOrigin`（兩格同進同出、只跟 `profile: 'embed'` 一起）。之後加鍵要升版或過同版相容審查，比這一版新的檔在版本那一格就被擋下
+ * 54 加了 `owner`、`embedOrigin`（嵌入 thread 兩格同進同出、只跟 `profile: 'embed'` 一起），57 起 `owner` 可以單獨出現（帳號 thread，不帶 `embedOrigin` 與 `profile`）。之後加鍵要升版或過同版相容審查，比這一版新的檔在版本那一格就被擋下
  * （讀方開了 `acceptNewer` 讀比這一版新的，整支不跑，見 `parseHeader`）。
  *
  * `origin` 只准 `'subagent'`。`isSeeded` 只准 `true`：只在 true 時寫（`StoredSessionHeader.isSeeded`），落盤的 `false` 不是任何一版
@@ -138,15 +138,22 @@ export function assertStoredHeaderFields(header: unknown): void {
 
 const SHA256_HEX = /^[0-9a-f]{64}$/u;
 
-/** `owner` 與 `embedOrigin`：兩格同進同出，只跟 `profile: 'embed'` 一起；形狀照 `StoredSessionOwner`、`StoredSessionEmbedOrigin`。 */
+/**
+ * `owner` 與 `embedOrigin`：嵌入 thread 兩格同進同出、跟 `profile: 'embed'` 一起；帳號 thread 只帶 `owner`（帳號 id），不帶 `embedOrigin`、
+ * 也不帶 `profile`。形狀照 `StoredSessionOwner`、`StoredSessionEmbedOrigin`。
+ */
 function assertOwnerFields(header: Record<string, unknown>): void {
   const { owner, embedOrigin } = header;
   if (owner === undefined && embedOrigin === undefined) return;
-  if (owner === undefined || embedOrigin === undefined) {
-    throw new TypeError('session header 的 owner 與 embedOrigin 要一起出現');
+  if (owner === undefined) {
+    throw new TypeError('session header 帶 embedOrigin 就要帶 owner');
   }
-  if (header['profile'] !== 'embed') {
-    throw new TypeError('session header 帶 owner 就要帶 profile: "embed"');
+  if (embedOrigin === undefined) {
+    if (header['profile'] !== undefined) {
+      throw new TypeError('session header 只帶 owner（帳號 thread）就不能帶 profile');
+    }
+  } else if (header['profile'] !== 'embed') {
+    throw new TypeError('session header 帶 owner 與 embedOrigin 就要帶 profile: "embed"');
   }
   if (
     !isRecord(owner) ||
@@ -156,6 +163,7 @@ function assertOwnerFields(header: Record<string, unknown>): void {
   ) {
     throw new TypeError('session header 的 owner 要是 {userId: 非空字串}');
   }
+  if (embedOrigin === undefined) return;
   if (
     !isRecord(embedOrigin) ||
     Object.keys(embedOrigin).length !== 2 ||

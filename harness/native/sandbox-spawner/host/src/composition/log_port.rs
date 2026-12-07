@@ -585,8 +585,8 @@ mod tests {
         let mut port = LogPort::start(root.clone(), true).unwrap();
         let open = json!({
             "root": root, "id": "t", "project": "p", "directory": "t",
-            "log": "session.v56.jsonl", "tombstone": "t.header.json",
-            "header": "{\"type\":\"session\",\"version\":56,\"id\":\"t\",\"createdAt\":1}\n"
+            "log": "session.v57.jsonl", "tombstone": "t.header.json",
+            "header": "{\"type\":\"session\",\"version\":57,\"id\":\"t\",\"createdAt\":1}\n"
         });
         port.call(1, "log_open", &open);
         let log = port.done.recv().unwrap().outcome.unwrap()["log"].clone();
