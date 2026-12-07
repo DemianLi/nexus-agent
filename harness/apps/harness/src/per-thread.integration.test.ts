@@ -147,6 +147,8 @@ interface StartOptions {
   readonly beforeSupervisor?: string;
   /** process-model 那一列開 `composition`：啟動器自己在監督行程旁邊找 `nexus-composition` 並帶 `--composition`（#3419）。 */
   readonly composition?: boolean;
+  /** 不寫 process-model 那一列，照 `single` 起：拿來跟 per-thread 對照同一份設定印出來的字。 */
+  readonly single?: boolean;
 }
 
 async function start(
@@ -176,7 +178,10 @@ async function start(
     }
   }
   const compositionRow = options.composition === true ? '    composition: true\n' : '';
-  const rows = `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisorBinary}\n${compositionRow}${extraRows}`;
+  const rows =
+    options.single === true
+      ? extraRows
+      : `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisorBinary}\n${compositionRow}${extraRows}`;
   await writeFile(
     patch,
     options.liveBaseUrl === undefined
@@ -1190,6 +1195,52 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         { cause: error },
       );
     }
+  }, 180_000);
+
+  it('連不上的 server：前台開始聽之後經宿主報一次，名字與原因句同 single，開兩條 thread 不再報', async () => {
+    const down = [
+      '- insert:',
+      '    - id: mcp-down',
+      "      name: '@nexus/plugin-mcp'",
+      `      config: ${JSON.stringify({
+        serverName: 'down',
+        connection: {
+          transport: 'stdio',
+          command: process.execPath,
+          args: ['-e', 'process.exit(3)'],
+        },
+      })}`,
+      '',
+    ].join('\n');
+    // 伺服器日誌每行前面是時間、級別與 logger 名，去掉之後才是印的那一句。
+    const said = (log: string): string[] =>
+      log.split('\n').map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''));
+    // 起動那一段（`startupWarning`）的行縮兩格、以列的 id 起頭；thread 組裝時的 `[組裝] thread … 警告：` 不算。
+    const reported = (log: string): string[] =>
+      said(log).filter((line) => line.startsWith('  mcp-down（'));
+    // 冒號之後是底層傳輸的錯，由各自的執行環境給（Node 與 Rust），只比到這一句為止。
+    const sentence = (line: string): string => {
+      const end = line.indexOf(' in auto mode: ');
+      return end === -1 ? line : line.slice(0, end);
+    };
+    const single = await start([{ content: '好' }], down, undefined, [], { single: true });
+    await single.loginUrl(1);
+    const expected = reported(single.log());
+    expect(expected).toHaveLength(1);
+    expect(expected[0]).toContain('MCP 伺服器 "down"');
+    expect(expected[0]).toContain('Failed to connect to stdio server "down" in auto mode: ');
+
+    const running = await start([{ content: '好' }, { content: '好' }], down);
+    const client = await clientOf(await running.loginUrl(1));
+    await expect.poll(() => reported(running.log()).length, { timeout: 30_000 }).toBe(1);
+    const lines = said(running.log());
+    const at = lines.findIndex((line) => line.startsWith('  mcp-down（'));
+    expect(lines[at - 1]).toMatch(/^警告：\d+ 則外掛掛上時交出的話：$/u);
+    expect(reported(running.log()).map(sentence)).toEqual(expected.map(sentence));
+
+    await turn(client, 'thread-d1', '你好');
+    await turn(client, 'thread-d2', '你好');
+    expect(reported(running.log())).toHaveLength(1);
   }, 180_000);
 
   it('憑證值出現在工具結果裡時被遮：受管憑證經宿主起的 server 環境交進去，成功結果回出來時不含原值', async () => {
