@@ -62,14 +62,13 @@ const EXPECTED_V2 = [
 ];
 const EXPECTED_MIGRATED = ['@nexus/plugin-system-prompt'];
 
-const EXPECTED_ROWS = 60;
+const EXPECTED_ROWS = 59;
 
 const PENDING = [
   'plugin:@nexus/plugin-system-prompt [contract]',
   'row:system-prompt [contract]',
   'row:live-model [row-form]',
   'row:cli-script [row-form]',
-  'row:history-source [row-form]',
   'plugin:@nexus/plugin-mcp [config-form]',
   'plugin:@nexus/plugin-plan-mode [config-form]',
   'plugin:@nexus/plugin-present [config-form]',

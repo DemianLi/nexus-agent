@@ -667,6 +667,7 @@ describe('下行的訂閱本身', () => {
 describe('線的兩端與真實組裝點對得上', () => {
   it('createNexusAgent 出來的 agent 直接就是 PumpAgent，不必 cast', async () => {
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
       plugins: [],
     });

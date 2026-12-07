@@ -104,6 +104,7 @@ async function requestsOf(loop: AgentLoopKind): Promise<{ requests: string; bind
   await writeFile(join(root, 'notes.md'), '原本的內容');
   const model = new RecordingModel({ turns: [...SCRIPT] });
   const { agent, dispose } = await createNexusAgent({
+    historySource: 'state',
     agentLoop: loop,
     model,
     checkpointer: new MemorySaver(),

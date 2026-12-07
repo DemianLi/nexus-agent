@@ -98,14 +98,12 @@ describe('parseCliArgs', () => {
     }
   });
 
-  it('--history-source 只收 state、shadow、log，省略即不設（由組裝點照清單那一列）', () => {
-    expect(parseCliArgs(['--history-source', 'shadow']).historySource).toBe('shadow');
-    expect(parseCliArgs(['--history-source', 'state']).historySource).toBe('state');
+  it('--history-source 只收 log，state、shadow 與別的值拒收並指到升級指南，省略即不設', () => {
     expect(parseCliArgs(['--history-source', 'log']).historySource).toBe('log');
     expect(parseCliArgs([])).not.toHaveProperty('historySource');
-    for (const raw of ['Log', 'Shadow', '']) {
+    for (const raw of ['state', 'shadow', 'Log', '']) {
       expect(() => parseCliArgs([`--history-source=${raw}`])).toThrow(
-        /--history-source 只收 state、shadow、log[\s\S]*用法/,
+        /--history-source 只收 log[\s\S]*history-source-state-shadow-removed\/guide\.md[\s\S]*用法/,
       );
     }
   });
@@ -333,8 +331,6 @@ describe('一次性模式', () => {
       // 起動期（啟動恢復與路徑變動警告），起動期讀一次；改了要重啟。
       'thread-deletion-store',
       'agent-loop',
-      // **`history-source` 講模型歷史從哪裡來**：消費點在組裝期，出廠 `state` 什麼都不掛。
-      'history-source',
       // **`sandbox-policy` 進來的理由是它本來就在產品路徑上，只是藏在組裝點的條件裡**：
       // `--dump-config` 印不出來、patch 關不掉。
       // 不論有沒有 `--workspace` 都掛：有圍堵時註冊升級與 `sandbox/mode`，沒有圍堵時只講一句不宣稱圍堵的政策。
@@ -414,6 +410,7 @@ describe('停在核准點的那一輪', () => {
       ],
     });
     const { agent } = await createNexusAgent({
+      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [
@@ -452,7 +449,7 @@ describe('停在核准點的那一輪', () => {
 
   it('沒有中斷的那一輪一個字都不多印（上一條的對照組）', async () => {
     const model = new ScriptedChatModel({ turns: [{ content: '沒事發生。' }] });
-    const { agent } = await createNexusAgent({ model, plugins: [] });
+    const { agent } = await createNexusAgent({ historySource: 'state', model, plugins: [] });
 
     const { printer, stdout } = recorder();
     await runTurn(agent, '說點什麼', printer, new SessionLog('t'));
@@ -467,7 +464,7 @@ describe('runTurn 照 loop 拒收太大的人話（#2415）', () => {
 
   it('native：寫 turn/start 之前拋，日誌不動；剛好等於上限的照跑', async () => {
     const model = new ScriptedChatModel({ turns: [{ content: '收到。' }] });
-    const { agent } = await createNexusAgent({ model, plugins: [] });
+    const { agent } = await createNexusAgent({ historySource: 'state', model, plugins: [] });
     const { printer } = recorder();
     const sessionLog = new SessionLog('t');
     await expect(
@@ -487,7 +484,7 @@ describe('runTurn 照 loop 拒收太大的人話（#2415）', () => {
 
   it('省略 loop（langgraph）：不拒收，照跑', async () => {
     const model = new ScriptedChatModel({ turns: [{ content: '收到。' }] });
-    const { agent } = await createNexusAgent({ model, plugins: [] });
+    const { agent } = await createNexusAgent({ historySource: 'state', model, plugins: [] });
     const { printer, stdout } = recorder();
     const sessionLog = new SessionLog('t');
     await runTurn(agent, tooLarge, printer, sessionLog);
@@ -506,6 +503,7 @@ describe('CLI 收人話的入口照 loop 拒收', () => {
 
   async function repl(line: string, loop: 'native' | 'langgraph') {
     const { agent, commands, attachSession, dispose } = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({ turns: [{ content: '收到。' }] }),
       plugins: shipped,
       checkpointer: new MemorySaver(),
@@ -771,6 +769,7 @@ describe('REPL', () => {
 
   async function replAgent() {
     const { agent, commands, attachSession } = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({ turns: ONE_TURN }),
       plugins: shipped,
     });

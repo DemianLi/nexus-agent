@@ -345,6 +345,11 @@ export const REMOVED_ENTRY_IDS: ReadonlyMap<string, string> = new Map([
     '`quickjs` 這一列已移除，`run_javascript` 工具不再提供（#3736），' +
       '見 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。',
   ],
+  [
+    'history-source',
+    '`history-source` 這一列已移除，模型歷史固定從會話日誌推（`log`），`state`、`shadow` 不再收，' +
+      '見 docs/upgrade-guide/v0.6.3/history-source-state-shadow-removed/guide.md。',
+  ],
   ...REMOVED_INVARIANT_IDS.map((id): [string, string] => [
     id,
     `\`${id}\` 這一列已移除，執行期不再做不變量檢查（#3537），` +
