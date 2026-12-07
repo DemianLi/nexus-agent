@@ -23,6 +23,12 @@ import { Reader } from './sandbox-protocol.js';
 /** 控制面協定的版本，跟 `supervisor_protocol.rs` 的 `PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。 */
 export const PROTOCOL_VERSION = 9;
 
+/**
+ * 前台在 serve 起好之前就失敗（設定或環境錯）時的結束碼，跟 `supervisor_protocol.rs` 的 `FRONT_EXIT_START` 與向量檔的 `frontExitStart` 相同。
+ * 監督行程看它判斷前台起不來：還沒有前台起好過就整台停機，不一直重起它。選 Node 自己不會用的碼（未捕捉的例外是 1）。
+ */
+export const FRONT_EXIT_START = 78;
+
 /** 監督行程 → 對話行程（或一對裡的組合行程）。`hello`：第一框，帶這個行程連宿主用的 token（只在這條通道上，不放環境變數與參數），與全機的模型請求並行上限 `modelRequests`（0 是不限；不是 0 時每個模型請求送出之前都要經 `acquire` 取名額）。`bind`：綁定一條 thread，預熱池裡的與一開始就為某條 thread 起的行程都走這一則。`drain`：對話行程確認仍閒置才回 `drained`，否則回 `busy`；收掉是接著關 stdin。`leaf`：只給組合行程，同一對裡葉子現在的 pid，以最後一則為準；對話行程收到不理。`approve`：只給組合行程，前台收到人核准了這顆中斷；沒開核准帳本的也回 `approved`，對話行程收到不理。`granted`：回 `acquire`，這個 `request` 拿到名額了。`timed-out`：回 `acquire`，排隊超過監督行程的等待上限、已經離開隊伍，請求不送出；`waitedMs` 是它排了多久，`active`、`waiting`、`limit` 是判逾時那一刻全機在跑的名額數、排隊數（含它自己）與上限。 */
 export type ConversationCommand =
   | {

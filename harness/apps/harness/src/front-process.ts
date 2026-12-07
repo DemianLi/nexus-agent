@@ -4,6 +4,8 @@
  *
  * - 跟一般的 serve 一樣聽 port 或 `--unix-socket`、帶登入、網頁與營運端點，拿 home 鎖；指名 thread 的 wire 請求轉給對話行程（`front-wire.ts`）。
  * - 控制面在 stdin／stdout（`supervisor-client.ts`）。**stdout 只有框**：serve 的日誌與網址交 stderr，同 `conversation-process.ts`。
+ * - `runServe` 拋錯（serve 起好之前就失敗，設定或環境錯）：照 single 的寫法把錯印在 stderr，以 {@link FRONT_EXIT_START} 結束；
+ *   監督行程看這個碼，還沒有前台起好過就整台停機，不一直重起它（#3851）。
  * - stdin 讀到 EOF（監督行程走了）跟 `SIGTERM` 走同一條收尾。監督行程要停機時先送 `stop-admission`，這裡停收新的請求；
  *   serve 還沒起好就收到的，直接回答。
  *
@@ -19,6 +21,7 @@ import { takeFrontArgv } from './process-launcher.js';
 import { installServeProcessLifecycle, runServe } from './serve-run.js';
 import { claimStdoutForFrames } from './stdout-frames.js';
 import { SupervisorClient } from './supervisor-client.js';
+import { FRONT_EXIT_START } from './supervisor-protocol.js';
 
 async function main(): Promise<void> {
   const frames = claimStdoutForFrames();
@@ -86,7 +89,8 @@ async function main(): Promise<void> {
     });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
+    // 明講結束：控制通道還在讀 stdin，只設 `exitCode` 行程不會走，監督行程就等不到這個碼。stderr 接的是管線，Linux 上同步寫完才回。
+    process.exit(FRONT_EXIT_START);
   }
 }
 

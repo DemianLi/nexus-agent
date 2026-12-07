@@ -20,6 +20,8 @@
 //!   `open` 是 `read-only` 的標成只讀開啟；同一條 thread 之後收到 `ensure(run)` 或 `turn(begin)` 就轉成一般的。
 //! - `release(thread)`：只收只讀開啟的，已經轉成一般的不理。已經閒置就送 `drain`；還沒閒置（含正在等 `drain` 回答的）就記著，一回報閒置就送，之間再被 `ensure` 或轉成一般的就作廢。
 //! - 前台結束（不是停機）：寫稽核，隔 `--front-restart-ms` 重起；重起之後對每條已經 `up` 的對話行程再送一次 `up`。
+//!   例外是前台以 [`FRONT_EXIT_START`] 結束（serve 起好之前就失敗，設定或環境錯），而這個監督行程起的前台還沒有一個起好過：
+//!   重起也一樣起不來，所以不重起，整台停機、回 6；錯誤是前台自己印在 stderr 上的那一句。起好過之後的照舊重起。
 //!   前台不在的期間要給它的訊息丟掉。
 //!
 //! 容量：同時活著的對話行程（含預熱池、起動中與正在收的）最多 `--capacity` 個，沒給就照記憶體上限算
@@ -65,7 +67,7 @@
 //! 不會讓整台結束：在 `ready` 之前宿主還沒開始收連線，那之前的失敗一定是它自己（執行檔、設定、環境）的問題，之後的可能是客戶端觸發的。
 //!
 //! 停機：收到 SIGINT／SIGTERM／SIGHUP，順序是 ① 送前台 `stop-admission`，等它回答最多 `--admission-timeout-ms`（前台不在、或在等的時候結束了就不等）；
-//! ② 所有對話行程走拆除梯度；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上或宿主起不來造成的，回 3 或 4）。
+//! ② 所有對話行程走拆除梯度；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上、宿主起不來、宿主設定壞了或前台起動就失敗造成的，回 3、4、5 或 6）。
 //! 停機中再收到一次這些訊號，所有對話行程與宿主的群組當場 SIGKILL。「再一次」指第二輪外部停止訊號：停機若是內部開始的（`hello` 對不上、宿主起不來、宿主設定壞了），第一輪外部訊號只在 stderr 記一行、照拆除梯度的順序走，第二輪才殺。被殺的對話行程與組合行程也算停機收的（還沒有死因的記 `shutdown`，在 ① 還沒等完時也一樣）；前台照樣先收到它們的 `down`（排著的框寫完才關它的 stdin），① 等完之後再走拆除梯度。
 //!
 //! 一對（`--composition`；沒給就是上面的一條對話一個行程）：每條對話是組合行程
@@ -99,7 +101,7 @@ use crate::supervisor_protocol::{
     decode_conversation_report, decode_front_request, decode_host_report,
     encode_conversation_command, encode_front_event, encode_host_command, ConversationCommand,
     ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand, HostReport, OpenMode,
-    Role, TurnPhase, DEATH_CAUSES, HOST_EXIT_CONFIG, PROTOCOL_VERSION,
+    Role, TurnPhase, DEATH_CAUSES, FRONT_EXIT_START, HOST_EXIT_CONFIG, PROTOCOL_VERSION,
 };
 use crate::sys::pollfd;
 use audit::{Audit, Exit, Record};
@@ -334,6 +336,8 @@ const EXIT_PROTOCOL: i32 = 3;
 const EXIT_HOST_FAILED: i32 = 4;
 /// 這個監督行程起來之後宿主一次都還沒 `ready` 過、插件清單就壞了（宿主報 `config-broken` 或回 [`crate::supervisor_protocol::HOST_EXIT_CONFIG`]）而停機時的結束碼。
 const EXIT_HOST_CONFIG: i32 = 5;
+/// 這個監督行程起的前台都以 [`FRONT_EXIT_START`] 結束、一個都還沒起好過（前台起動就失敗）而停機時的結束碼。
+const EXIT_FRONT_START: i32 = 6;
 /// 撤銷寫進宿主控制通道最多等這麼久；收屍會等它，所以要短。
 const REVOKE_WRITE_LIMIT: Duration = Duration::from_millis(500);
 
@@ -359,6 +363,8 @@ struct Supervisor {
     sigfd: libc::c_int,
     front: Option<Proc>,
     front_restart_at: Option<Instant>,
+    /// 這個監督行程起來之後，有前台不是以 [`FRONT_EXIT_START`] 結束過：它起好過，或是別的原因結束的。
+    front_ever_up: bool,
     conversations: Vec<Conversation>,
     /// 有給 `--composition` 才會有。
     compositions: Vec<Composition>,
@@ -487,6 +493,7 @@ impl Supervisor {
             sigfd,
             front: None,
             front_restart_at: None,
+            front_ever_up: false,
             conversations: Vec::new(),
             compositions: Vec::new(),
             next_socket: 0,
@@ -2740,11 +2747,20 @@ impl Supervisor {
         }
         if self.front.as_ref().is_some_and(|front| front.pid == pid) {
             self.front = None;
+            let start_failed = exit.code == Some(FRONT_EXIT_START);
             self.audit.record(&Record::Front {
                 pid,
                 exit,
-                error: None,
+                error: start_failed.then_some("起動失敗"),
             });
+            // 設定錯每次重起都一樣。還沒有前台起好過就直接停機，錯誤是前台自己印在 stderr 上的那一句；起好過的照舊重起、
+            // 對話照常跑，修好設定之後下一次重起就接上（同宿主設定壞了）。
+            if start_failed && !self.front_ever_up && !self.shutting_down {
+                say!("前台起動就失敗了，整台停機");
+                self.begin_shutdown(EXIT_FRONT_START);
+                return;
+            }
+            self.front_ever_up |= !start_failed;
             if !self.shutting_down {
                 say!(
                     "前台結束了（{exit:?}），{} ms 後重起",

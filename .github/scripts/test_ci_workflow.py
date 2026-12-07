@@ -882,11 +882,11 @@ class SandboxSpawner(unittest.TestCase):
         counts = {}
         for file in files:
             source = (ROOT / 'harness/apps/harness' / f'{file}.test.ts').read_text(encoding='utf-8')
-            titles = re.findall(r"^\s*(?:it|describe)(?:\.skipIf\([^)]*\))?\('([^']*)'", source, re.MULTILINE)
+            titles = re.findall(r"^\s*(?:it|describe)(?:\.skipIf\([^)]*\))?\(\s*'([^']*)'", source, re.MULTILINE)
             counts[file] = len([title for title in titles if pattern.search(title)])
         self.assertEqual(
             counts,
-            {'src/embed/serve-login': 6, 'src/serve-ops-endpoints': 1, 'src/serve-plugin-journal': 1},
+            {'src/embed/serve-login': 6, 'src/serve-ops-endpoints': 1, 'src/serve-browser-auth': 2, 'src/permission-wire': 1},
         )
 
     def test_per_thread_thread_search_filter_matches_one_test(self) -> None:

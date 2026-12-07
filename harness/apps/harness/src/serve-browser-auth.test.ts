@@ -430,9 +430,7 @@ describe('serve 的瀏覽器身分', () => {
     ).toBe(true);
   });
 
-  // per-thread 下前台印錯退出，監督行程與預熱的對話行程照跑，serve 不退。
-  // TODO(#2523): 監督行程改成起動出錯時整台非 0 退出之後，拿掉 per-thread 的 skip。
-  it.skipIf(!POSIX || PROCESS_MODEL_UNDER_TEST === 'per-thread')(
+  it.skipIf(!POSIX)(
     '密鑰檔別人讀得到或內容認不得：serve 起不來，也沒有在聽',
     async () => {
       const port = await freePort();

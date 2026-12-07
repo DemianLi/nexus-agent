@@ -598,9 +598,9 @@ jobs:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       # 設定錯在 per-thread 下也要起不來、帶非 0 結束（#3851）：這幾類只在前台起動時才驗，前台起動失敗時監督行程要整台結束，不一直重起它。
-      # 只跑名字有「起不來」「啟動失敗」的那幾支（test_ci_workflow.py 釘住對到的支數）；per-thread 起動比 single 慢，逾時放寬到 60 秒（#3383）。
+      # 只跑名字有「起不來」「啟動失敗」「起動當下失敗」的那幾支（test_ci_workflow.py 釘住對到的支數）；per-thread 起動比 single 慢，逾時放寬到 60 秒（#3383）。
       - name: per-thread 跑設定錯起不來
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login src/serve-ops-endpoints src/serve-plugin-journal -t '起不來|啟動失敗' --testTimeout=60000
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login src/serve-ops-endpoints src/serve-browser-auth src/permission-wire -t '起不來|啟動失敗|起動當下失敗' --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor

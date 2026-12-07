@@ -1,8 +1,10 @@
 //! 監督行程整合測試用的假前台：連上測試聽著的 Unix socket，把自己的 stdin 轉進去、把 socket 讀到的轉到 stdout。
 //! 讓測試站在前台的位置跟監督行程講話。任一邊讀到 EOF 或讀寫出錯就以 0 結束。
 //!
+//! 給了結束碼檔而那個檔在：讀出裡面的數字、刪掉檔，不連 socket 就以那個數字結束（假裝前台起動就失敗）。
+//!
 //! ```text
-//! fake_front <socket 路徑>
+//! fake_front <socket 路徑> [<結束碼檔>]
 //! ```
 
 use std::io::{Read, Write};
@@ -24,6 +26,12 @@ fn pump(mut from: impl Read, mut to: impl Write) {
 
 fn main() {
     let path = std::env::args().nth(1).expect("socket 路徑");
+    if let Some(file) = std::env::args().nth(2) {
+        if let Ok(code) = std::fs::read_to_string(&file) {
+            std::fs::remove_file(&file).unwrap();
+            std::process::exit(code.trim().parse().unwrap());
+        }
+    }
     let stream = UnixStream::connect(path).unwrap();
     let inbound = stream.try_clone().unwrap();
     std::thread::spawn(move || pump(std::io::stdin(), inbound));
