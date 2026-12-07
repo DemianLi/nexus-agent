@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { login, type Fetch, type LoginOutcome } from '@/features/account/api';
@@ -36,7 +36,7 @@ export function LoginForm({
   const secretRef = useRef<HTMLInputElement>(null);
   const alertId = useId();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     idRef.current?.focus();
   }, []);
   // 帶來的那一句等容器掛上之後才填（`FormAlert`）。
