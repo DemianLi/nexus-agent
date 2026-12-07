@@ -1,4 +1,4 @@
-/** `App` 的帳號部分：對話中途登入失效時的重新登入框（草稿留著）、頂列的登出鈕、bfcache 還原時重新載入。 */
+/** `App` 的帳號部分：對話中途登入失效時存草稿導回登入頁、登入回來放回草稿、頂列的登出鈕、bfcache 還原時重新載入。 */
 import type { UplinkResult } from '@nexus/wire';
 import { UplinkTransportError } from '@nexus/wire';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -6,9 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/App';
 import { ACCOUNT_COPY } from '@/features/account/copy';
+import { completeSignIn, stashExpired } from '@/features/account/handoff';
 import type { AgentConnection } from '@/shared/connection/agent';
 import { attachmentGate, fakeClient, frame, setSeq } from '@/test/app-harness.fixture';
-import { axeViolations } from '@/test/axe';
 import { submitPrompt } from '@/test/submit-prompt';
 
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
@@ -19,97 +19,97 @@ vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  sessionStorage.clear();
+  localStorage.clear();
 });
-
-/** 假的 serve 只答 `auth/login`；其他網址一律連不上（App 自己用 `fetch` 打的那幾條在這裡不重要）。 */
-function stubLogin() {
-  const logins: unknown[] = [];
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input) !== 'auth/login') throw new TypeError('沒有安排');
-    logins.push(JSON.parse(String(init?.body)));
-    return Response.json({ id: 'alice', mustChangePassword: false });
-  });
-  return logins;
-}
 
 /**
  * 像 `createAgentConnection` 那樣把 `onSignedOut` 接上：第一次 `run.start` 回 401（叫 `onSignedOut`、拋載體層錯誤），之後照收。
  */
-function expiringConnection() {
+function expiringConnection(times = 1) {
   setSeq(0);
   const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-  const renewStreams = vi.fn();
-  let expired = false;
-  const connect = vi.fn(
-    ({ onSignedOut }: { readonly onSignedOut: () => void }): AgentConnection => {
-      const runStart: typeof fake.client.runStart = async (...args): Promise<UplinkResult> => {
-        if (!expired) {
-          expired = true;
-          onSignedOut();
-          throw new UplinkTransportError(401, 'unauthorized');
-        }
-        return fake.client.runStart(...args);
-      };
-      return { client: { ...fake.client, runStart }, renewStreams };
-    },
-  );
-  return { fake, connect, renewStreams };
+  const connect = ({ onSignedOut }: { readonly onSignedOut: () => void }): AgentConnection => {
+    const runStart: typeof fake.client.runStart = async (): Promise<UplinkResult> => {
+      for (let i = 0; i < times; i += 1) onSignedOut();
+      throw new UplinkTransportError(401, 'unauthorized');
+    };
+    return { client: { ...fake.client, runStart }, renewStreams: vi.fn() };
+  };
+  return { fake, connect };
 }
 
+const THREAD = 'thread-before-expiry';
+const rememberThread = (threadId: string) =>
+  localStorage.setItem('nexus.threads.current', JSON.stringify({ threadId }));
+
 describe('對話中途登入失效', () => {
-  it('送出時 401：開重新登入框、草稿留著；登入回來框收起、換 socket（closeOpen），草稿照樣送得出去', async () => {
-    const logins = stubLogin();
-    const { fake, connect, renewStreams } = expiringConnection();
+  it('送出時 401：暫存草稿與對話、導回登入頁；畫面上沒有框、沒有 toast、沒有 401 字樣', async () => {
+    rememberThread(THREAD);
+    sessionStorage.setItem('nexus.account.current', JSON.stringify('alice'));
+    const replace = vi.fn();
+    vi.stubGlobal('location', { ...window.location, replace });
+    const { connect } = expiringConnection();
     render(<App connect={connect} />);
-    const input = await screen.findByLabelText<HTMLTextAreaElement>('要說的話');
+    await screen.findByLabelText<HTMLTextAreaElement>('要說的話');
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('就緒'));
 
     submitPrompt('打到一半的一句話');
-    const dialog = await screen.findByRole('dialog', { name: ACCOUNT_COPY.reloginTitle });
-    await waitFor(() => expect(input.value).toBe('打到一半的一句話'));
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    // 框已經講了登入失效：送出失敗不再多跳一則「被載體層擋下」的 toast。
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('./login'));
+    expect(JSON.parse(sessionStorage.getItem('nexus.account.expired') ?? 'null')).toEqual({
+      account: 'alice',
+      threadId: THREAD,
+      draft: '打到一半的一句話',
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.querySelector('[data-sonner-toast]')).toBeNull();
-    expect(await axeViolations(dialog)).toEqual([]);
-
-    fireEvent.change(within(dialog).getByLabelText(ACCOUNT_COPY.id), {
-      target: { value: 'alice' },
-    });
-    fireEvent.change(within(dialog).getByLabelText(ACCOUNT_COPY.password), {
-      target: { value: 'pw' },
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: ACCOUNT_COPY.submitLogin }));
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(logins).toEqual([{ id: 'alice', password: 'pw' }]);
-    expect(renewStreams).toHaveBeenCalledWith({ closeOpen: true });
-    expect(connect).toHaveBeenCalledTimes(1);
-    expect(input.value).toBe('打到一半的一句話');
-
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-    await waitFor(() => expect(fake.sent).toEqual(['打到一半的一句話']));
+    expect(document.body.textContent).not.toMatch(/401|unauthorized/iu);
   });
 
-  it('同時好幾個 401：只開一個框', async () => {
-    stubLogin();
-    setSeq(0);
-    const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    const connect = ({ onSignedOut }: { readonly onSignedOut: () => void }): AgentConnection => ({
-      client: {
-        ...fake.client,
-        runStart: async () => {
-          onSignedOut();
-          onSignedOut();
-          throw new UplinkTransportError(401, 'unauthorized');
-        },
-      },
-      renewStreams: () => undefined,
-    });
+  it('同時好幾個 401：只導一次', async () => {
+    const replace = vi.fn();
+    vi.stubGlobal('location', { ...window.location, replace });
+    const { connect } = expiringConnection(3);
     render(<App connect={connect} />);
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('就緒'));
     submitPrompt('一句話');
-    await screen.findByRole('dialog');
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('登入頁回來之後', () => {
+  const arrive = (loginAs: string) => {
+    rememberThread(THREAD);
+    sessionStorage.setItem('nexus.account.current', JSON.stringify('alice'));
+    stashExpired({ threadId: THREAD, draft: '原本打的字' });
+    completeSignIn(loginAs);
+  };
+
+  it('同一個帳號登回來：焦點落在輸入框，草稿放回原本那則對話', async () => {
+    arrive('alice');
+    const { client } = fakeClient([]);
+    render(<App client={client} />);
+    const input = await screen.findByLabelText<HTMLTextAreaElement>('要說的話');
+    await waitFor(() => expect(input.value).toBe('原本打的字'));
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('換別的帳號登入：輸入框是空的，也不接上一個人的那則對話', async () => {
+    arrive('bob');
+    const { client } = fakeClient([]);
+    render(<App client={client} />);
+    const input = await screen.findByLabelText<HTMLTextAreaElement>('要說的話');
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.value).toBe('');
+    expect(document.body.textContent).not.toContain('原本打的字');
+    expect(localStorage.getItem('nexus.threads.current')).not.toContain(THREAD);
+  });
+
+  it('一般的載入（沒有剛登入的標記）：不搶焦點', async () => {
+    const { client } = fakeClient([]);
+    render(<App client={client} />);
+    const input = await screen.findByLabelText<HTMLTextAreaElement>('要說的話');
+    expect(document.activeElement).not.toBe(input);
   });
 });
 

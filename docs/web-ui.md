@@ -22,7 +22,7 @@
 | 斷點 | 1024（以下收成抽屜）；驗收 375／768／1280 | §9 |
 | 原型 | 只當參考，不跑、不搬 | §10 |
 | 實作必須帶的測試 | 13 條絆索 | §11 |
-| 登入與登出 | 獨立的 `login.html`；失敗只有一句、429 與連不上各一句；中途失效開關不掉的重新登入框、草稿留著；登出鈕在主題鈕旁 | §15 |
+| 登入與登出 | 獨立的 `login.html`；失敗只有一句、429 與連不上各一句；中途失效導回登入頁、同帳號登回來草稿放回；登出鈕在主題鈕旁 | §15 |
 
 ## 1. 怎麼用這份文件
 
@@ -514,9 +514,11 @@ vendor 的 SG 元件不受外觀護欄檢查（vendor README「護欄放行」�
 
 - 內嵌的主題腳本與 `index.html` 同一份（§6，`theme.test.tsx` 兩頁都驗）；`lang="zh-Hant"`，標題「登入 · nexus-agent」。
 - 視窗正中一張 `Surface`（`raised`），寬到 `max-w-sm`，窄螢幕留 `p-4`。
-- 欄位：帳號（`autocomplete="username"`）、密碼（`current-password`）；改用重設符記時第二欄換成重設符記（`one-time-code`）。Tab 順序就是畫面順序：帳號 → 密碼 → 送出 → 切換鈕。掛上時焦點在帳號欄，Enter 在任一欄都送出。
+- 欄位：帳號（`autocomplete="username"`）、密碼（`current-password`）。Tab 順序就是畫面順序：帳號 → 密碼 → 送出。掛上時焦點在帳號欄，Enter 在任一欄都送出。
 - 欄位與按鈕的觸控高度 44px，`lg` 以上回到 36px（§9），用既有的 `h-11 lg:h-9`，不加 token。
 - 成功換頁用 `location.replace`（`./`），按上一頁回不到表單。
+- **「改用重設符記登入」暫時不顯示**，也沒有別的入口連到它：現在沒有地方能發符記（命令列沒有入口，要等 [#3752](https://github.com/DemianLi/nexus-agent/issues/3752) 的 API 與 [#3754](https://github.com/DemianLi/nexus-agent/issues/3754) 的管理頁）。serve 那一側的符記登入與強制改密碼照舊保留；能發符記的那張卡合併時，在那張卡裡把畫面這一半打開。
+- 對話中途失效被導回來的，標題下多一句「登入已失效，請重新登入。登入後回到原本的對話。」（一般進來的沒有）。
 
 **失敗訊息**放在常駐的 `role="alert"` 容器裡（先掛空的、再填字；每次送出先清空，同一句才會再被唸一次）：
 
@@ -529,12 +531,14 @@ vendor 的 SG 元件不受外觀護欄檢查（vendor README「護欄放行」�
 
 送出中的鈕用 `aria-disabled`，不用 `disabled`（焦點不丟），再按不會送第二次。
 
-**要換密碼**（serve 回 `mustChangePassword: true`，用重設符記登入一定是）：同一張卡換成新密碼與確認兩欄（`new-password`），焦點落在新密碼欄。改好才換頁；沒改好不放進對話。改密碼時登入失效（401）就回到登入那一步並說一聲。
+**要換密碼**（serve 回 `mustChangePassword: true`，例如管理者建帳號時給的初始密碼）：同一張卡換成新密碼與確認兩欄（`new-password`），焦點落在新密碼欄。改好才換頁；沒改好不放進對話。改密碼時登入失效（401）就回到登入那一步並說一聲。
 
-**對話中途登入失效**（獨立頁面的上行或下行回 401，`createAgentConnection` 的 `onSignedOut`）：
+**對話中途登入失效**（獨立頁面的上行或下行回 401，`createAgentConnection` 的 `onSignedOut`）：**導回登入頁，不蓋框**。程式在 `web/src/features/account/handoff.ts`，狀態都放這個分頁的 `sessionStorage`。
 
-- 蓋上重新登入框（SG `Dialog`，modal）。底下的畫面不卸載，草稿、附件與側欄都留著；送出當下的 401 把那一句放回草稿。
-- 框關不掉：沒有關閉鈕，Esc 與點外面都不做事。走完登入（要換密碼的連改密碼）才收起，焦點還給打開前的元素。
-- 同時好幾個 401 只開一個框。收起時換一條 socket（`renewStreams({ closeOpen: true })`），斷著的下行當場重接；重新登入之前送出、之後才回的 401 不再開框。
+- 失效當下把輸入框裡的字、在哪一則對話、當時是哪個帳號（登入頁成功時記下的；serve 沒有「我是誰」的端點）存起來，然後 `location.replace('./login')`。附件不留。同時好幾個 401 只導一次，導的途中不跳 toast，畫面上也沒有「401 unauthorized」字樣。
+- 登入頁多一句失效的說明（見上）。
+- **同一個帳號登回來**：回到原本那則對話（網址不帶對話，靠 `nexus.threads.current` 記著的那一條），草稿放回它的輸入框。**換了別的帳號**：暫存直接丟掉，也忘掉記著的那一條（那是上一個人的）。不知道失效前是誰時一律不放回。
+- 登入走完回到對話頁，焦點落在輸入框（一般登入也一樣；重新整理等一般載入不搶焦點）。
+- 對話頁是 `replace` 換掉的，按上一頁看不到前一個人的對話（跟登出一樣，bfcache 還原的那種由 `useBfcacheReload` 接）。
 
 **登出**：頂列主題鈕右邊的圖示鈕（`aria-label="登出"`，`size-11 rounded-md lg:size-9`，同頂列其他圖示鈕）。按下去送 `auth/logout`，成功或失敗都 `location.replace('./login')`。頁面從 bfcache 還原（`pageshow` 的 `persisted`）就重新載入，登出後按上一頁看不到對話。

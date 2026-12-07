@@ -34,6 +34,8 @@ const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+\/)/;
 const ACCOUNT_CLI = join(ROOT, 'harness', 'apps', 'harness', 'src', 'account-cli.ts');
 /** e2e 用的帳號：只存在這台暫存的 serve 上。 */
 export const E2E_ACCOUNT = { id: 'e2e-user', password: 'e2e-password-0001' } as const;
+/** 換帳號登入的測試用的第二個帳號。 */
+export const E2E_OTHER_ACCOUNT = { id: 'e2e-other', password: 'e2e-password-0002' } as const;
 
 /**
  * patch 的約定跟 harness 對不上時 serve 照樣起得來：找不到的列印一行跳過，模型退回出廠那份腳本（同樣是假模型）。
@@ -246,7 +248,8 @@ export async function startE2eServe(
   };
   let current = '';
   try {
-    await addAccount(dir, home, harnessHome);
+    await addAccount(E2E_ACCOUNT, dir, home, harnessHome);
+    await addAccount(E2E_OTHER_ACCOUNT, dir, home, harnessHome);
     const url = await launch(invocation);
     current = url;
     return { url, home: harnessHome, signIn, restart, output: () => output, close };
@@ -282,20 +285,16 @@ function listeningUrl(child: ChildProcess): Promise<string> {
   });
 }
 
-/** 用命令列子指令在 serve 的 home 建 e2e 帳號：密碼走標準輸入（命令參數不收密碼）。 */
-async function addAccount(cwd: string, home: string, harnessHome: string): Promise<void> {
+/** 用命令列子指令在 serve 的 home 建 e2e 帳號（一個）：密碼走標準輸入（命令參數不收密碼）。 */
+async function addAccount(
+  account: { readonly id: string; readonly password: string },
+  cwd: string,
+  home: string,
+  harnessHome: string,
+): Promise<void> {
   const child = spawn(
     TSX,
-    [
-      '--tsconfig',
-      TSCONFIG,
-      ACCOUNT_CLI,
-      'add',
-      '--id',
-      E2E_ACCOUNT.id,
-      '--role',
-      'developer-admin',
-    ],
+    ['--tsconfig', TSCONFIG, ACCOUNT_CLI, 'add', '--id', account.id, '--role', 'developer-admin'],
     {
       cwd,
       env: { PATH: process.env.PATH ?? '', HOME: home, NEXUS_AGENT_HOME: harnessHome },
@@ -305,7 +304,7 @@ async function addAccount(cwd: string, home: string, harnessHome: string): Promi
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
   child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
-  child.stdin.end(`${E2E_ACCOUNT.password}\n`);
+  child.stdin.end(`${account.password}\n`);
   const code = await new Promise<number | null>((resolve) => child.once('exit', resolve));
   if (code !== 0) throw new Error(`建 e2e 帳號失敗（exit ${String(code)}）：\n${output}`);
 }
