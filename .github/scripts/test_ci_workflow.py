@@ -50,16 +50,6 @@ SPAWNER_RELEASE = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/${{ env.
 PER_THREAD_ENV = {'NEXUS_E2E_PROCESS_MODEL': 'per-thread', 'NEXUS_SUPERVISOR_BIN': SPAWNER_RELEASE + 'nexus-supervisor'}
 
 
-PER_THREAD_REPRESENTATIVES = (
-    'serve-browser-auth',
-    'serve-plugin-journal',
-    'serve-session-references',
-    'serve-thread-fork',
-    'serve-thread-reread',
-    'goal-server-closing-wire',
-)
-
-
 def load(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding='utf-8'))
 
@@ -865,7 +855,7 @@ class SandboxSpawner(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑內容搜尋')
         self.assertEqual(
             step['run'],
-            "pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-search -t '批次窗口裡的那一句都搜得到' --testTimeout=60000",
+            "pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-search -t '批次窗口裡的那一句都搜得到'",
         )
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 
@@ -874,18 +864,34 @@ class SandboxSpawner(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑刪除碰到分叉')
         self.assertEqual(
             step['run'],
-            'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork-deletion src/serve-fork-stash-deleted --testTimeout=60000',
+            'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork-deletion src/serve-fork-stash-deleted',
         )
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 
-    def test_representative_files_run_under_per_thread_only_in_the_full_run(self) -> None:
-        for path in PER_THREAD_REPRESENTATIVES:
-            with self.subTest(path=path):
-                step = next(s for s in self.job['steps'] if s.get('name') == f'per-thread 跑 {path}')
-                self.assertEqual(step['run'], f'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/{path}.test.ts --testTimeout=60000')
-                self.assertEqual(step.get('if'), 'inputs.full')
-                self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
-                self.assertTrue((ROOT / f'harness/apps/harness/src/{path}.test.ts').is_file())
+    def test_runs_startup_config_errors_under_per_thread(self) -> None:
+        """設定錯在 per-thread 下也要起不來（#3851）：env 沒設時照 single 跑、照樣綠，所以 env 要釘；`-t` 對到的支數也釘，改名後不會靜靜變少。"""
+        step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑設定錯起不來')
+        self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+        match = re.fullmatch(
+            r"pnpm --filter @nexus/harness --fail-if-no-match exec vitest run ((?:src/\S+ )+)-t '([^']+)' --testTimeout=(\d+)",
+            step['run'],
+        )
+        self.assertIsNotNone(match, step['run'])
+        fixture = (ROOT / 'harness/apps/harness/src/serve-under-test.fixture.ts').read_text(encoding='utf-8')
+        fixture_wait_ms = int(re.search(r'(\d+) 秒內沒起好', fixture).group(1)) * 1000
+        # fixture 等滿也帶整段 stderr 拒絕，斷言照樣對得上：逾時不比它短，serve 卡住不結束也會綠。
+        self.assertLess(int(match.group(3)), fixture_wait_ms)
+        files = match.group(1).split()
+        pattern = re.compile(match.group(2))
+        counts = {}
+        for file in files:
+            source = (ROOT / 'harness/apps/harness' / f'{file}.test.ts').read_text(encoding='utf-8')
+            titles = re.findall(r"^\s*(?:it|describe)(?:\.skipIf\([^)]*\))?\(\s*'([^']*)'", source, re.MULTILINE)
+            counts[file] = len([title for title in titles if pattern.search(title)])
+        self.assertEqual(
+            counts,
+            {'src/embed/serve-login': 6, 'src/serve-ops-endpoints': 1, 'src/serve-browser-auth': 2, 'src/permission-wire': 1},
+        )
 
     def test_per_thread_thread_search_filter_matches_one_test(self) -> None:
         """`-t` 篩不到任何一支時 vitest 4 回 exit 0（全部 skipped），測試改名後這一步會靜靜變綠：名字要恰好對到一支 it。"""

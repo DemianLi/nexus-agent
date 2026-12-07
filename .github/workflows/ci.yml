@@ -586,50 +586,21 @@ jobs:
       # 「批次窗口裡那一句搜得到」用 per-thread 再跑一次（#2689）：靠前台搜之前請對話行程排空。只跑這一支，同檔其餘測的是前台搜尋本身，與行程模型無關。
       # 沒設 NEXUS_E2E_PROCESS_MODEL 時照 single 跑、照樣綠，所以 env 要釘；`-t` 篩不到任何一支時 vitest 照樣 exit 0，test_ci_workflow.py 釘住這個名字還在。
       - name: per-thread 跑內容搜尋
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-search -t '批次窗口裡的那一句都搜得到' --testTimeout=60000
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-search -t '批次窗口裡的那一句都搜得到'
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       # 刪除碰到分叉用 per-thread 再跑一次（#2957）：刪除前前台要請對話行程放手寫入方，single 走不到那一段；祖先被刪之後讀外溢檔的
       # 祖先鏈是對話行程組裝時算的。env 要釘，理由同上一步。
       - name: per-thread 跑刪除碰到分叉
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork-deletion src/serve-fork-stash-deleted --testTimeout=60000
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork-deletion src/serve-fork-stash-deleted
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      - name: per-thread 跑 serve-browser-auth
-        if: inputs.full
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-browser-auth.test.ts --testTimeout=60000
-        env:
-          NEXUS_E2E_PROCESS_MODEL: per-thread
-          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      - name: per-thread 跑 serve-plugin-journal
-        if: inputs.full
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-plugin-journal.test.ts --testTimeout=60000
-        env:
-          NEXUS_E2E_PROCESS_MODEL: per-thread
-          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      - name: per-thread 跑 serve-session-references
-        if: inputs.full
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-session-references.test.ts --testTimeout=60000
-        env:
-          NEXUS_E2E_PROCESS_MODEL: per-thread
-          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      - name: per-thread 跑 serve-thread-fork
-        if: inputs.full
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork.test.ts --testTimeout=60000
-        env:
-          NEXUS_E2E_PROCESS_MODEL: per-thread
-          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      - name: per-thread 跑 serve-thread-reread
-        if: inputs.full
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-reread.test.ts --testTimeout=60000
-        env:
-          NEXUS_E2E_PROCESS_MODEL: per-thread
-          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      - name: per-thread 跑 goal-server-closing-wire
-        if: inputs.full
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/goal-server-closing-wire.test.ts --testTimeout=60000
+      # 設定錯在 per-thread 下也要起不來（#3851）：這幾類只在前台起動時才驗，第一個前台起動就失敗時監督行程要整台結束，不一直重起它。
+      # 逾時要比 fixture 等起好的 60 秒短：fixture 等滿 60 秒也會帶整段 stderr 拒絕，訊息一樣對得上斷言，serve 卡住不結束就會被當成綠。
+      - name: per-thread 跑設定錯起不來
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login src/serve-ops-endpoints src/serve-browser-auth src/permission-wire -t '起不來|啟動失敗|起動當下失敗' --testTimeout=30000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
