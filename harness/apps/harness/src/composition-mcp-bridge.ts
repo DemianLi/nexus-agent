@@ -9,19 +9,14 @@
  * - `open`：送 `mcp_open{name}`，清單塊原樣轉；橋收尾（帶 `binding`）時轉一塊 `{ready}`，接著 `mcp_watch` 把 `hidden`／`shown` 轉成 `{state}` 塊。
  *   這一次呼叫跟宿主那邊一樣不收尾：取消（`signal`）時送 `mcp_release`；綁定在組合行程那邊結束（宿主斷線、被放掉）時以 `host_lost` 結算，外掛照舊重新 `open`。
  * - `call`：`open` 欄位是上面配給 `open` 的本地編號，換成 `binding` 送 `mcp_call`。綁定已經沒了回 `bad_payload`，外掛照舊換新綁定再送。
- * - 組合行程還沒連上宿主時 `mcp_open` 退避重送，最多等 `waitMs`（預設同宿主門面的 `DEFAULT_HOST_WAIT_MS`）：組合行程收到 token 才連宿主，
- *   thread 組裝時常常還沒連上；宿主門面同樣先等連線再送（`@nexus/host-bridge` 的 `service.ts`），外掛第一次 `open` 失敗不重試。
- * - 錯誤碼對到外掛分流用的：送不出去（橋還沒連上、暫停、名額滿，或等滿了組合行程還沒連上宿主）是 `host_unavailable`；送出去之後橋斷了或宿主斷線是 `host_lost`；
+ * - 錯誤碼對到外掛分流用的：送不出去（橋還沒連上、暫停、名額滿，或組合行程沒連上宿主）是 `host_unavailable`；送出去之後橋斷了或宿主斷線是 `host_lost`；
  *   組合行程沒有這幾個 method（沒帶 `--host-socket`，沒有宿主）是 `host_absent`；其餘原樣帶組合行程的。
  * - `mcp/client` 以外的服務照舊交給 `fallback`（對話行程自己的宿主門面）。
  *
  * @module
  */
 
-import { setTimeout as sleep } from 'node:timers/promises';
-
 import {
-  DEFAULT_HOST_WAIT_MS,
   HostCallError,
   PairCallError,
   PairPeerGoneError,
@@ -42,13 +37,6 @@ export const MCP_RELEASE_METHOD = 'mcp_release';
 
 /** 組合行程沒連上宿主時 `mcp_open`／`mcp_call` 回的 `service_error` 訊息開頭（`mcp_port.rs` 的 `send_error`）。 */
 const HOST_NOT_CONNECTED = '組合行程沒連上宿主';
-/** 重送 `mcp_open` 的第一次等待與上限（毫秒），每次加倍。 */
-const RETRY_FIRST_MS = 50;
-const RETRY_MAX_MS = 500;
-
-const notConnected = (error: unknown): boolean =>
-  error instanceof PairCallError && error.message.startsWith(HOST_NOT_CONNECTED);
-
 /** 宿主斷線時在跑的呼叫回的 `service_error` 訊息開頭（`mcp_port.rs` 的 `on_down`）。 */
 const HOST_WENT_AWAY = '宿主斷線';
 
@@ -106,10 +94,9 @@ function openedOf(value: Json): { readonly binding: number; readonly ready: Json
 }
 
 /**
- * @param waitMs - 組合行程還沒連上宿主時，`mcp_open` 最多等多久再回 `host_unavailable`。
  * @returns 一條還沒連上的出口；{@link CompositionMcpLink.connect} 之後才會送。
  */
-export function createCompositionMcpLink(waitMs = DEFAULT_HOST_WAIT_MS): CompositionMcpLink {
+export function createCompositionMcpLink(): CompositionMcpLink {
   let connect: (client: McpBridgeClient) => void = () => undefined;
   const connected = new Promise<McpBridgeClient>((resolve) => {
     connect = resolve;
@@ -132,30 +119,20 @@ export function createCompositionMcpLink(waitMs = DEFAULT_HOST_WAIT_MS): Composi
     options.onId?.(id);
     const client = await connected;
     const { signal } = options;
-    const deadline = Date.now() + waitMs;
-    let delay = RETRY_FIRST_MS;
-    let opened: { readonly binding: number; readonly ready: Json } | undefined;
-    while (opened === undefined) {
-      try {
-        opened = openedOf(
-          await client.call(
-            MCP_OPEN_METHOD,
-            { name, elicitation },
-            {
-              ...(signal !== undefined && { signal }),
-              onChunk: (piece) => options.onChunk?.(piece),
-            },
-          ),
-        );
-      } catch (error: unknown) {
-        if (!notConnected(error) || Date.now() + delay > deadline) throw hostErrorOf(error);
-        try {
-          await sleep(delay, undefined, signal === undefined ? {} : { signal });
-        } catch {
-          throw new HostCallError('cancelled', '呼叫端取消了');
-        }
-        delay = Math.min(delay * 2, RETRY_MAX_MS);
-      }
+    let opened: { readonly binding: number; readonly ready: Json };
+    try {
+      opened = openedOf(
+        await client.call(
+          MCP_OPEN_METHOD,
+          { name, elicitation },
+          {
+            ...(signal !== undefined && { signal }),
+            onChunk: (piece) => options.onChunk?.(piece),
+          },
+        ),
+      );
+    } catch (error: unknown) {
+      throw hostErrorOf(error);
     }
     const { binding } = opened;
     const release = () => {

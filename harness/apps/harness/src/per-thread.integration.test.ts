@@ -1815,7 +1815,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         const secret = 'FAKE-composition-token-0123456789';
         const row = [
           '- insert:',
-          '    - id: mcp-notes',
+          '    - id: mcp',
           "      name: '@nexus/plugin-mcp'",
           `      config: ${JSON.stringify({
             serverName: 'notes',
@@ -1877,7 +1877,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
     const measureRow = (url: string): string =>
       [
         '- insert:',
-        '    - id: mcp-measure',
+        '    - id: mcp',
         "      name: '@nexus/plugin-mcp'",
         `      config: ${JSON.stringify({
           serverName: 'measure',

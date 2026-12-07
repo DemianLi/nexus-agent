@@ -28,7 +28,6 @@ export {
 export { FrameReader, HOST_ERROR_CODES, PROTOCOL_VERSION, frame, type Json } from './protocol.js';
 export {
   ABSENT_HOST_BRIDGE,
-  DEFAULT_HOST_WAIT_MS,
   HOST_BRIDGE_SERVICE,
   createHostBridge,
   type HostBridge,
