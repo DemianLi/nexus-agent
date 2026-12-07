@@ -703,8 +703,21 @@ import type { SessionEvent } from './session-log.js';
  * **讀舊檔**：55 以前的 `mention` 沒有 `tool`，提示照 `task` 的字組，跟當初送出的逐位元組相同，不補寫歷史。輪中插話落盤的 `user/message` 內容裡，
  * 舊的提示字照樣認得（歷史與搜尋照樣剝掉、照樣讀回點名）。
  * **回滾的後果**同 52：被 56 碰過的 thread，55 的 runtime 以格式太新拒讀。
+ *
+ * ## 57：帳號開的 thread 在 header 記擁有者（[#3755](https://github.com/DemianLi/nexus-agent/issues/3755)）
+ *
+ * 帳號登入的人開的 root 在 header 寫 {@link StoredSessionHeader.owner}（`userId` 是帳號 id），不帶 {@link StoredSessionHeader.embedOrigin}、
+ * 不帶 `profile`。鍵與 54 相同，變的是組合：54 起 `owner` 只跟 `embedOrigin`、`profile: 'embed'` 一起出現（嵌入 thread），57 起 `owner`
+ * 也可以單獨出現（帳號 thread）。
+ *
+ * **升版，不是可選的**：56 的讀盤驗證要求 `owner` 與 `embedOrigin` 同進同出，看到只有 `owner` 的 header 會拒成 `SessionCorruptionError`，
+ * 把好檔判成壞檔；照 54 的做法升版，讓舊讀方在讀之前就以格式太新停下。
+ *
+ * **讀舊檔**：56 以前沒有只帶 `owner` 的 header，沒帶 `owner` 的等於沒有擁有者：帳號裡只有開發者管理員打得開，主機擁有者照開；
+ * 嵌入 thread 的三格照 54 讀。續接改寫 header 時只動 `version`，不補 `owner`。
+ * **回滾的後果**同 52：被 57 碰過的 thread，56 的 runtime 以格式太新拒讀。
  */
-export const SESSION_LOG_FORMAT_VERSION = 56;
+export const SESSION_LOG_FORMAT_VERSION = 57;
 
 /**
  * 寫這份日誌的程式碼是哪一版（[#1025](https://github.com/DemianLi/nexus-agent/issues/1025)）。
@@ -734,9 +747,9 @@ export interface StoredSessionPluginRow {
 }
 
 /**
- * 一條 thread 屬於哪位 nexus 使用者（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）。
+ * 一條 thread 屬於哪位 nexus 使用者（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)、[#3755](https://github.com/DemianLi/nexus-agent/issues/3755)）。
  *
- * 帳號系統（[#1428](https://github.com/DemianLi/nexus-agent/issues/1428)）上線之前，`userId` 是管理者在嵌入身分對應表寫的使用者代號；
+ * 帳號 thread 的 `userId` 是帳號 id。嵌入 thread 的是管理者在嵌入身分對應表寫的使用者代號；
  * TODO(#1428)：上線時遷成帳號 id。
  */
 export interface StoredSessionOwner {
@@ -850,11 +863,17 @@ export interface StoredSessionHeader {
    */
   readonly profile?: 'embed';
   /**
-   * 這條 thread 屬於誰（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：只有嵌入身分開的 root 寫，跟 {@link embedOrigin} 一起，
-   * 而且一定帶 `profile: 'embed'`。缺席就是沒有擁有者：嵌入身分打不開，主機擁有者照開。建立時定下，續接不改不補，分叉不抄。
+   * 這條 thread 屬於誰，只有 root 寫，兩種：
+   *
+   * - **帳號 thread**（[#3755](https://github.com/DemianLi/nexus-agent/issues/3755)，57 起）：帳號登入的人開的，單獨出現，`userId` 是帳號 id，
+   *   不帶 {@link embedOrigin} 與 `profile`。
+   * - **嵌入 thread**（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)，54 起）：嵌入身分開的，跟 {@link embedOrigin} 一起，而且一定帶
+   *   `profile: 'embed'`。
+   *
+   * 缺席就是沒有擁有者：嵌入身分打不開，帳號裡只有開發者管理員打得開，主機擁有者照開。建立時定下，續接不改不補，分叉不抄。
    */
   readonly owner?: StoredSessionOwner;
-  /** 見 {@link StoredSessionEmbedOrigin}；寫不寫同 {@link owner}。 */
+  /** 見 {@link StoredSessionEmbedOrigin}。只有嵌入 thread 寫，一定跟 {@link owner}、`profile: 'embed'` 一起；帳號 thread 沒有。 */
   readonly embedOrigin?: StoredSessionEmbedOrigin;
 }
 

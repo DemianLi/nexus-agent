@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use nexus_host::session_log::{read_log, scan_body, Layout, ReadError, Writer, WriterError};
+use nexus_host::session_log::{
+    format_version, read_log, scan_body, Layout, ReadError, Writer, WriterError,
+};
 use serde_json::Value;
 
 const VECTORS: &str = include_str!("../../session-log-vectors.json");
@@ -21,7 +23,7 @@ impl Root {
         let store = self.0.join("store");
         let session_dir = store.join(id);
         Layout {
-            log: session_dir.join("session.v56.jsonl"),
+            log: session_dir.join("session.v57.jsonl"),
             tombstone: store.join(format!("{id}.header.json")),
             session_dir,
             store_dir: store,
@@ -36,7 +38,7 @@ impl Drop for Root {
 }
 
 fn header(id: &str) -> Vec<u8> {
-    format!("{{\"type\":\"session\",\"version\":56,\"id\":\"{id}\",\"createdAt\":1}}\n")
+    format!("{{\"type\":\"session\",\"version\":57,\"id\":\"{id}\",\"createdAt\":1}}\n")
         .into_bytes()
 }
 
@@ -160,23 +162,35 @@ fn files_and_directories_are_private() {
 }
 
 #[test]
-fn reads_the_frozen_v56_fixture() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../apps/harness/src/fixtures/session-format/v56");
-    let expected: Value =
-        serde_json::from_slice(&fs::read(directory.join("expected.json")).unwrap()).unwrap();
-    let path = directory.join("cli/session.v56.jsonl");
+fn reads_the_log_the_ts_writer_writes_today() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../../apps/harness/src/snapshot/scenarios/tool-round-trip/snapshot/session.v{}.jsonl",
+        format_version()
+    ));
     let bytes = fs::read(&path).unwrap();
     let first: Value =
         serde_json::from_slice(&bytes[..bytes.iter().position(|&b| b == b'\n').unwrap()]).unwrap();
 
     let (header_bytes, prefix) = read_log(&path, first["id"].as_str().unwrap()).unwrap();
 
-    assert_eq!(
-        Some(prefix.events),
-        expected["sessions"]["cli"]["eventCount"].as_u64()
-    );
+    let lines = bytes.iter().filter(|&&b| b == b'\n').count() as u64;
+    assert_eq!(prefix.events, lines - 1);
     assert_eq!(header_bytes + prefix.valid_bytes, bytes.len() as u64);
+}
+
+#[test]
+fn an_older_format_is_refused_at_the_header() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../apps/harness/src/fixtures/session-format/v56");
+    let path = directory.join("cli/session.v56.jsonl");
+    let bytes = fs::read(&path).unwrap();
+    let first: Value =
+        serde_json::from_slice(&bytes[..bytes.iter().position(|&b| b == b'\n').unwrap()]).unwrap();
+
+    assert!(matches!(
+        read_log(&path, first["id"].as_str().unwrap()),
+        Err(ReadError::Header(_))
+    ));
 }
 
 #[test]
@@ -327,9 +341,9 @@ fn the_header_line_is_checked_before_anything_is_written() {
     for bad in [
         header("other"),
         b"{\"type\":\"session\",\"version\":55,\"id\":\"s\",\"createdAt\":1}\n".to_vec(),
-        b"{\"type\":\"session\",\"version\":56,\"id\":\"s\",\"createdAt\":1,\"x\":1}\n".to_vec(),
-        b"{\"version\":56,\"id\":\"s\",\"createdAt\":1}\n".to_vec(),
-        b"{\"type\":\"session\",\"version\":56,\"id\":\"s\",\"createdAt\":1}".to_vec(),
+        b"{\"type\":\"session\",\"version\":57,\"id\":\"s\",\"createdAt\":1,\"x\":1}\n".to_vec(),
+        b"{\"version\":57,\"id\":\"s\",\"createdAt\":1}\n".to_vec(),
+        b"{\"type\":\"session\",\"version\":57,\"id\":\"s\",\"createdAt\":1}".to_vec(),
     ] {
         assert!(matches!(
             Writer::create(layout.clone(), "s", &bad),

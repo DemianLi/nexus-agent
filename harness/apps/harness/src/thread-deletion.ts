@@ -174,6 +174,8 @@ export interface ThreadDeletionOptions {
 export interface DeletedThreadView {
   readonly threadId: string;
   readonly projectKey: string;
+  /** 是誰刪的：帳號只看得到、復原得了自己刪的（對話按人隔離，#3755）。不上線。 */
+  readonly deletedBy: WirePrincipal;
   readonly title?: string;
   readonly deletedAt: number;
   readonly expiresAt: number;
@@ -731,6 +733,7 @@ export class ThreadDeletions {
     return {
       threadId: record.threadId,
       projectKey: record.projectKey,
+      deletedBy: record.deletedBy,
       ...(record.title !== undefined && { title: record.title }),
       deletedAt: record.deletedAt,
       expiresAt: record.deletedAt + this.#options.graceMs,
@@ -824,6 +827,7 @@ export function threadDeletionPortFor(deletions: ThreadDeletions, projectKey: st
         .filter((view) => view.projectKey === projectKey)
         .map((view) => ({
           threadId: view.threadId,
+          deletedBy: view.deletedBy,
           ...(view.title !== undefined && { title: view.title }),
           deletedAt: view.deletedAt,
           expiresAt: view.expiresAt,

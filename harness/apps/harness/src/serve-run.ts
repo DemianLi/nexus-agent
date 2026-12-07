@@ -37,6 +37,7 @@ import { HARNESS_VERSION } from './harness-version.js';
 import { isThreadsPath, withoutEmbedPrefix } from './embed/profile.js';
 import type { ThreadProfile } from './embed/profile.js';
 import { headerFieldsOf, latestThreadOfLogin, ownerOfHeader } from './embed/thread-owner.js';
+import type { ThreadOwner } from './embed/thread-owner.js';
 import type { EmbedThreadOwner } from './embed/thread-owner.js';
 import { singleDigitModelIds } from './model-catalog.js';
 import type {
@@ -269,6 +270,7 @@ import type { GoalRoundCap } from './goal-driver.js';
 import { turnTimeoutPlugin } from './settings/turn-timeout.js';
 import type { TurnClock } from './turn-clock.js';
 import { sessionReferencePlugin } from './settings/session-reference.js';
+import type { SessionReferenceVisibility } from './session-reference.js';
 import { threadSearchPlugin } from './settings/thread-search.js';
 import { SessionReferenceCandidates } from './session-reference-candidates.js';
 import { ThreadSearch } from './thread-search.js';
@@ -1896,8 +1898,12 @@ async function startServer(
         }),
     // `@` 引用別的會話的候選：冷讀整個會話根，跨專案。落盤關掉就不給，路由那時回 `available: false`。
     ...(sessionReferenceCandidates !== undefined && {
-      listSessionReferences: (threadId: string, query: string, signal: AbortSignal) =>
-        sessionReferenceCandidates.list(threadId, query, signal),
+      listSessionReferences: (
+        threadId: string,
+        query: string,
+        signal: AbortSignal,
+        visible?: SessionReferenceVisibility,
+      ) => sessionReferenceCandidates.list(threadId, query, signal, visible),
       // 被 `@` 的會話怎麼讀回來：同一份索引，pump 領走那句話時用。
       sessionReferenceReader: sessionReferenceCandidates,
     }),
@@ -1929,7 +1935,7 @@ async function startServer(
       threadId: string,
       fork?: ThreadForkSeed,
       requested?: ThreadProfile,
-      requestedOwner?: EmbedThreadOwner,
+      requestedOwner?: ThreadOwner,
     ) => {
       // **子代理的會話不是 thread**（判準見 core 的 `isSubagentSessionHeader`，分叉不算）。
       // **必須在 `resumeThread` 之前、而且只冷讀 header**（`open(…, 'read')`，不拿租約、不寫檔）：續接會先拿寫租約、再把當掉那一輪的
@@ -1980,12 +1986,19 @@ async function startServer(
             ? 'embed'
             : 'full'
           : (requested ?? 'full');
-      // **擁有者也綁在 thread 上**：落盤過的照 header；分叉的不抄（只有主機擁有者分叉得了），新的記開它的嵌入身分。
-      const createdOwner =
-        sourceHeader === undefined && profile === 'embed' ? requestedOwner : undefined;
+      // **擁有者也綁在 thread 上**：落盤過的照 header；分叉的不抄來源的，歸分叉的那個帳號（嵌入身分與主機擁有者分叉的沒有擁有者）；
+      // 新的記開它的身分：嵌入版的記嵌入身分，獨立頁面的記帳號（主機擁有者開的不記）。設定檔與擁有者的種類對不上的不記。
+      const requestedFits =
+        requestedOwner !== undefined &&
+        (profile === 'embed') === (requestedOwner.kind === undefined)
+          ? requestedOwner
+          : undefined;
+      const createdOwner = sourceHeader === undefined ? requestedFits : undefined;
+      const forkedOwner =
+        fork !== undefined && requestedFits?.kind === 'account' ? requestedFits : undefined;
       const owner =
         fork !== undefined
-          ? undefined
+          ? forkedOwner
           : history !== undefined
             ? ownerOfHeader(history.header)
             : createdOwner;
@@ -2333,7 +2346,9 @@ async function startServer(
                     rootLineage: { parentSession: fork.sourceHeader.id, isSeeded: true },
                   }),
                   ...(profile === 'embed' && { rootProfile: profile }),
-                  ...(createdOwner !== undefined && { rootOwner: headerFieldsOf(createdOwner) }),
+                  ...((createdOwner ?? forkedOwner) !== undefined && {
+                    rootOwner: headerFieldsOf((createdOwner ?? forkedOwner)!),
+                  }),
                   // CLI 那條走 `Printer` 是為了前綴分得出誰在講話；這裡沒有那個問題，
                   // 伺服器日誌本來就沒有跟誰搶終端機。
                   warn: (message) => {

@@ -334,11 +334,12 @@ export function attachSessionPersistence(
     /** 照嵌入版設定檔開的 root：**只進 root 的 header**，見 {@link StoredSessionHeader.profile}。 */
     readonly rootProfile?: 'embed';
     /**
-     * 嵌入身分開的 root：**只進 root 的 header**，見 {@link StoredSessionHeader.owner}。只能跟 `rootProfile` 一起給。
+     * 有擁有者的 root：**只進 root 的 header**，見 {@link StoredSessionHeader.owner}。嵌入身分開的帶 `embedOrigin`、
+     * 而且要跟 `rootProfile` 一起給；帳號開的只帶 `owner`，不帶 `rootProfile`。
      */
     readonly rootOwner?: {
       readonly owner: StoredSessionOwner;
-      readonly embedOrigin: StoredSessionEmbedOrigin;
+      readonly embedOrigin?: StoredSessionEmbedOrigin;
     };
     /**
      * 批次窗口，毫秒。省略即 {@link DEFAULT_PERSISTENCE_WINDOW_MS}。
@@ -414,7 +415,9 @@ export function attachSessionPersistence(
       ...(address.kind === 'root' &&
         options.rootOwner !== undefined && {
           owner: options.rootOwner.owner,
-          embedOrigin: options.rootOwner.embedOrigin,
+          ...(options.rootOwner.embedOrigin !== undefined && {
+            embedOrigin: options.rootOwner.embedOrigin,
+          }),
         }),
     };
     // 接回來的有兩種：root 由入口在建構時給（`resumedRoot`），子代理冷復活由執行期開日誌時帶在 entry 上。

@@ -4,7 +4,7 @@
     {
       "key": "SessionHeader",
       "kind": "header",
-      "digest": "2e881995dc8fcd62174e7b1c3654014df0cebd9c638074f25f41e5a9ea762854",
+      "digest": "673b6e439bfb349c7bd14c2e5df813ce2bc89eeb6f3f81ef46a229bf79669ffd",
       "schema": {
         "root": 0,
         "nodes": [
@@ -201,7 +201,7 @@
           },
           {
             "kind": "literal",
-            "value": 56
+            "value": 57
           }
         ]
       }
@@ -209,7 +209,7 @@
     {
       "key": "JsonlHeaderLine",
       "kind": "header",
-      "digest": "831805cd4c3a07e320f07a7006def3dabb87eab6bc31d0811e0d29ce93adc039",
+      "digest": "2b2d23697d3554f80f67d79b5dd1cabfa0fc03628b286013ac1af7ece4556fbe",
       "schema": {
         "root": 0,
         "nodes": [
@@ -441,7 +441,7 @@
           },
           {
             "kind": "literal",
-            "value": 56
+            "value": 57
           }
         ]
       }
@@ -7480,11 +7480,6 @@
       "sources": []
     },
     {
-      "digest": "06e4a1858e95677dcd425c8447e0b58473fee1900ee785a4f4ab8eef8f6b8208",
-      "names": [],
-      "sources": []
-    },
-    {
       "digest": "0717265a49209f174de990dbec9414dc1ed0b46e500bf0f2e20079b4dddeae11",
       "names": [],
       "sources": []
@@ -7727,6 +7722,15 @@
       "sources": []
     },
     {
+      "digest": "2b2d23697d3554f80f67d79b5dd1cabfa0fc03628b286013ac1af7ece4556fbe",
+      "names": [
+        "harness/apps/harness/src/jsonl-session-store.ts#JsonlHeaderLine"
+      ],
+      "sources": [
+        "harness/apps/harness/src/jsonl-session-store.ts"
+      ]
+    },
+    {
       "digest": "2c136427bbca31d9c2ebf15b95a4f865ec200eccea5f717273bf62084830f9f5",
       "names": [],
       "sources": []
@@ -7759,15 +7763,6 @@
       "names": [],
       "sources": [
         "harness/packages/nexus-core/src/session-log.ts"
-      ]
-    },
-    {
-      "digest": "2e881995dc8fcd62174e7b1c3654014df0cebd9c638074f25f41e5a9ea762854",
-      "names": [
-        "harness/packages/nexus-core/src/session-store.ts#StoredSessionHeader"
-      ],
-      "sources": [
-        "harness/packages/nexus-core/src/session-store.ts"
       ]
     },
     {
@@ -8007,6 +8002,11 @@
       "sources": []
     },
     {
+      "digest": "51acafe11417fada4bb834419ec0a900b0aff1e130640eb8209ad1f65c049eef",
+      "names": [],
+      "sources": []
+    },
+    {
       "digest": "51fe115b59c86264cabe862f262fb690b9bc444316252b9098258d2aa1f5a775",
       "names": [],
       "sources": []
@@ -8217,6 +8217,15 @@
       ],
       "sources": [
         "harness/packages/nexus-core/src/attachment-ref.ts"
+      ]
+    },
+    {
+      "digest": "673b6e439bfb349c7bd14c2e5df813ce2bc89eeb6f3f81ef46a229bf79669ffd",
+      "names": [
+        "harness/packages/nexus-core/src/session-store.ts#StoredSessionHeader"
+      ],
+      "sources": [
+        "harness/packages/nexus-core/src/session-store.ts"
       ]
     },
     {
@@ -8458,15 +8467,6 @@
       "digest": "82ff76e2f33e6b2e165990d069601e5408e91ce52996212ce0269d74d18a49c6",
       "names": [],
       "sources": []
-    },
-    {
-      "digest": "831805cd4c3a07e320f07a7006def3dabb87eab6bc31d0811e0d29ce93adc039",
-      "names": [
-        "harness/apps/harness/src/jsonl-session-store.ts#JsonlHeaderLine"
-      ],
-      "sources": [
-        "harness/apps/harness/src/jsonl-session-store.ts"
-      ]
     },
     {
       "digest": "83204a53ea52a98592a78721020bb143baa2812459f199714706096545c0381c",
