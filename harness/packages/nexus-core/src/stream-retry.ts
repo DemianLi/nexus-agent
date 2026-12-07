@@ -78,6 +78,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { getConfig } from '@langchain/langgraph';
 import { createMiddleware } from 'langchain';
 import type { AgentMiddleware } from './base-types.js';
+import { runWithStreamFailureSink, streamFailureReporter } from '@nexus/model';
+import type { StreamFailure } from '@nexus/model';
 import { llmFailure, thrownMessage } from './llm-failure.js';
 import { captureModelCallSettled, withModelCall } from './model-call-scope.js';
 import type { CapturedModelCall } from './model-call-scope.js';
@@ -88,25 +90,6 @@ import { turnCancelSignalOf } from './turn-cancel.js';
 
 /** middleware 的名字。 */
 export const STREAM_RETRY_MIDDLEWARE_NAME = 'nexusStreamRetry';
-
-/** 一次串流失敗，由 adapter（fetch 那一層）在看到的當下回報。 */
-export interface StreamFailure {
-  /**
-   * 失敗的種類，照 dsh 的碼：`TIMEOUT`（停住）、`TRANSPORT`（斷線）、`EMPTY_RESPONSE`、`RATE_LIMIT`、`SERVER`，
-   * 其餘取 HTTP 狀態（`HTTP_<n>`）或供應商碼。**重打與否只看它**：碼在 {@link StreamRetryOptions.retryableCodes}
-   * 裡才重打，同 dsh 的 `retryableCodes`——沒有另一個「這次有沒有用」的旗標。
-   */
-  readonly code: string;
-  /** 供應商給的 HTTP 狀態（串流內的錯誤信封帶得出來時）。寫進 `llm/retry` 的 `failure.status`。 */
-  readonly status?: number;
-  /**
-   * 供應商要求的等待（毫秒，來自 `retry-after`）。沒給就用本機的退避；不超過 `maxDelayMs` 就照它等，超過就放棄
-   * （照 dsh 的 normal 模式）。
-   */
-  readonly retryAfterMs?: number;
-  /** 供應商的請求編號（回應標頭，非空字串才帶）。寫進 `llm/retry` 的 `failure.requestId`。 */
-  readonly requestId?: string;
-}
 
 /** 圖裡 `config.writer` 送出的通知的記號。pump 認它，其餘的 `custom` 一律不上線。 */
 export const STREAM_RETRY_SIGNAL = 'nexus/stream-retry';
@@ -260,30 +243,18 @@ async function runInAttempt<T>(
     attemptRecorded: false,
     abandoned: false,
   };
-  const { outcome, call: captured } = await scopes.run(scope, () => captureModelCallSettled(call));
+  const { outcome, call: captured } = await scopes.run(scope, () =>
+    runWithStreamFailureSink(
+      (failure) => {
+        if (scope.failure === undefined) scope.failure = failure;
+      },
+      () => captureModelCallSettled(call),
+    ),
+  );
   return { scope, outcome, captured };
 }
 
-/**
- * 取得「回報這一次嘗試的串流失敗」的函式，**綁在呼叫當下的範圍上**。
- *
- * fetch 那一層要在**回應的串流被讀的時候**才看得到失敗，而那已經是 `fetch` 回傳之後的事；`ReadableStream` 的 `pull`
- * 是在誰的非同步脈絡裡被喚起的，要看是哪一次讀觸發的。所以在 `fetch` 被呼叫的當下就把範圍抓起來，之後不論從哪裡回報都
- * 落在這一次嘗試上。範圍外（沒有開範圍的呼叫，例如不經 `retryModelCall` 直接打模型的路徑）拿到的是空操作；標題與 eval 現在也經 `retryModelCall`，各自開範圍。
- *
- * 同一次嘗試回報多次時**以第一次為準**：同一條串流只死一次，後面的是連帶的（例如斷線之後讀端再拋）。
- *
- * @returns 回報函式；參數是失敗的種類與重打有沒有用。
- */
-export function streamFailureReporter(): (failure: StreamFailure) => void {
-  const scope = scopes.getStore();
-  return (failure) => {
-    if (scope === undefined || scope.failure !== undefined) return;
-    scope.failure = failure;
-  };
-}
-
-/** 即時回報（等於 `streamFailureReporter()(failure)`）。 */
+/** 即時回報（等於 `streamFailureReporter()(failure)`（`@nexus/model`））。 */
 export function noteStreamFailure(failure: StreamFailure): void {
   streamFailureReporter()(failure);
 }

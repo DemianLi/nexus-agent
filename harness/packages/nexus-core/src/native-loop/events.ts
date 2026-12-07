@@ -11,44 +11,14 @@
  * @module
  */
 
+import type { ModelStreamChunk } from '@nexus/model';
+
 /** `agent/pre-step` 的決定。`next()` 回 `continue`。 */
 export type PreStepDecision =
   { readonly kind: 'continue' } | { readonly kind: 'reject'; readonly reason: string };
 
 /** `agent/request-error` 的決定：`retry` 再打一次這一步的模型呼叫，`undefined` 讓這次失敗收掉這一輪。 */
 export type RequestErrorAction = { readonly kind: 'retry' } | undefined;
-
-/**
- * `llm/stream` 交給監聽者的一顆 chunk：OpenAI Chat Completions 串流 chunk 的形狀。打端點的模型交 SDK 收到的原始 chunk、不翻譯；不打端點的模型（腳本、重放）交從回覆推出來的一顆。
- * 只寫監聽者會讀的格；`harness/apps/harness` 的型別測試釘住 `openai` SDK 的 `ChatCompletionChunk` 能指派過來。
- * `reasoning_content` 不在 SDK 的型別裡，所以是選填；`id`、`model` 選填，短路的監聽者可以不給。
- */
-export interface ModelStreamChunk {
-  readonly id?: string;
-  readonly model?: string;
-  readonly choices: readonly {
-    readonly index: number;
-    readonly delta?: {
-      readonly role?: string | null;
-      readonly content?: string | null;
-      readonly reasoning_content?: string | null;
-      readonly tool_calls?: readonly {
-        readonly index: number;
-        readonly id?: string;
-        readonly type?: string;
-        readonly function?: { readonly name?: string; readonly arguments?: string };
-      }[];
-    };
-    readonly finish_reason?: string | null;
-  }[];
-  readonly usage?: {
-    readonly prompt_tokens: number;
-    readonly completion_tokens: number;
-    readonly total_tokens: number;
-    readonly prompt_tokens_details?: { readonly cached_tokens?: number } | null;
-    readonly completion_tokens_details?: { readonly reasoning_tokens?: number } | null;
-  } | null;
-}
 
 /** 環繞一次模型請求的串流：拿到打端點的 `next`，回交給模型的 chunk 串流。 */
 export type ModelStreamAround = (

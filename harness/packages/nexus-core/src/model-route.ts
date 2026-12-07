@@ -15,12 +15,9 @@
  * @module
  */
 
-/** 一次呼叫的路由。`effort` 沒有就是供應商／型錄的預設，**不寫 `'default'`**（見 {@link normalizeEffort}）。 */
-export interface ModelRoute {
-  readonly model: string;
-  /** 推理強度（型錄宣告過的等級名，今天只有 `off`）。缺席＝預設行為。 */
-  readonly effort?: string;
-}
+import type { ModelRoute } from '@nexus/model';
+
+export type { ModelRoute };
 
 const TAGS = new WeakMap<object, ModelRoute>();
 

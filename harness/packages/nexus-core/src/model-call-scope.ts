@@ -54,22 +54,9 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { runWithAttemptReports } from '@nexus/model';
+import type { AttemptUsage } from '@nexus/model';
 import type { SessionLog } from './session-log.js';
-
-/**
- * adapter 在一次請求裡看到的供應商用量，三個數字**原樣、還沒驗**（驗的是讀它的那一側，見 `model-usage.ts` 的
- * `validateUsage`）。
- */
-export interface AttemptUsage {
-  /** 供應商報的 prompt 總數，**含**下面兩格（OpenAI 相容端點的 `prompt_tokens`）。 */
-  readonly inputTokens: unknown;
-  readonly outputTokens: unknown;
-  readonly totalTokens: unknown;
-  /** `prompt_tokens_details.cached_tokens`；供應商沒報（缺欄或 `null`）就不放 key。 */
-  readonly cacheReadTokens?: unknown;
-  /** `prompt_tokens_details.cache_write_tokens`；供應商沒報（缺欄或 `null`）就不放 key。 */
-  readonly cacheWriteTokens?: unknown;
-}
 
 /** 一次呼叫裡最近那次請求的用量格。每次請求開跑時換一格新的，所以舊請求遲到的回報進不了新的。 */
 interface AttemptCell {
@@ -180,7 +167,16 @@ export function openModelCall(log: SessionLog, writeStart: () => number): Opened
   };
   return {
     ...handleOf(scope),
-    run: async (call) => scopes.run(scope, call),
+    run: async (call) =>
+      scopes.run(scope, () =>
+        runWithAttemptReports(() => {
+          const cell: AttemptCell = { usage: undefined };
+          scope.attempt = cell;
+          return (usage) => {
+            cell.usage = usage;
+          };
+        }, call),
+      ),
     partialReply: () => {
       const cell = scope.partial;
       if (cell === undefined || !cell.started || cell.finished) return undefined;
@@ -230,39 +226,12 @@ export function noteModelCallReplied(log: SessionLog, modelCall: number): void {
 }
 
 /**
- * adapter 在**每次請求開跑**時呼叫（`fetch` 層，每次請求開跑的那一刻），換來一個回報函式：請求的串流裡
- * 看到供應商的用量就用它回報。
- *
- * ## 為什麼是 adapter 回報，不是記錄器自己讀
- *
- * 失敗的呼叫沒有回應物件可讀；v3 串流的模型層也收不到 token 回呼（pump 轉發的逐段片段不經模型的回呼）。
- * 供應商的用量只活在 `fetch` 回來的位元組裡，所以只有 adapter 手上有它——同 {@link ./stream-retry.ts} 的重試回報（`noteStreamFailure`）。
- *
- * ## 回報函式要在請求開跑時就拿住
- *
- * 串流是之後才被讀的，那時候已經不在這個範圍的 `AsyncLocalStorage` 裡，所以不能事後再問「現在屬於哪次呼叫」。
- * 每次請求各拿一個函式，**重試的下一次請求會換一格新的**（上一次的用量不算這一次的）。範圍外（標題那一顆、沒有日誌的
- * 呼叫、測試直接叫）回 `undefined`，呼叫端不回報。
- *
- * @returns 回報函式（後到的覆蓋先到的：供應商的用量在最後一則片段，累計值以最後一個為準）；不在範圍裡是 `undefined`。
- */
-export function beginAttemptReport(): ((usage: AttemptUsage) => void) | undefined {
-  const scope = scopes.getStore();
-  if (scope === undefined) return undefined;
-  const cell: AttemptCell = { usage: undefined };
-  scope.attempt = cell;
-  return (usage) => {
-    cell.usage = usage;
-  };
-}
-
-/**
  * 殼在**建串流事件那一刻**呼叫（`base-chat-openai.ts` 的 `#events`；`_generate` 的聚合與 stream-event handler 兩條路都經過它），換來一個餵事件的函式：把串流事件（`message-start`、
  * `content-block-delta`、`message-finish`，同 pump 的 `trackRootReply` 讀的那幾種）餵進來，累積這次請求已經吐出的回覆。
  * 起訖紀錄器在失敗分支用 {@link OpenedModelCall.partialReply} 讀，決定要不要寫 `assistant/attempt`。
  *
  * 範圍在這一刻抓住，之後每顆事件只碰閉包：串流是之後才被讀的，那時不一定還在這個範圍的 `AsyncLocalStorage` 裡
- * （{@link beginAttemptReport} 同理）。每次請求換一格新的。**不是 `llm/stream` 的監聽者**，不影響 `count('llm/stream')`。
+ * （`beginAttemptReport`（`@nexus/model`）同理）。每次請求換一格新的。**不是 `llm/stream` 的監聽者**，不影響 `count('llm/stream')`。
  *
  * @returns 餵事件的函式；不在起訖紀錄器的範圍裡（例如測試直接叫）是 `undefined`。
  */

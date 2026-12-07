@@ -79,14 +79,10 @@
 import { AIMessage } from '@langchain/core/messages';
 import { createMiddleware } from 'langchain';
 import { isCount } from './attachment-ref.js';
+import type { AttemptUsage } from '@nexus/model';
 import { withModelCallStep } from './model-call-step.js';
 import type { AgentMiddleware } from './base-types.js';
-import {
-  currentModelCall,
-  reportedAttemptUsage,
-  withModelCall,
-  type AttemptUsage,
-} from './model-call-scope.js';
+import { currentModelCall, reportedAttemptUsage, withModelCall } from './model-call-scope.js';
 import type { SessionLookup } from './registry.js';
 import type { ModelCallOutcome } from './session-log.js';
 import { isSyntheticStopReply, modelCallAborted } from './turn-cancel.js';

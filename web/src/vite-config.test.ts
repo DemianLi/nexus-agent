@@ -125,6 +125,7 @@ describe('tsconfig 的 @nexus paths（#1633）', () => {
     expect(packages.length).toBeGreaterThan(0);
     expect(packages.map(([key]) => key).sort()).toEqual([
       '@nexus/brand',
+      '@nexus/model',
       '@nexus/plugin-workspace-changes/types',
       '@nexus/sdk',
       '@nexus/tools',

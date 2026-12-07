@@ -118,6 +118,7 @@
     "@nexus/timeout": "workspace:*",
     "@nexus/tool-adapter": "workspace:*",
     "@nexus/tool-result": "workspace:*",
+    "@nexus/model": "workspace:*",
     "@nexus/tools": "workspace:*",
     "@nexus/web": "workspace:*",
     "@nexus/wire": "workspace:*",

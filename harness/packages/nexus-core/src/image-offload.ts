@@ -48,6 +48,7 @@
 
 import { HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
+import type { ImageBudget } from '@nexus/model';
 import { createMiddleware } from 'langchain';
 
 import type { ImageBlock } from './attachment-ref.js';
@@ -74,17 +75,7 @@ export type { ImageOccurrence, ImageOffloadTarget } from './image-offload-log.js
 /** 這顆middleware 的名字。排序斷言與錯誤訊息用得到。 */
 export const IMAGE_OFFLOAD_MIDDLEWARE_NAME = 'nexusImageOffload';
 
-/**
- * 一次請求的圖片額度，來自型錄（`imageBudget`）。**兩格都省略＝不檢查**，同 dsh `LlmImageRequestBudget` 的「absent leaves … unbounded」。
- *
- * `countQuantum`／`byteQuantum`（dsh 讓路由一次多省幾張以維持快取前綴）我們沒有：省略的永遠是剛好夠的最少張數。
- */
-export interface ImageBudget {
-  /** 一次請求最多留幾張圖。 */
-  readonly maxImages?: number;
-  /** 一次請求的圖片 base64 總長度上限（位元組）。 */
-  readonly maxBytes?: number;
-}
+export type { ImageBudget };
 
 /** 一則訊息裡的圖片區塊，由前往後。位置從 0 數，算上已省略的。 */
 export function imageOccurrences(message: BaseMessage): ImageOccurrence[] {

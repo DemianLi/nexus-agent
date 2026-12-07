@@ -34,6 +34,7 @@
       "@nexus/goal": ["./harness/packages/nexus-goal/src/index.ts"],
       "@nexus/host-bridge": ["./harness/packages/nexus-host-bridge/src/index.ts"],
       "@nexus/mcp-pool": ["./harness/packages/nexus-mcp-pool/src/index.ts"],
+      "@nexus/model": ["./harness/packages/nexus-model/src/index.ts"],
       "@nexus/permission-presets": ["./harness/packages/nexus-permission-presets/src/index.ts"],
       "@nexus/plugin-agent-instructions": [
         "./harness/packages/nexus-plugin-agent-instructions/src/index.ts"
