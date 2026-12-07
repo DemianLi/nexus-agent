@@ -134,10 +134,7 @@ async function routeMux(page: Page): Promise<WebSocketRoute[]> {
   return open;
 }
 
-/**
- * serve 關掉下行的那一下不傳到頁面：登出之後 serve 會關這個登入的下行（#3845），頁面接著自己導回登入頁。
- * 測「按送出才發現失效」要的是關線還沒到的那一刻，所以讓頁面那一端繼續開著。要在頁面開 socket 之前掛。
- */
+/** serve 關掉下行的那一下不傳到頁面。要在頁面開 socket 之前掛。 */
 async function holdMux(page: Page): Promise<void> {
   await page.routeWebSocket(/\/threads\/mux$/u, (socket) => {
     socket.connectToServer().onClose(() => undefined);
@@ -179,7 +176,6 @@ test('別處登出、這個分頁閒著：serve 關掉它的下行，幾秒內�
     await page.waitForLoadState('networkidle');
     await page.getByRole('textbox', { name: '要說的話' }).fill('閒著時打的字');
     await expireSession(page, url);
-    // 第一次重連最多等 500 毫秒（`reconnect.ts`），其餘是一次升級被拒加一次 SSE 401；給 5 秒，遠超過這些。
     await page.waitForURL(/\/login$/u, { timeout: 5_000 });
     await page.getByText('登入已失效，請重新登入。登入後回到原本的對話。').waitFor();
 

@@ -76,7 +76,6 @@ async function signIn(server: ServeUnderTest, id: string, password = PASSWORD): 
   return (response.headers.get('set-cookie') ?? '').split(';', 1)[0] as string;
 }
 
-/** 開一條 mux，在上面開全域下行，等到 `head` 才回。 */
 async function openMux(server: ServeUnderTest, cookie: string): Promise<WebSocket> {
   const socket = new WebSocket(`${server.url.replace('http:', 'ws:')}${WIRE_MUX_PATH}`, {
     headers: { origin: server.url, cookie },
@@ -100,7 +99,6 @@ async function openMux(server: ServeUnderTest, cookie: string): Promise<WebSocke
   return socket;
 }
 
-/** 走 SSE 開全域下行；`ended` 在本體結束或斷掉時兌現。包一層物件：async 函式回 promise 會被攤平成等它。 */
 async function openSse(
   server: ServeUnderTest,
   cookie: string,

@@ -177,7 +177,7 @@ export interface WireServer {
   readonly url: string;
   close(): Promise<void>;
   /**
-   * 關掉開著的下行（WebSocket 與 SSE）裡，開它的請求標頭符合 `match` 的那幾條。登入被撤銷時用：下行只在開的時候過閘門。
+   * 關掉開著的下行（WebSocket 與 SSE）裡，開它的請求標頭符合 `match` 的那幾條。
    */
   closeDownlinks(match: (headers: Headers) => boolean): void;
 }
@@ -507,7 +507,6 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
       // 計數壞了不該連累回應。
     }
   };
-  /** 開著的 SSE 回應與開它的請求標頭，給 {@link WireServer.closeDownlinks}。關線時拿掉。 */
   const sseResponses = new Map<ServerResponse, Headers>();
   /** 一個請求只算一次：`handle` 內已經算過，最後一道防線就不再補算。 */
   const counted = new WeakSet<IncomingMessage>();

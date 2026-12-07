@@ -197,8 +197,7 @@ export class LoginSessions {
   }
 
   /**
-   * 登入紀錄從表上刪掉的那一刻叫 `listener`，不分原因（登出、作廢、停用、發現逾時）。serve 用它關掉這個登入開著的下行：
-   * 下行只在升級與開線時過閘門（`wire-mux.ts`），開著的那幾條不會自己發現。
+   * 登入紀錄從表上刪掉的那一刻叫 `listener`，不分原因（登出、作廢、停用、發現逾時）。
    *
    * @returns 取消訂閱。
    */
@@ -210,8 +209,7 @@ export class LoginSessions {
   }
 
   /**
-   * 請求帶的帳號 cookie 是哪一次登入：只驗簽章與這台的 authority，不看登入表、不算活動。撤銷之後紀錄已經不在了，
-   * 要比對的是升級當下記住的 cookie。
+   * 請求帶的帳號 cookie 是哪一次登入：只驗簽章與這台的 authority，不看登入表、不算活動。
    */
   loginIdOf(headers: Headers): string | undefined {
     const authority = requestAuthority(headers);

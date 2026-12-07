@@ -7,7 +7,6 @@
  * 跨站只能看請求標頭，`Origin` 是其中瀏覽器一定會帶的。
  *
  * 已經開著的串流不再過閘門：登入被撤銷時，由上層用升級當下的標頭挑出那幾條 socket 關掉（{@link WireMux.closeWhere}）。
- * 頁面重連時升級被拒、退回 SSE 也拿到 401，就走登入失效的那條路。
  *
  * `handle` 繞過了 `wire-server.ts` 的 listener，那一層的事這裡要自己做：
  *
@@ -140,7 +139,6 @@ interface MuxStreamState {
 
 class MuxConnection {
   readonly #streams = new Map<string, MuxStreamState>();
-  /** 升級當下的標頭（閘門要看的那幾個）：每條開線都帶它，撤銷時也拿它比。 */
   readonly headers: Headers;
   #missed = 0;
 

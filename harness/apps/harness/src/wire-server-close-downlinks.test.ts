@@ -1,7 +1,3 @@
-/**
- * `closeDownlinks`（#3845）在 wire-server 這一層：SSE 回應記著開它的請求標頭，只關符合的；不是 SSE 的、
- * 回應前就斷線的都不記。從 serve 組裝起、帳號登出接上的在 `accounts/account-downlink-revoke.test.ts`。
- */
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { WireHandler } from './wire-handler.js';
@@ -19,7 +15,6 @@ afterEach(async () => {
 
 const encoder = new TextEncoder();
 
-/** 不結束的 SSE 本體；`x-late` 的請求等到對方斷線才回應。`/plain` 回一個還沒送完的 JSON 本體：不是下行。 */
 function handler(): WireHandler {
   return {
     async handle(request) {

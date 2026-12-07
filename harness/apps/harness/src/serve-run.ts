@@ -2524,7 +2524,6 @@ async function startServer(
       }
     }
     server = started;
-    // 登入被撤銷：這個登入開著的下行一起關（#3845）。下行只在開的時候過閘門。
     if (listening.kind === 'front') {
       const { sessions } = listening.accounts;
       sessions.onRevoked((loginId) => {
