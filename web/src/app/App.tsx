@@ -152,26 +152,20 @@ export function App({
    */
   connect?: (hooks: { readonly onSignedOut: () => void }) => AgentConnection;
 } = {}) {
-  // 初始化器只讀不寫——StrictMode 會跑它兩次（見 `recallThread`）。寫在 effect 裡，存的就是
-  // 真的留下來的那一個。
   const [choice, setChoice] = useState(() => {
-    // 換了帳號登入：記著的那一則是上一個人的，忘掉、開新的（冪等，StrictMode 跑兩次沒關係）。
     if (peekArrival()?.accountChanged === true) forgetThread();
     return recallThread();
   });
   useEffect(() => {
     rememberThread(choice.threadId);
   }, [choice.threadId]);
-  // 登入失效的當下就要讀得到（送出失敗的回報在 401 之後才來）：已經在導回登入頁了，不再跳一則 toast；同一輪好幾個 401 也只導一次。
   const signedOutNow = useRef(false);
-  // 失效當下輸入框裡的字與在哪一則對話：存下來交給登入頁，同一個帳號登回來才放回去（`features/account/handoff.ts`）。
   const liveDraft = useRef('');
   const liveThread = useRef(choice.threadId);
   useEffect(() => {
     liveThread.current = choice.threadId;
   }, [choice.threadId]);
   // 一個 App 一個 client：清單與對話走同一條線。放在這裡而不是 hook 裡，是因為清單不屬於任何一條 thread。
-  // 注入了 `client`（測試）就沒有登入失效這回事。
   const connection = useMemo<AgentConnection>(
     () =>
       client === undefined
@@ -405,9 +399,7 @@ function ConversationView({
   /** 沒給就不畫分支鈕：這台 server 沒接落盤（#1964，`forkSupported`）。 */
   readonly onFork?: (messageId: string, liveTitle: string | null) => void;
   readonly onNewConversation: (engaged: boolean) => void;
-  /** 登入已失效、正在導回登入頁：送出失敗的 toast 不跳。 */
   readonly signedOutNow: RefObject<boolean>;
-  /** 輸入框現在的字，登入失效時 App 讀它。 */
   readonly liveDraft: RefObject<string>;
   readonly onSwitch: (threadId: string) => void;
 }) {
@@ -631,8 +623,6 @@ function ConversationView({
   useEffect(() => {
     liveDraft.current = draft;
   }, [draft, liveDraft]);
-  // 剛從登入頁回來（登入失效導過去的、或一般登入）：焦點落在輸入框；同一個帳號登回來的，原本那則對話的草稿放回去。
-  // 只讀不刪、讀完這一輪再清：StrictMode 會把 effect 跑兩次，放回去是冪等的。
   const { setDraft } = submit;
   useEffect(() => {
     const arrival = peekArrival();

@@ -221,10 +221,10 @@ describe('登入頁：登入失效被導回來', () => {
     expect(JSON.stringify(Object.entries(sessionStorage))).not.toContain('打到一半');
   });
 
-  it('不知道失效前是誰：登回來也不放回草稿', async () => {
+  it('不知道失效前是誰：登回來不放回草稿，也當成換了人（忘掉記著的那則對話）', async () => {
     stash(null);
     await signIn('alice', vi.fn());
-    expect(peekArrival()).toEqual({});
+    expect(peekArrival()).toEqual({ accountChanged: true });
   });
 });
 

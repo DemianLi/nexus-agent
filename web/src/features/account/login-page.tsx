@@ -12,9 +12,6 @@ const TITLE = { login: ACCOUNT_COPY.loginTitle, password: ACCOUNT_COPY.passwordT
 /**
  * 登入頁（`login.html`）：視窗正中一張卡片，寬度到 `max-w-sm` 為止，窄螢幕留 `p-4` 的邊。走完登入（要換密碼的連改密碼）
  * 才換到對話頁；用 `replace` 換，按上一頁不會回到這張表單。
- *
- * 對話中途登入失效被導回來的（`handoff.ts` 有失效的暫存），標題下多一句說明，跟一般進來的登入頁分得出來。登入走完先交接
- * （`completeSignIn`：同一個帳號帶草稿、換帳號丟掉）再換頁。
  */
 export function LoginPage({
   fetch,

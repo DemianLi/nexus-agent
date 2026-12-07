@@ -34,7 +34,6 @@ const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+\/)/;
 const ACCOUNT_CLI = join(ROOT, 'harness', 'apps', 'harness', 'src', 'account-cli.ts');
 /** e2e 用的帳號：只存在這台暫存的 serve 上。 */
 export const E2E_ACCOUNT = { id: 'e2e-user', password: 'e2e-password-0001' } as const;
-/** 換帳號登入的測試用的第二個帳號。 */
 export const E2E_OTHER_ACCOUNT = { id: 'e2e-other', password: 'e2e-password-0002' } as const;
 
 /**
@@ -285,7 +284,6 @@ function listeningUrl(child: ChildProcess): Promise<string> {
   });
 }
 
-/** 用命令列子指令在 serve 的 home 建 e2e 帳號（一個）：密碼走標準輸入（命令參數不收密碼）。 */
 async function addAccount(
   account: { readonly id: string; readonly password: string },
   cwd: string,

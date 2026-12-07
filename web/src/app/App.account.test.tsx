@@ -1,4 +1,3 @@
-/** `App` 的帳號部分：對話中途登入失效時存草稿導回登入頁、登入回來放回草稿、頂列的登出鈕、bfcache 還原時重新載入。 */
 import type { UplinkResult } from '@nexus/wire';
 import { UplinkTransportError } from '@nexus/wire';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -23,9 +22,6 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/**
- * 像 `createAgentConnection` 那樣把 `onSignedOut` 接上：第一次 `run.start` 回 401（叫 `onSignedOut`、拋載體層錯誤），之後照收。
- */
 function expiringConnection(times = 1) {
   setSeq(0);
   const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);

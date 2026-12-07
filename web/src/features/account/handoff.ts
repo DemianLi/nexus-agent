@@ -89,7 +89,7 @@ export function completeSignIn(account: string): void {
   const previous = currentAccount() ?? expired?.account ?? null;
   drop(EXPIRED_KEY);
   write(ACCOUNT_KEY, account);
-  const changed = previous !== null && previous !== account;
+  const changed = previous === null ? expired !== undefined : previous !== account;
   const restore =
     expired !== undefined && expired.account === account && expired.draft !== ''
       ? { threadId: expired.threadId, draft: expired.draft }
@@ -101,8 +101,7 @@ export function completeSignIn(account: string): void {
 }
 
 /**
- * 對話頁掛上時讀：剛登入完就有，沒有就是一般的載入。**只讀不刪**（StrictMode 會把 effect 跑兩次），
- * 讀完再叫 {@link clearArrival}。
+ * 對話頁掛上時讀：剛登入完就有，沒有就是一般的載入。**只讀不刪**，讀完再叫 {@link clearArrival}。
  */
 export function peekArrival(): Arrival | undefined {
   const value = read(ARRIVED_KEY);

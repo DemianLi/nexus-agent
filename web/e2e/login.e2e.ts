@@ -44,10 +44,6 @@ async function eachMode(
   }
 }
 
-/**
- * 真 serve 上的登入流程：冷開被轉到登入頁、失敗只有一句、登入頁不顯示重設符記登入、要換密碼的先改密碼（`/auth/login` 的回應用攔截代替）、
- * 對話頁有登出鈕、對話中途失效時導回登入頁：同一個帳號登回來草稿還在，換別的帳號登入草稿不見。
- */
 test('登入頁', async () => {
   await eachMode('login', async (page, url) => {
     await page.goto(url);
@@ -115,7 +111,6 @@ async function signInThroughPage(
   await page.getByRole('textbox', { name: '要說的話' }).waitFor();
 }
 
-/** 把登入的 cookie 在伺服器那一側作廢（另一個請求登出），頁面下一個請求就是 401。 */
 async function expireSession(page: Page, url: string): Promise<void> {
   const origin = new URL(url).origin;
   await page.request.post(`${origin}/auth/logout`, { headers: { origin }, data: {} });

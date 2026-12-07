@@ -12,12 +12,8 @@ function failureText(outcome: Exclude<LoginOutcome, { kind: 'ok' }>): string {
 }
 
 /**
- * 登入表單：帳號、密碼、送出。Tab 順序就是畫面順序，Enter 在任一欄位都送出。
- *
  * 失敗時焦點留在原處（送出鈕送出中只是 `aria-disabled`，不會把焦點丟掉）；漏填的欄位把焦點移到第一個空的。
  * 掛上時焦點落在帳號欄。
- *
- * 「改用重設符記登入」先不放：發符記的入口（#3752、#3754）還沒有，serve 那一側的符記登入照舊保留。
  *
  * @param onSignedIn - 登入成功；`account` 是登入用的帳號，`mustChangePassword` 是 serve 要求先換密碼。
  * @param notice - 從別處帶來、掛上時就要說的一句（改密碼時登入失效）。
