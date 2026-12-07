@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { foldTurn, serveClient, useCleanup } from './fixtures.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { startScriptedServe } from './scripted-serve.js';
+import { storedAccessOf } from './session-list.js';
 import { rewriteSessionHeader, sessionEvents, sessionsUnder } from './session-files.fixture.js';
 import type { SessionOnDisk } from './session-files.fixture.js';
 import type { ScriptedServe } from './scripted-serve.js';
@@ -300,5 +301,29 @@ describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
 
     const found = await client.subagentHistory('alpha', subagent.runId);
     expect(JSON.stringify(found)).toContain('幹活');
+  });
+});
+
+describe('子代理的會話照父會話判擁有者（#3790）', () => {
+  it('真的子代理 header 不記擁有者、parentSession 指向父會話；storedAccessOf 回父會話的擁有者', async () => {
+    const subagent = await dispatchRealSubagent();
+    await serve?.close();
+    serve = undefined;
+    await rewriteSessionHeader(subagent.directory, 'alpha', (header) => ({
+      ...header,
+      owner: { userId: 'acc-a' },
+    }));
+    const store = openJsonlSessionStore({ directory: subagent.directory });
+    const readHeader = async (id: string) => (await store.open(id, 'read')).header;
+
+    const header = await readHeader(subagent.sessionId);
+    expect(header).toMatchObject({ parentSession: 'alpha', origin: 'subagent' });
+    expect(header.owner).toBeUndefined();
+    expect(header.profile).toBeUndefined();
+
+    expect(await storedAccessOf(subagent.sessionId, readHeader)).toEqual({
+      profile: 'full',
+      owner: { kind: 'account', userId: 'acc-a' },
+    });
   });
 });
