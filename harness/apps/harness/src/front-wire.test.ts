@@ -25,7 +25,7 @@ import { loopbackRequest } from './fixtures.js';
 import {
   createFrontWireHandler,
   flushLiveThreadsOverSocket,
-  threadActivityOverSocket,
+  threadAccessOverSocket,
 } from './front-wire.js';
 import { SupervisorClient } from './supervisor-client.js';
 import {
@@ -1066,16 +1066,18 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
     const org = await ThreadOrganization.open(dir);
     let who: WirePrincipal = BOB;
     const auth = { authenticate: () => who };
+    const headerLandsBetweenGateAndKnown = {
+      storedAccess: async () => undefined,
+      storedThreadKnown: async () => true,
+    };
     const local = createWireHandler({
       auth,
       createAgent: async () => {
         throw new Error('前台不建 agent');
       },
-      // 閘門讀時 header 還沒落盤，`known()` 讀時已經落盤：兩次讀之間的那個窗口。
-      storedAccess: async () => undefined,
-      storedThreadKnown: async () => true,
+      ...headerLandsBetweenGateAndKnown,
       threadOrganization: org,
-      threadActivityElsewhere: threadActivityOverSocket(client, forwarder),
+      threadAccessElsewhere: threadAccessOverSocket(client, forwarder),
     });
     const handler = createFrontWireHandler({ local, supervisor: client, forwarder, auth });
     cleanups.push(() => handler.close());
@@ -1105,7 +1107,7 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
     expect(org.pinnedThreadIds).toEqual(['fresh']);
   });
 
-  it('threadActivityOverSocket 的 access：照對話行程回的解；null 與沒有行程回 undefined，認不得的拋', async () => {
+  it('threadAccessOverSocket：照對話行程回的解；null 與沒有行程回 undefined，認不得的拋', async () => {
     const answers: Record<string, string> = {
       '/internal/threads/mine/access': JSON.stringify({
         access: { profile: 'full', owner: { kind: 'account', userId: 'acc-a' } },
@@ -1125,14 +1127,14 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
     await vi.waitFor(() => expect(client.liveThreads()).toHaveLength(3));
     const forwarder = new FrontForwarder();
     cleanups.push(() => forwarder.close());
-    const elsewhere = threadActivityOverSocket(client, forwarder);
-    expect(await elsewhere.access?.('mine')).toEqual({
+    const access = threadAccessOverSocket(client, forwarder);
+    expect(await access('mine')).toEqual({
       profile: 'full',
       owner: { kind: 'account', userId: 'acc-a' },
     });
-    expect(await elsewhere.access?.('blank')).toBeUndefined();
-    expect(await elsewhere.access?.('nobody')).toBeUndefined();
-    await expect(elsewhere.access?.('odd')).rejects.toThrow('access 認不得');
+    expect(await access('blank')).toBeUndefined();
+    expect(await access('nobody')).toBeUndefined();
+    await expect(access('odd')).rejects.toThrow('access 認不得');
     expect(upstream.seen.map((request) => [request.method, request.url])).toEqual([
       ['GET', '/internal/threads/mine/access'],
       ['GET', '/internal/threads/blank/access'],

@@ -78,10 +78,8 @@ let disk: Map<string, StoredThreadAccess>;
 let built: string[];
 let deleted: { threadId: string; deletedBy: WirePrincipal }[];
 let unreadable: Set<string>;
-/** 落盤的子代理會話的 header（`<父>/<runId>`、`parentSession`、`origin: 'subagent'`，不記擁有者），不在 `disk` 上。 */
 let subagents: Map<string, StoredSessionHeader>;
 
-/** `disk` 上那一條的 header：帳號開的只記 `owner`，嵌入的另記 `embedOrigin` 與 `profile`。 */
 function headerOf(threadId: string): StoredSessionHeader | undefined {
   const access = disk.get(threadId);
   if (access === undefined) return subagents.get(threadId);

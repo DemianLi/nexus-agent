@@ -749,12 +749,12 @@ export interface WireHandlerOptions {
      * 沒有行程就什麼都不做（沒有寫入方）。缺席＝不是 per-thread 的前台。
      */
     release?(threadId: string): Promise<void>;
-    /**
-     * 磁碟上還沒有 header 的 thread（剛建、還沒落盤）在對話行程裡的設定檔與擁有者；沒有行程、行程裡也沒有它回 `undefined`。
-     * 讀不了照拋。缺席＝不是 per-thread 的前台。
-     */
-    access?(threadId: string): Promise<StoredThreadAccess | undefined>;
   };
+  /**
+   * 磁碟上還沒有 header 的 thread（剛建、還沒落盤）在對話行程裡的設定檔與擁有者，帳號閘在 {@link storedAccess} 回 `undefined` 之後問它。
+   * 沒有行程、行程裡也沒有它回 `undefined`；讀不了照拋。缺席＝不是 per-thread 的前台。對話行程那一側答的是 {@link internalThreadPath} 的 `access`。
+   */
+  readonly threadAccessElsewhere?: (threadId: string) => Promise<StoredThreadAccess | undefined>;
   /**
    * 全域下行用這一條，不自己建（per-thread 的前台：每件都由 `front-feed.ts`
    * 從對話行程接進來）。帶了它，{@link downlinkMaxBytes} 就不管全域下行，上限照這一條建時給的。handler 收尾時照樣關它。
@@ -5168,10 +5168,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       : handleCommand(route.threadId, route.method, body, request.signal, profile, principal);
   }
 
-  /**
-   * 這條 thread 的設定檔與擁有者：記憶體裡的看它自己，不在記憶體裡的冷讀 header（不建 agent）；磁碟上沒有的，per-thread 的前台再問對話行程
-   * （剛建、header 還沒落盤的那種）。都沒有回 `undefined`。
-   */
   async function accessOfThread(
     threadId: string,
   ): Promise<{ readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined> {
@@ -5180,13 +5176,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const state = await loaded.catch(() => undefined);
       if (state !== undefined) return state;
     }
-    return (
-      (await options.storedAccess?.(threadId)) ??
-      options.threadActivityElsewhere?.access?.(threadId)
-    );
+    return (await options.storedAccess?.(threadId)) ?? options.threadAccessElsewhere?.(threadId);
   }
 
-  /** 對話行程答前台的 `access`：`{ access }`，沒有這條 thread 是 `null`；讀不了 header 回 500。 */
   async function accessRoute(threadId: string): Promise<Response> {
     try {
       const access = await accessOfThread(threadId);

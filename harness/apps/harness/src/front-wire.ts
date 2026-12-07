@@ -635,7 +635,6 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   };
 }
 
-/** 對話行程 `access` 回的那一格：設定檔，與帳號或嵌入身分的擁有者（選填）。 */
 function isThreadAccess(value: unknown): value is StoredThreadAccess {
   if (!isRecord(value) || (value.profile !== 'full' && value.profile !== 'embed')) return false;
   const { owner } = value;
@@ -650,35 +649,43 @@ function isThreadAccess(value: unknown): value is StoredThreadAccess {
 }
 
 /**
- * 前台封存時問對話行程的那一組（{@link WireHandlerOptions.threadActivityElsewhere}）：沒有行程就是閒著、停無可停、沒有沒落盤的 thread；
+ * 打一條 thread 的對話行程的內部路由。沒有行程、連不上而行程剛好走了，回 `undefined`；其餘的錯與非 2xx 照拋。
+ */
+async function callConversation(
+  supervisor: SupervisorClient,
+  forwarder: FrontForwarder,
+  threadId: string,
+  action: 'activity' | 'access' | 'stop' | 'release',
+): Promise<Response | undefined> {
+  const socket = supervisor.socketOf(threadId);
+  if (socket === undefined) return undefined;
+  const request = new Request(`http://localhost${internalThreadPath(threadId, action)}`, {
+    method: action === 'activity' || action === 'access' ? 'GET' : 'POST',
+  });
+  let response: Response;
+  try {
+    response = await forwarder.forward(request, socket);
+  } catch (error) {
+    if (supervisor.socketOf(threadId) === undefined) return undefined;
+    throw error;
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`thread "${threadId}" 的對話行程回 ${String(response.status)}（${action}）`);
+  }
+  return response;
+}
+
+/**
+ * 前台封存時問對話行程的那一組（{@link WireHandlerOptions.threadActivityElsewhere}）：沒有行程就是閒著、停無可停；
  * 連不上而行程剛好走了也一樣。其餘的錯照拋：`activity` 拋了封存不寫，`stop` 拋了封存照舊、由封存那一側講一聲（`ArchiveDeps.stop`）。
  */
 export function threadActivityOverSocket(
   supervisor: SupervisorClient,
   forwarder: FrontForwarder,
 ): NonNullable<WireHandlerOptions['threadActivityElsewhere']> {
-  async function call(
-    threadId: string,
-    action: 'activity' | 'access' | 'stop' | 'release',
-  ): Promise<Response | undefined> {
-    const socket = supervisor.socketOf(threadId);
-    if (socket === undefined) return undefined;
-    const request = new Request(`http://localhost${internalThreadPath(threadId, action)}`, {
-      method: action === 'activity' || action === 'access' ? 'GET' : 'POST',
-    });
-    let response: Response;
-    try {
-      response = await forwarder.forward(request, socket);
-    } catch (error) {
-      if (supervisor.socketOf(threadId) === undefined) return undefined;
-      throw error;
-    }
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error(`thread "${threadId}" 的對話行程回 ${String(response.status)}（${action}）`);
-    }
-    return response;
-  }
+  const call = (threadId: string, action: 'activity' | 'stop' | 'release') =>
+    callConversation(supervisor, forwarder, threadId, action);
   return {
     activity: async (threadId) => {
       const response = await call(threadId, 'activity');
@@ -697,16 +704,23 @@ export function threadActivityOverSocket(
       const response = await call(threadId, 'release');
       await response?.body?.cancel();
     },
-    access: async (threadId) => {
-      const response = await call(threadId, 'access');
-      if (response === undefined) return undefined;
-      const body = (await response.json()) as { access?: unknown };
-      if (body.access === null) return undefined;
-      if (!isThreadAccess(body.access)) {
-        throw new Error(`thread "${threadId}" 的對話行程回的 access 認不得`);
-      }
-      return body.access;
-    },
+  };
+}
+
+/** 前台問對話行程還沒落盤的 thread 的擁有者（{@link WireHandlerOptions.threadAccessElsewhere}）：沒有行程、對話行程答 `null` 都回 `undefined`，回的認不得照拋。 */
+export function threadAccessOverSocket(
+  supervisor: SupervisorClient,
+  forwarder: FrontForwarder,
+): NonNullable<WireHandlerOptions['threadAccessElsewhere']> {
+  return async (threadId) => {
+    const response = await callConversation(supervisor, forwarder, threadId, 'access');
+    if (response === undefined) return undefined;
+    const body = (await response.json()) as { access?: unknown };
+    if (body.access === null) return undefined;
+    if (!isThreadAccess(body.access)) {
+      throw new Error(`thread "${threadId}" 的對話行程回的 access 認不得`);
+    }
+    return body.access;
   };
 }
 

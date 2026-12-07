@@ -110,7 +110,7 @@ export function accessOfHeader(header: StoredSessionHeader): StoredThreadAccess 
 }
 
 /**
- * 冷讀一條 thread 的設定檔與擁有者（帳號閘、嵌入閘問的那一支）。子代理的會話 header 不記擁有者，照它的父會話的 header 判；
+ * 冷讀一條 thread 的設定檔與擁有者。子代理的會話 header 不記擁有者，照它的父會話的 header 判；
  * 父會話讀不到時當沒有擁有者。
  *
  * @returns 磁碟上沒有 `threadId` 回 `undefined`。
