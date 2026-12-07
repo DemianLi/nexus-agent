@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { listStoredThreads } from './session-list.js';
+import type { StoredThreadList } from './session-list.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { createThreadIndex } from './thread-index.js';
 import type { ThreadIndex } from './thread-index.js';
@@ -80,6 +81,11 @@ function indexOver(store: SessionStore, revalidateAfterMs: number, warned: unkno
   return index;
 }
 
+/** 索引多給的 `access` 不在冷讀的結果裡：其餘要一樣。 */
+function withoutAccess({ items, unreadable }: StoredThreadList): StoredThreadList {
+  return { items, unreadable };
+}
+
 describe('會話列表索引', () => {
   it('建好之後跟冷讀一樣；這個行程寫過的（touch）下一次就看得到，不用等重掃', async () => {
     const directory = tempDir();
@@ -90,12 +96,16 @@ describe('會話列表索引', () => {
     const index = indexOver(store, Number.POSITIVE_INFINITY);
     ref.index = index;
 
-    expect(await index.list()).toEqual(await listStoredThreads(store, { cwd: CWD, title: TITLE }));
+    expect(withoutAccess(await index.list())).toEqual(
+      await listStoredThreads(store, { cwd: CWD, title: TITLE }),
+    );
 
     await writeThread(store, 'c', '第三條', 3_000);
     const after = await index.list();
     expect(after.items.map(({ threadId }) => threadId)).toEqual(['c', 'b', 'a']);
-    expect(after).toEqual(await listStoredThreads(store, { cwd: CWD, title: TITLE }));
+    expect(withoutAccess(after)).toEqual(
+      await listStoredThreads(store, { cwd: CWD, title: TITLE }),
+    );
   });
 
   it('touch 一條被搬走的：下一次就不列', async () => {

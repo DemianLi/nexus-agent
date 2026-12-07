@@ -139,6 +139,12 @@ export function normalizeReferences(
   return normalized;
 }
 
+/**
+ * 這份會話的 header 讓不讓這個身分引用（對話按人隔離，#3755）：列候選時濾掉、讀的時候回「找不到」。
+ * 子代理的會話先換成它的父會話的 header 再問。
+ */
+export type SessionReferenceVisibility = (header: StoredSessionHeader) => boolean;
+
 /** 精確讀一條會話：活著的給記憶體裡的事件，其餘冷讀整份日誌，壞了就拋。 */
 export interface SessionReferenceReader {
   /**
@@ -150,6 +156,7 @@ export interface SessionReferenceReader {
   read(
     sessionId: string,
     signal?: AbortSignal,
+    visible?: SessionReferenceVisibility,
   ): Promise<{
     readonly header: StoredSessionHeader;
     readonly storedFormatVersion: number;

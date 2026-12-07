@@ -337,8 +337,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("ngate-{tag}-{}", std::process::id()));
         let directory = root.join("parent");
         std::fs::create_dir_all(&directory).unwrap();
-        let log = directory.join("session.v56.jsonl");
-        let header = "{\"type\":\"session\",\"version\":56,\"id\":\"p\",\"createdAt\":1}\n";
+        let log = directory.join("session.v57.jsonl");
+        let header = "{\"type\":\"session\",\"version\":57,\"id\":\"p\",\"createdAt\":1}\n";
         let other = serde_json::json!({
             "type": "turn/start", "seq": 2, "time": 1,
             "data": { "id": "c", "outcome": "allowed-once" }
@@ -426,7 +426,7 @@ mod tests {
         refused(
             with(&|s| {
                 s.directory = linked_directory.clone();
-                s.log = linked_directory.join("session.v56.jsonl");
+                s.log = linked_directory.join("session.v57.jsonl");
             }),
             "不是目錄",
         );
@@ -587,7 +587,7 @@ mod tests {
             + &format!("{unreadable}\n")
             + &allowed(5, "u")
             + &allowed(6, "m");
-        let header = "{\"type\":\"session\",\"version\":56,\"id\":\"p\",\"createdAt\":1}\n";
+        let header = "{\"type\":\"session\",\"version\":57,\"id\":\"p\",\"createdAt\":1}\n";
         std::fs::write(&forked.source.log, format!("{header}{body}")).unwrap();
         forked
     }
