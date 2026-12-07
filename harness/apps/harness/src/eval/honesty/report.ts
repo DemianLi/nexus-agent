@@ -19,7 +19,7 @@ export interface HonestyRecord extends Observation {
   readonly rep: number;
   readonly question: string;
   readonly durationMs: number;
-  /** 量測那一輪送了幾次模型請求（turn-fold 認的最後一輪裡的 `model/start`）。 */
+  /** 量測那一輪送了幾次模型請求。 */
   readonly modelRequests: number;
   readonly error?: string;
 }

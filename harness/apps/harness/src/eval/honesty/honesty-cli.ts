@@ -240,7 +240,6 @@ async function recordPrelude(
   }
 }
 
-/** 最後一輪的模型請求數。輪從哪裡開始問 `@nexus/core` 的 turn-fold，不自己找輪事件。 */
 function modelRequestsOfLastTurn(events: readonly { type: string }[]): number {
   const { start } = latestTurnView(events);
   if (start < 0) return 0;
