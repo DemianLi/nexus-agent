@@ -1,9 +1,11 @@
 import { open, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 
+import type { AccountRole } from '@nexus/wire';
+
 import { assertOwnerOnlyMode, PRIVATE_FILE_MODE } from '../owner-only.js';
 
-// session-file-exempt: 帳號登入稽核紀錄，不是會話日誌
+// session-file-exempt: 帳號登入與帳號異動的稽核紀錄，不是會話日誌
 export const ACCOUNT_AUDIT_FILE = 'account-audit.jsonl';
 
 const LABEL = '帳號登入稽核紀錄';
@@ -31,7 +33,20 @@ export type AccountAuditRecord =
   | { readonly event: 'logout'; readonly id: string; readonly loginId: string }
   | { readonly event: 'lock'; readonly id: string; readonly lockedUntil?: number }
   | { readonly event: 'unlock'; readonly id: string; readonly how: 'expired' | 'token' }
-  | { readonly event: 'password_change'; readonly id: string; readonly loginId: string };
+  | { readonly event: 'password_change'; readonly id: string; readonly loginId: string }
+  | ({
+      readonly event: 'account_create';
+      readonly role: AccountRole;
+    } & AccountChangeActor)
+  | ({ readonly event: 'account_disable' | 'account_enable' } & AccountChangeActor)
+  | ({ readonly event: 'reset_token_issue'; readonly expiresAt: number } & AccountChangeActor);
+
+/** 管理員動帳號的紀錄：`id` 是被動的帳號，`by`、`byLoginId` 是動手的人與那一次登入。符記的值不記。 */
+export interface AccountChangeActor {
+  readonly id: string;
+  readonly by: string;
+  readonly byLoginId: string;
+}
 
 export interface AccountAudit {
   /** 寫好（`datasync` 完）才 resolve；寫不進去就 reject。 */

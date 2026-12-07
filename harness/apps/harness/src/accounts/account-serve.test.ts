@@ -209,3 +209,37 @@ describe('啟動輸出', () => {
     expect(lines.join('\n')).not.toContain(PASSWORD);
   });
 });
+
+describe('真的 serve：帳號管理路由與角色閘門（#3752）', () => {
+  it('買方管理員從前台建一般使用者；一般使用者打帳號管理與不在表上的 wire 路由拿 403，對話列表照常 200', async () => {
+    const where = layout();
+    await addAccount(where, 'buyer', 'buyer-admin');
+    await addAccount(where, 'alice', 'user');
+    const server = await start(where);
+    const buyer = cookieOf(await post(server, '/auth/login', { id: 'buyer', password: PASSWORD }));
+    const alice = cookieOf(await post(server, '/auth/login', { id: 'alice', password: PASSWORD }));
+
+    const created = await post(
+      server,
+      '/auth/accounts',
+      { id: 'carol', role: 'user', password: 'carol-initial-password-01' },
+      buyer,
+    );
+    expect(created.status).toBe(200);
+    const listed = await fetch(`${server.url}/auth/accounts`, {
+      headers: { 'content-type': 'application/json', cookie: buyer },
+    });
+    expect(listed.status).toBe(200);
+    const ids = ((await listed.json()) as { accounts: { id: string }[] }).accounts.map(
+      ({ id }) => id,
+    );
+    expect(ids).toEqual(['alice', 'carol']);
+
+    const denied = await fetch(`${server.url}/auth/accounts`, {
+      headers: { 'content-type': 'application/json', cookie: alice },
+    });
+    expect(denied.status).toBe(403);
+    expect((await post(server, '/threads/t1/bogus', {}, alice)).status).toBe(403);
+    expect((await threads(server, alice)).status).toBe(200);
+  });
+});
