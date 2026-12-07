@@ -1920,12 +1920,13 @@ nexus-agent serve --process-model per-thread
   - 宿主的連線不回收（[`host-mcp.md`](host-mcp.md)〈stdio〉的「池不回收」），所以這一次 `open` 會讓 stdio server 在起動時就起在宿主底下（連得上的也是），之後的對話共用它。
   - **組合模式（`composition` 開著）起動時不報，要等 thread 組裝時才看得到**：宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的呼叫，前台的 `open` 一律回 `denied`（`mcp/client 只收組合行程的呼叫`）。
     - 起動時：前台不 `open`（照常報的話每一列都會印成連不上），改記一行 `[MCP] 組合模式開著：宿主的 mcp/client 只收組合行程，起動時不報連不上的 MCP server，要等 thread 組裝時才看得到`。
-    - thread 組裝時：對話行程不經宿主，自己用 TS 連（同 `single`），連不上的每條 thread 各記一行 `[組裝] thread "…" 警告：<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`，原因句跟 `single` 逐字相同（`in auto mode:` 之後也是 TS 的字，不是宿主的）；這條對話沒有這一列的工具。
+    - thread 組裝時：對話行程不經宿主、也不經連線池，每條 thread 組裝時自己用 TS 連一份，連不上的每條 thread 各記一行 `[組裝] thread "…" 警告：<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`，原因句跟 `single` 逐字相同（`in auto mode:` 之後也是 TS 的字，不是宿主的）；這條對話沒有這一列的工具。
+    - **這是缺陷，不是設計**：葉子交給插件的 thread 是另造的物件（`leaf-tree.ts` 的 `adoptKernelThreadSource`），宿主給的介面（連線池、宿主列、憑證、沙箱與守衛包裝）都按原本那條 thread 查（`hostInterfaceOf`），所以查不到，退回在葉子裡自己連。照程式推（沒有實跑）：引用憑證的列連不上（「這個入口沒有提供憑證服務」），宣告了 `sandbox` 的列連不上（「這個宿主沒有沙箱」），其餘 stdio server 不套守衛、由葉子自己起。組合模式出貨不開；切換前要修。
     - 改由組合行程代發（宿主的 `servers` 名字表、組合行程提供的 `mcp.*`）是 [#2699](https://github.com/DemianLi/nexus-agent/issues/2699) 的範圍。它接上之後，起動時改由前台經監督行程請一個組合行程代開、照上面的字報一次（[#3814](https://github.com/DemianLi/nexus-agent/issues/3814)）。
 - **寫了 `failOnStartupError: true` 的 MCP 列連不上**（跟 `single` 不同，是宣告的偏差）：
   - 兩種模式都不讓 serve 起不來：MCP 不在必掛名單裡，那一列掉了，其餘照樣起來。
   - `single`：起動試組就掉，印 `警告：1 列沒有掛上，其餘照樣起來：`；之後每條新對話都不掛、不再試，要重啟 serve 或改那一列的設定才再試（〈MCP server 要的憑證〉那一段）。
-  - `per-thread`：前台與對話行程起動時的試組不連線，這一列不會在試組掉。前台開始聽之後的那一次 `open` 照上面報一次同樣的 `警告：1 列沒有掛上…`。之後每條 thread 組裝時各試一次，連不上就那一條不掛、伺服器日誌各記一行 `[組裝] thread "…" 這一條沒掛上：…`。
+  - `per-thread`：前台與對話行程起動時的試組不連線，這一列不會在試組掉。前台開始聽之後的那一次 `open` 照上面報一次同樣的 `警告：1 列沒有掛上…`（組合模式開著時沒有這一次，見上一條）。之後每條 thread 組裝時各試一次，連不上就那一條不掛、伺服器日誌各記一行 `[組裝] thread "…" 這一條沒掛上：…`。
 - **試組掉了的列每個行程各記各的**：前台起動時試組掉了的列，每個新起的對話行程會再試一次；同一個行程裡設定沒變就不再試，改了才重試。
   `single` 整台記一份，只試一次。多試的那一次代價是那一列自己的 `apply`，實測跟沒有掉列的試組分不出差別（量測雜訊之內）。
 - **「啟動時讀一次」的列**（例如 `thread-title`）改了：寫入口回 `restart`，落盤開著時，前台在下一次綁上或放掉一條 thread 時記一次「已儲存，待重啟」（落盤關掉時 `per-thread` 不記這一句，見 [#2529](https://github.com/DemianLi/nexus-agent/issues/2529)）。在 `per-thread` 下：
