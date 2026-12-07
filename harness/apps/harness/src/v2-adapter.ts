@@ -4,7 +4,7 @@ import { hostInterfaceOf } from '@nexus/tool-adapter';
 import type { Manifest } from '@nexus/sdk';
 import type { Context } from '@nexus/cordis';
 
-import { asTreeModule } from './cordis-system-prompt.js';
+import { asTreeModule, isTreeModule } from './cordis-system-prompt.js';
 import { handleCollectingDisposers, isV2Module } from './v2-module.js';
 import type { V2Module } from './v2-module.js';
 
@@ -138,6 +138,7 @@ export function installV2Adapter(
   const original = loader.unwrapExports.bind(loader);
   loader.unwrapExports = (exports) => {
     const unwrapped = asTreeModule(original(exports));
+    if (isTreeModule(unwrapped)) return unwrapped;
     return isV2Module(unwrapped) ? adaptV2Module(unwrapped, events) : unwrapped;
   };
 }

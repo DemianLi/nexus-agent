@@ -364,6 +364,8 @@ export interface HostServiceSource {
     token: ServiceToken<unknown>,
   ): { value: unknown; provider: string; version: string } | undefined;
   readonly adopted: readonly AdoptedService[];
+  /** 服務還沒起來的列（組合模式、橋還沒接上時內核的列）：宣告提供的服務取不到不算錯，留給接上橋之後的組裝判。 */
+  readonly pending?: ReadonlySet<string>;
 }
 
 function gateOf(entry: ToolGateEntry): ToolGate {
@@ -543,6 +545,7 @@ function assignServices(
  * 「讀清單、sync、取快照」，不包組裝，如果等到 `registerFolded` 才問，中間可能已經被別條 thread 的重讀插隊，拿到的是新的 persona，甚至是空段。
  *
  * - 只看 manifest 宣告提供 `systemPrompt` 的、`active` 的列。
+ * - 服務還沒起來的列（{@link HostServiceSource.pending}）跳過：組合模式、橋還沒接上時內核的列。
  * - **宣告了卻取不到**（讀不出字串型的 `provider`／`contractVersion`、歸屬不是這一列、`assemble()` 拋）：判成 `dropped`，寫明原因，
  *   讓必掛稽核接住——不然這一列 `active`、稽核也過，宿主卻看到「沒有服務」就不掛，一條沒有 persona 的 thread 靜靜組起來。
  * - 契約版本不在 {@link SYSTEM_PROMPT_SERVICE_RANGE} 裡：判在 `requires`（同 {@link assignServices} 的做法）。
@@ -557,7 +560,7 @@ async function assignSystemPrompt(
   for (const row of rows) {
     if (!row.provides.includes(systemPromptToken.name)) continue;
     const verdict = verdicts.get(row.id);
-    if (verdict?.kind !== 'active') continue;
+    if (verdict?.kind !== 'active' || source.pending?.has(row.id) === true) continue;
     const id = treeId(row.id);
     if (found === undefined || found.provider !== id) {
       verdicts.set(row.id, {

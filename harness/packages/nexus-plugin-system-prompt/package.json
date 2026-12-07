@@ -21,8 +21,6 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@nexus/cordis": "workspace:*",
-    "@nexus/cordis-plugin-loader": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/system-prompt": "workspace:*",
     "@types/node": "^24.10.0",
@@ -34,7 +32,6 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@nexus/cordis": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/system-prompt": "workspace:*"
   }

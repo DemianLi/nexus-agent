@@ -3,8 +3,9 @@
  *
  * ## 形狀
  *
- * 具名匯出 `name`／`inject`／`Config`／`manifest`，**沒有 default**。相依是 `@nexus/sdk`、`@nexus/system-prompt`（服務的定義）
- * 與 `zod`：**沒有一行 `@nexus/core`**（決議 §3-4 第 17 條；lint 規則擋它）。
+ * 具名匯出 `name`／`inject`／`Config`／`manifest`（`contract: 'v2'`）／`plugin`／`apply`，**沒有 default**。相依是 `@nexus/sdk`、
+ * `@nexus/system-prompt`（服務的定義）與 `zod`：**沒有一行 `@nexus/core`、`@nexus/cordis`**（決議 §3-4 第 17 條；lint 規則擋前者）。
+ * 組合模式由內核掛（{@link plugin}）；single 與 CLI 由宿主經 {@link hostMount} 掛（`cordis-system-prompt.ts`）。
  *
  * - **提供一個服務**：`systemPrompt`（`@nexus/system-prompt` 1.2.0），登記內容在 {@link SystemPromptRegistrations}。
  *   **這一列的設定是服務自己的設定**：這個服務建好之後自己登記 {@link systemPromptSectionsOf} 的段。
@@ -46,7 +47,8 @@
  * @module
  */
 
-import { defineManifest, injectOf } from '@nexus/sdk';
+import { injectOf } from '@nexus/sdk';
+import { defineManifestV2, definePluginV2, defineProvide } from '@nexus/sdk/v2';
 import {
   assertSectionRegistrable,
   interpolateStrict,
@@ -60,6 +62,7 @@ import {
 } from '@nexus/system-prompt';
 import type {
   PromptSection,
+  SystemPrompt,
   SystemPromptAssembly,
   SystemPromptVariables,
 } from '@nexus/system-prompt';
@@ -209,11 +212,14 @@ export const inject = injectOf();
 /** 設定的 schema，與 {@link manifest}.config 是同一個物件（一致性套件比對）。 */
 export const Config = systemPromptConfigSchema;
 
-export const manifest = defineManifest({
+const provided = defineProvide<SystemPrompt>()(systemPromptToken.name, systemPromptToken.version);
+
+export const manifest = defineManifestV2({
   id: 'system-prompt',
   version: '1.0.0',
   owner: '平台團隊',
-  provides: [{ token: systemPromptToken.name, version: systemPromptToken.version }],
+  contract: 'v2',
+  provides: [provided],
   consumes: [],
   config: systemPromptConfigSchema,
   // 換程式碼要重啟行程；設定一改，下一條 thread 看到新的前後綴，開著的不動（決議 §3-2 第 6 條）。
@@ -277,3 +283,25 @@ export class SystemPromptRegistrations {
   /** 目前登記的段與變數名的總數。 */
   readonly registrations = (): number => this.#sections.length + this.#variables.length;
 }
+
+/**
+ * 組合模式的掛法：內核掛這一列，`apply` 驗設定裡的模板、登記 `model`、`cwd` 與設定對應的段，回傳 `systemPrompt` 服務。
+ * single 與 CLI 不走這裡，經 {@link hostMount} 由宿主的 `cordis-system-prompt.ts` 掛。
+ */
+export const plugin = definePluginV2({
+  manifest,
+  apply(_handles, config) {
+    assertTemplatesValid(config, SYSTEM_PROMPT_VARIABLE_NAMES);
+    const registrations = new SystemPromptRegistrations();
+    const service: SystemPrompt = {
+      section: (section) => registrations.prepareSection(section)(),
+      variable: (variableName) => registrations.prepareVariable(variableName)(),
+      assemble: async () => registrations.assemble(),
+    };
+    for (const variable of SYSTEM_PROMPT_VARIABLE_NAMES) service.variable(variable);
+    for (const section of systemPromptSectionsOf(config)) service.section(section);
+    return { [systemPromptToken.name]: service };
+  },
+});
+
+export const apply = plugin.apply;
