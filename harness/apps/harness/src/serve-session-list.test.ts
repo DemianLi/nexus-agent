@@ -309,6 +309,10 @@ describe('running 標記', () => {
       },
       listThreads: async () => ({
         unreadable: 0,
+        access: new Map([
+          ['busy', { profile: 'full' as const }],
+          ['cold', { profile: 'full' as const }],
+        ]),
         items: [
           { threadId: 'busy', updatedAt: 2, blank: false, title: '跑著的' },
           { threadId: 'cold', updatedAt: 1, blank: false, title: '沒開過的' },
