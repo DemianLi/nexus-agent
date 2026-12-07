@@ -396,7 +396,10 @@ class SplitTestsTest(unittest.TestCase):
 class RelatedTestsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        graph = plan_ci.importers_by_target()
+        try:
+            graph = plan_ci.importers_by_target()
+        except SystemExit as stop:
+            raise RuntimeError(stop.code) from None
         cls.patch = mock.patch.object(plan_ci, 'importers_by_target', return_value=graph)
         cls.patch.start()
 
