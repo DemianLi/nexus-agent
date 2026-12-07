@@ -73,6 +73,15 @@ function titleEvents(events: readonly SessionEvent[]): SessionEvent<'session/tit
   );
 }
 
+function responseEvents(
+  events: readonly SessionEvent[],
+): SessionEvent<'session/title-llm-response'>[] {
+  return events.filter(
+    (event): event is SessionEvent<'session/title-llm-response'> =>
+      event.type === 'session/title-llm-response',
+  );
+}
+
 function requestEvents(
   events: readonly SessionEvent[],
 ): SessionEvent<'session/title-llm-request'>[] {
@@ -145,6 +154,7 @@ function attached(
     route: ROUTE,
     config: { ...CONFIG, ...options.config },
     limits: LIMITS,
+    maxTokens: options.config?.maxOutputTokens ?? 64,
     ...(options.reasoningEffort !== undefined && { reasoningEffort: options.reasoningEffort }),
     ...(options.follow !== undefined && { follow: options.follow }),
   })(log, (message) => void warnings.push(message));
@@ -380,7 +390,12 @@ describe('送出去的是什麼、寫了什麼', () => {
       const effort = (value?: string) => (value === undefined ? {} : { reasoningEffort: value });
       const t = attached(() => stopReply(), {
         ...effort(own),
-        follow: () => ({ model: followedModel.model, route: ROUTE, ...effort(followed) }),
+        follow: () => ({
+          model: followedModel.model,
+          route: ROUTE,
+          maxTokens: 64,
+          ...effort(followed),
+        }),
       });
       t.log.append('turn/start', { kind: 'message', text: FIRST });
       ensureFallbackTitle(t.log, LIMITS);
@@ -400,6 +415,7 @@ describe('送出去的是什麼、寫了什麼', () => {
       model: fakeTitleModel(() => stopReply('  標題\n第二行\u001b[31m  ')).model,
       route: ROUTE,
       config: CONFIG,
+      maxTokens: 64,
       // 退回標題的上限刻意比較小：用錯那一格的話會截成「標」。
       limits: { ...LIMITS, maxBytes: 3, maxTitleBytes: 9 },
     });
@@ -1394,4 +1410,117 @@ describe('產品路徑：CLI --live', () => {
     expect(requestEvents(events)).toEqual([]);
     expect(titleEvents(events).map((event) => event.data.source.kind)).toEqual(['fallback']);
   }, 30000);
+
+  /**
+   * #3796：關不掉推理的模型。型錄那一筆沒宣告 `off`，等級經 `thinking.effort` 佔位符送出去；`reasoning_effort` 這個鍵是範例，
+   * 真的鍵名照那顆模型的 chat template。
+   */
+  describe('#3796 關不掉推理的模型（產品組裝路徑）', () => {
+    const LEVELED = {
+      id: 'nexus-test/cannot-off',
+      contextWindow: 131007,
+      maxTokens: 4096,
+      reasoningEfforts: { low: 'low', medium: 'medium', high: 'high' },
+      defaultEffort: 'medium',
+      compat: { chatTemplateKwargs: { reasoning_effort: { $var: 'thinking.effort' } } },
+    };
+    const { defaultEffort: _omitted, ...UNSET } = { ...LEVELED, id: 'nexus-test/cannot-off-unset' };
+    const liveModel = (modelId: string): string[] => [
+      `    modelId: '${modelId}'`,
+      `    models: ${JSON.stringify([DEFAULT_LIVE_MODEL_ENTRY, LEVELED, UNSET])}`,
+    ];
+    const titleEffortPatch = (effort: string): string =>
+      `- id: thread-title-llm\n  config:\n    reasoningEffort: '${effort}'\n`;
+
+    it('寫了 defaultEffort：主請求送那一級；標題送 thread-title-llm 設的等級、輸出上限留推理額度；結束原因記進日誌', async () => {
+      const { events, errors } = await runOnce(
+        'reply',
+        titleEffortPatch('low'),
+        liveModel(LEVELED.id),
+      );
+      const titles = fake!.seen.filter((body) => body.title);
+      const main = fake!.seen.filter((body) => !body.title);
+      expect(titles).toHaveLength(1);
+      expect(titles[0]).toMatchObject({
+        model: LEVELED.id,
+        maxTokens: 1024,
+        chatTemplateKwargs: { reasoning_effort: 'low' },
+      });
+      expect(main.length).toBeGreaterThan(0);
+      for (const body of main) {
+        expect(body.chatTemplateKwargs).toEqual({ reasoning_effort: 'medium' });
+      }
+      expect(requestEvents(events)[0]!.data).toMatchObject({
+        reasoningEffort: 'low',
+        maxTokens: 1024,
+      });
+      expect(responseEvents(events).map((event) => event.data)).toEqual([{ finishReason: 'stop' }]);
+      expect(titleEvents(events).at(-1)?.data.title).toBe(MODEL_TITLE);
+      expect(errors.filter((line) => line.startsWith('[標題]'))).toEqual([]);
+    }, 30000);
+
+    it('thread-title-llm 沒設等級：標題送模型的 defaultEffort', async () => {
+      const { events } = await runOnce('reply', '', liveModel(LEVELED.id));
+      const titles = fake!.seen.filter((body) => body.title);
+      expect(titles[0]).toMatchObject({ chatTemplateKwargs: { reasoning_effort: 'medium' } });
+      expect(requestEvents(events)[0]!.data.reasoningEffort).toBe('medium');
+    }, 30000);
+
+    it('兩邊都沒設：起動時警告一次，標題什麼等級都不送、輸出上限仍留推理額度', async () => {
+      const { events, errors } = await runOnce('reply', '', liveModel(UNSET.id));
+      const warnings = errors.filter((line) => line.startsWith('[標題]'));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(/nexus-test\/cannot-off-unset.*關不掉推理.*1024/su);
+      const titles = fake!.seen.filter((body) => body.title);
+      expect(titles[0]).toMatchObject({ model: UNSET.id, maxTokens: 1024 });
+      expect(titles[0]!.chatTemplateKwargs).toBeUndefined();
+      for (const body of fake!.seen.filter((each) => !each.title)) {
+        expect(body.chatTemplateKwargs).toBeUndefined();
+      }
+      expect('reasoningEffort' in requestEvents(events)[0]!.data).toBe(false);
+    }, 30000);
+
+    it('thread-title-llm 的等級不是標題模型宣告過的：組裝失敗，指名那一列與那個等級', async () => {
+      await expect(
+        runOnce('absent', titleEffortPatch('xhigh'), liveModel(LEVELED.id)),
+      ).rejects.toThrow(/thread-title-llm.*reasoningEffort "xhigh".*nexus-test\/cannot-off/su);
+    }, 30000);
+
+    it('出廠那一筆：照舊關推理、上限 64，也記結束原因', async () => {
+      const { events, errors } = await runOnce('reply');
+      expect(fake!.seen.filter((body) => body.title)[0]).toMatchObject({
+        maxTokens: 64,
+        chatTemplateKwargs: { enable_thinking: false },
+      });
+      expect(responseEvents(events).map((event) => event.data)).toEqual([{ finishReason: 'stop' }]);
+      expect(errors.filter((line) => line.startsWith('[標題]'))).toEqual([]);
+    }, 30000);
+  });
+});
+
+describe('#3796 session/title-llm-response：收到回覆就記結束原因，不論標題收不收', () => {
+  it.each([
+    ['stop', 'stop', 'provider'],
+    ['length（輸出上限被推理吃完）', 'length', 'fallback'],
+  ])('%s', async (_name, finish, lastSource) => {
+    const t = attached(() =>
+      Promise.resolve(
+        new AIMessage({ content: MODEL_TITLE, response_metadata: { finish_reason: finish } }),
+      ),
+    );
+    t.startTurn(FIRST);
+    await until(() => responseEvents(t.log.events).length === 1);
+    expect(responseEvents(t.log.events)[0]!.data).toEqual({ finishReason: finish });
+    await until(() => lastSource === 'fallback' || titleEvents(t.log.events).length === 2);
+    expect(titleEvents(t.log.events).at(-1)?.data.source.kind).toBe(lastSource);
+    await t.detach();
+  });
+
+  it('端點沒回結束原因：記一顆沒有 finishReason 的', async () => {
+    const t = attached(() => Promise.resolve(new AIMessage({ content: MODEL_TITLE })));
+    t.startTurn(FIRST);
+    await until(() => responseEvents(t.log.events).length === 1);
+    expect(responseEvents(t.log.events)[0]!.data).toEqual({});
+    await t.detach();
+  });
 });

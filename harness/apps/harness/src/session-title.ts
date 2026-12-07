@@ -232,9 +232,17 @@ declare module '@nexus/core' {
       readonly messages: readonly SessionTitleLlmMessage[];
       readonly maxTokens: number;
       /**
-       * 這一次請求的推理強度（有 effort 才多記這一格）。目前只會是 `'off'`：標題那一顆的型錄條目宣告了 `off`。沒宣告就**沒有這個 key**。只進日誌的資訊欄位，不影響送出的請求。
+       * 這一次請求的推理強度（有 effort 才多記這一格）：`model-catalog.ts` 的 `titleEffort` 解出來的那一級，宣告了 `off` 的是 `'off'`。
+       * 什麼都不送時**沒有這個 key**。只進日誌的資訊欄位，不影響送出的請求。
        */
       readonly reasoningEffort?: string;
+    };
+    /**
+     * 一次標題模型呼叫**收到回覆之後**記下它怎麼結束（#3796）：`finishReason` 是端點回的 `finish_reason`，沒回就沒有這個 key。
+     * 不論標題收不收都記，所以 `length`（輸出上限被推理吃完）在日誌上看得到。
+     */
+    'session/title-llm-response': {
+      readonly finishReason?: string;
     };
   }
 }

@@ -6,9 +6,9 @@
  *
  * ## 設計取捨（登記）
  *
- * - **推理強度只認 `off` 與 `default`。** 型錄雖然可以宣告任意名字，但只有
- *   `off` 量過線上寫法（`thinkingOffBody`）。與 {@link ./subagent-model-selection.ts} 同一條界線：宣告了別的名字也先不放進可選清單，
- *   `model.select` 帶了就拒。**`default` 可選的條件是模型有可選等級**（今天就是宣告了 `off`）——它是「不加任何設定」，沒有它使用者選了 `off` 就回不去。
+ * - **可選的推理強度就是型錄宣告過的那幾級**，與 {@link ./subagent-model-selection.ts} 同一條界線：宣告得出來就送得出去
+ *   （型錄載入時擋掉送不出去的），沒宣告的 `model.select` 帶了就拒。**`default` 可選的條件是模型有可選等級**——它是「不加任何設定」
+ *   （有 `defaultEffort` 的模型就是送那一級），沒有它使用者選了別的等級就回不去。
  * - **沒有 provider。** 見 `model-route.ts`。
  * - **選擇存在會話日誌，不存成使用者的個人預設。**
  *
@@ -40,18 +40,13 @@ import type { CredentialService } from './credentials.js';
 import { createLiveModel } from './live-model.js';
 import type { AttachmentSource } from './attachment-projection.js';
 import type { RequestGate } from './request-gate.js';
-import { acceptsImages, findModelEntry } from './model-catalog.js';
+import { acceptsImages, DEFAULT_EFFORT, declaredEfforts, findModelEntry } from './model-catalog.js';
 import type { ImageSupport, ModelEntry } from './model-catalog.js';
 import type { LiveModelConfig } from './settings/live-model.js';
 
-/** 今天能送到線上的推理等級（同 `subagent-model-selection.ts` 的 `SUPPORTED_EFFORTS`，那一份是它自己的清單）。 */
-const SELECTABLE_EFFORTS = ['off'] as const;
-
-/** 一筆型錄條目對外可選的推理等級：宣告過、而且今天實作的。 */
+/** 一筆型錄條目對外可選的推理等級：宣告過的，`default` 除外（它由 {@link catalogModelOf} 另外放在最前面）。 */
 export function selectableEfforts(entry: ModelEntry): readonly string[] {
-  const declared = entry.reasoningEfforts;
-  if (declared === undefined || declared === false) return [];
-  return SELECTABLE_EFFORTS.filter((name) => Object.hasOwn(declared, name));
+  return declaredEfforts(entry).filter((name) => name !== DEFAULT_EFFORT);
 }
 
 /** 控制器要的兩樣東西以外，組裝端自己記的：型錄與連線值。 */
@@ -121,7 +116,7 @@ export function createModelSelectionHost(options: {
       if (instance === undefined) {
         // 型錄沒有這個 id 會在這裡拋，訊息指名它與型錄。下一步的路由已經跳過這種 id，走得到這裡的只有讀最近一次請求的摘要器，它接住了。
         instance = createLiveModel({ ...liveModel, modelId: route.model }, undefined, credentials, {
-          ...(route.effort === 'off' && { thinkingOff: true }),
+          ...(route.effort !== undefined && { effort: route.effort }),
           ...(attachments !== undefined && { attachments }),
           ...(requestGate !== undefined && { requestGate }),
         });

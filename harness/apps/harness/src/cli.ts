@@ -119,6 +119,7 @@ import {
   goalDriverPort,
   describeDelegationNarrowing,
   describePermissionNarrowing,
+  titleReasoningWarning,
 } from './assembly-root.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
@@ -1028,6 +1029,12 @@ async function runLaunched(
   const threadTitle = startupSetting(plugins, threadTitlePlugin);
   // LLM 標題那一列，同上：沒帶 `--live` 也解，寫壞的設定不因為這一次用不到就放過。
   const threadTitleLlm = startupSetting(plugins, threadTitleLlmPlugin);
+  // 標題模型關不掉推理又沒有等級可送：跑之前講一次。
+  const titleWarning =
+    invocation.live && startupEntryMounted(plugins, threadTitleLlmPlugin)
+      ? titleReasoningWarning(liveModel, threadTitleLlm)
+      : undefined;
+  if (titleWarning !== undefined) printer.error(titleWarning);
   // 目標續行的操作者上限：`--max-goal-rounds` 贏過 `goal-round-cap` 那一列，那一列贏過「不設」。續行沒開時不起作用：
   // 旗標沒配 `--goal-driver` 已經在解析時報錯，那一列則安靜地不用（出廠就有值，CLI 預設不開續行，見 `settings/goal-round-cap.ts`）。
   // 掛沒掛先問，理由同 serve：`startupSetting` 對關掉的列回 schema 預設。

@@ -156,6 +156,8 @@ export interface GenerateThreadTitleRequest {
   readonly route: SessionTitleModelIdentity;
   readonly config: ThreadTitleLlmConfig;
   readonly maxTitleBytes: number;
+  /** 這一次請求的 `max_tokens`（{@link model} 建的時候給的那個），記進 `session/title-llm-request`。 */
+  readonly maxTokens: number;
   /** 這一次請求的推理強度，記進 `session/title-llm-request`；省略就不記這一格。 */
   readonly reasoningEffort?: string | undefined;
   /** 選好的那幾則（first-prompt 只有一則）。 */
@@ -171,7 +173,8 @@ export interface GenerateThreadTitleRequest {
  * 1. 包好訊息，**先查位元組**，超過 `maxInputBytes` 就拋——不截斷，也不記請求。
  * 2. 記 `session/title-llm-request`（真的送出去的那一份），再送。模型後來失敗了，這一顆照樣留著。
  * 3. 整段時限（`timeoutMs`）與呼叫端的中止一起生效；回來之後**再查一次**，時限過了的成功不收。
- * 4. 只收 `finish_reason: stop`、沒有工具呼叫、正規化後非空的文字。
+ * 4. 收到回覆就記 `session/title-llm-response`（結束原因），不論收不收。
+ * 5. 只收 `finish_reason: stop`、沒有工具呼叫、正規化後非空的文字。
  *
  * **`stop` 那一條是承重的**：關推理的參數一旦失效，推理會以 `length` 收尾、整段出現在正文裡。
  * 擋住「We need to…」被寫成標題的只有它。
@@ -203,7 +206,7 @@ export async function generateThreadTitle(
       route: request.route,
       system,
       messages,
-      maxTokens: request.config.maxOutputTokens,
+      maxTokens: request.maxTokens,
       ...(request.reasoningEffort !== undefined && { reasoningEffort: request.reasoningEffort }),
     });
     bound.signal.throwIfAborted();
@@ -216,6 +219,9 @@ export async function generateThreadTitle(
     bound.signal.throwIfAborted();
     const finish = (reply.response_metadata as { finish_reason?: unknown } | undefined)
       ?.finish_reason;
+    request.log.append('session/title-llm-response', {
+      ...(typeof finish === 'string' && { finishReason: finish }),
+    });
     if (finish !== 'stop') {
       throw new Error(`標題模型沒有正常收尾：finish_reason 是 ${String(finish)}`);
     }
@@ -235,9 +241,11 @@ export interface SessionTitleLlmOptions {
   readonly route: SessionTitleModelIdentity;
   readonly config: ThreadTitleLlmConfig;
   readonly limits: TitleLlmLimits;
+  /** {@link model} 這一顆的 `max_tokens`，原樣記進 `session/title-llm-request`。 */
+  readonly maxTokens: number;
   /**
    * {@link model} 這一顆送出去的推理強度，原樣記進 `session/title-llm-request`。省略＝不記這一格。
-   * 只是紀錄：請求本身怎麼關推理由 {@link model} 自己決定（`live-model` 的 `purpose: 'session-title'`），這裡不改送出的東西。
+   * 只是紀錄：請求本身送哪一級由 {@link model} 自己決定（組裝端照 `titleEffort` 建它），這裡不改送出的東西。
    */
   readonly reasoningEffort?: string;
   /** 重試政策：省略或 `maxRetries` 為 0 就只打一次。產品路徑給 `live-model` 那一列的 `retryPolicy`。 */
@@ -252,6 +260,8 @@ export interface SessionTitleLlmOptions {
     | {
         readonly model: TitleModel;
         readonly route: SessionTitleModelIdentity;
+        /** 跟隨的那一顆自己的 `max_tokens`。 */
+        readonly maxTokens: number;
         /** 跟隨的那一顆自己的推理強度；缺席＝不記（不回頭用上面預設那顆的）。 */
         readonly reasoningEffort?: string;
       }
@@ -316,6 +326,7 @@ export function createSessionTitleLlm(options: SessionTitleLlmOptions): AttachSe
       // 跟著模型走：跟隨的那一顆有自己的條目，強度也是它的，不拿預設那顆的。
       const reasoningEffort =
         followed === undefined ? options.reasoningEffort : followed.reasoningEffort;
+      const maxTokens = followed?.maxTokens ?? options.maxTokens;
       const own = new AbortController();
       active = own;
       try {
@@ -329,6 +340,7 @@ export function createSessionTitleLlm(options: SessionTitleLlmOptions): AttachSe
           route,
           config: options.config,
           maxTitleBytes: options.limits.maxTitleBytes,
+          maxTokens,
           reasoningEffort,
           messages: [message],
           log,

@@ -10,8 +10,7 @@
  * ## 範圍（照 docs/plugin-contract.md〈偏離〉 登記）
  *
  * - **沒有 `provider`**：我們只有一個端點，路由就是型錄 id。
- * - **推理等級只實作 `off` 與 `default`**：我們的 adapter 只有型錄宣告，
- *   而且只有 `off` 有量過的線上寫法（`thinkingOffBody`）。型錄就算宣告了別的名字，也先拒絕，不猜。`default` 不加任何東西，
+ * - **推理等級就是型錄宣告過的那幾級**：宣告得出來就送得出去（型錄載入時擋掉送不出去的，見 `model-catalog.ts`）。`default` 不加任何東西，
  *   所以等於沒給（解析時就丟掉，讓圖快取鍵不因為「寫了 default」多出一張一樣的圖）；模型宣告了任何等級就收，不必宣告 `default` 本身。
  * - **`list_subagent_models` 兩層**：無參數列授權清單；帶 `model` 看那顆的推理等級。
  *
@@ -19,7 +18,7 @@
  */
 
 import type { ModelChoice } from './background-subagents.js';
-import { findModelEntry } from './model-catalog.js';
+import { declaredEfforts, findModelEntry } from './model-catalog.js';
 import type { ModelEntry } from './model-catalog.js';
 
 /** 這個會話的選模型設定：授權清單、root 的模型、型錄。 */
@@ -102,18 +101,9 @@ export function baselineChoice(baseline: DelegationBaseline): ModelChoice | unde
     : { model: route.model, ...(route.effort !== undefined && { effort: route.effort }) };
 }
 
-/** 今天實作的推理等級，見檔頭。 */
-export const SUPPORTED_EFFORTS: readonly string[] = ['off', 'default'];
-
 export type ModelSelectionOutcome =
   | { readonly ok: true; readonly choice: ModelChoice | undefined }
   | { readonly ok: false; readonly error: string };
-
-/** 一顆條目宣告過的推理等級名（沒宣告或這顆不推理是空的）。 */
-export function declaredEfforts(entry: ModelEntry): string[] {
-  const efforts = entry.reasoningEfforts;
-  return efforts === undefined || efforts === false ? [] : Object.keys(efforts);
-}
 
 /** 授權清單講給模型聽。 */
 function allowedList(config: ModelSelectionConfig): string {
@@ -175,12 +165,6 @@ export function resolveModelSelection(
         error: `模型 "${effective}" 沒有推理等級 "${effort}"（宣告過的：${declared.join('、')}）`,
       };
     }
-    if (!SUPPORTED_EFFORTS.includes(effort)) {
-      return {
-        ok: false,
-        error: `推理等級 "${effort}" 還不支援（目前只支援：${SUPPORTED_EFFORTS.join('、')}）`,
-      };
-    }
     // `default` 不加任何東西，等於沒給。
     if (effort !== 'default') resolvedEffort = effort;
   }
@@ -198,7 +182,7 @@ export function resolveModelSelection(
 }
 
 /**
- * `list_subagent_models` 的輸出：無參數列授權清單；帶 `model` 看那顆能指定的推理等級：宣告過又今天支援的，模型宣告了任何等級時另加 `default`；沒宣告等級就沒有。
+ * `list_subagent_models` 的輸出：無參數列授權清單；帶 `model` 看那顆能指定的推理等級：宣告過的，模型宣告了任何等級時另加 `default`；沒宣告等級就沒有。
  * 授權在前：不在清單裡的 id 一律拒絕，不透露型錄裡有沒有它。
  *
  * @throws 帶的 `model` 不在授權清單裡（訊息講給模型聽）。
@@ -222,10 +206,7 @@ export function describeSubagentModels(
   }
   const entry = findModelEntry(config.catalog, request.model);
   const declared = entry === undefined ? [] : declaredEfforts(entry);
-  const efforts =
-    declared.length === 0
-      ? []
-      : [...new Set([...declared, 'default'])].filter((name) => SUPPORTED_EFFORTS.includes(name));
+  const efforts = declared.length === 0 ? [] : [...new Set([...declared, 'default'])];
   return (
     `${request.model}\nReasoning efforts:\n` +
     (efforts.length === 0 ? '(no advertised reasoning efforts)' : efforts.join('\n'))

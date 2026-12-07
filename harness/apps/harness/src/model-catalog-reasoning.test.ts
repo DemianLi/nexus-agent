@@ -1,12 +1,12 @@
 /**
  * **型錄的推理強度宣告驗證**。
  *
- * 空 dict、`off` 以外的等級沒有線上的寫法、
- * 值是空字串，三種都在載入時拒收，訊息指名是哪一顆模型的哪一級。收下的話，`{}` 會讓 `selectableEfforts` 回空清單，選單上不出現強度，
+ * 空 dict、`off` 以外的等級沒有線上的寫法、值是空字串、`off` 與 `default` 以外的等級沒有 `thinking.effort` 佔位符（送不出去）、
+ * `defaultEffort` 不是宣告過的等級，都在載入時拒收，訊息指名是哪一顆模型的哪一級。收下的話，`{}` 會讓 `selectableEfforts` 回空清單，選單上不出現強度，
  * 也看不出是設定寫錯。
  *
  * **不要求「`off` 以外至少一級」**：nexus 裡 `default` 是隱含的等級，`{ off: null }` 是有意義的宣告，所以它要照常過，
- * 而且 `selectableEfforts` 回 `['off']`（見 `model-selection-host.ts` 開頭「推理強度只認 `off` 與 `default`」那一條）。
+ * 而且 `selectableEfforts` 回 `['off']`。
  *
  * 照常過的那一組**用產品實際載入的設定跑**（`loadDefaultPlugins`，CLI 與 serve 兩份出廠清單），不另抄一份。
  */
@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
 
 import { DEFAULT_LIVE_MODEL_ENTRY, DEFAULT_LIVE_MODEL_ID } from './live-model.js';
-import { modelCatalogSchema, modelEntrySchema } from './model-catalog.js';
+import { effortBody, modelCatalogSchema, modelEntrySchema } from './model-catalog.js';
 import { selectableEfforts } from './model-selection-host.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import {
@@ -92,15 +92,92 @@ describe('reasoningEfforts：寫錯的宣告在載入時拒收，指名哪一顆
   });
 });
 
+/** 宣告了 `low`、`high` 與 `thinking.effort` 佔位符的一筆；`extra` 疊在上面。 */
+function leveled(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    ...entryWith({ low: 'low', high: 'high' }),
+    compat: { chatTemplateKwargs: { reasoning_effort: { $var: 'thinking.effort' } } },
+    ...extra,
+  };
+}
+
+describe('#3796：送不出去的等級與 defaultEffort 寫錯，載入時拒收', () => {
+  it('off 與 default 以外的等級，沒有 thinking.effort 佔位符', () => {
+    const message = failureOf(() =>
+      modelEntrySchema.parse({
+        ...entryWith({ off: null, low: 'low' }),
+        compat: { chatTemplateKwargs: { enable_thinking: { $var: 'thinking.enabled' } } },
+      }),
+    );
+    expect(message).toContain(`"${ID}"`);
+    expect(message).toMatch(/reasoningEfforts\.low 送不出去/);
+  });
+
+  it.each([
+    [
+      '沒宣告的等級',
+      leveled({ defaultEffort: 'xhigh' }),
+      /defaultEffort "xhigh" 不在 reasoningEfforts/,
+    ],
+    ['default（保留名）', leveled({ defaultEffort: 'default' }), /defaultEffort 不能是 default/],
+    [
+      '這顆沒宣告等級',
+      { ...entryWith(undefined), defaultEffort: 'low' },
+      /defaultEffort "low" 不在/,
+    ],
+  ] as const)('defaultEffort 是%s', (_name, entry, expected) => {
+    const message = failureOf(() => modelEntrySchema.parse(entry));
+    expect(message).toContain(`"${ID}"`);
+    expect(message).toMatch(expected);
+  });
+});
+
+describe('#3796 effortBody：等級解成請求 body', () => {
+  const template = {
+    enable_thinking: { $var: 'thinking.enabled' as const },
+    reasoning_effort: { $var: 'thinking.effort' as const },
+    literal: 'x',
+  };
+  const entry = (offWire: string | null) =>
+    modelEntrySchema.parse({
+      ...entryWith({ off: offWire, low: 'low-wire' }),
+      compat: { chatTemplateKwargs: template },
+    });
+
+  it('一般等級：thinking.enabled 解成 true、thinking.effort 解成那一級的值，字面值照抄', () => {
+    expect(effortBody(entry(null), 'low')).toEqual({
+      chat_template_kwargs: { enable_thinking: true, reasoning_effort: 'low-wire', literal: 'x' },
+    });
+  });
+
+  it('off：thinking.enabled 解成 false；off 的值是 null 時 thinking.effort 那一格不送，有值就送', () => {
+    expect(effortBody(entry(null), 'off')).toEqual({
+      chat_template_kwargs: { enable_thinking: false, literal: 'x' },
+    });
+    expect(effortBody(entry('none'), 'off')).toEqual({
+      chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'none', literal: 'x' },
+    });
+  });
+
+  it('沒給等級或 default：什麼都不加；沒宣告的等級拋', () => {
+    expect(effortBody(entry(null), undefined)).toEqual({});
+    expect(effortBody(entry(null), 'default')).toEqual({});
+    expect(() => effortBody(entry(null), 'high')).toThrow(/沒有宣告推理等級 "high"/);
+  });
+});
+
 describe('reasoningEfforts：合格的宣告照常過', () => {
   it.each([
     ['整格不寫', undefined],
     ['false（這顆不推理）', false],
     ['{ off: null }（第四條不搬：可以關、預設照模型自己的）', { off: null }],
     ['出廠那一筆的寫法', { off: null, default: 'default' }],
-    ['有線上寫法的等級', { low: 'low', high: 'high' }],
   ] as const)('%s', (_name, efforts) => {
     expect(() => modelEntrySchema.parse(entryWith(efforts))).not.toThrow();
+  });
+
+  it('有線上寫法的等級，配 thinking.effort 佔位符與 defaultEffort', () => {
+    expect(() => modelEntrySchema.parse(leveled({ defaultEffort: 'high' }))).not.toThrow();
   });
 
   it('{ off: null } 的可選等級是 off（把第四條也搬進來，這一條就會連帶變紅）', () => {
