@@ -263,6 +263,7 @@ describe('renderMitNotices', () => {
     withRoot((root) => {
       put(root, 'cordis-MIT.txt', 'MIT License\n\nCopyright (c) 2021-present Shigma\n');
       put(root, 'rutis-MIT.txt', 'MIT License\n\nCopyright (c) A (x)\nCopyright (c) B (y)\n');
+      put(root, 'diagram-design-MIT.txt', 'MIT License\n\nCopyright (c) C (z)\n');
       const text = renderMitNotices(root);
       expect(text).toContain('- `Copyright (c) 2021-present Shigma`');
       expect(text).toContain('- `Copyright (c) A (x)`');
@@ -271,21 +272,27 @@ describe('renderMitNotices', () => {
     });
   });
 
-  it.each(['cordis-MIT.txt', 'rutis-MIT.txt'])('缺 licenses/%s 就失敗', (missing) => {
-    withRoot((root) => {
-      for (const file of ['cordis-MIT.txt', 'rutis-MIT.txt'])
-        if (file !== missing) put(root, file, 'Copyright (c) X\n');
-      expect(() => renderMitNotices(root)).toThrow(`缺 licenses/${missing}`);
-    });
-  });
+  it.each(['cordis-MIT.txt', 'rutis-MIT.txt', 'diagram-design-MIT.txt'])(
+    '缺 licenses/%s 就失敗',
+    (missing) => {
+      withRoot((root) => {
+        for (const file of ['cordis-MIT.txt', 'rutis-MIT.txt', 'diagram-design-MIT.txt'])
+          if (file !== missing) put(root, file, 'Copyright (c) X\n');
+        expect(() => renderMitNotices(root)).toThrow(`缺 licenses/${missing}`);
+      });
+    },
+  );
 
-  it.each(['cordis-MIT.txt', 'rutis-MIT.txt'])('%s 沒有 Copyright 行就失敗', (bare) => {
-    withRoot((root) => {
-      for (const file of ['cordis-MIT.txt', 'rutis-MIT.txt'])
-        put(root, file, file === bare ? 'MIT License\n' : 'Copyright (c) X\n');
-      expect(() => renderMitNotices(root)).toThrow(`licenses/${bare} 沒有 Copyright 行`);
-    });
-  });
+  it.each(['cordis-MIT.txt', 'rutis-MIT.txt', 'diagram-design-MIT.txt'])(
+    '%s 沒有 Copyright 行就失敗',
+    (bare) => {
+      withRoot((root) => {
+        for (const file of ['cordis-MIT.txt', 'rutis-MIT.txt', 'diagram-design-MIT.txt'])
+          put(root, file, file === bare ? 'MIT License\n' : 'Copyright (c) X\n');
+        expect(() => renderMitNotices(root)).toThrow(`licenses/${bare} 沒有 Copyright 行`);
+      });
+    },
+  );
 
   it('repo 裡的兩份各自帶出真的版權行（rutis 兩行）', () => {
     const text = renderMitNotices();

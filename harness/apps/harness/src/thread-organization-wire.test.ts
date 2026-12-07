@@ -64,7 +64,11 @@ const opened: WireHandler[] = [];
 type HandlerOptions = Parameters<typeof createWireHandler>[0];
 
 function rig(options: Omit<HandlerOptions, 'auth'>) {
-  const handler = createWireHandler({ auth: TEST_BROWSER_AUTH, ...options });
+  const handler = createWireHandler({
+    auth: TEST_BROWSER_AUTH,
+    storedAccess: async () => ({ profile: 'full' }),
+    ...options,
+  });
   opened.push(handler);
   const fetch = async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) =>
     handler.handle(loopbackRequest(input as string, init));

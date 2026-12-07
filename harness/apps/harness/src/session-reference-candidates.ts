@@ -50,6 +50,7 @@ import {
 } from './jsonl-session-store.js';
 import { scanPrompts } from './session-list.js';
 import type { PromptScan } from './session-list.js';
+import type { SessionReferenceVisibility } from './session-reference.js';
 import { assertThreadTitleLimits } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
 
@@ -133,9 +134,18 @@ export class SessionReferenceCandidates {
     selfId: string,
     query: string,
     signal?: AbortSignal,
+    visible?: SessionReferenceVisibility,
   ): Promise<SessionReferenceCandidate[]> {
     const rows = await this.#rows(signal);
     const labelOf = new Map(rows.map(({ snapshot, label }) => [snapshot.header.id, label]));
+    const headerOf = new Map(rows.map(({ snapshot }) => [snapshot.header.id, snapshot.header]));
+    const allowed = (header: StoredSessionHeader): boolean => {
+      if (visible === undefined) return true;
+      if (!isSubagentSessionHeader(header)) return visible(header);
+      const parent =
+        header.parentSession === undefined ? undefined : headerOf.get(header.parentSession);
+      return parent !== undefined && visible(parent);
+    };
     const needle = query.toLocaleLowerCase();
     const { cwd, limit = DEFAULT_SESSION_REFERENCE_CANDIDATE_LIMIT } = this.#options;
     const rank = (rowCwd: string | undefined): number =>
@@ -143,7 +153,7 @@ export class SessionReferenceCandidates {
     return rows
       .filter(({ snapshot, label }) => {
         const { id, cwd: rowCwd } = snapshot.header;
-        if (id === selfId) return false;
+        if (id === selfId || !allowed(snapshot.header)) return false;
         return (
           needle === '' ||
           id.toLocaleLowerCase().includes(needle) ||
@@ -207,6 +217,7 @@ export class SessionReferenceCandidates {
   async read(
     sessionId: string,
     signal?: AbortSignal,
+    visible?: SessionReferenceVisibility,
   ): Promise<{
     readonly header: StoredSessionHeader;
     readonly storedFormatVersion: number;
@@ -225,6 +236,7 @@ export class SessionReferenceCandidates {
             sessionId,
             'read',
           );
+          await this.#assertVisible(directory, header, visible);
           return { header, storedFormatVersion, events: live };
         }
         cold = await readColdSession(this.#storeOf(directory), sessionId);
@@ -233,9 +245,33 @@ export class SessionReferenceCandidates {
         throw error;
       }
       signal?.throwIfAborted();
+      await this.#assertVisible(directory, cold.header, visible);
       return cold;
     }
     throw new SessionNotFoundError(sessionId, `找不到會話 ${JSON.stringify(sessionId)}`);
+  }
+
+  /** 這個身分不能引用的，回跟找不到一樣的錯，不讓它分辨「有但不讓看」。子代理的會話照它的父會話的 header 判。 */
+  async #assertVisible(
+    directory: string,
+    header: StoredSessionHeader,
+    visible: SessionReferenceVisibility | undefined,
+  ): Promise<void> {
+    if (visible === undefined) return;
+    let judged: StoredSessionHeader | undefined = header;
+    if (isSubagentSessionHeader(header)) {
+      judged = undefined;
+      if (header.parentSession !== undefined) {
+        try {
+          judged = (await this.#storeOf(directory).open(header.parentSession, 'read')).header;
+        } catch (error: unknown) {
+          if (!(error instanceof SessionNotFoundError)) throw error;
+        }
+      }
+    }
+    if (judged === undefined || !visible(judged)) {
+      throw new SessionNotFoundError(header.id, `找不到會話 ${JSON.stringify(header.id)}`);
+    }
   }
 
   /** 每一格專案目錄裡讀得出來的會話，各帶標題。同一個 id 出現在兩格時，專案自己的那一格優先。 */

@@ -52,6 +52,7 @@ import {
   formatSessionHeaderMetadata,
   pluginRowsOf,
   readSessionHeaderMetadata,
+  createSessionHeaderMetadataResolver,
   resolveSessionHeaderMetadata,
 } from './session-header-metadata.js';
 import { stableStringify } from './stable-stringify.js';
@@ -244,6 +245,36 @@ describe('寫的一側：投影與雜湊', () => {
     expect(second.configHash).toBe(first.configHash);
     expect(first.configHash).toBe(configHashOf(entries, await readKey(home)));
     expect(first.build).toEqual(build);
+  });
+
+  it('readOnlyKey（對話行程）：不建鍵檔、不擋起動；鍵檔晚到就補上，等不到只講一次', async () => {
+    const home = join(privateDir('nexus-hdr-home-'), 'home');
+    const env = { [HARNESS_HOME_ENV]: home };
+    const base = { env, build: { commit: null, dirty: null }, cwd: process.cwd() };
+    const warnings: string[] = [];
+    const started = Date.now();
+    const resolve = await createSessionHeaderMetadataResolver({
+      ...base,
+      warn: (message) => warnings.push(message),
+      readOnlyKey: true,
+      keyWarnAfterMs: 300,
+    });
+    expect(Date.now() - started).toBeLessThan(250);
+    expect('configHash' in resolve(entries)).toBe(false);
+    expect(existsSync(join(home, CONFIG_HASH_KEY_FILE))).toBe(false);
+    await expect.poll(() => warnings.length, { timeout: 3000 }).toBe(1);
+    expect(warnings[0]).toContain('建檔由前台做');
+    expect(existsSync(join(home, CONFIG_HASH_KEY_FILE))).toBe(false);
+
+    const late = await createSessionHeaderMetadataResolver({
+      ...base,
+      warn: () => undefined,
+      readOnlyKey: true,
+      keyWarnAfterMs: 300,
+    });
+    expect('configHash' in late(entries)).toBe(false);
+    const created = await resolveSessionHeaderMetadata({ ...base, entries, warn: () => undefined });
+    await expect.poll(() => late(entries).configHash).toBe(created.configHash);
   });
 
   it('鍵檔權限過寬：講一聲、只少雜湊那一格，不擋', async () => {

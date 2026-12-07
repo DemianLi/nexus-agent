@@ -1,5 +1,8 @@
+import { useState } from 'react';
+
 import type { Fetch } from '@/features/account/api';
 import { ACCOUNT_COPY } from '@/features/account/copy';
+import { completeSignIn, wasExpired } from '@/features/account/handoff';
 import { CONVERSATION_URL, replaceLocation, type Navigate } from '@/features/account/navigation';
 import { SignIn } from '@/features/account/sign-in';
 import { Surface } from '@/shared/blocks/surface';
@@ -17,18 +20,25 @@ export function LoginPage({
   readonly fetch?: Fetch;
   readonly navigate?: Navigate;
 }) {
+  const [expired] = useState(wasExpired);
   return (
     <main className="flex min-h-svh items-center justify-center p-4">
       <Surface tone="raised" className="w-full max-w-sm">
         <div className="flex flex-col gap-6 p-5">
           <SignIn
             {...(fetch === undefined ? {} : { fetch })}
-            onDone={() => navigate(CONVERSATION_URL)}
+            onDone={(account) => {
+              completeSignIn(account);
+              navigate(CONVERSATION_URL);
+            }}
             title={(step) => (
               <div className="flex flex-col gap-1.5">
                 <h1 className="text-body font-medium">{TITLE[step]}</h1>
                 {step === 'password' && (
                   <p className="text-tip text-muted-foreground">{ACCOUNT_COPY.passwordHint}</p>
+                )}
+                {step === 'login' && expired && (
+                  <p className="text-tip text-muted-foreground">{ACCOUNT_COPY.expiredHint}</p>
                 )}
               </div>
             )}

@@ -37,6 +37,7 @@ import { HARNESS_VERSION } from './harness-version.js';
 import { isThreadsPath, withoutEmbedPrefix } from './embed/profile.js';
 import type { ThreadProfile } from './embed/profile.js';
 import { headerFieldsOf, latestThreadOfLogin, ownerOfHeader } from './embed/thread-owner.js';
+import type { ThreadOwner } from './embed/thread-owner.js';
 import type { EmbedThreadOwner } from './embed/thread-owner.js';
 import { singleDigitModelIds } from './model-catalog.js';
 import type {
@@ -156,6 +157,11 @@ import {
 } from './front-wire.js';
 import type { FrontForwarder } from './front-forward.js';
 import type { FrontFeed } from './front-feed.js';
+import {
+  PluginFailureOutbox,
+  wireFrontPluginFailures,
+  type FrontPluginFailures,
+} from './front-plugin-failures.js';
 import { TurnFailureOutbox, type FrontTurnFailures } from './front-turn-failures.js';
 import type { FrontPluginBindings } from './front-plugins.js';
 import type { SupervisorClient } from './supervisor-client.js';
@@ -264,6 +270,7 @@ import type { GoalRoundCap } from './goal-driver.js';
 import { turnTimeoutPlugin } from './settings/turn-timeout.js';
 import type { TurnClock } from './turn-clock.js';
 import { sessionReferencePlugin } from './settings/session-reference.js';
+import type { SessionReferenceVisibility } from './session-reference.js';
 import { threadSearchPlugin } from './settings/thread-search.js';
 import { SessionReferenceCandidates } from './session-reference-candidates.js';
 import { ThreadSearch } from './thread-search.js';
@@ -695,6 +702,8 @@ export interface FrontProcessMode {
   readonly plugins: FrontPluginBindings;
   /** 對話行程推來的回合失敗（`/metrics` 的 `nexus_turn_failures_total`）；指標關著就不接。 */
   readonly turnFailures: FrontTurnFailures;
+  /** 對話行程推來的「掛不上的列」與「插件自己停用」，前台代記進變更紀錄（`front-plugin-failures.ts`）；無條件開。 */
+  readonly pluginFailures: FrontPluginFailures;
   /** 監督行程帶 `--approval-ledger` 起組合行程（`process-launcher.ts` 的 `takeFrontArgv`）。 */
   readonly recordApprovals: boolean;
 }
@@ -1010,16 +1019,26 @@ async function startUnderHomeLock(
   let running: RunningServe;
   let failureRecorder: FailureRecorder | undefined;
   try {
-    failureRecorder = createFailureRecorder({
-      path: join(resolveHarnessHome(env), PLUGIN_JOURNAL_FILE_NAME),
-      effective: hostActor(env).effective,
-      log: (line) => {
-        serverLog.serve.info(line);
-      },
-      warn: (line) => {
-        serverLog.serve.warn(line);
-      },
-    });
+    const pluginFailureOutbox =
+      options.conversation === undefined
+        ? undefined
+        : new PluginFailureOutbox({
+            warn: (line) => {
+              serverLog.serve.warn(line);
+            },
+          });
+    failureRecorder =
+      pluginFailureOutbox ??
+      createFailureRecorder({
+        path: join(resolveHarnessHome(env), PLUGIN_JOURNAL_FILE_NAME),
+        effective: hostActor(env).effective,
+        log: (line) => {
+          serverLog.serve.info(line);
+        },
+        warn: (line) => {
+          serverLog.serve.warn(line);
+        },
+      });
     running = await startServer(
       options,
       invocation,
@@ -1028,6 +1047,7 @@ async function startUnderHomeLock(
       root,
       mcpPool,
       failureRecorder,
+      pluginFailureOutbox,
     );
   } catch (error) {
     serverLog.mountDefault();
@@ -1066,6 +1086,7 @@ async function startServer(
   root: AssemblyRoot,
   mcpPool: McpConnectionPool,
   failureRecorder: FailureRecorder,
+  pluginFailureOutbox: PluginFailureOutbox | undefined,
 ): Promise<RunningServe> {
   // 這裡已經握著 home 鎖：這個時間以前的暫存都來自已經結束的行程。
   const serveStartedAtMs = Date.now();
@@ -1105,8 +1126,8 @@ async function startServer(
   // **serve 多疊一層專屬的出貨清單**（`cordis.serve.yml`）：每一輪改了哪些檔那一列只在這裡。
   //
   // **清單的第二層是變更紀錄**：讀清單之前先確保紀錄在。建檔那一步在鎖裡做，serve 與 CLI 同時第一次啟動只會建一次
-  // （`plugin-config.ts` 的 `prepareJournal`）。
-  await prepareJournal({ env });
+  // （`plugin-config.ts` 的 `prepareJournal`）；對話行程不建，由前台建。
+  if (options.conversation === undefined) await prepareJournal({ env });
   // **插件自己停用了自己也記一筆**：Loader 自我停用那一格的呼叫點發的事件，由樹轉進來；只記不折，閃動由樹的記憶止住。
   root.tree.onSelfDisable = (event) => failureRecorder.noteSelfDisabled(event);
   const loaded = await loadDefaultPlugins(
@@ -1354,7 +1375,7 @@ async function startServer(
   // 設定值不進檔，改了又改回來是同一版。**落盤關掉就不取**（同 `headerMetadataOf`：關掉落盤的啟動不該在 home 底下建鍵檔），
   // 鍵讀不到或落在工作區底下也只講一次、不帶 `live`；快照其餘照舊。
   const liveVersionKey =
-    sessionLogDir === undefined
+    sessionLogDir === undefined || options.conversation !== undefined
       ? undefined
       : await loadConfigHashKey({
           env,
@@ -1395,11 +1416,15 @@ async function startServer(
     ...(liveVersionKey !== undefined && {
       liveVersions: { sign: (signature: string) => hmacHashOf(signature, liveVersionKey) },
     }),
+    ...(sessionLogDir !== undefined && options.conversation !== undefined && { liveVersions: {} }),
   });
   // per-thread 的前台：thread 組在對話行程裡，綁著哪幾列由 `front-plugins.ts` 問來、綁進這張表，快照照樣列。
   options.front?.plugins.bindWith((threadId, bindings) =>
     threadPluginList.bindElsewhere(threadId, bindings),
   );
+  if (options.front !== undefined) {
+    wireFrontPluginFailures(options.front.pluginFailures, threadPluginList, failureRecorder, warn);
+  }
   // 啟動那一份先寫下去（檔在 server 起來之前就在），摘要留到下面啟動那幾行印完再記，不插在網址前面。
   const startupSnapshot = threadPluginList.snapshot();
   const startupSnapshotWritten =
@@ -1630,6 +1655,7 @@ async function startServer(
       ? undefined
       : await createSessionHeaderMetadataResolver({
           env,
+          ...(options.conversation !== undefined && { readOnlyKey: true }),
           ...(invocation.workspace !== undefined && { workspace: invocation.workspace }),
           cwd,
           warn: (message) => {
@@ -1815,6 +1841,12 @@ async function startServer(
       boundThread: options.conversation.boundThread,
       liveBindings: (threadId: string) => threadPluginList.liveBindings(threadId),
       ...(turnFailureOutbox !== undefined && { turnFailures: () => turnFailureOutbox.stream() }),
+      ...(pluginFailureOutbox !== undefined && {
+        pluginFailures: {
+          stream: () => pluginFailureOutbox.stream(),
+          ackBody: (body: unknown) => pluginFailureOutbox.ackBody(body),
+        },
+      }),
       onTurn: options.conversation.onTurn,
     }),
     // 哪些事走它見 `WireHandlerOptions.warn`。
@@ -1866,8 +1898,12 @@ async function startServer(
         }),
     // `@` 引用別的會話的候選：冷讀整個會話根，跨專案。落盤關掉就不給，路由那時回 `available: false`。
     ...(sessionReferenceCandidates !== undefined && {
-      listSessionReferences: (threadId: string, query: string, signal: AbortSignal) =>
-        sessionReferenceCandidates.list(threadId, query, signal),
+      listSessionReferences: (
+        threadId: string,
+        query: string,
+        signal: AbortSignal,
+        visible?: SessionReferenceVisibility,
+      ) => sessionReferenceCandidates.list(threadId, query, signal, visible),
       // 被 `@` 的會話怎麼讀回來：同一份索引，pump 領走那句話時用。
       sessionReferenceReader: sessionReferenceCandidates,
     }),
@@ -1899,7 +1935,7 @@ async function startServer(
       threadId: string,
       fork?: ThreadForkSeed,
       requested?: ThreadProfile,
-      requestedOwner?: EmbedThreadOwner,
+      requestedOwner?: ThreadOwner,
     ) => {
       // **子代理的會話不是 thread**（判準見 core 的 `isSubagentSessionHeader`，分叉不算）。
       // **必須在 `resumeThread` 之前、而且只冷讀 header**（`open(…, 'read')`，不拿租約、不寫檔）：續接會先拿寫租約、再把當掉那一輪的
@@ -1950,12 +1986,19 @@ async function startServer(
             ? 'embed'
             : 'full'
           : (requested ?? 'full');
-      // **擁有者也綁在 thread 上**：落盤過的照 header；分叉的不抄（只有主機擁有者分叉得了），新的記開它的嵌入身分。
-      const createdOwner =
-        sourceHeader === undefined && profile === 'embed' ? requestedOwner : undefined;
+      // **擁有者也綁在 thread 上**：落盤過的照 header；分叉的不抄來源的，歸分叉的那個帳號（嵌入身分與主機擁有者分叉的沒有擁有者）；
+      // 新的記開它的身分：嵌入版的記嵌入身分，獨立頁面的記帳號（主機擁有者開的不記）。設定檔與擁有者的種類對不上的不記。
+      const requestedFits =
+        requestedOwner !== undefined &&
+        (profile === 'embed') === (requestedOwner.kind === undefined)
+          ? requestedOwner
+          : undefined;
+      const createdOwner = sourceHeader === undefined ? requestedFits : undefined;
+      const forkedOwner =
+        fork !== undefined && requestedFits?.kind === 'account' ? requestedFits : undefined;
       const owner =
         fork !== undefined
-          ? undefined
+          ? forkedOwner
           : history !== undefined
             ? ownerOfHeader(history.header)
             : createdOwner;
@@ -2303,7 +2346,9 @@ async function startServer(
                     rootLineage: { parentSession: fork.sourceHeader.id, isSeeded: true },
                   }),
                   ...(profile === 'embed' && { rootProfile: profile }),
-                  ...(createdOwner !== undefined && { rootOwner: headerFieldsOf(createdOwner) }),
+                  ...((createdOwner ?? forkedOwner) !== undefined && {
+                    rootOwner: headerFieldsOf((createdOwner ?? forkedOwner)!),
+                  }),
                   // CLI 那條走 `Printer` 是為了前綴分得出誰在講話；這裡沒有那個問題，
                   // 伺服器日誌本來就沒有跟誰搶終端機。
                   warn: (message) => {

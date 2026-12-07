@@ -131,10 +131,11 @@ export interface ThreadPluginListOptions {
   /** 算快照用的時間，測試給固定的。省略即現在。 */
   readonly now?: () => Date;
   /**
-   * 活著的設定版本：給了就維護「列 id → 宣告簽章 → thread」那張表，快照每列多選填的 `live`。`sign` 把簽章（含設定
-   * 明文）換成寫進檔的帶鍵雜湊；拿不到鍵就不給這一格（快照照舊，沒有 `live`）。
+   * 活著的設定版本：給了就維護「列 id → 宣告簽章 → thread」那張表，{@link ThreadPluginReader.liveBindings} 才有東西可回。
+   * `sign` 把簽章（含設定明文）換成寫進檔的帶鍵雜湊，快照每列多選填的 `live` 靠它；沒給就不算 `live`（快照照舊）。
+   * 不發快照的對話行程只給前者。
    */
-  readonly liveVersions?: { readonly sign: (signature: string) => string };
+  readonly liveVersions?: { readonly sign?: (signature: string) => string };
 }
 
 /** 組裝時掉了的一個條目；`drop` 的形狀是 `AssemblyDrop`（`agent-factory.ts`）的子集，省略時對照快照記成 `apply`。 */
@@ -156,6 +157,11 @@ export interface ThreadPluginReader {
    * @throws {PluginConfigError} 任何一層讀不了、形狀不合；必掛的列掉了是其中的 `StartupError`，訊息同啟動那一次。
    */
   read(): Promise<ThreadPluginList>;
+  /**
+   * 前台自己清單上的列（列 id → 模組名）：啟動那一份、最近一次重讀、與現在重讀一次的聯集，掉了的列也算。
+   * 認對話行程回報的列用（`front-plugin-failures.ts` 的 `wireFrontPluginFailures`）；重讀不動快照、不講警告。
+   */
+  knownRows(): Promise<ReadonlyMap<string, string>>;
   /**
    * 組裝之後交回這一條掉了的條目。啟動試組掉過的列，宣告改了重試又掉，新的宣告記成已知，之後的 thread 不再試。
    *
@@ -392,7 +398,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       saved: saved === undefined ? runningSource : savedSourceOf(saved),
       generatedAt: now(),
       ...(liveTable !== undefined &&
-        options.liveVersions !== undefined && {
+        options.liveVersions?.sign !== undefined && {
           live: { rows: liveTable.rows(), sign: options.liveVersions.sign },
         }),
     });
@@ -455,6 +461,16 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       latestRead = list;
       await options.publishSnapshot?.(snapshotFor(list));
       return list;
+    },
+    async knownRows() {
+      const known = new Map<string, string>();
+      const fresh = await options.load(() => undefined).catch(() => undefined);
+      for (const loaded of [options.startup, latestRead?.loaded, fresh]) {
+        if (loaded === undefined) continue;
+        for (const row of loaded.rows.values()) known.set(row.id, row.module);
+        for (const drop of loaded.dropped) known.set(drop.id, drop.module);
+      }
+      return known;
     },
     async bindThread(threadId, list, dropped) {
       if (liveTable === undefined) return () => undefined;

@@ -5,11 +5,11 @@ import { ScriptedChatModel } from '../scripted-model.js';
 import { composeAttachSessions } from '../session-attach.js';
 import type { createWireHandler, ThreadAgent } from '../wire-handler.js';
 import type { ThreadProfile } from './profile.js';
-import type { EmbedThreadOwner } from './thread-owner.js';
+import type { ThreadOwner } from './thread-owner.js';
 
 export async function scriptedThreadAgent(options: {
   readonly profile: ThreadProfile | undefined;
-  readonly owner?: EmbedThreadOwner | undefined;
+  readonly owner?: ThreadOwner | undefined;
   readonly replies?: number;
 }): Promise<ThreadAgent> {
   const { profile, owner, replies = 1 } = options;

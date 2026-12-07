@@ -16,6 +16,7 @@ import {
   type ThreadDirectory,
   newConversationTarget,
   readThreadListing,
+  forgetThread,
   recallThread,
   rememberThread,
   type ThreadChoice,
@@ -83,7 +84,15 @@ import { SM_BREAKPOINT, useMinWidth } from '@/shared/lib/use-min-width';
 import { useThemePreference } from '@/shared/lib/use-theme-preference';
 import { agentBaseUrl, createAgentConnection } from '@/shared/connection/agent';
 import type { AgentConnection } from '@/shared/connection/agent';
-import { LogoutButton, ReloginDialog, useBfcacheReload } from '@/features/account';
+import {
+  LOGIN_URL,
+  LogoutButton,
+  clearArrival,
+  peekArrival,
+  replaceLocation,
+  stashExpired,
+  useBfcacheReload,
+} from '@/features/account';
 import { createChangesStores } from '@/features/changes';
 import { createDeliverableDownloader, createDeliverableFileStore } from '@/features/deliverable';
 import { createTrajectoryPuller } from '@/features/trace';
@@ -138,45 +147,44 @@ export function App({
 }: {
   client?: WireClient;
   /**
-   * 沒注入 `client` 時怎麼開連線；預設是 {@link createAgentConnection}。`onSignedOut` 是登入失效（請求回 401），App 蓋上重新登入框。
+   * 沒注入 `client` 時怎麼開連線；預設是 {@link createAgentConnection}。`onSignedOut` 是登入失效（請求回 401），App 把草稿暫存起來、導回登入頁。
    * 測試注入假的連線，自己決定什麼時候叫它。
    */
   connect?: (hooks: { readonly onSignedOut: () => void }) => AgentConnection;
 } = {}) {
-  // 初始化器只讀不寫——StrictMode 會跑它兩次（見 `recallThread`）。寫在 effect 裡，存的就是
-  // 真的留下來的那一個。
-  const [choice, setChoice] = useState(recallThread);
+  const [choice, setChoice] = useState(() => {
+    const arrival = peekArrival();
+    if (arrival?.accountChanged === true) forgetThread();
+    if (arrival?.restore !== undefined) {
+      return { threadId: arrival.restore.threadId, origin: 'recalled' as const };
+    }
+    return recallThread();
+  });
   useEffect(() => {
     rememberThread(choice.threadId);
   }, [choice.threadId]);
-  // 登入失效（任何請求回 401）：蓋上重新登入框，底下的畫面不卸載。同一輪好幾個請求一起 401 也只是同一格設成 true，框只有一個。
-  const [signedOut, setSignedOut] = useState(false);
-  // 登入失效的當下就要讀得到（送出失敗的回報在 401 之後才來，那時重新渲染不一定到了）：框已經在講了，不再跳一則 toast。
   const signedOutNow = useRef(false);
-  // 重新登入成功過幾次：對話那一層看到它變了就立刻重連，不等退避（框開著的時候退避一路升到上限）。
-  const [signIns, setSignIns] = useState(0);
+  const liveDraft = useRef<() => string>(() => '');
+  const liveThread = useRef(choice.threadId);
+  useEffect(() => {
+    liveThread.current = choice.threadId;
+  }, [choice.threadId]);
   // 一個 App 一個 client：清單與對話走同一條線。放在這裡而不是 hook 裡，是因為清單不屬於任何一條 thread。
-  // 注入了 `client`（測試）就不換 socket、也沒有登入失效這回事。
   const connection = useMemo<AgentConnection>(
     () =>
       client === undefined
         ? connect({
             onSignedOut: () => {
+              if (signedOutNow.current) return;
               signedOutNow.current = true;
-              setSignedOut(true);
+              stashExpired({ threadId: liveThread.current, draft: liveDraft.current() });
+              replaceLocation(LOGIN_URL);
             },
           })
         : { client, renewStreams: () => undefined },
     [client, connect],
   );
   const wire = connection.client;
-  // 可能換了人：舊 socket 帶的是舊的 cookie，當場關掉，下行重開時走新的一條。
-  const signedIn = useCallback(() => {
-    connection.renewStreams({ closeOpen: true });
-    signedOutNow.current = false;
-    setSignedOut(false);
-    setSignIns((count) => count + 1);
-  }, [connection]);
   // 登出之後按上一頁：bfcache 端回來的整頁重新載入，serve 再轉去登入頁。
   useBfcacheReload();
   const [theme] = useThemePreference();
@@ -357,8 +365,8 @@ export function App({
             }
           : {})}
         onNewConversation={newConversation}
-        signIns={signIns}
         signedOutNow={signedOutNow}
+        liveDraft={liveDraft}
         onSwitch={(threadId) => {
           navigation.current += 1;
           setChoice({ threadId, origin: 'listed' });
@@ -366,11 +374,6 @@ export function App({
       />
       {/* 核准面板沒有出路時的「停止這一輪」（#408）講一聲。主題跟著切換鈕走。 */}
       <Toaster theme={theme} position="top-center" />
-      <ReloginDialog
-        open={signedOut}
-        onSignedIn={signedIn}
-        fallbackFocus={() => document.querySelector<HTMLElement>('main textarea')}
-      />
     </SidebarProvider>
   );
 }
@@ -385,8 +388,8 @@ function ConversationView({
   forking,
   onFork,
   onNewConversation,
-  signIns,
   signedOutNow,
+  liveDraft,
   onSwitch,
 }: {
   readonly client: WireClient;
@@ -400,10 +403,8 @@ function ConversationView({
   /** 沒給就不畫分支鈕：這台 server 沒接落盤（#1964，`forkSupported`）。 */
   readonly onFork?: (messageId: string, liveTitle: string | null) => void;
   readonly onNewConversation: (engaged: boolean) => void;
-  /** 重新登入成功過幾次：變了就立刻重連（斷著的話）。 */
-  readonly signIns: number;
-  /** 登入已失效、重新登入框開著：送出失敗的 toast 不跳，框已經講了。 */
   readonly signedOutNow: RefObject<boolean>;
+  readonly liveDraft: RefObject<() => string>;
   readonly onSwitch: (threadId: string) => void;
 }) {
   // 回饋要 `connections` 與狀態列，核心要「開回饋對話框」：兩邊互相要，靠 ref 接，不讓兩個檔互相 import。
@@ -413,14 +414,6 @@ function ConversationView({
     threadId,
     onFeedbackCommand: () => openFeedbackDialog.current(),
   });
-  const { reconnectNow } = conversation;
-  // 重新登入框開著時下行一直 401、退避可能已拉到 10 秒；登入回來就不等那一輪，斷著的當場重接（沒斷的 `reconnectNow` 不做事）。
-  const reconnectedFor = useRef(signIns);
-  useEffect(() => {
-    if (reconnectedFor.current === signIns) return;
-    reconnectedFor.current = signIns;
-    reconnectNow();
-  }, [signIns, reconnectNow]);
   const feedback = useFeedback({
     client,
     threadId,
@@ -607,8 +600,18 @@ function ConversationView({
   };
   // 封存的會話不給送：橫幅在輸入框上方，送出鈕停用。伺服器端也擋，這一道是第一道。
   const archived = isArchivedThread(threadManagement?.archivedIds, threadId);
+  const draftNow = useRef('');
+  const sending = useRef('');
   const submit = useSubmit({
-    send: conversation.send,
+    send: (...args) => {
+      const text = args[0];
+      sending.current = text;
+      const sent = conversation.send(...args);
+      void Promise.resolve(sent).finally(() => {
+        if (sending.current === text) sending.current = '';
+      });
+      return sent;
+    },
     allowed: canSendLine,
     enabled: !archived,
     mode: (gesture) => resolveSubmitMode(conversation.state.status, gesture),
@@ -631,6 +634,22 @@ function ConversationView({
     },
   });
   const { draft, canSend, locked: machineBusy } = submit;
+  useEffect(() => {
+    draftNow.current = draft;
+  }, [draft]);
+  useEffect(() => {
+    liveDraft.current = () => (draftNow.current === '' ? sending.current : draftNow.current);
+  }, [liveDraft]);
+  const { setDraft } = submit;
+  useEffect(() => {
+    const arrival = peekArrival();
+    if (arrival === undefined) return;
+    if (arrival.restore?.threadId === threadId && arrival.restore.draft !== '') {
+      setDraft(arrival.restore.draft);
+    }
+    composerRef.current?.focus();
+    queueMicrotask(clearArrival);
+  }, [threadId, setDraft]);
   const keyboardWide = useMinWidth(SM_BREAKPOINT);
   const steerQueueReady =
     canSteerQueue(
