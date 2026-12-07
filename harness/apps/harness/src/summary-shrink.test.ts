@@ -113,7 +113,6 @@ async function converse(options: {
 }) {
   const model = new ShrinkModel(options.overflowOn);
   const built = await createNexusAgent({
-    historySource: 'state',
     model,
     backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
     checkpointer: new MemorySaver(),

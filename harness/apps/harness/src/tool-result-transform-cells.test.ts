@@ -346,7 +346,6 @@ async function runGoal(
   binds.length = 0;
   bytes.count = 0;
   const { agent, dispose, attachSession, services } = await createNexusAgent({
-    historySource: 'state',
     model: model as never,
     plugins: [plugin],
     checkpointer: new MemorySaver(),

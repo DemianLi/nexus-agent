@@ -122,7 +122,6 @@ describe('deny 規則在 Disk backend 上', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [guard],
@@ -163,7 +162,6 @@ describe('deny 規則在 Disk backend 上', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [guard],
@@ -196,7 +194,6 @@ describe('deny 規則在 Disk backend 上', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [guard],
@@ -243,7 +240,6 @@ describe('全域 deny 併進 subagent', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [guard, crew],
@@ -291,7 +287,6 @@ describe('連結指到被擋的路徑', () => {
       turns: [{ content: '', toolCalls: calls }, { content: '試過了。' }],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       ...(options.workspace !== undefined && {
         backend: new ContainedFilesystemBackend({ rootDir: options.workspace }),

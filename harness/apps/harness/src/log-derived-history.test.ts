@@ -120,8 +120,8 @@ async function expectDerivedHistory(
 }
 
 /**
- * 影子比對在組裝點路徑上：每一次主呼叫各比一次，沒有一次落在 `other`。補結的句子與 `model/start` 之後才省略的圖分開數，
- * 不算差異。CLI 與 serve 只走 `log`，沒有比對。
+ * 影子比對在產品路徑上：每一次主呼叫各比一次，沒有一次落在 `other`。補結的句子與 `model/start` 之後才省略的圖分開數，
+ * 不算差異。CLI 數不到次數，只看它印出來的那幾行裡沒有 `other`。
  */
 function expectShadowAgrees(name: string, run: Run): void {
   if (run.shadow !== undefined) {
@@ -130,6 +130,12 @@ function expectShadowAgrees(name: string, run: Run): void {
       Object.values(run.shadow).reduce((sum, n) => sum + n, 0),
       `${name}：影子比對的次數（每一次主呼叫一次）`,
     ).toBe(run.mainBodies.length);
+  }
+  if (run.shadowLines !== undefined) {
+    expect(
+      run.shadowLines.filter((line) => line.startsWith('[歷史比對] other')),
+      `${name}：CLI 印出的影子比對差異`,
+    ).toEqual([]);
   }
 }
 

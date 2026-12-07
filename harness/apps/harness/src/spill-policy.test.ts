@@ -102,7 +102,6 @@ async function run(
     turns: [{ content: '', toolCalls: [{ name: 'bulk', args: {} }] }, { content: '看完了。' }],
   });
   const { agent, attachSession, dispose } = await createNexusAgent({
-    historySource: 'state',
     model,
     plugins: [bulkPlugin(payload)],
     checkpointer: new MemorySaver(),
@@ -146,7 +145,6 @@ async function readBack(root: string, seen: string, offset: number): Promise<str
     ],
   });
   const { agent, dispose } = await createNexusAgent({
-    historySource: 'state',
     model,
     plugins: [],
     toolResultStash: { rootDir: root, session: SESSION },
@@ -166,7 +164,6 @@ async function bulkResultSeen(spillPolicy?: { maxInlineTokens: number }) {
   });
   const root = await newRoot();
   const { agent, dispose } = await createNexusAgent({
-    historySource: 'state',
     model,
     plugins: [bulkPlugin(BIG)],
     toolResultStash: { rootDir: root, session: 's' },
@@ -223,7 +220,6 @@ describe('超過預算的結果換成預覽，全文照定位讀得回', () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       plugins: [],
       toolResultStash: { rootDir: root, session: SESSION },
@@ -282,7 +278,6 @@ describe('存不下就保留原結果', () => {
           turns: [{ content: '', toolCalls: [{ name: 'bulk', args: {} }] }, { content: '好。' }],
         });
         const { agent, dispose } = await createNexusAgent({
-          historySource: 'state',
           model,
           plugins: [bulkPlugin(BIG)],
           toolResultStash: { rootDir: root, session: 's', warn: (m) => warnings.push(m) },
@@ -327,7 +322,6 @@ describe('子代理', () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       plugins: [bulkPlugin(BIG), withWorker],
       toolResultStash: { rootDir: root, session: 's' },

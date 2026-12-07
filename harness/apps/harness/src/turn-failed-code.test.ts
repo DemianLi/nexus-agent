@@ -81,12 +81,7 @@ async function failedTurn(
 async function failedLog(
   model: Parameters<typeof createNexusAgent>[0]['model'],
 ): Promise<readonly SessionEvent[]> {
-  const built = await createNexusAgent({
-    historySource: 'state',
-    model,
-    checkpointer: new MemorySaver(),
-    plugins: [],
-  });
+  const built = await createNexusAgent({ model, checkpointer: new MemorySaver(), plugins: [] });
   const pump = new ThreadPump(built.agent, 'turn-failed-code');
   const detach = built.attachSession(pump.sessions);
   try {
@@ -262,7 +257,6 @@ describe('另外三個寫入點', () => {
   it('CLI（runTurn）：同一份分類——401 是 AUTH，不是 UNKNOWN', async () => {
     reply = { status: 401, body: error('Invalid API key', { code: 'invalid_api_key' }) };
     const built = await createNexusAgent({
-      historySource: 'state',
       model: live(),
       checkpointer: new MemorySaver(),
       plugins: [],

@@ -1622,7 +1622,7 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 | --- | --- |
 | `ts` | ISO 8601，UTC（`2026-10-19T02:00:00.000Z`） |
 | `level` | `error`／`warn`／`info`／`debug` |
-| `logger` | logger 名（`serve`、`mcp`，樹上插件是它的名稱） |
+| `logger` | logger 名（`serve`、`mcp`、`history-shadow`，樹上插件是它的名稱） |
 | `msg` | 訊息本文（錯誤物件放 `stack`，沒有就放 `message`；物件參數用 `util.inspect` 的形式） |
 | `thread_id`、`run_id`、`session_id`、`seq`、`code`、`status`、`provider_request_id` | 只有 `[回合] … 失敗` 那一行帶（見〈從回報追到請求〉）；其他行沒有這幾個鍵。`provider_request_id` 沒有就不出現，超過 200 字元的截斷接 `…` |
 
@@ -2598,7 +2598,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   外掛掛上去時拋錯，都在那一刻報出來，訊息兩邊同一句。**`disabled: true` 的那一列不驗設定。**
 - **`serve` 改了清單，新對話就生效，不必重啟**（[#1405](https://github.com/DemianLi/nexus-agent/issues/1405)）。每條對話組裝時
   照同一組 env 與 `--patch` 重讀一次清單，所以用 `plugin` 寫入口改了變更紀錄，之後開的對話看得到：哪幾列掛、組裝時讀的設定
-  （`agent-loop`、`recursion-limit`、`tool-fs-search`、`tool-fs` 與 `@nexus/core/*` 那幾列，`session-persistence` 除外）。**已經開著的對話不變**；重開 server 之後才
+  （`agent-loop`、`recursion-limit`、`history-source`、`tool-fs-search`、`tool-fs` 與 `@nexus/core/*` 那幾列，`session-persistence` 除外）。**已經開著的對話不變**；重開 server 之後才
   第一次碰到的舊對話，拿的是那一刻的清單。兩件事照舊要重啟：
   - **換插件的版本**：同一個模組只載一次，改了程式碼要重啟。
   - **啟動時讀一次的那幾列**（`browser-session`、`thread-title`、`thread-title-llm`、`thread-search`、`session-reference`、`thread-capacity`、`logger-console`、`memory-gauge`、`ops-endpoints`、`embed-login`、`deliverable-files`、
@@ -2830,6 +2830,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 | `recursion-limit`           | agent 迴圈的 super-step 上限                                                                                                   | 有（一格）                       | **關不掉**               |
 | `turn-timeout`              | `serve` 上一輪的時鐘上限，到點照停止鈕中止；**出廠 30 分鐘**，見〈執行上限〉                                                    | 有（一格）                       | 關得掉（關掉就是不限）   |
 | `agent-loop`                | 模型同一步吐出多顆工具呼叫時，同時在跑的最多幾顆                                                                               | 有（一格）                       | **關不掉**               |
+| `history-source`            | 模型歷史從哪裡來：`log`（出廠）送從會話日誌推出來的，見下面那一段；`state` 送 LangGraph state；`shadow` 送 state，另拿從會話日誌推出來的歷史比一次 | 有（一格）                       | 關得掉（＝`log`） |
 | `tool-fs`                   | 檔案工具的組態：`write`／`edit` 開關與讀檔的四個上限；**出廠全開**                                                             | 有（多格）                       | **關不掉**               |
 
 **從 `session-persistence` 往下的這一段，除了 `session-persistence` 之外，都是「不裝功能、只講設定」的那一型；`session-persistence` 例外，
@@ -2857,11 +2858,16 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 - **`recursion-limit` 與 `agent-loop` 相反，它們的消費點在組裝期**（`agent-factory`），跟前七列同一個位置，所以它們
   跟前七列完全同形（`apply` 提供一顆服務、組裝點去讀）。**CLI 的 `--recursion-limit` 仍然贏過
   這一列**——程式路徑上直接傳的參數贏過這份清單，那條規則對它照樣適用。
-- **模型歷史固定從會話日誌推**（`log`，[#3728](https://github.com/DemianLi/nexus-agent/issues/3728)）：清單上沒有 `history-source` 那一列了，沒有設定也沒有出路選別的來源。
-  root 與子代理各從自己的日誌推：日誌上沒有的不會送出去；找不到日誌或推不出來時，那一輪以錯誤結束，不退回 state。
-  CLI 的 `--history-source` 只收 `log`（跟不給一樣），`state`、`shadow` 拒收；patch 或變更紀錄指到 `history-source` 那一列，警告一句、照樣跳過。
-  老日誌（推不回模型歷史的）續接，第一次模型呼叫會失敗，訊息點名原因，出路只有另開一條對話。
-  升級前設了 `history-source` 的人怎麼辦見 `docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md`。
+- **`history-source` 也在組裝期讀**（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)），同形；CLI 的 `--history-source <state|shadow|log>` 贏過這一列。
+  出廠是 `log`，root 與子代理各從自己的日誌推；`shadow` 只比對 root。**關掉這一列、或整列掉下來，是 `log`，不是 `state`**：要 `state` 就在這一列明寫
+  `source: state`，或帶 `--history-source state`。老日誌（推不回模型歷史的）續接，第一次模型呼叫會失敗，訊息點名原因與兩條出路（`source: state`、
+  `--history-source state`）外加另開一條對話。
+  寫 `shadow` 時送給模型的內容不變，只在 root 每次呼叫模型之前，拿從會話日誌推出來的歷史跟這次的請求比一次：
+  `serve` 上差異寫到伺服器日誌的 `history-shadow` logger（debug 等級），CLI 上印成 `[歷史比對] <類別>：<細節>` 到 stderr；
+  兩邊都不寫進會話日誌。類別有 `match`、`image-offload-after-start`（相同，但圖片卸載落在這次呼叫開始之後）、`patch-closer`（只差補結的句子）、`other`。
+  寫 `log` 時改送從會話日誌推出來的那一串：日誌上沒有的不會送出去；找不到日誌或推不出來時，那一輪以錯誤結束，不退回 state。
+  跟 `state` 唯一預期的差別是補結的句子：沒有回應的工具呼叫，模型看到的是會話日誌上的那一句，不是基座的 "was cancelled"。
+  關掉這一列跟寫 `state` 同一個結果，所以它不在下面「關不掉」的那幾列裡。
 
 **這十列裡關得掉的有三列。** `session-persistence`（[#612](https://github.com/DemianLi/nexus-agent/issues/612)）
 代表落盤本身，關掉就是不落盤（見上面「會話日誌」一節）；它曾經也關不掉，那時它只講批次窗口、

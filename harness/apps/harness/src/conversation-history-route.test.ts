@@ -123,7 +123,6 @@ async function summarize(
     })),
   });
   const { agent, attachSession, dispose } = await createNexusAgent({
-    historySource: 'state',
     model,
     backend: target.backend,
     checkpointer: target.saver,
@@ -176,7 +175,6 @@ async function grepFromNextTurn(target: Assembly, pattern: string, path: string)
     ],
   });
   const { agent, dispose } = await createNexusAgent({
-    historySource: 'state',
     model,
     backend: target.backend,
     checkpointer: target.saver,
@@ -253,7 +251,6 @@ describe.each(MODES)('超大 human message（%s，langgraph）', (mode) => {
     const target = await assembly(mode, 'langgraph');
     const model = new ScriptedChatModel({ turns: [{ content: '收到。' }] });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       backend: target.backend,
       checkpointer: target.saver,
