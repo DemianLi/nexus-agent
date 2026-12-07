@@ -5,7 +5,7 @@
 //! - 排隊超過 `--model-request-wait-ms` 的離開隊伍、回 `timed-out`，沒拿到名額；判逾時在這裡，對話行程收到才拋 `LOCAL_CAPACITY`。
 //! - 對話行程那一側等待中被中止就送 `cancel`；`release` 與 `cancel` 對不認得的號都不理，所以兩邊交錯（`granted` 還在路上就 `cancel`、
 //!   `timed-out` 還在路上就 `cancel`）不會多放出或少收名額：已經拿到的 `cancel` 當成 `release`。
-//! - 持有名額或排隊的行程（葉子或組合行程，D278）結束時，收屍那一刻（SIGCHLD 的處理）把它的全部收回，名額交給隊首。
+//! - 持有名額或排隊的行程（葉子或組合行程，#1827 D278）結束時，收屍那一刻（SIGCHLD 的處理）把它的全部收回，名額交給隊首。
 //! - 收不到框的行程（開始收了：stdin 已關或寫端已關）不交名額：交了也送不到，名額會卡到它被收屍。輪到它的那一筆直接丟掉，換下一個。
 //!
 //! 這裡只管帳，送框與「誰還收得到」由 [`super::Supervisor`] 決定（[`super::Supervisor::on_gate_report`]）。
@@ -18,14 +18,12 @@ use crate::supervisor_protocol::{
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// 一筆名額或排隊的主人：哪個行程（pid）的哪個號。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Ticket {
     pub pid: libc::pid_t,
     pub request: u32,
 }
 
-/// 要送給某個行程的回答。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Answer {
     Granted(Ticket),
@@ -64,13 +62,11 @@ impl Gate {
         self.limit
     }
 
-    /// 現在有幾個名額在用。
     #[cfg(test)]
     pub fn active(&self) -> usize {
         self.held.len()
     }
 
-    /// 現在有幾個在排隊。
     #[cfg(test)]
     pub fn waiting(&self) -> usize {
         self.queue.len()
@@ -149,7 +145,6 @@ impl Gate {
         self.queue.front().map(|w| w.since + self.wait)
     }
 
-    /// 空出來的名額交給隊首；收不到框的（`reachable` 回假）丟掉、換下一個。
     fn hand_off(&mut self, reachable: impl Fn(libc::pid_t) -> bool) -> Vec<Answer> {
         let mut answers = Vec::new();
         while self.held.len() < self.limit as usize {
@@ -166,7 +161,6 @@ impl Gate {
     }
 }
 
-/// 這則回報歸閘管（`acquire`、`release`、`cancel`）。
 pub(super) fn is_gate_report(report: &ConversationReport) -> bool {
     matches!(
         report,
@@ -218,7 +212,6 @@ impl Supervisor {
         self.answer(answers);
     }
 
-    /// 排過頭的回 `timed-out`。
     pub(super) fn expire_model_requests(&mut self, now: Instant) {
         let answers = self
             .gate
@@ -228,7 +221,6 @@ impl Supervisor {
         self.answer(answers);
     }
 
-    /// 收屍：這個 pid 拿著的名額全部收回、交給隊首，排的離開隊伍。
     pub(super) fn reclaim_model_requests(&mut self, pid: libc::pid_t) {
         let (conversations, compositions) = (&self.conversations, &self.compositions);
         let answers = self
@@ -308,7 +300,6 @@ mod tests {
             vec![Answer::Granted(t(1, 2))]
         );
         assert_eq!((gate.active(), gate.waiting()), (2, 1));
-        // 同一個號再要一次不理，不會佔第二個位置。
         assert_eq!(gate.acquire(t(1, 2), now), None);
         assert_eq!((gate.active(), gate.waiting()), (2, 1));
     }
@@ -340,15 +331,12 @@ mod tests {
         assert_eq!(gate.drop_ticket(t(1, 9), all), Vec::new());
         assert_eq!(gate.active(), 1);
         gate.acquire(t(2, 1), now);
-        // `cancel` 已經拿到的（`granted` 還在路上）：當成還，交給隊首。
         assert_eq!(
             gate.drop_ticket(t(1, 1), all),
             vec![Answer::Granted(t(2, 1))]
         );
-        // 再還一次同一個號：不理。
         assert_eq!(gate.drop_ticket(t(1, 1), all), Vec::new());
         assert_eq!(gate.active(), 1);
-        // 在排的 `cancel`：離開隊伍，不動名額。
         gate.acquire(t(3, 1), now);
         assert_eq!(gate.drop_ticket(t(3, 1), all), Vec::new());
         assert_eq!((gate.active(), gate.waiting()), (1, 0));
@@ -381,7 +369,6 @@ mod tests {
             gate.deadline(),
             Some(start + Duration::from_secs(10) + WAIT)
         );
-        // 逾時之後才到的 `cancel`：不認得，不理。
         assert_eq!(gate.drop_ticket(t(2, 1), all), Vec::new());
         assert_eq!((gate.active(), gate.waiting()), (1, 1));
     }

@@ -8,33 +8,28 @@
  *   同一句寫一行 serve 日誌（`warn`）。
  * - **排隊者聽中止訊號**：等待中被中止，送 `cancel`、立刻以訊號的原因拒絕。`granted` 已經在路上的，監督行程把 `cancel` 當成還，這裡晚到的 `granted` 不理。
  * - **還名額只有一條路**：拿到的那個函式，冪等，送一次 `release`。
- * - **控制通道斷了（stdin EOF，監督行程在收這個行程）**：之後監督行程不會再回答。排著的與之後新來的，有中止訊號的等訊號、被中止時不再送 `cancel`（停機收尾會中止進行中的一輪，
- *   跟 single 停機時排著的請求一樣以那顆訊號的原因結束）；沒有訊號的當場以 `LocalCapacityError` 拒絕，請求不送出、不卡住收尾。不在本地放行：
- *   放行就不再是全機的數。
+ * - **控制通道斷了（stdin EOF，監督行程在收這個行程）**：之後監督行程不會再回答。排著的與之後新來的當場以 `LocalCapacityError` 拒絕，
+ *   請求不送出、不等名額，所以不卡住收尾。不在本地放行：放行就不再是全機的數。
  *
  * @module
  */
 
 import type { ConversationCommand, ConversationReport } from './supervisor-protocol.js';
-import { LocalCapacityError, localCapacityMessage } from './request-gate.js';
+import { abortReason, LocalCapacityError, localCapacityMessage } from './request-gate.js';
 import type { ModelRequestGate, ReleaseSlot } from './request-gate.js';
 
-/** 這個閘送給監督行程的那三種回報。 */
 export type GateReport = Extract<ConversationReport, { type: 'acquire' | 'release' | 'cancel' }>;
 
-/** 監督行程回這個閘的那兩種命令。 */
 export type GateCommand = Extract<ConversationCommand, { type: 'granted' | 'timed-out' }>;
 
 interface Waiter {
   readonly grant: () => void;
   readonly timeOut: (message: string) => void;
-  /** 控制通道斷了：沒有中止訊號的當場拒絕。回 `true` 是已經拒絕了。 */
-  readonly orphan: () => boolean;
+  readonly close: () => void;
 }
 
 const noop: ReleaseSlot = () => {};
 
-/** 控制通道斷了之後還在排、又沒有中止訊號的請求拋的那一句。 */
 const CLOSED_MESSAGE =
   '模型請求沒有送出：監督行程正在收這個對話行程，不再給模型請求名額（全機的並行上限由監督行程數）。';
 
@@ -66,9 +61,7 @@ export class SupervisorRequestGate implements ModelRequestGate {
     if (signal?.aborted === true) return Promise.reject(abortReason(signal));
     const send = this.#send;
     if (send === undefined || this.#limit === 0) return Promise.resolve(noop);
-    if (this.#closed && signal === undefined) {
-      return Promise.reject(new LocalCapacityError(CLOSED_MESSAGE));
-    }
+    if (this.#closed) return Promise.reject(new LocalCapacityError(CLOSED_MESSAGE));
     this.#next = (this.#next + 1) >>> 0;
     const request = this.#next;
     return new Promise<ReleaseSlot>((resolve, reject) => {
@@ -78,7 +71,7 @@ export class SupervisorRequestGate implements ModelRequestGate {
       };
       const onAbort = (): void => {
         leave();
-        if (!this.#closed) send({ type: 'cancel', request });
+        send({ type: 'cancel', request });
         reject(abortReason(signal));
       };
       this.#waiting.set(request, {
@@ -91,15 +84,13 @@ export class SupervisorRequestGate implements ModelRequestGate {
           this.#warn?.(`[模型請求] ${message}`);
           reject(new LocalCapacityError(message));
         },
-        orphan: () => {
-          if (signal !== undefined) return false;
+        close: () => {
           leave();
           reject(new LocalCapacityError(CLOSED_MESSAGE));
-          return true;
         },
       });
       signal?.addEventListener('abort', onAbort, { once: true });
-      if (!this.#closed) send({ type: 'acquire', request });
+      send({ type: 'acquire', request });
     });
   }
 
@@ -119,7 +110,7 @@ export class SupervisorRequestGate implements ModelRequestGate {
   /** 控制通道斷了（stdin EOF 或框壞了）。見檔頭。 */
   close(): void {
     this.#closed = true;
-    for (const waiter of [...this.#waiting.values()]) waiter.orphan();
+    for (const waiter of [...this.#waiting.values()]) waiter.close();
   }
 
   #slot(send: (report: GateReport) => void, request: number): ReleaseSlot {
@@ -130,9 +121,4 @@ export class SupervisorRequestGate implements ModelRequestGate {
       send({ type: 'release', request });
     };
   }
-}
-
-/** 訊號的原因；沒有原因（理論上不會）就拋標準的 AbortError。同 `request-gate.ts`。 */
-function abortReason(signal: AbortSignal | undefined): unknown {
-  return signal?.reason ?? new DOMException('This operation was aborted', 'AbortError');
 }

@@ -1225,8 +1225,7 @@ async function startServer(
   liveLaunch?.assertKeyLocated(liveModel.apiKeyEnv);
   const keySource = liveLaunch?.keySourceOf(liveModel.apiKeyEnv);
   if (keySource !== undefined) log(keySource);
-  // 全機的模型請求並行閘：起動期建一份，每條 thread 的組裝共用；沒設 `maxConcurrentRequests` 就沒有。
-  // per-thread 的對話行程用監督行程那一份（上限照監督行程給的）。排隊逾時的那一行走獨立的 `warn`，不借別處的。
+  // 全機的模型請求並行閘：起動期建一份，每條 thread 的組裝共用。single 沒設 `maxConcurrentRequests` 就沒有；per-thread 用監督行程那一份。
   const requestGate =
     options.conversation?.requestGate !== undefined
       ? options.conversation.requestGate(warn)

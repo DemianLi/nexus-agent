@@ -74,7 +74,7 @@ export interface ModelRequestGate {
 }
 
 /** 行程內的計數號誌，見檔頭。 */
-export class RequestGate {
+export class RequestGate implements ModelRequestGate {
   readonly #maxConcurrent: number;
   readonly #maxWaitMs: number;
   readonly #warn: ((line: string) => void) | undefined;
@@ -198,7 +198,7 @@ export function localCapacityMessage(
 }
 
 /** 訊號的原因；沒有原因（理論上不會）就拋標準的 AbortError。 */
-function abortReason(signal: AbortSignal | undefined): unknown {
+export function abortReason(signal: AbortSignal | undefined): unknown {
   return signal?.reason ?? new DOMException('This operation was aborted', 'AbortError');
 }
 

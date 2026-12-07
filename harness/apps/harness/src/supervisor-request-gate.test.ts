@@ -98,31 +98,23 @@ describe('SupervisorRequestGate', () => {
     expect(warnings).toEqual([`[模型請求] ${(error as Error).message}`]);
   });
 
-  it('控制通道斷了：沒有訊號的拒絕；有訊號的等中止；之後不再送 acquire、不在本地放行', async () => {
+  it('控制通道斷了：排著的（有沒有訊號都一樣）與之後新來的當場以 LOCAL_CAPACITY 拒絕；不再送框、不在本地放行', async () => {
     const { gate, sent } = attached();
     const controller = new AbortController();
     const withSignal = gate.acquire(controller.signal);
     const withoutSignal = gate.acquire();
     gate.close();
+    await expect(withSignal).rejects.toBeInstanceOf(LocalCapacityError);
     await expect(withoutSignal).rejects.toBeInstanceOf(LocalCapacityError);
     await expect(gate.acquire()).rejects.toBeInstanceOf(LocalCapacityError);
-
-    let settled = false;
-    void withSignal.then(
-      () => (settled = true),
-      () => (settled = true),
+    await expect(gate.acquire(new AbortController().signal)).rejects.toBeInstanceOf(
+      LocalCapacityError,
     );
-    const later = new AbortController();
-    const laterPending = gate.acquire(later.signal);
-    await settle();
-    expect(settled).toBe(false);
-    expect(sent.filter((report) => report.type === 'acquire')).toHaveLength(2);
-
-    const reason = new Error('shutdown');
-    controller.abort(reason);
-    later.abort(reason);
-    await expect(withSignal).rejects.toBe(reason);
-    await expect(laterPending).rejects.toBe(reason);
-    expect(sent.filter((report) => report.type === 'cancel')).toEqual([]);
+    controller.abort(new Error('shutdown'));
+    gate.onCommand({ type: 'granted', request: 1 });
+    expect(sent).toEqual([
+      { type: 'acquire', request: 1 },
+      { type: 'acquire', request: 2 },
+    ]);
   });
 });

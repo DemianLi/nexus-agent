@@ -501,7 +501,6 @@ impl Composition {
                 self.report(&ConversationReport::Approved { request });
             }
             ConversationCommand::Drain => say!("收到 drain：loop 不在這裡，不理"),
-            // 模型請求不在這裡送，不會送 `acquire`；監督行程照理不會回這兩種。
             ConversationCommand::Granted { .. } | ConversationCommand::TimedOut { .. } => {
                 say!("收到模型請求名額的回答：模型請求不在這裡送，不理")
             }

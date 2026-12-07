@@ -5015,7 +5015,6 @@ fn model_requests_count_across_conversations_and_a_killed_holder_hands_its_slots
     );
     assert!(raw_log(&a).contains(&"model-requests 2".to_string()));
     let b = h.up("b,acquire:1");
-    // 全機上限 2 已經被 a 拿滿：b 排著。
     assert!(
         stays_false(Duration::from_millis(500), || logged(&b, "granted 1")),
         "{:?}",
@@ -5039,7 +5038,6 @@ fn a_model_request_queued_past_the_wait_times_out() {
     let a = h.up("a,acquire:1");
     assert!(wait_until(|| logged(&a, "granted 1")));
     let b = h.up("b,acquire:7");
-    // 在跑 1、連自己排隊 1、上限 1。
     assert!(
         wait_until(|| logged(&b, "timed-out 7 1 1 1")),
         "{:?}",

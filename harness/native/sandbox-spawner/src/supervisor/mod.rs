@@ -453,6 +453,14 @@ fn start(args: args::Args) -> Result<Supervisor, String> {
             capacity
         }
     };
+    match &args.model_requests {
+        Some(m) => say!(
+            "模型請求並行上限：{}（全機，監督行程數；名額滿了排隊，等超過 {} 毫秒以 LOCAL_CAPACITY 失敗、不重試）",
+            m.limit,
+            m.wait.as_millis()
+        ),
+        None => say!("模型請求並行上限：不限"),
+    }
     let mut supervisor = Supervisor::assemble(args, audit, sigfd, capacity);
     supervisor.fill_warm();
     supervisor.start_host();
@@ -2746,7 +2754,6 @@ impl Supervisor {
             }
             return;
         }
-        // 它拿著的模型請求名額收回、交給隊首；排的離開隊伍。葉子與組合行程都可能持有（D278），所以在分支之前。
         self.reclaim_model_requests(pid);
         if let Some(index) = self.compositions.iter().position(|p| p.proc.pid == pid) {
             self.on_composition_exit(index, exit);
@@ -5240,23 +5247,28 @@ mod tests {
             A,
             ConversationReport::Acquire { request: 1 },
         );
+        assert_eq!(commands_to(&mut supervisor, A), granted(1));
         report_from(
             &mut supervisor,
             A,
             ConversationReport::Acquire { request: 2 },
         );
-        commands_to(&mut supervisor, A);
+        assert_eq!(commands_to(&mut supervisor, A), Vec::new());
         report_from(
             &mut supervisor,
             B,
             ConversationReport::Acquire { request: 7 },
         );
         assert_eq!(commands_to(&mut supervisor, B), Vec::new());
+        assert!(supervisor
+            .conversations
+            .iter()
+            .all(|c| c.proc.stop.is_none()));
         supervisor.on_exit(A, KILLED);
         assert_eq!(commands_to(&mut supervisor, B), granted(7));
     }
 
-    /// 組合行程也可能持有名額（D278）：它送的 `acquire` 照給，它死了照收回。
+    /// 組合行程也可能持有名額（#1827 D278）：它送的 `acquire` 照給，它死了照收回。
     #[test]
     fn a_composition_holds_and_gives_back_slots_too() {
         let (mut supervisor, _, _) = with_a_pair("gate-composition", PairState::Bound);
@@ -5330,7 +5342,6 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(supervisor.next_deadline(), Some(supervisor.rss_poll_at));
-        // 逾時之後才到的 `cancel`：不認得，不理；A 照樣拿著。
         report_from(
             &mut supervisor,
             B,
