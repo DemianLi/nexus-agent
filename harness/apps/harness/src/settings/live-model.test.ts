@@ -36,9 +36,9 @@ import {
 } from '../live-model.js';
 import {
   acceptsImages,
+  effortBody,
   findModelEntry,
   singleDigitModelIds,
-  thinkingOffBody,
 } from '../model-catalog.js';
 import type { ModelEntry } from '../model-catalog.js';
 import { loadDefaultPlugins } from '../plugin-config.js';
@@ -226,7 +226,7 @@ describe('live-model 的 schema', () => {
       tokenizer: { digits: 'single' },
       compat: { chatTemplateKwargs: { enable_thinking: { $var: 'thinking.enabled' } } },
     });
-    expect(thinkingOffBody(entry!)).toEqual({ chat_template_kwargs: { enable_thinking: false } });
+    expect(effortBody(entry!, 'off')).toEqual({ chat_template_kwargs: { enable_thinking: false } });
   });
 
   it.each([
@@ -415,13 +415,13 @@ describe('型錄的查詢（#729）', () => {
     const compat = {
       chatTemplateKwargs: { enable_thinking: { $var: 'thinking.enabled' as const } },
     };
-    expect(thinkingOffBody({ ...base, reasoningEfforts: { off: null }, compat })).toEqual({
+    expect(effortBody({ ...base, reasoningEfforts: { off: null }, compat }, 'off')).toEqual({
       chat_template_kwargs: { enable_thinking: false },
     });
-    expect(thinkingOffBody({ ...base, reasoningEfforts: false, compat })).toEqual({});
-    expect(thinkingOffBody({ ...base, reasoningEfforts: { high: 'high' }, compat })).toEqual({});
-    expect(thinkingOffBody({ ...base, compat })).toEqual({});
-    expect(thinkingOffBody({ ...base, reasoningEfforts: { off: null } })).toEqual({});
+    expect(effortBody({ ...base, reasoningEfforts: false, compat }, 'off')).toEqual({});
+    expect(effortBody({ ...base, reasoningEfforts: { high: 'high' }, compat }, 'off')).toEqual({});
+    expect(effortBody({ ...base, compat }, 'off')).toEqual({});
+    expect(effortBody({ ...base, reasoningEfforts: { off: null } }, 'off')).toEqual({});
   });
 });
 

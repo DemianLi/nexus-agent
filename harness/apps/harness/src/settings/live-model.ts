@@ -127,15 +127,15 @@
  *   交出 `assertKeyLocated(name)`，由 serve／CLI 讀完這一列之後用 `apiKeyEnv` 呼叫（「設定要的那把」找不到、舊位置的檔又在，才擋）；
  *   `eval` 不讀這一列，傳預設名字。只有一條路由，所以一列一把金鑰。
  *
- * ## 偏離四：標題要關推理，由 `createLiveModel` 依用途帶型錄條目的寫法
+ * ## 偏離四：標題的推理等級依用途決定，送法照型錄條目的寫法
  *
  * - **「怎麼關推理」放在型錄條目**（`off` 那一級加 `compat.chatTemplateKwargs`）：
  *   寫法跟模型 id 一起換，所以住在同一筆。
- * - **「標題要關推理」依用途在程式裡決定**：僅限條目宣告了 `off` 的，沒宣告的什麼都不加（見
- *   `model-catalog.ts` 的 `off` 那一級）。標題程式只表明用途，由 `createLiveModel` 決定帶什麼（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）。
+ * - **「標題要關推理」依用途在程式裡決定**：僅限條目宣告了 `off` 的；沒宣告的送 `thread-title-llm` 設的等級或條目的 `defaultEffort`
+ *   （`model-catalog.ts` 的 `titleEffort`）。標題程式只表明用途；等級由組裝端照 `titleEffort` 算出交給 `createLiveModel`（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）。
  *
- * **主請求的送法**：非 `off` 的等級，主請求不送 `chat_template_kwargs`（不送 `thinking.enabled: true`）。沒有量過送與不送是否等價——這台機器沒有 key，量不了——所以維持不送，見
- * `model-catalog.ts` 檔頭。量測與寫法在 `live-model.ts` 的 `DEFAULT_LIVE_MODEL_ENTRY`。
+ * **主請求的送法**：條目沒寫 `defaultEffort`、也沒有選等級時，主請求不送 `chat_template_kwargs`（不送 `thinking.enabled: true`）。
+ * 送與不送不等價（見 `model-catalog.ts` 檔頭），所以要不要送由型錄逐顆決定，出廠那一筆不寫。量測與寫法在 `live-model.ts` 的 `DEFAULT_LIVE_MODEL_ENTRY`。
  *
  * ## 偏離五：串流中段的失敗整次重打（[#520](https://github.com/DemianLi/nexus-agent/issues/520)）
  *

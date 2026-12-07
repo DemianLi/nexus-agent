@@ -49,7 +49,8 @@
     "workspace/changes",
     "host-tools/declared",
     "session/title",
-    "session/title-llm-request"
+    "session/title-llm-request",
+    "session/title-llm-response"
   ],
   "turnClosers": [
     "turn/end",

@@ -48,15 +48,12 @@ describe('subagentDefinitionValidator', () => {
     expect(() => validate(definition({ model: { invoke: () => 0 } as never }))).not.toThrow();
   });
 
-  it('reasoningEffort 配 model：要是那顆宣告過的、今天實作的（off／default）', () => {
+  it('reasoningEffort 配 model：要是那顆宣告過的', () => {
     expect(() => validate(definition({ model: 'cheap', reasoningEffort: 'off' }))).not.toThrow();
     expect(() =>
       validate(definition({ model: 'strong', reasoningEffort: 'default' })),
     ).not.toThrow();
-    // strong 宣告了 low，但今天還不支援。
-    expect(() => validate(definition({ model: 'strong', reasoningEffort: 'low' }))).toThrow(
-      /"low".*還不支援.*off.*default/,
-    );
+    expect(() => validate(definition({ model: 'strong', reasoningEffort: 'low' }))).not.toThrow();
     // plain 沒宣告任何等級。
     expect(() => validate(definition({ model: 'plain', reasoningEffort: 'off' }))).toThrow(
       /"plain".*沒有推理等級 "off"/,
