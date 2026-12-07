@@ -193,28 +193,32 @@ ${SERVE}`;
     await client.close();
   }, 20_000);
 
-  it('握手之後列工具或指引上限失敗：日誌帶著遮過的尾段，拋出的錯誤不帶', { timeout: 20_000 }, async () => {
-    const logged: string[] = [];
-    const attempts = attemptsOn(
-      stdioConfig(`echo "booting $FAKE_SECRET" >&2\n${SERVE}`, {
-        env: { FIXTURE_INSTRUCTIONS: 'x'.repeat(200) },
-        maxInstructionBytes: 40,
-      }),
-      false,
-      new Map(),
-      undefined,
-      (line) => logged.push(line),
-    );
-    const thrown = await attempts.first().catch((error: unknown) => error as Error);
-    await attempts.close();
-    expect(thrown).toBeInstanceOf(Error);
-    expect((thrown as Error).message).toContain('maxInstructionBytes');
-    expect((thrown as Error).message).not.toContain('booting');
-    const line = logged.find((entry) => entry.includes('maxInstructionBytes'));
-    expect(line, JSON.stringify(logged)).toBeDefined();
-    expect(line).toContain('stderr 尾段（遮過）："booting ***"');
-    expect(line).not.toContain(SECRET);
-  });
+  it(
+    '握手之後列工具或指引上限失敗：日誌帶著遮過的尾段，拋出的錯誤不帶',
+    { timeout: 20_000 },
+    async () => {
+      const logged: string[] = [];
+      const attempts = attemptsOn(
+        stdioConfig(`echo "booting $FAKE_SECRET" >&2\n${SERVE}`, {
+          env: { FIXTURE_INSTRUCTIONS: 'x'.repeat(200) },
+          maxInstructionBytes: 40,
+        }),
+        false,
+        new Map(),
+        undefined,
+        (line) => logged.push(line),
+      );
+      const thrown = await attempts.first().catch((error: unknown) => error as Error);
+      await attempts.close();
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).toContain('maxInstructionBytes');
+      expect((thrown as Error).message).not.toContain('booting');
+      const line = logged.find((entry) => entry.includes('maxInstructionBytes'));
+      expect(line, JSON.stringify(logged)).toBeDefined();
+      expect(line).toContain('stderr 尾段（遮過）："booting ***"');
+      expect(line).not.toContain(SECRET);
+    },
+  );
 
   it('這邊收掉的連線不記「連線斷了」', { timeout: 20_000 }, async () => {
     const logged: string[] = [];
