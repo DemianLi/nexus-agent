@@ -73,11 +73,13 @@ let dir: string;
 let disk: Map<string, StoredThreadAccess>;
 let built: string[];
 let deleted: { threadId: string; deletedBy: WirePrincipal }[];
+let unreadable: Set<string>;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'nexus-account-owner-'));
   built = [];
   deleted = [];
+  unreadable = new Set();
   disk = new Map<string, StoredThreadAccess>([
     ['ta', { profile: 'full', owner: OWNED_BY_A }],
     ['tb', { profile: 'full', owner: OWNED_BY_B }],
@@ -111,7 +113,10 @@ async function rig(): Promise<{
       if (onDisk === undefined) disk.set(threadId, { profile: kept, ...(owner && { owner }) });
       return scriptedThreadAgent({ profile: kept, owner, replies: 3 });
     },
-    storedAccess: async (threadId) => disk.get(threadId),
+    storedAccess: async (threadId) => {
+      if (unreadable.has(threadId)) throw new Error(`header 壞了：${threadId}`);
+      return disk.get(threadId);
+    },
     storedThreadKnown: async (threadId) => disk.has(threadId),
     threadOrganization: org,
     listThreads: async () => ({
@@ -290,6 +295,27 @@ describe('每一條指名 thread 的路由：帳號只碰得到自己的', () =>
       expect(await refused(await call('a', 'ta'))).toBe(false);
       expect(await refused(await call('admin', 'legacy'))).toBe(false);
       expect(await refused(await call('admin', 'tadmin'))).toBe(false);
+    });
+  }
+});
+
+describe('header 讀不出來的 thread：閘門照拒，誰都動不了它', () => {
+  for (const route of ROUTES) {
+    it(`${route.name}：開發者管理員與一般帳號都被擋，沒建 agent、沒刪、沒改`, async () => {
+      const { handler, org } = await rig();
+      unreadable.add('bad');
+      for (const who of ['admin', 'a']) {
+        const response = await send(handler, who, route.path('bad'), route.init);
+        const text = await response.clone().text();
+        expect(text).not.toContain('"type":"success"');
+        expect(
+          response.status === 200 ? (await refused(response)) || text.includes('"error"') : true,
+        ).toBe(true);
+      }
+      expect(built).toEqual([]);
+      expect(deleted).toEqual([]);
+      expect(org.pinnedThreadIds).not.toContain('bad');
+      expect(org.archivedThreadIds).not.toContain('bad');
     });
   }
 });
