@@ -421,10 +421,7 @@ describe('接上一台真的 MCP server', () => {
   });
 });
 
-/**
- * 一台連不上的 server：一個立刻結束、什麼都不印的子行程，連得上 stdio、握不成手。用它而不是一個不存在的檔案，是為了讓
- * 測試通過時 CI 的輸出是乾淨的——子行程的 stderr 預設 inherit。
- */
+/** 一台連不上的 server：一個立刻結束、什麼都不印的子行程，連得上 stdio、握不成手。 */
 function missingServer(extra: { failOnStartupError?: boolean } = {}) {
   return mcpEntry({
     serverName: 'missing',

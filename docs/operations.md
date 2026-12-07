@@ -159,8 +159,8 @@ connection:
 - 系統目錄若包住 `$HOME` 或 serve 的 home，那一項不給，server 可能起不來。
 - 路徑先 realpath 再判斷。包住 `$HOME` 或 serve 的 home 的路徑、落在 serve 的 home 底下的路徑、不存在的路徑都拒絕，這條 server 不連線。
 - 不看會話模式，`danger-full-access` 也照套。
-- 不是 Linux 或找不到 spawner 時這條 server **不連線**，日誌講一句，不退回直接起；寫了 `failOnStartupError: true` 就讓這一列失敗。沒有 Landlock 時 spawner 以 125 結束，同樣是連線失敗，原因在 serve 的 stderr。
-- 核心的 Landlock ABI 不到 6 時照跑，強度跟著降低（例如沒有訊號 scope），spawner 往 stderr 講一句。
+- 不是 Linux 或找不到 spawner 時這條 server **不連線**，日誌講一句，不退回直接起；寫了 `failOnStartupError: true` 就讓這一列失敗。沒有 Landlock 時 spawner 以 125 結束，同樣是連線失敗，原因在伺服器日誌那筆連線錯誤帶的 stderr 尾段（〈MCP 伺服器的 stderr〉）。
+- 核心的 Landlock ABI 不到 6 時照跑，強度跟著降低（例如沒有訊號 scope），spawner 往 server 的 stderr 講一句；這一句只在 server 連不上或掛掉、而且還在尾段（最後 20 行、4 KiB）裡時才進伺服器日誌。
 - 重連時讀根寫根若被換成連結，spawner 拒絕，這條 server 連不回來。`command` 本身是連結時改了指向不會被拒，仍受讀根限制。下次組裝會重新檢查。
 - 給了 `--workspace` 時，`--patch` 檔落在工作區裡就起不來（`serve`、CLI、`plugin` 都是）。這道檢查只比 `--workspace`，不看 serve 新 thread 的私有根：覆寫檔放進 `<home>/thread-roots` 起得來，而模型改得到它，這個宣告就擋不住，不要放。
 
@@ -2738,6 +2738,12 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   - HTTP：連線不會自己通報掉線，認帶 session id 的請求回 404（[#3606](https://github.com/DemianLi/nexus-agent/issues/3606)）——舊協定的伺服器重啟、忘掉 session 之後就是這樣。
     撞到的那一次呼叫失敗（錯誤帶伺服器回的內容），空窗裡的呼叫回 `server is disconnected`，新的 session 連上之後成功。要有呼叫打到才發現。
     伺服器連不上（`fetch failed`）、回其他狀態碼、沒帶 session id 的 404（新協定、不發 session id 的伺服器）都只是那一次失敗，不重連。
+- **MCP 伺服器的 stderr**（[#3802](https://github.com/DemianLi/nexus-agent/issues/3802)）：stdio server 印到 stderr 的字不直接進日誌，只留最後 20 行、最多 4 KiB（取先到的），
+  連不上時另記一筆錯誤，連線錯誤的原文後面接尾段（`…；stderr 尾段（遮過）："…"`），連上之後自己斷掉時另記一筆 `stdio server "<名字>" 的連線斷了；stderr 尾段（遮過）：…`。
+  正常收掉的連線不記，沒出事時印的字也不記，server 什麼都沒印時也不另記（連線錯誤本身照舊記）。尾段寫成一行，換行與控制字元跳脫。只進伺服器日誌，不進回給連線端或模型的錯誤。
+  `single` 的 `serve` 寫在伺服器日誌的 `mcp` logger 下、error 級（標準輸出），CLI 寫在這一列的 logger 名下、warn 級（標準錯誤），`per-thread` 寫在宿主的日誌（前綴 `nexus-host: mcp 錯誤`）。
+  **遮蔽只保證兩處**：子行程環境變數的每個值（含清洗過的父環境）與起行程的每個參數，長度至少 8 個字元的換成 `***`。server 自己從設定檔、檔案或別處讀進來的秘密遮不到，
+  它把那些印到 stderr 就會進日誌；這類 server 要自己別印秘密。`PATH`、`HOME` 這類值也會被換掉，日誌裡看到 `***` 開頭的路徑是這個原因。
 - **空檔與只有註解的檔會讓啟動失敗。** 要停用某一層請寫 `[]`——「我把它清空了」與「我把它
   寫壞了」在磁碟上長得一樣，所以不猜。
 - **patch 檔只有你自己動得了才會被接受。** 檔案本身與它每一層上層目錄都不能讓群組或其他人
