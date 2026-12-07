@@ -330,10 +330,12 @@ RELATED_TEST_RE = re.compile(r'^(apps/harness|packages/[^/]+)/src/.*\.test\.tsx?
 def tsconfig_paths(root: Path, tsconfig: str) -> list[tuple[str, str]]:
     path = root / tsconfig
     if not path.is_file():
-        return []
+        raise SystemExit(f'plan_ci: 讀不到 {tsconfig}，裸名 import 的別名表會變空、輕的模式會少選測試；檔案搬了就改 importers_by_target()')
     text = re.sub(r'(?m)^\s*//.*$', '', path.read_text(encoding='utf-8'))
     text = re.sub(r',(\s*[}\]])', r'\1', text)
     paths = json.loads(text).get('compilerOptions', {}).get('paths', {})
+    if not paths:
+        raise SystemExit(f'plan_ci: {tsconfig} 沒有 compilerOptions.paths，裸名 import 的別名表會變空、輕的模式會少選測試')
     base = path.parent
     return [(alias, os.path.relpath(base / targets[0], root).replace(os.sep, '/')) for alias, targets in paths.items()]
 

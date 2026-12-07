@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
+import { THREAD_NOT_OWNED } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccessRecord, StreamRecord } from './embed/audit.js';
@@ -20,7 +21,12 @@ import {
   PRINCIPAL_HEADER,
 } from './forwarded-principal.js';
 import { FrontForwarder } from './front-forward.js';
-import { createFrontWireHandler, flushLiveThreadsOverSocket } from './front-wire.js';
+import { loopbackRequest } from './fixtures.js';
+import {
+  createFrontWireHandler,
+  flushLiveThreadsOverSocket,
+  threadAccessOverSocket,
+} from './front-wire.js';
 import { SupervisorClient } from './supervisor-client.js';
 import {
   decodeFrontRequest,
@@ -40,9 +46,11 @@ const HELLO = frame(
     token: '00112233445566778899aabbccddeeff',
   }),
 );
+import { ThreadOrganization } from './thread-organization.js';
+import { createWireHandler } from './wire-handler.js';
 import type { IdleSweepingWireHandler } from './wire-handler.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
-import type { EmbedPrincipal } from './wire-principal.js';
+import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 
 const ALICE: EmbedPrincipal = {
   kind: 'embed',
@@ -685,32 +693,32 @@ describe('createFrontWireHandler 的嵌入下行收尾', () => {
   });
 });
 
-describe('搜尋前請活著的對話行程排空（#2689）', () => {
-  /** 監督行程那一端：先講 `hello`，再對每一條送一顆 `up`（同前台重起時補講）。前台送出的框除了 `hello` 都記在 `requests`。 */
-  function supervisorWithLive(live: readonly (readonly [string, string])[]) {
-    const input = new PassThrough();
-    const output = new PassThrough();
-    const requests: string[] = [];
-    let pending = Buffer.alloc(0);
-    output.on('data', (chunk: Buffer) => {
-      const taken = takeFrames(Buffer.concat([pending, chunk]));
-      pending = Buffer.from(taken.rest);
-      for (const payload of taken.frames) {
-        const request = decodeFrontRequest(payload);
-        if (request.type !== 'hello') requests.push(request.type);
-      }
-    });
-    const client = new SupervisorClient({ input, output });
-    input.write(HELLO);
-    for (const [threadId, socket] of live) {
-      input.write(frame(encodeFrontEvent({ type: 'up', threadId, socket })));
+/** 監督行程那一端：先講 `hello`，再對每一條送一顆 `up`（同前台重起時補講）。前台送出的框除了 `hello` 都記在 `requests`。 */
+function supervisorWithLive(live: readonly (readonly [string, string])[]) {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const requests: string[] = [];
+  let pending = Buffer.alloc(0);
+  output.on('data', (chunk: Buffer) => {
+    const taken = takeFrames(Buffer.concat([pending, chunk]));
+    pending = Buffer.from(taken.rest);
+    for (const payload of taken.frames) {
+      const request = decodeFrontRequest(payload);
+      if (request.type !== 'hello') requests.push(request.type);
     }
-    cleanups.push(() => {
-      input.end();
-    });
-    return { client, requests };
+  });
+  const client = new SupervisorClient({ input, output });
+  input.write(HELLO);
+  for (const [threadId, socket] of live) {
+    input.write(frame(encodeFrontEvent({ type: 'up', threadId, socket })));
   }
+  cleanups.push(() => {
+    input.end();
+  });
+  return { client, requests };
+}
 
+describe('搜尋前請活著的對話行程排空（#2689）', () => {
   async function liveTable(client: SupervisorClient, count: number): Promise<void> {
     await vi.waitFor(() => expect(client.liveThreads()).toHaveLength(count));
   }
@@ -1024,5 +1032,113 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
     const adopt = bodies.find((entry) => entry.includes('fork-adopt'));
     expect(adopt).toContain('"accountId":"acc-b"');
     expect(ensured).toEqual(['tb', 'child-1']);
+  });
+
+  it('header 還沒落盤的 thread：前台的釘選、封存照對話行程記的擁有者擋，擁有者自己照樣釘得了（#3790）', async () => {
+    const ALICE_ACCOUNT: AccountPrincipal = {
+      kind: 'account',
+      accountId: 'acc-a',
+      role: 'user',
+      loginId: 'l-a',
+    };
+    const ADMIN: AccountPrincipal = {
+      kind: 'account',
+      accountId: 'acc-admin',
+      role: 'developer-admin',
+      loginId: 'l-admin',
+    };
+    const upstream = await conversation((request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        request.url === '/internal/threads/fresh/access'
+          ? JSON.stringify({
+              access: { profile: 'full', owner: { kind: 'account', userId: 'acc-a' } },
+            })
+          : JSON.stringify({ activity: [] }),
+      );
+    });
+    const { client } = supervisorWithLive([['fresh', upstream.socket]]);
+    await vi.waitFor(() => expect(client.socketOf('fresh')).toBe(upstream.socket));
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    const dir = await mkdtemp(join(tmpdir(), 'front-org-'));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    const org = await ThreadOrganization.open(dir);
+    let who: WirePrincipal = BOB;
+    const auth = { authenticate: () => who };
+    const headerLandsBetweenGateAndKnown = {
+      storedAccess: async () => undefined,
+      storedThreadKnown: async () => true,
+    };
+    const local = createWireHandler({
+      auth,
+      createAgent: async () => {
+        throw new Error('前台不建 agent');
+      },
+      ...headerLandsBetweenGateAndKnown,
+      threadOrganization: org,
+      threadAccessElsewhere: threadAccessOverSocket(client, forwarder),
+    });
+    const handler = createFrontWireHandler({ local, supervisor: client, forwarder, auth });
+    cleanups.push(() => handler.close());
+    const run = async (method: string) =>
+      (
+        await handler.handle(
+          loopbackRequest(`http://nexus.test/threads/fresh/commands/${method}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: 1, method, params: {} }),
+          }),
+        )
+      ).json();
+
+    for (const principal of [BOB, ADMIN]) {
+      who = principal;
+      expect(await run('thread.pin')).toMatchObject({ type: 'error', error: THREAD_NOT_OWNED });
+      expect(await run('thread.archive')).toMatchObject({
+        type: 'error',
+        error: THREAD_NOT_OWNED,
+      });
+    }
+    expect(org.pinnedThreadIds).toEqual([]);
+    expect(org.archivedThreadIds).toEqual([]);
+    who = ALICE_ACCOUNT;
+    expect(await run('thread.pin')).toMatchObject({ type: 'success' });
+    expect(org.pinnedThreadIds).toEqual(['fresh']);
+  });
+
+  it('threadAccessOverSocket：照對話行程回的解；null 與沒有行程回 undefined，認不得的拋', async () => {
+    const answers: Record<string, string> = {
+      '/internal/threads/mine/access': JSON.stringify({
+        access: { profile: 'full', owner: { kind: 'account', userId: 'acc-a' } },
+      }),
+      '/internal/threads/blank/access': JSON.stringify({ access: null }),
+      '/internal/threads/odd/access': JSON.stringify({ access: { profile: 'full', owner: 3 } }),
+    };
+    const upstream = await conversation((request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(answers[request.url ?? ''] ?? '{}');
+    });
+    const { client } = supervisorWithLive([
+      ['mine', upstream.socket],
+      ['blank', upstream.socket],
+      ['odd', upstream.socket],
+    ]);
+    await vi.waitFor(() => expect(client.liveThreads()).toHaveLength(3));
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    const access = threadAccessOverSocket(client, forwarder);
+    expect(await access('mine')).toEqual({
+      profile: 'full',
+      owner: { kind: 'account', userId: 'acc-a' },
+    });
+    expect(await access('blank')).toBeUndefined();
+    expect(await access('nobody')).toBeUndefined();
+    await expect(access('odd')).rejects.toThrow('access 認不得');
+    expect(upstream.seen.map((request) => [request.method, request.url])).toEqual([
+      ['GET', '/internal/threads/mine/access'],
+      ['GET', '/internal/threads/blank/access'],
+      ['GET', '/internal/threads/odd/access'],
+    ]);
   });
 });

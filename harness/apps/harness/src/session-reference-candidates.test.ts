@@ -23,6 +23,7 @@ import {
   sessionPathsIn,
 } from './jsonl-session-store.js';
 import { sessionOf } from './session-files.fixture.js';
+import { referenceVisibleTo } from './embed/thread-owner.js';
 import { SessionReferenceCandidates } from './session-reference-candidates.js';
 import { projectSessionConversation } from './session-reference.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -71,6 +72,7 @@ async function put(
     readonly createdAt?: number;
     readonly parentSession?: string;
     readonly isSeeded?: true;
+    readonly owner?: string;
     readonly events?: readonly Draft[];
     readonly tail?: string;
   } = {},
@@ -83,6 +85,7 @@ async function put(
     ...(options.cwd === null ? {} : { cwd: options.cwd ?? projectCwd }),
     ...(options.parentSession === undefined ? {} : { parentSession: options.parentSession }),
     ...(options.isSeeded === undefined ? {} : { isSeeded: options.isSeeded }),
+    ...(options.owner === undefined ? {} : { owner: { userId: options.owner } }),
   });
   // 一筆都沒寫的會話在檔案系統上沒有足跡、後端不列，所以空的給一筆與標題無關的事件墊底。
   const events = options.events?.length
@@ -442,6 +445,35 @@ describe('標題快取', () => {
     await rm(sessionPathsIn(directory, 'gone').tombstone);
     await rm(sessionPathsIn(directory, 'gone').sessionDirectory, { recursive: true });
     expect(await s.list('me', '')).toEqual([]);
+  });
+});
+
+describe('read 照引用的身分擋（#3790）', () => {
+  const BOB = referenceVisibleTo({ kind: 'account', userId: 'acc-b' });
+  const notFound = { name: 'SessionNotFoundError' };
+
+  beforeEach(async () => {
+    await put(CWD, 'alice', { owner: 'acc-a', events: [said('alice 的話', 2_000), ended(2_100)] });
+    await put(CWD, 'bob', { owner: 'acc-b', events: [said('bob 的話', 2_000), ended(2_100)] });
+    await put(CWD, 'alice/bg-1', { parentSession: 'alice' });
+    await put(CWD, 'bob/bg-1', { parentSession: 'bob' });
+    await put(CWD, 'orphan/bg-1', { parentSession: 'orphan' });
+  });
+
+  it('冷讀：別的帳號的會話與它的子代理當找不到；自己的與自己的子代理讀得到', async () => {
+    const s = service();
+    await expect(s.read('alice', undefined, BOB)).rejects.toMatchObject(notFound);
+    await expect(s.read('alice/bg-1', undefined, BOB)).rejects.toMatchObject(notFound);
+    await expect(s.read('orphan/bg-1', undefined, BOB)).rejects.toMatchObject(notFound);
+    expect((await s.read('bob', undefined, BOB)).events).toHaveLength(2);
+    expect((await s.read('bob/bg-1', undefined, BOB)).header.id).toBe('bob/bg-1');
+  });
+
+  it('活著讀記憶體：別的帳號的同樣當找不到，記憶體裡的事件不交出去', async () => {
+    const live = [said('記憶體裡的', 2_000)].map((draft, seq) => ({ ...draft, seq })) as never[];
+    const s = service({ liveEvents: () => live });
+    await expect(s.read('alice', undefined, BOB)).rejects.toMatchObject(notFound);
+    expect((await s.read('bob', undefined, BOB)).events).toEqual(live);
   });
 });
 
