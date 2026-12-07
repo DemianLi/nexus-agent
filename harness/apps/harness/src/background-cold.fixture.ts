@@ -113,6 +113,8 @@ export interface Booted {
   readonly pump: ThreadPump;
   readonly detach: ReturnType<Awaited<ReturnType<typeof createNexusAgent>>['attachSession']>;
   readonly statuses: (readonly BackgroundSubagentStatus[])[];
+  /** host 經 `warn` 寫的伺服器日誌，照順序。 */
+  readonly warnings: string[];
   readonly models: Record<'worker-a' | 'worker-b', ScriptedChatModel>;
   readonly shutdown: () => Promise<void>;
 }
@@ -157,7 +159,11 @@ export async function boot(options: {
   const resumed = options.resume ? await resumeClosingInterruptedTurn(store, ROOT) : undefined;
   const pump = new ThreadPump(built.agent, ROOT, undefined, resumed?.events);
   const statuses: (readonly BackgroundSubagentStatus[])[] = [];
-  const detach = built.attachSession(pump.sessions, { onStatus: (items) => statuses.push(items) });
+  const warnings: string[] = [];
+  const detach = built.attachSession(pump.sessions, {
+    onStatus: (items) => statuses.push(items),
+    warn: (message) => warnings.push(message),
+  });
   const persistence = attachSessionPersistence(pump.sessions, store, {
     ...(resumed !== undefined && {
       resumedRoot: { stored: resumed.stored, storedCount: SessionLogOffset(resumed.events.length) },
@@ -168,6 +174,7 @@ export async function boot(options: {
     pump,
     detach,
     statuses,
+    warnings,
     models,
     shutdown: async () => {
       await persistence.dispose();

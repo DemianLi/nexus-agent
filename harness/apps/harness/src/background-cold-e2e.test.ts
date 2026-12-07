@@ -210,7 +210,7 @@ describe('重啟之後送話叫醒背景子代理', () => {
  * 子代理的歷史從日誌推（`log`）：背景子代理冷復活之後的那一輪。
  *
  * 推得回的日誌：跟 `state` 下一樣叫得醒、看得到重啟之前的對話。推不回的日誌：`state` 以空對話繼續（對照），
- * `log` 下那一輪失敗、模型沒被叫、錯誤訊息講「這個子代理」與出路，與 root 一樣不退回 state。
+ * `log` 下那一輪失敗、模型沒被叫、錯誤訊息講「這個子代理」與出路，與 root 一樣不退回 state。接回時的 `warn` 照來源講那條路會發生的事。
  */
 describe('背景子代理冷復活：history-source=log', () => {
   /** 把子日誌上的 `assistant/message` 改成不進模型的型別：模型「跑過」卻沒有回覆，推不回（`reply-missing`）。 */
@@ -294,12 +294,23 @@ describe('背景子代理冷復活：history-source=log', () => {
               { type: 'human', content: '重啟後的話' },
             ]);
             expect(events.some((event) => event.type === 'turn/failed')).toBe(false);
+            expect(second.warnings).toContainEqual(
+              expect.stringContaining(
+                `${a.runId} 的對話無法從日誌推回（reply-missing），它從空的對話開始`,
+              ),
+            );
+            expect(second.warnings.some((line) => line.includes('下一輪會失敗'))).toBe(false);
           } else {
             expect(second.models['worker-a'].prompts).toEqual([]);
             const failed = events.find((event) => event.type === 'turn/failed');
             expect(JSON.stringify(failed?.data)).toContain('這個子代理的日誌推不回它的模型歷史');
             expect(JSON.stringify(failed?.data)).toContain('另派一個新的子代理');
             expect(JSON.stringify(failed?.data)).not.toContain('source: state');
+            expect(second.warnings).toContainEqual(
+              expect.stringContaining(
+                `${a.runId} 的對話無法從日誌推回（reply-missing）。它的下一輪會失敗`,
+              ),
+            );
           }
         } finally {
           await second.shutdown().catch(() => undefined);

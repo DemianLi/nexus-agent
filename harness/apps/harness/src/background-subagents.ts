@@ -72,6 +72,7 @@ import {
   turnReachedMaxTokens,
 } from '@nexus/core';
 import type {
+  HistorySource,
   LoopAgent,
   SessionEvent,
   SessionEventMap,
@@ -372,6 +373,11 @@ export interface BackgroundSubagentHostOptions {
    * 才接回來。**沒給**＝不認得重啟之前的子代理（cli 的 REPL、沒落盤的 server）。
    */
   readonly cold?: ColdChildStore;
+  /**
+   * 這次組裝的模型歷史來源，只用來寫冷接回時對話推不回的那一聲 `warn`。省略當 `log`。子代理只有 `log` 從自己的日誌推，
+   * 推不回時下一輪會失敗；`state` 與 `shadow`（影子比對只在 root）下子代理從空的對話開始。
+   */
+  readonly historySource?: HistorySource;
 }
 
 /** {@link BackgroundSubagentError} 的分類：wire 層照它回不同的錯誤碼，不靠比對訊息。 */
@@ -545,6 +551,7 @@ export class BackgroundSubagentHost {
   readonly #onTurnFailed: ((failure: BackgroundTurnFailure) => void) | undefined;
   readonly #turnClock: TurnClock | undefined;
   readonly #cold: ColdChildStore | undefined;
+  readonly #historySource: HistorySource;
   /**
    * 重啟之前派出的 continuable 子代理：編號 → 唯讀冷讀的結果。叫醒（{@link BackgroundSubagentHost.resume}）之後從這裡搬進
    * `#known`。只有 `resumable` 的列進 {@link BackgroundSubagentHost.statuses}；叫不醒的只在 {@link BackgroundSubagentHost.list} 露面。
@@ -589,6 +596,7 @@ export class BackgroundSubagentHost {
     this.#compile = options.compile;
     this.#enter = options.enter ?? ((_log, run) => run());
     this.#warn = options.warn;
+    this.#historySource = options.historySource ?? 'log';
     // **出口綁在建構這一刻的非同步環境**：`onMessage` 是從子代理的工具呼叫裡被叫的，而出口會排程主對話的一輪——
     // 不綁的話那一輪繼承子代理的 LangGraph／日誌路由環境，主對話的回覆就記到子代理的日誌名下（live 實跑抓到過）。
     // `onSettled` 本來就從迴圈的環境叫，一起綁只是讓兩個出口的規矩一致。
@@ -1222,7 +1230,9 @@ export class BackgroundSubagentHost {
       const replay = await cold.restore(agent, childId, resumed.events);
       if (replay.kind === 'unreplayable') {
         this.#warn?.(
-          `[背景子代理] ${runId} 的對話無法從日誌推回（${replay.reason}）。它的下一輪會失敗，錯誤訊息講出路；日誌上的歷史都還在`,
+          this.#historySource === 'log'
+            ? `[背景子代理] ${runId} 的對話無法從日誌推回（${replay.reason}）。它的下一輪會失敗，錯誤訊息講出路；日誌上的歷史都還在`
+            : `[背景子代理] ${runId} 的對話無法從日誌推回（${replay.reason}），它從空的對話開始；日誌上的歷史都還在`,
         );
       }
       this.#sessions.open(
