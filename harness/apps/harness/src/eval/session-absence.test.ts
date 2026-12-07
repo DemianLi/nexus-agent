@@ -1,4 +1,7 @@
 /**
+ * eval 的會話日誌只在行程內、不落盤（理由在 `runner.ts` 檔頭）。這支絆索盯 `assembly.ts` 與 `runner.ts` 的 import，
+ * 出現落盤的接線（`attachSessionPersistence`）或盤上的 store（`jsonl-session-store.ts`）就紅。
+ *
  * **為什麼只看 import**：兩個檔的檔頭要講得出它不接的是什麼，掃全檔的話那段說明自己就會踩到自己。
  * import 照整個敘述算（prettier 會把長的 import 拆成多行，名字落在不以 `import` 開頭的那幾行），
  * 動態的 `import('…')` 也算。看不到的：經由別的模組轉手接上的落盤。
