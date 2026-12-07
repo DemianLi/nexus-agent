@@ -493,7 +493,6 @@ export function resolveProcessModel(context: LaunchContext): {
   };
 }
 
-/** `--patch` 給的那幾個檔，照命令列順序；沒給是 `undefined`。 */
 function patchesOf(argv: readonly string[]): readonly string[] | undefined {
   const { patch } = parseArgs({
     args: [...argv],
@@ -506,10 +505,6 @@ function patchesOf(argv: readonly string[]): readonly string[] | undefined {
     : undefined;
 }
 
-/**
- * 組合模式下宿主的 `servers` 表：疊同一份清單（{@link resolveProcessModel} 已經疊過一次、沒壞才走到這裡），取 MCP 列換成範本。
- * 警告不在這裡印，理由同 {@link resolveProcessModel}。
- */
 function compositionMcpServers(context: LaunchContext): Readonly<Record<string, HostMcpServer>> {
   const patches = patchesOf(context.argv);
   const entries = composeDefaultEntries({
@@ -583,7 +578,6 @@ export function launchProcessModel(context: LaunchContext): false {
   const home = resolveHarnessHome(context.env);
   mkdirSync(home, { recursive: true, mode: 0o700 });
   // 宿主的插件清單每次啟動照當下的環境重寫（整份歸 harness，`host-plugins-file.ts`）。
-  // 組合模式下 MCP 由組合行程只送名字，宿主照 `servers` 表開、從受管憑證檔代入憑證（#2699）。
   writeHostPluginsFile(
     join(home, HOST_PLUGINS_FILE),
     hostPluginRows(

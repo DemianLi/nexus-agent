@@ -70,10 +70,10 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 
 **葉子與表從哪來（#2699）**：
 
-- 啟動器（`process-launcher.ts`）開了 composition 時，把宿主清單 `mcp` 那一列多寫 `servers` 與 `credentials`：`servers` 取 serve 讀的同一組疊層裡每一列沒停用的 `@nexus/plugin-mcp`（`host-mcp-servers.ts`）。設定原樣搬進範本、不在 TS 驗（宿主不 import 插件的值），由宿主的 `Server::parse` 驗與補預設，驗不過的列在宿主是不能用；只補宿主要、zod 本來也會補的 stdio `env: {}`，`credentials` 指 `<home>/.credentials.yaml`。沒開時兩格都不寫。
-- stdio 的列在 per-thread 下一律有包裝（宣告了 `sandbox` 標 `wrap: "sandbox"`，其餘標 `wrap: "guard"`），所以組合模式下 stdio 的 MCP 是不能用、`open` 回 `service_error`；http 的列照常。包裝搬進宿主之前都是這樣（demian 2026-12-08 核可）。
-- 葉子（`conversation-process.ts`）的 MCP 插件拿到的宿主列只帶名字、憑證解析器只給佔位字串，`hostBridge` 的 `mcp/client` 換成經橋叫上面四個 method 的轉接（`composition-mcp-bridge.ts`）：葉子手上沒有網址、command 或憑證值，也不會退回自己直連。這幾個值跟 thread 物件無關，所以 `LeafTree` 換了 thread 物件也取得到。
-- 轉接的錯誤對照：橋寫不出去、組合行程沒連上宿主、`busy` → `host_unavailable`（插件在等待期內重試）；橋斷、`宿主斷線…` → `host_lost`（插件重開）；組合行程回 `unknown_method`（它沒帶 `--host-socket`，沒有這四個 method）→ `host_absent`（不重試）；綁定的 `mcp_watch` 收尾也當 `host_lost`。
+- 啟動器（`process-launcher.ts`）開了 composition 時，把宿主清單 `mcp` 那一列多寫 `servers` 與 `credentials`：`servers` 取 serve 讀的同一組疊層裡每一列沒停用的 `@nexus/plugin-mcp`（`host-mcp-servers.ts`）。設定不在 TS 驗（宿主不 import 插件的值），由宿主的 `Server::parse` 驗與補預設，驗不過的列在宿主是不能用；搬進範本時只動這幾處：拿掉 `approval`，stdio 另外拿掉 `sandbox`（換成下一條的 `wrap`）、`command` 照 `PATH` 解成絕對路徑、相對的 `cwd` 照啟動器的 cwd 解、沒寫 `env` 時補 `env: {}`（宿主的範本要它是物件；zod 不補）。`credentials` 指 `<home>/.credentials.yaml`。沒開時兩格都不寫。
+- stdio 的列在 per-thread 下一律有包裝（宣告了 `sandbox` 標 `wrap: "sandbox"`，其餘標 `wrap: "guard"`），所以組合模式下 stdio 的 MCP 不能用：宣告了 `sandbox` 的在葉子就掉（葉子沒有沙箱介面，外掛的 `wrapStdio` 拋「這個宿主沒有沙箱」，不送 `mcp_open`）；其餘的送到宿主，`open` 回 `service_error`（`servers.<name> 不能用：這一列宣告了 guard 包裝…`）。http 的列照常。包裝搬進宿主之前都是這樣（demian 2026-12-08 核可）。
+- 葉子（`conversation-process.ts`）的 MCP 插件拿到的宿主列只帶名字、憑證解析器只給佔位字串，`hostBridge` 的 `mcp/client` 換成經橋叫上面四個 method 的轉接（`composition-mcp-bridge.ts`）：葉子照舊讀清單上那一列的設定，但送出去的只有名字；憑證值不經葉子，葉子也不會退回自己直連。這幾個值跟 thread 物件無關，所以 `LeafTree` 換了 thread 物件也取得到。
+- 轉接的錯誤對照：橋寫不出去、組合行程沒連上宿主、`busy` → `host_unavailable`（`call` 遇到它在等待期內重試）；橋斷、`宿主斷線…` → `host_lost`（在跑的 `call` 不重送、結果不明；綁定由插件重新 `open`）；組合行程回 `unknown_method`（它沒帶 `--host-socket`，沒有這四個 method）→ `host_absent`（不重試）；綁定的 `mcp_watch` 收尾也當 `host_lost`。
 
 ## 橋
 

@@ -9,7 +9,7 @@
  * - `open`：送 `mcp_open{name}`，清單塊原樣轉；橋收尾（帶 `binding`）時轉一塊 `{ready}`，接著 `mcp_watch` 把 `hidden`／`shown` 轉成 `{state}` 塊。
  *   這一次呼叫跟宿主那邊一樣不收尾：取消（`signal`）時送 `mcp_release`；綁定在組合行程那邊結束（宿主斷線、被放掉）時以 `host_lost` 結算，外掛照舊重新 `open`。
  * - `call`：`open` 欄位是上面配給 `open` 的本地編號，換成 `binding` 送 `mcp_call`。綁定已經沒了回 `bad_payload`，外掛照舊換新綁定再送。
- * - 錯誤碼對到外掛分流用的：送不出去（橋還沒連上、暫停、名額滿，或組合行程沒連上宿主）是 `host_unavailable`；送出去之後橋斷了或宿主斷線是 `host_lost`；
+ * - 錯誤碼對到外掛分流用的：送不出去（橋已經斷了、暫停、名額滿，或組合行程沒連上宿主）是 `host_unavailable`；送出去之後橋斷了或宿主斷線是 `host_lost`；
  *   組合行程沒有這幾個 method（沒帶 `--host-socket`，沒有宿主）是 `host_absent`；其餘原樣帶組合行程的。
  * - `mcp/client` 以外的服務照舊交給 `fallback`（對話行程自己的宿主門面）。
  *
@@ -27,7 +27,6 @@ import {
 } from '@nexus/host-bridge';
 import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/tools';
 
-/** 宿主門面上 MCP 的服務名。 */
 const MCP_SERVICE = 'mcp/client';
 
 export const MCP_OPEN_METHOD = 'mcp_open';
@@ -35,17 +34,13 @@ export const MCP_CALL_METHOD = 'mcp_call';
 export const MCP_WATCH_METHOD = 'mcp_watch';
 export const MCP_RELEASE_METHOD = 'mcp_release';
 
-/** 組合行程沒連上宿主時 `mcp_open`／`mcp_call` 回的 `service_error` 訊息開頭（`mcp_port.rs` 的 `send_error`）。 */
 const HOST_NOT_CONNECTED = '組合行程沒連上宿主';
-/** 宿主斷線時在跑的呼叫回的 `service_error` 訊息開頭（`mcp_port.rs` 的 `on_down`）。 */
 const HOST_WENT_AWAY = '宿主斷線';
 
-/** 這一層用到的橋：葉子手上的 `PairClient`。 */
 export interface McpBridgeClient {
   call(method: string, payload: Json, options?: PairCallOptions): Promise<Json>;
 }
 
-/** {@link createCompositionMcpLink} 的成品。 */
 export interface CompositionMcpLink {
   /** 葉子連上橋之後交進來；之前發的呼叫等到這一刻才送。 */
   connect(client: McpBridgeClient): void;
@@ -56,7 +51,6 @@ export interface CompositionMcpLink {
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** 橋上來的錯換成外掛分流用的碼。 */
 function hostErrorOf(error: unknown): unknown {
   if (error instanceof PairSendError) {
     return new HostCallError(
@@ -85,7 +79,6 @@ function hostErrorOf(error: unknown): unknown {
   return error;
 }
 
-/** `mcp_open` 收尾的 `{ binding, ready }`。 */
 function openedOf(value: Json): { readonly binding: number; readonly ready: Json } {
   if (isRecord(value) && Number.isSafeInteger(value.binding) && isRecord(value.ready)) {
     return { binding: value.binding as number, ready: value.ready as Json };
@@ -93,15 +86,11 @@ function openedOf(value: Json): { readonly binding: number; readonly ready: Json
   throw new HostCallError('service_error', '組合行程的 mcp_open 收尾不是 { binding, ready }');
 }
 
-/**
- * @returns 一條還沒連上的出口；{@link CompositionMcpLink.connect} 之後才會送。
- */
 export function createCompositionMcpLink(): CompositionMcpLink {
   let connect: (client: McpBridgeClient) => void = () => undefined;
   const connected = new Promise<McpBridgeClient>((resolve) => {
     connect = resolve;
   });
-  /** 本地配給 `open` 的編號 → 組合行程的 `binding`（`ready` 之後才有）。 */
   const bindings = new Map<number, number>();
   let nextId = 0;
 
@@ -216,20 +205,11 @@ export function createCompositionMcpLink(): CompositionMcpLink {
   };
 }
 
-/**
- * 組合模式下憑證引用的占位值。值在宿主 `open` 當下才從受管憑證檔代入（`docs/host-mcp.md`〈插件與服務〉），葉子拿不到；
- * 外掛連線之前一律先解引用，這裡讓那一步過去，成品（{@link compositionMcpInterface} 的列）只帶名字，占位值不會送出。
- */
 const CREDENTIAL_HELD_BY_HOST = 'credential-held-by-the-host';
 
 /**
- * 組合模式下 mcp 那一列經 `consumes` 取的五個介面（`kernel-tree.ts` 的 `MCP_HOST_INTERFACE_NAMES`），跟 thread 物件無關：
- *
- * - `mcp.host-row@1`：只交 `serverName`，網址、command 與憑證留在宿主的 `servers` 表。
- * - `mcp.credentials@1`：每個引用都回占位值（見 {@link CREDENTIAL_HELD_BY_HOST}）。
- * - `mcp.pool@1`、兩個包裝：沒有。連線池在宿主；標了包裝的列在宿主是不能用，`open` 回錯，這一列連不上。
- *
- * @returns 那個名字的值；不是這五個之一回 `undefined`。
+ * @returns 組合模式下 mcp 那一列經 `consumes` 取的介面：宿主列只交 `serverName`、憑證每個引用回占位值；連線池、兩個包裝與別的名字是
+ *   `undefined`。跟 thread 物件無關。
  */
 export function compositionMcpInterface(name: string): unknown {
   if (name === MCP_HOST_ROW_SERVICE) {

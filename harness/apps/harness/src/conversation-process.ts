@@ -89,7 +89,6 @@ async function main(): Promise<void> {
     const { hostSocket, rest: serveArgv } = parseHostSocketArg(rest);
     const auth = await openPeerSocketAuth(socketPath);
     const hostBridge = createConversationHostBridge(hostSocket);
-    // 組合模式：MCP 由組合行程代發，葉子的 `mcp/client` 經橋走（#2699）；宿主只收組合行程的 MCP 呼叫。
     const mcp = kernel === undefined ? undefined : createCompositionMcpLink();
     const serveHostBridge =
       mcp === undefined ? hostBridge?.bridge : mcp.bridge(hostBridge?.bridge ?? ABSENT_HOST_BRIDGE);

@@ -27,7 +27,6 @@ import {
   type McpBridgeClient,
 } from './composition-mcp-bridge.js';
 
-/** 一次送上橋的呼叫，測試端決定它怎麼結算。 */
 interface Sent {
   readonly method: string;
   readonly payload: Json;
@@ -49,7 +48,6 @@ function fakeBridge(): McpBridgeClient & { readonly sent: Sent[] } {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-/** 等到橋上第 `index` 次呼叫送出。 */
 async function sentAt(bridge: { readonly sent: Sent[] }, index: number): Promise<Sent> {
   for (let round = 0; round < 50; round += 1) {
     const found = bridge.sent[index];
@@ -68,7 +66,6 @@ function opened() {
   return { bridge, host: link.bridge(ABSENT_HOST_BRIDGE) };
 }
 
-/** 開一個 ready 的綁定，回傳 `open` 那次的本地編號、收到的塊與那次呼叫的結算。 */
 async function openReady(
   host: HostBridge,
   bridge: ReturnType<typeof fakeBridge>,
