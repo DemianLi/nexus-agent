@@ -76,13 +76,14 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     ]);
   }, 60000);
 
-  it('system-prompt 不是 v2 的列：葉子照樣掛得上', async () => {
-    const { load } = fixture({
+  it('system-prompt 是 v2 的列：送進內核，葉子還沒回報時跟其他 v2 的列一樣停著', async () => {
+    const { sink, load } = fixture({
       row: `- id: system-prompt\n  name: '${import.meta.resolve('@nexus/plugin-system-prompt')}'\n`,
     });
     const result = await load();
     expect(result.dropped).toEqual([]);
-    expect(result.plugins[0]?.disabled).not.toBe(true);
+    expect(sink.commits.at(-1)?.map((row) => row.manifest.name)).toEqual(['system-prompt']);
+    expect(result.plugins[0]?.disabled).toBe(true);
   }, 60000);
 
   it('葉子還沒回報：那一列靜靜地停著，不算掉了', async () => {

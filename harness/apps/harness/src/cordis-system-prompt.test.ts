@@ -2,7 +2,6 @@ import { Context } from '@nexus/cordis';
 import type { Context as CordisContext } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
 import * as definition from '@nexus/plugin-system-prompt';
-import { checkConformance } from '@nexus/sdk/conformance';
 import {
   HARNESS_IDENTITY_SENTENCE,
   SystemPromptTemplateError,
@@ -19,7 +18,7 @@ import type { SystemPrompt } from '@nexus/system-prompt';
 import { describe, expect, it } from 'vitest';
 
 import { asTreeModule, isTreeModule, mount } from './cordis-system-prompt.js';
-import type { SystemPromptServiceHandle, SystemPromptTreeModule } from './cordis-system-prompt.js';
+import type { SystemPromptTreeModule } from './cordis-system-prompt.js';
 
 const treeModule = asTreeModule(definition) as SystemPromptTreeModule;
 
@@ -37,25 +36,6 @@ async function boot(config: unknown = {}, row = 'system-prompt') {
     dispose: () => root.fiber.dispose(),
   };
 }
-
-describe('一致性套件：真的 Loader', () => {
-  it('system-prompt 全格通過：manifest、匯出形式、載入→卸載後登記與服務都撤掉、沒有必要依賴就直接起來', async () => {
-    let latest: SystemPromptServiceHandle | undefined;
-    const wrapped = {
-      ...treeModule,
-      apply(ctx: CordisContext, config: definition.SystemPromptConfig): void {
-        latest = mount(definition, ctx, config);
-      },
-    };
-    const failures = await checkConformance({
-      row: 'system-prompt',
-      module: wrapped,
-      config: { personaPrefix: '你是 {{model}}。', personaSuffix: '在 {{cwd}}。' },
-      residue: () => latest?.registrations() ?? 0,
-    });
-    expect(failures).toEqual([]);
-  });
-});
 
 describe('掛上之後', () => {
   it('提供 systemPrompt 服務，歸屬是這一列、契約版本是定義套件的', async () => {

@@ -110,6 +110,9 @@ importers:
       '@nexus/mcp-pool':
         specifier: workspace:*
         version: link:../../packages/nexus-mcp-pool
+      '@nexus/model':
+        specifier: workspace:*
+        version: link:../../packages/nexus-model
       '@nexus/permission-presets':
         specifier: workspace:*
         version: link:../../packages/nexus-permission-presets
@@ -218,9 +221,6 @@ importers:
       '@nexus/tool-result':
         specifier: workspace:*
         version: link:../../packages/nexus-tool-result
-      '@nexus/model':
-        specifier: workspace:*
-        version: link:../../packages/nexus-model
       '@nexus/tools':
         specifier: workspace:*
         version: link:../../packages/nexus-tools
@@ -1403,12 +1403,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/sdk':
         specifier: workspace:*
         version: link:../nexus-sdk

@@ -1,4 +1,3 @@
-import * as systemPromptPlugin from '@nexus/plugin-system-prompt';
 import { describe, expect, it } from 'vitest';
 
 import { createShoutTool, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
@@ -17,9 +16,6 @@ const row = (id: string, extra: Partial<TreeRowInput> = {}): TreeRowInput => ({
 
 const v2Row = (id: string): TreeRowInput => row(id, { contract: 'v2', manifest: { id } as never });
 
-const hostRow = (id: string, config: unknown = {}): TreeRowInput =>
-  row(id, { config, leafModule: systemPromptPlugin, provides: ['systemPrompt'] });
-
 const sync = (tree: LeafTree, rows: readonly TreeRowInput[], durable = false) =>
   tree.sync({ shipped: '', patches: [], rows, durable });
 
@@ -27,9 +23,6 @@ function active(verdict: RowVerdict): Extract<RowVerdict, { kind: 'active' }> {
   if (verdict.kind !== 'active') throw new Error(`不是 active：${JSON.stringify(verdict)}`);
   return verdict;
 }
-
-const personaOf = (verdict: RowVerdict): string =>
-  JSON.stringify(active(verdict).systemPrompt ?? null);
 
 describe('葉子的登記隨列撤（#3622）', () => {
   const NOOP = async () => undefined;
@@ -120,22 +113,6 @@ describe('葉子的登記隨列撤（#3622）', () => {
     release();
     expect(await participants()).toBe(0);
   });
-
-  it('system-prompt：列在就有快照，停用或拿掉就沒有', async () => {
-    const tree = new LeafTree();
-    const prompt = hostRow('system-prompt', { personaPrefix: '你是甲。' });
-    expect(personaOf((await sync(tree, [prompt])).verdict('system-prompt'))).toContain('你是甲。');
-
-    const disabled = await sync(tree, [{ ...prompt, disabled: true }]);
-    expect(disabled.verdict('system-prompt')).toEqual({ kind: 'off' });
-
-    const gone = await sync(tree, [v2Row('a')]);
-    expect(gone.verdict('system-prompt')).toMatchObject({ kind: 'dropped' });
-
-    const changed = await sync(tree, [hostRow('system-prompt', { personaPrefix: '你是乙。' })]);
-    expect(personaOf(changed.verdict('system-prompt'))).toContain('你是乙。');
-    expect(personaOf(changed.verdict('system-prompt'))).not.toContain('你是甲。');
-  });
 });
 
 describe('葉子掛不上的列', () => {
@@ -159,20 +136,6 @@ describe('葉子掛不上的列', () => {
   it('停用的舊契約列是 off，不算掉', async () => {
     const snapshot = await sync(new LeafTree(), [row('old', { disabled: true })]);
     expect(snapshot.verdict('old')).toEqual({ kind: 'off' });
-  });
-
-  it('第二列 system-prompt 掉，第一列照常', async () => {
-    const snapshot = await sync(new LeafTree(), [hostRow('one'), hostRow('two')]);
-    expect(snapshot.verdict('one').kind).toBe('active');
-    expect(snapshot.verdict('two')).toMatchObject({ kind: 'dropped', stage: 'apply' });
-    expect(JSON.stringify(snapshot.verdict('two'))).toContain('已經有人提供');
-  });
-
-  it('設定驗不過、模板指到不存在的變數：掉在 apply', async () => {
-    expect(await dropped([hostRow('p', { nope: 1 })], 'p')).toContain('nope');
-    expect(await dropped([hostRow('p', { personaPrefix: '{{ nothing }}' })], 'p')).toContain(
-      'nothing',
-    );
   });
 
   it('設定或 patch 帶 __jsExpr：整份拒絕', async () => {
