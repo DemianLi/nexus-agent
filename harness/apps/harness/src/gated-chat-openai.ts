@@ -38,18 +38,18 @@ import type { BaseMessage } from '@langchain/core/messages';
 import type { BaseChatOpenAI } from './base-chat-openai.js';
 import { GuardedChatOpenAI } from './guarded-chat-openai.js';
 import type { GuardedChatOpenAIFields } from './guarded-chat-openai.js';
-import type { RequestGate } from './request-gate.js';
+import type { ModelRequestGate } from './request-gate.js';
 
 export class GatedChatOpenAI extends GuardedChatOpenAI {
-  readonly #gate: RequestGate | undefined;
+  readonly #gate: ModelRequestGate | undefined;
 
-  constructor(fields: GuardedChatOpenAIFields, gate?: RequestGate) {
+  constructor(fields: GuardedChatOpenAIFields, gate?: ModelRequestGate) {
     super(fields);
     this.#gate = gate;
   }
 
   /** 這顆模型的閘（測試與接線斷言用）；沒有閘是 `undefined`。 */
-  get requestGate(): RequestGate | undefined {
+  get requestGate(): ModelRequestGate | undefined {
     return this.#gate;
   }
 

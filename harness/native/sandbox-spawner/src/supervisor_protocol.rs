@@ -21,7 +21,7 @@ use crate::protocol::{DecodeError, Reader, Writer};
 
 /// 控制面的協定版本。兩邊各自的常數要跟 `supervisor-vectors.json` 的 `protocolVersion` 相等（兩邊的測試各自核對）；改了任何一則訊息的格式就加一。
 /// 宿主 socket 的協定版本另算（`nexus-host` 的 `HOST_PROTOCOL_VERSION`，向量檔 `host-vectors.json`）。
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// 宿主的 `--plugins` 檔案讀不了或解析不過時的結束碼。監督行程看它判斷插件清單壞了，所以放在兩邊共用的協定這裡。
 pub const HOST_EXIT_CONFIG: i32 = 4;
@@ -29,8 +29,13 @@ pub const HOST_EXIT_CONFIG: i32 = 4;
 /// 監督行程 → 對話行程，或一對裡的組合行程。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConversationCommand {
-    /// 第一框。`token` 是這個行程連宿主時用的身分（ASCII）。
-    Hello { version: u32, token: Vec<u8> },
+    /// 第一框。`token` 是這個行程連宿主時用的身分（ASCII）。`model_requests` 是全機的模型請求並行上限（`--model-requests`），0 是不限：
+    /// 不是 0 時，這個行程每個模型請求送出之前都要經 [`ConversationReport::Acquire`] 取名額。
+    Hello {
+        version: u32,
+        token: Vec<u8>,
+        model_requests: u32,
+    },
     /// 綁定一條 thread。預熱池裡的行程與一開始就為某條 thread 起的行程都走這一則。
     Bind { thread_id: Vec<u8> },
     /// 準備收：對話行程確認自己仍閒置才回 [`ConversationReport::Drained`]，否則回 [`ConversationReport::Busy`]。收掉是接著關 stdin。
@@ -39,6 +44,17 @@ pub enum ConversationCommand {
     Leaf { pid: u32 },
     /// 只給組合行程：人核准了這條對話的 `interrupt_id`（[`FrontRequest::Approve`]）。組合行程交給核准帳本（沒開就不記）之後回 [`ConversationReport::Approved`]，帶回 `request`。
     Approve { request: u32, interrupt_id: Vec<u8> },
+    /// 回 [`ConversationReport::Acquire`]：這個 `request` 拿到一個名額了。
+    Granted { request: u32 },
+    /// 回 [`ConversationReport::Acquire`]：這個 `request` 排隊超過 `--model-request-wait-ms`，已經離開隊伍、沒拿到名額，請求不送出。
+    /// `waited_ms` 是它排了多久；`active`、`waiting`、`limit` 是判逾時那一刻全機在跑的名額數、排隊數（含它自己）與上限，給對話行程寫那一行說明。
+    TimedOut {
+        request: u32,
+        waited_ms: u32,
+        active: u32,
+        waiting: u32,
+        limit: u32,
+    },
 }
 
 /// 一輪的開始或結束。
@@ -78,6 +94,18 @@ pub enum ConversationReport {
     Drained,
     /// 只有組合行程送：回 [`ConversationCommand::Approve`]。
     Approved {
+        request: u32,
+    },
+    /// 要一個模型請求的名額。`request` 是送端自己編的號（同一個行程裡不重複）；監督行程回 [`ConversationCommand::Granted`] 或 [`ConversationCommand::TimedOut`]。
+    Acquire {
+        request: u32,
+    },
+    /// 還一個拿到的名額。不認得的號不理（還過、或已經逾時）。
+    Release {
+        request: u32,
+    },
+    /// 不排了（等待中被中止）。已經拿到名額（`granted` 還在路上）的當成 [`ConversationReport::Release`]；不認得的號不理。
+    Cancel {
         request: u32,
     },
 }
@@ -263,6 +291,8 @@ const CMD_BIND: u8 = b'b';
 const CMD_DRAIN: u8 = b'd';
 const CMD_LEAF: u8 = b'l';
 const CMD_APPROVE: u8 = b'n';
+const CMD_GRANTED: u8 = b'g';
+const CMD_TIMED_OUT: u8 = b'e';
 const REP_HELLO: u8 = b'V';
 const REP_READY: u8 = b'R';
 const REP_BOUND: u8 = b'B';
@@ -272,6 +302,9 @@ const REP_BUSY: u8 = b'Y';
 const REP_HEARTBEAT: u8 = b'H';
 const REP_DRAINED: u8 = b'D';
 const REP_APPROVED: u8 = b'W';
+const REP_ACQUIRE: u8 = b'C';
+const REP_RELEASE: u8 = b'U';
+const REP_CANCEL: u8 = b'X';
 const REQ_HELLO: u8 = b'F';
 const REQ_ADMISSION_STOPPED: u8 = b'S';
 const REQ_ENSURE: u8 = b'E';
@@ -308,10 +341,15 @@ fn decoded<T>(
 pub fn encode_conversation_command(command: &ConversationCommand) -> Vec<u8> {
     let mut w = Writer(Vec::new());
     match command {
-        ConversationCommand::Hello { version, token } => {
+        ConversationCommand::Hello {
+            version,
+            token,
+            model_requests,
+        } => {
             w.u8(CMD_HELLO);
             w.u32(*version);
             w.bytes(token);
+            w.u32(*model_requests);
         }
         ConversationCommand::Bind { thread_id } => {
             w.u8(CMD_BIND);
@@ -330,6 +368,24 @@ pub fn encode_conversation_command(command: &ConversationCommand) -> Vec<u8> {
             w.u32(*request);
             w.bytes(interrupt_id);
         }
+        ConversationCommand::Granted { request } => {
+            w.u8(CMD_GRANTED);
+            w.u32(*request);
+        }
+        ConversationCommand::TimedOut {
+            request,
+            waited_ms,
+            active,
+            waiting,
+            limit,
+        } => {
+            w.u8(CMD_TIMED_OUT);
+            w.u32(*request);
+            w.u32(*waited_ms);
+            w.u32(*active);
+            w.u32(*waiting);
+            w.u32(*limit);
+        }
     }
     w.0
 }
@@ -340,6 +396,7 @@ pub fn decode_conversation_command(payload: &[u8]) -> Result<ConversationCommand
             CMD_HELLO => ConversationCommand::Hello {
                 version: r.u32()?,
                 token: r.bytes()?,
+                model_requests: r.u32()?,
             },
             CMD_BIND => ConversationCommand::Bind {
                 thread_id: r.bytes()?,
@@ -349,6 +406,14 @@ pub fn decode_conversation_command(payload: &[u8]) -> Result<ConversationCommand
             CMD_APPROVE => ConversationCommand::Approve {
                 request: r.u32()?,
                 interrupt_id: r.bytes()?,
+            },
+            CMD_GRANTED => ConversationCommand::Granted { request: r.u32()? },
+            CMD_TIMED_OUT => ConversationCommand::TimedOut {
+                request: r.u32()?,
+                waited_ms: r.u32()?,
+                active: r.u32()?,
+                waiting: r.u32()?,
+                limit: r.u32()?,
             },
             _ => return Err(DecodeError("不認得的種類")),
         })
@@ -383,6 +448,18 @@ pub fn encode_conversation_report(report: &ConversationReport) -> Vec<u8> {
             w.u8(REP_APPROVED);
             w.u32(*request);
         }
+        ConversationReport::Acquire { request } => {
+            w.u8(REP_ACQUIRE);
+            w.u32(*request);
+        }
+        ConversationReport::Release { request } => {
+            w.u8(REP_RELEASE);
+            w.u32(*request);
+        }
+        ConversationReport::Cancel { request } => {
+            w.u8(REP_CANCEL);
+            w.u32(*request);
+        }
     }
     w.0
 }
@@ -414,6 +491,9 @@ pub fn decode_conversation_report(payload: &[u8]) -> Result<ConversationReport, 
             REP_HEARTBEAT => ConversationReport::Heartbeat,
             REP_DRAINED => ConversationReport::Drained,
             REP_APPROVED => ConversationReport::Approved { request: r.u32()? },
+            REP_ACQUIRE => ConversationReport::Acquire { request: r.u32()? },
+            REP_RELEASE => ConversationReport::Release { request: r.u32()? },
+            REP_CANCEL => ConversationReport::Cancel { request: r.u32()? },
             _ => return Err(DecodeError("不認得的種類")),
         })
     })
@@ -721,6 +801,12 @@ mod tests {
             ConversationCommand::Hello {
                 version: PROTOCOL_VERSION,
                 token: TOKEN.to_vec(),
+                model_requests: 0,
+            },
+            ConversationCommand::Hello {
+                version: PROTOCOL_VERSION,
+                token: TOKEN.to_vec(),
+                model_requests: 8,
             },
             ConversationCommand::Bind {
                 thread_id: T.to_vec(),
@@ -733,6 +819,14 @@ mod tests {
             ConversationCommand::Approve {
                 request: 7,
                 interrupt_id: b"0123456789abcdef".to_vec(),
+            },
+            ConversationCommand::Granted { request: u32::MAX },
+            ConversationCommand::TimedOut {
+                request: 3,
+                waited_ms: 60_000,
+                active: 8,
+                waiting: 2,
+                limit: 8,
             },
         ]
     }
@@ -763,6 +857,9 @@ mod tests {
             ConversationReport::Heartbeat,
             ConversationReport::Drained,
             ConversationReport::Approved { request: u32::MAX },
+            ConversationReport::Acquire { request: 1 },
+            ConversationReport::Release { request: 1 },
+            ConversationReport::Cancel { request: u32::MAX },
         ]
     }
 
@@ -986,7 +1083,15 @@ mod tests {
         };
         expect(
             "conversationCommands",
-            &[CMD_HELLO, CMD_BIND, CMD_DRAIN, CMD_LEAF, CMD_APPROVE],
+            &[
+                CMD_HELLO,
+                CMD_BIND,
+                CMD_DRAIN,
+                CMD_LEAF,
+                CMD_APPROVE,
+                CMD_GRANTED,
+                CMD_TIMED_OUT,
+            ],
         );
         expect(
             "conversationReports",
@@ -1000,6 +1105,9 @@ mod tests {
                 REP_HEARTBEAT,
                 REP_DRAINED,
                 REP_APPROVED,
+                REP_ACQUIRE,
+                REP_RELEASE,
+                REP_CANCEL,
             ],
         );
         expect(
@@ -1075,6 +1183,8 @@ mod tests {
             CMD_BIND,
             CMD_DRAIN,
             CMD_LEAF,
+            CMD_GRANTED,
+            CMD_TIMED_OUT,
             REP_HELLO,
             REP_READY,
             REP_BOUND,
@@ -1083,6 +1193,9 @@ mod tests {
             REP_BUSY,
             REP_HEARTBEAT,
             REP_DRAINED,
+            REP_ACQUIRE,
+            REP_RELEASE,
+            REP_CANCEL,
             REQ_HELLO,
             REQ_ADMISSION_STOPPED,
             REQ_ENSURE,

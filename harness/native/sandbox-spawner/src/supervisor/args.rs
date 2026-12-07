@@ -10,7 +10,8 @@ pub const USAGE: &str = "nexus-supervisor --run-dir <目錄> --audit <檔> --fro
 [--rss-limit-mb <MiB>] [--rss-poll-ms <毫秒>] [--stall-ms <毫秒>] [--start-timeout-ms <毫秒>] [--capacity <條>] [--warm <個>] [--idle-ms <毫秒>] \
 [--read-only-idle-ms <毫秒>] [--drain-timeout-ms <毫秒>] [--stats-ms <毫秒>] [--throttle-ms <毫秒>] [--throttle-run-ms <毫秒>] \
 [--throttle-stop-ms <毫秒>] [--admission-timeout-ms <毫秒>] [--host <程式> [--host-arg <參數>]... [--host-backoff-ms <毫秒>] \
-[--host-backoff-max-ms <毫秒>] [--host-start-failures <次>] [--host-stable-ms <毫秒>] [--host-ready-timeout-ms <毫秒>]]";
+[--host-backoff-max-ms <毫秒>] [--host-start-failures <次>] [--host-stable-ms <毫秒>] [--host-ready-timeout-ms <毫秒>]] \
+[--model-requests <個> [--model-request-wait-ms <毫秒>]]";
 
 /// stdin EOF 之後等多久才送 SIGTERM。
 pub const DEFAULT_EOF_GRACE: Duration = Duration::from_millis(6_000);
@@ -74,6 +75,18 @@ pub const DEFAULT_HOST_STABLE: Duration = Duration::from_millis(60_000);
 /// 宿主起了這麼久還沒 `ready`，當它起不來：殺掉，算一次 `ready` 之前的失敗。
 pub const DEFAULT_HOST_READY_TIMEOUT: Duration = Duration::from_millis(30_000);
 
+/// 模型請求排隊最多等多久（`--model-request-wait-ms` 沒給時）。跟 `live-model` 那一列 `maxWaitMs` 的預設一樣；serve 起監督行程時一律明給。
+pub const DEFAULT_MODEL_REQUEST_WAIT: Duration = Duration::from_millis(60_000);
+
+/// 全機的模型請求並行閘（[`super::gate`]）。
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelRequests {
+    /// 同時最多幾個模型請求在跑，正整數。
+    pub limit: u32,
+    /// 排隊超過這麼久就回 `timed-out`。
+    pub wait: Duration,
+}
+
 /// 宿主：第三種子行程，整台一個。argv 是 `<程式> <--host-arg>... --socket <--run-dir>/host.sock`。
 #[derive(Debug, PartialEq, Eq)]
 pub struct HostArgs {
@@ -132,6 +145,8 @@ pub struct Args {
     pub admission_timeout: Duration,
     /// 沒給 `--host` 就不起宿主。
     pub host: Option<HostArgs>,
+    /// 沒給 `--model-requests` 就不限：`hello` 帶 0，對話行程不經監督行程取名額。
+    pub model_requests: Option<ModelRequests>,
 }
 
 pub fn parse(args: &[OsString]) -> Result<Args, String> {
@@ -167,6 +182,8 @@ pub fn parse(args: &[OsString]) -> Result<Args, String> {
     let mut host_start_failures = DEFAULT_HOST_START_FAILURES;
     let mut host_stable = DEFAULT_HOST_STABLE;
     let mut host_ready_timeout = DEFAULT_HOST_READY_TIMEOUT;
+    let mut model_requests = None;
+    let mut model_request_wait = None;
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         let flag = flag
@@ -228,8 +245,21 @@ pub fn parse(args: &[OsString]) -> Result<Args, String> {
             "--host-ready-timeout-ms" => {
                 host_ready_timeout = Duration::from_millis(positive(flag, value()?)?)
             }
+            "--model-requests" => {
+                model_requests = Some(
+                    Some(count(flag, value()?)?)
+                        .filter(|&n| n > 0)
+                        .ok_or(format!("{flag} 要正整數"))?,
+                )
+            }
+            "--model-request-wait-ms" => {
+                model_request_wait = Some(Duration::from_millis(positive(flag, value()?)?))
+            }
             _ => return Err(format!("不認得的參數 {flag}")),
         }
+    }
+    if model_requests.is_none() && model_request_wait.is_some() {
+        return Err("--model-request-wait-ms 要配 --model-requests".into());
     }
     if composition.is_none() && !composition_args.is_empty() {
         return Err("--composition-arg 要配 --composition".into());
@@ -275,6 +305,10 @@ pub fn parse(args: &[OsString]) -> Result<Args, String> {
             None if !host_args.is_empty() => return Err("--host-arg 要配 --host".into()),
             None => None,
         },
+        model_requests: model_requests.map(|limit| ModelRequests {
+            limit,
+            wait: model_request_wait.unwrap_or(DEFAULT_MODEL_REQUEST_WAIT),
+        }),
     })
 }
 
@@ -468,6 +502,49 @@ mod tests {
             ["--capacity", "-1"],
             ["--warm", "x"],
             ["--drain-timeout-ms", "0"],
+        ] {
+            let mut items = base.to_vec();
+            items.extend(bad);
+            assert!(parse(&os(&items)).is_err(), "{bad:?}");
+        }
+    }
+
+    /// 沒給 `--model-requests` 就不限（出廠的樣子）；等待沒給用預設；等待單給、零與非數字都拒。
+    #[test]
+    fn model_request_flags() {
+        let base = [
+            "--run-dir",
+            "/r",
+            "--audit",
+            "/a",
+            "--front",
+            "f",
+            "--conversation",
+            "c",
+        ];
+        assert_eq!(parse(&os(&base)).unwrap().model_requests, None);
+        let mut items = base.to_vec();
+        items.extend(["--model-requests", "8"]);
+        assert_eq!(
+            parse(&os(&items)).unwrap().model_requests,
+            Some(ModelRequests {
+                limit: 8,
+                wait: DEFAULT_MODEL_REQUEST_WAIT
+            })
+        );
+        items.extend(["--model-request-wait-ms", "250"]);
+        assert_eq!(
+            parse(&os(&items)).unwrap().model_requests,
+            Some(ModelRequests {
+                limit: 8,
+                wait: Duration::from_millis(250)
+            })
+        );
+        for bad in [
+            &["--model-requests", "0"][..],
+            &["--model-requests", "x"],
+            &["--model-requests", "1", "--model-request-wait-ms", "0"],
+            &["--model-request-wait-ms", "100"],
         ] {
             let mut items = base.to_vec();
             items.extend(bad);

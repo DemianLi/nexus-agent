@@ -8,6 +8,7 @@
  * - stdin 讀到 EOF 跟 `SIGTERM` 走同一條收尾、回 0。
  * - 監督行程有起宿主時多帶 `--host-socket <path>`：組裝之前建好宿主服務的門面交給 serve，收到控制通道 `hello` 帶的 token 之後才連宿主、
  *   接上門面（`host-client.ts`）；stdin 讀到 EOF 時關掉，訊號那條不關（連線與計時器都 `unref`，不擋結束）。
+ * - 模型請求的並行閘經監督行程數全機（`supervisor-request-gate.ts`）：serve 起動時建、交給控制面，上限照監督行程 `hello` 給的。
  *
  * @module
  */
@@ -19,6 +20,7 @@ import { createSessionLogLink } from './composition-session-store.js';
 import { ConversationControl } from './conversation-control.js';
 import { connectHost, createConversationHostBridge, parseHostSocketArg } from './host-client.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
+import { SupervisorRequestGate } from './supervisor-request-gate.js';
 import { startPairLeaf } from './pair-leaf.js';
 import { openPeerSocketAuth } from './peer-socket-auth.js';
 import { installServeProcessLifecycle, runServe } from './serve-run.js';
@@ -90,6 +92,7 @@ async function main(): Promise<void> {
     const bound: { control?: ConversationControl } = {};
     const sessionLog = compositionSessionLog === undefined ? undefined : createSessionLogLink();
     const approval: { link?: ReturnType<typeof createSessionLogLink> } = {};
+    const gate: { current?: SupervisorRequestGate } = {};
     const openApproval = () => (approval.link ??= createSessionLogLink(APPROVAL_CALLS_IN_FLIGHT));
     const running = await runServe({
       argv: serveArgv,
@@ -103,6 +106,7 @@ async function main(): Promise<void> {
         ...(kernel !== undefined && { kernel }),
         ...(sessionLog !== undefined && { sessionLog }),
         ...(pairSocketPath !== undefined && { approval: openApproval }),
+        requestGate: (warn) => (gate.current = new SupervisorRequestGate(warn)),
       },
     });
     if (running?.conversationHandler === undefined) {
@@ -123,6 +127,7 @@ async function main(): Promise<void> {
         lifecycle.stop();
       },
       warn: (message) => console.error(message),
+      ...(gate.current !== undefined && { requestGate: gate.current }),
       onHostToken: (token) => {
         host = connectHost({
           hostSocket,

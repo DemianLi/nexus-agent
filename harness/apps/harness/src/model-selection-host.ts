@@ -39,7 +39,7 @@ import type {
 
 import type { CredentialService } from './credentials.js';
 import type { AttachmentSource } from './attachment-projection.js';
-import type { RequestGate } from './request-gate.js';
+import type { ModelRequestGate } from './request-gate.js';
 import { acceptsImages, DEFAULT_EFFORT, declaredEfforts, findModelEntry } from '@nexus/model';
 import type { ImageSupport, ModelEntry } from '@nexus/model';
 import type { LiveModelSource } from './model-rows.js';
@@ -99,7 +99,7 @@ export function createModelSelectionHost(options: {
   /** 附件儲存：給了，這裡建的別顆實例也會在送出請求前投影附件。 */
   readonly attachments?: AttachmentSource;
   /** 全機的模型請求並行閘：給了，這裡建的別顆實例的請求也受它管。 */
-  readonly requestGate?: RequestGate;
+  readonly requestGate?: ModelRequestGate;
 }): ModelSelectionHost {
   const { live, credentials, attachments, requestGate } = options;
   const { defaultModelId, models } = live.catalog;
