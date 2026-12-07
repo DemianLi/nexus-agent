@@ -370,7 +370,7 @@ function parsePositiveInteger(flag: string, raw: string | undefined): number | u
 }
 
 /**
- * `--history-source` 的值：只收 `log`，`state`、`shadow` 在升級指南寫的那一版拿掉了。
+ * `--history-source` 的值：只收 `log`；`state`、`shadow` 產品入口不收，拒收訊息指到升級指南。
  *
  * @param raw - 命令列上那串字，沒給就是 `undefined`。
  * @returns `log`，或沒給時的 `undefined`。
