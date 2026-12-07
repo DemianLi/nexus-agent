@@ -2187,8 +2187,7 @@ async function startServer(
       // **啟動時沒掉、這一條組裝時才掉的列**（例如跟這條 thread 的工作區有關的 `apply`）：同一套規則，
       // 只作用在這一條——可少掛的在這條 thread 裡不掛、伺服器日誌記一筆；不能少掛的已經在上面讓這條 thread 建不起來。
       for (const drop of assemblyDropsOf(threadList.loaded, built.dropped)) {
-        if (options.conversation === undefined)
-          warn(`[組裝] thread "${threadId}" 這一條沒掛上：${describeDrop(drop)}`);
+        warn(`[組裝] thread "${threadId}" 這一條沒掛上：${describeDrop(drop)}`);
       }
       // 外掛交出的警告同理逐條記（例如 MCP 連不上）：連線池在背景重試，還沒連上的期間每條組裝都記一行，連上之後組的就不記。
       for (const line of describeWarnings(threadList.loaded, built.warnings)) {
