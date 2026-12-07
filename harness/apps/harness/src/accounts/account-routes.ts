@@ -1,6 +1,21 @@
+import {
+  ACCOUNT_PASSWORD_PATH,
+  ACCOUNT_ROLES,
+  ACCOUNTS_PATH,
+  parseAccountActionPath,
+} from '@nexus/wire';
+import type {
+  AccountAction,
+  AccountListResponse,
+  AccountRole,
+  ResetTokenResponse,
+} from '@nexus/wire';
+
 import { json, plain, readJsonObject } from '../embed/http.js';
 import { requestAuthority } from '../browser-auth.js';
 import { isTrustedWireRequest } from '../request-trust.js';
+import { roleMayReach } from '../route-roles.js';
+import type { AccountPrincipal } from '../wire-principal.js';
 import type { AccountAudit, AccountAuditRecord, LoginMethod } from './account-audit.js';
 import type { AccountStore, AuthResult } from './account-store.js';
 import type { LoginRateLimit } from './login-rate-limit.js';
@@ -8,7 +23,7 @@ import type { LoginSessions } from './login-sessions.js';
 
 export const LOGIN_PATH = '/auth/login';
 export const TOKEN_LOGIN_PATH = '/auth/token-login';
-export const PASSWORD_PATH = '/auth/password';
+export const PASSWORD_PATH = ACCOUNT_PASSWORD_PATH;
 export const LOGOUT_PATH = '/auth/logout';
 
 const AUTH_PATHS: ReadonlySet<string> = new Set([
@@ -19,7 +34,21 @@ const AUTH_PATHS: ReadonlySet<string> = new Set([
 ]);
 
 export function isAccountAuthPath(pathname: string): boolean {
-  return AUTH_PATHS.has(pathname);
+  return (
+    AUTH_PATHS.has(pathname) ||
+    pathname === ACCOUNTS_PATH ||
+    pathname.startsWith(`${ACCOUNTS_PATH}/`)
+  );
+}
+
+export function mayManage(actor: AccountRole, target: AccountRole): boolean {
+  if (actor === 'buyer-admin') return target === 'user';
+  if (actor === 'developer-admin') return target !== 'user';
+  return false;
+}
+
+function isRole(value: unknown): value is AccountRole {
+  return typeof value === 'string' && (ACCOUNT_ROLES as readonly string[]).includes(value);
 }
 
 const MAX_BODY_BYTES = 4096;
@@ -157,6 +186,7 @@ export function createAccountRoutes(options: AccountRoutesOptions): AccountRoute
   async function changePassword(request: Request): Promise<Response> {
     const current = sessions.resolve(request.headers);
     if (current === undefined) return unauthorized();
+    if (!roleMayReach(current.role, PASSWORD_PATH)) return forbidden();
     const fields = await readFields(request, ['password'] as const);
     if (fields === undefined) return json(400, { error: 'bad_request' });
     const result = await store.setPassword(current.accountId, fields.password);
@@ -189,6 +219,90 @@ export function createAccountRoutes(options: AccountRoutesOptions): AccountRoute
     return json(200, { ok: true }, cleared);
   }
 
+  function forbidden(): Response {
+    return json(403, { error: 'forbidden' });
+  }
+
+  async function recordChange(record: AccountAuditRecord, response: Response): Promise<Response> {
+    return (await write(record)) ? response : plain(500, 'audit unavailable');
+  }
+
+  function listAccounts(request: Request, actor: AccountPrincipal): Response {
+    const mediaType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+    if (mediaType !== 'application/json') {
+      return plain(415, 'content type must be application/json');
+    }
+    const body: AccountListResponse = {
+      accounts: store.summaries().filter((account) => mayManage(actor.role, account.role)),
+    };
+    return json(200, body);
+  }
+
+  async function createAccount(request: Request, actor: AccountPrincipal): Promise<Response> {
+    const fields = await readFields(request, ['id', 'role', 'password'] as const);
+    if (fields === undefined || !isRole(fields.role)) return json(400, { error: 'bad_request' });
+    if (!mayManage(actor.role, fields.role)) return forbidden();
+    const created = await store.create({
+      id: fields.id,
+      role: fields.role,
+      password: fields.password,
+      mustChangePassword: true,
+    });
+    if (!created.ok)
+      return json(created.reason === 'exists' ? 409 : 400, { error: created.reason });
+    return recordChange(
+      {
+        event: 'account_create',
+        id: fields.id,
+        role: fields.role,
+        by: actor.accountId,
+        byLoginId: actor.loginId,
+      },
+      json(200, { ok: true }),
+    );
+  }
+
+  async function act(
+    request: Request,
+    actor: AccountPrincipal,
+    target: { readonly id: string; readonly action: AccountAction },
+  ): Promise<Response> {
+    if (request.method !== 'POST') return plain(405, 'method not allowed', { allow: 'POST' });
+    if ((await readFields(request, [] as const)) === undefined) {
+      return json(400, { error: 'bad_request' });
+    }
+    const account = store.get(target.id);
+    if (account === undefined) return json(404, { error: 'not_found' });
+    if (target.id === actor.accountId || !mayManage(actor.role, account.role)) return forbidden();
+    const by = { id: target.id, by: actor.accountId, byLoginId: actor.loginId };
+    if (target.action === 'reset-token') {
+      const token = await store.issueResetToken(target.id);
+      const expiresAt = store.get(target.id)?.resetToken?.expiresAt;
+      if (token === null || expiresAt === undefined) return json(404, { error: 'not_found' });
+      const body: ResetTokenResponse = { token, expiresAt };
+      return recordChange({ event: 'reset_token_issue', expiresAt, ...by }, json(200, body));
+    }
+    const disable = target.action === 'disable';
+    if (!(await store.setDisabled(target.id, disable))) return json(404, { error: 'not_found' });
+    return recordChange(
+      { event: disable ? 'account_disable' : 'account_enable', ...by },
+      json(200, { ok: true }),
+    );
+  }
+
+  async function manage(request: Request, pathname: string): Promise<Response> {
+    const actor = sessions.authenticate(request.headers);
+    if (actor === undefined) return unauthorized();
+    if (!roleMayReach(actor.role, pathname)) return forbidden();
+    if (pathname === ACCOUNTS_PATH) {
+      if (request.method === 'GET') return listAccounts(request, actor);
+      if (request.method === 'POST') return createAccount(request, actor);
+      return plain(405, 'method not allowed', { allow: 'GET, POST' });
+    }
+    const target = parseAccountActionPath(pathname);
+    return target === undefined ? plain(404, 'not found') : act(request, actor, target);
+  }
+
   return {
     async handle(request) {
       if (
@@ -201,8 +315,11 @@ export function createAccountRoutes(options: AccountRoutesOptions): AccountRoute
       ) {
         return plain(403, 'untrusted host or origin');
       }
-      if (request.method !== 'POST') return plain(405, 'method not allowed', { allow: 'POST' });
       const { pathname } = new URL(request.url);
+      if (pathname === ACCOUNTS_PATH || pathname.startsWith(`${ACCOUNTS_PATH}/`)) {
+        return manage(request, pathname);
+      }
+      if (request.method !== 'POST') return plain(405, 'method not allowed', { allow: 'POST' });
       switch (pathname) {
         case LOGIN_PATH:
           return login(request, 'password');

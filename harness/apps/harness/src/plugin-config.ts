@@ -1767,9 +1767,7 @@ function contractFields(
 ): Pick<TreeRowInput, 'contract' | 'manifest' | 'leafModule'> {
   const meta = bridgeOf(entry.plugin);
   if (meta === undefined) return {};
-  if (contractOf(meta.manifest) !== 'v2') {
-    return isHostMountModule(meta.module) ? { leafModule: meta.module } : {};
-  }
+  if (contractOf(meta.manifest) !== 'v2') return {};
   return { contract: 'v2', manifest: meta.manifest, leafModule: meta.module };
 }
 

@@ -206,10 +206,6 @@ export interface TreeRowInput {
    * 服務，是這一列掉了（#1477 PM 更正 3），不是「沒有服務所以不掛」。
    */
   readonly provides: readonly string[];
-  /**
-   * 這一列插件的契約（遷移期的暫時欄位，設計 9.3）。省略當 `v1-cordis`。**組合模式下**（`leaf-tree.ts`）`v2` 的列不進 Loader，
-   * 改經 `KernelSink` 送進內核；Cordis 樹（`plugin-tree.ts`）上 `v2` 的列照樣進 Loader，經轉接層（`v2-adapter.ts`）掛。
-   */
   readonly contract?: Contract;
   /** `v2` 的列要給內核的 manifest（依賴從它的 `consumes` 來）。`contract` 是 `v2` 時要有。 */
   readonly manifest?: Manifest;
@@ -364,6 +360,8 @@ export interface HostServiceSource {
     token: ServiceToken<unknown>,
   ): { value: unknown; provider: string; version: string } | undefined;
   readonly adopted: readonly AdoptedService[];
+  /** 內核還沒接上的列：它們宣告提供的服務取不到不算錯，留給接上之後的組裝判。 */
+  readonly rowsAwaitingKernel?: ReadonlySet<string>;
 }
 
 function gateOf(entry: ToolGateEntry): ToolGate {
@@ -557,7 +555,7 @@ async function assignSystemPrompt(
   for (const row of rows) {
     if (!row.provides.includes(systemPromptToken.name)) continue;
     const verdict = verdicts.get(row.id);
-    if (verdict?.kind !== 'active') continue;
+    if (verdict?.kind !== 'active' || source.rowsAwaitingKernel?.has(row.id) === true) continue;
     const id = treeId(row.id);
     if (found === undefined || found.provider !== id) {
       verdicts.set(row.id, {

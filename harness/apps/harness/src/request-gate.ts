@@ -4,6 +4,9 @@
  * 一台主機多人共用一把供應商 key：一條失控的 thread 同時開出十幾條模型串流，供應商回 429，所有人的請求一起退避、一起回來再撞。
  * 這一道閘數「整台 serve 同時有幾個模型請求在跑」，超過的排隊，不再一起撞牆。
  *
+ * 這裡是 single（serve 一個行程）的那一份，計數在行程內。per-thread 的計數在監督行程，對話行程經控制面取名額（`supervisor-request-gate.ts`），
+ * 語意照這裡；兩者都實作 {@link ModelRequestGate}，呼叫端不分。
+ *
  * ## 考慮過的四種形狀
  *
  * 供應商的配額是全機共用的資源。下面四種做法都考慮過，逐條回答為什麼是「數同時在跑幾個、超過的排隊」：
@@ -62,8 +65,16 @@ interface Waiter {
 /** 取到名額之後要還的那個函式；冪等。 */
 export type ReleaseSlot = () => void;
 
+/**
+ * 建模型的地方要的那一面：取一個名額，拿回還名額的函式。single 是行程內的 {@link RequestGate}；per-thread 的對話行程是經監督行程數全機的
+ * `SupervisorRequestGate`（`supervisor-request-gate.ts`），語意相同（見檔頭）。
+ */
+export interface ModelRequestGate {
+  acquire(signal?: AbortSignal): Promise<ReleaseSlot>;
+}
+
 /** 行程內的計數號誌，見檔頭。 */
-export class RequestGate {
+export class RequestGate implements ModelRequestGate {
   readonly #maxConcurrent: number;
   readonly #maxWaitMs: number;
   readonly #warn: ((line: string) => void) | undefined;
@@ -164,16 +175,30 @@ export class RequestGate {
   }
 
   #timeoutMessage(waitedMs: number): string {
-    return (
-      `模型請求排隊 ${String(waitedMs)} 毫秒仍沒有名額，沒有送出（上限 ${String(this.#maxConcurrent)}，` +
-      `現在在跑 ${String(this.#active)}、排隊 ${String(this.#queue.length)}）。` +
-      '下一步：調高 live-model 的 maxConcurrentRequests 或 maxWaitMs；或查是哪條 thread 開了大量子代理（同一步的 task／subagent 可重疊，背景子代理也各占一個）。'
-    );
+    return localCapacityMessage(waitedMs, this.#maxConcurrent, this.#active, this.#queue.length);
   }
 }
 
+/**
+ * 排隊逾時那一句（{@link LocalCapacityError} 的訊息與 serve 日誌那一行），single 與 per-thread 共用。
+ *
+ * @param waiting - 排隊的數字，把逾時的那一個自己算進去。
+ */
+export function localCapacityMessage(
+  waitedMs: number,
+  maxConcurrent: number,
+  active: number,
+  waiting: number,
+): string {
+  return (
+    `模型請求排隊 ${String(waitedMs)} 毫秒仍沒有名額，沒有送出（上限 ${String(maxConcurrent)}，` +
+    `現在在跑 ${String(active)}、排隊 ${String(waiting)}）。` +
+    '下一步：調高 live-model 的 maxConcurrentRequests 或 maxWaitMs；或查是哪條 thread 開了大量子代理（同一步的 task／subagent 可重疊，背景子代理也各占一個）。'
+  );
+}
+
 /** 訊號的原因；沒有原因（理論上不會）就拋標準的 AbortError。 */
-function abortReason(signal: AbortSignal | undefined): unknown {
+export function abortReason(signal: AbortSignal | undefined): unknown {
   return signal?.reason ?? new DOMException('This operation was aborted', 'AbortError');
 }
 

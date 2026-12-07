@@ -34,7 +34,7 @@ import type { ImageBudget } from '@nexus/core';
 
 import type { BaseChatOpenAI, BaseChatOpenAIFields } from './base-chat-openai.js';
 import { GatedChatOpenAI } from './gated-chat-openai.js';
-import type { RequestGate } from './request-gate.js';
+import type { ModelRequestGate } from './request-gate.js';
 
 /** 一次請求前的投影：回要送出的訊息。 */
 export type MessageProjector = (
@@ -49,7 +49,7 @@ export class AttachmentChatOpenAI extends GatedChatOpenAI {
     fields: BaseChatOpenAIFields,
     project: MessageProjector,
     imageBudget?: ImageBudget,
-    gate?: RequestGate,
+    gate?: ModelRequestGate,
   ) {
     super(fields, gate);
     this.#project = project;

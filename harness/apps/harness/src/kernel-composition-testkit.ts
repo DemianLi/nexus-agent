@@ -124,7 +124,12 @@ export class Composition {
       { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...options.env } },
     );
     const composition = new Composition(dir, child, leafListener);
-    composition.#send({ type: 'hello', version: PROTOCOL_VERSION, token: 'token' });
+    composition.#send({
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'token',
+      modelRequests: 0,
+    });
     await until(
       '組合行程的 hello',
       () => composition.reports.includes('hello'),

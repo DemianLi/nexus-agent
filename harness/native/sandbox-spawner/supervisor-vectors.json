@@ -1,13 +1,23 @@
 {
-  "protocolVersion": 8,
+  "protocolVersion": 9,
   "conversationCommands": [
     {
       "value": {
         "type": "hello",
-        "version": 8,
-        "token": "00112233445566778899aabbccddeeff"
+        "version": 9,
+        "token": "00112233445566778899aabbccddeeff",
+        "modelRequests": 0
       },
-      "hex": "7708000000200000003030313132323333343435353636373738383939616162626363646465656666"
+      "hex": "770900000020000000303031313232333334343535363637373838393961616262636364646565666600000000"
+    },
+    {
+      "value": {
+        "type": "hello",
+        "version": 9,
+        "token": "00112233445566778899aabbccddeeff",
+        "modelRequests": 8
+      },
+      "hex": "770900000020000000303031313232333334343535363637373838393961616262636364646565666608000000"
     },
     {
       "value": {
@@ -43,24 +53,42 @@
         "interruptId": "0123456789abcdef"
       },
       "hex": "6e070000001000000030313233343536373839616263646566"
+    },
+    {
+      "value": {
+        "type": "granted",
+        "request": 4294967295
+      },
+      "hex": "67ffffffff"
+    },
+    {
+      "value": {
+        "type": "timed-out",
+        "request": 3,
+        "waitedMs": 60000,
+        "active": 8,
+        "waiting": 2,
+        "limit": 8
+      },
+      "hex": "650300000060ea0000080000000200000008000000"
     }
   ],
   "conversationReports": [
     {
       "value": {
         "type": "hello",
-        "version": 8,
+        "version": 9,
         "runsLoop": true
       },
-      "hex": "560800000001"
+      "hex": "560900000001"
     },
     {
       "value": {
         "type": "hello",
-        "version": 8,
+        "version": 9,
         "runsLoop": false
       },
-      "hex": "560800000000"
+      "hex": "560900000000"
     },
     {
       "value": {
@@ -127,15 +155,36 @@
         "request": 4294967295
       },
       "hex": "57ffffffff"
+    },
+    {
+      "value": {
+        "type": "acquire",
+        "request": 1
+      },
+      "hex": "4301000000"
+    },
+    {
+      "value": {
+        "type": "release",
+        "request": 1
+      },
+      "hex": "5501000000"
+    },
+    {
+      "value": {
+        "type": "cancel",
+        "request": 4294967295
+      },
+      "hex": "58ffffffff"
     }
   ],
   "frontRequests": [
     {
       "value": {
         "type": "hello",
-        "version": 8
+        "version": 9
       },
-      "hex": "4608000000"
+      "hex": "4609000000"
     },
     {
       "value": {
@@ -180,10 +229,10 @@
     {
       "value": {
         "type": "hello",
-        "version": 8,
+        "version": 9,
         "token": "00112233445566778899aabbccddeeff"
       },
-      "hex": "6608000000200000003030313132323333343435353636373738383939616162626363646465656666"
+      "hex": "6609000000200000003030313132323333343435353636373738383939616162626363646465656666"
     },
     {
       "value": {
@@ -312,9 +361,9 @@
     {
       "value": {
         "type": "hello",
-        "version": 8
+        "version": 9
       },
-      "hex": "6b08000000"
+      "hex": "6b09000000"
     },
     {
       "value": {
@@ -367,9 +416,9 @@
     {
       "value": {
         "type": "hello",
-        "version": 8
+        "version": 9
       },
-      "hex": "4b08000000"
+      "hex": "4b09000000"
     },
     {
       "value": {
