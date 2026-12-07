@@ -44,7 +44,7 @@ const RECORDER = join(HERE, '..', '..', 'conversation-restore.fixture.ts');
 
 /**
  * 前導那台觸發摘要的門檻：情境 4 第三輪結束時訊息是 8 則（三輪問答加一次工具往返），第四輪那次模型呼叫之前才過門檻，
- * 摘要因此落在第四輪的回答之前（乾跑核過：日誌的 `compaction/summary` 在第四輪的 `model/start` 之前）。
+ * 摘要因此落在第四輪的回答之前。`recordPrelude` 在日誌裡找不到 `compaction/summary` 就停下。
  * 留下的量壓到最小，原始的工具結果一定落在切點之前。
  */
 const COMPACT_SUMMARIZATION = {
