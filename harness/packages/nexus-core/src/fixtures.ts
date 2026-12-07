@@ -25,7 +25,8 @@ import type {
   SessionTelemetrySharingStatus,
 } from './index.js';
 import { LLM_STREAM_CONFIG_KEY } from './native-loop/events.js';
-import type { ModelStreamAround, ModelStreamChunk } from './native-loop/events.js';
+import type { ModelStreamAround } from './native-loop/events.js';
+import type { ModelDescription, ModelPort, ModelRequest, ModelStreamChunk } from '@nexus/model';
 
 /**
  * 一個什麼都不做、只有名字有意義的工具。
@@ -177,10 +178,11 @@ export function pastLogDepthCap(): unknown {
  * `langchain` 的 `fakeModel()`，加上 native 的 `llm/stream` 接法：呼叫 config 的 `configurable[LLM_STREAM_CONFIG_KEY]` 有環繞函式時，
  * 經它打這顆假模型：`next()` 打假模型、交出一顆內容同回覆的 chunk。監聽者迭代過 `next()` 就回假模型那則訊息（不看它改了什麼），否則把它
  * yield 的 `delta.content` 接成一則純文字訊息。`bindTools`、`withConfig` 綁出來的（連同它們的 `bound`）也照這樣接。沒有環繞函式時跟 `fakeModel()` 完全相同。
+ * 也是 `ModelPort`：`streamChunks` 呼叫假模型的 `invoke`、交出一顆內容同回覆的 chunk（形狀同上面 `next()` 交出的那顆）。
  * @returns 跟 `fakeModel()` 同一套建構方法的假模型。
  */
-export function fakeModel(): ReturnType<typeof langchainFakeModel> {
-  return takesLlmStream(langchainFakeModel());
+export function fakeModel(): ReturnType<typeof langchainFakeModel> & ModelPort {
+  return takesLlmStream(langchainFakeModel()) as ReturnType<typeof langchainFakeModel> & ModelPort;
 }
 
 /**
@@ -196,6 +198,31 @@ export function takesLlmStream<M extends object>(model: M): M {
       if ((property === 'bindTools' || property === 'withConfig') && typeof value === 'function')
         return (...args: unknown[]) =>
           takesLlmStream((value as (...a: unknown[]) => object).apply(receiver, args));
+      if (property === 'streamChunks')
+        return async function* (request: ModelRequest): AsyncGenerator<ModelStreamChunk> {
+          request.signal?.throwIfAborted();
+          const invoke = Reflect.get(target, 'invoke', receiver) as (
+            input: unknown,
+            config?: unknown,
+          ) => Promise<AIMessage>;
+          const answered = await invoke.call(
+            receiver,
+            [...request.messages],
+            request.signal === undefined ? undefined : { signal: request.signal },
+          );
+          yield chunkOf(answered);
+        };
+      if (property === 'describeModel')
+        return (): ModelDescription => ({
+          model: 'fake',
+          route: { model: 'fake' },
+          displayName: 'fake',
+        });
+      if (property === 'previewParams')
+        return (request: Omit<ModelRequest, 'messages'>): Readonly<Record<string, unknown>> => ({
+          model: 'fake',
+          ...request.params,
+        });
       if (property === 'invoke' && typeof value === 'function')
         return (input: unknown, config?: { configurable?: Record<string, unknown> }) => {
           const invoke = (value as (i: unknown, c: unknown) => Promise<AIMessage>).bind(receiver);

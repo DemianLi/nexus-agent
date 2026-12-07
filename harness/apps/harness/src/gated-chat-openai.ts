@@ -126,6 +126,23 @@ export class GatedChatOpenAI extends GuardedChatOpenAI {
   }
 
   /**
+   * `ModelPort` 的串流面：同三個方法的順序「便宜的檢查 → 取名額 → 投影 → 送」。消費者 `break`／`throw` 直接打到這顆生成器，
+   * `finally` 還名額；中止訊號舉起來的那一刻名額也還（{@link #enter}）。
+   */
+  override async *streamChunks(
+    request: Parameters<BaseChatOpenAI['streamChunks']>[0],
+  ): ReturnType<BaseChatOpenAI['streamChunks']> {
+    this.precheck(request.messages);
+    const release = await this.#enter(request.signal);
+    try {
+      request.signal?.throwIfAborted();
+      yield* super.streamChunks({ ...request, messages: await this.#prepare(request.messages) });
+    } finally {
+      release();
+    }
+  }
+
+  /**
    * 消費者提早結束（`break` 觸發 `return()`，或呼叫 `throw()`）時**先中止底下的請求**，名額與連線一起收。
    *
    * 一顆 `consumer` 訊號跟呼叫端的 `signal` 合併，消費者停下就 `abort()`；生成器自己的收尾不等，因為它排在還沒到的那一段後面。

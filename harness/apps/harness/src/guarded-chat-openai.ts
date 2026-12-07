@@ -51,6 +51,17 @@ export class GuardedChatOpenAI extends BaseChatOpenAI {
     }
   }
 
+  /** `ModelPort` 的串流面：丟出來的錯同樣先過 {@link GuardedChatOpenAIFields.translateFailure}。 */
+  override async *streamChunks(
+    ...args: Parameters<BaseChatOpenAI['streamChunks']>
+  ): ReturnType<BaseChatOpenAI['streamChunks']> {
+    try {
+      yield* super.streamChunks(...args);
+    } catch (error: unknown) {
+      throw this.#translate(error);
+    }
+  }
+
   /** `BaseChatOpenAI.withConfig` 寫死 `new BaseChatOpenAI`，不覆寫的話 `bindTools` 之後就沒有這一層。 */
   override withConfig(
     config: Parameters<BaseChatOpenAI['withConfig']>[0],

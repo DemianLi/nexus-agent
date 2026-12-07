@@ -25,7 +25,9 @@ import type { ChatResult } from '@langchain/core/outputs';
 import { fromLoggedMessage } from '@nexus/core';
 import type { LoggedMessage, SessionEvent } from '@nexus/core';
 
-import { passAroundOnce, takeAround, withoutAround } from './base-chat-openai.js';
+import type { ModelDescription, ModelPort, ModelRequest, ModelStreamChunk } from '@nexus/model';
+
+import { chunkOfMessage, passAroundOnce, takeAround, withoutAround } from './base-chat-openai.js';
 
 /** 腳本游標。`bindTools` 產生的副本與本體共用同一份，同 `ScriptedChatModel`。 */
 export interface ReplayModelState {
@@ -65,7 +67,7 @@ interface ReplayChatModelOptions extends BaseChatModelParams {
 }
 
 /** 照腳本吐回錄好的訊息。見模組說明。 */
-export class ReplayChatModel extends BaseChatModel {
+export class ReplayChatModel extends BaseChatModel implements ModelPort {
   private readonly script: readonly LoggedMessage[];
   private readonly shared: ReplayModelState;
   readonly model: string | undefined;
@@ -136,6 +138,21 @@ export class ReplayChatModel extends BaseChatModel {
       );
     }
     return message;
+  }
+
+  /** `ModelPort` 的串流面：吐一顆從腳本下一則推出來的 chunk；腳本用完就拋。 */
+  async *streamChunks(request: ModelRequest): AsyncGenerator<ModelStreamChunk> {
+    request.signal?.throwIfAborted();
+    yield chunkOfMessage(this.nextMessage());
+  }
+
+  describeModel(): ModelDescription {
+    const model = this.model ?? 'replay';
+    return { model, route: { model }, displayName: this._llmType() };
+  }
+
+  previewParams(request: Omit<ModelRequest, 'messages'>): Readonly<Record<string, unknown>> {
+    return { model: this.model ?? 'replay', ...request.params };
   }
 
   async _generate(
