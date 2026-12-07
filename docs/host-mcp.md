@@ -50,6 +50,24 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 連線池一個插件實體一座：宿主不在執行中改插件設定，所以等於整個宿主一座。宿主結束時不卸載插件，連線不送 `DELETE`，隨行程結束。
 - 橋的日誌（監督者的進度與放棄）寫 stderr，前綴 `nexus-host: mcp`。
 
+## 組合行程代發
+
+組合模式下（監督行程帶 `--composition`），MCP 的連線與呼叫由 Rust 組合行程經它自己在宿主上的連線（`Role::Composition`）發；葉子沒有連線也沒有呼叫權，只能經橋叫 `mcp_open`、`mcp_call`、`mcp_watch`、`mcp_release`（`host/src/composition/mcp_port.rs`）。
+
+| method | payload | 塊 | 收尾 |
+| --- | --- | --- | --- |
+| `mcp_open` | `{ name, elicitation? }` | 宿主 `open` 的清單文件字串塊，原樣轉 | `{ binding, ready: {chunks, bytes} }` |
+| `mcp_call` | `{ binding, method, params }`（`params` 是 JSON 文字） | 結果的字串塊，原樣轉 | 宿主 `call` 收尾的 `{chunks, bytes}` |
+| `mcp_watch` | `{ binding }` | 工具藏起來或放回來時一塊 `hidden` 或 `shown` | 綁定結束時 `null` |
+| `mcp_release` | `{ binding }` | 無 | `null` |
+
+- `name` 對應宿主 `servers` 表（見〈插件與服務〉）；payload 沒有網址、command 與憑證值的欄位，多的欄位回 `bad_payload`。宿主帶 `--mcp-composition-only` 時也只收名字，所以葉子即使能偽造宿主連線也送不進整列設定。
+- 宿主的 `open` 是掛著的綁定。`mcp_open` 在宿主送完 `ready` 就收尾，帶組合行程自己編的 `binding`（只在這條橋上有效，同時最多 32 個）；宿主那一次 `open` 留著，`mcp_release` 或葉子斷線才取消。
+- 塊原樣轉、不整份緩衝：宿主一塊最多 32 KiB，橋一塊最多 128 KiB。橋排著的到了暫停線，組合行程就不再讀宿主連線（`HostLink::set_read_paused`），宿主那邊的寫入被核心擋住，一路擋回 server；橋恢復（`Resumed`）再接著讀。葉子一直不讀的話，橋照 `STALL_TIMEOUT` 斷線，斷線時取消宿主那邊的呼叫。
+- 錯誤碼原樣帶宿主的（`denied`、`bad_payload`、`service_error`…）。組合行程沒連上宿主：`service_error`；宿主那條連線已有 64 個呼叫在跑或排著的寫不出去：`busy`。
+- 葉子取消一次呼叫：取消宿主那邊對應的呼叫。宿主斷線：所有綁定作廢，還在跑的呼叫各回一次 `service_error`（`宿主斷線，這個綁定沒了；要重新 mcp_open`），重連之後不自動重開。
+- 沒帶 `--host-socket`：這四個 method 不存在。
+
 ## 橋
 
 `bridge.rs`：連線池、監督者與每一次請求跑在自己的執行緒（tokio current_thread）。宿主那一側送命令不會卡；結果排進收件匣、
