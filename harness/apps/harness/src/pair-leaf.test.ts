@@ -7,6 +7,7 @@ import { PairConnectError } from '@nexus/host-bridge';
 import type { Json, PairConnectOptions, PairDisconnect } from '@nexus/host-bridge';
 import { describe, expect, it } from 'vitest';
 
+import type { McpBridgeClient } from './composition-mcp-bridge.js';
 import type { BindOutcome } from './conversation-control.js';
 import { BRIDGE_LOST_EXIT_CODE, BRIDGE_UNREACHABLE_EXIT_CODE, startPairLeaf } from './pair-leaf.js';
 import type { PairLeafControl } from './pair-leaf.js';
@@ -215,6 +216,47 @@ describe('會話日誌的橋（#2571）', () => {
     ).rejects.toThrow('不能問核准');
 
     expect(connected).toEqual([]);
+  });
+
+  it('組合模式的 MCP：連上之後交出的連線照原樣轉 method、payload、選項給橋（#2699）', async () => {
+    const calls: unknown[][] = [];
+    const client = {
+      closed,
+      call(this: unknown, ...args: unknown[]) {
+        calls.push([this, ...args]);
+        return Promise.resolve('ok');
+      },
+    };
+    const links: McpBridgeClient[] = [];
+    await startPairLeaf({
+      socketPath: '/run/p.sock',
+      control,
+      log: () => undefined,
+      exit: () => undefined,
+      connect: async () => client as never,
+      mcp: { connect: (link) => links.push(link) },
+    });
+    expect(links).toHaveLength(1);
+    const signal = new AbortController().signal;
+    await expect(links[0]!.call('mcp_call', { binding: 1 }, { signal })).resolves.toBe('ok');
+    expect(calls).toEqual([[client, 'mcp_call', { binding: 1 }, { signal }]]);
+  });
+
+  it('要叫 MCP 而連線叫不了就拋，不靜默改由葉子直連', async () => {
+    const links: unknown[] = [];
+
+    await expect(
+      startPairLeaf({
+        socketPath: '/run/p.sock',
+        control,
+        log: () => undefined,
+        exit: () => undefined,
+        connect: async () => ({ closed }) as never,
+        mcp: { connect: (link) => links.push(link) },
+      }),
+    ).rejects.toThrow('不能叫 MCP');
+
+    expect(links).toEqual([]);
   });
 });
 

@@ -27,6 +27,8 @@ import { parseArgs } from 'node:util';
 import type { AgentLoopKind } from '@nexus/core';
 
 import { resolveHarnessHome } from './harness-home.js';
+import { CREDENTIALS_FILE } from './credentials.js';
+import { hostMcpServers, mcpServerConfigs, type HostMcpServer } from './host-mcp-servers.js';
 import { hostPluginRows, writeHostPluginsFile } from './host-plugins-file.js';
 import { findNativeBinary } from './native-binary.js';
 import { loadLaunchEnv, processLaunchEnv, type LaunchEnvironment } from './launch-env.js';
@@ -447,15 +449,7 @@ export function resolveProcessModel(context: LaunchContext): {
   readonly modelRequests?: { readonly limit: number; readonly waitMs: number };
 } {
   if (isPrintOnly(context.argv)) return { mode: 'single' };
-  const { patch } = parseArgs({
-    args: [...context.argv],
-    options: { patch: { type: 'string', multiple: true } },
-    strict: false,
-    allowPositionals: true,
-  }).values;
-  const patches = Array.isArray(patch)
-    ? patch.filter((value): value is string => typeof value === 'string')
-    : undefined;
+  const patches = patchesOf(context.argv);
   let entries: readonly ConfigEntry[];
   try {
     // 警告不在這裡印：`runServe` 疊同一份清單時會印一次，這裡再印就是兩次。
@@ -497,6 +491,34 @@ export function resolveProcessModel(context: LaunchContext): {
     ...(mode === 'per-thread' && setting.composition && { composition: true as const }),
     ...(modelRequests !== undefined && { modelRequests }),
   };
+}
+
+/** `--patch` 給的那幾個檔，照命令列順序；沒給是 `undefined`。 */
+function patchesOf(argv: readonly string[]): readonly string[] | undefined {
+  const { patch } = parseArgs({
+    args: [...argv],
+    options: { patch: { type: 'string', multiple: true } },
+    strict: false,
+    allowPositionals: true,
+  }).values;
+  return Array.isArray(patch)
+    ? patch.filter((value): value is string => typeof value === 'string')
+    : undefined;
+}
+
+/**
+ * 組合模式下宿主的 `servers` 表：疊同一份清單（{@link resolveProcessModel} 已經疊過一次、沒壞才走到這裡），取 MCP 列換成範本。
+ * 警告不在這裡印，理由同 {@link resolveProcessModel}。
+ */
+function compositionMcpServers(context: LaunchContext): Readonly<Record<string, HostMcpServer>> {
+  const patches = patchesOf(context.argv);
+  const entries = composeDefaultEntries({
+    serve: true,
+    env: context.env,
+    warn: () => {},
+    ...(patches !== undefined && { patches }),
+  });
+  return hostMcpServers(mcpServerConfigs(entries), context.cwd ?? process.cwd());
 }
 
 /**
@@ -561,9 +583,17 @@ export function launchProcessModel(context: LaunchContext): false {
   const home = resolveHarnessHome(context.env);
   mkdirSync(home, { recursive: true, mode: 0o700 });
   // 宿主的插件清單每次啟動照當下的環境重寫（整份歸 harness，`host-plugins-file.ts`）。
+  // 組合模式下 MCP 由組合行程只送名字，宿主照 `servers` 表開、從受管憑證檔代入憑證（#2699）。
   writeHostPluginsFile(
     join(home, HOST_PLUGINS_FILE),
-    hostPluginRows(context.env, context.cwd ?? process.cwd(), proxyLaunchEnv(context, home)),
+    hostPluginRows(
+      context.env,
+      context.cwd ?? process.cwd(),
+      proxyLaunchEnv(context, home),
+      composition === undefined
+        ? undefined
+        : { servers: compositionMcpServers(context), credentials: join(home, CREDENTIALS_FILE) },
+    ),
   );
   const kernelTree = { file: join(home, KERNEL_TREE_FILE) };
   if (composition !== undefined) writeKernelTreeFile(kernelTree.file);

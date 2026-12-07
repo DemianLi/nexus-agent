@@ -24,6 +24,13 @@ import {
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 import { PAIR_ATTACH_METHOD, PairClient } from '@nexus/host-bridge';
 import { DEFAULT_REBIND_WAIT_MS } from '@nexus/plugin-mcp';
+
+import {
+  startLegacyHttp,
+  startMeasureHttp,
+  startModernHttp,
+} from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
+import type { RecordedRequest } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import {
   createMuxFetch,
   createWireClient,
@@ -1796,6 +1803,251 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(replies(await turn(client, 'thread-mcp-comp', '你好'))).toEqual(['好']);
       expect(running.log().split(MCP_REPORT_COMPOSITION_NOTICE)).toHaveLength(2);
     }, 180_000);
+
+    it.each([
+      ['新協定（@modelcontextprotocol/server 2.x）', startModernHttp, '2026-07-28'],
+      ['舊協定', startLegacyHttp, undefined],
+    ] as const)(
+      '開關開，%s：工具呼叫經組合行程由宿主代發，宿主照 servers 表連、從受管憑證檔代入憑證（#2699）',
+      async (_label, startFixture, protocol) => {
+        const fixture = await startFixture();
+        onTestFinished(() => fixture.close());
+        const secret = 'FAKE-composition-token-0123456789';
+        const row = [
+          '- insert:',
+          '    - id: mcp-notes',
+          "      name: '@nexus/plugin-mcp'",
+          `      config: ${JSON.stringify({
+            serverName: 'notes',
+            approval: { default: 'allow' },
+            connection: {
+              transport: 'http',
+              url: fixture.url,
+              headers: { Authorization: { credential: 'NEXUS_TEST_NOTES', prefix: 'Bearer ' } },
+            },
+          })}`,
+          '',
+        ].join('\n');
+        const running = await start(
+          [
+            {
+              content: '',
+              toolCalls: [{ name: 'mcp__notes__fetch_release_note', args: { topic: '橋' } }],
+            },
+            { content: '收工' },
+          ],
+          row,
+          async (home) => {
+            await writeFile(
+              join(home, CREDENTIALS_FILE),
+              `version: 1\nrefs:\n  NEXUS_TEST_NOTES: ${secret}\n`,
+              { mode: 0o600 },
+            );
+          },
+          [],
+          { composition: true },
+        );
+        const client = await clientOf(await running.loginUrl(1));
+        const state = await turn(client, 'thread-mcp-via-composition', '查');
+        expect(JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'))).toContain(
+          '橋｜',
+        );
+        const calls = fixture.requests.filter((request) =>
+          request.rpcMethods.includes('tools/call'),
+        );
+        expect(calls.length).toBeGreaterThan(0);
+        // 憑證只有宿主代入得到：葉子手上的是占位值，自己連的話送出去的是它。
+        for (const request of fixture.requests) {
+          expect(request.authorization).toBe(`Bearer ${secret}`);
+        }
+        if (protocol !== undefined) expect(calls[0]?.protocolVersion).toBe(protocol);
+        const plugins = JSON.parse(
+          await readFile(join(running.home, 'host-plugins.json'), 'utf8'),
+        ) as { config: { servers: Record<string, unknown>; credentials: string } }[];
+        expect(Object.keys(plugins[0]!.config.servers)).toEqual(['notes']);
+        expect(plugins[0]!.config.credentials).toBe(join(running.home, CREDENTIALS_FILE));
+        expect(JSON.stringify(plugins)).not.toContain(secret);
+      },
+      180_000,
+    );
+
+    const measureRow = (url: string): string =>
+      [
+        '- insert:',
+        '    - id: mcp-measure',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify({
+          serverName: 'measure',
+          approval: { default: 'allow' },
+          connection: { transport: 'http', url },
+        })}`,
+        '',
+      ].join('\n');
+
+    const toolCallsOf = (requests: readonly RecordedRequest[]): RecordedRequest[] =>
+      requests.filter((request) => request.rpcMethods.includes('tools/call'));
+
+    it.each([
+      ['新協定', 'modern'],
+      ['舊協定', 'legacy'],
+    ] as const)(
+      '開關開，%s：取消一次工具呼叫，server 那一側的那則請求被中止（#2570、#2699）',
+      async (_label, protocol) => {
+        const aborted: RecordedRequest[] = [];
+        const fixture = await startMeasureHttp(protocol, {
+          onClose: (request, finished) => {
+            if (!finished) aborted.push(request);
+          },
+        });
+        onTestFinished(() => fixture.close());
+        const running = await start(
+          [
+            { content: '', toolCalls: [{ name: 'mcp__measure__hang', args: {} }] },
+            { content: '停了' },
+          ],
+          measureRow(fixture.url),
+          undefined,
+          [],
+          { composition: true },
+        );
+        const client = await clientOf(await running.loginUrl(1));
+        const thread = `thread-cancel-${protocol}`;
+        const events = await client.openEvents(thread);
+        await client.runStart(thread, '卡住');
+        await expect.poll(() => toolCallsOf(fixture.requests).length, { timeout: 60_000 }).toBe(1);
+        await client.runCancel(thread);
+        await foldTurn(events);
+        await events.return?.(undefined);
+
+        const [call] = toolCallsOf(fixture.requests);
+        await expect.poll(() => aborted.includes(call!), { timeout: 15_000 }).toBe(true);
+        const notified = fixture.requests.some((request) =>
+          request.rpcMethods.includes('notifications/cancelled'),
+        );
+        // 舊協定 server 收得到取消通知；新協定只看得到那則 POST 被中止（docs/host-mcp.md〈跟 TS 的差距〉的取消那一條）。
+        if (protocol === 'legacy') expect(notified).toBe(true);
+        console.log(
+          `[#2699 取消] ${protocol}：那則 tools/call 被中止，server 收到取消通知：${String(notified)}`,
+        );
+      },
+      180_000,
+    );
+
+    it('量測：同一個 MCP 工具呼叫開關關與開的耗時，1 KiB／1 MiB／16 MiB 的端到端時間與記憶體高水位，超過 16 MiB 照舊拒（#2699）', async () => {
+      const MiB = 1024 * 1024;
+      const SMALL = 20;
+      const sizes = [
+        ['1 KiB', 1024],
+        ['1 MiB', MiB],
+        // 結果包上 JSON-RPC 的封套之後仍在 16 MiB 之內；下一筆剛好超過。
+        ['16 MiB − 1 KiB', 16 * MiB - 1024],
+        ['16 MiB + 1 KiB', 16 * MiB + 1024],
+      ] as const;
+      const highWater = (pid: number): number => {
+        const line = readFileSync(`/proc/${String(pid)}/status`, 'utf8')
+          .split('\n')
+          .find((entry) => entry.startsWith('VmHWM:'));
+        return Number(line?.replace(/\D+/gu, '') ?? 'NaN');
+      };
+      const peakOf = (pids: readonly number[]): number =>
+        Math.max(...pids.map((pid) => highWater(pid)));
+
+      interface Measured {
+        readonly small: number[];
+        readonly sized: { label: string; ms: number; status: string; error?: string }[];
+        readonly memory: {
+          leafBefore: number;
+          leafAfter: number;
+          compBefore?: number;
+          compAfter?: number;
+        };
+      }
+
+      async function measure(composition: boolean): Promise<Measured> {
+        const fixture = await startMeasureHttp('modern');
+        onTestFinished(() => fixture.close());
+        const calls = [
+          ...Array.from({ length: SMALL }, () => 16),
+          ...sizes.map(([, bytes]) => bytes),
+        ];
+        const running = await start(
+          calls.flatMap((bytes) => [
+            { content: '', toolCalls: [{ name: 'mcp__measure__blob', args: { bytes } }] },
+            { content: '好' },
+          ]),
+          measureRow(fixture.url),
+          undefined,
+          [],
+          { composition },
+        );
+        const supervisor = running.child.pid!;
+        const client = await clientOf(await running.loginUrl(1));
+        const thread = `thread-measure-${composition ? 'on' : 'off'}`;
+        const timed = async (bytes: number) => {
+          const startedAt = performance.now();
+          const state = await turn(client, thread, `取 ${String(bytes)}`);
+          const ms = performance.now() - startedAt;
+          const entry = state.entries.find((item) => item.kind === 'tool');
+          return { ms, status: entry?.status ?? 'none', error: entry?.error };
+        };
+        // 第一輪含連線與握手，不算進比較。
+        await timed(16);
+        const small: number[] = [];
+        for (let i = 1; i < SMALL; i += 1) small.push((await timed(16)).ms);
+        const leaves = () => childrenRunning(supervisor, 'conversation-process');
+        const comps = () => childrenRunning(supervisor, 'nexus-composition');
+        const leafBefore = peakOf(leaves());
+        const compBefore = composition ? peakOf(comps()) : undefined;
+        const sized: Measured['sized'] = [];
+        for (const [label, bytes] of sizes) {
+          const result = await timed(bytes);
+          sized.push({
+            label,
+            ms: result.ms,
+            status: result.status,
+            ...(result.error !== undefined && { error: result.error }),
+          });
+        }
+        return {
+          small,
+          sized,
+          memory: {
+            leafBefore,
+            leafAfter: peakOf(leaves()),
+            ...(composition && { compBefore, compAfter: peakOf(comps()) }),
+          },
+        };
+      }
+
+      const off = await measure(false);
+      const on = await measure(true);
+      const stat = (values: readonly number[]): string =>
+        `p50 ${percentile(values, 50).toFixed(1)}、p99 ${percentile(values, 99).toFixed(1)} ms`;
+      const lines = [
+        `[#2699 量測] 一輪一次 MCP 工具呼叫（16 位元組，${String(SMALL - 1)} 輪）：開關關 ${stat(off.small)}；開關開 ${stat(on.small)}`,
+        ...sizes.map(([label], i) => {
+          const a = off.sized[i]!;
+          const b = on.sized[i]!;
+          return `[#2699 量測] ${label}：開關關 ${a.ms.toFixed(0)} ms（${a.status}）；開關開 ${b.ms.toFixed(0)} ms（${b.status}）`;
+        }),
+        `[#2699 量測] VmHWM（kB，大小那幾輪之前→之後）：開關關 葉子 ${String(off.memory.leafBefore)}→${String(off.memory.leafAfter)}；` +
+          `開關開 葉子 ${String(on.memory.leafBefore)}→${String(on.memory.leafAfter)}、組合行程 ${String(on.memory.compBefore)}→${String(on.memory.compAfter)}`,
+        `[#2699 量測] 超過 16 MiB 的錯誤：開關關「${off.sized[3]?.error ?? ''}」；開關開「${on.sized[3]?.error ?? ''}」`,
+      ];
+      console.log(lines.join('\n'));
+
+      for (const measured of [off, on]) {
+        expect(measured.sized.slice(0, 3).map((entry) => entry.status)).toEqual([
+          'done',
+          'done',
+          'done',
+        ]);
+        expect(measured.sized[3]?.status).toBe('failed');
+      }
+      expect(on.sized[3]?.error).toBe(off.sized[3]?.error);
+      // 16 MiB 那一輪整輪也遠在橋的 STALL_TIMEOUT（30 秒）之內：葉子一直在讀，不會被當成不讀而斷線。
+      expect(on.sized[2]!.ms).toBeLessThan(30_000);
+    }, 600_000);
 
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
       const running = await start([{ content: '開關關的回覆。' }]);

@@ -19,6 +19,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import type { NodeIncomingMessageLike } from '@modelcontextprotocol/node';
+import { z } from 'zod';
 import { registerFixtureTools } from './fixture-tools.js';
 import { registerModernTools } from './modern-tools.js';
 import { MEMO_TEXT, MEMO_URI } from './resource-fixtures.js';
@@ -135,6 +136,66 @@ export function startLegacyHttp(): Promise<HttpFixture> {
       await transport.handleRequest(request, response, body);
     },
     () => Promise.resolve(),
+  );
+}
+
+/**
+ * 起一台只掛兩支量測工具的 server（#2699 的組合模式量測）：`blob { bytes }` 回一塊剛好 `bytes` 個 ASCII 字元的文字，`hang` 永遠不回。
+ * 新舊協議各一種寫法，工具同名同行為；`hooks` 給量測看每個請求何時到、何時被中止。
+ */
+export function startMeasureHttp(
+  protocol: 'modern' | 'legacy',
+  hooks: FixtureHooks = {},
+): Promise<HttpFixture> {
+  const blob = ({ bytes }: { bytes: number }) => ({
+    content: [{ type: 'text' as const, text: 'x'.repeat(bytes) }],
+  });
+  const hang = () => new Promise<never>(() => {});
+  if (protocol === 'modern') {
+    const handler = createMcpHandler(() => {
+      const server = new McpServer(
+        { name: 'nexus-measure-http', version: '0.0.0' },
+        { capabilities: { tools: {} } },
+      );
+      server.registerTool(
+        'blob',
+        {
+          description: '回指定位元組數的文字。',
+          inputSchema: z.object({ bytes: z.number().int() }),
+        },
+        blob,
+      );
+      server.registerTool('hang', { description: '永遠不回。', inputSchema: z.object({}) }, hang);
+      return server;
+    });
+    const handle = toNodeHandler(handler);
+    return startHttpFixture(
+      async (request, response, body) => {
+        await handle(request as NodeIncomingMessageLike, response, body);
+      },
+      () => handler.close(),
+      hooks,
+    );
+  }
+  return startHttpFixture(
+    async (request, response, body) => {
+      const server = new LegacyMcpServer({ name: 'nexus-measure-http', version: '0.0.0' });
+      server.registerTool(
+        'blob',
+        { description: '回指定位元組數的文字。', inputSchema: { bytes: z.number().int() } },
+        blob,
+      );
+      server.registerTool('hang', { description: '永遠不回。', inputSchema: {} }, hang);
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+      response.on('close', () => {
+        void transport.close();
+        void server.close();
+      });
+      await server.connect(transport);
+      await transport.handleRequest(request, response, body);
+    },
+    () => Promise.resolve(),
+    hooks,
   );
 }
 

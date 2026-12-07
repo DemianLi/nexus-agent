@@ -8,9 +8,12 @@
 export { HostClient } from './client.js';
 export { HOST_ABSENCE_CODES, HostCallError } from './errors.js';
 export {
+  PairCallError,
   PairClient,
   PairConnectError,
+  PairPeerGoneError,
   PairSendError,
+  type PairCallOptions,
   type PairConnectOptions,
   type PairDisconnect,
 } from './pair-client.js';

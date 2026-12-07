@@ -13,9 +13,10 @@
  * @module
  */
 
-import type { HostClient } from '@nexus/host-bridge';
+import { ABSENT_HOST_BRIDGE, type HostClient } from '@nexus/host-bridge';
 
 import { APPROVAL_CALLS_IN_FLIGHT } from './composition-approval.js';
+import { createCompositionMcpLink } from './composition-mcp-bridge.js';
 import { createSessionLogLink } from './composition-session-store.js';
 import { ConversationControl } from './conversation-control.js';
 import { connectHost, createConversationHostBridge, parseHostSocketArg } from './host-client.js';
@@ -88,6 +89,10 @@ async function main(): Promise<void> {
     const { hostSocket, rest: serveArgv } = parseHostSocketArg(rest);
     const auth = await openPeerSocketAuth(socketPath);
     const hostBridge = createConversationHostBridge(hostSocket);
+    // 組合模式：MCP 由組合行程代發，葉子的 `mcp/client` 經橋走（#2699）；宿主只收組合行程的 MCP 呼叫。
+    const mcp = kernel === undefined ? undefined : createCompositionMcpLink();
+    const serveHostBridge =
+      mcp === undefined ? hostBridge?.bridge : mcp.bridge(hostBridge?.bridge ?? ABSENT_HOST_BRIDGE);
     // serve 起好之後才有 handler 可以交給控制面；在那之前來的請求看到的是還沒綁。
     const bound: { control?: ConversationControl } = {};
     const sessionLog = compositionSessionLog === undefined ? undefined : createSessionLogLink();
@@ -102,7 +107,7 @@ async function main(): Promise<void> {
         auth,
         boundThread: () => bound.control?.boundThread,
         onTurn: (threadId, phase) => bound.control?.turn(threadId, phase),
-        ...(hostBridge !== undefined && { hostBridge: hostBridge.bridge }),
+        ...(serveHostBridge !== undefined && { hostBridge: serveHostBridge }),
         ...(kernel !== undefined && { kernel }),
         ...(sessionLog !== undefined && { sessionLog }),
         ...(pairSocketPath !== undefined && { approval: openApproval }),
@@ -145,6 +150,7 @@ async function main(): Promise<void> {
       control,
       ...(sessionLog !== undefined && { sessionLog }),
       ...(approval.link !== undefined && { approval: approval.link }),
+      ...(mcp !== undefined && { mcp }),
       ...(kernelTree !== undefined && {
         kernel: (report, commit, take) =>
           createKernelLeaf(
