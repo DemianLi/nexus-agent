@@ -53,6 +53,7 @@ describe('記憶進到 system prompt', () => {
     const model = new ScriptedChatModel({ turns: [{ content: '知道了。' }] });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [createMemoryPlugin({ sources: ['/PROJECT.md', '/AGENTS.md'] })],
@@ -98,6 +99,7 @@ describe('記憶進到 system prompt', () => {
     };
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [createMemoryPlugin(), guard],
@@ -130,6 +132,7 @@ describe('記憶進到 system prompt', () => {
     for (const source of ['/EMPTY.md', '/MISSING.md']) {
       const model = new ScriptedChatModel({ turns: [{ content: '知道了。' }] });
       const { agent, dispose } = await createNexusAgent({
+        historySource: 'state',
         model,
         backend: new ContainedFilesystemBackend({ rootDir: root }),
         plugins: [createMemoryPlugin({ sources: [source] })],
@@ -180,6 +183,7 @@ describe('subagent 的記憶邊界', () => {
     });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [createMemoryPlugin(), crew],
@@ -215,6 +219,7 @@ describe.each(['langgraph', 'native'] as const)('記憶的快取邊界（%s）',
     });
 
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       checkpointer: new MemorySaver(),
@@ -277,6 +282,7 @@ describe('記憶的保存軸', () => {
       ],
     });
     const first = await createNexusAgent({
+      historySource: 'state',
       model: writer,
       backend: backendFor(),
       plugins: [createMemoryPlugin()],
@@ -291,6 +297,7 @@ describe('記憶的保存軸', () => {
 
     const reader = new ScriptedChatModel({ turns: [{ content: '記得。' }] });
     const second = await createNexusAgent({
+      historySource: 'state',
       model: reader,
       backend: backendFor(),
       plugins: [createMemoryPlugin()],

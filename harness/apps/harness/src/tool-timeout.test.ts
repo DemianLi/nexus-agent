@@ -55,6 +55,7 @@ async function runOnce(
     },
   };
   const { agent, dispose } = await createNexusAgent({
+    historySource: 'state',
     model: new ScriptedChatModel({
       turns: [
         { content: '動手。', toolCalls: [{ name: toolToUse.name, args: {} }] },
@@ -98,6 +99,7 @@ async function runGated(
     },
   };
   const { agent, dispose } = await createNexusAgent({
+    historySource: 'state',
     model: new ScriptedChatModel({
       turns: [
         { content: '動手。', toolCalls: [{ name: toolToUse.name, args: {} }] },

@@ -71,6 +71,7 @@ async function converse(overflowOn: number) {
   const root = await mkdtemp(join(tmpdir(), 'nexus-after-summary-'));
   const shared = { calls: 0, seen: [] as string[][] };
   const built = await createNexusAgent({
+    historySource: 'state',
     model: new RecordingModel(shared, overflowOn),
     backend: new ContainedFilesystemBackend({ rootDir: root }),
     checkpointer: new MemorySaver(),

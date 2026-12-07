@@ -88,6 +88,7 @@ async function run(
     turns: [...calls.map((call) => ({ content: '', toolCalls: [call] })), { content: '收工。' }],
   });
   const { agent, attachSession, dispose } = await createNexusAgent({
+    historySource: 'state',
     model,
     plugins: [...(options.plugins ?? [ROW])],
     ...(options.backend !== undefined && { backend: options.backend }),
@@ -288,6 +289,7 @@ describe('搜尋結果超過筆數上限時自存全文（#735）', { timeout: 3
       ],
     });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [ROW],
       backend,

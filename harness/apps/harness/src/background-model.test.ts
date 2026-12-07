@@ -211,6 +211,7 @@ describe('指定的模型真的接到圖上（真圖＋假端點）', () => {
       turns: [{ content: '便宜答一' }, { content: '便宜答二' }],
     });
     const built = await createNexusAgent({
+      historySource: 'state',
       model: rootModel,
       checkpointer: new MemorySaver(),
       plugins: [worker],
@@ -258,6 +259,7 @@ describe('指定的模型真的接到圖上（真圖＋假端點）', () => {
     };
     const rootModel = new ScriptedChatModel({ turns: [{ content: '根這顆答' }] });
     const built = await createNexusAgent({
+      historySource: 'state',
       model: rootModel,
       checkpointer: new MemorySaver(),
       plugins: [worker],
