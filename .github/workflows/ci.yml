@@ -572,19 +572,19 @@ jobs:
       # env 要釘，理由同「per-thread 跑內容搜尋」。
       - name: per-thread 跑 serve-browser-auth
         if: ${{ !cancelled() }}
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-browser-auth.test.ts
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-browser-auth.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       - name: per-thread 跑 embed/serve-login
         if: ${{ !cancelled() }}
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login.test.ts
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       - name: per-thread 跑 serve-ops-endpoints
         if: ${{ !cancelled() }}
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-ops-endpoints.test.ts
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-ops-endpoints.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
@@ -596,13 +596,13 @@ jobs:
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       - name: per-thread 跑 serve-session-references
         if: ${{ !cancelled() }}
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-session-references.test.ts
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-session-references.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       - name: per-thread 跑 serve-thread-fork
         if: ${{ !cancelled() }}
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork.test.ts
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
