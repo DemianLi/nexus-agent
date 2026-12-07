@@ -140,7 +140,12 @@ import { projectionData } from './projection-wire.js';
 import { threadTitleOf } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
 import { threadTitleConfigSchema } from './settings/thread-title.js';
-import { capToolResultMeta, capToolText, toolResultText } from './tool-result-text.js';
+import {
+  capToolResultMeta,
+  capToolText,
+  toolResultFigure,
+  toolResultText,
+} from './tool-result-text.js';
 import { toolTextConfigSchema } from './settings/tool-text.js';
 import type { ToolTextConfig } from './settings/tool-text.js';
 // 讀這些種類（由各自的 owner 套件用宣告合併補進 `SessionEventMap`）；沒有執行期的引用。
@@ -1025,6 +1030,7 @@ export function historyFrames(
         ) {
           break;
         }
+        const toolName = unsettled.get(event.data.callId);
         unsettled.delete(event.data.callId);
         // **成功也帶文字**：抽字的規則與即時那條共用（`tool-result-text.ts`），
         // 兩邊各寫一份的話，同一張卡會「即時一個樣、重新整理另一個樣」。
@@ -1041,6 +1047,9 @@ export function historyFrames(
         const meta = event.data.isError
           ? undefined
           : capToolResultMeta(event.data.meta, toolTextMaxBytes);
+        const figure = event.data.isError
+          ? undefined
+          : toolResultFigure(toolName, event.data.message);
         frames.push(
           frame('tools', event.time, {
             event: 'tool-finished',
@@ -1048,6 +1057,7 @@ export function historyFrames(
             failed: event.data.isError,
             ...(reason !== undefined ? { message: reason } : {}),
             ...(meta !== undefined ? { meta } : {}),
+            ...(figure === undefined ? {} : { figure }),
             // 碼同即時那條（`ThreadPump` 的 `applyVerdict`）：只有失敗的帶。上面紅字的退路照舊，
             // 判斷改讀這一格。
             ...(event.data.isError && event.data.error?.code !== undefined

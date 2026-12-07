@@ -7,6 +7,7 @@ import {
   plugin as agentInstructions,
 } from '@nexus/plugin-agent-instructions';
 import { manifest as askUserManifest, plugin as askUser } from '@nexus/plugin-ask-user';
+import { manifest as diagramManifest, plugin as diagram } from '@nexus/plugin-diagram';
 import { manifest as echoManifest, plugin as echo } from '@nexus/plugin-echo';
 import { manifest as memoryManifest, plugin as memory } from '@nexus/plugin-memory';
 import { manifest as timeContextManifest, plugin as timeContext } from '@nexus/plugin-time-context';
@@ -51,6 +52,13 @@ function workspace(): string {
 
 const bindingsOf: Record<string, () => Bindings> = {
   echo: () => {
+    const items = registry();
+    return {
+      handles: { tools: (scope) => ({ register: () => items.take(scope) }) },
+      residue: () => items.live.size,
+    };
+  },
+  diagram: () => {
     const items = registry();
     return {
       handles: { tools: (scope) => ({ register: () => items.take(scope) }) },
@@ -114,6 +122,7 @@ const TARGETS: readonly {
   config: Record<string, unknown>;
 }[] = [
   { row: 'echo', manifest: echoManifest, plugin: echo, config: { prefix: '回聲' } },
+  { row: 'diagram', manifest: diagramManifest, plugin: diagram, config: {} },
   { row: 'memory', manifest: memoryManifest, plugin: memory, config: {} },
   { row: 'ask-user', manifest: askUserManifest, plugin: askUser, config: {} },
   {

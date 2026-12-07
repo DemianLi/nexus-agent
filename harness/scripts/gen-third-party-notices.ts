@@ -579,6 +579,11 @@ OFL 允許字型跟著軟體一起散布、也允許內嵌，條件是：不能�
 const MIT_NOTICES = [
   { name: 'Cordis', file: 'licenses/cordis-MIT.txt', url: 'https://github.com/cordiverse/cordis' },
   { name: 'rutis', file: 'licenses/rutis-MIT.txt', url: 'https://github.com/arcships/rutis' },
+  {
+    name: 'diagram-design',
+    file: 'licenses/diagram-design-MIT.txt',
+    url: 'https://github.com/cathrynlavery/diagram-design',
+  },
 ] as const;
 
 export function renderMitNotices(root: string = ROOT): string {
@@ -597,9 +602,11 @@ export function renderMitNotices(root: string = ROOT): string {
 ${lines.map((line) => `- \`${line}\``).join('\n')}
 `;
   });
-  return `## Cordis 與 rutis 的 MIT 聲明
+  return `## Cordis、rutis 與 diagram-design 的 MIT 聲明
 
-nexus 的程式碼有取自 Cordis、參考 Cordis 與 rutis 設計之處，出處登記在 [\`docs/ownership/provenance.json\`](docs/ownership/provenance.json)。兩份 MIT 聲明永久保留，放在 \`licenses/\` 並進產物，不依 \`harness/vendor/\` 是否還在。
+nexus 的程式碼有取自 Cordis、參考 Cordis 與 rutis 設計之處，出處登記在 [\`docs/ownership/provenance.json\`](docs/ownership/provenance.json)。Cordis 與 rutis 的兩份 MIT 聲明永久保留，放在 \`licenses/\` 並進產物，不依 \`harness/vendor/\` 是否還在。
+
+\`@nexus/plugin-diagram\` 的配色與版面規則取自 [diagram-design](https://github.com/cathrynlavery/diagram-design) v2.6.193（MIT）：只移植設計規則與常數，排版程式碼是我們自己寫的；它的 MIT 聲明同樣放在 \`licenses/\` 並進產物。
 
 ${blocks.join('\n')}`;
 }

@@ -86,19 +86,19 @@ export const ASK_USER_QUESTION_DESCRIPTION =
   'Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.';
 
 const optionSchema = z.object({
-  label: z.string().describe('Short label shown to the user.'),
-  description: z.string().optional().describe('One-line trade-off.'),
+  label: z.string(),
+  description: z.string().optional(),
 });
 
 const questionSchema = z.object({
-  id: z.string().describe('Answer key.'),
-  question: z.string().describe('The specific question.'),
-  header: z.string().optional().describe('Short title.'),
+  id: z.string(),
+  question: z.string(),
+  header: z.string().optional(),
   options: z
     .array(optionSchema)
     .optional()
     .describe('Choices. Put your recommendation first and end its label with 「（推薦）」.'),
-  multi_select: z.boolean().optional().describe('Allow several choices. Default false.'),
+  multi_select: z.boolean().optional().describe('Allow several choices.'),
 });
 
 const askSchema = z.object({

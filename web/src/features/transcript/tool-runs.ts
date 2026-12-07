@@ -14,6 +14,7 @@
  *   - 背景委派卡：工具早就 `done`，子代理還在跑，卡上有對它說話與停止。
  *   - 交付卡（`present`）：卡上列的是交給人的檔案，收起來等於把交付物藏起來。工具結果在卡上畫圖片或附件的，查過目前沒有
  *     （`tool/card.tsx`、`tool/result.tsx` 沒有 `<img>`）。
+ *   - 圖（`figure`，#3302）：畫圖工具的結果直接顯示在回答裡，收起來等於把圖藏起來。
  * - **收起來的段只收完成的**一列一句工具，一顆也收。
  *   **不收不等於跳過**：照舊畫卡的跟執行中的那一列一樣，把前後切成兩段。
  * - **透明的**：只有思考、沒有正文的那一步（推理模型每一步工具前都有一列思考，算切斷的話永遠收不起來——真模型一輪八顆工具，
@@ -53,6 +54,7 @@ export function toolRunId(firstEntryId: string): string {
 /** 這一顆畫不畫成一列一句（「正在…」「已…」）；否的照舊畫卡。 */
 export function isLineTool(entry: ToolEntry): boolean {
   if (entry.status !== 'done' && entry.status !== 'running') return false;
+  if (entry.figure !== undefined) return false;
   if (entry.name === EXIT_PLAN_MODE || entry.name === PRESENT || entry.name === ASK_USER_QUESTION) {
     return false;
   }
