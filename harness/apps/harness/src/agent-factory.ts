@@ -800,10 +800,13 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
   const delegation =
     options.backgroundSubagents === undefined
       ? undefined
-      : new BackgroundDelegation({
-          ...options.backgroundSubagents,
-          ...(delegationBaseline !== undefined && { delegationBaseline }),
-        });
+      : new BackgroundDelegation(
+          {
+            ...options.backgroundSubagents,
+            ...(delegationBaseline !== undefined && { delegationBaseline }),
+          },
+          options.historySource ?? DEFAULT_HISTORY_SOURCE,
+        );
 
   // 這次組裝的 fs 把手：**只建這一份**，host-services 提供它（`present`、`submit_record` 的舊路徑從 `registry.services` 讀），
   // `attachSession` 登記進行程級的 fs 查找的也是它——兩邊是同一個物件，fold 填一次、兩邊都讀得到。
