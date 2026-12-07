@@ -44,7 +44,6 @@ async function toolTexts(
 ): Promise<string[]> {
   const root = options.root ?? (await mkdtemp(join(tmpdir(), 'nexus-listener-order-')));
   const { agent, dispose } = await createNexusAgent({
-    historySource: 'state',
     model: new ScriptedChatModel({ turns }),
     backend: new ContainedFilesystemBackend({ rootDir: root }),
     checkpointer: new MemorySaver(),

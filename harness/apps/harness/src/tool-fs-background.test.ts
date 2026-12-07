@@ -54,7 +54,6 @@ class RecordingModel extends ScriptedChatModel {
 /** 組一個有 `worker` 子代理的 agent。 */
 async function assemble(plugins: readonly PluginEntry[]) {
   return createNexusAgent({
-    historySource: 'state',
     model: new RecordingModel({ turns: [{ content: '好。' }] }),
     plugins: [WORKER, ...plugins],
     checkpointer: new MemorySaver(),

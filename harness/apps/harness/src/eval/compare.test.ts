@@ -514,7 +514,7 @@ describe('evalModelRounds：印給人看的輪數要等於實際跑到的輪數'
     100,
   ];
 
-  it('代表性的上限：換算都等於實測（出貨組裝每輪四格、開頭五格）', async () => {
+  it('代表性的上限：換算都等於實測（出貨組裝每輪四格、開頭六格）', async () => {
     const mismatches: string[] = [];
     for (const limit of EXACT_LIMITS) {
       const actual = await roundsAt(limit);

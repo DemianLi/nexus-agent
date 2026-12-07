@@ -63,6 +63,7 @@ import {
   SESSION_LOG_OFF_DISCLOSURE,
   describeDelegationNarrowing,
   describePermissionNarrowing,
+  titleReasoningWarning,
 } from './assembly-root.js';
 import type { WorkspaceRootOf } from './assembly-root.js';
 import { entryApprovalChannel } from './assembly-host.js';
@@ -2545,6 +2546,11 @@ async function startServer(
   const disclose = options.conversation === undefined ? log : (_line: string): void => {};
   // 印的是這一次真的用的那一個，不是預設值。
   disclose(`模型：${invocation.live ? liveModel.modelId : '假模型（ScriptedChatModel）'}`);
+  const titleWarning =
+    invocation.live && startupEntryMounted(plugins, threadTitleLlmPlugin)
+      ? titleReasoningWarning(liveModel, threadTitleLlm)
+      : undefined;
+  if (titleWarning !== undefined) disclose(titleWarning);
   disclose(
     `plugin：${
       plugins

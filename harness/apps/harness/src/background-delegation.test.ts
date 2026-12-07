@@ -6,7 +6,7 @@
  *
  * 背景派出的委派工具 `subagent`的驗收。
  *
- * 產品路徑：真的組裝（`createNexusAgent({ historySource: 'state', backgroundSubagents })`）、真的 deepagents `task`（前景改派）、
+ * 產品路徑：真的組裝（`createNexusAgent({ backgroundSubagents })`）、真的 deepagents `task`（前景改派）、
  * 真的 `attachSession` 建的 host。**子代理有自己的假模型**（規格上的 `model`），所以 root 與背景那一輪各吃各的腳本、
  * 不搶同一條，也就不需要用閘門排順序。
  */
@@ -162,7 +162,6 @@ async function assemble(options: Options) {
     },
   };
   const built = await createNexusAgent({
-    historySource: 'state',
     model: rootModel,
     checkpointer: new MemorySaver(),
     plugins: [worker, ...(options.plugins ?? [])],
@@ -223,7 +222,6 @@ describe('不給選項：完全不變', () => {
   it('langgraph：沒有 checkpointer 就不給背景選項——沒有存檔點就沒有第二輪', async () => {
     await expect(
       createNexusAgent({
-        historySource: 'state',
         model: new ScriptedChatModel({ turns: [] }),
         plugins: [],
         backgroundSubagents: {},
@@ -234,7 +232,6 @@ describe('不給選項：完全不變', () => {
 
   it('native：沒有 checkpointer 也給得了背景選項，第二輪看得到第一輪靠同一個 native agent 實例', async () => {
     const built = await createNexusAgent({
-      historySource: 'state',
       model: new ScriptedChatModel({ turns: [] }),
       plugins: [],
       backgroundSubagents: {},

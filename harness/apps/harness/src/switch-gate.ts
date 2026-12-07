@@ -455,6 +455,7 @@ const TO_PLUGINS = ['live-model', 'cli-script'] as const;
 export const NON_FUNCTION_ROWS: Readonly<Record<string, RowDestination>> = Object.fromEntries([
   ...BASE_SETTINGS.map((id) => [id, 'base-setting'] as const),
   ...TO_PLUGINS.map((id) => [id, 'plugin'] as const),
+  ['history-source', 'removed'] as const,
 ]);
 
 export const CONFIG_FORM_VIOLATIONS: readonly SwitchGateViolation[] = CONFIG_FORM_GAPS.map(

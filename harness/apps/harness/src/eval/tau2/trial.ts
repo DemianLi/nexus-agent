@@ -6,7 +6,7 @@ import type { AgentModel } from '@nexus/core';
 
 import { redactMessage } from '../result-file.js';
 import { classify } from '../compare.js';
-import { openBenchmarkAgent, THREAD_ID } from '../assembly.js';
+import { openBenchmarkAgent } from '../assembly.js';
 import { UsageTally } from '../runner.js';
 import type { ModelCallRecord, TokenUsage } from '../runner.js';
 import { toAgentInvocation } from '../../messages.js';
@@ -163,7 +163,7 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
     const agent = opened.agent;
     const config = {
       callbacks: [tally, tap],
-      configurable: { thread_id: THREAD_ID },
+      configurable: { thread_id: `tau2-${taskId}` },
       signal,
     };
 
@@ -182,7 +182,6 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
       if (message.type !== 'user') {
         throw new Error(`協定錯位：這時候應該是 user 或 end，收到 ${message.type}`);
       }
-      opened.beginTurn(message.content);
       turn = agent.invoke(toAgentInvocation(message.content), config) as Promise<{
         messages: BaseMessage[];
       }>;

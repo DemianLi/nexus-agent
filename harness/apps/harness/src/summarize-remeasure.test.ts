@@ -97,7 +97,6 @@ async function converse(options: {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const model = new SizedModel(options.replies, options.summaries, [], options.overflowAt);
   const { agent, attachSession, dispose } = await createNexusAgent({
-    historySource: 'state',
     model,
     backend: new ContainedFilesystemBackend({ rootDir: dir }),
     checkpointer: new MemorySaver(),
@@ -246,7 +245,6 @@ describe('compactionRetries 只收 0 或 1', () => {
   it.each([2, -1, 0.5])('%s → 組裝當場拒收', async (value) => {
     await expect(
       createNexusAgent({
-        historySource: 'state',
         model: new SizedModel([], []),
         backend: new ContainedFilesystemBackend({ rootDir: dir }),
         checkpointer: new MemorySaver(),

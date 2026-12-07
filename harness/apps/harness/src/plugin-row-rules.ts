@@ -369,6 +369,12 @@ export const ROW_RULES: readonly RowRule[] = [
       '這一列不裝任何東西，只講每步同時在跑的工具呼叫上限。關掉它確實會讓那個服務消失，但組裝點接著就落回內建的 10——**上限還在**，關掉的只是「這台機器上它是多少」這句話。讀起來卻像把平行上限解除了，而基座自己那層是不限。',
   },
   {
+    id: 'history-source',
+    specifier: '#settings/history-source',
+    pluginName: 'history-source',
+    reload: 'next-thread',
+  },
+  {
     id: 'sandbox-policy',
     specifier: '@nexus/plugin-sandbox-policy',
     pluginName: 'sandbox-policy',

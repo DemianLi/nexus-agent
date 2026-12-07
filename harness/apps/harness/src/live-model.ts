@@ -42,7 +42,7 @@ import { ambientCredentials, createCredentialService, describeKeySource } from '
 import type { CredentialService } from './credentials.js';
 import { legacyEnvMovedError, loadLaunchEnv } from './launch-env.js';
 import type { LaunchEnvironment } from './launch-env.js';
-import { acceptsImages, requireModelEntry, thinkingOffBody } from './model-catalog.js';
+import { acceptsImages, effortBody, requireModelEntry, titleEffort } from './model-catalog.js';
 import type { ModelEntry } from './model-catalog.js';
 import type { LiveModelConfig } from './settings/live-model.js';
 
@@ -218,11 +218,10 @@ export const DEFAULT_LIVE_MAX_OUTPUT_TOKENS = 16_384;
  * 不認得這一格的話，可能回 400，也可能照樣推理；兩種都讓標題一律失敗，而退回標題會把失敗蓋住。所以它住在型錄的
  * 條目裡，跟 id 同一筆。
  *
- * ## 只有標題這種用途會帶
+ * ## 不選等級時只有標題會帶
  *
- * 主請求不帶 `chat_template_kwargs`，`default` 用模型自己的預設；這顆不帶時會推理（上面「不帶」那組）。pi-ai 在非 `off`
- * 的等級底下會明著送 `enable_thinking: true`，我們不送：**這顆明送跟不送等不等價沒有量過**，別顆量到不等價——見
- * `model-catalog.ts` 檔頭。
+ * 這一筆不寫 `defaultEffort`，所以主請求不帶 `chat_template_kwargs`，`default` 用模型自己的預設；這顆不帶時會推理（上面「不帶」那組）。
+ * 明送 `enable_thinking: true` 跟不送**這顆等不等價沒有量過**，別顆量到不等價——見 `model-catalog.ts` 檔頭。
  */
 export const DEFAULT_LIVE_MODEL_ENTRY: ModelEntry = Object.freeze({
   id: DEFAULT_LIVE_MODEL_ID,
@@ -1524,7 +1523,7 @@ export function withStreamUsageReport(baseFetch: typeof fetch = fetch): typeof f
 /**
  * 一次模型呼叫的用途；一般的對話請求不帶。
  *
- * - `session-title`：標題。帶上型錄條目的關推理寫法（`thinkingOffBody`），僅限條目宣告了 `off` 的，見 `settings/live-model.ts` 偏離四。
+ * - `session-title`：標題。推理等級照 `titleEffort`（宣告了 `off` 就關推理），見 `settings/live-model.ts` 偏離四。
  */
 export type LiveModelPurpose = 'session-title';
 
@@ -1589,10 +1588,10 @@ export function createLiveModel(
   overrides: {
     readonly maxOutputTokens?: number;
     /**
-     * 關掉這顆的推理（背景子代理被指定 `off` 那一級）：疊上型錄條目的
-     * `thinkingOffBody`，同標題那一顆的做法。條目沒宣告 `off` 或沒有 chat template 參數時什麼都不加。
+     * 明著指定的推理等級（每會話選的、背景子代理被指定的、標題算出來的），疊上型錄條目的 `effortBody`。
+     * 省略：對話請求用條目的 `defaultEffort`（沒寫就什麼都不加），標題用 `titleEffort`。
      */
-    readonly thinkingOff?: boolean;
+    readonly effort?: string;
     /**
      * 附件儲存：給了就建會在送出請求前把附件參照換成模型看得懂的
      * 東西的子類（`attachment-chat-openai.ts`）。對話那條路（root，與可以換成的別顆）給；標題與背景子代理的模型不會看到附件參照。
@@ -1609,6 +1608,11 @@ export function createLiveModel(
   // 型錄沒有這個 id 就拋，訊息指名 id：設定的 schema 已經擋過一次，這裡是手搭設定的呼叫端（測試、eval）的最後一道。
   const entry = requireModelEntry(config.models, config.modelId);
   resolveUsableKey(credentials, config.apiKeyEnv);
+  const reasoningBody = effortBody(
+    entry,
+    overrides.effort ??
+      (purpose === 'session-title' ? titleEffort(entry, undefined) : entry.defaultEffort),
+  );
 
   const fields: GuardedChatOpenAIFields = {
     model: config.modelId,
@@ -1654,10 +1658,7 @@ export function createLiveModel(
     translateFailure: credentialRejection(credentials, config),
     // 用途專屬的請求內容，見 {@link LiveModelPurpose}。**要在建構時給**：`bindTools`／`withConfig` 建新實例時只沿用建構欄位，
     // 建好之後才改的 `modelKwargs` 帶不過去。
-    ...((purpose === 'session-title' || overrides.thinkingOff === true) &&
-      Object.keys(thinkingOffBody(entry)).length > 0 && {
-        modelKwargs: thinkingOffBody(entry),
-      }),
+    ...(Object.keys(reasoningBody).length > 0 && { modelKwargs: reasoningBody }),
   };
   // 帶了附件儲存的才用會投影附件的子類：沒有儲存就不會有附件參照進得了請求，也就不需要它。
   const attachments = overrides.attachments;
@@ -1678,7 +1679,7 @@ export function createLiveModel(
   return purpose === undefined
     ? tagModelRoute(instance, {
         model: config.modelId,
-        ...(overrides.thinkingOff === true && { effort: 'off' }),
+        ...(overrides.effort !== undefined && { effort: overrides.effort }),
       })
     : instance;
 }

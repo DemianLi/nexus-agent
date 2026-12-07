@@ -85,12 +85,7 @@ async function openReal(
   warn?: (message: string) => void,
 ) {
   const model = new ScriptedChatModel({ turns: replies.map((content) => ({ content })) });
-  const built = await createNexusAgent({
-    historySource: 'state',
-    model,
-    checkpointer: new MemorySaver(),
-    plugins: [],
-  });
+  const built = await createNexusAgent({ model, checkpointer: new MemorySaver(), plugins: [] });
   const pump = new ThreadPump(
     built.agent,
     'title-real',
@@ -205,12 +200,7 @@ describe('寫不進去只講一聲，那一輪照跑（`onUserMessage` 的 catch
   it('serve：createWireHandler 拿到的 warn 一路傳到 pump', async () => {
     const warnings: string[] = [];
     const model = new ScriptedChatModel({ turns: [{ content: '回覆。' }] });
-    const built = await createNexusAgent({
-      historySource: 'state',
-      model,
-      checkpointer: new MemorySaver(),
-      plugins: [],
-    });
+    const built = await createNexusAgent({ model, checkpointer: new MemorySaver(), plugins: [] });
     let rootLog: SessionLog | undefined;
     const handler = track(
       createWireHandler({

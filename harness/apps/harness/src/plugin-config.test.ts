@@ -82,6 +82,7 @@ import { liveModelConfigSchema } from './settings/live-model.js';
 import { DEFAULT_MAX_PARALLEL_TOOL_CALLS } from './settings/agent-loop.js';
 import { toolFsConfigSchema } from './settings/tool-fs.js';
 import { toolFsSearchConfigSchema } from './settings/tool-fs-search.js';
+import { historySourceConfigSchema } from './settings/history-source.js';
 import { sessionReferenceConfigSchema } from './settings/session-reference.js';
 import { threadSearchConfigSchema } from './settings/thread-search.js';
 import { threadTitleLlmConfigSchema } from './settings/thread-title-llm.js';
@@ -116,7 +117,7 @@ describe('出貨的 cordis.yml', () => {
     // **這一條同時是 `#settings/…` 這個載體唯一的整條路驗收**（#529）：它走的是真的
     // `loadPluginConfig`，所以 `#settings/…` 那幾列要真的經由 `harness/apps/harness/package.json` 的 `imports`
     // 解析、import、而且長得像一顆 plugin，才數得到這個數目。拿掉那個 `imports` 區塊，這裡當場紅。
-    expect(fromYaml).toHaveLength(55);
+    expect(fromYaml).toHaveLength(56);
     for (const entry of fromYaml) expect(typeof entry.plugin.apply).toBe('function');
   });
 
@@ -335,6 +336,9 @@ describe('出貨的 cordis.yml', () => {
     // `recursion-limit` 是這八列裡唯一走服務的（消費點在組裝期，註冊表在手上）——
     // 它的 `apply` 不是空的，三態的解析由 `agent-factory.test.ts` 那組釘著。
     expect(byId.get('recursion-limit')).toEqual({ limit: DEFAULT_RECURSION_LIMIT });
+    // **模型歷史的來源**（#2355、#2362）：出貨那一行就是 schema 的預設 `log`；要 `state` 或影子比對得明著寫。
+    expect(byId.get('history-source')).toEqual(historySourceConfigSchema.parse({}));
+    expect(historySourceConfigSchema.parse({})).toEqual({ source: 'log' });
     // **續行輪數的操作者上限**（#1623）。出貨那一行的值必須就是 schema 的預設，同上面幾列；預設 20 的來歷在 `settings/goal-round-cap.ts` 檔頭。
     expect(byId.get('goal-round-cap')).toEqual(goalRoundCapConfigSchema.parse({}));
     expect(goalRoundCapConfigSchema.parse({})).toEqual({ limit: DEFAULT_GOAL_ROUND_CAP });
@@ -398,6 +402,7 @@ describe('出貨的 cordis.yml', () => {
       'goal-round-cap',
       'thread-deletion-store',
       'agent-loop',
+      'history-source',
     ]);
   });
 

@@ -454,7 +454,7 @@ describe('createHistoryFromLogMiddleware', () => {
         { messages: [new HumanMessage('甲')] },
         handler,
       ),
-    ).toThrow(/日誌推不回模型歷史.*另開一條對話/su);
+    ).toThrow(/日誌推不回模型歷史.*--history-source state.*另開一條對話/su);
     expect(handler).not.toHaveBeenCalled();
   });
 
@@ -499,7 +499,7 @@ describe('createHistoryFromLogMiddleware', () => {
       expect(message).toMatch(
         /這個子代理的日誌推不回它的模型歷史（reply-missing，第 \d+ 顆事件）/u,
       );
-      expect(message).not.toContain('source: state');
+      expect(message).toContain('source: state');
       expect(message).toContain('另派一個新的子代理');
       expect(message).not.toContain('--history-source');
       expect(message).not.toContain('另開一條對話');
