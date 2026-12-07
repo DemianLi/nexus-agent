@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseConversationArgs } from './conversation-process.js';
 import { approvalAt, foldTurn } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { LIVE_API_KEY_ENV } from './live-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import {
   decodeConversationReport,
@@ -106,13 +107,22 @@ afterEach(async () => {
   }
 });
 
-async function start(turns: readonly ScriptedTurn[]): Promise<Running> {
+interface StartOptions {
+  /** 換掉腳本模型那份 patch（內容原樣寫進檔）。 */
+  readonly patch?: string;
+  readonly argv?: readonly string[];
+  readonly env?: NodeJS.ProcessEnv;
+  /** 監督行程 `hello` 帶的模型請求並行上限。 */
+  readonly modelRequests?: number;
+}
+
+async function start(turns: readonly ScriptedTurn[], options: StartOptions = {}): Promise<Running> {
   const dir = temps.tempDir('nexus-conversation-process-');
   const sockets = join(dir, 'sockets');
   await mkdir(sockets, { mode: 0o700 });
   const socketPath = join(sockets, 'wire.sock');
   const patch = join(dir, 'script.patch.yml');
-  await writeFile(patch, scriptedPatchText(turns), 'utf8');
+  await writeFile(patch, options.patch ?? scriptedPatchText(turns), 'utf8');
   const home = join(dir, 'home');
   const child = spawn(
     process.execPath,
@@ -127,6 +137,7 @@ async function start(turns: readonly ScriptedTurn[]): Promise<Running> {
       '--patch',
       patch,
       ...AGENT_LOOP,
+      ...(options.argv ?? []),
     ],
     {
       cwd: dir,
@@ -135,6 +146,7 @@ async function start(turns: readonly ScriptedTurn[]): Promise<Running> {
         HOME: home,
         NEXUS_AGENT_HOME: join(home, 'harness-home'),
         ...SOURCE_PATHS,
+        ...options.env,
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     },
@@ -146,7 +158,7 @@ async function start(turns: readonly ScriptedTurn[]): Promise<Running> {
         type: 'hello',
         version: PROTOCOL_VERSION,
         token: '00112233445566778899aabbccddeeff',
-        modelRequests: 0,
+        modelRequests: options.modelRequests ?? 0,
       }),
     ),
   );
@@ -196,8 +208,8 @@ async function start(turns: readonly ScriptedTurn[]): Promise<Running> {
 }
 
 /** 起好、綁好：`ready` 再 `bind`、等 `bound`。 */
-async function bound(turns: readonly ScriptedTurn[]): Promise<Running> {
-  const running = await start(turns);
+async function bound(turns: readonly ScriptedTurn[], options: StartOptions = {}): Promise<Running> {
+  const running = await start(turns, options);
   expect(await running.next()).toEqual({ type: 'ready' });
   running.send({ type: 'bind', threadId: THREAD });
   expect(await running.next()).toEqual({ type: 'bound', threadId: THREAD });
@@ -275,6 +287,32 @@ describe('對話行程經 Unix socket 跑一整段對話', () => {
       message: expect.any(String),
     });
     expect(await running.end()).toBe(0);
+  }, 120_000);
+
+  it('監督行程的 hello 帶模型請求上限：模型請求先經控制面向監督行程送 acquire', async () => {
+    // 閘掛在 OpenAI 相容的模型上（腳本模型不經閘），所以帶 --live；端點是關著的埠，請求本來就到不了，這裡只量控制面的框。
+    const running = await bound([], {
+      patch: [
+        '- id: live-model',
+        '  config:',
+        "    baseUrl: 'http://127.0.0.1:9/v1'",
+        '    retryPolicy: { mode: normal, maxRetries: 0 }',
+        '- id: thread-title-llm',
+        '  disabled: true',
+        '',
+      ].join('\n'),
+      argv: ['--live'],
+      env: { [LIVE_API_KEY_ENV]: 'nvapi-fake-for-loopback-only' },
+      modelRequests: 2,
+    });
+    await running.client.runStart(THREAD, '你好');
+    let report = await running.next();
+    while (report.type !== 'acquire') {
+      expect(report).not.toEqual({ type: 'turn', phase: 'end' });
+      report = await running.next();
+    }
+    expect(report).toEqual({ type: 'acquire', request: 1 });
+    await running.end();
   }, 120_000);
 
   it('socket 目錄不是 0700：起不來、退出碼 1', async () => {

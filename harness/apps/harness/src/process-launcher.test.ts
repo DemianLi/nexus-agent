@@ -448,7 +448,13 @@ describe('宿主', () => {
     readonly projectFiles?: Readonly<Record<string, string>>;
     /** home 底下要建成目錄的名字。 */
     readonly homeDirs?: readonly string[];
-  }): Promise<{ home: string; env: NodeJS.ProcessEnv; thrown: unknown }> {
+    readonly patch?: string;
+  }): Promise<{
+    home: string;
+    env: NodeJS.ProcessEnv;
+    thrown: unknown;
+    args: readonly string[];
+  }> {
     const dir = temps.tempDir('process-launcher-plugins-');
     // 專案那層 .env 所在的目錄：指到臨時目錄，不吃跑測試的資料夾，免得本機有 .env 莫名紅。
     const cwd = join(dir, 'project');
@@ -460,7 +466,7 @@ describe('宿主', () => {
     await writeFile(supervisor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await writeFile(join(dir, 'nexus-host'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const patch = await patchFile(
-      `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n`,
+      `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n${options.patch ?? ''}`,
     );
     const home = join(dir, 'home');
     await mkdir(home);
@@ -471,7 +477,9 @@ describe('宿主', () => {
     const env: NodeJS.ProcessEnv = { NEXUS_AGENT_HOME: home, ...options.env };
     const stop = new Error('execve 被攔下');
     const real = (process as { execve?: unknown }).execve;
-    (process as { execve?: unknown }).execve = () => {
+    let args: readonly string[] = [];
+    (process as { execve?: unknown }).execve = (_file: string, argv: readonly string[]) => {
+      args = argv;
       throw stop;
     };
     let thrown: unknown;
@@ -485,15 +493,32 @@ describe('宿主', () => {
       });
     } catch (error) {
       thrown = error;
-      if (error !== stop) return { home, env, thrown };
+      if (error !== stop) return { home, env, thrown, args };
     } finally {
       (process as { execve?: unknown }).execve = real;
     }
-    return { home, env, thrown: undefined };
+    return { home, env, thrown: undefined, args };
   }
 
   const pluginsOf = (home: string): unknown =>
     JSON.parse(readFileSync(join(home, HOST_PLUGINS_FILE), 'utf8'));
+
+  it('launchProcessModel：live-model 設了上限，換成的監督行程帶 --model-requests 與排隊上限；沒設就不帶', async () => {
+    const limited = await launchOnce({
+      patch: '- id: live-model\n  config:\n    maxConcurrentRequests: 3\n    maxWaitMs: 2500\n',
+    });
+    expect(limited.thrown).toBeUndefined();
+    const at = limited.args.indexOf('--model-requests');
+    expect(limited.args.slice(at, at + 4)).toEqual([
+      '--model-requests',
+      '3',
+      '--model-request-wait-ms',
+      '2500',
+    ]);
+    const unlimited = await launchOnce({});
+    expect(unlimited.thrown).toBeUndefined();
+    expect(unlimited.args).not.toContain('--model-requests');
+  });
 
   it('launchProcessModel：換成監督行程之前，照啟動環境重寫 host-plugins.json（舊內容不留）', async () => {
     const { home, thrown } = await launchOnce({
