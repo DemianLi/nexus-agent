@@ -74,14 +74,11 @@ import {
   pageThreadList,
   parseThreadListQuery,
   canonicalClientTimeZone,
-  changesDiffPath,
-  changesSummaryPath,
   DELIVERABLE_READ_METHOD,
   encodeBinaryResult,
   encodeSseData,
   encodeSseFrame,
   errorResponse,
-  fileReferencesPath,
   isGoalMethod,
   isModelMethod,
   isPermissionMethod,
@@ -89,7 +86,6 @@ import {
   isSubagentListMethod,
   isSubagentMention,
   MODEL_DOES_NOT_SUPPORT_IMAGES,
-  uploadPath,
   ATTACHMENT_NOT_FOUND,
   UPLOAD_NAME_PARAM,
   isDeliverableMethod,
@@ -107,7 +103,6 @@ import {
   SUBAGENT_CLOSED,
   SUBAGENT_NOT_FOUND,
   TRAJECTORY_PROJECTION,
-  trajectoryTurnPath,
   TURN_NOT_FOUND,
   SUBAGENT_SEND_METHOD,
   THREAD_AT_CAPACITY,
@@ -125,7 +120,6 @@ import {
   isSlashMethod,
   isWireChannel,
   SessionReferenceError,
-  sessionReferencesPath,
   successResponse,
   RPC_PARAMS_NOT_IMPLEMENTED,
   unknownParamKeys,
@@ -163,6 +157,8 @@ import {
 import { errorMessage } from './error-message.js';
 import { childForkSeed } from './thread-fork.js';
 import { OWNER_PRINCIPAL, principalMayReach } from './wire-principal.js';
+import { parsePath } from './thread-route.js';
+import { roleMayReach } from './route-roles.js';
 import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import type { GoalId } from '@nexus/goal';
 import type { CommandExecutor } from '@nexus/commands/executor';
@@ -1075,70 +1071,6 @@ export function internalThreadPath(
     | 'release',
 ): string {
   return `/internal/threads/${encodeURIComponent(threadId)}/${action}`;
-}
-
-/**
- * `/threads/:id/stream`、`/threads/:id/uploads`、`/threads/:id/attachments/:attachmentId`、`/threads/:id/history`、`/threads/:id/subagents/:runId/history`、`/threads/:id/file-references`、`/threads/:id/session-references`、
- * `/threads/:id/changes/{summary,diff}` 或
- * `/threads/:id/commands/:method`，都不是就 undefined。
- */
-export function parsePath(
-  pathname: string,
-):
-  | { readonly kind: 'stream'; readonly threadId: string }
-  | { readonly kind: 'history'; readonly threadId: string }
-  | { readonly kind: 'subagent-history'; readonly threadId: string; readonly runId: string }
-  | { readonly kind: 'trajectory-turn'; readonly threadId: string }
-  | { readonly kind: 'file-references'; readonly threadId: string }
-  | { readonly kind: 'session-references'; readonly threadId: string }
-  | { readonly kind: 'upload'; readonly threadId: string }
-  | { readonly kind: 'attachment'; readonly threadId: string; readonly attachmentId: string }
-  | { readonly kind: 'changes-summary'; readonly threadId: string }
-  | { readonly kind: 'changes-diff'; readonly threadId: string }
-  | { readonly kind: 'command'; readonly threadId: string; readonly method: string }
-  | undefined {
-  const segments = pathname.split('/').filter((segment) => segment !== '');
-  if (segments[0] !== 'threads' || segments[1] === undefined) {
-    return undefined;
-  }
-  const threadId = decodeURIComponent(segments[1]);
-  if (segments.length === 3 && segments[2] === 'stream') {
-    return { kind: 'stream', threadId };
-  }
-  if (segments.length === 3 && segments[2] === 'history') {
-    return { kind: 'history', threadId };
-  }
-  if (
-    segments.length === 5 &&
-    segments[2] === 'subagents' &&
-    segments[3] !== undefined &&
-    segments[4] === 'history'
-  ) {
-    return { kind: 'subagent-history', threadId, runId: decodeURIComponent(segments[3]) };
-  }
-  if (segments.length === 4 && pathname === trajectoryTurnPath(threadId)) {
-    return { kind: 'trajectory-turn', threadId };
-  }
-  if (segments.length === 3 && pathname === fileReferencesPath(threadId)) {
-    return { kind: 'file-references', threadId };
-  }
-  if (segments.length === 3 && pathname === sessionReferencesPath(threadId)) {
-    return { kind: 'session-references', threadId };
-  }
-  if (segments.length === 3 && pathname === uploadPath(threadId)) {
-    return { kind: 'upload', threadId };
-  }
-  if (segments.length === 4 && segments[2] === 'attachments' && segments[3] !== undefined) {
-    return { kind: 'attachment', threadId, attachmentId: decodeURIComponent(segments[3]) };
-  }
-  if (segments.length === 4 && segments[2] === 'changes') {
-    if (pathname === changesSummaryPath(threadId)) return { kind: 'changes-summary', threadId };
-    if (pathname === changesDiffPath(threadId)) return { kind: 'changes-diff', threadId };
-  }
-  if (segments.length === 4 && segments[2] === 'commands' && segments[3] !== undefined) {
-    return { kind: 'command', threadId, method: segments[3] };
-  }
-  return undefined;
 }
 
 /**
@@ -5524,6 +5456,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (principal === undefined || !principalMayReach(principal, pathname)) {
       return new Response('unauthorized', {
         status: 401,
+        headers: { 'cache-control': 'no-store' },
+      });
+    }
+    // 登入是有效的、只是這個角色不能打：回 403 不回 401，web 把 401 當成登入失效、導回登入頁。
+    if (principal.kind === 'account' && !roleMayReach(principal.role, pathname)) {
+      return new Response('forbidden', {
+        status: 403,
         headers: { 'cache-control': 'no-store' },
       });
     }
