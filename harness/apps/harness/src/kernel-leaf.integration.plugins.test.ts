@@ -233,10 +233,15 @@ const ROSTER: readonly RosterEntry[] = [
       { content: '查一下', toolCalls: [{ name: MCP_TOOL, args: { topic: 'kernel' } }] },
       { content: '收工。' },
     ],
-    async call({ paired }) {
-      const card = await approveAndFinish(paired, '查發行說明', MCP_TOOL);
-      expect(card?.status).toBe('done');
-      expect(card?.text).toContain('kernel｜');
+    // 這組成對執行沒有宿主（組合行程沒帶 --host-socket）。組合模式的 MCP 只經宿主連（#2699），所以這一列在內核照樣 Active，
+    // thread 組裝時連不上、工具不在，錯誤講明是沒有宿主；有宿主的那一條由 per-thread.integration.test.ts 的組合模式測試管。
+    async call({ paired, say }) {
+      const { state } = await say('查發行說明');
+      const card = state.entries.find(
+        (entry): entry is ToolEntry => entry.kind === 'tool' && entry.name === MCP_TOOL,
+      );
+      expect(card?.status).toBe('failed');
+      expect(paired.leafLog()).toContain('沒帶 --host-socket');
     },
   },
   {
