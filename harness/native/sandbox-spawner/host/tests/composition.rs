@@ -708,7 +708,7 @@ fn links_are_capped_and_the_next_one_waits_for_a_free_slot() {
     assert_eq!(read_exactly(&mut behind, 4), b"late");
 }
 
-const LOG_HEADER: &str = "{\"type\":\"session\",\"version\":56,\"id\":\"t\",\"createdAt\":1}\n";
+const LOG_HEADER: &str = "{\"type\":\"session\",\"version\":57,\"id\":\"t\",\"createdAt\":1}\n";
 
 fn log_event(seq: u64, kind: &str) -> String {
     format!("{{\"type\":\"{kind}\",\"seq\":{seq},\"time\":1,\"data\":{{}}}}\n")
@@ -717,7 +717,7 @@ fn log_event(seq: u64, kind: &str) -> String {
 fn log_names(rig: &Rig) -> serde_json::Value {
     serde_json::json!({
         "root": rig.dir.join("logs"), "id": "t", "project": "p", "directory": "t",
-        "log": "session.v56.jsonl", "tombstone": "t.header.json"
+        "log": "session.v57.jsonl", "tombstone": "t.header.json"
     })
 }
 
@@ -778,7 +778,7 @@ impl Leaf {
 }
 
 fn log_file(rig: &Rig) -> PathBuf {
-    rig.dir.join("logs/p/t/session.v56.jsonl")
+    rig.dir.join("logs/p/t/session.v57.jsonl")
 }
 
 #[test]
@@ -1238,7 +1238,7 @@ fn create_named_log(rig: &Rig, leaf: &mut Leaf, call: u64, name: &str) -> Value 
     let header = LOG_HEADER.replace("\"t\"", &format!("\"{name}\""));
     let payload = serde_json::json!({
         "root": rig.dir.join("logs"), "id": name, "project": "p", "directory": name,
-        "log": "session.v56.jsonl", "tombstone": format!("{name}.header.json"), "header": header
+        "log": "session.v57.jsonl", "tombstone": format!("{name}.header.json"), "header": header
     });
     leaf.call_log(call, "log_open", payload).unwrap()["log"].clone()
 }
@@ -1342,10 +1342,10 @@ fn a_forked_log_may_only_repeat_the_approvals_in_its_source() {
     let (rig, mut leaf) = writing_with("forked", true);
     let source = rig.dir.join("logs/p/parent");
     std::fs::create_dir_all(&source).unwrap();
-    let header = "{\"type\":\"session\",\"version\":56,\"id\":\"parent\",\"createdAt\":1}\n";
+    let header = "{\"type\":\"session\",\"version\":57,\"id\":\"parent\",\"createdAt\":1}\n";
     let inherited = decided(0, "a1");
     std::fs::write(
-        source.join("session.v56.jsonl"),
+        source.join("session.v57.jsonl"),
         format!("{header}{inherited}{}", decided(1, "a2")),
     )
     .unwrap();
@@ -1353,12 +1353,12 @@ fn a_forked_log_may_only_repeat_the_approvals_in_its_source() {
     let mut next_call = 0;
     let mut open = |leaf: &mut Leaf, id: &str, change: &dyn Fn(&mut Value, &mut Value)| {
         let mut header = serde_json::json!({
-            "type": "session", "version": 56, "id": id, "createdAt": 1,
+            "type": "session", "version": 57, "id": id, "createdAt": 1,
             "isSeeded": true, "parentSession": "parent"
         });
         let mut payload = serde_json::json!({
             "root": rig.dir.join("logs"), "id": id, "project": "p", "directory": id,
-            "log": "session.v56.jsonl", "tombstone": format!("{id}.header.json"),
+            "log": "session.v57.jsonl", "tombstone": format!("{id}.header.json"),
             "sourceDirectory": "parent"
         });
         change(&mut header, &mut payload);
@@ -1408,7 +1408,7 @@ fn a_forked_log_may_only_repeat_the_approvals_in_its_source() {
     assert!(unseeded.is_ok(), "用不到的來源名不檢查");
     let mut unparsed = log_names(&rig);
     unparsed["header"] = concat!(
-        r#"{"type":"session","version":56,"id":"t","createdAt":1,"#,
+        r#"{"type":"session","version":57,"id":"t","createdAt":1,"#,
         r#""isSeeded":true,"parentSession":"parent","cwd":"\ud800"}"#,
         "\n"
     )

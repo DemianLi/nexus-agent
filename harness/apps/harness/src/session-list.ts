@@ -65,6 +65,9 @@ import type {
 } from '@nexus/core';
 import type { ThreadSummary } from '@nexus/wire';
 
+import type { ThreadProfile } from './embed/profile.js';
+import { ownerOfHeader } from './embed/thread-owner.js';
+import type { ThreadOwner } from './embed/thread-owner.js';
 import { isRecord } from './is-record.js';
 import { assertThreadTitleLimits, threadTitleOf } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
@@ -72,9 +75,19 @@ import type { ThreadTitleLimits } from './session-title.js';
 /** 從磁碟讀得出來的那一列：線上那一列少掉 `running`（它來自活著的 agent）。 */
 export type StoredThreadSummary = Omit<ThreadSummary, 'running'>;
 
+/** 一條落盤的 thread 是照哪一份設定檔開的、記了誰當擁有者（對話按人隔離，#3755）。不進線上的 `ThreadSummary`。 */
+export interface StoredThreadAccess {
+  readonly profile: ThreadProfile;
+  readonly owner?: ThreadOwner;
+}
+
 export interface StoredThreadList {
   /** 由新到舊；`updatedAt` 一樣時照 id。 */
   readonly items: readonly StoredThreadSummary[];
+  /**
+   * 每一列的設定檔與擁有者，鍵是 thread id。列表、搜尋與整理集合按身分過濾時查它；缺席的（沒有索引的手搭組裝）不過濾。
+   */
+  readonly access?: ReadonlyMap<string, StoredThreadAccess>;
   /** header 讀不懂或版本比這一版新而沒列的份數。 */
   readonly unreadable: number;
 }
@@ -86,6 +99,15 @@ export interface StoredThreadList {
  * **列表（{@link isListedThread}）和 serve 的續接閘（`serve-run.ts` 的 `createAgent`）共用這一支**，判準只有一份。
  */
 export { isSubagentSessionHeader };
+
+/** 一份 header 的設定檔與擁有者。 */
+export function accessOfHeader(header: StoredSessionHeader): StoredThreadAccess {
+  const owner = ownerOfHeader(header);
+  return {
+    profile: header.profile === 'embed' ? 'embed' : 'full',
+    ...(owner !== undefined && { owner }),
+  };
+}
 
 /**
  * 一份列得出來嗎：root、`cwd` 對得上。判準見檔頭的「列出來的每一列都要切得過去」。

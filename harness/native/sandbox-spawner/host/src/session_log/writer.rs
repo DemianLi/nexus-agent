@@ -389,7 +389,7 @@ fn lock(path: &Path) -> Result<File, WriterError> {
 mod tests {
     use super::*;
 
-    const HEADER: &[u8] = b"{\"type\":\"session\",\"version\":56,\"id\":\"s\",\"createdAt\":1}\n";
+    const HEADER: &[u8] = b"{\"type\":\"session\",\"version\":57,\"id\":\"s\",\"createdAt\":1}\n";
 
     fn event(seq: u64) -> Vec<u8> {
         format!("{{\"type\":\"turn/end\",\"seq\":{seq},\"time\":1,\"data\":{{}}}}\n").into_bytes()
@@ -404,7 +404,7 @@ mod tests {
         let store = root.join("store");
         let layout = Layout {
             session_dir: store.join("s"),
-            log: store.join("s/session.v56.jsonl"),
+            log: store.join("s/session.v57.jsonl"),
             tombstone: store.join("s.header.json"),
             store_dir: store,
         };

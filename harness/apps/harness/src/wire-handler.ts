@@ -44,6 +44,7 @@ import type {
   ThreadListResponse,
   ThreadManagementMethod,
   ThreadSearchResponse,
+  ThreadFeedFrame,
   ThreadSearchResult,
   UplinkMethod,
   RpcMethod,
@@ -162,7 +163,7 @@ import {
 import { errorMessage } from './error-message.js';
 import { childForkSeed } from './thread-fork.js';
 import { OWNER_PRINCIPAL, principalMayReach } from './wire-principal.js';
-import type { EmbedPrincipal, WirePrincipal } from './wire-principal.js';
+import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import type { GoalId } from '@nexus/goal';
 import type { CommandExecutor } from '@nexus/commands/executor';
 import type { WorkspaceChanges } from '@nexus/plugin-workspace-changes';
@@ -182,7 +183,7 @@ import { BackgroundSubagentError } from './background-subagents.js';
 import type { BackgroundSubagentControl, BackgroundTurnFailure } from './background-subagents.js';
 import type { AttachSessions } from './session-attach.js';
 import { HistoryQueryError, historyPage } from './conversation-history.js';
-import type { SessionReferenceReader } from './session-reference.js';
+import type { SessionReferenceReader, SessionReferenceVisibility } from './session-reference.js';
 import { referenceBudgetBytes } from './session-reference-budget.js';
 import type { SessionReferencePolicy } from './session-reference-budget.js';
 import { sessionReferenceConfigSchema } from './settings/session-reference.js';
@@ -218,8 +219,13 @@ import type { SkillCatalog } from './skill-catalog-wire.js';
 import { EMBED_COMMAND_METHODS, EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './embed/profile.js';
 import { EMBED_REFUSED_HEADER } from './forwarded-principal.js';
 import type { ThreadProfile } from './embed/profile.js';
-import { mayOpenEmbedThread, ownerToRecord } from './embed/thread-owner.js';
-import type { EmbedThreadOwner } from './embed/thread-owner.js';
+import {
+  mayAccountOpenThread,
+  mayOpenEmbedThread,
+  ownerToRecord,
+  referenceVisibleTo,
+} from './embed/thread-owner.js';
+import type { ThreadOwner } from './embed/thread-owner.js';
 import type {
   AccessRecord,
   EmbedAccessRoute,
@@ -236,7 +242,7 @@ import type { GoalDriverPort } from './goal-driver.js';
 import { isTrustedWireRequest } from './request-trust.js';
 import { ResumeWorkspaceConflictError } from './resume-guards.js';
 import { readProjectionChildSeeds } from './projection-children.js';
-import type { StoredThreadList } from './session-list.js';
+import type { StoredThreadAccess, StoredThreadList } from './session-list.js';
 import type { ModelSelectionHost } from './model-selection-host.js';
 import type { PumpAgent, QueueAction, TurnFailedReport } from './thread-pump.js';
 import { StreamCutError, sseResponse } from './sse-response.js';
@@ -324,7 +330,7 @@ export interface ThreadAgent {
    * 這條嵌入版 thread 的擁有者，選配：落盤的照 header，新的照開它的嵌入身分。
    * **缺席就是沒有擁有者**：嵌入身分打不開，主機擁有者照開。
    */
-  readonly owner?: EmbedThreadOwner;
+  readonly owner?: ThreadOwner;
   /**
    * 這條 thread 的宿主頁工具插槽（`createNexusAgent` 回的那一格），選配。
    * **缺席就是不收宿主頁工具**：`run.start` 帶 `host_tools` 回 `not_supported`。只有嵌入版的組裝有。
@@ -493,7 +499,8 @@ export interface WireHandlerOptions {
       readonly expiresAt: number;
     }>;
     restore(request: { threadId: string; actor: WirePrincipal }): Promise<void>;
-    deleted(): Promise<readonly DeletedThread[]>;
+    /** 每一筆帶是誰刪的（`deletedBy`）：帳號只看得到、也只復原得了自己刪的；那一格不上線。 */
+    deleted(): Promise<readonly (DeletedThread & { readonly deletedBy?: WirePrincipal })[]>;
   };
   /**
    * 一個 thread 一個 agent。第一次碰到這個 thread 時呼叫。
@@ -506,7 +513,7 @@ export interface WireHandlerOptions {
     threadId: string,
     fork?: ThreadForkSeed,
     profile?: ThreadProfile,
-    owner?: EmbedThreadOwner,
+    owner?: ThreadOwner,
   ): Promise<ThreadAgent>;
   /**
    * 落盤的 thread 是照哪一份設定檔開的、擁有者是誰，只冷讀 header、不建 agent。磁碟上沒有它回 `undefined`；
@@ -515,7 +522,7 @@ export interface WireHandlerOptions {
    */
   storedAccess?(
     threadId: string,
-  ): Promise<{ readonly profile: ThreadProfile; readonly owner?: EmbedThreadOwner } | undefined>;
+  ): Promise<{ readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined>;
   /**
    * 冷讀一條落盤的 thread（分叉來源；搜尋也要用）：header 與整份事件，
    * 中斷的那一輪在記憶體裡補平（`readColdSession`）。**列表上看不到的回 `undefined`**（子代理的會話、別的 `cwd`，可見規則同列表），
@@ -590,6 +597,7 @@ export interface WireHandlerOptions {
     threadId: string,
     query: string,
     signal: AbortSignal,
+    visible?: SessionReferenceVisibility,
   ): Promise<readonly SessionReferenceCandidate[]>;
   /**
    * 精確讀一條被 `@` 的會話，選配。實作是
@@ -845,6 +853,14 @@ export interface IdleSweepingWireHandler extends WireHandler {
    * @returns 要回的拒絕；`undefined` 是放行。
    */
   embedRefusal(pathname: string, principal: WirePrincipal): Promise<Response | undefined>;
+  /**
+   * 帳號在進任何指名 thread 的路由之前的那道檢查（`accountRequestRefusal`）：那條 thread 要是這個帳號的。
+   * per-thread 的前台轉送前先過這一道；對話行程收到之後照樣再核一次。不是帳號的身分一律放行。
+   *
+   * @param pathname - 請求的 pathname。
+   * @returns 要回的拒絕；`undefined` 是放行。
+   */
+  accountRefusal(pathname: string, principal: WirePrincipal): Promise<Response | undefined>;
   /**
    * 掃一遍閒置的 thread 並撤掉：不閒的重新計時，閒夠久的撤，
    * 撤完才兌現。內部計時器每隔一段時間呼叫同一支；公開是為了測試用假時鐘決定性地驅動它。沒設 `idleEvictMs` 時什麼也不做。
@@ -1278,7 +1294,7 @@ interface ThreadState {
   /** 見 {@link ThreadAgent.profile}。 */
   readonly profile: ThreadProfile;
   /** 見 {@link ThreadAgent.owner}。 */
-  readonly owner: EmbedThreadOwner | undefined;
+  readonly owner: ThreadOwner | undefined;
   /** 見 {@link ThreadAgent.hostTools}。 */
   readonly hostTools: HostToolsSlot | undefined;
   /** 見 {@link ThreadAgent.skillCatalog}。 */
@@ -1409,6 +1425,23 @@ function notOwned(id: number | null, threadId: string): Response {
       THREAD_NOT_OWNED,
       `thread "${threadId}" 不是這位使用者開的，嵌入的對話框不能接手它；請開一條新對話`,
     ),
+  );
+}
+
+/** pump 讀被 `@` 的會話時照這條 thread 的擁有者濾（`referenceVisibleTo`）。 */
+function scopedReferenceReader(
+  reader: SessionReferenceReader | undefined,
+  owner: ThreadOwner | undefined,
+): SessionReferenceReader | undefined {
+  if (reader === undefined) return undefined;
+  const visible = referenceVisibleTo(owner);
+  return { read: (sessionId, signal) => reader.read(sessionId, signal, visible) };
+}
+
+/** 帳號碰到不是自己的 thread（別人開的、嵌入版開的、舊的而自己不是開發者管理員）：不說那條是誰的，也不說它存不存在。 */
+function accountNotOwned(id: number | null, threadId: string): Response {
+  return json(
+    errorResponse(id, THREAD_NOT_OWNED, `thread "${threadId}" 不是這個帳號開的，打不開它`),
   );
 }
 
@@ -2029,6 +2062,11 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   let admissionStopped = false;
   /** 正在處理的這個請求是不是前台停准入之後轉來的（{@link WireHandlerOptions.frontClosing}）；跟著請求的 async 鏈走。 */
   const frontClosingScope = new AsyncLocalStorage<true>();
+  /**
+   * 正在處理的這個請求是誰發的，跟著請求的 async 鏈走：沒傳身分的建 thread 路徑（上傳、改名、讀軌跡……）也照它記擁有者與核一次，
+   * 不靠每一條路徑記得把 `principal` 一路帶下去。
+   */
+  const principalScope = new AsyncLocalStorage<WirePrincipal>();
   /** 這一刻還收不收會開新一輪的命令：整台停了，或這個請求是收尾中的前台轉來的。 */
   const admissionClosed = (): boolean => admissionStopped || frontClosingScope.getStore() === true;
 
@@ -2186,7 +2224,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     threadId: string,
     fork?: ThreadForkSeed,
     profile: ThreadProfile = 'full',
-    owner?: EmbedThreadOwner,
+    owner?: ThreadOwner,
   ): Promise<ThreadState> {
     const existing = threads.get(threadId);
     if (existing !== undefined) {
@@ -2224,10 +2262,10 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const hidden = await options.deletionGate?.hiddenReason(threadId);
       if (hidden !== undefined) throw new ThreadDeletedError(threadId, hidden);
       const threadAgent = await (fork === undefined
-        ? profile === 'full'
+        ? profile === 'full' && owner === undefined
           ? options.createAgent(threadId)
           : options.createAgent(threadId, undefined, profile, owner)
-        : options.createAgent(threadId, fork));
+        : options.createAgent(threadId, fork, undefined, owner));
       // **從這裡到回傳之間拋錯，要把剛建好的 agent 收掉。** 下面說好「下一次請求該重試」，
       // 而續接的 thread 在 `createAgent` 裡就拿了寫租約——沒人收的話，重試撞上的是**自己
       // 上一次**留下的租約。收 agent 也順便收掉它底下的東西（MCP 的子行程之類）。
@@ -2326,7 +2364,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           threadTitleLimits,
           (message) => options.warn?.(message),
           threadAgent.stepInbox === true,
-          options.sessionReferenceReader,
+          scopedReferenceReader(options.sessionReferenceReader, threadAgent.owner),
           threadAgent.projections?.list(),
           // 上一個行程留下的子代理日誌：只有註冊了要折子代理的單元、又接了落盤才讀，見 `projection-children.ts`。
           await readProjectionChildSeeds(
@@ -2572,10 +2610,15 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     profile: ThreadProfile = 'full',
     principal?: WirePrincipal,
     route: EmbedAccessRoute = 'command',
+    forkOwner?: ThreadOwner,
   ): Promise<ThreadState | Response> {
     try {
+      const who = principal ?? principalScope.getStore();
+      const recorded = forkOwner ?? (who === undefined ? undefined : ownerToRecord(who));
       const owner =
-        profile === 'embed' && principal !== undefined ? ownerToRecord(principal) : undefined;
+        recorded !== undefined && (profile === 'embed') === (recorded.kind === undefined)
+          ? recorded
+          : undefined;
       const thread = await threadFor(threadId, fork, profile, owner);
       // 建好之後再核一次：同一個新 id 被獨立頁面或別的嵌入身分先建起來的話，這條連線拿到的是那一條（`threadFor` 共用同一個 promise）。
       if (profile === 'embed') {
@@ -2585,6 +2628,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         if (principal === undefined || !mayOpenEmbedThread(principal, thread.owner)) {
           return refuseEmbed('thread_not_owned', id, threadId, principal, route);
         }
+      } else if (who?.kind === 'account' && !mayAccountOpenThread(who, thread)) {
+        return accountNotOwned(id, threadId);
       }
       return thread;
     } catch (error: unknown) {
@@ -3020,9 +3065,63 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
   }
 
+  /**
+   * 帳號的全域下行：只留自己的 thread 的框（狀態、等人回答、接上、刪除），封存與釘選的整份集合也過成自己的。
+   * `input-requested` 帶著那一題的全文，一定要擋。看不出是誰的（磁碟上還沒有、讀不了）一律不給；擁有者不會變，看得到的記下來不再問。
+   */
+  async function* ownFeedFrames(
+    source: AsyncGenerator<ThreadFeedFrame, void, undefined>,
+    principal: AccountPrincipal,
+    signal: AbortSignal,
+  ): AsyncGenerator<ThreadFeedFrame, void, undefined> {
+    const mineById = new Set<string>();
+    const mayThread = async (threadId: string): Promise<boolean> => {
+      if (mineById.has(threadId)) return true;
+      let access: Awaited<ReturnType<typeof accessOfThread>>;
+      try {
+        access = await accessOfThread(threadId);
+      } catch {
+        return false;
+      }
+      if (access === undefined || !mayAccountOpenThread(principal, access)) return false;
+      mineById.add(threadId);
+      return true;
+    };
+    const lastSets = { archived: '', pinned: '' };
+    for await (const frame of source) {
+      if (frame.type === 'archived' || frame.type === 'pinned') {
+        const ids = await visibleIds(
+          principal,
+          frame.type === 'archived' ? frame.archivedThreadIds : frame.pinnedThreadIds,
+          signal,
+        );
+        const key = JSON.stringify(ids);
+        if (lastSets[frame.type] === key) continue;
+        lastSets[frame.type] = key;
+        yield frame.type === 'archived'
+          ? { type: 'archived', archivedThreadIds: ids }
+          : { type: 'pinned', pinnedThreadIds: ids };
+      } else if (frame.type === 'removed') {
+        let by: WirePrincipal | undefined;
+        try {
+          by = await deletedByOf(frame.threadId);
+        } catch {
+          continue;
+        }
+        if (deletedByAccount(by, principal)) yield frame;
+      } else if (await mayThread(frame.threadId)) {
+        yield frame;
+      }
+    }
+  }
+
   /** `GET /threads/feed`：契約見 `@nexus/wire` 的 `THREAD_FEED_PATH`。不建任何一條 thread。 */
-  function openFeed(signal: AbortSignal): Response {
-    return sseResponse(feed.subscribe(signal), (frame) => encodeSseData(frame.type, frame), {
+  function openFeed(signal: AbortSignal, principal: WirePrincipal): Response {
+    const frames =
+      principal.kind === 'account'
+        ? ownFeedFrames(feed.subscribe(signal), principal, signal)
+        : feed.subscribe(signal);
+    return sseResponse(frames, (frame) => encodeSseData(frame.type, frame), {
       where: '全域下行',
       describe: (frame) => frame.type,
       ...(options.warn !== undefined && { warn: options.warn }),
@@ -3186,7 +3285,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (method === 'thread.fork') {
       // 分叉：讀來源**不經 `threadFor(來源)`**（活的讀記憶體、不在就冷讀），冷的來源不為它佔名額、不建 agent；
       // 只有子 thread 經 `threadFor`。
-      return handleFork(threadId, envelope.id, body);
+      return handleFork(threadId, envelope.id, body, principal);
     }
     if (method === 'thread.delete' || method === 'thread.restore') {
       // 刪除與復原：**不經 `threadFor`**，同釘選與封存——刪的是落盤的軌跡，為了刪一條把它建起來（連 MCP 子行程）是反的。
@@ -3195,7 +3294,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (isThreadManagementMethod(method)) {
       // 釘選與封存：**不經 `threadFor`**，同 `run.cancel`——整理的是一個 id 在兩個全域集合裡的位置，不是這條 thread
       // 的 agent；為了封存一條還沒開起來的 thread 把它建起來（連 MCP 子行程）是反的。
-      return handleThreadOrganization(threadId, method, envelope.id, body);
+      return handleThreadOrganization(threadId, method, envelope.id, body, principal, signal);
     }
     const thread = await threadOrError(threadId, envelope.id, undefined, profile, principal);
     if (thread instanceof Response) return thread;
@@ -3860,6 +3959,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     >,
     id: number,
     body: unknown,
+    principal: WirePrincipal,
+    signal: AbortSignal,
   ): Promise<Response> {
     const organization = options.threadOrganization;
     if (organization === undefined) {
@@ -3878,7 +3979,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           return json(
             successResponse(id, {
               ok: true,
-              value: { pinnedThreadIds: [...organization.pinnedThreadIds] },
+              value: {
+                pinnedThreadIds: await visibleIds(
+                  principal,
+                  [...organization.pinnedThreadIds],
+                  signal,
+                ),
+              },
             }),
           );
         case 'thread.unpin':
@@ -3886,7 +3993,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           return json(
             successResponse(id, {
               ok: true,
-              value: { pinnedThreadIds: [...organization.pinnedThreadIds] },
+              value: {
+                pinnedThreadIds: await visibleIds(
+                  principal,
+                  [...organization.pinnedThreadIds],
+                  signal,
+                ),
+              },
             }),
           );
         case 'thread.archive': {
@@ -3911,7 +4024,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           return json(
             successResponse(id, {
               ok: true,
-              value: { archivedThreadIds: [...organization.archivedThreadIds] },
+              value: {
+                archivedThreadIds: await visibleIds(
+                  principal,
+                  [...organization.archivedThreadIds],
+                  signal,
+                ),
+              },
             }),
           );
         }
@@ -3920,7 +4039,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           return json(
             successResponse(id, {
               ok: true,
-              value: { archivedThreadIds: [...organization.archivedThreadIds] },
+              value: {
+                archivedThreadIds: await visibleIds(
+                  principal,
+                  [...organization.archivedThreadIds],
+                  signal,
+                ),
+              },
             }),
           );
       }
@@ -4072,7 +4197,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * 6. **登記之前排空子 thread 的日誌**（在 `threadFor` 裡）：seed 在這一刻才實體化成檔，
    *    回傳之後重啟也還在。組裝失敗時沒有任何東西落盤；寫不進去就收掉、不登記，回 `unknown_error`。
    */
-  async function handleFork(sourceId: string, id: number, body: unknown): Promise<Response> {
+  async function handleFork(
+    sourceId: string,
+    id: number,
+    body: unknown,
+    principal: WirePrincipal,
+  ): Promise<Response> {
     // 對話行程只放一條 thread，不在這裡建子 thread：前台經內部路由向來源要 seed（`fork-seed`），另起一個行程交給它建（`fork-adopt`）。
     if (options.boundThread !== undefined) {
       return json(
@@ -4082,7 +4212,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     const source = await forkSourceOf(sourceId, id, body);
     if ('answer' in source) return json(source.answer);
     const childId = options.newThreadId?.() ?? randomUUID();
-    const child = await threadOrError(childId, id, source.fork);
+    const child = await threadOrError(childId, id, source.fork, 'full', principal);
     if (child instanceof Response) return child;
     return json(successResponse(id, { ok: true, value: { threadId: childId } }));
   }
@@ -4180,7 +4310,11 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * 回給客戶端的那一份（成功帶子 thread 的 id）。
    */
   async function forkAdoptRoute(childId: string, request: Request): Promise<Response> {
-    let body: { id?: unknown; fork?: { sourceHeader?: unknown; seed?: unknown } } | null;
+    let body: {
+      id?: unknown;
+      fork?: { sourceHeader?: unknown; seed?: unknown };
+      accountId?: unknown;
+    } | null;
     try {
       body = (await request.json()) as typeof body;
     } catch {
@@ -4196,7 +4330,19 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     ) {
       return new Response('bad request', { status: 400 });
     }
-    const child = await threadOrError(childId, id, fork as ThreadForkSeed);
+    const forkedBy =
+      typeof body?.accountId === 'string' && body.accountId !== ''
+        ? ({ kind: 'account', userId: body.accountId } as const)
+        : undefined;
+    const child = await threadOrError(
+      childId,
+      id,
+      fork as ThreadForkSeed,
+      'full',
+      undefined,
+      'command',
+      forkedBy,
+    );
     if (child instanceof Response) return child;
     return json(successResponse(id, { ok: true, value: { threadId: childId } }));
   }
@@ -4273,7 +4419,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   /**
    * `GET /threads/deleted`：這個專案格已刪除的會話，含已過寬限期的（索引不清，`expiresAt` 已過的不能復原）。**不經 `threadFor`**，同 `handleList`。
    */
-  async function handleDeletedList(): Promise<Response> {
+  async function handleDeletedList(principal: WirePrincipal): Promise<Response> {
     const port = options.threadDeletion;
     if (port === undefined) {
       return json(
@@ -4285,7 +4431,15 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       );
     }
     try {
-      const items = await port.deleted();
+      const rows = await port.deleted();
+      const items = rows
+        .filter((row) => principal.kind !== 'account' || deletedByAccount(row.deletedBy, principal))
+        .map(({ threadId, title, deletedAt, expiresAt }) => ({
+          threadId,
+          ...(title !== undefined && { title }),
+          deletedAt,
+          expiresAt,
+        }));
       return json({ type: 'success', id: null, result: { items } });
     } catch (error: unknown) {
       return json(
@@ -4312,7 +4466,11 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    *
    * 查詢參數（一次一頁、只比標題、封存、指定幾條）見 `@nexus/wire` 的 `thread-list-query.ts`；不帶就是整份。
    */
-  async function handleList(params: URLSearchParams, signal: AbortSignal): Promise<Response> {
+  async function handleList(
+    params: URLSearchParams,
+    signal: AbortSignal,
+    principal: WirePrincipal,
+  ): Promise<Response> {
     const parsed = parseThreadListQuery(params);
     if (!parsed.ok) return json(errorResponse(null, 'invalid_argument', parsed.message));
     if (options.listThreads === undefined) {
@@ -4342,10 +4500,21 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       );
     }
     const organization = options.threadOrganization;
+    const mine = (threadId: string): boolean => visibleInList(principal, threadId, stored.access);
     const page = pageThreadList(
-      stored.items,
+      stored.items.filter((item) => mine(item.threadId)),
       parsed.query,
       new Set(organization?.archivedThreadIds ?? []),
+    );
+    const pinnedIds = await visibleIds(
+      principal,
+      [...(organization?.pinnedThreadIds ?? [])],
+      signal,
+    );
+    const archivedIds = await visibleIds(
+      principal,
+      [...(organization?.archivedThreadIds ?? [])],
+      signal,
     );
     const response: ThreadListResponse = {
       type: 'success',
@@ -4353,8 +4522,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         ...(page.nextCursor !== undefined && { nextCursor: page.nextCursor }),
         // 釘選與封存兩個集合跟著列表走：開頁面就拿得到，不必為了畫側欄先打五支 RPC。沒接整理檔的 server 不送。
         ...(organization !== undefined && {
-          pinnedThreadIds: [...organization.pinnedThreadIds],
-          archivedThreadIds: [...organization.archivedThreadIds],
+          pinnedThreadIds: [...pinnedIds],
+          archivedThreadIds: [...archivedIds],
         }),
         unreadable: stored.unreadable,
         items: page.items.map((item) => ({
@@ -4373,7 +4542,11 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   /**
    * `POST /threads/search`。**不經 `threadFor`**，同列表。先後見 `@nexus/wire` 的 `THREAD_SEARCH_PATH`。
    */
-  async function handleSearch(body: unknown, signal: AbortSignal): Promise<Response> {
+  async function handleSearch(
+    body: unknown,
+    signal: AbortSignal,
+    principal: WirePrincipal,
+  ): Promise<Response> {
     const query = (body as { query?: unknown } | null)?.query;
     let result: ThreadSearchResult;
     try {
@@ -4388,6 +4561,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         );
       }
       result = await withoutDeleted(await options.searchThreads(query, signal));
+      if (principal.kind === 'account') {
+        const listed = await listedAccess(signal);
+        result = {
+          ...result,
+          items: result.items.filter((item) => visibleInList(principal, item.threadId, listed)),
+        };
+      }
     } catch (error: unknown) {
       // 這兩種的訊息接了原始錯誤，可能帶主機路徑；其餘種類的訊息是自己組的固定字句，照舊上線。
       if (
@@ -4659,12 +4839,16 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     threadId: string,
     search: URLSearchParams,
     signal: AbortSignal,
+    principal: WirePrincipal,
   ): Promise<Response> {
     const list = options.listSessionReferences?.bind(options);
+    const visible = referenceVisibleTo(
+      principal.kind === 'account' ? ownerToRecord(principal) : undefined,
+    );
     return referenceResponse(
       list &&
         (async () => {
-          const candidates = await list(threadId, search.get('query') ?? '', signal);
+          const candidates = await list(threadId, search.get('query') ?? '', signal, visible);
           return { available: true, candidates };
         }),
       signal,
@@ -4938,16 +5122,18 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const refused = await embedRequestRefusal(pathname, principal);
       if (refused !== undefined) return refused;
     }
+    const notYours = await accountRequestRefusal(pathname, principal);
+    if (notYours !== undefined) return notYours;
     if (pathname === THREADS_PATH) {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
       // `GET` 沒有 body，這個 header 在這裡純粹是閘門：見 `THREADS_PATH` 的說明。
       if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
-      return handleList(searchParams, request.signal);
+      return handleList(searchParams, request.signal, principal);
     }
     if (pathname === DELETED_THREADS_PATH) {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
       if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
-      return handleDeletedList();
+      return handleDeletedList(principal);
     }
     if (pathname === THREAD_SEARCH_PATH) {
       if (request.method !== 'POST') return new Response('not found', { status: 404 });
@@ -4958,13 +5144,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       } catch {
         return new Response('body is not JSON', { status: 400 });
       }
-      return handleSearch(body, request.signal);
+      return handleSearch(body, request.signal, principal);
     }
     if (pathname === THREAD_FEED_PATH) {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
       // 同列表那一條：`GET` 沒有 body，這個 header 純粹是閘門。
       if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
-      return openFeed(request.signal);
+      return openFeed(request.signal, principal);
     }
     const route = parsePath(pathname);
     if (route?.kind === 'upload') {
@@ -5006,7 +5192,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (route?.kind === 'session-references') {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
       if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
-      return handleSessionReferences(route.threadId, searchParams, request.signal);
+      return handleSessionReferences(route.threadId, searchParams, request.signal, principal);
     }
     if (route?.kind === 'changes-summary' || route?.kind === 'changes-diff') {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
@@ -5033,6 +5219,107 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       : handleCommand(route.threadId, route.method, body, request.signal, profile, principal);
   }
 
+  /** 這條 thread 的設定檔與擁有者：記憶體裡的看它自己，不在記憶體裡的冷讀 header（不建 agent）；磁碟上也沒有回 `undefined`。 */
+  async function accessOfThread(
+    threadId: string,
+  ): Promise<{ readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined> {
+    const loaded = threads.get(threadId);
+    if (loaded !== undefined) {
+      const state = await loaded.catch(() => undefined);
+      if (state !== undefined) return state;
+    }
+    return options.storedAccess?.(threadId);
+  }
+
+  /** 這條已刪除的 thread 是誰刪的；不在已刪除存放區回 `undefined`。 */
+  async function deletedByOf(threadId: string): Promise<WirePrincipal | undefined> {
+    const rows = await options.threadDeletion?.deleted();
+    return rows?.find((row) => row.threadId === threadId)?.deletedBy;
+  }
+
+  function deletedByAccount(by: WirePrincipal | undefined, principal: AccountPrincipal): boolean {
+    return by?.kind === 'account' && by.accountId === principal.accountId;
+  }
+
+  /**
+   * 帳號在進任何指名 thread 的路由之前：那條 thread 要是這個帳號的（`mayAccountOpenThread`）。
+   * 磁碟上與記憶體裡都沒有的是新的，放行（建好之後 `threadOrError` 再核一次，同一個新 id 的並行請求只有先到的算開的人）；
+   * 已刪除的只有刪它的那個帳號碰得到（復原）。讀不了 header 回跟獨立頁面打開它時一樣的碼。
+   * per-thread 的前台轉送前先過這一道（還沒 `ensure`，不為一條會被拒的 thread 起行程），對話行程收到之後照樣再核一次。
+   *
+   * @returns 要回的拒絕；`undefined` 是放行（也包括不是帳號、不指名 thread 的路徑）。
+   */
+  async function accountRequestRefusal(
+    pathname: string,
+    principal: WirePrincipal,
+  ): Promise<Response | undefined> {
+    if (principal.kind !== 'account') return undefined;
+    const route = parsePath(pathname);
+    if (route === undefined) return undefined;
+    let access: Awaited<ReturnType<typeof accessOfThread>>;
+    try {
+      access = await accessOfThread(route.threadId);
+    } catch (error: unknown) {
+      return threadFailure(route.threadId, null, error);
+    }
+    if (access !== undefined) {
+      return mayAccountOpenThread(principal, access)
+        ? undefined
+        : accountNotOwned(null, route.threadId);
+    }
+    if ((await options.deletionGate?.hiddenReason(route.threadId)) === undefined) return undefined;
+    return deletedByAccount(await deletedByOf(route.threadId), principal)
+      ? undefined
+      : accountNotOwned(null, route.threadId);
+  }
+
+  /** 列表上每一條的設定檔與擁有者；沒接列表、讀不動回 `undefined`（帳號就看不到沒載進記憶體的）。 */
+  async function listedAccess(
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<string, StoredThreadAccess> | undefined> {
+    try {
+      return (await options.listThreads?.(signal))?.access;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** 這個身分看不看得到列表上的這一條：帳號只看得到自己的，其餘照舊全看。 */
+  function visibleInList(
+    principal: WirePrincipal,
+    threadId: string,
+    listed: ReadonlyMap<string, StoredThreadAccess> | undefined,
+  ): boolean {
+    if (principal.kind !== 'account') return true;
+    const access = ready.get(threadId) ?? listed?.get(threadId);
+    return access !== undefined && mayAccountOpenThread(principal, access);
+  }
+
+  /** 把一組 id 過成這個身分看得到的。 */
+  async function visibleIds(
+    principal: WirePrincipal,
+    ids: readonly string[],
+    signal: AbortSignal,
+  ): Promise<readonly string[]> {
+    if (principal.kind !== 'account') return ids;
+    const listed = await listedAccess(signal);
+    const mine = new Set<string>();
+    for (const threadId of ids) {
+      if (visibleInList(principal, threadId, listed)) {
+        mine.add(threadId);
+        continue;
+      }
+      if (listed?.has(threadId) === true) continue;
+      try {
+        const access = await accessOfThread(threadId);
+        if (access !== undefined && mayAccountOpenThread(principal, access)) mine.add(threadId);
+      } catch {
+        continue;
+      }
+    }
+    return ids.filter((threadId) => mine.has(threadId));
+  }
+
   /**
    * 嵌入連線在進任何路由之前：路由要在白名單上，碰的 thread 要是嵌入版開的、而且這個身分打得開。
    * 記憶體裡的看它的設定檔與擁有者；不在記憶體裡的冷讀 header（不建 agent），磁碟上也沒有就是新的、照嵌入版開、歸這個身分（主機擁有者開的不記）；
@@ -5049,7 +5336,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       return new Response('not found', { status: 404 });
     }
     const loaded = threads.get(route.threadId);
-    let access: { readonly profile: ThreadProfile; readonly owner?: EmbedThreadOwner } | undefined;
+    let access: { readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined;
     if (loaded !== undefined) {
       access = await loaded.catch(() => undefined);
     } else {
@@ -5224,6 +5511,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       return result instanceof Response ? result : undefined;
     },
     embedRefusal: embedRequestRefusal,
+    accountRefusal: accountRequestRefusal,
     async handle(request) {
       const { pathname } = new URL(request.url);
       const principal = admitted(request.headers, pathname);
@@ -5237,9 +5525,11 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const held = holdThread(request);
       const embedded = withoutEmbedPrefix(pathname);
       const dispatch = (): Promise<Response> =>
-        embedded === undefined
-          ? dispatchRequest(request, pathname, 'full', principal)
-          : dispatchRequest(request, embedded, 'embed', principal);
+        principalScope.run(principal, () =>
+          embedded === undefined
+            ? dispatchRequest(request, pathname, 'full', principal)
+            : dispatchRequest(request, embedded, 'embed', principal),
+        );
       try {
         return await (options.frontClosing?.(request.headers) === true
           ? frontClosingScope.run(true, dispatch)
