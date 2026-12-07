@@ -7,7 +7,7 @@ kind: persistence-change
 
 ## 摘要
 
-新增一般事件類型 `session/title-llm-response`（#3796）：標題模型呼叫收到回覆之後記一顆，標 `ignorable`，酬載只有選填的 `finishReason?: string`（端點回的 `finish_reason`，沒回就沒有這個 key）。唯一的生產者是 `generateThreadTitle`（`harness/apps/harness/src/session-title-llm.ts`），不論標題收不收都記，所以關不掉推理的模型把輸出上限用完（`length`）時在日誌上看得到。沒有讀方讀它的酬載。會話格式版本不變。
+新增一般事件類型 `session/title-llm-response`（#3796）：標題模型呼叫收到回覆之後記一顆，標 `ignorable`，酬載只有選填的 `finishReason?: string`（端點回的 `finish_reason`，沒回就沒有這個 key）。唯一的生產者是 `generateThreadTitle`（`harness/apps/harness/src/session-title-llm.ts`），回覆在時限內回來就記、標題收不收都記，所以關不掉推理的模型把輸出上限用完（`length`）時在日誌上看得到。沒有讀方讀它的酬載。會話格式版本不變。
 
 ## 目錄
 
@@ -38,7 +38,7 @@ changes:
 <a id="verification"></a>
 ## 驗證
 
-`harness/apps/harness/src/session-title-llm.test.ts`：單元：回覆是 `stop`、`length`、沒有結束原因三種都記一顆 `session/title-llm-response`，`finishReason` 是端點回的那個（沒有就沒有這個 key）。產品路徑（`runCli --live`，假端點）：關不掉推理的模型與出廠那一筆都記下 `{ finishReason: 'stop' }`、帶 `ignorable: true`，出廠那一份日誌經 `openJsonlSessionStore(...).open('cli', 'read').read()`（續接與唯讀共用的驗證）讀得回來。`pnpm --filter @nexus/harness run verify-persistence-changes` 通過；`known-event-types.test.ts`、`session-log-spec.test.ts` 通過。
+`harness/apps/harness/src/session-title-llm.test.ts`：單元：回覆是 `stop`、`length`、沒有結束原因三種都記一顆 `session/title-llm-response`，`finishReason` 是端點回的那個（沒有就沒有這個 key）。產品路徑（`runCli --live`，假端點）：關不掉推理的模型與出廠那一筆都記下 `{ finishReason: 'stop' }`，關不掉推理的那一條斷言帶 `ignorable: true`，出廠那一份日誌經 `openJsonlSessionStore(...).open('cli', 'read').read()`（續接與唯讀共用的驗證）讀得回來。`pnpm --filter @nexus/harness run verify-persistence-changes` 通過；`known-event-types.test.ts`、`session-log-spec.test.ts` 通過。
 
 <a id="dev-note"></a>
 ## 開發備註

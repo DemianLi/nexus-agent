@@ -1,5 +1,5 @@
 /**
- * **推理等級送到線上的樣子**（#3796）：型錄宣告的等級在 loopback 假端點上看得到的請求本體。
+ * **推理等級送到線上的樣子**：型錄宣告的等級在 loopback 假端點上看得到的請求本體。
  *
  * 第二組是寫了 `defaultEffort` 的模型：主請求、背景子代理、每會話的選擇都帶型錄宣告的那一級。標題那一條在
  * `session-title-llm.test.ts` 的產品組裝路徑。
@@ -121,10 +121,6 @@ describe('出廠那一筆（沒寫 defaultEffort）：請求本體逐位元組�
   });
 });
 
-/**
- * 關不掉推理、寫了 `defaultEffort` 的一顆。`reasoning_effort` 這個鍵是範例：真的鍵名照那顆模型的 chat template，
- * 由部署者寫在 `compat.chatTemplateKwargs`。
- */
 const LEVELED = {
   id: 'nexus-test/cannot-off',
   contextWindow: 131_007,
@@ -144,7 +140,6 @@ async function leveledConfig(): Promise<LiveModelConfig> {
   });
 }
 
-/** 請求本體裡的 `chat_template_kwargs`。 */
 async function sentKwargs(model: BaseChatModel): Promise<unknown> {
   return (JSON.parse(await sentBody(model)) as { chat_template_kwargs?: unknown })
     .chat_template_kwargs;

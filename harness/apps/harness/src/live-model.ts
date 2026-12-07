@@ -218,7 +218,7 @@ export const DEFAULT_LIVE_MAX_OUTPUT_TOKENS = 16_384;
  * 不認得這一格的話，可能回 400，也可能照樣推理；兩種都讓標題一律失敗，而退回標題會把失敗蓋住。所以它住在型錄的
  * 條目裡，跟 id 同一筆。
  *
- * ## 只有標題這種用途會帶
+ * ## 不選等級時只有標題會帶
  *
  * 這一筆不寫 `defaultEffort`，所以主請求不帶 `chat_template_kwargs`，`default` 用模型自己的預設；這顆不帶時會推理（上面「不帶」那組）。
  * 明送 `enable_thinking: true` 跟不送**這顆等不等價沒有量過**，別顆量到不等價——見 `model-catalog.ts` 檔頭。

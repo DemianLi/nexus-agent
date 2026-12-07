@@ -1529,7 +1529,7 @@ function titleRequestOf(
 
 /**
  * 起動時講一次的那一行：標題模型關不掉推理，又沒有等級可送（`thread-title-llm` 沒設 `reasoningEffort`、模型也沒寫 `defaultEffort`）。
- * 這時標題請求照端點預設的推理量跑，常常寫不完標題。
+ * 這時標題請求照端點預設的推理量跑，推理可能用完輸出上限。
  *
  * @param liveModel - `live-model` 那一列。
  * @param config - `thread-title-llm` 那一列。

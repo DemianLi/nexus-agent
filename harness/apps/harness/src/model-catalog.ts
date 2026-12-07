@@ -14,14 +14,14 @@
  * - **`compat` 收 `chatTemplateKwargs` 與 `supportsFinishReason`。** chat template 參數的值認兩個佔位符：
  *   `{ $var: 'thinking.enabled' }` 在 `off` 解成 `false`、其他送得出去的等級解成 `true`；`{ $var: 'thinking.effort' }` 解成那一級在
  *   `reasoningEfforts` 裡的值（`off` 的值是 `null` 時整格不送）。
- * - **`reasoningEfforts` 的鍵是給人選的等級名字，值是線上的寫法。** `off` 是「不推理」，`default` 是保留名：「什麼都不送、用模型自己的預設」，
- *   它的值不會被送出去。其餘等級的值經 `thinking.effort` 送出去（{@link effortBody}）。
+ * - **`reasoningEfforts` 的鍵是給人選的等級名字，值是線上的寫法。** `off` 是「不推理」，`default` 是保留名：等於沒指定等級，送這一筆的
+ *   `defaultEffort`，沒寫 `defaultEffort` 就什麼都不送、用模型自己的預設；它的值不會被送出去。其餘等級的值經 `thinking.effort` 送出去（{@link effortBody}）。
  * - **`reasoningEfforts` 的驗證。** 空 dict（含 YAML 寫了 `reasoningEfforts:` 卻沒給值的 `null`，兩者併成一則）、`off` 以外的等級沒有線上的寫法、
  *   值是空字串、宣告了 `off` 與 `default` 以外的等級卻沒有 `thinking.effort` 佔位符（選得到卻送不出去），都在載入時拒收，
  *   訊息指名是哪一顆模型的哪一級。這裡是 zod 的 `superRefine`，收集**所有**問題一次報完（一筆裡好幾個等級寫壞時不必改一個、重跑一次）。
  *   不要求「`off` 以外至少一級」（`{ off: null }` 是有意義的宣告：這顆會推理、可以關掉、預設照模型自己的），
  *   鍵也不限制名字（出廠那一筆的鍵是 `off` 與 `default`）。
- * - **`defaultEffort` 是這顆每次對話請求送的等級。** 沒寫就什麼都不送，出廠那一筆不寫。主請求都不送時，`default` 是模型自己的預設，
+ * - **`defaultEffort` 是沒指定等級時，對話請求送的等級。** 沒寫就什麼都不送，出廠那一筆不寫。主請求都不送時，`default` 是模型自己的預設，
  *   **開不開推理各顆不同**：`nvidia/nemotron-3.5-bolt-e4b` 35 則回覆的推理 token 全是 0，
  *   `nvidia/nemotron-3.5-super-vl-120b-a12b` 24 則全部大於 0。明著送 `enable_thinking: true` 跟不送不等價：Bolt 這時才推理，
  *   同一份請求（時間讀數排在問題之後）8 次裡有 6 次不呼叫工具（量測：2026-10-30，NVIDIA 閘道），所以送不送由型錄逐顆決定，不預設送。
@@ -31,16 +31,14 @@
 
 import { z } from 'zod';
 
-/** 保留的等級名：什麼都不送、用模型自己的預設。見檔頭。 */
+/** 保留的等級名：等於沒指定等級。見檔頭。 */
 export const DEFAULT_EFFORT = 'default';
 
 /** 一筆模型的輸入種類。 */
 const inputKinds = ['text', 'image'] as const;
 
-/** chat template 參數的佔位符，見檔頭。 */
 const templateVars = ['thinking.enabled', 'thinking.effort'] as const;
 
-/** chat template 參數的值：字面值，或請求狀態的佔位符。 */
 const chatTemplateValue = z.union([
   z.strictObject({ $var: z.enum(templateVars) }),
   z.string(),
@@ -90,7 +88,7 @@ const modelEntryFields = z.strictObject({
     ])
     .optional(),
   /**
-   * 這顆每次對話請求送的推理等級：`reasoningEfforts` 裡宣告過的一級（不能是 `default`）。沒寫就什麼都不送，見檔頭。
+   * 沒指定等級時，對話請求送的推理等級：`reasoningEfforts` 裡宣告過的一級（不能是 `default`）。沒寫就什麼都不送，見檔頭。
    */
   defaultEffort: z.string().min(1).optional(),
   /**
@@ -177,7 +175,6 @@ export const modelEntrySchema = modelEntryFields.superRefine((entry, context) =>
   }
 });
 
-/** 欄位層的型別（跨欄位檢查跑之前），給 {@link templateUses}。 */
 type ModelEntryFieldsType = z.infer<typeof modelEntryFields>;
 
 /** 驗過的一筆條目。 */
@@ -245,7 +242,7 @@ export function acceptsImages(entry: ModelEntry): ImageSupport {
 
 /**
  * 這一筆**宣告了** `off` 那一級（`reasoningEfforts` 有 `off` 這個鍵）。看宣告，不看值：`off: null` 的意思是「支援，但什麼都不送」。
- * 標題請求紀錄的 `reasoningEffort` 與 {@link effortBody} 共用這一個判準，記的跟送的出自同一處（{@link titleEffort}）。
+ * {@link titleEffort} 用它決定標題關不關推理；標題送的與記的都出自 `titleEffort`。
  *
  * @returns 宣告了就 `true`；沒宣告、`reasoningEfforts` 是 `false`（不推理）或沒寫，都是 `false`。
  */
@@ -254,7 +251,6 @@ export function declaresOffEffort(entry: ModelEntry): boolean {
   return efforts !== undefined && efforts !== false && Object.hasOwn(efforts, 'off');
 }
 
-/** 這一筆的 chat template 參數有沒有用到某個佔位符。 */
 function templateUses(entry: ModelEntryFieldsType, name: (typeof templateVars)[number]): boolean {
   const template = entry.compat?.chatTemplateKwargs;
   return (
@@ -265,7 +261,6 @@ function templateUses(entry: ModelEntryFieldsType, name: (typeof templateVars)[n
   );
 }
 
-/** 宣告過的等級名（沒宣告或這顆不推理是空的）。 */
 export function declaredEfforts(entry: ModelEntry): string[] {
   const efforts = entry.reasoningEfforts;
   return efforts === undefined || efforts === false ? [] : Object.keys(efforts);
@@ -304,15 +299,6 @@ export function effortBody(entry: ModelEntry, effort: string | undefined): Recor
 }
 
 /**
- * 要關掉推理時加進請求 body 的東西，即 {@link effortBody} 的 `off`。
- *
- * @returns 要疊進請求 body 的頂層欄位。
- */
-export function thinkingOffBody(entry: ModelEntry): Record<string, unknown> {
-  return effortBody(entry, 'off');
-}
-
-/**
  * 這顆**關不掉推理**：宣告了推理等級，卻沒有 `off`。沒宣告 `reasoningEfforts` 或寫 `false` 都不算（不知道、或不推理）。
  */
 export function reasoningCannotBeOff(entry: ModelEntry): boolean {
@@ -321,14 +307,20 @@ export function reasoningCannotBeOff(entry: ModelEntry): boolean {
 }
 
 /**
- * 標題請求用哪一級：宣告了 `off` 就關推理；否則用標題那一列設定的等級（這顆有宣告才用），再沒有就用這顆的 `defaultEffort`。
- * 標題請求送的（`live-model.ts`）與 `session/title-llm-request` 記的出自這一處。
+ * 標題請求用哪一級：宣告了 `off` 就關推理；否則用標題那一列設定的等級（這顆有宣告、而且不是 `default` 才用），再沒有就用這顆的 `defaultEffort`。
+ * 標題請求送的（`assembly-root.ts` 的 `titleRequestOf`；`createLiveModel` 沒給 effort 時也用它）與 `session/title-llm-request` 記的出自這一處。
  *
  * @param configured - `thread-title-llm` 那一列的 `reasoningEffort`。
  * @returns 那一級的名字；`undefined` 是什麼都不送。
  */
 export function titleEffort(entry: ModelEntry, configured: string | undefined): string | undefined {
   if (declaresOffEffort(entry)) return 'off';
-  if (configured !== undefined && declaredEfforts(entry).includes(configured)) return configured;
+  if (
+    configured !== undefined &&
+    configured !== DEFAULT_EFFORT &&
+    declaredEfforts(entry).includes(configured)
+  ) {
+    return configured;
+  }
   return entry.defaultEffort;
 }

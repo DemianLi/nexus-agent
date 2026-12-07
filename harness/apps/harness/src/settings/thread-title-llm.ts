@@ -15,16 +15,16 @@
  *
  * **選配的 `modelId`，從 `live-model` 的型錄挑一筆**（#729）：關推理的寫法、窗口等跟著那一筆走，「只換模型 id 不換
  * 關推理的寫法，標題會在新模型上靜靜失敗」那個坑由型錄收掉。不給就沿用 `live-model` 的預設模型，出廠行為不變。
- * 標題的輸出上限照舊是這一列的 `maxOutputTokens`，不從條目來。
+ * 標題的輸出上限是這一列的 `maxOutputTokens`，不看條目的 `maxTokens`；沒寫時看條目關不關得掉推理（見下一段）。
  *
- * ## 關不掉推理的模型（#3796）
+ * ## 關不掉推理的模型
  *
- * 型錄條目宣告了 `off` 的，標題照舊關推理。沒宣告 `off` 的，標題送這一列的 `reasoningEffort`（那顆有宣告才用），沒設就送那顆的
+ * 型錄條目宣告了 `off` 的，標題關推理。其餘的，標題送這一列的 `reasoningEffort`（那顆有宣告才用），沒設就送那顆的
  * `defaultEffort`（`model-catalog.ts` 的 `titleEffort`）。`maxOutputTokens` 沒寫時，關不掉推理的模型用
  * {@link TITLE_REASONING_MAX_OUTPUT_TOKENS}、其餘用 {@link TITLE_MAX_OUTPUT_TOKENS}（{@link titleMaxOutputTokens}）。
  *
  * **沒有 `provider`。** 我們一個組裝只有一條連線（`live-model` 那一列的端點與那一把 key），挑同一個端點上的
- * 模型就是同一把 key，所以沒有「成對」這回事；「給一半就拋」對應成「給的 id 不在型錄裡就拋」（`cli.ts` 的
+ * 模型就是同一把 key，所以沒有「成對」這回事；「給一半就拋」對應成「給的 id 不在型錄裡就拋」（`assembly-root.ts` 的
  * `titleLlmFor`，組裝時、serve 是啟動時的那次試組，訊息指名這一列與那個 id）。哪天有第二條連線（#730 的按名字取 key），
  * 再加 `provider` 並補上成對驗證。
  *
@@ -39,7 +39,7 @@ import { MAX_TIMER_DELAY_MS } from '@nexus/timeout';
 /** 這一列在訊息裡叫什麼。 */
 export const THREAD_TITLE_LLM_PLUGIN_NAME = 'thread-title-llm';
 
-/** 標題輸出上限的預設：關得掉推理（或不推理）的模型。標題本身用不到更多。 */
+/** 標題輸出上限的預設：其餘模型（宣告了 `off`、不推理、或沒宣告推理等級）。標題本身用不到更多。 */
 export const TITLE_MAX_OUTPUT_TOKENS = 64;
 
 /**

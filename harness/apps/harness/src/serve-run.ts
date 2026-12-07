@@ -2546,7 +2546,6 @@ async function startServer(
   const disclose = options.conversation === undefined ? log : (_line: string): void => {};
   // 印的是這一次真的用的那一個，不是預設值。
   disclose(`模型：${invocation.live ? liveModel.modelId : '假模型（ScriptedChatModel）'}`);
-  // 標題模型關不掉推理又沒有等級可送：講一次，不必等標題一條條寫不完才發現。
   const titleWarning =
     invocation.live && startupEntryMounted(plugins, threadTitleLlmPlugin)
       ? titleReasoningWarning(liveModel, threadTitleLlm)

@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
 
 import { DEFAULT_LIVE_MODEL_ENTRY, DEFAULT_LIVE_MODEL_ID } from './live-model.js';
-import { effortBody, modelCatalogSchema, modelEntrySchema } from './model-catalog.js';
+import { effortBody, modelCatalogSchema, modelEntrySchema, titleEffort } from './model-catalog.js';
 import { selectableEfforts } from './model-selection-host.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import {
@@ -92,7 +92,6 @@ describe('reasoningEfforts：寫錯的宣告在載入時拒收，指名哪一顆
   });
 });
 
-/** 宣告了 `low`、`high` 與 `thinking.effort` 佔位符的一筆；`extra` 疊在上面。 */
 function leveled(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     ...entryWith({ low: 'low', high: 'high' }),
@@ -208,5 +207,37 @@ describe('reasoningEfforts：合格的宣告照常過', () => {
     expect(() => modelCatalogSchema.parse(models)).not.toThrow();
     // 前提：出廠設定裡真的有宣告了推理等級的條目，不然上面那句只是在驗一份沒有推理宣告的型錄。
     expect(models.some((entry) => typeof entry.reasoningEfforts === 'object')).toBe(true);
+  });
+});
+
+describe('titleEffort：標題用哪一級', () => {
+  const entry = modelEntrySchema.parse({
+    id: 'nexus-test/no-off',
+    contextWindow: 131_007,
+    maxTokens: 4096,
+    reasoningEfforts: { default: 'default', low: 'low', high: 'high' },
+    defaultEffort: 'high',
+    compat: { chatTemplateKwargs: { reasoning_effort: { $var: 'thinking.effort' } } },
+  });
+
+  it('設了宣告過的等級：用它', () => {
+    expect(titleEffort(entry, 'low')).toBe('low');
+  });
+
+  it('設成 default：等於沒設，用 defaultEffort，記的跟送的一致', () => {
+    expect(titleEffort(entry, 'default')).toBe('high');
+    expect(effortBody(entry, titleEffort(entry, 'default'))).toEqual({
+      chat_template_kwargs: { reasoning_effort: 'high' },
+    });
+  });
+
+  it('宣告了 off：一律關推理', () => {
+    const offEntry = modelEntrySchema.parse({
+      id: 'nexus-test/off',
+      contextWindow: 131_007,
+      maxTokens: 4096,
+      reasoningEfforts: { off: null },
+    });
+    expect(titleEffort(offEntry, 'low')).toBe('off');
   });
 });

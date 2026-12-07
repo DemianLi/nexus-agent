@@ -2966,10 +2966,10 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 - **推理等級怎麼送，寫在型錄那一筆**（[#650](https://github.com/DemianLi/nexus-agent/issues/650)、[#3796](https://github.com/DemianLi/nexus-agent/issues/3796)）：
   `compat.chatTemplateKwargs` 的值認兩個佔位符：`{ $var: thinking.enabled }` 在 `off` 解成 `false`、其他等級解成 `true`；
   `{ $var: thinking.effort }` 解成那一級在 `reasoningEfforts` 裡的值（`off` 的值是 `null` 時那一格不送）。宣告了 `off`、`default` 以外的等級，
-  就要有一格寫成 `thinking.effort`，否則起動就拒絕（那些等級選得到卻送不出去）。`default` 是保留名：什麼都不送、照模型自己的預設。
-  每會話的選單與子代理選得到的，就是那一筆宣告過的等級，選了就送。
-  `defaultEffort`（選配，要是宣告過的一級、不能是 `default`）寫了，對話的每一次模型呼叫（主對話、沒指定等級的子代理）都送那一級；沒寫就什麼都不送。
-  出貨那一筆不寫，所以主請求不帶 `chat_template_kwargs`，只有標題那一次帶 `off`。出貨那顆模型不關推理的話，標題那 64 個輸出 token
+  就要有一格寫成 `thinking.effort`，否則起動就拒絕（那些等級選得到卻送不出去）。`default` 是保留名：等於沒選等級（送 `defaultEffort`，沒寫就什麼都不送、照模型自己的預設）。
+  每會話的選單與子代理選得到的，就是那一筆宣告過的等級，選了就送；`off` 沒有 `compat` 時選了也什麼都不送。
+  `defaultEffort`（選配，要是宣告過的一級、不能是 `default`）寫了，沒選等級的模型呼叫（主對話、沒指定等級的子代理）都送那一級；沒寫就什麼都不送。
+  出貨那一筆不寫，所以不選等級時主請求不帶 `chat_template_kwargs`；標題一律帶 `off`。出貨那顆模型不關推理的話，標題那 64 個輸出 token
   全被推理吃光，一個標題都回不出來（實測不帶 0/1、帶 2/2）。換一顆不認得 `chat_template_kwargs` 的模型時，那一筆不要寫 `compat`，
   或另外量它自己的寫法——不認得的參數可能讓請求整個 400，也可能靜靜沒效果。**`default` 不代表會推理**：開不開推理由模型自己的預設決定，
   各顆不同（`nvidia/nemotron-3.5-bolt-e4b` 不送就不推理，`nvidia/nemotron-3.5-super-vl-120b-a12b`
@@ -3013,12 +3013,14 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
   `finish_reason` 不是 `stop`（例如推理吃光上限）、要求呼叫工具、正規化後是空的、輸入超過 `maxInputBytes`，
   都算失敗。
 - **CLI 一次性的呼叫多半等不到它**：主回覆收完行程就收尾，還沒回來的標題請求會被中止（不講話），只留退回標題。
-- **關不掉推理的模型**（型錄那一筆沒宣告 `off`，[#3796](https://github.com/DemianLi/nexus-agent/issues/3796)）：標題送這一列的 `reasoningEffort`
-  （那顆宣告過的一級，不是的話起動就拒絕），沒寫就送那一筆的 `defaultEffort`。兩邊都沒有時，起動時講一次（前綴 `[標題]`），標題照端點預設的推理量跑。
-  宣告了 `off` 的模型不看 `reasoningEffort`，照舊關推理。
-- 送出去的系統提示與訊息原文記在日誌的 `session/title-llm-request`，想知道模型看到什麼去讀那一顆。送了推理等級時那一顆多記一格 `reasoningEffort`
-  （宣告了 `off` 的是 `"off"`，`reasoningEfforts` 有 `off` 這個鍵、值是 `null` 也算）；什麼都沒送就沒有這一格（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
-  收到回覆後再記一顆 `session/title-llm-response`，`finishReason` 是端點回的結束原因（`length` 就是輸出上限被用完），標題收不收都記。
+- **關不掉推理的模型**（宣告了推理等級卻沒有 `off`，[#3796](https://github.com/DemianLi/nexus-agent/issues/3796)）：標題送這一列的 `reasoningEffort`
+  （那顆宣告過的一級），沒寫就送那一筆的 `defaultEffort`。兩邊都沒有時，標題照端點預設的推理量跑。
+  起動時的標題模型（這一列的 `modelId`，沒寫就是 `live-model` 的預設模型）：`reasoningEffort` 不是它宣告過的一級就起動拒絕，兩邊都沒有時起動時講一次（前綴 `[標題]`）。
+  標題跟著每會話選的模型走時，`reasoningEffort` 不是那顆宣告過的，就送那顆的 `defaultEffort`，不拒絕也不講。
+  宣告了 `off` 的模型不看 `reasoningEffort`，關推理。
+- 送出去的系統提示與訊息原文記在日誌的 `session/title-llm-request`，想知道模型看到什麼去讀那一顆。解得出推理等級時那一顆多記一格 `reasoningEffort`
+  （宣告了 `off` 的是 `"off"`，`reasoningEfforts` 有 `off` 這個鍵、值是 `null` 也算）；解不出就沒有這一格（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
+  這一格只是紀錄，送出去的請求怎麼關推理看條目的 `compat`。回覆在時限內回來時再記一顆 `session/title-llm-response`，`finishReason` 是端點回的結束原因（`length` 就是輸出上限被用完），標題收不收都記。
 - **模型回的文字只取第一個非空行**，並剝掉包住整行的 `*`／`**`／`***`（`**甲** 與 **乙**` 這種中間還有同樣記號的不剝）。模型不聽「只回一行」、在標題後面接了一段說明時，說明不會進側欄。系統提示的最後一行要它在沒什麼可命名時（例如只打招呼）也給一個簡短標題，不要解釋（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
 
 **`thread-search`**（[#631](https://github.com/DemianLi/nexus-agent/issues/631)）讓側欄按**內容**搜尋以前的會話，

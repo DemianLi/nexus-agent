@@ -832,14 +832,6 @@ interface SeenBody {
 }
 
 /**
- * OpenAI 相容的假端點。主請求一律回「好」（串流與非串流都會）；標題請求照 `titleMode` 回標題或卡住不回。
- *
- * `late`：標題回應扣住，等呼叫端 `release()` 才回——用來讓模型標題落在那一輪收完之後。
- *
- * **主請求先等標題請求進來才回**（最多 5 秒；`absent` 不等，那時本來就不該有標題請求）：兩個請求幾乎同時發，主回覆先收完的話，一次性的 CLI 會在標題請求
- * 送出之前就把它中止，量到的是「沒送」而不是我們要的那件事。
- */
-/**
  * 模擬一顆關不掉推理的模型怎麼結束標題請求：用掉的 token 照 #3472 量到的（low 220、high 870，`medium` 取兩者之間的 500），
  * 沒送等級就是端點預設的 high；關了推理（`enable_thinking: false`）只要標題本身。`max_tokens` 不夠就以 `length` 結束。
  */
@@ -857,6 +849,14 @@ function simulatedTitleFinish(body: {
   return typeof body.max_tokens === 'number' && body.max_tokens >= used ? 'stop' : 'length';
 }
 
+/**
+ * OpenAI 相容的假端點。主請求一律回「好」（串流與非串流都會）；標題請求照 `titleMode` 回標題或卡住不回。
+ *
+ * `late`：標題回應扣住，等呼叫端 `release()` 才回——用來讓模型標題落在那一輪收完之後。
+ *
+ * **主請求先等標題請求進來才回**（最多 5 秒；`absent` 不等，那時本來就不該有標題請求）：兩個請求幾乎同時發，主回覆先收完的話，一次性的 CLI 會在標題請求
+ * 送出之前就把它中止，量到的是「沒送」而不是我們要的那件事。
+ */
 async function startFakeEndpoint(
   titleMode: 'reply' | 'hang' | 'absent' | 'late',
   options: { readonly simulateReasoning?: boolean } = {},
@@ -1364,7 +1364,7 @@ describe('產品路徑：CLI --live', () => {
 
   /**
    * 請求紀錄的 `reasoningEffort` 走**產品組裝路徑**（`createCliAgent` → `titleLlmFor`），不是直接餵 `createSessionTitleLlm`。
-   * 判準看型錄條目**有沒有宣告 `off`**（`declaresOffEffort`），跟 `thinkingOffBody` 關推理用同一個判準；每一格同時量兩件事：
+   * 判準看型錄條目**有沒有宣告 `off`**（`declaresOffEffort`，經 `titleEffort`）；每一格同時量兩件事：
    * 送出去的請求本文（端點收到的）與紀錄上記的，並且記的 system／訊息就是送出去的那一份。
    */
   describe('#1573 請求紀錄的 reasoningEffort（產品組裝路徑）', () => {
@@ -1439,10 +1439,6 @@ describe('產品路徑：CLI --live', () => {
     expect(titleEvents(events).map((event) => event.data.source.kind)).toEqual(['fallback']);
   }, 30000);
 
-  /**
-   * #3796：關不掉推理的模型。型錄那一筆沒宣告 `off`，等級經 `thinking.effort` 佔位符送出去；`reasoning_effort` 這個鍵是範例，
-   * 真的鍵名照那顆模型的 chat template。
-   */
   describe('#3796 關不掉推理的模型（產品組裝路徑）', () => {
     const LEVELED = {
       id: 'nexus-test/cannot-off',
@@ -1509,10 +1505,6 @@ describe('產品路徑：CLI --live', () => {
       expect('reasoningEffort' in requestEvents(events)[0]!.data).toBe(false);
     }, 30000);
 
-    /**
-     * 假端點照 #3472 量到的推理用量決定 `stop` 或 `length`（{@link simulatedTitleFinish}）：同一顆關不掉推理的模型，
-     * 上限 64 一定撞上限，預設的 1024 不撞。
-     */
     it.each([
       ['標題送 low、預設上限 1024 → stop', titleEffortPatch('low'), LEVELED.id, 'stop'],
       ['沒有等級（端點預設 high）、預設上限 1024 → stop', '', UNSET.id, 'stop'],

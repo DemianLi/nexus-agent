@@ -1029,7 +1029,6 @@ async function runLaunched(
   const threadTitle = startupSetting(plugins, threadTitlePlugin);
   // LLM 標題那一列，同上：沒帶 `--live` 也解，寫壞的設定不因為這一次用不到就放過。
   const threadTitleLlm = startupSetting(plugins, threadTitleLlmPlugin);
-  // 標題模型關不掉推理又沒有等級可送：跑之前講一次。
   const titleWarning =
     invocation.live && startupEntryMounted(plugins, threadTitleLlmPlugin)
       ? titleReasoningWarning(liveModel, threadTitleLlm)

@@ -173,7 +173,7 @@ export interface GenerateThreadTitleRequest {
  * 1. 包好訊息，**先查位元組**，超過 `maxInputBytes` 就拋——不截斷，也不記請求。
  * 2. 記 `session/title-llm-request`（真的送出去的那一份），再送。模型後來失敗了，這一顆照樣留著。
  * 3. 整段時限（`timeoutMs`）與呼叫端的中止一起生效；回來之後**再查一次**，時限過了的成功不收。
- * 4. 收到回覆就記 `session/title-llm-response`（結束原因），不論收不收。
+ * 4. 回覆在時限內回來就記 `session/title-llm-response`（結束原因），標題收不收都記。
  * 5. 只收 `finish_reason: stop`、沒有工具呼叫、正規化後非空的文字。
  *
  * **`stop` 那一條是承重的**：關推理的參數一旦失效，推理會以 `length` 收尾、整段出現在正文裡。
@@ -262,7 +262,6 @@ export interface SessionTitleLlmOptions {
     | {
         readonly model: TitleModel;
         readonly route: SessionTitleModelIdentity;
-        /** 跟隨的那一顆自己的 `max_tokens`。 */
         readonly maxTokens: number;
         /** 跟隨的那一顆自己的推理強度；缺席＝不記（不回頭用上面預設那顆的）。 */
         readonly reasoningEffort?: string;
