@@ -20,6 +20,7 @@
 //! - 拿到的 `Spawned` 一直握著、永不 `reap`；讀 stdin 到被殺為止，EOF 也不結束；SIGTERM 不特別處理。
 
 use nexus_host::mcp::config::Stdio;
+use nexus_host::mcp::stderr_tail::StderrTail;
 use nexus_host::mcp::stdio::{self, Spawned};
 use nexus_sandbox_spawner::protocol::{frame, take_frame};
 use nexus_sandbox_spawner::supervisor_protocol::{
@@ -37,7 +38,7 @@ fn spawn_here(spec: &Stdio) -> Spawned {
         .build()
         .expect("runtime");
     let spawned = runtime
-        .block_on(async { stdio::spawn(spec) })
+        .block_on(async { stdio::spawn(spec, &StderrTail::for_spec(spec)) })
         .expect("spawn");
     // runtime 留到行程結束：管線的 `AsyncFd` 登記在它上面。主執行緒的永遠不收；短命執行緒的隨那條執行緒一起沒了，之後不再用到管線。
     std::mem::forget(runtime);

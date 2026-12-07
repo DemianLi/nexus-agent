@@ -3,6 +3,7 @@
 //!
 //! - HTTP 的 transport 只用 rmcp 的 `StreamableHttpClientTransport::with_client`，客戶端由呼叫方傳入，要用 [`crate::tls::http_client`] 建，TLS 與代理才會照設定。
 //! - stdio 的 transport 是 [`super::stdio::spawn`] 起的子行程的 stdin／stdout；一代結束時連子行程一起收（[`super::stdio::reap`]），[`pool::Generation::close`] 回來時子行程已經 `wait` 掉。
+//!   stderr 只留遮過的尾段（[`StderrTail`]）：連不上時，伺服器日誌裡記一筆帶尾段的錯誤；連上之後 server 自己斷掉（不是這邊收的）也記一筆。stderr 沒有輸出就不記。回傳的錯誤字串不帶尾段，它會經 `open` 的 `warning` 傳回對話行程。
 //! - rmcp 自己的重試全關（SSE 重連、session 過期重建），重連只交給監督者，同 TS 的 `maxRetries: 0`。
 //! - 協定版本自動協商：先試新協定（`server/discover`），對方是舊協定就退回 `initialize`。握手時不宣告任何 client 能力；
 //!   新協定的反問能力由呼叫端在每次 `tools/call` 的 `_meta` 帶（[`call_meta`]）。
@@ -19,6 +20,7 @@ use rmcp::model::{
     ClientCapabilities, Implementation, InitializeRequestParams, PaginatedRequestParams,
     ProtocolVersion, RequestMetaObject, Tool,
 };
+use rmcp::service::QuitReason;
 use rmcp::service::{Peer, RoleClient};
 use rmcp::transport::common::client_side_sse::NeverRetry;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
@@ -28,7 +30,9 @@ use tokio::sync::{watch, Notify};
 
 use super::config::{Connection, Server, Stdio};
 use super::pool;
+use super::pool::Log;
 use super::redact::scrub;
+use super::stderr_tail::{StderrTail, DRAIN_WAIT};
 use super::stdio;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
 
@@ -167,8 +171,9 @@ impl pool::Connector for Http {
         &self,
         server: &Server,
         secrets: &[String],
+        log: &Log,
     ) -> impl Future<Output = Result<Generation, String>> + Send {
-        connect(server, &self.client, secrets)
+        connect(server, &self.client, secrets, log)
     }
 }
 
@@ -199,19 +204,22 @@ fn lifecycle() -> ClientLifecycleMode {
 }
 
 /// 連一代。錯誤訊息照 TS，網址不帶 query，`secrets` 一律換掉。握手之後的步驟失敗時，回錯前先收掉這一代（stdio 連子行程一起）。
+/// stdio 連不上而 stderr 有輸出時，錯誤連同 stderr 的尾段另外寫進 `log` 的錯誤級；回傳的錯誤字串不帶尾段。
 pub async fn connect(
     server: &Server,
     http: &reqwest::Client,
     secrets: &[String],
+    log: &Log,
 ) -> Result<Generation, String> {
     match &server.connection {
         Connection::Http { url, headers, .. } => {
             connect_http(server, url, headers, http, secrets).await
         }
         Connection::Stdio(spec) => {
-            match tokio::time::timeout(spec.startup_timeout, connect_stdio(server, spec, secrets))
-                .await
-            {
+            // 尾段放在計時的 future 外面：逾時把那個 future 丟掉時，子行程被殺，尾段還留在這裡。
+            let tail = StderrTail::for_spec(spec);
+            let attempt = connect_stdio(server, spec, secrets, &tail, log);
+            let result = match tokio::time::timeout(spec.startup_timeout, attempt).await {
                 Ok(result) => result,
                 Err(_) => Err(scrub(
                     &format!(
@@ -220,7 +228,14 @@ pub async fn connect(
                     ),
                     secrets,
                 )),
+            };
+            if let Err(message) = &result {
+                tail.settled(DRAIN_WAIT).await;
+                if let Some(shown) = tail.shown() {
+                    (log.error)(&format!("{message}；stderr 尾段（遮過）：{shown}"));
+                }
             }
+            result
         }
     }
 }
@@ -257,6 +272,8 @@ async fn connect_stdio(
     server: &Server,
     spec: &Stdio,
     secrets: &[String],
+    tail: &StderrTail,
+    log: &Log,
 ) -> Result<Generation, String> {
     let fail = |what: String| scrub(&what, secrets);
     let failed = |err: &dyn std::error::Error| {
@@ -266,7 +283,8 @@ async fn connect_stdio(
             describe(err)
         ))
     };
-    let stdio::Spawned { child, transport } = stdio::spawn(spec).map_err(|err| failed(&err))?;
+    let stdio::Spawned { child, transport } =
+        stdio::spawn(spec, tail).map_err(|err| failed(&err))?;
     // `child` 在 guard 裡：這個 future 在任何一個 await 被丟下，子行程都會被殺並收掉。
     let running = match client_info()
         .serve_with_lifecycle(transport, lifecycle())
@@ -278,15 +296,28 @@ async fn connect_stdio(
             return Err(failed(&err));
         }
     };
-    fill(server, assemble(running, Some(child)))
+    let died = Died {
+        server: server.name.clone(),
+        tail: tail.clone(),
+        log: log.clone(),
+    };
+    fill(server, assemble(running, Some((child, died))))
         .await
         .map_err(fail)
 }
 
+/// stdio server 自己斷掉時記的那一筆：哪一台、它的 stderr 尾段、寫去哪。
+struct Died {
+    server: String,
+    tail: StderrTail,
+    log: Log,
+}
+
 /// 握手完的服務變成一代：背景 task 等服務迴圈結束，通報 `closed`，再收子行程（有的話），通報 `reaped`。
+/// 服務迴圈是因為 transport 關了才結束（不是這邊喊停或強制收），算 server 自己斷掉：收完子行程後，在日誌記一筆帶 stderr 尾段的錯誤。
 fn assemble(
     running: rmcp::service::RunningService<RoleClient, InitializeRequestParams>,
-    child: Option<stdio::ChildGuard>,
+    child: Option<(stdio::ChildGuard, Died)>,
 ) -> Generation {
     let peer = running.peer().clone();
     let cancel = CancelOnDrop(Some(running.cancellation_token()));
@@ -295,14 +326,23 @@ fn assemble(
     let force = Arc::new(Notify::new());
     let forced = Arc::clone(&force);
     tokio::spawn(async move {
-        tokio::select! {
-            _ = running.waiting() => {}
-            _ = forced.notified() => {}
-        }
+        let dropped = tokio::select! {
+            quit = running.waiting() => matches!(quit, Ok(QuitReason::Closed)),
+            _ = forced.notified() => false,
+        };
         closed_tx.send_replace(true);
-        if let Some(child) = child {
+        if let Some((child, died)) = child {
             stdio::reap(child).await;
             reaped_tx.send_replace(true);
+            if dropped {
+                died.tail.settled(DRAIN_WAIT).await;
+                if let Some(shown) = died.tail.shown() {
+                    (died.log.error)(&format!(
+                        "stdio server \"{}\" 的連線斷了；stderr 尾段（遮過）：{shown}",
+                        died.server
+                    ));
+                }
+            }
         }
     });
     Generation {

@@ -206,9 +206,11 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 | `credentialEnv` | **必填**（沒有憑證就給 `[]`），`env` 裡值來自憑證的名字，每個都要在 `env` 裡。漏送整列拒絕：不然會變成起不來，而不是憑證靜靜沒被遮；它抓不到「送了 `[]` 但其實有憑證」。**只有這些值進遮蔽器**，並照〈MCP 憑證值的遮蔽〉的檢查（修頭尾空白、不到 8 個字元拒收）；`PATH`、`HOME` 這類字面值不進，成功結果才不會被遮壞。 |
 
 - 起行程：`std::process::Command`，stdin、stdout 轉成 tokio 的非阻塞管線（`tokio::net::unix::pipe`，底下是 `AsyncFd`）交給 rmcp 的 `AsyncRwTransport`；沒有新相依、沒有新 feature。
-- **stderr 現在不留**（接 `/dev/null`）。原因：宿主分不出子行程印的字裡有沒有憑證值，繼承會把它原樣寫進宿主的 stderr（監督行程的日誌，多人共用主機上是共用的）；
-  留下來要先過遮蔽器，這一版沒做。代價：server 起不來時，維運只看得到「Failed to connect to stdio server …」，看不到它自己印的原因。
-  這不是終點，下一步（#2570 (b) 的第四張）：握手失敗或提早退出時，留 stderr 尾端有限位元組、過遮蔽器後帶進錯誤；遮不乾淨就寫明為什麼不做。
+- **stderr 只留遮過的尾段**（#3802，`mcp/stderr_tail.rs`）：接成管線持續讀走（server 一直寫也不會積滿、卡住），只留最後 20 行、最多 4 KiB（取先到的）。
+  `env` 的每個值與 `args` 的每個參數，長度至少 8 個 code point 的，換成 `***`；先遮後截，值被切在兩次讀取之間或被上限切開都不留半截。
+  只寫進伺服器日誌（錯誤級，前綴 `nexus-host: mcp 錯誤`）：連不上時，那筆連線錯誤後面接 `stderr 尾段（遮過）：…`；連上之後 server 自己斷掉（不是這邊收的）記一筆「`stdio server "<名字>" 的連線斷了`」帶尾段。stderr 沒有輸出就不另記。
+  回給對話行程的錯誤（`open` 的 `warning`）不帶尾段，所以不上 wire、模型看不到。只保證 `env` 與 `args` 這兩處：server 自己從設定檔或別處讀進來的秘密遮不到（[`operations.md`](operations.md)〈MCP 伺服器的 stderr〉）。
+  TS 自己連的路（`single`、CLI）照同一套規則（`@nexus/mcp-pool` 的 `stderr-tail.ts`），兩邊跑 `credentials-vectors.json` 的 `stderrTail[]`。
 - 收線：transport 關了（stdin 跟著關）之後等子行程自己結束 2 秒，沒結束就對整組 SIGTERM，再等領頭最多 2 秒，之後對整組 SIGKILL（領頭已結束也送，收掉剩下的子孫），SIGKILL 之後等 `wait` 最多 0.5 秒（`KILL_WAIT`），合計 4.5 秒（`REAP_BUDGET`）。`Generation::close` 回來時領頭已經收掉、不留殭屍，子孫只收到訊號、不等它們結束；唯一例外是 SIGKILL 之後 0.5 秒內還沒結束（行程卡在不可中斷的睡眠），那時記一行錯誤、不再等，`wait` 由阻塞執行緒自己做完。輪詢間隔 20 ms，最壞約 4.5 秒再加兩個輪詢間隔。
 - 被丟下的連線：握手完成前，子行程由連線的 future 裡的 `ChildGuard` 擁有，future 被丟下時 guard 的 drop 直接 SIGKILL 並在另一條執行緒 `wait`。握手完成後，擁有者換成背景 task（等服務迴圈結束、再照上面的梯度收）；這一代沒走 `close` 就被丟下時，`CancelOnDrop` 對服務迴圈喊停，背景 task 照梯度收，這是正常路徑（例如啟動上限在列工具中途到了、橋還活著）。橋關閉時，池裡還連著的那一代照常走 `close`，`Generation::close` 會等到子行程收掉（最多 5 秒）。沒被等的只有三類：監督者的 5 秒到了而被丟下的、沒走 `close` 就被丟下的（上一句的 `CancelOnDrop` 路徑）、`Pool::close` 自己逾時放手的；它們的背景 task 在 `serve` 回來、執行環境拆掉時被丟下，落到 `ChildGuard` 的 drop（SIGKILL，不走梯度），server 沒有機會清理自己的暫存。這是刻意的取捨：關橋不等例外路徑，最壞耗時有上限。三條路各有一條測試。
 - 單行超過 16 MiB：rmcp 的行傳輸丟掉那一行（記一筆、連線不斷），server 等不到回應的那一次呼叫會等到逾時。

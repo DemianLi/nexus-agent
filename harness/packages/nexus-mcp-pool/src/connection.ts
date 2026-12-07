@@ -17,6 +17,7 @@ import { redactorFor, substituted } from './credentials.js';
 import type { ResolvedCredentials } from './credentials.js';
 import type { McpServerConfig } from './config.js';
 import { PLACEHOLDER, scrubbedCopy } from './redact.js';
+import { StderrTail } from './stderr-tail.js';
 import type { Redactor } from './redact.js';
 import { toolCallOf } from './tool-call.js';
 import type { ToolCall } from './tool-call.js';
@@ -96,16 +97,19 @@ export interface Attempts {
  * 一份設定上的連線嘗試：每次都開一個新的 SDK client，記下它與那一次的 close 訊號，給 {@link Attempts.abandon} 等。CLI 與池共用。
  *
  * @param open - 開一個 client 並連上；省略就是 {@link openClient}。測試換成假的。
+ * @param log - 伺服器日誌：stdio server 連不上或掛掉時，帶 stderr 尾段的那一筆寫在這裡（{@link openClient}）。
  */
 export function attemptsOn(
   config: McpServerConfig,
   elicitation: boolean,
   credentials: ResolvedCredentials,
   open?: (track: (client: Client) => void) => Promise<Client>,
+  log?: (message: string) => void,
 ): Attempts {
   const redactor = withUrlScrubbing(config, redactorFor(config, credentials));
   const openOne =
-    open ?? ((track: (client: Client) => void) => openClient(config, credentials, track, redactor));
+    open ??
+    ((track: (client: Client) => void) => openClient(config, credentials, track, redactor, log));
   let latest: Client | undefined;
   let closed: Promise<void> = Promise.resolve();
   const close = async (): Promise<void> => {
@@ -186,35 +190,63 @@ function rejectTaskRequired(rawName: string, redactor: Redactor): ToolCall {
 /**
  * 開一個 SDK client 並連上這台 server。`track` 在連線之前就拿到 client：握手卡住時，呼叫端收得掉它。連不上就收掉 client 與 transport 再拋，
  * 拋的錯誤訊息與 `cause` 已遮掉網址的帳密、query、fragment 與這份連線的憑證值。`redactor` 省略就照 `credentials` 現建。
+ *
+ * stdio 的 stderr 接成管線交給 {@link StderrTail}（不繼承到這個行程的 stderr）：只留遮過的尾段，連不上時把錯誤連同尾段寫進 `log`；
+ * 連上之後 server 自己斷掉（不是這邊收的）也寫一筆。stderr 沒有輸出就不寫。拋出去的錯誤不帶尾段：它會進插件失敗紀錄、經 `warning` 上 wire。`log` 省略就不寫。
  */
 export async function openClient(
   config: McpServerConfig,
   credentials: ResolvedCredentials,
   track: (client: Client) => void = () => {},
   redactor: Redactor = withUrlScrubbing(config, redactorFor(config, credentials)),
+  log: (message: string) => void = () => {},
 ): Promise<Client> {
   const { serverName, connection } = config;
   if (connection.transport === 'stdio') {
+    const args = [...(connection.args ?? [])];
+    // **一律傳整份**：清洗過的
+    // 父環境在前、設定的在後。不傳的話底由 SDK（`getDefaultEnvironment()`，六個名字）決定，語系與代理都到不了子行程。
+    const env = { ...scrubbedParentEnv(), ...substituted(connection.env ?? {}, credentials) };
+    const tail = new StderrTail([...Object.values(env), ...args]);
+    const transport = new StdioClientTransport({
+      command: connection.command,
+      args,
+      env,
+      stderr: 'pipe',
+      ...(connection.cwd !== undefined && { cwd: connection.cwd }),
+    });
+    if (transport.stderr !== null) tail.attach(transport.stderr);
+    // 這邊收的（client 或 transport 的 close）不算 server 自己斷掉。
+    let closing = false;
+    const close = transport.close.bind(transport);
+    transport.close = async () => {
+      closing = true;
+      await close();
+    };
+    let client: Client;
     try {
-      return await connected(
-        new StdioClientTransport({
-          command: connection.command,
-          args: [...(connection.args ?? [])],
-          // **一律傳整份**：清洗過的
-          // 父環境在前、設定的在後。不傳的話底由 SDK（`getDefaultEnvironment()`，六個名字）決定，語系與代理都到不了子行程。
-          env: { ...scrubbedParentEnv(), ...substituted(connection.env ?? {}, credentials) },
-          ...(connection.cwd !== undefined && { cwd: connection.cwd }),
-        }),
-        track,
-      );
+      client = await connected(transport, track);
     } catch (error) {
-      throw new Error(
-        redactor.scrubText(
-          `Failed to connect to stdio server "${serverName}" in auto mode: ${String(error)}`,
-        ),
-        { cause: redactor.empty ? error : scrubbedCopy(error, redactor.scrubText) },
+      const message = redactor.scrubText(
+        `Failed to connect to stdio server "${serverName}" in auto mode: ${String(error)}`,
       );
+      await tail.settled();
+      const shown = tail.shown();
+      if (shown !== undefined) log(`${message}；stderr 尾段（遮過）：${shown}`);
+      throw new Error(message, {
+        cause: redactor.empty ? error : scrubbedCopy(error, redactor.scrubText),
+      });
     }
+    client.onclose = () => {
+      if (closing) return;
+      void tail.settled().then(() => {
+        const shown = tail.shown();
+        if (shown !== undefined) {
+          log(`stdio server "${serverName}" 的連線斷了；stderr 尾段（遮過）：${shown}`);
+        }
+      });
+    };
+    return client;
   }
   const url = connection.url;
   const shown = redactedUrl(url);
@@ -499,7 +531,10 @@ export function generationOf(
       markClosed = resolve;
     }),
   };
+  // 開 client 的那一段可能已經掛了自己的（stdio 斷掉時記 stderr 尾段）：接在它後面，不蓋掉。
+  const previous = sdk.onclose;
   sdk.onclose = () => {
+    previous?.();
     markClosed();
     generation.onDown?.();
   };
