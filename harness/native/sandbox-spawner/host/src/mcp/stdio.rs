@@ -2,7 +2,7 @@
 //! 讀寫兩端交給 rmcp 的 `AsyncRwTransport`。不加相依、不加 feature：`tokio` 的 `net` 與 rmcp 的 `transport-async-rw` 現成就有。
 //!
 //! - 環境：`env_clear` 之後只放 [`Stdio::env`]（TS 算好的整份），宿主自己的環境一個都不繼承。
-//! - stderr 丟掉（`/dev/null`）：宿主沒有辦法把子行程印的字裡的秘密換掉，也沒有地方好放。
+//! - stderr 接成管線交給 [`StderrTail`]：持續讀走，只留遮過的尾段（環境變數值與參數換成 `***`），連不上或掛掉時寫進伺服器日誌，不進 wire。規則見 [`super::stderr_tail`]。
 //! - 行程群組：子行程自成一組（pgid 是它的 pid），**留在宿主的 session 裡**，不自己開 session。收線的訊號送整組，所以 server 啟動的子孫（`npx` 底下的 `node`）跟著收；查不到領頭狀態時只殺領頭，不對 pgid 送訊號。子孫自己再 `setsid` 或換組的收不到。
 //!   不自成 session 的原因：宿主死了（崩潰、被殺）時沒有人替它跑這裡的收線，監督行程把宿主放成自己 session 的 session 長，宿主結束時掃同一個 session 把底下的行程都收掉；子行程自己開了 session 就不在那裡面了。
 //!   子行程不是 session 長，也就不會因為開終端裝置而取得控制終端。
@@ -22,6 +22,7 @@ use tokio::net::unix::pipe::{Receiver, Sender};
 use tokio::time::{sleep, Instant};
 
 use super::config::Stdio;
+use super::stderr_tail::StderrTail;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
 
 /// stdin 關了之後等子行程自己結束多久。
@@ -80,10 +81,10 @@ pub struct Spawned {
     pub transport: AsyncRwTransport<RoleClient, Receiver, Sender>,
 }
 
-/// 照 `spec` 起行程，stdin、stdout 接成 rmcp 的 client transport。必須在 tokio 執行環境裡呼叫。
+/// 照 `spec` 起行程，stdin、stdout 接成 rmcp 的 client transport，stderr 交給 `stderr`。必須在 tokio 執行環境裡呼叫。
 ///
 /// 子行程綁在呼叫的這條執行緒（`PR_SET_PDEATHSIG`）：這條執行緒結束時領頭收到 SIGKILL，所以要在活得比子行程久的執行緒上呼叫。
-pub fn spawn(spec: &Stdio) -> io::Result<Spawned> {
+pub fn spawn(spec: &Stdio, stderr: &StderrTail) -> io::Result<Spawned> {
     let mut command = Command::new(&spec.command);
     command
         .args(&spec.args)
@@ -91,7 +92,7 @@ pub fn spawn(spec: &Stdio) -> io::Result<Spawned> {
         .envs(spec.env.iter().map(|(name, value)| (name, value)))
         .stdin(Pipe::piped())
         .stdout(Pipe::piped())
-        .stderr(Pipe::null());
+        .stderr(Pipe::piped());
     // 自成一組（pgid＝pid），session 不動：收線的訊號送整組，server 的子孫一起收。
     // 不開 session：宿主死掉時監督行程靠「同一個 session」掃出這些行程（見檔頭）。
     // 被 spawner 的 `--exec` 包起來的 server：spawner 是組長但不是 session 長，`setsid` 回 `EPERM`，它在沒有控制終端時留在這個 session 裡跑。
@@ -106,7 +107,9 @@ pub fn spawn(spec: &Stdio) -> io::Result<Spawned> {
     }
     // 起好就交給 guard：之後管線接不起來也不會留下行程。
     let mut child = ChildGuard(Some(command.spawn()?));
-    let transport = pipes(child.child().ok_or_else(missing)?)?;
+    let process = child.child().ok_or_else(missing)?;
+    let transport = pipes(process)?;
+    stderr.attach(process.stderr.take().ok_or_else(missing)?)?;
     Ok(Spawned { child, transport })
 }
 
