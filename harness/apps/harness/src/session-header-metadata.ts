@@ -118,13 +118,13 @@ export interface ResolveSessionHeaderMetadataOptions {
    * 鍵歸前台建，這個呼叫端（對話行程）只讀、不建。鍵檔還不在不擋起動，背景補讀（{@link waitForKey}）。
    */
   readonly readOnlyKey?: boolean;
-  /** 測試縮短等鍵的時間。 */
-  readonly keyWaitMs?: number;
+  /** 鍵檔多久還不在就講一聲（之後照樣補讀）；省略即 {@link KEY_WARN_AFTER_MS}。測試縮短它。 */
+  readonly keyWarnAfterMs?: number;
 }
 
-/** 對話行程背景等前台把鍵檔建出來的上限與輪詢間隔。 */
-export const KEY_WAIT_MS = 5000;
-export const KEY_POLL_MS = 50;
+const KEY_WARN_AFTER_MS = 30_000;
+const KEY_POLL_MS = 25;
+const KEY_SLOW_POLL_MS = 1000;
 
 /**
  * 算一次這個行程每一份新 header 都帶的那三格。**只在會落盤時叫**：落盤關掉的啟動不該在 home 底下建鍵檔。
@@ -180,7 +180,7 @@ export async function readConfigHashKey(
 
 /**
  * 起動期讀一次鍵與建置版本，交回一支「給一份清單算那三格」的函式。serve 每條 thread 組裝時重讀清單，
- * header 要描述那條 thread 實際掛的那一份，所以清單每條各給；鍵與建置版本是行程的性質，讀一次，鍵讀不到也只講一次。
+ * header 要描述那條 thread 實際掛的那一份，所以清單每條各給；鍵與建置版本是行程的性質，起動期讀一次；對話行程（`readOnlyKey`）鍵檔還不在時不擋起動，背景補讀到有為止，超過門檻只講一次。
  *
  * @param options - 同 {@link resolveSessionHeaderMetadata}，不帶清單。
  * @returns 給一份清單、回那三格的函式（鍵讀不到就沒有雜湊那一格）。
@@ -216,24 +216,28 @@ export async function createSessionHeaderMetadataResolver(
 }
 
 /**
- * 對話行程起來時前台還沒建好鍵檔（首次啟動、預熱的行程比前台先起來）：不擋起動，背景每 {@link KEY_POLL_MS} 看一次、
- * 最多 {@link KEY_WAIT_MS}。前台先建好鍵才收請求，所以新 thread 的 header 在這之前就拿得到鍵；等不到只講一次、之後一律不記雜湊。
+ * 前台還沒建好鍵檔（首次啟動，監督行程先補預熱池再起前台）：不擋起動，背景補讀到有為止，不設期限。
+ * 前台先建鍵才收請求，新 thread 的 header 在那之後才寫；{@link KEY_POLL_MS} 內的落差之外拿得到鍵。
+ * 超過 `keyWarnAfterMs` 還沒有只講一次，並放慢輪詢；真正的錯（權限、內容認不得）講一次就停。
  */
 async function waitForKey(
   options: Omit<ResolveSessionHeaderMetadataOptions, 'entries'>,
   found: (key: Buffer) => void,
 ): Promise<void> {
-  const deadline = Date.now() + (options.keyWaitMs ?? KEY_WAIT_MS);
+  const warnAt = Date.now() + (options.keyWarnAfterMs ?? KEY_WARN_AFTER_MS);
+  let warned = false;
   try {
     for (;;) {
-      await new Promise((resolve) => setTimeout(resolve, KEY_POLL_MS).unref());
+      await new Promise((resolve) =>
+        setTimeout(resolve, warned ? KEY_SLOW_POLL_MS : KEY_POLL_MS).unref(),
+      );
       const key = await readConfigHashKey(options);
       if (key !== undefined) return found(key);
-      if (Date.now() >= deadline) {
+      if (!warned && Date.now() >= warnAt) {
+        warned = true;
         options.warn(
-          '會話日誌的 header 這一次不記設定雜湊：設定雜湊的鍵檔還不在（建檔由前台做）。',
+          '會話日誌的 header 暫時不記設定雜湊：設定雜湊的鍵檔還不在（建檔由前台做），鍵檔出現後自動補上。',
         );
-        return;
       }
     }
   } catch (error) {

@@ -131,10 +131,11 @@ export interface ThreadPluginListOptions {
   /** 算快照用的時間，測試給固定的。省略即現在。 */
   readonly now?: () => Date;
   /**
-   * 活著的設定版本：給了就維護「列 id → 宣告簽章 → thread」那張表，快照每列多選填的 `live`。`sign` 把簽章（含設定
-   * 明文）換成寫進檔的帶鍵雜湊；拿不到鍵就不給這一格（快照照舊，沒有 `live`）。
+   * 活著的設定版本：給了就維護「列 id → 宣告簽章 → thread」那張表，{@link ThreadPluginReader.liveBindings} 才有東西可回。
+   * `sign` 把簽章（含設定明文）換成寫進檔的帶鍵雜湊，快照每列多選填的 `live` 靠它；沒給就不算 `live`（快照照舊）。
+   * 不發快照的對話行程只給前者。
    */
-  readonly liveVersions?: { readonly sign: (signature: string) => string };
+  readonly liveVersions?: { readonly sign?: (signature: string) => string };
 }
 
 /** 組裝時掉了的一個條目；`drop` 的形狀是 `AssemblyDrop`（`agent-factory.ts`）的子集，省略時對照快照記成 `apply`。 */
@@ -397,7 +398,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       saved: saved === undefined ? runningSource : savedSourceOf(saved),
       generatedAt: now(),
       ...(liveTable !== undefined &&
-        options.liveVersions !== undefined && {
+        options.liveVersions?.sign !== undefined && {
           live: { rows: liveTable.rows(), sign: options.liveVersions.sign },
         }),
     });

@@ -257,7 +257,7 @@ describe('寫的一側：投影與雜湊', () => {
       ...base,
       warn: (message) => warnings.push(message),
       readOnlyKey: true,
-      keyWaitMs: 300,
+      keyWarnAfterMs: 300,
     });
     expect(Date.now() - started).toBeLessThan(250);
     expect('configHash' in resolve(entries)).toBe(false);
@@ -270,7 +270,7 @@ describe('寫的一側：投影與雜湊', () => {
       ...base,
       warn: () => undefined,
       readOnlyKey: true,
-      keyWaitMs: 5000,
+      keyWarnAfterMs: 300,
     });
     expect('configHash' in late(entries)).toBe(false);
     const created = await resolveSessionHeaderMetadata({ ...base, entries, warn: () => undefined });
