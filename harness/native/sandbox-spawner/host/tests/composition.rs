@@ -226,6 +226,7 @@ fn hello() -> ConversationCommand {
     ConversationCommand::Hello {
         version: PROTOCOL_VERSION,
         token: b"token".to_vec(),
+        model_requests: 0,
     }
 }
 
@@ -294,6 +295,7 @@ fn another_supervisor_version_exits_with_a_protocol_error() {
     rig.command(&ConversationCommand::Hello {
         version: PROTOCOL_VERSION + 1,
         token: Vec::new(),
+        model_requests: 0,
     });
     assert_eq!(rig.exit(), Some(EXIT_PROTOCOL));
     assert_eq!(count(&rig.rest(), &ConversationReport::Ready), 0);

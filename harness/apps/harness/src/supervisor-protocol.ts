@@ -21,15 +21,29 @@ export { MAX_FRAME, frame, takeFrames } from './sandbox-protocol.js';
 import { Reader } from './sandbox-protocol.js';
 
 /** 控制面協定的版本，跟 `supervisor_protocol.rs` 的 `PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。 */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
-/** 監督行程 → 對話行程（或一對裡的組合行程）。`hello`：第一框，帶這個行程連宿主用的 token（只在這條通道上，不放環境變數與參數）。`bind`：綁定一條 thread，預熱池裡的與一開始就為某條 thread 起的行程都走這一則。`drain`：對話行程確認仍閒置才回 `drained`，否則回 `busy`；收掉是接著關 stdin。`leaf`：只給組合行程，同一對裡葉子現在的 pid，以最後一則為準；對話行程收到不理。`approve`：只給組合行程，前台收到人核准了這顆中斷；沒開核准帳本的也回 `approved`，對話行程收到不理。 */
+/** 監督行程 → 對話行程（或一對裡的組合行程）。`hello`：第一框，帶這個行程連宿主用的 token（只在這條通道上，不放環境變數與參數），與全機的模型請求並行上限 `modelRequests`（0 是不限；不是 0 時每個模型請求送出之前都要經 `acquire` 取名額）。`bind`：綁定一條 thread，預熱池裡的與一開始就為某條 thread 起的行程都走這一則。`drain`：對話行程確認仍閒置才回 `drained`，否則回 `busy`；收掉是接著關 stdin。`leaf`：只給組合行程，同一對裡葉子現在的 pid，以最後一則為準；對話行程收到不理。`approve`：只給組合行程，前台收到人核准了這顆中斷；沒開核准帳本的也回 `approved`，對話行程收到不理。`granted`：回 `acquire`，這個 `request` 拿到名額了。`timed-out`：回 `acquire`，排隊超過監督行程的等待上限、已經離開隊伍，請求不送出；`waitedMs` 是它排了多久，`active`、`waiting`、`limit` 是判逾時那一刻全機在跑的名額數、排隊數（含它自己）與上限。 */
 export type ConversationCommand =
-  | { readonly type: 'hello'; readonly version: number; readonly token: string }
+  | {
+      readonly type: 'hello';
+      readonly version: number;
+      readonly token: string;
+      readonly modelRequests: number;
+    }
   | { readonly type: 'bind'; readonly threadId: string }
   | { readonly type: 'drain' }
   | { readonly type: 'leaf'; readonly pid: number }
-  | { readonly type: 'approve'; readonly request: number; readonly interruptId: string };
+  | { readonly type: 'approve'; readonly request: number; readonly interruptId: string }
+  | { readonly type: 'granted'; readonly request: number }
+  | {
+      readonly type: 'timed-out';
+      readonly request: number;
+      readonly waitedMs: number;
+      readonly active: number;
+      readonly waiting: number;
+      readonly limit: number;
+    };
 
 /** 對話行程（或一對裡的組合行程）→ 監督行程。 */
 export type ConversationReport =
@@ -49,7 +63,13 @@ export type ConversationReport =
   /** 回 `drain`：確認仍閒置、不再接新的請求，可以收了。 */
   | { readonly type: 'drained' }
   /** 回 `approve`，帶回同一個 `request`。 */
-  | { readonly type: 'approved'; readonly request: number };
+  | { readonly type: 'approved'; readonly request: number }
+  /** 要一個模型請求的名額；`request` 是自己編的號（同一個行程裡不重複）。回 `granted` 或 `timed-out`。 */
+  | { readonly type: 'acquire'; readonly request: number }
+  /** 還拿到的名額。不認得的號監督行程不理。 */
+  | { readonly type: 'release'; readonly request: number }
+  /** 不排了（等待中被中止）。已經拿到（`granted` 還在路上）的監督行程當成 `release`；不認得的號不理。 */
+  | { readonly type: 'cancel'; readonly request: number };
 
 /** `ensure` 這次打開是為了什麼。`read-only`：只讀歷史（設計 §7-3），閒置時間短、名額滿時最先被逐出。 */
 export type OpenMode = 'run' | 'read-only';
@@ -117,6 +137,8 @@ const CMD_BIND = 0x62; // b
 const CMD_DRAIN = 0x64; // d
 const CMD_LEAF = 0x6c; // l
 const CMD_APPROVE = 0x6e; // n
+const CMD_GRANTED = 0x67; // g
+const CMD_TIMED_OUT = 0x65; // e
 const REP_HELLO = 0x56; // V
 const REP_READY = 0x52; // R
 const REP_BOUND = 0x42; // B
@@ -126,6 +148,9 @@ const REP_BUSY = 0x59; // Y
 const REP_HEARTBEAT = 0x48; // H
 const REP_DRAINED = 0x44; // D
 const REP_APPROVED = 0x57; // W
+const REP_ACQUIRE = 0x43; // C
+const REP_RELEASE = 0x55; // U
+const REP_CANCEL = 0x58; // X
 const REQ_HELLO = 0x46; // F
 const REQ_ENSURE = 0x45; // E
 const REQ_RELEASE = 0x4c; // L
@@ -191,7 +216,12 @@ export function encodeConversationCommand(command: ConversationCommand): Buffer 
   const w = new Writer();
   switch (command.type) {
     case 'hello':
-      return w.u8(CMD_HELLO).u32(command.version).text(command.token).done();
+      return w
+        .u8(CMD_HELLO)
+        .u32(command.version)
+        .text(command.token)
+        .u32(command.modelRequests)
+        .done();
     case 'bind':
       return w.u8(CMD_BIND).text(command.threadId).done();
     case 'drain':
@@ -200,17 +230,41 @@ export function encodeConversationCommand(command: ConversationCommand): Buffer 
       return w.u8(CMD_LEAF).u32(command.pid).done();
     case 'approve':
       return w.u8(CMD_APPROVE).u32(command.request).text(command.interruptId).done();
+    case 'granted':
+      return w.u8(CMD_GRANTED).u32(command.request).done();
+    case 'timed-out':
+      return w
+        .u8(CMD_TIMED_OUT)
+        .u32(command.request)
+        .u32(command.waitedMs)
+        .u32(command.active)
+        .u32(command.waiting)
+        .u32(command.limit)
+        .done();
   }
 }
 
 /** 解一框給對話行程的命令。截斷、框尾多出來、不認得的種類都丟 {@link SupervisorProtocolError}。 */
 export function decodeConversationCommand(payload: Buffer): ConversationCommand {
   return decoded<ConversationCommand>(payload, (r, kind) => {
-    if (kind === CMD_HELLO) return { type: 'hello', version: r.u32(), token: r.text() };
+    if (kind === CMD_HELLO) {
+      return { type: 'hello', version: r.u32(), token: r.text(), modelRequests: r.u32() };
+    }
     if (kind === CMD_BIND) return { type: 'bind', threadId: r.text() };
     if (kind === CMD_DRAIN) return { type: 'drain' };
     if (kind === CMD_LEAF) return { type: 'leaf', pid: r.u32() };
     if (kind === CMD_APPROVE) return { type: 'approve', request: r.u32(), interruptId: r.text() };
+    if (kind === CMD_GRANTED) return { type: 'granted', request: r.u32() };
+    if (kind === CMD_TIMED_OUT) {
+      return {
+        type: 'timed-out',
+        request: r.u32(),
+        waitedMs: r.u32(),
+        active: r.u32(),
+        waiting: r.u32(),
+        limit: r.u32(),
+      };
+    }
     return undefined;
   });
 }
@@ -241,6 +295,12 @@ export function encodeConversationReport(report: ConversationReport): Buffer {
       return w.u8(REP_DRAINED).done();
     case 'approved':
       return w.u8(REP_APPROVED).u32(report.request).done();
+    case 'acquire':
+      return w.u8(REP_ACQUIRE).u32(report.request).done();
+    case 'release':
+      return w.u8(REP_RELEASE).u32(report.request).done();
+    case 'cancel':
+      return w.u8(REP_CANCEL).u32(report.request).done();
   }
 }
 
@@ -266,6 +326,12 @@ export function decodeConversationReport(payload: Buffer): ConversationReport {
         return { type: 'drained' };
       case REP_APPROVED:
         return { type: 'approved', request: r.u32() };
+      case REP_ACQUIRE:
+        return { type: 'acquire', request: r.u32() };
+      case REP_RELEASE:
+        return { type: 'release', request: r.u32() };
+      case REP_CANCEL:
+        return { type: 'cancel', request: r.u32() };
       default:
         return undefined;
     }

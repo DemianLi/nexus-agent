@@ -34,7 +34,7 @@ import { GatedChatOpenAI } from './gated-chat-openai.js';
 import { GuardedChatOpenAI } from './guarded-chat-openai.js';
 import type { GuardedChatOpenAIFields } from './guarded-chat-openai.js';
 import { LOCAL_CAPACITY_CODE } from './request-gate.js';
-import type { RequestGate } from './request-gate.js';
+import type { ModelRequestGate } from './request-gate.js';
 import { projectAttachments } from './attachment-projection.js';
 import type { AttachmentSource } from './attachment-projection.js';
 import { resolveHarnessHome } from './harness-home.js';
@@ -1602,7 +1602,7 @@ export function createLiveModel(
      * 每一次模型呼叫先取名額、結束時還。**只有 serve 給**（一次性 CLI、REPL、eval 不建閘）；全機只有一份，每個建模型的地方
      * （對話、換模型、背景子代理、標題）都要交同一份，不然那一處的請求不受管。
      */
-    readonly requestGate?: RequestGate;
+    readonly requestGate?: ModelRequestGate;
   } = {},
 ): GuardedChatOpenAI {
   // 型錄沒有這個 id 就拋，訊息指名 id：設定的 schema 已經擋過一次，這裡是手搭設定的呼叫端（測試、eval）的最後一道。

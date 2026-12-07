@@ -305,6 +305,7 @@ impl Supervisor {
                     let hello = ConversationCommand::Hello {
                         version: PROTOCOL_VERSION,
                         token,
+                        model_requests: self.gate.as_ref().map_or(0, super::gate::Gate::limit),
                     };
                     composition
                         .proc
@@ -535,6 +536,11 @@ impl Supervisor {
                 composition.cause.get_or_insert(DeathCause::Protocol);
                 composition.proc.kill_now();
                 return;
+            }
+            if super::gate::is_gate_report(&report) {
+                let pid = composition.proc.pid;
+                self.on_gate_report(pid, &report);
+                continue;
             }
             let serial = composition.serial;
             let collecting = composition.proc.stop.is_some();
