@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { describe, expect, it } from 'vitest';
 import { attemptsOn, openClient } from './connection.js';
 import { serverConfig } from './server-config.fixture.js';
@@ -180,7 +181,7 @@ ${SERVE}`;
     );
     const pid = (client.transport as unknown as { pid: number | null }).pid;
     expect(pid).not.toBeNull();
-    process.kill(pid!, 'SIGKILL');
+    signalPid(pid!, 'SIGKILL');
     await until(() => logged.some((entry) => entry.includes('的連線斷了')));
     const line = logged.find((entry) => entry.includes('的連線斷了'))!;
     expect(line).toContain('stdio server "fake"');
