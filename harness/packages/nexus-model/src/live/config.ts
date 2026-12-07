@@ -193,7 +193,7 @@ export const CREDENTIAL_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 /**
  * 重試的三個出廠值，同 `@nexus/core` 的 `DEFAULT_STREAM_RETRY_MAX_DELAY_MS`、`DEFAULT_STREAM_RETRY_JITTER_RATIO`、
- * `DEFAULT_STREAM_RETRYABLE_CODES`（照 dsh 的 `retry-policy.ts`）。`@nexus/core` 依賴這個套件，這裡反過來 import 會成環，所以這裡寫一份，
+ * `DEFAULT_STREAM_RETRYABLE_CODES`。`@nexus/core` 依賴這個套件，這裡反過來 import 會成環，所以這裡寫一份，
  * 宿主的 `live-model-plugin.test.ts` 釘住兩份相同。
  */
 export const DEFAULT_STREAM_RETRY_MAX_DELAY_MS = 10_000;
@@ -284,7 +284,7 @@ const retryBackoffSchema = z
   })
   .refine((backoff) => backoff.initialDelayMs <= backoff.maxDelayMs, {
     path: ['initialDelayMs'],
-    message: 'initialDelayMs 不能大於 maxDelayMs（dsh 的 resolveBackoff 同一條）',
+    message: 'initialDelayMs 不能大於 maxDelayMs',
   });
 
 /** `mode` 只收 `normal`；`always` 的拒收理由登記在檔頭「偏離二」。 */
