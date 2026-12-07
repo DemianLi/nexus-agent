@@ -455,6 +455,9 @@ class RelatedTestsTest(unittest.TestCase):
         self.assertEqual(scope, {'typecheck': [], 'format': [], 'lint': {}, 'tests': {}, 'e2e': False})
 
 
+TSCONFIGS = ('tsconfig.runtime.json', 'web/tsconfig.json', 'tsconfig.base.json')
+
+
 class ImportGraphTest(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp())
@@ -530,6 +533,38 @@ class ImportGraphTest(unittest.TestCase):
         graph = plan_ci.importers_by_target(self.root)
         self.assertEqual(plan_ci.related_tests(['harness/apps/harness/src/types.test.ts'], graph),
                          ['harness/apps/harness/src/types.test.ts'])
+
+    def test_a_missing_tsconfig_fails_and_names_the_file(self) -> None:
+        for name in TSCONFIGS:
+            with self.subTest(name=name):
+                path = self.root / name
+                saved = path.read_text(encoding='utf-8')
+                path.rename(path.with_name(path.name + '.moved'))
+                try:
+                    with self.assertRaises(SystemExit) as raised:
+                        plan_ci.importers_by_target(self.root)
+                    self.assertIn(name, str(raised.exception.code))
+                finally:
+                    path.with_name(path.name + '.moved').rename(path)
+                self.assertEqual(path.read_text(encoding='utf-8'), saved)
+
+    def test_a_tsconfig_without_paths_fails_and_names_the_file(self) -> None:
+        for name in TSCONFIGS:
+            with self.subTest(name=name):
+                path = self.root / name
+                saved = path.read_text(encoding='utf-8')
+                path.write_text('{"compilerOptions": {}}\n', encoding='utf-8')
+                try:
+                    with self.assertRaises(SystemExit) as raised:
+                        plan_ci.importers_by_target(self.root)
+                    self.assertIn(name, str(raised.exception.code))
+                finally:
+                    path.write_text(saved, encoding='utf-8')
+
+    def test_the_real_tsconfigs_all_have_aliases(self) -> None:
+        for name in TSCONFIGS:
+            with self.subTest(name=name):
+                self.assertTrue(plan_ci.tsconfig_paths(plan_ci.ROOT, name))
 
 
 class RelatedTestFilterTest(unittest.TestCase):
