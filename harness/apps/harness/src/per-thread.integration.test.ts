@@ -1251,6 +1251,49 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(running.log()).not.toContain(MCP_REPORT_COMPOSITION_NOTICE);
   }, 180_000);
 
+  it('failOnStartupError 的列連不上（宣告的偏差）：serve 照常起來，起動報一次掉列，每條 thread 組裝時各試一次、各記一行', async () => {
+    const down = [
+      '- insert:',
+      '    - id: mcp-must',
+      "      name: '@nexus/plugin-mcp'",
+      `      config: ${JSON.stringify({
+        serverName: 'must',
+        failOnStartupError: true,
+        connection: {
+          transport: 'stdio',
+          command: process.execPath,
+          args: ['-e', 'process.exit(3)'],
+        },
+      })}`,
+      '',
+    ].join('\n');
+    const lines = (log: string): string[] =>
+      log.split('\n').map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''));
+    const assemblyDrops = (log: string, thread: string): string[] =>
+      lines(log).filter((line) =>
+        line.startsWith(
+          `[組裝] thread "${thread}" 這一條沒掛上：mcp-must（@nexus/plugin-mcp）掛上時失敗：`,
+        ),
+      );
+
+    const running = await start([{ content: '好' }, { content: '好' }], down);
+    const client = await clientOf(await running.loginUrl(1));
+    await expect
+      .poll(() => lines(running.log()).filter((line) => line.startsWith('  mcp-must（')).length, {
+        timeout: 30_000,
+      })
+      .toBe(1);
+    const startup = lines(running.log());
+    const at = startup.findIndex((line) => line.startsWith('  mcp-must（'));
+    expect(startup[at - 1]).toBe('警告：1 列沒有掛上，其餘照樣起來：');
+    expect(startup[at]).toMatch(/^ {2}mcp-must（@nexus\/plugin-mcp）掛上時失敗：/u);
+
+    expect(replies(await turn(client, 'thread-f1', '你好'))).toEqual(['好']);
+    expect(replies(await turn(client, 'thread-f2', '你好'))).toEqual(['好']);
+    expect(assemblyDrops(running.log(), 'thread-f1')).toHaveLength(1);
+    expect(assemblyDrops(running.log(), 'thread-f2')).toHaveLength(1);
+  }, 180_000);
+
   it('憑證值出現在工具結果裡時被遮：受管憑證經宿主起的 server 環境交進去，成功結果回出來時不含原值', async () => {
     const secret = 'zq8t7-managed-0123456789';
     const termMarker = `--marker-${String(Date.now())}-${String(process.pid)}`;
@@ -1795,6 +1838,16 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
 
       expect(replies(await turn(client, 'thread-mcp-comp', '你好'))).toEqual(['好']);
       expect(running.log().split(MCP_REPORT_COMPOSITION_NOTICE)).toHaveLength(2);
+      const assemblyWarnings = (): string[] =>
+        running
+          .log()
+          .split('\n')
+          .filter((line) =>
+            line.includes('[組裝] thread "thread-mcp-comp" 警告：mcp（@nexus/plugin-mcp）：'),
+          );
+      await expect.poll(() => assemblyWarnings().length, { timeout: 30_000 }).toBe(1);
+      expect(assemblyWarnings()[0]).toContain('MCP 伺服器 "down"');
+      expect(assemblyWarnings()[0]).toContain('mcp/client 只收組合行程的呼叫');
     }, 180_000);
 
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
