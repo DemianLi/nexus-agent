@@ -16,8 +16,7 @@ const FAILURE_TEXT: Record<Exclude<PasswordOutcome['kind'], 'ok' | 'signed-out'>
 /**
  * 強制改密碼：新密碼與確認，送 `auth/password`。serve 在改好之前除了改密碼與登出什麼都不給，所以這一步走完才算登入完成。
  *
- * 掛上時焦點落在新密碼欄（前一步的表單整個換掉了，焦點不搬就會丟到 body）；在 layout effect 裡搬，跟表單掛上同一次 commit，
- * 看得到這張表單時焦點已經在欄位上。失敗時焦點留在原處；兩次不一樣時落在確認欄。
+ * 掛上時焦點落在新密碼欄（前一步的表單整個換掉了，焦點不搬就會丟到 body）。失敗時焦點留在原處；兩次不一樣時落在確認欄。
  *
  * @param onChanged - 改好了。
  * @param onSignedOut - 登入在這段時間失效了（401），要回到登入那一步。

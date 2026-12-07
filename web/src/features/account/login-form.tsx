@@ -13,7 +13,7 @@ function failureText(outcome: Exclude<LoginOutcome, { kind: 'ok' }>): string {
 
 /**
  * 失敗時焦點留在原處（送出鈕送出中只是 `aria-disabled`，不會把焦點丟掉）；漏填的欄位把焦點移到第一個空的。
- * 掛上時焦點落在帳號欄，在 layout effect 裡搬，跟表單掛上同一次 commit。
+ * 掛上時焦點落在帳號欄。
  *
  * @param onSignedIn - 登入成功；`account` 是登入用的帳號，`mustChangePassword` 是 serve 要求先換密碼。
  * @param notice - 從別處帶來、掛上時就要說的一句（改密碼時登入失效）。
