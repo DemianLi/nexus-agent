@@ -4,7 +4,7 @@
  *
  * - **目前的帳號**：登入成功時記下是誰（serve 沒有「我是誰」的端點，登入表單打的帳號就是依據）。
  * - **失效的暫存**：對話中途登入失效的當下，把打到一半的字、在哪一則對話、當時是哪個帳號存起來。附件不留。
- * - **剛登入的標記**：登入頁走完時留給對話頁。同一個帳號登回來才帶著草稿；換了別的帳號，暫存直接丟掉，並標上「換了人」，對話頁據此忘掉上一個人
+ * - **剛登入的標記**：登入頁走完時留給對話頁。同一個帳號登回來才帶著那則對話與草稿（草稿空的也帶對話編號）；換了別的帳號，暫存直接丟掉，並標上「換了人」，對話頁據此忘掉上一個人
  *   記著的那一則對話（它是別人的，不該接回來）。
  *
  * 讀不到、寫不進（無痕模式、被擋）都只是記不住，不讓畫面壞掉。
@@ -91,7 +91,7 @@ export function completeSignIn(account: string): void {
   write(ACCOUNT_KEY, account);
   const changed = previous === null ? expired !== undefined : previous !== account;
   const restore =
-    expired !== undefined && expired.account === account && expired.draft !== ''
+    expired !== undefined && expired.account === account
       ? { threadId: expired.threadId, draft: expired.draft }
       : undefined;
   write(ARRIVED_KEY, {

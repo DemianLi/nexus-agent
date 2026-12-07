@@ -644,7 +644,9 @@ function ConversationView({
   useEffect(() => {
     const arrival = peekArrival();
     if (arrival === undefined) return;
-    if (arrival.restore?.threadId === threadId) setDraft(arrival.restore.draft);
+    if (arrival.restore?.threadId === threadId && arrival.restore.draft !== '') {
+      setDraft(arrival.restore.draft);
+    }
     composerRef.current?.focus();
     queueMicrotask(clearArrival);
   }, [threadId, setDraft]);

@@ -120,6 +120,20 @@ describe('登入頁回來之後', () => {
     expect(localStorage.getItem('nexus.threads.current')).toContain(THREAD);
   });
 
+  it('草稿是空的、共用的目前對話是另一則：照樣開暫存裡原本那一則', async () => {
+    rememberThread(THREAD);
+    sessionStorage.setItem('nexus.account.current', JSON.stringify('alice'));
+    stashExpired({ threadId: THREAD, draft: '' });
+    completeSignIn('alice');
+    rememberThread('thread-another-tab');
+    const { client } = fakeClient([]);
+    render(<App client={client} />);
+    const input = await screen.findByLabelText<HTMLTextAreaElement>('要說的話');
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.value).toBe('');
+    expect(localStorage.getItem('nexus.threads.current')).toContain(THREAD);
+  });
+
   it('換別的帳號登入：輸入框是空的，也不接上一個人的那則對話', async () => {
     arrive('bob');
     const { client } = fakeClient([]);
