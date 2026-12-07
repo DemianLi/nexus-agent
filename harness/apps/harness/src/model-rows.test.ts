@@ -6,14 +6,15 @@
  */
 
 import type { PluginEntry } from '@nexus/core';
-import { LIVE_MODEL_ID, SCRIPT_MODEL_ID } from '@nexus/model';
+import { LIVE_MODEL_ID, MODEL_PROVIDER_SERVICE, SCRIPT_MODEL_ID } from '@nexus/model';
 import type { ModelPort } from '@nexus/model';
 import { liveModelServices } from '@nexus/plugin-model-live';
 import type { LiveModelProvider } from '@nexus/plugin-model-live';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { shippedPlugins } from './fixtures.js';
+import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { liveModelConfigSchema } from './live-model-config.js';
+import { modelRowOf } from './plugin-config.js';
 import { asChatModel, liveModelSource, liveModelSourceOf, scriptedModelOf } from './model-rows.js';
 import { ScriptedChatModel } from './scripted-model.js';
 
@@ -102,5 +103,83 @@ describe('scriptedModelOf', () => {
 
   it('不是腳本供應端的列（live-model）：undefined，交給呼叫端決定', () => {
     expect(scriptedModelOf(rowOf(LIVE_MODEL_ID))).toBeUndefined();
+  });
+});
+
+describe('modelRowOf：沒有樹的清單就地建', () => {
+  const BRIDGE = Symbol.for('nexus.plugin-bridge');
+  type Bridged = Record<symbol, { module: Record<string, unknown>; provides: readonly string[] }>;
+  /** 換掉那一列橋接上的模組或宣告，其餘照出貨。 */
+  const rewired = (
+    id: string,
+    change: (meta: Bridged[symbol]) => Partial<Bridged[symbol]>,
+    config?: unknown,
+  ): PluginEntry => {
+    const entry = rowOf(id);
+    const meta = (entry.plugin as unknown as Bridged)[BRIDGE];
+    if (meta === undefined) throw new Error(`${id} 不是走橋接的列`);
+    return {
+      ...entry,
+      ...(config !== undefined && { config }),
+      plugin: { ...entry.plugin, [BRIDGE]: { ...meta, ...change(meta) } } as never,
+    };
+  };
+
+  it('不是走橋接的列：undefined', () => {
+    const plain = shipped.find(
+      (entry) =>
+        (entry.plugin as unknown as Bridged)[Symbol.for('nexus.plugin-bridge')] === undefined,
+    );
+    if (plain === undefined) throw new Error('出貨清單上沒有不走橋接的列');
+    expect(modelRowOf(plain)).toBeUndefined();
+  });
+
+  it('走橋接、卻沒宣告提供模型服務：undefined', () => {
+    expect(modelRowOf(rewired(LIVE_MODEL_ID, () => ({ provides: [] })))).toBeUndefined();
+  });
+
+  it('設定驗不過：拋，指名那一列與那一格', () => {
+    expect(() => modelRowOf({ ...rowOf(LIVE_MODEL_ID), config: { modelId: 42 } })).toThrow(
+      /live-model 的 config 驗不過：modelId/u,
+    );
+  });
+
+  it('apply 是非同步的：拋，指名那一列', () => {
+    const entry = rewired(LIVE_MODEL_ID, (meta) => ({
+      module: { ...meta.module, apply: () => Promise.resolve({}) },
+    }));
+    expect(() => modelRowOf(entry)).toThrow(/live-model 的 apply 是非同步的/u);
+  });
+
+  it('apply 回的服務不是物件：那一格不放進服務', () => {
+    const entry = rewired(LIVE_MODEL_ID, (meta) => ({
+      module: {
+        ...meta.module,
+        apply: () => ({ [MODEL_PROVIDER_SERVICE.name]: 'not-an-object' }),
+      },
+    }));
+    expect(modelRowOf(entry)).toEqual({ manifestId: LIVE_MODEL_ID, services: {} });
+  });
+
+  it('出貨的 live-model：provider 與 catalog 兩格都在', () => {
+    const services = modelRowOf(rowOf(LIVE_MODEL_ID))?.services;
+    expect(services?.provider).toBeDefined();
+    expect(services?.catalog).toBeDefined();
+  });
+});
+
+describe('withScriptedModel', () => {
+  it('清單上有 cli-script：抄那一列、換 id 與腳本', () => {
+    const copied = withScriptedModel([...shipped], [{ content: '好。' }]).find(
+      (entry) => entry.id === 'test-script',
+    );
+    expect(copied?.config).toEqual({ turns: [{ content: '好。' }] });
+  });
+
+  it('清單上沒有 cli-script：拋，指名那一列', () => {
+    const without = shipped.filter((entry) => entry.id !== SCRIPT_MODEL_ID);
+    expect(() => withScriptedModel([...without], [{ content: '好。' }])).toThrow(
+      /清單上沒有 cli-script 那一列，換不了模型/u,
+    );
   });
 });
