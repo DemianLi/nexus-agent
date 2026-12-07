@@ -146,6 +146,7 @@ async function start(turns: readonly ScriptedTurn[]): Promise<Running> {
         type: 'hello',
         version: PROTOCOL_VERSION,
         token: '00112233445566778899aabbccddeeff',
+        modelRequests: 0,
       }),
     ),
   );

@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConversationControl } from './conversation-control.js';
+import { SupervisorRequestGate } from './supervisor-request-gate.js';
 import type { ControlledHandler } from './conversation-control.js';
 import {
   decodeConversationReport,
@@ -49,6 +50,7 @@ const TOKEN = '00112233445566778899aabbccddeeff';
 function harness(
   open: (threadId: string) => Promise<void> = async () => undefined,
   hello = true,
+  requestGate?: SupervisorRequestGate,
 ): Harness {
   const input = new PassThrough();
   const output = new PassThrough();
@@ -90,6 +92,7 @@ function harness(
     },
     warn: (message) => h.warnings!.push(message),
     onHostToken: (token) => h.tokens!.push(token),
+    ...(requestGate !== undefined && { requestGate }),
   });
   controls.push(control);
   const rawReports = (): ConversationReport[] => {
@@ -99,7 +102,7 @@ function harness(
   };
   const send = (command: ConversationCommand) =>
     input.write(frame(encodeConversationCommand(command)));
-  if (hello) send({ type: 'hello', version: PROTOCOL_VERSION, token: TOKEN });
+  if (hello) send({ type: 'hello', version: PROTOCOL_VERSION, token: TOKEN, modelRequests: 0 });
   return Object.assign(h, {
     control,
     rawReports,
@@ -327,7 +330,7 @@ describe('hello', () => {
     await settle();
     expect(h.rawReports()).toEqual([{ type: 'hello', version: PROTOCOL_VERSION, runsLoop: true }]);
     expect(h.control.hostToken).toBeUndefined();
-    h.send({ type: 'hello', version: PROTOCOL_VERSION, token: TOKEN });
+    h.send({ type: 'hello', version: PROTOCOL_VERSION, token: TOKEN, modelRequests: 0 });
     await settle();
     expect(h.control.hostToken).toBe(TOKEN);
     expect(h.tokens).toEqual([TOKEN]);
@@ -336,12 +339,12 @@ describe('hello', () => {
 
   it.each<[string, ConversationCommand]>([
     ['不是 hello', { type: 'bind', threadId: 't1' }],
-    ['版本不對', { type: 'hello', version: PROTOCOL_VERSION + 1, token: TOKEN }],
+    ['版本不對', { type: 'hello', version: PROTOCOL_VERSION + 1, token: TOKEN, modelRequests: 0 }],
   ])('第一框%s：當成解不開的框，結束、記一行，之後的框不理', async (_name, first) => {
     const h = harness(undefined, false);
     h.control.ready();
     h.send(first);
-    h.send({ type: 'hello', version: PROTOCOL_VERSION, token: TOKEN });
+    h.send({ type: 'hello', version: PROTOCOL_VERSION, token: TOKEN, modelRequests: 0 });
     h.send({ type: 'bind', threadId: 't1' });
     await settle();
     expect(h.ended).toBe(1);
@@ -353,7 +356,12 @@ describe('hello', () => {
 
   it('之後又來的 hello 不換 token、記一行', async () => {
     const h = harness();
-    h.send({ type: 'hello', version: PROTOCOL_VERSION, token: 'ffeeddccbbaa99887766554433221100' });
+    h.send({
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'ffeeddccbbaa99887766554433221100',
+      modelRequests: 0,
+    });
     await settle();
     expect(h.control.hostToken).toBe(TOKEN);
     expect(h.tokens).toEqual([TOKEN]);
@@ -430,5 +438,40 @@ describe('bind() 與橋的 attach 共用一條路（#2769）', () => {
     const types = h.reports().map((report) => report.type);
     expect(types).toContain('bound');
     expect(types).toContain('heartbeat');
+  });
+});
+
+describe('模型請求閘', () => {
+  it('監督行程 hello 帶的上限交給閘；acquire／release 經控制面送出，granted 交回閘；EOF 關掉閘', async () => {
+    const gate = new SupervisorRequestGate();
+    const h = harness(undefined, false, gate);
+    h.send({ type: 'hello', version: PROTOCOL_VERSION, token: TOKEN, modelRequests: 3 });
+    await settle();
+    expect(gate.limit).toBe(3);
+    h.rawReports();
+
+    const pending = gate.acquire();
+    await settle();
+    expect(h.reports()).toEqual([{ type: 'acquire', request: 1 }]);
+    h.send({ type: 'granted', request: 1 });
+    const release = await pending;
+    release();
+    await settle();
+    expect(h.reports()).toEqual([{ type: 'release', request: 1 }]);
+
+    const orphaned = gate.acquire();
+    await settle();
+    h.input.end();
+    await expect(orphaned).rejects.toThrow('監督行程正在收這個對話行程');
+    expect(h.ended).toBe(1);
+  });
+
+  it('之後又來的 hello 不換上限', async () => {
+    const gate = new SupervisorRequestGate();
+    const h = harness(undefined, false, gate);
+    h.send({ type: 'hello', version: PROTOCOL_VERSION, token: TOKEN, modelRequests: 3 });
+    h.send({ type: 'hello', version: PROTOCOL_VERSION, token: TOKEN, modelRequests: 9 });
+    await settle();
+    expect(gate.limit).toBe(3);
   });
 });

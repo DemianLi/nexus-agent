@@ -15,6 +15,8 @@
  *   `close` 才會提早停。
  *   監督行程看多久沒收到任何一框，事件迴圈卡住時計時器不觸發，心跳就斷了。
  * - 一輪的開始與結束：送 `turn`。沒看到開始的結束不送（續接時補寫的收尾）。
+ * - 模型請求的名額（`requestGate`，`supervisor-request-gate.ts`）：監督行程的 `hello` 帶的上限交給它，之後它送的 `acquire`、`release`、`cancel`
+ *   經這裡的 stdout 寫出（一定排在 `hello` 之後），收到的 `granted`、`timed-out` 交給它；stdin 斷了叫它的 `close`。
  * - stdin 讀到 EOF 或讀到解不開的框（當成 EOF）時叫 `onEnd` 一次，由呼叫端走收尾。
  *
  * @module
@@ -30,6 +32,7 @@ import {
   takeFrames,
 } from './supervisor-protocol.js';
 import type { ConversationCommand, ConversationReport } from './supervisor-protocol.js';
+import type { SupervisorRequestGate } from './supervisor-request-gate.js';
 
 /** 控制面要 handler 提供的那幾樣，見 `wire-handler.ts` 的同名成員。 */
 export interface ControlledHandler {
@@ -55,6 +58,8 @@ export interface ConversationControlOptions {
   readonly warn: (message: string) => void;
   /** 收到監督行程 `hello` 帶的 token 時叫一次。 */
   readonly onHostToken?: (token: string) => void;
+  /** 經監督行程數全機的模型請求閘；`hello` 時接上。 */
+  readonly requestGate?: SupervisorRequestGate;
 }
 
 /** 回報 `idle` 時 `idleMs` 的上限（u32）。 */
@@ -196,12 +201,16 @@ export class ConversationControl {
           return;
         }
         this.#hostToken = command.token;
+        this.#options.requestGate?.attach((report) => this.#send(report), command.modelRequests);
         this.#options.onHostToken?.(command.token);
         continue;
       }
       if (command.type === 'hello') this.#options.warn('[控制面] 監督行程又送了一次 hello，不理');
       else if (command.type === 'bind') void this.bind(command.threadId);
       else if (command.type === 'drain') this.#drain();
+      else if (command.type === 'granted' || command.type === 'timed-out') {
+        this.#options.requestGate?.onCommand(command);
+      }
     }
   }
 
@@ -260,6 +269,7 @@ export class ConversationControl {
   #end(): void {
     if (this.#ended) return;
     this.#ended = true;
+    this.#options.requestGate?.close();
     this.#options.onEnd();
   }
 

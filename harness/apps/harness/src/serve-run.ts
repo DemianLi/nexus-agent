@@ -204,6 +204,7 @@ import { accountSessionPlugin } from './settings/account-session.js';
 import { browserSessionPlugin } from './settings/browser-session.js';
 import { deliverableFilesPlugin } from './settings/deliverable-files.js';
 import { createRequestGate } from './request-gate.js';
+import type { ModelRequestGate } from './request-gate.js';
 import { formatRipgrepDisclosure, ripgrepStatus } from './rg-path.js';
 import { mcpGuardNotice } from './mcp-sandbox.js';
 import { productSandboxStatus, reportSandboxTo } from './tool-launcher.js';
@@ -740,6 +741,11 @@ export interface ConversationProcessMode {
   readonly sessionLog?: SessionLogLink;
   /** 組合模式：核准的判斷經這裡問組合行程。只有 `--agent-loop native` 會叫它，最多一次；沒叫就不建這條連線。 */
   readonly approval?: () => SessionLogLink;
+  /**
+   * 模型請求並行閘：per-thread 下計數在監督行程（`supervisor-request-gate.ts`），上限也照監督行程給的，不照這個行程的 `live-model`。
+   * 起動期叫一次，`warn` 是排隊逾時那一行的去處。省略就照 single 用行程內的那一份。
+   */
+  readonly requestGate?: (warn: (line: string) => void) => ModelRequestGate;
 }
 
 /**
@@ -1220,8 +1226,11 @@ async function startServer(
   const keySource = liveLaunch?.keySourceOf(liveModel.apiKeyEnv);
   if (keySource !== undefined) log(keySource);
   // 全機的模型請求並行閘：起動期建一份，每條 thread 的組裝共用；沒設 `maxConcurrentRequests` 就沒有。
-  // 排隊逾時的那一行走獨立的 `warn`，不借別處的。
-  const requestGate = createRequestGate(liveModel, warn);
+  // per-thread 的對話行程用監督行程那一份（上限照監督行程給的）。排隊逾時的那一行走獨立的 `warn`，不借別處的。
+  const requestGate =
+    options.conversation?.requestGate !== undefined
+      ? options.conversation.requestGate(warn)
+      : createRequestGate(liveModel, warn);
   // 子代理逐次選模型：server 的性質，解一次、對著型錄驗一次（起不來就在 server 起來之前）。
   // 每個新會話在 `createAgent` 裡各自取樣，續接的會話讀日誌那一份。
   const modelSelection = startupSetting(plugins, subagentModelSelectionPlugin);
@@ -2626,9 +2635,9 @@ async function startServer(
   }
   // 模型請求並行上限講出來：不設就印「不限」。沒連真實供應商（假模型）時閘不會被用到，也照實講出設定值。
   disclose(
-    requestGate === undefined
+    liveModel.maxConcurrentRequests === undefined
       ? '模型請求並行上限：不限'
-      : `模型請求並行上限：${String(requestGate.maxConcurrent)}（整台 serve 共用；名額滿了排隊，等超過 ${String(liveModel.maxWaitMs)} 毫秒以 LOCAL_CAPACITY 失敗、不重試）`,
+      : `模型請求並行上限：${String(liveModel.maxConcurrentRequests)}（整台 serve 共用；名額滿了排隊，等超過 ${String(liveModel.maxWaitMs)} 毫秒以 LOCAL_CAPACITY 失敗、不重試）`,
   );
   // 閒置逐出講出來：一律印一行，三種之一。設成 0 先講——那是管理者明著關的，有沒有落盤都一樣不逐出。
   // 沒落盤那一句是中性的：出廠就有 T，沒落盤的部署每次啟動都會印它，不是管理者設錯了什麼。

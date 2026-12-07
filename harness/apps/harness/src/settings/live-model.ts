@@ -153,6 +153,7 @@
  *   供應商的配額因端點而異，給數字沒有依據；預設打開會讓既有部署某天突然開始排隊。
  * - **`maxWaitMs`**（預設 60 秒，沒有量測依據，可改）只在設了上限時有意義：它是加上 180 秒首事件逾時之後，使用者最壞還等得下去的量級。
  * - **只有 serve 建閘**；一次性 CLI、REPL、eval 不建。**改了要重啟 serve**（起動期讀一次，不在 `apply` 裡）。
+ *   per-thread 的計數在監督行程：啟動器（`../process-launcher.ts`）起動時讀這兩格、交給監督行程，對話行程不看自己這份（#2581，見 `../supervisor-request-gate.ts`）。
  * - 只限同時在跑幾個，不限每分鐘速率（Q3 (a)）；只做全機一桶，每人的那一桶等身分上線（#1428／#1429）另開卡（Q2 (a)）。
  *
  * ## 這一列關不掉
@@ -398,7 +399,7 @@ export const liveModelConfigSchema = z
        */
       retryPolicy: retryPolicySchema.default(defaultRetryPolicy),
       /**
-       * 整台 serve 同時最多幾個模型請求在跑（#1505）；**不寫就不限**（不建閘），見檔頭「偏離六」。正整數。只有 serve 讀，改了要重啟。
+       * 整台 serve 同時最多幾個模型請求在跑（#1505）；**不寫就不限**（不建閘），見檔頭「偏離六」。正整數。只有 serve 讀（per-thread 是啟動器讀了交給監督行程），改了要重啟。
        */
       maxConcurrentRequests: z.number().int().positive().optional(),
       /** 名額滿了最多排隊等幾毫秒，超過就以 `LOCAL_CAPACITY` 失敗、不重試；只在設了 `maxConcurrentRequests` 時有意義。 */

@@ -35,6 +35,7 @@ fn greet(rig: &mut Rig) {
     rig.command(&ConversationCommand::Hello {
         version: PROTOCOL_VERSION,
         token: TOKEN.to_vec(),
+        model_requests: 0,
     });
     match rig.next() {
         ConversationReport::Hello { .. } => {}

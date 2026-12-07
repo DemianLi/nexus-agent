@@ -250,6 +250,26 @@ describe('processModelSetting', () => {
   });
 });
 
+describe('supervisorLaunch 的 modelRequests', () => {
+  it('沒給就不傳旗標（出廠不限），給了傳上限與排隊上限', () => {
+    const plain = supervisorLaunch(LAUNCH_INPUT).args;
+    expect(plain).not.toContain('--model-requests');
+    expect(plain).not.toContain('--model-request-wait-ms');
+    const args = supervisorLaunch({
+      ...LAUNCH_INPUT,
+      modelRequests: { limit: 8, waitMs: 60_000 },
+    }).args;
+    const at = args.indexOf('--model-requests');
+    expect(args.slice(at, at + 4)).toEqual([
+      '--model-requests',
+      '8',
+      '--model-request-wait-ms',
+      '60000',
+    ]);
+    expect(at).toBeLessThan(args.indexOf('--front'));
+  });
+});
+
 describe('resolveProcessModel', () => {
   const base = { env: { NEXUS_AGENT_HOME: '/nonexistent-home' }, platform: 'linux' as const };
 
@@ -274,6 +294,32 @@ describe('resolveProcessModel', () => {
       idleMs: 60_000,
     });
     expect(resolveProcessModel({ ...base, argv, flag: undefined })).toEqual({ mode: 'single' });
+  });
+
+  it('per-thread 把 live-model 的模型請求並行上限交給監督行程；沒設、single、寫壞了都沒有', async () => {
+    const patch = await patchFile(
+      '- id: live-model\n  config:\n    maxConcurrentRequests: 4\n    maxWaitMs: 1500\n',
+    );
+    const argv = ['--patch', patch];
+    expect(resolveProcessModel({ ...base, argv, flag: 'per-thread' }).modelRequests).toEqual({
+      limit: 4,
+      waitMs: 1500,
+    });
+    expect(resolveProcessModel({ ...base, argv, flag: 'single' })).toEqual({ mode: 'single' });
+    const waitDefault = await patchFile(
+      '- id: live-model\n  config:\n    maxConcurrentRequests: 2\n',
+    );
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', waitDefault], flag: 'per-thread' })
+        .modelRequests,
+    ).toEqual({ limit: 2, waitMs: 60_000 });
+    expect(resolveProcessModel({ ...base, argv: [], flag: 'per-thread' })).not.toHaveProperty(
+      'modelRequests',
+    );
+    const broken = await patchFile('- id: live-model\n  config:\n    maxConcurrentRequests: 0\n');
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'per-thread' }),
+    ).not.toHaveProperty('modelRequests');
   });
 
   it('process-model 的 startTimeoutMs 只在 per-thread 交給監督行程，沒設就沒有', async () => {
