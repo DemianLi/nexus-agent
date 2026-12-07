@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hostMcpServers, mcpServerConfigs } from './host-mcp-servers.js';
+import { hostMcpServers } from './host-mcp-servers.js';
 import type { ConfigEntry } from './plugin-config.js';
 
 const MCP = '@nexus/plugin-mcp';
@@ -10,70 +10,36 @@ const http = (serverName: string, extra: object = {}) => ({
   connection: { transport: 'http', url: `https://${serverName}.test/mcp`, ...extra },
 });
 
-describe('mcpServerConfigs', () => {
-  it('只取沒停用、設定驗得過的 MCP 列，照清單順序；別的插件不看', () => {
+describe('hostMcpServers', () => {
+  it('只取沒停用、config 是物件且 serverName 是字串的 MCP 列，照清單順序；別的插件不看', () => {
     const entries: ConfigEntry[] = [
       { name: MCP, config: http('a') },
       { name: '@nexus/plugin-other', config: http('other') },
       { name: MCP, config: http('off'), disabled: true },
-      {
-        name: MCP,
-        config: { serverName: 'bad name!', connection: { transport: 'http', url: 'x' } },
-      },
+      { name: MCP, config: { connection: { transport: 'http', url: 'x' } } },
+      { name: MCP, config: 'not-an-object' as never },
       { name: MCP },
       { name: MCP, config: http('b'), disabled: false },
     ];
-    expect(mcpServerConfigs(entries).map((config) => config.serverName)).toEqual(['a', 'b']);
+    expect(Object.keys(hostMcpServers(entries, '/work'))).toEqual(['a', 'b']);
   });
-});
 
-describe('hostMcpServers', () => {
-  const [web, plain, boxed, relative, dupe] = mcpServerConfigs([
-    {
-      name: MCP,
-      config: http('web', {
+  it('http：設定原樣搬（不驗、不補預設，交給宿主），憑證引用不代入；approval 拿掉；不包裝', () => {
+    const config = {
+      ...http('web', {
         headers: { Authorization: { credential: 'WEB_TOKEN', prefix: 'Bearer ' }, 'X-Team': 'a' },
       }),
-    },
-    {
-      name: MCP,
-      config: {
-        serverName: 'plain',
-        connection: {
-          transport: 'stdio',
-          command: '/bin/echo',
-          env: { TOKEN: { credential: 'T' }, MODE: 'x' },
-        },
-      },
-    },
-    {
-      name: MCP,
-      config: {
-        serverName: 'boxed',
-        connection: { transport: 'stdio', command: '/bin/echo', sandbox: { readable: ['/data'] } },
-      },
-    },
-    {
-      name: MCP,
-      config: {
-        serverName: 'relative',
-        connection: { transport: 'stdio', command: './bin/run', cwd: 'srv' },
-      },
-    },
-    { name: MCP, config: http('web', { url: 'https://second.test/mcp' }) },
-  ]);
-
-  it('http：網址與 headers 原樣，憑證引用不代入；不包裝；預設欄位帶齊', () => {
-    const table = hostMcpServers([web!], '/work');
-    expect(table['web']).toEqual({
+      toolCallTimeoutMs: 5000,
+      elicitation: false,
+      approval: { default: 'allow' },
+      typo: 1,
+    };
+    expect(hostMcpServers([{ name: MCP, config }], '/work')['web']).toEqual({
       server: {
         serverName: 'web',
-        toolCallTimeoutMs: web!.toolCallTimeoutMs,
-        livenessTimeoutMs: web!.livenessTimeoutMs,
-        failOnStartupError: false,
-        maxInstructionBytes: web!.maxInstructionBytes,
-        reconnect: web!.reconnect,
-        elicitation: true,
+        toolCallTimeoutMs: 5000,
+        elicitation: false,
+        typo: 1,
         connection: {
           transport: 'http',
           url: 'https://web.test/mcp',
@@ -84,30 +50,107 @@ describe('hostMcpServers', () => {
   });
 
   it('stdio：env 的憑證引用留著；沒宣告 sandbox 標 guard，宣告了標 sandbox（範本裡不帶 sandbox）', () => {
-    const table = hostMcpServers([plain!, boxed!], '/work');
-    expect(table['plain']?.wrap).toBe('guard');
-    expect(table['plain']?.server['connection']).toEqual({
-      transport: 'stdio',
-      command: '/bin/echo',
-      args: [],
-      env: { TOKEN: { credential: 'T' }, MODE: 'x' },
+    const table = hostMcpServers(
+      [
+        {
+          name: MCP,
+          config: {
+            serverName: 'plain',
+            connection: {
+              transport: 'stdio',
+              command: '/bin/echo',
+              env: { TOKEN: { credential: 'T' }, MODE: 'x' },
+            },
+          },
+        },
+        {
+          name: MCP,
+          config: {
+            serverName: 'boxed',
+            connection: {
+              transport: 'stdio',
+              command: '/bin/echo',
+              sandbox: { readable: ['/data'] },
+            },
+          },
+        },
+      ],
+      '/work',
+    );
+    expect(table['plain']).toEqual({
+      server: {
+        serverName: 'plain',
+        connection: {
+          transport: 'stdio',
+          command: '/bin/echo',
+          env: { TOKEN: { credential: 'T' }, MODE: 'x' },
+        },
+      },
+      wrap: 'guard',
     });
-    expect(table['boxed']?.wrap).toBe('sandbox');
-    expect(table['boxed']?.server['connection']).toEqual({
-      transport: 'stdio',
-      command: '/bin/echo',
-      args: [],
-      env: {},
+    expect(table['boxed']).toEqual({
+      server: { serverName: 'boxed', connection: { transport: 'stdio', command: '/bin/echo' } },
+      wrap: 'sandbox',
     });
   });
 
-  it('stdio 相對的 command 與 cwd 照啟動器的 cwd 解成絕對（宿主的工作目錄不同）', () => {
-    const connection = hostMcpServers([relative!], '/work')['relative']?.server['connection'];
-    expect(connection).toMatchObject({ command: '/work/srv/bin/run', cwd: '/work/srv' });
+  it('stdio 相對的 command 與 cwd 照啟動器的 cwd 解成絕對（宿主的工作目錄不同）；不是字串的原樣交宿主拒', () => {
+    const table = hostMcpServers(
+      [
+        {
+          name: MCP,
+          config: {
+            serverName: 'relative',
+            connection: { transport: 'stdio', command: './bin/run', cwd: 'srv' },
+          },
+        },
+        {
+          name: MCP,
+          config: { serverName: 'broken', connection: { transport: 'stdio', command: 5, cwd: 7 } },
+        },
+      ],
+      '/work',
+    );
+    expect(table['relative']?.server['connection']).toEqual({
+      transport: 'stdio',
+      command: '/work/srv/bin/run',
+      cwd: '/work/srv',
+    });
+    expect(table['broken']?.server['connection']).toEqual({
+      transport: 'stdio',
+      command: 5,
+      cwd: 7,
+    });
+  });
+
+  it('stdio 沒斜線的 command 照 env.PATH 找；connection 不是物件或沒寫的原樣交宿主拒', () => {
+    const table = hostMcpServers(
+      [
+        {
+          name: MCP,
+          config: {
+            serverName: 'onpath',
+            connection: { transport: 'stdio', command: 'sh', env: { PATH: '/bin' } },
+          },
+        },
+        { name: MCP, config: { serverName: 'bad', connection: 'nope' } },
+        { name: MCP, config: { serverName: 'none' } },
+      ],
+      '/work',
+    );
+    expect(table['onpath']?.server['connection']).toMatchObject({ command: '/bin/sh' });
+    expect(table['bad']).toEqual({ server: { serverName: 'bad', connection: 'nope' } });
+    expect(table['none']).toEqual({ server: { serverName: 'none' } });
   });
 
   it('同名的列只留第一列', () => {
-    const table = hostMcpServers([web!, dupe!], '/work');
+    const table = hostMcpServers(
+      [
+        { name: MCP, config: http('web') },
+        { name: MCP, config: http('web', { url: 'https://second.test/mcp' }) },
+      ],
+      '/work',
+    );
     expect(Object.keys(table)).toEqual(['web']);
     expect(table['web']?.server['connection']).toMatchObject({ url: 'https://web.test/mcp' });
   });

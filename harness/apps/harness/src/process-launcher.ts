@@ -28,7 +28,7 @@ import type { AgentLoopKind } from '@nexus/core';
 
 import { resolveHarnessHome } from './harness-home.js';
 import { CREDENTIALS_FILE } from './credentials.js';
-import { hostMcpServers, mcpServerConfigs, type HostMcpServer } from './host-mcp-servers.js';
+import { hostMcpServers, type HostMcpServer } from './host-mcp-servers.js';
 import { hostPluginRows, writeHostPluginsFile } from './host-plugins-file.js';
 import { findNativeBinary } from './native-binary.js';
 import { loadLaunchEnv, processLaunchEnv, type LaunchEnvironment } from './launch-env.js';
@@ -518,7 +518,7 @@ function compositionMcpServers(context: LaunchContext): Readonly<Record<string, 
     warn: () => {},
     ...(patches !== undefined && { patches }),
   });
-  return hostMcpServers(mcpServerConfigs(entries), context.cwd ?? process.cwd());
+  return hostMcpServers(entries, context.cwd ?? process.cwd());
 }
 
 /**
