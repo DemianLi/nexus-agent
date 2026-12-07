@@ -4,8 +4,8 @@
  * 第二組是寫了 `defaultEffort` 的模型：主請求、背景子代理、每會話的選擇都帶型錄宣告的那一級。標題那一條在
  * `session-title-llm.test.ts` 的產品組裝路徑。
  *
- * 第一組是**出廠那一筆的請求逐位元組不變**：主請求、標題、背景子代理（沒給等級、`off`）三條路，期望值是 #3796 動手前
- * （develop `32ca8ecf9`）錄下的原始位元組，寫死在這裡。出廠那一筆沒寫 `defaultEffort`，所以這幾條什麼都不該多送。
+ * 第一組是**出廠那一筆的請求逐位元組固定**：主請求、標題、背景子代理（沒給等級、`off`）三條路，期望值是端點收到的原始位元組，
+ * 寫死在這裡；變了就是出廠那一筆的請求變了。出廠那一筆沒寫 `defaultEffort`，所以這幾條除了標題與 `off` 的關推理那一格，什麼都不送。
  *
  * **零憑證、零外部連線**：key 是假值，端點在 loopback。
  */
@@ -90,7 +90,7 @@ const MESSAGES = '"messages":[{"role":"system","content":"sys"},{"role":"user","
 const SHIPPED_MAIN = `${PREFIX}"max_tokens":16384,${MESSAGES}`;
 const SHIPPED_OFF = `${PREFIX}"chat_template_kwargs":{"enable_thinking":false},"max_tokens":16384,${MESSAGES}`;
 
-describe('出廠那一筆（沒寫 defaultEffort）：請求本體與 #3796 之前逐位元組相同', () => {
+describe('出廠那一筆（沒寫 defaultEffort）：請求本體逐位元組固定', () => {
   it('主請求', async () => {
     const config = await shippedConfig();
     expect(await sentBody(createLiveModel(config, undefined, credentials))).toBe(SHIPPED_MAIN);

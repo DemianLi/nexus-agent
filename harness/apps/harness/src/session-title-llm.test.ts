@@ -1511,13 +1511,13 @@ describe('產品路徑：CLI --live', () => {
 
     /**
      * 假端點照 #3472 量到的推理用量決定 `stop` 或 `length`（{@link simulatedTitleFinish}）：同一顆關不掉推理的模型，
-     * 舊的 64 一定撞上限，新的預設不撞。
+     * 上限 64 一定撞上限，預設的 1024 不撞。
      */
     it.each([
       ['標題送 low、預設上限 1024 → stop', titleEffortPatch('low'), LEVELED.id, 'stop'],
       ['沒有等級（端點預設 high）、預設上限 1024 → stop', '', UNSET.id, 'stop'],
       [
-        '沒有等級、上限明寫成舊的 64 → length',
+        '沒有等級、上限明寫成 64 → length',
         '- id: thread-title-llm\n  config:\n    maxOutputTokens: 64\n',
         UNSET.id,
         'length',
