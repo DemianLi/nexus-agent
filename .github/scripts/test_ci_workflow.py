@@ -873,10 +873,14 @@ class SandboxSpawner(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑設定錯起不來')
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
         match = re.fullmatch(
-            r"pnpm --filter @nexus/harness --fail-if-no-match exec vitest run ((?:src/\S+ )+)-t '([^']+)' --testTimeout=60000",
+            r"pnpm --filter @nexus/harness --fail-if-no-match exec vitest run ((?:src/\S+ )+)-t '([^']+)' --testTimeout=(\d+)",
             step['run'],
         )
         self.assertIsNotNone(match, step['run'])
+        fixture = (ROOT / 'harness/apps/harness/src/serve-under-test.fixture.ts').read_text(encoding='utf-8')
+        fixture_wait_ms = int(re.search(r'(\d+) 秒內沒起好', fixture).group(1)) * 1000
+        # fixture 等滿也帶整段 stderr 拒絕，斷言照樣對得上：逾時不比它短，serve 卡住不結束也會綠。
+        self.assertLess(int(match.group(3)), fixture_wait_ms)
         files = match.group(1).split()
         pattern = re.compile(match.group(2))
         counts = {}

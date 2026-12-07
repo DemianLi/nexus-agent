@@ -25,7 +25,6 @@ use std::time::{Duration, Instant};
 const SUPERVISOR: &str = env!("CARGO_BIN_EXE_nexus-supervisor");
 const WAIT: Duration = Duration::from_secs(20);
 
-/// `fake_front` 的結束碼檔，在 harness 的暫存目錄裡。
 const FRONT_EXIT_FILE: &str = "front-exit";
 
 fn example(name: &str) -> PathBuf {
@@ -93,8 +92,8 @@ struct Options {
     env: Vec<(&'static str, PathBuf)>,
     /// `--composition`；`None` 是一條對話一個行程。
     composition: Option<PathBuf>,
-    /// 第一個前台不連進來，直接以這個碼結束（[`Harness::front_exits_next_with`]）；`Harness::start` 不等它連進來。
-    front_exit: Option<i32>,
+    /// 最先起的幾個前台不連進來，依序直接以這些碼結束（[`Harness::front_exits_next_with`]）；不是空的，`Harness::start` 就不等前台連進來。
+    front_exits: Vec<i32>,
 }
 
 impl Default for Options {
@@ -113,7 +112,7 @@ impl Default for Options {
             host: None,
             env: Vec::new(),
             composition: None,
-            front_exit: None,
+            front_exits: Vec::new(),
         }
     }
 }
@@ -152,8 +151,9 @@ impl Harness {
             .arg(dir.join("front.sock"))
             .arg("--front-arg")
             .arg(dir.join(FRONT_EXIT_FILE));
-        if let Some(code) = options.front_exit {
-            std::fs::write(dir.join(FRONT_EXIT_FILE), code.to_string()).unwrap();
+        if !options.front_exits.is_empty() {
+            let codes: Vec<String> = options.front_exits.iter().map(i32::to_string).collect();
+            std::fs::write(dir.join(FRONT_EXIT_FILE), codes.join("\n")).unwrap();
         }
         cmd.arg("--conversation").arg(&options.conversation);
         for arg in &options.conversation_args {
@@ -226,13 +226,12 @@ impl Harness {
             answer_stop_admission: options.answer_stop_admission,
             front_token: Vec::new(),
         };
-        if options.front_exit.is_none() {
+        if options.front_exits.is_empty() {
             harness.accept_front();
         }
         harness
     }
 
-    /// 下一個起的前台不連進來，直接以 `code` 結束。
     fn front_exits_next_with(&self, code: i32) {
         std::fs::write(self.dir.join(FRONT_EXIT_FILE), code.to_string()).unwrap();
     }
@@ -901,11 +900,10 @@ fn front_lines(h: &Harness) -> Vec<String> {
         .collect()
 }
 
-/// 前台起動就失敗（#3851）：設定錯每次重起都一樣，第一個前台以 `FRONT_EXIT_START` 結束就不重起，整台以 6 停機，預熱池也收掉。
 #[test]
 fn a_front_that_fails_to_start_stops_everything_with_6_without_restarting_it() {
     let mut h = Harness::start(Options {
-        front_exit: Some(FRONT_EXIT_START),
+        front_exits: vec![FRONT_EXIT_START],
         extra: vec!["--warm", "1"],
         ..Options::default()
     });
@@ -924,28 +922,23 @@ fn a_front_that_fails_to_start_stops_everything_with_6_without_restarting_it() {
     );
 }
 
-/// 第一個前台是別的原因結束的（這裡是 1）：照舊重起；之後再有前台以 `FRONT_EXIT_START` 結束也照舊重起，不停機。
 #[test]
 fn a_front_start_failure_after_another_exit_restarts_it() {
     let mut h = Harness::start(Options {
-        front_exit: Some(1),
+        front_exits: vec![1, FRONT_EXIT_START],
         ..Options::default()
     });
     h.accept_front();
-    h.front_exits_next_with(FRONT_EXIT_START);
-    h.front = None;
-    h.accept_front();
     assert!(h.child.try_wait().unwrap().is_none(), "監督行程不該停");
     let fronts = front_lines(&h);
-    assert_eq!(fronts.len(), 3, "{fronts:?}");
+    assert_eq!(fronts.len(), 2, "{fronts:?}");
     assert!(fronts[0].contains("\"exit_code\":1"), "{fronts:?}");
     assert!(
-        fronts[2].contains(&format!("\"exit_code\":{FRONT_EXIT_START}")),
+        fronts[1].contains(&format!("\"exit_code\":{FRONT_EXIT_START}")),
         "{fronts:?}"
     );
 }
 
-/// 前台起好過之後，重起的前台起動就失敗（例如管理者把設定改壞了）：照舊重起，對話照常跑，修好設定之後下一次重起就接上。
 #[test]
 fn a_front_start_failure_after_the_front_was_up_restarts_it() {
     let mut h = Harness::start(Options::default());

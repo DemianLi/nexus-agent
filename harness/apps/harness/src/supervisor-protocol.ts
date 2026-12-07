@@ -25,7 +25,7 @@ export const PROTOCOL_VERSION = 9;
 
 /**
  * 前台在 serve 起好之前就失敗（設定或環境錯）時的結束碼，跟 `supervisor_protocol.rs` 的 `FRONT_EXIT_START` 與向量檔的 `frontExitStart` 相同。
- * 監督行程看它判斷前台起不來：還沒有前台起好過就整台停機，不一直重起它。選 Node 自己不會用的碼（未捕捉的例外是 1）。
+ * 監督行程看它判斷前台起不來：第一個結束的前台就以它結束時整台停機，不一直重起它。
  */
 export const FRONT_EXIT_START = 78;
 
