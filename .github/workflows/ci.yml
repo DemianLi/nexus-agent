@@ -597,6 +597,13 @@ jobs:
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      # 設定錯在 per-thread 下也要起不來（#3851）：這幾類只在前台起動時才驗，第一個前台起動就失敗時監督行程要整台結束，不一直重起它。
+      # 逾時要比 fixture 等起好的 60 秒短：fixture 等滿 60 秒也會帶整段 stderr 拒絕，訊息一樣對得上斷言，serve 卡住不結束就會被當成綠。
+      - name: per-thread 跑設定錯起不來
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login src/serve-ops-endpoints src/serve-browser-auth src/permission-wire -t '起不來|啟動失敗|起動當下失敗' --testTimeout=30000
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
 
   # arm64 的 spawner 只在合併後完整一輪編與測（#1827 D55），不進包、不掛 Release（#1946 issuecomment-6508052433）。
   # 用 GitHub 的 arm64 runner 原生編，不交叉編譯：同一台機器順便在 aarch64 的真核心上跑整合測試。

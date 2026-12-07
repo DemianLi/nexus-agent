@@ -26,6 +26,10 @@ pub const PROTOCOL_VERSION: u32 = 9;
 /// 宿主的 `--plugins` 檔案讀不了或解析不過時的結束碼。監督行程看它判斷插件清單壞了，所以放在兩邊共用的協定這裡。
 pub const HOST_EXIT_CONFIG: i32 = 4;
 
+/// 前台在 serve 起好之前就失敗（設定或環境錯，例如嵌入方的對應表不合規、指標 token 檔權限過寬）時的結束碼。監督行程看它判斷前台起不來，
+/// 前台（TS）那一側的常數要跟它與向量檔的 `frontExitStart` 相等。選 Node 自己不會用的碼：未捕捉的例外是 1，其他內部錯誤落在 1–14。
+pub const FRONT_EXIT_START: i32 = 78;
+
 /// 監督行程 → 對話行程，或一對裡的組合行程。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConversationCommand {
@@ -1067,6 +1071,17 @@ mod tests {
             .take_while(char::is_ascii_digit)
             .collect();
         assert_eq!(digits.parse::<u32>().unwrap(), PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn the_front_start_exit_code_matches_the_vector_file() {
+        let key = "\"frontExitStart\": ";
+        let at = VECTORS.find(key).unwrap() + key.len();
+        let digits: String = VECTORS[at..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        assert_eq!(digits.parse::<i32>().unwrap(), FRONT_EXIT_START);
     }
 
     /// 這裡列出的每個種類 byte、每一類死因都要有向量。清單是手寫的，新增種類要同時加進來（TS 那一側由型別強制）。
