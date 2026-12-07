@@ -127,6 +127,7 @@ async function conversation(
     type: 'hello',
     version: PROTOCOL_VERSION,
     token: '00112233445566778899aabbccddeeff',
+    modelRequests: 0,
   });
   control.ready();
   await process.send({ type: 'bind', threadId: 't1' });

@@ -1930,7 +1930,12 @@ describe.skipIf(COMPOSITION === undefined)(
       child.stdout.resume();
       child.stdin.write(
         frame(
-          encodeConversationCommand({ type: 'hello', version: PROTOCOL_VERSION, token: 'token' }),
+          encodeConversationCommand({
+            type: 'hello',
+            version: PROTOCOL_VERSION,
+            token: 'token',
+            modelRequests: 0,
+          }),
         ),
       );
       child.stdin.write(frame(encodeConversationCommand({ type: 'leaf', pid: process.pid })));
@@ -2126,6 +2131,7 @@ async function coldStartMs(loop: 'default' | 'native'): Promise<number> {
         type: 'hello',
         version: PROTOCOL_VERSION,
         token: '00112233445566778899aabbccddeeff',
+        modelRequests: 0,
       }),
     ),
   );
