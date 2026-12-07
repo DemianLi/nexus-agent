@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { changePassword, type Fetch, type PasswordOutcome } from '@/features/account/api';
@@ -39,7 +39,7 @@ export function PasswordForm({
   const confirmRef = useRef<HTMLInputElement>(null);
   const alertId = useId();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     passwordRef.current?.focus();
   }, []);
 
