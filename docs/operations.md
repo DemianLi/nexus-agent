@@ -3582,7 +3582,7 @@ pnpm --filter @nexus/harness run cli -- --dump-config-schema > nexus-config.sche
 - **轉不出來的限制不會被靜靜丟掉。** `refine`／`superRefine`、`z.custom`、`transform`／`preprocess`／`pipe` 這類
   回呼式的驗證，JSON Schema 講不出來，那一列標成 `partial`，診斷指名是哪個欄位；**只要有任何一列 `partial`、或有一列載不起來，
   退出碼就是 1**，即使文件本身照樣可用。退出碼回答的是「這份文件能不能取代原本的驗證」：`partial` 的那幾列，
-  文件比實際的驗證寬，通過它不代表啟動時一定過。出貨的清單目前就有這幾列（`live-model`、`thread-title`、`present`），
+  文件比實際的驗證寬，通過它不代表啟動時一定過。出貨的清單目前就有這幾列（例如 `live-model`、`thread-title`、`plan-mode`），
   所以不帶任何 patch 跑一次退出碼也是 1。
   `.regex()` 也算：JSON Schema 的 `pattern` 以 Unicode 語意比對，serve 用的原生 `RegExp` 不是，`.`、`\uD83D`、`i`／`s` 旗標這類寫法
   兩邊可能判得不一樣。確定可攜的（ASCII 字元類、有界量詞、錨點等）照樣寫成 `pattern`；其餘標成 `partial`，**那條 `pattern` 不會寫進 schema**，

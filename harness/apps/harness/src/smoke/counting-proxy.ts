@@ -22,6 +22,8 @@ export interface ProxiedRequest {
   readonly status: number;
   /** 被上限擋下、沒有轉出去。 */
   readonly blocked: boolean;
+  /** 轉給上游的時刻（`Date.now()`）；被上限擋下的沒有。 */
+  readonly forwardedAt?: number;
 }
 
 export interface CountingProxy {
@@ -44,7 +46,7 @@ export interface CountingProxyOptions {
   /** 最多轉出幾個 POST。 */
   readonly cap: number;
   readonly onBlocked?: () => void;
-  /** 兩個轉出的 POST 之間至少隔幾毫秒（從前一個轉出的時刻算起）；`0` 或不填不節流。被上限擋下的不排隊。 */
+  /** 兩個轉出的 POST 之間至少隔幾毫秒（從前一個實際轉出的時刻算起）；`0` 或不填不節流。被上限擋下的不排隊。 */
   readonly minIntervalMs?: number;
 }
 
@@ -80,8 +82,21 @@ export async function startCountingProxy(options: CountingProxyOptions): Promise
   let forwarded = 0;
   let blockedAny = false;
   const minInterval = options.minIntervalMs ?? 0;
-  let nextSlotAt = 0;
+  let lastForwardedAt: number | undefined;
+  let queue: Promise<unknown> = Promise.resolve();
   let waited = 0;
+
+  const takeTurn = async (arrivedAt: number): Promise<number> => {
+    if (lastForwardedAt !== undefined) {
+      const earliest = lastForwardedAt + minInterval;
+      for (let wait = earliest - Date.now(); wait > 0; wait = earliest - Date.now()) {
+        await new Promise<void>((resolve) => setTimeout(resolve, wait));
+      }
+    }
+    lastForwardedAt = Date.now();
+    waited += lastForwardedAt - arrivedAt;
+    return lastForwardedAt;
+  };
 
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const method = request.method ?? 'GET';
@@ -97,16 +112,13 @@ export async function startCountingProxy(options: CountingProxyOptions): Promise
       );
       return;
     }
+    let forwardedAt = Date.now();
     if (method === 'POST') {
       forwarded += 1;
       if (minInterval > 0) {
-        const slot = Math.max(Date.now(), nextSlotAt);
-        nextSlotAt = slot + minInterval;
-        const wait = slot - Date.now();
-        if (wait > 0) {
-          waited += wait;
-          await new Promise<void>((resolve) => setTimeout(resolve, wait));
-        }
+        const turn = queue.then(() => takeTurn(forwardedAt));
+        queue = turn;
+        forwardedAt = await turn;
       }
     }
     const headers = new Headers();
@@ -120,7 +132,7 @@ export async function startCountingProxy(options: CountingProxyOptions): Promise
         headers,
         ...(body === undefined ? {} : { body: new Uint8Array(body) }),
       });
-      seen.push({ method, path, status: reply.status, blocked: false });
+      seen.push({ method, path, status: reply.status, blocked: false, forwardedAt });
       const relay: Record<string, string> = {};
       reply.headers.forEach((value, name) => {
         if (!NOT_RELAYED.has(name)) relay[name] = value;
@@ -139,7 +151,7 @@ export async function startCountingProxy(options: CountingProxyOptions): Promise
       }
       response.end();
     } catch {
-      seen.push({ method, path, status: 502, blocked: false });
+      seen.push({ method, path, status: 502, blocked: false, forwardedAt });
       if (!response.headersSent) response.writeHead(502, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ error: { message: '代理連不上上游' } }));
     }

@@ -76,9 +76,8 @@ describe('出貨的清單', () => {
     expect(note.entries).toHaveLength(entries.length);
     expect(note.diagnostics.filter((item) => item.level === 'error')).toEqual([]);
     const partial = note.entries.filter((entry) => entry.status === 'partial').map((e) => e.id);
-    // 這幾列的 Config 用了 refine／custom：`live-model`、`thread-title`（refine），`present` 的 `maxFiles`（`.custom`，
-    // 跨行的 `.custom<number>(` 逐行 grep 掃不到，這裡的偵測看的是 schema 樹）。
-    expect(partial).toEqual(expect.arrayContaining(['live-model', 'thread-title', 'present']));
+    expect(partial).toEqual(expect.arrayContaining(['live-model', 'thread-title', 'plan-mode']));
+    expect(note.entries.find((entry) => entry.id === 'present')?.status).toBe('schema');
     expect(note.entries.some((entry) => entry.status === 'absent')).toBe(true);
     expect(note.entries.some((entry) => entry.status === 'schema')).toBe(true);
     expect(note.complete).toBe(false);
@@ -116,9 +115,9 @@ describe('出貨的清單', () => {
   it('停用的列也收：也 import、也標不完整', async () => {
     const root = privateDirectory();
     const dump = await generateConfigSchema(
-      composed({ root, source: '- id: present\n  disabled: true\n' }),
+      composed({ root, source: '- id: plan-mode\n  disabled: true\n' }),
     );
-    expect(dump['x-nexus'].entries.find((entry) => entry.id === 'present')).toMatchObject({
+    expect(dump['x-nexus'].entries.find((entry) => entry.id === 'plan-mode')).toMatchObject({
       disabled: true,
       status: 'partial',
     });
