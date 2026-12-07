@@ -298,7 +298,8 @@ describe('背景子代理冷復活：history-source=log', () => {
             expect(second.models['worker-a'].prompts).toEqual([]);
             const failed = events.find((event) => event.type === 'turn/failed');
             expect(JSON.stringify(failed?.data)).toContain('這個子代理的日誌推不回它的模型歷史');
-            expect(JSON.stringify(failed?.data)).toContain('source: state');
+            expect(JSON.stringify(failed?.data)).toContain('另派一個新的子代理');
+            expect(JSON.stringify(failed?.data)).not.toContain('source: state');
           }
         } finally {
           await second.shutdown().catch(() => undefined);

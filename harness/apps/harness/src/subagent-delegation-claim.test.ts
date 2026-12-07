@@ -158,6 +158,7 @@ describe('前景子代理的委派聲明跟閘門一致（#2056）', () => {
       ...rest,
     ];
     const built = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({ turns }),
       checkpointer: new MemorySaver(),
       plugins: [DANGER, FLIP],
@@ -181,6 +182,7 @@ describe('前景子代理的委派聲明跟閘門一致（#2056）', () => {
 
   it('沒有 checkpointer：沒人被問到，聲明講自動拒絕', async () => {
     const built = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({ turns: [...TURNS] }),
       plugins: [DANGER],
     });

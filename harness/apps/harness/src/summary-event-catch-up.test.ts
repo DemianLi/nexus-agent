@@ -103,6 +103,7 @@ async function converse(options: {
   const model = options.model ?? new ScriptedChatModel({ turns: options.script });
   let current = SMALL;
   const built = await createNexusAgent({
+    historySource: 'state',
     model,
     backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
     checkpointer: new MemorySaver(),

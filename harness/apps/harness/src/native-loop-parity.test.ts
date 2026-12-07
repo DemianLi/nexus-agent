@@ -154,6 +154,7 @@ async function runOnce(
   extra: readonly PluginEntry[] = [],
 ) {
   const built = await createNexusAgent({
+    historySource: 'state',
     model: new ScriptedChatModel({ turns }),
     checkpointer: new MemorySaver(),
     plugins: [humanChannelPlugin(), toolsPlugin, workerPlugin, ...extra],
@@ -311,6 +312,7 @@ describe('native 下要核准的工具', () => {
       },
     };
     const built = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({
         turns: [
           { content: '動手。', toolCalls: [{ name: 'danger', args: {} }] },
@@ -394,6 +396,7 @@ describe('native 下同一步的兄弟', () => {
         { content: '不該走到。' },
       ];
       const built = await createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({ turns }),
         checkpointer: new MemorySaver(),
         plugins: [waitPlugin],
@@ -439,6 +442,7 @@ describe('native 不支援的跳轉', () => {
     };
     await expect(
       createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
         checkpointer: new MemorySaver(),
         plugins: [plugin],
@@ -459,6 +463,7 @@ async function invokeOnce(
   input: Readonly<Record<string, unknown>> = { ...toAgentInvocation('跑。') },
 ) {
   const built = await createNexusAgent({
+    historySource: 'state',
     model: new ScriptedChatModel({ turns }),
     checkpointer: new MemorySaver(),
     plugins: [...plugins],
@@ -643,6 +648,7 @@ async function streamUpdates(
   plugins: readonly PluginEntry[],
 ) {
   const built = await createNexusAgent({
+    historySource: 'state',
     model: new ScriptedChatModel({ turns }),
     checkpointer: new MemorySaver(),
     plugins: [toolsPlugin, markerPlugin(), ...plugins],
@@ -770,6 +776,7 @@ describe('native 的 stream() 的 streamMode，對照 LangGraph', () => {
     async (streamMode) => {
       const run = async (loop: AgentLoopKind) => {
         const built = await createNexusAgent({
+          historySource: 'state',
           model: new ScriptedChatModel({ turns }),
           checkpointer: new MemorySaver(),
           plugins: [toolsPlugin, markerPlugin()],
@@ -800,6 +807,7 @@ describe('native 的 callbacks 對照 LangGraph', () => {
   it('一次 run 一顆 root chain run，模型與工具的 run 都掛在它底下', async () => {
     const run = async (loop: AgentLoopKind) => {
       const built = await createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({
           turns: [
             { content: '', toolCalls: [{ name: 'echo', args: { text: '嗨' } }] },
@@ -992,6 +1000,7 @@ describe('native 的輸入與預設值，對照 LangGraph', () => {
     const run = async (loop: AgentLoopKind) => {
       const seen: string[][] = [];
       const built = await createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({ turns: [{ content: '一。' }, { content: '二。' }] }),
         checkpointer: new MemorySaver(),
         plugins: [markerPlugin(), bagPlugin(seen)],
@@ -1105,6 +1114,7 @@ describe('native 的多輪、接回日誌上的幾則與上限，對照 LangGrap
   it('同一條 thread：第一輪之後經 appendLoggedMessages 補一則，同 id 再補是取代，第二輪接著跑', async () => {
     const run = async (loop: AgentLoopKind) => {
       const built = await createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({
           turns: [
             { content: '', toolCalls: [{ name: 'echo', args: { text: '一' } }] },
@@ -1145,6 +1155,7 @@ describe('native 的多輪、接回日誌上的幾則與上限，對照 LangGrap
     const run = async (loop: AgentLoopKind) => {
       const make = () =>
         createNexusAgent({
+          historySource: 'state',
           model: new ScriptedChatModel({ turns }),
           checkpointer: new MemorySaver(),
           plugins: [toolsPlugin, markerPlugin()],
@@ -1187,6 +1198,7 @@ describe('native 的多輪、接回日誌上的幾則與上限，對照 LangGrap
     }));
     const run = async (loop: AgentLoopKind) => {
       const built = await createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({ turns }),
         checkpointer: new MemorySaver(),
         plugins: [toolsPlugin],
@@ -1267,6 +1279,7 @@ describe('native 的 agent/request-error', () => {
       },
     };
     const built = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({ turns: [{ content: '', error: '供應商過載' }] }),
       checkpointer: new MemorySaver(),
       plugins: [retryForever],

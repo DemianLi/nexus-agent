@@ -171,6 +171,7 @@ describe('子代理的沙箱模式', () => {
     const sandbox = createSandboxModeAccess();
     const model = new ScriptedChatModel({ turns });
     const built = await createNexusAgent({
+      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [

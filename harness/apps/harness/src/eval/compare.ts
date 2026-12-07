@@ -68,13 +68,13 @@ export type FailureReason =
 /**
  * 基準任務的迴圈上限，比組裝點的預設緊。
  *
- * 換算是 `模型輪數 = max(0, floor((recursionLimit - 6) / 每輪格數))`（見 {@link evalModelRounds}）。基準任務跑的是 serve 的出貨組裝
- * （`assembly.ts`），每輪四格，另有開頭六格（出貨清單上那些 `beforeAgent` 節點），所以 40 是 8 輪模型呼叫
+ * 換算是 `模型輪數 = max(0, floor((recursionLimit - 5) / 每輪格數))`（見 {@link evalModelRounds}）。基準任務跑的是 serve 的出貨組裝
+ * （`assembly.ts`），每輪四格，另有開頭五格（出貨清單上那些 `beforeAgent` 節點），所以 40 是 8 輪模型呼叫
  * （2026-11-28 用 `LoopingChatModel` 走 `runTier` 實測）。
  *
  * 這個上限是用只有 `echo` 與提醒器打底、每輪兩格的組裝量定的（40 是 13 輪）：正常的執行裡最多的一次是 `oss-20b` 在 `edit-after-read` 上多叫 8 次
  * （共 11 次工具呼叫 ≈ 24 個 super-step），而跑掉的那次是 25 次多叫（共 28 次 ≈ 58 個）——40 落在兩者中間。
- * **這兩個 super-step 數字是照每輪兩格算的**，沒有在出貨組裝上重跑；出貨組裝每輪四格、開頭六格，同樣是 11 次工具呼叫的執行
+ * **這兩個 super-step 數字是照每輪兩格算的**，沒有在出貨組裝上重跑；出貨組裝每輪四格、開頭五格，同樣是 11 次工具呼叫的執行
  * 需要的上限會比 40 高。
  */
 export const EVAL_RECURSION_LIMIT = 40;
@@ -90,10 +90,10 @@ export const EVAL_SUPERSTEPS_PER_ROUND = 4;
 
 /**
  * 出貨組裝在第一輪模型呼叫之前佔的 super-step：`beforeAgent` 那幾個節點與進入點。
- * 2026-11-27 對 serve 的出貨清單逐一實測得 6（上限 10 才有第一輪）；清單上多一顆 `beforeAgent` 的 plugin 這個數字就會變，
+ * 2026-12-07 對接著會話日誌（`log`）的出貨組裝逐一實測得 5（上限 9 才有第一輪）；清單上多一顆 `beforeAgent` 的 plugin 這個數字就會變，
  * `compare.test.ts` 的實測會紅。
  */
-export const EVAL_SUPERSTEPS_OVERHEAD = 6;
+export const EVAL_SUPERSTEPS_OVERHEAD = 5;
 
 /**
  * 一個迴圈上限約等於幾輪模型呼叫：`max(0, floor((recursionLimit - 開頭格數) / 每輪格數))`。

@@ -76,6 +76,7 @@ async function rootBurst(n: number, plugins: readonly PluginEntry[]) {
   const { meter, probeTool } = probe();
   const calls = burst(n);
   const { agent, dispose } = await createNexusAgent({
+    historySource: 'state',
     model: new ScriptedChatModel({
       turns: [{ content: '', toolCalls: calls }, { content: '好。' }],
     }),
@@ -130,6 +131,7 @@ describe('每步平行工具呼叫上限（#711）', { timeout: 30_000 }, () => 
   it('寫 1 時子代理也串行（一次性 task 子代理的屏障各一份）', async () => {
     const { meter, probeTool } = probe();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({
         turns: [
           {
@@ -165,6 +167,7 @@ describe('每步平行工具呼叫上限（#711）', { timeout: 30_000 }, () => 
   it('同一步兩顆 task 仍會重疊（#711 驗收：task 宣告可重疊，兩個子代理的工具呼叫在時間上交疊）', async () => {
     const { meter, probeTool } = probe();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({
         turns: [
           // root：一步吐兩顆 task。
@@ -203,6 +206,7 @@ describe('每步平行工具呼叫上限（#711）', { timeout: 30_000 }, () => 
   it('一次性 task 子代理吃到同一個值（隨執行脈絡繼承）', async () => {
     const { meter, probeTool } = probe();
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({
         turns: [
           {
@@ -256,6 +260,7 @@ describe('每步平行工具呼叫上限（#711）', { timeout: 30_000 }, () => 
         { content: '完' },
       ];
       const built = await createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({ turns }),
         checkpointer: new MemorySaver(),
         plugins: [crew, row(3)],
