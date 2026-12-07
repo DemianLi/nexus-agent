@@ -156,6 +156,7 @@ describe('提交時才查的宣告（#3614）', () => {
 
 describe('出貨的三顆插件（#3614）', () => {
   it('mcp：reconnect 與 approval 各一條宣告，仍是 partial，格過', () => {
+    expect(configFormProblems('mcp', mcpConfigSchema)).toEqual([]);
     const result = configToJsonSchema(mcpConfigSchema);
     expect(result.status).toBe('partial');
     expect(result.losses).toEqual([
@@ -166,10 +167,10 @@ describe('出貨的三顆插件（#3614）', () => {
       { path: ['reconnect'], description: '`initialDelayMs` 不大於 `maxDelayMs`' },
       { path: ['approval'], description: '`default` 是 `allow` 時不能寫 `exempt`' },
     ]);
-    expect(configFormProblems('mcp', mcpConfigSchema)).toEqual([]);
   });
 
   it('plan-mode：guidance 兩條宣告，仍是 partial，格過', () => {
+    expect(configFormProblems('plan-mode', planModeConfigSchema)).toEqual([]);
     const result = configToJsonSchema(planModeConfigSchema);
     expect(result.status).toBe('partial');
     expect(result.submitChecks).toEqual([
@@ -177,15 +178,14 @@ describe('出貨的三顆插件（#3614）', () => {
       { path: ['guidance'], description: '上限是 16384 個 UTF-8 位元組，不是字元數' },
     ]);
     expect(result.losses).toHaveLength(result.submitChecks.length);
-    expect(configFormProblems('plan-mode', planModeConfigSchema)).toEqual([]);
   });
 
   it('present：complete，maxFiles 是正整數', () => {
+    expect(configFormProblems('present', presentConfigSchema)).toEqual([]);
     const result = configToJsonSchema(presentConfigSchema);
     expect(result.status).toBe('complete');
     const properties = result.schema?.['properties'] as Record<string, Record<string, unknown>>;
     expect(properties['maxFiles']).toMatchObject({ type: 'integer', exclusiveMinimum: 0 });
-    expect(configFormProblems('present', presentConfigSchema)).toEqual([]);
   });
 
   it('突變：宣告過的節點多一條沒宣告的 refine，紅', () => {
