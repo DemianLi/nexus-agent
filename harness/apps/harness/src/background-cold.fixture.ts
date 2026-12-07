@@ -113,7 +113,6 @@ export interface Booted {
   readonly pump: ThreadPump;
   readonly detach: ReturnType<Awaited<ReturnType<typeof createNexusAgent>>['attachSession']>;
   readonly statuses: (readonly BackgroundSubagentStatus[])[];
-  /** host 經 `warn` 寫的伺服器日誌，照順序。 */
   readonly warnings: string[];
   readonly models: Record<'worker-a' | 'worker-b', ScriptedChatModel>;
   readonly shutdown: () => Promise<void>;

@@ -373,10 +373,7 @@ export interface BackgroundSubagentHostOptions {
    * 才接回來。**沒給**＝不認得重啟之前的子代理（cli 的 REPL、沒落盤的 server）。
    */
   readonly cold?: ColdChildStore;
-  /**
-   * 這次組裝的模型歷史來源，只用來寫冷接回時對話推不回的那一聲 `warn`。省略當 `log`。子代理只有 `log` 從自己的日誌推，
-   * 推不回時下一輪會失敗；`state` 與 `shadow`（影子比對只在 root）下子代理從空的對話開始。
-   */
+  /** 這次組裝的模型歷史來源，省略當 `log`。只決定冷接回而對話推不回時那一聲 `warn` 怎麼寫。 */
   readonly historySource?: HistorySource;
 }
 

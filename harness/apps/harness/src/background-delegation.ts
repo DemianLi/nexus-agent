@@ -214,18 +214,14 @@ const PARALLEL_SECTION: MiddleSection = {
  */
 export class BackgroundDelegation {
   readonly #options: BackgroundSubagentsOptions;
-  readonly #historySource: HistorySource | undefined;
+  readonly #historySource: HistorySource;
   #host: BackgroundSubagentHost | undefined;
   /** 當次請求裡那一份 `task` 頂替的基座實例。前景改派要用它。 */
   #baseTask: StructuredToolInterface | undefined;
   /** 描述沒變就重用同一個工具實例。 */
   #tool: { readonly description: string; readonly instance: StructuredToolInterface } | undefined;
 
-  /**
-   * @param options - 呼叫端給的那些。
-   * @param historySource - 這次組裝的模型歷史來源，原樣交給 host（`BackgroundSubagentHostOptions.historySource`）。
-   */
-  constructor(options: BackgroundSubagentsOptions = {}, historySource?: HistorySource) {
+  constructor(options: BackgroundSubagentsOptions, historySource: HistorySource) {
     this.#options = options;
     this.#historySource = historySource;
   }
@@ -260,7 +256,7 @@ export class BackgroundDelegation {
       ...(port.turnClock !== undefined && { turnClock: port.turnClock }),
       ...(this.#options.maxActive !== undefined && { maxActive: this.#options.maxActive }),
       ...(this.#options.cold !== undefined && { cold: this.#options.cold }),
-      ...(this.#historySource !== undefined && { historySource: this.#historySource }),
+      historySource: this.#historySource,
       ...(sandbox !== undefined && {
         enter: <T>(log: SessionLog, run: () => T): T => sandbox.delegateFromLog(log, run),
       }),
