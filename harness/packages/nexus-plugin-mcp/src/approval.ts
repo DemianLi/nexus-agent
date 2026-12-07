@@ -23,6 +23,7 @@
  * @module
  */
 
+import { declareSubmitChecks } from '@nexus/sdk/v2';
 import type { ToolGateRuleSet } from '@nexus/tools';
 import { z } from 'zod';
 
@@ -44,7 +45,8 @@ export const mcpApprovalSchema = z
           'default 是 allow 時不能寫 exempt：allow 已經整台都不問。要「只問這幾支」做不到，請改成 default: ask，再把不用問的列進 exempt',
       });
     }
-  });
+  })
+  .meta(declareSubmitChecks('`default` 是 `allow` 時不能寫 `exempt`'));
 
 /** 驗過的核准宣告。 */
 export type McpApproval = z.infer<typeof mcpApprovalSchema>;

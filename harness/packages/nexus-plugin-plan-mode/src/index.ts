@@ -169,6 +169,7 @@ import type {
   CommandRegistry,
   CommandResult,
 } from '@nexus/commands';
+import { declareSubmitChecks } from '@nexus/sdk/v2';
 import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
 import type {
   SessionEvent,
@@ -320,7 +321,13 @@ export const planModeConfigSchema = z.strictObject({
     })
     .refine((value) => Buffer.byteLength(value, 'utf8') <= MAX_GUIDANCE_BYTES, {
       message: `guidance 超過 ${MAX_GUIDANCE_BYTES} 個 UTF-8 位元組：這一段每次請求都整段送出、模型沒有別的路讀到，所以不截斷也不延後，請縮短`,
-    }),
+    })
+    .meta(
+      declareSubmitChecks(
+        '不能是空白',
+        `上限是 ${String(MAX_GUIDANCE_BYTES)} 個 UTF-8 位元組，不是字元數`,
+      ),
+    ),
   /**
    * **日誌上一顆 `plan/mode` 都沒有時**，這個組裝在不在計劃模式裡。省略即**否**。
    *

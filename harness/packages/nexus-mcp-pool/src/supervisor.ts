@@ -46,6 +46,7 @@
  * @module
  */
 
+import { declareSubmitChecks } from '@nexus/sdk/v2';
 import { z } from 'zod';
 
 /**
@@ -68,7 +69,8 @@ export const reconnectSchema = z
   .refine((policy) => policy.initialDelayMs <= policy.maxDelayMs, {
     message: 'initialDelayMs 不能大於 maxDelayMs',
     path: ['initialDelayMs'],
-  });
+  })
+  .meta(declareSubmitChecks('`initialDelayMs` 不大於 `maxDelayMs`'));
 
 /** 驗過的重連政策。 */
 export type ReconnectPolicy = z.infer<typeof reconnectSchema>;
