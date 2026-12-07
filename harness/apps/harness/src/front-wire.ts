@@ -50,15 +50,14 @@ import type { OpenMode } from './supervisor-protocol.js';
 import {
   internalThreadPath,
   json,
-  parsePath,
   type EmbedStreamGuard,
   type IdleSweepingWireHandler,
   type WireAuth,
   type WireHandlerOptions,
 } from './wire-handler.js';
 import type { EmbedPrincipal, WirePrincipal } from './wire-principal.js';
-
-type Route = NonNullable<ReturnType<typeof parsePath>>;
+import { parsePath } from './thread-route.js';
+import type { ThreadRoute as Route } from './thread-route.js';
 
 /** 用 `read-only` 打開的路由：監督行程給它較短的閒置時間（`--read-only-idle-ms`），名額滿時先逐出（設計 §7-3）。 */
 const READ_ONLY_KINDS: ReadonlySet<Route['kind']> = new Set([

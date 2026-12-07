@@ -281,7 +281,7 @@ const ROUTES: readonly {
     'thread.delete',
     'thread.restore',
     'subagent.send',
-    'feedback.rate',
+    'feedback.put',
   ].map((method) => ({
     name: `POST ${method}`,
     path: (id: string) => `/threads/${id}/commands/${method}`,
