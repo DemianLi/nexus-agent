@@ -15,6 +15,7 @@ import type { StoredSessionHeader } from '@nexus/core';
 import {
   changesDiffPath,
   changesSummaryPath,
+  decodeSseData,
   fileReferencesPath,
   historyPath,
   sessionReferencesPath,
@@ -34,7 +35,9 @@ import type { ThreadOwner } from './embed/thread-owner.js';
 import { loopbackRequest } from './fixtures.js';
 import { storedAccessOf } from './session-list.js';
 import type { StoredThreadAccess } from './session-list.js';
+import { ThreadFeed, type FeedSource } from './thread-feed.js';
 import { ThreadOrganization } from './thread-organization.js';
+import type { PumpActivity } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandlerOptions } from './wire-handler.js';
 import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
@@ -556,6 +559,110 @@ describe('全域下行只送自己的 thread 的框', () => {
     expect(forA.join('')).toContain('"threadId":"ta"');
     expect(forB.join('')).not.toContain('"ta"');
     expect(forAdmin.join('')).not.toContain('"ta"');
+  });
+});
+
+describe('per-thread 前台：落盤之前的 running: true 也送到擁有者的全域下行（#3822）', () => {
+  type LiveAccess = NonNullable<WireHandlerOptions['threadAccessElsewhere']>;
+
+  function front(access: LiveAccess | undefined) {
+    const feed = new ThreadFeed();
+    const listeners = new Set<(activity: PumpActivity) => void>();
+    const onDisk = { owner: undefined as ThreadOwner | undefined };
+    const reads: (() => void)[] = [];
+    let readCount = 0;
+    const handler = createWireHandler({
+      auth: { authenticate: (headers) => WHO[headers.get('x-who') ?? 'owner'] },
+      createAgent: async () => {
+        throw new Error('前台不建 thread');
+      },
+      storedAccess: async () => {
+        readCount += 1;
+        for (const wake of reads.splice(0)) wake();
+        return onDisk.owner === undefined ? undefined : { profile: 'full', owner: onDisk.owner };
+      },
+      threadFeed: feed,
+      ...(access !== undefined && { threadAccessElsewhere: access }),
+    });
+    const source: FeedSource = {
+      threadId: 'tnew',
+      pendings: [],
+      watch: (listener) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    };
+    feed.attach(source);
+    const tell = (running: boolean): void => {
+      for (const listener of listeners) listener({ type: 'status', running });
+    };
+    const diskRead = (n: number): Promise<void> =>
+      readCount >= n ? Promise.resolve() : new Promise((resolve) => reads.push(resolve));
+    return { handler, feed, tell, onDisk, diskRead };
+  }
+
+  async function statuses(
+    rigged: ReturnType<typeof front>,
+    who: string,
+    during: () => Promise<void>,
+  ): Promise<boolean[]> {
+    const response = await send(rigged.handler, who, THREAD_FEED_PATH);
+    const seen: boolean[] = [];
+    const reading = (async () => {
+      for await (const frame of decodeSseData(response.body!)) {
+        const parsed = frame as { type?: string; threadId?: string; running?: boolean };
+        if (parsed.type === 'status' && parsed.threadId === 'tnew') seen.push(parsed.running!);
+      }
+    })();
+    await during();
+    rigged.feed.close();
+    await reading;
+    await rigged.handler.close();
+    return seen;
+  }
+
+  const turn = (rigged: ReturnType<typeof front>) => async () => {
+    rigged.tell(true);
+    await rigged.diskRead(1);
+    rigged.onDisk.owner = OWNED_BY_A;
+    rigged.tell(false);
+  };
+
+  it('對話行程說是 A 的：A 收得到落盤之前的 running: true', async () => {
+    const rigged = front(async () => ({ profile: 'full', owner: OWNED_BY_A }));
+    expect(await statuses(rigged, 'a', turn(rigged))).toEqual([true, false]);
+  });
+
+  it('對話行程說是 A 的：B 收不到', async () => {
+    const rigged = front(async () => ({ profile: 'full', owner: OWNED_BY_A }));
+    expect(await statuses(rigged, 'b', turn(rigged))).toEqual([]);
+  });
+
+  it('對話行程答不出（沒有行程、它也不知道）：落盤之前的那一框不給', async () => {
+    const rigged = front(async () => undefined);
+    expect(await statuses(rigged, 'a', turn(rigged))).toEqual([false]);
+  });
+
+  it('問對話行程拋了：落盤之前的那一框不給', async () => {
+    const rigged = front(async () => {
+      throw new Error('連不上');
+    });
+    expect(await statuses(rigged, 'a', turn(rigged))).toEqual([false]);
+  });
+
+  it('磁碟上已經有的：不問對話行程', async () => {
+    const asked: string[] = [];
+    const rigged = front(async (threadId) => {
+      asked.push(threadId);
+      return undefined;
+    });
+    rigged.onDisk.owner = OWNED_BY_A;
+    const seen = await statuses(rigged, 'a', async () => {
+      rigged.tell(true);
+      rigged.tell(false);
+    });
+    expect(seen).toEqual([true, false]);
+    expect(asked).toEqual([]);
   });
 });
 
