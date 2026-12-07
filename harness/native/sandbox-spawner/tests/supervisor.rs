@@ -4987,3 +4987,172 @@ fn l1_a_descendant_that_calls_setsid_is_out_of_reach() {
     finish(h);
     assert!(survived, "自己開 session 的後代不在掃描範圍");
 }
+
+/// `done` 在 `within` 之內一直不成立。只拿來斷言「沒有發生」：一成立就回 `false`，機器慢不會誤報。
+fn stays_false(within: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline {
+        if done() {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    !done()
+}
+
+fn logged(socket: &Path, line: &str) -> bool {
+    log(socket).iter().any(|l| l == line)
+}
+
+#[test]
+fn model_requests_count_across_conversations_and_a_killed_holder_hands_its_slots_on() {
+    let mut h = harness_with(vec!["--model-requests", "2"]);
+    let a = h.up("a,acquire:1,acquire:2");
+    assert!(
+        wait_until(|| logged(&a, "granted 1") && logged(&a, "granted 2")),
+        "{:?}",
+        raw_log(&a)
+    );
+    assert!(raw_log(&a).contains(&"model-requests 2".to_string()));
+    assert!(
+        supervisor_stderr(&h).contains("模型請求並行上限：2（全機"),
+        "{}",
+        supervisor_stderr(&h)
+    );
+    let b = h.up("b,acquire:1");
+    assert!(
+        stays_false(Duration::from_millis(500), || logged(&b, "granted 1")),
+        "{:?}",
+        log(&b)
+    );
+    kill(logged_pid(&a, "pid") as u32, libc::SIGKILL);
+    assert_eq!(h.down_of("a,acquire:1,acquire:2"), DeathCause::Crash);
+    assert!(wait_until(|| logged(&b, "granted 1")), "{:?}", log(&b));
+    kill(h.pid(), libc::SIGTERM);
+    assert!(h.wait_exit().success());
+}
+
+#[test]
+fn a_model_request_queued_past_the_wait_times_out() {
+    let mut h = harness_with(vec![
+        "--model-requests",
+        "1",
+        "--model-request-wait-ms",
+        "200",
+    ]);
+    let a = h.up("a,acquire:1");
+    assert!(wait_until(|| logged(&a, "granted 1")));
+    let b = h.up("b,acquire:7");
+    assert!(
+        wait_until(|| logged(&b, "timed-out 7 1 1 1")),
+        "{:?}",
+        log(&b)
+    );
+    assert!(!logged(&b, "granted 7"));
+    kill(h.pid(), libc::SIGTERM);
+    assert!(h.wait_exit().success());
+}
+
+#[test]
+fn at_shutdown_a_queued_model_request_ends_without_a_slot() {
+    let mut h = harness_with(vec!["--model-requests", "1"]);
+    let a = h.up("a,acquire:1");
+    assert!(wait_until(|| logged(&a, "granted 1")));
+    let b = h.up("b,acquire:1");
+    assert!(stays_false(Duration::from_millis(300), || logged(
+        &b,
+        "granted 1"
+    )));
+    kill(h.pid(), libc::SIGTERM);
+    assert!(h.wait_exit().success());
+    assert!(logged(&b, "eof"), "{:?}", log(&b));
+    assert!(!logged(&b, "granted 1"), "{:?}", log(&b));
+}
+
+#[test]
+fn without_the_flag_the_hello_carries_no_limit_and_acquire_is_granted_at_once() {
+    let mut h = Harness::start(Options::default());
+    let a = h.up("a,acquire:1,acquire:2,acquire:3");
+    assert!(wait_until(|| logged(&a, "granted 3")), "{:?}", log(&a));
+    assert!(!raw_log(&a).iter().any(|l| l.starts_with("model-requests")));
+    assert!(
+        supervisor_stderr(&h).contains("模型請求並行上限：不限"),
+        "{}",
+        supervisor_stderr(&h)
+    );
+    kill(h.pid(), libc::SIGTERM);
+    assert!(h.wait_exit().success());
+}
+
+/// 只印量測、不斷言：每個模型請求取名額的管線來回（`acquire` 到 `granted`）與監督行程多吃的 CPU。
+/// `cargo test --test supervisor model_request_round_trip -- --ignored --nocapture`。
+#[test]
+#[ignore = "量測，只印數字"]
+fn model_request_round_trip_and_supervisor_cpu() {
+    const ROUNDS: u32 = 20_000;
+    for extra in [vec![], vec!["--model-requests", "8"]] {
+        let gated = !extra.is_empty();
+        let mut h = harness_with(extra);
+        let thread = format!("r,roundtrip:{ROUNDS}");
+        let before = cpu_ticks(h.pid());
+        let started = Instant::now();
+        let socket = h.up(&thread);
+        let mut line = None;
+        assert!(wait_until(|| {
+            line = log(&socket)
+                .into_iter()
+                .find(|l| l.starts_with("roundtrip "));
+            line.is_some()
+        }));
+        let elapsed = started.elapsed();
+        let ticks = cpu_ticks(h.pid()) - before;
+        // SAFETY：只讀常數。
+        let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
+        println!(
+            "gate={gated} {} ；牆鐘 {:?}；監督行程 CPU {:.0} ms（每千次 {:.2} ms）",
+            line.unwrap(),
+            elapsed,
+            ticks as f64 / hz * 1000.0,
+            ticks as f64 / hz * 1000.0 / f64::from(ROUNDS) * 1000.0
+        );
+        kill(h.pid(), libc::SIGTERM);
+        assert!(h.wait_exit().success());
+    }
+}
+
+/// 組合行程的 `hello` 也帶模型請求上限（拿假對話行程當組合行程：不宣告 loop、不連橋，只記收到的 `hello`）。葉子的紀錄是 `.l.sock.log`，不算。
+#[test]
+fn the_composition_hello_carries_the_model_request_limit_too() {
+    let mut h = Harness::start(Options {
+        composition: Some(example("fake_conversation")),
+        extra: vec![
+            "--model-requests",
+            "3",
+            "--composition-arg",
+            "--no-loop",
+            "--composition-arg",
+            "--no-register",
+        ],
+        ..Options::default()
+    });
+    h.ensure("a");
+    let run = h.dir.join("run");
+    let heard = || {
+        std::fs::read_dir(&run)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                let name = path.to_string_lossy();
+                name.ends_with(".sock.log") && !name.ends_with(".l.sock.log")
+            })
+            .any(|path| {
+                std::fs::read_to_string(path)
+                    .unwrap_or_default()
+                    .lines()
+                    .any(|line| line == "model-requests 3")
+            })
+    };
+    assert!(wait_until(heard));
+}

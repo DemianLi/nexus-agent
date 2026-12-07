@@ -104,6 +104,7 @@ fn world(tag: &str) -> World {
     rig.command(&ConversationCommand::Hello {
         version: PROTOCOL_VERSION,
         token: TOKEN.to_vec(),
+        model_requests: 0,
     });
     match rig.next() {
         ConversationReport::Hello { .. } => {}
@@ -511,6 +512,7 @@ fn without_host_socket_the_four_mcp_methods_do_not_exist() {
     rig.command(&ConversationCommand::Hello {
         version: PROTOCOL_VERSION,
         token: TOKEN.to_vec(),
+        model_requests: 0,
     });
     match rig.next() {
         ConversationReport::Hello { .. } => {}

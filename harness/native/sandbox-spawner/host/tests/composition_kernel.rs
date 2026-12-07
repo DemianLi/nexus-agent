@@ -32,6 +32,7 @@ impl Rig {
         rig.command(&ConversationCommand::Hello {
             version: PROTOCOL_VERSION,
             token: b"token".to_vec(),
+            model_requests: 0,
         });
         assert!(matches!(rig.next(), ConversationReport::Hello { .. }));
         rig.command(&ConversationCommand::Leaf { pid: me() });

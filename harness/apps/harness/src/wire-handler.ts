@@ -74,14 +74,11 @@ import {
   pageThreadList,
   parseThreadListQuery,
   canonicalClientTimeZone,
-  changesDiffPath,
-  changesSummaryPath,
   DELIVERABLE_READ_METHOD,
   encodeBinaryResult,
   encodeSseData,
   encodeSseFrame,
   errorResponse,
-  fileReferencesPath,
   isGoalMethod,
   isModelMethod,
   isPermissionMethod,
@@ -89,7 +86,6 @@ import {
   isSubagentListMethod,
   isSubagentMention,
   MODEL_DOES_NOT_SUPPORT_IMAGES,
-  uploadPath,
   ATTACHMENT_NOT_FOUND,
   UPLOAD_NAME_PARAM,
   isDeliverableMethod,
@@ -107,7 +103,6 @@ import {
   SUBAGENT_CLOSED,
   SUBAGENT_NOT_FOUND,
   TRAJECTORY_PROJECTION,
-  trajectoryTurnPath,
   TURN_NOT_FOUND,
   SUBAGENT_SEND_METHOD,
   THREAD_AT_CAPACITY,
@@ -125,7 +120,6 @@ import {
   isSlashMethod,
   isWireChannel,
   SessionReferenceError,
-  sessionReferencesPath,
   successResponse,
   RPC_PARAMS_NOT_IMPLEMENTED,
   unknownParamKeys,
@@ -163,6 +157,8 @@ import {
 import { errorMessage } from './error-message.js';
 import { childForkSeed } from './thread-fork.js';
 import { OWNER_PRINCIPAL, principalMayReach } from './wire-principal.js';
+import { parsePath } from './thread-route.js';
+import { roleMayReach } from './route-roles.js';
 import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import type { GoalId } from '@nexus/goal';
 import type { CommandExecutor } from '@nexus/commands/executor';
@@ -518,6 +514,7 @@ export interface WireHandlerOptions {
   /**
    * 落盤的 thread 是照哪一份設定檔開的、擁有者是誰，只冷讀 header、不建 agent。磁碟上沒有它回 `undefined`；
    * header 讀不了照拋。嵌入連線碰一條還沒載進記憶體的 thread 時先問這一支，不為一條會被拒的 thread 組 agent。
+   * 子代理的會話回它的父會話的（`session-list.ts` 的 `storedAccessOf`）。
    * **缺席就是沒有落盤**：只看記憶體裡的。
    */
   storedAccess?(
@@ -752,14 +749,12 @@ export interface WireHandlerOptions {
      * 沒有行程就什麼都不做（沒有寫入方）。缺席＝不是 per-thread 的前台。
      */
     release?(threadId: string): Promise<void>;
-    /**
-     * 帳號的全域下行判不出一條 thread 是誰的（記憶體裡沒有、磁碟上也還沒有）時問這一支：那一條的對話行程記憶體裡的設定檔與擁有者。
-     * 沒有行程、它也不知道回 `undefined`；讀不了照拋。
-     */
-    access?(
-      threadId: string,
-    ): Promise<{ readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined>;
   };
+  /**
+   * 磁碟上還沒有 header 的 thread（剛建、還沒落盤）在對話行程裡的設定檔與擁有者，帳號閘在 {@link storedAccess} 回 `undefined` 之後問它。
+   * 沒有行程、行程裡也沒有它回 `undefined`；讀不了照拋。缺席＝不是 per-thread 的前台。對話行程那一側答的是 {@link internalThreadPath} 的 `access`。
+   */
+  readonly threadAccessElsewhere?: (threadId: string) => Promise<StoredThreadAccess | undefined>;
   /**
    * 全域下行用這一條，不自己建（per-thread 的前台：每件都由 `front-feed.ts`
    * 從對話行程接進來）。帶了它，{@link downlinkMaxBytes} 就不管全域下行，上限照這一條建時給的。handler 收尾時照樣關它。
@@ -1061,18 +1056,18 @@ function historyQueryOf(search: URLSearchParams): ThreadHistoryQuery | Response 
 }
 
 /**
- * 對話行程給前台的內部路由：`activity` 用 GET 問還有什麼在跑，`stop` 用 POST 請它停，
+ * 對話行程給前台的內部路由：`activity` 用 GET 問還有什麼在跑，`access` 用 GET 問設定檔與擁有者，`stop` 用 POST 請它停，
  * `plugins` 用 GET 問這條 thread 綁著哪幾列（{@link WireHandlerOptions.liveBindings}），
  * `turn-failures` 用 GET 接這個行程的回合失敗（{@link WireHandlerOptions.turnFailures}），
  * `plugin-failures` 用 GET 接這個行程發現的掛不上的列、用 POST 回條（{@link WireHandlerOptions.pluginFailures}），
  * `fork-seed` 用 POST 交出分叉子 thread 的 seed，`fork-adopt` 用 POST 照 seed 建子 thread（`forkSeedRoute`／`forkAdoptRoute`），
- * `flush` 用 POST 請它把還沒落盤的事件寫出去（見 `flushRoute`），`access` 用 GET 問這條 thread 的設定檔與擁有者
- * （{@link WireHandlerOptions.threadActivityElsewhere} 的 `access`）。
+ * `flush` 用 POST 請它把還沒落盤的事件寫出去（見 `flushRoute`）。
  */
 export function internalThreadPath(
   threadId: string,
   action:
     | 'activity'
+    | 'access'
     | 'stop'
     | 'plugins'
     | 'turn-failures'
@@ -1080,74 +1075,9 @@ export function internalThreadPath(
     | 'fork-seed'
     | 'fork-adopt'
     | 'flush'
-    | 'release'
-    | 'access',
+    | 'release',
 ): string {
   return `/internal/threads/${encodeURIComponent(threadId)}/${action}`;
-}
-
-/**
- * `/threads/:id/stream`、`/threads/:id/uploads`、`/threads/:id/attachments/:attachmentId`、`/threads/:id/history`、`/threads/:id/subagents/:runId/history`、`/threads/:id/file-references`、`/threads/:id/session-references`、
- * `/threads/:id/changes/{summary,diff}` 或
- * `/threads/:id/commands/:method`，都不是就 undefined。
- */
-export function parsePath(
-  pathname: string,
-):
-  | { readonly kind: 'stream'; readonly threadId: string }
-  | { readonly kind: 'history'; readonly threadId: string }
-  | { readonly kind: 'subagent-history'; readonly threadId: string; readonly runId: string }
-  | { readonly kind: 'trajectory-turn'; readonly threadId: string }
-  | { readonly kind: 'file-references'; readonly threadId: string }
-  | { readonly kind: 'session-references'; readonly threadId: string }
-  | { readonly kind: 'upload'; readonly threadId: string }
-  | { readonly kind: 'attachment'; readonly threadId: string; readonly attachmentId: string }
-  | { readonly kind: 'changes-summary'; readonly threadId: string }
-  | { readonly kind: 'changes-diff'; readonly threadId: string }
-  | { readonly kind: 'command'; readonly threadId: string; readonly method: string }
-  | undefined {
-  const segments = pathname.split('/').filter((segment) => segment !== '');
-  if (segments[0] !== 'threads' || segments[1] === undefined) {
-    return undefined;
-  }
-  const threadId = decodeURIComponent(segments[1]);
-  if (segments.length === 3 && segments[2] === 'stream') {
-    return { kind: 'stream', threadId };
-  }
-  if (segments.length === 3 && segments[2] === 'history') {
-    return { kind: 'history', threadId };
-  }
-  if (
-    segments.length === 5 &&
-    segments[2] === 'subagents' &&
-    segments[3] !== undefined &&
-    segments[4] === 'history'
-  ) {
-    return { kind: 'subagent-history', threadId, runId: decodeURIComponent(segments[3]) };
-  }
-  if (segments.length === 4 && pathname === trajectoryTurnPath(threadId)) {
-    return { kind: 'trajectory-turn', threadId };
-  }
-  if (segments.length === 3 && pathname === fileReferencesPath(threadId)) {
-    return { kind: 'file-references', threadId };
-  }
-  if (segments.length === 3 && pathname === sessionReferencesPath(threadId)) {
-    return { kind: 'session-references', threadId };
-  }
-  if (segments.length === 3 && pathname === uploadPath(threadId)) {
-    return { kind: 'upload', threadId };
-  }
-  if (segments.length === 4 && segments[2] === 'attachments' && segments[3] !== undefined) {
-    return { kind: 'attachment', threadId, attachmentId: decodeURIComponent(segments[3]) };
-  }
-  if (segments.length === 4 && segments[2] === 'changes') {
-    if (pathname === changesSummaryPath(threadId)) return { kind: 'changes-summary', threadId };
-    if (pathname === changesDiffPath(threadId)) return { kind: 'changes-diff', threadId };
-  }
-  if (segments.length === 4 && segments[2] === 'commands' && segments[3] !== undefined) {
-    return { kind: 'command', threadId, method: segments[3] };
-  }
-  return undefined;
 }
 
 /**
@@ -3086,7 +3016,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
 
   /**
    * 帳號的全域下行：只留自己的 thread 的框（狀態、等人回答、接上、刪除），封存與釘選的整份集合也過成自己的。
-   * `input-requested` 帶著那一題的全文，一定要擋。擁有者不會變，看得到的記下來不再問。
+   * `input-requested` 帶著那一題的全文，一定要擋。看不出是誰的（磁碟上還沒有、讀不了）一律不給；擁有者不會變，看得到的記下來不再問。
    */
   async function* ownFeedFrames(
     source: AsyncGenerator<ThreadFeedFrame, void, undefined>,
@@ -3098,9 +3028,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (mineById.has(threadId)) return true;
       let access: Awaited<ReturnType<typeof accessOfThread>>;
       try {
-        access =
-          (await accessOfThread(threadId)) ??
-          (await options.threadActivityElsewhere?.access?.(threadId));
+        access = await accessOfThread(threadId);
       } catch {
         return false;
       }
@@ -5240,7 +5168,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       : handleCommand(route.threadId, route.method, body, request.signal, profile, principal);
   }
 
-  /** 這條 thread 的設定檔與擁有者：記憶體裡的看它自己，不在記憶體裡的冷讀 header（不建 agent）；磁碟上也沒有回 `undefined`。 */
   async function accessOfThread(
     threadId: string,
   ): Promise<{ readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined> {
@@ -5249,7 +5176,25 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const state = await loaded.catch(() => undefined);
       if (state !== undefined) return state;
     }
-    return options.storedAccess?.(threadId);
+    return (await options.storedAccess?.(threadId)) ?? options.threadAccessElsewhere?.(threadId);
+  }
+
+  async function accessRoute(threadId: string): Promise<Response> {
+    try {
+      const access = await accessOfThread(threadId);
+      return json({
+        access:
+          access === undefined
+            ? null
+            : {
+                profile: access.profile,
+                ...(access.owner !== undefined && { owner: access.owner }),
+              },
+      });
+    } catch (error: unknown) {
+      options.warn?.(`thread "${threadId}" 的擁有者讀不了：${errorChain(error)}`);
+      return new Response('access failed', { status: 500 });
+    }
   }
 
   /** 這條已刪除的 thread 是誰刪的；不在已刪除存放區回 `undefined`。 */
@@ -5450,7 +5395,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   ): Response | Promise<Response> | undefined {
     if (options.boundThread === undefined || principal.kind !== 'owner') return undefined;
     const match =
-      /^\/internal\/threads\/([^/]+)\/(activity|stop|plugins|turn-failures|plugin-failures|fork-seed|fork-adopt|flush|release|access)$/u.exec(
+      /^\/internal\/threads\/([^/]+)\/(activity|access|stop|plugins|turn-failures|plugin-failures|fork-seed|fork-adopt|flush|release)$/u.exec(
         pathname,
       );
     if (match === null) return undefined;
@@ -5459,18 +5404,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (match[2] === 'activity' && request.method === 'GET') {
       return json({ activity: activityOf(threadId) });
     }
-    if (match[2] === 'access' && request.method === 'GET') {
-      return accessOfThread(threadId).then(
-        (access) =>
-          json({
-            access:
-              access === undefined
-                ? null
-                : { profile: access.profile, ...(access.owner && { owner: access.owner }) },
-          }),
-        () => new Response('access unreadable', { status: 500 }),
-      );
-    }
+    if (match[2] === 'access' && request.method === 'GET') return accessRoute(threadId);
     if (match[2] === 'plugins' && request.method === 'GET') {
       return json({ bindings: options.liveBindings?.(threadId) ?? [] });
     }
@@ -5547,6 +5481,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (principal === undefined || !principalMayReach(principal, pathname)) {
       return new Response('unauthorized', {
         status: 401,
+        headers: { 'cache-control': 'no-store' },
+      });
+    }
+    // 登入是有效的、只是這個角色不能打：回 403 不回 401，web 把 401 當成登入失效、導回登入頁。
+    if (principal.kind === 'account' && !roleMayReach(principal.role, pathname)) {
+      return new Response('forbidden', {
+        status: 403,
         headers: { 'cache-control': 'no-store' },
       });
     }

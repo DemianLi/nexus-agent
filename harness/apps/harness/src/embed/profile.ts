@@ -32,7 +32,7 @@ export function withoutEmbedPrefix(pathname: string): string | undefined {
     : undefined;
 }
 
-/** 嵌入版打得到的 thread 路由（`wire-handler.ts` 的 `parsePath` 的 `kind`）。列表、搜尋、全域下行都沒有。 */
+/** 嵌入版打得到的 thread 路由（`thread-route.ts` 的 `parsePath` 的 `kind`）。列表、搜尋、全域下行都沒有。 */
 export const EMBED_ROUTE_KINDS: ReadonlySet<string> = new Set([
   'stream',
   'history',

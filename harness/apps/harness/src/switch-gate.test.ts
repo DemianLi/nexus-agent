@@ -53,6 +53,7 @@ const EXPECTED_V2 = [
   '@nexus/plugin-skills',
   '@nexus/plugin-submit-record',
   '@nexus/plugin-summarization',
+  '@nexus/plugin-system-prompt',
   '@nexus/plugin-telemetry-otel',
   '@nexus/plugin-time-context',
   '@nexus/plugin-todo',
@@ -61,16 +62,11 @@ const EXPECTED_V2 = [
   '@nexus/plugin-trajectory',
   '@nexus/plugin-workspace-changes',
 ];
-const EXPECTED_MIGRATED = ['@nexus/plugin-system-prompt'];
+const EXPECTED_MIGRATED: string[] = [];
 
 const EXPECTED_ROWS = 60;
 
-const PENDING = [
-  'plugin:@nexus/plugin-system-prompt [contract]',
-  'row:system-prompt [contract]',
-  'row:live-model [row-form]',
-  'row:cli-script [row-form]',
-];
+const PENDING = ['row:live-model [row-form]', 'row:cli-script [row-form]'];
 
 let real: SwitchGateInput;
 let realViolations: SwitchGateViolation[];
@@ -94,7 +90,7 @@ describe('對著真的 repo', () => {
     expect(failed).toEqual([]);
   });
 
-  it('遷出的集合正好是 system-prompt；新契約的是 EXPECTED_V2 那幾顆', () => {
+  it('沒有遷出的；新契約的是 EXPECTED_V2 那幾顆', () => {
     const { packages, loaded } = real;
     expect(migratedPackages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_MIGRATED);
     expect(v2Packages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_V2);
@@ -113,7 +109,7 @@ describe('對著真的 repo', () => {
       ...real.rows
         .filter((row) => row.specifier.startsWith('@nexus/plugin-'))
         .map((row) => row.specifier),
-    ].filter((specifier) => specifier !== '@nexus/plugin-system-prompt');
+    ];
     const covered = conformanceCoverage(ROOT);
     expect(wanted.filter((specifier) => !covered.has(specifier))).toEqual([]);
   });

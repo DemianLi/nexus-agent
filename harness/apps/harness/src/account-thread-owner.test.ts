@@ -10,9 +10,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { SESSION_LOG_FORMAT_VERSION } from '@nexus/core';
+import type { StoredSessionHeader } from '@nexus/core';
 import {
   changesDiffPath,
   changesSummaryPath,
+  decodeSseData,
   fileReferencesPath,
   historyPath,
   sessionReferencesPath,
@@ -20,7 +23,6 @@ import {
   THREAD_FEED_PATH,
   THREAD_NOT_OWNED,
   THREAD_SEARCH_PATH,
-  decodeSseData,
   trajectoryTurnPath,
   uploadPath,
 } from '@nexus/wire';
@@ -31,12 +33,12 @@ import type { ThreadProfile } from './embed/profile.js';
 import { mayAccountOpenThread, referenceVisibleTo } from './embed/thread-owner.js';
 import type { ThreadOwner } from './embed/thread-owner.js';
 import { loopbackRequest } from './fixtures.js';
+import { storedAccessOf } from './session-list.js';
 import type { StoredThreadAccess } from './session-list.js';
-import { ThreadOrganization } from './thread-organization.js';
-import { threadActivityOverSocket } from './front-wire.js';
 import { ThreadFeed, type FeedSource } from './thread-feed.js';
+import { ThreadOrganization } from './thread-organization.js';
 import type { PumpActivity } from './thread-pump.js';
-import { createWireHandler, internalThreadPath } from './wire-handler.js';
+import { createWireHandler } from './wire-handler.js';
 import type { WireHandlerOptions } from './wire-handler.js';
 import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
@@ -79,12 +81,39 @@ let disk: Map<string, StoredThreadAccess>;
 let built: string[];
 let deleted: { threadId: string; deletedBy: WirePrincipal }[];
 let unreadable: Set<string>;
+let subagents: Map<string, StoredSessionHeader>;
+
+function headerOf(threadId: string): StoredSessionHeader | undefined {
+  const access = disk.get(threadId);
+  if (access === undefined) return subagents.get(threadId);
+  const { owner } = access;
+  return {
+    version: SESSION_LOG_FORMAT_VERSION,
+    id: threadId,
+    createdAt: 1,
+    ...(access.profile === 'embed' && { profile: 'embed' as const }),
+    ...(owner !== undefined && { owner: { userId: owner.userId } }),
+    ...(owner !== undefined &&
+      owner.kind === undefined && {
+        embedOrigin: { embedder: owner.embedder, loginSessionSha256: owner.loginSessionSha256 },
+      }),
+  };
+}
+
+const subagentOf = (parent: string): StoredSessionHeader => ({
+  version: SESSION_LOG_FORMAT_VERSION,
+  id: `${parent}/bg-1`,
+  createdAt: 1,
+  parentSession: parent,
+  origin: 'subagent',
+});
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'nexus-account-owner-'));
   built = [];
   deleted = [];
   unreadable = new Set();
+  subagents = new Map();
   disk = new Map<string, StoredThreadAccess>([
     ['ta', { profile: 'full', owner: OWNED_BY_A }],
     ['tb', { profile: 'full', owner: OWNED_BY_B }],
@@ -118,10 +147,11 @@ async function rig(extra: Partial<WireHandlerOptions> = {}): Promise<{
       if (onDisk === undefined) disk.set(threadId, { profile: kept, ...(owner && { owner }) });
       return scriptedThreadAgent({ profile: kept, owner, replies: 3 });
     },
-    storedAccess: async (threadId) => {
-      if (unreadable.has(threadId)) throw new Error(`header 壞了：${threadId}`);
-      return disk.get(threadId);
-    },
+    storedAccess: (threadId) =>
+      storedAccessOf(threadId, async (id) => {
+        if (unreadable.has(id)) throw new Error(`header 壞了：${id}`);
+        return headerOf(id);
+      }),
     storedThreadKnown: async (threadId) => disk.has(threadId),
     threadOrganization: org,
     listThreads: async () => ({
@@ -252,7 +282,7 @@ const ROUTES: readonly {
     'thread.delete',
     'thread.restore',
     'subagent.send',
-    'feedback.rate',
+    'feedback.put',
   ].map((method) => ({
     name: `POST ${method}`,
     path: (id: string) => `/threads/${id}/commands/${method}`,
@@ -532,10 +562,8 @@ describe('全域下行只送自己的 thread 的框', () => {
   });
 });
 
-describe('per-thread 前台：記憶體與磁碟上都還沒有的新 thread，問它的對話行程（#3822）', () => {
-  type LiveAccess = NonNullable<
-    NonNullable<WireHandlerOptions['threadActivityElsewhere']>['access']
-  >;
+describe('per-thread 前台：落盤之前的 running: true 也送到擁有者的全域下行（#3822）', () => {
+  type LiveAccess = NonNullable<WireHandlerOptions['threadAccessElsewhere']>;
 
   function front(access: LiveAccess | undefined) {
     const feed = new ThreadFeed();
@@ -554,11 +582,7 @@ describe('per-thread 前台：記憶體與磁碟上都還沒有的新 thread，�
         return onDisk.owner === undefined ? undefined : { profile: 'full', owner: onDisk.owner };
       },
       threadFeed: feed,
-      threadActivityElsewhere: {
-        activity: async () => [],
-        stop: async () => undefined,
-        ...(access !== undefined && { access }),
-      },
+      ...(access !== undefined && { threadAccessElsewhere: access }),
     });
     const source: FeedSource = {
       threadId: 'tnew',
@@ -642,119 +666,82 @@ describe('per-thread 前台：記憶體與磁碟上都還沒有的新 thread，�
   });
 });
 
-describe('對話行程的 access 路由：只答綁著的那一條、只給主機擁有者', () => {
-  const ask = (handler: ReturnType<typeof createWireHandler>, who: string, threadId: string) =>
-    send(handler, who, internalThreadPath(threadId, 'access'), { method: 'GET' });
+describe('子代理的會話照父會話的擁有者擋（#3790）', () => {
+  const SUB = 'ta/bg-1';
+  const at = (threadId: string, method: string) =>
+    `/threads/${encodeURIComponent(threadId)}/commands/${method}`;
 
-  it('還沒落盤的新 thread：答記憶體裡的擁有者', async () => {
-    const { handler } = await rig({ boundThread: () => 'tnew' });
-    expect((await send(handler, 'a', historyPath('tnew'))).status).toBe(200);
-    disk.delete('tnew');
-    const response = await ask(handler, 'owner', 'tnew');
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ access: { profile: 'full', owner: OWNED_BY_A } });
-    await handler.close();
-  });
-
-  it('沒有擁有者的：只回設定檔', async () => {
-    const { handler } = await rig({ boundThread: () => 'legacy' });
-    expect(await (await ask(handler, 'owner', 'legacy')).json()).toEqual({
-      access: { profile: 'full' },
+  for (const method of ['thread.delete', 'thread.archive', 'thread.pin']) {
+    it(`${method}：開發者管理員、別的帳號、買方管理員都被拒，沒刪、沒動整理檔；父會話的帳號過得了閘`, async () => {
+      subagents.set(SUB, subagentOf('ta'));
+      const { handler, org } = await rig();
+      for (const who of ['admin', 'b', 'buyer']) {
+        expect(await refused(await send(handler, who, at(SUB, method), command(method)))).toBe(
+          true,
+        );
+      }
+      expect(deleted).toEqual([]);
+      expect(org.pinnedThreadIds).not.toContain(SUB);
+      expect(org.archivedThreadIds).not.toContain(SUB);
+      expect(built).toEqual([]);
+      expect(await refused(await send(handler, 'a', at(SUB, method), command(method)))).toBe(false);
     });
-    await handler.close();
-  });
+  }
 
-  it('哪裡都沒有：回 null', async () => {
-    const { handler } = await rig({ boundThread: () => 'tnone' });
-    expect(await (await ask(handler, 'owner', 'tnone')).json()).toEqual({ access: null });
-    await handler.close();
-  });
-
-  it('header 讀不了：500', async () => {
-    unreadable.add('tbad');
-    const { handler } = await rig({ boundThread: () => 'tbad' });
-    expect((await ask(handler, 'owner', 'tbad')).status).toBe(500);
-    await handler.close();
-  });
-
-  it('不是綁著的那一條：404', async () => {
-    const { handler } = await rig({ boundThread: () => 'tb' });
-    expect((await ask(handler, 'owner', 'ta')).status).toBe(404);
-    await handler.close();
-  });
-
-  it('POST：不答', async () => {
-    const { handler } = await rig({ boundThread: () => 'ta' });
-    const response = await send(handler, 'owner', internalThreadPath('ta', 'access'), {
-      method: 'POST',
-    });
-    expect(response.status).not.toBe(200);
-    await handler.close();
-  });
-
-  it('帳號問：不答', async () => {
-    const { handler } = await rig({ boundThread: () => 'ta' });
-    const response = await ask(handler, 'a', 'ta');
-    expect(await response.text()).not.toContain('"access"');
-    await handler.close();
+  it('父會話讀不到：當沒有擁有者的舊 thread，只有開發者管理員過得了閘', async () => {
+    subagents.set('gone/bg-1', subagentOf('gone'));
+    const { handler } = await rig();
+    const archive = (who: string) =>
+      send(handler, who, at('gone/bg-1', 'thread.archive'), command('thread.archive'));
+    expect(await refused(await archive('a'))).toBe(true);
+    expect(await refused(await archive('admin'))).toBe(false);
   });
 });
 
-describe('前台的 socket 轉送：access 問那條 thread 的對話行程', () => {
-  function port(reply: unknown, sockets: Record<string, string | undefined> = { tnew: '/s' }) {
-    const asked: string[] = [];
-    const access = threadActivityOverSocket(
-      { socketOf: (threadId: string) => sockets[threadId] } as never,
-      {
-        forward: async (request: Request) => {
-          asked.push(`${request.method} ${new URL(request.url).pathname}`);
-          return reply instanceof Response ? reply : Response.json(reply);
-        },
-      } as never,
-    ).access!;
-    return { access, asked };
+describe('run.cancel 讀不了子代理 header 的分支（#3790）', () => {
+  async function cancelWithBrokenHeader(who: string, path: string) {
+    const warnings: string[] = [];
+    const { handler } = await rig({
+      isSubagentSession: async () => {
+        throw new Error('header 壞了');
+      },
+      warn: (message) => warnings.push(message),
+    });
+    const response = await send(handler, who, path, command('run.cancel'));
+    return { body: (await response.json()) as unknown, warnings };
   }
 
-  it('GET 那條的 access 路徑，照回的解', async () => {
-    const { access, asked } = port({ access: { profile: 'full', owner: OWNED_BY_A } });
-    expect(await access('tnew')).toEqual({ profile: 'full', owner: OWNED_BY_A });
-    expect(asked).toEqual([`GET ${internalThreadPath('tnew', 'access')}`]);
-  });
-
-  it('嵌入身分的擁有者、沒有擁有者的、null', async () => {
-    expect(await port({ access: { profile: 'embed', owner: EMBED_OWNER } }).access('tnew')).toEqual(
-      { profile: 'embed', owner: EMBED_OWNER },
+  it('主機擁有者：當不是子代理，記一行 warn，照常回受理，不建 agent', async () => {
+    const { body, warnings } = await cancelWithBrokenHeader(
+      'owner',
+      '/threads/legacy/commands/run.cancel',
     );
-    expect(await port({ access: { profile: 'full' } }).access('tnew')).toEqual({
-      profile: 'full',
-    });
-    expect(await port({ access: null }).access('tnew')).toBeUndefined();
-  });
-
-  it('沒有行程：不送、回 undefined', async () => {
-    const { access, asked } = port({ access: null }, {});
-    expect(await access('tnew')).toBeUndefined();
-    expect(asked).toEqual([]);
-  });
-
-  it('非 2xx：拋', async () => {
-    await expect(port(new Response('nope', { status: 500 })).access('tnew')).rejects.toThrow(
-      '回 500（access）',
+    expect(body).toMatchObject({ type: 'success', result: { accepted: true } });
+    expect(warnings).toContainEqual(
+      expect.stringContaining('run.cancel 查不了 "legacy" 是不是子代理會話（header 壞了）'),
     );
+    expect(built).toEqual([]);
   });
 
-  it.each([
-    ['body 是 null', null],
-    ['沒有 access 這一格', {}],
-    ['access 不是物件', { access: 'a' }],
-    ['設定檔認不得', { access: { profile: 'other' } }],
-    ['擁有者不是物件', { access: { profile: 'full', owner: 'acc-a' } }],
-    ['擁有者是 null', { access: { profile: 'full', owner: null } }],
-    ['擁有者沒有 userId', { access: { profile: 'full', owner: { kind: 'account' } } }],
-    ['帳號以外的 kind', { access: { profile: 'full', owner: { kind: 'x', userId: 'u' } } }],
-    ['嵌入擁有者缺欄位', { access: { profile: 'full', owner: { userId: 'u', embedder: 'crm' } } }],
-  ])('%s：拋認不得', async (_name, reply) => {
-    await expect(port(reply).access('tnew')).rejects.toThrow('的對話行程回的 access 認不得');
+  it('嵌入身分對自己的 thread：同樣記 warn、照常回受理', async () => {
+    const { body, warnings } = await cancelWithBrokenHeader(
+      'embed',
+      '/embed/threads/emb/commands/run.cancel',
+    );
+    expect(body).toMatchObject({ type: 'success', result: { accepted: true } });
+    expect(warnings).toContainEqual(expect.stringContaining('run.cancel 查不了 "emb"'));
+  });
+});
+
+describe('對話行程答前台的 access（#3790）', () => {
+  it('記憶體裡的 thread 回設定檔與擁有者，header 還沒落盤也一樣；還沒建的回 null', async () => {
+    const { handler } = await rig({ boundThread: () => 'fresh' });
+    const access = async () =>
+      (await send(handler, 'owner', '/internal/threads/fresh/access')).json();
+    expect(await access()).toEqual({ access: null });
+    expect(await refused(await send(handler, 'a', historyPath('fresh')))).toBe(false);
+    disk.delete('fresh');
+    expect(await access()).toEqual({ access: { profile: 'full', owner: OWNED_BY_A } });
   });
 });
 

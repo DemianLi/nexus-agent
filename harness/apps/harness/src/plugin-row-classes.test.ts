@@ -43,11 +43,13 @@ describe('列的分類表', () => {
     for (const match of source.matchAll(/startup(?:Setting|EntryMounted)\(plugins, (\w+)\)/gu)) {
       if (match[1] !== undefined) read.add(match[1]);
     }
-    // `process-model` 在任何組裝之前由啟動器讀（`process-launcher.ts` 的 `processModelSetting`），不經 serve-run.ts。
+    // `process-model` 在任何組裝之前由啟動器讀（`process-launcher.ts` 的 `processModelSetting`）；per-thread 的前台另在
+    // serve-run.ts 讀它的 `composition`。兩處都算同一顆，用 serve-run.ts 裡的識別字放進同一個集合。
     const launcher = readFileSync(join(import.meta.dirname, 'process-launcher.ts'), 'utf8');
     expect(launcher).toMatch(/processModelSetting\(entries\)/u);
+    read.add('processModelPlugin');
     // 只比數量：識別字與插件名不是同一個字串。一顆不多一顆不少。
-    expect(read.size + 1).toBe(STARTUP_READ_PLUGINS.length);
+    expect(read.size).toBe(STARTUP_READ_PLUGINS.length);
   });
 
   it('mount-restart 的列一律寫了理由；目前這一類是空的', () => {

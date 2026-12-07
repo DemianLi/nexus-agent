@@ -151,6 +151,7 @@ export async function startPaired(options: PairedOptions): Promise<Paired> {
         type: 'hello',
         version: PROTOCOL_VERSION,
         token: '00112233445566778899aabbccddeeff',
+        modelRequests: 0,
       }),
     ),
   );

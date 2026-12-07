@@ -115,7 +115,7 @@ import type {
 import type { SandboxMode } from './contained-backend.js';
 import type { CredentialService } from './credentials.js';
 import { assertUsableMcpCredential } from './mcp-credential.js';
-import type { RequestGate } from './request-gate.js';
+import type { ModelRequestGate } from './request-gate.js';
 import { createLiveModel } from './live-model.js';
 import { subagentDefinitionValidator } from './subagent-definition.js';
 import { createModelSelectionHost, createModelSelectionPlugin } from './model-selection-host.js';
@@ -791,7 +791,7 @@ function createCliModel(
   credentials: CredentialService | undefined,
   plugins: readonly PluginEntry[],
   attachments: AttachmentStore | undefined,
-  requestGate: RequestGate | undefined,
+  requestGate: ModelRequestGate | undefined,
 ): BaseChatModel {
   // **`--live` 是進 live 的唯一閘門**，不看選擇列（理由見 `model-provider.ts`）；沒帶它才由清單上的
   // `agent-default-model` 在清單上的提供者之間選：出貨值指的是清單上那一列腳本提供者 `cli-script`。
@@ -923,7 +923,7 @@ export async function createCliAgent(
      * 共用同一份（名額是整台 serve 的，不是這條 thread 的）。對話、換模型別顆、背景子代理指定的模型、標題（含跟隨主路由的那顆）都從
      * 這一份取名額。省略＝不建閘（CLI、REPL、嵌入方與沒設 `maxConcurrentRequests` 的 serve）。
      */
-    readonly requestGate?: RequestGate;
+    readonly requestGate?: ModelRequestGate;
     /**
      * 真實供應商的憑證服務：`runCli`／`runServe` 在起動期建一次
      * （載入兩層 `.env`、完整檢查受管檔），對話那顆與標題那顆都從它取 key，每次請求前解析。省略時退回啟動環境
@@ -1496,7 +1496,7 @@ export function mcpCredentialsOf(credentials: CredentialService): McpCredentials
 export function liveSubagentModelFor(
   liveModel: LiveModelConfig,
   credentials: CredentialService | undefined,
-  requestGate: RequestGate | undefined,
+  requestGate: ModelRequestGate | undefined,
 ): (choice: ModelChoice) => BaseChatModel {
   return (choice) =>
     createLiveModel({ ...liveModel, modelId: choice.model }, undefined, credentials, {
@@ -1562,7 +1562,7 @@ function titleLlmFor(
   options: {
     readonly followMainRoute: boolean;
     /** 全機的模型請求並行閘：標題的請求也算一個名額，兩顆（預設的與跟隨主路由的）都要掛。 */
-    readonly requestGate?: RequestGate | undefined;
+    readonly requestGate?: ModelRequestGate | undefined;
   } = { followMainRoute: false },
 ): AttachSessionTitleLlm {
   const requestGate = options.requestGate;
