@@ -97,6 +97,8 @@ const REQUIRED_FILES = [
  * 產物帶的授權全文，都從 repo 的 `licenses/` 複製進產物（`pack.ts`），少一份就是散布條件沒做到：
  * - `LGPL-3.0.txt`、`GPL-3.0.txt`：產物內附 LGPL 的原生函式庫（sharp 的 `@img/sharp-libvips-*`，`LGPL-3.0-or-later`），那個套件本身不帶授權檔。
  *   LGPL-3.0 第 4 節 b) 要求 Combined Work 附上 GPL 與 LGPL 兩份全文（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）。
+ * - `diagram-design-MIT.txt`：`@nexus/plugin-diagram` 的配色與版面規則取自 diagram-design v2.6.193（MIT），聲明隨產物散布
+ *   （[#3302](https://github.com/DemianLi/nexus-agent/issues/3302)）。
  * - `cordis-MIT.txt`、`rutis-MIT.txt`：Cordis 與 rutis 的 MIT 聲明，永久保留，不依 `harness/vendor/`
  *   （[#3393](https://github.com/DemianLi/nexus-agent/issues/3393)）。
  */
@@ -105,6 +107,7 @@ export const BUNDLED_LICENSE_TEXTS = [
   'licenses/GPL-3.0.txt',
   'licenses/cordis-MIT.txt',
   'licenses/rutis-MIT.txt',
+  'licenses/diagram-design-MIT.txt',
 ] as const;
 
 /**

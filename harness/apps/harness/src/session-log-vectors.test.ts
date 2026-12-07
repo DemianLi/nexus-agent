@@ -46,7 +46,7 @@ describe('讀盤判定向量', () => {
         ? Buffer.from(vector.body!, 'utf8')
         : Buffer.from(vector.bodyHex, 'hex');
     const parse = (): { events: SessionEvent[]; validBytes: number } =>
-      parseJsonlSessionBody('v', body, { version: 56, recovery: 'recoverable' });
+      parseJsonlSessionBody('v', body, { version: 57, recovery: 'recoverable' });
 
     if (vector.error !== undefined) {
       expect(parse).toThrow(

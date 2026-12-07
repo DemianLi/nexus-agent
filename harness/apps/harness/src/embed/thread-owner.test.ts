@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { readHistory, scriptedThreadAgent } from './embed-rig.fixture.js';
 import type { ThreadProfile } from './profile.js';
 import { mayOpenEmbedThread } from './thread-owner.js';
-import type { EmbedThreadOwner } from './thread-owner.js';
+import type { EmbedThreadOwner, ThreadOwner } from './thread-owner.js';
 import { createWireHandler } from '../wire-handler.js';
 import { OWNER_PRINCIPAL } from '../wire-principal.js';
 import type { EmbedPrincipal, WirePrincipal } from '../wire-principal.js';
@@ -40,7 +40,7 @@ const WHO: Readonly<Record<string, WirePrincipal>> = {
   'alice-erp': ALICE_FROM_ERP,
 };
 
-type Stored = { readonly profile: ThreadProfile; readonly owner?: EmbedThreadOwner } | undefined;
+type Stored = { readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined;
 
 /**
  * @param stored - 冷讀 header 讀到什麼（`undefined`：磁碟上沒有）。`createAgent` 照 serve 的規則：落盤過的照 header，新的記開它的人。
@@ -48,9 +48,9 @@ type Stored = { readonly profile: ThreadProfile; readonly owner?: EmbedThreadOwn
 function rig(stored: (threadId: string) => Promise<Stored>): {
   readonly handler: ReturnType<typeof createWireHandler>;
   /** 每次建 agent 的 id 與記下的擁有者。 */
-  readonly built: { readonly threadId: string; readonly owner?: EmbedThreadOwner }[];
+  readonly built: { readonly threadId: string; readonly owner?: ThreadOwner }[];
 } {
-  const built: { readonly threadId: string; readonly owner?: EmbedThreadOwner }[] = [];
+  const built: { readonly threadId: string; readonly owner?: ThreadOwner }[] = [];
   const handler = createWireHandler({
     auth: { authenticate: (headers) => WHO[headers.get('x-who') ?? 'owner'] },
     createAgent: async (threadId, _fork, profile, requestedOwner) => {
