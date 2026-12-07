@@ -692,7 +692,7 @@
 # **關推理的寫法（原本的 `thinkingOffBody`，#650）在預設那一筆的 `off` 等級與 `compat`**：標題呼叫（上面
 # `thread-title-llm` 那一列）加進請求 body 的那幾格，用來關掉推理——預設那顆模型不關推理的話，64 個輸出 token 全被推理
 # 吃光、一個標題都回不出來（實測不帶 0/1，帶 2/2）。`$var: thinking.enabled` 在 `off` 那一級解成 `false`；主請求不帶。
-# 換一顆不認得這幾格的模型，不要寫 `compat`。登記在 `@nexus/plugin-model-live` 的 `src/config.ts` 檔頭「偏離四」。
+# 換一顆不認得這幾格的模型，不要寫 `compat`。登記在 `@nexus/model` 的 `src/live/config.ts` 檔頭「偏離四」。
 #
 # **設定寫壞時**（#751）：帶 `--live` 就整個起不來，**不退回 schema 的預設值**——那份預設的網址是對外的公開端點，
 # 退回去就連同金鑰一起送出去；沒帶 `--live` 時那份值沒人用，只印警告。
@@ -706,14 +706,14 @@
     apiKeyEnv: 'NVIDIA_API_KEY'
     modelId: 'nvidia/nemotron-3.5-lightning-30b-a3b'
     # 逾時拆兩格（#1251）：`timeoutMs` 管連線到第一則事件（視覺模型先吃圖，
-    # 90b 實測首事件 133 秒，所以 180 秒）；`streamIdleTimeoutMs` 管第一則事件之後兩段位元組之間（90 秒，demian 拍板）。登記在 `@nexus/plugin-model-live` 的 `src/config.ts` 檔頭「偏離三」。
+    # 90b 實測首事件 133 秒，所以 180 秒）；`streamIdleTimeoutMs` 管第一則事件之後兩段位元組之間（90 秒，demian 拍板）。登記在 `@nexus/model` 的 `src/live/config.ts` 檔頭「偏離三」。
     timeoutMs: 180000
     streamIdleTimeoutMs: 90000
     # 模型請求失敗的重試（#1427，取代舊的頂層 `maxRetries` 與 `streamRetry` 兩套預算）：**首事件之前與之後共用這一份**，
     # SDK 層不重試。形狀：倍增、單次封頂、抖動；`maxRetries: 0` 關掉。
     # **次數取 6**：不計抖動的累計等待約 25.5 秒，蓋得過 2026-08-28 量到的 16 秒限流窗口——那次量的是
     # `openai/gpt-oss-120b`，出貨的 nemotron 沒量過。代價：串流中段失敗最壞重付 6 次回覆。供應商給的 `retry-after`
-    # 不超過 `maxDelayMs` 就照它等，超過就放棄。登記在 `@nexus/plugin-model-live` 的 `src/config.ts` 檔頭「偏離二」。
+    # 不超過 `maxDelayMs` 就照它等，超過就放棄。登記在 `@nexus/model` 的 `src/live/config.ts` 檔頭「偏離二」。
     # `retryableCodes` 預設五個碼：429（含沒帶 header 的）`RATE_LIMIT`、5xx `SERVER`、逾時 `TIMEOUT`、斷線 `TRANSPORT`、
     # 空回覆 `EMPTY_RESPONSE`（stop 但沒有任何文字、推理或工具呼叫，#1437）。**重打只看這個碼**：不在清單裡的（401／403、
     # 400、404、408、410、422 等）不重打。`mode` 只收 `normal`（`always` 是登記在案
@@ -732,7 +732,7 @@
     # 供應商的配額因端點而異，所以沒有出廠數字；要設就打開下面這一行，數字照你那把 key 的配額與同時在線的人數定。
     # `maxWaitMs`（預設 60 秒，沒有量測依據）：排隊等超過它，這一輪以 `LOCAL_CAPACITY` 失敗、**不重試**，serve 日誌寫一行去哪裡調；
     # 只在設了 `maxConcurrentRequests` 時有意義。只有 serve 建閘，一次性 CLI、REPL、eval 不建；改了要重啟 serve。
-    # 登記在 `@nexus/plugin-model-live` 的 `src/config.ts` 檔頭「偏離六」。
+    # 登記在 `@nexus/model` 的 `src/live/config.ts` 檔頭「偏離六」。
     # maxConcurrentRequests: 8
     maxWaitMs: 60000
     models:

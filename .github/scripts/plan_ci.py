@@ -155,6 +155,7 @@ SNAPSHOT_TRIGGER_RE = re.compile(
     r'|^apps/harness/src/(llm-replay|live-model|live-model-config|jsonl-session-store|session-log-[\w-]+)\.ts$'
     r'|^apps/harness/src/settings/replay-model\.ts$'
     r'|^packages/nexus-plugin-model-live/src/(?!.*\.test\.ts$)'
+    r'|^packages/nexus-model/src/live/(?!.*\.test\.ts$)'
     r'|^packages/nexus-wire/src/(?!.*\.test\.ts$)'
     r'|^packages/nexus-core/src/(session-log|session-store|session-format|session-persistence|logged-message)\.ts$'
 )

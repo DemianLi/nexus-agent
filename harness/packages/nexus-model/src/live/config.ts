@@ -297,7 +297,7 @@ function retryModeError(issue: { readonly input?: unknown }): string {
   if (issue.input === 'always') {
     return (
       "retryPolicy.mode 不收 'always'（無限重試）：企業聊天機器人的一輪沒有盡頭，中段失敗會無限重付整個回覆。" +
-      '這是登記在案的偏離（@nexus/plugin-model-live 的 config.ts 檔頭「偏離二」、plugin-contract.md 偏離表），' +
+      '這是登記在案的偏離（@nexus/model 的 src/live/config.ts 檔頭「偏離二」、plugin-contract.md 偏離表），' +
       '要撤除請由 demian 提出需要無限重試的情境。'
     );
   }

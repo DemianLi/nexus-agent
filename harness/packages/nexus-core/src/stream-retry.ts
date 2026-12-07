@@ -65,7 +65,7 @@
  * 斷線）零亂序。
  *
  * - **政策照 dsh**（`retry-policy.ts:14-24`）：倍增、單次封頂（`maxDelayMs`）、抖動，**抖動之後再夾到 `maxDelayMs`**
- *   （`llm-retry/src/index.ts` 的 `localDelay`）。數值與欄位見 `harness/packages/nexus-plugin-model-live/src/config.ts` 的 `retryPolicy`：
+ *   （`llm-retry/src/index.ts` 的 `localDelay`）。數值與欄位見 `harness/packages/nexus-model/src/live/config.ts` 的 `retryPolicy`：
  *   出廠 6 次、500 毫秒起、封頂 10 秒、抖動 0.1（#1427，demian 2026-10-14 拍板；dsh 預設 5 次，6 是它開放的設定值）。
  * - **`retry-after`**（照 dsh 的 `recover`）：供應商給的延遲不超過 `maxDelayMs` 就照它等（不加抖動）；超過就放棄、原錯誤往外拋。
  * - **退避聽中止訊號**：等待中按停止就立刻收，不再打一次。

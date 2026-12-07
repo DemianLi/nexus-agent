@@ -2,6 +2,7 @@ import { MODEL_PROVIDER_SERVICE } from '@nexus/model';
 import * as scriptPlugin from '@nexus/plugin-model-script';
 import { describe, expect, it } from 'vitest';
 
+import type { KernelRow } from './kernel-tree.js';
 import { createShoutTool, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
 import { LeafTree } from './leaf-tree.js';
 import { PluginTreeError, treeId } from './plugin-host.js';
@@ -213,6 +214,21 @@ describe('組合模式的模型列', () => {
   it('不送內核：等內核的列不含模型列', async () => {
     const snapshot = await sync(new LeafTree({ bridgeLater: true }), [modelRow('cli-script')]);
     expect(active(snapshot.verdict('cli-script')).modelServices?.provider).toBeDefined();
+  });
+
+  it('送進內核的那一份沒有模型列：內核看到兩列同名的 model.provider 會拒，整份提交一起退回', async () => {
+    const commits: (readonly KernelRow[])[] = [];
+    const tree = new LeafTree();
+    tree.bindKernelSink({
+      commit(rows) {
+        commits.push(rows);
+        return Promise.resolve();
+      },
+    });
+    const snapshot = await sync(tree, [modelRow('cli-script'), modelRow('test-script')]);
+    expect(commits.flat().map((row) => row.manifest.name)).toEqual([]);
+    expect(active(snapshot.verdict('cli-script')).modelServices?.provider).toBeDefined();
+    expect(active(snapshot.verdict('test-script')).modelServices?.provider).toBeDefined();
   });
 
   it('停用的模型列是 off', async () => {

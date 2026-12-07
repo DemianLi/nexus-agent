@@ -664,7 +664,7 @@ export class StreamIdleTimeoutError extends Error {
  *
  * 1. **中段逾時由 core 的 `stream-retry.ts` 整次重打**。這裡拋
  *    {@link StreamIdleTimeoutError} 的同時向重試那一顆回報 `TIMEOUT`，跟串流中途斷掉（`TRANSPORT`）走同一條路。重打的預算
- *    與第一則事件之前的失敗**共用同一份 `retryPolicy`**（出廠 6 次，見 `@nexus/plugin-model-live` 的 `config.ts`
+ *    與第一則事件之前的失敗**共用同一份 `retryPolicy`**（出廠 6 次，見 `@nexus/model` 的 `src/live/config.ts`
  *    的偏離二）。**第一則事件之前的逾時由 SDK 的 `timeout` 計時器產生**，同樣經 `onFailedAttempt` 回報、進同一份預算。
  * 2. **事件級，不是 chunk 級**。
  *    這一層疊在 {@link withStreamCompletionCheck} **外面**，只看得到它放行的位元組，而它只交**完整的 SSE 事件**：
@@ -1384,7 +1384,7 @@ export function withStreamUsageReport(baseFetch: typeof fetch = fetch): typeof f
 /**
  * 一次模型呼叫的用途；一般的對話請求不帶。
  *
- * - `session-title`：標題。推理等級照 `titleEffort`（宣告了 `off` 就關推理），見 `@nexus/plugin-model-live` 的 `config.ts` 偏離四。
+ * - `session-title`：標題。推理等級照 `titleEffort`（宣告了 `off` 就關推理），見 `@nexus/model` 的 `src/live/config.ts` 偏離四。
  */
 export type LiveModelPurpose = 'session-title';
 
@@ -1435,7 +1435,7 @@ function credentialRejection(
  * key **每次請求前才向憑證服務取**（`credentials.ts`），缺少時直接失敗，沒有預設值也不 fallback
  * （[docs/standards.md](../../../../docs/standards.md) 的秘密處理規則）。
  *
- * @param config - 連線值與型錄（`@nexus/plugin-model-live` 的 `config.ts`）。**必填，沒有預設參數**：
+ * @param config - 連線值與型錄（`@nexus/model` 的 `src/live/config.ts`）。**必填，沒有預設參數**：
  *   一個預設參數會讓「呼叫端忘了傳」跟「設定就是這個」長得一模一樣。產品路徑（CLI、serve）
  *   傳起動期從清單解出來的那一份；eval 手上沒有清單，在自己的入口用 schema 預設，
  *   eval 只換 `modelId`（見 [`eval/tiers.ts`](./eval/tiers.ts)）——**除了模型 id，取樣設定、
