@@ -78,7 +78,7 @@ export interface ModelDescription {
   readonly model: string;
   /** 這顆模型走的路由。 */
   readonly route: ModelRoute;
-  /** 顯示名（原本的 `_llmType()`）。 */
+  /** 顯示名（`BaseChatModel._llmType()` 那一格）。 */
   readonly displayName: string;
   /** 圖片額度；沒宣告就沒有。 */
   readonly imageBudget?: ImageBudget;

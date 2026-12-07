@@ -1,7 +1,7 @@
 /**
  * 把 chunk 串流組成一則訊息、把串流收完。**組訊息的函式只有這一份**：一次性的呼叫者（標題、摘要）與之後的 loop 都用它。
  *
- * 組法就是今天真模型的聚合路徑（`BaseChatOpenAI` 的 `_generate` 在 native 下的做法）：chunk 先轉成 content-block 事件
+ * 組法同 `BaseChatOpenAI` 的 `_generate` 在 native 下的聚合：chunk 先轉成 content-block 事件
  * （`convertOpenAICompletionsStream`），再由 `ChatModelStream` 收成一則 `AIMessage`。
  *
  * @module
@@ -33,7 +33,7 @@ export interface CollectOptions {
 /**
  * 把一條 chunk 串流收完、組成一則訊息，同時交出原始的 `finish_reason`（標題只收原始值是 `stop` 的回覆）。
  *
- * @throws {Error} 串流沒有任何 chunk（`Received empty response from chat model call.`，同今天的聚合路徑）。
+ * @throws {Error} 串流沒有任何 chunk（`Received empty response from chat model call.`，同 `BaseChatOpenAI` 的聚合）。
  */
 export async function collectModelStream(
   stream: AsyncIterable<ModelStreamChunk>,

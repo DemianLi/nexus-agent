@@ -200,7 +200,7 @@ export class ScriptedChatModel extends BaseChatModel implements ModelPort {
   }
 
   /**
-   * `ModelPort` 的串流面：記 prompt、取下一輪腳本，吐一顆從這一輪推出來的 chunk（同 `llm/stream` 環繞函式今天拿到的那一顆）。
+   * `ModelPort` 的串流面：記 prompt、取下一輪腳本，吐一顆從這一輪推出來的 chunk（形狀同 `passAroundOnce` 交給環繞函式的那一顆）。
    * 請求帶了工具就記成這顆模型綁過的工具（同 `bindTools`）。
    */
   async *streamChunks(request: ModelRequest): AsyncGenerator<ModelStreamChunk> {
