@@ -770,7 +770,6 @@ class SandboxSpawner(unittest.TestCase):
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 
     def test_representative_files_run_under_per_thread_only_in_the_full_run(self) -> None:
-        """代表檔各有一步用 per-thread 跑（#2341）：只在合併後完整一輪跑，PR 上 skipped、不擋合併；start 放寬到 60 秒；env 要釘，理由同上。"""
         for path in PER_THREAD_REPRESENTATIVES:
             with self.subTest(path=path):
                 step = next(s for s in self.job['steps'] if s.get('name') == f'per-thread 跑 {path}')

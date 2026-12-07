@@ -568,8 +568,6 @@ jobs:
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      # 代表檔用 per-thread 各跑一次（#2341）：只在合併後完整一輪跑，PR 上是 skipped、不擋合併；完整一輪 gate 要 success，紅了就是 develop 紅。
-      # embed/serve-login 與 serve-ops-endpoints 在 per-thread 下設定錯時起不來也不報錯（#3851），修好後再補。env 要釘，理由同「per-thread 跑內容搜尋」。
       - name: per-thread 跑 serve-browser-auth
         if: inputs.full
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-browser-auth.test.ts --testTimeout=60000
