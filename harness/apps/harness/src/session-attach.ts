@@ -6,8 +6,8 @@
  * 少接任何一個都不報錯，也沒有測試會紅，後果卻是 web 上每條 thread 的參與者整個消失，或遙測一筆都不送，
  * CLI 照常所以本機看不出來。這個檔把「接什麼、什麼順序、怎麼收」定成一個函式，兩個入口與測試共用同一份。
  *
- * **不收進 `createNexusAgent`**：eval 走的是 `assembly.create`（`createCliAgent`）而且刻意不接註冊表（`eval/session-absence.test.ts`）。這裡只是組合
- * 兩個口的純函式，不碰註冊表，所以 eval 的決定不受影響。
+ * **不收進 `createNexusAgent`**：接哪一份註冊表是呼叫端的事，eval 走的是 `assembly.create`（`createCliAgent`），自己接上行程內那一份、
+ * 不落盤（`eval/session-absence.test.ts`）。這裡只是組合兩個口的純函式，不碰註冊表，所以 eval 的決定不受影響。
  */
 
 import type { SessionRegistry } from '@nexus/core';

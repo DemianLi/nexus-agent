@@ -1221,8 +1221,9 @@ export class BackgroundSubagentHost {
       const agent = this.#agentFor(inspection.subagent, inspection.choice);
       const replay = await cold.restore(agent, childId, resumed.events);
       if (replay.kind === 'unreplayable') {
+        // 這句照 `log` 寫：出貨入口只走 `log`。程式化組裝給 `state`（或 `shadow`，子代理那份走 `state`）時，子代理從空的對話開始。
         this.#warn?.(
-          `[背景子代理] ${runId} 的對話無法從日誌推回（${replay.reason}）。history-source=log 時它的下一輪會失敗，錯誤訊息講出路；其餘來源它從空的對話開始，日誌上的歷史都還在`,
+          `[背景子代理] ${runId} 的對話無法從日誌推回（${replay.reason}）。它的下一輪會失敗，錯誤訊息講出路；日誌上的歷史都還在`,
         );
       }
       this.#sessions.open(
