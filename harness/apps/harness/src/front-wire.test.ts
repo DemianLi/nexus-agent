@@ -299,6 +299,8 @@ describe('createFrontWireHandler 的內部路由', () => {
       ['plugins', 'GET'],
       ['activity', 'GET'],
       ['turn-failures', 'GET'],
+      ['plugin-failures', 'GET'],
+      ['plugin-failures', 'POST'],
       ['stop', 'POST'],
       ['fork-seed', 'POST'],
       ['fork-adopt', 'POST'],
