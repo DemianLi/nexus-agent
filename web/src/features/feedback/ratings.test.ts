@@ -7,7 +7,7 @@ import type { RatingsRemote, RatingsView } from '@/features/feedback/ratings';
 
 /**
  * 伺服器不收評分（[#1849](https://github.com/DemianLi/nexus-agent/issues/1849)）：落盤關掉的組裝三個評分 method 都回
- * `not_supported`（#1606）。判的是碼，不是訊息；不收評分的不再試，重連的 `resync` 才重讀。
+ * `not_supported`。判的是碼，不是訊息；不收評分的不再試，重連的 `resync` 才重讀。
  */
 
 const ITEM: WireFeedbackItem = {

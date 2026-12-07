@@ -9,6 +9,7 @@ from pathlib import Path
 
 import check_dsh_cleanup as mod
 from check_dsh_cleanup import analyze, core_of, names, norm, scan, terms_of, units, verify
+from testsupport import commit, git
 
 W = 'd' + 'sh'
 
@@ -47,9 +48,7 @@ export function f(): number {
 
 CLEAN = TS_BASE.replace(d('跟 @@ 的對照：@@ 把這一段放在 loop 裡。'), '')
 
-
-def run(root: Path, *args: str) -> str:
-    return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, check=True).stdout
+REWRITTEN = TS_BASE.replace(d('跟 @@ 的對照：@@ 把這一段放在 loop 裡。我們放在插件裡。'), '這一段由插件登記。')
 
 
 class Repo:
@@ -57,22 +56,14 @@ class Repo:
         self.tmp = tempfile.TemporaryDirectory()
         test.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        run(self.root, 'init', '-q', '-b', 'main')
-        run(self.root, 'config', 'user.email', 't@example.com')
-        run(self.root, 'config', 'user.name', 't')
+        git(self.root, 'init', '-q', '-b', 'main')
         mod.show.cache_clear()
         self._patch = unittest.mock.patch.object(mod, 'ROOT', self.root)
         self._patch.start()
         test.addCleanup(self._patch.stop)
 
     def commit(self, files: dict[str, str]) -> str:
-        for path, text in files.items():
-            p = self.root / path
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(text, encoding='utf-8')
-        run(self.root, 'add', '-A')
-        run(self.root, 'commit', '-q', '-m', 'c')
-        return run(self.root, 'rev-parse', 'HEAD').strip()
+        return commit(self.root, files)
 
 
 import unittest.mock  # noqa: E402
@@ -179,26 +170,16 @@ class RulesTest(unittest.TestCase):
         return analyze(self.base, head), head
 
     def test_rule1_lists_rewritten_sentences_and_demands_a_row(self) -> None:
-        head_text = TS_BASE.replace(d('跟 @@ 的對照：@@ 把這一段放在 loop 裡。我們放在插件裡。'), '這一段由插件登記。')
-        a, head = self.analyze_head(head_text)
+        a, head = self.analyze_head(REWRITTEN)
         self.assertEqual([u.text for _, u in a.sentences], ['這一段由插件登記。'])
         self.assertTrue(any('規則 1' in e and '沒有對應的一列' in e and '| 整句 | 位置 | path:lo-hi | 原文片段 |' in e for e in verify(a, '', head)))
 
-    def test_rule1_row_with_existing_path_line_passes(self) -> None:
-        a, head = self.analyze_head(TS_BASE.replace(d('跟 @@ 的對照：@@ 把這一段放在 loop 裡。我們放在插件裡。'), '這一段由插件登記。'))
-        self.assertEqual(verify(a, '| 這一段由插件登記。 | src/a.ts 第 5 行 | src/impl.ts:1 | export const real = 1; |', head), [])
-
     def test_rule1_missing_file_or_line_fails(self) -> None:
-        a, head = self.analyze_head(TS_BASE.replace(d('跟 @@ 的對照：@@ 把這一段放在 loop 裡。我們放在插件裡。'), '這一段由插件登記。'))
+        a, head = self.analyze_head(REWRITTEN)
         for ref in ('src/none.ts:1', 'src/impl.ts:99', 'src/impl.ts:0'):
             with self.subTest(ref=ref):
                 errors = verify(a, f'| 這一段由插件登記。 | src/a.ts 第 5 行 | {ref} | export const real = 1; |', head)
                 self.assertTrue(any('規則 1' in e for e in errors), errors)
-
-    def test_rule1_unfilled_placeholder_fails(self) -> None:
-        a, head = self.analyze_head(TS_BASE.replace(d('跟 @@ 的對照：@@ 把這一段放在 loop 裡。我們放在插件裡。'), '這一段由插件登記。'))
-        errors = verify(a, '| 這一段由插件登記。 | src/a.ts 第 5 行 | src/impl.ts:1 <填：path:line> | export const real = 1; |', head)
-        self.assertTrue(any('規則 1' in e for e in errors))
 
     def test_rule1_deleting_whole_sentences_needs_no_row(self) -> None:
         a, head = self.analyze_head(TS_BASE.replace(d('跟 @@ 的對照：@@ 把這一段放在 loop 裡。'), ''))
@@ -242,7 +223,7 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(a.candidates, [])
 
     def test_body_edit_alone_changes_the_verdict(self) -> None:
-        a, head = self.analyze_head(TS_BASE.replace(d('跟 @@ 的對照：@@ 把這一段放在 loop 裡。我們放在插件裡。'), '這一段由插件登記。'))
+        a, head = self.analyze_head(REWRITTEN)
         self.assertTrue(verify(a, '', head))
         self.assertEqual(verify(a, '| 這一段由插件登記。 | src/a.ts 第 5 行 | src/impl.ts:1 | export const real = 1; |', head), [])
 
@@ -465,7 +446,7 @@ class CommandLineTest(unittest.TestCase):
     def setUp(self) -> None:
         self.repo = Repo(self)
         self.base = self.repo.commit({'src/a.ts': d(TS_BASE), 'src/impl.ts': 'export const real = 1;\n'})
-        self.head = self.repo.commit({'src/a.ts': d(TS_BASE).replace(d('跟 @@ 的對照：@@ 把這一段放在 loop 裡。我們放在插件裡。'), '這一段由插件登記。')})
+        self.head = self.repo.commit({'src/a.ts': REWRITTEN})
 
     def cli(self, *args: str, body: str | None = None, head: str | None = None) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if k != 'BODY'}

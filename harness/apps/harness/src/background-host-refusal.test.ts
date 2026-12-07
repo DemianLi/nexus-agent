@@ -1,5 +1,5 @@
 /**
- * **host 拒絕派出背景子代理時，日誌帶錯誤碼**（[#1046](https://github.com/DemianLi/nexus-agent/issues/1046)）。
+ * **host 拒絕派出背景子代理時，日誌帶錯誤碼**。
  *
  * `background-delegation.ts` 的 `catch` 把 `BackgroundSubagentError` 的訊息交給 `toolRefusal`，註冊表取 `{ name, code }`
  * 寫進 `tool/result` 的 `error`，追溯時不必解析給模型看的中文，見 `background-subagents.ts` 的 `backgroundRefusalInfo`。
@@ -12,14 +12,12 @@
  * `hold` 上佔住名額，第二個被拒。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { TOOL_ERROR_PREFIX, attachSessionPersistence, fromLoggedMessage } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionEventMap } from '@nexus/core';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
@@ -28,25 +26,17 @@ import { formatScanReport, readSessionLogs, scanSessionLog } from './eval/sessio
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { until } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let dir: string;
 let reported: string[] = [];
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-background-refusal-'));
+  dir = temps.tempDir('nexus-background-refusal-');
   reported = [];
 });
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 const resultOf = (events: readonly SessionEvent[], callId: string) =>
   events.find(
@@ -116,9 +106,8 @@ it('名額滿了：被拒的那一顆記 SubagentError／ACTIVATION_LIMIT_REACHE
       mode: 'workspace-write',
     }),
     backgroundSubagents: { maxActive: 1 },
-    onInvariantViolation: (error) => reported.push(`不變量：${error.message}`),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'refusal-root');
+  const pump = new ThreadPump(built.agent, 'refusal-root');
   const detach = built.attachSession(pump.sessions);
   const persistence = attachSessionPersistence(pump.sessions, store);
   let subagentSessions: number;

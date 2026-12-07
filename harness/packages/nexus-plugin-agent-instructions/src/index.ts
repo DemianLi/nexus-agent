@@ -33,9 +33,9 @@
  *    **退到什麼**：只讀工作區根那一層的四個候選。
  *    **重開條件**：出現跨專案共用指令的需求，或 `--workspace` 常指到 repo 子目錄而漏掉 repo 根的指令。
  * 2. **哪一條**：dsh 的 `fs` 是**選配**（`inject = ['sessionProjections', 'workingDirectory']`，`ctx.get('fs')` 拿不到就返回，
- *    `src/index.ts:36`、`:121-127`）；我們把 `fs` 放進 `inject`（必填，`^2.1.0`）。
- *    **為什麼表達不出來**：我們要在 `apply` 當下就把服務抓進閉包。沒有樹的路徑上（eval、`createNexusAgent` 的測試）插件被
- *    `mountDetached` 掛一次就卸載，呼叫當下才經 `ctx` 取服務會拋；而不經 `inject` 的選用服務在 `apply` 當下沒有次序保證——`fs` 那一列
+ *    `src/index.ts:36`、`:121-127`）；我們把 `fs` 宣告成必填的 handle（manifest 的 `consumes`，`^2.1.0`）。
+ *    **為什麼表達不出來**：我們要在 `apply` 當下就把 handle 抓進閉包。沒有樹的路徑上（eval、`createNexusAgent` 的測試）插件被
+ *    `mountDetached` 掛一次就卸載，卸載之後才取 handle 會拿不到；而選配的 handle 在 `apply` 當下沒有次序保證——`fs` 那一列
  *    還沒提供就會永遠拿到 `undefined`，基線也就靜靜消失。
  *    **退到什麼**：`fs` 列是宿主內建列、永遠先起來，必填不會讓清單上的這一列多掉一種原因。
  *    **要守的風險**：呼叫當下 `fs.forCall(invocation)` 的查找若不是 `ok`，基線會**靜靜消失**。`harness/apps/harness/src/agent-instructions-on-tree.test.ts`
@@ -46,7 +46,7 @@
  *    **為什麼表達不出來**：每一步的載體只有 `beforeModel`，而它是圖裡的節點，預設上限 100 下每輪多一格＝
  *    33 輪變 24 輪（#389 triage 實測）；#389 拍板每一步的那一半先不做（路線 B），這裡也就沒有另外為恢復
  *    付那一格。
- *    **退到什麼**：留在既有的 `beforeAgent`，不加節點。載體從「插件自己的 `beforeAgent`」改成「宿主為 listener 建的 `beforeAgent`」
+ *    **退到什麼**：留在既有的 `beforeAgent`，不加節點。載體是宿主為 listener 建的 `beforeAgent`」
  *    （#1474，`@nexus/agent-loop` 的 `preStep`；接縫本身的偏離登記在那個套件的檔頭），內容與重開條件不變。
  *    **留下的缺口**：同一次 invoke 裡，摘要之後的那幾輪看不到工作區指令，要等使用者下一句話。
  *    **重開條件**：#389 重開，或 core 開了讓多個貢獻者共用一格的 pre-step 節點。
@@ -93,31 +93,22 @@
  * ## 代價：每次 invoke 一格，每一輪零格
  *
  * 掛在 `beforeAgent` 上，**每一輪不多付 super-step，但每次 invoke 多付一格**——`beforeAgent` 也是圖裡的
- * 一個節點，只是一次 invoke 只走一次。2026-09-18 用 `LoopingChatModel` 在預設上限 100 上實測：預設組裝
- * 33 輪，加上這顆是 32 輪（有沒有 `--workspace` 都一樣：沒有工作區時組裝點墊 `StateBackend`，宿主的 middleware 照建；#1474 的 D 組量過）；同樣的注入改掛 `beforeModel` 是 24 輪（每輪多一格，見
- * `@nexus/core` 的 `repeat-reminder.ts`「代價」那一段）。**2026-10-19 重量（#1625，`time-context-on-tree.test.ts` J 組）：出貨清單今天是 32 輪，
- * 連這顆也拿掉還是 32**——「33→32」是當年只有它一個 `beforeAgent` 節點時的讀數，現在清單上還有別的 `beforeAgent` 節點，
- * 邊界另外落在別處（上限 99 是 31 輪）。**2026-10-23 再量（#1574，多了 `/名字` 叫用那一顆）：出貨清單 31 輪**，
- * 每輪三格時 `floor((上限 - 2 - 顆數) / 3)`。
- *
- * **#394 原本寫「代價：零」，錯的。** 那次在上限 20、每輪兩格的組裝上量，`floor(19/2)` 與 `floor(18/2)`
- * 都是 9，每次 invoke 的那一格被 floor 吃掉了。每輪零增量的結論是對的，「零」這個字是錯的
- * （[#389](https://github.com/DemianLi/nexus-agent/issues/389) 的 triage）。
+ * 一個節點，只是一次 invoke 只走一次。同樣的注入若掛 `beforeModel` 會每輪多一格（見 `@nexus/core` 的
+ * `repeat-reminder.ts`「代價」那一段）。出貨清單的輪數上限是 `floor((上限 - 2 - 顆數) / 3)`，每輪三格；
+ * 這顆只影響每次 invoke 的那一格，不影響每輪。
  *
  * ## 遷上樹（[#1474](https://github.com/DemianLi/nexus-agent/issues/1474)）
  *
- * 函式插件，套 SDK lint：**不 import `@nexus/core`**，也不碰 langchain 的 middleware。要在一次呼叫開頭追加訊息，經 `agentLoop` 服務
+ * 新契約（`@nexus/sdk/v2`）：具名匯出 `manifest`（`contract: 'v2'`）、`apply(handles, config, signal)` 與 `plugin`，套 SDK lint：**不 import `@nexus/core`**，也不碰 langchain 的 middleware。要在一次呼叫開頭追加訊息，經 `agentLoop` handle
  * （`@nexus/agent-loop`）登記一位 `preStep` listener；宿主建 middleware、建訊息、記日誌，來源由這裡交（`{ kind: 'plugin', form: 'instructions' }`，
  * #1567）。這個檔只管「讀什麼、渲染什麼、什麼時候不加」。寫日誌失敗時宿主原錯往外拋、這一輪失敗（#1665，見 harness 的
  * `pre-step-middleware.ts`）。
  *
- * 之後改過的兩件（[#1533](https://github.com/DemianLi/nexus-agent/issues/1533)）：**不再在第 500 行截斷**——讀候選檔時沒給 `limit`，
- * 基座的 `read` 補成 500 行（`CompositeBackend.read`、`FilesystemBackend.read` 的預設值），而且不帶任何截斷說明；現在明確讀整份，
- * 只受渲染預算限制。**單檔有上限**（`maxSourceBytes`，照 dsh）：超過的整份不讀、不進基線；這一輪被停下時，還沒讀的候選不再讀。
+ * 候選檔整份讀，只受渲染預算限制：讀時明確不給 `limit`（基座預設會截到 500 行）。**單檔有上限**（`maxSourceBytes`，照 dsh）：
+ * 超過的整份不讀、不進基線；這一輪被停下時，還沒讀的候選不再讀。
  *
- * 舊外殼的建構式（`createAgentInstructionsMiddleware`）搬到 harness 的
- * `agent-instructions.fixture.ts`，給 `pre-step-middleware.test.ts` 的單元測試用；`NexusPlugin` 外殼與 `createAgentInstructionsPlugin`
- * 沒有人用，已拿掉（#1479）。
+ * 測試用的舊式建構式（`createAgentInstructionsMiddleware`）住在 harness 的
+ * `agent-instructions.fixture.ts`，給 `pre-step-middleware.test.ts` 的單元測試用。
  *
  * @module
  */
@@ -125,12 +116,15 @@
 import { createHash } from 'node:crypto';
 
 import type { BaseMessage } from '@langchain/core/messages';
-import { agentLoopToken } from '@nexus/agent-loop';
-import type { PreStepInjection, PreStepInvocation, PreStepListener } from '@nexus/agent-loop';
-import type { Context } from '@nexus/cordis';
-import { fsToken } from '@nexus/fs';
-import type { FsLookup } from '@nexus/fs';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
+import type {
+  AgentLoop,
+  PreStepInjection,
+  PreStepInvocation,
+  PreStepListener,
+} from '@nexus/agent-loop';
+import { AGENT_INSTRUCTIONS_BUDGET_NOTICE, INSTRUCTION_FILE_CANDIDATES } from '@nexus/fs';
+import type { FsLookup, FsLookupService } from '@nexus/fs';
+import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
 import { adaptBackendProtocol } from 'deepagents';
 import type { AnyBackendProtocol } from 'deepagents';
 import { z } from 'zod';
@@ -138,7 +132,8 @@ import { z } from 'zod';
 import { renderAgentInstructions } from './render.js';
 import type { InstructionFile } from './render.js';
 
-export { AGENT_INSTRUCTIONS_BUDGET_NOTICE, AGENT_INSTRUCTIONS_INTRO } from './render.js';
+export { AGENT_INSTRUCTIONS_INTRO } from './render.js';
+export { AGENT_INSTRUCTIONS_BUDGET_NOTICE };
 
 /**
  * middleware 的名字，也是 listener 登記時給宿主的名字（宿主用它當 middleware 名與日誌 `source.plugin`）。撞名是 fold 那側的判準，
@@ -157,21 +152,12 @@ export const AGENT_INSTRUCTIONS_MARKER = 'nexus.agentInstructions';
 
 /**
  * 這一則注入有多少原文位元組放不下、沒放進去（被截掉的那一段與整份沒放的檔都算），記在 `additional_kwargs` 的這一格（正整數；全部放完就不放），`context/measure` 的
- * `sources[].deferredBytes` 從它讀（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。同 `@nexus/core` 的
+ * `sources[].deferredBytes` 從它讀。同 `@nexus/core` 的
  * `INJECTION_DEFERRED_BYTES_KEY`；插件不 import core，鍵名照抄，`harness/apps/harness` 的測試把兩邊釘成相等。
  */
 export const INJECTION_DEFERRED_BYTES_KEY = 'nexus_injection_deferred_bytes';
 
-/**
- * 候選檔，**順序就是渲染順序**：先兩個基礎檔，再兩個 local overlay。
- * 照 dsh `src/config.ts:11-13` 的 `instructionFileCandidates` 與 `localInstructionFileCandidates`。
- */
-export const INSTRUCTION_FILE_CANDIDATES = [
-  'AGENTS.md',
-  'CLAUDE.md',
-  'AGENTS.local.md',
-  'CLAUDE.local.md',
-] as const;
+export { INSTRUCTION_FILE_CANDIDATES };
 
 /**
  * 一則基線的位元組上限。照 dsh 在 `dsh-base` 給這顆 plugin 的值：`packages/bundle/base/cordis.patch.yml:278`
@@ -204,7 +190,7 @@ export const agentInstructionsConfigSchema = z.strictObject({
     .finite('上限要是正的有限數')
     .default(DEFAULT_MAX_BYTES),
   /**
-   * 一則基線最多佔下一步模型窗口的幾成（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)），大於 0、不超過 1，省略即
+   * 一則基線最多佔下一步模型窗口的幾成，大於 0、不超過 1，省略即
    * {@link DEFAULT_CONTEXT_FRACTION}。實際上限是 `min(maxBytes, floor(窗口 × 4 × contextFraction))`，一個 token 估 4 個位元組；
    * 宿主沒交窗口時只看 `maxBytes`。
    */
@@ -255,7 +241,7 @@ function trimmedDigest(content: string): string {
 }
 
 /**
- * 讀工作區根那一層的候選檔。**新 thread 讀唯讀共用區**（[#1775](https://github.com/DemianLi/nexus-agent/issues/1775)，demian 2026-10-20 拍板 (a)）：
+ * 讀工作區根那一層的候選檔。**新 thread 讀唯讀共用區**：
  * 它的可寫根是自己的私有目錄，部署方放在 `--workspace` 的指示檔在共用區前綴底下；模型寫進私有根的 `AGENTS.md` 不會變成系統指示。
  * 舊 thread 沒有共用區前綴，可寫根本來就是 `--workspace`，照舊讀 `/`。
  *
@@ -374,54 +360,47 @@ export function createAgentInstructionsListener(
   };
 }
 
-export const name = 'agent-instructions';
+/** `agentLoop` handle：只用登記 `preStep` listener（注入帶 `form: 'instructions'`，讀呼叫上的 `contextWindow`）。 */
+export type AgentInstructionsLoopHandle = Pick<AgentLoop, 'preStep'>;
 
-/**
- * 要的服務：`agentLoop`（`^1.4.0`，登記 `preStep` listener，注入帶 `form: 'instructions'`，讀呼叫上的 `contextWindow`）與 `fs`（`^2.1.0`，呼叫當下拿這條 thread 的 backend 與共用區前綴）。範圍在這裡宣告，
- * 經 `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。`fs` 放進 `inject` 而不是選配，理由見檔頭偏離 2。
- */
-export const inject = injectOf(need(agentLoopToken, '^1.4.0'), need(fsToken, '^2.1.0'));
+export type AgentInstructionsFsHandle = Pick<FsLookupService, 'forCall'>;
 
-/** 這個插件的設定（manifest 的 `config`）：見 {@link agentInstructionsConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
-export const Config = agentInstructionsConfigSchema;
+const agentLoop = defineHandle<AgentInstructionsLoopHandle>()('agentLoop', '^1.4.0');
+const fs = defineHandle<AgentInstructionsFsHandle>()('fs', '^2.1.0');
 
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'agent-instructions',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
+  hooks: defineHooks('agentLoop/preStep'),
   provides: [],
-  consumes: [
-    { token: agentLoopToken.name, range: '^1.4.0' },
-    { token: fsToken.name, range: '^2.1.0' },
-  ],
-  config: Config,
-  // 換程式碼要重啟行程；設定（`maxBytes`、`contextFraction`、`maxSourceBytes`）只給新的 thread（#1405、決議 §3-2 第 6 條：組 thread 時取快照）。
+  consumes: [agentLoop, fs],
+  config: agentInstructionsConfigSchema,
+  // 換程式碼要重啟行程；設定（`maxBytes`、`contextFraction`、`maxSourceBytes`）只給新的 thread（決議 §3-2 第 6 條：組 thread 時取快照）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });
 
-/**
- * 掛上：登記一位 `preStep` listener。
- *
- * **兩個服務都在這裡抓進閉包**，列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫（見檔頭偏離 2）。**呼叫當下才 `fs.forCall`**。
- *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
- */
-export function apply(ctx: Context, config: AgentInstructionsConfig): void {
-  const agentLoop = service(ctx, agentLoopToken);
-  const fs = service(ctx, fsToken);
-  agentLoop.preStep(
-    AGENT_INSTRUCTIONS_MIDDLEWARE_NAME,
-    createAgentInstructionsListener(
-      {
-        maxBytes: config.maxBytes,
-        maxSourceBytes: config.maxSourceBytes,
-        contextFraction: config.contextFraction,
-      },
-      {
-        fs: (invocation) => fs.forCall(invocation),
-      },
-    ),
-  );
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    const { fs: lookup } = handles;
+    handles.agentLoop.preStep(
+      AGENT_INSTRUCTIONS_MIDDLEWARE_NAME,
+      createAgentInstructionsListener(
+        {
+          maxBytes: config.maxBytes,
+          maxSourceBytes: config.maxSourceBytes,
+          contextFraction: config.contextFraction,
+        },
+        {
+          fs: (invocation) => lookup.forCall(invocation),
+        },
+      ),
+    );
+  },
+});
+
+export const apply = plugin.apply;

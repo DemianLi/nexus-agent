@@ -1,10 +1,10 @@
 /**
- * **每條新 thread 一個私有可寫根，`--workspace` 退成唯讀共用區**（[#1775](https://github.com/DemianLi/nexus-agent/issues/1775)）。
+ * **每條新 thread 一個私有可寫根，`--workspace` 退成唯讀共用區**。
  *
- * 從 `runServe` 起量（#1427）：真的 serve、真的 HTTP、出貨的組裝、真的 JSONL 日誌；唯一換掉的是模型（腳本）。手搭 `createAgent` 的測試自己把根傳進組裝，
+ * 從 `runServe` 起量：真的 serve、真的 HTTP、出貨的組裝、真的 JSONL 日誌；唯一換掉的是模型（腳本）。手搭 `createAgent` 的測試自己把根傳進組裝，
  * 拿掉 `serve-run.ts` 的接線也不會紅。
  *
- * 每一組驗收的突變（各自單獨做，結果記在 PR 內文）：
+ * 每一組驗收的突變（各自單獨做）：
  *
  * | 驗收 | 突變 | 會紅的格 |
  * | --- | --- | --- |
@@ -23,10 +23,8 @@
 import {
   chmod,
   mkdir,
-  mkdtemp,
-  readFile,
   readdir,
-  rm,
+  readFile,
   stat,
   symlink,
   utimes,
@@ -38,7 +36,7 @@ import { fileURLToPath } from 'node:url';
 import { createDeliverableClient, THREAD_ROOT_MISMATCH } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { bodyLog, exchangeServeToken, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, loginToServe, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -51,25 +49,23 @@ import {
   sessionHeaderOf,
   sessionsUnder,
 } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { SHARED_WORKSPACE_PREFIX, THREAD_ROOTS_DIR_NAME } from './thread-roots.js';
 
 const PERSISTENCE_OFF_PATCH = fileURLToPath(
   new URL('./settings/persistence-off.patch.yml', import.meta.url),
 );
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-async function scratch(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join('/var/tmp', prefix));
-  temporary.push(dir);
-  return dir;
+function scratch(prefix: string): string {
+  return tempDir(prefix, { base: '/var/tmp' });
 }
 
 interface Fixture {
@@ -79,8 +75,8 @@ interface Fixture {
 }
 
 async function fixture(): Promise<Fixture> {
-  const home = await scratch('nexus-private-root-home-');
-  const shared = await scratch('nexus-private-root-ws-');
+  const home = scratch('nexus-private-root-home-');
+  const shared = scratch('nexus-private-root-ws-');
   await writeFile(join(shared, 'ref.md'), 'REF-CONTENT', 'utf8');
   return { home, shared };
 }
@@ -101,7 +97,7 @@ async function start(
 ): Promise<RunningServe> {
   await running?.close();
   running = undefined;
-  const patch = join(await scratch('nexus-private-root-patch-'), 'script.patch.yml');
+  const patch = join(scratch('nexus-private-root-patch-'), 'script.patch.yml');
   await writeFile(patch, scriptedPatchText(turns, options.extraRows), 'utf8');
   running = (await runServe({
     argv: [
@@ -159,12 +155,12 @@ async function privateRoots(fx: Fixture): Promise<string[]> {
   }
 }
 
-/** 經 `session-files.fixture.ts` 讀這條 thread 的 header（#1868）。 */
+/** 經 `session-files.fixture.ts` 讀這條 thread 的 header。 */
 async function headerOf(home: string, threadId: string): Promise<{ workspaceRoot?: string }> {
   return (await sessionHeaderOf(join(home, 'sessions'), threadId)).header;
 }
 
-/** 就地改這條 thread 的 header，經 `session-files.fixture.ts`（#1868）。 */
+/** 就地改這條 thread 的 header，經 `session-files.fixture.ts`。 */
 async function rewriteHeader(
   home: string,
   threadId: string,
@@ -302,7 +298,7 @@ describe('唯讀共用區', () => {
     { content: '完。' },
   ];
 
-  /** 部署方把全開那一組加回權限表（出廠表沒有，#1621）。 */
+  /** 部署方把全開那一組加回權限表（出廠表沒有）。 */
   const FULL_ACCESS_ROWS = `- id: permission-presets
   config:
     presets:
@@ -403,37 +399,38 @@ describe('續接一律讀 header，不用 thread id 重算', () => {
     expect(await privateRoots(fx)).toEqual([]);
   }, 90000);
 
+  async function refusedResume(fx: Fixture, id: string, code: string, paths: readonly string[]) {
+    const lines: string[] = [];
+    const client = await serveClient(await start(fx, PROBE, { log: (line) => lines.push(line) }));
+    const refused = await client.slashRun(id, '/permission');
+    expect(refused).toMatchObject({ kind: 'rejected', code });
+    const response = JSON.stringify(refused);
+    for (const path of paths) {
+      expect(response).not.toContain(path);
+      expect(lines.join('\n')).toContain(path);
+    }
+    return response;
+  }
+
   it('header 的根既不是共用區、也不在基底底下：接不回來，專用碼不帶路徑，serve 的日誌指名兩個根', async () => {
     const fx = await fixture();
     await makeOldThread(fx, 'old');
-    const elsewhere = await scratch('nexus-private-root-elsewhere-');
+    const elsewhere = scratch('nexus-private-root-elsewhere-');
     await rewriteHeader(fx.home, 'old', (header) => {
       header.workspaceRoot = elsewhere;
     });
-    const lines: string[] = [];
-    const client = await serveClient(await start(fx, PROBE, { log: (line) => lines.push(line) }));
-    const refused = await client.slashRun('old', '/permission');
-    expect(refused).toMatchObject({ kind: 'rejected', code: THREAD_ROOT_MISMATCH });
-    expect(JSON.stringify(refused)).not.toContain(elsewhere);
-    expect(JSON.stringify(refused)).not.toContain(fx.shared);
-    expect(lines.join('\n')).toContain(elsewhere);
-    expect(lines.join('\n')).toContain(fx.shared);
+    await refusedResume(fx, 'old', THREAD_ROOT_MISMATCH, [elsewhere, fx.shared]);
   }, 90000);
 
   it('header 的 cwd 是別的目錄：接不回來，回應是固定訊息，路徑只在 serve 的日誌', async () => {
     const fx = await fixture();
     await makeOldThread(fx, 'old');
-    const elsewhere = await scratch('nexus-private-root-cwd-');
+    const elsewhere = scratch('nexus-private-root-cwd-');
     await rewriteHeader(fx.home, 'old', (header) => {
       header.cwd = elsewhere;
     });
-    const lines: string[] = [];
-    const client = await serveClient(await start(fx, PROBE, { log: (line) => lines.push(line) }));
-    const refused = await client.slashRun('old', '/permission');
-    expect(refused).toMatchObject({ kind: 'rejected', code: 'unknown_error' });
-    expect(JSON.stringify(refused)).toContain('原因記在 serve 的日誌');
-    expect(JSON.stringify(refused)).not.toContain(elsewhere);
-    expect(lines.join('\n')).toContain(elsewhere);
+    const refused = await refusedResume(fx, 'old', 'unknown_error', [elsewhere]);
+    expect(refused).toContain('原因記在 serve 的日誌');
   }, 90000);
 
   it('私有根的權限被改壞：接不回來，回應是固定訊息，路徑只在 serve 的日誌', async () => {
@@ -444,13 +441,8 @@ describe('續接一律讀 header，不用 thread id 重算', () => {
     running = undefined;
     const root = (await headerOf(fx.home, 'a')).workspaceRoot!;
     await chmod(root, 0o750);
-    const lines: string[] = [];
-    const client = await serveClient(await start(fx, PROBE, { log: (line) => lines.push(line) }));
-    const refused = await client.slashRun('a', '/permission');
-    expect(refused).toMatchObject({ kind: 'rejected', code: 'unknown_error' });
-    expect(JSON.stringify(refused)).toContain('原因記在 serve 的日誌');
-    expect(JSON.stringify(refused)).not.toContain(root);
-    expect(lines.join('\n')).toContain(root);
+    const refused = await refusedResume(fx, 'a', 'unknown_error', [root]);
+    expect(refused).toContain('原因記在 serve 的日誌');
   }, 90000);
 
   it.each([
@@ -486,7 +478,6 @@ describe('續接一律讀 header，不用 thread id 重算', () => {
     await running?.close();
     running = undefined;
 
-    // 手造：子 thread 的 header 抄來源 A 的根（照 dsh 分叉照抄 cwd；#1580）。
     await rewriteHeader(fx.home, 'forked', (header) => {
       header.workspaceRoot = rootA;
     });
@@ -594,7 +585,7 @@ describe('子代理與 --workspace 的指示檔', () => {
 /** 日誌裡 agent-instructions 注入的那些 user/message 的內容。 */
 async function instructionMessages(home: string): Promise<string[]> {
   const directory = join(home, 'sessions');
-  // 還沒有 sessions 目錄就是還沒注入；有了，每一份都經 `session-files.fixture.ts` 讀（#1868），讀不懂照拋。
+  // 還沒有 sessions 目錄就是還沒注入；有了，每一份都經 `session-files.fixture.ts` 讀，讀不懂照拋。
   if ((await stat(directory).catch(() => undefined)) === undefined) return [];
   const found: string[] = [];
   for (const session of await sessionsUnder(directory)) {
@@ -743,7 +734,7 @@ describe('其餘組合', () => {
   }, 60000);
 });
 
-/** 這條 thread 的 root 日誌（落盤的那一份）裡每一顆事件（經 `session-files.fixture.ts`，#1868）。 */
+/** 這條 thread 的 root 日誌（落盤的那一份）裡每一顆事件（經 `session-files.fixture.ts`）。 */
 async function logEvents(
   home: string,
   threadId: string,
@@ -884,7 +875,7 @@ describe('交付與重啟', () => {
     running = undefined;
 
     const server = await start(fx, [{ content: '好。' }]);
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     const withCookie = fetchWithCookie(cookie);
     // 拿歷史就把 thread 建起來了，路由才問得到錨。
     const page = await (await serveClient(server)).threadHistory('a');
@@ -997,7 +988,7 @@ describe('子代理拿的是那條 thread 的根', () => {
     let runId: string | undefined;
     const deadline = Date.now() + 15000;
     while (runId === undefined && Date.now() < deadline) {
-      // 子代理那一份的 id 是 `a/<runId>`，背景派的 runId 以 `bg-` 起頭（#1868）。
+      // 子代理那一份的 id 是 `a/<runId>`，背景派的 runId 以 `bg-` 起頭。
       const subagent = (await sessionsUnder(sessions)).find((session) =>
         session.id.startsWith('a/bg-'),
       );

@@ -1,5 +1,5 @@
 /**
- * 「這則回覆作廢」上線的形狀（[#520](https://github.com/DemianLi/nexus-agent/issues/520)）。
+ * 「這則回覆作廢」上線的形狀。
  *
  * **契約**：型別與折疊形狀。生產者是 harness 的 `ThreadPump`（`#applyStreamRetrySignal`）：串流中段出錯、決定整次重打的**當下**（`@nexus/core` 的 `stream-retry.ts` 用 `config.writer` 通知，與字片段同一條佇列、順序有保證），在 `llm-retry` frame 之前送這一顆。
  *
@@ -15,7 +15,7 @@
  *
  * 折疊器把 `messageId` 對應的 AI 回覆**整格拿掉**（連同它的推理）。`messageId` 先比 entry 的 `messageId`（日誌記的訊息 id），
  * 再比 entry 的 `id`（串流的 `run_id`）。找不到是 no-op，重複送也是 no-op——生產端不必先確認那則還在不在畫面上。
- * 只拿掉回覆本身，**不動工具卡**：工具卡不掛在回覆底下，作廢哪些工具呼叫是生產端另外要講清楚的事：#520 的生產端只在**串流中途**作廢（那時這一次嘗試還沒有任何工具呼叫成形），所以沒有工具卡要動。
+ * 只拿掉回覆本身，**不動工具卡**：工具卡不掛在回覆底下，作廢哪些工具呼叫是生產端另外要講清楚的事：生產端只在**串流中途**作廢（那時這一次嘗試還沒有任何工具呼叫成形），所以沒有工具卡要動。
  *
  * @module
  */
@@ -29,7 +29,7 @@ export interface MessageDiscardPayload {
   readonly messageId: string;
 }
 
-// 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
+// 名字→酬載表上屬於這個檔的格子，見 `custom-frame.ts`。
 declare module './custom-frame.js' {
   interface CustomFramePayloads {
     [MESSAGE_DISCARD]: MessageDiscardPayload;

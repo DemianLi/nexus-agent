@@ -1,5 +1,5 @@
 /**
- * 前台這一側的監督行程控制面（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §五）：
+ * 前台這一側的監督行程控制面（設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §五）：
  * 前台的 stdin 收 {@link FrontEvent}、stdout 送 {@link FrontRequest}，格式見 `supervisor-protocol.ts`。
  *
  * - **`ensure` 的回答是 `up`、`down` 或 `capacity`**，以 thread 為單位：同一條 thread 同時有幾個人在等，一則回答全部了結。
@@ -7,7 +7,7 @@
  *   接著重算名額再回 `up` 或 `capacity`（`harness/native/sandbox-spawner/README.md` 的逐出那一條）。
  *   舊行程的非逐出 `down` 在等待中的 `ensure` 送出之後才到時，也不算回答：前台重送一次（見 `#apply`）。
  * - **活著的行程表只由 `up`／`down` 維護**。前台重啟之後監督行程先把每條活著的送一次 `up`，表就這樣重建，不用另外問。
- * - 控制通道斷了（監督行程走了），在等的全部丟錯，之後的 `ensure` 也直接丟。
+ * - 控制通道斷了（監督行程走了），在等的全部丟錯，之後的 `ensure`、`approve` 也直接丟。
  * - **第一框是 `hello`**：建構時就先送自己的；監督行程送來的第一框也要是版本相等的 `hello`，帶著連宿主用的 token
  *   （{@link SupervisorClient.hostToken}）。不是就當控制通道壞了。
  * - 收到 `stop-admission`（監督行程要停機）就呼叫 `onStopAdmission`，回來之後回 `admission-stopped`。
@@ -62,7 +62,13 @@ interface Pending {
   readonly waiters: Set<Waiter>;
 }
 
-/** 控制通道斷了之後，`ensure` 丟這個。 */
+interface Approval {
+  readonly threadId: string;
+  readonly resolve: () => void;
+  readonly reject: (error: Error) => void;
+}
+
+/** 控制通道斷了之後，`ensure` 與 `approve` 丟這個。 */
 export class SupervisorGoneError extends Error {
   constructor() {
     super('監督行程的控制通道斷了');
@@ -82,6 +88,8 @@ export class SupervisorClient {
   readonly #warn: (message: string) => void;
   readonly #live = new Map<string, string>();
   readonly #pending = new Map<string, Pending>();
+  readonly #approvals = new Map<number, Approval>();
+  #nextApproval = 0;
   #buffer: Buffer = Buffer.alloc(0);
   #gone = false;
   #stats: SupervisorStats | undefined;
@@ -159,6 +167,32 @@ export class SupervisorClient {
     });
   }
 
+  /**
+   * 告訴監督行程人核准了這條 thread 的一顆中斷，等到回條。
+   *
+   * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；沒記到或那條 thread 先 `down` 丟 `Error`；`signal` 中止時以 `signal.reason` 拒絕。
+   */
+  approve(threadId: string, interruptId: string, signal?: AbortSignal): Promise<void> {
+    if (this.#gone) return Promise.reject(new SupervisorGoneError());
+    if (signal?.aborted) return Promise.reject(signal.reason as Error);
+    const request = (this.#nextApproval = (this.#nextApproval + 1) >>> 0);
+    return new Promise<void>((resolve, reject) => {
+      const settle = (done: () => void): void => {
+        this.#approvals.delete(request);
+        signal?.removeEventListener('abort', onAbort);
+        done();
+      };
+      const onAbort = (): void => settle(() => reject(signal?.reason as Error));
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.#approvals.set(request, {
+        threadId,
+        resolve: () => settle(resolve),
+        reject: (error) => settle(() => reject(error)),
+      });
+      this.#send({ type: 'approve', request, threadId, interruptId });
+    });
+  }
+
   /** 前台用完了這條 thread。監督行程只收只讀開啟的；轉成一般的不理，照 `--idle-ms` 收（`harness/native/sandbox-spawner/README.md` 的逐出那一條）。 */
   release(threadId: string): void {
     if (!this.#gone) this.#send({ type: 'release', threadId });
@@ -218,6 +252,10 @@ export class SupervisorClient {
         const socket = this.#live.get(event.threadId);
         this.#live.delete(event.threadId);
         this.#onDown?.(event.threadId, event.cause, socket);
+        for (const approval of [...this.#approvals.values()]) {
+          if (approval.threadId !== event.threadId) continue;
+          approval.reject(new Error(`thread "${event.threadId}" 的行程結束了（${event.cause}）`));
+        }
         if (event.cause === 'evicted') return;
         const pending = this.#pending.get(event.threadId);
         if (pending !== undefined && socket !== undefined && event.cause !== 'shutdown') {
@@ -247,6 +285,12 @@ export class SupervisorClient {
       case 'stats':
         this.#stats = event;
         return;
+      case 'approved': {
+        const approval = this.#approvals.get(event.request);
+        if (event.recorded) approval?.resolve();
+        else approval?.reject(new Error('沒有可記這顆核准的組合行程'));
+        return;
+      }
       case 'hello':
         this.#warn('[supervisor] 又收到一次 hello，略過');
         return;
@@ -271,6 +315,7 @@ export class SupervisorClient {
     for (const pending of this.#pending.values()) {
       for (const waiter of pending.waiters) waiter.reject(error);
     }
+    for (const approval of [...this.#approvals.values()]) approval.reject(error);
     this.#pending.clear();
     this.#live.clear();
   }

@@ -1,9 +1,9 @@
 /**
- * 切換核准政策時對模型講一聲（[#2057](https://github.com/DemianLi/nexus-agent/issues/2057)）。
+ * 切換核准政策時對模型講一聲。
  *
  * 要發的通知由日誌推出來：`/permission` 那一對 `command/run`／`command/done` 之間值真的變了的 `approval/policy`，
  * 扣掉已經記成 `user/message` 的通知。起始值與續接收回不在命令裡，不發。`/permission` 只跑在兩輪之間，下一輪的 `preStep`
- * 一定先於模型回覆，所以切換之後已有 `assistant/message` 的（#2057 之前寫的日誌）算過期，不補發。
+ * 一定先於模型回覆，所以切換之後已有 `assistant/message` 的算過期，不補發。
  *
  * `PolicyNoticeLedger` 經 `observe` 逐顆吃（接上時它先重播已有的事件），listener 不碰 `log.events`（那是整份副本）。
  *
@@ -12,7 +12,7 @@
 
 import type { PreStepInjection, PreStepInvocation, PreStepListener } from '@nexus/agent-loop';
 // 讓 `command/run`／`command/done` 的宣告合併進得了這個編譯單元；沒有執行期的引用。
-import type {} from '@nexus/plugin-commands';
+import type {} from '@nexus/commands';
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
 import type { SessionEvent, SessionLookup } from '@nexus/session';
 

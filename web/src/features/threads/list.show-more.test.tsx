@@ -7,9 +7,10 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import type { ThreadDirectory } from '@/features/threads/use-directory';
 import type { ThreadManagement } from '@/features/threads/management';
 import type { RowStatus } from '@/features/threads/status';
+import { fakeDirectory, fakeManagement } from '@/test/thread-fixtures';
 
 /**
- * 側欄每組先畫幾條（#2960）接上畫面：組尾按鈕、焦點、一定要看得到的列、搜尋與封存照同一套、釘選不設上限、重開回到起點。
+ * 側欄每組先畫幾條接上畫面：組尾按鈕、焦點、一定要看得到的列、搜尋與封存照同一套、釘選不設上限、重開回到起點。
  * 條數的規則驗在 `show-more.test.ts`；這裡的列都放在「今天」同一組，數的是組裡畫出來的列。
  */
 
@@ -31,34 +32,7 @@ function directory(
   items: readonly ThreadSummary[],
   statuses: ReadonlyMap<string, RowStatus> = new Map(),
 ): ThreadDirectory {
-  return {
-    listing: { kind: 'ok', result: { items, unreadable: 0 } },
-    statusOf: (item) => statuses.get(item.threadId),
-    blankOf: (item) => item.blank,
-    refresh: () => undefined,
-    placeholders: [],
-    addPlaceholder: () => undefined,
-    pushedSets: {},
-    loadMore: () => undefined,
-    loadingMore: false,
-    ensureRows: () => undefined,
-    findTitles: () => Promise.resolve(undefined),
-    removals: 0,
-  };
-}
-
-function management(overrides: Partial<ThreadManagement> = {}): ThreadManagement {
-  return {
-    pinnedIds: [],
-    archivedIds: new Set(),
-    titles: new Map(),
-    onPin: async () => undefined,
-    onUnpin: async () => undefined,
-    onArchive: async () => undefined,
-    onUnarchive: async () => undefined,
-    onRename: async () => undefined,
-    ...overrides,
-  };
+  return fakeDirectory(items, { statusOf: (item) => statuses.get(item.threadId) });
 }
 
 function renderList({
@@ -119,7 +93,7 @@ describe('時間組', () => {
 
   it('新露出的第一列是目前這條（按不了）：焦點落在它的「⋯」', () => {
     // 排在 50 條以內的目前這條會被自動延伸包住，不會在新露出的那一批開頭；第 51 條不會，10 → 30 → 50 → 70 的第三次就露出它。
-    renderList({ items: threads(80), current: 't51', manage: management() });
+    renderList({ items: threads(80), current: 't51', manage: fakeManagement() });
     fireEvent.click(moreIn(today())!);
     fireEvent.click(moreIn(today())!);
     fireEvent.click(moreIn(today())!);
@@ -191,7 +165,7 @@ describe('搜尋、封存、釘選', () => {
     const items = threads(35);
     renderList({
       items,
-      manage: management({ archivedIds: new Set(items.map((item) => item.threadId)) }),
+      manage: fakeManagement({ archivedIds: new Set(items.map((item) => item.threadId)) }),
     });
     const archived = screen.getByTestId('thread-archived');
     fireEvent.click(within(archived).getByRole('button', { name: /已封存/ }));
@@ -203,7 +177,10 @@ describe('搜尋、封存、釘選', () => {
 
   it('釘選區全部顯示', () => {
     const items = threads(35);
-    renderList({ items, manage: management({ pinnedIds: items.map((item) => item.threadId) }) });
+    renderList({
+      items,
+      manage: fakeManagement({ pinnedIds: items.map((item) => item.threadId) }),
+    });
     const pinned = screen.getByTestId('thread-pinned');
     expect(titlesIn(pinned)).toHaveLength(35);
     expect(moreIn(pinned)).toBeNull();

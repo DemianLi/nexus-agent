@@ -1,5 +1,5 @@
 /**
- * `copy_file`：伺服端照位元組把一個檔複製到還不存在的路徑（[#2289](https://github.com/DemianLi/nexus-agent/issues/2289)）。
+ * `copy_file`：伺服端照位元組把一個檔複製到還不存在的路徑。
  *
  * 模型「讀進來再整檔寫出去」會把內容轉抄壞：出廠模型去掉 `read_file` 的行號時連開頭空白一起剝。複製交給伺服端做，內容不經模型。
  *
@@ -22,7 +22,6 @@ import { z } from 'zod';
 
 import { TOOL_FS_SERVICE } from './settings/tool-fs.js';
 
-/** 工具名。 */
 export const COPY_FILE_TOOL_NAME = 'copy_file';
 
 /** 成功時寫進 `tool/result` 的 `meta`。 */
@@ -51,13 +50,11 @@ function logCloseError(from: string): (error: unknown) => void {
 }
 
 const schema = z.object({
-  source_path: z.string().describe('Path of the existing file to copy.'),
-  destination_path: z.string().describe('Path of the new file. Must not exist yet.'),
+  source_path: z.string().describe('File to copy.'),
+  destination_path: z.string().describe('New path; must not exist.'),
 });
 
 /**
- * 建工具。
- *
  * @param backendOf - 被叫的那一刻折出來的 backend（這次組裝的 fs 把手）。
  */
 export function createCopyFileTool(backendOf: () => AnyBackendProtocol | undefined) {
@@ -95,8 +92,7 @@ export function createCopyFileTool(backendOf: () => AnyBackendProtocol | undefin
     {
       name: COPY_FILE_TOOL_NAME,
       description:
-        'Copy an existing file to a new path byte for byte, without retyping its content. Use this instead of read_file ' +
-        'followed by write_file when the new file should have the same content. The destination must not exist yet.',
+        'Copy a file byte for byte. Use instead of read_file then write_file when the content stays the same.',
       schema,
     },
   );

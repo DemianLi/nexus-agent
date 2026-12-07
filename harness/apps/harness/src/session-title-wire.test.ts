@@ -1,5 +1,5 @@
 /**
- * 退回標題在產品路徑上的樣子（[#647](https://github.com/DemianLi/nexus-agent/issues/647)）：誰在什麼時刻寫、線上送出什麼、
+ * 退回標題在產品路徑上的樣子：誰在什麼時刻寫、線上送出什麼、
  * 歷史帶什麼、模型看不看得到。規則本身在 `session-title.test.ts`。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`，CLI 走 `--live` 以外的預設（echo）。
@@ -33,12 +33,15 @@ import {
   noSessions,
   shippedPlugins,
   TEST_BROWSER_AUTH,
+  useCleanup,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
+
+const { track } = useCleanup();
 
 /** 超過 40 個位元組，所以標題是截過的、跟這句話本身不一樣。 */
 const FIRST = '請幫我把登入頁面的錯誤訊息改成中文並補上測試';
@@ -84,7 +87,7 @@ async function openReal(
   const model = new ScriptedChatModel({ turns: replies.map((content) => ({ content })) });
   const built = await createNexusAgent({ model, checkpointer: new MemorySaver(), plugins: [] });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'title-real',
     undefined,
     seed,
@@ -115,102 +118,83 @@ async function openReal(
 
 describe('web 那條：開跑時寫一次、推一顆', () => {
   it('第一句開跑：領走之後、模型之前寫一顆，線上推一顆，折出來就是它；第二句不再寫', async () => {
-    const thread = await openReal(['第一個回覆。', '第二個回覆。']);
-    try {
-      await thread.pump.submit({ kind: 'message', text: FIRST });
-      await thread.pump.submit({ kind: 'message', text: '再改一下按鈕' });
-      await thread.pump.whenIdle();
+    const thread = track(await openReal(['第一個回覆。', '第二個回覆。']));
+    await thread.pump.submit({ kind: 'message', text: FIRST });
+    await thread.pump.submit({ kind: 'message', text: '再改一下按鈕' });
+    await thread.pump.whenIdle();
 
-      const events = thread.pump.sessionLog.events;
-      const titles = titleEvents(events);
-      const firstStart = events.find((event) => event.type === 'turn/start')!;
-      expect(titles.map((event) => event.data)).toEqual([
-        { title: FIRST_TITLE, messageSeqs: [firstStart.seq], source: { kind: 'fallback' } },
-      ]);
-      // 日誌上的先後：`turn/start` → 領走 → 標題 → 這一輪的第一次模型呼叫。
-      const order = events
-        .filter((event) => event.seq > firstStart.seq)
-        .map((event) => event.type)
-        .filter((type) => ['inbox/spliced', 'session/title', 'model/start'].includes(type));
-      expect(order.slice(0, 3)).toEqual(['inbox/spliced', 'session/title', 'model/start']);
+    const events = thread.pump.sessionLog.events;
+    const titles = titleEvents(events);
+    const firstStart = events.find((event) => event.type === 'turn/start')!;
+    expect(titles.map((event) => event.data)).toEqual([
+      { title: FIRST_TITLE, messageSeqs: [firstStart.seq], source: { kind: 'fallback' } },
+    ]);
+    // 日誌上的先後：`turn/start` → 領走 → 標題 → 這一輪的第一次模型呼叫。
+    const order = events
+      .filter((event) => event.seq > firstStart.seq)
+      .map((event) => event.type)
+      .filter((type) => ['inbox/spliced', 'session/title', 'model/start'].includes(type));
+    expect(order.slice(0, 3)).toEqual(['inbox/spliced', 'session/title', 'model/start']);
 
-      // 線上：一顆，落在領走那顆推送之後、這一輪第一顆 `messages` 之前。
-      expect(titlePushes(thread.frames)).toEqual([{ title: FIRST_TITLE }]);
-      const at = thread.frames.findIndex(isTitlePush);
-      expect(thread.frames.findIndex(isInboxClaim)).toBeLessThan(at);
-      expect(thread.frames.findIndex((frame) => frame.method === 'messages')).toBeGreaterThan(at);
-      expect(reduceAll(emptyConversation(), thread.frames).title).toBe(FIRST_TITLE);
-    } finally {
-      await thread.close();
-    }
+    // 線上：一顆，落在領走那顆推送之後、這一輪第一顆 `messages` 之前。
+    expect(titlePushes(thread.frames)).toEqual([{ title: FIRST_TITLE }]);
+    const at = thread.frames.findIndex(isTitlePush);
+    expect(thread.frames.findIndex(isInboxClaim)).toBeLessThan(at);
+    expect(thread.frames.findIndex((frame) => frame.method === 'messages')).toBeGreaterThan(at);
+    expect(reduceAll(emptyConversation(), thread.frames).title).toBe(FIRST_TITLE);
   }, 20000);
 
   it('只進日誌：第二輪模型讀到的對話裡沒有標題那一則', async () => {
-    const thread = await openReal(['第一個回覆。', '第二個回覆。']);
-    try {
-      await thread.pump.submit({ kind: 'message', text: FIRST });
-      await thread.pump.submit({ kind: 'message', text: '再改一下按鈕' });
-      await thread.pump.whenIdle();
-      expect(titleEvents(thread.pump.sessionLog.events)).toHaveLength(1);
-      const second = thread.model.prompts[1] ?? [];
-      // 模型那一側：系統提示、兩句人話、一則回覆，**沒有多一則**，也沒有一則是標題本身。
-      expect(second.map((message) => message.getType())).toEqual([
-        'system',
-        'human',
-        'ai',
-        'human',
-      ]);
-      expect(second.map((message) => message.text)).not.toContain(FIRST_TITLE);
-    } finally {
-      await thread.close();
-    }
+    const thread = track(await openReal(['第一個回覆。', '第二個回覆。']));
+    await thread.pump.submit({ kind: 'message', text: FIRST });
+    await thread.pump.submit({ kind: 'message', text: '再改一下按鈕' });
+    await thread.pump.whenIdle();
+    expect(titleEvents(thread.pump.sessionLog.events)).toHaveLength(1);
+    const second = thread.model.prompts[1] ?? [];
+    // 模型那一側：系統提示、兩句人話、一則回覆，**沒有多一則**，也沒有一則是標題本身。
+    expect(second.map((message) => message.getType())).toEqual(['system', 'human', 'ai', 'human']);
+    expect(second.map((message) => message.text)).not.toContain(FIRST_TITLE);
   }, 20000);
 
   it('18 以前的日誌接回來：目標排的一輪不寫；下一句人話開跑時補寫，推的是整份日誌裡第一則', async () => {
     const old = new SessionLog('title-real');
     old.append('turn/start', { kind: 'message', text: '上一個行程的第一句' });
     old.append('turn/end', {});
-    const thread = await openReal(['續行的回覆。', '這一句的回覆。'], old.events);
-    try {
-      await thread.pump.submit({
-        kind: 'goal',
-        text: '繼續做',
-        goalId: 'g1' as GoalId,
-        revision: 1,
-        round: 1,
-      });
-      expect(titleEvents(thread.pump.sessionLog.events)).toEqual([]);
-      await thread.pump.submit({ kind: 'message', text: '接回來之後的一句' });
-      await thread.pump.whenIdle();
-      expect(titleEvents(thread.pump.sessionLog.events).map((event) => event.data)).toEqual([
-        { title: '上一個行程的第一句', messageSeqs: [0], source: { kind: 'fallback' } },
-      ]);
-      expect(titlePushes(thread.frames)).toEqual([{ title: '上一個行程的第一句' }]);
-    } finally {
-      await thread.close();
-    }
+    const thread = track(await openReal(['續行的回覆。', '這一句的回覆。'], old.events));
+    await thread.pump.submit({
+      kind: 'goal',
+      text: '繼續做',
+      goalId: 'g1' as GoalId,
+      revision: 1,
+      round: 1,
+    });
+    expect(titleEvents(thread.pump.sessionLog.events)).toEqual([]);
+    await thread.pump.submit({ kind: 'message', text: '接回來之後的一句' });
+    await thread.pump.whenIdle();
+    expect(titleEvents(thread.pump.sessionLog.events).map((event) => event.data)).toEqual([
+      { title: '上一個行程的第一句', messageSeqs: [0], source: { kind: 'fallback' } },
+    ]);
+    expect(titlePushes(thread.frames)).toEqual([{ title: '上一個行程的第一句' }]);
   }, 20000);
 });
 
 describe('寫不進去只講一聲，那一輪照跑（`onUserMessage` 的 catch）', () => {
   it('pump：warn 一行，那一輪照常收尾，模型照樣回', async () => {
     const warnings: string[] = [];
-    const thread = await openReal(['第一個回覆。'], undefined, (message) => warnings.push(message));
-    try {
-      breakTitleWrites(thread.pump.sessionLog);
-      await thread.pump.submit({ kind: 'message', text: FIRST });
-      await thread.pump.whenIdle();
+    const thread = track(
+      await openReal(['第一個回覆。'], undefined, (message) => warnings.push(message)),
+    );
+    breakTitleWrites(thread.pump.sessionLog);
+    await thread.pump.submit({ kind: 'message', text: FIRST });
+    await thread.pump.whenIdle();
 
-      const types = thread.pump.sessionLog.events.map((event) => event.type);
-      expect(types).not.toContain('session/title');
-      expect(types).not.toContain('turn/failed');
-      expect(types.at(-1)).toBe('turn/end');
-      expect(thread.model.prompts).toHaveLength(1);
-      expect(titlePushes(thread.frames)).toEqual([]);
-      expect(warnings).toEqual(['[標題] thread title-real 的退回標題寫不進去：Error: 磁碟滿了']);
-    } finally {
-      await thread.close();
-    }
+    const types = thread.pump.sessionLog.events.map((event) => event.type);
+    expect(types).not.toContain('session/title');
+    expect(types).not.toContain('turn/failed');
+    expect(types.at(-1)).toBe('turn/end');
+    expect(thread.model.prompts).toHaveLength(1);
+    expect(titlePushes(thread.frames)).toEqual([]);
+    expect(warnings).toEqual(['[標題] thread title-real 的退回標題寫不進去：Error: 磁碟滿了']);
   }, 20000);
 
   it('serve：createWireHandler 拿到的 warn 一路傳到 pump', async () => {
@@ -218,35 +202,33 @@ describe('寫不進去只講一聲，那一輪照跑（`onUserMessage` 的 catch
     const model = new ScriptedChatModel({ turns: [{ content: '回覆。' }] });
     const built = await createNexusAgent({ model, checkpointer: new MemorySaver(), plugins: [] });
     let rootLog: SessionLog | undefined;
-    const handler = createWireHandler({
-      auth: TEST_BROWSER_AUTH,
-      warn: (message) => warnings.push(message),
-      createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
-        commands: emptyCommandPoint(),
-        dispose: async () => built.dispose(),
-        attachSessions: (sessions) => {
-          rootLog = sessions.root;
-          breakTitleWrites(sessions.root);
-          return { detach: async () => {} };
-        },
+    const handler = track(
+      createWireHandler({
+        auth: TEST_BROWSER_AUTH,
+        warn: (message) => warnings.push(message),
+        createAgent: async () => ({
+          agent: built.agent,
+          commands: emptyCommandPoint(),
+          dispose: async () => built.dispose(),
+          attachSessions: (sessions) => {
+            rootLog = sessions.root;
+            breakTitleWrites(sessions.root);
+            return { detach: async () => {} };
+          },
+        }),
       }),
+    );
+    const client = createWireClient({
+      baseUrl: 'http://title.test',
+      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
     });
-    try {
-      const client = createWireClient({
-        baseUrl: 'http://title.test',
-        fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-      });
-      expect((await client.runStart('title-serve', FIRST)).type).toBe('success');
-      const deadline = Date.now() + 10000;
-      while (rootLog?.events.at(-1)?.type !== 'turn/end' && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      expect(rootLog?.events.at(-1)?.type).toBe('turn/end');
-      expect(warnings).toEqual(['[標題] thread title-serve 的退回標題寫不進去：Error: 磁碟滿了']);
-    } finally {
-      await handler.close();
+    expect((await client.runStart('title-serve', FIRST)).type).toBe('success');
+    const deadline = Date.now() + 10000;
+    while (rootLog?.events.at(-1)?.type !== 'turn/end' && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
+    expect(rootLog?.events.at(-1)?.type).toBe('turn/end');
+    expect(warnings).toEqual(['[標題] thread title-serve 的退回標題寫不進去：Error: 磁碟滿了']);
   }, 20000);
 
   it('CLI：printer.error 一行，那一輪照常收尾', async () => {
@@ -340,7 +322,7 @@ describe('CLI 那條', () => {
 
 describe('上限從組裝一路傳到用的那一刻', () => {
   it('pump 建構時就驗：上限壞了當場拋，不等到第一句開跑', () => {
-    const idle = {} as PumpAgent;
+    const idle = fakePumpAgent();
     expect(
       () =>
         new ThreadPump(idle, 't', undefined, undefined, undefined, { maxWords: 0, maxBytes: 40 }),
@@ -351,7 +333,7 @@ describe('上限從組裝一路傳到用的那一刻', () => {
     const old = new SessionLog('old');
     old.append('turn/start', { kind: 'message', text: FIRST });
     old.append('turn/end', {});
-    const idle = {} as PumpAgent;
+    const idle = fakePumpAgent();
 
     async function historyTitle(limits?: { maxWords: number; maxBytes: number }) {
       const handler = createWireHandler({

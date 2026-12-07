@@ -1,5 +1,5 @@
 /**
- * MCP 反問走線上（[#1098](https://github.com/DemianLi/nexus-agent/issues/1098)）：真的 `createWireHandler`＋`WireClient`，
+ * MCP 反問走線上：真的 `createWireHandler`＋`WireClient`，
  * 量 web 端實際會收到、會送的東西——
  *
  * 1. 下行是問答卡，`origin` 說清楚哪台 server、哪支工具在問；折出來的待答項是 `question`，不是核准卡。
@@ -7,16 +7,15 @@
  *    `answerResponse` 與 `declineResponse` 這兩個既有的 wire 回覆形狀，server 分別收到 `accept`／`decline`。
  */
 
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { MemorySaver } from '@langchain/langgraph';
 import { createHostServicesPlugin } from '@nexus/core';
-import { MCP_POOL_SERVICE, McpConnectionPool } from '@nexus/plugin-mcp';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { MCP_POOL_SERVICE } from '@nexus/plugin-mcp';
 import {
   answerResponse,
   appendAnswers,
-  createWireClient,
   declineResponse,
   emptyConversation,
   QUESTION_PENDING_KIND,
@@ -26,17 +25,10 @@ import type { ConversationState, Event } from '@nexus/wire';
 import { afterEach, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { mcpRows } from './mcp-rows.fixture.js';
-import {
-  emptyCommandPoint,
-  loopbackRequest,
-  shippedPlugins,
-  TEST_BROWSER_AUTH,
-} from './fixtures.js';
+import { shippedPlugins, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
-import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
+import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 
 const SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
@@ -48,7 +40,7 @@ afterEach(async () => {
 });
 
 /**
- * @param shared - 給了就經宿主服務交連線池（serve 的形狀，#1677），`args` 多帶一個記號好數子行程；`call` 換掉這條 thread 要叫的工具。
+ * @param shared - 給了就經宿主服務交連線池（serve 的形狀），`args` 多帶一個記號好數子行程；`call` 換掉這條 thread 要叫的工具。
  */
 async function open(
   threadId: string,
@@ -75,7 +67,7 @@ async function open(
       ...shipped,
       ...(await mcpRows({
         serverName: 'srv',
-        // 量的不是核准：這台的工具都不問（#1622 起沒寫 approval 就整台都問）。
+        // 量的不是核准：這台的工具都不問（沒寫 approval 就整台都問）。
         approval: { default: 'allow' },
         connection: {
           transport: 'stdio',
@@ -85,20 +77,9 @@ async function open(
       })),
     ],
   });
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
-      commands: emptyCommandPoint(),
-      dispose: () => built.dispose(),
-      attachSessions: composeAttachSessions(built),
-    }),
-  });
+  const handler = wireHandlerOver(built);
   opened.push(handler);
-  const client = createWireClient({
-    baseUrl: 'http://wire-elicit.test',
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, 'http://wire-elicit.test');
   const events = await client.openEvents(threadId);
   const session = {
     client,
@@ -188,9 +169,9 @@ it('拒絕（declineResponse）→ server 收到 decline', async () => {
 }, 60_000);
 
 /**
- * #1677 驗收 E：兩條 thread 共用池裡同一條連線（同一個子行程），A 叫會反問的工具停在問答卡上的時候，B 叫別支工具照常完成、
- * 下行沒有問答卡；A 回答之後那支呼叫完成。plugin 的反問走 LangGraph `interrupt()`，停在**呼叫者**那張圖上，所以不用另外路由
- * （Q3 (a)）。每條 thread 各自一份組裝（各自的註冊表與工具物件），跟 serve 一樣。
+ * 兩條 thread 共用池裡同一條連線（同一個子行程），A 叫會反問的工具停在問答卡上的時候，B 叫別支工具照常完成、
+ * 下行沒有問答卡；A 回答之後那支呼叫完成。plugin 的反問走 LangGraph `interrupt()`，停在**呼叫者**那張圖上，所以不用另外路由。
+ * 每條 thread 各自一份組裝（各自的註冊表與工具物件），跟 serve 一樣。
  */
 it('共用一條連線：A 的問答卡只出在 A；B 同時叫別支工具不受影響；A 回答後完成', async () => {
   const pool = new McpConnectionPool({ log: () => undefined });
@@ -231,16 +212,3 @@ it('共用一條連線：A 的問答卡只出在 A；B 同時叫別支工具不�
     await pool.close();
   }
 }, 60_000);
-
-/** 命令列含記號的行程；不經 shell（同 `idle-eviction.test.ts`）。 */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}

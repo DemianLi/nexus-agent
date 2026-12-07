@@ -33,14 +33,16 @@ permissions:
 #       異動與格式檢查（PR 標題、升級指南、Markdown 連結、大檔）、CI 腳本的測試、lockfile 新版本的發布年齡、
 #       受影響套件的型別檢查（改到的與下游，讀合併後那一輪存的快取）、異動檔的 format 與 lint、
 #       這次改到的測試檔加上改到的原始檔同名的測試檔；改到重放快照的輸入時加跑快照測試（#1556）；
-#       動到 web 的 tsx、css 或顏色 token 的產生器時加跑 web 的設計護欄測試（#2757）；動到 web 的 ts、tsx 時加跑結構護欄測試（#2883）。
+#       動到 web 的 tsx、css 或顏色 token 的產生器時加跑 web 的設計護欄測試（#2757）；動到 web 的 ts、tsx 時加跑結構護欄測試（#2883）；
+#       動到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 .ts 時加跑全樹掃描守衛（#3480）；改到某支守衛另外讀的檔
+#       （見 plan_ci.py 的 HARNESS_SCAN_INPUTS）時加跑那一支（#3489）。動到打包讀的檔時（plan 的 pack），另外跑 sandbox-spawner 與 packed-install。
 #   - 全跑：develop → main 的 PR、main 的 push、合進 develop 之後，以及動到 `.github/workflows|scripts|actions` 的功能 PR
 #     （改壞了 CI 自己，合併前只有全跑驗得出來）。合進 develop 之後那一輪由 post-merge.yml 帶 `full: true` 呼叫這支，
 #     每個 develop commit 一輪、不被下一個 commit 取消、不擋合併；check 名稱帶呼叫端前綴 `完整一輪 / gate`，
 #     跟 required 的 `gate` 不同名。這一輪的 typecheck 把 buildinfo 與宣告檔存成快取，給輕的模式讀。
 #
 # 全跑的結構：plan 算出模式與要不要掃，各項檢查平行跑，最後由 gate 收斂成單一 required check。
-# 輕的模式，中間那一段整排 skipped；plan 成功、rust 為 false、其餘全是 skipped 時 gate 不起 job（skipped 的 gate 算通過），其餘情況 gate 照跑、照判。
+# 輕的模式，中間那一段除了 sandbox-spawner 與 packed-install（看 plan 的 rust、pack）整排 skipped；plan 成功、rust 為 false、其餘全是 skipped 時 gate 不起 job（skipped 的 gate 算通過），其餘情況 gate 照跑、照判。
 #
 #   plan ─┬─ static ───────────┐   CI 腳本的測試、format、lint、web build、web 的瀏覽器護欄
 #         ├─ typecheck ────────┤
@@ -60,7 +62,7 @@ permissions:
 # ＋ sandbox-spawner 接 packed-install 1（依序，同時只有一個）＋ sandbox-spawner-arm64 1 ＋ e2e-single 接 e2e-native 1（依序）
 # ＋ e2e-per-thread 1 ＝ 13。plan 在它之前、gate 在它之後，不同時。
 # 合併後那一輪的 post-merge.yml 另有 native agent loop 4 片，跟這一段同時跑。
-# 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate（rust 為 true 時中間多一個 sandbox-spawner），依序跑，同時只有 1 個，
+# 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate（rust 為 true 時中間多一個 sandbox-spawner，pack 為 true 時再接 packed-install），依序跑，同時只有 1 個，
 # 所以合併後的一輪加上兩張功能 PR 同時跑是 13 ＋ 4 ＋ 1 ＋ 1 ＝ 19，在 20 之內。
 # 這兩個算式由 .github/scripts/test_ci_workflow.py 釘住：ci.yml 加 job、加矩陣格或 native agent loop 加片時它會紅；post-merge.yml
 # 另加平行的 job 時要自己改算式。
@@ -78,6 +80,7 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
       ts: ${{ steps.plan.outputs.ts }}
       rust: ${{ steps.plan.outputs.rust }}
+      pack: ${{ steps.plan.outputs.pack }}
       base_sha: ${{ steps.base.outputs.sha }}
       changed_count: ${{ steps.checks.outputs.count }}
       affected: ${{ steps.light.outputs.affected }}
@@ -314,18 +317,18 @@ jobs:
       - name: 瀏覽器護欄
         run: pnpm --filter @nexus/web --fail-if-no-match run test:guard
 
-  # 產物驗證（#1502）：每次全跑都跑 pack 與安裝驗證，不只在發版時。
+  # 產物驗證（#1502）：pack 與安裝驗證不只在發版時。
   # `pnpm deploy --prod` 打成 tar.gz → 在 repo 外解開 → 純 node 驗 sha256、靜態檢查、`--version`、flock、會話 header 的戳記、
   # serve 起得來並回 200、SIGTERM exit 0。**解開後不再跑任何 install**，所以整段沒有一步會連 registry。
   # Node 鎖在 manifest `engines` 的下限 22.19.0，不跟 setup 的主版本 24：下限才是我們對使用者承諾的最低版本。
   # 這裡是下限上的「已安裝產物」冒煙；同一個下限上的「原始碼」冒煙在 node-compat 的 22.19 那一格。兩邊的版本由
   # .github/scripts/test_ci_workflow.py 對著 `engines` 釘住。
-  # 只在動到 TypeScript 相關檔案時跑（同 static）；`.github/workflows/`、`.github/scripts/` 的異動 plan 也算進去。
+  # 不看模式，看 plan 的 pack：全跑時動到 TypeScript 相關檔案（同 static），或任何一輪動到打包讀的檔（plan_ci.py 的 PACK_RE）。
   # 包裡的 spawner 用 sandbox-spawner 這一輪編好、測過的那一份，這裡不編 Rust。plan 保證這個 job 要跑時 rust 為 true。
   packed-install:
     name: packed-install
     needs: [plan, sandbox-spawner]
-    if: needs.plan.outputs.mode == 'full' && needs.plan.outputs.ts == 'true'
+    if: needs.plan.outputs.pack == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -343,12 +346,12 @@ jobs:
           path: ${{ runner.temp }}
       - name: 解開沙箱 spawner 的 bundle
         run: mkdir "$RUNNER_TEMP/spawner" && tar -xf "$RUNNER_TEMP/spawner-bundle.tar" -C "$RUNNER_TEMP/spawner"
-      # 監督行程與宿主不進產物（operations.md〈行程模型〉），只給下面驗證那一步的 per-thread 用（#2657）。
+      # 監督行程、宿主與組合行程不進產物（operations.md〈行程模型〉），只給下面驗證那一步的 per-thread 用（#2657）。
       - uses: actions/download-artifact@v8
         with:
           name: per-thread-binaries-linux-x64
           path: ${{ runner.temp }}
-      - name: 解開監督行程與宿主
+      - name: 解開監督行程、宿主與組合行程
         run: mkdir "$RUNNER_TEMP/per-thread" && tar -xf "$RUNNER_TEMP/per-thread-binaries.tar" -C "$RUNNER_TEMP/per-thread"
       - name: 打包
         run: pnpm run release:pack --spawner "$RUNNER_TEMP/spawner"
@@ -521,8 +524,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/sandbox-spawner
         with:
-          bundle: ${{ needs.plan.outputs.mode == 'full' && needs.plan.outputs.ts == 'true' && 'sandbox-spawner-linux-x64' || '' }}
-          per-thread-binaries: ${{ needs.plan.outputs.mode == 'full' && needs.plan.outputs.ts == 'true' && 'per-thread-binaries-linux-x64' || '' }}
+          bundle: ${{ needs.plan.outputs.pack == 'true' && 'sandbox-spawner-linux-x64' || '' }}
+          per-thread-binaries: ${{ needs.plan.outputs.pack == 'true' && 'per-thread-binaries-linux-x64' || '' }}
       - uses: ./.github/actions/setup
       # 宿主的 MCP 對官方 server 跑符合性測試（#2570）：對手是 node 起的官方 2.x／1.x server，所以排在 setup 之後；測試全標 #[ignore]，
       # 不帶 --ignored 就一支都不跑，所以要核對實際跑到的數目不是 0（test_ci_workflow.py 釘住這一步）。
@@ -543,13 +546,14 @@ jobs:
       - name: 真的 spawner 跑整合測試
         shell: bash
         run: |
-          pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/sandbox-spawner.integration src/git-sandbox.integration src/mcp-sandbox.integration src/kernel-file-lock.integration src/per-thread.integration | tee "$RUNNER_TEMP/spawner-integration.txt"
+          pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/sandbox-spawner.integration src/git-sandbox.integration src/mcp-sandbox.integration src/kernel-file-lock.integration src/kernel-leaf.integration src/kernel-tree-commit.integration src/kernel-conformance.integration src/per-thread.integration | tee "$RUNNER_TEMP/spawner-integration.txt"
           grep -Eq 'Tests +([0-9]+ failed \| )?[1-9][0-9]* passed' "$RUNNER_TEMP/spawner-integration.txt"
         env:
           NO_COLOR: '1'
           NEXUS_SPAWNER_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-sandbox-spawner
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
           NEXUS_COMPOSITION_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-composition
+          NEXUS_COMPOSITION_HOOKS_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/debug/nexus-composition
       # 「批次窗口裡那一句搜得到」用 per-thread 再跑一次（#2689）：靠前台搜之前請對話行程排空。只跑這一支，同檔其餘測的是前台搜尋本身，與行程模型無關。
       # 沒設 NEXUS_E2E_PROCESS_MODEL 時照 single 跑、照樣綠，所以 env 要釘；`-t` 篩不到任何一支時 vitest 照樣 exit 0，test_ci_workflow.py 釘住這個名字還在。
       - name: per-thread 跑內容搜尋
@@ -596,13 +600,14 @@ jobs:
       - name: 真的 spawner 跑整合測試
         shell: bash
         run: |
-          pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/sandbox-spawner.integration src/git-sandbox.integration src/mcp-sandbox.integration src/kernel-file-lock.integration src/per-thread.integration | tee "$RUNNER_TEMP/spawner-integration.txt"
+          pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/sandbox-spawner.integration src/git-sandbox.integration src/mcp-sandbox.integration src/kernel-file-lock.integration src/kernel-leaf.integration src/kernel-tree-commit.integration src/kernel-conformance.integration src/per-thread.integration | tee "$RUNNER_TEMP/spawner-integration.txt"
           grep -Eq 'Tests +([0-9]+ failed \| )?[1-9][0-9]* passed' "$RUNNER_TEMP/spawner-integration.txt"
         env:
           NO_COLOR: '1'
           NEXUS_SPAWNER_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-sandbox-spawner
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
           NEXUS_COMPOSITION_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-composition
+          NEXUS_COMPOSITION_HOOKS_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/debug/nexus-composition
 
   # 真瀏覽器的對話 e2e（#1602）：子行程起真的 serve（模型是腳本，不帶 key、不打模型端點），供應這裡 build 出來的 dist，Chrome 開它。
   # 只在合併後完整一輪跑（#1602；#2088 決議第 5 條：瀏覽器檢查不擋功能 PR 的 gate）：PR 與 main 的 push 上 skipped，gate 照 inputs.full 判。
@@ -688,10 +693,10 @@ jobs:
   #   - plan 必須是 success（它掛了，其餘全 skip，不能因此綠燈；輕的模式的檢查也在它裡面）；
   #   - 該跑的 job 必須是 success，failure / cancelled 一律紅；
   #   - 只有 plan 明說「輕的模式」或「不用掃」時，其餘才允許是 skipped。
-  #     五個例外不看模式：sandbox-spawner 看 plan 的 rust（true 要 success、false 要 skipped）；sandbox-spawner-arm64、
+  #     六個例外不看模式：sandbox-spawner 看 plan 的 rust、packed-install 看 plan 的 pack（true 要 success、false 要 skipped）；sandbox-spawner-arm64、
   #     e2e-single、e2e-native 與 e2e-per-thread 看是不是合併後完整一輪（`inputs.full`，是要 success、不是要 skipped）。
   #
-  # 輕的模式下擋合併的檢查都在 plan 裡，plan 成功、rust 為 false（沒動到 spawner 與它的接縫）、其餘全是 skipped 時，下面的判斷不會有別的結論，
+  # 輕的模式下擋合併的檢查除了 sandbox-spawner、packed-install 都在 plan 裡，plan 成功、rust 為 false（沒動到 spawner 與它的接縫，pack 為 true 時 rust 也是 true）、其餘全是 skipped 時，下面的判斷不會有別的結論，
   # gate 就不起 job：skipped 的 `gate` 照樣算通過，省掉一個 job 的排隊與啟動。四個條件少一個就照跑、照判。
   # if 列的 job 要跟 needs 一致，test_ci_workflow.py 會核。
   gate:
@@ -739,6 +744,7 @@ jobs:
           PACKED_INSTALL: ${{ needs.packed-install.result }}
           NODE_COMPAT: ${{ needs.node-compat.result }}
           RUST: ${{ needs.plan.outputs.rust }}
+          PACK: ${{ needs.plan.outputs.pack }}
           SANDBOX_SPAWNER: ${{ needs.sandbox-spawner.result }}
           FULL: ${{ inputs.full }}
           SANDBOX_SPAWNER_ARM64: ${{ needs.sandbox-spawner-arm64.result }}
@@ -777,16 +783,24 @@ jobs:
           [ "$PLAN" = "success" ] || fail "plan 的結果是 '$PLAN'，不是 success；其餘 job 因此不可信。"
 
           if [ "$MODE" = "full" ] && [ "$TS" = "true" ]; then
-            for pair in "static=$STATIC" "typecheck=$TYPECHECK" "test-packages=$TEST_PACKAGES" "test-web=$TEST_WEB" "test-harness=$TEST_HARNESS" "packed-install=$PACKED_INSTALL" "node-compat=$NODE_COMPAT"; do
+            for pair in "static=$STATIC" "typecheck=$TYPECHECK" "test-packages=$TEST_PACKAGES" "test-web=$TEST_WEB" "test-harness=$TEST_HARNESS" "node-compat=$NODE_COMPAT"; do
               [ "${pair#*=}" = "success" ] || fail "${pair%%=*} 的結果是 '${pair#*=}'，需要 success。"
             done
           elif [ "$MODE" = "light" ] || { [ "$MODE" = "full" ] && [ "$TS" = "false" ]; }; then
             echo "輕的模式，或本次異動未觸及 TypeScript 相關檔案：其餘 job 不跑。"
-            for pair in "static=$STATIC" "typecheck=$TYPECHECK" "test-packages=$TEST_PACKAGES" "test-web=$TEST_WEB" "test-harness=$TEST_HARNESS" "packed-install=$PACKED_INSTALL" "node-compat=$NODE_COMPAT"; do
+            for pair in "static=$STATIC" "typecheck=$TYPECHECK" "test-packages=$TEST_PACKAGES" "test-web=$TEST_WEB" "test-harness=$TEST_HARNESS" "node-compat=$NODE_COMPAT"; do
               [ "${pair#*=}" = "skipped" ] || fail "不需要跑，${pair%%=*} 卻是 '${pair#*=}'。"
             done
           else
             fail "plan 輸出的模式是 '$MODE'、ts 是 '$TS'，無法判斷該跑什麼。"
+          fi
+
+          if [ "$PACK" = "true" ]; then
+            [ "$PACKED_INSTALL" = "success" ] || fail "packed-install 的結果是 '$PACKED_INSTALL'，需要 success。"
+          elif [ "$PACK" = "false" ]; then
+            [ "$PACKED_INSTALL" = "skipped" ] || fail "不需要跑，packed-install 卻是 '$PACKED_INSTALL'。"
+          else
+            fail "plan 輸出的 pack 是 '$PACK'，無法判斷 packed-install 該不該跑。"
           fi
 
           # sandbox-spawner 不看模式，看 plan 的 rust。

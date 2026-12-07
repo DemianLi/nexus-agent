@@ -1,5 +1,5 @@
 /**
- * 沒有專用碼的內部失敗，原因不上線（#2230）：每一條路都讓底下拋一個帶主機路徑的錯誤，
+ * 沒有專用碼的內部失敗，原因不上線：每一條路都讓底下拋一個帶主機路徑的錯誤，
  * 回應只有固定訊息，原因在 `warn`。釘選在 `thread-organization-wire.test.ts`，讀圖要真的日誌，在 `attachment-image-checks-wire.test.ts`。
  *
  * **零憑證、零外部連線**：除了列檔走真的 fs，底下都是替身，只量 `wire-handler.ts` 這一層。
@@ -14,10 +14,10 @@ import type { AttachmentStore } from './attachment-store.js';
 import { BackgroundSubagentError } from './background-subagents.js';
 import type { BackgroundSubagentControl } from './background-subagents.js';
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadSearchError } from './thread-search.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandlerOptions } from './wire-handler.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const SECRET = '/srv/secret/home/session.jsonl';
 const fsError = () => new Error(`EACCES: permission denied, open '${SECRET}'`);
@@ -56,7 +56,7 @@ async function rig(parts: Parts): Promise<Rig> {
     auth: TEST_BROWSER_AUTH,
     warn: (line) => lines.push(line),
     createAgent: async () => ({
-      agent: {} as PumpAgent,
+      agent: fakePumpAgent(),
       commands: emptyCommandPoint(),
       dispose: async () => undefined,
       attachSessions: () => ({

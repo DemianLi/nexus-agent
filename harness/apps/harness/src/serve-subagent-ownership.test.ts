@@ -1,30 +1,29 @@
 /**
- * 子代理的會話不是 thread：拒絕把它當成一條 thread 打開、驅動或中止（[#1544](https://github.com/DemianLi/nexus-agent/issues/1544)）。
+ * 子代理的會話不是 thread：拒絕把它當成一條 thread 打開、驅動或中止。
  *
  * 從 `runServe` 起——真的 serve、真的 JSONL 存放處、真的 wire client；**子代理的日誌是腳本模型真的派出一個背景子代理產生的**
- * （header 有 `cwd`、`plugins`、`parentSession`……整份真貨），不是手寫的：手寫 header 少了 `cwd` 的話，develop 的 serve 會先在
- * `assertSameCwd` 被擋下，測到的就不是歸屬核對（PM 審查 #1706 抓到的）。
+ * （header 有 `cwd`、`plugins`、`parentSession`……整份真貨），不是手寫的：手寫 header 少了 `cwd` 的話，serve 會先在
+ * `assertSameCwd` 被擋下，測到的就不是歸屬核對。
  *
- * 探針（卡上情境 B）是把子代理 id 當 thread_id 送一句話：以前整條通、回 success、子代理日誌被續寫。這一檔釘的是：
+ * 探針是把子代理 id 當 thread_id 送一句話。這一檔釘的是：
  * **碰日誌之前就拒絕、日誌一個位元組都不動**，而且 `run.cancel` 也一樣。
  *
  * **零憑證、零外部連線**：模型是腳本。
  */
 
 import { createHash } from 'node:crypto';
-import { appendFile, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { appendFile, readFile, readdir } from 'node:fs/promises';
 
 import { THREAD_IS_SUBAGENT, WireRejectedError } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { foldTurn, serveClient, useCleanup } from './fixtures.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { startScriptedServe } from './scripted-serve.js';
 import { rewriteSessionHeader, sessionEvents, sessionsUnder } from './session-files.fixture.js';
 import type { SessionOnDisk } from './session-files.fixture.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 /** 第一台 serve 的腳本：根對話派一個背景子代理，之後都是普通回覆（子代理與根對話共用同一顆腳本模型，輪到誰誰吃）。 */
 const DISPATCH_TURNS = [
@@ -52,13 +51,13 @@ const PLAIN_TURNS = [
 ] as const;
 
 let serve: ScriptedServe | undefined;
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   await serve?.close();
   serve = undefined;
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
+const { defer } = useCleanup();
 
 const sha1 = (text: string | Buffer): string => createHash('sha1').update(text).digest('hex');
 
@@ -100,8 +99,7 @@ async function start(
  * 回傳時 serve **還活著**（`serve` 變數），要重啟的測試自己 `close()`。
  */
 async function dispatchRealSubagent(): Promise<RealSubagent> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-serve-subagent-'));
-  temporary.push(root);
+  const root = tempDir('nexus-serve-subagent-');
   const first = await start(root, DISPATCH_TURNS);
   const client = await serveClient(first.running);
   const events = await client.openEvents('alpha');
@@ -109,7 +107,7 @@ async function dispatchRealSubagent(): Promise<RealSubagent> {
   await foldTurn(events);
   await events.return?.(undefined);
 
-  // 子代理那一份的 id 是 `alpha/<runId>`，背景派的 runId 以 `bg-` 起頭；經 `session-files.fixture.ts` 找（#1868）。
+  // 子代理那一份的 id 是 `alpha/<runId>`，背景派的 runId 以 `bg-` 起頭；經 `session-files.fixture.ts` 找。
   let found = undefined as SessionOnDisk | undefined;
   await until(async () => {
     found = (await sessionsUnder(root)).find((session) => session.id.startsWith('alpha/bg-'));
@@ -138,7 +136,7 @@ const digest = async (subagent: RealSubagent) => ({
 });
 
 /**
- * 讓子代理的日誌停在「當掉的一輪」（`turn/start` 沒有收尾）。續接會先把補結寫回檔上（#721），所以「先 resume 再拒」會讓本文 sha1 變掉——
+ * 讓子代理的日誌停在「當掉的一輪」（`turn/start` 沒有收尾）。續接會先把補結寫回檔上，所以「先 resume 再拒」會讓本文 sha1 變掉——
  * 這是「碰日誌之前就拒絕」唯一量得到的地方。
  */
 async function leaveInterruptedTurn(subagent: RealSubagent): Promise<void> {
@@ -181,7 +179,7 @@ describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
       type: 'error',
       error: THREAD_IS_SUBAGENT,
     });
-    // run.cancel 不經 `threadFor`，另外閘。以前對任何 id 都回 `accepted: true`。
+    // run.cancel 不經 `threadFor`，另外閘。
     expect(await client.runCancel(subagent.sessionId)).toMatchObject({
       type: 'error',
       error: THREAD_IS_SUBAGENT,
@@ -196,7 +194,7 @@ describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
     );
     await probe.stored.close();
 
-    // 子代理自己的路照常：父對話載入之後，`subagent.send` 回受理（卡上最後一條）。
+    // 子代理自己的路照常：父對話載入之後，`subagent.send` 回受理。
     const parentEvents = await client.openEvents('alpha');
     expect(await client.subagentSend('alpha', subagent.runId, '叫醒你')).toMatchObject({
       type: 'success',
@@ -225,13 +223,10 @@ describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
     const holder = await openJsonlSessionStore({ directory: subagent.directory }).resume(
       subagent.sessionId,
     );
-    try {
-      const second = await start(subagent.root, PLAIN_TURNS);
-      const client = await serveClient(second.running);
-      expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
-    } finally {
-      await holder.stored.close();
-    }
+    defer(() => holder.stored.close());
+    const second = await start(subagent.root, PLAIN_TURNS);
+    const client = await serveClient(second.running);
+    expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
   });
 
   it('拒絕子代理 id 不占 thread 名額：上限 1 的 serve 拒絕之後，普通 thread 照樣開得起來', async () => {
@@ -283,22 +278,17 @@ describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
     expect(await client.runCancel('alpha')).toMatchObject({ type: 'success' });
   });
 
-  it('run.cancel 的冷讀拋錯（header 壞了）：照常受理，但記一行 warn，不是默默放行', async () => {
+  it('run.cancel 的冷讀拋錯（header 壞了）：帳號的閘門讀不出擁有者，照拒，不放行', async () => {
     const subagent = await dispatchRealSubagent();
     await serve?.close();
     serve = undefined;
     // 找不到 root 那一份就拋錯：前提（它在）照樣成立才寫壞。
     await rewriteSessionHeader(subagent.directory, 'alpha', () => '{壞掉');
 
-    const lines: string[] = [];
-    const second = await start(subagent.root, PLAIN_TURNS, undefined, (line) => lines.push(line));
+    const second = await start(subagent.root, PLAIN_TURNS);
     const client = await serveClient(second.running);
 
-    expect(await client.runCancel('alpha')).toMatchObject({
-      type: 'success',
-      result: { accepted: true },
-    });
-    expect(lines.some((line) => line.includes('run.cancel 查不了 "alpha"'))).toBe(true);
+    expect(await client.runCancel('alpha')).toMatchObject({ type: 'error' });
   });
 
   it('子代理自己那條路（subagent.history）不受影響：照樣讀得到', async () => {

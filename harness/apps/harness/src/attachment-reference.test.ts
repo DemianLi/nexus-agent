@@ -1,5 +1,5 @@
 /**
- * `referencedImage`（[#733](https://github.com/DemianLi/nexus-agent/issues/733)）：讀圖路由的授權依據，逐種事件認得參照出現的地方。
+ * `referencedImage`：讀圖路由的授權依據，逐種事件認得參照出現的地方。
  * 端到端（真的 handler 與 client）在 `attachment-wire.test.ts` 的「讀圖路由」。
  */
 
@@ -10,7 +10,6 @@ import {
   referencedAttachments,
   referencedFilePaths,
   referencedImage,
-  referencesAttachment,
 } from './attachment-reference.js';
 
 const sha = (c: string) => `sha256:${c.repeat(64)}`;
@@ -103,15 +102,12 @@ describe('referencedImage', () => {
   });
 
   it('參照陣列裡混著 undefined、null、字串、數字：略過那幾格，不拋，其餘的照認（#1782）', () => {
-    // 記憶體裡的事件不經 JSON，陣列可以有 `undefined`（稀疏或被清掉的格）；以前只擋 `null`，`undefined['attachmentId']` 會拋。
+    // 記憶體裡的事件不經 JSON，陣列可以有 `undefined`（稀疏或被清掉的格），`null` 與 `undefined` 都要擋。
     const dirty = [undefined, null, 'x', 7, image('a')];
     for (const attachments of [dirty, [undefined], [undefined, null]]) {
       const events = [event('turn/start', { kind: 'message', text: 't', attachments })];
       const want = attachments.includes(dirty[4]) ? bare : undefined;
       expect(referencedImage(events, sha('a'))).toEqual(want);
-      expect(referencesAttachment(events, { kind: 'image', attachmentId: sha('a') })).toBe(
-        want !== undefined,
-      );
       expect(referencedFilePaths(events).size).toBe(0);
     }
     const spliced = event('inbox/spliced', {
@@ -130,7 +126,7 @@ const fileBlock = (c: string, name = 'a.txt') => {
   return { type: 'nexus-file', attachment: ref };
 };
 
-describe('referencedAttachments／referencesAttachment／referencedFilePaths（#1773）', () => {
+describe('referencedAttachments／referencedFilePaths（#1773）', () => {
   it('逐種事件列出檔案與圖兩種參照，依出現順序、不去重', () => {
     const events = [
       event('turn/start', { kind: 'message', text: 't', attachments: [file('a'), image('b')] }),
@@ -148,24 +144,6 @@ describe('referencedAttachments／referencesAttachment／referencedFilePaths（#
         (found) => `${found.kind}:${found.ref.attachmentId[7]}`,
       ),
     ).toEqual(['file:a', 'image:b', 'file:a', 'file:c', 'image:d', 'file:e', 'file:f']);
-  });
-
-  it('檔案要 attachmentId 與檔名都對上；圖只比 attachmentId；種類不同不算', () => {
-    const events = [
-      event('turn/start', { kind: 'message', text: 't', attachments: [file('a'), image('b')] }),
-    ];
-    expect(
-      referencesAttachment(events, { kind: 'file', attachmentId: sha('a'), name: 'a.txt' }),
-    ).toBe(true);
-    expect(
-      referencesAttachment(events, { kind: 'file', attachmentId: sha('a'), name: 'b.txt' }),
-    ).toBe(false);
-    expect(
-      referencesAttachment(events, { kind: 'file', attachmentId: sha('b'), name: 'a.txt' }),
-    ).toBe(false);
-    expect(referencesAttachment(events, { kind: 'image', attachmentId: sha('b') })).toBe(true);
-    expect(referencesAttachment(events, { kind: 'image', attachmentId: sha('a') })).toBe(false);
-    expect(referencesAttachment([], { kind: 'image', attachmentId: sha('b') })).toBe(false);
   });
 
   it('referencedFilePaths：檔案換成 /前兩碼/hex/檔名；圖、壞雜湊、空檔名略過；同位元組不同檔名各一條', () => {

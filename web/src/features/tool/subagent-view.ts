@@ -3,6 +3,7 @@ import type { Attribution, BackgroundSubagentMeta, ConversationEntry } from '@ne
 
 import { refusalText } from '@/shared/connection/refusal-text';
 import { firstLine } from '@/features/tool/view';
+import { SEND_LEAD } from '@/features/tool/tools';
 
 /**
  * 背景子代理在對話裡怎麼被叫出來（[#861](https://github.com/DemianLi/nexus-agent/issues/861)）。資料是折疊器的項目：
@@ -67,7 +68,7 @@ export function agentMessageCaption(label: string): string {
 }
 
 /**
- * `send_message` 的標題。**同一個工具兩個方向**：主對話傳給子代理，子代理也用它回報給主對話（#849）。子代理自己
+ * `send_message` 的標題。**同一個工具兩個方向**：主對話傳給子代理，子代理也用它回報給主對話。子代理自己
  * 呼叫的那顆卡掛在它名下（歸屬是 `subagent`），寫「傳訊給子代理」是說反了。
  */
 export function sendMessageTitle(attribution: Attribution): string {
@@ -99,11 +100,11 @@ export function sendMessageSummary(
     return undefined;
   }
   const to = attribution.kind === 'subagent' ? '主對話' : subagentLabel(names, agentId);
-  return `傳給 ${to}：${firstLine(message.trim())}`;
+  return `${SEND_LEAD} ${to}：${firstLine(message.trim())}`;
 }
 
 /**
- * 背景子代理「現在」的狀態，從折疊器的 `subagentStatus`（#870）與委派卡的 `runId` 算出來。
+ * 背景子代理「現在」的狀態，從折疊器的 `subagentStatus`與委派卡的 `runId` 算出來。
  *
  * - `null`（還沒收到快照）：分不出來，`unknown`。有背景派出的組裝一接上就會送快照，所以這只是短暫的。
  * - 在快照裡：`running`／`idle`。**`idle` 含兩種**：已結算還能被叫醒的，和被單獨停止而暫停的，分不出來；對人來說都是
@@ -129,7 +130,7 @@ export const SUBAGENT_STATE_LABEL = {
 } as const satisfies Record<SubagentRunState, string | undefined>;
 
 /**
- * 輸入框的佔位字（#869 Q2）。**還不知道（`unknown`）當跑著**，避免一接上就閃一下停用。
+ * 輸入框的佔位字。**還不知道（`unknown`）當跑著**，避免一接上就閃一下停用。
  * 連線斷了是另一件事，由呼叫端先擋（連線中…）。
  */
 export function subagentPlaceholder(state: SubagentRunState): string {
@@ -159,10 +160,10 @@ export function canStopSubagent(state: SubagentRunState): boolean {
  *
  * - `subagent_not_found`：叫不醒（伺服器重開後舊格式、檔案不在或壞了），呼叫端接著把這張卡當收線。
  * - `unknown_error`：`subagent.send` 只有「叫醒本身失敗」會回它（子代理自己的租約被別的行程握著、日誌壞了），原因只進 serve 的日誌，可以再送。
- * - `thread_at_capacity`、`thread_history_too_deep`：同上，主對話打不開（#1478、#1753）。
- * - `thread_log_too_large`、`thread_log_busy`：冷叫醒要先把主對話開起來，主對話的日誌放不進額度（#2203）。
- * - `thread_writer_held`：同上，主對話被別的寫入者握著（#2214）。
- * - `thread_root_mismatch`：同上，主對話開在別的 home 或工作區（#2222）。
+ * - `thread_at_capacity`、`thread_history_too_deep`：同上，主對話打不開。
+ * - `thread_log_too_large`、`thread_log_busy`：冷叫醒要先把主對話開起來，主對話的日誌放不進額度。
+ * - `thread_writer_held`：同上，主對話被別的寫入者握著。
+ * - `thread_root_mismatch`：同上，主對話開在別的 home 或工作區。
  */
 export function subagentSendError(code: string, message: string): string {
   const refused = refusalText(code, 'sending');

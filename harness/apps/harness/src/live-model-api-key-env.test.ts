@@ -1,9 +1,8 @@
 /**
- * **`live-model` 那一列的 `apiKeyEnv`：金鑰的名字由設定決定，一路走到每個建模型的地方**
- * （[#1604](https://github.com/DemianLi/nexus-agent/issues/1604)，N0200）。
+ * **`live-model` 那一列的 `apiKeyEnv`：金鑰的名字由設定決定，一路走到每個建模型的地方**。
  *
  * 把 `baseUrl` 指到公司內部閘道時，金鑰可以叫 `GATEWAY_KEY`，受管憑證檔的 `refs:`、啟動環境、`.env` 都照這個名字找，
- * 缺金鑰與格式錯誤的訊息講的也是它；沒寫就照舊是 `NVIDIA_API_KEY`。
+ * 缺金鑰與格式錯誤的訊息講的也是它；沒寫就是 `NVIDIA_API_KEY`。
  *
  * **接線的幾條從真的入口起量**（`runServe --live`、`runCli --live`；`apiKeyEnv` 經 `--patch` 進去，不在測試裡自己傳設定物件），
  * 對手方是 loopback 上的假端點，記每個請求帶的 `Authorization` 與 `model`。`createLiveModel` 在三個地方被呼叫（對話與換模型、標題、
@@ -15,20 +14,15 @@
  * **零憑證、零外部連線**：key 是假值，端點在 loopback。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { liveSubagentModelFor } from './assembly-root.js';
 import { runCli } from './cli.js';
 import { ambientCredentials, CREDENTIALS_FILE } from './credentials.js';
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, foldTurn, serveClient, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import {
   DEFAULT_LIVE_MODEL_ENTRY,
@@ -39,6 +33,10 @@ import {
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
+
+const temps = useTempDirs();
 
 /**
  * 舊位置的 `.env`（程式碼資料夾根目錄）在這裡由測試注入：`runServe`／`runCli` 沒有這個旋鈕（真的位置由模組目錄推出來），
@@ -69,79 +67,36 @@ interface Seen {
   readonly title: boolean;
 }
 
-const temporary: string[] = [];
 let upstream: { baseUrl: string; seen: Seen[]; close(): Promise<void> } | undefined;
 let running: RunningServe | undefined;
 
 async function endpoint() {
   const seen: Seen[] = [];
-  const server: Server = createServer((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on('data', (chunk: Buffer) => chunks.push(chunk));
-    request.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-        model: string;
-        stream?: boolean;
-        messages?: { role: string; content: unknown }[];
-      };
+  const upstream = await fakeEndpoint(
+    () => ({ content: '好' }),
+    false,
+    undefined,
+    (request, body) => {
       const first = body.messages?.[0];
       seen.push({
         auth: String(request.headers.authorization),
-        model: body.model,
+        model: String(body.model),
         title:
           first?.role === 'system' &&
           typeof first.content === 'string' &&
           first.content.startsWith('Create a concise title'),
       });
-      const id = `chatcmpl-${String(seen.length)}`;
-      if (body.stream !== true) {
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              { index: 0, message: { role: 'assistant', content: '好' }, finish_reason: 'stop' },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
-        return;
-      }
-      const piece = (delta: Record<string, unknown>, reason: string | null): string =>
-        `data: ${JSON.stringify({
-          id,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: reason }],
-        })}\n\n`;
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      response.write(piece({ role: 'assistant', content: '好' }, null));
-      response.write(piece({}, 'stop'));
-      response.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
+    },
+  );
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    baseUrl: upstream.baseURL,
     seen,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => upstream.close({ closeAllConnections: true }),
   };
 }
 
 function scratch(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { mode: 0o700 });
 }
 
 /**
@@ -200,8 +155,7 @@ async function serve(where: ReturnType<typeof layout>, lines: string[]): Promise
 async function cli(where: ReturnType<typeof layout>, errors: string[]): Promise<void> {
   await runCli({
     argv: ['--live', '--patch', where.patch, '說點什麼'],
-    input: new PassThrough(),
-    output: new PassThrough(),
+    ...silentIo(),
     printer: { log: () => undefined, error: (line) => void errors.push(line) },
     env: where.env,
     cwd: where.cwd,
@@ -233,7 +187,6 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   delete process.env[LIVE_API_KEY_ENV];
   delete process.env[NAME];
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('apiKeyEnv 的值與形狀', () => {
@@ -288,7 +241,7 @@ describe('serve：金鑰名跟著設定走', () => {
     running = await serve(where, []);
     await oneTurn(running, B);
 
-    // 走的是換過去的那顆、標題也在（標題沿用主請求走的模型，#723）。
+    // 走的是換過去的那顆、標題也在（標題沿用主請求走的模型）。
     const main = upstream!.seen.filter((entry) => !entry.title);
     const title = upstream!.seen.filter((entry) => entry.title);
     expect(main.map((entry) => entry.model)).toEqual([B]);

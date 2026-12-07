@@ -1,4 +1,4 @@
-//! `nexus_host::mcp` 的 stdio（#2570 D2b-2）：設定怎麼收、環境怎麼交給子行程、成功結果裡的憑證值遮掉、收線不留子行程。
+//! `nexus_host::mcp` 的 stdio：設定怎麼收、環境怎麼交給子行程、成功結果裡的憑證值遮掉、收線不留子行程。
 //! 假 server 是一段 `/bin/sh`：照行讀 JSON-RPC、回罐頭回應，不依賴別的執行環境。
 
 mod common;
@@ -10,13 +10,10 @@ mod spawner_common;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::fixture;
 use nexus_host::mcp::bridge::{Bridge, Command, Outcome, CLOSE_WAIT};
 use nexus_host::mcp::config::{Connection, Server, AUTHORIZATION_HEADERS};
 use nexus_host::mcp::redact::Redactor;
 use nexus_host::mcp::stdio::{self, REAP_BUDGET, STDIN_GRACE, TERM_GRACE};
-use nexus_host::proxy::ProxyPolicy;
-use nexus_host::tls::{client_config, http_client};
 use serde_json::{json, Value};
 
 const SECRET: &str = "FAKE-secret-value-0001";
@@ -46,7 +43,11 @@ while IFS= read -r line; do
       if [ -n "$STALL_ONCE" ] && [ ! -e "$STALL_ONCE" ]; then : > "$STALL_ONCE"; exec cat 3>&1 > "${STALL_LOG:-/dev/null}"; fi
       # 只有 `tools/call` 不回，別的照回：慢、但活著。
       if [ -z "$MUTE_CALLS" ]; then
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"secret=%s plain=%s probe=%s"}],"isError":false}}\n' "$id" "$FAKE_SECRET" "$PLAIN" "${NEXUS_STDIO_TEST_PROBE-unset}"; fi;;
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"secret=%s plain=%s probe=%s"}],"isError":false}}\n' "$id" "$FAKE_SECRET" "$PLAIN" "${NEXUS_STDIO_TEST_PROBE-unset}"; fi
+      # `NOREAD_ONCE`：名字是 `arm` 的那一次照回，回完之後再也不讀 stdin（不是 `cat`，stdin 沒人讀，宿主送的東西積在管線裡）。記號檔在了就不再卡。
+      case "$line" in *'"name":"arm"'*)
+        if [ -n "$NOREAD_ONCE" ] && [ ! -e "$NOREAD_ONCE" ]; then : > "$NOREAD_ONCE"; exec sleep 600 3>&1 > /dev/null; fi;;
+      esac;;
   esac
 done
 # 讀到 EOF 不結束：收到 SIGTERM 才留記號、結束。測「收線走 SIGTERM 梯度」用。
@@ -145,7 +146,6 @@ fn 設定_形狀與憑證值的檢查() {
         missing.contains("NOT_THERE") && missing.contains("不在 connection.env"),
         "{missing}"
     );
-    // 憑證值照 D2b-1 的門檻：不到 8 個字元、含 NUL、修完是空的都拒；沒標成憑證的短值不管。
     for (value, want) in [
         ("short", "不到 8"),
         ("a\0bcdefghij", "NUL"),
@@ -198,32 +198,8 @@ fn 池的鍵_同一份成品同一把_換了憑證換一把() {
 }
 
 mod bridge {
+    use super::common::{client, wait_for};
     use super::*;
-
-    fn client() -> reqwest::Client {
-        let config = client_config(&fixture("ca-a.pem")).expect("根");
-        http_client(config, &ProxyPolicy::direct()).expect("客戶端")
-    }
-
-    fn wait_for(bridge: &Bridge, want: impl Fn(&Outcome) -> bool) -> Outcome {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            for outcome in bridge.take() {
-                if want(&outcome) {
-                    return outcome;
-                }
-            }
-            let left = deadline.saturating_duration_since(Instant::now());
-            assert!(!left.is_zero(), "等不到結果");
-            let mut fd = libc::pollfd {
-                fd: bridge.wake_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: 指向這個 frame 上一個活著的 pollfd，nfds 是 1。
-            unsafe { libc::poll(&mut fd, 1, left.as_millis() as libc::c_int) };
-        }
-    }
 
     fn open(bridge: &Bridge, config: &Value) -> Result<nexus_host::mcp::bridge::Opened, String> {
         bridge.send(Command::Open {
@@ -624,7 +600,6 @@ mod bridge {
         }
     }
 
-    /// 卡死（讀 stdin、不回）的 server（#3073）：呼叫逾時之後探一次活，探活也逾時就判卡死，收掉子行程、重起，之後的呼叫在新的一代成功。
     #[test]
     fn 卡死的_server_呼叫逾時後被探出來_收掉並重起() {
         let pid_file = pid_file("stall");
@@ -767,6 +742,90 @@ mod bridge {
         for file in [&pid_file, &mark, &received] {
             let _ = std::fs::remove_file(file);
         }
+    }
+
+    /// 管線積滿的 server：`arm` 那一次照回，之後不再讀 stdin。回傳連上之後、已經不讀 stdin 的那一代的 pid。
+    fn open_noread(bridge: &Bridge, pid_file: &str, mark: &str, call_ms: u64) -> i32 {
+        let config = liveness_config(pid_file, call_ms, &[("NOREAD_ONCE", mark)]);
+        open(bridge, &config).expect("連得上");
+        let pid = read_pid(pid_file);
+        bridge.send(Command::Request {
+            id: 9,
+            open: 1,
+            method: "tools/call".into(),
+            params: json!({ "name": "arm", "arguments": {} }),
+        });
+        done(bridge, 9).expect("arm 那一次照回");
+        wait_exists(mark);
+        pid
+    }
+
+    /// 比任何管線容量（Linux 64 KiB、macOS 16 KiB 起）都大的參數。
+    fn big_call(bridge: &Bridge, id: u64) {
+        bridge.send(Command::Request {
+            id,
+            open: 1,
+            method: "tools/call".into(),
+            params: json!({ "name": "echo", "arguments": { "blob": "x".repeat(1 << 20) } }),
+        });
+    }
+
+    /// server 不讀 stdin、管線積滿：宿主那次請求也要在期限加小額寬限內失敗，並且探活照樣把那一代判卡死、收掉、重起。
+    #[test]
+    fn stdin_管線積滿的_server_呼叫照期限逾時並被探出來() {
+        let pid_file = pid_file("noread-timeout");
+        let mark = format!("{pid_file}.noread");
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&mark);
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let stalled_pid = open_noread(&bridge, &pid_file, &mark, 300);
+
+        let started = Instant::now();
+        big_call(&bridge, 10);
+        let error = done(&bridge, 10).expect_err("管線積滿，呼叫要逾時");
+        let took = started.elapsed();
+        assert!(error.contains("request timeout"), "{error}");
+        assert!(
+            took < Duration::from_secs(3),
+            "逾時是 300 ms，加寬限也不該拖到 {took:?}"
+        );
+        assert!(
+            logged(&bridge, STALLED, Duration::from_secs(5)),
+            "探活逾時要判卡死並記一句"
+        );
+        assert_reaped(stalled_pid);
+        next_pid(&pid_file, stalled_pid);
+
+        bridge.send(Command::Shutdown);
+        wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&mark);
+    }
+
+    /// 同上，換成被取消：呼叫逾時設 60 秒，確定是取消那條路觸發的探活。取消通知寫不進 stdin，探活要先起，之後那一代被收掉、取消才交回。
+    #[test]
+    fn stdin_管線積滿的_server_呼叫被取消後也被探出來() {
+        let pid_file = pid_file("noread-cancel");
+        let mark = format!("{pid_file}.noread");
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&mark);
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let stalled_pid = open_noread(&bridge, &pid_file, &mark, 60_000);
+
+        big_call(&bridge, 10);
+        std::thread::sleep(Duration::from_millis(200));
+        bridge.send(Command::Cancel { id: 10 });
+        assert!(
+            logged(&bridge, STALLED, Duration::from_secs(5)),
+            "取消之後也要探活，通知寫不進 stdin 也一樣"
+        );
+        assert_reaped(stalled_pid);
+        assert_eq!(done(&bridge, 10), Err("cancelled".to_string()));
+
+        bridge.send(Command::Shutdown);
+        wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&mark);
     }
 
     /// 探活收到錯誤回應也算活著：有人在讀 stdin、在回。只有等滿期限沒回應才判卡死。
@@ -1189,7 +1248,7 @@ mod group {
     }
 
     /// 被 spawner 的單次模式包起來的 server：`--exec` 的 `setsid` 在領頭是組長、不是 session 長時回 `EPERM`，
-    /// 沒有控制終端就留在宿主的 session 裡跑（#2920）。起得來、孫行程也收得掉。核心沒有 Landlock 時 `--exec` 起不來，這裡紅，不跳過。
+    /// 沒有控制終端就留在宿主的 session 裡跑。起得來、孫行程也收得掉。核心沒有 Landlock 時 `--exec` 起不來，這裡紅，不跳過。
     /// 測試行程有控制終端時（從終端機直接跑 `cargo test`）spawner 會拒絕，這條跳過並印原因；`CI` 有設時不跳過、直接紅。
     #[test]
     fn reap_收掉被_spawner_exec_包起來的整組() {

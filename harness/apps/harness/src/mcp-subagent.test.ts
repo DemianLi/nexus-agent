@@ -1,6 +1,5 @@
 /**
- * 子代理拿得到 MCP 的三支資源工具與 server 指引嗎——[#430](https://github.com/DemianLi/nexus-agent/issues/430)、
- * [#431](https://github.com/DemianLi/nexus-agent/issues/431) 的驗收，走產品路徑（`createNexusAgent`，出貨清單加一列 mcp）。
+ * 子代理拿得到 MCP 的三支資源工具與 server 指引嗎？走產品路徑（`createNexusAgent`，出貨清單加一列 mcp）。
  *
  * 判準都看**子代理自己那幾輪**的證據：它的 prompt 裡 system 訊息帶指引，它叫 `list_mcp_resources` 得到資源清單
  * （工具不在它的工具集裡的話，叫它得到的是「不是有效工具」的錯誤文字，不會有資源 URI）。
@@ -14,7 +13,7 @@ import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
 import { describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { shippedPlugins } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 
@@ -52,16 +51,14 @@ describe('子代理也拿得到 MCP 的資源工具與指引', () => {
         ...shipped,
         ...(await mcpRows({
           serverName: 'srv',
-          connection: {
-            transport: 'stdio',
-            command: process.execPath,
-            args: ['--import', 'tsx', FIXTURE_SERVER],
-            env: { FIXTURE_INSTRUCTIONS: INSTRUCTIONS, FIXTURE_RESOURCES: '1' },
-          },
+          connection: stdioConnection(FIXTURE_SERVER, {
+            FIXTURE_INSTRUCTIONS: INSTRUCTIONS,
+            FIXTURE_RESOURCES: '1',
+          }),
         })),
       ],
     });
-    // log 是產品預設，第一次 invoke 前要有日誌接著（#2814）。
+    // log 是產品預設，第一次 invoke 前要有日誌接著。
     const detach = built.attachSession(new SessionRegistry('mcp-subagent'));
     try {
       await (

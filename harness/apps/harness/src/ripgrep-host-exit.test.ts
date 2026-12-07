@@ -1,6 +1,5 @@
 /**
- * 行程被強制結束時，還在跑的 rg 跟著被收掉（[#1532](https://github.com/DemianLi/nexus-agent/issues/1532) 補充，
- * 登記表是 [#1542](https://github.com/DemianLi/nexus-agent/issues/1542) 的 `trackHostExitChild`）。
+ * 行程被強制結束時，還在跑的 rg 跟著被收掉（登記表是 `trackHostExitChild`）。
  *
  * **另起一個子行程當「serve」**：它用 {@link ContainedFilesystemBackend.grep} 起一支假 rg（忽略 SIGTERM、一直掛著），
  * 等假 rg 起來就 `process.exit(0)`——強制結束的三條路最後都走這一步。父測試等它結束，看假 rg 還在不在。
@@ -11,15 +10,15 @@
  */
 
 import { execFile } from 'node:child_process';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { isAlive, readPidFile, signalPid } from './test-pids.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { isAlive, readPidFile, signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 const run = promisify(execFile);
 const BACKEND_SOURCE = fileURLToPath(new URL('./contained-backend.ts', import.meta.url));
@@ -66,19 +65,17 @@ if (${JSON.stringify(mode)} === 'tracked') {
 }
 `;
 
-const cleanup: string[] = [];
+const { tempDir } = useTempDirs();
 const leftovers: number[] = [];
-afterEach(async () => {
+afterEach(() => {
   for (const pid of leftovers.splice(0)) signalPid(pid, 'SIGKILL');
-  for (const path of cleanup.splice(0)) await rm(path, { recursive: true, force: true });
 });
 
 const alive = isAlive;
 
 /** 跑一次「serve」到它自己結束；回傳假 rg 的 pid 與「serve」的 stdout。 */
 async function serveThenExit(mode: 'tracked' | 'bare' | 'completed') {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-rg-host-exit-'));
-  cleanup.push(dir);
+  const dir = tempDir('nexus-rg-host-exit-');
   const fakeRg = join(dir, 'rg');
   await writeFile(fakeRg, FAKE_RG);
   await chmod(fakeRg, 0o755);

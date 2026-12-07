@@ -3,7 +3,7 @@
  *
  * 整個 repo 只有一處例外：[`assembly-parity.test.ts`](./assembly-parity.test.ts) 直接呼叫
  * `createDeepAgent` 當對照組，那是刻意的——它斷言「自有組裝點組出來的東西與基座逐位元組相同」，
- * 中間隔著我們自己的 fold 就驗不到那件事了。基座拿乾淨之後那條測試跟著拿掉。
+ * 中間隔著我們自己的 fold 就驗不到那件事了。
  *
  * 三步：`loadPlugins()` 把清單跑進 registry、`foldRegistry()` 折成參數、
  * `assembleAgent()` 收下。前兩步與第三步都住在 `@nexus/core`（`agent-assembly.ts` 是自有的組裝，
@@ -15,7 +15,7 @@
  * 射程，加一份基座工具名單）
  * 從 {@link CreateNexusAgentOptions} 進來，原樣交給 fold：**所有權在這裡，檢查跑在 core**。
  *
- * 基座在建構時有兩道自己的檢查是 fold 看不到的；自有組裝點之後，只剩第一道還需要我們自己守：
+ * 基座在建構時有兩道自己的檢查是 fold 看不到的；只有第一道要我們自己守：
  *
  * 1. **工具名撞到內建**——基座的 `createDeepAgent()` 開頭會丟 `ConfigurationError('TOOL_NAME_COLLISION')`，
  *    自有組裝點**沒有**這道。我們在 fold 之前先擋（{@link assertNoBaseToolNameCollision}），而且比基座
@@ -23,13 +23,10 @@
  * 2. **`permissions` 的路徑格式**與**配上支援命令執行的 backend**——都是 `createFilesystemMiddleware()`
  *    自己跑的，自有組裝點照樣呼叫它，所以照樣會在這裡失敗。路徑格式：非絕對路徑、含 `..`、含 `~` 一律拋錯，
  *    而 `registry.permissions.deny()` 明文不驗第二次，所以這條的失敗只會在這裡出現。後者拋的是普通的
- *    `Error`；現在觸發不到——`StateBackend` 的 `isSandboxBackend` 是 false——所以不寫測試，
- *    留給 Phase 2 的 `feat/sandbox-plugin` 當場驗。
+ *    `Error`。
  *
- * **曾經有第三條，是改寫不是檢查：按模型改寫組裝（harness profile）。** 基座從 `model` 解出一份 profile，
- * 拿得掉工具、改得動我們自己註冊的工具的 description、加得了 middleware、換得掉系統提示詞，
- * 而且不拒絕任何東西。自有組裝點之後**沒有這回事**：模型字串不再影響組成，所以原本那道「要求宣告」的
- * 檢查（`expectedHarnessProfile`、`harness-profile.ts`）整個拿掉了。
+ * **不按模型改寫組裝（harness profile）。** 基座從 `model` 解出一份 profile，拿得掉工具、改得動我們自己註冊的工具的
+ * description、加得了 middleware、換得掉系統提示詞，而且不拒絕任何東西；自有組裝點沒有這一步，模型字串不影響組成。
  *
  * 組裝點還負責一件基座**設了但等於沒設**的事：agent 迴圈的上限。值由
  * {@link recursionLimitFor} 的三態決定（明著傳的 > `#settings/recursion-limit` 那一列提供的
@@ -40,16 +37,15 @@
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import {
   assembleAgent,
-  assertInvariantSelection,
   createFsService,
   createHostServicesPlugin,
   createHistoryShadowTally,
-  createInvariantRunner,
   createSessionRunner,
   compileSubagentGraph,
   foldRegistry,
   formatOrigin,
   createBackgroundApprovalGate,
+  type ApprovalJudgeFactory,
   createBackgroundApprovalPolicyPrompt,
   createRegistry,
   createSubagentDelegationMiddleware,
@@ -66,12 +62,9 @@ import {
   type AgentStore,
   type ToolFilter,
   type ApprovalPolicy,
-  type InvariantError,
-  type InvariantSelection,
   type FoldOptions,
   type HistoryShadowSink,
   type HistorySource,
-  type InvariantTap,
   type DroppedEntry,
   type FileToolsOptions,
   type ModelContextLimits,
@@ -101,21 +94,17 @@ import { subagentDefinitionValidator } from './subagent-definition.js';
 import type { DelegationBaseline } from './subagent-model-selection.js';
 import type { BackgroundSubagentsOptions } from './background-delegation.js';
 import { recordedModelSelectionPolicy } from './model-selection-policy.js';
-import type {
-  BackgroundAgent,
-  BackgroundParentPort,
-  SessionDetach,
-} from './background-subagents.js';
+import type { BackgroundParentPort, SessionDetach } from './background-subagents.js';
 import { BASE_TOOL_NAMES, RESERVED_BASE_TOOL_NAMES } from './base-tools.js';
 import { TextOnlyStateBackend } from './binary-read.js';
 import { createAttachmentScope } from './attachment-route.js';
 import { ATTACHMENTS_PREFIX } from './attachment-store.js';
 import { copyFileEntry } from './copy-file-tool.js';
 import { historyRecallEntry } from './history-recall-tools.js';
-import { embedApprovalEntry } from './embed-profile.js';
+import { embedApprovalEntry } from './embed/profile.js';
 import { createHostToolsSlot, hostToolsEntry } from './host-tools.js';
 import type { HostToolsSlot } from './host-tools.js';
-import type { ThreadProfile } from './embed-profile.js';
+import type { ThreadProfile } from './embed/profile.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxModeSource } from './contained-backend.js';
 import { SHARED_WORKSPACE_PREFIX } from './thread-roots.js';
@@ -135,7 +124,7 @@ import {
 import { SEARCH_RESULT_LIMITS_SERVICE } from './settings/tool-fs-search.js';
 import { TOOL_FS_SERVICE } from './settings/tool-fs.js';
 
-/** 組裝時掉了的一列（#751）：載入器交出來的原因，加上它是清單上哪一個條目。 */
+/** 組裝時掉了的一列：載入器交出來的原因，加上它是清單上哪一個條目。 */
 export interface AssemblyDrop {
   /** 放進 {@link CreateNexusAgentOptions.plugins} 的那一顆條目物件。 */
   readonly entry: PluginEntry;
@@ -143,7 +132,7 @@ export interface AssemblyDrop {
 }
 
 /**
- * 組裝時有不能少掛的條目掉了：整個組裝失敗（#751）。**拋出之前已經收掉**這次組裝開的資源。
+ * 組裝時有不能少掛的條目掉了：整個組裝失敗。**拋出之前已經收掉**這次組裝開的資源。
  *
  * 帶著這一次掉了的全部（可少掛的也在），呼叫端要跟讀清單那一次的一起列時從這裡讀。
  */
@@ -166,15 +155,13 @@ export class AssemblyDropError extends Error {
 }
 
 /**
- * `createNexusAgent` 回來之後、組裝點自己做的一步在某一列的名義下失敗，換成**以那一列為不能少掛條目**的 {@link AssemblyDropError}
- * （[#1491](https://github.com/DemianLi/nexus-agent/issues/1491) Q3 更正 1）。
+ * `createNexusAgent` 回來之後、組裝點自己做的一步在某一列的名義下失敗，換成**以那一列為不能少掛條目**的 {@link AssemblyDropError}。
  *
  * serve 記「這一列掉了」只認 `AssemblyDropError`（試組與逐條 thread 兩處都是 `instanceof`），CLI 的 `startupErrorFrom` 也是；
  * 換成別的錯誤型別，三條路都會直接重拋、不記。內層訊息逐字原樣放進 `drop.message`。
  *
  * @param plugins - 這一次組裝的清單（找那一列的條目與身分）。
  * @param pluginName - 那一列的 plugin `name`。
- * @param error - 拋出來的錯誤。
  * @param dropped - `createNexusAgent` 已經回報的掉了的列（可少掛的也在），一起列。
  * @returns 包好的錯誤；清單上找不到那一列時是 `undefined`，呼叫端原樣重拋。
  */
@@ -206,36 +193,36 @@ export interface CreateNexusAgentOptions {
   /** plugin 清單。順序有意義：middleware 的順序、以及 `except` 的射程都跟著它。 */
   readonly plugins: readonly PluginEntry[];
   /**
-   * 過大的工具結果暫存到主機上的哪個私有目錄（[#734](https://github.com/DemianLi/nexus-agent/issues/734)）。
+   * 過大的工具結果暫存到主機上的哪個私有目錄。
    * 給了，基座的 `/large_tool_results/` 前綴就路由到那個根底下按會話分的目錄，續接之後讀得回；寫不進去退回記憶體。
-   * **省略就是今天的記憶體暫存**：eval、spike 與沒有會話日誌的組裝沒有「續接時回到同一個會話」的身分，落盤只會留下
+   * **省略就是今天的記憶體暫存**：eval 與沒有會話日誌的組裝沒有「續接時回到同一個會話」的身分，落盤只會留下
    * 沒人清的檔。細節與偏離見 `tool-result-stash.ts` 的檔頭。
    */
   readonly toolResultStash?: ToolResultStashOptions;
   /**
-   * 附件儲存（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：給了就把它的 `files` 目錄以唯讀路由掛在
-   * {@link ATTACHMENTS_PREFIX} 底下，模型用 `read_file` 讀使用者上傳的檔案。**省略就不掛**（CLI、eval、spike）。
+   * 附件儲存：給了就把它的 `files` 目錄以唯讀路由掛在
+   * {@link ATTACHMENTS_PREFIX} 底下，模型用 `read_file` 讀使用者上傳的檔案。**省略就不掛**（CLI、eval）。
    */
   readonly attachments?: AttachmentStore;
   /**
-   * **唯讀共用參考區**（[#1775](https://github.com/DemianLi/nexus-agent/issues/1775)）：給了就把 `rootDir`（`--workspace`）以固定 `read-only` 的圍堵 backend 掛在
+   * **唯讀共用參考區**：給了就把 `rootDir`（`--workspace`）以固定 `read-only` 的圍堵 backend 掛在
    * {@link SHARED_WORKSPACE_PREFIX} 底下，併進 `offWorkspacePrefixes()`（`present` 據它拒絕：這個前綴不在這條 thread 的可寫根上）。
-   * 只有這條 thread 有私有可寫根時才給；舊 thread 的可寫根本來就是共用區，不再另掛。**省略就不掛**（CLI、eval、spike）。
+   * 只有這條 thread 有私有可寫根時才給；舊 thread 的可寫根本來就是共用區，不再另掛。**省略就不掛**（CLI、eval）。
    *
-   * 偏離登記（理由 2，#1775 兩條之第 2 條；延伸＝工作區指示檔從共用區讀、落盤關掉時可寫根在記憶體，登記在 `thread-roots.ts` 檔頭）：`--workspace` 退成唯讀共用區，且**不吃升級**（Q8 (a)）。部署方要放全員共用的參考資料，
+   * 偏離登記（理由 2；延伸＝工作區指示檔從共用區讀、落盤關掉時可寫根在記憶體，登記在 `thread-roots.ts` 檔頭）：`--workspace` 退成唯讀共用區，且**不吃升級**。部署方要放全員共用的參考資料，
    * 又不能讓一條對話改到別條對話看得到的檔；一條 thread 的核准，別條 thread 的使用者沒有核准過。補的是**一條固定唯讀的路由**：檔案政策是字面值
    * `'read-only'`（不接沙箱控制器的 source；只有 `toolMode` 跟會話，決定 `rg` 上不上 OS 沙箱），也不傳 `grants`（認領不到任何 grant），所以 `danger-full-access` 與核准過的升級都改不了它。
    * 同附件路由的形狀（`attachment-store.ts` 的 `readOnlyRoute`：固定 `read-only`、不吃控制器與 grant）。
    */
   readonly sharedWorkspace?: { readonly rootDir: string };
   /**
-   * 工具結果外溢層（[#719](https://github.com/DemianLi/nexus-agent/issues/719)）：一則結果超過 `maxInlineTokens`，
+   * 工具結果外溢層：一則結果超過 `maxInlineTokens`，
    * 全文存進 {@link toolResultStash} 的主機目錄，模型只收到頭尾預覽加路徑。**省略就不掛**；**沒有
    * {@link toolResultStash}（沒有會話鑰匙、沒有存處）也不掛**，那時超過 80,000 字元的結果仍由基座換成預覽。細節見 `@nexus/core` 的 `spill-policy.ts`。
    */
   readonly spillPolicy?: { readonly maxInlineTokens: number };
   /**
-   * **哪幾個條目可以少掛**（[#751](https://github.com/DemianLi/nexus-agent/issues/751)），以條目物件比對
+   * **哪幾個條目可以少掛**，以條目物件比對
    * （放進 {@link plugins} 的那一顆）。
    *
    * 給了就用載入器的逐列掉模式：這幾個條目自己的失敗——`apply` 拋錯、`requires` 缺件、撞到基座保留的
@@ -243,7 +230,7 @@ export interface CreateNexusAgentOptions {
    * 整個組裝失敗**（{@link AssemblyDropError}）：產品路徑上那是組裝點自己加的外掛與必掛的列。組裝點的外掛不能
    * 少掛，因為有些使用方查不到它們給的服務就自己退回預設值照樣跑（例如 `ask-user` 查不到對話管道）。
    *
-   * 省略即全有全無，手搭清單的呼叫端照舊。
+   * 省略即全有全無。
    */
   readonly optionalEntries?: ReadonlySet<PluginEntry>;
   /**
@@ -253,10 +240,10 @@ export interface CreateNexusAgentOptions {
    */
   readonly model: AgentModel;
   /**
-   * 系統提示詞前後綴的 `{{model}}` 與 `{{cwd}}`（[#720](https://github.com/DemianLi/nexus-agent/issues/720)）。
+   * 系統提示詞前後綴的 `{{model}}` 與 `{{cwd}}`。
    *
-   * 出貨清單的 `system-prompt` 那一列折進 thread 時要讀這兩個預設值（#1477：宿主那顆 `nexusSystemPrompt` middleware 用，經宿主內部的路
-   * 交，見 `system-prompt-middleware.ts`；不再是 `NexusServices` 的服務），而**這裡是唯一的提供者**：手搭的呼叫端不必為了一個它們不關心的
+   * 出貨清單的 `system-prompt` 那一列折進 thread 時要讀這兩個預設值（宿主那顆 `nexusSystemPrompt` middleware 用，經宿主內部的路
+   * 交，見 `system-prompt-middleware.ts`），而**這裡是唯一的提供者**：手搭的呼叫端不必為了一個它們不關心的
    * 東西各交一份，也就不會有兩份撞在一起。省略時 `model` 取模型物件自己報的型號（`model`／`modelName`，
    * 都沒有就用 `_llmType()`——每個 `BaseChatModel` 都有），`cwd` 是 `/`：檔案工具的位址空間裡的根，不是主機路徑
    * （理由見 `@nexus/plugin-system-prompt` 的檔頭）。`--live` 的兩個入口明著傳 `live-model` 那一列的 `modelId`，
@@ -265,8 +252,7 @@ export interface CreateNexusAgentOptions {
   readonly systemPromptVariables?: Partial<SystemPromptVariables>;
   /**
    * default backend。plugin 掛的是路由分支（`backend.mount()`），兜底的這個是組裝點的事。
-   * 省略即 `StateBackend`（跑在 state 裡的虛擬 FS，不碰真實磁碟）。**含路徑圍堵的
-   * default backend 是 Phase 2 `feat/fs-backends` 的事**，現在這個不設防。
+   * 省略即 `StateBackend`（跑在 state 裡的虛擬 FS，不碰真實磁碟）。
    */
   readonly backend?: AnyBackendProtocol;
   /** 路由起 `rg` 用哪個模式，見 `ContainedFilesystemBackendOptions.toolMode`。省略就各照路由自己的模式。 */
@@ -279,15 +265,15 @@ export interface CreateNexusAgentOptions {
    */
   readonly baseToolNames?: readonly string[];
   /**
-   * 子代理的工具允許／拒絕清單（[#707](https://github.com/DemianLi/nexus-agent/issues/707)），套在每個子代理上（含 `general-purpose`、
+   * 子代理的工具允許／拒絕清單，套在每個子代理上（含 `general-purpose`、
    * 前景的 `task` 與背景的 `subagent` 派出的），root 不受影響。省略＝沒有，組裝產物與沒這一格時逐字相同。
    * 規則與檢查見 `@nexus/core` 的 `subagent-tool-filter`；來源是 `background-subagents` 那一列的 `toolFilter`。
    */
   readonly subagentToolFilter?: ToolFilter;
   /**
    * 「先讀後改」策略的開關。省略即開著——**除非**清單上
-   * `@nexus/core/observation-policy` 那一列標了 `disabled: true`，三態見 `@nexus/core` 的
-   * `FoldOptions.observationPolicy`（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+   * `@nexus/plugin-observation-policy` 那一列標了 `disabled: true`，三態見 `@nexus/core` 的
+   * `FoldOptions.observationPolicy`。
    *
    * `false` 是明著接受盲改——一個只寫新檔、從不編輯既有檔的批次流程用得到它。
    * 形狀與理由見 `@nexus/core` 的 `observation.ts`。
@@ -295,8 +281,8 @@ export interface CreateNexusAgentOptions {
   readonly observationPolicy?: boolean;
   /**
    * 每一次模型呼叫的 token 帳目要不要記進會話日誌。省略即開著——**除非**清單上
-   * `@nexus/core/model-usage` 那一列標了 `disabled: true`，三態見 `@nexus/core` 的
-   * `FoldOptions.modelUsage`（#456）。
+   * `@nexus/plugin-model-usage` 那一列標了 `disabled: true`，三態見 `@nexus/core` 的
+   * `FoldOptions.modelUsage`。
    *
    * `false` 之後落盤日誌裡不會有 `model/usage`。**評估那條路的數字不受影響**——
    * `eval/runner.ts` 是自己從 `usage_metadata` 加的，而且它不接 `attachSession`。
@@ -304,13 +290,12 @@ export interface CreateNexusAgentOptions {
    */
   readonly modelUsage?: boolean;
   /**
-   * 模型呼叫失敗的整次重打政策（[#520](https://github.com/DemianLi/nexus-agent/issues/520)、
-   * [#1427](https://github.com/DemianLi/nexus-agent/issues/1427)：首事件之前與之後共用），原樣轉給
+   * 模型呼叫失敗的整次重打政策（首事件之前與之後共用），原樣轉給
    * `FoldOptions.streamRetry`。省略（或 `maxRetries` 為 0）就不重打。產品路徑由 `settings/live-model.ts` 的 `retryPolicy` 給。
    */
   readonly streamRetry?: StreamRetryOptions;
   /**
-   * 掛不掛插話的載體（[#710](https://github.com/DemianLi/nexus-agent/issues/710)）。省略即不掛。**只有 serve 開**：
+   * 掛不掛插話的載體。省略即不掛。**只有 serve 開**：
    * 插話由 web 的 pump 經 `configurable` 送進圖裡，CLI 一行一輪沒有插話。開了之後每一步多一個 super-step，
    * 換算見 `settings/recursion-limit.ts`。形狀見 `@nexus/core` 的 `step-inbox.ts`。
    *
@@ -319,15 +304,14 @@ export interface CreateNexusAgentOptions {
    */
   readonly stepInbox?: boolean;
   /**
-   * 每會話模型選擇的控制器（[#723](https://github.com/DemianLi/nexus-agent/issues/723)），原樣轉給 `FoldOptions.modelSelection`。
+   * 每會話模型選擇的控制器，原樣轉給 `FoldOptions.modelSelection`。
    * 省略即不掛：請求逐欄與沒有這一格時一樣（假模型與評估路徑都不給）。控制器由 `model-selection-host.ts` 建。
    */
   readonly modelSelection?: ModelSelectionController;
   /** 一顆模型自己的窗口與輸出上限，原樣轉給 `FoldOptions.modelLimits`；只在 {@link modelSelection} 給了時有意義。 */
   readonly modelLimits?: (model: unknown) => ModelContextLimits | undefined;
   /**
-   * 背景派出的委派工具 `subagent`（[#831](https://github.com/DemianLi/nexus-agent/issues/831)，地圖
-   * [#737](https://github.com/DemianLi/nexus-agent/issues/737)）。**省略就完全不變**：沒有這顆 middleware，
+   * 背景派出的委派工具 `subagent`。**省略就完全不變**：沒有這顆 middleware，
    * 模型看到的還是基座的 `task`。給了：`task` 從模型視野拿掉、換成 `subagent`（`run_in_background` 預設 true），
    * 背景那一輪由 `attachSession` 建的 host 拉起。`langgraph` 下**需要 {@link checkpointer}**（沒有存檔點就沒有第二輪）；
    * `native` 下不用，第二輪看得到第一輪靠同一個 native agent 實例。
@@ -335,29 +319,29 @@ export interface CreateNexusAgentOptions {
    */
   readonly backgroundSubagents?: BackgroundSubagentsOptions;
   /**
-   * 照哪一份設定檔組（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)），省略即 `full`。`embed`：不掛子代理（`task` 與
-   * {@link backgroundSubagents} 都不掛，給了後者就拋），工具照 `embedApprovalGate` 要核准，`subagentKinds` 缺席。
+   * 照哪一份設定檔組，省略即 `full`。`embed`：不掛子代理（`task` 與
+   * {@link backgroundSubagents} 都不掛，給了後者就拋），工具照 `embedApprovalRules` 要核准，`subagentKinds` 缺席。
    */
   readonly profile?: ThreadProfile;
   /**
-   * 嵌入版的宿主頁工具（[#2374](https://github.com/DemianLi/nexus-agent/issues/2374)）：免核准名單與宿主頁幾毫秒沒回算逾時。只在 {@link profile} 是
+   * 嵌入版的宿主頁工具：免核准名單與宿主頁幾毫秒沒回算逾時。只在 {@link profile} 是
    * `embed` 時有作用，那時一律掛上 `host-tools.ts` 的 middleware、回傳的 `hostTools` 是這條 thread 的插槽；省略就是空名單、30 秒。
    */
   readonly hostTools?: { readonly exempt?: readonly string[]; readonly timeoutMs?: number };
   /**
-   * 這個會話允許子代理挑哪些模型（[#875](https://github.com/DemianLi/nexus-agent/issues/875)，卡 [#709](https://github.com/DemianLi/nexus-agent/issues/709)）。
+   * 這個會話允許子代理挑哪些模型。
    * **省略＝關**。給了：`attachSession` 在 root 日誌還沒有 `subagent/model-selection-policy` 時把它寫進去（有了就不再寫，
    * 所以續接不會第二次寫）。取樣在呼叫端（serve 的 `createAgent`）——這裡只負責「日誌上有一顆」。
    */
   readonly modelSelectionPolicy?: { readonly allowedModels: readonly string[] };
   /**
-   * 行程級的會話查找登記面（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463)）：`attachSession` 在綁上註冊表**之後**
+   * 行程級的會話查找登記面：`attachSession` 在綁上註冊表**之後**
    * 才往它登記，撤除掛在回傳的 detach 上。**省略就不登記**——沒有樹的組裝（手搭清單的測試、eval）只有相容層自己的
    * `registry.sessions`，樹上那一列的查找走 `bindDetached` 交進去的那一份。兩個產品入口都走樹，由 `PluginTree.threadSessions` 給。
    */
   readonly sessionLookup?: SessionLookupRegistrar;
   /**
-   * 註冊 subagent 的當下驗它的定義（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 3 項）：`model` 是字串時要在型錄裡、`reasoningEffort` 要是
+   * 註冊 subagent 的當下驗它的定義：`model` 是字串時要在型錄裡、`reasoningEffort` 要是
    * 那顆模型宣告過而且今天實作的等級，認不得當場拋錯（指名註冊者），不等到委派。型錄由組裝點傳進來（`subagentDefinitionValidator`）；
    * **省略＝沒有型錄**：字串 `model` 與 `reasoningEffort` 一律拒絕，只收 `maxTurns` 與給實例的 `model`。
    */
@@ -373,11 +357,12 @@ export interface CreateNexusAgentOptions {
   readonly store?: AgentStore;
   /** 核准政策的 session 開關。省略即「這個 session 有人在」。 */
   readonly approvals?: ApprovalPolicy;
+  readonly approvalJudge?: ApprovalJudgeFactory;
   /**
    * 摘要的門檻與去向。給物件就逐格淺合併到 `DEFAULT_SUMMARIZATION` 上，`false` 是真的
-   * 關掉：沒有摘要、沒有歷史 offload，也沒有工具結果剪刀（#446）。**省略時由清單上
-   * `@nexus/core/summarization` 那一列決定**，手搭清單（沒有那一列）才是內建預設；四態見
-   * `@nexus/core` 的 `FoldOptions.summarization`（#456）。
+   * 關掉：沒有摘要、沒有歷史 offload，也沒有工具結果剪刀。**省略時由清單上
+   * `@nexus/plugin-summarization` 那一列決定**，手搭清單（沒有那一列）才是內建預設；四態見
+   * `@nexus/core` 的 `FoldOptions.summarization`。
    *
    * **這一格存在是因為基座沒有這個參數。** `createSummarizationMiddleware({ backend })`
    * 被無條件寫死進 root 與每個 subagent 的 stack，`CreateDeepAgentParams` 上一個
@@ -387,20 +372,19 @@ export interface CreateNexusAgentOptions {
    *
    * `fraction` 型別的門檻在型別層與執行期都被擋掉——它需要 `profile.maxInputTokens`，
    * 缺值時 `trigger` 一輩子不觸發、基座的 `keep` 一則逐字訊息都不留，兩個方向都不警告。
-   * 實測與決議見 [#142](https://github.com/DemianLi/nexus-agent/issues/142)，形狀與
-   * 數值的理由見 [`summarization.ts`](../../../packages/nexus-core/src/summarization.ts)。
+   * 形狀與數值的理由見 [`summarization.ts`](../../../packages/nexus-core/src/summarization.ts)。
    */
   readonly summarization?: Partial<SummarizationSettings> | false;
   /**
-   * 錨定估算的帳，原樣轉給 `FoldOptions.tokenAnchorBook`（[#702](https://github.com/DemianLi/nexus-agent/issues/702)）。
+   * 錨定估算的帳，原樣轉給 `FoldOptions.tokenAnchorBook`。
    * **省略即這次組裝各建一本**：eval 每題一個組裝，題與題之間本來就不該借彼此的第一次；`runServe` 建一本傳給每條 thread。
    */
   readonly tokenAnchorBook?: TokenAnchorBook;
   /**
    * 摘要器外面那把工具結果剪刀的預算。給物件就逐格淺合併到 `DEFAULT_TOOL_RESULT_PRUNE`
    * 上，`false` 是摘要照跑、只是不先剪。**省略時由清單上
-   * `@nexus/core/tool-result-pruner` 那一列決定**，手搭清單（沒有那一列）才是內建預設；
-   * 四態見 `@nexus/core` 的 `FoldOptions.toolResultPruning`（#456）。CLI 與 serve 走的就是
+   * `@nexus/plugin-tool-result-pruner` 那一列決定**，手搭清單（沒有那一列）才是內建預設；
+   * 四態見 `@nexus/core` 的 `FoldOptions.toolResultPruning`。CLI 與 serve 走的就是
    * 那一列——部署在 patch 裡改它。
    *
    * 只在摘要開著時有作用；給了物件照樣在組裝時驗。形狀見 `@nexus/core` 的
@@ -409,9 +393,9 @@ export interface CreateNexusAgentOptions {
   readonly toolResultPruning?: Partial<ToolResultPruneConfig> | false;
   /**
    * 重複工具呼叫的提醒門檻與射程。給物件就逐格淺合併到 `DEFAULT_REPEAT_REMINDER`
-   * （門檻 3／5／8）上，`false` 是明著不要。**省略時由清單上 `@nexus/core/repeat-reminder`
+   * （門檻 3／5／8）上，`false` 是明著不要。**省略時由清單上 `@nexus/plugin-repeat-reminder`
    * 那一列決定**，手搭清單（沒有那一列）才是內建預設；四態見 `@nexus/core` 的
-   * `FoldOptions.repeatReminder`（#456）。
+   * `FoldOptions.repeatReminder`。
    *
    * **這一格存在是因為基座沒有這種 middleware。** 模型以同參數重複呼叫同一個工具時，
    * 今天唯一會讓它停下來的是 {@link DEFAULT_RECURSION_LIMIT}，而那個上限不分辨「在
@@ -429,7 +413,7 @@ export interface CreateNexusAgentOptions {
   /**
    * agent 迴圈的上限，單位是 LangGraph 的 super-step。
    *
-   * **省略不等於內建預設**（[#529](https://github.com/DemianLi/nexus-agent/issues/529)）：省略之後
+   * **省略不等於內建預設**：省略之後
    * 由 {@link recursionLimitFor} 的三態決定——{@link plugins} 裡有 `#settings/recursion-limit`
    * 那一列就用它提供的值，連那一列都沒有才是 {@link DEFAULT_RECURSION_LIMIT}。**這一格在場時
    * 永遠贏**。
@@ -437,46 +421,12 @@ export interface CreateNexusAgentOptions {
    * **一定要設，因為基座的預設等於沒有上限**——見 {@link DEFAULT_RECURSION_LIMIT}。
    * 裸組裝的換算是 `模型輪數 = floor((recursionLimit - 1) / 每輪格數)`：每輪兩格（模型、工具各一），
    * 提醒器與 {@link stepInbox} 各再加一格，100 因此是 49／33／24 輪。出貨清單每次 invoke 多走的 `beforeAgent` 節點
-   * 各從分子再扣一格：基座 skills 中介層一顆、pre-step listener 三顆（#1574），每輪三格時是
+   * 各從分子再扣一格：基座 skills 中介層一顆、pre-step listener 三顆，每輪三格時是
    * `floor((recursionLimit - 2 - 3) / 3)`，CLI 因此是 31 輪；serve 每輪四格是 23 輪。逐段實測見 `settings/recursion-limit.ts`。
    */
   readonly recursionLimit?: number;
   /**
-   * 哪些 package 的不變量檢查要真的裝上去。省略即全裝。
-   *
-   * **這是次要的那個開關。** 條目層的 {@link PluginEntry.disabled} 才是主要答案：一個配套
-   * 入口 plugin 對一個 package 名，關掉那個條目就等於關掉那個 package 的檢查，而且
-   * 錯誤訊息裡指得出是誰。這裡收的 selection 補的是條目層表達不了的兩件事——`enabled:
-   * false` 這個總開關，以及跨多個 package 的 regex 樣式。
-   *
-   * **原樣轉給 `createInvariantRunner`，這裡不加任何語意**：驗證與過濾規則只有
-   * {@link InvariantSelection} 那一份。
-   */
-  readonly invariants?: InvariantSelection;
-  /**
-   * 違規往哪裡講。省略即 `createInvariantRunner` 的預設，也就是 `console.error`。
-   *
-   * **這道縫存在的理由不是「換一個 fd」**——預設的 `console.error` 本來就是 stderr。它買到
-   * 的是三件事，缺一件違規就會變成一個沒有人管得到的輸出：呼叫端**指得出格式**（CLI 有
-   * 自己的 `Printer`，違規不繞過它）、**測得到**（在這道縫之前，唯一驗違規的辦法是去攔
-   * `console.error`），以及**歸得了因**（違規跟 agent 的輸出落在同一個終端機上，沒有前綴
-   * 就分不出誰是誰）。
-   *
-   * 定案見 [#107](https://github.com/DemianLi/nexus-agent/issues/107)。**`serve-run.ts` 那條
-   * 路徑傳的是伺服器日誌的 `invariant` logger**（[#1534](https://github.com/DemianLi/nexus-agent/issues/1534)：改走伺服器日誌的 error 等級，
-   * 才分得出等級、也跟著 `format: json`；以前維持預設，預設的 `console.error` 進的是 stderr，撞不到任何人的終端機，也進不了伺服器日誌的門檻）。
-   * 兩條進入點答案不同是選的，不是漏的。
-   */
-  readonly onInvariantViolation?: (error: InvariantError) => void;
-  /**
-   * 只記錄的旁路（[#976](https://github.com/DemianLi/nexus-agent/issues/976)）：每一份日誌**裝上了
-   * 哪幾個** package 的檢查，以及報了哪一條違規，原樣轉給每個 runner。**它不取代
-   * {@link CreateNexusAgentOptions.onInvariantViolation}**——違規照舊走那條路，tap 另外收一份；
-   * tap 拋了一律吞掉。為第二刀的決策量測用，第二刀若選全部拿掉，這個選項跟著拿掉。
-   */
-  readonly invariantTap?: InvariantTap;
-  /**
-   * 模型歷史從哪裡來（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)），CLI 的 `--history-source`。由 {@link historyFor}
+   * 模型歷史從哪裡來，CLI 的 `--history-source`。由 {@link historyFor}
    * 的四層決定：明著傳的 > `#settings/history-source` 那一列 > {@link defaultHistorySource} > {@link DEFAULT_HISTORY_SOURCE}。
    */
   readonly historySource?: HistorySource;
@@ -490,9 +440,9 @@ export interface CreateNexusAgentOptions {
    */
   readonly historyShadow?: HistoryShadowSink;
   /**
-   * 誰跑 agent loop（[#2356](https://github.com/DemianLi/nexus-agent/issues/2356)），CLI 與 serve 的 `--agent-loop`。省略時是 `langgraph`。
+   * 誰跑 agent loop，CLI 與 serve 的 `--agent-loop`。省略時是 `langgraph`。
    * 入口給的管道兩個 loop 一樣（`entryApprovalChannel`）。`native` 下帶 thread 的 `streamEvents` 停下來問人（前景子代理那一層也是，問的是 root
-   * 的使用者），`invoke`／`stream` 沒人可問，閘門與 `exec.interrupt` 照沒有管道回絕（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）。
+   * 的使用者），`invoke`／`stream` 沒人可問，閘門與 `exec.interrupt` 照沒有管道回絕。
    * 前景與背景子代理跟 root 一樣跑 native。
    */
   readonly agentLoop?: AgentLoopKind;
@@ -504,8 +454,7 @@ export interface CreateNexusAgentOptions {
  * **這是入口層的一個事實，不是一個偏好。** 一個收不了核准決定的入口把 `enabled` 留在
  * 預設的 `true`，等於保證每次碰到核准點都停在那裡等一個不會來的答案 —— CLI 是整輪
  * 作廢，eval 是一條基準任務作廢。關掉之後 agent 照樣跑得完：不需要核准的照跑，需要
- * 核准的回一則說明是「沒有人被問到」的拒絕（[#113](https://github.com/DemianLi/nexus-agent/issues/113)
- * 拍板 (a)：不加旗標，因為旗標是為了讓人選，而這裡沒有第二個值得選的行為）。
+ * 核准的回一則說明是「沒有人被問到」的 * 拒絕（不加旗標：旗標是為了讓人選，而這裡沒有第二個值得選的行為）。
  *
  * `ApprovalChannel` 只從 checkpointer 在不在推出 `no-channel`，所以「有 resume
  * 管道但沒有介面」沒有表示法，退到 `never`。
@@ -530,29 +479,12 @@ export const HEADLESS_APPROVALS: ApprovalPolicy = { enabled: false };
  * 拿到 registry（誰掛了後端、誰掛了脫敏規則）與一份 {@link SessionLog}，而**只有組裝點
  * 同時看得到這兩個**——core 那側不知道日誌是誰建的，兩條進入點那側不知道 registry。
  *
- * `attachInvariants` 同一個理由，接的是不變量配套入口。兩者**不合併**：遙測是把事件
- * 送出去，不變量是檢查事件之間的關係，一個有出境資料一個沒有，開關與失敗語意都不一樣。
- *
- * `attachSession` 是第三個，接的是 `sessions` 通道的參與者。它與另外兩個的差別是**方向**：
- * 那兩個只讀，這一個交出去的日誌**寫得動**——`goal/change` 這種權威 domain 事件就是從
- * 這裡進日誌的。理由與否掉沿用 `invariants` 的兩條見
- * {@link @nexus/core!SessionSubject}。
+ * `attachSession` 是另一個，接的是 `sessions` 通道的參與者。它與遙測那個的差別是**方向**：
+ * 遙測只讀，這一個交出去的日誌**寫得動**——`goal/change` 這種權威 domain 事件就是從
+ * 這裡進日誌的。理由見 {@link @nexus/core!SessionSubject}。
  */
 export type NexusAgentHandle = Awaited<ReturnType<typeof createNexusAgent>>;
 
-/**
- * 依一份 plugin 清單建一個 agent。
- *
- * **組裝失敗時這裡自己收拾**：`loadPlugins` 過了才發現 fold 的前置條件不成立、或基座
- * 擋下這份組裝時，已經開好的資源沒有第二個人知道——呼叫端拿到的是一個 exception，
- * 不是 handle。所以先 `dispose()` 再把原本的錯誤往外拋。
- *
- * @param options - 清單，加上組裝點自有的那些。
- * @returns 建好的 agent 與收掉它的方法。
- * @throws 模型解出來的 harness profile 與宣告不符、清單載入失敗（重名、`requires` 缺件、
- *   `apply` 拋錯）、`invariants` 的 pattern 不合法、fold 的前置條件不成立，或基座自己在
- *   建構時擋下這份組裝——五種都在載入期發生，不會拖到跑起來才炸。
- */
 /**
  * 暫存路由接的那個前綴：組裝點那一格（core 的 `toolResultEvictionWrap`）在工具結果超過 80,000 字元時寫
  * `<前綴>/<sanitized tool_call_id>.txt`，路由要蓋住同一個前綴。字串照基座寫死的那一個（`deepagents@1.13.1`），由 core 的
@@ -565,7 +497,7 @@ export const TOOL_RESULT_STASH_PREFIX = TOOL_RESULT_EVICTION_PREFIX;
 /**
  * 把工具結果暫存那一格路由到獨立的去處，不讓它落在 agent 的工作區上。
  *
- * ## 它修的是一個會丟資料的缺陷（[#170](https://github.com/DemianLi/nexus-agent/issues/170)）
+ * ## 它修的是一個會丟資料的缺陷
  *
  * 基座那次 `backend.write()` **失敗時不會保留原文**——它把訊息換成
  * `Tool result too large, but the result could not be saved to the filesystem: <error>`
@@ -588,21 +520,19 @@ export const TOOL_RESULT_STASH_PREFIX = TOOL_RESULT_EVICTION_PREFIX;
  * default backend，不是折出來的那個）。工具結果暫存落在同一側 —— 它是 harness 的暫存，
  * 不是模型在做的事。所以它不該取決於工作區的寫入政策：
  *
- * - **`read-only`**：那次 write 不再被 fence 擋掉，缺陷消失。
- * - **`workspace-write`**：暫存不再落在使用者的專案目錄裡。今天它會留下永遠沒人清的
- *   `<root>/large_tool_results/*.txt`。
+ * - **`read-only`**：那次 write 不經 fence，不會被擋掉。
+ * - **`workspace-write`**：暫存不落在使用者的專案目錄裡，不會留下沒人清的 `<root>/large_tool_results/*.txt`。
  * - 而且它不必知道那次 write **為什麼**會失敗——`ENOSPC`、`EACCES`、掛載唯讀，一起蓋掉。
  *
- * ## 去向：主機上的私有目錄（[#734](https://github.com/DemianLi/nexus-agent/issues/734)），退路是記憶體
+ * ## 去向：主機上的私有目錄，退路是記憶體
  *
  * 給了 `stash`（產品路徑上兩個入口都給）：路由到主機上按會話分的私有目錄，目錄 0700、檔案 0600，所以 CLI
  * `--resume` 或 serve 重開之後，預覽指著的路徑還讀得到同一個檔（`conversation-restore.ts` 照同一條規則重算路徑）。
- * 這一改**推翻了原本「放記憶體」的理由**——「唯讀模式不該碰磁碟、state 不需要清理政策」是偏好，不是基座做不到：
- * 唯讀指的是使用者的**工作區**，這個私有目錄不在工作區裡；清理政策由啟動時的保留期
- * 清理承擔（`tool-result-stash.ts` 的 `cleanupToolResultStash`）。
- * **寫不進主機目錄就退回記憶體**（今天的 {@link TextOnlyStateBackend}），所以 #170 的「存不下就丟原文」不會復發。
+ * 唯讀指的是使用者的**工作區**，這個私有目錄不在工作區裡；清理由啟動時的保留期清理承擔
+ * （`tool-result-stash.ts` 的 `cleanupToolResultStash`）。
+ * **寫不進主機目錄就退回記憶體**（{@link TextOnlyStateBackend}），所以不會「存不下就丟原文」。
  *
- * 沒給 `stash`（eval、spike、沒有會話日誌的組裝）維持記憶體：它是 graph state 的一部分，會進 checkpoint，
+ * 沒給 `stash`（eval、沒有會話日誌的組裝）維持記憶體：它是 graph state 的一部分，會進 checkpoint，
  * 跑完也不留在磁碟上供事後翻查。固定根、檔名由工具呼叫編號推出、會話鑰匙由呼叫端給，
  * 這三點見 `tool-result-stash.ts` 的檔頭。
  *
@@ -616,20 +546,20 @@ function withToolResultStash(
   attachments?: AnyBackendProtocol,
   shared?: AnyBackendProtocol,
 ): AnyBackendProtocol {
-  // **路由鍵要有結尾斜線**（[#354](https://github.com/DemianLi/nexus-agent/issues/354)），理由同
+  // **路由鍵要有結尾斜線**，理由同
   // {@link withConversationHistory}。少了它，照確切路徑 `read_file` 仍讀得到，但在這個目錄底下
   // `ls` 列出 `/large_tool_result// (directory)`、`grep` 回 No matches（實測）。代價同歷史那一格：
   // 預設組裝裡 state 的 `files` 是共用的，模型在根目錄看得到 `/call_<id>.txt`——斜線之前也看得到，
   // 只是形狀是 `//call_<id>.txt`（`tool-result-stash.test.ts` 的 state 那條記著）。
-  // 給了 `stash` 之後，暫存不再放在對話狀態裡，那一格只剩退回記憶體時才會出現。
+  // 給了 `stash` 時暫存不放在對話狀態裡，那一格只在退回記憶體時出現。
   //
-  // **附件那一格（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）掛在同一個 composite 上，不另包一層**：巢狀的
+  // **附件那一格掛在同一個 composite 上，不另包一層**：巢狀的
   // `CompositeBackend` 會藏住內層的路由前綴（根目錄 `ls` 看不到它），見 `tool-result-stash.ts` 那一條的實測。它是唯讀路由，
   // 根是附件儲存的 `files` 子目錄（`attachment-store.ts`），模型用 `read_file` 讀上傳的檔案。
   return new ModifiedOrderCompositeBackend(backend, {
     [`${TOOL_RESULT_STASH_PREFIX}/`]: stash === undefined ? new TextOnlyStateBackend() : stash,
     ...(attachments === undefined ? {} : { [`${ATTACHMENTS_PREFIX}/`]: attachments }),
-    // 唯讀共用參考區（#1775）：同一個 composite 上的另一格，理由同附件那一格（巢狀會藏住路由前綴）。
+    // 唯讀共用參考區：同一個 composite 上的另一格，理由同附件那一格（巢狀會藏住路由前綴）。
     ...(shared === undefined ? {} : { [`${SHARED_WORKSPACE_PREFIX}/`]: shared }),
   });
 }
@@ -647,16 +577,15 @@ function withToolResultStash(
 export const CONVERSATION_HISTORY_PREFIX = '/conversation_history';
 
 /**
- * 把會話歷史那一格路由到獨立的 {@link TextOnlyStateBackend}，不讓它落在 agent 的工作區上
- * （[#348](https://github.com/DemianLi/nexus-agent/issues/348)）。
+ * 把會話歷史那一格路由到獨立的 {@link TextOnlyStateBackend}，不讓它落在 agent 的工作區上。
  *
- * ## 缺的是什麼
+ * ## 為什麼要路由
  *
  * `fold.ts` 畫的線是「歷史是基礎建設，不是 agent 的工作區」，摘要器因此拿 default backend
  * 而不是折出來的那個。**但 default backend 就是工作區**：CLI 給了 `--workspace`，
- * default backend 就是那個 `ContainedFilesystemBackend`，於是
- * `<workspace>/conversation_history/*.md` 一直都在使用者的目錄裡。那條線只擋住了 plugin 的
- * 路由，沒擋住工作區本身。#335 的量測在 8 次呼叫裡量到 6 份；放到 Proteus 底下，快照會把
+ * default backend 就是那個 `ContainedFilesystemBackend`，不路由的話
+ * `<workspace>/conversation_history/*.md` 會落在使用者的目錄裡。那條線只擋住 plugin 的
+ * 路由，沒擋住工作區本身。量測在 8 次呼叫裡量到 6 份；放到 Proteus 底下，快照會把
  * 它們量成「演化」。
  *
  * ## 為什麼路由而不是換 `historyPathPrefix`
@@ -669,10 +598,10 @@ export const CONVERSATION_HISTORY_PREFIX = '/conversation_history';
  *
  * ## 去向：graph state，與 {@link withToolResultStash} 同一個理由
  *
- * 我們的日誌從 [#305](https://github.com/DemianLi/nexus-agent/issues/305) 起也記著對話
+ * 我們的日誌也記著對話
  * （`assistant/message`、`tool/result`），所以耐久的那一份已經在日誌裡；backend 上這一份只是
  * **這個行程內**讓模型照摘要那句話去 `read_file` 的便利，只有原文讀不回來的呼叫（沒接會話日誌）才寫。放 state 不必碰磁碟（`read-only` 也
- * 留得住，以前那次寫入被 fence 擋掉、歷史直接消失），也不必有清理政策。
+ * 留得住，寫入不經 fence），也不必有清理政策。
  *
  * 基座把歷史寫成檔、還在摘要裡告訴模型路徑；這條路基座無條件
  * 建、關不掉（`contained-backend.ts` 的 `read-only` 那段），所以退到「照舊寫，但寫到工作區外」。
@@ -680,7 +609,7 @@ export const CONVERSATION_HISTORY_PREFIX = '/conversation_history';
  * **代價講明白**，都跟暫存那一格同形：
  *
  * - 它進 checkpoint，跑完就不在磁碟上，**續接（`--resume`、serve 重開）帶不回來**。
- *   接上會話日誌的呼叫不寫這個檔（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）：`history_read`／`history_search`
+ *   接上會話日誌的呼叫不寫這個檔：`history_read`／`history_search`
  *   從日誌讀回原文（`history-recall-tools.ts`），續接後仍讀得到，摘要的前言指向它們。
  * - `CompositeBackend` 把路由前綴剝掉再交給 `StateBackend`，而 `StateBackend` 讀寫的是 graph
  *   state 的 `files`。沒給 `--workspace` 時 default backend 也是一個 `StateBackend`，所以 agent
@@ -702,18 +631,18 @@ function withConversationHistory(backend: AnyBackendProtocol): AnyBackendProtoco
 /**
  * 這一次組裝的迴圈上限，三態：**明著傳的 > 條目提供的服務 > 內建預設**。
  *
- * 形狀照 #456 那三列的 `repeatReminderDisposition`（`@nexus/core` 的 `fold.ts`），但**刻意少一
+ * 形狀照 `repeatReminderDisposition`（`@nexus/core` 的 `fold.ts`），但**刻意少一
  * 態**。那邊有第四格（`registry.disabledEntries.has(...)`）是因為「條目被關掉」與「清單上沒有那
  * 一列」在 `services.get()` 眼中一模一樣、而正確答案相反；這裡兩件事都不成立：
  *
- * - **這一列關不掉**（`plugin-config.ts` 的 `PROTECTED_ENTRY_NAMES`）。設定寫壞時它會掉、記成沒掛（#751），但那時
+ * - **這一列關不掉**（`plugin-config.ts` 的 `PROTECTED_ENTRY_NAMES`）。設定寫壞時它會掉、記成沒掛，但那時
  *   也不需要第四格，理由是下一條。
  * - **就算關得掉，兩種成因的答案相同**——都是 {@link DEFAULT_RECURSION_LIMIT}，因為護欄沒有
  *   「不掛」這個狀態，基座那層 `withConfig({ recursionLimit: 1e4 })` 永遠在下面。
  *
  * 多寫那一格不會改變任何行為，只會讓讀的人以為那裡有一個分岔。
  *
- * **第一態是一條登記過的偏離，不是順手寫的。** 形狀上它跟 #456 那三列的第一態一樣
+ * **第一態是一條登記過的偏離，不是順手寫的。** 形狀上它跟 `fold.ts` 那三列的第一態一樣
  * （`options.X !== undefined`），但那三列沒有旗標，所以它們沒回答過「旗標與設定誰贏」。這裡沒有
  * `inject`、也沒有延後解析的設定值，所以在讀它的這個函式裡排優先序。逐條登記見
  * [`settings/recursion-limit.ts`](./settings/recursion-limit.ts) 的偏離 2。
@@ -728,7 +657,7 @@ function recursionLimitFor(registry: PluginRegistry, options: CreateNexusAgentOp
 }
 
 /**
- * 模型歷史從哪裡來（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)）：明著傳的 > 那一列 > 呼叫端給的預設 > {@link DEFAULT_HISTORY_SOURCE}。
+ * 模型歷史從哪裡來：明著傳的 > 那一列 > 呼叫端給的預設 > {@link DEFAULT_HISTORY_SOURCE}。
  * 這一列關得掉：關掉與沒有那一列落到呼叫端的預設（入口給 `log`），沒給才是 `state`。
  *
  * @param registry - 已經跑完 `loadPlugins()` 的 registry。
@@ -754,7 +683,7 @@ function historyFor(
 }
 
 /**
- * 每步同時在跑的工具呼叫上限（[#711](https://github.com/DemianLi/nexus-agent/issues/711)）：`#settings/agent-loop` 那一列
+ * 每步同時在跑的工具呼叫上限：`#settings/agent-loop` 那一列
  * 提供的值，沒有那一列就是 {@link DEFAULT_MAX_PARALLEL_TOOL_CALLS}。兩態，理由同 {@link recursionLimitFor} 少一態那段：
  * 這一列關不掉，就算關得掉答案也一樣是內建值。沒有旗標，所以也沒有第一態。帶進 LangGraph 的 `maxConcurrency`，見
  * `settings/agent-loop.ts` 的檔頭。
@@ -781,8 +710,8 @@ function serialToolCallsFor(registry: PluginRegistry): boolean {
 }
 
 /**
- * 搜尋結果的筆數上限（[#735](https://github.com/DemianLi/nexus-agent/issues/735)）：`#settings/tool-fs-search` 那一列
- * 提供了服務才掛，見那一列的檔頭。完整結果存進工具結果暫存（同外溢層那一份存檔服務）；沒有暫存（eval、spike、沒有會話
+ * 搜尋結果的筆數上限：`#settings/tool-fs-search` 那一列
+ * 提供了服務才掛，見那一列的檔頭。完整結果存進工具結果暫存（同外溢層那一份存檔服務）；沒有暫存（eval、沒有會話
  * 日誌的組裝）只留前段、註明沒存到。
  */
 function searchOverflowFor(
@@ -803,7 +732,7 @@ function searchOverflowFor(
 }
 
 /**
- * 檔案工具的組態（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605)）：`#settings/tool-fs` 那一列提供了服務才有，
+ * 檔案工具的組態：`#settings/tool-fs` 那一列提供了服務才有，
  * 見那一列的檔頭。**沒有就什麼都不傳**——所有工具都在、上限是常數，`foldRegistry` 的產出與沒有這個選項時逐位元組相同。
  */
 function fileToolsFor(registry: PluginRegistry): { readonly fileTools?: FileToolsOptions } {
@@ -823,6 +752,17 @@ function modelLabelOf(model: AgentModel): string {
   return model._llmType();
 }
 
+/**
+ * 依一份 plugin 清單建一個 agent。
+ *
+ * **組裝失敗時這裡自己收拾**：`loadPlugins` 過了才發現 fold 的前置條件不成立、或基座
+ * 擋下這份組裝時，已經開好的資源沒有第二個人知道——呼叫端拿到的是一個 exception，
+ * 不是 handle。所以先 `dispose()` 再把原本的錯誤往外拋。
+ *
+ * @returns 建好的 agent 與收掉它的方法。
+ * @throws 清單載入失敗（重名、`requires` 缺件、`apply` 拋錯）、fold 的前置條件不成立，或基座自己在
+ *   建構時擋下這份組裝——三種都在載入期發生，不會拖到跑起來才炸。
+ */
 export async function createNexusAgent(options: CreateNexusAgentOptions) {
   const embedded = options.profile === 'embed';
   if (embedded && options.backgroundSubagents !== undefined) {
@@ -840,7 +780,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       'langgraph 下 backgroundSubagents 需要 checkpointer：沒有存檔點，背景子代理的第二輪就看不到第一輪',
     );
   }
-  // 背景委派的基線（#328 第 3 項）：定義釘的 ?? 父代理**此刻**的選擇。定義要等 registry 載完才讀得到，所以閉包讀這個參照。
+  // 背景委派的基線：定義釘的 ?? 父代理**此刻**的選擇。定義要等 registry 載完才讀得到，所以閉包讀這個參照。
   const loaded: { registry?: PluginRegistry } = {};
   const controller = options.modelSelection;
   const delegationBaseline =
@@ -874,10 +814,10 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
         });
 
   // 這次組裝的 fs 把手：**只建這一份**，host-services 提供它（`present`、`submit_record` 的舊路徑從 `registry.services` 讀），
-  // `attachSession` 登記進行程級的 fs 查找的也是它（#1466）——兩邊是同一個物件，fold 填一次、兩邊都讀得到。
+  // `attachSession` 登記進行程級的 fs 查找的也是它——兩邊是同一個物件，fold 填一次、兩邊都讀得到。
   const fsService = createFsService({
     // 這兩格是組裝點在 fold 之前包的（`withToolResultStash`／`withConversationHistory`），不在工作區磁碟上；
-    // 交付的讀端只認磁碟，`present` 靠這份清單拒掉它們（#951）。
+    // 交付的讀端只認磁碟，`present` 靠這份清單拒掉它們。
     offWorkspacePrefixes: [
       TOOL_RESULT_STASH_PREFIX,
       CONVERSATION_HISTORY_PREFIX,
@@ -885,20 +825,20 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ...(options.sharedWorkspace === undefined ? [] : [SHARED_WORKSPACE_PREFIX]),
     ],
   });
-  // **放在最前面**：`system-prompt` 那一列折進 thread 時（`registerFolded`）要讀這次組裝的 `model`／`cwd`（#720、#1477）。這個條目
+  // **放在最前面**：`system-prompt` 那一列折進 thread 時（`registerFolded`）要讀這次組裝的 `model`／`cwd`。這個條目
   // 不提供服務，只把值記在這次組裝的 registry 上（`system-prompt-middleware.ts`）：宿主內部的路，不是 `NexusServices` 擴充。
   const plugins: readonly PluginEntry[] = [
     systemPromptDefaultsEntry({
       model: options.systemPromptVariables?.model ?? modelLabelOf(options.model),
       cwd: options.systemPromptVariables?.cwd ?? '/',
     }),
-    // **工具拿 backend 的那一格**（#694）：這裡先佔位，`foldRegistry` 折完把折出來的那一個填進去，
+    // **工具拿 backend 的那一格**：這裡先佔位，`foldRegistry` 折完把折出來的那一個填進去，
     // `present` 與 `submit_record` 被叫時才讀。理由見 `@nexus/core` 的 `fs-service.ts`。
     createHostServicesPlugin({ fs: fsService }, 'fs'),
     ...options.plugins,
-    // `copy_file`（#2289）：只在 default 是工作區時掛；排在清單之後，`tool-fs` 的 `write: false` 讀得到。
+    // `copy_file`：只在 default 是工作區時掛；排在清單之後，`tool-fs` 的 `write: false` 讀得到。
     ...(options.backend instanceof ContainedFilesystemBackend ? [copyFileEntry(fsService)] : []),
-    // 讀回被摘掉的原文（#2777）：不摘要的組裝沒有東西可讀，不掛。
+    // 讀回被摘掉的原文：不摘要的組裝沒有東西可讀，不掛。
     ...(options.summarization === false ? [] : [historyRecallEntry()]),
     ...(delegation === undefined ? [] : [delegation.entry()]),
     ...(hostTools === undefined
@@ -916,7 +856,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ? {}
       : {
           perEntry: true,
-          // **撞名算那一列 `apply` 失敗**（#751）：在它 `apply` 完的當下查整份，前面每一列都已經查過、保留名單又是
+          // **撞名算那一列 `apply` 失敗**：在它 `apply` 完的當下查整份，前面每一列都已經查過、保留名單又是
           // 固定的，所以查得到的只會是它剛註冊的，掉的就只有它。
           afterApply: (loading) => void assertNoBaseToolNameCollision(loading),
         },
@@ -933,15 +873,12 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
     if (fatal.size > 0) throw new AssemblyDropError(assemblyDrops, fatal);
     // 逐列掉模式下每一列已經查過自己的了；整份再查一次當安全網，全有全無那條路則靠它。
     assertNoBaseToolNameCollision(registry);
-    // 選擇的合法性在**這裡**驗，不是等接線時才驗：runner 是每一份會話日誌各建一個的，
-    // 壞掉的 regex 預設會拖到第一輪對話才炸，那不是組裝失敗該出現的地方。
-    if (options.invariants !== undefined) assertInvariantSelection(options.invariants);
-
     // 暫存的路由目標與外溢層的存檔服務是**同一個實例**：同一個會話目錄、同一套權限，外溢的檔與基座 eviction 的檔
-    // 都落在模型 `read_file` 讀得到的同一條前綴底下（#719）。
-    // 附件路由只露出這條 thread 的 root 日誌引用過的檔（#1773）：路由在這裡建、比日誌接上還早，所以先建一個沒綁日誌的 scope，
+    // 都落在模型 `read_file` 讀得到的同一條前綴底下。
+    // 附件路由只露出這條 thread 的 root 日誌引用過的檔：路由在這裡建、比日誌接上還早，所以先建一個沒綁日誌的 scope，
     // `attachSession` 才綁 root 日誌；綁之前路由什麼都不露出，每次呼叫當下才讀日誌（不是快照）。
     const attachmentScope = createAttachmentScope();
+    const sessionNotices: string[] = [];
     const stashRoute =
       options.toolResultStash === undefined
         ? undefined
@@ -949,14 +886,14 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
             ...options.toolResultStash,
             ...(options.toolMode !== undefined && { toolMode: options.toolMode }),
           });
-    // 檔案政策固定 `read-only` 的字面值、不傳 `grants`：不接沙箱控制器，全開與升級都改不了它（#1775 Q8 (a)）。
+    // 檔案政策固定 `read-only` 的字面值、不傳 `grants`：不接沙箱控制器，全開與升級都改不了它。
     const sharedBackend =
       options.sharedWorkspace === undefined
         ? undefined
         : new ContainedFilesystemBackend({
             rootDir: options.sharedWorkspace.rootDir,
             mode: 'read-only',
-            // 共用區就是部署方的 `--workspace`，別人的 0600 檔、0700 目錄讀不到不讓整次搜尋失敗，理由同工作區那格（#1704、#2158）。
+            // 共用區就是部署方的 `--workspace`，別人的 0600 檔、0700 目錄讀不到不讓整次搜尋失敗，理由同工作區那格。
             tolerateUnreadable: true,
             routePrefix: SHARED_WORKSPACE_PREFIX,
             ...(options.toolMode !== undefined && { toolMode: options.toolMode }),
@@ -967,7 +904,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
         : await options.attachments.readOnlyRoute(attachmentScope, options.toolMode);
     const history = historyFor(registry, options);
     const params = foldRegistry(registry, {
-      // 工具事件（#1248）：宿主持有的派發面。沒有監聽者時三顆生產者與圍堵的派發都是直通。
+      // 工具事件：宿主持有的派發面。沒有監聽者時三顆生產者與圍堵的派發都是直通。
       events: registry.dispatch,
       // 插件的路由包在這一層外面：跟下面任何一條重疊就遮住它（唯讀共用區會變可寫），fold 當場拋。
       // 保留清單只列**這一次組裝真的啟用的**路由：沒有工具結果暫存（落盤關掉時）或沒有附件時，那個前綴不在清單裡、外掛可以掛。
@@ -980,7 +917,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
         ...(options.sharedWorkspace === undefined ? [] : [SHARED_WORKSPACE_PREFIX]),
       ],
       defaultBackend: withConversationHistory(
-        // 墊底的虛擬 FS 讀到二進位檔就拒絕（#642），路由那兩格同一種。
+        // 墊底的虛擬 FS 讀到二進位檔就拒絕，路由那兩格同一種。
         withToolResultStash(
           options.backend ?? new TextOnlyStateBackend(),
           stashRoute,
@@ -1000,7 +937,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
         }),
       ...searchOverflowFor(registry, stashRoute, options),
       ...fileToolsFor(registry),
-      // 搜尋工具的說明（`grep` 正規式、`glob` 比基名）只在 default 真的是工作區 backend 時講；記憶體的 StateBackend 是字面比對（#1605）。
+      // 搜尋工具的說明（`grep` 正規式、`glob` 比基名）只在 default 真的是工作區 backend 時講；記憶體的 StateBackend 是字面比對。
       ...(options.backend instanceof ContainedFilesystemBackend && { workspaceSearch: true }),
       toolOrder: options.toolOrder,
       baseToolNames: options.baseToolNames ?? BASE_TOOL_NAMES,
@@ -1013,6 +950,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ...(options.agentLoop !== undefined && { loop: options.agentLoop }),
       store: options.store,
       approvals: options.approvals,
+      ...(options.approvalJudge !== undefined && { approvalJudge: options.approvalJudge }),
       ...(options.summarization !== undefined && { summarization: options.summarization }),
       ...(options.tokenAnchorBook !== undefined && { tokenAnchorBook: options.tokenAnchorBook }),
       ...(options.toolResultPruning !== undefined && {
@@ -1030,8 +968,8 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ...(options.modelLimits !== undefined && { modelLimits: options.modelLimits }),
       history,
     });
-    // `permissions` 規則也比經符號連結解開之後的位置（#2260）：規則 fold 完才有。子代理自己加的規則不在這份裡。
-    // 附件那一格也要（#2289）：`copy_file` 開來源時拿它比模型給的路徑，讀取經連結解開後的重比也一起生效。
+    // `permissions` 規則也比經符號連結解開之後的位置：規則 fold 完才有。子代理自己加的規則不在這份裡。
+    // 附件那一格也要：`copy_file` 開來源時拿它比模型給的路徑，讀取經連結解開後的重比也一起生效。
     for (const contained of [options.backend, sharedBackend, attachmentsBackend]) {
       if (contained instanceof ContainedFilesystemBackend) {
         contained.usePermissions(params.permissions ?? []);
@@ -1041,9 +979,6 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
     // **推導出來的型別沒有塌**：`assembleAgent` 回 `createAgent` 的型別，`invoke()` 的 `messages` 仍然是
     // `BaseMessage[]` 而不是 `any`，所以 {@link NexusAgentHandle} 那個別名照樣成立——這件事驗過，
     // 因為 `any` 是不會讓 typecheck 紅的那種壞掉。
-    //
-    // 基座那一層 `withConfig({ recursionLimit: 10_000 })` 不再有：以前我們的 `withConfig` 疊在它上面、
-    // 靠「後者贏」蓋掉它（實測 `8` → 模型只被叫 3 輪），現在只有這一層。
     const agent = assembleAgent({
       ...params,
       ...(options.systemPrompt !== undefined && { systemPrompt: options.systemPrompt }),
@@ -1051,7 +986,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ...(options.agentLoop === 'native' && { loop: 'native', events: registry.dispatch }),
     }).withConfig({
       recursionLimit: recursionLimitFor(registry, options),
-      // 每步的工具呼叫各是一個 pregel task，`maxConcurrency` 就是同時起跑的上限（#711）；一次性 `task` 子代理經執行脈絡
+      // 每步的工具呼叫各是一個 pregel task，`maxConcurrency` 就是同時起跑的上限；一次性 `task` 子代理經執行脈絡
       // 繼承同一個值（實測）。
       maxConcurrency: maxConcurrencyFor(registry),
     });
@@ -1062,41 +997,39 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
     /** detach 時還在收的背景 host：`dispose` 要等它們，不然後端先關、進行中的輪寫到一半。 */
     const hostCloses = new Set<Promise<void>>();
     /**
-     * 把 fold 過的子代理規格編成一張**帶存檔點的圖**，給背景續行用（[#825](https://github.com/DemianLi/nexus-agent/issues/825)，
-     * [#737](https://github.com/DemianLi/nexus-agent/issues/737)）。一次性的委派仍走基座的 `task`；這是另一條路，
+     * 把 fold 過的子代理規格編成一張**帶存檔點的圖**，給背景續行用。一次性的委派仍走基座的 `task`；這是另一條路，
      * 細節與為什麼要另編見 {@link @nexus/core!compileSubagentGraph}。
      *
      * @param name - 子代理名（`general-purpose` 或某個 plugin 註冊的）。
      * @param checkpointer - 這張圖的存檔點；同一個 `thread_id` 的下一輪看得到上一輪。`native` 下是 `undefined`。
-     * @returns 編好的圖。
      * @throws 沒有這個子代理、規格不合。
      */
-    const backgroundApprovalGate = createBackgroundApprovalGate(registry);
+    const backgroundApprovalGate = createBackgroundApprovalGate(registry, options.approvalJudge);
     const backgroundApprovalPolicyPrompt = createBackgroundApprovalPolicyPrompt();
     const compileSubagent = (
       name: string,
       checkpointer: NonNullable<AgentCheckpointer> | undefined,
       model?: BaseChatModel,
     ) => {
-      // **背景圖要自己帶上限**（#858 的量測）：它是 `createAgent` 直接編的，沒有 root 那層
+      // **背景圖要自己帶上限**：它是 `createAgent` 直接編的，沒有 root 那層
       // `withConfig`，也沒有一次性子代理從 `task` 那次呼叫繼承來的 root 上限，於是落在 LangGraph 的預設 25——
       // 連續 8 次工具呼叫就 `GraphRecursionError`。給它跟 root 同一個值（旗標 > 設定列 > 預設），背景子代理每一輪才跟
       // 一次性的、跟 root 一樣長。
       return compileSubagentGraph(params, name, {
         ...(checkpointer !== undefined && { checkpointer }),
         ...(model !== undefined && { model }),
-        // 背景子代理的模型在委派那一刻定了（`delegationBaseline`），不跟著使用者後來換的模型走（#328）。
+        // 背景子代理的模型在委派那一刻定了（`delegationBaseline`），不跟著使用者後來換的模型走。
         follow: false,
-        // 背景子代理背後沒有人（#328 第 1 項只開前景）：換成 `policy-never` 的閘門，要核准的操作確定性回絕，不發中斷（#737）。
+        // 背景子代理背後沒有人：換成 `policy-never` 的閘門，要核准的操作確定性回絕，不發中斷。
         approvalGate: backgroundApprovalGate,
-        // 政策句跟閘門用同一組事實（#1986）：閘門換成 `policy-never`，這一句也換成「一律自動回絕」那句。
+        // 政策句跟閘門用同一組事實：閘門換成 `policy-never`，這一句也換成「一律自動回絕」那句。
         approvalPolicyPrompt: backgroundApprovalPolicyPrompt,
         // 聲明同理換回背景那句：fold 放進規格的是前景用的（核准交給使用者），背景背後沒有人。
         delegation: createSubagentDelegationMiddleware(),
         ...(options.agentLoop === 'native' && { loop: 'native', events: registry.dispatch }),
       }).withConfig({
         recursionLimit: recursionLimitFor(registry, options),
-        // 平行工具呼叫上限同理（#711）：背景圖不在 root 那次 invoke 的執行脈絡裡，繼承不到，要自己帶。
+        // 平行工具呼叫上限同理：背景圖不在 root 那次 invoke 的執行脈絡裡，繼承不到，要自己帶。
         maxConcurrency: maxConcurrencyFor(registry),
       });
     };
@@ -1104,22 +1037,23 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
     return {
       agent,
       /**
-       * 這一次組裝掉了的可少掛條目（#751）。沒給 {@link CreateNexusAgentOptions.optionalEntries} 時一律是空的：
+       * 這一次組裝掉了的可少掛條目。沒給 {@link CreateNexusAgentOptions.optionalEntries} 時一律是空的：
        * 全有全無的組裝一列失敗就整個拋，走不到這裡。
        */
       dropped: assemblyDrops,
       /**
-       * 外掛在 `apply` 裡交出的警告（#751，`registry.logger`），例如 MCP 連不上而照樣掛上。呼叫端跟掉了的列印在同一段。
+       * 外掛在 `apply` 裡交出的警告（`registry.logger`），例如 MCP 連不上而照樣掛上。呼叫端跟掉了的列印在同一段。
        */
       warnings: registry.logger.warnings(),
+      sessionNotices: (): readonly string[] => [...sessionNotices],
       /**
-       * 組裝完之後外掛**執行期**交出的警告（#1099，`registry.logger.bind()`），例如 MCP 掉線重連的進度。外掛不自己寫標準錯誤，
+       * 組裝完之後外掛**執行期**交出的警告（`registry.logger.bind()`），例如 MCP 掉線重連的進度。外掛不自己寫標準錯誤，
        * 印在哪由呼叫端決定（CLI 與 serve）；`warnings` 是掛上那一刻的快照，這裡只收訂閱之後的。
        */
       onWarning: (listener: (warning: PluginWarning) => void) =>
         registry.logger.exporter({ export: listener }),
       /**
-       * 這一次組裝收不收插話（#710），見 {@link CreateNexusAgentOptions.stepInbox}。
+       * 這一次組裝收不收插話，見 {@link CreateNexusAgentOptions.stepInbox}。
        */
       stepInbox: options.stepInbox === true,
       /**
@@ -1128,7 +1062,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
        */
       historySource: history.source,
       /**
-       * 這一次組裝的外溢存檔服務（[#1553](https://github.com/DemianLi/nexus-agent/issues/1553) N0948），**沒給
+       * 這一次組裝的外溢存檔服務，**沒給
        * {@link CreateNexusAgentOptions.toolResultStash} 時是 `undefined`**。跟外溢層、搜尋上限是同一個暫存實例：同一個會話目錄、
        * 同一套權限，模型 `read_file` 讀得到。pump 拿它存被截斷的跨會話引用全文。
        */
@@ -1142,17 +1076,17 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
        */
       commands: registry.commands,
       /**
-       * plugin 註冊的**會話投影**（[#1026](https://github.com/DemianLi/nexus-agent/issues/1026)）。pump 與歷史路由讀 `list()`，
+       * plugin 註冊的**會話投影**。pump 與歷史路由讀 `list()`，
        * 同 `commands` 的理由：組裝之後沒有 `apply` 在跑，`register()` 呼叫了會當場拋。
        */
       projections: registry.projections,
       /**
        * 評分與評語的規則，**沒掛時是 `undefined`**。讀它的是 web 的 wire-handler：評分沒有模型
-       * 那一側，所以它跟 `commands` 一樣從組裝點交出去（[#278](https://github.com/DemianLi/nexus-agent/issues/278)）。
+       * 那一側，所以它跟 `commands` 一樣從組裝點交出去。
        */
       feedback: registry.services.get(MESSAGE_FEEDBACK_SERVICE),
       /**
-       * plugin 提供的**服務**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)）。
+       * plugin 提供的**服務**。
        *
        * 交出去的是整個註冊點而不是某幾個名字，理由有兩條。一是**這個檔案一顆 plugin 都不
        * import**：`feedback` 與 `telemetry` 走的是 `@nexus/core` 自己的通道，而服務名住在
@@ -1179,10 +1113,10 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
        * **一份會話一個協調器，而且新開的那些自動有。**
        * subagent 的日誌因此不必有人記得重接。
        *
-       * **怎麼捕獲由後端說的共享策略決定**（[#279](https://github.com/DemianLi/nexus-agent/issues/279)）：
+       * **怎麼捕獲由後端說的共享策略決定**：
        * `feedback-only` 是 on-demand，只在人送出回饋時補送（{@link watchFeedback}）；其餘是 live。
-       * 分叉來的會話，live 從繼承標記起送，`feedback-only` 補送整份、連繼承來的前綴（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580)）。
-       * 協調器在這裡組（[#89](https://github.com/DemianLi/nexus-agent/issues/89)），plugin 碰不到日誌，所以
+       * 分叉來的會話，live 從繼承標記起送，`feedback-only` 補送整份、連繼承來的前綴。
+       * 協調器在這裡組，plugin 碰不到日誌，所以
        * 策略跟著協調器住在這裡。協調器本身不讀 `sharing`。
        *
        * @param sessions - 這次組裝的會話註冊表。
@@ -1202,7 +1136,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
             rules: () => registry.telemetry.rules(),
             capture: sharing === 'feedback-only' ? 'on-demand' : 'live',
             // `feedback-only` 補送整份，連分叉繼承來的前綴；
-            // `full` 從這一份自己的第一顆起，分叉來的不重送來源的前綴（#1580）。
+            // `full` 從這一份自己的第一顆起，分叉來的不重送來源的前綴。
             includeHistory: sharing === 'feedback-only',
           });
           const unwatch = watchFeedback(log, sharing, coordinator);
@@ -1227,62 +1161,16 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
         };
       },
       /**
-       * 把一份會話日誌接上註冊著的不變量配套入口。**沒有人註冊時回 `undefined`**——
-       * 同 `attachTelemetry` 的理由：沒有檢查就不要在熱路徑上多掛一個訂閱。
-       *
-       * 過濾器（`enabled` / allowlist / blocklist）從 {@link CreateNexusAgentOptions.invariants}
-       * 來，**原樣轉下去**。沒給就是全裝。違規的去處同理，從
-       * {@link CreateNexusAgentOptions.onInvariantViolation} 來，沒給就是 runner 的預設。
-       *
-       * **`companions.length === 0` 這一條擋在過濾之前，不是之後**：這裡問的是「有沒有
-       * 人註冊」，而不是「過濾完還剩幾個」。過濾成空集合是一個有效的選擇結果，runner
-       * 照樣要接（它擁有訂閱與失敗語意），只是一個檢查都不裝。
-       *
-       * **每一份會話各一個 runner**。subagent 的日誌因此不會變成
-       * 一個沒有檢查的角落。
-       *
-       * @param sessions - 這次組裝的會話註冊表。
-       * @returns 收掉這一次接線的函式，或沒有配套入口時的 `undefined`。
-       */
-      attachInvariants(sessions: SessionRegistry): (() => void) | undefined {
-        const companions = registry.invariants.companions();
-        if (companions.length === 0) return undefined;
-        const runners: (() => void)[] = [];
-        const unobserve = sessions.observe(({ log }) => {
-          runners.push(
-            createInvariantRunner({
-              log,
-              companions,
-              ...(options.invariants !== undefined && { selection: options.invariants }),
-              ...(options.onInvariantViolation !== undefined && {
-                onViolation: options.onInvariantViolation,
-              }),
-              ...(options.invariantTap !== undefined && { tap: options.invariantTap }),
-            }),
-          );
-        });
-        return () => {
-          unobserve();
-          // 倒著收，同 `load.ts` 收 lifecycle disposer 的順序。
-          for (const stop of [...runners].reverse()) stop();
-          runners.length = 0;
-        };
-      },
-      /**
        * 把會話註冊表接上來：**綁給模型工具，並把每一份會話裝上 `sessions` 參與者**。
        *
-       * **它做兩件事，而且不再有「沒有人註冊就回 `undefined`」那條短路。** 短路以前成立
-       * 是因為這個口只餵參與者；現在它同時是模型工具問「我該寫進哪一份日誌」的那條線
-       * （`registry.sessions.forCall`）。一個只註冊工具、沒有 `join` 任何參與者的 plugin
+       * **它做兩件事，所以沒有「沒有人註冊就回 `undefined`」的短路。** 它同時是模型工具問「我該寫進哪一份日誌」的
+       * 那條線（`registry.sessions.forCall`）。一個只註冊工具、沒有 `join` 任何參與者的 plugin
        * 在短路底下會永遠拿到「沒接上」，而那是一個**看起來像設定問題的假象**。
        *
-       * **這裡沒有 selection 也沒有 `onViolation`。** 那兩樣是不變量的東西：一個回答
-       * 「這個 package 的檢查要不要裝」，一個回答「違規往哪裡印」。參與者不產生違規，
-       * 它產生的是事件；要不要裝它由清單那一層答（條目層的 `disabled`），而它自己壞掉
-       * 只換來一行 warn。
+       * 要不要裝某個參與者由清單那一層答（條目層的 `disabled`），而它自己壞掉只換來一行 warn。
        *
        * @param sessions - 這次組裝的會話註冊表。
-       * @param backgroundPort - 背景子代理往主對話這個方向的出口：結算通知（#840）與寫來的話（#849）。
+       * @param backgroundPort - 背景子代理往主對話這個方向的出口：結算通知與寫來的話。
        *   **省略即沒有人被通知、子代理也寄不出去**（cli 的 REPL 一行一輪）；serve 傳 pump 的 `notifySettled` 與
        *   `receiveAgentMessage`。
        * @returns 收掉這一次接線的函式：退訂、解綁，再倒著收每一份會話的 runner。
@@ -1293,7 +1181,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ): SessionDetach {
         const installers = registry.sessions.installers();
         const unbind = registry.sessions.bind(sessions);
-        // 附件路由的判準讀這條 thread 的 root 日誌（#1773）。子代理用的是 root 的這一份 backend，所以子代理也讀 root 的，不讀自己的。
+        // 附件路由的判準讀這條 thread 的 root 日誌。子代理用的是 root 的這一份 backend，所以子代理也讀 root 的，不讀自己的。
         const unbindAttachmentScope = attachmentScope.bind(sessions.root);
         // 背景派出的 host：**在這裡建**（任何圖的環境之外），detach 時等進行中的輪收完。
         const closeHost = delegation?.attach(
@@ -1313,13 +1201,13 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
               subagent,
               options.agentLoop === 'native' ? undefined : options.checkpointer!,
               model,
-            ) as unknown as BackgroundAgent;
+            );
           },
           backgroundPort,
         );
         const runners: (() => void)[] = [];
         const unobserve = sessions.observe(({ address, log }) => {
-          // 子代理選模型的政策（#875）：只寫 root、只在日誌還沒有時寫一顆。
+          // 子代理選模型的政策：只寫 root、只在日誌還沒有時寫一顆。
           if (
             options.modelSelectionPolicy !== undefined &&
             address.kind === 'root' &&
@@ -1329,7 +1217,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
               allowedModels: [...options.modelSelectionPolicy.allowedModels],
             });
           }
-          // root 日誌以唯讀視圖交出（#1491 Q2-1）：子代理的參與者要看父代理的狀態，但不能寫 root。root 本身接上時它就是這一份。
+          // root 日誌以唯讀視圖交出：子代理的參與者要看父代理的狀態，但不能寫 root。root 本身接上時它就是這一份。
           if (installers.length > 0)
             runners.push(
               createSessionRunner({
@@ -1337,10 +1225,11 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
                 log,
                 rootLog: address.kind === 'root' ? log : sessions.root,
                 installers,
+                notify: (message) => void sessionNotices.push(message),
               }),
             );
         });
-        // **登記排在這一步**：綁上、背景 host 建好、參與者訂閱都成功之後才登記（#1463），前面任何一步拋，樹上的查找都不會
+        // **登記排在這一步**：綁上、背景 host 建好、參與者訂閱都成功之後才登記，前面任何一步拋，樹上的查找都不會
         // 留下一張沒收的註冊表。同一條 thread id 重組時後登記的取代先登記的，見 `thread-sessions.ts`。
         const unregister = options.sessionLookup?.register(sessions, fsService);
         const teardown = (): void => {
@@ -1352,7 +1241,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
           runners.length = 0;
         };
         if (closeHost === undefined) return teardown;
-        // **先等背景 host 收完，才撤登記**（#1482：先收子代理、flush，最後才 dispose）。`closeHost()` 會中止進行中的輪並等它收尾，
+        // **先等背景 host 收完，才撤登記**（先收子代理、flush，最後才 dispose）。`closeHost()` 會中止進行中的輪並等它收尾，
         // 那一輪還會寫 `turn/end`（aborted）、結算通知，輪裡還在跑的工具也還會問會話與 fs 的查找：登記、綁定、參與者都得還在——
         // 撤得太早，行程裡剛好只剩另一條 thread 時，那一輪的查找會被挑到別人身上；落盤也先退訂的話，這些事件到不了後端。
         const detach = async (): Promise<void> => {
@@ -1368,11 +1257,11 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       },
       compileSubagent,
       /**
-       * 這條 thread 的宿主頁工具插槽（#2374）：pump 開一輪時寫進這一輪的宣告。**只有嵌入版有**，其餘是 `undefined`。
+       * 這條 thread 的宿主頁工具插槽：pump 開一輪時寫進這一輪的宣告。**只有嵌入版有**，其餘是 `undefined`。
        */
       hostTools,
       /**
-       * 使用者可以點名派的子代理（`subagent.list`，[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項）：**就是 `task` 實際收的那份**
+       * 使用者可以點名派的子代理（`subagent.list`）：**就是 `task` 實際收的那份**
        * （fold 過的規格，`general-purpose` 在前、其餘依註冊順序），選單、`run.start` 的 `mention` 驗證、模型實際派得到的是同一份名單。
        */
       subagentKinds: embedded
@@ -1382,7 +1271,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
             description,
           })),
       /**
-       * root 的模型手上的委派工具（[#2649](https://github.com/DemianLi/nexus-agent/issues/2649)），點名提示照它組字：掛了背景續行
+       * root 的模型手上的委派工具，點名提示照它組字：掛了背景續行
        * （{@link BackgroundDelegation}）時 `task` 被藏起來、只剩 `subagent`，否則是 `task`。嵌入版沒有子代理，缺席。
        */
       delegationTool: embedded
@@ -1450,7 +1339,6 @@ export const DISABLED_FEEDBACK_WARNING = '遙測：策略是關閉，這則回�
  * 在 append 之後同步叫：listener 跑的當下日誌剛好到那一顆回饋。除非另一個訂閱者在同一次通知裡
  * 又寫了一顆，今天沒有這種寫者。
  *
- * @param log - 這一份會話日誌。
  * @param sharing - 掛著的後端說的策略。
  * @param coordinator - 這一份日誌的協調器，`feedback-only` 時是 on-demand。
  * @returns 退訂；`full` 沒有訂閱，回 no-op。
@@ -1472,8 +1360,8 @@ function watchFeedback(
  * plugin 註冊的工具不得佔用基座內建的名字。
  *
  * 基座的 `createDeepAgent()` 開頭有一道同樣意思的檢查（`BUILTIN_TOOL_NAMES`
- * → `ConfigurationError('TOOL_NAME_COLLISION')`），**自有組裝點之後那道不在了，這裡是唯一一道**。
- * 先前先擋是為了兩件事，現在多了第三件：
+ * → `ConfigurationError('TOOL_NAME_COLLISION')`），自有組裝點沒有那道，**這裡是唯一一道**。
+ * 先擋是為了三件事：
  *
  * - **沒有別人擋。** 檔案工具與 `task` 還是基座的 middleware 在注入，名字照樣會撞，撞了之後
  *   `createAgent` 不會拒絕，要到供應商那邊才炸。

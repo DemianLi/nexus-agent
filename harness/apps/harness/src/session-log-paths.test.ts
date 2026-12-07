@@ -1,16 +1,11 @@
 /**
- * 兩條進入點寫進同一種日誌——**這是 [#89](https://github.com/DemianLi/nexus-agent/issues/89)
- * 選 (B) 而不是 (A) 的全部價值所在**。
+ * 兩條進入點寫進同一種日誌。
  *
- * (A) 是接 `thread-pump.ts` 那個為瀏覽器排序去重而生的 `seq`，而 CLI 那條路
- * （`cli.ts` 直接 `agent.stream()`）根本不經過 pump —— 接了等於遙測只看得到瀏覽器
- * 來的 run。所以這一檔要證的不是「日誌會動」，是**兩條路各自都真的在寫**、
- * 而且寫出來的號在自己的 session 內連續。
- *
- * 訊息內容不在這一版的日誌裡，理由見 `@nexus/core` 的 `session-log.ts` 檔頭：
- * 兩條路拿得到的顆粒度不一樣（分片 vs 完整訊息），硬記會變成合成資料。
+ * CLI 那條路（`cli.ts` 直接 `agent.stream()`）不經過 `thread-pump.ts`，所以這一檔要證的不是「日誌會動」，
+ * 是**兩條路各自都真的在寫**、而且寫出來的號在自己的 session 內連續。
  */
 
+import { adaptLangGraph } from '@nexus/core';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { SessionLog } from '@nexus/core';
@@ -25,6 +20,7 @@ import type { ScriptedTurn } from './scripted-model.js';
 import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 import { shippedPlugins } from './fixtures.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const shipped = await shippedPlugins();
 
@@ -37,17 +33,19 @@ function noteTool() {
 }
 
 function buildPumpAgent(turns: readonly ScriptedTurn[], gated = false): PumpAgent {
-  return createDeepAgent({
-    model: new ScriptedChatModel({ turns }),
-    tools: [noteTool()],
-    backend: new StateBackend(),
-    ...(gated
-      ? {
-          checkpointer: new MemorySaver(),
-          interruptOn: { take_note: { allowedDecisions: ['approve', 'reject'] as const } },
-        }
-      : {}),
-  }) as unknown as PumpAgent;
+  return adaptLangGraph(
+    createDeepAgent({
+      model: new ScriptedChatModel({ turns }),
+      tools: [noteTool()],
+      backend: new StateBackend(),
+      ...(gated
+        ? {
+            checkpointer: new MemorySaver(),
+            interruptOn: { take_note: { allowedDecisions: ['approve', 'reject'] as const } },
+          }
+        : {}),
+    }),
+  );
 }
 
 const PLAIN_TURNS: readonly ScriptedTurn[] = [{ content: '好的。' }];
@@ -62,8 +60,8 @@ function seqsOf(log: SessionLog): number[] {
   return log.events.map((event) => event.seq);
 }
 
-// 人送出的話一律先進送出佇列（#637）：一輪前面一顆送進來、`turn/start` 之後一顆領走。這一檔每條都是第一句，所以領走之後
-// 還有一顆退回標題（#647）。
+// 人送出的話一律先進送出佇列：一輪前面一顆送進來、`turn/start` 之後一顆領走。這一檔每條都是第一句，所以領走之後
+// 還有一顆退回標題。
 const QUEUED_TURN = ['inbox/spliced', 'turn/start', 'inbox/spliced', 'session/title'] as const;
 
 describe('會話事件日誌：web 那條路', () => {
@@ -113,12 +111,11 @@ describe('會話事件日誌：web 那條路', () => {
   });
 
   it('跑壞了記 turn/failed，而且錯誤照樣往外拋', async () => {
-    const failing: PumpAgent = {
+    const failing = fakePumpAgent({
       streamEvents: () => Promise.reject(new Error('模型不見了')),
-      // 中止這一輪（#276）才會讀寫 checkpoint，這條測試走不到。
+      // 中止這一輪才會讀寫 checkpoint，這條測試走不到。
       getState: () => Promise.reject(new Error('這條測試用不到 checkpoint')),
-      updateState: () => Promise.reject(new Error('這條測試用不到 checkpoint')),
-    };
+    });
     const pump = new ThreadPump(failing, 'web-4');
 
     await expect(pump.submit({ kind: 'message', text: '嗨' })).rejects.toThrow('模型不見了');
@@ -129,7 +126,7 @@ describe('會話事件日誌：web 那條路', () => {
     ]);
     expect(pump.sessionLog.events[4]?.data).toEqual({
       message: '模型不見了',
-      // 不是供應商的錯：`UNKNOWN`（#434）。
+      // 不是供應商的錯：`UNKNOWN`。
       error: { message: '模型不見了', code: 'UNKNOWN' },
     });
   });
@@ -152,7 +149,7 @@ describe('會話事件日誌：CLI 那條路', () => {
       await dispose();
     }
 
-    // 退回標題只在第一句寫一次（#647）。
+    // 退回標題只在第一句寫一次。
     expect(sessionLog.events.map((event) => event.type)).toEqual([
       'turn/start',
       'session/title',
@@ -173,7 +170,7 @@ describe('會話事件日誌：CLI 那條路', () => {
 
     await expect(runTurn(exploding, '嗨', silent, log)).rejects.toThrow('串流開不起來');
 
-    // 標題寫在 try 裡面、串流之前，所以它先落；串流的失敗照樣收成 `turn/failed`（#647）。
+    // 標題寫在 try 裡面、串流之前，所以它先落；串流的失敗照樣收成 `turn/failed`。
     expect(log.events.map((event) => event.type)).toEqual([
       'turn/start',
       'session/title',

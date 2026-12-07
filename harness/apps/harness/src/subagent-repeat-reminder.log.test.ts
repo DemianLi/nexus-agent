@@ -1,6 +1,5 @@
 /**
- * 子代理的提醒鏈在 `history-source=log` 下讀它自己的日誌沒套摘要的那一串
- * （[#2751](https://github.com/DemianLi/nexus-agent/issues/2751)，[#2362](https://github.com/DemianLi/nexus-agent/issues/2362)），
+ * 子代理的提醒鏈在 `history-source=log` 下讀它自己的日誌沒套摘要的那一串，
  * **真的派前景子代理、兩種 loop 各跑一次**。
  *
  * - 逐字相同：子代理反覆叫同一顆工具，`state` 與 `log` 下子代理每一輪 prompt（含提醒）逐字相同；提醒記進**它自己的**子日誌。
@@ -25,6 +24,7 @@ import { createHookStepMiddleware, REPEAT_REMINDER_MARKER } from '@nexus/core';
 import type { HistorySource, PluginEntry } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
+import { until, isRootDone } from './fixtures.js';
 import { isSummaryCallPrompt } from './summary-call.fixture.js';
 import { z } from 'zod';
 
@@ -34,7 +34,6 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Loop = NonNullable<CreateNexusAgentOptions['agentLoop']>;
 
@@ -83,20 +82,6 @@ const STATE_NOISE: PluginEntry = {
   },
 };
 
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
 const isReminder = (message: BaseMessage): boolean =>
   HumanMessage.isInstance(message) && message.additional_kwargs[REPEAT_REMINDER_MARKER] != null;
 
@@ -115,7 +100,7 @@ function project(message: BaseMessage): unknown {
 }
 
 interface Run {
-  /** 每一輪模型收到的 prompt；生摘要的那幾次不算，形狀本來就不同（#2775）。 */
+  /** 每一輪模型收到的 prompt；生摘要的那幾次不算，形狀本來就不同。 */
   readonly prompts: readonly (readonly unknown[])[];
   /** 生摘要的呼叫次數。 */
   readonly summaryCalls: number;
@@ -149,7 +134,7 @@ async function run(
     historySource,
     ...(summarization !== undefined && { summarization }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'subagent-reminder');
+  const pump = new ThreadPump(built.agent, 'subagent-reminder');
   const detach = built.attachSession(pump.sessions);
   if (failSpawnInputOnce !== undefined) {
     let failed = false;
@@ -173,7 +158,7 @@ async function run(
   })();
   try {
     await pump.submit({ kind: 'message', text: '委派' });
-    await until(() => frames.some(isRootDone));
+    await until(() => frames.some(isRootDone), 5000);
     await pump.whenIdle();
     const subagents = pump.sessions.list().filter((entry) => entry.address.kind === 'subagent');
     return {
@@ -311,7 +296,7 @@ describe.each(['langgraph', 'native'] as const)('子代理的提醒鏈讀它自�
   });
 
   /**
-   * spawn input 寫不進去（#1665）：子代理那一步失敗，root 收到原錯；寫入恢復之後再派可以成功。
+   * spawn input 寫不進去：子代理那一步失敗，root 收到原錯；寫入恢復之後再派可以成功。
    *
    * 重試是 root 的模型做的：它看到失敗的工具結果，自己再派一個（腳本第二個 `task`）；程式碼層沒有重試。
    * 失敗那一個子代理的日誌留在註冊表裡、沒有事件；它的等著寫登記以那份日誌為鍵，不擋新的子代理（新的有自己的日誌與登記）。

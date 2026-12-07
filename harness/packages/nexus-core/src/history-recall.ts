@@ -1,5 +1,5 @@
 /**
- * 從會話日誌讀回被摘要遮掉的原文（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。
+ * 從會話日誌讀回被摘要遮掉的原文。
  *
  * 每一顆 `compaction/summary` 遮掉一段訊息。這個檔把日誌推回那幾段、渲染成逐字稿，給 `history_read`（分頁讀一段）與
  * `history_search`（在所有段落裡做字面比對）用。
@@ -93,6 +93,37 @@ function renderMessages(messages: readonly NexusMessage[]): string {
 
 function entriesOf(summary: NexusMessage): number {
   return parseSummaryHead(summaryBodyOfText(textOf(summary))).entries;
+}
+
+export interface SummaryEntryTally {
+  /** 帶索引的 `compaction/summary` 的新條目數。 */
+  readonly entries: number;
+  /** 其中只剩指標的條目數。 */
+  readonly pointerOnly: number;
+}
+
+/**
+ * 數每顆帶索引的 `compaction/summary` 的最後一筆條目（這次新加的，抄過來的舊條目不算）。緊接著的上一顆序號相同（同一步重摘）
+ * 時只算後面那顆，`session/end-seed` 之後重設，判法同 {@link recallHistory}。
+ *
+ * @param events - 一份會話日誌的全部事件，照 `seq` 排。
+ * @returns 新條目數與其中只剩指標的數。
+ */
+export function tallySummaryEntries(events: readonly SessionEvent[]): SummaryEntryTally {
+  const newEntries: boolean[] = [];
+  let previousEntries: number | undefined;
+  for (const event of events) {
+    if (event.type === 'session/end-seed') previousEntries = undefined;
+    if (event.type !== 'compaction/summary' || event.data.summary === undefined) continue;
+    const head = parseSummaryHead(summaryBodyOfText(textOf(event.data.summary)));
+    if (head.entries > 0) {
+      const pointerOnly = head.lastEntryPointerOnly === true;
+      if (previousEntries === head.entries) newEntries[newEntries.length - 1] = pointerOnly;
+      else newEntries.push(pointerOnly);
+    }
+    previousEntries = head.entries;
+  }
+  return { entries: newEntries.length, pointerOnly: newEntries.filter(Boolean).length };
 }
 
 /**

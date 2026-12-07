@@ -12,14 +12,14 @@
  * 一份會話一把，鎖檔是會話目錄裡的 `session.lock`：每份會話（含每一個 subagent）各有自己的
  * 會話目錄（`@nexus/core` 的 `sessionDirectoryName`），root 不會跟自己的 subagent 搶同一把——flock 以 open file description
  * 為單位，同一個行程開兩次同一個檔也會互斥（實測：第二次回 `EAGAIN`）。v0.5.19 以前寫的舊兩檔用並排的 `<base>.lock`，
- * 續接遷移時另外拿那一把（`jsonl-session-store.ts` 檔頭）。
+ * 後端已不讀那個佈局，不再拿那一把。
  *
  * - **只有 Linux 鎖得到。** 拿鎖的那一下在 spawner 裡（`kernel-file-lock.ts`），spawner 只在 Linux 出貨。
  *   **拿不到鎖的平台照常寫、講一聲**，也就是沒有租約。
  *
  * ## 退到不鎖的只有「這個平台沒有」，不是「出了錯」
  *
- * （開檔、flock、驗 inode、這三種分類的實作住在 `kernel-file-lock.ts`，home 鎖共用，#1503。）
+ * （開檔、flock、驗 inode、這三種分類的實作住在 `kernel-file-lock.ts`，home 鎖共用。）
  *
  * 失敗分三種，只有一種退：搶不到（`EAGAIN`／`EWOULDBLOCK`）是 {@link SessionAlreadyOwnedError}；
  * 不是 Linux、或找不到 spawner 是 {@link LeaseUnavailable}；
@@ -73,7 +73,7 @@ export async function acquireSessionLease(
   id: string,
   lock?: TryLock,
 ): Promise<SessionWriteLease | LeaseUnavailable> {
-  // 開檔、flock、驗 inode、最多三次、四種失敗的分類：和 home 鎖共用（`kernel-file-lock.ts`，#1503）。
+  // 開檔、flock、驗 inode、最多三次、四種失敗的分類：和 home 鎖共用（`kernel-file-lock.ts`）。
   const outcome = await lockFileExclusive(path, lock);
   if ('held' in outcome) return new SessionWriteLease(outcome.held);
   if ('contended' in outcome) throw new SessionAlreadyOwnedError(id);

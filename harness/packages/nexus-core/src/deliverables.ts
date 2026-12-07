@@ -6,8 +6,8 @@
  *
  * **詞彙今天在這裡而工具在 plugin：同 {@link ./todo.ts | todo.ts} 那一條。**
  * 事件種類 `deliverables/presented` 由 `@nexus/plugin-present` 用宣告合併補進
- * {@link ./session-log.ts | SessionEventMap}（[#679](https://github.com/DemianLi/nexus-agent/issues/679) 第 4 步），工具、
- * 檢查與不變量也住在那裡；酬載裡的 {@link PresentedFile} 留在這裡，因為 `@nexus/wire` 與 web 都讀它。
+ * {@link ./session-log.ts | SessionEventMap}，工具與
+ * 檢查也住在那裡；酬載裡的 {@link PresentedFile} 留在這裡，因為 `@nexus/wire` 與 web 都讀它。
  *
  * @see [#441](https://github.com/DemianLi/nexus-agent/issues/441)
  * @module

@@ -1,10 +1,9 @@
 /**
- * **`ask_user_question` 讀到的答題管道，跟核准閘門是同一份**——[#670](https://github.com/DemianLi/nexus-agent/issues/670)
- * 的驗收，量在產品組裝上（`runCli`、`runServe`），模型換成清單上的腳本提供者。
+ * **`ask_user_question` 讀到的答題管道，跟核准閘門是同一份**，量在產品組裝上（`runCli`、`runServe`），
+ * 模型換成清單上的腳本提供者。
  *
  * 管道在 `assembly-root.ts` 算一次（`deriveApprovalChannel`）、交給 host-services，`ask_user_question` 與核准閘門
- * 各自從那裡讀。以前這一條只有套件單元測試以手給的管道驗過；組裝點若把管道寫死成「有人在」，核准擋得下來、
- * 問答卻還掛在那裡，沒有任何一條測試會紅。
+ * 各自從那裡讀。組裝點若把管道寫死成「有人在」，核准擋得下來、問答卻還掛在那裡；套件單元測試用的是手給的管道，看不到這件事。
  *
  * - CLI：`runCli` 傳 `HEADLESS_APPROVALS`（關掉人工核准），管道是 `policy-never`，工具**當下拒絕**、不發中斷。
  *   工具結果前面會多一段前綴（`tool-events.ts` 的 `Error: `），所以比「含」不比「等於」。
@@ -16,10 +15,8 @@
  * **零憑證、零外部連線**：模型是腳本，工作區沒有給。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import { ASK_USER_QUESTION_TOOL_NAME, noAnswererMessage } from '@nexus/plugin-ask-user';
 import { isQuestionPending } from '@nexus/wire';
@@ -27,10 +24,13 @@ import type { ConversationState } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runCli } from './cli.js';
-import { serveClient, foldTurn } from './fixtures.js';
+import { serveClient, foldTurn, silentIo } from './fixtures.js';
 import { scriptedPatchText, startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const QUESTIONS = [
   { id: 'day', question: '哪一天？', options: [{ label: '週一' }, { label: '週二' }] },
@@ -44,19 +44,16 @@ const ASK: readonly ScriptedTurn[] = [
   { content: '收工。' },
 ];
 
-const dirs: string[] = [];
 let serve: ScriptedServe | undefined;
 
 afterEach(async () => {
   await serve?.close();
   serve = undefined;
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 describe('ask_user_question 的答題管道，在產品組裝上', () => {
   it('CLI（關掉人工核准）：工具當下拒絕，結果文字含 policy-never 那一句', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'nexus-ask-user-cli-'));
-    dirs.push(dir);
+    const dir = temps.tempDir('nexus-ask-user-cli-');
     const patch = join(dir, 'scripted.patch.yml');
     await writeFile(patch, scriptedPatchText(ASK), 'utf8');
     const lines: string[] = [];
@@ -64,8 +61,7 @@ describe('ask_user_question 的答題管道，在產品組裝上', () => {
 
     await runCli({
       argv: ['--patch', patch, '問我一個問題。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: record, error: record },
       env: {},
     });

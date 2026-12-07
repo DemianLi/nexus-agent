@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import * as core from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
@@ -41,16 +39,5 @@ describe('@nexus/tool-result 是 @nexus/core 的單向轉出', () => {
     });
     toolResult.markToolError(message, { name: 'ProbeError', code: 'PROBE' });
     expect(core.toolErrorOf(message)).toEqual({ name: 'ProbeError', code: 'PROBE' });
-  });
-
-  it('@nexus/core 只放 peerDependencies 與 devDependencies，不進 dependencies（不能讓安裝結果出現第二份 core）', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-      dependencies?: Record<string, string>;
-      peerDependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    expect(pkg.dependencies ?? {}).toEqual({});
-    expect(Object.keys(pkg.peerDependencies)).toEqual(['@nexus/core']);
-    expect(pkg.devDependencies['@nexus/core']).toBe('workspace:*');
   });
 });

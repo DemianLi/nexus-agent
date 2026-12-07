@@ -1,8 +1,8 @@
 /**
- * **上行命令的 `params` 只收協定定義的欄位**——[#1572](https://github.com/DemianLi/nexus-agent/issues/1572)（N1228）。
+ * **上行命令的 `params` 只收協定定義的欄位**。
  *
- * 照 dsh 的 `assertExactArguments`（`packages/api/gateway/src/index.ts:1613-1640`，`687f282e`）：多一格就拒、訊息只指名欄位、不帶值。
- * 以前每個命令只讀自己認得的那幾格，拼錯的欄位名（例如 `request_id` 寫成 `request_Id`，重送去重就靜靜失效）沒有人看、沒有任何訊息。
+ * 多一格就拒、訊息只指名欄位、不帶值。
+ * 每個命令若只讀自己認得的那幾格，拼錯的欄位名（例如 `request_id` 寫成 `request_Id`，重送去重就靜靜失效）沒有人看、沒有任何訊息。
  *
  * 四組：
  *
@@ -11,7 +11,7 @@
  * - **今天的客戶端照樣過**：`createWireClient`＋`createDeliverableClient` 注入 fetch、對**真的 handler** 把每一支命令選填欄位全部填上送一遍，
  *   沒有一支被這道檢查擋下，而且送到的 method 集合就是 `RPC_PARAM_KEYS` 的全部（表漏登一格、或新增 method 忘了補客戶端呼叫，這裡都會紅）。
  * - **協定合法但沒實作的欄位**：`run.start` 的 `config`／`metadata`、`input.respond` 的 `update`／`goto`／`config`／`metadata` 有值就回
- *   `not_supported` 並指名欄位（Q2 (a)，同 `attachments`、`mention` 的既有模式），**空物件也算有值**。
+ *   `not_supported` 並指名欄位（同 `attachments`、`mention` 的模式），**空物件也算有值**。
  * - **逐支各一條**：24 個 method 每一支帶一個多餘欄位都回 `invalid_argument`。
  *
  * **零憑證、零外部連線**：模型是假 agent。
@@ -29,9 +29,9 @@ import type { RpcMethod } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const COMPLETED = {
   type: 'event',
@@ -43,7 +43,7 @@ const COMPLETED = {
 /** 假 agent：每一輪立刻收尾。`ran` 記下開了幾輪，驗「被拒的那句話沒進佇列」。 */
 function fakeAgent() {
   const ran: string[] = [];
-  const agent = {
+  const agent = fakePumpAgent({
     streamEvents: async (input: { messages?: { content?: unknown }[] }) => {
       ran.push(String(input.messages?.[0]?.content ?? ''));
       return (async function* () {
@@ -51,9 +51,8 @@ function fakeAgent() {
       })();
     },
     getState: async () => ({ values: {} }),
-    updateState: async () => ({}),
-  };
-  return { agent: agent as unknown as PumpAgent, ran };
+  });
+  return { agent: agent, ran };
 }
 
 const BASE_URL = 'http://exact-params.test';

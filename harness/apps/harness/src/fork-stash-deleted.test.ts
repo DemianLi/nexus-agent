@@ -1,21 +1,23 @@
 /**
- * 祖先被刪之後，分叉的子會話仍然沿祖先鏈找得到更早的外溢來源（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）。
+ * 祖先被刪之後，分叉的子會話仍然沿祖先鏈找得到更早的外溢來源。
  *
  * 鏈是 Z ← A ← B（B 從 A 分叉、A 從 Z 分叉）。刪掉 A 之後，B 的祖先鏈要退回已刪除存放區去找 A 的 header，
  * 才會繼續找到 Z。外溢檔本身不搬，所以 Z 的外溢內容照原處讀得到；這裡只驗祖先鏈不斷。
  */
 
-import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SESSION_LOG_FORMAT_VERSION, SessionNotFoundError } from '@nexus/core';
 import type { StoredSessionHeader } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { forkAncestors, withDeletedFallback } from './fork-stash.js';
 import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
 import { ThreadDeletions, graceMsOfDays } from './thread-deletion.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const CWD = '/work/fork';
 const PROJECT = projectKey(CWD);
@@ -27,15 +29,11 @@ let projectDir: string;
 let deletedRoot: string;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'fork-stash-deleted-'));
+  root = temps.tempDir('fork-stash-deleted-');
   home = join(root, 'home');
   projectDir = join(home, 'sessions', PROJECT);
   deletedRoot = join(home, 'sessions-deleted');
   mkdirSync(projectDir, { recursive: true });
-});
-
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
 });
 
 async function seedChain(): Promise<void> {

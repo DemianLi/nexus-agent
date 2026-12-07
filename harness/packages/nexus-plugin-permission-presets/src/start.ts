@@ -1,12 +1,12 @@
 /**
  * 預設組怎麼決定、目錄長什麼樣：`start` 的純邏輯，不碰日誌也不碰控制器。
  *
- * 搬自舊的 `resolveDefaultPreset`（#1491 Q3 (a)）：以前它在 `apply` 裡直接對兩顆控制器 `switchTo`；現在收旋鈕的**值**、回應該有的**值**，
- * 由宿主在組 thread 時自己靜默切控制器。錯誤訊息逐字不變。
+ * 收旋鈕的**值**、回應該有的**值**，由宿主在組 thread 時自己靜默切控制器。
  *
  * @module
  */
 
+import { isSandboxWider } from '@nexus/permission-presets';
 import type {
   ApprovalPolicyValue,
   PermissionCatalog,
@@ -17,7 +17,7 @@ import type {
 } from '@nexus/permission-presets';
 import type { PresetOption } from '@nexus/wire';
 
-import { CUSTOM_PRESET, derivePreset, isSandboxWider, specOf } from './presets.js';
+import { CUSTOM_PRESET, derivePreset, specOf } from './presets.js';
 import type { PresetTable } from './presets.js';
 
 function optionOf(table: PresetTable, name: string): PresetOption {
@@ -63,7 +63,7 @@ export function assertPresetConfig(table: PresetTable, configured: string | unde
 }
 
 /**
- * 續接時要不要收回，收到哪一組（[#1621](https://github.com/DemianLi/nexus-agent/issues/1621) Q2 (b)）。**純函式**。
+ * 續接時要不要收回，收到哪一組。**純函式**。
  *
  * 收的條件只有一個：**日誌記的沙箱模式比組合表裡每一組的沙箱都寬**。不比「對不上任何一組」：部署方把 `read-only` 從表裡刪掉，停在 `read-only` 的
  * 會話也對不上、顯示 `custom`，但它比 `workspace-write` 窄，收成 `workspace-write` 就是放寬。部署方用 patch 加回全開之後，全開不比表裡最寬的寬，不收。

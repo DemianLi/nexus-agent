@@ -4,7 +4,7 @@
  * **這個檔是第 0 版**，只在沒有用量投影（#1028，`features/cost/token-meter-view.ts`）時用：舊伺服器、插件關了、拋過、版本不認得。
  * 有投影時畫面整個換成逐輪的那一套，數字不再混這裡的兩顆總帳。
  *
- * **數字來自總帳，不是從畫面上加的**：`ConversationState.tokenUsage`／`sessionStats` 是 root 日誌整份折出來的值（規則在
+ * **數字來自總帳，不是從畫面上加的**：`projections` 裡的 `token-usage`／`session-stats`（`tokenUsageOf`、`sessionStatsOf`）是 root 日誌整份折出來的值（規則在
  * `@nexus/wire` 的 `session-totals.ts`），畫面是分頁載入、會被摘要改寫，從 `entries` 加會算錯。所以 `entries` 是空的、或只
  * 載入了一頁，這裡的數字照樣等於 frame 的值（`cost-view.test.ts`）。`entries` 只用來數壓縮次數與找背景子代理，兩者都標明
  * 「只算已載入的」。

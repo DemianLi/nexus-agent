@@ -1,5 +1,5 @@
 /**
- * 下行接上時補送還掛著的中斷（[#728](https://github.com/DemianLi/nexus-agent/issues/728)）。
+ * 下行接上時補送還掛著的中斷。
  *
  * 新的 client 一接上，先把還沒答的請求補送一次。我們的載體是 `ThreadPump.subscribe` 註冊當下放進佇列的那幾顆 `input.requested`。
  *
@@ -16,30 +16,15 @@ import { tool } from '@langchain/core/tools';
 import { CONCURRENCY_SAFE_METADATA_KEY } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import type { ConversationState, Event, WireChannel, WireClient } from '@nexus/wire';
-import {
-  createWireClient,
-  emptyConversation,
-  reduceAll,
-  reduceConversation,
-  uniformDecisions,
-} from '@nexus/wire';
+import { emptyConversation, reduceAll, reduceConversation, uniformDecisions } from '@nexus/wire';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { createNexusAgent } from './agent-factory.js';
-import {
-  approvalAt,
-  approvalToolNames,
-  emptyCommandPoint,
-  loopbackRequest,
-  TEST_BROWSER_AUTH,
-} from './fixtures.js';
+import { approvalAt, approvalToolNames, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
-import { createWireHandler } from './wire-handler.js';
-import { composeAttachSessions } from './session-attach.js';
 
 const BASE_URL = 'http://pending-replay.test';
 const ALL: readonly WireChannel[] = ['messages', 'tools', 'lifecycle', 'input'];
@@ -68,7 +53,7 @@ function gated(names: readonly string[]): PluginEntry {
                 name,
                 description: `要核准的 ${name}`,
                 schema: z.object({}),
-                // 宣告可重疊（#711 第 2 步）：這份測試要的是同一輪兩顆中斷同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
+                // 宣告可重疊：這份測試要的是同一輪兩顆中斷同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
                 metadata: { [CONCURRENCY_SAFE_METADATA_KEY]: true },
               },
             ),
@@ -125,7 +110,7 @@ async function replayed(pump: ThreadPump, channels: readonly WireChannel[]): Pro
 /** 對著 pump 本身：一條長期下行，跑到停在兩顆核准上。 */
 async function parkedPump(threadId: string) {
   const built = await build(['alpha', 'beta']);
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, threadId);
+  const pump = new ThreadPump(built.agent, threadId);
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();
@@ -293,20 +278,8 @@ async function refresh(client: WireClient, threadId: string): Promise<Line> {
 /** 真的 handler 與 client，產品路徑的閘門擋 `alpha`。 */
 async function wire() {
   const built = await build(['alpha']);
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
-      commands: emptyCommandPoint(),
-      // 沒接的話日誌裡沒有模型與工具的事件，歷史折出來只剩使用者那句——重新整理量不到真的那一頁。
-      attachSessions: composeAttachSessions(built),
-      dispose: built.dispose,
-    }),
-  });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const handler = wireHandlerOver(built);
+  const client = wireClientOver(handler, BASE_URL);
   return { client, handler };
 }
 
@@ -332,7 +305,7 @@ describe('停在核准時重新整理，走真的線', () => {
       await first.events.return(undefined);
       const again = await refresh(client, 'refresh');
       // 前提：歷史自己折不出面板——沒有這一句，歷史哪天自己補得出來，下面照樣綠而補送沒被量到。卡在歷史裡，
-      // 停在閘門上的算執行中（#317）。
+      // 停在閘門上的算執行中。
       expect(again.state.pendings).toEqual([]);
       expect(cards(again.state)).toEqual(['alpha:running']);
 
@@ -360,7 +333,7 @@ describe('停在核准時重新整理，走真的線', () => {
   }, 20000);
 
   /**
-   * **兩個分頁**：新開的那頁拿到補送、答了；原本那頁沒有收到任何「別人答了」的訊號（拍板第 3 題不補 cancel），
+   * **兩個分頁**：新開的那頁拿到補送、答了；原本那頁沒有收到任何「別人答了」的訊號（不補 cancel），
    * 它的面板靠 resume 那一輪的 `lifecycle running` 收掉。
    */
   it('兩個分頁：一邊答完，另一邊的面板收掉', async () => {

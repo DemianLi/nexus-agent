@@ -1,5 +1,5 @@
 /**
- * **共用的路徑規則跟真 backend 對得上**——[#693](https://github.com/DemianLi/nexus-agent/issues/693) 的絆索。
+ * **共用的路徑規則跟真 backend 對得上**。
  *
  * `@nexus/core` 的 `hostPathOf` 是「模型給檔案工具的路徑落在磁碟哪裡」的唯一一份副本；規則的主人是基座
  * `FilesystemBackend` 在 `virtualMode` 下 private 的 `resolvePath`，問不到，所以只能照抄。抄得對不對，
@@ -12,28 +12,21 @@
  * 裡靜靜消失（git 工作區有快照涵蓋，看不出來）。前三格抓的是「改掉 `/x` 的意義」那一種。
  */
 
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFile, realpath } from 'node:fs/promises';
 
 import { hostPathOf } from '@nexus/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const cleanup: string[] = [];
-afterEach(async () => {
-  for (const path of cleanup.splice(0)) await rm(path, { recursive: true, force: true });
-});
-
+const { tempDir } = useTempDirs();
 /**
  * 一個新的工作區根，已經 `realpath` 過：macOS 的暫存目錄經過符號連結，「根的主機絕對路徑」要跟交給
  * backend 的 `rootDir` 是同一個字串。
- * @returns 工作區根。
  */
 async function workspace(): Promise<string> {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'nexus-virtual-path-')));
-  cleanup.push(root);
+  const root = await realpath(tempDir('nexus-virtual-path-'));
   return root;
 }
 

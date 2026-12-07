@@ -3,8 +3,8 @@
 # 這份檔案是「零設定的 nexus 由什麼組成」的來源（#454）；例外只剩組裝點在程式碼裡掛的一顆：
 # host-services（它交的是協作者，不是功能），它不在清單上。**serve 另有一個專屬的出貨層** `cordis.serve.yml`（#669），疊在這份之後、
 # 只有 serve 載，放 serve 才有的列（今天只有 workspace-changes）；CLI 的 `--dump-config` 印不到它。使用者要改的話不是編輯它，
-# 而是在 `$NEXUS_AGENT_HOME/cordis.patch.yml`（預設 `~/.nexus-agent/`）或 `--patch <檔>`
-# 裡按 `id` 覆寫、停用、插入——patch 是整份替換 `config`，不是深層合併，所以覆寫的時候要
+# 而是用 `plugin` 寫入口（寫進 `$NEXUS_AGENT_HOME/plugin-journal.jsonl`，預設 `~/.nexus-agent/`）或 `--patch <檔>`
+# 按 `id` 覆寫、停用、插入——patch 是整份替換 `config`，不是深層合併，所以覆寫的時候要
 # 把想保留的欄位一起重述。
 #
 # 每一列的欄位：
@@ -14,7 +14,7 @@
 #   config    交給那顆 plugin 的設定，由它自己的 `Config` schema 驗。驗不過（或 `apply` 裡才驗的
 #             值不合法）的那一列掉了、啟動時印一段警告，其餘照樣起來；只有必掛的那幾列（如 `browser-session`）
 #             掉了會整個起不來（#751）。沒有 `Config` 的 plugin
-#             （下面八個配套入口全部是）沒有設定：寫了也沒有作用，照樣掛，啟動時印警告。
+#             沒有設定：寫了也沒有作用，照樣掛，啟動時印警告。
 #   disabled  這一次掛載不跑。只收字面布林、不接運算式
 #             （#104 的偏離標註）。
 #
@@ -29,20 +29,15 @@
 #
 #   服務相依  清單上的列在 `apply` 當下讀的服務都由組裝點的 host-services 提供（它排在整份清單
 #             前面），沒有一列讀另一列提供的服務。守它的是 `src/shipped-service-reads.test.ts`。
-#   核准閘門  waterfall 的順序就是載入順序，今天清單裡**剛好一位** gate：submit-record 的
-#             `submit_record` 閘門（#1466 起經樹上 `tools` 服務的 `gate()` 登記、折進每條 thread
-#             的 `registry.approvals`，來源仍是 `submit-record (submit-record)`）。守它的是
-#             `src/approval-gate-order.test.ts`；清單上多一位 gate，那條測試要先重算。
+#   核准閘門  waterfall 的順序就是載入順序，今天出廠啟用的列**一位 gate 都沒有**（`submit-record` 出廠停用，
+#             掛回來才有它那一位）。守它的是 `src/approval-gate-order.test.ts`；清單上多一位 gate，那條測試要先重算。
 
 # ── 功能 ──────────────────────────────────────────────────────────────────────
-#
-# **工具只有 echo 一個。** 預設組裝要能證明「工具真的接上了」，而不是替誰決定該裝什麼。
-# 哪些工具 plugin 該進出貨清單是設定的事——這份檔案就是那件事有地方講之後的樣子（#46）。
-#
-# 下面四個是講得出理由的例外，每一個的代價都寫在它自己那一列上。
 
+# **出廠停用（#3515）**：內建工具 schema 有 token 上限，接線檢查用的 `echo` 不該佔常駐的位子。要掛回來在 patch 寫 `disabled: false`。
 - id: echo
   name: '@nexus/plugin-echo'
+  disabled: true
 
 # 工作區指令（#388）：產品路徑上的 CLI 與 serve 也看得到 `AGENTS.md`。這一列經
 # `agent/pre-step` 接縫（`@nexus/agent-loop`，#1474）在每次 agent 呼叫開頭登記一位 listener，
@@ -66,8 +61,8 @@
 # 同一條 thread 10 分鐘內不重複（`refreshIntervalMs`，`0` 是每次都注入）；從不進系統提示詞，所以前綴快取不受影響。
 #
 # 位置在 `agent-instructions` 與 `skill-invocation` 之下：同一次 invoke 裡人話在前、AGENTS.md 基線與 `/名字` 叫用的技能說明居中、讀數在最後
-# **CLI 也掛這一列**（登記在套件檔頭第 5 條）：serve 專屬層（`cordis.serve.yml`）的函式插件上不了樹（`plugin-tree.ts:54-55`），這一列只能寫在這份出貨清單，CLI 與 serve 一起掛。
-# 撤除條件：serve 層經 Include 上樹之後，把這一列搬到 `cordis.serve.yml`。
+# **CLI 也掛這一列**（登記在套件檔頭第 5 條）。撤除條件是 serve 專屬層（`cordis.serve.yml`）的函式插件上得了樹；它已經成立
+# （`plugin-config.ts` 的 `treeInputOf`），這一列還沒搬到 `cordis.serve.yml`。
 # 讀數是**只增不減**的日誌事件，恢復一條舊 thread 不會改寫舊讀數。
 #
 # 顯示時區預設取行程的 `TZ`，載入時解析一次；容器裡常常是 UTC，要固定就啟動時設 `TZ`，或用
@@ -109,7 +104,7 @@
 - id: plan-mode
   name: '@nexus/plugin-plan-mode'
   config:
-    guidance: '你現在在計劃模式。先探索與設計，不要動手改東西；計劃完成後用 exit_plan_mode 把完整的計劃交出去等人批准。'
+    guidance: 'You are in plan mode. Explore and design; change nothing. When the plan is complete, submit it with exit_plan_mode and wait for approval.'
 
 # **例外二：goal**（#126）。同一條理由：命令沒進清單，`/goal 把測試修綠` 會掉回模型變成
 # 一句閒聊。代價一筆：模型側多三顆工具（`create_goal`／`get_goal`／`update_goal`，#177 之後
@@ -119,12 +114,13 @@
 # **域與命令是同一個 plugin**，理由寫在 `@nexus/plugin-goal` 的
 # 檔頭上。
 #
-# **這一列走 Cordis 樹**（#1486）：`apply` 提供 `goals` 服務（定義在 `@nexus/goal`，第二個「插件提供、宿主消費」的服務，
-# 前例是 `messageFeedback`），並經工具／命令／會話查找三個接縫登記三顆工具與 `/goal`。**每份 root 日誌上的 goal 域是查找時才建的**
+# **每份 root 日誌上的 goal 域是查找時才建的**
 # （`WeakMap<SessionLog, GoalService>`，建的當下同步重播 `log.events`、再 `log.subscribe`），所以不再有「每一次執行多接一位會話參與者」
 # 那一筆代價，`/goal` 也不再有「一份都沒接」「接了不只一份」兩句；宿主組 thread 時把 `goals` 折進該條 thread 的 `registry.services`。
+# **出廠停用（#3515）**：內建工具 schema 有 token 上限。停掉這一列，三顆工具與 `/goal` 一起不在；要掛回來在 patch 寫 `disabled: false`。
 - id: goal
   name: '@nexus/plugin-goal'
+  disabled: true
 
 # **例外三：todo**（#132），代價是四者裡最重的：它**真的多一顆面向模型的工具**
 # （`todo_write`），所以每一次請求都多一份 schema 與描述的 token，不打任何命令也一樣。
@@ -163,6 +159,12 @@
 - id: present
   name: '@nexus/plugin-present'
 
+# **畫圖**（#3302）：一顆 `diagram` 工具，模型只給類型、標題與資料，排版由程式確定性產生。SVG 放在工具結果的 `artifact`
+# （不送模型、跟結果落盤），經 wire 的 `ToolEntry.figure` 直接顯示在那則回答裡，不必呼叫 `present`。代價是多一顆面向模型的工具
+# （schema 約 330 B，計入 `context-budget.test.ts` 的上限）；關掉它（`disabled: true`）工具就不在，已經畫出的圖照樣顯示。
+- id: diagram
+  name: '@nexus/plugin-diagram'
+
 # **例外五：提問與提交紀錄**（#669）。這兩顆以前由 `createCliAgent` 在程式碼裡掛，patch 指不到、`--dump-config` 印不出來；
 # 部署方想在多人共用的主機上關掉 `ask_user_question`，寫 `- id: ask-user` ＋ `disabled: true` 只會得到一行「找不到 id」。
 # 搬進清單之後它們跟其他列一樣：看得見、關得掉。
@@ -180,8 +182,10 @@
 - id: ask-user
   name: '@nexus/plugin-ask-user'
 
+# **出廠停用（#3515）**：內建工具 schema 有 token 上限。要 `submit_record` 與它的核准閘門，在 patch 寫 `disabled: false`。
 - id: submit-record
   name: '@nexus/plugin-submit-record'
+  disabled: true
 
 # **例外六：軌跡投影**（#1027，地圖 #1015）。把 root 日誌一輪一組折成「每次模型呼叫發生了什麼」——起訖、用量、重試、回覆、工具、決策點——
 # 與每次呼叫實際送出的系統提示詞和請求設定，經 #1026 的投影通道送到 web 的觀測分頁。
@@ -201,7 +205,7 @@
 
 # **例外七：用量投影**（#1028，地圖 #1015）。把會話日誌折成逐輪、逐會話的用量——步數、工具次數（依名）、輸入／輸出 token
 # （成功＋失敗，生摘要那一次另列）、三段時間（模型扣掉重試退避、工具、停在核准點的等待）、每一輪怎麼結束——root 與每個子代理
-# （前景、背景都算）各折一份，經 #1026 的投影通道送到 web 的觀測分頁。**不另造總帳**：root 的 `tokenUsage`、`sessionStats` 照舊，
+# （前景、背景都算）各折一份，經 #1026 的投影通道送到 web 的觀測分頁。**不另造總帳**：root 的 `token-usage`、`session-stats` 兩個投影（宿主註冊，不在這份清單上）照舊，
 # 這個投影在它們之上補逐輪與子代理，由測試釘住兩邊對得上。
 #
 # 代價：**不多工具、不改 prompt、不碰 backend、不寫日誌**，模型那一側零差別。要付的是：每顆事件多一次純函式折疊，與投影有變時
@@ -216,27 +220,13 @@
 - id: token-meter
   name: '@nexus/plugin-token-meter'
 
-# 系統提示詞的身分與 persona（#720、#1477）：三格設定；出貨的前綴是英文，開頭句不自稱寫程式。後綴的 `{{cwd}}` 句是我們的。
-# 順序是身分句 → 前綴 → 其餘（含組裝點傳的那句指引）→ 後綴，**後綴永遠是最後一段**。
-#
-# 這一列是樹上的函式插件，**提供 `systemPrompt` 服務**（`@nexus/system-prompt` 1.2.0）：三格設定是服務自己的設定，建好之後自己登記三段。
-# 宿主在組 thread 時取一次快照，之後每次模型呼叫只代入變數（`harness/apps/harness/src/system-prompt-middleware.ts`）。
-#
-# - `includeHarnessIdentity`：最前面一句 "You are an AI agent powered by nexus-agent."。
-# - `personaPrefix`／`personaSuffix`：`{{model}}`（這一次組裝的模型 id）與 `{{cwd}}` 可以引用。**嚴格插值**：
-#   未知的變數、沒有值的變數、寫壞的 `{{…}}` 都讓啟動失敗（**掛載當下驗語法與名字**，值每次模型呼叫才取），訊息指名是哪一格與哪個變數。
-#   **`{{cwd}}` 是檔案工具的位址空間裡的根（`/`），不是主機路徑**：工具收不下主機路徑（登記在
-#   `@nexus/plugin-system-prompt` 的檔頭）。
-#
-# **patch 是整份取代 `config`**：只寫 `includeHarnessIdentity: false` 的話，前後綴也回到空。所以這一列三格全部寫出來。
-# 這一列掉了（設定寫壞）整個起不來（`startup-audit.ts` 的必掛名單）：靜靜少了身分與 persona，比大聲失敗更糟。
-# 子代理也帶部署 persona（它們的請求走同一顆 middleware）。
 - id: system-prompt
   name: '@nexus/plugin-system-prompt'
   config:
-    includeHarnessIdentity: true
-    personaPrefix: 'You are a helpful assistant powered by the {{model}} model.'
-    personaSuffix: 'Your working directory is {{cwd}}.'
+    includeHarnessIdentity: false
+    core: true
+    personaPrefix: ''
+    personaSuffix: ''
 
 # ── core 的設定 ──────────────────────────────────────────────────────────────
 #
@@ -263,7 +253,7 @@
 # **這一列寫出全部四格是刻意的**：patch 是整份替換 `config`，所以照著改的人手上要有完整
 # 的一份可以抄；而預設值本身寫在 plugin 的 schema 裡，不是寫在這裡。
 - id: repeat-reminder
-  name: '@nexus/core/repeat-reminder'
+  name: '@nexus/plugin-repeat-reminder'
   config:
     thresholds: [3, 5, 8]
     include: []
@@ -275,7 +265,7 @@
 # **只在摘要開著時有作用**：pruner 唯一的消費者是 compaction，摘要不掛就沒人叫它。
 # 但設定照樣在載入期驗——寫錯不會因為今天剛好沒用到就放過。
 - id: tool-result-pruner
-  name: '@nexus/core/tool-result-pruner'
+  name: '@nexus/plugin-tool-result-pruner'
   config:
     thresholdChars: 8192
     headChars: 4096
@@ -288,7 +278,7 @@
 # **關掉它（`disabled: true`）發的是一顆同名空殼，不是「沒有」**：基座無條件建一顆摘要器，
 # 同名取代是唯一消得掉它的辦法。連帶沒有的還有歷史 offload 與上面那把剪刀。
 - id: summarization
-  name: '@nexus/core/summarization'
+  name: '@nexus/plugin-summarization'
   config:
     trigger:
       - { type: tokens, value: 100000 }
@@ -314,7 +304,7 @@
 #
 # 關掉它等於**這個組裝接受盲改**，不是省一點開銷。
 - id: observation-policy
-  name: '@nexus/core/observation-policy'
+  name: '@nexus/plugin-observation-policy'
 
 # 每一次模型呼叫的 token 帳目記進會話日誌（#264）。**這一列刻意沒有 `config:`**，理由同上
 # 一列：這一顆沒有任何數字可以調，plugin 也就沒有 Config schema，寫了也沒有作用、啟動時印警告。
@@ -324,7 +314,7 @@
 # 的「目前大小」那一行（#528，它讀 root 最新那一筆；環與比例讀的是摘要器的量測，照舊在）。
 # 加總它的仍然沒有——評估那條路的數字是它自己從 `usage_metadata` 加的，跟這一顆無關。
 - id: model-usage
-  name: '@nexus/core/model-usage'
+  name: '@nexus/plugin-model-usage'
 
 # 一輪之中的耐久檢查點（#599）：模型請求之前、工具動手之前（root 與子代理都是），先把那次呼叫所屬的會話日誌
 # 排空到耐久。**這一列同樣沒有 `config:`**，理由同上兩列。
@@ -375,24 +365,23 @@
 # 這幾列跟上面那段 core 的 middleware 設定同一個用途——**不裝功能，只講設定**——但擁有者住在
 # `harness/apps/harness`（[#529](https://github.com/DemianLi/nexus-agent/issues/529)）。
 #
-# **它們內部又分兩層，分界是消費點跑的時刻**：
+# **它們內部又分兩層，分界是消費點跑的時刻**。哪一列在哪一層（改了何時生效），以 `src/plugin-row-rules.ts` 那張表的 `reload` 為準：
 #
-# - **起動期**（`thread-title`、`thread-title-llm`、`thread-search`、`thread-capacity`、`memory-gauge`、`ops-endpoints`、`browser-session`、`deliverable-files`、`tool-text`、`projection-flush`、`downlink`、
-#   `tool-result-stash`、`spill-policy`、`background-subagents`、`subagent-model-selection`、`live-model`、`goal-round-cap`、`turn-timeout`）：消費者是`serve-run.ts` 的冷讀清單、內容搜尋的索引、`BrowserAuth` 的建構子、`createWireHandler` 閉包裡的
+# - **起動期**（表上 `reload: startup-read`）：消費者是 `serve-run.ts` 的冷讀清單、內容搜尋的索引、`createWireHandler` 閉包裡的
 #   兩條交付路由，以及交給組裝的那顆 model——全都在**任何 agent 出生之前**就要有值，那一刻註冊表還不存在。`thread-title`
 #   另外還給寫退回標題的 pump 與 CLI（#647），吃的是同一份起動期的值；`thread-title-llm` 跟它一起在建模型的那一刻
 #   讀（#650）。所以這幾列的 `apply` 是空的，值由
 #   `src/settings/startup.ts` 的 `startupSetting` 在起動期解一次、往下傳一份——形狀上仍是
 #   「值從一個地方來」，機制上不是服務，那條退讓登記在 #529 上。
-# - **組裝期**（`recursion-limit`、`agent-loop`、`tool-fs-search`、`tool-fs`）：消費者是 `agent-factory.ts`，跑在 `loadPlugins` 之後，
-#   **註冊表就在手上**。所以這一列跟上面 core 那三列完全同形——`apply` 把驗過的值提供成一個
-#   服務，消費點去讀服務。這一層做得到的事，不該跟著上一層退。
+# - **組裝期**（表上 `reload: next-thread` 的 `#settings` 列）：每條 thread 組裝時讀。`apply` 提供服務的那幾列，消費者是 `agent-factory.ts`，跑在 `loadPlugins` 之後，
+#   **註冊表就在手上**。所以 `apply` 把驗過的值提供成一個
+#   服務，消費點去讀服務，跟 `@nexus/core/*` 那幾列的 middleware 設定同形。`apply` 是空的提供者列（`model-provider.ts`）在建模型時由 `resolveDefaultModel` 讀，那一刻註冊表還不存在。
 #
 # **`name` 是 `#settings/…` 而不是一個套件名**，那是一條登記過的偏離，所有 `#settings/…` 列共用：`harness/apps/harness` **解不到自己**（條目走 `import(entry.name)`，`@nexus/harness`
 # 沒有連進自己的 `node_modules`，實測是 `Cannot find package`）。退到 Node 的 `imports` 欄位，映射
 # 寫在 `harness/apps/harness/package.json` 裡看得見。逐條理由在 `src/settings/thread-title.ts` 的檔頭。
 #
-# **哪幾列關不掉，以 `plugin-config.ts` 的 `PROTECTED_ENTRY_NAMES` 為準**（`thread-title-llm`、`thread-search` 不在上面），這裡不寫顆數；理由分兩種。
+# **哪幾列關不掉，以 `src/plugin-row-rules.ts` 那張表上有 `protectedReason` 的列為準**；理由分兩種。
 # 起動期那幾列是
 # 「關掉沒有意義」：它們不裝任何東西，關掉不會讓標題不再被裁切、cookie 不再過期、交付檔不再有
 # 上限——`startupSetting` 把關掉的那一列當成沒有那一列，於是回到 schema 的預設值。
@@ -429,7 +418,7 @@
     timeoutMs: 60000
 
 # 按內容搜尋以前的會話（#631），側欄的搜尋框用它。**出廠不開**（`openAt: never`）：要不要多背一份索引是部署自己的選擇。不開的時候側欄
-# 只比標題，同今天。要用的人在自己的 `~/.nexus-agent/cordis.patch.yml` 把這一列改成 `openAt: first-search`（第一次搜才
+# 只比標題，同今天。要用的人在自己的 `--patch <檔>`（或 `plugin config set`）把這一列改成 `openAt: first-search`（第一次搜才
 # 載入）或 `startup`（serve 起動就載入），寫法見 docs/operations.md。
 #
 # **這一列關得掉，而且關掉跟 `never` 不一樣**：`disabled: true` 是沒掛，搜尋一律回失敗；`never` 是掛了不開，沒有
@@ -467,7 +456,7 @@
 # 以及閒置的 thread 多久之後撤出記憶體（#1484，第 1 級）。**兩格出廠都開著**（#1619，demian 2026-10-18 拍板）：上限 500 條、閒置 2 小時撤出。
 # 值的家在 schema（`src/settings/thread-capacity.ts`），這裡照抄同一組讓人看得到；patch 是整份替換 `config`，只寫一格的話另一格由 schema 補。
 # 到了上限，新 thread（含讀歷史、續聊磁碟上的舊 thread）回 `thread_at_capacity`，已在行程裡的照常；閒置條件全成立滿 2 小時的 thread
-# 會被撤出記憶體、還名額（只有開了落盤才生效）。**要放寬，在自己的 `~/.nexus-agent/cordis.patch.yml` 把數值調大**；
+# 會被撤出記憶體、還名額（只有開了落盤才生效）。**要放寬，在自己的 `--patch <檔>`（或 `plugin config set`）把數值調大**；
 # 要關逐出（例如要在整段對話裡釘住組裝它的那一版），設 `idleEvictAfterMs: 0`。寫法、推法與代價見 docs/operations.md。起動期讀一次、改了要重啟。
 # **偏離登記：thread 數上限與閒置逐出都是產品需求**，逐點見 `src/settings/thread-capacity.ts` 的檔頭。
 # **這一列關不掉**：兩格都有 schema 預設，關掉只會回到同一組值，讀起來卻像拆了保險絲，所以在 `PROTECTED_ENTRY_NAMES` 上（同 `downlink`）。
@@ -480,7 +469,7 @@
 # serve 的記憶體量具（#1490）。**預設關閉**：`reportIntervalMs: 0` 就不啟動，除了清單多一列，serve 的行為與日誌和沒有這一列時一樣。
 # 開了（1000 到 2147483647 毫秒，後者是計時器上限，超過 Node 會把間隔改成 1 ms）：serve 起來時立刻往日誌寫一行，之後每隔這麼久一行，讀三個來源——行程自己（RSS、heap）、容器上限
 # （Linux 的 cgroup：先解 `/proc/self/cgroup` 讀行程自己所在的那個，v2 與 v1）、主機（`/proc/meminfo` 的 `MemAvailable`，沒有才退到 `os.freemem()` 並標出來）；
-# **讀不到的來源明說讀不到與原因，不回 0**。**只讀、只講**，不拒收、不逐出、不下架。要看就在自己的 `~/.nexus-agent/cordis.patch.yml`
+# **讀不到的來源明說讀不到與原因，不回 0**。**只讀、只講**，不拒收、不逐出、不下架。要看就在自己的 `--patch <檔>`（或 `plugin config set`）
 # 把 `reportIntervalMs` 設成例如 60000。起動期讀一次、改了要重啟。
 # **用量警告（#1493，保險絲第 0 級）**：取樣開了之後，每次讀數都和 `warnAtPercent`（1 到 99 的整數，預設 75）比——有 cgroup 上限用 `memory.current ÷ memory.max`
 # （上限在祖先 cgroup 時用行程受限的值），沒有就用主機的 `(總量 − 可用) ÷ 總量`（可用只認 `MemAvailable`，退到 `os.freemem` 就當讀不到，所以 macOS 上整個不警告）；`memory.current` 含 page cache 會略高估；嚴格超過就在日誌寫一行 `[記憶體] 警告：…`（講用的是哪個來源、百分比、現在幾條 thread、下一步），
@@ -499,7 +488,7 @@
 #   然後才關 listener；沒有人抓過 `/readyz` 就不等。0 關掉時間窗（立旗後馬上關 listener，監控看到的是連不上）。
 # - 指標（**預設關閉**）：`metrics.enabled: true` 才有 `GET /metrics`（Prometheus 文字格式 0.0.4，手寫）。要 `Authorization: Bearer <token>`，缺或錯回 401；
 #   token 在 `tokenFile`（缺席是 `<home>/metrics-token`，`0600`，沒有就建；權限過寬就拒絕啟動）。瀏覽器的會話 cookie 換不到指標。名單固定、標籤不含 thread id 或路徑。
-# 起動期讀一次、改了要重啟。要打開指標，在自己的 `~/.nexus-agent/cordis.patch.yml` 把 `metrics.enabled` 設成 true。
+# 起動期讀一次、改了要重啟。要打開指標，在自己的 `--patch <檔>`（或 `plugin config set`）把 `metrics.enabled` 設成 true。
 # **偏離登記：產品需求**，逐點見 `src/ops-endpoints.ts` 的檔頭。這一列關得掉（`disabled: true` 等於沒有這一列，探針開、指標關）。
 - id: ops-endpoints
   name: '#settings/ops-endpoints'
@@ -534,6 +523,30 @@
   name: '#settings/browser-session'
   config:
     maxAgeDays: 30
+
+# 帳號密碼登入的會話與帳號規則。**這兩列只講設定，值在起動期解一次、改了要重啟。**
+# - `account-policy`（`src/settings/account-policy.ts`）：密碼最短長度、不可與最近幾次相同、連續失敗幾次鎖幾分鐘、符記時效、閒置幾天停用、scrypt 成本。
+# - `account-session`（`src/settings/account-session.ts`）：登入的閒置逾時（分）、登入最長時間（小時）、登入端點每個時間窗最多幾次嘗試。
+# **兩列都是必掛的**：設定寫壞了整個起不來，同 `browser-session`。
+- id: account-policy
+  name: '#settings/account-policy'
+  config:
+    minPasswordLength: 12
+    passwordHistoryDepth: 3
+    passwordMaxAgeDays: null
+    lockoutThreshold: 5
+    lockoutMinutes: 15
+    resetTokenTtlHours: 24
+    idleDisableDays: 90
+    scryptCost: 16384
+
+- id: account-session
+  name: '#settings/account-session'
+  config:
+    idleTimeoutMinutes: 30
+    maxSessionHours: 12
+    loginAttemptsPerWindow: 60
+    loginWindowSeconds: 60
 
 # 交付檔的三個上限（#452／#457）：2 MiB、32 MiB、5000 行。
 #
@@ -574,9 +587,10 @@
     flushMs: 100
 
 # 下行串流的心跳間隔與每條線的位元組上限（#1504）。一個分頁卡住（筆電闔上、`ssh -L` 斷在半路）不再讓 serve 的記憶體跟著那條 thread 的事件長，
-# 也不再讓那條 thread 因為一條死掉的下行永遠撤不掉、一直佔著 thread 名額。健康的分頁沒有感覺：閒著的線只多收到看不見的心跳註解行。
+# 也不再讓那條 thread 因為一條死掉的下行永遠撤不掉、一直佔著 thread 名額。健康的分頁在這兩項保護上沒有感覺：閒著的線只多收到看不見的心跳註解行。
 # **預設開**：`heartbeatIntervalMs` 2000（範圍 1 到 2,147,483,647）、
 # `maxQueuedBytes` 2 MiB；「連兩拍沒排出去就斷」是協定常數，不開成設定。
+# `webSocketCompression` 預設 false：設 true 時瀏覽器下行那條 WebSocket 接 `permessage-deflate`（#3571），SSE 不受影響。
 # **偏離登記**：偏離 A（心跳退成 SSE 註解行，理由 1）見 `src/wire-server.ts` 檔頭；偏離 B（事件下行加位元組上限，理由 2）、偏離 C（只斷線、
 # 不送終止 frame，理由 1）見 `src/bounded-event-queue.ts` 檔頭。起動期讀一次、改了要重啟。
 # **這一列關不掉**：它預設是開著，關掉（`disabled: true`）只會讓值回到預設、保護照舊在，卻讀起來像拆了保險絲，所以啟動當場拋錯
@@ -586,6 +600,7 @@
   config:
     heartbeatIntervalMs: 2000
     maxQueuedBytes: 2097152
+    webSocketCompression: false
 
 # 過大的工具結果暫存到主機上的哪裡、留多久（#734）。
 # `root` 不寫就是 harness home 底下的 `tool-results`
@@ -622,7 +637,7 @@
 # 預設值就是出廠的常數（讀一頁 2000 行、一行 2000 字元、一頁 50 KiB、
 # 檔案達 10 MiB 改串流讀）。數值都要是正整數，否則載入時就拋。
 # `write: false`：模型看不到 `write_file` 與 `delete`（基座多一顆會改檔的 `delete`，歸到寫入面）；
-# `edit: false`：模型看不到 `edit_file`。關掉的工具根本不在送給模型的清單裡，「先讀後改」那句提示也跟著不出現。
+# `edit: false`：模型看不到 `edit_file`。關掉的工具根本不在送給模型的清單裡。
 # 這跟 `read-only` 圍堵是兩件事：圍堵是模型叫了再被擋，這裡是模型看不到。部署「只讀的知識助理」兩個一起關。
 # `read` 這一格收了但只認 `true`（基座要求 `read_file` 一定在），寫 `false` 載入失敗。
 # **這一列關不掉**：寫 `disabled: true` 啟動失敗（`plugin-config.ts` 的 `PROTECTED_ENTRY_NAMES`）。關掉它會讓所有檔案工具全開、上限回到常數，
@@ -774,7 +789,8 @@
 # `insert` 一列別的提供者（例如另一份 `#settings/scripted-model`，腳本當 config）、再把這一列的 `provider` 指到它的 `id`。
 #
 # **帶了 `--live` 時這一列不看**：`--live` 是進 live 的唯一閘門，因為 `.env` 與代理在載入清單之前就依它處理好了。
-# 這一列同 `live-model`，是起動期讀的、只講設定的列，`apply` 是空的；偏離與理由登記在 `src/model-provider.ts` 的檔頭。
+# 這一列同 `live-model`，是只講設定的列，`apply` 是空的；偏離與理由登記在 `src/model-provider.ts` 的檔頭。
+# **沒帶 `--live` 時每條 thread 組裝才讀**：改了之後新開的 thread 用新值。
 - id: agent-default-model
   name: '#settings/default-model'
   config:
@@ -783,20 +799,20 @@
 # 出貨的假模型：沒帶 `--live` 時的預設提供者（#670）。**腳本就是這一列的 config**，所以 `--dump-config` 看得到它，
 # 組裝用的和印出來的是同一份資料，不再有一份只存在程式碼裡的腳本。
 #
-# 它是對著這份清單寫的：拿 patch 把 `echo` 那一列關掉或換掉，就該一起換 `--live` 或換掉這一列的 `turns`——
+# 它是對著這份清單寫的：拿 patch 把腳本用到的工具關掉或換掉，就該一起換 `--live` 或換掉這一列的 `turns`——
 # 腳本裡的工具名那時多半不存在，假模型只會製造一個看不懂的失敗。腳本四輪，而第一句話就用掉三輪
-# （呼叫 echo、呼叫 write_file、拿到結果再回覆），第二句拿到最後一輪，所以假模型下的 REPL 問到第三句就會用完
+# （呼叫 ls、呼叫 write_file、拿到結果再回覆），第二句拿到最後一輪，所以假模型下的 REPL 問到第三句就會用完
 # （`ScriptedChatModel` 當場失敗而不是靜默重播）；REPL 的正經用法是 `--live`。第二輪寫的檔（`/cli.md`）是給 `--workspace` 用的：預設的虛擬 FS 底下它只是讓
 # 「虛擬檔案系統：…」那行有東西可印，換成真實磁碟時它就是「檔案真的落在那個目錄底下」的證據（`CLI_PROBE_FILE`）。
 - id: cli-script
   name: '#settings/scripted-model'
   config:
     turns:
-      - content: 先回聲一次，確認工具接得上。
+      - content: 先列一次目錄，確認工具接得上。
         toolCalls:
-          - name: echo
+          - name: ls
             args:
-              message: CLI 接線測試
+              path: /
       - content: 再寫一個檔，確認檔案系統接得上。
         toolCalls:
           - name: write_file
@@ -806,7 +822,7 @@
       - content: 工具回來了，這條線是通的。
       - content: 假模型只會照腳本說話——要真的對話請用 --live。
 
-# agent 迴圈的 super-step 上限（#457／#529）。這一列的形狀抄的是上面 core 那三列。
+# agent 迴圈的 super-step 上限（#457／#529）。
 #
 # **100 不是模型輪數**：裸組裝的換算是 `模型輪數 = floor((limit − 1) / 每輪格數)`，每輪幾格取決於這一次
 # 掛了哪些 middleware（預設組裝三格＝33 輪）；每次 invoke 多走一次的 `beforeAgent` 節點各從分子再扣一格。
@@ -857,7 +873,7 @@
 # 每步平行工具呼叫上限（#711 第 1 步）：模型同一步吐出多顆工具呼叫時，同時在跑的最多幾顆。
 # **最小是 1，`1` 就是串行**，但不是靠 LangGraph 的 `maxConcurrency: 1`——它跑完第一顆就靜靜收掉那一步，其餘工具呼叫
 # 沒跑、也不報錯（基座的缺陷）。上限 1 時 `maxConcurrency` 仍帶 2，串行由獨佔屏障做（理由與絆索在 `src/settings/agent-loop.ts` 檔頭）。
-# 組裝期讀一次、帶進 LangGraph 的 `maxConcurrency`，一次性與背景子代理吃同一個值；改值要重啟。
+# 每條 thread 組裝時讀一次、帶進 LangGraph 的 `maxConcurrency`，一次性與背景子代理吃同一個值；改了之後新開的 thread 用新值，開著的不動。
 # 這個值只管「可以重疊的那一類」最多幾顆；哪些工具可以重疊由工具自己宣告（`metadata.concurrencySafe`，#711 第 2 步）。
 # **這一列關不掉**，理由同 `recursion-limit`：關掉會落回內建的 10，讀起來卻像解除了上限。
 - id: agent-loop
@@ -898,7 +914,7 @@
 #
 # **把「檔案政策」與「核准政策」兩顆旋鈕捆成具名組合，並且是切換它們的唯一入口 `/permission`。** 出廠兩組 `read-only`／`workspace-write`。
 # **出廠不給第三組 `danger-full-access`**（#1621，理由 2：多人共用一台主機，
-# 同一把 token 底下的每個人都切得到；CLI 也跟著少這一組，屬理由 1：出貨層只有一份表）。部署方要全開，用 patch 把整張表
+# 登入這台 serve 的每個人都切得到；CLI 也跟著少這一組，屬理由 1：出貨層只有一份表）。部署方要全開，用 patch 把整張表
 # 重寫一份、加回這一組，值是沙箱 `danger-full-access`、核准 `never`。範例見 `docs/operations.md`「設定」那條。
 #
 # 沒加回就給 `--sandbox danger-full-access`，起始值對不上表裡任何一組，起動當場失敗。
@@ -914,52 +930,3 @@
 #   兩顆旋鈕以日誌為準（切換就是往 root 日誌追加）。「有沒有圍堵」由入口建樹時交進來（`@nexus/fs` 2.0.0 的 `hasContainment()`）；可寫根是逐條 thread 的（`FsService.workspaceRoot()`，#1774）。
 - id: permission-presets
   name: '@nexus/plugin-permission-presets'
-
-# ── 配套入口 ──────────────────────────────────────────────────────────────────
-#
-# 只掛**有檢查的**配套入口，一共八個，不是只有 `@nexus/core`（#107 拍板）。#107 當時是二十個
-# 全進；其中十二個是空 installer，掛上去一個檢查都不裝，買到的只有包名歸屬，所以 #974 拿掉了
-# （見 `docs/adr/0002-invariant-companions-first-cut.md`）。**剩下這八個是暫時保留、
-# 觀察中**，第二刀還沒決定。理由兩條：
-#
-# - **它們不裝功能，只裝觀察。** 一個配套入口不註冊工具、不改 prompt、不碰 backend，所以
-#   「替誰決定該裝什麼」這個顧慮對它們不成立——沒有人的 agent 因為它們而不一樣。
-# - **關得掉。** 條目層有 `disabled`（#104），組裝點有 `invariants` 選擇，所以進來不是
-#   單向門。這是它們進得來的前提，而現在連 `disabled` 都寫得進使用者自己的 patch 檔。
-#
-# 八個各自在檢查的東西：`@nexus/core`（turn 配對）、`@nexus/plugin-commands`（命令生命週期
-# 配對，#118）、`@nexus/plugin-plan-mode`（`/plan` 的參數契約，#120）、
-# `@nexus/plugin-goal`（耐久 goal 串，#126）、`@nexus/plugin-todo`（耐久待辦快照的形狀
-# 與歸屬，#132）、`@nexus/plugin-present`（每一筆交付對得上一次成功的 `present`，#441）、
-# `@nexus/plugin-workspace-changes`（每一筆改動紀錄落在跑過工具的一輪裡，#443；那個功能
-# 本身不在這份清單裡，在 serve 專屬的 `cordis.serve.yml`）、`@nexus/plugin-sandbox-policy`（每一顆 `sandbox/mode`
-# 帶的都是認得的模式，#699）。
-#
-# **代價是每一次執行多八個條目、八次 `apply`**，換到的是這份清單與
-# `registry.invariants.companions()` 對得起來。違規往哪裡印，見 `runCli` 接線的那一行。
-#
-# 這份清單要跟 `harness/packages/*/src/invariant.ts` 對得上：少掛的那幾個會讓「這個 package 沒有
-# 可檢的關係」與「這個 package 的檢查沒掛上」在診斷裡長得一模一樣。對帳由
-# `invariant-companions.test.ts` 與 `package-invariants.test.ts` 守著（#489）。新增一個沒有
-# 檢查的配套入口會被 `package-invariants` 擋下來——沒有可檢的關係就不要發布。
-#
-# **順序不是字母序，它是從舊的 `DEFAULT_PLUGINS` 照抄過來的**（#454 的搬家）。順序不承載
-# 語意——啟用與否由服務相依決定，不由列的先後決定。要整理的話自己開一張卡，那不是這份
-# 檔案裡的任何一條註解在擋你，只是沒有人做過。
-
-- id: core-invariant
-  name: '@nexus/core/invariant'
-- id: commands-invariant
-  name: '@nexus/plugin-commands/invariant'
-- id: goal-invariant
-  name: '@nexus/plugin-goal/invariant'
-- id: plan-mode-invariant
-  name: '@nexus/plugin-plan-mode/invariant'
-- id: present-invariant
-  name: '@nexus/plugin-present/invariant'
-- id: workspace-changes-invariant
-  name: '@nexus/plugin-workspace-changes/invariant'
-- id: sandbox-policy-invariant
-  name: '@nexus/plugin-sandbox-policy/invariant'
-- id: todo-invariant
-  name: '@nexus/plugin-todo/invariant'

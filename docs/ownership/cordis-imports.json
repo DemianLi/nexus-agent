@@ -1,0 +1,471 @@
+{
+  "schema": 1,
+  "base": "847e6323d91af6b529804f316adfffb102dbcf62",
+  "method": ".github/scripts/count_cordis_imports.cjs（TypeScript 語法樹）；測試檔 = *.test.ts 與 *.fixture.ts",
+  "summary": {
+    "nontest": {
+      "rows": 52,
+      "files": 29,
+      "kinds": {
+        "declare-module": 4,
+        "type": 31,
+        "value": 17
+      },
+      "multiline": 0
+    },
+    "test": {
+      "rows": 55,
+      "files": 26,
+      "kinds": {
+        "declare-module": 1,
+        "type": 25,
+        "value": 29
+      },
+      "multiline": 0
+    },
+    "nontest-vendor": {
+      "rows": 20,
+      "files": 15,
+      "kinds": {
+        "declare-module": 1,
+        "type": 2,
+        "value": 17
+      },
+      "multiline": 0
+    }
+  },
+  "nontest_outside_vendor": [
+    {
+      "file": "harness/apps/harness/src/cordis-root.ts",
+      "lines": [56, 56],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/cordis-root.ts",
+      "lines": [57, 57],
+      "kind": "type",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/coexist.ts",
+      "lines": [29, 29],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/coexist.ts",
+      "lines": [30, 30],
+      "kind": "type",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/compat.ts",
+      "lines": [17, 17],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/contract.ts",
+      "lines": [19, 19],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/contract.ts",
+      "lines": [20, 20],
+      "kind": "type",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/journal.ts",
+      "lines": [15, 15],
+      "kind": "type",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/nodenext/consumer.ts",
+      "lines": [7, 7],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/nodenext/consumer.ts",
+      "lines": [8, 8],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/tree.ts",
+      "lines": [13, 13],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/tree.ts",
+      "lines": [14, 14],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/tree.ts",
+      "lines": [15, 15],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/tree.ts",
+      "lines": [16, 16],
+      "kind": "type",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/apps/harness/src/plugin-tree.ts",
+      "lines": [87, 87],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/plugin-tree.ts",
+      "lines": [88, 88],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/plugin-tree.ts",
+      "lines": [89, 89],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-include"
+    },
+    {
+      "file": "harness/apps/harness/src/plugin-tree.ts",
+      "lines": [90, 90],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/apps/harness/src/plugin-tree.ts",
+      "lines": [91, 91],
+      "kind": "type",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/apps/harness/src/server-log-tree.ts",
+      "lines": [9, 9],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/server-log-tree.ts",
+      "lines": [10, 10],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/shutdown-owner.ts",
+      "lines": [8, 8],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/startup-audit.ts",
+      "lines": [83, 83],
+      "kind": "type",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/apps/harness/src/tool-catalog.ts",
+      "lines": [29, 29],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/tool-catalog.ts",
+      "lines": [30, 30],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/apps/harness/src/v2-adapter.ts",
+      "lines": [3, 3],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-agent-loop/src/provider.ts",
+      "lines": [22, 22],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-approval-channel/src/provider.ts",
+      "lines": [19, 19],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-commands/src/provider.ts",
+      "lines": [25, 25],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-fs/src/provider.ts",
+      "lines": [19, 19],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-system-prompt/src/index.ts",
+      "lines": [54, 54],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-projections/src/provider.ts",
+      "lines": [29, 29],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/conformance.ts",
+      "lines": [31, 31],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/conformance.ts",
+      "lines": [32, 32],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/conformance.ts",
+      "lines": [33, 33],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/contract.ts",
+      "lines": [26, 26],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/contract.ts",
+      "lines": [27, 27],
+      "kind": "type",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/fixtures/boot.ts",
+      "lines": [3, 3],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/fixtures/boot.ts",
+      "lines": [4, 4],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/fixtures/boot.ts",
+      "lines": [5, 5],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/fixtures/boot.ts",
+      "lines": [6, 6],
+      "kind": "type",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/fixtures/registry.ts",
+      "lines": [6, 6],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/fixtures/widget-plugin-with-default.ts",
+      "lines": [3, 3],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/fixtures/widget-plugin.ts",
+      "lines": [3, 3],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/token.ts",
+      "lines": [14, 14],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-session/src/provider.ts",
+      "lines": [21, 21],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-skills/src/provider.ts",
+      "lines": [30, 30],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/packages/nexus-tools/src/provider.ts",
+      "lines": [18, 18],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    }
+  ],
+  "declare_module_outside_vendor": [
+    {
+      "file": "harness/apps/harness/src/cordis-root.ts",
+      "lines": [116, 121],
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/coexist.ts",
+      "lines": [43, 47],
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/compat.ts",
+      "lines": [40, 44],
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/apps/harness/src/measure/cordis-1386/nodenext/consumer.ts",
+      "lines": [10, 14],
+      "specifier": "@nexus/cordis"
+    }
+  ],
+  "vendor_internal": [
+    {
+      "file": "harness/vendor/cordis/tests/decorator.spec.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/include/nexus-tests/harness.ts",
+      "lines": [5, 5],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/include/nexus-tests/harness.ts",
+      "lines": [6, 6],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/include/nexus-tests/harness.ts",
+      "lines": [7, 7],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/vendor/include/nexus-tests/jsexpr.spec.ts",
+      "lines": [9, 9],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/vendor/include/nexus-tests/write-back.spec.ts",
+      "lines": [9, 9],
+      "kind": "type",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/include/src/index.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/vendor/include/src/index.ts",
+      "lines": [2, 2],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/include/src/journal.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/vendor/include/src/patch.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-loader"
+    },
+    {
+      "file": "harness/vendor/loader/src/config/entry.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/loader/src/config/group.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/loader/src/config/isolate.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/loader/src/config/tree.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/loader/src/index.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/loader/src/index.ts",
+      "lines": [17, 43],
+      "kind": "declare-module",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/logger-console/src/index.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/logger-console/src/shared.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/logger-console/tests/index.spec.ts",
+      "lines": [1, 1],
+      "kind": "value",
+      "specifier": "@nexus/cordis"
+    },
+    {
+      "file": "harness/vendor/logger-console/tests/index.spec.ts",
+      "lines": [2, 2],
+      "kind": "value",
+      "specifier": "@nexus/cordis-plugin-logger-console"
+    }
+  ]
+}

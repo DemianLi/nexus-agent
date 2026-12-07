@@ -1,5 +1,5 @@
 /**
- * 網路上的 MCP server（`transport: 'http'`）的連線走代理（[#746](https://github.com/DemianLi/nexus-agent/issues/746)）。
+ * 網路上的 MCP server（`transport: 'http'`）的連線走代理。
  * 照 dsh 的 `packages/mcp/mcp-client/tests/egress.spec.ts`：底下的轉接套件用全域 `fetch`，代理裝在全域派送器上，
  * 所以載入時往 `.invalid` 主機的連線會到假代理。
  *
@@ -13,7 +13,7 @@ import type { AddressInfo } from 'node:net';
 import { installProxyFromEnvironment } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { withoutNotice } from './untrusted-fixtures.js';
+import { withoutNotice } from '@nexus/mcp-pool/src/untrusted-fixtures.js';
 
 let seen: string[] = [];
 let proxy: Server;
@@ -92,7 +92,7 @@ describe('http MCP 的連線', () => {
 });
 
 /**
- * stdio 的 MCP server 是子行程，它裡面的 Node 不看代理變數，除非環境帶著 `NODE_USE_ENV_PROXY`（#746）。
+ * stdio 的 MCP server 是子行程，它裡面的 Node 不看代理變數，除非環境帶著 `NODE_USE_ENV_PROXY`。
  * 走真的子行程：先照 harness 的做法裝代理，再讓假 server 自己連一次，看請求到了哪裡。
  * 旗標只有 Node 22.21 以上與 24 以上有用，更舊的執行環境這一組跳過。
  */

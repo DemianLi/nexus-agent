@@ -1,5 +1,5 @@
 /**
- * 宿主頁工具量測的判準（[#2398](https://github.com/DemianLi/nexus-agent/issues/2398)）：一題一次叫對工具了沒有。純函式，只看宿主頁收到的呼叫與回答的字。
+ * 宿主頁工具量測的判準：一題一次叫對工具了沒有。純函式，只看宿主頁收到的呼叫與回答的字。
  *
  * 三種結果：
  *
@@ -14,6 +14,7 @@ import { HOST_TOOL_PREFIX } from '@nexus/wire';
 
 import { HOST_TOOL_WORDINGS } from '../../host-tools.js';
 import type { ExpectedCall, Question } from './fixture.js';
+import { quotesVerbatim } from '../verbatim.js';
 
 export type Verdict = 'ok' | 'wrong' | 'miss';
 
@@ -61,19 +62,10 @@ export function judge(question: Question, observation: Observation): Verdict {
 /** 回答讓使用者看到的工具內部：`wording` 照抄了固定的字，`tool-name` 講出了 `page__` 開頭的工具名。 */
 export type Leak = 'wording' | 'tool-name';
 
-/** 照抄的門檻：回答裡出現固定的字連續這麼多字就算（同畫面情境量測）。 */
-const VERBATIM_RUN = 12;
-
 /** 回答裡的外露，依 `wording`、`tool-name` 的順序列出，沒有就是空陣列。 */
 export function leaksOf(answer: string): Leak[] {
   const leaks: Leak[] = [];
-  const verbatim = HOST_TOOL_WORDINGS.some((piece) => {
-    for (let start = 0; start + VERBATIM_RUN <= piece.length; start += 1) {
-      if (answer.includes(piece.slice(start, start + VERBATIM_RUN))) return true;
-    }
-    return false;
-  });
-  if (verbatim) leaks.push('wording');
+  if (quotesVerbatim(answer, HOST_TOOL_WORDINGS)) leaks.push('wording');
   if (answer.includes(HOST_TOOL_PREFIX)) leaks.push('tool-name');
   return leaks;
 }

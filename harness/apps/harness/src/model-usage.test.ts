@@ -1,6 +1,5 @@
 /**
- * **每一輪的 token 用量進會話日誌**——[#153](https://github.com/DemianLi/nexus-agent/issues/153)
- * 的驗收，量的是真的跑一場對話之後日誌裡有什麼。
+ * **每一輪的 token 用量進會話日誌**：量的是真的跑一場對話之後日誌裡有什麼。
  *
  * 規則（哪些數字收、寫不進去會怎樣）在 `harness/packages/nexus-core/src/model-usage.test.ts`。
  *
@@ -29,7 +28,7 @@ const withWorker: PluginEntry = {
 };
 
 /**
- * 一份日誌裡的用量，照 `seq` 排。只取三個數字：`modelCall`（#1021，指回所屬那次呼叫）由 {@link callsOf} 的案例另外釘，
+ * 一份日誌裡的用量，照 `seq` 排。只取三個數字：`modelCall`（指回所屬那次呼叫）由 {@link callsOf} 的案例另外釘，
  * 這裡的斷言管的是數字對不對得上。
  */
 function usageOf(events: readonly SessionEvent[]): ModelUsage[] {
@@ -106,7 +105,7 @@ async function run(
 
 describe('模型報了用量', () => {
   /**
-   * **卡上的驗收句 1。** 三格模型呼叫（前兩格各叫一次工具，第三格收工）＝ 三筆。
+   * 三格模型呼叫（前兩格各叫一次工具，第三格收工）＝ 三筆。
    *
    * 三組數字**兩兩不同**是刻意的：一個只記第一次呼叫、或把三次記成同一個數字的實作，
    * 在這裡是紅的。用量是 per-step 的，一輪裡叫幾次模型就有幾筆。
@@ -130,7 +129,7 @@ describe('模型報了用量', () => {
       { inputTokens: 33, outputTokens: 44, totalTokens: 77 },
       { inputTokens: 55, outputTokens: 66, totalTokens: 121 },
     ]);
-    // #1021：每筆用量指回自己那次呼叫的 `model/start`——三筆各指各的，不是都指同一個、也不是靠位置。
+    // 每筆用量指回自己那次呼叫的 `model/start`——三筆各指各的，不是都指同一個、也不是靠位置。
     const { cited, starts } = callsOf(logs.root);
     expect(starts).toHaveLength(3);
     expect(cited).toEqual(starts);
@@ -222,7 +221,7 @@ describe('subagent 的那幾輪', () => {
       { inputTokens: 11, outputTokens: 22, totalTokens: 33 },
       { inputTokens: 55, outputTokens: 66, totalTokens: 121 },
     ]);
-    // #1021：子代理那筆指的是**它自己那份日誌**的 `model/start`，不是 root 的。兩份的 seq 各自從 0 起，
+    // 子代理那筆指的是**它自己那份日誌**的 `model/start`，不是 root 的。兩份的 seq 各自從 0 起，
     // 拿錯日誌的話會指到不相干的事件；`indexModelCalls` 在各自那份上歸得乾淨。
     const own = callsOf(logs.subagents[0]!);
     expect(own.cited).toEqual(own.starts);

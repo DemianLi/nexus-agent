@@ -1,6 +1,5 @@
 /**
- * 子代理的模型歷史在 `history-source=log` 下從它自己的日誌推（[#2751](https://github.com/DemianLi/nexus-agent/issues/2751)，
- * [#2362](https://github.com/DemianLi/nexus-agent/issues/2362)），**真的派前景子代理、兩種 loop 各跑一次**。
+ * 子代理的模型歷史在 `history-source=log` 下從它自己的日誌推，**真的派前景子代理、兩種 loop 各跑一次**。
  *
  * - 逐字相同：同一支腳本在 `state` 與 `log` 下，模型每一輪（root 與子代理）收到的 prompt 在型別、內容、tool_calls、tool_call_id 上相同。
  *   另外與基準比：基準在 `1ef6ca6c`（子代理仍讀 state 的樹）上以 `log` 實跑存下，釘住當時模型每一輪收到的 prompt 與子日誌的事件型別序。
@@ -24,6 +23,7 @@ import { createHookStepMiddleware } from '@nexus/core';
 import type { HistorySource, PluginEntry } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
+import { until, isRootDone } from './fixtures.js';
 import { isSummaryCallPrompt } from './summary-call.fixture.js';
 import { z } from 'zod';
 
@@ -33,7 +33,6 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Loop = NonNullable<CreateNexusAgentOptions['agentLoop']>;
 
@@ -84,20 +83,6 @@ const STATE_ONLY: PluginEntry = {
   },
 };
 
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
 /** 比型別、內容、tool_calls、tool_call_id；id、時間戳與其他 kwargs 不比。 */
 function project(message: BaseMessage): unknown {
   return {
@@ -112,7 +97,7 @@ function project(message: BaseMessage): unknown {
 }
 
 interface Run {
-  /** 每一輪模型收到的 prompt；生摘要的那幾次不算，形狀本來就不同（#2775）。 */
+  /** 每一輪模型收到的 prompt；生摘要的那幾次不算，形狀本來就不同。 */
   readonly prompts: readonly (readonly unknown[])[];
   /** 生摘要的呼叫次數。 */
   readonly summaryCalls: number;
@@ -141,7 +126,7 @@ async function run(
     historySource,
     ...(summarization !== undefined && { summarization }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'subagent-log');
+  const pump = new ThreadPump(built.agent, 'subagent-log');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();
@@ -151,7 +136,7 @@ async function run(
   })();
   try {
     await pump.submit({ kind: 'message', text: '委派' });
-    await until(() => frames.some(isRootDone));
+    await until(() => frames.some(isRootDone), 5000);
     await pump.whenIdle();
     const subagents = pump.sessions.list().filter((entry) => entry.address.kind === 'subagent');
     return {
@@ -228,7 +213,7 @@ describe.each(['langgraph', 'native'] as const)('子代理的模型歷史從日�
     expect(viaLog.prompts.length).toBe(5);
     expect(viaLog.prompts).toEqual(viaState.prompts);
     expect(viaLog.subagentEventTypes).toEqual(viaState.subagentEventTypes);
-    // spawn input 是子日誌第一句進模型的話，由 `forCall` 寫（#1159）。
+    // spawn input 是子日誌第一句進模型的話，由 `forCall` 寫。
     expect(viaLog.subagentFirstInputs[0]).toContain('幹活');
 
     const key = `${loop}`;

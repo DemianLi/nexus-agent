@@ -8,14 +8,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import check_boundary
-from check_boundary import check, empty_scans, main, string_literals
-
-
-def tree(root: Path, files: dict[str, str]) -> None:
-    for path, text in files.items():
-        p = root / path
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding='utf-8')
+from check_boundary import check, check_plugin_imports, empty_scans, main, plugin_values, string_literals
+from testsupport import write
 
 
 def run(files: dict[str, str], exemptions: tuple = ()) -> list[str]:
@@ -23,7 +17,7 @@ def run(files: dict[str, str], exemptions: tuple = ()) -> list[str]:
     check_boundary.EXEMPTIONS = exemptions
     try:
         with tempfile.TemporaryDirectory() as d:
-            tree(Path(d), files)
+            write(Path(d), files)
             return check(Path(d))
     finally:
         check_boundary.EXEMPTIONS = original
@@ -32,7 +26,7 @@ def run(files: dict[str, str], exemptions: tuple = ()) -> list[str]:
 class EmptyScanTest(unittest.TestCase):
     def scans(self, files: dict[str, str]) -> list[str]:
         with tempfile.TemporaryDirectory() as d:
-            tree(Path(d), files)
+            write(Path(d), files)
             return empty_scans(Path(d))
 
     def test_all_three_directories_with_code_pass(self) -> None:
@@ -91,7 +85,7 @@ class WebTest(unittest.TestCase):
 
     def test_every_import_shape_fails(self) -> None:
         for line in (
-            "import type { T } from '@nexus/plugin-commands';",
+            "import type { T } from '@nexus/plugin-todo';",
             "export * from '@nexus/core/src/todo.ts';",
             "const m = await import('@nexus/core');",
             "const m = require('@nexus/core');",
@@ -253,6 +247,62 @@ class ExemptionTest(unittest.TestCase):
         for item in check_boundary.EXEMPTIONS:
             self.assertGreater(len(item.reason.strip()), 10, item.path)
 
+
+class PluginImportTest(unittest.TestCase):
+    HOST = 'harness/apps/harness/src'
+
+    def values(self, text: str) -> list[tuple[str, str]]:
+        return [(specifier, name) for _, specifier, name in plugin_values(text)]
+
+    def check_with(self, files: dict[str, str]) -> list[str]:
+        with tempfile.TemporaryDirectory() as d:
+            write(Path(d), files)
+            return check_plugin_imports(Path(d))
+
+    def test_value_forms_are_found(self) -> None:
+        cases = {
+            "import { a } from '@nexus/plugin-x';": ['a'],
+            "import {\n  type T,\n  a as b, // 註解裡的 ' 引號\n} from '@nexus/plugin-x';": ['a'],
+            "import d from '@nexus/plugin-x';": ['default'],
+            "import d, { type T } from '@nexus/plugin-x';": ['default'],
+            "import type, { a } from '@nexus/plugin-x';": ['default', 'a'],
+            "import * as ns from '@nexus/plugin-x';": ['*'],
+            "export { a, b } from '@nexus/plugin-x';": ['a', 'b'],
+            "export * from '@nexus/plugin-x';": ['*'],
+            "import '@nexus/plugin-x';": ['（只為副作用）'],
+            "import {} from '@nexus/plugin-x';": ['（只為副作用）'],
+            "const m = await import('@nexus/plugin-x');": ['（動態 import）'],
+            "const m = await import(\n  /* c */ '@nexus/plugin-x'\n);": ['（動態 import）'],
+            "const m = await import(`@nexus/plugin-x`);": ['（動態 import）'],
+            "const m = require('@nexus/plugin-x');": ['（require）'],
+        }
+        for text, names in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.values(text + '\n'), [('@nexus/plugin-x', name) for name in names])
+
+    def test_type_only_forms_and_plain_strings_pass(self) -> None:
+        for text in (
+            "import type { a } from '@nexus/plugin-x';",
+            "import type * as ns from '@nexus/plugin-x';",
+            "import { type a, type b } from '@nexus/plugin-x';",
+            "export type { a } from '@nexus/plugin-x';",
+            "type M = typeof import('@nexus/plugin-x');",
+            "declare module '@nexus/plugin-x' {}",
+            "const grants = { '@nexus/plugin-x': [] };",
+            "// import { a } from '@nexus/plugin-x';",
+            "import { a } from '@nexus/core';",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.values(text + '\n'), [])
+
+    def test_only_product_files_of_the_host_are_checked(self) -> None:
+        line = "import { a } from '@nexus/plugin-x';\n"
+        files = {
+            f'{self.HOST}/{name}': line for name in ('a.test.ts', 'a.fixture.ts', 'fixtures.ts', 'eval/b.test.ts')
+        }
+        self.assertEqual(self.check_with(files), [])
+        files = {f'{self.HOST}/{name}': line for name in ('a.ts', 'eval/b.ts', 'my-fixtures.ts')}
+        self.assertEqual(len(self.check_with(files)), 3)
 
 class RepositoryTest(unittest.TestCase):
     def test_real_tree_passes(self) -> None:

@@ -4,6 +4,7 @@ import type { ToolEntry } from '@nexus/wire';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { ReasoningDisplayContext } from '@/features/transcript/reasoning-display';
 import { Transcript } from '@/features/transcript/transcript';
 import { MAX_TOKENS_NOTICE } from '@/features/tool/max-tokens-view';
 import { STOPPED_FOOTER_TEXT, TIMED_OUT_FOOTER_TEXT } from '@/shared/lib/stop-cause';
@@ -12,6 +13,7 @@ import {
   SETTLED_NOTICE_TIMED_OUT_TEXT,
   SETTLED_NOTICE_UNKNOWN_TEXT,
 } from '@/features/queue/view';
+import { frame } from '@/test/frame';
 
 /**
  * 推理列與正文空的回覆（[#527](https://github.com/DemianLi/nexus-agent/issues/527)、#565）。只想、只呼叫工具的
@@ -21,18 +23,6 @@ import {
 afterEach(cleanup);
 
 const ROOT = ['model_request:1'];
-
-let seq = 0;
-function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
 
 const running = () => frame('lifecycle', [], { event: 'running', graph_name: 'root' });
 const start = (id: string) =>
@@ -69,7 +59,7 @@ const say = (id: string, text: string) => delta(id, { type: 'text-delta', text }
 const bubbleIn = (entry: HTMLElement) => entry.querySelector('[data-slot=bubble]');
 const rowIn = (entry: HTMLElement) => within(entry).queryByTestId('reasoning-row');
 /**
- * 推理列是原生 `<details>`／`<summary>`（#1683），jsdom 認不出 summary 的角色：直接找元素。真實的角色與 expanded 由 guard 讀
+ * 推理列是原生 `<details>`／`<summary>`，jsdom 認不出 summary 的角色：直接找元素。真實的角色與 expanded 由 guard 讀
  * Chromium 的 AX 樹。
  */
 const summaryIn = (scope: HTMLElement) =>
@@ -290,26 +280,18 @@ describe('正文空的回覆', () => {
 describe('推理列', () => {
   const long = '\n**First** we list the files.\nThen we read a.txt.\nNow read b.txt.\n';
 
-  it('預設收合；講完的摘要是第一行、拿掉 `**`', () => {
+  it('預設收合；收合那一列只有標題，不摘要思考內容（#3020）', () => {
     show([running(), start('a'), think('a', long), finish('a')]);
-    expect(nameOf(summaryIn(document.body))).toBe('思考過程');
+    expect(summaryIn(document.body).textContent).toBe('思考過程');
     expect(detailsIn(document.body).open).toBe(false);
-    expect(screen.getByTestId('reasoning-summary').textContent).toBe('First we list the files.');
   });
 
-  it('串流中的摘要是最新一行', () => {
+  it('串流中的標題是「思考中」，不帶推理的字', () => {
     show([running(), start('a'), think('a', long)]);
-    expect(screen.getByTestId('reasoning-summary').textContent).toBe('Now read b.txt.');
+    expect(summaryIn(document.body).textContent).toBe('思考中');
   });
 
-  it('摘要不進 summary 的可存取名稱：每來一顆 chunk 它就變一次', () => {
-    show([running(), start('a'), think('a', long)]);
-    const summary = summaryIn(document.body);
-    expect(summary.textContent).toContain('Now read b.txt.');
-    expect(nameOf(summary)).toBe('思考中');
-  });
-
-  it('展開後畫出推理全文（markdown），摘要收起來', () => {
+  it('展開後畫出推理全文（markdown）', () => {
     show([running(), start('a'), think('a', long), finish('a')]);
     fireEvent.click(summaryIn(document.body));
     expect(detailsIn(document.body).open).toBe(true);
@@ -331,7 +313,7 @@ describe('推理列', () => {
       }),
       frame('messages', SUB, { event: 'message-finish', reason: 'stop', run_id: 's' }),
     ]);
-    expect(screen.getByTestId('reasoning-summary').textContent).toBe('sub thinking');
+    expect(screen.getByTestId('reasoning-row').textContent).toContain('sub thinking');
   });
 });
 
@@ -523,7 +505,42 @@ describe('背景子代理寄來的話與 send_message 卡（#861）', () => {
     };
     const state = { ...emptyConversation(), entries: [delegation, send] };
     render(<Transcript state={state} isFresh={() => false} />);
-    const trigger = screen.getByRole('button', { name: /傳訊給子代理/ });
-    expect(trigger.textContent).toContain('傳給 researcher：先看 A');
+    fireEvent.click(screen.getByRole('button', { name: '傳送了 1 則訊息' }));
+    expect(screen.getByRole('button', { name: /已傳給 researcher：先看 A/ })).toBeTruthy();
+  });
+});
+
+describe('reasoning="indicator"（#3568）', () => {
+  function indicator(events: Event[]) {
+    const state = reduceAll(emptyConversation(), [asked('問'), ...events]);
+    return render(
+      <ReasoningDisplayContext.Provider value="indicator">
+        <Transcript state={state} isFresh={() => false} />
+      </ReasoningDisplayContext.Provider>,
+    );
+  }
+
+  it('想的時候只畫「思考中」：沒有摘要、沒有可展開的內容', () => {
+    indicator([running(), start('a'), think('a', '先想一下')]);
+    expect(screen.getByTestId('reasoning-indicator').textContent).toBe('思考中');
+    expect(screen.queryByTestId('reasoning-row')).toBeNull();
+    expect(screen.queryByText(/先想一下/u)).toBeNull();
+  });
+
+  it('想完：只想的那一步整則不畫，有正文的那則只畫正文', () => {
+    indicator([
+      running(),
+      start('a'),
+      think('a', '先想一下'),
+      finish('a'),
+      start('b'),
+      think('b', '再想一下'),
+      say('b', '好了'),
+      finish('b'),
+    ]);
+    expect(screen.queryByTestId('reasoning-indicator')).toBeNull();
+    expect(screen.queryByText(/想一下/u)).toBeNull();
+    expect(screen.getAllByTestId('ai-entry')).toHaveLength(1);
+    expect(screen.getByText('好了')).toBeTruthy();
   });
 });

@@ -1,5 +1,5 @@
 /**
- * 核准政策旋鈕的驗收（[#437](https://github.com/DemianLi/nexus-agent/issues/437)）：控制器、日誌上的痕跡、續接讀回，
+ * 核准政策旋鈕的驗收：控制器、日誌上的痕跡、續接讀回，
  * 以及 `approval-gate` 那一列怎麼把它接上每一份日誌。
  *
  * 每一條驗收都配反例：「切換會寫事件」配「淨變化為零不寫」，「接上就釘起始值」配「已經是那一格不再釘」。
@@ -12,7 +12,6 @@ import {
   APPROVAL_POLICY_SERVICE,
   ApprovalPolicyController,
   approvalPolicyOnResume,
-  isApprovalPolicy,
   recordedApprovalPolicy,
 } from './approval-policy.js';
 import type { PluginRegistry } from './registry.js';
@@ -223,16 +222,6 @@ describe('approvalPolicyOnResume', () => {
     expect(approvalPolicyOnResume(log.events)).toBe('ask');
     log.append('approval/policy', { policy: 'never' });
     expect(approvalPolicyOnResume(log.events)).toBe('never');
-  });
-});
-
-describe('isApprovalPolicy', () => {
-  it('只認 ask 與 never（日誌讀回來、命令給的都沒有型別保證）', () => {
-    expect(isApprovalPolicy('ask')).toBe(true);
-    expect(isApprovalPolicy('never')).toBe(true);
-    for (const bad of ['auto', 'ASK', '', undefined, null, 1]) {
-      expect(isApprovalPolicy(bad)).toBe(false);
-    }
   });
 });
 

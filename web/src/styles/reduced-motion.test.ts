@@ -47,7 +47,7 @@ describe('reduced-motion 下的 SG 動畫', () => {
 });
 
 /**
- * 進出場的 `--animate-in`／`--animate-out`（#1687）：時長與曲線讀元件自己的 `duration-*`／`ease-*`，所以值要逐元素宣告在 `*` 上
+ * 進出場的 `--animate-in`／`--animate-out`：時長與曲線讀元件自己的 `duration-*`／`ease-*`，所以值要逐元素宣告在 `*` 上
  * （`motion.css` 的「進出場」那段）。fill-mode 是機制（規格 §7）：進場 `backwards`、退場 `both`。實際量到的時長由 `guard/` 量。
  */
 describe('進出場的 --animate-in／--animate-out', () => {

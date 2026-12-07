@@ -1,24 +1,22 @@
 /**
- * home 鎖本身（[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)）：真的 kernel flock（拿鎖的是系統 perl）——同一個
+ * home 鎖本身：真的 kernel flock（拿鎖的是系統 perl）——同一個
  * 行程對同一個鎖檔開兩次，flock 一樣互斥，兩個把手就是兩個行程的縮影。產品路徑的接線在 `serve-home-lock.test.ts`。
  */
 
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { acquireHomeLock, HOME_LOCK_FILE_NAME, HomeInUseError, HomeLock } from './home-lock.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let dir: string;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-home-lock-unit-'));
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  dir = temps.tempDir('nexus-home-lock-unit-');
 });
 
 function held(outcome: Awaited<ReturnType<typeof acquireHomeLock>>): HomeLock {

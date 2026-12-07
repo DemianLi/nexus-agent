@@ -1,5 +1,5 @@
 /**
- * 共用區讀出來的內容加前綴的那一層（[#1676](https://github.com/DemianLi/nexus-agent/issues/1676)）：路由判斷、成功的判準、形狀。
+ * 共用區讀出來的內容加前綴的那一層：路由判斷、成功的判準、形狀。
  * 掛進真的組裝之後的行為在 `harness/apps/harness/src/shared-read-mark-on-tree.test.ts`。
  */
 
@@ -8,15 +8,11 @@ import { Command } from '@langchain/langgraph';
 import { CompositeBackend, StateBackend } from 'deepagents';
 import { describe, expect, it } from 'vitest';
 
+import type { Wrapper } from './hooks.fixture.js';
 import { EMPTY_CONTENT_WARNING } from './read-continuation.js';
 import { createSharedGrepMark, createSharedReadMarkListener } from './shared-read-mark.js';
 import { createToolPostExecuteMiddleware } from './tool-pipeline.js';
 import { SHARED_WORKSPACE_CONTENT_NOTICE as NOTICE } from './untrusted-content.js';
-
-type Wrapper = (
-  request: unknown,
-  handler: (request: unknown) => Promise<unknown>,
-) => Promise<unknown>;
 
 /** 前綴監聽者掛在 `tools/post-execute` 內層、沒有派發面的那一顆生產者。 */
 function sharedReadMarkProducer(prefix: string, skillSources?: readonly string[]): unknown {

@@ -7,9 +7,9 @@ import type { BaseMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { MemorySaver } from '@langchain/langgraph';
-import { GLOB_HEAD, GREP_REGEXP_HEAD, SessionRegistry } from '@nexus/core';
+import { filesystemToolDescriptions, SessionRegistry } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { createDeepAgent } from 'deepagents';
+import { createDeepAgent, createFilesystemMiddleware } from 'deepagents';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -36,7 +36,7 @@ vi.mock('@nexus/core', async (importOriginal) => {
 /**
  * **自有組裝點對上基座的 `createDeepAgent`：逐位元組比對。**
  *
- * 研究文件 §七的接縫 1。換掉 `createDeepAgent` 的風險不是「跑不起來」，是「組出來的東西跟今天不完全一樣，
+ * 換掉 `createDeepAgent` 的風險不是「跑不起來」，是「組出來的東西跟既有組裝不完全一樣，
  * 而沒有人看得出來」——系統提示少一段、工具多一個、middleware 換了順序，模型都不會報錯。所以這裡拿
  * **基座本身當參照答案**：同一份 fold 產物（從產品路徑 `createNexusAgent` 截下來）分別交給
  * `createDeepAgent` 與自有的 `assembleAgent`，各跑一輪**含一次 `task` 委派**的腳本，比對：
@@ -45,11 +45,10 @@ vi.mock('@nexus/core', async (importOriginal) => {
  *   子代理的第一次、root 的第二次都在裡面，所以 root 與子代理的組成一次驗到。
  * - **圖的節點**：middleware 的名稱與順序。
  *
- * **唯一的明文例外：`read_file` 的描述**（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563)）。自有組裝經 `createFilesystemMiddleware` 的
+ * **唯一的明文例外：`read_file` 的描述**。自有組裝經 `createFilesystemMiddleware` 的
  * `customToolDescriptions` 換掉預設行數與行號格式（`agent-assembly.ts`、`fs-tool-descriptions.ts`），`createDeepAgent` 不轉發那個選項，
  * 所以這個工具的描述兩邊**必然不同**，見 {@link DESCRIPTION_EXCEPTIONS}。**例外是收緊的**：把自有那邊換上去的那段換回基座的原文，整份必須與基座逐位元組相同，
- * 所以組裝路徑上別的描述漂移（多一句、少一句）一樣抓得到。其餘一切——工具清單、每個工具的參數 schema、其他工具的描述、系統提示（先讀後改那兩句由
- * 同一顆 middleware 追加，兩邊都有）——仍逐位元組相同。
+ * 所以組裝路徑上別的描述漂移（多一句、少一句）一樣抓得到。其餘一切——工具清單、每個工具的參數 schema、其他工具的描述、系統提示——仍逐位元組相同。
  *
  * 這條測試在 `deepagents` 被拿乾淨之前同時是升版絆索：基座改了組裝（多一顆 middleware、換順序、改提示），
  * 它會在這裡紅，而不是在生產上才發現。基座拿乾淨之後這條測試連同 `createDeepAgent` 的 import 一起拿掉。
@@ -131,56 +130,30 @@ function project(messages: readonly BaseMessage[]): unknown[] {
   }));
 }
 
-/** `read_file` 描述裡，預設行數與行號格式之間基座與我們相同的那一段。 */
-const READ_BETWEEN =
-  ' starting from the beginning of the file. Use `offset`/`limit` to page through large files instead of reading them whole.\n' +
-  '- Results are returned with line numbers starting at `offset` + 1 (1 by default), ';
+const OWN_DESCRIPTIONS = filesystemToolDescriptions({
+  readContinuation: true,
+  searchDescriptions: true,
+}) as Readonly<Record<string, string>>;
 
-/**
- * 描述不同的工具：自有組裝那邊換上去的是哪一段、基座（`createDeepAgent`）那邊的原文、為什麼不同。
- * `restore` 把自有那邊換上去的那段換回基座的原文；換回之後兩邊要逐位元組相同。
- */
+const BASE_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fromEntries(
+  (createFilesystemMiddleware({ backend: {} as never }).tools ?? []).map((each) => [
+    each.name,
+    String(each.description),
+  ]),
+);
+
 const DESCRIPTION_EXCEPTIONS: Readonly<
-  Record<
-    string,
+  Record<string, { readonly own: string; readonly base: string; readonly why: string }>
+> = Object.fromEntries(
+  Object.entries(OWN_DESCRIPTIONS).map(([name, own]) => [
+    name,
     {
-      readonly own: string;
-      readonly base: string;
-      readonly why: string;
-    }
-  >
-> = {
-  read_file: {
-    own:
-      `By default, it reads up to 2000 lines${READ_BETWEEN}then a tab, then the source line. ` +
-      'The number and the tab are not file content: never include them in `write_file` content or in `edit_file` old_string or new_string.',
-    base:
-      `By default, it reads up to 100 lines${READ_BETWEEN}then two spaces, then the source line. ` +
-      'Never include these line-number prefixes when editing.',
-    why:
-      '一頁預設 2000 行（#602），預設值由 read-continuation 的 wrapToolCall 填；基座的原文寫死 100。' +
-      '行號那一句照實際輸出寫 tab，並涵蓋 write_file（#2286）',
-  },
-  grep: {
-    own: GREP_REGEXP_HEAD,
-    base:
-      'Search for a LITERAL text pattern across files (NOT regex).\n\n' +
-      'The pattern is matched verbatim: regex metacharacters are ordinary characters, not operators. ' +
-      'To match any of several strings, run a separate grep for each; `grep(pattern="foo|bar")` searches for the literal text "foo|bar", ' +
-      'and `.*` or `\\\\.` match those characters literally.',
-    why:
-      'grep 的 pattern 是正規式（#1605）：ContainedFilesystemBackend 不再帶 `-F`；基座的原文講「字面」。' +
-      '只換開頭那兩段，後面基座講輸出與 /large_tool_results/ 的部分原樣；`pattern`／`glob` 兩格參數說明在 search-descriptions middleware，' +
-      '兩邊都經過它，不屬於這個例外',
-  },
-  glob: {
-    own: GLOB_HEAD,
-    base: 'Find files matching a glob pattern, returning absolute paths.',
-    why:
-      'glob 走 rg --files（#1605）：不含目錄、含隱藏與被 ignore 的檔、照修改時間排序；基座的第一句沒講這些。' +
-      '只換第一句，後面基座講 `*`／`**`／`?` 的一段原樣；`pattern` 參數說明在 search-descriptions middleware，兩邊都經過它',
-  },
-};
+      own,
+      base: BASE_DESCRIPTIONS[name] ?? '',
+      why: '自有組裝經 customToolDescriptions 換掉基座描述（#1563、#1605、#3014）',
+    },
+  ]),
+);
 
 interface BoundTool {
   readonly function: { readonly name: string; readonly description?: string };
@@ -240,7 +213,12 @@ async function observe(agent: Runnable, model: RecordingModel): Promise<Observed
   return {
     requests: model.prompts.map((prompt) => project(prompt)),
     bindings: model.sink,
-    nodes: Object.keys(agent.graph?.nodes ?? {}),
+    nodes: Object.keys(
+      agent.graph?.nodes ??
+        (agent.graph as { graph?: { nodes?: Record<string, unknown> } } | undefined)?.graph
+          ?.nodes ??
+        {},
+    ),
     finalText: result.messages.at(-1)?.text,
   };
 }
@@ -253,7 +231,7 @@ async function assemble(model: RecordingModel, plugins: readonly PluginEntry[] =
     checkpointer: new MemorySaver(),
     plugins: [...plugins],
     systemPrompt: SYSTEM_PROMPT,
-    // 工作區 backend：搜尋工具的說明（grep 正規式、glob 基名規則）只在 default 是它的時候換（#1605）。
+    // 工作區 backend：搜尋工具的說明（grep 正規式、glob 基名規則）只在 default 是它的時候換。
     backend: new ContainedFilesystemBackend({ rootDir: PARITY_ROOT, mode: 'workspace-write' }),
   });
   const params = captured.params;
@@ -298,10 +276,10 @@ describe('自有組裝點對上 createDeepAgent', () => {
     const ownTools = splitExceptions(own.bindings, true);
     const referenceTools = splitExceptions(reference.bindings, false);
     expect(ownTools.normalized).toEqual(referenceTools.normalized);
-    // root 與子代理的綁定都有 `read_file`：例外不是空的，證明這條量得到東西；且確實換過（自有有新句、基座是原句）。
     expect(
       ownTools.descriptions.every(
-        (each) => Object.keys(each).length === Object.keys(DESCRIPTION_EXCEPTIONS).length,
+        (each) =>
+          'read_file' in each && Object.keys(each).every((name) => name in DESCRIPTION_EXCEPTIONS),
       ),
     ).toBe(true);
     for (const [name, exception] of Object.entries(DESCRIPTION_EXCEPTIONS)) {
@@ -335,9 +313,8 @@ describe('自有組裝點對上 createDeepAgent', () => {
 /**
  * **翻面的絆索：自有組裝點不套 harness profile。**
  *
- * 基座的 `createDeepAgent` 從模型解出一份 profile 並改寫組裝；舊的 `harness-profile.ts` 要求組裝點「宣告」
- * 才放行。自有組裝點之後**沒有 profile 這回事**，所以舊檢查拿掉了。這條測試守的是它的反面：挑一顆基座有內建
- * profile 的模型（Codex），**基座那邊的組裝確實會被改**（證明這條測試量得到東西），**自有組裝點的組裝不變**。
+ * 基座的 `createDeepAgent` 從模型解出一份 profile 並改寫組裝；自有組裝點**沒有 profile 這回事**。這條測試挑一顆
+ * 基座有內建 profile 的模型（Codex），**基座那邊的組裝確實會被改**（證明這條測試量得到東西），**自有組裝點的組裝不變**。
  */
 describe('自有組裝點不套 harness profile', () => {
   /** 讓基座的 `getModelProvider`／`getModelIdentifier` 解成 `openai:gpt-5.2-codex` 的假模型。 */

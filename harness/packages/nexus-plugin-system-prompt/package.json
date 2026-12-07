@@ -1,6 +1,6 @@
 {
   "name": "@nexus/plugin-system-prompt",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
@@ -10,7 +10,8 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "lib"
+    "lib",
+    "skills"
   ],
   "scripts": {
     "build": "tsc --noEmit",

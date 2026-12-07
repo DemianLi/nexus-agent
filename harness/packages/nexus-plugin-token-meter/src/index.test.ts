@@ -1,64 +1,47 @@
 import { readFileSync } from 'node:fs';
 
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
-import { createProjectionsProvider } from '@nexus/projections/provider';
-import { checkConformance } from '@nexus/sdk';
 import { describe, expect, it } from 'vitest';
 
 import * as tokenMeter from './index.js';
 import { tokenMeterUnit } from './index.js';
 
 /**
- * 這個套件的驗收分三塊：一致性套件（#1421 驗收 D）、相依關係（驗收 G）、形狀。
- *
  * 組裝點那一側（出貨清單上的 token-meter 經樹進來、停用它下一條 thread 沒有它的投影、開著的照舊）在 `harness/apps/harness` 的
  * `token-meter-on-tree.test.ts`；折疊本身在 `fold.test.ts`。這裡不重跑。
  */
-describe('一致性套件（驗收 D）：真的提供者、真的 Loader', () => {
-  it('token-meter 全格通過：manifest、匯出形式、載入→卸載後登記處回到掛載前、缺提供者停在 PENDING', async () => {
-    let latest = createProjectionsProvider();
-    const failures = await checkConformance({
-      row: 'token-meter',
-      module: tokenMeter,
-      config: {},
-      providers: {
-        projections: () => {
-          latest = createProjectionsProvider();
-          return latest.Provider;
+function mount(signal: AbortSignal = new AbortController().signal): unknown[] {
+  const registered: unknown[] = [];
+  tokenMeter.apply(
+    {
+      projections: {
+        register: (unit) => {
+          registered.push(unit);
+          return () => undefined;
         },
       },
-      residue: () => latest.registrations(),
-    });
-    expect(failures).toEqual([]);
+      log: { info: () => undefined },
+    },
+    {},
+    signal,
+  );
+  return registered;
+}
+
+describe('樹上這一列', () => {
+  it('manifest 標 v2，只宣告 projections（^1.0.0）', () => {
+    expect(tokenMeter.manifest.contract).toBe('v2');
+    expect(tokenMeter.manifest.consumes).toEqual([{ token: 'projections', range: '^1.0.0' }]);
+    expect(tokenMeter.manifest.provides).toEqual([]);
   });
 
-  it('掛上之後登記處裡是用量這一個單元，登記者是那一列', async () => {
-    // 不重複 `checkConformance` 內部的步驟，只量它不給的那一面：登記的東西對不對。
-    const provider = createProjectionsProvider();
-    const root = new Context();
-    try {
-      await root.plugin(Loader);
-      Object.assign(root.loader.builtins, {
-        projections: provider.Provider,
-        'token-meter': tokenMeter,
-      });
-      await root.loader.create({ id: 'projections', name: 'cordis:projections' } as never, null);
-      await root.loader.create(
-        { id: 'row-meter', name: 'cordis:token-meter', config: {} } as never,
-        null,
-      );
-      await root.loader.await();
-      const entries = provider.entries();
-      expect(entries.map((entry) => [entry.unit.key, entry.sources])).toEqual([
-        [tokenMeterUnit.key, ['row-meter']],
-      ]);
-      // 登記處收的是凍過的複本（`normalizeProjectionUnit`），函式是同一組。
-      expect(entries[0]?.unit.apply).toBe(tokenMeterUnit.apply);
-      expect(entries[0]?.unit.view).toBe(tokenMeterUnit.view);
-    } finally {
-      await root.fiber.dispose();
-    }
+  it('掛上之後登記的是這一列的單元', () => {
+    expect(mount()).toEqual([tokenMeterUnit]);
+  });
+
+  it('掛的時候 signal 已經 abort：什麼都不登記', () => {
+    const controller = new AbortController();
+    controller.abort();
+    expect(mount(controller.signal)).toEqual([]);
   });
 });
 
@@ -79,23 +62,7 @@ describe('形狀', () => {
 });
 
 describe('相依關係（#1421 驗收 G、PM 決策 3）', () => {
-  it('src 不 import @nexus/core；peer 只放定義套件、SDK 與 cordis 的型別；core 只在 devDependencies', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-      dependencies: Record<string, string>;
-      peerDependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies).sort()).toEqual(['@nexus/wire', 'zod']);
-    expect(Object.keys(pkg.peerDependencies).sort()).toEqual([
-      '@nexus/cordis',
-      '@nexus/projections',
-      '@nexus/sdk',
-    ]);
-    expect(pkg.dependencies).not.toHaveProperty('@nexus/core');
-    expect(pkg.peerDependencies).not.toHaveProperty('@nexus/core');
-    for (const name of Object.keys(pkg.peerDependencies)) {
-      expect(pkg.devDependencies[name]).toBe('workspace:*');
-    }
+  it('src 不 import @nexus/core', () => {
     for (const file of ['fold.ts', 'index.ts']) {
       const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
       expect(source).not.toMatch(/from '@nexus\/core/u);

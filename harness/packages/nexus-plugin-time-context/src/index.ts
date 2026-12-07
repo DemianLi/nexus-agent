@@ -1,5 +1,5 @@
 /**
- * `@nexus/plugin-time-context`——讓模型知道現在的日期時間（[#1625](https://github.com/DemianLi/nexus-agent/issues/1625)）。
+ * `@nexus/plugin-time-context`——讓模型知道現在的日期時間。
  * 對上 dsh 的 `@deepseek-ai/dsh-time-context`（`packages/context/time-context`，`687f282e`），web-app 的 standard、cordis、ptc 三個 preset
  * 都掛它（`packages/bundle/web-app/presets/*.patch.yml`），所以是出廠就開的。
  *
@@ -13,12 +13,12 @@
  * ```
  *
  * 讀數**只追加在請求尾端，不進 system prompt**：prompt cache 的前綴不會因此失效。
- * 第四行（[#2154](https://github.com/DemianLi/nexus-agent/issues/2154)）是因為讀數排在人話之後，小模型沒有這行時常把沒寫年份的日期算成舊年份。
+ * 第四行是因為讀數排在人話之後，小模型沒有這行時常把沒寫年份的日期算成舊年份。
  * 全部不翻成中文——這是給模型看的，跟 agent-instructions 一樣。
  *
- * ## 瀏覽器時區（第二行）：三種讀數（#1629）
+ * ## 瀏覽器時區（第二行）：三種讀數
  *
- * `run.start` 可以帶 `client_time_zone`（#1629；`subagent.send` 也帶，記在子代理自己的日誌上，#1734），伺服器驗過、正規化後記在人話的來源上：一輪開頭那句在 `turn/start`（`kind: 'message'`），輪中插話在
+ * `run.start` 可以帶 `client_time_zone`（`subagent.send` 也帶，記在子代理自己的日誌上），伺服器驗過、正規化後記在人話的來源上：一輪開頭那句在 `turn/start`（`kind: 'message'`），輪中插話在
  * `user/message` 的 `source.clientTimeZone`。{@link deriveBrowserTimeZoneContext} 從**這一輪**（最後一顆非 `resume` 的 `turn/start` 起）收這幾格，
  * 照 dsh `deriveBrowserTimeZoneContext`（`src/request-zone.ts`，`687f282e`）得出三種之一，第二行照 {@link renderBrowserTimeZoneContext} 的字樣：
  *
@@ -34,7 +34,7 @@
  * （`src/index.ts:185-225`）；我們這側經 `@nexus/agent-loop` 的 `preStep` 登記 listener（宿主以 `beforeAgent` 承載），**只佔注入那半**，
  * 只能追加、落點由基座決定。位置由列的位置決定：`cordis.yml` 上這一列排在 `agent-instructions` 與 `skill-invocation` 之後，所以同一次 invoke 裡
  * 讀數排在 AGENTS.md 基線與 `/名字` 叫用的技能說明之後，是最後一則——同 dsh 以 `{ prepend: true }` 登記、當 waterfall 的最外層
- * （`src/index.ts:225`，[#1574](https://github.com/DemianLi/nexus-agent/issues/1574) 核過）。逐欄的差與頻率量在 `harness/apps/harness/src/interception-index.test.ts` 第 2 列。
+ * （`src/index.ts:225`）。逐欄的差與頻率量在 `harness/apps/harness/src/interception-index.test.ts` 第 2 列。
  *
  * ## 偏離登記（docs/plugin-contract.md〈偏離〉 的偏離規則；dsh 以 `687f282e` 為準）
  *
@@ -62,9 +62,9 @@
  *    的時間。日誌上找不到這一輪的 `turn/start`（例如同步子代理，它的日誌沒有 `turn/start`）時沒有基線，寫 `unavailable`。
  *    **查找不是 `ok`**（例如落盤關掉）：照樣注入，經過時長寫 `unavailable`，`turn`／`step` 寫 1；節流退回看 `visible`——讀數的記號裡放這次
  *    取樣的時間，從模型看得到的那一串找最近一則。這樣不會每次 invoke 都多一則，也不靜靜不注入。
- * 5. **CLI 也掛。** dsh 只有 web-app 的三個 preset 掛，headless、base 不掛，照 dsh 該只掛 serve。serve 專屬層（`cordis.serve.yml`）的函式插件
- *    上不了樹（`harness/apps/harness/src/plugin-tree.ts:51-52`），這顆是樹上的插件，只能寫在 `cordis.yml`，CLI 和 serve 一起掛。CLI 沒有瀏覽器，第二行
- *    一律 `unavailable`，跟 dsh 的 CLI 一樣不知道使用者的時區。**撤除條件**：serve 層改成經 Include 上樹時，把這一列搬到 `cordis.serve.yml`。
+ * 5. **CLI 也掛。** dsh 只有 web-app 的三個 preset 掛，headless、base 不掛，照 dsh 該只掛 serve。這一列寫在 `cordis.yml`，CLI 和 serve 一起掛。
+ *    CLI 沒有瀏覽器，第二行一律 `unavailable`，跟 dsh 的 CLI 一樣不知道使用者的時區。**撤除條件**：serve 專屬層（`cordis.serve.yml`）的函式插件上得了樹。
+ *    它已經成立（`harness/apps/harness/src/plugin-config.ts` 的 `treeInputOf`），這一列還沒搬過去。
  * **和 schedule 不同行，不算偏離。** dsh 把它和提醒工具放在同一個 preset，我們不做 schedule（L-18、#1614 拍板第 2 條）；dsh 拿掉 `minimal` 的理由
  * 是那個組合裡沒有人用得到讀數，它的掛載條件是一般性的（`README.zh.md:28`：要解讀沒寫明時區的日期就掛）。我們的 serve 出廠組合比較接近 standard，
  * 所以照 standard 掛（#1614 Q5 已拍板）。
@@ -73,18 +73,21 @@
  *
  * 套 SDK lint，**不 import `@nexus/core`**，也不碰 langchain 的 middleware：要在一次呼叫開頭追加訊息，經 `agentLoop` 服務登記一位 `preStep`
  * listener（宿主建 middleware、建訊息、記日誌）；要讀這條 thread 的日誌，經 `sessionLookup` 服務。這個檔只剩「讀什麼、渲染什麼、什麼時候不加」。
- * 兩個服務都在 `apply` 當下抓進閉包，**呼叫當下才 `forCall`**（列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫）。
+ * 兩個服務都在 `apply` 當下抓進閉包，**呼叫當下才 `forCall`**（列卸載之後抓住的那份仍可呼叫）。
  *
  * @module
  */
 
 import type { BaseMessage } from '@langchain/core/messages';
-import { agentLoopToken } from '@nexus/agent-loop';
-import type { PreStepInjection, PreStepInvocation, PreStepListener } from '@nexus/agent-loop';
-import type { Context } from '@nexus/cordis';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { isLogicalTurnStart, isModelVisibleEvent, sessionLookupToken } from '@nexus/session';
-import type { SessionEvent, SessionLookup } from '@nexus/session';
+import type {
+  AgentLoop,
+  PreStepInjection,
+  PreStepInvocation,
+  PreStepListener,
+} from '@nexus/agent-loop';
+import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
+import { foldTurn, initialTurnFold, isModelVisibleEvent, turnView } from '@nexus/session';
+import type { SessionEvent, SessionLookup, SessionLookupService } from '@nexus/session';
 import { z } from 'zod';
 
 import { createTimestampFormatter, formatTimestamp } from './timestamp.js';
@@ -105,7 +108,7 @@ export const TIME_CONTEXT_MARKER = 'nexus.timeContext';
 /** 兩次注入之間至少隔多久（毫秒）的預設值：10 分鐘，照 dsh。 */
 export const DEFAULT_REFRESH_INTERVAL_MS = 600_000;
 
-/** 讀數的第四行：沒寫年份的日期怎麼補年份（#2154）。 */
+/** 讀數的第四行：沒寫年份的日期怎麼補年份。 */
 const YEARLESS_DATE_RULE =
   'When the user gives a date without a year, infer the year from the timestamp above and choose the closest matching date.';
 
@@ -289,16 +292,24 @@ export interface TimeContextFacts {
   readonly lastTurnInjectionTime: number | null;
   /** 這一輪之前最後一則模型看得到的事件的時間，沒有是 `null`（規則見檔頭偏離 4）。 */
   readonly baselineBeforeTurn: number | null;
-  /** 這一輪的人話帶的瀏覽器時區（#1629）；沒有 `turn/start` 的日誌（同步子代理）是 `missing`。 */
+  /** 這一輪的人話帶的瀏覽器時區；沒有 `turn/start` 的日誌（同步子代理）是 `missing`。 */
   readonly browser: BrowserTimeZoneContext;
 }
 
 /**
  * 這一顆事件是不是第 1 步基線的候選：進模型的事件（`@nexus/session` 轉出的 `isModelVisibleEvent`，含 `compaction/summary`），
  * 但 `resume` 那種 `turn/start` 不算——它不替模型多出新的一句話，只是核准後的續接。
+ *
+ * @param event - 這一顆事件。
+ * @param opensTurn - 輪 fold 說這一顆開了一輪（任何 `turn/start`）。
+ * @param opensLogicalTurn - 輪 fold 說這一顆開了新的邏輯輪。
  */
-function isBaselineCandidate(event: SessionEvent): boolean {
-  return isModelVisibleEvent(event) && (event.type !== 'turn/start' || isLogicalTurnStart(event));
+function isBaselineCandidate(
+  event: SessionEvent,
+  opensTurn: boolean,
+  opensLogicalTurn: boolean,
+): boolean {
+  return isModelVisibleEvent(event) && (!opensTurn || opensLogicalTurn);
 }
 
 /**
@@ -308,25 +319,30 @@ function isBaselineCandidate(event: SessionEvent): boolean {
  * @returns 事實。
  */
 export function foldTimeContext(events: readonly SessionEvent[]): TimeContextFacts {
-  let cut = -1;
+  // 輪界由 `@nexus/core` 的輪 fold 回答，往前折一遍：開邏輯輪的那一顆重設步數、截下基線；`turn/end` 與開輪的 `turn/start`
+  // 清「這一輪注入過的時間」。**刻意**的現況：`turn/failed` 不清（下一顆 `turn/start` 才清；讀數只在輪內被問，所以看不出差別）、
+  // `resume` 的 `turn/start` 也清（跟輪數用邏輯輪算不一致，但停在核准點的 `turn/end` 本來就清過了，只有重啟後直接接 `resume` 的日誌看得出來）、
+  // `session/end-seed` 不重設（重啟前停在核准點的那一輪，輪數與步數接著算）。
+  let turn = initialTurnFold();
   let turns = 0;
-  for (let index = 0; index < events.length; index += 1) {
-    const event = events[index];
-    if (event !== undefined && isLogicalTurnStart(event)) {
-      cut = index;
-      turns += 1;
-    }
-  }
   let step = 1;
   let lastInjectionTime: number | null = null;
   let lastTurnInjectionTime: number | null = null;
+  let latestCandidate: number | null = null;
   let baselineBeforeTurn: number | null = null;
-  for (let index = 0; index < events.length; index += 1) {
-    const event = events[index];
-    if (event === undefined) continue;
-    if (index < cut && isBaselineCandidate(event)) baselineBeforeTurn = event.time;
-    if (event.type === 'turn/start' || event.type === 'turn/end') lastTurnInjectionTime = null;
-    if (index > cut && event.type === 'model/start') step += 1;
+  for (const event of events) {
+    turn = foldTurn(turn, event);
+    const opensTurn = turn.last.kind === 'open';
+    const opensLogicalTurn = turn.last.kind === 'open' && turn.last.logical;
+    if (opensLogicalTurn) {
+      turns += 1;
+      step = 1;
+      baselineBeforeTurn = latestCandidate;
+    } else if (event.type === 'model/start') {
+      step += 1;
+    }
+    if (isBaselineCandidate(event, opensTurn, opensLogicalTurn)) latestCandidate = event.time;
+    if (opensTurn || turn.closer === 'end') lastTurnInjectionTime = null;
     if (
       event.type === 'user/message' &&
       event.data.source.kind === 'plugin' &&
@@ -336,12 +352,13 @@ export function foldTimeContext(events: readonly SessionEvent[]): TimeContextFac
       lastTurnInjectionTime = event.time;
     }
   }
+  const { logicalStart: cut } = turnView(turn, { scope: 'whole' });
   return {
     turn: Math.max(1, turns),
     step,
     lastInjectionTime,
     lastTurnInjectionTime,
-    baselineBeforeTurn: cut === -1 ? null : baselineBeforeTurn,
+    baselineBeforeTurn,
     browser: cut === -1 ? { kind: 'missing' } : deriveBrowserTimeZoneContext(events.slice(cut)),
   };
 }
@@ -423,26 +440,22 @@ export function createTimeContextListener(options: TimeContextListenerOptions): 
   };
 }
 
-export const name = 'time-context';
+export type TimeContextLoopHandle = Pick<AgentLoop, 'preStep'>;
 
-/**
- * 要的服務：`agentLoop`（`^1.0.0`，登記 `preStep` listener）與 `sessionLookup`（`^1.0.0`，呼叫當下拿這條 thread 的日誌）。
- */
-export const inject = injectOf(need(agentLoopToken, '^1.0.0'), need(sessionLookupToken, '^1.0.0'));
+export type TimeContextSessionHandle = Pick<SessionLookupService, 'forCall'>;
 
-/** 這個插件的設定（manifest 的 `config`）：見 {@link timeContextConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
-export const Config = timeContextConfigSchema;
+const agentLoop = defineHandle<TimeContextLoopHandle>()('agentLoop', '^1.0.0');
+const sessionLookup = defineHandle<TimeContextSessionHandle>()('sessionLookup', '^1.0.0');
 
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'time-context',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
+  hooks: defineHooks('agentLoop/preStep'),
   provides: [],
-  consumes: [
-    { token: agentLoopToken.name, range: '^1.0.0' },
-    { token: sessionLookupToken.name, range: '^1.0.0' },
-  ],
-  config: Config,
+  consumes: [agentLoop, sessionLookup],
+  config: timeContextConfigSchema,
   // 換程式碼要重啟行程；設定（`timeZone`、`refreshIntervalMs`）只給新的 thread（組 thread 時取快照，決議 §3-2 第 6 條）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
@@ -454,32 +467,35 @@ export const manifest = defineManifest({
  * **回退時區在這裡解析一次並留住**，同 dsh（`src/index.ts:136-146`）：載入之後行程的 `TZ` 再變不影響。設定不合法（間隔不是非負安全整數、
  * 時區解析不了）時拋，這一列掉、啟動印警告。
  *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
  * @throws 間隔不合法，或設定的（或行程的）時區解析不了。
  */
-export function apply(ctx: Context, config: TimeContextConfig): void {
-  const refreshIntervalMs = config.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS;
-  validateRefreshInterval(refreshIntervalMs);
-  let formatter: Intl.DateTimeFormat;
-  try {
-    formatter = createTimestampFormatter(config.timeZone);
-  } catch (error: unknown) {
-    const message =
-      config.timeZone === undefined
-        ? 'time-context: failed to resolve the system time zone'
-        : `time-context: invalid IANA timeZone ${JSON.stringify(config.timeZone)}`;
-    throw new Error(message, { cause: error });
-  }
-  const agentLoop = service(ctx, agentLoopToken);
-  const sessionLookup = service(ctx, sessionLookupToken);
-  agentLoop.preStep(
-    TIME_CONTEXT_MIDDLEWARE_NAME,
-    createTimeContextListener({
-      refreshIntervalMs,
-      formatter,
-      timeZone: formatter.resolvedOptions().timeZone,
-      lookup: (invocation) => sessionLookup.forCall(invocation),
-    }),
-  );
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    const refreshIntervalMs = config.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS;
+    validateRefreshInterval(refreshIntervalMs);
+    let formatter: Intl.DateTimeFormat;
+    try {
+      formatter = createTimestampFormatter(config.timeZone);
+    } catch (error: unknown) {
+      const message =
+        config.timeZone === undefined
+          ? 'time-context: failed to resolve the system time zone'
+          : `time-context: invalid IANA timeZone ${JSON.stringify(config.timeZone)}`;
+      throw new Error(message, { cause: error });
+    }
+    const { sessionLookup: lookup } = handles;
+    handles.agentLoop.preStep(
+      TIME_CONTEXT_MIDDLEWARE_NAME,
+      createTimeContextListener({
+        refreshIntervalMs,
+        formatter,
+        timeZone: formatter.resolvedOptions().timeZone,
+        lookup: (invocation) => lookup.forCall(invocation),
+      }),
+    );
+  },
+});
+
+export const apply = plugin.apply;

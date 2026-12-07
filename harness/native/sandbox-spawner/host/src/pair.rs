@@ -1,4 +1,4 @@
-//! 橋在組合行程那一端（#2583）：收連線、驗葉子的身分、記兩個方向還在跑的呼叫、背壓、收線。協定見 [`crate::pair_protocol`]。
+//! 橋在組合行程那一端：收連線、驗葉子的身分、記兩個方向還在跑的呼叫、背壓、收線。協定見 [`crate::pair_protocol`]。
 //!
 //! 不自己跑事件迴圈：擁有它的一方把 [`Pair::poll_fds`] 放進 poll、照 [`Pair::deadline`] 設時限，醒來就叫 [`Pair::step`] 拿上一次 `step` 之後累積的事
 //! （[`PairEvent`]）。時間由呼叫的一方傳進來。[`Pair::set_leaf`] 與送出的幾個方法造成的事（斷線、收下等著的連線）也是下一次 `step` 才交出來，
@@ -19,6 +19,7 @@
 //!   同時最多留 [`MAX_CLOSING`] 條，再來的把最舊的直接關掉。
 //! - 葉子登記的名稱（[`PairEvent::Registered`]）這裡不記：[`PairEvent::Disconnected`] 之後由擁有的一方自己清。
 
+use nexus_sandbox_spawner::sys::pollfd;
 use std::collections::HashMap;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
@@ -46,7 +47,6 @@ const MAX_CLOSING: usize = MAX_PENDING;
 /// 自己發的呼叫沒有成功的原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
-    /// 葉子回了錯。
     Error(CallError),
     /// 還沒回連線就斷了。
     PeerGone,
@@ -271,14 +271,6 @@ pub struct Pair {
     events: Vec<PairEvent>,
 }
 
-fn pollfd(fd: libc::c_int, events: libc::c_short) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events,
-        revents: 0,
-    }
-}
-
 /// 連線那一端是誰。
 #[derive(Debug, PartialEq, Eq)]
 enum Peer {
@@ -311,24 +303,10 @@ impl Peer {
 }
 
 fn peer(fd: libc::c_int) -> Peer {
-    // SAFETY：ucred 是純資料，全零合法。
-    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
-    let Ok(mut len) = libc::socklen_t::try_from(std::mem::size_of::<libc::ucred>()) else {
-        return Peer::from_cred(None, 0);
-    };
-    // SAFETY：照 SO_PEERCRED 的大小傳 cred。
-    let rc = unsafe {
-        libc::getsockopt(
-            fd,
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut cred as *mut libc::ucred).cast(),
-            &mut len,
-        )
-    };
+    let cred = crate::peer::peer_cred(fd);
     // SAFETY：沒有參數。
     let uid = unsafe { libc::getuid() };
-    Peer::from_cred((rc == 0).then_some((cred.uid, cred.pid)), uid)
+    Peer::from_cred(cred.map(|c| (c.uid, c.pid)), uid)
 }
 
 fn failure(code: ErrorCode, message: &str) -> Result<Value, CallError> {
@@ -380,12 +358,10 @@ impl Pair {
         self.conn.as_ref().is_some_and(Conn::paused)
     }
 
-    /// 排著沒寫出去的位元組數。
     pub fn queued(&self) -> usize {
         self.conn.as_ref().map_or(0, |conn| conn.chan.queued())
     }
 
-    /// 要 poll 的 fd。
     pub fn poll_fds(&self, fds: &mut Vec<libc::pollfd>) {
         if self.accept_after.is_none() {
             fds.push(pollfd(self.listener.as_raw_fd(), libc::POLLIN));

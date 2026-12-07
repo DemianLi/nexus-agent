@@ -1,7 +1,7 @@
-import type { ConversationState, TrajectoryReply } from '@nexus/wire';
+import type { TrajectoryReply } from '@nexus/wire';
 import { appendDecision, emptyConversation, reduceAll } from '@nexus/wire';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RightSidebarToggle } from '@/app/right-sidebar/right-sidebar';
 import { TRACE_LOCATE_LABEL } from '@/features/trace/row';
@@ -14,14 +14,17 @@ import {
 } from '@/features/trace/groups';
 import { createConversationStore } from '@/shared/connection/conversation-store';
 import { LAYOUT_KEY_PREFIX } from '@/shared/right-sidebar/layout';
-import type { SidebarLayout } from '@/shared/right-sidebar/layout';
-import type { RightSidebarSources } from '@/shared/right-sidebar/api';
 import { TRACE_CALL_UNLOADED_TEXT } from '@/features/trace/view';
 import { TRACE_LOCATE_LOADING_TEXT } from '@/shared/right-sidebar/locate-text';
 import { clockText } from '@/features/trace/trajectory-view';
 import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
-import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
+import {
+  registerTraceHooks,
+  mountTrace as mount,
+  TRACE_LAYOUT as open,
+  WithRightSidebar,
+} from '@/test/right-sidebar';
 import {
   call,
   decision,
@@ -32,26 +35,7 @@ import {
   withTrajectory,
 } from '@/test/trajectory-fixtures';
 
-beforeEach(() => {
-  vi.stubGlobal('localStorage', memoryStorage());
-});
-
-afterEach(() => {
-  cleanup();
-  document.body.innerHTML = '';
-  vi.unstubAllGlobals();
-});
-
-const open: SidebarLayout = { open: true, tabs: [{ kind: 'trace' }], active: 'trace' };
-
-function mount(state: ConversationState, extra: Omit<RightSidebarSources, 'conversation'> = {}) {
-  localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
-  return render(
-    <WithRightSidebar sources={{ conversation: createConversationStore(state), ...extra }}>
-      <RightSidebarToggle />
-    </WithRightSidebar>,
-  );
-}
+registerTraceHooks();
 
 const reply = (seq: number, messageId: string, chars = 5): TrajectoryReply => ({
   seq,
@@ -151,12 +135,12 @@ describe('觀測分頁：結構化模式', () => {
     await act(async () => {});
     const rows = screen.getAllByTestId('trace-row');
     const toolRow = rows.find((row) => row.getAttribute('data-kind') === 'tool')!;
-    // 時刻收在展開區（#1690 T3）：先打開那一列。
+    // 時刻收在展開區：先打開那一列。
     fireEvent.click(within(toolRow).getAllByRole('button')[0]!);
     expect(toolRow.textContent).toContain(`${clockText(1_700_000_100_000)} · 1.2 秒`);
     const retry = rows.find((row) => row.getAttribute('data-kind') === 'retry')!;
     expect(retry.textContent).toContain('重試 1/3');
-    // 原因走失敗碼的一句話（#1449），原碼留在 `data-failure-code` 與 `title`。
+    // 原因走失敗碼的一句話，原碼留在 `data-failure-code` 與 `title`。
     expect(retry.textContent).toContain('被限流 · HTTP 429');
     expect(retry.textContent).not.toContain('RATE_LIMIT');
     const code = retry.querySelector('[data-failure-code]')!;

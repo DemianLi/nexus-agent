@@ -1,5 +1,5 @@
 /**
- * **基座形狀**：`returnDirect` 的路由只看「最後一則 ToolMessage 的 `name`」（[#1607](https://github.com/DemianLi/nexus-agent/issues/1607)）。
+ * **基座形狀**：`returnDirect` 的路由只看「最後一則 ToolMessage 的 `name`」。
  *
  * `@nexus/core` 的 `turn-conclusion.ts` 靠這個形狀做到「工具標了才收這一輪」，`@nexus/plugin-plan-mode` 的 `exit_plan_mode` 用它
  * （`EXIT_PLAN_MODE_CONCLUDES_TURN` 的 JSDoc）：
@@ -10,7 +10,7 @@
  * 幾件事：
  *
  * 1. 最後一則有 `name`、且在 returnDirect 名單 → 走 exitNode：`afterAgent` 跑、不再叫模型。
- * 2. 最後一則沒有 `name` → 照常回頭叫模型（今天的行為）。
+ * 2. 最後一則沒有 `name` → 照常回頭叫模型。
  * 3. 同一批全是 returnDirect → 都走 exitNode，收一次。
  * 4. **混批**（returnDirect 帶 `name` 與普通工具同一批）加上任何 `beforeModel` → langgraph 擲 `InvalidUpdateError`。這是
  *    core 在批裡不只一個呼叫時把 `returnDirect` 工具的 `name` 拿掉的原因（登記的偏離，理由 1）。

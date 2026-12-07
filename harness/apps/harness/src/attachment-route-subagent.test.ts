@@ -1,6 +1,6 @@
 /**
- * 附件路由與子代理：**背景子代理**與**冷復活的子代理**讀的也是 root 日誌的引用集（[#1782](https://github.com/DemianLi/nexus-agent/issues/1782)，
- * 接 #1773）。前景子代理在 `attachment-route.test.ts` 的產品路徑那一格；這個檔補另外兩條派出路徑。
+ * 附件路由與子代理：**背景子代理**與**冷復活的子代理**讀的也是 root 日誌的引用集。
+ * 前景子代理在 `attachment-route.test.ts` 的產品路徑那一格；這個檔測另外兩條派出路徑。
  *
  * **為什麼要各測一次**：三條路徑共用同一份 backend（`agent-factory.ts` 組裝時建一個 `attachmentScope`、`attachSession` 綁 root 日誌），
  * 但子代理的圖是各自編的、冷復活還要從落盤重建——哪一天有人替背景或冷復活的子代理另做一份 backend，前景的測試不會紅。
@@ -9,7 +9,7 @@
  * 讀得到 `f`、讀不到 `g`（錯誤與不存在的檔相同）。**全走產品組裝**：`createNexusAgent`＋腳本模型＋`ThreadPump`＋`attachSession`；
  * 冷復活那一格另用真的 JSONL 存放處，第二個行程用全新的 `MemorySaver` 從落盤接回 root。
  *
- * 突變（各自單獨做，做完還原，結果記在 PR）：
+ * 突變（各自單獨做，做完還原）：
  *
  * 1. `agent-factory.ts` 的 `attachmentScope.bind(sessions.root)` 拿掉 → 兩格的「讀得到 f」都紅。
  * 2. `ThreadScopedAttachmentBackend.read` 的可見判斷拿掉 → 兩格的「讀不到 g」都紅。
@@ -17,7 +17,6 @@
  * **零憑證、零外部連線**：模型是腳本，儲存放 `/var/tmp`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
@@ -28,7 +27,7 @@ import {
   subagentLinks,
 } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
@@ -37,7 +36,10 @@ import { createJsonlSessionStore, openJsonlSessionStore } from './jsonl-session-
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { until } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ROOT = 'attachment-root';
 const SECRET_F = 'KOHAKU-F-7731';
@@ -49,13 +51,9 @@ let store: AttachmentStore;
 let logDirectory: string | undefined;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join('/var/tmp', 'nexus-attachment-subagent-'));
+  dir = temps.tempDir('nexus-attachment-subagent-', { base: '/var/tmp' });
   store = new AttachmentStore(attachmentsRootOf(dir));
   logDirectory = undefined;
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 function openLogs() {
@@ -65,14 +63,6 @@ function openLogs() {
     return created;
   }
   return openJsonlSessionStore({ directory: logDirectory });
-}
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
 }
 
 /** 存兩個檔：`f` 之後由 root 引用，`g` 不引用。 */
@@ -166,12 +156,7 @@ async function boot(options: {
     logs !== undefined && options.persist?.resume === true
       ? await resumeClosingInterruptedTurn(logs, ROOT)
       : undefined;
-  const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
-    ROOT,
-    undefined,
-    resumed?.events,
-  );
+  const pump = new ThreadPump(built.agent, ROOT, undefined, resumed?.events);
   const detach = built.attachSession(pump.sessions, {});
   const persistence =
     logs === undefined

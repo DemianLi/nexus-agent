@@ -1,28 +1,26 @@
 /**
- * `copy_file` 的工具本體與註冊（[#2289](https://github.com/DemianLi/nexus-agent/issues/2289)）：模型看到的結果句、已存在時的指引，
+ * `copy_file` 的工具本體與註冊：模型看到的結果句、已存在時的指引，
  * 以及 `tool-fs` 的 `write: false` 連它一起關。backend 層的行為（照位元組、核對、圍堵）在 `contained-backend-copy.test.ts`。
  */
 
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { COPY_INTO, COPY_SOURCE, createFsService, loadPlugins } from '@nexus/core';
 import type { CopyRequest } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { COPY_FILE_TOOL_NAME, copyFileEntry, createCopyFileTool } from './copy-file-tool.js';
 import { toolFsPlugin } from './settings/tool-fs.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-copy-tool-'));
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  root = temps.tempDir('nexus-copy-tool-');
 });
 
 function copyTool() {

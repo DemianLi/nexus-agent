@@ -6,7 +6,7 @@
  * **照搬的安全規則**：連結只放行 http／https／mailto（其他協定與相對路徑都只留文字）；raw HTML 一律當文字，
  * 不進 DOM；站內錨點不過 allowlist，所以腳註只畫上標數字、不做頁內連結。
  *
- * **TeX**（#406）：講完那一臂的 math／inlineMath 節點與 ` ```math ` fence 交給 KaTeX（`./katex.tsx`，不開 `trust`）；
+ * **TeX**：講完那一臂的 math／inlineMath 節點與 ` ```math ` fence 交給 KaTeX（`./katex.tsx`，不開 `trust`）；
  * 串流中文法裡沒有 TeX，` ```math ` 也照一般程式碼區塊畫，寫到一半的公式不會閃錯誤。
  *
  * **沒搬的**（nexus 目前沒有對應的東西）：本機檔案連結與 inline code 的檔案提及（要一個開檔的宿主）、本機路徑
@@ -30,6 +30,7 @@ import { CodeBlock } from '@/shared/markdown/code-block';
 import type { PositionedBlock } from './incremental';
 import { renderTexToReact } from './katex';
 import { cjkCellFit } from './cjk-cells';
+import { isShortCodeCell } from './code-cells';
 import { numericColumns } from './numeric-columns';
 import { inlineText } from './plain-text';
 
@@ -85,7 +86,7 @@ export interface MarkdownRenderContext {
   readonly footnoteOrder: string[];
   /** 每個腳註被引用了幾次；決定腳註區的返回記號數。 */
   readonly footnoteCounts: Map<string, number>;
-  /** 串流中還沒凍結的尾段：裡面的表格最後一列可能寫到一半（`1,2`、`12.`），數字欄判定不看它（#1330）。 */
+  /** 串流中還沒凍結的尾段：裡面的表格最後一列可能寫到一半（`1,2`、`12.`），數字欄判定不看它。 */
   readonly tail?: boolean;
 }
 
@@ -282,7 +283,7 @@ function renderListItem(
 function renderTable(node: Md.Table, key: Key, context: MarkdownRenderContext): ReactNode {
   const align = node.align ?? null;
   const [headRow, ...bodyRows] = node.children;
-  // 數字欄（#1330）：整欄套 `md-num`（tabular-nums＋靠右）。作者寫明的對齊是行內樣式，蓋過靠右。
+  // 數字欄：整欄套 `md-num`（tabular-nums＋靠右）。作者寫明的對齊是行內樣式，蓋過靠右。
   const judged = context.tail === true ? bodyRows.slice(0, -1) : bodyRows;
   const numeric = numericColumns(
     judged.map((row) => row.children.map(inlineText)),
@@ -322,10 +323,12 @@ function renderTableRow(
     const cell = row.children[index];
     const alignValue = align?.[index];
     // 短中文值不斷行、長中文描述給最小寬度（#1332，`cjk-cells.ts`）。
-    const fit = cell === undefined ? undefined : cjkCellFit(inlineText(cell));
+    const text = cell === undefined ? '' : inlineText(cell);
+    const fit = cell === undefined ? undefined : cjkCellFit(text);
     const className = [
       numeric[index] === true ? 'md-num' : undefined,
       fit === undefined ? undefined : `md-cjk-${fit}`,
+      isShortCodeCell(text) ? 'md-code-short' : undefined,
     ]
       .filter((name) => name !== undefined)
       .join(' ');

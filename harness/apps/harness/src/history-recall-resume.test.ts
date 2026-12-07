@@ -1,5 +1,5 @@
 /**
- * 續接之後讀回續接之前被摘掉的原文（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）：走 `runServe --live`，兩台 serve 接同一個日誌目錄。
+ * 續接之後讀回續接之前被摘掉的原文：走 `runServe --live`，兩台 serve 接同一個日誌目錄。
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';

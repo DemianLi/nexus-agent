@@ -1,5 +1,5 @@
 /**
- * **同一批都在等、沒有一顆在問人時，這一輪收尾之後什麼都不再跑**（[#2642](https://github.com/DemianLi/nexus-agent/issues/2642)）。
+ * **同一批都在等、沒有一顆在問人時，這一輪收尾之後什麼都不再跑**。
  *
  * `stall` 等一件永遠不會兌現的事：native 下經等人服務的 `idle` 等，判成卡死、這一輪失敗；`langgraph` 沒有這個判定，一直等到按停止。
  * 兩條收尾的方式不同，收完之後要一樣：
@@ -22,7 +22,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel, type ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { namesOf } from './fixtures.js';
 
 type Loop = 'langgraph' | 'native';
 
@@ -104,7 +104,7 @@ async function assemble(loop: Loop, turns: ScriptedTurn[], options: { goto?: boo
     plugins: [plugin(ran, options)],
   });
   const threadId = `stuck-run-stops-${loop}`;
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   const pump = new ThreadPump(agent, threadId);
   const detach = built.attachSession(pump.sessions);
   cleanups.push(async () => {
@@ -141,18 +141,6 @@ async function runToEnd(
   await run.pump.whenIdle();
   // 收尾之後還在跑的東西要有機會露面：跑過的模型與工具都是同步或幾拍內落定。
   await settle(50);
-}
-
-/** `tool/call` 記下的名字，照 callId 找。 */
-function namesOf(events: readonly SessionEvent[]): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const event of events) {
-    if (event.type === 'tool/call') {
-      const { callId, name } = (event as SessionEvent<'tool/call'>).data;
-      names.set(callId, name);
-    }
-  }
-  return names;
 }
 
 /** 共同斷言：最後一筆是這一輪的收尾，之後沒有事件；每顆呼叫日誌與對話各一筆結果；0 違規。 */

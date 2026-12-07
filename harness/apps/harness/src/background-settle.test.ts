@@ -1,5 +1,5 @@
 /**
- * 背景子代理做完，主對話被叫醒（[#840](https://github.com/DemianLi/nexus-agent/issues/840)）：**走產品的線**——
+ * 背景子代理做完，主對話被叫醒：**走產品的線**——
  * 真的組裝、真的 `createWireHandler`（結算通知的接線就在它 `attachSession` 那一行）、假模型。
  *
  * 要釘的：root 已經收尾、閒著；背景子代理之後才做完；root 因此多開一輪，模型讀到的是結算通知，
@@ -8,46 +8,32 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { TURN_CANCEL_CONFIG_KEY } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { hasDirectHumanTurn } from '@nexus/plugin-goal';
-import { createWireClient, emptyConversation, reduceConversation } from '@nexus/wire';
+import { emptyConversation, reduceConversation } from '@nexus/wire';
 import type { ConversationState, Event } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { until, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { REAL_TURN_TIMERS } from './turn-clock.js';
 import type { TurnClock } from './turn-clock.js';
-import { createWireHandler } from './wire-handler.js';
-import { composeAttachSessions } from './session-attach.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const BASE_URL = 'http://settle.test';
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-bg-settle-'));
+  dir = temps.tempDir('nexus-bg-settle-');
 });
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 async function assemble(options: {
   readonly stepInbox: boolean;
@@ -135,24 +121,12 @@ async function assemble(options: {
     stepInbox: options.stepInbox,
   });
   let sessions: SessionRegistry | undefined;
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    ...(options.turnClock === undefined ? {} : { turnClock: options.turnClock }),
-    createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
-      commands: emptyCommandPoint(),
-      stepInbox: built.stepInbox,
-      attachSessions: (registry, backgroundPort) => {
-        sessions = registry;
-        return composeAttachSessions(built)(registry, backgroundPort);
-      },
-      dispose: built.dispose,
-    }),
+  const handler = wireHandlerOver(built, {
+    onSessions: (registry) => (sessions = registry),
+    stepInbox: built.stepInbox,
+    turnClock: options.turnClock,
   });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE_URL);
   const events = await client.openEvents('settle-thread');
   const frames: Event[] = [];
   let state: ConversationState = emptyConversation();
@@ -217,7 +191,7 @@ describe('背景子代理做完，閒著的主對話被叫醒', () => {
       );
       expect(start.text).toBe(`${start.summary}\n\nIts closing message:\n做完，結論是 X`);
       expect(start.senderSessionId).toMatch(/^settle-thread\/bg-[0-9a-f]{12}$/);
-      // 怎麼收的走過整條線（host → wire-handler → pump → 日誌 → 畫面），不靠解析英文句（#884）。
+      // 怎麼收的走過整條線（host → wire-handler → pump → 日誌 → 畫面），不靠解析英文句。
       expect(start.reason).toBe('completed');
       const notices = r.state().entries.filter((entry) => entry.kind === 'notice');
       expect(notices.map((entry) => entry.reason)).toEqual(['completed']);
@@ -226,7 +200,7 @@ describe('背景子代理做完，閒著的主對話被叫醒', () => {
       expect(hasDirectHumanTurn(events)).toBe(false);
 
       // 模型手上的訊息：通知是以 human 訊息進去的，字與日誌同一份。
-      const checkpoint = await (r.built.agent as unknown as PumpAgent).getState({
+      const checkpoint = await r.built.agent.getState({
         configurable: { thread_id: 'settle-thread' },
       });
       const messages = (checkpoint.values as { messages: { type?: string; text?: string }[] })
@@ -301,8 +275,7 @@ describe('背景子代理半路寫話給主對話（#849）', () => {
       expect(humans.map((entry) => entry.text)).toEqual(['幫我查']);
 
       // **被叫醒的那一輪是 root 自己的**：模型的回覆記在 root 的日誌，不是寄件的子代理的。這一輪是在子代理的
-      // 工具呼叫裡被排程的，會繼承它的非同步環境——繼承下來的話，日誌路由會把 root 的回覆記到子代理名下
-      // （live 實跑抓到的：子代理日誌裡出現了給使用者的話）。
+      // 工具呼叫裡被排程的，會繼承它的非同步環境——繼承下來的話，日誌路由會把 root 的回覆記到子代理名下。
       const said = (events: readonly SessionEvent[]) =>
         events.flatMap((event) =>
           event.type === 'assistant/message' ? [JSON.stringify(event.data.message)] : [],

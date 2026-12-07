@@ -25,6 +25,7 @@ import type { SidebarLayout } from '@/shared/right-sidebar/layout';
 import { axeViolations } from '@/test/axe';
 import { pageReply } from '@/test/deliverable-commands';
 import { memoryStorage } from '@/test/right-sidebar';
+import { stubNarrowScreen } from '@/test/narrow-screen';
 
 const { openTab } = layoutOps;
 
@@ -81,7 +82,7 @@ function wire() {
     requests.push(`${url.pathname}?${url.searchParams.toString()}`);
     const seq = Number(url.searchParams.get('seq'));
     if (url.pathname.endsWith('/summary')) return new Response(JSON.stringify(summaryOf(seq)));
-    // 交付檔讀取走命令通道（#747）：POST 到 `/threads/:id/commands/deliverable.read`。
+    // 交付檔讀取走命令通道：POST 到 `/threads/:id/commands/deliverable.read`。
     if (url.pathname.includes('/commands/deliverable.')) {
       const { id } = JSON.parse(String(init?.body)) as { id: number };
       return pageReply({
@@ -334,16 +335,7 @@ describe('拖寬的把手', () => {
 
 describe('窄螢幕：全螢幕覆蓋', () => {
   beforeEach(() => {
-    vi.stubGlobal(
-      'matchMedia',
-      (query: string) =>
-        ({
-          matches: true,
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }) as unknown as MediaQueryList,
-    );
+    stubNarrowScreen();
   });
 
   it('打開是一個對話框；Esc 關掉等同收起，分頁留著', async () => {
@@ -534,16 +526,7 @@ describe('單例面板：觀測與成本（#1031）', () => {
     expect(await axeViolations(document.body)).toEqual([]);
     unmount();
     cleanup();
-    vi.stubGlobal(
-      'matchMedia',
-      (query: string) =>
-        ({
-          matches: true,
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }) as unknown as MediaQueryList,
-    );
+    stubNarrowScreen();
     document.documentElement.classList.add('dark');
     await mountPanels(stored([{ kind: 'cost' }], 'cost'));
     await click(screen.getByRole('button', { name: '打開右側欄' }));

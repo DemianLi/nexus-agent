@@ -1,8 +1,8 @@
 /**
- * 每會話模型選擇的**組裝端**（[#723](https://github.com/DemianLi/nexus-agent/issues/723)）：從型錄建控制器、
+ * 每會話模型選擇的**組裝端**：從型錄建控制器、
  * 把控制器接上 root 的日誌、把選擇的現況投影給 web。機制本身（快照、換模型、通知）在 `@nexus/core` 的 `model-selection.ts`。
  *
- * 我們的 adapter 是 `createLiveModel`，型錄是 `live-model` 那一列的 `models`（#729）。
+ * 我們的 adapter 是 `createLiveModel`，型錄是 `live-model` 那一列的 `models`。
  *
  * ## 設計取捨（登記）
  *
@@ -10,7 +10,7 @@
  *   `off` 量過線上寫法（`thinkingOffBody`）。與 {@link ./subagent-model-selection.ts} 同一條界線：宣告了別的名字也先不放進可選清單，
  *   `model.select` 帶了就拒。**`default` 可選的條件是模型有可選等級**（今天就是宣告了 `off`）——它是「不加任何設定」，沒有它使用者選了 `off` 就回不去。
  * - **沒有 provider。** 見 `model-route.ts`。
- * - **選擇存在會話日誌，不存成使用者的個人預設。** PM 2026-10-08 決策。
+ * - **選擇存在會話日誌，不存成使用者的個人預設。**
  *
  * @module
  */
@@ -78,12 +78,12 @@ export interface ModelSelectionHost {
    */
   select(selection: ModelSelection): ModelSelectResult;
   /**
-   * 這條 thread **下一步會走的那顆**收不收圖（[#732](https://github.com/DemianLi/nexus-agent/issues/732) 的收圖檢查）。
+   * 這條 thread **下一步會走的那顆**收不收圖。
    * 路由同 {@link nextContextWindow}：控制器的 `next()`，不在型錄上的跳過。那顆沒宣告 `input` 就是 `'undeclared'`（{@link acceptsImages}）。
    */
   imageSupport(): ImageSupport;
   /**
-   * 這條 thread **下一步會走的那顆**的窗口（token），引用別的會話的預算用（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573) N0862）。
+   * 這條 thread **下一步會走的那顆**的窗口（token），引用別的會話的預算用。
    *
    * 路由用控制器的 `next()`：使用者最後選的 → 最近一次請求走的 → 部署預設，不在型錄上的跳過，**純讀日誌、不留快照**；沒選過的
    * 續接會話走的是最近一次請求的那顆，不是部署預設。不能用 `assembleStep()`：它會寫 `#assembled`，`takeStepRoute()` 下一次就吃
@@ -101,9 +101,9 @@ export interface ModelSelectionHost {
 export function createModelSelectionHost(options: {
   readonly liveModel: LiveModelConfig;
   readonly credentials: CredentialService | undefined;
-  /** 附件儲存（#732）：給了，這裡建的別顆實例也會在送出請求前投影附件。 */
+  /** 附件儲存：給了，這裡建的別顆實例也會在送出請求前投影附件。 */
   readonly attachments?: AttachmentSource;
-  /** 全機的模型請求並行閘（#1505）：給了，這裡建的別顆實例的請求也受它管。 */
+  /** 全機的模型請求並行閘：給了，這裡建的別顆實例的請求也受它管。 */
   readonly requestGate?: RequestGate;
 }): ModelSelectionHost {
   const { liveModel, credentials, attachments, requestGate } = options;
@@ -114,7 +114,7 @@ export function createModelSelectionHost(options: {
     defaultRoute,
     inCatalog: (model) => findModelEntry(liveModel.models, model) !== undefined,
     instanceFor: (route) => {
-      // 預設那顆在組裝時建好、貼好標籤了，不為它另建（沒選過的會話逐欄與今天一致）。
+      // 預設那顆在組裝時建好、貼好標籤了，不為它另建。
       if (sameRoute(route, defaultRoute)) return undefined;
       const key = `${route.model}\u0000${route.effort ?? ''}`;
       let instance = instances.get(key);

@@ -1,19 +1,16 @@
-//! `nexus_host::mcp::redact`：MCP 憑證值的檢查與遮蔽（#2570）。
+//! `nexus_host::mcp::redact`：MCP 憑證值的檢查與遮蔽。
 //! 先跑共用樣本 `credentials-vectors.json` 的 `mcpValue` 與 `redact`（TS 的 `credentials-vectors.test.ts` 跑同一份 `mcpValue`），
 //! 再經真的橋證明成功結果、工具清單與錯誤都從單一出口遮掉。規則見 `docs/credentials-file.md`〈MCP 憑證值的遮蔽〉。
 
 mod common;
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use common::fake_mcp::{handler, FakeMcp};
-use common::{fixture, Handler, Request, Response, TlsServer};
+use common::{Handler, Request, Response, TlsServer};
 use nexus_host::mcp::bridge::{Bridge, Command, Outcome};
 use nexus_host::mcp::config::Server;
 use nexus_host::mcp::redact::{check_value, Redactor, Use, MIN_VALUE_CODE_POINTS};
-use nexus_host::proxy::ProxyPolicy;
-use nexus_host::tls::{client_config, http_client};
 use serde_json::{json, Value};
 
 fn vectors() -> Value {
@@ -295,14 +292,10 @@ fn 沒有值就原樣() {
 }
 
 mod bridge {
+    use super::common::{client, wait_for};
     use super::*;
 
     const TOKEN: &str = "Bearer s3cret-token";
-
-    fn client() -> reqwest::Client {
-        let config = client_config(&fixture("ca-a.pem")).expect("根");
-        http_client(config, &ProxyPolicy::direct()).expect("客戶端")
-    }
 
     fn start(fake: FakeMcp) -> u16 {
         let log: Arc<Mutex<Vec<Request>>> = Arc::default();
@@ -322,26 +315,6 @@ mod bridge {
             }))
             .expect("設定"),
         )
-    }
-
-    fn wait_for(bridge: &Bridge, want: impl Fn(&Outcome) -> bool) -> Outcome {
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        loop {
-            for outcome in bridge.take() {
-                if want(&outcome) {
-                    return outcome;
-                }
-            }
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            assert!(!left.is_zero(), "等不到結果");
-            let mut fd = libc::pollfd {
-                fd: bridge.wake_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: 指向這個 frame 上一個活著的 pollfd，nfds 是 1。
-            unsafe { libc::poll(&mut fd, 1, left.as_millis() as libc::c_int) };
-        }
     }
 
     /// 有 `Authorization` 就標成憑證（prefix `Bearer `），其餘 header 都是字面值。

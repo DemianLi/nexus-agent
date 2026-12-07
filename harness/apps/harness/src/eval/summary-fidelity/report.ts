@@ -1,5 +1,5 @@
 /**
- * 交接保真度評估的報表（[#2774](https://github.com/DemianLi/nexus-agent/issues/2774)）：每個變體一列得分，下面逐題列出。
+ * 交接保真度評估的報表：每個變體一列得分，下面逐題列出。
  *
  * 得分跟著印樣本數：摘要是取樣出來的，一次與五次的 `1.00` 不是同一件事。
  */
@@ -17,6 +17,15 @@ function formatScores(values: readonly number[]): string {
   return `${mean(values).toFixed(2)}${range} n=${values.length}`;
 }
 
+function formatPointerOnly(
+  summaries: readonly { readonly newEntryPointerOnly: boolean | undefined }[],
+): string {
+  const counted = summaries.filter((summary) => summary.newEntryPointerOnly !== undefined);
+  if (counted.length === 0) return '—';
+  const only = counted.filter((summary) => summary.newEntryPointerOnly === true).length;
+  return `${only}／${counted.length}（${Math.round((only / counted.length) * 100)}%）`;
+}
+
 /**
  * 把幾輪結果排成報表。
  *
@@ -32,7 +41,7 @@ export function formatFidelityReport(
   }
 
   const lines: string[] = [
-    '變體          得分                         過時命中  摘要次數  摘要耗時（每次平均）',
+    '變體          得分                         過時命中  摘要次數  摘要耗時（每次平均）  新條目只剩指標',
   ];
   for (const [variantId, results] of byVariant) {
     const scores = results.flatMap((result) => (result.score === undefined ? [] : [result.score]));
@@ -44,7 +53,7 @@ export function formatFidelityReport(
     const seconds = (mean(summaries.map((summary) => summary.summarizeMs)) / 1000).toFixed(1);
     lines.push(
       `${variantId.padEnd(12)}  ${formatScores(scores).padEnd(27)}  ${String(stale).padEnd(8)}  ` +
-        `${String(results[0]?.summaries.length ?? 0).padEnd(8)}  ${seconds}s` +
+        `${String(results[0]?.summaries.length ?? 0).padEnd(8)}  ${`${seconds}s`.padEnd(18)}  ${formatPointerOnly(summaries)}` +
         (without.length === 0 ? '' : `  不帶工具 ${formatScores(without)}`),
     );
   }

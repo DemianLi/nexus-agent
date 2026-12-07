@@ -1,5 +1,5 @@
 /**
- * `copy_file` 走產品組裝（[#2289](https://github.com/DemianLi/nexus-agent/issues/2289)）：`createNexusAgent`＋腳本模型＋`ThreadPump`，
+ * `copy_file` 走產品組裝：`createNexusAgent`＋腳本模型＋`ThreadPump`，
  * backend 是組裝點真的組出來的那幾層 composite（工作區、`/shared/` 共用區、`/attachments/` 附件、工具結果暫存、會話歷史），
  * 路由由 `@nexus/core` 的 `copyFileOf` 穿過去。量模型拿到的句子、磁碟、會話日誌那一筆 `tool/result` 的 `meta`。
  *
@@ -7,19 +7,19 @@
  * - `permissions` 規則照產品的 fold 擋。
  * - 子代理的 `copy_file`：`meta` 只落在子代理自己的日誌，root 那一份沒有（改動摘要照樣帶 `copiedFrom`，在 `workspace-changes.test.ts`）。
  *
- * 升級詢問在 `sandbox-escalation.test.ts`（產品的控制器建在組裝點裡，那一檔有現成的組法）。
+ * 升級詢問在 `sandbox-escalation.test.ts`（`createCliAgent` 不把控制器交出來，那一檔有現成的組法）。
  *
  * **零憑證、零外部連線**：模型是腳本，儲存放 `/var/tmp`。
  */
 
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import type { AttachmentRef, PluginEntry, SessionEvent } from '@nexus/core';
 import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { AttachmentStore, attachmentsRootOf, ATTACHMENTS_PREFIX } from './attachment-store.js';
@@ -27,7 +27,9 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let base: string;
 let workspace: string;
@@ -35,16 +37,12 @@ let shared: string;
 let store: AttachmentStore;
 
 beforeEach(async () => {
-  base = await mkdtemp(join('/var/tmp', 'nexus-copy-product-'));
+  base = temps.tempDir('nexus-copy-product-', { base: '/var/tmp' });
   workspace = join(base, 'workspace');
   shared = join(base, 'shared');
   await mkdir(workspace);
   await mkdir(shared);
   store = new AttachmentStore(attachmentsRootOf(join(base, 'home')));
-});
-
-afterEach(async () => {
-  await rm(base, { recursive: true, force: true });
 });
 
 const copy = (from: string, to: string): ScriptedTurn => ({
@@ -94,7 +92,7 @@ async function run(
     summarization: false,
     observationPolicy: false,
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'copy-product');
+  const pump = new ThreadPump(built.agent, 'copy-product');
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({

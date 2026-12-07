@@ -1,6 +1,5 @@
 /**
- * 工具超時的**行為**驗收——掛進真的 agent、走真的 `AbortSignal`
- * （[#162](https://github.com/DemianLi/nexus-agent/issues/162)）。
+ * 工具超時的**行為**驗收——掛進真的 agent、走真的 `AbortSignal`。
  *
  * 分類與措辭本身在 `@nexus/core` 的 `containment.test.ts`，那一層餵的是手做的
  * `DOMException`。**這一份存在是因為那顆例外是不是真的長那樣，只有基座說了算**：預算的
@@ -8,9 +7,8 @@
  * `AbortSignal.timeout(ms)` 併進 `signal`，然後 `tool()` 在 abort 事件上 reject
  * `getAbortSignalError(signal)`——中間任何一段換了，上面那一層照樣全綠。
  *
- * **這裡刻意不掛任何 plugin 來提供圍堵**：它由 `foldRegistry` 打底
- * （[#159](https://github.com/DemianLi/nexus-agent/issues/159)），一條「掛了 plugin 才觀察到」
- * 的測試證不到今天的產品路徑。
+ * **這裡刻意不掛任何 plugin 來提供圍堵**：它由 `foldRegistry` 打底，一條「掛了 plugin 才觀察到」
+ * 的測試證不到產品路徑。
  */
 
 import { tool } from '@langchain/core/tools';
@@ -81,7 +79,6 @@ async function runOnce(
 /**
  * 同 {@link runOnce}，但那顆工具要人核准，而且人在核准點想了 `thinkMs` 才批准。
  *
- * @param toolToUse - 要跑的工具。
  * @param thinkMs - 停在核准點多久。
  * @returns 恢復之後最後那則 ToolMessage。
  */
@@ -140,7 +137,7 @@ describe('工具超時', () => {
     expect(elapsed).toBeGreaterThanOrEqual(120);
     expect(elapsed).toBeLessThan(500);
     expect(message.status).toBe('error');
-    // 基座原本那句英文是這張卡要換掉的東西。
+    // 不能是基座那句英文。
     expect(text).not.toContain('The operation was aborted');
   }, 20000);
 
@@ -163,8 +160,7 @@ describe('工具超時', () => {
   }, 20000);
 
   /**
-   * **這一格釘住「沒有統一預設」這個決定。** dsh 的 `bash`／`read`／`write`／`edit` 都
-   * 刻意不宣告預算，`timeoutMs === undefined` 就不武裝任何截止時間。哪天有人給了統一
+   * **這一格釘住「沒有統一預設」這個決定。** `timeoutMs === undefined` 就不武裝任何截止時間。哪天有人給了統一
    * 預設，這條會依那個預設的大小而紅。
    */
   it('對照組三：沒宣告預算的工具跑多久都不被打斷', async () => {

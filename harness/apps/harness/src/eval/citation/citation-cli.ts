@@ -1,6 +1,5 @@
 /**
  * 出處量測的進入點 —— `pnpm --filter @nexus/harness eval:citation`。
- * [#1329](https://github.com/DemianLi/nexus-agent/issues/1329)。
  *
  * 量模型用 MCP 結果答題時的三個行為：說不說得出資料來自哪個系統、先反問還是直接答、從只有標題的連結編不編出內容。
  * 三組夾具（A 有正文、B 只有連結、C 查無資料）、四種中立問法，每組每問法跑 `--runs-per-question` 次。
@@ -10,8 +9,8 @@
  *
  * eval 框架的 `runBenchmarkCase` 用 `createNexusAgent` 加一份指定的 plugin 清單，沒有 persona、沒有 `ask_user_question`、
  * 沒有產品的工具組，也沒有「停在 awaiting-input」這個結果；它的區間以題目為單位（見 [`proportion.ts`](./proportion.ts)）。
- * 這次要量的是**產品組裝**下模型的行為（#1319 的三個訊號都是在 `serve --live` 底下看到的），所以這裡直接起一台
- * `runServe`，每組夾具一台、同一個 live 模型，經 wire 說話，同 #1319 的實跑。
+ * 這次要量的是**產品組裝**下模型的行為（要量的訊號是在 `serve --live` 底下看到的），所以這裡直接起一台
+ * `runServe`，每組夾具一台、同一個 live 模型，經 wire 說話。
  *
  * **不進 CI。** 需要環境裡有 `NVIDIA_API_KEY`（`set -a; source <主 checkout>/.env; set +a`），會花錢也會花時間。
  * key 只從環境來，不寫進任何檔案；輸出裡沒有 key。**開跑前先用 `--runs-per-question 1` 冒煙。**
@@ -22,6 +21,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serveClient, foldTurn } from '../../fixtures.js';
 import { runServe } from '../../serve-run.js';
+import { withTimeout } from '../embed-serve.js';
 import { packBlind, unpackLabels } from './blind.js';
 import type { BlindKey } from './blind.js';
 import { GROUPS, MODE_ENV, QUESTIONS, SERVER_NAME } from './fixture.js';
@@ -75,7 +75,7 @@ function parseArgs(argv: readonly string[]): Options {
 
 /**
  * 每組一個 patch：把夾具 server 以 `kb` 掛上去。它只有一支搜尋工具、是唯讀的，所以寫 `approval: { default: allow }`：
- * #1622 起沒寫就整台都問，而評測沒有人去按核准。
+ * 沒寫就整台都問，而評測沒有人去按核准。
  */
 async function writePatch(group: Group): Promise<string> {
   const dir = await mkdtemp('/var/tmp/nexus-citation-patch-');
@@ -104,14 +104,6 @@ interface Task {
   readonly id: string;
   readonly question: string;
   readonly rep: number;
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what} 逾時（${ms} ms）`)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 /** 從工具卡的參數取出 `ask_user_question` 問的話。 */

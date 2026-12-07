@@ -7,23 +7,15 @@ import { createServer } from 'node:http';
 import type { IncomingHttpHeaders, Server } from 'node:http';
 import { once } from 'node:events';
 
-import {
-  SESSION_EVENT_MAX_DEPTH,
-  SESSION_TELEMETRY_SERVICE,
-  SessionLog,
-  SessionTelemetryCoordinator,
-  createRegistry,
-  loadPlugins,
-} from '@nexus/core';
+import { SESSION_EVENT_MAX_DEPTH, SessionLog, SessionTelemetryCoordinator } from '@nexus/core';
 import type { SessionTelemetrySink } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_TELEMETRY_MODE,
   OpenTelemetrySessionService,
-  createTelemetryOtelPlugin,
+  apply,
   telemetryOtelConfigSchema,
-  telemetryOtelPlugin,
 } from './index.js';
 import type { TelemetryOtelOptions } from './index.js';
 
@@ -388,67 +380,38 @@ describe('日誌收得下的最深的一則，OTLP 也送得出去（#1661）', 
   });
 });
 
-describe('plugin 這一層', () => {
-  it('apply 把服務掛上註冊點，披露讀得到它的策略', async () => {
+describe('apply', () => {
+  it('回傳 sessionTelemetry 服務；每次掛載各一份', async () => {
     const { url } = await mockCollector();
-    const registry = createRegistry();
-    await loadPlugins(
-      [createTelemetryOtelPlugin({ mode: 'feedback-only', exporter: { url } })],
-      registry,
-    );
-
-    expect(registry.services.get(SESSION_TELEMETRY_SERVICE)?.sharing).toBe('feedback-only');
-    expect(registry.services.provider(SESSION_TELEMETRY_SERVICE)?.name).toBe('telemetry-otel');
-    await registry.services.use(SESSION_TELEMETRY_SERVICE).shutdown();
-  });
-
-  // **翻面過的絆索**（#453）：原本是工廠當場拋，現在驗在載入的時候——工廠只是薄薄一層，
-  // 錯誤訊息因此指得出是清單裡哪一個條目，那是從 YAML 載入時唯一指得到的東西。
-  it('清單上寫 mode: full 的整份載入失敗', async () => {
-    await expect(
-      loadPlugins([
-        {
-          plugin: telemetryOtelPlugin,
-          config: { mode: 'full', exporter: { url: 'http://x/v1/logs' } },
-        },
-      ]),
-    ).rejects.toThrow(/mode/);
-  });
-
-  it('設定錯誤在載入時就爆，不會拖到跑起來', async () => {
-    await expect(
-      loadPlugins([createTelemetryOtelPlugin({ mode: 'feedback-only' })]),
-    ).rejects.toThrow('exporter.url 是必填');
-  });
-
-  it('exporter 的未知欄位讓載入失敗——**這一格是登記過的 API 收窄**', async () => {
-    // 原本 `exporter` 是原樣轉交整個 `OTLPExporterNodeConfigBase`，SDK 有什麼就收什麼。
-    // 改成資料之後只留得下純資料的那幾格：`httpAgentOptions` 可以是工廠函式，擋掉了。
-    const bad = [
-      {
-        plugin: telemetryOtelPlugin,
-        config: {
-          mode: 'feedback-only',
-          exporter: { url: 'http://x/v1/logs', httpAgentOptions: {} },
-        },
-      },
-    ];
-    await expect(loadPlugins(bad)).rejects.toThrow('telemetry-otel#0 (telemetry-otel)');
-    await expect(loadPlugins(bad)).rejects.toThrow(/httpAgentOptions/);
-  });
-
-  it('**一次組裝一份服務**：兩次載入拿到的不是同一顆', async () => {
-    // 這一格帶著一個 OTel `LoggerProvider`，而協調器關機時會轉發它的 `shutdown()`。共用一份
-    // 的話，`serve.ts` 裡第一條關掉的 thread 會把其他 thread 的遙測一起關掉。
-    const { url } = await mockCollector();
-    const entry = createTelemetryOtelPlugin({ mode: 'feedback-only', exporter: { url } });
-    const a = await loadPlugins([entry]);
-    const b = await loadPlugins([entry]);
-    const first = a.registry.services.use(SESSION_TELEMETRY_SERVICE);
-    const second = b.registry.services.use(SESSION_TELEMETRY_SERVICE);
-
+    const config = telemetryOtelConfigSchema.parse({ mode: 'feedback-only', exporter: { url } });
+    const mount = () =>
+      apply({ log: { info: () => undefined } }, config, new AbortController().signal) as {
+        sessionTelemetry: OpenTelemetrySessionService;
+      };
+    const first = mount().sessionTelemetry;
+    const second = mount().sessionTelemetry;
+    expect(first.sharing).toBe('feedback-only');
     expect(first).not.toBe(second);
     await first.shutdown();
     await second.shutdown();
+  });
+
+  it('一份服務給每條 thread：一條收掉（shutdown）之後，別條的 emit 照樣送得到', async () => {
+    const { url, captures } = await mockCollector();
+    const service = new OpenTelemetrySessionService({ mode: 'feedback-only', exporter: { url } });
+    const record = (body: string) => ({
+      channel: 'ledger' as const,
+      time: Date.now(),
+      severity: 'info' as const,
+      attributes: {},
+      body,
+    });
+    service.emit(record('甲'));
+    await service.shutdown();
+    service.emit(record('乙'));
+    await service.shutdown();
+    expect(
+      allRecords(captures).map((item) => Object.values(item.record.body as object)[0]),
+    ).toEqual(['甲', '乙']);
   });
 });

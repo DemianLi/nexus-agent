@@ -2,14 +2,13 @@
  * `@nexus/harness`——組裝點。
  *
  * agent 工廠與訊息標準化入口。**正式路徑上組出來的 agent 只從 `createNexusAgent` 出來**；
- * 其餘直接呼叫 `createDeepAgent` 的地方全部是測試與 spike，而且都是刻意繞過我們這一層去
+ * 其餘直接呼叫 `createDeepAgent` 的地方全部是測試，而且都是刻意繞過我們這一層去
  * 驗基座自己的形狀或當對照組（`assembly-parity.test.ts`、`baseline.test.ts`、`permissions.test.ts`、`stream-parity.test.ts`、
- * `contained-backend.test.ts`、`sandbox-backend-conflict.test.ts`、`wire*.test.ts`、
- * `spike/spike-agent.ts`）。
+ * `contained-backend.test.ts`、`sandbox-backend-conflict.test.ts`、`wire*.test.ts`）。
  *
  * 另外它也是 web 那條線的 server 端：`ThreadPump` 把 N 個 run 接成一條長期下行，
  * `createWireHandler` 是不綁 port 的 `(Request) => Response`，`startWireServer` 才碰
- * socket。協定本身在 `@nexus/wire`，見開發計劃第 7 節決策 6。
+ * socket。協定本身在 `@nexus/wire`。
  */
 
 export type { CreateNexusAgentOptions } from './agent-factory.js';

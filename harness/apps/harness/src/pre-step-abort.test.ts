@@ -1,5 +1,5 @@
 /**
- * **`agent/pre-step` 期間按了停止：那一步不叫模型，兩個 loop 一樣**（[#2618](https://github.com/DemianLi/nexus-agent/issues/2618)）。
+ * **`agent/pre-step` 期間按了停止：那一步不叫模型，兩個 loop 一樣**。
  *
  * 停止的時機由一位 `agent/pre-step` 監聽者卡住：第一次被叫時送停止，等這一步的 signal 中止才往下交。組裝是真的
  * `createNexusAgent` 接 pump，同 `turn-cancel.test.ts`。
@@ -18,7 +18,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Loop = 'langgraph' | 'native';
 
@@ -34,7 +33,6 @@ afterEach(async () => {
 /**
  * 組一份：上了膛的監聽者在下一次 pre-step 送停止、等 signal 中止，再回 `decide()` 的結果。
  *
- * @param loop - 哪一個 loop。
  * @param decide - 等到中止之後回什麼；`continue` 往下交，`reject` 擋下。
  */
 async function assemble(loop: Loop, decide: 'continue' | 'reject') {
@@ -63,7 +61,7 @@ async function assemble(loop: Loop, decide: 'continue' | 'reject') {
     agentLoop: loop,
     plugins: [stopper],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, `pre-step-abort-${loop}`);
+  const pump = new ThreadPump(built.agent, `pre-step-abort-${loop}`);
   control.pump = pump;
   const detach = built.attachSession(pump.sessions);
   cleanups.push(async () => {

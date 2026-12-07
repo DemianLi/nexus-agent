@@ -14,7 +14,6 @@ import { WireProtocolError } from './protocol-error.js';
 import { WireRejectedError } from './rejected-error.js';
 import { UplinkTransportError } from './uplink-error.js';
 import type {
-  AttachmentReadResponse,
   AttachmentReadResult,
   PromptAttachment,
   UploadReceipt,
@@ -56,16 +55,11 @@ import type {
 } from './thread-management.js';
 import type { SubagentListCommand, SubagentListResult, SubagentMention } from './subagent-list.js';
 import type { TrajectoryTurnDetail, TrajectoryTurnQuery } from './trajectory.js';
-import type {
-  FileReferenceCandidate,
-  FileReferenceListResponse,
-  FileReferenceListResult,
-} from './file-references.js';
+import type { FileReferenceCandidate, FileReferenceListResult } from './file-references.js';
 import { fileReferencesPath } from './file-references.js';
 import { sessionReferencesPath } from './session-references.js';
 import type {
   SessionReferenceCandidate,
-  SessionReferenceListResponse,
   SessionReferenceListResult,
 } from './session-references.js';
 import type { GoalPauseCommand, GoalPauseResult } from './goal.js';
@@ -103,10 +97,8 @@ import type {
   SlashRunResult,
   ThreadFeedFrame,
   ThreadHistoryQuery,
-  ThreadHistoryResponse,
   TrajectoryTurnResponse,
   ThreadHistoryResult,
-  ThreadListResponse,
   ThreadListResult,
   ThreadSearchItem,
   ThreadSearchResponse,
@@ -257,7 +249,7 @@ export type AttachmentReadOutcome =
 
 /**
  * `GET /threads` 的結果。`rejected` 是這台 server 列不了（例如組裝時沒接落盤），**不是空清單**，
- * 理由見 {@link ThreadListResponse}。
+ * 理由見 `protocol.ts` 的 `ThreadListResponse`。
  */
 export type ThreadListOutcome =
   | { readonly kind: 'ok'; readonly result: ThreadListResult }
@@ -495,7 +487,6 @@ export interface WireClient {
    * 跟 {@link listThreads} 一樣冷讀、不綁 thread。**這個部署沒開內容搜尋時是 `rejected`，不是空的**：畫面要退回只比標題。
    *
    * @param query - 原樣送出；去頭尾空白與檢查長度在 server 那側。
-   * @param signal - 中止這一次搜尋。
    */
   searchThreads(query: string, signal?: AbortSignal): Promise<ThreadSearchOutcome>;
   /**
@@ -530,8 +521,6 @@ export interface WireClient {
    * 軌跡某一個邏輯輪的細節（[#1083](https://github.com/DemianLi/nexus-agent/issues/1083)）。契約見 `trajectoryTurnPath`。
    * 失敗是 `rejected`，**帶錯誤碼與可直接顯示的中文原因**（`turn_not_found`／`subagent_not_found`／`invalid_argument`／`not_supported`）。
    * 允許並行請求；**排在 {@link openEvents} 兌現之後**，同 {@link threadHistory}（這條 thread 會為它建起來）。
-   *
-   * @param signal - 中止這一次。
    */
   trajectoryTurn(
     threadId: string,
@@ -564,7 +553,6 @@ export interface WireClient {
    * 讀一張這條 thread 引用過的圖（[#733](https://github.com/DemianLi/nexus-agent/issues/733)）。契約見 `attachmentPath`。
    *
    * @param attachmentId - 參照上的 `attachmentId`（`sha256:<hex>`）。
-   * @param signal - 中止這一次。
    */
   readAttachment(
     threadId: string,
@@ -887,6 +875,19 @@ function readRunResult(result: unknown): SlashRunResult {
   throw new Error(`slash.run 回了不認得的 kind "${String(kind)}"`);
 }
 
+function readAttachmentResult(result: unknown): AttachmentReadResult {
+  const { attachment, data } = result as Partial<AttachmentReadResult>;
+  if (
+    typeof data !== 'string' ||
+    attachment === undefined ||
+    attachment.type !== 'image' ||
+    typeof attachment.attachmentId !== 'string'
+  ) {
+    throw new Error('GET /threads/:id/attachments/:attachmentId 回了不認得的內容');
+  }
+  return { attachment, data };
+}
+
 /**
  * 把 server 回的協定錯誤**原樣**交給呼叫端：碼（`error`）與可直接顯示的中文原因（`message`）。
  *
@@ -1006,6 +1007,27 @@ export function createWireClient(options: WireClientOptions): WireClient {
     });
   }
 
+  async function getJson<T>(
+    path: string,
+    label: string,
+    read: (result: unknown) => T,
+    signal?: AbortSignal,
+  ) {
+    const response = await doFetch(`${base}${path}`, {
+      method: 'GET',
+      headers: { 'content-type': 'application/json' },
+      ...(signal === undefined ? {} : { signal }),
+    });
+    if (!response.ok) {
+      throw new Error(`${label}被載體層擋下：${response.status} ${await response.text()}`);
+    }
+    const body = (await response.json()) as
+      { readonly type: 'success'; readonly result: unknown } | WireErrorResponse;
+    return body.type === 'error'
+      ? rejectedOf(body)
+      : { kind: 'ok' as const, result: read(body.result) };
+  }
+
   /** 一頁歷史（root 的或背景子代理的）：同一條 GET、同一套查詢與驗證。 */
   async function fetchHistory(
     path: string,
@@ -1017,18 +1039,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
     }
     const encoded = params.toString();
     const search = encoded === '' ? '' : `?${encoded}`;
-    const response = await doFetch(`${base}${path}${search}`, {
-      method: 'GET',
-      // 同 `listThreads`，見 `THREADS_PATH`。
-      headers: { 'content-type': 'application/json' },
-    });
-    if (!response.ok) {
-      throw new Error(`歷史被載體層擋下：${response.status} ${await response.text()}`);
-    }
-    const body = (await response.json()) as ThreadHistoryResponse;
-    return body.type === 'error'
-      ? rejectedOf(body)
-      : { kind: 'ok', result: readHistory(body.result) };
+    return getJson(`${path}${search}`, '歷史', readHistory);
   }
 
   async function sendCommand(
@@ -1299,18 +1310,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
     },
 
     async deletedThreads() {
-      const response = await doFetch(`${base}${DELETED_THREADS_PATH}`, {
-        method: 'GET',
-        // 同 `listThreads`：沒有這個 header 就是不發 preflight 的 simple request，見 `THREADS_PATH`。
-        headers: { 'content-type': 'application/json' },
-      });
-      if (!response.ok) {
-        throw new Error(`已刪除清單被載體層擋下：${response.status} ${await response.text()}`);
-      }
-      const body = (await response.json()) as ThreadListResponse;
-      return body.type === 'error'
-        ? rejectedOf(body)
-        : { kind: 'ok', result: readDeletedThreads(body.result) };
+      return getJson(DELETED_THREADS_PATH, '已刪除清單', readDeletedThreads);
     },
 
     async threadRename(threadId, title) {
@@ -1447,18 +1447,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
     },
 
     async listThreads(query) {
-      const response = await doFetch(`${base}${THREADS_PATH}${threadListSearch(query)}`, {
-        method: 'GET',
-        // 同上行那一條：沒有它就是一個不發 preflight 的跨來源 simple request，見 `THREADS_PATH`。
-        headers: { 'content-type': 'application/json' },
-      });
-      if (!response.ok) {
-        throw new Error(`列表被載體層擋下：${response.status} ${await response.text()}`);
-      }
-      const body = (await response.json()) as ThreadListResponse;
-      return body.type === 'error'
-        ? rejectedOf(body)
-        : { kind: 'ok', result: readThreadList(body.result) };
+      return getJson(`${THREADS_PATH}${threadListSearch(query)}`, '列表', readThreadList);
     },
 
     async searchThreads(query, signal) {
@@ -1506,60 +1495,19 @@ export function createWireClient(options: WireClientOptions): WireClient {
 
     async fileReferences(threadId, query, signal) {
       const search = new URLSearchParams({ query }).toString();
-      const response = await doFetch(`${base}${fileReferencesPath(threadId)}?${search}`, {
-        method: 'GET',
-        // 同 `listThreads`，見 `THREADS_PATH`。
-        headers: { 'content-type': 'application/json' },
-        signal,
-      });
-      if (!response.ok) {
-        throw new Error(`列檔被載體層擋下：${response.status} ${await response.text()}`);
-      }
-      const body = (await response.json()) as FileReferenceListResponse;
-      return body.type === 'error'
-        ? rejectedOf(body)
-        : { kind: 'ok', result: readFileReferences(body.result) };
+      const path = `${fileReferencesPath(threadId)}?${search}`;
+      return getJson(path, '列檔', readFileReferences, signal);
     },
 
     async sessionReferences(threadId, query, signal) {
       const search = new URLSearchParams({ query }).toString();
-      const response = await doFetch(`${base}${sessionReferencesPath(threadId)}?${search}`, {
-        method: 'GET',
-        // 同 `listThreads`，見 `THREADS_PATH`。
-        headers: { 'content-type': 'application/json' },
-        signal,
-      });
-      if (!response.ok) {
-        throw new Error(`列會話被載體層擋下：${response.status} ${await response.text()}`);
-      }
-      const body = (await response.json()) as SessionReferenceListResponse;
-      return body.type === 'error'
-        ? rejectedOf(body)
-        : { kind: 'ok', result: readSessionReferences(body.result) };
+      const path = `${sessionReferencesPath(threadId)}?${search}`;
+      return getJson(path, '列會話', readSessionReferences, signal);
     },
 
     async readAttachment(threadId, attachmentId, signal) {
-      const response = await doFetch(`${base}${attachmentPath(threadId, attachmentId)}`, {
-        method: 'GET',
-        // 同 `listThreads`，見 `THREADS_PATH`。
-        headers: { 'content-type': 'application/json' },
-        ...(signal === undefined ? {} : { signal }),
-      });
-      if (!response.ok) {
-        throw new Error(`讀圖被載體層擋下：${response.status} ${await response.text()}`);
-      }
-      const body = (await response.json()) as AttachmentReadResponse;
-      if (body.type === 'error') return rejectedOf(body);
-      const { attachment, data } = body.result as Partial<AttachmentReadResult>;
-      if (
-        typeof data !== 'string' ||
-        attachment === undefined ||
-        attachment.type !== 'image' ||
-        typeof attachment.attachmentId !== 'string'
-      ) {
-        throw new Error('GET /threads/:id/attachments/:attachmentId 回了不認得的內容');
-      }
-      return { kind: 'ok', result: { attachment, data } };
+      const path = attachmentPath(threadId, attachmentId);
+      return getJson(path, '讀圖', readAttachmentResult, signal);
     },
   };
 }

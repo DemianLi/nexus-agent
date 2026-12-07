@@ -1,7 +1,7 @@
 /**
  * 從 YAML 組裝 plugin 清單。
  *
- * ## 那條等價斷言已經退休了，而接手的是什麼要講清楚
+ * ## 這裡量的是機制，不是清單內容
  *
  * 搬家的那幾刀裡，這個檔案釘的是「`cordis.yml` 組出來的 == `DEFAULT_PLUGINS` 組出來的」，
  * 十五條通道逐條比。**那是一條遷移絆索，它的工作在接線落地那天就做完了。**
@@ -9,13 +9,6 @@
  * 繼續留著它的代價是 `DEFAULT_PLUGINS` 得跟著留著，而它已經不在任何產品路徑上——那就變成
  * 第二份要維護的清單，而它守的是「副本相等」不是「設定是對的」。
  * [#490](https://github.com/DemianLi/nexus-agent/issues/490) 拒絕過這個形狀。
- *
- * **接手的不是另一條等價測試，是出貨檔自己變成了交付物**：`harness/apps/harness/cordis.yml` 現在
- * 由 **17 個測試檔**經 `shippedPlugins()` 真的載進去組裝（`invariant-paths`、
- * `approval-gate-order`、`agent-instructions`、`session-telemetry-paths`、`sandbox-*`、
- * `goal-driver-cli`……），加上 `invariant-companions.test.ts` 與 `package-invariants.test.ts`
- * 的配套入口對帳（[#489](https://github.com/DemianLi/nexus-agent/issues/489)）。少掉一列、
- * 改錯一個 id 或一個 config 值，紅的是那些測試——它們量的是行為，不是清單長得像不像。
  *
  * 這個檔案留下的是**機制**：解析、疊加、權限、模組解析，以及出貨那一份真的組得起來。
  *
@@ -26,17 +19,14 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   realpathSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_REPEAT_REMINDER,
@@ -65,6 +55,8 @@ import {
 } from './plugin-config.js';
 import { DEFAULT_PERSISTENCE_WINDOW_MS } from '@nexus/core';
 
+import { accountPolicyConfigSchema } from './settings/account-policy.js';
+import { accountSessionConfigSchema } from './settings/account-session.js';
 import { DEFAULT_BROWSER_SESSION_MAX_AGE_DAYS } from './settings/browser-session.js';
 import {
   DEFAULT_DELIVERABLE_MAX_FILE_BYTES,
@@ -75,6 +67,7 @@ import { DEFAULT_RECURSION_LIMIT } from './settings/recursion-limit.js';
 import { DEFAULT_GOAL_ROUND_CAP, goalRoundCapConfigSchema } from './settings/goal-round-cap.js';
 import { DEFAULT_TURN_TIMEOUT_MS, turnTimeoutConfigSchema } from './settings/turn-timeout.js';
 import { DEFAULT_DOWNLINK_MAX_BYTES } from './bounded-event-queue.js';
+import { DEFAULT_MUX_COMPRESSION } from './wire-mux.js';
 import { DEFAULT_SSE_HEARTBEAT_INTERVAL_MS } from './wire-server.js';
 import { PROJECTION_FLUSH_MS } from './projection-coalescer.js';
 import { downlinkConfigSchema } from './settings/downlink.js';
@@ -98,19 +91,13 @@ import {
   DEFAULT_THREAD_TITLE_MAX_TITLE_BYTES,
   DEFAULT_THREAD_TITLE_MAX_WORDS,
 } from './settings/thread-title.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 /** 一個只有自己動得了的臨時目錄。**不碰真的 `~/.nexus-agent`。** */
 function privateDirectory(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-plugin-config-'));
-  temporary.push(root);
-  chmodSync(root, 0o700);
-  return root;
+  return temps.tempDir('nexus-plugin-config-', { mode: 0o700 });
 }
 
 function writePrivate(root: string, name: string, content: string): string {
@@ -125,15 +112,12 @@ describe('出貨的 cordis.yml', () => {
     const { plugins: fromYaml, dropped, ignoredConfig } = await loadPluginConfig();
     expect(dropped).toEqual([]);
     expect(ignoredConfig).toEqual([]);
-    // 60 = 17 個功能 ＋ 8 個 core 的條目（5 顆 middleware 設定、關不掉的核准閘門、`session-persistence`、`session-checkpoint-policy`）
-    // ＋ 27 個 harness 自己的設定條目（`#settings/…`，含 `agent-default-model` 旁那列出貨的腳本提供者 `cli-script`）＋ 8 個配套入口。**數目寫在這裡是為了擋
-    // 「靜靜少一列」**：底下那些測試各自只看得到自己關心的那幾列，少掉一個配套入口
-    // 不會有人紅。確切該有哪些配套入口由 `invariant-companions.test.ts` 對帳（#489）。
+    // **數目寫在這裡是為了擋「靜靜少一列」**：底下那些測試各自只看得到自己關心的那幾列。
     //
     // **這一條同時是 `#settings/…` 這個載體唯一的整條路驗收**（#529）：它走的是真的
-    // `loadPluginConfig`，所以那八列要真的經由 `harness/apps/harness/package.json` 的 `imports`
-    // 解析、import、而且長得像一顆 plugin，才數得到 60。拿掉那個 `imports` 區塊，這裡當場紅。
-    expect(fromYaml).toHaveLength(61);
+    // `loadPluginConfig`，所以 `#settings/…` 那幾列要真的經由 `harness/apps/harness/package.json` 的 `imports`
+    // 解析、import、而且長得像一顆 plugin，才數得到這個數目。拿掉那個 `imports` 區塊，這裡當場紅。
+    expect(fromYaml).toHaveLength(56);
     for (const entry of fromYaml) expect(typeof entry.plugin.apply).toBe('function');
   });
 
@@ -141,9 +125,6 @@ describe('出貨的 cordis.yml', () => {
     const ids = composeEntries().map((entry) => entry.id);
     expect(ids).not.toContain(undefined);
     expect(ids).toContain('echo');
-    expect(ids).toContain('core-invariant');
-    // 八個配套入口一個不漏，對帳的另一半在 `invariant-companions.test.ts`。
-    expect(ids.filter((id) => id?.endsWith('-invariant'))).toHaveLength(8);
   });
 
   /**
@@ -187,8 +168,7 @@ describe('出貨的 cordis.yml', () => {
     // 這一行只管出貨檔跟它沒有漂開。
     expect(byId.get('summarization')).toEqual({ ...DEFAULT_SUMMARIZATION });
 
-    // **其餘每一列都不帶 config**，這半句同樣承重：八個配套入口一個 `Config` schema 都
-    // 沒有，給它們設定沒有作用——原樣交下去、不驗，啟動時印警告（#751）。
+    // **其餘每一列都不帶 config**，這半句同樣承重：沒有 `Config` schema 的列給了設定沒有作用——原樣交下去、不驗，啟動時印警告（#751）。
     //
     // **`observation-policy` 不在這張名單上，而那是承重的不對稱**（#456）：那一顆沒有設定、
     // 也沒有 Config schema，替它加一行 `config:` 沒有作用、啟動時印警告。它進到這棵樹裡的唯一
@@ -221,6 +201,8 @@ describe('出貨的 cordis.yml', () => {
     expect(byId.get('browser-session')).toEqual({
       maxAgeDays: DEFAULT_BROWSER_SESSION_MAX_AGE_DAYS,
     });
+    expect(byId.get('account-policy')).toEqual(accountPolicyConfigSchema.parse({}));
+    expect(byId.get('account-session')).toEqual(accountSessionConfigSchema.parse({}));
     expect(byId.get('deliverable-files')).toEqual({
       maxBytes: DEFAULT_DELIVERABLE_MAX_PAGE_BYTES,
       maxFileBytes: DEFAULT_DELIVERABLE_MAX_FILE_BYTES,
@@ -235,10 +217,12 @@ describe('出貨的 cordis.yml', () => {
     expect(byId.get('downlink')).toEqual({
       heartbeatIntervalMs: DEFAULT_SSE_HEARTBEAT_INTERVAL_MS,
       maxQueuedBytes: DEFAULT_DOWNLINK_MAX_BYTES,
+      webSocketCompression: DEFAULT_MUX_COMPRESSION,
     });
     expect(downlinkConfigSchema.parse({})).toEqual({
       heartbeatIntervalMs: 2000,
       maxQueuedBytes: 2 * 1024 * 1024,
+      webSocketCompression: false,
     });
     // **thread 數上限與閒置逐出**（#1619，出廠打開）。出貨那一行的值必須就是 schema 的預設，同上面幾列：兩邊各寫一份數字，
     // 改了一邊忘了另一邊，`--dump-config` 印的跟沒寫 `config:` 的部署實際拿到的就會不一樣。預設是 500 條（理由 2）與 2 小時。
@@ -375,7 +359,7 @@ describe('出貨的 cordis.yml', () => {
     // `plan-mode.test.ts` 的 `SHIPPED_GUIDANCE` 是從 yml 讀的，量不到字有沒有變；字面值只能釘在這裡。
     expect(byId.get('plan-mode')).toEqual({
       guidance:
-        '你現在在計劃模式。先探索與設計，不要動手改東西；計劃完成後用 exit_plan_mode 把完整的計劃交出去等人批准。',
+        'You are in plan mode. Explore and design; change nothing. When the plan is complete, submit it with exit_plan_mode and wait for approval.',
     });
 
     const withConfig = [...byId].filter(([, config]) => config !== undefined).map(([id]) => id);
@@ -398,6 +382,8 @@ describe('出貨的 cordis.yml', () => {
       'ops-endpoints',
       'embed-login',
       'browser-session',
+      'account-policy',
+      'account-session',
       'deliverable-files',
       'tool-text',
       'projection-flush',
@@ -532,6 +518,31 @@ describe('疊加', () => {
     expect(out).toEqual(base);
     expect(said).toEqual([`patch：${REMOVED_ENTRY_IDS.get('plan-mode-model-call')!}這一條跳過。`]);
     expect(said[0]).toContain('docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md');
+  });
+
+  it.each([
+    'core-invariant',
+    'commands-invariant',
+    'goal-invariant',
+    'plan-mode-invariant',
+    'present-invariant',
+    'workspace-changes-invariant',
+    'sandbox-policy-invariant',
+    'todo-invariant',
+  ])('指到拿掉的配套入口 %s：警告指到它的升級指南', (id) => {
+    const said: string[] = [];
+    const out = applyEntryPatches(base, [{ id, disabled: true }], (m) => said.push(m));
+    expect(out).toEqual(base);
+    expect(said).toEqual([expect.stringContaining(`\`${id}\` 這一列已移除`)]);
+    expect(said[0]).toContain('docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md');
+  });
+
+  it('指到拿掉的 quickjs 列：警告指到它的升級指南', () => {
+    const said: string[] = [];
+    const out = applyEntryPatches(base, [{ id: 'quickjs', disabled: true }], (m) => said.push(m));
+    expect(out).toEqual(base);
+    expect(said).toEqual([expect.stringContaining('`quickjs` 這一列已移除')]);
+    expect(said[0]).toContain('docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md');
   });
 
   it('name 是斷言不是選擇器：對不上就跳過，原列一個字都不動', () => {
@@ -689,6 +700,26 @@ describe('insert 進來的模組宣告的 @nexus 範圍不滿足：import 之前
     const patch = writePrivate(root, 'p.yml', `- insert:\n    - id: team\n      name: '${name}'\n`);
     return loadPluginConfig({ shipped, overlays: [patch], warn: () => {} });
   }
+
+  it('有 manifest 卻沒有具名匯出 apply 的模組：那一列掉了，訊息說缺 apply', async () => {
+    const root = privateDirectory();
+    const echo = import.meta.resolve('@nexus/plugin-echo');
+    writePrivate(root, 'team.mjs', `export { manifest } from ${JSON.stringify(echo)};\n`);
+    const { plugins, dropped } = await loadWith(root, './team.mjs');
+    expect(plugins).toEqual([]);
+    expect(dropped[0]?.message).toContain('卻沒有具名匯出 apply');
+  });
+
+  it('掛了已拿掉的 @nexus/plugin-quickjs：那一列掉了，訊息指到它的升級指南', async () => {
+    const root = privateDirectory();
+    const { plugins, dropped } = await loadWith(root, '@nexus/plugin-quickjs');
+    expect(plugins).toEqual([]);
+    expect(dropped).toHaveLength(1);
+    expect(dropped[0]).toMatchObject({ id: 'team', stage: 'module' });
+    expect(dropped[0]?.message).toContain(
+      'docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md',
+    );
+  });
 
   it('不滿足：那一列掉了、其餘照樣載，訊息指名 套件@版本、範圍與執行中的版本，模組主體一行都沒跑', async () => {
     const root = privateDirectory();
@@ -902,13 +933,13 @@ describe('讀清單時一列自己的失敗只讓那一列掉（#751）', () => 
 
   it('沒有設定格式卻寫了 config：不算掉，照樣掛、原樣帶著，記一筆', async () => {
     const { plugins, dropped, ignoredConfig } = await loadRows(
-      "- id: observation-policy\n  name: '@nexus/core/observation-policy'\n  config:\n    anything: 1\n",
+      "- id: session-checkpoint-policy\n  name: '@nexus/core/session-checkpoint-policy'\n  config:\n    anything: 1\n",
     );
     expect(dropped).toEqual([]);
     expect(plugins[0]?.disabled).not.toBe(true);
     expect(plugins[0]?.config).toEqual({ anything: 1 });
     expect(ignoredConfig).toEqual([
-      { id: 'observation-policy', module: '@nexus/core/observation-policy' },
+      { id: 'session-checkpoint-policy', module: '@nexus/core/session-checkpoint-policy' },
     ]);
   });
 
@@ -940,7 +971,7 @@ describe('模組解析', () => {
   });
 
   it('沒寫 config 就不帶——不替沒有 Config 的 plugin 編一份設定出來', async () => {
-    const entry = await resolveEntryModule({ name: '@nexus/core/invariant' });
+    const entry = await resolveEntryModule({ name: '@nexus/core/session-checkpoint-policy' });
     expect('config' in entry).toBe(false);
   });
 
@@ -1122,6 +1153,8 @@ describe('保護名單', () => {
       '@nexus/core/approval-gate',
       '#settings/thread-title',
       '#settings/browser-session',
+      '#settings/account-policy',
+      '#settings/account-session',
       '#settings/deliverable-files',
       '#settings/tool-text',
       '#settings/projection-flush',
@@ -1273,14 +1306,35 @@ describe('insert 的模組路徑錨在 patch 檔旁邊', () => {
     return path;
   }
 
-  it('相對 patch 檔的 ./ 指得到它旁邊那個模組', async () => {
+  type Row = { id: string; probe?: string; patchDir?: string; name: (root: string) => string };
+
+  it.each<[string, Row]>([
+    [
+      '相對 patch 檔的 ./ 指得到它旁邊那個模組',
+      { id: 'probe', probe: 'probe.ts', name: () => './probe.ts' },
+    ],
+    [
+      '../ 也指得到，錨點是 patch 檔不是 cwd 也不是 loader',
+      { id: 'up', probe: 'up.ts', patchDir: 'nested', name: () => '../up.ts' },
+    ],
+    [
+      '絕對路徑也轉成 file URL',
+      { id: 'abs', probe: 'abs.ts', name: (root) => join(root, 'abs.ts') },
+    ],
+    [
+      '裸的套件名原樣留給 Node 解析——轉成 URL 會變成一個不存在的路徑',
+      { id: 'echo', name: () => '@nexus/plugin-echo' },
+    ],
+  ])('%s', async (_title, { id, probe, patchDir, name }) => {
     const root = privateDirectory();
+    const dir = patchDir === undefined ? root : join(root, patchDir);
+    if (patchDir !== undefined) mkdirSync(dir);
     const shipped = writePrivate(root, 'cordis.yml', '[]\n');
-    probeModule(root, 'probe.ts', 'probe');
+    if (probe !== undefined) probeModule(root, probe, id);
     const patch = writePrivate(
-      root,
+      dir,
       'p.yml',
-      "- insert:\n    - id: probe\n      name: './probe.ts'\n",
+      `- insert:\n    - id: ${id}\n      name: '${name(root)}'\n`,
     );
 
     const { plugins: loaded } = await loadPluginConfig({
@@ -1289,62 +1343,7 @@ describe('insert 的模組路徑錨在 patch 檔旁邊', () => {
       warn: () => {},
     });
     expect(loaded).toHaveLength(1);
-    expect(loaded[0]?.plugin.name).toBe('probe');
-  });
-
-  it('../ 也指得到，錨點是 patch 檔不是 cwd 也不是 loader', async () => {
-    const root = privateDirectory();
-    const nested = join(root, 'nested');
-    mkdirSync(nested);
-    const shipped = writePrivate(root, 'cordis.yml', '[]\n');
-    probeModule(root, 'up.ts', 'up');
-    const patch = writePrivate(
-      nested,
-      'p.yml',
-      "- insert:\n    - id: up\n      name: '../up.ts'\n",
-    );
-
-    const { plugins: loaded } = await loadPluginConfig({
-      shipped,
-      overlays: [patch],
-      warn: () => {},
-    });
-    expect(loaded[0]?.plugin.name).toBe('up');
-  });
-
-  it('絕對路徑也轉成 file URL', async () => {
-    const root = privateDirectory();
-    const shipped = writePrivate(root, 'cordis.yml', '[]\n');
-    const module = probeModule(root, 'abs.ts', 'abs');
-    const patch = writePrivate(
-      root,
-      'p.yml',
-      `- insert:\n    - id: abs\n      name: '${module}'\n`,
-    );
-
-    const { plugins: loaded } = await loadPluginConfig({
-      shipped,
-      overlays: [patch],
-      warn: () => {},
-    });
-    expect(loaded[0]?.plugin.name).toBe('abs');
-  });
-
-  it('裸的套件名原樣留給 Node 解析——轉成 URL 會變成一個不存在的路徑', async () => {
-    const root = privateDirectory();
-    const shipped = writePrivate(root, 'cordis.yml', '[]\n');
-    const patch = writePrivate(
-      root,
-      'p.yml',
-      "- insert:\n    - id: echo\n      name: '@nexus/plugin-echo'\n",
-    );
-
-    const { plugins: loaded } = await loadPluginConfig({
-      shipped,
-      overlays: [patch],
-      warn: () => {},
-    });
-    expect(loaded[0]?.plugin.name).toBe('echo');
+    expect(loaded[0]?.plugin.name).toBe(id);
   });
 
   it('對既有條目的 name 斷言不動——轉了它就永遠比不中', () => {

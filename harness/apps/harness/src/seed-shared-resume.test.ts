@@ -1,36 +1,30 @@
 /**
- * **續接交出的事件接成 seed 時不拷**（[#2117](https://github.com/DemianLi/nexus-agent/issues/2117)）：store 解出來就凍一次、
+ * **續接交出的事件接成 seed 時不拷**：store 解出來就凍一次、
  * 標成可共用（`shareStoredEvents`），`SessionLog` 驗信封、資料規則與 `seq`，不拷不凍。大日誌逐顆深拷、凍是打開 thread 時的
- * 長同步段（#2117 量測：s230 上 4.6 秒）。
+ * 長同步段（量測：s230 上 4.6 秒）。
  *
- * 釘的是物件身分：日誌裡的事件就是 store 交出的那一個。三條讀法（新讀、冷讀快取命中、舊兩檔遷移）加上補收尾各一條。
+ * 釘的是物件身分：日誌裡的事件就是 store 交出的那一個。三條讀法（新讀、冷讀快取命中、舊版本世代檔遷移）加上補收尾各一條。
  */
 
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { resumeClosingInterruptedTurn, SESSION_LOG_FORMAT_VERSION, SessionLog } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 
-import {
-  legacyTwoFilePathsIn,
-  openJsonlSessionStore,
-  sessionPathsIn,
-} from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { useCleanup } from './fixtures.js';
+import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeGenerationFile } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const ID = 'shared-seed';
 let dir: string;
 
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-shared-seed-'));
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+const { defer } = useCleanup();
+beforeEach(() => {
+  dir = tempDir('nexus-shared-seed-');
 });
 
 const HEADER = { version: SESSION_LOG_FORMAT_VERSION, id: ID, createdAt: 1, cwd: '/tmp' };
@@ -64,11 +58,8 @@ describe('續接交出的事件當 seed', () => {
   it('新讀', async () => {
     await plant(CLOSED_TURN);
     const resumed = await store().resume(ID);
-    try {
-      expectAdoptedAsIs(resumed.events);
-    } finally {
-      await resumed.stored.close();
-    }
+    defer(() => resumed.stored.close());
+    expectAdoptedAsIs(resumed.events);
   });
 
   it('冷讀快取命中', async () => {
@@ -76,37 +67,25 @@ describe('續接交出的事件當 seed', () => {
     const sessions = store();
     const read = await (await sessions.open(ID, 'read')).read();
     const resumed = await sessions.resume(ID);
-    try {
-      expect(resumed.events).toBe(read);
-      expectAdoptedAsIs(resumed.events);
-    } finally {
-      await resumed.stored.close();
-    }
+    defer(() => resumed.stored.close());
+    expect(resumed.events).toBe(read);
+    expectAdoptedAsIs(resumed.events);
   });
 
-  it('舊兩檔遷移', async () => {
-    const paths = legacyTwoFilePathsIn(dir, ID);
-    await writeFile(
-      paths.header,
-      JSON.stringify({ ...HEADER, version: LEGACY_TWO_FILE_FORMAT_VERSION }),
-    );
-    await writeFile(paths.log, CLOSED_TURN);
+  it('舊版本世代檔遷移', async () => {
+    await writeGenerationFile(dir, ID, LEGACY_TWO_FILE_FORMAT_VERSION, CLOSED_TURN, {
+      cwd: '/tmp',
+    });
     const resumed = await store().resume(ID);
-    try {
-      expectAdoptedAsIs(resumed.events);
-    } finally {
-      await resumed.stored.close();
-    }
+    defer(() => resumed.stored.close());
+    expectAdoptedAsIs(resumed.events);
   });
 
   it('補了收尾的', async () => {
     await plant(OPEN_TURN);
     const resumed = await resumeClosingInterruptedTurn(store(), ID);
-    try {
-      expect(resumed.events.at(-1)?.type).toBe('turn/end');
-      expectAdoptedAsIs(resumed.events);
-    } finally {
-      await resumed.stored.close();
-    }
+    defer(() => resumed.stored.close());
+    expect(resumed.events.at(-1)?.type).toBe('turn/end');
+    expectAdoptedAsIs(resumed.events);
   });
 });

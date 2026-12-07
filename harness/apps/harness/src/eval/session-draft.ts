@@ -1,12 +1,12 @@
 /**
  * 離線起草負向案例：從會話日誌撈出該補進題庫的那幾輪、排序、印成 `BenchmarkCase` 的殼。
- * [#280](https://github.com/DemianLi/nexus-agent/issues/280)。進入點是 `sessions-cli.ts` 的 `draft`。
+ * 進入點是 `sessions-cli.ts` 的 `draft`。
  *
  * ## 只做到半自動
  *
- * 地圖 #263 拍板：撈出、排序、起草，**不寫進題庫**——「該怎麼做才對」只有人知道。所以草稿能填的
+ * 撈出、排序、起草，**不寫進題庫**——「該怎麼做才對」只有人知道。所以草稿能填的
  * 只有 `id` 與 `prompt`，`expected` 是空殼；那一輪實際發生的工具呼叫印在註解裡當參考，人要看
- * 模型做錯了什麼才填得出對的，而它**不是答案**。只印終端、不寫檔，同 `scan`（#280 拍板）。
+ * 模型做錯了什麼才填得出對的，而它**不是答案**。只印終端、不寫檔，同 `scan`。
  *
  * 整份輸出除了草稿本身都是 `//` 註解，所以**整段貼進陣列就是合法的程式碼**——要挑哪幾塊由人決定，
  * 但貼錯不會讓 `dataset.ts` 壞掉。
@@ -20,22 +20,21 @@
  * 「一輪裡的最長串」就是那條鏈在這一輪裡走到的最長。測試拿 `scan` 的逐份最長串對過。
  *
  * 輪＝起頭那顆開邏輯輪的 `turn/start`（`isLogicalTurnStart`，不是 `resume`），`resume` 那一段併回去——同 `@nexus/core` 的
- * `currentMessageFeedback` 把回覆歸到輪的算法（格式 10 以前點踩直接綁這個輪，
- * [#267](https://github.com/DemianLi/nexus-agent/issues/267)）。
+ * `currentMessageFeedback` 把回覆歸到輪的算法（格式 10 以前點踩直接綁這個輪）。
  * `session/end-seed` 收掉當下那一輪：之後、下一顆起頭之前的事件沒有輪可歸，略過。
  *
- * 分叉繼承來的輪不起草（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580)）：那幾輪是來源 thread 的，起草來源那一份時
+ * 分叉繼承來的輪不起草：那幾輪是來源 thread 的，起草來源那一份時
  * 已經在了，子 thread 再出一次就是同一句話兩塊草稿。**例外是子 thread 自己對前綴裡的回覆評了分**（分叉之後照樣評得到，
  * 見 `@nexus/core` 的 `currentMessageFeedback`）：那筆評分只在這一份裡，跳過那一輪它就哪一份都不在。所以那一輪留下，
  * 但只認點踩；中止、失敗、打轉是來源那一輪發生的事，不算。輪照樣從頭數，第幾輪對得上日誌裡的位置。
  *
  * ## 排序
  *
- * 先比命中幾種，多的在前；同數時照 點踩 > 取消 > 失敗 > 打轉 逐位比（#280 拍板）。
+ * 先比命中幾種，多的在前；同數時照 點踩 > 取消 > 失敗 > 打轉 逐位比。
  *
  * ## 不起草的
  *
- * - **子代理那幾份**（`isSubagentSessionHeader`，#1579；分叉帶 `parentSession` 但不是子代理，照起草）：沒有 `turn/start`，也就沒有「使用者那句話」。
+ * - **子代理那幾份**（`isSubagentSessionHeader`；分叉帶 `parentSession` 但不是子代理，照起草）：沒有 `turn/start`，也就沒有「使用者那句話」。
  *   它的打轉照樣在 `scan` 裡看得到，root 那一輪也看得到它那顆 `task`。
  * - **`/feedback`**：沒綁輪，不參與排序，印在該會話第一份草稿的前面；會話裡一輪都沒入選的另列最後。
  *
@@ -45,13 +44,16 @@
  */
 
 import {
+  foldTurn,
   inheritedEventCount,
+  initialTurnFold,
   isLogicalTurnStart,
   isSubagentSessionHeader,
   repeatCallKey,
   repeatReminderTracks,
   resolveRepeatReminderSettings,
   SESSION_LOG_FORMAT_VERSION,
+  turnView,
 } from '@nexus/core';
 import type { RepeatReminderSettings, SessionEventMap } from '@nexus/core';
 import {
@@ -106,7 +108,7 @@ export interface DraftTurn {
   readonly seq: number;
   /** 這份日誌裡的第幾輪，從 1 起算，給人看的；分叉來的連繼承來的輪一起數，同日誌裡的位置。 */
   readonly ordinal: number;
-  /** `goal` 是續行輪次、`agent-message` 是父代理傳來的（#839）、`subagent-settled` 是背景子代理結算的通知（#840）：`text` 都不是人說的話。 */
+  /** `goal` 是續行輪次、`agent-message` 是父代理傳來的、`subagent-settled` 是背景子代理結算的通知：`text` 都不是人說的話。 */
   readonly kind: 'message' | 'goal' | 'agent-message' | 'subagent-settled';
   readonly text: string;
   readonly toolCalls: readonly DraftToolCall[];
@@ -165,33 +167,36 @@ export function draftSessionLog(
   const tracks = repeatReminderTracks(settings);
 
   const turns: OpenTurn[] = [];
-  let current: OpenTurn | undefined;
+  const turnAt = new Map<number, OpenTurn>();
+  let fold = initialTurnFold();
   // callId → 它落在哪一輪。結果可能在 resume 之後才到，要回到呼叫那一輪。
   const callTurn = new Map<string, OpenTurn>();
   const ratings = ratingsByTurn(log.events);
   const feedbackRecords: FeedbackRecord[] = [];
-  // 分叉繼承來的前綴（#1579）：評語同評分（`ratingsByTurn`），是來源 thread 的，不收。
+  // 分叉繼承來的前綴：評語同評分（`ratingsByTurn`），是來源 thread 的，不收。
   const inherited = inheritedEventCount(log.events);
 
-  for (const event of log.events) {
+  for (const [index, event] of log.events.entries()) {
+    fold = foldTurn(fold, event);
+    if (isLogicalTurnStart(event)) {
+      const opened: OpenTurn = {
+        seq: event.seq,
+        kind: event.data.kind,
+        text: event.data.text,
+        calls: new Map(),
+        aborted: false,
+        failures: [],
+        chain: undefined,
+        longest: null,
+      };
+      turnAt.set(index, opened);
+      turns.push(opened);
+    }
+    // **輪收了之後、下一顆起頭之前的事件仍算在這一輪**（`logicalStart` 收了還在）：寫方只在輪裡寫呼叫，收尾之後來的只有
+    // 晚到的 `turn/failed` 與落定的結果，它們要回到自己那一輪。
+    // `session/end-seed` 之後 `logicalStart` 落在這一段之外，沒有輪可歸。
+    const current = turnAt.get(turnView(fold).logicalStart);
     switch (event.type) {
-      case 'turn/start':
-        if (!isLogicalTurnStart(event)) break;
-        current = {
-          seq: event.seq,
-          kind: event.data.kind,
-          text: event.data.text,
-          calls: new Map(),
-          aborted: false,
-          failures: [],
-          chain: undefined,
-          longest: null,
-        };
-        turns.push(current);
-        break;
-      case 'session/end-seed':
-        current = undefined;
-        break;
       case 'turn/end':
         if (current !== undefined && event.data.reason?.kind === 'aborted') current.aborted = true;
         break;

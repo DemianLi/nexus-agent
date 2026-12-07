@@ -1,8 +1,8 @@
 /**
- * **`read_file` 自己讀一次、大檔串流、單行截到 2000 字元**（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）的驗收，
+ * **`read_file` 自己讀一次、大檔串流、單行截到 2000 字元**的驗收，
  * 量的是真的組裝、真的基座 `read_file` 跑完之後模型拿到什麼、先讀後改的版本對不對。
  *
- * 現狀的逐字基準在 `contained-read-baseline.test.ts`（這張不得讓它變紅）；`scanWindow` 對舊算法的等價在 `text-window.test.ts`。
+ * 現狀的逐字基準在 `contained-read-baseline.test.ts`；`scanWindow` 對舊算法的等價在 `text-window.test.ts`。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
@@ -18,7 +18,7 @@ import { FilesystemBackend } from 'deepagents';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 /**
- * 計數 `node:fs/promises` 開檔的次數（#1776）：`contained-backend.ts` 開檔是 `open`，用路徑直接讀是 `readFile(path)`（內部也是開一次檔），
+ * 計數 `node:fs/promises` 開檔的次數：`contained-backend.ts` 開檔是 `open`，用路徑直接讀是 `readFile(path)`（內部也是開一次檔），
  * 兩支都原樣轉給真的，只多記一筆路徑。傳進來的若是 FileHandle（不是路徑）就不算開檔。只有這個測試檔看得到這層包裝。
  */
 const fsOpenCalls = vi.hoisted(() => [] as string[]);
@@ -33,7 +33,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 /**
- * `read_file` 回報給「先讀後改」的版本（#2030）：`contained-backend.ts` 從 `@nexus/core` 叫 `noteReadVersion`，這裡包一層記下來再原樣轉交，
+ * `read_file` 回報給「先讀後改」的版本：`contained-backend.ts` 從 `@nexus/core` 叫 `noteReadVersion`，這裡包一層記下來再原樣轉交，
  * 好跟寫前比對那一側（`FILE_VERSION`）逐字比。
  */
 const reportedVersions = vi.hoisted(() => [] as string[]);
@@ -55,6 +55,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend, READ_STREAM_MIN_SIZE } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { toolTextOf as textOf } from './fixtures.js';
 
 interface Call {
   readonly name: string;
@@ -74,14 +75,6 @@ const edit = (file: string, from: string, to: string): Call => ({
   name: 'edit_file',
   args: { file_path: file, old_string: from, new_string: to },
 });
-
-const textOf = (message: ToolMessage): string => {
-  const content = message.content;
-  if (typeof content === 'string') return content;
-  return content
-    .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
-    .join('');
-};
 
 /** 照順序跑完這幾個工具呼叫，回每一則工具訊息。 */
 async function run(
@@ -128,7 +121,7 @@ let root: string;
 let backend: ContainedFilesystemBackend;
 
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-read-window-'));
+  root = await realpath(await mkdtemp(join(tmpdir(), 'nexus-read-window-')));
   backend = new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' });
 });
 
@@ -171,7 +164,7 @@ describe('驗收 2：一次 read_file 只讀一次檔', () => {
     expect(opened).toHaveBeenCalledTimes(1);
   });
 
-  // #1776：上面只 spy `readOpened`，在 `read` 開檔前多開一次檔（再 `readFile`）它一樣是 1 次。這裡數 `node:fs/promises` 的 `open` 與用路徑讀的 `readFile`。
+  // 上面只 spy `readOpened`，在 `read` 開檔前多開一次檔（再 `readFile`）它一樣是 1 次。這裡數 `node:fs/promises` 的 `open` 與用路徑讀的 `readFile`。
   it('同一路徑只開一次檔（數 fs 的 open 與用路徑的 readFile，不是我們自己的方法）', async () => {
     await writeFile(join(root, 'once-open.txt'), 'a\nb\nc\n');
     // `read` 開的是解析過的實際位置；macOS 的暫存目錄本身經連結。
@@ -222,45 +215,53 @@ describe('驗收 2b：讀檔回報的版本與寫前比對的一樣——先讀�
     });
   });
 
-  it('讀過之後檔案被換掉 → 仍然擋下（版本真的在比）', async () => {
-    const file = join(root, 'v-changed.txt');
-    await writeFile(file, 'before\n');
-    const { agent, attachSession, dispose } = await createNexusAgent({
-      model: new ScriptedChatModel({
-        turns: [
-          { content: '', toolCalls: [read('/v-changed.txt')] },
-          { content: '', toolCalls: [edit('/v-changed.txt', 'before', 'after')] },
-          { content: '收工。' },
-        ],
-      }),
-      backend,
-      checkpointer: new MemorySaver(),
-      plugins: [
-        {
-          plugin: {
-            name: 'touch',
-            apply(registry) {
-              registry.approvals.gate(async (exec, next) => {
-                if (exec.name === 'edit_file') await writeFile(file, 'someone else\n');
-                return next();
-              });
+  it.each([
+    ['.txt', 'v-changed.txt', 'touch', 'read-window-stale'],
+    ['非文字副檔名也一樣（.png）', 'e-changed.png', 'touch-png', 'read-window-stale-png'],
+  ])(
+    '讀過之後檔案被換掉 → 仍然擋下（版本真的在比）：%s',
+    async (_label, name, pluginName, threadId) => {
+      const file = join(root, name);
+      await writeFile(file, 'before\n');
+      const { agent, attachSession, dispose } = await createNexusAgent({
+        model: new ScriptedChatModel({
+          turns: [
+            { content: '', toolCalls: [read(`/${name}`)] },
+            { content: '', toolCalls: [edit(`/${name}`, 'before', 'after')] },
+            { content: '收工。' },
+          ],
+        }),
+        backend,
+        checkpointer: new MemorySaver(),
+        plugins: [
+          {
+            plugin: {
+              name: pluginName,
+              apply(registry) {
+                registry.approvals.gate(async (exec, next) => {
+                  if (exec.name === 'edit_file') await writeFile(file, 'someone else\n');
+                  return next();
+                });
+              },
             },
           },
-        },
-      ],
-    });
-    const detach = attachSession(new SessionRegistry('read-window-stale'));
-    try {
-      const state = (await agent.invoke(toAgentInvocation('讀。'), {
-        configurable: { thread_id: 'read-window-stale' },
-      })) as { messages: BaseMessage[] };
-      const tools = state.messages.filter((m): m is ToolMessage => ToolMessage.isInstance(m));
-      expect(tools[1]?.status).toBe('error');
-    } finally {
-      detach();
-      await dispose();
-    }
-  });
+        ],
+      });
+      const detach = attachSession(new SessionRegistry(threadId));
+      try {
+        const state = (await agent.invoke(toAgentInvocation('讀。'), {
+          configurable: { thread_id: threadId },
+        })) as { messages: BaseMessage[] };
+        const tools = state.messages.filter((m): m is ToolMessage => ToolMessage.isInstance(m));
+        expect(tools[0]?.status).toBe('success');
+        expect(tools[1]?.status).toBe('error');
+        expect(tools[1]?.text ?? textOf(tools[1]!)).toContain('被改動');
+      } finally {
+        detach();
+        await dispose();
+      }
+    },
+  );
 });
 
 describe('驗收 3：串流路與整份路輸出逐字相同', () => {
@@ -329,7 +330,7 @@ describe('驗收 6：看內容，不看副檔名', () => {
 
 describe('驗收 6b：副檔名不是文字的純文字檔，讀過就改得了（#1776）', () => {
   // `read_file` 回報的版本是對解碼後的文字算的；寫入側的新鮮度檢查走基座 `readRaw`，對非文字副檔名它回位元組，
-  // 以前被當成空字串，兩邊永遠對不上，錯誤句子還叫模型重讀。
+  // 兩邊要對同一份解碼後的文字算才對得上。
   it('notes.png：read_file 之後 edit_file 成功', async () => {
     await writeFile(join(root, 'e-notes.png'), 'just text\n');
     const results = await run(backend, [
@@ -350,11 +351,11 @@ describe('驗收 6b：副檔名不是文字的純文字檔，讀過就改得了�
     expect(results[0]?.status).toBe('success');
     expect(results[1]?.status).not.toBe('error');
     expect(results[1]?.text).not.toContain('被改動');
-    // #1810 之前這一步被意外擋下、之後會回成功卻把內容當 base64 解碼落成亂碼；#1813 起一律寫文字。
+    // 一律寫文字，不把內容當 base64 解碼。
     expect(await readFile(join(root, 'e-cjk.png'), 'utf8')).toBe('新的內容 hello\n');
   });
 
-  // 審查突變 A2：把 `contentText` 的 `ignoreBOM: true` 改成 false，原本沒有任何測試紅。BOM 是版本比對承重的一條：
+  // `contained-backend.ts` 的 `decodeWhole`（`ignoreBOM: true`）若改成 false，BOM 就被丟掉。BOM 是版本比對承重的一條：
   // `read_file` 回報的版本是對「BOM 留著」的文字算的，寫入側解碼若丟掉 BOM，長度差 1，讀完 edit 就被擋。
   it('BOM＋CRLF 的 .png：read_file 之後 edit_file 成功（BOM 留著才對得上版本）', async () => {
     await writeFile(join(root, 'e-bom.png'), Buffer.from('\uFEFFfirst\r\nsecond\r\n', 'utf8'));
@@ -365,48 +366,6 @@ describe('驗收 6b：副檔名不是文字的純文字檔，讀過就改得了�
     expect(results[0]?.status).toBe('success');
     expect(results[1]?.status).not.toBe('error');
     expect(results[1]?.text).toContain('Successfully replaced');
-  });
-
-  it('讀完被別人換掉的還是擋下（版本真的在比）：非文字副檔名也一樣', async () => {
-    const file = join(root, 'e-changed.png');
-    await writeFile(file, 'before\n');
-    const { agent, attachSession, dispose } = await createNexusAgent({
-      model: new ScriptedChatModel({
-        turns: [
-          { content: '', toolCalls: [read('/e-changed.png')] },
-          { content: '', toolCalls: [edit('/e-changed.png', 'before', 'after')] },
-          { content: '收工。' },
-        ],
-      }),
-      backend,
-      checkpointer: new MemorySaver(),
-      plugins: [
-        {
-          plugin: {
-            name: 'touch-png',
-            apply(registry) {
-              registry.approvals.gate(async (exec, next) => {
-                if (exec.name === 'edit_file') await writeFile(file, 'someone else\n');
-                return next();
-              });
-            },
-          },
-        },
-      ],
-    });
-    const detach = attachSession(new SessionRegistry('read-window-stale-png'));
-    try {
-      const state = (await agent.invoke(toAgentInvocation('讀。'), {
-        configurable: { thread_id: 'read-window-stale-png' },
-      })) as { messages: BaseMessage[] };
-      const tools = state.messages.filter((m): m is ToolMessage => ToolMessage.isInstance(m));
-      expect(tools[0]?.status).toBe('success');
-      expect(tools[1]?.status).toBe('error');
-      expect(tools[1]?.text ?? textOf(tools[1]!)).toContain('被改動');
-    } finally {
-      detach();
-      await dispose();
-    }
   });
 });
 
@@ -431,7 +390,7 @@ describe('驗收 7：取消', () => {
     await running;
     expect(Date.now() - started).toBeLessThan(10_000);
   }, 30_000);
-  // #1776：`read` 在開檔之前就看 signal（`contained-backend.ts` 的 `READ_ABORTED` 早退）。上面那條是讀到一半才中止，
+  // `read` 在開檔之前就看 signal（`contained-backend.ts` 的 `READ_ABORTED` 早退）。上面那條是讀到一半才中止，
   // 這一條是讀之前就已經中止：回 `read aborted`、`open` 零次。突變：拿掉那一行早退 → `open` 變 1 次，這條紅
   // （後面的 `readFile({ signal })` 仍會因為已中止而回同一句，所以只看結果分不出來，要數 `open`）。
   it('signal 先中止 → read aborted，open 0 次', async () => {
@@ -473,7 +432,7 @@ describe('驗收 7：取消', () => {
       detach();
       await dispose();
     }
-    expect(ours).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(ours).toHaveBeenCalledTimes(1));
     await expect(ours.mock.results[0]!.value).resolves.toEqual({ error: 'read aborted' });
     expect(openCountOf(file) - before).toBe(0);
   });

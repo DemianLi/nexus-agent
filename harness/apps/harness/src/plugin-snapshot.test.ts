@@ -1,25 +1,23 @@
 /**
- * 「已儲存 vs 執行中」對照的單元測試（[#1406](https://github.com/DemianLi/nexus-agent/issues/1406)）。
+ * 「已儲存 vs 執行中」對照的單元測試。
  *
  * 清單不手搭：兩份都是 `loadDefaultPlugins` 真的讀出來的（一份是啟動那一刻，一份是改了 home 層 patch 之後），這樣
  * 量到的是產品路徑上的 `entries`／`ids`／`rows`，不是一份跟實際長得不一樣的假清單。
  */
 
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -30,33 +28,35 @@ import {
   PLUGIN_SNAPSHOT_FILE_NAME,
 } from './plugin-snapshot.js';
 import type { PluginSnapshot, SnapshotSource } from './plugin-snapshot.js';
+import { seedHomePatch } from './plugin-journal.fixture.js';
 import { createLiveVersionTable } from './plugin-live-versions.js';
 import { declarationSignature } from './plugin-row-state.js';
 import { createThreadPluginList } from './thread-plugin-list.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const AT = new Date('2026-10-12T00:00:00.000Z');
 
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
 function tmp(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-plugin-snapshot-'));
-  temporary.push(dir);
-  chmodSync(dir, 0o700);
-  return dir;
+  return temps.tempDir('nexus-plugin-snapshot-', { mode: 0o700 });
 }
 
 /** 在一個空的 harness home 底下，用這份 patch 讀一次出貨清單。 */
-async function load(patch?: string): Promise<LoadedPluginConfig> {
+async function load(
+  patch?: string,
+  { journalOnly = false }: { journalOnly?: boolean } = {},
+): Promise<LoadedPluginConfig> {
   const dir = tmp();
   if (patch !== undefined) {
-    const file = join(dir, 'cordis.patch.yml');
-    writeFileSync(file, patch);
-    chmodSync(file, 0o600);
+    seedHomePatch(dir, patch);
   }
-  return loadDefaultPlugins({ serve: true, env: { [HARNESS_HOME_ENV]: dir }, warn: () => {} });
+  return loadDefaultPlugins({
+    serve: true,
+    env: { [HARNESS_HOME_ENV]: dir },
+    ...(!journalOnly && { patches: [OPTIONAL_ROWS_PATCH] }),
+    warn: () => {},
+  });
 }
 
 function sourceOf(loaded: LoadedPluginConfig): SnapshotSource {
@@ -73,8 +73,9 @@ async function compare(
   running: string | undefined,
   saved: string | undefined,
   classify?: Parameters<typeof buildPluginSnapshot>[0]['classify'],
+  savedOptions: { journalOnly?: boolean } = {},
 ): Promise<{ snapshot: PluginSnapshot; byId: (id: string) => PluginSnapshot['rows'][number] }> {
-  const [a, b] = [await load(running), await load(saved)];
+  const [a, b] = [await load(running), await load(saved, savedOptions)];
   const snapshot = buildPluginSnapshot({
     running: sourceOf(a),
     saved: sourceOf(b),
@@ -142,6 +143,8 @@ describe('buildPluginSnapshot', () => {
     const { byId } = await compare(
       undefined,
       '- id: goal\n  disabled: true\n- id: sandbox-policy\n  disabled: true\n- id: workspace-changes\n  disabled: true\n',
+      undefined,
+      { journalOnly: true },
     );
     expect(byId('goal').sync).toBe('next-thread');
     expect(byId('sandbox-policy').sync).toBe('next-thread');
@@ -252,7 +255,7 @@ describe('buildPluginSnapshot', () => {
       '',
     ].join('\n');
     const loaded = await load(patch);
-    // 數的是列 id，不是 `rows.size`：橋接列在 `rows` 裡有原件與綁定樹之後的兩個鍵（#1421 起有兩顆），大小會跟著它們變。
+    // 數的是列 id，不是 `rows.size`：橋接列在 `rows` 裡有原件與綁定樹之後的兩個鍵，大小會跟著它們變。
     const rowIds = new Set([...loaded.rows.values()].map((row) => row.id));
     expect(rowIds.has('ghost')).toBe(false);
     expect(rowIds.has('ghost-off')).toBe(false);
@@ -438,14 +441,20 @@ describe('createThreadPluginList 的快照', () => {
   it('read() 等快照寫完才回：開一條對話要等一次寫檔，不是丟著不管', async () => {
     const dir = tmp();
     const env = { [HARNESS_HOME_ENV]: dir };
-    const startup = await loadDefaultPlugins({ serve: true, env, warn: () => {} });
+    const startup = await loadDefaultPlugins({
+      serve: true,
+      env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: () => {},
+    });
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const published: PluginSnapshot[] = [];
     const reader = createThreadPluginList({
-      load: (warn) => loadDefaultPlugins({ serve: true, env, warn }),
+      load: (warn) =>
+        loadDefaultPlugins({ serve: true, env, patches: [OPTIONAL_ROWS_PATCH], warn }),
       startup,
       trialDropped: [],
       audit: { live: false },

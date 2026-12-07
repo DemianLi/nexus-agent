@@ -11,7 +11,7 @@
  *   上限擋不住畫面：幾千行的短行會把渲染拖慢，一行夾大量空白的超長單行也會（527KB 的「字」加 127 個空白，
  *   點開凍結約 0.45 秒）。所以超過 {@link OUTPUT_MAX_LINES} 行、或超過 {@link OUTPUT_MAX_CHARS} 字元時
  *   取頭尾各半、中間一行講沒畫多少。這是渲染上的選擇，不動模型看到什麼。
- *   **那一行不寫「全文在會話日誌」**（#620 改寫 #605 的理由）：落盤預設開著（#607），但部署設定關得掉（#613），
+ *   **那一行不寫「全文在會話日誌」**：落盤預設開著，但部署設定關得掉，
  *   這一端分不出來；而且網頁上也打不開日誌，指過去沒有出口。外溢預覽自己帶的那行路徑通知
  *   （`@nexus/core` 的 `spill-policy`）是 harness 那一側的字，不在這裡管。
  * - **單檔工具與搜尋只畫結果**（dsh `GenericToolCard` 的 `singleFile`，以及 read／search 有專屬卡的那幾個）：
@@ -98,7 +98,7 @@ export function toolOutput(entry: ToolEntry): ToolOutput | undefined {
   return outputOf(withoutMcpNotice(entry, entry.text));
 }
 
-/** 一段結果文字照 {@link OUTPUT_MAX_LINES}、{@link OUTPUT_MAX_CHARS} 切。子代理撞到上限時寫到一半的那段也走這裡（#608）。 */
+/** 一段結果文字照 {@link OUTPUT_MAX_LINES}、{@link OUTPUT_MAX_CHARS} 切。子代理撞到上限時寫到一半的那段也走這裡。 */
 export function outputOf(text: string): ToolOutput {
   const lines = contentLines(text);
   const { head, tail, hidden } = cappedRows(lines, OUTPUT_MAX_LINES);
@@ -127,7 +127,7 @@ function capChars(output: ToolOutput): ToolOutput {
 
 /**
  * 一整段文字照 `max` 字元切成頭尾各半：沒超過時 `head` 是原文、`tail` 空、`dropped` 是 0。
- * 工具卡展開後的參數（#958）走這裡；結果文字另有行數那一道，走 {@link outputOf}。
+ * 工具卡展開後的參數走這裡；結果文字另有行數那一道，走 {@link outputOf}。
  */
 export function clipMiddle(
   text: string,
@@ -141,7 +141,7 @@ export function clipMiddle(
 }
 
 /** 頭那段留到哪裡（不含）：不剖開代理對。 */
-function capHeadEnd(text: string, limit: number): number {
+export function capHeadEnd(text: string, limit: number): number {
   if (text.length <= limit) return text.length;
   return isHighSurrogate(text.charCodeAt(limit - 1)) ? limit - 1 : limit;
 }

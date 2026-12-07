@@ -3,16 +3,17 @@
 //! - 宿主那一側送 [`Command`]（無界通道，送了就回，不會卡住宿主迴圈）；橋把結果 [`Outcome`] 排進收件匣、寫一個位元組叫醒宿主
 //!   （[`crate::wake`]），宿主醒來 [`Bridge::take`] 取走。
 //! - 一次綁定（[`Command::Open`]）向池取一份連線，記成 `open` 編號；放掉（[`Command::Release`]）只是忘掉編號，池裡的連線照留（池的規則）。
-//! - 一次請求（[`Command::Request`]）送到那份連線**當下**活著的一代：空窗或放棄之後當場回 `server is disconnected`（同 TS `harness/packages/nexus-plugin-mcp/src/index.ts`）；
-//!   transport 已經關了的錯誤讓那一代判掉線，交給監督者重連。rmcp 3.9 的 HTTP transport 握手之後不會因 server 而關，所以另外認一種：帶著 session id 的請求收到 404（[`session_expired`]，
-//!   #2690）也讓那一代判掉線。單次請求失敗（逾時、server 回錯、回應太大、這一則的 SSE 串流斷掉）不算掉線。
+//! - 那份連線的工具要藏或放回來時（停用、啟用、放棄、重新連上），對每個綁定交一則 [`Outcome::Visibility`]。
+//! - 一次請求（[`Command::Request`]）送到那份連線**當下**活著的一代：停用中回 `server is disabled`；空窗或放棄之後當場回 `server is disconnected`（同 TS `harness/packages/nexus-plugin-mcp/src/index.ts`）；
+//!   transport 已經關了的錯誤讓那一代判掉線，交給監督者重連。rmcp 3.9 的 HTTP transport 握手之後不會因 server 而關，所以另外認一種：帶著 session id 的請求收到 404（[`session_expired`]）
+//!   也讓那一代判掉線。單次請求失敗（逾時、server 回錯、回應太大、這一則的 SSE 串流斷掉）不算掉線。
 //! - stdio 的請求逾時或被取消之後探一次活（[`probe`]）：探活也沒回應才判那一代卡死，收掉子行程、重連。
 //! - 結果以 JSON 文字交回：宿主的框有巢狀上限，MCP 的酬載不受它限。送回對話行程的文字有三條出口，都先遮蔽這一份的秘密（[`super::redact`]）：結果與工具清單在序列化成文字之前走 `outgoing`／`outgoing_tools`，instructions 走 `Shared::redact_text`，錯誤走 `Shared::scrub`。連線診斷在 `connection::connect` 回錯之前就 `scrub` 過。
 //! - [`Command::Shutdown`] 或宿主那一側丟掉 [`Bridge`]：取消還在跑的請求、關池（每一份照監督者的收線期限），最後交一則 [`Outcome::Closed`]。
 //!   丟掉 [`Bridge`] 會等橋收完（最多 [`CLOSE_WAIT`]），宿主才接著結束行程。
 
 use std::collections::HashMap;
-use std::io::{self, Write};
+use std::io;
 use std::os::fd::RawFd;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
@@ -23,10 +24,11 @@ use rmcp::model::{
 use rmcp::service::{PeerRequestOptions, ServiceError};
 use rmcp::transport::streamable_http_client::StreamableHttpError;
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::AbortHandle;
 
 use super::config::Server;
 use super::connection::{call_meta, describe, Generation, Http, MAX_RESPONSE_BYTES};
-use super::pool::{Live, Log, Pool, Shared, POOL_CLOSE_TIMEOUT};
+use super::pool::{Live, Log, Pool, Shared, Status, POOL_CLOSE_TIMEOUT};
 use super::stdio::REAP_BUDGET;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
 use crate::json::Value;
@@ -64,6 +66,13 @@ pub enum Command {
     },
     /// 取消一次還在跑的請求：它照樣交一則 `Done`（`Err("cancelled")`）；已經結束的不理。
     Cancel { id: u64 },
+    /// 對池裡叫 `server` 這個名字的每一份做 `action`，交一則 `Done`：成功是 `[{"label","status","attempt","maxAttempts"}]` 的 JSON 文字。
+    /// 給宿主自己用；`mcp/client` 服務沒有對應的方法，對話行程叫不到。
+    Control {
+        id: u64,
+        server: String,
+        action: Action,
+    },
     /// 忘掉 `open`。還在跑的請求照跑完。
     ///
     /// 橋交出這個 `open` 的 [`Outcome::Opened`] 之前處理到的是空操作：`Opened` 照樣交出，取用成功的照樣記下綁定。
@@ -74,6 +83,14 @@ pub enum Command {
     Shutdown,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Status,
+    Reconnect,
+    Disable,
+    Enable,
+}
+
 /// 橋交回宿主那一側的事。
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -82,7 +99,9 @@ pub enum Outcome {
         open: u64,
         result: Result<Opened, String>,
     },
-    /// 一次請求的結果：成功是 server 回的結果，JSON 文字。
+    /// 一個已經交過 `Opened` 的綁定，它的工具要藏起來或放回來。
+    Visibility { open: u64, hidden: bool },
+    /// 一次請求（或 [`Command::Control`]）的結果：成功是 JSON 文字。
     Done {
         id: u64,
         result: Result<String, String>,
@@ -101,9 +120,10 @@ pub struct Opened {
     /// 帶出處標頭的指引；沒有是空字串。
     pub instructions: String,
     pub warning: Option<String>,
+    /// 取用當下工具要不要藏著；之後的變化走 [`Outcome::Visibility`]。
+    pub hidden: bool,
 }
 
-/// 橋收的請求方法。
 pub const REQUEST_METHODS: [&str; 4] = [
     "tools/call",
     "resources/list",
@@ -211,10 +231,8 @@ impl Bridge {
 impl Drop for Bridge {
     fn drop(&mut self) {
         let _ = self.commands.send(Command::Shutdown);
-        // stderr 寫失敗（另一頭已經關了）不能讓這裡 panic：這一句與下面印日誌的，都用寫失敗就算了的寫法，結束碼不變。
         if !self.wait_closed(CLOSE_WAIT) {
-            let _ = writeln!(
-                io::stderr(),
+            errln!(
                 "nexus-host: mcp 錯誤：橋沒在 {} ms 內收完，不再等",
                 CLOSE_WAIT.as_millis()
             );
@@ -223,7 +241,7 @@ impl Drop for Bridge {
         for outcome in self.take() {
             if let Outcome::Log { error, line } = outcome {
                 let level = if error { "錯誤" } else { "資訊" };
-                let _ = writeln!(io::stderr(), "nexus-host: mcp {level}：{line}");
+                errln!("nexus-host: mcp {level}：{line}");
             }
         }
     }
@@ -260,7 +278,19 @@ fn thread_main(
     drop(guard);
 }
 
-type Opens = Arc<Mutex<HashMap<u64, (Arc<Shared<Generation>>, bool)>>>;
+struct Binding {
+    shared: Arc<Shared<Generation>>,
+    elicitation: bool,
+    watcher: AbortHandle,
+}
+
+impl Drop for Binding {
+    fn drop(&mut self) {
+        self.watcher.abort();
+    }
+}
+
+type Opens = Arc<Mutex<HashMap<u64, Binding>>>;
 type Calls = Arc<Mutex<HashMap<u64, oneshot::Sender<()>>>>;
 
 async fn serve(
@@ -297,17 +327,35 @@ async fn serve(
                 let (pool, opens, deliver) =
                     (Arc::clone(&pool), Arc::clone(&opens), deliver.clone());
                 tokio::spawn(async move {
-                    let result = match pool.acquire(&server, elicitation).await {
-                        Ok(acquired) => {
-                            let opened = opened(&acquired.shared, acquired.error);
-                            if let Ok(mut opens) = opens.lock() {
-                                opens.insert(open, (acquired.shared, elicitation));
-                            }
-                            opened
+                    let acquired = match pool.acquire(&server, elicitation).await {
+                        Ok(acquired) => acquired,
+                        Err(error) => {
+                            deliver.send(Outcome::Opened {
+                                open,
+                                result: Err(error),
+                            });
+                            return;
                         }
-                        Err(error) => Err(error),
+                    };
+                    let shared = acquired.shared;
+                    let result = opened(&shared, acquired.error);
+                    let hidden = result.as_ref().is_ok_and(|opened| opened.hidden);
+                    // 鎖住表再起盯梢的任務：它交的 `Visibility` 一定排在這則 `Opened` 後面，`Release` 也看得到它。
+                    let Ok(mut opens) = opens.lock() else {
+                        return;
                     };
                     deliver.send(Outcome::Opened { open, result });
+                    let watcher =
+                        tokio::spawn(watch_visibility(Arc::clone(&shared), open, hidden, deliver))
+                            .abort_handle();
+                    opens.insert(
+                        open,
+                        Binding {
+                            shared,
+                            elicitation,
+                            watcher,
+                        },
+                    );
                 });
             }
             Command::Request {
@@ -316,7 +364,10 @@ async fn serve(
                 method,
                 params,
             } => {
-                let target = opens.lock().ok().and_then(|o| o.get(&open).cloned());
+                let target = opens
+                    .lock()
+                    .ok()
+                    .and_then(|o| o.get(&open).map(|b| (Arc::clone(&b.shared), b.elicitation)));
                 let Some((shared, elicitation)) = target else {
                     deliver.send(Outcome::Done {
                         id,
@@ -343,6 +394,12 @@ async fn serve(
                     let _ = cancel.send(());
                 }
             }
+            Command::Control { id, server, action } => {
+                deliver.send(Outcome::Done {
+                    id,
+                    result: control(&pool, &server, action),
+                });
+            }
             Command::Release { open } => {
                 if let Ok(mut opens) = opens.lock() {
                     opens.remove(&open);
@@ -362,6 +419,63 @@ async fn serve(
     deliver.send(Outcome::Closed);
 }
 
+async fn watch_visibility(
+    shared: Arc<Shared<Generation>>,
+    open: u64,
+    mut hidden: bool,
+    deliver: Deliver,
+) {
+    loop {
+        hidden = shared.hidden_changed(hidden).await;
+        deliver.send(Outcome::Visibility { open, hidden });
+    }
+}
+
+/// 對叫 `server` 的每一份做 `action`，回做完之後的狀態。任一份拒絕就整次回錯（其餘照做）。
+fn control(pool: &Pool<Http>, server: &str, action: Action) -> Result<String, String> {
+    let targets: Vec<_> = pool
+        .connections()
+        .into_iter()
+        .filter(|shared| shared.server.name == server)
+        .collect();
+    if targets.is_empty() {
+        return Err(format!("沒有叫 {server} 的 MCP 連線"));
+    }
+    let mut refused = Vec::new();
+    for shared in &targets {
+        let outcome = match action {
+            Action::Status => Ok(()),
+            Action::Reconnect => shared.reconnect(),
+            Action::Disable => shared.disable(),
+            Action::Enable => shared.enable(),
+        };
+        refused.extend(outcome.err());
+    }
+    if !refused.is_empty() {
+        return Err(refused.join("；"));
+    }
+    let report: Vec<Value> = targets
+        .iter()
+        .map(|shared| {
+            let (status, attempt) = match shared.status() {
+                Status::Connecting { attempt } => ("connecting", Some(attempt)),
+                Status::Connected => ("connected", None),
+                Status::Reconnecting { attempt } => ("reconnecting", Some(attempt)),
+                Status::GaveUp => ("gave-up", None),
+                Status::Unclosed => ("unclosed", None),
+                Status::Disabled => ("disabled", None),
+            };
+            serde_json::json!({
+                "label": shared.label,
+                "status": status,
+                "attempt": attempt,
+                "maxAttempts": shared.server.reconnect.max_attempts,
+            })
+        })
+        .collect();
+    serde_json::to_string(&report).map_err(|e| e.to_string())
+}
+
 fn opened(shared: &Shared<Generation>, warning: Option<String>) -> Result<Opened, String> {
     let (tools, instructions) = match shared.listed() {
         Some(listed) => (
@@ -377,6 +491,7 @@ fn opened(shared: &Shared<Generation>, warning: Option<String>) -> Result<Opened
         tools,
         instructions,
         warning,
+        hidden: shared.hidden(),
     })
 }
 
@@ -406,7 +521,7 @@ fn session_expired(err: &ServiceError) -> bool {
     )
 }
 
-/// 一次請求逾時或被取消之後，在背景探一次那一代還活不活著（#3073，同 TS `connection.ts` 的 `probeLiveness`），不擋那次請求回去。
+/// 一次請求逾時或被取消之後，在背景探一次那一代還活不活著（同 TS `connection.ts` 的 `probeLiveness`），不擋那次請求回去。
 /// 探的是 `tools/list`：新協定拿掉了 `ping`，而每台 server 都要回 `tools/list`。只有探活本身等滿 `livenessTimeoutMs` 才判卡死
 /// （[`Shared::stalled`]）；任何回應都算活著，錯誤回應也是。transport 關了的失敗由掉線那條路管。同一代一次只探一個。
 /// 只探 stdio：HTTP 沒有子行程可收，重連救不了對端。
@@ -442,6 +557,21 @@ fn probe(shared: &Arc<Shared<Generation>>, live: &Arc<Live<Generation>>) {
     });
 }
 
+/// 宿主自己再套一層的期限比 rmcp 的長多少：rmcp 的逾時正常先到，這一層只在它回不來時才用上。
+const OUTER_GRACE: Duration = Duration::from_millis(500);
+
+/// 等回應，最多 `limit` 加 [`OUTER_GRACE`]。rmcp 的逾時（同一個 `limit`）到了之後要先等取消通知寫進 stdin 才回 [`ServiceError::Timeout`]；
+/// server 不讀 stdin、管線積滿時寫不進，它回不來，那次請求就掛過期限。這裡到了就自己回同一個錯，呼叫端照逾時處理（含起探活）。
+async fn within<T>(
+    limit: Duration,
+    wait: impl std::future::Future<Output = Result<T, ServiceError>>,
+) -> Result<T, ServiceError> {
+    match tokio::time::timeout(limit + OUTER_GRACE, wait).await {
+        Ok(response) => response,
+        Err(_) => Err(ServiceError::Timeout { timeout: limit }),
+    }
+}
+
 /// 一次請求：送到當下那一代，結果編成 JSON 文字。
 async fn request(
     shared: &Arc<Shared<Generation>>,
@@ -453,6 +583,9 @@ async fn request(
     if !REQUEST_METHODS.contains(&method) {
         return Err(format!("不支援的方法 {method}"));
     }
+    if !shared.enabled() {
+        return Err(format!("{}: server is disabled", shared.label));
+    }
     let Some(live) = shared.current() else {
         return Err(if shared.gave_up() {
             format!("{}: server is disconnected and reconnection was given up — assemble the plugin again to reconnect", shared.label)
@@ -463,7 +596,8 @@ async fn request(
     let request: ClientRequest =
         serde_json::from_value(serde_json::json!({ "method": method, "params": params }))
             .map_err(|e| format!("{method} 的參數不合：{e}"))?;
-    let mut options = PeerRequestOptions::with_timeout(shared.server.tool_call_timeout);
+    let limit = shared.server.tool_call_timeout;
+    let mut options = PeerRequestOptions::with_timeout(limit);
     if method == "tools/call" {
         if let Some(meta) = call_meta(live.peer.modern, elicitation) {
             options = options.with_meta(meta);
@@ -478,7 +612,7 @@ async fn request(
         Ok(handle) => {
             let (peer, request_id) = (handle.peer.clone(), handle.id.clone());
             tokio::select! {
-                response = handle.await_response() => response,
+                response = within(limit, handle.await_response()) => response,
                 _ = cancel => {
                     // 取消：告訴 server 不用做了，不等它回。不分協定都呼叫 `send_notification`；新協定下線上沒出現這則通知（見 docs/host-mcp.md〈跟 TS 的差距〉）。
                     let notice = CancelledNotification::new(CancelledNotificationParam::new(

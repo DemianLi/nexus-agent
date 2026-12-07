@@ -1,5 +1,5 @@
 /**
- * 對單一背景子代理傳話與單獨停下的 wire 命令（[#865](https://github.com/DemianLi/nexus-agent/issues/865)）。
+ * 對單一背景子代理傳話與單獨停下的 wire 命令。
  *
  * 兩層：
  *
@@ -10,9 +10,6 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { HUMAN_MESSAGE_LIMIT_CHARS } from '@nexus/core';
@@ -32,21 +29,22 @@ import { createNexusAgent } from './agent-factory.js';
 import { BackgroundSubagentError } from './background-subagents.js';
 import type { BackgroundSubagentControl } from './background-subagents.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { emptyCommandPoint, loopbackRequest, noSessions, TEST_BROWSER_AUTH } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  noSessions,
+  TEST_BROWSER_AUTH,
+  until,
+} from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 const opened: WireHandler[] = [];
 afterEach(async () => {
@@ -84,7 +82,7 @@ describe('替身控制面：wire 這一層', () => {
   function stubbed(control: BackgroundSubagentControl | undefined, agentLoop?: AgentLoopKind) {
     return rig(
       async () => ({
-        agent: {} as PumpAgent,
+        agent: fakePumpAgent(),
         commands: emptyCommandPoint(),
         dispose: async () => {},
         attachSessions: () => ({
@@ -250,7 +248,7 @@ describe('替身控制面：wire 這一層', () => {
       async () => {
         built += 1;
         return {
-          agent: {} as PumpAgent,
+          agent: fakePumpAgent(),
           commands: emptyCommandPoint(),
           dispose: async () => {},
           attachSessions: () => ({ detach: async () => {}, background: control }),
@@ -302,7 +300,7 @@ describe('替身控制面：wire 這一層', () => {
     const cold = rig(async () => {
       built += 1;
       return {
-        agent: {} as PumpAgent,
+        agent: fakePumpAgent(),
         attachSessions: noSessions,
         commands: emptyCommandPoint(),
         dispose: async () => {},
@@ -370,11 +368,9 @@ describe('替身控制面：wire 這一層', () => {
 
 describe('真組裝：從 wire 對背景子代理傳話、單獨停', () => {
   let dir: string;
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'nexus-subagent-wire-'));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    dir = tempDir('nexus-subagent-wire-');
   });
 
   const delegate: ScriptedTurn = {
@@ -428,7 +424,7 @@ describe('真組裝：從 wire 對背景子代理傳話、單獨停', () => {
     let sessions: SessionRegistry | undefined;
     const { client } = rig(
       async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         dispose: () => built.dispose(),
         attachSessions: (registry, backgroundPort) => {
@@ -439,7 +435,7 @@ describe('真組裝：從 wire 對背景子代理傳話、單獨停', () => {
       agentLoop === undefined ? {} : { agentLoop },
     );
     await client.runStart('t1', '委派');
-    await until(() => sessions?.list().some((entry) => entry.address.kind === 'subagent') ?? false);
+    await poll(() => sessions?.list().some((entry) => entry.address.kind === 'subagent') ?? false);
     const child = sessions!.list().find((entry) => entry.address.kind === 'subagent')!;
     const runId = (child.address as { runId: string }).runId;
     return { client, child: child.log, runId, release, workerModel, sessions: sessions! };
@@ -451,12 +447,12 @@ describe('真組裝：從 wire 對背景子代理傳話、單獨停', () => {
       { content: '收到，改看 b.ts。' },
     ]);
     // 子代理這一輪已經卡在 gate 上了才送：走「跑著、下一步領走」那條。
-    await until(() => rigged.workerModel.prompts.length >= 1);
+    await poll(() => rigged.workerModel.prompts.length >= 1);
     expect(await rigged.client.subagentSend('t1', rigged.runId, '改看 b.ts')).toMatchObject(
       ACCEPTED,
     );
     rigged.release();
-    await until(() => rigged.workerModel.prompts.length >= 2);
+    await poll(() => rigged.workerModel.prompts.length >= 2);
     const secondStep = (rigged.workerModel.prompts[1] ?? []).map((message) => message.text);
     expect(secondStep).toContain('改看 b.ts');
     expect(secondStep.join('\n')).not.toContain('sent a message');
@@ -469,9 +465,9 @@ describe('真組裝：從 wire 對背景子代理傳話、單獨停', () => {
   it('langgraph：太大的話照收，子代理下一輪開頭由基座搬到 /conversation_history，模型看到的是搬走後的那句', async () => {
     const rigged = await assemble([{ content: '做完了。' }, { content: '收到。' }], 'langgraph');
     // 等第一輪收完再送：閒著的子代理收到話是開新的一輪，基座的 `beforeAgent` 在那時搬檔。
-    await until(() => rigged.child.events.some((event) => event.type === 'turn/end'));
+    await poll(() => rigged.child.events.some((event) => event.type === 'turn/end'));
     expect(await rigged.client.subagentSend('t1', rigged.runId, TOO_LARGE)).toMatchObject(ACCEPTED);
-    await until(() => rigged.workerModel.prompts.length >= 2);
+    await poll(() => rigged.workerModel.prompts.length >= 2);
     const humans = (rigged.workerModel.prompts[1] ?? [])
       .filter((message) => message.getType() === 'human')
       .map((message) => message.text);
@@ -492,24 +488,24 @@ describe('真組裝：從 wire 對背景子代理傳話、單獨停', () => {
       { content: '先等閘門。', toolCalls: [{ name: 'gate', id: 'w-gate', args: {} }] },
       { content: '不會走到。' },
     ]);
-    await until(() => rigged.workerModel.prompts.length >= 1);
+    await poll(() => rigged.workerModel.prompts.length >= 1);
     expect(await rigged.client.subagentInterrupt('t1', rigged.runId)).toMatchObject(ACCEPTED);
     rigged.release();
-    await until(() => rigged.child.events.some((event) => event.type === 'turn/end'));
+    await poll(() => rigged.child.events.some((event) => event.type === 'turn/end'));
     const end = rigged.child.events.find((event) => event.type === 'turn/end')!;
     expect(end.data).toEqual({ reason: { kind: 'aborted', cause: { kind: 'parent' } } });
   }, 20000);
 });
 
 /**
- * 目標續行等背景子代理（#1575 N0372）的接線：`wire-handler` 把 `attachSessions` 之後才拿到的背景控制面，延後綁進
+ * 目標續行等背景子代理的接線：`wire-handler` 把 `attachSessions` 之後才拿到的背景控制面，延後綁進
  * `goalDriver` 的第三格。排程器自己的測試直接塞 port，繞過這一段——拿掉任一行接線，那些測試照樣綠。
  */
 describe('goalDriver 的等子代理口（wire 這一層，#1575）', () => {
   function driverRig(background: BackgroundSubagentControl | undefined) {
     let captured: ((signal?: AbortSignal) => Promise<boolean>) | undefined;
     const handled = rig(async () => ({
-      agent: {} as PumpAgent,
+      agent: fakePumpAgent(),
       commands: emptyCommandPoint(),
       dispose: async () => {},
       goalDriver: (_log, _flush, waitForChildren) => {

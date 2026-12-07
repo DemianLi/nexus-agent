@@ -7,6 +7,7 @@
 
 use nexus_sandbox_spawner::landlock;
 use nexus_sandbox_spawner::protocol::FailKind;
+use nexus_sandbox_spawner::sys::errno;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -43,7 +44,7 @@ pub const PANIC_LATE: u8 = 2;
 static STATUS_NOW: AtomicI32 = AtomicI32::new(-1);
 
 /// 子行程裡任何 panic 都走這裡：把 `panic：<檔:行>` 寫成 `Resource` 失敗紀錄，然後 `_exit(125)`。
-/// 不論 unwind 或 abort 的建置，hook 都在兩者之前跑，所以出貨的 release 也有效；預設的 panic 訊息不再印出去，也就不會進工具的 stderr。
+/// 不論 unwind 或 abort 的建置，hook 都在兩者之前跑，所以出貨的 release 也有效；預設的 panic 訊息不印出去，也就不會進工具的 stderr。
 /// 說明只放位置，不放 panic 的訊息文字。
 fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
     let detail = match info.location() {
@@ -59,10 +60,6 @@ fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
             &detail,
         )
     }
-}
-
-fn errno() -> i32 {
-    std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
 unsafe fn fail(fd: libc::c_int, kind: FailKind, err: i32, detail: &str) -> ! {
@@ -128,7 +125,7 @@ pub unsafe fn run(p: &Prepared) -> ! {
     if p.test_panic == PANIC_LATE {
         panic!("測試用的 panic（late）");
     }
-    // 先 chdir 再上 Landlock：起點不存在或進不去，要報成起點的問題，不是沙箱不可用（#1945）。
+    // 先 chdir 再上 Landlock：起點不存在或進不去，要報成起點的問題，不是沙箱不可用。
     if libc::chdir(p.cwd.as_ptr()) != 0 {
         fail(STATUS_FD, FailKind::StartDir, errno(), "chdir");
     }

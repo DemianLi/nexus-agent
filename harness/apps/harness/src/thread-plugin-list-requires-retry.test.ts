@@ -1,37 +1,30 @@
 /**
- * 試組掉在 `requires` 的列，紀錄有新的被接受改動時重試一次
- * （[#1426](https://github.com/DemianLi/nexus-agent/issues/1426)）：量 `createThreadPluginList` 的記憶本身，不經 serve。
+ * 試組掉在 `requires` 的列，紀錄有新的被接受改動時重試一次：量 `createThreadPluginList` 的記憶本身，不經 serve。
  * 端到端的版本在 `serve-requires-retry.test.ts`。
  *
  * 量具：啟動那一份用真的 `loadDefaultPlugins`（空的家目錄），把其中一列（`todo`）說成「試組掉了」，掉在哪一步由各條測試自己給。
  * 「被重試」的觀察量是 `read()` 交出的那一列有沒有被標成停用——標了就是記憶說「已知掉了、這一條不組裝」。
  */
 
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { chmodSync } from 'node:fs';
 
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin } from './plugin-change.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
 import { appendRaw } from './plugin-journal.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createThreadPluginList } from './thread-plugin-list.js';
 import type { ThreadPluginList } from './thread-plugin-list.js';
 
-const temporary: string[] = [];
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
+const { tempDir } = useTempDirs();
 type Stage = 'module' | 'config' | 'apply' | 'requires';
 
 async function reader(stage: Stage) {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-requires-retry-unit-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-requires-retry-unit-');
   chmodSync(dir, 0o700);
   const env = { [HARNESS_HOME_ENV]: dir };
   const startup = await loadDefaultPlugins({ serve: true, env, warn: () => {} });

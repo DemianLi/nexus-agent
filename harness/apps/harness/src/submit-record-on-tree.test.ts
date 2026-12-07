@@ -4,7 +4,6 @@
  * 量的是產品路徑——真的 `createCordisRoot`、真的 `loadDefaultPlugins`（帶樹）、真的寫入口 `changePlugin`、真的相容層
  * `assembly.create`（serve 每條 thread 一次）、真的 `attachSessions`、真的檔案系統 backend 與 fence；不手搭 `ctx.plugin`。
  *
- * 驗收 A（SDK lint、一致性套件、套一次服務兩條 thread）在 `harness/packages/nexus-plugin-submit-record` 與 `migrated-plugin-gate.test.ts`；
  * 驗收 D（既有測試的斷言一個字不動、組裝換成 fixture）是 `approval-gate-order.test.ts`、`background-delegation.test.ts`、
  * `delegated-subagent.test.ts`、`subagent-background-probe.test.ts`、`submit-record-mounts/sandbox/wire.test.ts`；驗收 C
  * （golden）是一次性錄製，做法與數字寫在 PR 內文。
@@ -41,7 +40,7 @@ import { createCliAgent } from './assembly-root.js';
 import { runCli } from './cli.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
-import { withScriptedModel } from './fixtures.js';
+import { OPTIONAL_ROWS_PATCH, withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { HEADLESS_APPROVALS } from './agent-factory.js';
 import { toAgentInvocation } from './messages.js';
@@ -131,7 +130,10 @@ interface Booted {
 
 /** 入口的順序：讀清單（帶樹）→ 建根、掛相容層與入口那一列。 */
 async function boot(env: NodeJS.ProcessEnv, root: CordisRoot = newRoot()): Promise<Booted> {
-  const loaded = await loadDefaultPlugins({ env, warn: warnNothing }, { tree: root.tree });
+  const loaded = await loadDefaultPlugins(
+    { env, patches: [OPTIONAL_ROWS_PATCH], warn: warnNothing },
+    { tree: root.tree },
+  );
   const assembly = await root.boot('serve', { plugins: loaded.plugins });
   return { root, loaded, assembly, env };
 }
@@ -239,7 +241,10 @@ describe('B：出貨清單上的 submit-record 經樹進來，位置與名字不
   it('是橋接列、樹上 submit-record 與 fs 兩列都 ACTIVE、沒有掉列；啟動稽核過；快照上是 mounted', async () => {
     const { env } = home();
     const root = newRoot();
-    const loaded = await loadDefaultPlugins({ env, warn: warnNothing }, { tree: root.tree });
+    const loaded = await loadDefaultPlugins(
+      { env, patches: [OPTIONAL_ROWS_PATCH], warn: warnNothing },
+      { tree: root.tree },
+    );
     const entry = loaded.plugins.find((candidate) => loaded.rows.get(candidate)?.id === ID);
     expect(entry).toBeDefined();
     expect(entry !== undefined && isBridgeEntry(entry)).toBe(true);
@@ -275,10 +280,13 @@ describe('B：出貨清單上的 submit-record 經樹進來，位置與名字不
     });
   }, 60000);
 
-  it('樹上的 fs 查找服務：歸屬是 fs 那一列、契約 2.2.0（#1469 加 hasWorkspace、#1491 加行程級 workspaceRoot、#1774 改逐條 thread 後跳 major、#1775 加 sharedWorkspacePrefix、#1919 加 skillSources）；tools 服務 2.11.0（沿革見 present-on-tree.test.ts）', async () => {
+  it('樹上的 fs 查找服務：歸屬是 fs 那一列、契約 2.2.0（#1469 加 hasWorkspace、#1491 加行程級 workspaceRoot、#1774 改逐條 thread 後跳 major、#1775 加 sharedWorkspacePrefix、#1919 加 skillSources）；tools 服務 2.12.0（沿革見 present-on-tree.test.ts）', async () => {
     const { env } = home();
     const root = newRoot();
-    await loadDefaultPlugins({ env, warn: warnNothing }, { tree: root.tree });
+    await loadDefaultPlugins(
+      { env, patches: [OPTIONAL_ROWS_PATCH], warn: warnNothing },
+      { tree: root.tree },
+    );
     const tree = await root.tree.context();
     const fs = tree.get('fs') as
       (FsLookupService & { provider?: string; contractVersion?: string }) | undefined;
@@ -289,7 +297,7 @@ describe('B：出貨清單上的 submit-record 經樹進來，位置與名字不
       kind: 'not-attached',
     });
     const tools = tree.get('tools') as { contractVersion?: string } | undefined;
-    expect(tools?.contractVersion).toBe('2.11.0');
+    expect(tools?.contractVersion).toBe('2.12.0');
   }, 60000);
 
   it('fs 那一列是必掛的：它起不來，submit_record 沒有地方問 fs，整個起不來', () => {
@@ -299,7 +307,10 @@ describe('B：出貨清單上的 submit-record 經樹進來，位置與名字不
   it('樹上折進來的閘門：來源仍是 submit-record (submit-record)，只對 submit_record 回 ask（否定面：別的工具走到鏈底 allow）', async () => {
     const { env } = home();
     const root = newRoot();
-    const loaded = await loadDefaultPlugins({ env, warn: warnNothing }, { tree: root.tree });
+    const loaded = await loadDefaultPlugins(
+      { env, patches: [OPTIONAL_ROWS_PATCH], warn: warnNothing },
+      { tree: root.tree },
+    );
     const { registry, dispose } = await bareTool(loaded);
     try {
       const listeners = registry.approvals.listeners();
@@ -660,7 +671,10 @@ describe('三個入口各有一條（拿掉任一入口的接線要紅）', () =
       contained: true,
     });
     roots.push(root);
-    const loaded = await loadDefaultPlugins({ env, warn: warnNothing }, { tree: root.tree });
+    const loaded = await loadDefaultPlugins(
+      { env, patches: [OPTIONAL_ROWS_PATCH], warn: warnNothing },
+      { tree: root.tree },
+    );
     const assembly = await root.boot('cli', { plugins: loaded.plugins });
     const workspace = scratch('nexus-submit-cli-tree-');
     const built = await assembly.create(
@@ -686,8 +700,16 @@ describe('三個入口各有一條（拿掉任一入口的接線要紅）', () =
   it('沒有樹的呼叫端：同一個行程裡兩份無樹組裝（同一個 thread id、各自的工作區）各用各的 backend，互不相見', async () => {
     const { env } = home();
     // 沒有樹：`loadDefaultPlugins` 不帶 tree，橋接列走 `bindDetached`，查找是那一次組裝自己的 host-services `fs`。
-    const loadedA = await loadDefaultPlugins({ env, warn: warnNothing });
-    const loadedB = await loadDefaultPlugins({ env, warn: warnNothing });
+    const loadedA = await loadDefaultPlugins({
+      env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: warnNothing,
+    });
+    const loadedB = await loadDefaultPlugins({
+      env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: warnNothing,
+    });
     const workspaceA = scratch('nexus-submit-detached-a-');
     const workspaceB = scratch('nexus-submit-detached-b-');
     const builtA = await createCliAgent(

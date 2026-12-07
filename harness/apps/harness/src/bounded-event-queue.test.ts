@@ -10,7 +10,7 @@ import {
 } from './bounded-event-queue.js';
 
 /**
- * 下行訂閱者的位元組有界佇列（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504) 第 3 步）的單元。
+ * 下行訂閱者的位元組有界佇列的單元。
  * 逐點釘：用 UTF-8 位元組計、`已排 + 這顆 > 上限` 才拒、
  * 拒了不收；多出的是補送（`seed`），照算位元組但不判上限。
  */

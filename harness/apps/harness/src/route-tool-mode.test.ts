@@ -1,5 +1,5 @@
 /**
- * 路由自己的檔案政策是寫死的，但 rg 上不上 OS 沙箱要跟著會話（#1946）：沒有 Landlock 的主機用 `danger-full-access` 時，路由的根
+ * 路由自己的檔案政策是寫死的，但 rg 上不上 OS 沙箱要跟著會話：沒有 Landlock 的主機用 `danger-full-access` 時，路由的根
  * 一存在，搜 `/` 就會走到路由，路由回 sandbox-unavailable 會讓 `grep` 與 `glob` 都整筆回 error。
  */
 
@@ -20,7 +20,6 @@ import { toAgentInvocation } from './messages.js';
 import type { SandboxMode } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createToolResultStash, stashSessionDirName } from './tool-result-stash.js';
 
 vi.mock('./tool-launcher.js', async (importActual) => {
@@ -146,7 +145,7 @@ describe('沒有沙箱後端的主機上，搜 / 碰到路由', () => {
         summarization: false,
         observationPolicy: false,
       });
-      const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'routes');
+      const pump = new ThreadPump(built.agent, 'routes');
       const detach = built.attachSession(pump.sessions);
       try {
         await pump.submit({

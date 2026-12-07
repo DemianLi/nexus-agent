@@ -21,9 +21,9 @@
  * （`./skills-middleware.ts`、`./memory-middleware.ts`，[#440](https://github.com/DemianLi/nexus-agent/issues/440)、
  * [#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）。
  *
- * **`read_file` 的描述不是基座的原文**（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563)）：預設行數與行號格式經 `createFilesystemMiddleware` 的
+ * **`read_file` 的描述不是基座的原文**：預設行數與行號格式經 `createFilesystemMiddleware` 的
  * `customToolDescriptions` 換掉，換成什麼由 fold 算好放在 {@link FoldedAgentParams.fileToolDescriptions}（`./fs-tool-descriptions.ts`）。這是跟
- * `createDeepAgent` 的**明文差異**，`assembly-parity.test.ts` 列出差在哪。「先讀後改」不在描述裡，照 dsh 在系統提示詞（`./observation.ts`）。
+ * `createDeepAgent` 的**明文差異**，`assembly-parity.test.ts` 列出差在哪。
  *
  * ## 照抄基座的組裝順序，不是照猜
  *
@@ -36,7 +36,7 @@
  * 同名的 fold middleware 原地換掉 core／tail 裡的預設（摘要就是這樣被換成我們的），沒撞名的新 middleware
  * 插在 core 與 tail 之間——**換模型與圖片省略例外，搬到 core 前面**（#1369，見 {@link mergeMiddlewareStack}）。**對照的證據**是 `harness/apps/harness/src/assembly-parity.test.ts`：同一份 fold
  * 產物分別走 `createDeepAgent` 與這裡，middleware 名稱與順序、工具、系統提示、兩邊第一次送給模型的
- * 請求（root 與子代理）要逐位元組相同。基座移除之前，那條測試同時是升版絆索。
+ * 請求（root 與子代理）要逐位元組相同。
  *
  * ## 不做的事：拒絕，不悄悄少做
  *
@@ -70,6 +70,8 @@ import {
   MODEL_SELECTION_MIDDLEWARE_NAME,
   SUBAGENT_MODEL_FOLLOW_MIDDLEWARE_NAME,
 } from './model-selection.js';
+import { adaptLangGraph } from './langgraph-agent.js';
+import type { LoopAgent } from './loop-agent.js';
 import { createNativeAgent } from './native-loop/agent.js';
 import { createPatchToolCallsMiddleware } from './patch-tool-calls.js';
 import { HISTORY_FROM_LOG_MIDDLEWARE_NAME } from './history-shadow.js';
@@ -95,7 +97,7 @@ export interface AssembleAgentParams extends FoldedAgentParams {
    */
   withoutSubagents?: boolean;
   /**
-   * 誰跑 agent loop（[#2356](https://github.com/DemianLi/nexus-agent/issues/2356)）：`langgraph`（省略時）是 `createAgent` 編的圖，`native` 是
+   * 誰跑 agent loop：`langgraph`（省略時）是 `createAgent` 編的圖，`native` 是
    * `native-loop/agent.ts`，同一串 middleware 照 `createAgent` 的節點順序跑。
    */
   loop?: AgentLoopKind;
@@ -110,7 +112,7 @@ export const AGENT_LOOP_KINDS = ['langgraph', 'native'] as const;
 export type AgentLoopKind = (typeof AGENT_LOOP_KINDS)[number];
 
 /**
- * 排在**預設疊前面**的那幾顆的名字（#1369）：換模型（root 一顆、子代理跟隨一顆）與圖片省略。
+ * 排在**預設疊前面**的那幾顆的名字：換模型（root 一顆、子代理跟隨一顆）與圖片省略。
  *
  * 它們的設計位置是「洋蔥最外面」（`fold.ts` 槽位表的註解）：摘要器、起訖、用量與 plugin middleware 看到的
  * `request.model` 要是這一步選中的那顆，摘要器估算看到的要是省略過的圖。**但槽位表的順序只決定新名字之間的先後**——
@@ -134,8 +136,6 @@ const OUTSIDE_DEFAULTS: ReadonlySet<string> = new Set([
  * 渲染那半之後沒有別的系統提示或工具清單 cell，記憶仍是最後一塊（`memory-prompt-order.test.ts` 釘位置）。
  * 讀檔那半被同名的 custom 蓋掉時（`mergeMiddlewareStack` 的規則）渲染那半不加：整顆被換掉就是整顆。
  *
- * @param merged - {@link mergeMiddlewareStack} 的結果。
- * @param parts - 記憶的兩半。
  * @returns 渲染那半插好的新陣列；讀檔那半不在 `merged` 裡就原樣回。
  */
 function withMemoryPromptBeforeSnapshot(
@@ -164,10 +164,8 @@ function withMemoryPromptBeforeSnapshot(
  * 而同名取代這條縫（摘要器的唯一入口）又不能動，所以搬的是它們，不是摘要器。
  *
  * @param defaults - 預設疊。
- * @param custom - 呼叫端給的。
  * @param tail - 排在最後的尾段。
  * @param options - `appendNew: false` 時沒撞名的 custom 不加進去。
- * @returns 合併後的疊。
  */
 export function mergeMiddlewareStack(
   defaults: readonly AgentMiddleware[],
@@ -233,7 +231,6 @@ export function filesystemMiddlewareOptions(input: {
  * 名字、工具、`beforeAgent` 與洋蔥裡的位置照基座。native 的 root 把這顆的 `beforeAgent` 換成空函式（`native-loop/native-noop-cells.ts`）。
  *
  * @param options - {@link filesystemMiddlewareOptions} 給的選項。
- * @returns 掛進疊裡的那一顆。
  */
 function filesystemMiddleware(
   options: NonNullable<Parameters<typeof createFilesystemMiddleware>[0]>,
@@ -264,8 +261,6 @@ function filesystemMiddleware(
  *
  * 不收 `taskDescription`、`generalPurposeAgent` 固定 `false`：覆寫的定義只照子代理清單造，這兩格會讓基座的 `task` 跟它不一樣。
  *
- * @param options - 交給基座的其餘選項。
- * @returns 掛進疊裡的那一顆。
  */
 function subAgentMiddleware(
   options: Omit<
@@ -302,7 +297,6 @@ function subAgentMiddleware(
  * **一次性子代理（經 `task`）與背景子代理（經 `compileSubagentGraph`）共用這一個函式**；`subagent-graph.test.ts` 的漂移絆索
  * 守兩條路模型看到的一樣。
  *
- * @param spec - 子代理規格。
  * @param context - 後端、全域權限、`tool-fs` 設定（白名單），與 fold 算好的檔案工具描述。
  * @returns 預設疊；呼叫端再用 {@link mergeMiddlewareStack} 併上規格自己帶的。
  */
@@ -383,7 +377,7 @@ function assertSupportedSubagent(spec: SubAgent): void {
  *   那層 `withConfig({ recursionLimit: 10000 })` 本來就被我們蓋掉，這裡不再放。
  * @throws 沒有模型或 backend、沒有 `general-purpose`、規格帶了不支援的欄位。
  */
-export function assembleAgent(params: AssembleAgentParams) {
+export function assembleAgent(params: AssembleAgentParams): LoopAgent {
   const { model, backend, checkpointer, store } = params;
   if (model === undefined) throw new Error('組裝 agent 需要模型：fold 的產物沒有 model');
   if (backend === undefined) throw new Error('組裝 agent 需要 backend：fold 的產物沒有 backend');
@@ -511,9 +505,7 @@ export function assembleAgent(params: AssembleAgentParams) {
     checkpointer,
     store,
   });
-  if (params.loop !== 'native') return agent;
-  // 呼叫端拿到的型別仍是 `createAgent` 推導出來的那一個：harness 只叫兩者都有的那幾個成員（見 `NativeAgent` 的類別說明），
-  // TODO(#2363) 拿掉 LangChain 時換成自己的介面。編好的圖不用，只為了型別與參數檢查留著。
+  if (params.loop !== 'native') return adaptLangGraph(agent);
   return createNativeAgent({
     model,
     systemPrompt,
@@ -521,5 +513,5 @@ export function assembleAgent(params: AssembleAgentParams) {
     middleware,
     ...(params.events !== undefined && { events: params.events }),
     ...(store !== undefined && { store }),
-  }) as unknown as typeof agent;
+  });
 }

@@ -1,5 +1,5 @@
 /**
- * 同一步多顆工具呼叫的**獨佔屏障**（[#711](https://github.com/DemianLi/nexus-agent/issues/711) 第 2 步）：
+ * 同一步多顆工具呼叫的**獨佔屏障**：
  * 沒宣告「可以重疊」的工具呼叫單獨跑，同時也是順序屏障——前面的跑完它才開始，它跑完後面的才開始。
  *
  * ## 分類
@@ -20,7 +20,7 @@
  * - **屏障是排在圍堵外面一格的工具步驟（`ToolCallStep`）**——這是本檔最重要的位置約束：等待的呼叫在通過屏障之前**什麼都不做**，
  *   不能先被圍堵記一顆 `tool/call`（resume 重跑會記第二顆）。它自己只會拋一種東西——不帶酬載的 `GraphInterrupt`，是控制流，
  *   不需要圍堵接。圍堵「必須是第 0 格」那條約束管的是工具失敗不能殺掉整場 run，屏障沒有失敗路徑。
- * - **核准中斷**（#711）：核准是工具呼叫裡的 `interrupt()`，LangGraph 的語意是那一顆拋出之後整個 superstep 等其他 task 收完才交出中斷。屏障上等待的呼叫若
+ * - **核准中斷**：核准是工具呼叫裡的 `interrupt()`，LangGraph 的語意是那一顆拋出之後整個 superstep 等其他 task 收完才交出中斷。屏障上等待的呼叫若
  *   一直等前面那顆 exclusive「跑完」，superstep 收不完、中斷交不出去，死鎖；若等它「結束（含中斷）」就往下跑，順序被打破。
  *   所以前面那顆**中斷**時，等它的呼叫**一起退出**——拋一顆空的 `GraphInterrupt`。實測（`harness/apps/harness/src/tool-barrier.test.ts`）：它沒有寫 `INTERRUPT`
  *   也沒有任何寫入，resume 時被當成沒跑過的 task 重跑；沒有卡、不要求回答、不再次中斷、`tool/call` 只記真的開跑那一次。
@@ -132,8 +132,7 @@ function owningMessage(
  * 造屏障 middleware。**一個 agent 一份**：紀錄在閉包裡。
  *
  * @param safeNames - 用名字宣告可以重疊的工具；省略即 {@link DEFAULT_PARALLEL_SAFE_TOOLS}。
- * @param serial - 為真時**每一顆都當獨佔**（不看宣告），同一步的呼叫一顆一顆照模型給的順序跑。這是上限設 1 的實作
- *   （[#711](https://github.com/DemianLi/nexus-agent/issues/711)）：LangGraph 的 `maxConcurrency: 1` 會把第一顆之後的呼叫靜靜丟掉（見
+ * @param serial - 為真時**每一顆都當獨佔**（不看宣告），同一步的呼叫一顆一顆照模型給的順序跑。這是上限設 1 的實作：LangGraph 的 `maxConcurrency: 1` 會把第一顆之後的呼叫靜靜丟掉（見
  *   `settings/agent-loop.ts` 檔頭偏離 0），所以串行改由這道屏障承擔，`maxConcurrency` 另外墊在 2 以上。
  * @param sessions - 那條 thread 的 `registry.sessions`：`history-source=log` 時從日誌認這一步（{@link toolCallOwner}），找不到這次呼叫的日誌時這一步就拋。省略就只讀 state。
  * @returns 可以放進 middleware 陣列、排在圍堵外面的實例。

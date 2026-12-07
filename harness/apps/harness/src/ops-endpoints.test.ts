@@ -1,8 +1,8 @@
 /**
- * 探針與指標端點自己的邏輯（[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)）：用**真的 wire handler**（`isClosing`／`threadCount`
+ * 探針與指標端點自己的邏輯：用**真的 wire handler**（`isClosing`／`threadCount`
  * 是它的），端點直接餵 `Request`，不經 serve 的組裝——那一段在 `serve-ops-endpoints.test.ts`。
  *
- * 對應卡上的驗收 1（圍欄）、2（探針不帶資料）、3（就緒跟著收尾走）、4（到上限仍就緒）、5（指標的 token）、7（格式）。
+ * 量的是：圍欄、探針不帶資料、就緒跟著收尾走、到上限仍就緒、指標的 token、格式。
  */
 
 import { DELETED_THREADS_PATH, historyPath, THREAD_SEARCH_PATH, THREADS_PATH } from '@nexus/wire';
@@ -28,7 +28,6 @@ import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import type { StorageArea } from './storage-probe.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadAgent } from './wire-handler.js';
 
@@ -42,7 +41,7 @@ async function realAgent(): Promise<ThreadAgent> {
     plugins: [],
   });
   return {
-    agent: built.agent as unknown as PumpAgent,
+    agent: built.agent,
     commands: emptyCommandPoint(),
     attachSessions: composeAttachSessions(built),
     dispose: built.dispose,

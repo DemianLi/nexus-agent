@@ -23,28 +23,16 @@ import {
 } from '@/features/threads/fork';
 import { ONE_TURN_HISTORY } from '@/test/app-harness.fixture';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
+import { frame, reply, setSeq } from '@/test/frame';
+import { memoryStorage } from '@/test/memory-storage';
 
 /**
  * 回覆下面的分支鈕（[#1581](https://github.com/DemianLi/nexus-agent/issues/1581) 刀 2）。
  *
- * **server 怎麼分、切點換算對不對驗在 `@nexus/harness`**（#1580）；「失敗收尾」那一格怎麼標驗在 `@nexus/wire` 的
+ * **server 怎麼分、切點換算對不對驗在 `@nexus/harness`**；「失敗收尾」那一格怎麼標驗在 `@nexus/wire` 的
  * `turn-tail.test.ts`；佔位與晚到的清單驗在 `features/threads/status.test.ts`。這裡驗點下去之後送了什麼、照什麼順序、畫面變成什麼，
  * 所以 client 是假的、frame 是手餵的。
  */
-
-function memoryStorage(): Storage {
-  const entries = new Map<string, string>();
-  return {
-    get length() {
-      return entries.size;
-    },
-    clear: () => entries.clear(),
-    getItem: (key) => entries.get(key) ?? null,
-    key: (index) => [...entries.keys()][index] ?? null,
-    removeItem: (key) => void entries.delete(key),
-    setItem: (key, value) => void entries.set(key, String(value)),
-  };
-}
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());
@@ -56,30 +44,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-let seq = 0;
-function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
-
 function turn(id: string, text: string, end: 'completed' | 'failed' = 'completed'): Event[] {
-  const namespace = ['model_request:1'];
   return [
     frame('lifecycle', [], { event: 'running', graph_name: 'root' }),
-    frame('messages', namespace, { event: 'message-start', id: `run-${id}`, run_id: id }),
-    frame('messages', namespace, {
-      event: 'content-block-delta',
-      index: 0,
-      delta: { type: 'text-delta', text },
-      run_id: id,
-    }),
-    frame('messages', namespace, { event: 'message-finish', reason: 'stop', run_id: id }),
+    ...reply(id, text),
     end === 'completed'
       ? frame('lifecycle', [], { event: 'completed', graph_name: 'root' })
       : frame('lifecycle', [], { event: 'failed', graph_name: 'root', error: '模型斷線（#1581）' }),
@@ -88,7 +56,7 @@ function turn(id: string, text: string, end: 'completed' | 'failed' = 'completed
 
 /** 三輪的來源，標題「計劃（1）」；`failedSecond` 讓第二輪失敗收尾。frame 當場建，seq 才會照順序。 */
 function source(options: { readonly failedSecond?: boolean; readonly title?: string } = {}) {
-  seq = 0;
+  setSeq(0);
   return [
     ...(options.title === undefined
       ? []
@@ -106,7 +74,7 @@ function fakeClient(
     readonly events?: readonly Event[];
     readonly fork?: () => Promise<CommandOutcome<ThreadForkResult>>;
     readonly rename?: (title: string) => Promise<CommandOutcome<ThreadRenameResult>>;
-    /** 換掉清單的回應（#1964）；沒給就照真的 server 列。 */
+    /** 換掉清單的回應；沒給就照真的 server 列。 */
     readonly list?: () => Promise<ThreadListOutcome>;
   } = {},
 ) {
@@ -249,7 +217,7 @@ describe('分支鈕放哪、能不能按', () => {
   });
 
   it('新的一輪在串流：那一輪沒有鈕，更早那一輪照樣分得出去（server 不看來源在不在跑）', async () => {
-    seq = 0;
+    setSeq(0);
     const namespace = ['model_request:1'];
     const events = [
       ...turn('t1', '第一輪收尾。'),
@@ -276,7 +244,7 @@ describe('分支鈕放哪、能不能按', () => {
   });
 
   it('不是收尾的那一則沒有分支鈕', async () => {
-    seq = 0;
+    setSeq(0);
     const namespace = ['model_request:1'];
     const events = [
       frame('lifecycle', [], { event: 'running', graph_name: 'root' }),

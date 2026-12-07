@@ -1,5 +1,5 @@
 /**
- * harness 的兩格在 native 的工具鏈上（#2416）：host-tools、background-delegation
+ * harness 的兩格在 native 的工具鏈上：host-tools、background-delegation
  * 都登記了工具步驟（`@nexus/core` 的 `withToolCallStep`），root 與前景子代理由 native 直接呼叫那一步、不經那顆的 `wrapToolCall`。
  * `langgraph` 兩邊都經 `wrapToolCall`。
  *
@@ -8,24 +8,23 @@
  * 數每一格對每一次呼叫各被叫了幾次。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { HumanMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { SessionRegistry, toolCallStepOf, withToolCallStep, wrapToolCallWith } from '@nexus/core';
 import type { PluginEntry, ToolCallStep } from '@nexus/core';
-import { SANDBOX_POLICY_SERVICE } from '@nexus/plugin-sandbox-policy';
-import type { SandboxModeController } from '@nexus/plugin-sandbox-policy';
-import { workspaceChangesPlugin } from '@nexus/plugin-workspace-changes';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SANDBOX_MODE_SERVICE, SANDBOX_POLICY_SERVICE } from '@nexus/fs';
+import type { SandboxModeService, SandboxPolicyService } from '@nexus/fs';
+import { createWorkspaceChanges } from '../../../packages/nexus-plugin-workspace-changes/test/workspace-changes-shell.test.helper.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { BACKGROUND_DELEGATION_MIDDLEWARE_NAME } from './background-delegation.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { createHostToolsSlot, HOST_TOOLS_MIDDLEWARE_NAME, hostToolsEntry } from './host-tools.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 
@@ -122,13 +121,16 @@ function flipAfterDelegating(flipped: string[], names: Map<string, string>): Plu
     plugin: {
       name: 'zz-flip-after-delegating',
       apply(registry) {
-        const { controller } = registry.services.get(SANDBOX_POLICY_SERVICE) as {
-          readonly controller: SandboxModeController;
-        };
         registry.events.on('tools/execute', (exec, next) => {
           names.set(exec.callId, exec.name);
           const result = next();
           if (exec.callId === 'root-sub') {
+            const { thread } = registry.services.get(
+              SANDBOX_POLICY_SERVICE,
+            ) as SandboxPolicyService;
+            const controller = (
+              registry.services.get(SANDBOX_MODE_SERVICE) as SandboxModeService
+            ).forThread(thread)!;
             controller.switchTo('read-only');
             flipped.push(controller.current);
           }
@@ -141,10 +143,7 @@ function flipAfterDelegating(flipped: string[], names: Map<string, string>): Plu
 
 let workspace: string;
 beforeEach(async () => {
-  workspace = await mkdtemp(join(tmpdir(), 'nexus-plugin-tool-cells-'));
-});
-afterEach(async () => {
-  await rm(workspace, { recursive: true, force: true });
+  workspace = temps.tempDir('nexus-plugin-tool-cells-');
 });
 
 /**
@@ -166,7 +165,7 @@ async function run(loop: 'native' | 'langgraph', beforeSandbox: readonly PluginE
         ...shipped.flatMap((entry) =>
           entry.id === 'sandbox-policy' ? [...beforeSandbox, entry] : [entry],
         ),
-        { plugin: workspaceChangesPlugin, config: {} },
+        createWorkspaceChanges({}),
         worker,
         hostToolsEntry(createHostToolsSlot()),
       ],

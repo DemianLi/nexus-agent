@@ -1,0 +1,2545 @@
+{
+  "schema": 1,
+  "base": "9c1f7018cec8fc6246136ff513c2b7136cf76405",
+  "workspace_packages": [
+    "@nexus/agent-loop",
+    "@nexus/approval-channel",
+    "@nexus/brand",
+    "@nexus/commands",
+    "@nexus/cordis",
+    "@nexus/cordis-plugin-include",
+    "@nexus/cordis-plugin-loader",
+    "@nexus/cordis-plugin-logger-console",
+    "@nexus/core",
+    "@nexus/core-settings",
+    "@nexus/deque",
+    "@nexus/feedback",
+    "@nexus/fs",
+    "@nexus/goal",
+    "@nexus/harness",
+    "@nexus/host-bridge",
+    "@nexus/mcp-pool",
+    "@nexus/permission-presets",
+    "@nexus/plugin-agent-instructions",
+    "@nexus/plugin-ask-user",
+    "@nexus/plugin-diagram",
+    "@nexus/plugin-echo",
+    "@nexus/plugin-feedback",
+    "@nexus/plugin-goal",
+    "@nexus/plugin-mcp",
+    "@nexus/plugin-memory",
+    "@nexus/plugin-model-usage",
+    "@nexus/plugin-observation-policy",
+    "@nexus/plugin-permission-presets",
+    "@nexus/plugin-plan-mode",
+    "@nexus/plugin-present",
+    "@nexus/plugin-repeat-reminder",
+    "@nexus/plugin-sandbox-policy",
+    "@nexus/plugin-skills",
+    "@nexus/plugin-submit-record",
+    "@nexus/plugin-summarization",
+    "@nexus/plugin-system-prompt",
+    "@nexus/plugin-telemetry-otel",
+    "@nexus/plugin-time-context",
+    "@nexus/plugin-todo",
+    "@nexus/plugin-token-meter",
+    "@nexus/plugin-tool-result-pruner",
+    "@nexus/plugin-trajectory",
+    "@nexus/plugin-workspace-changes",
+    "@nexus/projections",
+    "@nexus/sdk",
+    "@nexus/session",
+    "@nexus/skills",
+    "@nexus/subprocess",
+    "@nexus/system-prompt",
+    "@nexus/timeout",
+    "@nexus/tool-adapter",
+    "@nexus/tool-result",
+    "@nexus/tools",
+    "@nexus/web",
+    "@nexus/wire"
+  ],
+  "entries": [
+    {
+      "ecosystem": "cargo",
+      "name": "landlock",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/native/sandbox-spawner/Cargo.toml",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.4.7",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/landlock-lsm/rust-landlock",
+      "owner": "landlock-lsm",
+      "owner_source": "crate 的 Cargo.toml 的 repository 欄位（本機 cargo registry 的原始碼）",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "libc",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/native/sandbox-spawner/Cargo.toml",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.2.191",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-lang/libc",
+      "owner": "rust-lang",
+      "owner_source": "crate 的 Cargo.toml 的 repository 欄位（本機 cargo registry 的原始碼）",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "reqwest",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.13.5",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/seanmonstar/reqwest",
+      "owner": "seanmonstar",
+      "owner_source": "crate 的 Cargo.toml 的 repository 欄位（本機 cargo registry 的原始碼）",
+      "author": "Sean McArthur",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "rmcp",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
+          "section": "dependencies"
+        }
+      ],
+      "version": "3.9.0",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/modelcontextprotocol/rust-sdk/",
+      "owner": "modelcontextprotocol",
+      "owner_source": "crate 的 Cargo.toml 的 repository 欄位（本機 cargo registry 的原始碼）",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "rustls",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.23.46",
+      "license": "Apache-2.0 OR ISC OR MIT",
+      "repository": "https://github.com/rustls/rustls",
+      "owner": "rustls",
+      "owner_source": "crate 的 Cargo.toml 的 repository 欄位（本機 cargo registry 的原始碼）",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "saphyr-parser",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.3.3",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/saphyr-rs/saphyr",
+      "owner": "saphyr-rs",
+      "owner_source": "crate 的 Cargo.toml 的 repository 欄位（本機 cargo registry 的原始碼）",
+      "author": "Ethiraric、David Aguilar、Yuheng Chen",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "serde_json",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.0.154",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/serde-rs/json",
+      "owner": "serde-rs",
+      "owner_source": "crate 的 Cargo.toml 的 repository 欄位（本機 cargo registry 的原始碼）",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "tokio",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.54.1",
+      "license": "MIT",
+      "repository": "https://github.com/tokio-rs/tokio",
+      "owner": "tokio-rs",
+      "owner_source": "crate 的 Cargo.toml 的 repository 欄位（本機 cargo registry 的原始碼）",
+      "author": "Tokio Contributors",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@eslint-community/regexpp",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "4.12.2",
+      "license": "MIT",
+      "repository": "https://github.com/eslint-community/regexpp",
+      "owner": "eslint-community",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Toru Nagashima",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@langchain/core",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-agent-loop/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-goal/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-present/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-time-context/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-todo/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-adapter/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tools/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.2.9",
+      "license": "MIT",
+      "repository": "git@github.com:langchain-ai/langchainjs.git",
+      "owner": "langchain-ai",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "LangChain",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@langchain/langgraph",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-goal/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-adapter/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.4.19",
+      "license": "MIT",
+      "repository": "git+ssh://git@github.com/langchain-ai/langgraphjs.git",
+      "owner": "langchain-ai",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "LangChain",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@langchain/langgraph-checkpoint",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.1.5",
+      "license": "MIT",
+      "repository": "git+ssh://git@github.com/langchain-ai/langgraphjs.git",
+      "owner": "langchain-ai",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "LangChain",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@langchain/langgraph-sdk",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.9.31",
+      "license": "MIT",
+      "repository": "git+ssh://git@github.com/langchain-ai/langgraphjs.git",
+      "owner": "langchain-ai",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@langchain/openai",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.5.10",
+      "license": "MIT",
+      "repository": "git@github.com:langchain-ai/langchainjs.git",
+      "owner": "langchain-ai",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "LangChain",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@langchain/protocol",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-wire/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.0.18",
+      "license": "MIT",
+      "repository": null,
+      "owner": "LangChain, Inc.",
+      "owner_source": "安裝版 package.json 沒有 repository 欄位；LICENSE 第 3 行寫 Copyright (c) 2026 LangChain, Inc.，README 指向 github.com/langchain-ai/agent-protocol",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@modelcontextprotocol/client",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "2.3.1",
+      "license": "Apache-2.0",
+      "repository": "git+https://github.com/modelcontextprotocol/typescript-sdk.git",
+      "owner": "modelcontextprotocol",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Anthropic, PBC",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@modelcontextprotocol/node",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "2.1.1",
+      "license": "Apache-2.0",
+      "repository": "git+https://github.com/modelcontextprotocol/typescript-sdk.git",
+      "owner": "modelcontextprotocol",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Anthropic, PBC",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@modelcontextprotocol/sdk",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "1.32.0",
+      "license": "MIT",
+      "repository": "git+https://github.com/modelcontextprotocol/typescript-sdk.git",
+      "owner": "modelcontextprotocol",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Anthropic, PBC",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@modelcontextprotocol/server",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "2.3.1",
+      "license": "Apache-2.0",
+      "repository": "git+https://github.com/modelcontextprotocol/typescript-sdk.git",
+      "owner": "modelcontextprotocol",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Anthropic, PBC",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@nexus/cordis",
+      "kind": "vendored-copy",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-agent-loop/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-approval-channel/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-approval-channel/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-commands/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-commands/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-fs/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-fs/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-feedback/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-goal/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-present/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-skills/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-time-context/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-todo/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-projections/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-projections/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-sdk/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-session/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-session/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-skills/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-skills/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-adapter/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tools/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-wire/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/include/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/vendor/loader/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/vendor/logger-console/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "4.0.0-rc.12",
+      "license": "MIT",
+      "repository": null,
+      "owner": "cordiverse",
+      "owner_source": "harness/vendor/README.md 清單：上游 cordis，github.com/cordiverse/cordis @ 01b396240ce47cf2779c40af9bc445bb748fe112",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@nexus/cordis-plugin-include",
+      "kind": "vendored-copy",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.2.0",
+      "license": "MIT",
+      "repository": null,
+      "owner": "cordiverse",
+      "owner_source": "harness/vendor/README.md 清單：上游 @cordisjs/plugin-include，github.com/cordiverse/cordis @ 01b396240ce47cf2779c40af9bc445bb748fe112",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@nexus/cordis-plugin-loader",
+      "kind": "vendored-copy",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-agent-loop/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-approval-channel/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-commands/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-fs/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-projections/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-sdk/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-session/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-skills/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tools/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/include/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.0.0-rc.9",
+      "license": "MIT",
+      "repository": null,
+      "owner": "cordiverse",
+      "owner_source": "harness/vendor/README.md 清單：上游 @cordisjs/plugin-loader，github.com/cordiverse/cordis @ 01b396240ce47cf2779c40af9bc445bb748fe112",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@nexus/cordis-plugin-logger-console",
+      "kind": "vendored-copy",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.0.0",
+      "license": "MIT",
+      "repository": null,
+      "owner": "cordiverse",
+      "owner_source": "harness/vendor/README.md 清單：上游 @cordisjs/plugin-logger-console，github.com/cordiverse/cordis @ 01b396240ce47cf2779c40af9bc445bb748fe112",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@opentelemetry/api-logs",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.221.0",
+      "license": "Apache-2.0",
+      "repository": "open-telemetry/opentelemetry-js",
+      "owner": "open-telemetry",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "OpenTelemetry Authors",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@opentelemetry/exporter-logs-otlp-http",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.221.0",
+      "license": "Apache-2.0",
+      "repository": "git+https://github.com/open-telemetry/opentelemetry-js.git",
+      "owner": "open-telemetry",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "OpenTelemetry Authors",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@opentelemetry/otlp-exporter-base",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.221.0",
+      "license": "Apache-2.0",
+      "repository": "open-telemetry/opentelemetry-js",
+      "owner": "open-telemetry",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "OpenTelemetry Authors",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@opentelemetry/resources",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "2.10.0",
+      "license": "Apache-2.0",
+      "repository": "open-telemetry/opentelemetry-js",
+      "owner": "open-telemetry",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "OpenTelemetry Authors",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@opentelemetry/sdk-logs",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.221.0",
+      "license": "Apache-2.0",
+      "repository": "git+https://github.com/open-telemetry/opentelemetry-js.git",
+      "owner": "open-telemetry",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "OpenTelemetry Authors",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@standard-schema/spec",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/vendor/cordis/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.1.0",
+      "license": "MIT",
+      "repository": "https://github.com/standard-schema/standard-schema",
+      "owner": "standard-schema",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Colin McDonnell",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@types/compression",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "1.8.1",
+      "license": "MIT",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+      "owner": "DefinitelyTyped",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@types/js-yaml",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "4.0.9",
+      "license": "MIT",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+      "owner": "DefinitelyTyped",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@types/negotiator",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "0.6.5",
+      "license": "MIT",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+      "owner": "DefinitelyTyped",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@types/node",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-agent-loop/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-approval-channel/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-brand/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-commands/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core-settings/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-deque/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-feedback/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-fs/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-goal/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-host-bridge/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-permission-presets/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-echo/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-feedback/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-goal/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-memory/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-observation-policy/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-present/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-skills/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-summarization/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-time-context/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-todo/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-tool-result-pruner/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-projections/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-sdk/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-session/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-skills/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-subprocess/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-system-prompt/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-timeout/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-adapter/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-result/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tools/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-wire/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/cordis/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/include/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/loader/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/logger-console/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "24.13.3",
+      "license": "MIT",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+      "owner": "DefinitelyTyped",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@types/semver",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-sdk/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "7.8.0",
+      "license": "MIT",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+      "owner": "DefinitelyTyped",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@types/ws",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "8.18.1",
+      "license": "MIT",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+      "owner": "DefinitelyTyped",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@vscode/ripgrep",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.18.0",
+      "license": "MIT",
+      "repository": "https://github.com/microsoft/vscode-ripgrep",
+      "owner": "microsoft",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Rob Lourens",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "ajv",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "8.20.0",
+      "license": "MIT",
+      "repository": "ajv-validator/ajv",
+      "owner": "ajv-validator",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Evgeny Poberezkin",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "compression",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.8.2",
+      "license": "MIT",
+      "repository": "expressjs/compression",
+      "owner": "expressjs",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "cosmokit",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/vendor/cordis/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/vendor/include/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/vendor/loader/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/vendor/logger-console/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.8.1",
+      "license": "MIT",
+      "repository": "git+https://github.com/shigma/cosmokit.git",
+      "owner": "shigma",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Shigma",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "deepagents",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-present/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.13.1",
+      "license": "MIT",
+      "repository": "git+https://github.com/langchain-ai/deepagentsjs.git",
+      "owner": "langchain-ai",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "LangChain",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "diff",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "9.0.0",
+      "license": "BSD-3-Clause",
+      "repository": "https://github.com/kpdecker/jsdiff.git",
+      "owner": "kpdecker",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "eslint",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-agent-loop/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-approval-channel/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-brand/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-commands/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core-settings/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-deque/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-feedback/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-fs/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-goal/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-host-bridge/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-permission-presets/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-echo/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-feedback/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-goal/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-memory/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-observation-policy/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-present/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-skills/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-summarization/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-time-context/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-todo/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-tool-result-pruner/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-projections/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-sdk/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-session/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-skills/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-subprocess/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-system-prompt/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-timeout/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-adapter/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-result/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tools/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-wire/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "9.39.5",
+      "license": "MIT",
+      "repository": "eslint/eslint",
+      "owner": "eslint",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Nicholas C. Zakas",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "gpt-tokenizer",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "4.0.0",
+      "license": "MIT",
+      "repository": "https://github.com/niieani/gpt-tokenizer.git",
+      "owner": "niieani",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Bazyli Brzoska",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "js-tiktoken",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "1.0.21",
+      "license": "MIT",
+      "repository": "https://github.com/dqbd/tiktoken",
+      "owner": "dqbd",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "js-yaml",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "4.3.2",
+      "license": "MIT",
+      "repository": "nodeca/js-yaml",
+      "owner": "nodeca",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Vladimir Zapparov",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "langchain",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.5.10",
+      "license": "MIT",
+      "repository": "git+ssh://git@github.com/langchain-ai/langchainjs.git",
+      "owner": "langchain-ai",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "LangChain",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "langsmith",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.9.0",
+      "license": "MIT",
+      "repository": "git+https://github.com/langchain-ai/langsmith-sdk.git",
+      "owner": "langchain-ai",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "LangChain",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "negotiator",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "1.1.0",
+      "license": "MIT",
+      "repository": "jshttp/negotiator",
+      "owner": "jshttp",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "openai",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "7.5.0",
+      "license": "Apache-2.0",
+      "repository": "github:openai/openai-node",
+      "owner": "openai",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "OpenAI",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "semver",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-sdk/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "7.8.5",
+      "license": "ISC",
+      "repository": "git+https://github.com/npm/node-semver.git",
+      "owner": "npm",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "GitHub Inc.",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "sharp",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.35.5",
+      "license": "Apache-2.0",
+      "repository": "git+https://github.com/lovell/sharp.git",
+      "owner": "lovell",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Lovell Fuller",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tsx",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "4.23.12",
+      "license": "MIT",
+      "repository": "privatenumber/tsx",
+      "owner": "privatenumber",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Hiroki Osame",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "typescript",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-agent-loop/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-approval-channel/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-brand/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-commands/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core-settings/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-deque/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-feedback/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-fs/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-goal/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-host-bridge/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-permission-presets/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-echo/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-feedback/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-goal/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-memory/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-observation-policy/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-present/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-skills/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-summarization/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-time-context/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-todo/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-tool-result-pruner/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-projections/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-sdk/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-session/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-skills/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-subprocess/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-system-prompt/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-timeout/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-adapter/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-result/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tools/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-wire/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/cordis/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/include/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/loader/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/logger-console/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "5.9.3",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/microsoft/TypeScript.git",
+      "owner": "microsoft",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Microsoft Corp.",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "typescript-eslint",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-sdk/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "8.67.0",
+      "license": "MIT",
+      "repository": "https://github.com/typescript-eslint/typescript-eslint.git",
+      "owner": "typescript-eslint",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "undici",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "8.12.3",
+      "license": "MIT",
+      "repository": "git+https://github.com/nodejs/undici.git",
+      "owner": "nodejs",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "vitest",
+      "kind": "external",
+      "ships": false,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-agent-loop/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-approval-channel/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-brand/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-commands/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core-settings/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-deque/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-feedback/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-fs/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-goal/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-host-bridge/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-permission-presets/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-echo/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-feedback/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-goal/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-memory/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-observation-policy/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-present/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-skills/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-summarization/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-time-context/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-todo/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-tool-result-pruner/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-projections/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-sdk/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-session/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-skills/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-subprocess/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-system-prompt/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-timeout/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-adapter/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-result/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tools/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-wire/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/cordis/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/include/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/vendor/logger-console/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "4.1.11",
+      "license": "MIT",
+      "repository": "git+https://github.com/vitest-dev/vitest.git",
+      "owner": "vitest-dev",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Anthony Fu",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "ws",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "8.23.0",
+      "license": "MIT",
+      "repository": "git+https://github.com/websockets/ws.git",
+      "owner": "websockets",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Einar Otto Stangvik",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "yaml",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/vendor/include/package.json",
+          "section": "dependencies"
+        }
+      ],
+      "version": "2.9.1",
+      "license": "ISC",
+      "repository": "github:eemeli/yaml",
+      "owner": "eemeli",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Eemeli Aro",
+      "status": "查到"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "zod",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/apps/harness/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-agent-loop/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-commands/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-core/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-echo/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-feedback/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-goal/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-mcp/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-memory/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-observation-policy/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-present/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-skills/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-summarization/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-time-context/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-todo/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-tool-result-pruner/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-projections/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-sdk/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-skills/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tool-adapter/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tools/package.json",
+          "section": "peerDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-tools/package.json",
+          "section": "devDependencies"
+        }
+      ],
+      "version": "4.6.7",
+      "license": "MIT",
+      "repository": "git+https://github.com/colinhacks/zod.git",
+      "owner": "colinhacks",
+      "owner_source": "安裝版 package.json 的 repository 欄位",
+      "author": "Colin McDonnell",
+      "status": "查到"
+    }
+  ]
+}

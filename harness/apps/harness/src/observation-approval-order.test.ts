@@ -1,6 +1,5 @@
 /**
- * 要核准的寫檔，核准閘門先問、先讀後改後擋：沒讀過的檔照樣先出核准卡，策略的拒絕排在核准之後
- * （[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）。
+ * 要核准的寫檔，核准閘門先問、先讀後改後擋：沒讀過的檔照樣先出核准卡，策略的拒絕排在核准之後。
  *
  * 看的是會話日誌：`approval/asked` 出現在那次呼叫的 `tool/result` 之前，而且那則結果的碼是核准的，不是 `FS_NOT_OBSERVED`。
  * 磁碟上的檔不變。
@@ -21,7 +20,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const ORIGINAL = '原本的內容';
 
@@ -61,7 +59,7 @@ describe('要核准的寫檔：核准卡先出', () => {
       ],
       approvals: { policy: controller.source },
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'approval-order');
+    const pump = new ThreadPump(built.agent, 'approval-order');
     const detach = built.attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '動手。' });

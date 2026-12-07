@@ -1,5 +1,5 @@
 /**
- * 合併器本體（[#1071](https://github.com/DemianLi/nexus-agent/issues/1071)）。計時器換成假的，逐條釘死視窗的行為；
+ * 合併器本體。計時器換成假的，逐條釘死視窗的行為；
  * 走產品路徑的在 `projection-coalesce-wire.test.ts`。
  */
 

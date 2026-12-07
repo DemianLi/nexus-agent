@@ -1,6 +1,5 @@
 /**
- * **root-only 的工具在真的組裝裡擋不擋得住 subagent** ——
- * [#134](https://github.com/DemianLi/nexus-agent/issues/134)。
+ * **root-only 的工具在真的組裝裡擋不擋得住 subagent**。
  *
  * **執行期問不出「誰在叫」：我們的派發點是 LangGraph 的
  * ToolNode，插不進去**（見 [`tool-session-log.test.ts`](./tool-session-log.test.ts)）。
@@ -30,7 +29,6 @@ const REAL_RESULT = '真的那一顆跑了。';
  * 一個 root-only 的工具，加一個 subagent。
  *
  * @param calls - 真的那一顆每被叫到一次就推一筆。
- * @returns 可以放進組裝清單的 plugin。
  */
 function rootOnlyPlugin(calls: string[]): PluginEntry {
   return {
@@ -88,8 +86,6 @@ describe('root-only 的工具', () => {
   });
 
   /**
-   * **這一條是整張卡的驗收句。**
-   *
    * subagent 叫同一個名字，真的那一顆**一次都不會被叫到**——它拿到的是 fold 換上去的
    * 拒絕樁。基座若哪天不再照 fold 算出來的 `tools` 陣列給 subagent 工具（`fold.ts` 對
    * `agentParams.tools ?? defaultTools` 的那段註解就是在講這個交互），`calls` 會多出

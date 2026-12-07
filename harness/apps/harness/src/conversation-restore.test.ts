@@ -1,5 +1,5 @@
 /**
- * 續接之後模型記得之前的對話——[#306](https://github.com/DemianLi/nexus-agent/issues/306)「模型記得」那一半的驗收。
+ * 續接之後模型記得之前的對話。
  *
  * **判準是模型真的收到了什麼**，不是日誌、也不是畫面：`runCli` 與 `runServe` 不交出 agent，所以掛一顆記下每一次
  * 模型請求的 middleware（`conversation-restore.fixture.ts`）。續接是**另一個 `runCli`／另一台 server**，
@@ -9,7 +9,8 @@
  * 對不對。
  */
 
-import { appendFile, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
+import { appendFile, mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -42,6 +43,10 @@ import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { foldTurn, serveClient } from './fixtures.js';
 import { sessionEventsOf } from './session-files.fixture.js';
+import { relationshipViolations } from './session-relationships.testkit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const FIXTURE = fileURLToPath(new URL('./conversation-restore.patch.yml', import.meta.url));
 
@@ -85,12 +90,8 @@ describe('CLI 的 --resume', () => {
   let logs: string;
 
   beforeEach(async () => {
-    logs = await mkdtemp(join(tmpdir(), 'nexus-restore-logs-'));
+    logs = temps.tempDir('nexus-restore-logs-');
     seenRequests.length = 0;
-  });
-
-  afterEach(async () => {
-    await rm(logs, { recursive: true, force: true });
   });
 
   async function cli(argv: readonly string[], lines: string): Promise<string> {
@@ -98,7 +99,7 @@ describe('CLI 的 --resume', () => {
     const input = new PassThrough();
     input.end(lines);
     await runCli({
-      argv: [...argv, '--patch', FIXTURE],
+      argv: [...argv, '--patch', OPTIONAL_ROWS_PATCH, '--patch', FIXTURE],
       input,
       output: new PassThrough(),
       printer: { log: (line) => void out.push(line), error: (line) => void out.push(line) },
@@ -123,7 +124,7 @@ describe('CLI 的 --resume', () => {
     expect(shape(seenRequests[0] ?? [])).toEqual([...REMEMBERED, 'human:暗號是什麼']);
     expect(stdout).toContain('對話照日誌推回模型（6 則）');
     expect(stdout).toContain('虛擬檔案系統與會話歷史檔沒有回來');
-    expect(stdout).not.toContain('[不變量]');
+    expect(relationshipViolations(await readLog(runDir))).toEqual([]);
   });
 
   it('接第二次：第二段也回來，第一段沒有重複', async () => {
@@ -141,7 +142,7 @@ describe('CLI 的 --resume', () => {
   });
 
   /**
-   * 續接時另記這一次實際載入的清單（#1138）：header 沿用最初那一份，這一顆才說得出現在跑的是哪些。
+   * 續接時另記這一次實際載入的清單：header 沿用最初那一份，這一顆才說得出現在跑的是哪些。
    * 連續兩次空轉的續接只留一顆（內容相同不疊），而且第二次沒有多疊 `session/end-seed`。
    */
   it('續接寫一顆 session/resumed，帶這一次的插件清單；空轉的續接不疊', async () => {
@@ -165,7 +166,7 @@ describe('CLI 的 --resume', () => {
   });
 
   /**
-   * 核准政策跟著日誌走（#437）：上一次切成 `never`，`--resume` 之後仍是 `never`，空轉的續接不重釘一顆。
+   * 核准政策跟著日誌走：上一次切成 `never`，`--resume` 之後仍是 `never`，空轉的續接不重釘一顆。
    * 沒讀日誌的話，控制器照預設 `ask` 起算、日誌尾巴多一顆 `ask`——這條會紅。
    */
   it('核准政策跟著日誌走：記著 never 的日誌，續接之後不被預設的 ask 蓋回去', async () => {
@@ -209,7 +210,7 @@ describe('CLI 的 --resume', () => {
       },
     ]);
 
-    const stdout = await cli(['--resume', runDir], '還在嗎\n/exit\n');
+    await cli(['--resume', runDir], '還在嗎\n/exit\n');
 
     expect(shape(seenRequests[0] ?? []).slice(-4)).toEqual([
       'human:再回聲一次',
@@ -217,12 +218,12 @@ describe('CLI 的 --resume', () => {
       `tool:${TOOL_OUTCOME_UNKNOWN_TEXT}`,
       'human:還在嗎',
     ]);
-    expect(stdout).not.toContain('[不變量]');
+    expect(relationshipViolations(await readLog(runDir))).toEqual([]);
   });
 
   /**
-   * **#1190**：第一次模型呼叫就沒正常回來（按了停止、或供應商拋錯），整份日誌一則回覆都沒有。這不是舊格式漏記，
-   * 線上的圖狀態也留著使用者那句話，所以續接之後的第一次請求要帶它。修之前整份拒推，模型只看到續接後的新話。
+   * 第一次模型呼叫就沒正常回來（按了停止、或供應商拋錯），整份日誌一則回覆都沒有。這不是舊格式漏記，
+   * 線上的圖狀態也留著使用者那句話，所以續接之後的第一次請求要帶它。
    */
   it.each([
     [
@@ -285,7 +286,16 @@ describe('serve 重開之後', () => {
 
   async function start(root: string, lines: string[] = []): Promise<RunningServe> {
     running = await runServe({
-      argv: ['--port', '0', '--session-log', root, '--patch', FIXTURE],
+      argv: [
+        '--port',
+        '0',
+        '--session-log',
+        root,
+        '--patch',
+        OPTIONAL_ROWS_PATCH,
+        '--patch',
+        FIXTURE,
+      ],
       log: (line) => void lines.push(line),
       env: {},
     });
@@ -411,9 +421,8 @@ describe('過大的工具結果', () => {
 
     await restoreConversation(
       {
-        updateState: async (_config, values) => {
-          written.push(values);
-          return {};
+        seedThread: async (_config, messages) => {
+          written.push({ messages });
         },
       },
       'big',

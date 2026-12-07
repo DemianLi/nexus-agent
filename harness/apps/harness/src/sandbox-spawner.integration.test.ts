@@ -1,5 +1,5 @@
 /**
- * 真的 spawner 加真的 rg（#1946）：走 `ContainedFilesystemBackend` 的搜尋，驗沙箱裡的結果跟直接 spawn 一樣、擋得住該擋的、spawner
+ * 真的 spawner 加真的 rg：走 `ContainedFilesystemBackend` 的搜尋，驗沙箱裡的結果跟直接 spawn 一樣、擋得住該擋的、spawner
  * 掛了接得回來。只在 Linux 跑，`NEXUS_SPAWNER_BIN` 指到執行檔；CI 的 `sandbox-spawner` job 會設，沒設就跳過。
  */
 
@@ -24,7 +24,7 @@ import type { SandboxMode } from './contained-backend.js';
 import { resolveRgPath } from './rg-path.js';
 import { ripgrepReadRoots } from './ripgrep-sandbox.js';
 import { SpawnerSupervisor } from './sandbox-spawner-client.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { directToolLauncher } from './tool-process.js';
 import type { ToolLauncher, ToolRequest } from './tool-process.js';
 

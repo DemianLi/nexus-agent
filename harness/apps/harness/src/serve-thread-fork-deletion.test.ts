@@ -1,5 +1,5 @@
 /**
- * 刪除碰到分叉（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）：真 `runServe`、真落盤、腳本模型。
+ * 刪除碰到分叉：真 `runServe`、真落盤、腳本模型。
  *
  * 分出來的子會話是**獨立的 thread**：分叉時把來源的前綴抄進自己的檔（`isSeeded`），header 只留 `parentSession` 指回來源。
  * 刪除只搬那條會話與它的子代理，不搬分叉出去的子會話（`thread-deletion.ts` 的 `planItems`）。這一檔在產品路徑上驗兩個方向：
@@ -10,33 +10,23 @@
  * 祖先被刪之後外溢內容還找不找得到，在 [`fork-stash-deleted.test.ts`](./fork-stash-deleted.test.ts)。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-import { emptyConversation, reduceAll } from '@nexus/wire';
-import type { ConversationEntry, WireClient } from '@nexus/wire';
+import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { findSession } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { sayAndFold as say, historyEntries as entries } from './serve-under-test.fixture.js';
 
 const opened: ScriptedServe[] = [];
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   for (const serve of opened.splice(0)) await serve.close();
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
-
-async function tempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  temporary.push(dir);
-  return dir;
-}
 
 /** 每條 thread 各吃一份腳本、從第一輪開始，所以回覆照輪次編號就分得出是第幾輪。 */
 const TURNS: readonly ScriptedTurn[] = [
@@ -54,9 +44,9 @@ interface Rig {
 
 /** 一組落盤目錄與已刪除存放區，可以重複起、收同一台 serve。 */
 async function rig(): Promise<Rig> {
-  const root = await tempDir('nexus-fork-del-log-');
-  const deleted = await tempDir('nexus-fork-del-store-');
-  const workspace = await tempDir('nexus-fork-del-ws-');
+  const root = tempDir('nexus-fork-del-log-');
+  const deleted = tempDir('nexus-fork-del-store-');
+  const workspace = tempDir('nexus-fork-del-ws-');
   let current: ScriptedServe | undefined;
   return {
     root,
@@ -76,19 +66,6 @@ async function rig(): Promise<Rig> {
       current = undefined;
     },
   };
-}
-
-async function say(client: WireClient, threadId: string, text: string): Promise<void> {
-  const events = await client.openEvents(threadId);
-  expect((await client.runStart(threadId, text)).type).toBe('success');
-  await foldTurn(events);
-  await events.return?.(undefined);
-}
-
-async function entries(client: WireClient, threadId: string): Promise<ConversationEntry[]> {
-  const page = await client.threadHistory(threadId);
-  if (page.kind !== 'ok') throw new Error(`歷史拿不到：${page.message}`);
-  return [...reduceAll(emptyConversation(), page.result.events).entries];
 }
 
 /**

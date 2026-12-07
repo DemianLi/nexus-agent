@@ -1,5 +1,5 @@
 /**
- * 太大的人話在 wire 上的拒收（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）。量法對著基座比在
+ * 太大的人話在 wire 上的拒收。量法對著基座比在
  * `@nexus/core` 的 `human-message-admission.test.ts`；這一檔問的是接線：
  *
  * 1. `native` 下 `run.start`（送出與插話）與 `queue.update` 的 `edit` 拒收，日誌一個字都不寫；剛好等於上限的照收；點名的提示字算進去。
@@ -10,15 +10,15 @@
 
 import { createRegistry, HUMAN_MESSAGE_LIMIT_CHARS, mentionHintText } from '@nexus/core';
 import type { AgentLoopKind, SessionEvent } from '@nexus/core';
-import { createWireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, loopbackRequest, serveClient, TEST_BROWSER_AUTH } from './fixtures.js';
+import { foldTurn, serveClient, TEST_BROWSER_AUTH, until, wireClientOver } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const TOO_LARGE = 'x'.repeat(HUMAN_MESSAGE_LIMIT_CHARS + 1);
 const AT_LIMIT = 'y'.repeat(HUMAN_MESSAGE_LIMIT_CHARS);
@@ -41,18 +41,10 @@ function sayCommand(touched: string[]) {
   return registry.commands;
 }
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
 /** 第一輪等 `hold` 開了才收尾的假 agent，讓後面送的那幾件排在隊裡。 */
 function heldAgent(hold: Promise<void>): PumpAgent {
   let call = 0;
-  return {
+  return fakePumpAgent({
     streamEvents: async () => {
       call += 1;
       const first = call === 1;
@@ -67,8 +59,7 @@ function heldAgent(hold: Promise<void>): PumpAgent {
       })();
     },
     getState: async () => ({ values: {} }),
-    updateState: async () => ({}),
-  } as unknown as PumpAgent;
+  });
 }
 
 describe('wire handler 照 agentLoop 拒收', () => {
@@ -97,10 +88,7 @@ describe('wire handler 照 agentLoop 拒收', () => {
       }),
     });
     opened.push(handler);
-    const client = createWireClient({
-      baseUrl: 'http://size.test',
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, 'http://size.test');
     const types = () => (pumpLog?.() ?? []).map((event) => event.type);
     return { client, types };
   }

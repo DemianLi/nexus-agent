@@ -1,5 +1,5 @@
 /**
- * 真的 spawner 加真的 git（#1946）：快照走 `createGitStarter`，驗 repo 不被寫、全域設定照讀、repo 帶進來的指令也在沙箱裡。
+ * 真的 spawner 加真的 git：快照走 `createGitStarter`，驗 repo 不被寫、全域設定照讀、repo 帶進來的指令也在沙箱裡。
  * 只在 Linux 跑，`NEXUS_SPAWNER_BIN` 指到執行檔；CI 的 `sandbox-spawner` job 會設，沒設就跳過。
  */
 

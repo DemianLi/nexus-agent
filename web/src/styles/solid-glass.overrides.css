@@ -1,25 +1,25 @@
 /*
- * solid-glass 的本地修改（#1512，#1468 Q9）：`vendor/solid-glass/solid-glass.css` 一個字都不改。修改分在兩處——
+ * solid-glass 的本地修改：`vendor/solid-glass/solid-glass.css` 一個字都不改。修改分在兩處——
  * 這個檔（機制類與字型）與 `tokens.generated.css`（顏色，產生器產出）。
  * 這個檔在 `index.css` 裡排在 solid-glass.css 與 tokens.generated.css 後面，規則**除了焦點 offset 那段刻意留在 base layer，都在 layer 外**：
  * 同選擇器、同 specificity 時後載入的贏，上游同步只是換檔再比對，不必把修改重新套上去。`@theme`／`@custom-variant` 則是後定義的贏。
  * 每一條都登記在 `vendor/solid-glass/README.md` 的「本地修改」：蓋掉了上游的哪一行、為什麼、哪條測試釘住。
  *
- * 這裡只放「機制」（#1468 Q8）：焦點、body、dark variant、程式標出來的高亮這類行為規則，以及 Q6 的字型。外觀照 SG。
+ * 這裡只放「機制」：焦點、body、dark variant、程式標出來的高亮這類行為規則，以及 Q6 的字型。外觀照 SG。
  */
 
 /* dark variant 自己與子孫都算：SG 的 `&:is(.dark *)` 只認子孫，`<html class="dark">` 上的元素本身也要吃到 `dark:`（Q8 保留的機制）。 */
 @custom-variant dark (&:is(.dark, .dark *));
 
 /*
- * 字型（#1468 Q6）：蓋掉 SG 的堆疊（`solid-glass.css:41-42`）。中文接 Noto Sans TC，系統後備用繁中的 PingFang TC、
+ * 字型：蓋掉 SG 的堆疊（`solid-glass.css:41-42`）。中文接 Noto Sans TC，系統後備用繁中的 PingFang TC、
  * Microsoft JhengHei，不用 SG 的三個簡體字型。字型檔在 `styles/fonts.css`，只打包 latin。
  */
 @theme inline {
   --font-sans:
     'Geist Variable', 'Noto Sans TC Variable', -apple-system, BlinkMacSystemFont, 'PingFang TC',
     'Microsoft JhengHei', sans-serif;
-  /* 尾端的三個 emoji 字型（#979）：堆疊裡沒有字型涵蓋的符號（旗、☺、❤ 之類）原本要走系統回退，
+  /* 尾端的三個 emoji 字型：堆疊裡沒有字型涵蓋的符號（旗、☺、❤ 之類）原本要走系統回退，
      每個新頁面第一次約 40ms，裸旗 U+1F3F3 每含它的一列還要約 1.6ms；明寫之後兩項都回到地板。
      只放在最尾，所以前面字型涵蓋的字不受影響。--font-sans 補了沒有效果，沒有改。 */
   /* 等寬：Geist Mono 之後先接系統的等寬字型（Windows 的 Consolas、macOS 的 Menlo，只列名字、不打包），接住 Geist Mono 兩個子集
@@ -31,7 +31,7 @@
 }
 
 /*
- * 焦點外框：2px 文字色、offset 2px。全站只有這一種焦點樣子（#1279）。
+ * 焦點外框：2px 文字色、offset 2px。全站只有這一種焦點樣子。
  *
  * - **外框本身寫在 layer 外**：vendor 的 `Button`、`Input`、`Textarea`、側欄選單鈕……都自帶 `outline-none`／`outline-hidden`，
  *   而它們自帶的 ring 又被下面那條清掉——放在 base layer 時兩邊抵消，**鍵盤 Tab 走一輪有一半的元件看不到焦點**（#1279 量到 67 個裡 34 個）。
@@ -83,7 +83,7 @@
 
 /*
  * SG 把 ring 帶回來的那條（`solid-glass.css:859-862`）壓回去（D′，#1512）：它的選擇器 specificity 比上面那條 `:focus-visible` 高，
- * 光靠後載入蓋不掉，所以**照抄同一段選擇器**、同 specificity、後載入。焦點的樣子仍只有那一圈文字色的外框（Q5）。
+ * 光靠後載入蓋不掉，所以**照抄同一段選擇器**、同 specificity、後載入。焦點的樣子仍只有那一圈文字色的外框。
  * `src/styles/focus-ring-suppression.test.ts` 列舉 vendor 檔裡每一條把 ring 設成非透明的宣告，每一條都要在這裡有壓制；
  * 上游升版多出新的，那條會紅。瀏覽器那一層（`guard/`）量聚焦後的 `box-shadow`。
  * 不讓 Prettier 排版：它會把引號換成單引號、把選擇器拆行，就不再是「一字不差照抄」，測試也比對不到。
@@ -189,7 +189,7 @@ body {
 }
 
 /*
- * 「在對話裡定位」（#1033）：觀測分頁捲到對話區某一則時，那一格掛 `data-located`（`features/transcript/locate.ts`，約 1.6 秒）。
+ * 「在對話裡定位」：觀測分頁捲到對話區某一則時，那一格掛 `data-located`（`features/transcript/locate.ts`，約 1.6 秒）。
  * 只是靜態底色的開與關，不做動效（spec §7）；圓角跟泡泡（`chat-bubble.tsx` 的 `rounded-3xl`）同一階，免得底色切成直角。
  */
 [data-slot='message-scroller-item'][data-located] {
@@ -331,7 +331,7 @@ body {
 }
 
 /*
- * 模式座（權限）在「全開」時換警示色（#1591 PM 決定第 5 點；README 本地修改第 35 條）：警示色是 `status-interrupted`（#1468 Q14），
+ * 模式座（權限）在「全開」時換警示色（#1591 PM 決定第 5 點；README 本地修改第 35 條）：警示色是 `status-interrupted`，
  * SG 的 `ComposerPick` 沒有危險狀態。外面那層（`permission-seat.tsx`）帶 `data-danger`，這裡對裡面的 Trigger 上 status token，
  * 平常、hover、焦點都留著，不被 Trigger 自己的 `hover:text-foreground` 換掉。**清單開著時不換**：SG 開著的底
  * （`.glass-held[aria-expanded]` 的 `--glass-state`）上，亮色的 `status-interrupted` 只有 4.46，連文字的 4.5 都不到（暗色 7.76；guard 的 composer 頁清單開著時量，#1689）；開著時跟其他
@@ -511,7 +511,7 @@ body {
 /*
  * 工具列執行中不閃（#1682 PM 決定 Q1；README 本地修改第 61 條）：vendor 的 `StepRow`（`vendor/solid-glass/components/ui/tool-steps.tsx`）
  * 在 `status === "running"` 時給整顆按鈕 `animate-pulse`，波谷 opacity .5 時次要字的對比亮色約 2.0、暗色約 2.75，過不了 §5 的 4.5。
- * Q5 優先於 Q8（先例第 48 條）：動畫停掉，執行中由 trailing 裡的狀態字「執行中」表示（§7：狀態不能只靠動效）。選擇器錨在 vendor 的
+ * Q5 優先於 Q8（先例第 48 條）：動畫停掉，執行中由列上的字表示（列名開頭的「正在」，或 trailing 裡的狀態字「執行中」；§7：狀態不能只靠動效）。選擇器錨在 vendor 的
  * class 上，寫在 layer 外；`local-edits.test.ts` 釘 vendor 仍是 `animate-pulse`，`guard/` 量執行中那一列的 `animation-name`。
  */
 /* prettier-ignore */
@@ -587,25 +587,6 @@ body {
 /* prettier-ignore */
 [data-slot="step-list"] > div:has(> [data-slot="message-scroller-item"]:empty) {
   display: none;
-}
-
-/*
- * 思考過程的 `<summary>` 不超出欄寬（#1683 PM 決定題 3；README 本地修改第 70 條）：vendor 的 summary 是 `w-fit`
- * （`components/ui/reasoning.tsx:27`），`fit-content` 下限是 min-content，收合時那行摘要不折行（`whitespace-nowrap`／`truncate`），
- * min-content 就是整行摘要的寬：375 寬串流中量到 summary 右緣 688px、欄寬 359.5px。補 `max-width: 100%`，寬度蓋在欄寬，
- * 摘要在裡面縮（轉接層的 `min-w-0`），串流中往左裁、講完時 `…` 截斷。
- * 寬度蓋住之後，vendor 的標題 span（summary 的第一個 span，沒有 `shrink-0`）跟著 flex 一起縮：「思考中」量到折成 3 行（56.25px），
- * 同一個根因（上游的 summary 裡沒有會變長的東西，trailing 是 patch `0021` 加的），併在這一條給標題 `flex-shrink: 0`
- * （#1683 PM 決定 issuecomment-6259021234，錨在 vendor 結構上的選擇器先例是第 31 條）。寫在 layer 外。`guard/` 在 375 寬量。
- */
-/* prettier-ignore */
-[data-slot="reasoning"] > summary {
-  max-width: 100%;
-}
-
-/* prettier-ignore */
-[data-slot="reasoning"] > summary > span:first-child {
-  flex-shrink: 0;
 }
 
 /*

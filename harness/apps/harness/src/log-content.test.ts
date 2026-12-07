@@ -1,5 +1,5 @@
 /**
- * **對話內容進會話日誌**——[#305](https://github.com/DemianLi/nexus-agent/issues/305) 的驗收，量的是真的
+ * **對話內容進會話日誌**：量的是真的
  * 跑一場之後日誌裡有什麼、跟模型看到的是不是同一則。
  *
  * 規則（什麼時候記、什麼不記、記不進去會怎樣）在 core 那一側：`model-calls.test.ts`、
@@ -7,7 +7,7 @@
  *
  * **判準在模型那一側。** `ScriptedChatModel` 記下每一次被叫時拿到的訊息，第二次呼叫看到的就是第一次
  * 的回覆與工具結果——日誌推回來的要跟那一份逐則相同。不跟腳本比：腳本是我們寫的，模型看到的才是
- * 推模型歷史的一側（[#306](https://github.com/DemianLi/nexus-agent/issues/306)）要重現的東西。
+ * 推模型歷史的一側要重現的東西。
  *
  * 其餘幾格各在各的地方：中斷那一顆與真的 `ChatOpenAI` 走 v3 串流的那一則在
  * `turn-cancel-openai.test.ts`，goal 收尾的 `user/message` 在 `goal-driver-pump.test.ts`，壓縮的
@@ -39,7 +39,6 @@ import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /** 一顆會成功的工具。 */
 const echoPlugin: PluginEntry = {
@@ -70,7 +69,7 @@ const workerPlugin: PluginEntry = {
 /** 腳本用完就拋，所以多備幾輪；多備的不會被叫到。 */
 const SPARE: ScriptedTurn[] = [{ content: '多備的一。' }, { content: '多備的二。' }];
 
-/** 卡上的驗收句 1：講一句話 → 模型回文字並叫一個工具 → 工具成功 → 模型再回一句。 */
+/** 講一句話 → 模型回文字並叫一個工具 → 工具成功 → 模型再回一句。 */
 const TURNS: ScriptedTurn[] = [
   { content: '我先回聲一次。', toolCalls: [{ name: 'echo', args: { text: '嗨' } }] },
   { content: '回聲說了嗨。' },
@@ -144,7 +143,7 @@ async function runOnce(path: 'cli' | 'serve'): Promise<{
       await built.dispose();
     }
   }
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'log-content-serve');
+  const pump = new ThreadPump(built.agent, 'log-content-serve');
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '跑。' });
@@ -158,7 +157,7 @@ async function runOnce(path: 'cli' | 'serve'): Promise<{
 
 describe('兩條產品路徑', () => {
   /**
-   * **卡上的驗收句 1。** 兩條路各拿得到的顆粒度不一樣（CLI 收 `updates`，serve 收 v3 分片），而寫入點
+   * 兩條路各拿得到的顆粒度不一樣（CLI 收 `updates`，serve 收 v3 分片），而寫入點
    * 在兩者共用的那一格——所以兩條都要量，量到的要一模一樣。
    */
   it.each([
@@ -190,7 +189,6 @@ describe('兩條產品路徑', () => {
 });
 
 describe('subagent 的回覆', () => {
-  /** 卡上的驗收句「subagent」：記在它自己那份，root 那份只有 root 的。 */
   it('記在 subagent 那份，root 那份只有 root 的', async () => {
     const built = await createNexusAgent({
       model: new ScriptedChatModel({

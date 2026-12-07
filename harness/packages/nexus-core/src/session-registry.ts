@@ -3,29 +3,26 @@
  *
  * ## 它補的是什麼
  *
- * 在這之前，一份 `SessionLog` 是各進入點自己 `new` 出來的，而三個消費者——不變量
- * runner、`sessions` 參與者 runner、遙測協調器——由組裝點**逐份手接**。那個形狀有一個
- * 說不出口的假設：一次組裝只有一份日誌。subagent 要有自己的一份，那個假設就破了，而破掉
- * 的方式是靜默的：第二份日誌不重接就沒有不變量檢查、沒有參與者、也不進遙測，三件事都
- * 沒有任何徵兆。
+ * 讓各進入點自己 `new` 一份 `SessionLog`、再由組裝點**逐份手接**消費者（`sessions` 參與者 runner、
+ * 遙測協調器），有一個說不出口的假設：一次組裝只有一份日誌。subagent 要有自己的一份，那個假設就破了，
+ * 而破掉的方式是靜默的：第二份日誌不重接就沒有參與者、也不進遙測，兩件事都沒有任何徵兆。
  *
  * **dsh 沒有這個問題，而且不是因為它更小心。** 它的消費者訂的是 session **註冊表**，
  * 不是一份 session：
  *
  * ```ts
- * // packages/core/session/src/invariant.ts:218-220（SHA 0a53fb55bea101816fa226bb964ae2bed71c343b）
+ * // dsh 的消費者掃一遍現有的 session，再訂 `session/created`
  * for (const session of ctx.sessions.list()) seedSession(session)
  * ctx.on('session/created', (session) => { seedSession(session) }, { global: true })
  * ```
  *
- * `packages/core/tools/src/invariant.ts:76-77`、`llm-retry`、`time-context`、`schedule`
- * 逐字同型；遙測的 coordinator 檔頭寫的是 “subscribes to the session firehose” 加
+ * 遙測的 coordinator 檔頭寫的是 “subscribes to the session firehose” 加
  * “sweeps already-live sessions”；投影是 `ctx.sessionProjections.register(...)` 註冊一次、
  * 讀的時候才 per session 求值。而 subagent 的 session 就是一般的 session——
  * `subagent-spawn-in-process` 的檔頭寫著子代理跑在 **“the same cordis context”** 上，
  * 同一個 context 就是同一批訂閱者。
  *
- * **所以「第二份日誌要不要接上那三個消費者」在標準那側不是一個問題**，它是這個註冊表
+ * **所以「第二份日誌要不要接上那些消費者」在標準那側不是一個問題**，它是這個註冊表
  * 不存在造出來的問題。這個模組把它取消掉，而不是回答它。
  *
  * ## 與 dsh 的偏離，兩條
@@ -53,7 +50,7 @@ import type { SessionAddress } from './session-address.js';
 import type { StoredSession } from './session-store.js';
 
 /**
- * 一份會話是從落盤接回來的（[#1271](https://github.com/DemianLi/nexus-agent/issues/1271)，背景子代理冷復活）：上一個行程留下的事件，加上往原檔
+ * 一份會話是從落盤接回來的：上一個行程留下的事件，加上往原檔
  * 續寫的把手。對應 root 的 `rootSeed` 加 `resumedRoot`，差別是這一份由**執行期**要求、不是建構時給：行程啟動時還不知道哪個子代理會被叫醒。
  */
 export interface SessionResume {
@@ -77,7 +74,7 @@ export interface SessionEntry {
 export type SessionObserver = (entry: SessionEntry) => void;
 
 /**
- * 一位排空者：被問到某一份日誌時，把它排空到耐久（[#599](https://github.com/DemianLi/nexus-agent/issues/599)）。
+ * 一位排空者：被問到某一份日誌時，把它排空到耐久。
  *
  * 不認得那一份就直接 resolve——同 dsh 的 `session/flush` listener 按 session id 找自己的寫把手。
  */
@@ -93,13 +90,13 @@ export interface SessionRegistryOptions {
    */
   readonly logOptions?: Omit<SessionLogOptions, 'seed'>;
   /**
-   * root 那一份的 seed：上一個行程留下的事件
-   * （[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的門 A）。見
+   * root 那一份的 seed：上一個行程留下的事件。
+   * 見
    * {@link SessionLogOptions.seed}。
    *
    * **建構時只有 root 有**：subagent 的日誌是這個行程第一次有人要寫的時候才出生的，上一個行程
    * 的那些 spawn 已經跑完了，它們的檔案留在原處不接回來——**除非有人叫醒它**：背景子代理的冷復活
-   * （[#1271](https://github.com/DemianLi/nexus-agent/issues/1271)）在執行期用 {@link SessionRegistry.open} 的 `resume` 把那一份接回來。
+   * 在執行期用 {@link SessionRegistry.open} 的 `resume` 把那一份接回來。
    */
   readonly rootSeed?: readonly SessionEvent[];
 }
@@ -121,7 +118,6 @@ export class SessionRegistry {
 
   /**
    * @param rootSessionId - root 會話的 id。subagent 的 id 由它加上 `runId` 推出來。
-   * @param options - 每一份日誌共用的建構選項。
    */
   constructor(rootSessionId: string, options: SessionRegistryOptions = {}) {
     this.#rootSessionId = rootSessionId;
@@ -142,10 +138,8 @@ export class SessionRegistry {
    * 開新的那一次，訂閱者**同步**收到通知，而且是在這個方法回傳之前——呼叫的人拿到日誌
    * 的下一件事通常就是往裡面寫，那一筆必須已經在每一位訂閱者的射程內。
    *
-   * @param address - 誰要的。
    * @param resume - 從落盤接回來（背景子代理冷復活，#1271）：日誌以上一個行程的事件為 seed，並把續寫把手帶給訂閱者。只在**開新的那一次**
    *   有意義——這個身分已經有日誌了還硬要接回來，是呼叫端的 bug（同一份落盤會有兩個寫者），所以拋，不靜靜忽略。
-   * @returns 它的日誌。
    */
   open(address: SessionAddress, resume?: SessionResume): SessionLog {
     const key = sessionAddressKey(address);
@@ -164,7 +158,6 @@ export class SessionRegistry {
   /**
    * 這個身分的那一份，**沒有就是沒有**。
    *
-   * @param address - 要找誰的。
    * @returns 它的日誌，或 `undefined`。
    */
   get(address: SessionAddress): SessionLog | undefined {
@@ -173,7 +166,6 @@ export class SessionRegistry {
 
   /**
    * 目前開著的每一份，插入序（root 第一個）。
-   * @returns 每一份的身分與日誌。
    */
   list(): readonly SessionEntry[] {
     return [...this.#entries.values()];
@@ -189,7 +181,6 @@ export class SessionRegistry {
    * 寫入。把錯吞掉的話，「這份會話沒有被任何人接上」會是一個沒有徵兆的狀態，而那正是
    * 這張註冊表要消滅的東西。接住它是各消費者自己的事（三個 runner 都各自圍堵參與者）。
    *
-   * @param observer - 每一份會話叫一次。
    * @returns 退訂。冪等。**不收拾訂閱者已經建起來的東西**——那歸訂閱者自己。
    */
   observe(observer: SessionObserver): () => void {
@@ -207,7 +198,6 @@ export class SessionRegistry {
    * 登記一位排空者。持久化接上時登記（`attachSessionPersistence`），收掉時退。
    *
    * @param flusher - 被問到某一份日誌時把它排空。
-   * @returns 退訂。冪等。
    */
   onFlush(flusher: SessionFlusher): () => void {
     this.#flushers.add(flusher);

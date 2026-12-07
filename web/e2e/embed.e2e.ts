@@ -1,7 +1,7 @@
 /**
- * 嵌入版 `<nexus-chat>` 的真瀏覽器 e2e（#2366）：Vue 測試頁（`embed-demo/`）放上元件，元件由 serve 供應（`dist/embed.js`），
+ * 嵌入版 `<nexus-chat>` 的真瀏覽器 e2e：Vue 測試頁（`embed-demo/`）放上元件，元件由 serve 供應（`dist/embed.js`），
  * 模型換成腳本（`serve.ts`）。一般回覆、核准、反問、新對話四個情境，外加情境標籤、樣式不外洩、焦點在 shadow root 裡，以及跟宿主頁的 3D 模型同時操作。
- * 元件打 `/embed` 底下的路徑、送出時附上選取，獨立頁面開的對話在元件裡打不開（#2382）。
+ * 元件打 `/embed` 底下的路徑、送出時附上選取，獨立頁面開的對話在元件裡打不開。
  *
  * 測試頁不進 `dist`：`beforeAll` 建到暫存目錄，開在 serve 同一個來源上（`gotoDemo`），跟宿主頁經同源反向代理
  * 接上 serve 的部署一樣同源（地圖 #2365 第 5 點）。經 `gotoDemo` 開的頁面，收尾時核對下行走了 mux、沒有退回 SSE。
@@ -19,7 +19,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { THREADS_PATH } from '@nexus/wire';
 import { EMBED_UNAUTHORIZED_TEXT } from '../src/shared/connection/embed-unauthorized';
 
-import { startE2eServe, type E2eServe, type ScriptTurn } from './serve';
+import { startE2eServe, SUBMIT_RECORD_ROW, type E2eServe, type ScriptTurn } from './serve';
 import { shot as saveShot } from './shot';
 
 const DEMO_CONFIG = fileURLToPath(new URL('../embed-demo/vite.config.ts', import.meta.url));
@@ -61,7 +61,7 @@ afterEach(async () => {
 });
 
 /**
- * 起一台 serve，開登入網址換到 cookie，再開同源的 Vue 測試頁。
+ * 起一台 serve，用 e2e 帳號登入，再開同源的 Vue 測試頁。
  *
  * @param beforeDemo - 登入之後、開測試頁之前在同一頁做的事（例如先在獨立頁面講一句）。
  * @param extraRows - 交給 `startE2eServe` 的額外 patch 列。
@@ -72,8 +72,9 @@ async function openDemo(
   beforeDemo?: (page: Page) => Promise<void>,
   extraRows?: string,
 ): Promise<Page> {
-  serve = await startE2eServe(turns, extraRows);
+  serve = await startE2eServe(turns, `${SUBMIT_RECORD_ROW}${extraRows ?? ''}`);
   const page = await browser.newPage({ viewport });
+  await serve.signIn(page);
   await page.goto(serve.url);
   await beforeDemo?.(page);
   await gotoDemo(page, new URL(serve.url).origin);
@@ -97,7 +98,7 @@ const downstreams = new Map<Page, Downstream>();
  * 只有測試頁的資源經 `page.route` 供應。init script 每次載入 `/livez` 都寫，重新整理之後照樣是測試頁。
  *
  * 文件不能用 `page.route` 交：那份文件連 loopback 的 WebSocket 會被 Chrome 的 Local Network Access 檢查擋下
- * （`ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`），下行全退回 SSE（#2481）。
+ * （`ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`），下行全退回 SSE。
  */
 async function gotoDemo(page: Page, origin: string): Promise<void> {
   await page.route(`${origin}/vue-demo/assets/**`, async (route) => {
@@ -201,6 +202,70 @@ function shot(page: Page, name: string): Promise<void> {
   return saveShot(page, name, 'nexus-chat');
 }
 
+async function moveIntoCornerBox(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const box = document.createElement('div');
+    box.id = 'corner';
+    box.style.cssText =
+      'position:fixed;right:20px;bottom:20px;width:380px;height:600px;display:flex;flex-direction:column;overflow:hidden;background:#fff;z-index:10';
+    const header = document.createElement('div');
+    header.style.cssText = 'flex:none;height:44px';
+    header.textContent = '智慧客服';
+    const element = document.querySelector('nexus-chat') as HTMLElement;
+    element.style.cssText = 'flex:1;min-height:0';
+    box.append(header, element);
+    document.body.append(box);
+  });
+}
+
+async function animationsDone(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .querySelector('nexus-chat')!
+            .shadowRoot!.getAnimations()
+            .filter(
+              (animation) =>
+                animation.playState === 'running' &&
+                animation.timeline instanceof DocumentTimeline &&
+                animation.effect?.getTiming().iterations !== Infinity,
+            ).length,
+      ),
+    )
+    .toBe(0);
+}
+
+async function cornerLayout(page: Page) {
+  await animationsDone(page);
+  return page.evaluate(() => {
+    const element = document.querySelector('nexus-chat')!;
+    const root = element.shadowRoot!;
+    const column = root.querySelector('.nexus-app > div')!;
+    let bottom: Element = root.querySelector('[data-slot="pending-panel"]')!;
+    while (bottom.parentElement !== column) bottom = bottom.parentElement!;
+    const box = document.querySelector('#corner')!;
+    const params = root.querySelector('[aria-label="要執行的內容"]')!;
+    const approve = [...root.querySelectorAll('[data-testid="approval-card"] button')].find(
+      (button) => button.textContent === '全部核准',
+    )!;
+    const rect = (node: Element) => node.getBoundingClientRect();
+    return {
+      elementHeight: rect(element).height,
+      bottomHeight: rect(bottom).height,
+      bottomOverflow: rect(bottom).bottom - rect(element).bottom,
+      transcriptHeight: root.querySelector('[aria-label="對話訊息"]')!.clientHeight,
+      boxScrollTop: box.scrollTop,
+      headerOffset: rect(box.firstElementChild!).top - rect(box).top,
+      cardHeight: rect(root.querySelector('[data-testid="approval-card"]')!).height,
+      paramsHidden: params.scrollHeight - params.clientHeight,
+      capRatio: parseFloat(getComputedStyle(params).maxHeight) / rect(element).height,
+      approveBelow: rect(approve).bottom - rect(element).bottom,
+    };
+  });
+}
+
 describe('Vue 頁面裡的 <nexus-chat>', () => {
   test('一般回覆串完；情境標籤跟著宿主頁的選取；宿主頁的樣式進不來', async () => {
     const reply = '這是從 serve 串過來的腳本回覆。';
@@ -246,6 +311,66 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     await shot(page, 'reply-dark');
   });
 
+  test('工具畫的圖直接顯示在元件的回答裡：折線圖與流程圖依序出現，選單下載 SVG、點圖看原尺寸（#3302）', async () => {
+    const page = await openDemo([
+      {
+        content: '圖在下面。',
+        toolCalls: [
+          {
+            name: 'diagram',
+            args: {
+              type: 'line',
+              title: '月趨勢',
+              data: { labels: ['1月', '2月', '3月'], series: [{ name: 'A', values: [3, 5, 4] }] },
+            },
+          },
+          {
+            name: 'diagram',
+            args: {
+              type: 'flow',
+              title: '申請流程',
+              data: {
+                nodes: [
+                  { id: 'a', label: '開始', shape: 'terminal' },
+                  { id: 'b', label: '結束', shape: 'terminal' },
+                ],
+                edges: [{ from: 'a', to: 'b' }],
+              },
+            },
+          },
+        ],
+      },
+      { content: '圖畫好了。' },
+    ]);
+    await send(page, '畫趨勢與流程');
+    const figures = chat(page).getByTestId('figure');
+    await expect.poll(() => figures.count(), { timeout: 30_000 }).toBe(2);
+    await settled(page);
+    expect(await figures.nth(0).getAttribute('aria-label')).toBe('圖：月趨勢');
+    expect(await figures.nth(1).getAttribute('aria-label')).toBe('圖：申請流程');
+    const image = figures.nth(0).getByTestId('figure-image');
+    expect(await image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
+    for (const index of [0, 1]) {
+      const [card, img] = await Promise.all([
+        figures.nth(index).boundingBox(),
+        figures.nth(index).getByTestId('figure-image').boundingBox(),
+      ]);
+      expect(img!.width).toBeLessThanOrEqual(card!.width + 1);
+      expect(Math.abs(img!.x + img!.width / 2 - (card!.x + card!.width / 2))).toBeLessThanOrEqual(
+        1,
+      );
+    }
+    await shot(page, 'figure-embed-inline');
+    await figures.nth(0).getByRole('button', { name: '「月趨勢」的選項' }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      chat(page).getByRole('button', { name: '下載 SVG' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('月趨勢.svg');
+    await figures.nth(0).getByRole('button', { name: '看原圖：月趨勢' }).click();
+    await chat(page).getByTestId('figure-image-full').waitFor();
+  });
+
   test('核准中斷，按核准後這一輪結束，焦點回到輸入框', async () => {
     const page = await openDemo([
       {
@@ -271,6 +396,143 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     await settled(page);
     await expect.poll(() => focused(page)).toBe('textarea');
     await shot(page, 'approval-done');
+  });
+
+  test('380×600 的框裡出長參數核准卡：不撐破元件、對話區留得住、卡高只跟框走', async () => {
+    const note = '將冰水出水溫度由 7.0 調整為 7.5 °C，同時依時段分三段調整送風量。'.repeat(8);
+    const record = Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [`參數${index + 1}`, index === 0 ? note : '值']),
+    );
+    const page = await openDemo(
+      [
+        {
+          content: '這次的設定變更比較多，請確認。',
+          toolCalls: [{ name: 'submit_record', args: { file_path: '/visitors.csv', record } }],
+        },
+        { content: '好。' },
+      ],
+      { width: 1100, height: 1000 },
+    );
+    await moveIntoCornerBox(page);
+    await send(page, '幫我調整設定');
+    const approve = chat(page).getByRole('button', { name: '全部核准' });
+    await expect.poll(() => approve.count(), { timeout: 30_000 }).toBe(1);
+
+    const cardHeights: number[] = [];
+    for (const height of [1000, 700]) {
+      await page.setViewportSize({ width: 1100, height });
+      await shot(page, `approval-corner-${height}`);
+      const layout = await cornerLayout(page);
+      expect.soft(layout.bottomHeight).toBeLessThanOrEqual(layout.elementHeight);
+      expect.soft(layout.bottomOverflow).toBeLessThanOrEqual(0.5);
+      expect.soft(layout.transcriptHeight).toBeGreaterThanOrEqual(120);
+      expect.soft(layout.boxScrollTop).toBe(0);
+      expect.soft(layout.headerOffset).toBe(0);
+      expect.soft(layout.approveBelow).toBeLessThanOrEqual(0);
+      expect.soft(layout.capRatio).toBeCloseTo(0.4, 3);
+      expect.soft(layout.paramsHidden).toBeGreaterThan(0);
+      cardHeights.push(layout.cardHeight);
+    }
+    expect(cardHeights[1]).toBeCloseTo(cardHeights[0]!, 1);
+
+    await page.evaluate(
+      () => (document.querySelector<HTMLElement>('#corner')!.style.height = '500px'),
+    );
+    await shot(page, 'approval-corner-short');
+    const short = await cornerLayout(page);
+    expect(short.transcriptHeight).toBe(120);
+    expect(short.bottomOverflow).toBeLessThanOrEqual(0.5);
+    expect(short.approveBelow).toBeLessThanOrEqual(0);
+    expect(short.boxScrollTop).toBe(0);
+
+    // 不用 `scrollIntoViewIfNeeded`：它連 `overflow: hidden` 都捲得動，看不出人捲不捲得到。
+    // 框先往上移：貼著視窗下緣時，headless Chrome 的滾輪捲不動這一格。
+    await page.evaluate(() => {
+      const box = document.querySelector<HTMLElement>('#corner')!;
+      box.style.height = '300px';
+      box.style.bottom = 'auto';
+      box.style.top = '20px';
+    });
+    await chat(page).getByTestId('pending-head').hover();
+    await page.mouse.wheel(0, 2000);
+    await expect.poll(async () => (await cornerLayout(page)).approveBelow).toBeLessThanOrEqual(0.5);
+    await shot(page, 'approval-corner-tiny');
+    expect((await cornerLayout(page)).boxScrollTop).toBe(0);
+    await approve.click();
+    await expect.poll(() => approve.count(), { timeout: 30_000 }).toBe(0);
+  });
+
+  test('380×600 的框裡出長提問面板：留在元件裡，送出鈕看得到', async () => {
+    const options = Array.from({ length: 12 }, (_, index) => ({
+      label: `選項 ${index + 1}：${'很長的說明文字'.repeat(6)}`,
+    }));
+    const page = await openDemo(
+      [
+        {
+          content: '先確認一下。',
+          toolCalls: [
+            {
+              name: 'ask_user_question',
+              args: { questions: [{ id: 'device', question: '你問的是哪一台？', options }] },
+            },
+          ],
+        },
+        { content: '好。' },
+      ],
+      { width: 1100, height: 1000 },
+    );
+    await moveIntoCornerBox(page);
+    await send(page, '那台的狀態？');
+    const panel = chat(page).getByRole('region', { name: '有 1 個問題要你回答' });
+    await expect.poll(() => panel.count(), { timeout: 30_000 }).toBe(1);
+    await animationsDone(page);
+    await shot(page, 'question-corner');
+    const layout = await page.evaluate(() => {
+      const element = document.querySelector('nexus-chat')!;
+      const root = element.shadowRoot!;
+      const bounds = element.getBoundingClientRect();
+      const stage = root.querySelector('[data-slot="pending-panel"] .motion-resize')!;
+      const submit = [...root.querySelectorAll('[data-slot="pending-panel"] button')].find(
+        (button) => button.textContent === '送出答案',
+      )!;
+      return {
+        submitBelow: submit.getBoundingClientRect().bottom - bounds.bottom,
+        headAbove:
+          bounds.top -
+          root.querySelector('[data-testid="pending-head"]')!.getBoundingClientRect().top,
+        capRatio: parseFloat(getComputedStyle(stage).maxHeight) / bounds.height,
+        transcriptHeight: root.querySelector('[aria-label="對話訊息"]')!.clientHeight,
+        boxScrollTop: document.querySelector('#corner')!.scrollTop,
+      };
+    });
+    expect(layout.submitBelow).toBeLessThanOrEqual(0);
+    expect(layout.headAbove).toBeLessThanOrEqual(0);
+    expect(layout.capRatio).toBeCloseTo(0.55, 3);
+    expect(layout.transcriptHeight).toBeGreaterThanOrEqual(120);
+    expect(layout.boxScrollTop).toBe(0);
+
+    await page.evaluate(
+      () => (document.querySelector<HTMLElement>('#corner')!.style.height = '440px'),
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const element = document.querySelector('nexus-chat')!;
+          const root = element.shadowRoot!;
+          const submit = [...root.querySelectorAll('[data-slot="pending-panel"] button')].find(
+            (button) => button.textContent === '送出答案',
+          )!;
+          return {
+            submitBelow: Math.max(
+              0,
+              submit.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom,
+            ),
+            transcriptHeight: root.querySelector('[aria-label="對話訊息"]')!.clientHeight,
+          };
+        }),
+      )
+      .toEqual({ submitBelow: 0, transcriptHeight: 120 });
+    await shot(page, 'question-corner-short');
   });
 
   test('反問：選了答案送出，模型接著回', async () => {
@@ -332,7 +594,7 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     await expect.poll(() => transcript(page).count()).toBe(0);
     const [embedAfter, standaloneAfter] = await keys();
     expect(embedAfter).not.toBe(embedBefore);
-    // 登入網址開過的獨立頁面記的那一條不動。
+    // 帳號登入開過的獨立頁面記的那一條不動。
     expect(standaloneAfter).toBe(standaloneBefore);
     await send(page, '換一條');
     await expect
@@ -577,7 +839,7 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     try {
       await expect.poll(() => row.count(), { timeout: 30_000 }).toBe(1);
     } catch (error) {
-      // 偶發紅的證據（#3022）。
+      // 偶發紅的證據。
       await reportListingFailure(page, origin, listings, serve!);
       throw error;
     }
@@ -630,8 +892,7 @@ async function reportListingFailure(
       ...listings,
       `現在重抓：${now}`,
       'serve 的日誌：',
-      // 登入網址的 token 不進 CI 的 log。
-      running.output().replaceAll(/token=\S+/gu, 'token=…'),
+      running.output(),
     ].join('\n'),
   );
 }
@@ -673,6 +934,212 @@ async function offCenter(page: Page, id: string): Promise<number> {
   const point = await devicePoint(page, id);
   return Math.abs(point.x - (box.x + box.width / 2));
 }
+
+async function boxElement(page: Page, width: number, height: number): Promise<void> {
+  if ((await page.locator('#corner').count()) === 0) await moveIntoCornerBox(page);
+  await page.evaluate(
+    ([w, h]) => {
+      const box = document.querySelector<HTMLElement>('#corner')!;
+      box.style.width = `${w}px`;
+      box.style.height = `${h}px`;
+    },
+    [width, height] as const,
+  );
+}
+
+async function boxLayout(page: Page) {
+  await animationsDone(page);
+  return page.evaluate(() => {
+    const root = document.querySelector('nexus-chat')!.shadowRoot!;
+    const style = (selector: string) => getComputedStyle(root.querySelector(selector)!);
+    const content = root.querySelector<HTMLElement>('[data-slot="message-scroller-content"]')!;
+    const contentStyle = getComputedStyle(content);
+    const paragraph = [...root.querySelectorAll('.markdown p')].find((each) =>
+      each.textContent!.startsWith('冰水主機'),
+    )!;
+    const text = paragraph.firstChild as Text;
+    const range = document.createRange();
+    let perLine = 0;
+    let top: number | undefined;
+    for (let index = 0; index < text.length; index++) {
+      range.setStart(text, index);
+      range.setEnd(text, index + 1);
+      const rect = range.getBoundingClientRect();
+      top ??= rect.top;
+      if (rect.top > top + 4) break;
+      perLine += 1;
+    }
+    const code = [...root.querySelectorAll('.markdown td.md-code-short')];
+    return {
+      gutter: contentStyle.paddingLeft,
+      bottomGutter: style('[data-slot="embed-bottom"]').paddingLeft,
+      bottomPadding: style('[data-slot="embed-bottom"]').paddingBottom,
+      rowGap: contentStyle.rowGap,
+      textWidth:
+        content.clientWidth -
+        parseFloat(contentStyle.paddingLeft) -
+        parseFloat(contentStyle.paddingRight),
+      perLine,
+      fontSize: getComputedStyle(paragraph).fontSize,
+      lineHeight: getComputedStyle(paragraph).lineHeight,
+      codeCells: code.map((cell) => ({
+        wrap: getComputedStyle(cell).whiteSpace,
+        lines: cell.getClientRects().length,
+        height: cell.getBoundingClientRect().height,
+      })),
+    };
+  });
+}
+
+const LAYOUT_REPLY = [
+  '冰水主機目前運轉正常，出水溫度穩定在七度左右，冷卻水塔的風車依外氣濕球溫度自動調整轉速，沒有看到需要立即處理的告警。',
+  '',
+  '| 設備 | 狀態 | 溫度 | 負載 | 備註 |',
+  '| --- | --- | --- | --- | --- |',
+  '| AHU-07 | 運轉 | 23.4 °C | 62% | 濾網下週更換 |',
+].join('\n');
+
+describe('嵌入版的版面參數（#3568）', () => {
+  test('380×600 與 320×520：窄框的預設與 compact，代碼類短值不在 - 斷行；寬框照原樣', async () => {
+    const page = await openDemo([{ content: LAYOUT_REPLY }]);
+    await page.evaluate(() =>
+      document.querySelector('nexus-chat')!.setAttribute('context', 'B-07'),
+    );
+    await boxElement(page, 380, 600);
+    await send(page, '現在的狀態？');
+    await expect
+      .poll(() => transcript(page).getByText('濾網下週更換').count(), { timeout: 30_000 })
+      .toBe(1);
+    await settled(page);
+
+    const measured: Record<string, Awaited<ReturnType<typeof boxLayout>>> = {};
+    for (const [width, height] of [
+      [380, 600],
+      [320, 520],
+      [640, 600],
+    ] as const) {
+      await boxElement(page, width, height);
+      for (const density of ['comfortable', 'compact'] as const) {
+        await page.evaluate(
+          (value) => document.querySelector('nexus-chat')!.setAttribute('density', value),
+          density,
+        );
+        await shot(page, `layout-${width}x${height}-${density}`);
+        measured[`${width} ${density}`] = await boxLayout(page);
+      }
+    }
+    if (process.env.NEXUS_E2E_SHOTS !== undefined) console.log(JSON.stringify(measured));
+
+    for (const width of [380, 320]) {
+      const comfortable = measured[`${width} comfortable`]!;
+      const compact = measured[`${width} compact`]!;
+      expect(comfortable).toMatchObject({ gutter: '12px', bottomGutter: '8px' });
+      expect(compact).toMatchObject({
+        gutter: '8px',
+        bottomGutter: '8px',
+        bottomPadding: '8px',
+        rowGap: '12px',
+      });
+      // 對話區的細捲軸吃掉幾 px：量的是扣掉捲軸之後的內文寬。
+      const scrollbar = width - 2 * parseFloat(comfortable.gutter) - comfortable.textWidth;
+      expect(scrollbar).toBeGreaterThanOrEqual(0);
+      expect(scrollbar).toBeLessThan(16);
+      expect(compact.textWidth).toBe(comfortable.textWidth + 8);
+      expect(compact.perLine).toBeGreaterThanOrEqual(comfortable.perLine);
+      expect(comfortable.codeCells.map((cell) => cell.wrap)).toEqual(['nowrap']);
+    }
+    expect(measured['640 comfortable']).toMatchObject({
+      gutter: '24px',
+      bottomGutter: '16px',
+      bottomPadding: '16px',
+      rowGap: '16px',
+      fontSize: '14px',
+      lineHeight: '23px',
+    });
+    expect(measured['640 comfortable']!.codeCells.map((cell) => cell.wrap)).toEqual(['normal']);
+    expect(measured['640 compact']).toMatchObject({ gutter: '16px', bottomGutter: '12px' });
+  });
+
+  test('尺寸 token：宿主的 media query 換值就生效；寫錯的值退回預設並警告', async () => {
+    const page = await openDemo([{ content: LAYOUT_REPLY }]);
+    const warnings: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'warning') warnings.push(message.text());
+    });
+    await boxElement(page, 380, 600);
+    await send(page, '現在的狀態？');
+    await expect
+      .poll(() => transcript(page).getByText('濾網下週更換').count(), { timeout: 30_000 })
+      .toBe(1);
+    await settled(page);
+    await page.addStyleTag({
+      content:
+        'nexus-chat{--nexus-gutter:20px;--nexus-font-size:16px}' +
+        '@media (max-width:900px){nexus-chat{--nexus-gutter:2px}}',
+    });
+    await expect.poll(async () => (await boxLayout(page)).gutter).toBe('20px');
+    const set = await boxLayout(page);
+    expect(set).toMatchObject({ bottomGutter: '20px', fontSize: '16px' });
+    expect(parseFloat(set.lineHeight)).toBeCloseTo((16 * 23) / 14, 1);
+    await page.setViewportSize({ width: 880, height: 760 });
+    await expect.poll(async () => (await boxLayout(page)).gutter).toBe('2px');
+    expect(warnings.filter((text) => text.includes('--nexus-'))).toEqual([]);
+
+    await page.addStyleTag({
+      content: 'nexus-chat{--nexus-gutter:wide !important;--nexus-font-size:-3px !important}',
+    });
+    await page.setViewportSize({ width: 1100, height: 760 });
+    await expect.poll(async () => (await boxLayout(page)).gutter).toBe('12px');
+    expect(await boxLayout(page)).toMatchObject({
+      bottomGutter: '8px',
+      fontSize: '14px',
+      lineHeight: '23px',
+    });
+    await expect.poll(() => warnings.filter((text) => text.includes('--nexus-')).length).toBe(2);
+  });
+
+  test('--nexus-approval-max-height：照設的值、有下限、寫錯退回元件高的 40%', async () => {
+    const record = Object.fromEntries(
+      Array.from({ length: 20 }, (_, index) => [`參數${index + 1}`, '值'.repeat(30)]),
+    );
+    const page = await openDemo([
+      { content: '請確認。', toolCalls: [{ name: 'submit_record', args: { record } }] },
+      { content: '好。' },
+    ]);
+    const warnings: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'warning') warnings.push(message.text());
+    });
+    await boxElement(page, 380, 600);
+    await send(page, '送出紀錄');
+    const approve = chat(page).getByRole('button', { name: '全部核准' });
+    await expect.poll(() => approve.count(), { timeout: 30_000 }).toBe(1);
+    const apply = (value: string) =>
+      page.evaluate((next) => {
+        document
+          .querySelector<HTMLElement>('nexus-chat')!
+          .style.setProperty('--nexus-approval-max-height', next);
+      }, value);
+    const capOf = async () => (await cornerLayout(page)).capRatio;
+    const heightOf = () =>
+      page.evaluate(() => {
+        const root = document.querySelector('nexus-chat')!.shadowRoot!;
+        return root.querySelector('[aria-label="要執行的內容"]')!.getBoundingClientRect().height;
+      });
+    await expect.poll(capOf).toBeCloseTo(0.4, 3);
+    await apply('150px');
+    await expect.poll(heightOf).toBe(150);
+    await apply('0px');
+    await expect.poll(heightOf).toBe(96);
+    await apply('900px');
+    await expect.poll(async () => (await cornerLayout(page)).approveBelow).toBeLessThanOrEqual(0.5);
+    await apply('none');
+    await expect.poll(capOf).toBeCloseTo(0.4, 3);
+    await expect
+      .poll(() => warnings.filter((text) => text.includes('--nexus-approval-max-height')).length)
+      .toBe(1);
+  });
+});
 
 describe('宿主頁工具（#2374）', () => {
   test('模型轉到 B-07（免核准）、核准後高亮 C-03，結果交回，模型接著回', async () => {
@@ -775,7 +1242,7 @@ describe('宿主頁工具（#2374）', () => {
   });
 });
 
-/** 先講一句拿到回覆，再講一句停在核准點：核准卡比輸入框高，第一則回覆被往上推、捲出捲動區頂端（#2407）。 */
+/** 先講一句拿到回覆，再講一句停在核准點：核准卡比輸入框高，第一則回覆被往上推、捲出捲動區頂端。 */
 const APPROVAL_AFTER_REPLY: readonly ScriptTurn[] = [
   { content: '收到，這是 serve 經代理回的腳本回覆。' },
   {
@@ -893,8 +1360,9 @@ describe('核准卡把對話往上推：捲動區頂端淡出（#2407）', () =>
   });
 
   test('獨立頁面：捲到一行跨在頂端時那一行淡出', async () => {
-    serve = await startE2eServe(APPROVAL_AFTER_REPLY);
+    serve = await startE2eServe(APPROVAL_AFTER_REPLY, SUBMIT_RECORD_ROW);
     const page = await browser.newPage({ viewport: { width: 1100, height: 560 } });
+    await serve.signIn(page);
     await page.goto(serve.url);
     const surface = { page, embedded: false };
     await stopAtApproval(surface);
@@ -916,17 +1384,21 @@ describe('換票登入（#2370）', () => {
 
   /** 起一台開了換票的 serve，對應表上有 crm 的 alice 與 bob；回傳替其中一位換一張票的函式。 */
   async function startWithEmbedLogin(turns: readonly ScriptTurn[], cookieMaxAgeSeconds = 900) {
-    serve = await startE2eServe(turns, embedLogin(cookieMaxAgeSeconds), async (home) => {
-      const mappings = [
-        { embedder: 'crm', subject: 'alice', userId: 'alice' },
-        { embedder: 'crm', subject: 'bob', userId: 'bob' },
-      ];
-      await writeFile(
-        join(home, 'embed-identities.json'),
-        JSON.stringify({ version: 1, mappings }),
-        { mode: 0o600 },
-      );
-    });
+    serve = await startE2eServe(
+      turns,
+      `${SUBMIT_RECORD_ROW}${embedLogin(cookieMaxAgeSeconds)}`,
+      async (home) => {
+        const mappings = [
+          { embedder: 'crm', subject: 'alice', userId: 'alice' },
+          { embedder: 'crm', subject: 'bob', userId: 'bob' },
+        ];
+        await writeFile(
+          join(home, 'embed-identities.json'),
+          JSON.stringify({ version: 1, mappings }),
+          { mode: 0o600 },
+        );
+      },
+    );
     const origin = new URL(serve.url).origin;
     const credential = (await readFile(join(serve.home, 'embed-credential-crm'), 'utf8')).trim();
     const ticket = async (subject = 'alice'): Promise<string> => {
@@ -968,7 +1440,7 @@ describe('換票登入（#2370）', () => {
     }, ticket);
   }
 
-  test('沒開登入網址、只拿票：講得了話，重新整理再換一張票接回這次登入開的那一條', async () => {
+  test('沒有帳號登入、只拿票：講得了話，重新整理再換一張票接回這次登入開的那一條', async () => {
     const reply = '換票之後的回覆。';
     const { origin, ticket } = await startWithEmbedLogin([{ content: reply }]);
     const page = await browser.newPage({ viewport: { width: 1100, height: 760 } });

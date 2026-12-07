@@ -1,5 +1,5 @@
 /**
- * `ProtocolEmitter.custom` 的命名空間（[#2504](https://github.com/DemianLi/nexus-agent/issues/2504)）：
+ * `ProtocolEmitter.custom` 的命名空間：
  * root 寫的 `custom` 是 `[]`，前景子代理寫的帶叫起它的那顆 `task` 呼叫的命名空間，消費端靠它分得出是誰寫的。
  */
 

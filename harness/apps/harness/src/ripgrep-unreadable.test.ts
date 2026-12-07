@@ -1,5 +1,5 @@
 /**
- * 有些檔讀不到時，`grep`／`glob` 不整次失敗（[#1704](https://github.com/DemianLi/nexus-agent/issues/1704)，理由 2：多人共用主機）。
+ * 有些檔讀不到時，`grep`／`glob` 不整次失敗（理由 2：多人共用主機）。
  *
  * rg 碰到讀不到的檔會回 2，stdout 其實已經有其餘檔的命中。一律判成 `SEARCH_FAILED` 的話，多人共用一台主機時，
  * 工作區裡一個別人的 0600 檔就能讓搜根的 grep 整個不能用。`ripgrep-runner.ts` 檔頭「偏離 1」寫了判準：結束碼 2、
@@ -40,7 +40,7 @@ const realResolveRgPath = (await vi.importActual<typeof import('./rg-path.js')>(
 
 const shipped = await shippedPlugins();
 
-/** 這一句是 rg 寫的「讀不到」，字樣在 macOS 與 Linux 實測過（見 PR 內文）。 */
+/** 這一句是 rg 寫的「讀不到」，字樣在 macOS 與 Linux 實測過。 */
 const denied = (path: string): string => `rg: ${path}: Permission denied (os error 13)`;
 const isRoot = process.getuid?.() === 0;
 
@@ -180,7 +180,7 @@ describe('runner：判準的每個條件各有一條反例', () => {
       });
     // 子樹：放行。
     expect(await runWith(io('./locked-dir'), ['.'])).toMatchObject({ kind: 'ok', unreadable: 1 });
-    // 起點本身：判錯。這一條是 B3 的後門——第一種形狀的比對若把整串當路徑，`.: IO error for operation on .` 不等於 `.`，起點檢查就被繞過。
+    // 起點本身：判錯。第一種形狀的比對若把整串當路徑，`.: IO error for operation on .` 不等於 `.`，起點檢查就被繞過。
     expect(await runWith(io('.'), ['.'])).toMatchObject({ kind: 'error', code: SEARCH_FAILED });
     expect(await runWith(io('./sub'), ['./sub'])).toMatchObject({
       kind: 'error',
@@ -313,14 +313,17 @@ describe('runner：判準的每個條件各有一條反例', () => {
   });
 });
 
+async function toleratingBackend(path: string): Promise<ContainedFilesystemBackend> {
+  return new ContainedFilesystemBackend({
+    rootDir: root,
+    ripgrep: { executable: await rgThatCannotRead([denied(path)]) },
+    tolerateUnreadable: true,
+  });
+}
+
 describe('backend：假 rg（真的 rg 加 stderr 與結束碼 2），不依賴檔案權限', () => {
   it('grep：其餘檔的命中照樣回來，不是錯誤', async () => {
-    const executable = await rgThatCannotRead([denied('./locked.txt')]);
-    const backend = new ContainedFilesystemBackend({
-      rootDir: root,
-      ripgrep: { executable },
-      tolerateUnreadable: true,
-    });
+    const backend = await toleratingBackend('./locked.txt');
 
     const result = await backend.grep('needle', '/');
 
@@ -330,12 +333,7 @@ describe('backend：假 rg（真的 rg 加 stderr 與結束碼 2），不依賴�
   });
 
   it('grep：全部讀不到、零命中：空結果，不是錯誤（提示由 middleware 接上）', async () => {
-    const executable = await rgThatCannotRead([denied('./locked.txt')]);
-    const backend = new ContainedFilesystemBackend({
-      rootDir: root,
-      ripgrep: { executable },
-      tolerateUnreadable: true,
-    });
+    const backend = await toleratingBackend('./locked.txt');
 
     const result = await backend.grep('並不存在的字串', '/');
 
@@ -344,12 +342,7 @@ describe('backend：假 rg（真的 rg 加 stderr 與結束碼 2），不依賴�
   });
 
   it('glob：其餘檔照樣列出', async () => {
-    const executable = await rgThatCannotRead([denied('./locked-dir')]);
-    const backend = new ContainedFilesystemBackend({
-      rootDir: root,
-      ripgrep: { executable },
-      tolerateUnreadable: true,
-    });
+    const backend = await toleratingBackend('./locked-dir');
 
     const result = await backend.glob('**/*.log', '/');
 
@@ -564,7 +557,7 @@ describe.skipIf(isRoot)(
         executable: rg,
         tolerateUnreadable: { searchRoots: ['.'] },
       });
-      // 沒有放行機制之前，這一格是 error；現在是 ok 且 unreadable 為 1。兩者都證明 rg 真的碰到了讀不到的檔。
+      // ok 且 unreadable 為 1：證明 rg 真的碰到了讀不到的檔。
       expect(outcome).toMatchObject({ kind: 'ok', unreadable: 1 });
     });
 
@@ -616,7 +609,7 @@ describe.skipIf(isRoot)(
 
     it('工作區根本身讀不到（chmod 0300）：grep 與 glob 都是錯誤，不是空的成功（B3）', async () => {
       // **根放在 /var/tmp，不用 `os.tmpdir()`**：macOS 的 TMPDIR（/var/folders/…）底下，cwd 讀不到的 rg 15.0.0 不結束、
-      // 一直掛到 runner 的 30 秒逾時；/var/tmp 與 /private/tmp 都立刻回 exit 2。原因（複審查到的）：getcwd 讀不到 cwd 時
+      // 一直掛到 runner 的 30 秒逾時；/var/tmp 與 /private/tmp 都立刻回 exit 2。原因：getcwd 讀不到 cwd 時
       // 改去逐項掃父目錄找回路徑，而 TMPDIR 底下有約 57.5 萬個項目，父目錄小的位置就不會卡。
       const unreadableRoot = await mkdtemp('/var/tmp/nexus-rg-root-');
       await writeFile(join(unreadableRoot, 'a.log'), 'needle\n');

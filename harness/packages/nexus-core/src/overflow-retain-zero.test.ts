@@ -18,9 +18,10 @@
  */
 
 import { ContextOverflowError } from '@langchain/core/errors';
-import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages';
+import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
+import { callSummarizer, conversation, summaryModel, BIG } from './summary-rig.fixture.js';
 import {
   createSummarizer,
   DEFAULT_SUMMARIZATION,
@@ -31,34 +32,8 @@ import type { SummarizationSettings } from './summarization.js';
 import { SummaryCutoffTable } from './summary-cutoffs.js';
 import { TokenAnchorBook } from './token-estimate.js';
 
-const BIG = '這是一段很長的內容。'.repeat(300);
 /** 出廠預設那顆：保留量夾到 20,000 token，遠大於整段對話。 */
 const CATALOG = { contextWindow: 700_045, maxOutputTokens: 16_384 };
-
-const conversation = (): BaseMessage[] => [
-  new HumanMessage(BIG),
-  new AIMessage('一'),
-  new HumanMessage('二'),
-  new AIMessage('三'),
-  new HumanMessage('四'),
-  new AIMessage('五'),
-  new HumanMessage('短問題'),
-];
-
-function summaryModel(fail?: () => Error) {
-  let invokes = 0;
-  return {
-    get invokes() {
-      return invokes;
-    },
-    profile: {},
-    invoke: async () => {
-      invokes += 1;
-      if (fail !== undefined) throw fail();
-      return { text: '這是摘要。' };
-    },
-  };
-}
 
 async function run(options: {
   messages?: readonly BaseMessage[];
@@ -87,30 +62,12 @@ async function run(options: {
     cutoffs,
   );
   const handled: BaseMessage[][] = [];
-  const outcome = await (async () => {
-    try {
-      return {
-        result: await middleware.wrapModelCall?.(
-          {
-            messages,
-            state: { messages },
-            model,
-            systemMessage: new SystemMessage('系統。'),
-            tools: [],
-            runtime: config,
-          } as never,
-          ((request: { messages: BaseMessage[] }) => {
-            handled.push(request.messages);
-            const error = options.handlerThrows?.(handled.length);
-            if (error !== undefined) throw error;
-            return new AIMessage('好。');
-          }) as never,
-        ),
-      };
-    } catch (error) {
-      return { error };
-    }
-  })();
+  const outcome = await callSummarizer(
+    middleware,
+    { messages, state: { messages }, model, runtime: config },
+    handled,
+    options.handlerThrows,
+  );
   return { ...outcome, reports, handled, model, cutoff: cutoffs.lookup(config, messages) };
 }
 

@@ -1,5 +1,5 @@
 /**
- * 檔案工具 `execute`、`delete` 的放行（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415) W3）：對著真的基座
+ * 檔案工具 `execute`、`delete` 的放行：對著真的基座
  * `wrapModelCall` 比模型最後拿到的工具清單，另外直接看交給基座那一支之前已經拿掉了哪些（基座自己也會濾，只比最後的清單看不出
  * 這一格有沒有做事）。
  */
@@ -8,7 +8,8 @@ import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { createFilesystemMiddleware } from 'deepagents';
 import { describe, expect, it } from 'vitest';
 
-import { filesystemModelCallWrap, filesystemToolAdmission } from './filesystem-tool-admission.js';
+import { filesystemToolAdmission, filesystemToolListStep } from './filesystem-tool-admission.js';
+import { wrapModelCallWith } from './tool-list-step.js';
 
 const files = {
   ls: async () => [],
@@ -48,6 +49,13 @@ function toolsOf(backend: object) {
 }
 
 const names = (tools: readonly { readonly name: string }[]) => tools.map((t) => t.name);
+
+function filesystemModelCallWrap<R extends Request, H, T>(
+  backend: unknown,
+  inner: (request: R, handler: H) => T | Promise<T>,
+) {
+  return wrapModelCallWith(filesystemToolListStep(backend), inner) as (r: R, h: H) => Promise<T>;
+}
 
 describe('filesystemModelCallWrap 對著基座的 wrapModelCall', () => {
   for (const [title, backend] of Object.entries({

@@ -1,48 +1,33 @@
-#![cfg(target_os = "linux")]
-//! 組合行程的執行檔（[`nexus_host::composition`]，#2583）：測試行程自己當監督行程（子行程的 stdin／stdout）、當葉子（連橋，
+//! 組合行程的執行檔（[`nexus_host::composition`]）：測試行程自己當監督行程（子行程的 stdin／stdout）、當葉子（連橋，
 //! 所以 `leaf{pid}` 給的是測試行程的 pid；另外 listen 資料 socket）、當前台（連 `--socket`）。
 //!
 //! 「沒有發生」不靠等一段時間來證：用同一條通道上排在後面、一定會發生的事當見證（之後的回報、行程結束、一次來回）。
 //! 用到牆鐘的只有兩種，各自寫在用的地方：[`GUARD`]（只在壞掉時讓測試紅，正常不會等到）、與只影響「抓不抓得到錯」的等待。
 
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
+#[path = "common/composition_rig.rs"]
+#[allow(dead_code)]
+mod rig;
+
 use nexus_host::composition::forward::MAX_LINKS;
 use nexus_host::composition::{EXIT_ATTACH, EXIT_PROTOCOL, HEARTBEAT};
 use nexus_host::host_protocol::{CallError, ErrorCode};
 use nexus_host::json::Value;
-use nexus_host::pair_protocol::{
-    decode, encode, CallRef, PairMessage, RejectCode, Side, MAX_FRAME, METHOD_ATTACH,
-    PAIR_PROTOCOL_VERSION, RETRY_BACKOFF_MIN,
-};
-use nexus_sandbox_spawner::protocol::{frame, take_frame, take_frame_within};
+use nexus_host::pair_protocol::{CallRef, PairMessage, Side, METHOD_ATTACH};
+use nexus_sandbox_spawner::protocol::frame;
 use nexus_sandbox_spawner::supervisor_protocol::{
-    decode_conversation_report, encode_conversation_command, ConversationCommand,
-    ConversationReport, PROTOCOL_VERSION,
+    ConversationCommand, ConversationReport, PROTOCOL_VERSION,
 };
+use nexus_sandbox_spawner::sys::pollfd;
+use rig::{me, Leaf, Rig, GUARD};
 use std::io::{ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
-/// 等一件一定會發生的事最多等這麼久。正常幾毫秒就到；到了這個時限就是壞了，測試紅。
-const GUARD: Duration = Duration::from_secs(30);
-
-/// 沒有任何回報。
 const NONE: [ConversationReport; 0] = [];
-
-fn me() -> u32 {
-    std::process::id()
-}
-
-struct Rig {
-    child: Child,
-    stdin: Option<ChildStdin>,
-    reports: Receiver<ConversationReport>,
-    dir: PathBuf,
-    leaf_listener: Option<UnixListener>,
-}
 
 impl Rig {
     /// 起組合行程，什麼都還沒送。
@@ -52,50 +37,22 @@ impl Rig {
 
     /// 同 [`Rig::start`]，`--socket` 給的是暫存目錄底下的 `front`。
     fn start_at(tag: &str, front: &str) -> Rig {
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("ncomp-{tag}-{}-{n}", me()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let leaf_listener = UnixListener::bind(dir.join("leaf.sock")).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_nexus-composition"))
-            .arg("--socket")
-            .arg(dir.join(front))
-            .arg("--pair-socket")
-            .arg(dir.join("pair.sock"))
-            .arg("--leaf-socket")
-            .arg(dir.join("leaf.sock"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let stdin = child.stdin.take();
-        let mut stdout = child.stdout.take().unwrap();
-        let (tx, reports) = channel();
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let mut chunk = [0u8; 4096];
-            loop {
-                while let Some(payload) = take_frame(&mut buf).unwrap() {
-                    if tx
-                        .send(decode_conversation_report(&payload).unwrap())
-                        .is_err()
-                    {
-                        return;
-                    }
-                }
-                match stdout.read(&mut chunk) {
-                    Ok(0) | Err(_) => return,
-                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                }
+        Rig::spawn(tag, front, false, false)
+    }
+
+    fn spawn(tag: &str, front: &str, session_log: bool, ledger: bool) -> Rig {
+        Rig::launch("ncomp", tag, front, |dir, command| {
+            if session_log {
+                let stderr = std::fs::File::create(dir.join("stderr.log")).unwrap();
+                command
+                    .arg("--session-log-root")
+                    .arg(dir.join("logs"))
+                    .stderr(stderr);
             }
-        });
-        Rig {
-            child,
-            stdin,
-            reports,
-            dir,
-            leaf_listener: Some(leaf_listener),
-        }
+            if ledger {
+                command.arg("--approval-ledger");
+            }
+        })
     }
 
     /// 兩邊的 `hello` 都過了。
@@ -127,35 +84,6 @@ impl Rig {
         (rig, leaf)
     }
 
-    fn write(&mut self, bytes: &[u8]) {
-        let stdin = self.stdin.as_mut().unwrap();
-        stdin.write_all(bytes).unwrap();
-        stdin.flush().unwrap();
-    }
-
-    fn command(&mut self, command: &ConversationCommand) {
-        self.write(&frame(&encode_conversation_command(command)));
-    }
-
-    /// 下一則回報。
-    fn next(&mut self) -> ConversationReport {
-        self.reports
-            .recv_timeout(GUARD)
-            .expect("等不到組合行程的下一則回報")
-    }
-
-    /// 下一則不是心跳的回報。
-    fn next_but_heartbeats(&mut self) -> ConversationReport {
-        let deadline = Instant::now() + GUARD;
-        loop {
-            let report = self.next();
-            if report != ConversationReport::Heartbeat {
-                return report;
-            }
-            assert!(Instant::now() < deadline, "只等到心跳，等不到別的回報");
-        }
-    }
-
     /// 現在已經到的回報，不等。
     fn arrived(&mut self) -> Vec<ConversationReport> {
         self.reports.try_iter().collect()
@@ -172,18 +100,6 @@ impl Rig {
                     panic!("組合行程的 stdout 一直不關")
                 }
             }
-        }
-    }
-
-    /// 等它結束，回結束碼。
-    fn exit(&mut self) -> Option<i32> {
-        let until = Instant::now() + GUARD;
-        loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                return status.code();
-            }
-            assert!(Instant::now() < until, "組合行程一直不結束");
-            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -243,52 +159,9 @@ impl Rig {
     }
 }
 
-impl Drop for Rig {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-/// 橋上的葉子。
-struct Leaf {
-    stream: UnixStream,
-    buf: Vec<u8>,
-}
-
 impl Leaf {
-    /// 連上、送 `hello`、讀到組合行程的 `hello`。被要求稍後再試就照協定的下限等了再連。
     fn join(rig: &Rig) -> Leaf {
-        let until = Instant::now() + GUARD;
-        loop {
-            let stream = UnixStream::connect(rig.dir.join("pair.sock")).unwrap();
-            stream.set_read_timeout(Some(GUARD)).unwrap();
-            let mut leaf = Leaf {
-                stream,
-                buf: Vec::new(),
-            };
-            leaf.send(&PairMessage::Hello {
-                version: PAIR_PROTOCOL_VERSION,
-            });
-            match leaf.read() {
-                Some(PairMessage::Hello {
-                    version: PAIR_PROTOCOL_VERSION,
-                }) => return leaf,
-                Some(PairMessage::Rejected {
-                    code: RejectCode::RetryLater,
-                    ..
-                }) => {
-                    assert!(Instant::now() < until, "橋一直要葉子稍後再試");
-                    std::thread::sleep(RETRY_BACKOFF_MIN);
-                }
-                other => panic!("橋沒收葉子：{other:?}"),
-            }
-        }
-    }
-
-    fn send(&mut self, message: &PairMessage) {
-        self.stream.write_all(&frame(&encode(message))).unwrap();
+        Leaf::join_with(rig, rig::Accept::SameVersionOrRetryLater)
     }
 
     fn register(&mut self) {
@@ -296,22 +169,6 @@ impl Leaf {
             tools: vec!["tool".into()],
             hooks: Vec::new(),
         });
-    }
-
-    /// 下一框；連線關了是 `None`。
-    fn read(&mut self) -> Option<PairMessage> {
-        let mut chunk = [0u8; 4096];
-        loop {
-            if let Some(payload) = take_frame_within(&mut self.buf, MAX_FRAME).unwrap() {
-                return Some(decode(&payload).unwrap());
-            }
-            match self.stream.read(&mut chunk) {
-                Ok(0) => return None,
-                Ok(n) => self.buf.extend_from_slice(&chunk[..n]),
-                Err(err) if err.kind() == ErrorKind::ConnectionReset => return None,
-                Err(err) => panic!("讀橋失敗：{err}"),
-            }
-        }
     }
 
     /// 下一框要是這條 thread 的 `attach`，回它的識別。
@@ -725,11 +582,7 @@ fn a_reader_that_stops_holds_the_writer_back() {
         match (&front).write(&big[written..]) {
             Ok(n) => written += n,
             Err(err) if err.kind() == ErrorKind::WouldBlock => {
-                let mut pfd = libc::pollfd {
-                    fd: std::os::fd::AsRawFd::as_raw_fd(&front),
-                    events: libc::POLLOUT,
-                    revents: 0,
-                };
+                let mut pfd = pollfd(std::os::fd::AsRawFd::as_raw_fd(&front), libc::POLLOUT);
                 // SAFETY：一個 pollfd。
                 if unsafe { libc::poll(&mut pfd, 1, 2_000) } == 0 {
                     break;
@@ -802,6 +655,7 @@ impl Drop for Stopped {
 /// 停在 poll 裡，醒來那一次 poll 同時看到回應與斷線；停在轉請求的那一輪中間，醒來先照 poll 當時的結果讀葉子一次
 /// （最多 [`nexus_host::composition::forward::BUFFER`]），下一次 poll 才看到斷線。
 /// 回應取 128 KiB：比一次讀的量大，第二種停法也還有沒轉走的；組合行程停著不讀，又要整份放得進 socket 的緩衝。
+#[cfg(target_os = "linux")]
 #[test]
 fn a_response_from_a_leaf_that_never_read_the_request_arrives_whole() {
     let (rig, _leaf) = Rig::ready("early-response");
@@ -809,11 +663,7 @@ fn a_response_from_a_leaf_that_never_read_the_request_arrives_whole() {
     front.write_all(b"request").unwrap();
     // 葉子這一端可讀就表示請求已經轉到。故意不讀：帶著沒讀的資料關，Linux 讓對端收到 `ECONNRESET`（`POLLERR`），
     // 不只是 `POLLHUP`。
-    let mut pfd = libc::pollfd {
-        fd: std::os::fd::AsRawFd::as_raw_fd(&behind),
-        events: libc::POLLIN,
-        revents: 0,
-    };
+    let mut pfd = pollfd(std::os::fd::AsRawFd::as_raw_fd(&behind), libc::POLLIN);
     // SAFETY：一個 pollfd。
     let ready = unsafe { libc::poll(&mut pfd, 1, GUARD.as_millis() as libc::c_int) };
     assert_eq!(ready, 1, "請求一直沒轉到葉子");
@@ -856,4 +706,738 @@ fn links_are_capped_and_the_next_one_waits_for_a_free_slot() {
     let mut behind = rig.accept();
     extra.write_all(b"late").unwrap();
     assert_eq!(read_exactly(&mut behind, 4), b"late");
+}
+
+const LOG_HEADER: &str = "{\"type\":\"session\",\"version\":57,\"id\":\"t\",\"createdAt\":1}\n";
+
+fn log_event(seq: u64, kind: &str) -> String {
+    format!("{{\"type\":\"{kind}\",\"seq\":{seq},\"time\":1,\"data\":{{}}}}\n")
+}
+
+fn log_names(rig: &Rig) -> serde_json::Value {
+    serde_json::json!({
+        "root": rig.dir.join("logs"), "id": "t", "project": "p", "directory": "t",
+        "log": "session.v57.jsonl", "tombstone": "t.header.json"
+    })
+}
+
+fn writing(tag: &str) -> (Rig, Leaf) {
+    writing_with(tag, false)
+}
+
+fn writing_with(tag: &str, ledger: bool) -> (Rig, Leaf) {
+    let mut rig = Rig::spawn(tag, "front.sock", true, ledger);
+    rig.command(&hello());
+    assert!(matches!(rig.next(), ConversationReport::Hello { .. }));
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    (rig, leaf)
+}
+
+impl Leaf {
+    fn ask(&mut self, id: u64, method: &str, payload: serde_json::Value) {
+        self.send(&PairMessage::Call {
+            call: CallRef {
+                side: Side::Leaf,
+                id,
+            },
+            parent: None,
+            method: method.into(),
+            payload,
+        });
+    }
+
+    fn answer(&mut self) -> (u64, Result<Value, CallError>) {
+        match self.read() {
+            Some(PairMessage::Result { call, outcome }) => (call.id, outcome),
+            other => panic!("不是回覆：{other:?}"),
+        }
+    }
+
+    fn call_log(
+        &mut self,
+        id: u64,
+        method: &str,
+        payload: serde_json::Value,
+    ) -> Result<Value, CallError> {
+        self.ask(id, method, payload);
+        let (answered, outcome) = self.answer();
+        assert_eq!(answered, id);
+        outcome
+    }
+
+    fn create_log(&mut self, rig: &Rig, id: u64) -> u64 {
+        let mut payload = log_names(rig);
+        payload["header"] = LOG_HEADER.into();
+        self.call_log(id, "log_open", payload).unwrap()["log"]
+            .as_u64()
+            .unwrap()
+    }
+}
+
+fn log_file(rig: &Rig) -> PathBuf {
+    rig.dir.join("logs/p/t/session.v57.jsonl")
+}
+
+#[test]
+fn an_append_is_answered_only_once_it_is_on_disk() {
+    let (rig, mut leaf) = writing("log-append");
+    let log = leaf.create_log(&rig, 1);
+    assert!(!log_file(&rig).exists());
+
+    leaf.ask(
+        2,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": log_event(0, "turn/start") }),
+    );
+    let line = log_event(1, "turn/start");
+    let (head, tail) = line.split_at(10);
+    leaf.ask(
+        3,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": head, "more": true }),
+    );
+    leaf.ask(
+        4,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": tail }),
+    );
+    let mut answered = Vec::new();
+    for _ in 0..3 {
+        let (id, outcome) = leaf.answer();
+        outcome.unwrap();
+        answered.push(id);
+        if id == 4 {
+            let expected = [LOG_HEADER, &log_event(0, "turn/start"), &line].concat();
+            assert_eq!(std::fs::read_to_string(log_file(&rig)).unwrap(), expected);
+        }
+    }
+    answered.sort_unstable();
+    assert_eq!(answered, [2, 3, 4]);
+}
+
+#[test]
+fn disconnecting_writes_what_was_sent_and_releases_the_lease() {
+    let (mut rig, mut leaf) = writing("log-gone");
+    let log = leaf.create_log(&rig, 1);
+    leaf.ask(
+        2,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": log_event(0, "turn/start") }),
+    );
+    // 排在後面、馬上回的一段當見證：上一則已經進了寫入執行緒。它也在窗口裡就斷線。
+    leaf.ask(
+        3,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": "{", "more": true }),
+    );
+    // 機器慢的話窗口先到期，第 2 號的回覆排在前面。
+    while leaf.answer().0 != 3 {}
+    leaf.stream.shutdown(Shutdown::Both).unwrap();
+
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut next = Leaf::join(&rig);
+    next.register();
+    let mut resume = log_names(&rig);
+    resume["events"] = 1.into();
+    let opened = next.call_log(1, "log_open", resume).unwrap()["log"]
+        .as_u64()
+        .unwrap();
+    assert_ne!(opened, log);
+    let stale = next.call_log(2, "log_flush", serde_json::json!({ "log": log }));
+    assert_eq!(stale.unwrap_err().code, ErrorCode::ServiceError);
+}
+
+#[test]
+fn resume_refuses_a_different_event_count_and_names_stay_under_the_root() {
+    let (rig, mut leaf) = writing("log-refuse");
+    let log = leaf.create_log(&rig, 1);
+    leaf.call_log(2, "log_flush", serde_json::json!({ "log": log }))
+        .unwrap();
+    leaf.call_log(3, "log_close", serde_json::json!({ "log": log }))
+        .unwrap();
+
+    let mut resume = log_names(&rig);
+    resume["events"] = 1.into();
+    assert!(leaf.call_log(4, "log_open", resume).is_err());
+
+    for (id, escape) in ["..", "a/b", "/etc", ""].into_iter().enumerate() {
+        let mut payload = log_names(&rig);
+        payload["project"] = escape.into();
+        payload["header"] = LOG_HEADER.into();
+        let got = leaf.call_log(5 + id as u64, "log_open", payload);
+        assert_eq!(got.unwrap_err().code, ErrorCode::BadPayload, "{escape:?}");
+    }
+    let mut elsewhere = log_names(&rig);
+    elsewhere["root"] = rig.dir.join("other").to_str().unwrap().into();
+    elsewhere["header"] = LOG_HEADER.into();
+    let got = leaf.call_log(9, "log_open", elsewhere);
+    assert_eq!(got.unwrap_err().code, ErrorCode::BadPayload);
+    assert_eq!(std::fs::read_to_string(log_file(&rig)).unwrap(), LOG_HEADER);
+}
+
+fn named(rig: &Rig, id: &str) -> serde_json::Value {
+    let mut payload = log_names(rig);
+    payload["id"] = id.into();
+    payload["directory"] = id.into();
+    payload["tombstone"] = format!("{id}.header.json").into();
+    payload["header"] = LOG_HEADER
+        .replace("\"id\":\"t\"", &format!("\"id\":\"{id}\""))
+        .into();
+    payload
+}
+
+#[test]
+fn a_turn_closer_does_not_wait_for_the_window() {
+    let (rig, mut leaf) = writing("log-closer");
+    let slow = leaf.create_log(&rig, 1);
+    let closing = leaf.call_log(2, "log_open", named(&rig, "u")).unwrap()["log"]
+        .as_u64()
+        .unwrap();
+    let ask = |log: u64, kind: &str| serde_json::json!({ "log": log, "lines": log_event(0, kind) });
+    leaf.ask(3, "log_append", ask(slow, "turn/start"));
+    leaf.ask(4, "log_append", ask(closing, "turn/end"));
+    let no_such_log = u64::from(u32::MAX);
+    leaf.ask(5, "log_append", ask(no_such_log, "turn/start"));
+    let order: Vec<u64> = (0..3).map(|_| leaf.answer().0).collect();
+    let at = |call: u64| order.iter().position(|&answered| answered == call);
+    assert!(at(4) < at(5) && at(4) < at(3), "{order:?}");
+}
+
+#[test]
+fn a_failed_write_keeps_the_lines_until_a_flush_and_close_writes_the_rest() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (rig, mut leaf) = writing("log-fail");
+    let log = leaf.create_log(&rig, 1);
+    let append = |seq: u64| serde_json::json!({ "log": log, "lines": log_event(seq, "turn/end") });
+    leaf.call_log(2, "log_append", append(0)).unwrap();
+    let mode = |mode: u32| {
+        std::fs::set_permissions(log_file(&rig), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let on_disk = || std::fs::read_to_string(log_file(&rig)).unwrap();
+    mode(0o400);
+    assert!(leaf.call_log(3, "log_append", append(1)).is_err());
+    mode(0o600);
+    assert!(leaf.call_log(4, "log_append", append(2)).is_err());
+    assert_eq!(on_disk(), [LOG_HEADER, &log_event(0, "turn/end")].concat());
+    leaf.call_log(5, "log_flush", serde_json::json!({ "log": log }))
+        .unwrap();
+    let all: String = (0..3).map(|seq| log_event(seq, "turn/end")).collect();
+    assert_eq!(on_disk(), [LOG_HEADER, &all].concat());
+
+    leaf.ask(
+        6,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": log_event(3, "turn/start") }),
+    );
+    leaf.ask(7, "log_close", serde_json::json!({ "log": log }));
+    assert!(leaf.answer().1.is_ok());
+    assert!(leaf.answer().1.is_ok());
+    assert!(on_disk().ends_with(&log_event(3, "turn/start")));
+    let closed = leaf.call_log(8, "log_close", serde_json::json!({ "log": log }));
+    assert_eq!(closed.unwrap_err().code, ErrorCode::ServiceError);
+}
+
+#[test]
+fn a_failed_publish_on_flush_makes_close_fail_too() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (rig, mut leaf) = writing("log-publish-fail");
+    let log = leaf.create_log(&rig, 1);
+    let store = log_file(&rig)
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_owned();
+    std::fs::create_dir_all(&store).unwrap();
+    let mode = |mode: u32| {
+        std::fs::set_permissions(&store, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0o500);
+    let handle = serde_json::json!({ "log": log });
+    assert!(leaf.call_log(2, "log_flush", handle.clone()).is_err());
+    let closed = leaf.call_log(3, "log_close", handle);
+    mode(0o700);
+    assert!(closed.is_err(), "{closed:?}");
+}
+
+#[test]
+fn without_a_session_root_there_are_no_log_methods() {
+    let (rig, mut leaf) = Rig::ready("log-off");
+    let got = leaf.call_log(1, "log_open", log_names(&rig));
+    assert!(
+        matches!(
+            &got,
+            Err(CallError {
+                code: ErrorCode::UnknownMethod,
+                ..
+            })
+        ),
+        "{got:?}"
+    );
+}
+
+fn call(leaf: &mut Leaf, id: u64, method: &str, payload: Value) -> Result<Value, CallError> {
+    let call = CallRef {
+        side: Side::Leaf,
+        id,
+    };
+    leaf.send(&PairMessage::Call {
+        call,
+        parent: None,
+        method: method.into(),
+        payload,
+    });
+    match leaf.read() {
+        Some(PairMessage::Result {
+            call: answered,
+            outcome,
+        }) if answered == call => outcome,
+        other => panic!("要的是 {method} 的結果，讀到 {other:?}"),
+    }
+}
+
+fn judge_payload(chain: u64, name: &str, channel: &str, policy: &str) -> Value {
+    serde_json::json!({
+        "chain": chain, "name": name, "channel": channel,
+        "humanUnavailable": false, "policy": policy
+    })
+}
+
+#[test]
+fn the_leaf_asks_for_approval_judgements_over_the_bridge() {
+    let (_rig, mut leaf) = Rig::ready("approval");
+    let gates = serde_json::json!({ "chain": 1, "gates": [{ "rules": [
+        { "match": { "kind": "names", "names": ["rm"] }, "decision": "deny", "reason": ["不行"] },
+        { "match": { "kind": "owner", "owner": "mcp" }, "decision": "ask", "reason": ["看看"] }
+    ] }] });
+    assert_eq!(call(&mut leaf, 1, "approval_gates", gates), Ok(Value::Null));
+    let answers = [
+        (
+            judge_payload(1, "ls", "human", "ask"),
+            serde_json::json!({ "kind": "run" }),
+        ),
+        (
+            judge_payload(1, "rm", "human", "ask"),
+            serde_json::json!({ "kind": "deny", "reason": "不行" }),
+        ),
+    ];
+    for (id, (payload, expected)) in (2..).zip(answers) {
+        assert_eq!(call(&mut leaf, id, "approval_judge", payload), Ok(expected));
+    }
+    let mut unreachable = judge_payload(1, "t", "human", "ask");
+    unreachable["owner"] = "mcp".into();
+    unreachable["humanUnavailable"] = true.into();
+    assert_eq!(
+        call(&mut leaf, 5, "approval_judge", unreachable),
+        Ok(serde_json::json!({ "kind": "refuse", "because": "看看", "cause": "no-channel" }))
+    );
+    let mut owned = judge_payload(1, "t", "human", "never");
+    owned["owner"] = "mcp".into();
+    assert_eq!(
+        call(&mut leaf, 4, "approval_judge", owned),
+        Ok(serde_json::json!({ "kind": "refuse", "because": "看看", "cause": "policy-never" }))
+    );
+}
+
+#[test]
+fn a_judgement_that_cannot_be_made_is_an_error_not_an_allow() {
+    let (_rig, mut leaf) = Rig::ready("approval-bad");
+    let refused = |leaf: &mut Leaf, id: u64, method: &str, payload: Value| {
+        let outcome = call(leaf, id, method, payload);
+        assert_eq!(outcome.map_err(|err| err.code), Err(ErrorCode::BadPayload));
+    };
+    let ask = || judge_payload(7, "ls", "human", "ask");
+    refused(&mut leaf, 1, "approval_judge", ask());
+    let bad = serde_json::json!({ "chain": 7, "gates": [{ "rules": "" }] });
+    refused(&mut leaf, 2, "approval_gates", bad);
+    refused(&mut leaf, 3, "approval_judge", ask());
+    let empty = serde_json::json!({ "chain": 7, "gates": [] });
+    assert_eq!(call(&mut leaf, 4, "approval_gates", empty), Ok(Value::Null));
+    for (id, (field, value)) in (5..).zip([
+        ("chain", Value::from("7")),
+        ("name", Value::Null),
+        ("owner", Value::from(1)),
+        ("channel", Value::from("robot")),
+        ("humanUnavailable", Value::Null),
+        ("policy", Value::from("always")),
+    ]) {
+        let mut payload = ask();
+        payload[field] = value;
+        refused(&mut leaf, id, "approval_judge", payload);
+    }
+    assert_eq!(
+        call(&mut leaf, 20, "approval_judge", ask()),
+        Ok(serde_json::json!({ "kind": "run" }))
+    );
+}
+
+#[test]
+fn a_full_chain_table_drops_the_oldest_and_keeps_taking_new_ones() {
+    let (_rig, mut leaf) = Rig::ready("approval-full");
+    let newest = 33;
+    for chain in 1..=newest {
+        let empty = serde_json::json!({ "chain": chain, "gates": [] });
+        assert_eq!(
+            call(&mut leaf, chain, "approval_gates", empty),
+            Ok(Value::Null)
+        );
+    }
+    let ask = |chain| judge_payload(chain, "ls", "human", "ask");
+    let dropped = call(&mut leaf, 100, "approval_judge", ask(1));
+    assert_eq!(dropped.map_err(|err| err.code), Err(ErrorCode::BadPayload));
+    for (id, chain) in [(101, 2), (102, newest)] {
+        assert_eq!(
+            call(&mut leaf, id, "approval_judge", ask(chain)),
+            Ok(serde_json::json!({ "kind": "run" }))
+        );
+    }
+}
+
+#[test]
+fn a_new_leaf_does_not_inherit_the_gates_of_the_last_one() {
+    let (mut rig, mut leaf) = Rig::ready("approval-replaced");
+    let empty = serde_json::json!({ "chain": 1, "gates": [] });
+    assert_eq!(call(&mut leaf, 1, "approval_gates", empty), Ok(Value::Null));
+    leaf.die();
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut next = Leaf::join(&rig);
+    next.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    let outcome = call(
+        &mut next,
+        1,
+        "approval_judge",
+        judge_payload(1, "ls", "human", "ask"),
+    );
+    assert_eq!(outcome.map_err(|err| err.code), Err(ErrorCode::BadPayload));
+}
+
+fn audit_event(seq: u64, kind: &str, data: Value) -> String {
+    let line = serde_json::json!({
+        "type": kind, "seq": seq, "time": 1, "data": data, "ignorable": true
+    });
+    format!("{line}\n")
+}
+
+fn asked(seq: u64, id: &str, tool: &str, call: &str) -> String {
+    let data = serde_json::json!({ "id": id, "toolName": tool, "callId": call });
+    audit_event(seq, "approval/asked", data)
+}
+
+fn decided(seq: u64, id: &str) -> String {
+    decided_as(seq, id, "allowed-once")
+}
+
+fn decided_as(seq: u64, id: &str, outcome: &str) -> String {
+    let data = serde_json::json!({ "id": id, "outcome": outcome });
+    audit_event(seq, "approval/decided", data)
+}
+
+fn approve(rig: &mut Rig, request: u32, id: &str) {
+    rig.command(&ConversationCommand::Approve {
+        request,
+        interrupt_id: id.as_bytes().to_vec(),
+    });
+    assert_eq!(
+        rig.next_but_heartbeats(),
+        ConversationReport::Approved { request }
+    );
+}
+
+fn mismatches(rig: &Rig) -> Vec<String> {
+    std::fs::read_to_string(rig.dir.join("stderr.log"))
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            line.split_once("核准對不上：")
+                .map(|(_, why)| why.to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn approval_lines_in_the_log_are_checked_against_what_was_judged() {
+    let (mut rig, mut leaf) = writing_with("ledger", true);
+    let log = leaf.create_log(&rig, 1);
+    let gates = serde_json::json!({ "chain": 1, "gates": [{ "rules": [
+        { "match": { "kind": "any" }, "decision": "ask", "reason": ["看看"] }
+    ] }] });
+    assert_eq!(call(&mut leaf, 2, "approval_gates", gates), Ok(Value::Null));
+    let judge = |leaf: &mut Leaf, id: u64, call_id: &str, policy: &str, recheck: bool| {
+        let mut payload = judge_payload(1, "w", "human", policy);
+        payload["callId"] = call_id.into();
+        payload["recheck"] = recheck.into();
+        call(leaf, id, "approval_judge", payload).unwrap();
+    };
+    let append = |leaf: &mut Leaf, id: u64, lines: String, more: bool| {
+        let payload = serde_json::json!({ "log": log, "lines": lines, "more": more });
+        leaf.call_log(id, "log_append", payload).unwrap();
+    };
+
+    judge(&mut leaf, 3, "c1", "ask", false);
+    let first = asked(0, "a1", "w", "c1");
+    let (head, tail) = first.split_at(first.find("asked").unwrap() + 2);
+    append(&mut leaf, 4, head.into(), true);
+    append(&mut leaf, 5, tail.into(), false);
+    judge(&mut leaf, 6, "c1", "ask", true);
+    approve(&mut rig, 1, "a1");
+    append(
+        &mut leaf,
+        7,
+        decided(1, "a1") + &asked(2, "a2", "w", "c1"),
+        false,
+    );
+
+    judge(&mut leaf, 8, "c2", "never", true);
+    let refused = asked(3, "a3", "w", "c2") + &decided_as(4, "a3", "rejected");
+    append(&mut leaf, 9, refused, false);
+
+    judge(&mut leaf, 10, "c3", "ask", false);
+    append(&mut leaf, 11, asked(5, "a4", "w", "other"), false);
+    append(&mut leaf, 12, asked(6, "a5", "x", "c3"), false);
+
+    let escalation = asked(7, "a6", "request_sandbox_escalation", "c4") + &decided(8, "a6");
+    approve(&mut rig, 2, "a6");
+    append(&mut leaf, 13, escalation, false);
+    append(&mut leaf, 14, decided_as(9, "a1", "rejected"), false);
+
+    judge(&mut leaf, 16, "c5", "ask", false);
+    let twice = asked(10, "a7", "w", "c5")
+        + &decided_as(11, "a7", "rejected")
+        + &decided_as(12, "a7", "rejected");
+    append(&mut leaf, 17, twice, false);
+
+    let expected = [
+        "approval/asked a2（\"w\"）沒有判過要問",
+        "approval/asked a4（\"w\"）沒有判過要問",
+        "approval/asked a5（\"x\"）沒有判過要問",
+        "approval/decided a1 沒有開著的詢問",
+        "approval/decided a7 沒有開著的詢問",
+    ];
+    let deadline = Instant::now() + GUARD;
+    while mismatches(&rig).len() < expected.len() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(mismatches(&rig), expected);
+    let written = std::fs::read_to_string(log_file(&rig)).unwrap();
+    assert_eq!(written.lines().count(), 1 + 13, "對不上的行照樣寫進日誌");
+}
+
+fn refused_because(outcome: Result<Value, CallError>) -> String {
+    let error = outcome.unwrap_err();
+    assert_eq!(error.code, ErrorCode::ServiceError);
+    error.message
+}
+
+fn create_named_log(rig: &Rig, leaf: &mut Leaf, call: u64, name: &str) -> Value {
+    let header = LOG_HEADER.replace("\"t\"", &format!("\"{name}\""));
+    let payload = serde_json::json!({
+        "root": rig.dir.join("logs"), "id": name, "project": "p", "directory": name,
+        "log": "session.v57.jsonl", "tombstone": format!("{name}.header.json"), "header": header
+    });
+    leaf.call_log(call, "log_open", payload).unwrap()["log"].clone()
+}
+
+#[test]
+fn an_allowed_once_nobody_approved_never_reaches_the_log() {
+    let (mut rig, mut leaf) = writing_with("forged", true);
+    let log = create_named_log(&rig, &mut leaf, 1, "t");
+    let append = |leaf: &mut Leaf, id: u64, log: &Value, lines: &str, more: bool| {
+        let payload = serde_json::json!({ "log": log, "lines": lines, "more": more });
+        leaf.call_log(id, "log_append", payload)
+    };
+    append(&mut leaf, 2, &log, &log_event(0, "turn/start"), false).unwrap();
+
+    approve(&mut rig, 1, "someone-else");
+    let batch = asked(1, "a1", "w", "c1") + &decided(2, "a1");
+    let why = refused_because(append(&mut leaf, 3, &log, &batch, false));
+    assert!(why.starts_with("approval_refused: "), "{why}");
+    assert!(why.contains("a1 是 allowed-once"), "{why}");
+    let next = log_event(1, "turn/end");
+    for (id, more) in [(4, true), (5, false)] {
+        assert_eq!(
+            refused_because(append(&mut leaf, id, &log, &next, more)),
+            why
+        );
+    }
+    for (id, method) in [(6, "log_flush"), (7, "log_close")] {
+        let outcome = leaf.call_log(id, method, serde_json::json!({ "log": log }));
+        assert_eq!(refused_because(outcome), why);
+    }
+    let written = std::fs::read_to_string(log_file(&rig)).unwrap();
+    assert_eq!(written.lines().count(), 1 + 1, "拒收之前收下的照寫");
+
+    let split = create_named_log(&rig, &mut leaf, 8, "split");
+    let (head, tail) = batch.split_at(batch.find("decided").unwrap() + 2);
+    append(&mut leaf, 9, &split, head, true).unwrap();
+    refused_because(append(&mut leaf, 10, &split, tail, false));
+
+    let torn = create_named_log(&rig, &mut leaf, 11, "torn");
+    let unterminated = decided(0, "a1");
+    refused_because(append(&mut leaf, 12, &torn, unterminated.trim_end(), false));
+
+    approve(&mut rig, 2, "a1");
+    let once = create_named_log(&rig, &mut leaf, 13, "once");
+    let batch = asked(0, "a1", "w", "c1") + &decided(1, "a1");
+    append(&mut leaf, 14, &once, &batch, false).unwrap();
+    refused_because(append(&mut leaf, 15, &once, &decided(2, "a1"), false));
+
+    rig.stdin = None;
+    assert!(rig.child.wait().unwrap().success());
+    assert_eq!(
+        mismatches(&rig),
+        [
+            "approval/asked a1（\"w\"）沒有判過要問",
+            "approval/decided a1 沒有開著的詢問"
+        ],
+        "不收的那幾批沒有轉給對帳"
+    );
+}
+
+#[test]
+fn a_policy_event_outside_its_values_never_reaches_the_log() {
+    let (rig, mut leaf) = writing_with("policy-values", true);
+    let log = create_named_log(&rig, &mut leaf, 1, "t");
+    let mut append = |id: u64, lines: String| {
+        let payload = serde_json::json!({ "log": log, "lines": lines });
+        leaf.call_log(id, "log_append", payload)
+    };
+    let policy = |seq, value: &str| {
+        audit_event(
+            seq,
+            "approval/policy",
+            serde_json::json!({ "policy": value }),
+        )
+    };
+    append(2, policy(0, "never")).unwrap();
+    let why = refused_because(append(3, policy(1, "always")));
+    assert!(why.starts_with("approval_refused: "), "{why}");
+    assert!(why.ends_with("policy 不在值域裡"), "{why}");
+    refused_because(append(4, policy(1, "ask")));
+    let written = std::fs::read_to_string(log_file(&rig)).unwrap();
+    assert_eq!(written.lines().count(), 1 + 1);
+}
+
+#[test]
+fn a_new_leaf_does_not_inherit_the_approvals_of_the_last_one() {
+    let (mut rig, leaf) = writing_with("forged-leaf", true);
+    approve(&mut rig, 1, "a1");
+    leaf.die();
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut next = Leaf::join(&rig);
+    next.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    let log = next.create_log(&rig, 1);
+    let payload = serde_json::json!({ "log": log, "lines": decided(0, "a1") });
+    refused_because(next.call_log(2, "log_append", payload));
+}
+
+#[test]
+fn a_forked_log_may_only_repeat_the_approvals_in_its_source() {
+    let (rig, mut leaf) = writing_with("forked", true);
+    let source = rig.dir.join("logs/p/parent");
+    std::fs::create_dir_all(&source).unwrap();
+    let header = "{\"type\":\"session\",\"version\":57,\"id\":\"parent\",\"createdAt\":1}\n";
+    let inherited = decided(0, "a1");
+    std::fs::write(
+        source.join("session.v57.jsonl"),
+        format!("{header}{inherited}{}", decided(1, "a2")),
+    )
+    .unwrap();
+
+    let mut next_call = 0;
+    let mut open = |leaf: &mut Leaf, id: &str, change: &dyn Fn(&mut Value, &mut Value)| {
+        let mut header = serde_json::json!({
+            "type": "session", "version": 57, "id": id, "createdAt": 1,
+            "isSeeded": true, "parentSession": "parent"
+        });
+        let mut payload = serde_json::json!({
+            "root": rig.dir.join("logs"), "id": id, "project": "p", "directory": id,
+            "log": "session.v57.jsonl", "tombstone": format!("{id}.header.json"),
+            "sourceDirectory": "parent"
+        });
+        change(&mut header, &mut payload);
+        payload["header"] = format!("{header}\n").into();
+        next_call += 1;
+        leaf.call_log(next_call, "log_open", payload)
+    };
+    let append = |leaf: &mut Leaf, id: u64, log: &Value, lines: &str| {
+        let payload = serde_json::json!({ "log": log["log"], "lines": lines });
+        leaf.call_log(id, "log_append", payload)
+    };
+
+    let child = open(&mut leaf, "c0", &|_, _| {}).unwrap();
+    refused_because(append(&mut leaf, 100, &child, &decided(0, "a3")));
+    let child = open(&mut leaf, "c1", &|_, _| {}).unwrap();
+    append(&mut leaf, 101, &child, &inherited).unwrap();
+    refused_because(append(&mut leaf, 102, &child, &decided(1, "a2")));
+
+    type Change = fn(&mut Value, &mut Value);
+    let ignored: [(&str, Change); 3] = [
+        ("c2", |header, _| header["isSeeded"] = false.into()),
+        ("c3", |header, _| header["parentSession"] = Value::Null),
+        ("c4", |_, payload| {
+            payload.as_object_mut().unwrap().remove("sourceDirectory");
+        }),
+    ];
+    for (call, (id, change)) in (103..).zip(ignored) {
+        let log = open(&mut leaf, id, &change).unwrap();
+        refused_because(append(&mut leaf, call, &log, &inherited));
+    }
+
+    for (id, directory) in [
+        ("c5", Value::from("../p/parent")),
+        ("c6", Value::from("..")),
+        ("c7", Value::from(1)),
+    ] {
+        let outcome = open(&mut leaf, id, &|_, payload| {
+            payload["sourceDirectory"] = directory.clone();
+        });
+        assert_eq!(outcome.map_err(|err| err.code), Err(ErrorCode::BadPayload));
+    }
+
+    let unseeded = open(&mut leaf, "c9", &|header, payload| {
+        header["isSeeded"] = false.into();
+        payload["sourceDirectory"] = "..".into();
+    });
+    assert!(unseeded.is_ok(), "用不到的來源名不檢查");
+    let mut unparsed = log_names(&rig);
+    unparsed["header"] = concat!(
+        r#"{"type":"session","version":57,"id":"t","createdAt":1,"#,
+        r#""isSeeded":true,"parentSession":"parent","cwd":"\ud800"}"#,
+        "\n"
+    )
+    .into();
+    unparsed["sourceDirectory"] = "parent".into();
+    let log = leaf.call_log(200, "log_open", unparsed).unwrap();
+    refused_because(append(&mut leaf, 201, &log, &inherited));
+
+    let child = open(&mut leaf, "c8", &|_, _| {}).unwrap();
+    append(&mut leaf, 106, &child, &log_event(0, "turn/start")).unwrap();
+    refused_because(append(&mut leaf, 107, &child, &decided(1, "a2")));
+}
+
+#[test]
+fn an_approval_with_no_log_to_write_is_still_answered() {
+    let mut rig = Rig::spawn("no-log", "front.sock", false, true);
+    rig.command(&hello());
+    assert!(matches!(rig.next(), ConversationReport::Hello { .. }));
+    approve(&mut rig, 1, "a1");
+}
+
+#[test]
+fn without_the_ledger_flag_nothing_is_checked() {
+    let (mut rig, mut leaf) = writing("no-ledger");
+    let log = leaf.create_log(&rig, 1);
+    let payload = serde_json::json!({ "log": log, "lines": decided(0, "nobody") });
+    leaf.call_log(2, "log_append", payload).unwrap();
+    approve(&mut rig, 1, "nobody");
+    rig.stdin = None;
+    assert!(rig.child.wait().unwrap().success());
+    assert_eq!(mismatches(&rig), [""; 0]);
 }

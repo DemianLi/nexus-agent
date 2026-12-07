@@ -5,12 +5,8 @@
  * listener 拿到**活的那一次呼叫**（工具名、已解析的參數、call id），回
  * {@link PreToolDecision}；`next()` 委派給下一位，鏈底是 allow。
  *
- * **這取代了原本的 `interrupts.require(toolName, ...)`。** 舊機制是「宣告一份工具名
- * 清單、執行時由基座查表」，所以永遠有一份名單要跟真實工具集合對齊——名字打錯的閘門
- * 會靜靜地什麼都不擋（`hitl.js` 查不到就 auto-approve），而我們只能在 fold 加一條後置
- * 檢查去追它。**工具名現在是執行當下就在手上的，那個 bug class 不存在了**，順帶
- * `when` 述詞不再是一個額外的擴充點：listener 本來就看得到參數。決議見
- * [#111](https://github.com/DemianLi/nexus-agent/issues/111)。
+ * **工具名是執行當下就在手上的**，不靠一份要跟真實工具集合對齊的名單，名字打錯的閘門不會靜靜地什麼都不擋。
+ * `when` 述詞也不是額外的擴充點：listener 本來就看得到參數。
  *
  * **偏離標註**：dsh 的 waterfall 由 Cordis 的事件系統承載，listener 掛在 `ctx` 上、
  * 生命週期綁 `ctx.effect`；我們沒有 Cordis，所以退到「registry 收一份 listener 陣列、
@@ -25,6 +21,7 @@ import {
   DEFAULT_APPROVAL_POLICY,
   type ApprovalPolicySource,
 } from './approval-policy.js';
+import type { ToolGateExecution } from '@nexus/tools';
 import type { AgentMiddleware } from './base-types.js';
 import type { ToolEventSessions } from './containment.js';
 import type { NamedEntry } from './entries.js';
@@ -50,22 +47,8 @@ import {
 /** 核准閘門 middleware 的名字。錯誤訊息與排序斷言用得到。 */
 export const APPROVAL_GATE_MIDDLEWARE_NAME = 'nexusApprovalGate';
 
-/**
- * 一次待決的工具呼叫。
- *
- * 照 dsh 的 `ToolExecution` 取三格：名字、已解析的參數、call id。**刻意不帶 `tool`
- * 實例** —— 基座在動態註冊時給的是 `undefined`（`langchain@1.5.10`，
- * `dist/agents/middleware/types.d.ts:75-100`），型別上可選、伸手拿就會炸，跟舊機制
- * 裡 `when` 收到的 `request.tool` 恆為 `undefined` 是同一個坑。不放進來就沒得踩。
- */
-export interface ToolExecution {
-  /** 工具名。**執行當下拿到的，不是宣告出來的。** */
-  readonly name: string;
-  /** 已解析的參數。 */
-  readonly args: Record<string, unknown>;
-  /** 這一次呼叫的 id。基座偶爾不給，所以是可選的。 */
-  readonly callId: string | undefined;
-}
+/** 一次待決的工具呼叫。 */
+export type ToolExecution = ToolGateExecution;
 
 /**
  * 一次 pre-execute 決定。
@@ -83,7 +66,6 @@ export type PreToolDecision =
 /**
  * 一位 pre-execute listener。
  *
- * @param exec - 活的那一次呼叫。
  * @param next - 委派給下一位；鏈底回 `{ kind: 'allow' }`。**不呼叫就是把後面的人整個
  *   短路掉**，那是刻意可以做的事（照 dsh 的 waterfall 語義）。
  */
@@ -108,9 +90,7 @@ export type PreToolListener = (
  * **三是結果詞彙，不是數字串。** 三 ＝ `ApprovalOutcome` 四值裡的非授權那三個。
  * `serviceAsk` 今天實際會回**五**條不同的 deny 字串，多出來的兩條是 pre-dispatch 的降級
  * （沒有 service、沒有 agent），落在 `ApprovalOutcome` 之外、也就落在那句引文的射程之外。
- * 數字串數到五、引文說三，兩個讀法都成立——**別再把它改回一個兩邊都不是的數**
- * （原本寫的「四」就是這麼來的，見
- * [#223](https://github.com/DemianLi/nexus-agent/issues/223)）。
+ * 數字串數到五、引文說三，兩個讀法都成立——**別把它改成一個兩邊都不是的數**。
  *
  * **數量對上不等於成員對得上。** dsh 的三個是 `rejected`／`cancelled`／`unavailable`，
  * 我們的三格是 `human`／`policy-never`／`no-channel`，`cancelled` 在我們這側沒有對應物。
@@ -198,15 +178,14 @@ export interface QuestionReply {
 export const CHANNEL_SERVICE = 'channel';
 
 /**
- * 「這條 thread 有沒有人可以回答」：{@link CHANNEL_SERVICE} 的逐條 thread 版
- * （[#1418](https://github.com/DemianLi/nexus-agent/issues/1418)）。
+ * 「這條 thread 有沒有人可以回答」：{@link CHANNEL_SERVICE} 的逐條 thread 版。
  *
  * **為什麼要有它。** 今天每條 thread 各組裝一次，組裝點在那一次算出一個 {@link ApprovalChannel} 交給 `channel`，
  * 消費者在 `apply` 當下抓住那個值。插件只套一次之後，一份 registry 要服務好幾條 thread，各自的答題者不同
  * （這條有人在、那條是 `policy-never`），`apply` 當下抓的那個值就只對一條。所以改成**呼叫當下依這次呼叫的 thread 取**
  * （dsh：身分隨呼叫明確傳進來，`exec.agent`）：消費者拿 {@link callThreadId} 問這支函式。
  *
- * **可選，缺席就退回 {@link CHANNEL_SERVICE}**：產品路徑今天一條 thread 一份組裝，只提供 `channel`，行為與以前相同。
+ * **可選，缺席就退回 {@link CHANNEL_SERVICE}**：產品路徑今天一條 thread 一份組裝，只提供 `channel`。
  * 回 `undefined` 也退回 `channel`（這支函式不認得那條 thread）。
  *
  * **宿主的義務：同一份組裝服務多條 thread 時，`channel` 是每一條 thread 都會拿到的預設。** 所以 `channel` 只能放
@@ -227,7 +206,7 @@ export type ApprovalChannel =
   | { readonly kind: 'human' }
   /**
    * 政策：這一層沒有人在，每次 ask 確定性地拒絕。`reason` 缺席是這個 session 關掉了核准（`approvals.enabled === false`，CLI／評測）；
-   * `background-subagent` 是背景子代理（#324／#737）：主對話沒有在等它，沒有人可以問（[#2649](https://github.com/DemianLi/nexus-agent/issues/2649)）。
+   * `background-subagent` 是背景子代理：主對話沒有在等它，沒有人可以問。
    * 兩者只差給模型的話。
    */
   | { readonly kind: 'policy-never'; readonly reason?: 'background-subagent' }
@@ -251,7 +230,6 @@ export type ApprovalChannel =
  * 仍是入口的事。fold 沒收到時照有沒有 checkpointer 算（`FoldOptions.awaitsAnswer`）。
  *
  * @param assembly - `approvals.enabled` 與「這次組裝等不等得到答覆」。
- * @returns 這次組裝的核准管道。
  */
 export function deriveApprovalChannel(assembly: {
   readonly approvalsEnabled?: boolean;
@@ -287,6 +265,108 @@ export async function runApprovalGate(
     }
   };
   return step(0);
+}
+
+/** 問人之前那幾格判出來的結果：只有決定與拒絕碼，不含給模型看的文字。 */
+export type ApprovalSettlement =
+  | { readonly kind: 'run' }
+  | { readonly kind: 'ask'; readonly because: string }
+  | { readonly kind: 'deny'; readonly reason: string }
+  | {
+      readonly kind: 'refuse';
+      readonly because: string;
+      readonly cause: 'channel-never' | 'no-channel' | 'policy-never';
+      readonly code: typeof APPROVAL_POLICY_NEVER | typeof APPROVAL_NO_CHANNEL;
+      readonly audit: 'rejected' | 'unavailable';
+    };
+
+/**
+ * 閘門的答案、管道與政策合起來怎麼收。
+ *
+ * @param around - 管道與政策。`humanUnavailable` 與 `policy` 只在輪到它們時才讀。
+ */
+export function settleApproval(
+  decision: PreToolDecision,
+  around: {
+    readonly exec: Pick<ToolExecution, 'name'>;
+    readonly channel: ApprovalChannel;
+    readonly humanUnavailable: () => boolean;
+    readonly policy: ApprovalPolicySource;
+  },
+): ApprovalSettlement {
+  if (decision.kind === 'allow') return { kind: 'run' };
+  if (decision.kind === 'deny') return { kind: 'deny', reason: decision.reason };
+  const { exec } = around;
+  const because = decision.reason ?? `"${exec.name}" 需要人工核准`;
+  const refuse = (
+    cause: 'channel-never' | 'no-channel' | 'policy-never',
+    code: typeof APPROVAL_POLICY_NEVER | typeof APPROVAL_NO_CHANNEL,
+    audit: 'rejected' | 'unavailable',
+  ): ApprovalSettlement => ({ kind: 'refuse', because, cause, code, audit });
+  if (around.channel.kind === 'policy-never') {
+    return refuse('channel-never', APPROVAL_POLICY_NEVER, 'rejected');
+  }
+  // native 在讀不到等人服務的呼叫上放「這裡沒人可問」（`human-input.ts`）：組裝的管道是 human，這一顆照樣是沒有管道那一格。
+  if (around.channel.kind === 'no-channel' || around.humanUnavailable()) {
+    return refuse('no-channel', APPROVAL_NO_CHANNEL, 'unavailable');
+  }
+  // **政策在管道之後判**：入口沒有人在（上面兩格）是更根本的原因，說的話也不同。政策每次判都現讀：`/permission` 切換之後，
+  // 下一次呼叫與還在等答覆的這一顆都照新的一格。
+  if (around.policy() === 'never') {
+    return refuse('policy-never', APPROVAL_POLICY_NEVER, 'rejected');
+  }
+  return { kind: 'ask', because };
+}
+
+/** 問人之前判一次：這次呼叫照閘門鏈、管道與政策怎麼收。判不出來就拋。 */
+export type ApprovalJudge = (
+  exec: ToolExecution,
+  around: Pick<Parameters<typeof settleApproval>[1], 'channel' | 'humanUnavailable' | 'policy'> & {
+    /** 人核准之後的補判：這次判成要問也不會再問人。 */
+    readonly recheck?: true;
+  },
+) => Promise<ApprovalSettlement>;
+
+/**
+ * 組裝點換掉「判」這一步用的接縫（組合模式交給組合行程判）。
+ *
+ */
+export type ApprovalJudgeFactory = (
+  listeners: readonly NamedEntry<PreToolListener>[],
+  ownerOf: (name: string) => string | undefined,
+) => ApprovalJudge;
+
+/** 在這個行程裡跑整條鏈再收。 */
+export function localApprovalJudge(
+  listeners: readonly NamedEntry<PreToolListener>[],
+): ApprovalJudge {
+  return async (exec, around) =>
+    settleApproval(await runApprovalGate(listeners, exec), { exec, ...around });
+}
+
+function refusalText(
+  settled: Extract<ApprovalSettlement, { kind: 'refuse' }>,
+  channel: ApprovalChannel,
+  afterApproval: boolean,
+): string {
+  const { because, cause } = settled;
+  if (cause === 'channel-never') {
+    return channel.kind === 'policy-never' && channel.reason === 'background-subagent'
+      ? `${because}，但背景子代理沒有人可以問（主對話沒有在等它），所以沒有執行。` +
+          `這不是有人拒絕了它——是沒有人被問到。需要的話，在最終結果裡說明，讓委派你的 agent 處理。`
+      : `${because}，但這個 session 關掉了人工核准，所以沒有執行。` +
+          `這不是有人拒絕了它——是沒有人被問到。`;
+  }
+  if (cause === 'no-channel') {
+    return (
+      `${because}，但這次組裝沒有 checkpointer，核准之後接不回來，所以沒有執行。` +
+      `這不是有人拒絕了它——是沒有可用的核准管道。`
+    );
+  }
+  return !afterApproval
+    ? `${because}，但這個 session 的核准政策是不問（never），所以沒有執行。` +
+        `這不是有人拒絕了它——是沒有人被問到。`
+    : `${because}，人答了之後，這個 session 的核准政策已切到不問（never），所以沒有執行。`;
 }
 
 /**
@@ -364,7 +444,7 @@ function auditDecision(
  *   `interrupt()` 回來之後整顆 middleware 從頭重跑，在 `interrupt()` 前寫會是兩筆。中斷酬載多帶 `callId`，
  *   asked 才配得上 `tool/call`。
  * - **不必問人就確定的由這裡寫**（{@link auditDecision}）：政策關掉 → `rejected`，沒有管道 → `unavailable`，
- *   背景子代理的閘門管道固定 `policy-never`（#324）走前者、native 前景子代理那一層走後者，寫進子代理自己的日誌。native 人核准之後
+ *   背景子代理的閘門管道固定 `policy-never`，走前者；native 前景子代理那一層走後者，寫進子代理自己的日誌。native 人核准之後
  *   補判、政策已切到 `never` 時也由這裡寫一對 `rejected`，人其實問過了，pump 那一對照答覆記；人拒絕或答覆看不懂時不補判，這裡不寫。
  *   `langgraph` 接回時整段重跑，政策是 `never` 就寫，不看人答什麼。
  * - **listener 直接回 `deny` 不寫**：沒有問任何人，dsh 也不寫（只有 `ask` 才進核准服務）。
@@ -384,7 +464,7 @@ function auditDecision(
  * @param listeners - 依註冊順序的 listener。
  * @param channel - 這次組裝有沒有人可以按核准。
  * @param sessions - 記審計事件用的通道（`registry.sessions`）；不給就只回拒絕、不寫 `approval/*`。
- * @param policy - 核准政策的來源（[#437](https://github.com/DemianLi/nexus-agent/issues/437)），**每次要問人之前讀一次；讀得到等人服務時，人核准之後、listener 仍回 ask 就再讀一次**。
+ * @param policy - 核准政策的來源，**每次要問人之前讀一次；讀得到等人服務時，人核准之後、listener 仍回 ask 就再讀一次**。
  *   `never` 時確定性回絕、不發中斷；省略即 `ask`（手搭的測試組裝）。只在管道是 `human` 時才讀：管道非人
  *   （入口沒有人在、沒有 checkpointer，或這顆呼叫上是 `NO_HUMAN_INPUT`）時那兩格自己的拒絕在前，理由說的是「沒有人被問到」的真正原因。
  * @returns 可以交給 `registry.middleware.use()` 或塞進 subagent 的 middleware。
@@ -394,10 +474,11 @@ export function createApprovalGateMiddleware(
   channel: ApprovalChannel,
   sessions?: ToolEventSessions,
   policy: ApprovalPolicySource = () => DEFAULT_APPROVAL_POLICY,
+  judge?: ApprovalJudge,
 ): AgentMiddleware {
   return createToolCallStepMiddleware(
     APPROVAL_GATE_MIDDLEWARE_NAME,
-    approvalGateToolStep(listeners, channel, sessions, policy),
+    approvalGateToolStep(listeners, channel, sessions, policy, judge),
   );
 }
 
@@ -407,20 +488,19 @@ export function createApprovalGateMiddleware(
  * 呼叫上是 `NO_HUMAN_INPUT` 時不問、走沒有管道那一格。讀得到等人服務時，**只在人核准之後**把問人之前的幾格（listener、管道、政策）
  * 照同一個順序再判一次：listener 回 allow 就直接往內交、不讀政策；改判 deny 或政策切到 `never`，就回那一格的拒絕，否則往內交（管道
  * 那兩格答覆前後不會變）。人拒絕或答覆看不懂時本來就不跑，不補判，回的是人拒絕或看不懂那一格的碼。`langgraph` 接回時本體整段重跑，
- * 不論人答什麼都照問人之前的順序再判：listener 回 allow 會直接往內交、蓋過人的拒絕（#2613）；listener 改判 deny 或政策切到 `never`
+ * 不論人答什麼都照問人之前的順序再判：listener 回 allow 會直接往內交、蓋過人的拒絕；listener 改判 deny 或政策切到 `never`
  * 回的是那一格的碼，不是人拒絕的碼。兩個 loop 在人拒絕或答覆看不懂時結局不同。
  *
  * @param listeners - 依註冊順序的 listener。
  * @param channel - 這次組裝有沒有人可以按核准。
- * @param sessions - 記審計事件用的通道。
- * @param policy - 核准政策的來源。
- * @returns 這一步。
+ * @param judge - 問人之前由誰判；省略是 {@link localApprovalJudge}。它拋的錯照閘門自己拋的處理。
  */
 export function approvalGateToolStep(
   listeners: readonly NamedEntry<PreToolListener>[],
   channel: ApprovalChannel,
   sessions?: ToolEventSessions,
   policy: ApprovalPolicySource = () => DEFAULT_APPROVAL_POLICY,
+  judge: ApprovalJudge = localApprovalJudge(listeners),
 ): ToolCallStep {
   return async (call, next) => {
     const exec: ToolExecution = {
@@ -434,65 +514,30 @@ export function approvalGateToolStep(
     const beforeAsking = async (
       afterApproval = false,
     ): Promise<{ readonly done: ToolCallResult } | { readonly ask: string }> => {
-      const decision = await runApprovalGate(listeners, exec);
-      if (decision.kind === 'allow') return { done: await next() };
-      if (decision.kind === 'deny') {
+      const settled = await judge(exec, {
+        channel,
+        humanUnavailable: () => humanInputUnavailable({ configurable: call.configurable }),
+        policy,
+        ...(afterApproval && { recheck: true as const }),
+      });
+      if (settled.kind === 'run') return { done: await next() };
+      if (settled.kind === 'ask') return { ask: settled.because };
+      if (settled.kind === 'deny') {
         return {
-          done: denial(exec, decision.reason, {
+          done: denial(exec, settled.reason, {
             name: PRE_EXECUTE_DENIED,
             code: TOOL_DENIED_BY_LISTENER,
           }),
         };
       }
-
-      const because = decision.reason ?? `"${exec.name}" 需要人工核准`;
-      if (channel.kind === 'policy-never') {
-        auditDecision(sessions, call, exec, because, 'rejected');
-        return {
-          done: denial(
-            exec,
-            channel.reason === 'background-subagent'
-              ? `${because}，但背景子代理沒有人可以問（主對話沒有在等它），所以沒有執行。` +
-                  `這不是有人拒絕了它——是沒有人被問到。需要的話，在最終結果裡說明，讓委派你的 agent 處理。`
-              : `${because}，但這個 session 關掉了人工核准，所以沒有執行。` +
-                  `這不是有人拒絕了它——是沒有人被問到。`,
-            approvalDenied(APPROVAL_POLICY_NEVER),
-          ),
-        };
-      }
-      // native 在讀不到等人服務的呼叫上放「這裡沒人可問」（`human-input.ts`）：組裝的管道是 human，這一顆照樣是沒有管道那一格。
-      if (
-        channel.kind === 'no-channel' ||
-        humanInputUnavailable({ configurable: call.configurable })
-      ) {
-        auditDecision(sessions, call, exec, because, 'unavailable');
-        return {
-          done: denial(
-            exec,
-            `${because}，但這次組裝沒有 checkpointer，核准之後接不回來，所以沒有執行。` +
-              `這不是有人拒絕了它——是沒有可用的核准管道。`,
-            approvalDenied(APPROVAL_NO_CHANNEL),
-          ),
-        };
-      }
-
-      // **政策在管道之後判**：入口沒有人在（上面兩格）是更根本的原因，說的話也不同。政策每次判都現讀：`/permission` 切換之後，
-      // 下一次呼叫與還在等答覆的這一顆都照新的一格。
-      if (policy() === 'never') {
-        auditDecision(sessions, call, exec, because, 'rejected');
-        return {
-          done: denial(
-            exec,
-            // 人核准之後再判（`afterApproval`）時人已經被問過，不能說「沒有人被問到」。
-            !afterApproval
-              ? `${because}，但這個 session 的核准政策是不問（never），所以沒有執行。` +
-                  `這不是有人拒絕了它——是沒有人被問到。`
-              : `${because}，人答了之後，這個 session 的核准政策已切到不問（never），所以沒有執行。`,
-            approvalDenied(APPROVAL_POLICY_NEVER),
-          ),
-        };
-      }
-      return { ask: because };
+      auditDecision(sessions, call, exec, settled.because, settled.audit);
+      return {
+        done: denial(
+          exec,
+          refusalText(settled, channel, afterApproval),
+          approvalDenied(settled.code),
+        ),
+      };
     };
     const before = await beforeAsking();
     if ('done' in before) return before.done;
@@ -511,7 +556,7 @@ export function approvalGateToolStep(
           name: exec.name,
           args: raw ?? exec.args,
           description: because,
-          // pump 記 `approval/asked` 要配得上 `tool/call`（#1029）；選填，基座那一側不讀它。
+          // pump 記 `approval/asked` 要配得上 `tool/call`；選填，基座那一側不讀它。
           ...(exec.callId === undefined || exec.callId === '' ? {} : { callId: exec.callId }),
         },
       ],
@@ -533,7 +578,7 @@ export function approvalGateToolStep(
         approvalDenied(APPROVAL_REJECTED_BY_USER),
       );
     }
-    // 看不懂的回覆收成拒絕（fail closed）；pump 把這一對稽核的結局記成 `unavailable`（#2027）。
+    // 看不懂的回覆收成拒絕（fail closed）；pump 把這一對稽核的結局記成 `unavailable`。
     return denial(
       exec,
       `${because}，但收到的核准回覆看不懂（${JSON.stringify(answer)}；只收 approve 或 reject），所以沒有執行。` +
@@ -555,7 +600,7 @@ export function approvalGateToolStep(
 export const APPROVAL_GATE_PLUGIN_NAME = 'approval-gate';
 
 /**
- * 核准閘門的**設定條目**（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 核准閘門的**設定條目**。
  *
  * **它一顆服務都不註冊、`apply` 除了接核准政策的審計（見 `apply`）什麼都不做，而且它是這幾顆裡唯一關不掉的。** 這一列在場有
  * 兩個各自獨立的理由，兩個都不是「掛上一個功能」：
@@ -566,8 +611,8 @@ export const APPROVAL_GATE_PLUGIN_NAME = 'approval-gate';
  *    那條——**警告一行、然後跳過**。量過（2026-09-22）：`exit 0`、stderr 剛好一行、
  *    `--dump-config` 的輸出跟完全沒帶那份 patch **逐字相同**。核准其實照樣開著（
  *    {@link ./fold.ts | foldApprovalGate} 無條件建閘門），失敗的方向是安全的那一邊，
- *    但**讀起來像成功關掉了**。這個部署是完全內網、多人共用主機
- *    （[#387](https://github.com/DemianLi/nexus-agent/issues/387)），那個誤會的代價由別人付。
+ *    但**讀起來像成功關掉了**。這個部署是完全內網、多人共用主機，
+ *    那個誤會的代價由別人付。
  *    id 存在之後，同一條 patch 會在載入期當場拋。
  * 2. **讓核准在 `--dump-config` 裡看得見。** 同一次量測的另一半：那份 dump 從頭到尾
  *    沒有任何一列跟核准有關，所以一個想確認「這台機器上核准是開的嗎」的維運者，
@@ -587,7 +632,7 @@ export const APPROVAL_GATE_PLUGIN_NAME = 'approval-gate';
 export const approvalGatePlugin: NexusPlugin = {
   name: APPROVAL_GATE_PLUGIN_NAME,
   apply(registry) {
-    // **核准政策的審計掛在這一列上**（[#437](https://github.com/DemianLi/nexus-agent/issues/437)）：它關不掉，所以「政策有沒有記進日誌」
+    // **核准政策的審計掛在這一列上**：它關不掉，所以「政策有沒有記進日誌」
     // 不會因為某個部署少掛了一列而悄悄不成立。控制器本身歸組裝點（`NexusServices.approvalPolicy`），這裡只接線。
     // 沒有人提供控制器（手搭的測試組裝）就什麼都不接，閘門照 `ask` 判。
     const controller = registry.services.get(APPROVAL_POLICY_SERVICE);
@@ -597,7 +642,7 @@ export const approvalGatePlugin: NexusPlugin = {
       // 背景子代理：委派時一律釘成 `never`（照 dsh `child-agent.ts:254-275`，編背景圖時換上的閘門管道固定 `policy-never`，#324／#737），
       // 日誌上補一顆讓讀的人答得出。第一次開啟時寫一次；這一份日誌之後沒有人會切它。
       // 背景續行的子代理被叫醒時日誌是從磁碟讀回來的，已經有這一顆就不再寫。
-      // **前景子代理不寫**（#328 第 1 項）：它用 root 當下的政策，記了 `never` 是假話；root 的切換已經記在 root 日誌上。
+      // **前景子代理不寫**：它用 root 當下的政策，記了 `never` 是假話；root 的切換已經記在 root 日誌上。
       if (
         isBackgroundAddress(subject.address) &&
         !subject.log.events.some((event) => event.type === 'approval/policy')

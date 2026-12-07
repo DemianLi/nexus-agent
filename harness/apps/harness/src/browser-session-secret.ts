@@ -1,25 +1,24 @@
 /**
- * 瀏覽器會話 cookie 的簽章密鑰：存在 harness home 底下的一個專用檔
- * （[#424](https://github.com/DemianLi/nexus-agent/issues/424)）。
+ * 瀏覽器會話 cookie 的簽章密鑰：存在 harness home 底下的一個專用檔。
  *
  * **密鑰要落盤，不是每個行程換一把**：
- * 每次重啟都換密鑰，瀏覽器在普通的重啟之後就連不回來；只讓啟動 token 每個行程換一個，已經把
- * 「印出來的網址」限定在一個行程的壽命裡。
+ * 嵌入 cookie（`embed/session.ts`）要能跨 serve 重啟；帳號登入 cookie 的簽章鑰從它衍生
+ * （`accounts/login-sessions.ts`），登入本身的狀態在記憶體，重啟照樣要重登。
  *
  * ## 偏離（照 docs/plugin-contract.md〈偏離〉 的偏離規則登記）
  *
  * - **沒有 credentials seam，改成 home 底下一個專用檔。** 該有的規則一條一條立住：
  *   - 記錄帶版本（`{ version: 1, secret }`），密鑰是 32 bytes 的 base64url——
- *     `browser-auth.ts` 的 `storedSecret`／`canonicalSecret`；
+ *     本檔的 `canonicalSecret`；
  *   - 認不得的記錄明確失敗，**不覆寫**；
  *   - 讀之前先確認只有擁有者讀得到，group 或 other 有任何一個權限位元就拒絕啟動——
- *     `owner-only.ts` 的 `assertOwnerOnlyMode`（受管憑證檔共用，#730）；Windows 沒有 POSIX mode 可看，跳過而不假裝；
+ *     `owner-only.ts` 的 `assertOwnerOnlyMode`（受管憑證檔共用）；Windows 沒有 POSIX mode 可看，跳過而不假裝；
  *   - 目錄 `0700`、檔案 `0600`；
  *   - 兩個行程同時第一次啟動不能互相蓋掉：這裡只有一筆記錄，
  *     用「先寫暫存檔、再 `link` 到正式路徑」——`link` 在目標已存在時失敗，所以先寫的贏，後到的讀
  *     先寫的那一把，而且讀的一方永遠讀不到寫一半的檔（`atomic-file.ts` 的 `publishNewFile`）；
  *   - 每次啟動只讀一次，之後在記憶體裡同步驗證；刪掉這個檔再重啟就撤銷全部既有的會話。
- * - **做 fsync（理由 2，#1527 Q1 (a)，demian 2026-10-17 拍板）。** 暫存檔 fsync 之後才 `link`，`link` 之後
+ * - **做 fsync（理由 2）。** 暫存檔 fsync 之後才 `link`，`link` 之後
  *   fsync 目錄。不做的話，第一次啟動後斷電可能在正式路徑留下 0 位元組或半份的檔，上面「認不得就不覆寫」會讓
  *   serve 從此起不來，只能刪檔、所有瀏覽器會話一起失效。代價是第一次建立多兩次 fsync，之後每次啟動只讀不寫。
  */
@@ -28,7 +27,9 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { publishNewFile } from './atomic-file.js';
+import { isMissing, orIfAbsent, publishNewFile } from './atomic-file.js';
+import { encodeBase64Url } from './browser-auth.js';
+import { isRecord } from './is-record.js';
 import { assertOwnerOnlyMode, PRIVATE_DIR_MODE } from './owner-only.js';
 
 /** 密鑰檔在 harness home 底下的名字。 */
@@ -39,10 +40,6 @@ const RECORD_VERSION = 1;
 const DIR_MODE = PRIVATE_DIR_MODE;
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/;
 
-function encodeBase64Url(value: Uint8Array): string {
-  return Buffer.from(value).toString('base64url');
-}
-
 /** 只收 canonical 的 base64url：解回去再編一次要一字不差，擋掉補零、換字元這類變形。 */
 function canonicalSecret(value: unknown): Buffer | undefined {
   if (typeof value !== 'string' || !BASE64URL_PATTERN.test(value)) return undefined;
@@ -51,18 +48,10 @@ function canonicalSecret(value: unknown): Buffer | undefined {
   return decoded;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
-}
-
 /**
  * 一把住在 harness home 底下的密鑰：檔名，與錯誤訊息裡怎麼稱呼它、怎麼重設。
  *
- * 會話日誌 header 的設定雜湊（[#1025](https://github.com/DemianLi/nexus-agent/issues/1025)，`session-header-metadata.ts`）
+ * 會話日誌 header 的設定雜湊（`session-header-metadata.ts`）
  * 也要一把落盤的密鑰，規矩跟這一把一模一樣（版本、canonical、owner-only、先寫的贏），所以共用這一份讀寫；
  * **不共用同一把**：刪掉瀏覽器那一把是「撤銷全部瀏覽器會話」的開關，不該順便讓每一份日誌的設定雜湊換掉。
  */
@@ -87,13 +76,8 @@ const BROWSER_SESSION_SECRET_ROLE: HomeSecretRole = {
  * @throws 權限過寬、內容認不得、密鑰不合格——三種都不覆寫，由人決定怎麼處理。
  */
 async function readSecretFile(file: string, role: HomeSecretRole): Promise<Buffer | undefined> {
-  let mode: number;
-  try {
-    mode = (await stat(file)).mode;
-  } catch (error) {
-    if (isMissing(error)) return undefined;
-    throw error;
-  }
+  const mode = await orIfAbsent(async () => (await stat(file)).mode, isMissing, undefined);
+  if (mode === undefined) return undefined;
   assertOwnerOnlyMode(role.label, file, mode);
   const text = await readFile(file, 'utf8');
   let parsed: unknown;
@@ -144,6 +128,17 @@ export async function loadOrCreateHomeSecret(home: string, role: HomeSecretRole)
     throw new Error(`${role.label} ${file} 建立之後讀不到。`);
   }
   return created;
+}
+
+/**
+ * 讀 home 底下的一把密鑰，**不建**。
+ *
+ * @param home - harness home。
+ * @returns 密鑰；檔案不在回 `undefined`。
+ * @throws 權限過寬、內容認不得、密鑰不合格。
+ */
+export function loadHomeSecret(home: string, role: HomeSecretRole): Promise<Buffer | undefined> {
+  return readSecretFile(join(home, role.file), role);
 }
 
 /**

@@ -1,5 +1,5 @@
 /**
- * 模型的 key 是**每次請求前**才從憑證服務解析的（[#730](https://github.com/DemianLi/nexus-agent/issues/730) 的 B 段）。
+ * 模型的 key 是**每次請求前**才從憑證服務解析的。
  *
  * 問的是假端點**真的收到**的 `Authorization` 標頭，不是 client 上設了什麼：假的服務就算把函式接上，
  * 只要 SDK 在 `bindTools`／`withConfig` 之後把它換成字串，這裡就會紅。
@@ -7,8 +7,6 @@
  */
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HumanMessage } from '@langchain/core/messages';
@@ -19,13 +17,14 @@ import { CREDENTIALS_FILE, createCredentialService } from './credentials.js';
 import { loadLaunchEnv } from './launch-env.js';
 import { LIVE_API_KEY_ENV, classifyTurnFailure, createLiveModel } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 const FILE_KEY = 'nvapi-only-in-the-managed-file';
 const NEXT_KEY = 'nvapi-second-value-after-rotation';
 
 let root: string;
 let home: string;
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let seen: string[];
 let baseUrl: string;
 
@@ -37,7 +36,7 @@ beforeEach(async () => {
   // 不論外面有沒有設，這一組都不靠 `process.env`。
   vi.stubEnv(LIVE_API_KEY_ENV, undefined as unknown as string);
   delete process.env[LIVE_API_KEY_ENV];
-  server = createServer((request, response) => {
+  server = await listenHttp((request, response) => {
     seen.push(String(request.headers.authorization));
     request.resume();
     response.writeHead(200, { 'content-type': 'application/json' });
@@ -54,15 +53,12 @@ beforeEach(async () => {
       }),
     );
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('沒拿到 loopback 埠');
-  baseUrl = `http://127.0.0.1:${String(address.port)}/v1`;
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await new Promise<void>((done) => server.close(() => done()));
+  await server.close();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -304,7 +300,7 @@ describe('請求時取金鑰失敗：訊息是我們自己的那句，不帶 SDK
 
     expect(error.message).toBe(original.message);
     expect(error.message).not.toContain(SDK_PREFIX);
-    // 缺 key 是一般的 `Error`，今天落在哪一碼，修完仍落在那一碼（以直接分類原錯為準）。
+    // 缺 key 是一般的 `Error`，落在跟直接分類原錯同一碼。
     expect(classifyTurnFailure(error).code).toBe(classifyTurnFailure(original).code);
     expect(seen).toEqual([`Bearer ${FILE_KEY}`]);
   });

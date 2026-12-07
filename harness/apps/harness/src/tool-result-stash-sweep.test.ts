@@ -1,26 +1,26 @@
 /**
- * 工具結果暫存的啟動清掃**放到背景**（#1553 N0952，照 dsh `spill-local/src/index.ts:90-101`），在兩個入口的產品路徑上量。
+ * 工具結果暫存的啟動清掃**放到背景**，在兩個入口的產品路徑上量。
  *
  * `cleanupToolResultStash` 換成一顆受控、還沒 resolve 的 promise（只換這一支，模組其餘照舊），量四件事：
  *
  * 1. **不等**：清掃沒收斂，serve 已經在回應、CLI 已經跑完那一輪。
  * 2. **收尾等它**：serve 的 `close()`、CLI 的 `runCli`、以及 serve 在清掃之後才起不來的那條路，都在清掃收斂之後才結束。
  * 3. **停用**：`cleanupPeriodDays: 0` 一次都不叫，收尾照常。
- * 4. **清掃拒絕**：照 dsh 講一聲（伺服器日誌的 warn），serve 照常起來、收尾不拋。
+ * 4. **清掃拒絕**：講一聲（伺服器日誌的 warn），serve 照常起來、收尾不拋。
  *
  * 每一條都先斷言替身真的被叫到，替身沒接上就不會空綠。
  */
 
 import { mkdtemp, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useCleanup } from './fixtures.js';
 import { assemblyWitness, resetAssemblyWitness } from './assembly-witness.fixture.js';
 import { runCli } from './cli.js';
+import { listenHttp } from './fake-openai.testkit.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 
@@ -69,6 +69,7 @@ afterEach(async () => {
   running = undefined;
   sweep.cleanup.mockReset();
 });
+const { defer } = useCleanup();
 
 async function startServe(
   extra: readonly string[] = [],
@@ -102,34 +103,29 @@ describe('serve：啟動清掃在背景', () => {
   }, 60_000);
 
   it('啟動在清掃之後才失敗（port 被占）：等清掃收斂才往外拋', async () => {
-    const blocker = createServer();
-    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
-    const port = (blocker.address() as AddressInfo).port;
-    try {
-      const held = heldSweep();
-      release = held.release;
-      resetAssemblyWitness();
+    const { port, close } = await listenHttp();
+    defer(close);
+    const held = heldSweep();
+    release = held.release;
+    resetAssemblyWitness();
 
-      const starting = runServe({
-        argv: ['--port', String(port), '--patch', WITNESS],
-        log: () => undefined,
-        env: {},
-      });
-      // 試組排在清掃之後、綁 port 之前：組過一次，就只差綁 port 那一步失敗。
-      await vi.waitFor(
-        () => {
-          expect(assemblyWitness.applied).toBe(1);
-        },
-        { timeout: 30_000, interval: 20 },
-      );
-      expect(sweep.cleanup).toHaveBeenCalledTimes(1);
-      // 拿掉 disposer 裡的 `await`，綁不上 port 就直接拋出去，不等清掃。
-      expect(await settlesWithin(starting, 1_500)).toBe(false);
-      held.release();
-      await expect(starting).rejects.toThrow();
-    } finally {
-      await new Promise<void>((resolve) => blocker.close(() => resolve()));
-    }
+    const starting = runServe({
+      argv: ['--port', String(port), '--patch', WITNESS],
+      log: () => undefined,
+      env: {},
+    });
+    // 試組排在清掃之後、綁 port 之前：組過一次，就只差綁 port 那一步失敗。
+    await vi.waitFor(
+      () => {
+        expect(assemblyWitness.applied).toBe(1);
+      },
+      { timeout: 30_000, interval: 20 },
+    );
+    expect(sweep.cleanup).toHaveBeenCalledTimes(1);
+    // 拿掉 disposer 裡的 `await`，綁不上 port 就直接拋出去，不等清掃。
+    expect(await settlesWithin(starting, 1_500)).toBe(false);
+    held.release();
+    await expect(starting).rejects.toThrow();
   }, 60_000);
 
   it('cleanupPeriodDays: 0 一次都不叫，起來、收尾照常', async () => {

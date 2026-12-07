@@ -13,38 +13,27 @@
  * ## 為什麼自己一包
  *
  * 5 個 `@opentelemetry/*` 是這個 repo 第一次吃這種規模的執行期相依樹。照
- * `@nexus/plugin-quickjs` 與 `@nexus/plugin-mcp` 的先例：**重的相依歸 plugin 自己，
+ * `@nexus/plugin-mcp` 的先例：**重的相依歸 plugin 自己，
  * `@nexus/core` 保持輕**。
  *
- * ## 偏離（docs/plugin-contract.md〈偏離〉 的偏離規則；原本四條，第三條已撤，編號不重排）
+ * ## 偏離（docs/plugin-contract.md〈偏離〉 的偏離規則；編號不重排）
  *
  * **一、預設是 `disabled`。**
  * （[#279](https://github.com/DemianLi/nexus-agent/issues/279) 拍板）往少送那一邊偏，同偏離二；
- * 而且 `feedback-only` 要 `exporter.url`，預設成它的話，什麼都沒給的 `createTelemetryOtelPlugin()`
- * 會從靜靜關閉變成在載入時（`loadPlugins`）拋。
+ * 而且 `feedback-only` 要 `exporter.url`，預設成它的話，什麼都沒給的那一列
+ * 會從靜靜關閉變成在掛上時拋。
  *
  * **二、Resource 上沒有 `user.id`。** 沒有匿名識別可放，**不編一個**——退到不送。
  *
- * **三、（已撤）Config 驗證的時刻。**
- *
  * **四、`feedback-only` 只在回饋時送，這件事不住在這裡。** 協調器從
  * [#89](https://github.com/DemianLi/nexus-agent/issues/89) 起由組裝點
- * 組（`agent-factory.ts` 的 `attachTelemetry`，理由見下面 `telemetryOtelPlugin` 的說明），
+ * 組（`agent-factory.ts` 的 `attachTelemetry`，理由見下面 `plugin` 的說明），
  * 回饋時的補送與 `disabled` 收到回饋時的說明都跟著協調器住在那裡，讀的是這裡說出去的 `sharing`。這個後端收到的因此只有該送的，
  * `emit` 不必分 mode。
  *
  * @module @nexus/plugin-telemetry-otel
  */
 
-import type {
-  NexusPlugin,
-  PluginEntry,
-  SessionTelemetryRecord,
-  SessionTelemetryService,
-  SessionTelemetrySeverity,
-  SessionTelemetrySharingStatus,
-} from '@nexus/core';
-import { SESSION_TELEMETRY_SERVICE } from '@nexus/core';
 import { MAX_TIMER_DELAY_MS } from '@nexus/timeout';
 import { SeverityNumber } from '@opentelemetry/api-logs';
 import type { AnyValue, Logger } from '@opentelemetry/api-logs';
@@ -52,10 +41,32 @@ import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 import { CompressionAlgorithm } from '@opentelemetry/otlp-exporter-base';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs';
+import { defineManifestV2, definePluginV2, defineProvide } from '@nexus/sdk/v2';
 import { z } from 'zod';
 
 /** 這個 plugin 的名字，也是錯誤訊息的前綴。 */
 export const PLUGIN_NAME = 'telemetry-otel';
+
+export const SESSION_TELEMETRY_BACKEND = 'sessionTelemetry';
+
+export const SESSION_TELEMETRY_CONTRACT_VERSION = '1.0.0';
+
+export type TelemetrySeverity = 'info' | 'warn' | 'error';
+
+export interface TelemetryRecord {
+  readonly channel: 'ledger' | 'ops';
+  readonly time: number;
+  readonly severity: TelemetrySeverity;
+  readonly attributes: Readonly<Record<string, string | number>>;
+  readonly body: unknown;
+}
+
+export interface SessionTelemetryBackend {
+  readonly sharing: 'full' | 'feedback-only' | 'disabled';
+  emit(record: TelemetryRecord): void;
+  flush?(): void;
+  shutdown(): Promise<void>;
+}
 
 /** instrumentation scope 的名字。ledger 與 ops 各一個，收端才分得開。 */
 const LEDGER_SCOPE = '@nexus/plugin-telemetry-otel';
@@ -83,7 +94,7 @@ export const DEFAULT_SHUTDOWN_TIMEOUT_MILLIS = 3_000;
 
 /** seam 的三級告警詞彙映到 OTel 的 severity。 */
 const SEVERITY: Record<
-  SessionTelemetrySeverity,
+  TelemetrySeverity,
   { severityNumber: SeverityNumber; severityText: string }
 > = {
   info: { severityNumber: SeverityNumber.INFO, severityText: 'INFO' },
@@ -94,8 +105,7 @@ const SEVERITY: Record<
 /**
  * 送去 collector 的那一端。
  *
- * **登記的偏離：這裡是一次 API 收窄。** 原本 `exporter` 是**原樣轉交**整個
- * `OTLPExporterNodeConfigBase`，SDK 有什麼欄位就收什麼；改成資料之後只留得下
+ * **登記的偏離：這裡是一次 API 收窄。** `exporter` 只收 `OTLPExporterNodeConfigBase` 裡
  * **純資料的那幾格**，因為設定要從 YAML 讀得進來（#454），而那個型別允許傳函式
  * （`headers` 可以是 `HeadersFactory`、`httpAgentOptions` 可以是 `HttpAgentFactory`）。
  *
@@ -155,20 +165,12 @@ export const telemetryOtelConfigSchema = z.strictObject({
 /** 驗過的設定。 */
 export type TelemetryOtelConfig = z.infer<typeof telemetryOtelConfigSchema>;
 
-/** 工廠與 {@link OpenTelemetrySessionService} 收的東西：schema 的輸入面。 */
 export type TelemetryOtelOptions = z.input<typeof telemetryOtelConfigSchema>;
 
 function fail(message: string): never {
   throw new Error(`${PLUGIN_NAME}：${message}`);
 }
 
-/**
- * 驗 `exporter.url`。
- *
- * **在建構子裡拋**（`apply` 建服務的
- * 當下，也就是 `loadPlugins` 之內），不是等到第一筆記錄要送的時候——設定錯了要在載入期爆，
- * 不是在熱路徑上靜靜地掉資料。
- */
 function assertExporterUrl(url: string | undefined): string {
   if (url === undefined || url.length === 0) {
     fail('exporter.url 是必填的（完整的 OTLP logs 端點）');
@@ -208,18 +210,48 @@ function assertShutdownTimeout(millis: number): number {
   return millis;
 }
 
+interface Pipeline {
+  readonly provider: LoggerProvider;
+  readonly ledger: Logger;
+  readonly ops: Logger;
+}
+
+function pipelineOf(options: TelemetryOtelOptions): Pipeline {
+  const provider = new LoggerProvider({
+    resource: resourceFromAttributes({
+      'service.name': options.serviceName ?? 'nexus-agent',
+      ...(options.serviceVersion !== undefined && { 'service.version': options.serviceVersion }),
+    }),
+    processors: [
+      new BatchLogRecordProcessor({
+        ...options.processor,
+        exporter: new OTLPLogExporter(options.exporter),
+      }),
+    ],
+  });
+  return {
+    provider,
+    ledger: provider.getLogger(LEDGER_SCOPE, SCOPE_VERSION),
+    ops: provider.getLogger(OPS_SCOPE, SCOPE_VERSION),
+  };
+}
+
 /**
- * 提供給 {@link @nexus/core!SESSION_TELEMETRY_SERVICE} 的 OTel 服務。
+ * 提供成 `sessionTelemetry` 服務的 OTel 後端。
  *
  * `disabled` 完全不建 SDK 狀態：`emit` 是 no-op、`shutdown` 立刻 resolve。**它仍然是
  * 一個掛著的服務**，所以披露會說「已掛後端但策略是關閉」而不是「未配置」——那兩件事
  * 不一樣，只有一個都沒掛才渲染未配置。
+ *
+ * **一份服務給整個行程的每條 thread 用**：任一條 thread 收掉時協調器會叫 `shutdown()`，這裡把當下那條流水線排空、關掉，
+ * 之後的 `emit`（別條還開著的 thread）起一條新的。
+ *
+ * **前提：最後一次 `shutdown()` 之後沒有 `emit`**，那之後起的流水線沒有人排；這裡不擋，由呼叫端保證。
  */
-export class OpenTelemetrySessionService implements SessionTelemetryService {
-  readonly sharing: SessionTelemetrySharingStatus;
-  readonly #provider: LoggerProvider | undefined;
-  readonly #ledger: Logger | undefined;
-  readonly #ops: Logger | undefined;
+export class OpenTelemetrySessionService implements SessionTelemetryBackend {
+  readonly sharing: SessionTelemetryBackend['sharing'];
+  readonly #options: TelemetryOtelOptions;
+  #pipeline: Pipeline | undefined;
   readonly #shutdownTimeoutMillis: number;
 
   constructor(options: TelemetryOtelOptions = {}) {
@@ -230,10 +262,9 @@ export class OpenTelemetrySessionService implements SessionTelemetryService {
       );
     }
     this.sharing = mode;
+    this.#options = options;
     if (mode === 'disabled') {
-      this.#provider = undefined;
-      this.#ledger = undefined;
-      this.#ops = undefined;
+      this.#pipeline = undefined;
       this.#shutdownTimeoutMillis = DEFAULT_SHUTDOWN_TIMEOUT_MILLIS;
       return;
     }
@@ -243,23 +274,7 @@ export class OpenTelemetrySessionService implements SessionTelemetryService {
     this.#shutdownTimeoutMillis = assertShutdownTimeout(
       options.shutdownTimeoutMillis ?? DEFAULT_SHUTDOWN_TIMEOUT_MILLIS,
     );
-
-    this.#provider = new LoggerProvider({
-      resource: resourceFromAttributes({
-        'service.name': options.serviceName ?? 'nexus-agent',
-        ...(options.serviceVersion !== undefined && { 'service.version': options.serviceVersion }),
-      }),
-      processors: [
-        new BatchLogRecordProcessor({
-          ...options.processor,
-          // 驗過的 exporter 物件**整個原樣傳進去**：`timeoutMillis`、`compression`、
-          // `keepAlive`……每個 SDK 選項都到得了。在這裡挑欄位重建會靜靜吃掉其餘的。
-          exporter: new OTLPLogExporter(options.exporter),
-        }),
-      ],
-    });
-    this.#ledger = this.#provider.getLogger(LEDGER_SCOPE, SCOPE_VERSION);
-    this.#ops = this.#provider.getLogger(OPS_SCOPE, SCOPE_VERSION);
+    this.#pipeline = pipelineOf(options);
   }
 
   /**
@@ -270,10 +285,10 @@ export class OpenTelemetrySessionService implements SessionTelemetryService {
    *
    * @param record - 協調器交過來、已經脫敏過的那一筆。
    */
-  emit(record: SessionTelemetryRecord): void {
-    const logger = record.channel === 'ops' ? this.#ops : this.#ledger;
-    // `disabled` 沒有 logger，這一筆就地丟掉——連 SDK 都不建。
-    if (logger === undefined) return;
+  emit(record: TelemetryRecord): void {
+    if (this.sharing === 'disabled') return;
+    this.#pipeline ??= pipelineOf(this.#options);
+    const logger = record.channel === 'ops' ? this.#pipeline.ops : this.#pipeline.ledger;
     logger.emit({
       timestamp: record.time,
       observedTimestamp: record.time,
@@ -296,13 +311,16 @@ export class OpenTelemetrySessionService implements SessionTelemetryService {
    * OTel 的 processor export timeout 只包住 `exportCompleted`；shutdown 會先 await
    * `exporter.forceFlush()`，而傳輸拿不到 socket 的時候那個 promise 可以一直 pending。
    * 期限之後 provider 那個 promise **仍然被觀察著**，這樣它晚一點 reject 也不會變成
-   * unhandled rejection。`disabled` 沒有 provider，立刻 resolve。
+   * unhandled rejection。`disabled` 沒有流水線，立刻 resolve。
+   *
+   * 排的是呼叫當下那一條；先摘掉再排，排空期間別條 thread 的 `emit` 進新的一條。
    *
    * @returns SDK 流水線靜止時 resolve，或在設定的期限 reject。
    */
   async shutdown(): Promise<void> {
-    const provider = this.#provider;
+    const provider = this.#pipeline?.provider;
     if (provider === undefined) return;
+    this.#pipeline = undefined;
     const providerShutdown = provider.shutdown();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
@@ -318,47 +336,44 @@ export class OpenTelemetrySessionService implements SessionTelemetryService {
   }
 }
 
+const sessionTelemetry = defineProvide<SessionTelemetryBackend>()(
+  SESSION_TELEMETRY_BACKEND,
+  SESSION_TELEMETRY_CONTRACT_VERSION,
+);
+
+export const Config = telemetryOtelConfigSchema;
+
+export const manifest = defineManifestV2({
+  id: PLUGIN_NAME,
+  version: '0.1.0',
+  owner: '平台團隊',
+  contract: 'v2',
+  provides: [sessionTelemetry],
+  consumes: [],
+  config: Config,
+  reload: { code: 'restart', config: 'next-thread' },
+  capabilities: [],
+});
+
 /**
- * 建一個把會話遙測送去 OTLP 端點的 plugin。
+ * 把會話遙測送去 OTLP 端點。
  *
- * **設定分兩層驗**：schema 在載入時驗——`loadPlugins`
- * 在任何 `apply` 之前整份驗完；值檢查在 `apply` 建 {@link OpenTelemetrySessionService} 的
- * 建構子裡，也就是 `loadPlugins` 當下：`disabled` 之外，`exporter.url` 必填、必須合法、
- * 必須 http(s)；`processor.maxExportBatchSize` 必須是正整數；`shutdownTimeoutMillis` 必須在
- * 範圍內。兩層都在載入期拋，不會拖到跑起來；工廠 {@link createTelemetryOtelPlugin} 本身不驗。
+ * **設定分兩層驗**：schema 在載入時驗；值檢查在 `apply` 建 {@link OpenTelemetrySessionService} 的
+ * 建構子裡：`disabled` 之外，`exporter.url` 必填、必須合法、必須 http(s)；`processor.maxExportBatchSize`
+ * 必須是正整數；`shutdownTimeoutMillis` 必須在範圍內。兩層都在載入期拋，不會拖到跑起來。
  *
- * `apply` 只做一件事——提供 {@link @nexus/core!SESSION_TELEMETRY_SERVICE}。**協調器不在這裡建**：接線需要一份
+ * `apply` 只做一件事——回傳 `sessionTelemetry` 服務。**協調器不在這裡建**：接線需要一份
  * `SessionLog`，而 plugin 看不到它，那是組裝點的事（`agent-factory.ts` 的
  * `attachTelemetry`）。
  *
- * **模組層級的一顆常數**，給 [#454](https://github.com/DemianLi/nexus-agent/issues/454)
- * 從設定檔 import。設定走 {@link Config} 進來，所以同一顆可以被好幾次組裝各 `apply` 一次
- * ——**每次掛載才有的狀態一律活在 `apply` 裡**。
+ * **單一佔位**（[#477](https://github.com/DemianLi/nexus-agent/issues/477)）：兩個後端就是兩份出境資料，而披露那一層
+ * 只講得出一種策略，後掛的那一列掉下去。
  */
-export const telemetryOtelPlugin: NexusPlugin<TelemetryOtelConfig> = {
-  Config: telemetryOtelConfigSchema,
-  name: PLUGIN_NAME,
-  apply(registry, config: TelemetryOtelConfig) {
-    // **服務建在 `apply` 裡，不在模組層級。** 這一格帶著一個 OTel `LoggerProvider`，
-    // 而 `SessionTelemetryCoordinator.dispose()` 會轉發它的 `shutdown()`——共用一份的話，
-    // `serve.ts` 裡第一條關掉的 thread 會把其他 thread 的遙測一起關掉（改成資料之前就是
-    // 這個形狀，因為 plugin 清單是載一次、每條 thread 共用）。一次組裝一份就沒有這回事。
-    // **單一佔位，重名當場拋**（[#477](https://github.com/DemianLi/nexus-agent/issues/477)）：
-    // 兩個後端就是兩份出境資料，而披露那一層只講得出一種策略。
-    registry.services.provide(SESSION_TELEMETRY_SERVICE, new OpenTelemetrySessionService(config));
-    // 服務的生命週期歸協調器：`SessionTelemetryCoordinator.dispose()` 會轉發
-    // `shutdown()`。這裡**不**再登記一次 `lifecycle.onDispose`，否則排空會跑兩遍。
+export const plugin = definePluginV2({
+  manifest,
+  apply(_handles, config) {
+    return { [SESSION_TELEMETRY_BACKEND]: new OpenTelemetrySessionService(config) };
   },
-};
+});
 
-export default telemetryOtelPlugin;
-
-/**
- * 建一個條目。**薄薄一層**：設定不在這裡驗，驗在載入的時候——那時候才有 id 可以指名。
- *
- * @param options - 設定，形狀見 {@link telemetryOtelConfigSchema}。
- * @returns 可以放進組裝點清單的條目。
- */
-export function createTelemetryOtelPlugin(options: TelemetryOtelOptions = {}): PluginEntry {
-  return { plugin: telemetryOtelPlugin, config: options };
-}
+export const apply = plugin.apply;

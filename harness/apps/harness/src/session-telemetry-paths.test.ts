@@ -7,15 +7,9 @@
  * 型別錯誤，只會靜靜地少掉一整條路的遙測。
  *
  * **零憑證、零外部連線**：後端是測試自己的假貨，模型是 `ScriptedChatModel`
- * （[#31](https://github.com/DemianLi/nexus-agent/issues/31)：CI 沒有模型秘密）。
- *
- * @see [#89](https://github.com/DemianLi/nexus-agent/issues/89)
+ * （CI 沒有模型秘密）。
  */
 
-import { once } from 'node:events';
-import { createServer } from 'node:http';
-
-import type { Event } from '@nexus/wire';
 import { createWireClient } from '@nexus/wire';
 import { buildForkSeed, SessionLog, SessionRegistry } from '@nexus/core';
 import { SESSION_TELEMETRY_SERVICE } from '@nexus/core';
@@ -27,25 +21,29 @@ import type {
   SessionTelemetryService,
   SessionTelemetrySharingStatus,
 } from '@nexus/core';
-import { createTelemetryOtelPlugin } from '@nexus/plugin-telemetry-otel';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DISABLED_FEEDBACK_WARNING } from './agent-factory.js';
 import { runTurn } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
+import { listenHttp } from './fake-openai.testkit.js';
 import {
   TEST_BROWSER_AUTH,
   loopbackRequest,
   shippedPlugins,
   withoutTimeContext,
+  drainUntilRootCompleted,
+  useCleanup,
 } from './fixtures.js';
 import { createFeedbackPlugin } from './feedback.fixture.js';
-import type { PumpAgent } from './thread-pump.js';
+import { createTelemetryOtelPlugin } from './telemetry-otel.fixture.js';
 import { createWireHandler } from './wire-handler.js';
+
+const { defer } = useCleanup();
 
 const shipped = withoutTimeContext(await shippedPlugins());
 /**
- * 出貨清單，但 feedback 換成不碰磁碟的外殼（#1606）：這幾條沒有樹也沒有落盤，出貨那一列的評分會回「存不住」；這裡驗的是遙測怎麼送，
+ * 出貨清單，但 feedback 換成不碰磁碟的外殼：這幾條沒有樹也沒有落盤，出貨那一列的評分會回「存不住」；這裡驗的是遙測怎麼送，
  * 不是落盤，所以評分的落盤確認直接放行。
  */
 const shippedWithMemoryFeedback = [
@@ -106,25 +104,6 @@ function ledgerOf(sink: Collected): SessionTelemetryRecord[] {
   return sink.records.filter((record) => record.channel === 'ledger');
 }
 
-/**
- * 抽下行抽到 root 走完一輪為止。
- *
- * **刻意用 `next()` 而不是 `for await` ＋ `break`**：`break` 會替你呼叫
- * `iterator.return()` 把整條下行關掉。
- */
-async function drainUntilRootCompleted(
-  events: AsyncGenerator<Event, void, undefined>,
-): Promise<void> {
-  for (;;) {
-    const next = await events.next();
-    if (next.done === true) return;
-    const frame = next.value;
-    if (frame.method !== 'lifecycle') continue;
-    const data = frame.params.data as { event?: string; graph_name?: string };
-    if (data.event === 'completed' && data.graph_name === 'root') return;
-  }
-}
-
 // 跑輪的 CLI 案例明給 `state`：`log` 下一定要接日誌，而接上會寫一顆 approval/policy，這一檔逐筆比對的 ledger 只量遙測的鏡像。
 describe('遙測接線：CLI 那條路', () => {
   it('一輪跑完，日誌寫下的每一筆都鏡像成一筆 ledger 記錄', async () => {
@@ -142,7 +121,7 @@ describe('遙測接線：CLI 那條路', () => {
       await dispose();
     }
 
-    // 第一句跑完多一顆退回標題（#647），跟別的事件一樣鏡像出去。
+    // 第一句跑完多一顆退回標題，跟別的事件一樣鏡像出去。
     expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
       'turn/start',
       'session/title',
@@ -172,13 +151,10 @@ describe('遙測接線：CLI 那條路', () => {
       { live: false },
       shipped,
     );
-    try {
-      expect(attachTelemetry(sessions)).toBeUndefined();
-      // 披露那一層讀的就是這個：`undefined` 才是「未配置」。
-      expect(telemetrySharing).toBeUndefined();
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    expect(attachTelemetry(sessions)).toBeUndefined();
+    // 披露那一層讀的就是這個：`undefined` 才是「未配置」。
+    expect(telemetrySharing).toBeUndefined();
   });
 
   it('掛了後端時，披露讀得到那個後端說的策略', async () => {
@@ -186,11 +162,8 @@ describe('遙測接線：CLI 那條路', () => {
       ...shipped,
       telemetryPlugin(collectingSink()),
     ]);
-    try {
-      expect(telemetrySharing).toBe('full');
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    expect(telemetrySharing).toBe('full');
   });
 
   it('脫敏規則真的作用在送出去的那份上，日誌本身不被改寫', async () => {
@@ -248,8 +221,8 @@ describe('遙測接線：CLI 那條路', () => {
   });
 });
 
-/** 一輪的開頭：人送出的話先進送出佇列（#637），領走之後第一句寫退回標題（#647）。 */
-// 最前面一顆是接上日誌時釘進去的核准政策起始值（#437）。
+/** 一輪的開頭：人送出的話先進送出佇列，領走之後第一句寫退回標題。 */
+// 最前面一顆是接上日誌時釘進去的核准政策起始值。
 const TURN_HEAD = [
   'approval/policy',
   'inbox/spliced',
@@ -285,7 +258,7 @@ describe('遙測接線：web 那條路', () => {
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: built.commands,
         dispose: built.dispose,
         attachSessions: built.attachSessions,
@@ -302,12 +275,12 @@ describe('遙測接線：web 那條路', () => {
     await drainUntilRootCompleted(events);
     await handler.close();
 
-    // **這一條就是 (A) 出局的證據還在成立**：號跟著 thread 走，不是跟著行程走。
+    // 號跟著 thread 走，不是跟著行程走。
     const ids = ledgerOf(sink).map((record) => record.attributes['session.id']);
     expect(ids).toHaveLength(TURN_HEAD.length + MODEL_AND_TOOL_ROUNDS.length + 1);
     expect(new Set(ids)).toEqual(new Set(['web-telemetry']));
-    // 人送出的話先進送出佇列（#637）：一輪前面送進來一顆、`turn/start` 之後領走一顆。第一句領走之後寫退回標題（#647）。
-    // 中間是模型與工具那幾輪：**參與者接上了才有**，serve 一律接（#668），所以這條路上的帳本是完整的那一份。
+    // 人送出的話先進送出佇列：一輪前面送進來一顆、`turn/start` 之後領走一顆。第一句領走之後寫退回標題。
+    // 中間是模型與工具那幾輪：**參與者接上了才有**，serve 一律接，所以這條路上的帳本是完整的那一份。
     expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
       ...TURN_HEAD,
       ...MODEL_AND_TOOL_ROUNDS,
@@ -320,7 +293,7 @@ describe('遙測接線：web 那條路', () => {
 /** 起一個收 `/v1/logs` 的假 collector，只記原始 body。 */
 async function mockCollector(): Promise<{ url: string; bodies: string[]; close: () => void }> {
   const bodies: string[] = [];
-  const server = createServer((request, response) => {
+  const { server, origin } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => void chunks.push(chunk));
     request.on('end', () => {
@@ -328,12 +301,8 @@ async function mockCollector(): Promise<{ url: string; bodies: string[]; close: 
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });
   });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('沒有拿到 port');
   return {
-    url: `http://127.0.0.1:${address.port}/v1/logs`,
+    url: `${origin}/v1/logs`,
     bodies,
     close: () => {
       server.close();
@@ -363,13 +332,10 @@ describe('遙測接線：分叉來的 thread（#1580）', () => {
       ...shipped,
       telemetryPlugin(sink),
     ]);
-    try {
-      attachTelemetry(sessions);
-      expect(ledgerOf(sink).map((record) => record.attributes['event.seq'])).toEqual([3]);
-      expect(ledgerOf(sink)[0]!.attributes['session.seed_length']).toBe(3);
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    attachTelemetry(sessions);
+    expect(ledgerOf(sink).map((record) => record.attributes['event.seq'])).toEqual([3]);
+    expect(ledgerOf(sink)[0]!.attributes['session.seed_length']).toBe(3);
   });
 
   it('feedback-only：人送出回饋時補送整份，連繼承來的前綴（出廠的 includeHistory）', async () => {
@@ -379,20 +345,17 @@ describe('遙測接線：分叉來的 thread（#1580）', () => {
       ...shipped,
       telemetryPlugin(sink),
     ]);
-    try {
-      attachTelemetry(sessions);
-      expect(sink.records).toHaveLength(0);
-      sessions.root.append('feedback/record', { text: '子會話的回饋' });
-      expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
-        'turn/start',
-        'feedback/record',
-        'turn/end',
-        'session/end-seed',
-        'feedback/record',
-      ]);
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    attachTelemetry(sessions);
+    expect(sink.records).toHaveLength(0);
+    sessions.root.append('feedback/record', { text: '子會話的回饋' });
+    expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
+      'turn/start',
+      'feedback/record',
+      'turn/end',
+      'session/end-seed',
+      'feedback/record',
+    ]);
   });
 });
 
@@ -452,22 +415,19 @@ describe('遙測接線：feedback-only 只在人送出回饋時補送（#279）'
       ...shipped,
       telemetryPlugin(sink),
     ]);
-    try {
-      attachTelemetry(sessions);
-      // 上一個行程的那顆不是這一次按的——重播到它就等於接上的當下把整份歷史送出去。
-      expect(sink.records).toHaveLength(0);
+    defer(dispose);
+    attachTelemetry(sessions);
+    // 上一個行程的那顆不是這一次按的——重播到它就等於接上的當下把整份歷史送出去。
+    expect(sink.records).toHaveLength(0);
 
-      sessions.root.append('feedback/record', { text: '這一次' });
-      expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
-        'turn/start',
-        'turn/end',
-        'feedback/record',
-        'session/end-seed',
-        'feedback/record',
-      ]);
-    } finally {
-      await dispose();
-    }
+    sessions.root.append('feedback/record', { text: '這一次' });
+    expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
+      'turn/start',
+      'turn/end',
+      'feedback/record',
+      'session/end-seed',
+      'feedback/record',
+    ]);
   });
 
   it('策略是關閉時，收到回饋講一聲不會送出去；別的事件不講', async () => {
@@ -498,7 +458,7 @@ describe('遙測接線：feedback-only 只在人送出回饋時補送（#279）'
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: built.commands,
         dispose: built.dispose,
         attachSessions: built.attachSessions,
@@ -526,7 +486,7 @@ describe('遙測接線：feedback-only 只在人送出回饋時補送（#279）'
   });
 
   it('走真的 OTel 後端：回饋的文字與評分備註原樣進 collector', async () => {
-    // #278 留下的那件：當時是讀碼得出、沒實跑。這裡對著假 collector 真打一次。
+    // 對著假 collector 真打一次。
     const collector = await mockCollector();
     // 明給 `state` 的理由同上面「CLI 那條路」：接上日誌會多寫 approval/policy。
     const { agent, dispose, sessions, sessionLog, attachTelemetry, feedback } =

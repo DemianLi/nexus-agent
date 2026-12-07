@@ -1,12 +1,12 @@
 /**
- * 一條死掉的下行不再把 thread 釘在行程裡（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504) 驗收 2 的後半，接上 #1484）。
+ * 一條死掉的下行不把 thread 釘在行程裡。
  *
  * **真的 `startWireServer`＋真的 `createWireHandler`＋真的 `ThreadPump`**，agent 是假的（frame 由測試一顆一顆餵）。
  * 對面是一條開了下行卻永遠不讀的真 client（`openEvents` 兌現之後不抽）：undici 的緩衝填滿後不再讀 socket，等同筆電闔上、
  * `ssh -L` 斷在半路。問的是：
  *
  * - 死線連兩拍沒排出去就被斷，server 端的訂閱放掉（`pump.subscriberCount` 回到 0）；
- * - 於是這條 thread 變成「閒置」，`sweepIdle` 撤得掉它——沒有這一張卡，訂閱永遠是 1，這條 thread 永遠撤不掉、一直佔著名額。
+ * - 於是這條 thread 變成「閒置」，`sweepIdle` 撤得掉它——少了斷線這一步，訂閱永遠是 1，這條 thread 永遠撤不掉、一直佔著名額。
  *
  * 每一步都先證它真的發生過（斷線的 warn 出現、撤掉的 thread 在名單上），不是「沒出事」。
  *
@@ -22,22 +22,15 @@ import {
   noSessions,
   TEST_BROWSER_AUTH,
   testSessionCookie,
+  until,
 } from './fixtures.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { IdleSweepingWireHandler } from './wire-handler.js';
 import { startWireServer } from './wire-server.js';
 import type { WireServer } from './wire-server.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const T = 10_000;
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
 
 const raw = (method: string, data: unknown) => ({
   type: 'event',
@@ -59,7 +52,7 @@ function fedAgent() {
   const pending: unknown[] = [];
   let wake: (() => void) | undefined;
   let ended = false;
-  const agent = {
+  const agent = fakePumpAgent({
     streamEvents: async (_input: unknown, config: { configurable: Record<string, unknown> }) => {
       const signal = Object.values(config.configurable).find(
         (value): value is AbortSignal => value instanceof AbortSignal,
@@ -76,10 +69,9 @@ function fedAgent() {
       })();
     },
     getState: async () => ({ values: {} }),
-    updateState: async () => ({}),
-  };
+  });
   return {
-    agent: agent as unknown as PumpAgent,
+    agent: agent,
     feed: (frame: unknown) => {
       pending.push(frame);
       wake?.();

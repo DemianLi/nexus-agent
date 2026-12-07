@@ -1,12 +1,12 @@
 /**
- * `docs/operations.md`〈多人共用主機的部署清單〉第 5 條那份 MCP 容器範例的紅燈（[#1678](https://github.com/DemianLi/nexus-agent/issues/1678) Q5 (b)）。
+ * `docs/operations.md`〈多人共用主機的部署清單〉第 5 條那份 MCP 容器範例的紅燈。
  *
- * 範例是文件裡的一段 YAML，沒人載入它，就沒人知道它跟 MCP 設定的 schema 漂開了（[#1622](https://github.com/DemianLi/nexus-agent/issues/1622)
- * 才剛改過那份 schema）。這裡把它讀出來，交給管理者真的會走的那條路：`parsePatchList` 讀 patch、`applyEntryPatches` 疊、
+ * 範例是文件裡的一段 YAML，沒人載入它，就沒人知道它跟 MCP 設定的 schema 漂開了。這裡把它讀出來，交給管理者真的會走的那條路：
+ * `parsePatchList` 讀 patch、`applyEntryPatches` 疊、
  * `validateEntries` 驗條目、`resolveEntryModule` 載入 `@nexus/plugin-mcp`、`resolveEntries` 用它的 `Config` 驗設定。
- * 做法照 `documented-fixture.ts`（[#490](https://github.com/DemianLi/nexus-agent/issues/490)）：**抓不到或抓到兩段都拋，不回預設值**。
+ * 做法照 `documented-fixture.ts`：**抓不到或抓到兩段都拋，不回預設值**。
  *
- * 這一份只守「範例是一條載得進來的設定」與文件散文講的幾個旗標；podman 真的把 server 圍起來，不在這裡（證據在 PR 內文）。
+ * 這一份只守「範例是一條載得進來的設定」與文件散文講的幾個旗標；podman 真的把 server 圍起來，不在這裡。
  */
 
 import { readFileSync } from 'node:fs';
@@ -47,7 +47,9 @@ function extractMcpContainerExample(markdown: string): string {
 async function loadExample(yaml: string): Promise<{ plugin: { name: string }; config: unknown }[]> {
   const label = 'operations.md 的 MCP 容器範例';
   const rows = applyEntryPatches([], parsePatchList(yaml, label));
-  const entries = await Promise.all(validateEntries(rows, label).map(resolveEntryModule));
+  const entries = await Promise.all(
+    validateEntries(rows, label).map((entry) => resolveEntryModule(entry)),
+  );
   return resolveEntries(entries).map((resolved) => ({
     plugin: resolved.plugin,
     config: resolved.config,

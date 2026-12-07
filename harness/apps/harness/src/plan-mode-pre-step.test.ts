@@ -1,5 +1,5 @@
 /**
- * 同意之後的待關在 `agent/pre-step` 交出，日誌上的順序（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）。
+ * 同意之後的待關在 `agent/pre-step` 交出，日誌上的順序。
  *
  * `exit_plan_mode` 被同意之後排一格待關，插件經 `ToolThread.on('agent/pre-step')` 在下一步開頭寫 `plan/mode {active:false}`。
  * native 迴圈在整條 `beforeModel` 與 model-call middleware 之前派 pre-step，所以這一步 `beforeModel` 寫的事件排在
@@ -37,7 +37,6 @@ import {
 } from '@nexus/plugin-plan-mode';
 import {
   answerResponse,
-  createWireClient,
   emptyConversation,
   isQuestionPending,
   reduceConversation,
@@ -47,25 +46,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import {
-  emptyCommandPoint,
   foldTurn,
   humanChannelPlugin,
-  loopbackRequest,
   serveClient,
   shippedPlugins,
-  TEST_BROWSER_AUTH,
   TEST_PLAN_GUIDANCE,
   testPlanModePlugin,
+  wireHandlerOver,
+  wireClientOver,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { sessionEventsOf } from './session-files.fixture.js';
-import { composeAttachSessions } from './session-attach.js';
 import type { SessionLog, SessionRegistry } from '@nexus/core';
-import type { PumpAgent } from './thread-pump.js';
-import { createWireHandler } from './wire-handler.js';
 
 type Loop = 'langgraph' | 'native';
 
@@ -393,23 +388,9 @@ async function openWire(
     plugins: [humanChannelPlugin(), testPlanModePlugin({ startActive: true }), ...extra],
   });
   let sessions: SessionRegistry | undefined;
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
-      commands: emptyCommandPoint(),
-      attachSessions: (registry, backgroundPort) => {
-        sessions = registry;
-        return composeAttachSessions(built)(registry, backgroundPort);
-      },
-      dispose: built.dispose,
-    }),
-  });
+  const handler = wireHandlerOver(built, { onSessions: (registry) => (sessions = registry) });
   cleanups.push(() => handler.close());
-  const client = createWireClient({
-    baseUrl: 'http://plan-pre-step.test',
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, 'http://plan-pre-step.test');
   const thread = `plan-pre-step-abort-${loop}`;
   const events = await client.openEvents(thread);
   return {
@@ -505,7 +486,7 @@ describe('pre-step 那一刻這一步已經中止（人按停止）', () => {
 
       expect(fired).toBe(1);
       const stopped = session.log().slice(before);
-      // 中止的那一步不叫模型，沒有 `model/start`（#2618）。
+      // 中止的那一步不叫模型，沒有 `model/start`。
       expect(typesOf(stopped)).toEqual(['turn/start', 'tool/call', 'tool/result', 'turn/end']);
       expect(stopped[0]?.data).toEqual({ kind: 'resume' });
       expect(

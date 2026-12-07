@@ -5,17 +5,11 @@
  * 照 dsh 的 `sessionStats` 投影單元（`packages/session/session-stats/src/projection.ts`，SHA
  * `c291e79`）：同樣是 `init`／`apply`／`view` 三件、狀態是純 JSON、不相干的事件回同一個參照。
  *
- * ## 載體退到哪裡
+ * ## 載體與跟 dsh 對不上的幾格
  *
- * - **沒有投影註冊表。** dsh 把單元註冊到 `session-projection`，由它交給 web 的統計列。我們
- *   沒有那個註冊表，讀者各自把事件餵過單元：
- *   - **web 的統計**（[#574](https://github.com/DemianLi/nexus-agent/issues/574)）：pump 逐顆套、歷史每頁從
- *     日誌開頭折一次，都經 `harness/apps/harness/src/conversation-history.ts` 的 `SessionTotals`，以 `sessionStats`
- *     這個 `custom` frame 上線（`@nexus/wire` 的 `session-totals.ts`）。
- *   - **離線掃描**（[#268](https://github.com/DemianLi/nexus-agent/issues/268) 的步數欄），經
- *     {@link deriveSessionStats}。
+ * 宿主（`harness/apps/harness/src/session-totals-host.ts`）把這個單元註冊進投影註冊表，經 `projection` frame 上線。離線掃描
+ * 經 {@link deriveSessionStats}。
  *
- *   形狀照單元寫，哪天有了註冊表可以原樣登記。
  * - **步是模型呼叫，不是 dsh 的步。** 邊界是 `model/start`／`model/end`（見
  *   {@link ./model-calls.ts}），只包模型那一段、工具落在外面。**顆數對得上**——一步恰好一次
  *   模型請求——所以 `steps` 照 dsh 的意思數；`llmMs` 也同義：dsh 量 `step/start` →
@@ -55,8 +49,8 @@
  * @module
  */
 
-import { isLogicalTurnStart } from './session-log.js';
 import type { SessionEvent } from './session-log.js';
+import { isTurnCloser, startsLogicalTurn, startsSegment } from './turn-fold.js';
 
 /** 整份日誌的數字。每一格在第一個有貢獻的事件之前都是 0。 */
 export interface SessionStats {
@@ -89,7 +83,7 @@ const NO_PENDING: Readonly<Record<string, number>> = Object.freeze({});
  * `apply` 對不相干的事件回**同一個參照**——dsh 那側拿 `Object.is` 閘住變更流，照抄。
  */
 export const sessionStatsUnit = {
-  key: 'sessionStats',
+  key: 'session-stats',
   stateVersion: 1,
   init: (): SessionStatsState => ({
     turns: 0,
@@ -101,11 +95,20 @@ export const sessionStatsUnit = {
     pendingCalls: NO_PENDING,
   }),
   apply: (state: SessionStatsState, event: SessionEvent): SessionStatsState => {
+    if (startsLogicalTurn(event))
+      return state.turnCounted ? { ...state, turnCounted: false } : state;
+    if (isTurnCloser(event)) {
+      return Object.keys(state.pendingCalls).length === 0
+        ? state
+        : { ...state, pendingCalls: NO_PENDING };
+    }
+    if (startsSegment(event)) {
+      // `turnCounted` 不動：重啟之後的 `resume` 接的是崩潰前那一輪。
+      return state.openModelCall === null && Object.keys(state.pendingCalls).length === 0
+        ? state
+        : { ...state, openModelCall: null, pendingCalls: NO_PENDING };
+    }
     switch (event.type) {
-      case 'turn/start': {
-        if (!isLogicalTurnStart(event) || !state.turnCounted) return state;
-        return { ...state, turnCounted: false };
-      }
       case 'model/start':
         return { ...state, openModelCall: event.time };
       case 'model/end': {
@@ -139,16 +142,6 @@ export const sessionStatsUnit = {
           pendingCalls,
         };
       }
-      case 'turn/end':
-      case 'turn/failed':
-        return Object.keys(state.pendingCalls).length === 0
-          ? state
-          : { ...state, pendingCalls: NO_PENDING };
-      case 'session/end-seed':
-        // `turnCounted` 不動：重啟之後的 `resume` 接的是崩潰前那一輪。
-        return state.openModelCall === null && Object.keys(state.pendingCalls).length === 0
-          ? state
-          : { ...state, openModelCall: null, pendingCalls: NO_PENDING };
       default:
         return state;
     }

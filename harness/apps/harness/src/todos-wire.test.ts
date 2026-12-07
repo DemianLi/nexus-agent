@@ -1,9 +1,8 @@
 /**
- * **模型的待辦清單即時看得到，重新整理之後也還在**——[#575](https://github.com/DemianLi/nexus-agent/issues/575) 的
- * harness 那一半。
+ * **模型的待辦清單即時看得到，重新整理之後也還在**（harness 這一半）。
  *
  * 真的圖、真的 pump、真的 `todo_write`（`@nexus/plugin-todo`），模型是腳本。每一個檢查點都比兩條路：即時的 frame
- * 與歷史路由各折一次，`todos` 要相等。規則照 dsh 的 `todos` 投影：
+ * 與歷史路由各折一次，`todos` 要相等。規則：
  *
  * 1. 寫一次換一次，一輪結束時保留。
  * 2. **停在核准點、人批准之後不清**：那是同一輪接著跑（`turn/start {kind:'resume'}`），不是新的一輪。
@@ -27,7 +26,6 @@ import { historyFrames, historyPage } from './conversation-history.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { createTodoPlugin } from './todo.fixture.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 
 /** 一顆要人核准的工具，用來把一輪停在核准點。 */
@@ -96,7 +94,7 @@ describe('待辦清單在即時與重新整理之後都一樣', () => {
       checkpointer: new MemorySaver(),
       plugins: [createTodoPlugin({ allowParallelInProgress: false }), GATED],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'todos');
+    const pump = new ThreadPump(built.agent, 'todos');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

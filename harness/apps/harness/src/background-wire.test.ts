@@ -1,5 +1,5 @@
 /**
- * 背景子代理在線上的形狀（[#832](https://github.com/DemianLi/nexus-agent/issues/832)）：真的組裝、真的 pump，
+ * 背景子代理在線上的形狀：真的組裝、真的 pump，
  * 折進 `@nexus/wire` 的折疊器，看畫面拿到什麼。
  *
  * 要釘的四件事：背景那一輪的卡歸給派它的那個子代理；卡在 root 閒著的時候也會收；root 收尾不連帶收掉背景的卡；
@@ -8,14 +8,11 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { tool } from '@langchain/core/tools';
 import type { PluginEntry } from '@nexus/core';
 import { emptyConversation, reduceAll } from '@nexus/wire';
 import type { ConversationState, Event, ToolEntry } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
@@ -24,29 +21,15 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { until, isRootDone } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-bg-wire-'));
+  dir = temps.tempDir('nexus-bg-wire-');
 });
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
 const delegate = (runInBackground: boolean): ScriptedTurn => ({
   content: '委派。',
@@ -101,7 +84,7 @@ async function run(
     backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
     backgroundSubagents: {},
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'bg-wire');
+  const pump = new ThreadPump(built.agent, 'bg-wire');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();

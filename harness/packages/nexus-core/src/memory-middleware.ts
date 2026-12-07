@@ -1,5 +1,5 @@
 /**
- * 記憶那一段（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）：讀到的內容記在宿主這一側的 {@link MemoryContents}，
+ * 記憶那一段：讀到的內容記在宿主這一側的 {@link MemoryContents}，
  * 每條 thread 一份；文字由這裡渲染（`base-prompt-text.ts`），自己一塊，是系統提示的最後一塊：讀檔那半在 tail，渲染那半排在 `historyFromLog` 前面。
  *
  * 讀檔仍委派基座的 `createMemoryMiddleware` 的 `beforeAgent`：同一條 thread 第一次 invoke 讀一次，結果寫進 state 的
@@ -29,7 +29,6 @@ export interface MemoryContents {
    * 記下這條 thread 讀到的。
    *
    * @param thread - `configurable.thread_id`。
-   * @param contents - 讀到的。
    */
   record(thread: string | undefined, contents: Contents): void;
   /**
@@ -81,19 +80,16 @@ export interface MemoryMiddlewareParts {
 }
 
 /**
- * 建記憶 middleware 的兩半（[#2361](https://github.com/DemianLi/nexus-agent/issues/2361)）。
+ * 建記憶 middleware 的兩半。
  *
  * 兩半分開，渲染那半才能排在 `historyFromLog` 前面：請求快照在推導之前寫，那一刻系統提示要已經完整，而記憶是系統提示的最後一塊。
  * 讀檔那半留在洋蔥最內層（tail），`beforeAgent` 的順序由它決定。兩半共用同一份 {@link MemoryContents}：
  * `beforeAgent` 在第一次模型呼叫之前就填好，所以渲染排在哪裡都讀得到同一份。
  *
- * @param options - 後端與來源路徑。
- * @param options.backend - 讀記憶檔的後端。
  * @param options.sources - 來源路徑，照登記的先後。
  * @param contents - 讀到的內容記在這裡；省略就自己建一份。
  * @param contextWindowOf - 這次請求走的模型的窗口；不給就只看絕對上限。整段超過預算表 `memory` 那一列的上限時，放不下的那一份
  *   整份不放、留一行指標（{@link renderMemorySectionWithin}，[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。
- * @returns 兩半。
  */
 export function createMemoryMiddleware(
   options: { readonly backend: AnyBackendProtocol; readonly sources: readonly string[] },

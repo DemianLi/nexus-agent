@@ -1,21 +1,20 @@
 /**
- * serve 每條 thread 組裝時重讀清單（#1405）：量的是產品路徑（`runServe` 加真的 wire client），在兩條對話之間改設定。
+ * serve 每條 thread 組裝時重讀清單：量的是產品路徑（`runServe` 加真的 wire client），在兩條對話之間改設定。
  *
- * **#1412 之後「改設定」走真的寫入口**（`plugin-change.ts`）：home 的 `cordis.patch.yml` 不再是一層，這一層是只增不改的
- * 變更紀錄。要寫「寫入口不會放行」的壞狀態（驗證之後才壞掉的設定、被人手動改壞的紀錄）走 `appendRaw`／`writeJournalText`。
- * 寫入口的試掛（#2073）在這裡換成不掛：正式環境的寫入口是另一個行程，同一個行程裡試掛的 `apply` 會寫進同一個見證檔；
+ * **「改設定」走真的寫入口**（`plugin-change.ts`）：home 的這一層是只增不改的變更紀錄。
+ * 要寫「寫入口不會放行」的壞狀態（驗證之後才壞掉的設定、被人手動改壞的紀錄）走 `appendRaw`／`writeJournalText`。
+ * 寫入口的試掛在這裡換成不掛：正式環境的寫入口是另一個行程，同一個行程裡試掛的 `apply` 會寫進同一個見證檔；
  * 試掛本身量在 `plugin-change-trial.test.ts`。
  *
  * 量具是一顆插進清單的假插件：每次 `apply` 把拿到的設定寫進一個見證檔，模組被求值一次就在另一個見證檔記一筆。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { projectKey } from './jsonl-session-store.js';
 import { changePlugin } from './plugin-change.js';
@@ -32,16 +31,17 @@ import {
   FIXTURE_PATCH_DIR_PREFIX,
   PROCESS_MODEL_UNDER_TEST,
   startServeUnderTest,
+  sayOrError as say,
 } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: ServeUnderTest | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 interface Home {
@@ -67,8 +67,7 @@ interface Home {
  * 一個私有的 harness home，裡面放那顆假插件。`failUnlessOk` 為真時，設定裡沒有 `ok: true` 就在 `apply` 裡拋。
  */
 function home(failUnlessOk = false): Home {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-thread-reread-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-thread-reread-');
   chmodSync(dir, 0o700);
   const appliedPath = join(dir, 'applied.txt');
   const evaluatedPath = join(dir, 'evaluated.txt');
@@ -134,22 +133,6 @@ async function start(env: NodeJS.ProcessEnv, lines: string[]): Promise<ServeUnde
   })) as ServeUnderTest;
   running = server;
   return server;
-}
-
-/** 在這條 thread 上說一句，跑完一輪；建不起來就回錯誤訊息。 */
-async function say(server: ServeUnderTest, thread: string): Promise<string | undefined> {
-  const client = await serveClient(server);
-  // 建不起來的 thread，開下行那一步就被拒，原因在 serve 的日誌。
-  const events = await client.openEvents(thread).catch((error: unknown) => error as Error);
-  if (events instanceof Error) return events.message;
-  try {
-    const started = await client.runStart(thread, '說點什麼');
-    if (started.type === 'error') return started.message;
-    await foldTurn(events);
-    return undefined;
-  } finally {
-    await events.return?.(undefined);
-  }
 }
 
 async function header(dir: string, thread: string): Promise<{ configHash?: string }> {

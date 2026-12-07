@@ -1,5 +1,5 @@
 /**
- * **軌跡投影走真的產品路徑**——[#1027](https://github.com/DemianLi/nexus-agent/issues/1027) 的驗收。
+ * **軌跡投影走真的產品路徑**。
  *
  * 真的 `runServe`、真的 handler、真的 client，出貨清單上掛的 `trajectory`（不是測試插進去的）。量四件事：
  *

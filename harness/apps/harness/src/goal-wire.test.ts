@@ -1,6 +1,5 @@
 /**
- * **目標目前的樣子，即時看得到，重新整理之後也一樣**——[#897](https://github.com/DemianLi/nexus-agent/issues/897)
- * 的 harness 那一半。
+ * **目標目前的樣子，即時看得到，重新整理之後也一樣**：這裡驗 harness 那一半。
  *
  * 真的圖、真的 goal 域、真的 pump，模型是腳本。只送持久的那一半（activation 不在，理由見
  * `@nexus/wire` 的 `goal.ts`）：
@@ -25,7 +24,6 @@ import { historyPage } from './conversation-history.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { GOALS_SERVICE } from '@nexus/goal';
@@ -82,7 +80,7 @@ async function build(
     warn: (message) => void warnings.push(message),
   };
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'goal-wire',
     options.withDriver === false ? undefined : port,
     options.rootSeed,

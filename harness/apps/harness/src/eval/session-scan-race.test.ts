@@ -1,5 +1,5 @@
 /**
- * 離線掃描（`readSessionLogs`）跟寫方同時動的兩種情形（#1857 審查）：掃描改走後端的讀取接縫（`readSessionEntry`）之後，
+ * 離線掃描（`readSessionLogs`）跟寫方同時動的兩種情形。掃描走後端的讀取接縫（`readSessionEntry`），
  * 這兩條是刻意的行為，各一格釘住。
  *
  * - header 在讀目錄與讀檔之間不見了：跳過那一份，不讓整次掃描失敗（同 `list`）。單檔佈局挑定的世代檔在讀本文之前不見了也一樣。
@@ -10,8 +10,7 @@
  */
 
 import type { BigIntStats } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +20,8 @@ import {
   sessionDirectoryName,
 } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
+
+import { useTempDirs } from '../temp-dirs.testkit.js';
 
 interface Injection {
   /** `readFile` 讀這個路徑之前執行。 */
@@ -66,16 +67,16 @@ const { createJsonlSessionStore, legacyTwoFilePathsIn, sessionPathsIn } =
 const { LEGACY_TWO_FILE_FORMAT_VERSION } = await import('../session-files.fixture.js');
 const { readSessionLogs } = await import('./session-scan.js');
 
+const { tempDir } = useTempDirs();
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-scan-race-'));
+  root = tempDir('nexus-scan-race-');
   inject = {};
 });
 
 afterEach(async () => {
   inject = {};
-  await rm(root, { recursive: true, force: true });
 });
 
 function event(seq: number): SessionEvent {

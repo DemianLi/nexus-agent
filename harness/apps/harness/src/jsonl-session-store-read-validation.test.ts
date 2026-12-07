@@ -1,23 +1,19 @@
 /**
- * 讀盤時的驗證（[#1549](https://github.com/DemianLi/nexus-agent/issues/1549)），每一段對到卡上一項：
+ * 讀盤時的驗證：
  *
  * - 信封：逐行驗，與 core 的 seed 共用 `assertSessionEventEnvelope`；壞行照 recoverable：
  *   後面有收尾就整份拒，在尾巴就當撕裂的尾巴丟掉。離線掃描照 header 的版本分流：這一版的照驗，比這一版新的不驗。
  * - header：各格的形狀與鍵白名單，與 `create` 共用 `assertStoredHeaderFields`；排在版本判定之後；`acceptNewer`
  *   讀比這一版新的整支不跑。
- * - N0785：讀回來的每一筆跑 core 的單筆資料規則。
- * - N0603：同一個子代理的 `subagent/catalog` 只能登記一次、`childId` 要是字串。
- * - [#1597](https://github.com/DemianLi/nexus-agent/issues/1597)：事件之間的關係錯掉就拒開（core 的 `createSessionRelationshipChecker`），
+ * - 讀回來的每一筆跑 core 的單筆資料規則。
+ * - 同一個子代理的 `subagent/catalog` 只能登記一次、`childId` 要是字串。
+ * - 事件之間的關係錯掉就拒開（core 的 `createSessionRelationshipChecker`），
  *   標題的來源由 harness 驗；為舊形狀留的分支照常讀回。
  *
  * 出貨夾具照常讀回由 `session-format-fixtures.test.ts` 管（新規則跑在同一條讀取路徑上）。
  */
 
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   TOOL_NOT_STARTED,
@@ -25,24 +21,18 @@ import {
   SessionCorruptionError,
   SessionFormatUnsupportedError,
   SessionLog,
-  generationLogFilename,
-  sessionDirectoryName,
 } from '@nexus/core';
 
 import { readSessionLogs } from './eval/session-scan.js';
 import {
-  legacyTwoFilePathsIn,
   openJsonlSessionStore,
   parseHeader,
   parseJsonlSessionBody,
 } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeGenerationFile } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const roots: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+const temps = useTempDirs();
 
 /** 一行一筆的日誌本文：物件補上 `seq`（它的位置）與 `time: 1` 再序列化；字串原樣寫成一行（`JSON.stringify` 寫不出的東西，例如 `-0`）。 */
 function body(events: readonly (Record<string, unknown> | string)[]): string {
@@ -55,26 +45,19 @@ function body(events: readonly (Record<string, unknown> | string)[]): string {
 }
 
 async function freshDirectory(): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), 'nexus-1549-'));
-  roots.push(directory);
-  return directory;
+  return temps.tempDir('nexus-1549-');
 }
 
 /**
- * 手寫一份舊兩檔的會話（版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}）：header 與一行一筆的日誌（{@link body}）。
- * `header` 蓋掉預設的任何一格（版本除外：版本 52 起舊路徑上的 header 是墓碑，比這一版新的用 {@link writtenGeneration}）。
+ * 手寫一份舊版本（{@link LEGACY_TWO_FILE_FORMAT_VERSION}）的世代檔會話：第一行 header 行，之後是一行一筆的日誌（{@link body}）。
+ * `header` 蓋掉預設的任何一格（版本除外：比這一版新的用 {@link writtenGeneration}）。
  */
 async function written(
   events: readonly (Record<string, unknown> | string)[],
   header: Record<string, unknown> = {},
 ): Promise<string> {
   const directory = await freshDirectory();
-  const paths = legacyTwoFilePathsIn(directory, 'a');
-  await writeFile(
-    paths.header,
-    JSON.stringify({ version: LEGACY_TWO_FILE_FORMAT_VERSION, id: 'a', createdAt: 1, ...header }),
-  );
-  await writeFile(paths.log, body(events));
+  await writeGenerationFile(directory, 'a', LEGACY_TWO_FILE_FORMAT_VERSION, body(events), header);
   return directory;
 }
 
@@ -85,12 +68,7 @@ async function writtenGeneration(
   header: Record<string, unknown> = {},
 ): Promise<string> {
   const directory = await freshDirectory();
-  const sessionDirectory = join(directory, sessionDirectoryName('a'));
-  await mkdir(sessionDirectory);
-  await writeFile(
-    join(sessionDirectory, generationLogFilename(version)),
-    `${JSON.stringify({ type: 'session', version, id: 'a', createdAt: 1, ...header })}\n${body(events)}`,
-  );
+  await writeGenerationFile(directory, 'a', version, body(events), header);
   return directory;
 }
 
@@ -134,7 +112,7 @@ describe('N0556 讀盤逐行的信封', () => {
       const directory = await written([usage, bad, turnEnd]);
       for (const error of await failures(directory)) {
         expect(error).toBeInstanceOf(SessionCorruptionError);
-        expect((error as Error).message).toContain('第 2 行');
+        expect((error as Error).message).toContain('第 3 行');
         expect((error as Error).message).toContain(cell);
       }
     },
@@ -154,7 +132,7 @@ describe('N0556 讀盤逐行的信封', () => {
     ]);
     for (const error of await failures(directory)) {
       expect(error).toBeInstanceOf(SessionCorruptionError);
-      expect((error as Error).message).toContain('第 1 行的 time');
+      expect((error as Error).message).toContain('第 2 行的 time');
     }
   });
 
@@ -174,7 +152,7 @@ describe('N0556 讀盤逐行的信封', () => {
       const { logs, unreadable } = await readSessionLogs([directory]);
       expect(logs).toHaveLength(0);
       expect(unreadable).toHaveLength(1);
-      expect(unreadable[0]?.reason).toContain('第 2 行的 time');
+      expect(unreadable[0]?.reason).toContain('第 3 行的 time');
     });
 
     it('E2b newer 的檔：帶這一版不合格的信封也照讀', async () => {
@@ -197,7 +175,7 @@ describe('N0556 讀盤逐行的信封', () => {
   });
 });
 
-/** 嵌入身分開的 thread 的 header 兩格（#2370）。 */
+/** 嵌入身分開的 thread 的 header 兩格。 */
 const ORIGIN = { embedder: 'crm', loginSessionSha256: 'a'.repeat(64) };
 const OWNED = { profile: 'embed', owner: { userId: 'u' }, embedOrigin: ORIGIN };
 
@@ -207,15 +185,26 @@ describe('header', () => {
     expect(await lengths(directory)).toEqual([1, 1]);
   });
 
+  it('帳號開的：只有 owner、沒有 embedOrigin 與 profile，讀得出（#3755）', async () => {
+    const directory = await written([usage], { owner: { userId: 'acct-1' } });
+    expect(await lengths(directory)).toEqual([1, 1]);
+  });
+
   it.each([
     ['createdAt 是 -1', { createdAt: -1 }, 'createdAt'],
     ['cwd 是相對路徑', { cwd: 'relative/dir' }, 'cwd'],
     ['多一個沒人寫過的鍵 foo', { foo: 1 }, 'foo'],
     ['profile 不是 embed（#2367 只寫 embed）', { profile: 'full' }, 'profile'],
     [
-      'owner 沒有 embedOrigin（#2370）',
+      'profile: embed 的 owner 沒有 embedOrigin（#2370）',
       { profile: 'embed', owner: { userId: 'u' } },
-      'embedOrigin',
+      'owner',
+    ],
+    ['embedOrigin 沒有 owner', { profile: 'embed', embedOrigin: ORIGIN }, 'owner'],
+    [
+      '帳號的 owner 帶了 profile: embed 以外的 profile',
+      { profile: 'full', owner: { userId: 'u' } },
+      'profile',
     ],
     ['owner 沒有 profile: embed', { owner: { userId: 'u' }, embedOrigin: ORIGIN }, 'profile'],
     ['owner 的 userId 是空字串', { ...OWNED, owner: { userId: '' } }, 'owner'],

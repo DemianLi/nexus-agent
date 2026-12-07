@@ -1,5 +1,5 @@
 /**
- * 檔案工具的組態（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605) N0355）：哪幾顆基座工具模型看得到、讀檔的上限。
+ * 檔案工具的組態：哪幾顆基座工具模型看得到、讀檔的上限。
  * 欄位與意義照 dsh `tool-fs` 的 Config（`packages/fs/tool-fs/src/index.ts:20-98`，`687f282e`）；設定列住在
  * `harness/apps/harness/src/settings/tool-fs.ts`，組裝點把驗過的值交給 `foldRegistry`（{@link FoldOptions.fileTools}），這裡是 core 側的形狀與換算。
  *
@@ -17,9 +17,6 @@
  *
  * **全部開著時不傳 `tools`**（{@link filesystemToolWhitelist} 回 `undefined`）：自有組裝與 `createDeepAgent` 逐位元組相同的比對
  * （`assembly-parity.test.ts`）不受影響，也不會因為基座將來新增一顆工具而被我們的名單悄悄擋掉。
- *
- * 關掉的工具，「先讀後改」那句系統提示也跟著不出現：`observationGuidance` 看的是這一輪送給模型的工具清單
- * （`observation.ts`），工具不在清單裡，那一句就不寫。
  *
  * @module
  */

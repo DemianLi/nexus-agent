@@ -4,7 +4,7 @@
  * 對應 [#172](https://github.com/DemianLi/nexus-agent/issues/172) 的驗收句。最要緊的是
  * 「圍堵翻面」那一組——它擋的是把
  * {@link ./session-telemetry-coordinator.ts | 遙測協調器} 照抄一份、於是耐久失敗變成
- * 一行沒有人聽得見的 warn（[#170](https://github.com/DemianLi/nexus-agent/issues/170) 的形狀）。
+ * 一行沒有人聽得見的 warn。
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -30,6 +30,10 @@ const NO_READS: Pick<SessionStore, 'list' | 'open'> = {
   list: () => Promise.reject(new Error('協調器不該列會話')),
   open: () => Promise.reject(new Error('協調器不該唯讀打開')),
 };
+
+function storeOf(create: SessionStore['create']): SessionStore {
+  return { ...NO_READS, create, resume: () => Promise.reject(new Error('這一條不續接')) };
+}
 
 /** 記下每一次呼叫的假把手，`fail` 打開之後每一次 `append` 都拒絕。 */
 function fakeStored(): StoredSession & {
@@ -211,14 +215,10 @@ describe('分叉的 root（#1580）', () => {
   }
 
   function storeInto(headers: StoredSessionHeader[], handle = fakeStored()): SessionStore {
-    return {
-      ...NO_READS,
-      create: (header) => {
-        headers.push(header);
-        return handle;
-      },
-      resume: () => Promise.reject(new Error('這一條不續接')),
-    };
+    return storeOf((header) => {
+      headers.push(header);
+      return handle;
+    });
   }
 
   it('給了 rootLineage：root 的 header 帶來源與 isSeeded，seed 從 0 整份寫出去', async () => {
@@ -256,7 +256,7 @@ describe('分叉的 root（#1580）', () => {
 });
 
 // 這兩條量的是「磁碟上沒寫」，不量訂閱與排空者有沒有退掉：退掉之後協調器已經 disposed、`byLog` 也清了，
-// 留著的 listener 對磁碟沒有可觀察的差別（#1580 刀 2a 審查的不擋項）。
+// 留著的 listener 對磁碟沒有可觀察的差別。
 describe('丟掉（#1580：還沒發佈的分叉子 thread 組裝失敗）', () => {
   it('只關把手、不排空：窗口到期不寫，之後進來的事件也沒寫出去，再 dispose 是 no-op', async () => {
     vi.useFakeTimers();
@@ -293,11 +293,7 @@ describe('丟掉（#1580：還沒發佈的分叉子 thread 組裝失敗）', () 
         stored.closes += 1;
         return closing;
       };
-      const store: SessionStore = {
-        ...NO_READS,
-        create: () => stored,
-        resume: () => Promise.reject(new Error('這一條不續接')),
-      };
+      const store: SessionStore = storeOf(() => stored);
       const persistence = attachSessionPersistence(sessions, store, { windowMs: 5 });
       turn(sessions.root);
       const abandoning = persistence.abandon();
@@ -322,18 +318,12 @@ describe('接在註冊表上', () => {
     const sessions = new SessionRegistry('root-1');
     const headers: StoredSessionHeader[] = [];
     const handles: ReturnType<typeof fakeStored>[] = [];
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        headers.push(header);
-        const stored = fakeStored();
-        handles.push(stored);
-        return stored;
-      },
-      resume() {
-        return Promise.reject(new Error('這一條不續接'));
-      },
-    };
+    const store: SessionStore = storeOf((header) => {
+      headers.push(header);
+      const stored = fakeStored();
+      handles.push(stored);
+      return stored;
+    });
     const persistence = attachSessionPersistence(sessions, store, { cwd: '/w' });
     // **後來才出生的那一份也自動有**——subagent 的日誌是懶建的。
     const child = sessions.open({ kind: 'subagent', runId: 'r9' });
@@ -344,7 +334,7 @@ describe('接在註冊表上', () => {
     expect(headers.map((header) => header.id)).toEqual(['root-1', 'root-1/r9']);
     expect(headers[0]?.parentSession).toBeUndefined();
     expect(headers[1]?.parentSession).toBe('root-1');
-    // 新建的子代理一律寫 `origin`（#1579）；root 不寫，也都不寫 `isSeeded`（沒給 `rootLineage`，見「分叉的 root」那一組）。
+    // 新建的子代理一律寫 `origin`；root 不寫，也都不寫 `isSeeded`（沒給 `rootLineage`，見「分叉的 root」那一組）。
     expect(headers.map((header) => header.origin)).toEqual([undefined, 'subagent']);
     expect(headers.some((header) => 'isSeeded' in header)).toBe(false);
     expect(headers.every((header) => header.version === SESSION_LOG_FORMAT_VERSION)).toBe(true);
@@ -357,7 +347,7 @@ describe('接在註冊表上', () => {
   });
 
   /**
-   * **格式 45 守衛（#1301）：`compaction/summary` 的 `beforeCall` 從這一版開始。** 舊版讀到有這個欄位的日誌，會拿
+   * **格式 45 守衛：`compaction/summary` 的 `beforeCall` 從這一版開始。** 舊版讀到有這個欄位的日誌，會拿
    * `messagesBefore + 1` 去對一筆其實是 `messagesBefore` 的事件，整串推不出來——所以寫出 `beforeCall` 的版本必須
    * 讓舊版的 `SessionFormatUnsupportedError` 擋下。有人把版本號改回去，這條當場紅。
    */
@@ -366,7 +356,7 @@ describe('接在註冊表上', () => {
   });
 
   /**
-   * 工作區根（[#504](https://github.com/DemianLi/nexus-agent/issues/504)）。**缺席與空字串
+   * 工作區根。**缺席與空字串
    * 不是同一件事**：續接的守衛對「沒記」放行、對記下來的值逐字比，所以沒給的時候那一格
    * 必須整個不在，不能是 `undefined` 以外的任何東西。
    */
@@ -374,16 +364,10 @@ describe('接在註冊表上', () => {
     function headersFor(options: { readonly workspaceRoot?: string }) {
       const sessions = new SessionRegistry('root-w');
       const headers: StoredSessionHeader[] = [];
-      const store: SessionStore = {
-        ...NO_READS,
-        create(header) {
-          headers.push(header);
-          return fakeStored();
-        },
-        resume() {
-          return Promise.reject(new Error('這一條不續接'));
-        },
-      };
+      const store: SessionStore = storeOf((header) => {
+        headers.push(header);
+        return fakeStored();
+      });
       const persistence = attachSessionPersistence(sessions, store, { cwd: '/w', ...options });
       sessions.open({ kind: 'subagent', runId: 'r1' });
       return { headers, persistence };
@@ -401,7 +385,7 @@ describe('接在註冊表上', () => {
   });
 
   /**
-   * 建置版本、插件清單、設定雜湊與模型型錄 id（[#1025](https://github.com/DemianLi/nexus-agent/issues/1025)）。
+   * 建置版本、插件清單、設定雜湊與模型型錄 id。
    * 前三格是這個行程的性質，每一份新建的 header 都帶；模型只進 root——subagent 可能被選模型政策換掉。
    */
   it('建置那三格每一份都帶，模型型錄 id 只進 root；沒給就一格都沒有', async () => {
@@ -416,16 +400,10 @@ describe('接在註冊表上', () => {
     function headersFor(options: Parameters<typeof attachSessionPersistence>[2]) {
       const sessions = new SessionRegistry('root-b');
       const headers: StoredSessionHeader[] = [];
-      const store: SessionStore = {
-        ...NO_READS,
-        create(header) {
-          headers.push(header);
-          return fakeStored();
-        },
-        resume() {
-          return Promise.reject(new Error('這一條不續接'));
-        },
-      };
+      const store: SessionStore = storeOf((header) => {
+        headers.push(header);
+        return fakeStored();
+      });
       const persistence = attachSessionPersistence(sessions, store, options);
       sessions.open({ kind: 'subagent', runId: 'r1' });
       return { headers, persistence };
@@ -475,15 +453,7 @@ describe('批次窗口一路轉發', () => {
   } {
     const sessions = new SessionRegistry('root-window');
     const stored = fakeStored();
-    const store: SessionStore = {
-      ...NO_READS,
-      create() {
-        return stored;
-      },
-      resume() {
-        return Promise.reject(new Error('這一條不續接'));
-      },
-    };
+    const store: SessionStore = storeOf(() => stored);
     const persistence = attachSessionPersistence(sessions, store, options);
     sessions.root.append('turn/start', { kind: 'message', text: '一' });
     return { stored, persistence };
@@ -518,16 +488,10 @@ describe('續接：只寫還沒存的後綴', () => {
     const sessions = new SessionRegistry('root-r', { rootSeed: earlier.events });
     const resumed = fakeStored();
     const created: string[] = [];
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        created.push(header.id);
-        return fakeStored();
-      },
-      resume() {
-        return Promise.reject(new Error('協調器不該自己去續接'));
-      },
-    };
+    const store: SessionStore = storeOf((header) => {
+      created.push(header.id);
+      return fakeStored();
+    });
     const persistence = attachSessionPersistence(sessions, store, {
       resumedRoot: { stored: resumed, storedCount: SessionLogOffset(earlier.length) },
     });
@@ -547,7 +511,7 @@ describe('續接：只寫還沒存的後綴', () => {
   });
 
   /**
-   * **續接不回填工作區根**（[#504](https://github.com/DemianLi/nexus-agent/issues/504)）。
+   * **續接不回填工作區根**。
    * 機制不是一道判斷，是 root 那條路整個不用這裡建的 header——所以一份 13 以前寫的日誌
    * 接回來之後，`version` 會被後端升到這一版（那是 `jsonl-session-store.ts` 覆寫的），
    * 但**不會**長出這一格。subagent 那些是這個行程新生的，照常帶這一次的根。
@@ -560,16 +524,10 @@ describe('續接：只寫還沒存的後綴', () => {
     earlier.append('turn/start', { kind: 'message', text: '一' });
     const sessions = new SessionRegistry('root-r', { rootSeed: earlier.events });
     const headers: StoredSessionHeader[] = [];
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        headers.push(header);
-        return fakeStored();
-      },
-      resume() {
-        return Promise.reject(new Error('協調器不該自己去續接'));
-      },
-    };
+    const store: SessionStore = storeOf((header) => {
+      headers.push(header);
+      return fakeStored();
+    });
     const persistence = attachSessionPersistence(sessions, store, {
       resumedRoot: { stored: fakeStored(), storedCount: SessionLogOffset(earlier.length) },
       workspaceRoot: '/今天的根',
@@ -590,7 +548,7 @@ describe('續接：只寫還沒存的後綴', () => {
   });
 
   /**
-   * **續接的 root 記下這一次實際載入的清單**（[#1138](https://github.com/DemianLi/nexus-agent/issues/1138)）。
+   * **續接的 root 記下這一次實際載入的清單**。
    * header 沿用最初那一份，所以換了插件版本續接的 thread 要靠這一顆才讀得出現在跑哪一版。
    */
   describe('session/resumed', () => {
@@ -612,11 +570,7 @@ describe('續接：只寫還沒存的後綴', () => {
       const stored = fakeStored();
       const persistence = attachSessionPersistence(
         sessions,
-        {
-          ...NO_READS,
-          create: () => fakeStored(),
-          resume: () => Promise.reject(new Error('不續接')),
-        },
+        storeOf(() => fakeStored()),
         {
           resumedRoot: { stored, storedCount: SessionLogOffset(seed.length) },
           ...(buildMetadata !== undefined && { buildMetadata }),
@@ -690,7 +644,7 @@ describe('續接：只寫還沒存的後綴', () => {
       const created = fakeStored();
       const persistence = attachSessionPersistence(
         sessions,
-        { ...NO_READS, create: () => created, resume: () => Promise.reject(new Error('不續接')) },
+        storeOf(() => created),
         { buildMetadata: metadata },
       );
       sessions.root.append('turn/start', { kind: 'message', text: '一' });
@@ -742,15 +696,11 @@ describe('註冊表上的排空者（#599）', () => {
   function assemble() {
     const sessions = new SessionRegistry('root-1');
     const handles = new Map<string, ReturnType<typeof fakeStored>>();
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        const stored = fakeStored();
-        handles.set(header.id, stored);
-        return stored;
-      },
-      resume: () => Promise.reject(new Error('這一條不續接')),
-    };
+    const store: SessionStore = storeOf((header) => {
+      const stored = fakeStored();
+      handles.set(header.id, stored);
+      return stored;
+    });
     // 窗口開到上限：這裡看得到的寫入只可能來自排空者。
     const persistence = attachSessionPersistence(sessions, store, {
       windowMs: MAX_PERSISTENCE_WINDOW_MS,
@@ -819,16 +769,10 @@ describe('子代理冷復活：執行期接回來的日誌往原檔續寫（#127
     const sessions = new SessionRegistry('root-r');
     const resumed = fakeStored();
     const created: string[] = [];
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        created.push(header.id);
-        return fakeStored();
-      },
-      resume() {
-        return Promise.reject(new Error('協調器不該自己去續接'));
-      },
-    };
+    const store: SessionStore = storeOf((header) => {
+      created.push(header.id);
+      return fakeStored();
+    });
     const persistence = attachSessionPersistence(sessions, store);
     const log = sessions.open(
       { kind: 'subagent', runId: 'bg-1' },
@@ -851,16 +795,10 @@ describe('子代理冷復活：執行期接回來的日誌往原檔續寫（#127
     earlier.append('turn/start', { kind: 'message', text: '重啟前' });
     const sessions = new SessionRegistry('root-r');
     const created: string[] = [];
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        created.push(header.id);
-        return fakeStored();
-      },
-      resume() {
-        return Promise.reject(new Error('協調器不該自己去續接'));
-      },
-    };
+    const store: SessionStore = storeOf((header) => {
+      created.push(header.id);
+      return fakeStored();
+    });
     const persistence = attachSessionPersistence(sessions, store);
     sessions.open(
       { kind: 'subagent', runId: 'bg-1' },
@@ -873,10 +811,9 @@ describe('子代理冷復活：執行期接回來的日誌往原檔續寫（#127
 });
 
 /**
- * 一條 thread 底下有好幾份會話日誌（root 加子代理）：**其中一份寫不下去，其餘照 flush、照收尾**，最後一次把錯報出來
- * （[#1511](https://github.com/DemianLi/nexus-agent/issues/1511)）。
+ * 一條 thread 底下有好幾份會話日誌（root 加子代理）：**其中一份寫不下去，其餘照 flush、照收尾**，最後一次把錯報出來。
  *
- * 以前全域 flush／dispose 逐一 await、遇到第一個錯就停：子代理那份收尾失敗，排在它後面的 root 就漏收——
+ * 逐一 await、遇到第一個錯就停的話，子代理那份收尾失敗，排在它後面的 root 就漏收——
  * 不做最後一次 flush、不關檔、不放寫租約。
  */
 describe('一份失敗、其餘照收（#1511）', () => {
@@ -910,15 +847,11 @@ describe('一份失敗、其餘照收（#1511）', () => {
   function assemble(children: readonly string[]) {
     const sessions = new SessionRegistry('root-1');
     const handles = new Map<string, ReturnType<typeof richStored>>();
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        const stored = richStored();
-        handles.set(header.id, stored);
-        return stored;
-      },
-      resume: () => Promise.reject(new Error('這一條不續接')),
-    };
+    const store: SessionStore = storeOf((header) => {
+      const stored = richStored();
+      handles.set(header.id, stored);
+      return stored;
+    });
     const persistence = attachSessionPersistence(sessions, store, {
       windowMs: MAX_PERSISTENCE_WINDOW_MS,
       warn: () => {},
@@ -1055,16 +988,10 @@ describe('一份失敗、其餘照收（#1511）', () => {
 
 describe('rootHeader()（#1599：搜尋拿它跟盤上那份比）', () => {
   function recordingStore(headers: StoredSessionHeader[]): SessionStore {
-    return {
-      ...NO_READS,
-      create(header) {
-        headers.push(header);
-        return fakeStored();
-      },
-      resume() {
-        return Promise.reject(new Error('協調器不該自己去續接'));
-      },
-    };
+    return storeOf((header) => {
+      headers.push(header);
+      return fakeStored();
+    });
   }
 
   it('新建的 root：就是交給 store.create 的那一份；之後生的 subagent 不蓋掉它', async () => {
@@ -1113,17 +1040,11 @@ describe('rootHeader()（#1599：搜尋拿它跟盤上那份比）', () => {
 
 describe('flushPending()（#2689：搜尋前請活著的對話排空）', () => {
   function recordingStore(handles: Map<string, ReturnType<typeof fakeStored>>): SessionStore {
-    return {
-      ...NO_READS,
-      create(header) {
-        const stored = fakeStored();
-        handles.set(header.id, stored);
-        return stored;
-      },
-      resume() {
-        return Promise.reject(new Error('這一條不續接'));
-      },
-    };
+    return storeOf((header) => {
+      const stored = fakeStored();
+      handles.set(header.id, stored);
+      return stored;
+    });
   }
 
   it('有待寫事件的寫出去；沒有的連後端的 flush 都不叫（後端會替沒寫過的會話建空檔）', async () => {
@@ -1144,6 +1065,29 @@ describe('flushPending()（#2689：搜尋前請活著的對話排空）', () => 
     // 寫完之後再叫一次：都沒有待寫的，後端一次都不再碰。
     await persistence.flushPending();
     expect(handles.get('root-p')?.flushes).toBe(1);
+    await persistence.dispose();
+  });
+
+  it('後端收下了但還沒 flush 的也排；flush 失敗的下一次再排（#2571）', async () => {
+    const handles = new Map<string, ReturnType<typeof fakeStored>>();
+    const sessions = new SessionRegistry('root-u');
+    const persistence = attachSessionPersistence(sessions, recordingStore(handles), {
+      windowMs: 0,
+    });
+    turn(sessions.root);
+    const root = handles.get('root-u')!;
+    await vi.waitFor(() => expect(root.written.length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(root.flushes).toBe(0);
+
+    const working = root.flush;
+    root.flush = () => Promise.reject(new Error('斷了'));
+    await expect(persistence.flushPending()).rejects.toThrow(/會話 "root-u" flush 失敗/u);
+    root.flush = working;
+    await persistence.flushPending();
+    expect(root.flushes).toBe(1);
+    await persistence.flushPending();
+    expect(root.flushes).toBe(1);
     await persistence.dispose();
   });
 

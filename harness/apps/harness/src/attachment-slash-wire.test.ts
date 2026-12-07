@@ -1,5 +1,5 @@
 /**
- * **帶附件的斜線命令走完產品路徑**（[#732](https://github.com/DemianLi/nexus-agent/issues/732)，`CommandInvocation.attachments`）。
+ * **帶附件的斜線命令走完產品路徑**（`CommandInvocation.attachments`）。
  *
  * 真 handler＋真 client＋真執行器＋真註冊表＋真 `ChatOpenAI`（打本機假端點）。命令是測試自己註冊的兩個：`attach` 宣告收附件
  * （handler 照 rawInput 決定 steer 帶附件、回 error，或什麼都不做），`plain` 沒宣告。
@@ -16,9 +16,6 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 import { MemorySaver } from '@langchain/langgraph';
@@ -32,12 +29,13 @@ import { createNexusAgent } from './agent-factory.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
 import { ambientCredentials } from './credentials.js';
 import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { untilTurnsEnd } from './turn-end.fixture.js';
 import { PNG_7X5 } from './image-fixtures.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { createModelSelectionHost } from './model-selection-host.js';
-import type { PumpAgent } from './thread-pump.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { createWireHandler } from './wire-handler.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 const BASE_URL = 'http://wire.test';
 const THREAD = 'attachment-slash';
@@ -59,7 +57,7 @@ function commandPoint() {
       const mode = rawInput.trim();
       if (mode === 'fail') return { kind: 'error', text: '不成立' };
       if (mode === 'steer') steer('請看附件', attachments);
-      // 參照帶型別以外的鍵（#2323）：`steer` 的形狀檢查不擋多出來的鍵，日誌照記。
+      // 參照帶型別以外的鍵：`steer` 的形狀檢查不擋多出來的鍵，日誌照記。
       if (mode === 'steer-extra') {
         steer(
           '請看附件',
@@ -83,7 +81,7 @@ interface Recorded {
   readonly messages: { role: string; content: unknown }[];
 }
 
-let upstream: Server;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let requests: Recorded[];
 let home: string;
 let store: AttachmentStore;
@@ -91,7 +89,7 @@ let store: AttachmentStore;
 beforeEach(async () => {
   requests = [];
   seen = [];
-  upstream = createServer((req, res) => {
+  upstream = await listenHttp((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
@@ -112,19 +110,18 @@ beforeEach(async () => {
       res.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', () => resolve()));
   home = await mkdtemp(join('/var/tmp', 'nexus-attwire-'));
   store = new AttachmentStore(attachmentsRootOf(home));
 });
 
 afterEach(async () => {
-  await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  await upstream.close();
   await rm(home, { recursive: true, force: true });
 });
 
 /** 型錄：`vision` 宣告收圖、`texty` 宣告純文字、`silent` 沒宣告。 */
 function config(modelId: 'vision' | 'texty' | 'silent') {
-  const { port } = upstream.address() as AddressInfo;
+  const { port } = upstream;
   const entry = (id: string, input?: ('text' | 'image')[]) => ({
     id,
     contextWindow: 100_000,
@@ -159,7 +156,7 @@ function connect(modelId: 'vision' | 'texty' | 'silent') {
       });
       threadAgent = built.agent as unknown as typeof threadAgent;
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         attachSessions: (sessions, port) => {
           registry = sessions;
           const detach = built.attachSession(sessions, port);
@@ -185,16 +182,6 @@ function connect(modelId: 'vision' | 'texty' | 'silent') {
       (await threadAgent!.getState({ configurable: { thread_id: THREAD } })).values,
     events: () => registry?.root.events ?? [],
   };
-}
-
-async function settled(events: () => readonly { type: string }[], turns: number): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const done = events().filter((e) => e.type === 'turn/end' || e.type === 'turn/failed').length;
-    if (done >= turns) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error('等不到這一輪收尾');
 }
 
 const IMAGE: PromptAttachment = {
@@ -234,7 +221,7 @@ describe('slash.run 帶附件', () => {
         IMAGE,
       ]);
       expect(result).toMatchObject({ kind: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
 
       expect(seen).toHaveLength(1);
       expect(seen[0]!.map((ref) => ref.type)).toEqual(['file', 'image']);
@@ -275,7 +262,7 @@ describe('slash.run 帶附件', () => {
         { type: 'file', receiptId: receipt.receiptId },
       ]);
       expect(result).toMatchObject({ kind: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
 
       const [admitted] = seen[0]!;
       const start = events().find((e) => e.type === 'turn/start');

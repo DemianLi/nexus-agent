@@ -1,20 +1,26 @@
 /**
- * 測試找會話檔的輔助（[#1868](https://github.com/DemianLi/nexus-agent/issues/1868)）：「這份會話在哪、它的事件、它的 header」
- * 一律從這裡拿，不在測試裡自己拼檔名。佈局換掉時改這一檔，不改幾十個測試。找、讀、改 header（{@link rewriteSessionHeader}）兩種
- * 佈局都認（舊兩檔、每會話目錄裡的世代檔）；寫方從 #1594 ③ 起只寫世代檔，舊兩檔只剩手寫的遷移來源。
+ * 測試找會話檔的輔助：「這份會話在哪、它的事件、它的 header」
+ * 一律從這裡拿，不在測試裡自己拼檔名。佈局換掉時改這一檔，不改幾十個測試。找、讀、改 header（{@link rewriteSessionHeader}）
+ * 都是每會話目錄裡的世代檔；舊路徑（`<base>.header.json`）只剩墓碑，與手寫來驗拒讀的舊兩檔（{@link writeLegacyTwoFile}）。
  *
  * 檔名經 `@nexus/core` 的 `session-filename.ts`（`sessionPathsIn`、`legacyTwoFilePathsIn` 也是轉呼叫它），讀一份經後端的讀取接縫
- * {@link readSessionEntry} 與 {@link readSessionEntryById}（#1857）。這一檔在 `session-files-single-owner.test.ts` 的掃描範圍內，不寫字面量。
+ * {@link readSessionEntry} 與 {@link readSessionEntryById}。這一檔在 `session-files-single-owner.test.ts` 的掃描範圍內，不寫字面量。
  *
- * **不在這裡的**：刻意手寫舊兩檔來驗舊格式與遷移的測試、量原始位元組的（截尾、補壞行、canary、sha1）、改版號的
- * ——那些要的就是檔本身，直接拿 `sessionPathsIn(...)`、`legacyTwoFilePathsIn(...)` 的路徑。
+ * **手寫舊版本的會話**：要一份「舊格式版本」的會話（讀得了、續接時遷成這一版）用 {@link writeGenerationFile}，版本給
+ * {@link LEGACY_TWO_FILE_FORMAT_VERSION} 以下的數字，手寫的世代檔照樣讀、照樣遷。手寫舊兩檔（只為了驗它被拒）用
+ * {@link writeLegacyTwoFile}。
+ *
+ * **不在這裡的**：量原始位元組的（截尾、補壞行、canary、sha1）、改版號的——那些要的就是檔本身，直接拿 `sessionPathsIn(...)`、
+ * `legacyTwoFilePathsIn(...)` 的路徑。
  */
 
 import { existsSync, readdirSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
+  FIRST_GENERATION_FORMAT_VERSION,
+  generationLogFilename,
   legacyTwoFileSessionFilenames,
   parseGenerationLogFilename,
   parseLegacyTwoFileHeaderFilename,
@@ -30,16 +36,90 @@ import {
 import type { SessionEntry } from './jsonl-session-store.js';
 
 /**
- * 舊兩檔佈局的最後一版：**手寫舊兩檔的 header 用它，不用 `SESSION_LOG_FORMAT_VERSION`**（#1594 ③）。
- * 版本 52 起舊路徑上的 header 是墓碑：寫這一版的版號，讀方會當成墓碑，旁邊沒有會話目錄就報壞檔。釘成字面量，不從
+ * 舊兩檔佈局的最後一版：**手寫舊兩檔、手寫舊版本的世代檔用它，不用 `SESSION_LOG_FORMAT_VERSION`**。
+ * 版本 52 起舊路徑上的 header 是墓碑：手寫舊兩檔寫這一版的版號，讀方會當成墓碑，旁邊沒有會話目錄就報壞檔。釘成字面量，不從
  * `FIRST_GENERATION_FORMAT_VERSION` 推：v0.5.19 以前寫出來的就是這些版號，之後升版它也不跟著變。
  */
 export const LEGACY_TWO_FILE_FORMAT_VERSION = 51;
 
+/**
+ * 手寫一份世代檔：`<directory>/<sessionDirectoryName(id)>/session.v<version>.jsonl`，第一行是 header 行（`type: 'session'`、`version`、
+ * `id`、`createdAt: 1`，`header` 蓋掉任何一格），之後是 `body`（原樣，要自己帶換行）。會話目錄不在就建。
+ *
+ * @returns 世代檔的路徑。
+ */
+export async function writeGenerationFile(
+  directory: string,
+  id: string,
+  version: number,
+  body = '',
+  header: Readonly<Record<string, unknown>> = {},
+): Promise<string> {
+  const sessionDirectory = join(directory, sessionDirectoryName(id));
+  await mkdir(sessionDirectory, { recursive: true });
+  const path = join(sessionDirectory, generationLogFilename(version));
+  await writeFile(
+    path,
+    `${JSON.stringify({ type: 'session', version, id, createdAt: 1, ...header })}\n${body}`,
+  );
+  return path;
+}
+
+/**
+ * 把 `directory` 裡每一份舊兩檔（header 版本在世代佈局之前的）換成手寫的舊版本世代檔：`<會話目錄>/session.v<header 的版號>.jsonl`，
+ * 第一行是原來的 header（原樣的 JSON，沒有 `type`），本文是原來日誌的位元組；舊兩檔本身拿掉。會話目錄已經在的不動。
+ * 用在把舊事件形狀的夾具拿來走讀方的相容分支，而這一版不再讀舊兩檔。
+ */
+export async function convertLegacyTwoFilesToGenerations(directory: string): Promise<void> {
+  for (const entry of readdirSync(directory)) {
+    const base = parseLegacyTwoFileHeaderFilename(entry);
+    if (base === undefined) continue;
+    const legacy = legacyTwoFileSessionFilenames(base);
+    const headerPath = join(directory, legacy.header);
+    const header = JSON.parse(await readFile(headerPath, 'utf8')) as {
+      version: number;
+      id: string;
+    };
+    if (header.version >= FIRST_GENERATION_FORMAT_VERSION) continue;
+    const sessionDirectory = join(directory, sessionDirectoryName(header.id));
+    if (existsSync(sessionDirectory)) continue;
+    const logPath = join(directory, legacy.log);
+    const log = existsSync(logPath) ? await readFile(logPath) : Buffer.alloc(0);
+    await mkdir(sessionDirectory);
+    await writeFile(
+      join(sessionDirectory, generationLogFilename(header.version)),
+      Buffer.concat([Buffer.from(`${JSON.stringify(header)}\n`), log]),
+    );
+    await rm(headerPath);
+    await rm(logPath, { force: true });
+  }
+}
+
+/**
+ * 手寫一份舊兩檔（`<base>.header.json` 加 `<base>.jsonl`，版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}）：只用來驗它被拒。
+ * `header` 蓋掉任何一格（含版本）。
+ *
+ * @returns 兩個檔的路徑。
+ */
+export async function writeLegacyTwoFile(
+  directory: string,
+  id: string,
+  body = '',
+  header: Readonly<Record<string, unknown>> = {},
+): Promise<{ readonly header: string; readonly log: string }> {
+  const paths = legacyTwoFilePathsIn(directory, id);
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    paths.header,
+    JSON.stringify({ version: LEGACY_TWO_FILE_FORMAT_VERSION, id, createdAt: 1, ...header }),
+  );
+  await writeFile(paths.log, body);
+  return { header: paths.header, log: paths.log };
+}
+
 /** 一份會話：它在哪個目錄、它的 header 與日誌路徑（單檔佈局兩格相同）、經接縫讀出的 header。 */
 export interface SessionOnDisk {
   readonly directory: string;
-  /** header 記的 id。 */
   readonly id: string;
   /** 舊兩檔是 `<base>.header.json`；單檔佈局的 header 在世代檔第一行，這一格就是世代檔（同 {@link logPath}）。 */
   readonly headerPath: string;
@@ -58,10 +138,7 @@ function onDisk(directory: string, entry: SessionEntry): SessionOnDisk {
   return {
     directory,
     id: entry.header.id,
-    headerPath:
-      entry.layout === 'two-file'
-        ? legacyTwoFilePathsIn(directory, entry.header.id).header
-        : entry.logPath,
+    headerPath: entry.logPath,
     logPath: entry.logPath,
     header: entry.header as StoredSessionHeader & Readonly<Record<string, unknown>>,
     storedFormatVersion: entry.storedFormatVersion,
@@ -172,7 +249,7 @@ export interface SessionEvents {
   readonly complete: boolean;
 }
 
-/** 經接縫的 `readBody()` 讀日誌本文（穩定快照讀）。舊兩檔的日誌還不在就是空的、完整的；單檔佈局的世代檔不見了照拋。 */
+/** 經接縫的 `readBody()` 讀日誌本文（穩定快照讀）。世代檔不見了照拋。 */
 export async function sessionEvents(session: SessionOnDisk): Promise<SessionEvents> {
   const body = await session.entry.readBody();
   const end = body.lastIndexOf(0x0a) + 1;
@@ -186,7 +263,7 @@ export async function sessionEvents(session: SessionOnDisk): Promise<SessionEven
 
 /**
  * **寫完、關了檔之後**才讀的事件：最後一行只寫了一半就拋錯。關檔之後還留著半行就是撕裂的尾巴，不是還在寫；
- * 靜靜丟掉的話，壞尾巴的紅燈就不見了（#1880 審查）。還在寫、要等尾巴寫完的輪詢讀方，用 {@link sessionEvents} 看 `complete`。
+ * 靜靜丟掉的話，壞尾巴的紅燈就不見了。還在寫、要等尾巴寫完的輪詢讀方，用 {@link sessionEvents} 看 `complete`。
  */
 export async function closedSessionEvents(session: SessionOnDisk): Promise<SessionEvent[]> {
   const { events, complete } = await sessionEvents(session);
@@ -222,16 +299,15 @@ function jsonObject(text: string): Record<string, unknown> | undefined {
 }
 
 /**
- * 改一份會話的 header：`edit` 拿到磁碟上的**原始 JSON**（不經接縫轉譯；單檔佈局是 header 行，含 `type`），回改好的物件，或回
- * 一段字串原樣寫入。找的時候只看檔名、不讀（原文壞了也找得到）：有世代檔就改版本最新那一份的第一行，其餘的行不動；沒有就改
- * 舊兩檔的 `<base>.header.json`。
+ * 改一份會話的 header：`edit` 拿到磁碟上的**原始 JSON**（不經接縫轉譯；是 header 行，含 `type`），回改好的物件，或回
+ * 一段字串原樣寫入。找的時候只看檔名、不讀（原文壞了也找得到）：改版本最新那一份世代檔的第一行，其餘的行不動。
  *
- * - **不准改 `version`**：改版號的測試量的是磁碟上那個數字，留在 `sessionPathsIn(...)`／`legacyTwoFilePathsIn(...)` 的路徑直接寫，
- *   佈局換掉時 tsc 會逐處點名（#1868）。回的字串解得開 JSON 也照樣比。
+ * - **不准改 `version`**：改版號的測試量的是磁碟上那個數字，留在 `sessionPathsIn(...)` 的路徑直接寫，
+ *   佈局換掉時 tsc 會逐處點名。回的字串解得開 JSON 也照樣比。
  * - 回的字串不是 JSON 物件（解不開，或是 `null`、陣列、數字）就是要寫一份壞的 header，原樣寫入。
  *
  * **原文本身就不是 JSON 物件就拋錯**：這支只改好的 header，`edit` 拿到的一定是物件。寫壞之後要還原，用它回傳的函式，不要再呼叫
- * 一次；還原只換回 header（單檔佈局是第一行），之後追加的事件留著。
+ * 一次；還原只換回 header（第一行），之後追加的事件留著。
  *
  * @returns 把原文寫回去的函式：寫壞之後接縫讀不懂它，還原要靠這個。
  * @throws 找不到那一份；原文不是 JSON 物件；`version` 被改了。
@@ -243,10 +319,9 @@ export async function rewriteSessionHeader(
 ): Promise<() => Promise<void>> {
   const directory = onlyOne(root, id, directoriesHolding(root, id));
   if (directory === undefined) throw new Error(`${root} 底下找不到會話 ${id}`);
-  const generationFile = generationFileIn(directory, id);
-  const generation = generationFile !== undefined;
-  const path = generationFile ?? legacyTwoFilePathsIn(directory, id).header;
-  const original = generation ? await firstLineOf(path) : await readFile(path, 'utf8');
+  const path = generationFileIn(directory, id);
+  if (path === undefined) throw new Error(`${root} 底下找不到會話 ${id} 的世代檔`);
+  const original = await firstLineOf(path);
   const before = jsonObject(original);
   if (before === undefined) {
     throw new Error(
@@ -262,8 +337,7 @@ export async function rewriteSessionHeader(
     );
   }
   const text = typeof edited === 'string' ? edited : JSON.stringify(edited);
-  const write = (header: string): Promise<void> =>
-    generation ? replaceFirstLine(path, header) : writeFile(path, header);
+  const write = (header: string): Promise<void> => replaceFirstLine(path, header);
   await write(text);
   return () => write(original);
 }

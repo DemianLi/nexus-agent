@@ -1,5 +1,5 @@
 /**
- * 日誌 → 畫面的那張表（[#306](https://github.com/DemianLi/nexus-agent/issues/306) 的畫面那一刀），逐條一格。
+ * 日誌 → 畫面的那張表，逐條一格。
  *
  * **判準是折出來的畫面**，不是 frame 的形狀：frame 由 `@nexus/wire` 的 `reduceConversation` 折，那才是 web 畫出來
  * 的東西，而同一個畫面可以由不同的 frame 折出來。對著真的 server 重開一次的在 `serve-history.test.ts`。
@@ -145,7 +145,7 @@ describe('日誌 → 畫面', () => {
   });
 
   /**
-   * **成功那一側也帶結果文字**（[#439](https://github.com/DemianLi/nexus-agent/issues/439)）。
+   * **成功那一側也帶結果文字**。
    * 重新整理之後提問卡要靠它逐題配答案——少了這一格，答案只有作答的那個分頁記得。
    * 「即時與重播是同一串」那一條在 `tool-card-from-log.test.ts`。
    */
@@ -201,7 +201,7 @@ describe('日誌 → 畫面', () => {
     );
 
     expect(state.entries.map(line)).toEqual(['human:跑', 'tool:echo:failed:第一塊\n\n第二塊']);
-    // 碼另外有自己那一格（#667），跟紅字的退路無關。
+    // 碼另外有自己那一格，跟紅字的退路無關。
     expect(state.entries.find((entry) => entry.kind === 'tool')).toMatchObject({
       errorCode: 'FS_SANDBOX_DENIED',
     });
@@ -224,8 +224,8 @@ describe('日誌 → 畫面', () => {
   });
 
   /**
-   * **碼有自己那一格**（[#667](https://github.com/DemianLi/nexus-agent/issues/667)）：格式 7、8 的收回結果只有碼、
-   * 沒有 `message`。紅字的退路照舊是碼（上面兩條），判斷改讀 `tool-finished` 上的 `code`——同一個值，web 比它
+   * **碼有自己那一格**：格式 7、8 的收回結果只有碼、
+   * 沒有 `message`。紅字的退路是碼（上面兩條），判斷讀 `tool-finished` 上的 `code`——同一個值，web 比它
    * 判「停在提問時被停止」，不比紅字的結尾。
    */
   it('舊格式只有碼的收回結果：`tool-finished` 帶碼，紅字仍是碼', () => {
@@ -296,7 +296,7 @@ describe('日誌 → 畫面', () => {
     expect(state.status).toBe('stopped');
   });
 
-  /** 同即時那條（#1624）：收尾 frame 在 `aborted` 旁邊帶原因，人按停止與時鐘到點分得出來。 */
+  /** 同即時那條：收尾 frame 在 `aborted` 旁邊帶原因，人按停止與時鐘到點分得出來。 */
   it.each([[{ kind: 'user' }], [{ kind: 'hook', reason: 'turn-timeout' }]] as const)(
     '被中止的那一輪：收尾 frame 帶日誌上的原因 %o',
     (cause) => {
@@ -312,7 +312,7 @@ describe('日誌 → 畫面', () => {
     },
   );
 
-  /** 同即時那條（#433）：pump 在收尾 frame 上補 `maxTokens`，重播照日誌的 `turn/end` 補同一格。 */
+  /** 同即時那條：pump 在收尾 frame 上補 `maxTokens`，重播照日誌的 `turn/end` 補同一格。 */
   it('撞到輸出上限：那一輪最後一則回覆標上，狀態是就緒', () => {
     const state = screen(
       log(human('寫'), reply('寫到'), {
@@ -325,7 +325,7 @@ describe('日誌 → 畫面', () => {
     expect(replies.map((entry) => entry.kind === 'ai' && entry.maxTokens)).toEqual([true]);
   });
 
-  /** 封存的會話（#633）：一個請求都沒發。話還在畫面上（`turn/start` 帶文字），也不是失敗，收尾 frame 補 `blocked`。 */
+  /** 封存的會話：一個請求都沒發。話還在畫面上（`turn/start` 帶文字），也不是失敗，收尾 frame 補 `blocked`。 */
   it('被準入閘門擋下（封存）：話留著、狀態是就緒、不是失敗；收尾 frame 帶 blocked', () => {
     const events = log(human('封存之後的話'), {
       type: 'turn/end',
@@ -399,10 +399,9 @@ describe('日誌 → 畫面', () => {
   });
 
   /**
-   * 兩種等法照即時分開畫（#317）：停在閘門上的是「執行中」，本體拋了中斷的是「等你回答」。
+   * 兩種等法照即時分開畫：停在閘門上的是「執行中」，本體拋了中斷的是「等你回答」。
    *
-   * **第一條原本釘的是「停在閘門上也是等你回答」**（#310），換機制時翻面寫；少了混著掛的那一條，把每張卡都畫成
-   * 執行中的實作也會綠。
+   * 沒有混著掛的那一條，每張卡都畫成「執行中」的實作也會綠。
    */
   describe('最後一輪停下來等人', () => {
     const interrupt = (interruptId: string): Draft => ({
@@ -520,7 +519,7 @@ describe('日誌 → 畫面', () => {
   });
 
   /**
-   * 續接補寫的收尾（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）：補的 `tool/result` 帶那句「結果不明」、
+   * 續接補寫的收尾：補的 `tool/result` 帶那句「結果不明」、
    * `turn/end {interrupted}` 把那一輪收成完成——畫面與舊檔在 end-seed 收掉的那一條一致，不停在執行中。
    */
   it('補寫的收尾：工具卡仍是「沒有結果」那一句、那一輪收掉，畫面不停在執行中', () => {
@@ -549,7 +548,7 @@ describe('日誌 → 畫面', () => {
   });
 
   /**
-   * 補的「還沒開始」（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）：回覆要了、沒記到 `tool/call` 的呼叫，
+   * 補的「還沒開始」：回覆要了、沒記到 `tool/call` 的呼叫，
    * 補的 `tool/result` 前面沒有 `tool-started`，也就沒有卡。畫面不為它多畫一張、也不丟一顆對不到卡的 `tool-finished`；
    * 另一個記過 `tool/call` 的照舊收成「沒有結果」。
    */
@@ -708,7 +707,7 @@ describe('評分要的兩格（#382）', () => {
       ['history-1', 'm-1'],
       ['history-2', undefined],
     ]);
-    // 人那一則沒有訊息 id：它不是評分的目標。時刻是那一筆 `turn/start` 的 `time`（#1030）。
+    // 人那一則沒有訊息 id：它不是評分的目標。時刻是那一筆 `turn/start` 的 `time`。
     expect(state.entries[0]).toEqual({
       kind: 'human',
       id: 'history-0',
@@ -909,7 +908,7 @@ describe('舊格式', () => {
   });
 
   /**
-   * `messagesCompactable`（[#1443](https://github.com/DemianLi/nexus-agent/issues/1443)）出現以前寫的 `context/measure` 沒有這一格：
+   * `messagesCompactable`出現以前寫的 `context/measure` 沒有這一格：
    * 重放出來的 `measure` 不出這個 key，web 照沒有它的算法畫，不當成 `false`。對照：有就原樣帶上線。
    */
   it('context/measure 沒有 messagesCompactable 時，線上的 measure 也沒有這個 key', () => {
@@ -946,7 +945,7 @@ describe('舊格式', () => {
   });
 
   /**
-   * `breakdown`（[#1571](https://github.com/DemianLi/nexus-agent/issues/1571) N1193）同理：有就三格原樣上線，沒有的舊日誌重放出來就沒有這個 key。
+   * `breakdown`同理：有就三格原樣上線，沒有的舊日誌重放出來就沒有這個 key。
    */
   it('context/measure 的 breakdown：有就三格原樣帶上線，沒有就沒有這個 key', () => {
     const measured = (extra: object) =>
@@ -976,7 +975,7 @@ describe('舊格式', () => {
     expect(old !== undefined && 'breakdown' in old).toBe(false);
     const breakdown = { systemTokens: 1200, toolsTokens: 0, messageTokens: 31_800 };
     expect(measured({ breakdown })?.breakdown).toEqual(breakdown);
-    // `messageParts`（#2774）同理：有就四格原樣上線，沒有就沒有這個 key。
+    // `messageParts`同理：有就四格原樣上線，沒有就沒有這個 key。
     expect('messageParts' in measured({ breakdown })!.breakdown!).toBe(false);
     const messageParts = {
       summaryTokens: 800,
@@ -988,7 +987,7 @@ describe('舊格式', () => {
       ...breakdown,
       messageParts,
     });
-    // `summaryIndexTokens`（#2776）同理：有就原樣上線，沒有就沒有這個 key（上面那一條的 `toEqual`）。
+    // `summaryIndexTokens`同理：有就原樣上線，沒有就沒有這個 key（上面那一條的 `toEqual`）。
     const indexed = { ...messageParts, summaryIndexTokens: 300 };
     expect(measured({ breakdown: { ...breakdown, messageParts: indexed } })?.breakdown).toEqual({
       ...breakdown,
@@ -998,7 +997,7 @@ describe('舊格式', () => {
 });
 
 /**
- * 還在跑的那一輪不是舊格式（[#953](https://github.com/DemianLi/nexus-agent/issues/953)）：模型呼叫已經開始、回覆要等它結束才落盤，
+ * 還在跑的那一輪不是舊格式：模型呼叫已經開始、回覆要等它結束才落盤，
  * 整份日誌看起來就是「叫過模型、沒有回覆」。這一組每一格都有對照——只認「尾巴是開著的輪」而不管前面，真的舊格式也會被吞掉。
  */
 describe('還在跑的那一輪', () => {
@@ -1037,7 +1036,7 @@ describe('還在跑的那一輪', () => {
 });
 
 /**
- * **一頁的位元組上限**（[#479](https://github.com/DemianLi/nexus-agent/issues/479)）。
+ * **一頁的位元組上限**。
  *
  * 則數上限綁不住位元組量——一則底下可以掛任意多張工具卡。這一組釘的是那個上限與**輪邊界**的關係：
  * 輪邊界贏，所以上限是軟的。
@@ -1159,7 +1158,7 @@ describe('一頁的位元組上限', () => {
    * 防線自己的量測：`fitBytes` 裡那個參數被拿掉的話，這裡會紅。
    */
   it('最後一輪停在核准點時，秤到的不小於真的送出去的', () => {
-    // 170 則各 50000 位元組的文字 ≈ 8.5 MB，撐得破一頁（文字自 #736 起原樣上線）。
+    // 170 則各 50000 位元組的文字 ≈ 8.5 MB，撐得破一頁（文字原樣上線）。
     const settled = Array.from({ length: 170 }, (_, i) => `s${i}`);
     const pending = Array.from({ length: 60 }, (_, i) => `p${i}`);
     const body = 'x'.repeat(DEFAULT_TOOL_TEXT_MAX_BYTES);
@@ -1188,21 +1187,20 @@ describe('一頁的位元組上限', () => {
    * 一起釘死——任何一個動了，這裡會紅，逼人回頭重讀 `protocol.ts` 那段推算。同一個做法見 `@nexus/wire`
    * 的 `conversation.ts:927`。
    *
-   * ## 一張卡是文字加 meta，文字的上限在生產者（[#736](https://github.com/DemianLi/nexus-agent/issues/736)）
+   * ## 一張卡是文字加 meta，文字的上限在生產者
    *
-   * 文字不截在 `tool-text` 那一格（#736），由生產者自己的上限決定：讀檔不外溢，一頁選到的行（含換行）累計 50 KiB 就停、最多
+   * 文字不截在 `tool-text` 那一格，由生產者自己的上限決定：讀檔不外溢，一頁選到的行（含換行）累計 50 KiB 就停、最多
    * 2000 行，每行再加 7 位元組的行號（`@nexus/core` 的 `read-continuation.ts`，那兩個數沒匯出，這裡寫字面值）。
    * 所以一張讀檔卡最壞約 165,200（文字 65,200 加 meta 100,000），一頁約裝 48 張。外溢層管的其他工具換成位元組
-   * 沒有固定的數（估算 token，量到的數寫在 `protocol.ts`），不在這條裡。8 MB 沒跟著改（demian 2026-09-25 拍板）：
+   * 沒有固定的數（估算 token，量到的數寫在 `protocol.ts`），不在這條裡。頁上限是 8 MB：
    * 這個上限本來就是軟的，切點只落在輪邊界上。
    *
-   * ## 它只保證到 schema 的預設值為止（[#538](https://github.com/DemianLi/nexus-agent/issues/538)）
+   * ## 它只保證到 schema 的預設值為止
    *
    * meta 的上限是一列條目的 `config`，**部署在 patch 裡改掉它，這些比例就不再成立，而且沒有
-   * 任何東西會紅**——配對的另一半是協定常數，在 #457 的射程外，而且 wire 結構上 import 不到 harness。
+   * 任何東西會紅**——配對的另一半是協定常數，而且 wire 結構上 import 不到 harness。
    *
-   * 那是 #538 三選一裡**明著選的第三條**（2026-09-23 拍板），不是漏掉的。另外兩條分別要把協定常數
-   * 變成設定、或讓 wire 反過來收 harness 注入的值，兩條都在動協定層的形狀。
+   * 這是刻意的取捨：另外的做法要把協定常數變成設定、或讓 wire 反過來收 harness 注入的值，兩條都在動協定層的形狀。
    *
    * 所以這一條比的是 `DEFAULT_TOOL_TEXT_MAX_BYTES`，**名字本身就是射程宣告**：它釘的是出廠那一份。
    */

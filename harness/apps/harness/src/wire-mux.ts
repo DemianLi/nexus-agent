@@ -1,5 +1,5 @@
 /**
- * 一條 WebSocket 上跑多條下行（[#2262](https://github.com/DemianLi/nexus-agent/issues/2262)）：server 這一半。協定與它為什麼存在見
+ * 一條 WebSocket 上跑多條下行：server 這一半。協定與它為什麼存在見
  * `@nexus/wire` 的 `mux.ts`。
  *
  * **閘門只有一份。** 升級前的 403、401 由 `admit` 判，每開一條再由 `handle` 判一次，都是 `wire-handler.ts` 的 `admit`；
@@ -8,11 +8,11 @@
  *
  * `handle` 繞過了 `wire-server.ts` 的 listener，那一層的事這裡要自己做：
  *
- * - **Request 活到這條結束**（#983）：`request.signal` 對來源 signal 是弱參照，Request 被回收之後中止就到不了 handler。
+ * - **Request 活到這條結束**：`request.signal` 對來源 signal 是弱參照，Request 被回收之後中止就到不了 handler。
  *   所以 {@link MuxStreamState} 抓著它。
- * - **最後一道防線**（#424）：一個請求的失敗只收在那一條，一條 socket 的失敗只收在那一條 socket。
- * - **計數**（#1535）：每條邏輯串流各算一次，升級本身也算。
- * - **背壓與死線**（#1504）：送出等 `ws` 的回呼，所以一條 socket 卡住時每條都停在 `await`；額度讓慢的讀者只卡自己。
+ * - **最後一道防線**：一個請求的失敗只收在那一條，一條 socket 的失敗只收在那一條 socket。
+ * - **計數**：每條邏輯串流各算一次，升級本身也算。
+ * - **背壓與死線**：送出等 `ws` 的回呼，所以一條 socket 卡住時每條都停在 `await`；額度讓慢的讀者只卡自己。
  *   停著不讀本體，壓力就回到 `bounded-event-queue.ts`，超限只斷線。心跳用 ping／pong，漏兩拍斷線。
  *
  * @module
@@ -44,6 +44,24 @@ export const DEFAULT_MUX_MAX_STREAMS = 16;
 /** 每條邏輯串流的額度（字元）：用完就停止讀本體，手上已讀到的那一段照送，所以實際可多出一段。 */
 export const DEFAULT_MUX_WINDOW_CHARS = 1024 * 1024;
 
+/** 瀏覽器下行的 WebSocket 接不接壓縮的出貨值。 */
+export const DEFAULT_MUX_COMPRESSION = false;
+
+/**
+ * `permessage-deflate` 的參數。量測在 `docs/operations.md`〈下行 WebSocket 的壓縮〉。
+ *
+ * - **每顆都壓，保留字典**：下行的位元組幾乎都在幾百 byte 的逐顆 frame，重複的信封要靠前面訊息的字典才壓得掉。
+ *   `ws` 在保留字典時也不看 `threshold`。
+ * - **視窗、`memLevel`、`chunkSize` 都調小**：每條連線常駐一份壓縮與解壓狀態，記憶體照連線數算。
+ *   對方要求比 12 更小的伺服器視窗時 `ws` 拒絕升級，那一頁改走 SSE。
+ * - **不設 `clientMaxWindowBits`**：設了之後，沒提 `client_max_window_bits` 的對方整個升級被拒。
+ */
+const MUX_DEFLATE = {
+  serverMaxWindowBits: 12,
+  zlibDeflateOptions: { level: 1, memLevel: 5, chunkSize: 1024 },
+  zlibInflateOptions: { chunkSize: 1024 },
+};
+
 const PROTOCOL_ERROR_CLOSE = 1008;
 
 const ROUTE_NOT_ALLOWED = 'route not allowed';
@@ -68,11 +86,12 @@ export interface WireMuxOptions {
   readonly maxStreams?: number;
   /** 預設 {@link DEFAULT_MUX_WINDOW_CHARS}。 */
   readonly windowChars?: number;
+  /** 接不接 `permessage-deflate`，預設 {@link DEFAULT_MUX_COMPRESSION}。對方沒提就是不壓。 */
+  readonly compression?: boolean;
 }
 
-/** 計數要的 pathname：開線的路徑是對方送的原文，可能帶 query。 */
-function pathOf(target: string): string {
-  return target.split(/[?#]/u, 1)[0] ?? '';
+export function pathnameOf(target: string | undefined): string {
+  return (target ?? '').split(/[?#]/u, 1)[0] ?? '';
 }
 
 function requestHeaders(incoming: IncomingMessage): Headers {
@@ -123,6 +142,7 @@ class MuxConnection {
 
   constructor(
     readonly socket: WebSocket,
+    private readonly transport: Duplex,
     upgrade: Headers,
     /** 從嵌入版的升級路徑進來的：這條線上只開嵌入版的路由，免得繞過前綴拿到完整的設定檔。 */
     private readonly embed: boolean,
@@ -139,6 +159,7 @@ class MuxConnection {
         this.#fail(error);
       }
     });
+    transport.on('drain', this.#alive);
     // 沒接的話 `ws` 的 error 會變成沒人處理的事件，整個行程退出。超過 `maxPayload` 也走這裡。
     socket.on('error', (error) => {
       this.#fail(error);
@@ -222,7 +243,7 @@ class MuxConnection {
           ? 'too many streams'
           : undefined;
     if (refused !== undefined) {
-      this.options.count(pathOf(path), refused === ROUTE_NOT_ALLOWED ? 404 : 429);
+      this.options.count(pathnameOf(path), refused === ROUTE_NOT_ALLOWED ? 404 : 429);
       // socket 已關：'close' 會收掉每一條。
       void this.#send({ t: 'error', id, message: refused }).catch(() => undefined);
       return;
@@ -239,7 +260,7 @@ class MuxConnection {
       .catch((error: unknown) => {
         if (stream.abort.signal.aborted) return;
         if (error instanceof StreamCutError) {
-          this.options.warnDisconnect(`[下行] ${pathOf(path)}：${error.message}`);
+          this.options.warnDisconnect(`[下行] ${pathnameOf(path)}：${error.message}`);
         } else {
           this.options.warn(error instanceof Error ? error : new Error(String(error)), {
             method,
@@ -331,26 +352,31 @@ class MuxConnection {
         if (queued) this.#alive();
         resolve();
       });
-      queued = this.socket.bufferedAmount > 0;
+      // 看 TCP 那一層，不看 `socket.bufferedAmount`：壓縮是非同步的，那個數字把排著等壓的本顆也算進去，每一顆都會像排過隊，
+      // 不回 pong 的對方就永遠不會被斷。
+      queued = this.transport.writableLength > 0;
     });
   }
 }
 
 /** 一台 serve 一個。 */
 export class WireMux {
-  readonly #server = new WebSocketServer({
-    noServer: true,
-    perMessageDeflate: false,
-    maxPayload: MAX_CLIENT_MESSAGE_BYTES,
-  });
+  readonly #server: WebSocketServer;
   readonly #connections = new Set<MuxConnection>();
   #timer: NodeJS.Timeout | undefined;
 
-  constructor(private readonly options: WireMuxOptions) {}
+  constructor(private readonly options: WireMuxOptions) {
+    this.#server = new WebSocketServer({
+      noServer: true,
+      perMessageDeflate: (options.compression ?? DEFAULT_MUX_COMPRESSION) ? MUX_DEFLATE : false,
+      // 解壓之後的大小也受它限。
+      maxPayload: MAX_CLIENT_MESSAGE_BYTES,
+    });
+  }
 
   /** 接一個升級請求。沒過閘門的不交給 `ws`。 */
   handleUpgrade(incoming: IncomingMessage, socket: Duplex, head: Buffer): void {
-    const path = pathOf(incoming.url ?? '');
+    const path = pathnameOf(incoming.url ?? '');
     const reject = (status: number): void => {
       this.options.count(path, status);
       refuse(socket, status);
@@ -378,6 +404,7 @@ export class WireMux {
       this.options.count(path, 101);
       const connection: MuxConnection = new MuxConnection(
         websocket,
+        socket,
         headers,
         embed,
         this.options,

@@ -22,6 +22,7 @@
 | 斷點 | 1024（以下收成抽屜）；驗收 375／768／1280 | §9 |
 | 原型 | 只當參考，不跑、不搬 | §10 |
 | 實作必須帶的測試 | 13 條絆索 | §11 |
+| 登入與登出 | 獨立的 `login.html`；失敗只有一句、429 與連不上各一句；中途失效導回登入頁、同帳號登回來草稿放回；登出鈕在主題鈕旁 | §15 |
 
 ## 1. 怎麼用這份文件
 
@@ -45,6 +46,8 @@
 - **320px 與 1920px 以上的驗收**：只驗三個寬度（§9）。
 - **Libraries.dev 的視覺複刻**、暗色專用：走風格參考，保留亮暗兩套。
 - **nexus 沒有的產品面**：設定頁、工作區挑選、dock 分割版面、右側欄裡的檔案樹與終端、語音、生圖特效。右側欄本身（一格停靠＋分頁）有，見 §9。
+
+登入頁與改密碼（§15）不是設定頁：只走完登入，不放帳號資料或偏好。
 
 ## 3. 基底與依據
 
@@ -80,8 +83,8 @@
 | 8 | 會話標頭 | 自建；標題規則在 `features/threads/title.ts`（標頭、瀏覽器分頁標題、側欄列表共用），換字不做動效 | 在 `app/App.tsx` |
 | 9 | 歷史往回捲 | SG `MessageScroller`（帶 `@shadcn/react`） | — |
 | 10／11 | 使用者／助理訊息 | SG `Message`＋`Bubble`；**markdown 自建**：`mdast-util-from-markdown`＋`micromark-extension-gfm`＋增量解析＋`cjkFriendlyStrong`。撞到輸出上限的那一輪，最後一則底下一行灰字，同「（已停止）」（`features/tool/max-tokens-view.ts`） | `features/transcript/transcript.tsx` 留（歸屬、狀態字面） |
-| 12 | 推理區塊（思考過程） | solid-glass 的 `Reasoning`（vendor `components/ui/reasoning.tsx`，套 vendor README「本地修改」第 67、68 條的 patch、第 69 條的包裝，第 63、64 條的覆寫擴到它身上）。原生 `<details>`，預設收合；收合時一行摘要放在標題後面的 `trailing`；內文用列 10／11 那一套 markdown | `shared/blocks/reasoning-row.tsx` 留轉接 |
-| 13 | 工具卡 | solid-glass 的 `StepRow`（vendor `components/ui/tool-steps.tsx`，套 vendor README「本地修改」第 56–59 條的 patch、第 60–66 條的包裝與覆寫）。`features/tool/step.ts` 把 `ToolEntry` 轉成 SG 的 `Step`：狀態收成 SG 的三態，四格 `ToolEntry.status` 的字放在列尾的 `badge`（狀態不靠顏色或動效）；通用卡的參數、結果、錯誤用 SG 的結果框，寫檔／改檔給 SG 的 `step.patch`（列上的 `+N −M` 與展開後的 `DiffView` 由 SG 畫；上限與報讀在 nexus 層，第 77–80 條），其餘專屬呈現（列 14）、提問、交付、待辦、子代理面板畫在展開後的 children，不畫兩次。連續完成的工具（至少 2 顆）收成 SG 的 `StepGroup`（工具段，`features/transcript/tool-run.tsx`），段收著那一列有整段的 `+N −M`。沒有狀態圖示、邊框光、外框卡片 | `features/tool/card.tsx`、`features/transcript/tool-run.tsx` |
+| 12 | 推理區塊（思考過程） | solid-glass 的 `Reasoning`（vendor `components/ui/reasoning.tsx`，套 vendor README「本地修改」第 67、68 條的 patch、第 69 條的包裝，第 63、64 條的覆寫擴到它身上）。原生 `<details>`，預設收合；收合時只有標題，不摘要思考內容：想的時候「思考中」，只想沒說話的那一步寫「思考了 N 秒」，算不出秒數的寫「思考過程」：有正文的回覆（線上只有整則回覆的起訖）、缺起點或終點、起訖相同（沒記呼叫起點的舊日誌）；內文用列 10／11 那一套 markdown | `shared/blocks/reasoning-row.tsx` 留轉接 |
+| 13 | 工具卡 | solid-glass 的 `StepRow`（vendor `components/ui/tool-steps.tsx`，套 vendor README「本地修改」第 56–59 條的 patch、第 60–66 條的包裝與覆寫）。`features/tool/step.ts` 把 `ToolEntry` 轉成 SG 的 `Step`：狀態收成 SG 的三態，對話裡執行中與完成的工具是一列一句（執行中「正在讀取 config.yml…」、完成「已讀取 config.yml」，點開才是參數與結果；每支內建工具的字在 `features/tool/tools.ts`，不認得的寫「使用」加標題；計劃、提問、交付、背景委派照舊畫卡），時態就是狀態字；其餘的卡（對話裡照舊畫卡的那幾種、等你回答、失敗、已停止、沒有執行，以及觀測分頁裡的卡）狀態字放在列尾的 `badge`（狀態不靠顏色或動效）；通用卡的參數、結果、錯誤用 SG 的結果框，寫檔／改檔給 SG 的 `step.patch`（列上的 `+N −M` 與展開後的 `DiffView` 由 SG 畫；上限與報讀在 nexus 層，第 77–80 條），其餘專屬呈現（列 14）、提問、交付、待辦、子代理面板畫在展開後的 children，不畫兩次。連續完成的工具（一顆也收）收成一列過去式的計數句（「讀取了 7 個檔案、寫入了 1 個檔案」），用 SG 的 `StepGroup`（工具段，`features/transcript/tool-run.tsx`；只有一顆時是 `StepRow` 包 `StepList`），段收著那一列有整段的 `+N −M`；打開是每顆一列與夾在中間的思考。沒有狀態圖示、邊框光、外框卡片 | `features/tool/card.tsx`、`features/transcript/tool-run.tsx` |
 | 14 | 工具專屬呈現 | 自建：依工具名分類（`classifyTool`）＋通用卡兜底，分哪幾類照 nexus 實際工具名定；讀檔卡的高亮 `shiki/core`（ts／bash／json 靜態、其餘 `import()`）、數學 `katex`。通用卡的參數是 SG 結果框裡的純文字，不上色。寫檔／改檔的 diff 是 SG 的 `DiffView`（轉換在 `shared/lib/tool-diff.ts`，見列 13） | `features/tool/result.tsx`、`shared/lib/tool-diff.ts` |
 | 15／22 | 子代理歸屬、決定紀錄 | 自建＋SG `Badge` | 在 `features/transcript/transcript.tsx` |
 | 21 | 核准 | 自建，`Surface`＋SG `Button`、`Collapsible`，換掉輸入框（§4.3） | `features/approval/card.tsx` 留邏輯 |
@@ -104,6 +107,7 @@
 - **核准面板**：只有允許／不允許，沒有 ❌、沒有停止、不可收起。只有在允許的決定交集為空時，才顯示原因、摺疊原始中斷，並出現「停止這一輪」（送出不在清單上的決定會讓基座拋錯）。
 - **提問面板**：每題有選項時附一列「輸入你的答案」（單選填字就取代選項、多選並存）；可收起；可上下題、送出前回頭改；單選自動跳下一題（**只認指標選取**，§8）。題目帶 `detail` 時，在題目下、選項前畫成 markdown（同 dsh）；認得的計劃審核走下面那一節的面板，認不出來的照一般提問畫。
 - **提問的 ❌＝停止這一輪，拿掉「放棄整組」**。這是**寫明的例外**：dsh 的取消是放棄後這一輪繼續，我們表達得出來，是 demian 選擇不讓模型接著猜。停止後那張提問工具卡直接展開、列出題目與選項，標「已停止，請直接打字回覆」。
+- **面板的高度**：核准卡「要執行的內容」上限 `40cqb`（嵌入版的宿主頁可以用 `--nexus-approval-max-height` 換，下限 `min(40cqb, 6rem)`）、提問面板 `55cqb`。獨立頁面退回視窗高；嵌入版看元件高，對話區至少留 120px（根字級 16px 時）。放不下時面板跟著縮、內容在裡面捲，按鈕列看得到；框矮到連名稱列與按鈕列都放不下時，整個面板在原地捲得到按鈕（`web/e2e/embed.e2e.ts`）。
 - **答完**：`ask_user_question` 的工具卡上列「問題 → 回答」（按 id 配對，配不起來退成「已回答 N 題」）。
 - **計劃審核**：見下一節。
 - **`questionnaire` 在 SG 的 primitive 之上補**：自由作答列、單選自動跳、中文進度（primitive 寫死 `Question ${n} of ${total}`；看得到的是一題一格，進度條的中文只在 `aria-valuetext`）、真的渲染 `QuestionnaireError` 並給中文訊息、數字快捷鍵、❌ 的位置、跨面板進度、收起／展開、legend 前的 sr-only 題號。
@@ -293,12 +297,12 @@
 - 往前翻讀完：另一格 polite 唸「載入了較早的 N 則。」（N＝人打的字與模型的回覆，同 wire 一頁的單位），**不唸接上來的內容**，也不跟上一條共用一格。
 - 工具卡狀態變化不唸。狀態列的 glyph（SG `StatusGlyph`）旁已有同義文字時 `aria-hidden`；`DotLoader` 本身沒有名稱，旁邊要有同義的字，或者放在停用（`aria-disabled`）的鈕裡，由停用狀態表達讀取中。glyph 是裝飾，非文字對比以裝飾性豁免（WCAG 1.4.11 只管辨識內容所需的圖形；這一刻在做什麼由狀態列的字與工具列的字講，不靠 glyph）。
 - **工具卡與工具段**（SG 的 `StepRow`／`StepGroup`）：
-  - 列是一顆帶 `aria-expanded` 的按鈕，名稱＝標題＋摘要＋列尾看得見的字（工具名、計數、歸屬、狀態字）。狀態一定有字（Badge），不靠顏色、圖示或動效。
-  - 群組按鈕的名稱＝「N 個工具呼叫，讀取 ×3、寫入檔案」（段裡只收完成的工具）。摘要是純字串、會被報讀，用「，」「、」接，不用「·」。段裡有寫檔／改檔時名稱後面接整段的合計「新增 N 行，刪除 M 行」（看得見的「+N −M」`aria-hidden`）。
+  - 列是一顆帶 `aria-expanded` 的按鈕，名稱＝標題＋摘要（或「正在…」「已…」那一句）＋列尾看得見的字（工具名、計數、歸屬、狀態字）。狀態一定有字（句子開頭的「正在」「已」，或 Badge），不靠顏色、圖示或動效。
+  - 群組按鈕的名稱＝收著那一句，例如「讀取了 3 個檔案、寫入了 1 個檔案」（段裡只收完成的工具）。它是純字串、會被報讀，用「、」接，不用「·」。段裡有寫檔／改檔時名稱後面接整段的合計「新增 N 行，刪除 M 行」（看得見的「+N −M」`aria-hidden`）。
   - 寫檔／改檔的列名稱裡「新增 N 行，刪除 M 行」只唸一次（同上）。展開後的 diff（SG `DiffView`）停得上焦點（vendor patch `0024`），名稱「改動內容」，方向鍵可以橫向、直向捲。
   - 展開後沒有內容的列，SG 會停用按鈕（聽起來像壞掉），所以空的時候放一句 emptyNote（「沒有參數。」「還沒有結果。」「沒有結果文字。」），按鈕照樣按得到。
   - 結果框的 `pre` 停得上焦點（vendor patch `0019`），名稱是框的標題（「參數」「結果」「錯誤」），鍵盤可以捲。
-- **思考過程**（SG 的 `Reasoning`）：原生 `<summary>`，不另加 role、`aria-expanded`，展開與否由瀏覽器報。名稱只有「思考過程」或「思考中」；收合時那行摘要與「·」`aria-hidden`（摘要每來一顆 chunk 就變，焦點停在上面時報讀器會跟著重唸）。推理不進 polite 區唸（狀態列已經唸「執行中」）。
+- **思考過程**（SG 的 `Reasoning`）：原生 `<summary>`，不另加 role、`aria-expanded`，展開與否由瀏覽器報。名稱就是標題：「思考中」「思考了 N 秒」或「思考過程」。推理不進 polite 區唸（狀態列已經唸「執行中」）。
 - **狀態列執行中那一列**（SG 的 `TurnStatus`）：live region 是 `features/status/line.tsx` 包在外面的 `<div role="status">`，vendor 的兩處 `role="status"` 由 patch `0023` 拿掉（按鈕上那處還會蓋掉按鈕角色）。字固定「執行中…」，不跟著 glyph 的樣子換（換一次就唸一次）。經過時間在 live region 外、`aria-hidden`，不接 SG 的經過時間、token 數與 children（都在那一列裡，會被一起唸）。
 - **輸入框**：名稱「要說的話」（`<label for="prompt">`），送出的說明（平常「Enter 送出」，跑著時「Enter 排隊・⌘/Ctrl Enter 插話」，`features/composer/submit-mode.ts`）是 sr-only 的一段、掛在 `aria-describedby`。`/` 與 @ 選單開著時輸入框帶 `aria-controls`（清單）與 `aria-activedescendant`（目前那一項）。主按鈕的名稱是「送出」「排隊送出」「插話送出」「停止」之一，照 dsh 的 `primaryLabel`。
 - ❌ 的名稱「停止這一輪，不回答這些問題」（`aria-label` 與 tooltip 同一句），不加確認。
@@ -308,11 +312,14 @@
 ## 9. 版面與 RWD
 
 - **驗收寬度 375／768／1280**。
+- **嵌入版的窄框是元件寬不到 480**（[#3568](https://github.com/DemianLi/nexus-agent/issues/3568)）：對話欄與輸入區左右留白縮小、表格的代碼類短值整格不斷行；寬框與獨立頁面不套。宿主頁開放的版面參數見 [`embed-chat.md`](embed-chat.md)，規則在 `web/src/app/embed/layout.ts`，`web/e2e/embed.e2e.ts` 守著。
 - **斷點 1024**：以下收成抽屜。`src/hooks/use-mobile.ts` 是 1024（`max-width: 1023px`）；shadcn registry 版是 768，而 768 剛好是驗收寬度，用 768 會顯示成桌面側欄。
 - 觸控目標 44px。
-- `message-scroller` 的兩個坑：
-  - `scroll-fade-b`、`scrollbar-none` 在建置出的 CSS 裡**沒有產出**，底部漸層與捲動時隱藏捲軸都沒作用。
-  - item 帶 `content-visibility:auto`（paint containment），會把卡片外陰影與面板光暈切成直角；vendor 的 `message-scroller.tsx` 仍帶它，長列表的效能與陰影要一起顧。
+- `message-scroller` 的一個坑：item 帶 `content-visibility:auto`（paint containment），會把卡片外陰影與面板光暈切成直角；vendor 的 `message-scroller.tsx` 仍帶它，長列表的效能與陰影要一起顧。
+- **捲動**（[#3547](https://github.com/DemianLi/nexus-agent/issues/3547)）：整頁不捲動，版面固定在視窗內，只有對話區、側欄、面板這些區塊各自捲。
+  - 可以捲動的區塊一律細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`，顏色同 SG 的 `.scrollbar-thin`）；nexus 的元件不另外寫、也不藏捲軸；vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有對話區自動捲動時把捲軸換成透明。
+  - `sr-only` 放在捲動區裡時，捲動區要加 `relative`：`sr-only` 是 `position: absolute`，捲動區沒定位的話它的定位祖先在外面，`overflow` 裁不到它；它排在捲動區看得到的範圍外時（例如很長的內容最底下），整頁會被撐高。
+  - `web/guard/` 標著 #3547 的兩組守著：整個外殼每個分頁量整頁高度，每個子頁掃捲軸寬度與 `sr-only` 的定位祖先。
 - `history.replaceState` 在沙盒 iframe 裡可能拋錯（原型包了 try/catch；產品頁面不在 iframe 裡，視情況處理）。側欄不寫 cookie。
 - **右側欄**（`app/right-sidebar/right-sidebar.tsx`）：
   - 一格停靠＋分頁，住著改動比對與交付預覽；不做分格、浮窗、拖放、復原。開關鈕在會話標頭那一列的右端。
@@ -498,3 +505,40 @@ vendor 的 SG 元件不受外觀護欄檢查（vendor README「護欄放行」�
 - 給開發或維運的人看的說明（版本、限制、數字口徑）不在這條的豁免範圍。它們不應該常駐在使用者的畫面上：搬到 [`operations.md`](operations.md)，或收進按了才展開的地方。
 
 改用結構時，要是需要的圖示或 token 設計系統還沒有，記到 [#2916](https://github.com/DemianLi/nexus-agent/issues/2916)，不要在元件裡自己加。PR 的前後截圖也照這一節自審。
+
+## 15. 登入與帳號
+
+獨立頁面用帳號密碼登入（serve 那一側的規則見 [`operations.md`〈帳號密碼登入〉](operations.md#帳號密碼登入)）。程式在 `web/src/features/account/`；入口在 `web/login.html` 與 `web/src/app/login/main.tsx`。嵌入版 `<nexus-chat>` 的登入由宿主頁管，這一節都不適用。
+
+**登入頁**（`login.html`，Vite 的第二個入口，`base: './'`，資源網址相對）：
+
+- 內嵌的主題腳本與 `index.html` 同一份（§6，`theme.test.tsx` 兩頁都驗）；`lang="zh-Hant"`，標題「登入 · nexus-agent」。
+- 視窗正中一張 `Surface`（`raised`），寬到 `max-w-sm`，窄螢幕留 `p-4`。
+- 欄位：帳號（`autocomplete="username"`）、密碼（`current-password`）。Tab 順序就是畫面順序：帳號 → 密碼 → 送出。掛上時焦點在帳號欄，Enter 在任一欄都送出。
+- 欄位與按鈕的觸控高度 44px，`lg` 以上回到 36px（§9），用既有的 `h-11 lg:h-9`，不加 token。
+- 成功換頁用 `location.replace`（`./`），按上一頁回不到表單。
+- **「改用重設符記登入」暫時不顯示**，也沒有別的入口連到它：現在沒有地方能發符記（命令列沒有入口，要等 [#3752](https://github.com/DemianLi/nexus-agent/issues/3752) 的 API 與 [#3754](https://github.com/DemianLi/nexus-agent/issues/3754) 的管理頁）。serve 那一側的符記登入與強制改密碼照舊保留；能發符記的那張卡合併時，在那張卡裡把畫面這一半打開。
+- 對話中途失效被導回來的，標題下多一句「登入已失效，請重新登入。登入後回到原本的對話。」（一般進來的沒有）。
+
+**失敗訊息**放在常駐的 `role="alert"` 容器裡（先掛空的、再填字；每次送出先清空，同一句才會再被唸一次）：
+
+| 情況 | 畫面 |
+| --- | --- |
+| 401 與其他認不得的回應（帳號不在、密碼錯、停用、鎖定都是這個） | 同一句，不分原因 |
+| 429 | 「嘗試太頻繁」那一句 |
+| 請求沒有出門或沒有回來 | 「連不上伺服器」那一句 |
+| 漏填 | 說哪一欄，焦點移過去，不送請求 |
+
+送出中的鈕用 `aria-disabled`，不用 `disabled`（焦點不丟），再按不會送第二次。
+
+**要換密碼**（serve 回 `mustChangePassword: true`：符記登入，或密碼超過 `passwordMaxAgeDays`）：同一張卡換成新密碼與確認兩欄（`new-password`），焦點落在新密碼欄。改好才換頁；沒改好不放進對話。改密碼時登入失效（401）就回到登入那一步並說一聲。
+
+**對話中途登入失效**（獨立頁面的上行或下行回 401，`createAgentConnection` 的 `onSignedOut`）：**導回登入頁，不蓋框**。程式在 `web/src/features/account/handoff.ts`，狀態都放這個分頁的 `sessionStorage`。
+
+- 失效當下把輸入框裡的字、在哪一則對話、當時是哪個帳號（登入頁成功時記下的；serve 沒有「我是誰」的端點）存起來，然後 `location.replace('./login')`。附件不留。同時好幾個 401 只導一次，導的途中不跳 toast，畫面上也沒有「401 unauthorized」字樣。
+- 登入頁多一句失效的說明（見上）。
+- **同一個帳號登回來**：回到暫存裡記的那則對話（網址不帶對話；不用 `nexus.threads.current`，那個值所有分頁共用，記的是最後切換到的那一則），暫存裡有字就放回它的輸入框；草稿是空的也開那一則，只是沒有字可放。**換了別的帳號**：暫存直接丟掉，也忘掉記著的那一條（那是上一個人的）。不知道失效前是誰（這個分頁沒在登入頁登入過）時，分不出是不是同一個人，一律當成換了人：草稿不放回，記著的那一條也忘掉。
+- 登入走完回到對話頁，焦點落在輸入框（一般登入也一樣；重新整理等一般載入不搶焦點）。
+- 對話頁是 `replace` 換掉的，按上一頁看不到前一個人的對話（跟登出一樣，bfcache 還原的那種由 `useBfcacheReload` 接）。
+
+**登出**：頂列主題鈕右邊的圖示鈕（`aria-label="登出"`，`size-11 rounded-md lg:size-9`，同頂列其他圖示鈕）。按下去送 `auth/logout`，成功或失敗都 `location.replace('./login')`。頁面從 bfcache 還原（`pageshow` 的 `persisted`）就重新載入，登出後按上一頁看不到對話。

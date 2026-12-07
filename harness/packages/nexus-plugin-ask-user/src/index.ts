@@ -28,24 +28,23 @@
  * （`channel.kind === 'human'` 在那邊也不代表有人真的看得到卡片），這一刀把它原樣繼承，
  * 沒有把它擴大，也沒有只為問答這條路補一半。
  *
- * ## 子代理不問人（[#324](https://github.com/DemianLi/nexus-agent/issues/324)）
+ * ## 子代理不問人
  *
  * 子代理叫這個工具一律被拒，碼是 `DELEGATED_CALLER`（{@link DELEGATED_CALLER_ERROR}）。載體是
  * `rootOnly`：fold 把每個子代理那一份換成拒絕樁，句與碼由這裡帶。所以上面那個判準只管 root。
  *
- * ## 遷上 Cordis 樹（[#1458](https://github.com/DemianLi/nexus-agent/issues/1458)，Part of #1385）
+ * ## 遷上樹（[#1458](https://github.com/DemianLi/nexus-agent/issues/1458)，Part of #1385）
  *
- * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**；`src` 不 import `@nexus/core`
- * （套 #1420 的 lint 設定）。要的兩個服務都由宿主在樹上提供：
+ * 新契約（`@nexus/sdk/v2`）：具名匯出 `manifest`（`contract: 'v2'`）、`apply(handles, config, signal)` 與 `plugin`，**沒有 default**；
+ * `src` 不 import `@nexus/core`（套 #1420 的 lint 設定）。要的兩個 handle 由宿主給：
  *
  * - `tools`（`@nexus/tools`，契約 `^2.1.0`）：登記工具，**帶 `rootOnly` 與 `outputSchema` 兩個選項**；工具本體用 `exec.interrupt()`（`2.1.0` 起）。
  * - `approvalChannel`（`@nexus/approval-channel`，契約 `^1.0.0`）：行程級的預設答題管道。**在 `apply` 當下抓進閉包**，
- *   呼叫當下才問它的 `current()`：列卸載之後經 `ctx` 取服務會拋（`cannot get required service … in inactive context`），
- *   抓住的那份則仍可呼叫，所以「這一列停用之後，開著的 thread 照樣問得到」。
+ *   呼叫當下才問它的 `current()`：抓住的那份在列卸載之後仍可呼叫，所以「這一列停用之後，開著的 thread 照樣問得到」。
  *
- * **不查 `channelForThread`**（#1458）：管道在一個行程裡是常數（入口有沒有人在、有沒有 checkpointer），
+ * **不查 `channelForThread`**：管道在一個行程裡是常數（入口有沒有人在、有沒有 checkpointer），
  * 逐條 thread 的查詢一定落空。等出現真的逐條不同的答題者時，提供者與查詢一起加上
- * （`docs/plugin-contract.md` 的偏離表）。它也沒有放進 `inject`：選配的依賴放進 `inject` 會讓一致性套件的 `export-form` 紅。
+ * （`docs/plugin-contract.md` 的偏離表）。
  *
  * **`NexusPlugin` 外殼在 `harness/apps/harness/src/ask-user.fixture.ts`**：還在相容層
  * 組裝的測試經它掛這顆工具，它與樹上這一列共用 {@link createAskUserTool}，所以兩邊的工具本體是同一份程式碼。
@@ -53,28 +52,24 @@
  * @module
  */
 
-import {
-  approvalChannelToken,
-  CHANNEL_SERVICE,
-  QUESTION_INTERRUPT_KIND,
-} from '@nexus/approval-channel';
+import { CHANNEL_SERVICE, QUESTION_INTERRUPT_KIND } from '@nexus/approval-channel';
 import type {
   ApprovalChannel,
+  ApprovalChannelService,
   QuestionAnswerItem,
   QuestionInterruptPayload,
   QuestionReply,
 } from '@nexus/approval-channel';
-import type { Context } from '@nexus/cordis';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { isHumanInputUnavailable, toolsToken } from '@nexus/tools';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { isHumanInputUnavailable, refusal, zodTool } from '@nexus/tools';
 import type {
-  JsonSchema,
   JsonValue,
   NexusTool,
   NexusToolResult,
   ToolErrorInfo,
   ToolExec,
   ToolRegisterOptions,
+  ToolRegistry,
 } from '@nexus/tools';
 import { z } from 'zod';
 
@@ -88,32 +83,30 @@ export const ASK_USER_QUESTION_TOOL_NAME = 'ask_user_question';
  * 「模型自己判斷該問」——描述寫成「你可以問」，它就不會問。
  */
 export const ASK_USER_QUESTION_DESCRIPTION =
-  '需要確認、需要人在幾個選項裡挑一個，或者缺了你補不出來的資料時，用這個工具問人，不要自己猜。' +
-  '一次可以送多題，每一題給一個穩定的 id，答案會照那個 id 回來。' +
-  '有明確選項的時候把選項列出來；沒有選項時人可以自由作答。';
+  'Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.';
 
 const optionSchema = z.object({
-  label: z.string().describe('選項的短標籤，直接顯示給人看。'),
-  description: z.string().optional().describe('一句話說明這個選項的取捨或後果。'),
+  label: z.string(),
+  description: z.string().optional(),
 });
 
 const questionSchema = z.object({
-  id: z.string().describe('這一題的穩定 id，答案會照它回來。'),
-  question: z.string().describe('要問的那句話，具體一點。'),
-  header: z.string().optional().describe('可選的短標題，例如「確認」或「選模式」。'),
+  id: z.string(),
+  question: z.string(),
+  header: z.string().optional(),
   options: z
     .array(optionSchema)
     .optional()
-    .describe('可選的選項清單。你有推薦的就放第一個，並在標籤後面加上「（推薦）」。'),
-  multi_select: z.boolean().optional().describe('人可不可以複選。預設單選。'),
+    .describe('Choices. Put your recommendation first and end its label with 「（推薦）」.'),
+  multi_select: z.boolean().optional().describe('Allow several choices.'),
 });
 
 const askSchema = z.object({
-  questions: z.array(questionSchema).describe('繼續之前要問人的那幾題。'),
+  questions: z.array(questionSchema),
 });
 
 /**
- * 成功那一條的輸出 schema，註冊時帶（[#252](https://github.com/DemianLi/nexus-agent/issues/252)）。
+ * 成功那一條的輸出 schema，註冊時帶。
  * 四條錯誤出口都是 `status: 'error'`，校驗器不驗。
  */
 export const ASK_USER_OUTPUT_SCHEMA = z.object({
@@ -138,7 +131,6 @@ export const CANCELLED_MESSAGE = `人放棄了這一組問題，沒有任何一�
 
 /**
  * 人放棄整組時那則錯誤的碼，給會話日誌的 `tool/result` 讀
- * （[#264](https://github.com/DemianLi/nexus-agent/issues/264)）。
  *
  * **其餘三個錯誤出口不標**：沒有人可以回答、空清單、看不懂的回覆。
  */
@@ -180,7 +172,7 @@ export function noAnswererMessage(channel: ApprovalChannel): string {
  * **工具本體只有這一份**：樹上的列（{@link apply}）與還在相容層組裝的測試（`harness/apps/harness/src/ask-user.fixture.ts`）都從這裡
  * 取。它們之間唯一不同的是「這次呼叫的答題者怎麼來」，所以那一格是參數。
  *
- * **fail-closed 排在最前面**（#669）：沒有人在的時候連中斷都不該發出去，因為 `no-channel` 底下 `interrupt()` 是當場拋，
+ * **fail-closed 排在最前面**：沒有人在的時候連中斷都不該發出去，因為 `no-channel` 底下 `interrupt()` 是當場拋，
  * 而那個錯訊說不出原因。
  *
  * @param channelOf - 這次呼叫的答題者；`undefined` 是沒有人提供（回 {@link NO_CHANNEL_MESSAGE}，**不退成「有人在」**）。
@@ -190,30 +182,24 @@ export function noAnswererMessage(channel: ApprovalChannel): string {
 export function createAskUserTool(
   channelOf: (exec: ToolExec) => ApprovalChannel | undefined,
 ): NexusTool {
-  return {
+  return zodTool({
     name: ASK_USER_QUESTION_TOOL_NAME,
     description: ASK_USER_QUESTION_DESCRIPTION,
-    parameters: z.toJSONSchema(askSchema, { io: 'input' }) as JsonSchema,
-    execute: async (args, exec): Promise<NexusToolResult> => {
-      const { questions } = askSchema.parse(args);
+    schema: askSchema,
+    run: async ({ questions }, exec): Promise<NexusToolResult> => {
       // **回 `ok: false`，不是 `throw`。** 兩者在模型那頭
       // 看起來一樣，在執行期不一樣：這個工具的四條錯誤出口有一條發生在 **resume
       // 之後**（人放棄整組），而那一輪的例外會從 LangGraph 的 stream mux 逸出成
       // unhandled rejection——實測整場 run 死掉，而不是模型收到一則錯誤。
-      // 宿主把 `ok: false` 轉成 `toolRefusal`，與核准閘門的 `denial()` 同形，`Error: ` 前綴也由它加（#318）。
-      const failed = (message: string, error?: ToolErrorInfo): NexusToolResult => ({
-        ok: false,
-        content: message,
-        ...(error !== undefined && { error }),
-      });
-      // **沒人提供就是沒有答題者，不是「有人在」**（#669）：缺席時若退成 `{ kind: 'human' }`，一份不掛 host-services 的
+      // 宿主把 `ok: false` 轉成 `toolRefusal`，與核准閘門的 `denial()` 同形，`Error: ` 前綴也由它加。
+      // **沒人提供就是沒有答題者，不是「有人在」**：缺席時若退成 `{ kind: 'human' }`，一份不掛 host-services 的
       // 組裝會拿到一顆以為有人在答的工具，問了就停在一個沒人接的中斷上。
       const channel = channelOf(exec);
-      if (channel === undefined) return failed(NO_CHANNEL_MESSAGE);
-      if (channel.kind !== 'human') return failed(noAnswererMessage(channel));
-      if (questions.length === 0) return failed(EMPTY_QUESTIONS_MESSAGE);
+      if (channel === undefined) return refusal(NO_CHANNEL_MESSAGE);
+      if (channel.kind !== 'human') return refusal(noAnswererMessage(channel));
+      if (questions.length === 0) return refusal(EMPTY_QUESTIONS_MESSAGE);
 
-      // `exec.interrupt` 在 `langgraph` 下用拋例外傳播，只接住「這裡沒有人可以回答」（#2358），其餘原樣往外拋；`langgraph` 恢復時
+      // `exec.interrupt` 在 `langgraph` 下用拋例外傳播，只接住「這裡沒有人可以回答」，其餘原樣往外拋；`langgraph` 恢復時
       // 本體重跑，上面幾格只讀不寫。
       const payload: QuestionInterruptPayload = {
         kind: QUESTION_INTERRUPT_KIND,
@@ -233,14 +219,14 @@ export function createAskUserTool(
           AskUserAnswer | undefined;
       } catch (error) {
         if (isHumanInputUnavailable(error))
-          return failed(noAnswererMessage({ kind: 'no-channel' }));
+          return refusal(noAnswererMessage({ kind: 'no-channel' }));
         throw error;
       }
 
-      if (answer?.cancelled === true) return failed(CANCELLED_MESSAGE, CANCELLED_ERROR);
+      if (answer?.cancelled === true) return refusal(CANCELLED_MESSAGE, CANCELLED_ERROR);
       const answers = answer?.answers;
       if (!Array.isArray(answers)) {
-        return failed(
+        return refusal(
           `問答回覆看不懂：${JSON.stringify(answer)}。` +
             `這一格只收 { answers: [{ id, selected: string[], custom?: string }] }。`,
         );
@@ -256,62 +242,50 @@ export function createAskUserTool(
         }),
       };
     },
-  };
+  });
 }
 
 /**
  * 登記時帶的選項（#1458 Q3 (a)）：樹上的列與相容層外殼用同一份。
  *
- * - `outputSchema`：成功那一條的輸出形狀（#252）。
- * - `rootOnly`：**子代理不停下來問人**（#324）：fold 把每個子代理那一份換成拒絕樁，句與碼由這裡帶。
+ * - `outputSchema`：成功那一條的輸出形狀。
+ * - `rootOnly`：**子代理不停下來問人**：fold 把每個子代理那一份換成拒絕樁，句與碼由這裡帶。
  */
 export const ASK_USER_REGISTER_OPTIONS: ToolRegisterOptions = {
   outputSchema: ASK_USER_OUTPUT_SCHEMA,
   rootOnly: { message: DELEGATED_CALLER_MESSAGE, error: DELEGATED_CALLER_ERROR },
 };
 
-/** 插件在樹上的列用的名字（`ctx.fiber.runtime.name`，錯誤訊息、log 與相容層清單用）。 */
-export const name = 'ask-user';
+export type AskUserToolsHandle = Pick<ToolRegistry, 'register'>;
 
-/**
- * 要的服務：`tools`（`^2.1.0`，要帶選項與 `exec.interrupt()`）與 `approvalChannel`（`^1.0.0`）。範圍在這裡宣告，經
- * `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。
- */
-export const inject = injectOf(need(toolsToken, '^2.1.0'), need(approvalChannelToken, '^1.0.0'));
+export type AskUserChannelHandle = Pick<ApprovalChannelService, 'current'>;
 
-/**
- * 這個插件的設定：沒有。`strictObject` 不是隨手選的：manifest 的 `config` 必須是 `strictObject`，未知欄位讓載入失敗是
- * 登記過的偏離，理由見 `@nexus/core` 的 `plugin.ts` 檔頭。
- */
-export const Config = z.strictObject({});
+const tools = defineHandle<AskUserToolsHandle>()('tools', '^2.1.0');
+const approvalChannel = defineHandle<AskUserChannelHandle>()('approvalChannel', '^1.0.0');
 
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'ask-user',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [
-    { token: toolsToken.name, range: '^2.1.0' },
-    { token: approvalChannelToken.name, range: '^1.0.0' },
-  ],
-  config: Config,
+  consumes: [tools, approvalChannel],
+  config: z.strictObject({}),
   // 換程式碼要重啟行程；沒有設定可改，所以 config 那一格只是照規範填（#1405、決議 §3-2 第 6 條）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });
 
-/**
- * 掛上：把 `ask_user_question` 登記進行程級的工具登記處，帶 `rootOnly` 與 `outputSchema`。
- *
- * **答題管道在這裡抓進閉包**：列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫（見檔頭）。呼叫當下才問
- * `current()`——它是宿主交給這個行程的值，今天是常數。
- *
- * @param ctx - 這一列的 Cordis context。
- */
-export function apply(ctx: Context): void {
-  const channel = service(ctx, approvalChannelToken);
-  service(ctx, toolsToken).register(
-    createAskUserTool(() => channel.current()),
-    ASK_USER_REGISTER_OPTIONS,
-  );
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, _config, signal) {
+    if (signal.aborted) return;
+    const channel = handles.approvalChannel;
+    handles.tools.register(
+      createAskUserTool(() => channel.current()),
+      ASK_USER_REGISTER_OPTIONS,
+    );
+  },
+});
+
+export const apply = plugin.apply;

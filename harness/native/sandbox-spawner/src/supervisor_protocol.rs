@@ -1,10 +1,6 @@
-//! 監督行程的控制面（[#1947](https://github.com/DemianLi/nexus-agent/issues/1947)，設計
-//! https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §五）：監督行程與它起的三種子行程（每條對話一個的對話行程、一個前台、一個宿主
-//! [#2569](https://github.com/DemianLi/nexus-agent/issues/2569)）之間的訊息。
-//! 這裡只定每則訊息的格式與意思（含哪一則回答哪一則）；什麼時候送、收到後怎麼處置，屬於監督行程（#2340）與各個子行程
-//! （對話行程 #2338、前台 #2341、宿主 #2569）。
-//! 一對＝同一條 thread 的 Rust 組合行程加 Node 葉子行程（[#2583](https://github.com/DemianLi/nexus-agent/issues/2583)，
-//! 監督行程還不起）；組合行程走對話行程的通道與編解碼。
+//! 監督行程的控制面：監督行程與它起的三種子行程（每條對話一個的對話行程、一個前台、一個宿主）之間的訊息。
+//! 這裡只定每則訊息的格式與意思（含哪一則回答哪一則）；什麼時候送、收到後怎麼處置，屬於監督行程與各個子行程。
+//! 一對＝同一條 thread 的 Rust 組合行程加 Node 葉子行程；組合行程走對話行程的通道與編解碼。
 //!
 //! **每條通道兩個方向的第一框都是 `hello`**，帶 [`PROTOCOL_VERSION`]：監督行程起了子行程就先送自己的，子行程送出的第一框也要是它的。
 //! 版本不相等就是錯配（同一次建置出貨的兩邊才相容，不做跨版本協商），判法見監督行程。給對話行程（含組合行程）與前台的 `hello` 另帶一個身分 token：
@@ -25,12 +21,12 @@ use crate::protocol::{DecodeError, Reader, Writer};
 
 /// 控制面的協定版本。兩邊各自的常數要跟 `supervisor-vectors.json` 的 `protocolVersion` 相等（兩邊的測試各自核對）；改了任何一則訊息的格式就加一。
 /// 宿主 socket 的協定版本另算（`nexus-host` 的 `HOST_PROTOCOL_VERSION`，向量檔 `host-vectors.json`）。
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// 宿主的 `--plugins` 檔案讀不了或解析不過時的結束碼。監督行程看它判斷插件清單壞了，所以放在兩邊共用的協定這裡。
 pub const HOST_EXIT_CONFIG: i32 = 4;
 
-/// 監督行程 → 對話行程，或一對裡的組合行程（[#2583](https://github.com/DemianLi/nexus-agent/issues/2583)）。
+/// 監督行程 → 對話行程，或一對裡的組合行程。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConversationCommand {
     /// 第一框。`token` 是這個行程連宿主時用的身分（ASCII）。
@@ -39,8 +35,10 @@ pub enum ConversationCommand {
     Bind { thread_id: Vec<u8> },
     /// 準備收：對話行程確認自己仍閒置才回 [`ConversationReport::Drained`]，否則回 [`ConversationReport::Busy`]。收掉是接著關 stdin。
     Drain,
-    /// 只給組合行程：同一對裡葉子行程現在的 pid，以最後收到的一則為準；組合行程只認這個 pid 的連線。監督行程目前還不送（#2583）。
+    /// 只給組合行程：同一對裡葉子行程現在的 pid，以最後收到的一則為準；組合行程只認這個 pid 的連線。
     Leaf { pid: u32 },
+    /// 只給組合行程：人核准了這條對話的 `interrupt_id`（[`FrontRequest::Approve`]）。組合行程交給核准帳本（沒開就不記）之後回 [`ConversationReport::Approved`]，帶回 `request`。
+    Approve { request: u32, interrupt_id: Vec<u8> },
 }
 
 /// 一輪的開始或結束。
@@ -55,7 +53,6 @@ pub enum TurnPhase {
 pub enum ConversationReport {
     /// 第一框。`runs_loop` 是這個行程宣告 agent loop 在自己這裡：[`ConversationReport::Turn`]、[`ConversationReport::Idle`]、[`ConversationReport::Busy`] 與
     /// [`ConversationCommand::Drain`] 的回答只由宣告的那個行程送。單獨一個對話行程一定要宣告；一對裡恰好一個宣告。
-    /// 監督行程目前只起單獨的對話行程，只檢查前半。
     Hello {
         version: u32,
         runs_loop: bool,
@@ -79,6 +76,10 @@ pub enum ConversationReport {
     Heartbeat,
     /// 回 [`ConversationCommand::Drain`]：確認仍閒置，不再接新的請求，可以收了。
     Drained,
+    /// 只有組合行程送：回 [`ConversationCommand::Approve`]。
+    Approved {
+        request: u32,
+    },
 }
 
 /// 前台要一條 thread 的對話行程時，這次打開是為了什麼。
@@ -86,7 +87,7 @@ pub enum ConversationReport {
 pub enum OpenMode {
     /// 要跑 agent。
     Run = 0,
-    /// 只讀歷史（設計 §7-3）：閒置時間短、名額滿時最先被逐出。
+    /// 只讀歷史：閒置時間短、名額滿時最先被逐出。
     ReadOnly = 1,
 }
 
@@ -101,9 +102,16 @@ pub enum FrontRequest {
     Ensure { thread_id: Vec<u8>, open: OpenMode },
     /// 前台用完了（例如讀完歷史），這條 thread 的行程可以先收。只收只讀開啟的；已經轉成一般的（收到過 `ensure(run)` 或 `turn(begin)`）不理，照閒置時限收。
     Release { thread_id: Vec<u8> },
+    /// 人核准了 `thread_id` 上的 `interrupt_id`。前台收到帶同一個 `request`、`recorded` 為真的 [`FrontEvent::Approved`] 才把答覆轉給對話行程。
+    /// `request` 是前台自己編的號。
+    Approve {
+        request: u32,
+        thread_id: Vec<u8>,
+        interrupt_id: Vec<u8>,
+    },
 }
 
-/// 對話行程為什麼結束（設計 §6-2 的七類，加上 [`DeathCause::Protocol`]）。碼從 1 起，[`FrontEvent::Stats`] 的 `deaths` 依碼的順序排。
+/// 對話行程為什麼結束。碼從 1 起，[`FrontEvent::Stats`] 的 `deaths` 依碼的順序排。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeathCause {
     /// V8 的 heap 上限。
@@ -170,6 +178,9 @@ pub enum FrontEvent {
         rss_kib: u32,
         deaths: [u32; DEATH_CAUSES],
     },
+    /// 回 [`FrontRequest::Approve`]。`recorded` 為真是這條 thread 的組合行程回了（沒開核准帳本或沒有日誌時不記，照回真）；沒有可交的組合行程
+    /// （不成對、那一對不在、還沒送 `hello` 或正在收）由監督行程直接回假。
+    Approved { request: u32, recorded: bool },
 }
 
 /// 宿主連線的身分是誰的。
@@ -234,6 +245,15 @@ pub enum HostReport {
         conn: u32,
         reason: Vec<u8>,
     },
+    /// 一個 `call` 被宿主的角色檢查拒絕（宿主帶 `--mcp-composition-only` 時，`mcp/client` 只收組合行程）：連線沒斷、身分沒撤，只是這一次被擋，
+    /// 呼叫方收到錯誤碼 `denied`。`pid` 與 `generation` 同 [`HostReport::Violation`]（那條連線所屬那一筆的序號），`service`、`method` 是被叫的（UTF-8）。
+    /// 監督行程照 pid 與序號找到現在的行程、寫一行稽核；對不上現在的行程的（上一個同號行程的回報）只寫稽核、`role` 記 `unknown`。
+    Denied {
+        pid: u32,
+        generation: u32,
+        service: Vec<u8>,
+        method: Vec<u8>,
+    },
     /// `--plugins` 的插件清單讀不了或解析不過，取代 `ready`；送完宿主就以 [`HOST_EXIT_CONFIG`] 結束。`reason` 是宿主寫的那句錯誤（UTF-8）。
     ConfigBroken { reason: Vec<u8> },
 }
@@ -242,6 +262,7 @@ const CMD_HELLO: u8 = b'w';
 const CMD_BIND: u8 = b'b';
 const CMD_DRAIN: u8 = b'd';
 const CMD_LEAF: u8 = b'l';
+const CMD_APPROVE: u8 = b'n';
 const REP_HELLO: u8 = b'V';
 const REP_READY: u8 = b'R';
 const REP_BOUND: u8 = b'B';
@@ -250,16 +271,19 @@ const REP_IDLE: u8 = b'I';
 const REP_BUSY: u8 = b'Y';
 const REP_HEARTBEAT: u8 = b'H';
 const REP_DRAINED: u8 = b'D';
+const REP_APPROVED: u8 = b'W';
 const REQ_HELLO: u8 = b'F';
 const REQ_ADMISSION_STOPPED: u8 = b'S';
 const REQ_ENSURE: u8 = b'E';
 const REQ_RELEASE: u8 = b'L';
+const REQ_APPROVE: u8 = b'A';
 const EV_HELLO: u8 = b'f';
 const EV_STOP_ADMISSION: u8 = b's';
 const EV_UP: u8 = b'u';
 const EV_DOWN: u8 = b'x';
 const EV_CAPACITY: u8 = b'c';
 const EV_STATS: u8 = b'm';
+const EV_APPROVED: u8 = b'o';
 const HCMD_HELLO: u8 = b'k';
 const HCMD_GRANT: u8 = b'a';
 const HCMD_REVOKE: u8 = b'r';
@@ -269,6 +293,7 @@ const HREP_READY: u8 = b'Q';
 const HREP_VIOLATION: u8 = b'P';
 const HREP_UNREGISTERED: u8 = b'N';
 const HREP_CONFIG_BROKEN: u8 = b'G';
+const HREP_DENIED: u8 = b'D';
 
 fn decoded<T>(
     mut r: Reader<'_>,
@@ -297,6 +322,14 @@ pub fn encode_conversation_command(command: &ConversationCommand) -> Vec<u8> {
             w.u8(CMD_LEAF);
             w.u32(*pid);
         }
+        ConversationCommand::Approve {
+            request,
+            interrupt_id,
+        } => {
+            w.u8(CMD_APPROVE);
+            w.u32(*request);
+            w.bytes(interrupt_id);
+        }
     }
     w.0
 }
@@ -313,6 +346,10 @@ pub fn decode_conversation_command(payload: &[u8]) -> Result<ConversationCommand
             },
             CMD_DRAIN => ConversationCommand::Drain,
             CMD_LEAF => ConversationCommand::Leaf { pid: r.u32()? },
+            CMD_APPROVE => ConversationCommand::Approve {
+                request: r.u32()?,
+                interrupt_id: r.bytes()?,
+            },
             _ => return Err(DecodeError("不認得的種類")),
         })
     })
@@ -342,6 +379,10 @@ pub fn encode_conversation_report(report: &ConversationReport) -> Vec<u8> {
         ConversationReport::Busy => w.u8(REP_BUSY),
         ConversationReport::Heartbeat => w.u8(REP_HEARTBEAT),
         ConversationReport::Drained => w.u8(REP_DRAINED),
+        ConversationReport::Approved { request } => {
+            w.u8(REP_APPROVED);
+            w.u32(*request);
+        }
     }
     w.0
 }
@@ -372,6 +413,7 @@ pub fn decode_conversation_report(payload: &[u8]) -> Result<ConversationReport, 
             REP_BUSY => ConversationReport::Busy,
             REP_HEARTBEAT => ConversationReport::Heartbeat,
             REP_DRAINED => ConversationReport::Drained,
+            REP_APPROVED => ConversationReport::Approved { request: r.u32()? },
             _ => return Err(DecodeError("不認得的種類")),
         })
     })
@@ -394,6 +436,16 @@ pub fn encode_front_request(request: &FrontRequest) -> Vec<u8> {
             w.u8(REQ_RELEASE);
             w.bytes(thread_id);
         }
+        FrontRequest::Approve {
+            request,
+            thread_id,
+            interrupt_id,
+        } => {
+            w.u8(REQ_APPROVE);
+            w.u32(*request);
+            w.bytes(thread_id);
+            w.bytes(interrupt_id);
+        }
     }
     w.0
 }
@@ -413,6 +465,11 @@ pub fn decode_front_request(payload: &[u8]) -> Result<FrontRequest, DecodeError>
             },
             REQ_RELEASE => FrontRequest::Release {
                 thread_id: r.bytes()?,
+            },
+            REQ_APPROVE => FrontRequest::Approve {
+                request: r.u32()?,
+                thread_id: r.bytes()?,
+                interrupt_id: r.bytes()?,
             },
             _ => return Err(DecodeError("不認得的種類")),
         })
@@ -462,6 +519,11 @@ pub fn encode_front_event(event: &FrontEvent) -> Vec<u8> {
                 w.u32(*count);
             }
         }
+        FrontEvent::Approved { request, recorded } => {
+            w.u8(EV_APPROVED);
+            w.u32(*request);
+            w.u8(u8::from(*recorded));
+        }
     }
     w.0
 }
@@ -481,6 +543,14 @@ pub fn decode_front_event(payload: &[u8]) -> Result<FrontEvent, DecodeError> {
             EV_DOWN => FrontEvent::Down {
                 thread_id: r.bytes()?,
                 cause: DeathCause::from_u8(r.u8()?).ok_or(DecodeError("不認得的死因"))?,
+            },
+            EV_APPROVED => FrontEvent::Approved {
+                request: r.u32()?,
+                recorded: match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(DecodeError("不認得的核准回條")),
+                },
             },
             EV_CAPACITY => FrontEvent::Capacity {
                 thread_id: r.bytes()?,
@@ -580,6 +650,18 @@ pub fn encode_host_report(report: &HostReport) -> Vec<u8> {
             w.u8(HREP_CONFIG_BROKEN);
             w.bytes(reason);
         }
+        HostReport::Denied {
+            pid,
+            generation,
+            service,
+            method,
+        } => {
+            w.u8(HREP_DENIED);
+            w.u32(*pid);
+            w.u32(*generation);
+            w.bytes(service);
+            w.bytes(method);
+        }
         HostReport::Unregistered { pid, conn, reason } => {
             w.u8(HREP_UNREGISTERED);
             w.u32(*pid);
@@ -606,6 +688,12 @@ pub fn decode_host_report(payload: &[u8]) -> Result<HostReport, DecodeError> {
                 reason: r.bytes()?,
             },
             HREP_CONFIG_BROKEN => HostReport::ConfigBroken { reason: r.bytes()? },
+            HREP_DENIED => HostReport::Denied {
+                pid: r.u32()?,
+                generation: r.u32()?,
+                service: r.bytes()?,
+                method: r.bytes()?,
+            },
             _ => return Err(DecodeError("不認得的種類")),
         })
     })
@@ -622,17 +710,7 @@ mod tests {
         let start = VECTORS.find(&format!("\"{group}\"")).unwrap();
         let section = &VECTORS[start..];
         let section = &section[..section.find(']').unwrap_or(section.len())];
-        section
-            .split("\"hex\": \"")
-            .skip(1)
-            .map(|rest| {
-                let hex = &rest[..rest.find('"').unwrap()];
-                (0..hex.len())
-                    .step_by(2)
-                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-                    .collect()
-            })
-            .collect()
+        crate::protocol::hex_values(section)
     }
 
     const T: &[u8] = b"0c4f1c8e-thread";
@@ -652,6 +730,10 @@ mod tests {
             },
             ConversationCommand::Drain,
             ConversationCommand::Leaf { pid: 4242 },
+            ConversationCommand::Approve {
+                request: 7,
+                interrupt_id: b"0123456789abcdef".to_vec(),
+            },
         ]
     }
 
@@ -680,6 +762,7 @@ mod tests {
             ConversationReport::Busy,
             ConversationReport::Heartbeat,
             ConversationReport::Drained,
+            ConversationReport::Approved { request: u32::MAX },
         ]
     }
 
@@ -699,6 +782,11 @@ mod tests {
             },
             FrontRequest::Release {
                 thread_id: T.to_vec(),
+            },
+            FrontRequest::Approve {
+                request: 1,
+                thread_id: b"t-1".to_vec(),
+                interrupt_id: "é".as_bytes().to_vec(),
             },
         ]
     }
@@ -741,6 +829,10 @@ mod tests {
             rss_kib: u32::MAX,
             deaths: [1, 2, 3, 4, 5, 6, 7, 8],
         });
+        events.extend([true, false].map(|recorded| FrontEvent::Approved {
+            request: 7,
+            recorded,
+        }));
         events
     }
 
@@ -793,6 +885,12 @@ mod tests {
             },
             HostReport::ConfigBroken {
                 reason: "清單壞了".as_bytes().to_vec(),
+            },
+            HostReport::Denied {
+                pid: 4242,
+                generation: 7,
+                service: b"mcp/client".to_vec(),
+                method: b"open".to_vec(),
             },
         ]
     }
@@ -888,7 +986,7 @@ mod tests {
         };
         expect(
             "conversationCommands",
-            &[CMD_HELLO, CMD_BIND, CMD_DRAIN, CMD_LEAF],
+            &[CMD_HELLO, CMD_BIND, CMD_DRAIN, CMD_LEAF, CMD_APPROVE],
         );
         expect(
             "conversationReports",
@@ -901,11 +999,18 @@ mod tests {
                 REP_BUSY,
                 REP_HEARTBEAT,
                 REP_DRAINED,
+                REP_APPROVED,
             ],
         );
         expect(
             "frontRequests",
-            &[REQ_HELLO, REQ_ADMISSION_STOPPED, REQ_ENSURE, REQ_RELEASE],
+            &[
+                REQ_HELLO,
+                REQ_ADMISSION_STOPPED,
+                REQ_ENSURE,
+                REQ_RELEASE,
+                REQ_APPROVE,
+            ],
         );
         expect(
             "frontEvents",
@@ -916,6 +1021,7 @@ mod tests {
                 EV_DOWN,
                 EV_CAPACITY,
                 EV_STATS,
+                EV_APPROVED,
             ],
         );
         expect(
@@ -930,6 +1036,7 @@ mod tests {
                 HREP_VIOLATION,
                 HREP_UNREGISTERED,
                 HREP_CONFIG_BROKEN,
+                HREP_DENIED,
             ],
         );
         let downs: Vec<DeathCause> = events()
@@ -1041,6 +1148,14 @@ mod tests {
         assert_eq!(
             decode_conversation_report(&[&hello[..5], &[2]].concat()),
             Err(DecodeError("不認得的 loop 宣告"))
+        );
+        let approved = encode_front_event(&FrontEvent::Approved {
+            request: 1,
+            recorded: true,
+        });
+        assert_eq!(
+            decode_front_event(&[&approved[..5], &[2]].concat()),
+            Err(DecodeError("不認得的核准回條"))
         );
         let mut ensure = encode_front_request(&FrontRequest::Ensure {
             thread_id: Vec::new(),

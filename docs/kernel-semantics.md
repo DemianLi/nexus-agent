@@ -1,0 +1,183 @@
+# nexus 內核的語意
+
+描述已合併的插件樹內核（`harness/native/sandbox-spawner/host/src/kernel/`，#2569）今天的行為，以及設計（[`design/plugin-contract-and-kernel.md`](design/plugin-contract-and-kernel.md)，#3026）要它長成的樣子。對照的 develop 是 `1f89fed19`；Cordis 是 `references/cordis` 的 `01b39624`（`v4.0.0-rc.12`），rutis 是 `references/rutis` 的 `921892d9`。兩份參考都只用來對齊語意與演算法，這份文件用自己的話寫，沒有引用它們的程式碼；列號指 [#3381 對照表](design/cordis-rutis-comparison.md) 的列。
+
+「已合併」指 `develop` 上現在的行為；「設計」指 #3026 拍板後要做的、今天還沒有的行為，每一段開頭標明。Cordis 語意對齊的 5 處已登記在 [`docs/ownership/provenance.json`](ownership/provenance.json)（#3393），第 11 節的表下面列出對得上的條目；清單那一側不改。
+
+## 1. 內核怎麼推進（已合併）
+
+內核單執行緒、不用 async runtime。所有狀態轉換都發生在 `Kernel::run` 裡：`mount`、`dispose`、`commit` 與插件經 `Cx` 做的登記，都只把 fiber 排進待做，不當場轉換。唯一的例外是事件派發（`emit`、`serial`、`waterfall`），它當場同步呼叫 listener，但 listener 也不能觸發狀態轉換。所以插件的回呼裡不會重入狀態機。宿主的事件迴圈每次醒來呼叫一次 `run`，睡多久看 `next_deadline`，醒來後用 `drain_events` 取走內核的事件寫 log 與稽核。（對照 Cordis 的 inertia 與每個 fiber 一個 driver：表 A10。nexus 設計要整棵樹一台收斂迴圈，今天的單執行緒推進已經是那個形狀。）
+
+## 2. fiber 的六個狀態（已合併；列 A1）
+
+| 狀態 | 意義 |
+| --- | --- |
+| Pending | 還沒 apply，或依賴不在 |
+| Loading | apply 回了「還沒好」，在等 |
+| Active | 已 apply |
+| Failed | apply 失敗、逾時，或自己回「停用」；照設定列掛上的，之後只有提交一棵再要這一列的樹（`commit`）救得回來；不是照設定列掛上的不歸提交管，要換只能收掉再重掛 |
+| Unloading | 在收尾 |
+| Disposed | 收完了；它的編號之後查不到，也不會被別的 fiber 重用 |
+
+- 每次轉換送一筆狀態事件。
+- 依賴的服務都在、提供者都 Active、版本符合宣告的範圍，fiber 才會 apply；缺一個就停在 Pending。
+- apply 失敗或逾時：這個 fiber 已經登記的 effect 全部收掉（回滾），停在 Failed，送一筆 `ApplyFailed`；自我停用同樣回滾並停在 Failed，送 `SelfDisabled`。這個 fiber 不會自己重來，照設定列掛上的，要救只能提交一棵再要這一列的樹，換一個候選頂替它（第 6 節）；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
+- 從沒啟用過的與 Failed 的 fiber 被收掉時，照樣經過 Unloading，收掉它們在啟用之前登記的 effect，再到 Disposed。
+- **設計（A1）**：保留這六態與 epoch，另加每個 fiber 的「裝載次數」，供診斷與重試預算用。TS 這一側的六態值表由 codegen 產生，取代 `harness/packages/nexus-sdk/src/conformance.ts:36-46` 那份抄來的 `FIBER_STATE`。
+
+## 3. epoch 與依賴換手（已合併；列 B2）
+
+`epoch` 是消費者實際綁定的 uid 清單（綁定見第 4 節）。已 Active 的 fiber 只在綁定的實體失效時才重新解析：提供者離開 Active 或被收掉、接線改指別處（授權與版本範圍是實體與消費者的固定屬性，綁定當時過了就不會變，不重查）。重新解析出的 epoch 跟原來不同，就先卸載再用新 epoch 重新 apply，相同就不動（等值合併）。同名的新實體出現時，已綁定的消費者不重載，等自己重新裝載才接新的。閘門只看三件事：存在（在消費者現在綁得上的提供者裡）、提供者 Active、版本範圍。設定不會在 fiber 身上改：換設定是提交（第 6 節）建一個新的候選 fiber。
+
+## 4. 服務與 uid（已合併；列 B1）
+
+- 服務以名稱登記、以型別取用；同名、同主體同時只能有一個提供者（別的主體各有一份，見下面〈綁定圖與擁有者〉）。每個實體帶一把服務鍵 `ServiceKey`（介面 id、版本、schema 雜湊；Rust 型別的服務由 `Service::NAME`、`VERSION`、`SCHEMA_HASH` 產生，後兩者沒寫就是 `0.0.0` 與空字串）。取用時先核鍵再核型別：介面 id 相同而版本或雜湊不同回 `ContractMismatch`（附雙方的鍵），鍵相同而型別不對回 `TypeMismatch`。
+- `Spec` 由內核複製後自己擁有，不要求 `'static`：編進執行檔的用 `Spec::fixed`（可放進 `static`），manifest 在執行期載入的用 `Spec::from_manifest`（缺 `name`、`inject` 缺 `service`、範圍寫法不合法、`events` 項不合法、`provides` 項不合法（名字空、重複、超過服務名上限、版本寫法不合法、多欄位）、不認得的欄位都拒絕）。codegen（#3028）不在這裡。
+- 每次 provide 產生一個新的 `uid`；消費者綁的是 uid，依賴它的 fiber 用 uid 判斷自己綁的實體還在不在。
+- 服務記錄目前 committed 了它的 fiber（`dependents`）；只要不是空的，提供者就不能收掉自己的 effect。
+- 讀 `inject` 沒宣告的服務回 `Undeclared`；宣告了但這個 fiber 現在沒有 committed 的實體回 `Inactive`。
+- **選配依賴**（`inject` 項帶 `optional: true`）：綁不到（沒有提供者、版本不符、接線被拒或多個候選）不擋 apply，事件照送，不列在快照的卡住邊裡；`Cx::unbound` 列出這次缺的名字，組合模式下葉子拿不到它的 handle。之後出現綁得上的提供者，epoch 變了就重載接上；綁到的提供者離開，也重載成缺著。兩列互相選配依賴會不會反覆重載沒有處理；葉子列能提供服務（第 12 節）之後，兩列 v2 插件寫得出這個組合。
+
+**通知的時機**：provide 與 fiber 進出 Active 都只把相關 fiber 排進待做（`kernel/fiber.rs:162-171`、`kernel/mod.rs:1292-1294`），由同一次 `run` 的 settle 接著推進（`kernel/fiber.rs:412-423`、`kernel/mod.rs:658-667`）；沒有「提供者一換，消費者當場在 provide 的呼叫裡被呼叫」的路。插件的回呼不會重入狀態機（`kernel/mod.rs:5-7`），所以回呼裡看不到半個狀態。
+
+**綁定圖與擁有者（已合併；列 B1、B2、B7、B13、B15、B16；程式在 `kernel/binding.rs`）**：
+
+- **綁定**是消費者的一項 `inject` 綁到一個提供者實體的 uid；消費者的綁定記在 fiber 上，提供者實體記綁著它的消費者（反向邊）。`Kernel::bindings` 列出整張圖，`Kernel::dependents_of` 由提供者那一列找到綁著它的消費者。提供者收掉前等綁著它的消費者先離開（drain），同第 5 節。
+- **主體**是有層級的路徑（機關／單位／使用者），空路徑是主機層。fiber 的主體預設承自父 fiber；`Row::Group` 的 `owner` 換掉底下整棵子樹的主體。`Row::per_owner` 由同一份範本對每個擁有者生出一個 group，就是「一人一份帶擁有者的提供者列」。提供者實體的主體是提供它的 fiber 的主體。
+- **擁有者檢查**：消費者只綁得到同主體的提供者；提供者用 `Cx::provide_shared` 宣告共享給某個前綴（逐段比），主體在那個前綴底下的消費者也綁得到。看不到的提供者對自動解析不存在，所以兩個擁有者要同名服務各有一份、互不可見；同一個主體同名只能有一個（`AlreadyProvided`）。擁有者檢查只在一個函式（`binding::may_bind`）；裝了政策表時，之後再過下面那一節的授權。
+- **明確接線**：自動解析在現在綁得上的提供者裡剛好一個就綁（候選只算不是自己提供的、提供者 ACTIVE、過得了 `may_bind` 的）；沒有就等；多個送一筆 `Ambiguous`、停在 PENDING，要用 `Kernel::wire(消費者, 服務名, 提供者那一列)` 指定。接線到看不到的提供者回 `Denied`、送一筆 `BindingDenied`（稽核用），不記；提供者還沒提供時先記，提供了才查，查不過一樣送 `BindingDenied`、消費者等。這取代 isolate：內核沒有隔離邊界，也沒有尚未實作的入口。
+- **只增事件紀錄與診斷快照**（#3403；列 B19、C3；程式在 `kernel/graph.rs`）：綁定（`Bound`／`Unbound`）、明確接線（`Wired`／`Unwired`）與訂閱（`Subscribed`／`Unsubscribed`）每次變動在變動當下追加一筆，編號從 1 連號；`Kernel::graph_log` 只回唯讀切片，舊的筆改不到也刪不掉。`graph::replay(紀錄)` 重建的圖等於當下的 `Kernel::graph()`。`Kernel::snapshot` 是當下的圖加卡住的邊：停在 PENDING 的消費者解析不到的依賴，原因是沒有現在綁得上的提供者、多個候選、接線被拒或版本不符。這份紀錄只記圖的邊；狀態轉換、被拒、委派、封住與隔離仍是 `KernelEvent`。
+- **訂閱是圖上的邊**：listener 登記時是一條 `Subscription`（登記者 fiber 到事件名），登記者卸載或 apply 回滾時邊被刪，各記一筆；派發仍走同一張 listener 表。一次性訂閱（第 7 節）在第一次呼叫之前刪邊。manifest 宣告訂閱還沒做（第 10 節）。
+- `wire` 與提交沒有呼叫者的身分檢查：能呼叫它們的只有宿主。
+
+**能力授權（已合併；列 B3、B4、B6、B17；程式在 `kernel/grant.rs`）**：授權以字串為鍵（服務名、方法名），身分是呼叫它的 fiber，不發可以傳來傳去的 handle 值。
+
+- **政策表**（`Kernel::set_policy`）：誰（插件名加主體前綴，或宿主）能對哪個服務（可再限定提供者那一列）做什麼。沒裝時綁定與讀服務只看擁有者；裝了之後沒列到的一律拒絕，同一組有多列時取最前面那一列。只能在掛任何插件之前裝。綁定時、宿主讀服務時與每次 `authorize` 都查。
+- **綁定參數**：範圍 `Scope` 是方法、路徑前綴與具名配額，取代 `intercept`。`authorize(消費者, 服務名, 方法)` 通過時把這次呼叫的範圍交回呼叫它的人；把範圍送到提供者手上還沒接。方法在範圍外回 `Denied`、送一筆 `AccessDenied`。
+- **比到哪裡**：只有走 `authorize` 的呼叫比到方法。`Cx::service` 與宿主的 `Kernel::service_for` 拿到的是型別值，授權單位是整個服務；宿主的 `Remote` 呼叫分派與葉子橋還沒接 `authorize`。
+- **子插件**：政策表只認宿主組出來的列（往上每一層都是根或 group）。插件掛的子插件（包括它 `load` 的列）只有父用 `Cx::delegate` 明確給它的授權；它自己宣告的 `inject` 在裝了政策表時綁不到；`authorize` 對它不論有沒有裝政策表都只看委派。
+- **委派**：只給直接的子 fiber，範圍必須整個落在委派者的範圍裡，超出就整個拒絕、不取交集，回 `Denied` 並送 `AccessDenied`；成功送 `Delegated`。子的主體也要過擁有者檢查。每次使用沿委派鏈往上查：父的綁定沒了回 `Expired`。換掉給某個子 fiber 的委派時，它往下委派出去的一併失效，不會復活。
+- **封住與撤銷**（`Kernel::seal(主體前綴)`；空路徑是整棵樹）：立即生效、不能解開，不等 `run`，也不走提交（提交可能回 `Busy`；設計 K12 說封住是期望樹的屬性，這裡先收成內核的狀態）。前綴底下持有的與指向它們的授權回 `Expired`；登記、接線、委派回 `Expired`；fiber 在之後的 `run` 卸載、不再 apply，進行中的 apply 取消。狀態分得開：重起中是 `Loading`／`Unloading`，已封住是 `Health::Sealed`。子插件與 group 的列是父的 effect，隨父收掉，所以留在樹上的是封住範圍裡最上層的列。晚到的葉子回報照版號丟棄（第 12 節）。
+- 稽核走 `KernelEvent`（`AccessDenied`、`Delegated`、`Sealed`），不在只增紀錄裡。
+- 葉子的工具閘門只有 `gate(listener)`（#3465）：授權名單在 TS 宿主，不在這張政策表，答案只能讓判定更嚴；宣告式規則表與 Rust 求值屬 #3415。C9 的易變欄位還沒做，改欄位的能力可以用同一套 `authorize` 表達。
+
+
+**設計（B10、B14）**：服務鍵改成「介面 id＋版本＋schema 雜湊」；服務是方法集合，沒有共用可變值。
+
+## 5. 卸載順序（已合併；列 A3、A4）
+
+- 先等依賴自己服務的 fiber 都卸載完（這段期間自己的 listener 與計時器照常被呼叫），再收自己的 effect。依賴者是自己的祖先、而且已經開始收 effect 的，不等（它在等這個 fiber 收完，否則互等）。
+- effect 照登記的反序開始收：同步的當場收完，回「還沒好」的交錯推進。
+- 子 fiber 是父 fiber 的 effect，輪到時只被要求收掉，實際卸載在之後的步驟；父等全部子 fiber 收完才結束卸載。
+- 一個 effect 收尾回錯，只寫一筆事件，不擋其他 effect。
+
+## 6. 提交期望樹（已合併；列 A14、C7、C12）
+
+執行期改樹只有一個入口 `Kernel::commit(tree)`：換設定、加列、拿掉列、換掉失敗的列，都是提交一棵新的樹。`mount` 只掛一個不歸提交管的 fiber，`load` 只在啟動時第一次填樹，`dispose` 收掉一個 fiber，三者都不改樹的期望狀態。
+
+- **接受或拒絕**：`commit` 當場檢查整棵樹，沒停用的列設定都解析得過、現在樹上必掛的列新樹裡都還在且沒停用。有一項不過就整棵拒絕：回 `CommitError`、送一筆 `CommitRejected`，樹上什麼都沒動，連 fiber 都沒建。同一時間只有一次提交在跑，之前那次還沒結束再提交回 `Busy`。
+- **對上舊的列**：同一層用列的名字加「第幾個同名的」對上。插件與設定都沒變的列不動；group 逐層比，改到哪一列就只動那一列。
+- **候選與舊版並存**：變了的列與新的列建成候選 fiber，各自照平常的規則 apply；候選提供的服務先暫存，名字表仍指著舊提供者，所以跟被取代或被拿掉的舊提供者同名不衝突；同一次提交裡新加的提供者與消費者看得到彼此。舊 fiber 在切換之前一個狀態都不動。
+- **健康才切**：每次 `run` 結束時判一次。候選有失敗或自我停用就立刻失敗；候選都穩定之後，每個候選的健康狀態都是 `Active` 才切換，否則失敗。切換才把候選的服務發佈到名字表、才開始收被取代與被拿掉的 fiber（依賴舊服務的 fiber 先重載、再收舊提供者，所以舊服務讀得到最後）、送 `Committed`。失敗則收掉候選、舊 fiber 與它們的服務都沒動、送 `CommitFailed`。
+- **失敗的列**：同一份設定再提交一次是重試，建一個候選頂替失敗或自我停用的那一個。重試花不花重試預算見第 13 節。
+- 候選在切換之前登記的 listener 與計時器照常運作，並存期間兩邊都會被叫到。
+
+**設計（A14、C7、C12）**：`restart`、`dispose`、`shutdown` 還沒各自成為入口，現在要重起就是再提交一次、要收掉就是提交一棵沒有那一列的樹；提交權照所有權政策、先過驗證函式，都等後面的內核卡。
+
+## 7. 事件（已合併；列 A8、C1、C2、C4；程式在 `kernel/event.rs`）
+
+- **事件型別**是名稱、schema 雜湊與固定的派發模式（emit、serial、waterfall）。Rust 型別由 `Event` 的常數給（沒寫就是 emit 與空雜湊）；插件的 manifest 用 `events` 宣告同一把鍵。宣告了某個名稱的插件，用鍵不同的型別登記或送出回 `EventMismatch`；沒宣告的名稱不查。用錯模式回 `WrongMode`。
+- listener 收到的是同一個 Rust 型別的事件，名稱一樣、型別不同的不會互相收到。
+- 派發時先取一份 listener 的固定快照；派發途中新登記或收掉的不影響這一次。
+- **順序**照期望樹：父在子前面，同層照列在樹上的先後；不是照列掛的（`mount`、`Cx::plugin`）排在列後面、照掛上的先後；同一個 fiber 的照登記先後。重新 apply、被提交換掉的列位置不變；提交插列或換順序，切換時才套上，切換之前候選排在同層所有現行的 fiber 後面。
+- **emit 與 serial**：一個回完才呼叫下一個。每個 listener 各自接錯：一個回錯，內核記一筆 `ListenerFailed`，其他照跑，送的一方不會收到這個錯。本地 listener 全是同步呼叫，所以兩種跑起來一樣；差別要到跨行程的 listener 才看得出來（設計：emit 不等回覆、serial 逐個等，#3415）。
+- **waterfall**：listener 收前一個的結果、回下一個。停在第一個沒做完的（回錯或被重入），後面的不呼叫；呼叫方拿到 `Flow::Stopped`，帶停下前的值（最後一個做完的結果；一個都沒做完就是送進去的值），內核在 `ListenerFailed` 之後記一筆 `WaterfallStopped`，帶做完幾個與那個值的文字（`WaterfallEvent::record`）。
+- listener 派發途中又觸發自己（重入）時，那一次不呼叫它，記成 `ListenerFailed`。
+- **訂閱選項**：`from` 是主體前綴，內核在呼叫之前比送出方的主體（發事件那個 fiber 的主體，宿主送的是空主體），不符的當作沒訂。`once` 在第一次呼叫之前註銷，回錯也算；被篩掉的不消耗。
+- `internal/` 開頭的名稱只給內核用：插件不能登記、也不能送。內核自己的事件走 `drain_events`，不經事件匯流排。
+- **設計（C1–C3，K9、K10）**，內核這一層還沒做（TS 匯流排那一側的葉子訂閱見第 12 節）：訂閱寫在 manifest；動態訂閱只能訂已宣告的事件；沒設 `from` 的訂閱也由內核按擁有者擋；發與聽是政策表上的能力、waterfall 另外授權並進稽核；葉子的跨行程派發（#3415）。
+
+## 8. 時限與計時器（已合併；列 A5、A6、A11）
+
+時限只對「回還沒好」的工作有效：一次同步呼叫本身不會被打斷，插件不能在 apply、poll、listener 裡阻塞。到了時限先呼叫 `cancel`，算成逾時。計時器掛在 fiber 上，是那個 fiber 的 effect；fiber 進 Unloading 之後、開始收 effect 之前計時器照樣會響，輪到收時跟著取消。
+
+**葉子的時限（已合併；列 A5；程式在 `kernel/leaf.rs`）**：葉子上一列的 apply 逾時（[`Limits::apply`](../harness/native/sandbox-spawner/host/src/kernel/deadline.rs)）或收尾逾時（`Limits::dispose`），內核照上面的規則處理（apply 逾時算失敗、回滾；收尾逾時記 `DisposeFailed`，照樣卸完），另外向擁有橋的一方請求殺葉子（`LeafLink::take_kill`）；殺了之後換世代（第 12 節）。被取代（期望樹換了）不算逾時，也沒有另外的取消指令：在途的 apply 等它的回報，再發 dispose；這段等待算在收尾的時限裡，葉子一直不回報照樣請求殺葉子。數字沿用同一份 `Limits`，不另開一組。
+
+**設計（A5、A7、A11）**：葉子 SDK 每次 apply 給專屬 `AbortSignal`（TS 這一側還沒做）；每筆 effect 一個時限加整棵樹一個時限，逾時輸出卡住的樹。
+
+## 9. 錯誤與 panic（已合併；列 A12）
+
+插件的 apply、poll、listener、計時器、收尾一律回結果，內核接住後轉成事件，不往外丟。release 建置是 `panic = "abort"`：插件 panic 等於宿主死掉，交給監督行程重起。**設計（A12）**：維持 abort，不做 `catch_unwind`；重起後由期望樹與對話紀錄重建，進行中那一輪標成中斷，記下引起崩潰的 fiber 或插件。
+
+## 10. 設計裡新增的語意（各條標明已合併或尚未）
+
+- **綁定圖與只增事件紀錄**（B13、B19）：綁定、接線、訂閱的變動已記進只增不改的紀錄（第 4 節）；還沒進紀錄的是狀態、被拒、委派、隔離、封住；診斷、稽核、重放、使用者看的框架圖都從它推出。
+- **訂閱是綁定圖上的邊**（C3）：邊與紀錄已有（第 4 節），順序與前綴篩選見第 7 節；還沒做的是 manifest 宣告訂閱、動態訂閱只能訂已宣告的事件。
+- **世代與過時回報**（A10、C19–C21；已合併，程式在 `kernel/leaf.rs`，細節在第 12 節）：葉子的回報帶世代號與序號，對不上當前期望就丟棄；葉子重起時撤除舊世代是一次原子的圖操作，之後沒有東西指向舊世代；新世代的葉子握手帶一次性憑證。還沒做的：進行中的呼叫回帶世代號的 `Unavailable`、回合標中斷、依崩潰歸因隔離（A12、A16）。
+- **重試預算與失敗指紋**（A13、A16；元件與內核重載已合併，程式在 `kernel/retry.rs`，細節在第 13 節）。
+
+## 11. 對照與偏離表
+
+欄位只放出處與一句話，不貼原始碼；細節在 #3381 對應列。
+
+| nexus（已合併或設計） | Cordis | rutis | 偏離與理由 | 列 |
+| --- | --- | --- | --- | --- |
+| 六個狀態，加裝載次數 | 同樣六態（`packages/core/src/fiber.ts:90-97`），沒有對外可見的裝載次數 | 六態，每次裝載 generation 加一 | 保留六態與 epoch，採 rutis 的裝載次數；理由是診斷與重試預算要能分「第幾次」 | A1 |
+| epoch 由綁定的 uid 組成，只有綁定實體消失才重載（已合併，#3402） | epoch ＝修訂號加依賴 uid，換手即重載（`fiber.ts:395-424`） | 比對上次依賴的集合，相同就合併、不重載 | 偏離 Cordis：新實體出現不重載；採 rutis 的等值合併 | B2、B13 |
+| 每次 provide 一個 uid；提供者等依賴者卸載完才收（已合併，#3402） | 同（`reflect.ts:202-238`、`fiber.ts:457-491`） | 提供者收掉時綁定先標成移除中，等消費者離開 | 保留；已綁定的消費者留在自己的 uid 上、舊實體 drain；同名在同主體內衝突、別的主體各有一份。反向邊用實體上的 `dependents`，名字到消費者的索引還沒做，`notify_name` 仍掃全部 fiber | B1、B13 |
+| 不做 isolate：擁有者是列的屬性，綁定檢查主體前綴，多個提供者明確接線（已合併，#3402） | `isolate` 換一張服務表，靠 Proxy 查找（`context.ts:65-69`） | 以（鍵、作用域）二元定址，isolate 回子 Ctx（`ctx.rs:254-267`），實例鍵與 scope 標記 | 偏離兩邊：不切表也不標作用域；擁有者是有層級的主體路徑，提供者宣告共享的前綴，消費者與提供者擁有者相同或在前綴底下才綁；多個提供者要明確接線，跨人接線回 `Denied` 並送 `BindingDenied` | B7、B15、B16 |
+| 授權是政策表加宣告式綁定參數，不帶任意檢查回呼、不做 intercept（已合併，#3407） | `Service.check` 以消費者身分跑回呼（`service.ts:6-37`）；`intercept` 沿父 ctx 鏈合併設定（`context.ts:71-77`） | check 閘門與 interceptor 在 0.19.0 都移除 | 偏離 Cordis：誰能取用由宿主的政策表決定，範圍隨呼叫交給提供者 | B3、B4 |
+| 子插件不繼承父的能力，委派只能縮小（已合併，#3407） | `extend` 以原型派生 ctx（`context.ts:55-63`） | 沒有原型派生 | 偏離 Cordis：子只拿父明確給的，父的綁定沒了一併失效 | B6 |
+| 封住主體前綴：授權立刻過期、拒新登記、不能解開（已合併，#3407） | 只有 dispose，收掉後同一個 ctx 仍可再掛插件 | 永久關閉子樹（`fiber.rs:1718-1724`） | 採 rutis，改成按主體前綴：登出或停用帳號一次撤掉那個人的列與授權 | B17 |
+| `inject` 宣告改在 manifest，鍵是介面 id＋版本 | 插件帶 inject、provide 欄位，依賴是執行期字串 | 單一 trait，依賴在編譯期由型別推出 | 偏離：用 manifest codegen 讓兩種語言共用一份來源，取 rutis 的編譯期檢查，不取它的 trait | B9、B10 |
+| 單一入口提交期望樹 | restart、update（可否決）、dispose | restart、update、set_config、shutdown | 偏離：收成一個入口，候選與舊版並存、健康才切換；不給 set_config | A14 |
+| 葉子執行器：指令與回報帶世代號與序號，過時的丟棄（已合併） | 沒有跨行程的執行器：fiber 與插件同在一個行程，轉換靠每個 fiber 的 promise 串接（`fiber.ts:408-491`） | 每個 fiber 一個 driver 任務與意圖佇列，同行程（`fiber.rs:250-262`、`fiber.rs:1198`） | 偏離兩邊：整棵樹只有一台收斂迴圈在 Rust，葉子是另一個行程、只執行；回報走會重排、重送的橋，所以要帶號才擋得住過時的 | A10 |
+| 換世代是一次原子的撤除，之後沒有東西指向舊世代（已合併） | 單行程，fiber 卸載即撤（無對應物） | 行程離開就撤它投影的每個槽，事件樞紐撤該工作階段的監聽者（`projection.rs:300-367`、`hub.rs:295-320`） | 採 rutis 的方向，改成一個原子操作：內核先清各列的期望與排著的指令，再把葉子擁有的 fiber 一次卸掉；同一個 fiber（編號與明確接線）在新世代重新 apply；在補新葉之前完成 | C21 |
+| 新葉子的世代號與一次性憑證，握手時核對（已合併） | 沒有 | 協定版本與工作階段握手（`session/rpc.rs:2268-2311`）；對照表沒有一次性憑證的做法 | 偏離：憑證每個世代一把、用過一次就作廢；放在橋上的 `begin` 呼叫，不放進 `hello` 框，所以不動橋的協定版本與向量檔 | C19、C20 |
+| 逾時不理會就殺葉子（已合併；`AbortSignal` 在 TS 那側還沒做） | 沒有 token，await 之後比對 epoch，變了就丟結果、不記失敗（`fiber.ts:433-445`） | 每次裝載新建取消 token，協作式（`fiber.rs:642-646`、`fiber.rs:964-970`） | 偏離：被取代不發取消指令，等回報；逾時請求殺葉子，是同行程的兩邊做不到的硬取消 | A5 |
+| 子 fiber 是父的 effect | 同（`fiber.ts:176-205`） | 帶 `Mount` 來源標記 | 採 rutis 的來源標記 | A4 |
+| 計時器是 effect | 獨立 timer 套件 | 沒有 | 保留，葉子補同語意 | A6 |
+| 逐個 listener 隔離，失敗記 `ListenerFailed` | emit 不接錯：一個丟錯傳回發的一方、後面的不跑 | 失敗送 error sink，不回給 emit | 採 rutis；這也是今天內核已有的行為 | A8 |
+| 事件派發模式先做 emit、serial、waterfall，固定在事件型別上（已合併） | 五種，呼叫的人挑 | 可序列化的五模式 | 偏離：不留跨行程同步；事件值是行程內的 Rust 型別 | C1、C2 |
+| listener 照期望樹排；`once` 與主體前綴是訂閱上的資料，不給 `prepend`（已合併） | 照登記先後，可 `prepend`；篩選是行程內函式 | 範圍描述子 | 偏離 Cordis：順序不跟插件起來的先後走，篩選過得了行程界 | C4 |
+| 訂閱寫在 manifest，是綁定圖的邊 | 監聽者是 effect | 以內部 effect 登記，附描述 | 偏離：訂閱在 manifest 是為了讓內核能在載入時接線、前綴篩選由內核強制 | C3 |
+| 只增的綁定圖事件紀錄 | 只靠 logger 與事件 | 結構化診斷，依賴狀態分類，等太久發事件 | 採 rutis 並加「只增、即儲存」 | B19、C14 |
+| 熱換：不就地換，換版後新對話用新版 | 三段式 HMR | dylib 從不卸載，dev 輪詢重載 | 偏離：兩邊都是就地換；nexus 要跑完才過期 | A9 |
+| 每個內核一份重試預算（組合行程裡就是每條對話一份），內核重載用它，插件可經 `Cx::retry_budget` 取同一份（已合併；還沒有插件接上） | 沒有預算 | 行程監督以指數退避重起，時間窗內有次數上限（`crates/rutis-host/src/restart.rs:20-34`）；各處自己數 | 採 rutis 的數字（1 秒起加倍到 30 秒、5 分鐘 5 次、穩定 60 秒歸零），內核這邊集中成一份，監督行程的退避還沒改用；內核只數次數，不照退避時間延後 apply | A16 |
+| 失敗記輸入指紋並計次（已合併） | 失敗停到 update（`packages/core/src/fiber.ts:408-424`） | 依賴集合變了就自動重試（`crates/rutis/src/fiber.rs:822-864`） | 指紋是插件宣告、設定加依賴的提供者列，用來辨認同一個失敗；指紋變了才自動重試還沒做，失敗的列仍不自己重來 | A13 |
+| 崩潰：abort 加監督行程重起，重建 | JS 例外變成 Failed | 接住 panic，fiber 進 Failed | 偏離 rutis：不做 `catch_unwind` | A12 |
+| 驗證：確定性模擬為主，TLA+ 只留一小段 | 單執行緒、無形式驗證 | 多執行緒，shuttle 與 TLA+ | 偏離：nexus 內核單執行緒，模擬就夠 | A15 |
+
+**跟出處清單對得上的條目**（`docs/ownership/provenance.json` 的 `semantic-correspondence`，以 nexus 側的檔與行區分）：`kernel/mod.rs:77-84`（六態，A1）；`kernel/fiber.rs:3-4` 與 `kernel/mod.rs:15`（epoch，B2）；`kernel/service.rs:38-46` 與 `kernel/mod.rs:467`（uid，B1）；`kernel/service.rs:12-33`（`inject`，B9）；`kernel/service.rs:43-46` 與 `kernel/mod.rs:20-21`（依賴者與卸載順序，B1）。
+
+## 12. 葉子執行器協定（已合併；列 A10、A5、C19–C21；程式在 `kernel/leaf.rs` 與 `composition/leaf_exec.rs`）
+
+葉子是帶版號的執行器：內核（Rust）擁有每一列的生命週期，對葉子下指令，葉子回報。
+
+- **兩個號**：世代號 `era` 是葉子每重起一次加一，序號 `seq` 是內核每發一道指令配一個，所有列共用一個計數，單調遞增、不重用，換世代也不歸零。世代號跟 `FiberId` 的槽位編號是兩回事。指令是 `Apply`、`Dispose`，回報是 `Applied`、`Disposed`、`Failed`，回報帶它回應的那道指令的兩個號。
+- **內核對每一列只記一個期望**：沒事、等 `seq` 的 apply 回報、已 apply（記世代）、等 `seq` 的 dispose 回報、失敗（帶葉子的訊息）。回報的世代不是現在的、序號不是這一列最後發的、種類跟期望不符、或沒有這一列，就是過時：丟棄，不改任何狀態、不寫圖紀錄、不送事件，只計 `stale_dropped`。
+- **葉子上的一列是內核裡一個普通的 fiber**（`LeafRow`）：apply 發 `Apply` 並回 `Pending`，回報 `Applied` 才到 ACTIVE；它登記的收尾 effect 在卸載時發 `Dispose`，等回報才算收完。apply 還在途時被收掉（期望樹換了），先等那道 apply 的回報、再發 dispose：葉子對同一列的兩道指令不會亂序到。依賴順序（apply 要等依賴 ACTIVE、dispose 要等依賴者先走）完全由內核既有的規則排，葉子不看跨列的順序。
+- **換世代是 `LeafLink::revoke`，一個操作**：世代加一、作廢排著還沒取走的指令、清掉各列的期望、發新的一次性憑證，再呼叫 `Kernel::revoke` 把葉子擁有的 fiber 一次卸掉。卸載時它們的 effect 看到的是「沒事可收」，不會對死掉的葉子發指令；它們提供的實體隨之移除，綁著它們的消費者各記一筆 `Unbound` 並重新解析，圖紀錄照常、重放得到的圖仍等於當下的圖。卸完之後同一個 fiber（編號與明確接線都留著）照原來的設定在新世代重新 apply。新葉子握手之前，新世代的指令排著、不送。
+- **一次性憑證**：每個世代一把，向作業系統要隨機位元組。葉子握手時要原樣帶回世代號與憑證；世代不是現在的、憑證不對、或已經用過，都不收（`WrongEra`、`BadCredential`）。
+- **在橋上**（`composition/leaf_exec.rs`）：`begin{era, credential}`（組合行程呼叫，葉子原樣回）、`apply`／`dispose{row, era, seq}`（組合行程呼叫，結果 `null` 只代表收到，回錯算這道指令失敗）、`report{row, era, seq, outcome, message?}`（葉子呼叫）。世代與憑證放在 `begin`，不放進 `hello` 框，所以不升橋的協定版本、不動 `pair-vectors.json`。橋斷線是 `LeafLost`，擁有者接著呼叫 `revoke`。
+- **葉子列提供的服務**（已合併；#3463）：列在 manifest 宣告 `provides: [{name, version}]`（`Spec.provides`）。葉子回報 `applied` 的那一刻內核才替這一列提供（`Cx::provide_leaf`），之後照第 4 節的規則：同名、同主體重複提供當場拒（`AlreadyProvided`），提供者等消費者卸載完才收。服務表裡的值只記提供者是葉子的哪一列，物件留在葉子。消費者綁到葉子列提供的服務時，那一列的 `apply` 另帶 `bindings: {服務名: 提供者那一列}`，取自內核 committed 的綁定，葉子照它取物件、不自己挑。
+- **葉子那一側**（`apps/harness/src/kernel-leaf.ts`）：`apply` 的回傳要剛好是 `provides` 宣告的那幾個物件，少了、多了、不是物件，那一列報 `failed`。別列拿到的 handle 直接呼叫提供者的物件，每次讀屬性與呼叫之前先看提供者那一列收掉沒有，收掉了拋含 `Expired` 的錯。只做到同一個葉子裡；跨葉子、跨行程的服務呼叫還沒有。撤銷只包一層：讀到的非函式屬性值與方法回傳的物件都不再包。葉子把每個提供的服務都交進樹（`LeafTree.adoptKernelService`），時間在報 `applied` 之前，也就是內核接受這筆提供之前，所以會被內核以 `AlreadyProvided` 拒掉的那一列，卸載之前也在樹上。宿主取的服務名照 `assignServices` 讀，同名取先交進來的那一筆；`systemPrompt` 只交快照；其他名字折進每條 thread 的 `registry.services`。列卸載就撤掉；已經組好的 thread 手上的物件不收回。
+- **葉子列的事件訂閱**（已合併；#3467）：v2 manifest 宣告 `subscribes: [事件名]` 的列多拿一個 `events` handle（不寫進 `consumes`，內核看不到這個欄位），`events.on` 只收宣告過的名字，其他拋含 `Denied` 的錯。監聽者掛進對話行程每條 thread 的 TS 事件匯流排（`packages/nexus-core/src/events.ts`），派發方式照那個事件的宣告；不經內核的事件匯流排，跨行程的派發還沒有。列卸載就撤掉，**已經組好的 thread 上也撤掉**（跟上一條提供的服務不同）；換上的新列只掛進之後組的 thread。single 模式的 v2 列同一套規則：轉接層（`v2-adapter.ts`）照 `subscribes` 給 `events`。
+- **攔截事件另外授權**（#3554）：派發方式是 waterfall 的事件（監聽者帶 `next()`，可以擋下或改寫），除了 `subscribes` 宣告之外，那一列的模組要在 `apps/harness/src/event-intercept-grants.ts` 的名單上；不在名單上的，single 與組合模式都在 `events.on` 拋含 `Denied` 的錯、那一列掛不起來。出廠名單只有 `@nexus/plugin-workspace-changes`。稽核還沒有（#2572）。
+- **逾時**：見第 8 節。apply 逾時、收尾逾時都是請求殺葉子，不是請求換世代；殺了、橋斷了，才由擁有者換世代。
+
+**驗證**：沿用 A10 原型（已移除，最後一版在 `52785d5bf` 的 `docs/design/a10-prototype/`）的亂數產生器與那幾種故障注入（隨機的期望變動、殺葉子、重起、指令與回報延遲重排、回報重送），換成真的內核與兩種傳輸（記憶體佇列、真的橋）；I1、I2 每一步查，I3、I4 在葉子處理指令時查，I5 在靜止之後查：I1 沒有 Active 的列指向舊世代；I2 葉子活著時每個 Active 的列都在葉子上；I3 葉子 apply 時依賴已在；I4 葉子 dispose 時沒有依賴者還在；I5 靜止之後收斂到期望（失敗的列扣掉）。三個突變（不丟過時回報、撤除不原子、依賴順序不由內核排）各自讓其中一條紅。測試在 `tests/kernel_leaf.rs` 與 `tests/leaf_bridge.rs`。
+
+**還沒做**：進行中的呼叫回帶世代號的 `Unavailable` 與回合標中斷；同一個 fiber 連續崩潰的歸因與隔離（A12、A16）。
+
+## 13. 重試預算與失敗指紋（已合併；列 A13、A16；程式在 `kernel/retry.rs`）
+
+- **每個內核一份**：預算是 `Kernel` 的欄位。組合行程一條對話一個內核（帶 `--tree` 才有），那一份就是按對話算；宿主的內核全機共用，它那一份不分對話。`Kernel::retry_budget` 與 `Cx::retry_budget` 拿到的是同一份，`Kernel::set_retry_budget` 換掉它。
+- **數字**（`RetryLimits`）：任一 5 分鐘內最多給 5 次；回傳的等待從 1 秒起每次加倍、最多 30 秒，要重試的東西上次跑滿 60 秒就從頭算。
+- **內核花預算的地方**：葉子重起（`Kernel::revoke`）這次呼叫裡有列要重新 apply 就花一次，不看列數（封住的列不會重新 apply，不算在內）；apply 一份欠帳的輸入（這個指紋失敗過，或葉子重起要不到預算時被停下，之後還沒成功過）每個 fiber 花一次，它之後因葉子重起或依賴換手再 apply 同一份不再為這件事花。輸入沒欠帳的 apply 不花。
+- **用完時**：那一列不 apply，停在 FAILED，送一筆 `RetryExhausted`；提交裡有這樣的候選就整次失敗。葉子重起要不到預算時，這批列卸掉之後都停在 FAILED。時間窗裡最舊的那次過期之後，下一次提交或重掛才重試得了。
+- **內核不延後 apply**：`RetryBudget::request` 回的等待由真正重起東西的一方照著等；內核不看它。
+- **指紋**：插件的宣告（名稱、`inject`、必掛、`events`、`provides`）、設定，加上每個綁到的依賴的服務名與提供者是哪一列（不是實體 uid，所以提供者重起之後指紋不變；缺著的選配依賴不在裡面）。程式版本不在裡面，`Spec` 沒有版本欄，它的 `build` 也不比。每次 apply 失敗送一筆 `FailureRecorded`，帶指紋的編號與這一列用這個指紋累計失敗幾次。列的身分是主體加上從根到它的列名，同一層同名又同主體的列共用紀錄。紀錄只在記憶體，組合行程重起就清空。
+- **還沒做**：依崩潰歸因只隔離出錯的那一列（今天葉子重起要不到預算就停掉整批）；確定性與暫時性錯誤的分類；指紋變了自動重試；MCP 重連接上預算（#3029；MCP 連線在宿主，要按對話算得另外開，不能直接拿宿主內核那一份）；組合行程與葉子行程的重起退避仍在監督行程，沒有改用這一份；看隔離與手動重設預算的權限。
+
+測試在 `tests/kernel_retry.rs`。

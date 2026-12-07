@@ -1,10 +1,9 @@
 /**
- * 模型工具的**行為**驗收——掛進真的 agent、走真的 pump、真的核准點
- * （[#177](https://github.com/DemianLi/nexus-agent/issues/177)）。
+ * 模型工具的**行為**驗收——掛進真的 agent、走真的 pump、真的核准點。
  *
  * 判準本身的單元在 `@nexus/plugin-goal` 的 `authority.test.ts`，那一層餵的是手做的事件
  * 序列。**這一份存在是因為那個序列長不長那樣，只有進入點說了算**：`turn/start{resume}`
- * 的**唯一生產者是 `thread-pump.ts:860-861`**（CLI 那條的 `runTurn` 只 append
+ * 的**唯一生產者是 `thread-pump.ts`**（CLI 那條的 `runTurn` 只 append
  * `kind: 'message'`，核准在同一輪的串流迴圈裡就地處理完，所以 CLI 走不到 resume 鏈）。
  * 手寫一段假的事件序列證不到「真的跑一次會長這樣」。
  *
@@ -25,7 +24,6 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 import { createGoalPlugin } from './goal.fixture.js';
 
@@ -63,7 +61,7 @@ async function buildPump(
     ],
     checkpointer: new MemorySaver(),
   });
-  const pump = new ThreadPump(agent as unknown as PumpAgent, threadId);
+  const pump = new ThreadPump(agent, threadId);
   const detach = attachSession(pump.sessions);
   return {
     pump,
@@ -99,8 +97,6 @@ describe('模型工具走真的 pump', () => {
   }, 20000);
 
   /**
-   * **這一條是這個檔的主角，也是卡片上的驗收句。**
-   *
    * 人打字 → 停在核准點 → 人按批准 → 模型在**恢復那一輪**呼叫 `create_goal`。日誌長成
    * `message → interrupt/raised → turn/end → resume`，寫成「最後一顆 `turn/start` 是不是
    * `message`」的實作會在這裡拒絕一個人剛剛動了兩次手的請求。
@@ -114,9 +110,9 @@ describe('模型工具走真的 pump', () => {
     try {
       await pump.submit({ kind: 'message', text: '幫我把整條升級流程做完' });
       // 先確認裝置真的停在核准點——不然下面那一輪證不到 resume 這件事。被停住的那次呼叫
-      // 留下一顆沒配對的 `tool/call`，落在中斷之前（#264：中斷不是落定）；叫出它的那次模型
-      // 呼叫在它前面留一對起訖（#266），起點之前是它的請求快照（#1020，格式 55 起），中間夾著回覆（#305），摘要器在起訖外層記一筆量測（#528）。人送出的話先進
-      // 送出佇列（#637），所以 `turn/start` 前後各夾一顆 `inbox/spliced`。第一句開跑時寫一顆退回標題（#647），在領走之後、
+      // 留下一顆沒配對的 `tool/call`，落在中斷之前（中斷不是落定）；叫出它的那次模型
+      // 呼叫在它前面留一對起訖，起點之前是它的請求快照，中間夾著回覆，摘要器在起訖外層記一筆量測。人送出的話先進
+      // 送出佇列，所以 `turn/start` 前後各夾一顆 `inbox/spliced`。第一句開跑時寫一顆退回標題，在領走之後、
       // 模型之前。
       expect(pump.sessionLog.events.map((event) => event.type)).toEqual([
         'inbox/spliced',
@@ -141,7 +137,7 @@ describe('模型工具走真的 pump', () => {
         response: { decisions: [{ type: 'approve' }] },
       });
 
-      // 恢復那一輪的起點真的是 `resume`，不是又一顆 `message`。它緊接在上面那十四顆之後（含 #1029 的 `approval/asked`）。
+      // 恢復那一輪的起點真的是 `resume`，不是又一顆 `message`。它緊接在上面那十四顆之後（含 `approval/asked`）。
       expect(pump.sessionLog.events[14]?.data).toEqual({ kind: 'resume' });
       const changes = pump.sessionLog.events.filter((event) => event.type === 'goal/change');
       expect(changes).toHaveLength(1);
@@ -168,7 +164,7 @@ describe('模型工具走真的 pump', () => {
       }) as never,
       plugins: [createGoalPlugin({ now: () => 100, newGoalId: () => `goal-${(serial += 1)}` })],
     });
-    const pump = new ThreadPump(agent as unknown as PumpAgent, 'goal-web-3');
+    const pump = new ThreadPump(agent, 'goal-web-3');
     const detach = attachSession(pump.sessions);
     try {
       // **繞過 pump 的 `submit`**：那條路一定會先 append 一顆 `turn/start{message}`。
@@ -185,7 +181,7 @@ describe('模型工具走真的 pump', () => {
         .map((message) => String(message.content));
       expect(toolText).toContain(TOOL_ERROR_PREFIX + GOAL_TOOL_AUTHORITY_MESSAGE);
       expect(pump.sessionLog.events.filter((event) => event.type === 'goal/change')).toEqual([]);
-      // 日誌上記的是錯誤（#273）。
+      // 日誌上記的是錯誤。
       expect(
         pump.sessionLog.events.flatMap((event) => {
           if (event.type !== 'tool/result') return [];

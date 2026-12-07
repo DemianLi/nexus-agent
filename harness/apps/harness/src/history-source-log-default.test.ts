@@ -3,8 +3,7 @@
  * 那一列關掉或掉下來、自己 copy 的清單、老日誌續接的預告與拋錯。
  */
 
-import { appendFile, cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { appendFile, cp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -17,22 +16,22 @@ import { createCliAgent } from './assembly-root.js';
 import { runCli } from './cli.js';
 import { createCordisRoot } from './cordis-root.js';
 import { foldTurn, serveClient, shippedPlugins, shippedPluginsWithConfig } from './fixtures.js';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 import { loadPluginConfig } from './plugin-config.js';
 import { runServe } from './serve-run.js';
 import { collectToolCatalog } from './tool-catalog.js';
 import type { RunningServe } from './serve-run.js';
 import { DEFAULT_HISTORY_SOURCE, HISTORY_SOURCE_ROW_DEFAULT } from './settings/history-source.js';
 import { assemblyDropsOf, startupWarning } from './startup-audit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { convertLegacyTwoFilesToGenerations } from './session-files.fixture.js';
+
+const temps = useTempDirs();
 
 let scratch: string;
 
 beforeEach(async () => {
-  scratch = await mkdtemp(join(tmpdir(), 'nexus-history-source-default-'));
-});
-
-afterEach(async () => {
-  await rm(scratch, { recursive: true, force: true });
+  scratch = temps.tempDir('nexus-history-source-default-');
 });
 
 /** 出貨清單疊上一個 patch（`[{ id, ... }]`）之後，走產品組裝，回 `historySource` 與組裝掉的列。 */
@@ -182,6 +181,7 @@ const REPLAYABLE_CLI = [
 async function resumeFixtureDefault(name: string): Promise<string> {
   const dir = join(scratch, `${name}-default`);
   await cp(join(FIXTURES, name), dir, { recursive: true });
+  await convertLegacyTwoFilesToGenerations(dir);
   const lines: string[] = [];
   const input = new PassThrough();
   input.end('還在嗎\n/exit\n');
@@ -199,6 +199,7 @@ async function resumeFixtureDefault(name: string): Promise<string> {
 async function resumeFixture(name: string, source: 'log' | 'state'): Promise<string> {
   const dir = join(scratch, name);
   await cp(join(FIXTURES, name), dir, { recursive: true });
+  await convertLegacyTwoFilesToGenerations(dir);
   const lines: string[] = [];
   const input = new PassThrough();
   input.end('還在嗎\n/exit\n');

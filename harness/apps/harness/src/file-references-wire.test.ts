@@ -1,5 +1,5 @@
 /**
- * `@` 引用在產品路徑上（#651）：**真的 serve、真的 HTTP、出貨的組裝**，不手搭 `createAgent`。
+ * `@` 引用在產品路徑上：**真的 serve、真的 HTTP、出貨的組裝**，不手搭 `createAgent`。
  *
  * 手搭的組裝自己交 `workspaceRoot`，`createCliAgent` 回傳它、`serve-run.ts` 轉交它那兩行就沒有觀察點（同
  * `deliverable-files.test.ts` 那組「錨」量過的事）。所以列檔的每一條都從 `runServe` 起。
@@ -7,8 +7,7 @@
  * 失效那一條用的是出貨的假模型腳本：它第二輪用 `write_file` 寫 {@link CLI_PROBE_FILE}，那就是「模型寫了新檔」。
  */
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import type { BaseMessage } from '@langchain/core/messages';
@@ -20,25 +19,24 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runTurn } from './cli.js';
 import { CLI_PROBE_FILE, createCliAgent } from './assembly-root.js';
 import { FILE_REFERENCE_PROMPT } from './file-references.js';
-import { exchangeServeToken, fetchWithCookie, serveClient, shippedPlugins } from './fixtures.js';
+import { loginToServe, fetchWithCookie, serveClient, shippedPlugins } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 
 let running: RunningServe | undefined;
-const roots: string[] = [];
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
 async function directory(prefix: string): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), prefix));
-  roots.push(root);
-  return root;
+  return temps.tempDir(prefix);
 }
 
 /** 一份夾具工作區：根上一個資料夾、一個檔，資料夾裡一個檔。 */
@@ -51,7 +49,7 @@ async function workspace(): Promise<string> {
 }
 
 async function serve(argv: readonly string[], cwd?: string): Promise<RunningServe> {
-  // 量的是列檔，不是私有根：給了 `--workspace` 就把可寫根固定成它（接縫，#1775 之前的形狀）。
+  // 量的是列檔，不是私有根：給了 `--workspace` 就把可寫根固定成它（接縫）。
   const at = argv.indexOf('--workspace');
   const workspace = at === -1 ? undefined : resolve(cwd ?? process.cwd(), argv[at + 1] as string);
   running = (await runServe({
@@ -166,7 +164,7 @@ describe('真的 serve 上的列檔', () => {
     const json = { 'content-type': 'application/json' };
 
     expect((await fetch(url, { headers: json })).status).toBe(401);
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     const withCookie = fetchWithCookie(cookie);
     expect(
       (await withCookie(url, { headers: { ...json, origin: 'http://evil.example' } })).status,
@@ -246,7 +244,7 @@ describe('講給模型聽的那一句', () => {
       expect(FILE_REFERENCE_PROMPT).toContain(tool);
       expect(tools).toContain(tool);
     }
-    expect(FILE_REFERENCE_PROMPT).toContain('`/` 就是工作區根');
+    expect(FILE_REFERENCE_PROMPT).toContain('`/`, the workspace root');
     expect(prompt).not.toContain(root);
   });
 

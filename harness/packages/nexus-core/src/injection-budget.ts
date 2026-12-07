@@ -1,5 +1,5 @@
 /**
- * **注入源的分項預算表**（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。
+ * **注入源的分項預算表**。
  *
  * 對話與工具結果以外、需要上限的注入源各有一列：它屬於哪一類、最多能放幾個位元組。表上沒有的源（系統提示其餘的中段）
  * 照樣量位元組，只是沒有上限。靠摘要壓不住這些來源的大小：系統提示上的摘要碰不到，訊息串裡的工作區指示被切掉之後會再放一則。
@@ -52,7 +52,6 @@ export type InjectionSourceId = keyof typeof INJECTION_SOURCE_BUDGETS;
 /**
  * 一個源在某個窗口下的上限。
  *
- * @param source - 表上的源。
  * @param contextWindow - 這次請求要走的模型的窗口（token）；取不到就不給；不是正的有限數也一樣，用絕對上限。
  * @returns UTF-8 位元組數。`deferrable` 是 `min(絕對上限, floor(窗口 × 4 × 比例))`，其餘是絕對上限。
  */

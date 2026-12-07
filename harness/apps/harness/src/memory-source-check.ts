@@ -1,5 +1,5 @@
 /**
- * **`serve` 起動時檢查 `memory` 來源讀不讀得到**（[#2271](https://github.com/DemianLi/nexus-agent/issues/2271)）。
+ * **`serve` 起動時檢查 `memory` 來源讀不讀得到**。
  *
  * 基座讀不到來源不拋錯也不警告，模型只看到 `(No memory loaded)`。有 `--workspace` 時新 thread 的 `/` 是私有根，來源寫成 `/MEMORY.md` 就會靜靜落空，
  * 所以起動時講一次。只警告，不擋啟動。

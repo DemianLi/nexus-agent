@@ -1,6 +1,5 @@
 /**
- * **計劃模式現在開著還是關著，即時看得到，重新整理之後也一樣**——[#895](https://github.com/DemianLi/nexus-agent/issues/895)
- * 的 harness 那一半。
+ * **計劃模式現在開著還是關著，即時看得到，重新整理之後也一樣**：harness 那一半。
  *
  * 規則（`pending` 不在內，理由見 `@nexus/wire` 的 `plan-mode.ts`）：
  *
@@ -19,15 +18,14 @@ import { MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry, SessionEvent, SessionLog } from '@nexus/core';
 import { PLAN_COMMAND_NAME } from '@nexus/plugin-plan-mode';
 import type { Event, WireClient } from '@nexus/wire';
-import { createWireClient, emptyConversation, PLAN_MODE, reduceAll } from '@nexus/wire';
+import { emptyConversation, PLAN_MODE, reduceAll } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { historyPage } from './conversation-history.js';
-import { loopbackRequest, shippedPlugins, TEST_BROWSER_AUTH } from './fixtures.js';
+import { shippedPlugins, TEST_BROWSER_AUTH, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -68,7 +66,7 @@ async function wire(): Promise<Wired> {
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
       attachSessions: (sessions, backgroundPort) => {
@@ -77,10 +75,7 @@ async function wire(): Promise<Wired> {
       },
     }),
   });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE_URL);
   const frames: Event[] = [];
   const events = await client.openEvents('t');
   void (async () => {
@@ -219,7 +214,7 @@ describe('只收 root 的', () => {
       checkpointer: new MemorySaver(),
       plugins: [worker],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'plan-root-only');
+    const pump = new ThreadPump(built.agent, 'plan-root-only');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

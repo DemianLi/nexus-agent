@@ -1,6 +1,6 @@
 /**
  * 工具卡的轉接層（[#1682](https://github.com/DemianLi/nexus-agent/issues/1682)）：一則 `ToolEntry` → SG `StepRow` 要的
- * `Step`，以及 nexus 自己畫在 trailing 與 children 槽裡的那幾樣。決議見 #1682 issuecomment-6255973486（Q1）、
+ * `Step`，以及 nexus 自己畫在 trailing 與 children 槽裡的那幾樣。決議見 #1682 issuecomment-6255973486、
  * issuecomment-6256031087（slots 附加、不取代）。
  *
  * - **狀態只走轉接層**：SG 的 `status` 只管兩件事（`running` 讓按鈕閃、群組的 running 判斷），`done` 與 `error` 在畫面上
@@ -11,7 +11,7 @@
  * - **明細**：一般工具用 SG 的 `detail`／`output`／`error`（`OutputBlock`），寫檔／改檔用 SG 的 `patch`（`DiffView`，#1685 B）。
  *   SG 欄位表達不了的（讀檔卡、搜尋卡、提問清單、交付清單、待辦快照、撞到輸出上限）由 `features/tool/card.tsx` 畫在 children 槽，**這幾種不設 `output`／`error`**：
  *   slots 是接在 SG 的明細後面（附加），兩邊都設就會把同一筆結果畫兩次（{@link ToolStep.resultInChildren}）。
- * - 參數照舊在 {@link INPUT_MAX_CHARS} 切頭尾（#958），結果照舊是 `toolOutput` 的頭、省略說明、尾（#601），組成一段字串。
+ * - 參數照舊在 {@link INPUT_MAX_CHARS} 切頭尾，結果照舊是 `toolOutput` 的頭、省略說明、尾，組成一段字串。
  *
  * @module
  */
@@ -38,6 +38,7 @@ import {
 import { TODO_WRITE, todosOf, todoSummary } from '@/features/tool/todo-view';
 import type { TodoItem } from '@/features/tool/todo-view';
 import type { ToolResultView } from '@/features/tool/adapter';
+import { toolSentence } from '@/features/tool/phrases';
 import { adapterOf } from '@/features/tool/tools';
 import { abortedToolLabel, STOPPED_STATUS_LABEL } from '@/features/tool/aborted';
 import { SUBAGENT_MAX_TOKENS_TEXT, subagentMaxTokensOf } from '@/features/tool/max-tokens-view';
@@ -76,6 +77,8 @@ export function sgStatus(entry: ToolEntry, stopped: boolean): Step['status'] {
 
 export interface ToolStep {
   readonly step: Step;
+  /** 畫成一列一句時的列名（`phrases.ts`）；只有執行中與完成的有。 */
+  readonly sentence: string | undefined;
   /** trailing 裡的狀態字。 */
   readonly statusText: string;
   readonly failed: boolean;
@@ -109,7 +112,7 @@ export function outputText(output: ToolOutput): string {
   return label === undefined ? output.head : `${output.head}\n${label}\n${output.tail}`;
 }
 
-/** 參數照 {@link INPUT_MAX_CHARS} 切頭尾（#958），中間一行講沒畫多少字。 */
+/** 參數照 {@link INPUT_MAX_CHARS} 切頭尾，中間一行講沒畫多少字。 */
 export function inputText(text: string): string {
   const clipped = clipMiddle(text, INPUT_MAX_CHARS);
   return clipped.dropped === 0
@@ -130,7 +133,7 @@ export function toStep(
   const failed = entry.status === 'failed' && !stopped && interrupted === undefined;
   const answered = entry.status === 'done';
   const questions = entry.name === ASK_USER_QUESTION ? questionsOf(entry.input) : undefined;
-  // 答案優先讀線上那一份（#439）：它不分分頁，重新整理與重播都在。本地那一則是舊日誌（沒有 `text`）的退路。
+  // 答案優先讀線上那一份：它不分分頁，重新整理與重播都在。本地那一則是舊日誌（沒有 `text`）的退路。
   const given =
     questions === undefined ? undefined : (answersOfText(entry.text) ?? answer?.answers);
   const paired =
@@ -205,6 +208,10 @@ export function toStep(
   };
   return {
     step,
+    sentence:
+      entry.status === 'running' || entry.status === 'done'
+        ? toolSentence(entry.name, entry.status, summary)
+        : undefined,
     statusText: stopped ? STOPPED_STATUS_LABEL : (interrupted ?? TOOL_STATUS_LABEL[entry.status]),
     failed,
     stopped,

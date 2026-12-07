@@ -1,5 +1,5 @@
 /**
- * 工具結果的外溢層（[#719](https://github.com/DemianLi/nexus-agent/issues/719)）：一則結果超過 token 預算，全文存到
+ * 工具結果的外溢層：一則結果超過 token 預算，全文存到
  * 宿主上，模型只收到頭尾預覽加一句「全文存在這裡、用 `read_file` 去讀」。
  *
  * ## 照 dsh 的部分（`packages/spill/spill-policy/src/index.ts`，`477b4f4`）
@@ -27,16 +27,14 @@
  * @module
  */
 
+import { plainText } from './nexus-message.js';
 import { HISTORY_READ_TOOL_NAME, HISTORY_SEARCH_TOOL_NAME } from './summary-head.js';
 import { toolNameOfCall } from './tool-call-step.js';
 import type { CoreToolListener } from './tool-pipeline.js';
 import { estimateTextTokens } from './token-estimate.js';
 
-/** 外溢的名字常數：不對應 stack 裡任何一格，監聽者也不帶名字；`@nexus/core` 主入口轉出它。 */
-export const SPILL_POLICY_MIDDLEWARE_NAME = 'nexusSpillPolicy';
-
 /**
- * 不外溢的工具：讀出來的東西再外溢，模型永遠讀不完。`read_file`，以及讀回被摘掉的原文的兩個工具（#2777），它們自己分頁、限筆數。
+ * 不外溢的工具：讀出來的東西再外溢，模型永遠讀不完。`read_file`，以及讀回被摘掉的原文的兩個工具，它們自己分頁、限筆數。
  */
 const EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   'read_file',
@@ -126,7 +124,6 @@ const GAP = '\n\n[...]\n\n';
  * 附在預覽後面的通知，逐字照 dsh `formatSpillNotice`（`notice.ts:21-24`）。
  *
  * @param omittedBytes - 略掉的 UTF-8 位元組數。
- * @param ref - 全文的定位。
  * @returns 括號包起來的一句話，前面沒有分隔。
  */
 export function formatSpillNotice(omittedBytes: number, ref: SpillRef): string {
@@ -229,18 +226,6 @@ function measure(text: string): { readonly tokens: number; readonly density: num
   return { tokens: Math.ceil(text.length / density), density };
 }
 
-/** 結果訊息的文字：字串，或全是文字區塊的陣列。有別的區塊（圖片等）就是 `undefined`。 */
-function plainText(content: string | readonly unknown[]): string | undefined {
-  if (typeof content === 'string') return content;
-  const parts: string[] = [];
-  for (const block of content) {
-    const typed = block as { readonly type?: unknown; readonly text?: unknown };
-    if (typed.type !== 'text' || typeof typed.text !== 'string') return undefined;
-    parts.push(typed.text);
-  }
-  return parts.join('\n');
-}
-
 /**
  * 把一則超過預算的文字換成預覽。回 `undefined` 表示不用換（沒超過）。存不下會拋。
  */
@@ -281,7 +266,6 @@ async function spill(
  * 外溢層：`tools/post-execute` 的 core 外層第一位。結果超過預算就存檔、換成預覽；只換內容，`status`、碼與其餘欄位由派發點沿用。
  * **沒有 closure 狀態，root 與每個子代理共用同一位**，儲存本身按會話分。
  *
- * @param options - 預算與儲存。
  * @returns 掛在 `tools/post-execute` 外層的監聽者。
  */
 export function createSpillPolicyListener(

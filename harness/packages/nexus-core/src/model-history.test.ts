@@ -1,5 +1,5 @@
 /**
- * 增量推導對整份重算逐位元組相同（[#2349](https://github.com/DemianLi/nexus-agent/issues/2349)）。
+ * 增量推導對整份重算逐位元組相同。
  *
  * 每一份日誌都**逐個前綴**比：同一個 {@link ModelHistoryCache} 依序吃 `events[0..k]`，每一步跟
  * `deriveConversation(events[0..k])` 比。只比最後一份的話，中途推錯、後來剛好被重建蓋掉的快取也會綠。
@@ -11,9 +11,17 @@
  * 出貨寫入器寫的夾具另在 `harness/apps/harness` 的 `model-history-fixtures.test.ts` 比。
  */
 
-import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
+import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
 
+import {
+  asking,
+  modelChat as chat,
+  reply,
+  result,
+  summaryMessage,
+  tool,
+} from './conversation.fixture.js';
 import {
   deriveConversation,
   ReplayFold,
@@ -61,36 +69,6 @@ function expectEveryPrefix(events: readonly SessionEvent[]): void {
       }
     }
   }
-}
-
-function asking(text: string, calls: readonly (readonly [id: string, name: string])[]) {
-  return toLoggedMessage(
-    new AIMessage({
-      content: text,
-      tool_calls: calls.map(([id, name]) => ({ id, name, args: {}, type: 'tool_call' as const })),
-    }),
-  );
-}
-
-const reply = (text: string) => toLoggedMessage(new AIMessage(text));
-const result = (id: string, name: string, text: string) =>
-  toLoggedMessage(new ToolMessage({ content: text, tool_call_id: id, name }));
-const summaryMessage = (text: string) =>
-  toLoggedMessage(
-    new HumanMessage({ content: text, additional_kwargs: { lc_source: 'summarization' } }),
-  );
-
-function tool(log: SessionLog, id: string, name: string, text: string): void {
-  log.append('tool/call', { callId: id, name, arguments: '{}' });
-  log.append('tool/result', { callId: id, isError: false, message: result(id, name, text) });
-}
-
-function chat(log: SessionLog, said: string, answered: string): void {
-  log.append('turn/start', { kind: 'message', text: said });
-  log.append('model/start', {});
-  log.append('assistant/message', { message: reply(answered) });
-  log.append('model/end', {});
-  log.append('turn/end', {});
 }
 
 describe('compaction/summary：切點之前的要拿掉', () => {

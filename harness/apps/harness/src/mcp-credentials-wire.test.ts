@@ -1,10 +1,10 @@
 /**
- * **MCP 設定以憑證名引用受管憑證檔**（[#1989](https://github.com/DemianLi/nexus-agent/issues/1989)）的接線：值從 harness 的憑證服務來，
- * 跟模型 key 同一條規則。plugin 那一側的機制（代入、prefix、池鍵、失敗訊息）在 `harness/packages/nexus-plugin-mcp/src/credentials.test.ts`。
+ * **MCP 設定以憑證名引用受管憑證檔**的接線：值從 harness 的憑證服務來，
+ * 跟模型 key 同一條規則。plugin 那一側的機制（代入、prefix、失敗訊息）在 `harness/packages/nexus-plugin-mcp/src/credentials.test.ts`，池鍵在 `harness/packages/nexus-mcp-pool/src/pool.test.ts`。
  *
  * | 入口 | 量什麼 | 拿掉哪一處會紅 |
  * | --- | --- | --- |
- * | 組裝根（`createCliAgent`）＋ store 的憑證服務 | 夾具 server 的 `read_env` 讀到受管檔的值 | `assembly-root.ts` 交 `mcp:credentials` 那一格、`connection.ts` 的代入 |
+ * | 組裝根（`createCliAgent`）＋ store 的憑證服務 | 夾具 server 的 `read_env` 讀到受管檔的值 | `assembly-root.ts` 交 `mcp.credentials@1` 那一格、`connection.ts` 的代入 |
  * | 同上，受管檔 0644、名字不存在 | 那一列沒有工具，警告指名憑證、不帶值 | `credentials.ts`（harness）`stored()` 的權限檢查 |
  * | 同上，帶池、受管值換了 | 下一條 thread 拿到新值（開著的照舊在 plugin 那一側量） | `pool.ts` 鍵裡的指紋 |
  * | `runCli`（沒帶 `--live`） | 啟動環境的值到得了子行程；受管檔的值到不了（不讀它） | `cli.ts` 交憑證服務那一格 |
@@ -14,20 +14,19 @@
  * **零憑證、零外部連線**：值是假的，server 是 stdio 子行程。
  */
 
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import type { BaseMessage } from '@langchain/core/messages';
 import type { PluginEntry } from '@nexus/core';
-import { McpConnectionPool } from '@nexus/plugin-mcp';
+import { McpConnectionPool } from '@nexus/mcp-pool';
 import type { McpPluginOptions } from '@nexus/plugin-mcp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { runCli } from './cli.js';
 import { CREDENTIALS_FILE, createCredentialService } from './credentials.js';
 import { bodyLog, foldTurn, serveClient, shippedPlugins, withScriptedModel } from './fixtures.js';
@@ -39,6 +38,9 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const FIXTURE_SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/fixture-server.ts', import.meta.url),
@@ -49,20 +51,15 @@ const FROM_FILE = 'zq7file-managed-0123456789';
 const FROM_ENV = 'zq7envr-process-0123456789';
 const NAME = 'NEXUS_TEST_MCP_PAT';
 
-const temporary: string[] = [];
 let running: RunningServe | undefined;
 afterEach(async () => {
   await running?.close();
   running = undefined;
   vi.unstubAllEnvs();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-mcp-credentials-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir('nexus-mcp-credentials-', { mode: 0o700 });
 }
 
 function managedFile(home: string, value: string, mode = 0o600): void {
@@ -74,12 +71,7 @@ function managedFile(home: string, value: string, mode = 0o600): void {
 /** 一列 stdio MCP：`MCP_TOKEN` 引用 {@link NAME}。夾具只回資料，所以核准整台設 allow，這一輪不停下來問人。 */
 const ROW: McpPluginOptions = {
   serverName: 'srv',
-  connection: {
-    transport: 'stdio',
-    command: process.execPath,
-    args: ['--import', 'tsx', FIXTURE_SERVER],
-    env: { MCP_TOKEN: { credential: NAME } },
-  },
+  connection: stdioConnection(FIXTURE_SERVER, { MCP_TOKEN: { credential: NAME } }),
   approval: { default: 'allow' },
 };
 
@@ -121,7 +113,7 @@ async function assembleAndRun(
     home,
     session.mcpPool === undefined ? {} : { mcpPool: session.mcpPool },
   );
-  // log 是產品預設，第一次 invoke 前要有日誌接著（#2814）。
+  // log 是產品預設，第一次 invoke 前要有日誌接著。
   const detach = built.attachSession(built.sessions);
   try {
     await built.agent.invoke(toAgentInvocation('看一下'), {

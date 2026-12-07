@@ -1,5 +1,5 @@
 /**
- * **MCP 連不上照樣起來**（[#751](https://github.com/DemianLi/nexus-agent/issues/751) 卡上第 7 項），走產品路徑：清單上
+ * **MCP 連不上照樣起來**，走產品路徑：清單上
  * `insert` 一列 `@nexus/plugin-mcp`，CLI 與 serve 各起一次。
  *
  * 「連得上／連不上」用一支包裝腳本切：旗標檔不在就立刻結束（握不成手），在就啟動真的假伺服器
@@ -7,44 +7,41 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runCli } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
-import { bodyLog, foldTurn, levelsOf, serveClient } from './fixtures.js';
+import { bodyLog, foldTurn, levelsOf, serveClient, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import type { ScriptedChatModel } from './scripted-model.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { seedHomePatch } from './plugin-journal.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 /** 假伺服器的工具在模型面的名字（`serverName` 是 `late`）。 */
 const LATE_TOOL = 'mcp__late__fetch_changelog';
 
-const temporary: string[] = [];
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 /** 一個私有 home：覆寫檔插一列 MCP，指到那支包裝腳本。回 env 與「讓伺服器恢復」的函式。 */
 function homeWithLateServer(extraConfig = ''): { env: NodeJS.ProcessEnv; recover: () => void } {
-  const home = mkdtempSync(join(tmpdir(), 'nexus-mcp-startup-'));
-  temporary.push(home);
-  chmodSync(home, 0o700);
+  const home = temps.tempDir('nexus-mcp-startup-', { mode: 0o700 });
   const flag = join(home, 'up');
   const wrapper = join(home, 'late-server.mjs');
   writeFileSync(
@@ -81,7 +78,7 @@ function homeWithLateServer(extraConfig = ''): { env: NodeJS.ProcessEnv; recover
 async function boundTools(env: NodeJS.ProcessEnv): Promise<readonly string[]> {
   const { plugins } = await loadDefaultPlugins({ env });
   const built = await createCliAgent({ live: false }, plugins);
-  // log 是產品預設，第一次 invoke 前要有日誌接著（#2814）。
+  // log 是產品預設，第一次 invoke 前要有日誌接著。
   const detach = built.attachSession(built.sessions);
   try {
     await built.agent.invoke(toAgentInvocation('說點什麼'), {
@@ -133,8 +130,7 @@ describe('MCP 連不上、沒寫 failOnStartupError', () => {
     await runCli({
       argv: ['說點什麼'],
       env,
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: () => undefined, error: (line) => errors.push(line) },
     });
     expect(errors).toEqual([
@@ -148,7 +144,7 @@ describe('MCP 連不上、沒寫 failOnStartupError', () => {
   }, 60_000);
 
   /**
-   * 卡上的驗收：serve 起得來、啟動時那段警告指名它；**伺服器恢復、背景重試連上之後開的下一條對話連得上**。
+   * serve 起得來、啟動時那段警告指名它；**伺服器恢復、背景重試連上之後開的下一條對話連得上**。
    * 還沒連上時組的對話在伺服器日誌記一行，連上了之後組的不記——那一行就是這條對話有沒有那台工具的判準（沒有
    * 警告＝工具註冊好了，CLI 那條量過工具清單）。退避調小，恢復之後不必等出廠的 500 ms 起跳。
    */
@@ -162,7 +158,7 @@ describe('MCP 連不上、沒寫 failOnStartupError', () => {
 
     await openThread('a');
     expect(lines.filter((line) => line.startsWith('[組裝] thread "a" 警告：'))).toHaveLength(1);
-    // 等級：門檻調到 warn 的主機看得到這一行（#1534 驗收 1）。
+    // 等級：門檻調到 warn 的主機看得到這一行。
     expect(levelsOf(raw, '[組裝] thread "a" 警告：')).toEqual(['W']);
 
     recover();
@@ -173,7 +169,7 @@ describe('MCP 連不上、沒寫 failOnStartupError', () => {
     );
     await openThread('b');
     expect(lines.filter((line) => line.startsWith('[組裝] thread "b"'))).toEqual([]);
-    // #1677 驗收 H：背景連上的那一份就是 b 用的那一份，不是 b 組裝時又連一次。
+    // 背景連上的那一份就是 b 用的那一份，不是 b 組裝時又連一次。
     const wrapper = join(env[HARNESS_HOME_ENV] ?? '', 'late-server.mjs');
     const alive = execFileSync('pgrep', ['-f', '--', wrapper])
       .toString()
@@ -185,9 +181,9 @@ describe('MCP 連不上、沒寫 failOnStartupError', () => {
 
 describe('MCP 掛上之後掉線', () => {
   /**
-   * **執行期的話走產品路徑到伺服器日誌**（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）。serve 的連線在池裡、
-   * 整台一份（[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)），不屬於哪一條對話：掉線重連的進度記在 `mcp` 這個
-   * logger 下，指名的是哪台 server（`mcp-client(<serverName>)`），不再是哪一條對話。
+   * **執行期的話走產品路徑到伺服器日誌**。serve 的連線在池裡、
+   * 整台一份，不屬於哪一條對話：掉線重連的進度記在 `mcp` 這個
+   * logger 下，指名的是哪台 server（`mcp-client(<serverName>)`），不是哪一條對話。
    */
   it('殺掉 MCP 子行程：伺服器日誌記下掉線與重連，指名那台 server', async () => {
     const { env, recover } = homeWithLateServer(
@@ -217,9 +213,9 @@ describe('MCP 掛上之後掉線', () => {
       () => heard('connection lost; reconnecting') && heard('reconnected (attempt 1/5)'),
       lines,
     );
-    // 不再掛在哪一條對話底下。
+    // 不掛在哪一條對話底下。
     expect(lines.filter((line) => line.startsWith('[外掛] thread "a"'))).toEqual([]);
-    // 等級：掉線重連的進度是 warn，門檻調到 warn 的主機看得到（#1534 驗收 1）。
+    // 等級：掉線重連的進度是 warn，門檻調到 warn 的主機看得到。
     const levels = levelsOf(raw, 'mcp-client(late): ');
     expect(levels.length).toBeGreaterThan(0);
     expect(new Set(levels)).toEqual(new Set(['W']));
@@ -228,7 +224,7 @@ describe('MCP 掛上之後掉線', () => {
 
 describe('MCP 連不上、寫了 failOnStartupError: true', () => {
   /**
-   * 那一列在啟動時那次試組掉了，照 #751 帶進每條對話：**之後的對話不再重試**，要到重啟才有——伺服器恢復了也一樣。
+   * 那一列在啟動時那次試組掉了，帶進每條對話：**之後的對話不再重試**，要到重啟才有——伺服器恢復了也一樣。
    *
    * **量法刻意讓伺服器一直連不上**：真的重試的話那條對話的組裝會再失敗一次、伺服器日誌記一行「這一條沒掛上」；
    * 一行都沒有，就是沒重試。伺服器先恢復再開對話的話，重試會成功而且一樣不記，量不出差別。對照是上面那條——沒寫

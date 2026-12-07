@@ -1,5 +1,5 @@
 /**
- * **插件宣告的會話投影，即時與重新整理之後長出同一份**——[#1026](https://github.com/DemianLi/nexus-agent/issues/1026) 的驗收。
+ * **插件宣告的會話投影，即時與重新整理之後長出同一份**。
  *
  * 走產品組裝：真的 `runServe`、真的 handler、真的 client，玩具插件（`projection-toy.fixture.ts`）用 `--patch` 插進出貨清單。
  * 玩具投影的 key 不在 `thread-pump.ts`、`conversation-history.ts`、`conversation.ts` 的任何一處——它能長進 web 的
@@ -29,25 +29,32 @@ import {
   PROJECTION,
   PROJECTION_KEY_PATTERN as WIRE_KEY_PATTERN,
   reduceAll,
+  STATS_LEDGER_PROJECTION,
+  USAGE_LEDGER_PROJECTION,
 } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { historyPage } from './conversation-history.js';
-import { serveClient } from './fixtures.js';
+import { serveClient, follow } from './fixtures.js';
 import { TOY_PROJECTION_KEY, TOY_PROJECTION_VERSION, toyUnit } from './projection-toy.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const TOY = fileURLToPath(new URL('./projection-toy.patch.yml', import.meta.url));
 const TOY_DISABLED = fileURLToPath(new URL('./projection-toy-disabled.patch.yml', import.meta.url));
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-/** 折出 `projections` 這一格。 */
+const LEDGER_KEYS: readonly string[] = [USAGE_LEDGER_PROJECTION, STATS_LEDGER_PROJECTION];
+
 const projectionsOf = (frames: readonly Event[]) =>
-  reduceAll(emptyConversation(), frames).projections;
+  Object.fromEntries(
+    Object.entries(reduceAll(emptyConversation(), frames).projections).filter(
+      ([key]) => !LEDGER_KEYS.includes(key),
+    ),
+  );
 
 /** 這串 frame 裡的 `projection` frame 酬載，照收到的先後。 */
 const projectionPayloads = (frames: readonly Event[]) =>
@@ -55,7 +62,8 @@ const projectionPayloads = (frames: readonly Event[]) =>
     .filter((frame) => frame.method === 'custom')
     .map((frame) => frame.params.data as { name: string; payload: unknown })
     .filter((data) => data.name === PROJECTION)
-    .map((data) => data.payload);
+    .map((data) => data.payload as { key: string })
+    .filter((payload) => !LEDGER_KEYS.includes(payload.key));
 
 let running: RunningServe | undefined;
 
@@ -86,20 +94,6 @@ async function untilProjectionFrames(frames: readonly Event[], count: number): P
   for (let tries = 0; tries < 400 && projectionPayloads(frames).length < count; tries += 1) {
     await settle();
   }
-}
-
-/** 開下行並在背景抽進陣列。 */
-async function follow(client: WireClient, threadId: string): Promise<Event[]> {
-  const frames: Event[] = [];
-  const events = await client.openEvents(threadId);
-  void (async () => {
-    try {
-      for await (const frame of events) frames.push(frame);
-    } catch {
-      // server 收掉時下行會斷，不是測試要量的事。
-    }
-  })();
-  return frames;
 }
 
 describe('玩具投影端到端', () => {
@@ -203,7 +197,7 @@ describe('單元拋錯只停用自己', () => {
   it('即時：壞的那個送一顆 failed、別的照常、之後不再重送；伺服器日誌講一次', async () => {
     const warnings: string[] = [];
     const pump = new ThreadPump(
-      {} as PumpAgent,
+      fakePumpAgent(),
       'proj-throw',
       undefined,
       undefined,

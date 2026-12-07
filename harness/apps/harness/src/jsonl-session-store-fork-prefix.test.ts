@@ -1,17 +1,13 @@
 /**
- * 讀盤時的分叉前綴（[#1579](https://github.com/DemianLi/nexus-agent/issues/1579)）：
+ * 讀盤時的分叉前綴：
  *
  * - header 的 `origin` 只准 `'subagent'`、`isSeeded` 只准 `true`；
  * - 帶 `isSeeded` 的要有 inherited 標記，沒帶的不能有。切點從標記推、不另外落盤；
  * - 驗證跑在尾端復原之後：標記本身被當成壞尾巴丟掉時拋損壞，標記之後的壞尾巴照常丟；
- * - 子代理目錄的唯一性只看切點之後（撤掉 #1549 N0603 的過渡）。
+ * - 子代理目錄的唯一性只看切點之後。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   SESSION_LOG_FORMAT_VERSION,
@@ -20,39 +16,38 @@ import {
   SessionSeq,
 } from '@nexus/core';
 
-import { legacyTwoFilePathsIn, openJsonlSessionStore } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionHeaderOf } from './session-files.fixture.js';
+import { openJsonlSessionStore } from './jsonl-session-store.js';
+import {
+  LEGACY_TWO_FILE_FORMAT_VERSION,
+  sessionHeaderOf,
+  writeGenerationFile,
+} from './session-files.fixture.js';
 import { isListedThread } from './session-list.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const roots: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+const temps = useTempDirs();
 
 /**
- * 同 `jsonl-session-store-read-validation.test.ts` 的 `written`：手寫一份舊兩檔（版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}），
- * 物件補 `seq` 與 `time: 1`，字串原樣寫成一行。
+ * 同 `jsonl-session-store-read-validation.test.ts` 的 `written`：手寫一份舊版本（{@link LEGACY_TWO_FILE_FORMAT_VERSION}）的世代檔，
+ * 物件補 `seq` 與 `time: 1`，字串原樣寫成一行。`version` 是世代檔名與 header 行的版本。
  */
 async function written(
   events: readonly (Record<string, unknown> | string)[],
   header: Record<string, unknown> = {},
+  version = LEGACY_TWO_FILE_FORMAT_VERSION,
 ): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), 'nexus-1579-'));
-  roots.push(directory);
-  const paths = legacyTwoFilePathsIn(directory, 'a');
-  await writeFile(
-    paths.header,
-    JSON.stringify({ version: LEGACY_TWO_FILE_FORMAT_VERSION, id: 'a', createdAt: 1, ...header }),
-  );
-  await writeFile(
-    paths.log,
+  const directory = temps.tempDir('nexus-1579-');
+  await writeGenerationFile(
+    directory,
+    'a',
+    version,
     events
       .map(
         (event, seq) =>
           `${typeof event === 'string' ? event : JSON.stringify({ seq, time: 1, ...event })}\n`,
       )
       .join(''),
+    header,
   );
   return directory;
 }
@@ -171,9 +166,9 @@ describe('子代理目錄的唯一性只看切點之後（撤掉 #1549 N0603 的
 
 describe('相容（驗收 6）', () => {
   it('50 的檔續接、續寫一筆之後 header 是這一版、沒有 isSeeded 也沒有 origin', async () => {
-    const directory = await written([turnStart, turnEnd], { version: 50, parentSession: 'root' });
+    const directory = await written([turnStart, turnEnd], { parentSession: 'root' }, 50);
     const resumed = await openJsonlSessionStore({ directory }).resume('a');
-    // 換版在續接時：舊兩檔遷成這一版的世代檔，header 行是這一版。
+    // 換版在續接時：舊版本的世代檔遷成這一版的世代檔，header 行是這一版。
     await resumed.stored.append([
       { type: 'session/end-seed', seq: SessionSeq(resumed.events.length), time: 2, data: {} },
     ]);

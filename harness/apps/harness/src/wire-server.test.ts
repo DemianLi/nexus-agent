@@ -1,4 +1,5 @@
 import { tool } from '@langchain/core/tools';
+import { adaptLangGraph } from '@nexus/core';
 import { createWireClient } from '@nexus/wire';
 import type { Event } from '@nexus/wire';
 import { createDeepAgent, StateBackend } from 'deepagents';
@@ -9,16 +10,17 @@ import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import {
   emptyCommandPoint,
   fetchWithCookie,
   noSessions,
   TEST_BROWSER_AUTH,
   testSessionCookie,
+  rawRequest,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
-import { pathnameOf, startWireServer } from './wire-server.js';
+import { pathnameOf } from './wire-mux.js';
+import { startWireServer } from './wire-server.js';
 import type { WireHandler } from './wire-handler.js';
 import type { WireServer } from './wire-server.js';
 
@@ -28,7 +30,7 @@ import type { WireServer } from './wire-server.js';
  * 其餘的協定行為都在 `wire.test.ts` 裡用 `(Request) => Response` 驗完了，不需要 socket；
  * 這一條驗的是**只有真的 socket 才驗得到的那一段**：`node:http` 的 stream 翻成 fetch
  * 型別、SSE 的 chunk 真的一顆一顆推出去而不是積到最後才吐。不需要任何憑證或外部服務
- * ——loopback 上自己開一個 port 就夠（[#31](https://github.com/DemianLi/nexus-agent/issues/31)）。
+ * ——loopback 上自己開一個 port 就夠。
  */
 
 let running: WireServer | undefined;
@@ -40,11 +42,13 @@ afterEach(async () => {
 
 describe('接上真的 socket', () => {
   it('開線就先吐一行 SSE 註解，代理層才不會把 header 壓著', async () => {
-    const agent = createDeepAgent({
-      model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
-      tools: [],
-      backend: new StateBackend(),
-    }) as unknown as PumpAgent;
+    const agent = adaptLangGraph(
+      createDeepAgent({
+        model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
+        tools: [],
+        backend: new StateBackend(),
+      }),
+    );
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
@@ -83,29 +87,31 @@ describe('接上真的 socket', () => {
     });
     const calls: string[] = [];
 
-    const agent = createDeepAgent({
-      model: new ScriptedChatModel({
-        turns: [
-          { content: '我來記。', toolCalls: [{ name: 'take_note', args: { text: '第一筆' } }] },
-          { content: '記好了。' },
+    const agent = adaptLangGraph(
+      createDeepAgent({
+        model: new ScriptedChatModel({
+          turns: [
+            { content: '我來記。', toolCalls: [{ name: 'take_note', args: { text: '第一筆' } }] },
+            { content: '記好了。' },
+          ],
+        }),
+        tools: [
+          tool(
+            async ({ text }: { text: string }) => {
+              await blocked;
+              calls.push(text);
+              return `已記下：${text}`;
+            },
+            {
+              name: 'take_note',
+              description: '記一段文字。',
+              schema: z.object({ text: z.string() }),
+            },
+          ),
         ],
+        backend: new StateBackend(),
       }),
-      tools: [
-        tool(
-          async ({ text }: { text: string }) => {
-            await blocked;
-            calls.push(text);
-            return `已記下：${text}`;
-          },
-          {
-            name: 'take_note',
-            description: '記一段文字。',
-            schema: z.object({ text: z.string() }),
-          },
-        ),
-      ],
-      backend: new StateBackend(),
-    }) as unknown as PumpAgent;
+    );
 
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
@@ -117,7 +123,7 @@ describe('接上真的 socket', () => {
       }),
     });
     running = await startWireServer({ handler });
-    // 這裡刻意包的是全域的 fetch——走的是真的 HTTP，只多帶一顆會話 cookie（#424）。
+    // 這裡刻意包的是全域的 fetch——走的是真的 HTTP，只多帶一顆會話 cookie。
     const client = createWireClient({
       baseUrl: running.url,
       fetch: fetchWithCookie(testSessionCookie(new URL(running.url).host)),
@@ -174,20 +180,6 @@ describe('接上真的 socket', () => {
     handler.close();
   });
 });
-
-/** 直接寫進 socket 的請求，才寫得出 absolute-form 的請求行與壞掉的網址（fetch 會先幫你正規化）。 */
-function rawRequest(port: number, text: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const socket = connect(port, '127.0.0.1', () => socket.write(text));
-    let data = '';
-    socket.setEncoding('utf8');
-    socket.on('data', (chunk: string) => {
-      data += chunk;
-    });
-    socket.on('end', () => resolve(data));
-    socket.on('error', reject);
-  });
-}
 
 describe('最後一道防線', () => {
   it('absolute-form 的請求行照樣處理：只取路徑與 query，帶的 authority 不算數', async () => {
@@ -338,7 +330,7 @@ describe('最後一道防線', () => {
 });
 
 /**
- * 選用的 gzip 壓縮（[#1570](https://github.com/DemianLi/nexus-agent/issues/1570)），逐條對 dsh `tests/webserver.spec.ts:313-401`。
+ * 選用的 gzip 壓縮。
  *
  * 用 `node:http` 的原始請求讀回應：`fetch` 會自己解壓，`content-encoding` 與位元組都被它吃掉，量不到「線上到底送了什麼」。
  */
@@ -411,6 +403,25 @@ describe('gzip 壓縮（#1570）', () => {
       }
     }
     expect(sizes[0]).toBeGreaterThan(sizes[1]!);
+  });
+
+  it('pipelining 的第二個請求（res.socket 還是 null）照樣壓', async () => {
+    running = await startWireServer({
+      handler: fixed(() => json(BIG_JSON)),
+      compression: { level: 1, thresholdBytes: 1024 },
+    });
+    const raw = await new Promise<string>((resolve, reject) => {
+      const socket = connect(Number(new URL(running!.url).port), '127.0.0.1');
+      const chunks: Buffer[] = [];
+      const head = (extra: string): string =>
+        `GET / HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\n${extra}\r\n`;
+      socket.on('connect', () => socket.write(head('') + head('Connection: close\r\n')));
+      socket.on('data', (chunk: Buffer) => chunks.push(chunk));
+      socket.on('close', () => resolve(Buffer.concat(chunks).toString('latin1')));
+      socket.on('error', reject);
+    });
+    expect(raw.match(/^HTTP\/1\.1 200/gmu)).toHaveLength(2);
+    expect(raw.match(/^content-encoding: gzip\r$/gimu)).toHaveLength(2);
   });
 
   it('不給選項不壓：同一個請求，沒有 content-encoding，位元組原樣（預設不變）', async () => {

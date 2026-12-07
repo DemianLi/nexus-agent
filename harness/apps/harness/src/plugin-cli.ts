@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 主機端的插拔寫入口（[#1412](https://github.com/DemianLi/nexus-agent/issues/1412)）。
+ * 主機端的插拔寫入口。
  *
  * ```
  * pnpm --filter @nexus/harness plugin disable <id>
@@ -71,7 +71,6 @@ export interface PluginCliPrinter {
   readonly error: (line: string) => void;
 }
 
-/** {@link runPluginCli} 的輸入。 */
 export interface PluginCliOptions {
   readonly argv: readonly string[];
   readonly env?: NodeJS.ProcessEnv;
@@ -218,9 +217,6 @@ function describeEffect(result: PluginChangeResult): string {
 }
 
 /**
- * 跑一次寫入口。
- *
- * @param options - argv、env、輸出。
  * @returns 退出碼：0 成功（含沒有改變任何東西）、1 驗不過或寫不了、2 用法錯。
  */
 export async function runPluginCli(options: PluginCliOptions): Promise<number> {
@@ -316,7 +312,7 @@ function drained(stream: NodeJS.WriteStream): Promise<void> {
 
 if (import.meta.main) {
   const code = await runPluginCli({ argv: process.argv.slice(2) });
-  // 排空輸出就 exit，不等事件迴圈自己收空：試掛丟下、還在握手的 MCP 子行程（`@nexus/plugin-mcp` `supervisor.ts` 檔頭偏離 6）
+  // 排空輸出就 exit，不等事件迴圈自己收空：試掛丟下、還在握手的 MCP 子行程（`@nexus/mcp-pool` `supervisor.ts` 檔頭偏離 6）
   // 握著 pipe，要等 SDK 的請求逾時才放（版本協商兩輪，最久約 120 秒）。exit 之後子行程的 stdin 收到 EOF：照 stdio 慣例
   // 會自己退出；掛著 `--guard` 的跟著行程走，其餘不理 EOF 的會留成孤兒（`docs/operations.md`〈孤兒行程〉）。
   await Promise.all([drained(process.stdout), drained(process.stderr)]);

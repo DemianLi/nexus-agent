@@ -1,5 +1,5 @@
 /**
- * MCP 那一列的核准宣告（[#1622](https://github.com/DemianLi/nexus-agent/issues/1622)）在插件這一層的驗收：設定的形狀、閘門對哪些
+ * MCP 那一列的核准宣告在插件這一層的驗收：設定的形狀、閘門對哪些
  * 工具回 `ask`、閘門跟工具同進同退。
  *
  * 「核准前 server 收不到 `tools/call`」量在 harness 那一側（`harness/apps/harness/src/mcp-approval-wire.test.ts`）：那裡才有核准中介層、
@@ -8,10 +8,12 @@
 
 import { fileURLToPath } from 'node:url';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { gateRulesListener } from '@nexus/core';
 import type { PreToolDecision, PreToolListener } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
-import { mcpApprovalGate, mcpApprovalSchema, unknownExempt } from './approval.js';
+import { mcpApprovalRules, mcpApprovalSchema, unknownExempt } from './approval.js';
+import type { McpApproval } from './approval.js';
 import { mcpConfigSchema } from './index.js';
 import type { McpPluginOptions } from './index.js';
 import { publicToolName } from './names.js';
@@ -83,11 +85,12 @@ describe('閘門的決定', () => {
     [publicToolName('crm', 'get_order'), 'get_order'],
     [publicToolName('crm', 'orders.search'), 'orders.search'],
   ]);
-  const gate = mcpApprovalGate(
-    'crm',
-    mcpApprovalSchema.parse({ exempt: ['get_order', 'orders.search'] }),
-    rawNameOf,
-  )!;
+  const gate = listenerOf(mcpApprovalSchema.parse({ exempt: ['get_order', 'orders.search'] }))!;
+
+  function listenerOf(approval: McpApproval): PreToolListener | undefined {
+    const rules = mcpApprovalRules('crm', approval, rawNameOf);
+    return rules === undefined ? undefined : gateRulesListener(rules, () => undefined);
+  }
 
   it('要問的工具回 ask，理由帶 server 名與 raw name', async () => {
     expect(await decide(gate, 'mcp__crm__update_order')).toEqual({
@@ -109,10 +112,8 @@ describe('閘門的決定', () => {
   });
 
   it('default: allow 不建閘門；default: ask 沒有 exempt 時整台都問', async () => {
-    expect(mcpApprovalGate('crm', mcpApprovalSchema.parse({ default: 'allow' }), rawNameOf)).toBe(
-      undefined,
-    );
-    const all = mcpApprovalGate('crm', mcpApprovalSchema.parse({}), rawNameOf)!;
+    expect(listenerOf(mcpApprovalSchema.parse({ default: 'allow' }))).toBe(undefined);
+    const all = listenerOf(mcpApprovalSchema.parse({}))!;
     for (const name of rawNameOf.keys()) expect((await decide(all, name)).kind).toBe('ask');
   });
 

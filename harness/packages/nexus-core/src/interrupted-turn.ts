@@ -1,5 +1,5 @@
 /**
- * 續接時把「當掉那一輪」的收尾**寫回日誌**（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）。
+ * 續接時把「當掉那一輪」的收尾**寫回日誌**。
  *
  * ## 缺的是什麼
  *
@@ -43,6 +43,7 @@ import type {
   StoredSessionHeader,
   StoredSessionReadOptions,
 } from './session-store.js';
+import { foldTurn, initialTurnFold, turnView } from './turn-fold.js';
 
 /** {@link scanOpenTurn} 掃到的：最後一輪開著沒有，與它還沒結清的東西。 */
 interface OpenTurnScan {
@@ -60,6 +61,7 @@ interface OpenTurnScan {
  * **`session/end-seed` 不重設**，見檔頭；與 dsh 的對照見 docs/interrupted-turn-and-invariant-vs-dsh.md 第二節。
  */
 function scanOpenTurn(events: readonly SessionEvent[]): OpenTurnScan {
+  let turn = initialTurnFold();
   let open = false;
   const unanswered = new Map<string, string>();
   const started = new Set<string>();
@@ -70,16 +72,13 @@ function scanOpenTurn(events: readonly SessionEvent[]): OpenTurnScan {
     openModelStarts.length = 0;
   };
   for (const event of events) {
+    turn = foldTurn(turn, event);
+    open = turnView(turn, { scope: 'whole' }).phase === 'open';
+    if (turn.last.kind === 'open' || turn.closer !== null) {
+      reset();
+      continue;
+    }
     switch (event.type) {
-      case 'turn/start':
-        open = true;
-        reset();
-        break;
-      case 'turn/end':
-      case 'turn/failed':
-        open = false;
-        reset();
-        break;
       case 'model/start':
         if (open) {
           // 新一次模型呼叫開始，代表上一批已經結清（或被基座在記憶體裡補掉了）：清掉待結的呼叫（與 dsh 的對照見 docs/interrupted-turn-and-invariant-vs-dsh.md 第二節）。
@@ -198,7 +197,7 @@ export interface ColdStoredSession {
 }
 
 /**
- * 冷讀一份已存的會話（[#1598](https://github.com/DemianLi/nexus-agent/issues/1598)）：唯讀打開、讀整份、在記憶體接上
+ * 冷讀一份已存的會話：唯讀打開、讀整份、在記憶體接上
  * {@link interruptedTurnClosers}，讓寫的那一方死在一輪中間的日誌也折得成收好尾的樣子。**不拿租約、不寫回**——要寫回走
  * {@link resumeClosingInterruptedTurn}。讀失敗原樣拋，由呼叫端分類。
  *
@@ -207,7 +206,6 @@ export interface ColdStoredSession {
  * 補結的 `seq` 接在最後一顆真事件後面，所以拿 `events.at(-1).seq` 當「讀到哪裡」的，記的是補結的那一顆。
  *
  * @param store - 存放處；只用它的唯讀打開。
- * @param id - 要讀的會話 id。
  * @param options - 原樣轉交 `read`。
  * @returns header、磁碟上的格式版本，與補平後的事件。
  * @throws `store.open` 或 `read` 拋的，原樣。
@@ -232,8 +230,6 @@ export async function readColdSession(
  *
  * **冪等**：補結寫下之後那一輪是收掉的，同一份檔再續接一次算不出補結。寫回失敗就放掉把手再拋，不留租約。
  *
- * @param store - 存放處。
- * @param id - 要續接的會話 id。
  * @returns 同 {@link SessionStore.resume}，`events` 多了補結。`resume` 交的是可共用的陣列（{@link shareStoredEvents}）時，
  *   交回的也是，補結原地凍住。
  * @throws `store.resume` 拋的，或補結寫不進去。

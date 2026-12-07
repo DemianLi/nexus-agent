@@ -1,13 +1,15 @@
 /**
- * 前台的 wire handler（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §三-3、§四）：
+ * 前台的 wire handler（設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §三-3、§四）：
  * 包住前台自己那一支 `wire-handler.ts`，**指名一條 thread 的請求轉給那條的對話行程**，其餘在前台答。
  *
  * - **閘門在前台**：先過本地那支的 `admit`（信任圍欄、cookie），過了才 `ensure`、才轉送。驗出來的身分放進內部標頭往下傳
  *   （`forwarded-principal.ts`），客戶端帶來的同名標頭由轉送器刪掉。
  * - **嵌入版兩道檢查**：前台先用本地那支的 `embedRefusal` 擋（白名單、是不是嵌入版開的、是不是這個身分的，冷讀 header），
  *   對話行程收到之後照樣再核一次；那一道拒絕時帶回原因，`access` 稽核由前台記（對話行程沒有稽核檔）。
- * - **嵌入版的 thread 下行由前台登記**（#2489）：開線先記 `opened`，每 {@link EmbedStreamGuard.intervalMs} 拿開線時的標頭重驗一次，
+ * - **嵌入版的 thread 下行由前台登記**：開線先記 `opened`，每 {@link EmbedStreamGuard.intervalMs} 拿開線時的標頭重驗一次，
  *   驗不過就切掉往對話行程的那條、記 `cut`；收掉記 `closed`。對話行程收不到 cookie，重驗只能在這裡做。
+ * - **核准先記再轉**（{@link FrontWireOptions.recordApprovals}）：`input.respond` 的回答是核准時，先經監督行程告訴那條 thread 的組合行程（{@link SupervisorClient.approve}），
+ *   拿到回條才轉送；拿不到就回可重試的錯，不轉。拒絕與其他回答直接轉。
  * - **前台自己答的**：列表、搜尋（搜之前請活著的對話行程排空，見 {@link flushLiveThreadsOverSocket}）、全域下行（不指名 thread）、`@` 的會話候選（冷讀磁碟，看不到還沒落盤的事件）；釘選與封存（整理檔只有前台一個寫的人）；`run.cancel` 在那條
  *   thread 沒有行程時（嵌入路由也一樣，本地答受理，同 single 取消一條沒在跑的）。評分一律轉送：它要寫那條 thread 的日誌，
  *   前台不載 thread，本地答只會是「還沒開過」。
@@ -29,10 +31,11 @@ import {
 
 import { randomUUID } from 'node:crypto';
 
-import type { EmbedAccessRoute, StreamRecord } from './embed-audit.js';
-import { IDENTITY_TABLE_STAT_INTERVAL_MS } from './embed-identities.js';
-import { EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './embed-profile.js';
-import type { EmbedCookieRefusal } from './embed-session.js';
+import { firstDecisionType } from './approval-reply.js';
+import type { EmbedAccessRoute, StreamRecord } from './embed/audit.js';
+import { IDENTITY_TABLE_STAT_INTERVAL_MS } from './embed/identities.js';
+import { EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './embed/profile.js';
+import type { EmbedCookieRefusal } from './embed/session.js';
 import {
   EMBED_REFUSED_HEADER,
   FRONT_CLOSING_HEADER,
@@ -44,6 +47,7 @@ import type { EnsureOutcome, SupervisorClient } from './supervisor-client.js';
 import type { OpenMode } from './supervisor-protocol.js';
 import {
   internalThreadPath,
+  json,
   parsePath,
   type EmbedStreamGuard,
   type IdleSweepingWireHandler,
@@ -78,23 +82,17 @@ export interface FrontWireOptions {
   /** 轉送給一條 thread 的請求拿到了對話行程的回應（不論狀態碼；那條 thread 不一定已組裝，看路由）。前台拿它去問 plugin 綁定（`front-plugins.ts`）。 */
   readonly onForwarded?: (threadId: string) => void;
   readonly warn?: (message: string) => void;
+  /** 回答是核准時先經監督行程告訴組合行程（{@link SupervisorClient.approve}）。省略是不送。 */
+  readonly recordApprovals?: boolean;
   /** 分叉出來的子 thread 的 id；省略用 `randomUUID`（測試給固定的）。 */
   readonly newThreadId?: () => string;
 }
 
-/** 前台登記中的一條嵌入版下行。 */
 interface ForwardedEmbedStream {
   readonly headers: Headers;
   cut(reason: EmbedCookieRefusal): void;
   /** 前台關機：記 `closed`（`server`），客戶端那頭以錯誤結束，斷掉往對話行程的那條。 */
   close(): void;
-}
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8' },
-  });
 }
 
 /** 指令的 envelope id；讀不到是 `null`（錯誤回應照樣回得出去）。讀的是複本，原本那份還要轉送。 */
@@ -106,6 +104,24 @@ async function envelopeId(request: Request, route: Route): Promise<number | null
     return typeof id === 'number' ? id : null;
   } catch {
     return null;
+  }
+}
+
+async function approvedInterrupt(request: Request, route: Route): Promise<string | undefined> {
+  if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
+  try {
+    const body = (await request.clone().json()) as {
+      params?: {
+        interrupt_id?: unknown;
+        responses?: unknown;
+        response?: unknown;
+      };
+    } | null;
+    const params = body?.params;
+    if (typeof params?.interrupt_id !== 'string' || 'responses' in params) return undefined;
+    return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -408,12 +424,17 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   }
 
   /**
-   * 分叉（https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §4-3）：來源的對話行程照 `handleFork`（`wire-handler.ts`）的第 1 到 4 步算出子 thread 的 seed
+   * 分叉（設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §4-3）：來源的對話行程照 `handleFork`（`wire-handler.ts`）的第 1 到 4 步算出子 thread 的 seed
    * （`fork-seed`；冷的來源用 `read-only` 開：照樣佔一格，名額滿時先被收），分得出去才替子 thread 開一個行程、交給它照第 5、6 步建（`fork-adopt`）。
    * 來源開不起來（名額滿）時回那一份，排在參數與切點的檢查之前；分不出去的、子 thread 建不起來的，原樣回對話行程的那一份；`fork-adopt` 回的不是 2xx（例如本文超過上限的 413）時回 `unknown_error`，
    * 已經開好的子行程照閒置時間收。
    */
-  async function forkAcross(request: Request, route: Route, id: number): Promise<Response> {
+  async function forkAcross(
+    request: Request,
+    route: Route,
+    id: number,
+    principal: WirePrincipal,
+  ): Promise<Response> {
     const body = await request.text();
     const unreachable = (threadId: string): Response =>
       json(errorResponse(id, 'unknown_error', `thread "${threadId}" 的對話行程連不上，請重試。`));
@@ -434,7 +455,11 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       childId,
       child,
       'fork-adopt',
-      JSON.stringify({ id, fork: result.fork }),
+      JSON.stringify({
+        id,
+        fork: result.fork,
+        ...(principal.kind === 'account' && { accountId: principal.accountId }),
+      }),
       request.signal,
     );
     if (adopted === undefined) return unreachable(childId);
@@ -470,6 +495,22 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       );
     }
     if (outcome.type !== 'up') return outcomeFailure(outcome, id, route.threadId);
+    const approved =
+      options.recordApprovals === true ? await approvedInterrupt(request, route) : undefined;
+    if (approved !== undefined) {
+      try {
+        await supervisor.approve(route.threadId, approved, request.signal);
+      } catch (error) {
+        if (request.signal.aborted) throw error;
+        return json(
+          errorResponse(
+            id,
+            'unknown_error',
+            `thread "${route.threadId}" 的核准沒有記下，這個回答沒有送出去，請重試。`,
+          ),
+        );
+      }
+    }
     const guarded =
       embedded && route.kind === 'stream' && principal.kind === 'embed' && guard !== undefined;
     // 嵌入版下行要能從這一側切：另開一支 signal，客戶端斷線或掃描切掉都中止往對話行程的那條。
@@ -543,6 +584,11 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         if (refusal !== undefined) return refusal;
         if (!EMBED_ROUTE_KINDS.has(route.kind)) return new Response('not found', { status: 404 });
       }
+      // 帳號：那條 thread 要是這個帳號的。在 `ensure` 之前擋，不為一條會被拒的 thread 起對話行程；對話行程收到之後照樣再核一次。
+      if (principal.kind === 'account') {
+        const notYours = await local.accountRefusal(pathname, principal);
+        if (notYours !== undefined) return notYours;
+      }
       // `@` 的會話候選是冷讀整個會話根，為一份清單起一個行程是反的；嵌入路由打不到它（`EMBED_ROUTE_KINDS`）。
       if (route.kind === 'session-references') return local.handle(request);
       if (route.kind === 'command') {
@@ -557,7 +603,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         if (isRunCancelMethod(route.method) && supervisor.socketOf(route.threadId) === undefined) {
           return local.handle(request);
         }
-        // 收尾中不開新一輪（#1787），同本地那支：`subagent.send` 一律擋；`run.start` 只擋沒有行程的（有行程的轉過去，
+        // 收尾中不開新一輪，同本地那支：`subagent.send` 一律擋；`run.start` 只擋沒有行程的（有行程的轉過去，
         // 窗前收過的重送由對話行程照 request_id 去重、拿回原本的 run_id）。不為一句不會收的話起一個對話行程。
         // 嵌入路由的 `thread.fork` 與讀不出 id 的照一般轉送；後者封包的錯由對話行程照 single 回。
         const forkId =
@@ -566,7 +612,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
             : null;
         if (forkId !== null) {
           if (admissionStopped) return serverClosing(forkId);
-          return forkAcross(request, route, forkId);
+          return forkAcross(request, route, forkId, principal);
         }
         if (admissionStopped) {
           if (route.method === SUBAGENT_SEND_METHOD) {
@@ -639,11 +685,11 @@ export function threadActivityOverSocket(
   };
 }
 
-/** 搜尋前排空整段最多等多久（#2689）：到了就不等，照舊冷讀。 */
+/** 搜尋前排空整段最多等多久：到了就不等，照舊冷讀。 */
 export const SEARCH_FLUSH_TIMEOUT_MS = 1_000;
 
 /**
- * 前台搜尋之前，請每條活著的對話行程把批次窗口裡的事件寫出去（#2689，`ThreadSearch` 的 `beforeList`）。
+ * 請每條活著的對話行程把還沒落盤的事件寫出去。
  *
  * - **只問行程表上已經有的**（`liveThreads`、`socketOf`），不 `ensure`：不為了搜尋起行程，也不讓監督行程重新計時閒置。
  *   不經 `onForwarded`：搜尋不是這條 thread 的請求。

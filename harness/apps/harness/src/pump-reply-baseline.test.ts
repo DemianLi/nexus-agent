@@ -1,5 +1,5 @@
 /**
- * **模型回覆講到一半時才接上的下行，要補到進行中那則**——[#953](https://github.com/DemianLi/nexus-agent/issues/953) 第二刀。
+ * **模型回覆講到一半時才接上的下行，要補到進行中那則**。
  *
  * 進行中那一次嘗試已吐出的前綴在連上時一次交出，之後的即時片段接在後面。我們的下行與歷史是兩個請求
  * （web 先開下行、再拿歷史），所以多了兩件事，這裡逐個釘：
@@ -14,23 +14,16 @@
 import { AIMessage } from '@langchain/core/messages';
 import { toLoggedMessage } from '@nexus/core';
 import type { ConversationState, Event } from '@nexus/wire';
-import { emptyConversation, reduceAll, reduceConversation } from '@nexus/wire';
+import { emptyConversation, reduceAll, reduceConversation, replyDigest } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { historyFrames } from './conversation-history.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
+import { until } from './fixtures.js';
 
 type AiEntry = Extract<ConversationState['entries'][number], { kind: 'ai' }>;
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 const CHANNELS = ['messages', 'tools', 'lifecycle', 'input', 'custom'] as const;
 
@@ -76,9 +69,9 @@ function fedAgent() {
   const pending: unknown[] = [];
   let wake: (() => void) | undefined;
   let ended = false;
-  const agent = {
+  const agent = fakePumpAgent({
     streamEvents: async (_input: unknown, config: { configurable: Record<string, unknown> }) => {
-      // 按了停止：像被切斷的模型請求那樣拋，pump 認的是中止訊號已經觸發（#276）。
+      // 按了停止：像被切斷的模型請求那樣拋，pump 認的是中止訊號已經觸發。
       const signal = Object.values(config.configurable).find(
         (value): value is AbortSignal => value instanceof AbortSignal,
       );
@@ -94,10 +87,9 @@ function fedAgent() {
       })();
     },
     getState: async () => ({ values: {} }),
-    updateState: async () => ({}),
-  };
+  });
   return {
-    agent: agent as unknown as PumpAgent,
+    agent: agent,
     feed: (frame: unknown) => {
       pending.push(frame);
       wake?.();
@@ -315,7 +307,7 @@ describe('回覆串流到一半才接上的下行', () => {
     expect(joined.frames).toEqual([]);
   });
 
-  it('下一則回覆開頭取代上一則：補送的是最新那一則', async () => {
+  it('上一則已落盤、下一則開頭：只補送下一則，上一則由歷史給', async () => {
     const run = await running();
     await run.send(start('r1', 'run-r1'));
     await run.send(text('r1', '第一則'));
@@ -333,6 +325,78 @@ describe('回覆串流到一半才接上的下行', () => {
       { text: '第一則', reasoning: undefined, streaming: false },
       { text: '第二', reasoning: undefined, streaming: true },
     ]);
+  });
+
+  it('前一則還沒落盤、下一則已經開頭：兩則都照原本的順序補送（#3572）', async () => {
+    const run = await running();
+    await run.send(start('r1', 'run-r1'));
+    await run.send(text('r1', '第一則'));
+    await run.send(finish('r1'));
+    await run.send(start('r2', 'run-r2'));
+    await run.send(text('r2', '第二'));
+
+    const joined = join(run.pump);
+    open.push(joined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(aiEntries(fold(run.pump, joined.frames))).toEqual([
+      { text: '第一則', reasoning: undefined, streaming: false },
+      { text: '第二', reasoning: undefined, streaming: true },
+    ]);
+    const seqs = joined.frames.map((frame) => frame.seq ?? -1);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+  });
+
+  it('日誌比 pump 讀到開頭還早記下的那一則：不留在待補送裡', async () => {
+    const run = await running();
+    run.pump.sessionLog.append('assistant/message', {
+      message: toLoggedMessage(new AIMessage({ content: '第一則', id: 'run-r1' })),
+    });
+    await run.send(start('r1', 'run-r1'));
+    await run.send(text('r1', '第一則'));
+    await run.send(finish('r1'));
+
+    const joined = join(run.pump);
+    open.push(joined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(joined.frames).toEqual([]);
+  });
+
+  it('`message-finish` 帶整則的指紋，即時與補送的一樣；日誌先記下的那一則也帶（#3572）', async () => {
+    const run = await running();
+    const early = join(run.pump);
+    open.push(early);
+    await run.send(start('r1', 'run-r1'));
+    await run.send(reasoning('r1', '想'));
+    await run.send(text('r1', '前半'));
+
+    const during = join(run.pump);
+    open.push(during);
+    run.pump.sessionLog.append('assistant/message', {
+      message: toLoggedMessage(new AIMessage({ content: '前半後半', id: 'run-r1' })),
+    });
+    await run.send(text('r1', '後半'));
+    await run.send(finish('r1'));
+    await run.send(start('r2', 'run-r2'));
+    await run.send(text('r2', '第二'));
+    await run.send(finish('r2'));
+    const late = join(run.pump);
+    open.push(late);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const digests = (frames: readonly Event[]) =>
+      frames.flatMap((frame) => {
+        const data = frame.params.data as { event?: string; digest?: unknown };
+        return data.event === 'message-finish' ? [data.digest] : [];
+      });
+    const expected = [replyDigest('前半後半', '想'), replyDigest('第二', '')];
+    expect(digests(early.frames)).toEqual(expected);
+    expect(digests(during.frames)).toEqual(expected);
+    expect(digests(late.frames)).toEqual([expected[1]]);
+    expect(
+      fold(run.pump, during.frames).entries.filter(
+        (entry) => entry.kind === 'ai' && entry.mismatch !== undefined,
+      ),
+    ).toEqual([]);
   });
 
   it('停止與重新整理撞在一起（#1044）：補送排著、回覆才被記成中斷的半段，畫面上仍只有一則', async () => {

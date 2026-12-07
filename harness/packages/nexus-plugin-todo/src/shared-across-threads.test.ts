@@ -11,14 +11,11 @@
 
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { pickSessionForCall, SessionRegistry } from '@nexus/core';
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
 import { checkSharedAcrossThreads } from '@nexus/sdk';
 import type { ThreadStep } from '@nexus/sdk';
-import { createSessionLookupProvider } from '@nexus/session/provider';
 import { langChainToolOf } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { NexusTool } from '@nexus/tools';
+import { describe, expect, it } from 'vitest';
 
 import * as todo from './index.js';
 
@@ -27,38 +24,27 @@ interface Mounted {
   readonly sessions: ReadonlyMap<string, SessionRegistry>;
 }
 
-const opened: Context[] = [];
-afterEach(async () => {
-  for (const root of opened.splice(0)) await root.fiber.dispose();
-});
-
 /** 掛一次：每條 thread 一張註冊表（root 日誌 id 就是 thread id），共用同一份查找與同一顆工具。 */
 async function mountFor(threads: readonly string[], allowParallel = true): Promise<Mounted> {
   const sessions = new Map(threads.map((thread) => [thread, new SessionRegistry(thread)]));
-  const tools = createToolsProvider();
-  const root = new Context();
-  opened.push(root);
-  await root.plugin(Loader);
-  Object.assign(root.loader.builtins, {
-    tools: tools.Provider,
-    'session-lookup': createSessionLookupProvider((config) =>
-      pickSessionForCall(sessions.values(), config),
-    ).Provider,
-    todo,
-  });
-  const create = (options: { id: string; name: string; config?: unknown }) =>
-    root.loader.create(options as never, null);
-  await create({ id: 'tools', name: 'cordis:tools' });
-  await create({ id: 'session-lookup', name: 'cordis:session-lookup' });
-  await create({
-    id: 'todo',
-    name: 'cordis:todo',
-    config: { allowParallelInProgress: allowParallel },
-  });
-  await root.loader.await();
-  const entry = tools.entries().find((item) => item.tool.name === todo.TODO_TOOL_NAME);
+  const registered: NexusTool[] = [];
+  todo.apply(
+    {
+      tools: {
+        register: (tool) => {
+          registered.push(tool as NexusTool);
+          return () => undefined;
+        },
+      },
+      sessionLookup: { forCall: (config) => pickSessionForCall(sessions.values(), config) },
+      log: { info: () => undefined },
+    },
+    { allowParallelInProgress: allowParallel },
+    new AbortController().signal,
+  );
+  const entry = registered.find((item) => item.name === todo.TODO_TOOL_NAME);
   if (entry === undefined) throw new Error('工具沒有註冊上去');
-  return { tool: langChainToolOf(entry.tool), sessions };
+  return { tool: langChainToolOf(entry), sessions };
 }
 
 /** 以某條 thread 的身分寫一次：回模型看到的字，與那條 thread 的日誌上現在有的 `todo/write`。 */

@@ -166,7 +166,7 @@ function human(log: SessionLog, text = '把這件事做完'): void {
 }
 
 /**
- * 解出一次回傳的 JSON，**並且對宣告的輸出 schema 驗過**（#252）。這個檔裡每一次成功的輸出
+ * 解出一次回傳的 JSON，**並且對宣告的輸出 schema 驗過**。這個檔裡每一次成功的輸出
  * 都走這裡，所以 schema 寫得太嚴——產品路徑上某一種真的輸出會被換成錯誤——在這裡就紅。
  */
 function parse(raw: string): { goal: unknown; activation?: unknown } {
@@ -620,9 +620,9 @@ describe('在續行輪次裡', () => {
   });
 
   /**
-   * **驗的時刻從「建條目」搬到「載入」**（#459）：設定現在走 `Config`，而條目是資料，
+   * **驗的時刻從「建條目」搬到「載入」**：設定現在走 `Config`，而條目是資料，
    * 沒有地方可以當場拋。搬到載入不是放寬——那時候才有 plugin id 可以指名，同其餘每一顆
-   * 有 `Config` 的 plugin（#453）。
+   * 有 `Config` 的 plugin。
    */
   it('門檻不是正整數的話，載入當場拋，而且原因是 TypeError', async () => {
     await expect(
@@ -643,7 +643,7 @@ describe('在續行輪次裡', () => {
   it('update_goal 的說明帶得出這一次的門檻', () => {
     const { tools } = bench({ blockedAfterConsecutiveRounds: 7 });
     const description = tools.get(GOAL_UPDATE_TOOL_NAME)?.value.description ?? '';
-    expect(description).toContain('at least 7 consecutive rounds');
+    expect(description).toContain('persisted 7 rounds in a row');
   });
 });
 

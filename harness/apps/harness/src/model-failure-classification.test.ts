@@ -1,11 +1,10 @@
 /**
- * 模型失敗的分類與「碼決定重試」（[#1437](https://github.com/DemianLi/nexus-agent/issues/1437)，S2 地圖 #1339）。
+ * 模型失敗的分類與「碼決定重試」。
  *
  * 判準是**真的生產者**：真的 `createLiveModel`（真的 `@langchain/openai`、`withInbandStreamErrors`、
  * `withStreamIdleTimeout`、`onFailedAttempt`）放進 `@nexus/core` 的 `retryModelCall`，對 loopback 上的假端點跑，再同時讀
  * 三樣東西：假端點收到幾個請求、日誌上 `llm/retry.failure` 的碼與狀態、拋出來的最後那顆錯誤經 `classifyTurnFailure` 之後
- * 的碼（`turn/failed.error`）。**手刻一顆錯誤物件看不出「投遞方式不同、錯誤長得不同」**——#1437 之前的毛病就在這裡：
- * 串流中段的內帶錯誤與斷流，`llm/retry` 記 `SERVER`／`TRANSPORT`，`turn/failed` 卻記 `UNKNOWN`。
+ * 的碼（`turn/failed.error`）。**手刻一顆錯誤物件看不出「投遞方式不同、錯誤長得不同」**。
  *
  * 一列一個投遞方式或一個狀態碼：
  *
@@ -13,15 +12,13 @@
  * - **C 同一顆錯同一個碼**：重打過的列，`llm/retry` 的碼等於 `turn/failed` 的碼；沒重打的列，只有 `turn/failed` 那一個。
  * - **D 碼決定重試**：假端點收到的請求數（可重試的碼 `RETRIES + 1`，其餘 1）。
  *
- * 端點的真實信封（逐字，來自 2026-10-15 對 `nvidia/nemotron-3-super-120b-a12b` 的 M2 實測，#1437 的卡上）：
+ * 端點的真實信封（逐字，來自 2026-10-15 對 `nvidia/nemotron-3-super-120b-a12b` 的 M2 實測）：
  * 超大 body 回 `400`＋`maximum context length`（沒有 413）、不存在的模型回 `404` 純文字。
  *
  * **零憑證、零外部連線**：loopback 上的假端點，key 是假的。
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MiddlewareError } from 'langchain';
 import { ContextOverflowError } from '@langchain/core/errors';
@@ -39,6 +36,7 @@ import {
   withStreamIdleTimeout,
 } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 /** 重打兩次：可重試的列請求數是 3，不可重試的是 1。 */
 const RETRIES = 2;
@@ -54,7 +52,7 @@ type Cell =
   | { readonly kind: 'bad-json' }
   | { readonly kind: 'silent' };
 
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let hits = 0;
 let cell: Cell = { kind: 'http', status: 500, body: {} };
@@ -139,16 +137,14 @@ beforeEach(async () => {
   hits = 0;
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'fake-key-for-loopback';
-  server = createServer(respond);
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+  server = await listenHttp(respond);
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await server.close({ closeAllConnections: true });
 });
 
 /** 把一次串流呼叫放進重試迴圈跑完，回日誌與最後那顆錯誤。 */
@@ -173,7 +169,7 @@ async function run(
   const log = new SessionLog('classification');
   const model = createLiveModel(config);
   let error: unknown;
-  // 真的圖裡，每一次模型呼叫都經過最內層那一格 `wrapModelCall`（它記下「這顆錯是模型呼叫拋的」，#1778）；這裡照樣包一層。
+  // 真的圖裡，每一次模型呼叫都經過最內層那一格 `wrapModelCall`（它記下「這顆錯是模型呼叫拋的」）；這裡照樣包一層。
   const guard = createTurnCancelModelSignal() as unknown as {
     wrapModelCall: (request: unknown, handler: () => Promise<unknown>) => Promise<unknown>;
   };
@@ -274,7 +270,7 @@ describe('B／C／D：HTTP 狀態（首事件之前）', () => {
 
   it('超大 body：端點回的是 400（不是 413）＋maximum context length → CONTEXT_WINDOW_EXCEEDED，不被 INVALID_REQUEST 搶走', async () => {
     // M2 實測的 6.3 MB body 回的信封，逐字。`@langchain/openai` 認得 `maximum context length`，
-    // 把它包成 `ContextOverflowError`；這一列釘的是併掉分類器之後，400 那一支不會蓋過它。
+    // 把它包成 `ContextOverflowError`；這一列釘的是 400 那一支不會蓋過它。
     cell = {
       kind: 'http',
       status: 400,
@@ -396,7 +392,7 @@ describe('B／C／D：串流（首事件之前與之後）', () => {
     const { log, error } = await run();
 
     expect(hits).toBe(RETRYING);
-    // C：#1437 之前這裡 turn/failed 是 UNKNOWN（那顆 APIError 沒有 status），llm/retry 卻是 SERVER。
+    // C：那顆 APIError 沒有 status，turn/failed 與 llm/retry 同是 SERVER。
     expect(classifyTurnFailure(error).code).toBe('SERVER');
     expect(retryRows(log).map((row) => row.code)).toEqual(['SERVER', 'SERVER']);
   }, 30_000);
@@ -410,7 +406,7 @@ describe('B／C／D：串流（首事件之前與之後）', () => {
     expect(retryRows(log).map((row) => row.code)).toEqual(['SERVER', 'SERVER']);
   }, 30_000);
 
-  // #1805：依 `error.type`、字串 `code`、訊息字樣分類；
+  // 依 `error.type`、字串 `code`、訊息字樣分類；
   // 這幾列**都不帶數字碼**，訊息也特意避開額度／超窗字樣，所以「拿掉讀 `type`」的突變會讓 AUTH／RATE_LIMIT／INVALID_REQUEST 三列紅。
   // `retryRows` 是監看（`createInbandWatcher`）回報的碼，`classifyTurnFailure(error)` 是 `turn/failed` 那一格，兩格要同碼；
   // 不重打的碼（`hits` 為 1）則是監看與分類器同樣認出它不在可重試集裡才成立。
@@ -511,7 +507,6 @@ describe('B／C／D：串流（首事件之前與之後）', () => {
     const { log, error } = await run();
 
     expect(hits).toBe(RETRYING);
-    // C：#1437 之前 turn/failed 是 UNKNOWN。
     expect(classifyTurnFailure(error).code).toBe('TRANSPORT');
     expect(retryRows(log).map((row) => row.code)).toEqual(['TRANSPORT', 'TRANSPORT']);
   }, 30_000);
@@ -527,10 +522,9 @@ describe('B／C／D：串流（首事件之前與之後）', () => {
 
   it('連線被拒（APIConnectionError）→ TRANSPORT，重打', async () => {
     // 先拿一個確定沒人聽的埠。
-    const probe = createServer();
-    await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done));
-    const dead = `http://127.0.0.1:${String((probe.address() as AddressInfo).port)}/v1`;
-    await new Promise<void>((done) => probe.close(() => done()));
+    const probe = await listenHttp();
+    const dead = probe.baseUrl;
+    await probe.close();
 
     const { log, error } = await run({ url: dead });
 
@@ -551,8 +545,8 @@ describe('B／C／D：串流（首事件之前與之後）', () => {
     cell = { kind: 'garbage' };
     const { log, error } = await run();
 
-    // D：碼不在 retryableCodes 裡就不重打。**這一列在 develop 上也只打 1 次**——串流的解析失敗發生在 AsyncCaller 外面，
-    // 沒有人回報，所以它分辨不出新舊；分得出來的是下一列（非串流）。
+    // D：碼不在 retryableCodes 裡就不重打。串流的解析失敗發生在 AsyncCaller 外面、沒有人回報，所以這一列不管重試怎麼判
+    // 都只打 1 次；分得出來的是下一列（非串流）。
     expect(hits).toBe(1);
     expect(classifyTurnFailure(error).code).toBe('UNKNOWN');
     expect(retryRows(log)).toEqual([]);
@@ -713,8 +707,8 @@ describe('E：不是供應商的錯，與被層層包住的供應商錯', () => 
   });
 });
 
-// #1557（N0478）：額度與超窗的供應商措辭。
-// 這裡走真的 `createLiveModel`＋`retryModelCall`＋loopback 假端點，把「只認碼」時代記成 `RATE_LIMIT`／`INVALID_REQUEST` 的說法收進來。
+// 額度與超窗的供應商措辭：只看狀態碼會記成 `RATE_LIMIT`／`INVALID_REQUEST` 的那些說法。
+// 這裡走真的 `createLiveModel`＋`retryModelCall`＋loopback 假端點。
 describe('N0478：供應商用措辭說額度用完或超出上下文（#1557）', () => {
   const quotaSentence =
     'You exceeded your current quota, please check your plan and billing details.';

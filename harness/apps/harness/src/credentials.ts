@@ -1,11 +1,10 @@
 /**
- * 憑證服務：按名字解析 key，分兩邊（[#730](https://github.com/DemianLi/nexus-agent/issues/730) 的 B 段、
- * [#1540](https://github.com/DemianLi/nexus-agent/issues/1540)）：
+ * 憑證服務：按名字解析 key，分兩邊：
  *
  * - **serve 掛受管檔，而且它最優先**：受管檔 > 啟動環境 > 目前資料夾 `.env` > harness home `.env`。
  *   使用者（管理者）明確存進受管檔的 key 必須一致生效，環境變數（CI、`EnvironmentFile=`、shell profile 替別的工具 export 的那一把）
  *   只在檔裡沒有值時才用。受管值蓋掉環境值時不警告、也沒有退回舊序的開關；起動時印一行來源（{@link describeKeySource}）。
- * - **一次性入口（CLI、eval、spike）不掛受管檔**：啟動環境 > 目前資料夾 `.env` > harness home `.env`，
+ * - **一次性入口（CLI、eval）不掛受管檔**：啟動環境 > 目前資料夾 `.env` > harness home `.env`，
  *   不 `stat`、不讀、不檢查受管檔，壞掉的受管檔也不擋：一次性任務自己帶進來的 key
  *   （`NVIDIA_API_KEY=… pnpm cli:live`）不該被共用 home 上的受管檔靜靜換掉。
  *
@@ -16,7 +15,7 @@
  *
  * - **`refs` 裡面**一律拒絕、不跳過：被靜靜忽略的條目讀起來就是「我存的憑證沒作用」。
  *   **`version`、`refs` 之外的頂層鍵不擋啟動**，解析器把鍵名與行號交回呼叫端，{@link createCredentialService} 經 `warn` 講一聲，
- *   **只講個數與行號，不印鍵名也不印值**。`records` 照舊拒絕：nexus 沒有這種憑證，放過它會讓人以為存進去的東西有作用。
+ *   **只講個數與行號，不印鍵名也不印值**。`records` 拒絕：nexus 沒有這種憑證，放過它會讓人以為存進去的東西有作用。
  * - **錯誤訊息不引原文**：YAML 解析器自己的訊息會把出錯那一行帶出來，而那一行是秘密。
  * - **讀之前先查權限**：group 或 other 有任何權限位元就拒絕，訊息帶 `chmod 600`（`owner-only.ts`，與瀏覽器會話密鑰檔共用）。
  *   還沒有寫入路徑（沒有設定頁，手動編輯）。
@@ -45,6 +44,7 @@ import {
   type YAMLError,
 } from 'yaml';
 
+import { isMissing } from './atomic-file.js';
 import { assertOwnerOnlyMode } from './owner-only.js';
 import type { LaunchEnvironment } from './launch-env.js';
 
@@ -63,7 +63,7 @@ export interface ResolvedCredential {
   readonly source: CredentialOrigin;
   /**
    * 那一層是哪個檔（`file` 是受管憑證檔、`project-env`／`user-env` 是那份 `.env`）；`env` 沒有。
-   * 只給錯誤訊息指名「去哪裡改」用（#1541），不含值。
+   * 只給錯誤訊息指名「去哪裡改」用，不含值。
    */
   readonly path?: string;
 }
@@ -86,7 +86,7 @@ export interface CredentialService {
    * @throws 任何一項不過。
    */
   check(): void;
-  /** 模型服務拒絕了憑證（[#2267](https://github.com/DemianLi/nexus-agent/issues/2267)）。原文可能帶部分金鑰，往外拋的錯只有固定句，這裡是唯一留原文的地方。 */
+  /** 模型服務拒絕了憑證。原文可能帶部分金鑰，往外拋的錯只有固定句，這裡是唯一留原文的地方。 */
   reportRejected(line: string): void;
   /** 換掉 {@link reportRejected} 的去處，預設是 stderr。serve 的日誌比憑證服務晚建好，所以是事後接。 */
   onRejected(sink: (line: string) => void): void;
@@ -103,7 +103,7 @@ function rejectionChannel(): Pick<CredentialService, 'reportRejected' | 'onRejec
 }
 
 /**
- * 一把憑證的名字長什麼樣：環境變數形狀。受管檔 `refs` 的鍵與 `live-model` 的 `apiKeyEnv`（#1604）共用這一條。
+ * 一把憑證的名字長什麼樣：環境變數形狀。受管檔 `refs` 的鍵與 `live-model` 的 `apiKeyEnv` 共用這一條。
  */
 export const CREDENTIAL_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
@@ -275,10 +275,6 @@ function shapeOf(document: Document): {
     : { depth, collectionKey, collectionKeyNodes };
 }
 
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
-}
-
 /** {@link parseCredentialsDocument} 的結果。 */
 export interface ParsedCredentialsDocument {
   /** `refs`：名字 → 值。 */
@@ -331,7 +327,7 @@ function mappingEntries(
  * @param file - 只用在訊息裡。
  * @param text - 檔案內容。
  * @returns `refs`：名字 → 值；`ignoredKeys`／`ignoredLines`：不認得、但不擋的頂層鍵名與各自的行號，照檔案順序。
- * @throws 不合格的內容；**訊息不含任何值，也不含鍵名**（#2667）：要指到某個鍵或 YAML 錯誤時只講行欄，因為鍵名的位置可能被誤貼了 key。
+ * @throws 不合格的內容；**訊息不含任何值，也不含鍵名**：要指到某個鍵或 YAML 錯誤時只講行欄，因為鍵名的位置可能被誤貼了 key。
  */
 export function parseCredentialsDocument(file: string, text: string): ParsedCredentialsDocument {
   const fail = (why: string): never => {
@@ -425,7 +421,7 @@ export function parseCredentialsDocument(file: string, text: string): ParsedCred
 
 /**
  * 換成同一個名字的兩個鍵，後一個會在 `toJS()` 裡靜靜蓋掉前一個（`true` 與 `"true"`、`1` 與 `"1"`）。
- * `yaml` 的 `uniqueKeys` 比的是同一個節點或純量的值，型別不同就算不同；這裡照名字再比一次，同樣講成 `DUPLICATE_KEY`（#2667）。
+ * `yaml` 的 `uniqueKeys` 比的是同一個節點或純量的值，型別不同就算不同；這裡照名字再比一次，同樣講成 `DUPLICATE_KEY`。
  */
 function uniqueEntries(entries: MappingEntry[], fail: (why: string) => never): MappingEntry[] {
   const seen = new Set<string>();
@@ -451,11 +447,6 @@ export interface CredentialServiceOptions {
   readonly warn?: (line: string) => void;
 }
 
-/**
- * 建憑證服務。
- *
- * @param options - 見 {@link CredentialServiceOptions}。
- */
 export function createCredentialService(options: CredentialServiceOptions): CredentialService {
   const file = join(options.home, CREDENTIALS_FILE);
   const warn = options.warn ?? ((line: string) => void process.stderr.write(line));
@@ -508,7 +499,7 @@ export function createCredentialService(options: CredentialServiceOptions): Cred
     good = { signature, refs: parsed.refs };
     warned = undefined;
     // 這是一份好檔：多出來的頂層鍵不擋、不算重載失敗。同一份 stat 簽章在上面就回快取了，所以每份檔只講一次。
-    // 只講個數與行號，不印鍵名也不印值（#2667）：鍵名的位置可能被誤貼了 key。
+    // 只講個數與行號，不印鍵名也不印值：鍵名的位置可能被誤貼了 key。
     if (parsed.ignoredKeys.length > 0) {
       warn(
         `credentials: 受管憑證檔 ${file} 有 ${String(parsed.ignoredKeys.length)} 個不認得的頂層鍵（第 ${parsed.ignoredLines.map(String).join('、')} 行），已略過；只有 version 與 refs 底下的憑證會生效\n`,
@@ -545,12 +536,11 @@ export function createCredentialService(options: CredentialServiceOptions): Cred
 }
 
 /**
- * 起動時講「這一把 key 來自哪一層」的那一行（[#1540](https://github.com/DemianLi/nexus-agent/issues/1540) Q2 (a)）：
+ * 起動時講「這一把 key 來自哪一層」的那一行：
  * 只有名字與來源，**不含值的任何片段**。一次性入口（沒掛受管檔）的那一行寫明「此入口不讀受管檔」，讓人看得出為什麼 serve 用的 key 在這裡沒生效。
  * 還沒有任何一層有值時回 `undefined`：缺 key 由 `createLiveModel` 當場失敗並指名缺哪一個，這裡不重複。
  *
  * @param credentials - 這次啟動的憑證服務。
- * @param name - 變數名字。
  * @returns 一行話（不帶時間或前綴，呼叫端自己加）；沒有值是 `undefined`。
  */
 export function describeKeySource(
@@ -571,7 +561,7 @@ export function describeKeySource(
 /**
  * 沒有啟動快照時的退路：只看給定環境（預設 `process.env`），**每次解析都重讀**。
  *
- * eval／spike 之外的測試與嵌入方走這條。
+ * eval 之外的測試與嵌入方走這條。
  *
  * @param env - 環境，省略即 `process.env`。
  */

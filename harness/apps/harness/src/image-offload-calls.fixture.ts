@@ -1,5 +1,5 @@
 /**
- * 每次 root 模型呼叫的圖片省略狀態（[#2354](https://github.com/DemianLi/nexus-agent/issues/2354)），夾具產生器與 `session-format-fixtures.test.ts` 共用。
+ * 每次 root 模型呼叫的圖片省略狀態，夾具產生器與 `session-format-fixtures.test.ts` 共用。
  *
  * `image/offload` 記在 `model/start` 之前（上層先量）或之後（adapter 擋下、上層接住才記：舊寫入器，以及今天上層量不到的情形）。兩種位置下，那次呼叫**送出去的**
  * 請求都已經套了決定；從日誌推那次呼叫的歷史時，推得到的只有 `model/start` 之前的。所以逐次各推兩份：

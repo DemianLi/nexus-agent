@@ -1,14 +1,13 @@
 /**
- * **在真的 serve 上，用 patch 換掉模型提供者，跑一條自訂的工具回合**——[#670](https://github.com/DemianLi/nexus-agent/issues/670)
- * 的產品路徑驗收。
+ * **在真的 serve 上，用 patch 換掉模型提供者，跑一條自訂的工具回合**
  *
  * 做法：一份 patch
  * `insert` 一列腳本提供者（`#settings/scripted-model`，腳本是它的 config）、再把 `agent-default-model` 指過去。整條路是
  * 真的——`runServe` 讀 patch、每條 thread 的 `createCliAgent` 解析選擇列、真的 `present` 工具、真的 wire handler——
  * 唯一換掉的是模型。
  *
- * 這一條同時補上一個以前沒有觀察點的接線：`serve-run.ts` 把 `deliverableLimits` 交給 handler。`CLI_SCRIPT` 一次都不呼叫
- * `present`，所以拔掉那一行全樹照樣綠（`deliverable-files.test.ts` 的 #536 註解量過）；現在腳本模型叫一次 `present`，
+ * 這一條也是 `serve-run.ts` 把 `deliverableLimits` 交給 handler 那條接線的觀察點：`CLI_SCRIPT` 一次都不呼叫
+ * `present`，量不到它；這裡腳本模型叫一次 `present`，
  * 上限調小的那一組讀不動，對照組（預設上限）讀得到。
  *
  * 突變（量過）：`serve-run.ts` 刪掉 `deliverableLimits,` → 「上限調小」那一條紅（讀到了，沒被拒）。
@@ -16,8 +15,7 @@
  * **零憑證、零外部連線**：模型是腳本，工作區是暫存目錄。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
@@ -25,31 +23,29 @@ import { createDeliverableClient } from '@nexus/wire';
 import type { DeliverableReadResult, DeliverablesEntry } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { exchangeServeToken, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
+import { loginToServe, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const THREAD = 'scripted-provider';
 
 /** 單行 200 個位元組：頁的位元組上限調到 64 時，按行切一定 too-large。 */
 const BIG_LINE = `${'x'.repeat(199)}\n`;
 
-const roots: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 /** 起一台 serve（patch 換掉提供者）、跑一輪 `present`，回那顆交付第 0 個檔的 `deliverable.read` 結果。 */
 async function presentThenRead(deliverableFilesPatch: string): Promise<DeliverableReadResult> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-scripted-provider-'));
-  roots.push(dir);
+  const dir = tempDir('nexus-scripted-provider-');
   await writeFile(join(dir, 'big.md'), BIG_LINE, 'utf8');
-  const patchDir = await mkdtemp(join(tmpdir(), 'nexus-scripted-patch-'));
-  roots.push(patchDir);
+  const patchDir = tempDir('nexus-scripted-patch-');
   const patch = join(patchDir, 'scripted.patch.yml');
   await writeFile(
     patch,
@@ -72,7 +68,7 @@ ${deliverableFilesPatch}`,
     argv: ['--port', '0', '--workspace', dir, '--patch', patch],
     log: () => undefined,
     env: {},
-    // 量的是交付檔的上限，不是私有根：可寫根固定成 `--workspace`（接縫，#1775 之前的形狀）。
+    // 量的是交付檔的上限，不是私有根：可寫根固定成 `--workspace`（接縫）。
     workspaceRootOf: () => dir,
   })) as RunningServe;
   const client = await serveClient(running);
@@ -86,7 +82,7 @@ ${deliverableFilesPatch}`,
   // 前提：腳本真的被用上了——模型叫了 `present`，線上有交付卡。換不掉提供者的話這裡就沒有。
   if (presented === undefined) throw new Error('這一輪沒有交付卡：腳本提供者沒有被選上');
 
-  const cookie = await exchangeServeToken(running.authenticatedUrl);
+  const cookie = await loginToServe(running);
   const read = await createDeliverableClient({
     baseUrl: running.url,
     fetch: fetchWithCookie(cookie),

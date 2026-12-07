@@ -1,8 +1,8 @@
 /**
- * MCP 那一列的核准宣告碰上子代理（[#1622](https://github.com/DemianLi/nexus-agent/issues/1622) 的 G、H 兩格）：
+ * MCP 那一列的核准宣告碰上子代理：
  *
  * - **G 背景子代理**：背後沒有人，閘門換成管道固定 `policy-never` 的那一顆，宣告要問的工具一律回絕，碼 `APPROVAL_POLICY_NEVER`。
- * - **H 前景子代理**：照 #328 問 root 的人；核准前 server 收不到。
+ * - **H 前景子代理**：問 root 的人；核准前 server 收不到。
  *
  * 量的同樣是 **server 那一側有沒有收到 `tools/call`**（`FIXTURE_CALL_LOG`，見 [`mcp-approval-wire.test.ts`](./mcp-approval-wire.test.ts)）。
  * 0 行的反面在 H：核准之後同一支收到一次，證明這個檔的夾具寫得到記號。
@@ -11,64 +11,44 @@
  * 形狀照 `mcp-elicitation-background.test.ts`；H 走 `ThreadPump`，形狀照 `subagent-approval.test.ts`。
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MemorySaver } from '@langchain/langgraph';
 import { APPROVAL_POLICY_NEVER, createHostServicesPlugin } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { publicToolName } from '@nexus/plugin-mcp';
-import { createWireClient } from '@nexus/wire';
 import type { Event } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { until, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
-import { createWireHandler } from './wire-handler.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const RECORD = publicToolName('crm', 'record_order');
 const REASON = 'MCP server crm 的工具 record_order 要先讓人看過（設定 approval）';
 
-const temps: string[] = [];
-afterEach(() => {
-  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
 function temp(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  temps.push(dir);
-  return dir;
+  return temps.tempDir(prefix);
 }
 
-async function until(predicate: () => boolean, ms = 20_000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
+const poll = (predicate: () => boolean) => until(predicate, 20_000);
 
-/** 一列沒寫 `approval` 的 MCP（#1622 Q2 (a)：整台都問），server 收到的呼叫記進回傳的檔。 */
+/** 一列沒寫 `approval` 的 MCP（整台都問），server 收到的呼叫記進回傳的檔。 */
 async function crmRow(): Promise<{ readonly row: PluginEntry; calls(): string[] }> {
   const callLog = join(temp('nexus-mcp-calls-'), 'calls.log');
   return {
     row: (
       await mcpRows({
         serverName: 'crm',
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', 'tsx', SERVER],
-          env: { FIXTURE_CALL_LOG: callLog },
-        },
+        connection: stdioConnection(SERVER, { FIXTURE_CALL_LOG: callLog }),
       })
     )[0]!,
     calls: () =>
@@ -135,23 +115,11 @@ describe('子代理叫宣告要問的 MCP 工具', () => {
       backgroundSubagents: {},
     });
     let sessions: SessionRegistry | undefined;
-    const handler = createWireHandler({
-      auth: TEST_BROWSER_AUTH,
-      createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
-        commands: emptyCommandPoint(),
-        stepInbox: built.stepInbox,
-        attachSessions: (registry, backgroundPort) => {
-          sessions = registry;
-          return composeAttachSessions(built)(registry, backgroundPort);
-        },
-        dispose: built.dispose,
-      }),
+    const handler = wireHandlerOver(built, {
+      onSessions: (registry) => (sessions = registry),
+      stepInbox: built.stepInbox,
     });
-    const client = createWireClient({
-      baseUrl: 'http://mcp-bg-approval.test',
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, 'http://mcp-bg-approval.test');
     const events = await client.openEvents('bg-approval');
     const draining = (async () => {
       for (;;) {
@@ -163,14 +131,14 @@ describe('子代理叫宣告要問的 MCP 工具', () => {
       sessions?.list().find((entry) => entry.address.kind === kind)?.log.events ?? [];
     try {
       await client.runStart('bg-approval', '幫我登記');
-      await until(() => logOf('subagent').some((event) => event.type === 'tool/result'));
+      await poll(() => logOf('subagent').some((event) => event.type === 'tool/result'));
 
       const result = logOf('subagent').find((event) => event.type === 'tool/result');
       expect(result?.data).toMatchObject({ error: { code: APPROVAL_POLICY_NEVER } });
       expect(logOf('subagent').some((event) => event.type === 'interrupt/raised')).toBe(false);
       expect(logOf('root').some((event) => event.type === 'interrupt/raised')).toBe(false);
       // 子代理照常做完、主對話被叫醒：沒有卡在一顆沒人會答的中斷上。
-      await until(() =>
+      await poll(() =>
         logOf('root').some(
           (event) => event.type === 'turn/start' && event.data.kind === 'subagent-settled',
         ),
@@ -197,7 +165,7 @@ describe('子代理叫宣告要問的 MCP 工具', () => {
       checkpointer: new MemorySaver(),
       plugins: [workerHost(), crm.row],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'fg-approval');
+    const pump = new ThreadPump(built.agent, 'fg-approval');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();
@@ -207,7 +175,7 @@ describe('子代理叫宣告要問的 MCP 工具', () => {
     })();
     try {
       await pump.submit({ kind: 'message', text: '委派' });
-      await until(() => pump.awaitingInput);
+      await poll(() => pump.awaitingInput);
       await pump.whenIdle();
 
       const requests = frames.filter((frame) => frame.method === 'input.requested');

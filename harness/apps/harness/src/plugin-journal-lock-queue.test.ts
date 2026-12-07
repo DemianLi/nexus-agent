@@ -1,13 +1,11 @@
 /**
- * **同一個行程裡的寫入先排隊、再取鎖檔**（[#1450](https://github.com/DemianLi/nexus-agent/issues/1450)）。
+ * **同一個行程裡的寫入先排隊、再取鎖檔**。
  *
  * `plugin-journal.test.ts` 的「25 個寫入同時進來」只斷言結果（25 筆、序號遞增），不問怎麼排的——沒有行程內佇列時它照樣綠，
  * 只是慢（實測 4.4 秒、其中 4 秒在睡眠），負載下撞破 vitest 的 5 秒逾時。這一檔直接問**機制**：
  * 數 `wx` 建鎖檔的次數。有佇列時每個寫入只建一次（沒有任何一次撞到別人的鎖）；拿掉佇列，後面的每輪重試都多一次。
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,6 +29,9 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 import { appendJournalRecord, readJournal, withFileLock } from './plugin-journal.js';
 import type { JournalActor } from './plugin-journal.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ACTOR: JournalActor = {
   kind: 'host-account',
@@ -39,16 +40,12 @@ const ACTOR: JournalActor = {
   invokerSource: 'SUDO_USER',
 };
 
-const temporary: string[] = [];
 afterEach(() => {
   lockCreates.count = 0;
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function dir(): string {
-  const root = mkdtempSync(join(tmpdir(), 'plugin-journal-queue-'));
-  temporary.push(root);
-  return root;
+  return temps.tempDir('plugin-journal-queue-');
 }
 
 /** 一道手動開的閘：`open()` 之前 `wait` 不會回來。 */

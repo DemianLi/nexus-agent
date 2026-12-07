@@ -21,7 +21,7 @@ import {
   view,
   withTrajectory,
 } from '@/test/trajectory-fixtures';
-import { sameRow, traceModel, traceTurns, turnSeqOfMessage } from '@/features/trace/view';
+import { sameRow, traceModel, turnSeqOfMessage } from '@/features/trace/view';
 import type { TraceRow } from '@/features/trace/view';
 
 const kinds = (rows: readonly TraceRow[]) => rows.map((row) => row.kind);
@@ -120,7 +120,7 @@ describe('traceModel：結構化模式的歸位', () => {
     expect(model.turns[1]!.head?.kind).toBe('goal');
     expect(kinds(model.turns[1]!.rows)).toEqual(['call', 'reply']);
     // 同一份對話在沒有投影時（第 0 版）仍黏在前一輪。
-    expect(traceTurns(state)).toHaveLength(1);
+    expect(traceModel(state).turns).toHaveLength(1);
   });
 
   it('工具按 callId 歸位，不是跟著前一個條目走：晚到的工具列照樣歸給它自己的那次呼叫', () => {

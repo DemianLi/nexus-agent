@@ -1,5 +1,5 @@
 /**
- * 舊 thread 寫不得的地方（[#1960](https://github.com/DemianLi/nexus-agent/issues/1960)）：保留清單怎麼算、圍堵 backend 怎麼擋。
+ * 舊 thread 寫不得的地方：保留清單怎麼算、圍堵 backend 怎麼擋。
  * 從 serve 起量的那一份在 `legacy-thread-shared-guard.test.ts`；這裡量 serve 量不方便的格：唯讀、核准過的 grant、別名、delete 與 uploadFiles；全開兩邊都量。
  */
 

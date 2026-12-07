@@ -9,8 +9,7 @@
  * 三層：這個檔案釘 helper 本身（不合法的 pid 丟錯、不送）、pid 檔寫到一半讀不到半截、以及整棵測試原始碼不得繞過 helper 直接送非 0 訊號。
  */
 
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,12 +21,13 @@ import {
   parsePid,
   readPidFile,
   signalPid,
-} from './test-pids.fixture.js';
+} from '@nexus/core/src/test-pids.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('不合法的 pid 不送訊號', () => {
@@ -87,8 +87,7 @@ describe('isAlive 只把 ESRCH 當成「不在了」', () => {
 
 describe('pid 檔存在不代表有內容', () => {
   it('檔案先是空的、稍後才寫進 pid：readPidFile 等到完整的才回，不回 0', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-pid-file-'));
-    temporary.push(dir);
+    const dir = temps.tempDir('nexus-pid-file-');
     const file = join(dir, 'pid');
     writeFileSync(file, '');
     setTimeout(() => writeFileSync(file, '31337'), 80);
@@ -96,8 +95,7 @@ describe('pid 檔存在不代表有內容', () => {
   });
 
   it('寫的人死在兩步之間、檔案永遠是空的：逾時丟錯，不是回 0', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-pid-file-'));
-    temporary.push(dir);
+    const dir = temps.tempDir('nexus-pid-file-');
     const file = join(dir, 'pid');
     writeFileSync(file, '');
     await expect(readPidFile(file, 150)).rejects.toThrow(/等不到.*完整 pid/u);

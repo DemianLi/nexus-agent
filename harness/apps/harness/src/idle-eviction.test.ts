@@ -1,5 +1,5 @@
 /**
- * serve 逐出閒置 thread（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)，保險絲第 1 級）。
+ * serve 逐出閒置 thread（保險絲第 1 級）。
  *
  * **真的 wire handler＋真的最小 agent**（`createNexusAgent`＋腳本模型＋可以卡住的工具），時鐘是假的（`now` 選項）、
  * 掃描用 `handler.sweepIdle()` 決定性地驅動（計時器的輪詢間隔設成一小時，另有一條測試用假計時器驗它真的會叫掃描）。
@@ -10,12 +10,11 @@
  * - **D 撤中的也佔名額**，收完才還。
  * - **E 撤完之後上傳收據、快照通知不再掛著這條 thread**；通知拋錯不擋逐出。
  * - **G 請求計數**：`run.start` 卡在附件的 `await` 裡時，閒置逐出不能落下去、讓那句話不見。
- * - **H MCP 收尾有期限**（[#1543](https://github.com/DemianLi/nexus-agent/issues/1543)）：MCP 重連卡在握手時，逐出不被它拖住。
+ * - **H MCP 收尾有期限**：MCP 重連卡在握手時，逐出不被它拖住。
  *
- * 從 serve 組裝起的接線、以及「撤掉之後重開等價於重啟」的對照（驗收 B），在 `serve-idle-eviction.test.ts`。
+ * 從 serve 組裝起的接線、以及「撤掉之後重開等價於重啟」的對照，在 `serve-idle-eviction.test.ts`。
  */
 
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -26,7 +25,7 @@ import type { PromptAttachment } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { foldTurn, loopbackRequest } from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import {
@@ -46,7 +45,7 @@ import {
 } from './idle-eviction.fixture.js';
 import type { Rig } from './idle-eviction.fixture.js';
 import { PNG_7X5 } from './image-fixtures.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid, pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 
 let handlers: Rig[] = [];
 function track(r: Rig): Rig {
@@ -365,7 +364,7 @@ describe('D：撤中的也佔名額（#1484）', () => {
     expect(refused.message).toContain('1／1');
     expect(refused.message).toContain('閒置超過 10 秒');
     expect(r.created).toEqual(['t1']);
-    // 記憶體警告寫的「現在幾條」（#1493）與這道上限檢查數的是同一個：撤到一半的那條還算。
+    // 記憶體警告寫的「現在幾條」與這道上限檢查數的是同一個：撤到一半的那條還算。
     expect(r.handler.threadCount()).toBe(1);
 
     closing.open();
@@ -476,19 +475,6 @@ const MODERN_STDIO_SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
 );
 
-/** 命令列含記號的行程；不經 shell（同 `harness/packages/nexus-plugin-mcp/src/reconnect.test.ts`）。 */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
-
 function killAll(pids: readonly number[]): void {
   for (const pid of pids) signalPid(pid, 'SIGKILL');
 }
@@ -504,12 +490,11 @@ describe('H：MCP 收尾有期限（#1543）', () => {
         plugins: [
           ...(await mcpRows({
             serverName: 'srv',
-            connection: {
-              transport: 'stdio',
-              command: process.execPath,
-              args: ['--import', 'tsx', MODERN_STDIO_SERVER, marker],
-              env: { FIXTURE_HANG_IF_FILE: flag },
-            },
+            connection: stdioConnection(
+              MODERN_STDIO_SERVER,
+              { FIXTURE_HANG_IF_FILE: flag },
+              marker,
+            ),
             reconnect: { initialDelayMs: 40, maxDelayMs: 160, maxAttempts: 5 },
           })),
         ],
@@ -517,7 +502,7 @@ describe('H：MCP 收尾有期限（#1543）', () => {
       expect((await touch(r, 't1')).type).toBe('success');
       const first = pidsOf(marker);
       expect(first).toHaveLength(1);
-      // 殺掉第 0 代，讓重連起的那一個卡在握手。重建的那一份不掛 MCP：卡住的 server 也會讓組裝等上兩分鐘，那不歸這張。
+      // 殺掉第 0 代，讓重連起的那一個卡在握手。重建的那一份不掛 MCP：卡住的 server 也會讓組裝等上兩分鐘，那不是這條要量的。
       await writeFile(flag, '');
       killAll(first);
       await until(() => pidsOf(marker).some((pid) => !first.includes(pid)), 10_000);

@@ -1,5 +1,5 @@
 /**
- * rg 在沙箱裡能讀什麼（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)）：只給工作區、rg 本身，與 rg 會讀的
+ * rg 在沙箱裡能讀什麼：只給工作區、rg 本身，與 rg 會讀的
  * 忽略規則，逐檔列出。清單本身不列 serve 的 home 與整個 `$HOME`；工作區落在裡面時另論。
  *
  * 內附的 rg 是靜態連結，不用系統函式庫的目錄。忽略規則漏了不會報錯：rg 讀不到就當沒有，被忽略的檔悄悄進結果，所以這份清單要對著
@@ -15,30 +15,14 @@
  * @module
  */
 
-import { readFile, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+
+import { isKind, readText } from './fs-probe.js';
 
 /** rg 認的設定檔裡的那一行，同 `ignore` crate 的 `gitconfig_excludes_path`。 */
 const EXCLUDES_FILE = /^\s*excludesfile\s*=\s*"?\s*(\S+?)\s*"?\s*$/imu;
 
 const PARENT_IGNORE_FILES = ['.gitignore', '.ignore', '.rgignore'] as const;
-
-async function isFile(path: string): Promise<boolean> {
-  return stat(path).then(
-    (found) => found.isFile(),
-    () => false,
-  );
-}
-
-async function isDirectory(path: string): Promise<boolean> {
-  return stat(path).then(
-    (found) => found.isDirectory(),
-    () => false,
-  );
-}
-
-const readText = (path: string): Promise<string | undefined> =>
-  readFile(path, 'utf8').catch(() => undefined);
 
 /** `.git` 指標檔：回沿路要讀的檔（指標檔、`commondir`、`info/exclude`）；解不出 `gitdir` 時只有指標檔。 */
 async function gitDirBehind(pointer: string): Promise<readonly string[]> {
@@ -62,10 +46,10 @@ async function repoIgnoreFiles(cwd: string): Promise<readonly string[]> {
     if (dir !== cwd) files.push(...PARENT_IGNORE_FILES.map((name) => join(dir, name)));
     if (!repoFound) {
       const dotGit = join(dir, '.git');
-      if (await isDirectory(dotGit)) {
+      if (await isKind(dotGit, 'isDirectory')) {
         repoFound = true;
         files.push(join(dotGit, 'info/exclude'));
-      } else if (await isFile(dotGit)) {
+      } else if (await isKind(dotGit, 'isFile')) {
         repoFound = true;
         files.push(...(await gitDirBehind(dotGit)));
       }
@@ -100,8 +84,6 @@ async function globalIgnoreFiles(env: NodeJS.ProcessEnv): Promise<readonly strin
 /**
  * 這一次 rg 的讀根。
  *
- * @param cwd - 工作目錄。
- * @param executable - rg 的路徑。
  * @param env - 給 rg 的環境：rg 用它找全域設定。
  */
 export async function ripgrepReadRoots(
@@ -111,11 +93,11 @@ export async function ripgrepReadRoots(
 ): Promise<readonly string[]> {
   const candidates = [...(await repoIgnoreFiles(cwd)), ...(await globalIgnoreFiles(env))];
   const files = await Promise.all(
-    candidates.map(async (path) => ((await isFile(path)) ? path : undefined)),
+    candidates.map(async (path) => ((await isKind(path, 'isFile')) ? path : undefined)),
   );
   return [
-    ...((await isDirectory(cwd)) ? [cwd] : []),
-    ...((await isFile(executable)) ? [executable] : []),
+    ...((await isKind(cwd, 'isDirectory')) ? [cwd] : []),
+    ...((await isKind(executable, 'isFile')) ? [executable] : []),
     ...new Set(files.filter((path) => path !== undefined)),
   ];
 }

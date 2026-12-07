@@ -1,19 +1,16 @@
 /**
- * 切換核准政策時對模型講一聲（[#2057](https://github.com/DemianLi/nexus-agent/issues/2057)）。
+ * 切換核准政策時對模型講一聲。
  *
  * 從 `runServe` 起量：真的 serve、真的 JSONL 日誌、真的續接重放。**零憑證、零外部連線**：模型是腳本。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import type { BaseMessage } from '@langchain/core/messages';
 import { emptyConversation, reduceAll } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
-import {
-  PolicyNoticeLedger,
-  policyNoticeText,
-} from '@nexus/plugin-permission-presets/src/policy-notice.js';
+import { policyNoticeText } from '@nexus/plugin-permission-presets/src/policy-notice.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runCli } from './cli.js';
@@ -23,8 +20,10 @@ import { ScriptedChatModel } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 let running: RunningServe | undefined;
 /** 模型實際收到的每一輪。 */
 let prompts: (readonly BaseMessage[])[];
@@ -54,13 +53,10 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await running?.close();
   running = undefined;
-  await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 async function scratch(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join('/var/tmp', prefix));
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { base: '/var/tmp' });
 }
 
 const PRESETS = `- id: permission-presets
@@ -113,7 +109,9 @@ async function turn(wire: WireClient, thread: string, text = '開始。') {
 /** 主對話最後一次請求：標題那幾次呼叫也走這顆模型，帶政策句的才是主對話。 */
 const lastMain = (): readonly BaseMessage[] | undefined =>
   prompts.findLast((prompt) =>
-    prompt.some((message) => message.getType() === 'system' && message.text.includes('核准提示')),
+    prompt.some(
+      (message) => message.getType() === 'system' && message.text.includes('need approval'),
+    ),
   );
 
 const noticesIn = (prompt: readonly BaseMessage[] | undefined): string[] =>
@@ -174,20 +172,6 @@ describe('切換核准政策時對模型講一聲（#2057）', () => {
     expect(noticesIn(lastMain())).toEqual([ASK_TO_NEVER]);
     await turn(second, 't');
     expect(noticesIn(lastMain())).toEqual([ASK_TO_NEVER]);
-  }, 60000);
-
-  it('升級前的日誌（切換之後已有回覆、沒有通知）：續接不補發', async () => {
-    const fx = await home();
-    const first = await client(fx);
-    await turn(first, 't');
-    const silenced = vi.spyOn(PolicyNoticeLedger.prototype, 'pending').mockReturnValue([]);
-    await first.slashRun('t', '/permission danger-full-access');
-    await turn(first, 't');
-    silenced.mockRestore();
-    expect(noticesIn(lastMain())).toEqual([]);
-
-    await turn(await client(fx), 't');
-    expect(noticesIn(lastMain())).toEqual([]);
   }, 60000);
 
   it('不顯示成使用者打的話：網頁即時與冷讀歷史', async () => {

@@ -1,5 +1,5 @@
 /**
- * 產品路徑上的 `POST /threads/search`——[#631](https://github.com/DemianLi/nexus-agent/issues/631)。
+ * 產品路徑上的 `POST /threads/search`。
  *
  * 搜得對不對在 [`thread-search.test.ts`](./thread-search.test.ts)；這一檔問的是只有產品路徑上量得到的：
  *
@@ -7,7 +7,7 @@
  * 2. **出廠的清單一次都不載入 `node:sqlite`**：Node 22 載入它會在 stderr 印一行實驗功能的警告。**判準是模組有沒有載入，不是 stderr
  *    有沒有那一行**：Node 24 以後不印，本機跑的是哪一版就量不到那一行。所以另起一個行程，退出時自己講載入過沒有。
  * 3. 線上的閘門：`content-type`、方法、body。
- * 4. **活的 thread 讀記憶體**（[#1599](https://github.com/DemianLi/nexus-agent/issues/1599)）：落盤窗口拉長，批次窗口裡的那一句搜得到；新建、
+ * 4. **活的 thread 讀記憶體**：落盤窗口拉長，批次窗口裡的那一句搜得到；新建、
  *    分叉、重啟後續接的 root 拿來比的 header 都是真的寫進檔的那一份；還沒實體化的 thread 不進索引，搜尋也不替它建檔。
  */
 
@@ -16,11 +16,11 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { emptyConversation, reduceAll, THREAD_SEARCH_PATH } from '@nexus/wire';
+import { THREAD_SEARCH_PATH } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { fetchWithCookie, exchangeServeToken, foldTurn, serveClient } from './fixtures.js';
+import { fetchWithCookie, loginToServe, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
@@ -32,7 +32,12 @@ import {
   sessionsUnder,
 } from './session-files.fixture.js';
 import { THREAD_SEARCH_DISABLED_MESSAGE } from './thread-search.js';
-import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from './serve-under-test.fixture.js';
+import {
+  PROCESS_MODEL_UNDER_TEST,
+  startServeUnderTest,
+  forkOk,
+  firstTailId,
+} from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 
 const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
@@ -157,7 +162,7 @@ describe('出廠的清單', () => {
 describe('線上的閘門', () => {
   it('沒帶 content-type 回 415；GET 回 404；body 不是 JSON 回 400', async () => {
     const server = await start(await tmp());
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     const doFetch = fetchWithCookie(cookie);
     const url = `${server.url}${THREAD_SEARCH_PATH}`;
     expect((await doFetch(url, { method: 'POST', body: '{"query":"x"}' })).status).toBe(415);
@@ -201,7 +206,7 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
   const exited = new Promise<void>((settle) => child.once('exit', () => settle()));
   try {
     let stdout = '';
-    const authenticatedUrl = await new Promise<string>((resolve, reject) => {
+    const listeningUrl = await new Promise<string>((resolve, reject) => {
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
         stdout += chunk;
@@ -211,8 +216,8 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
       void exited.then(() => reject(new Error('serve 沒有起來就結束了')));
     });
     const client = await serveClient({
-      url: new URL(authenticatedUrl).origin,
-      authenticatedUrl,
+      url: new URL(listeningUrl).origin,
+      home: home!,
     });
     // 有會話可搜：出廠的那一份在這裡回失敗，打開的那一份在這裡載入。兩邊都問到了搜尋那一層。
     const outcome = await client.searchThreads('會話');
@@ -268,25 +273,6 @@ async function stopLive(serve: ScriptedServe): Promise<void> {
   await serve.close();
 }
 
-/** 這條 thread 第一則收尾回覆的 `messageId`，分叉指名的就是它。 */
-async function firstTailId(client: WireClient, threadId: string): Promise<string> {
-  const page = await client.threadHistory(threadId);
-  if (page.kind !== 'ok') throw new Error(`歷史拿不到：${page.message}`);
-  const tail = reduceAll(emptyConversation(), page.result.events).entries.find(
-    (entry) => entry.kind === 'ai' && entry.turnTail === true && entry.messageId !== undefined,
-  );
-  if (tail?.kind !== 'ai' || tail.messageId === undefined) throw new Error('沒有收尾的回覆');
-  return tail.messageId;
-}
-
-async function forkOk(client: WireClient, threadId: string, messageId: string): Promise<string> {
-  const outcome = await client.threadFork(threadId, messageId);
-  if (outcome.kind !== 'ok' || !outcome.result.ok) {
-    throw new Error(`分叉失敗：${JSON.stringify(outcome)}`);
-  }
-  return outcome.result.value.threadId;
-}
-
 /** 盤上那一份有沒有回過這句。 */
 async function repliedOnDisk(root: string, threadId: string, text: string): Promise<boolean> {
   const session = await findSession(root, threadId);
@@ -329,7 +315,7 @@ async function hits(client: WireClient, query: string): Promise<string[]> {
 
 /**
  * 搜到之後的第二道。single：活的那一條讀記憶體，盤上的 header 一改就要被拒（記憶體那份 header 真的拿去比了）。
- * per-thread：前台手上沒有活的 thread，搜之前請對話行程排空、再冷讀（#2689），沒有記憶體那份 header 可比；改驗排空真的發生了：
+ * per-thread：前台手上沒有活的 thread，搜之前請對話行程排空、再冷讀，沒有記憶體那份 header 可比；改驗排空真的發生了：
  * 搜之前盤上沒有的那一句，搜過之後在盤上。
  */
 async function liveSourceProven(

@@ -1,40 +1,33 @@
 /**
- * 產品路徑上的會話列表索引（[#725](https://github.com/DemianLi/nexus-agent/issues/725)）：真 `runServe`、真落盤、腳本模型。
+ * 產品路徑上的會話列表索引：真 `runServe`、真落盤、腳本模型。
  *
  * `GET /threads` 讀記憶體，所以每一種這個行程做得到的改動之後**立刻**列一次，都要跟同一刻冷讀磁碟的結果一樣：
  * 新開、講話（`updatedAt` 往前）、改名、分叉、刪除、復原。漏接一種，那一步就對不上。
  * 什麼時候重算的細項在 [`thread-index.test.ts`](./thread-index.test.ts)。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { emptyConversation, reduceAll } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { listStoredThreads } from './session-list.js';
 import { threadTitleConfigSchema } from './settings/thread-title.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { sayAndFold as say } from './serve-under-test.fixture.js';
 
 const opened: ScriptedServe[] = [];
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   for (const serve of opened.splice(0)) await serve.close();
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
-
-async function tempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  temporary.push(dir);
-  return dir;
-}
 
 const TURNS: readonly ScriptedTurn[] = [
   { content: '回一' },
@@ -42,17 +35,10 @@ const TURNS: readonly ScriptedTurn[] = [
   { content: '回三' },
 ];
 
-async function say(client: WireClient, threadId: string, text: string): Promise<void> {
-  const events = await client.openEvents(threadId);
-  expect((await client.runStart(threadId, text)).type).toBe('success');
-  await foldTurn(events);
-  await events.return?.(undefined);
-}
-
 describe('會話列表索引接在 serve 上', () => {
   it('每一種改動之後立刻列，都跟冷讀磁碟一樣', async () => {
-    const root = await tempDir('nexus-thread-index-log-');
-    const deleted = await tempDir('nexus-thread-index-store-');
+    const root = tempDir('nexus-thread-index-log-');
+    const deleted = tempDir('nexus-thread-index-store-');
     const serve = await startScriptedServe(TURNS, {
       argv: ['--session-log', root],
       // 落盤窗口拉長：靠窗口到期才落盤的改動，這裡立刻列就對不上。
@@ -110,8 +96,8 @@ describe('會話列表索引接在 serve 上', () => {
 
   it('重啟前刪掉的，重啟後復原：立刻列得出來', async () => {
     // 重啟後建的索引裡本來就沒有這一列：復原的 touch 要補回一條索引從沒見過的（刪除時那一條靠藏起來的集合，測不到這一點）。
-    const root = await tempDir('nexus-thread-index-log-');
-    const deleted = await tempDir('nexus-thread-index-store-');
+    const root = tempDir('nexus-thread-index-log-');
+    const deleted = tempDir('nexus-thread-index-store-');
     const start = async () => {
       const serve = await startScriptedServe(TURNS, {
         argv: ['--session-log', root],

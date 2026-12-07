@@ -1,10 +1,10 @@
 /**
- * 前台把一則 wire 請求轉給對話行程（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §3-2、§4-2）：
+ * 前台把一則 wire 請求轉給對話行程（設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §3-2、§4-2）：
  * HTTP over Unix socket，wire 協定原樣，對話行程那一端是 `peer-socket-auth.ts`。
  *
  * - **前台已經驗過人**，對話行程只信 socket 目錄的權限，所以瀏覽器帶來的憑證與來源標頭不往下傳：`cookie`、`authorization`、
  *   `origin`、`referer`、`sec-fetch-*`。`host` 改成 `localhost`：對話行程不該看到外面的主機名；只換 `Host` 又留著
- *   `Origin`，`request-trust.ts` 會把它當成跨源擋掉（#2341）。
+ *   `Origin`，`request-trust.ts` 會把它當成跨源擋掉。
  * - 逐跳標頭（`connection` 那一串）兩個方向都拿掉，照 RFC 9110 §7.6.1。回應的 `set-cookie` 也拿掉：登入只在前台。
  * - **兩個方向都是串流**：上傳不在前台聚合，SSE 的下行一框一框過；客戶端斷線（`request.signal`）就斷掉往下的那條連線，
  *   對話行程那邊看到的跟客戶端直接斷線一樣。
@@ -17,6 +17,13 @@ import { Agent, request as httpRequest, type IncomingHttpHeaders } from 'node:ht
 import { Readable } from 'node:stream';
 
 import { FRONT_CLOSING_HEADER, PRINCIPAL_HEADER } from './forwarded-principal.js';
+
+export const RECONNECT_MS = 1_000;
+
+export async function refusedResponse(response: Response): Promise<Error> {
+  await response.body?.cancel();
+  return new Error(`對話行程回 ${String(response.status)}`);
+}
 
 /** 不往對話行程傳的請求標頭。 */
 const DROPPED_REQUEST_HEADERS: ReadonlySet<string> = new Set([
@@ -99,7 +106,6 @@ export function forwardedResponseHeaders(headers: IncomingHttpHeaders): Headers 
   return out;
 }
 
-/** 轉送器：一個 socket 一個 agent。 */
 export class FrontForwarder {
   readonly #agents = new Map<string, Agent>();
 

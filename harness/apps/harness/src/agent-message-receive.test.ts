@@ -1,5 +1,5 @@
 /**
- * 背景子代理用 `send_message` 寫給主對話的話怎麼到主對話（[#849](https://github.com/DemianLi/nexus-agent/issues/849)），
+ * 背景子代理用 `send_message` 寫給主對話的話怎麼到主對話，
  * pump 這一側。投遞同結算通知（`settle-notice.test.ts`）：閒著→排下一輪並叫醒、忙著→插話、已收線→不喚醒；
  * 差別只在來源是 `agent-message`。**那是 agent 寫的話，不是人說的**：`hasDirectHumanTurn` 因此不給直接人類授權。
  *
@@ -23,6 +23,8 @@ import { describe, expect, it } from 'vitest';
 import { historyPage } from './conversation-history.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
+import { until, gate } from './fixtures.js';
 
 const MESSAGE = {
   text: 'Agent settle-root/bg-1 sent a message: 入口在 A',
@@ -35,20 +37,6 @@ const COMPLETED = {
   method: 'lifecycle',
   params: { namespace: [], timestamp: 0, data: { event: 'completed', graph_name: 'root' } },
 };
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 interface Step {
   /** 領插話之前先等這道門（這一段停在「跑著、還沒到工具邊界」）。 */
@@ -66,7 +54,7 @@ function fakeAgent(steps: readonly Step[] = []) {
   const inputs: string[] = [];
   const claimed: BaseMessage[][] = [];
   let call = 0;
-  const agent = {
+  const agent = fakePumpAgent({
     streamEvents: async (
       input: { messages?: BaseMessage[] },
       config: { configurable: Record<string, unknown> },
@@ -104,9 +92,8 @@ function fakeAgent(steps: readonly Step[] = []) {
       })();
     },
     getState: async () => ({ values: {} }),
-    updateState: async () => ({}),
-  };
-  return { agent: agent as unknown as PumpAgent, inputs, claimed };
+  });
+  return { agent: agent, inputs, claimed };
 }
 
 function open(
@@ -330,7 +317,7 @@ describe('上線與歷史：不畫人的泡泡', () => {
       );
       expect(inserted?.items[0]?.source).toEqual({ kind: 'agent-message' });
       const claim = pushes.find((push) => push.claimed?.source !== undefined);
-      // 領走那一顆多帶寄件人與編號（#863），畫面據它畫「某某說」；排著的那一顆只有判別欄。
+      // 領走那一顆多帶寄件人與編號，畫面據它畫「某某說」；排著的那一顆只有判別欄。
       expect(claim?.claimed?.source).toEqual({
         kind: 'agent-message',
         senderSessionId: MESSAGE.senderSessionId,

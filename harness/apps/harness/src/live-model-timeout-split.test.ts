@@ -1,19 +1,18 @@
 /**
- * **逾時拆兩格（[#1251](https://github.com/DemianLi/nexus-agent/issues/1251)）：`timeoutMs` 只管連線到第一則事件，
+ * **逾時拆兩格：`timeoutMs` 只管連線到第一則事件，
  * `streamIdleTimeoutMs` 只管第一則事件之後段與段之間。**
  *
- * 原本一個旋鈕管兩段，視覺模型吐第一則事件前先吃圖（90b 實測 133 秒）被 90 秒砍掉。這裡用 loopback 的假 SSE 端點
+ * 視覺模型吐第一則事件前先吃圖（90b 實測 133 秒），一個旋鈕管兩段的話會被 90 秒砍掉。這裡用 loopback 的假 SSE 端點
  * 把兩段的等待分別撐長，量的是**兩格各管各的、互不牽動**：每個方向各一條測試，所以誰把哪一格接到另一格的位置都會紅。
  *
  * 模型是 **`createLiveModel` 本身**（不是測試自己組的 `ChatOpenAI`），工廠有沒有把兩格接對一起在射程裡。
  * **零憑證**：金鑰是假的，只為了過工廠的「缺 key 當場失敗」。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createLiveModel, LIVE_API_KEY_ENV, StreamIdleTimeoutError } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 
 /** 假端點的兩段等待：吐第一則事件之前等多久、第一則事件之後到下一段之間等多久（毫秒）。 */
 interface Pacing {
@@ -22,16 +21,10 @@ interface Pacing {
 }
 
 async function pacedOpenAi(pacing: Pacing) {
-  const server = createServer((req, res) => {
+  const server = await listenHttp((req, res) => {
     req.resume();
     const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-      `data: ${JSON.stringify({
-        id: 'c',
-        object: 'chat.completion.chunk',
-        created: 0,
-        model: 'fake',
-        choices: [{ index: 0, delta, finish_reason: finish }],
-      })}\n\n`;
+      sseChunk({ id: 'c' }, { choices: [{ index: 0, delta, finish_reason: finish }] });
     const timers: NodeJS.Timeout[] = [];
     res.on('close', () => timers.forEach(clearTimeout));
     timers.push(
@@ -48,16 +41,7 @@ async function pacedOpenAi(pacing: Pacing) {
       }, pacing.firstEventDelayMs),
     );
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
-  return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
-  };
+  return { baseUrl: server.baseUrl, close: () => server.close({ closeAllConnections: true }) };
 }
 
 /** 對假端點跑一次串流，回頭交出拼起來的文字或拋出的東西，以及花了多久。 */

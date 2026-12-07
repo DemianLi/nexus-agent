@@ -21,16 +21,12 @@
  * ——狀態活在 graph state。**那條路我們不走，而且它按 docs/plugin-contract.md〈偏離〉 標註不了偏離**：偏離條款
  * 要求「現有基礎建設表達不出來」，但事件路我們表達得出來（`@nexus/plugin-goal` 就走這條）。
  *
- * 真正的判準是**誰看得見**。走 graph state 的狀態不進日誌，所以不變量配套入口看不到、
- * 遙測協調器也鏡像不到——`@nexus/plugin-plan-mode` 的 `invariant.ts` 第一節就叫「檢不到
- * 的那一條」。而 dsh 對 todo 唯一真的在檢的規則（`todo/write` 只能在開著的輪裡 append）
- * 只有走事件路才檢得到。見 [`./invariant.ts`](./invariant.ts)。
+ * 真正的判準是**誰看得見**。走 graph state 的狀態不進日誌，遙測協調器鏡像不到、讀盤也看不到。
  *
  * ## 單一所有者：subagent 各自一份，**所以它不是 `rootOnly`**
  *
  * dsh 的 README 明說：「列表属于创建它的那一个 agent 会话——subagent 与其他 agent 各自
- * 维护自己的列表」。這正是 [#137](https://github.com/DemianLi/nexus-agent/issues/137) 補上
- * 的那條水管，而它與 [#136](https://github.com/DemianLi/nexus-agent/pull/136) 的 `rootOnly`
+ * 维护自己的列表」。而它與 `rootOnly`
  * 是**兩條相反的政策**：goal 是人交代的所以拒絕 subagent，todo 是模型自己的草稿所以每一次
  * spawn 各一份。
  *
@@ -41,14 +37,13 @@
  * ## 與 dsh 的偏離，三條
  *
  * 1. **`todos` 投影不由這個套件註冊。** dsh 由 plugin 自己往 `ctx.sessionProjections` 註冊一個單元
- *    （`turn/start` 清空、`todo/write` 換成最新、`turn/end` 保留），UI 從那裡讀。我們把同一套規則寫在消費者那一側
- *    （[#575](https://github.com/DemianLi/nexus-agent/issues/575)）：harness 的 pump 與歷史路由把 root 的 `todo/write` 與開新
- *    一輪的 `turn/start` 合成 `custom` frame，`@nexus/wire` 折成 `ConversationState.todos`，同交付（#441）、改動（#443）、
- *    用量（#528）。偏的是載體，規則照抄；唯一的對應是「一輪開始」不含 `resume`，理由見 `@nexus/wire` 的 `todos.ts`。
+ *    （`turn/start` 清空、`todo/write` 換成最新、`turn/end` 保留），UI 從那裡讀。我們把同一套規則寫在消費者那一側：
+ *    harness 的 pump 與歷史路由把 root 的 `todo/write` 與開新
+ *    一輪的 `turn/start` 合成 `custom` frame，`@nexus/wire` 折成 `ConversationState.todos`，同交付、改動、
+ *    用量。偏的是載體，規則照抄；唯一的對應是「一輪開始」不含 `resume`，理由見 `@nexus/wire` 的 `todos.ts`。
  *
- *    **理由更新（#1463）：** 這一條原本寫的理由是「我們沒有投影註冊表」，那在 #1421 之後不成立了——`@nexus/projections`
- *    已經存在，樹上有 `projections` 那一列。**現在不搬的理由是搬了會動到 wire 與 web**（`conversation-history.ts`、
- *    `thread-pump.ts` 的合成與 `@nexus/wire` 的折疊器都要換來源），那是一張自己的卡，不跟「遷上樹」混在一起。
+ *    **現在不搬的理由是搬了會動到 wire 與 web**（`conversation-history.ts`、
+ *    `thread-pump.ts` 的合成與 `@nexus/wire` 的折疊器都要換來源），那是一張自己的卡。
  *    **另開卡的條件**：有第二個消費者要讀 `todos` 投影（例如另一個入口或評測要同一份折疊），或 wire 的 `custom` frame
  *    那條合成路徑要整個改道的時候。**投影本身這張不搬。**
  * 2. **沒有 `output.schema` 與 `presentCall` 的卡片。** dsh 的工具回結構化結果並自己渲染；
@@ -59,36 +54,30 @@
  *    不拋是因為拋給圍堵的話，模型看到的字會變成「工具 todo_write 執行失敗：…」。驗收在
  *    `harness/apps/harness/src/todo-tool.test.ts`；決議見 [#271](https://github.com/DemianLi/nexus-agent/issues/271)。
  *
- * ## 遷上 Cordis 樹（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463)，Part of #1385）
+ * ## 兩個 handle
  *
- * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**；`src/index.ts` 不 import `@nexus/core`
- * （套 #1420 的 lint 設定）。要的兩個服務都由宿主在樹上提供：
+ * 要的兩個 handle 由宿主給：
  *
  * - `tools`（`@nexus/tools`，契約 `^2.0.0`）：登記 `todo_write`，不帶選項（**刻意不是 `rootOnly`**，見上）。
  * - `sessionLookup`（`@nexus/session`，契約 `^1.0.0`）：「這次呼叫該寫進哪一份日誌」。**在 `apply` 當下抓進閉包**，呼叫當下才
- *   `forCall`：列卸載之後經 `ctx` 取服務會拋（`cannot get required service … in inactive context`），抓住的那份仍可呼叫，
+ *   `forCall`：抓住的那份在列卸載之後仍可呼叫，
  *   所以「這一列停用之後，開著的 thread 照樣寫得進自己的日誌」。
  *
- * **這是逐條 thread 接縫的第三段**（#1418 → #1458 → 這張）：服務看的是行程裡**每一條活著的 thread**，多條同時活著時每一次
+ * 服務看的是行程裡**每一條活著的 thread**，多條同時活著時每一次
  * 呼叫都靠 `threadId` 認出主人。挑法與 `registry.sessions.forCall` 是同一支實作（`@nexus/core` 的
  * `pickSessionForCall`）。這個插件**只認服務回來的四種結果**，不在這裡再挑一次。
  *
- * **舊的 `NexusPlugin` 外殼搬走了**（`harness/apps/harness/src/todo.fixture.ts`，同 echo、skills、feedback、ask-user 的前例）：還在
+ * **相容層的測試外殼**（`harness/apps/harness/src/todo.fixture.ts`，同 echo、skills、feedback、ask-user 的前例）：還在
  * 相容層組裝的測試經它掛這顆工具，它與樹上這一列共用 {@link createTodoTool}，所以兩邊的工具本體是同一份程式碼。
  *
- * **`src/invariant.ts` 不在這條路上**：配套入口還是相容層的列（`todo-invariant`），它 import `@nexus/core` 並寫 `NexusPlugin`。
- * 它從 SDK lint 排除（偏離，登記在 `docs/plugin-contract.md`；撤除條件是 2026-11-03 配套入口重審）。
- *
- * @see [#132](https://github.com/DemianLi/nexus-agent/issues/132)
  * @module
  */
 
-import type { Context } from '@nexus/cordis';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { sessionLookupToken, TODO_STATUSES } from '@nexus/session';
-import type { SessionLookup, TodoItem, TodoStatus } from '@nexus/session';
-import { toolsToken } from '@nexus/tools';
-import type { JsonSchema, NexusTool, NexusToolResult, ToolExec } from '@nexus/tools';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { TODO_STATUSES } from '@nexus/session';
+import type { SessionLookup, SessionLookupService, TodoItem, TodoStatus } from '@nexus/session';
+import { refusal } from '@nexus/tools';
+import type { JsonSchema, NexusTool, NexusToolResult, ToolExec, ToolRegistry } from '@nexus/tools';
 import { z } from 'zod';
 
 /** 註冊出來的工具名。**照 dsh 的 `todo_write`**，不是 langchain 那顆 `write_todos`。 */
@@ -137,33 +126,21 @@ export function todoParallelMessage(count: number): string {
 }
 
 const DESCRIPTION_HEAD =
-  'Record and update a structured task list for the current work. Send the ENTIRE ' +
-  'list every call — it REPLACES the previous list (there are no partial updates, ' +
-  'no per-item edits). Use it to plan multi-step work and show progress: add one ' +
-  'todo per concrete step before you start. ';
+  'Record the task list for multi-step work; skip it for single-step tasks. ' +
+  'Every call REPLACES the whole list. ';
 
 const DESCRIPTION_PARALLEL =
-  'Mark every todo being actively worked ' +
-  'on `in_progress` — several at once when work genuinely runs in parallel (e.g. ' +
-  'concurrent subagents or background commands), one for sequential work; while ' +
-  'work remains, at least one task should be `in_progress`. ';
+  'Mark what you are working on `in_progress` (several at once only when they really run in parallel). ';
 
-const DESCRIPTION_SINGLE =
-  'Keep AT MOST ONE todo `in_progress` at a ' +
-  'time; while work remains, exactly one active task should be `in_progress`. ';
+const DESCRIPTION_SINGLE = 'Keep AT MOST ONE todo `in_progress` at a time. ';
 
-const DESCRIPTION_TAIL =
-  'Mark a todo ' +
-  '`completed` the moment it is done (do not batch completions), and allow no ' +
-  '`in_progress` item only once all work is complete. Skip the list for trivial ' +
-  'single-step tasks. Statuses: `pending` (not started), `in_progress` (being ' +
-  'worked on now), `completed` (finished).';
+const DESCRIPTION_TAIL = 'Mark a todo `completed` as soon as it is done.';
 
 /**
  * 這一次掛載給模型看的描述。
  *
- * **只有「活躍狀態」那一段跟著設定變**，因為那是並行政策唯一改變的指令——逐字照 dsh 的
- * `describe()`。描述是英文的，同這棵樹裡其他面向模型的字串。
+ * **只有「活躍狀態」那一段跟著設定變**，因為那是並行政策唯一改變的指令。
+ * 描述是英文的，同這棵樹裡其他面向模型的字串。
  *
  * @param allowParallel - 允不允許同時多條 `in_progress`。
  * @returns 組好的描述。
@@ -230,8 +207,7 @@ export function todoCountsMessage(todos: readonly TodoItem[]): string {
  * 工具**觀測不到執行期的並行**，所以這是部署方要拍的板，不是工具猜得出來的東西。它同時
  * 決定模型看到的描述（見 {@link todoToolDescription}）與拒絕條件，兩者必須是同一個答案。
  *
- * **不變量刻意不跟著它走**：一份在允許並行時寫下的日誌，在政策收緊之後仍然要回放得了。
- * 見 [`./invariant.ts`](./invariant.ts)。
+ * **讀回日誌時不套它**：一份在允許並行時寫下的日誌，在政策收緊之後仍然要回放得了。
  */
 export const todoConfigSchema = z.strictObject({
   allowParallelInProgress: z.boolean(),
@@ -244,19 +220,15 @@ export type TodoConfig = z.infer<typeof todoConfigSchema>;
 export type TodoPluginOptions = z.input<typeof todoConfigSchema>;
 
 const todoToolSchema = z.object({
-  todos: z
-    .array(
-      z
-        .object({
-          content: z.string().describe('What the task is — a short imperative line.'),
-          status: z
-            .enum(TODO_STATUSES)
-            .describe('pending (not started) | in_progress (now) | completed (done).'),
-        })
-        // 多餘的鍵**當場擋**，不靜默攤平：落庫的快照要等於模型以為它寫的東西。
-        .strict(),
-    )
-    .describe('The COMPLETE task list, replacing any previous list.'),
+  todos: z.array(
+    z
+      .object({
+        content: z.string(),
+        status: z.enum(TODO_STATUSES),
+      })
+      // 多餘的鍵**當場擋**，不靜默攤平：落庫的快照要等於模型以為它寫的東西。
+      .strict(),
+  ),
 });
 
 /**
@@ -280,7 +252,6 @@ export function createTodoTool(
     execute: async (args, exec): Promise<NexusToolResult> => {
       // 四條出口都是「這次呼叫沒有生效」，一律回錯誤訊息、不帶碼：dsh 對驗證失敗拋的是
       // 一般 `Error`，後三條 dsh 沒有對應物。
-      const refuse = (message: string): NexusToolResult => ({ ok: false, content: message });
       // **先驗再找日誌**：驗不過的那一次連日誌都不必問，而且錯誤訊息與「寫不進去」
       // 是兩回事——前者是模型送錯東西，後者是接線的問題。
       //
@@ -289,39 +260,35 @@ export function createTodoTool(
       try {
         todos = toTodoList(todoToolSchema.parse(args).todos, allowParallel);
       } catch (error: unknown) {
-        return refuse(error instanceof Error ? error.message : String(error));
+        return refusal(error instanceof Error ? error.message : String(error));
       }
       const found = lookup(exec);
-      if (found.kind === 'not-attached') return refuse(TODO_NOT_ATTACHED_MESSAGE);
-      if (found.kind === 'unknown-caller') return refuse(TODO_UNKNOWN_CALLER_MESSAGE);
-      if (found.kind === 'ambiguous') return refuse(todoAmbiguousMessage(found.count));
+      if (found.kind === 'not-attached') return refusal(TODO_NOT_ATTACHED_MESSAGE);
+      if (found.kind === 'unknown-caller') return refusal(TODO_UNKNOWN_CALLER_MESSAGE);
+      if (found.kind === 'ambiguous') return refusal(todoAmbiguousMessage(found.count));
       found.log.append('todo/write', { todos });
       return { ok: true, content: todoCountsMessage(todos) };
     },
   };
 }
 
-/** 插件在樹上的列用的名字（`ctx.fiber.runtime.name`，錯誤訊息、log 與相容層清單用）。 */
-export const name = 'todo';
+export type TodoToolsHandle = Pick<ToolRegistry, 'register'>;
 
-/**
- * 要的服務：`tools`（`^2.0.0`，不帶選項）與 `sessionLookup`（`^1.0.0`）。範圍在這裡宣告，經
- * `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。
- */
-export const inject = injectOf(need(toolsToken, '^2.0.0'), need(sessionLookupToken, '^1.0.0'));
+export type TodoSessionHandle = Pick<SessionLookupService, 'forCall'>;
+
+const tools = defineHandle<TodoToolsHandle>()('tools', '^2.0.0');
+const sessionLookup = defineHandle<TodoSessionHandle>()('sessionLookup', '^1.0.0');
 
 /** 這個插件的設定（manifest 的 `config`）：見 {@link todoConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
 export const Config = todoConfigSchema;
 
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'todo',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [
-    { token: toolsToken.name, range: '^2.0.0' },
-    { token: sessionLookupToken.name, range: '^1.0.0' },
-  ],
+  consumes: [tools, sessionLookup],
   config: Config,
   // 換程式碼要重啟行程；設定（並行政策）只給新的 thread（#1405、決議 §3-2 第 6 條：組 thread 時取快照）。
   reload: { code: 'restart', config: 'next-thread' },
@@ -330,16 +297,16 @@ export const manifest = defineManifest({
 
 /**
  * 掛上：把 `todo_write` 登記進行程級的工具登記處。
- *
- * **會話查找在這裡抓進閉包**，列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫（見檔頭）。**呼叫當下才 `forCall`**：
- * 行程裡活著哪幾條 thread 是呼叫當下的事實，不是掛載當下的。
- *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
  */
-export function apply(ctx: Context, config: TodoConfig): void {
-  const sessions = service(ctx, sessionLookupToken);
-  service(ctx, toolsToken).register(
-    createTodoTool(config.allowParallelInProgress, (exec) => sessions.forCall(exec)),
-  );
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    const sessions = handles.sessionLookup;
+    handles.tools.register(
+      createTodoTool(config.allowParallelInProgress, (exec) => sessions.forCall(exec)),
+    );
+  },
+});
+
+export const apply = plugin.apply;

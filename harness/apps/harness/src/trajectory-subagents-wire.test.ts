@@ -1,5 +1,5 @@
 /**
- * **軌跡投影展開子代理**——[#1070](https://github.com/DemianLi/nexus-agent/issues/1070) 的驗收。
+ * **軌跡投影展開子代理**。
  *
  * 真的 `createNexusAgent`＋`createWireHandler`＋JSONL 落盤，掛 `@nexus/plugin-trajectory`；前景（`task`、`subagent` 帶
  * `run_in_background: false`）與背景子代理各跑一輪。量三件事：
@@ -11,13 +11,9 @@
  * 3. **快照跟著子代理折**：子代理每次呼叫上記的 `system`／`header` 在它自己的 `request-snapshots` 裡找得到。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { tool } from '@langchain/core/tools';
-import { MemorySaver } from '@langchain/langgraph';
 import { attachSessionPersistence } from '@nexus/core';
-import type { PluginEntry, SessionRegistry } from '@nexus/core';
+import type { SessionRegistry } from '@nexus/core';
 import {
   createWireClient,
   emptyConversation,
@@ -26,141 +22,28 @@ import {
   TRAJECTORY_PROJECTION,
 } from '@nexus/wire';
 import type { ConversationState, Event, RequestSnapshotsView, TrajectoryView } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import { describe, expect, it } from 'vitest';
 
-import { createNexusAgent } from './agent-factory.js';
-import { ContainedFilesystemBackend } from './contained-backend.js';
 import { readSessionLogs } from './eval/session-scan.js';
 import { readStoredSubagentSession } from './session-list.js';
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
-import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
+import { CASES, childDone, until, useSubagentWire } from './subagent-wire.fixture.js';
 import { createWireHandler } from './wire-handler.js';
-import type { WireHandler } from './wire-handler.js';
 import { createTrajectoryPlugin } from './trajectory.fixture.js';
 
-let dir: string;
-const opened: WireHandler[] = [];
-let reported: string[] = [];
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-trajectory-sub-'));
-  reported = [];
+const wire = useSubagentWire({
+  prefix: 'nexus-trajectory-sub-',
+  plugins: () => [createTrajectoryPlugin()],
 });
-afterEach(async () => {
-  for (const handler of opened.splice(0)) await handler.close();
-  await rm(dir, { recursive: true, force: true });
-});
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-const CASES = [
-  {
-    label: '前景 task',
-    name: 'task',
-    args: { description: '幹活', subagent_type: 'worker' },
-    background: false,
-    mode: 'one-shot',
-  },
-  {
-    label: '前景 subagent（run_in_background: false）',
-    name: 'subagent',
-    args: { description: '幹活', subagent_type: 'worker', run_in_background: false },
-    background: true,
-    mode: 'one-shot',
-  },
-  {
-    label: '背景 subagent',
-    name: 'subagent',
-    args: { description: '幹活', subagent_type: 'worker', run_in_background: true },
-    background: true,
-    mode: 'continuable',
-  },
-] as const;
-type Case = (typeof CASES)[number];
-
-/** 子代理：叫兩次工具再收尾，每次呼叫都報用量。 */
-function hostPlugin(): PluginEntry {
-  return {
-    plugin: {
-      name: 'meter-host',
-      apply(registry) {
-        registry.subagents.register({
-          name: 'worker',
-          description: '幹活的。',
-          systemPrompt: '你是 worker。',
-          model: new ScriptedChatModel({
-            turns: [
-              {
-                content: '',
-                toolCalls: [{ name: 'noop', id: 'inner-1', args: {} }],
-                usage: { inputTokens: 50, outputTokens: 5 },
-              },
-              {
-                content: '',
-                toolCalls: [{ name: 'noop', id: 'inner-2', args: {} }],
-                usage: { inputTokens: 60, outputTokens: 6 },
-              },
-              { content: '做完', usage: { inputTokens: 70, outputTokens: 7 } },
-            ],
-          }) as never,
-        });
-        registry.tools.register(
-          tool(() => '好', { name: 'noop', description: '什麼都不做。', schema: z.object({}) }),
-        );
-      },
-    },
-  };
-}
-
-async function build(entry: Case) {
-  return createNexusAgent({
-    model: new ScriptedChatModel({
-      turns: [
-        {
-          content: '委派。',
-          toolCalls: [{ name: entry.name, id: 'root-call', args: entry.args }],
-          usage: { inputTokens: 100, outputTokens: 10 },
-        },
-        { content: '根收尾', usage: { inputTokens: 120, outputTokens: 20 } },
-        { content: '收到結算', usage: { inputTokens: 140, outputTokens: 5 } },
-      ],
-    }),
-    checkpointer: new MemorySaver(),
-    plugins: [hostPlugin(), createTrajectoryPlugin()],
-    backend: new ContainedFilesystemBackend({
-      rootDir: join(dir, 'workspace'),
-      mode: 'workspace-write',
-    }),
-    ...(entry.background && { backgroundSubagents: {} }),
-  });
-}
-
-function childDone(sessions: SessionRegistry): boolean {
-  return sessions
-    .list()
-    .some(
-      (each) =>
-        each.address.kind === 'subagent' &&
-        each.log.events.some(
-          (event) => event.type === 'assistant/message' && JSON.stringify(event).includes('做完'),
-        ),
-    );
-}
+const { opened, build } = wire;
 
 const trajectoryOf = (state: ConversationState): TrajectoryView | undefined =>
   state.projections[TRAJECTORY_PROJECTION]?.view as TrajectoryView | undefined;
 const childTrajectoryOf = (state: ConversationState, runId: string): TrajectoryView | undefined =>
   state.subagentProjections[runId]?.[TRAJECTORY_PROJECTION]?.view as TrajectoryView | undefined;
-/** 推送的投影裡這一份軌跡最新的一輪：前景子代理的 `run` 輪只有摘要（#1083），背景的有完整結構。 */
+/** 推送的投影裡這一份軌跡最新的一輪：前景子代理的 `run` 輪只有摘要，背景的有完整結構。 */
 const latestOf = (view: TrajectoryView | undefined) => view?.turns.at(-1) ?? view?.digests.at(-1);
 const childSnapshotsOf = (
   state: ConversationState,
@@ -171,14 +54,14 @@ const childSnapshotsOf = (
 
 describe.each(CASES)('$label：軌跡投影', (entry) => {
   it('子代理有自己的軌跡與快照、連得回去；即時 = 歷史 = 重開之後', async () => {
-    const store = createJsonlSessionStore({ rootDir: join(dir, 'logs') });
+    const store = createJsonlSessionStore({ rootDir: join(wire.dir, 'logs') });
     const built = await build(entry);
     let sessions: SessionRegistry | undefined;
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
-      warn: (message) => reported.push(message),
+      warn: (message) => wire.reported.push(message),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         projections: built.projections,
         dispose: () => built.dispose(),
@@ -241,7 +124,7 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
     expect(live.subagentProjections).toEqual(refreshed.subagentProjections);
 
     // 2. 子代理在自己那一格：三次呼叫、兩個 noop。前景的日誌沒有 `turn/start`，開的是 `run`，沒有 `end`；背景的有。
-    // 推送的只有骨架（前景 run 輪只出摘要，#1083），逐呼叫結構按需拉，兩邊的計數必須一致。
+    // 推送的只有骨架（前景 run 輪只出摘要），逐呼叫結構按需拉，兩邊的計數必須一致。
     const child = childTrajectoryOf(live, runId)!;
     const pushed = latestOf(child)!;
     const pulledChild = await client.trajectoryTurn('t1', { runId });
@@ -275,7 +158,7 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
     // root 自己的軌跡不含子代理的呼叫（各折各的），而且派它的那顆工具帶連結指到這個 runId。
     const root = trajectoryOf(live)!;
     expect(root.turns.every((each) => each.kind !== 'run')).toBe(true);
-    // 派它的那一輪可能已經退成摘要（#1083），連結在拉到的細節裡。
+    // 派它的那一輪可能已經退成摘要，連結在拉到的細節裡。
     const firstTurn = (root.digests[0] ?? root.turns[0])!;
     const pulledRoot = await client.trajectoryTurn('t1', { seq: firstTurn.seq });
     if (pulledRoot.kind !== 'ok') throw new Error(pulledRoot.message);
@@ -294,7 +177,7 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
       expect(snapshots.header.map((snapshot) => snapshot.seq)).toContain(each.header);
     }
 
-    // 4. 重開：只剩磁碟上那一份；root 的 seed 與子日誌的冷讀經 #1073 的通道，折出同一份。
+    // 4. 重開：只剩磁碟上那一份；root 的 seed 與子日誌的冷讀折出同一份。
     opened.splice(opened.indexOf(handler), 1);
     await handler.close();
     const { logs } = await readSessionLogs([store.directory]);
@@ -302,10 +185,10 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
     const rebuilt = await build(entry);
     const reopened = createWireHandler({
       auth: TEST_BROWSER_AUTH,
-      warn: (message) => reported.push(message),
+      warn: (message) => wire.reported.push(message),
       readSubagentSession: (thread, each) => readStoredSubagentSession(store, thread, each),
       createAgent: async () => ({
-        agent: rebuilt.agent as unknown as PumpAgent,
+        agent: rebuilt.agent,
         commands: emptyCommandPoint(),
         projections: rebuilt.projections,
         dispose: () => rebuilt.dispose(),
@@ -323,6 +206,6 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
     const reread = reduceAll(emptyConversation(), replayed.result.events);
     expect(reread.projections).toEqual(refreshed.projections);
     expect(reread.subagentProjections).toEqual(refreshed.subagentProjections);
-    expect(reported).toEqual([]);
+    expect(wire.reported).toEqual([]);
   }, 30000);
 });

@@ -1,5 +1,5 @@
 /**
- * 附件的參照與它們在訊息裡的樣子（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）。
+ * 附件的參照與它們在訊息裡的樣子。
  *
  * 位元組存在會話日誌與存檔點之外（`harness/apps/harness` 的 `attachment-store.ts`，內容定址），訊息與日誌**只留參照**。這一支只放
  * 「參照長什麼樣、訊息裡的區塊長什麼樣、檔案給模型的那一行字」：不碰檔案系統，所以 token 估算與日誌折疊都能用。
@@ -92,7 +92,7 @@ export interface ImageBlock {
 }
 
 /**
- * 一個參照放進訊息內容時的區塊。**只挑型別裡的欄位**（[#2323](https://github.com/DemianLi/nexus-agent/issues/2323)）：
+ * 一個參照放進訊息內容時的區塊。**只挑型別裡的欄位**：
  * 參照帶了型別以外的鍵也不進訊息（`isAttachmentRef` 不擋多出來的鍵，例如命令 handler 經 `steer` 傳進來的），
  * 所以訊息的層數不隨參照多帶的鍵變深（`harness/apps/harness/src/checkpoint-serde.ts` 靠這一點）。選填欄位沒有就不出現；
  * 鍵的順序同附件儲存建參照的順序。
@@ -177,7 +177,11 @@ const IMAGE_MEDIA_TYPES: ReadonlySet<string> = new Set([
   'image/gif',
 ]);
 
-function isCount(value: unknown): value is number {
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 

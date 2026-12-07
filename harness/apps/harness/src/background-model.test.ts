@@ -1,36 +1,29 @@
 /**
- * 背景子代理逐次帶不同模型（[#876](https://github.com/DemianLi/nexus-agent/issues/876)，卡 [#709](https://github.com/DemianLi/nexus-agent/issues/709)）。
+ * 背景子代理逐次帶不同模型。
  *
  * 兩層：
  *
  * - **假 agent**：圖快取鍵含模型、同名不同模型是兩張圖、一個編號的模型從派出到收線不變（`send`、被退回的插話都沿用）、
- *   換模型被拒、沒指定時行為與今天相同（`compile` 的第二個引數是 `undefined`）。
+ *   換模型被拒、沒指定時 `compile` 的第二個引數是 `undefined`。
  * - **真圖**：`compileSubagentGraph` 的模型覆寫勝過組裝點的模型——假端點（`ScriptedChatModel`）記到的是被指定的那一顆，
  *   root 的那一顆一次都沒被叫；第二輪沿用同一顆。
- *
- * 本卡不開任何模型可見的欄位，指定模型的入口只有 `host.start({ model })`；工具面在 #877。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry } from '@nexus/core';
 import { SessionRegistry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { BackgroundSubagentHost } from './background-subagents.js';
-import type { BackgroundAgent, ModelChoice } from './background-subagents.js';
+import type { ModelChoice } from './background-subagents.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { fakeBackgroundAgent } from './fake-agent.fixture.js';
+import { gate } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-/** 一顆手動開的閘門。 */
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
+const temps = useTempDirs();
 
 describe('host 逐次帶模型（假 agent）', () => {
   /** 每次 `compile` 記一筆 `(名字, 模型)`，回一個記下自己是誰、收到什麼話的假 agent。 */
@@ -44,16 +37,16 @@ describe('host 逐次帶模型（假 agent）', () => {
       compile: (subagent, choice) => {
         compiled.push({ subagent, choice });
         const label = `${subagent}/${choice?.model ?? '-'}${choice?.effort === undefined ? '' : `@${choice.effort}`}#${String(compiled.length)}`;
-        const agent: BackgroundAgent = {
+        const agent = fakeBackgroundAgent({
           async streamEvents(input) {
             const text = String(
-              (input as { messages: { content: unknown }[] }).messages.at(-1)?.content,
+              (input as unknown as { messages: { content: unknown }[] }).messages.at(-1)?.content,
             );
             handled.push({ agent: label, text });
             await hold;
             return (async function* () {})() as never;
           },
-        };
+        });
         return agent;
       },
     });
@@ -197,10 +190,7 @@ describe('host 逐次帶模型（假 agent）', () => {
 describe('指定的模型真的接到圖上（真圖＋假端點）', () => {
   let dir: string;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'nexus-bg-model-'));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    dir = temps.tempDir('nexus-bg-model-');
   });
 
   it('子代理的請求打到被指定的那顆，root 的那顆一次都沒被叫；第二輪沿用', async () => {
@@ -235,7 +225,7 @@ describe('指定的模型真的接到圖上（真圖＋假端點）', () => {
           name,
           new MemorySaver(),
           choice === undefined ? undefined : models[choice.model],
-        ) as unknown as BackgroundAgent,
+        ),
     });
     try {
       const started = host.start({
@@ -275,8 +265,7 @@ describe('指定的模型真的接到圖上（真圖＋假端點）', () => {
     });
     const host = new BackgroundSubagentHost({
       sessions: new SessionRegistry('root-1'),
-      compile: (name) =>
-        built.compileSubagent(name, new MemorySaver()) as unknown as BackgroundAgent,
+      compile: (name) => built.compileSubagent(name, new MemorySaver()),
     });
     try {
       const started = host.start({ subagent: 'worker', text: '一句' });

@@ -1,5 +1,5 @@
 /**
- * vitest 的 setupFile：每條測試一個暫存的 harness home（#424，#444 起改成逐條）。
+ * vitest 的 setupFile：每條測試一個暫存的 harness home。
  *
  * `runServe` 從 `options.env ?? process.env` 讀 `NEXUS_AGENT_HOME`，沒設就退回 `~/.nexus-agent`。
  * **大多數 serve 測試傳 `env: {}`**（隔開開發者 shell 裡的遙測變數），那會繞過 `process.env` 上的
@@ -7,7 +7,7 @@
  * 換完當場確認 `homedir()` 真的跟著變了，沒變就讓整個檔紅掉，而不是悄悄寫進使用者的家目錄。
  * 要驗 home 行為的測試照樣自己給暫存目錄。
  *
- * **為什麼逐條而不是逐檔**（#444）：會話日誌預設落在 home 底下之後，同一個檔裡的兩條 serve 測試
+ * **為什麼逐條而不是逐檔**：會話日誌預設落在 home 底下，同一個檔裡的兩條 serve 測試
  * 共用 cwd，也就共用 `sessions/<projectKey(cwd)>` 那一格——後一條碰到同名的 thread id 會把前一條
  * 寫的**接回來**，前一條沒收乾淨的話還會撞上它的寫租約（背景寫入被拒只是一行 warn，日誌就靜靜沒了）。
  * 兩種都不一定讓測試紅。所以每條測試開始前換一份新的；`beforeAll` 起的東西落在檔層那一份裡。

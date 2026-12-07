@@ -1,11 +1,11 @@
 /**
- * 寫入口在寫入前試掛一份清單（[#2073](https://github.com/DemianLi/nexus-agent/issues/2073)）：照 serve 啟動試組那一次
+ * 寫入口在寫入前試掛一份清單：照 serve 啟動試組那一次
  * （`serve-run.ts` 的 `trial`）組一份、組完就收，交出哪幾列掉了。
  *
  * 寫入口是另一個行程，serve 那棵長壽的樹碰不到，所以在這個行程裡另建一棵用完即丟的樹：樹上的列在讀清單時掛上，
  * 相容層的列在組裝時跑 `apply`。不送模型請求；serve 裡跑著的 thread 不受影響。
  *
- * **MCP 列的第一次連線**（[#2125](https://github.com/DemianLi/nexus-agent/issues/2125)）：池帶 `firstAcquireWaitMs`，
+ * **MCP 列的第一次連線**：池帶 `firstAcquireWaitMs`，
  * 沒寫 `failOnStartupError` 的列最多等 `FIRST_CONNECT_WAIT_MS`（serve 等到落定），寫了的照 serve 等到落定；掉不掉跟 serve 一樣。
  *
  * **試組的環境不是 serve 的環境。** 旗標只拿得到呼叫端給的 `--patch` 與 `--workspace`；只在 serve 環境裡掉的列，這裡看不到，
@@ -14,11 +14,12 @@
  * @module
  */
 
-import { FIRST_CONNECT_WAIT_MS, McpConnectionPool } from '@nexus/plugin-mcp';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { FIRST_CONNECT_WAIT_MS } from '@nexus/tools';
 
 import { AssemblyDropError } from './agent-factory.js';
 import { resolveWorkspaceRoot } from './assembly-root.js';
-import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
+import { entryApprovalChannel } from './assembly-host.js';
 import { createCredentialService } from './credentials.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { processLaunchEnv } from './launch-env.js';
@@ -39,7 +40,6 @@ export interface TrialFailure {
   readonly declaration?: Pick<ConfigEntry, 'name' | 'config'>;
 }
 
-/** {@link trialMount} 的選項。 */
 export interface TrialOptions {
   /** 讀 harness home 與憑證的環境。 */
   readonly env: NodeJS.ProcessEnv;
@@ -65,6 +65,7 @@ export async function trialMount(
   const { env, workspace, cwd } = options;
   const audit = { live: false };
   const contained = resolveWorkspaceRoot(workspace, cwd) !== undefined;
+  const { createCordisRoot } = await import('./cordis-root.js');
   const root = createCordisRoot({
     channel: entryApprovalChannel(undefined),
     ...(contained && { contained }),

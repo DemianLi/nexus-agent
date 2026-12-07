@@ -1,5 +1,5 @@
 /**
- * 安裝樹（`harness/apps/harness`）上「有沒有多出檔」的量具（[#1416](https://github.com/DemianLi/nexus-agent/issues/1416) PR 2）。
+ * 安裝樹（`harness/apps/harness`）上「有沒有多出檔」的量具。
  *
  * Loader 的 `createResolve` 上游會在 `baseUrl` 所屬專案根建 `.cordis/{.gitignore,resolve.mjs}`；`harness/vendor/loader`
  * 本地修改第 9 條讓宿主給解析函式、不再建。這裡量頂層的檔名（不含 `node_modules`）與 `.cordis/` 底下的檔，

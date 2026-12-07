@@ -1,5 +1,5 @@
 /**
- * **停止撞上核准點：這一輪收完之後收回，兩個 loop 一樣**（[#2592](https://github.com/DemianLi/nexus-agent/issues/2592)）。
+ * **停止撞上核准點：這一輪收完之後收回，兩個 loop 一樣**。
  *
  * 停止落在「這一輪已經決定停在核准點、還沒收尾」的那段時間，有三個入口，各量一格：
  *
@@ -19,11 +19,12 @@ import type { Event } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
+import { until } from './fixtures.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { TURN_TIMEOUT_REASON } from './settings/turn-timeout.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpActivity, PumpAgent } from './thread-pump.js';
+import type { PumpActivity } from './thread-pump.js';
 import type { TurnClock } from './turn-clock.js';
 
 type Loop = 'langgraph' | 'native';
@@ -83,7 +84,7 @@ async function assemble(
     plugins: [danger],
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     `approval-point-${loop}`,
     undefined,
     undefined,
@@ -171,15 +172,6 @@ async function stoppedAfterSettled(loop: Loop): Promise<unknown[]> {
   return normalized(run.log());
 }
 
-/** 下行是另一條 async 鏈在抽，`whenIdle` 回來時還不一定抽到最後一顆。 */
-async function until(predicate: () => boolean, ms = 3000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
 const isAbortedRootEnd = (frame: Event): boolean =>
   frame.method === 'lifecycle' &&
   frame.params.namespace.length === 0 &&
@@ -196,7 +188,7 @@ async function expectWithdrawn(
     type: 'input-withdrawn',
     interruptId: (raised?.data as { interruptId: string }).interruptId,
   });
-  await until(() => run.frames.some(isAbortedRootEnd));
+  await until(() => run.frames.some(isAbortedRootEnd), 3000);
   const last = run.frames
     .filter((frame) => frame.method === 'lifecycle' && frame.params.namespace.length === 0)
     .at(-1);

@@ -1,14 +1,14 @@
 /**
- * 工具結果暫存那一格 —— [#170](https://github.com/DemianLi/nexus-agent/issues/170)。
+ * 工具結果暫存那一格。
  *
  * 守的是一件會**丟資料**的事：基座把過大的工具結果搬去 backend，而**那次 write 失敗時
  * 它不保留原文**，只留一句「存不進去」。`ContainedFilesystemBackend` 的 `read-only` mode
  * 對每一次 write 回 `{ error }`，所以那個組裝底下每一則超過 80,000 字元的結果都會中。
  *
- * 修法是在組裝點把 `/large_tool_results` 路由到獨立的暫存 backend
+ * 組裝點把 `/large_tool_results` 路由到獨立的暫存 backend
  * （{@link ./agent-factory.ts} 的 `withToolResultStash`），於是那次 write 不會失敗。
- * [#734](https://github.com/DemianLi/nexus-agent/issues/734) 起優先存主機私有目錄、存不進去才退回 graph state；
- * 沒給 `toolResultStash` 的組裝（eval、spike）走記憶體，前半的測試守那一條，後半的 describe 守主機那一條。
+ * 給了 `toolResultStash` 的組裝優先存主機私有目錄、存不進去才退回 graph state；
+ * 沒給 `toolResultStash` 的組裝（eval）走記憶體，前半的測試守那一條，後半的 describe 守主機那一條。
  *
  * **這裡的判準一律是「暗號讀不讀得回來」，不是「訊息長什麼樣」。** 只看訊息會把
  * 「搬走了而且取得回來」跟「搬走了但取不回來」讀成同一件事 —— 前者第二輪 `read_file`
@@ -39,7 +39,7 @@ import { tool } from 'langchain';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent, TOOL_RESULT_STASH_PREFIX } from './agent-factory.js';
-import { createMountPlugin } from './fixtures.js';
+import { createMountPlugin, useCleanup } from './fixtures.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -49,6 +49,8 @@ import {
   stashSessionDirName,
 } from './tool-result-stash.js';
 import type { ToolResultStashOptions } from './tool-result-stash.js';
+
+const { defer } = useCleanup();
 
 /** 暗號放在**最前面**：截斷與「只拿到預覽」都會讓它消失，`includes` 才分得出來。 */
 const MARK = 'MURASAKI-7391';
@@ -129,7 +131,7 @@ async function containedRoot(mode: 'read-only' | 'workspace-write'): Promise<{
 
 describe('過大的工具結果搬走之後還取得回來', () => {
   it('read-only 組裝 —— 這一條就是 #170', async () => {
-    // 修之前：模型收到 166 個字元的「存不進去」，接著 read_file 拿到 ENOENT，
+    // 沒有暫存路由的話：模型收到 166 個字元的「存不進去」，接著 read_file 拿到 ENOENT，
     // 原文 80,014 個字元沒有任何地方還留著。
     const { backend } = await containedRoot('read-only');
     const { first, readBack } = await fetchThenRead(OVERSIZED, backend);
@@ -166,8 +168,6 @@ describe('過大的工具結果搬走之後還取得回來', () => {
   });
 
   it('暫存不再落在使用者的工作區裡 —— 它是 harness 的暫存，不是模型在做的事', async () => {
-    // 這是這張卡刻意改掉的行為：修之前 workspace-write 會在使用者的專案目錄下留一個
-    // 永遠沒人清的 large_tool_results/。dsh 的 spill 同樣不寫工作區（它有自己的私有根）。
     const { root, backend } = await containedRoot('workspace-write');
     await fetchThenRead(OVERSIZED, backend);
     expect(await readdir(root)).not.toContain('large_tool_results');
@@ -234,7 +234,6 @@ describe.each([
 ] as const)('暫存目錄底下 ls 與 grep 對得上（%s）—— #354', (_, makeBackend) => {
   it('ls 列出基座指路的那個路徑，grep 命中原文', async () => {
     const { listed, grepped } = await fetchThenBrowse(await makeBackend());
-    // 修之前 `ls` 列出 `/large_tool_result// (directory)`（少一個 s）。
     expect.soft(listed).toContain(STASHED);
     // 暗號後面接著的 X 只在原文裡：找不到時的 `No matches found for pattern '<暗號>'` 不含它。
     expect.soft(grepped).toContain(`${MARK}X`);
@@ -249,7 +248,7 @@ describe('沒給主機目錄時，暫存放在 graph state 裡，而且是逐 th
    * `files`、用 `__pregel_send` 送更新（`deepagents@1.13.1`，`dist/langsmith-zm0ILQsV.js:737`
    * 的 `isLegacy` / `get files`）。**那個物件本身不存東西**，所以「組裝點建了一個實例、
    * 兩場對話共用它」不會發生 —— 但那是讀碼推的，這一條把它量出來：暫存進得了 state
-   * 快照（所以它也進 checkpoint，那是這個修法的代價），而另一個 thread 看不到它。
+   * 快照（所以它也進 checkpoint，那是這個路由的代價），而另一個 thread 看不到它。
    */
   it('進得了 state 快照，而且另一個 thread 看不到', async () => {
     const { backend } = await containedRoot('read-only');
@@ -268,32 +267,29 @@ describe('沒給主機目錄時，暫存放在 graph state 裡，而且是逐 th
           getState: (config: unknown) => Promise<{ values: Record<string, unknown> }>;
         }
       ).getState({ configurable: { thread_id: thread } });
-    try {
-      await agent.invoke(toAgentInvocation('去拿一坨超大的。'), {
-        configurable: { thread_id: 'stash' },
-      });
+    defer(dispose);
+    await agent.invoke(toAgentInvocation('去拿一坨超大的。'), {
+      configurable: { thread_id: 'stash' },
+    });
 
-      // **state 上的鍵不是模型看到的那個路徑。** composite 把路由前綴剝掉之後交給
-      // `StateBackend`，剝完的那一份就是鍵。**鍵的形狀就是 #354 的修法，所以釘死**：路由鍵
-      // 沒有結尾斜線時這裡是 `//call_1_0.txt`，而在暫存目錄底下 `ls`／`grep` 都對不上。
-      //
-      // **推翻過一次的決定，代價照實記。** 這裡原本刻意留著 `//`，理由是乾淨的
-      // `/call_1_0.txt` 更容易跟預設組裝裡模型自己的檔案撞在同一格 state 上。那個撞法是真的
-      // （實測：沒給 `--workspace` 時模型 `ls /` 看得到 `/call_1_0.txt`、照那個路徑讀得到），
-      // 但 `//` 也沒藏住它（`ls /` 列出 `// (directory)`、`grep /` 命中 `//call_1_0.txt`），
-      // 只是讓暫存目錄本身壞掉。會話歷史那一格（#348）已經帶斜線、接受同一個代價。
-      const mine = Object.keys(
-        ((await readState('stash')).values.files ?? {}) as Record<string, unknown>,
-      );
-      expect(mine.filter((key) => key.endsWith('call_1_0.txt'))).toEqual(['/call_1_0.txt']);
+    // **state 上的鍵不是模型看到的那個路徑。** composite 把路由前綴剝掉之後交給
+    // `StateBackend`，剝完的那一份就是鍵。**鍵的形狀就是 #354 的修法，所以釘死**：路由鍵
+    // 沒有結尾斜線時這裡是 `//call_1_0.txt`，而在暫存目錄底下 `ls`／`grep` 都對不上。
+    //
+    // **推翻過一次的決定，代價照實記。** 這裡原本刻意留著 `//`，理由是乾淨的
+    // `/call_1_0.txt` 更容易跟預設組裝裡模型自己的檔案撞在同一格 state 上。那個撞法是真的
+    // （實測：沒給 `--workspace` 時模型 `ls /` 看得到 `/call_1_0.txt`、照那個路徑讀得到），
+    // 但 `//` 也沒藏住它（`ls /` 列出 `// (directory)`、`grep /` 命中 `//call_1_0.txt`），
+    // 只是讓暫存目錄本身壞掉。會話歷史那一格（#348）已經帶斜線、接受同一個代價。
+    const mine = Object.keys(
+      ((await readState('stash')).values.files ?? {}) as Record<string, unknown>,
+    );
+    expect(mine.filter((key) => key.endsWith('call_1_0.txt'))).toEqual(['/call_1_0.txt']);
 
-      const other = Object.keys(
-        ((await readState('別人')).values.files ?? {}) as Record<string, unknown>,
-      );
-      expect(other.filter((key) => key.endsWith('call_1_0.txt'))).toHaveLength(0);
-    } finally {
-      await dispose();
-    }
+    const other = Object.keys(
+      ((await readState('別人')).values.files ?? {}) as Record<string, unknown>,
+    );
+    expect(other.filter((key) => key.endsWith('call_1_0.txt'))).toHaveLength(0);
   });
 });
 
@@ -321,8 +317,8 @@ describe('路由開的是暫存那一格，不是把 fence 打開', () => {
 });
 
 /**
- * **主機上的私有目錄**（[#734](https://github.com/DemianLi/nexus-agent/issues/734)）：給了 `toolResultStash`，暫存改存
- * 主機、按會話分目錄，所以重開之後照預覽路徑 `read_file` 讀得回。上面的測試沒給它，走的是 eval／spike 那條記憶體暫存。
+ * **主機上的私有目錄**：給了 `toolResultStash`，暫存改存
+ * 主機、按會話分目錄，所以重開之後照預覽路徑 `read_file` 讀得回。上面的測試沒給它，走的是 eval 那條記憶體暫存。
  *
  * 判準仍是「暗號讀不讀得回來」；**組裝是真的 `createNexusAgent`＋真的檔案系統**，不用會失敗的替身。
  */
@@ -430,7 +426,7 @@ describe('暫存在主機上的私有目錄', { timeout: 30_000 }, () => {
   });
 
   /**
-   * **這是 #734 的驗收：重開之後照預覽路徑 `read_file` 唸得回暗號。**
+   * **重開之後照預覽路徑 `read_file` 唸得回暗號。**
    * 第一個 agent 收掉（`dispose`）之後另組一個全新的、沒有任何共用記憶體的 agent，只憑同一個根與同一把會話鑰匙。
    * 突變（把路由換回記憶體）這條紅：第二個 agent 找不到那個檔。
    */
@@ -500,7 +496,7 @@ describe('暫存在主機上的私有目錄', { timeout: 30_000 }, () => {
     expect(readBack).toContain(MARK);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('群組或其他人可寫');
-    // 帶主機路徑的那句只進管理者的警告，模型拿到的是退回記憶體之後的結果（#2201）。
+    // 帶主機路徑的那句只進管理者的警告，模型拿到的是退回記憶體之後的結果。
     expect(warnings[0]).toContain(shared);
     expect(first).not.toContain(shared);
     // 檔案沒有寫進那個別人改得動的目錄底下。
@@ -665,8 +661,8 @@ describe('啟動時清掉超過保留期的暫存', () => {
   }
 
   /**
-   * **保留以單一檔為準**（#1553 N0951，dsh `index.ts:40-42`）：續接後又寫了新檔的會話，舊檔照樣過期，新檔與目錄留著。
-   * 以前以「會話裡最新的檔」為準，這條會整個不清（回 0、`call_1_0.txt` 還在）。
+   * **保留以單一檔為準**：續接後又寫了新檔的會話，舊檔照樣過期，新檔與目錄留著。
+   * 以「會話裡最新的檔」為準的話，這條會整個不清（回 0、`call_1_0.txt` 還在）。
    */
   it('以單一檔為準：續接後又寫了新檔的會話，舊檔照樣過期，新檔與目錄留著', async () => {
     const dir = await root();
@@ -678,8 +674,8 @@ describe('啟動時清掉超過保留期的暫存', () => {
   });
 
   /**
-   * 只刪會話目錄的直接子項裡過期的一般檔，不往子目錄走、不整個 `rm -r`（#1553 N0951 驗收 1）。
-   * 第二個會話目錄的第一層與目錄本身都是 40 天前，深層 `a/b/new.txt` 是今天寫的：以前只看第一層的年齡，整個遞迴刪掉。
+   * 只刪會話目錄的直接子項裡過期的一般檔，不往子目錄走、不整個 `rm -r`。
+   * 第二個會話目錄的第一層與目錄本身都是 40 天前，深層 `a/b/new.txt` 是今天寫的：只看第一層的年齡的話會整個遞迴刪掉。
    */
   it('不往子目錄走：子目錄裡的過期檔、深層剛寫的檔都留著，名字不對的目錄不碰', async () => {
     const dir = await root();
@@ -704,7 +700,7 @@ describe('啟動時清掉超過保留期的暫存', () => {
     expect(await readFile(join(second, 'a', 'b', 'new.txt'), 'utf8')).toBe('today');
   });
 
-  /** 同一個會話目錄裡過期檔、新檔、壞掉的符號連結並存（#1553 N0951 驗收 2）：以前新檔讓整目錄不清、壞連結讓整目錄跳過。 */
+  /** 同一個會話目錄裡過期檔、新檔、壞掉的符號連結並存：新檔不能讓整目錄不清、壞連結不能讓整目錄跳過。 */
   it('過期檔刪掉，新檔與壞掉的符號連結都留著', async () => {
     const dir = await root();
     const old = await session(dir, OLD, 60);
@@ -721,7 +717,7 @@ describe('啟動時清掉超過保留期的暫存', () => {
     expect(warnings).toEqual([]);
   });
 
-  /** 掃空的會話目錄收掉（#1553 N0951 驗收 3，dsh `cleanup.ts:327-341`）。 */
+  /** 掃空的會話目錄收掉。 */
   it('只有過期檔的會話目錄，掃完整個目錄消失', async () => {
     const dir = await root();
     await session(dir, OLD, 60);
@@ -729,7 +725,7 @@ describe('啟動時清掉超過保留期的暫存', () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
-  /** 別人改得動的會話目錄不進去，而且講一聲（dsh `cleanup.ts:322-326`）。以前只驗根，這種目錄照清。 */
+  /** 別人改得動的會話目錄不進去，而且講一聲。 */
   it('群組可寫的會話目錄：裡面的過期檔不碰，講一聲', async () => {
     const dir = await root();
     const shared = await session(dir, OLD, 60);
@@ -776,7 +772,7 @@ describe('啟動時清掉超過保留期的暫存', () => {
   });
 });
 
-/** 一則工具結果的外溢請求，形狀照 dsh `spill-policy` 填的那樣。 */
+/** 一則工具結果的外溢請求。 */
 function toolSpill(callId: string, content: string): SpillSaveRequest {
   return {
     source: { kind: 'tool', toolName: 'bulk', callId, label: 'result' },
@@ -785,7 +781,7 @@ function toolSpill(callId: string, content: string): SpillSaveRequest {
   };
 }
 
-/** 外溢層存檔服務的回傳（#1553 N0949，照 dsh `spill/src/types.ts` 的 `SpillRef` 與 `store.ts:110-130`）。 */
+/** 外溢層存檔服務的回傳。 */
 describe('外溢存檔：回傳位元組數，檔名照建議檔名', () => {
   it('bytes 是內容的 UTF-8 位元組數，不是字元數', async () => {
     const root = await mkdtemp(join(tmpdir(), 'stash-bytes-'));
@@ -820,8 +816,8 @@ describe('外溢存檔：回傳位元組數，檔名照建議檔名', () => {
 });
 
 /**
- * 清掃會把掃空的會話目錄 `rmdir` 掉，而它跟續接中的寫入可能同時發生（#1553 N0952 的前提）。寫入撞上目錄已經不在，
- * 要重建目錄再寫，照 dsh `store.ts:112-124`。
+ * 清掃會把掃空的會話目錄 `rmdir` 掉，而它跟續接中的寫入可能同時發生。寫入撞上目錄已經不在，
+ * 要重建目錄再寫。
  *
  * 走外溢層的存檔服務，**不走路由的 `write`**：路由寫不進主機會退回記憶體、回報成功，拿掉重試也照樣綠。
  */

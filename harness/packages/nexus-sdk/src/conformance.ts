@@ -16,6 +16,9 @@
  * | `missing` | 缺提供者時消費者停在 PENDING，等的服務名正好是 `consumes` 裡必要的那幾個 |
  * | `schema-json` | 給了 {@link ConformanceTarget.tools} 才跑：掛上後插件登記的每個工具都有 `parameters`，而且是根為 `type: 'object'` 的無損 JSON（#2351） |
  *
+ * **只管 `contract` 缺欄或 `v1-cordis` 的插件**：通過驗證而標 `contract: 'v2'` 的 manifest 在 `manifest` 那一格就停
+ * （設計 9.3），它走新套件。
+ *
  * 兩版並存與逾時留給版本路由那張卡。
  *
  * **只管樹上的函式插件。** 「不能有 default」是 Loader 的 `unwrapExports` 對函式插件的規則
@@ -26,24 +29,12 @@
  */
 
 import { Context } from '@nexus/cordis';
-import type { Fiber, Message } from '@nexus/cordis';
+import type { Message } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
 
-import { ManifestError, validateManifest } from './manifest.js';
+import { FIBER_STATE, fiberOf, missingServices } from './fiber.js';
+import { ManifestError, contractOf, validateManifest } from './manifest.js';
 import type { Manifest } from './manifest.js';
-
-/**
- * 上游 `FiberState` 的值（harness/vendor/cordis/src/fiber.ts）。它是 `const enum`，nexus 開了 `verbatimModuleSyntax`，
- * 從宣告檔讀它會 TS2748，所以照值抄一份（`measure/cordis-1386/tree.ts` 同一個理由）。
- */
-export const FIBER_STATE = {
-  PENDING: 0,
-  LOADING: 1,
-  ACTIVE: 2,
-  FAILED: 3,
-  DISPOSED: 4,
-  UNLOADING: 5,
-} as const;
 
 /** 一格的名字。 */
 export type ConformanceCheck = 'manifest' | 'export-form' | 'unload' | 'missing' | 'schema-json';
@@ -135,22 +126,6 @@ async function boot(builtins: Record<string, unknown>): Promise<Tree> {
   return { root, loader: root.loader, errors };
 }
 
-/**
- * 那一列真正的 Fiber。上游 `Entry.fiber` 存的是 `registry.plugin()` 回的 PromiseLike 包裝，
- * 要比身分得取 `.ctx.fiber`。
- */
-export function fiberOf(loader: Loader, row: string): Fiber | undefined {
-  return loader.resolve(row).fiber?.ctx.fiber;
-}
-
-/**
- * 一顆 fiber 還在等哪些服務：`inject` 裡有、但全域找不到（或不是 ACTIVE）的那幾個。
- * 啟動結算與一致性套件用同一個定義（`startup-audit.ts` 的 `auditTreeEntries` 是同一行）。
- */
-export function missingServices(fiber: Fiber): string[] {
-  return Object.keys(fiber.inject).filter((name) => fiber.ctx.get(name) === undefined);
-}
-
 function providerBuiltins(target: ConformanceTarget): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(target.providers ?? {}).map(([name, make]) => [name, make()]),
@@ -235,6 +210,13 @@ export async function checkConformance(target: ConformanceTarget): Promise<Confo
   } catch (error) {
     if (!(error instanceof ManifestError)) throw error;
     failures.push({ check: 'manifest', message: error.message });
+  }
+  if (manifest !== undefined && contractOf(manifest) === 'v2') {
+    fail(
+      'manifest',
+      "manifest 標了 contract: 'v2'，不跑這一套（走 Cordis 的舊套件）；改跑 harness 的新一致性套件（kernel-conformance）",
+    );
+    return failures;
   }
 
   // ── export-form

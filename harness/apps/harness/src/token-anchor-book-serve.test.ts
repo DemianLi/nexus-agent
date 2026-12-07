@@ -1,10 +1,8 @@
 /**
- * **serve 的每條 thread 共用同一本錨定估算的帳**——[#702](https://github.com/DemianLi/nexus-agent/issues/702)
- * 的產品路徑驗收。
+ * **serve 的每條 thread 共用同一本錨定估算的帳**：產品路徑驗收。
  *
- * 帳以前是 `@nexus/core` 的模組全域，現在由 `runServe` 建一本、每條 thread 的組裝都傳同一本。「第二條 thread 的第一次借
- * 第一條的」（[#588](https://github.com/DemianLi/nexus-agent/issues/588)）因此成了組裝點的責任：誰把它改成每條 thread
- * 各建一本，行為不報錯，只是第一次又退回純估算——這個檔就是為了讓那件事有測試會紅。
+ * 帳由 `runServe` 建一本、每條 thread 的組裝都傳同一本。「第二條 thread 的第一次借第一條的」因此是組裝點的責任：
+ * 誰把它改成每條 thread 各建一本，行為不報錯，只是第一次又退回純估算——這個檔就是為了讓那件事有測試會紅。
  *
  * 對手方是本機的假端點（串流，最後一顆 chunk 帶 usage）。**`prompt_tokens` 固定報一個遠大於純估算的數**，借到了就
  * 一眼分得出來；回應裡的 `model` 與請求同名，否則帳不記（`token-estimate.ts`）。
@@ -16,14 +14,13 @@
 
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { foldTurn, serveClient } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
@@ -34,7 +31,7 @@ const REPORTED_PROMPT_TOKENS = 40_000;
 
 async function startUsageEndpoint(): Promise<{ server: Server; baseUrl: string }> {
   let next = 0;
-  const server = createServer((request, response) => {
+  const { server, baseUrl } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
@@ -43,14 +40,8 @@ async function startUsageEndpoint(): Promise<{ server: Server; baseUrl: string }
       // 每次回應的 id 都不同：同 id 的 AI 訊息會被 reducer 取代。
       const id = `chatcmpl-anchor-${String(next)}`;
       const model = typeof body.model === 'string' ? body.model : 'unknown';
-      const frame = (payload: Record<string, unknown>): string =>
-        `data: ${JSON.stringify({
-          id,
-          object: 'chat.completion.chunk',
-          created: 1_790_000_000,
-          model,
-          ...payload,
-        })}\n\n`;
+      const frame = (payload: Parameters<typeof sseChunk>[1]): string =>
+        sseChunk({ id, model, created: 1_790_000_000 }, payload);
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       response.write(
         frame({
@@ -74,9 +65,7 @@ async function startUsageEndpoint(): Promise<{ server: Server; baseUrl: string }
       response.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  return { server, baseUrl: `http://127.0.0.1:${String(port)}/v1` };
+  return { server, baseUrl };
 }
 
 describe('serve：帳是這台 server 的，不是一條 thread 的', () => {

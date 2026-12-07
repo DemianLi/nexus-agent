@@ -18,16 +18,12 @@ import type {
   NexusPlugin,
   PluginEntry,
   PluginRegistry,
+  SessionAddress,
   SessionEvent,
 } from '@nexus/core';
 import { runThreadSources, toLangChainTool } from '@nexus/tool-adapter';
 import type { ToolThreadSource } from '@nexus/tools';
 import { interrupt } from '@langchain/langgraph';
-import { createApprovalChannelProvider } from '@nexus/approval-channel/provider';
-import { createCommandsProvider } from '@nexus/commands/provider';
-import { checkConformance } from '@nexus/sdk';
-import { createSessionLookupProvider } from '@nexus/session/provider';
-import { createToolsProvider } from '@nexus/tools/provider';
 import { describe, expect, it, vi } from 'vitest';
 import * as planModeModule from './index.js';
 import { createPlanModeState } from './plan-mode-state.js';
@@ -54,6 +50,7 @@ import {
   PLAN_NOT_ATTACHED_TOOL_MESSAGE,
   PLAN_OFF_ATTACHMENTS_MESSAGE,
   recordedPlanMode,
+  RESUMED_PLAN_MODE_NOTICE,
 } from './index.js';
 import type { PlanModeConfig, PlanModePluginOptions } from './index.js';
 
@@ -108,7 +105,7 @@ vi.mock('@langchain/langgraph', async (importOriginal) => ({
 }));
 
 /**
- * 每個註冊表接上的第一份 root 日誌。命令的 `sessionLog` 由執行器交給 handler（#688），
+ * 每個註冊表接上的第一份 root 日誌。命令的 `sessionLog` 由執行器交給 handler，
  * 這裡用它當「執行器手上那一份」；一份都沒接的註冊表交一份沒人接的。
  */
 const firstLogOf = new WeakMap<object, SessionLog>();
@@ -215,11 +212,11 @@ function earlierEvents(active: boolean): readonly SessionEvent[] {
 }
 
 /**
- * **`exit_plan_mode` 工具本體那兩條沒生效的出口**（[#273](https://github.com/DemianLi/nexus-agent/issues/273)）。
+ * **`exit_plan_mode` 工具本體那兩條沒生效的出口**。
  *
- * root 上模式外的那條也是本體擋的（#1276 以前有一層排在核准閘門之前的拒絕，拿掉了），驗收在
+ * root 上模式外的那條也是本體擋的，驗收在
  * `harness/apps/harness/src/plan-mode.test.ts`。頭兩條在真的組裝裡不容易單獨量到，所以這裡直接叫本體。
- * 後兩條（#652）在問人之前就擋，所以不用真的圖也量得到。
+ * 後兩條在問人之前就擋，所以不用真的圖也量得到。
  */
 describe('exit_plan_mode 沒有生效時', () => {
   const CALL = {
@@ -289,7 +286,7 @@ describe('exit_plan_mode 沒有生效時', () => {
     expect(sessions.root.events.filter((event) => event.type === 'plan/mode')).toEqual([]);
   });
 
-  /** 照 `approvalChannel` 契約與 ask-user（#669）：組裝點沒提供答題管道，**不當作有人在**，問人之前就拒絕。 */
+  /** 照 `approvalChannel` 契約與 ask-user：組裝點沒提供答題管道，**不當作有人在**，問人之前就拒絕。 */
   it('組裝點沒提供答題管道：拒絕，不發中斷，模式不動', async () => {
     vi.mocked(interrupt).mockClear();
     const { registry } = await load([planPlugin({ startActive: true })]);
@@ -325,14 +322,14 @@ describe('計劃模式的組裝', () => {
 
     expect(registry.sessions.installers()).toHaveLength(1);
     expect([...registry.tools.effective().keys()]).toContain(EXIT_PLAN_MODE_TOOL_NAME);
-    // 交出待關聽 `agent/pre-step`、補回 `name` 歸 core（#2358）：這個 plugin 沒有 middleware。
+    // 交出待關聽 `agent/pre-step`、補回 `name` 歸 core：這個 plugin 沒有 middleware。
     expect(registry.middleware.list()).toEqual([]);
-    // 指引是一段（#2414），不在 middleware 裡。
+    // 指引是一段，不在 middleware 裡。
     expect(registry.prompt.sections().map((section) => section.name)).toEqual([
       PLAN_POLICY_SECTION_NAME,
     ]);
-    // **翻過來的絆索**（#652）：以前這裡是 1，`exit_plan_mode` 走核准。它改走提問通道之後，
-    // 這個 plugin 不該再有任何一位閘門——有的話，計劃又會變成一張核准卡。
+    // **翻過來的絆索**：`exit_plan_mode` 走提問通道，
+    // 這個 plugin 不該有任何一位閘門——有的話，計劃又會變成一張核准卡。
     expect(registry.approvals.listeners()).toEqual([]);
     expect(registry.commands.list().map((entry) => entry.name)).toEqual([PLAN_COMMAND_NAME]);
   });
@@ -574,10 +571,6 @@ describe('/plan 的結果', () => {
     expect(modes(log)).toEqual([true, false]);
   });
 
-  /**
-   * **上一版在這裡回 `cancelled`。** 那時選擇要等下一次 `beforeAgent` 才交出去，中間沒有
-   * 一輪的話第二次是「收回來」。現在選擇當場寫進日誌，沒有東西排著可以收——兩次都是真的。
-   */
   it('/plan 之後緊接著 /plan off 是兩次 committed，不是 cancelled', async () => {
     const { registry, log } = await assemble();
 
@@ -601,7 +594,7 @@ describe('/plan 的結果', () => {
 });
 
 /**
- * `/plan <message>`（[#776](https://github.com/DemianLi/nexus-agent/issues/776)）：`off` 以外都是進入，
+ * `/plan <message>`：`off` 以外都是進入，
  * 非空的部分交給宿主的 `steer`，同 dsh。
  */
 describe('/plan <message>', () => {
@@ -642,7 +635,7 @@ describe('/plan <message>', () => {
 
   /**
    * **`off` 以外都是訊息，同 dsh。** `/plan of`（打錯的 `off`）與 `/plan off 再說`
-   * 都是進計劃模式並把整句送出去——以前 `of` 回 error，那條翻過面了。
+   * 都是進計劃模式並把整句送出去。
    */
   it('`of`、`off 再說` 是訊息，不是離開', async () => {
     const { registry, log } = await assemble();
@@ -677,7 +670,7 @@ describe('/plan <message>', () => {
 
 /**
  * `/plan` 收附件（[#1607](https://github.com/DemianLi/nexus-agent/issues/1607)，照 dsh `plan-mode/src/index.ts:228-275`）。
- * 沒宣告 `input.attachments` 的命令，執行器在 handler 之前就落定成 `error`（`@nexus/plugin-commands` 的測試）；
+ * 沒宣告 `input.attachments` 的命令，執行器在 handler 之前就落定成 `error`；
  * 所以「宣告了」本身就是一條要釘的合約。
  */
 describe('/plan 附件', () => {
@@ -842,7 +835,7 @@ describe('沒接、或接了不只一份', () => {
 /**
  * **續接回來的日誌折得出上一次的模式——而且要熬過 `session/end-seed`。**
  *
- * 別的配套入口都在那顆標記上重設開關，所以「在 end-seed 歸零」是這一帶最順手寫錯的那一種。
+ * 好幾個 fold 在那顆標記上重設狀態，所以「在 end-seed 歸零」是這一帶最順手寫錯的那一種。
  * seed 開出來的日誌結尾一定有一顆 end-seed，這一組的每一條都跨過它。
  */
 describe('續接回來的日誌', () => {
@@ -970,32 +963,9 @@ describe('設定（#453）', () => {
   });
 });
 
-describe('一致性套件：真的提供者、真的 Loader（#2551）', () => {
-  it('plan-mode 全格通過：manifest、匯出形式、卸載後工具與命令都撤掉、缺提供者停在 PENDING', async () => {
-    let latestTools = createToolsProvider();
-    let latestCommands = createCommandsProvider();
-    const failures = await checkConformance({
-      row: 'plan-mode',
-      module: planModeModule,
-      config: { guidance: '計劃模式。' },
-      providers: {
-        tools: () => {
-          latestTools = createToolsProvider();
-          return latestTools.Provider;
-        },
-        commands: () => {
-          latestCommands = createCommandsProvider();
-          return latestCommands.Provider;
-        },
-        sessionLookup: () => createSessionLookupProvider(() => ({ kind: 'not-attached' })).Provider,
-        approvalChannel: () => createApprovalChannelProvider({ kind: 'human' }).Provider,
-      },
-      residue: () => latestTools.entries().length + latestCommands.registrations(),
-    });
-    expect(failures).toEqual([]);
-  });
-
-  it('manifest：消費 tools／commands／sessionLookup／approvalChannel，不提供服務；沒有 default 匯出', () => {
+describe('manifest', () => {
+  it('消費 tools／commands／sessionLookup／approvalChannel，不提供服務；沒有 default 匯出', () => {
+    expect(planModeModule.manifest.contract).toBe('v2');
     expect(planModeModule.manifest.consumes).toEqual([
       { token: 'tools', range: '^2.11.0' },
       { token: 'commands', range: '^1.0.0' },
@@ -1070,5 +1040,44 @@ describe('狀態表以 root 日誌為鍵（#2551）', () => {
     expect(state.sessionOf(a.log)).toBeUndefined();
     state.settleExit(a.log);
     expect(modes(a.log)).toEqual([]);
+  });
+});
+
+describe('續接回來的提示（`SessionSubject.notify`）', () => {
+  async function noticesOn(
+    channel: 'human' | 'policy-never',
+    log: SessionLog,
+    address: SessionAddress = { kind: 'root' },
+  ): Promise<string[]> {
+    const { registry } = await load([
+      createHostServicesPlugin({ channel: { kind: channel } }),
+      planPlugin(),
+    ]);
+    const notices: string[] = [];
+    createSessionRunner({
+      address,
+      log,
+      rootLog: log,
+      installers: registry.sessions.installers(),
+      notify: (message) => notices.push(message),
+    });
+    return notices;
+  }
+  const resumed = (active: boolean): SessionLog =>
+    new SessionLog('plan', { seed: earlierEvents(active) });
+
+  it('續接、模式開著、沒有人能回答：交一行', async () => {
+    expect(await noticesOn('policy-never', resumed(true))).toEqual([RESUMED_PLAN_MODE_NOTICE]);
+  });
+
+  it('有人能回答（web）、模式關著、不是續接、子代理那一份：都不交', async () => {
+    expect(await noticesOn('human', resumed(true))).toEqual([]);
+    expect(await noticesOn('policy-never', resumed(false))).toEqual([]);
+    const fresh = new SessionLog('plan');
+    fresh.append('plan/mode', { active: true });
+    expect(await noticesOn('policy-never', fresh)).toEqual([]);
+    expect(
+      await noticesOn('policy-never', resumed(true), { kind: 'subagent', runId: 'r1' }),
+    ).toEqual([]);
   });
 });

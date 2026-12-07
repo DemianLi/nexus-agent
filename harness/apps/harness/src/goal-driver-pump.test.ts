@@ -3,7 +3,7 @@
  *
  * 決策那一半的單元在 `goal-driver.test.ts`。**這一份存在是因為那個決定要走完最後一段**
  * ——把排出來的那一輪交回 `submit()`，而那一段是「日誌上寫的字」與「模型讀到的字」分不
- * 分得開的唯一地方。不變量伴生**結構上驗不到**這件事：它只看得到日誌那一份。
+ * 分得開的唯一地方。只看日誌的檢查**結構上驗不到**這件事。
  */
 
 import { HumanMessage } from '@langchain/core/messages';
@@ -15,7 +15,6 @@ import {
   GOAL_WRAPUP_MARKER,
   renderWrapupContext,
 } from '@nexus/plugin-goal';
-import { createGoalInvariantPlugin } from '@nexus/plugin-goal/invariant';
 import {
   CONCURRENCY_SAFE_METADATA_KEY,
   fromLoggedMessage,
@@ -34,12 +33,14 @@ import type { BackgroundAgent } from './background-subagents.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
-import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
-import { GOALS_SERVICE, renderGoalRoundPrompt } from '@nexus/goal';
+import { createGoalPlugin, goalCoreOf, createGoalTurns } from './goal.fixture.js';
+import { GOALS_SERVICE, renderGoalRoundPrompt, foldGoal } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
 import type { GoalCore } from '@nexus/plugin-goal';
+import { fakeBackgroundAgent } from './fake-agent.fixture.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
+import { until } from './fixtures.js';
 
 /** 一份 port，記下它被要求做過什麼。 */
 function portFor(
@@ -65,18 +66,13 @@ function portFor(
   };
 }
 
-/**
- * 掛 goal 域，回一個接好會話的 pump ＋ 那個 port ＋ 模型收到過的每一批訊息。
- *
- * **`driver` 給 `undefined` 就是沒掛旗標**——那條路一輪都不該自己排。
- */
 /** 一顆要人核准的工具，用來把一輪停在核准點。 */
 function noteTool() {
   return tool(({ text }: { text: string }) => `已記下：${text}`, {
     name: 'take_note',
     description: '把一段文字記下來。',
     schema: z.object({ text: z.string().describe('要記下的內容') }),
-    // 宣告可重疊（#711 第 2 步）：「同一輪兩顆中斷」那條要兩顆同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
+    // 宣告可重疊：「同一輪兩顆中斷」那條要兩顆同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
     metadata: { [CONCURRENCY_SAFE_METADATA_KEY]: true },
   });
 }
@@ -104,7 +100,7 @@ async function build(options: {
   readonly portOverrides?: Partial<GoalDriverPort>;
   /** 上一個行程留下的 root 日誌（重啟折回佇列用）。 */
   readonly rootSeed?: readonly SessionEvent[];
-  /** 封存的閘門（#633）；省略＝從不封存。 */
+  /** 封存的閘門；省略＝從不封存。 */
   readonly isArchived?: () => boolean;
 }): Promise<{
   pump: ThreadPump;
@@ -118,23 +114,21 @@ async function build(options: {
   const plugin = createGoalPlugin({ now: () => 100, newGoalId: () => `goal-${(serial += 1)}` });
   const state: ScriptedModelState = { turn: 0, boundToolNames: [], lastPrompt: [], prompts: [] };
   const violations: string[] = [];
-  const { agent, dispose, attachSession, attachInvariants, services } = await createNexusAgent({
+  const { agent, dispose, attachSession, services } = await createNexusAgent({
     model: new ScriptedChatModel({ turns: options.turns, shared: state }) as never,
     plugins: [
       plugin,
-      createGoalInvariantPlugin(),
       ...(options.gated === true ? [GATED_FIXTURE] : []),
       ...(options.extraPlugins ?? []),
     ],
     checkpointer: new MemorySaver(),
-    onInvariantViolation: (error) => void violations.push(error.message),
   });
   // 同 `wire-handler.ts`：port 要日誌，而日誌由 pump 建，而 pump 的建構參數是 port。
   const late: { log?: SessionLog } = {};
   const goals = goalCoreOf(services.use(GOALS_SERVICE));
   const port = portFor(goals, () => late.log as SessionLog, options.portOverrides ?? {});
   const pump = new ThreadPump(
-    agent as unknown as PumpAgent,
+    agent,
     options.threadId,
     options.withDriver ? port : undefined,
     options.rootSeed,
@@ -149,9 +143,7 @@ async function build(options: {
     options.isArchived,
   );
   late.log = pump.sessionLog;
-  // 先接伴生、再接參與者，同 `composeAttachSessions` 的順序。順序不承重（不變量 runner 接上時會重播日誌，
-  // 參與者裝上去寫的東西不論誰先接都被檢查看到），這裡跟著產品的順序只是為了讓讀的人看到一致的形狀。
-  const detachInvariants = attachInvariants(pump.sessions);
+  const unwatch = watchSessionRelationships(pump.sessions, violations);
   const detachSession = attachSession(pump.sessions);
   return {
     pump,
@@ -161,20 +153,14 @@ async function build(options: {
     violations,
     stop: async () => {
       detachSession();
-      detachInvariants?.();
+      unwatch();
       await dispose();
     },
   };
 }
 
 /** 一輪：模型建一個目標。**上限給 1**，這樣續行剛好排一輪就停，腳本不必無限長。 */
-const CREATE_TURNS: readonly ScriptedTurn[] = [
-  {
-    content: '',
-    toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 1 } }],
-  },
-  { content: '建好了。' },
-];
+const CREATE_TURNS: readonly ScriptedTurn[] = createGoalTurns(1);
 
 /** 續行輪次裡模型只講一句話，不動工具。 */
 const QUIET = { content: '再看一下。' } as const;
@@ -219,7 +205,7 @@ describe('掛了旗標', () => {
    * **這一條是這一份檔案的主角。**
    *
    * 日誌那顆 `turn/start.text` 與模型真的收到的那則訊息**必須是同一串字**。兩份分開算
-   * 的話，一顆逐字正確的日誌可以配上餵給模型的任意內容，而伴生只看得到日誌那一份——
+   * 的話，一顆逐字正確的日誌可以配上餵給模型的任意內容，而只看日誌的檢查看不到——
    * 它結構上驗不到這種偏差，所以這裡是唯一驗得到的地方。
    */
   it('人那一輪落定之後排第 1 輪，而模型讀到的字就是日誌上那一串', async () => {
@@ -253,9 +239,8 @@ describe('掛了旗標', () => {
     // 模型在續行那一輪收到的第一則新訊息，逐字等於日誌上那一串。
     const lastPrompt = state.prompts.at(-1) ?? [];
     expect(lastPrompt.at(-1)?.content).toBe(data.text);
-    // **不變量伴生跑在同一份組裝上，而且一聲都不吭。** 少了這一句，排程器與 renderer
-    // 算出不同的字時，這一份測試照樣綠——它自己拿的是同一個 renderer。
     expect(violations).toEqual([]);
+    expect(() => foldGoal(pump.sessionLog.events)).not.toThrow();
     await stop();
   });
 
@@ -269,11 +254,7 @@ describe('掛了旗標', () => {
    */
   it('自己排的那一輪 complete 之後，模型下一則讀到的就是收尾指示', async () => {
     const turns: readonly ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 2 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(2),
       {
         content: '',
         toolCalls: [
@@ -297,7 +278,7 @@ describe('掛了旗標', () => {
     // **記號要跟著到模型那一側**：`@nexus/core` 的重複工具提醒靠它分辨「這不是人插的
     // 話」，而那個判斷讀的就是 `state.messages` 裡的這一則。
     expect(wrapup?.additional_kwargs[GOAL_WRAPUP_MARKER]).toEqual({ action: 'complete' });
-    // **日誌上也有它**（#305）：模型讀得到的，推模型歷史的一側就得讀得到。它緊接在 `update_goal`
+    // **日誌上也有它**：模型讀得到的，推模型歷史的一側就得讀得到。它緊接在 `update_goal`
     // 那顆結果後面，同它在對話裡的位置；文字與記號就是模型讀到的那一則。
     const events = pump.sessionLog.events;
     const at = events.findIndex((event) => event.type === 'user/message');
@@ -313,15 +294,7 @@ describe('掛了旗標', () => {
   });
 
   it('目標的輪次上限用完就停，並記一顆 round-limit', async () => {
-    const turns: readonly ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 2 } }],
-      },
-      { content: '建好了。' },
-      QUIET,
-      QUIET,
-    ];
+    const turns: readonly ScriptedTurn[] = [...createGoalTurns(2), QUIET, QUIET];
     const { pump, port, stop } = await build({
       turns,
       threadId: 'driver-limit',
@@ -336,7 +309,7 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **模型調高自己的上限，操作者那條照樣夾住**（[#1623](https://github.com/DemianLi/nexus-agent/issues/1623) 驗收 4）。上限放在 port 上，
+   * **模型調高自己的上限，操作者那條照樣夾住**。上限放在 port 上，
    * 由 pump 交給決定函式；拿掉 `thread-pump.ts` 交它的那一個參數，這一條會跑滿 1000 輪的腳本、記不到 `round-cap`。
    *
    * 調高放在人說話的那一輪裡：`edit` 要有人直接打的那一輪才授權（`@nexus/plugin-goal` 的 `authorityFor`），續行輪裡模型改不動，
@@ -393,7 +366,7 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **續行輪次拋錯或被人按停之後，人再講一句話，續行不會接回來**（#660，違反 #265 Q8 的字面）。
+   * **續行輪次拋錯或被人按停之後，人再講一句話，續行不會接回來**。
    *
    * 兩條各自走到 `ThreadPump` 的收尾：跑壞的那一輪也會問排程器，看到日誌上的 `turn/failed` 或
    * `turn/end` 帶 aborted 就收回授權；人接著講的那一句正常收工，那時最後一輪已經不是跑壞的了，
@@ -402,13 +375,7 @@ describe('掛了旗標', () => {
   it('續行輪次拋錯、人再說一句，續行不會接回', async () => {
     const { pump, port, state, stop } = await build({
       turns: [
-        {
-          content: '',
-          toolCalls: [
-            { name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } },
-          ],
-        },
-        { content: '建好了。' },
+        ...createGoalTurns(5),
         { content: '', error: '供應商過載' },
         { content: '好的，我等你。' },
         { content: '不該被讀到。' },
@@ -470,10 +437,10 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **`/goal` 建立或 resume 之後立刻排第 1 輪，不必等人再講一句話**（[#661](https://github.com/DemianLi/nexus-agent/issues/661)）。
+   * **`/goal` 建立或 resume 之後立刻排第 1 輪，不必等人再講一句話**。
    *
    * 斜線命令走 `wire-handler` 的執行器、不經過 pump，所以這裡直接呼叫命令背後的那個服務（`/goal` 就是它）：
-   * 一輪人話都沒有，pump 靠 root 日誌上的 `goal/change` 知道目標變了。以前這條只有「一件工作收尾」一個觸發點，
+   * 一輪人話都沒有，pump 靠 root 日誌上的 `goal/change` 知道目標變了。只靠「一件工作收尾」觸發的話，
    * 這一條會停在 `['…']` 空的那裡。
    */
   it('建立目標之後不送任何話，第 1 輪續行自己開始', async () => {
@@ -518,7 +485,7 @@ describe('掛了旗標', () => {
    * **兩次目標變更挨在一起、`flush()` 又慢，也只排一輪。** 兩個「問排程器」可能同時在 `flush()` 的 await 裡，各自
    * 看到「該排第 1 輪」；擋住第二次的是排出去之後的那道 `this.running` 檢查。
    *
-   * ⚠️ 這一條**沒有一個專門的守衛可以突變**（拿掉 `#driveGoalRound` 上多加的「同時只一個在問」旗標，它照綠），
+   * ⚠️ 這一條**沒有一個專門的守衛可以突變**（拿掉 `#driveGoalRound` 上的「同時只一個在問」旗標，它照綠），
    * 它釘的是結果：連續兩顆 `goal/change` 不會排出兩輪。
    */
   it('目標連改兩次、flush 很慢：只排一輪', async () => {
@@ -542,7 +509,7 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **排程在 `flush()` 裡飛的那一段，`running` 是假的**，但這條 thread 不閒（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)，
+   * **排程在 `flush()` 裡飛的那一段，`running` 是假的**，但這條 thread 不閒（
    * 閒置逐出的判準）：撤掉它的話，排程器醒來會往一個已收線的 pump 預約。`goalRoundInFlight` 就是為這一段單獨給的讀數。
    */
   it('排程在 flush 裡飛的時候：running 為假、goalRoundInFlight 為真，排完回到假', async () => {
@@ -582,7 +549,7 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **續行輪次的頭不清零重複工具提醒的計數**（[#662](https://github.com/DemianLi/nexus-agent/issues/662)）。
+   * **續行輪次的頭不清零重複工具提醒的計數**。
    *
    * 兩個續行輪裡模型各把同一個呼叫重複兩次（共四次，中間隔著一個續行輪的頭）：第三次起計數一路累積，所以
    * 第 2 輪的第 1 次呼叫是總第 3 次，下一次模型呼叫的 prompt 要帶提醒。頭被當成人講話而清零的話，這裡只有
@@ -592,13 +559,7 @@ describe('掛了旗標', () => {
     const echo = { name: ECHO_TOOL_NAME, args: { message: 'x' } };
     const { pump, state, stop } = await build({
       turns: [
-        {
-          content: '',
-          toolCalls: [
-            { name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 2 } },
-          ],
-        },
-        { content: '建好了。' },
+        ...createGoalTurns(2),
         { content: '', toolCalls: [echo] },
         { content: '', toolCalls: [echo] },
         { content: '第一輪結束。' },
@@ -660,7 +621,7 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **這一條是這張卡最深的那個驗收句**，而它只有走一次真的核准恢復才證得出來。
+   * **這一條**只有走一次真的核准恢復才證得出來。
    *
    * 續行輪次停在核准點 → 人按批准 → 模型在恢復後那一段呼叫 `create_goal`。
    * `hasDirectHumanTurn` 往回追鏈時**穿過 `resume`**、然後撞上 `kind: 'goal'` 停住 ——
@@ -672,11 +633,7 @@ describe('掛了旗標', () => {
    */
   it('續行輪次停在核准點、人按批准之後，模型照樣建不了目標', async () => {
     const turns: readonly ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 1 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(1),
       // 續行第 1 輪：叫一顆要核准的工具，停在核准點。
       { content: '', toolCalls: [{ name: 'take_note', args: { text: '一筆' } }] },
       // 人按了批准之後這一段：試著再建一個目標。
@@ -714,24 +671,18 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **這一刀新開的相依，所以要有絆索**：續行的守衛是日誌上的
+   * **這是一個相依，所以要有絆索**：續行的守衛是日誌上的
    * `hasUnansweredInterrupt`（「目前這一輪裡有沒有 `interrupt/raised`」），不是
-   * `pump.awaitingInput`。同一輪多顆中斷之前，答一次就一顆不剩，這兩個判準永遠同進同出；
-   * [#232](https://github.com/DemianLi/nexus-agent/issues/232) 之後不是了——**只答一顆時
+   * `pump.awaitingInput`。同一輪可以有多顆中斷，**只答一顆時
    * 還有別的掛著**，而守衛看得到它，靠的是那顆沒被答到的中斷會在 resume 那一輪
    * **再度發一顆 `interrupt/raised`**（實測）。
    *
    * 那個相依一旦鬆掉，排程器會在人還沒答完的時候排一輪 goal 進去，而 `submit()` 對
    * `goal` 是 `clear()`——掛著的中斷被抹掉，那顆工具既沒跑也沒被拒，日誌上看不出來。
-   * 那正是本檔頭第 5 條記的那種靜默失敗換一個入口。
    */
   it('**同一輪兩顆中斷、只答一顆時，排程器不排下一輪**', async () => {
     const turns: readonly ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 3 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(3),
       // 續行第 1 輪：同一輪叫兩顆要核准的工具 → 兩顆中斷。
       {
         content: '',
@@ -1030,7 +981,7 @@ describe('續行預約去重（#reserveGoalRound，#1575 紅燈 6 的單獨一�
   /**
    * 佇列上已經有一件 `goal` 預約、而 `running` 為假——只有「重啟折回來、停住不自己跑」的預約是這個形狀（排進去的預約一進佇列
    * `running` 就為真，排在它後面的問會被 `this.running` 先擋掉）。這時再來一次「該排第 1 輪」不能多排一份。
-   * 上面 N0372 的紅燈 6 釘的是「兩道一起」；這一條釘去重那一道**單獨**。
+   * 這一條單獨釘去重那一道。
    */
   it('佇列上已有停住的 goal 預約：目標一建立，排程器不再多預約一份', async () => {
     const seed = new SessionLogClass('seed-root');
@@ -1195,16 +1146,7 @@ describe('封存的會話（#633）', () => {
     let archived = false;
     // 預算給大：被擋下的輪一次就跑完（不叫模型），目標若沒被擋下轉成 blocked，就會在預算內一直開空輪。
     const { pump, port, state, violations, stop } = await build({
-      turns: [
-        {
-          content: '',
-          toolCalls: [
-            { name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 50 } },
-          ],
-        },
-        { content: '建好了。' },
-        QUIET,
-      ],
+      turns: [...createGoalTurns(50), QUIET],
       threadId: 'archived-goal',
       withDriver: true,
       isArchived: () => archived,
@@ -1273,7 +1215,7 @@ describe('封存的會話（#633）', () => {
 });
 
 /**
- * 目標續行要等背景子代理（[#1575](https://github.com/DemianLi/nexus-agent/issues/1575) N0372）：**真 pump、真背景 host、腳本模型**。
+ * 目標續行要等背景子代理：**真 pump、真背景 host、腳本模型**。
  *
  * 不等的話：某一輪派出背景子代理就結束，下一個續行輪馬上排上，模型看一眼就收工，`roundsStarted` 一路加到 `round-limit`。
  * 派出背景子代理用一顆夾具工具（`spawn_bg`）做，它呼叫 host 的 `start`，跟產品裡 `subagent` 工具的落點是同一個。
@@ -1281,7 +1223,7 @@ describe('封存的會話（#633）', () => {
 describe('續行等背景子代理（N0372）', () => {
   /** 背景子代理的假 agent：等 `hold` 才收；`abortable` 時被中止就收。 */
   function holdingAgent(hold: Promise<void>): BackgroundAgent {
-    return {
+    return fakeBackgroundAgent({
       async streamEvents(_input: unknown, config: { configurable: Record<string, unknown> }) {
         const signal = config.configurable[TURN_CANCEL_CONFIG_KEY] as AbortSignal | undefined;
         await Promise.race([
@@ -1290,7 +1232,7 @@ describe('續行等背景子代理（N0372）', () => {
         ]);
         return (async function* () {})() as never;
       },
-    } as never;
+    });
   }
 
   function spawnPlugin(spawn: () => void): PluginEntry {
@@ -1314,13 +1256,7 @@ describe('續行等背景子代理（N0372）', () => {
 
   /** 第 1 輪（人那一輪建目標，上限 `limit`）→ 續行第 1 輪派出子代理。 */
   const turnsFor = (limit: number): readonly ScriptedTurn[] => [
-    {
-      content: '',
-      toolCalls: [
-        { name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: limit } },
-      ],
-    },
-    { content: '建好了。' },
+    ...createGoalTurns(limit),
     { content: '', toolCalls: [{ name: 'spawn_bg', args: {} }] },
     { content: '派出去了。' },
     { content: '收到結算。' },
@@ -1369,13 +1305,7 @@ describe('續行等背景子代理（N0372）', () => {
   }
 
   /** 等到 `predicate` 成立（逾時就拋，讓「該發生而沒發生」明確紅）。 */
-  async function until(predicate: () => boolean, ms = 3000): Promise<void> {
-    const start = Date.now();
-    while (!predicate()) {
-      if (Date.now() - start > ms) throw new Error('等太久了');
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-  }
+  const poll = (predicate: () => boolean) => until(predicate, 3000);
 
   const goalRounds = (log: SessionLog): number[] =>
     log.events
@@ -1387,7 +1317,7 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 1：子代理跑著時不排第 2 個續行輪；放行後順序是 subagent-settled → goal 第 2 輪', async () => {
     const { pump, host, hold, state, stop } = await rig({ limit: 5 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
     await new Promise((resolve) => setTimeout(resolve, 100));
     // 放行之前：日誌上只有人那一輪與續行第 1 輪，沒有第 2 個 goal；模型只被叫了 4 次。
@@ -1395,7 +1325,7 @@ describe('續行等背景子代理（N0372）', () => {
     expect(state.turn).toBe(4);
     expect(host.hasRunning()).toBe(true);
     hold.open();
-    await until(() => goalRounds(pump.sessionLog).length >= 2);
+    await poll(() => goalRounds(pump.sessionLog).length >= 2);
     await settle(pump);
     expect(startKinds(pump.sessionLog).slice(0, 4)).toEqual([
       'message',
@@ -1408,15 +1338,7 @@ describe('續行等背景子代理（N0372）', () => {
   });
 
   it('紅燈 2：只有被 interrupt 暫停的子代理（排著輪次）——續行照常排第 2 輪，不被 idle() 式的等法卡住', async () => {
-    const turns: ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 2 } }],
-      },
-      { content: '建好了。' },
-      QUIET,
-      QUIET,
-    ];
+    const turns: ScriptedTurn[] = [...createGoalTurns(2), QUIET, QUIET];
     const { pump, host, stop } = await rig({ limit: 2, turns });
     const first = host.start({ subagent: 'worker', text: 'A1' });
     // 等這一輪真的開跑（有控制器可以舉），中斷才算數。
@@ -1426,7 +1348,7 @@ describe('續行等背景子代理（N0372）', () => {
     await first.outcome;
     expect(host.hasRunning()).toBe(false);
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => goalRounds(pump.sessionLog).length >= 2);
+    await poll(() => goalRounds(pump.sessionLog).length >= 2);
     await settle(pump);
     expect(goalRounds(pump.sessionLog)).toEqual([1, 2]);
     await host.close();
@@ -1437,13 +1359,13 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 3：等子代理時按停止——授權收成 disarmed，放行後不排續行輪', async () => {
     const { pump, host, hold, goals, state, stop } = await rig({ limit: 5 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
-    await until(() => pump.goalRoundInFlight);
+    await poll(() => pump.goalRoundInFlight);
     expect(pump.cancel()).toBe('drive');
     expect(goals.serviceFor(pump.sessionLog).get()?.activation).toBe('disarmed');
     hold.open();
-    await until(() => !host.hasRunning());
+    await poll(() => !host.hasRunning());
     await settle(pump);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(goalRounds(pump.sessionLog)).toEqual([1]);
@@ -1455,11 +1377,11 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 4：等待期間 close()——排程器在有限時間內回來、不預約，goalRoundInFlight 回到假', async () => {
     const { pump, host, hold, state, stop } = await rig({ limit: 5 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
-    await until(() => pump.goalRoundInFlight);
+    await poll(() => pump.goalRoundInFlight);
     pump.close();
-    await until(() => !pump.goalRoundInFlight);
+    await poll(() => !pump.goalRoundInFlight);
     hold.open();
     await host.close();
     expect(goalRounds(pump.sessionLog)).toEqual([1]);
@@ -1470,11 +1392,7 @@ describe('續行等背景子代理（N0372）', () => {
     // **結算不叫醒主對話**（`notifySettled: false`）：不然放行的同一刻會開一輪結算輪，把兩個排程都擋成「日誌上有輪在跑」，去重那一行碰不到。
     // 第 1 輪派出子代理 → 排程 A 在等；等的時候人又講了一句，那一輪收完 → 排程 B 也進來等。兩個都看得到「該排第 2 輪」。
     const turns: ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(5),
       { content: '', toolCalls: [{ name: 'spawn_bg', args: {} }] },
       { content: '派出去了。' },
       { content: '人的第二句，我回了。' },
@@ -1484,12 +1402,12 @@ describe('續行等背景子代理（N0372）', () => {
     ];
     const { pump, host, hold, state, stop } = await rig({ limit: 5, turns, notifySettled: false });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
-    await until(() => pump.goalRoundInFlight);
+    await poll(() => pump.goalRoundInFlight);
     // 排程 A 在等的時候，人插進一句；那一輪收完會再問一次排程器（排程 B）。
     await pump.submit({ kind: 'message', text: '另外還有一件事' });
-    await until(() => state.turn >= 5);
+    await poll(() => state.turn >= 5);
     await settle(pump);
     // 正向錨點：兩個排程確實都還在等——第 1 輪預約過了，第 2 輪還沒有任何一份。
     expect(host.hasRunning()).toBe(true);
@@ -1499,7 +1417,7 @@ describe('續行等背景子代理（N0372）', () => {
       );
     expect(goalSplices()).toEqual([1]);
     hold.open();
-    await until(() => goalRounds(pump.sessionLog).length >= 2);
+    await poll(() => goalRounds(pump.sessionLog).length >= 2);
     await settle(pump);
     // 第 2 輪只被預約過一次；沒去重的話，A 與 B 各預約一份（第二份領走時驗不過被丟，但佇列上確實排過兩份）。
     expect(goalSplices().filter((round) => round === 2)).toHaveLength(1);
@@ -1511,7 +1429,7 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 5：輪數已到頂、子代理還在跑——round-limit 的 blocker 落在 subagent-settled 那一輪之後', async () => {
     const { pump, host, hold, state, stop } = await rig({ limit: 1 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
     await new Promise((resolve) => setTimeout(resolve, 100));
     // 放行之前不記 blocker：輪數雖然到頂了，先等子代理。
@@ -1522,7 +1440,7 @@ describe('續行等背景子代理（N0372）', () => {
       );
     expect(blocked()).toBe(false);
     hold.open();
-    await until(blocked);
+    await poll(blocked);
     const settledAt = pump.sessionLog.events.findIndex(
       (event) =>
         event.type === 'turn/start' && (event.data as { kind: string }).kind === 'subagent-settled',

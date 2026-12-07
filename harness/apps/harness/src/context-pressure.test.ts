@@ -1,5 +1,5 @@
 /**
- * **用量表的資料**——[#528](https://github.com/DemianLi/nexus-agent/issues/528) 的 harness 那一半。
+ * **用量表的資料**（harness 這一側）。
  *
  * 兩件事，各一組：
  *
@@ -14,8 +14,6 @@
  * **零憑證**：對手方是本機的假端點。每次回應的 id 都不一樣——同 id 的 AI 訊息會被 reducer 取代。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
 import { indexModelCalls } from '@nexus/core';
@@ -33,8 +31,14 @@ import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import type { CreateNexusAgentOptions } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
-import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import {
+  createSessionLedgerPlugin,
+  historyPageWithTotals,
+  pumpWithProjections,
+  totalsOf,
+} from './session-totals.fixture.js';
+import { isRootDone, until } from './fixtures.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 /** 一次請求怎麼回：正文、或一顆工具呼叫、或整個請求失敗。 */
 type Reply =
@@ -46,112 +50,40 @@ type Reply =
  * 本機的 OpenAI 相容端點。串流與非串流都接（摘要那一次模型呼叫不一定串流）。**每一次的 `prompt_tokens` 都不同**
  * （`1000 + 第幾次`），所以上線的是哪一次呼叫的用量，一眼分得出來。
  *
- * `sized` 換成**跟 body 大小成正比**的數（一個字元一個，中文大約就是這個密度）：門檻比的是錨在實數上的估算（#588），實數跟內容
+ * `sized` 換成**跟 body 大小成正比**的數（一個字元一個，中文大約就是這個密度）：門檻比的是錨在實數上的估算，實數跟內容
  * 無關的話，第二次呼叫會錨在一個比第一次的純估算還小的數上，夾擠的前提不成立。
  *
  * @param script - 第幾次請求回什麼；超出的一律回「ok」。
  * @param sized - `prompt_tokens` 跟著 body 大小走。
  */
 async function fakeOpenAi(script: readonly Reply[] = [], sized = false) {
-  let requests = 0;
-  /** 每一次請求是不是串流、有沒有帶工具——摘要那一次沒有工具。 */
-  const seen: { readonly stream: boolean; readonly tools: boolean }[] = [];
-  const server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => {
-      const index = requests;
-      requests += 1;
-      const raw = Buffer.concat(chunks).toString('utf8');
-      const body = JSON.parse(raw) as {
-        stream?: boolean;
-        tools?: unknown;
-      };
-      seen.push({ stream: body.stream === true, tools: Array.isArray(body.tools) });
-      const reply = script[index] ?? { text: 'ok' };
-      if ('status' in reply) {
-        res.writeHead(reply.status, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: '假端點掛了', type: 'server_error' } }));
-        return;
-      }
-      const usage = {
-        prompt_tokens: sized ? raw.length : 1000 + index,
-        completion_tokens: 1,
-        total_tokens: (sized ? raw.length : 1000 + index) + 1,
-      };
-      const toolCalls =
-        'call' in reply
-          ? [
-              {
-                index: 0,
-                id: `call-${index}`,
-                type: 'function',
-                function: { name: reply.call.name, arguments: JSON.stringify(reply.call.args) },
-              },
-            ]
-          : undefined;
-      const finish = toolCalls === undefined ? 'stop' : 'tool_calls';
-      const id = `chatcmpl-${index}`;
-      if (body.stream !== true) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: 'text' in reply ? reply.text : '',
-                  ...(toolCalls && { tool_calls: toolCalls.map(({ index: _, ...call }) => call) }),
-                },
-                finish_reason: finish,
-              },
-            ],
-            usage,
-          }),
-        );
-        return;
-      }
-      const chunk = (extra: Record<string, unknown>) =>
-        `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: 'fake', ...extra })}\n\n`;
-      const delta = (value: Record<string, unknown>, reason: string | null = null) =>
-        chunk({ choices: [{ index: 0, delta: value, finish_reason: reason }] });
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(delta({ role: 'assistant', content: '' }));
-      res.write(delta('text' in reply ? { content: reply.text } : { tool_calls: toolCalls }));
-      res.write(delta({}, finish));
-      // `stream_options.include_usage` 的那一顆：`choices` 是空的，只帶 usage。
-      res.write(chunk({ choices: [], usage }));
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
+  const upstream = await fakeEndpoint((index, body) => {
+    const reply = script[index] ?? { text: 'ok' };
+    if ('status' in reply)
+      return { status: reply.status, error: { message: '假端點掛了', type: 'server_error' } };
+    const prompt_tokens = sized ? JSON.stringify(body).length : 1000 + index;
+    return {
+      ...('text' in reply
+        ? { content: reply.text }
+        : { tools: [{ id: `call-${index}`, name: reply.call.name, args: reply.call.args }] }),
+      id: `chatcmpl-${index}`,
+      usage: { prompt_tokens, completion_tokens: 1, total_tokens: prompt_tokens + 1 },
+    };
+  }, false);
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    requests: () => requests,
-    seen,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    baseURL: upstream.baseURL,
+    requests: () => upstream.bodies.length,
+    get seen() {
+      return upstream.bodies.map((body) => ({
+        stream: body.stream === true,
+        tools: Array.isArray(body.tools),
+      }));
+    },
+    close: upstream.close,
   };
 }
 
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
-
-async function until(predicate: () => boolean, ms = 15000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
+const poll = (predicate: () => boolean) => until(predicate, 15000);
 
 /**
  * 經 pump 講幾輪，一輪收工再送下一輪。
@@ -179,10 +111,10 @@ async function converse(
     // 產品的組裝點（`cli.ts`，serve 也走它）一定給 system prompt；不給的話摘要器那一層的 `systemMessage` 是空的，
     // 「算不算 system」量不出差別（量過：長度 0）。
     systemPrompt: SYSTEM_PROMPT,
-    plugins: options.plugins ?? [],
+    plugins: [...(options.plugins ?? []), createSessionLedgerPlugin()],
     ...(options.summarization !== undefined && { summarization: options.summarization }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'pressure');
+  const pump = pumpWithProjections(built, 'pressure');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const failures: unknown[] = [];
@@ -195,7 +127,7 @@ async function converse(
     for (const [index, text] of texts.entries()) {
       // 一輪失敗時 `submit` 會 reject；收起來，由案例自己斷言。
       await pump.submit({ kind: 'message', text }).catch((error: unknown) => failures.push(error));
-      await until(() => frames.filter(isRootDone).length > index);
+      await poll(() => frames.filter(isRootDone).length > index);
     }
     // 日誌訂閱者合成的 frame 跟 root 收工那一顆不在同一個 tick；讓尾巴的都進來。
     await new Promise((resolve) => setImmediate(resolve));
@@ -262,7 +194,7 @@ describe('分子跟摘要判準同源：門檻夾擠', () => {
     ]);
     const { approxTokens: A, messageCount: M } = measured[1]!;
     expect(M).toBe(3);
-    // #1021：每筆量測指回它量的那一次呼叫——量測寫在 `model/end` 之後，位置歸不對。走產品組裝（摘要器在起訖紀錄器外層）。
+    // 每筆量測指回它量的那一次呼叫——量測寫在 `model/end` 之後，位置歸不對。走產品組裝（摘要器在起訖紀錄器外層）。
     const index = indexModelCalls(baseline.root);
     expect(index.calls).toHaveLength(2);
     expect(index.calls.map((each) => each.measures.length)).toEqual([1, 1]);
@@ -345,7 +277,7 @@ describe('即時與重新整理拿到同一份，只算 root', () => {
     expect(eventsOf(subagents, 'model/usage').map((usage) => usage.inputTokens)).toEqual([1001]);
     expect(eventsOf(subagents, 'context/measure')).toHaveLength(1);
     expect(eventsOf(root, 'model/usage').map((usage) => usage.inputTokens)).toEqual([1000, 1002]);
-    // 線上的量測沒有 `modelCall`（識別是日誌內的事，畫面不需要），也沒有 `sources`（#2777：只記在日誌，不上線）；其餘幾格與日誌逐一相等。
+    // 線上的量測沒有 `modelCall`（識別是日誌內的事，畫面不需要），也沒有 `sources`（只記在日誌，不上線）；其餘幾格與日誌逐一相等。
     const rootMeasures = eventsOf(root, 'context/measure').map(
       ({ modelCall: _modelCall, sources: _sources, ...wire }) => wire,
     );
@@ -355,13 +287,13 @@ describe('即時與重新整理拿到同一份，只算 root', () => {
       true,
     ]);
     expect(rootMeasures).toHaveLength(2);
-    // 前提：出廠門檻帶 `messages` 那道，所以日誌上每筆都有 `messagesCompactable`（#1443）——下面的「逐一相等」才問得到
+    // 前提：出廠門檻帶 `messages` 那道，所以日誌上每筆都有 `messagesCompactable`——下面的「逐一相等」才問得到
     // 逐欄手抄的 `contextMeasureData` 有沒有把它帶上線。
     expect(rootMeasures.map((each) => typeof each.messagesCompactable)).toEqual([
       'boolean',
       'boolean',
     ]);
-    // 前提：每一筆都帶 `breakdown`（#1571 N1193）與它的 `messageParts`（#2774），每一格是非負整數——「逐一相等」才問得到手抄的
+    // 前提：每一筆都帶 `breakdown` 與它的 `messageParts`，每一格是非負整數——「逐一相等」才問得到手抄的
     // `contextMeasureData` 有沒有把它們帶上線。
     for (const each of rootMeasures) {
       expect(each.breakdown?.messageParts).toBeDefined();
@@ -437,7 +369,7 @@ describe('生摘要的那次模型呼叫不上線（#584）', () => {
     // 摘要之後那一輪真正的回話照常即時上線。
     expect(aiTexts(frames)).toEqual(['第一輪回話', '第二輪回話']);
     expect(aiTexts(historyPage(root).events)).toEqual(aiTexts(frames));
-    // **#584 擋的是生摘要那次呼叫的輸出被當成回話串出去**。#896 之後摘要全文會以壓縮標記的酬載上線（那是故意的），
+    // **這一格擋的是生摘要那次呼叫的輸出被當成回話串出去**。摘要全文會以壓縮標記的酬載上線（那是故意的），
     // 所以把壓縮標記那一顆拿掉再問「摘要有沒有漏在別處」，而摘要在標記裡出現一次、兩條路相同。
     const isCompaction = (frame: Event) =>
       frame.method === 'custom' && (frame.params.data as { name?: string }).name === COMPACTION;
@@ -473,7 +405,7 @@ describe('會話總帳不含生摘要的那一次（#574）', () => {
     expect(inputs).toHaveLength(2);
     expect(inputs).not.toContain(1000 + summaryAt);
     expect(inputs).not.toContain(1000 + summaryAt + 1);
-    // 摘要那兩次報的用量不進總帳，但加總存在 `compaction/summary.usage`（#1022）：假端點報的 prompt 是 `1000 + 第幾次`、
+    // 摘要那兩次報的用量不進總帳，但加總存在 `compaction/summary.usage`：假端點報的 prompt 是 `1000 + 第幾次`、
     // completion 恆為 1，兩次加總後的數字能對上是哪幾次請求。
     expect(eventsOf(run.root, 'compaction/summary')[0]!.usage).toEqual({
       inputTokens: 1000 + summaryAt + (1000 + summaryAt + 1),
@@ -486,9 +418,7 @@ describe('會話總帳不含生摘要的那一次（#574）', () => {
       uncachedInputTokens: expectedInput,
       outputTokens: 2,
     };
-    expect(reduceAll(emptyConversation(), run.frames).tokenUsage).toEqual(expected);
-    expect(reduceAll(emptyConversation(), historyPage(run.root).events).tokenUsage).toEqual(
-      expected,
-    );
+    expect(totalsOf(run.frames).tokenUsage).toEqual(expected);
+    expect(totalsOf(historyPageWithTotals(run.root).events).tokenUsage).toEqual(expected);
   }, 30000);
 });

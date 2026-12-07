@@ -40,10 +40,11 @@ nexus-supervisor --run-dir <目錄> --audit <檔> --front <程式> [--front-arg 
 - 對話行程的 argv 是 `<程式> <--conversation-arg>... --socket <--run-dir>/c<序號>.sock`，有給 `--host` 時再加 `--host-socket <--run-dir>/host.sock`（就是宿主 bind 的那一個）。`--run-dir` 不在就建成 0700；已存在就要是自己擁有、0700 的目錄；也不能長到 socket 路徑放不進 `sun_path`（108 bytes）。否則不起。
 - 有給 `--composition` 就每條對話起一對（#2583），見下面〈一對〉；沒給就照上面一條對話一個行程。
 - 每個子行程自成一個行程群組，設 `PR_SET_PDEATHSIG`（SIGKILL）：監督行程被 SIGKILL，前台與對話行程跟著死。監督行程設了 `PR_SET_CHILD_SUBREAPER`，後代成了孤兒也由它收。
-- 每條控制通道的第一框都是 `hello`，協定版本是 `src/supervisor_protocol.rs` 的 `PROTOCOL_VERSION`：子行程一起來監督行程先送自己的，給前台與對話行程的帶連宿主用的 token（只在這一框，不放 env 也不放 argv）；子行程送來的第一框也要是版本相等的 `hello`；對話行程的 `hello` 另帶「agent loop 在自己這裡」的宣告，一定要宣告（#2583）。對話行程不是就當場 SIGKILL，死因 `protocol`；前台或宿主送來的解得開卻不是，就不重起，整台停機、回 3。第一框解不開的照壞框處置：前台殺掉重起，宿主殺掉、算一次 `ready` 之前的失敗。
+- 每條控制通道的第一框都是 `hello`，協定版本是 `src/supervisor_protocol.rs` 的 `PROTOCOL_VERSION`：子行程一起來監督行程先送自己的，給前台、對話行程與組合行程的帶連宿主用的 token（只在這一框，不放 env 也不放 argv）；子行程送來的第一框也要是版本相等的 `hello`；對話行程的 `hello` 另帶「agent loop 在自己這裡」的宣告，一定要宣告（#2583）。對話行程不是就當場 SIGKILL，死因 `protocol`；前台或宿主送來的解得開卻不是，就不重起，整台停機、回 3。第一框解不開的照壞框處置：前台殺掉重起，宿主殺掉、算一次 `ready` 之前的失敗。
 - 前台結束（不是停機）就隔 `--front-restart-ms` 重起；新的前台會先收到每條已經 `up` 的對話行程的 `up`。前台不在的期間要給它的訊息丟掉。
+- 核准回條（#2572）：前台（harness 的啟動器只在給組合行程 `--approval-ledger` 時要它送）收到人的核准就送 `approve`（自己編的號、thread、interrupt id），拿到同號、`recorded` 為真的 `approved` 才把那個回答轉給對話行程。這條 thread 有送過 `hello`、沒在收的組合行程，就經控制通道轉給它，它回 `approved` 才轉回前台（`recorded` 為真）；沒有的（不成對、那一對不在、還沒送 `hello`、正在收）監督行程直接回假。組合行程在回之前結束，前台收到的是 `down`。
 - 拆除梯度：關 stdin → `--eof-grace-ms` → 群組 SIGTERM → `--term-grace-ms` → 群組 SIGKILL；leader 結束時再對它的群組送一次 SIGKILL。RSS 超過上限與心跳斷了太久的不走梯度，當場對群組送 SIGKILL。
-- 宿主（`--host`，#2569）：見下面〈宿主 `nexus-host`〉。argv 是 `<程式> <--host-arg>... --socket <--run-dir>/host.sock`，stdin／stdout 是控制通道，stderr 照監督行程的。它送 `ready` 之後，監督行程把身分表（每個前台與對話行程一筆：pid、token、角色、綁的 thread）整張送過去；之後起的行程在 spawn 當下、把 token 交給它之前先送那一筆，指派 thread 時更新，收屍之前撤掉：宿主 `ready` 而且沒在停才送，撤銷寫進給宿主的 pipe 才收屍，500 ms 內寫不進去就殺掉宿主的群組。每一筆另帶一個序號：監督行程每 spawn 一個行程就發一個新的，pid 被重用之後的新行程不同。宿主回報某個 pid 違反協定（`violation`）時帶回那條連線所屬那一筆的序號；監督行程寫一行稽核，pid 與序號都對上現在的前台或對話行程的，就隔離到它結束，宿主重起重送的表裡也不再有它；剛隔離時，宿主 `ready` 而且沒在停的，也經同一條通道再送一次 `revoke`，蓋掉可能還排在監督行程這邊、沒寫出去的那一筆 `grant`。序號對不上的，是同一個 pid 號碼上一個行程的回報，只寫稽核。序號 0 是宿主表上沒有那個 pid 時、還沒送 `hello` 的連線報的：已經隔離的（那一筆撤掉了）照它的身分記；沒被隔離的只寫稽核，因為上一個行程在收屍之前寫進 pipe 的 0，讀到時重用同一個 pid 的新行程正是沒被隔離的。代價是那一筆還沒寫進宿主 pipe 的活行程在 `hello` 之前送壞框不會被隔離：那條連線已經斷了，那一筆到了之後再犯就帶它自己的序號。回報 pid 不在宿主表上（`unregistered`）的，是活著、沒被隔離的前台或對話行程就不算違規（那一筆還沒寫進宿主的 pipe：宿主剛起來或剛重起，或還排在監督行程這邊；或是撤銷之前就連上的連線：pid 被重用、同一個號碼上一個行程留下的，或重用得比宿主讀 pipe 快、新行程先連上的），只在監督行程的 stderr 記一行警告，帶 pid 與宿主的連線編號；其餘照違規記。宿主結束就照退避重起：第一次等 `--host-backoff-ms`，之後每次加倍到 `--host-backoff-max-ms`，活過 `--host-stable-ms` 才結束的回到起始。`ready` 之前的失敗（沒起成、`ready` 之前結束、`--host-ready-timeout-ms` 內沒 `ready`）連續 `--host-start-failures` 次，整台停機、回 4；`ready` 一次就歸零。`ready` 之後的失敗不算，只退避重起。宿主在 `ready` 之前報 `config-broken`，或回 4（插件清單壞了），稽核那一行的 `error` 是「宿主設定壞了：」接宿主報的那一句（沒收到 `config-broken` 就只有前半）。這個監督行程起來之後宿主還沒 `ready` 過的，設定錯每次重起都一樣，不重起，整台直接停機、回 5；`ready` 過的照退避重起（清單修好，下一次重起就接上），跟 `ready` 之後的失敗一樣不算進連續失敗的次數，不會讓整台停機。
+- 宿主（`--host`，#2569）：見下面〈宿主 `nexus-host`〉。argv 是 `<程式> <--host-arg>... --socket <--run-dir>/host.sock`，stdin／stdout 是控制通道，stderr 照監督行程的。它送 `ready` 之後，監督行程把身分表（每個前台、對話行程與組合行程一筆：pid、token、角色、綁的 thread）整張送過去；之後起的行程在 spawn 當下、把 token 交給它之前先送那一筆，指派 thread 時更新，收屍之前撤掉：宿主 `ready` 而且沒在停才送，撤銷寫進給宿主的 pipe 才收屍，500 ms 內寫不進去就殺掉宿主的群組。每一筆另帶一個序號：監督行程每 spawn 一個行程就發一個新的，pid 被重用之後的新行程不同。宿主回報某個 pid 違反協定（`violation`）時帶回那條連線所屬那一筆的序號；監督行程寫一行稽核，pid 與序號都對上現在的前台、對話行程或組合行程的，就隔離到它結束，宿主重起重送的表裡也不再有它；剛隔離時，宿主 `ready` 而且沒在停的，也經同一條通道再送一次 `revoke`，蓋掉可能還排在監督行程這邊、沒寫出去的那一筆 `grant`。序號對不上的，是同一個 pid 號碼上一個行程的回報，只寫稽核。序號 0 是宿主表上沒有那個 pid 時、還沒送 `hello` 的連線報的：已經隔離的（那一筆撤掉了）照它的身分記；沒被隔離的只寫稽核，因為上一個行程在收屍之前寫進 pipe 的 0，讀到時重用同一個 pid 的新行程正是沒被隔離的。代價是那一筆還沒寫進宿主 pipe 的活行程在 `hello` 之前送壞框不會被隔離：那條連線已經斷了，那一筆到了之後再犯就帶它自己的序號。回報 pid 不在宿主表上（`unregistered`）的，是活著、沒被隔離的前台、對話行程或組合行程就不算違規（那一筆還沒寫進宿主的 pipe：宿主剛起來或剛重起，或還排在監督行程這邊；或是撤銷之前就連上的連線：pid 被重用、同一個號碼上一個行程留下的，或重用得比宿主讀 pipe 快、新行程先連上的），只在監督行程的 stderr 記一行警告，帶 pid 與宿主的連線編號；其餘照違規記。宿主結束就照退避重起：第一次等 `--host-backoff-ms`，之後每次加倍到 `--host-backoff-max-ms`，活過 `--host-stable-ms` 才結束的回到起始。`ready` 之前的失敗（沒起成、`ready` 之前結束、`--host-ready-timeout-ms` 內沒 `ready`）連續 `--host-start-failures` 次，整台停機、回 4；`ready` 一次就歸零。`ready` 之後的失敗不算，只退避重起。宿主在 `ready` 之前報 `config-broken`，或回 4（插件清單壞了），稽核那一行的 `error` 是「宿主設定壞了：」接宿主報的那一句（沒收到 `config-broken` 就只有前半）。這個監督行程起來之後宿主還沒 `ready` 過的，設定錯每次重起都一樣，不重起，整台直接停機、回 5；`ready` 過的照退避重起（清單修好，下一次重起就接上），跟 `ready` 之後的失敗一樣不算進連續失敗的次數，不會讓整台停機。
 - 停機（SIGINT／SIGTERM／SIGHUP）：① 送前台 `stop-admission`，等它回 `admission-stopped` 最多 `--admission-timeout-ms`（前台不在、或等的時候結束了就不等）；② 所有對話行程走拆除梯度；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次。停機中再收到一次這些訊號，所有對話行程與宿主的群組當場 SIGKILL。「再一次」指第二輪外部停止訊號：停機若是內部開始的（`hello` 對不上、宿主起不來、宿主設定壞了），第一輪外部訊號只在 stderr 記一行、照拆除梯度的順序走，第二輪才殺。被殺的對話行程（成對時含組合行程）也算停機收的（死因 `shutdown`，已經有死因的不變），在 ① 還沒等完時也一樣。前台照舊等 ① 等完才走 ④。
 - 心跳：送出 `bind` 起開始計時，之後收到對話行程的任何一個框都算聽到。超過 `--stall-ms` 沒聽到就殺（死因 `stalled`；壓住期間只算放它跑的時間，見下一條）；判之前先讀一次它的控制通道，監督行程自己停住過時（fd 2 阻塞、被 SIGSTOP）回報可能還在管線裡。監督行程每一輪取兩次時間（迴圈開頭與 poll 回來），相鄰兩次之間比准許的晚了超過 `--stall-ms` 的一半時（poll 那一段准許等它的 timeout，其餘不准許），判定自己被停住過（通常是整棵樹一起被凍住：docker pause、cgroup freezer、VM 暫停），所有對話行程的沉默從那一刻重新算、記一行訊息；扣掉准許的時間之後，停頓落在一輪的哪裡都算得到。為了讓 poll 那一段准許的時間不蓋掉停頓，有已送出 `bind` 的對話行程時，最晚每 `--stall-ms` 的四分之一醒一次，心跳間隔要小於這個值。`ready` 之前不判。對話行程從收到 `bind` 起每 1 s 送一次 `heartbeat`（`harness/apps/harness/src/conversation-process.ts` 的 `HEARTBEAT_MS`），一直送到行程結束；`turn` 不參與判斷。`--stall-ms 0` 是不判。
 - 壓住吃滿 CPU 的對話行程（#2496）：已經 `up`、沒在收、沒在等 `drain` 回答的對話行程，沉默滿 `--throttle-ms`，而且這段期間 leader 一直要 CPU（`/proc/<pid>/schedstat` 的在 CPU 上加上在可執行佇列上等的時間，至少是牆鐘的 0.9 倍），就對 leader 交替送 SIGSTOP（`--throttle-stop-ms`）與 SIGCONT（`--throttle-run-ms`），預設值下它只拿到約 run／(run＋stop)＝四分之一的 CPU。取樣跟著 `--rss-poll-ms`，取樣的跨度不到 `--throttle-ms` 的一半不判。聽到它任何一個框就 SIGCONT、不再壓；開始收（`drain`、拆除梯度）之前也先 SIGCONT。壓住期間 `stalled` 只算放它跑的時間：停住的時間不算沉默，真的卡死的要多等，預設值下約 2＋13×4＝54 s 才被殺。`bind` 到 `bound` 之間（冷開）不壓；沉默但不吃 CPU 的同步等待（`execSync`）不壓。訊號只送 leader，不送群組：監督行程在壓住期間死掉時，leader 靠 `PR_SET_PDEATHSIG` 被殺，群組裡被停住的子行程卻沒人叫醒。`--throttle-ms 0` 是不壓。
@@ -76,7 +77,7 @@ nexus-supervisor --run-dir <目錄> --audit <檔> --front <程式> [--front-arg 
   - 名額滿而送出的 `drain` 不撤回：排著的 thread 先被別的行程結束讓出的名額起掉之後，那個 `drain` 仍會照常收掉一條閒置的對話，多逐出一條。對話行程的協定沒有「取消 drain」。
   - 收到 `turn(begin)` 不清掉閒置記號：正在跑一輪的對話仍可能被挑中送 `drain`，靠對話行程收到 `drain` 時當場再判一次、回 `busy` 擋下（`harness/apps/harness/src/conversation-control.ts`）。讀程式推論，沒量過。
   - 收屍時讀到的 stderr 也包括群組外還活著的後代在 leader 死後寫的；寫得多時，會把 heap 那一行擠出最後 16 KiB，判成 `crash`。
-- 稽核：每個行程結束寫一行 JSON 到 `--audit`（只追加、0600；已存在的要是自己擁有、0600 的一般檔，不能是連結，否則不起）：`ts_ms`、`role`（`conversation`／`composition`／`front`／`host`）、`pid`、`exit_code`、`signal`；`ready`（結束前送過 `ready` 沒有）只有 `host` 有；`thread`（預熱池裡還沒指派的是空字串）、`cause`、`turns`、`rss_kb`（輪詢看到的最高 RSS，KiB；沒量到是 0）、`max_silence_ms`（送出 `bind` 起相鄰兩次聽到之間最長的間隔，不含死前最後一段，也不含監督行程判定自己被停住過的那段）只有 `conversation` 與 `composition` 有；沒起成的，與宿主 `ready` 之前逾時、插件清單壞了的、成對時等 `ready` 逾時的組合行程，多一個 `error`。宿主回報的違反協定另寫一行：`ts_ms`、`event`（`protocol`）、`pid`、`role`（那個 pid 在身分表上是 `front`、`conversation`，不在表上是 `unknown`）、`thread`、`reason`。欄位與值只加不改，讀的人照 `role` 或 `event` 分辨每一行。
+- 稽核：每個行程結束寫一行 JSON 到 `--audit`（只追加、0600；已存在的要是自己擁有、0600 的一般檔，不能是連結，否則不起）：`ts_ms`、`role`（`conversation`／`composition`／`front`／`host`）、`pid`、`exit_code`、`signal`；`ready`（結束前送過 `ready` 沒有）只有 `host` 有；`thread`（預熱池裡還沒指派的是空字串）、`cause`、`turns`、`rss_kb`（輪詢看到的最高 RSS，KiB；沒量到是 0）、`max_silence_ms`（送出 `bind` 起相鄰兩次聽到之間最長的間隔，不含死前最後一段，也不含監督行程判定自己被停住過的那段）只有 `conversation` 與 `composition` 有；沒起成的，與宿主 `ready` 之前逾時、插件清單壞了的、成對時等 `ready` 逾時的組合行程，多一個 `error`。宿主回報的違反協定另寫一行：`ts_ms`、`event`（`protocol`）、`pid`、`role`（那個 pid 在身分表上是 `front`、`conversation`、`composition`，不在表上是 `unknown`）、`thread`、`reason`。欄位與值只加不改，讀的人照 `role` 或 `event` 分辨每一行。
 - 一對裡每個行程結束各寫一行（組合行程一行，每個葉子各一行，含補起的），都多一個 `pair`（這一對的序號，同一對的每一行都相同，就是 socket 檔名 `c<序號>.sock` 的那個數字）：葉子的 `role` 是 `conversation`，組合行程是 `composition`（`turns` 一律是 0）；被同伴連帶收掉的那一個 `cause` 是 `peer`；留著等葉子的組合行程因 `--idle-ms` 或名額滿被收時也是（那條 thread 的 `down` 在葉子死時回過）。`peer` 只出現在稽核：不回 `down`、不進 `stats` 的死因累計。
 - 結束碼（監督行程 `nexus-supervisor` 自己的；組合行程的另有一張，見〈組合行程 `nexus-composition`〉）：停機完成 0；起不來（signalfd、subreaper、`--run-dir`、`--audit`）或執行中 poll 失敗 1；參數錯 2；前台或宿主的 `hello` 對不上 3；宿主在 `ready` 之前連續失敗 4；這個監督行程起來之後宿主還沒 `ready` 過、插件清單就壞了 5。
 
@@ -86,7 +87,7 @@ nexus-supervisor --run-dir <目錄> --audit <檔> --front <程式> [--front-arg 
 
 `--composition` 給的是組合行程（`nexus-composition`，見下面那一節），這時每條對話是一對行程，佔一個名額（`--capacity`、`stats` 的 `live` 與 `capacity` 的 `current` 都數對）：
 
-- 起動：先起組合行程，argv 是 `<程式> <--composition-arg>... --socket <--run-dir>/c<序號>.sock --pair-socket <--run-dir>/c<序號>.p.sock --leaf-socket <--run-dir>/c<序號>.l.sock`；收到它不宣告 loop 的 `hello` 才起葉子（`--conversation`），葉子的 `--socket` 是 `c<序號>.l.sock`、多一個 `--pair-socket c<序號>.p.sock`，並先送組合行程 `leaf{pid}`。兩個行程各有一條控制通道、各自 `hello`；葉子要宣告 loop 在自己這裡，組合行程不能宣告，對不上的死因是 `protocol`。組合行程的 `hello` 帶空的 token：它還不連宿主，身分表上只有葉子。
+- 起動：先起組合行程，argv 是 `<程式> <--composition-arg>... --socket <--run-dir>/c<序號>.sock --pair-socket <--run-dir>/c<序號>.p.sock --leaf-socket <--run-dir>/c<序號>.l.sock`；收到它不宣告 loop 的 `hello` 才起葉子（`--conversation`），葉子的 `--socket` 是 `c<序號>.l.sock`、多一個 `--pair-socket c<序號>.p.sock`，並先送組合行程 `leaf{pid}`。兩個行程各有一條控制通道、各自 `hello`；葉子要宣告 loop 在自己這裡，組合行程不能宣告，對不上的死因是 `protocol`。組合行程的 `hello` 帶它自己的 token（跟葉子各一個），有 `--host` 時 argv 多一個 `--host-socket <--run-dir>/host.sock`；身分表上組合行程與葉子各一筆（`grant … composition`，`thread` 是它綁的那條，沒綁是空的），宿主重起之後整張表重送，收屍之前撤。宿主斷了組合行程的連線（違反協定）：隔離到它結束，稽核 `role` 記 `composition`。
 - `ready`、`bound` 看組合行程的（葉子在橋上登記完它才 `ready`），葉子在控制通道上送的不理；`bind` 送給組合行程，由它經橋轉給葉子。`up` 的 socket 是組合行程的 `c<序號>.sock`。`turn`、閒置、`drain` 走葉子。預熱池預熱的是一對，到組合行程 `ready` 為止。
 - 葉子死了：照它的死因回 `down`。上一則 `bind` 回過 `bound`、而且是它自己壞掉的（`crash`、`heap`、`memory`、`host-oom`、`stalled`），組合行程留著、名額也留著；同一條 thread 再被 `ensure` 就只補一個葉子，`up` 的 socket 不變：送 `leaf{pid}`，等組合行程替補起的葉子再回一則 `ready`（它在橋上登記完）才送 `bind`，`--stall-ms` 也從那則 `bind` 起算，跟第一個葉子一樣。等這則 `ready` 的期限見下面 `--start-timeout-ms` 那一條；這一段葉子死了就整對收。葉子在收（或已經不在）時讀到的 `ready` 不理、不送 `bind`，起動期限也照算。第一則之後、不在等補起的葉子時多出來的 `ready` 不理。沒人要的留到 `--idle-ms`（從葉子死的時候算；`--idle-ms 0` 就不逾期），名額滿時最先被收；留著的之後不管怎麼結束都不再回 `down`、不再進死因累計。其餘的（逐出、停機、`protocol`、預熱池裡的、`bind` 還沒回 `bound`）葉子收完就連帶收組合行程。`bind` 還沒回 `bound` 也整對收，是因為從外面分不出組合行程是把那則 `bind` 留著等葉子登記、還是已經轉給葉子而作廢：前者再送一次它會以協定錯誤結束，後者不再送就永遠不會 `bound`。
 - 組合行程死了：整對收。先收它的屍、判完死因，才對葉子的群組送 SIGKILL（反過來葉子可能先被收屍，領走那一次 `oom_kill`）。`down` 一對只送一次、死因累計也只進一次：葉子已經在收時照葉子的死因，否則照組合行程的。組合行程開始收之後，這一對不再推進也不再回 `up`：它之後才讀到的 `ready`、`bound` 不理，葉子回 `busy`（或 `drain` 逾時）時排著的那條 thread 不回 `up`，等到的是這一對的 `down`。
@@ -108,7 +109,7 @@ nexus-supervisor --run-dir <目錄> --audit <檔> --front <程式> [--front-arg 
 nexus-host [--plugins <檔>] --socket <路徑>
 ```
 
-- 插件清單（`--plugins`，`host/src/host/plugins.rs`）：跟監督行程換完 `hello`、bind socket 之前讀。JSON 陣列，一列一個插件：`name`（必填，編進執行檔的插件名；出貨的建置只有 `mcp`，見 [`docs/host-mcp.md`](../../../docs/host-mcp.md)）、`config`（選填，原封不動交給插件，裡面的鍵由插件自己判）、`disabled`（選填，只收字面布林；`null` 當沒寫）。沒帶 `--plugins`，或檔案不存在，是空樹。檔案讀不了、超過 1 MiB、JSON 壞了（重複的鍵不算壞，取後者），或哪一列少了 `name`、是不認得的鍵、名字對不上、型別不對，整份拒絕：寫一行 stderr、送 `config-broken`（帶同一句錯誤）取代 `ready`、回 4，不 bind。`intercept` 還沒做（#2596），寫了一樣整份拒絕，錯誤指到那張卡。插件自己不收它的 `config` 的，只有那一列沒掛（寫一行 stderr），其他照掛。插件的每一筆事件（狀態轉換、apply 失敗…）寫一行 stderr。整合測試用的 `test-echo` 只在 `test-hooks` 的建置裡有。
+- 插件清單（`--plugins`，`host/src/host/plugins.rs`）：跟監督行程換完 `hello`、bind socket 之前讀。JSON 陣列，一列一個插件：`name`（必填，編進執行檔的插件名；出貨的建置只有 `mcp`，見 [`docs/host-mcp.md`](../../../docs/host-mcp.md)）、`config`（選填，原封不動交給插件，裡面的鍵由插件自己判）、`disabled`（選填，只收字面布林；`null` 當沒寫）。沒帶 `--plugins`，或檔案不存在，是空樹。檔案讀不了、超過 1 MiB、JSON 壞了（重複的鍵不算壞，取後者），或哪一列少了 `name`、是不認得的鍵、名字對不上、型別不對，整份拒絕：寫一行 stderr、送 `config-broken`（帶同一句錯誤）取代 `ready`、回 4，不 bind。`intercept` 不做，改用內核的綁定參數（#3407；清單裡還沒有設它的欄位），寫了一樣整份拒絕，錯誤指到那張卡。插件自己不收它的 `config` 的，只有那一列沒掛（寫一行 stderr），其他照掛。插件的每一筆事件（狀態轉換、apply 失敗…）寫一行 stderr。整合測試用的 `test-echo` 只在 `test-hooks` 的建置裡有。
 
 - 控制通道（stdin／stdout）：起來先送 `hello`，等到監督行程版本相等的 `hello` 才 bind socket（版本不對回 3，`hello` 之前 EOF 回 1）；bind 好送 `ready`；插件清單壞了的改送 `config-broken`，不 bind（見上一條）。之後收身分表：先是整張表的 `grant`，最後一筆 `synced`（表是空的也送；收到之前不讀客戶端連線），之後是增量的 `grant`／`revoke`；回報 `violation`／`unregistered`。stdin 讀到 EOF 或讀不下去（控制通道送來超長的框）就刪 socket、回 0。
 - 連線的框格式同控制通道（u32 LE 長度＋內容），內容是 JSON（`serde_json`：數字收小數；宿主編出來的 payload 裡，物件的鍵照碼位順序；解的時候任何一層重複的鍵都取後者），協定在 `host/src/host_protocol.rs`，向量檔 `host-vectors.json`。客戶端第一框送 `{"type":"hello","version":…,"token":"…"}`，宿主回 `{"type":"hello","version":…}` 或 `{"type":"rejected","reason":"…"}`。版本是 `HOST_PROTOCOL_VERSION`（4），跟控制通道的版本各自獨立；不用 3（那是控制通道的版本）：客戶端送 3 進來會被判版本不對。上限：一框 256 KiB、JSON 巢狀 32 層、一條連線最多緩衝 2 框；連線最多 1024 條（收監督行程的 `revoke` 時收 backlog 不受這個上限），宿主起來時把開檔數的軟上限拉到硬上限；連上 5 s 內沒送 `hello` 就斷。開檔數還是用完時，排著的連線接下來就關（宿主先留著一個 fd，用完時關掉它騰出位子），不留在 backlog、也不空轉；連那個 fd 都開不回來（整台主機的 fd 用完）、或 backlog 收空了，停 100 ms 不 poll listener 再試（收 `revoke` 時照樣收 backlog）；EMFILE、ENFILE 以外的 accept 錯也一樣停 100 ms。
@@ -117,6 +118,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
   - 宿主是單執行緒、不忙等：沒當場結束的呼叫，在服務要求的時限（`next_deadline`）或服務的喚醒 fd（`wake_fd`，`host/src/wake.rs` 的自管道，`O_CLOEXEC`、非阻塞，寫滿或讀端先關都不卡）可讀時再 poll；推了塊又回 `Pending` 的呼叫下一輪直接再 poll（連線暫停時等它恢復）。fd 可讀時宿主先叫服務的 `woken` 讓它讀乾淨。
   - 每個 `id` 剛好一框 `result`，取消的也有（`cancelled`）；`cancel` 已經結束或不存在的 `id` 不回。結束了的 `id` 可以再用。
   - 一條連線同時最多 64 個呼叫，再來的回 `busy`。一塊或結果編出來超過一框回 `too_large`，大的結果由服務自己切塊串流。排著沒寫出去的到了 1 MiB，先不 poll 那條連線的呼叫，也先不讀它送來的框，排著的降回 1 MiB 以下就恢復；一次讀進來的框照序處理，停下時剩的留著，恢復後接著處理。
+  - 宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給，出貨預設不給）時，`mcp/client` 只收組合行程（按身分表上那一筆的角色，不是連線自己說的）：別的角色叫它的任何方法回 `denied`（跟 `service_error`、server 回的錯分得開），連線不斷、身分不撤；宿主對監督行程報 `denied`（pid、序號、服務、方法），監督行程寫一行 `"event":"denied"` 的稽核。稽核有上限：同一條連線第 1、2、4、8… 次被拒才報、才寫 log（回覆每次照送），連線一斷計數跟著沒。同一個旗標下 `mcp` 插件只收 `open{name}`（查設定裡的 `servers` 表，憑證由宿主讀受管檔），整列 `server` 回 `bad_payload`；表的格式見 `docs/host-mcp.md`。
   - 服務在一步裡推的塊加起來超過 1 MiB，超過的那一塊起不送（前面的照送），那個呼叫回 `service_error`，服務還當它在跑的話在服務那邊取消。事件不受讀端暫停管：要推給的連線排著的已經到了 2 MiB、又有事件要推，就斷掉那條連線，不丟掉那個事件；客戶端重連後要再發呼叫，服務才知道新的連線。單一事件編出來超過一框的不送，宿主只記一行 log，連線不斷。
   - 綁定跟著連線走：連線一斷，它還在跑的呼叫在服務那邊全部取消，宿主不記跨連線的東西。提供服務的插件卸載或換了實體，還在跑的呼叫回 `service_error`。
   - `side` 是 `id` 由哪一邊發的，`"h"` 保留給宿主發起的請求，宿主收到 `"h"` 的 `call`／`cancel` 判違規。還沒送 `hello` 就送 `call`／`cancel`、還在跑的 `id` 又送一次，也判違規（照下面狀態表「壞框」那一欄）。
@@ -154,9 +156,9 @@ nexus-host [--plugins <檔>] --socket <路徑>
 
 **監督行程這邊**（宿主的回報 × 那個 pid 是誰）
 
-| 回報 | 活著、沒被隔離的前台或對話行程 [n7] | 已隔離的 | 不是我們的（含 pid 0） |
+| 回報 | 活著、沒被隔離的前台、對話行程或組合行程 [n7] | 已隔離的 | 不是我們的（含 pid 0） |
 | --- | --- | --- | --- |
-| `violation` | 隔離到它結束；寫 `protocol` 稽核（`role` 是 `front`／`conversation`）；宿主 `ready` 而且沒在停，就補送 `revoke`；不記警告 [s1][s2][n2]；宿主重起重送的表裡沒有它 [s9]；序號對不上的、序號 0 的照最右邊「不是我們的」那一格 [s10][s12][s13] | 再寫一行稽核，只在剛隔離時送過那一次 `revoke` [s3]；序號 0 的也照它的身分記 [s11]；不記警告 [s4] | 寫稽核，`role` 是 `unknown`；不隔離、不記警告、不送 `revoke` [s5][s8] |
+| `violation` | 隔離到它結束；寫 `protocol` 稽核（`role` 是 `front`／`conversation`／`composition`）；宿主 `ready` 而且沒在停，就補送 `revoke`；不記警告 [s1][s2][n2]；宿主重起重送的表裡沒有它 [s9]；序號對不上的、序號 0 的照最右邊「不是我們的」那一格 [s10][s12][s13] | 再寫一行稽核，只在剛隔離時送過那一次 `revoke` [s3]；序號 0 的也照它的身分記 [s11]；不記警告 [s4] | 寫稽核，`role` 是 `unknown`；不隔離、不記警告、不送 `revoke` [s5][s8] |
 | `unregistered` | 不隔離、不寫稽核；運作 log（監督行程的 stderr）記一行警告，帶 pid 與宿主的連線編號，不帶 token [s6] | 照 `violation` 那一格，稽核的理由是宿主回給連線的 [s4][s7] | 照 `violation` 那一格 [s5][s8] |
 
 **釘住各格的測試**（`host/tests/host.rs` 是 t，`tests/supervisor.rs` 與 `src/supervisor/mod.rs` 的單元測試是 s）
@@ -238,10 +240,10 @@ nexus-host [--plugins <檔>] --socket <路徑>
 
 ## 組合行程 `nexus-composition`
 
-一對裡 Rust 的那一個（#2583），每條對話一個。現在是骨架：監督行程給了 `--composition` 才起它（見上面〈一對〉）、harness 還沒接、不出貨（打包照檔名只收 `nexus-supervisor` 與 `nexus-host`），只有整合測試（`host/tests/composition.rs` 與 `tests/supervisor.rs`）起它；也還不連宿主。邏輯在 `host/src/composition/`，檔頭是完整的行為。
+一對裡 Rust 的那一個（#2583），每條對話一個。現在是骨架：監督行程給了 `--composition` 才起它（見上面〈一對〉）、不出貨。harness 的啟動器在 process-model 那一列開 `composition`（預設關，測試路徑用）時帶 `--composition` 指向監督行程旁邊的它（#3419）；CI 的 per-thread 打包（`nexus-supervisor`、`nexus-host`、`nexus-composition`）帶著它，`release:verify-packed-install` 驗得到。整合測試（`host/tests/composition.rs` 與 `tests/supervisor.rs`）也起它；監督行程帶 `--host` 時它連宿主，連上之後這條連線上還沒有呼叫（見下面〈組合行程 `nexus-composition`〉的 `--host-socket`）。邏輯在 `host/src/composition/`，檔頭是完整的行為。
 
 ```text
-nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑>
+nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]
 ```
 
 `--socket` 是前台連的，`--pair-socket` 是橋（葉子連進來），這兩個由它 listen；`--leaf-socket` 是葉子自己 listen 的資料 socket。控制通道是 stdin／stdout，走對話行程那一組訊息（`src/supervisor_protocol.rs`）。單執行緒、一個 poll 迴圈。
@@ -250,16 +252,34 @@ nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑
 - `ready` 每個葉子送一次，三件事都到了才送：收到 `leaf{pid}`、那個 pid 的葉子在橋上驗過（交換了 `hello`）、葉子送了第一則 `register`。清單是空的也算，但**葉子一定要送 `register`**，不送就永遠不會 `ready`。換了葉子，新葉子 `register` 之後再送一則。第一則 `ready` 之前不收前台的連線（排在 backlog）。
 - `bind`：經橋對葉子發 `attach`（payload 是 `{"threadId": …}`），葉子回成功才送 `bound`。thread 記第一次的，之後每一則都要相同。葉子換過之後監督行程再送同一條 thread 的 `bind`，就對新葉子再 `attach` 一次、成功再送一次 `bound`；`bind` 比新葉子的 `register` 早到就留著，等 `register` 那一刻才 `attach`。葉子回 `attach` 錯、或 `attach` 送不出去（橋上排著的到了暫停線、或編出來超過一框），記一行、以 4 結束：監督行程不會再送 `bind`，留著只會讓這一對停在等 `bound`。葉子回之前斷線（或要送時已經不在橋上）只記一行，不送 `bound`、不自己重試，行程照活。
 - 心跳：收到第一則 `bind` 起每 1 s 一則（跟對話行程的間隔相同），之後不停。
+- 給了 `--host-socket` 就連宿主（#2699、#2583 第 6 點，`host/src/composition/host_link.rs`）：收到監督行程 `hello` 帶的 token 才開始連；連上送 `hello`（宿主連線的版本與那個 token），宿主回 `hello` 才算連上，記 `連上宿主（第 N 次）`。宿主不在、拒絕（`rejected`）、送來解不開的框、斷線、送了 `hello` 5 秒沒回，都只記一行、不結束行程，退避重連：第一次等 0.2 秒，之後加倍，最長 5 秒；宿主回 `hello` 之後回到 0.2 秒。連上之後這條線上還沒有呼叫（`mcp.*` 的 handle 是 #2699 後面的 PR）。沒給就不連。
 - `drain`：loop 不在這裡，記一行、不理。
+- `approve`：記下這顆中斷收過人的核准（沒帶 `--approval-ledger` 或沒有會話日誌根就不記），回 `approved`。監督行程把它轉成前台的 `approved`，`recorded` 為真（不記的時候也是）；沒有可交的組合行程時由監督行程直接回假。
 - 葉子斷線：行程照活，等下一則 `leaf{pid}`。
+- 給了 `--session-log-root` 就替葉子寫會話日誌（#2571，`host/src/composition/log_port.rs`）：橋上多收 `log_open`、`log_append`、`log_flush`、`log_close`，寫入在另一條執行緒，落盤步驟見下面〈會話日誌寫入端 `session_log`〉。
+  - `log_open` 帶 `root`（葉子解出的會話日誌根，要和 `--session-log-root` 相同）、`id`、`project`、`directory`、`log`、`tombstone`（四個名字都要是單一路徑元件），新會話再帶 `header`（含換行的一行），續接帶 `events`（磁碟上該有幾顆，對不上就拒絕）；分叉出來的新會話另帶 `sourceDirectory`（來源的會話目錄名，單一路徑元件）；回 `{log: 把手}`。新會話到第一次寫入或 `log_flush` 才發佈、拿寫租約，撞名與租約被佔也在那時才回錯；續接的在 `log_open` 就拿租約。
+  - `log_append` 帶 `log` 與 `lines`；`more: true` 是一批還沒送完的一段（葉子在碼點邊界切，不一定切在行尾），立刻回。其餘等落盤才回 `{bytes}`：最多等 10 ms 併批，含 `turn/end`／`turn/failed` 就立刻寫；上一次寫的期間到的接著寫、不再等。
+  - 寫失敗：截回、行留著、暫停自動寫入、stderr 記一行（連續失敗只記第一次）；之後在 `log_flush`／`log_close`、葉子斷線與行程結束時重試。撞名與租約被佔的錯誤訊息以 `already_exists:`、`locked:` 開頭。
+  - 葉子斷線：收到的完整的行寫完（分段沒送完的丟掉）、把手全部作廢、放掉寫租約。行程結束前同樣寫完、放掉租約。
+- 帶 `--approval-ledger`（不收值）又給了 `--session-log-root`，就拿葉子寫的 `approval/asked`、`approval/decided` 對它判過的紀錄（`host/src/composition/approval_port.rs`），對不上只在 stderr 記一行 `核准對不上：…`；`allowed-once` 沒收過 `approve`（分叉抄自來源日誌的除外）、照抄的核准換了 `asked`、或政策事件值域不對（含那一行解不開）的那一批整批不寫、寫入器停用（`host/src/composition/approval_gate.rs`；值域清單在 `session-log-spec.json`）。`approval_judge` 的 payload 另收選填的 `callId` 與 `recheck`。
 - 協定錯誤，以 3 結束：第一框不是同一版的 `hello`；解不開的框或訊息；第一則 `ready` 之前的 `bind`；thread 跟第一次不同、或不是 UTF-8 的 `bind`；現在的葉子已經綁了、`attach` 還沒回、或已經有一則 `bind` 留著時又來的 `bind`。
 - 結束碼（組合行程 `nexus-composition` 自己的，跟監督行程的那一張各自編號；監督行程不看它的數字，只原樣記進稽核的 `exit_code`）：0 是 stdin 讀到 EOF 或收到 SIGTERM；1 是綁不了 socket（這時還沒送 `hello`）；2 是參數不對；3 是協定錯誤；4 是 `attach` 明確失敗（見上面 `bind` 那一條）。0、3、4 結束前都刪掉兩個 socket。
 - 前台連線的轉送（`host/src/composition/forward.rs`）：`--socket` 上每收一條就對 `--leaf-socket` 連一條，位元組原樣雙向對接，不解析內容。每個方向最多留 64 KiB 還沒寫出去的，留著的寫完之前不讀來源，所以對方不讀時來源那一端會被核心擋住。一邊讀到 EOF，留著的寫完之後只關另一邊寫的方向；兩個方向都結束、或有一邊整條關了而它剩下的都轉完，才整條關。同時最多 64 條，到了就不 accept，多的排在 backlog。連不上葉子（含葉子的 backlog 滿了）就把進來的那一條直接關。
+- 非 Linux（例如 macOS 開發機）：組合行程照常起來，啟動時在 stderr 印一行「沒有核心級檔案限制」，不靜默略過；Linux 的檔案限制由 spawner 上的 Landlock 提供，這裡沒有。轉送只認 `POLLERR` 當連線斷了（macOS 的 `POLLHUP` 在對方只關寫的方向時就有）。
 - 轉送緩衝的最壞值（算的，沒量）：64 條 × 2 個方向 × 64 KiB＝8 MiB，加上共用的一塊 64 KiB 讀取區。心跳間隔、緩衝大小與連線數上限都是暫定的，沒有對著實際負載量過。
+
+## 會話日誌寫入端 `session_log`
+
+`host/src/session_log/` 是會話事件日誌（單檔世代佈局）的寫入端。呼叫方只有開了組合行程時的組合行程（葉子那一側是 `apps/harness/src/composition-session-store.ts`）；其餘情形仍由 `apps/harness/src/jsonl-session-store.ts` 寫。它管寫租約（`session.lock` 上的 `flock`）、發佈（暫存檔、`link`、目錄 `fsync`、舊路徑的墓碑）、追加與失敗截回、續接時截撕裂的尾巴。事件的序列化、檔名與目錄名由呼叫方給。
+
+- **讀盤判定**要和 `parseJsonlSessionBody`（recoverable）相同，包括截在哪個位元組；兩側跑同一份 `session-log-vectors.json`。
+- **收新行的關卡**比讀盤嚴（重複鍵、`seq` 接續、巢狀上限、UTF-8），種類認不認得不在寫入時判。
+- 種類表、header 鍵、版號與深度上限在 `session-log-spec.json`，由 `pnpm --filter @nexus/harness run gen-known-event-types` 生成。
+- 留在 TS 的：舊版遷移、資料規則、事件之間的關係、header 各格的形狀。
 
 ## 建置與測試
 
-需要 Linux。Mac 上用容器跑，例如：
+spawner、監督行程與 `/proc` 那些測試要 Linux；`cargo build --workspace` 與其餘的 `cargo test --workspace` 在 Mac 上可以直接跑（socket 路徑要短，`TMPDIR` 不要指到很深的目錄）。要跑全部就在容器裡，例如：
 
 ```bash
 docker run --rm --security-opt seccomp=unconfined -v "$PWD":/src -w /src -e CARGO_TARGET_DIR=/tmp/target rust:1.98.1-slim-bookworm cargo test --workspace --features test-hooks
@@ -273,7 +293,7 @@ docker run --rm --security-opt seccomp=unconfined -v "$PWD":/src -w /src -e CARG
 - `NEXUS_REQUIRE_LANDLOCK=1`：核心沒有 Landlock，或 ABI 不到 6 而驗不到訊號 scope 時，整合測試直接紅，不跳過。CI 會設。
 - 出貨的是 musl 版：要對著它測，先 `rustup target add "$(uname -m)-unknown-linux-musl"` 並裝 `musl-tools`（ring 的 C 要用 `musl-gcc` 編，設 `CC_<arch>_unknown_linux_musl=musl-gcc`），再加 `--target "$(uname -m)-unknown-linux-musl"`。CI 兩種都跑：musl 那輪驗出貨的 libc；不帶 target 的那輪，測試用的 probe 是 glibc 程式，它的 `thread` 驗 glibc（2.34 起先試 `clone3`）拿到 ENOSYS 會退回 `clone`。
 
-CI 的 `sandbox-spawner` job（`.github/workflows/ci.yml`，步驟在 `.github/actions/sandbox-spawner`）在動到這個目錄、動到 TS 那一側的接縫與 client、動到 CI、要打包的一輪（`packed-install` 跑的時候），以及合併後完整一輪時跑。`sandbox-spawner-arm64` 只在合併後完整一輪與發版時跑，在 arm64 的 runner 上原生編與測，不出貨。
+CI 的 `sandbox-spawner` job（`.github/workflows/ci.yml`，步驟在 `.github/actions/sandbox-spawner`）在動到這個目錄、動到 TS 那一側的接縫與 client、動到組合模式在 TS 那一側的檔（清單見 `.github/scripts/plan_ci.py` 的 `RUST_RE`）、動到 CI、要打包的一輪（`packed-install` 跑的時候），以及合併後完整一輪時跑。`sandbox-spawner-arm64` 只在合併後完整一輪與發版時跑，在 arm64 的 runner 上原生編與測，不出貨。
 
 ## 出貨
 

@@ -2,8 +2,7 @@
  * `commands` 註冊點與它的中繼資料檢查。
  *
  * 對應 [#118](https://github.com/DemianLi/nexus-agent/issues/118)。這個檔案只管
- * **註冊那一半**（誰進得了表、清單長什麼樣）；解析與執行歸
- * `@nexus/plugin-commands`。
+ * **註冊那一半**（誰進得了表、清單長什麼樣）。
  */
 
 import { describe, expect, it } from 'vitest';

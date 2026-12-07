@@ -10,12 +10,11 @@
  * 最後兩格跑真的 repo：已提交的 `docs/persistence-schema.json` 沒過期，以及每一種事件都在、每個可達節點都有指紋。
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { readFileSync, rmSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { collectSessionEventTypes, EVENT_CATALOG_ROOTS } from './known-event-types-catalog.js';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 import {
   extractPersistenceSchema,
   PERSISTENCE_SCHEMA_PATH,
@@ -25,91 +24,34 @@ import {
 } from './persistence-schema.js';
 import {
   canonicalizeSchema,
-  isArbitraryJsonSchema,
   schemaDigest,
   type PersistenceSchemaInventory,
 } from './persistence-schema-model.js';
+import {
+  PAYLOAD,
+  SESSION_LOG,
+  SESSION_STORE,
+  put,
+  typeGraphTree,
+} from './persistence-tree.fixture.js';
 
 const ROOTS = ['harness/packages', 'harness/apps/harness/src'];
 
 /** 每次抽取都建一個 program；夾具測試一格最多抽三次。 */
 const EXTRACT_TIMEOUT = 60_000;
 
-const PAYLOAD = 'harness/packages/fixture-payload/src/types.ts';
-const SESSION_LOG = 'harness/packages/nexus-core/src/session-log.ts';
-const SESSION_STORE = 'harness/packages/nexus-core/src/session-store.ts';
-
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 });
 
-function put(root: string, file: string, source: string): void {
-  const path = join(root, file);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, source);
-}
-
 function fixture(payload: string, options: { event?: string } = {}): string {
-  // realpath：macOS 的暫存目錄經過 /var → /private/var 的連結，編譯器解出來的檔名是真路徑。
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'nexus-persistence-schema-')));
+  const root = typeGraphTree('nexus-persistence-schema-', payload, {
+    cwd: true,
+    ignorable: true,
+    eventMap: `  /** One recorded payload. */\n  'test/record': Payload;\n  ${options.event ?? ''}\n`,
+  });
   roots.push(root);
-  put(
-    root,
-    'tsconfig.base.json',
-    JSON.stringify({
-      compilerOptions: {
-        target: 'ES2023',
-        lib: ['ES2023'],
-        module: 'ESNext',
-        moduleResolution: 'bundler',
-        strict: true,
-        skipLibCheck: true,
-        types: [],
-        paths: {
-          '@nexus/core': ['./harness/packages/nexus-core/src/index.ts'],
-          '@fixture/payload': [`./${PAYLOAD}`],
-        },
-      },
-    }),
-  );
-  mkdirSync(join(root, 'harness/apps/harness/src'), { recursive: true });
-  put(
-    root,
-    'harness/apps/harness/src/jsonl-session-store.ts',
-    "import type { StoredSessionHeader } from '@nexus/core';\nexport interface JsonlHeaderLine extends StoredSessionHeader { readonly type: 'session' }\n",
-  );
-  put(root, PAYLOAD, payload);
-  put(
-    root,
-    'harness/packages/nexus-core/src/index.ts',
-    [
-      "export type { SessionEvent, SessionEventMap } from './session-log.js';",
-      "export type { StoredSessionHeader } from './session-store.js';",
-      '',
-    ].join('\n'),
-  );
-  put(
-    root,
-    SESSION_STORE,
-    'export interface StoredSessionHeader { readonly version: 50; readonly id: string; readonly createdAt: number; readonly cwd?: string }\n',
-  );
-  put(
-    root,
-    SESSION_LOG,
-    `
-import type { Payload } from '@fixture/payload';
-export interface SessionEventMap {
-  /** One recorded payload. */
-  'test/record': Payload;
-  ${options.event ?? ''}
-}
-export type SessionEventType = keyof SessionEventMap;
-export type SessionEvent<T extends SessionEventType = SessionEventType> = T extends SessionEventType
-  ? { readonly type: T; readonly seq: number; readonly time: number; readonly data: SessionEventMap[T]; readonly ignorable?: true }
-  : never;
-`,
-  );
   return root;
 }
 
@@ -449,7 +391,21 @@ interface SessionEventMap {
       'type Arbitrary = null | boolean | number | string | Arbitrary[] | {[key: string]: Arbitrary}; export interface Payload {json: Arbitrary; opaque: unknown; unsafe: any}',
     );
     const model = extractPersistenceSchema(root);
-    expect(model.types.some((item) => isArbitraryJsonSchema(item.schema))).toBe(true);
+    const arbitraryDigest = schemaDigest(
+      canonicalizeSchema(
+        [
+          { kind: 'union', types: [1, 2, 3, 4, 5, 6] },
+          { kind: 'primitive', type: 'null' },
+          { kind: 'primitive', type: 'boolean' },
+          { kind: 'primitive', type: 'number' },
+          { kind: 'primitive', type: 'string' },
+          { kind: 'array', element: 0 },
+          { kind: 'object', properties: [], indices: [{ key: 4, value: 0 }] },
+        ],
+        0,
+      ),
+    );
+    expect(model.types.some((item) => schemaDigest(item.schema) === arbitraryDigest)).toBe(true);
     expect(
       model.types
         .filter((item) => item.schema.nodes[0]?.kind === 'opaque')
@@ -467,7 +423,7 @@ interface SessionEventMap {
     );
     const changed = extractPersistenceSchema(root);
     expect(event(changed)).not.toBe(event(model));
-    expect(changed.types.some((item) => isArbitraryJsonSchema(item.schema))).toBe(false);
+    expect(changed.types.some((item) => schemaDigest(item.schema) === arbitraryDigest)).toBe(false);
   });
 
   it('可達的宣告檔有錯就拒絕，不管設定裡的 skipLibCheck', () => {

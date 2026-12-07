@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_REBIND_WAIT_MS, HostMcpClient, Reassembly } from './host-pool.js';
 import type { HostCallOptionsLike, HostCaller } from './host-pool.js';
-import { isRequestTimeout, probeLiveness } from './connection.js';
+import { isRequestTimeout, probeLiveness } from '@nexus/mcp-pool';
 import { isConnectionLost } from './index.js';
 
 /** 照 `docs/host-mcp.md` 切塊：字串塊加摘要。 */
@@ -155,6 +155,29 @@ describe('HostMcpClient.open', () => {
     await expect(HostMcpClient.open(caller, { server, elicitation: false })).rejects.toThrow(
       'failOnStartupError 連不上',
     );
+  });
+});
+
+describe('HostMcpClient 的 hidden', () => {
+  it('照清單文件起始，之後照 open 推的 state；重新 open 用新那一份的文件', async () => {
+    const doc = { tools: [], instructions: '', warning: null, hidden: true };
+    const host = fakeHost({ doc });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
+    expect(client.hidden).toBe(true);
+    const first = host.opens()[0];
+    first?.options.onChunk?.({ state: { hidden: false } });
+    expect(client.hidden).toBe(false);
+    first?.options.onChunk?.({ state: { hidden: true } });
+    expect(client.hidden).toBe(true);
+
+    doc.hidden = false;
+    first?.reject(new HostError('host_lost', '宿主重起'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    host.fireReady();
+    expect(host.opens()).toHaveLength(2);
+    expect(client.hidden).toBe(false);
+    first?.options.onChunk?.({ state: { hidden: true } });
+    expect(client.hidden).toBe(false);
   });
 });
 

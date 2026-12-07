@@ -1,6 +1,6 @@
 {
   "name": "@nexus/tools",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
@@ -31,7 +31,8 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@nexus/sdk": "workspace:*"
+    "@nexus/sdk": "workspace:*",
+    "zod": "^4.6.7"
   },
   "dependencies": {
     "@langchain/core": "^1.2.9"

@@ -1,9 +1,7 @@
 /**
  * 模型被告知的 blocked 政策：**兩個模型面各自還說著哪幾句**。
  *
- * 這是 [#187](https://github.com/DemianLi/nexus-agent/issues/187) 的第二半，配著
- * `tools.ts` 檔頭那段賭注一起讀（先落地的是那段散文，見
- * [#208](https://github.com/DemianLi/nexus-agent/pull/208)）。
+ * 這是 #187 的第二半，配著 `tools.ts` 檔頭那段賭注一起讀。
  *
  * ## 為什麼這幾句話是承重的
  *
@@ -88,15 +86,15 @@ function registeredDescription(): string {
 const CLAUSES: readonly { readonly what: string; readonly phrase: string }[] = [
   {
     what: '排除條款——難、不確定、還有活要做，都不算 blocked',
-    phrase: 'difficulty, uncertainty, or useful remaining work is not blocked',
+    phrase: 'difficulty, uncertainty or remaining work is not blocked',
   },
   {
     what: '理由必須是一個具體的阻塞條件，而且要寫進 blocked_reason',
-    phrase: 'concrete blocking condition you report in blocked_reason',
+    phrase: 'a concrete condition you put in blocked_reason',
   },
   {
     what: '持續性要求——同一件事，連續 N 輪',
-    phrase: `the same blocking condition has persisted for at least ${THRESHOLD} consecutive rounds`,
+    phrase: `the same condition persisted ${THRESHOLD} rounds in a row`,
   },
 ];
 
@@ -125,7 +123,7 @@ describe('blocked 政策的模型面', () => {
     expect(
       description,
       `門檻是 ${THRESHOLD}，說明裡卻還留著預設的 3。\n${DESTINATION}`,
-    ).not.toContain('at least 3 consecutive rounds');
+    ).not.toContain('persisted 3 rounds in a row');
   });
 
   /**

@@ -1,5 +1,5 @@
 /**
- * **native 下 `assistant/attempt` 由模型呼叫的起訖紀錄器寫，落在那次呼叫的起訖之內**（#2361）。
+ * **native 下 `assistant/attempt` 由模型呼叫的起訖紀錄器寫，落在那次呼叫的起訖之內**。
  *
  * 每條測試走完整條路徑：假的 SSE 端點 → `createLiveModel` → native loop → 起訖紀錄器 → `ThreadPump`。`langgraph` 下 pump 寫在失敗收尾
  * 之後，見 `attempt-langgraph-retry.test.ts`。

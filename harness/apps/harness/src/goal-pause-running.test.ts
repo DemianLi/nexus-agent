@@ -1,10 +1,10 @@
 /**
- * 目標在跑的時候暫停：**人下的暫停當場中止這一輪**（[#1516](https://github.com/DemianLi/nexus-agent/issues/1516)）。
+ * 目標在跑的時候暫停：**人下的暫停當場中止這一輪**。
  *
  * 真 agent、真 goal 域、真 pump（同 `goal-driver-pump.test.ts` 的搭法）。這一份測的是 pump 這一段：
  * 目標服務寫出 `goal/change{pause}`，pump 在日誌訂閱上分辨「誰下的」，人下的才中止在跑的那一輪。
  *
- * 末段（#1518）是停止鈕落在排程器 flush 縫的那幾條，同一個搭法。
+ * 末段是停止鈕落在排程器 flush 縫的那幾條，同一個搭法。
  *
  * 「人下的」在這裡就是**從測試自己的 async 鏈直接呼叫服務**——跟 wire 的 `goal.pause` 與 `/goal pause` 在 HTTP 請求自己的鏈上
  * 呼叫服務是同一個形狀。兩條入口各自的接線（含 `runWhileBusy` 的閘門）在 `goal-pause-wire.test.ts`。
@@ -15,17 +15,15 @@ import { MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry, SessionLog } from '@nexus/core';
 import { GOALS_SERVICE } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
-import { createGoalInvariantPlugin } from '@nexus/plugin-goal/invariant';
 import type { GoalCore } from '@nexus/plugin-goal';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import type { GoalDriverPort } from './goal-driver.js';
-import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
+import { createGoalPlugin, goalCoreOf, createGoalTurns } from './goal.fixture.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 
 /** 一輪故意拖長的回覆：每個字等一下，測試在中間動手。被中止時不會跑完。 */
@@ -74,20 +72,19 @@ async function build(options: {
 }): Promise<Rig> {
   const plugin = createGoalPlugin({ now: () => 100, newGoalId: () => options.goalId ?? 'goal-1' });
   const state: ScriptedModelState = { turn: 0, boundToolNames: [], lastPrompt: [], prompts: [] };
-  const { agent, dispose, attachSession, attachInvariants, services } = await createNexusAgent({
+  const { agent, dispose, attachSession, services } = await createNexusAgent({
     model: new ScriptedChatModel({ turns: options.turns, shared: state }) as never,
-    plugins: [plugin, createGoalInvariantPlugin(), ...(options.extraPlugins ?? [])],
+    plugins: [plugin, ...(options.extraPlugins ?? [])],
     checkpointer: new MemorySaver(),
   });
   const late: { log?: SessionLog } = {};
   const goals = goalCoreOf(services.use(GOALS_SERVICE));
   const pump = new ThreadPump(
-    agent as unknown as PumpAgent,
+    agent,
     options.threadId,
     portFor(goals, () => late.log as SessionLog, options.flush, options.onGoalRead),
   );
   late.log = pump.sessionLog;
-  const detachInvariants = attachInvariants(pump.sessions);
   const detachSession = attachSession(pump.sessions);
   return {
     pump,
@@ -96,7 +93,6 @@ async function build(options: {
     service: goals.serviceFor(pump.sessionLog),
     stop: async () => {
       detachSession();
-      detachInvariants?.();
       await dispose();
     },
   };
@@ -360,13 +356,7 @@ describe('人下的暫停當場中止在跑的那一輪（#1516）', () => {
     };
     const rig = await build({
       turns: [
-        {
-          content: '',
-          toolCalls: [
-            { name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } },
-          ],
-        },
-        { content: '建好了。' },
+        ...createGoalTurns(5),
         { content: '', toolCalls: [{ name: 'take_note', args: { text: '先記一下' } }] },
         { content: '不該被讀到。' },
       ],
@@ -389,7 +379,7 @@ describe('人下的暫停當場中止在跑的那一輪（#1516）', () => {
   });
 
   it('暫停落在 flush 縫裡（決定了、還沒排）：不用中止什麼，第二次決定把它擋下，沒有新的一輪', async () => {
-    // 這一縫裡 `running` 是假的，所以人下的暫停沒有東西可中止；#1516 卡的第 4 節量過：停止鈕（`cancel()`）落在這一縫是 no-op（回 `idle`，
+    // 這一縫裡 `running` 是假的，所以人下的暫停沒有東西可中止；停止鈕（`cancel()`）落在這一縫是 no-op（回 `idle`，
     // 續行照排），而暫停不一樣——它改的是目標的相位，排程器 flush 回來之後的第二次決定看到 paused 就收手。
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
@@ -415,7 +405,7 @@ describe('人下的暫停當場中止在跑的那一輪（#1516）', () => {
 
 describe('中止之後 resume 要自己續上（#1516 帶出來的主流程）', () => {
   /**
-   * 以前暫停只落在兩輪之間，日誌上不會留下 aborted 的一輪；現在人下的暫停一定中止在跑的那一輪，
+   * 人下的暫停一定中止在跑的那一輪，
    * 「暫停 → 恢復」每次都會經過「最後一顆 `turn/end` 是 aborted」。`turnClosed` 只看最後一顆，
    * resume 剛武裝就被 driver 看到 `turn-aborted` 又收回，續行輪不會自己開跑。
    */
@@ -445,7 +435,7 @@ describe('中止之後 resume 要自己續上（#1516 帶出來的主流程）',
     rig.pump.cancel();
     await settle(rig.pump);
     expect(endKinds(rig.pump.sessionLog)).toEqual(['aborted']);
-    // 停止只收回授權，相位不動（#265 Q8）；沒有 resume 就不續行。
+    // 停止只收回授權，相位不動；沒有 resume 就不續行。
     expect(rig.service?.get()).toMatchObject({ phase: 'active', activation: 'disarmed' });
     expect(startKinds(rig.pump.sessionLog)).toEqual(['goal']);
 

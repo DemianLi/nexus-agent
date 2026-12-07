@@ -1,5 +1,5 @@
 /**
- * `idle-eviction.test.ts`（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）與 `conversation-idle.test.ts`（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)）共用的
+ * `idle-eviction.test.ts` 與 `conversation-idle.test.ts` 共用的
  * 測試台：真的 wire handler＋真的最小 agent、假時鐘、會卡住的工具與讓一條 thread 不閒的幾種做法。
  */
 
@@ -12,14 +12,13 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import type { BackgroundSubagentControl } from './background-subagents.js';
-import { foldTurn, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { foldTurn, loopbackRequest, TEST_OWNER_AUTH, wireClientOver } from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import type { SessionTitleDetach } from './session-title-llm.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadAgent, WireHandlerOptions } from './wire-handler.js';
 
@@ -198,7 +197,7 @@ export function rig(options: Partial<WireHandlerOptions> = {}): Rig {
   };
   const state: { clock: number } = { clock: 1_000_000 };
   const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
+    auth: TEST_OWNER_AUTH,
     idleEvictMs: T,
     // 計時器不插手：掃描由測試驅動。
     idleEvictPollMs: 3_600_000,
@@ -219,7 +218,7 @@ export function rig(options: Partial<WireHandlerOptions> = {}): Rig {
       });
       const compose = composeAttachSessions(built);
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         stepInbox: true,
         commands: built.commands,
         attachSessions: (sessions, sessionOptions) => {
@@ -243,10 +242,7 @@ export function rig(options: Partial<WireHandlerOptions> = {}): Rig {
     },
     ...options,
   });
-  const client = createWireClient({
-    baseUrl: BASE,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE);
   return {
     handler,
     client,

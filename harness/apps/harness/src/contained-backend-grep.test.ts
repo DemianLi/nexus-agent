@@ -1,8 +1,7 @@
 /**
  * `grep` 的 glob 錨點（見 `ContainedFilesystemBackend.grep` 的註解）。
  *
- * 缺陷只在「harness 的工作目錄不是工作區根」時出現，所以先釘死這個前提。搜尋走內附 rg
- * （[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 4），不再有「沒有 rg 的退路」那一條；
+ * 缺陷只在「harness 的工作目錄不是工作區根」時出現，所以先釘死這個前提。搜尋走內附 rg；
  * 內附 rg 不在的情形歸 `contained-backend-ripgrep.test.ts`。
  */
 

@@ -1,16 +1,16 @@
 /**
- * 會話日誌 header 的建置中繼資料（[#1025](https://github.com/DemianLi/nexus-agent/issues/1025)）。
+ * 會話日誌 header 的建置中繼資料。
  *
- * 卡上四條驗收各有一組：
+ * 四件事各有一組：
  *
  * 1. **設定裡放一個長得像金鑰的值，header 與雜湊都不洩漏它**——量的是寫上磁碟的 header 原文（交付物），不是投影函式的
  *    回傳值；雜湊另外驗「不是無鍵的 sha256」與「換一把鍵就換一個值」。
  * 2. **續接後 header 的建置版本仍是最初那個**——把磁碟上的 header 換成一個這台機器不可能算出來的版本，續接之後讀原文。
- *    CLI 的 `--resume` 與 serve 重開後的續接各一條（後者 #1049 補上：serve 的續接是另一條路）。
+ *    CLI 的 `--resume` 與 serve 重開後的續接各一條（serve 的續接是另一條路）。
  * 3. **`--dump-config` 與 header 的插件清單一致**——同一組 env 與 `--patch` 跑一次 `--dump-config`，YAML 讀回來投影後逐字比。
  * 4. **舊版 header 讀得出來，缺的欄位標「—」**——讀的一側（離線掃描）的投影與報表。
  *
- * 另有一組量「home 落在 `--workspace` 底下就不用鍵」：單元一條，CLI 與 serve 兩個入口各一條（#1049，量入口真的把
+ * 另有一組量「home 落在 `--workspace` 底下就不用鍵」：單元一條，CLI 與 serve 兩個入口各一條（量入口真的把
  * `--workspace` 傳下去了）。
  *
  * **不靠跑測試的機器有沒有 `.git`**：產品路徑上的那兩條只驗建置版本那一格的形狀（字串或 `null`），值的取法與「取不到」的
@@ -20,20 +20,9 @@
  */
 
 import { createHash } from 'node:crypto';
-import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
@@ -43,14 +32,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 
 import { runCli } from './cli.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
-import { legacyTwoFilePathsIn, projectKey, sessionPathsIn } from './jsonl-session-store.js';
+import { projectKey, sessionPathsIn } from './jsonl-session-store.js';
 import { DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV } from './live-model.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionHeaderOf } from './session-files.fixture.js';
+import {
+  LEGACY_TWO_FILE_FORMAT_VERSION,
+  sessionHeaderOf,
+  writeGenerationFile,
+} from './session-files.fixture.js';
 import {
   CONFIG_HASH_KEY_FILE,
   CONFIG_HASH_PREFIX,
@@ -58,26 +52,26 @@ import {
   formatSessionHeaderMetadata,
   pluginRowsOf,
   readSessionHeaderMetadata,
+  createSessionHeaderMetadataResolver,
   resolveSessionHeaderMetadata,
 } from './session-header-metadata.js';
 import { stableStringify } from './stable-stringify.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 /** 長得像金鑰的值：`sk-` 開頭、夠長、夠亂。任何一處原文出現它就是漏了。 */
 const CANARY = 'sk-nexus-canary-1025-9f8e7d6c5b4a39281706f5e4d3c2b1a0';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
   vi.unstubAllEnvs();
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function privateDir(prefix: string): string {
-  const root = mkdtempSync(join(tmpdir(), prefix));
-  temporary.push(root);
+  const root = tempDir(prefix);
   chmodSync(root, 0o700);
   return root;
 }
@@ -124,7 +118,7 @@ async function readKey(home: string): Promise<Buffer> {
 
 /**
  * 跑一次 `--dump-config`，印出來的 YAML 讀回成條目清單。**要跟被量的入口同一個**：serve 多疊一層專屬出貨清單
- * （`cordis.serve.yml`，#669），header 記的是各入口自己啟動會掛的那份。
+ * （`cordis.serve.yml`），header 記的是各入口自己啟動會掛的那份。
  */
 async function dumpEntries(
   home: string,
@@ -178,26 +172,17 @@ async function headerTextsOf(
 }
 
 /**
- * 把一份會話換成舊兩檔（v0.5.19 以前寫的樣子）：舊路徑寫 `header`，日誌是世代檔第二行起的原樣本文；會話目錄刪掉（留著的話
- * 兩種佈局並存，讀方拒讀）。續接時遷成這一版的世代，新的 header 行記下這份日誌的位元組數與雜湊（`migratedFrom`）。
- *
- * @returns 續接遷過去之後，新世代 header 行該記的 `migratedFrom`。
+ * 把一份會話換成舊版本寫的世代檔：header 行換成 `header`（版號用它的 `version`），檔名換成那一版的，本文原樣；這一版的世代檔
+ * 拿掉（留著的話挑中的是最高世代，就不是舊版本了）。續接時遷成這一版的世代。
  */
-async function toLegacyTwoFile(
+async function toOlderGeneration(
   directory: string,
   id: string,
-  header: Record<string, unknown>,
-): Promise<{ bytes: number; acceptedBytes: number; sha256: string }> {
+  header: Record<string, unknown> & { readonly version: number },
+): Promise<void> {
   const { body } = await generationOf(directory, id);
-  const legacy = legacyTwoFilePathsIn(directory, id);
-  await writeFile(legacy.header, JSON.stringify(header));
-  await writeFile(legacy.log, body);
-  await rm(sessionPathsIn(directory, id).sessionDirectory, { recursive: true });
-  return {
-    bytes: body.byteLength,
-    acceptedBytes: body.byteLength,
-    sha256: createHash('sha256').update(body).digest('hex'),
-  };
+  await rm(sessionPathsIn(directory, id).log);
+  await writeGenerationFile(directory, id, header.version, body.toString('utf8'), header);
 }
 
 /** 建置版本那一格的形狀：產品路徑上的值取決於跑測試的機器，只驗形狀。 */
@@ -262,6 +247,36 @@ describe('寫的一側：投影與雜湊', () => {
     expect(first.build).toEqual(build);
   });
 
+  it('readOnlyKey（對話行程）：不建鍵檔、不擋起動；鍵檔晚到就補上，等不到只講一次', async () => {
+    const home = join(privateDir('nexus-hdr-home-'), 'home');
+    const env = { [HARNESS_HOME_ENV]: home };
+    const base = { env, build: { commit: null, dirty: null }, cwd: process.cwd() };
+    const warnings: string[] = [];
+    const started = Date.now();
+    const resolve = await createSessionHeaderMetadataResolver({
+      ...base,
+      warn: (message) => warnings.push(message),
+      readOnlyKey: true,
+      keyWarnAfterMs: 300,
+    });
+    expect(Date.now() - started).toBeLessThan(250);
+    expect('configHash' in resolve(entries)).toBe(false);
+    expect(existsSync(join(home, CONFIG_HASH_KEY_FILE))).toBe(false);
+    await expect.poll(() => warnings.length, { timeout: 3000 }).toBe(1);
+    expect(warnings[0]).toContain('建檔由前台做');
+    expect(existsSync(join(home, CONFIG_HASH_KEY_FILE))).toBe(false);
+
+    const late = await createSessionHeaderMetadataResolver({
+      ...base,
+      warn: () => undefined,
+      readOnlyKey: true,
+      keyWarnAfterMs: 300,
+    });
+    expect('configHash' in late(entries)).toBe(false);
+    const created = await resolveSessionHeaderMetadata({ ...base, entries, warn: () => undefined });
+    await expect.poll(() => late(entries).configHash).toBe(created.configHash);
+  });
+
   it('鍵檔權限過寬：講一聲、只少雜湊那一格，不擋', async () => {
     const home = privateDir('nexus-hdr-home-');
     const keyFile = join(home, CONFIG_HASH_KEY_FILE);
@@ -304,7 +319,7 @@ describe('寫的一側：投影與雜湊', () => {
 
 describe('讀的一側：舊版讀得出來，缺的標「—」', () => {
   it('29 以前的 header 一格都沒有：投影是空的，報表四格都是「—」', () => {
-    // 讀回來的 header 版號已轉譯成這一版（#1856），缺的格照舊缺：判準是那一格在不在，不是版號。
+    // 讀回來的 header 版號已轉譯成這一版，缺的格照樣缺：判準是那一格在不在，不是版號。
     const old: StoredSessionHeader = {
       version: SESSION_LOG_FORMAT_VERSION,
       id: 'cli',
@@ -445,7 +460,7 @@ describe('CLI：寫上磁碟的 header', () => {
     expectBuildShape(written);
     expect(written['configHash']).toMatch(/^hmac-sha256:/u);
 
-    // 換成這個行程不可能算出來的值，假裝是更早一版的程式寫的舊兩檔：續接遷成這一版的世代時要是重算了，就會蓋掉它們。
+    // 換成這個行程不可能算出來的值，假裝是更早一版的程式寫的世代檔：續接遷成這一版的世代時要是重算了，就會蓋掉它們。
     const original = {
       ...written,
       version: LEGACY_TWO_FILE_FORMAT_VERSION,
@@ -453,7 +468,7 @@ describe('CLI：寫上磁碟的 header', () => {
       plugins: [{ name: '@nexus/最初那一列', id: 'first', disabled: false }],
       configHash: 'hmac-sha256:feedfacefeedface',
     };
-    const migratedFrom = await toLegacyTwoFile(runDir, 'cli', original);
+    await toOlderGeneration(runDir, 'cli', original);
 
     await cliRun(home, logs, ['--resume', runDir]);
 
@@ -465,12 +480,11 @@ describe('CLI：寫上磁碟的 header', () => {
       type: 'session',
       ...original,
       version: SESSION_LOG_FORMAT_VERSION,
-      migratedFrom,
     });
   });
 
   /**
-   * **header 記的是宣告值，不是實際掛上的樣子**（#1049 缺口 4，選了寫明而不是加一格）：啟動時才掉的列（這裡是設定驗不過）
+   * **header 記的是宣告值，不是實際掛上的樣子**：啟動時才掉的列（這裡是設定驗不過）
    * 照宣告的樣子留著，跟 `--dump-config` 一致；「這一列實際沒掛」只在啟動警告裡。哪天 header 改成記實際值，這條會紅——
    * 那時要連 `docs/operations.md` 的說法與格式版本一起改。
    */
@@ -508,7 +522,7 @@ describe('CLI：寫上磁碟的 header', () => {
 
   /**
    * 上面那條單元測試直接把 `workspace` 交給 {@link resolveSessionHeaderMetadata}；這一條量的是**入口真的把 `--workspace`
-   * 傳下去了**（#1049 缺口 1）。入口漏傳的話守衛形同不在：鍵檔照樣建進工作區，模型讀得到也改得動它。
+   * 傳下去了**。入口漏傳的話守衛形同不在：鍵檔照樣建進工作區，模型讀得到也改得動它。
    */
   it('home 在 `--workspace` 底下：header 照寫但沒有雜湊、工作區裡沒有鍵檔，stderr 講一聲', async () => {
     const workspace = privateDir('nexus-hdr-ws-');
@@ -547,18 +561,19 @@ describe('serve：寫上磁碟的 header', () => {
   /** 本機假端點：回一句話就收。每次的 id 都不同（同 id 的 AI 訊息會被 reducer 取代）。 */
   async function startEndpoint(): Promise<{ server: Server; baseUrl: string }> {
     let next = 0;
-    const server = createServer((request, response) => {
+    const { server, baseUrl } = await listenHttp((request, response) => {
       request.resume();
       request.on('end', () => {
         next += 1;
-        const frame = (payload: Record<string, unknown>): string =>
-          `data: ${JSON.stringify({
-            id: `chatcmpl-header-${String(next)}`,
-            object: 'chat.completion.chunk',
-            created: 1_790_000_000,
-            model: DEFAULT_LIVE_MODEL_ID,
-            ...payload,
-          })}\n\n`;
+        const frame = (payload: Parameters<typeof sseChunk>[1]): string =>
+          sseChunk(
+            {
+              id: `chatcmpl-header-${String(next)}`,
+              model: DEFAULT_LIVE_MODEL_ID,
+              created: 1_790_000_000,
+            },
+            payload,
+          );
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         response.write(
           frame({ choices: [{ index: 0, delta: { role: 'assistant', content: '好' } }] }),
@@ -567,9 +582,7 @@ describe('serve：寫上磁碟的 header', () => {
         response.end('data: [DONE]\n\n');
       });
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const { port } = server.address() as AddressInfo;
-    return { server, baseUrl: `http://127.0.0.1:${String(port)}/v1` };
+    return { server, baseUrl };
   }
 
   it('帶 `--live`：記建置、插件清單（同 `--dump-config`）、雜湊與模型型錄 id，不漏金鑰樣的值', async () => {
@@ -607,7 +620,7 @@ describe('serve：寫上磁碟的 header', () => {
   }, 60_000);
 
   /**
-   * **serve 的續接走另一條路**（#1049 缺口 2）：不是 `--resume`，是重開之後第一次碰到那條 thread 時 `createAgent` 裡的
+   * **serve 的續接走另一條路**：不是 `--resume`，是重開之後第一次碰到那條 thread 時 `createAgent` 裡的
    * `resumeThread`，再把 `resumedRoot` 交給落盤。所以要真的關掉一台、用同一個 home 與日誌根**另起一台**，不能拿同一個
    * 實例假裝續接——同一個實例的那條 thread 還在記憶體裡，根本不會走 `resumeThread`。
    */
@@ -643,7 +656,7 @@ describe('serve：寫上磁碟的 header', () => {
     expect(written['configHash']).toMatch(/^hmac-sha256:/u);
     expect(written['modelEntryId']).toBe(DEFAULT_LIVE_MODEL_ID);
 
-    // 換成這個行程算不出來的值、換成舊兩檔：第二台遷成這一版的世代時要是重算並寫回，就會蓋掉它們。
+    // 換成這個行程算不出來的值、換成舊版本的世代檔：第二台遷成這一版的世代時要是重算並寫回，就會蓋掉它們。
     const original = {
       ...written,
       version: LEGACY_TWO_FILE_FORMAT_VERSION,
@@ -652,7 +665,7 @@ describe('serve：寫上磁碟的 header', () => {
       configHash: 'hmac-sha256:feedfacefeedface',
       modelEntryId: 'harness/vendor/最初那一筆',
     };
-    const migratedFrom = await toLegacyTwoFile(directory, 'alpha', original);
+    await toOlderGeneration(directory, 'alpha', original);
 
     const lines: string[] = [];
     await sayOnFreshServer(lines);
@@ -668,12 +681,11 @@ describe('serve：寫上磁碟的 header', () => {
       type: 'session',
       ...original,
       version: SESSION_LOG_FORMAT_VERSION,
-      migratedFrom,
     });
   }, 60_000);
 
   /**
-   * serve 上 home 落在 `--workspace` 底下就起不來（#1620，排在 home 鎖之前），所以「header 照寫、只少雜湊」那一格在 serve 上
+   * serve 上 home 落在 `--workspace` 底下就起不來（排在 home 鎖之前），所以「header 照寫、只少雜湊」那一格在 serve 上
    * 到不了，只剩 CLI 到得了（上面那條）。這裡量的是更早的那一道：連鍵檔都沒機會建。
    */
   it('home 在 `--workspace` 底下：serve 起不來，工作區裡沒有鍵檔', async () => {

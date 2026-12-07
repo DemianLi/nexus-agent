@@ -1,0 +1,225 @@
+{
+  "note": "TS（session-log-vectors.test.ts）與 Rust（host/tests/session_log.rs）讀同一份。body 是 header 之後的本文；bodyHex 給不是 UTF-8 的位元組。",
+  "read": [
+    { "name": "空本文", "body": "", "events": 0, "validBytes": 0 },
+    {
+      "name": "兩顆",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{}}\n{\"type\":\"turn/end\",\"seq\":1,\"time\":2,\"data\":{}}\n",
+      "events": 2,
+      "validBytes": 96
+    },
+    {
+      "name": "沒有換行的尾巴",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{}}\n{\"type\":\"turn/end\",\"seq\":1",
+      "events": 1,
+      "validBytes": 49
+    },
+    {
+      "name": "壞行之後沒有收尾",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{}}\n{壞\n{\"type\":\"turn/start\",\"seq\":1,\"time\":1,\"data\":{}}\n",
+      "events": 1,
+      "validBytes": 49
+    },
+    {
+      "name": "壞行之後有收尾",
+      "body": "{壞\n{\"type\":\"turn/end\",\"seq\":0,\"time\":1,\"data\":{}}\n",
+      "error": "corrupt"
+    },
+    {
+      "name": "壞行本身是收尾",
+      "body": "{\"type\":\"turn/failed\",\"seq\":5,\"time\":1,\"data\":{}}\n",
+      "error": "corrupt"
+    },
+    {
+      "name": "壞行之後的收尾信封也壞",
+      "body": "x\n{\"type\":\"turn/end\"}\n",
+      "error": "corrupt"
+    },
+    { "name": "空行", "body": "\n", "events": 0, "validBytes": 0 },
+    {
+      "name": "行尾帶 CR",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{}}\r\n",
+      "events": 1,
+      "validBytes": 50
+    },
+    {
+      "name": "BOM",
+      "body": "\ufeff{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{}}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "不是空白的空白",
+      "body": "\u00a0{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{}}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "seq 寫成 0.0、time 寫成指數",
+      "body": "{\"type\":\"turn/start\",\"seq\":0.0,\"time\":1e3,\"data\":{}}\n",
+      "events": 1,
+      "validBytes": 53
+    },
+    {
+      "name": "seq 是 -0",
+      "body": "{\"type\":\"turn/start\",\"seq\":-0,\"time\":1,\"data\":{}}\n",
+      "events": 1,
+      "validBytes": 50
+    },
+    {
+      "name": "seq 是字串",
+      "body": "{\"type\":\"turn/start\",\"seq\":\"0\",\"time\":1,\"data\":{}}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "time 是 -0",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":-0,\"data\":{}}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "time 有小數",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1.5,\"data\":{}}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "time 超過安全整數",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":9007199254740992,\"data\":{}}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "data 裡的超大數",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{\"n\":1e400}}\n",
+      "events": 1,
+      "validBytes": 58
+    },
+    {
+      "name": "data 是 null",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":null}\n",
+      "events": 1,
+      "validBytes": 51
+    },
+    {
+      "name": "沒有 data",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "多出的鍵",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{},\"x\":1}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "__proto__ 也是多出的鍵",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{},\"__proto__\":{}}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "ignorable 是 false",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{},\"ignorable\":false}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "重複鍵取後面的",
+      "body": "{\"type\":\"turn/start\",\"seq\":9,\"seq\":0,\"time\":1,\"data\":{}}\n",
+      "events": 1,
+      "validBytes": 57
+    },
+    {
+      "name": "跳脫寫成的鍵與種類",
+      "body": "{\"\\u0074ype\":\"turn\\/start\",\"seq\":0,\"time\":1,\"data\":{}}\n",
+      "events": 1,
+      "validBytes": 55
+    },
+    {
+      "name": "單獨的代理對",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":\"\\ud800\"}\n",
+      "events": 1,
+      "validBytes": 55
+    },
+    {
+      "name": "字串裡的控制字元",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":\"\t\"}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "前導零",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":01,\"data\":{}}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "結尾多逗號",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":[1,]}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    {
+      "name": "一行兩個值",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{}}{}\n",
+      "events": 0,
+      "validBytes": 0
+    },
+    { "name": "頂層是陣列", "body": "[]\n", "events": 0, "validBytes": 0 },
+    {
+      "name": "字串裡的非法 UTF-8",
+      "bodyHex": "7b2274797065223a227475726e2f7374617274222c22736571223a302c2274696d65223a312c2264617461223a22ff227d0a",
+      "events": 1,
+      "validBytes": 50
+    },
+    { "name": "字串外的非法 UTF-8", "bodyHex": "ff0a", "events": 0, "validBytes": 0 },
+    {
+      "name": "認不得的種類",
+      "body": "{\"type\":\"never/declared\",\"seq\":0,\"time\":1,\"data\":{}}\n",
+      "error": "unsupported"
+    },
+    {
+      "name": "認不得但可忽略",
+      "body": "{\"type\":\"never/declared\",\"seq\":0,\"time\":1,\"data\":{},\"ignorable\":true}\n",
+      "events": 1,
+      "validBytes": 70
+    },
+    {
+      "name": "壞行之後認不得的種類",
+      "body": "x\n{\"type\":\"never/declared\",\"seq\":7,\"time\":1,\"data\":{}}\n",
+      "error": "unsupported"
+    },
+    {
+      "name": "認不得但沒有 seq",
+      "body": "{\"type\":\"never/declared\",\"time\":1}\n",
+      "events": 0,
+      "validBytes": 0
+    }
+  ],
+  "write": {
+    "header": { "version": 57, "id": "vector-session", "createdAt": 1700000000000 },
+    "batches": [
+      [
+        { "type": "turn/start", "seq": 0, "time": 1700000000001, "data": {} },
+        {
+          "type": "request/system",
+          "seq": 1,
+          "time": 1700000000002,
+          "data": { "system": "中文、\"引號\"、\u2028、\u0001", "reason": "change" }
+        }
+      ],
+      [
+        {
+          "type": "turn/end",
+          "seq": 2,
+          "time": 1700000000003,
+          "data": { "n": [1.5, 1e21, null, true] }
+        }
+      ]
+    ],
+    "file": "{\"type\":\"session\",\"version\":57,\"id\":\"vector-session\",\"createdAt\":1700000000000}\n{\"type\":\"turn/start\",\"seq\":0,\"time\":1700000000001,\"data\":{}}\n{\"type\":\"request/system\",\"seq\":1,\"time\":1700000000002,\"data\":{\"system\":\"中文、\\\"引號\\\"、\u2028、\\u0001\",\"reason\":\"change\"}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":1700000000003,\"data\":{\"n\":[1.5,1e+21,null,true]}}\n"
+  }
+}

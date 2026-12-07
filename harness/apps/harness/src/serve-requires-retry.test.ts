@@ -1,7 +1,5 @@
 /**
- * 試組掉在 `requires` 的列，依賴的列回來之後不必重啟也能回來
- * （[#1426](https://github.com/DemianLi/nexus-agent/issues/1426)，驗收 A–E）：量的是產品路徑（`runServe` 加真的
- * wire client）。
+ * 試組掉在 `requires` 的列，依賴的列回來之後不必重啟也能回來：量的是產品路徑（`runServe` 加真的 wire client）。
  *
  * 量具：B（`dep-b`）提供一個能力、在紀錄裡有自己的一筆遷移 `insert`，所以寫入口關得掉也開得回；A（`dep-a`）靠
  * `--patch` 覆蓋層插進來、需要那個能力。**A 自己在紀錄裡沒有任何一筆**，所以 A 的宣告從頭到尾沒變。
@@ -11,13 +9,11 @@
  * 「這一條沒掛上」的日誌行（`[組裝] thread "<id>" 這一條沒掛上`）是組裝時掉了的證據；試了又沒有那一行，就是掛上了。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin } from './plugin-change.js';
 import type { PluginChange } from './plugin-change.js';
@@ -25,14 +21,15 @@ import { journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { sayOrError as say } from './serve-under-test.fixture.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 const CAPABILITY = 'dep-cap';
@@ -47,8 +44,7 @@ interface Home {
 }
 
 function home(): Home {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-requires-retry-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-requires-retry-');
   chmodSync(dir, 0o700);
   const applied = join(dir, 'dep-a-applied.txt');
   const write = (name: string, lines: string[]): string => {
@@ -99,20 +95,6 @@ async function start(h: Home, lines: string[]): Promise<RunningServe> {
   })) as RunningServe;
   running = server;
   return server;
-}
-
-async function say(server: RunningServe, thread: string): Promise<string | undefined> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(thread).catch((error: unknown) => error as Error);
-  if (events instanceof Error) return events.message;
-  try {
-    const started = await client.runStart(thread, '說點什麼');
-    if (started.type === 'error') return started.message;
-    await foldTurn(events);
-    return undefined;
-  } finally {
-    await events.return?.(undefined);
-  }
 }
 
 /** 這一條 thread 組裝時 A 沒掛上的日誌行。 */

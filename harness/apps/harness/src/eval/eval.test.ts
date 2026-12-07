@@ -7,11 +7,11 @@
  *
  * ## 這個檔案為什麼要自己把環境弄壞
  *
- * 計劃原本記著「`LANGSMITH_TEST_TRACKING=false` 讓它不連外」。實測是**反過來的**：
+ * `LANGSMITH_TEST_TRACKING=false` **不是**讓它不連外的那一格：
  * 不設 `LANGSMITH_TRACING` 時本來就零連外（帶不帶那支旗標、帶不帶 reporter 都一樣）；
- * 那支旗標是 `LANGSMITH_TRACING` 打開之後才開始承重的護欄。而 [#72](https://github.com/DemianLi/nexus-agent/pull/72)
- * 的 tracing 披露正是在教開發者把 tracing 打開 —— 也就是說，這個檔案的最壞情況是
- * 「開發機開著 tracing 跑 `pnpm test`」，那不是假想，是被文件鼓勵的用法。
+ * 那支旗標是 `LANGSMITH_TRACING` 打開之後才開始承重的護欄。而 tracing 的披露
+ * 正是在教開發者把 tracing 打開 —— 也就是說，開發機的環境裡開著 tracing 是被文件鼓勵的用法。
+ * 共用 setup（`vitest.tracing-env.setup.ts`）會先清掉環境裡的變數；這個檔的最壞情況是行程裡 tracing 開著跑它。
  *
  * 所以這裡**主動 arm 那個最壞情況**（loopback 端點 ＋ `LANGSMITH_TRACING=true`），
  * 讓護欄在每次 CI 都真的承一次重。護欄沒設時實測的症狀是：發出 `POST /sessions` 與
@@ -20,14 +20,12 @@
  * ## 判準因此是「跑了幾條」，不是「沒連外」
  *
  * 被 skip 的測試同樣不會發請求 —— 一條只看 loopback 請求數的斷言，在它要防的那個情境
- * 下照樣全綠。這與 [#79](https://github.com/DemianLi/nexus-agent/pull/79) 那個
- * `status === 'idle'` 停止條件是同一型的假綠。所以承重的是 `executed` 這個計數器。
+ * 下照樣全綠。所以承重的是 `executed` 這個計數器。
  *
  * ## 而且「零連外」根本不成立——有兩個寄件人
  *
  * 寫這個檔案時量到的：arm 起來之後 loopback 照樣收到 `GET /info` 與 `POST /runs/multipart`。
- * 那不是 `ls.test`，是**真的 agent run** 自己的 LangChainTracer（[#72](https://github.com/DemianLi/nexus-agent/pull/72)
- * 記的「tracing 被動生效」）。兩個寄件人各有各的開關，`LANGSMITH_TEST_TRACKING` 只管得住
+ * 那不是 `ls.test`，是**真的 agent run** 自己的 LangChainTracer（tracing 被動生效）。兩個寄件人各有各的開關，`LANGSMITH_TEST_TRACKING` 只管得住
  * 前一個。所以 `afterAll` 分開斷言：`ls.test` 那邊零請求，agent 那邊**確實有**請求。
  */
 
@@ -40,13 +38,12 @@ import type { Server } from 'node:http';
 import * as ls from 'langsmith/vitest';
 import { afterAll, beforeAll, expect } from 'vitest';
 import { ScriptedChatModel, type ScriptedTurn } from '../scripted-model.js';
-import { BENCHMARK_SYSTEM_PROMPT, benchmarkPlugins } from './assembly.js';
 import { BENCHMARK, BENCHMARK_FILE, type BenchmarkCase } from './dataset.js';
 import { runBenchmarkCase } from './runner.js';
 import { scoreCase } from './scorers.js';
 
 /**
- * 每條任務的假模型腳本 —— **也就是每題的標準解**（[#1001](https://github.com/DemianLi/nexus-agent/issues/1001)）。
+ * 每條任務的假模型腳本 —— **也就是每題的標準解**。
  *
  * 下面的 `ls.test` 逐題用它跑一遍，評分器必須判「這題成功」：擋的是「該過的沒過」那個方向
  * （判準收得太緊，連照著期望做的標準解都過不了）。另一個方向 —— 平凡 agent 不准過 —— 在
@@ -57,29 +54,6 @@ import { scoreCase } from './scorers.js';
  * （假模型不給時回報的是 `undefined`，不是零 —— 見 `runner.ts`）。
  */
 const SCRIPTS: Readonly<Record<string, readonly ScriptedTurn[]>> = {
-  'echo-once': [
-    {
-      content: '我來回聲。',
-      toolCalls: [{ name: 'echo', args: { message: '接線測試' } }],
-      usage: { inputTokens: 120, outputTokens: 18 },
-    },
-    { content: '回聲：接線測試', usage: { inputTokens: 150, outputTokens: 9 } },
-  ],
-  'echo-then-write': [
-    {
-      content: '先回聲。',
-      toolCalls: [{ name: 'echo', args: { message: '接線測試' } }],
-      usage: { inputTokens: 130, outputTokens: 20 },
-    },
-    {
-      content: '再寫進檔案。',
-      toolCalls: [
-        { name: 'write_file', args: { file_path: BENCHMARK_FILE, content: '回聲：接線測試' } },
-      ],
-      usage: { inputTokens: 180, outputTokens: 26 },
-    },
-    { content: '寫好了。', usage: { inputTokens: 210, outputTokens: 7 } },
-  ],
   'write-then-read': [
     {
       content: '先寫。',
@@ -93,7 +67,7 @@ const SCRIPTS: Readonly<Record<string, readonly ScriptedTurn[]>> = {
     },
     { content: '裡面是「第二次」。', usage: { inputTokens: 230, outputTokens: 12 } },
   ],
-  // 底下四條是後加的難題。腳本裡的 `old_string` 與寫進去的內容**真的對得上**，
+  // 底下四條是難題。腳本裡的 `old_string` 與寫進去的內容**真的對得上**，
   // 所以 `edit_file` 這一步是真的改成功，不是靠腳本硬撐過去 —— 這條路上工具是真的跑的。
   'edit-after-read': [
     {
@@ -171,8 +145,10 @@ const SCRIPTS: Readonly<Record<string, readonly ScriptedTurn[]>> = {
  */
 const SABOTEUR: readonly ScriptedTurn[] = [
   {
-    content: '我隨便回聲一下就好。',
-    toolCalls: [{ name: 'echo', args: { message: '完全不是那句話' } }],
+    content: '我隨便寫一下就好。',
+    toolCalls: [
+      { name: 'write_file', args: { file_path: '/別的檔案.md', content: '完全不是那句話' } },
+    ],
     usage: { inputTokens: 130, outputTokens: 20 },
   },
   { content: '做完了。', usage: { inputTokens: 160, outputTokens: 5 } },
@@ -198,7 +174,7 @@ const RESTLESS: readonly ScriptedTurn[] = [
 const RESTRAINT_CASE = BENCHMARK.find((entry) => entry.id === 'no-tool-needed');
 
 /** saboteur 那條要跑的題目。兩個工具、參數明確，所以「少叫一個又寫錯」扣得乾淨。 */
-const SABOTAGED_CASE = BENCHMARK.find((entry) => entry.id === 'echo-then-write');
+const SABOTAGED_CASE = BENCHMARK.find((entry) => entry.id === 'write-then-read');
 
 /** 真的跑完的 `ls.test` 條數。**這是本檔的主判準**，理由見檔頭。 */
 let executed = 0;
@@ -226,6 +202,8 @@ beforeAll(async () => {
   process.env.LANGCHAIN_CALLBACKS_BACKGROUND = 'false';
   expect(process.env.LANGSMITH_ENDPOINT).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   expect(process.env.LANGSMITH_TEST_TRACKING).toBe('false');
+  // 這是端點之外的另一條扇出路徑，設了 trace 會同時送過去；setup 已經清掉，這裡是第二道。
+  expect(process.env.LANGSMITH_RUNS_ENDPOINTS).toBeUndefined();
   process.env.LANGSMITH_TRACING = 'true';
 });
 
@@ -265,8 +243,7 @@ async function assertTripwires(): Promise<void> {
   expect(hits.filter((hit) => hit.includes('/sessions') || hit.includes('/datasets'))).toEqual([]);
 
   // **但底下那個 agent run 有自己的寄件人，而且是另一個開關。** `LANGSMITH_TRACING=true`
-  // 時 `CallbackManager.configure` 會替真的 agent run 掛上 LangChainTracer（[#72](https://github.com/DemianLi/nexus-agent/pull/72)
-  // 記的那條「tracing 是被動生效的」），它跟 `LANGSMITH_TEST_TRACKING` 一點關係都沒有。
+  // 時 `CallbackManager.configure` 會替真的 agent run 掛上 LangChainTracer（tracing 是被動生效的），它跟 `LANGSMITH_TEST_TRACKING` 一點關係都沒有。
   // 實測：四條任務跑完，loopback 收到 `GET /info` 與（批次過的）`POST /runs/multipart`。
   // → 這條斷言把「兩個寄件人、兩個開關」釘住。它紅了代表兩者被合併了，那時上面那條
   //   零連外的期待要重新想過。**也是 CI 不得設 `LANGSMITH_TRACING` 的理由**：這個套件
@@ -281,8 +258,6 @@ async function evaluateCase(
 ): Promise<ReturnType<typeof scoreCase>> {
   const run = await runBenchmarkCase(testCase, {
     model: new ScriptedChatModel({ turns }),
-    plugins: benchmarkPlugins(),
-    systemPrompt: BENCHMARK_SYSTEM_PROMPT,
   });
   const score = scoreCase(testCase, run);
 

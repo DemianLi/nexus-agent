@@ -36,7 +36,11 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { createCordisRoot } from './cordis-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import {
+  OPTIONAL_ROWS_PATCH,
+  shippedPluginsWithOptionalRows,
+  withScriptedModel,
+} from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -45,7 +49,6 @@ import { loadDefaultPlugins } from './plugin-config.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /**
  * 外溢存檔的檔名帶 `randomBytes(6)`（`tool-result-stash.ts`），token 數跟著那段十六進位變。換成每格從 0 起算的序列：
@@ -66,7 +69,7 @@ vi.mock('node:crypto', async (importOriginal) => {
 const BASELINE = new URL('./tool-result-transform-cells.baseline.json', import.meta.url);
 const LOOPS: readonly AgentLoopKind[] = ['langgraph', 'native'];
 
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -359,7 +362,7 @@ async function runGoal(
     flush: () => Promise.resolve(),
     warn: () => {},
   };
-  const pump = new ThreadPump(agent as unknown as PumpAgent, 'trx-goal', port);
+  const pump = new ThreadPump(agent, 'trx-goal', port);
   late.log = pump.sessionLog;
   const detach = attachSession(pump.sessions);
   const errors: string[] = [];
@@ -560,7 +563,11 @@ it(
     const root = createCordisRoot();
     cleanups.push(() => root.dispose());
     const loaded = await loadDefaultPlugins(
-      { env: { [HARNESS_HOME_ENV]: home }, patches: [overlay], warn: () => {} },
+      {
+        env: { [HARNESS_HOME_ENV]: home },
+        patches: [overlay, OPTIONAL_ROWS_PATCH],
+        warn: () => {},
+      },
       { tree: root.tree },
     );
     expect(loaded.dropped).toEqual([]);

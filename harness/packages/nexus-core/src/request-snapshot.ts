@@ -1,6 +1,6 @@
 /**
- * **每次模型呼叫實際送出的東西，變了才記一份進日誌**
- * （[#1020](https://github.com/DemianLi/nexus-agent/issues/1020)）：系統提示詞、工具清單、呼叫設定。
+ * **每次模型呼叫實際送出的東西，變了才記一份進日誌**：
+ * 系統提示詞、工具清單、呼叫設定。
  *
  * 追溯一輪「為什麼回得不聰明」，今天看得到模型做了什麼、想了什麼，看不到它**當時被給了什麼**：系統提示詞由多顆
  * middleware 現組、工具清單被改寫（`task` 的說明按註冊的子代理現組、子代理的工具被篩）、取樣設定寫死在模型建構式裡，日誌一份都沒記。
@@ -20,7 +20,7 @@
  *
  * `reason` 是 `'initial'`（這份日誌第一份）或 `'change'`（跟上一份不同）。
  *
- * ## 寫在 `model/start` 之前，不帶 `modelCall`（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）
+ * ## 寫在 `model/start` 之前，不帶 `modelCall`
  *
  * 屬於哪一次呼叫看位置：**快照之後的第一顆 `model/start`**（同一次呼叫裡重送的見下段）。日誌上也有格式 54 以前寫的舊形狀：
  * 帶 `modelCall`、排在 `model/start` 之後；讀的一方看有沒有 `modelCall` 分新舊。
@@ -40,7 +40,7 @@
  * native 而且 history-source=log 的 root，`historyFromLog` 在推導之前就用同一支綁定預覽參數、記快照、寫 `model/start`（{@link preRecordRequestSnapshot}）；
  * 模型被叫的那一刻 callback 只把實際要送的再抽一次與預先記的比，對不上這次請求不送。其餘路徑照下面寫的在 callback 記。
  *
- * 「記到的就是送出的」是這張卡的承重句。請求在 middleware 洋蔥裡一路被改寫，而**我們的 `wrapModelCall` 不是洋蔥最內層**：
+ * **記到的就是送出的。** 請求在 middleware 洋蔥裡一路被改寫，而**我們的 `wrapModelCall` 不是洋蔥最內層**：
  * deepagents 把它自己的幾顆放在我們交出去那串的**後面**（`createDeepAgent` 的 `mergeMiddlewareStack`，
  * `deepagents@1.13.1`）——`memory`（把記憶檔內容附加到系統提示詞）、prompt cache、工具排除（`createToolExclusionMiddleware`，
  * 最後才 push）。排在我們最內層的 middleware 看到的請求，還要再被它們改一輪。
@@ -62,7 +62,7 @@
  * - **沒有 `reason: 'resume'` 與 `'series'`。** dsh 的 loop 實例第一次請求即使 header 沒變也記一份 `'resume'`；我們
  *   用日誌上最後一份當基準，**續接後沒變就不重記**（卡 #1020 的驗收句：長會話不讓日誌線性膨脹）。`'series'`
  *   是 dsh 為提示快取前綴分析標「新的訊息序列」，我們沒有消費者。續接時要 stringify 日誌上最後一份 header 當基準
- *   （`baselineOf`），建不起來那條 thread 就送不出去（#1726 起不再吞）。判斷不可達：`request/header` 沒進過任何一版
+ *   （`baselineOf`），建不起來那條 thread 就送不出去。判斷不可達：`request/header` 沒進過任何一版
  *   release；寫入時同一份 header 已在同一個 handler 裡被原生 `JSON.stringify` 過，同一個 runtime 續接不會拋。剩下的只有
  *   跨 runtime（撐得較深的 Node 寫、Node 22 續接），那時這次請求的 HTTP body 一樣 stringify 不出去。
  * - **沒有 `request/context`**（dsh 的路由中繼資料：上下文窗口、`systemPromptUpdate`）。我們的窗口由設定檔型錄給，
@@ -87,7 +87,7 @@
  * 會話遙測的鏡像**不送**它們
  * （系統提示詞可能含工作區內容，見 {@link ./session-telemetry.ts | isMirroredEvent}）。
  *
- * ## 記不進去，這次請求不送（[#1726](https://github.com/DemianLi/nexus-agent/issues/1726)）
+ * ## 記不進去，這次請求不送
  *
  * 照 dsh：`request/header` 直接 `append`、不吞（`packages/core/agent-loop/src/agent.ts:637-650`，`687f282e`），寫不進去這次請求
  * 就不送，「日誌 = 模型收到的」不破。抽取、比對、`append` 任何一步拋，都讓這次模型呼叫在送出**之前**失敗：handler 設
@@ -105,12 +105,12 @@
  * 「送出的必定在送出之前就在日誌上」，不是「日誌上的必定被送出」；讀 `request/system` 的地方取的是最近（生效）的那一份
  * （`harness/packages/nexus-plugin-trajectory/src/trajectory.ts` 的 `noteSnapshot`、`harness/apps/harness/src/log-derived-history.fixture.ts`）。
  *
- * **已知差異（#1731）：抽取階段拋的，連 `request/system` 都不寫。** {@link extractRequest} 是 {@link recordRequestSnapshot} 的引數，
+ * **已知差異：抽取階段拋的，連 `request/system` 都不寫。** {@link extractRequest} 是 {@link recordRequestSnapshot} 的引數，
  * 工具參數拷不動、巢狀太深都在抽取時就拋，輪不到寫 system；dsh 的 `step()` 在這一步已經寫了 system 與 user。#1731 之前，
  * 工具參數太深是 `append` 寫 header 時才拒，system 先落下了一顆；現在沒有。對讀的人沒有影響（沒送出的請求，日誌上沒有它的
  * 快照，下一次呼叫補記 `initial`），只是「失敗那一次也有 system」不再對這一類成立。
  *
- * header 超過寫入那一關的 600 層上限時，工具清單不變，這條 thread 之後**每次**呼叫都會在這裡失敗（#1726 驗收 4）。這是
+ * header 超過寫入那一關的 600 層上限時，工具清單不變，這條 thread 之後**每次**呼叫都會在這裡失敗。這是
  * #1661 偏離的後果，不是照 dsh：dsh 寫 header 那一關沒有深度上限（`packages/core/session/src/index.ts:808-811` 迭代的
  * `snapshotJsonValue`），601 層到原生 stringify 上限之間照寫照送；我們在這個區間 fail-closed（見 `session-log.ts` 的
  * `SESSION_EVENT_MAX_DEPTH`）。#1526 的有損值到不了這裡：工具參數與 `extra` 先經 `jsonCopy` 洗過，`config` 的數字欄把 `-0`
@@ -121,7 +121,7 @@
  * 給供應商，所以洗過之後的才是「模型實際收到的」，日誌上的才等於它。照 dsh 拒收的話，工具 schema 裡一個 `undefined` 欄位就讓
  * 那顆工具所在的每條 thread 每一輪都失敗，而供應商根本看不到那一格。
  *
- * ## 拷不動的參數也是這次請求不送，錯誤帶工具名稱（[#1731](https://github.com/DemianLi/nexus-agent/issues/1731)）
+ * ## 拷不動的參數也是這次請求不送，錯誤帶工具名稱
  *
  * 工具 `parameters` 與 `config.extra` 先拷成純 JSON 再進 header（{@link jsonCopy}）。改寫前拷不動（循環、頂層是函式、原生
  * stringify 爆堆疊）回 `undefined`、呼叫端把那一格拿掉，日誌上記下一份**少了參數**的 header，沒有任何提示；現在照 dsh 的
@@ -140,6 +140,7 @@ import type { BaseMessage } from '@langchain/core/messages';
 import { RunnableBinding } from '@langchain/core/runnables';
 import { createMiddleware } from 'langchain';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isRecord } from './attachment-ref.js';
 import { noteSentRequest } from './last-sent-request.js';
 import { bindRequestModel, previewCallParams } from './model-bind.js';
 import { withModelCallStep } from './model-call-step.js';
@@ -214,9 +215,6 @@ const NOT_EXTRA = new Set([
   'stream_options',
 ]);
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /**
  * 工具 `parameters` 與 `config.extra` 的值在 `request/header` 事件裡前面還有幾層：`data`（第 1 層）→ `header`（2）→
  * `tools` 或 `config`（3）→ 一顆工具或 `extra`（4），值本身的根從第 5 層起。所以值自己最多巢狀
@@ -225,7 +223,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const HEADER_VALUE_PREFIX_DEPTH = 4;
 
 /**
- * 拷成純 JSON，**拷不動就當場拋、帶上是哪一格**（[#1731](https://github.com/DemianLi/nexus-agent/issues/1731)）。
+ * 拷成純 JSON，**拷不動就當場拋、帶上是哪一格**。
  *
  * 照 dsh 的 `append` 拒收：`request/header` 的內容原樣交給 `append`，`snapshotJsonValue` 拷不動回 `undefined`、`append` 拋，
  * 不會丟掉欄位（`packages/core/session/src/index.ts:808-811`，`687f282e`）。訊息帶「是哪一格」是理由 2 的偏離。改寫前這裡拷不動回 `undefined`、呼叫端把那一格拿掉，
@@ -309,7 +307,7 @@ function extractConfig(
     for (const key of keys) if (invocation[key] !== undefined) return invocation[key];
     return undefined;
   };
-  // `-0` 寫成 `0`：供應商收到的 JSON 就是 `0`，而寫入那一關拒收 `-0`（#1526），不正規化的話設了 `-0` 的主機每次呼叫都送不出去。
+  // `-0` 寫成 `0`：供應商收到的 JSON 就是 `0`，而寫入那一關拒收 `-0`，不正規化的話設了 `-0` 的主機每次呼叫都送不出去。
   const number = (value: unknown): number | undefined =>
     typeof value === 'number' && Number.isFinite(value) ? (value === 0 ? 0 : value) : undefined;
   const model = pick('model', 'model_name');
@@ -400,7 +398,7 @@ function baselineOf(log: SessionLog): Baseline {
   for (let at = events.length - 1; at >= 0; at -= 1) {
     const event = events[at]!;
     if (fresh.header === undefined && event.type === 'request/header') {
-      // 先拷一份沒凍過的再 stringify（#1526）：日誌裡的是凍過的，V8 對凍過的巢狀撐得比較淺（CI 的 Node 22 上凍過的陣列
+      // 先拷一份沒凍過的再 stringify：日誌裡的是凍過的，V8 對凍過的巢狀撐得比較淺（CI 的 Node 22 上凍過的陣列
       // 約 2200 層、沒凍過的約 4100 層），續接回來的舊日誌可能更深（新寫的有 600 層上限，#1661）。拋在這裡的話基準永遠建不起來，
       // 這條 thread 之後每次呼叫都在送出之前失敗（#1726，見檔頭「記不進去，這次請求不送」）。
       fresh.header = JSON.stringify(
@@ -418,7 +416,6 @@ function baselineOf(log: SessionLog): Baseline {
 /**
  * 比對基準，變了（或第一份）就記。記成功才前進基準。不寫 `model/start`，那是呼叫端的事（見檔頭）。
  *
- * @param log - 這次呼叫寫進的日誌。
  */
 export function recordRequestSnapshot(log: SessionLog, request: ExtractedRequest): void {
   const baseline = baselineOf(log);
@@ -444,7 +441,7 @@ class RequestSnapshotHandler extends BaseCallbackHandler {
   readonly name = 'nexusRequestSnapshot';
   /** 請求送出**之前**落地，不背景化。 */
   override awaitHandlers = true;
-  /** 記不進去就讓這次請求不送（#1726）：LangChain 只在這個旗標為真時把 handler 的錯重拋。見檔頭。 */
+  /** 記不進去就讓這次請求不送：LangChain 只在這個旗標為真時把 handler 的錯重拋。見檔頭。 */
   override raiseError = true;
 
   constructor(
@@ -585,8 +582,6 @@ export interface PreRecordRequest {
  * 送出的內容來自 middleware 洋蔥，日誌上記的是它的紀錄與檢查來源。動態模型（函式）包不了，原樣往內交，由內側 {@link createRequestSnapshotRecorder} 在送出前寫 `model/start`。
  *
  * @param deps - 找日誌的通道，與送出前排空與否（同 {@link createRequestSnapshotRecorder}）。
- * @param request - 這次模型請求。
- * @param next - 往內交。
  * @returns `next` 的結果。
  * @throws 日誌對不上、抽取或寫入失敗、排空失敗：都讓這次請求不送。
  */

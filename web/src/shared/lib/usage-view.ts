@@ -1,6 +1,7 @@
 /**
  * 頂列那顆「這條對話的用量」要畫什麼（[#574](https://github.com/DemianLi/nexus-agent/issues/574)）。資料是
- * `ConversationState.tokenUsage`／`sessionStats`，規則寫在 `@nexus/wire` 的 `session-totals.ts` 檔頭。
+ * `ConversationState.projections` 裡 `token-usage`／`session-stats` 兩顆投影（`tokenUsageOf`、`sessionStatsOf` 讀出來），規則寫在
+ * `@nexus/wire` 的 `session-totals.ts` 檔頭。
  *
  * 顯示條件照 dsh `StatsPills`（`packages/client/ui-chat/src/client/chat/StatsPills.tsx`，`477b4f4`）：
  *
@@ -12,9 +13,8 @@
  * - dsh 是輸入框底列兩顆 pill，這裡**併成頂列一顆**。平常顯示總量，沒有 token 時退成次數，跟 dsh
  *   只剩時間那顆時一樣；點開只有精確總數與成本分頁的入口，明細只在成本分頁（#3036 第 6 條）。
  * - **四桶互不重疊**（[#724](https://github.com/DemianLi/nexus-agent/issues/724)，照 dsh `usage-projection`）：輸入（未快取）、
- *   快取讀、快取寫、輸出，**合計是四項相加，不再靠 `inputTokens` 含不含快取**（{@link usageBuckets}）。server 有送
- *   `uncachedInputTokens` 就走這條，所以 `inputTokens` 之後改成只算未快取，畫面的數字不變；沒送的舊 server 退回讀
- *   `inputTokens`（含快取讀取，兩格快取是它的明細）。
+ *   快取讀、快取寫、輸出，**合計是四項相加**（{@link usageBuckets}）。`tokenUsageOf` 一律補
+ *   `uncachedInputTokens`，所以走這條。
  * - **快取讀、快取寫缺席時各處畫 {@link NOT_RECORDED}，不畫 0**——舊日誌、供應商沒報快取細節的呼叫、還沒寫這兩格的 server 都沒有，而 0 是
  *   「記了、沒命中」，兩件事分開（以後算命中率的分母不能混進沒記的）；沒記的那一項在合計裡不加。
  * - **沒有首字延遲與輸出速度**：我們沒記串流第一個 token 的時間。

@@ -88,6 +88,15 @@ pub enum Record<'a> {
         thread: &'a [u8],
         reason: &'a str,
     },
+    /// 宿主的角色檢查拒了一次 `call`（[`crate::supervisor_protocol::HostReport::Denied`]）：連線與身分都沒動。`role`、`thread` 同 [`Record::Protocol`]，
+    /// `service`、`method` 是被叫的。
+    Denied {
+        pid: i32,
+        role: &'a str,
+        thread: &'a [u8],
+        service: &'a str,
+        method: &'a str,
+    },
     /// 宿主結束時掃它那個 session 裡剩下的行程（[`super::sweep`]）。`signalled`：送過 SIGKILL 的 pid；`left`：到上限還掃得到、沒送過的；
     /// `rounds`：有送訊號的輪數；`fallback`：有沒有走過退回單一 pid 的路；`error`：列不出成員或某個行程送不成的第一個錯。
     /// 只在有送過、走過退路、有剩下或有錯時寫。
@@ -236,6 +245,24 @@ fn line(ts_ms: u128, record: &Record<'_>) -> String {
             out.push_str("}\n");
             return out;
         }
+        Record::Denied {
+            pid,
+            role,
+            thread,
+            service,
+            method,
+        } => {
+            out.push_str(&format!(",\"event\":\"denied\",\"pid\":{pid},\"role\":"));
+            json_string(&mut out, role);
+            out.push_str(",\"thread\":");
+            json_string(&mut out, &String::from_utf8_lossy(thread));
+            out.push_str(",\"service\":");
+            json_string(&mut out, service);
+            out.push_str(",\"method\":");
+            json_string(&mut out, method);
+            out.push_str("}\n");
+            return out;
+        }
         Record::Sweep {
             pid,
             rounds,
@@ -313,6 +340,7 @@ fn json_string(out: &mut String, value: &str) {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn line_after_a_failed_write_starts_on_its_own_line() {
         let record = Record::Front {

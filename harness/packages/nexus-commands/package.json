@@ -1,12 +1,13 @@
 {
   "name": "@nexus/commands",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./provider": "./lib/provider.js",
+    "./executor": "./lib/executor.js",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },

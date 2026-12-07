@@ -1,13 +1,10 @@
 /**
- * 行程裡**每一條活著的 thread 綁上的會話註冊表與 fs 把手**（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463) Q1 (a)，
- * [#1466](https://github.com/DemianLi/nexus-agent/issues/1466) Q2 (a)，Part of #1385；逐條 thread 接縫的第三、四段，
- * #1418 → #1458 → #1463 → 這張）。
+ * 行程裡**每一條活著的 thread 綁上的會話註冊表與 fs 把手**。
  *
  * 樹上的 `session-lookup` 那一列（`@nexus/session/provider`）問的就是它：模型工具呼叫當下問「這次呼叫該寫進哪一份日誌」；
  * `fs` 那一列（`@nexus/fs/provider`）問「這次呼叫該讀寫哪一個 backend」。**兩個問題是同一次挑法**：一次 `attachSession` 登記
  * **一筆**，這一筆同時帶這條 thread 的會話註冊表與 fs 把手，挑法是 `@nexus/core` 的 `pickBoundForCall`（`pickSessionForCall`
- * 就是它加上「開日誌」）——**與相容層的 `registry.sessions.forCall` 是同一支挑法**，這個檔不另寫一份（驗收的「永遠回第一張」
- * 突變改在那支函式上，兩個查找一起紅）。
+ * 就是它加上「開日誌」）——**與相容層的 `registry.sessions.forCall` 是同一支挑法**，這個檔不另寫一份。
  *
  * ## 登記與撤除的時機
  *
@@ -18,7 +15,7 @@
  *   所以不論舊的那一份有沒有被收掉，行程裡**不會有兩張都認得同一條 thread 的登記**——那會讓下一次呼叫變成 `ambiguous`。
  *   會重組同一個 id 的時機（產品路徑上今天只有第一種會走到，其餘兩種是同一個機制的邊界）：
  *   1. serve 的 thread 在 `attachSessions` 之後、`ready.set` 之前建不起來（落盤接不上、標題接線拋……），`threads` 條目被刪，
- *      下一次請求用同一個 thread id 重新組裝；舊的那一份由 `wire-handler.ts` 的 catch 收掉（#1467，和成功路徑共用同一支 `release`）。
+ *      下一次請求用同一個 thread id 重新組裝；舊的那一份由 `wire-handler.ts` 的 catch 收掉（和成功路徑共用同一支 `release`）。
  *   2. 同一棵樹上先後組兩次同一個 thread id（測試、`resume` 在同一個行程裡接回同一份日誌）。
  *   3. 行程重啟：新行程是新的一棵樹，沒有殘留。
  *
@@ -43,9 +40,9 @@ export interface SessionLookupRegistrar {
 }
 
 /**
- * 行程級查找只剩一筆登記時**也核對 `thread_id`**（[#1482](https://github.com/DemianLi/nexus-agent/issues/1482)）。行程裡別條 thread 剛好只剩這一筆，
+ * 行程級查找只剩一筆登記時**也核對 `thread_id`**。行程裡別條 thread 剛好只剩這一筆，
  * 不代表這次呼叫屬於它——一條 thread 收尾途中還在跑的工具就是這樣被挑到別人身上的（寫進別條 thread 的日誌、讀寫別條 thread 的 fs，而 fs 是
- * 安全邊界）。相容層的 `registry.sessions.forCall` 與沒帶 `thread_id` 的呼叫不跟著改；挑法仍只寫在 core 的 `pickBoundForCall` 一處。
+ * 安全邊界）。相容層的 `registry.sessions.forCall` 與沒帶 `thread_id` 的呼叫不做這個核對；挑法仍只寫在 core 的 `pickBoundForCall` 一處。
  */
 const VERIFY_SINGLE = { verifySingle: true } as const;
 
@@ -85,7 +82,7 @@ export class ThreadSessions implements SessionLookupRegistrar {
   }
 
   /**
-   * 這次呼叫該讀寫哪一條 thread 的 fs（#1466）。**挑的是同一筆登記**：用的是 core 的 {@link pickBoundForCall}，與
+   * 這次呼叫該讀寫哪一條 thread 的 fs。**挑的是同一筆登記**：用的是 core 的 {@link pickBoundForCall}，與
    * {@link forCall} 同一個演算法——沒有就 `not-attached`、只有一筆也核對 `thread_id`、多筆依 `thread_id` 挑恰好一筆、
    * 算不出位址是 `unknown-caller`。挑中的那一筆沒有 fs 把手（登記時沒給）當 `not-attached`：對模型是同一句話。
    *
@@ -106,11 +103,11 @@ export class ThreadSessions implements SessionLookupRegistrar {
   }
 
   /**
-   * 依 root 會話 id（＝thread id）**精確**找回那條 thread 的 fs 把手（#1774）。給只有 `sessionLog` 的命令 handler 用
+   * 依 root 會話 id（＝thread id）**精確**找回那條 thread 的 fs 把手。給只有 `sessionLog` 的命令 handler 用
    * （`/permission` 不帶引數時報這條 thread 的可寫根）。
    *
    * 跟 {@link fsForCall} 不同，**不套「只剩一筆就是它」**：id 沒有登記（沒綁、已撤、別的行程的）就是 `undefined`，即使行程裡只剩一條活著的
-   * thread。fs 是安全邊界（#1482），猜錯是讀到別條 thread 的根。登記時沒給 fs 把手的那一筆同樣是 `undefined`。
+   * thread。fs 是安全邊界，猜錯是讀到別條 thread 的根。登記時沒給 fs 把手的那一筆同樣是 `undefined`。
    *
    * @param threadId - root 會話 id。
    */
@@ -119,7 +116,7 @@ export class ThreadSessions implements SessionLookupRegistrar {
   }
 
   /**
-   * 依 root 會話 id（＝thread id）**精確**找回那條 thread 的會話註冊表（#1606，落盤確認用）。規則同 {@link fsForThread}：不套「只剩一筆就是它」，
+   * 依 root 會話 id（＝thread id）**精確**找回那條 thread 的會話註冊表（落盤確認用）。規則同 {@link fsForThread}：不套「只剩一筆就是它」，
    * 沒有登記就是 `undefined`——排空別條 thread 的註冊表證明不了這一份落了盤。
    *
    * @param threadId - root 會話 id。

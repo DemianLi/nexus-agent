@@ -14,8 +14,8 @@
  */
 
 /**
- * 直接呼叫 `openai` SDK 的 chat model（[#2361](https://github.com/DemianLi/nexus-agent/issues/2361)）。走 Chat Completions 時，送出的請求本文
- * 跟 `@langchain/openai@1.5.10` 的 `ChatOpenAI` 逐位元組相同，交出來的串流事件、callback 與錯誤也相同；已知的差異列在
+ * 直接呼叫 `openai` SDK 的 chat model。走 Chat Completions 時，送出的請求本文
+ * 跟 `@langchain/openai@1.5.10` 的 `ChatOpenAI` 逐位元組相同（工具的參數 schema 除外，見 {@link toSentTool}），交出來的串流事件、callback 與錯誤也相同；已知的差異列在
  * `base-chat-openai.test.ts` 的「已知的差異」，同一個檔的差分測試對同一個假端點比對。
  *
  * **這個檔維持照搬**：nexus 自己對請求與回應的修正（空內容、助手 `name`、串流內錯誤、閒置逾時、完成檢查、`User-Agent`）一律疊在
@@ -672,8 +672,6 @@ export class BaseChatOpenAI extends BaseChatModel<BaseChatOpenAICallOptions, AIM
   /**
    * 打一次 SDK。`maxRetries` 交給 `this.caller`（建構時的 `maxRetries`／`onFailedAttempt`），其餘選項連同建構時的 client 設定原樣當成
    * SDK 的請求選項。
-   * @param request - 請求本文。
-   * @param requestOptions - 呼叫選項。
    * @returns SDK 的回應；串流請求是可迭代的 chunk。
    */
   async completionWithRetry(
@@ -800,7 +798,6 @@ function isNativeStream(options: CallOptions): boolean {
 
 /**
  * 拿掉呼叫選項上的 `llm/stream` 環繞函式：沒有這把鍵就回同一個物件，有就回不含它的淺拷貝，不改原物件。用在交給 callback 與 SDK 的選項上。
- * @param options - 呼叫選項。
  * @returns 不帶環繞函式的選項。
  */
 export function withoutAround<T extends object>(options: T): T {
@@ -952,7 +949,7 @@ function assertCompletionsOnly(options: Partial<CallOptions>): void {
  * 工具定義換成 Chat Completions 的 `function` 形狀。Responses 才收的形狀（內建工具、custom 工具）拋錯：`@langchain/openai` 碰到它們會改走
  * Responses API，這裡沒有那一支。
  */
-function toCompletionsTool(
+export function toCompletionsTool(
   tool: unknown,
   fields: { readonly strict?: boolean | undefined },
 ): unknown {
@@ -967,14 +964,54 @@ function toCompletionsTool(
   }
   if (isOpenAITool(tool)) {
     if (fields.strict !== undefined)
-      return { ...tool, function: { ...tool.function, strict: fields.strict } };
-    return tool;
+      return toSentTool({ ...tool, function: { ...tool.function, strict: fields.strict } });
+    return toSentTool(tool);
   }
   const toolDef = (isLangChainTool(tool as never) ? convertToOpenAITool(tool as never) : tool) as {
     function: { strict?: boolean };
   };
   if (fields.strict !== undefined) toolDef.function.strict = fields.strict;
-  return toolDef;
+  return toSentTool(toolDef);
+}
+
+/** `strict` 工具原樣送：OpenAI 的 strict 要求每層物件都帶 `additionalProperties: false`。 */
+function toSentTool(toolDef: unknown): unknown {
+  const fn = (toolDef as { function?: { parameters?: unknown; strict?: boolean } }).function;
+  if (fn?.parameters === undefined || fn.strict === true) return toolDef;
+  return {
+    ...(toolDef as object),
+    function: { ...fn, parameters: slimSchema(fn.parameters) },
+  };
+}
+
+/** 值是「名字 → schema」的關鍵字：名字是資料（參數可能就叫 `$schema`），只走它們的值。 */
+const SCHEMA_MAPS = new Set(['properties', 'patternProperties', '$defs', 'definitions']);
+/** 值是一份或一串 schema 的關鍵字。其餘（`default`、`const`、`enum`、`examples`…）是資料，原樣。 */
+const SCHEMA_VALUES = new Set([
+  'items',
+  'prefixItems',
+  'anyOf',
+  'oneOf',
+  'allOf',
+  'not',
+  'additionalProperties',
+]);
+
+function slimSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(slimSchema);
+  if (typeof schema !== 'object' || schema === null) return schema;
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(
+        ([key, value]) => key !== '$schema' && !(key === 'additionalProperties' && value === false),
+      )
+      .map(([key, value]) => {
+        if (SCHEMA_VALUES.has(key)) return [key, slimSchema(value)];
+        if (!SCHEMA_MAPS.has(key)) return [key, value];
+        const named = Object.entries(value as Record<string, unknown>);
+        return [key, Object.fromEntries(named.map(([name, each]) => [name, slimSchema(each)]))];
+      }),
+  );
 }
 
 function formatToOpenAIToolChoice(toolChoice: unknown): unknown {
@@ -1191,7 +1228,6 @@ const DROPPED_BLOCK_TYPES = new Set([
 
 /**
  * LangChain 訊息換成 Chat Completions 的 `messages`（照 `convertMessagesToCompletionsMessageParams`）。
- * @param messages - 要送出的訊息。
  * @param model - 模型 id；推理模型的 `system` 換成 `developer`。
  * @returns 請求本文的 `messages`。
  */
@@ -1387,7 +1423,6 @@ function withLangChainErrorCode<T extends object>(error: T, code: string): T {
 /**
  * SDK 拋出來的錯換成 LangChain 那一套（照 `wrapOpenAIClientError`）：逾時與中止換成具名的 `Error`，溢出換成 `ContextOverflowError`，
  * 幾個狀態碼補 `lc_error_code`，並標可不可以重試。
- * @param error - SDK 拋的錯。
  * @returns 要往外拋的錯。
  */
 export function wrapOpenAIClientError(error: unknown): unknown {

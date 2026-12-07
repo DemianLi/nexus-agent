@@ -1,9 +1,8 @@
 /**
- * `@` 引用的列檔（#651）。前半是索引與搜尋，後半是位址翻譯。
+ * `@` 引用的列檔。前半是索引與搜尋，後半是位址翻譯。
  */
 
 import { chmod, mkdir, mkdtemp, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +14,9 @@ import {
   WorkspaceFileSearch,
   type FileSearchConfig,
 } from './file-references.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const fsControl = vi.hoisted(() => ({
   /** `readdir` 會拒絕的那個絕對路徑：chmod 0 的替身，可以注入。 */
@@ -40,13 +42,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 const searches: WorkspaceFileSearch[] = [];
-const roots: string[] = [];
 /** 拔掉權限的目錄；清理前要先還原才刪得掉。 */
 const locks: string[] = [];
 
 async function workspace(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-file-references-'));
-  roots.push(root);
+  const root = temps.tempDir('nexus-file-references-');
   await mkdir(join(root, 'src'), { recursive: true });
   await mkdir(join(root, 'docs'), { recursive: true });
   await mkdir(join(root, '.hidden'), { recursive: true });
@@ -64,7 +64,7 @@ async function workspace(): Promise<string> {
 /** 根外的目錄。放在 `/var/tmp`：不在任何暫存根底下，量到「不列」時不會是別的規則說的。 */
 async function outside(): Promise<string> {
   const dir = await mkdtemp('/var/tmp/nexus-file-references-outside-');
-  roots.push(dir);
+  temps.trackTemp(dir);
   await writeFile(join(dir, 'outside-secret.txt'), 'secret');
   return dir;
 }
@@ -82,7 +82,6 @@ function search(root: string, overrides: Partial<FileSearchConfig> = {}): Worksp
 afterEach(async () => {
   for (const locked of locks.splice(0)) await chmod(locked, 0o700).catch(() => undefined);
   for (const instance of searches.splice(0)) instance.dispose();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   vi.mocked(readdir).mockClear();
 });
 
@@ -241,7 +240,7 @@ describe('WorkspaceFileSearch', () => {
     });
 
     const replacement = await mkdtemp(`${root}-replacement-`);
-    roots.push(replacement);
+    temps.trackTemp(replacement);
     await writeFile(join(replacement, 'restored.ts'), 'restored');
     await rename(replacement, root);
     await vi.waitFor(async () => {

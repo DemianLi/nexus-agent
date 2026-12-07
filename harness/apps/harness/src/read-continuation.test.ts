@@ -1,5 +1,5 @@
 /**
- * **讀檔結果最後告訴模型讀到哪了**——[#594](https://github.com/DemianLi/nexus-agent/issues/594) 的驗收，
+ * **讀檔結果最後告訴模型讀到哪了**。這一份
  * 量的是真的組裝、真的基座 `read_file` 跑完之後，模型拿到什麼、會話日誌記下什麼。
  *
  * 那一層自己的邏輯在 `@nexus/core` 的 `read-continuation.test.ts`；這一份量的是掛進真的組裝之後：
@@ -9,25 +9,26 @@
  * 「基座自己截斷」那一條同時是**上游絆索**：它認的是基座 `READ_FILE_TRUNCATION_MSG` 的開頭，
  * 基座換了措辭，這一條會紅。
  *
- * 一頁多大（[#602](https://github.com/DemianLi/nexus-agent/issues/602)）：預設 2000 行、50 KiB。
+ * 一頁多大：預設 2000 行、50 KiB。
  * 模型收到的說明量在 `read-limits-openai.test.ts`。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import { SessionRegistry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { textOf } from './fixtures.js';
 
 interface Call {
   readonly name: string;
@@ -39,24 +40,12 @@ function numbered(n: number): string {
   return `${Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n')}\n`;
 }
 
-/** 工具訊息的文字：基座回的是文字塊陣列。 */
-function textOf(message: ToolMessage | undefined): string {
-  const content = message?.content;
-  if (typeof content === 'string') return content;
-  return (content ?? [])
-    .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
-    .join('');
-}
-
 describe('讀檔結果最後補上讀到哪', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-read-continuation-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-read-continuation-');
   });
 
   /**
@@ -166,7 +155,7 @@ describe('讀檔結果最後補上讀到哪', () => {
 
   it('基座自己截斷（上游絆索，沒給 --workspace 的 StateBackend）：第一行自己就超過上限時落到這條，寫 Output capped', async () => {
     // 第一行 90,000 字元：超過 50 KiB，照樣給它（偏離二），格式化後超過基座的 80,000 字元上限。
-    // `--workspace` 的 contained 路徑從 #1530 起把每行截到 2000 字元，不會再走到基座的截斷；StateBackend 沒有，所以絆索改掛在這。
+    // `--workspace` 的 contained 路徑把每行截到 2000 字元，走不到基座的截斷；StateBackend 沒有，所以絆索掛在這。
     const { messages } = await run(
       [
         {

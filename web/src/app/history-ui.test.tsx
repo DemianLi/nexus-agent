@@ -28,6 +28,8 @@ import {
 } from '@/shared/connection/refusal-text';
 import { fakeDownlink } from '@/test/downlink';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
+import { memoryStorage } from '@/test/memory-storage';
+import { submitPrompt } from '@/test/submit-prompt';
 
 /**
  * 切回以前的 thread，畫面照日誌重播（[#306](https://github.com/DemianLi/nexus-agent/issues/306) 的畫面那一刀）。
@@ -35,21 +37,6 @@ import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
  * **日誌轉 frame 對不對不在這裡驗**——那在 `@nexus/harness`（`conversation-history.test.ts` 與產品路徑的
  * `serve-history.test.ts`）。這裡只驗畫面這一層：歷史畫出來了、之後的即時回覆接得上、送出等歷史、兩句披露、往前翻。
  */
-
-/** 同 `@/test/app-harness.fixture` 那一份：Node 25 的全域已由 `vitest.shared.ts` 統一關掉（#1602），stub 留著是為了每條測試之間隔離。 */
-function memoryStorage(): Storage {
-  const entries = new Map<string, string>();
-  return {
-    get length() {
-      return entries.size;
-    },
-    clear: () => entries.clear(),
-    getItem: (key) => entries.get(key) ?? null,
-    key: (index) => [...entries.keys()][index] ?? null,
-    removeItem: (key) => void entries.delete(key),
-    setItem: (key, value) => void entries.set(key, String(value)),
-  };
-}
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());
@@ -164,13 +151,13 @@ function fakeClient(
   const downlink = fakeDownlink();
   const client: WireClient = {
     ...UNWIRED_WIRE_CONTRACT,
-    // 列檔（#651）沒有接。
+    // 列檔沒有接。
     fileReferences: rejected,
-    // 列會話候選（#713）沒有接。
+    // 列會話候選沒有接。
     sessionReferences: rejected,
-    // 全部會話共用的下行（#632）沒有接：開不起來也不失敗。
+    // 全部會話共用的下行沒有接：開不起來也不失敗。
     openThreadFeed: () => new Promise<never>(() => undefined),
-    // 按內容搜尋（#631）也沒有接：開不起來也不失敗。
+    // 按內容搜尋也沒有接：開不起來也不失敗。
     searchThreads: () => new Promise<never>(() => undefined),
     openEvents: async (threadId) => {
       const stream = downlink.open(threadId, []);
@@ -180,7 +167,7 @@ function fakeClient(
         yield* stream;
       })();
     },
-    // 收下就照伺服器的順序推「排著」與「領走」，人的話由後者畫（#645）。
+    // 收下就照伺服器的順序推「排著」與「領走」，人的話由後者畫。
     runStart: async (threadId, text) => {
       sent.push(text);
       return { type: 'success', id: 1, result: { run_id: downlink.accept(threadId, text) } };
@@ -226,9 +213,8 @@ describe('畫面照日誌重播', () => {
     await waitFor(() => expect(screen.getByText('即時的回覆')).toBeTruthy());
     const lines = transcript();
     expect(lines[0]).toBe('記住暗號是藍鯨');
-    expect(lines[1]).toContain('回聲');
-    expect(lines[1]).toContain('完成');
-    // 回覆底下的讚踩列旁多了「這一輪的過程」（#1031），所以是「開頭是」而不是「整句是」。
+    expect(lines[1]).toBe('回聲了 1 次');
+    // 回覆底下的讚踩列旁多了「這一輪的過程」，所以是「開頭是」而不是「整句是」。
     expect(lines[2]).toMatch(/^記住了。/);
     expect(lines.at(-1)).toContain('即時的回覆');
   });
@@ -290,8 +276,7 @@ describe('畫面照日誌重播', () => {
     const divider = await screen.findByRole('separator', { name: '以上是之前的對話' });
     expect(divider.textContent).toBe('');
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '新的一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('新的一句');
     await waitFor(() => expect(transcript().at(-1)).toBe('新的一句'));
 
     const items = [...document.querySelectorAll('[data-slot="message-scroller-item"]')];
@@ -690,8 +675,7 @@ describe('進場動效與報讀', () => {
     const { client } = fakeClient(async () => ({ kind: 'ok', result: page([]) }));
     render(<App client={client} />);
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '第一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('第一句');
 
     await waitFor(() => expect(item('第一句').classList.contains('motion-rise-in')).toBe(true));
   });

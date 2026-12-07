@@ -1,5 +1,4 @@
-//! 監督行程（[#1947](https://github.com/DemianLi/nexus-agent/issues/1947)，[#2340](https://github.com/DemianLi/nexus-agent/issues/2340)，
-//! 設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §三-2、§五、§六）：起一個前台、按前台的要求每條 thread 起一個對話行程，
+//! 監督行程：起一個前台、按前台的要求每條 thread 起一個對話行程，
 //! 管它們的生死，寫稽核紀錄。資料不經這裡：前台直接連對話行程的 socket（成對時是組合行程的）。訊息格式在 [`crate::supervisor_protocol`]。
 //!
 //! **嚴格單執行緒**：子行程的 `PR_SET_PDEATHSIG` 看的是起它的那條執行緒，那條執行緒結束子行程就會被殺。不要在這裡起 thread。
@@ -23,7 +22,7 @@
 //! - 前台結束（不是停機）：寫稽核，隔 `--front-restart-ms` 重起；重起之後對每條已經 `up` 的對話行程再送一次 `up`。
 //!   前台不在的期間要給它的訊息丟掉。
 //!
-//! 容量（設計 §七）：同時活著的對話行程（含預熱池、起動中與正在收的）最多 `--capacity` 個，沒給就照記憶體上限算
+//! 容量：同時活著的對話行程（含預熱池、起動中與正在收的）最多 `--capacity` 個，沒給就照記憶體上限算
 //! （[`memory::auto_capacity`]）。名額滿時，排著的每一條都要有一個正在收、或在等 `drain` 回答的行程讓出名額：不夠就挑一個閒置的送 `drain`，
 //! 只讀的先，同類裡閒置最久的先（閒置從回報閒置與最後一次被 `ensure` 要到兩者較晚的算）。挑不到的，從最晚排進來的起回 `capacity`。
 //! 有行程收完就起排著的，排的都起完才補預熱池。`drain` 回 `drained` 才收（死因 `evicted`，走拆除梯度；逾時之後才到的也照收）；回 `busy` 或
@@ -54,12 +53,12 @@
 //! 子行程送來的第一框也要是 `hello`、版本相等；對話行程的還要宣告 loop 在自己這裡。對話行程不是：死因 `protocol`，當場 SIGKILL。前台或宿主不是：重起也是同一支執行檔、一樣對不上，
 //! 所以不重起，整台停機、回 3。第一框解不開的照解不開的框處置（對話行程 `crash`，前台殺掉重起，宿主殺掉、算一次 `ready` 之前的失敗）。
 //!
-//! 宿主（`--host`，[#2569](https://github.com/DemianLi/nexus-agent/issues/2569)；沒給就不起）：跟前台一起起，不擋前台。它的 stdin／stdout 是控制通道，
-//! stderr 照監督行程的。它送 `ready` 之後，監督行程把身分表整張送過去：每個前台與對話行程一筆（pid、token、角色、綁的 thread）。
+//! 宿主（`--host`；沒給就不起）：跟前台一起起，不擋前台。它的 stdin／stdout 是控制通道，
+//! stderr 照監督行程的。它送 `ready` 之後，監督行程把身分表整張送過去：每個前台、對話行程與組合行程一筆（pid、token、角色、綁的 thread）。
 //! 之後起的行程，spawn 當下先送宿主那一筆、再把 token 交給它；指派 thread 時更新那一筆；收屍之前撤掉（[`process::reap`] 的 `before_reap`，
 //! 宿主 `ready` 而且沒在停才送，那時 pid 還沒被收，撤銷寫進 pipe 才收；500 ms 內寫不進去就殺掉宿主）。宿主回報某個 pid 違反協定時寫一行稽核
 //! （`event: protocol`），那個身分隔離到它結束：之後宿主重起重送的表裡不再有它；宿主 `ready` 而且沒在停的，也再送一次 `revoke`，蓋掉可能還排在這邊、沒寫出去的那一筆 `grant`。回報的是 pid 不在宿主表上（`unregistered`）、
-//! 而那個 pid 是活著、沒被隔離的前台或對話行程的，不算違規、不寫稽核：那一筆還沒寫進宿主的 pipe（宿主剛起來或剛重起、
+//! 而那個 pid 是活著、沒被隔離的前台、對話行程或組合行程的，不算違規、不寫稽核：那一筆還沒寫進宿主的 pipe（宿主剛起來或剛重起、
 //! 這邊還沒處理它的 `ready`，或那一筆還排在這邊），或那是撤銷之前就連上的連線（pid 被重用、同一個號碼上一個行程留下的，或重用得比宿主讀 pipe 快、新行程先連上的）；只記一行警告，帶 pid 與宿主的連線編號。其餘照違規記。宿主結束了就照退避重起：第一次等 `--host-backoff-ms`，
 //! 之後每次加倍到 `--host-backoff-max-ms`，活過 `--host-stable-ms` 才結束的回到起始。`ready` 之前的失敗（沒起成、`ready` 之前結束、
 //! `--host-ready-timeout-ms` 內沒 `ready`）連續 `--host-start-failures` 次，整台停機、回 4；`ready` 一次就歸零。`ready` 之後的失敗只退避重起，
@@ -67,9 +66,9 @@
 //!
 //! 停機：收到 SIGINT／SIGTERM／SIGHUP，順序是 ① 送前台 `stop-admission`，等它回答最多 `--admission-timeout-ms`（前台不在、或在等的時候結束了就不等）；
 //! ② 所有對話行程走拆除梯度；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上或宿主起不來造成的，回 3 或 4）。
-//! 停機中再收到一次這些訊號，所有對話行程與宿主的群組當場 SIGKILL。「再一次」指第二輪外部停止訊號：停機若是內部開始的（`hello` 對不上、宿主起不來、宿主設定壞了），第一輪外部訊號只在 stderr 記一行、照拆除梯度的順序走，第二輪才殺（#2864）。被殺的對話行程與組合行程也算停機收的（還沒有死因的記 `shutdown`，在 ① 還沒等完時也一樣）；前台照樣先收到它們的 `down`（排著的框寫完才關它的 stdin），① 等完之後再走拆除梯度。
+//! 停機中再收到一次這些訊號，所有對話行程與宿主的群組當場 SIGKILL。「再一次」指第二輪外部停止訊號：停機若是內部開始的（`hello` 對不上、宿主起不來、宿主設定壞了），第一輪外部訊號只在 stderr 記一行、照拆除梯度的順序走，第二輪才殺。被殺的對話行程與組合行程也算停機收的（還沒有死因的記 `shutdown`，在 ① 還沒等完時也一樣）；前台照樣先收到它們的 `down`（排著的框寫完才關它的 stdin），① 等完之後再走拆除梯度。
 //!
-//! 一對（`--composition`，[#2583](https://github.com/DemianLi/nexus-agent/issues/2583)；沒給就是上面的一條對話一個行程）：每條對話是組合行程
+//! 一對（`--composition`；沒給就是上面的一條對話一個行程）：每條對話是組合行程
 //! （[`Composition`]）加葉子（[`Conversation`]，就是 `--conversation`），佔一個名額。先起組合行程，收到它不宣告 loop 的 `hello` 才起葉子；
 //! `ready`、`bound` 看組合行程的，`bind` 也送給它，`up` 給的是它的 socket；`turn`、閒置、`drain` 走葉子。
 //! 從起組合行程（補葉子時從補的那一刻）到讀到 `ready` 超過 `--start-timeout-ms` 就殺組合行程、整對收（[`Supervisor::check_starts`]）；
@@ -101,6 +100,7 @@ use crate::supervisor_protocol::{
     ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand, HostReport, OpenMode,
     Role, TurnPhase, DEATH_CAUSES, HOST_EXIT_CONFIG, PROTOCOL_VERSION,
 };
+use crate::sys::pollfd;
 use audit::{Audit, Exit, Record};
 use composition::Composition;
 #[cfg(test)]
@@ -201,7 +201,7 @@ struct Conversation {
     proc: Proc,
     /// 預熱池裡還沒指派的是 `None`。
     thread: Option<Vec<u8>>,
-    /// 只讀開啟（設計 §7-3）：閒置時間用 `--read-only-idle-ms`，名額滿時先逐出。收到 `turn(begin)` 或 `ensure(run)` 就轉成一般的。
+    /// 只讀開啟：閒置時間用 `--read-only-idle-ms`，名額滿時先逐出。收到 `turn(begin)` 或 `ensure(run)` 就轉成一般的。
     read_only: bool,
     /// 它回報閒置起算的時間點；不閒置（還沒回報過、回了 `busy`、`drain` 逾時）是 `None`。
     idle_since: Option<Instant>,
@@ -403,7 +403,7 @@ struct Supervisor {
     admission_until: Option<Instant>,
     /// 停機完成時回的碼。
     exit_code: i32,
-    /// 收過幾輪外部停止訊號（一輪讀到的幾個只算一次）。`shutting_down` 不能拿來數：內部觸發的停機也會把它設成 true（#2864）。
+    /// 收過幾輪外部停止訊號（一輪讀到的幾個只算一次）。`shutting_down` 不能拿來數：內部觸發的停機也會把它設成 true。
     stop_rounds: u32,
 }
 
@@ -432,13 +432,7 @@ pub fn run(argv: Vec<OsString>) -> i32 {
 
 fn start(args: args::Args) -> Result<Supervisor, String> {
     let sigfd = signal_fd()?;
-    // SAFETY：只設這個行程的屬性。
-    if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) } != 0 {
-        return Err(format!(
-            "PR_SET_CHILD_SUBREAPER：{}",
-            std::io::Error::last_os_error()
-        ));
-    }
+    become_subreaper()?;
     prepare_run_dir(&args.run_dir, args.composition.is_some())?;
     let audit = Audit::open(&args.audit)
         .map_err(|err| format!("稽核紀錄 {}：{err}", args.audit.display()))?;
@@ -509,7 +503,30 @@ impl Supervisor {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn become_subreaper() -> Result<(), String> {
+    // SAFETY：只設這個行程的屬性。
+    if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) } != 0 {
+        return Err(format!(
+            "PR_SET_CHILD_SUBREAPER：{}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn become_subreaper() -> Result<(), String> {
+    Err("監督行程只在 Linux 上跑（PR_SET_CHILD_SUBREAPER）".to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn signal_fd() -> Result<libc::c_int, String> {
+    Err("監督行程只在 Linux 上跑（signalfd）".to_string())
+}
+
 /// 擋下要改由 signalfd 收的訊號，回 signalfd。SIGPIPE 忽略：對方不收了由寫的那一側處理。
+#[cfg(target_os = "linux")]
 fn signal_fd() -> Result<libc::c_int, String> {
     // SAFETY：只動這個行程的訊號遮罩與處置。
     unsafe {
@@ -568,14 +585,28 @@ fn prepare_run_dir(dir: &Path, paired: bool) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn fill_random(buf: &mut [u8]) -> isize {
+    // SAFETY：寫進 buf。
+    unsafe { libc::getrandom(buf.as_mut_ptr().cast(), buf.len(), 0) }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn fill_random(buf: &mut [u8]) -> isize {
+    // SAFETY：寫進 buf；getentropy 一次最多 256 byte，這裡只要 16。
+    if unsafe { libc::getentropy(buf.as_mut_ptr().cast(), buf.len()) } == 0 {
+        buf.len() as isize
+    } else {
+        -1
+    }
+}
+
 /// 連宿主用的身分 token：16 個隨機 byte 的十六進位（32 個 ASCII 字元）。
 fn new_token() -> std::io::Result<Vec<u8>> {
     let mut raw = [0u8; 16];
     let mut filled = 0;
     while filled < raw.len() {
-        // SAFETY：寫進 raw 還沒填的那一段。
-        let n =
-            unsafe { libc::getrandom(raw[filled..].as_mut_ptr().cast(), raw.len() - filled, 0) };
+        let n = fill_random(&mut raw[filled..]);
         if n < 0 {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::EINTR) {
@@ -664,28 +695,16 @@ impl Supervisor {
                 }
             }
 
-            let mut fds = vec![libc::pollfd {
-                fd: self.sigfd,
-                events: libc::POLLIN,
-                revents: 0,
-            }];
+            let mut fds = vec![pollfd(self.sigfd, libc::POLLIN)];
             let mut slots = vec![Slot::Signal];
             let mut watch = |chan: &Chan, read_slot: Slot, write_slot: Slot| {
                 let (read, write) = chan.poll_fds();
                 if let Some(fd) = read {
-                    fds.push(libc::pollfd {
-                        fd,
-                        events: libc::POLLIN,
-                        revents: 0,
-                    });
+                    fds.push(pollfd(fd, libc::POLLIN));
                     slots.push(read_slot);
                 }
                 if let Some(fd) = write {
-                    fds.push(libc::pollfd {
-                        fd,
-                        events: libc::POLLOUT,
-                        revents: 0,
-                    });
+                    fds.push(pollfd(fd, libc::POLLOUT));
                     slots.push(write_slot);
                 }
             };
@@ -731,11 +750,7 @@ impl Supervisor {
             }
             for conversation in &self.conversations {
                 if let Some(fd) = conversation.stderr.as_ref().and_then(StderrTap::poll_fd) {
-                    fds.push(libc::pollfd {
-                        fd,
-                        events: libc::POLLIN,
-                        revents: 0,
-                    });
+                    fds.push(pollfd(fd, libc::POLLIN));
                     slots.push(Slot::ConversationStderr {
                         pid: conversation.proc.pid,
                     });
@@ -1224,6 +1239,11 @@ impl Supervisor {
             match request {
                 Ok(FrontRequest::Ensure { thread_id, open }) => self.ensure(thread_id, open),
                 Ok(FrontRequest::Release { thread_id }) => self.release(&thread_id),
+                Ok(FrontRequest::Approve {
+                    request,
+                    thread_id,
+                    interrupt_id,
+                }) => self.approve(request, &thread_id, interrupt_id),
                 Ok(FrontRequest::AdmissionStopped) => self.admission_until = None,
                 Ok(FrontRequest::Hello { .. }) => {}
                 Err(err) => {
@@ -1558,7 +1578,7 @@ impl Supervisor {
     }
 
     /// 一條 thread 失敗了一次。距這條上一次失敗不到忘記時間才算連續，不然從第一次數；忘記時間是 [`args::THREAD_BACKOFF_FORGET`]
-    /// 與實際上限兩倍的較大者。第一次不等（加窗會把 #2905 修掉的那次延遲加回來）；第二次起等 [`args::backoff_start`]，每次加倍到
+    /// 與實際上限兩倍的較大者。第一次不等：前台收到 `down` 會重送一次 `ensure`，那一次要照常起；第二次起等 [`args::backoff_start`]，每次加倍到
     /// [`args::THREAD_BACKOFF_MAX`]（實際上限是兩者較大者）。不放棄。
     /// 順手清掉過期的；表滿了丟最舊的。
     fn note_thread_failure(&mut self, thread: Vec<u8>, cause: DeathCause, now: Instant) {
@@ -2091,24 +2111,31 @@ impl Supervisor {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn next_signal(&self) -> Option<bool> {
+        // SAFETY：讀進一個 signalfd_siginfo 大小的緩衝。
+        let mut info: libc::signalfd_siginfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::signalfd_siginfo>();
+        let n = unsafe {
+            libc::read(
+                self.sigfd,
+                (&mut info as *mut libc::signalfd_siginfo).cast(),
+                size,
+            )
+        };
+        (n == size as isize).then_some(info.ssi_signo == libc::SIGCHLD as u32)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn next_signal(&self) -> Option<bool> {
+        None
+    }
+
     fn on_signals(&mut self) {
         let mut stop = false;
         let mut child = false;
-        loop {
-            // SAFETY：讀進一個 signalfd_siginfo 大小的緩衝。
-            let mut info: libc::signalfd_siginfo = unsafe { std::mem::zeroed() };
-            let size = std::mem::size_of::<libc::signalfd_siginfo>();
-            let n = unsafe {
-                libc::read(
-                    self.sigfd,
-                    (&mut info as *mut libc::signalfd_siginfo).cast(),
-                    size,
-                )
-            };
-            if n != size as isize {
-                break;
-            }
-            if info.ssi_signo == libc::SIGCHLD as u32 {
+        while let Some(is_child) = self.next_signal() {
+            if is_child {
                 child = true;
             } else {
                 stop = true;
@@ -2241,6 +2268,9 @@ impl Supervisor {
             return;
         };
         let mut args = config.args.clone();
+        if self.args.composition.is_some() {
+            args.push("--mcp-composition-only".into());
+        }
         args.push("--socket".into());
         args.push(socket.into_os_string());
         match process::spawn_in_session(&config.program, &args) {
@@ -2366,6 +2396,12 @@ impl Supervisor {
                 HostReport::Unregistered { pid, conn, reason } => {
                     self.on_unregistered(pid, conn, &reason)
                 }
+                HostReport::Denied {
+                    pid,
+                    generation,
+                    service,
+                    method,
+                } => self.on_denied(pid, generation, &service, &method),
                 HostReport::ConfigBroken { reason } if !host.ready => {
                     host.config_broken = Some(String::from_utf8_lossy(&reason).into_owned());
                 }
@@ -2374,15 +2410,16 @@ impl Supervisor {
         }
     }
 
-    /// 前台與每個對話行程的 pid。
+    /// 前台、每個對話行程與每個組合行程的 pid。
     fn identities(&self) -> impl Iterator<Item = libc::pid_t> + '_ {
         self.front
             .iter()
             .map(|front| front.pid)
             .chain(self.conversations.iter().map(|c| c.proc.pid))
+            .chain(self.compositions.iter().map(|p| p.proc.pid))
     }
 
-    /// 這個 pid 在身分表上的那一筆：沒被隔離的前台或對話行程才有。spawn 當下就有，`hello` 對不上的會被殺掉、收屍前撤掉。
+    /// 這個 pid 在身分表上的那一筆：沒被隔離的前台、對話行程或組合行程才有。spawn 當下就有，`hello` 對不上的會被殺掉、收屍前撤掉。
     fn grant_of(&self, pid: libc::pid_t) -> Option<HostCommand> {
         let (generation, token, role, thread) =
             if self.front.as_ref().is_some_and(|front| front.pid == pid) {
@@ -2394,6 +2431,17 @@ impl Supervisor {
                     self.front_token.clone(),
                     Role::Front,
                     Vec::new(),
+                )
+            } else if let Some(composition) = self
+                .compositions
+                .iter()
+                .find(|p| p.proc.pid == pid && !p.quarantined)
+            {
+                (
+                    composition.generation,
+                    composition.token.clone(),
+                    Role::Composition,
+                    composition.thread.clone().unwrap_or_default(),
                 )
             } else {
                 let conversation = self
@@ -2430,7 +2478,7 @@ impl Supervisor {
         }
     }
 
-    /// 宿主拒了一條 pid 不在它表上的連線，或一條撤過的連線。那個 pid 是活著、沒被隔離的前台或對話行程時，它那一筆 spawn 當下就登記了，
+    /// 宿主拒了一條 pid 不在它表上的連線，或一條撤過的連線。那個 pid 是活著、沒被隔離的前台、對話行程或組合行程時，它那一筆 spawn 當下就登記了，
     /// 宿主沒有只會是還沒寫進宿主的 pipe：排在這邊、還沒寫出去（宿主在收到整張表與 `synced` 之前不讀連線，所以不會回這種報告）；撤過的連線是撤銷之前
     /// 就連上的：同一個號碼上一個行程留下的，或 pid 重用得比宿主讀 pipe 快、新行程先連上的。兩種都不是它的錯：不隔離、不寫稽核，只在運作 log 記一行警告，帶 pid 與宿主的連線編號（`conn`，
     /// 宿主自己的 log 也寫這個號）。其餘的（不是我們的 pid、已經隔離的）照違規記，稽核的理由是宿主回給那條連線的。
@@ -2446,7 +2494,7 @@ impl Supervisor {
         self.on_violation(pid, None, reason);
     }
 
-    /// 宿主斷了一條違反協定的連線（或 `on_unregistered` 判成違規的）：寫稽核。那個 pid 是前台或對話行程的，隔離到它結束：
+    /// 宿主斷了一條違反協定的連線（或 `on_unregistered` 判成違規的）：寫稽核。那個 pid 是前台、對話行程或組合行程的，隔離到它結束：
     /// 之後重送身分表時不再放進去；宿主 `ready` 而且沒在停的，也再送一次 `revoke`：它那一筆 `grant` 可能還排在這邊沒寫出去，
     /// 撤銷排在它後面才蓋得掉。還沒 `ready` 的不必送：`ready` 時整張送的表本來就沒有它。只在剛隔離時送一次：隔離之後不會再送它的
     /// `grant`，第一次那筆 `revoke` 就蓋得掉；每筆 `revoke` 都讓宿主把 backlog 收乾淨，重送只會讓違規的行程反覆觸發這件事。
@@ -2454,7 +2502,7 @@ impl Supervisor {
     /// 只寫稽核，`role` 記 `unknown`。序號 0 是宿主表上沒有那個 pid 時、還沒送 `hello` 的連線報的，只有已經隔離的照它的身分記：
     /// 它那一筆撤掉了，之後報的就是 0；而宿主在上一個行程收屍之前回報的 0，排在能讓重用同一個 pid 的新行程被隔離的任何回報前面
     /// （新行程的回報帶它自己的序號，宿主讀到它那一筆才有，那一筆在收屍之後才寫），讀到時新行程還沒隔離，記 `unknown`。
-    /// 「已經隔離」是那一筆 [`Conversation`]（前台是 `front_quarantined`，起新的前台時清掉）自己的狀態，收屍時跟著它收掉，新行程不繼承。
+    /// 「已經隔離」是那一筆 [`Conversation`] 或 [`Composition`]（前台是 `front_quarantined`，起新的前台時清掉）自己的狀態，收屍時跟著它收掉，新行程不繼承。
     /// 代價是活著、那一筆還沒寫進宿主 pipe 的行程在 `hello` 之前送壞框，只記 `unknown`、不隔離：
     /// 那條連線已經斷了，沒通過 `hello` 拿不到任何東西，那一筆到了之後再犯，帶的就是它自己的序號。`None` 只比 pid：它是
     /// `on_unregistered` 轉來的，那時 pid 已經不在身分表上。
@@ -2471,6 +2519,16 @@ impl Supervisor {
                 "front",
                 Vec::new(),
                 !std::mem::replace(&mut self.front_quarantined, true),
+            )
+        } else if let Some(composition) = self
+            .compositions
+            .iter_mut()
+            .find(|p| p.proc.pid == pid && current(p.generation, p.quarantined))
+        {
+            (
+                "composition",
+                composition.thread.clone().unwrap_or_default(),
+                !std::mem::replace(&mut composition.quarantined, true),
             )
         } else if let Some(conversation) = self
             .conversations
@@ -2508,6 +2566,41 @@ impl Supervisor {
                 .chan
                 .send(&encode_host_command(&HostCommand::Revoke { pid }));
         }
+    }
+
+    /// 宿主拒了一次 `call`（角色不對）：寫一行稽核，不隔離、不撤身分。pid 與序號都對上現在的前台、對話行程或組合行程才記它的角色與 thread，
+    /// 否則（上一個同號行程的回報）`role` 記 `unknown`。
+    fn on_denied(&mut self, pid: u32, generation: u32, service: &[u8], method: &[u8]) {
+        let raw = libc::pid_t::try_from(pid).unwrap_or(-1);
+        let (role, thread) = if self.front.as_ref().is_some_and(|f| f.pid == raw)
+            && self.front_generation == generation
+        {
+            ("front", Vec::new())
+        } else if let Some(p) = self
+            .compositions
+            .iter()
+            .find(|p| p.proc.pid == raw && p.generation == generation)
+        {
+            ("composition", p.thread.clone().unwrap_or_default())
+        } else if let Some(c) = self
+            .conversations
+            .iter()
+            .find(|c| c.proc.pid == raw && c.generation == generation)
+        {
+            ("conversation", c.thread.clone().unwrap_or_default())
+        } else {
+            ("unknown", Vec::new())
+        };
+        let service = String::from_utf8_lossy(service);
+        let method = String::from_utf8_lossy(method);
+        say!("宿主拒了 pid {pid}（{role}）的 {service}/{method}：角色不對；連線與身分不動");
+        self.audit.record(&Record::Denied {
+            pid: i32::try_from(pid).unwrap_or(-1),
+            role,
+            thread: &thread,
+            service: &service,
+            method: &method,
+        });
     }
 
     fn reap(&mut self) {
@@ -2565,10 +2658,7 @@ impl Supervisor {
                         .chan
                         .flush_until(Instant::now() + REVOKE_WRITE_LIMIT)
                     {
-                        eprintln!(
-                            "nexus-supervisor: 宿主 {} 收不下撤銷，殺掉它",
-                            host.proc.pid
-                        );
+                        say!("宿主 {} 收不下撤銷，殺掉它", host.proc.pid);
                         host.proc.kill_now();
                     }
                 }
@@ -2715,6 +2805,7 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use std::os::unix::fs::PermissionsExt;
 
     fn temp(tag: &str) -> PathBuf {
@@ -2820,31 +2911,36 @@ mod tests {
         );
     }
 
+    fn assembled(run_dir: &str, conversation: &str, flags: &[&str], audit: &Path) -> Supervisor {
+        let argv: Vec<OsString> = [
+            "--run-dir",
+            run_dir,
+            "--audit",
+            "a",
+            "--front",
+            "/bin/true",
+            "--conversation",
+            conversation,
+        ]
+        .iter()
+        .chain(flags)
+        .map(OsString::from)
+        .collect();
+        Supervisor::assemble(
+            args::parse(&argv).unwrap(),
+            Audit::open(audit).unwrap(),
+            -1,
+            4,
+        )
+    }
+
     /// 已隔離的 P1 收屍之後，P2 重用同一個 pid；這時才讀到的序號 0（宿主在 P1 收屍之前回報的）記 `unknown`，P2 不隔離：
     /// 「已隔離」是 P1 那一筆自己的狀態，跟著它收掉，P2 不繼承。
     #[test]
     fn a_zero_generation_read_after_the_pid_is_reused_does_not_inherit_the_quarantine() {
         let dir = temp("reuse");
         let audit = dir.join("audit.jsonl");
-        let argv: Vec<OsString> = [
-            "--run-dir",
-            "r",
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/bin/true",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
-        let mut supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
-        );
+        let mut supervisor = assembled("r", "/bin/true", &[], &audit);
         supervisor.conversations.push(conversation(4242, 1, false));
         supervisor.on_violation(4242, Some(1), "測試違規".as_bytes());
         assert!(supervisor.conversations[0].quarantined);
@@ -2862,6 +2958,76 @@ mod tests {
             .contains("\"role\":\"conversation\""));
     }
 
+    /// 組合行程跟葉子一樣在身分表上：`Role::Composition`、自己的 token 與序號、綁的那條 thread；隔離之後不再發。宿主重起後整張表重送靠 `identities`。
+    #[test]
+    fn a_composition_has_its_own_entry_on_the_identity_table() {
+        let (mut supervisor, ..) = with_a_pair("grant", PairState::Bound);
+        supervisor.compositions[0].token = b"tok".to_vec();
+        supervisor.compositions[0].generation = 7;
+        assert!(supervisor.identities().any(|pid| pid == COMPOSITION));
+        assert_eq!(
+            supervisor.grant_of(COMPOSITION),
+            Some(HostCommand::Grant {
+                pid: u32::try_from(COMPOSITION).unwrap(),
+                generation: 7,
+                token: b"tok".to_vec(),
+                role: Role::Composition,
+                thread: b"t".to_vec(),
+            })
+        );
+        supervisor.compositions[0].quarantined = true;
+        assert_eq!(supervisor.grant_of(COMPOSITION), None);
+    }
+
+    /// 宿主斷了組合行程的連線：隔離它到結束，稽核記 `composition`；序號對不上的（上一個行程的）不隔離。
+    #[test]
+    fn a_composition_the_host_cut_off_is_quarantined_and_audited_as_composition() {
+        let (mut supervisor, audit, _) = with_a_pair("violate", PairState::Bound);
+        supervisor.compositions[0].generation = 7;
+        supervisor.on_violation(
+            u32::try_from(COMPOSITION).unwrap(),
+            Some(6),
+            "舊的".as_bytes(),
+        );
+        assert!(!supervisor.compositions[0].quarantined);
+        supervisor.on_violation(
+            u32::try_from(COMPOSITION).unwrap(),
+            Some(7),
+            "框太大".as_bytes(),
+        );
+        assert!(supervisor.compositions[0].quarantined);
+        let lines = std::fs::read_to_string(&audit).unwrap();
+        let line = lines.lines().find(|l| l.contains("框太大")).unwrap();
+        assert!(line.contains("\"role\":\"composition\""), "{lines}");
+    }
+
+    /// 宿主拒了一次 `call`：稽核一行 `denied`，帶角色、thread、被叫的服務與方法；不隔離、不撤身分；序號對不上現在行程的記 `unknown`。
+    #[test]
+    fn a_denied_call_is_audited_without_quarantining() {
+        let (mut supervisor, audit, _) = with_a_pair("denied", PairState::Bound);
+        supervisor.conversations[0].generation = 5;
+        supervisor.on_denied(u32::try_from(LEAF).unwrap(), 5, b"mcp/client", b"open");
+        supervisor.on_denied(u32::try_from(LEAF).unwrap(), 4, b"mcp/client", b"call");
+        assert!(!supervisor.conversations[0].quarantined);
+        let lines = std::fs::read_to_string(&audit).unwrap();
+        let denied: Vec<&str> = lines
+            .lines()
+            .filter(|l| l.contains("\"event\":\"denied\""))
+            .collect();
+        assert_eq!(denied.len(), 2, "{lines}");
+        assert!(
+            denied[0].contains("\"role\":\"conversation\"")
+                && denied[0].contains("\"thread\":\"t\""),
+            "{lines}"
+        );
+        assert!(
+            denied[0].contains("\"service\":\"mcp/client\"")
+                && denied[0].contains("\"method\":\"open\""),
+            "{lines}"
+        );
+        assert!(denied[1].contains("\"role\":\"unknown\""), "{lines}");
+    }
+
     /// 不存在的 pid：`kill_now` 對它的群組送訊號只會拿到 ESRCH。
     const LEAF: libc::pid_t = libc::pid_t::MAX - 1;
     const COMPOSITION: libc::pid_t = libc::pid_t::MAX - 2;
@@ -2877,29 +3043,9 @@ mod tests {
         let audit = dir.join("audit.jsonl");
         let events = dir.join("memory.events");
         std::fs::write(&events, "oom_kill 0\n").unwrap();
-        let argv: Vec<OsString> = [
-            "--run-dir",
-            dir.join("run").to_str().unwrap(),
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/bin/true",
-            "--composition",
-            "/bin/true",
-            "--warm",
-            "0",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
-        let mut supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
-        );
+        let flags = ["--composition", "/bin/true", "--warm", "0"];
+        let run = dir.join("run");
+        let mut supervisor = assembled(run.to_str().unwrap(), "/bin/true", &flags, &audit);
         supervisor.oom = OomCounter::at(Some(events.clone()));
         let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
         let thread = (state != PairState::Ready).then(|| b"t".to_vec());
@@ -3309,7 +3455,7 @@ mod tests {
             .collect()
     }
 
-    /// 被當場殺（不是逐出）、還沒收屍的對話行程或組合行程，這時來的 `ensure` 什麼都不回：收完回的 `down` 就是回答。前台重送 `ensure`（#2905）
+    /// 被當場殺（不是逐出）、還沒收屍的對話行程或組合行程，這時來的 `ensure` 什麼都不回：收完回的 `down` 就是回答。前台重送 `ensure`
     /// 靠這件事得到回答，所以釘在這裡：不成對、成對的葉子、成對的組合行程三種。
     #[test]
     fn an_ensure_for_a_thread_being_collected_after_a_kill_is_not_answered() {
@@ -3346,7 +3492,8 @@ mod tests {
         assert_eq!(supervisor.compositions.len(), 1, "當場起了新的一對");
     }
 
-    /// 收屍送出 `down` 之後才來的 `ensure` 是新的請求：起新的對話行程（這裡名額夠）。前台重送 `ensure`（#2905）靠這件事得到回答。
+    /// 收屍送出 `down` 之後才來的 `ensure` 是新的請求：起新的對話行程（這裡名額夠）。前台重送 `ensure` 靠這件事得到回答。
+    #[cfg(target_os = "linux")]
     #[test]
     fn an_ensure_after_the_down_starts_a_new_conversation_for_the_thread() {
         let (mut supervisor, _) =
@@ -3356,13 +3503,7 @@ mod tests {
         supervisor.conversations[0].proc.kill_now();
         front_events(&mut supervisor);
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [FrontEvent::Down {
-                thread_id: b"t".to_vec(),
-                cause: DeathCause::Memory,
-            }]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Memory);
         assert!(supervisor.conversations.is_empty());
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
         assert_eq!(
@@ -3392,13 +3533,7 @@ mod tests {
         assert_eq!(front_events(&mut supervisor), []);
         assert!(supervisor.pending.is_empty());
         supervisor.on_exit(COMPOSITION, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [FrontEvent::Down {
-                thread_id: b"t".to_vec(),
-                cause: DeathCause::Stalled,
-            }]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Stalled);
     }
 
     /// 組合行程沒在收時照舊：葉子回 `busy`，排著的那條 thread 回 `up`。
@@ -3451,6 +3586,7 @@ mod tests {
 
     /// 葉子已經被送了 `drain`、之後組合行程才被殺，這時葉子回 `drained`：不記 `evicted`、不收葉子；
     /// 組合行程收屍後前台只收到一則 `down`，死因是組合行程的。
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_drained_from_a_leaf_whose_composition_is_being_collected_is_not_an_eviction() {
         let mut supervisor = an_idle_pair("evict-drained", false);
@@ -3462,13 +3598,7 @@ mod tests {
         assert!(supervisor.conversations[0].cause.is_none());
         assert!(supervisor.conversations[0].proc.stop.is_none());
         supervisor.on_exit(COMPOSITION, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [FrontEvent::Down {
-                thread_id: b"t".to_vec(),
-                cause: DeathCause::Stalled,
-            }]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Stalled);
         supervisor.on_exit(LEAF, KILLED);
         assert_eq!(front_events(&mut supervisor), []);
     }
@@ -3819,27 +3949,9 @@ mod tests {
         let audit = dir.join("audit.jsonl");
         let events = dir.join("memory.events");
         std::fs::write(&events, "oom_kill 0\n").unwrap();
-        let argv: Vec<OsString> = [
-            "--run-dir",
-            dir.join("run").to_str().unwrap(),
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/bin/true",
-            "--warm",
-            "0",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
-        let mut supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
-        );
+        let run = dir.join("run");
+        let mut supervisor =
+            assembled(run.to_str().unwrap(), "/bin/true", &["--warm", "0"], &audit);
         supervisor.oom = OomCounter::at(Some(events));
         let mut starter = conversation(LEAF, 1, false);
         starter.phase = Phase::Starting;
@@ -3989,31 +4101,18 @@ mod tests {
         extra: &[&str],
     ) -> (Supervisor, PathBuf) {
         let dir = temp(tag);
-        let mut argv: Vec<OsString> = [
-            "--run-dir",
-            dir.join("run").to_str().unwrap(),
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/nonexistent/conversation",
-            "--warm",
-            "0",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
+        let mut flags = vec!["--warm", "0"];
         if paired {
-            argv.extend(["--composition", "/nonexistent/composition"].map(OsString::from));
+            flags.extend(["--composition", "/nonexistent/composition"]);
         }
-        argv.extend(extra.iter().map(OsString::from));
+        flags.extend(extra);
         let audit = dir.join("audit.jsonl");
-        let supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
+        let run = dir.join("run");
+        let supervisor = assembled(
+            run.to_str().unwrap(),
+            "/nonexistent/conversation",
+            &flags,
+            &audit,
         );
         (supervisor, audit)
     }
@@ -4394,10 +4493,7 @@ mod tests {
         front_events(&mut supervisor);
         supervisor.on_exit(COMPOSITION, KILLED);
         assert_eq!(entry(&supervisor, b"t").failures, 1);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Stalled)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Stalled);
         assert!(supervisor.conversations[0].peer, "葉子是被連帶收的");
         supervisor.on_exit(LEAF, KILLED);
         assert_eq!(entry(&supervisor, b"t").failures, 1, "葉子收屍不再記");
@@ -4431,6 +4527,7 @@ mod tests {
         prepare_run_dir(&dir, false).unwrap();
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn run_dir_must_be_0700_dir_not_link() {
         let base = temp("reject");
@@ -4485,6 +4582,11 @@ mod tests {
         }
     }
 
+    #[track_caller]
+    fn only_down(supervisor: &mut Supervisor, thread: &[u8], cause: DeathCause) {
+        assert_eq!(front_events(supervisor), [down(thread, cause)]);
+    }
+
     /// 起不來的監督行程接好假前台、清掉接前台那次的空回應。
     fn unspawnable_with_front(tag: &str, paired: bool) -> Supervisor {
         let mut supervisor = with_an_unspawnable(tag, paired);
@@ -4492,15 +4594,11 @@ mod tests {
         supervisor
     }
 
-    /// 第一次失敗沒有窗：`ensure` 照樣去起（這裡起不來，再記一次），不把 #2905 修掉的那一次失敗長回來。
     #[test]
     fn the_first_failure_of_a_thread_opens_no_window() {
         let mut supervisor = unspawnable_with_front("tb-first", false);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert_eq!(entry(&supervisor, b"t").failures, 1);
         assert_eq!(window(&supervisor, b"t"), Duration::ZERO);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
@@ -4519,10 +4617,7 @@ mod tests {
 
         for _ in 0..3 {
             supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-            assert_eq!(
-                front_events(&mut supervisor),
-                [down(b"t", DeathCause::Crash)]
-            );
+            only_down(&mut supervisor, b"t", DeathCause::Crash);
         }
         assert_eq!(entry(&supervisor, b"t").failures, 2, "窗內沒有再去起");
         assert!(supervisor.pending.is_empty() && supervisor.conversations.is_empty());
@@ -4694,10 +4789,7 @@ mod tests {
         assert_eq!(entry(&supervisor, b"t").failures, 2);
 
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(matches!(
             supervisor.compositions[0].state(),
             PairState::Leafless { .. }
@@ -4757,10 +4849,7 @@ mod tests {
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Memory, now);
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Memory, now);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Memory)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Memory);
     }
 
     /// 事件順序：當場殺、收屍前的 `ensure` 不回；收屍送一則 `down`；窗裡再來的 `ensure` 被閘回一則 `down`，排在收屍的那則後面。
@@ -4800,10 +4889,7 @@ mod tests {
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Crash, now);
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Crash, now);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(supervisor.pending.is_empty());
         assert!(supervisor
             .conversations
@@ -4900,10 +4986,7 @@ mod tests {
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Memory, now);
         supervisor.shutting_down = true;
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Shutdown)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Shutdown);
         assert!(!entry(&supervisor, b"t").noted, "閘沒有跑");
     }
 
@@ -4924,6 +5007,7 @@ mod tests {
     }
 
     /// 已經排在隊伍裡、表上沒有窗的 thread，名額出來就起（閘只在 `ensure`），成功起來也不多記一筆。
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_queued_thread_without_a_window_is_started_by_serve_pending() {
         let (mut supervisor, _) = with_an_unpaired_starter("tb-queued", Some(b"x"), Instant::now());
@@ -4952,18 +5036,12 @@ mod tests {
         supervisor.conversations[0].cause = Some(DeathCause::Crash);
         supervisor.conversations[0].proc.kill_now();
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(supervisor.pending.is_empty());
         assert!(supervisor.conversations.is_empty(), "沒有替它起新的");
         assert_eq!(entry(&supervisor, b"t").failures, 2);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
     }
 
     /// 成對同一件：組合行程留在 `Leafless`，`serve_pending` 不替排著的補葉子。
@@ -4978,10 +5056,7 @@ mod tests {
         supervisor.conversations[0].cause = Some(DeathCause::Crash);
         supervisor.conversations[0].proc.kill_now();
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(supervisor.pending.is_empty());
         assert!(matches!(
             supervisor.compositions[0].state(),
@@ -4991,6 +5066,7 @@ mod tests {
     }
 
     /// 等 `drain` 回答時被排進隊伍的 thread，行程自己死了、這是第一次失敗（沒有窗）：隊伍裡的留著，`serve_pending` 照起。
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_thread_queued_during_a_drain_is_restarted_when_its_first_failure_opens_no_window() {
         let (mut supervisor, _) = with_an_unpaired_starter("tb-19", Some(b"t"), Instant::now());
@@ -5001,10 +5077,7 @@ mod tests {
         supervisor.conversations[0].cause = Some(DeathCause::Crash);
         supervisor.conversations[0].proc.kill_now();
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert_eq!(supervisor.conversations.len(), 1, "照起");
         assert_eq!(
             supervisor.conversations[0].thread.as_deref(),

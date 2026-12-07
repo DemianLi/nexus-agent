@@ -1,5 +1,5 @@
 /**
- * per-thread 的回合失敗計數（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，`/metrics` 的 `nexus_turn_failures_total`）：
+ * per-thread 的回合失敗計數（`/metrics` 的 `nexus_turn_failures_total`）：
  * 一輪在對話行程裡失敗，計數在前台。
  *
  * - **推，不拉**：對話行程失敗的當下推給前台（`internalThreadPath(id, 'turn-failures')`，一條 SSE），前台照收到的累加。抓取時才去各行程
@@ -12,11 +12,9 @@
 
 import { decodeSseData } from '@nexus/wire';
 
+import { RECONNECT_MS, refusedResponse } from './front-forward.js';
 import type { FrontForwarder } from './front-forward.js';
 import { internalThreadPath } from './wire-handler.js';
-
-/** 線斷了之後，隔多久重連。 */
-const RECONNECT_MS = 1_000;
 
 /** 線上的一框：這個失敗碼又失敗了幾次。 */
 interface FailureFrame {
@@ -45,7 +43,6 @@ export class TurnFailureOutbox {
   readonly #pending = new Map<string, number>();
   #subscriber: ReadableStreamDefaultController<Uint8Array> | undefined;
 
-  /** 一輪失敗了。 */
   record(code: string): void {
     if (this.#subscriber !== undefined) {
       try {
@@ -148,8 +145,7 @@ export class FrontTurnFailures {
           socket,
         );
         if (!response.ok || response.body === null) {
-          await response.body?.cancel();
-          throw new Error(`對話行程回 ${String(response.status)}`);
+          throw await refusedResponse(response);
         }
         for await (const frame of decodeSseData(response.body)) {
           if (isFailureFrame(frame)) this.#count?.(frame.code, frame.count);

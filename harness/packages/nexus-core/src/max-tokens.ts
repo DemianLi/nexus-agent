@@ -2,9 +2,9 @@
  * 模型回覆撞到輸出上限（`finish_reason` 是 `length`）時，照 dsh 收掉這一步、記成截斷
  * （[#433](https://github.com/DemianLi/nexus-agent/issues/433)）。
  *
- * ## 修之前發生什麼
+ * ## 不攔的話會怎樣
  *
- * 沒有人讀 `finish_reason`。被切斷的那一顆工具呼叫參數不完整，轉接器解不開、放進
+ * 不讀 `finish_reason` 的話，被切斷的那一顆工具呼叫參數不完整，轉接器解不開、放進
  * `invalid_tool_calls`，{@link ./invalid-tool-args.ts} 把它當成「參數不合格」回一則 `INVALID_ARGS`：
  * 模型被告知格式錯了（其實是被切掉），這一輪不停，下一次呼叫可能再燒一次到上限。一輪收尾的
  * `turn/end` 不帶原因，日誌與畫面都當它正常結束，goal 續行照樣排下一輪。子代理被截斷時，基座的
@@ -40,7 +40,7 @@
  * 2. **子代理那一側退到一份載體**：dsh 的子代理有自己的 `turn/end`，`task` 讀它的原因；我們子代理的
  *    日誌沒有 `turn/end`，基座的 `task` 只交回文字。所以由子代理的模型呼叫記、父圖的 `task` 取，
  *    鍵是兩邊各自算得出來的同一個 `runId`（`session-address.ts` 的 {@link spawnedSubagentRunId}）。
- *    **背景子代理不記**（[#858](https://github.com/DemianLi/nexus-agent/issues/858)）：它是最上層的圖，沒有父圖的 `task` 來取，記了只是漏；
+ *    **背景子代理不記**：它是最上層的圖，沒有父圖的 `task` 來取，記了只是漏；
  *    它的撞限由日誌上回覆的 `finish_reason` 讀。
  *
  * ## 載體只活在這個行程
@@ -123,7 +123,6 @@ function isToolCallBlock(block: unknown): boolean {
  * 這裡，`tool_calls` 空的時候轉換器會拿它回送，見 {@link ./invalid-tool-args.ts}）、content 裡的
  * 工具呼叫區塊。文字、推理、`response_metadata`、用量都留著。
  *
- * @param message - 撞到上限的那一則。
  * @returns 沒有工具呼叫的那一則；本來就沒有的原樣回傳。
  */
 export function dropToolCalls(message: AIMessage): AIMessage {
@@ -194,7 +193,6 @@ export function createMaxTokensCarrier(): MaxTokensCarrier {
  * 整個換成新造的一則。
  *
  * @param result - 基座 `task` 回來的結果（`next()` 的視圖）。
- * @param callId - 這次呼叫的 id。
  * @param partial - 子代理那一則已經寫出的文字。
  * @returns 要交回 `tools/execute` 的結果。
  */
@@ -216,7 +214,6 @@ export function subagentMaxTokensResult(
  * `response_metadata` 原樣留著供應商那一格。範圍同 {@link currentTurnStart}。
  *
  * @param events - root 那一份會話日誌到目前為止的全部事件。
- * @returns 撞過就是真。
  */
 export function turnReachedMaxTokens(events: readonly SessionEvent[]): boolean {
   const start = currentTurnStart(events);
@@ -249,7 +246,7 @@ export function createMaxTokensMiddleware(carrier: MaxTokensCarrier): AgentMiddl
       }
       const where = { configurable: (request as RuntimeRequest).runtime?.configurable };
       const address = toolCallSessionAddress(where);
-      // 背景子代理不記：載體是父圖的 `task` 取走的，背景位址沒有人取（#858）。它的撞限由日誌上回覆的
+      // 背景子代理不記：載體是父圖的 `task` 取走的，背景位址沒有人取。它的撞限由日誌上回覆的
       // `finish_reason` 讀（結算摘要的 `max-tokens`）。
       if (address?.kind === 'subagent' && !isBackgroundCall(where)) {
         carrier.record(address.runId, response.text);

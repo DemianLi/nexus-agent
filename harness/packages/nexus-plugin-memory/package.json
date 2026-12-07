@@ -1,6 +1,6 @@
 {
   "name": "@nexus/plugin-memory",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
@@ -20,13 +20,18 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@nexus/core": "workspace:*",
+    "@nexus/sdk": "workspace:*",
     "@types/node": "^24.10.0",
     "eslint": "^9.39.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.11"
   },
   "dependencies": {
-    "@nexus/core": "workspace:*",
     "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@nexus/core": "workspace:*",
+    "@nexus/sdk": "workspace:*"
   }
 }

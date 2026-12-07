@@ -24,7 +24,6 @@ export const TOOL_NAME_RESTORE_MIDDLEWARE_NAME = 'nexusToolNameRestore';
 /**
  * 補回 `name` 之後的請求：`names` 裡那幾顆工具的結果、沒有 `name` 的，照叫它的那個工具呼叫補上。
  *
- * @param request - 這一次模型呼叫的請求。
  * @param names - 宣告了 `returnDirect` 的工具名。
  * @returns 有補的話是換過 `messages` 的新請求；沒有要補的就是原物。
  */

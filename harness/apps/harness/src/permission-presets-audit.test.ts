@@ -6,15 +6,13 @@
  * 對的錯誤型別；而 serve 記「這一列掉了」只認 `AssemblyDropError`，斷言因此看**錯誤型別與紀錄**，不只比訊息。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runCli } from './cli.js';
-import { foldTurn, serveClient } from './fixtures.js';
+import { foldTurn, serveClient, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin } from './plugin-change.js';
 import { appendRaw, journalPathOf } from './plugin-journal.fixture.js';
@@ -25,21 +23,19 @@ import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { sessionEvents, sessionsUnder } from './session-files.fixture.js';
 import { StartupError } from './startup-audit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { mode: 0o700 });
 }
 
 /** 組合表是空的：`apply` 當場拋（`assertPresetConfig`），不是 schema 驗不過。 */
@@ -94,8 +90,7 @@ describe('apply 拋 → 稽核接住（三處入口）', () => {
         patch,
         '說點什麼',
       ],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: quiet,
       env: { [HARNESS_HOME_ENV]: dir },
     }).then(

@@ -4,7 +4,7 @@
 {"type":"inbox/spliced","seq":2,"time":1793686457533,"data":{"target":"next-turn","start":0,"removedCount":1,"inserted":[]}}
 {"type":"session/title","seq":3,"time":1793686457533,"data":{"title":"看這張","messageSeqs":[1],"source":{"kind":"fallback"}}}
 {"type":"model/start","seq":4,"time":1793686457533,"data":{}}
-{"type":"request/system","seq":5,"time":1793686457533,"data":{"system":"\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。","reason":"initial","modelCall":4}}
+{"type":"request/system","seq":5,"time":1793686457533,"data":{"system":"\n需要核准的操作會經由核准管道問使用者；沒有管道時以拒絕收場。","reason":"initial","modelCall":4}}
 {"type":"request/header","seq":6,"time":1793686457533,"data":{"header":{"config":{}},"reason":"initial","modelCall":4}}
 {"type":"assistant/message","seq":7,"time":1793686457533,"data":{"message":{"type":"ai","data":{"id":"run-01a1a00b-4ca9-7269-a47c-ffefa564bd1f","content":[{"type":"text","text":"看到一張"}],"response_metadata":{"output_version":"v1","finish_reason":"stop"},"tool_calls":[],"invalid_tool_calls":[],"content_blocks":[{"type":"text","text":"看到一張"}],"additional_kwargs":{}}},"modelCall":4}}
 {"type":"model/end","seq":8,"time":1793686457533,"data":{"modelCall":4}}

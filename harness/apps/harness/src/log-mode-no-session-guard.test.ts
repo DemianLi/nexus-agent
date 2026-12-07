@@ -1,6 +1,5 @@
 /**
- * `history-source=log` 時，這次呼叫對不上任何一份日誌：第一個守衛就拋，模型一次都沒被叫
- * （[#2842](https://github.com/DemianLi/nexus-agent/issues/2842)）。
+ * `history-source=log` 時，這次呼叫對不上任何一份日誌：第一個守衛就拋，模型一次都沒被叫。
  *
  * 寫入側在 `kind !== 'ok'` 時靜靜跳過是 `state` 模式的設計；`log` 模式下它們能成立，靠的是模型呼叫那一層的守衛
  * （`@nexus/core` 的 `history-shadow.ts`，`createHistoryFromLogMiddleware`）先拋。這裡把這個順序釘住：真的 `createNexusAgent`＋`ThreadPump`，
@@ -27,7 +26,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -70,7 +68,7 @@ async function runWithoutMatchingLog(
     historySource: 'log',
     agentLoop,
   });
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   const pump = new ThreadPump(agent, 'no-session-guard');
   // 別條 thread 的日誌掛上去、這條的不掛：註冊表裡有幾份，但沒有一份是這次呼叫的。
   // 只掛一份時，註冊表不核對 thread（單條 thread 的相容層），呼叫會寫進那一份，所以這裡至少掛兩份。
@@ -152,7 +150,7 @@ describe.each(['langgraph', 'native'] as const)('log 模式、中途卸載（%s�
       historySource: 'log',
       agentLoop,
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'mid-detach');
+    const pump = new ThreadPump(built.agent, 'mid-detach');
     detached.push(built.attachSession(pump.sessions));
     cleanups.push(async () => {
       pump.close();

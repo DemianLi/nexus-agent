@@ -1,9 +1,8 @@
 /**
- * serve 關機時 thread 的收尾：**每條 thread 都收完、每一步各自接住，最後把錯聚合起來報出來**
- * （[#1511](https://github.com/DemianLi/nexus-agent/issues/1511) 驗收 6）。
+ * serve 關機時 thread 的收尾：**每條 thread 都收完、每一步各自接住，最後把錯聚合起來報出來**。
  *
  * 真的 wire handler、真的最小 agent（腳本模型）；`attachPersistence`、`attachSessions` 與 agent 的 `dispose` 用可以失敗的替身。
- * 以前 `close()` 對每條 thread 做 `dispose().catch(() => undefined)`，而 `dispose` 又是「第一步拋錯就停」：
+ * 要防的是 `close()` 對每條 thread 吞掉 `dispose()` 的錯，加上 `dispose` 第一步拋錯就停：
  *
  * - 落盤收尾拋錯時 `threadAgent.dispose()`（MCP 子行程在它底下）不跑、錯誤被吞，`close()` 照樣 resolve——關機時最後一次落盤失敗一行都不會印。
  * - 前一步（例如會話接線）拋錯時落盤整步跳過，視窗裡還沒寫的事件靜靜丟失。
@@ -17,7 +16,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadAgent } from './wire-handler.js';
 
@@ -53,7 +51,7 @@ function build(faults: ReadonlyMap<string, Faults> = new Map()) {
       });
       const compose = composeAttachSessions(built);
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: built.commands,
         attachSessions: (sessions, options) => {
           const attachment = compose(sessions, options);
@@ -120,7 +118,6 @@ describe('serve 關機時 thread 收尾一份失敗、其餘照收（#1511）', 
     expect(error.message).toContain('thread "bad"');
     expect(error.message).toContain('磁碟滿了');
     expect(error.message).not.toContain('thread "good"');
-    // 單條 thread 只有一步失敗：thread 層丟那一步本身，不再多包一層 AggregateError（照 dsh ACP session.ts:450-484）。
     const inner = (error.errors[0] as Error).cause;
     expect(inner).not.toBeInstanceOf(AggregateError);
     expect(inner).toMatchObject({ message: '落盤收尾失敗' });

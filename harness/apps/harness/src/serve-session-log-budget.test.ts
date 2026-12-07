@@ -1,17 +1,15 @@
 /**
- * 會話日誌太大，serve 在讀之前就拒收那一條，**其他 thread 照常**（[#2115](https://github.com/DemianLi/nexus-agent/issues/2115)）。
+ * 會話日誌太大，serve 在讀之前就拒收那一條，**其他 thread 照常**。
  *
  * 從 `runServe` 起：真的 serve、真的 JSONL 存放處、真的 wire client。不造幾百 MiB 的日誌，把額度換成比那份日誌小一個位元組
  * （`RunServeOptions.sessionLogBudget`）：拒收的判準只看大小，跟換出廠的哪個數無關。出廠容量怎麼算見 `session-log-budget.test.ts`。
  *
- * 開著的日誌長過額度時講一行也在這裡量（#2215）。
+ * 開著的日誌長過額度時講一行也在這裡量。
  *
  * **零憑證、零外部連線**：模型是腳本。
  */
 
-import { mkdtemp, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { stat } from 'node:fs/promises';
 
 import { THREAD_LOG_BUSY, THREAD_LOG_TOO_LARGE, WireRejectedError } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -22,19 +20,19 @@ import type { ScriptedServe } from './scripted-serve.js';
 import { sessionOf } from './session-files.fixture.js';
 import { createSessionLogBudget } from './session-log-budget.js';
 import type { SessionLogBudget } from './session-log-budget.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const TURNS = [{ content: '好。' }, { content: '好。' }, { content: '好。' }] as const;
 
 let serve: ScriptedServe | undefined;
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   await serve?.close();
   serve = undefined;
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-/** 內容搜尋那一列出廠不開（#631），打開它才量得到搜尋那一道。 */
+/** 內容搜尋那一列出廠不開，打開它才量得到搜尋那一道。 */
 const OPEN_SEARCH = '- id: thread-search\n  config:\n    openAt: first-search\n';
 
 async function start(
@@ -62,8 +60,7 @@ async function rejection(promise: Promise<unknown>): Promise<WireRejectedError> 
 
 describe('會話日誌超過額度（#2115）', () => {
   it('太大的那條在讀之前拒收、訊息寫出下一步；同一台 serve 上別的 thread 照常，列表照樣列得出它', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-log-budget-'));
-    temporary.push(root);
+    const root = tempDir('nexus-serve-log-budget-');
 
     // 第一台 serve 寫下 `alpha`，關掉：磁碟上留一條要續接的 thread。
     const first = await start(root);
@@ -127,8 +124,7 @@ describe('會話日誌超過額度（#2115）', () => {
   });
 
   it('額度被開著的 thread 佔滿：回暫時的碼、不加「建不起來」（#2203）', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-log-budget-'));
-    temporary.push(root);
+    const root = tempDir('nexus-serve-log-budget-');
 
     const first = await start(root);
     const firstClient = await serveClient(first.running);
@@ -159,8 +155,7 @@ describe('會話日誌超過額度（#2115）', () => {
   });
 
   it('額度夠的時候同一份照常續接：判準是大小，不是這條 thread', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-log-budget-'));
-    temporary.push(root);
+    const root = tempDir('nexus-serve-log-budget-');
     const first = await start(root);
     const firstClient = await serveClient(first.running);
     const events = await firstClient.openEvents('alpha');
@@ -180,8 +175,7 @@ describe('會話日誌超過額度（#2115）', () => {
   });
 
   it('開著的日誌長過額度：serve 日誌講一行，這一輪照常跑完（#2215）', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-log-budget-'));
-    temporary.push(root);
+    const root = tempDir('nexus-serve-log-budget-');
     const first = await start(root);
     const firstClient = await serveClient(first.running);
     const events = await firstClient.openEvents('alpha');
@@ -221,8 +215,7 @@ describe('會話日誌超過額度（#2115）', () => {
       /^會話日誌額度：不限（thread-capacity 的 sessionLogBudgetMiB 是 0/u,
     ],
   ])('thread-capacity 的 sessionLogBudgetMiB %s，起動輸出講出來', async (_name, row, expected) => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-log-budget-'));
-    temporary.push(root);
+    const root = tempDir('nexus-serve-log-budget-');
     const lines: string[] = [];
     serve = await startScriptedServe(TURNS as never, {
       argv: ['--session-log', root],

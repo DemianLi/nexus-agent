@@ -34,6 +34,8 @@ export type {
   JsonSchemaDocument,
 } from './config-schema.js';
 export { configToJsonSchema } from './config-schema.js';
+export type { ConfigField } from './config-form.js';
+export { configFields } from './config-form.js';
 
 export type { AgentCheckpointer, AgentMiddleware, AgentModel, AgentStore } from './base-types.js';
 
@@ -55,7 +57,6 @@ export {
   ApprovalPolicyController,
   approvalPolicyOnResume,
   DEFAULT_APPROVAL_POLICY,
-  isApprovalPolicy,
   recordedApprovalPolicy,
 } from './approval-policy.js';
 export {
@@ -82,8 +83,13 @@ export {
   CHANNEL_SERVICE,
   createApprovalGateMiddleware,
   deriveApprovalChannel,
+  localApprovalJudge,
   runApprovalGate,
+  settleApproval,
 } from './approval.js';
+export type { ApprovalJudge, ApprovalJudgeFactory, ApprovalSettlement } from './approval.js';
+export { gateRuleSetOf, gateRulesListener, judgeGateRules } from './gate-rules.js';
+export type { GateCall } from './gate-rules.js';
 
 export type {
   CommandDefinition,
@@ -132,6 +138,7 @@ export {
   hostPathOf,
   isSandboxMode,
   isUnderAnyPrefix,
+  recordedSandboxMode,
   SANDBOX_MODES,
   SHARED_WORKSPACE_SERVICE,
   virtualPathOf,
@@ -169,7 +176,6 @@ export type {
   PluginLogger,
   PluginWarningExporter,
   PluginWarning,
-  InvariantRegistrationPoint,
   TelemetryRegistrationPoint,
   CommandRegistrationPoint,
   SessionRegistrationPoint,
@@ -185,6 +191,7 @@ export type {
   ScopeKey,
 } from './registry.js';
 export {
+  assertLoadableMemoryPath,
   assertLoadableSkillsPath,
   createRegistry,
   pickBoundForCall,
@@ -279,7 +286,8 @@ export type {
   InjectionSourceKind,
 } from './injection-budget.js';
 export { INJECTION_SOURCE_BUDGETS, injectionLimitFor } from './injection-budget.js';
-export { INJECTION_DEFERRED_BYTES_KEY } from './injection-sources.js';
+export { INJECTION_DEFERRED_BYTES_KEY, currentInjectionSources } from './injection-sources.js';
+export type { InjectionSourceReport } from './injection-sources.js';
 export type { ModelCallNext, ModelCallRequest, ModelCallStep } from './model-call-step.js';
 export { modelCallStepOf, withModelCallStep, wrapModelCallFromStep } from './model-call-step.js';
 export type { ToolAddition, ToolAdmission } from './tool-resolution.js';
@@ -293,7 +301,7 @@ export {
   toolResultEvictionPath,
   toolResultEvictionWrap,
 } from './tool-result-eviction.js';
-export { filesystemModelCallWrap, filesystemToolAdmission } from './filesystem-tool-admission.js';
+export { filesystemToolAdmission } from './filesystem-tool-admission.js';
 export {
   HUMAN_MESSAGE_LIMIT_CHARS,
   HUMAN_MESSAGE_TOO_LARGE,
@@ -301,7 +309,11 @@ export {
   humanMessageText,
 } from './human-message-admission.js';
 export type { HostServices } from './host-services.js';
-export { createHostServicesPlugin } from './host-services.js';
+export {
+  GIT_STARTER_SERVICE,
+  WORKSPACE_CHANGES_SERVICE,
+  createHostServicesPlugin,
+} from './host-services.js';
 export type { FsFacts, FsService, FsServiceOptions } from './fs-service.js';
 export { createFsService, FS_SERVICE } from './fs-service.js';
 export { scrubbedParentEnv, SENSITIVE_ENV_PATTERN } from './child-env.js';
@@ -484,8 +496,6 @@ export {
   noteReadVersion,
   OBSERVATION_POLICY_MIDDLEWARE_NAME,
   OBSERVATION_POLICY_PLUGIN_NAME,
-  OBSERVATION_SECTION,
-  observationPolicyPlugin,
   OBSERVED_EDIT_TOOL,
   OBSERVED_READ_TOOL,
   OBSERVED_WRITE_TOOL,
@@ -493,7 +503,7 @@ export {
 export type { FileVersionLookup, FileVersionSource } from './observation.js';
 
 // 檔案錯誤與讀到哪各是一對：監聽者或 middleware 開 ALS 槽、backend 的 Proxy 寫入，只掛一半會靜默失效。
-// 兩對都只由 `foldRegistry` 組起來，主入口不公開半邊（#698）；core 以外要用時公開成對的單一入口。
+// 兩對都只由 `foldRegistry` 組起來，主入口不公開半邊；core 以外要用時公開成對的單一入口。
 export {
   currentToolCallSignal,
   FS_AMBIGUOUS_EDIT,
@@ -504,7 +514,6 @@ export {
   FS_NO_SPACE,
   FS_PERMISSION_DENIED,
   FS_SANDBOX_DENIED,
-  FS_TOOL_ERRORS_MIDDLEWARE_NAME,
   FS_TOOL_PRIMARY_METHOD,
   noteFsError,
   noteSandboxDenial,
@@ -526,21 +535,10 @@ export {
 } from './glob-pattern-limit.js';
 
 export type { SpillPolicyOptions, SpillRef, SpillSaveRequest, SpillStore } from './spill-policy.js';
-export {
-  formatSpillNotice,
-  SPILL_POLICY_MIDDLEWARE_NAME,
-  SPILL_RETRIEVAL_HINT,
-} from './spill-policy.js';
+export { formatSpillNotice, SPILL_RETRIEVAL_HINT } from './spill-policy.js';
 
-// 搜尋結果的筆數上限（#735）也是一對（監聽者開槽、backend 包裝截前段），只由 `foldRegistry` 組起來，主入口只公開
-// 設定與名字。
 export type { SearchOverflowOptions, SearchResultLimits } from './search-overflow.js';
-export {
-  GLOB_MAX_RESULTS,
-  GREP_MAX_LINE_BYTES,
-  GREP_MAX_MATCHES,
-  SEARCH_OVERFLOW_MIDDLEWARE_NAME,
-} from './search-overflow.js';
+export { GLOB_MAX_RESULTS, GREP_MAX_LINE_BYTES, GREP_MAX_MATCHES } from './search-overflow.js';
 
 export {
   continuationFooter,
@@ -551,14 +549,13 @@ export {
   READ_LIMIT,
   READ_MAX_BYTES,
   READ_MAX_LINE_LENGTH,
-  readLineTruncationSuffix,
 } from './read-continuation.js';
 export type { ReadExtent, ReadLimits, ReadWindowRequest } from './read-continuation.js';
 // 檔案工具的組態（#1605，`tool-fs` 設定列）：形狀與開關換算；功能本體在 fold／agent-assembly。
 export type { FileToolsOptions } from './fs-tools-options.js';
 export { FILESYSTEM_TOOL_NAMES, filesystemToolWhitelist } from './fs-tools-options.js';
 export { SEARCH_DESCRIPTIONS_MIDDLEWARE_NAME } from './search-descriptions.js';
-export { GLOB_HEAD, GREP_REGEXP_HEAD } from './fs-tool-descriptions.js';
+export { filesystemToolDescriptions } from './fs-tool-descriptions.js';
 export { ModifiedOrderCompositeBackend } from './modified-order-composite.js';
 // 照位元組複製的兩半，穿過組好的 backend（#2289，`copy_file`）。
 export { COPY_INTO, COPY_SOURCE, copyFileOf } from './backend-copy.js';
@@ -676,7 +673,6 @@ export {
   assertMiddleSection,
   createSectionSlotMiddleware,
   MIDDLE_SECTION_ORDERS,
-  OBSERVATION_SECTION_MIDDLEWARE_NAME,
   PLUGIN_SECTION_ORDERS,
   PLUGIN_SECTIONS_MIDDLEWARE_NAME,
   PREPENDED_SECTIONS_MIDDLEWARE_NAME,
@@ -795,7 +791,6 @@ export {
   createModelUsageRecorder,
   MODEL_USAGE_MIDDLEWARE_NAME,
   MODEL_USAGE_PLUGIN_NAME,
-  modelUsagePlugin,
   promptTokensOf,
   readModelUsage,
 } from './model-usage.js';
@@ -845,7 +840,6 @@ export {
   REPEAT_REMINDER_SERVICE,
   repeatCallKey,
   repeatReminderConfigSchema,
-  repeatReminderPlugin,
   repeatReminderTracks,
   resolveRepeatReminderSettings,
 } from './repeat-reminder.js';
@@ -874,7 +868,6 @@ export {
   SUMMARY_INSTRUCTION,
   SUMMARY_PROMPT,
   summarizationConfigSchema,
-  summarizationPlugin,
 } from './summarization.js';
 export type { EstimatedRequest, RequestParts, TokenEstimate } from './token-estimate.js';
 export {
@@ -902,7 +895,6 @@ export {
   TOOL_RESULT_PRUNE_SERVICE,
   TOOL_RESULT_PRUNER_PLUGIN_NAME,
   toolResultPrunerConfigSchema,
-  toolResultPrunerPlugin,
 } from './tool-result-pruner.js';
 
 export type {
@@ -959,6 +951,25 @@ export type {
   SessionReferenceSourceEntry,
   UserMessageSource,
 } from './session-log.js';
+export type {
+  TurnFoldEvent,
+  TurnFoldState,
+  TurnTransition,
+  TurnView,
+  TurnViewOptions,
+} from './turn-fold.js';
+export {
+  foldTurn,
+  foldTurns,
+  initialTurnFold,
+  isTurnCloser,
+  latestTurnView,
+  startsLogicalTurn,
+  startsSegment,
+  TURN_CLOSER_TYPES,
+  turnTransitions,
+  turnView,
+} from './turn-fold.js';
 export { forkBoundaryOf } from './fork-boundary.js';
 export {
   currentTurnStart,
@@ -977,6 +988,7 @@ export {
   MESSAGE_PROJECTION_EVENT_TYPES,
   MODEL_VISIBLE_EVENT_TYPES,
   SESSION_EVENT_DEPTH_EXCEEDED,
+  SESSION_EVENT_ENVELOPE_KEYS,
   SESSION_EVENT_MAX_DEPTH,
   SessionEventDepthError,
   SessionLog,
@@ -1081,17 +1093,6 @@ export {
 } from './session-persistence.js';
 
 export type {
-  InvariantCompanion,
-  InvariantInstaller,
-  InvariantRunnerOptions,
-  InvariantSelection,
-  InvariantSubject,
-  InvariantTap,
-} from './invariants.js';
-export type { InvariantFailure } from './invariants.js';
-export { assertInvariantSelection, createInvariantRunner, InvariantError } from './invariants.js';
-
-export type {
   SessionRelationshipChecker,
   SessionRelationshipRule,
   SessionRelationshipViolation,
@@ -1109,6 +1110,25 @@ export {
   RUN_STOP_CONFIG_KEY,
 } from './native-loop/agent.js';
 export type { NativeAgentParams, NativeStateSnapshot, RunStopReason } from './native-loop/agent.js';
+export { adaptLangGraph } from './langgraph-agent.js';
+export type { LangGraphLike } from './langgraph-agent.js';
+export { danglingLoggedCalls, danglingToolCalls } from './loop-agent.js';
+export type {
+  DanglingCall,
+  InvokeConfig,
+  LoopAgent,
+  LoopDefaults,
+  LoopDurability,
+  LoopInput,
+  RawProtocolEvent,
+  RunProjections,
+  StreamConfig,
+  StreamEventsConfig,
+  StreamEventsConfigurable,
+  SubagentProjection,
+  ThreadConfig,
+  ToolCallProjection,
+} from './loop-agent.js';
 export { LLM_STREAM_CONFIG_KEY } from './native-loop/events.js';
 export type {
   AgentStepPayload,
@@ -1161,7 +1181,7 @@ export type {
   HistoryShadowTally,
   HistorySource,
 } from './history-shadow.js';
-export type { SubagentGraph, SubagentGraphOptions, SubagentGraphParams } from './subagent-graph.js';
+export type { SubagentGraphOptions, SubagentGraphParams } from './subagent-graph.js';
 export type { SessionAddress } from './session-address.js';
 export {
   BACKGROUND_RUN_PREFIX,
@@ -1193,8 +1213,6 @@ export {
 export type { SubagentCatalogData, SubagentCatalogMode, SubagentLink } from './subagent-catalog.js';
 export { appendSubagentCatalog, subagentLinkOf, subagentLinks } from './subagent-catalog.js';
 
-// 配套入口（`./invariant`）刻意**不從主入口再匯出**：它只掛在 `@nexus/core/invariant` 這個子路徑上，
-// import 主入口不會把它拖進來。與 dsh 的對照見 docs/interrupted-turn-and-invariant-vs-dsh.md 第四節。
 export { noteSentRequest } from './last-sent-request.js';
 export type { SentHistoryReader } from './summarization.js';
 export {
@@ -1221,5 +1239,11 @@ export {
   historyRead,
   historySearch,
   recallHistory,
+  tallySummaryEntries,
 } from './history-recall.js';
-export type { RecalledHistory, RecallResult, RecallSegment } from './history-recall.js';
+export type {
+  RecalledHistory,
+  SummaryEntryTally,
+  RecallResult,
+  RecallSegment,
+} from './history-recall.js';

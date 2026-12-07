@@ -1,5 +1,5 @@
 /**
- * 宣告了 `sandbox` 的 server 怎麼接上宿主的包裝（#1946）：真的 stdio 夾具，包裝換成測試的。
+ * 宣告了 `sandbox` 的 server 怎麼接上宿主的包裝：真的 stdio 夾具，包裝換成測試的。
  */
 
 import { fileURLToPath } from 'node:url';

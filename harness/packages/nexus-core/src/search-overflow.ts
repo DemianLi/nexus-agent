@@ -1,5 +1,5 @@
 /**
- * 搜尋結果超過筆數上限時自存全文（[#735](https://github.com/DemianLi/nexus-agent/issues/735)）：`grep` 命中超過
+ * 搜尋結果超過筆數上限時自存全文：`grep` 命中超過
  * `grepMaxMatches`、`glob`／`ls` 超過 `globMaxResults` 時，模型只收到前段加一句定位，完整結果存進外溢的存檔服務
  * （#719 的 {@link SpillStore}），要看全部就 `read_file` 照定位讀。
  *
@@ -26,7 +26,7 @@
  * 3. 工具回來之後，post 那一半從這次呼叫的交接格取回槽，把完整的那份照基座的格式排好存檔，在基座排好的前段後面接上定位。有 `sharedMark` 時，`grep` 的完整清單
  *    也在這裡判共用區前綴（前綴層只看得到行內那一份），判中了行內與存檔兩份開頭都加。
  *
- * 只掛一半會靜默失效（沒有槽，包裝什麼都不做；沒有包裝，槽永遠是空的），所以兩半都只由 `foldRegistry` 組起來（#698）。
+ * 只掛一半會靜默失效（沒有槽，包裝什麼都不做；沒有包裝，槽永遠是空的），所以兩半都只由 `foldRegistry` 組起來。
  *
  * 兩半之間靠一個交接格傳：post 那一半的監聽者在本體跑完之後才被派發，開不了包住本體的範圍，所以 `foldRegistry` 把
  * {@link SearchOverflowListeners.scope} 交給 `tools/post-execute` 那一格，包住它的整步、每次呼叫開一格（`AsyncLocalStorage`），execute 那一半寫進去、post 那一半讀出來。
@@ -55,13 +55,11 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { plainText } from './nexus-message.js';
 import type { SharedGrepMark } from './shared-read-mark.js';
 import type { SpillRef, SpillStore } from './spill-policy.js';
 import { toolNameOfCall } from './tool-call-step.js';
 import type { CoreToolListener } from './tool-pipeline.js';
-
-/** 搜尋上限的名字常數：不對應 stack 裡任何一格，監聽者也不帶名字；`@nexus/core` 主入口轉出它。 */
-export const SEARCH_OVERFLOW_MIDDLEWARE_NAME = 'nexusSearchOverflow';
 
 /** `grep` 行內最多留幾筆命中，同 dsh 的 `GREP_MAX_MATCHES`。 */
 export const GREP_MAX_MATCHES = 250;
@@ -77,7 +75,7 @@ export interface SearchResultLimits {
   readonly grepMaxMatches: number;
   readonly globMaxResults: number;
   /**
-   * `grep` 每一行命中文字的位元組上限（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605)），在 UTF-8 邊界上切，
+   * `grep` 每一行命中文字的位元組上限，在 UTF-8 邊界上切，
    * 切了加 ` (line truncated)`。**缺席就不切**（舊的呼叫端、單元測試只給前兩格）；`settings/tool-fs-search.ts` 一定會給。
    */
   readonly grepMaxLineBytes?: number;
@@ -91,7 +89,6 @@ const LINE_TRUNCATED_SUFFIX = ' (line truncated)';
  * 照 dsh `previewLine`（`search-core.ts:325`，`687f282e`）：上限算的是**保留下來的文字**，後綴不算在內；整行還在檔案裡，要看用 `read_file`。
  *
  * @param line - 命中那一行（已去掉結尾換行）。
- * @param maxBytes - 位元組上限（正整數）。
  * @returns 沒超過就是原字串。
  */
 export function previewLine(line: string, maxBytes: number): string {
@@ -114,7 +111,7 @@ export interface SearchOverflowOptions {
   /** 沒存到時講一聲。缺席就不講。 */
   readonly warn?: (message: string) => void;
   /**
-   * 共用區前綴的判準（[#2065](https://github.com/DemianLi/nexus-agent/issues/2065)）：給了，`grep` 超過上限時判**完整**清單；清單裡有在共用區路由上、
+   * 共用區前綴的判準：給了，`grep` 超過上限時判**完整**清單；清單裡有在共用區路由上、
    * 又不在技能來源底下的命中，行內與存檔兩份開頭都加前綴，行內已經以前綴開頭的不再加。只有有共用區的 thread 給；缺席就不判。見 `shared-read-mark.ts`。
    */
   readonly sharedMark?: SharedGrepMark;
@@ -274,7 +271,6 @@ function withListCap(tool: 'glob' | 'ls', method: Method): Method {
  * 轉交同一個實例，同 `recordToolResultMeta`。
  *
  * @param backend - fold 折出來的那個。
- * @returns 交給外面幾層的那一份。
  */
 export function capSearchResults<T extends object>(backend: T): T {
   return new Proxy(backend, {
@@ -374,18 +370,6 @@ function decorate(text: string, overflow: Overflow, ref: SpillRef | undefined): 
   return `${text}\n\n(Showing ${overflow.kept} of ${seen} ${noun}. ${recovery})`;
 }
 
-/** 結果訊息的文字：字串，或全是文字區塊的陣列。其他形狀回 `undefined`。 */
-function plainText(content: string | readonly unknown[]): string | undefined {
-  if (typeof content === 'string') return content;
-  const parts: string[] = [];
-  for (const block of content) {
-    const typed = block as { readonly type?: unknown; readonly text?: unknown };
-    if (typed.type !== 'text' || typeof typed.text !== 'string') return undefined;
-    parts.push(typed.text);
-  }
-  return parts.join('\n');
-}
-
 /** 一次呼叫的交接格：那三顆工具進 execute 那一半時先清空，超過上限、內層交回非錯誤的訊息時寫進去；post 那一半讀出來並清空。 */
 interface HandoffCell {
   entry: { readonly slot: SearchSlot; readonly overflow: Overflow } | undefined;
@@ -415,8 +399,6 @@ export interface SearchOverflowListeners {
  * 搜尋結果的筆數上限。**每個 agent（root 與子代理）掛同一份**：交接格每次呼叫開一格，槽逐次呼叫開。
  * **只給 `foldRegistry` 用**，見檔頭「載體」。
  *
- * @param options - 上限與存檔服務。
- * @returns 兩半與包住它們的範圍。
  */
 export function createSearchOverflowListeners(
   options: SearchOverflowOptions,

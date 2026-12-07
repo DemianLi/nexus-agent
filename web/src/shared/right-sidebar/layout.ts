@@ -23,6 +23,7 @@
  */
 
 import type { SidebarTab, TabRegistry } from '@/shared/right-sidebar/tab';
+import { storage } from '@/shared/lib/safe-storage';
 
 export interface SidebarLayout {
   readonly open: boolean;
@@ -63,15 +64,6 @@ export const RECENT_KEY = 'nexus.right-sidebar.v1.recent';
 export const WIDTH_KEY = 'nexus.right-sidebar.v1.width';
 /** 記幾條會話的版面（決定的預設）。 */
 export const MAX_REMEMBERED_THREADS = 50;
-
-/** 同 `remembered-thread.ts`：光讀這個全域就可能拋。 */
-function storage(): Storage | undefined {
-  try {
-    return typeof localStorage === 'undefined' ? undefined : localStorage;
-  } catch {
-    return undefined;
-  }
-}
 
 function readJson(key: string): unknown {
   try {
@@ -132,7 +124,7 @@ export interface LayoutOps {
   openTab(layout: SidebarLayout, tab: SidebarTab): SidebarLayout;
   /**
    * 關掉一個分頁。關掉的是選中的那個時，選它右邊那個，沒有就左邊那個。**面板不跟著收**：最後一個關掉之後面板
-   * 顯示空狀態（驗收），收不收由人決定。
+   * 顯示空狀態，收不收由人決定。
    */
   closeTab(layout: SidebarLayout, key: string): SidebarLayout;
   selectTab(layout: SidebarLayout, key: string): SidebarLayout;

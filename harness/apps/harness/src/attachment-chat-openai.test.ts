@@ -1,5 +1,5 @@
 /**
- * 會投影附件的 `ChatOpenAI` 子類（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：基座有三條出請求的路
+ * 會投影附件的 `ChatOpenAI` 子類：基座有三條出請求的路
  * （`invoke`→`_generate`、串流→`_streamResponseChunks`、v3 串流→`_streamChatModelEvents`），加上 `withConfig`／`bindTools` 會
  * 重建實例——**每一條都得過投影**，漏一條就是附件區塊原樣進請求轉換。對手方是本機假端點，看的是線上的 body。
  *
@@ -7,9 +7,6 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 import { HumanMessage } from '@langchain/core/messages';
@@ -29,6 +26,7 @@ import { modelEntrySchema } from './model-catalog.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { liveModelPlugin } from './settings/live-model.js';
 import { startupSetting } from './settings/startup.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 const IMAGE = {
   attachmentId: `sha256:${'d'.repeat(64)}`,
@@ -64,12 +62,12 @@ function message(): HumanMessage {
   });
 }
 
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let bodies: { stream?: boolean; messages: { role: string; content: unknown }[] }[];
 
 beforeEach(async () => {
   bodies = [];
-  server = createServer((req, res) => {
+  server = await listenHttp((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
@@ -104,11 +102,10 @@ beforeEach(async () => {
       );
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
 });
 
 afterEach(async () => {
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await server.close();
 });
 
 function model(
@@ -116,7 +113,7 @@ function model(
   src = source(),
   imageBudget?: ImageBudget,
 ) {
-  const { port } = server.address() as AddressInfo;
+  const { port } = server;
   return new AttachmentChatOpenAI(
     {
       model: 'fake',
@@ -141,7 +138,7 @@ describe('三條出請求的路都過投影', () => {
     await model('accepts').invoke([message()]);
     expect(bodies.at(-1)!.stream).not.toBe(true);
     expect(userBlocks().map((b) => b.type)).toEqual(['text', 'text', 'image_url', 'text']);
-    // 圖前面一行把手（#1566），再來才是圖。
+    // 圖前面一行把手，再來才是圖。
     expect(userBlocks()[1]!.text).toBe(
       `Image sha256:${'d'.repeat(64)}; request preview 7x5px. It may be resized or re-encoded; source dimensions, format, and byte size may differ.`,
     );

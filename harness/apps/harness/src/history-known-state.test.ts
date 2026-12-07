@@ -1,5 +1,5 @@
 /**
- * **讀歷史不從日誌開頭重算**（[#2117](https://github.com/DemianLi/nexus-agent/issues/2117)）：最新一頁的投影值拿 pump 的即時折疊，
+ * **讀歷史不從日誌開頭重算**：最新一頁的投影值拿 pump 的即時折疊，
  * `legacy` 在 root 日誌長度沒變時沿用上一次的值。不帶已知值的話，大日誌每讀一頁都要重折投影、重推整份對話，這段同步工作
  * 會擋住同一個行程裡的每一條 thread。
  *
@@ -9,15 +9,15 @@
 import { createProjectionFold, SessionLog } from '@nexus/core';
 import type { ProjectionUnit, SessionEvent } from '@nexus/core';
 import * as core from '@nexus/core';
-import { createWireClient, emptyConversation, reduceAll } from '@nexus/wire';
+import { emptyConversation, reduceAll } from '@nexus/wire';
 import { describe, expect, it, vi } from 'vitest';
 
 import { historyPage, isLegacyLog } from './conversation-history.js';
-import { emptyCommandPoint, loopbackRequest, noSessions, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, noSessions, TEST_BROWSER_AUTH, wireClientOver } from './fixtures.js';
 import { TOY_PROJECTION_KEY, toyUnit } from './projection-toy.fixture.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
 vi.mock('@nexus/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@nexus/core')>();
@@ -58,7 +58,7 @@ describe('handler 讀歷史', () => {
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
-        agent: {} as PumpAgent,
+        agent: fakePumpAgent(),
         attachSessions: noSessions,
         commands: emptyCommandPoint(),
         projections: { list: () => [counting.unit] },
@@ -66,10 +66,7 @@ describe('handler 讀歷史', () => {
         dispose: async () => undefined,
       }),
     });
-    const client = createWireClient({
-      baseUrl: 'http://wire.test',
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, 'http://wire.test');
     const replay = vi.mocked(core.replayConversation);
 
     const cold = await client.threadHistory('t');
@@ -93,7 +90,7 @@ describe('handler 讀歷史', () => {
 describe('pump 的已知值', () => {
   it('投影值跟著日誌走，與從頭折的相同；legacy 長度變了才重算', () => {
     const pump = new ThreadPump(
-      {} as PumpAgent,
+      fakePumpAgent(),
       'known',
       undefined,
       undefined,

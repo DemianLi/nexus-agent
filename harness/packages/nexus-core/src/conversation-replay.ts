@@ -1,6 +1,5 @@
 /**
- * 從會話日誌推回模型的對話歷史——續接時灌回 graph state 的那一串
- * （[#306](https://github.com/DemianLi/nexus-agent/issues/306)）。
+ * 從會話日誌推回模型的對話歷史——續接時灌回 graph state 的那一串。
  *
  * ## 哪幾種事件產訊息
  *
@@ -14,7 +13,7 @@
  * ## 推出來的串要跟 graph state 一則對一則
  *
  * 壓縮的切點是 graph state 原始訊息串的索引，所以對不齊的話切錯地方。寫的一側有兩處跟 state 的順序不同，
- * 由這裡對回去（[#305](https://github.com/DemianLi/nexus-agent/issues/305) 留下的三件裡的兩件）：
+ * 由這裡對回去：
  *
  * - **併發的工具結果**：日誌照落定的先後記，state 照那則回覆裡 `tool_calls` 的順序放（實測：先叫的慢、
  *   後叫的快，日誌是快、慢，state 是慢、快）。所以一批結果先收著，照 `tool_calls` 的順序放。goal 收尾
@@ -54,7 +53,7 @@
  *
  * 行程在工具跑到一半、或停在核准點時結束，會留下一則帶 `tool_calls` 卻沒有對應 ToolMessage 的回覆，
  * 供應商會拒收整串。基座的 `patchToolCallsMiddleware` 會補（實測續接之後走得到它），但它那句話說
- * 「another message came in」，成因是錯的（#265 的 Q12）。所以這裡補：記過 `tool/call` 的說結果不明、
+ * 「another message came in」，成因是錯的。所以這裡補：記過 `tool/call` 的說結果不明、
  * 先確認外部狀態，沒記過的說還沒開始、要就重試。句子見 {@link TOOL_OUTCOME_UNKNOWN_TEXT}。
  * 一批結果在下一則訊息進來時還沒到齊也照這樣補——state 在那個位置也會有一則（基座補的），一則對一則照樣成立。
  *
@@ -62,7 +61,7 @@
  * 補的是 {@link ReplayFold.pendingMessages}（句子在 {@link closer}），孤兒在 `tool/result` 那一支。請求端的 `patchToolCallsMiddleware`
  * 是另一套（句子不同、孤兒丟掉）。TODO(#2355)：推導成為唯一來源時拿掉它，孤兒由哪一層擋要一起定。
  *
- * **續接時當掉那一輪的補結寫回日誌**（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）。
+ * **續接時當掉那一輪的補結寫回日誌**。
  * 寫回在 {@link ./interrupted-turn.ts}：當掉那一輪沒配到結果的呼叫各補一顆錯誤 `tool/result`（記過 `tool/call` 的說結果
  * 不明，沒記過的說還沒開始），開著的 `model/start` 補 `model/end`，最後補 `turn/end {interrupted}`；寫回之後這裡讀到的是
  * 日誌上那些，句子同一句。**沒記過 `tool/call` 的那種也寫回**：配對檢查放行這種合成結果（`session-relationships.ts` 的 `tool/result` 分支，認 `TOOL_NOT_STARTED` 碼）。
@@ -95,6 +94,8 @@ import { isModelVisibleEvent, snapshotJsonValue, storedEventDepth } from './sess
 import type { SessionEvent } from './session-log.js';
 import { errorResultFields, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from './tool-error-codes.js';
 import type { ToolErrorInfo } from './tool-error-codes.js';
+import { foldTurn, initialTurnFold } from './turn-fold.js';
+import type { TurnFoldState } from './turn-fold.js';
 import { recordedArgTruncationsOf, truncateLoggedMessages } from './tool-arg-truncation-log.js';
 import { pruneLoggedMessages, recordedPrunesOf } from './tool-result-prune-log.js';
 
@@ -154,7 +155,7 @@ export const TOOL_NOT_STARTED_TEXT =
  *   由第二道接。9 以後只有回覆沒記進去才會。**格式版本判不出這件事**：續寫的把手第一次寫入時把 header 的
  *   `version` 蓋成這一版（`session-store.ts`），8 開頭、9 續寫的檔 header 是 9。
  *   **帶 `outcome` 的 `model/end`（`aborted`、`error`，#1022）不算**：那次呼叫沒有正常回來，本來就沒有回覆可記，
- *   線上的圖狀態也沒有——使用者的話留著，下一次請求照樣帶它（#1190）。`outcome` 是 #1022 才開始寫的選填格，
+ *   線上的圖狀態也沒有——使用者的話留著，下一次請求照樣帶它。`outcome` 是 #1022 才開始寫的選填格，
  *   舊日誌的 `model/end` 都沒有，所以放行不會誤放格式 8 以前漏記回覆的檔。
  * - `result-missing`：一顆 `tool/result` 沒帶 `message`——8 以前，或圍堵在回傳裡找不到那則訊息。
  * - `summary-missing`：一顆 `compaction/summary` 沒帶 `summary`——8 以前。
@@ -181,7 +182,7 @@ export interface DeriveOptions {
    */
   readonly toolResultAsSeen?: (message: NexusMessage) => NexusMessage;
   /**
-   * 把日誌上 `compaction/prune` 記過的剪法套上去（[#1302](https://github.com/DemianLi/nexus-agent/issues/1302)），推出來的就是
+   * 把日誌上 `compaction/prune` 記過的剪法套上去，推出來的就是
    * **模型實際收到的那一份**：被剪的工具結果是剪過的內容。省略即不套——續接灌回 graph state 的那一串要留原文（剪刀下一次請求會照日誌
    * 換上去，見 `tool-result-pruner.ts`），會話內容搜尋要搜原文。
    *
@@ -189,7 +190,7 @@ export interface DeriveOptions {
    */
   readonly applyPrunes?: boolean;
   /**
-   * 把日誌上 `compaction/truncate-args` 記過的縮短套上去（[#1303](https://github.com/DemianLi/nexus-agent/issues/1303)），推出來的就是
+   * 把日誌上 `compaction/truncate-args` 記過的縮短套上去，推出來的就是
    * **模型實際收到的那一份**：被縮短的舊 `write_file`／`edit_file` 參數是縮短後的字串。理由與預設同 {@link applyPrunes}——續接灌回 graph state 的
    * 那一串要留原文（請求端照日誌換上去，見 `summarization.ts` 的 `withArgTruncationLog`），會話內容搜尋要搜原文。
    *
@@ -197,7 +198,7 @@ export interface DeriveOptions {
    */
   readonly applyArgTruncations?: boolean;
   /**
-   * 把日誌上 `image/offload` 記過的省略套上去（[#1270](https://github.com/DemianLi/nexus-agent/issues/1270)），推出來的就是**模型實際收到的那一份**：
+   * 把日誌上 `image/offload` 記過的省略套上去，推出來的就是**模型實際收到的那一份**：
    * 被省略的圖標成 `offloaded`。決定落在哪都認（`model/start` 之前或之後），只看它在不在 `events` 裡。理由與預設同 {@link applyPrunes}——
    * 續接灌回 graph state 的那一串留原樣（請求端照日誌標上，見 `image-offload.ts` 的 `createImageOffloadMiddleware`）。
    *
@@ -301,8 +302,8 @@ export class ReplayFold {
   #summary: ReplaySummary | undefined;
   #failure: { readonly reason: UnreplayableReason; readonly seq: number } | undefined;
   #batch: PendingBatch | undefined;
-  /** 開著的那一輪有沒有回覆、有沒有停下來等人。 */
-  #turn: { replied: boolean; interrupted: boolean } | undefined;
+  #turns: TurnFoldState = initialTurnFold();
+  #turnReplied = false;
   #previous: SessionEvent | undefined;
   /** 第一顆「模型跑過」的事件。見 {@link UnreplayableReason}。 */
   #modelRan: number | undefined;
@@ -365,13 +366,15 @@ export class ReplayFold {
     const fail = (reason: UnreplayableReason): void => {
       this.#failure = { reason, seq: event.seq };
     };
-    // 先照型別分兩支（#681）：會進模型的那五種窮舉，其餘只做記帳。
-    // 讀事件內容拋的錯，訊息帶事件種類與 seq（#2836）。讀 `data` 的每一種都在這一層裡，不分進不進模型。
+    // 先照型別分兩支：會進模型的那五種窮舉，其餘只做記帳。
+    // 讀事件內容拋的錯，訊息帶事件種類與 seq。讀 `data` 的每一種都在這一層裡，不分進不進模型。
     readingEvent(event, () => {
+      this.#turns = foldTurn(this.#turns, event);
+      if (this.#turns.last.kind === 'open') this.#turnReplied = false;
+      if (this.#endedWithoutReply(event)) return fail('reply-missing');
       if (isModelVisibleEvent(event)) {
         switch (event.type) {
           case 'turn/start': {
-            this.#turn = { replied: false, interrupted: false };
             // `resume` 是回覆核准，沒有使用者說的話——送進圖的是 `Command`，不是一則訊息。
             if (event.data.kind !== 'resume') {
               this.#push(this.#from(turnStartMessage(event.data), event));
@@ -380,7 +383,7 @@ export class ReplayFold {
           }
           case 'assistant/message': {
             this.#replied = true;
-            if (this.#turn !== undefined) this.#turn.replied = true;
+            this.#turnReplied = true;
             const message = this.#from(this.#read(event.data.message, event), event);
             const calls = requestedCalls(message);
             this.#push(message);
@@ -401,7 +404,7 @@ export class ReplayFold {
             const message = this.#from(this.#read(event.data.message, event), event);
             const { source } = event.data;
             // 緊跟在一顆結果後面、而且是那顆工具注入的：跟著那顆結果走。其餘的（repeat-reminder 的提醒、人插的話）
-            // 在那一批之後。人插的話（#710）不屬於任何一顆工具，連比對都不比。
+            // 在那一批之後。人插的話不屬於任何一顆工具，連比對都不比。
             const previous = this.#previous;
             const owner = previous?.type === 'tool/result' ? previous.data.callId : undefined;
             const call = this.#batch?.calls.find((candidate) => candidate.id === owner);
@@ -457,34 +460,10 @@ export class ReplayFold {
             }
             break;
           }
-          case 'interrupt/raised': {
-            if (this.#turn !== undefined) this.#turn.interrupted = true;
-            break;
-          }
-          case 'turn/end': {
-            // 停在核准點的那一輪可以沒有回覆：答掉一顆之後，同一批沒被答到的會在叫模型之前再度中斷。
-            // 被中止的那一輪同理（停在核准點時按停止，由 pump 收回）。
-            const turn = this.#turn;
-            if (
-              turn !== undefined &&
-              event.data.reason === undefined &&
-              !turn.replied &&
-              !turn.interrupted
-            ) {
-              return fail('reply-missing');
-            }
-            this.#turn = undefined;
-            break;
-          }
-          case 'turn/failed': {
-            this.#turn = undefined;
-            break;
-          }
           case 'session/end-seed': {
             // 這個生命週期到此為止：換成那時灌回去的那一串。還沒配齊的那一批留著，補寫的結果可能接在 end-seed 之後，見檔頭。
             this.#raw = settledMessages(this.#raw, this.#summary);
             this.#summary = undefined;
-            this.#turn = undefined;
             break;
           }
           default:
@@ -495,6 +474,16 @@ export class ReplayFold {
       }
     });
     this.#previous = event;
+  }
+
+  /** 這一顆收掉了一輪沒有回覆、也沒停在核准點、也沒帶 `reason` 的輪。 */
+  #endedWithoutReply(event: SessionEvent): boolean {
+    const { last, carried, interruptRaised } = this.#turns;
+    if (last.kind !== 'close' || last.by !== 'end' || carried) return false;
+    const reason = event.type === 'turn/end' ? event.data.reason : undefined;
+    // 停在核准點的那一輪可以沒有回覆：答掉一顆之後，同一批沒被答到的會在叫模型之前再度中斷。
+    // 被中止的那一輪同理（停在核准點時按停止，由 pump 收回）。
+    return reason === undefined && !this.#turnReplied && !interruptRaised;
   }
 
   #pendingCount(): number {
@@ -525,7 +514,7 @@ export class ReplayFold {
 
   /** 這一則出自這一顆，見 {@link DeriveOptions.origin}。 */
   #from(message: NexusMessage, event: SessionEvent): NexusMessage {
-    // 含圖的訊息蓋上出自哪顆事件（#1270）：`image/offload` 的決定記的是「哪顆事件的第幾張圖」，續接後要靠它認回來。沒有圖的訊息不動。
+    // 含圖的訊息蓋上出自哪顆事件：`image/offload` 的決定記的是「哪顆事件的第幾張圖」，續接後要靠它認回來。沒有圖的訊息不動。
     const stamped = stampLoggedImageOrigin(message, event.seq);
     this.#options.origin?.(stamped, event);
     return stamped;

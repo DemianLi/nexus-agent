@@ -1,5 +1,5 @@
 /**
- * per-thread 前台的全域下行（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §4-3）：
+ * per-thread 前台的全域下行（設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §4-3）：
  * 前台手上沒有 thread，`/threads/feed` 的每一件都來自對話行程。
  *
  * - **每個活著的對話行程接一條**：監督行程送 `up` 時，往那個 socket 開它自己的 `/threads/feed`，收到的照原樣接進前台的
@@ -16,13 +16,11 @@
 import type { Event } from '@nexus/wire';
 import { decodeSseData, isThreadFeedFrame, THREAD_FEED_PATH } from '@nexus/wire';
 
+import { RECONNECT_MS, refusedResponse } from './front-forward.js';
 import type { FrontForwarder } from './front-forward.js';
 import type { PumpActivity } from './thread-pump.js';
 import { ThreadFeed, type FeedSource } from './thread-feed.js';
 import { internalThreadPath } from './wire-handler.js';
-
-/** 對話行程那條線斷了之後，隔多久重連。 */
-const RECONNECT_MS = 1_000;
 
 export interface FrontFeedOptions {
   readonly forwarder: FrontForwarder;
@@ -112,8 +110,7 @@ class RemoteThread implements FeedSource {
       this.socket,
     );
     if (!response.ok || response.body === null) {
-      await response.body?.cancel();
-      throw new Error(`對話行程回 ${String(response.status)}`);
+      throw await refusedResponse(response);
     }
     let statusSeen = false;
     void this.#snapshot(() => statusSeen);
@@ -131,7 +128,7 @@ class RemoteThread implements FeedSource {
         this.#tell({ type: 'input-requested', event: frame.event });
         continue;
       }
-      // `added` 前台接上這條時自己廣播過（`ThreadFeed.attach`）；刪除與釘選、封存由前台自己答、自己廣播（#2990）。
+      // `added` 前台接上這條時自己廣播過（`ThreadFeed.attach`）；刪除與釘選、封存由前台自己答、自己廣播。
       if (frame.type !== 'input-withdrawn') continue;
       this.#pending.delete(frame.interruptId);
       this.#tell({ type: 'input-withdrawn', interruptId: frame.interruptId });
@@ -148,8 +145,7 @@ class RemoteThread implements FeedSource {
         this.socket,
       );
       if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`對話行程回 ${String(response.status)}`);
+        throw await refusedResponse(response);
       }
       const body = (await response.json()) as { activity?: unknown };
       if (!statusSeen() && !this.#closed && Array.isArray(body.activity)) {
@@ -228,7 +224,6 @@ export class FrontFeed {
     remote.start();
   }
 
-  /** 這條的行程走了。 */
   down(threadId: string): void {
     this.#sockets.delete(threadId);
     const current = this.#threads.get(threadId);

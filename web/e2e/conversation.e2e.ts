@@ -1,5 +1,5 @@
 /**
- * 真瀏覽器跑一整段對話（#1602）：真的 serve（模型換成腳本，見 `serve.ts`）、serve 供應的出貨網頁、本機 Chrome。
+ * 真瀏覽器跑一整段對話：真的 serve（模型換成腳本，見 `serve.ts`）、serve 供應的出貨網頁、本機 Chrome。
  * 斷言 ARIA 的角色與名稱，不綁 class 或元件實作。跑法見 `package.json` 的 `test:e2e`（要先 build）。
  * 核准卡的四種收法（核准、拒絕、停止、停在卡上重啟 serve，#2358）在 langgraph＋single、native＋single、langgraph＋per-thread
  * 三種組合下都跑（CI 的三個 e2e job）。設 `NEXUS_E2E_SHOTS=<目錄>` 時，這四種存截圖，檔名前綴是 `NEXUS_E2E_AGENT_LOOP`（沒設是 `langgraph`）。
@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import { commandPath } from '@nexus/wire';
 
-import { startE2eServe, type E2eServe, type ScriptTurn } from './serve';
+import { SUBMIT_RECORD_ROW, startE2eServe, type E2eServe, type ScriptTurn } from './serve';
 import { shot } from './shot';
 
 const LOOP = process.env.NEXUS_E2E_AGENT_LOOP || 'langgraph';
@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 /**
- * 起一台 serve、開它的登入網址，送出一句話。
+ * 起一台 serve、登入，送出一句話。
  *
  * @param watch - 開網址之前掛上的監聽：載入頁面就可能開下行，晚掛會漏掉前面的 frame。
  */
@@ -40,9 +40,10 @@ async function sendFirstMessage(
   text: string,
   watch?: (page: Page) => void,
 ): Promise<Page> {
-  serve = await startE2eServe(turns);
+  serve = await startE2eServe(turns, SUBMIT_RECORD_ROW);
   const page = await browser.newPage();
   watch?.(page);
+  await serve.signIn(page);
   await page.goto(serve.url);
   await send(page, text);
   return page;
@@ -188,12 +189,16 @@ describe('核准卡的四種收法（#2358）', () => {
   test('核准：這一輪結束、工具完成', async () => {
     const page = await stopAtApproval(recordTurns('已經寫進 /visitors.csv。'));
     await shot(page, `${LOOP}-approve-1-card`);
+    const capRatio = await approvalCard(page)
+      .getByRole('group', { name: '要執行的內容' })
+      .evaluate((node) => parseFloat(getComputedStyle(node).maxHeight) / window.innerHeight);
+    expect(capRatio).toBeCloseTo(0.4, 3);
     await approvalCard(page).getByRole('button', { name: '全部核准' }).click();
     const log = transcript(page);
     await expect
       .poll(() => log.getByText('已經寫進 /visitors.csv。').count(), { timeout: 30_000 })
       .toBe(1);
-    expect(await log.getByRole('button', { name: /^提交紀錄.* 完成$/ }).count()).toBe(1);
+    expect(await log.getByRole('button', { name: '提交了 1 筆紀錄' }).count()).toBe(1);
     await expect.poll(() => approvalCard(page).count(), { timeout: 30_000 }).toBe(0);
     await expectIdle(page);
     await shot(page, `${LOOP}-approve-2-done`);
@@ -204,7 +209,7 @@ describe('核准卡的四種收法（#2358）', () => {
     await approvalCard(page).getByRole('button', { name: '全部拒絕' }).click();
     const log = transcript(page);
     await expect.poll(() => log.getByText('好，這一筆不寫。').count(), { timeout: 30_000 }).toBe(1);
-    expect(await log.getByRole('button', { name: /^提交紀錄.* 完成$/ }).count()).toBe(0);
+    expect(await log.getByRole('button', { name: '提交了 1 筆紀錄' }).count()).toBe(0);
     await expect.poll(() => approvalCard(page).count(), { timeout: 30_000 }).toBe(0);
     await expectIdle(page);
     await shot(page, `${LOOP}-reject-1-done`);
@@ -244,6 +249,7 @@ describe('核准卡的四種收法（#2358）', () => {
 
     const after = '重啟之後接著回。';
     const url = await serve!.restart([{ content: after }]);
+    await serve!.signIn(page, url);
     await page.goto(url);
     const row = page.getByTestId('thread-title-text').getByText(ASK, { exact: true });
     await expect.poll(() => row.count(), { timeout: 30_000 }).toBe(1);

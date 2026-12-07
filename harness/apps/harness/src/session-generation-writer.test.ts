@@ -1,27 +1,15 @@
 /**
- * 寫方的世代檔、墓碑與遷移（[#2132](https://github.com/DemianLi/nexus-agent/issues/2132)，#1594 ③）。讀方認佈局見
+ * 寫方的世代檔、墓碑與遷移。讀方認佈局見
  * `session-dir-layout-read.test.ts`；發佈順序與失敗注入見 `jsonl-session-store-materialize.test.ts`。
  *
- * 蓋的是：續接時遷移、唯讀不遷；墓碑在而會話目錄不見報讀不懂（含舊路徑 header 版本 ≥ 52 的）；墓碑加比這一版新的世代報不支援；
- * 遷移當下當掉（`pending`）與遷移之後舊兩檔又被寫過（並存）；來源不動、撕裂的尾巴不帶過去。
+ * 蓋的是：續接比這一版舊的世代時遷移、唯讀不遷；墓碑在而會話目錄不見報讀不懂（含舊路徑 header 版本 ≥ 52 的）；墓碑加比這一版新的
+ * 世代報不支援；舊路徑上的舊兩檔拒讀、與世代檔並存報讀不懂；v0.6.x 遷移留下的 `migratedFrom` 略過不驗；來源不動、撕裂的尾巴不帶過去。
  */
 
-import {
-  appendFile,
-  mkdir,
-  mkdtemp,
-  open,
-  readdir,
-  readFile,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   generationLogFilename,
@@ -42,16 +30,14 @@ import type {
   OpenLogFile,
   StableReadFileSystem,
 } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeLegacyTwoFile } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
 
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-generation-writer-'));
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-generation-writer-');
 });
 
 const CURRENT = SESSION_LOG_FORMAT_VERSION;
@@ -72,19 +58,22 @@ const EVENTS = [event(0), event(1), event(2)];
 
 /** 手寫一份舊兩檔的會話（v0.5.19 寫的樣子）；`tail` 接在日誌最後（撕裂的半行）。 */
 async function writeTwoFile(id: string, events: readonly SessionEvent[], tail = ''): Promise<void> {
-  const paths = legacyTwoFilePathsIn(dir, id);
-  await writeFile(paths.header, JSON.stringify(header(id, LEGACY_TWO_FILE_FORMAT_VERSION)));
-  await writeFile(paths.log, `${lines(events)}${tail}`);
+  await writeLegacyTwoFile(dir, id, `${lines(events)}${tail}`);
 }
 
-/** 手寫一個世代檔：第一行 header 行，之後一行一顆事件。 */
-async function writeGeneration(id: string, version: number, events: readonly SessionEvent[]) {
+/** 手寫一個世代檔：第一行 header 行，之後一行一顆事件；`tail` 接在最後（撕裂的半行）。 */
+async function writeGeneration(
+  id: string,
+  version: number,
+  events: readonly SessionEvent[],
+  tail = '',
+) {
   const sessionDirectory = join(dir, sessionDirectoryName(id));
   await mkdir(sessionDirectory, { recursive: true });
   const path = join(sessionDirectory, generationLogFilename(version));
   await writeFile(
     path,
-    `${JSON.stringify({ type: 'session', ...header(id, version) })}\n${lines(events)}`,
+    `${JSON.stringify({ type: 'session', ...header(id, version) })}\n${lines(events)}${tail}`,
   );
   return path;
 }
@@ -114,10 +103,6 @@ async function headerLineOf(path: string): Promise<Record<string, unknown>> {
   return JSON.parse(text.slice(0, text.indexOf('\n'))) as Record<string, unknown>;
 }
 
-function sha256(text: string): string {
-  return createHash('sha256').update(text).digest('hex');
-}
-
 describe('新建的會話', () => {
   it('寫世代檔與墓碑；會話目錄是 0700', async () => {
     const stored = store().create(header('fresh', CURRENT));
@@ -135,111 +120,63 @@ describe('新建的會話', () => {
   });
 });
 
-describe('續接舊兩檔：遷成這一版的世代', () => {
-  it('來源日誌不動、舊 header 換成墓碑、新世代記著來源', async () => {
-    await writeTwoFile('t1', EVENTS);
-    const legacy = legacyTwoFilePathsIn(dir, 't1');
-    const before = await readFile(legacy.log, 'utf8');
+describe('續接比這一版舊的世代：遷成這一版的世代', () => {
+  it('來源世代檔不動、新世代是這一版的 header 行加原樣的事件，不記 migratedFrom', async () => {
+    const older = await writeGeneration('t1', LEGACY_TWO_FILE_FORMAT_VERSION, EVENTS);
+    const before = await readFile(older, 'utf8');
 
     const resumed = await resumeAndClose('t1');
     expect(resumed.events).toEqual(EVENTS);
 
     const paths = sessionPathsIn(dir, 't1');
-    expect(await headerLineOf(paths.log)).toEqual({
-      type: 'session',
-      ...header('t1', CURRENT),
-      migratedFrom: { bytes: before.length, acceptedBytes: before.length, sha256: sha256(before) },
-    });
-    expect(await readFile(legacy.log, 'utf8')).toBe(before);
-    expect(JSON.parse(await readFile(legacy.header, 'utf8'))).toEqual({
-      type: 'session',
-      ...header('t1', CURRENT),
-    });
-    // 再接一次讀的是世代檔，不再遷移。
+    expect(await headerLineOf(paths.log)).toEqual({ type: 'session', ...header('t1', CURRENT) });
+    expect(await readFile(older, 'utf8')).toBe(before);
+    // 再接一次讀的是新世代，不再遷移。
     expect((await resumeAndClose('t1')).events).toEqual(EVENTS);
   });
 
-  it('撕裂的尾巴不帶過去，warn 一行；acceptedBytes 只算完整的行', async () => {
+  it('撕裂的尾巴不帶過去，warn 一行', async () => {
     const torn = '{"type":"model/usage","seq":3';
-    await writeTwoFile('torn', EVENTS, torn);
+    await writeGeneration('torn', LEGACY_TWO_FILE_FORMAT_VERSION, EVENTS, torn);
     const warnings: string[] = [];
     const resumed = await resumeAndClose('torn', { warn: (message) => warnings.push(message) });
     expect(resumed.events).toEqual(EVENTS);
     expect(warnings).toHaveLength(1);
 
-    const accepted = lines(EVENTS);
     const generation = await readFile(sessionPathsIn(dir, 'torn').log, 'utf8');
-    expect(generation.slice(generation.indexOf('\n') + 1)).toBe(accepted);
-    expect((await headerLineOf(sessionPathsIn(dir, 'torn').log))['migratedFrom']).toEqual({
-      bytes: accepted.length + torn.length,
-      acceptedBytes: accepted.length,
-      sha256: sha256(accepted),
-    });
-  });
-
-  it('唯讀打開與列表照讀舊的，不發佈', async () => {
-    await writeTwoFile('ro', EVENTS);
-    const legacy = legacyTwoFilePathsIn(dir, 'ro');
-    const headerBefore = await readFile(legacy.header, 'utf8');
-    expect((await store().list()).sessions.map((s) => s.header.id)).toEqual(['ro']);
-    expect(await (await store().open('ro', 'read')).read()).toEqual(EVENTS);
-    expect(existsSync(sessionPathsIn(dir, 'ro').sessionDirectory)).toBe(false);
-    expect(await readFile(legacy.header, 'utf8')).toBe(headerBefore);
+    expect(generation.slice(generation.indexOf('\n') + 1)).toBe(lines(EVENTS));
   });
 
   it('遷移寫暫存檔失敗：來源不動、不留會話目錄裡的檔，之後照樣接得起來', async () => {
-    await writeTwoFile('fail', EVENTS);
-    const legacy = legacyTwoFilePathsIn(dir, 'fail');
-    const headerBefore = await readFile(legacy.header, 'utf8');
+    const older = await writeGeneration('fail', LEGACY_TWO_FILE_FORMAT_VERSION, EVENTS);
+    const before = await readFile(older, 'utf8');
     const failing: OpenLogFile = async (path, flags, mode) => {
       if (flags === 'wx') throw Object.assign(new Error('注入的 EIO'), { code: 'EIO' });
       return (await open(path, flags, mode)) as unknown as Awaited<ReturnType<OpenLogFile>>;
     };
     await expect(store({ openLog: failing }).resume('fail')).rejects.toThrow();
-    expect(await readFile(legacy.header, 'utf8')).toBe(headerBefore);
-    const sessionDirectory = sessionPathsIn(dir, 'fail').sessionDirectory;
-    const left = await readdir(sessionDirectory).catch(() => []);
-    expect(left.filter((name) => name !== 'session.lock')).toEqual([]);
+    expect(await readFile(older, 'utf8')).toBe(before);
+    const left = await readdir(sessionPathsIn(dir, 'fail').sessionDirectory);
+    expect(left.filter((name) => name !== 'session.lock')).toEqual([
+      generationLogFilename(LEGACY_TWO_FILE_FORMAT_VERSION),
+    ]);
     expect((await resumeAndClose('fail')).events).toEqual(EVENTS);
   });
 });
 
 describe('遷移途中來源被改', () => {
-  it('讀完之後舊日誌被追加：不發佈新世代、舊 header 不動', async () => {
-    await writeTwoFile('race', EVENTS);
-    const legacy = legacyTwoFilePathsIn(dir, 'race');
-    const headerBefore = await readFile(legacy.header, 'utf8');
+  it('讀完之後來源世代檔被追加：不發佈新世代', async () => {
+    const older = await writeGeneration('race', LEGACY_TWO_FILE_FORMAT_VERSION, EVENTS);
     const fs: StableReadFileSystem = {
       stat: (path: string) => stat(path, { bigint: true }),
       readFile: async (path: string) => {
         const content = await readFile(path);
-        if (path === legacy.log) await appendFile(path, lines([event(3)]));
+        if (path === older) await appendFile(path, lines([event(3)]));
         return content;
       },
     };
     await expect(store({ fs }).resume('race')).rejects.toThrow(/遷移途中被改了/);
     expect(existsSync(sessionPathsIn(dir, 'race').log)).toBe(false);
-    expect(await readFile(legacy.header, 'utf8')).toBe(headerBefore);
-  });
-
-  it('讀完之後只有舊 header 被改：不發佈新世代', async () => {
-    await writeTwoFile('hdr', EVENTS);
-    const legacy = legacyTwoFilePathsIn(dir, 'hdr');
-    const changed = JSON.stringify({
-      ...header('hdr', LEGACY_TWO_FILE_FORMAT_VERSION),
-      createdAt: 1,
-    });
-    const fs: StableReadFileSystem = {
-      stat: (path: string) => stat(path, { bigint: true }),
-      readFile: async (path: string) => {
-        const content = await readFile(path);
-        if (path === legacy.log) await writeFile(legacy.header, changed);
-        return content;
-      },
-    };
-    await expect(store({ fs }).resume('hdr')).rejects.toThrow(/遷移途中被改了/);
-    expect(existsSync(sessionPathsIn(dir, 'hdr').log)).toBe(false);
-    expect(await readFile(legacy.header, 'utf8')).toBe(changed);
   });
 });
 
@@ -287,20 +224,22 @@ describe('header 行的形狀', () => {
   });
 
   it.each([
-    ['鍵不對', { bytes: 1, acceptedBytes: 1 }, /migratedFrom 的鍵/],
-    ['不是物件', 1, /migratedFrom 不是一個物件/],
-    [
-      'acceptedBytes 比 bytes 大',
-      { bytes: 1, acceptedBytes: 2, sha256: 'a'.repeat(64) },
-      /acceptedBytes/,
-    ],
-    ['sha256 不對', { bytes: 1, acceptedBytes: 1, sha256: 'xyz' }, /sha256/],
-  ])('migratedFrom %s：報讀不懂', async (_name, migratedFrom, message) => {
-    await plantHeaderLine('s', { migratedFrom });
-    const error = await errorOf(store().resume('s'));
-    expect(error).toBeInstanceOf(SessionCorruptionError);
-    expect((error as Error).message).toMatch(message);
-  });
+    ['鍵不對', { bytes: 1, acceptedBytes: 1 }],
+    ['不是物件', 1],
+    ['acceptedBytes 比 bytes 大', { bytes: 1, acceptedBytes: 2, sha256: 'a'.repeat(64) }],
+    ['sha256 不對', { bytes: 1, acceptedBytes: 1, sha256: 'xyz' }],
+  ])(
+    'v0.6.x 遷移留下的 migratedFrom（%s）：略過不驗，照常讀、續接',
+    async (_name, migratedFrom) => {
+      await plantHeaderLine('s', { migratedFrom });
+      expect(await (await store().open('s', 'read')).read()).toEqual(EVENTS);
+      expect(await store().list()).toMatchObject({
+        unreadable: 0,
+        sessions: [{ header: { id: 's' } }],
+      });
+      expect((await resumeAndClose('s')).events).toEqual(EVENTS);
+    },
+  );
 });
 
 describe('空 id', () => {
@@ -312,13 +251,10 @@ describe('空 id', () => {
     expect((await resumeAndClose('')).events).toEqual([event(0)]);
   });
 
-  it('既有的舊兩檔：遷進 ~ 之後再續接', async () => {
+  it('既有的舊兩檔：拒讀，不建 ~', async () => {
     await writeTwoFile('', EVENTS);
-    const resumed = await store().resume('');
-    await resumed.stored.append([event(3)]);
-    await resumed.stored.close();
-    expect(existsSync(join(dir, '~', generationLogFilename(CURRENT)))).toBe(true);
-    expect((await resumeAndClose('')).events).toEqual([...EVENTS, event(3)]);
+    expect(await errorOf(store().resume(''))).toBeInstanceOf(SessionFormatUnsupportedError);
+    expect(existsSync(join(dir, '~'))).toBe(false);
   });
 });
 
@@ -354,40 +290,57 @@ describe('續接比這一版舊的世代', () => {
   });
 });
 
-describe('遷移當下當掉與並存', () => {
-  /** 遷完之後把舊 header 寫回去：新世代發佈了、墓碑還沒寫的樣子。 */
-  async function crashedBeforeTombstone(id: string): Promise<void> {
-    await writeTwoFile(id, EVENTS);
-    const legacy = legacyTwoFilePathsIn(dir, id);
-    const headerBefore = await readFile(legacy.header, 'utf8');
-    await resumeAndClose(id);
-    await writeFile(legacy.header, headerBefore);
-  }
-
-  it('舊日誌對得上 migratedFrom：讀新世代，下一次寫打開補墓碑', async () => {
-    await crashedBeforeTombstone('p');
-    expect(await (await store().open('p', 'read')).read()).toEqual(EVENTS);
-    expect((await resumeAndClose('p')).events).toEqual(EVENTS);
-    expect(JSON.parse(await readFile(legacyTwoFilePathsIn(dir, 'p').header, 'utf8'))).toMatchObject(
-      {
-        version: CURRENT,
-      },
-    );
+describe('舊路徑上的舊兩檔', () => {
+  it('只有舊兩檔：拒成 SessionFormatUnsupportedError，來源與會話目錄都不動', async () => {
+    await writeTwoFile('old', EVENTS);
+    const legacy = legacyTwoFilePathsIn(dir, 'old');
+    const before = [await readFile(legacy.header), await readFile(legacy.log)];
+    for (const error of [
+      await errorOf(store().open('old', 'read')),
+      await errorOf(store().resume('old')),
+    ]) {
+      expect(error).toBeInstanceOf(SessionFormatUnsupportedError);
+      expect((error as Error).message).toContain('v0.6.x');
+    }
+    expect([await readFile(legacy.header), await readFile(legacy.log)]).toEqual(before);
+    expect(existsSync(sessionPathsIn(dir, 'old').sessionDirectory)).toBe(false);
   });
 
-  it('遷移之後舊日誌又被寫過：兩份並存，報讀不懂', async () => {
-    await crashedBeforeTombstone('both');
-    await writeFile(legacyTwoFilePathsIn(dir, 'both').log, lines([...EVENTS, event(3)]));
+  it('世代檔在、舊路徑的 header 還是舊兩檔（含 v0.6.x 遷移到一半當掉的）：並存，報讀不懂，不挑一份', async () => {
+    const migratedFrom = { bytes: 1, acceptedBytes: 1, sha256: 'a'.repeat(64) };
+    const generation = await writeGeneration('both', CURRENT, EVENTS);
+    const text = await readFile(generation, 'utf8');
+    await writeFile(
+      generation,
+      `${JSON.stringify({ type: 'session', ...header('both', CURRENT), migratedFrom })}${text.slice(text.indexOf('\n'))}`,
+    );
+    await writeTwoFile('both', EVENTS);
     expect(await errorOf(store().open('both', 'read'))).toBeInstanceOf(SessionCorruptionError);
     expect(await errorOf(store().resume('both'))).toBeInstanceOf(SessionCorruptionError);
+    expect(await store().list()).toEqual({ sessions: [], unreadable: 1 });
   });
 
-  it('舊日誌大小沒變、內容被改過：雜湊對不上，同樣是並存', async () => {
-    await crashedBeforeTombstone('same-size');
-    const log = legacyTwoFilePathsIn(dir, 'same-size').log;
-    const text = await readFile(log, 'utf8');
-    await writeFile(log, text.replace('"seq":0', '"seq":9'));
-    expect(await errorOf(store().open('same-size', 'read'))).toBeInstanceOf(SessionCorruptionError);
+  it('v0.6.x 遷過舊兩檔的樣子（世代檔帶 migratedFrom、舊路徑是墓碑）：照常讀、續接，墓碑不動', async () => {
+    const migratedFrom = { bytes: 1, acceptedBytes: 1, sha256: 'a'.repeat(64) };
+    const generation = await writeGeneration('v06', CURRENT, EVENTS);
+    const text = await readFile(generation, 'utf8');
+    await writeFile(
+      generation,
+      `${JSON.stringify({ type: 'session', ...header('v06', CURRENT), migratedFrom })}${text.slice(text.indexOf('\n'))}`,
+    );
+    const { tombstone } = sessionPathsIn(dir, 'v06');
+    await writeFile(
+      tombstone,
+      `${JSON.stringify({ type: 'session', ...header('v06', CURRENT) })}\n`,
+    );
+    const before = await readFile(tombstone, 'utf8');
+    expect(await store().list()).toMatchObject({
+      unreadable: 0,
+      sessions: [{ header: { id: 'v06' } }],
+    });
+    expect(await (await store().open('v06', 'read')).read()).toEqual(EVENTS);
+    expect((await resumeAndClose('v06')).events).toEqual(EVENTS);
+    expect(await readFile(tombstone, 'utf8')).toBe(before);
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * **核准的問與答落成日誌**——[#1029](https://github.com/DemianLi/nexus-agent/issues/1029) 的驗收。
+ * **核准的問與答落成日誌**。
  *
  * 真的 `createNexusAgent`＋`createWireHandler`＋JSONL 落盤，掛 `@nexus/plugin-trajectory`，核准閘門是產品路徑的
  * `approvals.gate`。量四件事：
@@ -7,18 +7,17 @@
  * 1. **人那條路**（核准、拒絕、停在核准點按停止）：日誌上各自長出一對 `approval/asked`＋`approval/decided`，id 就是
  *    中斷的 id、`callId` 配得上 `tool/call`，decided 落在回答它的那一輪裡；拒絕的 `tool/result` 帶碼，**與「工具自己失敗」
  *    分得開**。
- * 2. **不必問人就確定的**（政策關掉、子代理）：閘門在圖內一次寫一對，沒有 `interrupt/raised`。
+ * 2. **不必問人就確定的**（子代理；政策關掉那一對由 `@nexus/core` 的 `approval.test.ts` 與下面的 CLI 路徑量）：閘門在圖內一次寫一對，沒有 `interrupt/raised`。
  * 3. **問答中斷不長核准事件**（`ask_user_question` 同樣是一顆 `interrupt/raised`）。
  * 4. **軌跡投影看得到**：中斷那一列帶 `approval`，即時 = 歷史 = 重開之後。
  *
  * 突變（量過，見 PR 內文）：拿掉碼 → 拒絕那條紅；拿掉 pump 的 asked／decided／收回 → 對應那條紅；拿掉閘門的圖內審計
- * → 政策關掉那條與子代理那條紅。
+ * → 子代理那條紅。
  */
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
@@ -53,12 +52,14 @@ import {
   humanChannelPlugin,
   loopbackRequest,
   TEST_BROWSER_AUTH,
+  pullUntil,
+  settled,
+  silentIo,
 } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
@@ -133,8 +134,7 @@ async function open(
   threadId: string,
   turns: readonly ScriptedTurn[],
   options: {
-    readonly approvalsEnabled?: boolean;
-    /** root 的核准政策來源（#437）；省略＝預設 `ask`。 */
+    /** root 的核准政策來源；省略＝預設 `ask`。 */
     readonly policy?: () => 'ask' | 'never';
     readonly plugins?: readonly PluginEntry[];
   } = {},
@@ -144,20 +144,13 @@ async function open(
     model: new ScriptedChatModel({ turns }),
     checkpointer: new MemorySaver(),
     plugins: [spyPlugin(), gatePlugin(), createTrajectoryPlugin(), ...(options.plugins ?? [])],
-    ...(options.approvalsEnabled === undefined && options.policy === undefined
-      ? {}
-      : {
-          approvals: {
-            ...(options.approvalsEnabled !== undefined && { enabled: options.approvalsEnabled }),
-            ...(options.policy !== undefined && { policy: options.policy }),
-          },
-        }),
+    ...(options.policy === undefined ? {} : { approvals: { policy: options.policy } }),
   });
   let registry: SessionRegistry | undefined;
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: emptyCommandPoint(),
       projections: built.projections,
       dispose: () => built.dispose(),
@@ -188,25 +181,8 @@ async function open(
   };
 }
 
-async function until(session: Session, done: (session: Session) => boolean): Promise<void> {
-  while (!done(session)) {
-    const next = await session.events.next();
-    if (next.done === true) break;
-    session.frames.push(next.value);
-    session.state = reduceConversation(session.state, next.value);
-  }
-}
-
 const requested = (session: Session): boolean =>
   session.frames.some((frame) => frame.method === 'input.requested');
-
-/** 這一輪收完了：模型講完 `turns` 輪話。 */
-const settled =
-  (turns: number) =>
-  (session: Session): boolean =>
-    session.state.status === 'idle' &&
-    session.state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >=
-      turns;
 
 async function respond(
   session: Session,
@@ -236,7 +212,7 @@ const trajectoryOf = (state: ConversationState): TrajectoryView | undefined =>
   state.projections[TRAJECTORY_PROJECTION]?.view as TrajectoryView | undefined;
 
 /**
- * 軌跡裡中斷的決策列，**按需拉**的（#1083）：推送的投影只留最新一個實體輪，答完核准之後中斷那一輪早已退成摘要，
+ * 軌跡裡中斷的決策列，**按需拉**的：推送的投影只留最新一個實體輪，答完核准之後中斷那一輪早已退成摘要，
  * 結局只在拉到的細節裡（整個邏輯輪，含 resume 輪）。錨點用第一個 `turn/start` 的位置。
  */
 async function pulledInterruptRows(
@@ -272,10 +248,10 @@ const SCRIPT_TWO_TURNS: readonly ScriptedTurn[] = [
 describe('人那條路：asked 在中斷的那一刻、decided 在回答的那一輪', () => {
   it('核准 → allowed-once；id 是中斷的 id、callId 配得上 tool/call；軌跡的中斷列帶 approval，即時 = 歷史', async () => {
     const session = await open('a1', SCRIPT_TWO_TURNS);
-    await until(session, requested);
+    await pullUntil(session, requested);
     const interruptId = approvalAt(session.state.pendings).interruptId;
     await respond(session, 'a1', 'approve');
-    await until(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     // 前提：工具真的跑了（核准那條走完），不是閘門根本沒觸發。
     expect(ran).toEqual([GATED]);
@@ -295,7 +271,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
       reason: `${GATED} 要人看過`,
     });
     expect(decided?.data).toEqual({ id: interruptId, outcome: 'allowed-once' });
-    // 兩顆都標可略過（純審計，不升格式版本，#507）。
+    // 兩顆都標可略過（純審計，不升格式版本）。
     expect(asked?.ignorable).toBe(true);
     expect(decided?.ignorable).toBe(true);
     // 順序：raised → asked → turn/end（停在核准點）→ 下一輪 turn/start(resume) → decided。
@@ -351,9 +327,9 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
       { content: '收工。' },
       { content: '再收一次工。' },
     ]);
-    await until(session, requested);
+    await pullUntil(session, requested);
     await respond(session, 'a2', 'reject');
-    await until(session, settled(3));
+    await pullUntil(session, (s) => settled(3)(s.state));
 
     expect(ran).toEqual([]);
     const decided = rootEvents(session, ['approval/decided']);
@@ -380,13 +356,13 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
 
   it('停在核准點按停止 → cancelled，落在收回的那一輪裡（turn/start 之後、turn/end 之前）', async () => {
     const session = await open('a3', SCRIPT_TWO_TURNS);
-    await until(session, requested);
+    await pullUntil(session, requested);
     // 停在核准點的那一輪先在日誌上收完，這時按停止走的才是收回那條路（不是中止一輪正在跑的）。
     await vi.waitFor(() => {
       expect(rootEvents(session, ['turn/end'])).toHaveLength(1);
     });
     await session.client.runCancel('a3');
-    await until(session, (each) => each.state.status === 'stopped');
+    await pullUntil(session, (each) => each.state.status === 'stopped');
 
     expect(ran).toEqual([]);
     const order = rootEvents(session, [
@@ -414,7 +390,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
 
   it('回覆看不懂（不是 approve 也不是 reject）→ 不放行，unavailable 落在回答它的那一輪裡，拒絕帶碼（#2027）', async () => {
     const session = await open('a5', SCRIPT_TWO_TURNS);
-    await until(session, requested);
+    await pullUntil(session, requested);
     const pending = approvalAt(session.state.pendings);
     // wire 只驗則數，不驗詞彙：這一則照樣送得進閘門。
     await session.client.inputRespond('a5', {
@@ -422,7 +398,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
       interrupt_id: pending.interruptId,
       response: { decisions: [{ type: 'maybe' }] },
     });
-    await until(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     expect(ran).toEqual([]);
     const order = rootEvents(session, [
@@ -466,11 +442,11 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
       { content: '收工。' },
       { content: '再收一次工。' },
     ]);
-    await until(session, requested);
+    await pullUntil(session, requested);
     const first = approvalAt(session.state.pendings).interruptId;
     await respond(session, 'a4', 'approve');
     // 第二顆以**同一個 id** 再掛上來（resume 輪），等它出現在 pendings 才答。
-    await until(session, (each) =>
+    await pullUntil(session, (each) =>
       each.state.pendings.some(
         (pending) => pending.kind === 'approval' && pending.interruptId !== first,
       ),
@@ -478,7 +454,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
     const second = approvalAt(session.state.pendings).interruptId;
     expect(second).not.toBe(first);
     await respond(session, 'a4', 'reject');
-    await until(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     const asked = rootEvents(session, ['approval/asked']).map((event) => event.data);
     expect(asked).toEqual([
@@ -516,7 +492,7 @@ async function interruptRowsAfterReopen(session: Session, threadId: string) {
   const reopened = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: rebuilt.agent as unknown as PumpAgent,
+      agent: rebuilt.agent,
       commands: emptyCommandPoint(),
       projections: rebuilt.projections,
       dispose: () => rebuilt.dispose(),
@@ -540,10 +516,10 @@ async function interruptRowsAfterReopen(session: Session, threadId: string) {
 describe('重開之後', () => {
   it('答完的：中斷列帶著 approval 與結局，和即時一樣', async () => {
     const session = await open('r1', SCRIPT_TWO_TURNS);
-    await until(session, requested);
+    await pullUntil(session, requested);
     const interruptId = approvalAt(session.state.pendings).interruptId;
     await respond(session, 'r1', 'approve');
-    await until(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
     const rows = await interruptRowsAfterReopen(session, 'r1');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -554,7 +530,7 @@ describe('重開之後', () => {
 
   it('停在核准點沒人答就關掉的：asked 開著、沒有結局（不憑空推一個），也不當掉', async () => {
     const session = await open('r2', SCRIPT_TWO_TURNS);
-    await until(session, requested);
+    await pullUntil(session, requested);
     await vi.waitFor(() => {
       expect(rootEvents(session, ['turn/end'])).toHaveLength(1);
     });
@@ -569,36 +545,6 @@ describe('重開之後', () => {
 });
 
 describe('不必問人就確定的：閘門在圖內一次寫一對', () => {
-  it('政策關掉 → asked＋decided(rejected) 落在 tool/call 與 tool/result 之間，沒有 interrupt/raised；碼是 APPROVAL_POLICY_NEVER', async () => {
-    const session = await open('p1', SCRIPT_TWO_TURNS, { approvalsEnabled: false });
-    await until(session, settled(2));
-
-    expect(ran).toEqual([]);
-    expect(rootEvents(session, ['interrupt/raised'])).toEqual([]);
-    const order = rootEvents(session, [
-      'tool/call',
-      'approval/asked',
-      'approval/decided',
-      'tool/result',
-    ]).map((event) => event.type);
-    expect(order).toEqual(['tool/call', 'approval/asked', 'approval/decided', 'tool/result']);
-    const [asked, decided] = rootEvents(session, ['approval/asked', 'approval/decided']);
-    expect(asked?.data).toMatchObject({ toolName: GATED, callId: 'call-alpha' });
-    expect(decided?.data).toEqual({
-      id: (asked?.data as { id: string }).id,
-      outcome: 'rejected',
-    });
-    expect(
-      (rootEvents(session, ['tool/result'])[0]?.data as { error?: { code: string } }).error?.code,
-    ).toBe(APPROVAL_POLICY_NEVER);
-    // 沒有人被擋下來等：軌跡上沒有中斷列。
-    expect(
-      trajectoryOf(session.state)
-        ?.turns.flatMap((turn) => turn.decisions)
-        .filter((decision) => decision.kind === 'interrupt'),
-    ).toEqual([]);
-  });
-
   it('前景子代理跟 root 的政策走（#328 第 1 項）：root 是 never 時子代理也確定性回絕，這一對寫進子代理自己的日誌，不寫進 root', async () => {
     const worker: PluginEntry = {
       plugin: {
@@ -636,7 +582,7 @@ describe('不必問人就確定的：閘門在圖內一次寫一對', () => {
       ],
       { plugins: [worker], policy: () => 'never' },
     );
-    await until(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     expect(ran).toEqual([]);
     const child = session
@@ -680,12 +626,12 @@ describe('問答中斷不長核准事件', () => {
       ],
       { plugins: [humanChannelPlugin(), createAskUserPlugin()] },
     );
-    await until(session, requested);
+    await pullUntil(session, requested);
     // 前提：中斷真的發生了，且記進日誌。
-    await until(session, () => rootEvents(session, ['interrupt/raised']).length === 1);
+    await pullUntil(session, () => rootEvents(session, ['interrupt/raised']).length === 1);
     expect(rootEvents(session, ['interrupt/raised'])).toHaveLength(1);
     expect(rootEvents(session, ['approval/asked', 'approval/decided'])).toEqual([]);
-    await until(session, (each) => {
+    await pullUntil(session, (each) => {
       const row = trajectoryOf(each.state)
         ?.turns.flatMap((turn) => turn.decisions)
         .find((decision) => decision.kind === 'interrupt');
@@ -712,8 +658,7 @@ describe('CLI 那條產品路徑', () => {
 
     await runCli({
       argv: ['--patch', patch, '--patch', approvalPatch, '--session-log', logs, '請回聲。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: () => undefined, error: () => undefined },
       env: { NEXUS_AGENT_HOME: join(dir, 'home') },
     });
@@ -738,7 +683,7 @@ describe('CLI 那條產品路徑', () => {
     const decided = events.find((event) => event.type === 'approval/decided');
     expect(asked?.data).toMatchObject({ toolName: 'echo', callId: 'cli-echo' });
     expect(decided?.data).toEqual({ id: (asked?.data as { id: string }).id, outcome: 'rejected' });
-    // 入口沒有人在（`approvals.enabled: false`）與核准政策是兩件事（#437）：這條路上政策仍是起始的 `ask`，被擋的原因在管道。
+    // 入口沒有人在（`approvals.enabled: false`）與核准政策是兩件事：這條路上政策仍是起始的 `ask`，被擋的原因在管道。
     expect(
       events.filter((event) => event.type === 'approval/policy').map((event) => event.data),
     ).toEqual([{ policy: 'ask' }]);

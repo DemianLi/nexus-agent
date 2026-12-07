@@ -30,16 +30,18 @@ import { DEFAULT_GOAL_ROUND_CAP, GOAL_ROUND_CAP_SOURCE } from './settings/goal-r
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
 import type { NexusAgentHandle } from './agent-factory.js';
-import { shippedPlugins } from './fixtures.js';
-import { goalId, SessionRegistry } from '@nexus/core';
-import { createGoalPlugin, goalCoreOf, goalPlugin } from './goal.fixture.js';
+import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows, silentIo } from './fixtures.js';
+import { SessionRegistry } from '@nexus/core';
+import { createGoalPlugin, goalCoreOf, goalPlugin, createGoalTurns } from './goal.fixture.js';
+import { startScriptedServe } from './scripted-serve.js';
 import { GOALS_SERVICE, renderGoalRoundPrompt } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
 
 /** 出貨清單上 `goal-round-cap` 那一列的上限：`runCli` 走出貨清單，披露那一行帶的就是它。 */
 const SHIPPED_ROUND_CAP = { limit: DEFAULT_GOAL_ROUND_CAP, source: GOAL_ROUND_CAP_SOURCE };
 
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
+const OPTIONAL_ARGV = ['--patch', OPTIONAL_ROWS_PATCH] as const;
 
 type NexusAgent = NexusAgentHandle['agent'];
 
@@ -70,7 +72,7 @@ async function build(turns: readonly ScriptedTurn[]): Promise<{
   });
   const sessions = new SessionRegistry('cli-driver');
   const detach = attachSession(sessions);
-  // **這一次組裝的那一份**（#459）：以前是問模組層級的 plugin 物件。
+  // 取**這一次組裝的那一份**，不是模組層級的 plugin 物件。
   const goals = goalCoreOf(services.use(GOALS_SERVICE));
   const warnings: string[] = [];
   const port: GoalDriverPort & { readonly warnings: string[] } = {
@@ -96,13 +98,7 @@ async function build(turns: readonly ScriptedTurn[]): Promise<{
 }
 
 /** 建一個上限 1 的目標，這樣續行剛好排一輪就停。 */
-const CREATE_TURNS: readonly ScriptedTurn[] = [
-  {
-    content: '',
-    toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 1 } }],
-  },
-  { content: '建好了。' },
-];
+const CREATE_TURNS: readonly ScriptedTurn[] = createGoalTurns(1);
 
 /** REPL 要的命令註冊點：一個都沒有，每一行都當一句話送給模型。 */
 const NO_COMMANDS = { find: () => undefined, list: () => [] };
@@ -179,7 +175,7 @@ describe('REPL 那條路自己排下一輪', () => {
 
     await expect(driveGoalRounds(agent, printer, log, port)).rejects.toThrow(/腳本只有/u);
     expect(log.events.map((event) => event.type)).toContain('turn/failed');
-    // #1557：`message` 與 `error.message` 是同一句。
+    // `message` 與 `error.message` 是同一句。
     const failed = log.events.find((event) => event.type === 'turn/failed')!.data as {
       message: string;
       error: { message: string };
@@ -219,7 +215,7 @@ describe('REPL 那條路自己排下一輪', () => {
   });
 
   /**
-   * **續行輪次拋錯之後，人再講一句話，續行不會接回來**（#660）。
+   * **續行輪次拋錯之後，人再講一句話，續行不會接回來**。
    *
    * 上一條只驗到「拋錯之後緊接著再問一次，不排」——那時停得住，是因為日誌的最後一輪還是 `turn/failed`。
    * 人再講一句、那一輪正常收工之後，最後一輪就不是了，要靠拋錯那一刻收回的授權擋住。走真的 REPL 迴圈，
@@ -227,11 +223,7 @@ describe('REPL 那條路自己排下一輪', () => {
    */
   it('REPL：續行輪次拋錯、人再說一句，續行不會接回；目標的耐久狀態不動', async () => {
     const { agent, log, goals, port, stop } = await build([
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(5),
       { content: '', error: '供應商過載' },
       { content: '好的，我等你。' },
       { content: '不該被讀到。' },
@@ -244,7 +236,7 @@ describe('REPL 那條路自己排下一輪', () => {
     // 續行那一輪跑壞了；人說的那一句正常收工；之後沒有第二個續行輪。
     expect(out.join('\n')).toContain('供應商過載');
     expect(startKinds(log)).toEqual(['message', 'goal', 'message']);
-    // 授權收回，耐久的相位與修訂號不動（Q8：目標狀態不動）。
+    // 授權收回，耐久的相位與修訂號不動。
     const view = goals.serviceFor(log)?.get();
     expect(view).toMatchObject({ activation: 'disarmed', phase: 'active', roundsStarted: 1 });
     expect(view?.revision).toBe(1);
@@ -252,16 +244,15 @@ describe('REPL 那條路自己排下一輪', () => {
   });
 
   /**
-   * **新開的 REPL 第一行就打 `/goal`，之後自己開始續行**（[#661](https://github.com/DemianLi/nexus-agent/issues/661)）。
-   * 真的 `runCli`、真的斜線命令、出貨清單：這個行程裡一輪都還沒跑過，以前「命令也算一次機會」在這裡答的是
-   * `no-turn`，畫面回了「目標建好了」就沒下文。
+   * **新開的 REPL 第一行就打 `/goal`，之後自己開始續行**。
+   * 真的 `runCli`、真的斜線命令、出貨清單：這個行程裡一輪都還沒跑過。
    */
   it('REPL 第一行就打 /goal：不說話，第 1 輪續行自己開始', async () => {
     const { printer, out } = recorder();
     const input = new PassThrough();
     input.end(`/${GOAL_COMMAND_NAME} 把 CI 修綠\n/exit\n`);
     await runCli({
-      argv: ['--goal-driver', '--max-goal-rounds', '1'],
+      argv: [...OPTIONAL_ARGV, '--goal-driver', '--max-goal-rounds', '1'],
       input,
       output: new PassThrough(),
       printer,
@@ -277,7 +268,7 @@ describe('REPL 那條路自己排下一輪', () => {
     const input = new PassThrough();
     input.end(`/${GOAL_COMMAND_NAME} 把 CI 修綠\n/exit\n`);
     await runCli({
-      argv: [],
+      argv: [...OPTIONAL_ARGV],
       input,
       output: new PassThrough(),
       printer,
@@ -289,17 +280,13 @@ describe('REPL 那條路自己排下一輪', () => {
   });
 
   /**
-   * **CLI 那條路上，續行輪次的頭也不清零重複工具提醒的計數**（[#662](https://github.com/DemianLi/nexus-agent/issues/662)）。
+   * **CLI 那條路上，續行輪次的頭也不清零重複工具提醒的計數**。
    * 與 `goal-driver-pump.test.ts` 同一個劇本：這條路自己造那則 `HumanMessage`（`runTurn`），所以要各驗一次。
    */
   it('續行輪次的頭不清零：第 2 輪的第 1 次呼叫是總第 3 次，模型拿到提醒', async () => {
     const echo = { name: ECHO_TOOL_NAME, args: { message: 'x' } };
     const { agent, log, port, state, stop } = await build([
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 2 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(2),
       { content: '', toolCalls: [echo] },
       { content: '', toolCalls: [echo] },
       { content: '第一輪結束。' },
@@ -336,94 +323,6 @@ describe('REPL 那條路自己排下一輪', () => {
 });
 
 /**
- * **這一組驗的是「伴生的武裝跟排程器無關」**，而那句話寫在三個檔頭裡
- * （`invariant.ts`、`index.ts`、`goal-driver.ts`）。
- *
- * `invariant.test.ts` 那一組是同一個形狀，但它自己組配套入口；這裡走的是**真的預設清單**
- * ——出貨清單裡同時有 goal 域與它的配套入口，而旗標關著。只在掛了排程器時才擋
- * 的檢查，對一顆手寫或寫壞的輪次是零防守，而那正是這裡量的東西。
- */
-describe('伴生在預設組裝上是武裝的，旗標關著也一樣', () => {
-  const CREATED = {
-    kind: 'goal/change' as const,
-    version: 1 as const,
-    operation: 'create' as const,
-    goal: {
-      id: goalId('goal-x'),
-      revision: 1,
-      objective: '把 CI 修綠',
-      phase: 'active' as const,
-      maxGoalRounds: 8,
-    },
-    roundsStarted: 0,
-    createdAt: 10,
-    updatedAt: 10,
-  };
-
-  async function watchDefaultAssembly(
-    write: (log: SessionLog) => void,
-  ): Promise<{ violations: string[]; kinds: string[] }> {
-    const { dispose, sessions, sessionLog, attachInvariants } = await createCliAgent(
-      { live: false },
-      shipped,
-    );
-    const violations: string[] = [];
-    const original = console.error;
-    console.error = (message: unknown) => void violations.push(String(message));
-    const detach = attachInvariants(sessions);
-    try {
-      write(sessionLog);
-    } finally {
-      detach?.();
-      console.error = original;
-      await dispose();
-    }
-    return { violations, kinds: startKinds(sessionLog) };
-  }
-
-  it('一顆內容對不上的續行輪次被報出來', async () => {
-    const { violations } = await watchDefaultAssembly((log) => {
-      log.append('goal/change', CREATED);
-      log.append('turn/start', {
-        kind: 'goal',
-        text: '亂寫的續行文字',
-        goalId: CREATED.goal.id,
-        revision: 1,
-        round: 1,
-      });
-    });
-    expect(violations.join('\n')).toMatch(/第 1 輪內容不是這個套件算出來的續行文字/u);
-  });
-
-  it('一顆身分對不上的續行輪次也被報出來', async () => {
-    const { violations } = await watchDefaultAssembly((log) => {
-      log.append('turn/start', {
-        kind: 'goal',
-        text: '沒有目標卻排了一輪',
-        goalId: goalId('goal-nope'),
-        revision: 1,
-        round: 1,
-      });
-    });
-    expect(violations.join('\n')).toMatch(/不是目前 active 目標的下一個準入輪次/u);
-  });
-
-  it('文字對得上的那一顆一聲都不吭', async () => {
-    const { violations } = await watchDefaultAssembly((log) => {
-      log.append('goal/change', CREATED);
-      log.append('turn/start', {
-        kind: 'goal',
-        text: renderGoalRoundPrompt(CREATED.goal, 1),
-        goalId: CREATED.goal.id,
-        revision: 1,
-        round: 1,
-      });
-    });
-    expect(violations).toEqual([]);
-  });
-});
-
-/**
  * 命令列那條上限。**它存在的理由是目標自己那條不歸操作的人管**：`service.ts:254` 是
  * `request.maxGoalRounds ?? this.#defaultMaxGoalRounds`，`??` 不是 `Math.min`，所以模型在
  * `create_goal` 裡填的數字贏過組裝點給的預設。這一份釘的是「模型填了一個大數字，人設的
@@ -432,11 +331,7 @@ describe('伴生在預設組裝上是武裝的，旗標關著也一樣', () => {
 describe('--max-goal-rounds', () => {
   it('模型自己填 5，人給 1，就只跑得到 1 輪', async () => {
     const { agent, log, goals, port, stop } = await build([
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(5),
       { content: '再看看。' },
       { content: '不該跑到這一輪。' },
     ]);
@@ -454,16 +349,12 @@ describe('--max-goal-rounds', () => {
   });
 
   /**
-   * **人恢復之後重新起算**（[#1623](https://github.com/DemianLi/nexus-agent/issues/1623)，#1614 Q-A2 (a)）：上限 1，跑 1 輪就擋；
-   * 人恢復目標之後再跑 1 輪才又擋。以前比的是累計，恢復成功了，排程器下一次決定卻馬上又記 `round-cap`，一輪都續不了。
+   * **人恢復之後重新起算**：上限 1，跑 1 輪就擋；
+   * 人恢復目標之後再跑 1 輪才又擋。
    */
   it('round-cap 之後人恢復，重新起算再跑滿上限', async () => {
     const { agent, log, goals, port, stop } = await build([
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(5),
       { content: '第 1 輪。' },
       { content: '第 2 輪。' },
       { content: '不該跑到這一輪。' },
@@ -491,11 +382,7 @@ describe('--max-goal-rounds', () => {
    */
   it('同一份腳本不給上限就跑滿模型自己填的 5——對照組', async () => {
     const { agent, log, goals, port, stop } = await build([
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(5),
       { content: '第 1 輪。' },
       { content: '第 2 輪。' },
       { content: '第 3 輪。' },
@@ -539,7 +426,7 @@ describe('披露', () => {
   });
 
   /**
-   * **兩個入口的預設相反（#445），所以「怎麼換邊」那半句也要跟著入口講。** serve 關著時叫人去加
+   * **兩個入口的預設相反，所以「怎麼換邊」那半句也要跟著入口講。** serve 關著時叫人去加
    * `--goal-driver` 等於叫人加一個本來就是預設的旗標；serve 也沒有 `--max-goal-rounds`，不能提它。
    */
   it('serve 的披露：開著說得出怎麼關，關著說得出是誰關的，而且都不提 CLI 的旗標', () => {
@@ -567,12 +454,41 @@ describe('披露', () => {
     expect(formatGoalDriverDisclosure(true)).toContain('也沒有給 --max-goal-rounds');
   });
 
+  it('出貨組成沒掛 goal：兩個入口預設的那一行都說沒有作用，不說開啟', async () => {
+    const { printer, out } = recorder();
+    await runCli({
+      argv: ['--goal-driver', '看一下'],
+      ...silentIo(),
+      printer,
+      env: {},
+    });
+    const served: string[] = [];
+    const server = await startScriptedServe([{ content: '好。' }], {
+      log: (line) => served.push(line),
+    });
+    await server.close();
+    for (const said of [out.join('\n'), served.join('\n')]) {
+      expect(said).toContain('續行：沒有作用（goal 那一列沒掛');
+      expect(said).not.toContain('續行：開啟');
+    }
+  });
+
+  it('goal 列打開之後，serve 印的那一行照實說開啟', async () => {
+    const served: string[] = [];
+    const server = await startScriptedServe([{ content: '好。' }], {
+      optionalRows: true,
+      log: (line) => served.push(line),
+    });
+    await server.close();
+    expect(served.join('\n')).toContain('續行：開啟');
+    expect(served.join('\n')).not.toContain('沒有作用');
+  });
+
   it('runCli 印的那一行帶著真的生效值', async () => {
     const { printer, out } = recorder();
     await runCli({
-      argv: ['--goal-driver', '--max-goal-rounds', '2', '把這句話回聲一次。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      argv: [...OPTIONAL_ARGV, '--goal-driver', '--max-goal-rounds', '2', '把這句話回聲一次。'],
+      ...silentIo(),
       printer,
       env: {},
     });
@@ -584,11 +500,9 @@ describe('披露', () => {
   /**
    * **開著旗標、沒有 active goal 時安靜地什麼都不做，不是拋。**
    *
-   * **這一條看不出 goal 域在不在**，而它以前的檔頭聲稱看得出來——那句話是假的：假模型腳本
+   * **這一條看不出 goal 域在不在**：假模型腳本
    * 從來不設 goal，所以「沒有 goal 域」與「有 goal 域但沒有 active goal」在畫面上一模一樣
-   * （實測：把這份 patch 清空、或把它的 `id` 打錯，這一條照樣綠）。在
-   * [#455](https://github.com/DemianLi/nexus-agent/issues/455) 拿掉 `--plugins` 之前也一樣假，
-   * 換掉整份清單只是同一個觀察。
+   * （實測：把這份 patch 清空、或把它的 `id` 打錯，這一條照樣綠）。
    *
    * 「這一次組裝到底有沒有那個服務」由下一條用 REPL 的 `/goal` 問——那個觀察點分得開。
    * 排程器對 `goals === undefined` 的行為由 `goal-driver-pump.test.ts` 在單元層釘。
@@ -596,15 +510,14 @@ describe('披露', () => {
   it('patch 把 goal 那一列關掉之後，開著旗標也安靜地什麼都不做', async () => {
     const { printer, out } = recorder();
     await runCli({
-      argv: ['--patch', 'src/goal-disabled.patch.yml', '--goal-driver', '動手'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      argv: [...OPTIONAL_ARGV, '--patch', 'src/goal-disabled.patch.yml', '--goal-driver', '動手'],
+      ...silentIo(),
       printer,
       env: {},
     });
     const said = out.join('\n');
-    // 披露照樣說「開啟」——旗標真的開著，說謊的披露比沒有披露更糟。
-    expect(said).toContain(formatGoalDriverDisclosure(true, SHIPPED_ROUND_CAP));
+    expect(said).toContain(formatGoalDriverDisclosure(true, SHIPPED_ROUND_CAP, 'cli', false));
+    expect(said).not.toContain('續行：開啟');
     // 但一輪都沒排，也沒有任何抱怨。
     expect(said).not.toContain('[續行] 第');
     expect(said).not.toContain('[續行] 排下一輪時出事');
@@ -622,7 +535,7 @@ describe('披露', () => {
     const input = new PassThrough();
     input.end(`/${GOAL_COMMAND_NAME} 隨便一個目標\n/exit\n`);
     await runCli({
-      argv: ['--patch', 'src/goal-disabled.patch.yml'],
+      argv: [...OPTIONAL_ARGV, '--patch', 'src/goal-disabled.patch.yml'],
       input,
       output: new PassThrough(),
       printer,
@@ -639,9 +552,10 @@ describe('披露', () => {
     for (const on of [false, true]) {
       const { printer, out } = recorder();
       await runCli({
-        argv: on ? ['--goal-driver', '把這句話回聲一次。'] : ['把這句話回聲一次。'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        argv: on
+          ? [...OPTIONAL_ARGV, '--goal-driver', '把這句話回聲一次。']
+          : [...OPTIONAL_ARGV, '把這句話回聲一次。'],
+        ...silentIo(),
         printer,
         env: {},
       });
@@ -651,16 +565,13 @@ describe('披露', () => {
 });
 
 /**
- * **排程器問的是哪一份 goal 域**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)）。
+ * **排程器問的是哪一份 goal 域**。
  *
  * 這一組量的是交付物：出貨的那份清單（`harness/apps/harness/cordis.yml`），與 `createCliAgent` 真的組出來的東西。
- * 在手搭的 registry 上驗隔離證明不了這條——**清單裡掛的是哪一顆物件**才是以前串台的來源。
+ * 在手搭的 registry 上驗隔離證明不了這條——**清單裡掛的是哪一顆物件**才是會串台的地方。
  */
 describe('goals 服務綁的是這一次組裝', () => {
   it('出貨清單上有 goal 那一列，而且它掛的不是測試外殼——組出來的 agent 拿得到 goals 服務', async () => {
-    // 遷上樹之前這裡守的是「清單上掛的是模組層級那一顆 plugin 物件」；現在 goal 是 `cordis.yml` 的一列（`@nexus/plugin-goal`，
-    // 樹上的函式插件），守的是交付物：清單上恰好一列 goal、它的 plugin 不是 `goal.fixture.ts` 那顆相容層外殼，
-    // 而這一份出貨清單組出來的 agent 手上有 `goals` 服務。
     const rows = shipped.filter((entry) => entry.id === 'goal');
     expect(rows).toHaveLength(1);
     expect(rows[0]?.plugin).not.toBe(goalPlugin);
@@ -675,9 +586,7 @@ describe('goals 服務綁的是這一次組裝', () => {
   /**
    * **`goalDriverPort` 自己那三格要真的打到注入進來的那一份。**
    *
-   * 其餘每一條排程器測試都自己搭一個 port（要塞得進替身與計數），所以
-   * `goalDriverPort` 這個函式本身一直沒有人驅動過——把它的 `goal()` 改成永遠回
-   * `undefined`，整套 harness 測試照樣綠（實測）。這一條就是那個洞。
+   * 其餘每一條排程器測試都自己搭一個 port（要塞得進替身與計數），不經 `goalDriverPort`。
    */
   it('goalDriverPort 的 goal / block / disarm 都打在注入的那一份上', async () => {
     const built = await createCliAgent({ live: false }, shipped);
@@ -710,7 +619,7 @@ describe('goals 服務綁的是這一次組裝', () => {
   });
 
   /**
-   * **`goalDriverPort` 把等子代理的口原樣交出去**（#1575）：排程器的測試都自己搭 port，這個函式的第五格沒人驅動過。
+   * **`goalDriverPort` 把等子代理的口原樣交出去**：排程器的測試都自己搭 port。
    * 拿掉那一行展開，整套排程器測試照樣綠——這一條是它的紅燈。沒給就缺席（CLI、沒有背景 host）。
    */
   it('goalDriverPort 的 waitForChildren：給了原樣交出，沒給就缺席', async () => {
@@ -738,8 +647,8 @@ describe('goals 服務綁的是這一次組裝', () => {
   });
 
   /**
-   * **serve 交給 wire handler 的 `goalDriver` 工廠**（#1575 W4）：N0372 在產品路徑上的效果完全靠它把 `waitForChildren` 轉進
-   * `goalDriverPort`。以前它是 `serve.ts` 裡的行內閉包，拿掉那一格所有測試照樣綠；現在是具名的 `serveGoalDriver`，`serve-run.ts` 只用它。
+   * **serve 交給 wire handler 的 `goalDriver` 工廠**：產品路徑上等子代理的效果完全靠它把 `waitForChildren` 轉進
+   * `goalDriverPort`。`serve-run.ts` 只用具名的 `serveGoalDriver`。
    */
   it('serveGoalDriver：waitForChildren 原樣轉進 port，flush／warn／roundCap 也各到各的位置', async () => {
     const built = await createCliAgent({ live: false }, shipped);
@@ -775,7 +684,7 @@ describe('goals 服務綁的是這一次組裝', () => {
       }
       const firstGoals = goalCoreOf(first.goals);
       const secondGoals = goalCoreOf(second.goals);
-      // **不是同一個把手**：以前兩次組裝共用模組層級那一格。
+      // **不是同一個把手**：兩次組裝不共用模組層級的一格。
       expect(firstGoals).not.toBe(secondGoals);
 
       first.attachSession(first.sessions);

@@ -1,13 +1,12 @@
 /**
- * 掛上之後連線掉了會恢復嗎（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）：**真的殺 stdio 子行程**。
+ * 掛上之後連線掉了會恢復嗎：**真的殺 stdio 子行程**。
  *
- * 退避與預算的逐毫秒判準在 [`supervisor.test.ts`](./supervisor.test.ts)（假計時器）；這裡量接線——已註冊的舊工具物件
+ * 退避與預算的逐毫秒判準在 `@nexus/mcp-pool` 的 `supervisor.test.ts`（假計時器）；這裡量接線——已註冊的舊工具物件
  * 在重連之後又叫得動、定義逐位元組不變、關閉之後不再起新子行程、放棄之後工具對模型隱藏。零外部連線、不需要任何 key。
  *
  * 每台子行程帶一個獨一無二的記號參數，用 `pgrep -f` 只數自己的，所以同時跑的別的測試檔不會互相干擾。
  */
 
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -17,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { CHANNEL_SERVICE, createHostServicesPlugin, HUMAN_INPUT_CONFIG_KEY } from '@nexus/core';
 import type { PluginEntry, PluginRegistry } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
+import { killAll, waitFor } from './test-processes.fixture.js';
 import { describe, expect, it } from 'vitest';
 import type { McpPluginOptions } from './index.js';
 import { RELEASE_NOTE } from './fixture-tools.js';
@@ -27,22 +28,6 @@ const FIXTURE_SERVER = fileURLToPath(new URL('./fixture-server.ts', import.meta.
 const MODERN_SERVER = fileURLToPath(new URL('./modern-stdio-server.ts', import.meta.url));
 const FAST = { initialDelayMs: 40, maxDelayMs: 160, maxAttempts: 5 } as const;
 const TOOL = 'mcp__srv__fetch_release_note';
-
-/**
- * 命令列含記號的行程。**不經 shell**：`sh -c "pgrep … || true"` 在 Linux 的 dash 上不會 exec，shell 自己的命令列也含記號，
- * 會多數到一個（CI 上實際發生過）。`pgrep` 沒有任何命中時以 1 結束。
- */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
 
 /** 一台帶獨一無二記號的假 server；`pids()` 只數它自己的子行程。 */
 function server(
@@ -67,14 +52,6 @@ function server(
   };
 }
 
-async function waitFor(check: () => Promise<boolean> | boolean, ms = 10_000): Promise<void> {
-  const start = Date.now();
-  while (!(await check())) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-}
-
 /** 到目前為止這個 registry 的 logger 收到的話（只取訊息，不看是誰說的）。 */
 const loggedBy = (registry: PluginRegistry): string[] =>
   registry.logger.warnings().map(({ message }) => message);
@@ -94,23 +71,6 @@ function definitions(registry: PluginRegistry): string {
     }),
   );
 }
-
-/**
- * 對這些行程各送一次 SIGKILL。pid 不是大於 1 的整數就丟錯、不送：`process.kill(0, …)` 殺整個行程群組（含 vitest 主行程與外層 shell），
- * 而 `Number('')` 就是 0（#1712；`harness/apps/harness/src/test-pids.fixture.ts` 是同一份）。
- */
-const killAll = (pids: number[]) => {
-  for (const pid of pids) {
-    if (!(Number.isInteger(pid) && pid > 1))
-      throw new RangeError(`不是可以送訊號的 pid：${String(pid)}`);
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch (error) {
-      // 已經不在了（ESRCH）以外的錯不吞。
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-    }
-  }
-};
 
 describe('殺掉 stdio 子行程', () => {
   it('舊工具物件在重連之後又叫得動，定義逐位元組不變，資源工具也恢復；進度寫進日誌', async () => {
@@ -270,7 +230,7 @@ describe('殺掉 stdio 子行程', () => {
   /**
    * **重連也查指引上限**（[#1824](https://github.com/DemianLi/nexus-agent/issues/1824)），照 dsh（`mcp-client/src/connection.ts:318-322`）：
    * 每次嘗試都查，超過就算這次失敗。首連帶著沒超過的指引連上；改寫指引檔之後殺掉子行程，重連拿到的指引超過上限。
-   * 那些嘗試的子行程在 `tools/list` 之後才失敗，當場收掉（[#1835](https://github.com/DemianLi/nexus-agent/issues/1835)）：放棄之後、
+   * 那些嘗試的子行程在 `tools/list` 之後才失敗，當場收掉：放棄之後、
    * dispose 之前就一個都不剩。
    */
   it('重連拿到超過上限的指引：每次嘗試都算失敗、日誌寫明上限，用完次數就放棄', async () => {
@@ -312,7 +272,7 @@ describe('殺掉 stdio 子行程', () => {
 });
 
 /**
- * **收尾有期限**（[#1543](https://github.com/DemianLi/nexus-agent/issues/1543)）：重連卡在一台不回 initialize 的 server 上時，
+ * **收尾有期限**：重連卡在一台不回 initialize 的 server 上時，
  * 關閉不被它拖住。沒有期限的話，同樣的布置要等 SDK 的請求逾時（實測約 120 秒）：dispose 先等進行中的握手。
  */
 describe('握手卡住時關閉', () => {
@@ -361,7 +321,7 @@ describe('握手卡住時關閉', () => {
 });
 
 /**
- * **重連前的關閉屏障**（#1543）：server 包在會起孫行程的 wrapper 裡（例如 `npx`），孫行程握著 stdout 時，SDK stdio 的 `close()`
+ * **重連前的關閉屏障**：server 包在會起孫行程的 wrapper 裡（例如 `npx`），孫行程握著 stdout 時，SDK stdio 的 `close()`
  * 等 2 秒就回（送了訊號、不等 close 事件），子行程的 close 事件要等孫行程放手才來（實測：`close()` 2002 ms 回來，`onclose` 8 秒內
  * 沒來；沒有孫行程時兩者都是 6 ms）。這時起第二代，兩代 server 會同時活著，所以要停下來。
  */
@@ -414,7 +374,7 @@ describe('重連前的關閉屏障', () => {
 });
 
 /**
- * 在行程內等人回答的 loop（native，[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）不從頭重跑工具：反問的下一輪接著送。
+ * 在行程內等人回答的 loop（native，）不從頭重跑工具：反問的下一輪接著送。
  * 等的期間連線掉了、重連上了，下一輪要送到當下那一代，不是問人之前那一代。
  */
 describe('等人回答的期間重連', () => {

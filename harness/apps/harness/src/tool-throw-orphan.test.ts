@@ -1,5 +1,5 @@
 /**
- * **工具本體拋錯，不留下沒人接的 rejection**——[#346](https://github.com/DemianLi/nexus-agent/issues/346) 的驗收。
+ * **工具本體拋錯，不留下沒人接的 rejection**。
  *
  * v3 `streamEvents` 替每一次工具呼叫（子代理那層、子代理本身也各一份）建一顆 `output` promise，
  * 沒有人有義務去 await 它。工具本體一拋錯，工具自己的 run manager 當下就發 `tool-error`
@@ -14,6 +14,7 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
+import { adaptLangGraph } from '@nexus/core';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -27,7 +28,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const OVERLOADED = 'Service temporarily overloaded';
 
@@ -96,7 +96,7 @@ async function runOnce(
     checkpointer: new MemorySaver(),
     plugins: [...plugins],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'tool-throw');
+  const pump = new ThreadPump(built.agent, 'tool-throw');
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '跑。' });
@@ -165,8 +165,7 @@ describe('工具本體拋錯（#346）', () => {
   ])(
     '%s那一輪的模型呼叫拋錯（#327 那次）：root 的 task 拿到錯誤、這一輪照跑完，沒有未處理的 rejection',
     async (_label, subagentType) => {
-      // 對上 dsh：子代理失敗 → 父代理那顆委派工具 `isError`，父代理那一輪照跑
-      // （`packages/subagent/tool-subagent/src/index.ts:207-214`）。
+      // 子代理失敗 → 父代理那顆委派工具 `isError`，父代理那一輪照跑。
       const root = await runOnce(
         [
           delegate(subagentType),
@@ -195,7 +194,7 @@ describe('工具本體拋錯（#346）', () => {
         { name: 'worker', description: '幹活的。', systemPrompt: '幹活。', tools: [boom] },
       ],
     });
-    const pump = new ThreadPump(agent as unknown as PumpAgent, 'bare-deep-agent');
+    const pump = new ThreadPump(adaptLangGraph(agent), 'bare-deep-agent');
 
     await expect(pump.submit({ kind: 'message', text: '跑。' })).rejects.toThrow(OVERLOADED);
     await pump.whenIdle();

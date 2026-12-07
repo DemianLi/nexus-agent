@@ -1,11 +1,10 @@
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
-import { tool } from '@langchain/core/tools';
+import { adaptLangGraph } from '@nexus/core';
 import { MemorySaver } from '@langchain/langgraph';
 import type { Event } from '@nexus/wire';
 import { commandPath, createWireClient, INBOX, streamPath, TITLE, TODOS } from '@nexus/wire';
 import { createDeepAgent, StateBackend } from 'deepagents';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -15,11 +14,16 @@ import {
   emptyCommandPoint,
   loopbackRequest,
   noSessions,
+  issueTestCookie,
   TEST_BROWSER_AUTH,
+  testLoginSessions,
   testSessionCookie,
+  recordingTool,
+  useCleanup,
 } from './fixtures.js';
-import { BrowserAuth } from './browser-auth.js';
 import { createWireHandler } from './wire-handler.js';
+
+const { defer } = useCleanup();
 
 /**
  * web 與 agent 之間那條線。
@@ -29,24 +33,10 @@ import { createWireHandler } from './wire-handler.js';
  * client。兩邊的工具呼叫與逐輪文字必須一樣。這條路徑上沒有任何 port、網路或憑證：
  * handler 是 `(Request) => Response`，測試自己當載體。
  *
- * 其餘每一條都對著決策 6 記下的一個實測約束，紅了就代表那個約束變了。
+ * 其餘每一條都對著一個實測約束，紅了就代表那個約束變了。
  */
 
 const BASE_URL = 'http://wire.test';
-
-function recordingTool(calls: string[]) {
-  return tool(
-    ({ text }: { text: string }) => {
-      calls.push(text);
-      return `已記下：${text}`;
-    },
-    {
-      name: 'take_note',
-      description: '把一段文字記下來。',
-      schema: z.object({ text: z.string().describe('要記下的內容') }),
-    },
-  );
-}
 
 interface Built {
   readonly agent: PumpAgent;
@@ -66,7 +56,7 @@ function buildAgent(turns: readonly ScriptedTurn[], options: { gated?: boolean }
         }
       : {}),
   });
-  return { agent: agent as unknown as PumpAgent, calls };
+  return { agent: adaptLangGraph(agent), calls };
 }
 
 /** 把 handler 當成 fetch 用——瀏覽器端跑的是同一份 client。 */
@@ -157,13 +147,10 @@ function toolCallsFromWire(frames: readonly Event[]): { id: string; name: string
 /**
  * 會炸的模型。
  *
- * 讓**模型**炸而不是讓工具炸，是刻意的：**工具那條路現在根本炸不起來**——圍堵由 fold
- * 打底進 root 與每個 subagent（[#159](https://github.com/DemianLi/nexus-agent/issues/159)），
+ * 讓**模型**炸而不是讓工具炸，是刻意的：**工具那條路根本炸不起來**——圍堵由 fold
+ * 打底進 root 與每個 subagent，
  * 工具拋錯只會換來一則 error ToolMessage，run 照樣走完。這裡要驗的是「run 失敗時線上
  * 看得到原因」，需要一個真的會讓 run 死掉的東西，而模型那一側是。
- *
- * （這條路以前另外還會多一個 `run.output.catch()` 攔不掉的 unhandled rejection，那是
- * 開發計劃 Phase 4 記著的「工具拋錯就整場死」。現在那個前提沒了。）
  */
 class ThrowingModel extends ScriptedChatModel {
   /** 基座的 `bindTools` 會回一個 `ScriptedChatModel`，覆寫掉才輪得到這個子類。 */
@@ -235,8 +222,8 @@ describe('線的兩端對得起來', () => {
     );
     const methods = new Set(frames.map((frame) => frame.method));
     expect([...methods].sort()).toEqual(['custom', 'lifecycle', 'messages', 'tools']);
-    // `custom` 在白名單裡，這一段上來的只有 pump 從日誌合成的那三種：送出佇列（送進來一顆、開跑時領走一顆，#637）、
-    // 開新一輪時清空待辦清單（#575）與第一句的標題（#647）。清空待辦由 `turn/start` 當場觸發，所以排在領走前面。
+    // `custom` 在白名單裡，這一段上來的只有 pump 從日誌合成的那三種：送出佇列（送進來一顆、開跑時領走一顆）、
+    // 開新一輪時清空待辦清單與第一句的標題。清空待辦由 `turn/start` 當場觸發，所以排在領走前面。
     // 圖自己往 `custom` 寫的不上線，見 `present-tool.test.ts` 的「圖自己發的 custom frame 不上線」。
     const runId = (started as { result: { run_id: string } }).result.run_id;
     const sentence = { id: runId, text: '記一筆。', source: { kind: 'user' } };
@@ -249,7 +236,7 @@ describe('線的兩端對得起來', () => {
         name: INBOX,
         payload: { items: [], nextStep: [], claimed: { id: runId, text: '記一筆。' } },
       },
-      // 第一句開跑：領走之後寫退回標題、當場推一顆（#647），也比這一輪模型與工具的 frame 早。
+      // 第一句開跑：領走之後寫退回標題、當場推一顆，也比這一輪模型與工具的 frame 早。
       { name: TITLE, payload: { title: '記一筆。' } },
     ]);
     // 領走那一顆比這一輪模型與工具的任何 frame 都早：畫面據它畫人的泡泡，泡泡要在回覆之前。
@@ -379,7 +366,7 @@ describe('一條下行接得起 N 個 run', () => {
     controller.abort();
     await events.return(undefined);
 
-    // run 自己會前進：不抽它也照跑（決策 6 的第 1 條）。
+    // run 自己會前進：不抽它也照跑。
     for (let i = 0; i < 50 && calls.length === 0; i += 1) {
       await new Promise((resolve) => setImmediate(resolve));
     }
@@ -390,11 +377,13 @@ describe('一條下行接得起 N 個 run', () => {
 
 describe('失敗與拒絕', () => {
   it('run 炸掉時原因先上線，下行不跟著斷', async () => {
-    const agent = createDeepAgent({
-      model: new ThrowingModel({ turns: ONE_CALL }),
-      tools: [recordingTool([])],
-      backend: new StateBackend(),
-    }) as unknown as PumpAgent;
+    const agent = adaptLangGraph(
+      createDeepAgent({
+        model: new ThrowingModel({ turns: ONE_CALL }),
+        tools: [recordingTool([])],
+        backend: new StateBackend(),
+      }),
+    );
     const { client } = connect(agent);
     const events = await client.openEvents('t6', { channels: ['lifecycle'] });
     await client.runStart('t6', '記一筆。');
@@ -449,7 +438,7 @@ describe('失敗與拒絕', () => {
     });
 
     // **斜線命令那兩支受同一條規則管。** 它們不是協定的 `Command`，但路徑／封包的比對
-    // 是這條 RPC family 的不變量，不是某個 method 的（[#123](https://github.com/DemianLi/nexus-agent/issues/123)）。
+    // 是這條 RPC family 的不變量，不是某個 method 的。
     const slashMismatch = await post(commandPath('t7', 'slash.run'), {
       id: 8,
       method: 'slash.list',
@@ -499,7 +488,7 @@ describe('失敗與拒絕', () => {
       { host: 'localhost:8787', 'sec-fetch-site': 'cross-site' },
       { host: 'localhost:8787', origin: 'http://localhost:5173' },
       { host: 'localhost:8787', origin: 'null' },
-      // 帶著一顆有效的會話 cookie 也一樣：圍欄排在會話之前（#424）。
+      // 帶著一顆有效的會話 cookie 也一樣：圍欄排在會話之前。
       {
         host: 'evil.example:8787',
         origin: 'http://evil.example:8787',
@@ -557,12 +546,7 @@ describe('失敗與拒絕', () => {
       );
     const valid = testSessionCookie('localhost:8787');
     const [name, value] = valid.split('=') as [string, string];
-    const otherSecret = new BrowserAuth(Buffer.alloc(32, 9));
-    const foreign = otherSecret.authorizeIndex(
-      new Request(otherSecret.authenticatedUrl('http://localhost:8787'), {
-        headers: { host: 'localhost:8787' },
-      }),
-    );
+    const foreign = issueTestCookie(testLoginSessions(Buffer.alloc(32, 9)), 'localhost:8787');
     const routes: readonly [string, string, unknown][] = [
       ['GET', '/threads', undefined],
       ['GET', '/threads/t21/history', undefined],
@@ -579,7 +563,7 @@ describe('失敗與拒絕', () => {
       // 改過一個字的簽章。
       `${name}=${value.slice(0, -1)}${value.endsWith('A') ? 'B' : 'A'}`,
       // 別把密鑰簽的。
-      foreign?.headers.get('set-cookie')?.split(';', 1)[0],
+      foreign,
     ];
     for (const [method, path, body] of routes) {
       for (const cookie of sessions) {
@@ -614,8 +598,7 @@ describe('一條 thread 一個 agent', () => {
   it('同一條 thread 的兩個並行請求只建一個 agent', async () => {
     // **後寫的覆蓋先寫的，先建的那一個沒有人 dispose**——而 MCP plugin 底下是 stdio
     // 子行程，漏了不會有任何錯誤訊息。兩個分頁同時打開就到得了。順帶一提，兩個不同的
-    // agent 也意味著兩個不同的命令執行器，那道序列閘就等於不存在
-    // （[#123](https://github.com/DemianLi/nexus-agent/issues/123)）。
+    // agent 也意味著兩個不同的命令執行器，那道序列閘就等於不存在。
     const { agent } = buildAgent(ONE_CALL);
     let built = 0;
     let disposed = 0;
@@ -687,35 +670,29 @@ describe('線的兩端與真實組裝點對得上', () => {
       model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
       plugins: [],
     });
-    try {
-      // **這一行才是斷言。** 其餘測試用 `createDeepAgent` 加 cast 是為了拿到腳本化的
-      // 模型與中斷設定；cast 會把型別檢查整個關掉，所以「真實 agent 滿足 PumpAgent」
-      // 這件事只有這裡驗得到——編不過就是 `PumpAgent` 的形狀錯了。
-      const assignable: PumpAgent = agent;
-      const handler = createWireHandler({
-        auth: TEST_BROWSER_AUTH,
-        createAgent: async () => ({
-          agent: assignable,
-          attachSessions: noSessions,
-          commands: emptyCommandPoint(),
-          dispose: async () => undefined,
-        }),
-      });
-      const client = createWireClient({
-        baseUrl: BASE_URL,
-        fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-      });
-      const events = await client.openEvents('real', { channels: ['messages'] });
-      await client.runStart('real', '哈囉。');
-      const frames = await collectUntil(
-        events,
-        (collected) => textsFromWire(collected).length === 1,
-      );
-      expect(textsFromWire(frames)).toEqual(['好。']);
-      await handler.close();
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    // **這一行才是斷言。** 其餘測試用 `createDeepAgent` 加 cast 是為了拿到腳本化的
+    // 模型與中斷設定；cast 會把型別檢查整個關掉，所以「真實 agent 滿足 PumpAgent」
+    // 這件事只有這裡驗得到——編不過就是 `PumpAgent` 的形狀錯了。
+    const assignable: PumpAgent = agent;
+    const handler = createWireHandler({
+      auth: TEST_BROWSER_AUTH,
+      createAgent: async () => ({
+        agent: assignable,
+        attachSessions: noSessions,
+        commands: emptyCommandPoint(),
+        dispose: async () => undefined,
+      }),
+    });
+    const client = createWireClient({
+      baseUrl: BASE_URL,
+      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
+    });
+    const events = await client.openEvents('real', { channels: ['messages'] });
+    await client.runStart('real', '哈囉。');
+    const frames = await collectUntil(events, (collected) => textsFromWire(collected).length === 1);
+    expect(textsFromWire(frames)).toEqual(['好。']);
+    await handler.close();
   });
 });
 

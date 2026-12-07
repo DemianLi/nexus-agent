@@ -1,12 +1,15 @@
 /**
- * 檔名別名換新時是原子的（[#1352](https://github.com/DemianLi/nexus-agent/issues/1352)）：先連到暫存名、再 `rename` 蓋過去，
+ * 檔名別名換新時是原子的：先連到暫存名、再 `rename` 蓋過去，
  * 絕不「先刪別名、再建」——那樣中間有一段時間模型讀這個路徑會讀不到。檔案系統的呼叫順序用包一層的 `fs/promises` 記下來。
  */
 
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const calls: string[] = [];
 let renameDoesNothing = false;
@@ -38,14 +41,10 @@ let home: string;
 let store: InstanceType<typeof AttachmentStore>;
 
 beforeEach(async () => {
-  home = await mkdtemp(join('/var/tmp', 'nexus-alias-'));
+  home = temps.tempDir('nexus-alias-', { base: '/var/tmp' });
   store = new AttachmentStore(attachmentsRootOf(home));
   calls.length = 0;
   renameDoesNothing = false;
-});
-
-afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
 });
 
 describe('別名換新是原子的（#1352）', () => {

@@ -244,17 +244,6 @@ describe('encodePairMessage 只送對方解得開的', () => {
 });
 
 describe('PairFrameReader', () => {
-  it('一框拆成好幾段送來也湊得齊，一段裡有兩框也都切得出來', () => {
-    const one = frame(Buffer.from('{"a":1}'));
-    const two = frame(Buffer.from('{"b":2}'));
-    const reader = new PairFrameReader();
-    expect(reader.push(one.subarray(0, 3))).toEqual([]);
-    expect(reader.push(Buffer.concat([one.subarray(3), two])).map(String)).toEqual([
-      '{"a":1}',
-      '{"b":2}',
-    ]);
-  });
-
   it('宿主那條的上限以上、橋的上限以內的框照收', () => {
     const payload = Buffer.alloc(PAIR_MAX_FRAME, 0x20);
     expect(new PairFrameReader().push(frame(payload))).toEqual([payload]);

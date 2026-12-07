@@ -2,9 +2,8 @@
  * 載入一份 plugin 清單：命令式註冊、載入期回滾、`requires` 的存在性檢查。
  *
  * 對應 [#29](https://github.com/DemianLi/nexus-agent/issues/29) 的「載入期回滾」驗收。
- * `feat/nexus-plugin-contract` 當時只有三個註冊點，回滾那條用 tool ＋ subagent（兩次
- * 具名插入）；middleware 是 symbol-keyed 的匿名追加，撤銷路徑與具名插入不同，那一條
- * 隨 `AnonymousEntries` 落在本 PR 的「九個註冊點的回滾」。那組測試同時是 `load.ts`
+ * 回滾那條用 tool ＋ subagent（兩次具名插入）；middleware 是 symbol-keyed 的匿名追加，
+ * 撤銷路徑與具名插入不同，那一條隨 `AnonymousEntries` 落在「九個註冊點的回滾」。那組測試同時是 `load.ts`
  * 的註冊點漏記撤銷（沒走 registry 的 `effect`）時唯一會紅的地方。
  */
 
@@ -266,7 +265,7 @@ describe('requires', () => {
   });
 
   /**
-   * **服務也算數**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)）。
+   * **服務也算數**。
    * 服務名刻意不寫進 `capabilities`，所以這條查的是 `assertRequires` 有沒有真的問第二個
    * 集合——少了它，一個宣告 `requires: ['sandboxPolicy']` 的 plugin 在服務提供得好好的
    * 時候會載入失敗。
@@ -341,7 +340,6 @@ describe('每個註冊點的回滾', () => {
     registry.services.provide(SESSION_TELEMETRY_SERVICE, fakeSink());
     registry.services.provide(MESSAGE_FEEDBACK_SERVICE, fakeFeedback());
     registry.services.provide('collaborator', { who: 'greedy' });
-    registry.invariants.register('@nexus/greedy', () => () => {});
     registry.commands.register({
       name: 'greedy',
       description: '貪心',
@@ -373,7 +371,6 @@ describe('每個註冊點的回滾', () => {
     expect(registry.services.get(SESSION_TELEMETRY_SERVICE)).toBeUndefined();
     expect(registry.services.get(MESSAGE_FEEDBACK_SERVICE)).toBeUndefined();
     expect(registry.services.get('collaborator')).toBeUndefined();
-    expect(registry.invariants.companions()).toEqual([]);
     expect(registry.commands.list()).toEqual([]);
     expect(registry.sessions.installers()).toEqual([]);
     expect(registry.events.listeners()).toEqual([]);
@@ -786,7 +783,7 @@ describe('registry.logger', () => {
     expect(() => createRegistry().logger.warn('沒有人')).toThrow(/logger\.warn\(\)/u);
   });
 
-  /** 執行期的話（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）：`apply` 裡綁好 origin，之後隨時叫得動。 */
+  /** 執行期的話：`apply` 裡綁好 origin，之後隨時叫得動。 */
   it('`bind()` 在 `apply` 裡綁好 origin，`apply` 結束之後還能講，記得是誰說的', async () => {
     let later: (() => void) | undefined;
     const { registry, dispose } = await loadPlugins([

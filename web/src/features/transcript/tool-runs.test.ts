@@ -1,4 +1,4 @@
-import type { ConversationState, Event } from '@nexus/wire';
+import type { ConversationState, Event, ToolEntry } from '@nexus/wire';
 import { appendAnswers, appendDecision, emptyConversation, reduceAll } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
@@ -8,8 +8,8 @@ import { PRESENT } from '@/features/deliverable/present-view';
 import { ASK_USER_QUESTION } from '@/features/question/view';
 import type { GroupedItem } from '@/features/transcript/tool-runs';
 import {
-  MIN_TOOLS,
   groupToolRuns,
+  isLineTool,
   toolRunId,
   toolRunOf,
   toolRunSummary,
@@ -17,7 +17,7 @@ import {
 import { Script } from '@/test/conversation-frames';
 
 /**
- * 分組規則（#1309）。條目都是折真的 frame 出來的（`Script` → `reduceAll`），不手寫。
+ * 分組規則。條目都是折真的 frame 出來的（`Script` → `reduceAll`），不手寫。
  * 簽名：`think`（只有思考的一步）、`say`（有字的回覆）、`<工具>:<狀態>`；收起來的一段寫成 `[...]`。
  */
 function sig(item: GroupedItem): string {
@@ -224,16 +224,44 @@ describe('groupToolRuns：只收全部完成的連續段（#1309）', () => {
       '[think read_file:done think read_file:done]',
       'think',
       'ask_user_question:done',
-      'think',
-      'read_file:done',
+      '[think read_file:done]',
     ]);
   });
 
-  it(`單顆不收（至少 ${MIN_TOOLS} 顆）`, () => {
+  it('只有一顆也收（#3020）', () => {
     const turn = new Turn();
     turn.step();
     turn.say();
-    expect(shape(turn.state())).toEqual(['human', 'think', 'read_file:done', 'say']);
+    expect(shape(turn.state())).toEqual(['human', '[think read_file:done]', 'say']);
+  });
+
+  it.each([
+    ['running', 'read_file', undefined, true],
+    ['done', 'read_file', undefined, true],
+    ['done', 'crm_lookup', undefined, true],
+    ['failed', 'read_file', undefined, false],
+    ['suspended', 'ask_user_question', undefined, false],
+    ['running', EXIT_PLAN_MODE, undefined, false],
+    ['running', PRESENT, undefined, false],
+    ['running', ASK_USER_QUESTION, undefined, false],
+    [
+      'done',
+      'task',
+      { kind: 'background-subagent', runId: 'bg1', subagentType: 'general-purpose' },
+      false,
+    ],
+  ] as const)('畫不畫成一列一句：%s 的 %s', (status, name, meta, expected) => {
+    const entry: ToolEntry = {
+      kind: 'tool',
+      id: 'tool-x',
+      callId: 'x',
+      name,
+      input: '{}',
+      status,
+      attribution: { kind: 'root' },
+      ...(meta === undefined ? {} : { meta }),
+    };
+    expect(isLineTool(entry)).toBe(expected);
   });
 
   it.each([
@@ -295,7 +323,7 @@ describe('groupToolRuns：只收全部完成的連續段（#1309）', () => {
 });
 
 describe('toolRunSummary／toolRunOf', () => {
-  it('照第一次出現的順序，同名併起來寫次數', () => {
+  it('照第一次出現的順序，同名併起來數', () => {
     const turn = new Turn();
     turn.step();
     turn.step('write_file');
@@ -303,7 +331,7 @@ describe('toolRunSummary／toolRunOf', () => {
     const run = grouped(turn.state())[1]!;
     expect(run.kind).toBe('tool-run');
     if (run.kind !== 'tool-run') return;
-    expect(toolRunSummary(run.tools)).toBe('讀取 ×2、寫入檔案');
+    expect(toolRunSummary(run.tools)).toBe('讀取了 2 個檔案、寫入了 1 個檔案');
   });
 
   it('找得到段裡每一則（含思考）屬於哪一段；段外的是 undefined', () => {

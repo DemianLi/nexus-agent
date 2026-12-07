@@ -1,5 +1,5 @@
 /**
- * 子代理的工具動手之前，子代理那一份日誌已經排空（[#722](https://github.com/DemianLi/nexus-agent/issues/722)）：
+ * 子代理的工具動手之前，子代理那一份日誌已經排空：
  * **走產品組裝**——真的 `createNexusAgent`、真的 fold 出來的子代理堆疊與圍堵、真的持久化協調器（窗口開到上限，
  * 所以後端看到東西只可能是檢查點排的），後端是記憶體替身。
  *
@@ -10,60 +10,26 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { HumanMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { attachSessionPersistence, MAX_PERSISTENCE_WINDOW_MS, SessionRegistry } from '@nexus/core';
-import type { PluginEntry, SessionEvent, SessionStore, StoredSession } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { PluginEntry } from '@nexus/core';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { memoryStore, until, useCleanup } from './fixtures.js';
 
 let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-sub-checkpoint-'));
+const { tempDir } = useTempDirs();
+const { track } = useCleanup();
+beforeEach(() => {
+  dir = tempDir('nexus-sub-checkpoint-');
 });
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-/** 後端的替身：記下每份日誌寫進來的事件。 */
-function memoryStore() {
-  const written = new Map<string, SessionEvent[]>();
-  const never = () => Promise.reject(new Error('協調器不該讀'));
-  const store: SessionStore = {
-    list: never,
-    open: never,
-    resume: never,
-    create(header): StoredSession {
-      const events: SessionEvent[] = [];
-      written.set(header.id, events);
-      return {
-        append: (batch) => {
-          events.push(...batch);
-          return Promise.resolve();
-        },
-        flush: () => Promise.resolve(),
-        close: () => Promise.resolve(),
-      };
-    },
-  };
-  return { store, written };
-}
 
 async function assemble(background: boolean) {
   const { store, written } = memoryStore();
@@ -151,16 +117,12 @@ describe('子代理的工具動手之前，子代理那一份已經在後端', (
     ['背景（BackgroundSubagentHost）', true],
   ] as const) {
     it(`${label}：探針被叫的那一刻，子代理日誌上這次呼叫的 tool/call 已經寫到後端`, async () => {
-      const run = await assemble(background);
-      try {
-        await run.say();
-        await until(() => run.seen.length === 1);
-        const logs = Object.values(run.seen[0]!);
-        expect(logs).toHaveLength(1);
-        expect(logs[0]).toContain('tool/call');
-      } finally {
-        await run.close();
-      }
+      const run = track(await assemble(background));
+      await run.say();
+      await until(() => run.seen.length === 1, 5000);
+      const logs = Object.values(run.seen[0]!);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toContain('tool/call');
     });
   }
 });

@@ -1,6 +1,5 @@
 /**
- * 各台 MCP server 共用的那一份：資源工具與 server 指引的提示詞（[#430](https://github.com/DemianLi/nexus-agent/issues/430)、
- * [#431](https://github.com/DemianLi/nexus-agent/issues/431)）。
+ * 各台 MCP server 共用的那一份：資源工具與 server 指引的提示詞。
  *
  * **一列對一台 server，但一條 thread 上資源工具只有一組。** 三支工具（`list_mcp_resources`、`list_mcp_resource_templates`、
  * `read_mcp_resource`）以 `server` 參數選要問哪一台。這條 thread 上第一個走到登記那一步的 `mcp` 列建 hub，放在
@@ -8,16 +7,14 @@
  * 自己的 {@link McpSource}。
  *
  * **提示詞那一段每次渲染時現算**（{@link hubPromptText} 讀 hub 目前的 sources）：段由第一列登記，後面的列在同一次組裝裡才加進來，
- * 所以文字要到渲染時才定。每台 server 的指引在它 `add` 那一刻定下，重連之後不換（`supervisor.ts` 檔頭）；sources 只在組裝期間增加、
+ * 所以文字要到渲染時才定。每台 server 的指引在它 `add` 那一刻定下，重連之後不換（`@nexus/mcp-pool` 的 `supervisor.ts` 檔頭）；sources 只在組裝期間增加、
  * thread 收掉時移除，所以一條組好的 thread 每一輪逐位元組相同。
  *
  * **起不來的那一列也登記**（沒寫 `failOnStartupError: true` 的）：名字照列、工具照在，呼叫時才得到 `mcp-client(<name>): server is disconnected`。
  *
- * **只要有任何一台 MCP 登記進來，提示詞就有引用要求與外部內容兩段**（{@link CITATION_PROMPT}、{@link UNTRUSTED_CONTENT_PROMPT}，
- * [#1319](https://github.com/DemianLi/nexus-agent/issues/1319)、[#1345](https://github.com/DemianLi/nexus-agent/issues/1345)、
- * [#1768](https://github.com/DemianLi/nexus-agent/issues/1768)），不看它宣告不宣告 `resources` 能力：本產品的內部資料全走 MCP
- * （[#949](https://github.com/DemianLi/nexus-agent/issues/949)），使用者要知道答案出自哪個系統，MCP 的結果也是外部內容。這是對模型的
- * 請求，不是保證，效果見 #1345 的盲標比較。工具結果那一半在 `project-content.ts` 與 `untrusted-mark.ts`。
+ * **只要有任何一台 MCP 登記進來，提示詞就有引用要求與外部內容兩段**（{@link CITATION_PROMPT}、{@link UNTRUSTED_CONTENT_PROMPT}），
+ * 不看它宣告不宣告 `resources` 能力：內部資料全走 MCP，使用者要知道答案出自哪個系統，MCP 的結果也是外部內容。這是對模型的
+ * 請求，不是保證。工具結果那一半在 `@nexus/mcp-pool` 的 `project-content.ts` 與 `untrusted-mark.ts`。
  *
  * `list` 沒帶 `cursor` 時由 SDK 的 `Client.listResources()` 自己走完所有頁並合併（`@modelcontextprotocol/client` 2.x），帶了 `cursor`
  * 就只要那一頁並原樣回 `nextCursor`；`read` 的二進位 `blob` 在給模型的文字裡換成一句描述。
@@ -61,8 +58,8 @@ export interface McpHub {
 }
 
 /**
- * 按了停止之後，一次呼叫的 reject 換成 `AbortError`（原錯放在 `cause`），讓圍堵照既有分類記成 `ABORTED`
- * （[#1985](https://github.com/DemianLi/nexus-agent/issues/1985)）。MCP SDK 對取消與逾時拋的都是 `REQUEST_TIMEOUT` 的 `SdkError`，
+ * 按了停止之後，一次呼叫的 reject 換成 `AbortError`（原錯放在 `cause`），讓圍堵照既有分類記成 `ABORTED`。
+ * MCP SDK 對取消與逾時拋的都是 `REQUEST_TIMEOUT` 的 `SdkError`，
  * 光看錯分不出是誰；不換的話人按停止看起來像工具自己壞了。呼叫端只在 `exec.signal` 已舉起時換；SDK 自己的逾時
  * （`RequestOptions.timeout`）不舉 `exec.signal`，照逾時分類。
  * @param error - 請求 reject 的東西。
@@ -124,7 +121,7 @@ export const CITATION_PROMPT =
   'you may then ask one clarifying question, but do not ask instead of saying nothing was found.';
 
 /**
- * 提示詞裡的「外部內容」一句（#1676 Q4 (a)、Q5 (a)）：
+ * 提示詞裡的「外部內容」一句：
  *
  * - 主詞與範圍：MCP 的工具結果、資源**與錯誤文字**。錯誤文字（`isError`）不加前綴（它走圍堵共用的失敗格式，前綴塞在中間讀起來亂），
  *   所以那一半只能由這一句涵蓋。

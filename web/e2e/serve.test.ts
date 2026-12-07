@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { e2eServeInvocation } from './serve';
 
 /**
- * e2e 的 serve 怎麼起（#2341）：不起 serve、不開瀏覽器，只看組出來的參數、patch 與要不要先建 home。
+ * e2e 的 serve 怎麼起：不起 serve、不開瀏覽器，只看組出來的參數、patch 與要不要先建 home。
  * 環境明確傳進去，不讀 `process.env`，跑測試的環境設了 `NEXUS_E2E_PROCESS_MODEL` 也不影響這裡。
  */
 

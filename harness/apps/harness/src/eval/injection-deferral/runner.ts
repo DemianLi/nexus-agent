@@ -1,5 +1,5 @@
 /**
- * 注入源預算評估的一次執行（[#2929](https://github.com/DemianLi/nexus-agent/issues/2929)、[#2934](https://github.com/DemianLi/nexus-agent/issues/2934)）。
+ * 注入源預算評估的一次執行。
  *
  * 走產品的組裝：真的 `createCordisRoot`、出貨清單、`root.boot('serve')`，模型由呼叫端決定（CI 用照稿回話的替身，量測用真模型）。
  * 每一格一棵自己的樹、自己的 harness home 與工作區，跑完就清掉。
@@ -13,7 +13,7 @@ import { AIMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { SessionRegistry } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { AGENT_INSTRUCTIONS_BUDGET_NOTICE } from '@nexus/plugin-agent-instructions';
+import { AGENT_INSTRUCTIONS_BUDGET_NOTICE } from '@nexus/fs';
 
 import { createCordisRoot, entryApprovalChannel } from '../../cordis-root.js';
 import type { CredentialService } from '../../credentials.js';
@@ -86,12 +86,11 @@ export async function runDeferralCase(
   const workspace = join(scratch, 'ws');
   for (const dir of [home, workspace]) mkdirSync(dir, { mode: 0o700 });
   const maxBytes = deferralMaxBytesOverride(testCase);
+  const patchFile = join(scratch, 'override.patch.yml');
   if (maxBytes !== undefined) {
-    writeFileSync(
-      join(home, 'cordis.patch.yml'),
-      `- id: agent-instructions\n  config:\n    maxBytes: ${maxBytes}\n`,
-      { mode: 0o600 },
-    );
+    writeFileSync(patchFile, `- id: agent-instructions\n  config:\n    maxBytes: ${maxBytes}\n`, {
+      mode: 0o600,
+    });
   }
   for (const [path, content] of Object.entries(deferralWorkspaceFiles(testCase))) {
     writeFileSync(join(workspace, path), content, 'utf8');
@@ -100,7 +99,11 @@ export async function runDeferralCase(
   const root = createCordisRoot({ channel: entryApprovalChannel(undefined), contained: true });
   try {
     const loaded = await loadDefaultPlugins(
-      { env: { [HARNESS_HOME_ENV]: home }, warn: () => {} },
+      {
+        env: { [HARNESS_HOME_ENV]: home },
+        ...(maxBytes !== undefined && { patches: [patchFile] }),
+        warn: () => {},
+      },
       { tree: root.tree },
     );
     const assembly = await root.boot('serve', { plugins: loaded.plugins });

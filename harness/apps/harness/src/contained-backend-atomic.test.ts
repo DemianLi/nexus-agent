@@ -1,27 +1,15 @@
 /**
- * 工作區的寫檔與改檔是暫存檔加 `rename` 的原子取代（[#1531](https://github.com/DemianLi/nexus-agent/issues/1531)）。
+ * 工作區的寫檔與改檔是暫存檔加 `rename` 的原子取代。
  *
  * 基座的 `write`／`edit` 是 `O_TRUNC` 就地覆寫。這一份驗：寫到一半失敗原檔不動、硬連結不寫穿、mode 保留、
  * 平行的 `edit` 不丟修改（含不同 backend 實例指同一個根）、錯誤字句跟基座一樣、`danger-full-access` 下 `..` 仍被擋，
  * 以及產品組裝上真的走到這條路。每一條都看磁碟，不只看回傳值。
  */
 
-import {
-  chmod,
-  link,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, link, mkdir, readFile, readdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FilesystemBackend } from 'deepagents';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { lockCountForTest } from './atomic-workspace-write.js';
 import type { AtomicWriteInternals } from './atomic-workspace-write.js';
@@ -30,6 +18,9 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxMode } from './contained-backend.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 
@@ -38,18 +29,14 @@ let root: string;
 let outside: string;
 
 beforeEach(async () => {
-  base = await mkdtemp(join(tmpdir(), 'nexus-atomic-'));
+  base = temps.tempDir('nexus-atomic-');
   root = join(base, 'root');
   outside = join(base, 'outside');
   await mkdir(root);
   await mkdir(outside);
 });
 
-afterEach(async () => {
-  await rm(base, { recursive: true, force: true });
-});
-
-/** 基座的 errno 句子帶主機路徑，我們的不帶（#2201）：其餘字句相同。 */
+/** 基座的 errno 句子帶主機路徑，我們的不帶：其餘字句相同。 */
 const withoutErrnoPath = (error: string | undefined): string | undefined =>
   error?.replace(/, \w+ '[^']*'$/u, '');
 
@@ -344,7 +331,7 @@ describe('跟基座同一套字句與位元組', () => {
     expect((await stat(join(root, 'd'))).isDirectory()).toBe(true);
   });
 
-  // #1813：一律寫 UTF-8 文字。基座的 `write` 對非文字副檔名把內容當 base64
+  // 一律寫 UTF-8 文字。基座的 `write` 對非文字副檔名把內容當 base64
   // 解碼（`contained-backend.ts` 的 `write` 註解）：這裡同時釘住「我們寫文字」與「基座仍在解碼」——
   // 後一半翻了（基座升版改了語意），這條紅，提醒回頭看這個寫法還需不需要。
   it('一律寫 UTF-8 文字，不看副檔名；基座對非文字副檔名仍把內容當 base64（偏離的證據）', async () => {

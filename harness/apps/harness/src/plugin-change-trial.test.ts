@@ -1,16 +1,15 @@
 /**
- * 寫入口在寫入前試掛（[#2073](https://github.com/DemianLi/nexus-agent/issues/2073)）：新冒出的 `apply`／`requires` 失敗當場拒收；
+ * 寫入口在寫入前試掛：新冒出的 `apply`／`requires` 失敗當場拒收；
  * 原本就壞、這次仍然壞的列不擋無關的修改。樹上的列在 `apply` 掉那一條在 `plugin-tree-new-failure.test.ts`（要起 serve 對照）。
  *
  * 量具：home 底下一顆相容層的插件 `probe`，設定的 `ok` 不是 `true` 就在 `apply` 拋；`ws-probe` 沒有 `--workspace` 就在 `apply` 拋；
  * 一顆樹上的插件 `waiting`，要一個沒人提供的服務，所以一直缺服務。試掛期間別人追加紀錄，用注入的 `trial` 在試掛裡追加，不靠計時。
  */
 
-import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { composeEntries, defaultSources } from './plugin-config.js';
@@ -20,12 +19,9 @@ import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixtur
 import { readJournal } from './plugin-journal.js';
 import type { JournalBody } from './plugin-journal.js';
 import { trialMount } from './plugin-trial.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 const REASON = '故意在 apply 裡壞掉';
 
@@ -35,9 +31,7 @@ function write(dir: string, name: string, source: string): void {
 
 /** 一個 home，底下放好三顆夾具插件；`rows` 是遷移進紀錄的那幾列。 */
 function home(rows: string): { dir: string; env: NodeJS.ProcessEnv } {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-plugin-trial-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-plugin-trial-', { mode: 0o700 });
   write(
     dir,
     'probe.ts',
@@ -154,8 +148,7 @@ describe('--workspace', () => {
     const error = await rejected(change, { env });
     expect(error.message).toContain('要 --workspace');
 
-    const workspace = mkdtempSync(join(tmpdir(), 'nexus-plugin-trial-ws-'));
-    temporary.push(workspace);
+    const workspace = temps.tempDir('nexus-plugin-trial-ws-');
     const result = await changePlugin(change, { env, workspace });
     expect(result.outcome).toBe('recorded');
     expect(readdirSync(workspace)).toEqual([]);

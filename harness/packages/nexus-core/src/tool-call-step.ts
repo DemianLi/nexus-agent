@@ -1,5 +1,5 @@
 /**
- * 環繞一次工具呼叫的一步（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）：不帶 LangChain 型別的形狀，由佔著 middleware 洋蔥那一格的
+ * 環繞一次工具呼叫的一步：不帶 LangChain 型別的形狀，由佔著 middleware 洋蔥那一格的
  * middleware 經 {@link wrapToolCallWith} 呼叫（agent loop 脫離 LangChain，[#2336](https://github.com/DemianLi/nexus-agent/issues/2336)）。
  *
  * 一步拿到這次呼叫（{@link ToolCallSite}）與往內一層（{@link ToolCallNext}）：可以先做事再往內交、不往內交而回自己的結果、
@@ -125,8 +125,6 @@ function substituted<Request extends WrappedRequest>(
  * 基座寫的是 `request.tool?.name ?? request.toolCall.name`，但那個 `tool` 是 `ClientTool | ServerTool` 的聯集，`name` 在型別上
  * 收斂成 `{}`——JS 那邊沒事，TS 這邊接不住。所以先確定它真的是字串。
  *
- * @param call - 這次工具呼叫。
- * @returns 工具名。
  */
 export function toolNameOfCall(call: Pick<ToolCallSite, 'tool' | 'name'>): string {
   const fromTool: unknown = (call.tool as { readonly name?: unknown } | null | undefined)?.name;
@@ -146,7 +144,6 @@ const wrapsOf = new WeakMap<ToolCallStep, ToolCallWrap>();
  *
  * 同一步每次拿到的是同一支函式，{@link withToolCallStep} 靠這一點核對登記的就是這顆在跑的那一支。
  *
- * @param step - 這一步。
  * @returns 交給 `createMiddleware({ wrapToolCall })` 的函式；沒有要換的時，內層拿到的是原本那個請求物件。
  */
 export function wrapToolCallWith(step: ToolCallStep): ToolCallWrap {
@@ -169,7 +166,6 @@ export function wrapToolCallWith(step: ToolCallStep): ToolCallWrap {
  * 只環繞工具呼叫的一顆 middleware，並登記這一步（{@link withToolCallStep}）。
  *
  * @param name - middleware 的名字。
- * @param step - 這一步。
  * @returns 可以放進 middleware 陣列的實例。
  */
 export function createToolCallStepMiddleware(name: string, step: ToolCallStep): AgentMiddleware {
@@ -194,7 +190,6 @@ export interface WrappedToolRequest {
  * 由一步拿到的呼叫造回 `wrapToolCall` 請求的形狀，給吃請求形狀的 core 函式用（圍堵、屏障、工具事件的生產者）。
  * `toolCall` 只帶 id、名字與參數；`owner` 這個鍵有才帶（同 {@link toolCallSiteOf}）。
  *
- * @param call - 這次工具呼叫。
  * @returns 請求的形狀；每次造新的，不是外層那個物件。
  */
 export function wrappedRequestOf(call: ToolCallSite): WrappedToolRequest {
@@ -221,7 +216,6 @@ const registeredSteps = new WeakMap<object, ToolCallStep>();
  * TODO([#2363](https://github.com/DemianLi/nexus-agent/issues/2363))：最後一顆工具步驟改成監聽者或併進 native loop 時收掉。
  *
  * @param middleware - 那一顆；不複製，回同一個物件。
- * @param step - 它的工具那一步。
  * @returns `middleware` 本身。
  * @throws {Error} `middleware.wrapToolCall` 不是 `wrapToolCallWith(step)`。
  */
@@ -241,7 +235,6 @@ export function withToolCallStep<M extends object>(middleware: M, step: ToolCall
  * TODO([#2363](https://github.com/DemianLi/nexus-agent/issues/2363))：最後一顆工具步驟改成監聽者或併進 native loop 時收掉。
  *
  * @param middleware - 那一顆，照身分查：複製出來的物件查不到。
- * @returns 那一步。
  */
 export function toolCallStepOf(middleware: object): ToolCallStep | undefined {
   return registeredSteps.get(middleware);

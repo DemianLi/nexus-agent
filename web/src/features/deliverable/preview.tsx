@@ -124,7 +124,7 @@ export type ChainTail =
  *
  * 不會拼出兩個版本：store 在新版本的頁落地時丟掉同一個檔其他版本的頁，鏈在斷掉的地方重讀。
  *
- * **長行佔一行**（#555）：它還沒讀完時，鏈停在它身上——它照樣畫出讀到的部分，尾巴是它的下一個窗口（`load`
+ * **長行佔一行**：它還沒讀完時，鏈停在它身上——它照樣畫出讀到的部分，尾巴是它的下一個窗口（`load`
  * 同一個 offset 讀的就是下一個窗口）。讀完才往下一行走。
  */
 export function loadedChain(
@@ -188,7 +188,7 @@ export function markdownOf(entries: readonly DeliverableFileEntry[]): string | u
 }
 
 /**
- * 讀取中與讀不到的那一格。讀取中**不開 live region**（#1290）：這一格是跟著內容一起掛上去的，報讀器常常不唸；
+ * 讀取中與讀不到的那一格。讀取中**不開 live region**：這一格是跟著內容一起掛上去的，報讀器常常不唸；
  * 唸得出來也只是「開始讀」，讀完的內容不唸。焦點在分頁上，往下走就讀得到這一格。
  */
 function Status({ children, busy = false }: { children: ReactNode; busy?: boolean }) {
@@ -272,7 +272,7 @@ function Failure({
 const WrapMode = createContext(true);
 
 /**
- * 換不換行一變就把底下整個重掛（#555）。
+ * 換不換行一變就把底下整個重掛。
  *
  * `content-visibility: auto` 會記住元素上一次畫出來的尺寸，畫面外時拿它當估計值；**這個「記住」關不掉**——
  * `styles/preview.css` 沒寫 `auto`，Chrome 算出來的 `contain-intrinsic-size` 仍是 `auto …`（2026-09-23 實測）。
@@ -364,7 +364,7 @@ const Segments = memo(function Segments({ text, end }: { text: string; end: stri
   );
 });
 
-/** 一條用位元組窗口讀的長行（#555）：一個行號，讀到哪畫到哪。 */
+/** 一條用位元組窗口讀的長行：一個行號，讀到哪畫到哪。 */
 const LongLineView = memo(function LongLineView({ line }: { line: DeliverableLongLine }) {
   return (
     <PerMode>

@@ -1,5 +1,5 @@
 /**
- * **失敗與中止的模型呼叫也進帳**——[#1022](https://github.com/DemianLi/nexus-agent/issues/1022) 的驗收，量的是產品那條路：
+ * **失敗與中止的模型呼叫也進帳**，量的是產品那條路：
  * 真的 `createLiveModel`（串流、疊著 SSE 用量嗅探）接本機的假端點，經 `ThreadPump` 跑一輪，再讀 root 日誌、
  * 即時 frame 與歷史頁。
  *
@@ -14,9 +14,7 @@
  * **零憑證**：對手方是本機的假端點。
  */
 
-import { createServer } from 'node:http';
 import type { ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { MemorySaver } from '@langchain/langgraph';
 import { deriveTokenUsage } from '@nexus/core';
 import type { SessionEvent, SessionEventMap } from '@nexus/core';
@@ -25,11 +23,18 @@ import { emptyConversation, reduceAll } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
+import { PROJECTION_FLUSH_MS } from './projection-coalescer.js';
 import { historyPage } from './conversation-history.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
-import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import {
+  createSessionLedgerPlugin,
+  historyPageWithTotals,
+  pumpWithProjections,
+  totalsOf,
+} from './session-totals.fixture.js';
+import { until } from './fixtures.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 /** 假端點這一次請求怎麼收場。 */
 type Ending =
@@ -37,7 +42,7 @@ type Ending =
   | 'break-after-usage'
   /** 同上，但前面每一顆片段都帶 `"usage": null`——真的 OpenAI 相容端點開了 `include_usage` 之後就是這樣。 */
   | 'break-after-usage-null-chunks'
-  /** 同 `break-after-usage`，但用量帶快取細節（`prompt_tokens_details`，#724）。 */
+  /** 同 `break-after-usage`，但用量帶快取細節（`prompt_tokens_details`）。 */
   | 'break-after-usage-cached'
   /** 正文之後斷線，供應商還沒報用量。 */
   | 'break-before-usage'
@@ -57,7 +62,7 @@ const REPORTED_CACHED = {
   prompt_tokens_details: { cached_tokens: 200, cache_write_tokens: 50 },
 };
 
-let server: ReturnType<typeof createServer>;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let ending: Ending;
 let savedKey: string | undefined;
@@ -91,7 +96,7 @@ beforeEach(async () => {
   bodies.length = 0;
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'fake-key-for-loopback';
-  server = createServer((req, res) => {
+  server = await listenHttp((req, res) => {
     let raw = '';
     req.on('data', (part: Buffer) => (raw += part.toString()));
     req.on('end', () => {
@@ -99,15 +104,13 @@ beforeEach(async () => {
       finish(res, ending);
     });
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await server.close({ closeAllConnections: true });
 });
 
 const isRootDone = (frame: Event): boolean =>
@@ -115,13 +118,7 @@ const isRootDone = (frame: Event): boolean =>
   frame.params.namespace.length === 0 &&
   ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
-async function until(predicate: () => boolean, ms = 15_000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
+const poll = (predicate: () => boolean) => until(predicate, 15_000);
 
 /** 經 pump 跑一輪：`stopAfterText` 為真就等正文上線之後按停止；否則等這一輪自己收（斷線那種）。 */
 async function runTurn(stopAfterText: boolean) {
@@ -130,9 +127,9 @@ async function runTurn(stopAfterText: boolean) {
       liveModelConfigSchema.parse({ baseUrl, retryPolicy: { mode: 'normal', maxRetries: 0 } }),
     ),
     checkpointer: new MemorySaver(),
-    plugins: [],
+    plugins: [createSessionLedgerPlugin()],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'failed-usage');
+  const pump = pumpWithProjections(built, 'failed-usage');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();
@@ -143,14 +140,14 @@ async function runTurn(stopAfterText: boolean) {
   try {
     const turn = pump.submit({ kind: 'message', text: '說點什麼' }).catch(() => undefined);
     if (stopAfterText) {
-      await until(() => JSON.stringify(frames).includes('說到一半'));
+      await poll(() => JSON.stringify(frames).includes('說到一半'));
       // 用量那一顆（若有）要先到對面，才不是「按停止的同一刻它還在路上」。
       await new Promise((resolve) => setTimeout(resolve, 150));
       expect(pump.cancel()).toBe('run');
     }
     await turn;
-    await until(() => frames.some(isRootDone));
-    await new Promise((resolve) => setImmediate(resolve));
+    await poll(() => frames.some(isRootDone));
+    await new Promise((resolve) => setTimeout(resolve, PROJECTION_FLUSH_MS + 100));
     return { frames, root: pump.sessionLog.events };
   } finally {
     line.abort();
@@ -190,8 +187,8 @@ describe('失敗的呼叫也帶快取桶（#724）', () => {
     };
     const wire = { ...ledger, uncachedInputTokens: 71 };
     expect(deriveTokenUsage(root)).toEqual(ledger);
-    expect(reduceAll(emptyConversation(), frames).tokenUsage).toEqual(wire);
-    expect(reduceAll(emptyConversation(), historyPage(root).events).tokenUsage).toEqual(wire);
+    expect(totalsOf(frames).tokenUsage).toEqual(wire);
+    expect(totalsOf(historyPageWithTotals(root).events).tokenUsage).toEqual(wire);
     // 「目前大小」是完整的 prompt，不因分桶而變。
     expect(reduceAll(emptyConversation(), frames).contextPressure?.inputTokens).toBe(321);
   }, 30_000);
@@ -218,10 +215,8 @@ describe('供應商報了用量、呼叫之後沒有正常回來', () => {
     expect(eventsOf(root, 'model/end')).toEqual([{ modelCall: start.seq, outcome: 'error' }]);
 
     expect(deriveTokenUsage(root)).toEqual(LEDGER);
-    expect(reduceAll(emptyConversation(), frames).tokenUsage).toEqual(WIRE_LEDGER);
-    expect(reduceAll(emptyConversation(), historyPage(root).events).tokenUsage).toEqual(
-      WIRE_LEDGER,
-    );
+    expect(totalsOf(frames).tokenUsage).toEqual(WIRE_LEDGER);
+    expect(totalsOf(historyPageWithTotals(root).events).tokenUsage).toEqual(WIRE_LEDGER);
 
     // 「目前大小」：失敗的那份請求也是一筆樣本（連 `assistant/attempt` 的用量也取樣），
     // 即時與歷史兩條路拿到同一個數。
@@ -259,10 +254,8 @@ describe('供應商報了用量、呼叫之後沒有正常回來', () => {
     ]);
     expect(eventsOf(root, 'model/end')).toEqual([expect.objectContaining({ outcome: 'aborted' })]);
     expect(deriveTokenUsage(root)).toEqual(LEDGER);
-    expect(reduceAll(emptyConversation(), frames).tokenUsage).toEqual(WIRE_LEDGER);
-    expect(reduceAll(emptyConversation(), historyPage(root).events).tokenUsage).toEqual(
-      WIRE_LEDGER,
-    );
+    expect(totalsOf(frames).tokenUsage).toEqual(WIRE_LEDGER);
+    expect(totalsOf(historyPageWithTotals(root).events).tokenUsage).toEqual(WIRE_LEDGER);
   }, 30_000);
 });
 
@@ -274,7 +267,7 @@ describe('供應商沒報用量：未知，不是 0', () => {
     expect(eventsOf(root, 'model/usage')).toEqual([]);
     expect(eventsOf(root, 'model/end')).toEqual([expect.objectContaining({ outcome: 'error' })]);
     expect(deriveTokenUsage(root)).toEqual({ inputTokens: 0, outputTokens: 0 });
-    expect(reduceAll(emptyConversation(), frames).tokenUsage).toBeNull();
+    expect(totalsOf(frames).tokenUsage).toBeNull();
   }, 30_000);
 
   it('按停止：同上，outcome 是 aborted', async () => {

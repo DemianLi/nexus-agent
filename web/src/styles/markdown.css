@@ -90,7 +90,7 @@
     color: var(--muted-foreground);
     padding: 0.6rem 1rem 0;
   }
-  /* 帶複製鈕的頭列（#1305）：高度固定成按鈕那麼高，串流中沒有按鈕也一樣，講完時不跳。 */
+  /* 帶複製鈕的頭列：高度固定成按鈕那麼高，串流中沒有按鈕也一樣，講完時不跳。 */
   .md-code-head {
     display: flex;
     align-items: center;
@@ -122,7 +122,7 @@
     text-align: start;
     vertical-align: top;
     /*
-     * 不繼承上面的 anywhere（#1330）：anywhere 把斷點算進最小寬度，表格永遠擠得進框裡，窄螢幕上「1,204,388」被拆成
+     * 不繼承上面的 anywhere：anywhere 把斷點算進最小寬度，表格永遠擠得進框裡，窄螢幕上「1,204,388」被拆成
      * 一字一行、框也從來不捲。break-word 只在真的放不下時才斷，不算進最小寬度：數字與英文字不拆，表格比框寬就在
      * `.md-table-scroll` 裡橫捲。中文字之間本來就能換行，不受影響。
      */
@@ -149,7 +149,7 @@
     min-width: 10em;
   }
   /*
-   * 整列 hover（#1330）：中性的 muted 疊一半（同 `bg-muted/50`），比表頭的 muted 淺，不會看成又一列表頭。
+   * 整列 hover：中性的 muted 疊一半（同 `bg-muted/50`），比表頭的 muted 淺，不會看成又一列表頭。
    * 包在 (hover: hover) 裡跟 Tailwind 的 `hover:` 一樣：觸控點一下不會把底色卡住。
    */
   @media (hover: hover) {
@@ -190,7 +190,7 @@
  * 公式與編號並排，放不下就整塊橫向捲動；寬的時候兩邊的 auto 邊界讓公式大致置中、編號靠右。
  *
  * **只認新 class 名**：KaTeX 0.18 把內部的 `.tag`／`.base` 改名為 `.katex-tag`／`.katex-base`，我們已升到 0.18
- * （#1152），舊名不再寫。換版時選擇器對不到元素，這三條會靜靜失效（編號疊回公式上、不能橫向捲動），畫面不報錯，
+ *，舊名不再寫。換版時選擇器對不到元素，這三條會靜靜失效（編號疊回公式上、不能橫向捲動），畫面不報錯，
  * 所以 `markdown-math.test.tsx` 用真的渲染結果鎖住「每條規則都對得到元素」。
  */
 .markdown .katex-display > .katex > .katex-html:has(> .katex-tag) {

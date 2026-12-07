@@ -1,19 +1,19 @@
 /**
- * `@` 引用別的會話時的候選清單（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）。
+ * `@` 引用別的會話時的候選清單。
  *
  * **列全部會話**（含別的專案與子代理），排除自己，同工作區的排前面、沒記目錄的次之、其餘最後，最多 50 筆，
  * 對 id／目錄／標題做不分大小寫的子字串比對，**不搜內文**。
  *
  * ## 列的讀法：經過 `SessionStore`，冷讀（精確讀見 {@link SessionReferenceCandidates.read}）
  *
- * 列走 `list`、標題走 `open(id, 'read')`（[#665](https://github.com/DemianLi/nexus-agent/issues/665)），**不為它建起任何 thread**，
+ * 列走 `list`、標題走 `open(id, 'read')`，**不為它建起任何 thread**，
  * 不拿寫租約。跨專案的部分列的是會話根底下每一格專案目錄（{@link listSessionStoreDirectories}），每一格各開一個唯讀把手。
  *
  * 0. **子代理的標題是 id**（實測，`delegated-subagent.test.ts` 那組組裝）：子代理的日誌只有 `model/*`、`assistant/message`、`tool/*`，沒有任何人話，
  *    所以 `threadTitleOf` 回 `undefined`，標題退回 `<thread>/tools:<uuid>`。任務描述在父那邊的 `task` 呼叫裡，兩者之間沒有記下來的對應。
- *    候選帶 `parentSessionId`／`parentLabel`，menu 上子代理那一列靠它講「屬於哪條會話」（Q4）。
+ *    候選帶 `parentSessionId`／`parentLabel`，menu 上子代理那一列靠它講「屬於哪條會話」。
  * 1. **標題的來源**：標題得從日誌本文折出來，而這條路在每打一個字的下面。
- *    **行程內的快取，以 `revision` 為鍵**——`revision` 沒變就不重讀，正是 #665 加它的用途。第一次冷讀整個會話根，之後只有變動過的
+ *    **行程內的快取，以 `revision` 為鍵**——`revision` 沒變就不重讀。第一次冷讀整個會話根，之後只有變動過的
  *    （多半是正在跑的那幾條）重讀。
  * 2. **排序**：`list` 的順序沒有約定，我們同一等級內照 `updatedAt` 由新到舊、再照 id，讓同一份資料每次排得一樣。
  * 3. **CLI 的 run 目錄不列**：CLI 的 root id 一律叫 `cli`，引用只編 id，指不到唯一的一份。
@@ -50,6 +50,7 @@ import {
 } from './jsonl-session-store.js';
 import { scanPrompts } from './session-list.js';
 import type { PromptScan } from './session-list.js';
+import type { SessionReferenceVisibility } from './session-reference.js';
 import { assertThreadTitleLimits } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
 
@@ -133,9 +134,18 @@ export class SessionReferenceCandidates {
     selfId: string,
     query: string,
     signal?: AbortSignal,
+    visible?: SessionReferenceVisibility,
   ): Promise<SessionReferenceCandidate[]> {
     const rows = await this.#rows(signal);
     const labelOf = new Map(rows.map(({ snapshot, label }) => [snapshot.header.id, label]));
+    const headerOf = new Map(rows.map(({ snapshot }) => [snapshot.header.id, snapshot.header]));
+    const allowed = (header: StoredSessionHeader): boolean => {
+      if (visible === undefined) return true;
+      if (!isSubagentSessionHeader(header)) return visible(header);
+      const parent =
+        header.parentSession === undefined ? undefined : headerOf.get(header.parentSession);
+      return parent !== undefined && visible(parent);
+    };
     const needle = query.toLocaleLowerCase();
     const { cwd, limit = DEFAULT_SESSION_REFERENCE_CANDIDATE_LIMIT } = this.#options;
     const rank = (rowCwd: string | undefined): number =>
@@ -143,7 +153,7 @@ export class SessionReferenceCandidates {
     return rows
       .filter(({ snapshot, label }) => {
         const { id, cwd: rowCwd } = snapshot.header;
-        if (id === selfId) return false;
+        if (id === selfId || !allowed(snapshot.header)) return false;
         return (
           needle === '' ||
           id.toLocaleLowerCase().includes(needle) ||
@@ -167,7 +177,7 @@ export class SessionReferenceCandidates {
           sameWorkspace: header.cwd !== undefined && header.cwd === cwd,
           createdAt: header.createdAt,
           updatedAt,
-          // 子代理那一列才講「屬於哪條會話」；分叉帶 `parentSession` 卻是一條自己的會話（#1579）。
+          // 子代理那一列才講「屬於哪條會話」；分叉帶 `parentSession` 卻是一條自己的會話。
           ...(header.parentSession !== undefined &&
             isSubagentSessionHeader(header) && {
               parentSessionId: header.parentSession,
@@ -192,11 +202,11 @@ export class SessionReferenceCandidates {
   }
 
   /**
-   * 精確讀一條會話（[#713](https://github.com/DemianLi/nexus-agent/issues/713) 的準備那一半，給 `SessionReferenceReader` 用）：
+   * 精確讀一條會話（給 `SessionReferenceReader` 用）：
    * 冷讀的整份日誌**壞了就拋，不撿回**——快照會把內容帶進另一條會話，撿回來的殘缺版本不能當成那條會話的樣子。
-   * **同一行程裡活著的讀記憶體**（[#1940](https://github.com/DemianLi/nexus-agent/issues/1940)）：只看自己那一格，事件取記憶體裡的、不補結，
+   * **同一行程裡活著的讀記憶體**：只看自己那一格，事件取記憶體裡的、不補結，
    * 批次窗口還沒寫出去的也在；header 與版號讀磁碟那一份，自己那格還沒有檔就往下找。其餘
-   * 經 `readColdSession`（[#1598](https://github.com/DemianLi/nexus-agent/issues/1598)）：死在一輪中間的那一份在記憶體補平，
+   * 經 `readColdSession`：死在一輪中間的那一份在記憶體補平，
    * 第一次模型呼叫就當掉的也投影得出人打的字；`events` 的最後一顆可能是補結。
    *
    * 找的範圍與 {@link SessionReferenceCandidates.list} 一致：只在專案目錄裡找，自己的那一格優先；同 id 出現在兩格時取先找到的，
@@ -207,6 +217,7 @@ export class SessionReferenceCandidates {
   async read(
     sessionId: string,
     signal?: AbortSignal,
+    visible?: SessionReferenceVisibility,
   ): Promise<{
     readonly header: StoredSessionHeader;
     readonly storedFormatVersion: number;
@@ -225,6 +236,7 @@ export class SessionReferenceCandidates {
             sessionId,
             'read',
           );
+          await this.#assertVisible(directory, header, visible);
           return { header, storedFormatVersion, events: live };
         }
         cold = await readColdSession(this.#storeOf(directory), sessionId);
@@ -233,9 +245,33 @@ export class SessionReferenceCandidates {
         throw error;
       }
       signal?.throwIfAborted();
+      await this.#assertVisible(directory, cold.header, visible);
       return cold;
     }
     throw new SessionNotFoundError(sessionId, `找不到會話 ${JSON.stringify(sessionId)}`);
+  }
+
+  /** 這個身分不能引用的，回跟找不到一樣的錯，不讓它分辨「有但不讓看」。子代理的會話照它的父會話的 header 判。 */
+  async #assertVisible(
+    directory: string,
+    header: StoredSessionHeader,
+    visible: SessionReferenceVisibility | undefined,
+  ): Promise<void> {
+    if (visible === undefined) return;
+    let judged: StoredSessionHeader | undefined = header;
+    if (isSubagentSessionHeader(header)) {
+      judged = undefined;
+      if (header.parentSession !== undefined) {
+        try {
+          judged = (await this.#storeOf(directory).open(header.parentSession, 'read')).header;
+        } catch (error: unknown) {
+          if (!(error instanceof SessionNotFoundError)) throw error;
+        }
+      }
+    }
+    if (judged === undefined || !visible(judged)) {
+      throw new SessionNotFoundError(header.id, `找不到會話 ${JSON.stringify(header.id)}`);
+    }
   }
 
   /** 每一格專案目錄裡讀得出來的會話，各帶標題。同一個 id 出現在兩格時，專案自己的那一格優先。 */
@@ -328,7 +364,7 @@ export class SessionReferenceCandidates {
         error instanceof SessionNotFoundError ||
         error instanceof SessionCorruptionError ||
         error instanceof SessionFormatUnsupportedError ||
-        // 讀不進這個行程（#2115，太大或額度被佔滿）：引用了也帶不進去，不列。
+        // 讀不進這個行程（太大或額度被佔滿）：引用了也帶不進去，不列。
         error instanceof SessionLogTooLargeError
       ) {
         return undefined;

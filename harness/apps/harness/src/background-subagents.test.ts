@@ -1,5 +1,5 @@
 /**
- * 背景子代理的拉起載體（[#829](https://github.com/DemianLi/nexus-agent/issues/829)）。
+ * 背景子代理的拉起載體。
  *
  * 兩層：
  *
@@ -10,9 +10,6 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
@@ -52,7 +49,11 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { fakeBackgroundAgent } from './fake-agent.fixture.js';
+import { gate } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const OVERLOADED = 'Service temporarily overloaded';
 
@@ -71,13 +72,6 @@ afterEach(() => {
 /** 未處理的 rejection 在 microtask 排空之後才報，等一拍再數。 */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
-/** 一顆手動開的閘門。 */
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
-
 const types = (log: { readonly events: readonly { readonly type: string }[] }) =>
   log.events.map((event) => event.type).filter((type) => type.startsWith('turn/'));
 
@@ -89,16 +83,16 @@ describe('載體本身（假 agent）', () => {
   /** 假 agent：記下每一輪的 configurable 與當下的 ALS，再交給腳本。 */
   function fakeAgent(script: (text: string) => Promise<void> | void = () => undefined) {
     const seen: { configurable: Record<string, unknown>; store: unknown; text: string }[] = [];
-    const agent: BackgroundAgent = {
+    const agent = fakeBackgroundAgent({
       async streamEvents(input, config) {
         const text = String(
-          (input as { messages: { content: unknown }[] }).messages.at(-1)?.content,
+          (input as unknown as { messages: { content: unknown }[] }).messages.at(-1)?.content,
         );
         seen.push({ configurable: { ...config.configurable }, store: als.getStore(), text });
         await script(text);
         return (async function* () {})() as never;
       },
-    };
+    });
     return { agent, seen };
   }
 
@@ -121,9 +115,9 @@ describe('載體本身（假 agent）', () => {
     expect(seen[0]?.configurable).toEqual({
       thread_id: 'root-1/bg-1',
       [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1',
-      // 這一輪自己的中止訊號（`interrupt` 舉的那個，#838），不是 root 的。
+      // 這一輪自己的中止訊號（`interrupt` 舉的那個），不是 root 的。
       [TURN_CANCEL_CONFIG_KEY]: expect.any(AbortSignal),
-      // 這一輪自己的插話收件匣（#858），不是 root 的。
+      // 這一輪自己的插話收件匣，不是 root 的。
       [STEP_INBOX_CONFIG_KEY]: { claim: expect.any(Function), finish: expect.any(Function) },
       // 這一輪撞上 `maxTurns` 時 native agent 叫它；langgraph 不讀。
       [RUN_STOP_CONFIG_KEY]: expect.any(Function),
@@ -133,7 +127,7 @@ describe('載體本身（假 agent）', () => {
 
   it('每一輪開跑前先收回這條 thread 停在等待點的 run（native 的 run 停著就開不了下一次）', async () => {
     const calls: string[] = [];
-    const agent: BackgroundAgent = {
+    const agent = fakeBackgroundAgent({
       async streamEvents(_input, config) {
         calls.push(`stream:${String(config.configurable['thread_id'])}`);
         return (async function* () {})() as never;
@@ -141,7 +135,7 @@ describe('載體本身（假 agent）', () => {
       discardSuspended(config) {
         calls.push(`discard:${config.configurable.thread_id}`);
       },
-    };
+    });
     const { host } = make(() => agent);
     await host.submit({ runId: 'bg-1', subagent: 'worker', text: '第一句' });
     await host.submit({ runId: 'bg-1', subagent: 'worker', text: '第二句' });
@@ -211,17 +205,17 @@ describe('載體本身（假 agent）', () => {
   });
 
   it('串流拋錯與迭代中途拋錯都記成 turn/failed，下場是回傳值、不 reject、不漏 rejection', async () => {
-    const midStream: BackgroundAgent = {
+    const midStream = fakeBackgroundAgent({
       async streamEvents() {
         return (async function* () {
           yield 1;
           throw new Error('串流中途炸了');
         })() as never;
       },
-    };
-    const atOpen: BackgroundAgent = {
+    });
+    const atOpen = fakeBackgroundAgent({
       streamEvents: () => Promise.reject(new Error(OVERLOADED)),
-    };
+    });
     const { host, sessions } = make((name) => (name === 'mid' ? midStream : atOpen));
     expect(await host.submit({ runId: 'm', subagent: 'mid', text: '句' })).toEqual({
       ok: false,
@@ -236,7 +230,7 @@ describe('載體本身（假 agent）', () => {
         .get({ kind: 'subagent', runId })!
         .events.filter((event) => event.type === 'turn/failed')
         .map((event) => event.data);
-    // 不是供應商的錯（沒有狀態、不是連線錯）：分類碼是 `UNKNOWN`，不是 `TRANSPORT`（#434）。
+    // 不是供應商的錯（沒有狀態、不是連線錯）：分類碼是 `UNKNOWN`，不是 `TRANSPORT`。
     expect(failed('m')).toEqual([
       { message: '串流中途炸了', error: { message: '串流中途炸了', code: 'UNKNOWN' } },
     ]);
@@ -258,7 +252,7 @@ describe('載體本身（假 agent）', () => {
         throw new Error('toString 拋錯');
       },
     };
-    const agent: BackgroundAgent = { streamEvents: () => Promise.reject(hostile) };
+    const agent = fakeBackgroundAgent({ streamEvents: () => Promise.reject(hostile) });
     const { host, sessions } = make(() => agent);
     const result = await host.submit({ runId: 'h', subagent: 'open', text: '句' });
     expect(result.ok).toBe(false);
@@ -278,7 +272,7 @@ describe('載體本身（假 agent）', () => {
   });
 
   it('子代理的 turn/failed 通知外面（#1536）：帶 run id、日誌第幾筆、失敗碼與請求編號；回呼拋錯只 warn、不改下場', async () => {
-    const failing: BackgroundAgent = {
+    const failing = fakeBackgroundAgent({
       streamEvents: () =>
         Promise.reject(
           Object.assign(new Error('Bad gateway'), {
@@ -286,7 +280,7 @@ describe('載體本身（假 agent）', () => {
             headers: new Headers({ 'x-request-id': 'gw-sub' }),
           }),
         ),
-    };
+    });
     const reports: unknown[] = [];
     const warnings: string[] = [];
     let throwing = false;
@@ -372,18 +366,18 @@ describe('載體本身（假 agent）', () => {
     const controller = new SandboxModeController('workspace-write');
     const sessions = new SessionRegistry('root-1');
     const modes: string[] = [];
-    const agent: BackgroundAgent = {
+    const agent = fakeBackgroundAgent({
       async streamEvents() {
         modes.push(controller.current);
         return (async function* () {})() as never;
       },
-    };
+    });
     const host = new BackgroundSubagentHost({
       sessions,
       compile: () => agent,
       enter: (log, run) => controller.delegateFromLog(log, run),
     });
-    // 委派那一刻由沙箱 plugin 記進子代理日誌（卡 5 接線）；這裡直接寫。
+    // 委派那一刻由沙箱 plugin 記進子代理日誌；這裡直接寫。
     sessions
       .open({ kind: 'subagent', runId: 'bg-1' })
       .append('sandbox/mode', { mode: 'read-only', source: 'delegation' });
@@ -416,7 +410,7 @@ describe('載體本身（假 agent）', () => {
   });
 
   /**
-   * #1702：目錄寫不進去就派出失敗。
+   * 目錄寫不進去就派出失敗。
    * 剛准入的那一輪撤回：不跑、不佔名額、不出現在現況裡；錯原樣往外拋，由工具本體那層翻成父代理的錯誤結果。
    */
   it('start 帶 callId、目錄寫不進去：原錯往外拋，那一輪撤回（不跑、不佔名額、不在現況）', async () => {
@@ -507,16 +501,16 @@ describe('載體本身（假 agent）', () => {
   describe('interrupt（#838）', () => {
     /** 假 agent：腳本拿到這一輪的中止訊號，可以等它舉起來再收。 */
     function abortable(script: (text: string, signal: AbortSignal) => Promise<void> | void) {
-      const agent: BackgroundAgent = {
+      const agent = fakeBackgroundAgent({
         async streamEvents(input, config) {
           const text = String(
-            (input as { messages: { content: unknown }[] }).messages.at(-1)?.content,
+            (input as unknown as { messages: { content: unknown }[] }).messages.at(-1)?.content,
           );
           const signal = config.configurable?.[TURN_CANCEL_CONFIG_KEY] as AbortSignal;
           await script(text, signal);
           return (async function* () {})() as never;
         },
-      };
+      });
       return agent;
     }
     const waitAbort = (signal: AbortSignal) =>
@@ -683,10 +677,10 @@ describe('載體本身（假 agent）', () => {
     it('被中斷後暫停的佇列：送話喚醒它，排在前面的輪次先跑（#838 的恢復路徑）', async () => {
       const entered = gate();
       const order: string[] = [];
-      const agent: BackgroundAgent = {
+      const agent = fakeBackgroundAgent({
         async streamEvents(input, config) {
           const text = String(
-            (input as { messages: { content: unknown }[] }).messages.at(-1)?.content,
+            (input as unknown as { messages: { content: unknown }[] }).messages.at(-1)?.content,
           );
           order.push(text);
           const signal = config.configurable?.[TURN_CANCEL_CONFIG_KEY] as AbortSignal;
@@ -698,7 +692,7 @@ describe('載體本身（假 agent）', () => {
           }
           return (async function* () {})() as never;
         },
-      };
+      });
       const { host } = make(() => agent);
       const first = host.start({ subagent: 'worker', text: 'A1' });
       const queued = host.submit({ runId: first.runId, subagent: 'worker', text: 'A2' });
@@ -1287,7 +1281,7 @@ describe('載體本身（假 agent）', () => {
     });
 
     /**
-     * 閒置逐出的判準（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）：撤 thread 會丟掉只在記憶體裡的東西，所以
+     * 閒置逐出的判準：撤 thread 會丟掉只在記憶體裡的東西，所以
      * `quiescent` 比 `hasRunning` 嚴——被中斷暫停而排著的輪次不算在跑（`hasRunning` 為假），但撤掉它們就沒了。
      */
     it('quiescent：沒有任何在途的輪次才為真；被中斷暫停而排著的也算在途', async () => {
@@ -1340,10 +1334,7 @@ describe('載體本身（假 agent）', () => {
 describe('產品組裝上的背景子代理', () => {
   let dir: string;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'nexus-bg-host-'));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    dir = temps.tempDir('nexus-bg-host-');
   });
 
   const call = (name: string, args: Record<string, unknown>): ScriptedTurn => ({
@@ -1365,7 +1356,7 @@ describe('產品組裝上的背景子代理', () => {
     outcome?: Promise<unknown>;
   }
 
-  /** 真組裝：root 有 `spawn_bg`（在工具本體裡呼叫 host，卡 5 的形狀），worker 有幾顆探測用的工具。 */
+  /** 真組裝：root 有 `spawn_bg`（在工具本體裡呼叫 host），worker 有幾顆探測用的工具。 */
   async function assemble(
     turns: readonly ScriptedTurn[],
     makeModel: (turns: readonly ScriptedTurn[]) => ScriptedChatModel = (each) =>
@@ -1438,13 +1429,12 @@ describe('產品組裝上的背景子代理', () => {
       plugins: [plugin],
       backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'bg-host');
+    const pump = new ThreadPump(built.agent, 'bg-host');
     const detach = built.attachSession(pump.sessions);
     // **在任何圖的環境之外建**：組裝點。
     wiring.host = new BackgroundSubagentHost({
       sessions: pump.sessions,
-      compile: (name) =>
-        built.compileSubagent(name, new PrunedMemorySaver()) as unknown as BackgroundAgent,
+      compile: (name) => built.compileSubagent(name, new PrunedMemorySaver()),
     });
     return {
       ...wiring,
@@ -1484,7 +1474,7 @@ describe('產品組裝上的背景子代理', () => {
       for (const seen of run.looked) {
         // 中止訊號是這一輪自己的，每一輪一個（下面比對兩輪不是同一個）。
         expect(seen[TURN_CANCEL_CONFIG_KEY]).toBeInstanceOf(AbortSignal);
-        // 插話收件匣是 host 替這一輪建的（#858），不是 root 的：這個組裝沒掛 root 的載體，
+        // 插話收件匣是 host 替這一輪建的，不是 root 的：這個組裝沒掛 root 的載體，
         // 所以 root 那一輪的 configurable 上沒有，背景這一輪上有。
         expect(stepInboxOf({ configurable: seen })).toBeDefined();
         expect(seen[BACKGROUND_SESSION_CONFIG_KEY]).toBe('bg-1');
@@ -1723,8 +1713,7 @@ describe('產品組裝上的背景子代理', () => {
     const settled: BackgroundSettlement[] = [];
     const host = new BackgroundSubagentHost({
       sessions,
-      compile: (name) =>
-        built.compileSubagent(name, new PrunedMemorySaver()) as unknown as BackgroundAgent,
+      compile: (name) => built.compileSubagent(name, new PrunedMemorySaver()),
       onSettled: (settlement) => settled.push(settlement),
     });
     const ends = (log: SessionLog) =>
@@ -1861,10 +1850,7 @@ describe('產品組裝上的背景子代理', () => {
       const host = new BackgroundSubagentHost({
         sessions,
         compile: (name) => {
-          graph = built.compileSubagent(
-            name,
-            new PrunedMemorySaver(),
-          ) as unknown as BackgroundAgent;
+          graph = built.compileSubagent(name, new PrunedMemorySaver());
           return graph;
         },
       });
@@ -1918,7 +1904,7 @@ describe('產品組裝上的背景子代理', () => {
   );
 });
 
-// ───────────────────────────── 結算通知（#840） ─────────────────────────────
+// ───────────────────────────── 結算通知 ─────────────────────────────
 
 describe('結算通知（#840）', () => {
   type Script = (
@@ -1935,10 +1921,10 @@ describe('結算通知（#840）', () => {
     const messages: BackgroundAgentMessage[] = [];
     const order: string[] = [];
     const warnings: string[] = [];
-    const agent: BackgroundAgent = {
+    const agent = fakeBackgroundAgent({
       async streamEvents(input, config) {
         const text = String(
-          (input as { messages: { content: unknown }[] }).messages.at(-1)?.content,
+          (input as unknown as { messages: { content: unknown }[] }).messages.at(-1)?.content,
         );
         const runId = config.configurable[BACKGROUND_SESSION_CONFIG_KEY] as string;
         await script(
@@ -1949,7 +1935,7 @@ describe('結算通知（#840）', () => {
         );
         return (async function* () {})() as never;
       },
-    };
+    });
     const host = new BackgroundSubagentHost({
       sessions,
       compile: () => agent,
@@ -2689,26 +2675,26 @@ describe('結算通知（#840）', () => {
 
   it('沒有人接（沒給 onSettled）：照常跑完，不通知也不報錯', async () => {
     const sessions = new SessionRegistry('root-1');
-    const agent: BackgroundAgent = {
+    const agent = fakeBackgroundAgent({
       streamEvents: () => Promise.resolve((async function* () {})() as never),
-    };
+    });
     const host = new BackgroundSubagentHost({ sessions, compile: () => agent });
     expect(await host.start({ subagent: 'worker', text: '查' }).outcome).toEqual({ ok: true });
     await host.close();
   });
 });
 
-// ───────────────────────────── 往上傳訊（#849） ─────────────────────────────
+// ───────────────────────────── 往上傳訊 ─────────────────────────────
 
 describe('sendToParent（#849）', () => {
   function setup(options: { readonly withPort?: boolean } = {}) {
     const sessions = new SessionRegistry('root-1');
     const messages: BackgroundAgentMessage[] = [];
-    const agent: BackgroundAgent = {
+    const agent = fakeBackgroundAgent({
       async streamEvents() {
         return (async function* () {})() as never;
       },
-    };
+    });
     const host = new BackgroundSubagentHost({
       sessions,
       compile: () => agent,
@@ -2737,11 +2723,11 @@ describe('sendToParent（#849）', () => {
     const seen: (string | undefined)[] = [];
     const settledSeen: (string | undefined)[] = [];
     const sessions = new SessionRegistry('root-1');
-    const agent: BackgroundAgent = {
+    const agent = fakeBackgroundAgent({
       async streamEvents() {
         return (async function* () {})() as never;
       },
-    };
+    });
     const host = new BackgroundSubagentHost({
       sessions,
       compile: () => agent,
@@ -2812,7 +2798,7 @@ describe('sendToParent（#849）', () => {
   });
 });
 
-// ───────────────────────────── 關閉（#841） ─────────────────────────────
+// ───────────────────────────── 關閉 ─────────────────────────────
 
 describe('close 中止進行中的輪（#841）', () => {
   function setup() {
@@ -2820,10 +2806,10 @@ describe('close 中止進行中的輪（#841）', () => {
     const started: string[] = [];
     const aborted: string[] = [];
     const settled: BackgroundSettlement[] = [];
-    const agent: BackgroundAgent = {
+    const agent = fakeBackgroundAgent({
       async streamEvents(input, config) {
         const text = String(
-          (input as { messages: { content: unknown }[] }).messages.at(-1)?.content,
+          (input as unknown as { messages: { content: unknown }[] }).messages.at(-1)?.content,
         );
         const runId = config.configurable[BACKGROUND_SESSION_CONFIG_KEY] as string;
         const signal = config.configurable[TURN_CANCEL_CONFIG_KEY] as AbortSignal;
@@ -2841,7 +2827,7 @@ describe('close 中止進行中的輪（#841）', () => {
         });
         return (async function* () {})() as never;
       },
-    };
+    });
     const host = new BackgroundSubagentHost({
       sessions,
       compile: () => agent,
@@ -2864,12 +2850,12 @@ describe('close 中止進行中的輪（#841）', () => {
     const sessions = new SessionRegistry('root-1');
     const settlements: BackgroundSettlement[] = [];
     let called = 0;
-    const agent: BackgroundAgent = {
+    const agent = fakeBackgroundAgent({
       async streamEvents() {
         called += 1;
         return (async function* () {})() as never;
       },
-    };
+    });
     const host = new BackgroundSubagentHost({
       sessions,
       compile: () => agent,
@@ -2911,7 +2897,7 @@ describe('close 中止進行中的輪（#841）', () => {
     const queued = host.send({ runId, message: '第二輪' });
     await host.close();
     await outcome;
-    // 第一輪還在跑的時候送的話是插話（#858）：沒領走就被中止收尾，退回成排著的輪次，關閉了所以不開跑。
+    // 第一輪還在跑的時候送的話是插話：沒領走就被中止收尾，退回成排著的輪次，關閉了所以不開跑。
     expect(started).toEqual(['第一輪']);
     expect(await queued).toEqual({ ok: true });
   });

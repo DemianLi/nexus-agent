@@ -1,5 +1,5 @@
 /**
- * 往系統提示加字的一步（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）：一步拿到這次模型請求，回要接上的那幾塊
+ * 往系統提示加字的一步：一步拿到這次模型請求，回要接上的那幾塊
  * （{@link SystemPromptPiece}），由 {@link applySystemPromptPieces} 照順序套到系統訊息上。一步回的那幾塊是純字串，不帶 LangChain 型別。
  *
  * **wrapModelCall 由登記的那一份造出來**（{@link withSystemPromptStep}）：同一份 cell 既造那顆的 `wrapModelCall`，也登記給 native，
@@ -32,7 +32,7 @@ export type SystemPromptPiece = (
 ) & {
   /** 這一塊屬於哪個注入源（`injection-budget.ts` 的鍵，或中段的段名）。給了就量它的位元組，見 `injection-sources.ts`；不影響接法。 */
   readonly source?: string;
-  /** 這一塊有多少原文位元組放不下、沒放進去（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）；跟著 `source` 一起回報。 */
+  /** 這一塊有多少原文位元組放不下、沒放進去；跟著 `source` 一起回報。 */
   readonly deferredBytes?: number;
 };
 
@@ -63,8 +63,6 @@ export interface SystemPromptCell {
 /**
  * 把幾塊照順序套到系統訊息上。
  *
- * @param message - 原本的系統訊息。
- * @param pieces - 要接上的那幾塊。
  * @returns 接好的系統訊息；`pieces` 是空的就回 `message` 本身。
  */
 export function applySystemPromptPieces(
@@ -110,7 +108,6 @@ function pieceText(piece: SystemPromptPiece): string {
  * 帶 `source` 的塊照 UTF-8 位元組回報（`reportInjectionSources`）；沒有開著的收集格時，改把回報累加在交給 `handler` 的請求的
  * `INJECTION_SOURCES` 上。回報不影響接法。
  *
- * @param cell - 登記的那一格。
  * @returns 可以放進 `createMiddleware({ wrapModelCall })` 的函式。
  */
 export function systemPromptWrapWith<Request extends SystemPromptRequest, Result>(
@@ -154,7 +151,6 @@ const registeredCells = new WeakMap<object, SystemPromptCell>();
  * 用 `cell` 造 `wrapModelCall` 交給 `build`，再把同一份 `cell` 登記在 `build` 造出來的那顆上（{@link systemPromptCellOf}）。
  * TODO([#2363](https://github.com/DemianLi/nexus-agent/issues/2363))：`langgraph` 那條路徑拿掉、內建不再造成 middleware 時收掉。
  *
- * @param cell - 這一格。
  * @param build - 拿 `wrapModelCall` 造那顆 middleware。
  * @returns `build` 造的那顆。
  */
@@ -171,7 +167,6 @@ export function withSystemPromptStep<M extends object>(
  * 只往系統提示加字的一顆 middleware，並登記這一步。
  *
  * @param name - middleware 的名字。
- * @param cell - 這一格。
  * @returns 可以放進 middleware 陣列的實例。
  */
 export function createSystemPromptStepMiddleware(
@@ -193,7 +188,6 @@ export function createSystemPromptStepMiddleware(
  * TODO([#2363](https://github.com/DemianLi/nexus-agent/issues/2363))：`langgraph` 那條路徑拿掉、內建不再造成 middleware 時收掉。
  *
  * @param middleware - 那一顆，照身分查：複製出來的物件查不到。
- * @returns 那一格。
  */
 export function systemPromptCellOf(middleware: object): SystemPromptCell | undefined {
   return registeredCells.get(middleware);

@@ -1,5 +1,5 @@
 /**
- * 對外代理走真的入口（[#746](https://github.com/DemianLi/nexus-agent/issues/746)）。
+ * 對外代理走真的入口。
  *
  * 政策與安裝本身的單元測試在 `@nexus/core` 的 `http-proxy/`；這裡量的是**產品路徑**：`runCli`、`runServe` 真的把
  * 代理裝上去，模型的請求真的到得了假代理。全部零憑證、零外部連線：目標是 `.invalid` 主機（永遠解析不到，
@@ -8,11 +8,7 @@
  * **以「假代理有沒有收到」為準**，不是「有沒有呼叫設定函式」。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -22,7 +18,11 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { bodyLog } from './fixtures.js';
+import { bodyLog, silentIo } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { listenHttp } from './fake-openai.testkit.js';
+
+const temps = useTempDirs();
 
 const PROXY_NAMES = [
   'http_proxy',
@@ -37,7 +37,7 @@ const PROXY_NAMES = [
 
 /** 假代理收到的請求（`方法 絕對形式目標`）。有東西就證明請求走了隧道。 */
 let seen: string[] = [];
-let proxy: Server;
+let proxy: Awaited<ReturnType<typeof listenHttp>>;
 let proxyUrl: string;
 
 const completion = JSON.stringify({
@@ -71,7 +71,7 @@ const completionStream = [
   .concat('data: [DONE]\n\n');
 
 beforeAll(async () => {
-  proxy = createServer((request, response) => {
+  proxy = await listenHttp((request, response) => {
     seen.push(`${request.method ?? ''} ${request.url ?? ''}`);
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -83,27 +83,17 @@ beforeAll(async () => {
       response.end(streaming ? completionStream : completion);
     });
   });
-  proxy.on('connect', (request, socket) => {
+  proxy.server.on('connect', (request, socket) => {
     seen.push(`CONNECT ${request.url ?? ''}`);
     socket.end();
   });
-  const address = await new Promise<AddressInfo>((resolve) => {
-    proxy.listen(0, '127.0.0.1', () => {
-      resolve(proxy.address() as AddressInfo);
-    });
-  });
-  proxyUrl = `http://127.0.0.1:${String(address.port)}`;
+  proxyUrl = proxy.origin;
 });
 
 afterAll(async () => {
-  await new Promise<void>((resolve) => {
-    proxy.close(() => {
-      resolve();
-    });
-  });
+  await proxy.close();
 });
 
-const temporary: string[] = [];
 let running: RunningServe | undefined;
 
 afterEach(async () => {
@@ -111,7 +101,6 @@ afterEach(async () => {
   running = undefined;
   seen = [];
   vi.unstubAllEnvs();
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 /**
@@ -129,10 +118,7 @@ async function proxyIsRouting(): Promise<boolean> {
 }
 
 function privateDir(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-proxy-'));
-  temporary.push(root);
-  chmodSync(root, 0o700);
-  return root;
+  return temps.tempDir('nexus-proxy-', { mode: 0o700 });
 }
 
 /** 讓這條測試從空的代理環境開始；結束時 `vi.unstubAllEnvs` 還原這台機器原有的。 */
@@ -142,7 +128,7 @@ function cleanProxyEnv(): void {
 }
 
 function writePatch(dir: string, baseUrl: string): string {
-  const path = join(dir, `patch-${String(temporary.length)}.yml`);
+  const path = join(dir, `patch-${String(temps.dirCount())}.yml`);
   writeFileSync(
     path,
     [
@@ -255,8 +241,7 @@ describe('每一條啟動路徑都裝，收尾一定還原', () => {
 
     await runCli({
       argv: ['嗨'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       cwd: home,
       env: { [HARNESS_HOME_ENV]: home },
       printer: { log: () => undefined, error: () => undefined },
@@ -276,8 +261,7 @@ describe('每一條啟動路徑都裝，收尾一定還原', () => {
 
     await runCli({
       argv: ['嗨'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       cwd: home,
       env: { [HARNESS_HOME_ENV]: home },
       printer: { log: () => undefined, error: (line) => errors.push(line) },

@@ -1,5 +1,5 @@
 /**
- * serve 的會話列表索引（[#725](https://github.com/DemianLi/nexus-agent/issues/725)）：`GET /threads` 讀記憶體裡的索引，只在某一列可能變了時重讀那一份。
+ * serve 的會話列表索引：`GET /threads` 讀記憶體裡的索引，只在某一列可能變了時重讀那一份。
  *
  * 每一列怎麼算（可見規則、標題、`updatedAt`、讀不懂的怎麼數）跟冷讀的 {@link listStoredThreads} 是同一支
  * {@link summarizeStoredThread}，這裡只管**什麼時候重算哪一列**：
@@ -23,12 +23,13 @@ import {
 import type { SessionStore, StoredSessionHeader } from '@nexus/core';
 
 import {
+  accessOfHeader,
   isListedThread,
   sortThreadSummaries,
   summarizeStoredThread,
   tooLargeSummary,
 } from './session-list.js';
-import type { StoredThreadList, StoredThreadSummary } from './session-list.js';
+import type { StoredThreadAccess, StoredThreadList, StoredThreadSummary } from './session-list.js';
 import { assertThreadTitleLimits } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
 
@@ -56,7 +57,7 @@ export interface ThreadIndexOptions {
   readonly warn: (message: string, error: unknown) => void;
   readonly now?: () => number;
   /**
-   * 重讀標起來的那幾條之前叫一次。per-thread 的前台用它請對話行程把批次窗口裡的日誌排空，不然讀到的是還沒落盤之前的那一份。
+   * 重讀標起來的那幾條之前叫一次。
    * 不拋；`signal` 是那一次請求的。
    */
   readonly beforeReread?: (signal?: AbortSignal) => Promise<void>;
@@ -68,6 +69,7 @@ interface Entry {
   /** 讀這一列時那一份的 revision；重讀 touch 過的那條時拿不到，留空，下一次重掃一定重讀。 */
   readonly revision: string | undefined;
   readonly row: Row;
+  readonly access: StoredThreadAccess;
 }
 
 /**
@@ -120,7 +122,12 @@ export function createThreadIndex(store: SessionStore, options: ThreadIndexOptio
     } catch (error: unknown) {
       const row = rowAfterOpenFailure(error);
       if (row === 'gone') entries.delete(id);
-      else entries.set(id, { revision: undefined, row });
+      else
+        entries.set(id, {
+          revision: undefined,
+          row,
+          access: entries.get(id)?.access ?? { profile: 'full' },
+        });
       return;
     }
     if (!isListedThread(header, options.cwd)) {
@@ -145,9 +152,13 @@ export function createThreadIndex(store: SessionStore, options: ThreadIndexOptio
       entries.delete(header.id);
     } else if (row === 'too-large') {
       const kept = entries.get(header.id)?.row;
-      entries.set(header.id, { revision: undefined, row: kept ?? tooLargeSummary(header) });
+      entries.set(header.id, {
+        revision: undefined,
+        row: kept ?? tooLargeSummary(header),
+        access: accessOfHeader(header),
+      });
     } else {
-      entries.set(header.id, { revision, row });
+      entries.set(header.id, { revision, row, access: accessOfHeader(header) });
     }
   }
 
@@ -176,7 +187,7 @@ export function createThreadIndex(store: SessionStore, options: ThreadIndexOptio
   /**
    * 這一次請求開始時標著的每一條，回之前都有一次**在這次請求開始之後才起跑**的重讀：別的請求早先起的那一次可能早於最後一次寫入，
    * 等它完、還被標著就自己再讀一次。每條最多等一次、讀一次：一直在寫的那一條不會把請求卡住。
-   * 開始時正被別的請求重讀、標記已經被拿走的那幾條也等它讀完；不等的話，這一次回的列表少了那一條，而它比那個請求晚送出、可能先回（#3022）。
+   * 開始時正被別的請求重讀、標記已經被拿走的那幾條也等它讀完；不等的話，這一次回的列表少了那一條，而它比那個請求晚送出、可能先回。
    */
   async function drainDirty(signal: AbortSignal | undefined): Promise<void> {
     if (dirty.size === 0 && rereading.size === 0) return;
@@ -206,13 +217,18 @@ export function createThreadIndex(store: SessionStore, options: ThreadIndexOptio
       revalidate();
       await drainDirty(signal);
       const items: StoredThreadSummary[] = [];
+      const access = new Map<string, StoredThreadAccess>();
       let unreadable = headerUnreadable;
-      for (const { row } of entries.values()) {
-        if (row === 'unreadable') unreadable += 1;
-        else items.push(row);
+      for (const { row, access: rowAccess } of entries.values()) {
+        if (row === 'unreadable') {
+          unreadable += 1;
+        } else {
+          items.push(row);
+          access.set(row.threadId, rowAccess);
+        }
       }
       sortThreadSummaries(items);
-      return { items, unreadable };
+      return { items, unreadable, access };
     },
     touch(threadId) {
       // 還沒開始建：建置本身會讀到現在的磁碟，不用記（對話行程永遠不建，標記也就不會一直長）。
@@ -255,7 +271,7 @@ function abandonable<T>(work: Promise<T>, signal: AbortSignal | undefined): Prom
 
 /**
  * serve 的 {@link ThreadIndexOptions.revalidateAfterMs}：兩次背景重掃之間至少隔這麼久。重掃只是補漏（這個行程寫的與 per-thread 對話行程講過話的都會 touch），
- * 一次要讀過每一份的 header：10k 份約 2.4 秒 CPU（含讀檔執行緒），隔 2 秒的話持續有人列表時一直在掃（量測見 #725 的留言）。
+ * 一次要讀過每一份的 header：10k 份約 2.4 秒 CPU（含讀檔執行緒），隔 2 秒的話持續有人列表時一直在掃。
  */
 export const THREAD_INDEX_REVALIDATE_MS = 30_000;
 

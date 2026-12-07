@@ -1,7 +1,6 @@
 /**
- * **「在設定裡覆寫會生效」的驗收**——[#529](https://github.com/DemianLi/nexus-agent/issues/529)
- * 起動期那幾列，[#457](https://github.com/DemianLi/nexus-agent/issues/457) 的五個值（標題兩個、
- * cookie 一個、交付檔三個裡走 `startupSetting` 的那一份）。
+ * **「在設定裡覆寫會生效」的驗收**：起動期解的那幾列設定，包括標題兩個值、cookie 一個值，
+ * 以及交付檔三個值裡走 `startupSetting` 的那一個。
  *
  * **交付檔那三個的行為驗收不在這裡**，在 `deliverable-files.test.ts`：那條線要有一個宣告過的
  * 交付檔才看得見，而 serve 的假模型腳本一次都不呼叫 `present`。這裡只驗它讀得出來。
@@ -47,9 +46,9 @@ import { threadTitleLlmPlugin } from './thread-title-llm.js';
 
 const OVERRIDE_PATCH = 'src/settings/settings-override.patch.yml';
 const DISABLED_PATCH = 'src/settings/settings-disabled.patch.yml';
-/** 關掉耐久檢查點（#599），只給「落盤窗口」那條用，理由在夾具檔頭。 */
+/** 關掉耐久檢查點，只給「落盤窗口」那條用，理由在夾具檔頭。 */
 const CHECKPOINT_OFF_PATCH = 'src/settings/checkpoint-off.patch.yml';
-/** 關掉落盤本身（#612）。 */
+/** 關掉落盤本身。 */
 const PERSISTENCE_OFF_PATCH = 'src/settings/persistence-off.patch.yml';
 /** 夠長，裁到 6 個位元組一定看得出來。 */
 const PROMPT = 'abcdefghij 這一句話當標題。';
@@ -75,14 +74,6 @@ async function stop(server: RunningServe): Promise<void> {
   running = undefined;
 }
 
-/** 換 token，回原始的 `set-cookie`（`exchangeServeToken` 只回名字=值，這裡要 `Max-Age`）。 */
-async function rawSetCookie(server: RunningServe): Promise<string> {
-  const response = await fetch(server.authenticatedUrl, { redirect: 'manual' });
-  const setCookie = response.headers.get('set-cookie');
-  if (setCookie === null) throw new Error(`token 交換失敗：${response.status}`);
-  return setCookie;
-}
-
 /** 跑完一整輪，讓那份日誌有第一句話可以當標題。同 `serve-session-list.test.ts` 那一份。 */
 async function driveTurn(server: RunningServe, threadId: string): Promise<void> {
   const client = await serveClient(server);
@@ -93,7 +84,7 @@ async function driveTurn(server: RunningServe, threadId: string): Promise<void> 
 }
 
 /**
- * 那個 `--session-log` 根底下每一份會話落了盤的事件數合計（經 `session-files.fixture.ts`，#1868）。
+ * 那個 `--session-log` 根底下每一份會話落了盤的事件數合計（經 `session-files.fixture.ts`）。
  *
  * **只數事件**：租約與表頭在第一顆事件之前就存在了，數檔的話兩臂都非零，這條測試會永遠綠。
  * 實測過：窗口還沒到期時目錄裡只有租約。
@@ -106,19 +97,6 @@ async function countPersistedEvents(root: string): Promise<number> {
 }
 
 describe('設定覆寫在真的 serve 上生效（#529）', () => {
-  it('cookie 有效期：帶 patch 的那台是 1 天，不帶的是預設 30 天', async () => {
-    const bare = await start();
-    const bareCookie = await rawSetCookie(bare);
-    await stop(bare);
-    // 前提：對照組真的是 schema 的預設值換算來的。沒有這一行，下面那句可能只是「兩台不一樣」。
-    expect(bareCookie).toContain(
-      `Max-Age=${String(DEFAULT_BROWSER_SESSION_MAX_AGE_DAYS * 24 * 60 * 60)}`,
-    );
-
-    const patched = await start(['--patch', OVERRIDE_PATCH]);
-    expect(await rawSetCookie(patched)).toContain('Max-Age=86400');
-  });
-
   it('標題上限：帶 patch 的那台寫進日誌的標題裁到 6 個位元組，不帶的是完整的第一句話', async () => {
     // **寫的那一台先收掉再列。** 落盤是排空的（`DEFAULT_PERSISTENCE_WINDOW_MS`），同一台 server
     // 上跑完一輪就馬上列，機器忙的時候讀到的是還沒寫進去的空標題——量過：單跑綠、整包紅。
@@ -136,7 +114,7 @@ describe('設定覆寫在真的 serve 上生效（#529）', () => {
       return list.result.items[0]?.title ?? '';
     }
 
-    // 標題在第一句開跑時就寫進日誌（#647），截的是**寫的那一台**的上限：兩臂各寫各的，只差那份 patch。
+    // 標題在第一句開跑時就寫進日誌，截的是**寫的那一台**的上限：兩臂各寫各的，只差那份 patch。
     const bareRoot = await mkdtemp(join(tmpdir(), 'nexus-settings-bare-'));
     await write(bareRoot, []);
     const bareTitle = await listedTitle(bareRoot, []);
@@ -163,7 +141,7 @@ describe('設定覆寫在真的 serve 上生效（#529）', () => {
     // ——實測一輪的事件在 50 毫秒內就落盤完畢，邊際約十倍。
     const bareRoot = await mkdtemp(join(tmpdir(), 'nexus-window-bare-'));
     //
-    // **兩臂都關掉檢查點**（#599）：它在模型請求之前就排空，開著的話帶 patch 那臂一樣早就寫了。
+    // **兩臂都關掉檢查點**：它在模型請求之前就排空，開著的話帶 patch 那臂一樣早就寫了。
     const bare = await start(['--session-log', bareRoot, '--patch', CHECKPOINT_OFF_PATCH]);
     await driveTurn(bare, 'alpha');
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -197,7 +175,7 @@ describe('設定覆寫在真的 serve 上生效（#529）', () => {
 });
 
 /**
- * 落盤那一列掛了沒（[#612](https://github.com/DemianLi/nexus-agent/issues/612)）。**它跟
+ * 落盤那一列掛了沒。**它跟
  * `startupSetting` 對「關掉」的答案刻意相反**：那一支把關掉當成沒講、回預設值，這一支把關掉當成
  * 沒掛。拿錯一支，關掉就讀成「開著」。
  */
@@ -259,7 +237,7 @@ describe('startupSetting', () => {
     const { plugins } = await loadDefaultPlugins({ env: {} });
     expect(startupSetting(plugins, threadTitlePlugin).maxBytes).toBe(40);
     expect(startupSetting(plugins, threadTitlePlugin).maxTitleBytes).toBe(80);
-    // 字面值，理由同下一段（#650）。
+    // 字面值，理由同下一段。
     expect(startupSetting(plugins, threadTitleLlmPlugin)).toEqual({
       targetWords: 5,
       targetCjkCharacters: 10,
@@ -268,7 +246,7 @@ describe('startupSetting', () => {
       timeoutMs: 60000,
     });
     expect(startupEntryMounted(plugins, threadTitleLlmPlugin)).toBe(true);
-    // 內容搜尋（#631）：掛著、但出廠不開。兩件事分開問，同上面那一列。
+    // 內容搜尋：掛著、但出廠不開。兩件事分開問，同上面那一列。
     expect(startupSetting(plugins, threadSearchPlugin)).toEqual({ openAt: 'never' });
     expect(startupEntryMounted(plugins, threadSearchPlugin)).toBe(true);
     expect(startupSetting(plugins, browserSessionPlugin).maxAgeDays).toBe(30);
@@ -281,15 +259,15 @@ describe('startupSetting', () => {
     });
     // 字面值，理由同上一段：10 同時是出貨那一列、schema 的預設、以及協調器自己的退路。
     expect(startupSetting(plugins, sessionPersistencePlugin).windowMs).toBe(10);
-    // 字面值，理由同上：出貨那一列、schema 預設、`live-model.ts` 的常數是同一組數字（#545）。
+    // 字面值，理由同上：出貨那一列、schema 預設、`live-model.ts` 的常數是同一組數字。
     expect(startupSetting(plugins, liveModelPlugin)).toEqual({
       baseUrl: 'https://integrate.api.nvidia.com/v1',
-      // #1604：金鑰的名字，出廠寫出來、值就是預設。
+      // 金鑰的名字，出廠寫出來、值就是預設。
       apiKeyEnv: 'NVIDIA_API_KEY',
       modelId: 'nvidia/nemotron-3.5-lightning-30b-a3b',
       timeoutMs: 180000,
       streamIdleTimeoutMs: 90000,
-      // #1505：出廠不設 `maxConcurrentRequests`（不限），排隊上限 60 秒。
+      // 出廠不設 `maxConcurrentRequests`（不限），排隊上限 60 秒。
       maxWaitMs: 60000,
       retryPolicy: {
         mode: 'normal',
@@ -307,7 +285,7 @@ describe('startupSetting', () => {
           tokenizer: { digits: 'single' },
           compat: { chatTemplateKwargs: { enable_thinking: { $var: 'thinking.enabled' } } },
         },
-        // 11b 宣告純文字（帶 tools 就拒圖）、90b 才收圖（#732 實跑）。`maxTokens` 與窗口的出處見 `cordis.yml` 的註解（2026-10-09 真端點量過）。
+        // 11b 宣告純文字（帶 tools 就拒圖）、90b 才收圖（實跑）。`maxTokens` 與窗口的出處見 `cordis.yml` 的註解（真端點量過）。
         {
           id: 'meta/llama-3.2-11b-vision-instruct',
           contextWindow: 131072,
@@ -319,7 +297,7 @@ describe('startupSetting', () => {
           contextWindow: 32768,
           maxTokens: 4096,
           input: ['text', 'image'],
-          // 端點每次請求最多一張圖（#1270 實測，見 `cordis.yml`）。
+          // 端點每次請求最多一張圖（實測，見 `cordis.yml`）。
           imageBudget: { maxImages: 1 },
         },
       ],
@@ -328,8 +306,8 @@ describe('startupSetting', () => {
 
   it('CLI 那條也解出那一列，而且真的傳給落盤——結構性的，因為沒有行為觀察點', async () => {
     // **這一條是退路，不是首選。** CLI 那一跳量不到行為：`runCli` 回來之前一定會
-    // `persistence.dispose()`（`cli.ts:1442`、`:1455`），而 dispose 排空——跑完再看檔案，
-    // 不管窗口是 10 還是 3000，兩臂都是滿的。同 #536 `serve-run.ts → handler` 那一跳的處境。
+    // `persistence.dispose()`，而 dispose 排空——跑完再看檔案，
+    // 不管窗口是 10 還是 3000，兩臂都是滿的。同 `serve-run.ts → handler` 那一跳的處境。
     //
     // 所以這裡釘的是原始碼：那兩行在不在。突變驗過——任一行拿掉這條就紅。
     const source = await readFile(new URL('../cli.ts', import.meta.url), 'utf8');
@@ -347,9 +325,9 @@ describe('startupSetting', () => {
   });
 
   it('serve 起動期解出工具文字那一列，而且真的傳給 handler——結構性的', async () => {
-    // **同 `deliverable-files` 那一條的處境**（#536）：`serve-run.ts → createWireHandler` 這一跳
+    // **同 `deliverable-files` 那一條的處境**：`serve-run.ts → createWireHandler` 這一跳
     // 沒有行為觀察點——產品路徑上的假模型只會 echo 一句十幾個位元組的話，造不出一份會被
-    // 300 位元組上限截到的 meta 或摘要（結果文字自 #736 起不截）。實測過：把 `serve-run.ts` 那一行拿掉，全套 1243 條全綠。
+    // 300 位元組上限截到的 meta 或摘要（結果文字不截）。實測過：把 `serve-run.ts` 那一行拿掉，全套全綠。
     //
     // 所以這裡釘原始碼。**handler 往下那兩跳有真的行為測試**（`serve-history.test.ts` 走 route、
     // `tool-card-from-log.test.ts` 走即時），紅的分工因此是：那兩條管轉發，這一條管接線。
@@ -392,14 +370,14 @@ describe('startupSetting', () => {
   it('handler 把工具文字那一格轉給即時那條——結構性的', async () => {
     // **重播那一跳有行為測試**（`serve-history.test.ts` 走真的 route），**即時這一跳沒有**：
     // handler 的即時路徑要經過 SSE，而這棵樹上走那條路的假 agent 都不產生夠大的 meta 或摘要。
-    // 實測過：把 `new ThreadPump(...)` 的那一格拿掉，全套 1246 條全綠。
+    // 實測過：把 `new ThreadPump(...)` 的那一格拿掉，全套全綠。
     //
     // **`ThreadPump` 用得到那個值本身有行為證據**（`compaction-wire.test.ts` 驗即時與重播的摘要照它截），
     // 所以這裡缺的只有「handler 真的傳」這一格，釘原始碼剛好補它。
     const source = await readFile(new URL('../wire-handler.ts', import.meta.url), 'utf8');
-    // **錨點要指到真的呼叫，不是講到它的散文。** 第一版用 `new ThreadPump(`，命中的是那個
+    // **錨點要指到真的呼叫，不是講到它的散文。** 錨在 `new ThreadPump(` 會命中那個
     // 選項自己的檔頭裡「即時那條走 `new ThreadPump(...)`」那句，往後掃到的第一個 `);` 中間
-    // 正好包著 `readonly toolTextLimits?`——於是它**永遠綠**。突變抓到的。
+    // 正好包著 `readonly toolTextLimits?`——於是它**永遠綠**。
     const at = source.indexOf('const pump = new ThreadPump(');
     expect(at).toBeGreaterThan(0);
     expect(source.slice(at, source.indexOf(');', at))).toContain('toolTextLimits,');

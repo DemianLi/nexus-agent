@@ -1,8 +1,8 @@
 /**
- * **可寫根是逐條 thread 取得的**（[#1774](https://github.com/DemianLi/nexus-agent/issues/1774)）：真的 `runServe`、真的 HTTP、出貨的組裝，
+ * **可寫根是逐條 thread 取得的**：真的 `runServe`、真的 HTTP、出貨的組裝，
  * 「thread → 可寫根」那一支換成 A 回 X、B 回 Y（兩個都跟 `--workspace` 的根 D 不同）。
  *
- * **為什麼從 `runServe` 起量**（#1427）：手搭 `createAgent` 的測試自己把根傳進組裝，拿掉 `serve-run.ts` 那一行接線也不會紅。這一檔每一格都從產品入口讀出來：
+ * **為什麼從 `runServe` 起量**：手搭 `createAgent` 的測試自己把根傳進組裝，拿掉 `serve-run.ts` 那一行接線也不會紅。這一檔每一格都從產品入口讀出來：
  *
  * | 格 | 怎麼讀 |
  * | --- | --- |
@@ -12,7 +12,7 @@
  * | 寫進 header 的 `workspaceRoot` | 讀落盤的 header JSON |
  * | host 服務 `workspaceRoot`（`FsService.workspaceRoot()`） | `/permission` 不帶引數報的可寫根 |
  *
- * 突變（各自單獨做，結果記在 PR）：
+ * 突變（各自單獨做）：
  *
  * 1. `assembly-root.ts` 讀根那一行改回 `resolveWorkspaceRoot(invocation.workspace, cwd)`（不用入口交來的）→ 上面每一格 B 都變成 D，紅。
  * 2. `serve-run.ts` 的 `createAgent` 不把 `workspaceRoot` 傳進 `assembly.create` → 同上。
@@ -21,7 +21,7 @@
  * **零憑證、零外部連線**：模型是腳本，目錄都在 `/var/tmp`。
  */
 
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
@@ -29,25 +29,23 @@ import { createDeliverableClient, THREAD_ROOT_MISMATCH } from '@nexus/wire';
 import type { DeliverablesEntry } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { exchangeServeToken, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
+import { loginToServe, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { sessionHeaderOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const roots: string[] = [];
+const { tempDir, trackTemp } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-async function scratch(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join('/var/tmp', prefix));
-  roots.push(dir);
-  return dir;
+function scratch(prefix: string): string {
+  return tempDir(prefix, { base: '/var/tmp' });
 }
 
 /** 腳本：第一輪寫一個檔，第二輪交付 `probe.md`，第三輪收尾。 */
@@ -77,10 +75,10 @@ interface Fixture {
 
 /** 三個目錄：`--workspace` 的 D，與 A、B 各自的根 X、Y；X、Y 各有 `probe.md` 與只有自己有的檔。 */
 async function fixture(): Promise<Fixture> {
-  const home = await scratch('nexus-root-per-thread-home-');
-  const launch = await scratch('nexus-root-per-thread-d-');
-  const x = await scratch('nexus-root-per-thread-x-');
-  const y = await scratch('nexus-root-per-thread-y-');
+  const home = scratch('nexus-root-per-thread-home-');
+  const launch = scratch('nexus-root-per-thread-d-');
+  const x = scratch('nexus-root-per-thread-x-');
+  const y = scratch('nexus-root-per-thread-y-');
   await mkdir(join(x, 'src'));
   await writeFile(join(x, 'probe.md'), 'X-CONTENT', 'utf8');
   await writeFile(join(x, '/only-x.txt'), 'x', 'utf8');
@@ -95,7 +93,7 @@ async function start(
   log: (line: string) => void = () => undefined,
 ) {
   const patch = join(fx.home, '..', `${fx.home.split('/').pop()}.patch.yml`);
-  roots.push(patch);
+  trackTemp(patch);
   await writeFile(patch, SCRIPT, 'utf8');
   running = (await runServe({
     argv: ['--port', '0', '--workspace', fx.launch, '--patch', patch],
@@ -120,7 +118,7 @@ async function runScript(server: RunningServe, thread: string): Promise<Delivera
   return presented;
 }
 
-/** 經 `session-files.fixture.ts` 讀這條 thread 的 header（#1868）。 */
+/** 經 `session-files.fixture.ts` 讀這條 thread 的 header。 */
 async function headerOf(home: string, thread: string): Promise<{ workspaceRoot?: string }> {
   return (await sessionHeaderOf(home, thread)).header;
 }
@@ -138,7 +136,7 @@ describe('可寫根逐條 thread：A 回 X、B 回 Y（兩個都不是 --workspa
     expect(await readdir(fx.launch)).toEqual([]);
 
     // 交付錨：讀得回各自根底下的 probe.md。
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     const deliverables = createDeliverableClient({
       baseUrl: server.url,
       fetch: fetchWithCookie(cookie),
@@ -180,7 +178,7 @@ describe('可寫根逐條 thread：A 回 X、B 回 Y（兩個都不是 --workspa
 describe('續接守衛跟這條 thread 的根比，不跟 --workspace 的 D 比', () => {
   it('header 記 X、這一次函式回 X：接得回來；回 Z：擋下，專用碼不帶路徑，serve 的日誌指名 X 與 Z', async () => {
     const fx = await fixture();
-    const other = await scratch('nexus-root-per-thread-z-');
+    const other = scratch('nexus-root-per-thread-z-');
     const first = await start(fx, () => fx.x);
     await runScript(first, 'a');
     // 前提：header 真的記了 X（沒記的日誌照設計放行，下面證不了東西）。

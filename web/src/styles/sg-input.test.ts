@@ -7,7 +7,7 @@ import { SG, SG_REDUCED_TRANSPARENCY } from '../../tokengen/sg-input.mjs';
 import { readCascade } from './css-cascade';
 
 /**
- * 產生器的 SG 輸入表（`tokengen/sg-input.mjs`）跟 vendor 檔逐值一致（#1512）。產生器以這張表為起點解值、把沒調的暗色原樣寫進產物；
+ * 產生器的 SG 輸入表（`tokengen/sg-input.mjs`）跟 vendor 檔逐值一致。產生器以這張表為起點解值、把沒調的暗色原樣寫進產物；
  * SG 升版改了值而這張表沒跟上，產物就會用舊值，這裡紅。讀的是 vendor 檔本身（不是 `index.css` 疊出來的結果，那裡已被產物蓋掉）。
  */
 

@@ -1,5 +1,5 @@
 /**
- * **產品組裝的接線：重試政策真的進到了每一個入口**（[#1427](https://github.com/DemianLi/nexus-agent/issues/1427)）。
+ * **產品組裝的接線：重試政策真的進到了每一個入口**。
  *
  * `stream-retry.test.ts` 與 `live-model-retry-events.test.ts` 都是自己把 `streamRetry` 傳進 `createNexusAgent`，
  * 或直接呼叫 `retryModelCall`——所以把 `assembly-root.ts` 裡傳 `streamRetry`／`retry` 的那一行拿掉，它們不會紅，
@@ -17,10 +17,7 @@
  * **零憑證、零外部連線**：端點是 loopback 上的假伺服器，key 用 `vi.stubEnv` 給一把假的。
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -32,13 +29,16 @@ import { MemorySaver } from '@langchain/langgraph';
 import { noteStreamFailure } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { runCli } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+
+const { defer } = useCleanup();
 
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
 /** 重試用兩次、退避 1 毫秒：N = 2，一次主呼叫最多打 3 次。 */
@@ -68,7 +68,7 @@ const TITLE_WAIT_CAP_MS = 5000;
  * 主請求的成功回串流，標題的成功回一般 JSON。
  *
  * **主請求會等標題先答完**：標題 LLM 不在任何一輪裡，一次性 CLI 的收尾會先拆它（`cli.ts` 的 `detachTitle`，
- * 「行程多半比標題先結束」，#650）——主回應一結束，還在退避或還在飛的標題就被中止、寫不進日誌。標題那條測試要斷言
+ * 「行程多半比標題先結束」）——主回應一結束，還在退避或還在飛的標題就被中止、寫不進日誌。標題那條測試要斷言
  * 「第二次成功的標題進了日誌」，就得讓主回應排在標題成功之後，否則斷言取決於兩條路誰先回來（負載重的 CI 上會輸）。
  * 沒有標題請求的測試（標題被關掉）不受影響：永遠等不到，所以只有 `holdMainForTitle` 開著才等。
  */
@@ -82,7 +82,7 @@ async function endpoint(
   const titleAnswered = new Promise<void>((resolve) => {
     titleLanded = resolve;
   });
-  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  const { baseUrl, close } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (piece: Buffer) => chunks.push(piece));
     request.on('end', () => {
@@ -113,23 +113,7 @@ async function endpoint(
           : Promise.resolve();
       if (body.stream !== true) {
         void hold().then(() => {
-          response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(
-            JSON.stringify({
-              id,
-              object: 'chat.completion',
-              created: 1_790_000_000,
-              model: 'fake',
-              choices: [
-                {
-                  index: 0,
-                  message: { role: 'assistant', content: '一個標題' },
-                  finish_reason: 'stop',
-                },
-              ],
-              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-            }),
-          );
+          replyCompletion(response, { id, created: 1_790_000_000, content: '一個標題' });
           if (title) {
             response.on('finish', () => {
               setTimeout(titleLanded, TITLE_LANDING_SLACK_MS);
@@ -139,13 +123,10 @@ async function endpoint(
         return;
       }
       const piece = (delta: Record<string, unknown>, finish: string | null): string =>
-        `data: ${JSON.stringify({
-          id,
-          object: 'chat.completion.chunk',
-          created: 1_790_000_000,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
+        sseChunk(
+          { id, created: 1_790_000_000 },
+          { choices: [{ index: 0, delta, finish_reason: finish }] },
+        );
       void hold().then(() => {
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         response.write(piece({ role: 'assistant', content: '' }, null));
@@ -155,17 +136,11 @@ async function endpoint(
       });
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    baseUrl,
     seen,
     counts,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => close({ closeAllConnections: true }),
   };
 }
 
@@ -283,7 +258,7 @@ describe('產品組裝：摘要器生摘要的那一次呼叫吃同一份政策'
       summarization: { trigger: [{ type: 'messages', value: 3 }], retainTokens: 250 },
     });
     const pump = new ThreadPump(
-      built.agent as unknown as PumpAgent,
+      built.agent,
       'retry-wiring-summary',
       undefined,
       undefined,
@@ -293,25 +268,22 @@ describe('產品組裝：摘要器生摘要的那一次呼叫吃同一份政策'
       built.stepInbox,
     );
     const detach = built.attachSession(pump.sessions);
-    try {
-      for (let turn = 1; turn <= 2; turn += 1) {
-        await pump.submit({
-          kind: 'message',
-          text: `第 ${turn} 句。${'內容'.repeat(200)}`,
-          id: `m${turn}`,
-        });
-        await pump.whenIdle();
-      }
-      // 生摘要打了三次：索引條目第一次失敗、重打成功，現況一次；主呼叫每輪一次。
-      expect(shared.summaryCalls).toBe(3);
-      expect(shared.mainCalls).toBe(2);
-      const events = [...pump.sessionLog.events];
-      expect(events.filter((event) => event.type === 'compaction/summary')).toHaveLength(1);
-      expect(events.filter((event) => event.type === 'turn/failed')).toEqual([]);
-    } finally {
-      pump.close();
-      detach();
-      await built.dispose();
+    defer(() => built.dispose());
+    defer(() => void detach());
+    defer(() => void pump.close());
+    for (let turn = 1; turn <= 2; turn += 1) {
+      await pump.submit({
+        kind: 'message',
+        text: `第 ${turn} 句。${'內容'.repeat(200)}`,
+        id: `m${turn}`,
+      });
+      await pump.whenIdle();
     }
+    // 生摘要打了三次：索引條目第一次失敗、重打成功，現況一次；主呼叫每輪一次。
+    expect(shared.summaryCalls).toBe(3);
+    expect(shared.mainCalls).toBe(2);
+    const events = [...pump.sessionLog.events];
+    expect(events.filter((event) => event.type === 'compaction/summary')).toHaveLength(1);
+    expect(events.filter((event) => event.type === 'turn/failed')).toEqual([]);
   }, 30000);
 });

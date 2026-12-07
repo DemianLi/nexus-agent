@@ -1,8 +1,8 @@
 /**
- * 冷讀的 thread 列表——[#302](https://github.com/DemianLi/nexus-agent/issues/302)。
+ * 冷讀的 thread 列表。
  *
  * 檔案都是手寫的，不經 serve：這一檔問的是「讀出來對不對」，產品路徑上的「列表不建 agent、不拿租約」
- * 在 `serve-session-list.test.ts`。讀都經過 JSONL 後端的 `list`／`open(id, 'read')`（#665）；最後一條換成不落檔的
+ * 在 `serve-session-list.test.ts`。讀都經過 JSONL 後端的 `list`／`open(id, 'read')`；最後一條換成不落檔的
  * 假 `SessionStore`，驗列表只靠介面。
  */
 
@@ -17,8 +17,12 @@ import {
 } from '@nexus/core';
 import type { SessionEvent, SessionStore, StoredSessionHeader } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
-import { legacyTwoFilePathsIn, openJsonlSessionStore } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionOf } from './session-files.fixture.js';
+import { openJsonlSessionStore } from './jsonl-session-store.js';
+import {
+  LEGACY_TWO_FILE_FORMAT_VERSION,
+  sessionOf,
+  writeGenerationFile,
+} from './session-files.fixture.js';
 import { listStoredThreads, readStoredSubagentSession } from './session-list.js';
 
 const CWD = '/專案/甲';
@@ -50,12 +54,11 @@ async function dir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'nexus-session-list-'));
 }
 
-/** 讀 `directory` 的那個後端。 */
 function store(directory: string): SessionStore {
   return openJsonlSessionStore({ directory });
 }
 
-/** 照 JSONL 後端舊兩檔的檔名寫一份（`base` 省略就是 id）。`events` 省略即只有 header。 */
+/** 手寫一份舊版本的世代檔（header 行加事件）。`events` 省略即只有 header 行。回世代檔的路徑。 */
 async function writeThread(
   directory: string,
   id: string,
@@ -67,26 +70,25 @@ async function writeThread(
     readonly events?: readonly Draft[];
     /** 接在最後、沒有換行的那一段。 */
     readonly tail?: string;
-    readonly base?: string;
   } = {},
-): Promise<void> {
-  const base = options.base ?? id;
-  const header = {
-    version: options.version ?? LEGACY_TWO_FILE_FORMAT_VERSION,
-    id,
-    createdAt: options.createdAt ?? 1_000,
-    ...(options.cwd === null ? {} : { cwd: options.cwd ?? CWD }),
-    ...(options.parentSession === undefined ? {} : { parentSession: options.parentSession }),
-  };
-  await writeFile(join(directory, `${base}.header.json`), JSON.stringify(header));
-  if (options.events === undefined) return;
-  const body = options.events
+): Promise<string> {
+  const body = (options.events ?? [])
     .map(
       (event, seq) =>
         `${JSON.stringify({ type: event.type, seq, time: event.time, data: event.data })}\n`,
     )
     .join('');
-  await writeFile(join(directory, `${base}.jsonl`), `${body}${options.tail ?? ''}`);
+  return writeGenerationFile(
+    directory,
+    id,
+    options.version ?? LEGACY_TWO_FILE_FORMAT_VERSION,
+    `${body}${options.tail ?? ''}`,
+    {
+      createdAt: options.createdAt ?? 1_000,
+      ...(options.cwd === null ? {} : { cwd: options.cwd ?? CWD }),
+      ...(options.parentSession === undefined ? {} : { parentSession: options.parentSession }),
+    },
+  );
 }
 
 describe('listStoredThreads', () => {
@@ -177,7 +179,6 @@ describe('listStoredThreads', () => {
     const directory = await dir();
     await writeThread(directory, 'root', { events: [said('我的', 1_100)] });
     await writeThread(directory, 'root/task', {
-      base: 'root%2ftask',
       parentSession: 'root',
       events: [],
     });
@@ -236,10 +237,17 @@ describe('listStoredThreads', () => {
 
   it('日誌中間壞掉：照樣列出來，讀得懂的照算，不算讀不懂（點下去由續接講原因）', async () => {
     const directory = await dir();
-    await writeThread(directory, 'broken', { events: [] });
+    const path = await writeThread(directory, 'broken');
     await writeFile(
-      join(directory, 'broken.jsonl'),
+      path,
       [
+        JSON.stringify({
+          type: 'session',
+          version: LEGACY_TWO_FILE_FORMAT_VERSION,
+          id: 'broken',
+          createdAt: 1_000,
+          cwd: CWD,
+        }),
         JSON.stringify({
           type: 'turn/start',
           seq: 0,
@@ -283,19 +291,15 @@ describe('listStoredThreads', () => {
 
   /**
    * **冷讀的一半在這一層就量得到**：續接那條路會拿寫租約，別的把手握著時它拋；列表不拿，所以照樣列得出來，
-   * 而且這份會話的檔（墓碑、遷移來源的舊日誌、世代檔）一個位元組都沒動。產品路徑上的另一半（不建 agent）在
+   * 而且這份會話的世代檔一個位元組都沒動。產品路徑上的另一半（不建 agent）在
    * `serve-session-list.test.ts`。
    */
   it('別的把手握著那一份：照樣列得出來，header 與日誌都沒動', async () => {
     const directory = await dir();
     await writeThread(directory, 'held', { events: [said('握著的', 1_100)], tail: '{"半行' });
-    // 續接先把舊兩檔遷成世代檔、舊 header 換成墓碑：比的是握住之後的樣子（墓碑、遷移來源的日誌、世代檔）。
+    // 續接先把舊版本的世代檔遷成這一版的世代檔：比的是握住之後的樣子。
     const holder = await openJsonlSessionStore({ directory }).resume('held');
-    const paths = [
-      legacyTwoFilePathsIn(directory, 'held').header,
-      legacyTwoFilePathsIn(directory, 'held').log,
-      (await sessionOf(directory, 'held')).logPath,
-    ];
+    const paths = [(await sessionOf(directory, 'held')).logPath];
     const read = () => Promise.all(paths.map((path) => readFile(path, 'utf8')));
     const before = await read();
     try {
@@ -308,7 +312,7 @@ describe('listStoredThreads', () => {
   });
 
   /**
-   * **列表只靠 `SessionStore`**（#665）：一個不落檔的假後端也列得出 id、標題與 `blank`，`unreadable` 照後端說的轉交。
+   * **列表只靠 `SessionStore`**：一個不落檔的假後端也列得出 id、標題與 `blank`，`unreadable` 照後端說的轉交。
    * 列與讀之間被刪掉的那一份（`open` 拋 not found）不列、不算讀不懂。
    */
   it('不落檔的假後端：照樣列得出 threadId、標題與 blank', async () => {
@@ -375,13 +379,11 @@ describe('readStoredSubagentSession', () => {
     const directory = await dir();
     await writeThread(directory, 'root', { events: [said('主的', 1_100)] });
     await writeThread(directory, `root/${RUN}`, {
-      base: `root%2f${RUN}`,
       parentSession: 'root',
       events: [said('派給你的', 1_200), ended(1_300)],
     });
     // 檔案被搬到別條 thread 的名字底下、header 還指著原本的：第二層擋下。
     await writeThread(directory, `other/${RUN}`, {
-      base: `other%2f${RUN}`,
       parentSession: 'root',
       events: [said('搬錯家的', 1_200)],
     });
@@ -396,7 +398,15 @@ describe('readStoredSubagentSession', () => {
     await writeThread(directory, 'root', { events: [] });
     expect(await readStoredSubagentSession(store(directory), 'root', RUN)).toBeUndefined();
 
-    await writeFile(join(directory, `root%2f${RUN}.header.json`), '{壞的');
+    await mkdir(join(directory, sessionDirectoryName(`root/${RUN}`)), { recursive: true });
+    await writeFile(
+      join(
+        directory,
+        sessionDirectoryName(`root/${RUN}`),
+        generationLogFilename(SESSION_LOG_FORMAT_VERSION),
+      ),
+      '{壞的\n',
+    );
     await expect(readStoredSubagentSession(store(directory), 'root', RUN)).rejects.toThrow();
   });
 });

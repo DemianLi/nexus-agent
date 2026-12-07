@@ -1,5 +1,5 @@
 /**
- * 人話拒收的量法對著真的基座比（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）：同一則人話交給基座
+ * 人話拒收的量法對著真的基座比：同一則人話交給基座
  * `FilesystemMiddleware` 的 `beforeAgent`，拒不拒收與基座搬不搬一致；基座寫進 backend 的那段字就是
  * {@link humanMessageText}。升級基座時門檻或量法變了就紅在這裡。
  */

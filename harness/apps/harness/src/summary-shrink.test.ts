@@ -1,6 +1,5 @@
 /**
- * **S6 第 3 輪：摘要之後再來一輪、要取代的只剩上一顆摘要，就不摘**（[#1396](https://github.com/DemianLi/nexus-agent/issues/1396)、
- * [#2086](https://github.com/DemianLi/nexus-agent/issues/2086)）。
+ * **S6 第 3 輪：摘要之後再來一輪、要取代的只剩上一顆摘要，就不摘**。
  *
  * 尾巴剛好蓋住全部新內容時，照保留量切，切點前只剩上一顆摘要。摘要器把它當成摘不到東西（`retainedMessageCount` 回整串長度），
  * 不打摘要模型、不提交。提交的話，日誌多一筆沒有新內容的 `compaction/summary`，從日誌讀回的段落多一段只有
@@ -13,7 +12,7 @@
  * | S6 第 3 輪：要取代的只剩舊摘要 | 不打摘要模型、不提交：日誌沒有那一筆、讀回的段落不變、沒有摘要失敗的 warn、原請求照送 |
  * | 前兩輪的正常摘要 | 提交：原文從日誌讀回，不寫歷史檔 |
  *
- * shrink 檢查（#1396）自己的案例（被取代的不是只有舊摘要、新摘要卻不比它小；剛好等於不提交、多一個 token 提交）與端點超窗那條路
+ * shrink 檢查自己的案例（被取代的不是只有舊摘要、新摘要卻不比它小；剛好等於不提交、多一個 token 提交）與端點超窗那條路
  * 在 `harness/packages/nexus-core/src/summary-failure.test.ts`。
  *
  * 零憑證、零外部連線。
@@ -28,18 +27,17 @@ import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { ChatResult } from '@langchain/core/outputs';
 import { MemorySaver } from '@langchain/langgraph';
-import { recallHistory, replayConversation } from '@nexus/core';
+import { recallHistory } from '@nexus/core';
 import type { RecalledHistory } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { toolResultAsSeen } from './conversation-restore.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { derivedVersusActual } from './summary-call.fixture.js';
 
 /** 摘要呼叫（沒有系統訊息的那種）回的字串。 */
 const SUMMARY_TEXT = '摘要：之前聊了一些事。';
-/** 墊料（#1396）：被取代的那段要比「框架＋摘要」大，正常摘要才提交。 */
+/** 墊料：被取代的那段要比「框架＋摘要」大，正常摘要才提交。 */
 const USER_PAD = '內容'.repeat(200);
 const REPLY_PAD = '內容'.repeat(120);
 /** 保留量：兩輪都留下尾巴的最後兩則；第 3 輪那兩則是「上一輪回話＋這一句」，再加舊摘要就裝不下，所以要取代的只剩舊摘要。 */
@@ -122,7 +120,7 @@ async function converse(options: {
     summarization: { trigger: [{ type: 'messages', value: 3 }], retainTokens: RETAIN_TOKENS },
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'summary-shrink',
     undefined,
     undefined,
@@ -165,28 +163,6 @@ async function converse(options: {
     detach();
     await built.dispose();
   }
-}
-
-type Run = Awaited<ReturnType<typeof converse>>;
-
-/** 每一次主呼叫：日誌推出的歷史是不是實際送出的那一串。 */
-function derivedVersusActual(run: Run): string[] {
-  const mains = run.model.seen
-    .map((messages, index) => ({ call: index + 1, messages }))
-    .filter((entry) => entry.messages[0]?.startsWith('system:'));
-  const starts = run.events.filter((event) => event.type === 'model/start');
-  expect(starts).toHaveLength(mains.length);
-  return starts.map((start, index) => {
-    const replay = replayConversation(
-      run.events.filter((event) => event.seq < start.seq),
-      { toolResultAsSeen, applyPrunes: true, applyArgTruncations: true },
-    );
-    if (replay.kind !== 'replayed') return `call${mains[index]!.call}:${replay.kind}`;
-    const derived = replay.messages.map((m) => `${m.getType()}:${String(m.content)}`);
-    return JSON.stringify(derived) === JSON.stringify(mains[index]!.messages.slice(1))
-      ? 'EQ'
-      : `call${mains[index]!.call}:DIFF`;
-  });
 }
 
 describe('S6 第 3 輪：要取代的只剩舊摘要', () => {

@@ -29,17 +29,17 @@
  * 所以遇到不認得的 `kind` 時**不往回穿**：一個未知的生產者既不該自己拿到人類授權，也
  * 不該讓我們越過它去撿一則更早的人類輪次。fail-closed。
  *
- * **這條在 [#180](https://github.com/DemianLi/nexus-agent/issues/180) 從絆索變成了驗收
- * 句**：`kind: 'goal'` 是真的第三個成員了，而它直接落到那個 `return false`——
- * **這個函式一行都沒有改**。今天它擋的是下一個生產者。
- *
  * ## 兩個判準走的不是同一條走法
  *
- * {@link hasDirectHumanTurn} 往回**追鏈**（`resume` 一路穿過去找根），
+ * {@link hasDirectHumanTurn} 追**鏈**（`resume` 一路穿過去找根，連 `session/end-seed` 也穿過去），
  * {@link isMatchingGoalRound} **只讀當前這一段物理輪次的頭**（遇到第一顆 `turn/start`
  * 就停，不穿）。dsh 兩邊都掃「開放輪次」，因為它有 `turnBoundary` 投影告訴它這一輪從
- * 哪顆事件開始；**我們沒有那個投影**，所以兩個判準各自從日誌推導，而它們要的東西不同：
- * 一個問「這條鏈的根是不是人」，另一個問「我現在人在哪一輪裡」。
+ * 哪顆事件開始；我們的輪 fold（`@nexus/core` 的 `turn-fold.ts`）回答輪在哪裡開、哪裡收，兩個判準各自讀它要的那一格，
+ * 而它們要的東西不同：一個問「這條鏈的根是不是人」，另一個問「我現在人在哪一輪裡」。
+ *
+ * **`session/end-seed` 兩邊不一樣，都是刻意的**：停在核准點、重啟之後的 `resume` 接的是重啟前那一輪，所以追鏈越過 seed
+ * 才找得到人（在 seed 重設的話，重啟後人剛核准的那一輪就拿不到授權）；當前輪的頭則停在 seed（`currentTurnStart` 不往 seed 之前找），
+ * 重啟後 `resume` 開的那一輪不是任何目標的當前輪。
  *
  * 拿追鏈那一個去做後者的話，**一顆更早的 goal round 會讓一個人類輪次拿到 `goal-round`
  * 授權**。`authority.test.ts` 有一條測試專門釘住這個分歧。
@@ -48,10 +48,9 @@
  */
 
 import type { GoalView } from '@nexus/goal';
-import { currentTurnStart } from '@nexus/session';
+import { currentTurnStart, foldTurn, initialTurnFold } from '@nexus/session';
 import type { SessionEvent, SessionEventMap } from '@nexus/session';
 
-/** `turn/start` 的酬載。**單獨取出來是為了讓下面那個 `default` 分支有話可說**。 */
 type TurnStart = SessionEventMap['turn/start'];
 
 /**
@@ -68,17 +67,17 @@ type TurnStart = SessionEventMap['turn/start'];
  * @returns 追到 `kind: 'message'`、或追到根之前遇到人插的話，為真；追到頭、或撞上認不得的 `kind` 為假。
  */
 export function hasDirectHumanTurn(events: readonly SessionEvent[]): boolean {
-  for (let at = events.length - 1; at >= 0; at -= 1) {
-    const event = events[at];
-    if (event?.type === 'user/message' && event.data.source.kind === 'user') return true;
-    if (event === undefined || event.type !== 'turn/start') continue;
-    const data = event.data as TurnStart;
-    if (data.kind === 'message') return true;
-    if (data.kind === 'resume') continue;
-    // 認不得的第三種：停住，見檔頭。
-    return false;
+  let turn = initialTurnFold();
+  let human = false;
+  for (const event of events) {
+    turn = foldTurn(turn, event);
+    if (event.type === 'user/message' && event.data.source.kind === 'user') {
+      human = true;
+    } else if (turn.last.kind === 'open' && turn.last.logical) {
+      human = (event.data as TurnStart).kind === 'message';
+    }
   }
-  return false;
+  return human;
 }
 
 /**
@@ -96,9 +95,6 @@ export function hasDirectHumanTurn(events: readonly SessionEvent[]): boolean {
  * @returns 當前輪次就是這個目標的第 `roundsStarted` 輪時為真。
  */
 export function isMatchingGoalRound(events: readonly SessionEvent[], goal: GoalView): boolean {
-  // **走法借自 `@nexus/core`，不是在這裡重寫一遍。** 同一個走法今天有三個消費者，而
-  // 「某一份多穿了一格」這種錯不會讓任何測試變紅——它只是讓一個更早的輪次替現在這一輪
-  // 背書。理由與另外兩個消費者見 {@link currentTurnStart} 的說明。
   const at = currentTurnStart(events);
   if (at < 0) return false;
   const data = events[at]?.data as TurnStart | undefined;

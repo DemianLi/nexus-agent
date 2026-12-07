@@ -1,5 +1,5 @@
 /**
- * 供應商的請求編號記進失敗紀錄（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)）。
+ * 供應商的請求編號記進失敗紀錄。
  *
  * 沿用 `live-model-retry-events.test.ts` 的 loopback 假端點（零憑證、零外部連線），把真的 `createLiveModel` 放進 `retryModelCall` 跑，
  * 再讀 `llm/retry.failure` 與最後一顆錯誤餵 `classifyTurnFailure`（`turn/failed.error` 就是它的輸出）。
@@ -8,8 +8,6 @@
  * `withInbandStreamErrors` 搬到合成的 Response）。拿掉其中一條的接線，只有那一條紅。
  */
 
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { retryModelCall, SessionLog } from '@nexus/core';
 import {
@@ -20,12 +18,13 @@ import {
   requestIdOfHeaders,
 } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 const RETRIES = 2;
 
 type Cell = 'http502' | 'inband503' | 'inbandMid' | 'midstream';
 
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let hits = 0;
 let cell: Cell = 'http502';
@@ -38,7 +37,7 @@ beforeEach(async () => {
   headers = {};
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'fake-key-for-loopback';
-  server = createServer((request, response) => {
+  server = await listenHttp((request, response) => {
     hits += 1;
     request.resume();
     if (cell === 'http502') {
@@ -72,16 +71,13 @@ beforeEach(async () => {
     );
     setTimeout(() => response.destroy(), 20);
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('拿不到 loopback 埠');
-  baseUrl = `http://127.0.0.1:${address.port}/v1`;
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  await new Promise<void>((done) => server.close(() => done()));
+  await server.close();
 });
 
 const policy = () =>
@@ -126,7 +122,7 @@ describe('供應商請求編號進 llm/retry 與 turn/failed', () => {
     for (const failure of failures) {
       expect(failure).toMatchObject({ code: 'SERVER', status: 502, requestId: 'gw-123' });
     }
-    // `turn/failed.error` 就是這支的輸出：同一個編號，碼與狀態沒被這張卡改動。
+    // `turn/failed.error` 就是這支的輸出：同一個編號，碼與狀態照常分類。
     expect(classifyTurnFailure(error)).toMatchObject({
       code: 'SERVER',
       status: 502,
@@ -160,7 +156,7 @@ describe('供應商請求編號進 llm/retry 與 turn/failed', () => {
     expect(failures).toHaveLength(RETRIES);
     for (const failure of failures) expect(failure.requestId).toBe('gw-midin');
     // 這一格只管請求編號。這裡直接呼叫 `model.stream`，錯誤沒經過圖裡的 `wrapModelCall`，沒有「模型呼叫」的記號，所以不斷言碼；
-    // 碼的對齊從 `runServe` 起量，見 `serve-inband-mid-failed.test.ts`（#1763）。
+    // 碼的對齊從 `runServe` 起量，見 `serve-inband-mid-failed.test.ts`。
     expect(classifyTurnFailure(error).requestId).toBe('gw-midin');
   }, 30_000);
 

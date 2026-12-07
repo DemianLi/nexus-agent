@@ -1,5 +1,5 @@
 /**
- * 用量投影的折疊（[#1028](https://github.com/DemianLi/nexus-agent/issues/1028)）。
+ * 用量投影的折疊。
  *
  * **每個數字都是手算的**：事件是手造的，`time` 與 `seq` 明寫，算式寫在旁邊。手造事件證不到「失敗那一筆真的有人寫進日誌」，
  * 那一半（拿掉 #1022 的失敗進帳會紅）在 `harness/apps/harness/src/token-meter-wire.test.ts`，那裡的日誌是真的組裝產生的。
@@ -26,7 +26,6 @@ import {
   applyTokenMeter,
   initialTokenMeter,
   manifest,
-  name,
   tokenMeterUnit,
   viewTokenMeter,
 } from './index.js';
@@ -874,7 +873,6 @@ describe('快取分桶：依模型的列、失敗、生摘要（#724）', () => 
 describe('投影通道', () => {
   it('單元宣告 children: true，插件註冊的就是它', () => {
     expect(tokenMeterUnit.children).toBe(true);
-    expect(name).toBe('token-meter');
     expect(manifest.id).toBe('token-meter');
   });
 

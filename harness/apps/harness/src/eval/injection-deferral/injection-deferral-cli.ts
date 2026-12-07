@@ -1,6 +1,5 @@
 /**
  * 注入源預算評估的進入點 —— `pnpm --filter @nexus/harness eval:injection-deferral`。
- * [#2929](https://github.com/DemianLi/nexus-agent/issues/2929)。
  *
  * 問的是「指示檔放不下、`agent-instructions` 把它截到預算上限並通知其餘用 `read_file` 讀之後，模型看得到多少、會不會去讀其餘的、
  * 讀了會不會照做」。同一份 `AGENTS.md` 跑放不下與放得下兩邊：大檔四格（規則在檔頭或檔尾），小檔三格（放得下一格，放不下兩格，
@@ -15,9 +14,9 @@
  * **`LANGSMITH_TRACING` 有值就不跑。** 這裡跑的是真的 agent，題目、工具參數與回覆會跟著 trace 出境。
  */
 
-import { installLaunchProxy } from '../../http-proxy-boot.js';
-import { DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV, loadLiveLaunchEnv } from '../../live-model.js';
+import { DEFAULT_LIVE_MODEL_ID } from '../../live-model.js';
 import { parseSamples } from '../cli-args.js';
+import { prepareEvalLaunch } from '../live-launch.js';
 import { DEFERRAL_CASES, deferralCaseId } from './fixture.js';
 import type { DeferralCase } from './fixture.js';
 import { DEFERRAL_MAX_REQUESTS, runDeferralCase } from './runner.js';
@@ -51,13 +50,7 @@ async function main(): Promise<void> {
     throw new Error('LANGSMITH_TRACING 有值：題目與回覆會跟著 trace 出境，請先 unset 再跑');
   }
 
-  const { credentials, launchEnv, keySourceOf, assertKeyLocated } = loadLiveLaunchEnv({
-    store: false,
-  });
-  assertKeyLocated(LIVE_API_KEY_ENV);
-  const keySource = keySourceOf(LIVE_API_KEY_ENV);
-  if (keySource !== undefined) console.error(keySource);
-  await installLaunchProxy(launchEnv, (message) => console.error(message));
+  const { credentials } = await prepareEvalLaunch();
 
   const runs: DeferralRun[] = [];
   let failed = 0;

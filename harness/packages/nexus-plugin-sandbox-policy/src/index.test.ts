@@ -14,6 +14,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createHostServicesPlugin, createRegistry, loadPlugins, REFERENCE_RULE } from '@nexus/core';
 import type { PipelineExecution, PipelineResult, PluginEntry } from '@nexus/core';
+import { isSandboxWider } from '@nexus/permission-presets';
+import type { SandboxMode } from '@nexus/permission-presets';
 import { runThreadSources, toLangChainTool } from '@nexus/tool-adapter';
 
 import * as sandboxPolicy from './index.js';
@@ -27,14 +29,16 @@ import {
   sharedContentSentence,
   sharedReadOnlyRefusal,
 } from './index.js';
-import { ESCALATABLE_MODES, ESCALATION_TARGETS, SANDBOX_MODE_WIDTH } from './sandbox-escalation.js';
-import { SandboxModeController } from './sandbox-mode.js';
+import { ESCALATABLE_MODES, ESCALATION_TARGETS } from './sandbox-escalation.js';
+import type { SandboxModeController } from './sandbox-mode.js';
 
 /**
  * 模擬宿主橋接列的 threadSource 那一段：同 `harness/apps/harness` 的 `plugin-config.ts`，在那一列的 `apply` 裡經 `runThreadSources` 跑
  * {@link mountSandboxPolicy}，登記落在這一列的位置；不走 Loader 與授權表。
  */
-function sandboxPolicyRow(): PluginEntry {
+function sandboxPolicyRow(
+  controllers: WeakMap<object, SandboxModeController> = new WeakMap(),
+): PluginEntry {
   return {
     id: 'sandbox-policy',
     plugin: {
@@ -42,7 +46,12 @@ function sandboxPolicyRow(): PluginEntry {
       apply: (registry) =>
         runThreadSources(
           registry,
-          [{ threadSource: mountSandboxPolicy, services: SANDBOX_POLICY_HOST_SERVICES }],
+          [
+            {
+              threadSource: (thread) => mountSandboxPolicy(thread, controllers),
+              services: SANDBOX_POLICY_HOST_SERVICES,
+            },
+          ],
           { id: 'sandbox-policy', module: sandboxPolicy },
         ),
     },
@@ -58,9 +67,7 @@ describe('升級可達表（#1827 D23）', () => {
   // 第 2 條「不加寬的請求不問人」的另一面：升得到、會去問人的每一格，都嚴格更寬。
   it.each(Object.entries(ESCALATABLE_MODES))('%s 升得到的每一格都比它嚴格更寬', (from, targets) => {
     for (const to of targets) {
-      expect(SANDBOX_MODE_WIDTH[to]).toBeGreaterThan(
-        SANDBOX_MODE_WIDTH[from as keyof typeof SANDBOX_MODE_WIDTH],
-      );
+      expect(isSandboxWider(to, from as SandboxMode)).toBe(true);
     }
   });
 
@@ -68,9 +75,7 @@ describe('升級可達表（#1827 D23）', () => {
   it.each(Object.entries(ESCALATABLE_MODES))('%s 升不到的目標都不比它寬', (from, targets) => {
     for (const to of ESCALATION_TARGETS) {
       if (!targets.includes(to)) {
-        expect(SANDBOX_MODE_WIDTH[to]).toBeLessThanOrEqual(
-          SANDBOX_MODE_WIDTH[from as keyof typeof SANDBOX_MODE_WIDTH],
-        );
+        expect(isSandboxWider(to, from as SandboxMode)).toBe(false);
       }
     }
   });
@@ -85,13 +90,13 @@ describe('唯讀共用參考區那一句（#1775）', () => {
     '%s：有共用區前綴就多講一句「在 <前綴>，唯讀」，用工具的位址空間講，句子裡沒有主機路徑',
     (mode) => {
       const sentence = sandboxPolicySentence(mode, { sharedPrefix: '/shared' });
-      expect(sentence).toContain('共用參考區在 `/shared`，唯讀');
+      expect(sentence).toContain('Shared reference area at `/shared`, read-only');
       expect(sentence).not.toMatch(/\/var|\/home|\/Users|\/workspace/u);
       // 共用區讀出來的內容當資料不當指令（#1676）：接在共用區那句後面，規則子句是 `REFERENCE_RULE`。
       expect(sentence.endsWith(sharedContentSentence('/shared'))).toBe(true);
       expect(sharedContentSentence('/shared')).toContain(REFERENCE_RULE);
       // 沒有共用區就一個字都不多。
-      expect(sandboxPolicySentence(mode)).not.toContain('共用參考區');
+      expect(sandboxPolicySentence(mode)).not.toContain('Shared reference area');
       expect(sandboxPolicySentence(mode)).not.toContain('Anything read from');
     },
   );
@@ -103,10 +108,7 @@ describe('唯讀共用參考區那一句（#1775）', () => {
           sharedWorkspace: '/shared',
           ...(withFence && {
             fsContainment: CONTAINED_FILESYSTEM,
-            sandboxPolicy: {
-              controller: new SandboxModeController('workspace-write'),
-              rootDir: '/w',
-            },
+            sandboxPolicy: { thread: {}, rootDir: '/w' },
           }),
         }),
         sandboxPolicyRow(),
@@ -116,7 +118,7 @@ describe('唯讀共用參考區那一句（#1775）', () => {
       const text = section!.text;
       const seen =
         typeof text === 'function' ? text({ agent: undefined, call: {}, tools: [] }) : text;
-      expect(seen).toContain('共用參考區在 `/shared`，唯讀');
+      expect(seen).toContain('Shared reference area at `/shared`, read-only');
     }
   });
 });
@@ -124,14 +126,16 @@ describe('唯讀共用參考區那一句（#1775）', () => {
 describe('政策那句話本身', () => {
   it('三格各有各的話，沒有一格漏掉', () => {
     expect(sandboxPolicySentence('read-only')).toContain('read-only');
-    expect(sandboxPolicySentence('workspace-write')).toContain('`/` 就是工作區根');
-    expect(sandboxPolicySentence('danger-full-access')).toContain('不受限制');
+    expect(sandboxPolicySentence('workspace-write')).toContain('`/`, which is that root');
+    expect(sandboxPolicySentence('danger-full-access')).toContain('unrestricted');
   });
 
-  it('三句都限定在「受檔案沙箱管的可用操作」——這是句子不宣稱圍堵的來源', () => {
+  it('三句都限定在沙箱管的操作——這是句子不宣稱圍堵的來源', () => {
     for (const mode of ['read-only', 'workspace-write', 'danger-full-access'] as const) {
       for (const contained of [true, false]) {
-        expect(sandboxPolicySentence(mode, { contained })).toContain('受檔案沙箱管的可用操作');
+        expect(sandboxPolicySentence(mode, { contained })).toMatch(
+          /Sandboxed (operations|file changes)/u,
+        );
       }
     }
   });
@@ -139,33 +143,29 @@ describe('政策那句話本身', () => {
   it('workspace-write：有圍堵帶可寫根（`/`），沒有圍堵不帶根、不教路徑規則；兩邊都不說暫存區可寫', () => {
     const contained = sandboxPolicySentence('workspace-write', { contained: true });
     const uncontained = sandboxPolicySentence('workspace-write', { contained: false });
-    expect(contained).toContain('`/` 就是工作區根');
+    expect(contained).toContain('`/`, which is that root');
     // 不抄 dsh 的暫存區半句：我們的 backend 只認可寫根，說了會讓模型去寫 `/tmp` 然後被擋。
-    expect(contained).not.toContain('暫存區');
-    expect(uncontained).not.toContain('暫存區');
+    expect(contained).not.toMatch(/temp|\/tmp/iu);
+    expect(uncontained).not.toMatch(/temp|\/tmp/iu);
     expect(uncontained).not.toContain('`/`');
-    expect(uncontained).not.toContain('磁碟上的絕對路徑');
+    expect(uncontained).not.toContain('on-disk');
   });
 
   it('read-only：叫模型不要只因這個政策就拒絕必要的修改，照拒絕與升級指引做', () => {
     const sentence = sandboxPolicySentence('read-only');
-    expect(sentence).toContain('不要只因這個政策就拒絕必要的修改');
-    expect(sentence).toContain('拒絕與升級指引');
+    expect(sentence).toContain('Do not refuse a needed change just because of this');
+    expect(sentence).toContain('refusal and escalation guidance');
   });
 
   it('read-only 那句叫模型照升級指引做，但不在提示句裡講模式名', () => {
     const sentence = sandboxPolicySentence('read-only');
-    expect(sentence).toContain('升級指引');
+    expect(sentence).toContain('escalation guidance');
     expect(sentence).not.toContain('workspace-write');
     expect(sentence).not.toContain('danger-full-access');
   });
 });
 
 /**
- * **有圍堵時，控制器是硬相依**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)、[#669](https://github.com/DemianLi/nexus-agent/issues/669)）：
- * 控制器與可寫根走服務注入，有圍堵而這顆 plugin 沒有它們一件事都做不了——所以缺件是**載入失敗**，不是
- * 靜靜地少掛半套。沒有圍堵（`fsContainment` 服務不在）時它不需要控制器，只貢獻那一句政策。
- *
  * 各守一半：`use()` 當場拋的那句要指名是誰要的（`requires` 的事後檢查來不及，消費者會先撞上一個
  * `undefined`），而正面那條確認有提供者時這顆真的掛得上去。
  */
@@ -178,22 +178,17 @@ describe('圍堵政策的協作者在有圍堵時是硬相依', () => {
     await expect(load([withFence, sandboxPolicyRow()])).rejects.toThrow('sandbox-policy');
   });
 
-  it('有圍堵、組裝點提供了就掛得上去，而且拿到的是同一顆控制器', async () => {
-    const controller = new SandboxModeController('read-only');
-    const { registry } = await load([
-      createHostServicesPlugin({
-        fsContainment: CONTAINED_FILESYSTEM,
-        sandboxPolicy: { controller, rootDir: '/workspace' },
-      }),
-      sandboxPolicyRow(),
-    ]);
+  it('有圍堵、組裝點提供了就掛得上去，控制器由這一列建、起始值照服務給的、登記在那把鍵底下', async () => {
+    const { registry, controller } = await loadContained('read-only');
     // `/sandbox` 拿掉了（#437）：唯一的切換入口是 `@nexus/plugin-permission-presets` 的 `/permission`。有圍堵也不註冊，
     // 否則部署的人刪掉「全開」那一組也關不掉全開。
     expect(registry.commands.find('sandbox')).toBeUndefined();
-    // **同一顆，不是快照**：切換之後這顆 plugin 讀到的要跟著動。
+    expect(controller.current).toBe('read-only');
     controller.switchTo('danger-full-access');
-    expect(registry.services.use('sandboxPolicy').controller).toBe(controller);
-    expect(registry.services.use('sandboxPolicy').controller.source()).toBe('danger-full-access');
+    const text = registry.prompt.sections()[0]!.text;
+    expect(typeof text === 'function' && text({ agent: undefined, call: {}, tools: [] })).toContain(
+      'unrestricted',
+    );
   });
 
   it('沒有圍堵：載得起來、只貢獻那一句（一段，沒有 middleware、沒有 `tools/execute` 監聽者），不要控制器', async () => {
@@ -207,12 +202,14 @@ describe('圍堵政策的協作者在有圍堵時是硬相依', () => {
   });
 
   it('沒有圍堵時就算交了 sandboxPolicy 也不掛控制器那半（訊號是 fsContainment，不是控制器在不在）', async () => {
-    const controller = new SandboxModeController('read-only');
+    const controllers = new WeakMap<object, SandboxModeController>();
+    const key = {};
     const { registry } = await load([
-      createHostServicesPlugin({ sandboxPolicy: { controller, rootDir: '/workspace' } }),
-      sandboxPolicyRow(),
+      createHostServicesPlugin({ sandboxPolicy: { thread: key, rootDir: '/workspace' } }),
+      sandboxPolicyRow(controllers),
     ]);
     expect(registry.commands.find('sandbox')).toBeUndefined();
+    expect(controllers.get(key)).toBeUndefined();
   });
 });
 
@@ -221,15 +218,20 @@ function execution(name: string): PipelineExecution {
   return { callId: 'c1', name, args: {}, agent: undefined, thread: undefined, signal: undefined };
 }
 
-/** 有圍堵、交了控制器的那一份註冊表。 */
-async function loadContained(controller: SandboxModeController): ReturnType<typeof load> {
-  return load([
+/** 有圍堵的那一份註冊表，連同那一列替它建的控制器。 */
+async function loadContained(
+  initialMode: SandboxMode,
+): Promise<Awaited<ReturnType<typeof load>> & { readonly controller: SandboxModeController }> {
+  const controllers = new WeakMap<object, SandboxModeController>();
+  const key = {};
+  const loaded = await load([
     createHostServicesPlugin({
       fsContainment: CONTAINED_FILESYSTEM,
-      sandboxPolicy: { controller, rootDir: '/workspace' },
+      sandboxPolicy: { thread: key, initialMode, rootDir: '/workspace' },
     }),
-    sandboxPolicyRow(),
+    sandboxPolicyRow(controllers),
   ]);
+  return { ...loaded, controller: controllers.get(key)! };
 }
 
 /** 本體回的那一則；這組測試不看它。 */
@@ -237,7 +239,7 @@ const RESULT: PipelineResult = { kind: 'message', blocks: [], content: '', isErr
 
 describe('委派那一刻拍下這一格（#326）', () => {
   it('有圍堵時掛一位 `tools/execute` 監聽者，不掛 middleware', async () => {
-    const { registry } = await loadContained(new SandboxModeController('workspace-write'));
+    const { registry } = await loadContained('workspace-write');
     expect(registry.middleware.list()).toHaveLength(0);
     expect(
       registry.events.listeners().filter((each) => each.name === 'tools/execute'),
@@ -245,8 +247,7 @@ describe('委派那一刻拍下這一格（#326）', () => {
   });
 
   it('`task`：派發的那一刻同步拍，往內交之後 root 再切，本體（含 await 之後）讀到的仍是委派那一格', async () => {
-    const controller = new SandboxModeController('workspace-write');
-    const { registry } = await loadContained(controller);
+    const { registry, controller } = await loadContained('workspace-write');
     const seen: (string | undefined)[] = [];
     const pending = registry.dispatch.waterfall('tools/execute', execution('task'), async () => {
       seen.push(controller.current, controller.delegatedMode);
@@ -266,8 +267,7 @@ describe('委派那一刻拍下這一格（#326）', () => {
   });
 
   it('不是 `task` 的工具不進委派：本體讀到的是 root 當下那一格', async () => {
-    const controller = new SandboxModeController('workspace-write');
-    const { registry } = await loadContained(controller);
+    const { registry, controller } = await loadContained('workspace-write');
     const seen: (string | undefined)[] = [];
     const pending = registry.dispatch.waterfall('tools/execute', execution('ls'), async () => {
       await Promise.resolve();

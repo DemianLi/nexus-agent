@@ -1,4 +1,4 @@
-//! 一台 MCP server 的連線監督者：連上、等它掉、照有上限的指數退避重連。退避、預算歸零、收連上過的一代的期限與記的訊息照 `harness/packages/nexus-plugin-mcp/src/supervisor.ts`，訊息的英文逐字相同；`stop` 時直接丟下進行中的 [`Hooks::connect`]，不等它落定。
+//! 一台 MCP server 的連線監督者：連上、等它掉、照有上限的指數退避重連。退避、預算歸零、收連上過的一代的期限與記的訊息照 `harness/packages/nexus-mcp-pool/src/supervisor.ts`，訊息的英文逐字相同；`stop` 時直接丟下進行中的 [`Hooks::connect`]，不等它落定。
 //! 失敗的連線嘗試監督者不收也不設期限（TS 的 `abandon` 沒有對應，失敗的嘗試也就不會因收不乾淨而停止重連）：
 //! [`Hooks::connect`] 回錯之前要自己把開出來的東西真的關掉；`stop` 時被丟下的嘗試靠 drop 收。
 //!
@@ -187,6 +187,15 @@ pub enum State {
     Stopped,
 }
 
+/// 監督者結束時，收線有沒有確認。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    /// 沒有留下還沒收完的一代。
+    Closed,
+    /// 有一代在期限內沒確認收掉：再起一個監督者可能讓兩代同時活著。
+    Unclosed,
+}
+
 /// 監督者要呼叫端提供的事。一代是什麼、怎麼連、怎麼關、怎麼知道它掉了，都由呼叫端定。
 pub trait Hooks {
     type Generation;
@@ -200,14 +209,14 @@ pub trait Hooks {
     fn down(&mut self, gen: &Self::Generation) -> impl Future<Output = ()>;
     /// 收掉這一代，回來時它已經真的關了。監督者自己套 [`GENERATION_CLOSE_TIMEOUT`]。
     fn close(&mut self, gen: Self::Generation) -> impl Future<Output = ()>;
-    /// 記一句一般的訊息。
     fn report(&mut self, message: &str);
-    /// 記一句錯誤級的訊息。
     fn error(&mut self, message: &str);
+    /// 排定了這一次中斷的第 `attempt` 次重試。
+    fn retrying(&mut self, _attempt: u64) {}
 }
 
 /// 跑一個監督者，直到 `stop` 被觸發或不再重連。第一次連線的結果送進 `first`（成功是 `Ok(())`）。
-/// 狀態寫進 `state`。結束時進行中的那一代已經收過（或等過了期限）。
+/// 狀態寫進 `state`。結束時進行中的那一代已經收過（回 [`Exit::Closed`]），或等過了期限（回 [`Exit::Unclosed`]）。
 pub async fn run<H: Hooks>(
     mut hooks: H,
     policy: Policy,
@@ -216,7 +225,7 @@ pub async fn run<H: Hooks>(
     first: oneshot::Sender<Result<(), String>>,
     state: watch::Sender<State>,
     mut stop: watch::Receiver<bool>,
-) {
+) -> Exit {
     let mut backoff = Backoff::new(policy, label.clone());
     let mut first = Some(first);
     let mut generations = 0u64;
@@ -225,7 +234,7 @@ pub async fn run<H: Hooks>(
             biased;
             _ = stopped(&mut stop) => {
                 settle_first(&mut first, Err(format!("{label}: disposed before the first connection settled")));
-                return;
+                return Exit::Closed;
             }
             attempt = hooks.connect() => attempt,
         };
@@ -238,7 +247,11 @@ pub async fn run<H: Hooks>(
                         hooks.error(&format!("{label}: transport closure could not be confirmed during disposal — server shutdown may be incomplete"));
                     }
                     settle_first(&mut first, Err(format!("{label}: disposed")));
-                    return;
+                    return if closed.is_err() {
+                        Exit::Unclosed
+                    } else {
+                        Exit::Closed
+                    };
                 }
                 generations += 1;
                 if let Some(message) = backoff.connected(Instant::now()) {
@@ -261,13 +274,14 @@ pub async fn run<H: Hooks>(
                 if disposed {
                     if closed.is_err() {
                         hooks.error(&format!("{label}: transport closure could not be confirmed during disposal — server shutdown may be incomplete"));
+                        return Exit::Unclosed;
                     }
-                    return;
+                    return Exit::Closed;
                 }
                 if closed.is_err() {
                     hooks.error(&format!("{label}: failed generation could not confirm transport closure — reconnect stopped to avoid overlapping server processes; 要重試得重新組裝（下一條 thread 或重啟 serve）"));
                     state.send_replace(State::Stopped);
-                    return;
+                    return Exit::Unclosed;
                 }
                 true
             }
@@ -275,7 +289,7 @@ pub async fn run<H: Hooks>(
                 if first.is_some() && !retry_first {
                     settle_first(&mut first, Err(error));
                     state.send_replace(State::Stopped);
-                    return;
+                    return Exit::Closed;
                 }
                 hooks.report(&format!("{label}: connection attempt failed: {error}"));
                 settle_first(&mut first, Err(error));
@@ -286,13 +300,14 @@ pub async fn run<H: Hooks>(
             Next::Stop { message } => {
                 hooks.report(&message);
                 state.send_replace(State::Stopped);
-                return;
+                return Exit::Closed;
             }
             Next::Retry { delay, message } => {
+                hooks.retrying(backoff.failed);
                 hooks.report(&message);
                 tokio::select! {
                     biased;
-                    _ = stopped(&mut stop) => return,
+                    _ = stopped(&mut stop) => return Exit::Closed,
                     _ = tokio::time::sleep(delay) => {}
                 }
             }

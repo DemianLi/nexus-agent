@@ -13,8 +13,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { documentedFixture } from './documented-fixture.js';
-import { approvalAt, exchangeServeToken, foldTurn, serveClient } from './fixtures.js';
+import {
+  approvalAt,
+  loginToServe,
+  foldTurn,
+  OPTIONAL_ROWS_PATCH,
+  serveClient,
+} from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
+
+const OPTIONAL_ARGV = ['--patch', OPTIONAL_ROWS_PATCH] as const;
 import { DEFAULT_PORT, parseServeArgs, runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 
@@ -22,7 +30,7 @@ import type { RunningServe } from './serve-run.js';
  * 進入點。
  *
  * 起在 port 0——由作業系統挑一個空的，所以這條測試可以跟別人平行跑，也不需要任何
- * 憑證或外部服務（[#31](https://github.com/DemianLi/nexus-agent/issues/31)）。
+ * 憑證或外部服務。
  * 它驗的是**整條線真的接得起來**：CLI 的組裝 → pump → SSE → 瀏覽器端 client →
  * 折疊器，中間走真的 HTTP。
  */
@@ -39,12 +47,12 @@ describe('serve 的旗標', () => {
     expect(parseServeArgs([])).toEqual({
       live: false,
       port: DEFAULT_PORT,
-      // 只認 loopback；放在反向代理後面才要指名（#2369）。
+      // 只認 loopback；放在反向代理後面才要指名。
       trustedHosts: [],
-      // **續行 serve 預設開、CLI 預設關**（#445）：serve 要核准時停下來等人，不會空轉；
+      // **續行 serve 預設開、CLI 預設關**：serve 要核准時停下來等人，不會空轉；
       // CLI 的 `HEADLESS_APPROVALS` 確定性拒絕，續行只會一再撞同一個拒絕。
       goalDriver: true,
-      // 印設定預設關——它是一個診斷出口，不是一種跑法（#454）。
+      // 印設定預設關——它是一個診斷出口，不是一種跑法。
       dumpConfig: false,
       dumpConfigSchema: false,
       dumpDefaultConfig: false,
@@ -162,9 +170,13 @@ describe('serve 的旗標', () => {
 
 describe('起起來之後', () => {
   it('port 被佔住時說得出原因，而不是行程莫名其妙地死掉', async () => {
-    running = await runServe({ argv: ['--port', '0'], log: () => undefined, env: {} });
+    running = await runServe({
+      argv: ['--port', '0', ...OPTIONAL_ARGV],
+      log: () => undefined,
+      env: {},
+    });
     const taken = Number(new URL((running as RunningServe).url).port);
-    // 第二台要有自己的 home（#1503）：同一個 home 在綁 port 之前就被 home 鎖擋下，這一條量的是 port 那一關。
+    // 第二台要有自己的 home：同一個 home 在綁 port 之前就被 home 鎖擋下，這一條量的是 port 那一關。
     const otherHome = await mkdtemp(join(tmpdir(), 'nexus-serve-port-'));
     try {
       await expect(
@@ -182,16 +194,16 @@ describe('起起來之後', () => {
   it('瀏覽器端連得上，而且一路折得出對話', async () => {
     const lines: string[] = [];
     running = await runServe({
-      argv: ['--port', '0'],
+      argv: ['--port', '0', ...OPTIONAL_ARGV],
       log: (line) => lines.push(line),
       env: {},
     });
     expect(running).toBeDefined();
     const started = running as RunningServe;
-    // 印出來的那幾行是人要看的：位址、模型、plugin 清單。
-    expect(lines[0]).toContain(started.url);
-    expect(lines[1]).toContain('假模型');
-    expect(lines[2]).toContain('echo');
+    const printed = lines.filter((line) => !line.includes('未稽核的覆蓋層'));
+    expect(printed[0]).toContain(started.url);
+    expect(printed.some((line) => line.includes('假模型'))).toBe(true);
+    expect(printed.some((line) => line.includes('echo'))).toBe(true);
 
     const client = await serveClient(started);
     const events = await client.openEvents('web');
@@ -208,19 +220,16 @@ describe('起起來之後', () => {
   });
 });
 
-/**
- * **工具本體拋錯不會把 serve 行程弄掛**（[#346](https://github.com/DemianLi/nexus-agent/issues/346)）。
- *
- * 修好之前這個 fixture 在真的 `serve` 行程上是 exit 1——所有 thread 一起斷。在 vitest 裡行程
- * 不會真的死（vitest 自己接住了），所以判準是**這條測試期間的未處理 rejection 數**，再加上
- * 「同一條 thread 再送一句、另一條 thread 也送一句都跑得完」那一半。
- */
 describe('gzip 壓縮接上了 serve（#1570）', () => {
   /** 帶著登入 cookie 打 `GET /threads`，回 `content-encoding`。 */
   async function listEncoding(argv: readonly string[]): Promise<string | null> {
-    running = await runServe({ argv: ['--port', '0', ...argv], log: () => undefined, env: {} });
+    running = await runServe({
+      argv: ['--port', '0', ...OPTIONAL_ARGV, ...argv],
+      log: () => undefined,
+      env: {},
+    });
     const started = running as RunningServe;
-    const cookie = await exchangeServeToken(started.authenticatedUrl);
+    const cookie = await loginToServe(started);
     const response = await fetch(`${started.url}/threads`, {
       headers: { cookie, 'accept-encoding': 'gzip', 'content-type': 'application/json' },
     });
@@ -239,6 +248,12 @@ describe('gzip 壓縮接上了 serve（#1570）', () => {
   });
 });
 
+/**
+ * **工具本體拋錯不會把 serve 行程弄掛**。
+ *
+ * 在 vitest 裡行程不會真的死（vitest 自己接住了），所以判準是**這條測試期間的未處理 rejection 數**，再加上
+ * 「同一條 thread 再送一句、另一條 thread 也送一句都跑得完」那一半。
+ */
 describe('serve 上的工具拋錯', () => {
   it('同一條 thread 再送一句、另一條 thread 也送一句都跑得完，沒有未處理的 rejection', async () => {
     const unhandled: unknown[] = [];
@@ -248,7 +263,7 @@ describe('serve 上的工具拋錯', () => {
     process.on('unhandledRejection', record);
     try {
       running = await runServe({
-        argv: ['--port', '0', '--patch', 'src/tool-throw.patch.yml'],
+        argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', 'src/tool-throw.patch.yml'],
         log: () => undefined,
         env: {},
       });
@@ -281,14 +296,17 @@ describe('serve 上的工具拋錯', () => {
 /**
  * **這一條守的是 `serve-run.ts` 那一行組裝**，不是發派面本身——那一整套在
  * [`slash-wire.test.ts`](./slash-wire.test.ts) 裡對著自己建的 handler 走完。
- * 這裡只問一件事：`createCliAgent` 回的那個註冊點有沒有真的一路傳到線上
- * （[#123](https://github.com/DemianLi/nexus-agent/issues/123) 之前它在這一行被丟掉）。
+ * 這裡只問一件事：`createCliAgent` 回的那個註冊點有沒有真的一路傳到線上。
  *
  * 紅了而 `slash-wire.test.ts` 還綠著，代表發派面是好的、`serve-run.ts` 沒接上。
  */
 describe('serve 的命令面', () => {
   it('預設清單起的 server 上，瀏覽器打得到 /plan', async () => {
-    running = await runServe({ argv: ['--port', '0'], log: () => undefined, env: {} });
+    running = await runServe({
+      argv: ['--port', '0', ...OPTIONAL_ARGV],
+      log: () => undefined,
+      env: {},
+    });
     const started = running as RunningServe;
     const client = await serveClient(started);
     await client.openEvents('planning');
@@ -297,8 +315,7 @@ describe('serve 的命令面', () => {
     if (listed.kind !== 'ok') throw new Error(listed.message);
     expect(listed.commands.map((command) => command.name)).toContain(PLAN_COMMAND_NAME);
 
-    // **這就是那份 `startActive: true` 的 fixture 清單不再是必要的那一刻**：不用
-    // 任何旗標，瀏覽器自己打得開計劃模式。
+    // 不用任何旗標，瀏覽器自己打得開計劃模式。
     expect(await client.slashRun('planning', `/${PLAN_COMMAND_NAME}`)).toEqual({
       kind: 'success',
       command_id: expect.any(String),
@@ -311,11 +328,11 @@ describe('serve 的命令面', () => {
     // `serve-run.ts` 每個 thread 呼叫一次 `createCliAgent`，所以各自一份 registry 一份日誌。
     // 假設破掉的話這裡不會靜靜串台，會直接收到 `goalAmbiguousMessage` 那句錯誤。
     //
-    // **續行關掉**：開著的話 `/goal 把測試修綠` 之後 alpha 自己會開一輪（#661），第三次問 alpha 撞上就回「正在跑」。
-    // 以前綠，是賭第二、三次請求搶在那一輪的耐久檢查點（`flush()`）寫完之前；develop 上在第三次之前多等 80ms 就 3/3 紅，
-    // #1405 的 CI 兩次都輸掉這場賭。這一條驗的是目標各自一份，續行有下面兩條專門的測試。
+    // **續行關掉**：開著的話 `/goal 把測試修綠` 之後 alpha 自己會開一輪，第三次問 alpha 撞上就回「正在跑」。
+    // 開著的話這條是賭第二、三次請求搶在那一輪的耐久檢查點（`flush()`）寫完之前，第三次之前多等 80ms 就紅。
+    // 這一條驗的是目標各自一份，續行有下面兩條專門的測試。
     running = await runServe({
-      argv: ['--port', '0', '--no-goal-driver'],
+      argv: ['--port', '0', ...OPTIONAL_ARGV, '--no-goal-driver'],
       log: () => undefined,
       env: {},
     });
@@ -341,9 +358,12 @@ describe('serve 的命令面', () => {
   });
 
   it('**沒先訂事件流就打 `/goal` 也接得上**——服務是 lazy 的，不依賴任何接線步驟', async () => {
-    // 遷上樹之前 `/goal` 的正確性依賴 `attachSession` 跑過（沒接就回「goal 沒接上」那句）。#1486 之後服務在第一次被問到時
-    // 才建，建的時候就讀 `log.events` 重播，所以「先發派」與「先 `openEvents`」是同一條路。
-    running = await runServe({ argv: ['--port', '0'], log: () => undefined, env: {} });
+    // 服務在第一次被問到時才建，建的時候就讀 `log.events` 重播，所以「先發派」與「先 `openEvents`」是同一條路。
+    running = await runServe({
+      argv: ['--port', '0', ...OPTIONAL_ARGV],
+      log: () => undefined,
+      env: {},
+    });
     const started = running as RunningServe;
     const client = await serveClient(started);
 
@@ -354,7 +374,7 @@ describe('serve 的命令面', () => {
 });
 
 /**
- * **`/goal` 建立或 resume 之後立刻排第一輪續行**（[#661](https://github.com/DemianLi/nexus-agent/issues/661)）：
+ * **`/goal` 建立或 resume 之後立刻排第一輪續行**：
  * 整條線——真的 `runServe`、真的斜線命令、真的 pump。斜線命令走 `wire-handler` 的執行器、不經過 pump，所以這一條
  * 只有在 pump 自己看著 root 日誌上的 `goal/change` 時才過得了；人從頭到尾沒有說過一句話。
  */
@@ -371,7 +391,7 @@ describe('/goal 之後的續行', () => {
 
   it('沒給旗標（預設開）：打 /goal 之後不說話，第 1 輪自己開始', async () => {
     running = await runServe({
-      argv: ['--port', '0'],
+      argv: ['--port', '0', ...OPTIONAL_ARGV],
       log: () => undefined,
       env: {},
     });
@@ -387,7 +407,7 @@ describe('/goal 之後的續行', () => {
 
   it('--no-goal-driver：打 /goal 之後一輪都不排', async () => {
     running = await runServe({
-      argv: ['--port', '0', '--no-goal-driver'],
+      argv: ['--port', '0', ...OPTIONAL_ARGV, '--no-goal-driver'],
       log: () => undefined,
       env: {},
     });
@@ -405,7 +425,7 @@ describe('/goal 之後的續行', () => {
 });
 
 /**
- * **這一條同時是 [#113](https://github.com/DemianLi/nexus-agent/issues/113) 的對照組。**
+ * **這一條同時是一組對照。**
  * CLI 與 eval 那兩個入口把核准關掉了（收不了決定，停下來只會作廢一整輪），而
  * `serve` 這條刻意維持開著——瀏覽器那端真的按得下去。兩邊的差別是選的不是漏的，
  * 而這條是「serve 沒有跟著關掉」的證據：它整條走過提問 → 停住 → 按核准 → 收結果。
@@ -414,10 +434,10 @@ describe('/goal 之後的續行', () => {
 describe('核准那份清單', () => {
   it('docs/operations.md 寫的那道指令真的停得下來，也接得回去', async () => {
     running = await runServe({
-      // **fixture 是從 `docs/operations.md` 讀進來的，不是抄的**（#490）——文件教人跑的那道
-      // 指令改了路徑，這一條會當場紅。開發計劃 Phase 5 的驗收句共用同一份：預設清單不觸發
+      // **fixture 是從 `docs/operations.md` 讀進來的，不是抄的**——文件教人跑的那道
+      // 指令改了路徑，這一條會當場紅。預設清單不觸發
       // 任何中斷，少了它「核准工具」那半句在瀏覽器裡跑不出來。
-      argv: ['--port', '0', '--patch', documentedFixture()],
+      argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', documentedFixture()],
       log: () => undefined,
       env: {},
     });
@@ -442,7 +462,7 @@ describe('核准那份清單', () => {
     expect(pending.actions.map((action) => action.name)).toEqual(['echo']);
     expect(pending.allowedDecisions).toEqual(['approve', 'reject']);
     // 停住的時候工具還沒跑——不然這條驗的只是「畫面上有張卡片」。卡本身是有的：`tool/call`
-    // 在核准之前就記，pump 照它開卡（#297）；還沒跑的樣子是執行中、沒有結果文字。
+    // 在核准之前就記，pump 照它開卡；還沒跑的樣子是執行中、沒有結果文字。
     expect(
       state.entries
         .filter((entry) => entry.kind === 'tool')
@@ -469,7 +489,7 @@ describe('核准那份清單', () => {
 
   it('serve 的每條對話都掛了插話：停在核准點時送的插話進 next-step（#710）', async () => {
     running = await runServe({
-      argv: ['--port', '0', '--patch', documentedFixture()],
+      argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', documentedFixture()],
       log: () => undefined,
       env: {},
     });

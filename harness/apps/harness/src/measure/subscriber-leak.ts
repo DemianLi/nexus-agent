@@ -1,6 +1,5 @@
 /**
- * 客戶端斷線之後，**真的**下行路由（`POST /threads/:id/stream`、`GET /threads/feed`）有沒有把訂閱收掉——
- * [#990](https://github.com/DemianLi/nexus-agent/pull/990) 之後的追查。
+ * 客戶端斷線之後，**真的**下行路由（`POST /threads/:id/stream`、`GET /threads/feed`）有沒有把訂閱收掉。
  *
  * `abort-delivery.ts` 用一個串流形狀的模型量過「handler 的 `request.signal` 有沒有中止」：修前放棄 400 次最多 250 次沒中止。
  * 但那是模型。真的下行路由裡的訂閱者數量從外面看不到（`ThreadFeed.#subscribers`、`ThreadPump.#subscribers` 都是私有的），
@@ -13,21 +12,16 @@
  * @module
  */
 
-import { request as httpRequest } from 'node:http';
 import { createDeepAgent, StateBackend } from 'deepagents';
 import { THREAD_FEED_PATH } from '@nexus/wire';
-import {
-  emptyCommandPoint,
-  noSessions,
-  TEST_BROWSER_AUTH,
-  testSessionCookie,
-} from '../fixtures.js';
+import { emptyCommandPoint, noSessions, TEST_BROWSER_AUTH } from '../fixtures.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import { ThreadFeed } from '../thread-feed.js';
 import { ThreadPump } from '../thread-pump.js';
-import type { PumpAgent } from '../thread-pump.js';
+import { adaptLangGraph } from '@nexus/core';
+import type { LoopAgent } from '@nexus/core';
 import { createWireHandler } from '../wire-handler.js';
-import { startForcedGc } from './abort-delivery.js';
+import { abandonRequests, startForcedGc } from './abort-delivery.js';
 import type { StartWireServer } from './abort-delivery.js';
 
 export type LeakRoute = 'stream' | 'feed';
@@ -87,12 +81,14 @@ function countSubscriptions(target: { subscribe: Subscribe }): {
   };
 }
 
-function scriptedAgent(): PumpAgent {
-  return createDeepAgent({
-    model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
-    tools: [],
-    backend: new StateBackend(),
-  }) as unknown as PumpAgent;
+function scriptedAgent(): LoopAgent {
+  return adaptLangGraph(
+    createDeepAgent({
+      model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
+      tools: [],
+      backend: new StateBackend(),
+    }),
+  );
 }
 
 /** 放棄 `total` 次，數有幾條訂閱沒收掉。 */
@@ -118,34 +114,15 @@ export async function measureSubscriberLeak(options: LeakOptions): Promise<LeakR
   const stopGc = gcEveryMs > 0 ? startForcedGc(gcEveryMs) : undefined;
   try {
     const url = new URL(server.url);
-    let issued = 0;
-    const worker = async (): Promise<void> => {
-      while (issued < options.total) {
-        const index = issued;
-        issued += 1;
-        const body = options.route === 'stream' ? JSON.stringify({ channels: ['lifecycle'] }) : '';
-        const path =
-          options.route === 'stream' ? `/threads/leak-${index % 4}/stream` : THREAD_FEED_PATH;
-        const outgoing = httpRequest(url.origin + path, {
-          agent: false,
-          method: options.route === 'stream' ? 'POST' : 'GET',
-          headers: {
-            host: 'localhost',
-            cookie: testSessionCookie('localhost'),
-            'content-type': 'application/json',
-          },
-        });
-        const closed = new Promise((resolve) => {
-          outgoing.on('error', resolve);
-          outgoing.on('close', resolve);
-        });
-        outgoing.end(body);
-        await new Promise((resolve) => setTimeout(resolve, 30 + Math.random() * 100));
-        outgoing.destroy();
-        await closed;
-      }
-    };
-    await Promise.all(Array.from({ length: options.concurrency }, worker));
+    await abandonRequests(url.origin, options, 30, (index) =>
+      options.route === 'stream'
+        ? {
+            path: `/threads/leak-${index % 4}/stream`,
+            method: 'POST',
+            body: JSON.stringify({ channels: ['lifecycle'] }),
+          }
+        : { path: THREAD_FEED_PATH, body: '' },
+    );
     const deadline = performance.now() + options.settleMs;
     while (counter.read().live > 0 && performance.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 20));

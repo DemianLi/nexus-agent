@@ -1,4 +1,4 @@
-//! MCP 連線池：**一份設定一份連線**，同一個池共用。規則照 `harness/packages/nexus-plugin-mcp/src/pool.ts`：
+//! MCP 連線池：**一份設定一份連線**，同一個池共用。規則照 `harness/packages/nexus-mcp-pool/src/pool.ts`：
 //!
 //! - 鍵是整份設定加實際的 elicitation 旗標（[`Server::pool_key`]）。
 //! - 舊的一份留到池關：不數使用者、不回收。
@@ -6,7 +6,10 @@
 //!   寫了 `failOnStartupError` 就回錯、池裡不留。其餘的取用最多等 [`FIRST_CONNECT_WAIT`]；到期或第一次失敗時，
 //!   寫了 `failOnStartupError` 就回錯，否則錯誤放在 [`Acquired::error`]、照樣回。
 //! - 斷線空窗裡 [`Shared::current`] 是 `None`，[`Shared::listed`] 回最近一代的清單。
-//! - 放棄重連之後，下一次取用替這一份重開一個監督者、重新起算預算。
+//! - 放棄重連之後，下一次取用在**同一份**上重起監督者、重新起算預算，握著它的綁定跟著恢復。
+//! - 每一份可以查狀態、手動重連、停用、啟用（[`Shared::status`]、[`Shared::reconnect`]、[`Shared::disable`]、[`Shared::enable`]）。停用只記在記憶體裡。
+//! - 一份同時最多一個監督者：全部由那一份自己的任務（[`control_loop`]）依序跑，上一個結束、收線確認了才起下一個。
+//!   收線確認不了的那一份拒絕重連與啟用；之後的取用另建一份（停用中的除外）。
 //!
 //! 查池關了沒、找表、建立與放進表都在同一段鎖裡，同時來的取用不會各建一份，關池之後也不會再建。
 //!
@@ -21,9 +24,9 @@ use std::time::Duration;
 use tokio::sync::{oneshot, watch, Notify};
 use tokio::task::JoinHandle;
 
-use super::config::Server;
+use super::config::{Connection, Server};
 use super::redact::Redactor;
-use super::supervisor::{self, Hooks, State, GENERATION_CLOSE_TIMEOUT};
+use super::supervisor::{self, Exit, Hooks, State, GENERATION_CLOSE_TIMEOUT};
 
 /// 不是建立那一份的取用，最多等第一次連線多久，同 `FIRST_CONNECT_WAIT_MS`。
 pub const FIRST_CONNECT_WAIT: Duration = Duration::from_secs(5);
@@ -104,7 +107,59 @@ type Ready = Option<Result<(), String>>;
 
 type Slot<T> = Arc<Mutex<Option<Arc<T>>>>;
 
-/// 池裡的一份：一個監督者，與它最近一代列出的東西。
+fn put<T>(slot: &Slot<T>, value: Option<Arc<T>>) {
+    if let Ok(mut current) = slot.lock() {
+        *current = value;
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    /// 還沒有一代連上；`attempt` 是這一次中斷已經排定的第幾次重試，`0` 是還在第一次嘗試。
+    Connecting {
+        attempt: u64,
+    },
+    Connected,
+    /// 連上過、掉線了；`attempt` 同上。
+    Reconnecting {
+        attempt: u64,
+    },
+    /// 監督者停了：放棄、沒開重連，或寫了 `failOnStartupError` 的第一次失敗。[`Shared::reconnect`] 可以救回來。
+    GaveUp,
+    /// 有一代收線確認不了。拒絕重連與啟用。
+    Unclosed,
+    Disabled,
+}
+
+enum Change {
+    Keep,
+    Start { retry_first: bool },
+}
+
+/// 管理者要的與監督者走到哪。所有改動都經同一個 `watch` 通道，彼此不交錯。
+#[derive(Debug)]
+struct Control {
+    enabled: bool,
+    /// 要跑第幾個監督者；`reconnect`、`disable`、`enable` 都加一，讓正在跑的那個停下。
+    wanted: u64,
+    /// 正在跑（或最後跑完）的是第幾個。
+    running: u64,
+    /// 下一個監督者第一次失敗時要不要照退避重試。
+    retry_first: bool,
+    attempt: u64,
+    unclosed: bool,
+    /// 這一份的工具要不要對模型藏起來：停用或監督者停了就藏，連上一代才放回來。
+    hidden: bool,
+    closing: bool,
+}
+
+impl Control {
+    fn pending(&self) -> bool {
+        self.wanted != self.running
+    }
+}
+
+/// 池裡的一份：依序跑的監督者，與最近一代列出的東西。重連、停用、啟用都作用在同一個物件上，握著它的人不用換手。
 pub struct Shared<G: Generation> {
     pub label: String,
     pub server: Server,
@@ -112,9 +167,9 @@ pub struct Shared<G: Generation> {
     redactor: Redactor,
     current: Slot<Live<G>>,
     last: Slot<G::Listed>,
-    state: watch::Receiver<State>,
-    ready: watch::Receiver<Ready>,
-    stop: watch::Sender<bool>,
+    state: watch::Sender<State>,
+    ready: watch::Sender<Ready>,
+    control: watch::Sender<Control>,
     task: Mutex<Option<JoinHandle<()>>>,
     log: Log,
 }
@@ -132,7 +187,132 @@ impl<G: Generation> Shared<G> {
             .or_else(|| self.last.lock().ok()?.clone())
     }
 
-    /// 監督者這一刻的狀態。
+    pub fn status(&self) -> Status {
+        let control = self.control.borrow();
+        if !control.enabled {
+            return Status::Disabled;
+        }
+        if control.unclosed {
+            return Status::Unclosed;
+        }
+        if control.pending() {
+            return Status::Connecting { attempt: 0 };
+        }
+        match *self.state.borrow() {
+            State::Connecting => Status::Connecting {
+                attempt: control.attempt,
+            },
+            State::Up { .. } => Status::Connected,
+            State::Reconnecting => Status::Reconnecting {
+                attempt: control.attempt,
+            },
+            State::Stopped => Status::GaveUp,
+        }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.control.borrow().enabled
+    }
+
+    pub fn hidden(&self) -> bool {
+        self.control.borrow().hidden
+    }
+
+    /// 等到 [`Shared::hidden`] 跟 `last` 不同，回新的值。
+    pub async fn hidden_changed(&self, last: bool) -> bool {
+        let mut control = self.control.subscribe();
+        // 送端握在 `self` 裡，這裡借著 `self`，通道不會關。
+        let _ = control.wait_for(|c| c.hidden != last).await;
+        !last
+    }
+
+    /// 丟掉現在的監督者、起一個新的，預算重新起算；放棄之後也能用。立刻回來，結果看 [`Shared::status`]。
+    ///
+    /// # Errors
+    /// 停用中、收線確認不了，或池已經在收。
+    pub fn reconnect(&self) -> Result<(), String> {
+        self.change(|control| {
+            if !control.enabled {
+                return Err("server is disabled — enable it first");
+            }
+            Ok(Change::Start { retry_first: true })
+        })
+    }
+
+    /// 停掉這一份：之後的呼叫拒絕、工具藏起來、連線收掉。已經停用的不動。
+    ///
+    /// # Errors
+    /// 池已經在收。
+    pub fn disable(&self) -> Result<(), String> {
+        let mut closing = false;
+        self.control.send_modify(|control| {
+            closing = control.closing;
+            if closing || !control.enabled {
+                return;
+            }
+            control.enabled = false;
+            control.hidden = true;
+            control.wanted += 1;
+            put(&self.current, None);
+            self.ready
+                .send_replace(Some(Err(format!("{}: server is disabled", self.label))));
+        });
+        if closing {
+            return Err(self.refusal("the pool is closing"));
+        }
+        Ok(())
+    }
+
+    /// 啟用停掉的那一份，起一個新的監督者。沒停用的不動（放棄了要用 [`Shared::reconnect`]）。
+    ///
+    /// # Errors
+    /// 收線確認不了，或池已經在收。
+    pub fn enable(&self) -> Result<(), String> {
+        self.change(|control| {
+            if control.enabled {
+                return Ok(Change::Keep);
+            }
+            control.enabled = true;
+            Ok(Change::Start { retry_first: true })
+        })
+    }
+
+    fn change(
+        &self,
+        decide: impl FnOnce(&mut Control) -> Result<Change, &'static str>,
+    ) -> Result<(), String> {
+        let mut outcome = Ok(());
+        self.control.send_modify(|control| {
+            let refused = if control.closing {
+                Some("the pool is closing")
+            } else if control.unclosed {
+                Some("transport closure could not be confirmed — restart the host to reconnect")
+            } else {
+                None
+            };
+            if let Some(why) = refused {
+                outcome = Err(self.refusal(why));
+                return;
+            }
+            match decide(control) {
+                Ok(Change::Start { retry_first }) => {
+                    control.wanted += 1;
+                    control.retry_first = retry_first;
+                    control.attempt = 0;
+                    put(&self.current, None);
+                    self.ready.send_replace(None);
+                }
+                Ok(Change::Keep) => {}
+                Err(why) => outcome = Err(self.refusal(why)),
+            }
+        });
+        outcome
+    }
+
+    fn refusal(&self, why: &str) -> String {
+        format!("{}: {why}", self.label)
+    }
+
     pub fn state(&self) -> State {
         self.state.borrow().clone()
     }
@@ -160,9 +340,10 @@ impl<G: Generation> Shared<G> {
     /// 判 `live` 那一代卡死（transport 還開著、server 不回）：記一句，再照掉線走，監督者收掉它、重連。
     /// 那一代已經不是當下這一代就不理。訊息同 TS `supervisor.ts` 的 `stalled`。
     pub fn stalled(&self, live: &Live<G>) {
+        // 比物件不比代號：每個監督者的代號都從 1 起算。
         if !self
             .current()
-            .is_some_and(|now| now.generation == live.generation)
+            .is_some_and(|now| std::ptr::eq(Arc::as_ptr(&now), live))
         {
             return;
         }
@@ -173,14 +354,15 @@ impl<G: Generation> Shared<G> {
         live.lost();
     }
 
-    /// 監督者停了，見 [`State::Stopped`]。
+    /// 啟用中而監督者停了，見 [`State::Stopped`]。
     pub fn gave_up(&self) -> bool {
-        *self.state.borrow() == State::Stopped
+        let control = self.control.borrow();
+        control.enabled && !control.pending() && *self.state.borrow() == State::Stopped
     }
 
     /// 等第一次連線落定，最多 `limit`；逾時回 `None`。
     async fn settled(&self, limit: Option<Duration>) -> Option<Result<(), String>> {
-        let mut ready = self.ready.clone();
+        let mut ready = self.ready.subscribe();
         let wait = async move {
             ready
                 .wait_for(Option::is_some)
@@ -206,7 +388,7 @@ impl<G: Generation> Shared<G> {
 
     /// [`Shared::dispose`]，等待上限由呼叫端給。
     pub async fn dispose_within(&self, limit: Duration) -> bool {
-        self.stop.send_replace(true);
+        self.control.send_modify(|control| control.closing = true);
         let task = self.task.lock().ok().and_then(|mut t| t.take());
         match task {
             None => true,
@@ -223,51 +405,88 @@ impl<G: Generation> Shared<G> {
     }
 }
 
-/// 一次取用拿到的東西。
+impl<G: Generation> Drop for Shared<G> {
+    /// 沒經 [`Shared::dispose`] 就被丟掉時，叫它的任務照樣收掉。
+    fn drop(&mut self) {
+        self.control.send_modify(|control| control.closing = true);
+    }
+}
+
 pub struct Acquired<G: Generation> {
     pub shared: Arc<Shared<G>>,
     /// 第一次連線失敗或等到期限還沒落定時的錯誤；第一次連線成功才是 `None`。
-    /// 第一次失敗、之後重連上的那一份，之後的取用照樣帶第一次的錯，同 TS。
+    /// 同一個監督者之內，第一次失敗、之後重連上的那一份，之後的取用照樣帶第一次的錯，同 TS。
     pub error: Option<String>,
 }
 
+/// 還沒落定的連線嘗試。監督者丟下它時任務留在這裡，由 [`control_loop`] 收。
+type Attempt<G> = Arc<tokio::sync::Mutex<Option<JoinHandle<Result<G, String>>>>>;
+
 /// 監督者的 [`Hooks`]：每一代用池的 [`Connector`] 連。
 struct PoolHooks<C: Connector> {
+    wiring: Arc<Wiring<C>>,
+    /// 這是第幾個監督者：被換掉之後連上的那一代不發布。
+    epoch: u64,
+}
+
+/// 一份連線的每個監督者共用的東西。
+struct Wiring<C: Connector> {
     server: Server,
     connector: Arc<C>,
     secrets: Vec<String>,
     current: Slot<Live<C::Generation>>,
     last: Slot<<C::Generation as Generation>::Listed>,
+    control: watch::Sender<Control>,
+    attempt: Attempt<C::Generation>,
     log: Log,
-}
-
-impl<C: Connector> PoolHooks<C> {
-    fn set_current(&self, live: Option<Arc<Live<C::Generation>>>) {
-        if let Ok(mut current) = self.current.lock() {
-            *current = live;
-        }
-    }
 }
 
 impl<C: Connector> Hooks for PoolHooks<C> {
     type Generation = C::Generation;
 
     async fn connect(&mut self) -> Result<C::Generation, String> {
-        self.connector.connect(&self.server, &self.secrets).await
+        let wiring = &self.wiring;
+        // HTTP 的嘗試丟掉就沒了。stdio 握手之後被丟下的子行程要照收線梯度走幾秒，所以放在自己的任務裡，
+        // 換監督者時等得到它收完。
+        if !matches!(wiring.server.connection, Connection::Stdio(_)) {
+            return wiring
+                .connector
+                .connect(&wiring.server, &wiring.secrets)
+                .await;
+        }
+        let (connector, server, secrets) = (
+            Arc::clone(&wiring.connector),
+            wiring.server.clone(),
+            wiring.secrets.clone(),
+        );
+        let mut slot = wiring.attempt.lock().await;
+        let task = slot.insert(tokio::spawn(async move {
+            connector.connect(&server, &secrets).await
+        }));
+        let outcome = task.await;
+        slot.take();
+        outcome.unwrap_or_else(|error| Err(format!("連線的任務中斷了：{error}")))
     }
 
     fn adopted(&mut self, generation: u64, gen: &C::Generation) {
         let listed = Arc::new(gen.listed());
-        if let Ok(mut last) = self.last.lock() {
+        if let Ok(mut last) = self.wiring.last.lock() {
             *last = Some(Arc::clone(&listed));
         }
-        self.set_current(Some(Arc::new(Live {
+        let live = Arc::new(Live {
             generation,
             peer: gen.peer(),
             listed,
             lost: gen.lost_signal(),
             probing: AtomicBool::new(false),
-        })));
+        });
+        self.wiring.control.send_modify(|control| {
+            if control.enabled && control.wanted == self.epoch {
+                control.hidden = false;
+                control.attempt = 0;
+                put(&self.wiring.current, Some(live));
+            }
+        });
     }
 
     async fn down(&mut self, gen: &C::Generation) {
@@ -275,17 +494,156 @@ impl<C: Connector> Hooks for PoolHooks<C> {
     }
 
     async fn close(&mut self, gen: C::Generation) {
-        self.set_current(None);
+        put(&self.wiring.current, None);
         gen.close().await;
     }
 
     fn report(&mut self, message: &str) {
-        (self.log.info)(message);
+        (self.wiring.log.info)(message);
     }
 
     fn error(&mut self, message: &str) {
-        (self.log.error)(message);
+        (self.wiring.log.error)(message);
     }
+
+    fn retrying(&mut self, attempt: u64) {
+        self.wiring
+            .control
+            .send_modify(|control| control.attempt = attempt);
+    }
+}
+
+/// 一份連線的任務：照 [`Control`] 依序跑監督者，直到池收它。監督者只在這裡起、這裡等它結束，所以同時最多一個。
+async fn control_loop<C: Connector>(
+    wiring: Arc<Wiring<C>>,
+    label: String,
+    state: watch::Sender<State>,
+    ready: watch::Sender<Ready>,
+) {
+    let mut control = wiring.control.subscribe();
+    loop {
+        let start = {
+            let now = control.borrow_and_update();
+            if now.closing {
+                return;
+            }
+            (now.enabled && !now.unclosed && now.pending()).then_some((now.wanted, now.retry_first))
+        };
+        let Some((epoch, retry_first)) = start else {
+            if control.changed().await.is_err() {
+                return;
+            }
+            continue;
+        };
+        wiring.control.send_modify(|c| {
+            state.send_replace(State::Connecting);
+            c.running = epoch;
+        });
+        let exit = supervise(&wiring, &label, epoch, retry_first, &state, &ready).await;
+        let drained = drain(&wiring, &label).await;
+        let unclosed = exit == Exit::Unclosed || drained == Exit::Unclosed;
+        wiring.control.send_modify(|c| {
+            c.unclosed |= unclosed;
+            // 沒被換掉就自己結束了：放棄、沒開重連，或收不乾淨。
+            if unclosed || (c.wanted == epoch && !c.closing) {
+                c.hidden = true;
+            }
+        });
+    }
+}
+
+async fn supervise<C: Connector>(
+    wiring: &Arc<Wiring<C>>,
+    label: &str,
+    epoch: u64,
+    retry_first: bool,
+    state: &watch::Sender<State>,
+    ready: &watch::Sender<Ready>,
+) -> Exit {
+    let hooks = PoolHooks {
+        wiring: Arc::clone(wiring),
+        epoch,
+    };
+    // 被換掉的監督者的第一次結果不寫進 `ready`：那時等的人要的是新的那一個。
+    let publish = |outcome: Result<(), String>| {
+        wiring.control.send_if_modified(|c| {
+            if c.wanted == epoch {
+                ready.send_replace(Some(outcome));
+            }
+            false
+        });
+    };
+    let (first_tx, mut first_rx) = oneshot::channel();
+    let (stop, stop_rx) = watch::channel(false);
+    let run = supervisor::run(
+        hooks,
+        wiring.server.reconnect,
+        label.to_string(),
+        retry_first,
+        first_tx,
+        state.clone(),
+        stop_rx,
+    );
+    let replaced = replaced(wiring.control.subscribe(), epoch);
+    tokio::pin!(run, replaced);
+    let (mut stopping, mut settled) = (false, false);
+    let exit = loop {
+        tokio::select! {
+            biased;
+            _ = &mut replaced, if !stopping => {
+                stopping = true;
+                stop.send_replace(true);
+            }
+            outcome = &mut first_rx, if !settled => {
+                settled = true;
+                if let Ok(outcome) = outcome {
+                    publish(outcome);
+                }
+            }
+            exit = &mut run => break exit,
+        }
+    };
+    if !settled {
+        if let Ok(outcome) = first_rx.try_recv() {
+            publish(outcome);
+        }
+    }
+    exit
+}
+
+async fn replaced(mut control: watch::Receiver<Control>, epoch: u64) {
+    let _ = control.wait_for(|c| c.closing || c.wanted != epoch).await;
+}
+
+/// 收掉監督者丟下的連線嘗試。池在收時直接丟掉它（子行程由 drop 收）；否則等它落定、連上了就收掉，確認了才准起下一個。
+async fn drain<C: Connector>(wiring: &Arc<Wiring<C>>, label: &str) -> Exit {
+    let Some(mut task) = wiring.attempt.lock().await.take() else {
+        return Exit::Closed;
+    };
+    let mut control = wiring.control.subscribe();
+    let outcome = tokio::select! {
+        outcome = &mut task => Some(outcome),
+        _ = async { let _ = control.wait_for(|c| c.closing).await; } => None,
+    };
+    match outcome {
+        None => {
+            task.abort();
+            let _ = task.await;
+        }
+        Some(Ok(Ok(generation))) => {
+            if tokio::time::timeout(GENERATION_CLOSE_TIMEOUT, generation.close())
+                .await
+                .is_err()
+            {
+                (wiring.log.error)(&format!(
+                    "{label}: transport closure could not be confirmed during disposal — server shutdown may be incomplete"
+                ));
+                return Exit::Unclosed;
+            }
+        }
+        Some(_) => {}
+    }
+    Exit::Closed
 }
 
 /// MCP 連線池。要在 tokio 執行環境裡用。
@@ -320,68 +678,89 @@ impl<C: Connector> Pool<C> {
         }
     }
 
-    /// 取這份設定的那一份連線；沒有就建，已放棄重連就重開。
-    /// 回錯：池已經關了；或寫了 `failOnStartupError`，而第一次連線失敗或等到期限還沒落定。
+    /// 取這份設定的那一份連線；沒有就建，已放棄重連就在同一份上重起監督者。停用中的照樣交出去，不啟用。
+    /// 回錯：池已經關了；或寫了 `failOnStartupError`，而第一次連線失敗、等到期限還沒落定，或停用中而沒有清單。
     pub async fn acquire(
         &self,
         server: &Server,
         elicitation: bool,
     ) -> Result<Acquired<C::Generation>, String> {
         let key = server.pool_key(elicitation);
-        let (shared, created) = {
+        let (shared, created, restarted) = {
             let closed = self.closed.lock().map_err(|_| "池的鎖壞了")?;
             if *closed {
                 return Err("MCP 連線池已經關了".into());
             }
             let mut entries = self.entries.lock().map_err(|_| "池的鎖壞了")?;
-            match entries.get(&key) {
-                Some(existing) if !existing.gave_up() => (Arc::clone(existing), false),
-                _ => {
+            let reusable = entries.get(&key).filter(|existing| {
+                let control = existing.control.borrow();
+                !(control.enabled && control.unclosed)
+            });
+            match reusable {
+                Some(existing) => {
+                    let restarted = existing.gave_up()
+                        && existing
+                            .change(|_| {
+                                Ok(Change::Start {
+                                    retry_first: !server.fail_on_startup_error,
+                                })
+                            })
+                            .is_ok();
+                    (Arc::clone(existing), false, restarted)
+                }
+                None => {
                     let shared = self.open(server);
                     entries.insert(key.clone(), Arc::clone(&shared));
-                    (shared, true)
+                    (shared, true, false)
                 }
             }
         };
-        if !created {
-            let error = match shared.settled(Some(FIRST_CONNECT_WAIT)).await {
-                None => Some(shared.still_connecting(FIRST_CONNECT_WAIT)),
-                Some(outcome) => outcome.err(),
-            };
-            if let (Some(error), true) = (&error, server.fail_on_startup_error) {
-                return Err(error.clone());
-            }
-            return Ok(Acquired { shared, error });
-        }
-        let wait = (!server.fail_on_startup_error)
-            .then_some(self.first_acquire_wait)
-            .flatten();
-        let Some(outcome) = shared.settled(wait).await else {
-            let error = Some(shared.still_connecting(wait.unwrap_or_default()));
-            return Ok(Acquired { shared, error });
+        let wait = if created || restarted {
+            (!server.fail_on_startup_error)
+                .then_some(self.first_acquire_wait)
+                .flatten()
+        } else {
+            Some(FIRST_CONNECT_WAIT)
         };
-        match outcome {
-            Ok(()) => Ok(Acquired {
+        let Some(outcome) = shared.settled(wait).await else {
+            let error = shared.still_connecting(wait.unwrap_or_default());
+            if server.fail_on_startup_error {
+                return Err(error);
+            }
+            return Ok(Acquired {
                 shared,
-                error: None,
-            }),
-            Err(error) if server.fail_on_startup_error => {
+                error: Some(error),
+            });
+        };
+        let error = match outcome {
+            // 停用中但連上過：清單照給（工具藏著），啟用後這一條 thread 就用得到。
+            Err(_) if !shared.enabled() && shared.listed().is_some() => None,
+            outcome => outcome.err(),
+        };
+        if let (Some(error), true) = (&error, server.fail_on_startup_error) {
+            // 建立那一份就失敗的不留在表裡；既有的可能還有人握著，留著。
+            if created {
                 if let Ok(mut entries) = self.entries.lock() {
                     if entries.get(&key).is_some_and(|e| Arc::ptr_eq(e, &shared)) {
                         entries.remove(&key);
                     }
                 }
                 shared.dispose().await;
-                Err(error)
             }
-            Err(error) => Ok(Acquired {
-                shared,
-                error: Some(error),
-            }),
+            return Err(error.clone());
         }
+        Ok(Acquired { shared, error })
     }
 
-    /// 收掉池裡每一份（含被重開取代的、還在連第一次的），同時收，最多等 [`POOL_CLOSE_TIMEOUT`]。冪等。
+    /// 表裡現在的每一份，給查狀態與控制用。
+    pub fn connections(&self) -> Vec<Arc<Shared<C::Generation>>> {
+        self.entries
+            .lock()
+            .map(|entries| entries.values().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// 收掉池裡每一份（含被取代的、還在連第一次的），同時收，最多等 [`POOL_CLOSE_TIMEOUT`]。冪等。
     pub async fn close(&self) {
         self.close_within(POOL_CLOSE_TIMEOUT).await;
     }
@@ -407,47 +786,41 @@ impl<C: Connector> Pool<C> {
         }
     }
 
-    /// 建一份、起它的監督者；呼叫端同步放進表裡。
+    /// 建一份、起它的任務；呼叫端同步放進表裡。
     fn open(&self, server: &Server) -> Arc<Shared<C::Generation>> {
         let label = server.label();
         let current: Slot<Live<C::Generation>> = Arc::default();
         let last: Slot<<C::Generation as Generation>::Listed> = Arc::default();
-        let (state_tx, state) = watch::channel(State::Connecting);
-        let (ready_tx, ready) = watch::channel::<Ready>(None);
-        let (stop, stop_rx) = watch::channel(false);
+        let (state, _) = watch::channel(State::Connecting);
+        let (ready, _) = watch::channel::<Ready>(None);
+        let (control, _) = watch::channel(Control {
+            enabled: true,
+            wanted: 1,
+            running: 0,
+            retry_first: !server.fail_on_startup_error,
+            attempt: 0,
+            unclosed: false,
+            hidden: false,
+            closing: false,
+        });
         let mut secrets = self.secrets.clone();
         secrets.extend(server.secrets());
-        let hooks = PoolHooks {
+        let wiring = Arc::new(Wiring {
             server: server.clone(),
             connector: Arc::clone(&self.connector),
             secrets: secrets.clone(),
             current: Arc::clone(&current),
             last: Arc::clone(&last),
+            control: control.clone(),
+            attempt: Arc::default(),
             log: self.log.clone(),
-        };
-        let (first_tx, first_rx) = oneshot::channel();
-        let policy = server.reconnect;
-        let retry_first = !server.fail_on_startup_error;
-        let run_label = label.clone();
-        let task = tokio::spawn(async move {
-            let forward = async move {
-                if let Ok(outcome) = first_rx.await {
-                    ready_tx.send_replace(Some(outcome));
-                }
-            };
-            tokio::join!(
-                supervisor::run(
-                    hooks,
-                    policy,
-                    run_label,
-                    retry_first,
-                    first_tx,
-                    state_tx,
-                    stop_rx
-                ),
-                forward
-            );
         });
+        let task = tokio::spawn(control_loop(
+            wiring,
+            label.clone(),
+            state.clone(),
+            ready.clone(),
+        ));
         let shared = Arc::new(Shared {
             label,
             server: server.clone(),
@@ -456,7 +829,7 @@ impl<C: Connector> Pool<C> {
             last,
             state,
             ready,
-            stop,
+            control,
             task: Mutex::new(Some(task)),
             log: self.log.clone(),
         });

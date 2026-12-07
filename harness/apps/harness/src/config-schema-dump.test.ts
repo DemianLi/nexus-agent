@@ -1,14 +1,12 @@
 /**
- * `--dump-config-schema`（[#741](https://github.com/DemianLi/nexus-agent/issues/741)）：收集、文件、旗標。
+ * `--dump-config-schema`：收集、文件、旗標。
  *
  * 轉換程式自己的單元測試在 `harness/packages/nexus-core/src/config-schema.test.ts`；這一檔問的是只有 harness 這一層看得到的：
  * 出貨的清單疊完之後，每一列都收得到、標得對，輸出的文件真的能驗東西，以及模組載入的副作用進不了標準輸出。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import Ajv2020 from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -22,19 +20,18 @@ import {
 import type { ConfigSchemaDump } from './config-schema-dump.js';
 import { composeEntries } from './plugin-config.js';
 import { parseServeArgs, runServe } from './serve-run.js';
+import { silentIo } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
   vi.restoreAllMocks();
   delete (globalThis as { __nx741?: unknown }).__nx741;
 });
 
 function privateDirectory(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-config-schema-'));
-  temporary.push(root);
-  chmodSync(root, 0o700);
-  return root;
+  return temps.tempDir('nexus-config-schema-', { mode: 0o700 });
 }
 
 function writePrivate(root: string, name: string, content: string, mode = 0o600): string {
@@ -80,7 +77,7 @@ describe('出貨的清單', () => {
     expect(note.diagnostics.filter((item) => item.level === 'error')).toEqual([]);
     const partial = note.entries.filter((entry) => entry.status === 'partial').map((e) => e.id);
     // 這幾列的 Config 用了 refine／custom：`live-model`、`thread-title`（refine），`present` 的 `maxFiles`（`.custom`，
-    // 卡上那條 git grep 是逐行的，跨行的 `.custom<number>(` 掃不到，這裡的偵測看的是 schema 樹）。
+    // 跨行的 `.custom<number>(` 逐行 grep 掃不到，這裡的偵測看的是 schema 樹）。
     expect(partial).toEqual(expect.arrayContaining(['live-model', 'thread-title', 'present']));
     expect(note.entries.some((entry) => entry.status === 'absent')).toBe(true);
     expect(note.entries.some((entry) => entry.status === 'schema')).toBe(true);
@@ -274,8 +271,7 @@ describe('旗標', () => {
     await expect(
       runCli({
         argv: ['--dump-config-schema'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         env: { NEXUS_AGENT_HOME: home },
         printer: { log: (line) => log.push(line), error: (line) => error.push(line) },
       }),
@@ -306,8 +302,7 @@ describe('旗標', () => {
     const log: string[] = [];
     await runCli({
       argv: ['--dump-config-schema', '--patch', patch],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       env: { NEXUS_AGENT_HOME: root },
       printer: { log: (line) => log.push(line), error: () => undefined },
     }).catch(() => undefined);

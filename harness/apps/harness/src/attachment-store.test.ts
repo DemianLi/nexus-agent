@@ -1,15 +1,15 @@
 /**
- * 附件儲存（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：內容定址、原樣存、權限位元、去重、取消、
+ * 附件儲存：內容定址、原樣存、權限位元、去重、取消、
  * 模型讀得到。測試用的目錄放 `/var/tmp`（見記憶「夾具在 tmpdir 會撞上暫存目錄規則」），不碰真的 `~/.nexus-agent`。
  */
 
 import { createHash } from 'node:crypto';
-import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { SessionEvent } from '@nexus/core';
 import sharp from 'sharp';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { scopeOfEvents } from './attachment-route.js';
 import {
@@ -25,17 +25,16 @@ import {
   requestImagesRootOf,
   requestImageVariantId,
 } from './request-image.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let home: string;
 let store: AttachmentStore;
 
 beforeEach(async () => {
-  home = await mkdtemp(join('/var/tmp', 'nexus-attachments-'));
+  home = temps.tempDir('nexus-attachments-', { base: '/var/tmp' });
   store = new AttachmentStore(attachmentsRootOf(home));
-});
-
-afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
 });
 
 const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
@@ -44,7 +43,7 @@ async function* chunks(...parts: string[]): AsyncGenerator<Uint8Array> {
   for (const part of parts) yield Buffer.from(part);
 }
 
-/** 日誌只有一則 turn/start，引用給定的檔案參照：路由的 scope 用（#1773）。 */
+/** 日誌只有一則 turn/start，引用給定的檔案參照：路由的 scope 用。 */
 const scopeReferencing = (...refs: { attachmentId: string; name: string; bytes: number }[]) =>
   scopeOfEvents([
     {

@@ -1,5 +1,5 @@
 /**
- * MCP 那一列的核准宣告（[#1622](https://github.com/DemianLi/nexus-agent/issues/1622)），走產品的線：真的 `runServe`、模型換成腳本，
+ * MCP 那一列的核准宣告，走產品的線：真的 `runServe`、模型換成腳本，
  * patch 插一列 MCP 連 [`mcp-fixture-server.ts`](./mcp-fixture-server.ts)。
  *
  * **量的是 server 那一側有沒有收到 `tools/call`**：夾具的兩支工具每被呼叫一次就往 `FIXTURE_CALL_LOG` 附加一行 raw name。線上的
@@ -9,8 +9,7 @@
  * 閘門對哪幾支回 `ask`、跟工具同進同退量在插件那一層（`harness/packages/nexus-plugin-mcp/src/approval.test.ts`）。
  */
 
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,6 +31,9 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { sessionEventsOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const HARNESS = fileURLToPath(new URL('..', import.meta.url));
@@ -39,18 +41,14 @@ const RECORD = publicToolName('crm', 'record_order');
 const SEARCH = publicToolName('crm', 'orders.search');
 const REASON = 'MCP server crm 的工具 record_order 要先讓人看過（設定 approval）';
 
-const temps: string[] = [];
 let served: ScriptedServe | undefined;
 afterEach(async () => {
   await served?.close();
   served = undefined;
-  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function temp(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  temps.push(dir);
-  return dir;
+  return temps.tempDir(prefix);
 }
 
 /** 一列 MCP：`exempt` 免問的是 `orders.search`（raw name，public name 被補了指紋）。 */

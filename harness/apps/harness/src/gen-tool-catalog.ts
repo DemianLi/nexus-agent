@@ -1,5 +1,5 @@
 /**
- * 命令列入口：重新產生 `docs/tool-catalog.md`（[#442](https://github.com/DemianLi/nexus-agent/issues/442)）。
+ * 命令列入口：重新產生 `docs/tool-catalog.md`。
  *
  * 邏輯都在 {@link ./tool-catalog.ts}；這裡只負責寫檔。新鮮度由 `tool-catalog.test.ts` 在 CI 驗，所以 CI 不需要多一個 step。
  *
@@ -8,7 +8,7 @@
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 import { collectToolCatalog, renderToolCatalog } from './tool-catalog.js';
 
 const root = repositoryRoot();

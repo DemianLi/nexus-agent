@@ -1,5 +1,5 @@
 /**
- * 決定這一次模型呼叫看到哪些工具的一步（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）：不帶 LangChain 型別的形狀，由佔著
+ * 決定這一次模型呼叫看到哪些工具的一步：不帶 LangChain 型別的形狀，由佔著
  * middleware 洋蔥那一格的 middleware 經 {@link wrapModelCallWith} 呼叫。
  *
  * 一步拿到這次請求（{@link ToolListRequest}），回換過的工具清單；回 `undefined` 是不換，往內交原本那個請求物件。
@@ -49,7 +49,6 @@ type ModelCallWrap = (request: never, handler: never) => unknown;
  *
  * 同一步配同一支 `inner` 每次拿到的是同一支函式，{@link withToolListStep} 靠這一點核對登記的就是這顆在跑的那一支。
  *
- * @param step - 這一步。
  * @param inner - 往內交之前還要經過的那一支；不給就直接交給 `handler`。
  * @returns 可以放進 `createMiddleware({ wrapModelCall })` 的函式。
  */
@@ -83,7 +82,6 @@ const wrapsOf = new WeakMap<ToolListStep, Map<unknown, unknown>>();
  * 只決定工具清單的一顆 middleware，並登記這一步（{@link withToolListStep}）。
  *
  * @param name - middleware 的名字。
- * @param step - 這一步。
  * @returns 可以放進 middleware 陣列的實例。
  */
 export function createToolListStepMiddleware(name: string, step: ToolListStep): AgentMiddleware {
@@ -106,7 +104,6 @@ const registeredCells = new WeakMap<object, ToolListCell>();
  * TODO([#2363](https://github.com/DemianLi/nexus-agent/issues/2363))：`langgraph` 那條路徑拿掉、內建不再造成 middleware 時收掉。
  *
  * @param middleware - 那一顆；不複製，回同一個物件。
- * @param step - 它的工具清單那一步。
  * @param inner - 往內交之前還要經過的那一支，同 {@link wrapModelCallWith}。
  * @returns `middleware` 本身。
  * @throws {Error} `middleware.wrapModelCall` 不是 `wrapModelCallWith(step, inner)`。

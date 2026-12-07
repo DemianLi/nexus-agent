@@ -1,5 +1,5 @@
 /**
- * 一對裡的葉子（[#2769](https://github.com/DemianLi/nexus-agent/issues/2769)）：假的橋連線、假的控制面、假的計時器，
+ * 一對裡的葉子：假的橋連線、假的控制面、假的計時器，
  * 量「連上登記什麼、`attach` 怎麼綁、橋斷了什麼時候結束」。接真的組合行程在 `per-thread.integration.test.ts`。
  */
 
@@ -157,6 +157,64 @@ describe('沒給 --pair-socket', () => {
     expect(connects).toBe(0);
     expect(touched).toEqual([]);
     expect(exits).toEqual([]);
+  });
+});
+
+describe('會話日誌的橋（#2571）', () => {
+  const control: PairLeafControl = {
+    bind: async () => ({ ok: true }),
+    attached: false,
+    isIdle: () => true,
+    stopAdmission: () => undefined,
+  };
+  const closed = new Promise<PairDisconnect>(() => undefined);
+  const start = (client: object, connected: unknown[]) =>
+    startPairLeaf({
+      socketPath: '/run/p.sock',
+      control,
+      log: () => undefined,
+      exit: () => undefined,
+      connect: async () => client as never,
+      sessionLog: { connect: (log) => connected.push(log) },
+    });
+
+  it('連上之後把連線交給會話日誌', async () => {
+    const connected: unknown[] = [];
+    const client = {
+      closed,
+      paused: false,
+      writable: async () => undefined,
+      call: async () => null,
+    };
+
+    await start(client, connected);
+
+    expect(connected).toEqual([client]);
+  });
+
+  it('連線寫不了日誌就拋，不靜默照跑', async () => {
+    const connected: unknown[] = [];
+
+    await expect(start({ closed }, connected)).rejects.toThrow('不能寫會話日誌');
+
+    expect(connected).toEqual([]);
+  });
+
+  it('要問核准而連線叫不了就拋，不靜默改在葉子判', async () => {
+    const connected: unknown[] = [];
+
+    await expect(
+      startPairLeaf({
+        socketPath: '/run/p.sock',
+        control,
+        log: () => undefined,
+        exit: () => undefined,
+        connect: async () => ({ closed }) as never,
+        approval: { connect: (link) => connected.push(link) },
+      }),
+    ).rejects.toThrow('不能問核准');
+
+    expect(connected).toEqual([]);
   });
 });
 

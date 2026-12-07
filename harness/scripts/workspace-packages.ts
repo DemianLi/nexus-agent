@@ -13,10 +13,25 @@
  */
 
 import { existsSync, globSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+
+export function parseYaml(text: string): unknown {
+  const yaml = createRequire(join(ROOT, 'harness/apps/harness/package.json'))('yaml') as {
+    parse: (text: string) => unknown;
+  };
+  return yaml.parse(text);
+}
+
+/** `pnpm-workspace.yaml` 的 `packages:` 成員 glob；沒宣告回空陣列，要不要停由呼叫端決定。 */
+export function workspaceMemberGlobs(root: string = ROOT): string[] {
+  const text = readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8');
+  const declared = (parseYaml(text) as { packages?: unknown } | null)?.packages;
+  return Array.isArray(declared) ? declared.map(String) : [];
+}
 
 /** manifest 裡 `exports` 的一個值：字串，或條件物件（取 `default`）。 */
 type ExportValue = string | { readonly default?: string; readonly [condition: string]: unknown };
@@ -33,7 +48,7 @@ export interface Manifest {
 
 /** 開發時一個說法（套件名、subpath、`#` 開頭的 imports）對到哪個來源檔。 */
 export interface Alias {
-  /** 例：`@nexus/core`、`@nexus/core/invariant`、`#settings/*`。 */
+  /** 例：`@nexus/core`、`@nexus/core/approval-gate`、`#settings/*`。 */
   readonly specifier: string;
   /** 相對 repo 根的來源檔，可含一個 `*`。例：`./harness/packages/nexus-core/src/index.ts`。 */
   readonly source: string;

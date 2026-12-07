@@ -1,5 +1,5 @@
 /**
- * 工具結果外溢層（[#719](https://github.com/DemianLi/nexus-agent/issues/719)）。
+ * 工具結果外溢層。
  *
  * **判準是模型面與日誌上的東西，不是內部呼叫**：模型收到的那一則有多大、暗號在不在、全文照定位讀不讀得回、日誌記的是
  * 哪一則。組裝一律是真的 `createNexusAgent` 加真的主機目錄（`tool-result-stash.ts`），不用會失敗的替身。
@@ -89,7 +89,6 @@ interface Run {
   readonly root: string;
 }
 
-/** 拿一坨。 */
 async function run(
   payload: string,
   options: {
@@ -153,6 +152,25 @@ async function readBack(root: string, seen: string, offset: number): Promise<str
   });
   try {
     await agent.invoke(toAgentInvocation('接著讀。'));
+  } finally {
+    await dispose();
+  }
+  return lastToolResult(model.prompts[1]);
+}
+
+async function bulkResultSeen(spillPolicy?: { maxInlineTokens: number }) {
+  const model = new ScriptedChatModel({
+    turns: [{ content: '', toolCalls: [{ name: 'bulk', args: {} }] }, { content: '好。' }],
+  });
+  const root = await newRoot();
+  const { agent, dispose } = await createNexusAgent({
+    model,
+    plugins: [bulkPlugin(BIG)],
+    toolResultStash: { rootDir: root, session: 's' },
+    ...(spillPolicy !== undefined && { spillPolicy }),
+  });
+  try {
+    await agent.invoke(toAgentInvocation('拿。'));
   } finally {
     await dispose();
   }
@@ -279,42 +297,13 @@ describe('存不下就保留原結果', () => {
   );
 
   it('預算小到連通知都放不下：保留原結果', async () => {
-    const model = new ScriptedChatModel({
-      turns: [{ content: '', toolCalls: [{ name: 'bulk', args: {} }] }, { content: '好。' }],
-    });
-    const root = await newRoot();
-    const { agent, dispose } = await createNexusAgent({
-      model,
-      plugins: [bulkPlugin(BIG)],
-      toolResultStash: { rootDir: root, session: 's' },
-      spillPolicy: { maxInlineTokens: 10 },
-    });
-    try {
-      await agent.invoke(toAgentInvocation('拿。'));
-    } finally {
-      await dispose();
-    }
-    expect(lastToolResult(model.prompts[1])).toBe(BIG);
+    expect(await bulkResultSeen({ maxInlineTokens: 10 })).toBe(BIG);
   });
 });
 
 describe('沒掛外溢層時回到基座那條線', () => {
   it('省略 spillPolicy：同一則 4 萬字元的結果原樣進模型', async () => {
-    const model = new ScriptedChatModel({
-      turns: [{ content: '', toolCalls: [{ name: 'bulk', args: {} }] }, { content: '好。' }],
-    });
-    const root = await newRoot();
-    const { agent, dispose } = await createNexusAgent({
-      model,
-      plugins: [bulkPlugin(BIG)],
-      toolResultStash: { rootDir: root, session: 's' },
-    });
-    try {
-      await agent.invoke(toAgentInvocation('拿。'));
-    } finally {
-      await dispose();
-    }
-    expect(lastToolResult(model.prompts[1])).toBe(BIG);
+    expect(await bulkResultSeen()).toBe(BIG);
   });
 });
 

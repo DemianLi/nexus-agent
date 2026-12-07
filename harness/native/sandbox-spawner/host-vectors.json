@@ -342,6 +342,11 @@
       "error": "error 要是物件"
     },
     {
+      "name": "error 有兩個鍵但沒有 code",
+      "json": "{\"type\":\"result\",\"side\":\"c\",\"id\":1,\"error\":{\"message\":\"\",\"x\":1}}",
+      "error": "不認得的錯誤碼"
+    },
+    {
       "name": "error 多出欄位",
       "json": "{\"type\":\"result\",\"side\":\"c\",\"id\":1,\"error\":{\"code\":\"busy\",\"message\":\"\",\"x\":1}}",
       "error": "欄位不對"
@@ -364,6 +369,7 @@
     "busy",
     "cancelled",
     "too_large",
-    "service_error"
+    "service_error",
+    "denied"
   ]
 }

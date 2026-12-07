@@ -14,11 +14,9 @@ use std::process::{Child, ChildStdin, Command as Process, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::fixture;
+use common::client;
 use nexus_host::mcp::bridge::{Bridge, Command, Outcome};
 use nexus_host::mcp::config::Server;
-use nexus_host::proxy::ProxyPolicy;
-use nexus_host::tls::{client_config, http_client};
 use serde_json::{json, Value};
 
 const PROTOCOL_KEY: &str = "io.modelcontextprotocol/protocolVersion";
@@ -128,11 +126,6 @@ impl Drop for Node {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-
-fn client() -> reqwest::Client {
-    let config = client_config(&fixture("ca-a.pem")).expect("根");
-    http_client(config, &ProxyPolicy::direct()).expect("客戶端")
 }
 
 fn wait_for(bridge: &Bridge, want: impl Fn(&Outcome) -> bool) -> Outcome {

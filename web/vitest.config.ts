@@ -6,7 +6,7 @@ import { RESOLVE_ALIAS } from './resolve-alias';
 import { vitestExecArgv } from './vitest.shared';
 
 /**
- * 測試設定。**不沿用 `vite.config.ts`**：那一份在 `command === 'serve'` 時拋錯（#426），而 vitest 載入設定時
+ * 測試設定。**不沿用 `vite.config.ts`**：那一份在 `command === 'serve'` 時拋錯，而 vitest 載入設定時
  * 傳的正是 `serve`。dsh 的測試走 repo 根的 vitest 設定，同樣不載入 web 那份。
  */
 export default defineConfig({

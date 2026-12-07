@@ -1,30 +1,23 @@
 /**
- * 從日誌讀回被摘掉的原文（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。日誌照生產者寫的順序手排。
+ * 從日誌讀回被摘掉的原文。日誌照生產者寫的順序手排。
  */
 
 import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
 
+import { chat, reply } from './conversation.fixture.js';
 import {
   HISTORY_READ_PAGE_CHARS,
   historyRead,
   historySearch,
   recallHistory,
+  tallySummaryEntries,
 } from './history-recall.js';
 import { toLoggedMessage } from './logged-message.js';
 import { SessionLog } from './session-log.js';
+import type { SessionEvent } from './session-log.js';
 import { composeSummaryHead } from './summary-head.js';
-
-function reply(text: string) {
-  return toLoggedMessage(new AIMessage(text));
-}
-
-/** 一輪只講話。 */
-function chat(log: SessionLog, said: string, answered: string): void {
-  log.append('turn/start', { kind: 'message', text: said });
-  log.append('assistant/message', { message: reply(answered) });
-  log.append('turn/end', {});
-}
+import type { SummaryEntryDraft } from './summary-head.js';
 
 /** 帶索引的摘要訊息：`pointers` 是到這一筆為止每一筆的範圍。 */
 function indexed(pointers: readonly (readonly [number, number])[], state: string) {
@@ -402,5 +395,86 @@ describe('historySearch', () => {
     });
     expect(historySearch(log.events, { query: '' }).ok).toBe(false);
     expect(historySearch(empty.events, { query: 'x' }).ok).toBe(false);
+  });
+});
+
+describe('tallySummaryEntries（#3396）', () => {
+  const draft: SummaryEntryDraft = { title: '標題', lines: ['一行'] };
+
+  function summaryEvent(seq: number, drafted: readonly boolean[]): SessionEvent {
+    let index = '';
+    let body = '';
+    drafted.forEach((isDrafted, at) => {
+      body = composeSummaryHead(
+        index,
+        { index: at + 1, range: [at, at + 1], ...(isDrafted ? { draft } : {}) },
+        '現況',
+      );
+      index = body.slice('<index>\n'.length, body.indexOf('\n</index>'));
+    });
+    const message = toLoggedMessage(
+      new HumanMessage({
+        content: `Here is a summary of the conversation to date:\n\n${body}`,
+        additional_kwargs: { lc_source: 'summarization' },
+      }),
+    );
+    return {
+      type: 'compaction/summary',
+      seq,
+      time: seq,
+      data: { cutoffIndex: 1, messagesBefore: 1, filePath: null, summary: message },
+    } as unknown as SessionEvent;
+  }
+
+  const endSeed = (seq: number) =>
+    ({ type: 'session/end-seed', seq, time: seq, data: {} }) as unknown as SessionEvent;
+
+  it('只數每顆的最後一筆：抄過來的舊條目不重複算', () => {
+    expect(
+      tallySummaryEntries([
+        summaryEvent(0, [false]),
+        summaryEvent(1, [false, true]),
+        summaryEvent(2, [false, true, false]),
+      ]),
+    ).toEqual({ entries: 3, pointerOnly: 2 });
+  });
+
+  it('同一個生命週期裡序號相同的兩顆只算後面那顆', () => {
+    expect(
+      tallySummaryEntries([
+        summaryEvent(0, [true]),
+        summaryEvent(1, [true, false]),
+        summaryEvent(2, [true, true]),
+      ]),
+    ).toEqual({ entries: 2, pointerOnly: 0 });
+    expect(
+      tallySummaryEntries([
+        summaryEvent(0, [true]),
+        summaryEvent(1, [true, true]),
+        summaryEvent(2, [true, false]),
+      ]),
+    ).toEqual({ entries: 2, pointerOnly: 1 });
+  });
+
+  it('session/end-seed 之後重設：同序號再算一次', () => {
+    expect(
+      tallySummaryEntries([summaryEvent(0, [false]), endSeed(1), summaryEvent(2, [false])]),
+    ).toEqual({ entries: 2, pointerOnly: 2 });
+  });
+
+  it('沒有索引的摘要與沒有摘要的日誌不算', () => {
+    const legacySummary = {
+      type: 'compaction/summary',
+      seq: 0,
+      time: 0,
+      data: {
+        cutoffIndex: 1,
+        messagesBefore: 1,
+        filePath: null,
+        summary: legacy('## 舊的摘要'),
+      },
+    } as unknown as SessionEvent;
+    expect(tallySummaryEntries([legacySummary])).toEqual({ entries: 0, pointerOnly: 0 });
+    expect(tallySummaryEntries([])).toEqual({ entries: 0, pointerOnly: 0 });
   });
 });

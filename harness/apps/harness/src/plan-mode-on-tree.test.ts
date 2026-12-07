@@ -47,7 +47,12 @@ import { HEADLESS_APPROVALS } from './agent-factory.js';
 import { createCliAgent, THREAD_ID } from './assembly-root.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import {
+  OPTIONAL_ROWS_PATCH,
+  shippedPluginsWithOptionalRows,
+  withScriptedModel,
+} from './fixtures.js';
+import { withoutIdleChangeListeners } from './idle-change-listeners.fixture.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -58,7 +63,7 @@ type CliAgent = Awaited<ReturnType<typeof createCliAgent>>;
 
 const BASELINE = new URL('./plan-mode-on-tree.baseline.json', import.meta.url);
 const LOOPS: readonly AgentLoopKind[] = ['langgraph', 'native'];
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -215,7 +220,12 @@ async function bootTree(
   });
   cleanups.push(() => root.dispose());
   const loaded = await loadDefaultPlugins(
-    { env: { [HARNESS_HOME_ENV]: home }, warn: () => {}, serve: surface === 'serve' },
+    {
+      env: { [HARNESS_HOME_ENV]: home },
+      warn: () => {},
+      serve: surface === 'serve',
+      patches: [OPTIONAL_ROWS_PATCH],
+    },
     { tree: root.tree },
   );
   expect(loaded.dropped).toEqual([]);
@@ -775,7 +785,10 @@ it(
       const expected = key.startsWith('順序｜')
         ? withPreStepHandoff(withRenames(baseline[key] as Registration), key.split('｜').at(-1)!)
         : withKnownDifferences(key, baseline[key]);
-      expect(now[key], key).toEqual(expected);
+      const actual = key.startsWith('順序｜')
+        ? withoutIdleChangeListeners(key, now[key] as Registration)
+        : now[key];
+      expect(actual, key).toEqual(expected);
     }
     if (only === undefined) {
       expect([...usedRenames].sort(), '改名表上每一條都要用到').toEqual([...RENAMED.keys()].sort());

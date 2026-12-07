@@ -1,5 +1,5 @@
 /**
- * `--patch` 落在工作區的檢查（#2162），以及 key 來源與 home 跟 `--workspace` 重疊的檢查（[#1620](https://github.com/DemianLi/nexus-agent/issues/1620)），
+ * `--patch` 落在工作區的檢查，以及 key 來源與 home 跟 `--workspace` 重疊的檢查，
  * 與它用的分隔符感知判斷。serve 那一端的端到端在 `serve-launch-paths.test.ts`。
  */
 
@@ -22,6 +22,17 @@ async function tmp(prefix: string): Promise<string> {
 
 /** 不存在的舊位置：測試不讓程式碼根目錄那一份（主 checkout 上真的有）摻進來。 */
 const NO_LEGACY = join(tmpdir(), 'nexus-1620-no-such-legacy.env');
+
+async function expectRefused(workspace: string, home: string, message: string): Promise<void> {
+  await expect(
+    assertLaunchPathsOutsideWorkspace({
+      workspace,
+      cwd: '/',
+      env: { [HARNESS_HOME_ENV]: home },
+      legacyEnvFile: NO_LEGACY,
+    }),
+  ).rejects.toThrow(message);
+}
 
 describe('isWithin：感知分隔符', () => {
   it('根本身與子孫都算', () => {
@@ -149,38 +160,25 @@ describe('assertLaunchPathsOutsideWorkspace', () => {
 
   it('home 就是工作區：拒絕', async () => {
     const workspace = await tmp('nexus-1620-ws-');
-    await expect(
-      assertLaunchPathsOutsideWorkspace({
-        workspace,
-        cwd: '/',
-        env: { [HARNESS_HOME_ENV]: workspace },
-        legacyEnvFile: NO_LEGACY,
-      }),
-    ).rejects.toThrow(`harness home（${HARNESS_HOME_ENV}）：${workspace}，就是工作區`);
+    await expectRefused(
+      workspace,
+      workspace,
+      `harness home（${HARNESS_HOME_ENV}）：${workspace}，就是工作區`,
+    );
   });
 
   it('`--workspace /`：拒絕，home 在它底下', async () => {
     const home = await tmp('nexus-1620-home-');
-    await expect(
-      assertLaunchPathsOutsideWorkspace({
-        workspace: '/',
-        cwd: '/',
-        env: { [HARNESS_HOME_ENV]: home },
-        legacyEnvFile: NO_LEGACY,
-      }),
-    ).rejects.toThrow(`harness home（${HARNESS_HOME_ENV}）：${home}，在工作區之內`);
+    await expectRefused('/', home, `harness home（${HARNESS_HOME_ENV}）：${home}，在工作區之內`);
   });
 
   it('反方向（Q3）：工作區在 home 底下也拒絕', async () => {
     const home = await tmp('nexus-1620-home-');
-    await expect(
-      assertLaunchPathsOutsideWorkspace({
-        workspace: join(home, 'attachments'),
-        cwd: '/',
-        env: { [HARNESS_HOME_ENV]: home },
-        legacyEnvFile: NO_LEGACY,
-      }),
-    ).rejects.toThrow(`harness home（${HARNESS_HOME_ENV}）：${home}，包含工作區`);
+    await expectRefused(
+      join(home, 'attachments'),
+      home,
+      `harness home（${HARNESS_HOME_ENV}）：${home}，包含工作區`,
+    );
   });
 
   it('沒設 NEXUS_AGENT_HOME：訊息講是預設的 ~/.nexus-agent', async () => {
@@ -210,7 +208,7 @@ describe('assertLaunchPathsOutsideWorkspace', () => {
   });
 
   /**
-   * #1671：安裝樹的 `lib` 往上三層是系統目錄，那裡的 `.env` 不是舊位置。工作區選在那個目錄之上，
+   * 安裝樹的 `lib` 往上三層是系統目錄，那裡的 `.env` 不是舊位置。工作區選在那個目錄之上，
    * 裝著戳記的樹不該因為它被拒絕；同一份檔放在原始碼樹的形狀裡仍然被點名。
    */
   it('安裝樹：往上三層的 .env 在工作區裡，也不當舊位置點名', async () => {
@@ -296,14 +294,7 @@ describe('assertLaunchPathsOutsideWorkspace', () => {
 
   it('home 還不存在：用最深的存在祖先判，照樣擋', async () => {
     const workspace = await tmp('nexus-1620-ws-');
-    await expect(
-      assertLaunchPathsOutsideWorkspace({
-        workspace,
-        cwd: '/',
-        env: { [HARNESS_HOME_ENV]: join(workspace, 'not', 'yet', 'home') },
-        legacyEnvFile: NO_LEGACY,
-      }),
-    ).rejects.toThrow('在工作區之內');
+    await expectRefused(workspace, join(workspace, 'not', 'yet', 'home'), '在工作區之內');
   });
 
   it('解不開的路徑（ELOOP）原樣拋，訊息帶錯誤碼', async () => {

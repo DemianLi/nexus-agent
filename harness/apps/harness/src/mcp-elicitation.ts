@@ -1,10 +1,10 @@
 /**
- * MCP server 執行到一半反問使用者（elicitation，[#1098](https://github.com/DemianLi/nexus-agent/issues/1098)）：
+ * MCP server 執行到一半反問使用者（elicitation）：
  * 中斷酬載 ⇄ 線上的問答卡，以及「不問人、由系統代答」的判準。
  *
  * ## 這一層在做什麼
  *
- * `@nexus/plugin-mcp` 在連線開了 `elicitation` 之後，server 反問時把工具呼叫停在一顆 `interrupt()` 上（它的 `tool-call.ts`），酬載長這樣
+ * `@nexus/plugin-mcp` 在連線開了 `elicitation` 之後，server 反問時把工具呼叫停在一顆 `interrupt()` 上（`@nexus/mcp-pool` 的 `tool-call.ts`），酬載長這樣
  * （夾具見 `harness/packages/nexus-plugin-mcp` 的 `modern-tools.ts`）：
  *
  * ```
@@ -15,7 +15,7 @@
  * 回程要的是 `{ responses: { <key>: { action: 'accept' | 'decline' | 'cancel', content? } } }`，**每一個 key 都要有**，
  * `accept` 的 `content` 由 plugin 照 `requestedSchema` 驗。
  *
- * 線上已經有問答卡（`kind: 'question'`，[#231](https://github.com/DemianLi/nexus-agent/issues/231)）與它的 `origin`、
+ * 線上已經有問答卡（`kind: 'question'`）與它的 `origin`、
  * `declined` 回覆（wire 的 `QuestionOrigin`、`declineResponse`）。這一支只做翻譯：
  *
  * - {@link questionPayloadOf}：`form` 的每個欄位變成一題，酬載換成 `{ kind: 'question', questions, origin }` 廣播出去。
@@ -24,7 +24,7 @@
  *
  * ## 什麼情況不問人（由 pump 呼叫 {@link systemAnswerReasonOf} 判）
  *
- * - **`url` 模式一律回絕**（PM 2026-10-09 決定）：它要使用者去開一個網址做 OAuth 之類的授權，頁面上沒有可靠的地方承接
+ * - **`url` 模式一律回絕**：它要使用者去開一個網址做 OAuth 之類的授權，頁面上沒有可靠的地方承接
  *   （內網環境、沒有回呼），也不該把「去開這個連結」塞成一張只能按拒絕的問答卡。
  * - **子代理一律回絕**：子代理背後沒有人在看，委派時核准政策也釘成 `never`。
  *

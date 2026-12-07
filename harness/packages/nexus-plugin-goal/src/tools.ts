@@ -18,7 +18,7 @@
  * | --- | --- |
  * | `completionAuthority` 的 `goal-round` 分支 | **在了**，見 `authority.ts` |
  * | `blockedAfterConsecutiveRounds`（預設 3） | **在了**，見 {@link GoalToolPolicy} |
- * | `wrapup.ts` 的 `<goal_complete>`／`<goal_blocked>` | **在了**（[#182](https://github.com/DemianLi/nexus-agent/issues/182)），見下 |
+ * | `wrapup.ts` 的 `<goal_complete>`／`<goal_blocked>` | **在了**，見下 |
  * | `GOAL_TOOL_DRIVER_REQUIRED` 的「開放輪次」檢查 | **仍然結構上恆真**——工具只跑得到已經 append 過 `turn/start` 的那一次 `invoke` 裡。這一列不是「做好了」，是「不需要」 |
  *
  * **收尾指示那一列從 #180 合進去的那一刻才變成真的缺口。** 模型在自己排的輪次裡報
@@ -106,19 +106,14 @@
  *
  * ## 同一條規則也管 schema，不是只管那段政策文字
  *
- * 「輪次」這個詞在**參數與輸出**上也出現，而它們描述的是同一個沒有生產者的機制：
+ * 「輪次」這個詞在**參數與輸出**上也出現，描述的是同一個機制：
  *
- * - `max_goal_rounds`（`create_goal` 的參數、`edit` 的替換值、輸出的一格）——**現在真的
- *   會到**：排程器每排一輪就燒掉一格，用完記一顆 `round-limit` 的 blocker。當初那句
- *   「it is never reached」是這張卡要改回來的三處之一。**改回來時多帶了一句勸模型去填
- *   的話，2026-09-05 量掉了**——見 {@link GOAL_CREATE_MAX_ROUNDS_DESCRIPTION}。
- * - `roundsStarted`——**現在是活的**：被準入的每一輪推進它。當初那句「stays 0」同上。
- * - `activation`——即時觀察值，`GoalService` 從 `disarmed` 開始，而**重放不會重新授權**。
- *   **這一格現在走得到了**：`--resume` 回來的 active 目標就是 disarmed，上面那句回來的
- *   理由同一條。
+ * - `max_goal_rounds`：排程器每排一輪就燒掉一格，用完記一顆 `round-limit` 的 blocker。
+ *   說明見 {@link GOAL_CREATE_MAX_ROUNDS_DESCRIPTION}。
+ * - `roundsStarted`：被準入的每一輪推進它。
+ * - `activation`：即時觀察值，`GoalService` 從 `disarmed` 開始，重放不會重新授權；`--resume` 回來的 active 目標就是 disarmed。
  *
- * **這三格是 `model-facing-surface-is-more-than-prose` 那條規則的作用面**：丟掉或改寫
- * 一句政策文字時，schema 的 `describe` 與輸出欄位要一起掃過，它們同樣是模型讀得到的。
+ * **這三格是 `model-facing-surface-is-more-than-prose` 那條規則的作用面**：丟掉或改寫一句政策文字時，schema 的 `describe` 與輸出欄位要一起掃過。
  *
  * ## 預期的拒絕回錯誤訊息並帶 dsh 的碼，壞掉照拋
  *
@@ -126,7 +121,6 @@
  * 的工具結果，文字是給模型的那一句、帶 `Error: ` 前綴，碼照 dsh 逐類掛上（見 {@link Refusal}）；
  * **壞掉**（折疊失敗那種裸 `Error`）照樣往外拋，讓 `containment.ts` 分類、不帶碼。dsh 沒有
  * 「預期的拒絕 vs 壞掉」這條區分——兩者都是 `isError`，差在有沒有碼——我們用同一個判準。
- * 決議見 [#271](https://github.com/DemianLi/nexus-agent/issues/271)。
  *
  * @module
  */
@@ -136,6 +130,7 @@ import { z } from 'zod';
 import { goalId } from '@nexus/goal';
 import type { GoalRef, GoalView } from '@nexus/goal';
 import type { SessionAddress, SessionLog } from '@nexus/session';
+import { zodTool } from '@nexus/tools';
 import type { JsonSchema, NexusTool, NexusToolResult, ToolErrorInfo, ToolExec } from '@nexus/tools';
 
 import { completionAuthority, hasDirectHumanTurn } from './authority.js';
@@ -155,9 +150,7 @@ export const GOAL_UPDATE_TOOL_NAME = 'update_goal';
  * goal 收尾指示在 `additional_kwargs` 上的記號：這一則 `HumanMessage` 是 `update_goal` 的 complete／blocked 帶出來的
  * 收尾指示，值是 `{ action }`。
  *
- * **住在這裡，不住在 `@nexus/core`。** 它以前住在 core 的重複提醒檔裡，因為提醒器要靠它認出「這不是人插了話」；
- * 現在提醒器改認通用的來源（`@nexus/core` 的 `message-source.ts`，#662），這顆記號就只剩收尾指示自己的身分
- * （測試與重放據此找到它），造它的人和用它的人都在這個套件。
+ * **住在這裡，不住在 `@nexus/core`。** 造它的人和用它的人都在這個套件；core 的提醒器認的是通用來源（`message-source.ts`），不讀這顆記號。
  */
 export const GOAL_WRAPUP_MARKER = 'nexus_goal_wrapup';
 
@@ -175,8 +168,7 @@ export const GOAL_TOOL_UNKNOWN_CALLER_MESSAGE =
  * **字面上準確**：goal 域只接 root（目標是人交代的，subagent 沒有人可以交代），一份 subagent 日誌上本來就沒有 goal 域。
  * 產品路徑上到不了這裡：工具是 `rootOnly` 註冊的，subagent 那一份早就被換成拒絕樁了；直接帶子代理的 `checkpoint_ns` 呼叫真工具才走得到。
  *
- * **文字逐字沿用 #1486 之前的 `GOAL_TOOL_NO_SERVICE_MESSAGE`**（Q6：拒絕訊息不變）。以前這句同時是「root 日誌卻沒有服務」的話；lazy 建立之後
- * root 那一條永遠走不到（`serviceFor` 一定建得出來），只剩這一條，所以改了常數名、沒改字。
+ * 文字沿用原句；root 那一條（`serviceFor` 一定建得出來）已經走不到，只剩這一條。
  */
 export const GOAL_TOOL_NOT_ROOT_MESSAGE = '這一份會話上沒有接 goal 域，所以沒有動。';
 
@@ -285,7 +277,7 @@ export type GoalToolValue =
     };
 
 /**
- * {@link GoalToolValue} 的輸出 schema，三顆工具註冊時一起帶（[#252](https://github.com/DemianLi/nexus-agent/issues/252)）。
+ * {@link GoalToolValue} 的輸出 schema，三顆工具註冊時一起帶。
  * 對 dsh `tool-goal` 的 `output.schema`；**型別註記只擋一個方向**：`GoalToolValue` 多了必填欄位而
  * 這裡沒跟上，編譯會紅；欄位改成可選、列舉放寬（例如 `phase` 變 `string`），編譯照過——那兩種
  * 要靠 `tools.test.ts` 的 `parse()` 對每一次真的輸出驗 schema。拒絕是 `status: 'error'`，校驗器不驗；自主收尾那條由宿主包成 `Command`，裡面那則照驗。
@@ -452,19 +444,10 @@ function toRef(rawId: string, revision: number): GoalRef | undefined {
 }
 
 const GET_DESCRIPTION =
-  'Read the current session goal: its exact id and revision, objective, phase, round cap, ' +
-  'rounds started so far, and blocker reason when present. Returns {"goal":null} when there ' +
-  'is none. Call this before update_goal and copy its exact goal_id and revision. After ' +
-  'session resume, an active goal is disarmed: when a human asks to continue or resume in any ' +
-  'wording or language, use update_goal action resume to rearm it. When ' +
-  'automatic continuation is enabled, an active goal is given further rounds in this same ' +
-  'session until it is completed, blocked, or reaches maxGoalRounds.';
+  'Read the session goal: id, revision, objective, phase, round cap, rounds used and blocker; {"goal":null} if none. Call before update_goal. A resumed session disarms an active goal: use update_goal resume when the user asks to continue.';
 
 const CREATE_DESCRIPTION =
-  'Create the one long-running completion objective for this session, when the current direct ' +
-  'human request is such an objective. You may infer that intent from the request in any ' +
-  'language; the user does not have to say "create a goal". Do not create a goal for routine ' +
-  'single-turn work. Requires a direct human turn on the top-level agent.';
+  "Set the session's one long-running objective when the user's current request is one, in any language. Not for single-turn work.";
 
 /**
  * `create_goal` 的 `max_goal_rounds` 那格說明——**與 dsh 逐字相同**
@@ -504,14 +487,9 @@ export const GOAL_CREATE_MAX_ROUNDS_DESCRIPTION =
  */
 function updateDescription(blockedAfter: number): string {
   return (
-    'Update the exact current goal revision. Call get_goal first and copy its goal_id and ' +
-    'revision. Mark complete only when the objective is actually achieved. Mark blocked only ' +
-    'for a concrete blocking condition you report in blocked_reason; difficulty, uncertainty, ' +
-    'or useful remaining work is not blocked. Inside a continuation round, mark blocked only ' +
-    `after the same blocking condition has persisted for at least ${blockedAfter} consecutive ` +
-    'rounds. Actions complete and blocked accept either a direct human turn or the current ' +
-    'continuation round; edit, pause, and resume always require a direct human turn on the ' +
-    'top-level agent.'
+    'Update the goal, with goal_id and revision from get_goal. complete only when it is actually achieved. ' +
+    'blocked only for a concrete condition you put in blocked_reason; difficulty, uncertainty or remaining work is not blocked. ' +
+    `In continuation rounds, only after the same condition persisted ${blockedAfter} rounds in a row. edit, pause and resume need a direct user request.`
   );
 }
 
@@ -579,7 +557,7 @@ function wrapup(
   exec: ToolExec,
 ): NexusToolResult {
   if (exec.callId === '') throw new Error(GOAL_TOOL_MISSING_CALL_ID_MESSAGE);
-  // 來源由宿主掛（`plugin` 是這顆工具），重複提醒據此知道它不是人插了話（#662）；`GOAL_WRAPUP_MARKER` 只標出收尾指示，core 不讀它。
+  // 來源由宿主掛（`plugin` 是這顆工具），重複提醒據此知道它不是人插了話；`GOAL_WRAPUP_MARKER` 只標出收尾指示，core 不讀它。
   exec.deferContext(
     args.action === 'complete'
       ? renderWrapupContext(objective)
@@ -605,28 +583,17 @@ function misplaced(args: UpdateArgs): string | undefined {
 const getSchema = z.object({});
 
 const createSchema = z.object({
-  objective: z
-    .string()
-    .describe('The concrete completion objective inferred from the human request.'),
+  objective: z.string().describe('The completion objective.'),
   max_goal_rounds: z.number().optional().describe(GOAL_CREATE_MAX_ROUNDS_DESCRIPTION),
 });
 
 const updateSchema = z.object({
-  goal_id: z.string().describe('Exact id returned by get_goal.'),
-  revision: z.number().describe('Exact positive revision returned by get_goal.'),
-  action: z.enum(UPDATE_ACTIONS).describe('edit | pause | resume | complete | blocked'),
-  objective: z.string().optional().describe('Replacement objective; valid only with action edit.'),
-  max_goal_rounds: z
-    .number()
-    .optional()
-    .describe(
-      'Replacement round cap; valid only with action edit. Raise it to give a goal that ' +
-        'ran out of rounds more; see get_goal for roundsStarted.',
-    ),
-  blocked_reason: z
-    .string()
-    .optional()
-    .describe('Concrete blocking condition; required only with action blocked.'),
+  goal_id: z.string().describe('From get_goal.'),
+  revision: z.number().describe('From get_goal.'),
+  action: z.enum(UPDATE_ACTIONS),
+  objective: z.string().optional().describe('New objective; edit only.'),
+  max_goal_rounds: z.number().optional().describe('New round cap; edit only.'),
+  blocked_reason: z.string().optional().describe('The blocking condition; blocked only.'),
 });
 
 /**
@@ -653,12 +620,11 @@ export function createGoalTools(
     },
   };
 
-  const create: NexusTool = {
+  const create = zodTool({
     name: GOAL_CREATE_TOOL_NAME,
     description: CREATE_DESCRIPTION,
-    parameters: z.toJSONSchema(createSchema, { io: 'input' }) as JsonSchema,
-    execute: async (raw, exec) => {
-      const args = createSchema.parse(raw);
+    schema: createSchema,
+    run: async (args, exec) => {
       const reply = answer;
       const found = resolve(wiring, exec);
       if (found.kind === 'refused') return reply(refuse(found.message));
@@ -676,14 +642,13 @@ export function createGoalTools(
         ),
       );
     },
-  };
+  });
 
-  const update: NexusTool = {
+  const update = zodTool({
     name: GOAL_UPDATE_TOOL_NAME,
     description: updateDescription(blockedAfterConsecutiveRounds),
-    parameters: z.toJSONSchema(updateSchema, { io: 'input' }) as JsonSchema,
-    execute: async (raw, exec) => {
-      const args: UpdateArgs = updateSchema.parse(raw);
+    schema: updateSchema,
+    run: async (args: UpdateArgs, exec) => {
       const reply = answer;
       const found = resolve(wiring, exec);
       if (found.kind === 'refused') return reply(refuse(found.message));
@@ -764,6 +729,6 @@ export function createGoalTools(
       }
       return wrapup(text, outcome.goal.objective, args, exec);
     },
-  };
+  });
   return [get, create, update];
 }

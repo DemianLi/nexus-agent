@@ -1,17 +1,16 @@
 /**
- * **續接時收回超出權限表的沙箱模式**——[#1621](https://github.com/DemianLi/nexus-agent/issues/1621) 第 2 步（Q2 (b)）的驗收 D、E。
+ * **續接時收回超出權限表的沙箱模式**（下面叫「第 2 步」）。
  *
- * 出廠表沒有 `danger-full-access`（第 1 步）之後，使用者切不到全開；但**升級前已經切到全開的會話**，日誌最後一顆 `sandbox/mode` 還是全開，
+ * 出廠表沒有 `danger-full-access`，使用者切不到全開；但**升級前已經切到全開的會話**，日誌最後一顆 `sandbox/mode` 還是全開，
  * 續接時控制器從日誌起算，照舊全開。這一步：會話接上時，若日誌記的沙箱模式**比表裡每一組都寬**，權限組合的會話參與者往 root 日誌切到預設組
  * （`permission/preset` → `sandbox/mode` → `approval/policy`，只寫真的變了的），server 日誌（CLI 是標準錯誤）留一行話。
  *
- * **比的是基準，不是絕對筆數**（卡上驗收 D）：每次接上，沙箱與核准的參與者本來就各釘一顆（`approval/policy`、`sandbox/mode`），所以每一格都先算
+ * **比的是基準，不是絕對筆數**：每次接上，沙箱與核准的參與者本來就各釘一顆（`approval/policy`、`sandbox/mode`），所以每一格都先算
  * 「沒有第 2 步時這份日誌接上會多什麼」（兩顆釘子，加上對得上某一組時的 `permission/preset`），再斷言第 2 步**正好**多出哪幾顆。
  *
- * 三層：
+ * 兩層：
  * - **組裝**（`createCliAgent` ＋ `attachSession`）：事件的順序與數量、投影、`permissionNarrowed`。
  * - **serve／CLI**：真的 `runServe` 兩台、真的 `runCli --resume`：warn 那一行、web 看到的投影、下一次寫檔的 fence。
- * - **寬窄序**：插件自己放一份（不 import `@nexus/plugin-sandbox-policy`），對照 `SANDBOX_MODE_WIDTH` 逐格釘住。
  */
 
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -21,8 +20,6 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import type { SessionEvent } from '@nexus/core';
-import { isSandboxWider } from '@nexus/plugin-permission-presets';
-import { SANDBOX_MODE_WIDTH } from '@nexus/plugin-sandbox-policy';
 import { PERMISSIONS_PROJECTION_KEY } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -202,17 +199,6 @@ describe('D：收回（組裝層，事件逐顆釘）', () => {
   });
 });
 
-describe('寬窄序：插件自己放一份，對照 sandbox-policy 的 SANDBOX_MODE_WIDTH', () => {
-  const modes: Mode[] = ['read-only', 'workspace-write', 'danger-full-access'];
-
-  it.each(modes.flatMap((a) => modes.map((b) => [a, b] as const)))(
-    '%s 比 %s 寬嗎：與 SANDBOX_MODE_WIDTH 一致',
-    (a, b) => {
-      expect(isSandboxWider(a, b)).toBe(SANDBOX_MODE_WIDTH[a] > SANDBOX_MODE_WIDTH[b]);
-    },
-  );
-});
-
 describe('E：serve 兩台、CLI --resume 的 warn 與下一次寫檔的 fence', () => {
   /** 起一台 serve，收伺服器日誌。 */
   async function serve(
@@ -225,7 +211,7 @@ describe('E：serve 兩台、CLI --resume 的 warn 與下一次寫檔的 fence',
       argv: ['--port', '0', '--session-log', home, '--workspace', workspace, ...extra],
       log: (line) => void lines.push(line),
       env: {},
-      // 量的是權限組合的 fence，不是私有根：可寫根固定成 `--workspace`（接縫，#1775 之前的形狀）。
+      // 量的是權限組合的 fence，不是私有根：可寫根固定成 `--workspace`（接縫）。
       workspaceRootOf: () => workspace,
     })) as RunningServe;
     running = server;
@@ -259,7 +245,7 @@ describe('E：serve 兩台、CLI --resume 的 warn 與下一次寫檔的 fence',
     expect(warns[0]).toContain('thread "t"');
     expect(warns[0]).toContain('danger-full-access');
     expect(warns[0]).toContain('workspace-write');
-    // 等級：權限被收回是 warn（PM 定「收窄一律 warn」），門檻調到 warn 的共用主機看得到。
+    // 等級：權限被收回是 warn（收窄一律 warn），門檻調到 warn 的共用主機看得到。
     expect(warns[0]).toMatch(/^(?:\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} )?\[W\] serve /u);
     // 使用者看到的是權限座回到預設組；切不回全開。
     expect(await client.slashRun('t', '/permission')).toMatchObject({

@@ -1,5 +1,5 @@
 /**
- * `[回合]` 那一行與 JSON 欄位的形狀（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)）。
+ * `[回合]` 那一行與 JSON 欄位的形狀。
  *
  * 重點是「日誌第 N 筆」指的是哪一份日誌：thread 自己的，還是背景子代理自己的（id 是 `<thread>/<runId>`）。
  * 兩者的 `seq` 各自從 0 數，指錯檔就讀到別的事件。

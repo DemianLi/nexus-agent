@@ -2,7 +2,7 @@ import type { PendingApproval } from '@nexus/wire';
 
 /**
  * 核准面板上那句「為什麼要問」（[#1628](https://github.com/DemianLi/nexus-agent/issues/1628)）：閘門回 `ask` 時給的理由，例如 MCP 閘門的
- * 「MCP server crm 的工具 orders.search 要先讓人看過（設定 approval）」（#1622）。人在面板上看到的工具名可能被補了指紋，看不出是哪台
+ * 「MCP server crm 的工具 orders.search 要先讓人看過（設定 approval）」。人在面板上看到的工具名可能被補了指紋，看不出是哪台
  * server、哪支工具，這一句補上。
  *
  * **只畫閘門給的理由**：core 的閘門在沒有理由時自己填一句預設字，再一律放進酬載的 `description`（`@nexus/core` 的 `approval.ts`），

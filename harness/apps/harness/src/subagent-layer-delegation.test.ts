@@ -1,13 +1,13 @@
 /**
- * **子代理那一層叫 `subagent`：落到「沒有這顆工具」，不派孫代理**（[#1045](https://github.com/DemianLi/nexus-agent/issues/1045)）。
+ * **子代理那一層叫 `subagent`：落到「沒有這顆工具」，不派孫代理**。
  *
- * `background-delegation.ts` 那顆 middleware 是 plugin 以 `prepend` 掛的，同一份實例也進了每個子代理的疊（#327）。
- * 它只在看到 `task` 的那一層（root）把 `subagent` 加進模型視野，子代理的模型看不到這顆工具；可是修之前它的
- * `wrapToolCall` 只比工具名，子代理幻覺出來的 `subagent` 呼叫照樣被接手：前景拿 root 那一份 `task` 派出巢狀的孫代理，
+ * `background-delegation.ts` 那顆 middleware 是 plugin 以 `prepend` 掛的，同一份實例也進了每個子代理的疊。
+ * 它只在看到 `task` 的那一層（root）把 `subagent` 加進模型視野，子代理的模型看不到這顆工具；`wrapToolCall` 要是只比工具名，
+ * 子代理幻覺出來的 `subagent` 呼叫會被接手：前景拿 root 那一份 `task` 派出巢狀的孫代理，
  * 背景把孫代理掛到 root 的 host 上（root 的子代理目錄多一條指向 root 日誌裡不存在的呼叫），日誌一律記成功、沒有碼。
  *
  * 原則是派得出去的就是這個 agent 看得到的：看不到的呼叫由最內層把基座的「沒有這顆
- * 工具」標成 `UNKNOWN_TOOL`（#1024，`harness/packages/nexus-core/src/invalid-tool-args.ts`）。
+ * 工具」標成 `UNKNOWN_TOOL`（`harness/packages/nexus-core/src/invalid-tool-args.ts`）。
  *
  * **全走產品組裝**：`createNexusAgent({ backgroundSubagents })`＋腳本模型＋`ThreadPump`＋`attachSession`，日誌經
  * `attachSessionPersistence` 落到 JSONL，再用離線掃描那一份讀法讀回來。子代理兩種（前景、背景）× 它發的呼叫兩種
@@ -25,10 +25,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { formatScanReport, readSessionLogs, scanSessionLog } from './eval/session-scan.js';
+import { until } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 let dir: string;
 let reported: string[] = [];
@@ -39,14 +39,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 const CASES = [
   { label: '前景子代理發前景呼叫', rootBackground: false, childBackground: false },
@@ -111,7 +103,7 @@ function childLog(sessions: SessionRegistry): readonly SessionEvent[] | undefine
 
 /**
  * 子代理收尾了：`child-call` 的結果之後有一則 assistant 訊息。前景的孫代理在子代理那次呼叫裡跑、背景的在接受那一刻
- * 同步啟動，所以等到這裡，修之前那條路一定已經走過了——不用固定秒數，負向斷言才不會假綠。
+ * 同步啟動，所以等到這裡，派孫代理的那條路若存在也一定已經走過了——不用固定秒數，負向斷言才不會假綠。
  */
 function childSettled(sessions: SessionRegistry): boolean {
   const events = childLog(sessions);
@@ -157,9 +149,8 @@ describe.each(CASES)('$label', (entry) => {
         mode: 'workspace-write',
       }),
       backgroundSubagents: {},
-      onInvariantViolation: (error) => reported.push(`不變量：${error.message}`),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'layer-root');
+    const pump = new ThreadPump(built.agent, 'layer-root');
     const detach = built.attachSession(pump.sessions);
     const persistence = attachSessionPersistence(pump.sessions, store);
     let subagentSessions: number;
@@ -169,7 +160,7 @@ describe.each(CASES)('$label', (entry) => {
       await until(() => childSettled(pump.sessions));
       await pump.whenIdle();
 
-      // 子代理那份：呼叫記了，結果是未知工具的碼（名字與碼同 #1024 給基座的「沒有這顆工具」標的那一組）。
+      // 子代理那份：呼叫記了，結果是未知工具的碼（名字與碼同最內層給基座的「沒有這顆工具」標的那一組）。
       const events = childLog(pump.sessions)!;
       const result = events.find(
         (event) =>

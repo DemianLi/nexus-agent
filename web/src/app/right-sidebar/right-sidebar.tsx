@@ -6,12 +6,12 @@
  * - **1024 以下全螢幕覆蓋**：用 `Sheet`，Esc 或收起鈕關掉；關掉等同收起，分頁照樣留著（斷點同左側欄，`use-mobile.ts`）。
  *   **窄螢幕載入時一律從收起開始**，不照存下來的「開著」恢復：一進來整個對話就被蓋住不是人要的。
  * - **分頁第一次被選中才掛上**：重新整理後恢復十個分頁，不該一口氣打十份讀取。掛過之後切走只是藏起來。
- * - **計劃（#654）**：審核面板與計劃卡按「查看全文」打開同一個分頁，焦點進分頁，停靠時收起鈕把焦點交回按下去的那顆；
+ * - **計劃**：審核面板與計劃卡按「查看全文」打開同一個分頁，焦點進分頁，停靠時收起鈕把焦點交回按下去的那顆；
  *   待審時 1024 以上自動停靠一次（`autoOpenPlan`），1024 以下不自動開。內容先讀對話裡那一份（`sources.plans`）；
- *   不在載入的對話裡時往前掃歷史找它（#1798），見 `PlanTab`。
+ *   不在載入的對話裡時往前掃歷史找它，見 `PlanTab`。
  *
  * 檔案分工：契約型別（`RightSidebarSources`、`RightSidebarApi`、`PanelBodyProps`、`TurnReveal`）在 `shared/right-sidebar/api.ts`，
- * context 與卡片用的 `useRightSidebar` 在 `right-sidebar-context.ts`；面板與卡片只取這兩處，不 import 回這個檔（#1127）。
+ * context 與卡片用的 `useRightSidebar` 在 `right-sidebar-context.ts`；面板與卡片只取這兩處，不 import 回這個檔。
  *
  * 有哪些分頁由 `tabs.ts` 的清單決定，每種分頁的身分、標籤、圖示與內容由各切片登記（`shared/right-sidebar/tab.ts`），這個檔不認得任何一種。
  * 狀態與記在 `localStorage` 的那一半在 `shared/right-sidebar/layout.ts`。面向參考 dsh `ui-sidebar-right`（面板沒有標題行、
@@ -58,7 +58,7 @@ import { cn } from '@/lib/utils';
 /** 停靠面板的 id：開關鈕的 `aria-controls` 指它。 */
 export const RIGHT_SIDEBAR_ID = 'right-sidebar';
 
-/** 空狀態那一句（#640、#1031）；觀測與成本的入口鈕畫在它底下（`EmptyState`）。 */
+/** 空狀態那一句；觀測與成本的入口鈕畫在它底下（`EmptyState`）。 */
 export const RIGHT_SIDEBAR_EMPTY_TEXT = '改動、交付、計劃從對話裡的卡片打開';
 
 /** 鍵盤調寬一次幾像素。 */
@@ -161,7 +161,7 @@ export function RightSidebarProvider({
         update((current) => openTab(current, TRACE_TAB_VALUE));
       },
       locate: (entryId) => {
-        // 收在一段工具呼叫裡的（#1309）先展開再捲過去。
+        // 收在一段工具呼叫裡的先展開再捲過去。
         const item = locateTranscriptItem(entryId);
         if (item === undefined) return false;
         if (isMobile) {
@@ -219,7 +219,7 @@ export function RightSidebarToggle({ className }: { className?: string }) {
 /**
  * 面板本體：寬螢幕停靠，窄螢幕全螢幕覆蓋。放在 `SidebarInset` 後面、同一排。
  *
- * **`memo` 是承重的**（#1031）：它跟會話一起在 `App` 裡畫，沒有 props，而 `App` 每收一格串流就重畫一次——沒有 `memo` 的話，
+ * **`memo` 是承重的**：它跟會話一起在 `App` 裡畫，沒有 props，而 `App` 每收一格串流就重畫一次——沒有 `memo` 的話，
  * 每一格都連分頁列、所有已掛上的分頁內容一起重畫（實測：5 次無關的父層重畫，面板提交 5 次）。有 `memo` 之後只有 context
  * 變了（版面、寬度、`sources`）才重畫，所以 `sources` 的身分要穩（`App` 用 `useMemo`），別把隨串流變的東西放進去。
  */
@@ -235,12 +235,12 @@ export const RightSidebarPanel = memo(function RightSidebarPanel() {
           side="right"
           showCloseButton={false}
           // 寬度：窄螢幕整面、`sm` 以上不設上限（交給外層）。前綴跟 SG 的 `data-[side=right]:w-3/4`、`data-[side=right]:sm:max-w-sm`
-          // 同一組，cn 才蓋得掉（#1583）。
+          // 同一組，cn 才蓋得掉。
           className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-none"
           data-testid="right-sidebar"
           // 焦點自己還（spec §8，#1034）：從觀測分頁定位時交給對話裡那一則；其餘交回從哪裡打開的那顆
           // （「查看全文」、「這一輪的過程」），不在了就交回標頭的開關鈕。Base UI 的預設只還給打開前聚焦的元素，
-          // 做不到這兩種。用 Popup 的 `finalFocus`（#1583）：回傳 false 是「不要再搬」，焦點已經自己交了。
+          // 做不到這兩種。用 Popup 的 `finalFocus`：回傳 false 是「不要再搬」，焦點已經自己交了。
           finalFocus={() => {
             const target = locateFocus.current;
             if (target !== null) {
@@ -514,8 +514,7 @@ function TabStrip({ collapseRef }: { collapseRef: RefObject<HTMLButtonElement | 
     <div
       role="tablist"
       aria-label="右側欄分頁"
-      // 分頁先像瀏覽器那樣縮（標題截斷，最窄 112），縮到底才捲；捲軸用細的，別讓傳統捲軸吃掉分頁列。
-      className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:thin]"
+      className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
     >
       {layout.tabs.map((tab) => {
         const key = tabKey(tab);

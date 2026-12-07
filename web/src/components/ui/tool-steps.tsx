@@ -1,5 +1,5 @@
 /**
- * nexus 層（#1682）：轉出 vendor 的 solid-glass 版（`vendor/solid-glass/components/ui/tool-steps.tsx`），外觀照 SG（#1468 Q8）。
+ * nexus 層：轉出 vendor 的 solid-glass 版（`vendor/solid-glass/components/ui/tool-steps.tsx`），外觀照 SG。
  * 本地修改登記在 `vendor/solid-glass/README.md` 的「本地修改」，這個檔有一條（第 60 條）：
  *
  * - 預設的字換成中文（§8）：明細框的名稱（vendor 是 "Input"／"Output"／"Error"）與群組收著那一列（vendor 是

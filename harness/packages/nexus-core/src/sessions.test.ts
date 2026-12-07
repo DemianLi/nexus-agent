@@ -1,8 +1,5 @@
 /**
  * `sessions` 通道：註冊、撤銷，與接線的三道防護。
- *
- * **這裡刻意驗「交出去的日誌寫得動」**——那是這個通道與 `invariants` 的唯一差別，
- * 而型別上兩者長得一樣，不寫這一條就沒有東西擋住有人哪天把它換成唯讀視圖。
  */
 
 import { HumanMessage } from '@langchain/core/messages';
@@ -63,6 +60,20 @@ describe('註冊', () => {
   });
 });
 
+function attach(
+  log: SessionLog,
+  registry: ReturnType<typeof registryWith>,
+  extra: { readonly warn?: (message: string) => void } = {},
+) {
+  return createSessionRunner({
+    address: ROOT_ADDRESS,
+    log,
+    rootLog: log,
+    installers: registry.sessions.installers(),
+    ...extra,
+  });
+}
+
 describe('接線', () => {
   it('交出去的日誌寫得動，而且寫進去的東西自己看得到', () => {
     const log = new SessionLog('s');
@@ -71,12 +82,7 @@ describe('接線', () => {
       subject.observe((event) => seen.push(event));
       subject.log.append('turn/start', { kind: 'resume' });
     });
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-    });
+    attach(log, registry);
     expect(log.length).toBe(1);
     // 安裝當下寫的那一筆走的是重播那條路：observe 是先暫存、裝完才重播的。
     expect(seen.map((event) => event.type)).toEqual(['turn/start']);
@@ -95,12 +101,7 @@ describe('接線', () => {
       subject.log.append('turn/start', { kind: 'resume' });
       expect(seenDuringInstall).toBe(1);
     });
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-    });
+    attach(log, registry);
     expect(seenDuringInstall).toBe(1);
   });
 
@@ -115,12 +116,7 @@ describe('接線', () => {
         subject.observe((event) => seen.push(event.type));
       },
     );
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-    });
+    attach(log, registry);
     expect(seen).toEqual(['turn/start']);
   });
 
@@ -131,12 +127,7 @@ describe('接線', () => {
     const registry = registryWith((subject) => {
       subject.observe((event) => seen.push(event.type));
     });
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-    });
+    attach(log, registry);
     expect(seen).toEqual(['turn/start']);
     log.append('turn/end', {});
     expect(seen).toEqual(['turn/start', 'turn/end']);
@@ -155,13 +146,7 @@ describe('接線', () => {
         subject.observe(() => seen.push('好的'));
       },
     );
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-      warn,
-    });
+    attach(log, registry, { warn });
     log.append('turn/end', {});
     expect(seen).toEqual(['好的']);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -177,13 +162,7 @@ describe('接線', () => {
       subject.observe((event) => seen.push(event.type));
       throw new Error('重播完才發現裝不起來');
     });
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-      warn,
-    });
+    attach(log, registry, { warn });
     // 重播那一筆它收到了——那是沒辦法收回的事實，所以斷言的是**之後**不再收。
     expect(seen).toEqual(['turn/start']);
     log.append('turn/end', {});
@@ -205,13 +184,7 @@ describe('接線', () => {
         subject.observe(() => seen.push('好的'));
       },
     );
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-      warn,
-    });
+    attach(log, registry, { warn });
     log.append('turn/end', {});
     expect(seen).toEqual(['好的']);
     expect(warn.mock.calls[0]?.[0]).toMatch(/參與者拋了/u);
@@ -228,12 +201,7 @@ describe('接線', () => {
       },
       () => () => order.push('後'),
     );
-    const detach = createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-    });
+    const detach = attach(log, registry);
     detach();
     detach();
     expect(order).toEqual(['後', '先']);
@@ -323,7 +291,7 @@ describe('forCall', () => {
 });
 
 /**
- * 前景子代理的目錄（#1023）：圍堵在派出那顆呼叫上登記 `runId`，子日誌出生的那一刻在派它的那一份寫一顆 `subagent/catalog`。
+ * 前景子代理的目錄：圍堵在派出那顆呼叫上登記 `runId`，子日誌出生的那一刻在派它的那一份寫一顆 `subagent/catalog`。
  * 產品路徑上的那一條在 harness 的 `subagent-session-link.test.ts`；這裡釘登記表自己的規矩。
  */
 describe('sessions.expectSpawn', () => {
@@ -447,7 +415,7 @@ describe('sessions.expectSpawn', () => {
   });
 
   /**
-   * 子代理收到的那句話（#1159）：寫在 `open` 回來之後，每一位訂閱者都已接好（#1665）。排在 `bind` 後面的訂閱者代表持久化
+   * 子代理收到的那句話：寫在 `open` 回來之後，每一位訂閱者都已接好。排在 `bind` 後面的訂閱者代表持久化
    * （serve 與 CLI 都把它接在最後）：它被通知的時候還沒有那句話。
    *
    * 這裡沒有掛會寫事件的參與者，所以那句話是子日誌唯一的一顆。它跟委派政策事件的先後（政策在前，同 dsh）要真的參與者才量得到，
@@ -521,7 +489,7 @@ describe('sessions.expectSpawn', () => {
   });
 });
 
-/** 註冊點上的耐久檢查點入口（#599）：plugin 手上那一面，後面是綁上來的註冊表。 */
+/** 註冊點上的耐久檢查點入口：plugin 手上那一面，後面是綁上來的註冊表。 */
 describe('sessions.flush', () => {
   it('沒綁註冊表：立刻 resolve', async () => {
     await expect(createRegistry().sessions.flush(new SessionLog('x'))).resolves.toBeUndefined();

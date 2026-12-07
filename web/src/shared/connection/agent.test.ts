@@ -365,3 +365,81 @@ describe('createAgentConnection 的 onUnauthorized（#2370）', () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('createAgentConnection 的 onSignedOut（#3753）', () => {
+  afterEach(() => {
+    FakeSocket.made = [];
+    FakeSocket.refuse = false;
+    vi.unstubAllGlobals();
+  });
+
+  it('上行回 401 叫一次，其他狀態不叫；錯誤照舊交回呼叫端', async () => {
+    const onSignedOut = vi.fn();
+    let status = 401;
+    const { client } = createAgentConnection({
+      fetch: async () => Response.json({ error: 'unauthorized' }, { status }),
+      onSignedOut,
+    });
+    await expect(client.runStart('t1', '哈囉')).rejects.toThrow();
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+    status = 500;
+    await expect(client.runStart('t1', '哈囉')).rejects.toThrow();
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('下行回 401：叫，但沒給 onUnauthorized 時照舊是一般的錯誤（不是嵌入版的 StreamUnauthorizedError）', async () => {
+    const onSignedOut = vi.fn();
+    const { client } = createAgentConnection({
+      fetch: async () => new Response('', { status: 401 }),
+      onSignedOut,
+    });
+    const error: unknown = await client.openEvents('t1').then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(StreamUnauthorizedError);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('WebSocket 下行退回 SSE 被 401 擋下：叫', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    FakeSocket.refuse = true;
+    vi.stubGlobal('fetch', async () => new Response('', { status: 401 }));
+    const onSignedOut = vi.fn();
+    const { client } = createAgentConnection({ baseUrl: '', onSignedOut });
+    await expect(client.openEvents('t1')).rejects.toThrow();
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('重新登入（renewStreams）之前送出、之後才回 401 的請求：不叫，免得框剛收起又打開', async () => {
+    const onSignedOut = vi.fn();
+    let answer: (response: Response) => void = () => undefined;
+    const { client, renewStreams } = createAgentConnection({
+      fetch: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+      onSignedOut,
+    });
+    const stale = client.runStart('t1', '哈囉');
+    stale.catch(() => undefined);
+    renewStreams({ closeOpen: true });
+    answer(Response.json({ error: 'unauthorized' }, { status: 401 }));
+    await expect(stale).rejects.toThrow();
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
+  it('跟 onUnauthorized 並存：兩個都叫，嵌入版的行為不變', async () => {
+    const onSignedOut = vi.fn();
+    const onUnauthorized = vi.fn();
+    const { client } = createAgentConnection({
+      fetch: async () => new Response('', { status: 401 }),
+      onSignedOut,
+      onUnauthorized,
+    });
+    await expect(client.openEvents('t1')).rejects.toThrow(StreamUnauthorizedError);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+});

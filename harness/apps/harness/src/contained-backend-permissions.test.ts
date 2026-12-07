@@ -1,19 +1,20 @@
 /**
- * `ContainedFilesystemBackend.usePermissions`：經符號連結解開之後的位置，拿 `permissions` 規則再比一次
- * （[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)）。
+ * `ContainedFilesystemBackend.usePermissions`：經符號連結解開之後的位置，拿 `permissions` 規則再比一次。
  *
  * 根裡有被擋的 `/secret/`，另有指向它的檔案連結與目錄連結。被擋的寫入都看磁碟：本尊的內容與連結都不動。
  */
 
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { lstat, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FilesystemPermission } from 'deepagents';
 import { FILE_VERSION } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxMode } from './contained-backend.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const SECRET = 'SECRET-CONTENT';
 
@@ -26,17 +27,13 @@ const RULES: FilesystemPermission[] = [
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-perm-link-'));
+  root = temps.tempDir('nexus-perm-link-');
   await mkdir(join(root, 'secret', 'public'), { recursive: true });
   await writeFile(join(root, 'secret', 'key.txt'), SECRET);
   await writeFile(join(root, 'secret', 'public', 'open.txt'), 'OPEN');
   await symlink('secret/key.txt', join(root, 'link.txt'));
   await symlink('secret', join(root, 'door'));
   await symlink('secret/public/open.txt', join(root, 'open-link.txt'));
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
 });
 
 function backend(

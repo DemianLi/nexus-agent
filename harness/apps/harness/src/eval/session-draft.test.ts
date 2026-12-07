@@ -1,5 +1,5 @@
 /**
- * 離線起草——[#280](https://github.com/DemianLi/nexus-agent/issues/280) 的驗收。
+ * 離線起草的驗收。
  *
  * 前半是手寫的事件，量規則；後半是**真的組裝寫出來的 jsonl**：輪的起頭、`resume` 併回去、跑壞與
  * 打轉都是執行期自己寫的，手寫的 fixture 證明不了它們的 `seq` 與先後跟規則對得上。
@@ -22,32 +22,11 @@ import { createJsonlSessionStore } from '../jsonl-session-store.js';
 import { LoopingChatModel } from '../looping-model.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import { ThreadPump } from '../thread-pump.js';
-import type { PumpAgent } from '../thread-pump.js';
+import { call, events, same, type Entry } from './session-events.testkit.js';
 import { draftSessionLog, formatDraftReport, rankDrafts } from './session-draft.js';
 import type { DraftTurn, SessionDrafts } from './session-draft.js';
 import { readSessionLogs, scanSessionLog } from './session-scan.js';
 import type { LoadedSessionLog } from './session-scan.js';
-
-/** 一顆手寫的事件：種類與酬載。 */
-type Entry = readonly [type: string, data: Record<string, unknown>];
-
-/** 排好 `seq` 的一份日誌。 */
-function events(entries: readonly Entry[]): SessionEvent[] {
-  return entries.map(
-    ([type, data], seq) => ({ type, seq, time: seq, data }) as unknown as SessionEvent,
-  );
-}
-
-let nextCall = 0;
-/** 一次呼叫，`callId` 每次新的。 */
-function call(name: string, args: Record<string, unknown>, callId = `c${nextCall++}`): Entry {
-  return ['tool/call', { callId, name, arguments: JSON.stringify(args) }];
-}
-
-/** 同一個工具同一份參數，叫 n 次。 */
-function same(n: number, name = 'grep'): Entry[] {
-  return Array.from({ length: n }, () => call(name, { pattern: 'x' }));
-}
 
 const say = (text: string): Entry => ['turn/start', { kind: 'message', text }];
 const resume: Entry = ['turn/start', { kind: 'resume' }];
@@ -484,7 +463,7 @@ async function runAndDraft(
     summarization: false,
     ...(options.recursionLimit !== undefined && { recursionLimit: options.recursionLimit }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'draft-root');
+  const pump = new ThreadPump(built.agent, 'draft-root');
   const detach = built.attachSession(pump.sessions);
   const persistence = attachSessionPersistence(pump.sessions, store);
   try {

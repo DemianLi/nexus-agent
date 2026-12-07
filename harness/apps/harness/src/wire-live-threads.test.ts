@@ -1,12 +1,12 @@
 /**
- * wire handler 交給內容搜尋的活 thread（[#1599](https://github.com/DemianLi/nexus-agent/issues/1599)）：`liveThreads()` 同步、只讀 `ready`。
+ * wire handler 交給內容搜尋的活 thread：`liveThreads()` 同步、只讀 `ready`。
  *
  * 這一檔用**真的 wire handler＋真的最小 agent**，`createAgent` 換成可控的閘門（同 `thread-capacity.test.ts`），問的是
  * 「還在建的那一條」：它不在 `liveThreads()` 裡，搜尋不等它組裝、改走冷讀。讀記憶體的對帳在 `thread-search.test.ts`，
  * 產品路徑在 `serve-thread-search.test.ts`。
  */
 
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,48 +15,28 @@ import { SESSION_LOG_FORMAT_VERSION, SessionLog, toLoggedMessage } from '@nexus/
 import { historyPath } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { createNexusAgent } from './agent-factory.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { realAgent } from './thread-agent.fixture.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
-import { PrunedMemorySaver } from './pruned-memory-saver.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
-import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeGenerationFile } from './session-files.fixture.js';
 import { ThreadSearch } from './thread-search.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
-import type { ThreadAgent } from './wire-handler.js';
 
 const BASE = 'http://live-threads.test';
 const CWD = '/專案/甲';
 
-async function realAgent(): Promise<ThreadAgent> {
-  const built = await createNexusAgent({
-    model: new ScriptedChatModel({ turns: [{ content: '好' }] }),
-    checkpointer: new PrunedMemorySaver(),
-    plugins: [],
-  });
-  return {
-    agent: built.agent as unknown as PumpAgent,
-    commands: emptyCommandPoint(),
-    attachSessions: composeAttachSessions(built),
-    dispose: built.dispose,
-  };
-}
-
-/** 照 JSONL 後端的舊兩檔（讀方照讀的 v0.5.19 以前的佈局）寫一份只有一輪的日誌。 */
+/** 寫一份舊版本世代檔，只有一輪的日誌。 */
 async function writeThread(directory: string, id: string, said: string): Promise<void> {
   const log = new SessionLog(id);
   log.append('turn/start', { kind: 'message', text: said });
   log.append('assistant/message', { message: toLoggedMessage(new AIMessage('好')) });
   log.append('turn/end', {});
-  await writeFile(
-    join(directory, `${id}.header.json`),
-    JSON.stringify({ version: LEGACY_TWO_FILE_FORMAT_VERSION, id, createdAt: 1_000, cwd: CWD }),
-  );
-  await writeFile(
-    join(directory, `${id}.jsonl`),
+  await writeGenerationFile(
+    directory,
+    id,
+    LEGACY_TWO_FILE_FORMAT_VERSION,
     log.events.map((event) => `${JSON.stringify(event)}\n`).join(''),
+    { createdAt: 1_000, cwd: CWD },
   );
 }
 

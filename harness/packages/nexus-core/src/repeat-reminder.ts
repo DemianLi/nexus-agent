@@ -66,8 +66,7 @@ import type { AgentMiddleware } from './base-types.js';
 import { createUnsummarizedHistoryReader, isHistoryFromLog } from './history-shadow.js';
 import { toLoggedMessage } from './logged-message.js';
 import { isMachineMessage } from './langchain-message-adapter.js';
-import type { NexusPlugin } from './plugin.js';
-import type { PluginRegistry, SessionLookup } from './registry.js';
+import type { SessionLookup } from './registry.js';
 import type { SessionLog } from './session-log.js';
 
 /** 提醒 middleware 的名字。錯誤訊息與排序斷言用得到。 */
@@ -126,10 +125,7 @@ const GENTLE_REMINDER =
 /**
  * 後續門檻的詳細提醒：點名工具、連續次數與參數。原文照抄。
  *
- * @param toolName - 重複的工具名。
- * @param count - 連續第幾次。
  * @param canonicalArguments - 規範化後（可能被截斷）的參數。
- * @returns 給模型看的提醒全文。
  */
 function detailedReminder(toolName: string, count: number, canonicalArguments: string): string {
   return (
@@ -151,7 +147,6 @@ function detailedReminder(toolName: string, count: number, canonicalArguments: s
  * 循環參照或 `undefined` 要處理，因為沒有一條輸入路徑產得出它們（照抄 dsh 的理由）。
  *
  * @param value - 已解析的 JSON 值。
- * @returns key 排序過的同一個值。
  */
 function sortJsonValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortJsonValue);
@@ -167,8 +162,6 @@ function sortJsonValue(value: unknown): unknown {
 /**
  * 一次呼叫的參數的規範字串：逐層排序後 stringify。
  *
- * @param argumentsValue - 已解析的參數。
- * @returns 可以直接拿來比對的字串。
  */
 function canonicalize(argumentsValue: unknown): string {
   return JSON.stringify(sortJsonValue(argumentsValue));
@@ -181,9 +174,6 @@ function canonicalize(argumentsValue: unknown): string {
  * [#268](https://github.com/DemianLi/nexus-agent/issues/268)）拿它從日誌的 `tool/call` 重算鏈，
  * 各寫一份的話，兩邊哪天對「同一個」的看法分岔，掃描標出來的打轉就不是提醒器看到的那一個。
  *
- * @param toolName - 模型叫的工具名。
- * @param argumentsValue - 已解析的參數。
- * @returns 可以直接比等號的字串。
  */
 export function repeatCallKey(toolName: string, argumentsValue: unknown): string {
   return JSON.stringify([toolName, canonicalize(argumentsValue)]);
@@ -192,7 +182,6 @@ export function repeatCallKey(toolName: string, argumentsValue: unknown): string
 /**
  * 設定的射程編成一個述詞：這個工具名參不參與鏈。理由同 {@link repeatCallKey}。
  *
- * @param settings - 已經驗過的設定。
  * @returns `include` 非空時只認列到的，`exclude` 列到的一律不認。
  */
 export function repeatReminderTracks(
@@ -209,7 +198,6 @@ export function repeatReminderTracks(
 /**
  * 把一個 `*` 萬用字元的樣式編成錨定的 RegExp（其餘 regex 元字元一律當字面處理）。
  *
- * @param pattern - 工具名樣式。
  * @returns 對整個名字錨定的 RegExp。
  */
 function wildcardToRegExp(pattern: string): RegExp {
@@ -224,8 +212,6 @@ function wildcardToRegExp(pattern: string): RegExp {
  * 大 payload（一份 `write` 的內容、一條長命令）會原封不動搭上下一次請求，而那正好
  * 發生在迴圈情境裡。
  *
- * @param canonical - 完整的規範字串。
- * @param cap - 字數上限。
  * @returns 未超過就原樣；超過就截斷並附上省略字數。
  */
 function previewArguments(canonical: string, cap: number): string {
@@ -274,7 +260,6 @@ export function resolveRepeatReminderSettings(
 /**
  * 一則訊息是不是重複提醒 middleware 插進去的那則提醒。收 `undefined`（例如越界的索引存取）回 `false`。
  *
- * @param message - 要判的那一則。
  * @returns 帶 {@link REPEAT_REMINDER_MARKER} 的 `HumanMessage` 就 `true`。
  */
 export function isReminder(message: BaseMessage | undefined): boolean {
@@ -302,7 +287,6 @@ export function isReminder(message: BaseMessage | undefined): boolean {
  *   注入之後正好落在最後一則 AI 訊息之後，把護欄的述詞加寬，那一輪的提醒就整個不發了。
  * - **鏈走訪**問「這是人插了話嗎」，所有機器訊息都不算。
  *
- * @param message - 要判的那一則。
  * @returns 是我們插的就 `true`；不是 `HumanMessage` 也算 `false`。
  */
 function isSynthetic(message: BaseMessage | undefined): boolean {
@@ -328,7 +312,6 @@ interface Hit extends RepeatReminderMark {
  * 鏈本身則要從頭走，因為連續次數是跨輪累積的。
  *
  * @param messages - 鏈從哪一串算，見 {@link chainHistory}。
- * @param settings - 已經驗過的設定。
  * @param tracked - 這個工具名參不參與鏈。
  * @returns 這一輪要附上的提醒全文，依呼叫順序；沒有就是空陣列。
  */
@@ -382,8 +365,8 @@ function pendingReminders(
  * ## 鏈不放在 closure 裡，所以可以共用同一份實例
  *
  * closure 裡只有設定、編好的樣式與一份按日誌認的增量推導快取，鏈每次從歷史現算（見 {@link chainHistory}）。這跟摘要器**相反**
- * ——那個的 closure 裡有認不出身分的呼叫用的會話名，所以 fold 逐個 agent 各建一份
- * （[#156](https://github.com/DemianLi/nexus-agent/pull/156)）。這裡不必，而且不是
+ * ——那個的 closure 裡有認不出身分的呼叫用的會話名，所以 fold 逐個 agent 各建一份。
+ * 這裡不必，而且不是
  * 「反正共用也還好」：`state` 本來就逐 thread、逐 agent 各一份，推導快取按日誌物件分（`history-shadow.ts` 的 `WeakMap<SessionLog, …>`），隔離是結構上的。
  *
  * ## 代價：每一輪多一個 super-step
@@ -399,7 +382,7 @@ function pendingReminders(
  * 換成每輪三格 ≈ 12）離 100 還很遠，所以那個常數沒有動。要拿回原本的預算就自己傳一個大的
  * `recursionLimit`，或明著傳 `repeatReminder: false`。
  *
- * ## 塞進對話的也記進日誌（[#305](https://github.com/DemianLi/nexus-agent/issues/305)）
+ * ## 塞進對話的也記進日誌
  *
  * 給了 `sessions` 就把每一則提醒記成一顆 `user/message`，寫進這次呼叫所屬的那一份——模型看得到，
  * 推模型歷史的一側就得讀得到。照 dsh 的 `repeat-tool-reminder`（`agent/pre-step` 注入一則
@@ -457,7 +440,7 @@ export function createRepeatReminder(
  * 這一步的鏈要不要讀日誌：`history-source=log`，root 與子代理都是。
  *
  * `history-source=log` 下 root 與子代理每一步都先 `forCall`。`forCall` 有副作用：`open` 子日誌，寫父那一份等著的目錄與子代理的第一句話，
- * 寫不進去原錯往外拋（#1665、#1702）。產品組裝下這是子代理一步裡的第一個查找，所以這種失敗從這裡浮出，不經會吞查找錯誤的查找者。
+ * 寫不進去原錯往外拋。產品組裝下這是子代理一步裡的第一個查找，所以這種失敗從這裡浮出，不經會吞查找錯誤的查找者。
  * 同一步再查不會重寫：`open` 冪等，等著的兩筆寫成功才清。
  */
 function readsLog(
@@ -488,7 +471,7 @@ function chainHistory(
 
 /**
  * 把提醒記成 `user/message`。沒接會話不記；認不出屬於哪一份，`log` 時拋（記不進去的提醒模型看不到，#2355），其餘不記、照送；
- * 寫不進去原錯往外拋（#1665）。
+ * 寫不進去原錯往外拋。
  *
  * @param found - {@link readsLog} 已經查到的結果；沒有就在這裡查（不是 `log` 時，只在這一步有提醒要記時才碰註冊表）。
  */
@@ -531,7 +514,7 @@ export const REPEAT_REMINDER_SERVICE = 'repeatReminder';
  *
  * **承重的常數**：{@link ./fold.ts | foldRegistry} 拿它去問
  * {@link ./registry.ts | DisabledEntryView}，所以它是「這一顆被明著關掉了」的鍵。
- * 刻意不是條目的 `id`——id 是使用者的 patch 改得動的字串（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 刻意不是條目的 `id`——id 是使用者的 patch 改得動的字串。
  */
 export const REPEAT_REMINDER_PLUGIN_NAME = 'repeat-reminder';
 
@@ -568,30 +551,6 @@ export const repeatReminderConfigSchema = z.strictObject({
 export type RepeatReminderConfig = z.infer<typeof repeatReminderConfigSchema>;
 
 /**
- * 提醒器的**設定條目**（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
- *
- * 它只做一件事：把驗過的設定提供成 {@link REPEAT_REMINDER_SERVICE} 服務。
- * **middleware 不在這裡建**——它由 {@link ./fold.ts | foldRegistry} 建與排位。
- *
- * **這是登記過的偏離。** dsh 那側 `repeat-tool-reminder` 是 base 的一個普通套件條目，
- * plugin 自己掛 middleware。我們表達不出來的有兩件：`registry.middleware.use()` 貢獻的
- * 是一份共用實例、而且插在「其餘 registry middleware」那一區，而這一顆的位置是
- * 「摘要器之後、其餘之前」並且有四條測試釘著。偏的是載體——條目只負責設定，位置與
- * 建構仍由 fold 決定。
- */
-export const repeatReminderPlugin: NexusPlugin<RepeatReminderConfig> = {
-  name: REPEAT_REMINDER_PLUGIN_NAME,
-  Config: repeatReminderConfigSchema,
-  apply(registry: PluginRegistry, config: RepeatReminderConfig) {
-    // **驗在這裡、只驗一次。** 跨欄位規則（升冪、不重複、≥ 2）住在 resolve 裡，
-    // 所以提供出去的是**已經正規化**的設定，fold 拿到就直接用。
-    registry.services.provide(REPEAT_REMINDER_SERVICE, resolveRepeatReminderSettings(config));
-  },
-};
-
-export default repeatReminderPlugin;
-
-/**
  * 一步開頭要附的通知（user 角色，機器造的）。**只對 root 呼叫**；回空陣列＝這一步沒有。
  *
  * 借重複提醒那顆 `beforeModel` 的節點，不另開一個——每一顆 `beforeModel` 是圖裡的一個節點、每一步多一個 super-step
@@ -601,7 +560,7 @@ export default repeatReminderPlugin;
 export type StepNoticeSource = (log: SessionLog) => readonly HumanMessage[];
 
 /**
- * 問通知來源這一步有沒有東西要附；不是 root、接不上日誌都是沒有。**來源拋的錯原樣往外拋**（#1665）：來源自己寫日誌，
+ * 問通知來源這一步有沒有東西要附；不是 root、接不上日誌都是沒有。**來源拋的錯原樣往外拋**：來源自己寫日誌，
  * 寫不進去就是這一步失敗，同提醒那一側（{@link recordReminders}）。
  */
 function stepNoticesFor(
@@ -621,7 +580,6 @@ export const STEP_NOTICE_MIDDLEWARE_NAME = 'nexusStepNotices';
 /**
  * 只放通知的 `beforeModel`。**只在重複提醒關著、又有通知來源時才掛**（`fold.ts`）；提醒開著的時候通知借它的節點。
  *
- * @param notices - 通知來源。
  * @param sessions - 註冊表的 `sessions` 通道。
  */
 export function createStepNoticeMiddleware(

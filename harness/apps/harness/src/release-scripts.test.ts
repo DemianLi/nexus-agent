@@ -1,6 +1,5 @@
 /**
- * 發版腳本（`harness/scripts/release/`，[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 2＋3、
- * [#1545](https://github.com/DemianLi/nexus-agent/issues/1545) 的授權檔與 SBOM）的單元紅燈。
+ * 發版腳本（`harness/scripts/release/`，含授權檔與 SBOM）的單元紅燈。
  *
  * 規則在真的 repo 上全綠，不代表它擋得住壞掉的那一刻，所以每一條都用手造的最小產物樹跑「好的不報、壞的報」。
  * 真的 `pnpm deploy` 出來的樹由 CI 的 `packed-install` job 驗（`verify-packed-install.ts`）。
@@ -102,7 +101,7 @@ describe('版號', () => {
     ['0.2.0', '0.2.0'],
     ['0.2.0', 'v0.3.0'],
     ['0.2.0', 'big'],
-    // prerelease 降版：同一個 x.y.z 加 prerelease 比正式版小；rc.2 → rc.1 也是降版（#1657 審查第 2 項）
+    // prerelease 降版：同一個 x.y.z 加 prerelease 比正式版小；rc.2 → rc.1 也是降版
     ['0.0.0', '0.0.0-rc.1'],
     ['0.1.0-rc.2', '0.1.0-rc.1'],
     ['0.1.0-rc.1', '0.1.0-rc.1'],
@@ -182,7 +181,9 @@ describe('出貨清單的 name', () => {
   it('真的 cordis.yml／cordis.serve.yml：每個 - id: 都取得到一個 name', () => {
     for (const file of ['cordis.yml', 'cordis.serve.yml']) {
       const text = readFileSync(join(ROOT, 'harness/apps/harness', file), 'utf8');
-      expect(shippedNames(text)).toHaveLength((text.match(/^- id:/gmu) ?? []).length);
+      const rows = (text.match(/^- id:/gmu) ?? []).length;
+      const disabled = (text.match(/^ {2}disabled: true$/gmu) ?? []).length;
+      expect(shippedNames(text)).toHaveLength(rows - disabled);
     }
   });
 
@@ -255,7 +256,7 @@ describe('sha256', () => {
 });
 
 /**
- * 網頁打包的三顆字型的 OFL 全文（#1713）。刻意寫死、不引 `payload.ts` 的常數：那邊少列一份，這裡的「少一份就紅」要跟著紅。
+ * 網頁打包的三顆字型的 OFL 全文。刻意寫死、不引 `payload.ts` 的常數：那邊少列一份，這裡的「少一份就紅」要跟著紅。
  */
 const FONT_LICENSES = ['Geist-OFL.txt', 'GeistMono-OFL.txt', 'NotoSansTC-OFL.txt'];
 
@@ -297,7 +298,14 @@ function goodTree(root: string): void {
   put(SBOM_FILE, '{}');
   put('cordis.yml', '');
   put('cordis.serve.yml', '');
-  for (const entry of ['serve', 'cli', 'plugin-cli', 'front-process', 'conversation-process'])
+  for (const entry of [
+    'serve',
+    'cli',
+    'plugin-cli',
+    'account-cli',
+    'front-process',
+    'conversation-process',
+  ])
     put(`lib/${entry}.js`, '');
   put('node_modules/@nexus/web/dist/index.html', '<div id="root"></div>');
   for (const file of FONT_LICENSES) put(`node_modules/@nexus/web/dist/assets/fonts/${file}`, 'OFL');
@@ -305,11 +313,11 @@ function goodTree(root: string): void {
   put('node_modules/.pnpm/@nexus+cordis@file+v/node_modules/@nexus/cordis/lib/index.js', '');
   put('node_modules/.pnpm/@nexus+cordis@file+v/node_modules/@nexus/cordis/src/index.ts', '');
   put('node_modules/.pnpm/zod@4/node_modules/zod/index.js', '');
-  // 內附 ripgrep（#1502 刀 4）：本體加目標平台的平台套件，rg 要有執行權限。
+  // 內附 ripgrep：本體加目標平台的平台套件，rg 要有執行權限。
   put('node_modules/.pnpm/@vscode+ripgrep@1.18.0/node_modules/@vscode/ripgrep/lib/index.js', '');
   put(RG_BINARY, '');
   chmodSync(join(root, RG_BINARY), 0o755);
-  // 沙箱 spawner（#1946）：x64 的 static-pie，連進去的 crate、C 函式庫與標準函式庫各有授權全文。
+  // 沙箱 spawner：x64 的 static-pie，連進去的 crate、C 函式庫與標準函式庫各有授權全文。
   mkdirSync(dirname(join(root, SPAWNER_PATH)), { recursive: true });
   writeFileSync(join(root, SPAWNER_PATH), elf(62));
   chmodSync(join(root, SPAWNER_PATH), 0o755);
@@ -361,7 +369,7 @@ describe('產物樹的內容檢查', () => {
     ...BUNDLED_LICENSE_TEXTS.map(
       (file) =>
         [
-          `缺 libvips 要附的授權全文 ${file}`,
+          `缺產物要附的授權全文 ${file}`,
           () => rmSync(join(root, file)),
           new RegExp(`^${file.replace('.', '\\.')} 產物缺這個檔`, 'mu'),
         ] as [string, () => void, RegExp],
@@ -879,7 +887,7 @@ describe('verify-packed-install 的環境與收尾（#1657 審查第 4、5 項�
       [
         "import { writeFileSync } from 'node:fs';",
         `writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
-        "console.log('nexus-agent 在 http://127.0.0.1:1/login?token=x');",
+        "console.log('nexus-agent 在 http://127.0.0.1:1/');",
         "console.log('plugin：fake');",
         "process.on('SIGTERM', () => process.exit(0));",
         'setInterval(() => {}, 1000);',
@@ -1448,6 +1456,16 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
     expect(integrityToHashes(sri('a'))).toEqual([{ alg: 'SHA-512', content: hex('a') }]);
     expect(() => integrityToHashes('md5-AAAA')).toThrow(/認不得的 integrity/u);
     expect(npmPurl('@scope/x', '1.0.0')).toBe('pkg:npm/%40scope/x@1.0.0');
+  });
+
+  it('Cordis 與 rutis 的 MIT 聲明在要附的授權全文清單上，repo 裡有檔、rutis 兩行版權都在（#3393）', () => {
+    expect(BUNDLED_LICENSE_TEXTS).toContain('licenses/cordis-MIT.txt');
+    expect(BUNDLED_LICENSE_TEXTS).toContain('licenses/rutis-MIT.txt');
+    const cordis = readFileSync(join(ROOT, 'licenses/cordis-MIT.txt'), 'utf8');
+    const rutis = readFileSync(join(ROOT, 'licenses/rutis-MIT.txt'), 'utf8');
+    expect(cordis).toContain('Copyright (c) 2021-present Shigma');
+    expect(rutis).toContain('Copyright (c) 2021-present Shigma (Cordis)');
+    expect(rutis).toContain('Copyright (c) 2026 eric8810 (rutis)');
   });
 
   it('repo 根 LICENSE 認得是 MIT；換了授權要先教它', () => {

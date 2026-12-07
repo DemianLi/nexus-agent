@@ -4,7 +4,8 @@
  * - **Shadow DOM（open）**：樣式不外洩（`@font-face`、`@property` 例外，見下），宿主頁的樣式也進不來。shadow root 裡最外層是 `.nexus-root`（token、亮暗），
  *   裡面是 `.nexus-app`（container query 的容器）與浮層的掛載點（`lib/portal-container.ts`）。掛載點不放在容器裡：
  *   `container-type` 會讓 `position: fixed` 的浮層以容器為準。
- * - **屬性**：`theme` 是 `light`／`dark`／`auto`（預設 `auto`，跟系統）；`context` 是情境標籤的字。`context` 也是 property，
+ * - **屬性**：`theme` 是 `light`／`dark`／`auto`（預設 `auto`，跟系統）；`context` 是情境標籤的字；`density`、`hide`、`reasoning`
+ *   是版面參數（#3568，`layout.ts`，尺寸 token 也在那裡）。`context` 也是 property，
  *   收字串或 `{ label }`（`context.ts`）。`hostTools` 只是 property（#2374，`host-tools.ts`）：宿主頁宣告的工具，模型叫到時元素發
  *   `nexus-host-tool` 事件。宿主頁在元素升級之前就設好的 property 也收得到。
  * - **不碰宿主頁**：亮暗掛在 `.nexus-root` 上，不改 `<html>`；記住上一條 thread 用自己的鍵（`embedded-chat.tsx`）。只有
@@ -38,6 +39,17 @@ import { EMBED_THREAD_KEY, EmbeddedChat } from './embedded-chat';
 import type { EmbedSignIn } from './embedded-chat';
 import { HOST_TOOL_EVENT, parseHostTools } from './host-tools';
 import type { NexusHostToolDetail } from './host-tools';
+import {
+  DENSITIES,
+  invalidSizeTokens,
+  LAYOUT_CSS,
+  parseChoice,
+  parseHide,
+  REASONING_DISPLAYS,
+  SIZE_TOKENS,
+} from './layout';
+import type { Hideable } from './layout';
+import type { ReasoningDisplay } from '@/features/transcript';
 import { redeemTicket } from './sign-in';
 import { themeOverrides } from './theme-tokens';
 import { TICKET_NEEDED_EVENT, TicketWatch } from './ticket-needed';
@@ -60,15 +72,15 @@ export interface NexusChatStyles {
 export interface DefineOptions {
   readonly styles: NexusChatStyles;
   /**
-   * 注入用；省略就是打 `scriptUrl` 所在目錄底下 `/embed` 的 client（#2382、#2426）。每個元素一個。注入的 client 換票之後不換 socket，
-   * 請求被 401 擋下時要自己呼叫 `onUnauthorized`；下行的 401 還要拋 `StreamUnauthorizedError`，否則照一般斷線重試（#2490）。
+   * 注入用；省略就是打 `scriptUrl` 所在目錄底下 `/embed` 的 client。每個元素一個。注入的 client 換票之後不換 socket，
+   * 請求被 401 擋下時要自己呼叫 `onUnauthorized`；下行的 401 還要拋 `StreamUnauthorizedError`，否則照一般斷線重試。
    */
   readonly createClient?: (hooks: { readonly onUnauthorized: () => void }) => WireClient;
   /** 注入用：`signIn` 兌換登入票打的 `fetch`。省略是全域的（包一層記下 serve 的時鐘）。 */
   readonly fetch?: typeof globalThis.fetch;
   /**
    * 從哪個網址算 agent 的位置（client、`/livez` 探測、交付物下載都用它）；省略是這支模組自己的網址，建置後就是 `embed.js`。
-   * 元件跑在宿主頁上，`document.baseURI` 是宿主頁的，不能拿來用（#2426）。測試裡的模組網址是 `file:`，要另外給。
+   * 元件跑在宿主頁上，`document.baseURI` 是宿主頁的，不能拿來用。測試裡的模組網址是 `file:`，要另外給。
    */
   readonly scriptUrl?: string;
 }
@@ -76,7 +88,7 @@ export interface DefineOptions {
 /** 元素自己的版面：填滿父容器，斷點跟著 `.nexus-app` 的寬度走。 */
 const ELEMENT_CSS = `:host{display:block;inline-size:100%;block-size:100%}
 .${SHADOW_ROOT_CLASS}{block-size:100%}
-.nexus-app{container:${SHADOW_CONTAINER_NAME} / inline-size;block-size:100%}`;
+.nexus-app{container:${SHADOW_CONTAINER_NAME} / size;block-size:100%}`;
 
 function parseTheme(value: string | null): NexusChatTheme {
   return value === 'light' || value === 'dark' ? value : 'auto';
@@ -99,7 +111,7 @@ export function defineNexusChat({
 
   // 型別對著給宿主頁的那份（`nexus-chat.d.ts`），實作跟公開的形狀對不上就編不過。
   class ChatElement extends HTMLElement implements NexusChatElement {
-    static readonly observedAttributes = ['theme', 'context'];
+    static readonly observedAttributes = ['theme', 'context', 'density', 'hide', 'reasoning'];
 
     readonly #root: HTMLDivElement;
     readonly #app: HTMLDivElement;
@@ -117,12 +129,16 @@ export function defineNexusChat({
     #hostTools: readonly HostToolDeclaration[] | undefined;
     #overrides: readonly string[] = [];
     #unwatchSystem: (() => void) | undefined;
+    #unwatchSize: (() => void) | undefined;
+    readonly #warned = new Map<string, string>();
+    #hidden: ReadonlySet<Hideable> = new Set();
+    #reasoning: ReasoningDisplay = 'full';
 
     constructor() {
       super();
       const shadow = this.attachShadow({ mode: 'open' });
       const style = document.createElement('style');
-      style.textContent = `${styles.shadow}\n${ELEMENT_CSS}`;
+      style.textContent = `${styles.shadow}\n${ELEMENT_CSS}${LAYOUT_CSS}`;
       this.#root = document.createElement('div');
       this.#root.className = SHADOW_ROOT_CLASS;
       this.#app = document.createElement('div');
@@ -176,6 +192,7 @@ export function defineNexusChat({
         document.head.append(style);
       }
       this.#applyTheme();
+      this.#watchSize();
       this.#ticketWatch.resume();
       if (this.#react === undefined) {
         this.#connection ??= makeConnection(() => this.#ticketWatch.unauthorized());
@@ -190,17 +207,32 @@ export function defineNexusChat({
         this.#ticketWatch.pause();
         this.#unwatchSystem?.();
         this.#unwatchSystem = undefined;
+        this.#unwatchSize?.();
+        this.#unwatchSize = undefined;
         this.#react?.unmount();
         this.#react = undefined;
       });
     }
 
     attributeChangedCallback(name: string, _old: string | null, value: string | null) {
-      if (name === 'theme') {
-        if (this.isConnected) this.#applyTheme();
-        return;
+      switch (name) {
+        case 'theme':
+          if (this.isConnected) this.#applyTheme();
+          return;
+        case 'context':
+          this.context = value;
+          return;
+        case 'density':
+          this.#app.dataset.density = parseChoice(name, DENSITIES, value);
+          return;
+        case 'hide':
+          this.#hidden = parseHide(value);
+          break;
+        case 'reasoning':
+          this.#reasoning = parseChoice(name, REASONING_DISPLAYS, value);
+          break;
       }
-      this.context = value;
+      this.#render();
     }
 
     async signIn(ticket: string): Promise<{ readonly expiresAt: number }> {
@@ -238,6 +270,8 @@ export function defineNexusChat({
               onHostCall={this.#handToHost}
               signIn={this.#signIn}
               signIns={this.#signIns}
+              hidden={this.#hidden}
+              reasoning={this.#reasoning}
             />
           </PortalContainerContext.Provider>
         </StrictMode>,
@@ -286,6 +320,49 @@ export function defineNexusChat({
       );
       for (const [target, value] of accepted) root.style.setProperty(target, value);
       this.#overrides = accepted.map(([target]) => target);
+      this.#checkSizes();
+    }
+
+    #checkSizes() {
+      const host = getComputedStyle(this);
+      const invalid = new Map(
+        invalidSizeTokens(
+          (property) => host.getPropertyValue(property),
+          (property, value) => CSS.supports(property, value),
+        ),
+      );
+      for (const { property } of SIZE_TOKENS) {
+        const value = invalid.get(property);
+        if (value === undefined) {
+          this.#root.style.removeProperty(property);
+          this.#warned.delete(property);
+          continue;
+        }
+        this.#root.style.setProperty(property, 'initial');
+        if (this.#warned.get(property) === value) continue;
+        this.#warned.set(property, value);
+        console.warn(`<nexus-chat> 的 ${property} 用不了（${value}），用預設值。`);
+      }
+    }
+
+    /**
+     * 什麼時候重查尺寸 token：框或視窗的尺寸變了（宿主頁用 media／container query 換值就是這兩種），或元素自己的 `style`、`class`
+     * 變了。其他只換樣式表、不動尺寸的改法要等到下一次。
+     */
+    #watchSize() {
+      if (this.#unwatchSize !== undefined) return;
+      const check = () => this.#checkSizes();
+      const observer =
+        typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(check);
+      observer?.observe(this);
+      const attributes = new MutationObserver(check);
+      attributes.observe(this, { attributeFilter: ['style', 'class'] });
+      window.addEventListener('resize', check);
+      this.#unwatchSize = () => {
+        observer?.disconnect();
+        attributes.disconnect();
+        window.removeEventListener('resize', check);
+      };
     }
   }
 

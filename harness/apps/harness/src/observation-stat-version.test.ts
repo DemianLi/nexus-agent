@@ -1,6 +1,6 @@
 /**
- * **寫與改前的版本比對只做 stat**（[#2030](https://github.com/DemianLi/nexus-agent/issues/2030)）的驗收：圍堵 backend 用 stat token、
- * 不讀內容；沒有 stat 的那一格（這裡用只認得 `readRaw` 的假 backend 當插件路由）照舊整份讀、算內容雜湊，兩種 token 各歸各的 backend。
+ * **寫與改前的版本比對只做 stat**的驗收：圍堵 backend 用 stat token、
+ * 不讀內容；沒有 stat 的那一格（這裡用只認得 `readRaw` 的假 backend 當插件路由）照樣整份讀、算內容雜湊，兩種 token 各歸各的 backend。
  *
  * 組裝照產品的形狀：圍堵 backend 是 default，外面一層 {@link ModifiedOrderCompositeBackend} 掛路由——基座建 composite 時把子 backend
  * 換成轉接物件，這一層要穿得過去；另一條把 composite 再包一層，驗一層層照轉。讀檔那一側「`read_file` 回報的 token 與這裡比的逐字相同」由 `contained-read-window.test.ts` 的驗收 2b 釘著。

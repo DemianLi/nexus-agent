@@ -1,11 +1,13 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
+  RECORD_APPROVALS_ARG,
+  takeFrontArgv,
   childExecArgv,
   findSupervisorBinary,
   HOST_PLUGINS_FILE,
@@ -19,21 +21,29 @@ import {
   supervisorLaunch,
   type PdeathsigProbe,
 } from './process-launcher.js';
+import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
 import { PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const dirs: string[] = [];
-
-afterEach(async () => {
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 async function patchFile(content: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'process-launcher-'));
-  dirs.push(dir);
+  const dir = temps.tempDir('process-launcher-');
   const path = join(dir, 'patch.yml');
   await writeFile(path, content);
   return path;
 }
+
+const LAUNCH_INPUT = {
+  supervisor: '/opt/nexus/native/nexus-supervisor',
+  home: '/h',
+  execPath: '/usr/bin/node',
+  execArgv: [],
+  frontEntry: '/front.js',
+  conversationEntry: '/conversation.js',
+  serveArgv: [],
+} as const;
+const HOST_BINARY = '/opt/nexus/native/nexus-host';
 
 describe('splitServeArgv', () => {
   it('前台拿 --process-model 以外的全部，對話行程只拿組裝要的', () => {
@@ -144,15 +154,7 @@ describe('supervisorLaunch', () => {
 });
 
 describe('supervisorLaunch 的 startTimeoutMs', () => {
-  const input = {
-    supervisor: '/s',
-    home: '/h',
-    execPath: '/node',
-    execArgv: [],
-    frontEntry: '/f.js',
-    conversationEntry: '/c.js',
-    serveArgv: [],
-  };
+  const input = LAUNCH_INPUT;
 
   it('沒給就不傳旗標，給了（含 0）原樣傳', () => {
     expect(supervisorLaunch(input).args).not.toContain('--start-timeout-ms');
@@ -169,13 +171,8 @@ describe('supervisorLaunch 的 startTimeoutMs', () => {
 describe('childExecArgv', () => {
   it('supervisorLaunch：前台照原樣帶 inspector 旗標，對話行程不帶', () => {
     const { args } = supervisorLaunch({
-      supervisor: '/s',
-      home: '/h',
-      execPath: '/node',
+      ...LAUNCH_INPUT,
       execArgv: ['--inspect=9229', '--import', 'tsx'],
-      frontEntry: '/front.js',
-      conversationEntry: '/conversation.js',
-      serveArgv: [],
     });
     const values = (flag: string) => args.filter((_, index) => args[index - 1] === flag);
     expect(values('--front-arg')).toEqual(['--inspect=9229', '--import', 'tsx', '/front.js']);
@@ -236,12 +233,12 @@ describe('pdeathsigHazards', () => {
 
 describe('processModelSetting', () => {
   it('沒有那一列或關掉了，是 single', () => {
-    expect(processModelSetting([])).toEqual({ mode: 'single' });
+    expect(processModelSetting([])).toEqual({ mode: 'single', composition: false });
     expect(
       processModelSetting([
         { name: PROCESS_MODEL_ENTRY_NAME, disabled: true, config: { mode: 'per-thread' } },
       ] as never),
-    ).toEqual({ mode: 'single' });
+    ).toEqual({ mode: 'single', composition: false });
   });
 
   it('寫壞了就拋', () => {
@@ -353,16 +350,7 @@ describe('resolveProcessModel', () => {
 
 describe('宿主', () => {
   it('supervisorLaunch：給了 host 就帶 --host，放在 --front 之前', () => {
-    const { args } = supervisorLaunch({
-      supervisor: '/opt/nexus/native/nexus-supervisor',
-      host: '/opt/nexus/native/nexus-host',
-      home: '/h',
-      execPath: '/usr/bin/node',
-      execArgv: [],
-      frontEntry: '/front.js',
-      conversationEntry: '/conversation.js',
-      serveArgv: [],
-    });
+    const { args } = supervisorLaunch({ ...LAUNCH_INPUT, host: HOST_BINARY });
     const at = args.indexOf('--host');
     expect(args.slice(at, at + 6)).toEqual([
       '--host',
@@ -376,38 +364,20 @@ describe('宿主', () => {
   });
 
   it('supervisorLaunch：不帶 --eof-grace-ms（拆除梯度用監督行程自己的預設，宿主等橋的 5.5 秒排在它裡面）', () => {
-    const { args } = supervisorLaunch({
-      supervisor: '/opt/nexus/native/nexus-supervisor',
-      host: '/opt/nexus/native/nexus-host',
-      home: '/h',
-      execPath: '/usr/bin/node',
-      execArgv: [],
-      frontEntry: '/front.js',
-      conversationEntry: '/conversation.js',
-      serveArgv: [],
-    });
+    const { args } = supervisorLaunch({ ...LAUNCH_INPUT, host: HOST_BINARY });
     expect(args).not.toContain('--eof-grace-ms');
     expect(args.join(' ')).not.toContain('eof-grace');
   });
 
   it('supervisorLaunch：沒給 host 就不帶 --host，也不帶任何 --host-arg', () => {
-    const { args } = supervisorLaunch({
-      supervisor: '/opt/nexus/native/nexus-supervisor',
-      home: '/h',
-      execPath: '/usr/bin/node',
-      execArgv: [],
-      frontEntry: '/front.js',
-      conversationEntry: '/conversation.js',
-      serveArgv: [],
-    });
+    const { args } = supervisorLaunch(LAUNCH_INPUT);
     expect(args).not.toContain('--host');
     expect(args).not.toContain('--host-arg');
     expect(args.join(' ')).not.toContain(HOST_PLUGINS_FILE);
   });
 
   it('launchProcessModel：監督行程旁邊沒有 nexus-host 就拒起，不換成監督行程', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'process-launcher-host-'));
-    dirs.push(dir);
+    const dir = temps.tempDir('process-launcher-host-');
     const supervisor = join(dir, 'nexus-supervisor');
     await writeFile(supervisor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const patch = await patchFile(
@@ -433,8 +403,7 @@ describe('宿主', () => {
     /** home 底下要建成目錄的名字。 */
     readonly homeDirs?: readonly string[];
   }): Promise<{ home: string; env: NodeJS.ProcessEnv; thrown: unknown }> {
-    const dir = await mkdtemp(join(tmpdir(), 'process-launcher-plugins-'));
-    dirs.push(dir);
+    const dir = temps.tempDir('process-launcher-plugins-');
     // 專案那層 .env 所在的目錄：指到臨時目錄，不吃跑測試的資料夾，免得本機有 .env 莫名紅。
     const cwd = join(dir, 'project');
     await mkdir(cwd);
@@ -657,5 +626,271 @@ describe('findSupervisorBinary', () => {
     inRepo((root) => {
       expect(findSupervisorBinary(from(root))).toBeUndefined();
     });
+  });
+});
+
+describe('組合行程開關（#3419）', () => {
+  const input = { ...LAUNCH_INPUT, host: HOST_BINARY, idleMs: 60_000 } as const;
+
+  it('supervisorLaunch：沒給 composition，命令列與沒有這個欄位時逐字相同，不帶 --composition', () => {
+    const { args } = supervisorLaunch(input);
+    expect(args).not.toContain('--composition');
+    expect(args).toEqual([
+      '--run-dir',
+      '/h/run',
+      '--audit',
+      '/h/supervisor-audit.jsonl',
+      '--idle-ms',
+      '60000',
+      '--host',
+      '/opt/nexus/native/nexus-host',
+      '--host-arg',
+      '--plugins',
+      '--host-arg',
+      `/h/${HOST_PLUGINS_FILE}`,
+      '--front',
+      '/usr/bin/node',
+      '--front-arg',
+      '/front.js',
+      '--conversation',
+      '/usr/bin/node',
+      '--conversation-arg',
+      '/conversation.js',
+    ]);
+  });
+
+  it('supervisorLaunch：給了 composition 就帶 --composition <路徑>，其餘不變', () => {
+    const { args } = supervisorLaunch({
+      ...input,
+      composition: '/opt/nexus/native/nexus-composition',
+    });
+    expect(args).toEqual([
+      '--run-dir',
+      '/h/run',
+      '--audit',
+      '/h/supervisor-audit.jsonl',
+      '--idle-ms',
+      '60000',
+      '--host',
+      '/opt/nexus/native/nexus-host',
+      '--host-arg',
+      '--plugins',
+      '--host-arg',
+      `/h/${HOST_PLUGINS_FILE}`,
+      '--composition',
+      '/opt/nexus/native/nexus-composition',
+      '--front',
+      '/usr/bin/node',
+      '--front-arg',
+      '/front.js',
+      '--conversation',
+      '/usr/bin/node',
+      '--conversation-arg',
+      '/conversation.js',
+    ]);
+  });
+
+  const base = { env: {}, platform: 'linux' } as const;
+
+  it('resolveProcessModel：composition 預設關；開了只在 per-thread 下有作用', async () => {
+    const off = await patchFile('- id: process-model\n  config:\n    mode: per-thread\n');
+    const on = await patchFile(
+      '- id: process-model\n  config:\n    mode: per-thread\n    composition: true\n',
+    );
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', off], flag: undefined }),
+    ).not.toHaveProperty('composition');
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', on], flag: undefined }).composition,
+    ).toBe(true);
+    expect(resolveProcessModel({ ...base, argv: ['--patch', on], flag: 'single' })).toEqual({
+      mode: 'single',
+    });
+  });
+
+  let launchDir = '';
+
+  async function launchWith(
+    config: string,
+    withBinary: boolean,
+    sessionLogRoot?: () => string | undefined,
+    agentLoop?: 'native' | 'langgraph',
+  ): Promise<string[] | Error> {
+    const dir = temps.tempDir('process-launcher-composition-');
+    launchDir = dir;
+    const supervisor = join(dir, 'nexus-supervisor');
+    await writeFile(supervisor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    await writeFile(join(dir, 'nexus-host'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    if (withBinary)
+      await writeFile(join(dir, 'nexus-composition'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const patch = await patchFile(
+      `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n${config}`,
+    );
+    const home = join(dir, 'home');
+    await mkdir(home);
+    let captured: string[] | undefined;
+    const real = (process as { execve?: unknown }).execve;
+    (process as { execve?: unknown }).execve = (_file: string, argv: string[]) => {
+      captured = argv;
+      throw new Error('execve 被攔下');
+    };
+    try {
+      launchProcessModel({
+        argv: ['--patch', patch],
+        flag: undefined,
+        env: { NEXUS_AGENT_HOME: home },
+        platform: 'linux',
+        cwd: dir,
+        ...(sessionLogRoot !== undefined && { sessionLogRoot }),
+        ...(agentLoop !== undefined && { agentLoop }),
+      });
+    } catch (error) {
+      if (captured === undefined) return error as Error;
+    } finally {
+      (process as { execve?: unknown }).execve = real;
+    }
+    return captured!;
+  }
+
+  it('launchProcessModel：開關關著，傳給 execve 的命令列沒有 --composition', async () => {
+    const argv = await launchWith('', true);
+    expect(argv).toBeInstanceOf(Array);
+    expect(argv).not.toContain('--composition');
+  });
+
+  it('launchProcessModel：會話日誌根只在起組合行程時解，解不出來就不帶（#2571）', async () => {
+    let asked = 0;
+    const root = () => {
+      asked += 1;
+      return '/logs';
+    };
+    expect(await launchWith('', true, root)).not.toContain('--session-log-root');
+    expect(asked).toBe(0);
+    const on = await launchWith('    composition: true\n', true, root);
+    expect(on).toContain('--session-log-root');
+    expect(on).toContain('/logs');
+    expect(on).toContain('--composition-session-log');
+    const none = (await launchWith('    composition: true\n', true, () => undefined)) as string[];
+    expect(none).toContain('--kernel');
+    expect(none).not.toContain('--session-log-root');
+    expect(none).not.toContain('--composition-session-log');
+  });
+
+  it('launchProcessModel：開關開著，帶監督行程旁邊的 nexus-composition', async () => {
+    const argv = await launchWith('    composition: true\n', true);
+    expect(argv).toBeInstanceOf(Array);
+    const list = argv as string[];
+    const value = list[list.indexOf('--composition') + 1]!;
+    expect(value).toBe(join(launchDir, 'nexus-composition'));
+  });
+
+  it('launchProcessModel：只有 native 讓組合行程對核准紀錄（#2572）', async () => {
+    const on = '    composition: true\n';
+    const root = () => '/logs';
+    expect(await launchWith(on, true, root, 'native')).toContain('--approval-ledger');
+    expect(await launchWith(on, true, root, 'langgraph')).not.toContain('--approval-ledger');
+    expect(await launchWith(on, true, root)).not.toContain('--approval-ledger');
+  });
+
+  it('supervisorLaunch：對帳旗標只給組合行程，沒有會話日誌根就不帶（#2572）', () => {
+    const composition = '/opt/nexus/native/nexus-composition';
+    const full = { ...input, composition, sessionLogRoot: '/logs', approvalLedger: true };
+    const on = supervisorLaunch(full).args;
+    const at = on.indexOf('--approval-ledger');
+    expect(on.slice(at - 1, at + 1)).toEqual(['--composition-arg', '--approval-ledger']);
+    expect(supervisorLaunch({ ...input, composition, approvalLedger: true }).args).not.toContain(
+      '--approval-ledger',
+    );
+    expect(
+      supervisorLaunch({ ...input, sessionLogRoot: '/logs', approvalLedger: true }).args,
+    ).not.toContain('--approval-ledger');
+  });
+
+  it('supervisorLaunch：前台記核准跟組合行程的對帳旗標同進同出（#2572）', () => {
+    const composition = '/opt/nexus/native/nexus-composition';
+    const full = { ...input, composition, sessionLogRoot: '/logs', approvalLedger: true };
+    const front = (args: readonly string[]) =>
+      args.flatMap((value, at) => (args[at - 1] === '--front-arg' ? [value] : []));
+    const on = front(supervisorLaunch(full).args);
+    expect(on[on.indexOf(input.frontEntry) + 1]).toBe(RECORD_APPROVALS_ARG);
+    for (const off of [
+      { ...input, composition, approvalLedger: true },
+      { ...input, composition, sessionLogRoot: '/logs' },
+      { ...input, sessionLogRoot: '/logs', approvalLedger: true },
+    ]) {
+      expect(front(supervisorLaunch(off).args)).not.toContain(RECORD_APPROVALS_ARG);
+    }
+    expect(takeFrontArgv([RECORD_APPROVALS_ARG, '--live'])).toEqual({
+      argv: ['--live'],
+      recordApprovals: true,
+    });
+    expect(takeFrontArgv(['--live'])).toEqual({ argv: ['--live'], recordApprovals: false });
+    expect(takeFrontArgv(['--live', RECORD_APPROVALS_ARG])).toEqual({
+      argv: ['--live', RECORD_APPROVALS_ARG],
+      recordApprovals: false,
+    });
+  });
+
+  it('supervisorLaunch：會話日誌根只給組合行程，葉子的旗標跟著它（#2571）', () => {
+    const composition = '/opt/nexus/native/nexus-composition';
+    const on = supervisorLaunch({ ...input, composition, sessionLogRoot: '/logs' }).args;
+    const at = on.indexOf('--session-log-root');
+    expect(on.slice(at - 1, at + 3)).toEqual([
+      '--composition-arg',
+      '--session-log-root',
+      '--composition-arg',
+      '/logs',
+    ]);
+    const flag = on.indexOf('--composition-session-log');
+    expect(on.slice(flag - 1, flag + 1)).toEqual([
+      '--conversation-arg',
+      '--composition-session-log',
+    ]);
+    const off = supervisorLaunch({ ...input, sessionLogRoot: '/logs' }).args;
+    expect(off).not.toContain('--session-log-root');
+    expect(off).not.toContain('--composition-session-log');
+    expect(supervisorLaunch({ ...input, composition }).args).not.toContain(
+      '--composition-session-log',
+    );
+  });
+
+  it('supervisorLaunch：給了期望樹就帶 --composition-arg --tree 與對話行程的 --kernel；沒給 composition 時不帶 --tree（#3444、#3027）', () => {
+    const kernelTree = { file: '/h/composition-tree.json' };
+    const on = supervisorLaunch({
+      ...input,
+      composition: '/opt/nexus/native/nexus-composition',
+      kernelTree,
+    }).args;
+    const at = on.indexOf('--tree');
+    expect(on.slice(at - 1, at + 3)).toEqual([
+      '--composition-arg',
+      '--tree',
+      '--composition-arg',
+      kernelTree.file,
+    ]);
+    const row = on.indexOf('--kernel');
+    expect(on.slice(row - 1, row + 1)).toEqual(['--conversation-arg', '--kernel']);
+    const off = supervisorLaunch({ ...input, kernelTree }).args;
+    expect(off).not.toContain('--tree');
+    expect(supervisorLaunch(input).args).not.toContain('--kernel');
+  });
+
+  it('launchProcessModel：開關開著寫出期望樹檔並帶 --tree 與 --kernel；關著兩者都沒有、也不寫檔（#3444、#3027）', async () => {
+    const on = (await launchWith('    composition: true\n', true)) as string[];
+    const tree = on[on.indexOf('--tree') + 2]!;
+    expect(tree).toBe(join(launchDir, 'home', KERNEL_TREE_FILE));
+    expect(JSON.parse(await readFile(tree, 'utf8'))).toEqual(kernelTreeDocument());
+    const row = on.indexOf('--kernel');
+    expect(on.slice(row - 1, row + 1)).toEqual(['--conversation-arg', '--kernel']);
+    const off = (await launchWith('', true)) as string[];
+    expect(off).not.toContain('--tree');
+    expect(off).not.toContain('--kernel');
+    await expect(readFile(join(launchDir, 'home', KERNEL_TREE_FILE), 'utf8')).rejects.toThrow();
+  });
+
+  it('launchProcessModel：開關開著而旁邊沒有 nexus-composition，拒起', async () => {
+    const result = await launchWith('    composition: true\n', false);
+    expect(result).toBeInstanceOf(Error);
+    expect((result as Error).message).toContain('找不到組合行程');
   });
 });

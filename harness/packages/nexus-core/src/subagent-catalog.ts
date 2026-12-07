@@ -32,16 +32,16 @@
  * ## 「那一輪」從位置讀，不另記
  *
  * 我們的 `tool/call` 沒有 `turn`（見 `session-log.ts` 的 `tool/call`）。root 那份以落在哪一對 `turn/start`／`turn/end`
- * 之間定輪，所以 {@link subagentLinks} 從 catalog 那顆往回找：最近一顆同 `callId` 的 `tool/call` 與最近一顆**開邏輯輪的**
- * `turn/start`（`isLogicalTurnStart`：`resume` 是回覆核准、接著上一輪，不另開一輪——同評分與會話統計對「輪」的那一份判法）。
+ * 之間定輪，所以 {@link subagentLinks} 往前折一遍，到 catalog 那顆為止記著：最近一顆同 `callId` 的 `tool/call` 與最近一顆**開邏輯輪的**
+ * `turn/start`（`turn-fold.ts` 的邏輯輪：`resume` 是回覆核准、接著上一輪，不另開一輪——同評分與會話統計對「輪」的那一份判法）。
  * **不全檔搜 `callId`**：被核准閘門中斷的呼叫 resume 之後以同一個 `callId` 再記一顆（`session-log.ts` 的 `tool/call`），
- * 供應商的 id 也不保證全域不重複；往回找到的那一顆一定是同一輪裡最近的那一次派出。
+ * 供應商的 id 也不保證全域不重複；記著的那一顆一定是同一輪裡最近的那一次派出（新的邏輯輪一開就清）。
  *
  * @module
  */
 
-import { isLogicalTurnStart } from './session-log.js';
 import type { SessionLog, SessionEvent } from './session-log.js';
+import { foldTurn, initialTurnFold } from './turn-fold.js';
 
 /** 子代理的生命週期：前景跑完就結束（`one-shot`），背景的收得到後續的話（`continuable`）。同 dsh 的 `mode`。 */
 export type SubagentCatalogMode = 'one-shot' | 'continuable';
@@ -56,7 +56,7 @@ export interface SubagentCatalogData {
 }
 
 /**
- * 在父那一份記一顆 `subagent/catalog`。**記不進去就往外拋，派出失敗**（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)），
+ * 在父那一份記一顆 `subagent/catalog`。**記不進去就往外拋，派出失敗**，
  * 照 dsh：目錄是直接子代理的持久權威，`appendCatalog` 不吞（`packages/subagent/subagent/src/catalog.ts:144`）；continuable
  * 寫不進去時撤掉剛准入的 activation 再重拋（`manager.ts:1401-1416`），錯一路回到派它的那次工具呼叫成錯誤結果
  * （`packages/core/tools/src/index.ts:1594-1595`）。少一顆目錄的子代理只剩 header 的 `parentSession` 指得回去，派出成功卻在
@@ -64,7 +64,6 @@ export interface SubagentCatalogData {
  * `harness/apps/harness/src/background-subagents.ts` 的 `start`。
  *
  * @param parent - 派它的那一份（今天一律是 root：子代理不再派子代理）。
- * @param data - 那一顆的載荷。
  * @throws `append` 拋的錯，原樣。
  */
 export function appendSubagentCatalog(parent: SessionLog, data: SubagentCatalogData): void {
@@ -78,7 +77,7 @@ export interface SubagentLink extends SubagentCatalogData {
   /** 派它的那顆 `tool/call` 的 `seq`；往回找不到（日誌被截過）就沒有。 */
   readonly callSeq?: number;
   /**
-   * 那一輪起頭那顆 `turn/start` 的 `seq`：往回第一顆開邏輯輪的（`isLogicalTurnStart`），同評分（`currentMessageFeedback`）
+   * 那一輪起頭那顆 `turn/start` 的 `seq`：最近一顆開邏輯輪的（`turn-fold.ts`），同評分（`currentMessageFeedback`）
    * 對「輪」的鍵；往回找不到就沒有。
    */
   readonly turnSeq?: number;
@@ -92,33 +91,27 @@ export interface SubagentLink extends SubagentCatalogData {
  * `subagentCatalog` 投影（`packages/subagent/subagent/src/catalog.ts:121-126`，`event.seq < inheritedEventCount` 就略過，`687f282e`）。
  * 往回找派它的呼叫照樣看整份（自己區段的目錄指的呼叫不會在前綴裡，但讀法不必知道這件事）。
  *
- * @param events - 父那一份日誌的全部事件。
  * @param inheritedEventCount - 切點（`SessionLog.inheritedEventCount`）；之前的目錄略過。省略即 0。
- * @returns 每一顆的連結。
  */
 export function subagentLinks(
   events: readonly SessionEvent[],
   inheritedEventCount = 0,
 ): readonly SubagentLink[] {
   const links: SubagentLink[] = [];
-  for (let at = 0; at < events.length; at += 1) {
-    const event = events[at]!;
+  let turns = initialTurnFold();
+  const callSeqs = new Map<string, number>();
+  // `session/end-seed` 不重設：停在核准點、重啟之後的 `resume` 接的是重啟前那個邏輯輪，重啟後派出的子代理要記在那一輪。
+  let turnSeq: number | undefined;
+  for (const event of events) {
+    turns = foldTurn(turns, event);
+    if (turns.last.kind === 'open' && turns.last.logical) {
+      callSeqs.clear();
+      turnSeq = event.seq;
+    }
+    if (event.type === 'tool/call') callSeqs.set(event.data.callId, event.seq);
     if (event.type !== 'subagent/catalog' || event.seq < inheritedEventCount) continue;
     const data = event.data;
-    let callSeq: number | undefined;
-    let turnSeq: number | undefined;
-    for (let back = at - 1; back >= 0 && turnSeq === undefined; back -= 1) {
-      const earlier = events[back]!;
-      if (
-        callSeq === undefined &&
-        earlier.type === 'tool/call' &&
-        earlier.data.callId === data.callId
-      ) {
-        callSeq = earlier.seq;
-      } else if (isLogicalTurnStart(earlier)) {
-        turnSeq = earlier.seq;
-      }
-    }
+    const callSeq = callSeqs.get(data.callId);
     links.push({
       childId: data.childId,
       callId: data.callId,
@@ -134,7 +127,6 @@ export function subagentLinks(
 /**
  * 從子會話這一頭找回派它的地方：拿子日誌 header 的 `parentSession` 打開父日誌，再交給這裡。
  *
- * @param parentEvents - 父那一份日誌的全部事件。
  * @param childId - 子會話的 id（它的 header `id`）。
  * @returns 那一顆連結；父日誌上沒有這個子代理的目錄（舊日誌、或派出那一刻沒記成）就是 `undefined`。
  */

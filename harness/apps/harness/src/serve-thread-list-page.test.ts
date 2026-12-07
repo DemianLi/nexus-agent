@@ -1,38 +1,27 @@
 /**
- * `GET /threads` 一次一部分（[#725](https://github.com/DemianLi/nexus-agent/issues/725)）：真 `runServe`、真落盤，經 wire client 帶查詢參數。
+ * `GET /threads` 一次一部分：真 `runServe`、真落盤，經 wire client 帶查詢參數。
  * 切法的細項在 `@nexus/wire` 的 `thread-list-query.test.ts`；這一檔驗 server 真的照參數切、藏起來的與封存的照規則、不合法的回協定層的錯。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-import type { ThreadListQuery, WireClient } from '@nexus/wire';
+import type { ThreadListQuery } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { sayAndFold as say } from './serve-under-test.fixture.js';
 
 const opened: ScriptedServe[] = [];
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   for (const serve of opened.splice(0)) await serve.close();
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
-
-async function say(client: WireClient, threadId: string, text: string): Promise<void> {
-  const events = await client.openEvents(threadId);
-  expect((await client.runStart(threadId, text)).type).toBe('success');
-  await foldTurn(events);
-  await events.return?.(undefined);
-}
 
 describe('會話列表帶查詢參數', () => {
   it('翻頁、只比標題、封存、指定幾條；不帶參數照舊是整份', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-thread-page-'));
-    temporary.push(root);
+    const root = tempDir('nexus-thread-page-');
     const ids = ['p1', 'p2', 'p3', 'p4', 'p5'];
     const serve = await startScriptedServe(
       ids.map((id) => ({ content: `回 ${id}` })),

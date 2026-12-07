@@ -1,16 +1,16 @@
 /**
- * 對話行程整支跑起來（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)）：子行程起 `conversation-process.ts`，模型換成腳本
- * （`scripted-serve.ts` 那份 patch），控制面在 stdin／stdout，wire 經 Unix socket 打。情境同 `web/e2e/conversation.e2e.ts`
- * （#1602）：一般回覆串完、核准中斷按核准後這一輪結束；另外量控制面的框、stdout 只有框、分叉回 `not_supported`、EOF 回 0。
+ * 對話行程整支跑起來：子行程起 `conversation-process.ts`，模型換成腳本
+ * （`scripted-serve.ts` 那份 patch），控制面在 stdin／stdout，wire 經 Unix socket 打。情境同 `web/e2e/conversation.e2e.ts`：
+ * 一般回覆串完、核准中斷按核准後這一輪結束；另外量控制面的框、stdout 只有框、分叉回 `not_supported`、EOF 回 0。
  *
  * 跑的是原始碼（`node --import tsx`），同 `entry-main.test.ts`。子行程的環境只有 `PATH`、暫存的 home 與 {@link SOURCE_PATHS}，讀不到 `.env`。
  */
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +31,9 @@ import {
   takeFrames,
 } from './supervisor-protocol.js';
 import type { ConversationCommand, ConversationReport } from './supervisor-protocol.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ENTRY = fileURLToPath(new URL('./conversation-process.ts', import.meta.url));
 /** cwd 是暫存目錄，`--import tsx` 照 cwd 解析會找不到，給絕對位置。 */
@@ -44,7 +47,7 @@ const SOURCE_PATHS =
   process.env.TSX_TSCONFIG_PATH === undefined
     ? {}
     : { TSX_TSCONFIG_PATH: process.env.TSX_TSCONFIG_PATH };
-/** `vitest.native.config.ts` 設的：子行程跑哪個 agent loop（#2356）。沒設就照出廠。 */
+/** `vitest.native.config.ts` 設的：子行程跑哪個 agent loop。沒設就照出廠。 */
 const AGENT_LOOP =
   process.env.NEXUS_TEST_AGENT_LOOP === undefined
     ? []
@@ -95,19 +98,16 @@ interface Running {
   end(): Promise<number | null>;
 }
 
-const roots: string[] = [];
 const children: ChildProcess[] = [];
 
 afterEach(async () => {
   for (const child of children.splice(0)) {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   }
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 async function start(turns: readonly ScriptedTurn[]): Promise<Running> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-conversation-process-'));
-  roots.push(dir);
+  const dir = temps.tempDir('nexus-conversation-process-');
   const sockets = join(dir, 'sockets');
   await mkdir(sockets, { mode: 0o700 });
   const socketPath = join(sockets, 'wire.sock');
@@ -116,7 +116,18 @@ async function start(turns: readonly ScriptedTurn[]): Promise<Running> {
   const home = join(dir, 'home');
   const child = spawn(
     process.execPath,
-    ['--import', TSX, ENTRY, '--socket', socketPath, '--patch', patch, ...AGENT_LOOP],
+    [
+      '--import',
+      TSX,
+      ENTRY,
+      '--socket',
+      socketPath,
+      '--patch',
+      OPTIONAL_ROWS_PATCH,
+      '--patch',
+      patch,
+      ...AGENT_LOOP,
+    ],
     {
       cwd: dir,
       env: {
@@ -266,8 +277,7 @@ describe('對話行程經 Unix socket 跑一整段對話', () => {
   }, 120_000);
 
   it('socket 目錄不是 0700：起不來、退出碼 1', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'nexus-conversation-process-'));
-    roots.push(dir);
+    const dir = temps.tempDir('nexus-conversation-process-');
     const sockets = join(dir, 'sockets');
     await mkdir(sockets, { mode: 0o755 });
     const child = spawn(
@@ -314,6 +324,36 @@ describe('parseConversationArgs', () => {
       pairSocketPath: '/s/p.sock',
       serveArgv: ['--live', '--x'],
     });
+  });
+
+  it('--kernel 是旗標（組合模式，#3027）：抽掉、不留給 serve；沒有 --pair-socket 就拋', () => {
+    expect(
+      parseConversationArgs(['--socket', '/s/l.sock', '--pair-socket', '/s/p.sock', '--kernel']),
+    ).toEqual({
+      socketPath: '/s/l.sock',
+      pairSocketPath: '/s/p.sock',
+      kernel: true,
+      serveArgv: [],
+    });
+    expect(() => parseConversationArgs(['--socket', '/s/l.sock', '--kernel'])).toThrow(
+      '--kernel 要跟 --pair-socket 一起給',
+    );
+  });
+
+  it('--composition-session-log 是旗標（#2571）：抽掉、不從 --kernel 推；沒有 --pair-socket 就拋', () => {
+    const base = ['--socket', '/s/l.sock', '--pair-socket', '/s/p.sock'];
+    expect(parseConversationArgs([...base, '--composition-session-log', '--live'])).toEqual({
+      socketPath: '/s/l.sock',
+      pairSocketPath: '/s/p.sock',
+      compositionSessionLog: true,
+      serveArgv: ['--live'],
+    });
+    expect(parseConversationArgs([...base, '--kernel'])).not.toHaveProperty(
+      'compositionSessionLog',
+    );
+    expect(() =>
+      parseConversationArgs(['--socket', '/s/l.sock', '--composition-session-log']),
+    ).toThrow('--composition-session-log 要跟 --pair-socket 一起給');
   });
 
   it('--pair-socket 沒給路徑就拋', () => {

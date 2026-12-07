@@ -1,5 +1,5 @@
 /**
- * **投影 frame 的合併走產品路徑**——[#1071](https://github.com/DemianLi/nexus-agent/issues/1071) 的驗收。
+ * **投影 frame 的合併走產品路徑**。
  *
  * 經 wire 跑一輪「多次模型呼叫、每次帶好幾個工具」的真的 agent（`createCliAgent` 的出貨清單、`createWireHandler`、wire client
  * 的下行與歷史路由），模型是腳本。量三件事：
@@ -9,35 +9,35 @@
  * 2. **最終值不變**：下行最後一顆軌跡投影＝日誌折出來的最終值＝重新整理（歷史）長出來的值，逐位元組。
  * 3. **合併發生在輪中**：輪收尾之後下行不再有待送的舊值倒過來蓋掉新值（frame 的 `turns` 單調不縮）。
  *
- * 設了 `NEXUS_COALESCE_REPORT`（一個檔案路徑）就把數字以一行 JSON 附加進去，PR 的數字從那裡來。
+ * 設了 `NEXUS_COALESCE_REPORT`（一個檔案路徑）就把數字以一行 JSON 附加進去。
  *
  * **零憑證、零外部連線**。
  */
 
-import { appendFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { appendFile } from 'node:fs/promises';
 
 import { tool } from '@langchain/core/tools';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { createProjectionFold } from '@nexus/core';
 import type { Event, TrajectoryView } from '@nexus/wire';
-import { createWireClient, emptyConversation, PROJECTION, reduceAll } from '@nexus/wire';
+import { emptyConversation, PROJECTION, reduceAll } from '@nexus/wire';
 import { TRAJECTORY_PROJECTION } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createCliAgent } from './assembly-root.js';
 import {
   TEST_BROWSER_AUTH,
-  loopbackRequest,
   shippedPlugins,
   withScriptedModel,
+  wireClientOver,
 } from './fixtures.js';
 import { PROJECTION_FLUSH_MS } from './projection-coalescer.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 
@@ -48,11 +48,6 @@ const TOOLS_PER_CALL = Number(process.env['NEXUS_COALESCE_TOOLS'] ?? 4);
 /** 模型每吐一個字等這麼久：一次呼叫的長度要大於合併視窗，才像真的模型（呼叫與呼叫之間隔得開）。 */
 const TOKEN_DELAY_MS = 25;
 const CALL_TEXT = '先查一下資料。';
-
-const roots: string[] = [];
-afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-});
 
 const QUICK: PluginEntry = {
   plugin: {
@@ -92,8 +87,7 @@ interface Outcome {
 }
 
 async function run(flushMs?: number): Promise<Outcome> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-coalesce-'));
-  roots.push(root);
+  const root = temps.tempDir('nexus-coalesce-');
   const built = await createCliAgent(
     { live: false, workspace: root },
     withScriptedModel([...shipped, QUICK], script),
@@ -104,7 +98,7 @@ async function run(flushMs?: number): Promise<Outcome> {
     auth: TEST_BROWSER_AUTH,
     ...(flushMs === undefined ? {} : { projectionFlushMs: flushMs }),
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       projections: built.projections,
       dispose: built.dispose,
@@ -114,10 +108,7 @@ async function run(flushMs?: number): Promise<Outcome> {
       },
     }),
   });
-  const client = createWireClient({
-    baseUrl: 'http://coalesce.test',
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, 'http://coalesce.test');
   const live: Event[] = [];
   try {
     const events = await client.openEvents(THREAD_ID);

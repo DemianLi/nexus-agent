@@ -18,7 +18,7 @@ import { ABORTED_BEFORE_DISPATCH_CODE } from '@/features/question/view';
 import { Transcript } from '@/features/transcript/transcript';
 import { axeViolations } from '@/test/axe';
 
-/** 工具卡（#406）。四格狀態怎麼從日誌定出來在 `@nexus/wire` 與 harness 的測試裡；這裡只驗畫出來的。 */
+/** 工具卡。四格狀態怎麼從日誌定出來在 `@nexus/wire` 與 harness 的測試裡；這裡只驗畫出來的。 */
 
 afterEach(cleanup);
 
@@ -123,7 +123,7 @@ describe('對話流裡的工具卡', () => {
         isFresh={() => false}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: /執行指令/ }));
+    fireEvent.click(screen.getByRole('button', { name: /正在執行 pnpm test/ }));
     expect(await axeViolations(container)).toEqual([]);
   });
 
@@ -511,7 +511,7 @@ describe('工具卡的結果與 diff', () => {
     },
   );
 
-  it.each(['run_javascript', 'task', 'mcp__github__create_issue'])('%s 參數、結果都畫', (name) => {
+  it.each(['task', 'mcp__github__create_issue'])('%s 參數、結果都畫', (name) => {
     render(
       <ToolCard entry={tool({ name, input: '{"code":"1+1","description":"算"}', text: '2' })} />,
     );
@@ -642,7 +642,7 @@ describe('工具卡的結果與 diff', () => {
       const trigger = screen.getByRole('button', { name: /寫入檔案/ });
       expect(trigger.textContent).toContain('+12');
       expect(trigger.textContent).toContain('−0');
-      // 名稱裡行數只唸一次（#1685）：看得見的「+12 −0」是 aria-hidden，唸的是 sr-only 那一段。
+      // 名稱裡行數只唸一次：看得見的「+12 −0」是 aria-hidden，唸的是 sr-only 那一段。
       const named = screen.getByRole('button', {
         name: (name) => /寫入檔案/.test(name) && name.match(/新增 12 行，刪除 0 行/g)?.length === 1,
       });

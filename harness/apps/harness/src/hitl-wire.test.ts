@@ -1,8 +1,8 @@
 import { tool } from '@langchain/core/tools';
+import { adaptLangGraph } from '@nexus/core';
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
 import {
   appendDecision,
-  createWireClient,
   emptyConversation,
   reduceConversation,
   uniformDecisions,
@@ -18,9 +18,10 @@ import {
   approvalAt,
   approvalToolNames,
   emptyCommandPoint,
-  loopbackRequest,
   noSessions,
   TEST_BROWSER_AUTH,
+  settled,
+  wireClientOver,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -71,7 +72,7 @@ function build(
     checkpointer: new PrunedMemorySaver(),
     interruptOn: interruptOn as never,
   });
-  return { agent: agent as unknown as PumpAgent, calls };
+  return { agent: adaptLangGraph(agent), calls };
 }
 
 function connect(agent: PumpAgent) {
@@ -86,10 +87,7 @@ function connect(agent: PumpAgent) {
   });
   return {
     handler,
-    client: createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    }),
+    client: wireClientOver(handler, BASE_URL),
   };
 }
 
@@ -147,20 +145,6 @@ async function decide(session: Session, threadId: string, decision: string) {
     interrupt_id: pending.interruptId,
     response: uniformDecisions(pending, decision),
   });
-}
-
-/**
- * 這一輪真的收完了。
- *
- * **不能只看 `status === 'idle'`**：中斷那一輪自己也會發一顆 `lifecycle completed / root`，
- * 而那顆在按下決定之後才被抽到的話會把狀態翻成 idle——resume 那一輪還沒開始跑。
- * 拿它當停止條件的話，「工具沒跑」與「還沒輪到工具跑」在測試裡分不出來，整組會靜靜
- * 地假綠。所以數模型講完幾輪話：核准或拒絕之後模型一定會再講一輪。
- */
-function settled(turns: number) {
-  return (state: ConversationState): boolean =>
-    state.status === 'idle' &&
-    state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >= turns;
 }
 
 function toolFrames(session: Session): Event[] {
@@ -233,8 +217,8 @@ describe('核准之後，經過線', () => {
     // **這是基座的機制**（本檔用 `interruptOn` 建 agent，見檔頭）：中斷發生在
     // `afterModel`，tools node 從沒跑；那則人造的 error ToolMessage 走 `updates`
     // （白名單外）。圍堵也沒進去，日誌上沒有 `tool/call`，所以下行對「被拒絕」這件事一個字
-    // 都沒說。**產品路徑不是這樣**：#112 之後閘門在 `wrapToolCall` 裡，基座一樣零顆 frame，
-    // 但圍堵記了 `tool/call`／`tool/result`，pump 照它們開卡、收卡（#297）——見
+    // 都沒說。**產品路徑不是這樣**：閘門在 `wrapToolCall` 裡，基座一樣零顆 frame，
+    // 但圍堵記了 `tool/call`／`tool/result`，pump 照它們開卡、收卡——見
     // `rejection-wire.test.ts`，那一份還配了核准的對照組。
     expect(toolFrames(session)).toEqual([]);
     expect(session.state.entries.filter((entry) => entry.kind === 'tool')).toEqual([]);
@@ -264,8 +248,8 @@ describe('核准之後，經過線', () => {
     const pending = mixedSession.state.pendings[0];
     if (pending === undefined) throw new Error('沒有掛著的核准請求');
     // **繞過介面直接送**：介面今天一批只送一個決定（`uniformDecisions`），所以畫面上做
-    // 不出這個組合——但那是「還沒做」不是「不能做」：#112 之後閘門逐次呼叫各自判，
-    // 一個被拒不再拖累另一個（`interrupt.test.ts` 那條測試的名字就是這句）。這裡驗的仍
+    // 不出這個組合——但那是「還沒做」不是「不能做」：閘門逐次呼叫各自判，
+    // 一個被拒不拖累另一個（`interrupt.test.ts` 那條測試的名字就是這句）。這裡驗的仍
     // 是**基座**的批次語義（檔頭第 2 條），不是我們介面的理由。
     await mixedSession.client.inputRespond('h4', {
       namespace: [...pending.namespace],
@@ -298,8 +282,8 @@ describe('上行擋下兩種會靜靜壞掉的送法（停在核准點時送新�
     const session = await open(agent, 'h6', '動手');
     await until(session, (state) => state.status === 'awaiting-input');
 
-    // 以前這裡回錯：基座會照跑一輪、把中斷丟掉。現在收下的那句由 pump 停住，等中斷答完才跑
-    // （#629），所以上行不必再擋。
+    // 收下的那句由 pump 停住，等中斷答完才跑（基座自己會照跑一輪、把中斷丟掉），
+    // 所以上行不擋。
     const response = await session.client.runStart('h6', '不管它，我再說一句');
     expect(response.type).toBe('success');
 

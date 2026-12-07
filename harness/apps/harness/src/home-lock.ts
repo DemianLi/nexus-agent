@@ -1,21 +1,20 @@
 /**
- * home 鎖：同一個 harness home 只能起一個 serve，第二個在寫任何檔之前就拒絕
- * （[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)）。
+ * home 鎖：同一個 harness home 只能起一個 serve，第二個在寫任何檔之前就拒絕。
  *
  * 釘選與封存（`thread-organization.ts`）、插件快照（`plugin-snapshot.ts`）、瀏覽器會話密鑰這些 home 層的檔都假設
- * 「只有一個 serve 在寫」。以前這只是 `docs/operations.md` 上的一句提醒：兩台各自把整份集合寫成檔，後寫的蓋掉先寫的；
- * 綁 port 失敗的第二台也早在綁 port 之前就換掉了跑著那台的 `plugin-snapshot.json`。現在拿不到鎖就起不來，
+ * 「只有一個 serve 在寫」：兩台各自把整份集合寫成檔，後寫的蓋掉先寫的；
+ * 綁 port 失敗的第二台在綁 port 之前就會換掉跑著那台的 `plugin-snapshot.json`。所以拿不到鎖就起不來，
  * **而且是在碰 home 底下任何檔之前**。
  *
  * ## 做法：kernel 鎖，握一整個行程
  *
  * 對 `<home>/serve.lock` 拿非阻塞的 `flock(2)`（`kernel-file-lock.ts`，與會話寫租約共用），握到行程結束：
  * 行程不管怎麼死（`kill -9`、當機、致命退出），kernel 都放鎖，不留要人手動清的殘骸。正常收尾由 `close()`
- * 在**最後一步**放，排在寫入都收完之後（見 `serve-run.ts`）。致命退出（#1501）是同一條：`close()` 走完才放，卡住的
+ * 在**最後一步**放，排在寫入都收完之後（見 `serve-run.ts`）。致命退出是同一條：`close()` 走完才放，卡住的
  * `close()` 撐不過 2 秒上限，行程一結束 kernel 就放。致命退出後**立刻重啟**的新行程，在舊行程還沒結束的那一小段時間
  * 會撞上這把鎖（舊行程確實還握著、還在寫）；舊行程一結束就拿得到。
  *
- * **鎖檔是空的，不寫 PID**（Q2 (a)）：PID 只是拿到鎖那一刻的事實，`lsof <鎖檔>` 查的是
+ * **鎖檔是空的，不寫 PID**：PID 只是拿到鎖那一刻的事實，`lsof <鎖檔>` 查的是
  * kernel 現在的答案，不會被 PID 回收誤導。也因此開檔方式能和會話租約共用（`'w'` 會把內容截掉）。
  *
  * ## 偏離（照 docs/plugin-contract.md〈偏離〉登記）
@@ -23,11 +22,11 @@
  * - **偏離 1（基座表達不出來）**：serve 是純 Node 行程，沒有 Electron 的 `requestSingleInstanceLock()`。退到最接近的
  *   實作：跟會話租約同一顆 `flock`（`kernel-file-lock.ts`）對 home 底下一個鎖檔取排他鎖。語意對齊
  *   Electron 那把：碰 home 之前拿、整個行程握著、拿不到就不啟動。**不抄**「把後來的啟動轉給持有者」：serve 沒有視窗可以
- *   拉，持有者的網址帶 token，不能印給另一個行程。
+ *   拉，持有者的網址不能印給另一個行程。
  * - **偏離 2（產品需求）**：nexus 是一台主機多人共用、由管理者用系統帳號起 serve，誤用同一個 home 的機會比個人桌面
  *   高，而且蓋掉的是封存這種會影響模型請求的狀態。所以在 serve 這個入口做硬檢查。
- *   **只擋 serve 對 serve**：一次性 CLI 與 `plugin-change` 共用 home（#1412 寫入口的前提）。
- * - **平台拿不到 flock 時照常起來**（Q1 (a)）：同會話寫租約（`session-lease.ts`），兩道鎖退化的條件一致。呼叫端講一聲。
+ *   **只擋 serve 對 serve**：一次性 CLI 與 `plugin-change` 共用 home。
+ * - **平台拿不到 flock 時照常起來**：同會話寫租約（`session-lease.ts`），兩道鎖退化的條件一致。呼叫端講一聲。
  *   `EACCES` 這類其餘錯誤原樣往外拋，不吞成「退到不鎖」。
  *
  * @module
@@ -40,7 +39,6 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { lockFileExclusive } from './kernel-file-lock.js';
 import type { LockUnavailable, TryLock } from './kernel-file-lock.js';
 
-/** 鎖檔在 home 底下的名字。 */
 export const HOME_LOCK_FILE_NAME = 'serve.lock';
 
 /** 這個 home 已經有另一個 serve 握著鎖。訊息講出哪個 home、鎖檔在哪、怎麼查是誰。 */

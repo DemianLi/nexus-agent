@@ -1,15 +1,15 @@
 /**
- * 一輪失敗在伺服器日誌的那一行（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)）：**純函式**，serve 與測試共用。
+ * 一輪失敗在伺服器日誌的那一行：**純函式**，serve 與測試共用。
  *
  * 管理者從使用者給的時間或 thread，在伺服器日誌找到這一行，用 `日誌第 N 筆` 回頭讀 `sessions/` 底下那份會話日誌，
  * 再用 `request_id` 去問模型閘道那一側「哪一次請求」。**只放編號與失敗碼，不放失敗訊息本文**：訊息可能帶路徑或使用者內容，
  * 那些留在會話日誌，誰能讀照會話日誌的規矩。
  *
- * ## 與 dsh 的偏離（理由 2：產品需求超出 dsh）
+ * ## 多這一行日誌（理由 2：產品需求）
  *
- * dsh 的宿主不把回合失敗另外寫進行程日誌，失敗只在會話日誌與上線的 frame。nexus 是多人共用的 `serve`，管理者看的是一條行程日誌，
+ * nexus 是多人共用的 `serve`，管理者看的是一條行程日誌，
  * 需要一個能從時間或 thread 反查到會話日誌那一筆、再查到閘道那一次請求的入口（#1536）。所以多這一行，並且只放編號與失敗碼，不放訊息本文。
- * JSON 多出的鍵屬於 `settings/logger-console.ts` 偏離二（dsh 沒有 JSON）的延伸。
+ * JSON 多出的鍵屬於 `settings/logger-console.ts` 偏離二的延伸。
  *
  * @module
  */
@@ -33,7 +33,7 @@ export function turnFailedMessage(report: TurnFailedReport): string {
   return `[回合] thread "${report.threadId}"${run} 失敗（${where}第 ${String(report.seq)} 筆）：${report.code}${status}${requestId}`;
 }
 
-/** JSON 模式多出的欄位（#1536）：文字行裡的每一格各一個鍵，不必再從文字拆。 */
+/** JSON 模式多出的欄位：文字行裡的每一格各一個鍵，不必再從文字拆。 */
 export interface TurnFailedFields {
   readonly thread_id: string;
   readonly run_id?: string;

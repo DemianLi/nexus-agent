@@ -1,17 +1,17 @@
 /**
- * 連線之後送出的錯誤也不印網址的 query（[#2669](https://github.com/DemianLi/nexus-agent/issues/2669)）：server 會把請求行寫進錯誤回應，
+ * 連線之後送出的錯誤也不印網址的 query：server 會把請求行寫進錯誤回應，
  * SDK 原樣帶進 `tools/call` 與 `tools/list` 的錯誤。真 server 跑舊、新兩種協議，回顯由夾具的 `failRpcMethod(…, true)` 造。
  */
 
 import type { Client, Tool } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it } from 'vitest';
-import { attemptsOn, connectGeneration, openClient, withUrlScrubbing } from './connection.js';
-import type { Attempts } from './connection.js';
+import { attemptsOn, connectGeneration, openClient, withUrlScrubbing } from '@nexus/mcp-pool';
+import type { Attempts } from '@nexus/mcp-pool';
 import { startLegacyHttp, startModernHttp } from './http-fixtures.js';
 import type { HttpFixture } from './http-fixtures.js';
 import { isConnectionLost, mcpConfigSchema } from './index.js';
-import { redactorFor } from './credentials.js';
-import { createRedactor } from './redact.js';
+import { redactorFor } from '@nexus/mcp-pool';
+import { createRedactor } from '@nexus/mcp-pool';
 
 const TOKEN = 'QSECRET9f3a';
 

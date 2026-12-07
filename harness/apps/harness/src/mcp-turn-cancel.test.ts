@@ -1,5 +1,5 @@
 /**
- * **按停止之後，MCP 那支慢呼叫在 server 那一側也被取消**——[#1985](https://github.com/DemianLi/nexus-agent/issues/1985) 的驗收。
+ * **按停止之後，MCP 那支慢呼叫在 server 那一側也被取消**。
  *
  * 走真的進入點（`ThreadPump`）與真的 stdio 子行程：慢查詢被呼叫時往記號檔寫 `started`，server 收到取消時寫 `cancelled`。
  * 判準是 server 那一側的記號，不是 client 看到什麼；停止訊號沒交進 MCP 請求的話，這一輪要等慢查詢自己睡醒（{@link SLOW_QUERY_MS}）才落定。
@@ -7,22 +7,23 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MemorySaver } from '@langchain/langgraph';
 import { TOOL_ABORTED, TOOL_TIMEOUT } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { CHANGELOG, SLOW_QUERY, SLOW_QUERY_MS, SLOW_REPORT_URI } from './mcp-fixture-server.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const SLOW_TOOL = `mcp__docs__${SLOW_QUERY}`;
@@ -32,12 +33,8 @@ let dir: string;
 let slowLog: string;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-mcp-cancel-'));
+  dir = temps.tempDir('nexus-mcp-cancel-');
   slowLog = join(dir, 'slow.log');
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 /** 記號檔目前的每一行；還沒寫過就是空的。 */
@@ -77,16 +74,11 @@ async function assemble(turns: readonly ScriptedTurn[], toolCallTimeoutMs?: numb
         // 量的不是核准：這台的工具都不問。
         approval: { default: 'allow' },
         ...(toolCallTimeoutMs !== undefined && { toolCallTimeoutMs }),
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', 'tsx', FIXTURE_SERVER],
-          env: { FIXTURE_SLOW_LOG: slowLog },
-        },
+        connection: stdioConnection(FIXTURE_SERVER, { FIXTURE_SLOW_LOG: slowLog }),
       })),
     ],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'mcp-cancel');
+  const pump = new ThreadPump(built.agent, 'mcp-cancel');
   const detach = built.attachSession(pump.sessions);
   const root = (): readonly SessionEvent[] =>
     pump.sessions.list().find((entry) => entry.address.kind === 'root')?.log.events ?? [];

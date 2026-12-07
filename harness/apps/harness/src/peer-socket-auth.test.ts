@@ -1,5 +1,5 @@
 /**
- * 對話行程 socket 上的驗證（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)）：目錄權限與擁有者，以及「只有對話行程的入口建它」。
+ * 對話行程 socket 上的驗證：目錄權限與擁有者，以及「只有對話行程的入口建它」。
  */
 
 import { statSync } from 'node:fs';
@@ -39,6 +39,14 @@ describe('openPeerSocketAuth', () => {
     const auth = await openPeerSocketAuth(await socketIn(0o700));
     expect(auth.authenticate(new Headers())).toEqual({ kind: 'owner' });
     expect(auth.directory).toBe(directory);
+  });
+
+  it('socket 上沒有身分標頭就是內部擁有者，不是任何一種帳號角色', async () => {
+    const auth = await openPeerSocketAuth(await socketIn(0o700));
+    const principal = auth.authenticate(new Headers());
+    expect(principal).toEqual({ kind: 'owner' });
+    expect(principal).not.toHaveProperty('role');
+    expect(principal).not.toHaveProperty('accountId');
   });
 
   it.each([0o755, 0o750, 0o770, 0o701, 0o600])('權限 %o：起不來', async (mode) => {

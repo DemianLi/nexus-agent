@@ -1,9 +1,9 @@
 /**
- * **「模型呼叫的失敗」的記號只標在真的是模型呼叫失敗的錯上**（[#1778](https://github.com/DemianLi/nexus-agent/issues/1778)，接 #1763）。
+ * **「模型呼叫的失敗」的記號只標在真的是模型呼叫失敗的錯上**。
  *
- * 記號決定失敗分類器敢不敢套「只看結構」的連線規則（`ECONNREFUSED`、串流中段的 in-band 錯誤…）。#1763 之後記號在剝 `MiddlewareError`
- * 包裝時保留，而當時的標記點（`emptyResponse` 那一層）在 plugin 的 `wrapModelCall` 外面——插件自己拋的錯也被標成模型的 `TRANSPORT`。
- * 現在標在最內層（`turn-cancel.ts` 的 `createTurnCancelModelSignal`），插件的錯碰不到。
+ * 記號決定失敗分類器敢不敢套「只看結構」的連線規則（`ECONNREFUSED`、串流中段的 in-band 錯誤…）。記號在剝 `MiddlewareError`
+ * 包裝時保留，所以標記點不能在 plugin 的 `wrapModelCall` 外面，否則插件自己拋的錯也會被標成模型的 `TRANSPORT`。
+ * 標記點在最內層（`turn-cancel.ts` 的 `createTurnCancelModelSignal`），插件的錯碰不到。
  *
  * 走 serve 的路（真的 `createLiveModel`＋`createNexusAgent`＋`ThreadPump`＋loopback 端點，同 `invalid-credential-wiring.test.ts`），
  * 讀 `turn/failed.error`。每一格都配一個反例，不然「一律回 UNKNOWN」也會綠：
@@ -16,17 +16,12 @@
  * | 模型（端點在回應中途斷線），沒有插件 | 同上 | `TRANSPORT` |
  * | 模型（開頭就 502） | | `SERVER`／502 |
  *
- * 串流中段的 in-band 503 仍是 `SERVER`／503，由 `serve-inband-mid-failed.test.ts` 守著（不改）。
+ * 串流中段的 in-band 503 仍是 `SERVER`／503，由 `serve-inband-mid-failed.test.ts` 守著。
  *
  * **零憑證、零外部連線**。
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { MemorySaver } from '@langchain/langgraph';
 import { withModelCallStep } from '@nexus/core';
 import type { PluginEntry, SessionEvent } from '@nexus/core';
@@ -37,12 +32,14 @@ import { createNexusAgent } from './agent-factory.js';
 import { LIVE_API_KEY_ENV, createLiveModel } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { listenHttp } from './fake-openai.testkit.js';
+
+const temps = useTempDirs();
 
 type Behavior = 'ok' | 'head-502' | 'mid-disconnect';
 
-let root: string;
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let behavior: Behavior;
 let requests: number;
@@ -57,11 +54,11 @@ const chunk = (delta: Record<string, unknown>, reason: string | null): string =>
   })}\n\n`;
 
 beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'model-failure-mark-'));
+  temps.tempDir('model-failure-mark-');
   behavior = 'ok';
   requests = 0;
   vi.stubEnv(LIVE_API_KEY_ENV, 'nvapi-fake-for-loopback-only');
-  server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  server = await listenHttp((request: IncomingMessage, response: ServerResponse) => {
     requests += 1;
     request.resume();
     request.on('end', () => {
@@ -81,15 +78,12 @@ beforeEach(async () => {
       response.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
-  rmSync(root, { recursive: true, force: true });
+  await server.close({ closeAllConnections: true });
 });
 
 /** cause 帶 `ECONNREFUSED` 的錯：MCP 伺服器連不上那種形狀。 */
@@ -141,7 +135,7 @@ async function failure(
     plugins,
     streamRetry: streamRetryOptionsOf(config.retryPolicy),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'model-failure-mark');
+  const pump = new ThreadPump(built.agent, 'model-failure-mark');
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '嗨' }).then(

@@ -1,5 +1,5 @@
 /**
- * 模型讀附件的路由只露出**這條 thread 的日誌引用過的檔案**（[#1773](https://github.com/DemianLi/nexus-agent/issues/1773)）。
+ * 模型讀附件的路由只露出**這條 thread 的日誌引用過的檔案**。
  *
  * 前半是 backend 層：真的 `AttachmentStore`（檔案真的存在 `files/` 底下），scope 是可變的事件陣列，逐個動作（`read`、`readRaw`、
  * `downloadFiles`、`ls`、`glob`、`grep`）量「看得到／看不到」，以及「看不到」跟「不存在」逐字一樣。後半是產品路徑：真的
@@ -14,12 +14,12 @@
  * 5. `referencedFilePaths` 不比檔名（只用雜湊找同目錄的所有別名）→ 「檔名別名各自一條」紅。
  * 6. `agent-factory.ts` 的 `attachmentScope.bind(sessions.root)` 拿掉 → 產品路徑「A 的子代理讀得到」紅（綁不上就什麼都不露出）。
  * 7. `readRaw`、`downloadFiles` 的可見判斷各自拿掉 → 對應的「跟不存在逐字一樣」紅。
- * 8. `ThreadScopedAttachmentBackend[COPY_SOURCE]` 的可見判斷拿掉（#2289）→ 「複製的來源」那兩條紅。
+ * 8. `ThreadScopedAttachmentBackend[COPY_SOURCE]` 的可見判斷拿掉 → 「複製的來源」那兩條紅。
  *
  * **零憑證、零外部連線**：模型是腳本，儲存放 `/var/tmp`。
  */
 
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import type { BaseMessage } from '@langchain/core/messages';
@@ -28,7 +28,7 @@ import { COPY_SOURCE, SEARCH_ABORTED } from '@nexus/core';
 import type { AttachmentRef, SessionEvent } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import {
@@ -42,7 +42,10 @@ import type { GlobPathsResult, GrepPathsResult } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { until } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const event = (type: string, data: unknown): SessionEvent =>
   ({ type, seq: 0, time: 0, data }) as unknown as SessionEvent;
@@ -54,12 +57,8 @@ let home: string;
 let store: AttachmentStore;
 
 beforeEach(async () => {
-  home = await mkdtemp(join('/var/tmp', 'nexus-attachment-route-'));
+  home = temps.tempDir('nexus-attachment-route-', { base: '/var/tmp' });
   store = new AttachmentStore(attachmentsRootOf(home));
-});
-
-afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
 });
 
 /** 存一份檔案，回日誌上的檔案參照與它在路由底下的路徑。 */
@@ -667,14 +666,6 @@ describe('產品路徑：兩條 thread 共用一個儲存，前景子代理跟�
   const GP = GENERAL_PURPOSE_SUBAGENT.name;
   const SECRET = 'KOHAKU-5520';
 
-  async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-    const start = Date.now();
-    while (!predicate()) {
-      if (Date.now() - start > ms) throw new Error('等太久了');
-      await new Promise((resolve) => setTimeout(resolve, 2));
-    }
-  }
-
   /** 一條 thread：root 委派給子代理，子代理 `read_file` 讀 `readPath`。回傳子代理讀到的 tool 訊息文字。 */
   async function subagentReads(
     threadId: string,
@@ -699,7 +690,7 @@ describe('產品路徑：兩條 thread 共用一個儲存，前景子代理跟�
       summarization: false,
       observationPolicy: false,
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, threadId);
+    const pump = new ThreadPump(built.agent, threadId);
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

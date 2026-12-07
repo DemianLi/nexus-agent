@@ -1,12 +1,12 @@
 /**
- * **工具結果記不進日誌：這一步失敗，卡收成 failed＋`TOOL_OUTCOME_UNKNOWN`**（[#1665](https://github.com/DemianLi/nexus-agent/issues/1665)）。
+ * **工具結果記不進日誌：這一步失敗，卡收成 failed＋`TOOL_OUTCOME_UNKNOWN`**。
  *
  * `containment.test.ts` 證的是 middleware 那一層會補一顆合成的錯誤結果再拋原錯。這一份走完整條：腳本模型 →
  * `createNexusAgent`（圍堵記工具事件）→ `ThreadPump`（日誌、工具卡）→ `@nexus/wire` 的折疊器，證那個錯真的讓這一輪失敗，
  * 卡也真的收在日誌補的那一顆上，不是停在「執行中」或折疊器自己補的那一格。
  *
  * 拒收是真的：工具的 artifact 比 {@link SESSION_EVENT_MAX_DEPTH} 深，`SessionLog.append` 自己拋，不是 spy 造的。
- * 照 dsh `agent.ts:344-355`：結果記不進去先補一顆 UNKNOWN 的錯誤結果，再拋原錯。
+ * 結果記不進去先補一顆 UNKNOWN 的錯誤結果，再拋原錯。
  */
 
 import { tool } from '@langchain/core/tools';
@@ -20,7 +20,6 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const TOOL_NAME = 'deep_probe';
 const CALL_ID = 'call-deep';
@@ -64,7 +63,7 @@ describe('工具結果記不進日誌（#1665）', () => {
       checkpointer: new MemorySaver(),
       plugins: [deepPlugin],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'tool-result-rejected');
+    const pump = new ThreadPump(built.agent, 'tool-result-rejected');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

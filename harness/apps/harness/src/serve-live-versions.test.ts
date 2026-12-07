@@ -1,5 +1,5 @@
 /**
- * 快照裡「活著的設定版本」（[#1442](https://github.com/DemianLi/nexus-agent/issues/1442)）：量的是產品路徑
+ * 快照裡「活著的設定版本」：量的是產品路徑
  * （`runServe` 加真的 wire client）——開幾條 thread、在中間用 home 層改設定，讀 home 底下那份 JSON 檔。
  *
  * 清單的單元層（哪些列綁、表怎麼增減、`current` 怎麼算）在 `plugin-live-versions.test.ts`。這一檔只問端到端：
@@ -7,18 +7,19 @@
  * 開機後快照不變。
  */
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { sessionDirectoryName } from '@nexus/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient, useCleanup } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { aiDone, idleWithContent, runServeDriver, settle } from './log-derived-history.fixture.js';
 import type { Body, DriverRun, Reply, Script } from './log-derived-history.fixture.js';
 import { seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
+import { changePlugin } from './plugin-change.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { declarationSignature } from './plugin-row-state.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
@@ -26,8 +27,10 @@ import type { PluginSnapshot, PluginSnapshotRow } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { hmacHashOf, loadConfigHashKey } from './session-header-metadata.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { sayOrError as say } from './serve-under-test.fixture.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 beforeAll(() => {
@@ -39,8 +42,8 @@ afterAll(() => {
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+const { defer } = useCleanup();
 
 interface Home {
   readonly env: NodeJS.ProcessEnv;
@@ -54,8 +57,7 @@ interface Home {
 }
 
 function home(): Home {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-live-versions-serve-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-live-versions-serve-');
   chmodSync(dir, 0o700);
   const snapshotPath = join(dir, PLUGIN_SNAPSHOT_FILE_NAME);
   return {
@@ -70,29 +72,17 @@ function home(): Home {
   };
 }
 
-async function start(env: NodeJS.ProcessEnv): Promise<RunningServe> {
+async function start(
+  env: NodeJS.ProcessEnv,
+  { journalOnly = false }: { journalOnly?: boolean } = {},
+): Promise<RunningServe> {
   const server = (await runServe({
-    argv: ['--port', '0'],
+    argv: ['--port', '0', ...(journalOnly ? [] : ['--patch', OPTIONAL_ROWS_PATCH])],
     log: () => undefined,
     env,
   })) as RunningServe;
   running = server;
   return server;
-}
-
-/** 這條 thread 上說一句，讓它組裝一次；建不起來就回錯誤訊息。 */
-async function say(server: RunningServe, thread: string): Promise<string | undefined> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(thread).catch((error: unknown) => error as Error);
-  if (events instanceof Error) return events.message;
-  try {
-    const started = await client.runStart(thread, '說點什麼');
-    if (started.type === 'error') return started.message;
-    await foldTurn(events);
-    return undefined;
-  } finally {
-    await events.return?.(undefined);
-  }
 }
 
 const rowOf = (snapshot: PluginSnapshot, id: string): PluginSnapshotRow => {
@@ -125,27 +115,27 @@ describe('活著的設定版本（#1442）', () => {
       expect(live?.[0]).toMatchObject({ current: true, threads: ['t1', 't2'] });
       expect(live?.[0]?.version).toMatch(/^hmac-sha256:[0-9a-f]{16}$/u);
     }
-    // 遷上樹的 skills（#1446）也是掛上的列、next-thread 那一類：自動進表，沒有為它加任何程式。
+    // 遷上樹的 skills 也是掛上的列、next-thread 那一類：自動進表。
     expect(rowOf(first, 'skills').live?.[0]).toMatchObject({
       current: true,
       threads: ['t1', 't2'],
     });
-    // feedback（#1456）同一類：樹上的列、掛上、next-thread。
+    // feedback 同一類：樹上的列、掛上、next-thread。
     expect(rowOf(first, 'feedback').live?.[0]).toMatchObject({
       current: true,
       threads: ['t1', 't2'],
     });
-    // ask-user（#1458）也一樣：樹上的列、掛上、next-thread；沒有為它加任何程式。
+    // ask-user 也一樣：樹上的列、掛上、next-thread。
     expect(rowOf(first, 'ask-user').live?.[0]).toMatchObject({
       current: true,
       threads: ['t1', 't2'],
     });
-    // agent-instructions（#1474）也一樣：遷上樹之後它是樹上的列、掛上、next-thread，兩條 thread 各綁一次（#1479）。
+    // agent-instructions 也一樣：樹上的列、掛上、next-thread，兩條 thread 各綁一次。
     expect(rowOf(first, 'agent-instructions').live?.[0]).toMatchObject({
       current: true,
       threads: ['t1', 't2'],
     });
-    // system-prompt（#1477）也一樣：樹上的列、掛上、next-thread，兩條 thread 各綁一次；沒有為它加任何程式。
+    // system-prompt 也一樣：樹上的列、掛上、next-thread，兩條 thread 各綁一次。
     expect(rowOf(first, 'system-prompt').live?.[0]).toMatchObject({
       current: true,
       threads: ['t1', 't2'],
@@ -205,7 +195,10 @@ describe('活著的設定版本（#1442）', () => {
         '',
       ].join('\n'),
     );
-    const server = await start(h.env);
+    expect(await changePlugin({ op: 'enable', id: 'echo' }, { env: h.env })).toMatchObject({
+      outcome: 'recorded',
+    });
+    const server = await start(h.env, { journalOnly: true });
     expect(await say(server, 'ok')).toBeUndefined();
     const snapshot = h.snapshot();
     // 起動期讀的列：生效的是啟動那一份，不進表。
@@ -269,12 +262,21 @@ describe('活著的設定版本（#1442）', () => {
 
   it('停用之後開出下一條 thread：舊版沒有任何一版是 current，列得出還握著它的 thread（PM 審查第 3 項）', async () => {
     const h = home();
-    const server = await start(h.env);
+    for (const id of ['echo', 'goal']) {
+      expect(await changePlugin({ op: 'enable', id }, { env: h.env })).toMatchObject({
+        outcome: 'recorded',
+      });
+    }
+    const server = await start(h.env, { journalOnly: true });
     expect(await say(server, 't1')).toBeUndefined();
     expect(rowOf(h.snapshot(), 'todo').live).toMatchObject([{ current: true, threads: ['t1'] }]);
 
     // 兩種「列不再掛上」：todo 是相容層的列、echo 是樹上的列，各停用一次。
-    h.patch(['- id: todo', '  disabled: true', '- id: echo', '  disabled: true', ''].join('\n'));
+    for (const id of ['todo', 'echo']) {
+      expect(await changePlugin({ op: 'disable', id }, { env: h.env })).toMatchObject({
+        outcome: 'recorded',
+      });
+    }
     expect(await say(server, 't2')).toBeUndefined();
     const snapshot = h.snapshot();
     for (const id of ['todo', 'echo']) {
@@ -326,16 +328,13 @@ describe('活著的設定版本（#1442）', () => {
     const server = await start(h.env);
     const client = await serveClient(server);
     const events = await client.openEvents('only-read');
-    try {
-      expect(rowOf(h.snapshot(), 'todo').live?.[0]?.threads).toEqual(['only-read']);
-    } finally {
-      await events.return?.(undefined);
-    }
+    defer(() => events.return?.(undefined));
+    expect(rowOf(h.snapshot(), 'todo').live?.[0]?.threads).toEqual(['only-read']);
   }, 60_000);
 
   it('開機後、還沒組裝任何 thread：快照每一列都沒有 live，鍵與以前相同（驗收 G）', async () => {
     const h = home();
-    await start(h.env);
+    await start(h.env, { journalOnly: true });
     const snapshot = h.snapshot();
     expect(snapshot.rows.length).toBeGreaterThan(40);
     for (const row of snapshot.rows) {
@@ -354,7 +353,7 @@ describe('活著的設定版本（#1442）', () => {
   }, 60_000);
 });
 
-// ── 子代理只綁 root（驗收 F2）────────────────────────────────────────────────────────────
+// ── 子代理只綁 root────────────────────────────────────────────────────────────
 
 const markerOf = (body: Body): string => {
   const first = body.messages.find((message) => message.role === 'user');

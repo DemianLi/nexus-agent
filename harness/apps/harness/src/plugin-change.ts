@@ -1,9 +1,8 @@
 /**
- * 後台插拔的寫入口：停用、啟用、整份替換一列的設定、恢復成繼承值，每一次追加一筆進變更紀錄
- * （[#1412](https://github.com/DemianLi/nexus-agent/issues/1412)，Part of #1385）。
+ * 後台插拔的寫入口：停用、啟用、整份替換一列的設定、恢復成繼承值，每一次追加一筆進變更紀錄。
  *
  * 入口是主機端的 `plugin-cli.ts`。沒有管理員身分，所以不開 wire 路由（見 `plugin-snapshot.ts` 偏離登記第 1 條同一個理由）；
- * 進得了主機的人本來就能手改 `cordis.patch.yml`，這裡沒有放寬任何權限，只是把改動記下來。
+ * 進得了主機的人本來就能手改紀錄檔或換 `--patch`，這裡沒有放寬任何權限，只是把改動記下來。
  *
  * ## 被更高層（`--patch`）蓋掉時
  *
@@ -12,17 +11,16 @@
  * | 停用／啟用 | **照寫、回報 `overridden`** |
  * | 改設定／恢復 | **寫入前就拒絕** |
  *
- * 新值**等於繼承值**時拿掉那一列的覆蓋，不抄一份：紀錄裡記成恢復、帶 `requested: 'config-set'`
- * （PM 2026-10-13）。
+ * 新值**等於繼承值**時拿掉那一列的覆蓋，不抄一份：紀錄裡記成恢復、帶 `requested: 'config-set'`。
  *
  * ## 寫入前先驗
  *
  * 只增不改沒有回滾，所以驗證在追加之前、**在同一把鎖裡**（兩個寫入口同時進來，後拿到鎖的驗證時已經看得到前一筆）：
  * 折完、疊完（含 `--patch`）、`validateEntries`（關不掉的名單）、那一列的設定格式、模組載得進來。驗不過就**在同一把鎖裡
- * 追加一筆 `rejected`**（操作者、要做的操作、列 id、原因原文，**不帶要寫入的值**，#1414），再拋 {@link PluginChangeRejected}；
- * 它不折，清單不變。「沒有改變任何東西，沒有寫」（已經是那個狀態）不是拒絕，照舊什麼都不寫。
+ * 追加一筆 `rejected`**（操作者、要做的操作、列 id、原因原文，**不帶要寫入的值**），再拋 {@link PluginChangeRejected}；
+ * 它不折，清單不變。「沒有改變任何東西，沒有寫」（已經是那個狀態）不是拒絕，什麼都不寫。
  *
- * `apply` 裡才會發生的事（值檢查、`requires` 缺件、撞名）靠試掛（`plugin-trial.ts`，#2073）：照 serve 啟動試組那一次組一份寫下去之後的
+ * `apply` 裡才會發生的事（值檢查、`requires` 缺件、撞名）靠試掛（`plugin-trial.ts`）：照 serve 啟動試組那一次組一份寫下去之後的
  * 清單，有新冒出的失敗就拒收。「新」的判法：必掛的列一律算新；樹上的列缺服務是等提供者，不算；同一列、同一步、同一句原因、
  * 宣告也沒變的失敗不算。寫下去之後的那一份有列掉了，才再試掛一次現在的清單當基準。試掛的環境只有呼叫端給的 `--patch` 與
  * `--workspace`，只在 serve 環境裡掉的列在 thread 組裝時才掉（`thread-plugin-list.ts`）。
@@ -33,13 +31,13 @@
  *
  * ## 偏離登記
  *
- * 1. **記「誰」**：這裡記主機帳號；sudo 前原本登入的帳號是從環境變數自報的，標在 `invokerSource`，不是身分認證（加 4）。
- * 2. **變更歷史**：這是產品需求（決議 §3-5 第 18 條）。
- * 3. **寫入回報帶 actor、序號、前後值**：CLI 與日誌**不印設定值**，只印哪幾個欄位變了（加 7）。
+ * 1. **記「誰」**：這裡記主機帳號；sudo 前原本登入的帳號是從環境變數自報的，標在 `invokerSource`，不是身分認證。
+ * 2. **變更歷史**：這是產品需求。
+ * 3. **寫入回報帶 actor、序號、前後值**：CLI 與日誌**不印設定值**，只印哪幾個欄位變了。
  * 4. **沒有「寫入後協調失敗就寫回舊文件」**：
  *    我們的寫入口是另一個行程，樹在 serve 裡，下一條 thread 才重讀；紀錄追加之後沒有可以協調的對象，所以才把驗證全部
  *    搬到追加之前。
- * 5. **紀錄裡留著舊的 `disable`、而那一列後來改成關不掉時，救得回來**（[#1619](https://github.com/DemianLi/nexus-agent/issues/1619)）：
+ * 5. **紀錄裡留著舊的 `disable`、而那一列後來改成關不掉時，救得回來**：
  *    找列與找繼承值不檢查保護名單，只有寫入之後的整份清單才檢查，所以 `enable` 寫得進去、新的 `disable` 照樣被拒；
  *    清單還壞著時別的改動也被拒，訊息帶 `plugin enable <id>` 那一句修法（`plugin-config.ts` 的 `assertNotProtected`）。
  *    這一條跟第 2 條同屬寫入口本身那條理由 2（稽核）。
@@ -56,10 +54,9 @@ import { resolveEntriesPerEntry } from '@nexus/core';
 
 import { resolveHarnessHome } from './harness-home.js';
 import {
-  assertPrivateFile,
   composeEntries,
   defaultSources,
-  JOURNAL_FILE_ROLE,
+  checkJournalFile,
   loadPluginConfig,
   PluginConfigError,
   prepareJournal,
@@ -75,6 +72,7 @@ import {
 import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
 import { pluginSnapshotPath } from './plugin-snapshot.js';
 import { classOfRow } from './plugin-row-classes.js';
+import { ROW_RULES } from './plugin-row-rules.js';
 import { trialMount } from './plugin-trial.js';
 import type { TrialFailure } from './plugin-trial.js';
 
@@ -87,7 +85,7 @@ export type PluginChange =
 /**
  * 這一筆驗不過、沒有生效。訊息指名原因。
  *
- * 驗證那一段的拒絕會在同一把鎖裡追加一筆 `rejected`（#1414），{@link seq} 是那一筆的序號；
+ * 驗證那一段的拒絕會在同一把鎖裡追加一筆 `rejected`，{@link seq} 是那一筆的序號；
  * 還沒進到驗證的錯（參數解析、`--file` 讀不到、紀錄壞了）不是這個類別，也不記。
  */
 export class PluginChangeRejected extends Error {
@@ -171,11 +169,9 @@ export function hostActor(
   };
 }
 
-/** 關掉會讓有 `--workspace` 的 serve 之後每條新 thread 都建不起來的列（`assembly-root.ts:803-818`）。 */
-const WORKSPACE_REQUIRED_ROWS: ReadonlySet<string> = new Set([
-  'sandbox-policy',
-  'permission-presets',
-]);
+function isWorkspaceRequiredRow(id: string): boolean {
+  return ROW_RULES.some((rule) => rule.id === id && rule.workspaceRequired !== undefined);
+}
 
 /** 試掛期間紀錄被追加時，最多重試幾次。 */
 const TRIAL_RETRY_LIMIT = 5;
@@ -203,15 +199,13 @@ function changedKeys(
 /**
  * 寫一次變更。
  *
- * **先 {@link prepareJournal}**：紀錄檔還不在、舊的 `cordis.patch.yml` 在的時候，寫入口直接建出紀錄檔卻不遷移的話，
- * 舊檔就變成「遷移後又出現」被略過，使用者的改動靜靜失效。
+ * **先 {@link prepareJournal}**：確保紀錄檔在，再追加。
  *
- * @param change - 要做什麼。
  * @param options - env、`--patch`、時間、誰。
  * @returns 結果；`recorded` 或 `unchanged`（沒有改變任何東西，沒寫）。
  * @throws {PluginChangeRejected} 驗不過：不存在的 id、關不掉的列、設定格式不合、被 `--patch` 蓋掉的設定、試掛時有新冒出的失敗。
  *   已記成 `rejected`。
- * @throws {PluginConfigError} 清單本身讀不了，或舊的 patch 檔壞了。
+ * @throws {PluginConfigError} 清單本身讀不了。
  * @throws {PluginJournalError} 紀錄壞了（不在壞掉的檔後面追加）、等不到鎖。
  */
 export async function changePlugin(
@@ -265,7 +259,7 @@ export async function changePlugin(
   let effect: ChangeEffect | undefined;
   let fields: string[] = [];
   let unchangedReason: string | undefined;
-  // 驗不過的那一次：在鎖裡換成一筆 `rejected` 寫下去，寫完再拋這個錯（#1414）。
+  // 驗不過的那一次：在鎖裡換成一筆 `rejected` 寫下去，寫完再拋這個錯。
   let rejection: PluginChangeRejected | undefined;
   // 上一次放開鎖時要試掛的那一筆，與當時最後一筆的序號。
   let pending: { body: JournalBody; seq: number | undefined } | undefined;
@@ -286,10 +280,10 @@ export async function changePlugin(
         actor: options.actor ?? hostActor(env),
         ...(options.now !== undefined && { now: options.now }),
         warn: (message) => warnings.push(message),
-        check: (file) => assertPrivateFile(file, JOURNAL_FILE_ROLE),
+        check: checkJournalFile,
       },
       async (records): Promise<JournalBody | undefined> => {
-        // 驗不過不在這裡拋：換成一筆 `rejected` 交給 `appendJournalRecord` 寫進去，寫完才在下面拋（#1414）。
+        // 驗不過不在這裡拋：換成一筆 `rejected` 交給 `appendJournalRecord` 寫進去，寫完才在下面拋。
         // 原文進紀錄（0600，前後值本來就是明文）；要寫入的值一個位元組都不進來。
         const reject = (message: string): JournalBody => {
           rejection = new PluginChangeRejected(message);
@@ -297,7 +291,7 @@ export async function changePlugin(
         };
 
         // 1. 這一列。用不含 `--patch` 的清單找：寫入口看的是「紀錄加出貨」。
-        // **找列這一步不檢查保護名單**（#1619）：紀錄裡留著一筆舊的 `disable`（那一列以前關得掉）時，這裡也拋的話連 `enable`
+        // **找列這一步不檢查保護名單**：紀錄裡留著一筆舊的 `disable`（那一列以前關得掉）時，這裡也拋的話連 `enable`
         // 都寫不進去，沒有任何指令救得回來。這一步只拿 target 與 name；寫入之後的整份清單照樣在第 3 步完整驗過。
         const own = defaultSources({ serve: true, env, warn });
         const current = composeEntries(own, { allowDisabledProtected: true });
@@ -503,10 +497,10 @@ export async function changePlugin(
               '紀錄照寫，但清單上的效果不變。',
           );
         }
-        if (body.op === 'disable' && WORKSPACE_REQUIRED_ROWS.has(change.id)) {
+        if (body.op === 'disable' && isWorkspaceRequiredRow(change.id)) {
           warnings.push(
-            `停用 ${change.id}：serve 帶 --workspace 時，之後每條新 thread 都會建不起來` +
-              '（assembly-root.ts:803-818）。照寫了；要救回來就啟用它。',
+            `停用 ${change.id}：serve 帶 --workspace 時，之後每條新 thread 都會建不起來。` +
+              '照寫了；要救回來就啟用它。',
           );
         }
         return body;

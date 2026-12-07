@@ -1,12 +1,16 @@
-//! 真的 spawner、真的核心（#1946）。只在 Linux 跑；核心沒有 Landlock 時整組跳過，
+//! 真的 spawner、真的核心。只在 Linux 跑；核心沒有 Landlock 時整組跳過，
 //! 但設了 `NEXUS_REQUIRE_LANDLOCK=1`（CI）就改成紅，免得跳過看起來跟綠燈一樣。
 //!
 //! 需要 `--features test-hooks`（partial 那條用它把 ABI 壓低，啟動前訊號那條用它延後子行程的 setsid，子行程 panic 那幾條用它讓子行程故意 panic）。
+
+#![cfg(target_os = "linux")]
 
 mod common;
 
 use nexus_sandbox_spawner::protocol::{self, Event, FailKind, Mode, Request, Spawn};
 use std::io::{Read, Write};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixDatagram;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -34,7 +38,6 @@ fn probe() -> PathBuf {
     .clone()
 }
 
-/// S5 的窄讀清單（https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/nexus-cordis-rust-feasibility-2026-10-22.md 的 S5），加上探針所在的目錄。
 fn readable() -> Vec<Vec<u8>> {
     let mut roots: Vec<Vec<u8>> = ["/usr", "/bin", "/lib", "/lib64", "/etc", "/proc"]
         .iter()
@@ -213,17 +216,9 @@ fn request(id: u32, ws: &Path, argv: &[&str]) -> Spawn {
     }
 }
 
-/// 起一個正常的 spawner；啟動失敗（`Unavailable`）時回 None（`NEXUS_REQUIRE_LANDLOCK=1` 時直接紅）；核心沒有 Landlock 不算啟動失敗，子行程照常 panic。
-fn start() -> Option<Spawner> {
-    let (s, first) = start_with(&[], None);
+fn ready_or_skip(s: Spawner, first: Event) -> Option<Spawner> {
     match first {
-        Event::Ready {
-            filter_insns,
-            landlock_abi,
-        } => {
-            assert!(filter_insns > 10 && landlock_abi >= 1);
-            Some(s)
-        }
+        Event::Ready { .. } => Some(s),
         Event::Unavailable { .. }
             if std::env::var("NEXUS_REQUIRE_LANDLOCK").as_deref() != Ok("1") =>
         {
@@ -232,6 +227,19 @@ fn start() -> Option<Spawner> {
         }
         other => panic!("spawner 沒有準備好：{other:?}"),
     }
+}
+
+/// 起一個正常的 spawner；啟動失敗（`Unavailable`）時回 None（`NEXUS_REQUIRE_LANDLOCK=1` 時直接紅）；核心沒有 Landlock 不算啟動失敗，子行程照常 panic。
+fn start() -> Option<Spawner> {
+    let (s, first) = start_with(&[], None);
+    if let Event::Ready {
+        filter_insns,
+        landlock_abi,
+    } = first
+    {
+        assert!(filter_insns > 10 && landlock_abi >= 1);
+    }
+    ready_or_skip(s, first)
 }
 
 macro_rules! spawner {
@@ -1107,16 +1115,7 @@ fn a_signal_sent_before_start_arrives_after_start() {
 /// 起一個「第一個子行程會在 `when`（early／late）panic」的 spawner；核心沒有 Landlock 時回 None（`NEXUS_REQUIRE_LANDLOCK=1` 時直接紅）。
 fn start_panicking(when: &str) -> Option<Spawner> {
     let (s, first) = start_with(&[("NEXUS_SPAWNER_TEST_CHILD_PANIC", when)], None);
-    match first {
-        Event::Ready { .. } => Some(s),
-        Event::Unavailable { .. }
-            if std::env::var("NEXUS_REQUIRE_LANDLOCK").as_deref() != Ok("1") =>
-        {
-            eprintln!("跳過：這個核心沒有 Landlock（{first:?}）");
-            None
-        }
-        other => panic!("spawner 沒有準備好：{other:?}"),
-    }
+    ready_or_skip(s, first)
 }
 
 /// 子行程 panic 要報成 `Failed`（`Resource`、說明含 `panic`），不是 `Started` 加 `Exited`。
@@ -1151,9 +1150,8 @@ fn assert_spawner_still_works_and_id_1_stays_failed(s: &mut Spawner) {
     );
 }
 
-#[test]
-fn a_child_panicking_before_setsid_is_a_failed_start() {
-    let Some(mut s) = start_panicking("early") else {
+fn a_child_panicking_at_is_a_failed_start(when: &str) {
+    let Some(mut s) = start_panicking(when) else {
         return;
     };
     let ws = temp_dir("ws");
@@ -1163,14 +1161,13 @@ fn a_child_panicking_before_setsid_is_a_failed_start() {
 }
 
 #[test]
+fn a_child_panicking_before_setsid_is_a_failed_start() {
+    a_child_panicking_at_is_a_failed_start("early");
+}
+
+#[test]
 fn a_child_panicking_after_the_status_fd_moved_is_a_failed_start() {
-    let Some(mut s) = start_panicking("late") else {
-        return;
-    };
-    let ws = temp_dir("ws");
-    let (_, _, event) = s.launch(request(1, &ws, &["/bin/true"]));
-    assert_failed_with_panic(&event);
-    assert_spawner_still_works_and_id_1_stays_failed(&mut s);
+    a_child_panicking_at_is_a_failed_start("late");
 }
 
 #[test]
@@ -1312,11 +1309,7 @@ fn a_request_still_waiting_for_stdio_fails_when_the_spawner_stops() {
 
 /// 單次模式起探針。結果是印出來的那一行與結束碼。
 fn exec_probe(envs: &[(&str, &str)], ws: &Path, args: &[&str]) -> (String, Option<i32>) {
-    let mut cmd = Command::new(SPAWNER);
-    cmd.arg("--exec");
-    for root in exec_readable() {
-        cmd.arg("--read").arg(String::from_utf8(root).unwrap());
-    }
+    let mut cmd = exec_cmd();
     cmd.arg("--write").arg(ws).arg("--").arg(probe()).args(args);
     cmd.envs(envs.iter().copied())
         .current_dir(ws)
@@ -1326,6 +1319,15 @@ fn exec_probe(envs: &[(&str, &str)], ws: &Path, args: &[&str]) -> (String, Optio
         String::from_utf8_lossy(&out.stdout).trim().to_string(),
         out.status.code(),
     )
+}
+
+fn exec_cmd() -> Command {
+    let mut cmd = Command::new(SPAWNER);
+    cmd.arg("--exec");
+    for root in exec_readable() {
+        cmd.arg("--read").arg(String::from_utf8(root).unwrap());
+    }
+    cmd
 }
 
 /// 單次模式只收 realpath：`/bin`、`/lib` 在多數發行版是連結。
@@ -1448,11 +1450,7 @@ fn exec_mode_refuses_a_root_it_cannot_open_and_bad_usage() {
 
 #[test]
 fn exec_mode_replaces_itself_and_keeps_stdio() {
-    let mut cmd = Command::new(SPAWNER);
-    cmd.arg("--exec");
-    for root in exec_readable() {
-        cmd.arg("--read").arg(String::from_utf8(root).unwrap());
-    }
+    let mut cmd = exec_cmd();
     let mut child = cmd
         .args(["--", "/bin/cat"])
         .stdin(Stdio::piped())
@@ -1489,11 +1487,7 @@ fn exec_mode_detaches_like_a_daemon_child() {
     let ws = temp_dir("ws");
     let (line, code) = exec_probe(&[], &ws, &["pdeathsig"]);
     assert_eq!((line.as_str(), code), ("sig=9", Some(0)));
-    let mut cmd = Command::new(SPAWNER);
-    cmd.arg("--exec");
-    for root in exec_readable() {
-        cmd.arg("--read").arg(String::from_utf8(root).unwrap());
-    }
+    let mut cmd = exec_cmd();
     cmd.args([
         "--",
         "/bin/sh",
@@ -1541,7 +1535,7 @@ fn stat_session(text: &str) -> libc::pid_t {
         .unwrap()
 }
 
-/// 讓 `--exec` 的 spawner 是組長、但不是 session 長，而且 session 是外層的（宿主起 MCP server 的樣子，#2920）：
+/// 讓 `--exec` 的 spawner 是組長、但不是 session 長，而且 session 是外層的（宿主起 MCP server 的樣子）：
 /// 外層 `pgexec` 自成 session（`controlling` 時再接上一個 pty 當控制終端），先 `setpgid` 成組長再 exec spawner。
 /// 回 (外層 `pgexec` 的 pid（它是 session 長，spawner 是它 fork 出來的子行程）、spawner 的結束碼、spawner 裡 exec 出來的 `cat /proc/self/stat` 輸出、stderr)。
 fn exec_as_group_leader(controlling: bool) -> (libc::pid_t, Option<i32>, String, String) {
@@ -1622,11 +1616,7 @@ fn p2_exec_refuses_a_group_leader_whose_session_has_a_controlling_terminal() {
 /// 呼叫端已經讓它當 session 長：放行，session 就是它自己。
 #[test]
 fn p3_exec_accepts_a_caller_that_already_made_it_session_leader() {
-    let mut cmd = Command::new(SPAWNER);
-    cmd.arg("--exec");
-    for root in exec_readable() {
-        cmd.arg("--read").arg(String::from_utf8(root).unwrap());
-    }
+    let mut cmd = exec_cmd();
     cmd.args(["--", "/bin/sh", "-c", "cat /proc/self/stat"]);
     // SAFETY：pre_exec 裡只有 setsid。
     unsafe {
@@ -1652,11 +1642,8 @@ fn p3_exec_accepts_a_caller_that_already_made_it_session_leader() {
 #[test]
 fn exec_mode_says_so_when_landlock_is_partial() {
     let ws = temp_dir("ws");
-    let mut cmd = Command::new(SPAWNER);
-    cmd.env("NEXUS_SPAWNER_TEST_ABI_CAP", "3").arg("--exec");
-    for root in exec_readable() {
-        cmd.arg("--read").arg(String::from_utf8(root).unwrap());
-    }
+    let mut cmd = exec_cmd();
+    cmd.env("NEXUS_SPAWNER_TEST_ABI_CAP", "3");
     let out = cmd
         .arg("--write")
         .arg(&ws)
@@ -1666,6 +1653,78 @@ fn exec_mode_says_so_when_landlock_is_partial() {
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&out.stderr).contains("部分強制"));
+}
+
+fn stderr_writes(cmd: &mut Command, limit: Duration) -> Result<Vec<String>, Vec<String>> {
+    let (read, write) = UnixDatagram::pair().expect("socketpair");
+    read.set_read_timeout(Some(Duration::from_millis(20)))
+        .expect("read timeout");
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(OwnedFd::from(write)))
+        .spawn()
+        .expect("spawn");
+    let deadline = Instant::now() + limit;
+    let mut writes = Vec::new();
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        let exited = child.try_wait().expect("try_wait").is_some();
+        match read.recv(&mut buffer) {
+            Ok(n) => writes.push(String::from_utf8_lossy(&buffer[..n]).into_owned()),
+            Err(_) if exited => return Ok(writes),
+            Err(_) => {}
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(writes);
+        }
+    }
+}
+
+#[test]
+fn the_stderr_reader_ends_a_hung_child_at_the_limit() {
+    let started = Instant::now();
+    let mut cmd = Command::new("sleep");
+    cmd.arg("60");
+    assert!(stderr_writes(&mut cmd, Duration::from_millis(300)).is_err());
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn every_exec_and_guard_message_is_one_write() {
+    let ws = temp_dir("ws");
+    let mut partial = exec_cmd();
+    partial.env("NEXUS_SPAWNER_TEST_ABI_CAP", "3");
+    partial
+        .arg("--write")
+        .arg(&ws)
+        .args(["--", "/no/such/program"]);
+    let mut bad_usage = Command::new(SPAWNER);
+    bad_usage.args(["--exec", "--no-such-flag"]);
+    let mut guard_usage = Command::new(SPAWNER);
+    guard_usage.arg("--guard");
+    let mut guard_exec = Command::new(SPAWNER);
+    guard_exec.args(["--guard", "--", "/no/such/program"]);
+    for (mut cmd, expected) in [
+        (partial, vec!["部分強制", "exec："]),
+        (bad_usage, vec![""]),
+        (guard_usage, vec!["--guard 的用法"]),
+        (guard_exec, vec!["exec："]),
+    ] {
+        let writes =
+            stderr_writes(&mut cmd, Duration::from_secs(30)).expect("子行程沒在時限內結束");
+        assert_eq!(writes.len(), expected.len(), "一行分幾次寫：{writes:?}");
+        for (write, part) in writes.iter().zip(expected) {
+            assert!(
+                write.starts_with("nexus-sandbox-spawner: ")
+                    && write.ends_with('\n')
+                    && write.contains(part),
+                "{writes:?}"
+            );
+        }
+    }
 }
 
 #[test]

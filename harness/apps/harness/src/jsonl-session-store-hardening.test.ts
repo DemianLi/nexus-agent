@@ -1,32 +1,21 @@
 /**
- * 會話持久層的幾件補強（[#1559](https://github.com/DemianLi/nexus-agent/issues/1559)），每一段對到卡上一項：
+ * 會話持久層的幾件補強：
  *
- * - N0622 建立驗證：`create` 當下驗 header、當下報撞名（pending、磁碟上的 header 或日誌），實體化撞上的 `EEXIST` 換型別。
- * - N0644 關閉之後再用，拋 `SessionHandleClosedError`，訊息原文不變。
- * - N0646 這一版讀不懂的日誌，錯誤帶 `location`（日誌的絕對路徑），訊息不帶。
- * - N0633 建構時就檢查根能不能讀。
- * - N0625 冷讀解析快取：看過立刻續接只解析一次。
- * - N0627 同一個後端的列舉共用一個上限，加起來最多同時讀 3 份；依輸入順序報第一個失敗。
+ * - 建立驗證：`create` 當下驗 header、當下報撞名（pending、磁碟上的 header 或日誌），實體化撞上的 `EEXIST` 換型別。
+ * - 關閉之後再用，拋 `SessionHandleClosedError`，訊息原文不變。
+ * - 這一版讀不懂的日誌，錯誤帶 `location`（日誌的絕對路徑），訊息不帶。
+ * - 建構時就檢查根能不能讀。
+ * - 冷讀解析快取：看過立刻續接只解析一次。
+ * - 同一個後端的列舉共用一個上限，加起來最多同時讀 3 份；依輸入順序報第一個失敗。
  *
  * 讀檔次數與同時在跑的數目，用 `JsonlSessionStoreOptions.fs`（只給測試換）量。
  */
 
-import {
-  appendFile,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   SESSION_LOG_FORMAT_VERSION,
@@ -45,18 +34,13 @@ import {
   sessionPathsIn,
 } from './jsonl-session-store.js';
 import type { JsonlSessionStore, StableReadFileSystem } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeGenerationFile } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const roots: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+const temps = useTempDirs();
 
 async function tmp(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-1559-'));
-  roots.push(root);
-  return root;
+  return temps.tempDir('nexus-1559-');
 }
 
 function headerOf(id: string, extra: Partial<StoredSessionHeader> = {}): StoredSessionHeader {
@@ -392,7 +376,7 @@ describe('N0625 冷讀解析快取', () => {
     const store = openJsonlSessionStore({ directory });
     await seed(store, 'broken');
     const { log } = sessionPathsIn(directory, 'broken');
-    // 壞行之後還有收尾事件：已收尾的輪中間壞了，是壞檔（#1508）。
+    // 壞行之後還有收尾事件：已收尾的輪中間壞了，是壞檔。
     await appendFile(
       log,
       `not json\n${JSON.stringify({ type: 'turn/end', seq: 2, time: 3, data: {} })}\n`,
@@ -429,16 +413,11 @@ describe('N0625 冷讀解析快取', () => {
 });
 
 describe('N0627 列舉並行', () => {
-  /** 直接寫舊兩檔的 header 檔（列舉只讀 header），版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}。 */
+  /** 直接寫舊版本的世代檔（列舉只讀第一行的 header 行），版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}。 */
   async function headers(directory: string, count: number): Promise<string[]> {
     const ids = Array.from({ length: count }, (_, index) => `s${String(index).padStart(3, '0')}`);
     await Promise.all(
-      ids.map((id) =>
-        writeFile(
-          legacyTwoFilePathsIn(directory, id).header,
-          JSON.stringify({ ...headerOf(id), version: LEGACY_TWO_FILE_FORMAT_VERSION }),
-        ),
-      ),
+      ids.map((id) => writeGenerationFile(directory, id, LEGACY_TWO_FILE_FORMAT_VERSION)),
     );
     return ids;
   }

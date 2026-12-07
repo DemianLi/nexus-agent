@@ -9,10 +9,7 @@
  * `createGoalCommandPlugin()` 拆成兩個並不會讓任何一種組裝變得表達得出來，只會多一個
  * 「掛了域卻沒掛命令」的無聲失敗態。
  *
- * 它不住在 `index.ts` 裡的理由與 `@nexus/plugin-plan-mode` 的 `command.ts` **只重疊一半**：
- * 那邊有兩條理由（文法的判準要跟配套入口共用一份、`/invariant` 子路徑要輕），這裡兩條
- * 都不成立——goal 的配套入口驗的是 `goal/change` 串本身，不讀命令的文法。留下來的那條
- * 是模組內聚：`index.ts` 回答「這個 plugin 掛什麼」，這裡回答「這一行字是什麼意思、
+ * 它不住在 `index.ts` 裡的理由是模組內聚：`index.ts` 回答「這個 plugin 掛什麼」，這裡回答「這一行字是什麼意思、
  * 要印什麼回去」，兩件事各自有測試。
  *
  * ## 不渲染 id 與 revision
@@ -47,7 +44,7 @@ export const GOAL_COMMAND_DESCRIPTION = '設定或查看長期任務的目標';
 export const GOAL_COMMAND_HINT = '[<目標>|clear|edit <目標>|pause|resume]';
 
 /**
- * `/goal` 在一輪跑著、或停在核准點時也放行的呼叫（[#1516](https://github.com/DemianLi/nexus-agent/issues/1516)）：**只有 `pause`**，
+ * `/goal` 在一輪跑著、或停在核准點時也放行的呼叫：**只有 `pause`**，
  * 字面逐字（`/goal PAUSE` 文法上也是暫停，但不在這個清單裡，跑著時照舊被擋——清單是宿主閘門與 `slash.list` 共用的字面值，
  * 不是文法）。
  *
@@ -243,7 +240,7 @@ export const GOAL_REJECTED_MESSAGE = `這個 goal 命令在目前的狀態下不
  * @param attachments - 這次呼叫收下的附件參照；沒有就省略。
  * @param steer - 請宿主送一句帶附件的話（`CommandInvocation.steer`）。**在動域之前呼叫**：被宿主拒收就什麼都沒改；之後域拒絕的話
  *   （回 `error`），執行器會把這句作廢。
- * @param openTurn - 請宿主收下「這個命令會讓它自己開一輪」（`CommandInvocation.openTurn`，#1787）。**在寫 `goal/change` 之前呼叫**，
+ * @param openTurn - 請宿主收下「這個命令會讓它自己開一輪」（`CommandInvocation.openTurn`）。**在寫 `goal/change` 之前呼叫**，
  *   宿主不收就拋、什麼都沒寫。會讓排程器接著起一輪的只有三種：建立（含 `edit` 換掉已完成的目標）、`resume`、`edit` 進行中的目標；
  *   `pause`／`clear`／`edit` 停著的目標與唯讀的都不呼叫。
  * @returns 直接呈現給人的結果。

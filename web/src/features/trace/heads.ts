@@ -31,7 +31,7 @@ function addBucket(left: number | undefined, right: number | undefined): number 
 }
 
 /**
- * 細節已載入的一輪裡真的失敗的工具數：`toolErrors` 減掉被中止的（#2247）。摘要沒有逐顆工具，
+ * 細節已載入的一輪裡真的失敗的工具數：`toolErrors` 減掉被中止的。摘要沒有逐顆工具，
  * 被單輪上限摺掉的也沒有，那些維持投影的數。
  */
 export function failedTools(turn: TrajectoryTurn): number {

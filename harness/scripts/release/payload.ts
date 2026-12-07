@@ -30,7 +30,7 @@ import {
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import { ROOT } from '../workspace-packages.js';
+import { ROOT, parseYaml } from '../workspace-packages.js';
 import { spawnerProblems } from './spawner.js';
 
 /** 一條違規：哪個路徑、為什麼。 */
@@ -88,16 +88,27 @@ const REQUIRED_FILES = [
   'lib/serve.js',
   'lib/cli.js',
   'lib/plugin-cli.js',
+  'lib/account-cli.js',
   'lib/front-process.js',
   'lib/conversation-process.js',
 ] as const;
 
 /**
- * 產物內附 LGPL 的原生函式庫（sharp 的 `@img/sharp-libvips-*`，`LGPL-3.0-or-later`），那個套件本身不帶授權檔。
- * LGPL-3.0 第 4 節 b) 要求 Combined Work 附上 GPL 與 LGPL 兩份全文，所以兩份都從 repo 複製進產物（`pack.ts`），
- * 少一份就是散布條件沒做到（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）。
+ * 產物帶的授權全文，都從 repo 的 `licenses/` 複製進產物（`pack.ts`），少一份就是散布條件沒做到：
+ * - `LGPL-3.0.txt`、`GPL-3.0.txt`：產物內附 LGPL 的原生函式庫（sharp 的 `@img/sharp-libvips-*`，`LGPL-3.0-or-later`），那個套件本身不帶授權檔。
+ *   LGPL-3.0 第 4 節 b) 要求 Combined Work 附上 GPL 與 LGPL 兩份全文（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）。
+ * - `diagram-design-MIT.txt`：`@nexus/plugin-diagram` 的配色與版面規則取自 diagram-design v2.6.193（MIT），聲明隨產物散布
+ *   （[#3302](https://github.com/DemianLi/nexus-agent/issues/3302)）。
+ * - `cordis-MIT.txt`、`rutis-MIT.txt`：Cordis 與 rutis 的 MIT 聲明，永久保留，不依 `harness/vendor/`
+ *   （[#3393](https://github.com/DemianLi/nexus-agent/issues/3393)）。
  */
-export const BUNDLED_LICENSE_TEXTS = ['licenses/LGPL-3.0.txt', 'licenses/GPL-3.0.txt'] as const;
+export const BUNDLED_LICENSE_TEXTS = [
+  'licenses/LGPL-3.0.txt',
+  'licenses/GPL-3.0.txt',
+  'licenses/cordis-MIT.txt',
+  'licenses/rutis-MIT.txt',
+  'licenses/diagram-design-MIT.txt',
+] as const;
 
 /**
  * 網頁打包進去的三顆字型（OFL-1.1）的授權全文，web 的建置放在 `dist/assets/fonts/`（#1713，PR #1717）。
@@ -143,8 +154,7 @@ export function pruneThirdPartyMaps(root: string): number {
  */
 export function removeSelfLink(root: string): boolean {
   const link = join(root, 'node_modules/.pnpm/node_modules/@nexus/harness');
-  if (!existsSync(link) && !isLinkPath(link)) return false;
-  if (!lstatSync(link).isSymbolicLink()) return false;
+  if (!isLinkPath(link)) return false;
   rmSync(link);
   return true;
 }
@@ -366,18 +376,11 @@ export function collectPayloadViolations(
   return violations;
 }
 
-/** `yaml` 是 harness/apps/harness 的相依，不在根 `node_modules`：從 harness 的位置解。 */
-const parseYaml = (
-  createRequire(join(ROOT, 'harness/apps/harness/package.json'))('yaml') as {
-    parse: (text: string) => unknown;
-  }
-).parse;
-
 /**
  * 出貨清單要載入的列，其 `name:` 取出來。
  *
  * 照 dsh `scripts/verify-runtime-closure.ts:158-174` 的 `activeBarePluginPackages`：真的解析 YAML，逐列看 `disabled`——停用的列
- * 不載入，不要求它解得到。**遇到認不得的結構就報錯，不准跳過**（今天 `cordis.yml` 沒有 group、也沒有停用的列；以後加了，這裡
+ * 不載入，不要求它解得到。**遇到認不得的結構就報錯，不准跳過**（今天 `cordis.yml` 沒有 group；以後加了，這裡
  * 不能靜靜漏查）：
  *
  * - 根不是陣列、列不是物件、`name` 不是非空字串；
@@ -530,9 +533,4 @@ export function walkInstalledGraph(root: string): { missing: string[]; visited: 
     }
   }
   return { missing, visited: visited.size };
-}
-
-/** 供 CLI 與測試判斷：`lstat` 是否為符號連結。 */
-export function isSymlink(path: string): boolean {
-  return lstatSync(path).isSymbolicLink();
 }

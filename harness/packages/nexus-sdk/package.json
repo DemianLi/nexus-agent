@@ -1,12 +1,15 @@
 {
   "name": "@nexus/sdk",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
+    "./conformance": "./lib/conformance.js",
+    "./contract": "./lib/contract.js",
     "./lint": "./lib/lint.js",
+    "./v2": "./lib/v2.js",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },

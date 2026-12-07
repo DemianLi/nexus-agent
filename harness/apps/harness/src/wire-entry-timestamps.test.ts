@@ -1,5 +1,5 @@
 /**
- * **條目的時刻在真的線上量**——[#1030](https://github.com/DemianLi/nexus-agent/issues/1030) 的 harness 那一半。
+ * **條目的時刻在真的線上量**。
  *
  * 折疊器把 frame 的 `params.timestamp` 填進 entry 的 `startedAt`／`settledAt`。兩條路的時鐘不同：歷史重播的 frame 帶日誌
  * 那一筆的 `time`；即時的是基座 frame 原帶的、或 pump 合成那一刻的 `Date.now()`。這裡走產品組裝（`createCliAgent` 的出貨清單、
@@ -15,14 +15,12 @@
  * **量具先自我校準**：歷史那條的每一格差值必須正好是 0——不是 0 就是量具讀錯了欄位或配錯了對，先修量具。腳本的模型
  * 每吐一個字等一下、工具本體睡一段：沒有這兩段刻意的延遲，「兩條路真的不同」與「兩個值剛好一樣」分不開。
  *
- * 設了 `NEXUS_ENTRY_TIME_REPORT`（一個檔案路徑）就把每一格的差值以一行 JSON 附加進去，PR 的數字從那裡來。
+ * 設了 `NEXUS_ENTRY_TIME_REPORT`（一個檔案路徑）就把每一格的差值以一行 JSON 附加進去。
  *
  * **零憑證、零外部連線**：模型是腳本，工作區是暫存目錄。
  */
 
-import { appendFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { appendFile } from 'node:fs/promises';
 
 import { tool } from '@langchain/core/tools';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
@@ -30,7 +28,7 @@ import { loggedMessageId } from '@nexus/core';
 import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
 import type { ConversationEntry, Event } from '@nexus/wire';
 import { answerResponse, createWireClient, emptyConversation, reduceAll } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createCliAgent } from './assembly-root.js';
@@ -41,7 +39,7 @@ import {
   withScriptedModel,
 } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = await shippedPlugins();
@@ -60,11 +58,7 @@ const DAYS = [{ label: '週一' }, { label: '週二' }];
 const FIRST = '先慢慢查一下。';
 const SECOND = '查好了。';
 
-const roots: string[] = [];
-afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-});
-
+const { tempDir } = useTempDirs();
 const SLOW: PluginEntry = {
   plugin: {
     name: 'slow-lookup',
@@ -96,8 +90,7 @@ interface Outcome {
  *   {@link WAIT_MS}，再拿它的回傳值回答那一顆。
  */
 async function run(turns: readonly ScriptedTurn[], answer?: () => unknown): Promise<Outcome> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-entry-time-'));
-  roots.push(root);
+  const root = tempDir('nexus-entry-time-');
   const built = await createCliAgent(
     { live: false, workspace: root },
     withScriptedModel([...shipped, SLOW], turns),
@@ -107,7 +100,7 @@ async function run(turns: readonly ScriptedTurn[], answer?: () => unknown): Prom
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
       // **圍堵的日誌要接上**：沒接的話 `tool/call`／`tool/result` 不記，量具就不在產品路徑上。
@@ -204,7 +197,7 @@ function measure(
       if (anchor === undefined || anchor.type !== 'assistant/message') {
         throw new Error(`回覆 ${entry.id} 配不到 assistant/message`);
       }
-      // 開始的那一格對**這則回覆所屬那一次**呼叫的 `model/start`（#1048），不是整輪第一顆。
+      // 開始的那一格對**這則回覆所屬那一次**呼叫的 `model/start`，不是整輪第一顆。
       const modelStart = log.find(
         (event) => event.type === 'model/start' && event.seq === anchor.data.modelCall,
       );
@@ -319,7 +312,7 @@ describe('條目時刻在真的線上（#1030）', () => {
         TOOL_MS - 1,
       );
     }
-    // 歷史那條的回覆有耗時：`startedAt` 是呼叫開始、`settledAt` 是落盤，隔著整則吐字的時間（#1048；以前兩格是同一個時刻）。
+    // 歷史那條的回覆有耗時：`startedAt` 是呼叫開始、`settledAt` 是落盤，隔著整則吐字的時間。
     const texts = [FIRST, SECOND];
     history
       .filter((entry) => entry.kind === 'ai')

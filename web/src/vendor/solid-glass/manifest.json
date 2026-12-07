@@ -55,7 +55,9 @@
     "components/ui/command.tsx": {
       "source": "solid-glass",
       "from": "src/components/ui/command.tsx",
-      "sha256": "eaccda4b82a74406fc744a6ec084f56951a0a613e9c2a4f762b54fa548b376e9"
+      "sha256": "9e309a494e6f70fdec061765ae079b9bf0ed83fccf69c70ad312cc149a9b71a4",
+      "upstreamSha256": "eaccda4b82a74406fc744a6ec084f56951a0a613e9c2a4f762b54fa548b376e9",
+      "patches": ["patches/0030-command-visible-scrollbar.patch"]
     },
     "components/ui/composer.tsx": {
       "source": "solid-glass",
@@ -169,7 +171,9 @@
     "components/ui/attachment.tsx": {
       "source": "solid-glass",
       "from": "src/components/ui/attachment.tsx",
-      "sha256": "c2e378aed9b2d11e0b0d910443a128a5fa67e58a748e1acc8cfb9d8122036c77"
+      "sha256": "37d2739562e92f0e5d79f1f20f964e1d24be638c550053d12d5c546a6c71c5c0",
+      "upstreamSha256": "c2e378aed9b2d11e0b0d910443a128a5fa67e58a748e1acc8cfb9d8122036c77",
+      "patches": ["patches/0031-attachment-visible-scrollbar.patch"]
     },
     "components/ui/sonner.tsx": {
       "source": "solid-glass",
@@ -181,13 +185,14 @@
     "components/ui/sidebar.tsx": {
       "source": "solid-glass",
       "from": "src/components/ui/sidebar.tsx",
-      "sha256": "5d229a36ba58d99f2074f395b350f6e59ec62f6f88fd93bf8123761dd16b3266",
+      "sha256": "de54a74ebd5a0b7175f330566ec4b532dea7516d7c318e9e1bb4b9fcd323f6f2",
       "patches": [
         "patches/0011-sidebar-chinese-strings.patch",
         "patches/0012-sidebar-lg-breakpoint.patch",
         "patches/0013-sidebar-no-cookie.patch",
         "patches/0014-sidebar-final-focus.patch",
-        "patches/0015-sidebar-mobile-width.patch"
+        "patches/0015-sidebar-mobile-width.patch",
+        "patches/0029-sidebar-visible-scrollbar.patch"
       ],
       "upstreamSha256": "45d425d44b65638d390e9d13b868790bf7f948cf35a5b127c00b3e7a009ccdd1"
     },

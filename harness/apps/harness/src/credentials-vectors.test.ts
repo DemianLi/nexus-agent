@@ -1,13 +1,12 @@
 /**
- * 受管憑證檔的共用樣本（#2666）：TS 用 `parseCredentialsDocument` 跑 `harness/native/sandbox-spawner/credentials-vectors.json`，
+ * 受管憑證檔的共用樣本：TS 用 `parseCredentialsDocument` 跑 `harness/native/sandbox-spawner/credentials-vectors.json`，
  * Rust 端若自己解析，跑同一份。契約見 `docs/credentials-file.md`。
  */
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   CREDENTIALS_DOCUMENT_VERSION,
@@ -18,6 +17,9 @@ import {
 import { InvalidCredentialError } from './api-key.js';
 import { loadLaunchEnv } from './launch-env.js';
 import { assertUsableMcpCredential } from './mcp-credential.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 interface AcceptVector {
   readonly name: string;
@@ -39,7 +41,7 @@ interface ModeVector {
   readonly accept: boolean;
 }
 
-/** MCP 憑證值的檢查（#2570）；Rust 的 `host/tests/mcp_redact.rs` 跑同一份。 */
+/** MCP 憑證值的檢查；Rust 的 `host/tests/mcp_redact.rs` 跑同一份。 */
 interface McpValueVector {
   readonly name: string;
   readonly use: 'env' | 'header';
@@ -50,7 +52,7 @@ interface McpValueVector {
   readonly secret?: string;
 }
 
-/** MCP 憑證值的遮蔽。TS 的遮蔽器在 #2669，到那時才跑這一組；現在只釘格式，Rust 宿主已經跑它。 */
+/** MCP 憑證值的遮蔽。TS 這邊只釘格式，Rust 宿主跑這一組。 */
 interface RedactVector {
   readonly name: string;
   readonly values: readonly string[];
@@ -158,11 +160,7 @@ describe('權限位元', () => {
   let home: string;
 
   beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), 'credentials-vectors-'));
-  });
-
-  afterEach(() => {
-    rmSync(home, { recursive: true, force: true });
+    home = temps.tempDir('credentials-vectors-');
   });
 
   it.runIf(process.platform !== 'win32').each(VECTORS.modes.map((v) => [v.mode, v] as const))(

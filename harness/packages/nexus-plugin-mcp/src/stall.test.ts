@@ -1,29 +1,25 @@
 /**
- * 卡死的 stdio server 能恢復嗎（[#2194](https://github.com/DemianLi/nexus-agent/issues/2194)）：**真的起子行程、真的讓事件迴圈空轉**，兩種協議各跑。
+ * 卡死的 stdio server 能恢復嗎：**真的起子行程、真的讓事件迴圈空轉**，兩種協議各跑。
  * 要分得出兩件事：`spin` 之後什麼都收不到，要收掉重連；`hang` 只是那個呼叫不回，連線還活著，不能收。
  *
  * 每台子行程帶一個獨一無二的記號參數，用 `pgrep -f` 只數自己的（同 `reconnect.test.ts`）。
  */
 
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { Client } from '@modelcontextprotocol/client';
 import type { PluginRegistry } from '@nexus/core';
 import { createHostServicesPlugin, TURN_CANCEL_CONFIG_KEY } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
-import { connectGeneration, generationOf, isRequestTimeout, probeLiveness } from './connection.js';
-import type { Generation, SdkClient } from './connection.js';
+import { connectGeneration, generationOf, isRequestTimeout, probeLiveness } from '@nexus/mcp-pool';
+import type { Generation, SdkClient } from '@nexus/mcp-pool';
 import { RELEASE_NOTE } from './fixture-tools.js';
-import {
-  MAX_LIVENESS_TIMEOUT_MS,
-  MCP_POOL_SERVICE,
-  McpConnectionPool,
-  mcpConfigSchema,
-} from './index.js';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { MAX_LIVENESS_TIMEOUT_MS, MCP_POOL_SERVICE, mcpConfigSchema } from './index.js';
 import type { McpPluginOptions } from './index.js';
-import { NO_REDACTION } from './redact.js';
+import { NO_REDACTION } from '@nexus/mcp-pool';
 
 const SERVERS = [
   ['舊協議', fileURLToPath(new URL('./fixture-server.ts', import.meta.url))],
@@ -37,18 +33,6 @@ const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const step of cleanup.splice(0).reverse()) await step();
 });
-
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
 
 async function waitFor(check: () => boolean, ms = 15_000): Promise<void> {
   const start = Date.now();

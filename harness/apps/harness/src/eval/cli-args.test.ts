@@ -1,9 +1,8 @@
 /**
  * 兩個 eval 進入點共用的命令列解析。
  *
- * **這些斷言以前寫不出來。** 解析邏輯原本住在 `compare-cli.ts`，而那個檔尾巴有一行
- * top-level `await main(...)` —— `import` 它就會當場開始跑一輪真的比較（要 key、要錢、
- * 要幾十分鐘）。搬到 `cli-args.ts` 之後才有辦法在 CI 裡零憑證地測。
+ * 解析邏輯放在沒有副作用的 `cli-args.ts`：`compare-cli.ts` 尾巴有一行 top-level `await main(...)`，
+ * `import` 它就會當場開始跑一輪真的比較（要 key、要錢、要幾十分鐘），放在那裡就沒辦法在 CI 裡零憑證地測。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -41,7 +40,7 @@ describe('parseCases', () => {
 
   it('認不得的 id 當場拋，不默默略過', () => {
     // 默默略過的話會跑了個比預期少的子集，而報表上看不出來少了哪一題。
-    expect(() => parseCases(['--cases', 'echo-once,nope'])).toThrow(/認不得/);
+    expect(() => parseCases(['--cases', 'write-then-read,nope'])).toThrow(/認不得/);
   });
 
   it('拋出來的訊息要指名是哪個 id 打錯了', () => {
@@ -60,10 +59,9 @@ describe('parseCases', () => {
   });
 
   it('吃得下空白', () => {
-    expect(parseCases(['--cases', ' echo-once , write-then-read ']).map((c) => c.id)).toEqual([
-      'echo-once',
-      'write-then-read',
-    ]);
+    expect(parseCases(['--cases', ' edit-after-read , write-then-read ']).map((c) => c.id)).toEqual(
+      ['write-then-read', 'edit-after-read'],
+    );
   });
 
   it('後面接著另一個旗標時拋，不把旗標當成 id', () => {

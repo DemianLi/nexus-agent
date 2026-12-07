@@ -25,14 +25,10 @@ import {
   toolCallSessionAddress,
 } from '@nexus/core';
 import type { FsService } from '@nexus/core';
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
-import { createFsLookupProvider } from '@nexus/fs/provider';
 import { checkSharedAcrossThreads } from '@nexus/sdk';
 import type { ThreadStep } from '@nexus/sdk';
-import { createSessionLookupProvider } from '@nexus/session/provider';
 import { langChainToolOf } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
+import { ToolRegistrations } from '@nexus/tools/provider';
 import { FilesystemBackend } from 'deepagents';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -40,9 +36,7 @@ import * as present from './index.js';
 import { PRESENT_TOOL_NAME } from './index.js';
 
 const roots: string[] = [];
-const opened: Context[] = [];
 afterEach(async () => {
-  for (const root of opened.splice(0)) await root.fiber.dispose();
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
@@ -84,33 +78,33 @@ async function mount(threads: readonly string[]): Promise<Mounted> {
     });
     bind(thread);
   }
-  const tools = createToolsProvider();
-  const root = new Context();
-  opened.push(root);
-  await root.plugin(Loader);
-  Object.assign(root.loader.builtins, {
-    tools: tools.Provider,
-    'session-lookup': createSessionLookupProvider((config) =>
-      pickSessionForCall(
-        live.map((entry) => entry.sessions),
-        config,
-      ),
-    ).Provider,
-    fs: createFsLookupProvider((config) => {
-      const picked = pickBoundForCall(live, (entry) => entry.sessions, config);
-      return picked.kind === 'ok'
-        ? { kind: 'ok', fs: picked.bound.fs, address: picked.address }
-        : picked;
-    }).Provider,
-    present,
-  });
-  const create = (options: { id: string; name: string; config?: unknown }) =>
-    root.loader.create(options as never, null);
-  await create({ id: 'tools', name: 'cordis:tools' });
-  await create({ id: 'session-lookup', name: 'cordis:session-lookup' });
-  await create({ id: 'fs', name: 'cordis:fs' });
-  await create({ id: 'present', name: 'cordis:present', config: {} });
-  await root.loader.await();
+  const tools = new ToolRegistrations();
+  present.apply(
+    {
+      tools: {
+        register: (tool, options) => tools.adopt('present', tool, options),
+        onResult: (listener) => tools.adoptResult('present', listener),
+      },
+      sessionLookup: {
+        forCall: (config) =>
+          pickSessionForCall(
+            live.map((entry) => entry.sessions),
+            config,
+          ),
+      },
+      fs: {
+        forCall: (config) => {
+          const picked = pickBoundForCall(live, (entry) => entry.sessions, config);
+          return picked.kind === 'ok'
+            ? { kind: 'ok', fs: picked.bound.fs, address: picked.address }
+            : picked;
+        },
+      },
+      log: { info: () => undefined },
+    },
+    present.presentConfigSchema.parse({}),
+    new AbortController().signal,
+  );
   const entry = tools.entries().find((item) => item.tool.name === PRESENT_TOOL_NAME);
   if (entry === undefined) throw new Error('工具沒註冊上');
   return {
@@ -205,7 +199,7 @@ describe('present 套一次、服務兩條 thread', () => {
 });
 
 /**
- * thread 被閒置逐出又重建（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）：呼叫在結果出來之前被打斷時，等結果的那一筆會留在
+ * thread 被閒置逐出又重建：呼叫在結果出來之前被打斷時，等結果的那一筆會留在
  * `apply` 閉包的表裡。插件不知道 thread 何時被撤——日誌是弱引用：撤掉之後日誌不可達，這一筆就沒有東西可寫。
  */
 describe('thread 被撤掉又重建，等結果的殘留', () => {

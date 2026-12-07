@@ -1,5 +1,5 @@
 /**
- * 把訊息裡的附件區塊換成模型看得懂的東西（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）。
+ * 把訊息裡的附件區塊換成模型看得懂的東西。
  *
  * 存在圖與日誌裡的是參照（`nexus-file`／`nexus-image` 區塊，見 `attachment-ref.ts`）；送給模型之前才換：檔案換成一行字，
  * 圖換成 `image_url`（有圖的位元組才讀進記憶體）或一行佔位字。**照 dsh 的位置**——組請求那一步，不是寫進日誌的那一刻
@@ -108,7 +108,7 @@ export function unavailableImageText(ref: ImageAttachmentRef): string {
 }
 
 /**
- * 落盤那一份讀得到、做不出送模型那一份時（解不開，或轉不出合格的輸出）的佔位字（[#2071](https://github.com/DemianLi/nexus-agent/issues/2071)）：
+ * 落盤那一份讀得到、做不出送模型那一份時（解不開，或轉不出合格的輸出）的佔位字：
  * 請使用者換成常見格式重新附上，不要聲稱看過。跟 {@link unavailableImageText} 分開，模型才不會說成圖不見了。
  */
 export function unconvertibleImageText(ref: ImageAttachmentRef): string {
@@ -121,7 +121,6 @@ export function unconvertibleImageText(ref: ImageAttachmentRef): string {
  * 逐則走訪，把人說的話裡的附件區塊換掉。**沒有任何附件區塊時回原本那個陣列**（零成本、物件同一），有的才複製那幾則：
  * 其餘欄位（id、名字、`additional_kwargs`、`response_metadata`）原樣帶過去，原訊息不動。
  *
- * @param messages - 要送出的訊息。
  * @param rewrite - 一個附件區塊換成什麼；可以是非同步（讀儲存）。回一串時照順序攤平在原位（送出的圖是「把手、圖」兩塊）。
  */
 export async function rewriteAttachmentBlocks(

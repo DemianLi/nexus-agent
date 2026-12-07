@@ -1,27 +1,25 @@
 /**
- * **日誌上的請求快照，就是模型端點實際收到的那一份**——[#1020](https://github.com/DemianLi/nexus-agent/issues/1020)。
+ * **日誌上的請求快照，就是模型端點實際收到的那一份**。
  *
  * 走產品組裝：真的 `createNexusAgent`、真的 `ChatOpenAI`（打本機假端點）、真的 REPL 與 `/plan`。假端點把每次
  * 收到的 HTTP body 原樣留下，快照的每一格都拿它對——不是拿我們自己算的東西對我們自己。
  *
- * 這一組釘四件事：
+ * 這一組釘六件事：
  *
  * 1. **內容對得上 body**：系統提示詞、工具清單（名字／說明／參數）、取樣設定逐項等於端點收到的。
  * 2. **變了才記**：連著幾次設定不變，只有第一次有；`/plan` 切換後系統提示詞變了，新記一顆 `request/system`，
  *    `request/header` 沒變就沒有第二顆。呼叫幾次，日誌都不隨呼叫數長。
  * 3. **記錄點在模型呼叫上，不在 middleware 這一層**：基座的 `memory` 注入發生在我們的 middleware 之後，
  *    站在外面看的 middleware 看不到記憶內容，快照看得到；最內側改寫提示詞與工具的 middleware，快照也跟著。
- * 4. **寫在 `model/start` 之前、看位置歸屬**（格式 55，[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）：兩顆不帶
+ * 4. **寫在 `model/start` 之前、看位置歸屬**（格式 55）：兩顆不帶
  *    `modelCall`、不帶 `ignorable`，緊接著就是它那次呼叫的 `model/start`。不進遙測見
  *    `harness/packages/nexus-core/src/session-telemetry-coordinator.test.ts`。
- * 5. **記不進去，這次請求不送**（[#1726](https://github.com/DemianLi/nexus-agent/issues/1726)）：端點收到 0 個請求，呼叫原樣拋出寫入的錯。
+ * 5. **記不進去，這次請求不送**：端點收到 0 個請求，呼叫原樣拋出寫入的錯。
  * 6. **排空完才送**：快照與 `model/start` 落盤之後端點才收到請求；排空被拒，端點收不到。
  *
  * **零憑證、零外部連線**。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,6 +37,7 @@ import { createNexusAgent } from './agent-factory.js';
 import type { CreateNexusAgentOptions } from './agent-factory.js';
 import { runRepl, runTurn } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { listenHttp, replyCompletion } from './fake-openai.testkit.js';
 import { TEST_PLAN_GUIDANCE, testPlanModePlugin } from './fixtures.js';
 
 /** 一次請求的 body 裡我們關心的那幾格。 */
@@ -54,32 +53,18 @@ interface Body {
 /** 本機的 OpenAI 相容端點：每次都回「好。」，並把收到的 body 原樣留下。 */
 async function fakeEndpoint() {
   const bodies: Body[] = [];
-  const server = createServer((req, res) => {
+  const { baseUrl, close } = await listenHttp((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
       bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')) as Body);
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          id: `chatcmpl-${bodies.length}`,
-          object: 'chat.completion',
-          created: 0,
-          model: 'fake',
-          choices: [
-            { index: 0, message: { role: 'assistant', content: '好。' }, finish_reason: 'stop' },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-      );
+      replyCompletion(res, { id: `chatcmpl-${bodies.length}`, content: '好。' });
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
+    baseURL: baseUrl,
     bodies,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close,
   };
 }
 
@@ -456,14 +441,14 @@ describe('記不進去，這次請求不送（#1726）', () => {
 
   /**
    * 沿 `cause` 往下找到最裡面那一個。基座的 `createAgent` 把 middleware 裡拋的錯包成 `MiddlewareError`、原錯放在
-   * `cause`（`langchain` `dist/agents/errors.js:62-81`），每一種模型呼叫的錯到這一層都長這樣，不是這張卡的形狀。
+   * `cause`（`langchain` `dist/agents/errors.js:62-81`），每一種模型呼叫的錯到這一層都長這樣。
    */
   const innermost = (error: unknown): unknown =>
     error instanceof Error && error.cause !== undefined ? innermost(error.cause) : error;
 
   /** 兩種情境共有的：沒送、原樣拋、有配對的 error 收尾、沒有重試、LangChain 印了一行。 */
   function expectNotSent(result: Awaited<ReturnType<typeof failThenSucceed>>): void {
-    // 先斷言沒送：這一格是卡的判準，突變（吞掉錯、`raiseError` 改回 false）都先紅在這裡。
+    // 先斷言沒送：突變（吞掉錯、`raiseError` 改成 false）都先紅在這裡。
     expect(result.first.requests).toBe(0);
     expect(innermost(result.thrown)).toBe(result.broken);
     const starts = eventsOf(result.first.events, 'model/start');
@@ -552,7 +537,7 @@ describe('記不進去，這次請求不送（#1726）', () => {
       expect(bodies).toHaveLength(0);
       expect(eventsOf(sessions.root.events, 'request/header')).toHaveLength(0);
       expect(eventsOf(sessions.root.events, 'turn/failed')).toHaveLength(2);
-      // 管理者看到的那一行（`turn/failed` 的訊息）要點得出是哪一顆工具（#1731）：寫入那一關的路徑只印前 8 段，只有索引。
+      // 管理者看到的那一行（`turn/failed` 的訊息）要點得出是哪一顆工具：寫入那一關的路徑只印前 8 段，只有索引。
       for (const failed of eventsOf(sessions.root.events, 'turn/failed')) {
         expect(failed.message).toContain('tools["deep"].parameters');
       }
@@ -565,8 +550,8 @@ describe('記不進去，這次請求不送（#1726）', () => {
   it('工具參數有循環參照（#1731）：這次請求不送、日誌上沒有少了參數的 header，失敗訊息點名那顆工具', async () => {
     // **要關掉 summarization 才走得到快照這一格。** 預設組裝裡 deepagents 的 summarization 在模型被叫之前先 `JSON.stringify`
     // 整串工具（`countTokensApproximately`），循環在那裡就爆了：訊息是原生的 `Converting circular structure to JSON`、不帶
-    // 工具名稱，而且 #1731 之前這個結果就已經成立，分不出對錯。部署可以關掉摘要（`fold.ts` 的 `summarization: false`），
-    // 那時只剩快照這一格擋：改寫前它把 `parameters` 拿掉、照樣記一份 header 並送出。
+    // 工具名稱，所以摘要開著時分不出快照這一格的對錯。部署可以關掉摘要（`fold.ts` 的 `summarization: false`），
+    // 那時只剩快照這一格擋。
     const looped: Record<string, unknown> = { type: 'object', properties: {} };
     looped['self'] = looped;
     const broken: PluginEntry = {
@@ -606,7 +591,7 @@ describe('記不進去，這次請求不送（#1726）', () => {
   });
 
   it('預設組裝下工具參數有循環：照樣沒送、沒有 header（summarization 先拋，訊息不帶工具名稱）', async () => {
-    // 不變量，不管是誰先拋；這條在改寫前就綠，分不出快照這一格的對錯，所以上面那條才是驗收。
+    // 不變量，不管是誰先拋；這條分不出快照這一格的對錯，所以上面那條才是驗收。
     const looped: Record<string, unknown> = { type: 'object' };
     looped['self'] = looped;
     const broken: PluginEntry = {
@@ -635,7 +620,7 @@ describe('記不進去，這次請求不送（#1726）', () => {
   });
 
   it('modelKwargs 裡有循環（預設組裝就走得到 config.extra）：沒送、沒有 header，失敗訊息帶 config.extra.<鍵>', async () => {
-    // 改寫前：`extra` 那一格被靜靜拿掉，記下一份 `thinking` 不見了的 header 並照常送出。
+    // 擋的是 `extra` 那一格被靜靜拿掉，記下一份 `thinking` 不見了的 header 並照常送出。
     const loop: Record<string, unknown> = { type: 'disabled' };
     loop['self'] = loop;
     const { agent, sessions, bodies, close } = await assemble([], '你是測試助手。', {

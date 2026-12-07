@@ -1,8 +1,11 @@
-#![cfg(target_os = "linux")]
-//! 橋在組合行程那一端（[`nexus_host::pair`]，#2583）：測試行程自己連進來當葉子，所以 `SO_PEERCRED` 讀到的 pid 就是測試行程的。
+//! 橋在組合行程那一端（[`nexus_host::pair`]）：測試行程自己連進來當葉子，所以對端身分（Linux 的 `SO_PEERCRED`、其他平台的 `LOCAL_PEERPID`）讀到的 pid 就是測試行程的。
 //!
 //! 單執行緒、不睡：葉子寫完就叫 [`Rig::step`] 走到寫進去的都讀完（一步最多讀 `READ_BUDGET`）；時限用傳進去的時間推。
 
+#[path = "../../tests/common/mod.rs"]
+mod common;
+
+use common::{me, temp_dir};
 use nexus_host::host_protocol::{CallError, ErrorCode};
 use nexus_host::json::{self, Value};
 use nexus_host::pair::{Disconnect, Failure, Pair, PairEvent, SendError, CLOSE_TIMEOUT};
@@ -17,10 +20,6 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-
-fn me() -> u32 {
-    std::process::id()
-}
 
 fn someone_else() -> u32 {
     me() + 1
@@ -38,10 +37,7 @@ struct Rig {
 impl Rig {
     /// 組合行程那一端，替葉子做 `echo` 與 `stream` 兩個 method。
     fn new(tag: &str) -> Rig {
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("npair-{tag}-{}-{n}", me()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("npair", tag);
         let socket = dir.join("pair.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         Rig {
@@ -1314,6 +1310,7 @@ fn a_refused_leaf_that_keeps_writing_does_not_push_the_close_timeout_back() {
     assert_eq!(rig.pair.deadline(rig.start), None);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_refused_connection_is_read_at_most_one_budget_per_step() {
     let (mut rig, mut leaf) = refused_at_accept("drain-budget");

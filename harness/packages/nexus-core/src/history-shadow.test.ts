@@ -1,5 +1,5 @@
 /**
- * 影子比對與 `log`（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)）的單元測試：投影、這次呼叫要推的那一段、分類、計數與兩顆 middleware。
+ * 影子比對與 `log` 的單元測試：投影、這次呼叫要推的那一段、分類、計數與兩顆 middleware。
  * 產品路徑上「沒有一次落在 other」的驗收在 `harness/apps/harness` 的 `log-derived-history.test.ts` 與 `.agents.test.ts`；
  * 兩個分開數的類別在 `history-shadow-scenarios.test.ts`。
  */
@@ -7,6 +7,7 @@
 import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import { describe, expect, it, vi } from 'vitest';
 
+import { modelChat as chat, reply } from './conversation.fixture.js';
 import { TOOL_NOT_STARTED_TEXT } from './conversation-replay.js';
 import {
   compareHistoryWithLog,
@@ -31,15 +32,6 @@ import { SessionRegistry } from './session-registry.js';
 
 const SENT = { applyPrunes: true, applyArgTruncations: true, applyImageOffloads: true } as const;
 const cache = () => new ModelHistoryCache(SENT);
-const reply = (text: string) => toLoggedMessage(new AIMessage(text));
-
-function chat(log: SessionLog, said: string, answered: string): void {
-  log.append('turn/start', { kind: 'message', text: said });
-  log.append('model/start', {});
-  log.append('assistant/message', { message: reply(answered) });
-  log.append('model/end', {});
-  log.append('turn/end', {});
-}
 
 /** 一輪問答之後，第二句的那次呼叫開著。 */
 function secondCallOpen(): SessionLog {
@@ -351,7 +343,7 @@ describe('createHistoryShadowMiddleware', () => {
   });
 
   /**
-   * 子代理第一次查找補寫 `subagent/catalog` 失敗時，`forCall` 拋（#1702）。影子比對這一顆刻意吞查找錯、記成 `other`；
+   * 子代理第一次查找補寫 `subagent/catalog` 失敗時，`forCall` 拋。影子比對這一顆刻意吞查找錯、記成 `other`；
    * 它吞了之後，登記沒被清掉，下一個不吞的呼叫端（`log` 模式的那一顆）照樣再拋，這一步失敗，不是靜靜往下走。
    * 這個兜底關係靠登記留著，不靠誰先碰到，所以這裡真的接兩顆 middleware、同一個 registry。
    */

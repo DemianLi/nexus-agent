@@ -5,9 +5,6 @@
  * **零憑證**：對手方是本機的假端點；金鑰是假的，只為了過工廠的「缺 key 當場失敗」。
  */
 
-import { createServer } from 'node:http';
-import type { ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { MemorySaver } from '@langchain/langgraph';
 import type { SessionEvent, StreamRetryOptions } from '@nexus/core';
 import type { Event } from '@nexus/wire';
@@ -16,19 +13,13 @@ import { createNexusAgent } from './agent-factory.js';
 import { createLiveModel } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 
 /** 第 n 次請求端點演哪一齣：`ok` 吐完整回覆；`task` 叫一次前景子代理；其餘吐兩個字（甲乙）之後各自失敗。 */
 export type RetryAct = 'ok' | 'mid503' | 'cut' | 'stall' | 'task';
 
 const chunk = (id: string, delta: Record<string, unknown>, finish: string | null = null): string =>
-  `data: ${JSON.stringify({
-    id,
-    object: 'chat.completion.chunk',
-    created: 0,
-    model: 'fake',
-    choices: [{ index: 0, delta, finish_reason: finish }],
-  })}\n\n`;
+  sseChunk({ id }, { choices: [{ index: 0, delta, finish_reason: finish }] });
 
 const envelope = (code: number): string =>
   `data: ${JSON.stringify({ error: { message: '上游出事了', type: 'upstream', code } })}\n\n`;
@@ -36,7 +27,7 @@ const envelope = (code: number): string =>
 /** 照劇本演的假 OpenAI 端點。劇本用完之後的請求一律演 `ok`。 */
 async function scriptedOpenAi(script: readonly RetryAct[]) {
   let hits = 0;
-  const server = createServer((req, res: ServerResponse) => {
+  const server = await listenHttp((req, res) => {
     const act = script[hits] ?? 'ok';
     hits += 1;
     const id = `chatcmpl-${hits}`;
@@ -87,16 +78,10 @@ async function scriptedOpenAi(script: readonly RetryAct[]) {
       res.end('data: [DONE]\n\n');
     }, 30);
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    baseUrl: server.baseUrl,
     hits: () => hits,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => server.close({ closeAllConnections: true }),
   };
 }
 
@@ -107,7 +92,6 @@ export interface RetryTurnOptions {
   readonly streamRetry?: StreamRetryOptions;
 }
 
-/** 重試預算：兩次、退避 20ms。 */
 export const RETRY_BUDGET = { maxRetries: 2, initialDelayMs: 20 } as const;
 
 /** 跑一輪，交回日誌（root 與子代理）、線上 frame、`submit` 拋出的東西與端點被打的次數。 */
@@ -128,7 +112,7 @@ export async function runRetryTurn(script: readonly RetryAct[], options: RetryTu
   });
   const warnings: string[] = [];
   const pump = new ThreadPump(
-    built.agent as PumpAgent,
+    built.agent,
     'attempt-retry',
     undefined,
     undefined,

@@ -6,20 +6,20 @@ import { catalogToolNames } from '@/test/tool-catalog';
 
 import { pendingLabel } from '@/features/status/pending-label';
 import { ESCALATION_TITLE, SANDBOX_ESCALATION_TOOL } from '@/features/tool/sandbox-escalation';
+import { isKnown } from '@/features/tool/tools';
 
 import {
   INPUT_MAX_CHARS,
   SUMMARY_MAX_CHARS,
   classifyTool,
   firstLine,
-  isKnownTool,
   toolInputBody,
   toolSummary,
   toolTitle,
 } from '@/features/tool/view';
 
 /**
- * 那張表涵蓋 nexus 每一個實際工具名（#406 驗收）。工具名**取自 wire 的 `MODEL_TOOL_NAMES`**（模型實際收到的那一份，
+ * 那張表涵蓋 nexus 每一個實際工具名。工具名**取自 wire 的 `MODEL_TOOL_NAMES`**（模型實際收到的那一份，
  * 含基座與 plugin；與 `docs/tool-catalog.md` 一致由 harness 的 `wire-harness-facts.test.ts` 釘住，#442／#666）：新增一個出廠的工具而沒在 `features/tool/tools.ts` 那張表上加一列，這裡紅。
  *
  * 目錄涵蓋 CLI 與 serve 兩條出廠組裝（含 serve 出廠的背景續行子代理四顆，以及選配的 `list_subagent_models`，#1133），
@@ -39,7 +39,6 @@ describe('classifyTool', () => {
         'task',
         'echo',
         'ask_user_question',
-        'run_javascript',
         'request_sandbox_escalation',
         'subagent',
         'list_subagent_models',
@@ -49,7 +48,7 @@ describe('classifyTool', () => {
   });
 
   it.each([...catalogNames, ...NOT_IN_CATALOG_TOOL_NAMES])('%s 在表上有明寫', (name) => {
-    expect(isKnownTool(name)).toBe(true);
+    expect(isKnown(name)).toBe(true);
     expect(toolTitle(name)).not.toBe('工具');
   });
 
@@ -61,7 +60,6 @@ describe('classifyTool', () => {
     ['write_file', 'write'],
     ['edit_file', 'edit'],
     ['execute', 'bash'],
-    ['run_javascript', 'code'],
     ['delete', 'others'],
     ['copy_file', 'others'],
     ['task', 'others'],
@@ -90,7 +88,7 @@ describe('classifyTool', () => {
     ['send_message', '傳訊給子代理'],
     ['list_subagent_models', '列出可選的子代理模型'],
   ])('背景子代理的管理工具 %s 有自己的標題', (name, title) => {
-    expect(isKnownTool(name)).toBe(true);
+    expect(isKnown(name)).toBe(true);
     expect(toolTitle(name)).toBe(title);
   });
 
@@ -106,15 +104,15 @@ describe('classifyTool', () => {
     expect(pendingLabel(pending, { index: 0, total: 1 })).toBe(`等待核准：${ESCALATION_TITLE}`);
     // 釘的是「共用」不是「字一樣」：表上引用常數，不再自己寫一份字面。
     const source = readFileSync(new URL('./tools.ts', import.meta.url), 'utf8');
-    expect(source).toContain(
-      '[SANDBOX_ESCALATION_TOOL]: { adapter: others, title: ESCALATION_TITLE }',
+    expect(source).toMatch(
+      /\[SANDBOX_ESCALATION_TOOL\]: \{\s*adapter: others,\s*title: ESCALATION_TITLE,/,
     );
     expect(source).not.toContain(`'${ESCALATION_TITLE}'`);
   });
 
   it('不認得的工具（例如 MCP 的）走通用卡', () => {
     expect(classifyTool('mcp__github__create_issue')).toBe('others');
-    expect(isKnownTool('mcp__github__create_issue')).toBe(false);
+    expect(isKnown('mcp__github__create_issue')).toBe(false);
     expect(toolTitle('mcp__github__create_issue')).toBe('工具');
   });
 });
@@ -149,11 +147,7 @@ describe('摘要與展開內容', () => {
     });
   });
 
-  it('執行程式展開是那段程式、執行指令是那行指令，其他是排好的 JSON', () => {
-    expect(toolInputBody('run_javascript', '{"code":"1 + 1"}')).toEqual({
-      text: '1 + 1',
-      lang: 'js',
-    });
+  it('執行指令展開是那行指令，其他是排好的 JSON', () => {
     expect(toolInputBody('execute', '{"command":"ls -la"}')).toEqual({
       text: 'ls -la',
       lang: 'bash',

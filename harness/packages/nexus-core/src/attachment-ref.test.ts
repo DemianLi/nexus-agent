@@ -1,5 +1,5 @@
 /**
- * 附件參照與檔案的那一行字（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）。
+ * 附件參照與檔案的那一行字。
  * 檔案那一行逐字照 dsh `fileHandleText`（`packages/llm/llm/src/content.ts`，`5badb150`）；這裡把兩支措辭釘死。
  */
 

@@ -1,5 +1,5 @@
 /**
- * **`/shared`（唯讀共用區）不接受任何 grant**（#1775 Q8 (a)）：核准過的升級也寫不進去。
+ * **`/shared`（唯讀共用區）不接受任何 grant**：核准過的升級也寫不進去。
  *
  * 共用區的 backend 固定 `read-only`、不傳 `grants`（`agent-factory.ts`），所以沙箱控制器發出的 grant 認領不到它。
  * 這一檔是那條「不傳 grants」的紅燈：把 grants 傳給共用區的 backend，核准後的重試會寫進去，這裡就紅。
@@ -114,7 +114,7 @@ describe('/shared 不接受 grant', () => {
   // 升級填哪個路徑？被拒的訊息寫的是 backend 內的位址（`/x.txt`），模型照抄就是 `/x.txt`；照呼叫寫的完整路徑是 `/shared/x.txt`。
   // 兩種都要釘：grant 綁的是被擋下那次的位址，只測 `/shared/x.txt` 會被「位址對不上」擋住，看不出 backend 到底認不認 grant
   // （實測：把 grants 傳給共用區的 backend，`/shared/x.txt` 那種仍然綠，`/x.txt` 那種才紅）。
-  // #1800 之後完整路徑那一種在升級工具就被擋（不掛卡）；`/x.txt` 在虛擬路徑上是**私有根**的 `/x.txt`，不在共用區前綴底下，
+  // 完整路徑那一種在升級工具就被擋（不掛卡）；`/x.txt` 在虛擬路徑上是**私有根**的 `/x.txt`，不在共用區前綴底下，
   // 工具照問——問的是私有根那個檔，是真問題；核准的 grant 認領不到共用區的 backend，這條承重的是「重試仍被擋」。
   it.each([
     ['完整路徑 /shared/x.txt', '/shared/x.txt', false],
@@ -141,7 +141,7 @@ describe('/shared 不接受 grant', () => {
 });
 
 describe('對唯讀共用區升級：不掛核准卡，直接說明不能升級（#1800）', () => {
-  // 兩格模式：`read-only` 下升級是加寬（以前會掛卡）；`workspace-write` 下「升到 workspace-write」不加寬（以前回「不比現在更寬」，答非所問）。
+  // 兩格模式：`read-only` 下升級是加寬；`workspace-write` 下「升到 workspace-write」不加寬。
   // 兩格都該是同一句「共用區唯讀」。
   it.each([
     ['read-only', '/shared/x.txt'],

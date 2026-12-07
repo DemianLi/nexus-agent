@@ -1,6 +1,5 @@
 /**
- * 用 TypeScript 型別檢查器，從原始碼抽出會話日誌落盤的完整型別圖
- * （[#1856](https://github.com/DemianLi/nexus-agent/issues/1856) ⓪b-1）。
+ * 用 TypeScript 型別檢查器，從原始碼抽出會話日誌落盤的完整型別圖。
  *
  * 合成一個只有型別別名的根檔（header、`keyof SessionEventMap`、
  * 每一種 `SessionEvent<"名字">`），跟產品原始碼一起建一個 program，再把每個根的型別轉成 JSON 型別圖
@@ -9,7 +8,7 @@
  *
  * ## 根
  *
- * - `SessionHeader`：`StoredSessionHeader`（邏輯 header；`version` 是 `typeof SESSION_LOG_FORMAT_VERSION`，#1862）。
+ * - `SessionHeader`：`StoredSessionHeader`（邏輯 header；`version` 是 `typeof SESSION_LOG_FORMAT_VERSION`）。
  * - `JsonlHeaderLine`：磁碟上的 header 行（世代檔第一行與舊路徑的墓碑），`harness/apps/harness/src/jsonl-session-store.ts` 的
  *   `JsonlHeaderLine`，從實體格式的宣告直接抽。
  *   `type` 與 `migratedFrom` 只在這一行，不在邏輯 header 裡。
@@ -40,7 +39,7 @@
  * [#1883](https://github.com/DemianLi/nexus-agent/issues/1883)。兩個標記都不搬，清單的 `formatVersion` 固定 1。
  * **後果：訊息的 `additional_kwargs`、`response_metadata` 裡的東西這套檢查看不到，改了不會紅。** `user/message` 的
  * `data.source`（`session-log.ts` 的 `UserMessageSource`，封閉聯集）不受影響，已經在圖裡。
- * 撤除條件：訊息來源改成封閉的型別、落在型別圖看得到的位置（#1883）。
+ * 撤除條件：訊息來源改成封閉的型別、落在型別圖看得到的位置。
  *
  * `@persistenceReserved` 照搬：標在選填的 `never`／`undefined` 屬性上，讓「預留但還沒用」的欄位留在圖裡。
  *
@@ -57,6 +56,7 @@ import {
   productFilesUnder,
 } from './known-event-types-catalog.js';
 import {
+  compareCodeUnits,
   canonicalizeSchema,
   persistenceSchemaSnapshot,
   schemaChildren,
@@ -132,7 +132,7 @@ export function extractPersistenceSchema(root: string): PersistenceSchemaInvento
   if (scan.violations.length > 0) {
     throw new PersistenceSchemaError(`persistence schema: ${scan.violations.join('\n')}`);
   }
-  const events = [...scan.events].sort((left, right) => compare(left.name, right.name));
+  const events = [...scan.events].sort((left, right) => compareCodeUnits(left.name, right.name));
   if (events.length === 0) {
     throw new PersistenceSchemaError('persistence schema: no Session events were discovered');
   }
@@ -508,7 +508,7 @@ class SchemaExtractor {
     const properties: SchemaProperty[] = [];
     for (const property of this.checker
       .getPropertiesOfType(type)
-      .sort((left, right) => compare(left.name, right.name))) {
+      .sort((left, right) => compareCodeUnits(left.name, right.name))) {
       if (property.getName().startsWith('__@')) {
         this.fail(type, site, 'symbol-keyed data is not a JSON field');
       }
@@ -651,12 +651,12 @@ class SchemaExtractor {
       formatVersion: 1,
       roots,
       types: [...types]
-        .sort(([left], [right]) => compare(left, right))
+        .sort(([left], [right]) => compareCodeUnits(left, right))
         .map(([digest, item]) => ({
           digest,
           schema: item.schema,
-          names: [...item.names].sort(compare),
-          sources: [...item.sources].sort(compare),
+          names: [...item.names].sort(compareCodeUnits),
+          sources: [...item.sources].sort(compareCodeUnits),
         })),
     };
   }
@@ -719,10 +719,6 @@ function stringLiterals(type: ts.Type, name: string): Set<string> {
 
 function diagnosticText(diagnostic: ts.Diagnostic): string {
   return `persistence schema: TypeScript TS${String(diagnostic.code)}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`;
-}
-
-function compare(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 function slash(path: string): string {

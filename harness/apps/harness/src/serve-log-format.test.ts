@@ -1,5 +1,5 @@
 /**
- * serve 的伺服器日誌：等級、格式、命令輸出、起不來時的回放（[#1534](https://github.com/DemianLi/nexus-agent/issues/1534)）。
+ * serve 的伺服器日誌：等級、格式、命令輸出、起不來時的回放。
  *
  * 前三組跑 `runServe`（`log` 收一行一行），最後一組另起一個 serve 行程、讀真正的標準輸出——接線有沒有接上，只有行程邊界上看得到
  * （同 `serve-shutdown.test.ts` 的 `startServe`）。exporter 本身的行為（門檻、換算、JSON、回放）釘在 `server-log.test.ts`。
@@ -7,19 +7,19 @@
 
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 let child: ChildProcess | undefined;
 
@@ -32,12 +32,10 @@ afterEach(async () => {
   child = undefined;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function privateDir(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-serve-log-format-'));
-  temporary.push(root);
+  const root = tempDir('nexus-serve-log-format-');
   chmodSync(root, 0o700);
   return root;
 }
@@ -196,7 +194,7 @@ describe('接線：真的 serve 行程的標準輸出（驗收 7）', () => {
     });
     expect(seenUrl).toBe(true);
     const lines = stdout.split('\n').filter((line) => line.length > 0);
-    // 網址帶 token：不印、不寫進斷言訊息。
+    // 輸出可能含路徑與錯誤文字：不印、不寫進斷言訊息。
     for (const line of lines) {
       expect(() => JSON.parse(line), '標準輸出有一行不是 JSON').not.toThrow();
     }

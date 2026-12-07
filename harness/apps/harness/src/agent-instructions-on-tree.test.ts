@@ -4,8 +4,7 @@
  * 量的是產品路徑——真的 `createCordisRoot`、真的 `loadDefaultPlugins`（帶樹）、真的相容層 `assembly.create`（serve 每條 thread
  * 一次）、真的 `attachSessions`、真的檔案系統 backend；不手搭 `ctx.plugin`。
  *
- * 驗收 A（SDK lint、一致性套件、套一次服務兩條 thread）在 `harness/packages/nexus-plugin-agent-instructions` 與
- * `migrated-plugin-gate.test.ts`；既有的產品路徑測試（一個 agent 一份、子代理各有一份、摘要之後補回、畫面上看不到）是
+ * 既有的產品路徑測試（一個 agent 一份、子代理各有一份、摘要之後補回、畫面上看不到）是
  * `agent-instructions.test.ts`，斷言一個字沒動；`pre-step-middleware.test.ts` 量宿主建的 middleware 本身；驗收 C（golden）是一次性
  * 錄製，做法與數字寫在 PR 內文。
  *
@@ -17,7 +16,6 @@
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import type { BaseMessage } from '@langchain/core/messages';
 import { SessionRegistry } from '@nexus/core';
@@ -38,7 +36,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { runCli } from './cli.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
-import { foldTurn, serveClient, shippedPlugins, withScriptedModel } from './fixtures.js';
+import { foldTurn, serveClient, shippedPlugins, withScriptedModel, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LoopingChatModel } from './looping-model.js';
 import { toAgentInvocation } from './messages.js';
@@ -609,7 +607,7 @@ describe('D：輪數不變——這顆 middleware 每次 invoke 一格、每輪�
  * 臨時測試，三種組裝各建一次（出貨清單＝`createNexusAgent({ plugins: await shippedPlugins(), summarization: false, backend })`；
  * CLI／serve＝`createCordisRoot({ channel: entryApprovalChannel(HEADLESS_APPROVALS | undefined), contained: true })` ＋ `loadDefaultPlugins(…, { tree })` ＋
  * `root.boot('cli' | 'serve')` ＋ `assembly.create(…)`），都帶一個放了 AGENTS.md 的工作區；名單取自建好的 agent 身上那份
- * middleware stack（與 `summarization.test.ts` 的 `middlewareNames` 同一個走法）。同一支探針在這個分支上跑，三份與下面逐字相同。
+ * middleware stack（與 `fixtures.ts` 的 `middlewareNames` 同一個走法）。同一支探針在這個分支上跑，三份與下面逐字相同。
  * CLI 與 serve 錄到的兩份相同；出貨清單（不經 `root.boot`，沒有入口掛的列）比它們少 `nexusStreamRetry` 與 `nexusFileReference` 兩格。
  */
 const CHAIN_SHIPPED = [
@@ -775,15 +773,10 @@ const withApprovalPolicyNotice = (chain: readonly string[]): string[] =>
     name === 'nexusSandboxPolicy' ? [name, 'nexusApprovalPolicyNotice'] : [name],
   );
 
-/**
- * 中段是段（#2414），`b0a74042` 錄的名單沒有轉接格：fold 在 `plugins.prepended` 最後、名單上先讀後改策略那一格的正外側、`plugins.rest` 最前面各放一格轉接，
- * `nexusFileReference` 只剩段、整顆拿掉。同上，只在這裡插這三格、拿這一格。
- */
 const withPromptSections = (chain: readonly string[]): string[] =>
   chain.flatMap((name) => {
     if (name === 'nexusFileReference') return [];
     if (name === 'nexusPlanMode') return [name, 'nexusPromptSections:prepended'];
-    if (name === 'nexusFileObservationPolicy') return ['nexusPromptSections:observation', name];
     if (name === 'AgentInstructionsMiddleware') return ['nexusPromptSections:plugins', name];
     return [name];
   });
@@ -900,8 +893,7 @@ describe('真的入口：runCli 與 runServe（落盤的會話日誌是證據）
       const record = (...parts: unknown[]): void => void lines.push(parts.join(' '));
       await runCli({
         argv: ['--patch', patch, ...(withWorkspace ? ['--workspace', workspace] : []), '開工。'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer: { log: record, error: record },
         env: { [HARNESS_HOME_ENV]: home },
         cwd: workspace,
@@ -1089,8 +1081,7 @@ describe('讀整份與單檔上限，經各入口的組裝（#1533）', () => {
       const record = (...parts: unknown[]): void => void lines.push(parts.join(' '));
       await runCli({
         argv: ['--patch', patch, '--workspace', workspace, '開工。'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer: { log: record, error: record },
         env: { [HARNESS_HOME_ENV]: home },
         cwd: workspace,

@@ -1,5 +1,5 @@
 /**
- * **經往外指的符號連結讀，工具層與日誌上長什麼樣**——[#1982](https://github.com/DemianLi/nexus-agent/issues/1982) 的驗收：
+ * **經往外指的符號連結讀，工具層與日誌上長什麼樣**：
  * 每一顆讀得到內容的工具都回錯誤、帶 `FS_SANDBOX_DENIED`，根外的內容不進會話日誌的任何一則事件。
  * backend 那一層的逐入口斷言在 `contained-backend.test.ts`〈讀取面的圍堵〉；這裡量的是真的組裝、真的工具、真的日誌。
  *
@@ -26,10 +26,10 @@ import { SUBMIT_RECORD_TOOL_NAME } from '@nexus/plugin-submit-record';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { shippedPluginsWithOptionalRows, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
 const SECRET = 'NEXUS_API_KEY=sk-根外的假金鑰';
 
 /** 一份日誌上每一顆 `tool/result` 的判別那幾格，依序。 */

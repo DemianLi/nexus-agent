@@ -1,12 +1,10 @@
 /**
  * tracing 的**行為**驗收。
  *
- * 計劃原本寫的是「LangSmith tracing 接線」。動工前一驗，那是不存在的工作——
  * `CallbackManager.configure` 讀到環境變數就自己 `new LangChainTracer()`
- * （`@langchain/core@1.2.9`，`dist/callbacks/manager.js:523-541`），我們一行都不用寫。
- * 而且原本判斷「CI 沒憑證所以驗不了」也是錯的：**要的不是憑證，是一個會收東西的端點**。
- * 這一份就起一個 `127.0.0.1` 的 http server 當那個端點，配一把假 key，
- * 於是驗收句從「LangSmith 能看到完整 trace」翻成**完整到什麼程度**。
+ * （`@langchain/core@1.2.9`，`dist/callbacks/manager.js:523-541`），接線不用我們寫。
+ * 驗它**要的不是憑證，是一個會收東西的端點**：這一份起一個 `127.0.0.1` 的 http server 當那個端點，
+ * 配一把假 key，量的是 trace **完整到什麼程度**。
  *
  * 三條實測，一條披露的單元測試：
  *
@@ -14,8 +12,8 @@
  *    「沒外洩」同樣被「tracing 壓根沒開」「端點打錯」滿足。
  * 2. `LANGSMITH_HIDE_INPUTS` / `HIDE_OUTPUTS` 是全有全無的煞車（**在另一個檔案**，
  *    理由見 {@link tracing-hidden.test.ts} 與下面 singleton 那段）。
- * 3. 自備一個帶 `hideInputs` 函式的 `Client`，基座會讓路——所以 dsh 的脫敏 waterfall
- *    在這裡表達得出來，不是偏離。
+ * 3. 自備一個帶 `hideInputs` 函式的 `Client`，基座會讓路——所以脫敏的 waterfall
+ *    在這裡表達得出來。
  *
  * **singleton 陷阱**：`getDefaultLangChainClientSingleton()` 是 module-private 的
  * `let client`，沒有 setter（`dist/singletons/tracer.js`）。一個 process 裡第一次觸發
@@ -27,7 +25,6 @@
  * 的話，一個什麼都沒送的組裝會讓所有負面斷言全綠。
  */
 
-import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { LangChainTracer } from '@langchain/core/tracers/tracer_langchain';
 import { tool } from '@langchain/core/tools';
@@ -36,6 +33,7 @@ import { Client } from 'langsmith';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
+import { listenHttp } from './fake-openai.testkit.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { formatTracingDisclosure, readTracingDisclosure } from './tracing.js';
@@ -61,7 +59,7 @@ let hits: string[] = [];
 
 // 整個檔案一台 server：端點一旦被 client singleton 記住就換不掉了（見檔頭）。
 beforeAll(async () => {
-  server = createServer((request, response) => {
+  ({ server, origin: endpoint } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk) => chunks.push(chunk as Buffer));
     request.on('end', () => {
@@ -69,9 +67,7 @@ beforeAll(async () => {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end('{}');
     });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  endpoint = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  }));
 });
 
 afterAll(async () => {

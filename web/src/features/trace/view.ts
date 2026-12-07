@@ -33,10 +33,10 @@
  *
  * ## 事實讀投影，不讀條目
  *
- * 呼叫的起訖與耗時、工具的耗時取自投影：重新整理後條目上模型回覆的 `startedAt` 等於 `settledAt`（#1048），算出來是錯的。
+ * 呼叫的起訖與耗時、工具的耗時取自投影：重新整理後條目上模型回覆的 `startedAt` 等於 `settledAt`，算出來是錯的。
  * 缺席的欄位寫 `—`，不補 0。
  *
- * **子代理自己的軌跡在 `subagentProjections[runId]`**（#1070）。子代理的條目列照舊以歸屬標籤夾在主對話的列之間；它內部的呼叫結構畫在
+ * **子代理自己的軌跡在 `subagentProjections[runId]`**。子代理的條目列照舊以歸屬標籤夾在主對話的列之間；它內部的呼叫結構畫在
  * 派它的那顆工具底下（`features/trace/subagent.tsx`）。前景子代理的日誌沒有輪尾，被時鐘切斷的呼叫靠父輪的原因分開講，見 {@link cutByParentClock}。
  *
  * ## 第 0 版的切輪靠「人那一格」，而這會錯
@@ -75,7 +75,7 @@ import { structuredTurns } from '@/features/trace/structured';
 import { mergePulled } from '@/features/trace/trajectory-pull';
 import type { PulledTurn } from '@/features/trace/trajectory-pull';
 import { trajectoryOf } from '@/features/trace/trajectory-view';
-import type { TraceModel, TraceRow, TraceTurn } from '@/features/trace/model';
+import type { TraceModel, TraceRow } from '@/features/trace/model';
 
 // 型別與兩張字表搬到 `model.ts`、子代理的畫面形狀搬到 `subagent-view.ts`，這裡原樣再匯出，外面照舊從 `view.ts` 取。
 export { CALL_OUTCOME_LABEL, ENDING_LABEL } from '@/features/trace/model';
@@ -105,7 +105,7 @@ export const TRACE_TARGET_MISSING_TEXT =
   '這一則不在目前載入的對話裡。往上捲載入更早的對話，再從這裡定位。';
 
 /**
- * 這一列要先往前載入對話才定位得到（#1601）：投影說這次呼叫有東西可看、卻沒有任何條目歸在它上面。
+ * 這一列要先往前載入對話才定位得到：投影說這次呼叫有東西可看、卻沒有任何條目歸在它上面。
  * 載到它那一輪之後同一列（鍵不變）會有 `target`。
  */
 export function loadsThrough(row: TraceRow): boolean {
@@ -170,11 +170,6 @@ export function turnSeqOfMessage(
   return model.turns.find(
     (turn) => turn.seq !== undefined && turn.rows.some((row) => row.target === entry.id),
   )?.seq;
-}
-
-/** {@link traceModel} 的輪。 */
-export function traceTurns(state: ConversationState): readonly TraceTurn[] {
-  return traceModel(state).turns;
 }
 
 /**

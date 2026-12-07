@@ -4,22 +4,15 @@
  * 形狀照 `contained-backend.test.ts` 裡「基座的 virtualMode 是純字串比對」那一組——**刻意
  * 斷言一個基座現況**，而不是斷言我們自己的行為。它紅了不是壞消息，是該回頭看設計的時刻。
  *
- * 為什麼值得一條測試：`feat/sandbox-plugin` 本來的形狀是把 QuickJS 做成
- * `SandboxBackendProtocolV2` 的 backend。這條線走不通，而且不是「走得通但不好」——
+ * 為什麼值得一條測試：不能把會執行程式的東西做成 `SandboxBackendProtocolV2` 的 backend——
  * `createFilesystemMiddleware` 在
  *
  *   `permissions` 非空 ＋ `execute` 工具開著 ＋ backend 通過 `isSandboxBackend()`
  *
  * 三件事同時成立時**直接拋錯**，除非所有規則路徑都收斂在 `CompositeBackend` 的 route
  * 前綴下。也就是說那個形狀會讓 `permissions.test.ts` 現有的驗收在**組裝期**就炸掉。
- * 所以 QuickJS 走的是 custom tool（`@nexus/plugin-quickjs` 的 `run_javascript`），基座
- * 明文「custom tools from the agent or other middleware are left untouched」，完全不經過
- * 這條路。
- *
- * **這修正了計劃第 7 節決策 3 的預測。** 原文寫「權限規則對 `execute` 不生效，原因是它的
- * 參數是命令字串、沒有路徑可比對」。「不生效」與「構造期硬失敗」是兩件事，而基座選的是
- * 後者。[#34](https://github.com/DemianLi/nexus-agent/issues/34) 把這條列為「待驗證，
- * 引進 sandbox 時當場驗一次」——這就是那一次。
+ * 所以會執行程式的東西要走 custom tool：基座明文「custom tools from the agent or other
+ * middleware are left untouched」，完全不經過這條路。
  */
 
 import { mkdtemp } from 'node:fs/promises';

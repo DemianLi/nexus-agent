@@ -1,15 +1,15 @@
 /**
- * 寫入口試掛碰到連不上的 MCP 列（[#2125](https://github.com/DemianLi/nexus-agent/issues/2125)）：沒寫 `failOnStartupError` 的列，
+ * 寫入口試掛碰到連不上的 MCP 列：沒寫 `failOnStartupError` 的列，
  * 試掛最多等 {@link FIRST_CONNECT_WAIT_MS} 就照「連不上」處理；寫了的列照舊等到落定、連不上算掉，判法同 serve。
  *
- * 試掛收池之後，還在握手的子行程照樣活到 SDK 的請求逾時（`@nexus/plugin-mcp` `supervisor.ts` 檔頭偏離 6），所以「寫一次要多久、
+ * 試掛收池之後，還在握手的子行程照樣活到 SDK 的請求逾時（`@nexus/mcp-pool` `supervisor.ts` 檔頭偏離 6），所以「寫一次要多久、
  * 留不留子行程」只在真的 `plugin` 行程上量得到：進入點排空輸出就 exit，子行程收到 stdin 的 EOF 自己退。
  *
  * 握手卡住用 `modern-stdio-server.ts` 的 `FIXTURE_HANG_IF_FILE`（讀著 stdin、永遠不回 initialize）；一啟動就退出的 server 是
  * `node -e 'process.exit(1)'`。home 放 `/var/tmp`，不放系統暫存目錄。
  */
 
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,7 +22,7 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { defaultSources } from './plugin-config.js';
 import { seedHomePatch } from './plugin-journal.fixture.js';
 import { trialMount } from './plugin-trial.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid, pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 
 const MODERN_SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
@@ -39,19 +39,6 @@ afterEach(() => {
     for (const pid of pidsOf(marker)) signalPid(pid, 'SIGKILL');
   for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
-/** 命令列含記號的行程；不經 shell。 */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
 
 /** 一個 home，紀錄裡插一列 stdio MCP；回 home 目錄與 `defaultSources` 要的 env。 */
 function home(

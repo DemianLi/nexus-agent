@@ -1,9 +1,9 @@
 /**
- * 背景子代理結算的通知怎麼到主對話（[#840](https://github.com/DemianLi/nexus-agent/issues/840)），pump 這一側。
+ * 背景子代理結算的通知怎麼到主對話，pump 這一側。
  *
  * 結算分三種：閒著→排下一輪並叫醒、
  * 忙著→插話、這條 thread 已經收了→不喚醒。**每一種都不能被讀成人話**：`turn/start` 的 `kind` 與 `user/message` 的
- * `source` 都不是 `message`／`user`，`hasDirectHumanTurn` 因此不給直接人類授權（#152 的底線）。
+ * `source` 都不是 `message`／`user`，`hasDirectHumanTurn` 因此不給直接人類授權。
  *
  * **零憑證、零外部連線**：假 agent。
  */
@@ -29,9 +29,13 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { historyPage } from './conversation-history.js';
+import { until, gate, useCleanup } from './fixtures.js';
 import { childForkSeed } from './thread-fork.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
+
+const { defer, track } = useCleanup();
 
 const NOTICE = {
   text: 'Background subagent bg-1 finished and will do no further work unless you send it more.\n\nIts closing message:\n找到三個檔案',
@@ -47,19 +51,7 @@ const COMPLETED = {
   params: { namespace: [], timestamp: 0, data: { event: 'completed', graph_name: 'root' } },
 };
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 interface Step {
   /** 領插話之前先等這道門（這一段停在「跑著、還沒到工具邊界」）。 */
@@ -77,7 +69,7 @@ function fakeAgent(steps: readonly Step[] = []) {
   const inputs: string[] = [];
   const claimed: BaseMessage[][] = [];
   let call = 0;
-  const agent = {
+  const agent = fakePumpAgent({
     streamEvents: async (
       input: { messages?: BaseMessage[] },
       config: { configurable: Record<string, unknown> },
@@ -115,9 +107,8 @@ function fakeAgent(steps: readonly Step[] = []) {
       })();
     },
     getState: async () => ({ values: {} }),
-    updateState: async () => ({}),
-  };
-  return { agent: agent as unknown as PumpAgent, inputs, claimed };
+  });
+  return { agent: agent, inputs, claimed };
 }
 
 function open(
@@ -186,74 +177,57 @@ const inboxPushes = (frames: readonly Event[]): InboxPayload[] =>
 describe('主對話閒著：叫醒它開一輪', () => {
   it('排進 next-turn、開一輪、領走；turn/start 是 subagent-settled，模型收到的字與日誌是同一份', async () => {
     const { agent, inputs } = fakeAgent();
-    const run = open(agent);
-    try {
-      run.pump.notifySettled(NOTICE);
-      await run.pump.whenIdle();
-      expect(marks(run.pump.sessionLog.events)).toEqual([
-        'insert:next-turn:subagent-settled',
-        'start:subagent-settled',
-        'claim:next-turn',
-        'end',
-      ]);
-      const start = run.pump.sessionLog.events.find((event) => event.type === 'turn/start');
-      expect(start?.data).toEqual({ kind: 'subagent-settled', ...NOTICE });
-      expect(inputs).toEqual([NOTICE.text]);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent));
+    run.pump.notifySettled(NOTICE);
+    await run.pump.whenIdle();
+    expect(marks(run.pump.sessionLog.events)).toEqual([
+      'insert:next-turn:subagent-settled',
+      'start:subagent-settled',
+      'claim:next-turn',
+      'end',
+    ]);
+    const start = run.pump.sessionLog.events.find((event) => event.type === 'turn/start');
+    expect(start?.data).toEqual({ kind: 'subagent-settled', ...NOTICE });
+    expect(inputs).toEqual([NOTICE.text]);
   });
 
   it('摘要超過 120 字：佇列與日誌記的都截到 120 字、以 … 結尾，送進模型的字不截（#1567 N0136）', async () => {
     const { agent, inputs } = fakeAgent();
     const run = open(agent);
     const long = { ...NOTICE, summary: '長'.repeat(300) };
-    try {
-      run.pump.notifySettled(long);
-      await run.pump.whenIdle();
-      const summaries = run.pump.sessionLog.events.flatMap((event) => {
-        const found: string[] = [];
-        JSON.stringify(event.data, (key, value: unknown) => {
-          if (key === 'summary' && typeof value === 'string') found.push(value);
-          return value;
-        });
-        return found;
+    defer(() => run.close());
+    run.pump.notifySettled(long);
+    await run.pump.whenIdle();
+    const summaries = run.pump.sessionLog.events.flatMap((event) => {
+      const found: string[] = [];
+      JSON.stringify(event.data, (key, value: unknown) => {
+        if (key === 'summary' && typeof value === 'string') found.push(value);
+        return value;
       });
-      // 排進佇列一次、turn/start 一次。
-      expect(summaries).toEqual([`${'長'.repeat(119)}…`, `${'長'.repeat(119)}…`]);
-      expect(inputs).toEqual([NOTICE.text]);
-    } finally {
-      await run.close();
-    }
+      return found;
+    });
+    // 排進佇列一次、turn/start 一次。
+    expect(summaries).toEqual([`${'長'.repeat(119)}…`, `${'長'.repeat(119)}…`]);
+    expect(inputs).toEqual([NOTICE.text]);
   });
 
   it('這一輪不是人話：hasDirectHumanTurn 為假，即使更早有過人的話', async () => {
     const { agent } = fakeAgent();
-    const run = open(agent);
-    try {
-      await run.pump.submit({ kind: 'message', text: '嗨' });
-      await run.pump.whenIdle();
-      expect(hasDirectHumanTurn(run.pump.sessionLog.events)).toBe(true);
-      run.pump.notifySettled(NOTICE);
-      await run.pump.whenIdle();
-      expect(hasDirectHumanTurn(run.pump.sessionLog.events)).toBe(false);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent));
+    await run.pump.submit({ kind: 'message', text: '嗨' });
+    await run.pump.whenIdle();
+    expect(hasDirectHumanTurn(run.pump.sessionLog.events)).toBe(true);
+    run.pump.notifySettled(NOTICE);
+    await run.pump.whenIdle();
+    expect(hasDirectHumanTurn(run.pump.sessionLog.events)).toBe(false);
   });
 
   it('不寫退回標題：通知那一輪的字不是使用者打的', async () => {
     const { agent } = fakeAgent();
-    const run = open(agent);
-    try {
-      run.pump.notifySettled(NOTICE);
-      await run.pump.whenIdle();
-      expect(run.pump.sessionLog.events.some((event) => event.type === 'session/title')).toBe(
-        false,
-      );
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent));
+    run.pump.notifySettled(NOTICE);
+    await run.pump.whenIdle();
+    expect(run.pump.sessionLog.events.some((event) => event.type === 'session/title')).toBe(false);
   });
 });
 
@@ -261,103 +235,89 @@ describe('主對話正跑著', () => {
   it('收插話（載體掛著）：排進 next-step，這一輪下一步領走、不開新的一輪；user/message 的來源不是 user', async () => {
     const hold = gate();
     const { agent, inputs, claimed } = fakeAgent([{ holdBeforeClaim: hold.opened }]);
-    const run = open(agent, { stepInbox: true });
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A' });
-      await until(() => inputs.length === 1);
-      run.pump.notifySettled(NOTICE);
-      expect(run.pump.nextStep.map((item) => item.source.kind)).toEqual(['subagent-settled']);
-      expect(run.pump.inbox).toEqual([]);
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
+    const run = track(open(agent, { stepInbox: true }));
+    const first = run.pump.submit({ kind: 'message', text: 'A' });
+    await poll(() => inputs.length === 1);
+    run.pump.notifySettled(NOTICE);
+    expect(run.pump.nextStep.map((item) => item.source.kind)).toEqual(['subagent-settled']);
+    expect(run.pump.inbox).toEqual([]);
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
 
-      expect(marks(run.pump.sessionLog.events)).toEqual([
-        'insert:next-turn:user',
-        'start:message',
-        'claim:next-turn',
-        'insert:next-step:subagent-settled',
-        'claim:next-step',
-        'user-message:subagent-settled',
-        'end',
-      ]);
-      expect(inputs).toEqual(['A']);
-      expect(claimed[0]?.map((message) => message.text)).toEqual([NOTICE.text]);
-      const message = run.pump.sessionLog.events.find((event) => event.type === 'user/message');
-      expect(message?.data.source).toEqual({
-        kind: 'subagent-settled',
-        form: 'notice',
-        summary: NOTICE.summary,
-        reason: 'completed',
-        senderSessionId: NOTICE.senderSessionId,
-      });
-      // 這一輪是人開的，人仍在這條鏈後面；通知本身不替它背書也不替它撤銷。
-      expect(hasDirectHumanTurn(run.pump.sessionLog.events)).toBe(true);
-    } finally {
-      await run.close();
-    }
+    expect(marks(run.pump.sessionLog.events)).toEqual([
+      'insert:next-turn:user',
+      'start:message',
+      'claim:next-turn',
+      'insert:next-step:subagent-settled',
+      'claim:next-step',
+      'user-message:subagent-settled',
+      'end',
+    ]);
+    expect(inputs).toEqual(['A']);
+    expect(claimed[0]?.map((message) => message.text)).toEqual([NOTICE.text]);
+    const message = run.pump.sessionLog.events.find((event) => event.type === 'user/message');
+    expect(message?.data.source).toEqual({
+      kind: 'subagent-settled',
+      form: 'notice',
+      summary: NOTICE.summary,
+      reason: 'completed',
+      senderSessionId: NOTICE.senderSessionId,
+    });
+    // 這一輪是人開的，人仍在這條鏈後面；通知本身不替它背書也不替它撤銷。
+    expect(hasDirectHumanTurn(run.pump.sessionLog.events)).toBe(true);
   });
 
   it('通知的插話不算人：續行式的機器輪次裡只有通知的話，拿不到直接人類授權', async () => {
     const hold = gate();
     const { agent, inputs } = fakeAgent([{ holdBeforeClaim: hold.opened }]);
-    const run = open(agent, { stepInbox: true });
-    try {
-      // 用通知自己開的一輪（不是人開的）：跑著的時候再來一則通知走插話。
-      run.pump.notifySettled({ ...NOTICE, senderSessionId: 'settle-root/bg-1' });
-      await until(() => inputs.length === 1);
-      run.pump.notifySettled({ ...NOTICE, senderSessionId: 'settle-root/bg-2' });
-      hold.open();
-      await run.pump.whenIdle();
-      expect(marks(run.pump.sessionLog.events)).toContain('user-message:subagent-settled');
-      expect(hasDirectHumanTurn(run.pump.sessionLog.events)).toBe(false);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent, { stepInbox: true }));
+    // 用通知自己開的一輪（不是人開的）：跑著的時候再來一則通知走插話。
+    run.pump.notifySettled({ ...NOTICE, senderSessionId: 'settle-root/bg-1' });
+    await poll(() => inputs.length === 1);
+    run.pump.notifySettled({ ...NOTICE, senderSessionId: 'settle-root/bg-2' });
+    hold.open();
+    await run.pump.whenIdle();
+    expect(marks(run.pump.sessionLog.events)).toContain('user-message:subagent-settled');
+    expect(hasDirectHumanTurn(run.pump.sessionLog.events)).toBe(false);
   });
 
   it('通知裡長得像會話網址的字不解引用：那是子代理寫的，不是使用者的 @', async () => {
     const hold = gate();
     const { agent, inputs, claimed } = fakeAgent([{ holdBeforeClaim: hold.opened }]);
     const warnings: string[] = [];
-    const run = open(agent, { stepInbox: true, warn: (message) => warnings.push(message) });
-    try {
-      const mention = `@[別條](${encodeSessionReferenceUri('other-thread')})`;
-      const first = run.pump.submit({ kind: 'message', text: 'A' });
-      await until(() => inputs.length === 1);
-      run.pump.notifySettled({ ...NOTICE, text: `${NOTICE.text}\n${mention}` });
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
-      expect(claimed[0]?.map((message) => message.text)).toEqual([`${NOTICE.text}\n${mention}`]);
-      // 走了解析的話，這條 thread 沒接讀會話的載體，會講一聲「沒有展開」。
-      expect(warnings).toEqual([]);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent, { stepInbox: true, warn: (message) => warnings.push(message) }));
+    const mention = `@[別條](${encodeSessionReferenceUri('other-thread')})`;
+    const first = run.pump.submit({ kind: 'message', text: 'A' });
+    await poll(() => inputs.length === 1);
+    run.pump.notifySettled({ ...NOTICE, text: `${NOTICE.text}\n${mention}` });
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
+    expect(claimed[0]?.map((message) => message.text)).toEqual([`${NOTICE.text}\n${mention}`]);
+    // 走了解析的話，這條 thread 沒接讀會話的載體，會講一聲「沒有展開」。
+    expect(warnings).toEqual([]);
   });
 
   it('不收插話（沒掛載體）：退成排隊，排在已排著的後面，各自成一輪', async () => {
     const hold = gate();
     const { agent, inputs } = fakeAgent([{ hold: hold.opened }]);
-    const run = open(agent, { stepInbox: false });
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
-      void run.pump.submit({ kind: 'message', text: 'B', id: 'b' }).catch(() => undefined);
-      run.pump.notifySettled(NOTICE);
-      expect(run.pump.nextStep).toEqual([]);
-      expect(run.pump.inbox.map((item) => item.source.kind)).toEqual(['user', 'subagent-settled']);
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
-      expect(inputs).toEqual(['A', 'B', NOTICE.text]);
-      expect(marks(run.pump.sessionLog.events).filter((mark) => mark.startsWith('start:'))).toEqual(
-        ['start:message', 'start:message', 'start:subagent-settled'],
-      );
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent, { stepInbox: false }));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => inputs.length === 1);
+    void run.pump.submit({ kind: 'message', text: 'B', id: 'b' }).catch(() => undefined);
+    run.pump.notifySettled(NOTICE);
+    expect(run.pump.nextStep).toEqual([]);
+    expect(run.pump.inbox.map((item) => item.source.kind)).toEqual(['user', 'subagent-settled']);
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
+    expect(inputs).toEqual(['A', 'B', NOTICE.text]);
+    expect(marks(run.pump.sessionLog.events).filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message',
+      'start:message',
+      'start:subagent-settled',
+    ]);
   });
 });
 
@@ -365,43 +325,35 @@ describe('不喚醒', () => {
   it('按了停止之後停住的佇列：通知排在後面、不放行——要等人下一次送出', async () => {
     const hold = gate();
     const { agent, inputs } = fakeAgent([{ hold: hold.opened, abortable: true }]);
-    const run = open(agent);
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
-      void run.pump.submit({ kind: 'message', text: 'B', id: 'b' }).catch(() => undefined);
-      expect(run.pump.cancel()).toBe('run');
-      await first;
-      await run.pump.whenIdle();
-      run.pump.notifySettled(NOTICE);
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      expect(inputs).toEqual(['A']);
-      expect(run.pump.inbox.map((item) => item.source.kind)).toEqual(['user', 'subagent-settled']);
-      // 人下一次送出才放行，照 FIFO：B、通知、C。
-      await run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
-      await run.pump.whenIdle();
-      expect(inputs).toEqual(['A', 'B', NOTICE.text, 'C']);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => inputs.length === 1);
+    void run.pump.submit({ kind: 'message', text: 'B', id: 'b' }).catch(() => undefined);
+    expect(run.pump.cancel()).toBe('run');
+    await first;
+    await run.pump.whenIdle();
+    run.pump.notifySettled(NOTICE);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(inputs).toEqual(['A']);
+    expect(run.pump.inbox.map((item) => item.source.kind)).toEqual(['user', 'subagent-settled']);
+    // 人下一次送出才放行，照 FIFO：B、通知、C。
+    await run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
+    await run.pump.whenIdle();
+    expect(inputs).toEqual(['A', 'B', NOTICE.text, 'C']);
   });
 
   it('停止時沒有東西停住：通知照常叫醒閒著的主對話（喚醒 idle 的 agent 是開一輪）', async () => {
     const hold = gate();
     const { agent, inputs } = fakeAgent([{ hold: hold.opened, abortable: true }]);
-    const run = open(agent);
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
-      expect(run.pump.cancel()).toBe('run');
-      await first;
-      await run.pump.whenIdle();
-      run.pump.notifySettled(NOTICE);
-      await run.pump.whenIdle();
-      expect(inputs).toEqual(['A', NOTICE.text]);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => inputs.length === 1);
+    expect(run.pump.cancel()).toBe('run');
+    await first;
+    await run.pump.whenIdle();
+    run.pump.notifySettled(NOTICE);
+    await run.pump.whenIdle();
+    expect(inputs).toEqual(['A', NOTICE.text]);
   });
 
   it('這條 thread 已經收了：只落進佇列，不排程、不開輪、不拋；重開之後折回來是停住的', async () => {
@@ -416,45 +368,33 @@ describe('不喚醒', () => {
     // 重開：日誌折回來，佇列裡有那一件、停住不自己開跑。
     const reopened = fakeAgent();
     const seed = run.pump.sessionLog.events;
-    const again = open(reopened.agent, { seed });
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      expect(reopened.inputs).toEqual([]);
-      expect(again.pump.inbox.map((item) => item.source.kind)).toEqual(['subagent-settled']);
-    } finally {
-      await again.close();
-    }
+    const again = track(open(reopened.agent, { seed }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(reopened.inputs).toEqual([]);
+    expect(again.pump.inbox.map((item) => item.source.kind)).toEqual(['subagent-settled']);
   });
 });
 
 describe('上線與歷史：不畫人的泡泡', () => {
   it('佇列的推送帶來源，領走那一顆的 claimed 也帶；畫面折出來沒有人的泡泡', async () => {
     const { agent } = fakeAgent();
-    const run = open(agent);
-    try {
-      await run.pump.submit({ kind: 'message', text: '嗨', id: 'h1' });
-      await run.pump.whenIdle();
-      run.pump.notifySettled(NOTICE);
-      await run.pump.whenIdle();
-      const pushes = inboxPushes(run.frames);
-      const inserted = pushes.find((push) =>
-        push.items.some((item) => item.source.kind !== 'user'),
-      );
-      expect(inserted?.items[0]?.source).toEqual({ kind: 'subagent-settled', reason: 'completed' });
-      const claim = pushes.find((push) => push.claimed?.source !== undefined);
-      expect(claim?.claimed?.source).toEqual({ kind: 'subagent-settled', reason: 'completed' });
-      // 人的那一顆 claimed 不帶 source（沒帶就是人，舊的一側照舊）。
-      expect(pushes.find((push) => push.claimed?.id === 'h1')?.claimed).not.toHaveProperty(
-        'source',
-      );
+    const run = track(open(agent));
+    await run.pump.submit({ kind: 'message', text: '嗨', id: 'h1' });
+    await run.pump.whenIdle();
+    run.pump.notifySettled(NOTICE);
+    await run.pump.whenIdle();
+    const pushes = inboxPushes(run.frames);
+    const inserted = pushes.find((push) => push.items.some((item) => item.source.kind !== 'user'));
+    expect(inserted?.items[0]?.source).toEqual({ kind: 'subagent-settled', reason: 'completed' });
+    const claim = pushes.find((push) => push.claimed?.source !== undefined);
+    expect(claim?.claimed?.source).toEqual({ kind: 'subagent-settled', reason: 'completed' });
+    // 人的那一顆 claimed 不帶 source（沒帶就是人，舊的一側照舊）。
+    expect(pushes.find((push) => push.claimed?.id === 'h1')?.claimed).not.toHaveProperty('source');
 
-      const state = reduceAll(emptyConversation(), run.frames);
-      const humans = state.entries.filter((entry) => entry.kind === 'human');
-      expect(humans.map((entry) => entry.text)).toEqual(['嗨']);
-      expect(state.inbox).toEqual([]);
-    } finally {
-      await run.close();
-    }
+    const state = reduceAll(emptyConversation(), run.frames);
+    const humans = state.entries.filter((entry) => entry.kind === 'human');
+    expect(humans.map((entry) => entry.text)).toEqual(['嗨']);
+    expect(state.inbox).toEqual([]);
   });
 
   it('歷史重播：通知那一輪是一輪的開頭，但不畫人的泡泡；插話領走的那則也不畫', async () => {
@@ -489,41 +429,33 @@ describe('通知長成畫面上的一格，即時與歷史一致（#851）', () 
 
   it('叫醒閒著的主對話：人的話、通知，重新整理後同一個順序', async () => {
     const { agent } = fakeAgent();
-    const run = open(agent);
-    try {
-      await run.pump.submit({ kind: 'message', text: '嗨', id: 'h1' });
-      await run.pump.whenIdle();
-      run.pump.notifySettled(NOTICE);
-      await run.pump.whenIdle();
-      const live = shape(run.frames);
-      expect(live).toEqual(['human', 'notice:subagent-settled']);
-      expect(shape(historyPage(run.pump.sessionLog.events).events)).toEqual(live);
-      // 即時那格的 id 跟排著時那一行是同一個 key（`inbox:<件的 id>`）。
-      const entry = reduceAll(emptyConversation(), run.frames).entries.at(-1);
-      expect(entry).toMatchObject({ kind: 'notice', inboxId: expect.any(String) });
-      expect(entry?.id).toBe(`inbox:${(entry as { inboxId: string }).inboxId}`);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent));
+    await run.pump.submit({ kind: 'message', text: '嗨', id: 'h1' });
+    await run.pump.whenIdle();
+    run.pump.notifySettled(NOTICE);
+    await run.pump.whenIdle();
+    const live = shape(run.frames);
+    expect(live).toEqual(['human', 'notice:subagent-settled']);
+    expect(shape(historyPage(run.pump.sessionLog.events).events)).toEqual(live);
+    // 即時那格的 id 跟排著時那一行是同一個 key（`inbox:<件的 id>`）。
+    const entry = reduceAll(emptyConversation(), run.frames).entries.at(-1);
+    expect(entry).toMatchObject({ kind: 'notice', inboxId: expect.any(String) });
+    expect(entry?.id).toBe(`inbox:${(entry as { inboxId: string }).inboxId}`);
   });
 
   it('輪中插進來的通知：落在那一輪裡插進來的那一刻，歷史同一個順序', async () => {
     const hold = gate();
     const { agent, inputs } = fakeAgent([{ holdBeforeClaim: hold.opened }]);
-    const run = open(agent, { stepInbox: true });
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
-      run.pump.notifySettled(NOTICE);
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
-      const live = shape(run.frames);
-      expect(live).toEqual(['human', 'notice:subagent-settled']);
-      expect(shape(historyPage(run.pump.sessionLog.events).events)).toEqual(live);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent, { stepInbox: true }));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => inputs.length === 1);
+    run.pump.notifySettled(NOTICE);
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
+    const live = shape(run.frames);
+    expect(live).toEqual(['human', 'notice:subagent-settled']);
+    expect(shape(historyPage(run.pump.sessionLog.events).events)).toEqual(live);
   });
 });
 
@@ -536,61 +468,49 @@ describe('通知帶上怎麼收的，即時、排隊中與歷史一致（#884）
 
   it.each(REASONS)('%s：叫醒閒著的主對話，即時與歷史都長出這個原因', async (reason) => {
     const { agent } = fakeAgent();
-    const run = open(agent);
-    try {
-      run.pump.notifySettled({ ...NOTICE, reason });
-      await run.pump.whenIdle();
-      expect(noticeReasons(run.frames)).toEqual([reason]);
-      expect(noticeReasons(historyPage(run.pump.sessionLog.events).events)).toEqual([reason]);
-      const start = run.pump.sessionLog.events.find((event) => event.type === 'turn/start');
-      expect(start?.data).toMatchObject({ kind: 'subagent-settled', reason });
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent));
+    run.pump.notifySettled({ ...NOTICE, reason });
+    await run.pump.whenIdle();
+    expect(noticeReasons(run.frames)).toEqual([reason]);
+    expect(noticeReasons(historyPage(run.pump.sessionLog.events).events)).toEqual([reason]);
+    const start = run.pump.sessionLog.events.find((event) => event.type === 'turn/start');
+    expect(start?.data).toMatchObject({ kind: 'subagent-settled', reason });
   });
 
   it.each(REASONS)('%s：輪中插進來，即時與歷史都長出這個原因', async (reason) => {
     const hold = gate();
     const { agent, inputs } = fakeAgent([{ holdBeforeClaim: hold.opened }]);
-    const run = open(agent, { stepInbox: true });
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
-      run.pump.notifySettled({ ...NOTICE, reason });
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
-      expect(noticeReasons(run.frames)).toEqual([reason]);
-      expect(noticeReasons(historyPage(run.pump.sessionLog.events).events)).toEqual([reason]);
-      const message = run.pump.sessionLog.events.find((event) => event.type === 'user/message');
-      expect(message?.data.source).toMatchObject({ kind: 'subagent-settled', reason });
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent, { stepInbox: true }));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => inputs.length === 1);
+    run.pump.notifySettled({ ...NOTICE, reason });
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
+    expect(noticeReasons(run.frames)).toEqual([reason]);
+    expect(noticeReasons(historyPage(run.pump.sessionLog.events).events)).toEqual([reason]);
+    const message = run.pump.sessionLog.events.find((event) => event.type === 'user/message');
+    expect(message?.data.source).toMatchObject({ kind: 'subagent-settled', reason });
   });
 
   it('排隊中那一行也帶原因，領走之後同一格換成正式的通知、原因不變', async () => {
     const hold = gate();
     const { agent, inputs } = fakeAgent([{ hold: hold.opened }]);
-    const run = open(agent, { stepInbox: false });
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
-      run.pump.notifySettled({ ...NOTICE, reason: 'aborted' });
-      await until(() => reduceAll(emptyConversation(), run.frames).inbox.length > 0);
-      const queued = reduceAll(emptyConversation(), run.frames).inbox;
-      expect(queued.map((item) => item.source)).toEqual([
-        { kind: 'subagent-settled', reason: 'aborted' },
-      ]);
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
-      const state = reduceAll(emptyConversation(), run.frames);
-      expect(state.inbox).toEqual([]);
-      expect(noticeReasons(run.frames)).toEqual(['aborted']);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent, { stepInbox: false }));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => inputs.length === 1);
+    run.pump.notifySettled({ ...NOTICE, reason: 'aborted' });
+    await poll(() => reduceAll(emptyConversation(), run.frames).inbox.length > 0);
+    const queued = reduceAll(emptyConversation(), run.frames).inbox;
+    expect(queued.map((item) => item.source)).toEqual([
+      { kind: 'subagent-settled', reason: 'aborted' },
+    ]);
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
+    const state = reduceAll(emptyConversation(), run.frames);
+    expect(state.inbox).toEqual([]);
+    expect(noticeReasons(run.frames)).toEqual(['aborted']);
   });
 
   const TIMED_OUT = { kind: 'hook', reason: 'turn-timeout' } as const;
@@ -601,65 +521,51 @@ describe('通知帶上怎麼收的，即時、排隊中與歷史一致（#884）
 
   it('閒著開一輪：停止原因記上日誌，即時與歷史都帶（#1847）', async () => {
     const { agent } = fakeAgent();
-    const run = open(agent);
-    try {
-      run.pump.notifySettled({ ...NOTICE, reason: 'aborted', cause: TIMED_OUT });
-      await run.pump.whenIdle();
-      const start = run.pump.sessionLog.events.find((event) => event.type === 'turn/start');
-      expect(start?.data).toMatchObject({ kind: 'subagent-settled', cause: TIMED_OUT });
-      expect(noticeCauses(run.frames)).toEqual([TIMED_OUT]);
-      expect(noticeCauses(historyPage(run.pump.sessionLog.events).events)).toEqual([TIMED_OUT]);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent));
+    run.pump.notifySettled({ ...NOTICE, reason: 'aborted', cause: TIMED_OUT });
+    await run.pump.whenIdle();
+    const start = run.pump.sessionLog.events.find((event) => event.type === 'turn/start');
+    expect(start?.data).toMatchObject({ kind: 'subagent-settled', cause: TIMED_OUT });
+    expect(noticeCauses(run.frames)).toEqual([TIMED_OUT]);
+    expect(noticeCauses(historyPage(run.pump.sessionLog.events).events)).toEqual([TIMED_OUT]);
   });
 
   it('輪中插進來：停止原因記在 user/message 的來源上，即時與歷史都帶', async () => {
     const hold = gate();
     const { agent, inputs } = fakeAgent([{ holdBeforeClaim: hold.opened }]);
-    const run = open(agent, { stepInbox: true });
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
-      run.pump.notifySettled({ ...NOTICE, reason: 'aborted', cause: { kind: 'parent' } });
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
-      const message = run.pump.sessionLog.events.find(
-        (event) => event.type === 'user/message' && event.data.source.kind === 'subagent-settled',
-      );
-      expect(message?.data).toMatchObject({ source: { cause: { kind: 'parent' } } });
-      expect(noticeCauses(run.frames)).toEqual([{ kind: 'parent' }]);
-      expect(noticeCauses(historyPage(run.pump.sessionLog.events).events)).toEqual([
-        { kind: 'parent' },
-      ]);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent, { stepInbox: true }));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => inputs.length === 1);
+    run.pump.notifySettled({ ...NOTICE, reason: 'aborted', cause: { kind: 'parent' } });
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
+    const message = run.pump.sessionLog.events.find(
+      (event) => event.type === 'user/message' && event.data.source.kind === 'subagent-settled',
+    );
+    expect(message?.data).toMatchObject({ source: { cause: { kind: 'parent' } } });
+    expect(noticeCauses(run.frames)).toEqual([{ kind: 'parent' }]);
+    expect(noticeCauses(historyPage(run.pump.sessionLog.events).events)).toEqual([
+      { kind: 'parent' },
+    ]);
   });
 
   it('排隊中那一行也帶停止原因，重開之後從日誌折回來還在', async () => {
     const hold = gate();
     const { agent, inputs } = fakeAgent([{ hold: hold.opened }]);
-    const run = open(agent, { stepInbox: false });
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
-      run.pump.notifySettled({ ...NOTICE, reason: 'aborted', cause: TIMED_OUT });
-      await until(() => reduceAll(emptyConversation(), run.frames).inbox.length > 0);
-      const expected = [{ kind: 'subagent-settled', reason: 'aborted', cause: TIMED_OUT }];
-      expect(reduceAll(emptyConversation(), run.frames).inbox.map((i) => i.source)).toEqual(
-        expected,
-      );
-      const page = historyPage(run.pump.sessionLog.events).events;
-      expect(reduceAll(emptyConversation(), page).inbox.map((i) => i.source)).toEqual(expected);
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
-      expect(noticeCauses(run.frames)).toEqual([TIMED_OUT]);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent, { stepInbox: false }));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => inputs.length === 1);
+    run.pump.notifySettled({ ...NOTICE, reason: 'aborted', cause: TIMED_OUT });
+    await poll(() => reduceAll(emptyConversation(), run.frames).inbox.length > 0);
+    const expected = [{ kind: 'subagent-settled', reason: 'aborted', cause: TIMED_OUT }];
+    expect(reduceAll(emptyConversation(), run.frames).inbox.map((i) => i.source)).toEqual(expected);
+    const page = historyPage(run.pump.sessionLog.events).events;
+    expect(reduceAll(emptyConversation(), page).inbox.map((i) => i.source)).toEqual(expected);
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
+    expect(noticeCauses(run.frames)).toEqual([TIMED_OUT]);
   });
 
   it('分叉：前綴裡的通知帶著停止原因，排著的那件被取消、不帶過去', () => {
@@ -778,89 +684,73 @@ describe('子代理寄來的話長成畫面上的一格，即時與歷史一致�
 
   it('叫醒閒著的主對話：畫面拿到拿掉英文前綴的話與寄件人編號，重新整理後同一個順序', async () => {
     const { agent } = fakeAgent();
-    const run = open(agent);
-    try {
-      await run.pump.submit({ kind: 'message', text: '嗨', id: 'h1' });
-      await run.pump.whenIdle();
-      run.pump.receiveAgentMessage({ text: FULL, senderSessionId: SENDER });
-      await run.pump.whenIdle();
-      const live = shape(run.frames);
-      expect(live).toEqual(['human', `agent-message:bg-7:${SENDER}:${WORDS}`]);
-      expect(shape(historyPage(run.pump.sessionLog.events).events)).toEqual(live);
-      // 即時那格的 id 跟排著時那一行是同一個 key；不是人的泡泡。
-      const entry = reduceAll(emptyConversation(), run.frames).entries.at(-1);
-      expect(entry).toMatchObject({ kind: 'agent-message', inboxId: expect.any(String) });
-      expect(entry?.id).toBe(`inbox:${(entry as { inboxId: string }).inboxId}`);
-      // 線上的 claimed 帶寄件人；模型收到的整段字仍含前綴（日誌是同一份）。
-      const claim = inboxPushes(run.frames).find((push) => push.claimed?.source !== undefined);
-      expect(claim?.claimed).toMatchObject({
-        text: WORDS,
-        source: { kind: 'agent-message', senderSessionId: SENDER, runId: 'bg-7' },
-      });
-      const start = run.pump.sessionLog.events.findLast((event) => event.type === 'turn/start');
-      expect(start?.data).toMatchObject({ kind: 'agent-message', text: FULL });
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent));
+    await run.pump.submit({ kind: 'message', text: '嗨', id: 'h1' });
+    await run.pump.whenIdle();
+    run.pump.receiveAgentMessage({ text: FULL, senderSessionId: SENDER });
+    await run.pump.whenIdle();
+    const live = shape(run.frames);
+    expect(live).toEqual(['human', `agent-message:bg-7:${SENDER}:${WORDS}`]);
+    expect(shape(historyPage(run.pump.sessionLog.events).events)).toEqual(live);
+    // 即時那格的 id 跟排著時那一行是同一個 key；不是人的泡泡。
+    const entry = reduceAll(emptyConversation(), run.frames).entries.at(-1);
+    expect(entry).toMatchObject({ kind: 'agent-message', inboxId: expect.any(String) });
+    expect(entry?.id).toBe(`inbox:${(entry as { inboxId: string }).inboxId}`);
+    // 線上的 claimed 帶寄件人；模型收到的整段字仍含前綴（日誌是同一份）。
+    const claim = inboxPushes(run.frames).find((push) => push.claimed?.source !== undefined);
+    expect(claim?.claimed).toMatchObject({
+      text: WORDS,
+      source: { kind: 'agent-message', senderSessionId: SENDER, runId: 'bg-7' },
+    });
+    const start = run.pump.sessionLog.events.findLast((event) => event.type === 'turn/start');
+    expect(start?.data).toMatchObject({ kind: 'agent-message', text: FULL });
   });
 
   it('輪中插進來的話：落在插進來的那一刻，歷史同一個順序', async () => {
     const hold = gate();
     const { agent, inputs } = fakeAgent([{ holdBeforeClaim: hold.opened }]);
-    const run = open(agent, { stepInbox: true });
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
-      run.pump.receiveAgentMessage({ text: FULL, senderSessionId: SENDER });
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
-      const live = shape(run.frames);
-      expect(live).toEqual(['human', `agent-message:bg-7:${SENDER}:${WORDS}`]);
-      expect(shape(historyPage(run.pump.sessionLog.events).events)).toEqual(live);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent, { stepInbox: true }));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => inputs.length === 1);
+    run.pump.receiveAgentMessage({ text: FULL, senderSessionId: SENDER });
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
+    const live = shape(run.frames);
+    expect(live).toEqual(['human', `agent-message:bg-7:${SENDER}:${WORDS}`]);
+    expect(shape(historyPage(run.pump.sessionLog.events).events)).toEqual(live);
   });
 
   it('排著的清單裡這一件的字也拿掉前綴，來源只有判別欄', async () => {
     const hold = gate();
     const { agent, inputs } = fakeAgent([{ holdBeforeClaim: hold.opened }]);
-    const run = open(agent, { stepInbox: true });
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
-      run.pump.receiveAgentMessage({ text: FULL, senderSessionId: SENDER });
-      await until(() => inboxPushes(run.frames).some((push) => (push.nextStep ?? []).length > 0));
-      const queued = inboxPushes(run.frames).find((push) => (push.nextStep ?? []).length > 0);
-      expect(queued?.nextStep?.[0]).toMatchObject({
-        text: WORDS,
-        source: { kind: 'agent-message' },
-      });
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent, { stepInbox: true }));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => inputs.length === 1);
+    run.pump.receiveAgentMessage({ text: FULL, senderSessionId: SENDER });
+    await poll(() => inboxPushes(run.frames).some((push) => (push.nextStep ?? []).length > 0));
+    const queued = inboxPushes(run.frames).find((push) => (push.nextStep ?? []).length > 0);
+    expect(queued?.nextStep?.[0]).toMatchObject({
+      text: WORDS,
+      source: { kind: 'agent-message' },
+    });
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
   });
 
   it('不是這個寄件人的前綴就原樣給（不猜）', async () => {
     const { agent } = fakeAgent();
-    const run = open(agent);
-    try {
-      run.pump.receiveAgentMessage({
-        text: 'Agent other sent a message: 嗨',
-        senderSessionId: SENDER,
-      });
-      await run.pump.whenIdle();
-      const entry = reduceAll(emptyConversation(), run.frames).entries.at(-1);
-      expect(entry).toMatchObject({
-        kind: 'agent-message',
-        text: 'Agent other sent a message: 嗨',
-      });
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agent));
+    run.pump.receiveAgentMessage({
+      text: 'Agent other sent a message: 嗨',
+      senderSessionId: SENDER,
+    });
+    await run.pump.whenIdle();
+    const entry = reduceAll(emptyConversation(), run.frames).entries.at(-1);
+    expect(entry).toMatchObject({
+      kind: 'agent-message',
+      text: 'Agent other sent a message: 嗨',
+    });
   });
 });

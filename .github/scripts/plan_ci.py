@@ -2,7 +2,7 @@
 
 兩個子指令：
 
-    plan_ci.py plan            讀 changed.txt 與環境變數，把模式（`mode`）、要不要掃（`ts`）、要不要編沙箱 spawner（`rust`）寫到 $GITHUB_OUTPUT
+    plan_ci.py plan            讀 changed.txt 與環境變數，把模式（`mode`）、要不要掃（`ts`）、要不要編沙箱 spawner（`rust`）、要不要打包驗證（`pack`）寫到 $GITHUB_OUTPUT
     plan_ci.py light <dir>     輕的模式：讀 changed.txt，把要型別檢查的套件、要 format、lint、測試的檔寫進 <dir>
 
 功能分支 → develop 的 PR 走輕的模式，只有動到 CI 自己時全跑；`develop → main` 的 PR、`main` 的 push、
@@ -73,16 +73,40 @@ FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions)/')
 
 
 # 沙箱 spawner 的 Rust（#1946）在這幾種情況編：動到它、TS 那一側的接縫與 client（含 `nexus-host-bridge`：per-thread 整合測試的對話行程用它連真的 nexus-host）、CI 自己、packed-install 要跑的一輪（包裡的 spawner 是 sandbox-spawner
-# 那個 job 編的，develop → main 的 PR 走這一條）、合併後完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
+# 那個 job 編的；`plan()` 讓 `pack` 帶上 `rust`）、合併後完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
 # per-thread 行程模型（#2341）在 TS 那一側的檔也算接縫（清單見下面 regex 的最後一行）：sandbox-spawner 那個 job 拿同一個 crate 編出的監督行程
 # 跑 `per-thread.integration.test.ts`。serve.ts 與 wire-handler.ts 刻意不算：這兩支常被碰到（量測：2026-11-07 往前 30 天，origin/develop 上碰
 # apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等合併後完整一輪才測得到。
+_COMPOSITION_TS = (
+    r'^packages/nexus-sdk/src/v2\.ts$'
+    r'|^apps/harness/src/(kernel-\S*|pair-leaf\S*|plugin-tree)\.'
+)
 RUST_RE = re.compile(
-    r'^native/sandbox-spawner/'
+    _COMPOSITION_TS +
+    r'|^native/sandbox-spawner/'
     r'|^packages/nexus-plugin-workspace-changes/src/git\.'
     r'|^packages/nexus-host-bridge/'
-    r'|^apps/harness/src/(sandbox-protocol|sandbox-spawner\S*|tool-process|tool-launcher|ripgrep-sandbox|ripgrep-runner|git-sandbox\S*|mcp-sandbox\S*|kernel-file-lock\S*)\.'
-    r'|^apps/harness/src/(process-launcher|front-process|front-wire|front-forward|supervisor-client|supervisor-protocol|conversation-process|conversation-control|pair-leaf\S*|host-client|peer-socket-auth|forwarded-principal|per-thread\S*)\.'
+    r'|^apps/harness/src/(sandbox-protocol|sandbox-spawner\S*|tool-process|tool-launcher|ripgrep-sandbox|ripgrep-runner|git-sandbox\S*|mcp-sandbox\S*)\.'
+    r'|^apps/harness/src/(process-launcher|front-process|front-wire|front-forward|supervisor-client|supervisor-protocol|conversation-process|conversation-control|host-client|peer-socket-auth|forwarded-principal|per-thread\S*)\.'
+)
+
+
+# 打包讀得到的檔：功能 PR 改到時，輕的模式也跑 packed-install（#3480）。來源是 `release:pack` 與 `release:verify-packed-install`
+# 兩支腳本：它們相互 import 的 `scripts/`，直接 import 的 `src` 模組（只算第一層，再往下就是整個產品的原始碼），
+# 與讀進或複製進產物的資料檔、`pnpm deploy` 讀的 manifest、lockfile 與根目錄 pnpm 設定、pack 跑的 `build:lib` 與 web build 的設定。產品原始碼本身不算。
+# `docs/ownership/direct-deps.json` 兩支腳本不讀；它跟著出貨的相依改，所以也算打包輸入。
+PACK_RE = re.compile(
+    r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json|tsdown\.config\.ts)$'
+    r'|^(packages/[^/]+|apps/harness|apps/web|vendor/[^/]+)/package\.json$'
+    r'|^scripts/(release/|workspace-packages\.ts$|gen-third-party-notices\.ts$)'
+    r'|^docs/ownership/direct-deps\.json$'
+    r'|^(LICENSE|THIRD_PARTY_NOTICES\.md)$|^licenses/'
+    r'|^apps/harness/cordis(\.serve)?\.yml$'
+    r'|^apps/harness/src/(process-launcher|server-log-line|sandbox-protocol)\.ts$'
+    r'|^packages/nexus-core/src/session-filename\.ts$'
+    r'|^native/sandbox-spawner/(Cargo\.lock$|rust-toolchain\.toml$|bundle\.sh$|licenses/)'
+    r'|^apps/web/(index\.html|vite\.config\.ts|vite\.embed\.config\.ts|font-licenses\.ts|embed-shadow-css\.ts|resolve-alias\.ts)$'
+    r'|^apps/web/scripts/'
 )
 
 
@@ -91,11 +115,16 @@ def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False
     unrecognized = any(unknown_source(p) for p in changed)
     changed = [canonical(p) for p in changed]
     feature_pr = event == 'pull_request' and base_ref == 'develop'
-    rust = 'true' if force_full or unrecognized or any(RUST_RE.search(p) or FULL_RE.search(p) for p in changed) else 'false'
+    pack = force_full or unrecognized or any(PACK_RE.search(p) for p in changed)
+    rust = pack or any(RUST_RE.search(p) or FULL_RE.search(p) for p in changed)
     if feature_pr and not force_full and not any(FULL_RE.search(p) for p in changed) and not unrecognized:
-        return {'mode': 'light', 'ts': 'false', 'rust': rust}
-    scan = force_full or unrecognized or any(TS_RE.search(p) or any(rx.search(p) for rx in SCAN_RES) for p in changed)
-    return {'mode': 'full', 'ts': 'true' if scan else 'false', 'rust': 'true' if scan else rust}
+        mode, scan = 'light', False
+    else:
+        mode = 'full'
+        scan = force_full or unrecognized or any(TS_RE.search(p) or any(rx.search(p) for rx in SCAN_RES) for p in changed)
+        pack, rust = pack or scan, rust or scan
+    flag = {True: 'true', False: 'false'}
+    return {'mode': mode, 'ts': flag[scan], 'rust': flag[rust], 'pack': flag[pack]}
 
 
 # 輕的模式只型別檢查受影響的套件：改到的，加上它的下游（由 pnpm 的 `...` 算）。
@@ -143,6 +172,147 @@ WEB_STRUCTURE_GUARDS = [
 WEB_STRUCTURE_TRIGGER_RE = re.compile(r'^apps/web/src/(?!.*\.(test\.tsx?|d\.ts)$).*\.tsx?$')
 
 
+# harness 的全樹掃描守衛（#3480）：讀整個 `src/`、`packages/` 或整棵樹的測試，改到的檔的同名規則排不到它們。
+HARNESS_SCAN_GUARDS: list[str] = [
+    'apps/harness/src/composition-inventory.test.ts',
+    'apps/harness/src/eval/assembly.test.ts',
+    'apps/harness/src/event-table.test.ts',
+    'apps/harness/src/history-source-log-default.test.ts',
+    'apps/harness/src/interception-index.test.ts',
+    'apps/harness/src/known-event-types.test.ts',
+    'apps/harness/src/lib-manifests.test.ts',
+    'apps/harness/src/switch-gate.test.ts',
+    'apps/harness/src/no-bare-dispatcher.test.ts',
+    'apps/harness/src/no-group-signal.test.ts',
+    'apps/harness/src/peer-socket-auth.test.ts',
+    'apps/harness/src/persistence-changes.test.ts',
+    'apps/harness/src/persistence-schema.test.ts',
+    'apps/harness/src/release-scripts.test.ts',
+    'apps/harness/src/session-files-single-owner.test.ts',
+    'apps/harness/src/session-resume-doors.test.ts',
+    'apps/harness/src/state-readers.test.ts',
+    'apps/harness/src/third-party-notices.test.ts',
+    'apps/harness/src/tool-catalog.test.ts',
+    'apps/harness/src/tool-error-prefix.test.ts',
+    'apps/harness/src/turn-event-literals.test.ts',
+    'apps/harness/src/typecheck-projects.test.ts',
+    'packages/nexus-host-bridge/src/pair-client.test.ts',
+    'packages/nexus-plugin-sandbox-policy/src/boundary.test.ts',
+    'packages/nexus-plugin-sandbox-policy/src/eslint-disable.test.ts',
+    'packages/nexus-plugin-system-prompt/src/boundary.test.ts',
+    'packages/nexus-plugin-trajectory/src/index.test.ts',
+]
+HARNESS_SCAN_TRIGGER_RE = re.compile(r'^(apps/harness|packages/[^/]+)/src/(?!.*\.(test\.tsx?|d\.[cm]?ts)$).*\.(ts|tsx|mts|cts)$')
+
+_PACKAGE_MANIFEST = r'^packages/[^/]+/package\.json$'
+_VENDOR_MANIFEST = r'^vendor/[^/]+/package\.json$'
+_HARNESS_MANIFEST = r'^apps/harness/package\.json$'
+_WEB_MANIFEST = r'^apps/web/package\.json$'
+_CORDIS_YML = r'^apps/harness/cordis\.yml$'
+_CORDIS_SERVE_YML = r'^apps/harness/cordis\.serve\.yml$'
+_ROOT_ESLINT = r'^eslint\.config\.js$'
+_PACKAGE_ESLINT = r'^packages/[^/]+/eslint\.config\.js$'
+_SCRIPTS_SOURCE = r'^scripts/(?!.*\.(test\.[cm]?[jt]sx?|d\.[cm]?ts)$).*\.(tsx?|mts|cts|[cm]?js)$'
+_HARNESS_TESTS = r'^(apps/harness|packages/[^/]+)/src/.*\.test\.tsx?$'
+_PACKAGE_CONFIG_TS = r'^packages/[^/]+/(?!src/).*\.tsx?$'
+_PACKAGE_CONFIG_SOURCE = r'^packages/[^/]+/(?!src/).*\.(tsx?|mts|cts|[cm]?js)$'
+_PERSISTENCE_SCHEMA = r'^docs/persistence-schema\.json$'
+_SPAWNER_CARGO_LOCK = r'^native/sandbox-spawner/Cargo\.lock$'
+_SPAWNER_LICENSES = r'^native/sandbox-spawner/licenses/'
+
+HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
+    'apps/harness/src/composition-inventory.test.ts': (
+        r'^native/sandbox-spawner/host/src/composition/kernel_host\.rs$',
+        _CORDIS_YML,
+        _PACKAGE_MANIFEST,
+        _VENDOR_MANIFEST,
+        r'^apps/harness/(package|tsconfig)\.json$',
+        r'^tsconfig\.base\.json$',
+    ),
+    'apps/harness/src/eval/assembly.test.ts': (_CORDIS_YML, _CORDIS_SERVE_YML),
+    'apps/harness/src/history-source-log-default.test.ts': (
+        _CORDIS_YML,
+        _CORDIS_SERVE_YML,
+        r'^apps/harness/src/fixtures/session-format/',
+    ),
+    'apps/harness/src/interception-index.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/known-event-types.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/lib-manifests.test.ts': (
+        _HARNESS_MANIFEST,
+        _PACKAGE_MANIFEST,
+        _VENDOR_MANIFEST,
+        r'^scripts/(verify-lib-manifests|workspace-packages)\.ts$',
+    ),
+    'apps/harness/src/switch-gate.test.ts': (
+        _CORDIS_YML,
+        _CORDIS_SERVE_YML,
+        _ROOT_ESLINT,
+        _PACKAGE_ESLINT,
+        _PACKAGE_MANIFEST,
+        _HARNESS_TESTS,
+    ),
+    'apps/harness/src/no-bare-dispatcher.test.ts': (_HARNESS_TESTS, _PACKAGE_CONFIG_TS),
+    'apps/harness/src/no-group-signal.test.ts': (_HARNESS_TESTS,),
+    'apps/harness/src/persistence-changes.test.ts': (_PERSISTENCE_SCHEMA, r'^docs/persistence-changes/', _PACKAGE_CONFIG_TS),
+    'apps/harness/src/persistence-schema.test.ts': (_PERSISTENCE_SCHEMA, _PACKAGE_CONFIG_TS),
+    'apps/harness/src/release-scripts.test.ts': (
+        r'^(package\.json|pnpm-workspace\.yaml|LICENSE)$',
+        r'^licenses/',
+        r'^docs/operations\.md$',
+        _CORDIS_YML,
+        _CORDIS_SERVE_YML,
+        _HARNESS_MANIFEST,
+        _WEB_MANIFEST,
+        _PACKAGE_MANIFEST,
+        _VENDOR_MANIFEST,
+        _SPAWNER_CARGO_LOCK,
+        _SPAWNER_LICENSES,
+        r'^scripts/(release/|workspace-packages\.ts$)',
+    ),
+    'apps/harness/src/session-files-single-owner.test.ts': (_SCRIPTS_SOURCE, _PACKAGE_CONFIG_SOURCE),
+    'apps/harness/src/session-resume-doors.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/state-readers.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/third-party-notices.test.ts': (
+        r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|THIRD_PARTY_NOTICES\.md)$',
+        r'^licenses/',
+        _HARNESS_MANIFEST,
+        _WEB_MANIFEST,
+        _PACKAGE_MANIFEST,
+        _VENDOR_MANIFEST,
+        r'^vendor/README\.md$',
+        _SPAWNER_CARGO_LOCK,
+        r'^native/sandbox-spawner/rust-toolchain\.toml$',
+        _SPAWNER_LICENSES,
+        r'^scripts/(gen-third-party-notices|workspace-packages|release/spawner)\.ts$',
+        r'^apps/web/(index\.html|vite\.config\.ts|font-licenses\.ts|resolve-alias\.ts)$',
+        r'^apps/web/src/.*\.css$',
+        r'^apps/web/src/vendor/',
+    ),
+    'apps/harness/src/tool-catalog.test.ts': (r'^docs/tool-catalog\.md$', _CORDIS_YML),
+    'apps/harness/src/tool-error-prefix.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/turn-event-literals.test.ts': (
+        _SCRIPTS_SOURCE,
+        _PACKAGE_CONFIG_SOURCE,
+        r'^apps/harness/[^/]+\.(ts|js|mjs)$',
+    ),
+    'apps/harness/src/typecheck-projects.test.ts': (
+        _HARNESS_MANIFEST,
+        _WEB_MANIFEST,
+        _PACKAGE_MANIFEST,
+        _VENDOR_MANIFEST,
+        r'^scripts/(gen-typecheck-projects|workspace-packages)\.ts$',
+    ),
+    'packages/nexus-host-bridge/src/pair-client.test.ts': (r'^packages/nexus-host-bridge/package\.json$',),
+    'packages/nexus-plugin-sandbox-policy/src/boundary.test.ts': (
+        r'^packages/nexus-plugin-sandbox-policy/src/[^/]+\.test\.ts$',
+    ),
+    'packages/nexus-plugin-sandbox-policy/src/eslint-disable.test.ts': (_ROOT_ESLINT, _PACKAGE_ESLINT),
+    'packages/nexus-plugin-system-prompt/src/boundary.test.ts': (
+        r'^packages/nexus-plugin-system-prompt/src/[^/]+\.test\.ts$',
+    ),
+}
+
+
 def web_design_guards(root: Path = ROOT) -> list[str]:
     base = root / actual(WEB, lambda p: (root / p).is_dir())
     found = [*(base / 'src/styles').glob('*.test.ts'), base / 'src/components/ui/local-edits.test.ts']
@@ -151,11 +321,10 @@ def web_design_guards(root: Path = ROOT) -> list[str]:
 
 def project_dirs(root: Path = ROOT) -> dict[str, str]:
     found: dict[str, str] = {}
-    for prefix in ('', f'{HARNESS_DIR}/'):
-        for kind in ('packages', 'apps'):
-            for manifest in sorted(root.glob(f'{prefix}{kind}/*/package.json')):
-                real = manifest.parent.relative_to(root).as_posix()
-                found.setdefault(canonical(real), real)
+    for kind in ('packages', 'apps'):
+        for manifest in sorted(root.glob(f'{HARNESS_DIR}/{kind}/*/package.json')):
+            real = manifest.parent.relative_to(root).as_posix()
+            found.setdefault(canonical(real), real)
     if (root / WEB_DIR / 'package.json').is_file():
         found.setdefault('apps/web', WEB_DIR)
     return found
@@ -223,6 +392,11 @@ def light(
     if any(SNAPSHOT_TRIGGER_RE.search(p) for p in changed) and is_present(SNAPSHOT_TEST):
         d = 'apps/harness'
         tests.setdefault(d, set()).add(SNAPSHOT_TEST[len(d) + 1:])
+    every_guard = any(HARNESS_SCAN_TRIGGER_RE.search(p) for p in changed)
+    for guard in HARNESS_SCAN_GUARDS:
+        reads_changed = any(re.search(rx, p) for rx in HARNESS_SCAN_INPUTS.get(guard, ()) for p in changed)
+        if (every_guard or reads_changed) and (d := project(guard)) and is_present(guard):
+            tests.setdefault(d, set()).add(guard[len(d) + 1:])
     if design_guards and WEB in names and any(WEB_DESIGN_TRIGGER_RE.search(p) for p in changed):
         tests.setdefault(WEB, set()).update(g[len(WEB) + 1:] for g in design_guards)
     if WEB in names and any(WEB_STRUCTURE_TRIGGER_RE.search(p) for p in changed):

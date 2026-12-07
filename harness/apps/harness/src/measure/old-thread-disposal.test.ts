@@ -1,5 +1,5 @@
 /**
- * 只給新對話更新時，仍在用舊版插件的 thread 能不能被處置——[#1138](https://github.com/DemianLi/nexus-agent/issues/1138)。
+ * 只給新對話更新時，仍在用舊版插件的 thread 能不能被處置。
  *
  * 三個問題，各量一遍**今天的**行為（不是理想行為），整理在 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/old-thread-disposal-2026-10-08.md：
  *
@@ -7,7 +7,7 @@
  * 2. **能不能讓它們乾淨結束、日誌不壞？** 能：取消之後那一輪正常收尾；直接關機也只留下一份讀得出來的前綴。
  *    但**沒有「這條 thread 退役」這件事**：取消之後同一條 thread 照收新輸入、照用舊版。
  * 3. **換成新版之後 resume，走的是新版嗎？歷史完整嗎？** 走新版、歷史完整；但 header 不更新，所以
- *    第 1 題那條路會把已經換到新版的 thread 繼續列成舊版的使用者——所以續接時另記一顆 `session/resumed`（#1138 缺口 2）。
+ *    第 1 題那條路會把已經換到新版的 thread 繼續列成舊版的使用者——所以續接時另記一顆 `session/resumed`。
  *
  * 「新舊並存」在今天只有一種形狀：**兩台 serve 行程**（插件清單在啟動時解析一次，見 `loadDefaultPlugins`），
  * 所以這裡起兩台以上的 `runServe`，各自 `--patch` 一份指向不同版本目錄的清單，共用同一個會話根。
@@ -17,7 +17,8 @@
  * 「卡住」的那一輪模擬一次進行中的網路呼叫：中止訊號舉起來就中斷，沒有訊號就永遠不回。
  */
 
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { OPTIONAL_ROWS_PATCH } from '../fixtures.js';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -27,6 +28,7 @@ import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { openJsonlSessionStore, projectKey } from '../jsonl-session-store.js';
 import { runServe } from '../serve-run.js';
 import type { RunningServe } from '../serve-run.js';
+import { useTempDirs } from '../temp-dirs.testkit.js';
 
 /** 版本 `version` 的插件原始碼：每次模型請求記一行；人話含「卡住」就記 `blocked` 然後等中止訊號。 */
 function pluginSource(version: string): string {
@@ -73,12 +75,13 @@ const ONE_TURN = [
 type Witness = { version: string; event: string; shape?: string[] };
 
 describe('仍在用舊版插件的 thread', () => {
+  const { tempDir } = useTempDirs();
   let dir: string;
   let logs: string;
   const servers: RunningServe[] = [];
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(await realpath('/var/tmp'), 'nexus-old-thread-'));
+    dir = tempDir('nexus-old-thread-', { base: await realpath('/var/tmp') });
     logs = join(dir, 'logs');
     await mkdir(logs);
     for (const version of ['v1', 'v2']) {
@@ -95,14 +98,22 @@ describe('仍在用舊版插件的 thread', () => {
 
   afterEach(async () => {
     for (const server of servers.splice(0)) await server.close().catch(() => undefined);
-    await rm(dir, { recursive: true, force: true });
   });
 
   async function start(version: 'v1' | 'v2'): Promise<RunningServe> {
     const server = await runServe({
-      argv: ['--port', '0', '--session-log', logs, '--patch', join(dir, `patch-${version}.yml`)],
+      argv: [
+        '--port',
+        '0',
+        '--session-log',
+        logs,
+        '--patch',
+        OPTIONAL_ROWS_PATCH,
+        '--patch',
+        join(dir, `patch-${version}.yml`),
+      ],
       log: () => undefined,
-      // 每一台各給一個 home（#1503）：同一個 home 只能起一個 serve。共用的是 `--session-log`，那才是這裡要量的東西。
+      // 每一台各給一個 home：同一個 home 只能起一個 serve。共用的是 `--session-log`，那才是這裡要量的東西。
       env: { [HARNESS_HOME_ENV]: join(dir, `home-${String(servers.length)}`) },
     });
     if (server === undefined) throw new Error('runServe 沒有起來');
@@ -140,7 +151,7 @@ describe('仍在用舊版插件的 thread', () => {
   }
 
   /**
-   * 「現在」跑哪一版：最後一顆 `session/resumed`（#1138 起續接時寫）的清單，沒有就是 header 那份。
+   * 「現在」跑哪一版：最後一顆 `session/resumed`（續接時寫）的清單，沒有就是 header 那份。
    * 順序是日誌的順序，所以讀的是整份事件，不只是 header。
    */
   async function currentUsersOf(suffix: string): Promise<string[]> {
@@ -195,7 +206,7 @@ describe('仍在用舊版插件的 thread', () => {
     expect(await usersOf(V1)).toEqual(['old-busy', 'old-idle']);
     expect(await usersOf(V2)).toEqual(['new']);
 
-    // 線上的那一條：`running` 是這台 server 自己的；列的是這台的記憶體索引（#725），b 剛寫的 `new` 要等 a 的背景重掃
+    // 線上的那一條：`running` 是這台 server 自己的；列的是這台的記憶體索引，b 剛寫的 `new` 要等 a 的背景重掃
     // （離上一次重掃開始滿 30 秒、又有人列表時才起，那一次請求不等）才列得出來。一格講插件的欄位都沒有。要回答「哪些**活著**的 thread 在用 v1」得自己把兩邊對起來。
     const listed = await (await serveClient(a)).listThreads();
     expect(listed.kind).toBe('ok');
@@ -284,7 +295,7 @@ describe('仍在用舊版插件的 thread', () => {
     // header 不更新：這兩條現在跑在 v2，header 仍把它們列成 v1 的使用者……
     expect(await usersOf(V1)).toEqual(['old-busy', 'old-idle']);
     expect(await usersOf(V2)).toEqual([]);
-    // ……所以「現在」看續接時另記的那一顆（#1138 缺口 2）：已經換到 v2，而且 v1 名單上沒有它們了。
+    // ……所以「現在」看續接時另記的那一顆：已經換到 v2，而且 v1 名單上沒有它們了。
     expect(await currentUsersOf(V1)).toEqual([]);
     expect(await currentUsersOf(V2)).toEqual(['old-busy', 'old-idle']);
     // 沒續接過的 `old-*` 以外，header 本來就對。

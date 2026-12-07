@@ -1,6 +1,6 @@
 {
   "name": "@nexus/plugin-echo",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
@@ -20,8 +20,6 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@nexus/cordis": "workspace:*",
-    "@nexus/cordis-plugin-loader": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/tools": "workspace:*",
     "@types/node": "^24.10.0",
@@ -30,7 +28,6 @@
     "vitest": "^4.1.11"
   },
   "peerDependencies": {
-    "@nexus/cordis": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/tools": "workspace:*"
   },

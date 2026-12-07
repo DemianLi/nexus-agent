@@ -1,5 +1,5 @@
 /**
- * 分叉子 thread 的 seed（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 刀 2）：`buildForkSeed` 的前綴，加上清空繼承佇列的
+ * 分叉子 thread 的 seed：`buildForkSeed` 的前綴，加上清空繼承佇列的
  * `inbox/spliced`。
  *
  * **前綴裡還排著的件不跟著過去（Q2 (a)，理由 2：使用者要的是「從這一輪分出去」）**：只有使用者在那一輪跑著時又送了一句、排進佇列，切點上才會有排隊件，那一句本來是來源的下一輪；繼承的話，子 thread

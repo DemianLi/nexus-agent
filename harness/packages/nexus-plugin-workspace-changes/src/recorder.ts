@@ -4,8 +4,7 @@
  *
  * 照 dsh `workspace-changes/src/recorder.ts`（`ddefc45`）。工作區在 git repo 裡時，比較兩棵快照樹，連使用者
  * 自己改的、`submit_record` 寫的、MCP 工具在外面改的檔都涵蓋；快照蓋不到的路徑（被忽略的、repo 外的）照舊
- * 用副本比。不在 repo 裡、或沒有 git 時，只列檔案工具改過的檔（[#461](https://github.com/DemianLi/nexus-agent/issues/461)
- * 之前的第一刀就是這條模式）。
+ * 用副本比。不在 repo 裡、或沒有 git 時，只列檔案工具改過的檔。
  *
  * ## 跟 dsh 不一樣的四處
  *
@@ -17,12 +16,12 @@
  *      下一輪已經開始，就不記**，留一行 warn——記下去會被算進下一輪。dsh 有輪號，不必丟。
  * 2. **停在核准點不是收尾**。我們的核准把一輪切成兩段（`turn/end` ＋ 一顆 resume 的 `turn/start`），dsh 的
  *    核准在同一輪裡等。所以 `interrupt/raised` 之後那顆 `turn/end` 不記，resume 接著用同一份狀態：基準快照與
- *    副本都還是這一輪開始時的。
+ *    副本都還是這一輪開始時的。**`session/end-seed` 不重設狀態**（刻意）：serve 重開在核准點停著的那一輪，之後的 resume 接的就是它。
  * 3. **接上時重播的舊輪不拍快照**。dsh 的記錄器在 `session/event` 上只收活的事件；我們的 `observe` 會先重播
  *    接上當下已經在的事件，一份有 N 輪的 thread 接上就會跑 N 次 `git add --all`。所以重播出來的一輪基準
  *    **延後**（`'deferred'`），只有活的 resume 接回那一輪時（serve 重開之後在核准點接著跑）才補拍——那一刻
  *    的工作樹就是那一輪剩下那一段的起點。
- * 4. **擷取的路徑先從虛擬路徑對到磁碟**（`@nexus/core` 的 `hostPathOf`，跟 present、交付讀檔路由共用一份）。
+ * 4. **擷取的路徑先從虛擬路徑對到磁碟**（`@nexus/fs` 的 `hostPathOf`，跟 present、交付讀檔路由共用一份）。
  *
  * @module
  */
@@ -31,8 +30,8 @@ import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 
-import { hostPathOf } from '@nexus/core';
-import type { SessionLog } from '@nexus/core';
+import { hostPathOf } from '@nexus/fs';
+import type { SessionLog } from '@nexus/session';
 import type {
   WorkspaceChangedFile,
   WorkspaceChangesSummary,
@@ -140,8 +139,6 @@ interface TurnState {
   attemptedAfterSeq: number;
   /** 最近一顆記下的事件的 `seq`，沒有是 -1。 */
   recordedAfterSeq: number;
-  /** 停在核准點：`interrupt/raised` 之後、resume 之前。 */
-  paused: boolean;
 }
 
 /** 一個列出的檔與它兩側的來源。 */
@@ -213,7 +210,7 @@ export class TurnRecorder {
   }
 
   /**
-   * 記下一次成功的 `copy_file`（#2289），列出那個目的地時帶上 {@link WorkspaceChangedFile.copiedFrom}。
+   * 記下一次成功的 `copy_file`，列出那個目的地時帶上 {@link WorkspaceChangedFile.copiedFrom}。
    * @param destination - 目的地的虛擬路徑。
    * @param source - 來源與複製當下的位元組數、sha256。
    */
@@ -235,11 +232,6 @@ export class TurnRecorder {
     if (this.#state !== undefined) this.#state.lastToolResultSeq = seq;
   }
 
-  /** 停在核准點（`interrupt/raised`）。 */
-  pause(): void {
-    if (this.#state !== undefined) this.#state.paused = true;
-  }
-
   /**
    * 從核准點接回來（resume 的 `turn/start`）：同一輪，同一份狀態。
    * @param live - 活的 resume 接回一輪延後的基準時，這時才拍，見檔頭第 3 點。
@@ -247,7 +239,6 @@ export class TurnRecorder {
   resume(live: boolean): void {
     const state = this.#state;
     if (state === undefined) return;
-    state.paused = false;
     if (live && state.baseline === 'deferred') this.#queueBaseline(state);
   }
 
@@ -261,10 +252,13 @@ export class TurnRecorder {
     return this.#enqueue((signal) => this.#record(state, signal));
   }
 
-  /** `turn/end`／`turn/failed` 之後補記，除非停在核准點，或最後一顆結果之後已經試過一次。 */
-  end(): void {
+  /**
+   * `turn/end`／`turn/failed` 之後補記，除非停在核准點，或最後一顆結果之後已經試過一次。
+   * @param parked - 這一輪掛過 `interrupt/raised`（輪 fold 的 `interruptRaised`）：停在核准點不是收尾，resume 接著用同一份狀態。
+   */
+  end(parked: boolean): void {
     const state = this.#state;
-    if (state === undefined || state.paused) return;
+    if (state === undefined || parked) return;
     if (state.attemptedAfterSeq >= state.lastToolResultSeq) return;
     void this.#enqueue((signal) => this.#record(state, signal));
   }
@@ -557,7 +551,6 @@ function freshState(): TurnState {
     lastToolResultSeq: -1,
     attemptedAfterSeq: -1,
     recordedAfterSeq: -1,
-    paused: false,
   };
 }
 

@@ -1,5 +1,5 @@
 /**
- * 刪除會話：整條軌跡搬到「已刪除存放區」，寬限期內可以復原（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）。
+ * 刪除會話：整條軌跡搬到「已刪除存放區」，寬限期內可以復原。
  *
  * ## 三個耐久物件
  *
@@ -28,8 +28,7 @@
  * @module
  */
 
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import {
   chmod,
   copyFile,
@@ -45,7 +44,10 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { isSubagentSessionHeader, sessionDirectoryName } from '@nexus/core';
 
-import { syncDirectory, writeAtomic } from './atomic-file.js';
+import { ACCOUNT_ROLES, type AccountRole } from './accounts/account-file.js';
+import { isMissing, syncDirectory, syncPath, writeAtomic } from './atomic-file.js';
+import { digestFile } from './file-digest.js';
+import { isRecord } from './is-record.js';
 import {
   legacyTwoFilePathsIn,
   openJsonlSessionStore,
@@ -65,7 +67,7 @@ export const DEFAULT_GRACE_DAYS = 30;
 const DAY_MS = 86_400_000;
 const STATE_VERSION = 1;
 
-/** 搬的一個項目：會話目錄或舊兩檔裡的一個檔，名字相對於專案格。 */
+/** 搬的一個項目：會話目錄或舊路徑上的一個檔（墓碑或舊兩檔殘留），名字相對於專案格。 */
 export type DeletionItem = string;
 
 export type DeletionStage = 'releasing' | 'moving';
@@ -172,6 +174,8 @@ export interface ThreadDeletionOptions {
 export interface DeletedThreadView {
   readonly threadId: string;
   readonly projectKey: string;
+  /** 是誰刪的：帳號只看得到、復原得了自己刪的（對話按人隔離，#3755）。不上線。 */
+  readonly deletedBy: WirePrincipal;
   readonly title?: string;
   readonly deletedAt: number;
   readonly expiresAt: number;
@@ -205,13 +209,26 @@ function unreadable(path: string, why: string): ThreadDeletionError {
   );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+function isAccountRole(value: unknown): value is AccountRole {
+  return typeof value === 'string' && (ACCOUNT_ROLES as readonly string[]).includes(value);
 }
 
 function parsePrincipal(value: unknown): WirePrincipal | undefined {
   if (!isRecord(value)) return undefined;
   if (value['kind'] === 'owner') return { kind: 'owner' };
+  if (
+    value['kind'] === 'account' &&
+    typeof value['accountId'] === 'string' &&
+    typeof value['loginId'] === 'string' &&
+    isAccountRole(value['role'])
+  ) {
+    return {
+      kind: 'account',
+      accountId: value['accountId'],
+      role: value['role'],
+      loginId: value['loginId'],
+    };
+  }
   if (
     value['kind'] === 'embed' &&
     typeof value['embedder'] === 'string' &&
@@ -300,7 +317,7 @@ export async function readThreadDeletionState(path: string): Promise<ThreadDelet
   try {
     text = await readFile(path, 'utf8');
   } catch (error: unknown) {
-    if (isNotFound(error)) return emptyState();
+    if (isMissing(error)) return emptyState();
     throw error;
   }
   let parsed: unknown;
@@ -340,7 +357,7 @@ export async function appendDeletionLog(path: string, entry: DeletionLogEntry): 
   try {
     text = await readFile(path, 'utf8');
   } catch (error: unknown) {
-    if (!isNotFound(error)) throw error;
+    if (!isMissing(error)) throw error;
   }
   const lines = text.split('\n');
   const torn = text.length > 0 && !text.endsWith('\n');
@@ -377,17 +394,13 @@ async function exists(path: string): Promise<boolean> {
     await lstat(path);
     return true;
   } catch (error: unknown) {
-    if (isNotFound(error)) return false;
+    if (isMissing(error)) return false;
     throw error;
   }
 }
 
-function isNotFound(error: unknown): boolean {
-  return isRecord(error) && error['code'] === 'ENOENT';
-}
-
 /**
- * 列一個會話要搬的項目（相對於專案格）：主會話與它所有子代理（`parentSession` 遞迴）的會話目錄，以及舊兩檔佈局的三個檔。
+ * 列一個會話要搬的項目（相對於專案格）：主會話與它所有子代理（`parentSession` 遞迴）的會話目錄，以及舊路徑上的檔（墓碑，與不再讀的舊兩檔殘留）。
  * 只列在磁碟上真的有的。呼叫端必須在寫入方放手之後才呼叫，否則列到的會在搬之前又長出來。
  *
  * 子代理用 `store.list()` 的 header 找，不用目錄名前綴：長 id 會被截短，前綴比對會漏。
@@ -434,7 +447,7 @@ async function countFiles(directory: string): Promise<number> {
   try {
     entries = await readdir(directory, { withFileTypes: true });
   } catch (error: unknown) {
-    if (isNotFound(error)) return 0;
+    if (isMissing(error)) return 0;
     throw error;
   }
   let total = 0;
@@ -446,16 +459,6 @@ async function countFiles(directory: string): Promise<number> {
 }
 
 // ---------------------------------------------------------------- 搬
-
-async function fingerprint(path: string): Promise<{ size: number; sha256: string }> {
-  const hash = createHash('sha256');
-  let size = 0;
-  for await (const chunk of createReadStream(path)) {
-    size += (chunk as Buffer).length;
-    hash.update(chunk as Buffer);
-  }
-  return { size, sha256: hash.digest('hex') };
-}
 
 /** 複製到一個不存在的 `dst`，逐檔 fsync，每個檔用大小加 sha256 與來源核對。 */
 async function copyTreeVerified(src: string, dst: string, hooks: DeletionHooks): Promise<void> {
@@ -471,15 +474,10 @@ async function copyTreeVerified(src: string, dst: string, hooks: DeletionHooks):
   if (!info.isFile()) throw new Error(`不認得的項目（只搬目錄與一般檔）：${src}`);
   await copyFile(src, dst);
   await chmod(dst, 0o600);
-  const handle = await open(dst, 'r+');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
+  await syncPath(dst, 'r+');
   await hooks.afterFileCopy?.(dst);
-  const [want, got] = await Promise.all([fingerprint(src), fingerprint(dst)]);
-  if (want.size !== got.size || want.sha256 !== got.sha256) {
+  const [want, got] = await Promise.all([digestFile(src), digestFile(dst)]);
+  if (want.bytes !== got.bytes || want.sha256 !== got.sha256) {
     throw new Error(`複製後核對不符：${src}`);
   }
 }
@@ -596,7 +594,6 @@ export class ThreadDeletions {
     return new Set([...candidates].filter((id) => hiddenIn(state, projectKey, id) !== undefined));
   }
 
-  /** 刪除一條會話。 */
   async delete(request: ThreadDeletionRequest): Promise<DeletedThreadView> {
     const state = await this.#read();
     if (state.intent !== null) {
@@ -736,6 +733,7 @@ export class ThreadDeletions {
     return {
       threadId: record.threadId,
       projectKey: record.projectKey,
+      deletedBy: record.deletedBy,
       ...(record.title !== undefined && { title: record.title }),
       deletedAt: record.deletedAt,
       expiresAt: record.deletedAt + this.#options.graceMs,
@@ -810,7 +808,7 @@ export function graceMsOfDays(days: number): number {
 }
 
 /**
- * 把一個 `ThreadDeletions` 綁到一個專案格，成為 wire handler 的 `threadDeletion` 入口（#2957）。協定層不認得 projectKey，
+ * 把一個 `ThreadDeletions` 綁到一個專案格，成為 wire handler 的 `threadDeletion` 入口。協定層不認得 projectKey，
  * 所以綁定與「只列這個專案格」都在這裡做，`serve-run.ts` 與 wire 測試用同一份。
  */
 export function threadDeletionPortFor(deletions: ThreadDeletions, projectKey: string) {
@@ -829,6 +827,7 @@ export function threadDeletionPortFor(deletions: ThreadDeletions, projectKey: st
         .filter((view) => view.projectKey === projectKey)
         .map((view) => ({
           threadId: view.threadId,
+          deletedBy: view.deletedBy,
           ...(view.title !== undefined && { title: view.title }),
           deletedAt: view.deletedAt,
           expiresAt: view.expiresAt,

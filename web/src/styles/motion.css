@@ -1,14 +1,14 @@
 /*
  * 動效：模式清單、keyframes、reduced-motion。現行規則見 `docs/web-ui.md` §7；
- * 從原型 tag `proto-375-design-language` 的 `prototype-375/tokens.css` 搬來（#401）。原型的 `proto-*` class 在這裡去掉前綴
+ * 從原型 tag `proto-375-design-language` 的 `prototype-375/tokens.css` 搬來。原型的 `proto-*` class 在這裡去掉前綴
  * （`border-beam`、`text-shimmer`、`stream-caret`）；reduced-motion 只認 media query，沒有 CPU 降速的退路（量過 60fps，規格說不需要）。
  *
  * 進出場的 `--animate-in`／`--animate-out`：`index.css` 的 `@theme` 讓 Tailwind 產出 `animation: var(--animate-in)`，
- * 值在本檔的「進出場」那段逐元素宣告（#1687）；reduced-motion 換成本檔的 `motion-fade-in`／`motion-fade-out`。
+ * 值在本檔的「進出場」那段逐元素宣告；reduced-motion 換成本檔的 `motion-fade-in`／`motion-fade-out`。
  */
 
 /*
- * ── 進出場：照 SG 的機制，時長與曲線讀元件自己的 `duration-*`／`ease-*`（#1687）──
+ * ── 進出場：照 SG 的機制，時長與曲線讀元件自己的 `duration-*`／`ease-*`──
  * SG 的 dialog、alert-dialog、popover、dropdown-menu 寫 `duration-100`，tw-animate-css 讀它設的 `--tw-duration`；沒寫的
  * （tooltip）是 tw-animate 的預設 150ms、`ease`。
  *
@@ -149,7 +149,7 @@
   transition: height 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 進度：用量環的弧長（#528）。只動 stroke-dashoffset，一次性的過渡，不是持續動畫。 */
+/* 進度：用量環的弧長。只動 stroke-dashoffset，一次性的過渡，不是持續動畫。 */
 .motion-progress {
   transition: stroke-dashoffset 250ms cubic-bezier(0.22, 1, 0.36, 1);
 }

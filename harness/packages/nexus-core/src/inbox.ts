@@ -32,10 +32,10 @@ import type { PageContextRef } from './page-context.js';
 import type { SubagentMentionRef } from './subagent-mention.js';
 
 /**
- * 一個背景子代理怎麼收的（[#884](https://github.com/DemianLi/nexus-agent/issues/884)）：結算通知的原因，五種。
+ * 一個背景子代理怎麼收的：結算通知的原因，五種。
  * 給模型看的那句英文（`summary`）由它決定，畫面的字也由它決定——畫面不解析英文句，認這個列舉。
  *
- * `refusal`（[#633](https://github.com/DemianLi/nexus-agent/issues/633)）：子代理那一輪被準入閘門擋下（它所屬的會話封存了），
+ * `refusal`：子代理那一輪被準入閘門擋下（它所屬的會話封存了），
  * 領走的輸入丟掉、一個請求都沒發——任務是被**拒絕**，不是做完了、也不是被停。照 dsh：`toStopReason` 與 `epochStopReason` 把 turn 的
  * `blocked` 收成 `refusal`（`subagent-in-process-driver/src/index.ts:50-66`、`subagent/src/lifecycle.ts:248-251`，`5badb15009a`）。
  */
@@ -70,23 +70,23 @@ export type QueuedInputSource =
       readonly clientTimeZone?: string;
     }
   | {
-      /** 背景子代理結算的通知（[#840](https://github.com/DemianLi/nexus-agent/issues/840)）：執行期的記帳，不是人說的話。 */
+      /** 背景子代理結算的通知：執行期的記帳，不是人說的話。 */
       readonly kind: 'subagent-settled';
       readonly summary: string;
-      /** 怎麼收的（[#884](https://github.com/DemianLi/nexus-agent/issues/884)）；選填只為了格式 26 以前的日誌。 */
+      /** 怎麼收的；選填只為了格式 26 以前的日誌。 */
       readonly reason?: SubagentSettleReason;
-      /** `reason` 是 `aborted` 時為什麼停（[#1847](https://github.com/DemianLi/nexus-agent/issues/1847)）。舊日誌沒有。 */
+      /** `reason` 是 `aborted` 時為什麼停。舊日誌沒有。 */
       readonly cause?: TurnAbortCause;
       readonly senderSessionId: string;
     }
   | {
-      /** 背景子代理用 `send_message` 寫給主對話的話（[#849](https://github.com/DemianLi/nexus-agent/issues/849)）：agent 寫的，不是人說的。 */
+      /** 背景子代理用 `send_message` 寫給主對話的話：agent 寫的，不是人說的。 */
       readonly kind: 'agent-message';
       readonly senderSessionId: string;
     }
   | {
       /**
-       * 目標續行（[#638](https://github.com/DemianLi/nexus-agent/issues/638)）：排程器為下一輪預約的一件，不是人說的話。
+       * 目標續行：排程器為下一輪預約的一件，不是人說的話。
        * 照 dsh 的 `GoalMessageSource`（`goal-round-driver/src/index.ts`，`5badb15009a`）：三格全必填，因為開跑時 `turn/start`
        * 的 goal 那幾格全部必填，而且領走時要拿它對照目標「現在」的修訂與輪數判這份預約還有沒有效。
        */
@@ -108,17 +108,17 @@ export interface QueuedInput {
   readonly text: string;
   readonly source: QueuedInputSource;
   /**
-   * 這一件帶的附件（[#732](https://github.com/DemianLi/nexus-agent/issues/732)），照選取順序，只放參照。沒有就整個不放這個 key。
+   * 這一件帶的附件，照選取順序，只放參照。沒有就整個不放這個 key。
    * 改文字（`updateQueue` 的 `edit`）時原樣保留。**格式 38 起才有**，不標 `ignorable`（見 `session-store.ts`）。
    */
   readonly attachments?: readonly AttachmentRef[];
   /**
-   * 這一件點名派哪一個子代理（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項）。沒有就整個不放這個 key。
+   * 這一件點名派哪一個子代理。沒有就整個不放這個 key。
    * 改文字（`updateQueue` 的 `edit`）時原樣保留。**格式 42 起才有**，不標 `ignorable`（見 `session-store.ts`）。
    */
   readonly mention?: SubagentMentionRef;
   /**
-   * 這一件附的畫面情境（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)，嵌入的對話框）。沒有就整個不放這個 key。
+   * 這一件附的畫面情境。沒有就整個不放這個 key。
    * 改文字（`updateQueue` 的 `edit`）時原樣保留。**格式 53 起才有**，不標 `ignorable`（見 `session-store.ts`）。
    */
   readonly context?: PageContextRef;
@@ -149,9 +149,7 @@ export const EMPTY_INBOX: InboxState = { 'next-turn': [], 'next-step': [] };
  *
  * 寫的那一側先用它算出下一份、驗過了才落日誌（同 dsh 的 `mutate`），所以產品路徑上它不會在讀的那一側拋。
  *
- * @param inbox - 目前的收件匣。
  * @param splice - 這一次變動，套在 `splice.target` 那一條上。
- * @returns 新的收件匣。
  * @throws 範圍不合規，或變動之後兩條清單合起來有兩件同 id。
  */
 export function spliceInbox(inbox: InboxState, splice: InboxSplice): InboxState {
@@ -187,7 +185,6 @@ export function spliceInbox(inbox: InboxState, splice: InboxSplice): InboxState 
  * 一段會漏掉。
  *
  * @param events - 一份日誌到目前為止的事件（或它的開頭一段）。只讀 `inbox/spliced`。
- * @returns 目前的收件匣。
  * @throws 某一顆不合規，見 {@link spliceInbox}。訊息帶那一顆的 `seq`。
  */
 export function foldInbox(
@@ -235,9 +232,7 @@ export interface PromptRequestMatch {
  * **被取消的不算**：排著的一句被刪掉之後，它不在收件匣上、也沒有落過任何一顆帶編號的事件，同一個編號再送就是新的一句。
  * dsh 同。
  *
- * @param inbox - 目前的收件匣。
  * @param events - 這份日誌的事件。**從尾端往前找**：重送多半緊接在原本那一次之後。
- * @param requestId - 客戶端給的編號。
  * @returns 收過就是原本那一件的 `run_id` 與階段，沒有就是 `undefined`。
  */
 export function findPromptRequest(

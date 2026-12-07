@@ -1,5 +1,5 @@
 /**
- * 同一步工具呼叫的獨佔屏障（[#711](https://github.com/DemianLi/nexus-agent/issues/711) 第 2 步）的驗收：一律走
+ * 同一步工具呼叫的獨佔屏障：一律走
  * `createNexusAgent` 的產品路徑，量每顆呼叫的起訖時序。
  *
  * 零憑證、零外部連線：模型是 `ScriptedChatModel`，工具是會睡一下、把起訖記進時序表的探針。
@@ -22,10 +22,13 @@ import type { PluginEntry } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+
+const { defer } = useCleanup();
 
 interface Timeline {
   readonly log: string[];
@@ -240,52 +243,49 @@ describe('同一步的獨佔屏障（#711 第 2 步）', { timeout: 30_000 }, ()
 
     it('一次一顆卡：b 中斷時 c 什麼都不做（閘門沒看過它），逐顆答完，ToolMessage 仍照 tool_calls 的順序', async () => {
       const { agent, dispose, ran, asked } = await gated();
-      try {
-        const config = { configurable: { thread_id: 'barrier-approval' } };
-        const first = await agent.invoke(toAgentInvocation('動手'), config);
-        // 前面那顆（a）跑完，b 掛出一張卡；c 在屏障上等，b 中斷時它跟著退出，沒進閘門、沒進工具。
-        expect(interruptsOf(first).map((each) => each.value.actionRequests?.[0]?.name)).toEqual([
-          'b',
-        ]);
-        expect(ran).toEqual(['a']);
-        expect(asked).toEqual(['a', 'b']);
+      defer(dispose);
+      const config = { configurable: { thread_id: 'barrier-approval' } };
+      const first = await agent.invoke(toAgentInvocation('動手'), config);
+      // 前面那顆（a）跑完，b 掛出一張卡；c 在屏障上等，b 中斷時它跟著退出，沒進閘門、沒進工具。
+      expect(interruptsOf(first).map((each) => each.value.actionRequests?.[0]?.name)).toEqual([
+        'b',
+      ]);
+      expect(ran).toEqual(['a']);
+      expect(asked).toEqual(['a', 'b']);
 
-        // 產品路徑的 resume 逐 interrupt_id 送：答 b 只放行 b，c 退出後重跑，掛出自己的卡，而不是被 b 的決定偷渡。
-        const second = await agent.invoke(
-          new Command({
-            resume: { [interruptsOf(first)[0]!.id]: { decisions: [{ type: 'approve' }] } },
-          }) as never,
-          config,
-        );
-        expect(interruptsOf(second).map((each) => each.value.actionRequests?.[0]?.name)).toEqual([
-          'c',
-        ]);
-        expect(ran).toEqual(['a', 'b']);
-        // c 的閘門判斷只在它真正開跑那一次發生：退出的那次沒有。
-        expect(asked.filter((name) => name === 'c')).toHaveLength(1);
+      // 產品路徑的 resume 逐 interrupt_id 送：答 b 只放行 b，c 退出後重跑，掛出自己的卡，而不是被 b 的決定偷渡。
+      const second = await agent.invoke(
+        new Command({
+          resume: { [interruptsOf(first)[0]!.id]: { decisions: [{ type: 'approve' }] } },
+        }) as never,
+        config,
+      );
+      expect(interruptsOf(second).map((each) => each.value.actionRequests?.[0]?.name)).toEqual([
+        'c',
+      ]);
+      expect(ran).toEqual(['a', 'b']);
+      // c 的閘門判斷只在它真正開跑那一次發生：退出的那次沒有。
+      expect(asked.filter((name) => name === 'c')).toHaveLength(1);
 
-        const third = await agent.invoke(
-          new Command({
-            resume: { [interruptsOf(second)[0]!.id]: { decisions: [{ type: 'reject' }] } },
-          }) as never,
-          config,
-        );
-        expect(interruptsOf(third)).toEqual([]);
-        expect(ran).toEqual(['a', 'b']);
-        const tools = (third.messages as BaseMessage[]).filter((message): message is ToolMessage =>
-          ToolMessage.isInstance(message),
-        );
-        expect(tools.map((message) => message.tool_call_id)).toEqual(
-          tools.map((_, at) => `call_1_${at}`),
-        );
-        expect(tools.map((message) => message.text)).toEqual([
-          expect.stringContaining('a 跑過了'),
-          expect.stringContaining('b 跑過了'),
-          expect.stringContaining('拒絕了 "c"'),
-        ]);
-      } finally {
-        await dispose();
-      }
+      const third = await agent.invoke(
+        new Command({
+          resume: { [interruptsOf(second)[0]!.id]: { decisions: [{ type: 'reject' }] } },
+        }) as never,
+        config,
+      );
+      expect(interruptsOf(third)).toEqual([]);
+      expect(ran).toEqual(['a', 'b']);
+      const tools = (third.messages as BaseMessage[]).filter((message): message is ToolMessage =>
+        ToolMessage.isInstance(message),
+      );
+      expect(tools.map((message) => message.tool_call_id)).toEqual(
+        tools.map((_, at) => `call_1_${at}`),
+      );
+      expect(tools.map((message) => message.text)).toEqual([
+        expect.stringContaining('a 跑過了'),
+        expect.stringContaining('b 跑過了'),
+        expect.stringContaining('拒絕了 "c"'),
+      ]);
     });
   });
 

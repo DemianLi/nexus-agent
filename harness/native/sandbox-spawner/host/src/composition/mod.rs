@@ -1,45 +1,64 @@
-//! 組合行程（[#2583](https://github.com/DemianLi/nexus-agent/issues/2583)）：一對裡 Rust 的那一個，每條對話一個。現在只有骨架：
-//! 跟監督行程握手、在橋上等葉子（[`crate::pair`]）、把 `bind` 經橋轉成 `attach`、把前台的連線原樣轉給葉子（[`forward`]）。
-//! 監督行程帶 `--composition` 時起它；harness 與出貨都還沒接，所以現在只有整合測試會起。不連宿主。
+//! 組合行程：一對裡 Rust 的那一個，每條對話一個：
+//! 跟監督行程握手、在橋上等葉子（[`crate::pair`]）、把 `bind` 經橋轉成 `attach`、把前台的連線原樣轉給葉子（[`forward`]），
+//! 帶 `--tree` 時另外在行程裡跑內核（[`kernel_host`]）。
+//! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶，出貨不開）。監督行程帶 `--host` 時（見 `--host-socket`）連宿主。
 //!
 //! ```text
-//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑>
+//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]
 //! ```
 //!
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
+//! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
+//! 沒給就沒有內核。`--host-socket` 選填：給了就連宿主（[`host_link`]），宿主不在只記一行、退避重連。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（`log_port.rs`），葉子只能寫在它底下。
+//! 橋上一直收核准的兩個 method（`approval_port.rs`）。`--approval-ledger`（不收值）加上 `--session-log-root` 時，
+//! 另外拿日誌裡的核准事件對判過的紀錄；監督行程只在葉子的判斷走橋時帶它。
 //!
 //! 控制通道是 stdin／stdout，走對話行程那一組訊息（[`nexus_sandbox_spawner::supervisor_protocol`]）。單執行緒、一個 poll 迴圈。
 //!
 //! - 一起來先綁兩個 socket（舊的先刪掉）再送 `hello`（不宣告 loop 在自己這裡）：監督行程讀到 `hello` 時兩個 socket 都已經在聽。
-//!   監督行程的第一框要是同一版的 `hello`；它帶的 token 還用不到。
+//!   監督行程的第一框要是同一版的 `hello`；它帶的 token 是連宿主用的（[`host_link`]），沒帶 `--host-socket` 就用不到。
 //! - `leaf{pid}`：交給橋，橋只認這個 pid 的連線；已經連著的葉子斷掉。
 //! - `ready` 每個葉子送一次：葉子在橋上驗過、而且送了第一則 `register`（清單可以是空的）之後。第一則 `ready` 之前不收前台的連線。
 //! - `bind`（第一則 `ready` 之後才合法）：thread 記第一次的，之後每一則都要相同。
 //!   - 現在的葉子驗過並 `register` 了、還沒綁過：馬上在橋上 `attach`，葉子回成功才送 `bound`。
-//!   - 沒有這樣的葉子（斷了、換了還沒到）：留著，等葉子 `register` 那一刻再 `attach`。
+//!   - 沒有這樣的葉子（斷了、換了還沒到）：留著，等葉子 `register` 那一刻再 `attach`；帶 `--tree` 時還要等期望樹 settled（[`kernel_host::KernelHost::settled`]）。
 //!   - 葉子回 `attach` 錯、或 `attach` 送不出去（橋上排著的到了暫停線、編出來超過一框）：記一行，以 4 結束（[`EXIT_ATTACH`]）。監督行程不會再送 `bind`，留著只會讓這一對
 //!     停在等 `bound`；結束了監督行程才收得到、才回 `down`。
 //!   - 葉子回之前斷線（或要送時已經不在橋上）：記一行，不送 `bound`，照活；那則 `bind` 不替下一個葉子重試。
 //! - 心跳：收到第一則 `bind` 起每 [`HEARTBEAT`] 送一次，之後不停。
 //! - `drain`：不該送到這裡（只有宣告 loop 的行程回答），記一行、不理。
+//! - `approve`：開了核准帳本才記下，回 `approved`。
 //! - 葉子斷線：照活，等下一則 `leaf{pid}`。
 //! - 協定錯誤（回 3）：第一框不是同一版的 `hello`；解不開的框或訊息；第一則 `ready` 之前的 `bind`；thread 不同或不是 UTF-8 的 `bind`；
 //!   現在的葉子已經綁了、`attach` 還沒回、或已經有一則留著時又來的 `bind`。
-//! - stdin 讀到 EOF 或收到 SIGTERM：刪掉兩個 socket、回 0。
+//! - stdin 讀到 EOF 或收到 SIGTERM：帶 `--tree` 且葉子還連著時，先對葉子發 `dispose` 卸掉整棵樹、等回報，最多 [`kernel_host::WIND_DOWN`]
+//!   （等的時候再收到 SIGTERM 就不等了）；然後刪掉兩個 socket、回 0。
 
 macro_rules! say {
-    ($($arg:tt)*) => { eprintln!("nexus-composition: {}", format_args!($($arg)*)) };
+    ($($arg:tt)*) => { errln!("nexus-composition: {}", format_args!($($arg)*)) };
 }
 
+mod approval_gate;
+mod approval_port;
 pub mod forward;
+pub mod host_link;
+pub mod kernel_host;
+pub mod leaf_exec;
+mod log_port;
 
 use crate::pair::{Failure, Pair, PairEvent, SendError};
+use approval_port::ApprovalPort;
 use forward::Forward;
+use host_link::HostLink;
+use kernel_host::KernelHost;
+use leaf_exec::LEAF_METHODS;
+use log_port::LogPort;
 use nexus_sandbox_spawner::supervisor::process::Chan;
 use nexus_sandbox_spawner::supervisor_protocol::{
     decode_conversation_command, encode_conversation_report, ConversationCommand,
     ConversationReport, PROTOCOL_VERSION,
 };
+use nexus_sandbox_spawner::sys::pollfd;
 use std::ffi::OsString;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
@@ -50,24 +69,22 @@ use std::time::{Duration, Instant};
 /// 綁定之後多久送一次心跳；跟對話行程相同。
 pub const HEARTBEAT: Duration = Duration::from_secs(1);
 
-/// 協定錯誤的結束碼。
 pub const EXIT_PROTOCOL: i32 = 3;
 
 /// `attach` 明確失敗（葉子回錯、或送不出去；葉子已經不在橋上的不算）的結束碼。
 pub const EXIT_ATTACH: i32 = 4;
 
-const USAGE: &str = "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑>";
+const USAGE: &str =
+    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]";
 
 /// SIGTERM 的 handler 往這個 fd 寫一個 byte 叫醒迴圈。
 static TERM_FD: AtomicI32 = AtomicI32::new(-1);
 
-/// 這條執行緒的 `errno`。
 #[cfg(target_os = "linux")]
 unsafe fn errno_slot() -> *mut libc::c_int {
     libc::__errno_location()
 }
 
-/// 這條執行緒的 `errno`。
 #[cfg(target_os = "macos")]
 unsafe fn errno_slot() -> *mut libc::c_int {
     libc::__error()
@@ -126,16 +143,30 @@ struct Args {
     socket: PathBuf,
     pair_socket: PathBuf,
     leaf_socket: PathBuf,
+    tree: Option<PathBuf>,
+    session_log_root: Option<PathBuf>,
+    host_socket: Option<PathBuf>,
+    approval_ledger: bool,
 }
 
 fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut args = args.into_iter();
-    let (mut socket, mut pair_socket, mut leaf_socket) = (None, None, None);
+    let (mut socket, mut pair_socket, mut leaf_socket, mut tree) = (None, None, None, None);
+    let mut session_log_root = None;
+    let mut host_socket = None;
+    let mut approval_ledger = false;
     while let Some(arg) = args.next() {
+        if arg == "--approval-ledger" {
+            approval_ledger = true;
+            continue;
+        }
         let slot = match arg.to_str() {
             Some("--socket") => &mut socket,
             Some("--pair-socket") => &mut pair_socket,
             Some("--leaf-socket") => &mut leaf_socket,
+            Some("--tree") => &mut tree,
+            Some("--session-log-root") => &mut session_log_root,
+            Some("--host-socket") => &mut host_socket,
             _ => return Err(format!("不認得的參數 {}", arg.to_string_lossy())),
         };
         let path = args
@@ -147,6 +178,10 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         socket: socket.ok_or("少了 --socket")?,
         pair_socket: pair_socket.ok_or("少了 --pair-socket")?,
         leaf_socket: leaf_socket.ok_or("少了 --leaf-socket")?,
+        tree,
+        session_log_root,
+        host_socket,
+        approval_ledger,
     })
 }
 
@@ -155,18 +190,15 @@ fn bind(path: &Path) -> std::io::Result<UnixListener> {
     UnixListener::bind(path)
 }
 
-fn pollfd(fd: libc::c_int, events: libc::c_short) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events,
-        revents: 0,
-    }
-}
-
 struct Composition {
     control: Chan,
     pair: Pair,
     forward: Forward,
+    kernel: Option<KernelHost>,
+    log: Option<LogPort>,
+    approvals: ApprovalPort,
+    /// 連宿主的那一條：帶 `--host-socket` 才有。
+    host: Option<HostLink>,
     term: OwnedFd,
     /// 收到監督行程的 `hello` 了。
     hello: bool,
@@ -186,6 +218,15 @@ struct Composition {
     heartbeat: Option<Instant>,
 }
 
+/// 這個平台上沒有核心級檔案限制時的事件文字；有就回 `None`。Linux 的限制由 spawner 上的 Landlock 提供，其他平台沒有，要明說，不靜默略過。
+pub fn confinement_notice() -> Option<&'static str> {
+    if cfg!(target_os = "linux") {
+        None
+    } else {
+        Some("沒有核心級檔案限制：這個平台沒有 Landlock，組合行程不受檔案限制")
+    }
+}
+
 /// 跑組合行程，回結束碼：0 是 stdin 讀到 EOF 或收到 SIGTERM；1 是綁不了 socket；2 是參數不對；3 是協定錯誤（[`EXIT_PROTOCOL`]）；4 是 `attach` 明確失敗（[`EXIT_ATTACH`]）。
 pub fn run(args: Vec<OsString>) -> i32 {
     let args = match parse(args) {
@@ -195,6 +236,9 @@ pub fn run(args: Vec<OsString>) -> i32 {
             return 2;
         }
     };
+    if let Some(notice) = confinement_notice() {
+        say!("{notice}");
+    }
     // SAFETY：fd 0、1 是監督行程接好的控制通道，整個行程只有這裡拿它們。
     let mut control = unsafe {
         Chan::from_fds(
@@ -203,17 +247,41 @@ pub fn run(args: Vec<OsString>) -> i32 {
             nexus_sandbox_spawner::protocol::MAX_FRAME,
         )
     };
+    let kernel = match args
+        .tree
+        .as_deref()
+        .map(|path| KernelHost::open(path, Instant::now()))
+    {
+        None => None,
+        Some(Ok(kernel)) => Some(kernel),
+        Some(Err(err)) => {
+            say!("--tree 不合：{err}\n用法：{USAGE}");
+            return 2;
+        }
+    };
     let opened = watch_sigterm().and_then(|term| {
-        let pair = Pair::new(bind(&args.pair_socket)?, &[])?;
+        let log = args
+            .session_log_root
+            .clone()
+            .map(|root| LogPort::start(root, args.approval_ledger))
+            .transpose()?;
+        let mut methods: Vec<&str> = approval_port::METHODS.to_vec();
+        if kernel.is_some() {
+            methods.extend(LEAF_METHODS);
+        }
+        if log.is_some() {
+            methods.extend(log_port::METHODS);
+        }
+        let pair = Pair::new(bind(&args.pair_socket)?, &methods)?;
         // 橋的 socket 是這個行程剛建的檔：前台的那一個起不來就一起刪掉。
         let forward = bind(&args.socket)
             .and_then(|front| Forward::new(front, args.leaf_socket.clone()))
             .inspect_err(|_| {
                 let _ = std::fs::remove_file(&args.pair_socket);
             })?;
-        Ok((term, pair, forward))
+        Ok((term, pair, forward, log))
     });
-    let (term, pair, forward) = match opened {
+    let (term, pair, forward, log) = match opened {
         Ok(opened) => opened,
         Err(err) => {
             say!("起不來：{err}");
@@ -228,6 +296,14 @@ pub fn run(args: Vec<OsString>) -> i32 {
         control,
         pair,
         forward,
+        kernel,
+        log,
+        approvals: if args.approval_ledger {
+            ApprovalPort::with_ledger()
+        } else {
+            ApprovalPort::default()
+        },
+        host: args.host_socket.clone().map(HostLink::new),
         term,
         hello: false,
         ready: false,
@@ -239,6 +315,9 @@ pub fn run(args: Vec<OsString>) -> i32 {
         heartbeat: None,
     };
     let code = composition.serve();
+    if let Some(log) = composition.log.take() {
+        log.stop();
+    }
     let _ = std::fs::remove_file(&args.socket);
     let _ = std::fs::remove_file(&args.pair_socket);
     code
@@ -252,6 +331,7 @@ impl Composition {
     fn serve(&mut self) -> i32 {
         loop {
             if self.control.read_closed() {
+                self.wind_down(false);
                 return 0;
             }
             let now = Instant::now();
@@ -260,7 +340,9 @@ impl Composition {
                 .deadline(now)
                 .into_iter()
                 .chain(self.forward.deadline())
+                .chain(self.kernel.as_ref().and_then(KernelHost::deadline))
                 .chain(self.heartbeat)
+                .chain(self.host.as_ref().and_then(HostLink::deadline))
                 .min();
             let (read, write) = self.control.poll_fds();
             let mut fds = vec![
@@ -270,6 +352,12 @@ impl Composition {
             ];
             self.pair.poll_fds(&mut fds);
             self.forward.poll_fds(&mut fds, self.ready, now);
+            if let Some(log) = &self.log {
+                fds.push(pollfd(log.fd(), libc::POLLIN));
+            }
+            if let Some(host) = &self.host {
+                host.poll_fds(&mut fds);
+            }
             let ms = deadline.map_or(-1, |at| {
                 let left = at.saturating_duration_since(now);
                 if left.is_zero() {
@@ -283,6 +371,7 @@ impl Composition {
             unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
             if fds[2].revents != 0 {
                 say!("收到 SIGTERM");
+                self.wind_down(true);
                 return 0;
             }
 
@@ -302,9 +391,54 @@ impl Composition {
                 return code;
             }
             self.forward.step(&fds, now);
+            if let Some(host) = self.host.as_mut() {
+                host.step(now);
+            }
             if self.heartbeat.is_some_and(|at| at <= now) {
                 self.report(&ConversationReport::Heartbeat);
                 self.heartbeat = Some(now + HEARTBEAT);
+            }
+        }
+    }
+
+    fn wind_down(&mut self, term_seen: bool) {
+        if term_seen {
+            let mut sink = [0u8; 16];
+            // SAFETY：sink 是一段可寫的緩衝；這條讀端是非阻塞的，沒有東西可讀就回 -1。
+            unsafe { libc::read(self.term.as_raw_fd(), sink.as_mut_ptr().cast(), sink.len()) };
+        }
+        let Some(kernel) = self.kernel.as_mut() else {
+            return;
+        };
+        if !kernel.start_shutdown() {
+            return;
+        }
+        let until = Instant::now() + kernel_host::WIND_DOWN;
+        loop {
+            let now = Instant::now();
+            kernel.run(&mut self.pair, now);
+            if kernel.quiet() || now >= until {
+                return;
+            }
+            let mut fds = vec![pollfd(self.term.as_raw_fd(), libc::POLLIN)];
+            self.pair.poll_fds(&mut fds);
+            let wake = [self.pair.deadline(now), kernel.deadline(), Some(until)]
+                .into_iter()
+                .flatten()
+                .min();
+            let ms = wake.map_or(50, |at| {
+                libc::c_int::try_from(at.saturating_duration_since(now).as_millis().clamp(1, 50))
+                    .unwrap_or(50)
+            });
+            let n = libc::nfds_t::try_from(fds.len()).unwrap_or(libc::nfds_t::MAX);
+            // SAFETY：fds 是一段 pollfd。
+            unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
+            if fds[0].revents != 0 {
+                say!("收尾期間又收到 SIGTERM，不等了");
+                return;
+            }
+            for event in self.pair.step(Instant::now()) {
+                kernel.on_event(&mut self.pair, &event);
             }
         }
     }
@@ -318,9 +452,12 @@ impl Composition {
             return match command {
                 ConversationCommand::Hello {
                     version: PROTOCOL_VERSION,
-                    ..
+                    token,
                 } => {
                     self.hello = true;
+                    if let Some(host) = self.host.as_mut() {
+                        host.set_token(&token, Instant::now());
+                    }
                     Ok(())
                 }
                 ConversationCommand::Hello { version, .. } => {
@@ -341,6 +478,15 @@ impl Composition {
                 self.step_pair(Instant::now())?;
             }
             ConversationCommand::Bind { thread_id } => return self.on_bind(thread_id),
+            ConversationCommand::Approve {
+                request,
+                interrupt_id,
+            } => {
+                if let Some(log) = self.log.as_mut() {
+                    log.approved(&interrupt_id);
+                }
+                self.report(&ConversationReport::Approved { request });
+            }
             ConversationCommand::Drain => say!("收到 drain：loop 不在這裡，不理"),
         }
         Ok(())
@@ -367,12 +513,16 @@ impl Composition {
         if self.heartbeat.is_none() {
             self.heartbeat = Some(Instant::now() + HEARTBEAT);
         }
-        if self.registered {
+        if self.registered && self.kernel_settled() {
             self.attach()
         } else {
             self.held = true;
             Ok(())
         }
+    }
+
+    fn kernel_settled(&self) -> bool {
+        self.kernel.as_ref().is_none_or(KernelHost::settled)
     }
 
     fn attach(&mut self) -> Result<(), i32> {
@@ -392,7 +542,14 @@ impl Composition {
     }
 
     fn step_pair(&mut self, now: Instant) -> Result<(), i32> {
-        for event in self.pair.step(now) {
+        let events = self.pair.step(now);
+        if let Some(kernel) = self.kernel.as_mut() {
+            for event in &events {
+                kernel.on_event(&mut self.pair, event);
+            }
+            kernel.run(&mut self.pair, now);
+        }
+        for event in events {
             match event {
                 PairEvent::Connected { pid } => say!("葉子 {pid} 連上橋"),
                 PairEvent::Registered { tools, hooks } => {
@@ -402,9 +559,6 @@ impl Composition {
                     }
                     self.ready = true;
                     self.report(&ConversationReport::Ready);
-                    if std::mem::take(&mut self.held) {
-                        self.attach()?;
-                    }
                 }
                 PairEvent::Finished { id, outcome } if self.attaching == Some(id) => {
                     self.attaching = None;
@@ -424,6 +578,10 @@ impl Composition {
                 }
                 PairEvent::Disconnected { reason } => {
                     say!("葉子斷線：{reason:?}");
+                    if let Some(log) = self.log.as_mut() {
+                        log.disconnected();
+                    }
+                    self.approvals.disconnected();
                     self.registered = false;
                     self.bound = false;
                     self.attaching = None;
@@ -431,13 +589,54 @@ impl Composition {
                 PairEvent::Refused { pid, reason } => {
                     say!("橋上不收一條連線（pid {pid:?}）：{reason}")
                 }
-                PairEvent::Call { .. }
-                | PairEvent::Cancelled { .. }
+                PairEvent::Call {
+                    id,
+                    method,
+                    payload,
+                    ..
+                } => {
+                    if approval_port::METHODS.contains(&method.as_str()) {
+                        self.approvals.call(id, &method, &payload);
+                    } else if let Some(log) = self.log.as_mut() {
+                        if log_port::METHODS.contains(&method.as_str()) {
+                            log.call(id, &method, &payload);
+                        }
+                    }
+                }
+                PairEvent::Cancelled { .. }
                 | PairEvent::Chunk { .. }
                 | PairEvent::Finished { .. }
                 | PairEvent::Resumed => {}
             }
         }
+        if let Some(log) = self.log.as_mut() {
+            log.pump(&mut self.pair);
+            for line in log.audit_lines() {
+                self.approvals.record(&line);
+            }
+        }
+        self.approvals.pump(&mut self.pair);
+        if self.held && self.registered && self.kernel_settled() {
+            self.held = false;
+            self.attach()?;
+        }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::confinement_notice;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn linux_has_no_unconfined_notice() {
+        assert_eq!(confinement_notice(), None);
+    }
+
+    #[test]
+    #[cfg(not(target_os = "linux"))]
+    fn other_platforms_say_there_is_no_kernel_file_confinement() {
+        assert!(confinement_notice().is_some_and(|text| text.contains("沒有核心級檔案限制")));
     }
 }

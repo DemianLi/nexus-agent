@@ -1,6 +1,5 @@
 /**
- * **受管檔在兩個請求之間被改壞：這一輪明講金鑰不能用，不是一句 `Headers.append`**
- * （[#1541](https://github.com/DemianLi/nexus-agent/issues/1541)）。
+ * **受管檔在兩個請求之間被改壞：這一輪明講金鑰不能用，不是一句 `Headers.append`**。
  *
  * 走 serve 的路（真的 `createLiveModel`＋`createNexusAgent`＋`ThreadPump`＋loopback 串流端點，同 `empty-response.test.ts`），
  * 第一輪用好的 key，之後把受管檔換成含換行的值（`|` 區塊寫法貼出來的樣子），第二輪：
@@ -17,9 +16,6 @@
  */
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
@@ -32,14 +28,14 @@ import { loadLaunchEnv } from './launch-env.js';
 import { LIVE_API_KEY_ENV, createLiveModel } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 const GOOD_KEY = 'nvapi-good-for-loopback-only';
 const RETRIES = 2;
 
 let root: string;
 let home: string;
-let server: Server;
+let upstream: Awaited<ReturnType<typeof fakeEndpoint>>;
 let requests: number;
 let baseUrl: string;
 
@@ -50,32 +46,18 @@ beforeEach(async () => {
   requests = 0;
   vi.stubEnv(LIVE_API_KEY_ENV, undefined as unknown as string);
   delete process.env[LIVE_API_KEY_ENV];
-  server = createServer((request, response) => {
-    requests += 1;
-    request.resume();
-    request.on('end', () => {
-      const chunk = (delta: Record<string, unknown>, reason: string | null): string =>
-        `data: ${JSON.stringify({
-          id: `chatcmpl-${String(requests)}`,
-          object: 'chat.completion.chunk',
-          created: 1_790_000_000,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: reason }],
-        })}\n\n`;
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      response.write(chunk({ role: 'assistant', content: '好' }, null));
-      response.write(chunk({}, 'stop'));
-      response.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+  upstream = await fakeEndpoint(
+    () => ({ content: '好' }),
+    true,
+    undefined,
+    () => void (requests += 1),
+  );
+  baseUrl = upstream.baseURL;
 });
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await upstream.close({ closeAllConnections: true });
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -109,7 +91,7 @@ describe('運行中受管檔被改壞（serve 的路）', () => {
       plugins: [],
       streamRetry: streamRetryOptionsOf(config.retryPolicy),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'invalid-credential');
+    const pump = new ThreadPump(built.agent, 'invalid-credential');
     const detach = built.attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '第一句' });
@@ -131,7 +113,7 @@ describe('運行中受管檔被改壞（serve 的路）', () => {
       expect(error.message).toContain(join(home, CREDENTIALS_FILE));
       expect(JSON.stringify(events)).not.toContain('SECRETPIECE');
       expect(JSON.stringify(events)).not.toContain('Headers.append');
-      // 送到線上的是我們那句中文，不是 openai 包的「Failed to get token from 'apiKey' function: …」（#1656）。
+      // 送到線上的是我們那句中文，不是 openai 包的「Failed to get token from 'apiKey' function: …」。
       expect(JSON.stringify(events)).not.toContain('Failed to get token');
       expect(error.message.startsWith(LIVE_API_KEY_ENV)).toBe(true);
       expect(events.filter((event) => event.type === 'llm/retry')).toHaveLength(0);

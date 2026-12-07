@@ -1,7 +1,7 @@
 /**
- * 回覆帶了工具呼叫、還有工具沒開跑時按停止：每顆呼叫照樣恰好一筆結果（[#2043](https://github.com/DemianLi/nexus-agent/issues/2043)）。
+ * 回覆帶了工具呼叫、還有工具沒開跑時按停止：每顆呼叫照樣恰好一筆結果。
  *
- * 真的 `createNexusAgent`＋真的 `ThreadPump`，掛上不變量配套入口。兩個窗口：第一條在日誌記下 `model/end` 的那一刻同步按停
+ * 真的 `createNexusAgent`＋真的 `ThreadPump`，掛上 core 的跨筆關係檢查。兩個窗口：第一條在日誌記下 `model/end` 的那一刻同步按停
  * （模型那一步已經落定、工具那一步還沒開始）；第二條在獨佔的第一顆跑著、第二顆排在屏障後面時按停。訊號在 `configurable` 裡、
  * 不交給 LangGraph，所以圖照樣走進工具節點。
  *
@@ -13,7 +13,7 @@
  * pump 中止一輪的那一支只寫 `turn/end`，不補 `tool/result`；每顆的結果由圍堵記。兩層都不擋的話，結果照樣每顆一筆，但 `ping`
  * 的本體被叫到、結果是成功的 `pong`，所以兩條除了斷言結果的碼，也直接斷言 `ping` 的本體一次都沒被叫。
  *
- * 量的是：日誌在 `turn/end` 之前每顆一筆結果、存檔點每顆一則 ToolMessage、同一個行程的下一輪模型看到的就是這幾句、不變量不報違規。
+ * 量的是：日誌在 `turn/end` 之前每顆一筆結果、存檔點每顆一則 ToolMessage、同一個行程的下一輪模型看到的就是這幾句、跨筆關係沒有違規。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
@@ -27,8 +27,7 @@ import {
   TOOL_ABORTED_BEFORE_DISPATCH,
   TOOL_ABORTED_BEFORE_DISPATCH_TEXT,
 } from '@nexus/core';
-import type { InvariantError, PluginEntry, SessionEvent } from '@nexus/core';
-import { createCoreInvariantPlugin } from '@nexus/core/invariant';
+import type { PluginEntry, SessionEvent } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -38,6 +37,7 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
 
 const THREAD = 'stop-before-tools';
 
@@ -91,17 +91,16 @@ function probeTools() {
 }
 
 async function assemble(turns: readonly ScriptedTurn[], plugin: PluginEntry) {
-  const violations: InvariantError[] = [];
+  const violations: string[] = [];
   const model = new ScriptedChatModel({ turns });
   const built = await createNexusAgent({
     model,
     checkpointer: new MemorySaver(),
-    plugins: [plugin, createCoreInvariantPlugin()],
-    onInvariantViolation: (error) => violations.push(error),
+    plugins: [plugin],
   });
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   const pump = new ThreadPump(agent, THREAD);
-  // 走產品的接線（`composeAttachSessions`）：不變量由 `attachInvariants` 掛，`built.attachSession` 只接參與者。
+  watchSessionRelationships(pump.sessions, violations);
   const attachment = composeAttachSessions(built)(pump.sessions);
   cleanups.push(async () => {
     await attachment.detach();

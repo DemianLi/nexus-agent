@@ -1,19 +1,17 @@
 /**
- * **模型的推理即時看得到，重新整理之後也還在**——[#527](https://github.com/DemianLi/nexus-agent/issues/527)。
+ * **模型的推理即時看得到，重新整理之後也還在**。
  *
  * 真的 `ChatOpenAI` 對著一台本機的假端點，端點照 vLLM 系的拼法在 `delta` 送 `reasoning_content`（我們預設
- * 那顆模型實際送的就是這一格，#527 量過）。`@langchain/core` 把它翻成 `reasoning-delta` 上線、把整則的
+ * 那顆模型實際送的就是這一格，量過）。`@langchain/core` 把它翻成 `reasoning-delta` 上線、把整則的
  * `reasoning` 區塊寫進日誌那則 `assistant/message` 的 content。兩條路各折一次，比同一份。
  *
- * **案例裡一定要有一則「只有推理加工具呼叫」的**：那正是我們預設模型每一步的樣子（#527 triage 那張表，
- * 六則的正文全是 0 字），而歷史那一側原本在正文是空的時候整則不送。
+ * **案例裡一定要有一則「只有推理加工具呼叫」的**：那正是我們預設模型每一步的樣子（量過的
+ * 六則，正文全是 0 字）。
  *
  * **零憑證**：對手方是本機的假 SSE 端點。每次回應的 id 都不一樣——同 id 的 AI 訊息會被 reducer 取代，
  * 歷史少一截會像產品 bug。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
@@ -25,9 +23,10 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { historyFrames } from './conversation-history.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
+import { until, isRootDone } from './fixtures.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type AiEntry = Extract<ConversationState['entries'][number], { kind: 'ai' }>;
 
@@ -55,20 +54,17 @@ const SCRIPT: readonly (readonly [Record<string, unknown>[], string])[] = [
 
 async function scriptedOpenAi() {
   let requests = 0;
-  const server = createServer((req, res) => {
+  const { baseUrl, close } = await listenHttp((req, res) => {
     req.resume();
     req.on('end', () => {
       const index = requests;
       requests += 1;
       const [deltas, finish] = SCRIPT[index] ?? [[{ content: '腳本用完了' }], 'stop'];
       const chunk = (delta: Record<string, unknown>, reason: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: `chatcmpl-${index}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: reason }],
-        })}\n\n`;
+        sseChunk(
+          { id: `chatcmpl-${index}` },
+          { choices: [{ index: 0, delta, finish_reason: reason }] },
+        );
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(chunk({ role: 'assistant', content: '' }));
       for (const delta of deltas) res.write(chunk(delta));
@@ -76,12 +72,10 @@ async function scriptedOpenAi() {
       res.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
+    baseURL: baseUrl,
     requests: () => requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close,
   };
 }
 
@@ -95,20 +89,6 @@ const NOOP: PluginEntry = {
     },
   },
 };
-
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
-
-async function until(predicate: () => boolean, ms = 10000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
 
 /** 畫面上看得到的那幾格。entry 的 key 兩條路本來就不同（`run_id` 對 `history-<seq>`），不比。 */
 function aiView(frames: readonly Event[]) {
@@ -136,7 +116,7 @@ describe('推理在即時與重新整理之後都看得到', () => {
       checkpointer: new MemorySaver(),
       plugins: [NOOP],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'reasoning');
+    const pump = new ThreadPump(built.agent, 'reasoning');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();
@@ -146,7 +126,7 @@ describe('推理在即時與重新整理之後都看得到', () => {
     })();
     try {
       await pump.submit({ kind: 'message', text: '想一想再做' });
-      await until(() => frames.some(isRootDone));
+      await until(() => frames.some(isRootDone), 10_000);
       expect(upstream.requests()).toBe(2);
 
       // 前提：推理真的落了盤，而且落在 content 區塊裡。少了這一句，兩邊都沒有推理也會相等。

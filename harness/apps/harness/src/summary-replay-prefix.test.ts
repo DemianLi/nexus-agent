@@ -1,5 +1,5 @@
 /**
- * 生摘要的那一次呼叫是上一次主請求的前綴（[#2775](https://github.com/DemianLi/nexus-agent/issues/2775)）。
+ * 生摘要的那一次呼叫是上一次主請求的前綴。
  *
  * 出貨的 `BaseChatOpenAI` 打本機假端點，比的是線上的請求 body：`history-source: log` 時，摘要請求的工具與上一次主請求相同、
  * 訊息逐則相同到兩者較短的那一邊為止，最後一則是摘要指令；`state` 時是模板（一則 user 訊息、不帶工具）。

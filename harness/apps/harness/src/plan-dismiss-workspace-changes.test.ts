@@ -1,16 +1,14 @@
 /**
- * **關掉計劃審核收尾這一輪，改動紀錄記在 `turn/end` 之前**（[#1607](https://github.com/DemianLi/nexus-agent/issues/1607)）。
+ * **關掉計劃審核收尾這一輪，改動紀錄記在 `turn/end` 之前**。
  *
  * 關掉審核時 `exit_plan_mode` 的結果帶 `name`、工具設了 `returnDirect`，基座的 tools 路由走 exitNode，**跑所有 `afterAgent`**，
  * 其中一顆是 `@nexus/plugin-workspace-changes` 的 `stopping()`（輪內記錄）。同一輪先改了檔、再交計劃、人關掉審核，
  * 日誌上的 `workspace/changes` 落在這一輪、**在 `turn/end` 之前**。
- * （曾試過 middleware 的 `beforeModel` 跳 `end`：略過 `afterAgent`，記錄要等 `turn/end` 之後由 `end()` 補記；探針量過，沒採用。）
  *
  * 走產品組裝（serve 的出貨清單＋`--workspace`）、真的 pump 與 wire，模型是腳本。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { PluginEntry, SessionRegistry } from '@nexus/core';
@@ -18,7 +16,6 @@ import { EXIT_PLAN_MODE_TOOL_NAME, PLAN_REVIEW_DISMISSED_MESSAGE } from '@nexus/
 import type { Event } from '@nexus/wire';
 import {
   cancelResponse,
-  createWireClient,
   emptyConversation,
   isQuestionPending,
   reduceConversation,
@@ -28,29 +25,27 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import {
-  loopbackRequest,
   shippedPluginsWithConfig,
   shippedServePlugins,
   TEST_BROWSER_AUTH,
   withScriptedModel,
+  wireClientOver,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedServePlugins();
 
-const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
 async function directory(prefix: string): Promise<string> {
-  const path = await mkdtemp(join(tmpdir(), prefix));
-  roots.push(path);
-  return path;
+  return temps.tempDir(prefix);
 }
 
 /** 計劃模式開著（`startActive`），其餘照 serve 的出貨清單；出貨的指引照用。 */
@@ -98,7 +93,7 @@ async function dismissAfterWriting(): Promise<{
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
       workspaceChanges: built.workspaceChanges,
@@ -108,10 +103,7 @@ async function dismissAfterWriting(): Promise<{
       },
     }),
   });
-  const client = createWireClient({
-    baseUrl: 'http://plan-dismiss.test',
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, 'http://plan-dismiss.test');
   const threadId = 'plan-dismiss-ws';
   const events = await client.openEvents(threadId);
   await client.runStart(threadId, '寫個檔再交計劃。');

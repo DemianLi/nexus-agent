@@ -1,30 +1,26 @@
 /**
  * 核准層的**行為**驗收，跑在真的 graph 上。
  *
- * [#111](https://github.com/DemianLi/nexus-agent/issues/111) 把機制從宣告式的
- * `interrupts.require(toolName, ...)` 換成 `wrapToolCall` 上的 pre-execute waterfall，
- * 所以這一份也跟著換了主體。純函式那一半（waterfall 語義、四個拒絕理由）在
+ * 核准是 `wrapToolCall` 上的 pre-execute waterfall，不是宣告式的工具清單。純函式那一半（waterfall 語義、四個拒絕理由）在
  * `harness/packages/nexus-core/src/approval.test.ts`；**這裡只放需要 checkpointer 與模型才問得出來的**。
  *
  * 每一條都用**間諜工具**判定：跑沒跑的答案在它有沒有被呼叫，不在回傳訊息的措辭上。
  * 而每一條「沒跑」都配一條「跑得起來」的對照——`ran === []` 同樣被「模型根本沒呼叫
  * 那個工具」「閘門壓根沒觸發」滿足，那是這組測試最容易假綠的地方。
  *
- * **兩條原本的基座絆索在這次換機制之後變成了反面**，而反面才是驗收句：
+ * **跟基座 `interruptOn` 不同的兩處，反面才是驗收句**：
  *
- * 1. `context: { interruptOn: {} }` 過去一句話就把整組閘門換掉（`hitl.js:421`）。
- *    我們不再用 `interruptOn`，所以那條繞道**沒有東西可蓋**——測的是它真的失效了。
- * 2. 一批裡有人被拒、被核准的那些過去會靜靜地不執行且從歷史裡消失（`hitl.js:483-496`）。
- *    閘門改成逐次呼叫各自判斷，那個抹除不存在——測的是混合批次現在各行其是。
+ * 1. 基座的 `context: { interruptOn: {} }` 一句話就把整組閘門換掉（`hitl.js:421`）。
+ *    我們不用 `interruptOn`，所以那條繞道**沒有東西可蓋**——測的是它真的失效了。
+ * 2. 基座一批裡有人被拒時，被核准的那些靜靜地不執行且從歷史裡消失（`hitl.js:483-496`）。
+ *    閘門逐次呼叫各自判斷，沒有那個抹除——測的是混合批次各行其是。
  *
- * **換來的新語義也要釘住**：同一批裡排在被擋工具**前面**的那些，在人被問到時已經跑完了。
+ * **我們的語義也要釘住**：同一批裡排在被擋工具**前面**的那些，在人被問到時已經跑完了。
  * 基座是問之前一個都沒跑。兩種都不是全有全無，差別在副作用落在問之前還是問之後。
  *
- * **[#159](https://github.com/DemianLi/nexus-agent/issues/159) 之後，這整份檔案跑在圍堵
- * 裡面。** 圍堵是 fold 打底的第 0 格，也就是說它包住這裡每一條核准路徑——而它是個
- * `try/catch`，擋在「把中斷整個吃掉」與我們之間的只有 `isGraphBubbleUp` 一條。這份檔案
- * 因此是那次搬家最有力的護欄：這裡任何一條紅了，先看的是那個判準而不是核准層。
- * 一條跟著翻了面（`resume` 傳看不懂的決定），理由寫在那條上面。
+ * **這整份檔案跑在圍堵裡面。** 圍堵是 fold 打底的第 0 格，也就是說它包住這裡每一條核准路徑——而它是個
+ * `try/catch`，擋在「把中斷整個吃掉」與我們之間的只有 `isGraphBubbleUp` 一條。
+ * 這裡任何一條紅了，先看的是那個判準而不是核准層。
  */
 
 import { tool } from '@langchain/core/tools';
@@ -69,7 +65,7 @@ function spyPlugin(names: readonly string[]): PluginEntry {
 /**
  * 一位 listener 判所有工具。
  *
- * **這就是換掉宣告式清單之後該有的寫法**：名字在 `exec` 上，不在我們手上的一份表裡，
+ * 名字在 `exec` 上，不在我們手上的一份表裡，
  * 所以打錯字這個 bug class 不存在。`observe` 是給那條「listener 看得到什麼」的測試用的。
  */
 function gatePlugin(
@@ -144,7 +140,7 @@ describe('核准之後', () => {
     const rejection = (after.messages as BaseMessage[]).find(
       (message) => message.getType() === 'tool',
     );
-    // **拒絕的措辭現在是我們的**，不是基座的 "User rejected the tool call"——閘門
+    // **拒絕的措辭是我們的**，不是基座的 "User rejected the tool call"——閘門
     // 自己產生那則 ToolMessage，而理由要說得出是哪一種拒絕（見 `approval.ts`）。
     expect(rejection?.text).toContain('有人看過並拒絕了');
     expect(rejection?.text).toContain('danger');
@@ -192,7 +188,7 @@ describe('一批裡混著核准與拒絕', () => {
   it('**一個被拒不再拖累另一個**——被核准的那個真的跑了', async () => {
     // 基座的批次語義是：算出 `hasRejectedToolCalls` 之後直接改寫 AI 訊息的 `tool_calls`
     // （`hitl.js:483-496`），被核准的那筆從歷史裡消失，沒有 ToolMessage、沒有痕跡。
-    // 閘門改成逐次呼叫各自判斷之後，那個抹除**沒有發生的地方**了。
+    // 閘門逐次呼叫各自判斷，那個抹除**沒有發生的地方**。
     const { agent } = await gatedAgent({
       tools: ['ok_tool', 'bad_tool'],
       gated: ['bad_tool'],
@@ -202,8 +198,8 @@ describe('一批裡混著核准與拒絕', () => {
     const paused = await agent.invoke(toAgentInvocation('動手'), config);
     expect(paused.__interrupt__).toBeDefined();
 
-    // **這一句就是新語義**：`ok_tool` 沒被擋，所以在人被問到的當下它已經跑完了。
-    // 基座那邊是問之前一個都沒跑。副作用落在問之前還是問之後，是換機制換到的東西。
+    // **這一句是我們的語義**：`ok_tool` 沒被擋，所以在人被問到的當下它已經跑完了。
+    // 基座那邊是問之前一個都沒跑。
     expect(ran).toEqual(['ok_tool']);
 
     const after = await agent.invoke(
@@ -229,11 +225,10 @@ describe('一批裡混著核准與拒絕', () => {
   });
 
   it('兩個都要核准 → 一次暫停帶一顆中斷（逐顆問），一個決定套到兩顆上', async () => {
-    // **這是裸 resume 值的行為，產品路徑走的線已經不是這樣了**：上行逐
+    // **這是裸 resume 值的行為，產品路徑走的線不是這樣**：上行逐
     // `interrupt_id` 送 `Command({ resume: { [id]: 決定 } })`，基座據鍵逐 task 派送，
-    // 所以經過線只答一顆就只有一顆跑（`fanout-wire.test.ts`，
-    // [#232](https://github.com/DemianLi/nexus-agent/issues/232)）。這一條測的是**基座**
-    // 在裸值底下怎麼做，那正是我們不再送裸值的理由。
+    // 所以經過線只答一顆就只有一顆跑（`fanout-wire.test.ts`）。這一條測的是**基座**
+    // 在裸值底下怎麼做，那正是我們不送裸值的理由。
     //
     // **一個決定蓋住兩顆，不是因為介面「全有全無」**：閘門是逐次呼叫的，每顆中斷的
     // `actionRequests` 恆長度 1，`harness/packages/nexus-wire` 的 `uniformDecisions` 從來沒送滿過
@@ -246,8 +241,8 @@ describe('一批裡混著核准與拒絕', () => {
     });
     const config = { configurable: { thread_id: 'two-gated' } };
 
-    // **一次一顆**（#711 第 2 步）：這兩個工具沒宣告可重疊，是獨佔，排在後面的 `bad_tool` 等前面的收尾，前面的在核准點中斷時它
-    // 一起退出、什麼都不做。以前（沒有屏障）是同一步兩顆中斷同時掛出來；現在逐顆問。裸 resume 值照舊：退出的那顆
+    // **一次一顆**：這兩個工具沒宣告可重疊，是獨佔，排在後面的 `bad_tool` 等前面的收尾，前面的在核准點中斷時它
+    // 一起退出、什麼都不做，所以逐顆問。裸 resume 值下退出的那顆
     // resume 時重跑，讀到的還是同一個物件，所以一個決定仍蓋住兩顆。
     const paused = await agent.invoke(toAgentInvocation('動手'), config);
     expect((paused.__interrupt__ as unknown[] | undefined)?.length).toBe(1);
@@ -271,7 +266,7 @@ describe('一批裡混著核准與拒絕', () => {
     });
     const config = { configurable: { thread_id: 'two-gated-reject' } };
 
-    // 一次一顆，見上一條（#711 第 2 步）；裸 resume 值的那個拒絕仍蓋住退出後重跑的第二顆。
+    // 一次一顆，見上一條；裸 resume 值的那個拒絕仍蓋住退出後重跑的第二顆。
     const paused = await agent.invoke(toAgentInvocation('動手'), config);
     expect((paused.__interrupt__ as unknown[] | undefined)?.length).toBe(1);
     expect(ran).toEqual([]);
@@ -306,8 +301,8 @@ describe('閘門本身的邊界', () => {
 
     const result = await agent.invoke(toAgentInvocation('動手'), {
       configurable: { thread_id: 'context-override' },
-      // 過去這一個空物件就把建構期折出來的整份 `interruptOn` 換掉了（基座執行期取的是
-      // `{ ...options, ...runtime.context }`，`hitl.js:421`）。閘門現在住在
+      // 基座的 `interruptOn` 下，這一個空物件就把建構期折出來的整份 `interruptOn` 換掉（基座執行期取的是
+      // `{ ...options, ...runtime.context }`，`hitl.js:421`）。閘門住在
       // `wrapToolCall` 上，不讀 context，所以這裡沒有東西可蓋。
       context: { interruptOn: {} },
     } as never);
@@ -317,7 +312,7 @@ describe('閘門本身的邊界', () => {
   });
 
   /**
-   * 閘門對看不懂的決定回一則帶碼的拒絕（`APPROVAL_INVALID_REPLY`，[#2027](https://github.com/DemianLi/nexus-agent/issues/2027)）：
+   * 閘門對看不懂的決定回一則帶碼的拒絕（`APPROVAL_INVALID_REPLY`）：
    * **run 走得完，工具一次都沒跑。**
    *
    * 驗收是：詞彙是封閉的、`edit` 不被靜默降級成核准；看不懂的回覆是「這次呼叫被拒」，不是「這一輪結束」。
@@ -358,16 +353,15 @@ describe('閘門本身的邊界', () => {
     // listener 真的被求值了——沒有這一條，下面幾句在「閘門根本沒被叫到」時也會過。
     expect(seen).toHaveLength(1);
     expect(seen[0]?.name).toBe('danger');
-    // 舊機制的 `when` 拿到的 `request.tool` 恆為 `undefined`（`hitl.js:359-367`），
-    // 伸手去拿編得過、跑起來炸。新的 `exec` 上根本沒有那一格，所以沒得踩。
+    // 基座 `interruptOn` 的 `when` 拿到的 `request.tool` 恆為 `undefined`（`hitl.js:359-367`），
+    // 伸手去拿編得過、跑起來炸。`exec` 上根本沒有那一格，所以沒得踩。
     expect(seen[0]).not.toHaveProperty('tool');
     expect(seen[0]?.args).toEqual({});
     expect(result.__interrupt__).toBeDefined();
   });
 
   it('沒有 checkpointer → **組得起來，但確定性拒絕**，理由說的是沒有管道', async () => {
-    // #111 的 (c)：舊版在 fold 就拋，任何 bundle 了 approval-gated 工具的 plugin
-    // 在批次／CI 模式下變成載不起來。
+    // 在 fold 就拋的話，任何 bundle 了 approval-gated 工具的 plugin 在批次／CI 模式下都載不起來。
     const { agent } = await createNexusAgent({
       model: scripted(['danger']),
       plugins: [spyPlugin(['danger']), gatePlugin(['danger'])],
@@ -384,7 +378,7 @@ describe('閘門本身的邊界', () => {
   });
 
   it('關掉核准 → **一樣跑得完**，沒被擋的工具照跑，被擋的說「沒有人被問到」', async () => {
-    // (c) 的正面驗收：headless 下 agent 跑得起來，這是整張卡的動機 1。
+    // 正面驗收：headless 下 agent 跑得起來。
     const { agent } = await createNexusAgent({
       model: scripted(['ok_tool', 'danger']),
       checkpointer: new MemorySaver(),
@@ -418,11 +412,11 @@ function subagentRefusal(model: ScriptedChatModel): BaseMessage | undefined {
 }
 
 /**
- * **這幾條在 [#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 1 項翻回來**。前景子代理叫到要核准的工具會把中斷冒到 root 等人按：核准之後工具真的跑、拒絕只拒那一次呼叫（子代理收到
+ * 前景子代理叫到要核准的工具會把中斷冒到 root 等人按：核准之後工具真的跑、拒絕只拒那一次呼叫（子代理收到
  * 拒絕的訊息、照常收尾），root 的 `task` 都照常完成。背景子代理維持一律回絕，見 `subagent-background-probe.test.ts` 與
  * `background-delegation.test.ts`。
  *
- * **閘門照樣要逐個注進去，這幾條仍然量它**：子代理不繼承 root 的 plugin middleware，不注的話 `danger` 在
+ * **閘門要逐個注進去，這幾條量它**：子代理不繼承 root 的 plugin middleware，不注的話 `danger` 在
  * 子代理裡會直接執行，`ran` 紅。
  */
 describe('subagent 裡的閘門', () => {
@@ -432,7 +426,7 @@ describe('subagent 裡的閘門', () => {
       apply(registry) {
         // 刻意不自帶 `tools`——什麼都不帶的 subagent 沿用 root 那組，`danger`
         // 因此在子代理裡也叫得到，而閘門是不是跟著下去正是這一條要問的事。
-        // **這一條在換機制之後更吃重**：subagent 不繼承 root 的 plugin middleware
+        // subagent 不繼承 root 的 plugin middleware
         // （`SubAgentBase.middleware` 是「append after default_middleware」），
         // 閘門是 fold 逐個注進去的。沒注就是默默地失去核准，而它紅在這裡。
         registry.subagents.register({ name: 'worker', description: '幹活的。' });
@@ -468,7 +462,7 @@ describe('subagent 裡的閘門', () => {
 
       // 前提：真的停在核准上，而且停的是 `danger`（不是別的中斷）。
       expect(paused.__interrupt__).toHaveLength(1);
-      expect(paused.__interrupt__?.[0]?.value).toMatchObject({
+      expect((paused.__interrupt__ as { value: unknown }[] | undefined)?.[0]?.value).toMatchObject({
         kind: 'approval',
         actionRequests: [{ name: 'danger', description: 'danger 要人看過' }],
       });

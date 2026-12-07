@@ -1,13 +1,12 @@
 /**
- * **關掉用量記錄器之後，日誌裡真的沒有 `model/usage`**——
- * [#456](https://github.com/DemianLi/nexus-agent/issues/456) 第四刀的行為判準。
+ * **關掉用量記錄器之後，日誌裡真的沒有 `model/usage`**。
  *
  * ## 為什麼這條非在 harness 這一層不可
  *
  * `fold.test.ts` 那一組量的是「stack 裡有沒有那一顆」，而那在這一顆身上**不夠**：它寫不寫得
  * 進去還取決於 `sessions.forCall()` 答不答得出來，而
  * [`model-usage.ts`](../../../packages/nexus-core/src/model-usage.ts) 的檔頭明寫
- * **`not-attached` 是常態不是異常**——`eval/runner.ts`、`spike` 與絕大多數測試的組裝都不接
+ * **`not-attached` 是常態不是異常**——`eval/runner.ts` 與絕大多數測試的組裝都不接
  * 日誌。所以一條「關掉之後日誌裡沒有」的測試，在沒接 `attachSession` 的組裝上**兩邊都是空的**，
  * 綠得毫無意義。
  *
@@ -19,7 +18,7 @@
  */
 
 import { SessionRegistry } from '@nexus/core';
-import { modelUsagePlugin } from '@nexus/core/model-usage';
+import { modelUsagePlugin } from '@nexus/core/src/core-entries.testkit.js';
 import type { ModelUsage, PluginEntry, SessionEvent } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
@@ -35,7 +34,7 @@ function usagesOf(events: readonly SessionEvent[]): ModelUsage[] {
   return events
     .filter((event) => event.type === 'model/usage')
     .map((event) => {
-      // 只取三個數字：`modelCall`（#1021）由 `model-usage.test.ts` 與 core 的 `model-call-identity.test.ts` 釘。
+      // 只取三個數字：`modelCall` 由 `model-usage.test.ts` 與 core 的 `model-call-identity.test.ts` 釘。
       const { inputTokens, outputTokens, totalTokens } = event.data as ModelUsage;
       return { inputTokens, outputTokens, totalTokens };
     });

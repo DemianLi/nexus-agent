@@ -1,5 +1,5 @@
 /**
- * **引用別的會話的預算，從 wire 進來走完 pump**（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573) N0862 驗收 A、B、F 與接線紅燈）。
+ * **引用別的會話的預算，從 wire 進來走完 pump**。
  *
  * `session-reference-budget.test.ts` 量的是公式與 `nextContextWindow`；那種測法拿掉 `wire-handler.ts` 在 `new ThreadPump` 那一處交出
  * `referencePolicy` 的那一行也照樣綠（機制測試自己傳選項，不經組裝）。這一檔用真的 `createWireHandler`＋真的 wire client＋真的
@@ -12,10 +12,6 @@
  * **零憑證、零外部連線。**
  */
 
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-
 import { AIMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import { SESSION_LOG_FORMAT_VERSION, SessionLog, toLoggedMessage } from '@nexus/core';
@@ -25,13 +21,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ambientCredentials } from './credentials.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, useCleanup } from './fixtures.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { createModelSelectionHost, createModelSelectionPlugin } from './model-selection-host.js';
 import { composeAttachSessions } from './session-attach.js';
 import type { SessionReferenceReader } from './session-reference.js';
 import { DEFAULT_MAX_REFERENCE_BYTES } from './session-reference.js';
-import type { PumpAgent } from './thread-pump.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { sessionReferenceConfigSchema } from './settings/session-reference.js';
 import type { SessionReferenceConfig } from './settings/session-reference.js';
@@ -49,12 +45,12 @@ interface Recorded {
   readonly messages: { role: string; content: unknown }[];
 }
 
-let upstream: Server;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let requests: Recorded[];
 
 beforeEach(async () => {
   requests = [];
-  upstream = createServer((req, res) => {
+  upstream = await listenHttp((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
@@ -65,30 +61,26 @@ beforeEach(async () => {
       requests.push({ model: parsed.model, messages: parsed.messages ?? [] });
       const index = requests.length;
       const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: `resp_${index}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
+        sseChunk(
+          { id: `resp_${index}` },
+          { choices: [{ index: 0, delta, finish_reason: finish }] },
+        );
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(chunk({ role: 'assistant', content: '收到。' }));
       res.write(chunk({}, 'stop'));
       res.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', () => resolve()));
 });
 
 afterEach(async () => {
-  await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  await upstream.close();
 });
+const { defer } = useCleanup();
 
 function liveConfig(modelId: 'small' | 'big') {
-  const { port } = upstream.address() as AddressInfo;
   return liveModelConfigSchema.parse({
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    baseUrl: upstream.baseUrl,
     modelId,
     retryPolicy: { mode: 'normal', maxRetries: 0 },
     models: [
@@ -155,7 +147,7 @@ function connect(options: ConnectOptions) {
         }),
       });
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         stepInbox: true,
         commands: emptyCommandPoint(),
         attachSessions: (sessions, port) => {
@@ -212,74 +204,59 @@ async function ask(connection: ReturnType<typeof connect>, turns: number): Promi
 describe('預算跟著這條 thread 下一步會走的模型（驗收 A、接線紅燈）', () => {
   it('預設那顆窗口小：200 KB 的來源被截到 64 KiB；`model.select` 換成大的那顆之後，下一次引用完整，標記不在', async () => {
     const connection = connect({ modelId: 'small' });
-    try {
-      await ask(connection, 1);
-      expect(requests[0]!.model).toBe('small');
-      expect(lastSnapshot(0)).toMatch(TRUNCATED);
-      expect(lastSnapshot(0)).not.toContain('結尾');
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(requests[0]!.model).toBe('small');
+    expect(lastSnapshot(0)).toMatch(TRUNCATED);
+    expect(lastSnapshot(0)).not.toContain('結尾');
 
-      const selected = await connection.client.selectModel(THREAD, { modelId: 'big' });
-      expect(selected).toMatchObject({ kind: 'ok', result: { ok: true } });
+    const selected = await connection.client.selectModel(THREAD, { modelId: 'big' });
+    expect(selected).toMatchObject({ kind: 'ok', result: { ok: true } });
 
-      await ask(connection, 2);
-      expect(requests.at(-1)!.model).toBe('big');
-      const snapshot = lastSnapshot(requests.length - 1);
-      expect(snapshot).not.toMatch(TRUNCATED);
-      expect(snapshot).toContain('結尾');
-    } finally {
-      await connection.handler.close();
-    }
+    await ask(connection, 2);
+    expect(requests.at(-1)!.model).toBe('big');
+    const snapshot = lastSnapshot(requests.length - 1);
+    expect(snapshot).not.toMatch(TRUNCATED);
+    expect(snapshot).toContain('結尾');
   });
 
   it('換回小的那顆：又被截，證明跟著選擇走，不是記住第一次的值', async () => {
     const connection = connect({ modelId: 'big' });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
 
-      await connection.client.selectModel(THREAD, { modelId: 'small' });
-      await ask(connection, 2);
-      expect(requests.at(-1)!.model).toBe('small');
-      expect(lastSnapshot(requests.length - 1)).toMatch(TRUNCATED);
-    } finally {
-      await connection.handler.close();
-    }
+    await connection.client.selectModel(THREAD, { modelId: 'small' });
+    await ask(connection, 2);
+    expect(requests.at(-1)!.model).toBe('small');
+    expect(lastSnapshot(requests.length - 1)).toMatch(TRUNCATED);
   });
 });
 
 describe('取不到窗口與明講位元組（驗收 B、F）', () => {
   it('B：沒有選擇控制器（腳本模型、沒帶 --live）：照 64 KiB 截，證明退路還在', async () => {
     const connection = connect({ modelId: 'big', withoutSelection: true });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).toMatch(TRUNCATED);
-      // 沒有被截的話會是 200 KB 以上；截了的快照遠小於此，不會比 64 KiB 的預算大。
-      expect(Buffer.byteLength(lastSnapshot(0))).toBeLessThan(DEFAULT_MAX_REFERENCE_BYTES);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).toMatch(TRUNCATED);
+    // 沒有被截的話會是 200 KB 以上；截了的快照遠小於此，不會比 64 KiB 的預算大。
+    expect(Buffer.byteLength(lastSnapshot(0))).toBeLessThan(DEFAULT_MAX_REFERENCE_BYTES);
   });
 
   it('F：給了 maxReferenceBytes 就壓過模型相對預算：大的那顆也被截', async () => {
     const connection = connect({ modelId: 'big', settings: { maxReferenceBytes: 1_000 } });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).toMatch(TRUNCATED);
-      expect(Buffer.byteLength(lastSnapshot(0))).toBeLessThan(DEFAULT_MAX_REFERENCE_BYTES);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).toMatch(TRUNCATED);
+    expect(Buffer.byteLength(lastSnapshot(0))).toBeLessThan(DEFAULT_MAX_REFERENCE_BYTES);
   });
 
   it('F 反方向：maxReferenceBytes 比窗口算出來的大，小窗口那顆也完整', async () => {
     const connection = connect({ modelId: 'small', settings: { maxReferenceBytes: 300_000 } });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
-      expect(lastSnapshot(0)).toContain('結尾');
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
+    expect(lastSnapshot(0)).toContain('結尾');
   });
 
   it('比例 0.2：大的那顆的預算是 560,036，同一份 200 KB 照樣完整——比例真的進了公式', async () => {
@@ -287,22 +264,16 @@ describe('取不到窗口與明講位元組（驗收 B、F）', () => {
       modelId: 'big',
       settings: { referenceContextFraction: 0.2 },
     });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
   });
 
   it('比例 0：自動預算墊到 64 KiB 下限，大的那顆也被截', async () => {
     const connection = connect({ modelId: 'big', settings: { referenceContextFraction: 0 } });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).toMatch(TRUNCATED);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).toMatch(TRUNCATED);
   });
 });
 
@@ -313,18 +284,15 @@ describe('型錄沒有那一顆（選過、後來被拿掉）', () => {
    */
   it('窗口與請求都走部署預設，這一輪成功', async () => {
     const connection = connect({ modelId: 'small' });
-    try {
-      // 先開 thread、讓控制器接上日誌。
-      expect(await connection.client.modelCatalog(THREAD)).toMatchObject({ kind: 'ok' });
-      connection.host.controller.select({ model: 'ghost' });
-      expect(connection.host.nextContextWindow()).toBe(100_000);
+    defer(() => connection.handler.close());
+    // 先開 thread、讓控制器接上日誌。
+    expect(await connection.client.modelCatalog(THREAD)).toMatchObject({ kind: 'ok' });
+    connection.host.controller.select({ model: 'ghost' });
+    expect(connection.host.nextContextWindow()).toBe(100_000);
 
-      await ask(connection, 1);
-      expect(connection.events().some((e) => e.type === 'turn/failed')).toBe(false);
-      expect(requests.map((request) => request.model)).toEqual(['small']);
-    } finally {
-      await connection.handler.close();
-    }
+    await ask(connection, 1);
+    expect(connection.events().some((e) => e.type === 'turn/failed')).toBe(false);
+    expect(requests.map((request) => request.model)).toEqual(['small']);
   });
 });
 
@@ -334,37 +302,28 @@ describe('一則訊息最多引用幾條（驗收 C）', () => {
 
   it('maxReferences: 2：引用三條，收下那句話的時候就回 invalid_argument，帶 SESSION_REFERENCE_TOO_MANY，什麼都不進日誌', async () => {
     const connection = connect({ modelId: 'big', settings: { maxReferences: 2 } });
-    try {
-      const refused = await connection.client.runStart(THREAD, `看 ${mentions('a', 'b', 'c')}`);
-      expect(refused).toMatchObject({ type: 'error', error: 'invalid_argument' });
-      expect(String(refused.type === 'error' ? refused.message : '')).toContain(
-        'SESSION_REFERENCE_TOO_MANY',
-      );
-      expect(requests).toHaveLength(0);
-      // 兩條照收。
-      expect(await connection.client.runStart(THREAD, `看 ${mentions('a', 'b')}`)).toMatchObject({
-        type: 'success',
-      });
-      await settled(connection.events, 1);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    const refused = await connection.client.runStart(THREAD, `看 ${mentions('a', 'b', 'c')}`);
+    expect(refused).toMatchObject({ type: 'error', error: 'invalid_argument' });
+    expect(String(refused.type === 'error' ? refused.message : '')).toContain(
+      'SESSION_REFERENCE_TOO_MANY',
+    );
+    expect(requests).toHaveLength(0);
+    // 兩條照收。
+    expect(await connection.client.runStart(THREAD, `看 ${mentions('a', 'b')}`)).toMatchObject({
+      type: 'success',
+    });
+    await settled(connection.events, 1);
   });
 
   it('預設 3 條：三條收、四條拒（上限不能調過 3，schema 擋）', async () => {
     const connection = connect({ modelId: 'big' });
-    try {
-      const refused = await connection.client.runStart(
-        THREAD,
-        `看 ${mentions('a', 'b', 'c', 'd')}`,
-      );
-      expect(refused).toMatchObject({ type: 'error', error: 'invalid_argument' });
-      expect(
-        await connection.client.runStart(THREAD, `看 ${mentions('a', 'b', 'c')}`),
-      ).toMatchObject({ type: 'success' });
-      await settled(connection.events, 1);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    const refused = await connection.client.runStart(THREAD, `看 ${mentions('a', 'b', 'c', 'd')}`);
+    expect(refused).toMatchObject({ type: 'error', error: 'invalid_argument' });
+    expect(await connection.client.runStart(THREAD, `看 ${mentions('a', 'b', 'c')}`)).toMatchObject(
+      { type: 'success' },
+    );
+    await settled(connection.events, 1);
   });
 });

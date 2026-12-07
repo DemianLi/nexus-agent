@@ -8,18 +8,12 @@
 
 import { AIMessage } from '@langchain/core/messages';
 import { describe, expect, it, vi } from 'vitest';
-import { beginAttemptReport, runInModelCall } from './model-call-scope.js';
+import { hookOf } from './hooks.fixture.js';
+import { beginAttemptReport, openModelCall } from './model-call-scope.js';
 import { createModelUsageRecorder, readModelUsage } from './model-usage.js';
 import { INTERRUPTED_REPLY_MARKER, TURN_CANCEL_CONFIG_KEY } from './turn-cancel.js';
 import type { SessionLookup } from './registry.js';
 import { SessionLog } from './session-log.js';
-
-/** 把 middleware 的 `wrapModelCall` 挖出來。 */
-function hookOf(middleware: unknown): (request: unknown, handler: unknown) => Promise<unknown> {
-  const hook = (middleware as { wrapModelCall?: unknown }).wrapModelCall;
-  if (typeof hook !== 'function') throw new Error('這個 middleware 沒有 wrapModelCall');
-  return hook as (request: unknown, handler: unknown) => Promise<unknown>;
-}
 
 /** 一顆帶指定 `usage_metadata` 的回應。 */
 function reply(usage?: Record<string, unknown>): AIMessage {
@@ -96,7 +90,7 @@ describe('readModelUsage', () => {
 });
 
 /**
- * 快取桶（[#724](https://github.com/DemianLi/nexus-agent/issues/724)）：LangChain 的 `input_tokens` 是完整的 prompt，
+ * 快取桶：LangChain 的 `input_tokens` 是完整的 prompt，
  * 快取讀寫在 `input_token_details`；我們記的 `inputTokens` 是扣掉兩桶之後的未快取那一格。
  */
 describe('readModelUsage：快取桶', () => {
@@ -302,7 +296,7 @@ describe('身分從執行期的 configurable 推', () => {
 });
 
 /**
- * **沒有正常回來的呼叫也要進帳**（[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）。
+ * **沒有正常回來的呼叫也要進帳**。
  *
  * adapter 在請求開跑時拿回報函式、串流裡看到用量就回報；記錄器在呼叫拋錯（或子代理被中止回合成收尾）時讀它。
  * 這一組量的是規則：什麼時候記、記成什麼、「不知道」跟 0 分不分得開。
@@ -328,7 +322,9 @@ describe('失敗與中止的呼叫', () => {
         },
       },
     };
-    const call = runInModelCall(log, 7, () =>
+    const opened = openModelCall(log, () => 7);
+    opened.ensureStarted();
+    const call = opened.run(() =>
       hookOf(middleware)(request, () => {
         options.attempt?.(beginAttemptReport());
         if (options.outcome === 'throw') throw new Error('串流中途斷了');

@@ -1,6 +1,6 @@
 /**
- * 在工具本體裡問人的生產者，走 serve（帶 thread 的 `streamEvents`）時兩個 loop 一樣：停在問題上、答了接回、拒絕照拒絕收
- * （[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）。沙箱升級的核准與拒絕、plan-mode 的「繼續規劃」。
+ * 在工具本體裡問人的生產者，走 serve（帶 thread 的 `streamEvents`）時兩個 loop 一樣：停在問題上、答了接回、拒絕照拒絕收。
+ * 沙箱升級的核准與拒絕、plan-mode 的「繼續規劃」。
  *
  * **零憑證、零外部連線**：模型是腳本。
  */
@@ -44,8 +44,6 @@ interface Outcome {
 
 /**
  * 起一台 serve，`before` 之後送一句、停在問題上、用 `respond` 答，跑到收完，回兩段的線上狀態與落盤的日誌。
- * @param loop - `--agent-loop`。
- * @param turns - 腳本。
  * @param respond - 答覆的 `response`。
  * @param options - `argv` 接在後面的旗標；`workspace` 是 `--workspace` 也是每條 thread 的可寫根；`before` 在送那一句之前做。
  */

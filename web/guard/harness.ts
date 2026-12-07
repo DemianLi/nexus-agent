@@ -1,14 +1,14 @@
 /**
- * 瀏覽器護欄（#1512、#2091）各測試檔共用的量具：瀏覽器與靜態伺服器的生命週期、開頁、量測的 helper。
+ * 瀏覽器護欄各測試檔共用的量具：瀏覽器與靜態伺服器的生命週期、開頁、量測的 helper。
  * 每個 `*.test.ts` import 這裡時各自登記一組 `beforeAll`／`afterAll`，所以每個檔自己開一個 Chrome、一台伺服器，vitest 才能平行跑。
  *
- * 瀏覽器那一層的樣式護欄（#1512）：用真的 Chrome 開測試頁（`guard/main.tsx`），量元件在**出貨 CSS**（`dist/`）下的計算值。
+ * 瀏覽器那一層的樣式護欄：用真的 Chrome 開測試頁（`guard/main.tsx`），量元件在**出貨 CSS**（`dist/`）下的計算值。
  * 靜態那一層（`src/styles/*.test.ts`）量的是 token 與選擇器文字，量不到 specificity、`color-mix()` 現場合成的底色、
  * 半透明的面實際疊在什麼上面；這裡量的是畫出來的結果。
  *
  * 量這幾件事，亮暗各一次：
  * 1. **焦點**：鍵盤聚焦後 `box-shadow` 看得見的層跟沒聚焦時一樣（不帶 ring），外框是 2px 實線、顏色是頁面的字色（`docs/web-ui.md`、#1279），
- *    外框對它畫在上面的底色過非文字門檻 {@link NON_TEXT_MIN}（#1468 Q5）。
+ *    外框對它畫在上面的底色過非文字門檻 {@link NON_TEXT_MIN}。
  * 2. **對比**：每個字的顏色對它實際的底色（往上疊到不透明為止，漸層取最差的停點）過門檻（文字 4.5，`data-guard-min` 另給）。
  *    量具只疊底色、不算 `opacity`（祖先半透明時字與底整組一起淡掉），所以元素自己或任一祖先的 `opacity` 不是 1 就直接判不合格（#1523：
  *    vendor 的輸入框群組在送出鈕停用時整組 50%，只看色值的量具漏掉了）。字、按鈕的各種狀態、焦點外框都照這條。
@@ -19,12 +19,12 @@
  * 5. **Pick 與用量鈕的三種狀態**：`data-guard-chip` 裡那顆按鈕平常、滑鼠移上去、清單開著三種狀態，字對它實際的底色過門檻。量的是輸入框
  *    底列的 Pick（#1591，12px 次要字，4.5）；權限「全開」那顆是警示色直接疊在頁面上，是狀態色對底色，守 {@link STATUS_MIN}（同靜態那一層
  *    的狀態色門檻）。Pick 按下去就打開清單，量不到單純按著的樣子；`data-guard-press` 那顆頂列用量鈕量平常、移上去、按著
- *    （`:active`）：平常是次要字疊在頁面上，移上去與按著照 SG ghost 是同一階（SG 的 `--hover`），字換成 foreground，都過 4.5（#1689）。
+ *    （`:active`）：平常是次要字疊在頁面上，移上去與按著照 SG ghost 是同一階（SG 的 `--hover`），字換成 foreground，都過 4.5。
  * 6. **對話裡被定位的那一則有圓角**：`[data-located]` 的圓角是 `var(--radius-3xl)`，這個變數只宣告在 SG 的 `@theme inline`；
  *    Tailwind 沒輸出或修剪掉它的話，圓角會靜靜變成 0。量 `border-radius` 不是 0。
  * 7. **亮色陰影**：每層投影的透明度不超過該元素的上限 {@link SHADOW_LIMITS}（#1468 Q8 外觀照 SG：上限就是 SG 現在的值，誰再調深就紅）。
  * 8. **destructive 按鈕的 hover**：平常與滑鼠移上去，字對底色都過 4.5（vendor 的 hover 底太深，覆寫檔調淡，#1523）。
- * 9. **SG 的按鈕規則真的命中 vendor 的 Button**（#1523）：outline、secondary、glass 有 `backdrop-filter`（`solid-glass.css:642-679`
+ * 9. **SG 的按鈕規則真的命中 vendor 的 Button**：outline、secondary、glass 有 `backdrop-filter`（`solid-glass.css:642-679`
  *    靠 `data-variant`）；浮層 Trigger 用 `render` 接的、開著的 outline 按鈕，底色換成按下去的樣子（SG 認 `aria-expanded`）。
  * 10. **輸入框群組只在欄位停用時變淡**（#1523 本地修改第 18 條）：只有按鈕停用的群組（輸入框沒字時送出鈕就是停用的）`opacity` 是 1、
  *    底色跟一般的群組相同；欄位停用的照 vendor 是 0.5。
@@ -32,12 +32,12 @@
  *    沒有邊（本地修改第 21 條）；不透明的退路下面與遮罩都沒有 blur（第 22 條）；呼叫端的寬度跟 develop 一樣；reduced-motion 下
  *    sheet 與手機側欄的抽屜不位移、時長 ≤ 150ms（第 23 條）。alert-dialog 的兩顆按鈕（footer 底帶上）的焦點與對比；下拉選單的選項
  *    （平常與 highlighted）對比、觸控高度（第 25 條）、「⋯」開著時看得見；command 清單的選項（選中與沒選中）對比、只有一顆勾（第 27 條）、
- *    搜尋框的焦點外框畫在群組上（第 15 條的擴充）；鍵盤 Enter 打開選單、在選項上按 Enter 觸發（驗收 D）。
+ *    搜尋框的焦點外框畫在群組上（第 15 條的擴充）；鍵盤 Enter 打開選單、在選項上按 Enter 觸發。
  * 12. **輸入框的底列**（#1591 PR 2）：三顆 Pick 與用量環的焦點；Pick 的 12px 次要字（含兩種退路）；環三個色階是 status token、
  *    過 3:1（第 37 條）；「全開」的警示色（第 35 條）；鎖住的樣子（第 39 條）；清單開著時選項的字與高度（第 25 條擴充）；環的明細；
  *    reduced-motion 下弧長不走 transition（第 38 條）；375 寬 44px、不溢出、不重疊（第 36、40 條）。
  * 13. **展開收合**（#1638 PR A，`?overlay=collapsibles`）：摘要列照 SG 沒有高度動效、點開的第一幀就到位（#1687，平常與
- *    reduced-motion 各一格）；箭頭照 SG 跟著 Trigger 的 `data-panel-open` 轉 90 度，平常 150ms、reduced-motion 不轉場。思考過程（#1683 換成 SG 的原生 `<details>`）的箭頭跟著 `details[open]` 轉 90 度、展開後藏「·」與摘要（Q2）。
+ *    reduced-motion 各一格）；箭頭照 SG 跟著 Trigger 的 `data-panel-open` 轉 90 度，平常 150ms、reduced-motion 不轉場。思考過程（#1683 換成 SG 的原生 `<details>`）的箭頭跟著 `details[open]` 轉 90 度、展開後藏「·」與摘要。
  * 14. **對話區**（#1638 PR B，`?overlay=messages`，產品的 `Transcript`）：泡泡字、表尾、捲到最新的按鈕圖示的對比與按鈕的焦點（亮暗加兩種退路，
  *    {@link OVERLAYS}）；每一則的 `content-visibility` 是 `visible`（第 42 條）；按鈕的動效照 vendor 原樣（#1687 撤掉第 41 條），
  *    reduced-motion 下沒有 transition；按鈕位移之後避讓（`data-obscuring`）照終點的框算；外殼的行高是 SG 的 20px、泡泡維持 23px；底部淡出捲到底時收成 0。
@@ -73,9 +73,9 @@
  *    系統提示詞的 `OutputBlock`、子代理那一輪的 `StepGroup` 計數過 4.5；列、計數、結果框有焦點外框；分頁只有一格 `role=status`；
  *    1280 寬時列的字與定位鈕對齊；375 寬時列 44px 高，失敗那一列的標題沒被截、後面那段不壓到箭頭與定位鈕，頁面不橫向溢出。
  * 25. **成本分頁與頂列用量鈕**（#1691，`?overlay=cost`，產品的 `RightSidebarPanel`＋`SessionUsage`）：用量鈕的圓角跟 SG Badge 一樣是 `rounded-4xl`
- *    （#1827 G2）、字過 4.5、有焦點外框；成本分頁裡總計的欄名與數字、子代理列的數字過 4.5。
+ *   、字過 4.5、有焦點外框；成本分頁裡總計的欄名與數字、子代理列的數字過 4.5。
  * 26. **沒有分頁的右側欄**（#1696，`?overlay=right-empty`，產品的 `RightSidebarPanel`）：收起鈕與兩顆「打開某面板」的鈕跟 SG Button 一樣是
- *    `rounded-md`（#1827 G2）、有焦點外框；空狀態那句說明與鈕上的字過 4.5。
+ *    `rounded-md`、有焦點外框；空狀態那句說明與鈕上的字過 4.5。
  * 27. **會話清單的狀態**（#1696 S1-C，`?overlay=thread-statuses`，產品的 `AppSidebar`）：能點的每列（目前這條停用，不量）的標題與時間過 4.5、有焦點外框；
  *    色條 3px、顏色是該狀態的 token，沒有狀態的列是透明；每列的報讀名稱只唸一次狀態；手機抽屜（375）與桌面最窄的側欄（1024）裡，
  *    標題獨佔一行、寬度不少於 150px；第二行（只有時間）在釘住的時鐘（`THREAD_CLOCK`）下每列都放得下。狀態字是 sr-only，不量對比。
@@ -93,7 +93,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { afterAll, beforeAll, expect } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect } from 'vitest';
 import {
   backdrops,
   composite,
@@ -106,8 +106,30 @@ import { startGuardServer, type GuardServer } from './server';
 
 export type Theme = 'light' | 'dark';
 
-/** 往上疊的一層，加上那一層自己的 `opacity`（#1523）：{@link worstOn} 遇到不是 1 的就判不合格，見檔頭第 2 條。 */
+/** 往上疊的一層，加上那一層自己的 `opacity`：{@link worstOn} 遇到不是 1 的就判不合格，見檔頭第 2 條。 */
 export type MeasuredLayer = BackgroundLayer & { opacity: string };
+
+declare global {
+  interface Window {
+    __guardChain: (from: Element | null) => MeasuredLayer[];
+  }
+}
+
+/** 在頁面裡跑（`addInitScript`），裝上 `window.__guardChain`。 */
+function installGuardChain(): void {
+  window.__guardChain = (from) => {
+    const chain = [];
+    for (let node = from; node !== null; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      chain.push({
+        backgroundColor: style.backgroundColor,
+        backgroundImage: style.backgroundImage,
+        opacity: style.opacity,
+      });
+    }
+    return chain;
+  };
+}
 
 /**
  * 亮色時有看得見的投影的元素（`data-guard-shadow`）與各自每層投影的透明度上限。上限是 SG 現在的值（#1512 量到的）：
@@ -142,7 +164,7 @@ export const REQUIRED_TEXTS = [
 
 export const NON_TEXT_MIN = 3;
 
-/** `open`：清單開著（`aria-expanded`）。Pick 是選單的 Trigger，按下去就打開清單，量不到單純「按著」的樣子（#1591）。 */
+/** `open`：清單開著（`aria-expanded`）。Pick 是選單的 Trigger，按下去就打開清單，量不到單純「按著」的樣子。 */
 export type ChipState = 'rest' | 'hover' | 'open';
 
 export const CHIP_STATES: ChipState[] = ['rest', 'hover', 'open'];
@@ -162,6 +184,10 @@ export const CHIP_STATUS = new Set(['pick-danger:rest', 'pick-danger:hover']);
 export type Mode = 'translucent' | 'reduced-transparency' | 'opaque';
 
 export const MODES: Mode[] = ['translucent', 'reduced-transparency', 'opaque'];
+
+export const MODE_THEMES = MODES.flatMap((mode) =>
+  (['light', 'dark'] as const).map((theme) => [mode, theme] as const),
+);
 
 export interface TextSample {
   name: string;
@@ -215,6 +241,20 @@ export let browser: Browser | undefined;
 
 export const report: Record<string, unknown> = {};
 
+const opened = new Set<Page>();
+
+/** 這一頁跨測試共用（`beforeAll` 開的），不在測試結束時關掉。 */
+export function keep(page: Page): Page {
+  opened.delete(page);
+  return page;
+}
+
+afterEach(async () => {
+  const pages = [...opened];
+  opened.clear();
+  await Promise.all(pages.map((page) => page.close()));
+});
+
 beforeAll(async () => {
   server = await startGuardServer();
   try {
@@ -247,7 +287,7 @@ afterAll(async ({}, suite) => {
 });
 
 /**
- * 把這一頁的動畫時間凍在當下。之後起的轉場與動畫都停在起點附近（可能已走一幀）等讀，所以負載高時讀得晚也不會錯過窗口（#2146）。
+ * 把這一頁的動畫時間凍在當下。之後起的轉場與動畫都停在起點附近（可能已走一幀）等讀，所以負載高時讀得晚也不會錯過窗口。
  * `finish()` 與調 `currentTime` 照常有效；`settle` 會等不到結束，凍住之後不要再呼叫。
  */
 export async function freezeAnimations(page: Page): Promise<void> {
@@ -276,6 +316,7 @@ export async function settle(page: Page): Promise<void> {
 export async function open(theme: Theme, mode: Mode = 'translucent'): Promise<Page> {
   if (browser === undefined || server === undefined) throw new Error('瀏覽器或伺服器沒起來');
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  opened.add(page);
   if (mode === 'reduced-transparency') {
     // Playwright 的 emulateMedia 沒有這一項，直接下 CDP。
     const cdp = await page.context().newCDPSession(page);
@@ -283,6 +324,7 @@ export async function open(theme: Theme, mode: Mode = 'translucent'): Promise<Pa
       features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
     });
   }
+  await page.addInitScript(installGuardChain);
   await page.goto(`${server.url}?theme=${theme}${mode === 'opaque' ? '&glass=opaque' : ''}`);
   await page.waitForSelector('[data-guard-text="tooltip"]');
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -292,23 +334,11 @@ export async function open(theme: Theme, mode: Mode = 'translucent'): Promise<Pa
 
 export function collectTexts(page: Page): Promise<TextSample[]> {
   return page.evaluate((defaultMin) => {
-    const chainOf = (el: Element) => {
-      const chain = [];
-      for (let node: Element | null = el; node !== null; node = node.parentElement) {
-        const style = getComputedStyle(node);
-        chain.push({
-          backgroundColor: style.backgroundColor,
-          backgroundImage: style.backgroundImage,
-          opacity: style.opacity,
-        });
-      }
-      return chain;
-    };
     const sample = (el: Element, name: string, min: number) => ({
       name,
       min,
       color: getComputedStyle(el).color,
-      chain: chainOf(el),
+      chain: window.__guardChain(el),
     });
     const samples = [];
     for (const el of document.querySelectorAll('[data-guard-text]')) {
@@ -343,21 +373,15 @@ export async function collectFocus(page: Page): Promise<FocusSample[]> {
       target.evaluate((el) => {
         const host = el.closest('[data-guard-outline-host]') ?? el;
         const hostStyle = getComputedStyle(host);
-        const outlineChain = [];
-        for (let node = host.parentElement; node !== null; node = node.parentElement) {
-          const style = getComputedStyle(node);
-          outlineChain.push({
-            backgroundColor: style.backgroundColor,
-            backgroundImage: style.backgroundImage,
-            opacity: style.opacity,
-          });
-        }
         // 外框是 host 自己畫的，host 的 opacity 也算：前面墊一層透明的底，只帶 opacity。
-        outlineChain.unshift({
-          backgroundColor: 'rgba(0, 0, 0, 0)',
-          backgroundImage: 'none',
-          opacity: hostStyle.opacity,
-        });
+        const outlineChain = [
+          {
+            backgroundColor: 'rgba(0, 0, 0, 0)',
+            backgroundImage: 'none',
+            opacity: hostStyle.opacity,
+          },
+          ...window.__guardChain(host.parentElement),
+        ];
         return {
           outlineChain,
           focusVisible: el.matches(':focus-visible'),
@@ -441,15 +465,7 @@ export async function collectChips(page: Page): Promise<ChipSample[]> {
     const read = async (state: ChipState) => {
       await settle(page);
       const measured = await target.evaluate((el, state) => {
-        const chain = [];
-        for (let node: Element | null = el; node !== null; node = node.parentElement) {
-          const style = getComputedStyle(node);
-          chain.push({
-            backgroundColor: style.backgroundColor,
-            backgroundImage: style.backgroundImage,
-            opacity: style.opacity,
-          });
-        }
+        const chain = window.__guardChain(el);
         const hover = el.matches(':hover');
         const open = el.getAttribute('aria-expanded') === 'true';
         return {
@@ -485,7 +501,7 @@ export interface HoverSample {
   readonly chain: MeasuredLayer[];
 }
 
-/** `data-guard-hover` 的元素：游標移開與移上去各量一次字色與往上疊的底（#1523）。 */
+/** `data-guard-hover` 的元素：游標移開與移上去各量一次字色與往上疊的底。 */
 export async function collectHovers(page: Page): Promise<HoverSample[]> {
   const names = await page.$$eval('[data-guard-hover]', (els) =>
     els.map((el) => el.getAttribute('data-guard-hover') ?? ''),
@@ -498,15 +514,7 @@ export async function collectHovers(page: Page): Promise<HoverSample[]> {
       else await target.hover();
       await settle(page);
       const measured = await target.evaluate((el) => {
-        const chain = [];
-        for (let node: Element | null = el; node !== null; node = node.parentElement) {
-          const style = getComputedStyle(node);
-          chain.push({
-            backgroundColor: style.backgroundColor,
-            backgroundImage: style.backgroundImage,
-            opacity: style.opacity,
-          });
-        }
+        const chain = window.__guardChain(el);
         return {
           hover: el.matches(':hover'),
           color: getComputedStyle(el).color,
@@ -560,15 +568,7 @@ export async function collectPresses(page: Page): Promise<PressSample[]> {
       if (state === 'pressed') await page.mouse.down();
       await settle(page);
       const measured = await target.evaluate((el) => {
-        const chain = [];
-        for (let node: Element | null = el; node !== null; node = node.parentElement) {
-          const style = getComputedStyle(node);
-          chain.push({
-            backgroundColor: style.backgroundColor,
-            backgroundImage: style.backgroundImage,
-            opacity: style.opacity,
-          });
-        }
+        const chain = window.__guardChain(el);
         return {
           hover: el.matches(':hover'),
           active: el.matches(':active'),
@@ -687,7 +687,7 @@ export const round = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * `box-shadow` 裡看得見的層。Tailwind 的 ring／shadow 清掉時留下的是全透明的層（`rgba(0, 0, 0, 0) 0px 0px 0px 0px`），
- * 跟 `none` 畫起來一樣，比的時候拿掉；四個長度全是 0 的層（`ring-0` 留下的，帶著字色但寬 0）也什麼都不畫，同樣拿掉（#1523）。
+ * 跟 `none` 畫起來一樣，比的時候拿掉；四個長度全是 0 的層（`ring-0` 留下的，帶著字色但寬 0）也什麼都不畫，同樣拿掉。
  * 有寬度、有顏色的 ring 就留著，聚焦前後一比就看得出來。
  */
 export function visibleShadow(value: string): string[] {
@@ -742,7 +742,7 @@ export function expectFocus(focus: FocusSample[], key: string): void {
 }
 
 /**
- * modal 浮層（#1583）：每個浮層自己開一頁（`?overlay=<名字>`），modal 會把其他部分設成 inert，跟主頁放不到一起。
+ * modal 浮層：每個浮層自己開一頁（`?overlay=<名字>`），modal 會把其他部分設成 inert，跟主頁放不到一起。
  * `viewport` 給手機側欄用（`useIsMobile` 的斷點是 1024），`marks` 把屬性補到 vendor 自己畫的元素上（關閉鈕、遮罩、抽屜）。
  */
 export interface Overlay {
@@ -892,7 +892,7 @@ export const OVERLAYS: Overlay[] = [
     backdrops: [],
   },
   {
-    // 不是浮層，但要的量測一樣（字、焦點、兩種退路），所以掛在這張清單上（#1638 PR B）。
+    // 不是浮層，但要的量測一樣（字、焦點、兩種退路），所以掛在這張清單上。
     name: 'messages',
     marks: {
       '[data-slot="message"][data-align="end"] [data-slot="bubble-content"]': {
@@ -1079,6 +1079,7 @@ export async function openOverlay(
     viewport: options.viewport ?? { width: 1280, height: 1000 },
     ...(options.clock === undefined ? {} : { timezoneId: options.clock.timezoneId }),
   });
+  opened.add(page);
   if (options.clock !== undefined) await page.clock.setFixedTime(options.clock.at);
   if (options.reducedMotion === true) await page.emulateMedia({ reducedMotion: 'reduce' });
   if (options.forcedColors === true) await page.emulateMedia({ forcedColors: 'active' });
@@ -1088,6 +1089,7 @@ export async function openOverlay(
       features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
     });
   }
+  await page.addInitScript(installGuardChain);
   await page.goto(
     `${server.url}?theme=${theme}&overlay=${name}${mode === 'opaque' ? '&glass=opaque' : ''}`,
   );
@@ -1298,7 +1300,7 @@ export const REASONING_ROWS = '[data-guard-reasoning]';
 export const reasoningIn = (block: 'done' | 'running' | 'panel') =>
   `[data-guard-reasoning="${block}"] [data-slot="reasoning"]`;
 
-/** 收著時看得見的（標題、「·」、摘要、summary 的焦點）交給 `openOverlay` 等；內文收著時看不見，打開之後才補標記（`markReasoningBody`）。 */
+/** 收著時看得見的（標題、summary 的焦點）交給 `openOverlay` 等；內文收著時看不見，打開之後才補標記（`markReasoningBody`）。 */
 export const reasoningMarks: Record<string, Record<string, string>> = Object.fromEntries(
   (
     [
@@ -1310,11 +1312,6 @@ export const reasoningMarks: Record<string, Record<string, string>> = Object.fro
     const row = reasoningIn(block);
     return [
       [`${row} > summary`, { 'data-guard-focus': `reasoning-summary-${block}` }],
-      [`${row} > summary > span:nth-child(2)`, { 'data-guard-text': `reasoning-dot-${on}` }],
-      [
-        `${row} [data-testid="reasoning-summary"]`,
-        { 'data-guard-text': `reasoning-trailing-${on}` },
-      ],
       ...(block === 'running'
         ? []
         : [
@@ -1354,7 +1351,7 @@ export const openReasoningRows = (page: Page, blocks: ('done' | 'running' | 'pan
       document.querySelector<HTMLDetailsElement>(selector)!.open = true;
   }, blocks.map(reasoningIn));
 
-export const REASONING_HEAD = ['title', 'dot', 'trailing'];
+export const REASONING_HEAD = ['title'];
 
 // ---------- 狀態列（#1684，`?overlay=turn-status`） ----------
 
@@ -1392,15 +1389,8 @@ export const readLabel = (page: Page) =>
     const own = getComputedStyle(el);
     const chain = [
       { backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', opacity: own.opacity },
+      ...window.__guardChain(el.parentElement),
     ];
-    for (let node = el.parentElement; node !== null; node = node.parentElement) {
-      const style = getComputedStyle(node);
-      chain.push({
-        backgroundColor: style.backgroundColor,
-        backgroundImage: style.backgroundImage,
-        opacity: style.opacity,
-      });
-    }
     return {
       name: el.textContent ?? '',
       color: own.color,
@@ -1749,8 +1739,8 @@ export async function openTraceSteps(page: Page): Promise<void> {
 }
 
 /**
- * 會話清單頁的時鐘（#2051）：夾具的更新時間是 `Date.now()` 往前推，第二行印成 zh-TW 的時刻，字寬隨時刻變。
- * 釘住之後每次量到的字寬一樣；第二行是時間（#3038），在兩種寬度都放得下。
+ * 會話清單頁的時鐘：夾具的更新時間是 `Date.now()` 往前推，第二行印成 zh-TW 的時刻，字寬隨時刻變。
+ * 釘住之後每次量到的字寬一樣；第二行是時間，在兩種寬度都放得下。
  */
 export const THREAD_CLOCK = {
   at: new Date('2026-10-26T12:00:00+08:00'),

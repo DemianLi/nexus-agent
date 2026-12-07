@@ -1,5 +1,5 @@
 /**
- * 圖片額度省略（`image/offload`，[#1270](https://github.com/DemianLi/nexus-agent/issues/1270)）在線上的樣子：哪幾格附件被省略了。
+ * 圖片額度省略（`image/offload`）在線上的樣子：哪幾格附件被省略了。
  * 形狀與認條目的規則見 `@nexus/wire` 的 `image-offload.ts`。
  *
  * 日誌上的決定記的是「某顆事件的第 n 張**圖**」（模型訊息裡的圖片區塊位置）；線上人話的 `attachments` 檔案與圖混在一起，所以這裡把
@@ -52,7 +52,6 @@ export function omittedPositionsOf(
 /**
  * 一筆 `image/offload` 在線上的 `custom` 事件 `data`。
  *
- * @param event - 那筆 `image/offload`。
  * @param events - 同一份日誌的所有事件（用來找 `targets` 指到的那些人話）。
  * @param inboxIdOf - 即時長出來的那一句是送出佇列的哪一件；不知道（例如重啟前的）回 `undefined`。
  * @returns 酬載；沒有任何一項對得上附件（日誌被截過之類）就是 `undefined`，不送空的。

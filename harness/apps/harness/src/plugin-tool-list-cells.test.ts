@@ -1,5 +1,5 @@
 /**
- * harness 的兩格在 native 的模型那一串上（#2416）：host-tools、background-delegation 都登記了工具清單那一步（`@nexus/core` 的
+ * harness 的兩格在 native 的模型那一串上：host-tools、background-delegation 都登記了工具清單那一步（`@nexus/core` 的
  * `withToolListStep`），root 與前景子代理由 native 直接呼叫那一步、不經那顆的 `wrapModelCall`。`langgraph` 兩邊都經 `wrapModelCall`。
  *
  * 計數掛在登記上：從 `@nexus/core` 登記的每一顆，那一步與那顆的 `wrapModelCall` 各包一個計數。走 `createCliAgent` 的真組裝，跑一輪
@@ -7,21 +7,20 @@
  * 哪一邊照請求的第一則訊息分：root 是「動手」，子代理是委派的描述。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import * as core from '@nexus/core';
 import type { PluginEntry, ToolListStep } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { BACKGROUND_DELEGATION_MIDDLEWARE_NAME } from './background-delegation.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { createHostToolsSlot, HOST_TOOLS_MIDDLEWARE_NAME, hostToolsEntry } from './host-tools.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 type Via = 'native' | 'wrapModelCall';
 
@@ -96,11 +95,8 @@ const worker: PluginEntry = {
 
 let workspace: string;
 beforeEach(async () => {
-  workspace = await mkdtemp(join(tmpdir(), 'nexus-plugin-tool-list-cells-'));
+  workspace = temps.tempDir('nexus-plugin-tool-list-cells-');
   counts.clear();
-});
-afterEach(async () => {
-  await rm(workspace, { recursive: true, force: true });
 });
 
 async function run(loop: 'native' | 'langgraph') {

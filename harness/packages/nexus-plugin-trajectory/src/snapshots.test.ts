@@ -1,4 +1,4 @@
-/** 請求快照投影（[#1027](https://github.com/DemianLi/nexus-agent/issues/1027)）：留最新幾份、系統提示詞截斷、其餘事件不動。 */
+/** 請求快照投影：留最新幾份、系統提示詞截斷、其餘事件不動。 */
 
 import { describe, expect, it } from 'vitest';
 import { SessionLog } from '@nexus/core';

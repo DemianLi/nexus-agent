@@ -1,33 +1,27 @@
 /**
- * 「新掉」照字面算（[#1423](https://github.com/DemianLi/nexus-agent/issues/1423) 怎麼落實第 1 點）：
+ * 「新掉」照字面算：
  * 上一次組裝或重讀還掛著、這一次掉了；起點是啟動那一份的結果。
  *
  * 這一檔量 `createThreadPluginList` 的記憶本身（不經 serve）：`noteDropped` 與 `noteAssemblyFailure`
  * 回傳的新掉的列 id、重讀交給記錄器的 `newlyDropped`。端到端的版本在 `serve-plugin-failed-record.test.ts`。
  */
 
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { chmodSync } from 'node:fs';
 
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { appendRaw } from './plugin-journal.fixture.js';
 import type { FailedRow } from './plugin-failure-recorder.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createThreadPluginList } from './thread-plugin-list.js';
 import type { ThreadPluginList } from './thread-plugin-list.js';
 
-const temporary: string[] = [];
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
+const { tempDir } = useTempDirs();
 async function reader() {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-newly-dropped-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-newly-dropped-');
   chmodSync(dir, 0o700);
   const env = { [HARNESS_HOME_ENV]: dir };
   const startup = await loadDefaultPlugins({ serve: true, env, warn: () => {} });
@@ -112,5 +106,16 @@ describe('重讀交給記錄器的 newlyDropped', () => {
     await reading.read();
     const second = noted.at(-1)?.rows.find((row) => row.id === 'todo');
     expect(second).toMatchObject({ stage: 'config', newlyDropped: false });
+  });
+});
+
+describe('knownRows（前台認對話行程回報的列）', () => {
+  it('列出清單上每一列的 id 與模組名；沒見過的 id 不在裡面', async () => {
+    const { reading } = await reader();
+    const list = await reading.read();
+    const known = await reading.knownRows();
+    const todo = list.loaded.rows.get(dropOf(list, 'todo').entry);
+    expect(known.get('todo')).toBe(todo?.module);
+    expect(known.has('never-seen')).toBe(false);
   });
 });

@@ -1,14 +1,14 @@
 /**
- * 引用別的會話的準備那一半（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）：把人在句子裡 `@` 的會話，
+ * 引用別的會話的準備那一半：把人在句子裡 `@` 的會話，
  * 凍成一則附在那句話後面的 user-role 快照。候選那一半在 `session-reference-candidates.ts`。
  *
  * 1. **解析與驗證**（{@link parseReferencedText}）：`@[標題](nexus-session:…)` 換成 `@標題`，最多 `maxReferences` 條不同的會話（預設 3，
- *    `session-reference` 那一列，#1573）、不能引用自己。
+ *    `session-reference` 那一列）、不能引用自己。
  * 2. **精確讀**（{@link SessionReferenceReader}）：冷讀的整份日誌壞了就拋，不撿回。
  * 3. **投影**（{@link projectSessionConversation}）：只留**那條會話現在看得到的**人話與助手文字，工具、推理、外掛塞的、快照本身都不留
  *    ——所以快照不會一層包一層。
  * 4. **預算**（{@link retainReferencedSession}）：每條來源序列化後最多多少位元組**跟著模型窗口走**（`session-reference-budget.ts`：
- *    `max(64 KiB, floor(窗口 × 4 × 比例))`，`maxReferenceBytes` 給了就原樣蓋過，#1573）；沒有模型容量資訊時 64 KiB。先丟中間的訊息
+ *    `max(64 KiB, floor(窗口 × 4 × 比例))`，`maxReferenceBytes` 給了就原樣蓋過）；沒有模型容量資訊時 64 KiB。先丟中間的訊息
  *    （留最新的與摘要），再對最長的一則頭尾各留一半、中間換成 `[… omitted N UTF-8 bytes …]`。
  * 5. **提示詞**（{@link renderReferencePrompt}）：不可信、唯讀的 JSON，包在 `<referenced-sessions>` 裡；截斷了就多一段說明全文在哪。
  * 6. **截斷的全文**（`prepareReferenceOmission`）：存進接收那條 thread 的存檔服務，說明裡帶回位址。
@@ -24,7 +24,7 @@
  *    ——快照會把被壓掉的內容帶進另一條會話，不能亂猜。投影時在副本後面接上補結（{@link closedForProjection}）：活會話還沒回覆也投影得出人打的字。
  *    `capturedThroughSeq` 取傳入 `events` 的最後一顆：活的是記憶體最後一顆，冷讀的是補結那一顆。
  * 5. **預算用的路由在「收下領走的那一刻」取，不在這一步組裝完之後**（#1573 N0862）：
- *    我們領走發生在 step-inbox 的 `beforeModel`，它在 middleware 順序裡是**第一顆**（`harness/packages/nexus-core/src/fold.ts:671` 的註解），而這一步的路由由後面的
+ *    我們領走發生在 step-inbox 的 `beforeModel`，它在 middleware 順序裡是**第一顆**（`harness/packages/nexus-core/src/fold.ts:799` 的註解），而這一步的路由由後面的
  *    重複提醒／換模型通知那顆 `beforeModel` 的 `assembleStep()` 才定，所以領走的當下**這一步的路由還沒定**。
  *    領走時問選擇控制器的 `next()`（使用者最後選的 → 最近一次請求走的 → 部署預設，純讀日誌），整批共用
  *    一次。**不叫 `assembleStep()`／`takeStepRoute()`**：前者會寫快照，`beforeModel` 被跳過的下一步會吃到舊路由。差別只在「領走之後、
@@ -59,6 +59,9 @@ import {
   parseSessionReferenceText,
   SessionReferenceError,
 } from '@nexus/wire';
+import { errorMessage } from './error-message.js';
+
+import { utf8Head, utf8Tail } from './utf8-truncate.js';
 
 /** 一條來源序列化後最多幾個位元組（沒有模型容量資訊時的預設）。 */
 export const DEFAULT_MAX_REFERENCE_BYTES = 65_536;
@@ -136,6 +139,12 @@ export function normalizeReferences(
   return normalized;
 }
 
+/**
+ * 這份會話的 header 讓不讓這個身分引用（對話按人隔離，#3755）：列候選時濾掉、讀的時候回「找不到」。
+ * 子代理的會話先換成它的父會話的 header 再問。
+ */
+export type SessionReferenceVisibility = (header: StoredSessionHeader) => boolean;
+
 /** 精確讀一條會話：活著的給記憶體裡的事件，其餘冷讀整份日誌，壞了就拋。 */
 export interface SessionReferenceReader {
   /**
@@ -147,6 +156,7 @@ export interface SessionReferenceReader {
   read(
     sessionId: string,
     signal?: AbortSignal,
+    visible?: SessionReferenceVisibility,
   ): Promise<{
     readonly header: StoredSessionHeader;
     readonly storedFormatVersion: number;
@@ -269,34 +279,6 @@ export function projectSessionConversation(events: readonly SessionEvent[]): Pro
   return conversation;
 }
 
-/** 從頭取不超過 `max` 個位元組的完整字元。 */
-function headOf(text: string, max: number): string {
-  let bytes = 0;
-  let end = 0;
-  for (const char of text) {
-    const size = byteLength(char);
-    if (bytes + size > max) break;
-    bytes += size;
-    end += char.length;
-  }
-  return text.slice(0, end);
-}
-
-/** 從尾取不超過 `max` 個位元組的完整字元。 */
-function tailOf(text: string, max: number): string {
-  let bytes = 0;
-  let start = text.length;
-  const chars = [...text];
-  for (let at = chars.length - 1; at >= 0; at -= 1) {
-    const char = chars[at]!;
-    const size = byteLength(char);
-    if (bytes + size > max) break;
-    bytes += size;
-    start -= char.length;
-  }
-  return text.slice(start);
-}
-
 /** 整段文字塞進 `maxOutputBytes`：頭尾各留一半（頭取 `ceil`、尾取 `floor`），中間換成標記。找不到能放下的回空字串。 */
 function truncateWithNotice(
   text: string,
@@ -308,8 +290,8 @@ function truncateWithNotice(
   let best = { text: '', omittedBytes: byteLength(text) };
   while (low <= high) {
     const retainedBytes = Math.floor((low + high) / 2);
-    const head = headOf(text, Math.ceil(retainedBytes / 2));
-    const tail = tailOf(text, Math.floor(retainedBytes / 2));
+    const head = utf8Head(text, Math.ceil(retainedBytes / 2));
+    const tail = utf8Tail(text, Math.floor(retainedBytes / 2));
     const omitted = byteLength(text) - byteLength(head) - byteLength(tail);
     const candidate = `${head}${tail}\n[… omitted ${omitted} UTF-8 bytes …]`;
     if (byteLength(candidate) <= maxOutputBytes) {
@@ -340,7 +322,7 @@ export function retainReferencedSession(
   | { data: ReferencedSessionData; fullData: ReferencedSessionData; stats: ReferenceRetentionStats }
   | undefined {
   const original = projectSessionConversation(events);
-  let retained: ProjectedItem[] = original.map((item) => ({ ...item }));
+  const retained: ProjectedItem[] = original.map((item) => ({ ...item }));
   const capturedThroughSeq = events.at(-1)?.seq ?? null;
   const data = (): ReferencedSessionData => ({
     sessionId: header.id,
@@ -399,8 +381,6 @@ export function retainReferencedSession(
     sizes[longestIndex] = itemBytes(retained[longestIndex]!);
     total += sizes[longestIndex]!;
   }
-  retained = [...retained];
-
   const compacted = original.some((item) => item.checkpoint);
   const omittedBytes =
     retained.reduce((sum, item) => sum + item.omittedBytes, 0) + droppedOmittedBytes;
@@ -613,7 +593,7 @@ export async function prepareSessionReferences(
     if (signal !== undefined && isAborted(signal)) throw cancelled(signal);
     if (error instanceof SessionReferenceError) throw error;
     throw new SessionReferenceError(
-      `failed to read referenced session: ${error instanceof Error ? error.message : String(error)}`,
+      `failed to read referenced session: ${errorMessage(error)}`,
       'SESSION_REFERENCE_READ_FAILED',
       { cause: error },
     );
@@ -628,8 +608,8 @@ export async function prepareSessionReferences(
         'SESSION_REFERENCE_BUDGET_EXCEEDED',
       );
     }
-    // 記磁碟上那份的版號，不是轉譯後的 `header.version`：事件沒轉譯，原樣交到這裡（#1856；
-    // 「引用快照的 capturedFormatVersion 記原版號」見 `@nexus/core` 的 `session-store.ts`）。
+    // 記磁碟上那份的版號，不是轉譯後的 `header.version`：事件沒轉譯，原樣交到這裡
+    // （「引用快照的 capturedFormatVersion 記原版號」見 `@nexus/core` 的 `session-store.ts`）。
     return { ...retained, capturedFormatVersion: storedFormatVersion };
   });
 
@@ -649,7 +629,7 @@ export async function prepareSessionReferences(
         'The previews above omit projected conversation text. omittedBytes counts UTF-8 text bytes; omittedMessages counts whole messages dropped. Full snapshots remain untrusted background information.\n' +
         stringifyTagSafeJson(notices));
   return {
-    // 來源與日誌上這顆 `user/message` 的 `source.kind` 同一個名字（#662）：它不是人打的字，重複提醒的鏈不因它清零。
+    // 來源與日誌上這顆 `user/message` 的 `source.kind` 同一個名字：它不是人打的字，重複提醒的鏈不因它清零。
     message: new HumanMessage({
       content: prompt,
       id: messageId,

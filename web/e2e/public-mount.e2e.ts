@@ -1,9 +1,9 @@
 /**
- * 掛在反向代理的子路徑底下（#2426）：前面一台代理把 `/nexus/*` 剝掉前綴轉給 serve，serve 不認前綴。獨立頁面開 `/nexus/`，嵌入版的 Vue 測試頁載 `/nexus/embed.js`，兩邊都講完一輪，
+ * 掛在反向代理的子路徑底下：前面一台代理把 `/nexus/*` 剝掉前綴轉給 serve，serve 不認前綴。獨立頁面開 `/nexus/`，嵌入版的 Vue 測試頁載 `/nexus/embed.js`，兩邊都講完一輪，
  * 而且瀏覽器打出去的每個請求都帶著前綴：沒帶的代理不轉，記在 `stray` 裡。
  *
- * 代理是測試自己的 Node 伺服器，`Host` 原樣轉送（代理的 authority 是 loopback，serve 的圍欄放行）。登入網址 303 回 `/`
- * 是 serve 那一側的事（#2369），這裡用 `page.request` 換 cookie、不跟轉址。
+ * 代理是測試自己的 Node 伺服器，`Host` 原樣轉送（代理的 authority 是 loopback，serve 的圍欄放行）。登入走
+ * `page.request` 打帳號登入端點，cookie 落在頁面的 context 裡。
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, request, type IncomingMessage, type Server } from 'node:http';
@@ -17,7 +17,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
-import { startE2eServe, type E2eServe } from './serve';
+import { E2E_ACCOUNT, startE2eServe, type E2eServe } from './serve';
 
 const MOUNT = '/nexus';
 /** 頁面沒宣告圖示時，瀏覽器自己打 origin 根上的這一支，跟頁面的網址怎麼算無關。 */
@@ -146,16 +146,17 @@ afterEach(async () => {
   serve = undefined;
 });
 
-/** 起 serve 與代理，經代理換到 cookie。 */
+/** 起 serve 與代理，經代理登入。 */
 async function mounted(reply: string): Promise<{ page: Page; proxy: MountProxy }> {
   serve = await startE2eServe([{ content: reply }]);
   const login = new URL(serve.url);
   proxy = await startMountProxy(login, demo);
   const page = await browser.newPage({ viewport: { width: 1100, height: 760 } });
-  const exchanged = await page.request.get(`${proxy.origin}${MOUNT}/${login.search}`, {
-    maxRedirects: 0,
+  const signedIn = await page.request.post(`${proxy.origin}${MOUNT}/auth/login`, {
+    headers: { origin: proxy.origin },
+    data: E2E_ACCOUNT,
   });
-  expect(exchanged.status()).toBe(303);
+  expect(signedIn.status()).toBe(200);
   return { page, proxy };
 }
 

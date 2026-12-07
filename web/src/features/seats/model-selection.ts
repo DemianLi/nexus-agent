@@ -64,7 +64,7 @@ export function effectiveSelection(
 
 /**
  * 伺服器記著的選擇：同一串候選人裡第一個非空的，**不過濾型錄**；都沒有才是部署預設。座位判斷「選的跟現在一樣」拿這一份比：
- * 選過的模型下架後 {@link effectiveSelection} 退到部署預設，伺服器記的還是那顆，拿顯示的比會把「選部署預設」當成沒變（#2288）。
+ * 選過的模型下架後 {@link effectiveSelection} 退到部署預設，伺服器記的還是那顆，拿顯示的比會把「選部署預設」當成沒變。
  */
 export function recordedSelection(
   catalog: ModelCatalog,
@@ -102,15 +102,6 @@ export function effortOf(model: ModelCatalogModel, selection: ModelSelection): s
     return wanted;
   }
   return reasoning.defaultEffort;
-}
-
-/** 座位上寫的字：模型名，加上強度名（有的話）。 */
-export function seatText(catalog: ModelCatalog, selection: ModelSelection): string {
-  const model = findModel(catalog, selection.modelId);
-  if (model === undefined) return selection.modelId;
-  const effort = effortOf(model, selection);
-  const effortName = reasoningOf(model)?.efforts.find((item) => item.id === effort)?.name;
-  return effortName === undefined ? model.name : `${model.name} · ${effortName}`;
 }
 
 /** 選一顆新模型時帶的強度：沿用目前的強度（新模型也宣告了它才算），否則不帶，讓伺服器套預設。 */

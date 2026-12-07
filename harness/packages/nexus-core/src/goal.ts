@@ -6,7 +6,7 @@
  * 日期 2026-09-01，版本 `0a53fb55bea101816fa226bb964ae2bed71c343b`）。
  *
  * **詞彙今天在這裡而域在 plugin：** 命令的詞彙（{@link ./commands.ts | CommandDefinition}）
- * 住在 `@nexus/core`，執行那一半住在 `@nexus/plugin-commands`；goal 一樣——`goal/change`
+ * 住在 `@nexus/core`，執行那一半住在 `@nexus/commands`；goal 一樣——`goal/change`
  * 這個事件種類由 `@nexus/plugin-goal` 用宣告合併補進 {@link ./session-log.ts | SessionEventMap}（照 dsh 的
  * `declare module '@deepseek-ai/dsh-session/types'`，[#679](https://github.com/DemianLi/nexus-agent/issues/679)
  * 第 4 步），折疊、服務、錯誤與活的視圖也住在那裡；酬載型別 {@link GoalChangeMeta} 留在這裡。`GoalId` 例外會留在 core：
@@ -39,9 +39,6 @@ export type GoalId = Branded<'GoalId'>;
  *
  * **不驗內容**：這一層只負責標記，「非空字串」那條規則歸嚴格解碼器
  * （`@nexus/plugin-goal` 的 `decodeGoalChange`）——驗在兩個地方就會有兩份規則。
- *
- * @param raw - 原始識別字串。
- * @returns 同一串字，帶著編譯期的標記。
  */
 export function goalId(raw: string): GoalId {
   return brandString<GoalId>(raw);
@@ -96,7 +93,7 @@ export interface GoalSnapshotChangeMeta {
    * 這個 goal 已經開始的續行輪次。
    *
    * **變更帶的是這一格當下的值，不是它自己說了算**——推進它的是
-   * `turn/start{kind:'goal'}`（[#180](https://github.com/DemianLi/nexus-agent/issues/180)），
+   * `turn/start{kind:'goal'}`，
    * 而折疊那側有一道檢查擋著「有人寫了一顆自己改動輪次的變更」。理由見
    * `@nexus/plugin-goal` 的 `fold.ts` 檔頭：預算檢查讀的正是這個數。
    */

@@ -1,26 +1,22 @@
 /**
- * 工具卡的結果文字（[#2174](https://github.com/DemianLi/nexus-agent/issues/2174)）。
+ * 工具卡的結果文字。
  *
  * 起一台真的 MCP server（stdio），走完整條線到 wire，比同一張卡即時收到的 `tool-finished` 與重新載入讀到的歷史。
- * 抽字規則的逐項形狀在 `tool-result-text.test.ts`，前綴的形狀在 `harness/packages/nexus-plugin-mcp/src/untrusted-mark.test.ts`。
+ * 抽字規則的逐項形狀在 `tool-result-text.test.ts`，前綴的形狀在 `harness/packages/nexus-mcp-pool/src/untrusted-mark.test.ts`。
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EXTERNAL_MCP_CONTENT_NOTICE, SessionRegistry } from '@nexus/core';
-import { createWireClient } from '@nexus/wire';
+import { EXTERNAL_MCP_CONTENT_NOTICE } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
+import { wireHandlerOver, wireClientOver } from './fixtures.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
-import { createWireHandler } from './wire-handler.js';
 
 const SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/fixture-server.ts', import.meta.url),
@@ -71,30 +67,13 @@ async function run(
       ...(await mcpRows({
         serverName: 'srv',
         approval: { default: 'allow' },
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', 'tsx', SERVER],
-          env: { FIXTURE_RESOURCES: '1' },
-        },
+        connection: stdioConnection(SERVER, { FIXTURE_RESOURCES: '1' }),
       })),
     ],
   });
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
-      commands: emptyCommandPoint(),
-      attachSessions: (registry: SessionRegistry, backgroundPort) =>
-        composeAttachSessions(built)(registry, backgroundPort),
-      dispose: built.dispose,
-    }),
-  });
+  const handler = wireHandlerOver(built);
   try {
-    const client = createWireClient({
-      baseUrl: 'http://m.test',
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, 'http://m.test');
     const thread = 'tool-card-text';
     const events = await client.openEvents(thread);
     await client.runStart(thread, '呼叫工具');

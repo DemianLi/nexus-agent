@@ -1,8 +1,9 @@
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
+import { adaptLangGraph } from '@nexus/core';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import type { ConversationState, Event, WireChannel } from '@nexus/wire';
-import { createWireClient, emptyConversation, reduceConversation } from '@nexus/wire';
+import { emptyConversation, reduceConversation } from '@nexus/wire';
 import { createDeepAgent, StateBackend } from 'deepagents';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -13,9 +14,9 @@ import {
   approvalAt,
   approvalToolNames,
   emptyCommandPoint,
-  loopbackRequest,
   noSessions,
   TEST_BROWSER_AUTH,
+  wireClientOver,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -74,7 +75,7 @@ function build(
         }
       : {}),
   });
-  return { agent: agent as unknown as PumpAgent, calls };
+  return { agent: adaptLangGraph(agent), calls };
 }
 
 function connect(agent: PumpAgent) {
@@ -89,10 +90,7 @@ function connect(agent: PumpAgent) {
   });
   return {
     handler,
-    client: createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    }),
+    client: wireClientOver(handler, BASE_URL),
   };
 }
 
@@ -242,11 +240,13 @@ describe('折疊器的狀態', () => {
   });
 
   it('run 炸掉：status 是 failed，而且說得出原因', async () => {
-    const agent = createDeepAgent({
-      model: new ThrowingModel({ turns: ONE_CALL }),
-      tools: [noteTool([])],
-      backend: new StateBackend(),
-    }) as unknown as PumpAgent;
+    const agent = adaptLangGraph(
+      createDeepAgent({
+        model: new ThrowingModel({ turns: ONE_CALL }),
+        tools: [noteTool([])],
+        backend: new StateBackend(),
+      }),
+    );
     const { state } = await converse(
       agent,
       'c5',

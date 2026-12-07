@@ -1,5 +1,5 @@
 /**
- * 對話行程的入口（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §四、§5-2）：
+ * 對話行程的入口：
  * 監督行程每條 thread 起一個，`node conversation-process.js --socket <path> [--host-socket <path>] [serve 的旗標…]`。
  *
  * - wire 只聽 `--socket` 那個 Unix socket，驗證用 {@link openPeerSocketAuth}：socket 所在目錄要是自己的、權限 0700，否則起不來。
@@ -12,15 +12,17 @@
  * @module
  */
 
-import { Writable } from 'node:stream';
-
 import type { HostClient } from '@nexus/host-bridge';
 
+import { APPROVAL_CALLS_IN_FLIGHT } from './composition-approval.js';
+import { createSessionLogLink } from './composition-session-store.js';
 import { ConversationControl } from './conversation-control.js';
 import { connectHost, createConversationHostBridge, parseHostSocketArg } from './host-client.js';
+import { createKernelLeaf } from './kernel-leaf-host.js';
 import { startPairLeaf } from './pair-leaf.js';
 import { openPeerSocketAuth } from './peer-socket-auth.js';
 import { installServeProcessLifecycle, runServe } from './serve-run.js';
+import { claimStdoutForFrames } from './stdout-frames.js';
 
 /** 控制面多久問一次閒不閒。 */
 const POLL_MS = 1_000;
@@ -30,10 +32,11 @@ const HEARTBEAT_MS = 1_000;
 /** 結束前最多等 serve 收尾多久；橋斷後的結束走這條（{@link startPairLeaf}）。 */
 const PAIR_EXIT_CLOSE_MS = 5_000;
 
-/** 拆出 `--socket <path>` 與有給的 `--pair-socket <path>`，其餘原樣交給 serve。 */
 export function parseConversationArgs(argv: readonly string[]): {
   readonly socketPath: string;
   readonly pairSocketPath?: string;
+  readonly kernel?: true;
+  readonly compositionSessionLog?: true;
   readonly serveArgv: readonly string[];
 } {
   const index = argv.indexOf('--socket');
@@ -42,33 +45,42 @@ export function parseConversationArgs(argv: readonly string[]): {
     throw new Error('對話行程要 --socket <path>');
   }
   const afterSocket = [...argv.slice(0, index), ...argv.slice(index + 2)];
-  const pairIndex = afterSocket.indexOf('--pair-socket');
-  if (pairIndex === -1) return { socketPath, serveArgv: afterSocket };
-  const pairSocketPath = afterSocket[pairIndex + 1];
+  const kernel = afterSocket.includes('--kernel');
+  const compositionSessionLog = afterSocket.includes('--composition-session-log');
+  const rest = afterSocket.filter(
+    (arg) => arg !== '--kernel' && arg !== '--composition-session-log',
+  );
+  const pairIndex = rest.indexOf('--pair-socket');
+  if (pairIndex === -1) {
+    if (kernel) throw new Error('--kernel 要跟 --pair-socket 一起給');
+    if (compositionSessionLog) {
+      throw new Error('--composition-session-log 要跟 --pair-socket 一起給');
+    }
+    return { socketPath, serveArgv: rest };
+  }
+  const pairSocketPath = rest[pairIndex + 1];
   if (pairSocketPath === undefined || pairSocketPath.startsWith('--')) {
     throw new Error('--pair-socket 要給路徑');
   }
   return {
     socketPath,
     pairSocketPath,
-    serveArgv: [...afterSocket.slice(0, pairIndex), ...afterSocket.slice(pairIndex + 2)],
+    ...(kernel && { kernel: true as const }),
+    ...(compositionSessionLog && { compositionSessionLog: true as const }),
+    serveArgv: [...rest.slice(0, pairIndex), ...rest.slice(pairIndex + 2)],
   };
 }
 
 async function main(): Promise<void> {
-  const stdoutWrite = process.stdout.write.bind(process.stdout);
-  const frames = new Writable({
-    write(chunk: Buffer, _encoding, callback) {
-      stdoutWrite(chunk, (error) => callback(error ?? null));
-    },
-  });
-  process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
+  const frames = claimStdoutForFrames();
 
   const lifecycle = installServeProcessLifecycle();
   try {
     const {
       socketPath,
       pairSocketPath,
+      kernel,
+      compositionSessionLog,
       serveArgv: rest,
     } = parseConversationArgs(process.argv.slice(2));
     const { hostSocket, rest: serveArgv } = parseHostSocketArg(rest);
@@ -76,6 +88,9 @@ async function main(): Promise<void> {
     const hostBridge = createConversationHostBridge(hostSocket);
     // serve 起好之後才有 handler 可以交給控制面；在那之前來的請求看到的是還沒綁。
     const bound: { control?: ConversationControl } = {};
+    const sessionLog = compositionSessionLog === undefined ? undefined : createSessionLogLink();
+    const approval: { link?: ReturnType<typeof createSessionLogLink> } = {};
+    const openApproval = () => (approval.link ??= createSessionLogLink(APPROVAL_CALLS_IN_FLIGHT));
     const running = await runServe({
       argv: serveArgv,
       log: (line) => console.error(line),
@@ -85,6 +100,9 @@ async function main(): Promise<void> {
         boundThread: () => bound.control?.boundThread,
         onTurn: (threadId, phase) => bound.control?.turn(threadId, phase),
         ...(hostBridge !== undefined && { hostBridge: hostBridge.bridge }),
+        ...(kernel !== undefined && { kernel }),
+        ...(sessionLog !== undefined && { sessionLog }),
+        ...(pairSocketPath !== undefined && { approval: openApproval }),
       },
     });
     if (running?.conversationHandler === undefined) {
@@ -116,9 +134,23 @@ async function main(): Promise<void> {
     });
     bound.control = control;
     control.ready();
+    const kernelTree = running.kernelTree;
     await startPairLeaf({
       socketPath: pairSocketPath,
       control,
+      ...(sessionLog !== undefined && { sessionLog }),
+      ...(approval.link !== undefined && { approval: approval.link }),
+      ...(kernelTree !== undefined && {
+        kernel: (report, commit, take) =>
+          createKernelLeaf(
+            kernelTree,
+            report,
+            commit,
+            (line) => console.error(line),
+            undefined,
+            take,
+          ),
+      }),
       log: (line) => console.error(line),
       exit: async (code) => {
         control.close();

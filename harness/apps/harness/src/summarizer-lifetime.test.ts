@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { createEchoPlugin } from './echo.fixture.js';
@@ -39,6 +40,8 @@ import {
   runServePhases,
 } from './log-derived-history.fixture.js';
 import type { Body, Reply, Script } from './log-derived-history.fixture.js';
+
+const { defer } = useCleanup();
 
 beforeAll(() => {
   // `--live` 要有金鑰才肯組模型；端點是本機假的，這顆不會送到任何地方。
@@ -99,7 +102,7 @@ describe('前景子代理：每次委派各一段生命', () => {
       const task = (id: string, description: string): Reply => ({
         tools: [{ id, name: 'task', args: { description, subagent_type: 'general-purpose' } }],
       });
-      // 委派的描述要夠長：摘要加上框架之後必須比它取代的那一段小（#1396），root 被取代的只有這兩次委派。
+      // 委派的描述要夠長：摘要加上框架之後必須比它取代的那一段小，root 被取代的只有這兩次委派。
       if (k === 0) return task('call_ta', `CHILD-A 做事${PAD}${PAD}`);
       if (k === 1) return task('call_tb', `CHILD-B 做事${PAD}${PAD}`);
       // root 自己也摘要一次，才有它被摘掉的原文可比。
@@ -330,37 +333,34 @@ describe('沒有 checkpointer 的組裝', () => {
           ? new HumanMessage(`${tag}人${String(i)}${i === big ? '中'.repeat(30_000) : ''}`)
           : new AIMessage(`${tag}答${String(i)}`),
       );
-    try {
-      const first = turns(9, '一', 2);
-      await agent.invoke({ messages: first }, config);
-      const firstSummaries = upstream.bodies.filter((body) => !isMainCall(body)).length;
-      expect(firstSummaries, '第一次應該摘要過').toBeGreaterThan(0);
+    defer(() => upstream.close());
+    defer(dispose);
+    const first = turns(9, '一', 2);
+    await agent.invoke({ messages: first }, config);
+    const firstSummaries = upstream.bodies.filter((body) => !isMainCall(body)).length;
+    expect(firstSummaries, '第一次應該摘要過').toBeGreaterThan(0);
 
-      const second = turns(13, '二');
-      const count = upstream.bodies.length;
-      await agent.invoke({ messages: second }, config);
-      const bodies = upstream.bodies.slice(count);
-      expect(bodies.every(isMainCall), '第二次不該摘要').toBe(true);
-      const sent = bodies[0]!.messages.filter((m) => m.role !== 'system').map((m) => m.content);
-      const secondTexts = second.map((m) => m.content);
-      // 判 loop 同 `human-message-admission-wire.test.ts`：`vitest.native.config.ts` 設這個變數。
-      if (process.env.NEXUS_TEST_AGENT_LOOP === 'native') {
-        // native 的 per-thread state 在實例裡，沒有 checkpointer 也延續：第二次接在第一次後面，切點跟著延續的訊息串。
-        // 送出的是「摘要＋第一次切點之後的＋第二次交進去的」，中間那段是第一次（9 則輸入＋回覆）的尾巴。
-        const firstTexts = [...first.map((m) => m.content), '好。'];
-        expect(String(sent[0])).toContain('【摘要】之前聊了很多。');
-        expect(sent.slice(-secondTexts.length)).toEqual(secondTexts);
-        const carried = sent.slice(1, -secondTexts.length);
-        expect(carried.length).toBeGreaterThan(0);
-        expect(carried.length).toBeLessThan(firstTexts.length);
-        expect(carried).toEqual(firstTexts.slice(-carried.length));
-      } else {
-        // langgraph 沒有 checkpointer 時 invoke 之間 state 不延續：送出的就是第二次交進去的那一串，切點不殘留。
-        expect(sent).toEqual(secondTexts);
-      }
-    } finally {
-      await dispose();
-      await upstream.close();
+    const second = turns(13, '二');
+    const count = upstream.bodies.length;
+    await agent.invoke({ messages: second }, config);
+    const bodies = upstream.bodies.slice(count);
+    expect(bodies.every(isMainCall), '第二次不該摘要').toBe(true);
+    const sent = bodies[0]!.messages.filter((m) => m.role !== 'system').map((m) => m.content);
+    const secondTexts = second.map((m) => m.content);
+    // 判 loop 同 `human-message-admission-wire.test.ts`：`vitest.native.config.ts` 設這個變數。
+    if (process.env.NEXUS_TEST_AGENT_LOOP === 'native') {
+      // native 的 per-thread state 在實例裡，沒有 checkpointer 也延續：第二次接在第一次後面，切點跟著延續的訊息串。
+      // 送出的是「摘要＋第一次切點之後的＋第二次交進去的」，中間那段是第一次（9 則輸入＋回覆）的尾巴。
+      const firstTexts = [...first.map((m) => m.content), '好。'];
+      expect(String(sent[0])).toContain('【摘要】之前聊了很多。');
+      expect(sent.slice(-secondTexts.length)).toEqual(secondTexts);
+      const carried = sent.slice(1, -secondTexts.length);
+      expect(carried.length).toBeGreaterThan(0);
+      expect(carried.length).toBeLessThan(firstTexts.length);
+      expect(carried).toEqual(firstTexts.slice(-carried.length));
+    } else {
+      // langgraph 沒有 checkpointer 時 invoke 之間 state 不延續：送出的就是第二次交進去的那一串，切點不殘留。
+      expect(sent).toEqual(secondTexts);
     }
   }, 60_000);
 
@@ -383,36 +383,31 @@ describe('沒有 checkpointer 的組裝', () => {
       summarization: { trigger: [{ type: 'tokens', value: 6000 }], retainTokens: 12 },
     });
     const config = { configurable: { thread_id: 'short-after' } };
-    try {
-      const first = Array.from({ length: 9 }, (_, i) =>
-        i % 2 === 0
-          ? new HumanMessage(`一人${String(i)}${i === 2 ? '中'.repeat(30_000) : ''}`)
-          : new AIMessage(`一答${String(i)}`),
-      );
-      await agent.invoke({ messages: first }, config);
-      // 一次摘要＝兩次非主呼叫（索引條目、現況）。
-      expect(upstream.bodies.filter((body) => !isMainCall(body)).length, '第一次應該摘要過').toBe(
-        2,
-      );
+    defer(() => upstream.close());
+    defer(dispose);
+    const first = Array.from({ length: 9 }, (_, i) =>
+      i % 2 === 0
+        ? new HumanMessage(`一人${String(i)}${i === 2 ? '中'.repeat(30_000) : ''}`)
+        : new AIMessage(`一答${String(i)}`),
+    );
+    await agent.invoke({ messages: first }, config);
+    // 一次摘要＝兩次非主呼叫（索引條目、現況）。
+    expect(upstream.bodies.filter((body) => !isMainCall(body)).length, '第一次應該摘要過').toBe(2);
 
-      // 灌回的樣子：比第一次的切點短。
-      const second = [new HumanMessage('灌回的摘要'), new HumanMessage('灌回之後')];
-      const count = upstream.bodies.length;
-      await agent.invoke({ messages: second }, config);
-      const sent = upstream.bodies
-        .slice(count)[0]!
-        .messages.filter((m) => m.role !== 'system')
-        .map((m) => m.content);
-      if (process.env.NEXUS_TEST_AGENT_LOOP === 'native') {
-        // native 的 state 接在第一次後面，沒有「較短的串」：切點跟著延續的串，送的是摘要開頭、第二次交的收尾。
-        expect(String(sent[0])).toContain('【摘要】之前聊了很多。');
-        expect(sent.slice(-2)).toEqual(['灌回的摘要', '灌回之後']);
-      } else {
-        expect(sent).toEqual(['灌回的摘要', '灌回之後']);
-      }
-    } finally {
-      await dispose();
-      await upstream.close();
+    // 灌回的樣子：比第一次的切點短。
+    const second = [new HumanMessage('灌回的摘要'), new HumanMessage('灌回之後')];
+    const count = upstream.bodies.length;
+    await agent.invoke({ messages: second }, config);
+    const sent = upstream.bodies
+      .slice(count)[0]!
+      .messages.filter((m) => m.role !== 'system')
+      .map((m) => m.content);
+    if (process.env.NEXUS_TEST_AGENT_LOOP === 'native') {
+      // native 的 state 接在第一次後面，沒有「較短的串」：切點跟著延續的串，送的是摘要開頭、第二次交的收尾。
+      expect(String(sent[0])).toContain('【摘要】之前聊了很多。');
+      expect(sent.slice(-2)).toEqual(['灌回的摘要', '灌回之後']);
+    } else {
+      expect(sent).toEqual(['灌回的摘要', '灌回之後']);
     }
   }, 60_000);
 });
@@ -450,25 +445,22 @@ describe('沒有日誌的組裝', () => {
       modelLimits: () => limits,
     });
     const config = { configurable: { thread_id: 'no-log' } };
-    try {
-      await agent.invoke(toAgentInvocation(H1), config);
-      await expect(agent.invoke(toAgentInvocation('長'.repeat(2_400)), config)).rejects.toThrow();
-      limits = BIG;
-      await agent.invoke(toAgentInvocation('第 3 句。'), config);
+    defer(dispose);
+    await agent.invoke(toAgentInvocation(H1), config);
+    await expect(agent.invoke(toAgentInvocation('長'.repeat(2_400)), config)).rejects.toThrow();
+    limits = BIG;
+    await agent.invoke(toAgentInvocation('第 3 句。'), config);
 
-      // 前提：第 2 輪摘要過一次、那次請求失敗了。
-      expect(model.prompts.filter(isSummaryCall)).toHaveLength(2);
-      expect(model.prompts).toHaveLength(5);
-      // 第 3 輪的請求：摘要開頭，第 1 句不在裡面。
-      const last = model.prompts
-        .at(-1)!
-        .slice(1)
-        .map((m) => m.text);
-      expect(last[0]).toContain('摘要一');
-      expect(last.some((text) => text.includes(H1))).toBe(false);
-      expect(last.at(-1)).toBe('第 3 句。');
-    } finally {
-      await dispose();
-    }
+    // 前提：第 2 輪摘要過一次、那次請求失敗了。
+    expect(model.prompts.filter(isSummaryCall)).toHaveLength(2);
+    expect(model.prompts).toHaveLength(5);
+    // 第 3 輪的請求：摘要開頭，第 1 句不在裡面。
+    const last = model.prompts
+      .at(-1)!
+      .slice(1)
+      .map((m) => m.text);
+    expect(last[0]).toContain('摘要一');
+    expect(last.some((text) => text.includes(H1))).toBe(false);
+    expect(last.at(-1)).toBe('第 3 句。');
   }, 60_000);
 });

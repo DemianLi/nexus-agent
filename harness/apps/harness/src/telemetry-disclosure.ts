@@ -2,14 +2,11 @@
  * 遙測披露——**跟 [`tracing.ts`](./tracing.ts) 是兩件事，刻意分開**。
  *
  * tracing 是 `@langchain/core` 讀環境變數被動生效的，我們一行都沒接；遙測後端是我們
- * 自己掛的。兩者的開關、出境目標、留存策略都不一樣，所以披露分開講——這是
- * [#89](https://github.com/DemianLi/nexus-agent/issues/89) 坑清單自己那條
- * 「不要把 tracing 與遙測併成一個開關」。
+ * 自己掛的。兩者的開關、出境目標、留存策略都不一樣，所以披露分開講，不併成一個開關。
  *
- * **`tracing.ts` 那句「追蹤：關閉——不會有 trace 送出去」沒有說反話。** 它的射程本來
- * 就只有 LangSmith 那一道 seam（它自己的模組 JSDoc 與行內註解都寫著），掛了遙測之後
- * 那句話仍然是真的。真正的缺口是**遙測完全沒有自己的一行**：後端把整份會話事件送出去，
- * 畫面上一個字都沒有。這個模組補的是那一行。
+ * **`tracing.ts` 那句「追蹤：關閉——不會有 trace 送出去」的射程只有 LangSmith 那一道
+ * seam**（它自己的模組 JSDoc 與行內註解都寫著），掛了遙測也仍然成立。遙測後端會把整份
+ * 會話事件送出去，所以遙測要有自己的一行，就是這個模組印的。
  *
  * 規矩：
  *
@@ -26,7 +23,6 @@ import type { SessionTelemetrySharingStatus } from '@nexus/core';
  * 把當前的共享策略寫成要印出去的幾行。
  *
  * @param sharing - 掛著的服務說的策略；**`undefined` 代表一個後端都沒掛**。
- * @returns 要逐行印出去的字串。
  */
 export function formatTelemetryDisclosure(
   sharing: SessionTelemetrySharingStatus | undefined,

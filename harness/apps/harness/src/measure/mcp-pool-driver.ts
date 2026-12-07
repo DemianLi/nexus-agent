@@ -1,5 +1,5 @@
 /**
- * MCP 連線池前後測（#2570 PR-A）的量測驅動。以 #1947 第 1 步（#1827 D157）的穩態每輪 CPU 驅動為基底，SSE 收尾判準、
+ * MCP 連線池前後測的量測驅動。以 #1947 第 1 步的穩態每輪 CPU 驅動為基底，SSE 收尾判準、
  * /proc 的讀法與 patch 的模型段沿用，數字才能對照；假模型叫的工具、臂與 CPU 的加總範圍是 MCP 池的情境。
  *
  * 兩臂同時活著、逐輪交錯（第 k 輪兩臂的先後依 (k + r) 輪轉）：
@@ -35,6 +35,7 @@ import {
 import { performance } from 'node:perf_hooks';
 import { createWireClient } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
+import { loginToServe } from '../fixtures.js';
 import { startHttpPoolFixture } from './mcp-pool-http-fixture.js';
 import type { HttpPoolCounters, HttpPoolFixture } from './mcp-pool-http-fixture.js';
 
@@ -47,7 +48,7 @@ const R = Number(E.R ?? 3);
 const T = Number(E.T ?? 40);
 const W = Number(E.W ?? 5);
 const LLM_PORT = 18080;
-/** `pool`：池的前後測（預設）；`hostkill`：殺宿主量段 A、B（#3032，`host-kill-preload.ts` 記時）。 */
+/** `pool`：池的前後測（預設）；`hostkill`：殺宿主量段 A、B（`host-kill-preload.ts` 記時）。 */
 const MODE = E.MODE ?? 'pool';
 if (MODE !== 'pool' && MODE !== 'hostkill') throw new Error(`MODE 只收 pool、hostkill：${MODE}`);
 const KILLS = Number(E.KILLS ?? 30);
@@ -563,7 +564,7 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
   });
   const logf = `${OUT}/logs/${TAG}-${arm}-${round}.log`;
   const onText = (s: string): void => {
-    appendFileSync(logf, s.replace(/token=\S*/gu, 'token=***'));
+    appendFileSync(logf, s);
   };
   const url = await new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -573,10 +574,10 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     const onData = (d: Buffer): void => {
       const s = d.toString();
       onText(s);
-      const m = /http:\/\/\S*token=\S*/u.exec(s);
-      if (m) {
+      const m = /nexus-agent 在 (http:\/\/[^\s/]+)\//u.exec(s);
+      if (m?.[1] !== undefined) {
         clearTimeout(timer);
-        resolve(m[0]);
+        resolve(m[1]);
       }
     };
     proc.stdout?.on('data', onData);
@@ -597,10 +598,9 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     ...cpuBetween(emptyScan, scanArm(pid, arm)),
     census: census(scanArm(pid, arm, true)),
   };
-  const response = await fetch(url, { redirect: 'manual' });
-  const cookie = (response.headers.get('set-cookie') ?? '').split(';', 1)[0] ?? '';
+  const cookie = await loginToServe({ url, home });
   const client = createWireClient({
-    baseUrl: new URL(url).origin,
+    baseUrl: url,
     fetch: (input, init) => {
       const headers = new Headers(init?.headers);
       headers.set('cookie', cookie);

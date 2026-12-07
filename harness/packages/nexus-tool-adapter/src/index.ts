@@ -192,7 +192,7 @@ function rawSchemaOf(parameters: JsonSchema): JsonSchema {
 }
 
 /** 送上線的形狀：每個帶 `properties`、沒寫 `additionalProperties` 的物件補 `false`，LangChain 送 zod 工具時就是這樣補的。 */
-function closed(value: JsonValue): JsonValue {
+export function closed(value: JsonValue): JsonValue {
   if (Array.isArray(value)) return value.map(closed);
   if (typeof value !== 'object' || value === null) return value;
   const out: Record<string, JsonValue> = {};
@@ -288,5 +288,5 @@ function objectZodOf(node: { readonly [key: string]: JsonValue }, toolName: stri
   );
 }
 
-export { runThreadSources } from './thread-source.js';
+export { hostInterfaceOf, runThreadSources } from './thread-source.js';
 export type { FoldedThreadSource, ThreadSourceOwner } from './thread-source.js';

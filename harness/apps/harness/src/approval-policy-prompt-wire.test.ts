@@ -1,5 +1,5 @@
 /**
- * **模型讀得到這個 session 的核准政策**——[#1986](https://github.com/DemianLi/nexus-agent/issues/1986) 的驗收。
+ * **模型讀得到這個 session 的核准政策**。
  *
  * 句子由閘門用的同一組事實推（`@nexus/core` 的 `approvalPolicySentence`），這裡量的是組裝出來的結果：
  *
@@ -15,9 +15,6 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import {
@@ -30,7 +27,7 @@ import {
 } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { sandboxPolicySentence } from '@nexus/plugin-sandbox-policy';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent, HEADLESS_APPROVALS } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
@@ -43,13 +40,13 @@ import {
 } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-approval-prompt-'));
-});
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  root = temps.tempDir('nexus-approval-prompt-');
 });
 
 /** 一輪 prompt 裡的 system 文字。 */

@@ -1,8 +1,7 @@
 /**
- * `harness/scripts/release/verify-packed-install.ts` 執行期那一半（步驟 3 到 6）的單元紅燈
- * （[#1666](https://github.com/DemianLi/nexus-agent/issues/1666)，#1657 的已知缺口）。
+ * `harness/scripts/release/verify-packed-install.ts` 執行期那一半（步驟 3 到 6）的單元紅燈。
  *
- * 這一半原本只有 CI 的 `packed-install` job 護著：哪天有人把某一步的判斷寫錯、`problems.push` 漏掉，job 照樣綠。
+ * CI 的 `packed-install` job 護不住判斷本身：哪天有人把某一步的判斷寫錯、`problems.push` 漏掉，job 照樣綠。
  * 所以每一步的判斷抽成輸入是子行程結果、輸出是 problems 的純函式，這裡每一步至少一格「壞輸入 → 有 problem」，
  * 另外一格好輸入 → 空陣列，免得判斷寫成永遠報。
  * 環境清理、`ps` 缺席、`SIGTERM` 收尾見 `release-scripts.test.ts`。
@@ -30,6 +29,7 @@ import {
   headerProblems,
   homepageProblems,
   installedGrepProblems,
+  compositionBinaryProblems,
   perThreadChildrenProblems,
   ripgrepDisclosureProblems,
   serveOutputProblems,
@@ -49,7 +49,7 @@ import {
 } from '../../../scripts/release/spawner-probe.js';
 import { generationLogFilename, SESSION_LOCK_FILENAME, sessionDirectoryName } from '@nexus/core';
 
-import { isAlive, readPidFile, signalPid } from './test-pids.fixture.js';
+import { isAlive, readPidFile, signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 const ok = { status: 0, stdout: '', stderr: '' };
 
@@ -75,6 +75,50 @@ describe('步驟 7：per-thread 的子行程', () => {
       ),
     ).toHaveLength(1);
     expect(perThreadChildrenProblems([], lib)).toHaveLength(2);
+  });
+
+  it('給了組合行程的路徑：它沒跑著就報，跑著不報（#3419）', () => {
+    const composition = '/opt/native/nexus-composition';
+    const running = [front, conversation, `${composition} --socket /run/c.sock`];
+    expect(
+      perThreadChildrenProblems(running, lib, { path: composition, expectRunning: true }),
+    ).toEqual([]);
+    expect(
+      perThreadChildrenProblems([front, conversation], lib, {
+        path: composition,
+        expectRunning: true,
+      }),
+    ).toEqual([expect.stringContaining(composition)]);
+  });
+
+  it('開關關著：組合行程沒在跑不報，跑著就報（#3425）', () => {
+    const composition = '/opt/native/nexus-composition';
+    expect(
+      perThreadChildrenProblems([front, conversation], lib, {
+        path: composition,
+        expectRunning: false,
+      }),
+    ).toEqual([]);
+    expect(
+      perThreadChildrenProblems([front, conversation, `${composition} --socket /run/c.sock`], lib, {
+        path: composition,
+        expectRunning: false,
+      }),
+    ).toEqual([expect.stringContaining('開關關著')]);
+  });
+
+  it('打包少了 nexus-composition：監督行程旁邊沒有就報（#3419）', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'verify-composition-'));
+    try {
+      const supervisor = join(dir, 'nexus-supervisor');
+      expect(compositionBinaryProblems(supervisor)).toEqual([
+        expect.stringContaining('nexus-composition'),
+      ]);
+      writeFileSync(join(dir, 'nexus-composition'), '');
+      expect(compositionBinaryProblems(supervisor)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -326,8 +370,8 @@ describe('步驟 6：serve', () => {
     });
 
     /**
-     * #1534：serve 的日誌每行帶「時間 [等級] 名字 」前綴，整行不再以「搜尋（grep）」開頭。驗證腳本先剝前綴再比；
-     * 拿掉 `ripgrepDisclosureProblems` 裡的 `.map(serverLogBody)` 這一條會紅（CI 的 packed-install 曾因此紅）。
+     * serve 的日誌每行帶「時間 [等級] 名字 」前綴，整行不以「搜尋（grep）」開頭。驗證腳本先剝前綴再比；
+     * 拿掉 `ripgrepDisclosureProblems` 裡的 `.map(serverLogBody)` 這一條會紅。
      */
     it('帶伺服器日誌前綴的那一行（有時間、沒有時間）：照樣認得，路徑在安裝樹底下不報', () => {
       const path = `${root}/node_modules/.pnpm/@vscode+ripgrep-linux-x64@1.18.0/node_modules/@vscode/ripgrep-linux-x64/bin/rg`;
@@ -394,9 +438,9 @@ describe('步驟 6：serve', () => {
   });
 
   it('有網址、沒有載不起來：不報', () => {
-    expect(
-      serveOutputProblems('nexus-agent 在 http://127.0.0.1:1/?token=x\nplugin：echo', 'u'),
-    ).toEqual([]);
+    expect(serveOutputProblems('nexus-agent 在 http://127.0.0.1:1/\nplugin：echo', 'u')).toEqual(
+      [],
+    );
   });
 
   it('沒印出網址：報並帶輸出尾巴', () => {
@@ -413,32 +457,37 @@ describe('步驟 6：serve', () => {
 
   const index = '<html><div id="root"></div></html>';
 
-  it('303＋cookie＋首頁 200 且像 index：不報', () => {
-    expect(homepageProblems({ status: 303, cookie: 'c=1' }, { status: 200, body: index })).toEqual(
-      [],
-    );
+  it('303 到 ./login、不發 cookie、登入頁 200 且像網頁：不報', () => {
+    const root = { status: 303, location: './login', cookie: undefined };
+    expect(homepageProblems(root, { status: 200, body: index })).toEqual([]);
     expect(
-      homepageProblems(
-        { status: 303, cookie: 'c=1' },
-        { status: 200, body: '<script type="module" src="/a.js"></script>' },
-      ),
+      homepageProblems(root, {
+        status: 200,
+        body: '<script type="module" src="/a.js"></script>',
+      }),
     ).toEqual([]);
   });
 
-  it('token 交換不是 303、或沒有 cookie：報', () => {
-    expect(homepageProblems({ status: 401, cookie: undefined }, undefined)).toEqual([
-      expect.stringMatching(/token 交換失敗/u),
-    ]);
-    expect(homepageProblems({ status: 303, cookie: undefined }, undefined)).toHaveLength(1);
+  it('沒轉到登入頁、或發了 cookie：報', () => {
+    expect(
+      homepageProblems({ status: 200, location: undefined, cookie: undefined }, undefined),
+    ).toEqual([expect.stringMatching(/要 303 到 \.\/login/u)]);
+    expect(
+      homepageProblems({ status: 303, location: './elsewhere', cookie: undefined }, undefined),
+    ).toHaveLength(1);
+    expect(
+      homepageProblems({ status: 303, location: './login', cookie: 'c=1' }, undefined),
+    ).toEqual([expect.stringMatching(/發了 cookie/u)]);
   });
 
-  it('首頁 404、或 200 但不是網頁 index：報', () => {
-    expect(homepageProblems({ status: 303, cookie: 'c=1' }, { status: 404, body: index })).toEqual([
-      expect.stringMatching(/首頁回 404/u),
+  it('登入頁 404、或 200 但不是網頁：報', () => {
+    const root = { status: 303, location: './login', cookie: undefined };
+    expect(homepageProblems(root, { status: 404, body: index })).toEqual([
+      expect.stringMatching(/登入頁回 404/u),
     ]);
-    expect(
-      homepageProblems({ status: 303, cookie: 'c=1' }, { status: 200, body: 'Not Found' }),
-    ).toEqual([expect.stringMatching(/不像網頁 index/u)]);
+    expect(homepageProblems(root, { status: 200, body: 'Not Found' })).toEqual([
+      expect.stringMatching(/不像網頁 index/u),
+    ]);
   });
 
   it('SIGTERM 後 exit 0：不報；非 0 或被訊號殺（null）：報', () => {

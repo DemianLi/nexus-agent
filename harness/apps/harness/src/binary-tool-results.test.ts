@@ -1,5 +1,5 @@
 /**
- * **讀到二進位檔的 `read_file` 拒絕，不把圖片塊送進模型**——[#642](https://github.com/DemianLi/nexus-agent/issues/642)。
+ * **讀到二進位檔的 `read_file` 拒絕，不把圖片塊送進模型**。
  *
  * 缺陷是量出來的：deepagents 的 `read_file` 碰到圖片回 `{type:'image', mimeType, data}`，`@langchain/openai` 的轉換器
  * 原樣塞進 `role: tool`，而 NVIDIA 的端點對 `role: tool` 只收字串或文字塊，回 400。帶圖的那則工具結果已經在叫模型
@@ -10,7 +10,7 @@
  * - **後端的判準**：看內容——前 8KB
  *   有 NUL 就是 `binary file`，不是合法 UTF-8 就是 `invalid UTF-8 text`。兩種 backend 各驗：落磁碟的
  *   `ContainedFilesystemBackend`，與沒給 `--workspace` 時墊底的 `TextOnlyStateBackend`（state 裡真的有位元組時同樣中毒，實測；
- *   #1813 之前模型 `write_file` 一張 base64 的 PNG 就能把位元組寫進去，現在 `write` 一律存文字，位元組只剩 `uploadFiles` 灌進來的）。
+ *   `write` 一律存文字，位元組只會由 `uploadFiles` 灌進來）。
  * - **真的組裝打真的轉換器**：對手方是本機的假 Chat Completions 端點，照真端點的規則回 400（原文見 {@link REJECTED}），
  *   走 serve 那條（`ThreadPump`，串流）連跑兩輪。`ScriptedChatModel` 驗不到這一層：它不經過轉換器，看不到
  *   `isDataContentBlock` 放行了什麼。
@@ -18,15 +18,12 @@
  * **零憑證、零外部連線。**
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
 import { createFilesystemMiddleware, StateBackend } from 'deepagents';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   CONVERSATION_HISTORY_PREFIX,
   createNexusAgent,
@@ -35,7 +32,10 @@ import {
 import { NON_TEXT_EXTENSIONS, TextOnlyStateBackend } from './binary-read.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
+
+const temps = useTempDirs();
 
 /** 一張 1×1 的 PNG。檔頭的 IHDR 長度欄位就有 NUL，所以它在內容判準下是二進位。 */
 const PNG = Buffer.from(
@@ -49,10 +49,7 @@ const REJECTED =
 
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-binary-'));
-});
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  root = temps.tempDir('nexus-binary-');
 });
 
 function backend(): ContainedFilesystemBackend {
@@ -158,7 +155,7 @@ describe('沒掛工作區的虛擬 FS 一樣拒絕', () => {
     expect(backend.read('/fake.png')).toEqual({ error: 'cannot read "/fake.png": binary file' });
   });
 
-  // #1813：`write` 一律存文字。突變：還原成基座的 `write`（`super.write`）→ `.png` 的字串被 base64 解碼，這條紅。
+  // `write` 一律存文字。突變：還原成基座的 `write`（`super.write`）→ `.png` 的字串被 base64 解碼，這條紅。
   it('write：非文字副檔名也存成文字（mimeType 是 text/plain），讀得回同一段字', () => {
     const backend = stateWith({});
     const text = '你好\n世界🙂 not base64!!\n';
@@ -193,7 +190,7 @@ describe('沒掛工作區的虛擬 FS 一樣拒絕', () => {
     });
   });
 
-  // 基座語意的釘子（#1813）：我們只在「基座 v2 對非文字副檔名 base64 解碼」那一格自己組更新，其餘交回基座。
+  // 基座語意的釘子：我們只在「基座 v2 對非文字副檔名 base64 解碼」那一格自己組更新，其餘交回基座。
   // 這兩條讓基座升版時哪一邊變了都會紅，提醒回頭看那個覆寫還需不需要、表還對不對。
   describe('對照基座 StateBackend.write（deepagents 1.13.1）', () => {
     const b64 = PNG.toString('base64');
@@ -307,56 +304,25 @@ function acceptedToolContent(content: unknown): boolean {
 async function strictOpenAi(steps: readonly Step[]) {
   const requests: RecordedRequest[] = [];
   let served = 0;
-  const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk: Buffer) => (body += chunk.toString()));
-    req.on('end', () => {
-      const parsed = JSON.parse(body) as { messages?: { role: string; content: unknown }[] };
-      const messages = parsed.messages ?? [];
-      const rejected = messages.some(
-        (message) => message.role === 'tool' && !acceptedToolContent(message.content),
-      );
-      requests.push({ messages, rejected });
-      if (rejected) {
-        res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: REJECTED, type: 'Bad Request', code: 400 } }));
-        return;
-      }
-      const index = served++;
-      const step = steps[index] ?? { text: '（腳本用完）' };
-      const toolCalls =
-        step.call === undefined
-          ? undefined
-          : [
-              {
-                index: 0,
-                id: `call_${index}`,
-                type: 'function',
-                function: { name: step.call.name, arguments: JSON.stringify(step.call.args) },
-              },
-            ];
-      const chunk = (delta: Record<string, unknown>, finishReason: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: `resp_${index}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finishReason }],
-        })}\n\n`;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(chunk({ role: 'assistant', content: step.text ?? '' }));
-      if (toolCalls !== undefined) res.write(chunk({ tool_calls: toolCalls }));
-      res.write(chunk({}, toolCalls === undefined ? 'stop' : 'tool_calls'));
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
-  return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+  const upstream = await fakeEndpoint((_index, body) => {
+    const messages = body.messages as RecordedRequest['messages'];
+    const rejected = messages.some(
+      (message) => message.role === 'tool' && !acceptedToolContent(message.content),
+    );
+    requests.push({ messages, rejected });
+    if (rejected)
+      return { status: 400, error: { message: REJECTED, type: 'Bad Request', code: 400 } };
+    const index = served++;
+    const step = steps[index] ?? { text: '（腳本用完）' };
+    return {
+      content: step.text ?? '',
+      ...(step.call !== undefined && {
+        tools: [{ id: `call_${index}`, name: step.call.name, args: step.call.args }],
+      }),
+      id: `resp_${index}`,
+    };
+  }, true);
+  return { baseURL: upstream.baseURL, requests, close: upstream.close };
 }
 
 /** 跑兩輪、收掉資源，回日誌事件。 */
@@ -377,7 +343,7 @@ async function twoTurns(
     checkpointer: new MemorySaver(),
     plugins: [],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, label);
+  const pump = new ThreadPump(built.agent, label);
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '看一下 /dot.png。' }).catch(() => {});
@@ -394,7 +360,7 @@ async function twoTurns(
 describe('真的組裝：沒掛工作區（state 裡的虛擬 FS）', () => {
   // 墊底那一格與兩個路由格都是 `TextOnlyStateBackend`。
   //
-  // 現在 `write` 一律存文字（沒有依副檔名的分支），模型這條路寫不出位元組，
+  // `write` 一律存文字（沒有依副檔名的分支），模型這條路寫不出位元組，
   // 寫進去的 base64 字串就是文字，讀回來是同一段字——一樣不會中毒（讀到的是字串、不是圖片塊）。
   // 「state 裡真的有位元組時 `read` 拒絕」由下面「沒掛工作區的虛擬 FS 一樣拒絕」直接餵 state 驗。
   it.each([
@@ -452,7 +418,7 @@ describe('真的組裝：讀到圖片的那一輪與下一輪', () => {
       checkpointer: new MemorySaver(),
       plugins: [],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'binary-read');
+    const pump = new ThreadPump(built.agent, 'binary-read');
     const detach = built.attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '看一下 /dot.png。' }).catch(() => {});

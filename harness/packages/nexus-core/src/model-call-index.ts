@@ -1,5 +1,5 @@
 /**
- * **把一份日誌上的事件歸到它所屬的那次模型呼叫**（[#1021](https://github.com/DemianLi/nexus-agent/issues/1021)）。
+ * **把一份日誌上的事件歸到它所屬的那次模型呼叫**。
  *
  * 一次呼叫是它的 `model/start`（識別就是那顆的 `seq`，見 {@link ./model-call-scope.ts}）；`model/end`、`model/usage`、
  * `llm/retry*`、`assistant/message`、`context/measure` 靠各自的 `modelCall` 指回去，`tool/call`／`tool/result`
@@ -102,7 +102,7 @@ export interface ModelCallIndexer {
 /**
  * 增量版：一顆一顆折，隨時讀結果。{@link indexModelCalls} 就是把整串推進去。
  *
- * **軌跡投影（#1027）不用它**：indexer 是會就地改的物件，放進投影狀態的話，`apply` 回同一個參照（通道當作沒變、一顆 frame 都不送）
+ * **軌跡投影不用它**：indexer 是會就地改的物件，放進投影狀態的話，`apply` 回同一個參照（通道當作沒變、一顆 frame 都不送）
  * 或每次包新殼（每顆事件都算有變）都不對。投影自己帶一張 callId→呼叫 的表，規則相同，由 `@nexus/plugin-trajectory` 的差分測試釘在一起。
  */
 export function createModelCallIndexer(): ModelCallIndexer {

@@ -1,5 +1,5 @@
 /**
- * **`run.start` 的客戶端請求編號：重送同一句不會排兩次**——[#1335](https://github.com/DemianLi/nexus-agent/issues/1335)。
+ * **`run.start` 的客戶端請求編號：重送同一句不會排兩次**。
  *
  * 收到時先查這個
  * 編號收過沒有，收過就不再排。三個階段都認得——排著、已領走、已落日誌（含重啟之後）。
@@ -21,25 +21,23 @@ import type { Event } from '@nexus/wire';
 import { createWireClient, REQUEST_ID_MAX_LENGTH } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  TEST_BROWSER_AUTH,
+  until,
+  gate,
+  useCleanup,
+} from './fixtures.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const { track } = useCleanup();
 
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 const COMPLETED = {
   type: 'event',
@@ -54,7 +52,7 @@ const COMPLETED = {
 function agentWith(holds: readonly Promise<void>[] = []) {
   const ran: string[] = [];
   let call = 0;
-  const agent = {
+  const agent = fakePumpAgent({
     streamEvents: async (input: { messages?: { content?: unknown }[] }) => {
       const hold = holds[call];
       call += 1;
@@ -65,9 +63,8 @@ function agentWith(holds: readonly Promise<void>[] = []) {
       })();
     },
     getState: async () => ({ values: {} }),
-    updateState: async () => ({}),
-  };
-  return { agent: agent as unknown as PumpAgent, ran };
+  });
+  return { agent: agent, ran };
 }
 
 const turnStarts = (events: readonly SessionEvent[]) =>
@@ -116,7 +113,7 @@ describe('wire：重送同一個請求編號', () => {
     const { client, log } = wire(agent);
     const thread = 'reqid-queued';
     await client.runStart(thread, '第一句');
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
 
     const first = await client.runStart(thread, '第二句', { requestId: 'req-2' });
     expect(first.type).toBe('success');
@@ -127,8 +124,8 @@ describe('wire：重送同一個請求編號', () => {
     expect(insertedIds(log())).toHaveLength(2);
 
     hold.open();
-    await until(() => turnStarts(log()).length === 2);
-    await until(() => log().filter((event) => event.type === 'turn/end').length === 2);
+    await poll(() => turnStarts(log()).length === 2);
+    await poll(() => log().filter((event) => event.type === 'turn/end').length === 2);
     expect(ran).toHaveLength(2);
   });
 
@@ -138,13 +135,13 @@ describe('wire：重送同一個請求編號', () => {
     const { client, log } = wire(agent);
     const thread = 'reqid-claimed';
     const first = await client.runStart(thread, '嗨', { requestId: 'req-1' });
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     // 領走之後它已經不在收件匣上了：只有 turn/start 上的編號還認得它。
     const again = await client.runStart(thread, '嗨', { requestId: 'req-1' });
     expect(runIdOf(again)).toBe(runIdOf(first));
     expect(insertedIds(log())).toHaveLength(1);
     hold.open();
-    await until(() => log().some((event) => event.type === 'turn/end'));
+    await poll(() => log().some((event) => event.type === 'turn/end'));
     expect(ran).toEqual(['嗨']);
   });
 
@@ -153,7 +150,7 @@ describe('wire：重送同一個請求編號', () => {
     const { client, log } = wire(agent);
     const thread = 'reqid-logged';
     const first = await client.runStart(thread, '嗨', { requestId: 'req-1' });
-    await until(() => log().some((event) => event.type === 'turn/end'));
+    await poll(() => log().some((event) => event.type === 'turn/end'));
     const again = await client.runStart(thread, '嗨', { requestId: 'req-1' });
     expect(runIdOf(again)).toBe(runIdOf(first));
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -167,7 +164,7 @@ describe('wire：重送同一個請求編號', () => {
     const { client, log } = wire(agent);
     const thread = 'reqid-different';
     await client.runStart(thread, '開頭');
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     const a = await client.runStart(thread, '一樣的話', { requestId: 'req-a' });
     const b = await client.runStart(thread, '一樣的話', { requestId: 'req-b' });
     const c = await client.runStart(thread, '一樣的話');
@@ -183,7 +180,7 @@ describe('wire：重送同一個請求編號', () => {
     const { client, log } = wire(agent);
     const thread = 'reqid-content';
     await client.runStart(thread, '開頭');
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     const first = await client.runStart(thread, '原本的字', { requestId: 'req-1' });
     const again = await client.runStart(thread, '改過的字', { requestId: 'req-1' });
     expect(runIdOf(again)).toBe(runIdOf(first));
@@ -200,7 +197,7 @@ describe('wire：重送同一個請求編號', () => {
     const { client, log } = wire(agent);
     const thread = 'reqid-removed';
     await client.runStart(thread, '開頭');
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     const first = await client.runStart(thread, '要刪的', { requestId: 'req-1' });
     expect(
       await client.queueUpdate(thread, { item_id: runIdOf(first), action: { kind: 'remove' } }),
@@ -274,11 +271,11 @@ describe('重啟：同一份日誌交給新的 pump', () => {
       void first.pump
         .submit({ kind: 'message', text: '已開跑', id: 'run-1', requestId: 'req-1' })
         .catch(() => undefined);
-      await until(() => first.pump.running);
+      await poll(() => first.pump.running);
       void first.pump
         .submit({ kind: 'message', text: '還排著', id: 'run-2', requestId: 'req-2' })
         .catch(() => undefined);
-      await until(() => first.pump.inbox.length === 1);
+      await poll(() => first.pump.inbox.length === 1);
       expect(first.pump.findPromptRequest('req-1')).toBe('run-1');
       expect(first.pump.findPromptRequest('req-2')).toBe('run-2');
       seed = [...first.pump.sessionLog.events];
@@ -287,32 +284,24 @@ describe('重啟：同一份日誌交給新的 pump', () => {
       await first.close();
     }
 
-    const second = open(agentWith().agent, seed);
-    try {
-      // 上一個行程留下的：req-1 在 turn/start 上、req-2 在還排著的那一件的 source 上。
-      expect(second.pump.findPromptRequest('req-1')).toBe('run-1');
-      expect(second.pump.findPromptRequest('req-2')).toBe('run-2');
-      expect(second.pump.findPromptRequest('req-never')).toBeUndefined();
-    } finally {
-      await second.close();
-    }
+    const second = track(open(agentWith().agent, seed));
+    // 上一個行程留下的：req-1 在 turn/start 上、req-2 在還排著的那一件的 source 上。
+    expect(second.pump.findPromptRequest('req-1')).toBe('run-1');
+    expect(second.pump.findPromptRequest('req-2')).toBe('run-2');
+    expect(second.pump.findPromptRequest('req-never')).toBeUndefined();
   });
 
   it('沒帶編號的送出，日誌與以前位元組相同：turn/start 與佇列項都沒有多出來的 key', async () => {
-    const run = open(agentWith().agent);
-    try {
-      await run.pump.submit({ kind: 'message', text: '嗨', id: 'plain' });
-      await run.pump.whenIdle();
-      const start = run.pump.sessionLog.events.find((event) => event.type === 'turn/start');
-      expect(start?.data).toEqual({ kind: 'message', text: '嗨' });
-      const inserted = run.pump.sessionLog.events.find(
-        (event) => event.type === 'inbox/spliced' && event.data.inserted.length > 0,
-      );
-      expect((inserted?.data as { inserted: { source: unknown }[] }).inserted[0]?.source).toEqual({
-        kind: 'user',
-      });
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agentWith().agent));
+    await run.pump.submit({ kind: 'message', text: '嗨', id: 'plain' });
+    await run.pump.whenIdle();
+    const start = run.pump.sessionLog.events.find((event) => event.type === 'turn/start');
+    expect(start?.data).toEqual({ kind: 'message', text: '嗨' });
+    const inserted = run.pump.sessionLog.events.find(
+      (event) => event.type === 'inbox/spliced' && event.data.inserted.length > 0,
+    );
+    expect((inserted?.data as { inserted: { source: unknown }[] }).inserted[0]?.source).toEqual({
+      kind: 'user',
+    });
   });
 });

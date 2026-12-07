@@ -1,0 +1,569 @@
+//! 期望樹與單一提交入口 [`Kernel::commit`]。
+//!
+//! 執行期改樹只有這一個入口：換設定、加列、拿掉列、換掉失敗的列，都是提交一棵新的 [`Tree`]。
+//! 樹掛好之後內核不提供別的改法；[`Kernel::mount`] 只掛一個不歸提交管的 fiber，[`super::Booting::load`] 只在啟動時第一次填樹。
+//!
+//! # 接受與拒絕
+//!
+//! `commit` 當場檢查整棵樹：設定解析過、必掛的列都還在。有一項不過就整棵拒絕，回 [`CommitError`]、送一筆
+//! [`KernelEvent::CommitRejected`]，樹上什麼都沒動，連 fiber 都沒建。過了才回 [`CommitId`]，真正的工作在之後的 [`Kernel::run`]。
+//! 同一時間只有一次提交在跑，之前那次還沒切換或失敗時，再提交回 [`CommitError::Busy`]。
+//!
+//! # 候選與舊版並存，健康才切
+//!
+//! 樹上同一層的列用名字加「第幾個同名的」對上：
+//!
+//! - 設定與插件都沒變的列不動（失敗或自我停用的除外：提交再要這一列，就建候選頂替它）。
+//! - 變了的列建一個候選 fiber，跟舊 fiber 並存，各自照平常的規則 apply。候選提供的服務先暫存：讀得到，但名字表仍指著舊提供者，
+//!   同一次提交的其他候選看得到它。舊 fiber 在候選健康之前一個狀態都不動。
+//! - 新的列建候選；樹上沒有了、或被停用的列，要到切換才收。
+//! - group 持有的列逐層比，改到哪一列就只動那一列。
+//!
+//! 每次 `run` 結束時內核判一次（主體被封住的候選不算健康與否）：候選有失敗或自我停用就立刻失敗；候選都穩定了（沒有候選在 apply、也沒有別的 fiber 在 apply 而可能還會提供
+//! 候選在等的服務；被這次提交要收掉的 fiber 不算）之後，每個候選的 [`Health`] 都是 `Active` 就切換，否則失敗。
+//! 不另設計時器：apply 逾時由 [`Limits::apply`] 擋。
+//!
+//! - **切換**：候選的服務發佈到名字表，被取代與被拿掉的 fiber 才開始卸載（依賴舊服務的 fiber 先卸載完它們才收，所以讀得到舊服務到最後），
+//!   送 [`KernelEvent::Committed`]。
+//! - **失敗**：所有候選收掉，舊 fiber 與它們的服務都沒動，送 [`KernelEvent::CommitFailed`]。
+//!
+//! 候選在切換之前登記的 listener 與計時器照常運作，並存期間兩邊都會被叫到；事件的呼叫順序見 [`super::event`]。
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::sync::Arc;
+
+use super::binding::Subject;
+use super::fiber::{Entry, Placement};
+use super::service::Impl;
+use super::{
+    ConfigError, FiberId, Health, Kernel, KernelError, KernelEvent, Plugin, Reject, Rejected, Row,
+    Spec,
+};
+use crate::json::Value;
+
+/// 期望的樹：一份列，同 [`super::Booting::load`] 的列。
+#[derive(Clone)]
+pub struct Tree {
+    pub rows: Vec<Row>,
+}
+
+impl Tree {
+    pub fn new(rows: Vec<Row>) -> Tree {
+        Tree { rows }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CommitId(pub(crate) u64);
+
+/// [`Kernel::commit`] 的拒絕。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommitError {
+    /// 上一次提交還沒切換或失敗。
+    Busy,
+    /// 根 fiber 已經收掉。
+    Closed,
+    /// 某一列的設定不合法。`row` 是從根起的列名路徑，用 `/` 隔開。
+    Config { row: String, error: ConfigError },
+    /// 現在樹上必掛的列，新樹裡沒有或被停用了。
+    MissingRequired { name: String },
+}
+
+impl fmt::Display for CommitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CommitError::Busy => f.write_str("上一次提交還沒切換或失敗"),
+            CommitError::Closed => f.write_str("樹已經收掉，不能再提交"),
+            CommitError::Config { row, error } => write!(f, "列 {row} 的設定不合法：{error}"),
+            CommitError::MissingRequired { name } => {
+                write!(f, "必掛的列 {name} 在新樹裡沒有或被停用")
+            }
+        }
+    }
+}
+
+enum Fresh {
+    Plugin {
+        spec: Arc<Spec>,
+        config: Value,
+        inject: Vec<super::fiber::InjectDecl>,
+        plugin: Box<dyn Plugin>,
+    },
+    Group {
+        name: &'static str,
+        owner: Option<Subject>,
+        rows: Vec<Row>,
+    },
+}
+
+#[derive(Default)]
+struct Plan {
+    adds: Vec<(FiberId, u32, Fresh)>,
+    replaces: Vec<(FiberId, u32, Fresh)>,
+    kept_rows: Vec<(FiberId, u32)>,
+    removes: Vec<FiberId>,
+    groups: Vec<(FiberId, Vec<Row>)>,
+    levels: Vec<(FiberId, Vec<Row>)>,
+}
+
+pub(crate) struct Commit {
+    pub id: u64,
+    roots: Vec<FiberId>,
+    doomed: Vec<FiberId>,
+    kept_rows: Vec<(FiberId, u32)>,
+    groups: Vec<(FiberId, Vec<Row>)>,
+    levels: Vec<(FiberId, Vec<Row>)>,
+    pub staged: HashMap<(&'static str, Subject), u64>,
+}
+
+fn row_key(row: &Row) -> (&str, bool) {
+    match row {
+        Row::Plugin { spec, disabled, .. } => (&spec.name, *disabled),
+        Row::Group { name, disabled, .. } => (name, *disabled),
+    }
+}
+
+impl Kernel {
+    /// 提交一棵期望樹。接受回 [`CommitId`]，結果之後在 [`Kernel::drain_events`] 取：[`KernelEvent::Committed`] 或
+    /// [`KernelEvent::CommitFailed`]；拒絕當場回錯，樹上什麼都沒動。細節見 [`self`](crate::kernel::commit) 模組文件。
+    pub fn commit(&mut self, tree: &Tree) -> Result<CommitId, CommitError> {
+        match self.begin_commit(tree) {
+            Ok(id) => Ok(id),
+            Err(error) => {
+                (self.log)(&format!("提交被拒：{error}"));
+                self.push_event(KernelEvent::CommitRejected {
+                    error: error.to_string(),
+                });
+                Err(error)
+            }
+        }
+    }
+
+    fn begin_commit(&mut self, tree: &Tree) -> Result<CommitId, CommitError> {
+        if self.commit.is_some() {
+            return Err(CommitError::Busy);
+        }
+        let root = self.root;
+        self.can_register(root).map_err(|_| CommitError::Closed)?;
+        let mut plan = Plan::default();
+        self.plan_level(root, &tree.rows, "", &mut plan)?;
+        for old in &plan.removes {
+            if let Some(name) = self.required_under(*old) {
+                return Err(CommitError::MissingRequired {
+                    name: name.to_string(),
+                });
+            }
+        }
+
+        self.next_commit += 1;
+        let id = self.next_commit;
+        let mut roots = Vec::new();
+        let mut doomed = Vec::new();
+        for (parent, row, fresh) in plan.adds {
+            roots.push(self.mount_candidate(parent, row, fresh, id));
+        }
+        for (old, row, fresh) in plan.replaces {
+            let parent = self.fiber(old).and_then(|f| f.parent).unwrap_or(root);
+            roots.push(self.mount_candidate(parent, row, fresh, id));
+            doomed.push(old);
+        }
+        doomed.extend(plan.removes);
+        self.commit = Some(Commit {
+            id,
+            roots,
+            doomed,
+            kept_rows: plan.kept_rows,
+            groups: plan.groups,
+            levels: plan.levels,
+            staged: HashMap::new(),
+        });
+        Ok(CommitId(id))
+    }
+
+    fn plan_level(
+        &self,
+        parent: FiberId,
+        rows: &[Row],
+        path: &str,
+        plan: &mut Plan,
+    ) -> Result<(), CommitError> {
+        let existing = self.managed_children(parent);
+        let mut used: HashSet<FiberId> = HashSet::new();
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        for (index, row) in (0u32..).zip(rows) {
+            let (key, disabled) = row_key(row);
+            if disabled {
+                continue;
+            }
+            let nth = seen.entry(key).or_insert(0);
+            let matched = existing
+                .iter()
+                .copied()
+                .filter(|id| {
+                    self.fiber(*id)
+                        .is_some_and(|f| f.key.as_deref() == Some(key))
+                })
+                .nth(*nth);
+            *nth += 1;
+            let here = format!("{path}{key}");
+            match row {
+                Row::Plugin { spec, config, .. } => {
+                    let spec: Arc<Spec> = Arc::clone(spec);
+                    let (inject, plugin) =
+                        self.prepare(&spec, config)
+                            .map_err(|e| CommitError::Config {
+                                row: here.clone(),
+                                error: config_error(e),
+                            })?;
+                    let fresh = Fresh::Plugin {
+                        spec: Arc::clone(&spec),
+                        config: config.clone(),
+                        inject,
+                        plugin,
+                    };
+                    match matched {
+                        Some(old) if self.unchanged(old, &spec, config) => {
+                            used.insert(old);
+                            plan.kept_rows.push((old, index));
+                        }
+                        Some(old) => {
+                            used.insert(old);
+                            plan.replaces.push((old, index, fresh));
+                        }
+                        None => plan.adds.push((parent, index, fresh)),
+                    }
+                }
+                Row::Group {
+                    name, rows, owner, ..
+                } => match matched {
+                    Some(old)
+                        if self
+                            .fiber(old)
+                            .is_some_and(|f| f.group_rows.is_some() && f.owner == *owner) =>
+                    {
+                        used.insert(old);
+                        plan.kept_rows.push((old, index));
+                        self.plan_level(old, rows, &format!("{here}/"), plan)?;
+                        plan.groups.push((old, rows.clone()));
+                    }
+                    Some(old) => {
+                        self.validate(rows, &format!("{here}/"))?;
+                        used.insert(old);
+                        plan.replaces.push((
+                            old,
+                            index,
+                            Fresh::Group {
+                                name,
+                                owner: owner.clone(),
+                                rows: rows.clone(),
+                            },
+                        ));
+                    }
+                    None => {
+                        self.validate(rows, &format!("{here}/"))?;
+                        plan.adds.push((
+                            parent,
+                            index,
+                            Fresh::Group {
+                                name,
+                                owner: owner.clone(),
+                                rows: rows.clone(),
+                            },
+                        ));
+                    }
+                },
+            }
+        }
+        plan.removes
+            .extend(existing.into_iter().filter(|id| !used.contains(id)));
+        plan.levels.push((parent, rows.to_vec()));
+        Ok(())
+    }
+
+    fn validate(&self, rows: &[Row], path: &str) -> Result<(), CommitError> {
+        for row in rows {
+            match row {
+                Row::Plugin {
+                    spec,
+                    config,
+                    disabled: false,
+                } => {
+                    let spec: Arc<Spec> = Arc::clone(spec);
+                    self.prepare(&spec, config)
+                        .map_err(|e| CommitError::Config {
+                            row: format!("{path}{}", spec.name),
+                            error: config_error(e),
+                        })?;
+                }
+                Row::Group {
+                    name,
+                    rows,
+                    disabled: false,
+                    ..
+                } => self.validate(rows, &format!("{path}{name}/"))?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn managed_children(&self, parent: FiberId) -> Vec<FiberId> {
+        let Some(p) = self.fiber(parent) else {
+            return Vec::new();
+        };
+        p.entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Child(c) => Some(*c),
+                _ => None,
+            })
+            .filter(|c| {
+                self.fiber(*c)
+                    .is_some_and(|f| f.key.is_some() && f.alive && f.candidate.is_none())
+            })
+            .collect()
+    }
+
+    fn unchanged(&self, id: FiberId, spec: &Spec, config: &Value) -> bool {
+        self.fiber(id).is_some_and(|f| {
+            f.spec.as_ref().is_some_and(|s| **s == *spec)
+                && f.config == *config
+                && f.error.is_none()
+                && f.disabled.is_none()
+        })
+    }
+
+    fn required_under(&self, root: FiberId) -> Option<String> {
+        self.subtree(root)
+            .into_iter()
+            .filter_map(|id| self.fiber(id))
+            .find(|f| f.required && f.alive)
+            .map(|f| f.name.clone())
+    }
+
+    fn subtree(&self, root: FiberId) -> Vec<FiberId> {
+        let mut out = vec![root];
+        let mut at = 0;
+        while at < out.len() {
+            if let Some(f) = self.fiber(out[at]) {
+                out.extend(f.entries.iter().filter_map(|e| match e {
+                    Entry::Child(c) => Some(*c),
+                    _ => None,
+                }));
+            }
+            at += 1;
+        }
+        out
+    }
+
+    fn mount_candidate(&mut self, parent: FiberId, row: u32, fresh: Fresh, commit: u64) -> FiberId {
+        let id = match fresh {
+            Fresh::Plugin {
+                spec,
+                config,
+                inject,
+                plugin,
+            } => {
+                let key = spec.name.to_string();
+                let id = self.mount_prepared(parent, spec, config, inject, plugin);
+                if let Some(f) = self.fiber_mut(id) {
+                    f.key = Some(key);
+                }
+                id
+            }
+            Fresh::Group { name, owner, rows } => self.mount_group(parent, name, rows, owner),
+        };
+        if let Some(f) = self.fiber_mut(id) {
+            f.candidate = Some(commit);
+            f.placement = Placement::Row(row);
+        }
+        id
+    }
+
+    pub(crate) fn stage(&mut self, owner: FiberId, imp: Impl) -> Result<u64, u64> {
+        let name = imp.name;
+        let key = (name, imp.subject.clone());
+        let id = self.fiber(owner).and_then(|f| f.candidate);
+        if let Some(c) = self.commit.as_ref().filter(|c| Some(c.id) == id) {
+            if let Some(&uid) = c.staged.get(&key) {
+                return Err(uid);
+            }
+        }
+        if let Some(existing) = self.store.uid_of(name, &imp.subject) {
+            let doomed = self
+                .store
+                .get(existing)
+                .is_some_and(|i| self.under_doomed(i.owner));
+            if !doomed {
+                return Err(existing);
+            }
+        }
+        let uid = self.store.insert_staged(imp);
+        if let Some(c) = self.commit.as_mut().filter(|c| Some(c.id) == id) {
+            c.staged.insert(key, uid);
+        }
+        Ok(uid)
+    }
+
+    fn under_doomed(&self, id: FiberId) -> bool {
+        let Some(commit) = &self.commit else {
+            return false;
+        };
+        let mut at = Some(id);
+        while let Some(f) = at {
+            if commit.doomed.contains(&f) {
+                return true;
+            }
+            at = self.fiber(f).and_then(|x| x.parent);
+        }
+        false
+    }
+
+    fn candidates(&self, commit: u64) -> Vec<FiberId> {
+        self.ids()
+            .into_iter()
+            .filter(|id| self.fiber(*id).is_some_and(|f| f.candidate == Some(commit)))
+            .collect()
+    }
+
+    pub(crate) fn resolve_commit(&mut self) -> bool {
+        let Some(id) = self.commit.as_ref().map(|c| c.id) else {
+            return false;
+        };
+        if !self.fiber(self.root).is_some_and(|f| f.alive) {
+            self.fail_commit("樹已經收掉".to_string());
+            return true;
+        }
+        let members = self.candidates(id);
+        for member in &members {
+            let Some(f) = self.fiber(*member) else {
+                continue;
+            };
+            let reason = f.error.clone().or_else(|| f.disabled.clone());
+            if let Some(reason) = reason {
+                let error = format!("{}：{reason}", f.name);
+                self.fail_commit(error);
+                return true;
+            }
+        }
+        if self.commit_busy() {
+            return false;
+        }
+        let unhealthy: Vec<String> = members
+            .iter()
+            .filter(|m| !self.is_sealed(**m) && self.health(**m) != Health::Active)
+            .map(|m| self.fiber_name(*m))
+            .collect();
+        if unhealthy.is_empty() {
+            self.switch_commit(&members);
+        } else {
+            self.fail_commit(format!("沒有穩定成 ACTIVE：{}", unhealthy.join("、")));
+        }
+        true
+    }
+
+    pub(crate) fn commit_busy(&self) -> bool {
+        let Some(commit) = &self.commit else {
+            return false;
+        };
+        if !self.dirty.is_empty() {
+            return true;
+        }
+        self.ids().into_iter().any(|id| {
+            let Some(f) = self.fiber(id) else {
+                return false;
+            };
+            let member = f.candidate == Some(commit.id);
+            let loading = matches!(f.phase, super::fiber::Phase::Loading { .. });
+            if member {
+                !matches!(f.phase, super::fiber::Phase::Idle)
+            } else {
+                loading && !self.under_doomed(id)
+            }
+        })
+    }
+
+    fn switch_commit(&mut self, members: &[FiberId]) {
+        let Some(commit) = self.commit.take() else {
+            return;
+        };
+        for member in members {
+            if let Some(f) = self.fiber_mut(*member) {
+                f.candidate = None;
+            }
+        }
+        let mut names = Vec::new();
+        for ((name, _), uid) in &commit.staged {
+            self.store.publish(*uid);
+            names.push(*name);
+        }
+        for old in &commit.doomed {
+            self.request_dispose(*old);
+        }
+        for (kept, row) in commit.kept_rows {
+            if let Some(f) = self.fiber_mut(kept) {
+                f.placement = Placement::Row(row);
+            }
+        }
+        for (group, rows) in commit.groups {
+            if let Some(f) = self.fiber_mut(group) {
+                f.group_rows = Some(rows);
+            }
+        }
+        for (parent, rows) in &commit.levels {
+            self.refresh_rejected(*parent, rows);
+        }
+        for name in names {
+            self.notify_name(name);
+        }
+        self.push_event(KernelEvent::Committed {
+            commit: CommitId(commit.id),
+        });
+    }
+
+    fn fail_commit(&mut self, error: String) {
+        let Some(commit) = self.commit.take() else {
+            return;
+        };
+        for root in &commit.roots {
+            self.request_dispose(*root);
+        }
+        (self.log)(&format!("提交失敗：{error}"));
+        self.push_event(KernelEvent::CommitFailed {
+            commit: CommitId(commit.id),
+            error,
+        });
+    }
+
+    fn refresh_rejected(&mut self, parent: FiberId, rows: &[Row]) {
+        self.rejected.retain(|r| r.parent != parent);
+        for row in rows {
+            match row {
+                Row::Plugin {
+                    spec,
+                    disabled: true,
+                    ..
+                } => self.rejected.push(Rejected {
+                    parent,
+                    name: spec.name.to_string(),
+                    required: spec.required,
+                    reason: Reject::Off,
+                }),
+                Row::Group {
+                    disabled: true,
+                    rows,
+                    ..
+                } => self.reject_off(parent, rows),
+                _ => {}
+            }
+        }
+    }
+}
+
+fn config_error(error: KernelError) -> ConfigError {
+    match error {
+        KernelError::Config(error) => error,
+        other => ConfigError(other.to_string()),
+    }
+}

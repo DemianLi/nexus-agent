@@ -7,8 +7,7 @@
  * 讀的就是這兩樣，不是清單長什麼樣。驗收 C（行為不變的 golden）是一次性錄製，不在這個檔，做法與數字寫在 PR 內文。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MemorySaver } from '@langchain/langgraph';
@@ -30,20 +29,18 @@ import { classOfRow } from './plugin-row-classes.js';
 import { buildPluginSnapshot } from './plugin-snapshot.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { auditStartupEntries } from './startup-audit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(prefix = 'nexus-feedback-tree-'): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { mode: 0o700 });
 }
 
 function newRoot(): CordisRoot {
@@ -350,13 +347,42 @@ describe('F：兩列提供同一個服務、兩列登記同名命令（Q1、Q5 (
     );
     const drop = loaded.dropped.find((candidate) => candidate.id === 'twin-feedback');
     expect(drop?.stage).toBe('apply');
-    // Cordis 在 `provide` 當場拋，訊息指名服務與先掛的那一列。
-    expect(drop?.message).toContain('messageFeedback');
-    expect(drop?.message).toContain('has been registered');
+    expect(drop?.message).toContain('/feedback');
+    expect(drop?.message).toContain('include:feedback');
+    expect(drop?.message).toContain('include:twin-feedback');
     expect(loaded.dropped.find((candidate) => candidate.id === ID)).toBeUndefined();
     const thread = await assemble(loaded);
     expect(await limitOf(thread)).toBe(8192);
     await thread.built.dispose();
+  }, 60000);
+
+  it('兩列在 apply 裡提供同一個服務名（Cordis 樹本身的守法）：後掛的那一列掉在 apply，訊息指名服務', async () => {
+    const provider = (id: string): string => `import { z } from 'zod';
+export const name = ${JSON.stringify(id)};
+export const inject = {};
+export const Config = z.strictObject({});
+export const manifest = {
+  id: ${JSON.stringify(id)}, version: '1.0.0', owner: 't',
+  provides: [{ token: 'dupService', version: '1.0.0' }], consumes: [],
+  config: Config, reload: { code: 'restart', config: 'next-thread' }, capabilities: [],
+};
+export function apply(ctx) { ctx.provide('dupService', {}); }
+`;
+    const dir = scratch();
+    const a = write(dir, 'svc-a.mjs', provider('svc-a'));
+    const b = write(dir, 'svc-b.mjs', provider('svc-b'));
+    const shipped = write(
+      dir,
+      'cordis.yml',
+      `- id: svc-a\n  name: 'file://${a}'\n- id: svc-b\n  name: 'file://${b}'\n`,
+    );
+    const root = newRoot();
+    const loaded = await loadPluginConfig({ shipped, warn: warnNothing }, { tree: root.tree });
+    const drop = loaded.dropped.find((candidate) => candidate.id === 'svc-b');
+    expect(drop?.stage).toBe('apply');
+    expect(drop?.message).toContain('dupService');
+    expect(drop?.message).toContain('has been registered');
+    expect(loaded.dropped.find((candidate) => candidate.id === 'svc-a')).toBeUndefined();
   }, 60000);
 
   /** 兩顆只登記同一個命令名的函式插件。 */

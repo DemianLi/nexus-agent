@@ -8,7 +8,7 @@
  *   通知重畫。
  * - 不認得的語言：純文字（仍是等寬），不報錯。
  * - **帶行號的檔案檢視**（讀檔卡，#625）：{@link highlightLines} 整段一起高亮、按行交回，跨行的註解與字串才不會斷。
- * - **長行與總預算**（#992）：一行超過 {@link HIGHLIGHT_LINE_MAX_CHARS} 字不上色（三條路徑共用）；讀檔卡整頁最多花
+ * - **長行與總預算**：一行超過 {@link HIGHLIGHT_LINE_MAX_CHARS} 字不上色（三條路徑共用）；讀檔卡整頁最多花
  *   {@link HIGHLIGHT_BUDGET_MS} 毫秒，超過的行畫純文字。TextMate 的成本是行長的平方，壓縮檔一行就能卡半秒。
  *
  * @module
@@ -34,11 +34,42 @@ type LangModule = { default: typeof langTs };
  */
 const LANGS = [langTs, langBash, langJson];
 
+/**
+ * 換掉 Go 文法裡一行式 struct 欄位那條規則（[worlpaker/go-syntax#25](https://github.com/worlpaker/go-syntax/pull/25)）：
+ * 原規則遇到 `struct {` 後面帶大括號的註解會指數回溯，一行就能把畫面卡住，時間花在單一次 regex 比對裡，
+ * {@link HIGHLIGHT_LINE_MAX_CHARS} 與 shiki 的每行時限都擋不住。
+ */
+function patchGoGrammar(grammars: LangModule['default']): LangModule['default'] {
+  const go = grammars.find((grammar) => grammar.name === 'go');
+  const fields = go?.repository.struct_variables_types_fields;
+  const patterns = fields?.patterns ?? [];
+  const broken = patterns.filter(
+    (rule) => typeof rule.match === 'string' && rule.match.includes('[^"/`\\s]+;?'),
+  );
+  const unpatchable: LangModule['default'] = [];
+  if (go === undefined || fields === undefined || broken.length !== 1) return unpatchable;
+  const patched = {
+    ...go,
+    repository: {
+      ...go.repository,
+      struct_variables_types_fields: {
+        ...fields,
+        patterns: patterns.map((rule) =>
+          rule === broken[0]
+            ? { ...rule, match: '(?:(?<=\\{)([^/\\`"]*[^\\s/\\`"])\\s*(?=\\}))' }
+            : rule,
+        ),
+      },
+    },
+  };
+  return grammars.map((grammar) => (grammar === go ? patched : grammar));
+}
+
 /** 用到才載的文法，以文法 id 為鍵；各自在 `import()` 後面，不進主 chunk。 */
 const LAZY_GRAMMARS = new Map<string, () => Promise<LangModule>>([
   ['python', () => import('@shikijs/langs/python')],
   ['ruby', () => import('@shikijs/langs/ruby')],
-  ['go', () => import('@shikijs/langs/go')],
+  ['go', async () => ({ default: patchGoGrammar((await import('@shikijs/langs/go')).default) })],
   ['rust', () => import('@shikijs/langs/rust')],
   ['java', () => import('@shikijs/langs/java')],
   ['c', () => import('@shikijs/langs/c')],
@@ -302,7 +333,7 @@ const LINE_BREAK = /\r\n|\r|\n/;
  * 跟 dsh 的差別：段照 {@link lineSpans} 收（空白併進下一段、保留粗斜體），跟 fence 那一臂畫出來的一樣；dsh 只留顏色。
  * 結尾的換行 shiki 會多切出一行空行，那一行丟掉，行數才跟呼叫端自己的陣列對得上。
  *
- * **登記的偏離**（#992）：dsh 整段一次高亮、沒有任何上限（`codeToTokens` 預設值），成本由內容決定、最壞數秒。這裡
+ * **登記的偏離**：dsh 整段一次高亮、沒有任何上限（`codeToTokens` 預設值），成本由內容決定、最壞數秒。這裡
  * 一行超過 {@link HIGHLIGHT_LINE_MAX_CHARS} 字就畫純文字；整段改成每 {@link HIGHLIGHT_CHUNK_LINES} 行一段、
  * 接著前一段的文法狀態往下高亮（結果與整段一次高亮相同，串流那一臂早就這樣做），累計超過 `budgetMs` 就停。
  * **回傳的陣列可能比行數短**：沒輪到的行沒有那一筆，呼叫端對 `undefined` 畫純文字。

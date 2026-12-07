@@ -6,7 +6,7 @@
  *
  * ## 一份日誌一份 view
  *
- * 單元宣告了 `children: true`（#1073），所以**同一個單元對 root 與每個子代理各折一份**：
+ * 單元宣告了 `children: true`，所以**同一個單元對 root 與每個子代理各折一份**：
  *
  * - root 的值在 `ConversationState.projections['token-meter']`，
  * - 每個子代理的值在 `ConversationState.subagentProjections[runId]['token-meter']`。
@@ -19,11 +19,11 @@
  * 口徑寫在 {@link TOKEN_METER_CALIBER}，**每個欄位一句**，不隨 frame 重送。要點：
  *
  * - **token 是供應商報的**：成功與失敗的呼叫都算（失敗那幾筆另列），**沒報的呼叫不是 0**——數在 {@link TokenMeterSpan.unknownSteps}。
- * - **生摘要那一次的用量另列**（`summary*`），**不含在** `inputTokens`／`outputTokens` 裡，也不進 root 的 `tokenUsage` 總帳。
+ * - **生摘要那一次的用量另列**（`summary*`），**不含在** `inputTokens`／`outputTokens` 裡，也不進 root 的 `token-usage` 總帳。
  * - **時間三段加一格殘差**：模型（扣掉重試退避）、工具（平行的取聯集）、等待（重試退避 `retryWaitMs` ＋ 停在核准點的 `waitMs`），其餘是 `unaccountedMs`。
  *   生摘要的耗時有記的話另列一格 {@link TokenMeterSpan.summaryMs}，從殘差裡分出來。
  * - **token 跨會話可以相加，時間不行**：前景子代理跑的時間已經在 root 那顆工具呼叫的耗時裡。
- * - **不畫金額、不畫完成率**（#1019）。快取讀寫分桶見 {@link TokenMeterSpan.cacheReadTokens}（#724）；推理 token 細項還沒有。
+ * - **不畫金額、不畫完成率**。快取讀寫分桶見 {@link TokenMeterSpan.cacheReadTokens}；推理 token 細項還沒有。
  *
  * ## 窗口
  *
@@ -37,8 +37,6 @@
 export const TOKEN_METER_PROJECTION = 'token-meter';
 
 /** `token-meter` 的 `stateVersion`：折疊語意或 view 形狀一變就升。 */
-// 2：所有 `*InputTokens`（段、依模型的列、失敗、生摘要）改成未快取的那一桶（#724），原本是含快取讀寫的完整 prompt。
-// 1 的快取三格是選填，沒升版（#1021／#1022 加選填欄位的先例）；這次是同名欄位換了意思，所以升。
 export const TOKEN_METER_VERSION = 2;
 
 /** 帶逐輪列的最近幾輪；更早的併進 `earlier`。 */
@@ -61,14 +59,14 @@ export interface TokenMeterToolRow {
 
 /** 依模型的一列。 */
 export interface TokenMeterModelRow {
-  /** 模型 id，讀自 `request/header`（#1020）；日誌上沒有快照（舊日誌）就是 `null`，不猜。 */
+  /** 模型 id，讀自 `request/header`；日誌上沒有快照（舊日誌）就是 `null`，不猜。 */
   readonly model: string | null;
   /** 結束了的呼叫（完成、失敗、中止都算）。 */
   readonly steps: number;
-  /** 未快取的輸入（#724）；完整的 prompt 是它加下面兩格。 */
+  /** 未快取的輸入；完整的 prompt 是它加下面兩格。 */
   readonly inputTokens: number;
   readonly outputTokens: number;
-  /** 快取讀、快取寫（#724）：這個模型的每一次用量都報了才有，**缺席＝沒記**，不是 0（規則同 {@link TokenMeterSpan.cacheReadTokens}）。 */
+  /** 快取讀、快取寫：這個模型的每一次用量都報了才有，**缺席＝沒記**，不是 0（規則同 {@link TokenMeterSpan.cacheReadTokens}）。 */
   readonly cacheReadTokens?: number;
   readonly cacheWriteTokens?: number;
 }
@@ -103,7 +101,7 @@ export interface TokenMeterSpan {
   readonly unknownSteps: number;
   /**
    * 供應商報的**未快取**輸入 token 加總，成功＋失敗，不含生摘要那一次（[#724](https://github.com/DemianLi/nexus-agent/issues/724)，
-   * 四桶互不重疊）。**v1 這一格是含快取讀寫的完整 prompt**，版本升到 2；完整的 prompt 要加快取讀、快取寫。
+   * 四桶互不重疊）。完整的 prompt 要加快取讀、快取寫。
    * 下面的 `failedInputTokens`、`summaryInputTokens` 與依模型的列同口徑。
    */
   readonly inputTokens: number;
@@ -125,7 +123,7 @@ export interface TokenMeterSpan {
   readonly failedInputTokens: number;
   readonly failedOutputTokens: number;
   /**
-   * 失敗或中止的呼叫報的快取讀、快取寫（[#724](https://github.com/DemianLi/nexus-agent/issues/724)），已含在 {@link cacheReadTokens}、
+   * 失敗或中止的呼叫報的快取讀、快取寫，已含在 {@link cacheReadTokens}、
    * {@link cacheWriteTokens} 裡。**缺席＝沒記，不是 0**：規則同它們——失敗的呼叫裡只要有一次報了用量卻沒報這一格就整格缺席，
    * 沒有失敗的呼叫（沒有東西可加）也缺席。
    */
@@ -139,7 +137,7 @@ export interface TokenMeterSpan {
   readonly summaryInputTokens: number;
   readonly summaryOutputTokens: number;
   /**
-   * 生摘要那一次報的快取讀、快取寫（#724），**另列**，不在 {@link cacheReadTokens} 裡。**缺席＝沒記，不是 0**：報了用量的摘要裡
+   * 生摘要那一次報的快取讀、快取寫，**另列**，不在 {@link cacheReadTokens} 裡。**缺席＝沒記，不是 0**：報了用量的摘要裡
    * 只要有一次沒報這一格就整格缺席，沒有報用量的摘要也缺席。摘要會重播整段前綴，大半走快取，所以只看
    * {@link summaryInputTokens}（未快取）會比實際小很多。
    */

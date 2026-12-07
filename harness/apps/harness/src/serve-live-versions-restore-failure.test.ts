@@ -1,27 +1,27 @@
 /**
- * 「組裝成功、續接失敗」的 thread 不進活著的設定版本那張表（[#1442](https://github.com/DemianLi/nexus-agent/issues/1442)，
- * PM 審查第 1 項）。
+ * 「組裝成功、續接失敗」的 thread 不進活著的設定版本那張表。
  *
  * `serve-run.ts` 在 `assembly.create` 與 `restoreConversation` 都成功之後才叫 `bindThread`。`read()` 在組裝之前就寫了快照、
  * 組裝成功但續接失敗時 agent 與租約都收掉、這條 thread 沒有起來，所以它不該出現在任何一版的 `threads` 裡。
  * 這一檔只問這一件事：把 `restoreConversation` 換成「要它拋就拋」，其餘走真的 `runServe` 與 wire client。
  *
- * 紅燈（見 PR 內文）：(a) 把 `bindThread` 搬到 `assembly.create` 之後、`restoreConversation` 之前；
+ * 紅燈：(a) 把 `bindThread` 搬到 `assembly.create` 之後、`restoreConversation` 之前；
  * (b) `read()` 之後先用 `[]` 綁一次。兩個都會讓下面「失敗那條」的斷言變紅。
  */
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
+import { chmodSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { sayOrError as say } from './serve-under-test.fixture.js';
 
 const gate = vi.hoisted(() => ({ fail: false, calls: 0 }));
 
@@ -37,7 +37,7 @@ vi.mock('./conversation-restore.js', async (importOriginal) => {
   };
 });
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 beforeAll(() => {
@@ -51,12 +51,11 @@ afterEach(async () => {
   gate.calls = 0;
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 async function start(env: NodeJS.ProcessEnv): Promise<RunningServe> {
   const server = (await runServe({
-    argv: ['--port', '0'],
+    argv: ['--port', '0', '--patch', OPTIONAL_ROWS_PATCH],
     log: () => undefined,
     env,
   })) as RunningServe;
@@ -64,25 +63,9 @@ async function start(env: NodeJS.ProcessEnv): Promise<RunningServe> {
   return server;
 }
 
-/** 這條 thread 上說一句；建不起來就回錯誤訊息。 */
-async function say(server: RunningServe, thread: string): Promise<string | undefined> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(thread).catch((error: unknown) => error as Error);
-  if (events instanceof Error) return events.message;
-  try {
-    const started = await client.runStart(thread, '說點什麼');
-    if (started.type === 'error') return started.message;
-    await foldTurn(events);
-    return undefined;
-  } finally {
-    await events.return?.(undefined);
-  }
-}
-
 describe('續接失敗的 thread 不進表（#1442）', () => {
   it('read 成功、組裝成功、續接拋：那一條不在任何版本的 threads 裡，下一次重試成功才綁', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-live-restore-fail-'));
-    temporary.push(dir);
+    const dir = tempDir('nexus-live-restore-fail-');
     chmodSync(dir, 0o700);
     const env = { [HARNESS_HOME_ENV]: dir };
     const snapshot = (): PluginSnapshot =>

@@ -1,16 +1,16 @@
 /**
- * 測試用的 MCP server：**只講新協議**（`2026-07-28`）的 stdio 子行程（[#1095](https://github.com/DemianLi/nexus-agent/issues/1095)）。
+ * 測試用的 MCP server：**只講新協議**（`2026-07-28`）的 stdio 子行程。
  *
  * 與 [`fixture-server.ts`](./fixture-server.ts)（舊協議）成對：產品主要走 stdio，而 `toAdapterConnection` 的 stdio 與
- * http 兩個分支各自把組裝期算好的 `elicitation` 傳下去（沒有人可以回答就是 `false`，#1241），所以新協議的
+ * http 兩個分支各自把組裝期算好的 `elicitation` 傳下去（沒有人可以回答就是 `false`），所以新協議的
  * elicitation 要在 stdio 上也有一台守著。
  * 由測試以 `node --import tsx <這個檔>` 啟動；不進 `index.ts` 的匯出。
  *
- * 另有一個開關給收尾期限（[#1543](https://github.com/DemianLi/nexus-agent/issues/1543)）：`FIXTURE_HANG_IF_FILE` 指的檔案存在時，
+ * 另有一個開關給收尾期限：`FIXTURE_HANG_IF_FILE` 指的檔案存在時，
  * 啟動後**讀著 stdin 卻永遠不回 initialize**——握手卡住的 server。掛上之後才建檔，讓重連卡住（同 `fixture-server.ts` 的
  * `FIXTURE_EXIT_IF_FILE`；不用啟動次數，因為初次組裝起幾次子行程是 SDK client 的版本協商（`auto`）決定的）。
  *
- * 重連前的關閉屏障（#1543）另用兩個開關，重現「`close()` 回來了，子行程卻還沒關掉」：
+ * 重連前的關閉屏障另用兩個開關，重現「`close()` 回來了，子行程卻還沒關掉」：
  *
  * - `FIXTURE_GRANDCHILD_PID_FILE`：啟動時起一個**繼承 stdout 的孫行程**（30 秒後自己結束），pid 逐行附加到這個檔，測試收尾要
  *   殺掉。它握著 pipe，所以 server 自己退出之後，client 那一側的 close 事件要等它放手才來。
@@ -44,7 +44,7 @@ function createServer(): McpServer {
       ...(instructions !== undefined && { instructions }),
     },
   );
-  // 核准宣告用（#1622）：一支工具都不公告的 server，`tools/list` 回空陣列，閘門不該登記。
+  // 核准宣告用：一支工具都不公告的 server，`tools/list` 回空陣列，閘門不該登記。
   if (process.env['FIXTURE_NO_TOOLS'] !== '1') registerModernTools(server);
   if (process.env['FIXTURE_DROP_TOOL'] === '1') {
     server.registerTool('drop_connection', { description: '回一個看起來像斷線的錯誤。' }, () => {

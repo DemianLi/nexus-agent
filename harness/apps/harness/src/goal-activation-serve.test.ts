@@ -1,5 +1,5 @@
 /**
- * 目標會不會自己續行，**走真的 serve 與下行**（[#1575](https://github.com/DemianLi/nexus-agent/issues/1575) N0376）。
+ * 目標會不會自己續行，**走真的 serve 與下行**。
  *
  * 事件是 wire 的 `custom` frame（`goal/activation`）：**行程內的狀態、不是日誌事件**，所以不落盤、不進歷史頁。這一檔量：
  * 授權變了才送（建立、暫停、恢復、按停止）、新接上的下行補送「現在」、重啟之後有目標的 thread 拿到 `disarmed`、沒有目標的 thread 一顆都沒有。
@@ -7,22 +7,23 @@
  * 模型是腳本：先由模型建目標（`create_goal`），之後的續行輪是一段故意拖長的回覆，測試在中間動手。**零憑證、零外部連線**。
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Event, WireClient } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 
-import { serveClient } from './fixtures.js';
+import { OPTIONAL_ROWS_PATCH, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const servers: RunningServe[] = [];
 let errors: MockInstance<typeof console.error>;
 beforeEach(() => {
@@ -30,7 +31,6 @@ beforeEach(() => {
 });
 afterEach(async () => {
   for (const server of servers.splice(0)) await server.close();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
   errors.mockRestore();
 });
 
@@ -54,8 +54,7 @@ interface Layout {
 }
 
 function layout(): Layout {
-  const base = mkdtempSync(join(tmpdir(), 'nexus-goal-activation-'));
-  temporary.push(base);
+  const base = temps.tempDir('nexus-goal-activation-');
   const home = join(base, 'home');
   const workspace = join(base, 'workspace');
   for (const dir of [home, workspace]) mkdirSync(dir, { mode: 0o700 });
@@ -63,7 +62,7 @@ function layout(): Layout {
 }
 
 async function start(where: Layout, turns: readonly ScriptedTurn[]): Promise<RunningServe> {
-  const patch = join(where.home, `scripted-${temporary.length}-${Date.now()}.patch.yml`);
+  const patch = join(where.home, `scripted-${temps.dirCount()}-${Date.now()}.patch.yml`);
   writeFileSync(patch, scriptedPatchText(turns));
   const server = (await runServe({
     argv: [
@@ -73,6 +72,8 @@ async function start(where: Layout, turns: readonly ScriptedTurn[]): Promise<Run
       where.workspace,
       '--session-log',
       where.sessionLog,
+      '--patch',
+      OPTIONAL_ROWS_PATCH,
       '--patch',
       patch,
     ],

@@ -1,11 +1,12 @@
-import type { Event, WireClient } from '@nexus/wire';
+import type { Event } from '@nexus/wire';
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useConversation } from '@/shared/connection/use-conversation';
 import { stubInsecureCrypto, UUID_V4 } from '@/test/insecure-crypto';
+import { idleClient } from '@/test/idle-client';
 
-/** 沒給 `threadId` 時這一次載入自己開一條（#1548）：非安全環境的頁面上也要開得出來。 */
+/** 沒給 `threadId` 時這一次載入自己開一條：非安全環境的頁面上也要開得出來。 */
 
 afterEach(() => {
   cleanup();
@@ -14,7 +15,7 @@ afterEach(() => {
 
 function setup() {
   const opened: string[] = [];
-  const client = {
+  const client = idleClient([], {
     openEvents: async (threadId: string) => {
       opened.push(threadId);
       return (async function* stream(): AsyncGenerator<Event> {
@@ -22,12 +23,7 @@ function setup() {
         await new Promise<void>(() => {});
       })();
     },
-    threadHistory: async () => ({
-      kind: 'ok',
-      result: { events: [], firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false },
-    }),
-    slashList: async () => ({ kind: 'ok', commands: [] }),
-  } as unknown as WireClient;
+  });
   return { client, opened };
 }
 

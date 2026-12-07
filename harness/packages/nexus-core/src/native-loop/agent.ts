@@ -1,5 +1,5 @@
 /**
- * native agent loop（[#2356](https://github.com/DemianLi/nexus-agent/issues/2356)）：不經 LangGraph 的 Pregel，自己跑 turn／step。
+ * native agent loop：不經 LangGraph 的 Pregel，自己跑 turn／step。
  *
  * 節點照 langchain `createAgent` 的順序排，每一格直接呼叫 middleware 上登記的那一步（`hook-node.ts`、`model-node.ts`、
  * `tool-node.ts`）；沒登記、也不在 `native-noop-cells.ts` 清單上的格，建構時就拋。日誌、圍堵、重試由那幾步寫與做，
@@ -41,6 +41,17 @@ import type { RunnableConfig } from '@langchain/core/runnables';
 import { Command, GraphInterrupt, GraphRecursionError, isCommand } from '@langchain/langgraph';
 
 import { TurnBlockedError } from '../archive-gate.js';
+import {
+  danglingLoggedCalls,
+  type DanglingCall,
+  type LoopAgent,
+  type LoopDefaults,
+  type LoopInput,
+  type StreamConfig,
+  type ThreadConfig,
+} from '../loop-agent.js';
+import type { SessionEvent } from '../session-log.js';
+import { callThreadId } from '../session-address.js';
 import type { EventDispatcher } from '../events.js';
 import { HUMAN_INPUT_CONFIG_KEY, HumanInputWithdrawn, NO_HUMAN_INPUT } from '../human-input.js';
 import { TURN_CANCEL_CONFIG_KEY, turnCancelSignalOf } from '../turn-cancel.js';
@@ -110,12 +121,6 @@ export type RunStopReason = { readonly kind: 'max-turns'; readonly limit: number
  */
 export const RUN_STOP_CONFIG_KEY = 'nexus_run_stop';
 
-/** `withConfig` 收的那兩格：LangGraph 的步數上限與並行上限，語意同 LangGraph。 */
-interface LoopDefaults {
-  readonly recursionLimit?: number;
-  readonly maxConcurrency?: number;
-}
-
 /** 各掛鉤支援的跳轉目標；`canJumpTo` 宣告了別的就在建構時拋，不在跑到時靜靜忽略。 */
 const SUPPORTED_JUMPS: readonly (readonly [
   'beforeAgent' | 'beforeModel' | 'afterAgent',
@@ -131,10 +136,6 @@ const DEFAULT_RECURSION_LIMIT = 25;
 
 /** 沒給 `maxConcurrency` 時同一步的工具全部一起起跑，同 LangGraph。 */
 const UNBOUNDED = Number.POSITIVE_INFINITY;
-
-/** 一次 run 收到的輸入。 */
-type LoopInput =
-  { readonly messages?: readonly BaseMessage[]; readonly [key: string]: unknown } | Command;
 
 /** 一次 run 的觀察者：v3 事件、CLI 的 updates。 */
 interface RunObserver {
@@ -192,7 +193,6 @@ class Permits {
   #closed = false;
 
   /**
-   * @param index - 那顆呼叫在這一批的索引。
    * @returns 拿到名額是 `true`；這一批已經 {@link Permits.close} 是 `false`。
    */
   acquire(index: number): Promise<boolean> {
@@ -220,7 +220,6 @@ class Permits {
   }
 
   /**
-   * @param index - 那顆呼叫的索引。
    * @returns 交給 `RunSuspension.slot` 的名額。
    */
   of(index: number): CallPermit {
@@ -283,8 +282,6 @@ function runBounded(
 
 /**
  * 沒登記一步、也不在 `NATIVE_NOOP_CELLS`（`native-noop-cells.ts`） 上的那一格：native 只呼叫登記了的一步，建構時就拋，不在跑到時才發現。
- * @param middleware - 那一顆。
- * @param part - 那一格。
  */
 function unregisteredCell(middleware: LoopMiddleware, part: string): Error {
   return new Error(
@@ -376,9 +373,7 @@ class RunLink {
 
   /**
    * 接回。
-   * @param answers - 中斷 id → 答覆。
    * @param config - 接回這一段的 config。
-   * @returns 這一段的串流。
    * @throws {Error} 一顆都沒答，或有一顆 id 不在還沒答的提問裡；這時什麼都還沒動。
    */
   resume(
@@ -487,12 +482,11 @@ export interface NativeStateSnapshot {
 }
 
 /**
- * native loop 的 agent。形狀同 LangGraph 編出來的圖的成員，只有 harness 實際叫的那幾個（`streamEvents`、`stream`、`invoke`、`withConfig`，
- * 與只讀快取的 `getState`），沒有 `updateState`。thread 的 state 是這個實例的快取（`withConfig` 出來的共用同一份）：`messages` 由日誌推，
+ * native loop 的 agent。thread 的 state 是這個實例的快取（`withConfig` 出來的共用同一份）：`messages` 由日誌推，
  * 寫進去的路只有跑一輪（含 {@link NativeAgent.discardSuspended} 收回時套進已收完的寫入）、{@link NativeAgent.seedThread} 與
  * {@link NativeAgent.appendLoggedMessages}；其餘鍵（例如 `files`）只在快取裡，快取不在就沒有。
  */
-export class NativeAgent {
+export class NativeAgent implements LoopAgent {
   readonly #params: NativeAgentParams;
   readonly #threads: Map<string, LoopState>;
   /** 停在等待點、等答覆的 run，一條 thread 至多一顆；`withConfig` 出來的那一份共用同一張表。 */
@@ -524,7 +518,6 @@ export class NativeAgent {
   readonly #channels: StateChannels;
 
   /**
-   * @param params - 模型、提示詞、工具、middleware。
    * @param threads - thread 的 state；`withConfig` 出來的那一份共用同一張表。
    * @param defaults - `withConfig` 給的上限。
    * @param parked - 停在等待點的 run；`withConfig` 出來的那一份共用同一張表。
@@ -669,10 +662,14 @@ export class NativeAgent {
    * 續接時把日誌推出來的對話放進一條**還沒有快取**的 thread（重啟、冷復活、閒置逐出之後新建的 agent），之後由
    * {@link appendLoggedMessages} 跟著日誌往前推。
    * @param config - 帶 `configurable.thread_id`。
-   * @param messages - 從日誌推出來的對話。
-   * @throws 這條 thread 已經有快取：日誌以外的東西不能覆蓋它。
+   * @throws 這條 thread 已經有快取：日誌以外的東西不能覆蓋它；`guard` 拒收。
    */
-  seedThread(config: RunnableConfig, messages: readonly BaseMessage[]): void {
+  async seedThread(
+    config: ThreadConfig,
+    messages: readonly BaseMessage[],
+    guard: (messages: readonly BaseMessage[]) => void,
+  ): Promise<void> {
+    guard(messages);
     const threadId = threadIdOf(config);
     if (this.#threads.has(threadId)) {
       throw new Error(`native agent loop：thread "${threadId}" 已經有快取，不能再從日誌灌一次`);
@@ -685,9 +682,11 @@ export class NativeAgent {
    * 補的結果、被停止那則回覆的半段。
    * 工具結果只收快取裡最後一則帶呼叫的回覆**還懸著**的那幾顆；那一步還沒進快取就失敗的話，那幾則沒有對應的呼叫，接上去是孤兒。
    * @param config - 帶 `configurable.thread_id`。
-   * @param messages - 已經寫進日誌的那幾則。
    */
-  appendLoggedMessages(config: RunnableConfig, messages: readonly BaseMessage[]): void {
+  async appendLoggedMessages(
+    config: ThreadConfig,
+    messages: readonly BaseMessage[],
+  ): Promise<void> {
     const state = this.#stateOf(threadIdOf(config));
     const pending = pendingCallIds(state.messages);
     const accepted = messages.filter(
@@ -712,6 +711,14 @@ export class NativeAgent {
    * @param input - `{ messages }`，加上不以 `_` 開頭、`stateSchema` 宣告過的鍵（{@link StateChannels.inputOf}）；其餘的鍵丟掉。
    * @param config - 帶 `configurable.thread_id`。
    */
+  async stream(
+    input: LoopInput,
+    config: StreamConfig,
+  ): Promise<AsyncIterable<readonly [mode: string, payload: unknown]>>;
+  async stream(
+    input: LoopInput,
+    config?: RunnableConfig & { readonly streamMode?: string | readonly string[] },
+  ): Promise<AsyncIterable<unknown>>;
   async stream(
     input: LoopInput,
     config: RunnableConfig & { readonly streamMode?: string | readonly string[] } = {},
@@ -757,7 +764,7 @@ export class NativeAgent {
     config: RunnableConfig & { readonly version?: string },
   ): Promise<AsyncIterable<NativeProtocolEvent>> {
     if (isCommand(input)) return this.#resume(input, config);
-    const threadId = optionalThreadIdOf(config);
+    const threadId = callThreadId(config);
     if (threadId !== undefined && this.#parked.has(threadId)) {
       throw new Error(
         `native agent loop：thread "${threadId}" 還停在等人回答，先接回或收回（discardSuspended）再開下一次 run`,
@@ -787,12 +794,19 @@ export class NativeAgent {
    * 等核准那幾顆的日誌與對話由呼叫端寫：停止時是 pump 的 `#withdraw`；pump 的 `close()` 收線時兩樣都不寫。沒有掛著的 run 就什麼都不做。
    * @param config - 帶 `configurable.thread_id`。
    */
-  discardSuspended(config: RunnableConfig): void {
+  discardSuspended(config: ThreadConfig): void {
     const threadId = threadIdOf(config);
     const link = this.#parked.get(threadId);
     if (link === undefined) return;
     this.#parked.delete(threadId);
     link.suspension.withdraw();
+  }
+
+  async danglingCalls(
+    _config: ThreadConfig,
+    events: readonly SessionEvent[],
+  ): Promise<readonly DanglingCall[]> {
+    return danglingLoggedCalls(events);
   }
 
   #resume(command: Command, config: RunnableConfig): AsyncIterable<NativeProtocolEvent> {
@@ -881,7 +895,7 @@ export class NativeAgent {
     // 呼叫前就已中止：輸入不寫、拋 signal 的 reason，同 LangGraph 拿到已中止的 signal 時。
     if (config.signal?.aborted === true) throw abortReason(config.signal);
     // 沒給 thread 的一輪從空的 state 跑、跑完不留，同 LangGraph 沒有存檔點時。
-    const threadId = optionalThreadIdOf(config);
+    const threadId = callThreadId(config);
     const subagent = this.#params.subagent === true;
     const state = threadId === undefined || subagent ? emptyState() : this.#stateOf(threadId);
     const parentNs = subagent ? parentNamespaceOf(config) : undefined;
@@ -1290,8 +1304,8 @@ export class NativeAgent {
 
   /**
    * 前景子代理自己的 `writer`：前景子代理沒有自己的出口（出口只有經 `streamEvents` 跑的那一層有），事件走 root 那條，但帶叫起它的那顆 `task` 呼叫的命名空間。
-   * 不給的話子代理繼承 root 的 `writer`，`custom` 的命名空間是 `[]`，消費端把子代理的通知當成 root 的
-   * （[#2504](https://github.com/DemianLi/nexus-agent/issues/2504)）。巢狀的子代理各自蓋一層，命名空間逐層變深。
+   * 不給的話子代理繼承 root 的 `writer`，`custom` 的命名空間是 `[]`，消費端把子代理的通知當成 root 的。
+   * 巢狀的子代理各自蓋一層，命名空間逐層變深。
    * 找不到出口（root 不是經 `streamEvents` 跑）或命名空間（不在圖裡被叫）就沿用繼承來的。
    */
   #subagentWriter(config: RunnableConfig): { writer: (chunk: unknown) => void } | undefined {
@@ -1383,11 +1397,6 @@ function parentNamespaceOf(config: RunnableConfig): string | undefined {
   return typeof ns === 'string' && ns !== '' ? ns : undefined;
 }
 
-function optionalThreadIdOf(config: RunnableConfig): string | undefined {
-  const threadId = config.configurable?.['thread_id'];
-  return typeof threadId === 'string' && threadId !== '' ? threadId : undefined;
-}
-
 /** 最後一則帶工具呼叫的回覆裡還沒有結果的那幾顆呼叫。 */
 function pendingCallIds(messages: readonly BaseMessage[]): Set<string> {
   const last = messages.findLastIndex(
@@ -1406,7 +1415,7 @@ function pendingCallIds(messages: readonly BaseMessage[]): Set<string> {
 }
 
 function threadIdOf(config: RunnableConfig): string {
-  const threadId = optionalThreadIdOf(config);
+  const threadId = callThreadId(config);
   if (threadId === undefined) throw new Error('native agent loop 需要 configurable.thread_id');
   return threadId;
 }

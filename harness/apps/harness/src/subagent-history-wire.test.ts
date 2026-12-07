@@ -1,5 +1,5 @@
 /**
- * 背景子代理自己那份對話的歷史（[#871](https://github.com/DemianLi/nexus-agent/issues/871)）：真的組裝、真的 wire handler，
+ * 背景子代理自己那份對話的歷史：真的組裝、真的 wire handler，
  * 折進 `@nexus/wire` 的折疊器，看畫面拿到什麼。
  *
  * 要釘的事：人對子代理說的話（派出去那句與之後 `subagent.send` 的）、子代理自己的工具卡與回覆都讀得到，而且是**獨立**的一條對話
@@ -21,7 +21,9 @@ import {
   createWireClient,
   emptyConversation,
   reduceAll,
+  sessionStatsOf,
   subagentHistoryPath,
+  tokenUsageOf,
   UNFINISHED_TOOL_TEXT,
 } from '@nexus/wire';
 import type { ConversationEntry, ConversationState, Event } from '@nexus/wire';
@@ -30,11 +32,10 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
 import { readStoredSubagentSession } from './session-list.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler, WireHandlerOptions } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
@@ -48,14 +49,6 @@ afterEach(async () => {
   for (const handler of opened.splice(0)) await handler.close();
   await rm(dir, { recursive: true, force: true });
 });
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 /** 落盤夾具的一顆事件，`seq` 由寫的順序給。 */
 type Draft = Omit<SessionEvent, 'seq'>;
@@ -83,7 +76,7 @@ async function assemble(extra: Partial<WireHandlerOptions> = {}) {
           model: new ScriptedChatModel({
             turns: [
               { content: '先等閘門。', toolCalls: [{ name: 'gate', id: 'w-gate', args: {} }] },
-              { content: '做完了。' },
+              { content: '做完了。', usage: { inputTokens: 5, outputTokens: 2 } },
               { content: '第二次也做完了。' },
             ],
           }) as never,
@@ -127,7 +120,7 @@ async function assemble(extra: Partial<WireHandlerOptions> = {}) {
     createAgent: async () => {
       created += 1;
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         dispose: () => built.dispose(),
         attachSessions: composeAttachSessions(built),
@@ -154,7 +147,7 @@ async function assemble(extra: Partial<WireHandlerOptions> = {}) {
     })();
     await client.runStart('t1', '委派');
     const status = () => reduceAll(emptyConversation(), frames).subagentStatus ?? {};
-    await until(() => Object.keys(status()).length > 0);
+    await until(() => Object.keys(status()).length > 0, 5000);
     line.abort();
     return Object.keys(status())[0]!;
   }
@@ -208,6 +201,13 @@ describe('背景子代理自己的歷史', () => {
       aiTexts(state).includes('做完了。'),
     );
     expect(aiTexts(done)).toContain('做完了。');
+    expect(tokenUsageOf(done.projections)).toEqual({
+      inputTokens: 5,
+      outputTokens: 2,
+      uncachedInputTokens: 5,
+    });
+    expect(sessionStatsOf(done.projections)).toMatchObject({ steps: 2 });
+    expect(done.subagentProjections).toEqual({});
     expect(done.entries.find((entry) => entry.kind === 'tool')).toMatchObject({
       name: 'gate',
       status: 'done',
@@ -306,6 +306,30 @@ describe('背景子代理自己的歷史', () => {
     behave = 'throws';
     expect(await rig.client.subagentHistory('t1', id)).toMatchObject({ kind: 'rejected' });
     expect(rig.warnings.some((message) => message.includes('壞檔'))).toBe(true);
+    expect(rig.created()).toBe(0);
+  });
+
+  it('thread 沒載入：冷讀那份日誌的總帳與統計也在最新一頁，是它自己的值；不建 agent', async () => {
+    const events = [
+      { type: 'turn/start', seq: 0, time: 1, data: { kind: 'message', text: '冷的那句' } },
+      { type: 'model/start', seq: 1, time: 10, data: {} },
+      {
+        type: 'model/usage',
+        seq: 2,
+        time: 20,
+        data: { inputTokens: 700, outputTokens: 30, totalTokens: 730 },
+      },
+      { type: 'model/end', seq: 3, time: 30, data: {} },
+      { type: 'turn/end', seq: 4, time: 40, data: {} },
+    ] as unknown as SessionEvent[];
+    const rig = await assemble({ readSubagentSession: async () => events });
+    const cold = await folded(rig.client, 'bg-0123456789ab');
+    expect(tokenUsageOf(cold.projections)).toEqual({
+      inputTokens: 700,
+      outputTokens: 30,
+      uncachedInputTokens: 700,
+    });
+    expect(sessionStatsOf(cold.projections)).toEqual({ turns: 1, steps: 1, llmMs: 20, toolMs: 0 });
     expect(rig.created()).toBe(0);
   });
 

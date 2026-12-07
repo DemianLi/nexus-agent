@@ -27,6 +27,16 @@ describe('vite.config.ts', () => {
     const config = await resolveConfig({ configFile }, 'build', 'production');
     expect(config.command).toBe('build');
   });
+
+  it('建兩頁：對話頁 index.html 與登入頁 login.html，資源網址相對', async () => {
+    const config = await resolveConfig({ configFile }, 'build', 'production');
+    const input = config.build.rollupOptions.input as Record<string, string>;
+    expect(Object.keys(input).sort()).toEqual(['index', 'login']);
+    expect(input.index).toBe(fileURLToPath(new URL('../index.html', import.meta.url)));
+    expect(input.login).toBe(fileURLToPath(new URL('../login.html', import.meta.url)));
+    expect(existsSync(input.login!)).toBe(true);
+    expect(config.base).toBe('./');
+  });
 });
 
 /**
@@ -92,7 +102,7 @@ describe('裸的 cn 解析到 lib/utils.ts（#1523）', () => {
 });
 
 /**
- * tsconfig 帶 JSON 註解（#1633）：`paths` 裡 `@nexus/*` 那一段由 #1502 的產生器寫，前後各一行 `// BEGIN`／`// END` 標記。
+ * tsconfig 帶 JSON 註解：`paths` 裡 `@nexus/*` 那一段由 #1502 的產生器寫，前後各一行 `// BEGIN`／`// END` 標記。
  * `JSON.parse` 遇到註解會丟錯，讀這個檔一律走 TypeScript 自己的 `parseConfigFileTextToJson`。
  */
 function readTsconfig(): { compilerOptions: { paths: Record<string, string[]> } } {
@@ -110,7 +120,7 @@ describe('tsconfig 的 @nexus paths（#1633）', () => {
     expect(text).toContain('// END generated package aliases');
     const { paths } = readTsconfig().compilerOptions;
     expect(paths['@nexus/wire']).toEqual(['../harness/packages/nexus-wire/src/index.ts']);
-    // 條數與區塊有沒有漂移交給產生器的 `--check`（#1502）；這裡只管每一條都指到某個套件的 src 底下的 .ts。
+    // 條數與區塊有沒有漂移交給產生器的 `--check`；這裡只管每一條都指到某個套件的 src 底下的 .ts。
     const packages = Object.entries(paths).filter(([key]) => key.startsWith('@nexus/'));
     expect(packages.length).toBeGreaterThan(0);
     expect(packages.map(([key]) => key).sort()).toEqual([

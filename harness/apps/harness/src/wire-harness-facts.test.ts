@@ -1,5 +1,5 @@
 /**
- * `@nexus/wire` 的 `harness-facts.ts` 跟它的來源釘在一起（[#3147](https://github.com/DemianLi/nexus-agent/issues/3147)）。
+ * `@nexus/wire` 的 `harness-facts.ts` 跟它的來源釘在一起。
  *
  * web 的測試跟 wire 的值比，這一份讓 wire 的值跟來源比。來源改了字，這裡先紅，不會變成 web 靜靜對著舊值綠。
  */
@@ -12,7 +12,7 @@ import {
   SUBAGENT_MAX_TOKENS_REASON as CORE_MAX_TOKENS_REASON,
 } from '@nexus/core';
 import { EXTERNAL_MCP_CONTENT_NOTICE as CORE_MCP_NOTICE } from '@nexus/core';
-import { parseCommand, runsWhileBusy } from '@nexus/plugin-commands';
+import { parseCommand, runsWhileBusy } from '@nexus/commands/executor';
 import {
   EXIT_PLAN_MODE_TOOL_NAME as PLAN_TOOL,
   PLAN_KEEP_PLANNING_MESSAGE as PLAN_KEEP,
@@ -38,7 +38,7 @@ import {
 } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 import { TURN_TIMEOUT_REASON as HARNESS_TURN_TIMEOUT_REASON } from './settings/turn-timeout.js';
 
 const root = repositoryRoot();

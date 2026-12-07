@@ -1,11 +1,9 @@
 /**
- * 一輪失敗的錯誤碼（[#1844](https://github.com/DemianLi/nexus-agent/issues/1844)）與 `AUTH` 的原文只留伺服器日誌：
+ * 一輪失敗的錯誤碼與 `AUTH` 的原文只留伺服器日誌：
  * 真的 401 端點，訊息裡放一段假金鑰，走真的 `createLiveModel`＋`createNexusAgent`＋wire handler，
  * 即時下行與冷讀歷史拿到同一個碼。**零憑證、零外部連線**。
  */
 
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,7 +24,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { runCli } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { listenHttp } from './fake-openai.testkit.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { ambientCredentials } from './credentials.js';
 import type { CredentialService } from './credentials.js';
 import {
@@ -41,12 +40,12 @@ import { composeAttachSessions } from './session-attach.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const LEAK = 'sk-FAKE-LEAK-1234567890';
 
-let server: Server;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let status = 401;
 let midStream = false;
@@ -59,7 +58,7 @@ beforeEach(async () => {
   hits = 0;
   vi.stubEnv(LIVE_API_KEY_ENV, 'fake-key-for-loopback');
   dir = await mkdtemp(join(tmpdir(), 'nexus-turn-failure-'));
-  server = createServer((request, response) => {
+  upstream = await listenHttp((request, response) => {
     hits += 1;
     request.resume();
     if (midStream) {
@@ -72,16 +71,13 @@ beforeEach(async () => {
     response.writeHead(status, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ error: { message: `Incorrect API key: ${LEAK}`, type: 'x' } }));
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const address = server.address() as { port: number };
-  baseUrl = `http://127.0.0.1:${String(address.port)}/v1`;
+  baseUrl = upstream.baseUrl;
 });
 
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await upstream.close({ closeAllConnections: true });
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -108,14 +104,6 @@ const workerPlugin = (model: unknown): PluginEntry => ({
   },
 });
 
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
-
 /** 真的組裝跑一輪到 `done` 成立，回即時下行、冷讀歷史（含背景子代理各自的）與伺服器日誌。 */
 async function runThroughWire(
   model: unknown,
@@ -134,7 +122,7 @@ async function runThroughWire(
     auth: TEST_BROWSER_AUTH,
     warn: (message) => warnings.push(message),
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: emptyCommandPoint(),
       dispose: () => built.dispose(),
       attachSessions: composeAttachSessions(built),
@@ -380,7 +368,7 @@ describe('一輪失敗的錯誤碼', () => {
 describe('pump 的邊界', () => {
   it('補結果也失敗（AggregateError）：frame 與 turn/failed 同一個碼，原文照樣進伺服器日誌', async () => {
     const auth = Object.assign(new Error(`401 ${LEAK}`), { status: 401 });
-    const agent = {
+    const agent = fakePumpAgent({
       streamEvents: async () =>
         (async function* () {
           pump.sessionLog.append('tool/call', { callId: 'c', name: 'x', arguments: '{}' });
@@ -399,8 +387,10 @@ describe('pump 的邊界', () => {
       getState: async () => {
         throw new Error('存檔點讀不到');
       },
-      updateState: async () => ({}),
-    } as unknown as PumpAgent;
+      appendLoggedMessages: async () => {
+        throw new Error('存檔點讀不到');
+      },
+    });
     const warnings: string[] = [];
     const pump: ThreadPump = new ThreadPump(
       agent,
@@ -441,7 +431,7 @@ describe('取消', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const agent = {
+    const agent = fakePumpAgent({
       streamEvents: async () =>
         (async function* () {
           await held;
@@ -458,8 +448,7 @@ describe('取消', () => {
           throw auth;
         })(),
       getState: async () => ({ values: {} }),
-      updateState: async () => ({}),
-    } as unknown as PumpAgent;
+    });
     const pump = new ThreadPump(agent, 'cancel');
     const frames: Event[] = [];
     const line = new AbortController();

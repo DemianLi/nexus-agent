@@ -45,6 +45,7 @@ import type { ModelRoute } from './model-route.js';
 import type { ApprovalPolicyValue } from './approval-policy.js';
 import type { SandboxMode } from './sandbox.js';
 import type { PresentedFile } from './deliverables.js';
+import { latestTurnView, startsLogicalTurn } from './turn-fold.js';
 import type { FeedbackRecord, MessageFeedbackDelete, MessageFeedbackPut } from './feedback.js';
 import type { GoalChangeMeta, GoalId } from './goal.js';
 import type { InboxSplice, SubagentSettleReason } from './inbox.js';
@@ -63,7 +64,7 @@ import type { ToolErrorInfo } from './tool-error-codes.js';
  * **種類是 {@link SessionEventMap} 的鍵，而鍵不全在核心**（[#679](https://github.com/DemianLi/nexus-agent/issues/679)
  * 第 4 步，照 dsh 的 `SessionEventType = keyof SessionEventMap`）：核心留下的是跨 plugin 的流程骨架（輪、中斷、模型
  * 呼叫、訊息、壓縮、工具、子代理、回饋、收件匣），領域的種類由擁有者用 `declare module '@nexus/core'` 補——
- * `command/*`（`@nexus/plugin-commands`）、`goal/change`（`@nexus/plugin-goal`）、`todo/write`（`@nexus/plugin-todo`）、
+ * `command/*`（`@nexus/commands`）、`goal/change`（`@nexus/plugin-goal`）、`todo/write`（`@nexus/plugin-todo`）、
  * `plan/mode`（`@nexus/plugin-plan-mode`）、`sandbox/mode`（`@nexus/plugin-sandbox-policy`）、`deliverables/presented`
  * （`@nexus/plugin-present`）、`workspace/changes`（`@nexus/plugin-workspace-changes`）、`session/title*`
  * （`harness/apps/harness/src/session-title.ts`）。**宣告合併是以編譯單元為單位的**：一個套件只看得到自己 import 的擁有者補的
@@ -630,7 +631,7 @@ export interface SessionEventMap {
    * 值在它之前就決定了，命令那條路上根本沒出現過。
    *
    * **它回得到執行期。** CLI 的 `--resume <run 目錄>` 與 serve 碰到以前寫過的 thread 都讀回
-   * 那一份日誌，最後一顆就是起始那一格（`sandbox-mode.ts` 的 `recordedSandboxMode`）——
+   * 那一份日誌，最後一顆就是起始那一格（`sandbox.ts` 的 `recordedSandboxMode`）——
    * [#251](https://github.com/DemianLi/nexus-agent/issues/251) 的門 A。
    *
    * **事件擴充住在 core 了**（[#1491](https://github.com/DemianLi/nexus-agent/issues/1491) Q5，前例 `permission/preset`、`todo/write`）：
@@ -1460,7 +1461,7 @@ export interface SessionEventMap {
    * **事件擴充住在 core 了**（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463) Q2 (a)）：以前是 `@nexus/plugin-todo`
    * 對 `@nexus/core` 寫 `declare module`，而遷上樹之後那顆插件不能 import `@nexus/core`（#1420 的 lint），宿主又有五處靠
    * `import type {}` 把這個擴充帶進來。前例 `feedback/*` 三顆也住在這裡。生產者仍是 `@nexus/plugin-todo` 的 `todo_write`，
-   * 不變量在它的 `invariant.ts`。
+   * 驗證在它的工具裡。
    */
   'todo/write': { readonly todos: readonly TodoItem[] };
   /**
@@ -1515,8 +1516,8 @@ export interface SessionEventMap {
    * **建構子是唯一合法的寫者**，seed 已經以一顆它結尾時不再補（重開一份沒動過的會話不
    * 疊標記）。它存在的理由是 seed 的歷史與這個行程的活動**逐位元組長得一樣**：一顆在它
    * 之前沒配到的開頭（`turn/start`、`command/run`、`interrupt/raised`）屬於一個已經結束
-   * 的生命週期，不管它是怎麼結束的。所以讀「當前這一段」的人與帶開關狀態的配套入口都
-   * 要在這裡重設——見 {@link currentTurnStart} 與 core、todo、commands 三份配套入口。
+   * 的生命週期，不管它是怎麼結束的。所以讀「當前這一段」的人與帶開關狀態的檢查都
+   * 要在這裡重設——見 {@link currentTurnStart} 與 {@link ./session-relationships.ts | createSessionRelationshipChecker}。
    *
    * **`inherited: true` 是分叉的切點**（[#1579](https://github.com/DemianLi/nexus-agent/issues/1579)，照 dsh 的
    * `{ inherited?: true }`，`packages/core/session/src/types.ts:428`，`687f282e`）：它之前的事件是從另一份會話複製來的前綴，
@@ -1585,7 +1586,7 @@ export function SessionLogOffset(value: number): SessionLogOffset {
  *
  * **刻意是分配式的條件型別，不是 interface。** 寫成 `interface { type: T; data:
  * SessionEventMap[T] }` 的話，`SessionEvent`（T 是整個 union）的 `data` 是所有酬載的
- * 聯集，而 `event.type === 'command/run'` **narrow 不動它**——不變量檢查與遙測投影都
+ * 聯集，而 `event.type === 'command/run'` **narrow 不動它**——遙測投影這類讀方就
  * 只拿得到聯集，只能靠轉型硬讀。分配之後 `SessionEvent` 是六個具體形狀的 union，
  * `type` 就是它的判別欄位。
  */
@@ -1733,7 +1734,7 @@ function validateTurnEndReason(reason: unknown, subject: string): void {
 }
 
 /** 信封上的鍵，照 dsh `assertSessionEventEnvelope` 的白名單；nexus 沒有 `surfaceOp`、`sourceEventSeqs`。 */
-const SESSION_EVENT_ENVELOPE_KEYS: ReadonlySet<string> = new Set([
+export const SESSION_EVENT_ENVELOPE_KEYS: ReadonlySet<string> = new Set([
   'type',
   'seq',
   'time',
@@ -1856,9 +1857,6 @@ export const MESSAGE_PROJECTION_EVENT_TYPES = [
   'compaction/prune',
   'compaction/truncate-args',
 ] as const satisfies readonly SessionEventType[];
-
-/** {@link MESSAGE_PROJECTION_EVENT_TYPES} 的成員。 */
-export type MessageProjectionEventType = (typeof MESSAGE_PROJECTION_EVENT_TYPES)[number];
 
 /**
  * 這個原型是不是某個 realm 的內建原型，而且 constructor 是引擎原生的那一支。照 dsh `hasIntrinsicConstructor`
@@ -2220,7 +2218,7 @@ export function materializeAppendBatch(events: readonly SessionEvent[]): readonl
  * 原地深凍一整張物件圖，回傳同一個值。照 dsh `deepFreeze`（`packages/util/values/src/index.ts:210-239`，`687f282e`）：
  * **迭代，不遞迴**（深巢狀不撞 `RangeError`）；`WeakSet` 去重；活的 `AbortSignal` 不凍。
  */
-function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T): T {
   const seen = new WeakSet<object>();
   const pending: (
     | { readonly kind: 'visit'; readonly node: unknown }
@@ -2342,7 +2340,7 @@ export interface SessionLogOptions {
    *
    * 照 dsh 的帶 seed 建構（`packages/core/session/src/index.ts:477-497,584-609`，`c291e79`）：
    * seed **不發給任何觀察者**——建構當下本來就沒有人訂閱，而之後掛上來的消費者要看歷史
-   * 就自己讀 {@link SessionLog.events}（持久化協調器、參與者、不變量都是這樣接的）。
+   * 就自己讀 {@link SessionLog.events}（持久化協調器與參與者都是這樣接的）。
    * seed 結尾自動補一顆 `session/end-seed`，已經以它結尾的不再補。
    *
    * 每一顆照 `append` 的規矩拷、凍：從磁碟讀回來的是純物件，不凍的話「改不動」只對這個
@@ -2369,24 +2367,10 @@ export interface SessionAppendOptions {
 /**
  * 一份日誌**看得到的那一面**：身分、長度、事件。沒有 `append`，也沒有 `subscribe`。
  *
- * 它是為了 {@link ./invariants.ts | InvariantSubject} 而存在的。那條路的語義是「觀察，
- * 違規時 `fail`」——`fail` 的型別甚至是 `never`。在這之前它交出的是完整的
- * {@link SessionLog}，於是**任何註冊了配套入口的 package 都寫得動會話日誌**：通道的
- * 名字說它只是來看的，型別說它可以寫。
+ * 交給只該看、不該寫的人（例如參與者拿到的 root 日誌）。要寫日誌走 {@link ./sessions.ts | registry.sessions}，
+ * 那個通道的名字認這件事。
  *
- * **這是照 dsh，不是我們自己加嚴。** dsh 的不變量註冊表交給配套入口的是一個乾淨的子
- * Cordis context——`InvariantInstaller` 的簽章是 `(ctx, fail)`
- * （`references/deepseek-harness/packages/runtime-diagnostics/invariants/src/index.ts:32`），
- * `register()` 裡是 `ctx.plugin(installInvariant)`（同檔 `:160-168`），**註冊表一份
- * session 都不交**。要看得到 session 的配套入口自己 `inject: ['sessions']`
- * （`packages/goal/goal/src/invariant.ts:71`），而那樣拿到的 `Session` 是寫得動的
- * （`append` 在 `packages/core/session/src/index.ts:602`）。
- *
- * 所以 dsh 的答案不是「配套入口不准寫」，是「**寫入要另外去要**」。收窄之後我們一樣：
- * 要寫日誌走 {@link ./sessions.ts | registry.sessions}，那個通道的名字認這件事。
- *
- * **收窄只發生在型別上。** 接線那一層傳的仍然是同一個 `SessionLog` 實例
- * （`invariants.ts` 的 `log: options.log`），runtime 上 `append` 還在，一個 cast 就穿得
+ * **收窄只發生在型別上。** 傳的仍然是同一個 `SessionLog` 實例，runtime 上 `append` 還在，一個 cast 就穿得
  * 過去。這裡要擋的是順手寫一筆，不是惡意。包一層真物件換不到多少，卻要記得 `length`
  * 與 `events` 都得是 getter——照抄成快照的話，重播之後讀到的是凍住的那一份。
  *
@@ -2677,17 +2661,6 @@ export class SessionLog implements SessionLogView {
 /**
  * 最後一顆 `turn/start` 的位置——也就是**當前這一段物理輪次的頭**。
  *
- * ## 為什麼這個走法要有一個擁有者
- *
- * 讀日誌有兩種走法，而它們的答案不一樣：**往回追鏈**（`resume` 一路穿過去找根）回答
- * 「這條鏈的根是不是人」，**只讀當前這一段**回答「我現在人在哪一輪裡」。第二種今天有
- * 三個消費者——goal 工具的續行輪次授權、續行排程器的就緒判準，以及底下那個中斷檢查。
- * 三份各寫一次的話，某一份哪天多穿一格，而**多穿的那一格不會讓任何測試變紅**：它只是
- * 讓一個更早的輪次替現在這一輪背書。
- *
- * 所以走法住在**詞彙的擁有者**旁邊，兩種走法各自有一個名字，見
- * `@nexus/plugin-goal` 的 `authority.ts` 檔頭那張對照。
- *
  * **往回找只找到最後一顆 `session/end-seed` 為止。** 那顆之前的輪屬於上一個行程——它
  * 開著沒收，是當掉還是被關掉，這裡分不出來也不必分。越過去的話，resume 之後的每一個
  * 消費者都會以為自己人在上一個行程那一輪裡：續行判成 `turn-open`、一顆沒人答得了的
@@ -2698,12 +2671,7 @@ export class SessionLog implements SessionLogView {
  *   還沒有時是 `-1`。
  */
 export function currentTurnStart(events: readonly SessionEvent[]): number {
-  for (let at = events.length - 1; at >= 0; at -= 1) {
-    const type = events[at]?.type;
-    if (type === 'session/end-seed') return -1;
-    if (type === 'turn/start') return at;
-  }
-  return -1;
+  return latestTurnView(events).start;
 }
 
 /**
@@ -2721,13 +2689,8 @@ export function currentTurnStart(events: readonly SessionEvent[]): number {
  * @returns 開著的那一輪的 `turn/start` 索引；沒有開著的是 `-1`。
  */
 export function openTurnStart(events: readonly SessionEvent[]): number {
-  const start = currentTurnStart(events);
-  if (start < 0) return -1;
-  for (let at = start + 1; at < events.length; at += 1) {
-    const type = events[at]?.type;
-    if (type === 'turn/end' || type === 'turn/failed') return -1;
-  }
-  return start;
+  const view = latestTurnView(events);
+  return view.phase === 'open' ? view.start : -1;
 }
 
 /** 開新的邏輯輪的那一種 `turn/start`：`kind` 收窄成不是 `resume`。守衛的假支不會被誤收窄掉整個 `turn/start`。 */
@@ -2739,19 +2702,17 @@ export type LogicalTurnStartEvent = Omit<SessionEvent<'turn/start'>, 'data'> & {
  * 這一顆**開不開新的邏輯輪**：是 `turn/start`，而且 `kind` 不是 `resume`（[#682](https://github.com/DemianLi/nexus-agent/issues/682)）。
  *
  * 一筆事件屬於哪一輪，規則是「由 `seq` 往前找最近一顆開邏輯輪的 `turn/start`」——`resume` 是回覆核准，
- * 接著上一輪停在核准點的那幾顆呼叫，不另開一輪。這條規則原本每個讀方各寫一次，**多寫一份的人把
- * `resume` 當成新輪，不會讓任何測試變紅**（只是畫面上多一輪、評分掛錯輪），所以跟
- * {@link currentTurnStart} 一樣住在詞彙的擁有者旁邊。
+ * 接著上一輪停在核准點的那幾顆呼叫，不另開一輪。
  *
  * 逐顆的述詞，不是往回走：讀方都是往前折的迴圈或觀察者。它只回答「這一顆開不開新的邏輯輪」，
  * `session/end-seed` 留給各讀方自己處理（各份對「end-seed 之後來的 `resume`」的假設不一樣，見 #682）。
- * 不是 `turn/start` 的事件回 `false`。長期照 dsh 讓 `turn/start` 自己帶輪號的話，這個述詞是要改的那一處。
+ * 不是 `turn/start` 的事件回 `false`。
  *
  * @param event - 日誌的一顆事件。
  * @returns 開新的邏輯輪就是 `true`。
  */
 export function isLogicalTurnStart(event: SessionEvent): event is LogicalTurnStartEvent {
-  return event.type === 'turn/start' && event.data.kind !== 'resume';
+  return startsLogicalTurn(event);
 }
 
 /**
@@ -2766,10 +2727,5 @@ export function isLogicalTurnStart(event: SessionEvent): event is LogicalTurnSta
  * @returns 當前這一段裡有 `interrupt/raised` 時為真。
  */
 export function hasUnansweredInterrupt(events: readonly SessionEvent[]): boolean {
-  const start = currentTurnStart(events);
-  if (start < 0) return false;
-  for (let at = start + 1; at < events.length; at += 1) {
-    if (events[at]?.type === 'interrupt/raised') return true;
-  }
-  return false;
+  return latestTurnView(events).interruptRaised;
 }

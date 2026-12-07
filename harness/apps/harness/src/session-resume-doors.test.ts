@@ -1,12 +1,7 @@
 /**
- * **「會話 resume」在我們這裡不是一扇門，是兩扇。** 門 A（會話日誌的回讀）2026-09-11 開了
- * ——CLI 的 `--resume`（[#251](https://github.com/DemianLi/nexus-agent/issues/251)）；門 B（落盤
- * checkpointer）那張卡決定不開。這一份原本把「兩扇都關著」釘成**翻得了面**的絆索：門 A 那一半
- * 已經翻面成它的形狀驗收，門 B 那一半照舊。
+ * **「會話 resume」在我們這裡不是一扇門，是兩扇。** 門 A（會話日誌的回讀）開著：CLI 的 `--resume`、
+ * serve 重開；門 B（落盤 checkpointer）關著。這一份驗門 A 的形狀，並把門 B 關著釘成絆索。
  *
- * 圖是 [#190](https://github.com/DemianLi/nexus-agent/issues/190)，這一份是它第 1 格
- * （`agent/session-start`）掉出來的 [#201](https://github.com/DemianLi/nexus-agent/issues/201)
- * 再掉出來的 [#203](https://github.com/DemianLi/nexus-agent/issues/203)。
  * **這一份不建 resume**——門 A 的實作在 `@nexus/core` 與 `assembly-root.ts`，行為驗在
  * `session-resume.test.ts`；這裡只守形狀，與守著門 B。
  *
@@ -15,47 +10,29 @@
  * | 狀態 | 住在哪 | 哪扇門帶得回來 |
  * | --- | --- | --- |
  * | 虛擬檔案系統 | `langgraph`：graph state ／ checkpointer；native：agent 行程內的 thread 快取（`files`，沒有 checkpointer） | **門 B**（只有 `langgraph` 有這扇門）；兩個 loop 續接都從空的開始 |
- * | 工具結果暫存（#734） | 主機的私有目錄，按會話分目錄 | 不靠門；續接用同一把會話鑰匙找回 |
+ * | 工具結果暫存 | 主機的私有目錄，按會話分目錄 | 不靠門；續接用同一把會話鑰匙找回 |
  * | 對話訊息 | graph state，**從會話日誌推回來** | **門 A** |
  * | goal 的相位與輪次、`turn/*`、沙箱模式、計劃模式 | 會話日誌 | **門 A** |
  *
- * **這條裂縫原本是兩個相反決定的交點**：todo 走事件不走 graph state 是寫下來的判準
- * （`plugin-todo/src/index.ts`），plan-mode 走 graph state 是登記過的偏離。只開一扇門，
- * 回來的會話會是半個，而**哪一半是真相，是開門之前就要決定的事**。#251 決定了：只開門 A，
- * 回來的是日誌那一半；它的第二刀把計劃模式搬進日誌、收回了那條偏離。
- * [#306](https://github.com/DemianLi/nexus-agent/issues/306) 讓對話也走門 A：日誌是對話的真相，
- * 模型歷史由它推出來、灌回 graph state（`conversation-restore.ts`），**不是開門 B**。今天從頭開始的只剩門 B
- * 那兩樣。todo 的事件在日誌上，但沒有讀方重建它；模型從推回來的對話裡記得它。
+ * 只開一扇門，回來的會話會是半個，而**哪一半是真相，是開門之前就要決定的事**：只開門 A，
+ * 回來的是日誌那一半。對話也走門 A：日誌是對話的真相，模型歷史由它推出來、灌回 graph state
+ * （`conversation-restore.ts`），**不是開門 B**。從頭開始的只剩門 B 那兩樣。todo 的事件在日誌上，但沒有讀方重建它；模型從推回來的對話裡記得它。
  *
  * ## 門 B 的絆索
  *
- * 門 A 原本有兩條：`SessionStore.create` 撞到已存在的就拒絕（`jsonl-session-store.ts` 的
- * `open(path, 'wx')`），與這一份下半那兩張結構表。開門之後前者照樣成立——續接走 `resume`
- * 不走 `create`——後者翻面成了形狀驗收。**門 B 本來一條都沒有**——換掉組裝點那一行不會
- * 撞到任何東西——所以這一份補上它。
+ * 換掉組裝點那一行，除了這一份之外不會撞到任何東西。
  *
  * ## 這條絆索釘得到什麼、釘不到什麼
  *
  * 下面第一層掃的是**整棵樹上「誰 `new` 了一顆 checkpointer」**，不是「`assembly-root.ts` 那一行還在
- * 不在」。今天的答案是恰好一處，而那一處在 `createCliAgent` 裡——**`serve-run.ts` 走的是同一個
+ * 不在」。答案是恰好一處，而那一處在 `createCliAgent` 裡——**`serve-run.ts` 走的是同一個
  * 組裝點**（它呼叫 `createCliAgent`，不自己 `createNexusAgent`），所以釘一處就把 CLI 與 web
  * 兩條產品路徑都蓋住了。
  *
- * **明著在柵欄外的兩處**：`eval/runner.ts` 與 `spike/spike-agent.ts` 也呼叫
- * `createNexusAgent`，但**兩處都不給 checkpointer**（`eval/runner.ts` 那個「沒有 checkpointer」
- * 甚至是核准閘門今天走 `no-channel` 的原因，那一段自己記著）。它們哪天長出一顆，下面那張
- * 表就會多一列而當場紅——**那正是該響的時候**。
+ * （eval 走相容層的 `assembly.create`，也就是 `createCliAgent`，在這道柵欄裡。）
  *
- * **釘的是會翻面的那個宣稱本身，不是數量**（承
- * [#195](https://github.com/DemianLi/nexus-agent/issues/195) 與
- * [#199](https://github.com/DemianLi/nexus-agent/issues/199)）：一張 `path: 那一行` 的有序
+ * **釘的是會翻面的那個宣稱本身，不是數量**：一張 `path: 那一行` 的有序
  * 清單改起來要看內容，`toHaveLength(1)` 不用。
- *
- * ## 這一份不做什麼
- *
- * 不換 checkpointer、不碰 `onlyBuiltDependencies`、不動 goal 的 `activation` 語義（保證它的
- * 是折疊規則不只是壽命：`service.ts` 讓重放時每一顆 `goal/change` 都主動打回 `disarmed`，
- * 續接回來的目標因此一律要人重新授權）。
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
@@ -124,11 +101,11 @@ function saverConstructions(): string[] {
 }
 
 /**
- * 今天全樹唯一那一處。**這是 characterization：它記的是現況，不是理想形狀。**
+ * 全樹唯一那一處。**這是 characterization：它記的是現況，不是理想形狀。**
  *
  * `MemorySaver` 是 process 內的，重啟就沒——**門 B 關著**。
  *
- * 這一行只在 `langgraph` 下建（native 不建存檔點，[#2360](https://github.com/DemianLi/nexus-agent/issues/2360)）。字面跟著組裝點走；
+ * 這一行只在 `langgraph` 下建（native 不建存檔點）。字面跟著組裝點走；
  * **建的是同一顆、只有這一處、不耐久**，這三件事變了才是門動了，要照失敗訊息裡那兩個目的地走。
  */
 const THE_ONLY_SAVER = [
@@ -166,7 +143,7 @@ const DOOR_B_GUIDANCE = (paths: readonly string[]): string =>
 /**
  * 失敗訊息裡那兩個目的地，**逐一從磁碟讀過**。
  *
- * 讀而不 glob：檔案改名要 `ENOENT`，**不能靜靜地掃不到**（同 #195 的做法）。第二個目的地
+ * 讀而不 glob：檔案改名要 `ENOENT`，**不能靜靜地掃不到**。第二個目的地
  * 另外用了 `TOOL_RESULT_STASH_PREFIX` 這個 import——那一格連名字都不必猜，編譯器會擋。
  */
 const DESTINATIONS = [
@@ -176,10 +153,6 @@ const DESTINATIONS = [
 
 /** 每個目的地必須還講著那件事。**錨點選的是改寫時不會動的那一句。** */
 const DESTINATION_ANCHORS: readonly (readonly [string, readonly string[]])[] = [
-  // 原本第一格是 plan-mode 的 `index.ts`，錨在「但計劃模式沒有跟著搬，而理由不是慣性」：
-  // 門 B 一開計劃模式會從 checkpointer 回來。#251 的第二刀把計劃模式搬進日誌，那一格不再是
-  // 門 B 的事——同一刀之前，goal 的 `tools.ts` 那一格也是這樣走的。之後改錨在 `cli.ts` 說「對話從頭
-  // 開始」的那一行披露上；#306 讓對話從日誌推回來，那句話沒了，門 B 一開會撞上的是灌回對話的那一步。
   [DESTINATIONS[0], ['不是把 checkpointer 落盤']],
   [DESTINATIONS[1], ['TOOL_RESULT_STASH_PREFIX']],
 ];
@@ -209,10 +182,7 @@ describe('門 B：落盤 checkpointer', () => {
 /**
  * `SessionLogOptions` 的每一格逐個列出來。
  *
- * **這張表原本是門 A 的絆索**：當時只有 `onListenerError` 一格，註解寫著「門 A 開的樣子就是
- * 這裡多一格」。[#251](https://github.com/DemianLi/nexus-agent/issues/251) 開門的那天它照設計
- * 紅在 `typecheck`（`TS1360: Property 'seed' is missing`），現在翻面成形狀的驗收：**seeded 路
- * 是一個建構選項，而且只有這一個**。再長一格，仍然紅在這裡。
+ * **seeded 路是一個建構選項，而且只有這一個**。再長一格就紅在這裡（`typecheck`）。
  */
 const SESSION_LOG_OPTIONS = {
   onListenerError: true,
@@ -244,7 +214,7 @@ describe('門 A：會話日誌的 seeded 路', () => {
     expect(Object.keys(SESSION_LOG_STATICS)).toEqual(['prototype']);
   });
 
-  /** 沒給 seed 的行為不能跟著動——原本那條絆索的行為半邊，原樣留著。 */
+  /** 沒給 seed 的行為不能跟著動。 */
   it('一份新日誌仍然從空的開始，`seq` 從 0 起算', () => {
     const log = new SessionLog('door-a');
     expect(log.length).toBe(0);

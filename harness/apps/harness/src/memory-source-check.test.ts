@@ -1,10 +1,10 @@
 /**
- * `serve` 起動時檢查 `memory` 來源（[#2271](https://github.com/DemianLi/nexus-agent/issues/2271)）。
+ * `serve` 起動時檢查 `memory` 來源。
  *
  * 從 `runServe` 起量：真的 serve、出貨的組裝、`--patch` 掛上的 `memory` 插件。
  */
 
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,20 +13,19 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 async function scratch(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join('/var/tmp', prefix));
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { base: '/var/tmp' });
 }
 
 const memoryRows = (sources: readonly string[]): string => `- insert:

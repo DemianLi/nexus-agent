@@ -4,7 +4,7 @@
       [
         {
           "type": "system",
-          "content": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+          "content": "\nActions that need approval are sent to the user to approve; without an approval channel they are refused."
         },
         {
           "type": "human",
@@ -21,15 +21,11 @@
             },
             {
               "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
+              "text": "\nYou are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval go to the user, and you wait for the answer. Do not retry a denied operation; when the task needs access beyond that scope, state the limitation in your reply so the delegating agent can handle it."
             },
             {
               "type": "text",
-              "text": "\n你是被委派的子代理：你的權限範圍在啟動時就固定了，無法在這個 session 裡擴大——需要核准的操作會交給使用者決定，在使用者回答之前你會等著。操作被拒絕時，不要重試被拒絕的操作；任務需要超出這個範圍時，在回覆裡說明這個限制，讓委派你的 agent 處理。"
-            },
-            {
-              "type": "text",
-              "text": "\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+              "text": "\nActions that need approval are sent to the user to approve; without an approval channel they are refused."
             }
           ]
         },
@@ -48,15 +44,11 @@
             },
             {
               "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
+              "text": "\nYou are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval go to the user, and you wait for the answer. Do not retry a denied operation; when the task needs access beyond that scope, state the limitation in your reply so the delegating agent can handle it."
             },
             {
               "type": "text",
-              "text": "\n你是被委派的子代理：你的權限範圍在啟動時就固定了，無法在這個 session 裡擴大——需要核准的操作會交給使用者決定，在使用者回答之前你會等著。操作被拒絕時，不要重試被拒絕的操作；任務需要超出這個範圍時，在回覆裡說明這個限制，讓委派你的 agent 處理。"
-            },
-            {
-              "type": "text",
-              "text": "\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+              "text": "\nActions that need approval are sent to the user to approve; without an approval channel they are refused."
             }
           ]
         },
@@ -99,15 +91,11 @@
             },
             {
               "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
+              "text": "\nYou are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval go to the user, and you wait for the answer. Do not retry a denied operation; when the task needs access beyond that scope, state the limitation in your reply so the delegating agent can handle it."
             },
             {
               "type": "text",
-              "text": "\n你是被委派的子代理：你的權限範圍在啟動時就固定了，無法在這個 session 裡擴大——需要核准的操作會交給使用者決定，在使用者回答之前你會等著。操作被拒絕時，不要重試被拒絕的操作；任務需要超出這個範圍時，在回覆裡說明這個限制，讓委派你的 agent 處理。"
-            },
-            {
-              "type": "text",
-              "text": "\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+              "text": "\nActions that need approval are sent to the user to approve; without an approval channel they are refused."
             }
           ]
         },
@@ -167,7 +155,7 @@
       [
         {
           "type": "system",
-          "content": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+          "content": "\nActions that need approval are sent to the user to approve; without an approval channel they are refused."
         },
         {
           "type": "human",
@@ -238,7 +226,7 @@
       [
         {
           "type": "system",
-          "content": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+          "content": "\nActions that need approval are sent to the user to approve; without an approval channel they are refused."
         },
         {
           "type": "human",
@@ -255,15 +243,11 @@
             },
             {
               "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
+              "text": "\nYou are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval go to the user, and you wait for the answer. Do not retry a denied operation; when the task needs access beyond that scope, state the limitation in your reply so the delegating agent can handle it."
             },
             {
               "type": "text",
-              "text": "\n你是被委派的子代理：你的權限範圍在啟動時就固定了，無法在這個 session 裡擴大——需要核准的操作會交給使用者決定，在使用者回答之前你會等著。操作被拒絕時，不要重試被拒絕的操作；任務需要超出這個範圍時，在回覆裡說明這個限制，讓委派你的 agent 處理。"
-            },
-            {
-              "type": "text",
-              "text": "\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+              "text": "\nActions that need approval are sent to the user to approve; without an approval channel they are refused."
             }
           ]
         },
@@ -282,15 +266,11 @@
             },
             {
               "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
+              "text": "\nYou are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval go to the user, and you wait for the answer. Do not retry a denied operation; when the task needs access beyond that scope, state the limitation in your reply so the delegating agent can handle it."
             },
             {
               "type": "text",
-              "text": "\n你是被委派的子代理：你的權限範圍在啟動時就固定了，無法在這個 session 裡擴大——需要核准的操作會交給使用者決定，在使用者回答之前你會等著。操作被拒絕時，不要重試被拒絕的操作；任務需要超出這個範圍時，在回覆裡說明這個限制，讓委派你的 agent 處理。"
-            },
-            {
-              "type": "text",
-              "text": "\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+              "text": "\nActions that need approval are sent to the user to approve; without an approval channel they are refused."
             }
           ]
         },
@@ -333,15 +313,11 @@
             },
             {
               "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
+              "text": "\nYou are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval go to the user, and you wait for the answer. Do not retry a denied operation; when the task needs access beyond that scope, state the limitation in your reply so the delegating agent can handle it."
             },
             {
               "type": "text",
-              "text": "\n你是被委派的子代理：你的權限範圍在啟動時就固定了，無法在這個 session 裡擴大——需要核准的操作會交給使用者決定，在使用者回答之前你會等著。操作被拒絕時，不要重試被拒絕的操作；任務需要超出這個範圍時，在回覆裡說明這個限制，讓委派你的 agent 處理。"
-            },
-            {
-              "type": "text",
-              "text": "\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+              "text": "\nActions that need approval are sent to the user to approve; without an approval channel they are refused."
             }
           ]
         },
@@ -401,7 +377,7 @@
       [
         {
           "type": "system",
-          "content": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+          "content": "\nActions that need approval are sent to the user to approve; without an approval channel they are refused."
         },
         {
           "type": "human",

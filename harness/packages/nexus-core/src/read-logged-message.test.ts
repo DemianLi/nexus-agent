@@ -1,5 +1,5 @@
 /**
- * 只讀推回（[#2117](https://github.com/DemianLi/nexus-agent/issues/2117)）：`readLoggedMessage` 推出的訊息跟 `fromLoggedMessage` 一樣，
+ * 只讀推回：`readLoggedMessage` 推出的訊息跟 `fromLoggedMessage` 一樣，
  * 巢狀的值與日誌共用、不拷；輸入是凍過的也推得回來，推完日誌那一份沒變。
  *
  * 語料涵蓋建構子會動手的幾種：每則回覆都在 `data` 上補欄位（舊格式只有 `additional_kwargs.tool_calls` 的那則補 `tool_calls`）、

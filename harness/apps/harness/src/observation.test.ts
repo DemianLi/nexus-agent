@@ -1,6 +1,5 @@
 /**
- * 「先讀後改」策略的**行為**驗收——掛進真的 agent、跑在真的磁碟上
- * （[#154](https://github.com/DemianLi/nexus-agent/issues/154)）。
+ * 「先讀後改」策略的**行為**驗收——掛進真的 agent、跑在真的磁碟上。
  *
  * **每一條都看磁碟**：擋沒擋住的答案在檔案內容上，不在回傳值的措辭上——`StateBackend`
  * 的「檔案」只是 state 裡的一個 map，而策略是靠後端取版本 token 的，用假的後端等於
@@ -21,7 +20,7 @@ import { join } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { MemorySaver } from '@langchain/langgraph';
-import { observationPolicyPlugin } from '@nexus/core';
+import { observationPolicyPlugin } from '@nexus/core/src/core-entries.testkit.js';
 import type { PluginEntry } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
@@ -103,7 +102,6 @@ function write(path: string, content: string): ScriptedTurn {
 const DONE: ScriptedTurn[] = [{ content: '好了。' }, { content: '再好一次。' }];
 
 describe('沒讀過的檔不准改', () => {
-  /** **這一條是整張卡的驗收句。** */
   it('沒讀就 edit → 拒絕，磁碟上一個字都沒動', async () => {
     const root = await workspace();
     const messages = await run(root, [edit('原本的內容', '被改掉了'), ...DONE]);
@@ -277,13 +275,8 @@ describe('射程', () => {
   });
 });
 
-describe('規則要在模型動手之前就講給它聽：系統提示詞的 section（#1563）', () => {
-  /**
-   * **這幾句是機制的一部分，不是文件。**
-   *
-   * 沒有它們，模型每碰一個新檔都得先撞一次牆才學會——而省掉那一輪往返正是這件事的主要價值。這裡由 `observation.ts` 的 `OBSERVATION_SECTION` 接在系統提示後面。
-   */
-  async function modelSees(options: { observationPolicy?: false }): Promise<{
+describe('先讀後改只在 edit_file 的工具描述講一次（#3017）', () => {
+  async function modelSees(): Promise<{
     descriptions: Record<string, string>;
     system: string;
   }> {
@@ -292,7 +285,6 @@ describe('規則要在模型動手之前就講給它聽：系統提示詞的 sec
     const { agent, dispose } = await createNexusAgent({
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
-      ...options,
       plugins: [],
     });
     try {
@@ -315,31 +307,23 @@ describe('規則要在模型動手之前就講給它聽：系統提示詞的 sec
     return { descriptions, system };
   }
 
-  it('root 那一輪的系統提示詞裡有那兩句；write_file／edit_file 的工具描述仍是基座的原文', async () => {
-    const { descriptions, system } = await modelSees({});
-    expect(system).toContain(
-      'Read an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.',
-    );
-    expect(system).toContain(
-      'Read a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.',
-    );
-    // 規則不在工具描述裡，維持基座的原文。
-    expect(descriptions['write_file']).toContain('You do not need to read the file first');
-    expect(descriptions['write_file']).not.toContain('fs-observation-policy');
-    expect(descriptions['edit_file']).not.toContain('fs-observation-policy');
-  });
-
-  it('關掉策略就不該出現那幾句（上一條的對照組）', async () => {
-    const { system } = await modelSees({ observationPolicy: false });
+  it('系統提示詞加全部工具描述裡，先讀後改只有 edit_file 那一句', async () => {
+    const { descriptions, system } = await modelSees();
     expect(system).not.toContain('fs-observation-policy');
+    expect(system).not.toMatch(/Read (an existing|a) file before/u);
+    expect(descriptions['edit_file']).toContain('You must read the file before editing');
+    const everywhere = [system, ...Object.values(descriptions)].join('\n');
+    expect(everywhere.match(/read (the|an existing|a) file before/giu)).toHaveLength(1);
+    expect(descriptions['write_file']).not.toContain('fs-observation-policy');
+    expect(descriptions['write_file']).not.toContain('do not need to read');
   });
 });
 
 /**
- * 策略的開關從部署設定的條目來（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 策略的開關從部署設定的條目來。
  *
  * **判準在磁碟上，不在 stack 名單上。** 這一顆沒有設定，所以「條目在場」跟「條目不在」
- * 長得一模一樣——唯一有行為差別的是 `disabled: true`，而它的差別正好是這張卡要擋的那件事
+ * 長得一模一樣——唯一有行為差別的是 `disabled: true`，而它的差別正好是策略要擋的那件事
  * 有沒有發生：盲改過不過得去。
  */
 describe('先讀後改的開關從條目來', () => {

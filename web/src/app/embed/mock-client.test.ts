@@ -9,7 +9,7 @@ import {
 } from './mock-client';
 import type { NexusChatMock } from './mock-client';
 
-/** 模擬模式的劇本 client（#3175）：照劇本推的 frame 與交回的路徑。元件畫出來的樣子在真瀏覽器裡看過（PR 的截圖）。 */
+/** 模擬模式的劇本 client：照劇本推的 frame 與交回的路徑。元件畫出來的樣子在真瀏覽器裡看過（PR 的截圖）。 */
 
 type Data = Record<string, unknown>;
 

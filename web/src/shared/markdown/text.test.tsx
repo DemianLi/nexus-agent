@@ -6,7 +6,7 @@ import { IncrementalMarkdownParser } from '@/shared/markdown/incremental';
 import { parseGfm } from '@/shared/markdown/parse';
 
 /**
- * 自建 markdown（#405）。增量的那幾條照 dsh `ui-primitives/tests/markdown-incremental.client.spec.tsx` 的形狀
+ * 自建 markdown。增量的那幾條照 dsh `ui-primitives/tests/markdown-incremental.client.spec.tsx` 的形狀
  * （本機 clone `ddefc45`）；中文粗體的案例照 dsh `markdown.client.spec.tsx`（它用簡體，這裡換成繁體）。
  */
 
@@ -138,6 +138,17 @@ describe('GFM', () => {
       ['md-cjk-short', 'md-cjk-short', 'md-num md-cjk-short', '', 'md-cjk-short'],
       ['md-cjk-short', 'md-cjk-prose', 'md-num', '', ''],
     ]);
+  });
+
+  it('代碼類短值的格子掛 md-code-short（#3568）：要不要不斷行由版面決定', () => {
+    const { container } = render(
+      <MarkdownText
+        text={['| 設備 | 讀值 |', '| --- | --- |', '| `AHU-07` | 23.4 °C |'].join('\n')}
+      />,
+    );
+    expect(
+      [...container.querySelectorAll('td')].map((cell) => cell.classList.contains('md-code-short')),
+    ).toEqual([true, false]);
   });
 
   it('程式碼區塊帶語言標籤，內容原字不動', () => {

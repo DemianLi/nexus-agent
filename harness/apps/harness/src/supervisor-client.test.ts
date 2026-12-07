@@ -296,6 +296,67 @@ describe('SupervisorClient', () => {
     await expect(h.client.ensure('t2', 'run')).rejects.toBeInstanceOf(SupervisorGoneError);
   });
 
+  it('approve 各帶自己的號，只有同號的 approved 了結它', async () => {
+    const h = harness();
+    const settled: string[] = [];
+    const first = h.client.approve('t1', 'i-1').then(() => settled.push('first'));
+    const second = h.client.approve('t1', 'i-2').then(() => settled.push('second'));
+    await tick();
+    expect(h.sent).toEqual([
+      { type: 'approve', request: 1, threadId: 't1', interruptId: 'i-1' },
+      { type: 'approve', request: 2, threadId: 't1', interruptId: 'i-2' },
+    ]);
+    h.emit({ type: 'approved', request: 2, recorded: true });
+    await second;
+    expect(settled).toEqual(['second']);
+    h.emit({ type: 'approved', request: 1, recorded: true });
+    await first;
+  });
+
+  it('那條 thread 先 down 的 approve 丟錯，別條的照等', async () => {
+    const h = harness();
+    const gone = h.client.approve('t1', 'i-1');
+    const kept = h.client.approve('t2', 'i-2');
+    const rejected = expect(gone).rejects.toThrow('crash');
+    h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
+    await rejected;
+    h.emit({ type: 'approved', request: 2, recorded: true });
+    await kept;
+  });
+
+  it('沒記到的 approved 讓那顆 approve 丟錯', async () => {
+    const h = harness();
+    const rejected = expect(h.client.approve('t1', 'i-1')).rejects.toThrow('沒有可記');
+    h.emit({ type: 'approved', request: 1, recorded: false });
+    await rejected;
+  });
+
+  it('逐出的 down 也讓那條 thread 在等的 approve 丟錯', async () => {
+    const h = harness();
+    const rejected = expect(h.client.approve('t1', 'i-1')).rejects.toThrow('evicted');
+    h.emit({ type: 'down', threadId: 't1', cause: 'evicted' });
+    await rejected;
+  });
+
+  it('approve：請求斷了就不等；控制通道斷了丟 SupervisorGoneError', async () => {
+    const h = harness();
+    const controller = new AbortController();
+    const aborted = h.client.approve('t1', 'i-1', controller.signal);
+    controller.abort(new Error('client gone'));
+    await expect(aborted).rejects.toThrow('client gone');
+    h.emit({ type: 'approved', request: 1, recorded: true });
+    h.emit({ type: 'approved', request: 1, recorded: false });
+    await tick();
+    expect(h.warnings).toEqual([]);
+    await expect(h.client.approve('t1', 'i-2', controller.signal)).rejects.toThrow('client gone');
+    const waiting = expect(h.client.approve('t1', 'i-3')).rejects.toBeInstanceOf(
+      SupervisorGoneError,
+    );
+    h.end();
+    await waiting;
+    await expect(h.client.approve('t1', 'i-4')).rejects.toBeInstanceOf(SupervisorGoneError);
+  });
+
   it('一框拆成好幾段送來也解得開', async () => {
     const input = new PassThrough();
     const client = new SupervisorClient({ input, output: new PassThrough() });

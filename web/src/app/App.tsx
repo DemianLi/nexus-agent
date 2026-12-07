@@ -1,5 +1,6 @@
-import type { ConversationEntry, SlashDescriptor, WireClient } from '@nexus/wire';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sessionStatsOf, tokenUsageOf } from '@nexus/wire';
+import type { SlashDescriptor, WireClient } from '@nexus/wire';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -15,6 +16,7 @@ import {
   type ThreadDirectory,
   newConversationTarget,
   readThreadListing,
+  forgetThread,
   recallThread,
   rememberThread,
   type ThreadChoice,
@@ -46,17 +48,13 @@ import {
   parseModelLine,
   permissionLocked,
 } from '@/features/seats';
-import {
-  ConversationBody,
-  Entry as TranscriptEntry,
-  formatLastActivity,
-  useFreshItems,
-} from '@/features/transcript';
+import { ConversationBody, formatLastActivity, useFreshItems } from '@/features/transcript';
 import type { ReplayEnd } from '@/features/transcript';
 import { ConversationFeedbackDialog, useFeedback } from '@/features/feedback';
 import { FEEDBACK_COMMAND_LINE } from '@/shared/connection/command-line';
 import { ConversationStatus, PendingSwap } from '@/features/status';
 import { renderPendingActions, renderPendingPanel } from '@/app/pending-panels';
+import { renderSubagentEntry } from '@/app/subagent-entry';
 import { GoalBar } from '@/features/goal';
 import { PlanChip, usePlanLibrary } from '@/features/plan';
 import {
@@ -84,7 +82,17 @@ import { useConversation } from '@/shared/connection/use-conversation';
 import { THREAD_DELETED_TEXT } from '@/shared/connection/refusal-text';
 import { SM_BREAKPOINT, useMinWidth } from '@/shared/lib/use-min-width';
 import { useThemePreference } from '@/shared/lib/use-theme-preference';
-import { agentBaseUrl, createAgentClient } from '@/shared/connection/agent';
+import { agentBaseUrl, createAgentConnection } from '@/shared/connection/agent';
+import type { AgentConnection } from '@/shared/connection/agent';
+import {
+  LOGIN_URL,
+  LogoutButton,
+  clearArrival,
+  peekArrival,
+  replaceLocation,
+  stashExpired,
+  useBfcacheReload,
+} from '@/features/account';
 import { createChangesStores } from '@/features/changes';
 import { createDeliverableDownloader, createDeliverableFileStore } from '@/features/deliverable';
 import { createTrajectoryPuller } from '@/features/trace';
@@ -111,13 +119,11 @@ const DECORATED_COMMANDS: ReadonlySet<string> = new Set([
   MODEL_COMMAND,
 ]);
 
-/** `/` 選單裡的 `/model`：客戶端自己攔（#723），模型座存在時才加進去。 */
+/** `/` 選單裡的 `/model`：客戶端自己攔，模型座存在時才加進去。 */
 const MODEL_SLASH: SlashDescriptor = {
   name: MODEL_COMMAND,
   description: '切換模型與推理強度（從下一步生效）。',
 };
-
-const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 /** 送出沒成時用 toast 講：沒送出去是錯誤、不確定有沒有送到是警告、取消上傳只是一則訊息。 */
 function reportToast(report: SubmitReport | undefined): void {
@@ -128,11 +134,6 @@ function reportToast(report: SubmitReport | undefined): void {
   else toast.error(reportTitle(report), options);
 }
 
-/** 背景子代理自己的對話裡一則項目的畫法：同主對話（`Transcript` 的 `Entry`），不給評分。 */
-function renderSubagentEntry(entry: ConversationEntry) {
-  return <TranscriptEntry entry={entry} subagentNames={NO_NAMES} />;
-}
-
 /**
  * 對話介面。
  *
@@ -140,21 +141,58 @@ function renderSubagentEntry(entry: ConversationEntry) {
  * 起 agent 的方式：`pnpm --filter @nexus/harness run serve`，dev server 的
  * `/threads` 會轉過去（見 `vite.config.ts`）。
  */
-export function App({ client }: { client?: WireClient } = {}) {
-  // 初始化器只讀不寫——StrictMode 會跑它兩次（見 `recallThread`）。寫在 effect 裡，存的就是
-  // 真的留下來的那一個。
-  const [choice, setChoice] = useState(recallThread);
+export function App({
+  client,
+  connect = createAgentConnection,
+}: {
+  client?: WireClient;
+  /**
+   * 沒注入 `client` 時怎麼開連線；預設是 {@link createAgentConnection}。`onSignedOut` 是登入失效（請求回 401），App 把草稿暫存起來、導回登入頁。
+   * 測試注入假的連線，自己決定什麼時候叫它。
+   */
+  connect?: (hooks: { readonly onSignedOut: () => void }) => AgentConnection;
+} = {}) {
+  const [choice, setChoice] = useState(() => {
+    const arrival = peekArrival();
+    if (arrival?.accountChanged === true) forgetThread();
+    if (arrival?.restore !== undefined) {
+      return { threadId: arrival.restore.threadId, origin: 'recalled' as const };
+    }
+    return recallThread();
+  });
   useEffect(() => {
     rememberThread(choice.threadId);
   }, [choice.threadId]);
+  const signedOutNow = useRef(false);
+  const liveDraft = useRef<() => string>(() => '');
+  const liveThread = useRef(choice.threadId);
+  useEffect(() => {
+    liveThread.current = choice.threadId;
+  }, [choice.threadId]);
   // 一個 App 一個 client：清單與對話走同一條線。放在這裡而不是 hook 裡，是因為清單不屬於任何一條 thread。
-  const wire = useMemo(() => client ?? createAgentClient(), [client]);
+  const connection = useMemo<AgentConnection>(
+    () =>
+      client === undefined
+        ? connect({
+            onSignedOut: () => {
+              if (signedOutNow.current) return;
+              signedOutNow.current = true;
+              stashExpired({ threadId: liveThread.current, draft: liveDraft.current() });
+              replaceLocation(LOGIN_URL);
+            },
+          })
+        : { client, renewStreams: () => undefined },
+    [client, connect],
+  );
+  const wire = connection.client;
+  // 登出之後按上一頁：bfcache 端回來的整頁重新載入，serve 再轉去登入頁。
+  useBfcacheReload();
   const [theme] = useThemePreference();
-  // 清單與每一列的即時狀態（#632）也在 thread 外面：換一條不重開全域下行，「跑完沒看」不歸零。
+  // 清單與每一列的即時狀態也在 thread 外面：換一條不重開全域下行，「跑完沒看」不歸零。
   const directory = useThreadDirectory(wire, choice.threadId);
-  // 釘選、封存、改名（#633）也在 thread 外面：換一條不歸零。列表沒帶兩個集合（server 還沒實作）時是 `undefined`，
+  // 釘選、封存、改名也在 thread 外面：換一條不歸零。列表沒帶兩個集合（server 還沒實作）時是 `undefined`，
   // 側欄什麼都不多畫。
-  // server 受理過的標題：側欄改名與分叉的改名共用一份（#1581），所以提到 App，再交給會話管理。
+  // server 受理過的標題：側欄改名與分叉的改名共用一份，所以提到 App，再交給會話管理。
   const acceptedTitles = useAcceptedTitles();
   const baseManagement = useThreadManagement(wire, directory, acceptedTitles);
   const currentThread = useRef(choice.threadId);
@@ -163,7 +201,7 @@ export function App({ client }: { client?: WireClient } = {}) {
   }, [choice.threadId]);
   const leaveDeleted = useRef<(threadId: string) => void>(() => undefined);
   /**
-   * 刪掉的是目前這條（#2958）：去「新對話」。不看這個分頁講過話沒有——這條已經不在了，留在原地只會對著搬走的檔案。
+   * 刪掉的是目前這條：去「新對話」。不看這個分頁講過話沒有——這條已經不在了，留在原地只會對著搬走的檔案。
    * 刪除送出之後人自己換到別條的話不拉回來（後按的贏，同 `newConversation`）。
    */
   const threadManagement = useMemo(() => {
@@ -233,7 +271,7 @@ export function App({ client }: { client?: WireClient } = {}) {
     leaveDeleted.current = goToNewConversation;
   });
 
-  // 分叉（#1581）送出去到回應之前：所有分支鈕都按不了。ref 擋同一個 tick 裡的第二下，state 讓按鈕畫成按不了。
+  // 分叉送出去到回應之前：所有分支鈕都按不了。ref 擋同一個 tick 裡的第二下，state 讓按鈕畫成按不了。
   const forkingNow = useRef(false);
   const [forking, setForking] = useState(false);
   const directoryRef = useRef(directory);
@@ -327,6 +365,8 @@ export function App({ client }: { client?: WireClient } = {}) {
             }
           : {})}
         onNewConversation={newConversation}
+        signedOutNow={signedOutNow}
+        liveDraft={liveDraft}
         onSwitch={(threadId) => {
           navigation.current += 1;
           setChoice({ threadId, origin: 'listed' });
@@ -348,6 +388,8 @@ function ConversationView({
   forking,
   onFork,
   onNewConversation,
+  signedOutNow,
+  liveDraft,
   onSwitch,
 }: {
   readonly client: WireClient;
@@ -356,11 +398,13 @@ function ConversationView({
   readonly threadId: string;
   readonly origin: ThreadChoice['origin'];
   readonly forkedFrom?: ThreadChoice['forkedFrom'];
-  /** 分叉送出去了、回應還沒到（#1581）。 */
+  /** 分叉送出去了、回應還沒到。 */
   readonly forking: boolean;
   /** 沒給就不畫分支鈕：這台 server 沒接落盤（#1964，`forkSupported`）。 */
   readonly onFork?: (messageId: string, liveTitle: string | null) => void;
   readonly onNewConversation: (engaged: boolean) => void;
+  readonly signedOutNow: RefObject<boolean>;
+  readonly liveDraft: RefObject<() => string>;
   readonly onSwitch: (threadId: string) => void;
 }) {
   // 回饋要 `connections` 與狀態列，核心要「開回饋對話框」：兩邊互相要，靠 ref 接，不讓兩個檔互相 import。
@@ -377,7 +421,7 @@ function ConversationView({
     setStatusLine: conversation.setStatusLine,
   });
   openFeedbackDialog.current = feedback.openSessionDialog;
-  // 模型座（#723）：伺服器沒實作（`not_supported`）或還在讀就是 `null`，座位與 `/model` 一起沒有。
+  // 模型座：伺服器沒實作（`not_supported`）或還在讀就是 `null`，座位與 `/model` 一起沒有。
   const modelSeat = useModelSeat(
     client,
     threadId,
@@ -385,7 +429,7 @@ function ConversationView({
     conversation.connections,
   );
   const [modelOpen, setModelOpen] = useState(false);
-  // 權限座（#437）：目錄回 `not_supported` 或投影沒送來就是 `null`，座位整個沒有。
+  // 權限座：目錄回 `not_supported` 或投影沒送來就是 `null`，座位整個沒有。
   const permissionSeat = usePermissionSeat(
     client,
     threadId,
@@ -402,17 +446,17 @@ function ConversationView({
     () => createDeliverableFileStore({ threadId, baseUrl: agentBaseUrl() }),
     [threadId],
   );
-  // `@` 的候選（#653）綁在這條 thread 上；要穩定，輸入框每換一次就重查一次。
+  // `@` 的候選綁在這條 thread 上；要穩定，輸入框每換一次就重查一次。
   const fileReferences = useCallback(
     (query: string, signal: AbortSignal) => client.fileReferences(threadId, query, signal),
     [client, threadId],
   );
-  // `@` 的會話與子代理候選（#713）同樣綁在這條 thread 上（候選裡不含它自己）。
+  // `@` 的會話與子代理候選同樣綁在這條 thread 上（候選裡不含它自己）。
   const sessionReferences = useCallback(
     (query: string, signal: AbortSignal) => client.sessionReferences(threadId, query, signal),
     [client, threadId],
   );
-  // 人的泡泡裡的會話引用（#713 Q3）：清單上有的（同專案的主會話）點了切過去，其餘只顯示。
+  // 人的泡泡裡的會話引用：清單上有的（同專案的主會話）點了切過去，其餘只顯示。
   const subagentControl = useSubagentControl({
     client,
     threadId,
@@ -447,7 +491,7 @@ function ConversationView({
       open: onSwitch,
     };
   }, [directory.listing, threadId, onSwitch]);
-  // 側欄按內容搜（#760）：不分哪一條，搜的是整個清單。參照要穩，側欄靠它決定要不要重問。
+  // 側欄按內容搜：不分哪一條，搜的是整個清單。參照要穩，側欄靠它決定要不要重問。
   const searchThreads = useCallback(
     (query: string, signal: AbortSignal) => client.searchThreads(query, signal),
     [client],
@@ -458,7 +502,7 @@ function ConversationView({
     () => createDeliverableDownloader({ threadId, baseUrl: agentBaseUrl() }),
     [threadId],
   );
-  // **這個分頁在這條上講過話沒有**，決定「新對話」要不要留在原地（#313）。照 dsh `Session.handleBlank` 的鏡像：
+  // **這個分頁在這條上講過話沒有**，決定「新對話」要不要留在原地。照 dsh `Session.handleBlank` 的鏡像：
   // 畫面上有東西（自己送出的話、重播回來的歷史、目標排的輪次）就不是空白，斜線命令不算——它不起一輪。
   // **送出了、人話還沒折進來也算**（`attempted`，#1600）：不然那一個來回裡按「新對話」會留在原地，要按第二次。
   // **判準看自己的畫面，不看清單**：清單是冷讀磁碟，還沒落盤的這一條根本不在上面。
@@ -472,20 +516,20 @@ function ConversationView({
     conversation.state.entries.length === 0,
     conversation.connected,
   );
-  // 瀏覽器分頁標題（Q2）：照 dsh `DocumentTitle`，卸掉時還原成產品名。
+  // 瀏覽器分頁標題：照 dsh `DocumentTitle`，卸掉時還原成產品名。
   useEffect(() => {
     document.title = documentTitle(title);
     return () => {
       document.title = PRODUCT_TITLE;
     };
   }, [title]);
-  // 草稿附件（#733）。伺服器不收附件時不傳給輸入框，整個功能不出現；上傳與送出帶收據等 #732 的連線協定。
+  // 草稿附件。伺服器不收附件時不傳給輸入框，整個功能不出現；上傳與送出帶收據等 #732 的連線協定。
   const draftAttachments = useDraftAttachments((messages) => {
     toast.error('有附件沒加進來', { description: messages.join('\n') });
   });
-  // 上傳的進度與取消（#733）：卡片上的進度條、取消鈕。
+  // 上傳的進度與取消：卡片上的進度條、取消鈕。
   const uploads = useUploads();
-  // 已送出的圖讀回來畫縮圖（#733）：一條 thread 一份，換 thread 整個重掛，卸載時放掉 blob URL。
+  // 已送出的圖讀回來畫縮圖：一條 thread 一份，換 thread 整個重掛，卸載時放掉 blob URL。
   const imageSource = useMemo(
     () => createAttachmentImageSource(client, threadId),
     [client, threadId],
@@ -500,22 +544,22 @@ function ConversationView({
   // 並存——每一顆各自帶著回答自己要用的那把鑰匙，所以每一個面板按下去落在自己那顆上。
   // 面板換掉輸入框、一次一個、先來先處理（#408，`PendingSwap`）。
   const pendings = conversation.state.pendings;
-  // 還沒被領走的插話也算一格（#710）：它的鍵就是領走後那則人的話的 id，先記住，換成正式的時候才不會重播進場。
+  // 還沒被領走的插話也算一格：它的鍵就是領走後那則人的話的 id，先記住，換成正式的時候才不會重播進場。
   const steers = pendingSteers(conversation.state);
   const isFresh = useFreshItems(
     [...conversation.state.entries.map((entry) => entry.id), ...steers.map((steer) => steer.key)],
     conversation.connected,
   );
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  // 草稿空白時 Cmd/Ctrl+Enter 把排著的全部改成插話（#710）。一次只跑一趟：上一趟還在送時再按不重複送。
+  // 草稿空白時 Cmd/Ctrl+Enter 把排著的全部改成插話。一次只跑一趟：上一趟還在送時再按不重複送。
   const steeringAll = useRef(false);
   // 手機沒有實體鍵盤：手勢照樣生效，提示字在 640 以下不講快捷鍵（跟底列「⌘Enter 插話」同一條線，#710 第一步）。
-  // **送出分兩道閘**（#645 Q2）。純文字跑著也送得出去：伺服器收下就排進送出佇列，開跑時才畫人的話。停在核准點時
+  // **送出分兩道閘**。純文字跑著也送得出去：伺服器收下就排進送出佇列，開跑時才畫人的話。停在核准點時
   // 輸入框被面板換掉（Q3、§4.3），那道閘照樣擋。斜線命令（開頭那個字在命令清單上，#1929；技能的 `/名字` 是一句話）一輪沒收尾時照舊擋——伺服器那側也擋——只打 `/feedback`
   // 例外：它不起一輪，只開回饋對話框，而那個框送的 `feedback.record` 任何時候都收（#267 的 Q10）。命令在 `slash.list` 宣告過
-  // 「忙的時候也放行」的那幾行（`/goal pause`）也過得去，判斷照伺服器的宣告，不在這裡另寫文法（#1517）。
+  // 「忙的時候也放行」的那幾行（`/goal pause`）也過得去，判斷照伺服器的宣告，不在這裡另寫文法。
   const status = conversation.state.status;
-  // `/model` 客戶端自己攔（#723）：它不起一輪、不進日誌，只改「下一步用哪顆」，所以跑著也能打，只要連著。
+  // `/model` 客戶端自己攔：它不起一輪、不進日誌，只改「下一步用哪顆」，所以跑著也能打，只要連著。
   const isModelLine = (line: string) =>
     modelSeat !== null &&
     parseModelLine(line, modelSeat.catalog, modelSeat.selection) !== undefined;
@@ -554,14 +598,26 @@ function ConversationView({
     });
     return true;
   };
-  // 封存的會話不給送（#633）：橫幅在輸入框上方，送出鈕停用。伺服器端也擋，這一道是第一道。
+  // 封存的會話不給送：橫幅在輸入框上方，送出鈕停用。伺服器端也擋，這一道是第一道。
   const archived = isArchivedThread(threadManagement?.archivedIds, threadId);
+  const draftNow = useRef('');
+  const sending = useRef('');
   const submit = useSubmit({
-    send: conversation.send,
+    send: (...args) => {
+      const text = args[0];
+      sending.current = text;
+      const sent = conversation.send(...args);
+      void Promise.resolve(sent).finally(() => {
+        if (sending.current === text) sending.current = '';
+      });
+      return sent;
+    },
     allowed: canSendLine,
     enabled: !archived,
     mode: (gesture) => resolveSubmitMode(conversation.state.status, gesture),
-    report: reportToast,
+    report: (outcome) => {
+      if (!signedOutNow.current) reportToast(outcome);
+    },
     intercept: runModelLine,
     commands: {
       adjudicate: conversation.adjudicate,
@@ -578,6 +634,22 @@ function ConversationView({
     },
   });
   const { draft, canSend, locked: machineBusy } = submit;
+  useEffect(() => {
+    draftNow.current = draft;
+  }, [draft]);
+  useEffect(() => {
+    liveDraft.current = () => (draftNow.current === '' ? sending.current : draftNow.current);
+  }, [liveDraft]);
+  const { setDraft } = submit;
+  useEffect(() => {
+    const arrival = peekArrival();
+    if (arrival === undefined) return;
+    if (arrival.restore?.threadId === threadId && arrival.restore.draft !== '') {
+      setDraft(arrival.restore.draft);
+    }
+    composerRef.current?.focus();
+    queueMicrotask(clearArrival);
+  }, [threadId, setDraft]);
   const keyboardWide = useMinWidth(SM_BREAKPOINT);
   const steerQueueReady =
     canSteerQueue(
@@ -618,22 +690,22 @@ function ConversationView({
     const panel = document.querySelector<HTMLElement>('[data-slot="pending-panel"]');
     (panel?.querySelector<HTMLElement>('[data-pending-focus]') ?? panel)?.focus();
   }, []);
-  // 計劃分頁讀的是對話裡那一份（#654）：沒變就是同一個參照。
+  // 計劃分頁讀的是對話裡那一份：沒變就是同一個參照。
   const plans = usePlanLibrary(conversation.state.entries, pendings);
-  // 成本分頁讀背景子代理自己的總帳（#1032）：身分跟著 `[client, threadId]`，不然 `sources` 一變身分 memo 就擋不住。
+  // 成本分頁讀背景子代理自己的總帳：身分跟著 `[client, threadId]`，不然 `sources` 一變身分 memo 就擋不住。
   const subagentUsage = useMemo(
     () => createSubagentUsageLoader(client, threadId),
     [client, threadId],
   );
-  // 觀測分頁按需拉軌跡的細節（#1083）：快取跟著 `[client, threadId]`，分頁切走再回來不必重拉；換對話時中止進行中的請求。
+  // 觀測分頁按需拉軌跡的細節：快取跟著 `[client, threadId]`，分頁切走再回來不必重拉；換對話時中止進行中的請求。
   const trajectoryPull = useMemo(
     () => createTrajectoryPuller(client, threadId),
     [client, threadId],
   );
   useEffect(() => () => trajectoryPull.dispose(), [trajectoryPull]);
-  // 右側欄讀的跟卡片同一批 store（#640）：分頁與卡片看到的是同一份快取。
-  // `conversation` 放的是 store（身分穩定），不是對話狀態：後者每一格串流都變，`sources` 一變 `RightSidebarPanel` 的 `memo` 就擋不住（#1033）。
-  // 計劃分頁的旁路掃描（#1798）從已載入那一頁的游標往前讀：第一頁到了才給，之前沒有游標可以起頭。
+  // 右側欄讀的跟卡片同一批 store：分頁與卡片看到的是同一份快取。
+  // `conversation` 放的是 store（身分穩定），不是對話狀態：後者每一格串流都變，`sources` 一變 `RightSidebarPanel` 的 `memo` 就擋不住。
+  // 計劃分頁的旁路掃描從已載入那一頁的游標往前讀：第一頁到了才給，之前沒有游標可以起頭。
   const historyReady = conversation.history !== undefined;
   // 上一次的時間（清單那一列的 `updatedAt`，見 `ThreadSummary`）：第一次在清單上找到這一條時記下就不再讀，
   // 在這裡送出一句之後清單的時間就成了剛剛。找不到（清單沒載到、不列這一條）就只畫線。
@@ -643,7 +715,7 @@ function ConversationView({
       : undefined;
   const [lastActivity, setLastActivity] = useState(listedAt);
   if (lastActivity === undefined && listedAt !== undefined) setLastActivity(listedAt);
-  // 伺服器不收這條下行時（thread 數滿了）不畫：跟狀態列的「打不開」矛盾（#1483）。
+  // 伺服器不收這條下行時（thread 數滿了）不畫：跟狀態列的「打不開」矛盾。
   const replayEnd: ReplayEnd | undefined =
     conversation.refusal !== undefined
       ? undefined
@@ -704,7 +776,7 @@ function ConversationView({
       {/* 基準寬 480：右側欄打開時會話區至少留這麼多，視窗再窄才輪到它讓（#640，見 `right-sidebar.tsx`）。 */}
       <SidebarInset className="flex h-svh min-w-0 flex-col" style={{ flexBasis: 480 }}>
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2">
-          {/* 觸控目標 44px，1024 以上回到 36（§9）。三顆都用 SG 36px 圖示鈕（`icon-lg`）的 `rounded-md`；側欄鈕與主題鈕是 `icon-sm`、自帶 `rounded-sm`，靠這裡蓋掉。 */}
+          {/* 觸控目標 44px，1024 以上回到 36（§9）。四顆都用 SG 36px 圖示鈕（`icon-lg`）的 `rounded-md`；側欄鈕、主題鈕與登出鈕是 `icon-sm`、自帶 `rounded-sm`，靠這裡蓋掉。 */}
           <SidebarTrigger className="size-11 rounded-md lg:size-9" />
           {/* 換字不做動效（Q4）；截斷時 `title` 帶全文。 */}
           <h1 className="min-w-0 flex-1 truncate text-body font-medium" title={heading}>
@@ -712,10 +784,11 @@ function ConversationView({
           </h1>
           {/* #574：這條對話累計燒了多少（root 日誌的總帳，不是畫面加總）。 */}
           <SessionUsage
-            tokenUsage={conversation.state.tokenUsage}
-            sessionStats={conversation.state.sessionStats}
+            tokenUsage={tokenUsageOf(conversation.state.projections)}
+            sessionStats={sessionStatsOf(conversation.state.projections)}
           />
           <ThemeToggle className="size-11 rounded-md lg:size-9" />
+          <LogoutButton className="size-11 rounded-md lg:size-9" />
           {/* 會話標頭那一列的右端（#640 決定 2；#655 確認不用再搬）。 */}
           <RightSidebarToggle className="size-11 rounded-md lg:size-9" />
         </header>
@@ -798,8 +871,8 @@ function ConversationView({
                 skills={conversation.skills}
                 fileReferences={fileReferences}
                 sessionReferences={sessionReferences}
-                // 底列照 SG demo（#1591 Q3）：左邊是助理怎麼做事（模式＝權限），右邊是這則訊息用什麼送（模型、推理強度、
-                // 用量環）。有待決時輸入框被面板換掉（藏起來、不卸載），三個都不畫，點開的清單與明細跟著關（#528）。
+                // 底列照 SG demo：左邊是助理怎麼做事（模式＝權限），右邊是這則訊息用什麼送（模型、推理強度、
+                // 用量環）。有待決時輸入框被面板換掉（藏起來、不卸載），三個都不畫，點開的清單與明細跟著關。
                 {...(permissionSeat === null
                   ? {}
                   : {
@@ -812,7 +885,7 @@ function ConversationView({
                             status === 'running' || status === 'awaiting-input',
                           )}
                           // 成功的回話與失敗的原因由斜線命令那一套顯示（狀態列），這裡不另開一條。
-                          // 座位送的一定是命令：直接走 `slash.run`，不經過送出認命令那一道（#1929）。
+                          // 座位送的一定是命令：直接走 `slash.run`，不經過送出認命令那一道。
                           onSwitch={(line) => void conversation.runCommand(line)}
                         />
                       ),

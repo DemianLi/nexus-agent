@@ -1,5 +1,5 @@
 /**
- * 子代理的日誌接得回派它的那一輪與那一顆呼叫（[#1023](https://github.com/DemianLi/nexus-agent/issues/1023)）。
+ * 子代理的日誌接得回派它的那一輪與那一顆呼叫。
  *
  * **全走產品組裝**：`createNexusAgent`＋腳本模型＋`ThreadPump`＋`attachSession`，日誌經 `attachSessionPersistence` 落到
  * JSONL 後端，再用離線掃描那一份讀法（`readSessionLogs`）讀回來——判準量的是**落盤的那一份**，不是記憶體裡的。
@@ -33,22 +33,18 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { formatScanReport, readSessionLogs, scanSessionLog } from './eval/session-scan.js';
 import type { LoadedSessionLog } from './eval/session-scan.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 
 let dir: string;
 const opened: WireHandler[] = [];
-/**
- * 不變量的違規與 handler 的 warn 收在這裡，每條結尾斷言是空的：新的事件種類若讓哪一個配套入口（core、present……）
- * 不認帳，只會換來一行 warn，套件照樣綠——不收起來看就等於沒驗。
- */
+/** handler 的 warn 收在這裡，每條結尾斷言是空的：不收起來看就等於沒驗。 */
 let reported: string[] = [];
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'nexus-subagent-link-'));
@@ -58,14 +54,6 @@ afterEach(async () => {
   for (const handler of opened.splice(0)) await handler.close();
   await rm(dir, { recursive: true, force: true });
 });
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 /** 三條派法：工具名、參數、要不要開背景宿主、目錄上該記的生命週期。 */
 const CASES = [
@@ -137,7 +125,6 @@ async function build(entry: Case, root: string, warmup = false, worker?: Scripte
     plugins: [workerPlugin(worker)],
     backend: new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' }),
     ...(entry.background && { backgroundSubagents: {} }),
-    onInvariantViolation: (error) => reported.push(`不變量：${error.message}`),
   });
 }
 
@@ -162,7 +149,7 @@ async function runAndRead(
   const workspace = join(dir, 'workspace');
   const store = createJsonlSessionStore({ rootDir: join(dir, 'logs') });
   const built = await build(entry, workspace, true, worker);
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'link-root');
+  const pump = new ThreadPump(built.agent, 'link-root');
   const detach = built.attachSession(pump.sessions);
   const persistence = attachSessionPersistence(pump.sessions, store);
   try {
@@ -242,8 +229,8 @@ function delegationCard(state: ConversationState): ToolEntry | undefined {
 }
 
 /**
- * 卡上兩組新欄位並存（#1041 的條目時刻與本卡的子會話）：收掉的卡兩個時刻都在、有先後，子會話也在。
- * 時刻的規則本身由 #1041 的 `wire-entry-timestamps.test.ts` 量，這裡只證明目錄那顆 frame 沒有把它們弄丟或改寫成別的形狀。
+ * 卡上兩組欄位並存（條目時刻與子會話）：收掉的卡兩個時刻都在、有先後，子會話也在。
+ * 時刻的規則本身由 `wire-entry-timestamps.test.ts` 量，這裡只證明目錄那顆 frame 沒有把它們弄丟或改寫成別的形狀。
  */
 function expectBoth(found: ToolEntry | undefined, session: ToolEntry['subagentSession']): void {
   expect(found?.status).toBe('done');
@@ -263,7 +250,7 @@ describe.each(CASES)('$label：wire 的工具卡帶著子會話，重新整理�
       auth: TEST_BROWSER_AUTH,
       warn: (message) => reported.push(`handler：${message}`),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         dispose: () => built.dispose(),
         attachSessions: composeAttachSessions(built),
@@ -324,7 +311,7 @@ describe.each(CASES)('$label：wire 的工具卡帶著子會話，重新整理�
       auth: TEST_BROWSER_AUTH,
       warn: (message) => reported.push(`handler：${message}`),
       createAgent: async () => ({
-        agent: rebuilt.agent as unknown as PumpAgent,
+        agent: rebuilt.agent,
         commands: emptyCommandPoint(),
         dispose: () => rebuilt.dispose(),
         attachSessions: composeAttachSessions(rebuilt),

@@ -1,21 +1,12 @@
 /**
- * 憑證服務與受管檔（[#730](https://github.com/DemianLi/nexus-agent/issues/730) 的 B 段）。
+ * 憑證服務與受管檔。
  *
  * 全部用暫存資料夾與自己的 `target`／快照，**不碰 `process.env`、不碰真的 home**。
  */
 
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ambientCredentials,
@@ -25,6 +16,9 @@ import {
   parseCredentialsDocument,
 } from './credentials.js';
 import { loadLaunchEnv } from './launch-env.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const KEY = 'NVIDIA_API_KEY';
 /** 測試用的假秘密：訊息與日誌裡出現它就是洩漏。 */
@@ -36,16 +30,12 @@ let home: string;
 let file: string;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'credentials-'));
+  root = temps.tempDir('credentials-');
   cwd = join(root, 'project');
   home = join(root, 'home');
   file = join(home, CREDENTIALS_FILE);
   mkdirSync(cwd);
   mkdirSync(home);
-});
-
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
 });
 
 function managed(text: string, mode = 0o600): void {
@@ -85,7 +75,7 @@ describe('parseCredentialsDocument', () => {
     expect(parseCredentialsDocument(file, 'version: 1\nrefs:\n').refs.size).toBe(0);
   });
 
-  /** 整份只有註解（`toJS()` 是 `null`）與空 mapping 都是空的倉庫，不要求 `version`（#1507）。 */
+  /** 整份只有註解（`toJS()` 是 `null`）與空 mapping 都是空的倉庫，不要求 `version`。 */
   it.each([
     ['只有註解', '# 只有註解\n'],
     ['註解加空白行', '# 把唯一一把 key 註解掉了\n# NVIDIA_API_KEY: x\n\n   \n'],
@@ -403,7 +393,7 @@ describe('解析順序（serve，掛受管檔）：受管檔 > 啟動環境 > �
   });
 });
 
-describe('一次性入口（CLI、eval、spike，不掛受管檔）：啟動環境 > 目前資料夾 .env > home .env（#1540）', () => {
+describe('一次性入口（CLI、eval，不掛受管檔）：啟動環境 > 目前資料夾 .env > home .env（#1540）', () => {
   const oneShot = (inherited: NodeJS.ProcessEnv = {}) =>
     service(inherited, () => undefined, false).credentials;
 

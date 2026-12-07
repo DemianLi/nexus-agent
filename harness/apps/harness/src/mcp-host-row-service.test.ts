@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,15 +7,12 @@ import { HOST_CODES, MCP_HOST_BRIDGE_SERVICE, mcpConfigSchema } from '@nexus/plu
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mcpHostRow, resolveOnPath } from './mcp-host-row-service.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 function binDir(name: string, mode = 0o755): string {
-  const dir = mkdtempSync(join(tmpdir(), 'host-row-bin-'));
-  dirs.push(dir);
+  const dir = temps.tempDir('host-row-bin-');
   const file = join(dir, name);
   writeFileSync(file, '#!/bin/sh\n');
   chmodSync(file, mode);
@@ -62,7 +58,7 @@ describe('resolveOnPath', () => {
   });
 });
 
-describe('mcpHostRow', () => {
+describe('mcp.host-row@1', () => {
   it('http：連線欄位走 hostHttpConnection，其餘設定原樣帶，approval 不帶', () => {
     const config = mcpConfigSchema.parse({
       serverName: 'gh',

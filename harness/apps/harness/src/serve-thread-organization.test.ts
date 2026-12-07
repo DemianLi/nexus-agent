@@ -1,5 +1,5 @@
 /**
- * 產品路徑上的釘選與封存（[#633](https://github.com/DemianLi/nexus-agent/issues/633)）：真 `runServe`、真落盤。
+ * 產品路徑上的釘選與封存：真 `runServe`、真落盤。
  *
  * 規則與回應形狀在 [`thread-organization.test.ts`](./thread-organization.test.ts) 與
  * [`thread-organization-wire.test.ts`](./thread-organization-wire.test.ts)；這一檔問的是只有產品路徑上量得到的：
@@ -9,15 +9,16 @@
  * 3. **封存的會話冷啟動也不跑模型**：重啟之後第一句話送到封存的會話，日誌上沒有新的 `turn/start`；取消封存就恢復。
  */
 
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { generationLogFilename, sessionDirectoryName } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import { projectKey } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionEventsOf } from './session-files.fixture.js';
-import { startServeUnderTest } from './serve-under-test.fixture.js';
+import { sessionEventsOf, writeGenerationFile } from './session-files.fixture.js';
+import { startServeUnderTest, driveTurn } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 
 let running: ServeUnderTest | undefined;
@@ -39,14 +40,6 @@ async function start(root: string): Promise<ServeUnderTest> {
 async function stop(server: ServeUnderTest): Promise<void> {
   await server.close();
   running = undefined;
-}
-
-async function driveTurn(server: ServeUnderTest, threadId: string, prompt: string): Promise<void> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(threadId);
-  await client.runStart(threadId, prompt);
-  await foldTurn(events);
-  await events.return?.(undefined);
 }
 
 function readEvents(root: string, threadId: string): Promise<readonly SessionEvent[]> {
@@ -128,20 +121,14 @@ describe('serve 上的釘選與封存', () => {
     const first = await start(root);
     await driveTurn(first, 'alpha', '這台的');
     await stop(first);
-    // 手寫兩份舊兩檔：一份 header 的 cwd 是別處（列表不列，所以不能釘），一份 header 壞了。
+    // 手寫兩份世代檔：一份 header 的 cwd 是別處（列表不列，所以不能釘），一份 header 壞了。
     const directory = join(root, projectKey(process.cwd()));
+    await writeGenerationFile(directory, 'elsewhere', 51, '', { cwd: '/somewhere/else' });
+    await mkdir(join(directory, sessionDirectoryName('broken')));
     await writeFile(
-      join(directory, 'elsewhere.header.json'),
-      JSON.stringify({
-        version: LEGACY_TWO_FILE_FORMAT_VERSION,
-        id: 'elsewhere',
-        createdAt: 1,
-        cwd: '/somewhere/else',
-      }),
+      join(directory, sessionDirectoryName('broken'), generationLogFilename(51)),
+      '{ 壞掉的 header\n',
     );
-    await writeFile(join(directory, 'elsewhere.jsonl'), '');
-    await writeFile(join(directory, 'broken.header.json'), '{ 壞掉的 header');
-    await writeFile(join(directory, 'broken.jsonl'), '');
 
     const second = await start(root);
     const client = await serveClient(second);

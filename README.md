@@ -31,30 +31,31 @@ pnpm workspace，Node 要 22.19 以上的 22.x，或 24 以上（23 已 EOL，�
 ## 能力
 
 **開箱就有**，patch 也關不掉（CLI 與 serve 共用同一個組裝函式）：給了 `--workspace` 才掛的檔案圍堵與
-`/permission`（權限組合）、工作區改動紀錄。`ask_user_question` 與 `submit_record` 現在在下面那份清單裡，跟其他列一樣看得見、關得掉。
+`/permission`（權限組合）、工作區改動紀錄。`ask_user_question` 與 `submit_record` 是清單上的列，跟其他列一樣看得見、關得掉（`submit_record` 出廠停用）。
 
 **在出貨的清單裡**（[`harness/apps/harness/cordis.yml`](harness/apps/harness/cordis.yml)，用 patch 檔改，見 [`docs/operations.md`](docs/operations.md#plugin-清單)）：
 
 | 能力 | 一句話 | 細節在 `harness/packages/` |
 | --- | --- | --- |
 | 計劃模式 | 先探索再動手，計劃交出去等人批准；開關是 `/plan` | `nexus-plugin-plan-mode` |
-| 長期目標 | 一個會話記得住跨多輪的目標；開關是 `/goal` | `nexus-plugin-goal` |
 | Todo | 模型自己維護的工作清單 | `nexus-plugin-todo` |
 | 工作區指令 | 工作區的 `AGENTS.md` 當一則訊息送進每個 agent | `nexus-plugin-agent-instructions` |
 | 時間讀數 | 每次呼叫開頭追加現在時間與距上一則訊息的時長，同一條會話 10 分鐘內不重複 | `nexus-plugin-time-context` |
 | 技能 | 工作區（`--workspace`）的 `skills/<name>/SKILL.md` 列進提示詞，模型需要時自己去讀；serve 的新對話從唯讀的 `/shared/skills/` 讀同一個目錄。沒有技能就不加任何字 | `nexus-plugin-skills` |
 | 交付宣告 | 模型指名這一輪交付了哪些檔 | `nexus-plugin-present` |
+| 畫圖 | 模型給資料與類型，程式排版成 SVG，直接顯示在回答裡 | `nexus-plugin-diagram` |
 | 評分與回饋 | `/feedback` | `nexus-plugin-feedback` |
 
-**要自己疊一層 patch 才掛**：MCP、QuickJS 直譯器、記憶、OpenTelemetry 遙測。每個套件的
-`src/index.ts` 檔頭寫著它自己的完整規格；QuickJS 與 dsh 的偏離寫在它的
-[README](harness/packages/nexus-plugin-quickjs/README.md)。人打的斜線命令不經過模型，由進入點解析發派。
+**要自己疊一層 patch 才掛**：MCP、記憶、OpenTelemetry 遙測。
+
+**在清單裡但出廠停用**，patch 寫 `disabled: false` 才掛：長期目標（`/goal`，`nexus-plugin-goal`）、`submit_record`（寫 CSV，帶核准閘門）、`echo`（接線檢查）。每個套件的
+`src/index.ts` 檔頭寫著它自己的完整規格。人打的斜線命令不經過模型，由進入點解析發派。
 
 ## 跑起來
 
 ```bash
 pnpm install
-pnpm --filter @nexus/harness run cli "把這句話回聲一次。"   # 一次性，跑完就退出
+pnpm --filter @nexus/harness run cli "看一下工作區。"   # 一次性，跑完就退出
 pnpm --filter @nexus/harness run cli                        # REPL，/help 看命令，/exit 結束
 pnpm --filter @nexus/harness run cli:live "..."             # 換成真實供應商，需要 API key
 ```
@@ -71,10 +72,11 @@ pnpm --filter @nexus/harness run cli:live "..."             # 換成真實供應
 
 ```bash
 pnpm dev                                    # 建進 web/dist，改了原始碼自動重建
-pnpm --filter @nexus/harness run serve      # 印出「nexus-agent 在 http://127.0.0.1:8787/?token=…」
+pnpm --filter @nexus/harness account add --id admin --role developer-admin   # 第一次：建一個帳號（密碼從終端輸入）
+pnpm --filter @nexus/harness run serve      # 印出「nexus-agent 在 http://127.0.0.1:8787/」
 ```
 
-開它**印出來的那個網址**——那串 token 是登入用的，是敏感輸出，別貼給別人。
+開它**印出來的那個網址**，用上面建的帳號登入（沒登入會被轉到登入頁）。帳號、角色與登入規則見 [`docs/operations.md`](docs/operations.md)〈帳號密碼登入〉。
 **不要用 `vite` 或 `vite preview`**，它們被刻意做成拒絕啟動；網頁一律由 `serve` 服務。
 **要檔案圍堵就得給 `--workspace`**：沒給的話那道 fence 根本不在路徑上，而畫面看起來一模一樣。
 
@@ -95,7 +97,8 @@ pnpm build        # vite build
 
 CI 只有 `gate` 一個 required status check，無條件觸發，`gate` 只是把其他 job 的結果收斂成單一燈號。
 功能分支 → `develop` 的 PR 走輕的模式：`plan` job 只做擋樹的檢查（PR 標題與格式、CI 腳本的測試、lockfile 新版本的發布年齡、受影響套件的型別檢查、異動檔的
-format 與 lint、改到的測試檔加上同名測試檔），沒東西可查時不安裝相依——純文件的 PR 不會卡住。全套測試與 web build
+format 與 lint、改到的測試檔加上同名測試檔；改到特定輸入時另加幾組守衛測試，例如改到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 `.ts` 就跑全樹掃描守衛，改到某支守衛另外讀的檔就跑那一支），沒東西可查時不安裝相依——純文件的 PR 不會卡住（`LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/` 是打包讀的檔，改它們不算純文件；守衛會讀的文件如 `docs/operations.md`、`docs/tool-catalog.md` 也一樣，清單見 `plan_ci.py` 的 `HARNESS_SCAN_INPUTS`）。
+改到打包讀的檔的功能 PR，另外跑 `sandbox-spawner` 與 `packed-install`。全套測試與其餘的全跑檢查
 在合併進 `develop` 之後的那一輪跑。動到 `.github/workflows|scripts|actions` 的功能 PR、`develop → main` 的 PR 與
 `main` 的 push 一律全跑（判斷邏輯見 [`.github/scripts/plan_ci.py`](.github/scripts/plan_ci.py)）。
 全跑時以 `git diff` 決定要不要掃 TypeScript；有幾個非 TypeScript 的檔會觸發掃描，共通點是「測試會讀這個檔」：

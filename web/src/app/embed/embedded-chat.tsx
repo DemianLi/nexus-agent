@@ -1,8 +1,8 @@
 /**
- * 嵌入版的對話畫面（#2366）：`<nexus-chat>` 在 shadow root 裡畫的就是這個。跟獨立頁面共用 `app/pending-panels.tsx`、`features/transcript/conversation-body.tsx` 那幾塊，
+ * 嵌入版的對話畫面：`<nexus-chat>` 在 shadow root 裡畫的就是這個。跟獨立頁面共用 `app/pending-panels.tsx`、`features/transcript/conversation-body.tsx` 那幾塊，
  * 功能照地圖 #2365 第 12 點收窄：
  *
- * - 有：對話紀錄（工具呼叫列、思考摘要都在裡面）、狀態列、輸入框與停止、核准卡與反問面板、情境標籤、「新對話」、回覆底下的回饋鈕、
+ * - 有：對話紀錄（工具呼叫列、思考列都在裡面）、狀態列、輸入框與停止、核准卡與反問面板、情境標籤、「新對話」、回覆底下的回饋鈕、
  *   宿主頁工具（#2374，轉交見 {@link useHostCalls}）；
  * - 沒有：`/` 與 `@` 選單、模型與權限座、計劃模式、目標列、待辦、送出佇列、分叉、側欄與歷史清單、成本、附件上傳、改動卡（差異檢視）。
  *
@@ -11,20 +11,21 @@
  *
  * @module
  */
-import type {
-  ConversationEntry,
-  HostToolDeclaration,
-  HostToolResponse,
-  WireClient,
-} from '@nexus/wire';
+import type { HostToolDeclaration, HostToolResponse, WireClient } from '@nexus/wire';
 import { EMBED_PATH_PREFIX } from '@nexus/wire';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Composer, inputPlaceholder } from '@/features/composer';
-import { ConversationBody, Entry as TranscriptEntry, useFreshItems } from '@/features/transcript';
+import {
+  ConversationBody,
+  ReasoningDisplayContext,
+  useFreshItems,
+  type ReasoningDisplay,
+} from '@/features/transcript';
 import { ConversationFeedbackDialog, useFeedback } from '@/features/feedback';
 import { ConversationStatus, PendingSwap } from '@/features/status';
 import { renderPendingActions, renderPendingPanel } from '@/app/pending-panels';
+import { renderSubagentEntry } from '@/app/subagent-entry';
 import { useSubagentControl } from '@/features/tool';
 import { Button } from '@/components/ui/button';
 import { useConversation } from '@/shared/connection/use-conversation';
@@ -42,6 +43,7 @@ import { randomUuid } from '@/shared/lib/uuid';
 import type { NexusChatContext } from './context';
 import { HOST_TOOL_MISSING_ERROR, hostToolSuccess } from './host-tools';
 import type { NexusHostToolDetail } from './host-tools';
+import type { Hideable } from './layout';
 
 /** 嵌入版記住上一條 thread 的鍵，跟獨立頁面的 `nexus.threads.current` 分開：同一個網域上兩邊各接各的。 */
 export const EMBED_THREAD_KEY = 'nexus.embed.threads.current';
@@ -50,12 +52,6 @@ export const NEW_CONVERSATION_LABEL = '新對話';
 
 /** 情境標籤前面那幾個字。 */
 export const CONTEXT_LABEL_PREFIX = '目前選取：';
-
-const NO_NAMES: ReadonlyMap<string, string> = new Map();
-
-function renderSubagentEntry(entry: ConversationEntry) {
-  return <TranscriptEntry entry={entry} subagentNames={NO_NAMES} />;
-}
 
 /** 換過登入票（`el.signIn()`，#2370）之後接哪一條：`seq` 換了人才換，換了就整個重來；同一個人續期不換。 */
 export interface EmbedSignIn {
@@ -70,8 +66,10 @@ interface ChatProps {
   readonly context: NexusChatContext | undefined;
   readonly hostTools: readonly HostToolDeclaration[] | undefined;
   readonly onHostCall: (detail: NexusHostToolDetail) => void;
-  /** `signIn` 成功過幾次，續期也算：下行被 401 擋下之後，這個數變了才重開（#2490）。 */
+  /** `signIn` 成功過幾次，續期也算：下行被 401 擋下之後，這個數變了才重開。 */
   readonly signIns: number;
+  readonly hidden: ReadonlySet<Hideable>;
+  readonly reasoning: ReasoningDisplay;
 }
 
 /**
@@ -80,9 +78,9 @@ interface ChatProps {
  * 上一條從哪裡來看有沒有換過登入票：沒換過（這個元素還沒呼叫 `signIn`）讀寫 {@link EMBED_THREAD_KEY}；換過就只認 `signIn` 帶來的那一條，
  * 這個鍵不讀也不寫。換票的是不同的人，記在瀏覽器上的那一條可能是上一個人的。
  *
- * @param agentBaseUrl - agent 的位置，從 `embed.js` 算（#2426）。`/livez` 在它底下，thread 那一族在它加上 `/embed` 底下（#2382）。
- * @param context - 宿主頁給的情境（#2365 第 7 點）：畫成標籤，每一句送出時附上當下的值（#2382）；沒有就不送。
- * @param hostTools - 宿主頁宣告的工具（#2374）：每一句送出時附上當下的值，同 `context`；沒有就不送。
+ * @param agentBaseUrl - agent 的位置，從 `embed.js` 算。`/livez` 在它底下，thread 那一族在它加上 `/embed` 底下。
+ * @param context - 宿主頁給的情境（#2365 第 7 點）：畫成標籤，每一句送出時附上當下的值；沒有就不送。
+ * @param hostTools - 宿主頁宣告的工具：每一句送出時附上當下的值，同 `context`；沒有就不送。
  * @param onHostCall - 模型叫了 `hostTools` 裡的一支時呼叫，交給宿主頁執行。
  * @param signIn - 最近一次換票的結果；沒換過是 `undefined`。
  */
@@ -169,6 +167,8 @@ function EmbeddedConversation({
   onHostCall,
   onNewConversation,
   signIns,
+  hidden,
+  reasoning,
 }: {
   readonly agentBaseUrl: string;
   readonly client: WireClient;
@@ -178,6 +178,8 @@ function EmbeddedConversation({
   readonly onHostCall: (detail: NexusHostToolDetail) => void;
   readonly onNewConversation: () => void;
   readonly signIns: number;
+  readonly hidden: ReadonlySet<Hideable>;
+  readonly reasoning: ReasoningDisplay;
 }) {
   // 回饋要 `connections` 與狀態列，核心要「開回饋對話框」：兩邊互相要，靠 ref 接，不讓兩個檔互相 import。
   const openFeedbackDialog = useRef<() => void>(() => undefined);
@@ -238,73 +240,93 @@ function EmbeddedConversation({
   const engaged =
     !conversation.connected || conversation.attempted || conversation.state.entries.length > 0;
 
+  const newThreadIsOnlyWayOut = conversation.refusal !== undefined;
+  const showNewThread = !hidden.has('new-thread') || newThreadIsOnlyWayOut;
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 items-center justify-end gap-2 px-3 pt-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={!engaged}
-          onClick={onNewConversation}
+    <ReasoningDisplayContext.Provider value={reasoning}>
+      <div className="flex h-full min-h-0 flex-col">
+        {showNewThread && (
+          <header
+            data-slot="embed-header"
+            className="flex shrink-0 items-center justify-end gap-2 px-3 pt-2"
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!engaged}
+              onClick={onNewConversation}
+            >
+              {NEW_CONVERSATION_LABEL}
+            </Button>
+          </header>
+        )}
+        <div className="flex min-h-30 flex-1 flex-col">
+          <ConversationBody
+            conversation={conversation}
+            {...(conversation.refusal === undefined && conversation.history?.legacy === true
+              ? { replayEnd: { kind: 'legacy' } as const }
+              : {})}
+            feedback={feedback}
+            isFresh={isFresh}
+            hasSteers={steers.length > 0}
+            sessionLinks={sessionLinks}
+            imageSource={imageSource}
+            subagentControl={subagentControl}
+            deliverableDownload={deliverableDownload}
+            hideRatings={hidden.has('feedback')}
+          />
+        </div>
+        <div
+          data-slot="embed-bottom"
+          className="mx-auto flex min-h-0 w-full max-w-2xl flex-col px-4 pt-2 pb-4"
         >
-          {NEW_CONVERSATION_LABEL}
-        </Button>
-      </header>
-      <ConversationBody
-        conversation={conversation}
-        {...(conversation.refusal === undefined && conversation.history?.legacy === true
-          ? { replayEnd: { kind: 'legacy' } as const }
-          : {})}
-        feedback={feedback}
-        isFresh={isFresh}
-        hasSteers={steers.length > 0}
-        sessionLinks={sessionLinks}
-        imageSource={imageSource}
-        subagentControl={subagentControl}
-        deliverableDownload={deliverableDownload}
-      />
-      <div className="mx-auto w-full max-w-2xl shrink-0 px-4 pt-2 pb-4">
-        {context !== undefined && (
-          <p className="text-muted-foreground mb-2 truncate text-tip" title={context.label}>
-            {CONTEXT_LABEL_PREFIX}
-            {context.label}
-          </p>
-        )}
-        <ConversationStatus conversation={conversation} />
-        <PendingSwap
-          pendings={conversation.state.pendings}
-          askerOf={(pending) => pendingAsker(conversation.state, pending)?.label}
-          composerRef={composerRef}
-          renderPanel={(pending) => renderPendingPanel(conversation, pending)}
-          renderActions={(pending) => renderPendingActions(conversation, pending)}
-          composer={
-            <Composer
-              textareaRef={composerRef}
-              draft={draft}
-              onDraftChange={submit.setDraft}
-              placeholder={inputPlaceholder({
-                connected: conversation.connected,
-                stall: connectionStall(conversation),
-                stoppedOnQuestion: stoppedOnQuestion(conversation.state),
-              })}
-              canSend={canSend}
-              onSubmit={submit.submit}
-              commands={[]}
-              onRunCommand={() => false}
-              stoppable={status === 'running'}
-              stopDisabled={!conversation.connected}
-              onStop={() => void conversation.cancel()}
-            />
-          }
-        />
-        {sendError !== undefined && (
-          <p role="alert" className="text-destructive mt-2 text-tip">
-            {sendError}
-          </p>
-        )}
+          {context !== undefined && !hidden.has('context') && (
+            <p
+              data-slot="embed-context"
+              className="text-muted-foreground mb-2 truncate text-tip"
+              title={context.label}
+            >
+              {CONTEXT_LABEL_PREFIX}
+              {context.label}
+            </p>
+          )}
+          <ConversationStatus conversation={conversation} />
+          <PendingSwap
+            pendings={conversation.state.pendings}
+            askerOf={(pending) => pendingAsker(conversation.state, pending)?.label}
+            composerRef={composerRef}
+            renderPanel={(pending) => renderPendingPanel(conversation, pending)}
+            renderActions={(pending) => renderPendingActions(conversation, pending)}
+            composer={
+              <Composer
+                textareaRef={composerRef}
+                draft={draft}
+                onDraftChange={submit.setDraft}
+                placeholder={inputPlaceholder({
+                  connected: conversation.connected,
+                  stall: connectionStall(conversation),
+                  stoppedOnQuestion: stoppedOnQuestion(conversation.state),
+                })}
+                canSend={canSend}
+                onSubmit={submit.submit}
+                commands={[]}
+                onRunCommand={() => false}
+                stoppable={status === 'running'}
+                stopDisabled={!conversation.connected}
+                onStop={() => void conversation.cancel()}
+              />
+            }
+          />
+          {sendError !== undefined && (
+            <p role="alert" className="text-destructive mt-2 text-tip">
+              {sendError}
+            </p>
+          )}
+        </div>
+        <ConversationFeedbackDialog feedback={feedback} />
       </div>
-      <ConversationFeedbackDialog feedback={feedback} />
-    </div>
+    </ReasoningDisplayContext.Provider>
   );
 }

@@ -12,7 +12,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -30,7 +29,7 @@ describe('native 步數上限的失敗事件', () => {
       recursionLimit: 1,
       agentLoop: 'native',
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'native-step-limit-wire');
+    const pump = new ThreadPump(built.agent, 'native-step-limit-wire');
     const detach = built.attachSession(pump.sessions);
     cleanups.push(async () => {
       pump.close();

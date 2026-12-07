@@ -4,7 +4,7 @@
  *
  * 事件名與時刻照 dsh 的 `packages/core/tools/src/index.ts`（`5badb15009a`，`docs/tool-execution-pipeline.zh.md`）：
  * 允許／拒絕 → 環繞派發 → 接受／替換結果 → 觀察凍結的最終結果。**這個檔案只放契約與生產者**。出廠的插件監聽者有
- * `@nexus/plugin-present` 的交付寫入，掛在 `tools/result`（[#1286](https://github.com/DemianLi/nexus-agent/issues/1286)），與
+ * `@nexus/plugin-present` 的交付寫入，掛在 `tools/result`，與
  * `@nexus/plugin-sandbox-policy` 的委派快照，掛在 `tools/execute`（有圍堵時才掛）；core 自己的監聽者
  * 由 `fold.ts` 依 agent 組好交給生產者（{@link CoreToolListeners}），分外層（在插件監聽者外側）與內層（在插件監聽者內側）。
  * 沒有任何監聽者時，生產者直接交給下一層，行為與位元組都跟這個檔案不存在時一樣。
@@ -72,6 +72,7 @@
  * @module
  */
 
+import type { ToolGateExecution } from '@nexus/tools';
 import { ToolMessage } from '@langchain/core/messages';
 import { Command, isCommand, isGraphBubbleUp } from '@langchain/langgraph';
 import type { PreToolDecision } from './approval.js';
@@ -87,6 +88,7 @@ import type { EventDispatcher, EventListenerInfo, Events } from './events.js';
 import { waitedSince } from './human-input.js';
 import { formatOrigin } from './plugin.js';
 import { callThreadId, toolCallSessionAddress } from './session-address.js';
+import { deepFreeze } from './session-log.js';
 import type { SessionAddress } from './session-address.js';
 import {
   createToolCallStepMiddleware,
@@ -110,19 +112,17 @@ import { isTurnCancelled } from './turn-cancel.js';
  * 跟核准鏈的 `approval.ts` 的 `ToolExecution`是同一個概念的兩個視圖：那個是核准 listener 看的窄版（名字、參數、可選的 id），
  * 這個多了呼叫者身分、`callId` 一律是字串。核准搬上匯流排時兩者合併。
  */
-export interface PipelineExecution {
+export interface PipelineExecution extends Pick<ToolGateExecution, 'name' | 'callId'> {
   /** 這次呼叫的 id（模型給的 `tool_call.id`）；取不到是 `''`。 */
   readonly callId: string;
-  /** 工具名。 */
-  readonly name: string;
   /** 解析後的參數：**深凍結的複本**，監聽者改不動——模型可見的內容只能走已記錄的通道，不能在這裡悄悄改參數。 */
   readonly args: unknown;
   /** 誰在呼叫：root 或某個子代理（`runId`）；認不出來（不在圖裡）是 `undefined`。 */
   readonly agent: SessionAddress | undefined;
   /**
    * 這次呼叫在哪一條 thread 裡（`configurable.thread_id`，{@link callThreadId}）；認不出來是 `undefined`。
-   * 一份監聽者只掛一次、服務好幾條 thread 時，**逐條 thread 的暫存要以它為鍵的一部分**：兩條 thread 可能撞上同一個 `callId`
-   * （#1418）。與 `agent` 合起來才是完整的身分：`agent` 分 root／子代理，`thread` 分哪一條對話。
+   * 一份監聽者只掛一次、服務好幾條 thread 時，**逐條 thread 的暫存要以它為鍵的一部分**：兩條 thread 可能撞上同一個 `callId`。
+   * 與 `agent` 合起來才是完整的身分：`agent` 分 root／子代理，`thread` 分哪一條對話。
    */
   readonly thread: string | undefined;
   /**
@@ -303,15 +303,6 @@ export interface PipelineRequest {
   readonly runtime?: { readonly configurable?: unknown; readonly signal?: AbortSignal | undefined };
 }
 
-/** 遞迴凍結。 */
-function deepFreeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) deepFreeze(child);
-  }
-  return value;
-}
-
 /**
  * 給監聽者的參數：一份**深凍結的複本**，不是請求裡那個活物件。
  *
@@ -351,7 +342,6 @@ export function toolExecutionOf(request: PipelineRequest): PipelineExecution {
  * `text` 逐字相同。
  *
  * @param content - 訊息的內容：字串，或區塊陣列（裡面的字串算一格文字）。
- * @returns 文字。
  */
 export function pipelineTextOf(content: string | readonly unknown[]): string {
   if (typeof content === 'string') return content;
@@ -399,7 +389,6 @@ function frozenBlocksOf(content: unknown): readonly PipelineContentBlock[] {
  *
  * @param result - 內層（`next()`）回來的值（或圍堵翻出來的訊息）。
  * @param callId - 這次呼叫的 id，用來在 `Command` 裡認出屬於它的那則。
- * @returns 凍結的視圖。
  */
 export function toolResultView(result: unknown, callId: string): PipelineResultView {
   const outcome = readToolOutcome(result, callId);
@@ -467,7 +456,6 @@ const derivedTextBlocks = new WeakSet<object>();
  * @param kind - `message`：整個換成這一則（本體回 `Command` 時整個不採用）。`command`：只換本體回的 `Command` 裡這次呼叫的那則，
  *   `update` 其餘原樣，同一個 `callId` 的其餘幾則丟掉；本體回的不是 `Command`、或 `update` 不是物件時，同樣換成新造的一則；
  *   交回時本體沒跑（自己沒叫 `next()`，或叫了而被內側短路），`tools/execute` 的生產者拋 `TypeError`。
- * @param content - 模型收到的文字。
  * @param outcome - `isError` 與要掛的碼。
  * @returns 要交回 `tools/execute` 的結果。
  */
@@ -534,8 +522,6 @@ function executeBody(
 /**
  * 換掉一則 `ToolMessage` 的內容，其餘（`tool_call_id`、`name`、`artifact`、`id`、`additional_kwargs`）沿用。
  *
- * @param original - 本體回的那則。
- * @param body - 新的內容。
  * @param outcome - 省略就沿用原本的 `status` 與錯誤碼；給了就照它設 `status`，`isError` 時掛它的碼。
  */
 function rebuildMessage(
@@ -910,7 +896,6 @@ function replacedBy(decision: PipelinePostDecision, result: ToolMessage): ToolMe
  * 給圍堵用：派發 `tools/result`。**失敗全部隔離**——同步拋錯、promise 拒絕、連造 `exec`／視圖時出的事都不外洩，
  * 因為這一步發生在一次已經有結果的呼叫上，任何失敗都不能把它翻成別的。
  *
- * @param events - 宿主持有的派發面。
  * @param request - 圍堵造的請求形狀（`wrappedRequestOf`）。
  * @param result - 最終回給模型的值（成功的、或圍堵翻出來的錯誤訊息）。
  * @param report - 某位監聽者壞了往哪裡講；省略即 `console.warn`。

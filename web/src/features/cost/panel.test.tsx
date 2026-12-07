@@ -6,8 +6,6 @@ import {
   MODEL_USAGE,
   reduceAll,
   reduceConversation,
-  SESSION_STATS,
-  TOKEN_USAGE,
 } from '@nexus/wire';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Profiler } from 'react';
@@ -24,6 +22,7 @@ import type { SubagentUsageLoader, SubagentUsageOutcome } from '@/features/cost/
 import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
+import { stubNarrowScreen } from '@/test/narrow-screen';
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());
@@ -82,8 +81,8 @@ function conversation(withSubagents = true, script = new Script()): Conversation
         ]
       : []),
     ...script.ai('a', { text: '派出去了。' }),
-    script.custom(TOKEN_USAGE, { inputTokens: 5_000, outputTokens: 500 }),
-    script.custom(SESSION_STATS, { turns: 2, steps: 4, llmMs: 8_000, toolMs: 1_500 }),
+    script.tokenUsage({ inputTokens: 5_000, outputTokens: 500 }),
+    script.sessionStats({ turns: 2, steps: 4, llmMs: 8_000, toolMs: 1_500 }),
     script.custom(MODEL_USAGE, { inputTokens: 4_800 }),
     script.custom(CONTEXT_MEASURE, {
       approxTokens: 4_900,
@@ -121,13 +120,12 @@ describe('成本分頁：快取命中率（#724）', () => {
     const script = new Script();
     return reduceAll(emptyConversation(), [
       script.running(),
-      script.custom(TOKEN_USAGE, usage),
-      script.custom(SESSION_STATS, { turns: 1, steps: 1, llmMs: 1_000, toolMs: 0 }),
+      script.tokenUsage(usage),
+      script.sessionStats({ turns: 1, steps: 1, llmMs: 1_000, toolMs: 0 }),
     ]);
   };
   const cached = {
-    inputTokens: 0,
-    uncachedInputTokens: 200,
+    inputTokens: 200,
     cacheReadTokens: 700,
     cacheWriteTokens: 100,
     outputTokens: 50,
@@ -148,7 +146,7 @@ describe('成本分頁：快取命中率（#724）', () => {
   });
 
   it('server 不記快取：整列不畫', async () => {
-    mount(withUsage({ inputTokens: 5_000, uncachedInputTokens: 5_000, outputTokens: 500 }));
+    mount(withUsage({ inputTokens: 5_000, outputTokens: 500 }));
     await act(async () => {});
     expect(text('cost-totals')).toContain('5,500 token');
     expect(text('cost-totals')).not.toContain('快取命中率');
@@ -179,7 +177,7 @@ describe('成本分頁：主對話', () => {
   it('只有 frame、一則對話都沒載入（entries 為空）時數字仍照 frame', async () => {
     const script = new Script();
     const state = reduceAll(emptyConversation(), [
-      script.custom(TOKEN_USAGE, { inputTokens: 1_234_567, outputTokens: 89 }),
+      script.tokenUsage({ inputTokens: 1_234_567, outputTokens: 89 }),
     ]);
     expect(state.entries).toHaveLength(0);
     mount(state);
@@ -370,16 +368,7 @@ describe('成本分頁：無障礙', () => {
     unmount();
     cleanup();
 
-    vi.stubGlobal(
-      'matchMedia',
-      (query: string) =>
-        ({
-          matches: true,
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }) as unknown as MediaQueryList,
-    );
+    stubNarrowScreen();
     document.documentElement.classList.add('dark');
     mount(conversation(), loaderOf({ ...outcomes }));
     await act(async () => {});

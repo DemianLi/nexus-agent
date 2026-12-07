@@ -1,5 +1,5 @@
 /**
- * **帶附件的訊息在 pump 裡的走法**（[#732](https://github.com/DemianLi/nexus-agent/issues/732) 第二刀）：開場那句、輪中插話、
+ * **帶附件的訊息在 pump 裡的走法**：開場那句、輪中插話、
  * 排隊後改文字、重放與歷史。真的 `createNexusAgent`＋`ThreadPump`，模型是腳本（`ScriptedChatModel`）——這一檔量的是
  * **參照怎麼在佇列、日誌、state 裡走**，請求轉換那一層由 `attachment-wire.test.ts` 量。
  *
@@ -21,7 +21,7 @@ import { historyFrames } from './conversation-history.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { until, gate } from './fixtures.js';
 
 const FILE: AttachmentRef = {
   type: 'file',
@@ -38,20 +38,6 @@ const IMAGE: AttachmentRef = {
   height: 2,
   name: 'shot.png',
 };
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 const POKE: ScriptedTurn = { content: '', toolCalls: [{ name: 'poke', args: {} }] };
 
@@ -90,7 +76,7 @@ async function assemble(turns: readonly ScriptedTurn[], onPoke: () => void | Pro
     observationPolicy: false,
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'pump-attachments',
     undefined,
     undefined,

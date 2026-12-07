@@ -1,5 +1,5 @@
 /**
- * 摘要器生摘要的那一次模型呼叫也算全機並行閘的一個名額（[#1505](https://github.com/DemianLi/nexus-agent/issues/1505)，驗收 4 的後半）。
+ * 摘要器生摘要的那一次模型呼叫也算全機並行閘的一個名額。
  *
  * 閘掛在模型類別的呼叫方法上，摘要器的呼叫長在基座的 middleware 裡、不一定經過重試那一層（`maxRetries` 為 0 時重試 middleware 根本不掛，
  * 摘要器自己也有一條繞過 `retryModelCall` 的路）。放在重試層的閘在這裡會失效；這一條就是為了證明放在模型類別上的閘沒有這個洞。
@@ -8,9 +8,7 @@
  * **零憑證、零外部連線。**
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,8 +17,10 @@ import { MemorySaver } from '@langchain/langgraph';
 import { SessionRegistry, SUMMARY_PROMPT } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { toAgentInvocation } from './messages.js';
 import { RequestGate } from './request-gate.js';
@@ -29,7 +29,7 @@ import { liveModelConfigSchema } from './settings/live-model.js';
 /** 摘要那次呼叫的提示詞開頭；用它從請求裡把摘要請求挑出來。 */
 const SUMMARY_MARK = SUMMARY_PROMPT.split('\n')[0]!;
 
-let server: Server;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let dir: string;
 let savedKey: string | undefined;
@@ -47,7 +47,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'nexus-gate-summary-'));
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'nvapi-test-value-not-a-real-key';
-  server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  upstream = await listenHttp((request: IncomingMessage, response: ServerResponse) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
@@ -62,29 +62,11 @@ beforeEach(async () => {
       const reply = (): void => {
         const text = summary ? '摘要' : '好';
         if (body.stream !== true) {
-          response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(
-            JSON.stringify({
-              id: 'r',
-              object: 'chat.completion',
-              created: 0,
-              model: 'fake',
-              choices: [
-                { index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' },
-              ],
-              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-            }),
-          );
+          replyCompletion(response, { id: 'r', content: text });
           return;
         }
         const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
-          `data: ${JSON.stringify({
-            id: 'r',
-            object: 'chat.completion.chunk',
-            created: 0,
-            model: 'fake',
-            choices: [{ index: 0, delta, finish_reason: finish }],
-          })}\n\n`;
+          sseChunk({ id: 'r' }, { choices: [{ index: 0, delta, finish_reason: finish }] });
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         response.write(chunk({ role: 'assistant', content: text }, null));
         response.write(chunk({}, 'stop'));
@@ -94,17 +76,16 @@ beforeEach(async () => {
       else reply();
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+  baseUrl = upstream.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  server.closeAllConnections();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await upstream.close({ closeAllConnections: true });
   await rm(dir, { recursive: true, force: true });
 });
+const { defer } = useCleanup();
 
 const until = async (condition: () => boolean, what: string): Promise<void> => {
   const deadline = Date.now() + 8_000;
@@ -132,25 +113,22 @@ describe('摘要器生摘要的那一次呼叫', () => {
     });
     const sessions = new SessionRegistry('root-1');
     const detach = built.attachSession(sessions, {});
-    try {
-      const turns = (async () => {
-        for (let round = 0; round < 4; round += 1) {
-          await built.agent.invoke(toAgentInvocation(`第 ${String(round + 1)} 句。`), {
-            configurable: { thread_id: 'thread-1' },
-          });
-        }
-      })();
-      await until(() => arrivals.includes(true), '摘要請求到端點（被扣住）');
-      // 這一刻主模型的呼叫都已經結束（摘要發生在下一次主呼叫之前），在跑的就是這一個摘要請求。
-      expect(gate.active).toBe(1);
-      expect(gate.waiting).toBe(0);
-      holdSummary = false;
-      heldSummary?.();
-      await turns;
-      expect(gate.active).toBe(0);
-    } finally {
-      detach();
-      await built.dispose();
-    }
+    defer(() => built.dispose());
+    defer(() => void detach());
+    const turns = (async () => {
+      for (let round = 0; round < 4; round += 1) {
+        await built.agent.invoke(toAgentInvocation(`第 ${String(round + 1)} 句。`), {
+          configurable: { thread_id: 'thread-1' },
+        });
+      }
+    })();
+    await until(() => arrivals.includes(true), '摘要請求到端點（被扣住）');
+    // 這一刻主模型的呼叫都已經結束（摘要發生在下一次主呼叫之前），在跑的就是這一個摘要請求。
+    expect(gate.active).toBe(1);
+    expect(gate.waiting).toBe(0);
+    holdSummary = false;
+    heldSummary?.();
+    await turns;
+    expect(gate.active).toBe(0);
   }, 60_000);
 });

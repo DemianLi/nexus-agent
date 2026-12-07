@@ -1,5 +1,5 @@
 /**
- * fetch 那一層什麼時候向重試那一顆回報「這一次嘗試的串流壞了」（[#520](https://github.com/DemianLi/nexus-agent/issues/520)）。
+ * fetch 那一層什麼時候向重試那一顆回報「這一次嘗試的串流壞了」。
  *
  * 真的打假端點、走完 pump 的那一半在 `stream-retry.test.ts`。這裡把 SSE 位元組直接餵給 `withInbandStreamErrors` 與
  * `withStreamIdleTimeout`，數重試那一顆呼叫了 handler 幾次：回報了才會有第二次。分段的切法、混在內容裡的 `"error"` 字樣、
@@ -37,7 +37,6 @@ function sseFetch(chunks: readonly string[], then: 'end' | 'hang' | 'error' = 'e
   };
 }
 
-/** 讀完整份 body。 */
 async function drain(response: Response): Promise<void> {
   const reader = response.body!.getReader();
   for (;;) {

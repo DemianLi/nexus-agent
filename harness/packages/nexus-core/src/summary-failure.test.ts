@@ -8,14 +8,14 @@
  * | 我們自己的門檻（token 預算合成的超窗、或訊息數） | `agent/pre-step` 的 pressure（`:158-175`） | warn，照原請求送出去（continuing the turn） |
  * | 端點真的回超窗 | `agent/request-error` 的 context-overflow（`:205-224`） | warn，**保留原本的請求錯誤** |
  *
- * 卡面原本寫「保留原錯誤」兩條通用，但預算層合成的超窗不是任何真的請求錯誤——拋出去使用者只會看到我們自己寫的
+ * 「保留原錯誤」不能兩條通用，因為預算層合成的超窗不是任何真的請求錯誤——拋出去使用者只會看到我們自己寫的
  * 「摘要預算：…」那句。所以兩條各一個測試，再做一條突變：把兩條的處理對調，兩條都要紅。
  *
  * 不發明修剪或退回策略（`trimTokensToSummarize` 不設）。
  */
 
 import { ContextOverflowError } from '@langchain/core/errors';
-import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages';
+import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import o200k_base from 'gpt-tokenizer/encoding/o200k_base';
 import { randomUUID } from 'node:crypto';
@@ -27,6 +27,13 @@ vi.mock('node:crypto', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:crypto')>();
   return { ...actual, randomUUID: vi.fn(actual.randomUUID) };
 });
+import {
+  callSummarizer,
+  conversation,
+  summaryModel,
+  TOKEN_TRIGGER,
+  BIG,
+} from './summary-rig.fixture.js';
 import { createSummarizer, DEFAULT_SUMMARIZATION } from './summarization.js';
 import type { SummarizationSettings } from './summarization.js';
 import { SummaryCutoffTable } from './summary-cutoffs.js';
@@ -35,33 +42,6 @@ import { estimateMessageTokens, TokenAnchorBook } from './token-estimate.js';
 import { DEFAULT_TOOL_RESULT_PRUNE, TOOL_RESULT_PRUNE_MARKER } from './tool-result-pruner.js';
 import type { ToolResultPruneConfig } from './tool-result-pruner.js';
 import { TURN_CANCEL_CONFIG_KEY, TurnCancelledError } from './turn-cancel.js';
-
-const BIG = '這是一段很長的內容。'.repeat(300);
-const conversation = (): BaseMessage[] => [
-  new HumanMessage(BIG),
-  new AIMessage('一'),
-  new HumanMessage('二'),
-  new AIMessage('三'),
-  new HumanMessage('四'),
-  new AIMessage('五'),
-  new HumanMessage('短問題'),
-];
-
-/** 摘要模型：`invoke` 依 `fail` 拋錯或回摘要。 */
-function summaryModel(fail?: () => Error) {
-  let invokes = 0;
-  return {
-    get invokes() {
-      return invokes;
-    },
-    profile: {},
-    invoke: async () => {
-      invokes += 1;
-      if (fail !== undefined) throw fail();
-      return { text: '這是摘要。' };
-    },
-  };
-}
 
 async function run(options: {
   messages?: readonly BaseMessage[];
@@ -117,39 +97,17 @@ async function run(options: {
     cutoffs,
   );
   const handled: BaseMessage[][] = [];
-  const outcome = await (async () => {
-    try {
-      return {
-        result: await middleware.wrapModelCall?.(
-          {
-            messages,
-            state: { messages },
-            model,
-            systemMessage: new SystemMessage('系統。'),
-            tools: [],
-            runtime: config,
-          } as never,
-          ((request: { messages: BaseMessage[] }) => {
-            handled.push(request.messages);
-            const error = options.handlerThrows?.(handled.length);
-            if (error !== undefined) throw error;
-            return new AIMessage('好。');
-          }) as never,
-        ),
-      };
-    } catch (error) {
-      return { error };
-    }
-  })();
+  const outcome = await callSummarizer(
+    middleware,
+    { messages, state: { messages }, model, runtime: config },
+    handled,
+    options.handlerThrows,
+  );
   const after = cutoffs.lookup(config, messages);
   /** 這一步落表的新切點；沒摘要（或沒生效）是 `undefined`。 */
   const committed = after === options.previous ? undefined : after;
   return { ...outcome, reports, handled, model, writes, committed };
 }
-
-const TOKEN_TRIGGER: Partial<SummarizationSettings> = {
-  trigger: [{ type: 'tokens', value: 2_000 }],
-};
 
 describe('摘要失敗：我們自己的門檻觸發（pressure 路徑）', () => {
   it('預算門檻合成的超窗、摘要壞了：warn 一條，照原請求送出去，不拋', async () => {
@@ -255,7 +213,7 @@ describe('門檻到了，但尾巴蓋住全部：什麼都不做', () => {
 });
 
 /**
- * **可取代的只剩上一顆摘要：一樣什麼都不做**（[#2086](https://github.com/DemianLi/nexus-agent/issues/2086)）。
+ * **可取代的只剩上一顆摘要：一樣什麼都不做**。
  *
  * 出廠的保留量是 20,000 token。尾巴裡有一則自己就撐過保留量的大工具結果時，切點停在它的工具呼叫前面；之後新進來的小訊息
  * 推不動它，切點前面只剩上一顆摘要。訊息數一直在 60 以上，每一步都觸發；摘了也只是拿新摘要換舊摘要，沒有新內容可卸。
@@ -404,7 +362,7 @@ describe('摘要失敗的處理只認「生摘要那次」', () => {
 });
 
 /**
- * **摘要生出來了，但不比它取代的那段小：不提交**（[#1396](https://github.com/DemianLi/nexus-agent/issues/1396)）。
+ * **摘要生出來了，但不比它取代的那段小：不提交**。
  *
  * 照 dsh `compaction-basic` 的 shrink 檢查（`region.ts:417-420`，`framedSummaryTokenCount >= shadowedRouteTokenCount` 就拋）。
  * 拋出來的錯記進「摘要這一格壞了」的那份名單，所以走上面 #1383 既有的兩條路，不另開第三條：自己的門檻觸發就 warn、

@@ -1,6 +1,5 @@
 /**
- * harness home 底下啟動時會讀的狀態檔，**v1 磁碟格式的封存夾具**，用今天出貨的讀取函式讀回
- * （[#1507](https://github.com/DemianLi/nexus-agent/issues/1507)，C126）。
+ * harness home 底下啟動時會讀的狀態檔，**v1 磁碟格式的封存夾具**，用今天出貨的讀取函式讀回。
  *
  * ## 規則
  *
@@ -15,6 +14,7 @@
  * | `config-hash-key.json` | `loadConfigHashKey` | 讀相容，不覆寫 |
  * | `.credentials.yaml` | `createCredentialService().check()` | 讀相容，內容原樣 |
  * | `plugin-journal.jsonl` | `readJournal` ＋ `foldJournal` | 讀相容，每一種 `op` 至少一行 |
+ * | `accounts.json` | `AccountStore.load` | 讀相容，不覆寫；夾具裡的雜湊用 `scryptCost` 1024 做的，驗證照雜湊自帶的參數 |
  *
  * 夾具在 `fixtures/home-state/v1/`，檔名同它們在 home 底下的名字；值都是假的（密鑰是 0..31、32..63 的位元組）。
  * 每份複製到暫存 home 再讀（權限 0600），夾具本身不會被動到。
@@ -22,20 +22,14 @@
  * 之後要加 v2 時：新增 `fixtures/home-state/v2/`，**不動 v1**，這支測試對 v1 的斷言繼續留著。
  */
 
-import {
-  chmodSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, cpSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { ACCOUNTS_FILE } from './accounts/account-file.js';
+import { testPolicy } from './accounts/account.fixture.js';
+import { AccountStore } from './accounts/account-store.js';
 import { loadOrCreateBrowserSessionSecret } from './browser-session-secret.js';
 import { CREDENTIALS_FILE, createCredentialService } from './credentials.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -51,6 +45,9 @@ import { CONFIG_HASH_KEY_FILE, loadConfigHashKey } from './session-header-metada
 import { THREAD_ORGANIZATION_FILE, ThreadOrganization } from './thread-organization.js';
 import { readThreadDeletionState, THREAD_DELETIONS_FILE } from './thread-deletion.js';
 import { assertOwnerOnlyMode } from './owner-only.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/home-state/v1/', import.meta.url));
 
@@ -59,24 +56,21 @@ let home: string;
 
 /** 把整份 v1 夾具複製進暫存 home，每個檔 0600。 */
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'home-state-v1-'));
+  root = temps.tempDir('home-state-v1-');
   home = join(root, 'home');
   mkdirSync(home, { mode: 0o700 });
   cpSync(FIXTURES, home, { recursive: true });
   for (const name of readdirSync(home)) chmodSync(join(home, name), 0o600);
 });
 
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
-});
-
 const fixtureText = (name: string): string => readFileSync(join(FIXTURES, name), 'utf8');
 const homeText = (name: string): string => readFileSync(join(home, name), 'utf8');
 
 describe('home 狀態檔 v1 夾具', () => {
-  it('夾具目錄剛好是這六份：多一份或少一份，都要在這裡有對應的讀回斷言', () => {
+  it('夾具目錄剛好是這七份：多一份或少一份，都要在這裡有對應的讀回斷言', () => {
     expect(readdirSync(FIXTURES).sort()).toEqual(
       [
+        ACCOUNTS_FILE,
         CREDENTIALS_FILE,
         'browser-session.json',
         CONFIG_HASH_KEY_FILE,
@@ -105,6 +99,35 @@ describe('home 狀態檔 v1 夾具', () => {
     expect(organization.isArchived('thread-archived-2')).toBe(true);
     expect(organization.isArchived('thread-pin-a')).toBe(false);
     expect(homeText(THREAD_ORGANIZATION_FILE)).toBe(fixtureText(THREAD_ORGANIZATION_FILE));
+  });
+
+  it('accounts.json：讀得回來，舊密碼驗得過、改成的密碼進得去、必須改密碼與重設符記照夾具，檔案不動', async () => {
+    const store = AccountStore.load(join(home, ACCOUNTS_FILE), {
+      policy: testPolicy(),
+      now: () => 1_700_000_200_000,
+    });
+    expect(store.size).toBe(2);
+    expect(store.get('fixture-user')).toMatchObject({
+      role: 'user',
+      mustChangePassword: true,
+      failedAttempts: 2,
+    });
+    expect(store.get('fixture-admin')?.passwordHashes).toHaveLength(2);
+    expect(await store.authenticate('fixture-admin', 'fixture-password-not-real')).toMatchObject({
+      kind: 'ok',
+      role: 'developer-admin',
+    });
+    expect(
+      await store.authenticate('fixture-admin', 'fixture-old-password-not-real'),
+    ).toMatchObject({ reason: 'invalid_credentials' });
+    expect(
+      await store.redeemResetToken('fixture-user', 'fixture-reset-token-not-real'),
+    ).toMatchObject({ kind: 'ok', mustChangePassword: true });
+  });
+
+  it('accounts.json：只讀不動它的內容（讀相容，不覆寫）', () => {
+    AccountStore.load(join(home, ACCOUNTS_FILE), { policy: testPolicy() });
+    expect(homeText(ACCOUNTS_FILE)).toBe(fixtureText(ACCOUNTS_FILE));
   });
 
   it('browser-session.json：讀的是夾具裡那一把（不是新建的），檔案不動', async () => {

@@ -1,7 +1,3 @@
-/**
- * 側欄的釘選與封存集合（#633）：規則逐條照 dsh `WorkspaceRegistry`，載體規矩照瀏覽器密鑰檔，一條一條釘住。
- */
-
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -353,7 +349,7 @@ describe('ThreadOrganization.open：認不得的檔明確失敗，而且一個�
     expect(organization.archivedThreadIds).toEqual(['q']);
   });
 
-  /** #1507 Q1 (a)：處置不變（起不來、不覆寫），訊息先叫人備份，再講怎麼重設；備份在刪除之前。 */
+  /** 處置：起不來、不覆寫；訊息先叫人備份，再講怎麼重設；備份在刪除之前。 */
   it('壞內容的訊息先叫人備份整個檔，再講重設會清空', async () => {
     const text = 'not json';
     const { home, file } = await homeWith(text);

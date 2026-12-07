@@ -1,3 +1,10 @@
+import {
+  PROJECTION,
+  STATS_LEDGER_PROJECTION,
+  STATS_LEDGER_VERSION,
+  USAGE_LEDGER_PROJECTION,
+  USAGE_LEDGER_VERSION,
+} from '@nexus/wire';
 import type { Event } from '@nexus/wire';
 
 /**
@@ -29,7 +36,7 @@ export class Script {
     return this.frame('lifecycle', { event: 'completed', graph_name: 'root' });
   }
 
-  /** 按了停止收尾（`aborted` 由 pump 補）；`cause` 是 pump 補在旁邊的原因（#1624），省略就是舊 server 沒帶。 */
+  /** 按了停止收尾（`aborted` 由 pump 補）；`cause` 是 pump 補在旁邊的原因，省略就是舊 server 沒帶。 */
   stopped(cause?: unknown): Event {
     return this.frame('lifecycle', {
       event: 'failed',
@@ -205,7 +212,7 @@ export class Script {
     );
   }
 
-  /** 等宿主頁執行的一支宿主頁工具（#2374）。 */
+  /** 等宿主頁執行的一支宿主頁工具。 */
   hostTool(interruptId: string, name: string, args: Record<string, unknown>): Event {
     return this.frame(
       'input.requested',
@@ -217,5 +224,25 @@ export class Script {
   /** `custom` frame（壓縮、交付、改動紀錄……）。 */
   custom(name: string, payload: unknown): Event {
     return this.frame('custom', { name, payload });
+  }
+
+  /** `projection` frame：一個插件投影的整份值。 */
+  projection(key: string, version: number, view: unknown, failed?: true): Event {
+    return this.custom(PROJECTION, {
+      key,
+      version,
+      view: failed === true ? null : view,
+      ...(failed === true ? { failed } : {}),
+    });
+  }
+
+  /** 會話的 token 總帳（宿主註冊的 `token-usage` 投影，#3356）。 */
+  tokenUsage(view: unknown, version: number = USAGE_LEDGER_VERSION): Event {
+    return this.projection(USAGE_LEDGER_PROJECTION, version, view);
+  }
+
+  /** 會話統計（宿主註冊的 `session-stats` 投影，#3356）。 */
+  sessionStats(view: unknown, version: number = STATS_LEDGER_VERSION): Event {
+    return this.projection(STATS_LEDGER_PROJECTION, version, view);
   }
 }

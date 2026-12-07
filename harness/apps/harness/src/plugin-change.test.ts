@@ -1,14 +1,11 @@
 /**
- * 後台插拔的寫入口（[#1412](https://github.com/DemianLi/nexus-agent/issues/1412)）：驗收表 A–D、F、I 與加 4／5、
- * PM 2026-10-13 的第 4、5 點；以及 [#1414](https://github.com/DemianLi/nexus-agent/issues/1414) 的驗收 A、B、H
- * （被拒絕的變更也進紀錄）。
+ * 後台插拔的寫入口：寫入、折疊與紀錄，被拒絕的變更也進紀錄。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -25,17 +22,12 @@ import { appendRaw, journalPathOf, writeJournalText } from './plugin-journal.fix
 import { foldJournal, readJournal } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 function home(): { dir: string; env: NodeJS.ProcessEnv } {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-plugin-change-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-plugin-change-', { mode: 0o700 });
   return { dir, env: { [HARNESS_HOME_ENV]: dir } };
 }
 
@@ -45,7 +37,7 @@ const FIXED = () => new Date('2026-10-13T08:00:00.000Z');
 async function boundTools(env: NodeJS.ProcessEnv): Promise<readonly string[]> {
   const { plugins } = await loadDefaultPlugins({ env });
   const built = await createCliAgent({ live: false }, plugins);
-  // log 是產品預設，第一次 invoke 前要有日誌接著（#2814）。
+  // log 是產品預設，第一次 invoke 前要有日誌接著。
   const detach = built.attachSession(built.sessions);
   try {
     await built.agent.invoke(toAgentInvocation('說點什麼'), {
@@ -465,6 +457,7 @@ describe('誰、寫到哪（加 4、加 5）', () => {
       expect(result.outcome).toBe('recorded');
       expect(result.warnings.join('\n')).toContain('--workspace');
       expect(result.warnings.join('\n')).toContain('建不起來');
+      expect(result.warnings.join('\n')).not.toMatch(/\.ts:\d/u);
     },
   );
 });

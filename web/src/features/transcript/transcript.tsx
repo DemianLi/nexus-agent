@@ -11,7 +11,8 @@
  *
  * 模型的推理畫在它那則回覆的泡泡上方，預設收合（`ReasoningRow`，#527）。
  *
- * 一輪裡連續完成的工具呼叫（連同夾在中間、只有思考的那幾步）收成一列，預設收合（`ToolRun`，#1309；收哪些見 `features/transcript/tool-runs.ts`）。
+ * 執行中與完成的工具畫成一列一句；連續完成的（連同夾在中間、只有思考的那幾步）收成一列，預設收合（`ToolRun`，#1309；
+ * 收哪些見 `features/transcript/tool-runs.ts`）。
  *
  * 模型與工具都可能來自 subagent，
  * 而**歸屬是折疊器 join 出來的**——線上沒有 subagent 的名字，只有 namespace 樹
@@ -23,7 +24,7 @@
  */
 
 import { Activity, ArrowDown, GitBranch, ThumbsDown, ThumbsUp } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -58,9 +59,11 @@ import {
 } from '@/features/transcript/earlier-pager';
 import type { EarlierHistory } from '@/features/transcript/earlier-pager';
 import { MarkdownText } from '@/shared/markdown/text';
+import { FigureCard, toolFigure } from '@/features/figure';
 import { PlanToolCard } from '@/features/plan';
 import { EXIT_PLAN_MODE } from '@/shared/connection/plan-document';
-import { ReasoningRow } from '@/shared/blocks/reasoning-row';
+import { ReasoningIndicator, ReasoningRow } from '@/shared/blocks/reasoning-row';
+import { ReasoningDisplayContext } from '@/features/transcript/reasoning-display';
 import { useRightSidebar } from '@/shared/right-sidebar/context';
 import {
   AttributionBadge,
@@ -84,7 +87,7 @@ import {
 } from '@/components/ui/message-scroller';
 import { mentionDisplayText } from '@/shared/lib/session-mention';
 import { decisionText } from '@/features/approval';
-import { groupToolRuns, toolRunOf } from '@/features/transcript/tool-runs';
+import { groupToolRuns, isLineTool, toolRunOf } from '@/features/transcript/tool-runs';
 import type { GroupedItem } from '@/features/transcript/tool-runs';
 import { ReplayEndDivider, replayEndIndex } from '@/features/transcript/replay-end';
 import type { ReplayEnd } from '@/features/transcript/replay-end';
@@ -112,7 +115,11 @@ import {
   pendingSteerText,
 } from '@/features/queue';
 import { pairAnswers } from '@/features/question';
-import { reasoningRunning, visibleReasoning } from '@/shared/blocks/reasoning-view';
+import {
+  reasoningRunning,
+  reasoningSeconds,
+  visibleReasoning,
+} from '@/shared/blocks/reasoning-view';
 
 /**
  * 評分按鈕要的東西（[#278](https://github.com/DemianLi/nexus-agent/issues/278)、
@@ -126,7 +133,7 @@ export interface TranscriptFeedback {
   /** 讀回評分失敗了：按鈕旁邊講一句（dsh 的 `error.load`）。 */
   readonly loadFailed: boolean;
   /**
-   * 這台伺服器不收評分（#1849）：讚踩停用、旁邊講原因。**停用不藏**：讀回是第一次滑過才打的，藏起來的話按鈕會在指標底下消失。
+   * 這台伺服器不收評分：讚踩停用、旁邊講原因。**停用不藏**：讀回是第一次滑過才打的，藏起來的話按鈕會在指標底下消失。
    * 省略同 `false`。
    */
   readonly unsupported?: boolean;
@@ -137,6 +144,21 @@ export interface TranscriptFeedback {
 
 /** 讚踩鈕：停用時的外觀照 SG 按鈕的 `disabled:` 那組，改掛在 `data-disabled` 上（見 `RatingButtons`）。 */
 const RATING_BUTTON_CLASS = 'size-7 data-disabled:pointer-events-none data-disabled:opacity-50';
+
+const RATING_ACTIONS = [
+  {
+    value: 'positive',
+    copy: FEEDBACK_COPY.like,
+    activeCopy: FEEDBACK_COPY.likeActive,
+    Icon: ThumbsUp,
+  },
+  {
+    value: 'negative',
+    copy: FEEDBACK_COPY.dislike,
+    activeCopy: FEEDBACK_COPY.dislikeActive,
+    Icon: ThumbsDown,
+  },
+] as const;
 
 /**
  * 一則回覆底下的讚與踩。**已選的那顆實心、`aria-pressed`**，再點一次就是收回；另一顆開對話框
@@ -155,10 +177,8 @@ function RatingButtons({
 }) {
   const sidebar = useRightSidebar();
   const rating = feedback.ratings.get(messageId)?.rating;
-  const likeLabel = rating === 'positive' ? FEEDBACK_COPY.likeActive : FEEDBACK_COPY.like;
-  const dislikeLabel = rating === 'negative' ? FEEDBACK_COPY.dislikeActive : FEEDBACK_COPY.dislike;
-  // 載入失敗那句掛在兩顆鈕的描述上（同 `plan/chip`），不開 live region（#1290）：它是背景載入失敗，不是人剛做的事的結果。
-  // 伺服器不收評分（#1849）那句同一個做法，兩句不會同時出現。
+  // 載入失敗那句掛在兩顆鈕的描述上（同 `plan/chip`），不開 live region：它是背景載入失敗，不是人剛做的事的結果。
+  // 伺服器不收評分那句同一個做法，兩句不會同時出現。
   const noteId = useId();
   const unsupported = feedback.unsupported === true;
   const note = unsupported
@@ -173,40 +193,29 @@ function RatingButtons({
   const disabled = feedback.busy || unsupported;
   return (
     <div className="flex items-center gap-1" data-testid="rating-buttons">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className={RATING_BUTTON_CLASS}
-        title={likeLabel}
-        aria-label={likeLabel}
-        aria-pressed={rating === 'positive'}
-        aria-describedby={describedBy}
-        disabled={disabled}
-        focusableWhenDisabled
-        onPointerEnter={feedback.onSeed}
-        onFocus={feedback.onSeed}
-        onClick={() => feedback.onRate(messageId, 'positive')}
-      >
-        <ThumbsUp className={rating === 'positive' ? 'fill-current' : undefined} />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className={RATING_BUTTON_CLASS}
-        title={dislikeLabel}
-        aria-label={dislikeLabel}
-        aria-pressed={rating === 'negative'}
-        aria-describedby={describedBy}
-        disabled={disabled}
-        focusableWhenDisabled
-        onPointerEnter={feedback.onSeed}
-        onFocus={feedback.onSeed}
-        onClick={() => feedback.onRate(messageId, 'negative')}
-      >
-        <ThumbsDown className={rating === 'negative' ? 'fill-current' : undefined} />
-      </Button>
+      {RATING_ACTIONS.map(({ value, copy, activeCopy, Icon }) => {
+        const label = rating === value ? activeCopy : copy;
+        return (
+          <Button
+            key={value}
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={RATING_BUTTON_CLASS}
+            title={label}
+            aria-label={label}
+            aria-pressed={rating === value}
+            aria-describedby={describedBy}
+            disabled={disabled}
+            focusableWhenDisabled
+            onPointerEnter={feedback.onSeed}
+            onFocus={feedback.onSeed}
+            onClick={() => feedback.onRate(messageId, value)}
+          >
+            <Icon className={rating === value ? 'fill-current' : undefined} />
+          </Button>
+        );
+      })}
       {sidebar !== undefined && (
         <Button
           type="button"
@@ -278,7 +287,7 @@ function ForkButton({ entry, fork }: { entry: AiEntry; fork: TranscriptFork }) {
   );
 }
 
-/** 一則回覆的「複製回覆」（#1305）：複製的是 markdown 原文，貼進信件或文件時格式還在。 */
+/** 一則回覆的「複製回覆」：複製的是 markdown 原文，貼進信件或文件時格式還在。 */
 function ReplyCopyButton({ text }: { text: string }) {
   return (
     <CopyButton
@@ -318,13 +327,14 @@ export function Entry({
 }: {
   entry: ConversationEntry;
   feedback?: TranscriptFeedback;
-  /** 分支鈕（#1581）；沒給就不畫。 */
+  /** 分支鈕；沒給就不畫。 */
   fork?: TranscriptFork;
   /** 配到這張提問卡的答案。 */
   answer?: AnswerEntry;
   /** 背景子代理的編號 → 名字（`features/tool/subagent-view.ts`）。 */
   subagentNames: ReadonlyMap<string, string>;
 }) {
+  const reasoningDisplay = useContext(ReasoningDisplayContext);
   if (entry.kind === 'human') {
     return (
       <Message align="end">
@@ -364,13 +374,13 @@ export function Entry({
   }
 
   if (entry.kind === 'notice') {
-    // 折疊器長出來的「這一輪是被什麼叫醒的」（#851）：背景子代理結算的通知，不是人的話。id 跟排著時那一行同一個
+    // 折疊器長出來的「這一輪是被什麼叫醒的」：背景子代理結算的通知，不是人的話。id 跟排著時那一行同一個
     // （`inbox:<件 id>`），同一格換成正式的；歷史重播長出來的（`history-<seq>`）畫成同一個樣子。
     return <SettledNotice caption={settledNoticeText(entry.reason, entry.stopCause)} />;
   }
 
   if (entry.kind === 'agent-message') {
-    // 背景子代理寫來的話（#863、#861）：不是人的泡泡，也不是模型的回覆。寄件人從委派卡對回名字。
+    // 背景子代理寫來的話：不是人的泡泡，也不是模型的回覆。寄件人從委派卡對回名字。
     return (
       <AgentMessageCard
         caption={agentMessageCaption(subagentLabel(subagentNames, entry.runId))}
@@ -380,11 +390,14 @@ export function Entry({
   }
 
   if (entry.kind === 'tool') {
-    // 交出計劃的那一顆畫成計劃卡（#654）。
+    // 交出計劃的那一顆畫成計劃卡。
     if (entry.name === EXIT_PLAN_MODE) return <PlanToolCard entry={entry} />;
+    const figure = toolFigure(entry);
+    if (figure !== undefined) return <FigureCard figure={figure} />;
     return (
       <ToolCard
         entry={entry}
+        line={isLineTool(entry)}
         subagentNames={subagentNames}
         {...(answer === undefined ? {} : { answer })}
       />
@@ -392,7 +405,7 @@ export function Entry({
   }
 
   if (entry.kind === 'compaction') {
-    // 模型的歷史在這裡換成了摘要（#944）：落在觸發它的那則回覆之後，不取代被蓋掉的列。
+    // 模型的歷史在這裡換成了摘要：落在觸發它的那則回覆之後，不取代被蓋掉的列。
     return <CompactionRow entry={entry} />;
   }
 
@@ -410,20 +423,39 @@ export function Entry({
     entry.maxTokens !== true &&
     entry.error === undefined
   ) {
-    // 講完了、沒正文、沒推理、沒被打斷、沒出錯，沒有東西可畫；畫出來是一顆空泡泡（#565）。
+    // 講完了、沒正文、沒推理、沒被打斷、沒出錯，沒有東西可畫；畫出來是一顆空泡泡。
     return null;
   }
 
   const indented = entry.attribution.kind !== 'root';
-  // **有推理時，正文空就不畫泡泡**（#527）：只想、只呼叫工具的那幾步只剩推理列；串流中也一樣，推理列在長，
+  // **有推理時，正文空就不畫泡泡**：只想、只呼叫工具的那幾步只剩推理列；串流中也一樣，推理列在長，
   // 就是模型在動的訊號，不必再疊一顆帶游標的空泡泡。沒有推理的照舊。
-  // 撞到輸出上限而沒字的那則（只在寫工具參數時被切斷）只畫底下那行提示，不畫空泡泡（#608）。
+  // 撞到輸出上限而沒字的那則（只在寫工具參數時被切斷）只畫底下那行提示，不畫空泡泡。
   const bubble = hasText || (reasoning === undefined && entry.maxTokens !== true);
-  // 複製鈕講完才有（#1305）：串流中不畫，不是畫成透明——鍵盤會按得到。跟評分脫鉤，沒有評分外掛也在。
+  // 複製鈕講完才有：串流中不畫，不是畫成透明——鍵盤會按得到。跟評分脫鉤，沒有評分外掛也在。
   const copyable = hasText && !entry.streaming;
   const ratable = feedback !== undefined && isRatable(entry);
   // 分支鈕跟評分脫鉤：沒有評分外掛的部署也有。
   const forkable = fork !== undefined && hasForkButton(entry);
+  const reasoningNode =
+    reasoning === undefined ? null : reasoningDisplay === 'full' ? (
+      <ReasoningRow
+        text={reasoning}
+        running={reasoningRunning(entry)}
+        seconds={reasoningSeconds(entry)}
+      />
+    ) : reasoningRunning(entry) ? (
+      <ReasoningIndicator />
+    ) : null;
+  const actions = copyable || ratable || forkable;
+  const hasContent =
+    reasoningNode !== null ||
+    bubble ||
+    actions ||
+    entry.stopped === true ||
+    entry.maxTokens === true ||
+    entry.error !== undefined;
+  if (!hasContent) return null;
   return (
     <Message
       align="start"
@@ -436,9 +468,7 @@ export function Entry({
             <AttributionBadge attribution={entry.attribution} />
           </MessageHeader>
         )}
-        {reasoning !== undefined && (
-          <ReasoningRow text={reasoning} running={reasoningRunning(entry)} />
-        )}
+        {reasoningNode}
         {bubble && (
           <Bubble variant="ghost">
             <BubbleContent className="text-body">
@@ -464,7 +494,7 @@ export function Entry({
           <MessageFooter className="px-0">{MAX_TOKENS_NOTICE}</MessageFooter>
         )}
         {entry.error !== undefined && <p className="text-destructive text-tip">{entry.error}</p>}
-        {(copyable || ratable || forkable) && (
+        {actions && (
           <div className="flex items-center gap-1">
             {copyable && <ReplyCopyButton text={entry.text} />}
             {forkable && <ForkButton entry={entry} fork={fork} />}
@@ -517,7 +547,7 @@ function useFinishedReply(entries: readonly ConversationEntry[], isFresh: (id: s
 }
 
 /**
- * 還沒被領走的插話（#710）：跟人的泡泡同一個樣子，淡一階，底下一句什麼時候送進模型（`pendingSteerText`）。被領走時
+ * 還沒被領走的插話：跟人的泡泡同一個樣子，淡一階，底下一句什麼時候送進模型（`pendingSteerText`）。被領走時
  * 同一格換成正式的泡泡，那一句跟著消失。
  */
 function PendingSteerBubble({
@@ -547,7 +577,7 @@ function PendingSteerBubble({
 }
 
 /**
- * 背景子代理結算通知那一行（#851）：**不是人的泡泡**（那是執行期的記帳，文字是給模型的英文），只有一行小字。
+ * 背景子代理結算通知那一行：**不是人的泡泡**（那是執行期的記帳，文字是給模型的英文），只有一行小字。
  * 排著的時候（`pending`）說什麼時候送進模型；被領走後折疊器長出 `notice`，同一格換成依原因（`reason`，#884）配的那一句，模型的回覆接在後面。
  */
 function SettledNotice({ caption, pending }: { caption: string; pending?: boolean }) {
@@ -565,7 +595,7 @@ function SettledNotice({ caption, pending }: { caption: string; pending?: boolea
 }
 
 /**
- * 背景子代理寄來的話（#861）：一則引言式的小卡，上面一行「某某 說」，下面是它寫的話。**不是人的泡泡**（同一種泡泡但靠左，
+ * 背景子代理寄來的話：一則引言式的小卡，上面一行「某某 說」，下面是它寫的話。**不是人的泡泡**（同一種泡泡但靠左，
  * 人的話靠右），也不是模型的回覆；文字是子代理寫的，原樣照畫，不解析。
  */
 function AgentMessageCard({ caption, text }: { caption: string; text: string }) {
@@ -618,15 +648,15 @@ export function Transcript({
   /** 哪幾則是這一次看著它長出來的（`useFreshItems`，在常駐的元件裡算）。 */
   isFresh: (id: string) => boolean;
   feedback?: TranscriptFeedback;
-  /** 分支鈕（#1581）。沒給就不畫。 */
+  /** 分支鈕。沒給就不畫。 */
   fork?: TranscriptFork;
   /** 往前翻（`earlier-pager.tsx`）。沒給就沒有按鈕、也不自動載入。 */
   earlier?: EarlierHistory;
-  /** 改動的摘要與比較從哪裡讀（#443）。沒給就不畫改動卡。 */
+  /** 改動的摘要與比較從哪裡讀。沒給就不畫改動卡。 */
   changes?: ChangesStores;
   /**
    * 交付檔的下載（#452 第三刀）。沒給就不畫下載鈕——**但交付卡照畫**，它其餘的部分（檔名、說明、複製路徑）
-   * 不需要讀檔。預覽鈕看有沒有右側欄（#640）。這一點跟改動卡相反：那一張沒有摘要就整張沒有內容。
+   * 不需要讀檔。預覽鈕看有沒有右側欄。這一點跟改動卡相反：那一張沒有摘要就整張沒有內容。
    */
   deliverableDownload?: DeliverableDownloader;
   /** 重播結尾那條線（`replay-end.tsx`）：重播了哪幾則、畫哪一種。沒給就不畫。 */
@@ -635,9 +665,9 @@ export function Transcript({
   head?: ReactNode;
 }) {
   const answers = useMemo(() => pairAnswers(state.entries), [state.entries]);
-  // 串流中 `entries` 每一格都換；名字表內容沒變就回同一份，工具卡的 memo（`toStep` 裡的 diff、讀檔、搜尋）才擋得住（#1682）。
+  // 串流中 `entries` 每一格都換；名字表內容沒變就回同一份，工具卡的 memo（`toStep` 裡的 diff、讀檔、搜尋）才擋得住。
   const names = useStableNames(state.entries);
-  // 收起來的工具呼叫哪幾段打開了（#1309）：預設收合、不跨重新整理。
+  // 收起來的工具呼叫哪幾段打開了：預設收合、不跨重新整理。
   const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(new Set());
   const grouped = useMemo(() => groupToolRuns(transcriptItems(state.entries)), [state.entries]);
   // 定位時（使用者按下去的那一刻）要讀到最新的分組，登記一次就好，所以走 ref。
@@ -714,11 +744,11 @@ export function Transcript({
     if (index === dividerAfter && replay !== undefined)
       items.push({ id: 'replay-end', node: <ReplayEndDivider end={replay.end} /> });
   });
-  // 串流中段出錯、正在等著整次重打（#520）：接在這一輪的最後，下一則回覆一開始就收掉（折疊器清成 `null`）。
+  // 串流中段出錯、正在等著整次重打：接在這一輪的最後，下一則回覆一開始就收掉（折疊器清成 `null`）。
   if (state.retry !== null) {
     items.push({ id: 'llm-retry', node: <RetryNotice retry={state.retry} /> });
   }
-  // 還沒被領走的插話接在最後（#710）：鍵跟領走後那則人的話同一個，換成正式的是同一格換內容。
+  // 還沒被領走的插話接在最後：鍵跟領走後那則人的話同一個，換成正式的是同一格換內容。
   for (const steer of pendingSteers(state)) {
     items.push({
       id: steer.key,
@@ -739,7 +769,7 @@ export function Transcript({
   const autoLoad = useEarlierAutoLoad(earlier);
   const viewport = useRef<HTMLDivElement>(null);
   useScrollButtonClearance(viewport);
-  // 按往前翻讀完（#2009）：最後一頁的鈕收掉、焦點掉了，就落在對話的 viewport（region「對話訊息」）；鈕還在就不動。
+  // 按往前翻讀完：最後一頁的鈕收掉、焦點掉了，就落在對話的 viewport（region「對話訊息」）；鈕還在就不動。
   const handoff = useFocusHandoff<true>();
   const loadingEarlier = earlier?.loading === true;
   useEffect(() => {

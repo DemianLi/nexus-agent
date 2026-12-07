@@ -1,10 +1,9 @@
 /**
- * 插件照抄的預算（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）跟 `@nexus/core` 的預算表釘成相等：插件不能 import core，
+ * 插件照抄的預算跟 `@nexus/core` 的預算表釘成相等：插件不能 import core，
  * 預設值、鍵名與算法各抄了一份，這裡是唯一同時看得到兩邊的地方。改了表沒改插件（或反過來）在這裡紅。
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { HumanMessage } from '@langchain/core/messages';
@@ -25,19 +24,16 @@ import {
   createSkillInvocationListener,
   INJECTION_DEFERRED_BYTES_KEY as INVOCATION_DEFERRED_KEY,
 } from '@nexus/plugin-skills/invocation';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 /** 一個工作區：70,000 位元組的 `AGENTS.md` 與同樣大的技能 `big`，任何窗口下都放不下。 */
 function workspace(): ContainedFilesystemBackend {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-budget-pins-'));
-  dirs.push(root);
+  const root = temps.tempDir('nexus-budget-pins-');
   writeFileSync(join(root, 'AGENTS.md'), 'x'.repeat(70_000));
   mkdirSync(join(root, 'skills', 'big'), { recursive: true });
   writeFileSync(

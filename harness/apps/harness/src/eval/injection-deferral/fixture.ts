@@ -1,5 +1,5 @@
 /**
- * 注入源預算評估的題目（[#2929](https://github.com/DemianLi/nexus-agent/issues/2929)、[#2934](https://github.com/DemianLi/nexus-agent/issues/2934)）：
+ * 注入源預算評估的題目：
  * 一份超過預算的 `AGENTS.md`，裡面埋一條只有讀到才會照做的規則。放不下時 `agent-instructions` 把檔截到預算上限、通知模型其餘用
  * `read_file` 讀，所以規則放在檔頭或檔尾，決定了它在不在截斷後看得到的那一段裡。
  *

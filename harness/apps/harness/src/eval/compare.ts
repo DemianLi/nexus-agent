@@ -1,10 +1,9 @@
 /**
- * 跨橫階跑基準任務，收集可比較的數字 —— 開發計劃第 5 節 Phase 5，
- * [#31](https://github.com/DemianLi/nexus-agent/issues/31) 的模型定案那一項。
+ * 跨模型跑基準任務，收集可比較的數字。
  *
  * ## 唯一變動的是 model
  *
- * 三個橫階跑的是同一份 [`BENCHMARK`](./dataset.ts)、同一份 [`benchmarkPlugins()`](./assembly.ts)、
+ * 各個模型跑的是同一份 [`BENCHMARK`](./dataset.ts)、同一份 serve 出貨組裝（[`assembly.ts`](./assembly.ts)）、
  * 同一個 [`runBenchmarkCase`](./runner.ts)、同一組評分器。`createModel` 是注進來的，
  * 所以測試餵得進假模型 —— 這個檔案本身**不需要任何憑證**，連外的只有呼叫端。
  *
@@ -26,8 +25,7 @@
  * 單次取樣的一個數字讀起來像判決，但它不是。
  */
 
-import type { AgentModel, StreamRetryOptions } from '@nexus/core';
-import { BENCHMARK_SYSTEM_PROMPT, benchmarkPlugins } from './assembly.js';
+import type { AgentModel } from '@nexus/core';
 import { isRetryableRateLimit } from '../live-model.js';
 import { BENCHMARK, type BenchmarkCase } from './dataset.js';
 import { runBenchmarkCase, type BenchmarkRun, type TokenUsage } from './runner.js';
@@ -44,8 +42,7 @@ export type FailureReason =
    *
    * 跟 `rejected` 分開，因為那兩件事要做的完全不同：`400` 是**模型行為**撞上供應商限制
    * （重跑一模一樣，要換 id 或改題目），限流是**我們打太快**（重跑不一定一樣，跟模型
-   * 好壞無關）。混在一起讀，會把「我們超速」讀成「這個模型不行」——2026-08-28 就發生過
-   * 一次，`gpt-oss-120b` 因此被記成「跑不完基準任務」，而它其實是六個裡最快的那個。
+   * 好壞無關）。混在一起讀，會把「我們超速」讀成「這個模型不行」。
    *
    * 這一類**跟 `budget` 一樣是資料損失，不是低分**，但要做的事是「跑慢一點」或
    * 「把重試次數調高」，不是「這個模型不適合」。
@@ -53,7 +50,7 @@ export type FailureReason =
    * 配額耗盡的 429 等多久都重試無效，所以**不算這一類**，它落在 `rejected`。
    */
   | 'throttled'
-  /** 逾時，也就是 [#57](https://github.com/DemianLi/nexus-agent/issues/57) 那個永遠不回來。 */
+  /** 逾時：端點永遠不回來。 */
   | 'timeout'
   /**
    * **我們自己把它切掉的** —— 迴圈跑太多輪，或整輪超過時間預算。
@@ -71,39 +68,45 @@ export type FailureReason =
 /**
  * 基準任務的迴圈上限，比組裝點的預設緊。
  *
- * 換算是 `模型輪數 = floor((recursionLimit - 1) / 每輪格數)`。基準任務的組裝（`benchmarkPlugins()`
- * 經 `createNexusAgent`，提醒器打底）每輪三格，所以 40 是 13 輪模型呼叫（2026-10-02 用
- * `LoopingChatModel` 走 `runTier` 實測）。取這個值的理由是實測：
- * 正常的執行裡最多的一次是 `oss-20b` 在 `edit-after-read` 上多叫 8 次（共 11 次工具呼叫
- * ≈ 24 個 super-step），而跑掉的那次是 25 次多叫（共 28 次 ≈ 58 個）——40 落在兩者中間。
- * **這兩個 super-step 數字是每輪兩格算的**；換成每輪三格約 36 與 87（推算，沒有重跑），
- * 40 仍落在兩者中間。
+ * 換算是 `模型輪數 = max(0, floor((recursionLimit - 6) / 每輪格數))`（見 {@link evalModelRounds}）。基準任務跑的是 serve 的出貨組裝
+ * （`assembly.ts`），每輪四格，另有開頭六格（出貨清單上那些 `beforeAgent` 節點），所以 40 是 8 輪模型呼叫
+ * （2026-11-28 用 `LoopingChatModel` 走 `runTier` 實測）。
+ *
+ * 這個上限是用只有 `echo` 與提醒器打底、每輪兩格的組裝量定的（40 是 13 輪）：正常的執行裡最多的一次是 `oss-20b` 在 `edit-after-read` 上多叫 8 次
+ * （共 11 次工具呼叫 ≈ 24 個 super-step），而跑掉的那次是 25 次多叫（共 28 次 ≈ 58 個）——40 落在兩者中間。
+ * **這兩個 super-step 數字是照每輪兩格算的**，沒有在出貨組裝上重跑；出貨組裝每輪四格、開頭六格，同樣是 11 次工具呼叫的執行
+ * 需要的上限會比 40 高。
  */
 export const EVAL_RECURSION_LIMIT = 40;
 
 /**
  * 基準任務的組裝每一輪模型呼叫佔幾個 super-step。
  *
- * 預設組裝打底提醒器，而 `beforeModel` 在 LangGraph 裡是圖裡的一個節點，所以每輪是
- * 模型、工具、提醒器三格，不是裸組裝的兩格（換算與逐格實測見
+ * 出貨組裝每輪四格（模型、工具與兩格前置節點），不是裸組裝的兩格（換算與逐格實測見
  * [`looping-model.ts`](../looping-model.ts) 檔頭的表）。`compare.test.ts` 用
- * `benchmarkPlugins()` 配 `LoopingChatModel` 實跑打滿上限，釘死這個值與下面那個換算。
+ * `LoopingChatModel` 在 `openBenchmarkAgent` 組出來的 agent 上實跑打滿上限，釘死這個值與下面兩個。
  */
-export const EVAL_SUPERSTEPS_PER_ROUND = 3;
+export const EVAL_SUPERSTEPS_PER_ROUND = 4;
 
 /**
- * 一個迴圈上限約等於幾輪模型呼叫：`floor((recursionLimit - 1) / 每輪格數)`。
+ * 出貨組裝在第一輪模型呼叫之前佔的 super-step：`beforeAgent` 那幾個節點與進入點。
+ * 2026-11-27 對 serve 的出貨清單逐一實測得 6（上限 10 才有第一輪）；清單上多一顆 `beforeAgent` 的 plugin 這個數字就會變，
+ * `compare.test.ts` 的實測會紅。
+ */
+export const EVAL_SUPERSTEPS_OVERHEAD = 6;
+
+/**
+ * 一個迴圈上限約等於幾輪模型呼叫：`max(0, floor((recursionLimit - 開頭格數) / 每輪格數))`。
  *
- * **CLI 印給人看的輪數與結果檔記下的輪數都從這裡來。** 之前 `compare-cli.ts` 自己寫
- * `(上限 - 2) / 2`，那是裸組裝每輪兩格的舊算法，對基準任務的組裝印出 19 輪，實際是 13 輪。
+ * **CLI 印給人看的輪數與結果檔記下的輪數都從這裡來。**
  *
- * **只在上限 4 到 87 之間精確**（2026-10-04 用 `LoopingChatModel` 逐一實測，`compare.test.ts`
- * 有掃描）。從 88 起實測比這個換算多一輪（88 → 30 輪，換算 29；100 → 34，換算 33），
- * 原因沒有追。出貨的上限 {@link EVAL_RECURSION_LIMIT} 是 40，在精確的範圍內；CLI 沒有改上限的
- * 旗標，所以今天不會落到範圍外。
+ * 對 serve 的出貨組裝，2026-11-27 實測過的上限都精確（掃過的值與留下的代表值見 `compare.test.ts`）。
  */
 export function evalModelRounds(recursionLimit: number): number {
-  return Math.floor((recursionLimit - 1) / EVAL_SUPERSTEPS_PER_ROUND);
+  return Math.max(
+    0,
+    Math.floor((recursionLimit - EVAL_SUPERSTEPS_OVERHEAD) / EVAL_SUPERSTEPS_PER_ROUND),
+  );
 }
 
 /**
@@ -151,9 +154,7 @@ export type TierOutcome =
 /**
  * 一個橫階跑完之後留下的東西。
  *
- * **泛型是為了讓尺寸留在呼叫端。** 這一層只需要 {@link ModelUnderTest}（名字加 id），
- * 但尺寸比較的報表要印參數量、選型調查刻意沒有參數量 —— 參數化之後兩邊各自拿回
- * 自己那個型別，runner 一格都不必知道。
+ * **泛型讓呼叫端拿回自己那個模型型別**：這一層只需要 {@link ModelUnderTest}（名字加 id），runner 不必知道其他欄位。
  */
 export interface TierReport<T extends ModelUnderTest = ModelUnderTest> {
   readonly tier: T;
@@ -179,10 +180,6 @@ export interface CompareOptions<T extends ModelUnderTest = ModelUnderTest> {
   readonly recursionLimit?: number;
   /** 一次執行的時間預算，毫秒。預設 {@link EVAL_DEADLINE_MS}；給 `0` 表示不設。 */
   readonly deadlineMs?: number;
-  /**
-   * 模型呼叫失敗的重試政策（#1427），原樣交給 {@link runBenchmarkCase}。真模型的比較要給（SDK 層不重試了），假模型省略即只打一次。
-   */
-  readonly streamRetry?: StreamRetryOptions;
 }
 
 /**
@@ -266,12 +263,9 @@ async function runOnce(
   try {
     const run = await runBenchmarkCase(testCase, {
       model: options.createModel(tier.modelId, testCase),
-      plugins: benchmarkPlugins(),
-      systemPrompt: BENCHMARK_SYSTEM_PROMPT,
       recursionLimit: options.recursionLimit ?? EVAL_RECURSION_LIMIT,
       onUsage,
       ...(deadline === undefined ? {} : { signal: deadline }),
-      ...(options.streamRetry === undefined ? {} : { streamRetry: options.streamRetry }),
     });
     return { kind: 'scored', score: scoreCase(testCase, run), seconds: elapsed(started), run };
   } catch (error) {
@@ -326,7 +320,7 @@ function elapsed(started: number): number {
  * 時間預算那一半**不在這裡認**：它由 {@link runOnce} 直接問中止訊號，因為那個
  * `DOMException` 的 `name` 就是 `TimeoutError`，靠字串分不開「我們切的」與「端點不回話」。
  */
-function classify(error: unknown): { reason: FailureReason; status?: number } {
+export function classify(error: unknown): { reason: FailureReason; status?: number } {
   const chain = [...causeChain(error)];
 
   // 限流要先於一般的 status 掃描 —— 它自己也帶 429，晚一步就會被記成 `rejected`，
@@ -397,7 +391,6 @@ export interface TierSummary<T extends ModelUnderTest = ModelUnderTest> {
   /**
    * 最終回覆有沒有提到該提的。
    *
-   * `scoreCase` 從第一天就算了它，但這裡以前沒印 —— 一欄算完就丟掉的品質指標。
    * 它跟前兩欄問的不是同一件事：那兩欄問「有沒有做」，這一欄問「有沒有把結果講出來」，
    * 而工具全叫對了卻答非所問是真的會發生。只算資料集有列 `mentions` 的題目。
    */
@@ -416,13 +409,13 @@ export interface TierSummary<T extends ModelUnderTest = ModelUnderTest> {
    * 兩個都不是「這個模型跑一題要多久」。
    *
    * 這一欄同時是**限流的風險指標** —— 快的那幾個每秒燒掉的 token 最多，最先撞上端點的
-   * 每分鐘配額（#85 第 4 條）。看到某一階又快又滿是 `throttled`，先懷疑跑法。
+   * 每分鐘配額。看到某一階又快又滿是 `throttled`，先懷疑跑法。
    */
   readonly seconds?: Spread;
   /** 有回報 `usage` 的執行次數。跟 {@link scored} 不一定相等。 */
   readonly costed: number;
   /**
-   * **全部執行**的 token 合計，評到分的與失敗的分開列（#1002）。
+   * **全部執行**的 token 合計，評到分的與失敗的分開列。
    *
    * {@link totalTokens} 是「評到分的那些，每次平均多少」；那個數字之外，一輪真正花了多少
    * 要看這裡 —— 失敗的執行（被上限切掉、被端點拒絕）照樣花掉了 token，不進帳的話一個

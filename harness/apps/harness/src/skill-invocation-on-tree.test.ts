@@ -51,6 +51,7 @@ import { loadDefaultPlugins } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
 import type { ScriptedChatModel, ScriptedTurn } from './scripted-model.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
+import { seedHomePatch } from './plugin-journal.fixture.js';
 
 const temporary: string[] = [];
 const roots: CordisRoot[] = [];
@@ -495,7 +496,7 @@ describe('其他守衛', () => {
 
 function home(patch?: string): NodeJS.ProcessEnv {
   const dir = scratch();
-  if (patch !== undefined) writeFileSync(join(dir, 'cordis.patch.yml'), patch, { mode: 0o600 });
+  if (patch !== undefined) seedHomePatch(dir, patch);
   return { [HARNESS_HOME_ENV]: dir };
 }
 
@@ -657,15 +658,13 @@ describe('各注入源的用量（#2777）', () => {
     expect(measures).toEqual([
       [
         { id: 'agent-instructions', bytes: bytes(humans[1]?.text), limit: 65536 },
-        { id: 'file-reference', bytes: block('\n`@` 開頭的是') },
-        { id: 'nexus:approval-policy', bytes: block('\n這個 session 開著核准提示') },
-        { id: 'nexus:fs-observation', bytes: block('\n\nRead an existing file') },
-        { id: 'sandbox:policy', bytes: block('\n目前的檔案政策') },
+        { id: 'file-reference', bytes: block('\nA path starting with `@`') },
+        { id: 'nexus:approval-policy', bytes: block('\nActions that need approval are sent') },
+        { id: 'sandbox:policy', bytes: block('\nCurrent file policy') },
         { id: 'skill-catalog', bytes: block('## Skills System'), limit: 32768 },
         { id: 'skill-invocation', bytes: bytes(humans[2]?.text), limit: 65536 },
         // 頭段接上時後面多空一行（`prepend`），那兩個位元組不算在段裡。
         { id: 'system-prompt-prefix', bytes: bytes(system[0]?.text) - 2, limit: 16384 },
-        { id: 'system-prompt-suffix', bytes: bytes(system.at(-1)?.text), limit: 16384 },
       ],
     ]);
     for (const source of measures[0] as { bytes: number }[])

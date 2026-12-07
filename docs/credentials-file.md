@@ -21,7 +21,7 @@
 | `reject[]` | `text` 要被拒絕，原因是 `reason`。有 `code` 的，訊息要以 `YAML 錯誤 <code>` 開頭：`reason` 是 `yaml` 時用它分出是哪一種、釘住〈拒絕〉的先後。有 `secret` 的，拒絕訊息裡不能出現那個字串。 |
 | `modes[]` | 八進位的權限（字串），`accept` 表示一份內容合法的檔在這個權限下能不能讀。 |
 | `mcpValue[]` | MCP 憑證值的檢查（[#2570](https://github.com/DemianLi/nexus-agent/issues/2570)）。`use` 是 `env` 或 `header`，`value` 是原值；`accept` 為真時修剪後的值要等於 `trimmed`，為假時拒絕原因要是 `reason`（`empty`、`too-short`、`nul`、`header-chars`），有 `secret` 的，拒絕訊息裡不能出現它。TS 與 Rust 都跑。 |
-| `redact[]` | MCP 憑證值的遮蔽。用 `values` 建遮蔽器，對 `text` 遮，輸出要完全等於 `expect`；`scope` 是 `result`（預設，成功結果與工具清單）或 `error`（錯誤與診斷）；`absent` 列的字串不能出現在輸出裡。Rust 宿主與 TS 都跑同一組：TS 的遮蔽器是 `harness/packages/nexus-plugin-mcp/src/redact.ts`，執行端在同目錄的 `redact.test.ts`（[#2669](https://github.com/DemianLi/nexus-agent/issues/2669)）。 |
+| `redact[]` | MCP 憑證值的遮蔽。用 `values` 建遮蔽器，對 `text` 遮，輸出要完全等於 `expect`；`scope` 是 `result`（預設，成功結果與工具清單）或 `error`（錯誤與診斷）；`absent` 列的字串不能出現在輸出裡。Rust 宿主與 TS 都跑同一組：TS 的遮蔽器是 `harness/packages/nexus-mcp-pool/src/redact.ts`，執行端在同目錄的 `redact.test.ts`（[#2669](https://github.com/DemianLi/nexus-agent/issues/2669)）。 |
 | `stdioRow[]` | TS 的 `hostStdioConnection`（`harness/apps/harness/src/mcp-host-stdio-row.ts`）輸出的 stdio 那一列（#2570 D2b-2）。`input` 是它的輸入（`credentialEnv` 的每個值是憑證服務給的原值），`ts` 是 `{ row }`（輸出要完全相等）或 `{ error }`（拋出的訊息要含這段字）。有 `row` 的，Rust 的 `Server::parse` 一律要收。 |
 | `stdioHost[]` | 只給 Rust：`connection` 直接交 `Server::parse`，`error` 是 `null`（要收）或訊息要含的字。釘宿主自己的拒絕（相對路徑、沒有 credentialEnv、credentialEnv 不在 env、憑證值沒修剪或太短）。 |
 | `httpRow[]` | TS 的 `hostHttpConnection`（`harness/apps/harness/src/mcp-host-http-row.ts`）輸出的 HTTP 那一列（#2570）。`input` 是 `url`、設定的 `headers`（字串或 `{ credential, prefix? }`）與 `credentials`（名字 → 憑證服務給的原值），`ts` 是 `{ row }`（輸出要完全相等）或 `{ error }`（拋出的訊息要含這段字）。有 `row` 的，Rust 的 `Server::parse` 一律要收。`echoes[]` 是回顯：`scope`（`result` 或 `error`）、`text`、`expect`；TS 用 `redactorFor`（`redactText`／`scrubText`）、Rust 用 `Server::secrets()` 建的 `Redactor` 各遮一次，輸出都要等於同一個 `expect`，所以對話行程自己連與經宿主連，對同一份設定遮出來的字相同。守的是名單與切法一致，不是兩個實作完全等價（網址 query 的短值、成功結果與錯誤出口的差別各自的預期寫在 `echoes` 的 `scope`）。 |
@@ -34,15 +34,15 @@
 
 | `reason` | 意思 | 程式 |
 | --- | --- | --- |
-| `not-mapping` | 根不是 mapping | `credentials.ts:382-384` |
-| `version` | `version` 缺、或不等於 1（含只有外來的頂層鍵、沒有 `version` 的檔） | `:388` |
-| `records` | 有 `records` 這個頂層鍵 | `:391` |
-| `refs-not-mapping` | `refs` 不是 mapping | `:396-399` |
-| `bad-name` | `refs` 的鍵不是環境變數形狀 | `:405-409` |
-| `not-string` | `refs` 的值不是字串（數字、布林、null、沒寫、mapping、序列） | `:412` |
-| `empty-string` | `refs` 的值是空字串 | `:413-415` |
-| `duplicate-key` | 同一層有重複的鍵（頂層或 `refs` 裡），包括換成同一個名字的兩個鍵（見〈形狀〉） | `:358-365` 的 `uniqueKeys`、`:430-437` 的 `uniqueEntries` |
-| `yaml` | 其他 YAML 錯誤（沒關上的括號、多份文件），以及解析前就拒的字元、太深的巢狀、指令、明示 tag、錨點、別名、顯式鍵、空鍵與集合鍵（見〈形狀〉） | `:358-374`；字元是 `:350-357`，巢狀是 `:375`，指令、tag、錨點與別名是 `:376-377`，顯式鍵與空鍵是 `:378`，集合鍵是 `:379` |
+| `not-mapping` | 根不是 mapping | `credentials.ts:381-383` |
+| `version` | `version` 缺、或不等於 1（含只有外來的頂層鍵、沒有 `version` 的檔） | `:387` |
+| `records` | 有 `records` 這個頂層鍵 | `:390` |
+| `refs-not-mapping` | `refs` 不是 mapping | `:395-398` |
+| `bad-name` | `refs` 的鍵不是環境變數形狀 | `:404-408` |
+| `not-string` | `refs` 的值不是字串（數字、布林、null、沒寫、mapping、序列） | `:411` |
+| `empty-string` | `refs` 的值是空字串 | `:412-414` |
+| `duplicate-key` | 同一層有重複的鍵（頂層或 `refs` 裡），包括換成同一個名字的兩個鍵（見〈形狀〉） | `:357-364` 的 `uniqueKeys`、`:429-436` 的 `uniqueEntries` |
+| `yaml` | 其他 YAML 錯誤（沒關上的括號、多份文件），以及解析前就拒的字元、太深的巢狀、指令、明示 tag、錨點、別名、顯式鍵、空鍵與集合鍵（見〈形狀〉） | `:357-373`；字元是 `:349-356`，巢狀是 `:374`，指令、tag、錨點與別名是 `:375-376`，顯式鍵與空鍵是 `:377`，集合鍵是 `:378` |
 
 `duplicate-key` 與 `yaml` 在 TS 是 YAML 函式庫的錯誤碼（`DUPLICATE_KEY`、`BLOCK_AS_IMPLICIT_KEY`、`MULTIPLE_DOCS`…）；換成同一個名字的兩個鍵由
 `uniqueEntries` 自己講成 `DUPLICATE_KEY`；指令、明示 tag、錨點與別名是 nexus 自己的 `DIRECTIVE_NOT_ALLOWED`、`TAG_NOT_ALLOWED`、`ANCHOR_NOT_ALLOWED`、`ALIAS_NOT_ALLOWED`，
@@ -150,7 +150,7 @@ refs:
 
 ## 權限位元
 
-讀之前先看 `stat` 的 mode：group 或 other 有任何一個權限位元（`mode & 0o077`）就拒絕，訊息帶 `chmod 600 <路徑>`（`owner-only.ts:25`）。
+讀之前先看 `stat` 的 mode：group 或 other 有任何一個權限位元（`mode & 0o077`）就拒絕，訊息帶 `chmod 600 <路徑>`（`owner-only.ts:24`）。
 擁有者自己的位元不看：0400、0700 都過。setuid、setgid、sticky 位也不看，所以 4600 這種權限同樣會過；別的實作要照這個判法，
 只看 `mode & 0o077`，不要寫成 `mode == 0o600`。Windows 跳過這項檢查。
 
@@ -178,7 +178,7 @@ refs:
 ## 內容不進環境變數
 
 解析出的值只在服務回傳的物件上，不寫進行程的環境變數，子行程不會順手繼承到（跟兩份 `.env` 不同，那兩份會寫）。
-唯一的例外是 MCP 那一列用 `{ credential: <名字> }` 明著引用的，只交給那一台 server（`harness/packages/nexus-plugin-mcp/src/credentials.ts`）。
+唯一的例外是 MCP 那一列用 `{ credential: <名字> }` 明著引用的，只交給那一台 server（`harness/packages/nexus-mcp-pool/src/credentials.ts`）。
 
 測試：`credentials.test.ts`「受管檔的值不會被寫進 target」；`mcp-credentials-wire.test.ts`。
 
@@ -261,17 +261,16 @@ nexus 不寫這份檔：沒有設定頁，由管理者手動編輯。`harness/ap
 
 | 入口 | `store` | 程式 |
 | --- | --- | --- |
-| serve | `true`，受管檔最優先 | `serve-run.ts:890`、`:975-979` |
-| plugin 試組 | `true` | `plugin-trial.ts:104-108` |
-| CLI | `false` | `cli.ts:977`、`:1214` |
-| eval | `false` | `eval/compare-cli.ts:156`、`eval/survey-cli.ts:171` |
-| spike | `false` | `spike/cli.ts:24` |
+| serve | `true`，受管檔最優先 | `serve-run.ts:885`、`:970-974` |
+| plugin 試組 | `true` | `plugin-trial.ts:103-107` |
+| CLI | `false` | `cli.ts:967`、`:1204` |
+| eval | `false` | `eval/live-launch.ts:8` |
 
 - `store: false` 時完全不碰這份檔：不 `stat`、不讀、不檢查，壞掉的檔也不擋（`:525`、`:542`）。
-- serve 帶 `--live` 時起動就完整檢查一次（`live-model.ts:2385-2386`，`loadLiveLaunchEnv` 建好服務就 `check()`），壞了起不來。沒帶 `--live` 時起動不檢查，
-  MCP 那一列引用憑證、連線時才讀；從沒讀成功過就壞了，只讓引用它的那幾列連不上（`serve-run.ts:970-979`）。
+- serve 帶 `--live` 時起動就完整檢查一次（`live-model.ts:2367-2368`，`loadLiveLaunchEnv` 建好服務就 `check()`），壞了起不來。沒帶 `--live` 時起動不檢查，
+  MCP 那一列引用憑證、連線時才讀；從沒讀成功過就壞了，只讓引用它的那幾列連不上（`serve-run.ts:965-974`）。
 
-測試：`credentials.test.ts`「一次性入口（CLI、eval、spike，不掛受管檔）……」那組；`mcp-credentials-wire.test.ts` 的 runCli、runServe 兩組。
+測試：`credentials.test.ts`「一次性入口（CLI、eval，不掛受管檔）……」那組；`mcp-credentials-wire.test.ts` 的 runCli、runServe 兩組。
 
 ## 之後的檢查
 
@@ -281,7 +280,7 @@ nexus 不寫這份檔：沒有設定頁，由管理者手動編輯。`harness/ap
   `resolveUsableKey` 呼叫）。修掉頭尾空白，只收可列印 ASCII、不含空白。
 - **MCP 那一列引用的值**（[#2667](https://github.com/DemianLi/nexus-agent/issues/2667)）：`mcp-credential.ts` 的 `assertUsableMcpCredential`，由
   `assembly-root.ts` 的 `mcpCredentialsOf` 呼叫。plugin 那一側把這把憑證代入到哪裡（`env` 或 `header`，看這一列的 transport）傳過來
-  （`harness/packages/nexus-plugin-mcp/src/credentials.ts` 的 `McpCredentials.resolve`）。
+  （`harness/packages/nexus-mcp-pool/src/credentials.ts` 的 `McpCredentials.resolve`）。
   - 兩條路都修掉頭尾空白（JS 的 `String.prototype.trim`），修完是空的就拒絕。
   - `env`：只擋 NUL。
   - `header`：照 Node http 驗 header 值的規則，只收 `[\t\x20-\x7E\x80-\xFF]`。這裡先擋，是因為 HTTP transport 走 `fetch`，
@@ -295,7 +294,7 @@ nexus 不寫這份檔：沒有設定頁，由管理者手動編輯。`harness/ap
 
 - **兩邊的找值順序照 dsh。** serve 對應 dsh 的 Web profile，受管檔最優先，理由同 `:1-20`：使用者明確存進受管檔的 key 要一致生效。
   dsh 的決策紀錄 `.agents/notes/implemented/architecture/2026-10-09-stored-credential-precedence.md`（在 dsh repo 裡）否決了「受管值蓋掉環境值時警告」（第 38 行），nexus 照採。
-  一次性入口（CLI、eval、spike）對應 headless profile，不掛受管檔，理由同 dsh 的 `2026-10-12-headless-environment-auth.md`（同一個目錄）。
+  一次性入口（CLI、eval）對應 headless profile，不掛受管檔，理由同 dsh 的 `2026-10-12-headless-environment-auth.md`（同一個目錄）。
   沒有儲存值時退回啟動環境，同 dsh `packages/credentials/credentials-local/README.md:80`；`ambientCredentials` 是沒掛受管檔時只看環境的那一份服務。
   受管檔擋不住以同一個使用者身分跑的 agent，dsh 的 README 也明說了（`README.md:12`）。起動時印的那一行來源（`describeKeySource`）對應 dsh `describe` 回報的 `source`。
 - **名字的形狀**同 dsh `packages/credentials/credentials/src/index.ts:19` 的 `REF_PATTERN`。

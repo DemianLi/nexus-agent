@@ -1,7 +1,7 @@
 /**
- * 變更紀錄裡留著一筆舊的 `disable`，而那一列後來改成關不掉（[#1619](https://github.com/DemianLi/nexus-agent/issues/1619)）。
+ * 變更紀錄裡留著一筆舊的 `disable`，而那一列現在關不掉。
  *
- * `thread-capacity` 在 #1619 之前關得掉（文件寫「`disabled: true` 就是不限」），所以部署方可能已經用 `plugin disable thread-capacity`
+ * `thread-capacity` 在舊版關得掉（文件寫「`disabled: true` 就是不限」），所以部署方可能已經用 `plugin disable thread-capacity`
  * 關過它，那一筆在 `plugin-journal.jsonl` 裡。升級之後這一列在保護名單上：
  *
  * - serve 起不來是對的（清單不合格），但訊息要指到紀錄、給出 `plugin enable thread-capacity` 那一句修法，不叫人去改出貨檔；
@@ -11,8 +11,7 @@
  * **零憑證、零外部連線**：serve 用預設的假模型。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -24,8 +23,10 @@ import { appendRaw, readJournalText } from './plugin-journal.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { bodyLog } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const running: RunningServe[] = [];
 
 beforeAll(() => {
@@ -36,16 +37,13 @@ afterAll(() => {
 });
 afterEach(async () => {
   for (const server of running.splice(0)) await server.close();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const FIX = '`plugin enable thread-capacity`';
 
-/** 一個 home，紀錄裡已經有一筆 #1619 之前寫得進去的 `disable thread-capacity`。 */
+/** 一個 home，紀錄裡已經有一筆舊版寫得進去的 `disable thread-capacity`。 */
 async function upgradedHome(): Promise<{ dir: string; env: NodeJS.ProcessEnv }> {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-protected-journal-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-protected-journal-', { mode: 0o700 });
   await appendRaw(dir, {
     op: 'disable',
     id: 'thread-capacity',
@@ -126,9 +124,7 @@ describe('紀錄裡留著舊的 disable，那一列後來關不掉（#1619）', 
   });
 
   it('`--patch` 關的（不是紀錄）：訊息是拿掉 disabled 那一句，不是 plugin enable', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-protected-journal-'));
-    chmodSync(dir, 0o700);
-    temporary.push(dir);
+    const dir = temps.tempDir('nexus-protected-journal-', { mode: 0o700 });
     const overlay = join(dir, 'overlay.yml');
     writeFileSync(overlay, '- id: thread-capacity\n  disabled: true\n', { mode: 0o600 });
     const error = await failure(

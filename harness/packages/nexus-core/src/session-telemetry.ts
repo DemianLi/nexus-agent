@@ -47,8 +47,7 @@ export interface SessionTelemetryRecord {
    *
    * dsh 另有 `session.format_version` / `session.cwd` / `session.parent_id`，取自 session header。
    * 這三個今天不會出現——是缺，不是省略：nexus 有 header，但協調器只拿得到日誌（`SessionLog`），
-   * header 沒有接進來。所以收端今天只認得出「開頭幾顆是繼承來的」，認不出是從哪一份來的
-   * （[#1958](https://github.com/DemianLi/nexus-agent/issues/1958)）。
+   * header 沒有接進來。所以收端今天只認得出「開頭幾顆是繼承來的」，認不出是從哪一份來的。
    */
   readonly attributes: Readonly<Record<string, string | number>>;
   /**
@@ -77,8 +76,7 @@ export interface SessionTelemetryRecord {
  * （`CallbackManager` 是固定的一組生命週期回呼，而且是 async 的），**waterfall 這個
  * 形狀表達不出來**。退到最接近的：registry 上的註冊點加**依註冊順序的折疊**。
  *
- * **（2026-10-09 補）** 「`apply` 沒有事件匯流排」這一句已經過期：[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)
- * 之後有了（事件表上目前只有工具四事件，沒有遙測的）。偏離的另一半不變——折疊丟掉截斷能力是刻意的，見下一段。
+ * 事件表上目前只有工具四事件，沒有遙測的；偏離的另一半不變——折疊丟掉截斷能力是刻意的，見下一段。
  *
  * 折疊丟掉的正是那個截斷能力，**而且是刻意丟的**：對脫敏來說，「一條規則能悄悄關掉
  * 另一條部署掛的清洗」不是擴充性，是洩漏。
@@ -102,7 +100,6 @@ export interface SessionTelemetrySink {
    * 協調器是從日誌的 append 熱路徑**同步**呼叫它的——慢過一次 queue push 就會課稅到
    * agent loop。這裡拋的錯由協調器圍堵並記成一行 warn，不會外洩。
    *
-   * @param record - 交出去之後由後端擁有。
    */
   emit(record: SessionTelemetryRecord): void;
   /**
@@ -129,8 +126,7 @@ export interface SessionTelemetrySink {
  * 詞彙歸 seam 所有而不是歸某個後端，這樣披露就不必知道掛的是誰。三個值照抄 dsh 的
  * `SessionTelemetrySharingStatus`。
  *
- * `'feedback-only'` 只在人明白送出回饋時補送日誌，哪幾顆算回饋見 {@link isFeedbackEvent}
- * （[#279](https://github.com/DemianLi/nexus-agent/issues/279)）。
+ * `'feedback-only'` 只在人明白送出回饋時補送日誌，哪幾顆算回饋見 {@link isFeedbackEvent}。
  */
 export type SessionTelemetrySharingStatus = 'full' | 'feedback-only' | 'disabled';
 
@@ -147,11 +143,10 @@ export type SessionTelemetrySharingStatus = 'full' | 'feedback-only' | 'disabled
  * **只有人明白送出的回饋准：三顆 `feedback/*`，其餘一律不准，不認得的種類也不准。**
  * 照 dsh 的 `isFeedback`（`packages/session/session-telemetry-otel/src/index.ts:58-64`）：
  * `switch` 加 `default: return false`，core 不逐種列舉每一種事件——逐種列舉會逼每個擁有者
- * 套件加事件種類時回頭改 core（#679）。代價是多一種回饋事件而沒在這裡補，編譯器不會叫；漏放行
+ * 套件加事件種類時回頭改 core。代價是多一種回饋事件而沒在這裡補，編譯器不會叫；漏放行
  * 與誤放行是相反的兩種病（漏了，人按了送出卻什麼都沒送；多了，人沒同意就整份送出去），預設
  * 選前者：沒表態的種類不外送。
  *
- * @param event - 剛進日誌的那一顆。
  * @returns 是回饋就 `true`。
  */
 export function isFeedbackEvent(event: SessionEvent): boolean {
@@ -169,18 +164,17 @@ export function isFeedbackEvent(event: SessionEvent): boolean {
  * 這一顆要不要鏡像到遙測的 ledger——**不放行的種類，`full` 與 `feedback-only` 兩種模式都不送**。
  *
  * 預設放行（ledger 是日誌的一對一鏡像），**明著列出來的才擋**：`request/header`、`request/system`
- * （[#1020](https://github.com/DemianLi/nexus-agent/issues/1020)）是模型被叫那一刻實際收到的設定與系統提示詞，
+ * 是模型被叫那一刻實際收到的設定與系統提示詞，
  * 系統提示詞可能含工作區內容（AGENTS.md、記憶檔）。要放行得是一個明著的決定，不是新種類加進來就順便出去了。
  * 與 {@link isFeedbackEvent} 的預設相反——那邊沒表態就不送，這邊沒表態就送，因為 `full` 的契約本來就是整份。
  *
- * @param event - 剛進日誌的那一顆。
  */
 export function isMirroredEvent(event: SessionEvent): boolean {
   switch (event.type) {
     case 'request/header':
     case 'request/system':
       return false;
-    // 續接時實際載入的插件清單（#1138）：本機的模組路徑與只能同機比的設定雜湊，不出這台機器。
+    // 續接時實際載入的插件清單：本機的模組路徑與只能同機比的設定雜湊，不出這台機器。
     case 'session/resumed':
       return false;
     default:

@@ -1,5 +1,5 @@
 /**
- * 離線掃描——[#268](https://github.com/DemianLi/nexus-agent/issues/268) 的驗收。
+ * 離線掃描的驗收。
  *
  * 前半是手寫的事件，量規則；後半是**真的組裝寫出來的 jsonl**，量規則跟執行期對不對得上。手寫的
  * fixture 只證明掃描照自己的理解數得對，證明不了那個理解就是提醒器的——鏈的邊界若跟執行期分岔，
@@ -21,23 +21,26 @@ import {
   REPEAT_REMINDER_MARKER,
   SESSION_LOG_FORMAT_VERSION,
   sessionDirectoryName,
+  composeSummaryHead,
+  toLoggedMessage,
 } from '@nexus/core';
 import type { PluginEntry, RepeatReminderSettings, SessionEvent } from '@nexus/core';
 import { createEchoPlugin, ECHO_TOOL_NAME } from '../echo.fixture.js';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from '../agent-factory.js';
+import { createJsonlSessionStore, sessionPathsIn } from '../jsonl-session-store.js';
 import {
-  createJsonlSessionStore,
-  legacyTwoFilePathsIn,
-  sessionPathsIn,
-} from '../jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionOf } from '../session-files.fixture.js';
+  LEGACY_TWO_FILE_FORMAT_VERSION,
+  sessionOf,
+  writeGenerationFile,
+  writeLegacyTwoFile,
+} from '../session-files.fixture.js';
 import { LoopingChatModel } from '../looping-model.js';
 import type { LoopingChatModelOptions } from '../looping-model.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import { ThreadPump } from '../thread-pump.js';
-import type { PumpAgent } from '../thread-pump.js';
+import { call, events, nextCallId, same, type Entry } from './session-events.testkit.js';
 import {
   formatScanReport,
   readSessionLogs,
@@ -45,27 +48,6 @@ import {
   UNCODED_ERROR,
 } from './session-scan.js';
 import type { SessionScan } from './session-scan.js';
-
-/** 一顆手寫的事件：種類與酬載。種類刻意是 `string`，認不得的那條要寫得出來。 */
-type Entry = readonly [type: string, data: Record<string, unknown>];
-
-/** 排好 `seq` 的一份日誌。 */
-function events(entries: readonly Entry[]): SessionEvent[] {
-  return entries.map(
-    ([type, data], seq) => ({ type, seq, time: seq, data }) as unknown as SessionEvent,
-  );
-}
-
-let nextCall = 0;
-/** 一次呼叫，`callId` 每次新的。 */
-function call(name: string, args: Record<string, unknown>, callId = `c${nextCall++}`): Entry {
-  return ['tool/call', { callId, name, arguments: JSON.stringify(args) }];
-}
-
-/** 同一個工具同一份參數，叫 n 次。 */
-function same(n: number, name = 'grep'): Entry[] {
-  return Array.from({ length: n }, () => call(name, { pattern: 'x' }));
-}
 
 const turn = (
   kind: 'message' | 'goal' | 'resume' | 'subagent-settled' | 'agent-message',
@@ -129,7 +111,7 @@ describe('疑似打轉：同工具同參數連到提醒器的第二道門檻', (
   it('JSON 都不合格的那顆記的是原字串：解不開照樣讀，同一個原字串照樣連成一串（#281）', () => {
     const raw = (): Entry => [
       'tool/call',
-      { callId: `c${nextCall++}`, name: 'grep', arguments: '{"x": 嗨}' },
+      { callId: nextCallId(), name: 'grep', arguments: '{"x": 嗨}' },
     ];
     expect(scan([turn('message'), raw(), raw(), raw(), raw(), raw()])).toMatchObject({
       looping: true,
@@ -254,7 +236,7 @@ describe('工具錯誤依種類', () => {
       [UNCODED_ERROR]: 1,
       INVALID_TOOL_OUTPUT: 1,
     });
-    // 卡上的原話是「報表的三個種類各 1」，所以印出來的那一行也看一次。
+    // 判準是「報表的三個種類各 1」，所以印出來的那一行也看一次。
     expect(formatScanReport([result], [], { threshold: 5 })).toContain(
       `  工具錯誤 INVALID_TOOL_OUTPUT×1 TOOL_TIMEOUT×1 ${UNCODED_ERROR}×1`,
     );
@@ -402,8 +384,8 @@ describe('照格式版本表態', () => {
   });
 
   /**
-   * 32 起新增純資訊性的種類不升版（#507），所以版本號不比這一版新的日誌裡也會有這一版不認得的種類。舊說法
-   * 「詞彙這一版都認得，檔案可能被別的東西寫過」在 32 起是錯的；32 以前的日誌沒有這條路，說法照舊。
+   * 32 起新增純資訊性的種類不升版，所以版本號不比這一版新的日誌裡也會有這一版不認得的種類。「詞彙這一版都認得，檔案可能被別的東西寫過」
+   * 在 32 起不成立；32 以前的日誌沒有這條路，印的仍是它。
    */
   it('版本不比這一版新但有不認得的種類：32 起講「多半是更新的程式寫的」並報幾顆標了可忽略，32 以前照舊', () => {
     const entries: readonly Entry[] = [turn('message'), ['future/a', {}], ['future/b', {}]];
@@ -431,15 +413,14 @@ describe('照格式版本表態', () => {
 
   it('掃描不守「不認得的必需種類就拒讀」：整份照掃、略過並報數，不進「讀不懂的」', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-scan-unknown-'));
-    await writeFile(
-      join(root, 's.header.json'),
-      JSON.stringify({ version: LEGACY_TWO_FILE_FORMAT_VERSION, id: 's', createdAt: 0 }),
-    );
-    await writeFile(
-      join(root, 's.jsonl'),
+    await writeGenerationFile(
+      root,
+      's',
+      LEGACY_TWO_FILE_FORMAT_VERSION,
       `${events([turn('message'), ['future/thing', {}]])
         .map((event) => JSON.stringify(event))
         .join('\n')}\n`,
+      { createdAt: 0 },
     );
     const { logs, unreadable } = await readSessionLogs([root]);
     expect(unreadable).toEqual([]);
@@ -506,7 +487,7 @@ describe('照格式版本表態', () => {
 });
 
 /**
- * 子代理那一份找回派它的呼叫（#1023）。兩頭都在的那條走產品組裝，在 `subagent-session-link.test.ts`；這裡釘找不到時的
+ * 子代理那一份找回派它的呼叫。兩頭都在的那條走產品組裝，在 `subagent-session-link.test.ts`；這裡釘找不到時的
  * 「—」：**不推論成沒有人派它**，並說是哪一種沒有。
  */
 describe('派它的呼叫：找不到一律「—」，說是哪一種沒有', () => {
@@ -659,17 +640,18 @@ describe('讀磁碟：唯讀，壞一份不擋其餘', () => {
       join(root, sessionDirectoryName('future'), generationLogFilename(newer.version)),
       `${JSON.stringify({ type: 'session', ...newer })}\n${JSON.stringify(events([turn('message')])[0])}\n`,
     );
-    await writeFile(
-      join(root, 'no-date.header.json'),
-      JSON.stringify({ version: 1, id: 'no-date' }),
-    );
+    await writeGenerationFile(root, 'no-date', LEGACY_TWO_FILE_FORMAT_VERSION, '', {
+      createdAt: undefined,
+    });
+    await writeLegacyTwoFile(root, 'two-file');
 
     const { logs, unreadable } = await readSessionLogs([root]);
     expect(logs.map((log) => [log.header.id, log.header.version])).toEqual([
       ['future', SESSION_LOG_FORMAT_VERSION + 1],
     ]);
-    expect(unreadable.map((item) => item.reason)).toEqual([
+    expect(unreadable.map((item) => item.reason).sort()).toEqual([
       expect.stringContaining('header 沒有 createdAt'),
+      expect.stringContaining('舊兩檔'),
     ]);
   });
 
@@ -681,15 +663,13 @@ describe('讀磁碟：唯讀，壞一份不擋其餘', () => {
       ['turn/end', { reason: { kind: 'aborted', cause: { kind: 'user' } } }],
     ];
     const directory = await writeSession(root, 'old', entries);
-    // 改成第 6 版寫的樣子：有工具事件與模型起訖，還沒有中止與評分。第 6 版是舊兩檔：header 行去掉 `type` 寫進
-    // `<base>.header.json`、事件寫進 `<base>.jsonl`，會話目錄拿掉。
+    // 改成第 6 版寫的樣子：有工具事件與模型起訖，還沒有中止與評分。header 行的版號換成 6、檔名換成第 6 版的，本文原樣；
+    // 這一版的世代檔拿掉（留著的話挑中的是最高世代）。
     const written = sessionPathsIn(directory, 'old');
     const [headerLine, ...rest] = (await readFile(written.log, 'utf8')).split('\n');
     const { type: _type, ...onDisk } = JSON.parse(headerLine!) as Record<string, unknown>;
-    await rm(written.sessionDirectory, { recursive: true });
-    const legacy = legacyTwoFilePathsIn(directory, 'old');
-    await writeFile(legacy.header, JSON.stringify({ ...onDisk, version: 6 }));
-    await writeFile(legacy.log, rest.join('\n'));
+    await rm(written.log);
+    await writeGenerationFile(directory, 'old', 6, rest.join('\n'), { ...onDisk, version: 6 });
 
     const { logs } = await readSessionLogs([root]);
     expect(logs.map((log) => [log.header.id, log.header.version])).toEqual([['old', 6]]);
@@ -705,7 +685,7 @@ describe('讀磁碟：唯讀，壞一份不擋其餘', () => {
   });
 
   /**
-   * header 的建置中繼資料（#1025）：記了的照印，舊版沒記的印「—」。**判準是那一格在不在**，所以舊檔的 `version` 被續接
+   * header 的建置中繼資料：記了的照印，舊版沒記的印「—」。**判準是那一格在不在**，所以舊檔的 `version` 被續接
    * 蓋成這一版也一樣印「—」。
    */
   it('header 記了建置那幾格就印出來，沒記的（含版本被續接蓋過的舊檔）印「—」', async () => {
@@ -760,7 +740,7 @@ describe('讀磁碟：唯讀，壞一份不擋其餘', () => {
   });
 
   /**
-   * 評分服務讀到這種事件會拋 `FeedbackLogCorruptionError`（#1606）；離線掃描是另一種讀方，照舊讀、照舊數（卡上驗收 I）。
+   * 評分服務讀到這種事件會拋 `FeedbackLogCorruptionError`；離線掃描是另一種讀方，照舊讀、照舊數。
    * 壞的那一顆跟 `feedback-wire.test.ts` 用的同一種：分數不是兩種之一、改的時間早於建的時間。
    */
   it('評分事件壞了（服務會拒的那種）：照讀不拋，也不算成點踩（#1606）', async () => {
@@ -818,7 +798,7 @@ async function runAndScan(
     summarization: false,
     ...(options.recursionLimit !== undefined && { recursionLimit: options.recursionLimit }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'scan-root');
+  const pump = new ThreadPump(built.agent, 'scan-root');
   const detach = built.attachSession(pump.sessions);
   const persistence = attachSessionPersistence(pump.sessions, store);
   try {
@@ -905,5 +885,57 @@ describe('跟真的組裝對得上', () => {
     expect(calls).toHaveLength(2);
     expect(new Set(calls.map((event) => event.data.callId)).size).toBe(1);
     expect(scans[0]).toMatchObject({ toolCalls: 1, longestRun: { count: 1 }, errors: {} });
+  });
+});
+
+describe('新條目只剩指標（#3396）', () => {
+  function summary(drafted: readonly boolean[]): Entry {
+    let index = '';
+    let body = '';
+    drafted.forEach((isDrafted, at) => {
+      body = composeSummaryHead(
+        index,
+        {
+          index: at + 1,
+          range: [at, at + 1],
+          ...(isDrafted ? { draft: { title: '標題', lines: ['一行'] } } : {}),
+        },
+        '現況',
+      );
+      index = body.slice('<index>\n'.length, body.indexOf('\n</index>'));
+    });
+    return [
+      'compaction/summary',
+      {
+        cutoffIndex: 1,
+        messagesBefore: 1,
+        filePath: null,
+        summary: toLoggedMessage(
+          new HumanMessage({
+            content: `Here is a summary of the conversation to date:\n\n${body}`,
+            additional_kwargs: { lc_source: 'summarization' },
+          }),
+        ),
+      },
+    ];
+  }
+
+  it('只數每顆最後一筆；同序號重摘只算後面那顆', () => {
+    const result = scan([
+      summary([false]),
+      summary([false, true]),
+      summary([false, true, false]),
+      summary([false, true, true]),
+    ]);
+    expect(result.summaryEntries).toEqual({ entries: 3, pointerOnly: 1 });
+    expect(formatScanReport([result], [], { threshold: 5 })).toContain(
+      '  新條目只剩指標 1／3 筆（33%）',
+    );
+  });
+
+  it('沒有帶索引的摘要印「—」', () => {
+    const result = scan([turn('message')]);
+    expect(result.summaryEntries).toEqual({ entries: 0, pointerOnly: 0 });
+    expect(formatScanReport([result], [], { threshold: 5 })).toContain('  新條目只剩指標 —');
   });
 });

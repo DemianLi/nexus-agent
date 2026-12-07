@@ -1,15 +1,12 @@
 /**
- * 瀏覽器 cookie 有效期的**設定條目**（[#457](https://github.com/DemianLi/nexus-agent/issues/457)／
+ * 瀏覽器 cookie 絕對有效期的**設定條目**（[#457](https://github.com/DemianLi/nexus-agent/issues/457)／
  * [#529](https://github.com/DemianLi/nexus-agent/issues/529)）。
  *
  * 形狀、載體與「關不掉」的理由**逐條同**
- * [`./thread-title.ts`](./thread-title.ts) 的檔頭，不在這裡重述一次。這一顆自己的兩件事：
+ * [`./thread-title.ts`](./thread-title.ts) 的檔頭，不在這裡重述一次。
  *
- * 1. **預設 30 天。** 這一列補上的是
- *    `browser-auth.ts` 檔頭原本登記的那條偏離（「有效期寫死 30 天，不能設定」）——**那條偏離
- *    到此為止**，它的檔頭跟著改掉了。
- * 2. **消費者在 server 起動期**：`BrowserAuth` 的建構子，比任何一條 thread 都早，所以跟標題上限
- *    走同一條路（起動期解一次、往下傳一份）。
+ * **目前沒有消費者**：瀏覽器只有帳號登入，有效期看 `account-session` 那一列（`accounts/login-sessions.ts`）；
+ * 這一列只留著表上的位置與預設值 30 天，移除要連 `cordis.yml`、`cli.test.ts` 與會話格式夾具一起動，另做。
  *
  * @module
  */
@@ -24,12 +21,7 @@ export const BROWSER_SESSION_PLUGIN_NAME = 'browser-session';
 /** cookie 的絕對有效期（天）。 */
 export const DEFAULT_BROWSER_SESSION_MAX_AGE_DAYS = 30;
 
-/**
- * 有效期。
- *
- * **正整數，上界留給消費端**：換算成毫秒之後會不會超出安全的時間戳範圍，`BrowserAuth` 的
- * 建構子自己驗（它本來就驗，而那一道跟「今天是哪一天」有關，schema 表達不出來）。
- */
+/** 有效期（天），正整數；沒有消費者，見檔頭。 */
 export const browserSessionConfigSchema = z.strictObject({
   /** 見 {@link DEFAULT_BROWSER_SESSION_MAX_AGE_DAYS}。 */
   maxAgeDays: z.number().int().positive().default(DEFAULT_BROWSER_SESSION_MAX_AGE_DAYS),

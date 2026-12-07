@@ -1,5 +1,5 @@
 /**
- * nexus 層（#1583）：轉出 vendor 的 solid-glass 版（`vendor/solid-glass/components/ui/alert-dialog.tsx`，Base UI），外觀照 SG（#1468 Q8）。
+ * nexus 層：轉出 vendor 的 solid-glass 版（`vendor/solid-glass/components/ui/alert-dialog.tsx`，Base UI），外觀照 SG。
  * 本地修改登記在 `vendor/solid-glass/README.md` 的「本地修改」，這個檔有一條（第 24 條）：
  *
  * - `AlertDialogAction` 按了就關框：vendor 的 Action 只是一顆 `Button`（vendor `:142-153`），Base UI 的 alert-dialog 也沒有

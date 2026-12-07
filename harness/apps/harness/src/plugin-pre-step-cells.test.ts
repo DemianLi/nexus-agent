@@ -1,5 +1,5 @@
 /**
- * 四位 pre-step listener 的 `beforeAgent`（#2416）：宿主替每位建的那一顆登記了一步（`@nexus/core` 的 `createHookStepMiddleware`），
+ * 四位 pre-step listener 的 `beforeAgent`：宿主替每位建的那一顆登記了一步（`@nexus/core` 的 `createHookStepMiddleware`），
  * `native` 下 root、前景與背景子代理都由 native 在原位直接呼叫那一步、不經那顆的 hook；`langgraph` 全部經 hook。
  *
  * 計數掛在登記上：宿主經 `@nexus/core` 造的每一顆（core 自己造的不經這個 mock），登記的那一步包一個計數，那顆的 hook 再包一層 `AsyncLocalStorage`，經 hook 進來的叫用落在
@@ -8,20 +8,20 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import * as core from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { createHostToolsSlot, hostToolsEntry } from './host-tools.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 type Via = 'native' | 'hook';
 
@@ -88,11 +88,8 @@ const worker: PluginEntry = {
 
 let workspace: string;
 beforeEach(async () => {
-  workspace = await mkdtemp(join(tmpdir(), 'nexus-plugin-pre-step-cells-'));
+  workspace = temps.tempDir('nexus-plugin-pre-step-cells-');
   counts.clear();
-});
-afterEach(async () => {
-  await rm(workspace, { recursive: true, force: true });
 });
 
 /** 這一邊每一位的次數。 */

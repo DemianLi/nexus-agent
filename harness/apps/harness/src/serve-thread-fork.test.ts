@@ -1,5 +1,5 @@
 /**
- * 產品路徑上的分叉（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 刀 2）：真 `runServe`、真落盤、腳本模型。
+ * 產品路徑上的分叉：真 `runServe`、真落盤、腳本模型。
  *
  * 判斷順序、名額的佔與還、清佇列的 seed 在 [`thread-fork-wire.test.ts`](./thread-fork-wire.test.ts)；這一檔問的是只有產品路徑上量得到的
  * （驗收編號照卡面）：
@@ -15,42 +15,37 @@
  * **零憑證、零外部連線**：模型是腳本，工作區與日誌根是暫存目錄。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { EMPTY_INBOX, foldInbox, inheritedEventCount, loggedMessageId } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
-import { emptyConversation, reduceAll, reduceConversation, THREAD_AT_CAPACITY } from '@nexus/wire';
+import { emptyConversation, reduceConversation, THREAD_AT_CAPACITY } from '@nexus/wire';
 import type { ConversationEntry, WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
-import { PROCESS_MODEL_UNDER_TEST } from './serve-under-test.fixture.js';
+import {
+  PROCESS_MODEL_UNDER_TEST,
+  sayAndFold as say,
+  forkOk,
+  historyEntries as entries,
+} from './serve-under-test.fixture.js';
 import { findSession, sessionEvents, sessionsUnder, sessionOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const opened: ScriptedServe[] = [];
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   for (const serve of opened.splice(0)) await serve.close();
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
-
-async function tempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  temporary.push(dir);
-  return dir;
-}
 
 async function start(
   turns: readonly ScriptedTurn[],
   options: Parameters<typeof startScriptedServe>[1] = {},
 ): Promise<ScriptedServe> {
-  const serve = await startScriptedServe(turns, options);
+  const serve = await startScriptedServe(turns, { optionalRows: true, ...options });
   opened.push(serve);
   return serve;
 }
@@ -68,20 +63,6 @@ const TURNS: readonly ScriptedTurn[] = [
   { content: '回四' },
 ];
 
-async function say(client: WireClient, threadId: string, text: string): Promise<void> {
-  const events = await client.openEvents(threadId);
-  expect((await client.runStart(threadId, text)).type).toBe('success');
-  await foldTurn(events);
-  await events.return?.(undefined);
-}
-
-/** 這條 thread 讀歷史折出來的畫面，照 web。 */
-async function entries(client: WireClient, threadId: string): Promise<ConversationEntry[]> {
-  const page = await client.threadHistory(threadId);
-  if (page.kind !== 'ok') throw new Error(`歷史拿不到：${page.message}`);
-  return [...reduceAll(emptyConversation(), page.result.events).entries];
-}
-
 /** 每一輪收尾那則回覆的 `messageId`，web 的分叉按鈕指名的就是它。 */
 async function tailIds(client: WireClient, threadId: string): Promise<string[]> {
   return (await entries(client, threadId)).flatMap((entry) =>
@@ -95,14 +76,6 @@ function texts(list: readonly ConversationEntry[]): string[] {
   return list.flatMap((entry) =>
     entry.kind === 'human' || entry.kind === 'ai' ? [`${entry.kind}:${entry.text}`] : [],
   );
-}
-
-async function forkOk(client: WireClient, threadId: string, messageId: string): Promise<string> {
-  const outcome = await client.threadFork(threadId, messageId);
-  if (outcome.kind !== 'ok' || !outcome.result.ok) {
-    throw new Error(`分叉失敗：${JSON.stringify(outcome)}`);
-  }
-  return outcome.result.value.threadId;
 }
 
 async function eventsOnDisk(root: string, threadId: string): Promise<SessionEvent[]> {
@@ -138,7 +111,7 @@ async function until<T>(
 }
 
 /**
- * 記這一支走到哪一步，失敗（含逾時）時把每一步的耗時印到 stderr（#2458）：逾時的錯誤只說超過幾毫秒，看不出停在哪一步。
+ * 記這一支走到哪一步，失敗（含逾時）時把每一步的耗時印到 stderr：逾時的錯誤只說超過幾毫秒，看不出停在哪一步。
  *
  * @returns 進入下一步時呼叫，帶這一步的名字。
  */
@@ -167,8 +140,8 @@ const PER_THREAD = PROCESS_MODEL_UNDER_TEST === 'per-thread';
 
 describe('serve 上的 thread.fork', () => {
   it('分出來的長相、各走各的、回傳之後馬上重啟（驗收 2、3、5）', async () => {
-    const root = await tempDir('nexus-fork-log-');
-    const workspace = await tempDir('nexus-fork-ws-');
+    const root = tempDir('nexus-fork-log-');
+    const workspace = tempDir('nexus-fork-ws-');
     const argv = ['--session-log', root];
     const first = await start(TURNS, { workspace, argv });
     const client = await serveClient(first.running);
@@ -240,7 +213,7 @@ describe('serve 上的 thread.fork', () => {
     expect(sourceAfter).toContain('human:來源的一句');
     expect(sourceAfter).not.toContain('human:子的一句');
 
-    // 續接之後再讀檔（#1908 審查第 1 項）：前綴與標記原封不動，新的一輪接在後面，讀盤驗證照樣過。
+    // 續接之後再讀檔：前綴與標記原封不動，新的一輪接在後面，讀盤驗證照樣過。
     await stop(second);
     const reread = await eventsOnDisk(root, childId);
     expect(reread.slice(0, boundary + 2)).toEqual(child.slice(0, boundary + 2));
@@ -260,7 +233,7 @@ describe('serve 上的 thread.fork', () => {
   });
 
   it('讀活的：落盤窗口拉長、來源的尾巴還在記憶體，照樣分得出去（驗收 4）', async () => {
-    const root = await tempDir('nexus-fork-live-');
+    const root = tempDir('nexus-fork-live-');
     const serve = await start(TURNS, {
       argv: ['--session-log', root],
       extraRows: '- id: session-persistence\n  config:\n    windowMs: 600000\n',
@@ -299,9 +272,9 @@ describe('serve 上的 thread.fork', () => {
     });
   });
 
-  // per-thread 的名額由監督行程照記憶體算，`maxThreads` 不管用；名額滿時分叉回什麼碼在 #2342 定。
+  // per-thread 的名額由監督行程照記憶體算，`maxThreads` 不管用。
   it.skipIf(PER_THREAD)('名額滿：thread_at_capacity，磁碟上沒有多出檔（驗收 6）', async () => {
-    const root = await tempDir('nexus-fork-cap-');
+    const root = tempDir('nexus-fork-cap-');
     const serve = await start(TURNS, {
       argv: ['--session-log', root],
       extraRows: '- id: thread-capacity\n  config:\n    maxThreads: 1\n',
@@ -321,7 +294,7 @@ describe('serve 上的 thread.fork', () => {
   });
 
   it('指名子代理的回覆：fork_unavailable；拿子代理的會話當來源：thread_not_found（驗收 6）', async () => {
-    const root = await tempDir('nexus-fork-subagent-');
+    const root = tempDir('nexus-fork-subagent-');
     // 根對話派一個背景子代理（子代理與根對話共用同一顆腳本模型，輪到誰誰吃），同 `serve-subagent-ownership.test.ts`。
     const turns: ScriptedTurn[] = [
       {
@@ -375,7 +348,7 @@ describe('serve 上的 thread.fork', () => {
   }) => {
     const step = stepTimer(onTestFailed);
     step('起 serve');
-    const root = await tempDir('nexus-fork-idle-');
+    const root = tempDir('nexus-fork-idle-');
     // 來源：建目標，續行排程器開的第一輪慢慢吐字；那一輪跑著的時候送一句，排進佇列。之後佇列那句與續行的輪次各吃一份腳本，給足。
     const turns: ScriptedTurn[] = [
       { content: '慢慢說的一輪', tokenDelayMs: 150 },

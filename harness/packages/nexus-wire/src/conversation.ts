@@ -62,8 +62,6 @@ import { PLAN_MODE } from './plan-mode.js';
 import { PROJECTION, PROJECTION_KEY_PATTERN } from './projection.js';
 import type { WireProjection } from './projection.js';
 import type { PlanModePayload } from './plan-mode.js';
-import { SESSION_STATS, TOKEN_USAGE } from './session-totals.js';
-import type { WireSessionStats, WireTokenUsage } from './session-totals.js';
 import { SUBAGENT_CATALOG } from './subagent-catalog.js';
 import type { SubagentCatalogPayload } from './subagent-catalog.js';
 import { SUBAGENT_STATUS } from './subagent-status.js';
@@ -75,6 +73,8 @@ import type { WireTodoItem } from './todos.js';
 import type { WirePresentedFile } from './deliverables.js';
 import { WORKSPACE_CHANGES } from './workspace-changes.js';
 import type { Event } from './protocol.js';
+import { asReplyDigest, replyDigest } from './reply-digest.js';
+import type { ReplyDigest } from './reply-digest.js';
 
 /** 一則東西是誰說的。 */
 export type Attribution =
@@ -160,7 +160,6 @@ export interface AgentMessageEntry {
   readonly kind: 'agent-message';
   /** 即時是 `inbox:<件的 id>`；歷史是 `history-<seq>`。 */
   readonly id: string;
-  /** 寄件的背景子代理的會話 id。 */
   readonly senderSessionId: string;
   /** 它的編號，對得上委派卡（`background-subagent` 的 `runId`）。 */
   readonly runId: string;
@@ -248,6 +247,41 @@ export interface AiEntry {
   readonly startedAt?: number;
   /** 講完的時刻：`message-finish`、`error`，或講到一半被停止時收尾那顆 `lifecycle` 的時刻。還在吐字就沒有。 */
   readonly settledAt?: number;
+  /**
+   * 拼出來的字跟 `message-finish` 的 {@link ReplyDigest} 對不上：畫面上這一則不可信，客戶端拿歷史那份換掉它（{@link restoreReply}）。
+   */
+  readonly mismatch?: { readonly expected: ReplyDigest; readonly actual: ReplyDigest };
+}
+
+/** 畫圖工具的名字。圖只認這個工具的結果；插件那一側有同名常數，`diagram-tool.test.ts` 核對兩邊一致。 */
+export const DIAGRAM_TOOL_NAME = 'diagram';
+
+/** 一張圖的 SVG 位元組上限：超過就不送，改帶 {@link ToolFigure.withheld}。工具那一側有自己的同值上限，兩邊各守各的。 */
+export const FIGURE_MAX_BYTES = 262_144;
+
+/** 工具畫出來的一張圖。`svg` 與 `withheld` 恰有一個。 */
+export interface ToolFigure {
+  readonly type: string;
+  readonly title: string;
+  readonly svg?: string;
+  readonly withheld?: string;
+}
+
+/**
+ * 認線上來的 `figure`：形狀不對、`svg` 與 `withheld` 不是恰有一個、或 `svg` 超過上限都當沒有。
+ * 資料是別的行程給的，進畫面前走這一關。
+ */
+export function parseToolFigure(value: unknown): ToolFigure | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { type, title, svg, withheld } = value as Record<string, unknown>;
+  if (typeof type !== 'string' || typeof title !== 'string') return undefined;
+  if (typeof svg === 'string' && withheld === undefined) {
+    return new TextEncoder().encode(svg).length > FIGURE_MAX_BYTES
+      ? undefined
+      : { type, title, svg };
+  }
+  if (typeof withheld === 'string' && svg === undefined) return { type, title, withheld };
+  return undefined;
 }
 
 export interface ToolEntry {
@@ -312,6 +346,12 @@ export interface ToolEntry {
    */
   readonly meta?: unknown;
   /**
+   * 這次呼叫畫出的圖（#3302）：畫圖工具把 SVG 放在結果的 `artifact`（不送模型），由 harness 抽成這一格，畫面直接把它顯示在那則回答裡。
+   * 即時與重新整理走同一條抽取規則（harness 的 `tool-result-text.ts`）。只有成功的有；超過 {@link FIGURE_MAX_BYTES} 的不帶 `svg`、
+   * 改帶 `withheld`（為什麼不顯示的一句話）。
+   */
+  readonly figure?: ToolFigure;
+  /**
    * 這一顆委派呼叫派出的子代理是哪一份會話（[#1023](https://github.com/DemianLi/nexus-agent/issues/1023)）：`id` 是子會話
    * 日誌的 id，拿它去找那個子代理的軌跡與用量。前景與背景都有，來源是 root 日誌的 `subagent/catalog`（見 `subagent-catalog.ts`）。
    *
@@ -346,8 +386,7 @@ export interface ToolEntry {
  * （[#297](https://github.com/DemianLi/nexus-agent/issues/297)，`harness/apps/harness/src/rejection-wire.test.ts`）
  * ——但卡說的是「這顆沒執行、模型看到了什麼」，**不說人按了什麼**：同一張失敗的卡也可能來自
  * 規則直接擋、或沒有核准管道。我們沒有 dsh 的 `approval/asked`／`approval/decided`
- * （[#220](https://github.com/DemianLi/nexus-agent/issues/220) 認帳不做），所以決定要跟
- * 所以決定要在送出的那一刻自己寫進來，與那張卡並存——那不是裝飾，是唯一的紀錄。
+ * （[#220](https://github.com/DemianLi/nexus-agent/issues/220) 認帳不做），所以決定要在送出的那一刻自己寫進來，與那張卡並存——那不是裝飾，是唯一的紀錄。
  */
 export interface DecisionEntry {
   readonly kind: 'decision';
@@ -411,9 +450,8 @@ export interface AnswerEntry {
  */
 export interface DeliverablesEntry {
   readonly kind: 'deliverables';
-  /** `deliverables:<callId>`：確定值，當 React key。同一個 `callId` 第二次出現就忽略，同 harness 的配套入口。 */
+  /** `deliverables:<callId>`：確定值，當 React key。同一個 `callId` 第二次出現就忽略。 */
   readonly id: string;
-  /** 那次 `present` 呼叫的 `tool_call_id`。 */
   readonly callId: string;
   /** 那顆事件在 root 日誌裡的 `seq`，配上檔案在 {@link files} 裡的位置就是讀檔路由的座標（#452）。 */
   readonly seq: number;
@@ -440,7 +478,6 @@ export interface CompactionEntry {
   readonly cutoff: number;
   /** 被壓掉的原文有沒有存成檔。 */
   readonly saved: boolean;
-  /** 摘要全文，沒有就是沒有。 */
   readonly summary?: string;
   /** 這次壓縮出現在線上的時刻，見 {@link ConversationEntry} 的「時刻」。 */
   readonly startedAt?: number;
@@ -654,8 +691,6 @@ export interface ConversationState {
    *
    * 同一輪裡兩個工具都要核准時，閘門逐次呼叫各自 `interrupt()`，線上就是兩顆
    * `input.requested`（[#232](https://github.com/DemianLi/nexus-agent/issues/232)）。
-   * 這裡曾經是單一插槽，第二顆進來會把第一顆整個蓋掉——畫面少一張卡，而那顆看不見的
-   * 中斷照樣被同一個決定套到。
    *
    * **用 `interruptId` 認人，重複的覆寫而不是追加**：答掉其中一顆之後，沒被答到的
    * 那些會**帶著原本那顆 id 再度中斷**（實測），所以同一顆會在線上出現不只一次。
@@ -717,17 +752,6 @@ export interface ConversationState {
    */
   readonly goalActivation: WireGoalActivation | null;
   /**
-   * 這條對話累計燒了多少 token（#574）：root 日誌每一次模型呼叫的帳加起來，**整份日誌的**，不是畫面上看得到的那幾輪。
-   * 一顆都還沒收到就是 `null`；總量是兩格相加。規則見 `session-totals.ts`。它是「現在」的事，所以
-   * {@link prependEntries} 不動它。
-   */
-  readonly tokenUsage: WireTokenUsage | null;
-  /**
-   * 這條對話的輪數、模型呼叫次數、模型與工具的耗時（#574），**整份 root 日誌的**。一顆都還沒收到就是 `null`。規則見
-   * `session-totals.ts`。它是「現在」的事，所以 {@link prependEntries} 不動它。
-   */
-  readonly sessionStats: WireSessionStats | null;
-  /**
    * 送出佇列（#637）：人送出、還沒開跑的那幾句，照開跑的先後。後到的 `inbox` frame 整份換掉，**沒收到過就是空的**
    * ——佇列從日誌開頭折起，不會在一輪開頭清空，所以沒有「還沒寫過」與「空」之分。規則見 `inbox.ts`。它是「現在」的事，
    * 所以 {@link prependEntries} 不動它。
@@ -785,8 +809,6 @@ export function emptyConversation(): ConversationState {
     subagentProjections: {},
     goal: null,
     goalActivation: null,
-    tokenUsage: null,
-    sessionStats: null,
     inbox: [],
     inboxNextStep: [],
     title: null,
@@ -938,9 +960,6 @@ export function declineResponse(): unknown {
   return { declined: true };
 }
 
-/**
- * 人拒絕了整組問題。與 {@link appendQuestionCancel} 同一條路，只是留下的紀錄不同。
- */
 export function appendQuestionDecline(
   state: ConversationState,
   interruptId: string,
@@ -964,9 +983,6 @@ export function appendQuestionDecline(
   };
 }
 
-/**
- * 人放棄了整組問題。與 {@link appendAnswers} 同一條路，只是留下的紀錄不同。
- */
 export function appendQuestionCancel(
   state: ConversationState,
   interruptId: string,
@@ -1142,8 +1158,6 @@ const CUSTOM_REDUCERS: {
   [COMPACTION]: reduceCompaction,
   [GOAL]: reduceGoal,
   [GOAL_ACTIVATION]: reduceGoalActivation,
-  [TOKEN_USAGE]: reduceTokenUsage,
-  [SESSION_STATS]: reduceSessionStats,
   [INBOX]: reduceInbox,
   [SETTLE_NOTICE]: reduceSettleNotice,
   [AGENT_MESSAGE]: reduceAgentMessage,
@@ -1561,43 +1575,6 @@ function reduceTodos(state: ConversationState, payload: object): ConversationSta
 }
 
 /**
- * `tokenUsage` 的 `payload`：投影的整個值，**整顆換掉**。任何一格不對就整顆不收，不收一半——只換輸入不換輸出的話，
- * 總量會是兩個不同時刻的數字加起來，而且看起來正常。
- */
-function reduceTokenUsage(state: ConversationState, payload: object): ConversationState {
-  const { inputTokens, outputTokens, uncachedInputTokens, cacheReadTokens, cacheWriteTokens } =
-    payload as {
-      inputTokens?: unknown;
-      outputTokens?: unknown;
-      uncachedInputTokens?: unknown;
-      cacheReadTokens?: unknown;
-      cacheWriteTokens?: unknown;
-    };
-  if (!isCount(inputTokens) || !isCount(outputTokens)) return state;
-  // 快取分桶那三格（#724）選填，**缺席是「沒記」**；有就得是數量，有一格不對整顆不收（同上，不收一半）。
-  for (const optional of [uncachedInputTokens, cacheReadTokens, cacheWriteTokens]) {
-    if (optional !== undefined && !isCount(optional)) return state;
-  }
-  return {
-    ...state,
-    tokenUsage: {
-      inputTokens,
-      outputTokens,
-      ...(isCount(uncachedInputTokens) ? { uncachedInputTokens } : {}),
-      ...(isCount(cacheReadTokens) ? { cacheReadTokens } : {}),
-      ...(isCount(cacheWriteTokens) ? { cacheWriteTokens } : {}),
-    },
-  };
-}
-
-/** `sessionStats` 的 `payload`：投影的整個值，**整顆換掉**。任何一格不對就整顆不收，理由同 {@link reduceTokenUsage}。 */
-function reduceSessionStats(state: ConversationState, payload: object): ConversationState {
-  const { turns, steps, llmMs, toolMs } = payload as Record<string, unknown>;
-  if (!isCount(turns) || !isCount(steps) || !isCount(llmMs) || !isCount(toolMs)) return state;
-  return { ...state, sessionStats: { turns, steps, llmMs, toolMs } };
-}
-
-/**
  * 線上送來的一件排著的話，**還沒歸類來源**：`source.kind` 只要求是非空字串（種類由 {@link queuedSource} 歸）。
  * 認不得的種類照收（#638 後續：照 dsh，不丟那一件也不丟整份），所以這裡不驗種類。
  */
@@ -1971,6 +1948,37 @@ function attribute(state: ConversationState, namespace: readonly string[]): Attr
   return found === undefined ? { kind: 'unattributed', namespace } : { kind: 'subagent', ...found };
 }
 
+/**
+ * 把 {@link AiEntry.mismatch} 那一則的正文與推理換成歷史那一份。`source` 照 `messageId` 對；對不到、或那一則沒有記號就原樣交回。
+ */
+export function restoreReply(state: ConversationState, source: AiEntry): ConversationState {
+  const index = state.entries.findIndex(
+    (entry) =>
+      entry.kind === 'ai' &&
+      entry.mismatch !== undefined &&
+      entry.messageId !== undefined &&
+      entry.messageId === source.messageId,
+  );
+  if (index === -1) return state;
+  const { mismatch: _mismatch, reasoning: _reasoning, ...kept } = state.entries[index] as AiEntry;
+  const restored: AiEntry = {
+    ...kept,
+    text: source.text,
+    ...(source.reasoning === undefined ? {} : { reasoning: source.reasoning }),
+  };
+  const entries = [...state.entries];
+  entries[index] = restored;
+  return { ...state, entries };
+}
+
+function mismatchOf(entry: AiEntry, digest: ReplyDigest | undefined): Pick<AiEntry, 'mismatch'> {
+  if (digest === undefined) return {};
+  const actual = replyDigest(entry.text, entry.reasoning ?? '');
+  return actual.text === digest.text && actual.reasoning === digest.reasoning
+    ? {}
+    : { mismatch: { expected: digest, actual } };
+}
+
 function replace(
   entries: readonly ConversationEntry[],
   id: string,
@@ -1988,6 +1996,7 @@ interface MessageData {
   /** `text-delta` 帶 `text`，`reasoning-delta` 帶 `reasoning`（`@langchain/core` 的 `ContentBlockDelta`）。 */
   readonly delta?: { readonly type?: string; readonly text?: string; readonly reasoning?: string };
   readonly message?: string;
+  readonly digest?: unknown;
   /** 歷史重播的人話帶的 `@` 引用（#713），即時那條走 `inbox` 的 `claimed`。 */
   readonly references?: unknown;
   /** 歷史重播的人話帶的附件參照（#732），即時那條走 `inbox` 的 `claimed`。 */
@@ -2090,7 +2099,12 @@ function reduceMessage(
         ...state,
         entries: replace(state.entries, id, (entry) =>
           entry.kind === 'ai'
-            ? { ...entry, streaming: false, ...timeField('settledAt', time) }
+            ? {
+                ...entry,
+                streaming: false,
+                ...timeField('settledAt', time),
+                ...mismatchOf(entry, asReplyDigest(data.digest)),
+              }
             : entry,
         ),
       };
@@ -2127,6 +2141,8 @@ interface ToolData {
   readonly failed?: boolean;
   /** `tool-finished` 專用：給專屬卡的結構化結果（#617），見 {@link ToolEntry.meta}。 */
   readonly meta?: unknown;
+  /** `tool-finished` 專用：畫圖工具畫出的圖（#3302），見 {@link ToolEntry.figure}。 */
+  readonly figure?: unknown;
   /**
    * 失敗的錯誤碼（#667），見 {@link ToolEntry.errorCode}。`tool-finished` 由 pump 在失敗那一支放，
    * `tool-error` 是協定 `ToolErrorData` 本來就有的 `code`。
@@ -2200,9 +2216,7 @@ function subagentTypeOf(input: string | undefined): string | undefined {
  * **而且已經到了的也追溯過去**（#832）。
  *
  * 追溯不是裝飾：背景那一輪從日誌開的卡和派出去的那顆呼叫收尾誰先到，取決於 pump 怎麼排，
- * 先到的卡若永遠停在「未歸屬」，畫面就取決於一個沒人保證的順序。歷史重播的順序另有一套（背景卡
- * 在重播裡會不會出現見卡 [#737](https://github.com/DemianLi/nexus-agent/issues/737) 的第 7 張），
- * 但歸屬一樣只由這顆的 meta 決定，與到達順序無關。
+ * 先到的卡若永遠停在「未歸屬」，畫面就取決於一個沒人保證的順序。歷史重播的順序另有一套，但歸屬一樣只由這顆的 meta 決定，與到達順序無關。
  */
 function attributeBackground(state: ConversationState, data: ToolData): ConversationState {
   const entry = state.entries.find((candidate) => candidate.id === `tool-${data.tool_call_id}`);
@@ -2270,6 +2284,7 @@ function reduceTool(
             errorCode: undefined,
             text: undefined,
             meta: undefined,
+            figure: undefined,
             ...(rest.startedAt === undefined ? timeField('startedAt', time) : {}),
           };
         }),
@@ -2302,6 +2317,7 @@ function reduceTool(
           text: data.message,
           // 同 `text`：照這一顆換掉。pump 的更正幀只差 meta 時也會來（#617）。
           meta: failed ? undefined : data.meta,
+          figure: failed ? undefined : parseToolFigure(data.figure),
           ...(failed ? { error: data.message ?? '未指名的錯誤' } : {}),
           ...(failed && data.code !== undefined ? { errorCode: data.code } : {}),
           ...timeField('settledAt', time),

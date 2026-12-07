@@ -1,8 +1,7 @@
 /**
  * 加了路徑圍堵的 filesystem backend——**組裝點的 default backend**，不是 plugin。
  *
- * [#28](https://github.com/DemianLi/nexus-agent/issues/28) 決議 3 定「default backend 不走
- * plugin」，所以它住在 `harness/apps/harness`。plugin 經 `registry.backend.mount()` 掛上的 backend
+ * default backend 不走 plugin，所以它住在 `harness/apps/harness`。plugin 經 `registry.backend.mount()` 掛上的 backend
  * 由那個 plugin 自己負責圍堵，這裡管不到。
  *
  * ## 它補的是基座的一個實測破口
@@ -23,7 +22,7 @@
  * 而是**拒絕的措辭要只有一種**：基座擋下來時說的是 `Symlink parent not allowed`，我們說的是
  * 另一句，同一條政策在模型眼裡就有兩套詞彙，測試也得斷言兩個字串。
  *
- * ## `write` 與 `edit` 是暫存檔加 `rename` 的原子取代（[#1531](https://github.com/DemianLi/nexus-agent/issues/1531)）
+ * ## `write` 與 `edit` 是暫存檔加 `rename` 的原子取代
  *
  * 基座的兩條寫入路都是 `O_TRUNC` 就地覆寫：寫到一半被 `kill -9`、斷電、磁碟寫滿，使用者打開的是截斷的檔；平行的 `edit`
  * 後寫蓋掉先寫；工作區裡指向根外的硬連結被寫穿。所以這兩個方法**過完 fence 就自己做完**（`super.write`／`super.edit`
@@ -31,36 +30,34 @@
  * 整段（`edit` 連讀與替換）在以 canonical 路徑為鍵的**行程層級**逐目標鎖裡。實作見 `atomic-workspace-write.ts`。
  * 路徑仍走基座的 `resolvePath`（字面檢查 `..`、`~`、跑出根）：`danger-full-access` 下 `verdict` 不檢查，那是唯一一道。
  * 結果形狀與錯誤字句照基座，`edit` 的字串替換逐字照抄 `performStringReplacement`；唯一不同的一句是寫到目錄上，
- * 基座是 `EISDIR` 的開檔錯誤，這裡是 `not a regular file`（卡上第 2 步的字句）；另外 errno 的訊息不帶主機路徑（{@link pathlessReason}）。
+ * 基座是 `EISDIR` 的開檔錯誤，這裡是 `not a regular file`；另外 errno 的訊息不帶主機路徑（{@link pathlessReason}）。
  *
- * ## `read` 自己讀一次、大檔串流（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）
+ * ## `read` 自己讀一次、大檔串流
  *
  * 基座的 `read` 整份讀進來、整份 `split`，`read_file` 之外的「先讀後改」再 `readRaw` 一次，一個 191 MB 的檔在一次工具呼叫裡
  * 變成好幾份常駐的字串；單行 3 MB 的檔也整行送出。所以 `read` 也**自己做完**（不 `super.read`）：開檔後用同一個 fd 的 `stat` 定路由，
  * 小於 {@link READ_STREAM_MIN_SIZE} 一次 `readFile`，否則逐 chunk 解碼掃描；兩條路交給同一支
  * `scanWindow`。**在 `read_file` 裡**建頁（每行截 2000 字元、選到的行累計 50 KiB 停但掃到檔尾數總行數），
- * 並把頁的範圍與同一個 fd 的 stat 版本回報給 `@nexus/core`（#2030）；**不在 `read_file` 裡**的呼叫維持基座的切片語意。判二進位看內容、
+ * 並把頁的範圍與同一個 fd 的 stat 版本回報給 `@nexus/core`；**不在 `read_file` 裡**的呼叫維持基座的切片語意。判二進位看內容、
  * 不看副檔名（見 `binary-read.ts`）。**開頭的 BOM 保留**：
- * `edit` 沿用同一個解碼（`ignoreBOM`），寫回時 BOM 自然還在。行尾 `\r` 去掉（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563)
- * N0335），只在 `read_file` 裡。
+ * `edit` 沿用同一個解碼（`ignoreBOM`），寫回時 BOM 自然還在。行尾 `\r` 去掉，只在 `read_file` 裡。
  *
  * 另一個會改檔案的方法是 **`uploadFiles`**——`BackendProtocolV2` 上的，覆蓋面漏掉它
- * 就有一條繞得過 fence 的路（PR #62 的 review 實測，經 symlink 寫穿到根外）。
+ * 就有一條繞得過 fence 的路（經 symlink 寫穿到根外）。
  *
- * ## 讀取面的圍堵（[#1982](https://github.com/DemianLi/nexus-agent/issues/1982)）
+ * ## 讀取面的圍堵
  *
  * 讀得到內容的六個入口——`read`、`readRaw`、`ls`、`grep`／`glob` 的起點、`downloadFiles`——讀之前都 canonicalize，
  * 落在根外就拒，碼同樣是 `FS_SANDBOX_DENIED`。擋的是工作區裡往外指的符號連結：連結指向 harness home 或 `.env` 時，
- * 經它讀得到 key。`grep`／`glob` 從根往下搜時 rg 本來就不跟樹內的連結，所以只看起點，根內的連結也搜不到（#2193）。判法與例外見 `readDenial`。
- * 讀能看到什麼的其餘策略仍歸 `permissions`。
+ * 經它讀得到 key。`grep`／`glob` 從根往下搜時 rg 本來就不跟樹內的連結，所以只看起點，根內的連結也搜不到。判法與例外見 `readDenial`。
+ * 讀能看到什麼的其餘策略歸 `permissions`。
  *
  * ## 威脅模型：這是 policy fence，不是 kernel boundary
  *
  * 這是**信任的程式碼**對一條**模型控制的路徑**做檢查，操作本身
  * （open、rename）是我們自己的，只有目標路徑不可信，所以 canonicalize-then-contain 對
  * 這個面向是完整的答案。這是 containment，不是 security boundary。殘留的 TOCTOU
- * （檢查與 syscall 之間祖先 symlink 被抽換）被接受——核心級的隔離是 shell sandbox 的事
- * （`feat/sandbox-plugin`）。
+ * （檢查與 syscall 之間祖先 symlink 被抽換）被接受——核心級的隔離是 shell sandbox 的事。
  *
  * **TOCTOU 窗口要說明白。** 檢查的 canonical 目標與實際寫入用的路徑不是同一個身分：`checkedPath` 回傳的是「canonical 之後
  * 再表達回去的虛擬路徑」，祖先的 symlink 已經被解掉，但 `write`／`edit` 的 `resolveVirtual`，與 `delete`／`uploadFiles`
@@ -73,7 +70,6 @@ import { createHash } from 'node:crypto';
 import { dirname, extname, relative, resolve, sep } from 'node:path';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, stat } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { adaptBackendProtocol, applyGrepMaxCount, FilesystemBackend } from 'deepagents';
@@ -123,6 +119,7 @@ import {
 import type { AtomicWriteInternals } from './atomic-workspace-write.js';
 import { BINARY_SAMPLE_BYTES, NON_TEXT_EXTENSIONS } from './binary-read.js';
 import { canonicalize, isWithin } from './canonical-path.js';
+import { digestFile } from './file-digest.js';
 import { deleteDenial, permissionDenial } from './path-permissions.js';
 import type { PermissionOperation, PermissionRules } from './path-permissions.js';
 import { resolveRgPath } from './rg-path.js';
@@ -142,23 +139,22 @@ import type {
 
 /**
  * fence 擋下了一次變更：回報給正在跑的那一次工具呼叫，讓結果帶上 `FS_SANDBOX_DENIED`
- * （[#293](https://github.com/DemianLi/nexus-agent/issues/293)，見 `@nexus/core` 的 `fs-tool-errors.ts`）。
- * 這一層不改字——回的仍是同一個結果；模型看到的 `Error: ` 由 `fs-tool-errors.ts` 補
- * （[#318](https://github.com/DemianLi/nexus-agent/issues/318)）。
+ * （見 `@nexus/core` 的 `fs-tool-errors.ts`）。
+ * 這一層不改字——回的仍是同一個結果；模型看到的 `Error: ` 由 `fs-tool-errors.ts` 補。
  */
 function denied<T extends { error: string }>(result: T): T {
   noteSandboxDenial();
   return result;
 }
 
-/** 讀檔碰到不是文字的檔。字句同基座 `notTextReason` 時代的：`cannot read "<路徑>": <原因>`；碼 `FS_NOT_TEXT`（#1563）。 */
+/** 讀檔碰到不是文字的檔。字句同 `binary-read.ts` 的 `refuseNonText`：`cannot read "<路徑>": <原因>`；碼 `FS_NOT_TEXT`。 */
 function notText(filePath: string, reason: 'binary file' | 'invalid UTF-8 text'): ReadResult {
   noteFsError(FS_NOT_TEXT);
   return { error: `cannot read "${filePath}": ${reason}` };
 }
 
 /**
- * 作業系統的錯誤碼 → 檔案工具的原因碼（#1563），記在這一次工具呼叫上；錯誤文字不動。`EACCES`／`EPERM` 是 `FS_PERMISSION_DENIED`
+ * 作業系統的錯誤碼 → 檔案工具的原因碼，記在這一次工具呼叫上；錯誤文字不動。`EACCES`／`EPERM` 是 `FS_PERMISSION_DENIED`
  * （`read`／`write`／`edit` 碰到都記）；
  * `ENOENT`／`ENOTDIR` 是 `FS_NOT_FOUND`，但只有 `missing` 為真（呼叫端的目標本來就該存在：`read`、`edit`）時才算——`write` 會自己建父目錄，
  * 碰到它們是別的原因。`ENOSPC`／`EDQUOT` 是 `FS_NO_SPACE`。認不得的不記碼。
@@ -170,16 +166,15 @@ function noteErrno(error: unknown, missing: boolean): void {
   else if (missing && (code === 'ENOENT' || code === 'ENOTDIR')) noteFsError(FS_NOT_FOUND);
 }
 
-/** 空間用完時交給模型的說明：重試沒用，要讓使用者知道找誰（#2195）。 */
+/** 空間用完時交給模型的說明：重試沒用，要讓使用者知道找誰。 */
 const NO_SPACE_REASON =
   'the host is out of storage space; retrying will not help, tell the user to contact the administrator';
 
 /**
- * 例外換成交給模型的原因（[#2201](https://github.com/DemianLi/nexus-agent/issues/2201)）。Node 的 errno 訊息結尾是 `, <syscall> '<主機路徑>'`，
+ * 例外換成交給模型的原因。Node 的 errno 訊息結尾是 `, <syscall> '<主機路徑>'`，
  * 而模型的回覆使用者看得到，所以從 syscall 起整段不帶，留下碼與說明（`ENOSPC`／`EDQUOT` 的說明換成 {@link NO_SPACE_REASON}）；呼叫端的句子已經寫了模型給的虛擬路徑。
  * 沒有 errno 形狀的錯誤原樣回，訊息裡的根由 {@link ContainedFilesystemBackend} 再換掉。
  *
- * @param error - 接到的例外。
  * @returns 不含 errno 路徑的原因。
  */
 export function pathlessReason(error: unknown): string {
@@ -229,7 +224,7 @@ const GLOB_LSTAT_BATCH = 64;
  * 只收**單一正向 glob**——空字串、`!` 開頭、大括號外的逗號清單都拒絕；`*.{ts,tsx}` 的逗號在括號內，是同一個 glob 的選擇，放行。
  *
  * 這裡的工具是基座的、驗證點只能在 backend，所以不合格回
- * `SEARCH_INVALID_PATTERN`（卡面指定的碼，#1605）。
+ * `SEARCH_INVALID_PATTERN`。
  *
  * @returns 不合格時的訊息；合格是 `undefined`。
  */
@@ -251,7 +246,7 @@ export function invalidGrepGlob(glob: string): string | undefined {
 
 /**
  * {@link ContainedFilesystemBackend.grepPaths} 的結果：多一格 `errorCode`，給子類分辨「該不該把錯誤原文交給模型」
- * （附件路由只換 `SEARCH_FAILED`／`SEARCH_INVALID_PATTERN`，#1822）。**不經公開的 `grep` 出去**，`grep` 把它剝掉。
+ * （附件路由只換 `SEARCH_FAILED`／`SEARCH_INVALID_PATTERN`）。**不經公開的 `grep` 出去**，`grep` 把它剝掉。
  */
 export type GrepPathsResult = GrepResult & { readonly errorCode?: SearchErrorCode };
 
@@ -265,15 +260,14 @@ export type GlobPathsResult = GlobResult & { readonly errorCode?: SearchErrorCod
  * 讀在 `read-only` 與 `workspace-write` 下一樣，只擋經符號連結落到根外的（檔頭〈讀取面的圍堵〉）；
  * 其餘看不看得到歸 `permissions`。
  *
- * **`read-only` 的根上，組裝點預設的摘要器照樣留得住對話歷史**
- * （[#348](https://github.com/DemianLi/nexus-agent/issues/348) 之後）。長對話會觸發基座的
+ * **`read-only` 的根上，組裝點預設的摘要器照樣留得住對話歷史**。長對話會觸發基座的
  * summarization，它把舊訊息 offload 到 `/conversation_history`；`agent-factory.ts` 的
  * `withConversationHistory` 把那個前綴路由到 graph state，所以那次寫入不經過這個 backend，
  * 也不被 fence 擋。
  *
- * **#348 之前不是這樣**，而那個形狀仍在基座裡：`read-only` 擋掉那次寫入，而基座對 offload
- * 失敗是 **fail-open** —— 摘要照生、舊訊息照換掉、完整歷史沒留下副本，只有一行 `console.warn`
- * （[#66](https://github.com/DemianLi/nexus-agent/issues/66)）。自己帶 backend 的摘要器（下面那段）
+ * **不經那條路由時**，`read-only` 擋掉那次寫入，而基座對 offload
+ * 失敗是 **fail-open** —— 摘要照生、舊訊息照換掉、完整歷史沒留下副本，只有一行 `console.warn`。
+ * 自己帶 backend 的摘要器（下面那段）
  * 與自訂的 `historyPathPrefix` 不走那條路由，碰得到它。
  *
  * 「組裝期擋下 `read-only` ＋ 長對話」這個選項**在結構上不可行**：summarization 是被無條件
@@ -293,17 +287,16 @@ export type GlobPathsResult = GlobResult & { readonly errorCode?: SearchErrorCod
  * 代價是走這條就得自己建摘要器，等於接管 `trigger` / `keep` 的預設值 —— 同名取代是唯一的
  * 設定入口，而它是全有全無的。行為驗收見 [`summarization.test.ts`](./summarization.test.ts)。
  *
- * **這一顆只到 root。** 其他 plugin middleware 會攤進每個子代理，這一顆刻意不攤（[#327](https://github.com/DemianLi/nexus-agent/issues/327)，
- * `@nexus/core` `fold.ts` 的 `subagentPluginMiddleware`）：它是一份實例，攤過去 root 與子代理的歷史會混進同一個檔。
- * 子代理照舊用 fold 替它各建的那份，歷史寫在那一份的 backend 上。
+ * **這一顆只到 root。** 其他 plugin middleware 會攤進每個子代理，這一顆刻意不攤
+ * （`@nexus/core` `fold.ts` 的 `subagentPluginMiddleware`）：它是一份實例，攤過去 root 與子代理的歷史會混進同一個檔。
+ * 子代理用 fold 替它各建的那份，歷史寫在那一份的 backend 上。
  *
- * **同型的第二件事沒有被接受，它被修掉了（[#170](https://github.com/DemianLi/nexus-agent/issues/170)）。**
+ * **同型的第二件事由組裝點擋掉。**
  * 基座還會把超過 80,000 字元的工具結果 `write` 到 `/large_tool_results/`，而**那一條的
  * fail-open 是丟資料**：寫不進去時它把訊息換成一句「存不進去」，模型剛要到手的東西整個沒了
- * （不像歷史那件事，至少摘要還在）。修法是在組裝點把那個前綴路由到獨立的暫存 backend
- * （`agent-factory.ts` 的 `withToolResultStash`；[#734](https://github.com/DemianLi/nexus-agent/issues/734) 起優先存主機私有目錄，
- * 存不進去才退回 graph state），所以那次 write 不再經過這道 fence。
- * **上面那句「明著接受」只涵蓋對話歷史，不要擴大解釋。**
+ * （不像歷史那件事，至少摘要還在）。組裝點把那個前綴路由到獨立的暫存 backend
+ * （`agent-factory.ts` 的 `withToolResultStash`；優先存主機私有目錄，
+ * 存不進去才退回 graph state），所以那次 write 不經過這道 fence。
  *
  * **`danger-full-access` 不是完全不設防。** 它放行 symlink 逃逸，但
  * 基座那道 lexical 的 `..` 檢查仍在——這個 class 不給關 `virtualMode`（見下面的 class 註解），
@@ -314,20 +307,16 @@ export type { SandboxMode } from '@nexus/core';
 /**
  * 三個模式的完整清單與它的守衛，**詞彙住在 `@nexus/core`**（`sandbox.ts`）。
  *
- * 搬過去的理由不是分層潔癖：`sandbox/mode` 這顆會話事件的酬載型別宣告在 core 的
+ * 放在 core 的理由不是分層潔癖：`sandbox/mode` 這顆會話事件的酬載型別宣告在 core 的
  * `SessionEventMap` 上，而酬載帶的就是模式本身。留在這裡的話，「哪三個字串合法」寫入端
- * 與讀取端各有一份。從這個檔案 re-export 是為了讓 fence 的使用者仍然只需要認得一個門。
+ * 與讀取端各有一份。從這個檔案 re-export 是為了讓 fence 的使用者只需要認得一個門。
  */
 export { isSandboxMode, SANDBOX_MODES } from '@nexus/core';
 
 /**
  * fence 與政策之間的**合約**，詞彙同一條路：**住在 `@nexus/core`**（`sandbox.ts`）。
  *
- * 搬過去的理由與 {@link SandboxMode} 同型，只是對面換了人：實作 {@link SandboxGrantLedger}
- * 的是 `@nexus/plugin-sandbox-policy` 的 `SandboxModeController`，跟這道 fence 分屬兩個
- * 套件。合約放在其中一邊，另一邊就得反向依賴。
- *
- * 從這個檔案 re-export 是為了讓 fence 的使用者仍然只需要認得一個門。
+ * 從這個檔案 re-export 是為了讓 fence 的使用者只需要認得一個門。
  */
 export type {
   SandboxDenial,
@@ -352,7 +341,6 @@ type GrantClaim =
 
 /**
  * 一次變更的摘要。
- * @param operation - 操作名。
  * @param payload - 這一次變更除了路徑以外的參數，依方法簽章的順序。
  * @returns sha256 的十六進位字串。
  */
@@ -402,8 +390,7 @@ interface EditFailure {
 
 /**
  * 字串替換。**錯誤字句逐字照抄基座的 `performStringReplacement`**（`deepagents` 沒有匯出）：模型看到的拒絕理由不因為這個 backend
- * 自己寫檔而換了一套話；`contained-backend.test.ts` 對著裸的 `FilesystemBackend` 釘住字句。**行尾的處理**
- * （[#1563](https://github.com/DemianLi/nexus-agent/issues/1563) N0335）：
+ * 自己寫檔而換了一套話；`contained-backend.test.ts` 對著裸的 `FilesystemBackend` 釘住字句。**行尾的處理**：
  * `content` 要已經正規化成 LF，`oldString`／`newString` 裡的 `\r\n` 在比對前收成 `\n`；字句裡回顯的仍是模型給的原字串。
  *
  * 碼的歸類：`old_string` 是空的或找不到是 `FS_EDIT_NOT_FOUND`，命中好幾處又沒有 `replaceAll` 是 `FS_AMBIGUOUS_EDIT`。
@@ -476,13 +463,13 @@ export interface ContainedFilesystemBackendOptions {
    */
   readonly streamMinSize?: number;
   /**
-   * 搜尋（`grep`／`glob`）時，起點底下有些路徑讀不到，其餘照常交出並註明數量（[#1704](https://github.com/DemianLi/nexus-agent/issues/1704)）。
+   * 搜尋（`grep`／`glob`）時，起點底下有些路徑讀不到，其餘照常交出並註明數量。
    * **預設 `false`（整次失敗）**：只有多人共用主機上的使用者工作區明確打開；暫存目錄是 serve 自己的目錄，附件路由的
-   * 讀不到的檔屬於別的 thread（#1822），都不開。判準與起點讀不到的規則見 `ripgrep-runner.ts` 檔頭。
+   * 讀不到的檔屬於別的 thread，都不開。判準與起點讀不到的規則見 `ripgrep-runner.ts` 檔頭。
    */
   readonly tolerateUnreadable?: boolean;
   /**
-   * 不論模式、也不認領升級都拒絕變更的地方（[#1960](https://github.com/DemianLi/nexus-agent/issues/1960)）。`write`、`edit`、`delete` 落在這裡的回
+   * 不論模式、也不認領升級都拒絕變更的地方。`write`、`edit`、`delete` 落在這裡的回
    * `[containment]` 拒絕，`uploadFiles` 回 `permission_denied`；四者都不認領 grant、不接升級指引：升級是這條 thread 的使用者核准的，這幾個地方影響的是別人的 thread。**逐次呼叫讀**，
    * 呼叫端可以在建構之後才知道清單。省略就沒有。
    */
@@ -529,15 +516,8 @@ type WriteOperation = 'write' | 'edit' | 'delete' | 'uploadFiles' | 'copy';
 /** 暫存檔跟讀到的來源對不上。 */
 class CopyMismatchError extends Error {}
 
-/** 檔案內容的 sha256 與位元組數，串流讀。 */
-async function digestFile(path: string): Promise<{ bytes: number; sha256: string }> {
-  const hash = createHash('sha256');
-  let bytes = 0;
-  for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>) {
-    hash.update(chunk);
-    bytes += chunk.length;
-  }
-  return { bytes, sha256: hash.digest('hex') };
+function openForRead(path: string): Promise<FileHandle> {
+  return open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 }
 
 /** 讀取面的圍堵判完的結果：拒絕訊息，或比過根的實際位置。 */
@@ -590,7 +570,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
   private readonly grants: SandboxGrantLedger | undefined;
 
   /**
-   * 搜尋時起點底下有些路徑讀不到，要不要照樣交出其餘的結果（#1704，見 `ripgrep-runner.ts` 檔頭）。**預設 `false`**，只有多人共用主機上的工作區明確打開（`assembly-root.ts`）；讀不到的是搜尋起點本身時不論如何都判錯。
+   * 搜尋時起點底下有些路徑讀不到，要不要照樣交出其餘的結果（見 `ripgrep-runner.ts` 檔頭）。**預設 `false`**，只有多人共用主機上的工作區明確打開（`assembly-root.ts`）；讀不到的是搜尋起點本身時不論如何都判錯。
    */
   protected readonly tolerateUnreadable: boolean;
 
@@ -637,7 +617,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
 
   /**
    * 交給這個 backend 一份 `permissions` 規則（fold 出來的那份）。經符號連結解開之後的位置跟給的路徑不同時，讀取面
-   * （{@link readScope}）與變更（{@link checkedPath}）拿它再比一次，命中就拒（[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)）。
+   * （{@link readScope}）與變更（{@link checkedPath}）拿它再比一次，命中就拒。
    * 複製的兩半另外拿它比模型給的原路徑（{@link [COPY_SOURCE]}、{@link [COPY_INTO]}）：`copy_file` 不是基座的工具，沒有人替它先比。
    * 規則要 fold 完才有，所以不在建構期給。不分模式：`danger-full-access` 也擋，同基座的 deny。
    *
@@ -648,24 +628,23 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
   }
 
   /**
-   * 讀檔（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）：**自己讀，只讀一次**，不再先 `super.read` 整份、
-   * 再讀一次原始位元組判二進位，也不再讓「先讀後改」為了記版本整份 `readRaw`。
+   * 讀檔：**自己讀，只讀一次**，不經 `super.read`：判二進位、建頁與「先讀後改」記的版本
+   * 都來自同一個 fd，不另外整份 `readRaw`。
    *
    * 開檔之前先過讀取面的圍堵（{@link readScope}）：經符號連結落在根外的回 `[containment]` 拒絕，碼 `FS_SANDBOX_DENIED`。
-   * 根內的連結讀得到：開的是比過根的那個實際位置，只解析這一次；它之後被換成連結，`O_NOFOLLOW` 回 `ELOOP`
-   * （[#2193](https://github.com/DemianLi/nexus-agent/issues/2193)）。
+   * 根內的連結讀得到：開的是比過根的那個實際位置，只解析這一次；它之後被換成連結，`O_NOFOLLOW` 回 `ELOOP`。
    *
    * 其餘路徑與錯誤字句照基座（`FilesystemBackend.read`）：路徑走基座的 `resolvePath`（字面檢查 `..`、`~`、跑出根），不是一般檔回
    * `File '…' not found`，其餘例外回 `Error reading file '…': …`。開檔用 `O_RDONLY|O_NOFOLLOW|O_NONBLOCK`，開好之後再用同一個把手判一次一般檔：
-   * 路徑判完之後、開檔之前被換成 FIFO，開檔不會卡住，回的也是 `not found`（[#2312](https://github.com/DemianLi/nexus-agent/issues/2312)）。
+   * 路徑判完之後、開檔之前被換成 FIFO，開檔不會卡住，回的也是 `not found`。
    * 判二進位：前 {@link BINARY_SAMPLE_BYTES} 位元組有 NUL 是
-   * `binary file`，fatal 解碼失敗是 `invalid UTF-8 text`；**看內容，不看副檔名**（撤掉 #642 的副檔名偏離，見 `binary-read.ts`）。
+   * `binary file`，fatal 解碼失敗是 `invalid UTF-8 text`；**看內容，不看副檔名**（見 `binary-read.ts`）。
    *
    * **大小決定路由**：用開檔後同一個 fd 的 `stat`，`size` 小於 `streamMinSize` 就 `readFile` 一次，否則 `createReadStream` 逐 chunk
    * 解碼、掃描；兩條路交給同一支 {@link scanWindow}，判斷的與讀到的是同一個檔。
    *
    * **在 `read_file` 裡**（`currentReadWindow()` 有值）：照請求建頁——每行截到 2000 字元、選到的行累計 50 KiB 就停但掃到檔尾數總行數——
-   * 並回報頁的範圍（`noteReadWindow`）與同一個 fd 的 stat 版本（`noteReadVersion`，給「先讀後改」，#2030）。**不在 `read_file` 裡**（摘要器、
+   * 並回報頁的範圍（`noteReadWindow`）與同一個 fd 的 stat 版本（`noteReadVersion`，給「先讀後改」）。**不在 `read_file` 裡**（摘要器、
    * `agent-instructions` 的 `discover`、直接呼叫）：語意照基座，回 `lines[offset, offset+limit)`，不截行、不套位元組上限。
    *
    * 取消：`currentToolCallSignal()` 接進讀取，中止時回 `{ error: 'read aborted' }`，不拋。
@@ -691,10 +670,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
         return { error: `File '${filePath}' not found` };
       }
       await this.atomicInternals?.beforeReadOpen?.(target);
-      const handle = await open(
-        target,
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-      );
+      const handle = await openForRead(target);
       try {
         return await this.readOpened(handle, filePath, offset, limit, signal);
       } finally {
@@ -722,7 +698,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
       return { error: `File '${filePath}' not found` };
     }
     const window = currentReadWindow();
-    // `read_file` 裡行尾的 `\r` 去掉（#1563 N0335）；其餘呼叫維持基座的切片語意。
+    // `read_file` 裡行尾的 `\r` 去掉；其餘呼叫維持基座的切片語意。
     const params = window
       ? {
           offset: window.offset,
@@ -739,7 +715,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
         };
     const options = signal === undefined ? {} : { signal };
     let scan;
-    // 部署設定給了串流門檻（`tool-fs` 的 `readStreamMinSize`，#1605）就用它，沒給用建構子選項（預設 `READ_STREAM_MIN_SIZE`）。
+    // 部署設定給了串流門檻（`tool-fs` 的 `readStreamMinSize`）就用它，沒給用建構子選項（預設 `READ_STREAM_MIN_SIZE`）。
     if (Number(info.size) < (window?.streamMinSize ?? this.streamMinSize)) {
       const bytes = await handle.readFile(signal === undefined ? undefined : { signal });
       if (bytes.subarray(0, BINARY_SAMPLE_BYTES).includes(0))
@@ -771,13 +747,12 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
 
   /**
    * 原始內容（`submit_record`、工具結果的中繼資料，以及先讀後改拿不到 stat 版本時走這支）。先過讀取面的圍堵（{@link readScope}），
-   * 比過根的實際位置換回虛擬路徑再讀，所以根內的連結讀到本尊，跟 {@link read} 一致（[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)）。
+   * 比過根的實際位置換回虛擬路徑再讀，所以根內的連結讀到本尊，跟 {@link read} 一致。
    * 沒有實際位置（解析交給下游）或換不回來（`danger-full-access` 下落在根外）時，照原路徑讀。
    *
    * 結果與錯誤照基座（`FilesystemBackend.readRaw`）：路徑 `stat` 不是一般檔回 `File '…' not found`，`stat` 的錯原樣拋；
    * 副檔名在 {@link NON_TEXT_EXTENSIONS} 的回位元組，其餘回 UTF-8 字串；`mimeType` 用基座的 `getMimeType`（經 {@link baseMimeType}）。
-   * 不同在開檔：`O_RDONLY|O_NOFOLLOW|O_NONBLOCK`，開好再用把手判一次一般檔，路徑判完之後被換成 FIFO 不會卡住
-   * （[#2322](https://github.com/DemianLi/nexus-agent/issues/2322)）。
+   * 不同在開檔：`O_RDONLY|O_NOFOLLOW|O_NONBLOCK`，開好再用把手判一次一般檔，路徑判完之後被換成 FIFO 不會卡住。
    *
    * @param filePath - 虛擬路徑。
    * @returns 原始內容，或錯誤結果。
@@ -791,10 +766,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
     const resolved = this.resolveVirtual(path);
     if (!(await stat(resolved)).isFile()) return { error: `File '${path}' not found` };
     await this.atomicInternals?.beforeReadOpen?.(resolved);
-    const handle = await open(
-      resolved,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
+    const handle = await openForRead(resolved);
     try {
       const info = await handle.stat();
       if (!info.isFile()) return { error: `File '${path}' not found` };
@@ -843,7 +815,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
    * 跟 {@link uploadFiles} 一樣，落在根外的回 `permission_denied`。
    *
    * 開 {@link readScope} 解出的實際位置（解不開、交給下游時退回字面路徑），`O_RDONLY|O_NOFOLLOW|O_NONBLOCK`，用開好的把手判：
-   * 目錄回 `is_directory`，FIFO 這類不是一般檔的回 `file_not_found`，開檔不卡住（[#2322](https://github.com/DemianLi/nexus-agent/issues/2322)）。
+   * 目錄回 `is_directory`，FIFO 這類不是一般檔的回 `file_not_found`，開檔不卡住。
    * errno 照基座：`ENOENT` 回 `file_not_found`、`EACCES` 回 `permission_denied`、`EISDIR` 回 `is_directory`，其餘回 `invalid_path`。
    *
    * @param paths - 虛擬路徑。
@@ -874,10 +846,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
       error,
     });
     try {
-      const handle = await open(
-        realTarget ?? this.resolveVirtual(filePath),
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-      );
+      const handle = await openForRead(realTarget ?? this.resolveVirtual(filePath));
       try {
         const info = await handle.stat();
         if (info.isDirectory()) return failed('is_directory');
@@ -896,9 +865,9 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
   }
 
   /**
-   * 寫與改前比對用的版本，只做 `lstat`、不讀內容（[#2030](https://github.com/DemianLi/nexus-agent/issues/2030)）。token 跟 {@link read}
+   * 寫與改前比對用的版本，只做 `lstat`、不讀內容。token 跟 {@link read}
    * 回報的同一種（{@link statVersion}）。位置跟 {@link read} 看的同一個：過讀取面的圍堵（{@link readScope}），根內的連結看本尊，所以經連結讀過的檔
-   * 改得到（[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)）；被圍堵拒的回不存在：`read` 也讀不到它。
+   * 改得到；被圍堵拒的回不存在：`read` 也讀不到它。
    * 不是一般檔回不存在。`lstat` 的錯原樣拋，observation 收成不存在，同它對 `readRaw` 拋錯的處理。
    *
    * @param filePath - 虛擬路徑。
@@ -914,24 +883,23 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
    * 基座 `resolvePath` 的字面檢查（拒 `..`、`~`、跑出根）。它在 TS 上是 private，以型別斷言呼叫。
    *
    * **不要改成自己 `resolve(this.cwd, …)`**：`danger-full-access` 下 `verdict` 不檢查、原樣回傳路徑，
-   * 今天擋住 `..`、`~` 與跑出根的只剩這一道。
+   * 擋住 `..`、`~` 與跑出根的只剩這一道。
    */
   protected resolveVirtual(virtualPath: string): string {
     return (this as unknown as { resolvePath(key: string): string }).resolvePath(virtualPath);
   }
 
   /**
-   * 寫檔，先過 fence，**再經暫存檔加 `rename` 原子取代**（[#1531](https://github.com/DemianLi/nexus-agent/issues/1531)）。
+   * 寫檔，先過 fence，**再經暫存檔加 `rename` 原子取代**。
    *
    * 基座的 `write` 是 `O_TRUNC` 就地覆寫，所以不能前後包一層，這裡自己做完：結果形狀與錯誤字句照基座
    * （成功 `{ path, filesUpdate: null }`，失敗 `{ error: "Error writing file '…': …" }`，symlink 的原句）。
-   * **內容一律當 UTF-8 文字寫，不看副檔名**（[#1813](https://github.com/DemianLi/nexus-agent/issues/1813)）。整段在逐目標的鎖裡。
+   * **內容一律當 UTF-8 文字寫，不看副檔名**。整段在逐目標的鎖裡。
    *
    * **為什麼：** 基座的 `write` 對非文字副檔名（圖、音、影、pdf、ppt）把內容當 base64 解碼成位元組再寫，工具描述沒講，模型寫的純文字落成亂碼
    * 還回「Successfully wrote」，所以這裡一律寫 UTF-8 文字。要寫位元組的內部呼叫端走 `uploadFiles`（見下），不經過這支。
    *
    * @param filePath - 虛擬路徑。
-   * @param content - 檔案內容。
    * @returns 寫入結果，或被 fence 擋下時的錯誤結果。
    */
   override async write(filePath: string, content: string): Promise<WriteResult> {
@@ -966,7 +934,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
   }
 
   /**
-   * 複製的來源那一半（`copy_file`，[#2289](https://github.com/DemianLi/nexus-agent/issues/2289)）：照 {@link read} 先過讀取面的圍堵（{@link readScope}），
+   * 複製的來源那一半（`copy_file`）：照 {@link read} 先過讀取面的圍堵（{@link readScope}），
    * 開 {@link readScope} 解出的實際位置（解不開、交給下游時退回字面路徑），`O_RDONLY|O_NOFOLLOW|O_NONBLOCK`，用開好的把手判一般檔，不是就關掉、拒絕：過圍堵之後被換成 FIFO 的路徑
    * 開檔不會卡住，判的也是實際讀的那一個。內容不解碼，二進位與非 UTF-8 的檔原樣交出。
    *
@@ -985,10 +953,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
       if (scope.denial !== undefined) return denied({ error: scope.denial });
       const target = scope.realTarget ?? this.resolveVirtual(sourcePath);
       await this.atomicInternals?.beforeCopyOpen?.(target);
-      const handle = await open(
-        target,
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-      );
+      const handle = await openForRead(target);
       let size: number;
       try {
         const info = await handle.stat();
@@ -1082,17 +1047,14 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
   }
 
   /**
-   * 編輯檔案，先過 fence，**自己讀、自己替換、經暫存檔加 `rename` 寫回**（[#1531](https://github.com/DemianLi/nexus-agent/issues/1531)）。
+   * 編輯檔案，先過 fence，**自己讀、自己替換、經暫存檔加 `rename` 寫回**。
    *
-   * 讀：用路徑 `stat` 判一般檔，`O_RDONLY|O_NOFOLLOW|O_NONBLOCK` 開檔，開好再用把手判一次（#2312）；含 NUL 或不是合法 UTF-8 的拒絕（`FS_NOT_TEXT`），行尾偵測後正規化成 LF
-   * （[#1563](https://github.com/DemianLi/nexus-agent/issues/1563) N0335）。替換用 {@link applyLiteralEdit}（錯誤字句逐字照基座，`old_string`／
+   * 讀：用路徑 `stat` 判一般檔，`O_RDONLY|O_NOFOLLOW|O_NONBLOCK` 開檔，開好再用把手判一次；含 NUL 或不是合法 UTF-8 的拒絕（`FS_NOT_TEXT`），行尾偵測後正規化成 LF。
+   * 替換用 {@link applyLiteralEdit}（錯誤字句逐字照基座，`old_string`／
    * `new_string` 的 `\r\n` 也收成 `\n`），寫回前還原原檔的行尾；保留既有 mode。失敗的原因碼見 `fs-tool-errors.ts` 的 {@link noteFsError}。
    * **已知的界線：** 混合行尾的檔以前 4096 個字元的多數為準，整份被統一成那一種。讀、替換、寫整段在逐目標的鎖裡，同一步的兩個平行 `edit` 不會丟修改。
    *
    * @param filePath - 虛擬路徑。
-   * @param oldString - 要被換掉的字串。
-   * @param newString - 換上去的字串。
-   * @param replaceAll - 是否全部取代。
    * @returns 編輯結果，或被 fence 擋下時的錯誤結果。
    */
   override async edit(
@@ -1117,10 +1079,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
         let bytes: Uint8Array;
         let mode: number;
         await this.atomicInternals?.beforeReadOpen?.(resolved);
-        const handle = await open(
-          resolved,
-          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-        );
+        const handle = await openForRead(resolved);
         try {
           const info = await handle.stat();
           if (!info.isFile()) {
@@ -1172,7 +1131,6 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
 
   /**
    * 刪除，先過 fence。基座那端還有它自己的 symlink 祖先檢查，兩道都會跑——我們這道先。
-   * @param filePath - 虛擬路徑。
    * @returns 基座的刪除結果，或被 fence 擋下時的錯誤結果。
    */
   override async delete(filePath: string): Promise<DeleteResult> {
@@ -1229,13 +1187,13 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
   }
 
   /**
-   * 搜尋檔案內容。**rg 由這裡自己起**（[#1532](https://github.com/DemianLi/nexus-agent/issues/1532)）：`--no-config`、`cwd` 是工作區根、stdout 上限、
+   * 搜尋檔案內容。**rg 由這裡自己起**：`--no-config`、`cwd` 是工作區根、stdout 上限、
    * 取消與逾時、錯誤分類，細節在 `ripgrep-runner.ts`。
    *
    * **基座的做法有四個洞**（`deepagents@1.13.1`，`dist/src-C9o7b5C6.js:935-984`）：`spawn("rg", …)` 沒有 `--no-config`，
    * 所以管理者的 `~/.ripgreprc`、專案 `.env` 帶進來的 `RIPGREP_CONFIG_PATH` 能濾掉結果，`--pre` 還能讓 rg 對每個命中的檔
    * 執行任意程式；stdout 不設上限；沒有取消；結束碼不是 0／1、逾時、spawn 失敗一律改走結果不同的 `literalSearch`。
-   * 帶目錄的 glob 回 0 筆那個缺陷（rg 的錨點是行程的工作目錄，不是工作區根）也是同一處：`cwd` 現在直接給工作區根，
+   * 帶目錄的 glob 回 0 筆那個缺陷（rg 的錨點是行程的工作目錄，不是工作區根）也是同一處：`cwd` 直接給工作區根，
    * glob 原樣以 `--glob` 傳下去。
    *
    * 流程：解出搜尋的起點並 `stat`（不存在就 `{ matches: [] }`，同基座）→ 確認工作區根存在 → 跑 rg →
@@ -1243,19 +1201,18 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
    * 搜尋碼（`noteSearchError`），最後落進會話日誌那顆 `tool/result` 的 `error`。**不換成別的搜尋法。**
    *
    * rg 是 serve 直接起的子行程，spawn 之後登記進 `trackHostExitChild`（`ripgrep-runner.ts`）：serve 走 `process.exit` 結束而
-   * rg 還在跑時由 core 同步 `SIGKILL`。**只殺直接子行程，不做 process group**——#1542 登記的偏離（理由 1：沒有 subprocess
-   * 服務）同樣適用。
+   * rg 還在跑時由 core 同步 `SIGKILL`。**只殺直接子行程，不做 process group**——理由 1：沒有 subprocess
+   * 服務。
    *
-   * ## 內附的 rg，沒有退路（[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 4）
+   * ## 內附的 rg，沒有退路
    *
    * 執行檔是 `rg-path.ts` 解出的**內附 rg 絕對路徑**（`@vscode/ripgrep` 的平台套件），直接交給 `runRipgrep`，**不前置進
    * `PATH`、不查 `PATH`**——管理者機器上有沒有 rg、是哪個版本，與這裡無關。內附的找不到或起不來是產物壞了，回
-   * `SEARCH_FAILED`，**不改走基座的 `literalSearch`**：#1532 原本為「完全內網主機可能沒有 rg」暫留的 `ENOENT` 退路
-   * （偏離 1）在這一張拿掉——它的前提是「我們和基座 spawn 的是同一支 `PATH` 上的 rg」，絕對路徑 `ENOENT` 時 `PATH` 上另一支
+   * `SEARCH_FAILED`，**不改走基座的 `literalSearch`**：內附的絕對路徑 `ENOENT` 時退回基座的話，`PATH` 上另一支
    * rg 會被基座以沒有 `--no-config` 的方式起來，注入就又打開了。啟動時 `serve` 會印出這一支的路徑或「不可用」（`rg-path.ts`
    * 的 `formatRipgrepDisclosure`）。
    *
-   * ## 正規式，不是字面字串（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605)）
+   * ## 正規式，不是字面字串
    *
    * pattern 是正規式（`--regexp=`，rg 的語法）：字面比對（`-F`）下 `foo|bar`、`\bword\b` 全是 0 筆，模型會把 0 筆當成「沒有」。
    * 不合法的正規式 rg 回 `regex parse error`，
@@ -1286,7 +1243,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
   /**
    * {@link grep} 的本體，**一次 rg 搜多個起點**（rg 吃多個路徑引數）。起點之間不存在的略過、全都不存在回 `{ matches: [] }`；
    * 其餘（`--no-config`、上限、取消、錯誤分類、`maxCount` 在解析之後才套）與單一起點完全一樣。
-   * 給「要搜的是一堆分散的子目錄」的子類用，免得一個目錄起一次 rg（[#1782](https://github.com/DemianLi/nexus-agent/issues/1782)）。
+   * 給「要搜的是一堆分散的子目錄」的子類用，免得一個目錄起一次 rg。
    *
    * 多起點是附件路由「只搜這條 thread 引用過的目錄」帶出來的，這裡不為別的用途開放。
    *
@@ -1322,7 +1279,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
       executable: prepared.executable,
       // pattern 與 glob 走 `--flag=value` 形式、起點放在 `--` 後面、帶 `./` 前綴（理由見 `existingSearchArgs`），
       // 模型給的值不可能被當成旗標（`-x` 開頭的 pattern 照樣是 pattern）。pattern 是
-      // **正規式**（#1605，沒有 `-F`）。
+      // **正規式**（沒有 `-F`）。
       // 起點可以有多個（見 {@link grepPaths}）；
       // 空的 pattern 與不合格的 glob 在上面先擋掉。
       argv: [
@@ -1353,7 +1310,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
   }
 
   /**
-   * 列出符合 glob 的檔案。**rg 由這裡自己起**（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605)），共用 `grep` 的
+   * 列出符合 glob 的檔案。**rg 由這裡自己起**，共用 `grep` 的
    * 起法（`ripgrep-runner.ts`：不經 shell、`--no-config`、輸出上限、取消與逾時、錯誤分類），argv 是
    * `--files --glob=<pattern> --sort=modified --no-ignore --hidden`，再為 {@link GLOB_VCS_EXCLUDES} 每個名字各加兩條否定 glob
    * （一條剪掉目錄，一條在搜尋起點就在那個目錄裡面時排除內容），起點放在 `--` 後面。
@@ -1372,7 +1329,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
    *
    * ## 沒有 rg 就是錯誤，沒有退路
    *
-   * 同 `grep`（#1502 刀 4）：內附 rg 找不到或起不來回 `SEARCH_FAILED`，**不退回 `super.glob`**。
+   * 同 `grep`：內附 rg 找不到或起不來回 `SEARCH_FAILED`，**不退回 `super.glob`**。
    *
    * 每一筆 `lstat` 一次，補 `size`／`modified_at`（形狀同基座）；`lstat` 失敗（兩次呼叫之間被刪）或不是一般檔的略過。順序維持 rg 的輸出。
    * 筆數上限與外溢不在這裡（`search-overflow.ts` 包在外面）。
@@ -1680,8 +1637,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
       return { error: this.denial(mode, operation, filePath, '這個 backend 是唯讀的') };
     }
 
-    // `~` 要對**原始路徑**檢查。底下補前置斜線那一步一跑，`~` 就永遠不在開頭了——這條
-    // 檢查曾經寫在補斜線之後，於是從來沒有觸發過（PR #62 的 review 實測）。它擋的不是
+    // `~` 要對**原始路徑**檢查。底下補前置斜線那一步一跑，`~` 就永遠不在開頭了。它擋的不是
     // 逃逸（`~/../x` 會撞上 `..`，`/~/x` 落在根內），是「模型以為自己在用家目錄」。
     if (filePath.startsWith('~')) {
       return { error: this.denial(mode, operation, filePath, '路徑裡有 "~"') };
@@ -1766,7 +1722,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
 
   /**
    * `filePath` 落在保留的地方嗎（{@link ContainedFilesystemBackendOptions.reservedWrites}）。變更的拒絕（{@link reservedDenial}）與
-   * 升級工具（#2078）問的都是這一個。
+   * 升級工具問的都是這一個。
    *
    * 兩邊都 canonicalize 之後比，經符號連結的別名（`/docs/AGENTS.md`，`docs` 指向根）也擋得到；解析失敗的退回字面位置比。
    * **不分大小寫**：不分大小寫的檔案系統上，`/claude.md` 跟 `/CLAUDE.md` 是同一個檔。代價是分大小寫的檔案系統上，只差大小寫的名字也寫不進去。
@@ -1802,7 +1758,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
   }
 
   /**
-   * 讀取面的圍堵（[#1982](https://github.com/DemianLi/nexus-agent/issues/1982)）：路徑 canonicalize 之後落在根外就拒。
+   * 讀取面的圍堵：路徑 canonicalize 之後落在根外就拒。
    * 擋的是工作區裡往外指的符號連結——祖先目錄的連結基座照跟，經它讀得到根外的檔，連結指向 harness home 或 `.env` 時就是 key。
    *
    * 跟寫入的 {@link verdict} 同一套 canonicalize-then-contain（`canonical-path.ts`），差在三處：
@@ -1956,7 +1912,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
   }
 
   /**
-   * 把文字裡的根換成虛擬路徑的 `/`（[#2201](https://github.com/DemianLi/nexus-agent/issues/2201)）：`cwd` 與它的 realpath 都換，
+   * 把文字裡的根換成虛擬路徑的 `/`：`cwd` 與它的 realpath 都換，
    * 根經過符號連結時兩種寫法都可能出現。擋的是我們拿不到例外、只拿得到字串的地方：基座的 `delete`、rg 的 stderr、包過一層的錯誤。
    */
   private async withoutRoot(text: string): Promise<string> {

@@ -1,6 +1,5 @@
 /**
- * serve 組一條 thread 時，在 `attachSessions` **之後**、`ready.set` **之前**失敗，已經接上的東西要收掉
- * （[#1467](https://github.com/DemianLi/nexus-agent/issues/1467)，#1463 備註第 2 點）。
+ * serve 組一條 thread 時，在 `attachSessions` **之後**、`ready.set` **之前**失敗，已經接上的東西要收掉。
  *
  * 手搭 `ThreadAgent`：每一樣接上去的東西（會話接線、落盤、標題、列檔索引）都記一筆「現在還活著」，
  * 然後讓 `attachSessions` 之後的某一步拋。收乾淨的證據是活著的集合回到空，而不是「收尾函式被叫過」。
@@ -9,9 +8,7 @@
  * 否則「什麼都沒接上所以什麼都沒漏」也會綠。
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { adaptLangGraph } from '@nexus/core';
 
 import type { SessionRegistry } from '@nexus/core';
 import { createWireClient } from '@nexus/wire';
@@ -21,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { WorkspaceFileSearch } from './file-references.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadAgent } from './wire-handler.js';
@@ -28,8 +26,8 @@ import type { ThreadAgent } from './wire-handler.js';
 // `createCommandExecutor` 是 `attachSessions` 之後最後一個會拋的步驟，模組內的函式沒有地方可以注入，
 // 所以只在這個檔裡把它包一層：旗標沒開時原樣轉給真的。
 const executorFault = vi.hoisted(() => ({ fail: false }));
-vi.mock('@nexus/plugin-commands', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@nexus/plugin-commands')>();
+vi.mock('@nexus/commands/executor', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@nexus/commands/executor')>();
   return {
     ...original,
     createCommandExecutor: (...args: Parameters<typeof original.createCommandExecutor>) => {
@@ -68,18 +66,19 @@ interface Faults {
 }
 
 function scriptedAgent(): PumpAgent {
-  return createDeepAgent({
-    model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
-    tools: [],
-    backend: new StateBackend(),
-  }) as unknown as PumpAgent;
+  return adaptLangGraph(
+    createDeepAgent({
+      model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
+      tools: [],
+      backend: new StateBackend(),
+    }),
+  );
 }
 
-const workspaces: string[] = [];
+const { tempDir } = useTempDirs();
 afterEach(() => {
   executorFault.fail = false;
   vi.restoreAllMocks();
-  for (const dir of workspaces.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 /** 組一份 `ThreadAgent`，每接一樣就記一筆。 */
@@ -198,8 +197,7 @@ describe('thread 組到一半失敗：已接上的要收掉（#1467）', () => {
   });
 
   it('指令執行器建不起來（標題、列檔索引都已接）：四樣都收掉，順序同成功路徑', async () => {
-    const workspace = mkdtempSync(join(tmpdir(), 'nexus-assembly-cleanup-'));
-    workspaces.push(workspace);
+    const workspace = tempDir('nexus-assembly-cleanup-');
     const disposeFileSearch = vi.spyOn(WorkspaceFileSearch.prototype, 'dispose');
     executorFault.fail = true;
     const { handler, client, rigs, warnings } = connect({}, workspace);

@@ -20,7 +20,7 @@
  * **這個理由今天縮小了，沒有整條失效**：格式 9 起 `assistant/message` 就在日誌裡（{@link ./session-log.ts}
  * 檔頭，#305，寫它的是 {@link ./model-calls.ts} 那顆同族 middleware），正常回來的呼叫有地方掛。
  * **還沒有載體的是其餘失敗的那幾次呼叫**（#1022）：dsh 把失敗嘗試的用量掛在 `assistant/attempt` 上，
- * 我們只在串流中途失敗又整次重打時才寫它（#520）；其餘拋錯與被中止的呼叫沒有回覆可記
+ * 我們只在串流中途失敗又整次重打時才寫它；其餘拋錯與被中止的呼叫沒有回覆可記
  * （`assistant/message` 不寫在那種呼叫上），串流裡報過的用量卻是真的花掉了。用量獨立成一顆事件，
  * 這些 token 才進得了帳。要不要把正常回來的那一半改掛回 `assistant/message` 是另一個決定，這裡沒有做。
  *
@@ -30,7 +30,7 @@
  * 沒退的還有第二件：**輪級彙總我們同樣不寫回日誌**。要一輪花了多少，讀日誌自己加，
  * 跟 dsh 的 `deriveTurnTokenUsage` 一樣。
  *
- * ## 沒有正常回來的呼叫也記（[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）
+ * ## 沒有正常回來的呼叫也記
  *
  * dsh 的 `assistant/attempt` 串流裡報了用量就算，失敗與中止的 attempt 也在帳上
  * （`packages/llm/token-meter/src/usage-projection.ts`）。我們的呼叫拋錯時沒有回應物件可讀，v3 串流的模型層又收不到 token 回呼，
@@ -59,7 +59,7 @@
  * 工具呼叫算出來的 `runId` 是同一個值**。所以 {@link ./session-address.ts |
  * toolCallSessionAddress} 原封不動就對，兩列已經補進那個檔頭的表與它的測試。
  *
- * ## 帳目記不進去，這次呼叫失敗（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)）
+ * ## 帳目記不進去，這次呼叫失敗
  *
  * dsh 的用量跟著 `assistant/message`／`assistant/attempt` 一起寫（見上），那兩顆寫不進去這一輪失敗
  * （`packages/core/agent-loop/src/agent.ts:484-510`、`:537-558`）。所以 `append` 自己拋就往外拋：正常回來的那次，
@@ -70,7 +70,7 @@
  * `usage_metadata` 驗不過（「有報才記、報得自相矛盾也不記」，見上）。
  *
  * **`not-attached` 是常態不是異常。** 兩條產品進入點都接（`cli.ts` 的 `runRepl`、
- * web 那條的 `wire-handler.ts`），但 `eval/runner.ts`、`spike/spike-agent.ts` 與絕大多數
+ * web 那條的 `wire-handler.ts`），但 `eval/runner.ts` 與絕大多數
  * 測試的組裝都沒有 `attachSession`——它們不需要日誌，不該為此拿到一個例外。
  *
  * @module
@@ -78,6 +78,7 @@
 
 import { AIMessage } from '@langchain/core/messages';
 import { createMiddleware } from 'langchain';
+import { isCount } from './attachment-ref.js';
 import { withModelCallStep } from './model-call-step.js';
 import type { AgentMiddleware } from './base-types.js';
 import {
@@ -86,7 +87,6 @@ import {
   withModelCall,
   type AttemptUsage,
 } from './model-call-scope.js';
-import type { NexusPlugin } from './plugin.js';
 import type { SessionLookup } from './registry.js';
 import type { ModelCallOutcome } from './session-log.js';
 import { isSyntheticStopReply, modelCallAborted } from './turn-cancel.js';
@@ -141,20 +141,6 @@ export function promptTokensOf(usage: {
 }
 
 /**
- * 一個數字算不算數。照 dsh `turn-usage.ts` 的 `isCount`：安全整數且非負。
- *
- * `Number.isSafeInteger` 順手把 `NaN`、`Infinity`、小數與超出安全範圍的整數一起擋掉
- * ——那四種進了 {@link ./session-log.ts | SessionLog.append} 不是拋就是記下一個
- * 沒有意義的數字。
- *
- * @param value - 要檢查的東西。
- * @returns 是不是一個算得上數量的值。
- */
-function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
-/**
  * 把 LangChain 的 `usage_metadata` 讀成帳目，**驗不過就整筆不要**。
  *
  * 兩道檢查照 dsh 的 `normalizeUsage`：
@@ -195,7 +181,7 @@ export function readModelUsage(message: unknown): ModelUsage | undefined {
 
 /**
  * 數字驗得過就成一筆帳目，驗不過整筆不要——{@link readModelUsage} 的檢查，給「數字不是從訊息上讀的」那條路
- * 共用：adapter 在串流裡看到的用量（[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）同一把尺。
+ * 共用：adapter 在串流裡看到的用量同一把尺。
  *
  * 快取兩桶（#724）照 dsh `turn-usage.ts` 的 `normalizeUsage`：
  *
@@ -205,7 +191,6 @@ export function readModelUsage(message: unknown): ModelUsage | undefined {
  *
  * @param input - 供應商報的 prompt token 數，**含**快取兩桶。
  * @param output - 回應 token 數。
- * @param total - 供應商報的完整總量。
  * @param cache - 快取讀、快取寫（還沒驗）；省略＝沒報。
  * @returns 驗得過的帳目（`inputTokens` 已減掉快取），或 `undefined`。
  */
@@ -247,7 +232,7 @@ function validateAttempt(reported: AttemptUsage | undefined): ModelUsage | undef
 }
 
 /**
- * 沒有正常回來的呼叫：adapter 在串流裡報過用量才記一筆帶 `outcome` 的 `model/usage`（[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）。
+ * 沒有正常回來的呼叫：adapter 在串流裡報過用量才記一筆帶 `outcome` 的 `model/usage`。
  *
  * **沒報、或報得對不起來就什麼都不記**——「不知道花了多少」不是 0，由配對的 `model/end.outcome` 表態。
  *
@@ -304,7 +289,7 @@ export function createModelUsageRecorder(sessions: {
       try {
         response = await handler(request);
       } catch (error) {
-        // 拋錯的呼叫：供應商若在串流裡報過用量，那些 token 照樣花掉了（#1022）。
+        // 拋錯的呼叫：供應商若在串流裡報過用量，那些 token 照樣花掉了。
         recordUnfinished(sessions, request, modelCallAborted(request) ? 'aborted' : 'error', {
           error,
         });
@@ -324,7 +309,7 @@ export function createModelUsageRecorder(sessions: {
         configurable: (request as { runtime?: { configurable?: unknown } }).runtime?.configurable,
       });
       if (found.kind !== 'ok') return response;
-      // 記不進去從這裡拋，回覆不進 graph state（#1702，見檔頭）。
+      // 記不進去從這裡拋，回覆不進 graph state。
       found.log.append('model/usage', withModelCall(usage, currentModelCall(found.log)));
       return response;
     },
@@ -341,8 +326,7 @@ export function createModelUsageRecorder(sessions: {
  *
  * **承重的常數**：{@link ./fold.ts | foldRegistry} 拿它去問
  * {@link ./registry.ts | DisabledEntryView}，所以它是「這一顆被明著關掉了」的唯一鍵。
- * 刻意不是條目的 `id`——id 是使用者的 patch 改得動的字串
- * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 刻意不是條目的 `id`——id 是使用者的 patch 改得動的字串。
  *
  * **取名沒有跟 dsh 的套件名走，而那是刻意的。** 它那側最接近的是 `llm/token-meter`，
  * 但那個套件做的是輪級彙總（`deriveTurnTokenUsage`，一道純折疊），而我們這一顆做的是
@@ -350,45 +334,3 @@ export function createModelUsageRecorder(sessions: {
  * 一個指著別的東西的詞。
  */
 export const MODEL_USAGE_PLUGIN_NAME = 'model-usage';
-
-/**
- * 用量記錄器的**設定條目**（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
- *
- * **它一顆服務都不註冊，`apply` 是空的**，形狀同
- * {@link ./observation.ts | observationPolicyPlugin}：這一顆**沒有設定**——
- * {@link createModelUsageRecorder} 只收一個 `sessions` 通道，沒有任何數字或開關可以調。
- * 所以它只有三態而不是四態，「條目在場」與「這次組裝沒有經過部署設定層」的正確答案都是
- * 「照預設開著」。要分的只有**有沒有被明著關掉**，而那件事 `disabledEntries` 已經記著了。
- *
- * **因此這一列沒有 `config`**：沒有 Config schema，寫了也沒有作用——`parseEntryConfig` 照 dsh 原樣交給 `apply`、
- * 不驗，產品路徑上啟動時印一句警告（見 {@link ./plugin.ts | parseEntryConfig}）。
- *
- * **關掉它之後不見的是日誌裡的 `model/usage`**——檔頭第一段講的那本帳——**連帶 web 用量表
- * 的「目前大小」那一行**：pump 與歷史路由把 root 最新那一筆的 `inputTokens` 送上線
- * （[#528](https://github.com/DemianLi/nexus-agent/issues/528)）。那是**讀最新一筆**，不是加總；
- * 環與比例讀的是摘要器的 `context/measure`，不受這一顆影響。**加總它的仍然沒有**，而關掉它
- * 沒有任何東西會紅——那正是這個代價非寫下來不可的理由。數過（2026-09-22，#528 之後再對過）：
- *
- * - `harness/apps/harness/src/eval/runner.ts` 的用量是它**自己從 `usage_metadata` 加的**，而且
- *   那條路連 `attachSession` 都不接（它的檔頭寫明「這條路沒有消費者」，還配了
- *   `session-absence.test.ts` 當絆索）。**評估那邊的數字跟這一顆無關。**
- * - `harness/apps/harness/src/eval/session-scan.ts` 只把它列在「這一版認得的事件種類」裡，不算它。
- * - `deriveSessionStats` 的 `steps` 數的是 `model/start`／`model/end`，不是這一顆。
- *
- * 所以不見的是落盤日誌裡那本逐次呼叫的帳與用量表的那一行。這件事也寫在 `docs/operations.md` 的表上，
- * 因為從這個條目本身看不出來。
- *
- * **偏離登記**同 {@link ./repeat-reminder.ts | repeatReminderPlugin}：載體是
- * `@nexus/core` 的子路徑而不是獨立套件；而這一顆更前面還有一條**檔頭本來就登記過**的
- * 偏離（dsh 沒有獨立的用量事件，它掛在 `assistant/message` 上）。條目這一層不新增偏離，
- * 建構與排位仍由 fold 決定——位置是承重的，見 {@link ./fold.ts | foldMiddleware} 講
- * 「用量記錄器排在其餘 plugin middleware 之前」那一段。
- */
-export const modelUsagePlugin: NexusPlugin = {
-  name: MODEL_USAGE_PLUGIN_NAME,
-  apply() {
-    // 空的，而且是承重的空：見上面的檔頭。這一顆唯一的作用是「在場、可以被 disabled」。
-  },
-};
-
-export default modelUsagePlugin;

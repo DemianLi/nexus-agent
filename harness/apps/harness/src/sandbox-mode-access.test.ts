@@ -1,0 +1,66 @@
+import { SANDBOX_MODE_SERVICE } from '@nexus/fs';
+import type { SandboxModeHandle } from '@nexus/fs';
+import { SandboxModeController } from '@nexus/plugin-sandbox-policy';
+import { describe, expect, it, vi } from 'vitest';
+
+import { createCliAgent } from './assembly-root.js';
+import { shippedPlugins } from './fixtures.js';
+import { createSandboxModeAccess, SandboxModeUnavailableError } from './sandbox-mode-access.js';
+import type { SandboxModeLookup } from './sandbox-mode-access.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const { tempDir } = useTempDirs();
+const serving = (handle: SandboxModeHandle | undefined): SandboxModeLookup => ({
+  get: () => ({ forThread: () => handle }),
+});
+
+describe.each([
+  ['還沒接上服務查詢', undefined],
+  ['服務不在（那一列沒起來）', { get: () => undefined }],
+  ['服務沒有這條 thread', serving(undefined)],
+] as const)('%s', (_label, lookup) => {
+  it('來源、帳本與兩條委派入口都拋，被包住的本體一次都沒跑', () => {
+    const access = createSandboxModeAccess();
+    if (lookup !== undefined) access.bind(lookup);
+    const run = vi.fn();
+    expect(access.find()).toBeUndefined();
+    expect(() => access.source()).toThrow(SandboxModeUnavailableError);
+    expect(() => access.grants.peekGrant()).toThrow(SandboxModeUnavailableError);
+    expect(() => access.grants.escalationHint).toThrow(SandboxModeUnavailableError);
+    expect(() => access.delegation.delegate(run)).toThrow(SandboxModeUnavailableError);
+    expect(() => access.delegation.delegateFromLog({ events: [], sessionId: 'x' }, run)).toThrow(
+      SandboxModeUnavailableError,
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+it('沒有圍堵：來源回給定的那一格，不需要服務', () => {
+  expect(createSandboxModeAccess('read-only').source()).toBe('read-only');
+});
+
+it('每次都重新取：服務換了一份，下一次呼叫讀到新的', () => {
+  const access = createSandboxModeAccess();
+  access.bind(serving(new SandboxModeController('read-only')));
+  expect(access.source()).toBe('read-only');
+  access.bind(serving(new SandboxModeController('workspace-write')));
+  expect(access.source()).toBe('workspace-write');
+  access.bind(serving(undefined));
+  expect(() => access.source()).toThrow(SandboxModeUnavailableError);
+});
+
+it('有 --workspace 而 sandbox-policy 那一列沒提供服務：組裝拒絕，啟動試組放行', async () => {
+  const workspace = tempDir('nexus-mode-missing-');
+  const plugins = (await shippedPlugins()).map((entry) =>
+    entry.id === 'sandbox-policy'
+      ? { id: entry.id, plugin: { name: 'sandbox-policy', apply: () => {} } }
+      : entry,
+  );
+  await expect(createCliAgent({ live: false, workspace }, plugins, workspace)).rejects.toThrow(
+    `${SANDBOX_MODE_SERVICE} 服務沒有這條 thread`,
+  );
+  const trial = await createCliAgent({ live: false, workspace }, plugins, workspace, {
+    kernelRowsPending: true,
+  });
+  await trial.dispose();
+});

@@ -1,5 +1,5 @@
 /**
- * 全部 thread 共用的那條下行的集線器（[#632](https://github.com/DemianLi/nexus-agent/issues/632)）。契約見
+ * 全部 thread 共用的那條下行的集線器。契約見
  * `@nexus/wire` 的 `THREAD_FEED_PATH`。
  *
  * 規則：
@@ -9,11 +9,11 @@
  * - **一條線接上的當下補送所有 thread 還掛著的 `input.requested`**。
  *   快照與註冊在同一段同步程式裡，中間沒有空檔讓一題兩邊都沒有或兩邊都有。
  * - 狀態不補送：起點是列表。
- * - **接上一條 thread 時廣播一顆 `added`**（#2988）：新開的會話不等列表就進得了側欄。新開的與撤出記憶體後再打開的都發；
+ * - **接上一條 thread 時廣播一顆 `added`**：新開的會話不等列表就進得了側欄。新開的與撤出記憶體後再打開的都發；
  *   開線時不補送。
- * - **刪除與釘選、封存集合由處理那支指令的一方交進來廣播**（{@link ThreadFeed.announce}，#2990），開線時同樣不補送。
+ * - **刪除與釘選、封存集合由處理那支指令的一方交進來廣播**（{@link ThreadFeed.announce}），開線時同樣不補送。
  *
- * **每條線的佇列有位元組上限**（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504)）：對方不收的線積壓超過上限就收掉這一條，
+ * **每條線的佇列有位元組上限**：對方不收的線積壓超過上限就收掉這一條，
  * 其他線不受影響。偏離 B／C 的登記與理由見 `bounded-event-queue.ts`。
  *
  * @module
@@ -32,6 +32,7 @@ import {
   DOWNLINK_MAX_DEPTH,
   boundFrame,
 } from './bounded-event-queue.js';
+import { errorMessage } from './error-message.js';
 import type { PendingInterrupt, PumpActivity } from './thread-pump.js';
 
 interface FeedSubscriber {
@@ -47,7 +48,7 @@ export interface ThreadFeedOptions {
   readonly warn?: (message: string) => void;
   /** `added` 的時間；預設 `Date.now`。 */
   readonly now?: () => number;
-  /** 接上一條、或它講了任何一件之後叫（#725：per-thread 前台的列表索引靠它知道哪一條動過）。不能拋。 */
+  /** 接上一條、或它講了任何一件之後叫（per-thread 前台的列表索引靠它知道哪一條動過）。不能拋。 */
   readonly onActivity?: (threadId: string) => void;
 }
 
@@ -134,7 +135,7 @@ export class ThreadFeed {
         subscriber.done = true;
         subscriber.queue.clear();
         this.#warn?.(
-          `[下行] 全域下行開線時補送的事件無法序列化，已斷開這一條：${errorText(error)}`,
+          `[下行] 全域下行開線時補送的事件無法序列化，已斷開這一條：${errorMessage(error)}`,
         );
       }
     }
@@ -213,7 +214,7 @@ export class ThreadFeed {
       closed += 1;
     }
     this.#warn?.(
-      `[下行] 全域下行有一顆事件無法序列化，已斷開 ${String(closed)} 條線：${errorText(error)}`,
+      `[下行] 全域下行有一顆事件無法序列化，已斷開 ${String(closed)} 條線：${errorMessage(error)}`,
     );
   }
 
@@ -244,8 +245,4 @@ export class ThreadFeed {
       this.#subscribers.delete(subscriber);
     }
   }
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

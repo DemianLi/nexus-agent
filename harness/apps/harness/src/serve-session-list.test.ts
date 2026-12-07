@@ -1,16 +1,16 @@
 /**
- * 產品路徑上的 `GET /threads`——[#302](https://github.com/DemianLi/nexus-agent/issues/302)。
+ * 產品路徑上的 `GET /threads`。
  *
  * 讀得對不對在 [`session-list.test.ts`](./session-list.test.ts)；這一檔問的是只有產品路徑上量得到的：
  *
  * 1. **列表一條 agent 都不建。** 量具是一顆只記次數的見證 plugin（`assembly-witness.fixture.ts`）：每組一份 agent
- *    就 `apply` 一次。serve 啟動時會先試組一份再收掉（#749），所以起來之後是 1；列完之後還是 1，切過去一條才變 2
+ *    就 `apply` 一次。serve 啟動時會先試組一份再收掉，所以起來之後是 1；列完之後還是 1，切過去一條才變 2
  *    ——那一步同時證明量具會動。
  * 2. **不拿寫租約。** 別的把手握著那一份時，續接會拋；列表照樣列得出來。
  * 3. **列出來的切得過去**，而且接回來的是那一份日誌，不是新開。
  */
 
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,21 +18,26 @@ import { THREADS_PATH, createWireClient } from '@nexus/wire';
 import type { ThreadListOutcome } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  exchangeServeToken,
+  loginToServe,
   fetchWithCookie,
-  foldTurn,
   loopbackRequest,
   noSessions,
   serveClient,
   TEST_BROWSER_AUTH,
+  useCleanup,
 } from './fixtures.js';
 import { assemblyWitness, resetAssemblyWitness } from './assembly-witness.fixture.js';
 import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionEventsOf } from './session-files.fixture.js';
-import type { PumpAgent } from './thread-pump.js';
+import {
+  LEGACY_TWO_FILE_FORMAT_VERSION,
+  sessionEventsOf,
+  writeGenerationFile,
+} from './session-files.fixture.js';
 import { createWireHandler } from './wire-handler.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
+import { driveTurn } from './serve-under-test.fixture.js';
 
 let running: RunningServe | undefined;
 
@@ -40,6 +45,7 @@ afterEach(async () => {
   await running?.close();
   running = undefined;
 });
+const { defer } = useCleanup();
 
 async function tmp(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'nexus-serve-list-'));
@@ -69,15 +75,6 @@ async function stop(server: RunningServe): Promise<void> {
   running = undefined;
 }
 
-/** 跑完一整輪。同 `serve-session-log.test.ts` 那一份。 */
-async function driveTurn(server: RunningServe, threadId: string, prompt: string): Promise<void> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(threadId);
-  await client.runStart(threadId, prompt);
-  await foldTurn(events);
-  await events.return?.(undefined);
-}
-
 async function list(server: RunningServe): Promise<ThreadListOutcome> {
   return (await serveClient(server)).listThreads();
 }
@@ -102,7 +99,7 @@ describe('GET /threads', () => {
     expect(listed).toEqual({
       kind: 'ok',
       result: {
-        // 釘選與封存兩個集合跟著列表走（#633）；沒人釘過就是空的。
+        // 釘選與封存兩個集合跟著列表走；沒人釘過就是空的。
         pinnedThreadIds: [],
         archivedThreadIds: [],
         unreadable: 0,
@@ -149,27 +146,26 @@ describe('GET /threads', () => {
     await driveTurn(first, 'alpha', '主對話');
     await stop(first);
 
-    // 子代理的日誌是 `<thread>/<runId>`，header 指回 root；手寫一份舊兩檔（真的由背景子代理產出的在 subagent-history-wire.test.ts 量過）。
+    // 子代理的日誌是 `<thread>/<runId>`，header 指回 root；手寫一份舊版本世代檔（真的由背景子代理產出的在 subagent-history-wire.test.ts 量過）。
     const directory = join(root, projectKey(process.cwd()));
     const runId = 'bg-0123456789ab';
-    const header = (id: string, parentSession: string) =>
-      JSON.stringify({ version: LEGACY_TWO_FILE_FORMAT_VERSION, id, createdAt: 1, parentSession });
     const turn = (type: string, seq: number, data: unknown) =>
       `${JSON.stringify({ type, seq, time: seq + 1, data })}\n`;
-    await writeFile(
-      join(directory, `alpha%2f${runId}.header.json`),
-      header(`alpha/${runId}`, 'alpha'),
-    );
-    await writeFile(
-      join(directory, `alpha%2f${runId}.jsonl`),
+    await writeGenerationFile(
+      directory,
+      `alpha/${runId}`,
+      LEGACY_TWO_FILE_FORMAT_VERSION,
       turn('turn/start', 0, { kind: 'message', text: '派給子代理的話' }) + turn('turn/end', 1, {}),
+      { parentSession: 'alpha' },
     );
     // header 指向別條 thread：即使檔名在 alpha 底下也不讀。
-    await writeFile(
-      join(directory, `alpha%2fbg-aaaaaaaaaaaa.header.json`),
-      header('alpha/bg-aaaaaaaaaaaa', 'beta'),
+    await writeGenerationFile(
+      directory,
+      'alpha/bg-aaaaaaaaaaaa',
+      LEGACY_TWO_FILE_FORMAT_VERSION,
+      turn('turn/end', 0, {}),
+      { parentSession: 'beta' },
     );
-    await writeFile(join(directory, `alpha%2fbg-aaaaaaaaaaaa.jsonl`), turn('turn/end', 0, {}));
 
     const second = await start(root);
     const client = await serveClient(second);
@@ -192,24 +188,20 @@ describe('GET /threads', () => {
       directory: join(root, projectKey(process.cwd())),
     }).resume('alpha');
 
-    try {
-      const second = await start(root);
-      const listed = await list(second);
-      expect(listed.kind === 'ok' && listed.result.items.map((item) => item.threadId)).toEqual([
-        'alpha',
-      ]);
-      expect(agentsBuilt()).toBe(0);
-      // 對照組：真的去接，撞上握著的把手。
-      await expect(driveTurn(second, 'alpha', '接不回來')).rejects.toThrow();
-      await stop(second);
-    } finally {
-      await holder.stored.close();
-    }
+    defer(() => holder.stored.close());
+    const second = await start(root);
+    const listed = await list(second);
+    expect(listed.kind === 'ok' && listed.result.items.map((item) => item.threadId)).toEqual([
+      'alpha',
+    ]);
+    expect(agentsBuilt()).toBe(0);
+    // 對照組：真的去接，撞上握著的把手。
+    await expect(driveTurn(second, 'alpha', '接不回來')).rejects.toThrow();
+    await stop(second);
   });
 
   /**
-   * **翻面來的**（#444）：以前沒給旗標就只在記憶體裡、列表講「列不出來」。預設落盤之後，零設定的
-   * serve 重開也列得出上一次的 thread——web 那端看到的差別就是這一條。
+   * 零設定的 serve 預設落盤：重開也列得出上一次的 thread。
    */
   it('沒給 --session-log：預設落在 harness home，重開之後照樣列得出來', async () => {
     const first = await start(undefined);
@@ -233,13 +225,10 @@ describe('GET /threads', () => {
     const wireFetch: typeof globalThis.fetch = async (input, init) =>
       handler.handle(loopbackRequest(input as string, init));
     const client = createWireClient({ baseUrl: 'http://wire.test', fetch: wireFetch });
-    try {
-      const listed = await client.listThreads();
-      expect(listed.kind).toBe('rejected');
-      expect(listed.kind === 'rejected' && listed.message).toContain('沒接落盤');
-    } finally {
-      await handler.close();
-    }
+    defer(() => handler.close());
+    const listed = await client.listThreads();
+    expect(listed.kind).toBe('rejected');
+    expect(listed.kind === 'rejected' && listed.message).toContain('沒接落盤');
   });
 
   it('還沒有任何 thread：一份空清單', async () => {
@@ -256,9 +245,9 @@ describe('GET /threads', () => {
    */
   it('載體層：沒帶或帶 simple request 認得的 content-type 是 415，別的 method 是 404', async () => {
     const server = await start(await tmp());
-    // 沒有會話 cookie 的話連 415 都輪不到：401 排在媒體型別閘門之前（#424）。
+    // 沒有會話 cookie 的話連 415 都輪不到：401 排在媒體型別閘門之前。
     expect((await fetch(`${server.url}${THREADS_PATH}`)).status).toBe(401);
-    const authed = fetchWithCookie(await exchangeServeToken(server.authenticatedUrl));
+    const authed = fetchWithCookie(await loginToServe(server));
     expect((await authed(`${server.url}${THREADS_PATH}`)).status).toBe(415);
     // `text/plain` 是 CORS 放行、不發 preflight 的三個值之一：擋得住它，閘門才不是裝飾。
     expect(
@@ -295,7 +284,7 @@ describe('running 標記', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const agent: PumpAgent = {
+    const agent = fakePumpAgent({
       // 一顆事件都不吐，放行之前停在第一個 `next()`。
       streamEvents: async () => ({
         [Symbol.asyncIterator]: () => ({
@@ -306,8 +295,7 @@ describe('running 標記', () => {
         }),
       }),
       getState: async () => ({ values: {} }),
-      updateState: async () => undefined,
-    };
+    });
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => {
@@ -321,6 +309,10 @@ describe('running 標記', () => {
       },
       listThreads: async () => ({
         unreadable: 0,
+        access: new Map([
+          ['busy', { profile: 'full' as const }],
+          ['cold', { profile: 'full' as const }],
+        ]),
         items: [
           { threadId: 'busy', updatedAt: 2, blank: false, title: '跑著的' },
           { threadId: 'cold', updatedAt: 1, blank: false, title: '沒開過的' },
@@ -331,28 +323,25 @@ describe('running 標記', () => {
       handler.handle(loopbackRequest(input as string, init));
     const client = createWireClient({ baseUrl: 'http://wire.test', fetch: wireFetch });
 
-    try {
-      await client.runStart('busy', '開始跑');
-      await vi.waitFor(async () => {
-        const listed = await client.listThreads();
-        expect(
-          listed.kind === 'ok' && listed.result.items.map((item) => [item.threadId, item.running]),
-        ).toEqual([
-          ['busy', true],
-          ['cold', false],
-        ]);
-      });
-      expect(created).toBe(1);
+    defer(() => handler.close());
+    defer(() => void release());
+    await client.runStart('busy', '開始跑');
+    await vi.waitFor(async () => {
+      const listed = await client.listThreads();
+      expect(
+        listed.kind === 'ok' && listed.result.items.map((item) => [item.threadId, item.running]),
+      ).toEqual([
+        ['busy', true],
+        ['cold', false],
+      ]);
+    });
+    expect(created).toBe(1);
 
-      release();
-      await vi.waitFor(async () => {
-        const listed = await client.listThreads();
-        expect(listed.kind === 'ok' && listed.result.items[0]?.running).toBe(false);
-      });
-      expect(created).toBe(1);
-    } finally {
-      release();
-      await handler.close();
-    }
+    release();
+    await vi.waitFor(async () => {
+      const listed = await client.listThreads();
+      expect(listed.kind === 'ok' && listed.result.items[0]?.running).toBe(false);
+    });
+    expect(created).toBe(1);
   });
 });

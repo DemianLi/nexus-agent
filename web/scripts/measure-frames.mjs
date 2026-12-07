@@ -1,27 +1,27 @@
 #!/usr/bin/env node
 /* global console, process, URL, setTimeout, clearTimeout, window, document, requestAnimationFrame, performance */
 /**
- * 大面積玻璃的效能門檻（#1468 Q7、Q13、Q17，#1512）：Chrome 關 GPU 加速、CPU 降速 4 倍，量三種情境的 frame time，
+ * 大面積玻璃的效能門檻：Chrome 關 GPU 加速、CPU 降速 4 倍，量三種情境的 frame time，
  * p95 ≤ 16.7ms 才能合併（判的是 vsync 個數：p95 ≤ 1 個 vsync，見 `summarize`）；不達標就退成不透明（`data-glass="opaque"`／reduced-transparency 那條路），由 PM 與 demian 決定。
  *
  * 三種情境：
  * 1. **串流中捲動**：回覆還在串的時候，在對話區上下捲。
  * 2. **開 composer 選單**：輸入框（一層玻璃）上開模型選擇浮層（又一層玻璃），開、等、關，重複幾次。
  * 3. **開關側欄**：⌘B／Ctrl+B 開關，重複幾次。
- * 4. **工具段展開時串流中捲動**（#1682 驗收 D）：一步 12 顆工具（讀檔、grep 計數、找檔各 4 顆）收成一段，回覆接著慢慢串；
+ * 4. **工具段展開時串流中捲動**：一步 12 顆工具（讀檔、grep 計數、找檔各 4 顆）收成一段，回覆接著慢慢串；
  *    展開那一段與每種各一列（SG 的 `StepList`／`OutputBlock` 都是 `glass-panel`），在對話區上下捲。
  *    `--tool-mix diff`（#1685 B 驗收 12）：12 顆裡寫檔、改檔各 4 顆（SG 的 `DiffView`，`step.patch`；另 4 顆是改之前的讀檔），全部展開。
  *    `--tool-mix big-writes`（同上）：6 顆寫檔、每顆 6,000 行（每張都撞到 `DiffView` 的上限），段展開、卡全部收著：
  *    量的是串流中每一格段跟著重畫時，列與段的 `+N −M`（vendor 的 `patchStats`）的成本。
  *
- * `--suite reasoning`（#1683 驗收 E）換成兩個推理列的情境，上面四個不跑：
+ * `--suite reasoning`換成兩個推理列的情境，上面四個不跑：
  * 5. **長歷史初次載入**：先填 {@link REASONING_TURNS} 輪、每輪一則約 2k 字推理（markdown）加一句回覆，重新整理頁面，從載入到
  *    第一頁的推理列全部畫出後 2 秒。歷史一頁最多 50 則訊息（`@nexus/wire` 的 `HISTORY_PAGE_MESSAGES`），一輪是人一則、AI 一則，
  *    所以初次載入最多 {@link LOAD_ROWS} 列，更早的要往上捲才載。SG 的 `<details>` 收著也掛內文，Base UI 的 collapsible 收著不畫，
  *    差在這裡。
  * 6. **推理收著時串流中捲動**：接著一輪推理慢慢串（收著），在對話區上下捲。
  *
- * `--suite turn-status`（#1684 驗收 E）量狀態列執行中那一列的成本，上面六個不跑。SG 的 `StatusGlyph` 是 JS rAF 每幀改 SVG 屬性，
+ * `--suite turn-status`量狀態列執行中那一列的成本，上面六個不跑。SG 的 `StatusGlyph` 是 JS rAF 每幀改 SVG 屬性，
  * 狀態列在對話區外面、串流中一直看得到，IntersectionObserver 不會讓它停：
  * 7. **串流中捲動**：同情境 1。
  * 8. **串流中不捲動**：回覆慢慢串，什麼都不動，單獨看 glyph 的成本。
@@ -41,12 +41,12 @@
  *   env -u NVIDIA_API_KEY node web/scripts/measure-frames.mjs [--runs 3] [--out <json>] [--headed] [--viewport 390x844]
  *
  * `--viewport` 預設 1440x900（桌面）。寬度在 `use-mobile` 的斷點 1024 以下時，側欄是手機的抽屜（sheet，整面遮罩帶 blur），
- * 「開關側欄」量的就是抽屜的開關（#1583 驗收 H）。
+ * 「開關側欄」量的就是抽屜的開關。
  *
  * **不碰真的 key**：模型是腳本裡的假端點（OpenAI 相容、SSE 串流，只聽 127.0.0.1），serve 用 `--patch` 指過去；
  * serve 的 cwd 是沒有 `.env` 的 `harness/apps/harness`；子行程環境裡的 `NVIDIA_API_KEY` **覆寫成假 key** `nvapi-fake-loopback-only`，
  * 原本環境裡的值不會傳過去（外層照樣用 `env -u NVIDIA_API_KEY` 跑）。
- * home 與工作區都是新建的暫存目錄，跑完刪掉。輸出不印 serve 的網址（帶 token）。
+ * home 與工作區都是新建的暫存目錄，跑完刪掉。輸出不印 serve 的網址與測試帳號的密碼。
  *
  * 自檢（不過就不算數、直接失敗）：GPU 合成真的關了（CDP `SystemInfo.getInfo` 的 `gpu_compositing`），
  * CPU 真的降速了（同一段計算量，降速後要慢 3 倍以上）。
@@ -82,7 +82,7 @@ const HARNESS_DIR =
   options.harness ?? fileURLToPath(new URL('../../harness/apps/harness/', import.meta.url));
 const TSX = join(HARNESS_DIR, 'node_modules/.bin/tsx');
 
-/** 門檻（#1468 Q13）。 */
+/** 門檻。 */
 const P95_LIMIT_MS = 16.7;
 const CPU_THROTTLE = 4;
 const [VIEWPORT_WIDTH, VIEWPORT_HEIGHT] = options.viewport.split('x').map(Number);
@@ -91,8 +91,10 @@ const VIEWPORT = { width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT };
 const MOBILE = VIEWPORT.width < 1024;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const redact = (text) =>
-  text.replaceAll(/token=[^\s&"']+/g, 'token=***').replaceAll(/nvapi-[\w-]+/g, 'nvapi-***');
+const redact = (text) => text.replaceAll(/nvapi-[\w-]+/g, 'nvapi-***');
+
+/** 量測用的帳號：只存在這台暫存的 serve 上。 */
+const MEASURE_ACCOUNT = { id: 'measure-user', password: 'measure-password-0001' };
 
 // ---------- 假模型端點 ----------
 
@@ -237,7 +239,7 @@ function reasoningText(i) {
 }
 
 function lastUserText(messages) {
-  // time-context 插件（#1625）在第一輪補一則「Time sampled …」的 user 訊息，跳過它才是人說的那句。
+  // time-context 插件在第一輪補一則「Time sampled …」的 user 訊息，跳過它才是人說的那句。
   const last = [...messages]
     .reverse()
     .find(
@@ -416,11 +418,33 @@ function writePatch(root, port) {
   return path;
 }
 
+/** 用命令列子指令在 serve 的 home 建量測帳號：密碼走標準輸入（命令參數不收密碼）。 */
+async function addAccount(home) {
+  const env = { ...process.env, NEXUS_AGENT_HOME: home };
+  delete env.NODE_OPTIONS;
+  const child = spawn(
+    TSX,
+    ['src/account-cli.ts', 'add', '--id', MEASURE_ACCOUNT.id, '--role', 'developer-admin'],
+    {
+      cwd: HARNESS_DIR,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  );
+  let output = '';
+  child.stdout.on('data', (buffer) => (output += buffer.toString()));
+  child.stderr.on('data', (buffer) => (output += buffer.toString()));
+  child.stdin.end(`${MEASURE_ACCOUNT.password}\n`);
+  const code = await new Promise((resolve) => child.once('exit', resolve));
+  if (code !== 0) throw new Error(`建量測帳號失敗（${code}）：\n${redact(output)}`);
+}
+
 async function startServe(root, llmPort) {
   const home = join(root, 'home');
   const workspace = join(root, 'ws');
-  mkdirSync(home);
+  mkdirSync(home, { mode: 0o700 });
   mkdirSync(workspace);
+  await addAccount(home);
   for (let i = 0; i < TOOL_FILES; i++)
     writeFileSync(join(workspace, `notes-${i}.md`), replyText(2));
   const port = 20000 + Math.floor(Math.random() * 20000);
@@ -449,10 +473,10 @@ async function startServe(root, llmPort) {
     );
     const onData = (buffer) => {
       out.push(buffer.toString());
-      const match = out.join('').match(/http:\/\/[^\s]+\?token=[^\s]+/);
+      const match = out.join('').match(/nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//);
       if (match) {
         clearTimeout(timer);
-        resolve(match[0]);
+        resolve(match[1]);
       }
     };
     proc.stdout.on('data', onData);
@@ -860,7 +884,7 @@ async function measureReasoning(page, cdp, vsync) {
   };
 }
 
-// ---------- 狀態列（#1684） ----------
+// ---------- 狀態列 ----------
 
 /** 狀態列執行中那一列的 glyph 在不在畫面內，以及它三個 circle 此刻的姿勢。 */
 function probeStatus(page) {
@@ -979,6 +1003,11 @@ async function measureOnce(run) {
     const context = await browser.newContext({ viewport: VIEWPORT, colorScheme: 'light' });
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
+    const signedIn = await context.request.post(`${serve.url}/auth/login`, {
+      headers: { origin: serve.url },
+      data: MEASURE_ACCOUNT,
+    });
+    if (!signedIn.ok()) throw new Error(`量測帳號登入失敗：${signedIn.status()}`);
     await page.goto(serve.url);
     await page.locator('#prompt').waitFor({ timeout: 60_000 });
     const check = await selfCheck(browser, page, cdp);

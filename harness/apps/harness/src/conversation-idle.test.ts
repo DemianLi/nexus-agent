@@ -1,6 +1,6 @@
 /**
- * 對話行程回報閒置（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §7-2）：**真的 wire handler＋真的最小 agent**（`idle-eviction.fixture.ts`，
- * 與 #1484 的逐出測試同一個測試台），接上真的控制面，監督行程那一側讀 stdout 的框。handler 不開逐出（對話行程不傳 `idleEvictMs`），
+ * 對話行程回報閒置：**真的 wire handler＋真的最小 agent**（`idle-eviction.fixture.ts`，
+ * 與逐出測試同一個測試台），接上真的控制面，監督行程那一側讀 stdout 的框。handler 不開逐出（對話行程不傳 `idleEvictMs`），
  * 什麼時候收由監督行程決定。
  *
  * - **閒置條件**：`isIdle` 的每一條各一個情境，條件成立時送 `busy`、不送 `idle`；放掉之後才送 `idle`。
@@ -19,7 +19,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
 import { ConversationControl } from './conversation-control.js';
-import { foldTurn, loopbackRequest } from './fixtures.js';
+import { PluginFailureOutbox } from './front-plugin-failures.js';
+import { foldTurn, loopbackRequest, silentIo } from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import {
   BASE,
@@ -437,8 +438,7 @@ describe('只放一條 thread', () => {
     running.push({
       r,
       control: new ConversationControl({
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         handler: r.handler,
         now: () => r.clock,
         pollMs: 3_600_000,
@@ -558,6 +558,22 @@ describe('前台搜尋前的排空（#2689）', () => {
     expect(p.idleReports()).toEqual([]);
   });
 
+  it('帳號身分打不到內部路由：只有擁有者（前台不帶身分標頭）才行', async () => {
+    const fake = persistence();
+    const account = {
+      kind: 'account',
+      accountId: 'alice',
+      role: 'user',
+      loginId: 'L'.repeat(22),
+    } as const;
+    const p = await conversation({ auth: { authenticate: () => account } }, (r) =>
+      r.extras.set('t1', { attachPersistence: fake.attach }),
+    );
+    const response = await flush(p);
+    expect(response.status).not.toBe(204);
+    expect(fake.calls.flushPending).toBe(0);
+  });
+
   it('寫不出去：回 500、記一行，最後活動時間照樣不動', async () => {
     const fake = persistence(new Error('磁碟滿了'));
     const p = await conversation({}, (r) => r.extras.set('t1', { attachPersistence: fake.attach }));
@@ -575,5 +591,44 @@ describe('前台搜尋前的排空（#2689）', () => {
     expect((await flush(p)).status).toBe(204);
     expect((await flush(p, 'other')).status).toBe(404);
     expect(p.r.created).toEqual(['t1']);
+  });
+});
+
+describe('plugin-failures 內部路由', () => {
+  const url = (threadId = 't1') => `${BASE}/internal/threads/${threadId}/plugin-failures`;
+
+  it('GET 接留著的、POST 回條放掉它；回條讀不懂是 400；別條 thread 與沒接上都是 404', async () => {
+    const outbox = new PluginFailureOutbox({ warn: () => undefined });
+    outbox.noteSelfDisabled({ id: 'row-a', module: 'm' });
+    const p = await conversation({
+      pluginFailures: {
+        stream: () => outbox.stream(),
+        ackBody: (body) => outbox.ackBody(body),
+      },
+    });
+    const stream = await p.r.handler.handle(loopbackRequest(url()));
+    expect(stream.status).toBe(200);
+    expect(stream.headers.get('content-type')).toBe('text/event-stream');
+    const reader = stream.body!.getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    expect(first).toContain('"kind":"self-disabled"');
+    await reader.cancel();
+
+    const post = (body: string) =>
+      p.r.handler.handle(loopbackRequest(url(), { method: 'POST', body }));
+    expect((await post('{"boot":"x"')).status).toBe(400);
+    expect((await post('{"boot":"x"}')).status).toBe(400);
+    expect((await post(JSON.stringify({ boot: outbox.boot, seq: 1 }))).status).toBe(204);
+    const again = await p.r.handler.handle(loopbackRequest(url()));
+    await again.body?.cancel();
+    await expect(outbox.flush()).resolves.toBeUndefined();
+    expect(
+      (await p.r.handler.handle(loopbackRequest(url('別條'), { method: 'POST', body: '{}' })))
+        .status,
+    ).toBe(404);
+    expect((await p.r.handler.handle(loopbackRequest(url(), { method: 'PUT' }))).status).toBe(405);
+
+    const bare = await conversation({});
+    expect((await bare.r.handler.handle(loopbackRequest(url()))).status).toBe(404);
   });
 });

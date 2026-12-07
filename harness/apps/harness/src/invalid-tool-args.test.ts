@@ -1,7 +1,6 @@
 /**
- * **解不開的工具參數：同一輪拿到 `INVALID_ARGS`、thread 不再壞死**——
- * [#281](https://github.com/DemianLi/nexus-agent/issues/281) 的驗收。規則本身在
- * `harness/packages/nexus-core/src/invalid-tool-args.test.ts`。
+ * **解不開的工具參數：同一輪拿到 `INVALID_ARGS`、thread 不再壞死**。
+ * 規則本身在 `harness/packages/nexus-core/src/invalid-tool-args.test.ts`。
  *
  * ## 為什麼一定要真的 `ChatOpenAI`
  *
@@ -11,11 +10,9 @@
  * 請求真的走了那一條（`stream` 旗標）。
  *
  * **零憑證**：對手方是本機的假 Chat Completions 端點，照 NVIDIA 對歷史裡解不開的參數回 400
- * （#269 實測的那句）——所以「下一輪沒有壞死」是伺服器那一側判的，不是我們自己說的。
+ * （實測的那句）——所以「下一輪沒有壞死」是伺服器那一側判的，不是我們自己說的。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tool } from '@langchain/core/tools';
 import { Command, MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI, convertMessagesToCompletionsMessageParams } from '@langchain/openai';
@@ -26,8 +23,7 @@ import {
   repairInvalidToolCalls,
   SessionRegistry,
 } from '@nexus/core';
-import type { InvariantError, PluginEntry, SessionEvent } from '@nexus/core';
-import { createCoreInvariantPlugin } from '@nexus/core/invariant';
+import type { PluginEntry, SessionEvent } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import { emptyConversation, reduceConversation } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
@@ -35,7 +31,9 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { toAgentInvocation } from './messages.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
+import { contentTextOf as textOf } from './fixtures.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 /** 連 JSON 都不是：值沒有引號。 */
 const BROKEN = '{"text": 嗨}';
@@ -76,99 +74,40 @@ function isJsonObjectString(raw: string): boolean {
 
 /**
  * 照腳本回答的 Chat Completions 端點。`stream` 為真時吐 SSE，否則吐一整份 JSON——兩條產品路徑
- * 各走一種。**歷史裡任何一顆工具參數不是 JSON 物件字串就回 400**，措辭照 #269 量到的 NVIDIA。
+ * 各走一種。**歷史裡任何一顆工具參數不是 JSON 物件字串就回 400**，措辭照實測的 NVIDIA。
  */
 async function fakeOpenAi(replies: readonly Reply[]) {
-  const requests: Recorded[] = [];
-  const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk: Buffer) => (body += chunk.toString()));
-    req.on('end', () => {
-      const parsed = JSON.parse(body) as { stream?: boolean; messages?: WireMessage[] };
-      const messages = parsed.messages ?? [];
-      requests.push({ stream: parsed.stream === true, messages });
-      const broken = messages.findIndex((message) =>
-        (message.tool_calls ?? []).some((call) => !isJsonObjectString(call.function.arguments)),
-      );
-      if (broken >= 0) {
-        res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            error: {
-              message: `\`messages[${broken}].tool_calls[0].function.arguments\` must be a valid JSON object string`,
-            },
-          }),
-        );
-        return;
-      }
+  const upstream = await fakeEndpoint((index, body) => {
+    const broken = (body.messages as WireMessage[]).findIndex((message) =>
+      (message.tool_calls ?? []).some((call) => !isJsonObjectString(call.function.arguments)),
+    );
+    if (broken >= 0) {
+      const message = `\`messages[${broken}].tool_calls[0].function.arguments\` must be a valid JSON object string`;
+      return { status: 400, error: { message } };
+    }
+    const reply = replies[index];
+    if (reply === undefined)
+      return { status: 500, error: { message: `腳本只有 ${replies.length} 次` } };
+    const call = reply.toolCall;
+    return {
+      content: reply.text ?? '',
+      ...(call !== undefined && {
+        tools: [{ id: call.id, name: call.name, args: null, argsJson: call.arguments }],
+      }),
       // **每次回覆的 id 要不同**：同一個 id 的兩則 AI 訊息會被 reducer 當成同一則取代掉，
       // 下一輪的歷史就少了那顆呼叫（實測）。
-      const completionId = `chatcmpl-${requests.length}`;
-      const reply = replies[requests.length - 1];
-      if (reply === undefined) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: `腳本只有 ${replies.length} 次` } }));
-        return;
-      }
-      const call = reply.toolCall;
-      const wireCall =
-        call === undefined
-          ? undefined
-          : {
-              id: call.id,
-              type: 'function',
-              function: { name: call.name, arguments: call.arguments },
-            };
-      if (parsed.stream !== true) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            id: completionId,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message:
-                  wireCall === undefined
-                    ? { role: 'assistant', content: reply.text ?? '' }
-                    : { role: 'assistant', content: null, tool_calls: [wireCall] },
-                finish_reason: wireCall === undefined ? 'stop' : 'tool_calls',
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
-        return;
-      }
-      const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: completionId,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      if (wireCall === undefined) {
-        res.write(chunk({ role: 'assistant', content: reply.text ?? '' }));
-        res.write(chunk({}, 'stop'));
-      } else {
-        res.write(
-          chunk({ role: 'assistant', content: null, tool_calls: [{ index: 0, ...wireCall }] }),
-        );
-        res.write(chunk({}, 'tool_calls'));
-      }
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
+      id: `chatcmpl-${index + 1}`,
+    };
+  }, false);
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    baseURL: upstream.baseURL,
+    get requests(): Recorded[] {
+      return upstream.bodies.map((body) => ({
+        stream: body.stream === true,
+        messages: body.messages as WireMessage[],
+      }));
+    },
+    close: upstream.close,
   };
 }
 
@@ -235,7 +174,7 @@ function toolEvents(events: readonly SessionEvent[]): { type: string; data: unkn
     .filter((event) => event.type === 'tool/call' || event.type === 'tool/result')
     .map((event) => {
       if (event.type !== 'tool/result') return { type: event.type, data: event.data };
-      // `message`（#305）是內容，這裡只比判別那幾格；內容由 `replayOf` 從請求那一側驗。
+      // `message`是內容，這裡只比判別那幾格；內容由 `replayOf` 從請求那一側驗。
       const { message: _message, ...verdict } = event.data;
       return { type: event.type, data: verdict };
     });
@@ -262,34 +201,22 @@ function replayOf(request: Recorded | undefined, callId: string) {
   return { arguments: call?.function.arguments, next: messages[at + 1] };
 }
 
-/** tool 訊息的內容，字串或 content block 陣列都攤平成字串。 */
-function textOf(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    return content.map((part) => (part as { text?: string }).text ?? '').join('');
-  }
-  return '';
-}
-
 const ROOT_ID = 'invalid-args-root';
 
 /** CLI 那條：`agent.stream`，串流模式同 `cli.ts`（`updates`／`values`，不串逐字）。 */
 async function assembleCli(replies: readonly Reply[], plugins: readonly PluginEntry[]) {
   const upstream = await fakeOpenAi(replies);
-  // **日誌的不變量也跑一遍**：核准那條一個 callId 有兩顆 `tool/call`、一顆 `tool/result`，
+  // **日誌的跨筆關係也驗一遍**：核准那條一個 callId 有兩顆 `tool/call`、一顆 `tool/result`，
   // 只看日誌內容的斷言看不出它配不配得起來。
-  const violations: InvariantError[] = [];
+  const violations: string[] = [];
   const built = await createNexusAgent({
     model: openAi(upstream.baseURL),
     checkpointer: new MemorySaver(),
-    plugins: [...plugins, createCoreInvariantPlugin()],
-    onInvariantViolation: (error) => violations.push(error),
+    plugins: [...plugins],
   });
   const sessions = new SessionRegistry(ROOT_ID);
   const detach = built.attachSession(sessions);
-  const unwatch = built.attachInvariants(sessions);
-  // 沒接上的話 `violations` 永遠是空的，下面那條斷言就是假綠。
-  if (unwatch === undefined) throw new Error('不變量沒接上：配套入口是空的');
+  const unwatch = watchSessionRelationships(sessions, violations);
   const config = { configurable: { thread_id: ROOT_ID } };
   const logOf = (kind: 'root' | 'subagent'): (readonly SessionEvent[])[] =>
     sessions
@@ -311,11 +238,11 @@ async function assembleCli(replies: readonly Reply[], plugins: readonly PluginEn
     root: (): readonly SessionEvent[] => logOf('root')[0] ?? [],
     subagents: (): (readonly SessionEvent[])[] => logOf('subagent'),
     close: async () => {
-      unwatch?.();
+      unwatch();
       detach();
       await built.dispose();
       await upstream.close();
-      expect(violations.map((error) => error.message)).toEqual([]);
+      expect(violations).toEqual([]);
     },
   };
 }
@@ -327,7 +254,7 @@ describe('前提與絆索：真的轉換器產出的形狀', () => {
     ]);
     try {
       const message = await openAi(upstream.baseURL).invoke('叫一次');
-      // 前提：這就是 #269 量到的形狀，不是轉換器幫忙修好了的。
+      // 前提：這就是實測的形狀，不是轉換器幫忙修好了的。
       expect(message.tool_calls).toEqual([]);
       expect(message.invalid_tool_calls?.map((call) => call.args)).toEqual([BROKEN]);
 
@@ -391,17 +318,15 @@ describe.each([
       { text: '參數壞了，不叫了。' },
       { text: '好。' },
     ]);
-    const violations: InvariantError[] = [];
+    const violations: string[] = [];
     const built = await createNexusAgent({
       model: openAi(upstream.baseURL),
       checkpointer: new MemorySaver(),
-      plugins: [toolsPlugin(bodies), createCoreInvariantPlugin()],
-      onInvariantViolation: (error) => violations.push(error),
+      plugins: [toolsPlugin(bodies)],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'invalid-args-web');
+    const pump = new ThreadPump(built.agent, 'invalid-args-web');
     const detach = built.attachSession(pump.sessions);
-    const unwatch = built.attachInvariants(pump.sessions);
-    if (unwatch === undefined) throw new Error('不變量沒接上：配套入口是空的');
+    const unwatch = watchSessionRelationships(pump.sessions, violations);
     const frames: Event[] = [];
     const line = new AbortController();
     // **刻意不訂 `messages`**：pump 從那一條學原字串，但客戶端只訂工具卡時也要換得到。
@@ -421,10 +346,10 @@ describe.each([
         .filter((frame) => frame.method === 'tools')
         .map((frame) => frame.params.data as Record<string, unknown>)
         .filter((data) => data.tool_call_id === 'call_bad');
-      // 卡從日誌開（#297）：第一顆是 pump 照 `tool/call` 合成的，基座那顆晚到、折疊器照 id 取代。
+      // 卡從日誌開：第一顆是 pump 照 `tool/call` 合成的，基座那顆晚到、折疊器照 id 取代。
       // 中間可能夾一顆合成的收尾——判定比基座那顆 `tool-started` 先到 pump 時就當場收，順序不固定。
       expect(tools[0]).toMatchObject({ event: 'tool-started', tool_name: 'echo', input: raw });
-      // 兩個來源給的 `input` 都是原字串：日誌記的就是它，基座那顆由 pump 換回（#269）。
+      // 兩個來源給的 `input` 都是原字串：日誌記的就是它，基座那顆由 pump 換回。
       expect(
         tools.filter((data) => data.event === 'tool-started').map((data) => data.input),
       ).toEqual(expect.arrayContaining([raw]));
@@ -444,11 +369,11 @@ describe.each([
       await pump.submit({ kind: 'message', text: '再一句' });
       expect(upstream.requests).toHaveLength(3);
       expect(replayOf(upstream.requests[2], 'call_bad').arguments).toBe('{}');
-      expect(violations.map((error) => error.message)).toEqual([]);
+      expect(violations).toEqual([]);
     } finally {
       line.abort();
       await draining;
-      unwatch?.();
+      unwatch();
       detach();
       await built.dispose();
       await upstream.close();
@@ -499,7 +424,7 @@ describe('要核准的工具', () => {
         });
         expect(textOf(replay.next?.content)).toBe(INVALID_ARGUMENTS_REFUSAL);
       } else {
-        // 被人拒：文字是閘門自己的那句，碼是 #1029 多給的。
+        // 被人拒：文字是閘門自己的那句，另帶碼。
         expect(result?.data).toEqual({
           callId: 'call_bad',
           isError: true,
@@ -550,8 +475,8 @@ describe('落定之後', () => {
 });
 
 /**
- * **懸著的中斷活過行程**（#701）：兩場組裝共用同一顆 `MemorySaver`，第二場什麼都沒帶過來，只靠
- * checkpoint 裡那則 AI 訊息。這是門 B（落盤的 checkpointer）打開之後會走到的路。
+ * **懸著的中斷活過行程**：兩場組裝共用同一顆 `MemorySaver`，第二場什麼都沒帶過來，只靠
+ * checkpoint 裡那則 AI 訊息。
  *
  * 工具的 schema 收得下 `{}`（參數全選填）：記號丟了的話，歷史裡的 `{}` 是一個合法呼叫，本體會真的執行，
  * 只比碼的話也看不出來——所以斷言本體零次、文字逐字是 `INVALID_ARGUMENTS_REFUSAL`。

@@ -1,25 +1,25 @@
 /**
- * `history_read`、`history_search` 的工具層（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）：讀的是哪一份日誌、
+ * `history_read`、`history_search` 的工具層：讀的是哪一份日誌、
  * 沒有日誌時回什麼、參數不對時回什麼。怎麼從日誌推回那幾段在 `@nexus/core` 的 `history-recall.test.ts`；
  * 續接之後讀得回來在 `history-recall-resume.test.ts`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import { SessionLog, toLoggedMessage } from '@nexus/core';
 import type { SessionLookup } from '@nexus/core';
 import type { ToolExec } from '@nexus/tools';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { EMBED_READ_ONLY_TOOLS } from './embed-profile.js';
+import { EMBED_READ_ONLY_TOOLS } from './embed/profile.js';
 import { createHistoryReadTool, createHistorySearchTool } from './history-recall-tools.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 // 工具只把 `exec` 交給查找；其餘欄位這裡用不到。
 const exec = (agent: ToolExec['agent'] = { kind: 'root' }): ToolExec =>
@@ -126,10 +126,7 @@ describe('讀不到的時候回一句，不拋', () => {
 describe('組裝', () => {
   let dir: string;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'nexus-history-recall-'));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    dir = temps.tempDir('nexus-history-recall-');
   });
 
   async function toolResult(summarization: false | undefined): Promise<ToolMessage | undefined> {

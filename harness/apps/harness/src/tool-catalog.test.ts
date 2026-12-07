@@ -2,26 +2,33 @@
  * 工具 schema 目錄（[#442](https://github.com/DemianLi/nexus-agent/issues/442)）的驗收：**提交進 repo 的
  * `docs/tool-catalog.md` 不能落後於模型實際收到的工具**，而且套件清單要完整。
  *
- * 新鮮度是在這個測試裡驗的，不是 CI 另開一個 step：它跟 `package-invariants.test.ts` 同一個形狀，跑在 `test-harness` 裡。
+ * 新鮮度是在這個測試裡驗的，不是 CI 另開一個 step：它跑在 `test-harness` 裡。
  */
 
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 import {
   ASSEMBLY_SOURCE,
   assertManifestComplete,
   BACKGROUND_SOURCE,
   BASE_SOURCE,
   CATALOG_REGEN_COMMAND,
+  isV2Module,
   collectToolCatalog,
   OPTIONAL_SOURCE,
   PACKAGE_MANIFEST,
+  packageFacts,
   pluginPackageDirs,
   renderToolCatalog,
+  v2Tools,
 } from './tool-catalog.js';
 import type { PackageExpectation, PackageFacts } from './tool-catalog.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const root = repositoryRoot();
 const CATALOG_PATH = join(root, 'docs', 'tool-catalog.md');
@@ -126,6 +133,27 @@ describe('完整性檢查本身', () => {
   const none: PackageExpectation = { kind: 'none', reason: 'x' };
   const contributed = (entries: Record<string, string[]>) => new Map(Object.entries(entries));
 
+  it('沒有自己的 apply、由宿主掛的套件（system-prompt）一樣認得出插件名', async () => {
+    const found = await packageFacts(
+      join(root, 'harness', 'packages'),
+      'nexus-plugin-system-prompt',
+    );
+    expect(found.pluginName).toBe('system-prompt');
+  });
+
+  it('有 manifest 卻沒有 apply、也不由宿主掛的套件不算插件', async () => {
+    const dir = temps.tempDir('nexus-tool-catalog-');
+    mkdirSync(join(dir, 'bare'));
+    const echo = import.meta.resolve('@nexus/plugin-echo');
+    const module = join(dir, 'bare', 'index.mjs');
+    writeFileSync(module, `export { manifest } from ${JSON.stringify(echo)};\n`);
+    writeFileSync(
+      join(dir, 'bare', 'package.json'),
+      JSON.stringify({ name: pathToFileURL(module).href }),
+    );
+    expect((await packageFacts(dir, 'bare')).pluginName).toBeUndefined();
+  });
+
   it('齊全時不拋', () => {
     expect(() =>
       assertManifestComplete(
@@ -184,5 +212,24 @@ describe('完整性檢查本身', () => {
     expect(() =>
       assertManifestComplete([facts('a', 'a')], { a: expectation }, contributed({}), new Set()),
     ).toThrow(/組裝點會掛 esc/u);
+  });
+});
+
+describe('新契約（v2）的模組不經 Cordis 收工具（#3027）', () => {
+  it('v2 模組用記錄用的 handle 跑 apply，設定照 manifest 的 schema 驗', async () => {
+    const fixture = await import('./kernel-v2.fixture.js');
+    expect(isV2Module(fixture)).toBe(true);
+    const tools = await v2Tools(fixture, { suffix: '？' });
+    expect([...tools.keys()]).toEqual(['shout']);
+    await expect(v2Tools(fixture, { nope: 1 })).rejects.toThrow();
+  });
+
+  it('舊契約的模組不算 v2', async () => {
+    const v1Module = {
+      name: 'legacy',
+      manifest: { id: 'legacy', version: '0.1.0', owner: '平台團隊', provides: [], consumes: [] },
+      apply: () => undefined,
+    };
+    expect(isV2Module(v1Module)).toBe(false);
   });
 });

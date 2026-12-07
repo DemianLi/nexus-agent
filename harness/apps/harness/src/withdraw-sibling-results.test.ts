@@ -1,5 +1,5 @@
 /**
- * **停在核准點時收回，同一批的兄弟呼叫各只有一筆結果**（[#2627](https://github.com/DemianLi/nexus-agent/issues/2627)）。
+ * **停在核准點時收回，同一批的兄弟呼叫各只有一筆結果**。
  *
  * 模型一步叫兩顆：`danger` 要核准，`other` 不用。收回時 `other` 可能已經落定（跑完，或在閘門裡按停止時派工前就被中止），
  * 也可能排在 `danger` 後面還沒起跑。不論哪一種，收完之後：
@@ -24,7 +24,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { namesOf } from './fixtures.js';
 
 type Loop = 'langgraph' | 'native';
 type Order = 'danger-first' | 'other-first';
@@ -122,7 +122,7 @@ async function assemble(
     plugins: [plugin],
   });
   const threadId = `withdraw-sibling-${loop}`;
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   const pump = new ThreadPump(agent, threadId);
   const detach = built.attachSession(pump.sessions);
   cleanups.push(async () => {
@@ -136,18 +136,6 @@ async function assemble(
       files?: Record<string, unknown>;
     };
   return { pump, log, state, ran };
-}
-
-/** `tool/call` 記下的名字，照 callId 找。 */
-function namesOf(events: readonly SessionEvent[]): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const event of events) {
-    if (event.type === 'tool/call') {
-      const { callId, name } = (event as SessionEvent<'tool/call'>).data;
-      names.set(callId, name);
-    }
-  }
-  return names;
 }
 
 /** 每個工具名記了幾筆 `tool/result`（同名加總）；配不到 `tool/call` 的算在 `(沒有 tool/call)`，孤兒結果會讓等式不成立。 */

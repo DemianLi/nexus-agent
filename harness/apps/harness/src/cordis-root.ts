@@ -17,10 +17,11 @@
  * | `session-lookup` | 行程級的會話查找（`@nexus/session/provider`，契約服務；#1463），**挑法由宿主給**：行程裡每一條活著的 thread 綁上的註冊表（`thread-sessions.ts`） |
  * | `fs` | 行程級的 fs 查找（`@nexus/fs/provider`，契約服務；#1466），**挑法由宿主給**：同一張登記表、同一支 `pickBoundForCall`，一筆登記同時帶這條 thread 的 fs 把手（就是那次組裝 host-services 裡的 `fs` 服務） |
  * | `pre-step` | 行程級的 `agent/pre-step` 登記處（`@nexus/agent-loop/provider`，契約服務；#1474），**插件登記 listener、宿主建 middleware**（`pre-step-middleware.ts`） |
+ * | `session-durability` | 行程級的落盤確認（`cordis-registries.ts`，契約服務；#1606），**只在清單掛著落盤時才有**（`PluginTree.sync` 依清單掛上或拿掉），**不在必掛名單上** |
  * | `include` | vendor 的 Include：讀出貨的 `cordis.yml`、疊 patch、把函式插件掛起來（#1416 PR 2，`plugin-tree.ts`） |
- * | `include:<id>` | Include 底下的函式插件，模組有 `manifest` 匯出的才上樹（遷出了哪幾顆以 `migrated-plugin-gate.test.ts` 的 `EXPECTED_MIGRATED` 為準，不在這裡列名單） |
+ * | `include:<id>` | Include 底下的函式插件，模組有 `manifest` 匯出的才上樹 |
  *
- * `nexus-compat`、入口、`tools`、`projections`、`skill-sources`、`commands`、`approval-channel`、`session-lookup`、`fs`、`pre-step`、`include` 都必掛（`startup-audit.ts` 的 {@link auditTreeEntries}）；`include:<id>` 不在名單上，
+ * `nexus-compat`、入口、`builtin-rows.ts` 的那八列內建列（`tools` 到 `pre-step`）、`include` 都必掛（`startup-audit.ts` 的 {@link auditTreeEntries}）；`include:<id>` 不在名單上，
  * 它掉了是清單那一列掉了，走 `dropped`。入口的程式碼經入口那一列的 inject 拿到服務，所有組 agent 的地方都走它。`tools`、
  * `projections`、`skill-sources`、`commands`、`approval-channel`、`session-lookup`、`fs`、`pre-step` 與 `include` 是**懶建**的（`PluginTree.context()` 第一次被叫到才建），`include` 要等第一次讀清單才有。
  *
@@ -32,8 +33,8 @@
  * - **清單由變更紀錄導出（#1412），清單上只有函式插件的列在 Loader 的樹上（#1416 PR 2）**：我們的清單由 `loadDefaultPlugins` 疊出來——第二層是變更紀錄折出來的 patch
  *   （`plugin-journal.ts`、`plugin-config.ts`），經 {@link COMPAT_HOST_SERVICE} 交給相容層。**其餘的列不上樹的理由是插件
  *   還在相容層**：上樹跟著「逐顆搬出相容層」一起做（地圖終點第 1 項），現在放上去只會在相容層底下多一層轉接，而且 Loader
- *   對每列 `config` 跑 `interpolate` 深複製，清單項目的身分留不住（見下）。舊插件一行不改。**函式插件（模組有 `manifest` 匯出的才上樹；
- *   遷出了哪幾顆見 `docs/plugin-contract.md` 的「接進清單」與 `migrated-plugin-gate.test.ts` 的 `EXPECTED_MIGRATED`）**經 `plugin-tree.ts` 的 Include 上樹：patch 原樣推給 Include，相容層那一側仍然疊一份、驗一份、當清單的權威，兩邊疊出來
+ *   對每列 `config` 跑 `interpolate` 深複製，清單項目的身分留不住（見下）。舊插件一行不改。**函式插件（模組有 `manifest` 匯出的才上樹）**
+ *   經 `plugin-tree.ts` 的 Include 上樹：patch 原樣推給 Include，相容層那一側仍然疊一份、驗一份、當清單的權威，兩邊疊出來
  *   對不上那一列就算掉了。
  * - **Include 的寫回全關（#1416 PR 2，`harness/vendor/README.md` 第 7 條）**：上游 Include 會把樹側的變更寫回 `cordis.yml`，那是
  *   第二個寫入口，會繞過變更紀錄。vendor 時關掉三條寫回路徑，寫入口只有變更紀錄一個，理由是我們的
@@ -51,14 +52,18 @@
  * @module
  */
 
+import { HostShutdown } from './shutdown-owner.js';
 import type { Context } from '@nexus/cordis';
 import type { EntryOptions } from '@nexus/cordis-plugin-loader';
-import { deriveApprovalChannel } from '@nexus/core';
-import type { ApprovalChannel, ApprovalPolicy, PluginEntry } from '@nexus/core';
+import type { ApprovalChannel, PluginEntry } from '@nexus/core';
 
-import { createCliAgent } from './assembly-root.js';
-import type { CreateCliAgentSession } from './assembly-root.js';
+import { buildCliAgent } from './assembly-host.js';
+import type { AssemblyRoot } from './assembly-host.js';
+import type { createCliAgent, CreateCliAgentSession } from './assembly-root.js';
+import { bridgeTreeLog } from './server-log-tree.js';
+import { cordisShutdownOwner } from './shutdown-owner.js';
 import { PluginTree } from './plugin-tree.js';
+import type { PluginTreeOptions } from './plugin-tree.js';
 import type { SessionLookupRegistrar } from './thread-sessions.js';
 import { auditTreeEntries, bootFailure, StartupError } from './startup-audit.js';
 
@@ -129,16 +134,8 @@ export const compatLayer = {
   apply(ctx: Context) {
     const config = ctx[COMPAT_HOST_SERVICE];
     ctx.provide(ASSEMBLY_SERVICE, {
-      create: async (invocation, options = {}) => {
-        const built = await createCliAgent(
-          invocation,
-          options.plugins ?? config.plugins,
-          config.cwd,
-          // 樹上的會話查找（#1463）：兩個產品入口的每一次組裝都往它登記；呼叫端自己給的 `session.sessionLookup` 優先（測試）。
-          config.sessionLookup === undefined
-            ? options.session
-            : { sessionLookup: config.sessionLookup, ...options.session },
-        );
+      create: async (invocation, options) => {
+        const built = await buildCliAgent(config, invocation, options);
         // 組好就登記、登記完才交出去：交出去之後的任何一步失敗，根卸載時都收得到它。
         const release = ctx.effect(() => () => built.dispose(), 'nexus-compat/agent');
         return {
@@ -163,13 +160,17 @@ function surfacePlugin(surface: Surface, handoff: (assembly: NexusAssembly) => v
   };
 }
 
+export { entryApprovalChannel } from './assembly-host.js';
+
 /** 入口持有的根。 */
-export interface CordisRoot {
+export interface CordisRoot extends AssemblyRoot {
   /**
    * 樹上的函式插件那一面（#1416 PR 2）：入口把它交給 `loadDefaultPlugins`，清單上的函式插件從這棵長壽的樹來。
    * 根在第一次用到時才建（讀清單早於 {@link boot}），所以讀清單那一步拋的錯照舊發生在同一個時刻。
    */
   readonly tree: PluginTree;
+  /** 宿主自己的收尾清單：{@link CordisRoot.dispose} 先收它再卸樹。背景清掃登記在 Cordis 根的 effect 上，不用它。 */
+  readonly shutdown: HostShutdown;
   /**
    * 建根、掛相容層與入口那一列、等樹結算、跑啟動結算。起不來就先卸載再拋。
    *
@@ -179,23 +180,6 @@ export interface CordisRoot {
   boot(surface: Surface, config: CompatConfig): Promise<NexusAssembly>;
   /** 卸載整棵樹；還沒建或已卸載時什麼都不做。 */
   dispose(): Promise<void>;
-}
-
-/**
- * 這個入口的預設答題管道：從入口的核准政策算（#1458 Q1 (c)）。
- *
- * CLI 傳 `HEADLESS_APPROVALS`（沒有人在）、serve 傳 `undefined`（有人在）：入口知道自己的情境，ask-user 只消費。
- * 兩個入口的組裝一律等得到答覆（langgraph 給 `PrunedMemorySaver`，native 在行程內 await），與組裝根（`assembly-root.ts`）用同一支
- * `deriveApprovalChannel`、同一個條件，由 `ask-user-on-tree.test.ts` 對一次。兩個 loop 一樣：native 在沒人可問的呼叫上放 `NO_HUMAN_INPUT`，那顆呼叫自己判成
- * 沒有管道（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)），不靠這裡。
- *
- * @param approvals - 這個入口給組裝的核准政策（`createCliAgent` 的 `session.approvals`）。
- */
-export function entryApprovalChannel(approvals?: ApprovalPolicy): ApprovalChannel {
-  return deriveApprovalChannel({
-    ...(approvals?.enabled !== undefined && { approvalsEnabled: approvals.enabled }),
-    awaitsAnswer: true,
-  });
 }
 
 /** {@link createCordisRoot} 的選項。 */
@@ -212,6 +196,9 @@ export interface CordisRootOptions {
    * **不帶根**：可寫根是逐條 thread 的，由組裝點依「thread → 根」取得。
    */
   readonly contained?: boolean;
+  /** `tools.threadSource` 的授權表；不給就是出廠那一份。給只在測試用的 fixture 插件加授權用。 */
+  readonly threadServiceGrants?: PluginTreeOptions['threadServiceGrants'];
+  readonly eventInterceptGrants?: PluginTreeOptions['eventInterceptGrants'];
 }
 
 /** 一個還沒建的根。入口先拿到它，失敗與關掉的收尾才有東西可收。 */
@@ -219,13 +206,31 @@ export function createCordisRoot(options: CordisRootOptions = {}): CordisRoot {
   const tree = new PluginTree({
     ...(options.channel !== undefined && { channel: options.channel }),
     ...(options.contained === true && { contained: true }),
+    ...(options.threadServiceGrants !== undefined && {
+      threadServiceGrants: options.threadServiceGrants,
+    }),
+    ...(options.eventInterceptGrants !== undefined && {
+      eventInterceptGrants: options.eventInterceptGrants,
+    }),
   });
   let booted = false;
+  const shutdown = new HostShutdown();
   const dispose = async (): Promise<void> => {
-    await tree.dispose();
+    try {
+      await shutdown.dispose();
+    } finally {
+      await tree.dispose();
+    }
   };
   return {
     tree,
+    shutdown,
+    async attachLog(serverLog) {
+      bridgeTreeLog(await tree.context(), serverLog);
+    },
+    async shutdownOwner() {
+      return cordisShutdownOwner(await tree.context());
+    },
     async boot(surface, config) {
       if (booted) throw new Error('Cordis 根已經建過了');
       booted = true;

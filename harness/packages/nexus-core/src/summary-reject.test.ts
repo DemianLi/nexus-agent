@@ -9,43 +9,20 @@
  */
 
 import { ContextOverflowError } from '@langchain/core/errors';
-import { AIMessage, HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage, MessageContent } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
+import {
+  callSummarizer,
+  conversation,
+  countingModel,
+  TOKEN_TRIGGER,
+  BIG,
+} from './summary-rig.fixture.js';
 import { createSummarizer, DEFAULT_SUMMARIZATION, SummaryRejectedError } from './summarization.js';
 import type { SummarizationSettings } from './summarization.js';
 import { TokenAnchorBook } from './token-estimate.js';
 import { SUMMARY_STATE_MAX_CHARS } from './summary-head.js';
-
-const BIG = '這是一段很長的內容。'.repeat(300);
-const conversation = (): BaseMessage[] => [
-  new HumanMessage(BIG),
-  new AIMessage('一'),
-  new HumanMessage('二'),
-  new AIMessage('三'),
-  new HumanMessage('四'),
-  new AIMessage('五'),
-  new HumanMessage('短問題'),
-];
-
-const TOKEN_TRIGGER: Partial<SummarizationSettings> = {
-  trigger: [{ type: 'tokens', value: 2_000 }],
-};
-
-/** 摘要模型：每次 `invoke` 都回 `reply()`。 */
-function summaryModel(reply: () => unknown) {
-  let invokes = 0;
-  return {
-    get invokes() {
-      return invokes;
-    },
-    profile: {},
-    invoke: async () => {
-      invokes += 1;
-      return reply();
-    },
-  };
-}
 
 async function run(options: {
   settings?: Partial<SummarizationSettings>;
@@ -54,7 +31,7 @@ async function run(options: {
   handlerThrows?: (call: number) => Error | undefined;
 }) {
   const reports: string[] = [];
-  const model = summaryModel(options.reply);
+  const model = countingModel(options.reply);
   const middleware = createSummarizer(
     { write: async (path: string) => ({ path }) } as never,
     { ...DEFAULT_SUMMARIZATION, retainTokens: 1, ...options.settings },
@@ -66,29 +43,12 @@ async function run(options: {
     (message) => reports.push(message),
   );
   const handled: BaseMessage[][] = [];
-  const outcome = await (async () => {
-    try {
-      return {
-        result: await middleware.wrapModelCall?.(
-          {
-            messages: conversation(),
-            state: {},
-            model,
-            systemMessage: new SystemMessage('系統。'),
-            tools: [],
-          } as never,
-          ((request: { messages: BaseMessage[] }) => {
-            handled.push(request.messages);
-            const error = options.handlerThrows?.(handled.length);
-            if (error !== undefined) throw error;
-            return new AIMessage('好。');
-          }) as never,
-        ),
-      };
-    } catch (error) {
-      return { error };
-    }
-  })();
+  const outcome = await callSummarizer(
+    middleware,
+    { messages: conversation(), state: {}, model },
+    handled,
+    options.handlerThrows,
+  );
   return { ...outcome, reports, handled, model };
 }
 

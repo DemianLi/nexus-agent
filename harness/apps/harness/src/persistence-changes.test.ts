@@ -1,10 +1,10 @@
 /**
- * 持久化型別變更的確認紀錄與驗證器（[#1856](https://github.com/DemianLi/nexus-agent/issues/1856) ⓪b-2）。
+ * 持久化型別變更的確認紀錄與驗證器。
  *
  * 多數格用手搭的清單（`typeRoot`）當抽取結果，在暫存目錄
  * 寫紀錄、驗歷史。沒有的：歷史格式的快照解析、定稿檢查點、訊息來源的相容政策（理由見 `persistence-changes.ts` 檔頭）。
  *
- * 另外兩組是 nexus 加的：「驗收」那組在 ⓪b-1 那種夾具樹上跑真的抽取器，逐條走卡面的驗收 A–F；最後一格對這個 repo
+ * 另外兩組是 nexus 加的：「驗收」那組在夾具樹上跑真的抽取器，逐條走驗收 A–F；最後一格對這個 repo
  * 跑 {@link verifyPersistenceChanges}，CI 靠它擋「動了持久化型別卻沒寫紀錄」。
  */
 
@@ -15,15 +15,14 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix } from 'node:path';
+import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 import {
   classifyPersistenceChange,
   loadPersistenceHistory,
@@ -54,6 +53,13 @@ import type {
   SchemaNode,
   SchemaProperty,
 } from './persistence-schema-model.js';
+import {
+  HEADER_50,
+  PAYLOAD,
+  SESSION_STORE,
+  put,
+  typeGraphTree,
+} from './persistence-tree.fixture.js';
 
 /** 真抽取器每次建一個 program；驗收那組一格最多抽十幾次。 */
 const EXTRACT_TIMEOUT = 90_000;
@@ -312,6 +318,20 @@ function versionedEvent(
   return { ...typeRoot('event:example/value', {}), schema, digest: schemaDigest(schema) };
 }
 
+type Root = Parameters<typeof classifyPersistenceChange>[0];
+
+function needsReview(before: Root, after: Root): void {
+  expect(
+    classifyPersistenceChange(before, after).some((change) => change.requiresCompatibilityReview),
+  ).toBe(true);
+}
+
+function noReview(before: Root, after: Root): void {
+  expect(
+    classifyPersistenceChange(before, after).every((change) => !change.requiresCompatibilityReview),
+  ).toBe(true);
+}
+
 describe('嚴格解析器的事件 metadata', () => {
   it('宣告位置帶行號照收', () => {
     const snapshot = surfaceEvent('required');
@@ -488,11 +508,7 @@ describe('從基線起算的同版紀錄', () => {
     expect(runPersistenceChanges(['--check'], root, () => amended)).toContain('roots match');
     const breaking = inventory({ value: 'number', 'label?': 'number', 'extra?': 'boolean' });
     const accepted = inventory({ value: 'number' }).roots[2]!;
-    expect(
-      classifyPersistenceChange(accepted, breaking.roots[2]!).every(
-        (change) => !change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    noReview(accepted, breaking.roots[2]!);
     const before = contents(root);
     expect(() =>
       runPersistenceChanges(
@@ -576,34 +592,13 @@ describe('持久化變更的分類', () => {
       ]),
       versionedEvent([{ version: 1, mode: 'unknown' }]),
     ])
-      expect(
-        classifyPersistenceChange(before, after).some(
-          (change) => change.requiresCompatibilityReview,
-        ),
-      ).toBe(true);
+      needsReview(before, after);
     const expanded = versionedEvent([...variants, { version: 1, mode: 'unknown' }]);
-    expect(
-      classifyPersistenceChange(expanded, before).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
-    expect(
-      classifyPersistenceChange({ ...before, surface: true }, { ...expanded, surface: true }).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
-    expect(
-      classifyPersistenceChange(
-        { ...before, kind: 'header' },
-        { ...expanded, kind: 'header' },
-      ).some((change) => change.requiresCompatibilityReview),
-    ).toBe(true);
+    needsReview(expanded, before);
+    needsReview({ ...before, surface: true }, { ...expanded, surface: true });
+    needsReview({ ...before, kind: 'header' }, { ...expanded, kind: 'header' });
     const unversioned = unionBody([[{ name: 'mode', type: 2, optional: false }]]);
-    expect(
-      classifyPersistenceChange(unversioned, expanded).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    needsReview(unversioned, expanded);
   });
 
   it('新增的選填子樹算一處新增，裡面有必填欄位也一樣', () => {
@@ -625,21 +620,13 @@ describe('持久化變更的分類', () => {
   it('酬載的必填改選填放行；反方向、改型別、刪欄位都要審查', () => {
     const required = typeRoot('event:example/value', { value: 'string' });
     const optional = typeRoot('event:example/value', { 'value?': 'string' });
-    expect(
-      classifyPersistenceChange(required, optional).every(
-        (change) => !change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    noReview(required, optional);
     for (const after of [
       required,
       typeRoot('event:example/value', { 'value?': 'number' }),
       typeRoot('event:example/value', {}),
     ]) {
-      expect(
-        classifyPersistenceChange(optional, after).some(
-          (change) => change.requiresCompatibilityReview,
-        ),
-      ).toBe(true);
+      needsReview(optional, after);
     }
   });
 
@@ -739,11 +726,7 @@ describe('持久化變更的分類', () => {
       flexible,
       [{ name: 'different', type: 4, optional: true }],
     ]);
-    expect(
-      classifyPersistenceChange(before, noCompleteMatching).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    needsReview(before, noCompleteMatching);
   });
 
   it('聯集分支數、刪欄位、新必填欄位與值的型別一律嚴格', () => {
@@ -765,11 +748,7 @@ describe('持久化變更的分類', () => {
       ]),
     ];
     for (const after of variants) {
-      expect(
-        classifyPersistenceChange(before, after).some(
-          (change) => change.requiresCompatibilityReview,
-        ),
-      ).toBe(true);
+      needsReview(before, after);
     }
   });
 
@@ -783,25 +762,13 @@ describe('持久化變更的分類', () => {
       [...first, extra],
       [...second, extra],
     ]);
-    expect(
-      classifyPersistenceChange(before, additive).every(
-        (change) => !change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    noReview(before, additive);
     const invalid = unionBody([
       [...first, extra],
       [{ name: 'b', type: 2, optional: false }, next, extra],
     ]);
-    expect(
-      classifyPersistenceChange(before, invalid).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
-    expect(
-      classifyPersistenceChange(invalid, before).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    needsReview(before, invalid);
+    needsReview(invalid, before);
   });
 
   it('陣列與 tuple 裡照樣算酬載範圍；同時改值的型別就要審查', () => {
@@ -819,16 +786,8 @@ describe('持久化變更的分類', () => {
       const schema = canonicalizeSchema(nodes, 0);
       return { ...typeRoot('event:example/value', {}), schema, digest: schemaDigest(schema) };
     }
-    expect(
-      classifyPersistenceChange(wrapped(false), wrapped(true)).every(
-        (change) => !change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
-    expect(
-      classifyPersistenceChange(wrapped(false), wrapped(true, 'number')).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    noReview(wrapped(false), wrapped(true));
+    needsReview(wrapped(false), wrapped(true, 'number'));
   });
 
   it('header／封裝的選填欄位與 surface 事件的新增一律嚴格', () => {
@@ -969,7 +928,7 @@ describe('紀錄歷史的驗證', () => {
     const tampered = structuredClone(schema);
     Object.assign(tampered.roots[0]!, { digest: '0'.repeat(64) });
     expect(() => parsePersistenceSnapshot(tampered)).toThrow('digest mismatch');
-    // 只有 formatVersion 1（過渡，#1883）。
+    // 只有 formatVersion 1（過渡）。
     for (const formatVersion of [2, 3])
       expect(() => parsePersistenceSnapshot({ ...schema, formatVersion })).toThrow(
         'normalization version',
@@ -1398,75 +1357,11 @@ describe('明確的同版決定', () => {
   });
 });
 
-// ── 真抽取器：⓪b-1 那種夾具樹（tsconfig.base.json、@nexus/core 的 SessionEventMap 與 StoredSessionHeader） ──
-
-const PAYLOAD = 'harness/packages/fixture-payload/src/types.ts';
-const SESSION_LOG = 'harness/packages/nexus-core/src/session-log.ts';
-const SESSION_STORE = 'harness/packages/nexus-core/src/session-store.ts';
-const HEADER_50 =
-  'export interface StoredSessionHeader { readonly version: 50; readonly id: string; readonly createdAt: number }\n';
-
-function put(root: string, file: string, source: string): void {
-  const path = join(root, file);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, source);
-}
+// ── 真抽取器：夾具樹（tsconfig.base.json、@nexus/core 的 SessionEventMap 與 StoredSessionHeader） ──
 
 function sourceTree(payload: string): string {
-  // realpath：macOS 的暫存目錄經過 /var → /private/var 的連結，編譯器解出來的檔名是真路徑。
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'nexus-persistence-changes-tree-')));
+  const root = typeGraphTree('nexus-persistence-changes-tree-', payload, { docs: true });
   roots.push(root);
-  put(
-    root,
-    'tsconfig.base.json',
-    JSON.stringify({
-      compilerOptions: {
-        target: 'ES2023',
-        lib: ['ES2023'],
-        module: 'ESNext',
-        moduleResolution: 'bundler',
-        strict: true,
-        skipLibCheck: true,
-        types: [],
-        paths: {
-          '@nexus/core': ['./harness/packages/nexus-core/src/index.ts'],
-          '@fixture/payload': [`./${PAYLOAD}`],
-        },
-      },
-    }),
-  );
-  mkdirSync(join(root, 'harness', 'apps', 'harness', 'src'), { recursive: true });
-  put(
-    root,
-    'harness/apps/harness/src/jsonl-session-store.ts',
-    "import type { StoredSessionHeader } from '@nexus/core';\nexport interface JsonlHeaderLine extends StoredSessionHeader { readonly type: 'session' }\n",
-  );
-  put(root, PAYLOAD, payload);
-  put(
-    root,
-    'harness/packages/nexus-core/src/index.ts',
-    [
-      "export type { SessionEvent, SessionEventMap } from './session-log.js';",
-      "export type { StoredSessionHeader } from './session-store.js';",
-      '',
-    ].join('\n'),
-  );
-  put(root, SESSION_STORE, HEADER_50);
-  put(
-    root,
-    SESSION_LOG,
-    `
-import type { Payload } from '@fixture/payload';
-export interface SessionEventMap {
-  'test/record': Payload;
-}
-export type SessionEventType = keyof SessionEventMap;
-export type SessionEvent<T extends SessionEventType = SessionEventType> = T extends SessionEventType
-  ? { readonly type: T; readonly seq: number; readonly time: number; readonly data: SessionEventMap[T] }
-  : never;
-`,
-  );
-  mkdirSync(join(root, 'docs'), { recursive: true });
   return root;
 }
 

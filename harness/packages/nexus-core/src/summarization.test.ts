@@ -38,7 +38,7 @@ function longHistory(count: number): BaseMessage[] {
 }
 
 /**
- * 每則都墊長的歷史：框好的摘要比被取代那段小才會提交（#1396），框架（含歷史檔路徑）約 60–70 token，
+ * 每則都墊長的歷史：框好的摘要比被取代那段小才會提交，框架（含歷史檔路徑）約 60–70 token，
  * 一則「問 0」連它都比不過。要走到「摘要真的提交」的測試用這一份。
  */
 function fatHistory(count: number): BaseMessage[] {
@@ -223,7 +223,7 @@ describe('壓力閘門接在有效串上（接線）', () => {
 
   /**
    * 對照組：同一道門檻、沒有摘要事件、尾巴只留最後一則——這一步真的會摘要，壓力是真的到了，這時候就該剪。
-   * 歷史墊長，框好的摘要才比被取代的那段小、提交得了（#1396）。
+   * 歷史墊長，框好的摘要才比被取代的那段小、提交得了。
    */
   it('沒有摘要事件、摘得到東西時就會被剪', async () => {
     const seen = await messagesSeenByModel(
@@ -258,8 +258,8 @@ describe('壓力閘門接在有效串上（接線）', () => {
 });
 
 /**
- * **`context/measure` 帶 `messagesCompactable`**（[#1443](https://github.com/DemianLi/nexus-agent/issues/1443)）：`messages` 那道到了的話
- * 摘不摘得到東西。web 的用量環靠它分辨「70／60 則」是真的要摘要，還是尾巴蓋住全部、什麼都不會發生（#1441）。
+ * **`context/measure` 帶 `messagesCompactable`**：`messages` 那道到了的話
+ * 摘不摘得到東西。web 的用量環靠它分辨「70／60 則」是真的要摘要，還是尾巴蓋住全部、什麼都不會發生。
  *
  * 一律走 `createSummarizer` 加出廠門檻與出廠的 `truncateArgs`（20／20）：這一格要等於那一步交給基座的保留決定，只有走完整條鏈才問得到。
  */
@@ -452,7 +452,7 @@ describe('context/measure 帶 messagesCompactable（接線）', () => {
 });
 
 /**
- * **`context/measure` 帶 `breakdown`**（[#1571](https://github.com/DemianLi/nexus-agent/issues/1571) N1193）：系統提示、工具定義、對話訊息各約多少 token。
+ * **`context/measure` 帶 `breakdown`**：系統提示、工具定義、對話訊息各約多少 token。
  * 一律走 `createSummarizer`，看日誌上摘要器真的寫的那一筆——拿掉 `withTokenBudget` 寫 `breakdown` 的那幾行，這一組全紅。
  */
 describe('context/measure 帶 breakdown（接線）', () => {
@@ -685,7 +685,7 @@ describe('context/measure 帶 breakdown（接線）', () => {
 });
 
 /**
- * **`compaction/summary` 帶 `durationMs`**（[#2774](https://github.com/DemianLi/nexus-agent/issues/2774)）：生摘要那一次模型呼叫的牆鐘。
+ * **`compaction/summary` 帶 `durationMs`**：生摘要那一次模型呼叫的牆鐘。
  * 走 `createSummarizer`，生摘要的假模型固定等一段時間才回。
  */
 describe('compaction/summary 帶 durationMs（接線）', () => {
@@ -737,7 +737,7 @@ describe('compaction/summary 帶 durationMs（接線）', () => {
 });
 
 /**
- * **生摘要的那次呼叫帶「不上線」的標記，交下去的是本尊**（[#584](https://github.com/DemianLi/nexus-agent/issues/584)）。
+ * **生摘要的那次呼叫帶「不上線」的標記，交下去的是本尊**。
  *
  * 即時與重新整理對得上的那條驗收在 `harness/apps/harness/src/context-pressure.test.ts`，走的是產品路徑。那條驗不到「換回本尊」：
  * 主模型那次先經過 `bindTools`，拿到的是新實例，替身的 `invoke` 本來就碰不到它。換回本尊防的是下一層直接
@@ -800,7 +800,7 @@ describe('生摘要的那次呼叫不上線（接線）', () => {
 });
 
 /**
- * **`tokens` 門檻由錨定估算比，超過就借基座的溢出恢復路徑摘要**（[#588](https://github.com/DemianLi/nexus-agent/issues/588)）。
+ * **`tokens` 門檻由錨定估算比，超過就借基座的溢出恢復路徑摘要**。
  *
  * 走真的 `createSummarizationMiddleware`：這一層靠的是基座那條 `catch` 真的認得我們拋的那顆、而且只在它接得住的
  * 地方拋，用替身驗不到。
@@ -877,7 +877,7 @@ describe('tokens 門檻（接線）', () => {
     expect(sent).toHaveLength(1);
     expect(String(sent[0]!.messages[0]!.content)).toContain('這是摘要。');
     expect(sent[0]!.messages).toHaveLength(3);
-    // 切點落在組裝的切點表（#2416），回到圖上的是模型那一步的回覆，不是帶私有鍵的 Command。
+    // 切點落在組裝的切點表，回到圖上的是模型那一步的回覆，不是帶私有鍵的 Command。
     expect(result).toBeInstanceOf(AIMessage);
     expect((result as AIMessage).content).toBe('好。');
   });
@@ -978,7 +978,7 @@ describe('tokens 門檻（接線）', () => {
 });
 
 /**
- * **摘要器看到的附件是文字，留給主模型的仍是原本的區塊**（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）。
+ * **摘要器看到的附件是文字，留給主模型的仍是原本的區塊**。
  *
  * 基座把訊息串成文字時，對不認得的區塊只寫 `[nexus-file]`；沒有這一層，摘要與歷史檔裡就沒有「使用者附過哪個檔、存在哪」。
  * 另一頭同樣要釘：留下來的那則訊息裡有圖，主模型還要看，換成文字只能發生在摘要的輸入上。
@@ -1067,14 +1067,14 @@ describe('摘要輸入裡的附件', () => {
       expect(prompt).not.toContain('[nexus-file]');
       expect(prompt).not.toContain('[nexus-image]');
     }
-    // 前提：摘要真的提交了（交下去的是「摘要 ＋ 留下的兩則」），不是被 shrink 檢查擋掉後照原串送（#1396）。
+    // 前提：摘要真的提交了（交下去的是「摘要 ＋ 留下的兩則」），不是被 shrink 檢查擋掉後照原串送。
     expect(sent).toHaveLength(3);
     // 留下的那則：同一個物件、區塊沒被換。
     expect(sent.at(-2)).toBe(kept);
   });
 
   it('沒有附件時，訊息串原樣進基座', async () => {
-    // 訊息要夠長（#1396）：見 `fatHistory`。
+    // 訊息要夠長：見 `fatHistory`。
     const { prompts, sent } = await summarize(fatHistory(6));
     // 索引條目一次、現況一次。
     expect(prompts).toHaveLength(2);

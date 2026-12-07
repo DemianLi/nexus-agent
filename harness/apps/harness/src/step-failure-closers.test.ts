@@ -1,11 +1,11 @@
 /**
- * 一輪失敗時，當場替沒配到結果的工具呼叫補錯誤結果（[#2029](https://github.com/DemianLi/nexus-agent/issues/2029)）。
+ * 一輪失敗時，當場替沒配到結果的工具呼叫補錯誤結果。
  *
- * 真的 `createNexusAgent`＋真的 `ThreadPump`，掛上不變量配套入口。失敗用遞迴上限造：上限 4 剛好撞在模型那一步之後、
+ * 真的 `createNexusAgent`＋真的 `ThreadPump`，掛上 core 的跨筆關係檢查。失敗用遞迴上限造：上限 4 剛好撞在模型那一步之後、
  * 工具那一步之前，日誌上有一則帶兩顆呼叫的 `assistant/message`，兩顆都還沒記 `tool/call`（量過：上限 3 撞在模型呼叫之前，5、6 撞在工具跑完之後）。
  *
  * 量的是：
- * 1. 日誌在 `turn/failed` 之前有兩顆配對的錯誤結果，句子與碼同續接的補結，不變量不報違規。
+ * 1. 日誌在 `turn/failed` 之前有兩顆配對的錯誤結果，句子與碼同續接的補結，跨筆關係沒有違規。
  * 2. 同一顆呼叫只補一次：同一個行程的下一輪、續接的兩條路（寫回補結、從日誌推歷史）、同一步的兄弟呼叫都量。
  * 3. 補寫也失敗：兩個錯都帶出來，原錯的分類照舊。
  *
@@ -22,8 +22,7 @@ import {
   TOOL_NOT_STARTED,
   TOOL_NOT_STARTED_TEXT,
 } from '@nexus/core';
-import type { InvariantError, PluginEntry, SessionEvent } from '@nexus/core';
-import { createCoreInvariantPlugin } from '@nexus/core/invariant';
+import type { PluginEntry, SessionEvent } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -34,6 +33,7 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
 
 const THREAD = 'step-failure';
 /** 撞在第一次模型呼叫之後、工具那一步之前的遞迴上限（量過）。 */
@@ -79,18 +79,17 @@ async function assemble(
     readonly wrapAgent?: (agent: PumpAgent) => PumpAgent;
   } = {},
 ) {
-  const violations: InvariantError[] = [];
+  const violations: string[] = [];
   const model = new ScriptedChatModel({ turns });
   const built = await createNexusAgent({
     model,
     checkpointer: new MemorySaver(),
-    plugins: [...(options.plugins ?? [PINGS]), createCoreInvariantPlugin()],
+    plugins: [...(options.plugins ?? [PINGS])],
     recursionLimit: options.recursionLimit ?? FAILS_BEFORE_TOOLS,
-    onInvariantViolation: (error) => violations.push(error),
   });
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   const pump = new ThreadPump(options.wrapAgent?.(agent) ?? agent, THREAD);
-  // 產品接線那一口：不變量要經它才掛得上（`built.attachSession` 只接參與者）。
+  watchSessionRelationships(pump.sessions, violations);
   const attachment = composeAttachSessions(built)(pump.sessions);
   cleanups.push(async () => {
     await attachment.detach();
@@ -112,7 +111,7 @@ const resultsOf = (events: readonly SessionEvent[], callId: string) =>
   );
 
 describe('一輪失敗時補上沒配到結果的呼叫（#2029）', () => {
-  it('一步兩顆呼叫、工具還沒開始就失敗：turn/failed 之前有兩顆「還沒開始」的錯誤結果，不變量不報違規', async () => {
+  it('一步兩顆呼叫、工具還沒開始就失敗：turn/failed 之前有兩顆「還沒開始」的錯誤結果，跨筆關係沒有違規', async () => {
     const { pump, violations } = await assemble([TWO_CALLS, { content: '收尾。' }]);
     const failure = await pump
       .submit({ kind: 'message', text: '跑' })
@@ -191,14 +190,8 @@ describe('一輪失敗時補上沒配到結果的呼叫（#2029）', () => {
       wrapAgent: (agent) =>
         new Proxy(agent, {
           get(target, key, receiver) {
-            // 寫回對話那一步：`langgraph` 是 `updateState`，native 是 `appendLoggedMessages`。只換 agent 本來就有的那一支。
-            if (key === 'updateState' && 'updateState' in target) {
+            if (key === 'appendLoggedMessages') {
               return () => Promise.reject(new Error(WRITE_FAILED));
-            }
-            if (key === 'appendLoggedMessages' && 'appendLoggedMessages' in target) {
-              return () => {
-                throw new Error(WRITE_FAILED);
-              };
             }
             const value: unknown = Reflect.get(target, key, receiver);
             return typeof value === 'function'

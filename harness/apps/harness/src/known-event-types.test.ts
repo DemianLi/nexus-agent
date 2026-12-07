@@ -1,6 +1,5 @@
 /**
- * 認得的事件種類表（`@nexus/core` 的 `known-event-types.ts`）是生成的，這裡驗兩件事
- * （[#679](https://github.com/DemianLi/nexus-agent/issues/679) 第 4 步）：
+ * 認得的事件種類表（`@nexus/core` 的 `known-event-types.ts`）是生成的，這裡驗兩件事：
  *
  * 1. **沒過期**：重新掃一遍所有 `SessionEventMap` 宣告，渲染出來的全文要和已提交的檔逐字相同。忘了重新生成的人在這裡
  *    紅，訊息直接印出該跑的指令。
@@ -18,7 +17,7 @@ import {
   KNOWN_EVENT_TYPES_REGENERATE,
   renderKnownEventTypes,
 } from './known-event-types-catalog.js';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 
 const ROOTS = ['harness/packages', 'harness/apps/harness/src'];
 

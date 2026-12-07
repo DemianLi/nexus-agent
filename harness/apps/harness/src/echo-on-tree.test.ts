@@ -6,8 +6,7 @@
  * 「這一條 thread 有沒有 echo」看的是模型**實際收到**的工具（`ScriptedChatModel.boundTools`），不是清單長什麼樣。
  */
 
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SessionRegistry } from '@nexus/core';
@@ -17,6 +16,7 @@ import { createCliAgent } from './assembly-root.js';
 import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
 import { ECHO_TOOL_NAME } from './echo.fixture.js';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
 import { changePlugin } from './plugin-change.js';
@@ -30,19 +30,18 @@ import {
 import { installTreeListing } from './install-tree.fixture.js';
 import { journalPathOf, readJournalText } from './plugin-journal.fixture.js';
 import type { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function home(): { dir: string; env: NodeJS.ProcessEnv } {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-echo-tree-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-echo-tree-', { mode: 0o700 });
   return { dir, env: { [HARNESS_HOME_ENV]: dir } };
 }
 
@@ -68,8 +67,16 @@ async function attachedCliAgent(...args: Parameters<typeof createCliAgent>) {
 }
 
 /** 一條 thread 的組裝：讀清單（帶樹，臨界區）→ 組 agent → 打一輪讓模型綁工具 → 交回綁了什麼。 */
-async function openThread(root: CordisRoot, env: NodeJS.ProcessEnv, thread: string) {
-  const loaded = await loadDefaultPlugins({ env }, { tree: root.tree });
+async function openThread(
+  root: CordisRoot,
+  env: NodeJS.ProcessEnv,
+  thread: string,
+  { journalOnly = false }: { journalOnly?: boolean } = {},
+) {
+  const loaded = await loadDefaultPlugins(
+    { env, ...(!journalOnly && { patches: [OPTIONAL_ROWS_PATCH] }) },
+    { tree: root.tree },
+  );
   const built = await attachedCliAgent({ live: false }, loaded.plugins);
   await built.agent.invoke(toAgentInvocation('看一下。'), { configurable: { thread_id: thread } });
   const names = (built.model as ScriptedChatModel).boundTools.map(
@@ -85,7 +92,10 @@ describe('D：清單沒變，echo 經樹進來，跟沒上樹之前模型收到�
   it('出貨清單上的 echo 是橋接列，位置、id、名字都沒變', async () => {
     const { env } = home();
     const root = newRoot();
-    const loaded = await loadDefaultPlugins({ env }, { tree: root.tree });
+    const loaded = await loadDefaultPlugins(
+      { env, patches: [OPTIONAL_ROWS_PATCH] },
+      { tree: root.tree },
+    );
     const echo = rowOf(loaded, 'echo');
     expect(echo).toBeDefined();
     expect(echo !== undefined && isBridgeEntry(echo)).toBe(true);
@@ -105,7 +115,7 @@ describe('D：清單沒變，echo 經樹進來，跟沒上樹之前模型收到�
   });
 
   it('沒有樹的呼叫端（手搭清單、shippedPlugins）拿到同一個工具，走的是同一條路', async () => {
-    const detached = await loadPluginConfig({});
+    const detached = await loadPluginConfig({ overlays: [OPTIONAL_ROWS_PATCH] });
     const built = await attachedCliAgent({ live: false }, detached.plugins);
     await built.agent.invoke(toAgentInvocation('看一下。'), { configurable: { thread_id: 'd' } });
     const names = (built.model as ScriptedChatModel).boundTools.map(
@@ -119,7 +129,10 @@ describe('D：清單沒變，echo 經樹進來，跟沒上樹之前模型收到�
     const { env } = home();
     const root = newRoot();
     const onTree = await openThread(root, env, 'a');
-    const detached = await loadPluginConfig({ shippedLayers: [] });
+    const detached = await loadPluginConfig({
+      shippedLayers: [],
+      overlays: [OPTIONAL_ROWS_PATCH],
+    });
     const built = await attachedCliAgent({ live: false }, detached.plugins);
     await built.agent.invoke(toAgentInvocation('看一下。'), { configurable: { thread_id: 'b' } });
     const names = (built.model as ScriptedChatModel).boundTools.map(
@@ -137,7 +150,8 @@ describe('E：寫入口停用 echo', () => {
     const shipped = readFileSync(shippedConfigPath(), 'utf8');
     const installBefore = installTreeListing();
     const root = newRoot();
-    const first = await openThread(root, env, 'open');
+    await changePlugin({ op: 'enable', id: 'echo' }, { env });
+    const first = await openThread(root, env, 'open', { journalOnly: true });
     expect(first.names).toContain(ECHO_TOOL_NAME);
     const filesBefore = readdirSync(dir).sort();
     const linesBefore = readJournalText(dir).split('\n').filter(Boolean).length;
@@ -146,7 +160,7 @@ describe('E：寫入口停用 echo', () => {
     expect(readJournalText(dir).split('\n').filter(Boolean).length).toBe(linesBefore + 1);
 
     // 寫入之後**立刻**開的 thread 就看到新值：不靠等待時間的運氣。
-    const second = await openThread(root, env, 'after-disable');
+    const second = await openThread(root, env, 'after-disable', { journalOnly: true });
     expect(second.names).not.toContain(ECHO_TOOL_NAME);
     // 樹上那一列也卸了。
     const tree = await root.tree.context();
@@ -159,7 +173,7 @@ describe('E：寫入口停用 echo', () => {
     await expect(echo?.invoke({ message: '嗨' })).resolves.toBe('回聲：嗨');
 
     await changePlugin({ op: 'enable', id: 'echo' }, { env });
-    const third = await openThread(root, env, 'after-enable');
+    const third = await openThread(root, env, 'after-enable', { journalOnly: true });
     expect(third.names).toContain(ECHO_TOOL_NAME);
 
     // 沒有任何檔被 Include 寫：出貨檔一個位元組沒變，home 只多紀錄與快照那一類（沒有 tmp、沒有 cordis.yml 副本）。
@@ -247,7 +261,10 @@ describe('並發：同時讀不同的清單，每一份拿到的工具跟自己�
     });
     const loads = await Promise.all(
       overlays.map((file) =>
-        loadDefaultPlugins({ env, patches: [file], warn: () => {} }, { tree: root.tree }),
+        loadDefaultPlugins(
+          { env, patches: [file, OPTIONAL_ROWS_PATCH], warn: () => {} },
+          { tree: root.tree },
+        ),
       ),
     );
     for (const [index, loaded] of loads.entries()) {
@@ -271,7 +288,10 @@ describe('H：快照與列分類對 echo 的描述', () => {
   it('樹上的 echo 在快照裡是啟用、掉了的階段不變', async () => {
     const { env } = home();
     const root = newRoot();
-    const loaded = await loadDefaultPlugins({ env }, { tree: root.tree });
+    const loaded = await loadDefaultPlugins(
+      { env, patches: [OPTIONAL_ROWS_PATCH] },
+      { tree: root.tree },
+    );
     const row = loaded.rows.get(rowOf(loaded, 'echo') as never);
     expect(row).toEqual({ id: 'echo', module: '@nexus/plugin-echo' });
     expect(loaded.ids).toContain('echo');
@@ -303,9 +323,7 @@ describe('寫回三路徑：Include 不寫檔、安裝樹不多出檔', () => {
 
 describe('resolveEntryModule 的判別', () => {
   function writeModule(name: string, source: string): string {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-echo-mod-'));
-    chmodSync(dir, 0o700);
-    temporary.push(dir);
+    const dir = temps.tempDir('nexus-echo-mod-', { mode: 0o700 });
     const path = join(dir, name);
     writeFileSync(path, source, { mode: 0o600 });
     chmodSync(path, 0o600);

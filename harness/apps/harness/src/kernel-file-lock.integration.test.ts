@@ -1,28 +1,25 @@
 /**
- * 真的 spawner 拿真的鎖（#2253）：走 `lockFileExclusive`，第二個行程搶不到，持有者 SIGKILL 之後拿得到。
+ * 真的 spawner 拿真的鎖：走 `lockFileExclusive`，第二個行程搶不到，持有者 SIGKILL 之後拿得到。
  * 只在 Linux 跑，`NEXUS_SPAWNER_BIN` 指到執行檔；CI 的 `sandbox-spawner` job 會設，其他地方跳過。
  */
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { lockFileExclusive, spawnerFlock } from './kernel-file-lock.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const BINARY = process.env.NEXUS_SPAWNER_BIN;
 
 let dir: string;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-lock-real-'));
-});
-
-afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  dir = temps.tempDir('nexus-kernel-lock-real-');
 });
 
 describe.skipIf(BINARY === undefined)('真的 spawner', () => {

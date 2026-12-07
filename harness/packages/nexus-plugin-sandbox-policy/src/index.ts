@@ -20,9 +20,7 @@
  *    「Do not refuse a required modification from this policy alone: try an available tool
  *    normally and follow any denial and escalation guidance it returns.」少了這句，模型會
  *    把政策當成「這件事做不到」，於是連試都不試——**那是把一道圍堵變成一個能力謊報**。
- *    **後半句「and escalation guidance」曾經刻意沒抄**：那時我們一句升級指引都沒發，抄了
- *    就是指向一個不存在的東西。升級那一刀（`sandbox-escalation.ts`）落地之後補回來了——
- *    指引騎在拒絕上，這句話叫模型照著做。**模式名不進這一句**，升到哪幾格是工具 schema
+ *    **後半句「and escalation guidance」也抄**：指引騎在拒絕上（`sandbox-escalation.ts`），這句話叫模型照著做。**模式名不進這一句**，升到哪幾格是工具 schema
  *    的 enum 的事，照 dsh 的分工。
  * 3. **`workspace-write` 那一句要指名可寫根。** 「在工作區之內」對模型不是一個位址。
  *
@@ -54,11 +52,10 @@
  * `harness/apps/harness/cordis.yml` 的一列（`sandbox-policy`），掛不掛不再由組裝點的條件判，**分支搬進這個 plugin**，照 dsh：
  *
  * - **政策段落無條件貢獻**（dsh `packages/sandbox/sandbox-policy/src/index.ts:141-150`，`477b4f4`），措辭刻意不宣稱掛了哪些能力
- *   （同檔 `:41`）。**所以我們那句話改成不宣稱圍堵**——以前說「改不動任何檔案」「工作區根之下的變更直接放行」，是把「有一道 fence
- *   在擋」當前提；現在每一句都限定在「受檔案沙箱管的可用操作」（dsh 的措辭），有沒有圍堵都為真。
+ *   （同檔 `:41`）。**所以我們那句話不宣稱圍堵**：每一句都限定在「受檔案沙箱管的可用操作」（dsh 的措辭），有沒有圍堵都為真。
  * - **看「有沒有圍堵」的是消費端，而且各自反應不同**（dsh `packages/fs/tool-fs/src/sandbox.ts:7` 稱之為 capability fact，
  *   `ctx.fs.sandboxMode`）。我們對應的事實是組裝點經 host 服務交的 {@link FS_CONTAINMENT_SERVICE}：**不拿 `sandboxPolicy`
- *   服務在不在當訊號**——那是控制器，不是事實。有圍堵：控制器、可寫根、`WORKSPACE_CAPABILITY`、`sandbox/mode`、升級
+ *   服務在不在當訊號**。有圍堵：控制器、可寫根、`WORKSPACE_CAPABILITY`、`sandbox/mode`、升級
  *   全部掛上。沒有圍堵：只貢獻那一句話，其餘一樣都不掛（沒有東西可以切、可以升、可以記）。
  * - **有圍堵卻缺 `sandboxPolicy` 服務：載入當場拋**，訊息指名缺什麼（dsh 的 `tool-str-replace-editor` 有圍堵卻缺政策時同樣當場拋，
  *   `packages/fs/tool-str-replace-editor/src/index.ts:71-74`）。不把「沒有圍堵」與「有圍堵但缺件」併成同一種無聲退路。
@@ -75,20 +72,32 @@
  */
 
 import { CHANNEL_SERVICE } from '@nexus/approval-channel';
-import type { Context } from '@nexus/cordis';
-import { SHARED_WORKSPACE_SERVICE } from '@nexus/fs';
+import {
+  CONTAINED_FILESYSTEM,
+  FS_CONTAINMENT_SERVICE,
+  SANDBOX_MODE_CONTRACT_VERSION,
+  SANDBOX_MODE_SERVICE,
+  SANDBOX_POLICY_SERVICE,
+  SHARED_WORKSPACE_SERVICE,
+} from '@nexus/fs';
+import type { SandboxModeService, SandboxPolicyService } from '@nexus/fs';
 import { APPROVAL_POLICY_SERVICE } from '@nexus/permission-presets';
 import type { SandboxMode } from '@nexus/permission-presets';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
+import {
+  defineHandle,
+  defineManifestV2,
+  definePluginV2,
+  defineProvide,
+  defineHooks,
+} from '@nexus/sdk/v2';
 import type { SessionSubject } from '@nexus/session';
 import { SECTION_ORDERS } from '@nexus/system-prompt';
 import { REFERENCE_RULE } from '@nexus/tool-result';
-import { toolsToken } from '@nexus/tools';
-import type { ToolThread, ToolThreadSection } from '@nexus/tools';
+import type { ToolRegistry, ToolThread, ToolThreadSection } from '@nexus/tools';
 import { z } from 'zod';
 
 import { registerSandboxEscalation } from './sandbox-escalation.js';
-import type { SandboxModeController } from './sandbox-mode.js';
+import { SandboxModeController } from './sandbox-mode.js';
 
 /** 政策句那一段的名字。 */
 export const SANDBOX_POLICY_SECTION_NAME = 'sandbox:policy';
@@ -103,7 +112,6 @@ const DELEGATION_TOOL_NAME = 'task';
  * （`packages/sandbox/sandbox-policy/src/index.ts` 的 `renderPolicyContext`，`5badb15`）。
  *
  * 這個限定是句子「不宣稱圍堵」的來源：沒有圍堵的組裝上，沒有任何操作受沙箱管，句子照樣為真，
- * 不會暗示根外被擋著。以前的措辭（「改不動任何檔案」「直接放行」）把一道 fence 當前提，沒有圍堵時是謊。
  *
  * **登記：可寫根用工具的位址空間指名（`/`），不給主機路徑**，理由見模組註解的登記。**沒有圍堵時不帶根**
  * （沒有一個「可寫根」可指名；也不能叫模型別傳主機路徑，那是 `virtualMode` 圍堵才有的位址規則）。
@@ -128,7 +136,7 @@ export function sandboxPolicySentence(
   const shared =
     options.sharedPrefix === undefined
       ? ''
-      : `共用參考區在 \`${options.sharedPrefix}\`，唯讀：可以讀、搜尋，寫入一律被拒，不會因為檔案政策放寬而變成可寫。` +
+      : ` Shared reference area at \`${options.sharedPrefix}\`, read-only: you can read and search it; writes are always rejected, even if the file policy is widened.` +
         sharedContentSentence(options.sharedPrefix);
   return policyBody(mode, options.contained ?? true) + shared;
 }
@@ -154,19 +162,19 @@ function policyBody(mode: SandboxMode, contained: boolean): string {
   switch (mode) {
     case 'read-only':
       return (
-        '目前的檔案政策：read-only。受檔案沙箱管的可用操作，在這個常態模式下不能變更檔案。' +
-        '**不要只因這個政策就拒絕必要的修改**：照常去呼叫可用的工具，照它回的拒絕與升級指引決定下一步。'
+        'Current file policy: read-only. Sandboxed operations cannot change files in this mode. ' +
+        '**Do not refuse a needed change just because of this**: call the tool and follow the refusal and escalation guidance it returns.'
       );
     case 'workspace-write':
       return (
-        '目前的檔案政策：workspace-write。受檔案沙箱管的可用操作可以變更' +
+        'Current file policy: workspace-write. Sandboxed operations may change files under ' +
         (contained
-          ? '工作區根之下的檔案（檔案工具的路徑一律從 `/` 寫起，`/` 就是工作區根，例如 `/src/index.ts`、`/notes/todo.md`；' +
-            '不要把磁碟上的絕對路徑傳給檔案工具，那會被當成工作區根底下的一條子路徑）。'
-          : '工作區之下的檔案。')
+          ? 'the workspace root (file tool paths start at `/`, which is that root, e.g. `/src/index.ts`; ' +
+            'never pass on-disk absolute paths, they are read as paths under the root).'
+          : 'the workspace.')
       );
     case 'danger-full-access':
-      return '目前的檔案政策：danger-full-access。受檔案沙箱管的可用操作，檔案變更不受限制。';
+      return 'Current file policy: danger-full-access. Sandboxed file changes are unrestricted.';
   }
 }
 
@@ -176,61 +184,7 @@ function policyBody(mode: SandboxMode, contained: boolean): string {
  */
 export const UNCONTAINED_POLICY_MODE: SandboxMode = 'workspace-write';
 
-/**
- * 圍堵政策這個服務的名字。**有圍堵時是硬相依**：{@link FS_CONTAINMENT_SERVICE} 在而它不在，{@link mountSandboxPolicy}
- * 組 thread 時當場拋。沒有圍堵時不需要它。
- */
-export const SANDBOX_POLICY_SERVICE = 'sandboxPolicy';
-
-/**
- * 圍堵政策的協作者：**這次組裝那一格，加上可寫根**。
- *
- * **傳控制器不傳值**：fence 跟它讀同一顆，兩邊各存一份快照的話，切換那天畫面上講的與
- * 實際擋的會是兩格。
- *
- * **登記：這個包裝物件是我們的，不是 dsh 的形狀。** dsh 的 `SandboxPolicyService` 自己
- * **就是**服務，`workspaceRoot` 是它身上的一個欄位
- * （`references/deepseek-harness/packages/sandbox/sandbox-policy/src/index.ts:110`、`:124`，
- * SHA `6b1808f`），而且控制器由那顆 plugin 自己擁有、Config 收 `{ mode, workspaceRoot }`。
- * 我們表達不出那個形狀：我們的 fence 是 `ContainedFilesystemBackend`，由組裝點建、經
- * `createNexusAgent({ backend })` 交出去，**比 `loadPlugins` 早**，而 deepagents 的
- * backend 是建構參數。所以退到最接近的實作——組裝點擁有控制器，連 `rootDir` 一起注入。
- */
-export interface SandboxPolicyService {
-  /** 這次組裝那一格。 */
-  readonly controller: SandboxModeController;
-  /** 可寫根在主機上的絕對路徑。只用在 `/permission` 報給人看（`@nexus/plugin-permission-presets`）；講給模型聽的那句不用它，理由見模組註解的登記。 */
-  readonly rootDir: string;
-  /**
-   * 這個目標是不是不論模式、不認領 grant 都寫不進去；是的話回理由。升級工具據它不掛核准卡（#2078）。
-   * 判斷跟 fence 擋變更的是同一份規則，所以由組裝點從 fence 拿來交。省略＝沒有這種目標。
-   */
-  readonly reservedReason?: (target: string) => Promise<string | undefined>;
-}
-
-/**
- * 「這次組裝的檔案系統有圍堵」這一格事實的服務名，對應 dsh 的 `ctx.fs.sandboxMode`（capability fact，
- * `packages/fs/tool-fs/src/sandbox.ts:7`）：**有就是有圍堵，沒有就是沒有**。由組裝點經 host 服務交，與
- * {@link SANDBOX_POLICY_SERVICE}（控制器）分開——訊號不能是控制器在不在。
- */
-export const FS_CONTAINMENT_SERVICE = 'fsContainment';
-
-/** 圍堵這件事實。**內容只是個標記**：誰在擋、擋在哪是 {@link SandboxPolicyService} 的事。 */
-export interface FsContainment {
-  readonly kind: 'contained-filesystem';
-}
-
-/** 組裝點交 {@link FS_CONTAINMENT_SERVICE} 時用的那顆值（組裝點與手掛測試共用，免得各自拼字面量）。 */
-export const CONTAINED_FILESYSTEM: FsContainment = { kind: 'contained-filesystem' };
-
-declare module '@nexus/core' {
-  interface NexusServices {
-    /** 圍堵政策的協作者。見 {@link SANDBOX_POLICY_SERVICE}。 */
-    sandboxPolicy: SandboxPolicyService;
-    /** 檔案系統有圍堵這件事實。見 {@link FS_CONTAINMENT_SERVICE}。 */
-    fsContainment: FsContainment;
-  }
-}
+export { CONTAINED_FILESYSTEM, FS_CONTAINMENT_SERVICE, SANDBOX_POLICY_SERVICE };
 
 /**
  * 把一格模式講成一段話：系統提示詞的一段，fold 接在 `plugins.rest` 的區頭（#2414）。每次模型呼叫現算。
@@ -255,21 +209,29 @@ function policySection(
 /** 樹上那一列的插件名：橋接列的 `origin.name` 取它。 */
 export const name = 'sandbox-policy';
 
-/** 要宿主的工具接縫 `^2.7.0`：`ToolThread.on`、`join`、`provide` 從 2.7.0 起。 */
-export const inject = injectOf(need(toolsToken, '^2.7.0'));
+export type SandboxPolicyToolsHandle = Pick<ToolRegistry, 'threadSource'>;
+
+const tools = defineHandle<SandboxPolicyToolsHandle>()('tools', '^2.7.0');
 
 /**
  * 這個插件的設定：沒有，模式由 `--sandbox` 決定。manifest 的 `config` 必須是 `strictObject`（見 `@nexus/core` 的 `plugin.ts` 檔頭）。
  */
 export const Config = z.strictObject({});
 
-/** 樹上的宣告：不提供服務，只用工具接縫；每條 thread 組的時候才掛（{@link mountSandboxPolicy}）。 */
-export const manifest = defineManifest({
+const sandboxMode = defineProvide<SandboxModeService>()(
+  SANDBOX_MODE_SERVICE,
+  SANDBOX_MODE_CONTRACT_VERSION,
+);
+
+/** 樹上的宣告：提供沙箱模式服務、用工具接縫；每條 thread 組的時候才掛（{@link mountSandboxPolicy}）。 */
+export const manifest = defineManifestV2({
   id: 'sandbox-policy',
-  version: '0.6.0',
+  version: '0.8.0',
   owner: '平台團隊',
-  provides: [],
-  consumes: [{ token: toolsToken.name, range: '^2.7.0' }],
+  contract: 'v2',
+  hooks: defineHooks('thread:tools/execute', 'thread:section'),
+  provides: [sandboxMode],
+  consumes: [tools],
   config: Config,
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
@@ -306,13 +268,17 @@ function threadMethods(thread: ToolThread): {
  * {@link FS_CONTAINMENT_SERVICE} 決定，分岔的理由見模組註解。**切換入口（`/permission`）不能在沒有 fence 的組裝上出現**：
  * 一個報告「目前的檔案政策」的命令，在整道 fence 不在路徑上的時候讓人以為自己切了什麼東西。
  *
- * 控制器與可寫根走 {@link SANDBOX_POLICY_SERVICE} 注入、逐條 thread 一份，所以每次掛載才有的狀態一律活在這個函式裡。
+ * 控制器在這裡逐條 thread 建，起始值與可寫根走 {@link SANDBOX_POLICY_SERVICE} 注入，所以每次掛載才有的狀態一律活在這個函式裡。
  * {@link SANDBOX_POLICY_SERVICE} 只在有圍堵時是硬相依，所以不寫進宣告，由下面當場擋。
  *
  * @param thread - 這條 thread 的組裝。
+ * @param controllers - 建好的控制器登記到哪裡，鍵是 {@link SandboxPolicyService.thread}。
  * @throws 有圍堵卻沒有 {@link SANDBOX_POLICY_SERVICE}；有圍堵而宿主的 `ToolThread` 沒有 `on`、`join`、`provide`。
  */
-export function mountSandboxPolicy(thread: ToolThread): void {
+export function mountSandboxPolicy(
+  thread: ToolThread,
+  controllers: WeakMap<object, SandboxModeController>,
+): void {
   // 這條 thread 有唯讀共用區時，組裝點交一格共用區前綴（#1775）；沒有就是舊 thread 或 CLI，政策句不多講。
   // **與有沒有圍堵無關**：落盤關掉的新 thread 沒有圍堵（可寫根是記憶體），共用區照樣在。
   const sharedService = thread.services.get(SHARED_WORKSPACE_SERVICE);
@@ -327,16 +293,17 @@ export function mountSandboxPolicy(thread: ToolThread): void {
     );
     return;
   }
-  // 有圍堵卻沒有控制器：當場拋，訊息指名缺什麼。
   const policy = thread.services.get(SANDBOX_POLICY_SERVICE) as SandboxPolicyService | undefined;
   if (policy === undefined) {
     throw new Error(
       `sandbox-policy：檔案系統有圍堵（${FS_CONTAINMENT_SERVICE} 服務在），卻沒有 ${SANDBOX_POLICY_SERVICE} 服務` +
-        '——沒有控制器就沒有東西可以回報政策、切換或升級。組裝點要把這兩個服務一起提供。',
+        '——沒有它就不知道起始值與可寫根，沒有東西可以回報政策、切換或升級。組裝點要把這兩個服務一起提供。',
     );
   }
   const { on, join, provide } = threadMethods(thread);
-  const { controller, reservedReason } = policy;
+  const { reservedReason } = policy;
+  const controller = new SandboxModeController(policy.initialMode);
+  controllers.set(policy.thread, controller);
   const resolveMode = controller.source;
   // **這顆在，工作區就在**：`present` 據它回答「有沒有工作區」（#441），見 `@nexus/core` 的 `WORKSPACE_CAPABILITY`。
   provide('workspace');
@@ -376,34 +343,39 @@ export function mountSandboxPolicy(thread: ToolThread): void {
 /**
  * 行程級的那一次：只登記一個逐條 thread 的來源，每條 thread 組的時候才 {@link mountSandboxPolicy}。
  *
- * @param ctx - 這一列的 context。
  * @throws 宿主的工具接縫沒有 `threadSource`。
  */
-export function apply(ctx: Context): void {
-  const tools = service(ctx, toolsToken);
-  if (tools.threadSource === undefined) {
-    throw new Error('sandbox-policy 要宿主的 tools.threadSource()，這個宿主沒有提供');
-  }
-  tools.threadSource(mountSandboxPolicy, { services: SANDBOX_POLICY_HOST_SERVICES });
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, _config, signal) {
+    const controllers = new WeakMap<object, SandboxModeController>();
+    const provided = {
+      [SANDBOX_MODE_SERVICE]: {
+        forThread: (thread: object) => controllers.get(thread),
+      } satisfies SandboxModeService,
+    };
+    if (signal.aborted) return provided;
+    const registry = handles.tools;
+    if (registry.threadSource === undefined) {
+      throw new Error('sandbox-policy 要宿主的 tools.threadSource()，這個宿主沒有提供');
+    }
+    registry.threadSource((thread) => mountSandboxPolicy(thread, controllers), {
+      services: SANDBOX_POLICY_HOST_SERVICES,
+    });
+    return provided;
+  },
+});
 
-/**
- * 那顆會被切的格子，與讀它的兩個入口。
- *
- * **組裝點要 `SandboxModeController`**：它由組裝點建、經 {@link SANDBOX_POLICY_SERVICE}
- * 注進來（偏離登記見 {@link SandboxPolicyService}），所以建構那一步在 app 那側。
- * `recordedSandboxMode` 則是 `--resume` 與 serve 那兩條路上讀日誌用的。
- */
-export { recordedSandboxMode, SandboxModeController } from './sandbox-mode.js';
-export type { DelegationCeiling } from './sandbox-mode.js';
+export const apply = plugin.apply;
+
+export { SandboxModeController } from './sandbox-mode.js';
 
 /**
  * 升級那一半對外講的每一句話。
  *
  * 出成公開面是因為**驗收句要對著同一份字串**：走得到產品路徑的那些斷言住在
  * `@nexus/harness` 的 `sandbox-escalation.test.ts`（它們要跑得起一個 agent），
- * 各自複製一份措辭的話，改了話而忘了改測試就會靜靜地綠。`SANDBOX_MODE_WIDTH` 也在這一組，是給測試對照用的：`@nexus/plugin-permission-presets`
- * 自留了一份沙箱寬窄序（它不 import 這個套件），`permission-resume-narrow.test.ts` 逐格對照兩邊。
+ * 各自複製一份措辭的話，改了話而忘了改測試就會靜靜地綠。
  */
 export {
   BLANK_JUSTIFICATION_REFUSAL,
@@ -415,8 +387,6 @@ export {
   reservedTargetRefusal,
   SANDBOX_ESCALATION_HINT,
   SANDBOX_ESCALATION_TOOL_NAME,
-  SANDBOX_MODE_WIDTH,
   sharedReadOnlyRefusal,
   unaskedRefusal,
 } from './sandbox-escalation.js';
-export type { UnaskedReason } from './sandbox-escalation.js';

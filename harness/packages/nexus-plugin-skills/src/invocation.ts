@@ -10,7 +10,7 @@
  *
  * `/名字` 叫用由**一顆** listener 負責，技能的提供者可以有很多顆。`@nexus/plugin-skills` 的主入口是提供者那一半：
  * 每一列登記自己的來源，清單上可以有好幾列（`harness/apps/harness/src/skills-on-tree.test.ts` 的 F、G）。叫用是「整個行程一份」，所以單獨一列，
- * 不管有幾列 skills 都只有一位 listener，位置也由這一列決定（PM 裁決 issuecomment-6359103754 (a)；Q3 (a) 的「listener 在 plugin-skills」照舊）。
+ * 不管有幾列 skills 都只有一位 listener，位置也由這一列決定。
  *
  * - **手勢**：`SKILL_GESTURE`：前後是空白或行首行尾，所以 `/usr/bin`、`5/8`、`/deploy/x` 都不算；依第一次出現的
  *   順序去重。只看 text 區塊。
@@ -20,7 +20,7 @@
  *   造不出手勢。**沒有排除到的**：今天以後新增、卻沒帶來源也沒帶上面兩種記號的機器訊息會被當成人話——新的生產者要帶來源（#662）。
  * - **叫不出來就是一般文字**：名字找不到、或 `user-invocable: false`，不注入、不報錯。
  * - **掃描不完整就一份都不注入**：來源目錄列不出來、或讀 `SKILL.md` 遇到「不存在」以外的錯誤，這一步全叫不出來。所有來源是
- *   **一次**掃描，所以哪一處不完整都不注入、記一行 warn（PM 裁決 issuecomment-6358917124 第 1 題）。
+ *   **一次**掃描，所以哪一處不完整都不注入、記一行 warn。
  * - **落點**：由出貨清單的列序決定。`cordis.yml` 上這一列排在 `agent-instructions` 與 `time-context` 之間，所以同一次 invoke 裡依序是
  *   人話、AGENTS.md 基線、技能說明、讀數。
  * - **掃哪裡**：這次呼叫那條 thread 的 backend 與技能來源，都從同一格 fs 把手讀（`fs.forCall(invocation)`）：backend 就是組裝交給 skills
@@ -29,7 +29,7 @@
  *
  * ## 認哪些話、注入幾次
  *
- * 1. **只在 root 認**（Q1 (a)，issuecomment-6235541455）。子代理的第一句是父模型寫的 `task` 描述，日誌記成
+ * 1. **只在 root 認**。子代理的第一句是父模型寫的 `task` 描述，日誌記成
  *    `user`、圖上那則沒有來源，沒有來源就算人：子代理也認的話父模型在 `task` 描述裡寫 `/deploy`，就叫得出只給人叫的技能。`session-log.ts` 也寫明
  *    「讀 `user` 當有人在場的人，要先確定讀的是 root」。位址取自 `fs.forCall` 交回的 `address`。
  * 2. **每次 invoke 看一次「最後一則模型回覆之後」的人話**（同 `@nexus/agent-loop` 偏離 2、3）。listener 每次 invoke 跑一次、拿到的是模型看得到的整串，所以只看最後一則
@@ -52,25 +52,25 @@
  * @module
  */
 
-import { agentLoopToken } from '@nexus/agent-loop';
-import type { PreStepInjection, PreStepInvocation, PreStepListener } from '@nexus/agent-loop';
-import type { Context } from '@nexus/cordis';
-import { fsToken } from '@nexus/fs';
-import type { FsLookup } from '@nexus/fs';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
+import type {
+  AgentLoop,
+  PreStepInjection,
+  PreStepInvocation,
+  PreStepListener,
+} from '@nexus/agent-loop';
+import type { FsLookup, FsLookupService } from '@nexus/fs';
+import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
 import { isHumanSpeech, renderSkillInvocation, scanSkills } from '@nexus/skills';
 import { z } from 'zod';
 
-/** 插件在樹上的列用的名字。 */
-export const name = 'skill-invocation';
+export type SkillInvocationLoopHandle = Pick<AgentLoop, 'preStep'>;
 
-/**
- * 要的服務：`agentLoop`（`^1.4.0`，登記 listener；注入要帶自己的 `source`，1.2.0 起才有，1.1.0 的宿主會靜靜記成 `plugin`；
- * 1.4.0 起讀呼叫上的 `contextWindow`）、
- * `fs`（`^2.2.0`，呼叫當下拿這條 thread 的 backend、位址與技能來源；來源是 2.2.0 加的 `skillSources`，#1919）。範圍在這裡宣告，經
- * `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。
- */
-export const inject = injectOf(need(agentLoopToken, '^1.4.0'), need(fsToken, '^2.2.0'));
+export type SkillInvocationFsHandle = Pick<FsLookupService, 'forCall'>;
+
+const agentLoop = defineHandle<SkillInvocationLoopHandle>()('agentLoop', '^1.4.0');
+
+/** `^2.2.0`：呼叫當下拿這條 thread 的 backend、位址與技能來源；來源是 2.2.0 加的 `skillSources`（#1919）。 */
+const fs = defineHandle<SkillInvocationFsHandle>()('fs', '^2.2.0');
 
 /** 一份叫用的正文最多幾個 UTF-8 位元組；同 `@nexus/core` 預算表 `skill-invocation` 那一列。 */
 export const DEFAULT_MAX_INVOCATION_BYTES = 65536;
@@ -103,36 +103,33 @@ export const Config = z.strictObject({
 /** 驗過的設定。 */
 export type SkillInvocationConfig = z.infer<typeof Config>;
 
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'skill-invocation',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
+  hooks: defineHooks('agentLoop/preStep'),
   provides: [],
-  consumes: [
-    { token: agentLoopToken.name, range: '^1.4.0' },
-    { token: fsToken.name, range: '^2.2.0' },
-  ],
+  consumes: [agentLoop, fs],
   config: Config,
   // 換程式碼要重啟行程；掛不掛與設定只影響新的 thread（#1405、決議 §3-2 第 6 條：組 thread 時取快照）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });
 
-/**
- * 掛上：登記一位 `preStep` listener。兩個服務都在這裡抓進閉包（列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫），**呼叫當下才**
- * `fs.forCall`。
- *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
- */
-export function apply(ctx: Context, config: SkillInvocationConfig): void {
-  const agentLoop = service(ctx, agentLoopToken);
-  const fs = service(ctx, fsToken);
-  agentLoop.preStep(
-    SKILL_INVOCATION_LISTENER_NAME,
-    createSkillInvocationListener({ fs: (invocation) => fs.forCall(invocation) }, config),
-  );
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    const files = handles.fs;
+    handles.agentLoop.preStep(
+      SKILL_INVOCATION_LISTENER_NAME,
+      createSkillInvocationListener({ fs: (invocation) => files.forCall(invocation) }, config),
+    );
+  },
+});
+
+export const apply = plugin.apply;
 
 /** `/名字` 叫用那位 listener 的名字：宿主拿它當 middleware 名。 */
 export const SKILL_INVOCATION_LISTENER_NAME = 'SkillInvocationMiddleware';
@@ -188,7 +185,6 @@ function requestedNames(visible: readonly BaseMessage[]): string[] {
   return requested;
 }
 
-/** {@link createSkillInvocationListener} 要的查找。測試換成替身；`apply` 換成從服務抓進閉包的那一份。 */
 export interface SkillInvocationLookups {
   /** 這次呼叫那條 thread 的 fs 把手與位址（`fs.forCall`）；把手帶著這條 thread 的 backend 與技能來源。 */
   fs(invocation: PreStepInvocation): FsLookup;

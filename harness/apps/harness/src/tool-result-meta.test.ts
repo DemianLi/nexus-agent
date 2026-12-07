@@ -1,6 +1,5 @@
 /**
- * **工具結果的結構化 `meta`**——[#617](https://github.com/DemianLi/nexus-agent/issues/617) 的驗收 1、2、4，
- * 量的是真的組裝、真的基座工具跑完之後，會話日誌那顆 `tool/result` 記下什麼、模型拿到什麼。
+ * **工具結果的結構化 `meta`**：量的是真的組裝、真的基座工具跑完之後，會話日誌那顆 `tool/result` 記下什麼、模型拿到什麼。
  *
  * 兩條 backend 都走：`--workspace` 的 `ContainedFilesystemBackend`（落磁碟，`edit` 不回 `filesUpdate`），
  * 與沒給時的 `StateBackend`（`edit` 的改後全文要從同一步的 state 讀回來）。
@@ -8,20 +7,21 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import { SessionRegistry } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { textOf } from './fixtures.js';
 
 interface Call {
   readonly name: string;
@@ -39,15 +39,6 @@ interface Logged {
 /** `n` 行的檔，第 i 行（1 起算）是 `line i`，結尾有換行。 */
 function numbered(n: number): string {
   return `${Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n')}\n`;
-}
-
-/** 工具訊息的文字：基座回的可能是字串，也可能是文字塊陣列。 */
-function textOf(message: ToolMessage | undefined): string {
-  const content = message?.content;
-  if (typeof content === 'string') return content;
-  return (content ?? [])
-    .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
-    .join('');
 }
 
 /** 擋掉一條跟這組測試無關的路徑：只為了讓組裝裡有一條 `permissions` 規則。 */
@@ -74,12 +65,9 @@ const crew: PluginEntry = {
 describe('工具結果帶結構化 meta', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-tool-result-meta-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-tool-result-meta-');
   });
 
   /**
@@ -146,7 +134,7 @@ describe('工具結果帶結構化 meta', () => {
       expect(first.offset).toBe(1);
       expect(first.totalLines).toBe(250);
       expect(first.lang).toBe('ts');
-      // 沒給 `limit`：一頁 2000 行（#602），250 行一次讀完。
+      // 沒給 `limit`：一頁 2000 行，250 行一次讀完。
       expect(first.lines).toHaveLength(250);
       expect(first.lines.map((line) => line.number)).toEqual(
         Array.from({ length: 250 }, (_, i) => i + 1),
@@ -204,8 +192,7 @@ describe('工具結果帶結構化 meta', () => {
     expect(meta.shape).toBe('matches');
     expect(meta.truncated).toBe(false);
     expect(meta.total).toBe(3);
-    // 檔案照路徑排序，跟模型看到的文字同序。b 先寫、a 後寫，列檔順序照檔案系統而定；
-    // 不照交出來的順序排的那一版在 Linux CI 上紅過（#619 之後），這裡把兩份的順序都釘死。
+    // 檔案照路徑排序，跟模型看到的文字同序。b 先寫、a 後寫，列檔順序照檔案系統而定，所以這裡把兩份的順序都釘死。
     const text = textOf(messages[0]);
     const order = meta.files.map((file) => file.path);
     expect(order).toEqual(['/a.txt', '/b.txt']);

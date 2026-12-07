@@ -18,7 +18,8 @@ import { Command } from '@langchain/langgraph';
 import { convertMessagesToCompletionsMessageParams } from '@langchain/openai';
 import { loadPlugins, SessionRegistry } from '@nexus/core';
 import type { AgentLoopKind } from '@nexus/core';
-import { McpConnectionPool, publicToolName } from '@nexus/plugin-mcp';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { publicToolName } from '@nexus/plugin-mcp';
 import { afterEach, expect, it } from 'vitest';
 
 import { HEADLESS_APPROVALS } from './agent-factory.js';
@@ -26,12 +27,13 @@ import { createCliAgent } from './assembly-root.js';
 import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
 import { CREDENTIALS_FILE, createCredentialService } from './credentials.js';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { processLaunchEnv } from './launch-env.js';
 import { toAgentInvocation } from './messages.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 const BASELINE = new URL('./mcp-on-tree.baseline.json', import.meta.url);
 const SERVER = 'srv';
@@ -378,7 +380,11 @@ async function runOne(
     chmodSync(file, 0o600);
   }
   const loaded = await loadDefaultPlugins(
-    { env: { [HARNESS_HOME_ENV]: dir }, patches: [overlay(dir, spec, marker)], warn: () => {} },
+    {
+      env: { [HARNESS_HOME_ENV]: dir },
+      patches: [OPTIONAL_ROWS_PATCH, overlay(dir, spec, marker)],
+      warn: () => {},
+    },
     { tree: root.tree },
   );
   expect(loaded.dropped).toEqual([]);
@@ -542,7 +548,10 @@ it(
     const loaded = await loadDefaultPlugins(
       {
         env: { [HARNESS_HOME_ENV]: dir },
-        patches: [overlay(dir, { server: 'legacy', second: true, secondName: SERVER }, marker)],
+        patches: [
+          OPTIONAL_ROWS_PATCH,
+          overlay(dir, { server: 'legacy', second: true, secondName: SERVER }, marker),
+        ],
         warn: () => {},
       },
       { tree: root.tree },
@@ -577,7 +586,10 @@ it(
     const loaded = await loadDefaultPlugins(
       {
         env: { [HARNESS_HOME_ENV]: dir },
-        patches: [overlay(dir, { server: 'legacy', second: true, secondName: SERVER }, marker)],
+        patches: [
+          OPTIONAL_ROWS_PATCH,
+          overlay(dir, { server: 'legacy', second: true, secondName: SERVER }, marker),
+        ],
         warn: () => {},
       },
       { tree: root.tree },

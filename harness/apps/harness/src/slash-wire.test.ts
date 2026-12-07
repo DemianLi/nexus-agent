@@ -1,8 +1,7 @@
 /**
  * 斜線命令那一條線：從瀏覽器端的 client，走真的 handler，到真的命令註冊表。
  *
- * **這一組驗的核心不是「打得到」，是「發派面明文保證序列」**
- * （[#123](https://github.com/DemianLi/nexus-agent/issues/123)）。
+ * **這一組驗的核心不是「打得到」，是「發派面明文保證序列」**。
  *
  * `@nexus/plugin-plan-mode` 的偏離註記押著一句話：`/plan` 改的是 graph state，而
  * LangGraph JS 沒有「在 invoke 之外寫 state」，所以退到「plugin 內持一格 pending
@@ -20,7 +19,6 @@
  */
 
 import type { PluginEntry, SessionLog } from '@nexus/core';
-import { createCommandsInvariantPlugin } from '@nexus/plugin-commands/invariant';
 import { createEchoPlugin } from './echo.fixture.js';
 import {
   PLAN_ALREADY_ACTIVE_MESSAGE,
@@ -34,7 +32,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { TEST_BROWSER_AUTH, loopbackRequest, shippedModelRow, shippedPlugins } from './fixtures.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = await shippedPlugins();
@@ -45,7 +42,6 @@ interface Wired {
   readonly client: WireClient;
   /** 這條 thread 的日誌。**開線之後才有**——pump 是 lazy 建的。 */
   log(): SessionLog;
-  readonly violations: readonly string[];
   close(): Promise<void>;
 }
 
@@ -63,18 +59,15 @@ afterEach(async () => {
  * （`ThreadAgent` 的說明），拿它當觀測點不需要在 handler 上開新的洞。
  */
 async function wire(plugins: readonly PluginEntry[] = shipped): Promise<Wired> {
-  const violations: string[] = [];
-  const built = await createCliAgent({ live: false }, plugins, undefined, {
-    onInvariantViolation: (error) => violations.push(error.message),
-  });
+  const built = await createCliAgent({ live: false }, plugins);
   let captured: SessionLog | undefined;
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
-      // **三件事都接，跟 `serve-run.ts` 一樣。** 計劃模式住在會話日誌上（#251 的第二刀），
+      // **接整個口，跟 `serve-run.ts` 一樣。** 計劃模式住在會話日誌上，
       // 少了參與者 `/plan` 回的是「還沒接上」——那是替身的缺，不是產品的。
       attachSessions: (sessions, backgroundPort) => {
         // 觀測 root 那一份就夠：這條線問的是「命令有沒有進日誌」，而命令是進入點寫的。
@@ -93,7 +86,6 @@ async function wire(plugins: readonly PluginEntry[] = shipped): Promise<Wired> {
       if (captured === undefined) throw new Error('這條 thread 還沒建起來');
       return captured;
     },
-    violations,
     close: () => handler.close(),
   };
   opened = wired;
@@ -138,7 +130,7 @@ describe('打得到 /plan', () => {
   });
 
   /**
-   * **`/plan <message>` 走 serve 的產品路徑**（[#776](https://github.com/DemianLi/nexus-agent/issues/776)）：
+   * **`/plan <message>` 走 serve 的產品路徑**：
    * 回的還是「開了」，那句話由 server 自己進送出佇列開一輪，日誌順序是命令那一對收完才有 `turn/start`。
    */
   it('/plan 帶話：命令落定之後 server 開那一輪，下行畫得出那一句人話', async () => {
@@ -216,7 +208,7 @@ describe('打得到 /plan', () => {
   });
 
   /**
-   * **這條 thread 不收 `@` 引用時，帶引用的 `/plan` 什麼都不改。**（#713）`run.start` 在收件時擋、
+   * **這條 thread 不收 `@` 引用時，帶引用的 `/plan` 什麼都不改。**`run.start` 在收件時擋、
    * 這裡是第三個進 pump 的入口，走同一道驗；命令在動模式之前就失敗，所以不會「模式開了、話沒送」。
    */
   it('/plan 帶不能用的引用：命令失敗，模式沒開，沒有那一輪', async () => {
@@ -244,7 +236,7 @@ describe('清單', () => {
     if (listed.kind !== 'ok') throw new Error(listed.message);
     const names = listed.commands.map((command) => command.name);
     expect(names).toContain(PLAN_COMMAND_NAME);
-    // `/exit` 與 `/help` 是 REPL 那個發派面自己的（[#122](https://github.com/DemianLi/nexus-agent/pull/122)）：
+    // `/exit` 與 `/help` 是 REPL 那個發派面自己的：
     // 瀏覽器裡沒有東西可以 exit，而清單自己就是 help。
     expect(names).not.toContain('exit');
     expect(names).not.toContain('help');
@@ -252,7 +244,7 @@ describe('清單', () => {
 
   it('同一條 thread 上兩次拿到的清單一模一樣', async () => {
     // **這是「不需要 `commands/change`」那個宣稱的主詞。** 清單不會變：我們的註冊全發生在組裝期。沒有這條，那個宣稱
-    // 就沒有東西在守（[#108](https://github.com/DemianLi/nexus-agent/issues/108)）。
+    // 就沒有東西在守。
     const { client } = await wire();
     await client.openEvents('t');
 
@@ -288,7 +280,6 @@ describe('認不得的一行', () => {
       'command/run',
       'command/done',
     ]);
-    expect(wired.violations).toEqual([]);
   });
 });
 
@@ -334,9 +325,9 @@ describe('序列', () => {
   });
 
   it('兩個分頁同時打：一個做完，一個被拒，日誌裡只有一對', async () => {
-    // **這一條是這張卡的重點。** `handle()` 是一次請求一次呼叫，本身沒有序列性——
-    // 放行的話兩次執行會在日誌裡交錯，而 `@nexus/plugin-commands` 的配套入口會把那件事
-    // 報成違規（執行器的檔頭寫著那不是誤報）。
+    // `handle()` 是一次請求一次呼叫，本身沒有序列性——
+    // 放行的話兩次執行會在日誌裡交錯，`command/run` 與
+    // `command/done` 就配不起來。
     let release: (() => void) | undefined;
     let entered: (() => void) | undefined;
     const started = new Promise<void>((resolve) => (entered = resolve));
@@ -355,12 +346,7 @@ describe('序列', () => {
           }),
       },
     };
-    const wired = await wire([
-      createEchoPlugin(),
-      createCommandsInvariantPlugin(),
-      slow,
-      await shippedModelRow(),
-    ]);
+    const wired = await wire([createEchoPlugin(), slow, await shippedModelRow()]);
     await wired.client.openEvents('t');
 
     const first = wired.client.slashRun('t', '/slow');
@@ -404,6 +390,5 @@ describe('序列', () => {
       'command/run',
       'command/done',
     ]);
-    expect(wired.violations).toEqual([]);
   });
 });

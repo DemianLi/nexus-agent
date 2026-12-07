@@ -2,7 +2,7 @@
  * 回原始 JSON Schema 的假 MCP server（stdio）：`inputSchema` 帶 `$ref`／`$defs`、`anyOf`、`format`、`enum`、巢狀物件，也有完全沒有
  * `properties` 的。`McpServer.registerTool` 只收 zod，寫不出這些形狀，所以直接接 `tools/list`、`tools/call`。
  *
- * 給 `mcp-migration.test.ts` 錄工具定義與參數驗證的位元組（#2353）。`tools/call` 把收到的參數原樣回成文字，
+ * 給 `mcp-migration.test.ts` 錄工具定義與參數驗證的位元組。`tools/call` 把收到的參數原樣回成文字，
  * 驗證是誰做的、送上線的參數長什麼樣，都看得到。
  *
  * 由測試以 `node --import tsx <這個檔>` 啟動。

@@ -1,11 +1,10 @@
 /**
- * 會話列表索引（[#725](https://github.com/DemianLi/nexus-agent/issues/725)）：每一列的算法跟冷讀共用，這一檔驗的是**什麼時候重算**——
+ * 會話列表索引：每一列的算法跟冷讀共用，這一檔驗的是**什麼時候重算**——
  * 這個行程寫過的下一次就看得到、別的行程寫的靠背景重掃、沒變的不重讀、放棄等待不拖垮建置。
  * 真的 JSONL 後端、真落盤；產品路徑上的接線在 `serve-thread-index.test.ts`。
  */
 
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { SESSION_LOG_FORMAT_VERSION, SessionLogTooLargeError, SessionSeq } from '@nexus/core';
@@ -14,24 +13,23 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { listStoredThreads } from './session-list.js';
+import type { StoredThreadList } from './session-list.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createThreadIndex } from './thread-index.js';
 import type { ThreadIndex } from './thread-index.js';
 
 const CWD = '/專案/索引';
 const TITLE = { maxWords: 5, maxBytes: 40 };
 
-const temporary: string[] = [];
+const temps = useTempDirs();
 const indexes: ThreadIndex[] = [];
 
 afterEach(async () => {
   for (const index of indexes.splice(0)) await index.close();
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-thread-index-'));
-  temporary.push(dir);
-  return dir;
+function tempDir(): string {
+  return temps.tempDir('nexus-thread-index-');
 }
 
 /** 經後端寫一條：header、一句人話、收尾。 */
@@ -83,9 +81,14 @@ function indexOver(store: SessionStore, revalidateAfterMs: number, warned: unkno
   return index;
 }
 
+/** 索引多給的 `access` 不在冷讀的結果裡：其餘要一樣。 */
+function withoutAccess({ items, unreadable }: StoredThreadList): StoredThreadList {
+  return { items, unreadable };
+}
+
 describe('會話列表索引', () => {
   it('建好之後跟冷讀一樣；這個行程寫過的（touch）下一次就看得到，不用等重掃', async () => {
-    const directory = await tempDir();
+    const directory = tempDir();
     const ref: { index?: ThreadIndex } = {};
     const store = openJsonlSessionStore({ directory, onWritten: (id) => ref.index?.touch(id) });
     await writeThread(store, 'a', '第一條', 1_000);
@@ -93,16 +96,20 @@ describe('會話列表索引', () => {
     const index = indexOver(store, Number.POSITIVE_INFINITY);
     ref.index = index;
 
-    expect(await index.list()).toEqual(await listStoredThreads(store, { cwd: CWD, title: TITLE }));
+    expect(withoutAccess(await index.list())).toEqual(
+      await listStoredThreads(store, { cwd: CWD, title: TITLE }),
+    );
 
     await writeThread(store, 'c', '第三條', 3_000);
     const after = await index.list();
     expect(after.items.map(({ threadId }) => threadId)).toEqual(['c', 'b', 'a']);
-    expect(after).toEqual(await listStoredThreads(store, { cwd: CWD, title: TITLE }));
+    expect(withoutAccess(after)).toEqual(
+      await listStoredThreads(store, { cwd: CWD, title: TITLE }),
+    );
   });
 
   it('touch 一條被搬走的：下一次就不列', async () => {
-    const directory = await tempDir();
+    const directory = tempDir();
     const store = openJsonlSessionStore({ directory });
     await writeThread(store, 'a', '留下', 1_000);
     await writeThread(store, 'gone', '要搬走', 2_000);
@@ -116,7 +123,7 @@ describe('會話列表索引', () => {
   });
 
   it('別的行程寫的（沒有 touch）：這一次回舊的、背景重掃，之後的請求看得到', async () => {
-    const directory = await tempDir();
+    const directory = tempDir();
     const store = openJsonlSessionStore({ directory });
     const index = indexOver(store, 0);
     expect((await index.list()).items).toEqual([]);
@@ -128,7 +135,7 @@ describe('會話列表索引', () => {
   });
 
   it('重掃只重讀 revision 變了的那幾份', async () => {
-    const directory = await tempDir();
+    const directory = tempDir();
     const backend = openJsonlSessionStore({ directory });
     for (const [id, time] of [
       ['a', 1_000],
@@ -154,7 +161,7 @@ describe('會話列表索引', () => {
   });
 
   it('放棄等待不中止建置：下一個請求接著用同一次建置的結果', async () => {
-    const directory = await tempDir();
+    const directory = tempDir();
     const backend = openJsonlSessionStore({ directory });
     await writeThread(backend, 'a', '一條', 1_000);
     const { store, calls } = counting(backend);
@@ -169,7 +176,7 @@ describe('會話列表索引', () => {
   });
 
   it('另一個請求起的重讀早於最後一次寫入：等它完之後再讀一次，不沿用舊的', async () => {
-    const directory = await tempDir();
+    const directory = tempDir();
     const backend = openJsonlSessionStore({ directory });
     await writeThread(backend, 'x', '舊的一句', 1_000);
     // 下一次 `read` 讀完本文之後停在這裡：讓第一個請求的重讀拿著寫入之前的內容。
@@ -224,7 +231,7 @@ describe('會話列表索引', () => {
   });
 
   it('請求開始時那一條正被另一個請求重讀：等它讀完，不回少了它的列表（#3022）', async () => {
-    const directory = await tempDir();
+    const directory = tempDir();
     const backend = openJsonlSessionStore({ directory });
     await writeThread(backend, 'x', '早就在的', 1_000);
     // 下一次 `read` 讀完本文之後停在這裡：第一個請求的重讀卡著，第二個請求在這時候進來。
@@ -270,7 +277,7 @@ describe('會話列表索引', () => {
   });
 
   it('一直在寫的那一條不會把請求卡住：每條最多讀一次', async () => {
-    const directory = await tempDir();
+    const directory = tempDir();
     const backend = openJsonlSessionStore({ directory });
     await writeThread(backend, 'x', '一直在寫', 1_000);
     const ref: { index?: ThreadIndex } = {};
@@ -304,7 +311,7 @@ describe('會話列表索引', () => {
   });
 
   it('重讀時讀不進來（額度被佔著）：留著上一次的那一列，下一次再試', async () => {
-    const directory = await tempDir();
+    const directory = tempDir();
     const backend = openJsonlSessionStore({ directory });
     await writeThread(backend, 'x', '有標題的一條', 1_000);
     let refuse = false;
@@ -336,7 +343,7 @@ describe('會話列表索引', () => {
   });
 
   it('建置失敗不留下來：下一個請求重建', async () => {
-    const directory = await tempDir();
+    const directory = tempDir();
     const backend = openJsonlSessionStore({ directory });
     await writeThread(backend, 'a', '一條', 1_000);
     let failNext = true;

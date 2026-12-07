@@ -138,7 +138,7 @@ export interface CopyMeta {
 }
 
 /**
- * 認 `copy_file` 的 `meta`（#2289）：`operation` 是 `'copy'`、四格型別都對才算，其餘一律當成不是。
+ * 認 `copy_file` 的 `meta`：`operation` 是 `'copy'`、四格型別都對才算，其餘一律當成不是。
  *
  * @param meta - `tool/result` 的 `meta`。
  * @returns 那一筆複製，或 `undefined`。

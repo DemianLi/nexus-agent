@@ -1,6 +1,5 @@
 /**
- * 附件儲存：使用者上傳的檔案存在 harness home 底下、會話日誌之外，日誌與訊息只留參照
- * （[#732](https://github.com/DemianLi/nexus-agent/issues/732)）。
+ * 附件儲存：使用者上傳的檔案存在 harness home 底下、會話日誌之外，日誌與訊息只留參照。
  *
  * ## 儲存的做法
  *
@@ -8,20 +7,20 @@
  *   （`file-objects/<前兩碼>/<hex>`），每個檔名是指向它的硬連結（`files/<前兩碼>/<hex>/<檔名>`），所以模型與使用者
  *   拿到的路徑結尾就是真的檔名。
  * - **先寫暫存檔、`link` 進正式位置**：`link` 在目標已存在時失敗（`EEXIST`），那就是去重；讀的一方永遠讀不到寫一半的物件。
- * - **物件存成唯讀**（`0400`），目錄 `0700`。「一般檔案存成唯讀」是卡上的明文；`0600` 的暫存檔只存活到 `link` 完成。
+ * - **物件存成唯讀**（`0400`），目錄 `0700`。`0600` 的暫存檔只存活到 `link` 完成。
  * - **檔名清成葉名**（`fileLeafName`）：兩種分隔符都手動剝，不信 `basename`（POSIX 把 `\` 當一般字元，
  *   Windows 客戶端的整條本機路徑會漏進參照與日誌）。
  * - 串流進來、不聚合：上傳不吃記憶體。
- * - **圖落盤前先規範化**（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)；存哪一份見 #1827）：整張解碼、轉正、轉 8-bit sRGB、總像素縮到 2048² 以內再編碼，
+ * - **圖落盤前先規範化**：整張解碼、轉正、轉 8-bit sRGB、總像素縮到 2048² 以內再編碼，
  *   落盤的是這一份，附件 id 是它的 sha256，原圖不留；已經合格的原樣通過。一句話的圖整批先預備完才寫，轉碼有併發上限（`compression-limiter.ts`）。
  *   細節見 `image-normalization.ts`。
- * - **送模型的是照預算另做的一份**（{@link AttachmentStore.readRequestImage}，#2033）：總像素 2048²、每張約 1 MiB，存在
+ * - **送模型的是照預算另做的一份**（{@link AttachmentStore.readRequestImage}）：總像素 2048²、每張約 1 MiB，存在
  *   `<harness home>/cache/attachments/request-images/`，跟落盤那一份分開。規範化之前落盤的原圖也走這一條。細節見 `request-image.ts`。
- * - **讀與去重都重算雜湊**（`ATTACHMENT_CORRUPT`，[#1338](https://github.com/DemianLi/nexus-agent/issues/1338)）：
+ * - **讀與去重都重算雜湊**（`ATTACHMENT_CORRUPT`）：
  *   物件路徑就是雜湊，所以讀圖時重算一次、去重碰到既有物件時重算一次，對不上就拋，不把來路不明的位元組交出去、
- *   也不讓壞物件「認領」新上傳。讀圖時再重讀檔頭比媒體類型與寬高（[#1566](https://github.com/DemianLi/nexus-agent/issues/1566)）。沒有行程內的「已驗過」快取；別名硬連結不重算內容，只比 inode：跟物件不同
- *   （物件被刪掉重建過）就原子地換掉（[#1352](https://github.com/DemianLi/nexus-agent/issues/1352)）。
- * - **回報參照之前逐層 fsync 目錄**（[#1528](https://github.com/DemianLi/nexus-agent/issues/1528)）：暫存檔內容 fsync 了還不夠，`link` 寫進父目錄的那一筆名字、這次新建的
+ *   也不讓壞物件「認領」新上傳。讀圖時再重讀檔頭比媒體類型與寬高。沒有行程內的「已驗過」快取；別名硬連結不重算內容，只比 inode：跟物件不同
+ *   （物件被刪掉重建過）就原子地換掉。
+ * - **回報參照之前逐層 fsync 目錄**：暫存檔內容 fsync 了還不夠，`link` 寫進父目錄的那一筆名字、這次新建的
  *   `<前兩碼>` 目錄都要落盤，不然斷電後會話日誌引用的附件不見。
  *   - 每個行程對 home 證明一次：home 往上到檔案系統根逐層 fsync（`ensureDurableHome`）。
  *   - 暫存目錄、物件與別名的父目錄，建好之後往上逐層 fsync 到 home；**不看 `mkdir` 回報哪幾層是新建的**。
@@ -33,15 +32,14 @@
  *
  * 1. **模型讀它走虛擬前綴 {@link ATTACHMENTS_PREFIX}，不是主機絕對路徑。** 同 `tool-result-stash.ts`：路徑是 `CompositeBackend`
  *    的一條唯讀路由（根是 `<root>/files`），圍欄看不到的主機路徑不出現在模型面前，續接之後同一個路徑照讀。我們的 backend 有圍欄，所以走路由。基座表達不出的是「圍欄外的絕對路徑」。
- * 2. **儲存沒有逐會話目錄，但模型讀附件的路由按 thread 收窄**（理由 2，[#1773](https://github.com/DemianLi/nexus-agent/issues/1773)，#1675 Q3 (a)，
- *    demian 2026-10-20 拍板）。附件根是全域內容定址（`attachments/v1`），不按會話分，同樣的內容只存一份。nexus 是一台主機多人共用，所有 web 使用者在同一個 OS 帳號底下，`0700` 分不開人
- *    （以前同一台 serve 的任何 thread 都能 `ls /attachments` 列出別條 thread 上傳的檔，照路徑 `read_file` 讀得到）。補的是路由多一道
- *    「這條 thread 的 root 日誌引用過」的判準，跟網頁讀圖同一條（`attachment-reference.ts`），在呼叫當下判，
- *    `ls`／`read`／`grep`／`glob` 都過這一關，沒引用過的路徑回覆跟不存在相同。見 `attachment-route.ts`。對舊 thread 也生效：判準是日誌，
- *    自己上傳的照舊讀得到，只有別條 thread 的附件從此讀不到。**`grep`／`glob` 出錯時回固定字句**（#1822、#1994）：rg 的 stderr 若原樣接在
+ * 2. **儲存沒有逐會話目錄，但模型讀附件的路由按 thread 收窄**（理由 2）。
+ *    附件根是全域內容定址（`attachments/v1`），不按會話分，同樣的內容只存一份。nexus 是一台主機多人共用，所有 web 使用者在同一個 OS 帳號底下，`0700` 分不開人，
+ *    所以路由多一道「這條 thread 的 root 日誌引用過」的判準，跟網頁讀圖同一條（`attachment-reference.ts`），在呼叫當下判，
+ *    `ls`／`read`／`grep`／`glob` 都過這一關，沒引用過的路徑回覆跟不存在相同。見 `attachment-route.ts`。對舊 thread 也一樣：判準是日誌，
+ *    自己上傳的讀得到，別條 thread 的附件讀不到。**`grep`／`glob` 出錯時回固定字句**：rg 的 stderr 若原樣接在
  *    錯誤訊息後面，會把同一個目錄下沒引用過的別名檔名帶給模型，所以 `SEARCH_FAILED`／`SEARCH_INVALID_PATTERN` 回固定字句
- *    （原文、thread id 與錯誤碼寫進伺服器日誌）；`SEARCH_ABORTED`／`SEARCH_RAW_OUTPUT_OVERFLOW` 不帶路徑，照舊。
- * 3. **home 以上的祖先開不了就略過那一層**（理由 2，#1528 Q1 (b)，demian 2026-10-17 拍板）。home 證明一路 fsync
+ *    （原文、thread id 與錯誤碼寫進伺服器日誌）；`SEARCH_ABORTED`／`SEARCH_RAW_OUTPUT_OVERFLOW` 不帶路徑，原樣回。
+ * 3. **home 以上的祖先開不了就略過那一層**（理由 2）。home 證明一路 fsync
  *    到檔案系統根；多人共用的主機常把 `/home` 這類目錄收成 `0711`（進得去、列不了），開不了就失敗的話
  *    每一次上傳都失敗。所以只在 home **以上**、只對**開目錄時**的 `EACCES`／`EPERM`，略過那一層並在伺服器日誌講一次；
  *    fsync 本身的錯、home 與 home 以下的任何錯照拋。這個帳號開不了的祖先不是它建的，它在父目錄裡的那一筆不是
@@ -52,7 +50,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { chmod, link, mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises';
-import { constants, createReadStream } from 'node:fs';
+import { constants } from 'node:fs';
 import { dirname, join, parse, resolve } from 'node:path';
 
 import { ATTACHMENTS_MODEL_PREFIX } from '@nexus/core';
@@ -64,6 +62,7 @@ import { ThreadScopedAttachmentBackend } from './attachment-route.js';
 import type { AttachmentScope } from './attachment-route.js';
 import type { SandboxModeSource } from './contained-backend.js';
 import { CompressionLimiter } from './compression-limiter.js';
+import { digestFile } from './file-digest.js';
 import { probeImageHeader } from './image-intake.js';
 import { DEFAULT_NORMALIZATION_POLICY, prepareImage } from './image-normalization.js';
 import type { ImageSubmission, PreparedImage } from './image-normalization.js';
@@ -173,7 +172,7 @@ const durableHomes = new Set<string>();
 const unreadableAncestors = new Set<string>();
 
 /**
- * fsync 一層 **home 以上**的祖先。開目錄時 `EACCES`／`EPERM` 就略過那一層、講一次（偏離 3，#1528 Q1 (b)）；
+ * fsync 一層 **home 以上**的祖先。開目錄時 `EACCES`／`EPERM` 就略過那一層、講一次（偏離 3）；
  * fsync 本身的錯、其他開目錄的錯照拋。開與 fsync 要分開判，所以不能直接用 `syncDirectory`。
  */
 async function syncAncestorAboveHome(
@@ -304,8 +303,8 @@ export class AttachmentStore {
    * 模型讀附件的路由目標：唯讀的圍堵 backend，根是 {@link filesDir}。路由掛在 {@link ATTACHMENTS_PREFIX} 底下。
    * 目錄還不存在（沒有人上傳過）時先建起來，不然第一次 `ls` 會說根不存在。
    *
-   * **只露出 `scope` 說這條 thread 引用過的檔案**（偏離 2，#1773），見 `attachment-route.ts`。`scope` 是必傳的：沒有「整個
-   * `files` 目錄都看得到」的版本，免得有人漏傳而路由悄悄變回全開。
+   * **只露出 `scope` 說這條 thread 引用過的檔案**（偏離 2），見 `attachment-route.ts`。`scope` 是必傳的：沒有「整個
+   * `files` 目錄都看得到」的版本，免得有人漏傳而路由悄悄變成全開。
    *
    * @param scope - 這條 thread 的 root 日誌的口，路由在每次呼叫當下才讀。
    * @param toolMode - 起 `rg` 用哪個模式，見 `ContainedFilesystemBackendOptions.toolMode`。
@@ -532,11 +531,6 @@ export class AttachmentStore {
 
   /**
    * 做不出送模型那一份的錯包成 `ATTACHMENT_REQUEST_IMAGE_FAILED`；同一個 variantId 只在第一次記警告。
-   *
-   * @param ref - 那張圖。
-   * @param variantId - 送模型那一份的 id。
-   * @param error - 原錯。
-   * @returns 要拋的錯。
    */
   #requestImageFailed(ref: ImageAttachmentRef, variantId: string, error: unknown): AttachmentError {
     const reason = error instanceof Error ? error.message : String(error);
@@ -630,7 +624,7 @@ export class AttachmentStore {
   }
 
   /**
-   * 建檔名別名（物件的硬連結，[#1352](https://github.com/DemianLi/nexus-agent/issues/1352)），回報之前跟物件一樣逐層
+   * 建檔名別名（物件的硬連結），回報之前跟物件一樣逐層
    * fsync：開頭父目錄到 home，三種結局（新建、同一個 inode、換掉）
    * 之後都從父目錄到附件根。
    */
@@ -668,9 +662,7 @@ export class AttachmentStore {
 
   /** 串流重算既有物件的摘要（檔案可以很大，不整份讀進記憶體）。 */
   async #verifyObject(path: string, expectedSha256: string): Promise<void> {
-    const hash = createHash('sha256');
-    for await (const chunk of createReadStream(path)) hash.update(chunk as Uint8Array);
-    if (hash.digest('hex') !== expectedSha256) {
+    if ((await digestFile(path)).sha256 !== expectedSha256) {
       throw new AttachmentError(
         `既有物件的內容對不上它的雜湊（sha256:${expectedSha256}），不拿來去重`,
         'ATTACHMENT_CORRUPT',

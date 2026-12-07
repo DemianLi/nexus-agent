@@ -1,5 +1,5 @@
 /**
- * nexus 自己的訊息型別（[#2350](https://github.com/DemianLi/nexus-agent/issues/2350)）：與會話日誌落盤的那一則同形（`{ type, data }`），
+ * nexus 自己的訊息型別：與會話日誌落盤的那一則同形（`{ type, data }`），
  * 從日誌推模型歷史的那一側（`conversation-replay.ts`、`model-history.ts`）只用它，不碰 LangChain 的訊息類別。
  * 交給 LangGraph 的那一側由 `langchain-message-adapter.ts` 的 `toBaseMessage` 轉成 `BaseMessage`。
  *
@@ -170,4 +170,25 @@ export function nexusContent(message: NexusMessage): MessageContent {
     return data.contentBlocks as MessageContent;
   }
   return (data.content ?? []) as MessageContent;
+}
+
+export function plainText(content: string | readonly unknown[]): string | undefined {
+  if (typeof content === 'string') return content;
+  const parts: string[] = [];
+  for (const block of content) {
+    const typed = block as { readonly type?: unknown; readonly text?: unknown };
+    if (typed.type !== 'text' || typeof typed.text !== 'string') return undefined;
+    parts.push(typed.text);
+  }
+  return parts.join('\n');
+}
+
+export function replaceEach<T>(items: readonly T[], replace: (item: T) => T): readonly T[] {
+  let changed = false;
+  const next = items.map((item) => {
+    const replaced = replace(item);
+    if (replaced !== item) changed = true;
+    return replaced;
+  });
+  return changed ? next : items;
 }

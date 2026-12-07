@@ -8,7 +8,7 @@
  * 各層是什麼：
  *
  * - **版本副本**：`harness/packages/nexus-plugin-mcp/src` 複製成 `v1`、`v2` 兩份放在套件目錄底下（相依住在套件自己的
- *   `node_modules`，見 `plugin-coexist-real.ts`），各自 `import()`——兩份模組、兩個實例。每一份的樹上 `apply` 經
+ *   `node_modules`），各自 `import()`——兩份模組、兩個實例。每一份的樹上 `apply` 經
  *   {@link treeVersion} 與宿主的 `runThreadSources` 包成一顆 `NexusPlugin`。
  * - **一個版本＝Loader 的一列**：{@link nexusVersion} 把一顆 `NexusPlugin` 包成 Cordis 插件，`apply` 裡
  *   `loadPlugins` 並把載好的 registry 以服務 `mcp` 提供出去，回傳的收尾函式就是 `dispose`。列上帶
@@ -31,7 +31,8 @@ import type { Loader } from '@nexus/cordis-plugin-loader';
 import { createRegistry, loadPlugins } from '@nexus/core';
 import type { NexusPlugin, PluginRegistry } from '@nexus/core';
 import { runThreadSources, toLangChainTool } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
+import { createToolsProvider } from '../../cordis-registries.js';
+import { adaptV2Module } from '../../v2-adapter.js';
 import { STATE, boot, createEntry, fiberOf } from './tree.js';
 
 const REPO = join(import.meta.dirname, '../../../../..');
@@ -218,33 +219,26 @@ async function pinWorkspaceImports(dir: string): Promise<void> {
   }
 }
 
-/** mcp 套件入口的命名空間：樹上的函式插件（`name`、`inject`、`apply`）。 */
+type NexusTreePlugin = (ctx: Context, config: McpConfig) => void;
+
 type McpModule = typeof import('@nexus/plugin-mcp');
 type McpConfig = Parameters<McpModule['apply']>[1];
 
-/**
- * 把一份 mcp 副本的樹上 `apply` 包成一顆 `NexusPlugin`，給 {@link nexusVersion} 交給 `loadPlugins`：自己的 Cordis 根上掛
- * `createToolsProvider` 與那一份的 `apply(ctx)`，它登記的來源交給宿主那一份 `runThreadSources` 掛進註冊表（同宿主沒有樹時單獨掛一列）。
- * 子行程與管線在 `runThreadSources` 那一刻開，收尾跟著註冊表走。授權表全給：量的不是授權。
- */
 function treeVersion(module: McpModule): NexusPlugin<McpConfig> {
   return {
-    name: module.name,
-    Config: module.Config,
+    name: module.manifest.id,
+    Config: module.manifest.config,
     async apply(registry, config) {
       const provider = createToolsProvider({ authorizeThreadServices: () => [] });
       const root = new Context();
       try {
         await root.plugin(provider.Provider);
-        await root.plugin(
-          { name: module.name, inject: module.inject, apply: module.apply },
-          config,
-        );
+        await root.plugin(adaptV2Module(module) as object as NexusTreePlugin, config);
         const sources = provider
           .threadSources()
           .map(({ threadSource, services }) => ({ threadSource, services }));
         registry.lifecycle.onDispose(() => root.fiber.dispose());
-        await runThreadSources(registry, sources, { id: module.name, module });
+        await runThreadSources(registry, sources, { id: module.manifest.id, module });
       } catch (error) {
         await root.fiber.dispose();
         throw error;

@@ -1,35 +1,24 @@
 /**
- * serve 上一列 stdio MCP 同時活著幾個子行程（[#1677](https://github.com/DemianLi/nexus-agent/issues/1677) 第 1 步的量具，之後是驗收 A、D 的量具）。
+ * serve 上一列 stdio MCP 同時活著幾個子行程。
  *
  * **量的是 server 那一側**：`pgrep -f -- <記號>` 數到的子行程，不是 client 自己說連了幾次。記號放在 server 的 `args` 裡。
  *
- * 起法照卡上第 1 步：直接 `runServe`，MCP 那一列寫進暫存 home 的 patch（`seedHomePatch`），env 給那個 home。不用 `--patch`
- * （之後驗收 C 要在執行中 `plugin config set` 那一列，`--patch` 插的列會蓋掉它），也不用 `startScriptedServe`（它傳 `env: {}`，
+ * 起法是直接 `runServe`，MCP 那一列寫進暫存 home 的 patch（`seedHomePatch`），env 給那個 home。不用 `--patch`
+ * （底下有測試要在執行中 `plugin config set` 那一列，`--patch` 插的列會蓋掉它），也不用 `startScriptedServe`（它傳 `env: {}`，
  * 會話日誌會解到預設的 home，而逐出非要落盤不可）。模型是預設的假模型，零憑證、零外部連線。
  *
  * 兩支夾具各量一次：[`mcp-fixture-server.ts`](./mcp-fixture-server.ts)（舊協定）與
  * `harness/packages/nexus-plugin-mcp/src/modern-stdio-server.ts`（新協定，版本協商可能多起探測行程，所以讀數要等穩定）。
  */
 
-import { execFileSync } from 'node:child_process';
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, foldTurn, serveClient, until } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin } from './plugin-change.js';
 import type { PluginChange } from './plugin-change.js';
@@ -38,14 +27,17 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid, pidsOf } from '@nexus/core/src/test-pids.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { listenHttp } from './fake-openai.testkit.js';
+
+const temps = useTempDirs();
 
 const LEGACY_SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const MODERN_SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
 );
 
-const temporary: string[] = [];
 const markers: string[] = [];
 let running: RunningServe | undefined;
 
@@ -54,21 +46,7 @@ afterEach(async () => {
   running = undefined;
   for (const marker of markers.splice(0))
     for (const pid of pidsOf(marker)) signalPid(pid, 'SIGKILL');
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-
-/** 命令列含記號的行程；不經 shell（同 `idle-eviction.test.ts`）。 */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
 
 /**
  * 一次讀數：連續兩次相同的 pid 集合才算穩定（版本協商的探測行程會來了又走），峰值另外記。記 pid 不只記個數：
@@ -94,19 +72,11 @@ async function settle(marker: string, ms = 10_000): Promise<Reading> {
   }
 }
 
-async function until(predicate: () => boolean, ms = 15_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
+const poll = (predicate: () => boolean) => until(predicate, 15_000);
 
 /** 一個私有 home：插一列 stdio MCP（`args` 帶記號），閒置逐出調到 50 毫秒。 */
 function home(server: string, marker: string): NodeJS.ProcessEnv {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-mcp-shared-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-mcp-shared-', { mode: 0o700 });
   markers.push(marker);
   seedHomePatch(
     dir,
@@ -165,15 +135,14 @@ describe.each([
     for (const thread of ['a', 'b', 'c']) releases.push(await openThread(running, thread));
     readings['3 條 thread 後'] = await settle(marker);
     for (const release of releases) await release();
-    await until(() => lines.filter((line) => line.includes('[閒置逐出]')).length >= 3);
+    await poll(() => lines.filter((line) => line.includes('[閒置逐出]')).length >= 3);
     readings['全部逐出後'] = await settle(marker);
     await running.close();
     running = undefined;
     readings['收掉後'] = await settle(marker);
 
     console.log(`#1677 ${label}：${JSON.stringify(readings)}`);
-    // 改之前（c5fe199b 量到）：0／3／0／0，每條 thread 各起一個、逐出就收。
-    // 改之後（驗收 A、D、D2）：試組連上的那一份留給 thread 用，逐出之後目前的版本照樣留著，收掉才關。
+    // 試組連上的那一份留給 thread 用，逐出之後目前的版本照樣留著，收掉才關。
     expect(Object.fromEntries(Object.entries(readings).map(([at, r]) => [at, r.stable]))).toEqual({
       起來後: 1,
       '3 條 thread 後': 1,
@@ -191,7 +160,7 @@ describe.each([
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// 驗收 B、C、C2、F、G：thread 真的叫到 MCP 工具，模型換成腳本（`scriptedPatchText` 那一列寫進同一份 home patch）。
+// thread 真的叫到 MCP 工具，模型換成腳本（`scriptedPatchText` 那一列寫進同一份 home patch）。
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /** 套件那一台（舊協定）：`FIXTURE_EXIT_IF_FILE` 那個檔存在時一啟動就退出，用來讓重連放棄。 */
@@ -224,9 +193,7 @@ function rowConfig(row: McpRow): Record<string, unknown> {
 
 /** 一個私有 home：腳本模型、閒置逐出 50 毫秒、這幾列 MCP（設定用 JSON 寫，YAML 的子集）。 */
 function scriptedHome(rows: readonly McpRow[], turns: readonly ScriptedTurn[]) {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-mcp-shared-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-mcp-shared-', { mode: 0o700 });
   for (const row of rows) markers.push(row.marker);
   const extra = [
     '- id: thread-capacity',
@@ -297,8 +264,7 @@ describe('驗收 C、C2：執行中改那一列的設定', () => {
    */
   it('新 thread 連到新的一份、開著的照舊用舊的；舊 thread 逐出之後舊的一份照 A′ 留到 serve 結束', async () => {
     const marker = `--marker-${randomUUID()}`;
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-mcp-version-'));
-    temporary.push(dir);
+    const dir = temps.tempDir('nexus-mcp-version-');
     const v1 = join(dir, 'v1.log');
     const v2 = join(dir, 'v2.log');
     const row = { serverName: 'crm', server: LEGACY_SERVER, marker, env: { FIXTURE_CALL_LOG: v1 } };
@@ -320,7 +286,7 @@ describe('驗收 C、C2：執行中改那一列的設定', () => {
     });
     expect(written).toMatchObject({ outcome: 'recorded', effect: 'next-thread' });
 
-    // 先確認 #1405 的重讀在下一條 thread 生效（打到新檔），再數子行程。
+    // 先確認設定重讀在下一條 thread 生效（打到新檔），再數子行程。
     const c = await hold(server, 'c');
     expect(await c.say()).toContain('已登記：x');
     expect(readLines(v2)).toHaveLength(1);
@@ -331,10 +297,10 @@ describe('驗收 C、C2：執行中改那一列的設定', () => {
     expect(readLines(v1)).toHaveLength(3);
     expect(readLines(v2)).toHaveLength(1);
 
-    // C2：兩條舊 thread 逐出。A′：不數使用者、不回收，舊的一份留到 serve 結束。
+    // 兩條舊 thread 逐出：不數使用者、不回收，舊的一份留到 serve 結束。
     await a.release();
     await b.release();
-    await until(() => lines.filter((line) => line.includes('[閒置逐出]')).length >= 2);
+    await poll(() => lines.filter((line) => line.includes('[閒置逐出]')).length >= 2);
     expect((await settle(marker)).stable).toBe(2);
     await c.release();
   }, 60_000);
@@ -359,7 +325,7 @@ describe('驗收 F：殺掉共用的那個子行程', () => {
     expect(before).toHaveLength(1);
 
     for (const pid of before) signalPid(pid, 'SIGKILL');
-    await until(() => lines.some((line) => line.startsWith('mcp-client(crm): reconnected')));
+    await poll(() => lines.some((line) => line.startsWith('mcp-client(crm): reconnected')));
     const after = (await settle(marker)).pids;
     expect(after).toHaveLength(1);
     expect(after[0]).not.toBe(before[0]);
@@ -372,8 +338,7 @@ describe('驗收 F：殺掉共用的那個子行程', () => {
 describe('驗收 G：重連放棄之後（Q5 (b)）', () => {
   it('開著的 thread 叫到的是「已放棄」；下一條新 thread 重開一份、叫得動', async () => {
     const marker = `--marker-${randomUUID()}`;
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-mcp-giveup-'));
-    temporary.push(dir);
+    const dir = temps.tempDir('nexus-mcp-giveup-');
     const flag = join(dir, 'down');
     const row = {
       serverName: 'srv',
@@ -390,7 +355,7 @@ describe('驗收 G：重連放棄之後（Q5 (b)）', () => {
 
     writeFileSync(flag, '');
     for (const pid of (await settle(marker)).pids) signalPid(pid, 'SIGKILL');
-    await until(() => lines.some((line) => line.includes('giving up after 2 consecutive')));
+    await poll(() => lines.some((line) => line.includes('giving up after 2 consecutive')));
     unlinkSync(flag);
 
     const b = await hold(server, 'b');
@@ -405,22 +370,19 @@ describe('起動失敗也收池', () => {
    * 綁 port 在試組之後（試組已經從池連上那一份）：port 被佔走，serve 起不來，那個子行程也要跟著收掉，不能活過 `runServe`。
    */
   it('試組之後才失敗（port 被佔）：子行程數回到 0', async () => {
-    const blocker = createServer();
-    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
-    const address = blocker.address();
-    if (address === null || typeof address === 'string') throw new Error('拿不到 port');
+    const blocker = await listenHttp();
     try {
       const marker = `--marker-${randomUUID()}`;
       const lines: string[] = [];
       const outcome = await runServe({
-        argv: ['--port', String(address.port)],
+        argv: ['--port', String(blocker.port)],
         log: bodyLog(lines),
         env: home(LEGACY_SERVER, marker),
       }).catch((error: unknown) => error);
       expect(outcome === undefined || outcome instanceof Error).toBe(true);
       expect((await settle(marker)).stable).toBe(0);
     } finally {
-      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+      await blocker.close();
     }
   }, 60_000);
 });

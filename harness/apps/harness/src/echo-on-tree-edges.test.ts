@@ -7,8 +7,7 @@
  * 要造「契約不相容」「自己停用自己」這種出貨清單上不會有的插件。
  */
 
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { manifest as echoManifest } from '@nexus/plugin-echo';
@@ -27,22 +26,21 @@ import {
 import { classOfRow } from './plugin-row-classes.js';
 import { buildPluginSnapshot } from './plugin-snapshot.js';
 import type { SnapshotSource } from './plugin-snapshot.js';
-import { PluginTreeError } from './plugin-tree.js';
+import { PluginTreeError } from './plugin-host.js';
 import { auditStartupEntries, startupWarning } from './startup-audit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { seedHomePatch } from './plugin-journal.fixture.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-echo-edge-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir('nexus-echo-edge-', { mode: 0o700 });
 }
 
 function write(dir: string, name: string, source: string): string {
@@ -138,7 +136,7 @@ describe('C：echo 對 tools 契約不相容', () => {
 describe('H：快照與列分類對上樹的 echo', () => {
   async function sourceOf(patch?: string): Promise<SnapshotSource> {
     const dir = scratch();
-    if (patch !== undefined) write(dir, 'cordis.patch.yml', patch);
+    if (patch !== undefined) seedHomePatch(dir, patch);
     const root = newRoot();
     const loaded = await loadDefaultPlugins(
       { serve: false, env: { [HARNESS_HOME_ENV]: dir }, warn: warnNothing },
@@ -154,7 +152,7 @@ describe('H：快照與列分類對上樹的 echo', () => {
   }
 
   it('echo 在快照上是「下一條 thread」那一類，停用了就是 disabled、掉了的階段不變', async () => {
-    const running = await sourceOf();
+    const running = await sourceOf('- id: echo\n  disabled: false\n');
     const saved = await sourceOf('- id: echo\n  disabled: true\n');
     const snapshot = buildPluginSnapshot({ running, saved, generatedAt: new Date(0) });
     const echo = snapshot.rows.find((row) => row.id === 'echo');
@@ -265,7 +263,7 @@ describe('兩支疊 patch 的演算法：相容層的 applyEntryPatches 與上�
 });
 
 describe('沒遷移的列不上樹，也不會被兩邊各套一次', () => {
-  it('樹上 include 底下只有函式插件那幾列（echo、agent-instructions、skill-invocation、time-context、skills、plan-mode、goal、todo、feedback、present、ask-user、submit-record、trajectory、token-meter、system-prompt、sandbox-policy、permission-presets）；工具只登記一次', async () => {
+  it('樹上 include 底下只有函式插件那幾列（echo、agent-instructions、skill-invocation、time-context、skills、plan-mode、goal、todo、feedback、present、ask-user、submit-record、trajectory、token-meter、system-prompt、repeat-reminder、tool-result-pruner、summarization、observation-policy、model-usage、sandbox-policy、permission-presets）；工具只登記一次', async () => {
     const dir = scratch();
     const root = newRoot();
     const loaded = await loadDefaultPlugins(
@@ -286,19 +284,25 @@ describe('沒遷移的列不上樹，也不會被兩邊各套一次', () => {
       'todo',
       'feedback',
       'present',
+      'diagram',
       'ask-user',
       'submit-record',
       'trajectory',
       'token-meter',
       'system-prompt',
+      'repeat-reminder',
+      'tool-result-pruner',
+      'summarization',
+      'observation-policy',
+      'model-usage',
       'sandbox-policy',
       'permission-presets',
     ]);
   }, 60000);
 });
 
-describe('已知限制：cordis.serve.yml 那一層不經 Include', () => {
-  it('serve 專屬層裡的函式插件上不了樹，那一列掉在 apply 並指名原因', async () => {
+describe('cordis.serve.yml 那一層不經 Include 讀檔', () => {
+  it('serve 專屬層裡的函式插件由宿主推給 Include，上得了樹', async () => {
     const dir = scratch();
     const module = write(
       dir,
@@ -316,11 +320,8 @@ describe('已知限制：cordis.serve.yml 那一層不經 Include', () => {
       { shipped, shippedLayers: [serveLayer], warn: warnNothing },
       { tree: root.tree },
     );
-    const drop = loaded.dropped.find((candidate) => candidate.id === 'serve-only');
-    expect(drop?.stage).toBe('apply');
-    expect(drop?.message).toContain('cordis.serve.yml');
-    // 出貨檔那一層的 echo 不受影響。
-    expect(loaded.dropped.find((candidate) => candidate.id === 'echo')).toBeUndefined();
+    expect(loaded.dropped).toEqual([]);
+    expect(loaded.plugins.map((entry) => entry.id)).toContain('serve-only');
   }, 60000);
 });
 

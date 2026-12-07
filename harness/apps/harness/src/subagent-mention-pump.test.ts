@@ -1,9 +1,9 @@
 /**
- * **點名子代理的一句話在 pump 裡的走法**（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項）：開場那句、輪中插話、
+ * **點名子代理的一句話在 pump 裡的走法**：開場那句、輪中插話、
  * 排隊後改文字、重放與歷史。真的 `createNexusAgent`＋`ThreadPump`，模型是腳本（`ScriptedChatModel`）。
  *
  * 量的是**點名怎麼在佇列、日誌、state、推送、歷史裡走**，以及模型到底讀到什麼：使用者那句話之後接一個提示區塊；
- * 沒點名的訊息跟以前逐位元組相同（回歸絆索）。接線與驗證（名字、形狀）在 `subagent-mention-wire.test.ts`。
+ * 沒點名的訊息內容仍是純字串、不帶 mention（回歸絆索）。接線與驗證（名字、形狀）在 `subagent-mention-wire.test.ts`。
  *
  * **零憑證、零外部連線**。
  */
@@ -25,8 +25,7 @@ import {
   toLoggedMessage,
 } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SubagentMentionRef } from '@nexus/core';
-import type { Event, InboxPayload } from '@nexus/wire';
-import { INBOX } from '@nexus/wire';
+import type { Event } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -36,24 +35,12 @@ import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { inboxPushes, until, gate } from './fixtures.js';
 
 const MENTION: SubagentMentionRef = { kind: 'subagent', name: 'reviewer' };
 const OTHER: SubagentMentionRef = { kind: 'subagent', name: 'writer' };
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 const POKE: ScriptedTurn = { content: '', toolCalls: [{ name: 'poke', args: {} }] };
 
@@ -92,7 +79,7 @@ async function assemble(turns: readonly ScriptedTurn[], onPoke: () => void | Pro
     observationPolicy: false,
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'pump-mention',
     undefined,
     undefined,
@@ -125,13 +112,6 @@ const blocksOf = (message: BaseMessage | undefined) =>
   (message?.content as { type: string; text?: string }[]).map((b) =>
     b.type === 'text' ? `text:${b.text}` : b.type,
   );
-
-function inboxPushes(frames: readonly Event[]): InboxPayload[] {
-  return frames.flatMap((frame) => {
-    const data = frame.params.data as { name?: unknown; payload?: unknown } | null;
-    return frame.method === 'custom' && data?.name === INBOX ? [data.payload as InboxPayload] : [];
-  });
-}
 
 const humanStarts = (events: readonly Event[]) =>
   events.filter(
@@ -188,7 +168,7 @@ describe('開場那句與輪中插話都帶點名', () => {
     expect(humanContents(replay.messages)).toEqual(humanContents(state.values.messages));
 
     // 推送：排隊的與被領走的都帶 mention。
-    await until(() => inboxPushes(run.frames).some((p) => p.claimedNextStep !== undefined));
+    await poll(() => inboxPushes(run.frames).some((p) => p.claimedNextStep !== undefined));
     const pushes = inboxPushes(run.frames);
     expect(pushes.find((p) => p.claimed !== undefined)?.claimed?.mention).toEqual(MENTION);
     expect(
@@ -238,10 +218,10 @@ describe('排著的一件', () => {
       await hold.opened;
     });
     const first = run.pump.submit({ kind: 'message', text: '第一句', id: 'm1' });
-    await until(() => run.pump.sessionLog.events.some((e) => e.type === 'model/start'));
+    await poll(() => run.pump.sessionLog.events.some((e) => e.type === 'model/start'));
     // 第一輪停在工具裡：這一句只能排隊。
     void run.pump.submit({ kind: 'message', text: '舊文字', id: 'm2', mention: MENTION });
-    await until(() =>
+    await poll(() =>
       run.pump.sessionLog.events.some(
         (e) => e.type === 'inbox/spliced' && e.data.inserted.some((item) => item.id === 'm2'),
       ),
@@ -282,11 +262,11 @@ describe('落盤再讀回', () => {
       await hold.opened;
     });
     const first = run.pump.submit({ kind: 'message', text: '第一句', id: 'm1', mention: MENTION });
-    await until(() => run.pump.sessionLog.events.some((e) => e.type === 'model/start'));
+    await poll(() => run.pump.sessionLog.events.some((e) => e.type === 'model/start'));
     // 第一輪停在工具裡：這一句排隊，另一句插話。
     void run.pump.submit({ kind: 'message', text: '排著', id: 'm2', mention: OTHER });
     void run.pump.submit({ kind: 'message', text: '插話', id: 's1', steer: true, mention: OTHER });
-    await until(() =>
+    await poll(() =>
       run.pump.sessionLog.events.some(
         (e) => e.type === 'inbox/spliced' && e.data.inserted.some((item) => item.id === 's1'),
       ),

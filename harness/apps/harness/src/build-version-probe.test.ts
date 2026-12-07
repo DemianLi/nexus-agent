@@ -1,5 +1,5 @@
 /**
- * `build-version` 預設探針起的 git：清洗過的環境與逾時（[#1620](https://github.com/DemianLi/nexus-agent/issues/1620)）。
+ * `build-version` 預設探針起的 git：清洗過的環境與逾時。
  *
  * `PATH` 最前面放一支假的 `git`，跑的是真的 `readGitProvenance()`（預設探針）：量的是我們交給子行程的東西，
  * 不是注入的探針。

@@ -1,5 +1,5 @@
 /**
- * 解不開的工具參數：改寫與拒絕兩條規則本身（[#281](https://github.com/DemianLi/nexus-agent/issues/281)）。
+ * 解不開的工具參數：改寫與拒絕兩條規則本身。
  *
  * 這一份用手搭的訊息量規則；真的 `ChatOpenAI` 產出的形狀、兩條產品路徑與核准、子代理，量在
  * `harness/apps/harness/src/invalid-tool-args.test.ts`。
@@ -222,7 +222,7 @@ describe('拒絕：照常派發，工具換成同名的樁', () => {
 });
 
 /**
- * 未知工具的碼在這一層標（[#1024](https://github.com/DemianLi/nexus-agent/issues/1024)）：交到這裡時還沒有工具的
+ * 未知工具的碼在這一層標：交到這裡時還沒有工具的
  * 那次，基座回的錯誤標 `UNKNOWN_TOOL`；有工具的、成功的、已經有碼的都不動。
  */
 describe('未知工具：基座回的錯誤在這一層標 UNKNOWN_TOOL', () => {

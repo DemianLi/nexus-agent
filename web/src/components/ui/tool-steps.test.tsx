@@ -14,7 +14,7 @@ import type { Step } from '@/components/ui/tool-steps';
 afterEach(cleanup);
 
 /**
- * SG 的 tool-steps（#1682 PR A）。vendor 檔套了五個 patch（README「本地修改」第 56–59、87 條），包裝層補中文預設字（第 60 條）。
+ * SG 的 tool-steps。vendor 檔套了五個 patch（README「本地修改」第 56–59、87 條），包裝層補中文預設字（第 60 條）。
  * 這裡只驗元件本身；接到工具卡與工具段之後的行為在 PR B。畫出來的樣子（執行中不閃、焦點外框、44px、減少動態、疊在清單裡的結果框不 blur）
  * 在 `guard/` 量。
  */

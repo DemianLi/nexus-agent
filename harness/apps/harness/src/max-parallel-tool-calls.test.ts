@@ -1,5 +1,5 @@
 /**
- * 每步平行工具呼叫上限（[#711](https://github.com/DemianLi/nexus-agent/issues/711) 第 1 步）的驗收：一律走
+ * 每步平行工具呼叫上限的驗收：一律走
  * `createNexusAgent` 的產品路徑，量同一步吐出很多顆工具呼叫時同時在跑的最大顆數。
  *
  * **判準是在途數量的最大值「等於」上限**，不是「不超過」：全串行的實作也不超過，分不出來。
@@ -7,21 +7,16 @@
  * 零憑證、零外部連線：模型是 `ScriptedChatModel`，工具是會睡一下、記在途數的探針。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { Annotation, END, MemorySaver, Send, START, StateGraph } from '@langchain/langgraph';
 import { BACKGROUND_SESSION_CONFIG_KEY, CONCURRENCY_SAFE_METADATA_KEY } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
-import type { BackgroundAgent } from './background-subagents.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { PROTECTED_ENTRY_NAMES } from './plugin-config.js';
@@ -32,6 +27,9 @@ import {
   agentLoopPlugin,
   DEFAULT_MAX_PARALLEL_TOOL_CALLS,
 } from './settings/agent-loop.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /** 量在途數的探針工具。每次組裝各建一份，計數不串。 */
 function probe() {
@@ -50,7 +48,7 @@ function probe() {
       name: 'probe',
       description: '睡一下。',
       schema: z.object({ i: z.number() }),
-      // 宣告可重疊（#711 第 2 步）：沒宣告的工具是獨佔，一步裡會串行，量不到上限。
+      // 宣告可重疊：沒宣告的工具是獨佔，一步裡會串行，量不到上限。
       metadata: { [CONCURRENCY_SAFE_METADATA_KEY]: true },
     },
   );
@@ -235,10 +233,7 @@ describe('每步平行工具呼叫上限（#711）', { timeout: 30_000 }, () => 
   describe('背景子代理（另編的圖，不在 root 那次 invoke 的執行脈絡裡）', () => {
     let dir: string;
     beforeEach(async () => {
-      dir = await mkdtemp(join(tmpdir(), 'nexus-bg-parallel-'));
-    });
-    afterEach(async () => {
-      await rm(dir, { recursive: true, force: true });
+      dir = temps.tempDir('nexus-bg-parallel-');
     });
 
     it('組裝點給背景圖帶上同一個值', async () => {
@@ -267,10 +262,7 @@ describe('每步平行工具呼叫上限（#711）', { timeout: 30_000 }, () => 
         backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
       });
       try {
-        const graph = built.compileSubagent(
-          'worker',
-          new MemorySaver(),
-        ) as unknown as BackgroundAgent;
+        const graph = built.compileSubagent('worker', new MemorySaver());
         const run = await graph.streamEvents(
           { messages: [{ role: 'user', content: '開工' }] } as never,
           {

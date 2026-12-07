@@ -85,25 +85,21 @@ import type { NexusPlugin, PluginEntry, PluginWarning } from '@nexus/core';
 import { FIBER_STATE, missingServices } from '@nexus/sdk';
 
 import type { AssemblyDrop, AssemblyDropError } from './agent-factory.js';
+import { BUILTIN_ROW_IDS } from './builtin-rows.js';
 import { PluginConfigError } from './plugin-config.js';
+import { ROW_RULES } from './plugin-row-rules.js';
 import type { IgnoredConfig, LoadedPluginConfig, StartupDrop } from './plugin-config.js';
 
 /**
- * 必掛的條目 id，對到出貨清單（`harness/apps/harness/cordis.yml`）上那一列的 `id:`。**寫字面值、不借 plugin 名的常數**：
- * 兩者今天剛好相同，但比對的是條目 id，契約是 id。
+ * 必掛的條目 id，對到出貨清單（`harness/apps/harness/cordis.yml`）上那一列的 `id:`。
  */
-export const REQUIRED_ENTRY_IDS: ReadonlySet<string> = new Set([
-  'browser-session',
-  'system-prompt',
-  'background-subagents',
-  'permission-presets',
-  'goal-round-cap',
-  'turn-timeout',
-  'session-reference',
-]);
+export const REQUIRED_ENTRY_IDS: ReadonlySet<string> = new Set(
+  ROW_RULES.filter((rule) => rule.startupFailure === 'always').map((rule) => rule.id),
+);
 
-/** 帶 `--live` 時也必須在的那一列的 id，理由見檔頭。 */
-const LIVE_MODEL_ENTRY_ID = 'live-model';
+const LIVE_ENTRY_IDS: readonly string[] = ROW_RULES.filter(
+  (rule) => rule.startupFailure === 'live',
+).map((rule) => rule.id);
 
 /** 組裝點自己加的外掛不是清單上的列，警告裡模組那一格寫這個。 */
 const ASSEMBLY_POINT = '組裝點';
@@ -200,16 +196,8 @@ export const REQUIRED_TREE_ENTRY_IDS: ReadonlySet<string> = new Set([
   'nexus-compat',
   'cli',
   'serve',
-  // 樹上的工具、投影、技能來源與命令登記處、預設答題管道、會話查找、fs 查找、`agent/pre-step` 登記處、Include（#1416、#1421、#1446、#1456、#1458、#1463、#1466、#1474）：
-  // 它們起不來，函式插件沒有地方掛，整個起不來。
-  'tools',
-  'projections',
-  'skill-sources',
-  'commands',
-  'approval-channel',
-  'session-lookup',
-  'fs',
-  'pre-step',
+  // 樹上的內建列與 Include：它們起不來，函式插件沒有地方掛，整個起不來。
+  ...BUILTIN_ROW_IDS,
   'include',
 ]);
 
@@ -389,7 +377,7 @@ export function describeDrop(drop: StartupDrop): string {
 
 /** 必掛名單：這幾列掉了就起不來；`live` 時另含模型那一列。 */
 export function requiredIds(options: StartupAuditOptions): ReadonlySet<string> {
-  return options.live ? new Set([...REQUIRED_ENTRY_IDS, LIVE_MODEL_ENTRY_ID]) : REQUIRED_ENTRY_IDS;
+  return options.live ? new Set([...REQUIRED_ENTRY_IDS, ...LIVE_ENTRY_IDS]) : REQUIRED_ENTRY_IDS;
 }
 
 /** 起不來那一則：必掛的標出來，可少掛的一起列。 */

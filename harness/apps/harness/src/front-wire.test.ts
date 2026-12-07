@@ -1,5 +1,5 @@
 /**
- * 前台的轉送與嵌入版的兩道檢查（#2341）。對話行程換成 Unix socket 上的假 HTTP 伺服器、監督行程換成記憶體裡的控制通道，
+ * 前台的轉送與嵌入版的兩道檢查。對話行程換成 Unix socket 上的假 HTTP 伺服器、監督行程換成記憶體裡的控制通道，
  * 轉送器與 `createFrontWireHandler` 是真的：`per-thread.integration.test.ts` 在沒有監督行程執行檔的機器上跳過，這一支照樣跑。
  */
 
@@ -11,8 +11,8 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AccessRecord, StreamRecord } from './embed-audit.js';
-import type { EmbedCookieVerdict } from './embed-session.js';
+import type { AccessRecord, StreamRecord } from './embed/audit.js';
+import type { EmbedCookieVerdict } from './embed/session.js';
 import {
   EMBED_REFUSED_HEADER,
   FRONT_CLOSING_HEADER,
@@ -28,6 +28,8 @@ import {
   frame,
   PROTOCOL_VERSION,
   takeFrames,
+  type FrontEvent,
+  type FrontRequest,
 } from './supervisor-protocol.js';
 
 /** 監督行程一起來就送的那顆 `hello`。 */
@@ -122,6 +124,7 @@ function front(
   const local = {
     admit: () => undefined,
     embedRefusal: async () => undefined,
+    accountRefusal: async () => undefined,
     handle: async () => new Response('local', { status: 418 }),
     close: async () => {},
     stopAdmission: () => {},
@@ -296,6 +299,8 @@ describe('createFrontWireHandler 的內部路由', () => {
       ['plugins', 'GET'],
       ['activity', 'GET'],
       ['turn-failures', 'GET'],
+      ['plugin-failures', 'GET'],
+      ['plugin-failures', 'POST'],
       ['stop', 'POST'],
       ['fork-seed', 'POST'],
       ['fork-adopt', 'POST'],
@@ -806,5 +811,218 @@ describe('搜尋前請活著的對話行程排空（#2689）', () => {
     controller.abort(new Error('客戶端斷線'));
     await flushing;
     expect(warnings).toEqual([]);
+  });
+});
+
+describe('createFrontWireHandler 的核准', () => {
+  async function setup(recordApprovals = true) {
+    const bodies: string[] = [];
+    const upstream = await conversation((request, response) => {
+      let body = '';
+      request.on('data', (chunk: Buffer) => (body += chunk.toString()));
+      request.on('end', () => {
+        bodies.push(body);
+        response.end('{}');
+      });
+    });
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let pending = Buffer.alloc(0);
+    const approvals: Extract<FrontRequest, { type: 'approve' }>[] = [];
+    const emit = (event: FrontEvent) => input.write(frame(encodeFrontEvent(event)));
+    output.on('data', (chunk: Buffer) => {
+      const taken = takeFrames(Buffer.concat([pending, chunk]));
+      pending = Buffer.from(taken.rest);
+      for (const payload of taken.frames) {
+        const request = decodeFrontRequest(payload);
+        if (request.type === 'ensure') {
+          emit({ type: 'up', threadId: request.threadId, socket: upstream.socket });
+        }
+        if (request.type === 'approve') approvals.push(request);
+      }
+    });
+    const supervisor = new SupervisorClient({ input, output });
+    input.write(HELLO);
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => {
+      input.end();
+      return forwarder.close();
+    });
+    const handler = createFrontWireHandler({
+      local: { admit: () => undefined } as unknown as IdleSweepingWireHandler,
+      supervisor,
+      forwarder,
+      recordApprovals,
+      auth: { authenticate: () => OWNER_PRINCIPAL },
+    });
+    const post = (path: string, body: string, signal?: AbortSignal) => {
+      const request = new Request(`http://nexus.test/threads/t1/${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+        ...(signal && { signal }),
+      });
+      return { body, response: handler.handle(request) };
+    };
+    const send = (method: string, params: unknown, signal?: AbortSignal) =>
+      post(`commands/${method}`, JSON.stringify({ id: 7, method, params }), signal);
+    return { bodies, upstream, approvals, emit, post, send };
+  }
+
+  const approve = { interrupt_id: 'i-1', response: { decisions: [{ type: 'approve' }] } };
+
+  it('回答是核准：拿到回條才轉送，本文原樣', async () => {
+    const h = await setup();
+    const sent = h.send('input.respond', approve);
+    await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+    expect(h.approvals[0]).toMatchObject({ threadId: 't1', interruptId: 'i-1' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(h.upstream.seen).toHaveLength(0);
+    h.emit({ type: 'approved', request: h.approvals[0]!.request, recorded: true });
+    expect((await sent.response).status).toBe(200);
+    expect(h.bodies).toEqual([sent.body]);
+  });
+
+  it('拿不到回條：回可重試的錯，不轉送', async () => {
+    const h = await setup();
+    const sent = h.send('input.respond', approve);
+    await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+    h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
+    expect(await (await sent.response).json()).toMatchObject({ id: 7, error: 'unknown_error' });
+    expect(h.upstream.seen).toHaveLength(0);
+  });
+
+  it('等回條時請求中止：照中止的原因丟出去，不回錯誤本文、不轉送', async () => {
+    const h = await setup();
+    const controller = new AbortController();
+    const sent = h.send('input.respond', approve, controller.signal);
+    await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+    const rejected = expect(sent.response).rejects.toThrow('client gone');
+    controller.abort(new Error('client gone'));
+    await rejected;
+    expect(h.upstream.seen).toHaveLength(0);
+  });
+
+  it.each([
+    ['本文解不開', 'commands/input.respond', '{"id":7,'],
+    ['本文是 null', 'commands/input.respond', 'null'],
+    ['不是指令路由', 'history', JSON.stringify({ params: approve })],
+  ])('%s：原樣轉送，不送核准', async (_name, path, body) => {
+    const h = await setup();
+    const sent = h.post(path, body);
+    expect((await sent.response).status).toBe(200);
+    expect(h.approvals).toEqual([]);
+    expect(h.bodies).toEqual([body]);
+  });
+
+  it('沒開 recordApprovals：核准也直接轉送，不送', async () => {
+    const h = await setup(false);
+    const sent = h.send('input.respond', approve);
+    expect((await sent.response).status).toBe(200);
+    expect(h.approvals).toEqual([]);
+    expect(h.bodies).toEqual([sent.body]);
+  });
+
+  it.each([
+    ['拒絕', 'input.respond', { ...approve, response: { decisions: [{ type: 'reject' }] } }],
+    [
+      '第一個決定不是核准',
+      'input.respond',
+      { ...approve, response: { decisions: [{ type: 'reject' }, { type: 'approve' }] } },
+    ],
+    ['反問的回答', 'input.respond', { interrupt_id: 'i-1', response: { action: 'accept' } }],
+    ['批次形', 'input.respond', { ...approve, responses: [] }],
+    ['沒有 interrupt_id', 'input.respond', { response: approve.response }],
+    ['沒有 response', 'input.respond', { interrupt_id: 'i-1' }],
+    ['interrupt_id 是數字', 'input.respond', { ...approve, interrupt_id: 5 }],
+    ['別的指令', 'run.start', approve],
+  ])('%s：直接轉送，不送核准', async (_name, method, params) => {
+    const h = await setup();
+    const sent = h.send(method, params);
+    expect((await sent.response).status).toBe(200);
+    expect(h.approvals).toEqual([]);
+    expect(h.bodies).toEqual([sent.body]);
+  });
+});
+
+describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
+  const BOB = { kind: 'account', accountId: 'acc-b', role: 'user', loginId: 'l-b' } as const;
+
+  function accountFront(socket: string, ensured: string[], refuse: (path: string) => boolean) {
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    const local = {
+      admit: () => undefined,
+      embedRefusal: async () => undefined,
+      accountRefusal: async (pathname: string) =>
+        refuse(pathname) ? new Response('thread_not_owned', { status: 200 }) : undefined,
+      handle: async () => new Response('local', { status: 418 }),
+      close: async () => {},
+      stopAdmission: () => {},
+    } as unknown as IdleSweepingWireHandler;
+    return createFrontWireHandler({
+      local,
+      supervisor: supervisorAnswering(socket, ensured),
+      forwarder,
+      auth: { authenticate: () => BOB },
+      newThreadId: () => 'child-1',
+    });
+  }
+
+  it('被拒的 thread 在 ensure 之前就回：不起對話行程、不轉送、分叉也不碰來源', async () => {
+    const upstream = await conversation((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{}');
+    });
+    const ensured: string[] = [];
+    const handler = accountFront(upstream.socket, ensured, (path) => path.includes('/ta'));
+    for (const [path, body] of [
+      ['/threads/ta/history', undefined],
+      ['/threads/ta/commands/run.start', '{"id":1,"method":"run.start","params":{}}'],
+      [
+        '/threads/ta/commands/thread.fork',
+        '{"id":2,"method":"thread.fork","params":{"messageId":"m"}}',
+      ],
+    ] as const) {
+      const response = await handler.handle(
+        new Request(`http://nexus.test${path}`, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: { 'content-type': 'application/json' },
+          ...(body !== undefined && { body }),
+        }),
+      );
+      expect(await response.text()).toBe('thread_not_owned');
+    }
+    expect(ensured).toEqual([]);
+    expect(upstream.seen).toEqual([]);
+  });
+
+  it('自己的 thread 照轉；分叉把分叉的帳號放進 fork-adopt，子 thread 歸分叉的人', async () => {
+    const bodies: string[] = [];
+    const upstream = await conversation((request, response) => {
+      let text = '';
+      request.on('data', (chunk: Buffer) => (text += chunk.toString()));
+      request.on('end', () => {
+        bodies.push(`${request.url ?? ''} ${text}`);
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          request.url?.endsWith('fork-seed') === true
+            ? JSON.stringify({ fork: { sourceHeader: { id: 'tb' }, seed: [] } })
+            : JSON.stringify({ type: 'success', id: 2, result: { ok: true } }),
+        );
+      });
+    });
+    const ensured: string[] = [];
+    const handler = accountFront(upstream.socket, ensured, () => false);
+    await handler.handle(
+      new Request('http://nexus.test/threads/tb/commands/thread.fork', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{"id":2,"method":"thread.fork","params":{"messageId":"m"}}',
+      }),
+    );
+    const adopt = bodies.find((entry) => entry.includes('fork-adopt'));
+    expect(adopt).toContain('"accountId":"acc-b"');
+    expect(ensured).toEqual(['tb', 'child-1']);
   });
 });

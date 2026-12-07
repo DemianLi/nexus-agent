@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import type { ToolEntry } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { echoScriptPatchText, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin } from './plugin-change.js';
 import { shippedConfigPath } from './plugin-config.js';
@@ -39,13 +39,24 @@ function home(): { dir: string; env: NodeJS.ProcessEnv } {
   return { dir, env: { [HARNESS_HOME_ENV]: dir } };
 }
 
+async function enableEcho(env: NodeJS.ProcessEnv): Promise<void> {
+  expect(await changePlugin({ op: 'enable', id: 'echo' }, { env })).toMatchObject({
+    outcome: 'recorded',
+  });
+}
+
 async function start(
   env: NodeJS.ProcessEnv,
   lines: string[] = [],
   extra: readonly string[] = [],
 ): Promise<RunningServe> {
+  const scriptDir = mkdtempSync(join(tmpdir(), 'nexus-serve-echo-script-'));
+  chmodSync(scriptDir, 0o700);
+  temporary.push(scriptDir);
+  const script = join(scriptDir, 'echo-script.patch.yml');
+  writeFileSync(script, echoScriptPatchText(), { mode: 0o600 });
   const server = (await runServe({
-    argv: ['--port', '0', ...extra],
+    argv: ['--port', '0', '--patch', script, ...extra],
     log: (line) => lines.push(line),
     env,
   })) as RunningServe;
@@ -88,6 +99,8 @@ const journalLines = (dir: string): number =>
 describe('E：寫入口停用 echo，serve 的下一條 thread 沒有它，啟用就回來', () => {
   it('紀錄 +1 行、出貨檔位元組不變；寫入之後立刻開的 thread 就看到新狀態', async () => {
     const { dir, env } = home();
+
+    await enableEcho(env);
     const shipped = readFileSync(shippedConfigPath(), 'utf8');
     const installBefore = installTreeListing();
     const server = await start(env);
@@ -103,9 +116,7 @@ describe('E：寫入口停用 echo，serve 的下一條 thread 沒有它，啟�
     expect(off.error).toBeUndefined();
     expect(echoed(off)).toBeUndefined();
 
-    expect(await changePlugin({ op: 'enable', id: 'echo' }, { env })).toMatchObject({
-      outcome: 'recorded',
-    });
+    await enableEcho(env);
     expect(echoed(await openAndSay(server, 'c'))).toBe('回聲：CLI 接線測試');
     expect(readFileSync(shippedConfigPath(), 'utf8')).toBe(shipped);
     // 安裝樹沒有多出任何檔：serve 起來、跑了三條 thread，Loader 也沒有在裡面建 `.cordis/`。
@@ -116,6 +127,8 @@ describe('E：寫入口停用 echo，serve 的下一條 thread 沒有它，啟�
 describe('F：改前綴，serve 的下一條 thread 是新值', () => {
   it('改了就是新值、還原就回舊值；寫入之後立刻開的 thread 就看到', async () => {
     const { env } = home();
+
+    await enableEcho(env);
     const server = await start(env);
     expect(echoed(await openAndSay(server, 'a'))).toBe('回聲：CLI 接線測試');
     await changePlugin({ op: 'config-set', id: 'echo', config: { prefix: '聽到了' } }, { env });
@@ -128,6 +141,8 @@ describe('F：改前綴，serve 的下一條 thread 是新值', () => {
 describe('C：echo 在啟動試組就掉了', () => {
   it('設定驗不過：不重試的那一列，用寫入口改回合法值後下一條 thread 重試、echo 回來，樹上那一列不會回不來', async () => {
     const { dir, env } = home();
+
+    await enableEcho(env);
     // 寫入口不會放行這個值；驗證之後才壞掉的設定（手動改了紀錄、或下一版收緊了格式）用 raw 造。
     await appendRaw(dir, {
       op: 'config-set',
@@ -159,12 +174,14 @@ describe('C：echo 在啟動試組就掉了', () => {
     expect(echoed(await openAndSay(server, 'c'))).toBe('再改：CLI 接線測試');
     await changePlugin({ op: 'disable', id: 'echo' }, { env });
     expect(echoed(await openAndSay(server, 'd'))).toBeUndefined();
-    await changePlugin({ op: 'enable', id: 'echo' }, { env });
+    await enableEcho(env);
     expect(echoed(await openAndSay(server, 'e'))).toBe('再改：CLI 接線測試');
   }, 120000);
 
   it('設定改回「原來的」宣告（還原成繼承值）也能重試：紀錄裡的覆蓋拿掉後 echo 回來', async () => {
     const { dir, env } = home();
+
+    await enableEcho(env);
     await appendRaw(dir, {
       op: 'config-set',
       id: 'echo',
@@ -180,19 +197,17 @@ describe('C：echo 在啟動試組就掉了', () => {
 
   it('試組在 apply 掉了（設定驗得過）：不重試，寫入口改了宣告後下一條 thread 重試、echo 回來', async () => {
     const { dir, env } = home();
-    // 一顆沿用真 echo 的 name／inject／Config／manifest、只在 `prefix` 是「壞」時於 apply 裡拋的 echo。
-    // 設定過得了 schema，所以是「組裝時才掉」（試組的 apply 階段）那一類，走的是 `knownAssembly` 不重試那條。
     const witness = join(dir, 'applied.txt');
     const module = join(dir, 'flaky-echo.mjs');
     writeFileSync(
       module,
       `import { appendFileSync } from 'node:fs';
 import * as real from ${JSON.stringify(import.meta.resolve('@nexus/plugin-echo'))};
-export const { name, inject, Config, manifest } = real;
-export function apply(ctx, config) {
+export const { manifest } = real;
+export function apply(handles, config, signal) {
   appendFileSync(${JSON.stringify(witness)}, config.prefix + '\\n');
   if (config.prefix === '壞') throw new Error('故意在 apply 裡壞掉');
-  return real.apply(ctx, config);
+  return real.apply(handles, config, signal);
 }
 `,
       { mode: 0o600 },
@@ -234,6 +249,8 @@ export function apply(ctx, config) {
 
   it('契約不相容：那一列在啟動就掉在 requires，日誌指名原因，echo 與 serve 其餘照常', async () => {
     const { dir, env } = home();
+
+    await enableEcho(env);
     // 一列要 `tools ^3.0.0` 的函式插件，插在出貨的 cordis.yml 旁（`--patch` 的 insert）。Include 讀的是出貨檔，
     // 所以這一列走的是「上不了樹」那條路（`cordis.yml` 沒有它）；契約不相容的那一條由 `echo-on-tree-edges.test.ts`
     // 用暫存的出貨檔量，這裡量的是 serve 把這一類的掉列講出來、不拖累其餘的列。

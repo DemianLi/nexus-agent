@@ -1,37 +1,19 @@
 import { AIMessage, AIMessageChunk, HumanMessage } from '@langchain/core/messages';
-import { tool } from '@langchain/core/tools';
 import { createDeepAgent, StateBackend } from 'deepagents';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { recordingTool } from './fixtures.js';
 
 /**
  * 假模型的雙路徑對照——`invoke` 與 v3 typed stream 必須跑出同一件事。
  *
- * 這組測試存在的理由是一次真的失誤：`ScriptedChatModel` 原本在最後一顆 chunk 上給
- * `tool_calls`，而走 v3 的 `convertChunksToEvents` **只讀 `tool_call_chunks`**。
- * 結果是 v3 那條路上工具呼叫整個消失、agent 迴圈只跑一輪就乾淨地結束、**什麼都不拋**。
+ * 走 v3 的 `convertChunksToEvents` **只讀 `tool_call_chunks`**：假模型若只在最後一顆 chunk 上給 `tool_calls`，
+ * v3 那條路上工具呼叫整個消失、agent 迴圈只跑一輪就乾淨地結束、**什麼都不拋**。
  * 任何走 v3 的測試都會是綠的而且什麼都沒驗到。
  *
- * 開發計劃第 7 節決策 1 原本寫「假模型與基座的分歧在結構上斷言不出來」。這裡就是反例：
- * **同一份腳本走兩條基座路徑再比對**，不需要任何 API key 就斷言得出分歧。
+ * **同一份腳本走兩條基座路徑再比對**，不需要任何 API key 就斷言得出假模型與基座的分歧。
  */
-
-/** 記下每次被呼叫時收到的文字，讓「工具真的跑了」可被斷言。 */
-function recordingTool(calls: string[]) {
-  return tool(
-    ({ text }: { text: string }) => {
-      calls.push(text);
-      return `已記下：${text}`;
-    },
-    {
-      name: 'take_note',
-      description: '把一段文字記下來。',
-      schema: z.object({ text: z.string().describe('要記下的內容') }),
-    },
-  );
-}
 
 /** 一次跑完的觀測結果，兩條路徑都收斂成這個形狀才比得下去。 */
 interface Observed {
@@ -180,7 +162,7 @@ describe('假模型吐出來的 chunk 本身', () => {
       },
     ]);
     // `tool_calls` 這一份是 `AIMessageChunk` 自己從 chunks 推導出來的，不是我們掛上去的
-    // ——原本的寫法反過來，只掛 `tool_calls` 而沒有 chunks，v3 那條路上就什麼都看不到。
+    // ——只掛 `tool_calls` 而沒有 chunks 的話，v3 那條路上就什麼都看不到。
     // 它推得出來，順帶證明了上面那串 args 是完整且可解析的 JSON。
     expect(last.tool_calls).toEqual([
       { id: 'call_1_0', name: 'take_note', args: { text: '第一筆' }, type: 'tool_call' },
@@ -204,7 +186,7 @@ describe('假模型吐出來的 chunk 本身', () => {
 /**
  * `usage_metadata` 的雙路徑對照。
  *
- * 假模型是在 `feat/eval-suite` 才開始回報用量的——成本那個指標在 CI 需要一個對照組
+ * 假模型回報用量：成本那個指標在 CI 需要一個對照組
  * （見 [`eval/scorers.ts`](./eval/scorers.ts) 的 `readCost`）。兩條路徑掛法不同：
  * `_generate` 掛在 `AIMessage` 上，串流掛在**最後一顆** chunk 上（`AIMessageChunk` 相加
  * 時 `usage_metadata` 會累加，每顆文字 chunk 都掛的話數字會被乘上字數）。所以它跟工具

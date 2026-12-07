@@ -1,29 +1,17 @@
 /**
- * 續接遷移時舊 header 換成墓碑（[#1594](https://github.com/DemianLi/nexus-agent/issues/1594) ③）、日誌本文走穩定快照讀
- * （[#1509](https://github.com/DemianLi/nexus-agent/issues/1509)）。
+ * 續接比這一版舊的世代時，舊路徑補墓碑的發佈順序與失敗重試；日誌本文走穩定快照讀。
  *
- * 舊路徑的 header 從不就地覆寫：已經是墓碑就整步不碰；舊兩檔遷成世代檔時，新世代落定（`link`＋會話目錄 `fsync`）之後才把舊
- * header 換成墓碑，換法是暫存檔＋`fsync`＋`rename`＋目錄 `fsync`，然後才交把手、開世代檔續寫。換到一半失敗，舊 header 原樣，
+ * 舊路徑的墓碑從不就地覆寫：已經有墓碑就整步不碰；舊版本的世代檔（手寫，舊路徑沒有東西）續接時，新世代落定（`link`＋會話目錄
+ * `fsync`）之後才在舊路徑發佈墓碑（暫存檔＋`fsync`＋`link`＋目錄 `fsync`），然後才交把手、開世代檔續寫。發佈之後的某一步失敗，
  * 新世代留著（遷移當下當掉的中間狀態），下一次續接補上墓碑。讀日誌本文讀前讀後各 `stat`，變了重讀一次，不拼出垃圾行、也不讓
  * 續接照錯的位置截檔。
  *
  * 照 `jsonl-session-store-materialize.test.ts` 的做法包一層 `node:fs/promises`，記下呼叫順序、在指定處注入失敗。
- * B 條同時掛了暫存檔 `fsync` 失敗與「就地 `writeFile` 寫一半」：哪天墓碑改成就地覆寫，舊 header 會真的被寫壞，紅在位元組那個斷言上。
  */
 
-import {
-  appendFile,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { appendFile, readdir, readFile, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,12 +27,8 @@ interface Injection {
   tempSyncOnly: RegExp | undefined;
   /** 這個目錄（標籤）的 fsync 拋一次 EIO。 */
   directorySyncEio: string | undefined;
-  /** `directorySyncEio` 等到第一次 `rename` 之後才生效。 */
-  directorySyncAfterRename: boolean;
-  /** 舊實作的路徑：就地 `writeFile(<header>)` 先寫一半再拋 ENOSPC。新實作不會走到，掛著是為了讓改回就地覆寫時 header 真的變壞。 */
-  partialHeaderWrite: boolean;
-  /** `rename` 拋這個碼（`times` 次後恢復）；`Infinity` 是永遠。 */
-  renameFails: { code: string; times: number } | undefined;
+  /** `directorySyncEio` 等到墓碑 `link` 之後才生效。 */
+  directorySyncAfterTombstone: boolean;
   /** 第一次讀日誌本文（不帶 encoding 的 `readFile`）時：回傳這段位元組，並先執行副作用。 */
   firstLogRead: { garbage: Buffer; sideEffect: () => Promise<void> } | undefined;
 }
@@ -59,9 +43,7 @@ function noInjection(): Injection {
     tempSyncEnospc: false,
     tempSyncOnly: undefined,
     directorySyncEio: undefined,
-    directorySyncAfterRename: false,
-    partialHeaderWrite: false,
-    renameFails: undefined,
+    directorySyncAfterTombstone: false,
     firstLogRead: undefined,
   };
 }
@@ -83,7 +65,7 @@ function wrapHandle(target: FileHandle, path: string, directory: boolean): FileH
           if (directory) {
             calls.push(`sync-dir ${label(path)}`);
             const armed =
-              !inject.directorySyncAfterRename || calls.some((c) => c.startsWith('rename '));
+              !inject.directorySyncAfterTombstone || calls.includes(`link p/${ID}.header.json`);
             if (armed && inject.directorySyncEio === label(path)) {
               inject.directorySyncEio = undefined;
               throw Object.assign(new Error('EIO: i/o error, fsync'), { code: 'EIO' });
@@ -118,15 +100,9 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       const handle = await actual.open(p, flags as never, mode as never);
       return wrapHandle(handle, p, directory);
     },
-    rename: async (from: string, to: string) => {
-      calls.push(`rename ${label(to)}`);
-      if (inject.renameFails !== undefined && inject.renameFails.times > 0) {
-        inject.renameFails.times -= 1;
-        throw Object.assign(new Error(`${inject.renameFails.code}: rename failed`), {
-          code: inject.renameFails.code,
-        });
-      }
-      return actual.rename(from, to);
+    link: async (from: string, to: string) => {
+      calls.push(`link ${label(String(to))}`);
+      return actual.link(from, to);
     },
     rm: async (path: string, options?: never) => {
       calls.push(`rm ${label(String(path))}`);
@@ -139,13 +115,6 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     writeFile: async (path: unknown, data: unknown, options?: unknown) => {
       if (typeof path === 'string' && path.startsWith(tmpBase))
         calls.push(`writeFile ${label(path)}`);
-      if (inject.partialHeaderWrite && typeof path === 'string' && path.endsWith('.header.json')) {
-        const text = String(data);
-        await actual.writeFile(path, text.slice(0, Math.floor(text.length / 2)), options as never);
-        throw Object.assign(new Error('ENOSPC: no space left on device, write'), {
-          code: 'ENOSPC',
-        });
-      }
       return actual.writeFile(path as never, data as never, options as never);
     },
     readFile: async (path: unknown, options?: unknown) => {
@@ -169,12 +138,16 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 const { legacyTwoFilePathsIn, openJsonlSessionStore, readStableSnapshot, sessionPathsIn } =
   await import('./jsonl-session-store.js');
 import type { StableReadFileSystem } from './jsonl-session-store.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeGenerationFile } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ID = 'hdr';
 const CURRENT = SESSION_LOG_FORMAT_VERSION;
 
 beforeEach(async () => {
-  tmpBase = await mkdtemp(join(tmpdir(), 'nexus-header-replace-'));
+  tmpBase = temps.tempDir('nexus-header-replace-');
   dir = join(tmpBase, 'p');
   calls.length = 0;
   inject = noInjection();
@@ -182,7 +155,6 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await rm(tmpBase, { recursive: true, force: true });
 });
 
 function header(): StoredSessionHeader {
@@ -197,7 +169,7 @@ function line(seq: number): string {
   return `${JSON.stringify({ type: 'model/usage', seq, time: 1, data: {} })}\n`;
 }
 
-/** 舊路徑：舊兩檔的 header，遷移之後是墓碑。 */
+/** 舊路徑：墓碑（`<base>.header.json`）。 */
 const headerPath = () => legacyTwoFilePathsIn(dir, ID).header;
 /** 這一版的世代檔。 */
 const logPath = () => sessionPathsIn(dir, ID).log;
@@ -216,12 +188,12 @@ async function seedSession(): Promise<void> {
   calls.length = 0;
 }
 
-/** 手寫一份 v0.5.19 以前寫的舊兩檔，有 3 顆事件，header 是 `version` 那一版寫的。 */
-async function seedLegacy(version: number): Promise<void> {
-  const paths = legacyTwoFilePathsIn(dir, ID);
-  await mkdir(dir, { recursive: true });
-  await writeFile(paths.header, `${JSON.stringify({ ...header(), version }, null, 2)}\n`);
-  await writeFile(paths.log, line(0) + line(1) + line(2));
+/** 手寫一份舊版本的世代檔（舊路徑沒有墓碑），有 3 顆事件。 */
+async function seedLegacy(): Promise<void> {
+  await writeGenerationFile(dir, ID, LEGACY_TWO_FILE_FORMAT_VERSION, line(0) + line(1) + line(2), {
+    createdAt: 7,
+    cwd: '/tmp',
+  });
   calls.length = 0;
 }
 
@@ -248,21 +220,9 @@ function headerCalls(): string[] {
   return calls.filter((call) => /\.header\.json(?!\.)/u.test(call) && !call.includes('.tmp'));
 }
 
-describe('A. 舊路徑的 header 上不准就地截斷', () => {
-  it('遷移舊兩檔並寫一筆：舊 header 唯一的變化是一次 rename 蓋上墓碑，沒有以 w 開、truncate、writeFile', async () => {
-    await seedLegacy(2);
-    const resumed = await store().resume(ID);
-    await resumed.stored.append([event(resumed.events.length)]);
-    await resumed.stored.close();
-
-    expect(headerCalls()).toEqual([`rename p/${ID}.header.json`]);
-    expect(calls.filter((call) => call.startsWith('writeFile'))).toEqual([]);
-    expect(calls.filter((call) => call.startsWith('truncate'))).toEqual([]);
-    expect(calls.some((call) => /open .*\.header\.json (w|w\+)$/u.test(call))).toBe(false);
-  });
-
-  it('新世代落定（暫存檔 fsync → 會話目錄 fsync）之後才換墓碑，墓碑落定（rename → 目錄 fsync）之後才開世代檔續寫', async () => {
-    await seedLegacy(2);
+describe('A. 補墓碑的發佈順序', () => {
+  it('新世代落定（暫存檔 fsync → 會話目錄 fsync）之後才發佈墓碑，墓碑落定（link → 目錄 fsync）之後才開世代檔續寫；沒有 truncate、writeFile 動舊路徑', async () => {
+    await seedLegacy();
     const resumed = await store().resume(ID);
     await resumed.stored.append([event(resumed.events.length)]);
     await resumed.stored.close();
@@ -273,78 +233,25 @@ describe('A. 舊路徑的 header 上不准就地截斷', () => {
       (call, index) => index > generationSync && call === `sync-dir ${SESSION_DIR}`,
     );
     const tombstoneTempSync = at(`sync p/${ID}.header.json.tmp`);
-    const rename = at(`rename p/${ID}.header.json`);
-    const dirSync = calls.findIndex((call, index) => index > rename && call === 'sync-dir p');
+    const link = at(`link p/${ID}.header.json`);
+    const dirSync = calls.findIndex((call, index) => index > link && call === 'sync-dir p');
     const logOpen = at(`open ${SESSION_DIR}/session.v${String(CURRENT)}.jsonl a`);
     expect(generationSync).toBeGreaterThanOrEqual(0);
     expect(sessionDirSync).toBeGreaterThan(generationSync);
     expect(tombstoneTempSync).toBeGreaterThan(sessionDirSync);
-    expect(rename).toBeGreaterThan(tombstoneTempSync);
-    expect(dirSync).toBeGreaterThan(rename);
+    expect(link).toBeGreaterThan(tombstoneTempSync);
+    expect(dirSync).toBeGreaterThan(link);
     expect(logOpen).toBeGreaterThan(dirSync);
+    expect(headerCalls()).toEqual([`link p/${ID}.header.json`]);
+    expect(calls.filter((call) => call.startsWith('truncate'))).toEqual([]);
+    expect(calls.some((call) => /open .*\.header\.json (w|w\+)$/u.test(call))).toBe(false);
   });
 });
 
-describe('B. 遷移中途失敗，舊 header 原樣', () => {
-  it('暫存檔 fsync 拋 ENOSPC：續接拒絕、舊兩檔位元組不變、沒有殘留 .tmp、不留會話目錄；撤掉注入再續接成功', async () => {
-    await seedLegacy(2);
-    const before = [
-      await readFile(headerPath()),
-      await readFile(legacyTwoFilePathsIn(dir, ID).log),
-    ];
-    inject.tempSyncEnospc = true;
-    inject.partialHeaderWrite = true;
-
-    await expect(store().resume(ID)).rejects.toThrow(/ENOSPC/);
-
-    expect([
-      await readFile(headerPath()),
-      await readFile(legacyTwoFilePathsIn(dir, ID).log),
-    ]).toEqual(before);
-    expect(await leftoverTemps()).toEqual([]);
-    expect(await readdir(dir)).not.toContain(sessionDirectoryName(ID));
-
-    inject = noInjection();
-    const resumed = await store().resume(ID);
-    await resumed.stored.append([event(resumed.events.length)]);
-    await resumed.stored.close();
-    expect(JSON.parse(await readFile(headerPath(), 'utf8'))).toEqual(tombstone());
-    expect((await (await store().open(ID, 'read')).read()).length).toBe(4);
-  });
-
-  it('換墓碑的 rename 拋 ENOSPC：續接拒絕、舊 header 不變；新世代留著照讀，下一次續接補上墓碑', async () => {
-    await seedLegacy(2);
-    const before = await readFile(headerPath());
-    inject.renameFails = { code: 'ENOSPC', times: Number.POSITIVE_INFINITY };
-    inject.partialHeaderWrite = true;
-
-    await expect(store().resume(ID)).rejects.toThrow(/ENOSPC/);
-
-    expect(await readFile(headerPath())).toEqual(before);
-    expect(JSON.parse(before.toString('utf8'))).toMatchObject({ version: 2, id: ID });
-    expect(await leftoverTemps()).toEqual([]);
-    // 遷移當下當掉的中間狀態：舊日誌對得上新世代記的來源，讀新世代、只列一份。
-    expect((await (await store().open(ID, 'read')).read()).length).toBe(3);
-    expect(await store().list()).toMatchObject({
-      unreadable: 0,
-      sessions: [{ header: { id: ID } }],
-    });
-
-    inject = noInjection();
-    const resumed = await store().resume(ID);
-    await resumed.stored.append([event(resumed.events.length)]);
-    await resumed.stored.close();
-    expect(JSON.parse(await readFile(headerPath(), 'utf8'))).toEqual(tombstone());
-    expect((await (await store().open(ID, 'read')).read()).length).toBe(4);
-  });
-});
-
-describe('B2. 遷移發佈之後的每一步失敗', () => {
-  /** 拒絕之後：舊 header 不變，新世代留著照讀；撤掉注入，下一次續接補上墓碑。 */
+describe('B. 遷移發佈之後的每一步失敗', () => {
+  /** 拒絕之後：舊路徑還沒有墓碑，新世代留著照讀；撤掉注入，下一次續接補上墓碑。 */
   async function rejectedThenRecovered(pattern: RegExp): Promise<void> {
-    const before = await readFile(headerPath());
     await expect(store().resume(ID)).rejects.toThrow(pattern);
-    expect(await readFile(headerPath())).toEqual(before);
     expect(await leftoverTemps()).toEqual([]);
     expect((await (await store().open(ID, 'read')).read()).length).toBe(3);
 
@@ -357,22 +264,22 @@ describe('B2. 遷移發佈之後的每一步失敗', () => {
   }
 
   it('link 之後會話目錄 fsync 拋 EIO', async () => {
-    await seedLegacy(2);
+    await seedLegacy();
     inject.directorySyncEio = `p/${sessionDirectoryName(ID)}`;
     await rejectedThenRecovered(/EIO/);
   });
 
   it('墓碑暫存檔 fsync 拋 ENOSPC', async () => {
-    await seedLegacy(2);
+    await seedLegacy();
     inject.tempSyncEnospc = true;
     inject.tempSyncOnly = /\.header\.json\.[0-9a-f]{12}\.tmp$/u;
     await rejectedThenRecovered(/ENOSPC/);
   });
 
-  it('rename 之後專案目錄 fsync 拋 EIO：墓碑已換上，新世代照讀，再續接不重遷', async () => {
-    await seedLegacy(2);
+  it('墓碑 link 之後專案目錄 fsync 拋 EIO：墓碑已在，新世代照讀，再續接不重遷', async () => {
+    await seedLegacy();
     inject.directorySyncEio = 'p';
-    inject.directorySyncAfterRename = true;
+    inject.directorySyncAfterTombstone = true;
     await expect(store().resume(ID)).rejects.toThrow(/EIO/);
     expect(JSON.parse(await readFile(headerPath(), 'utf8'))).toEqual(tombstone());
     expect(await leftoverTemps()).toEqual([]);
@@ -399,58 +306,15 @@ describe('C. 已經是墓碑就不碰', () => {
     expect((await (await store().open(ID, 'read')).read()).length).toBe(4);
   });
 
-  it('舊兩檔：遷移之後 ino 換了，內容是這一版的 header 行', async () => {
-    await seedLegacy(2);
-    const before = await identity(headerPath());
+  it('舊版本的世代檔、舊路徑沒有東西：續接補上墓碑，內容是這一版的 header 行', async () => {
+    await seedLegacy();
+    await expect(readFile(headerPath())).rejects.toMatchObject({ code: 'ENOENT' });
 
     const resumed = await store().resume(ID);
     await resumed.stored.append([event(resumed.events.length)]);
     await resumed.stored.close();
 
-    expect((await identity(headerPath())).ino).not.toBe(before.ino);
     expect(JSON.parse(await readFile(headerPath(), 'utf8'))).toEqual(tombstone());
-  });
-});
-
-describe('Windows：rename 暫時性錯誤有界重試', () => {
-  async function onWin32<T>(run: () => Promise<T>): Promise<T> {
-    const real = Object.getOwnPropertyDescriptor(process, 'platform')!;
-    Object.defineProperty(process, 'platform', { value: 'win32' });
-    try {
-      return await run();
-    } finally {
-      Object.defineProperty(process, 'platform', real);
-    }
-  }
-
-  it('EBUSY 兩次後恢復：換墓碑成功，rename 共三次', async () => {
-    await seedLegacy(2);
-    inject.renameFails = { code: 'EBUSY', times: 2 };
-    const resumed = await onWin32(() => store().resume(ID));
-    await resumed.stored.close();
-
-    expect(calls.filter((call) => call === `rename p/${ID}.header.json`)).toHaveLength(3);
-    expect(JSON.parse(await readFile(headerPath(), 'utf8'))).toMatchObject({ version: CURRENT });
-  });
-
-  it('一直 EPERM：試 1 + 8 次後拋原錯，舊 header 原樣、沒有殘留 .tmp', async () => {
-    await seedLegacy(2);
-    const before = await readFile(headerPath());
-    inject.renameFails = { code: 'EPERM', times: Number.POSITIVE_INFINITY };
-
-    await expect(onWin32(() => store().resume(ID))).rejects.toThrow(/EPERM/);
-
-    expect(calls.filter((call) => call === `rename p/${ID}.header.json`)).toHaveLength(9);
-    expect(await readFile(headerPath())).toEqual(before);
-    expect(await leftoverTemps()).toEqual([]);
-  });
-
-  it('不是 win32：EBUSY 不重試，一次就拋', async () => {
-    await seedLegacy(2);
-    inject.renameFails = { code: 'EBUSY', times: Number.POSITIVE_INFINITY };
-
-    await expect(store().resume(ID)).rejects.toThrow(/EBUSY/);
-    expect(calls.filter((call) => call === `rename p/${ID}.header.json`)).toHaveLength(1);
   });
 });
 

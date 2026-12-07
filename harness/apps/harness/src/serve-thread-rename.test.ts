@@ -1,5 +1,5 @@
 /**
- * 產品路徑上的改名（[#633](https://github.com/DemianLi/nexus-agent/issues/633) 第二張）：真 `runServe`、真落盤。
+ * 產品路徑上的改名：真 `runServe`、真落盤。
  *
  * 回應形狀在 [`thread-rename-wire.test.ts`](./thread-rename-wire.test.ts)；這一檔問的是只有產品路徑上量得到的：
  *
@@ -12,11 +12,12 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import { projectKey } from './jsonl-session-store.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { sessionEventsOf } from './session-files.fixture.js';
+import { driveTurn } from './serve-under-test.fixture.js';
 
 let running: RunningServe | undefined;
 
@@ -38,14 +39,6 @@ async function start(root: string): Promise<RunningServe> {
 async function stop(server: RunningServe): Promise<void> {
   await server.close();
   running = undefined;
-}
-
-async function driveTurn(server: RunningServe, threadId: string, prompt: string): Promise<void> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(threadId);
-  await client.runStart(threadId, prompt);
-  await foldTurn(events);
-  await events.return?.(undefined);
 }
 
 async function titlesOnDisk(root: string, threadId: string): Promise<string[]> {
@@ -83,8 +76,7 @@ async function listedTitle(server: RunningServe, threadId: string): Promise<stri
 describe('serve 上的改名', () => {
   it('改名之後列表讀得到、再說話退回標題不蓋過它、重啟之後還在，日誌上是 source:user', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-serve-rename-'));
-    // 不變量的違規預設走 `console.error`（`invariants.ts`）：一顆 `source:user` 的 `session/title` 不該讓任何一條報。
-    const violations = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const first = await start(root);
     await driveTurn(first, 'alpha', '請幫我整理這份文件');
     const client = await serveClient(first);
@@ -117,6 +109,6 @@ describe('serve 上的改名', () => {
       'user:我取的名字',
       'user:第二個名字',
     ]);
-    expect(violations).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
   });
 });

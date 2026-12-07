@@ -1,5 +1,5 @@
 /**
- * `BaseChatOpenAI` 對 `@langchain/openai@1.5.10` 的 `ChatOpenAI` 的差分測試（[#2361](https://github.com/DemianLi/nexus-agent/issues/2361)）。
+ * `BaseChatOpenAI` 對 `@langchain/openai@1.5.10` 的 `ChatOpenAI` 的差分測試。
  *
  * 兩顆用 `createLiveModel` 組出來的**同一份欄位**（同一疊 fetch、同一個 `onFailedAttempt`），輪流打同一個 loopback 假端點、
  * 收同一份腳本回應。比兩樣：端點收到的請求（本文逐位元組、標頭）相同；模型交出來的東西（callback 收到的每一則、回傳值或拋出的錯）
@@ -8,8 +8,7 @@
  * @module
  */
 
-import { createServer } from 'node:http';
-import type { IncomingHttpHeaders, Server, ServerResponse } from 'node:http';
+import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
@@ -25,7 +24,7 @@ import type { ChatCompletionChunk } from 'openai/resources/chat/completions';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 
-import { BaseChatOpenAI } from './base-chat-openai.js';
+import { BaseChatOpenAI, toCompletionsTool } from './base-chat-openai.js';
 import { GatedChatOpenAI } from './gated-chat-openai.js';
 import { ReplayChatModel } from './llm-replay.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -34,6 +33,7 @@ import type { BaseChatOpenAIFields } from './base-chat-openai.js';
 import { classifyTurnFailure, createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { MEASURED_MODELS } from './eval/tiers.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 type Script = (response: ServerResponse) => void;
 
@@ -42,7 +42,7 @@ interface Received {
   readonly body: string;
 }
 
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let received: Received[] = [];
 let script: Script = (response) => response.end();
@@ -52,7 +52,7 @@ beforeEach(async () => {
   received = [];
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'fake-key-for-loopback';
-  server = createServer((request, response) => {
+  server = await listenHttp((request, response) => {
     const parts: Buffer[] = [];
     request.on('data', (part: Buffer) => parts.push(part));
     request.on('end', () => {
@@ -60,17 +60,13 @@ beforeEach(async () => {
       script(response);
     });
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('拿不到 loopback 埠');
-  baseUrl = `http://127.0.0.1:${address.port}/v1`;
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await server.close({ closeAllConnections: true });
 });
 
 const sse = (payload: unknown): string => `data: ${JSON.stringify(payload)}\n\n`;
@@ -309,6 +305,45 @@ function withoutOpenAIVersion(outcome: Outcome): Outcome {
   return outcome;
 }
 
+function withoutNoise(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(withoutNoise);
+  if (typeof node !== 'object' || node === null) return node;
+  return Object.fromEntries(
+    Object.entries(node)
+      .filter(
+        ([key, value]) => key !== '$schema' && !(key === 'additionalProperties' && value === false),
+      )
+      .map(([key, value]) => [key, withoutNoise(value)]),
+  );
+}
+
+function slimToolDefinitions(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(slimToolDefinitions);
+  if (typeof node !== 'object' || node === null) return node;
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => {
+      const fn = value as { parameters?: unknown; strict?: unknown } | null;
+      if (key !== 'function' || fn?.parameters === undefined || fn.strict === true)
+        return [key, slimToolDefinitions(value)];
+      return [key, { ...fn, parameters: withoutNoise(fn.parameters) }];
+    }),
+  );
+}
+
+/**
+ * 比對前把 `ChatOpenAI` 那一側的工具定義換成我們送的形狀（已知的差異「工具的參數 schema」）：請求本文、`content-length`，
+ * 以及 callback 收到的呼叫參數。
+ */
+function withSlimmedTools(outcome: Outcome): Outcome {
+  const requests = outcome.requests.map(({ headers, body }) => {
+    const slimmed = JSON.stringify(slimToolDefinitions(JSON.parse(body)));
+    if (slimmed === body) return { headers, body };
+    const length = String(Buffer.byteLength(slimmed));
+    return { headers: { ...headers, 'content-length': length }, body: slimmed };
+  });
+  return { ...outcome, requests, calls: slimToolDefinitions(outcome.calls) };
+}
+
 /** 用 `createLiveModel` 組出來的欄位建兩顆，跑同一個呼叫，回兩邊的結果。 */
 async function both(
   call: Call,
@@ -325,7 +360,7 @@ async function both(
     mode,
     runId,
   );
-  return { next, old: withoutOpenAIVersion(old) };
+  return { next, old: withSlimmedTools(withoutOpenAIVersion(old)) };
 }
 
 const invoke =
@@ -586,6 +621,51 @@ describe('BaseChatOpenAI 跟 ChatOpenAI 送出與交出的東西逐一相同', (
 
 /** `BaseChatOpenAI` 刻意跟 `ChatOpenAI` 不同的地方：每一格先確認 `ChatOpenAI` 那邊真的是那樣，免得它靜靜變成別的差異。 */
 describe('已知的差異', () => {
+  it('工具的參數 schema：舊的帶 `$schema` 與 `additionalProperties: false`，新殼不送', async () => {
+    script = TOOL_STREAM;
+    const fields = createLiveModel(liveModelConfigSchema.parse({ baseUrl })).fields;
+    const parametersOf = async (model: BaseChatModel): Promise<unknown> => {
+      const outcome = await outcomeOf(model, invokeWithTools(HISTORY), 'none', randomUUID());
+      const body = JSON.parse(outcome.requests[0]!.body) as {
+        tools: { function: { parameters: unknown } }[];
+      };
+      return body.tools[0]!.function.parameters;
+    };
+    const old = await parametersOf(new ChatOpenAI(fields as ChatOpenAIFields) as never);
+    expect(old).toHaveProperty(['$schema']);
+    expect(old).toHaveProperty('additionalProperties', false);
+    const next = await parametersOf(new BaseChatOpenAI(fields));
+    expect(next).toEqual(withoutNoise(old));
+  });
+
+  it('工具的參數 schema：只拿掉 schema 位置上的，同名的參數、資料值與 `strict` 工具原樣', () => {
+    const parameters = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: {
+        $schema: { type: 'string', default: { additionalProperties: false } },
+        rows: {
+          type: 'array',
+          items: { type: 'object', properties: {}, additionalProperties: false },
+        },
+        free: { type: 'object', additionalProperties: { type: 'string' } },
+      },
+      additionalProperties: false,
+    };
+    const tool = { type: 'function', function: { name: 'x', parameters } };
+    const sent = toCompletionsTool(tool, {}) as typeof tool;
+    expect(sent.function.parameters).toEqual({
+      type: 'object',
+      properties: {
+        $schema: { type: 'string', default: { additionalProperties: false } },
+        rows: { type: 'array', items: { type: 'object', properties: {} } },
+        free: { type: 'object', additionalProperties: { type: 'string' } },
+      },
+    });
+    const strict = toCompletionsTool(tool, { strict: true }) as typeof tool;
+    expect(strict.function.parameters).toEqual(parameters);
+  });
+
   const RESPONSES_ONLY: readonly [string, Record<string, unknown>][] = [
     ['previous_response_id', { previous_response_id: 'resp_1' }],
     ['text', { text: { format: { type: 'text' } } }],

@@ -27,7 +27,7 @@ import { loadDefaultPlugins } from './plugin-config.js';
 import type { ScriptedChatModel } from './scripted-model.js';
 import { createSkillCatalog } from './skill-catalog-wire.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { seedHomePatch } from './plugin-journal.fixture.js';
 
 const temporary: string[] = [];
 const roots: CordisRoot[] = [];
@@ -66,7 +66,7 @@ const TWIN = `- insert:\n    - id: late-skills\n      name: '@nexus/plugin-skill
 describe('兩列有同名技能，前面那一列重載過', () => {
   it('/deploy 注入的跟模型清單列的是同一份：都是清單上靠後那一列的', async () => {
     const home = scratch('nexus-skill-thread-sources-home-');
-    writeFileSync(join(home, 'cordis.patch.yml'), TWIN, { mode: 0o600 });
+    seedHomePatch(home, TWIN);
     const env = { [HARNESS_HOME_ENV]: home };
     const root = createCordisRoot({ channel: entryApprovalChannel(undefined), contained: true });
     roots.push(root);
@@ -86,7 +86,7 @@ describe('兩列有同名技能，前面那一列重載過', () => {
       { plugins: withScriptedModel(loaded.plugins, [{ content: '好。' }]) },
     );
     // 走 ThreadPump：人話寫進日誌（`turn/start`），log 下技能注入才看得到這一句。
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 't-twin');
+    const pump = new ThreadPump(built.agent, 't-twin');
     const attachment = built.attachSessions(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '/deploy' });
@@ -122,7 +122,7 @@ const STASH_SOURCE = `- insert:\n    - id: stash-skills\n      name: '@nexus/plu
 describe('落盤關掉、有共用區：來源在 /large_tool_results/ 底下', () => {
   it('模型清單、/deploy、skill.list 讀的是同一個位置：暫存那條路由（記憶體），不是共用區底下的同名目錄', async () => {
     const home = scratch('nexus-skill-thread-sources-home-');
-    writeFileSync(join(home, 'cordis.patch.yml'), STASH_SOURCE, { mode: 0o600 });
+    seedHomePatch(home, STASH_SOURCE);
     const env = { [HARNESS_HOME_ENV]: home };
     // 共用區上放一份 `large_tool_results/skills/deploy`：來源若被當成「不在路由底下」接到 `/shared` 底下，就會讀到它。
     const shared = scratch('nexus-skill-thread-sources-ws-');

@@ -1,6 +1,6 @@
 /* global console, process, URL */
 /**
- * 量**建置出來的產物**：三顆 fontsource 字型的 OFL 全文真的在 `dist/assets/fonts/`（#1713）。`pnpm build` 的最後一步，
+ * 量**建置出來的產物**：三顆 fontsource 字型的 OFL 全文真的在 `dist/assets/fonts/`。`pnpm build` 的最後一步，
  * 失敗就讓建置失敗。外掛（`font-licenses.ts`）沒掛進 `vite.config.ts`、或少產出一份，這裡就紅；外掛本身怎麼產出由
  * `src/font-licenses.test.ts` 量。檔名清單跟外掛的 `FONT_LICENSES` 是同一份：這支是純 Node 腳本，讀不了 TypeScript，
  * 所以列在這裡，`src/font-licenses.test.ts` 斷言兩份一致。

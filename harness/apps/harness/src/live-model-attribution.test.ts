@@ -1,5 +1,5 @@
 /**
- * **送往模型端點的請求：`User-Agent` 與空的工具結果**（[#1562](https://github.com/DemianLi/nexus-agent/issues/1562)）。
+ * **送往模型端點的請求：`User-Agent` 與空的工具結果**。
  *
  * - 每個請求的 `User-Agent` 是 `nexus-agent/<版號> (+https://github.com/DemianLi/nexus-agent)`，不是基座的 `langchainjs-openai/…`
  *   （帶著 Node 版本、作業系統與 CPU 架構）。`withAttribution` 的輸入形狀（`Request`、物件、`Headers`、陣列、大小寫）在最上面；
@@ -10,13 +10,9 @@
  * **零憑證、零外部連線**：key 是假值，端點在 loopback。
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { homedir, hostname, tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { publicToolName } from '@nexus/plugin-mcp';
@@ -24,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_IDENTITY, userAgent } from './attribution.js';
 import { runCli } from './cli.js';
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, foldTurn, serveClient, silentIo } from './fixtures.js';
 import { HARNESS_VERSION } from './harness-version.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import {
@@ -37,6 +33,10 @@ import { EMPTY_RESULT } from './mcp-fixture-server.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
+
+const temps = useTempDirs();
 
 const SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const HARNESS = fileURLToPath(new URL('..', import.meta.url));
@@ -53,7 +53,6 @@ interface Seen {
   readonly messages: readonly Record<string, unknown>[];
 }
 
-const temporary: string[] = [];
 let upstream: { baseUrl: string; seen: Seen[]; close(): Promise<void> } | undefined;
 let running: RunningServe | undefined;
 
@@ -64,100 +63,36 @@ let running: RunningServe | undefined;
 async function endpoint(callTool?: string) {
   const seen: Seen[] = [];
   let mainRequests = 0;
-  const server: Server = createServer((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on('data', (chunk: Buffer) => chunks.push(chunk));
-    request.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-        model: string;
-        stream?: boolean;
-        messages?: Record<string, unknown>[];
-      };
+  const upstream = await fakeEndpoint(
+    () => {
+      const title = seen.at(-1)!.title;
+      if (title || callTool === undefined || (mainRequests += 1) !== 1) return { content: '好' };
+      return { tools: [{ id: 'call-empty-1', name: callTool, args: {} }] };
+    },
+    false,
+    undefined,
+    (request, body) => {
       const first = body.messages?.[0];
-      const title =
-        first?.['role'] === 'system' &&
-        typeof first['content'] === 'string' &&
-        first['content'].startsWith('Create a concise title');
       seen.push({
         userAgent: request.headers['user-agent'],
-        model: body.model,
-        title,
+        model: String(body.model),
+        title:
+          first?.role === 'system' &&
+          typeof first.content === 'string' &&
+          first.content.startsWith('Create a concise title'),
         messages: body.messages ?? [],
       });
-      const id = `chatcmpl-${String(seen.length)}`;
-      const toolCall =
-        !title && callTool !== undefined && (mainRequests += 1) === 1
-          ? {
-              id: 'call-empty-1',
-              type: 'function',
-              function: { name: callTool, arguments: '{}' },
-            }
-          : undefined;
-      if (body.stream !== true) {
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: toolCall === undefined ? '好' : null,
-                  ...(toolCall !== undefined && { tool_calls: [toolCall] }),
-                },
-                finish_reason: toolCall === undefined ? 'stop' : 'tool_calls',
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
-        return;
-      }
-      const piece = (delta: Record<string, unknown>, reason: string | null): string =>
-        `data: ${JSON.stringify({
-          id,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: reason }],
-        })}\n\n`;
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      if (toolCall === undefined) {
-        response.write(piece({ role: 'assistant', content: '好' }, null));
-        response.write(piece({}, 'stop'));
-      } else {
-        response.write(
-          piece(
-            { role: 'assistant', content: null, tool_calls: [{ index: 0, ...toolCall }] },
-            null,
-          ),
-        );
-        response.write(piece({}, 'tool_calls'));
-      }
-      response.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
+    },
+  );
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    baseUrl: upstream.baseURL,
     seen,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => upstream.close({ closeAllConnections: true }),
   };
 }
 
 function scratch(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix);
 }
 
 /** 一個 home、一個專案資料夾、一份指到假端點的 patch（可選：多插一列 MCP，連 `empty_result` 那支夾具）。 */
@@ -242,7 +177,6 @@ afterEach(async () => {
   await upstream?.close();
   upstream = undefined;
   vi.unstubAllEnvs();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('withAttribution：輸入的形狀', () => {
@@ -384,8 +318,7 @@ describe('createLiveModel：每個請求都帶產品的 User-Agent', () => {
     const where = layout();
     await runCli({
       argv: ['--live', '--patch', where.patch, '說點什麼'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: () => undefined, error: () => undefined },
       env: where.env,
       cwd: where.cwd,

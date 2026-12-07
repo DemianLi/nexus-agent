@@ -1,5 +1,5 @@
 /**
- * 收圖與讀圖多的兩道檢查走得到產品路徑（[#1566](https://github.com/DemianLi/nexus-agent/issues/1566)）：真的 `createWireHandler`＋真的
+ * 收圖與讀圖多的兩道檢查走得到產品路徑：真的 `createWireHandler`＋真的
  * wire client＋真的 `AttachmentStore`。機制本身（`admitImages`、`AttachmentStore.readImage`）各有自己的測試；這裡釘的是**接線**：
  * 拿掉 wire 那一側對它們的呼叫，這幾條會紅。
  *
@@ -9,23 +9,21 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`，附件根放 `/var/tmp`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import { MemorySaver } from '@langchain/langgraph';
 import type { SessionLog } from '@nexus/core';
-import { createWireClient } from '@nexus/wire';
 import sharp from 'sharp';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
-import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { TEST_BROWSER_AUTH, wireClientOver } from './fixtures.js';
 import { GIF_7X5, PNG_7X5 } from './image-fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const BASE_URL = 'http://image-checks.test';
 const THREAD = 'image-checks';
@@ -34,12 +32,8 @@ let home: string;
 let store: AttachmentStore;
 
 beforeEach(async () => {
-  home = await mkdtemp(join('/var/tmp', 'nexus-imgchk-'));
+  home = temps.tempDir('nexus-imgchk-', { base: '/var/tmp' });
   store = new AttachmentStore(attachmentsRootOf(home));
-});
-
-afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
 });
 
 async function connect() {
@@ -56,7 +50,7 @@ async function connect() {
     attachments: store,
     warn: (line) => warnings.push(line),
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
       attachSessions: (sessions, backgroundPort) => {
@@ -65,10 +59,7 @@ async function connect() {
       },
     }),
   });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE_URL);
   return {
     handler,
     client,

@@ -1,15 +1,14 @@
 /**
- * 寫租約——[#251](https://github.com/DemianLi/nexus-agent/issues/251) 拍板的第 2 件。
+ * 寫租約。
  *
  * **搶鎖那幾條測的是真的 kernel 鎖**，沒有替身：同一個行程開兩次同一個鎖檔，flock 一樣互斥
  * （以 open file description 為單位），所以兩個把手就是兩個行程的縮影。只有「這個平台拿不到」
  * 那兩條路換了拿鎖的那一下——macOS 與 CI 的 Linux 上都走不到它們，不換就是沒驗過就出貨。
  */
 
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   SESSION_LOG_FORMAT_VERSION,
@@ -22,15 +21,13 @@ import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { rewriteSessionHeader } from './session-files.fixture.js';
 import { acquireSessionLease } from './session-lease.js';
 import type { TryLock } from './session-lease.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
 
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-lease-'));
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-lease-');
 });
 
 function header(id: string): StoredSessionHeader {

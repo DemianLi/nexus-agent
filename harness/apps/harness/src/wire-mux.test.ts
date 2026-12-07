@@ -1,20 +1,27 @@
 /**
- * 一條 WebSocket 上的下行（#2262）：smoke 與 eval 走 SSE，走不到這條路，所以這裡用真的 socket 量。閘門用真的
+ * 一條 WebSocket 上的下行：smoke 與 eval 走 SSE，走不到這條路，所以這裡用真的 socket 量。閘門用真的
  * `createWireHandler`，其餘用替身控制回應本體的節奏。
  */
+import { adaptLangGraph } from '@nexus/core';
 import { createMuxFetch, createWireClient, EMBED_PATH_PREFIX, WIRE_MUX_PATH } from '@nexus/wire';
 import type { MuxSocket } from '@nexus/wire';
 import { createDeepAgent, StateBackend } from 'deepagents';
+import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
-import { emptyCommandPoint, noSessions, TEST_BROWSER_AUTH, testSessionCookie } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  issueTestCookie,
+  noSessions,
+  TEST_BROWSER_AUTH,
+  testLoginSessions,
+  testSessionCookie,
+} from './fixtures.js';
 import { startForcedGc } from './measure/abort-delivery.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
-import { BrowserAuth } from './browser-auth.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireMuxHandler } from './wire-mux.js';
 import { startWireServer } from './wire-server.js';
@@ -114,11 +121,13 @@ const post = { method: 'POST', body: '{"channels":[]}' };
 
 describe('升級請求的閘門', () => {
   function realHandler(auth = TEST_BROWSER_AUTH) {
-    const agent = createDeepAgent({
-      model: new ScriptedChatModel({ turns: [] }),
-      tools: [],
-      backend: new StateBackend(),
-    }) as unknown as PumpAgent;
+    const agent = adaptLangGraph(
+      createDeepAgent({
+        model: new ScriptedChatModel({ turns: [] }),
+        tools: [],
+        backend: new StateBackend(),
+      }),
+    );
     return createWireHandler({
       auth,
       createAgent: () =>
@@ -158,14 +167,11 @@ describe('升級請求的閘門', () => {
   });
 
   it('過期的 cookie：握手前就拒絕', async () => {
-    const expired = new BrowserAuth(Buffer.alloc(32, 9), 1 / (24 * 60 * 60 * 1000));
-    const response = expired.authorizeIndex(
-      new Request(expired.authenticatedUrl('http://localhost'), {
-        headers: { host: 'localhost' },
-      }),
-    );
-    const staleCookie = response?.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect(staleCookie).not.toBe('');
+    const expired = testLoginSessions(Buffer.alloc(32, 9), {
+      idleTimeoutMinutes: 1,
+      maxSessionHours: 1 / 3_600_000,
+    });
+    const staleCookie = issueTestCookie(expired, 'localhost');
     await new Promise((resolve) => setTimeout(resolve, 5));
     const handler = realHandler(expired);
     running = await startWireServer({ handler, mux: handler });
@@ -469,19 +475,20 @@ describe('中止', () => {
       { muxLimits: { maxStreams: 50 } },
     );
     const fetcher = muxFetch(url);
+    const controllers = Array.from({ length: 50 }, () => new AbortController());
+    await Promise.all(
+      controllers.map((controller) => fetcher(STREAM, { ...post, signal: controller.signal })),
+    );
+    // 回收只強制在開完、取消之前：開著壓縮時每顆訊息要走幾輪非同步，邊壓邊強制回收慢數十倍。
     const stopGc = startForcedGc(5);
     try {
-      const controllers = Array.from({ length: 50 }, () => new AbortController());
-      await Promise.all(
-        controllers.map((controller) => fetcher(STREAM, { ...post, signal: controller.signal })),
-      );
       await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(signals).toHaveLength(50);
-      for (const controller of controllers) controller.abort();
-      await eventually(() => signals.every((signal) => signal.aborted));
     } finally {
       stopGc();
     }
+    expect(signals).toHaveLength(50);
+    for (const controller of controllers) controller.abort();
+    await eventually(() => signals.every((signal) => signal.aborted));
   });
 
   it('收工：socket 斷掉、本體放掉，`close` 不被卡住', async () => {
@@ -605,6 +612,109 @@ describe('心跳', () => {
     await new Promise((resolve) => setTimeout(resolve, 80));
     expect(alive.readyState).toBe(WebSocket.OPEN);
   });
+});
+
+describe('壓縮（#3571）', () => {
+  const text = 'data: {"type":"event","method":"messages","seq":1}\n\n'.repeat(4);
+
+  const steady = (chunk: () => string, everyMs: number): ReadableStream<Uint8Array> => {
+    let timer: NodeJS.Timeout;
+    return new ReadableStream({
+      start(controller) {
+        timer = setInterval(() => controller.enqueue(encoder.encode(chunk())), everyMs);
+      },
+      cancel() {
+        clearInterval(timer);
+      },
+    });
+  };
+
+  const openStream = (socket: WebSocket): void => {
+    socket.send('{"t":"open","id":"1","method":"POST","path":"/threads/t/stream","body":"{}"}');
+  };
+
+  async function receive(
+    socket: WebSocket,
+    count: number,
+  ): Promise<{ wireBytes: number; inflatedBytes: number; last: string }> {
+    const raw = (): number => (socket as unknown as { _socket: Socket })._socket.bytesRead;
+    await outcome(socket);
+    const before = raw();
+    let seen = 0;
+    let plain = 0;
+    let last = '';
+    const done = new Promise<void>((resolve) => {
+      socket.on('message', (data) => {
+        seen += 1;
+        last = String(data);
+        plain += Buffer.byteLength(last);
+        if (seen === count) resolve();
+      });
+    });
+    openStream(socket);
+    await done;
+    return { wireBytes: raw() - before, inflatedBytes: plain, last };
+  }
+
+  it('打開就協商 `permessage-deflate`，逐顆小訊息也壓得掉', async () => {
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))), {
+      muxCompression: true,
+    });
+    const socket = dial(url);
+    const got = await receive(socket, 50);
+    expect(socket.extensions).toContain('permessage-deflate');
+    expect(JSON.parse(got.last)).toEqual({ t: 'data', id: '1', text });
+    expect(got.wireBytes).toBeLessThan(got.inflatedBytes / 4);
+  });
+
+  it('預設不協商，照原樣送', async () => {
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))));
+    const socket = dial(url);
+    const got = await receive(socket, 50);
+    expect(socket.extensions).toBe('');
+    expect(got.wireBytes).toBeGreaterThan(got.inflatedBytes);
+  });
+
+  it('對方沒提這個擴充：照樣升級，不壓', async () => {
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))), {
+      muxCompression: true,
+    });
+    const socket = new WebSocket(url, { headers: PAGE, perMessageDeflate: false });
+    opened.push(socket);
+    const got = await receive(socket, 10);
+    expect(socket.extensions).toBe('');
+    expect(got.wireBytes).toBeGreaterThan(got.inflatedBytes);
+  });
+
+  it('不回 pong 的對方：下行一直在送，照樣連兩拍之後斷線', async () => {
+    const lines: string[] = [];
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 5))), {
+      muxCompression: true,
+      heartbeatIntervalMs: 50,
+      warnDisconnect: (line) => void lines.push(line),
+    });
+    const mute = dial(url, PAGE, false);
+    const gone = closed(mute);
+    await outcome(mute);
+    expect(mute.extensions).toContain('permessage-deflate');
+    openStream(mute);
+    await gone;
+    expect(lines).toHaveLength(1);
+  });
+
+  it('寫不完、排空過的大段算對方活著', async () => {
+    const big = randomBytes(1024 * 1024).toString('base64');
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => big, 20))), {
+      muxCompression: true,
+      heartbeatIntervalMs: 700,
+      muxLimits: { windowChars: Number.MAX_SAFE_INTEGER },
+    });
+    const mute = dial(url, PAGE, false);
+    await outcome(mute);
+    openStream(mute);
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    expect(mute.readyState).toBe(WebSocket.OPEN);
+  }, 15_000);
 });
 
 describe('退回 SSE 與重新登入', () => {

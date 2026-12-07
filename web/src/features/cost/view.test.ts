@@ -4,9 +4,10 @@ import {
   emptyConversation,
   MODEL_USAGE,
   reduceAll,
-  SESSION_STATS,
-  TOKEN_USAGE,
+  sessionStatsOf,
+  tokenUsageOf,
 } from '@nexus/wire';
+import type { WireTokenUsage } from '@nexus/wire';
 import type { Event } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
@@ -24,14 +25,18 @@ function fold(...build: ((script: Script) => Event[])[]) {
 }
 
 describe('usageSections', () => {
-  it('兩顆總帳都有：token 三列、時間四列，數字照 frame', () => {
+  it('兩顆總帳都有：token 五列（快取兩列沒記）、時間四列，數字照 frame', () => {
     const state = fold((s) => [
-      s.custom(TOKEN_USAGE, { inputTokens: 412_380, outputTokens: 3_120 }),
-      s.custom(SESSION_STATS, { turns: 3, steps: 9, llmMs: 45_200, toolMs: 162_000 }),
+      s.tokenUsage({ inputTokens: 412_380, outputTokens: 3_120 }),
+      s.sessionStats({ turns: 3, steps: 9, llmMs: 45_200, toolMs: 162_000 }),
     ]);
-    expect(usageSections(state.tokenUsage, state.sessionStats)).toEqual({
+    expect(
+      usageSections(tokenUsageOf(state.projections), sessionStatsOf(state.projections)),
+    ).toEqual({
       tokens: [
         ['輸入', '412,380 token'],
+        ['快取讀', '沒記'],
+        ['快取寫', '沒記'],
         ['輸出', '3,120 token'],
         ['合計', '415,500 token'],
       ],
@@ -45,18 +50,17 @@ describe('usageSections', () => {
   });
 
   it('新 server（有 uncachedInputTokens）：輸入只算未快取的，快取讀、快取寫另列，合計四項相加；inputTokens 怎麼改都不影響', () => {
-    const rows = (inputTokens: number) => {
-      const state = fold((s) => [
-        s.custom(TOKEN_USAGE, {
+    const rows = (inputTokens: number) =>
+      usageSections(
+        {
           inputTokens,
           uncachedInputTokens: 200,
           cacheReadTokens: 700,
           cacheWriteTokens: 100,
           outputTokens: 50,
-        }),
-      ]);
-      return usageSections(state.tokenUsage, state.sessionStats).tokens;
-    };
+        },
+        null,
+      ).tokens;
     expect(rows(1_000)).toEqual([
       ['輸入', '200 token'],
       ['快取讀', '700 token'],
@@ -69,10 +73,9 @@ describe('usageSections', () => {
   });
 
   it('新 server 沒記快取：那兩列畫沒記，不畫 0，合計不加', () => {
-    const state = fold((s) => [
-      s.custom(TOKEN_USAGE, { inputTokens: 90, uncachedInputTokens: 100, outputTokens: 10 }),
-    ]);
-    expect(usageSections(state.tokenUsage, null).tokens).toEqual([
+    expect(
+      usageSections({ inputTokens: 90, uncachedInputTokens: 100, outputTokens: 10 }, null).tokens,
+    ).toEqual([
       ['輸入', '100 token'],
       ['快取讀', '沒記'],
       ['快取寫', '沒記'],
@@ -83,23 +86,17 @@ describe('usageSections', () => {
 
   it('四桶任一大於 0 就有 token 那一段（只有快取讀也算）', () => {
     const state = fold((s) => [
-      s.custom(TOKEN_USAGE, {
-        inputTokens: 0,
-        uncachedInputTokens: 0,
-        cacheReadTokens: 800,
-        outputTokens: 0,
-      }),
+      s.tokenUsage({ inputTokens: 0, cacheReadTokens: 800, outputTokens: 0 }),
     ]);
-    expect(usageSections(state.tokenUsage, null).tokens?.at(-2)).toEqual(['合計', '800 token']);
+    expect(usageSections(tokenUsageOf(state.projections), null).tokens?.at(-2)).toEqual([
+      '合計',
+      '800 token',
+    ]);
   });
 
   describe('快取命中率（#724）', () => {
-    const rateRow = (usage: Record<string, number>) => {
-      const state = fold((s) => [s.custom(TOKEN_USAGE, usage)]);
-      return usageSections(state.tokenUsage, null).tokens?.filter(
-        ([label]) => label === '快取命中率',
-      );
-    };
+    const rateRow = (usage: WireTokenUsage) =>
+      usageSections(usage, null).tokens?.filter(([label]) => label === '快取命中率');
     const base = { inputTokens: 0, uncachedInputTokens: 200, outputTokens: 50 };
 
     it('快取讀 ÷（未快取＋快取讀＋快取寫），小數一位', () => {
@@ -147,26 +144,31 @@ describe('usageSections', () => {
 
   it('entries 是空的時數字仍等於 frame 的值：數字不是從畫面加出來的', () => {
     const state = fold((s) => [
-      s.custom(TOKEN_USAGE, { inputTokens: 100, outputTokens: 10 }),
-      s.custom(SESSION_STATS, { turns: 1, steps: 1, llmMs: 1000, toolMs: 0 }),
+      s.tokenUsage({ inputTokens: 100, outputTokens: 10 }),
+      s.sessionStats({ turns: 1, steps: 1, llmMs: 1000, toolMs: 0 }),
     ]);
     expect(state.entries).toHaveLength(0);
-    expect(usageSections(state.tokenUsage, state.sessionStats).tokens?.[2]).toEqual([
-      '合計',
-      '110 token',
-    ]);
+    expect(
+      usageSections(
+        tokenUsageOf(state.projections),
+        sessionStatsOf(state.projections),
+      ).tokens?.find(([label]) => label === '合計'),
+    ).toEqual(['合計', '110 token']);
   });
 
   it('一頁歷史（只載入尾巴一輪）的 entries 與總帳不同步時，照總帳', () => {
     const state = fold(
       (s) => s.human('history-0', '只載入了這一句'),
       (s) => [
-        s.custom(TOKEN_USAGE, { inputTokens: 9_000_000, outputTokens: 1_000 }),
-        s.custom(SESSION_STATS, { turns: 120, steps: 400, llmMs: 3_600_000, toolMs: 0 }),
+        s.tokenUsage({ inputTokens: 9_000_000, outputTokens: 1_000 }),
+        s.sessionStats({ turns: 120, steps: 400, llmMs: 3_600_000, toolMs: 0 }),
       ],
     );
     expect(state.entries).toHaveLength(1);
-    const sections = usageSections(state.tokenUsage, state.sessionStats);
+    const sections = usageSections(
+      tokenUsageOf(state.projections),
+      sessionStatsOf(state.projections),
+    );
     expect(sections.tokens?.[0]).toEqual(['輸入', '9,000,000 token']);
     expect(sections.stats?.[0]).toEqual(['輪數', '120']);
   });

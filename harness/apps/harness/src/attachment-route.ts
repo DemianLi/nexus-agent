@@ -1,13 +1,13 @@
 /**
- * 模型讀附件的路由：**只露出這條 thread 的日誌引用過的檔案**（[#1773](https://github.com/DemianLi/nexus-agent/issues/1773)，#1675 Q3 (a)）。
+ * 模型讀附件的路由：**只露出這條 thread 的日誌引用過的檔案**。
  *
  * ## 為什麼要這一層
  *
- * 附件儲存是整台 serve 一份、內容定址（`attachment-store.ts` 檔頭）。以前模型讀附件的路由根是整個 `files` 目錄，
+ * 附件儲存是整台 serve 一份、內容定址（`attachment-store.ts` 檔頭）。路由根若是整個 `files` 目錄，
  * thread B 的 `ls /attachments` 列得出 thread A 上傳的檔，照路徑 `read_file` 也讀得到。一台主機多人共用、所有 web 使用者在
- * 同一個 OS 帳號底下，`0700` 分不開人（https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/seven-layer-inventory-2026-10-18.md#L64）。wire 這一層早就按 thread 分開了
+ * 同一個 OS 帳號底下，`0700` 分不開人。wire 這一層按 thread 分開
  * （收據只在收下它的 thread 有效；網頁讀圖的授權是「這條 thread 的日誌引用過它」，`attachment-reference.ts`）；這個檔把模型
- * 那一條路由收到同一個判準。**儲存不動**，收窄的只有這條路由。
+ * 那一條路由收到同一個判準。儲存是共用的，按 thread 收窄的只有這條路由。
  *
  * ## 怎麼判
  *
@@ -53,10 +53,10 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { GlobPathsResult, GrepPathsResult, SandboxModeSource } from './contained-backend.js';
 import type { RipgrepInternals } from './ripgrep-runner.js';
 
-/** 附件路由 grep 出錯時模型看到的那一句：固定字串、不帶任何路徑（#1822）。 */
+/** 附件路由 grep 出錯時模型看到的那一句：固定字串、不帶任何路徑。 */
 export const ATTACHMENT_SEARCH_FAILED_MESSAGE = 'grep failed while searching the attachments';
 
-/** 附件路由 glob 出錯時模型看到的那一句：同 {@link ATTACHMENT_SEARCH_FAILED_MESSAGE}（#1994）。 */
+/** 附件路由 glob 出錯時模型看到的那一句：同 {@link ATTACHMENT_SEARCH_FAILED_MESSAGE}。 */
 export const ATTACHMENT_GLOB_FAILED_MESSAGE = 'glob failed while listing the attachments';
 
 /** 路由問「這條 thread 的 root 日誌現在長什麼樣」的口。 */
@@ -141,14 +141,14 @@ export class ThreadScopedAttachmentBackend extends ContainedFilesystemBackend {
     readonly ripgrep?: RipgrepInternals;
     /** 起 `rg` 用哪個模式，見 `ContainedFilesystemBackendOptions.toolMode`。 */
     readonly toolMode?: SandboxModeSource;
-    /** 伺服器日誌：搜尋出錯時 rg 的原始訊息只寫在這裡（#1822）。省略即標準錯誤。 */
+    /** 伺服器日誌：搜尋出錯時 rg 的原始訊息只寫在這裡。省略即標準錯誤。 */
     readonly warn?: (line: string) => void;
   }) {
     super({
       rootDir: options.rootDir,
       mode: 'read-only',
-      // **讀不到的路徑不放行**（#1704 的偏離只給工作區）：這個根裡讀不到的檔是別的 thread 的別名檔（同一個內容雜湊目錄），
-      // 連「有幾個」都不交給模型（#1822）。整次失敗，原始訊息只進伺服器日誌。
+      // **讀不到的路徑不放行**（放行讀不到的路徑只給工作區）：這個根裡讀不到的檔是別的 thread 的別名檔（同一個內容雜湊目錄），
+      // 連「有幾個」都不交給模型。整次失敗，原始訊息只進伺服器日誌。
       tolerateUnreadable: false,
       ...(options.ripgrep === undefined ? {} : { ripgrep: options.ripgrep }),
       ...(options.toolMode !== undefined && { toolMode: options.toolMode }),
@@ -175,7 +175,6 @@ export class ThreadScopedAttachmentBackend extends ContainedFilesystemBackend {
     }
   }
 
-  /** 這個路徑是不是一份看得到的檔案。 */
   #isVisibleFile(visible: Visible, virtualPath: string): boolean {
     const normal = this.#normalize(virtualPath);
     return normal !== undefined && visible.files.has(normal);
@@ -206,7 +205,7 @@ export class ThreadScopedAttachmentBackend extends ContainedFilesystemBackend {
     throw Object.assign(new Error(this.#notFoundMessage(filePath)), { code: 'ENOENT' });
   }
 
-  /** 複製的來源那一半（`copy_file`，#2289）：沒引用過的檔跟不存在逐字一樣，判法同 {@link read}。 */
+  /** 複製的來源那一半（`copy_file`）：沒引用過的檔跟不存在逐字一樣，判法同 {@link read}。 */
   override async [COPY_SOURCE](
     sourcePath: string,
     request: CopyRequest,
@@ -243,7 +242,7 @@ export class ThreadScopedAttachmentBackend extends ContainedFilesystemBackend {
 
   /**
    * 只列引用過的檔所在的目錄，結果再濾到引用集，**全部目標一次 rg**（同 {@link grep}）。**不整個 `files` 目錄列再濾**：
-   * 這個路由不放行讀不到的路徑，別條 thread 的目錄只要一個讀不到，整次就失敗，錯誤原文還帶著那個目錄的內容雜湊（#1994）。
+   * 這個路由不放行讀不到的路徑，別條 thread 的目錄只要一個讀不到，整次就失敗，錯誤原文還帶著那個目錄的內容雜湊。
    */
   override async glob(pattern: string, path?: string): Promise<GlobResult> {
     const visible = this.#visible();
@@ -265,7 +264,7 @@ export class ThreadScopedAttachmentBackend extends ContainedFilesystemBackend {
   }
 
   /**
-   * **rg 的原始訊息在 `SEARCH_FAILED` 與 `SEARCH_INVALID_PATTERN` 換成固定的一句**（#1822、#1994）：這兩種把 rg 的 stderr 原樣接在
+   * **rg 的原始訊息在 `SEARCH_FAILED` 與 `SEARCH_INVALID_PATTERN` 換成固定的一句**：這兩種把 rg 的 stderr 原樣接在
    * 訊息後面。grep 讀到同一個附件目錄下這條 thread 沒引用過的別名檔，stderr 會帶出那個檔名（`…/SECRET.txt: Permission denied`）；
    * glob 的 `--files` 不開檔，帶不出別名，但 stderr 的內容不由這裡決定，一併換掉。結果過濾只擋得到命中與列出的條目，擋不到錯誤字串。
    * 模型拿固定的一句，原文寫進伺服器日誌給管理者（帶 thread id、工具名與錯誤碼）。
@@ -308,7 +307,6 @@ export class ThreadScopedAttachmentBackend extends ContainedFilesystemBackend {
     const visible = this.#visible();
     const base = this.#normalize(dirPath || '.');
     if (base === undefined) return super.grep(pattern, dirPath, glob, maxCount);
-    // 搜尋起點本身是一個看得到的檔案：直接搜它。
     const targets = visible.files.has(base) ? [base] : this.#targetDirs(visible, base);
     if (targets.length === 0) return { matches: [] };
     // **一次 rg 搜全部目標**（`grepPaths`），不是一個目錄起一次：引用很多時（幾百個）每次 grep 起幾百個 rg 子行程。

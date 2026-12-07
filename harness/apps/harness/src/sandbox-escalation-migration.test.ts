@@ -1,5 +1,5 @@
 /**
- * 產品組裝裡 `request_sandbox_escalation`（#2353）的工具定義、模型看到的工具結果、核准中斷的酬載、日誌上的
+ * 產品組裝裡 `request_sandbox_escalation` 的工具定義、模型看到的工具結果、核准中斷的酬載、日誌上的
  * `tool/result`、這一輪叫了模型幾次，與 `sandbox-escalation-migration.baseline.json` 逐字相同。
  *
  * 走的是 `createCliAgent` ＋ 出貨清單 ＋ `--workspace`／`--sandbox`，腳本是「寫入被擋 → 升級 → 重試寫入」；要問人的案例先停在中斷上、
@@ -20,12 +20,12 @@ import { afterEach, expect, it } from 'vitest';
 
 import { HEADLESS_APPROVALS } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { shippedPluginsWithOptionalRows, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 import type { ScriptedChatModel } from './scripted-model.js';
 
 const BASELINE = new URL('./sandbox-escalation-migration.baseline.json', import.meta.url);
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {

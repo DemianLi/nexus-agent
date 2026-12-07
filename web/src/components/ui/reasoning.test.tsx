@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 /**
- * SG 的 Reasoning（#1683）。vendor 檔套了兩個 patch（README「本地修改」第 67、68 條），包裝層補中文預設字（第 69 條）。
+ * SG 的 Reasoning。vendor 檔套了兩個 patch（README「本地修改」第 67、68 條），包裝層補中文預設字（第 69 條）。
  * 這裡只驗元件本身；接到推理列之後的行為在 `shared/blocks/reasoning-row.test.tsx`，畫出來的樣子（箭頭、44px、減少動態、
  * shimmer、`white-space`）在 `guard/` 量。
  */

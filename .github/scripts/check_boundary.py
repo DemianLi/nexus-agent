@@ -91,6 +91,10 @@ EXEMPTIONS: tuple[Exemption, ...] = (
 )
 
 
+HOST_SOURCE = 'harness/apps/harness/src'
+PLUGIN_PREFIX = '@nexus/plugin-'
+
+
 @dataclass(frozen=True)
 class Literal:
     line: int
@@ -289,19 +293,15 @@ def web_forbidden(path: str) -> bool:
     return under(path, HARNESS_ROOT) and not under(path, WIRE_PACKAGE)
 
 
-URL_POSITION = re.compile(r'\bURL\s*\(\s*$')
-
-
-def relative_paths(file: str, text: str, literals: list[Literal]) -> list[tuple[int, str, str | None, bool]]:
-    found: list[tuple[int, str, str | None, bool]] = []
+def relative_paths(file: str, text: str, literals: list[Literal]) -> list[tuple[int, str, str | None]]:
+    found: list[tuple[int, str, str | None]] = []
     for lit in literals:
         if is_relative(lit.value):
-            as_path = URL_POSITION.search(text[max(0, lit.start - 20) : lit.start]) is not None
-            found.append((lit.line, lit.value, resolve(file, lit.value), as_path))
+            found.append((lit.line, lit.value, resolve(file, lit.value)))
     for first, segments in path_segments(text, literals):
         joined = '/'.join(segments)
         if is_relative(joined):
-            found.append((first.line, joined, resolve(file, joined), True))
+            found.append((first.line, joined, resolve(file, joined)))
     return found
 
 
@@ -319,7 +319,7 @@ def web_findings(file: str, text: str) -> list[tuple[int, str, str]]:
         joined = '/'.join(segments)
         if HARNESS_SEGMENT.search(joined):
             found.append((first.line, 'web-path', f'web 不准用路徑讀 wire 以外的 harness 內容：`{joined}`。'))
-    for line, value, target, as_path in relative_paths(file, text, literals):
+    for line, value, target in relative_paths(file, text, literals):
         if target is not None and web_forbidden(target):
             found.append((line, 'web-path', f'web 不准用路徑讀 wire 以外的 harness 內容：`{value}` 指到 `{target}`。'))
     for lit in literals:
@@ -380,7 +380,7 @@ def harness_findings(file: str, text: str) -> list[tuple[int, str, str]]:
         if lit.template and lit.value == 'web' and text.startswith('`web`', lit.start):
             if is_call_argument(text, Literal(lit.line, 'web', lit.start, lit.start + 5)):
                 found.append((lit.line, 'harness-path', 'harness 不准掃或讀 web：`web`。'))
-    for line, value, target, as_path in relative_paths(file, text, literals):
+    for line, value, target in relative_paths(file, text, literals):
         if target is not None and under(target, WEB):
             found.append((line, 'harness-path', f'harness 不准掃或讀 web：`{value}` 指到 `{target}`。'))
     for lit in literals:
@@ -393,6 +393,75 @@ def harness_findings(file: str, text: str) -> list[tuple[int, str, str]]:
                     found.append((lit.line, 'harness-path', f'harness 不准掃或讀 web：`{value}`。'))
                     break
     return found
+
+
+COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
+STATIC_CLAUSE = re.compile(r"""(?:^|[;}\n])\s*(?:import|export)\b(?P<clause>[^;'"`=()]*?)\bfrom\s*$""")
+
+
+def imported_names(clause: str) -> list[str]:
+    clause = clause.strip()
+    if re.match(r'type\b(?!\s*(,|$))', clause):
+        return []
+    braces = re.search(r'\{(.*)\}', clause, re.S)
+    outside = clause if braces is None else clause[: braces.start()] + clause[braces.end() :]
+    names: list[str] = []
+    for part in outside.split(','):
+        part = part.strip()
+        if part.startswith('*'):
+            names.append('*')
+        elif part:
+            names.append('default')
+    if braces is not None:
+        items = [item.strip() for item in braces.group(1).split(',') if item.strip()]
+        if not items and not names:
+            return ['（只為副作用）']
+        names.extend(item.split()[0] for item in items if not re.match(r'type\s+(?!as\b)', item))
+    return names
+
+
+def plugin_values(text: str) -> list[tuple[int, str, str]]:
+    found: list[tuple[int, str, str]] = []
+    for lit in string_literals(text):
+        if not lit.value.startswith(PLUGIN_PREFIX):
+            continue
+        before = COMMENT.sub(' ', text[max(0, lit.start - 2000) : lit.start]).rstrip()
+        if re.search(r'\btypeof\s+import\s*\($', before):
+            continue
+        if re.search(r'\bimport\s*\($', before):
+            found.append((lit.line, lit.value, '（動態 import）'))
+        elif re.search(r'\brequire\s*\($', before):
+            found.append((lit.line, lit.value, '（require）'))
+        elif re.search(r'(?:^|[;}\n])\s*import$', before):
+            found.append((lit.line, lit.value, '（只為副作用）'))
+        elif re.search(r'\bfrom$', before):
+            match = STATIC_CLAUSE.search(before)
+            names = ['（認不出的寫法）'] if match is None else imported_names(match.group('clause'))
+            found.extend((lit.line, lit.value, name) for name in names)
+    return found
+
+
+def is_host_product_file(file: str) -> bool:
+    name = posixpath.basename(file)
+    return (
+        under(file, HOST_SOURCE)
+        and name.endswith(CODE_SUFFIXES)
+        and not name.endswith(('.test.ts', '.fixture.ts'))
+        and name != 'fixtures.ts'
+    )
+
+
+def check_plugin_imports(root: Path) -> list[str]:
+    errors: list[str] = []
+    for file in files_under(root, HOST_SOURCE):
+        if not is_host_product_file(file):
+            continue
+        for line, specifier, name in plugin_values((root / file).read_text(encoding='utf-8')):
+            errors.append(
+                f'{file}:{line}：宿主不准 import 插件的值：`{specifier}` 的 {name}。常數與讀日誌的函式搬到定義套件或 '
+                '`@nexus/core`；只要型別就用 `import type`。'
+            )
+    return errors
 
 
 def manifest_findings(file: str, text: str) -> list[tuple[int, str, str]]:
@@ -468,11 +537,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description='web 與 harness 的邊界檢查：web 只能相依 wire；harness 不掃、不 import web。')
     parser.add_argument('--root', type=Path, default=ROOT)
     args = parser.parse_args(argv)
-    errors = [*empty_scans(args.root), *check(args.root)]
+    errors = [*empty_scans(args.root), *check(args.root), *check_plugin_imports(args.root)]
     for error in errors:
         print(f'::error::{error}')
     if errors:
-        print(f'邊界檢查：{len(errors)} 處違規。例外在 .github/scripts/check_boundary.py 的 EXEMPTIONS 逐條列出，加一條要寫理由。')
+        print(
+            f'邊界檢查：{len(errors)} 處違規。例外在 .github/scripts/check_boundary.py 的 EXEMPTIONS '
+            '逐條列出，加一條要寫理由。'
+        )
         return 1
     print('邊界檢查：web 只相依 wire，harness 與 scripts 不碰 web（例外 %d 條，見 EXEMPTIONS）。' % len(EXEMPTIONS))
     return 0

@@ -1,0 +1,722 @@
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
+#[path = "common/composition_rig.rs"]
+#[allow(dead_code)]
+mod rig;
+
+use nexus_host::composition::leaf_exec::{
+    encode_report, METHOD_APPLY, METHOD_BEGIN, METHOD_DISPOSE, METHOD_REPORT, METHOD_TREE,
+};
+use nexus_host::json::Value;
+use nexus_host::kernel::leaf::{Outcome, Report};
+use nexus_host::pair_protocol::{decode, CallRef, PairMessage, Side, MAX_FRAME};
+use nexus_sandbox_spawner::protocol::take_frame_within;
+use nexus_sandbox_spawner::supervisor_protocol::{
+    ConversationCommand, ConversationReport, PROTOCOL_VERSION,
+};
+use rig::{me, Leaf, Rig, GUARD};
+use serde_json::json;
+use std::io::{ErrorKind, Read};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+impl Rig {
+    fn start(tag: &str, tree: Option<Value>) -> Rig {
+        let mut rig = Rig::launch("nkern", tag, "front.sock", |dir, command| {
+            if let Some(tree) = tree {
+                let path = dir.join("tree.json");
+                std::fs::write(&path, tree.to_string()).unwrap();
+                command.arg("--tree").arg(path);
+            }
+        });
+        rig.command(&ConversationCommand::Hello {
+            version: PROTOCOL_VERSION,
+            token: b"token".to_vec(),
+        });
+        assert!(matches!(rig.next(), ConversationReport::Hello { .. }));
+        rig.command(&ConversationCommand::Leaf { pid: me() });
+        rig
+    }
+
+    fn arrived(&mut self) -> Vec<ConversationReport> {
+        self.reports
+            .try_iter()
+            .filter(|report| *report != ConversationReport::Heartbeat)
+            .collect()
+    }
+
+    fn close_stdin(&mut self) {
+        self.stdin = None;
+    }
+}
+
+impl Leaf {
+    fn join(rig: &Rig) -> Leaf {
+        Leaf::join_with(rig, rig::Accept::Anything)
+    }
+
+    fn register(&mut self) {
+        self.send(&PairMessage::Register {
+            tools: Vec::new(),
+            hooks: Vec::new(),
+        });
+    }
+
+    fn call(&mut self, method: &str) -> (CallRef, Value) {
+        match self.read() {
+            Some(PairMessage::Call {
+                call,
+                parent: None,
+                method: got,
+                payload,
+            }) => {
+                assert_eq!(got, method, "payload {payload}");
+                (call, payload)
+            }
+            other => panic!("要的是 {method}，讀到 {other:?}"),
+        }
+    }
+
+    fn answer(&mut self, call: CallRef, result: Value) {
+        self.send(&PairMessage::Result {
+            call,
+            outcome: Ok(result),
+        });
+    }
+
+    fn begin(&mut self) -> (u64, String) {
+        let (call, payload) = self.call(METHOD_BEGIN);
+        let era = payload["era"].as_u64().unwrap();
+        let credential = payload["credential"].as_str().unwrap().to_string();
+        self.answer(call, payload);
+        (era, credential)
+    }
+
+    fn report(&mut self, report: &Report) {
+        let id = self.next_call;
+        self.next_call += 1;
+        self.send(&PairMessage::Call {
+            call: CallRef {
+                side: Side::Leaf,
+                id,
+            },
+            parent: None,
+            method: METHOD_REPORT.to_string(),
+            payload: encode_report(report),
+        });
+        match self.read() {
+            Some(PairMessage::Result { call, outcome }) if call.id == id => {
+                assert_eq!(outcome, Ok(Value::Null));
+            }
+            Some(other) => panic!("等 report 的結果，讀到 {other:?}"),
+            None => panic!("橋斷了"),
+        }
+    }
+}
+
+fn echo_tree(host_tools: bool) -> Value {
+    json!({
+        "host": if host_tools { json!([{ "name": "tools", "version": "2.0.0" }]) } else { json!([]) },
+        "rows": [{
+            "manifest": { "name": "echo", "inject": [{ "service": "tools", "range": "^2.0.0" }] },
+            "config": { "prefix": "回聲" }
+        }]
+    })
+}
+
+fn bound(thread: &str) -> ConversationReport {
+    ConversationReport::Bound {
+        thread_id: thread.as_bytes().to_vec(),
+    }
+}
+
+fn applied(row: u64, era: u64, seq: u64) -> Report {
+    Report {
+        row: row as u32,
+        era,
+        seq,
+        outcome: Outcome::Applied,
+    }
+}
+
+fn expect_apply(leaf: &mut Leaf) -> (u64, u64, u64) {
+    let (call, payload) = leaf.call(METHOD_APPLY);
+    assert_eq!(payload["plugin"], "echo", "{payload}");
+    assert_eq!(payload["config"], json!({ "prefix": "回聲" }), "{payload}");
+    assert_eq!(payload["handles"], json!(["tools"]), "{payload}");
+    leaf.answer(call, Value::Null);
+    (
+        payload["row"].as_u64().unwrap(),
+        payload["era"].as_u64().unwrap(),
+        payload["seq"].as_u64().unwrap(),
+    )
+}
+
+#[test]
+fn the_row_is_applied_with_its_identity_and_attach_waits_for_it() {
+    let mut rig = Rig::start("apply", Some(echo_tree(true)));
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    rig.command(&ConversationCommand::Bind {
+        thread_id: b"thread-1".to_vec(),
+    });
+    let (era, _) = leaf.begin();
+    assert_eq!(era, 1);
+    let (row, apply_era, seq) = expect_apply(&mut leaf);
+    assert_eq!(apply_era, era);
+
+    leaf.report(&applied(row, apply_era, seq));
+    let (call, payload) = leaf.call("attach");
+    assert_eq!(payload, json!({ "threadId": "thread-1" }));
+    leaf.answer(call, Value::Null);
+    assert_eq!(rig.next_but_heartbeats(), bound("thread-1"));
+}
+
+#[test]
+fn attach_does_not_go_out_while_the_row_is_still_applying() {
+    let mut rig = Rig::start("held", Some(echo_tree(true)));
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    rig.command(&ConversationCommand::Bind {
+        thread_id: b"thread-1".to_vec(),
+    });
+    leaf.begin();
+    let (row, era, seq) = expect_apply(&mut leaf);
+    leaf.send(&PairMessage::Call {
+        call: CallRef {
+            side: Side::Leaf,
+            id: 900,
+        },
+        parent: None,
+        method: "settle".to_string(),
+        payload: Value::Null,
+    });
+    loop {
+        match leaf.read() {
+            Some(PairMessage::Result { call, .. }) if call.id == 900 => break,
+            Some(PairMessage::Call { method, .. }) => {
+                panic!("apply 還沒回報就送了 {method}")
+            }
+            Some(_) => {}
+            None => panic!("橋斷了"),
+        }
+    }
+    assert!(rig.arrived().is_empty());
+    leaf.report(&applied(row, era, seq));
+    leaf.call("attach");
+}
+
+#[test]
+fn a_row_whose_provider_is_missing_waits_and_does_not_hold_attach_forever() {
+    let mut rig = Rig::start("missing", Some(echo_tree(false)));
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    rig.command(&ConversationCommand::Bind {
+        thread_id: b"thread-1".to_vec(),
+    });
+    leaf.begin();
+    let (call, payload) = leaf.call("attach");
+    assert_eq!(payload, json!({ "threadId": "thread-1" }));
+    leaf.answer(call, Value::Null);
+    assert_eq!(rig.next_but_heartbeats(), bound("thread-1"));
+}
+
+#[test]
+fn a_report_from_the_dead_era_is_dropped_and_the_new_era_applies_again() {
+    let mut rig = Rig::start("stale", Some(echo_tree(true)));
+    let mut first = Leaf::join(&rig);
+    first.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    rig.command(&ConversationCommand::Bind {
+        thread_id: b"thread-1".to_vec(),
+    });
+    let (era1, _) = first.begin();
+    let (row, _, seq1) = expect_apply(&mut first);
+    drop(first);
+
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut second = Leaf::join(&rig);
+    second.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    let (era2, _) = second.begin();
+    assert!(era2 > era1, "世代要往前：{era1} → {era2}");
+    let (row2, apply_era2, seq2) = expect_apply(&mut second);
+    assert_eq!(row2, row);
+    assert!(seq2 > seq1, "序號不歸零、不重用");
+
+    second.report(&applied(row, era1, seq1));
+    assert!(
+        rig.arrived().is_empty(),
+        "舊世代的回報不能讓這一列變成 Active"
+    );
+    second.report(&applied(row, apply_era2, seq2));
+    let (call, _) = second.call("attach");
+    second.answer(call, Value::Null);
+    assert_eq!(rig.next_but_heartbeats(), bound("thread-1"));
+}
+
+#[test]
+fn closing_stdin_disposes_the_row_on_the_leaf_before_the_composition_exits() {
+    let mut rig = Rig::start("dispose", Some(echo_tree(true)));
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    leaf.begin();
+    let (row, era, seq) = expect_apply(&mut leaf);
+    leaf.report(&applied(row, era, seq));
+
+    rig.close_stdin();
+    let (call, payload) = leaf.call(METHOD_DISPOSE);
+    assert_eq!(payload["row"].as_u64().unwrap(), row);
+    leaf.answer(call, Value::Null);
+    leaf.report(&Report {
+        row: row as u32,
+        era,
+        seq: payload["seq"].as_u64().unwrap(),
+        outcome: Outcome::Disposed,
+    });
+    assert_eq!(rig.exit(), Some(0));
+}
+
+#[test]
+fn a_sigterm_during_wind_down_ends_it_without_waiting_for_the_leaf() {
+    let mut rig = Rig::start("term", Some(echo_tree(true)));
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    leaf.begin();
+    let (row, era, seq) = expect_apply(&mut leaf);
+    leaf.report(&applied(row, era, seq));
+
+    rig.close_stdin();
+    let (_call, payload) = leaf.call(METHOD_DISPOSE);
+    assert_eq!(payload["row"].as_u64().unwrap(), row);
+    let asked = Instant::now();
+    let pid = rig.child.id().to_string();
+    assert!(Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .unwrap()
+        .success());
+    assert_eq!(rig.exit(), Some(0));
+    assert!(
+        asked.elapsed() < nexus_host::composition::kernel_host::WIND_DOWN,
+        "收尾期間的 SIGTERM 沒有立刻結束"
+    );
+}
+
+#[test]
+fn a_tree_file_that_does_not_parse_stops_the_start_with_exit_2() {
+    let bad = Rig::start_with_raw_tree(
+        "bad-tree",
+        r#"{ "rows": [ { "manifest": { "name": "" } } ] }"#,
+    );
+    assert_eq!(bad, Some(2));
+}
+
+impl Rig {
+    fn start_with_raw_tree(tag: &str, raw: &str) -> Option<i32> {
+        let dir = std::env::temp_dir().join(format!("nkern-{tag}-{}", me()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tree.json");
+        std::fs::write(&path, raw).unwrap();
+        let status = Command::new(env!("CARGO_BIN_EXE_nexus-composition"))
+            .arg("--socket")
+            .arg(dir.join("front.sock"))
+            .arg("--pair-socket")
+            .arg(dir.join("pair.sock"))
+            .arg("--leaf-socket")
+            .arg(dir.join("leaf.sock"))
+            .arg("--tree")
+            .arg(&path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        status.code()
+    }
+}
+
+const ECHO: &str = "echo";
+
+fn echo_manifest() -> Value {
+    json!({ "name": ECHO, "inject": [{ "service": "tools", "range": "^2.0.0" }] })
+}
+
+fn rows_of(configs: &[Value]) -> Value {
+    json!({ "rows": configs.iter().map(|config| json!({ "manifest": echo_manifest(), "config": config })).collect::<Vec<_>>() })
+}
+
+fn started_empty(tag: &str) -> (Rig, Leaf) {
+    let mut rig = Rig::start(
+        tag,
+        Some(json!({ "host": [{ "name": "tools", "version": "2.0.0" }], "rows": [] })),
+    );
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    leaf.begin();
+    (rig, leaf)
+}
+
+struct Conversation {
+    result: Result<Value, (String, String)>,
+    commands: Vec<(String, u64, Value)>,
+}
+
+impl Leaf {
+    fn read_for(&mut self, wait: Duration) -> Option<Option<PairMessage>> {
+        self.stream.set_read_timeout(Some(wait)).unwrap();
+        let mut chunk = [0u8; 4096];
+        let outcome = loop {
+            if let Some(payload) = take_frame_within(&mut self.buf, MAX_FRAME).unwrap() {
+                break Some(Some(decode(&payload).unwrap()));
+            }
+            match self.stream.read(&mut chunk) {
+                Ok(0) => break Some(None),
+                Ok(n) => self.buf.extend_from_slice(&chunk[..n]),
+                Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    break None
+                }
+                Err(err) => panic!("讀橋失敗：{err}"),
+            }
+        };
+        self.stream.set_read_timeout(Some(GUARD)).unwrap();
+        outcome
+    }
+
+    fn send_call(&mut self, method: &str, payload: Value) -> u64 {
+        let id = self.next_call;
+        self.next_call += 1;
+        self.send(&PairMessage::Call {
+            call: CallRef {
+                side: Side::Leaf,
+                id,
+            },
+            parent: None,
+            method: method.to_string(),
+            payload,
+        });
+        id
+    }
+
+    fn serve_command(
+        &mut self,
+        call: CallRef,
+        method: &str,
+        payload: &Value,
+        fail_config: Option<&Value>,
+    ) {
+        self.answer(call, Value::Null);
+        let row = payload["row"].as_u64().unwrap() as u32;
+        let era = payload["era"].as_u64().unwrap();
+        let seq = payload["seq"].as_u64().unwrap();
+        let outcome = match method {
+            METHOD_APPLY if fail_config == Some(&payload["config"]) => {
+                Outcome::Failed("葉子拒掛".to_string())
+            }
+            METHOD_APPLY => Outcome::Applied,
+            _ => Outcome::Disposed,
+        };
+        self.send_call(
+            METHOD_REPORT,
+            encode_report(&Report {
+                row,
+                era,
+                seq,
+                outcome,
+            }),
+        );
+    }
+
+    fn tree(
+        &mut self,
+        payload: Value,
+        fail_config: Option<&Value>,
+        after: Duration,
+    ) -> Conversation {
+        let id = self.send_call(METHOD_TREE, payload);
+        self.converse(id, fail_config, after)
+    }
+
+    /// 送出的 `tree`（呼叫編號 `id`）等結果：途中來的 apply／dispose 照 `serve_command` 回，結果到了之後再等 `after` 看還有沒有指令。
+    fn converse(&mut self, id: u64, fail_config: Option<&Value>, after: Duration) -> Conversation {
+        let mut commands = Vec::new();
+        let mut result = None;
+        let mut wait = GUARD;
+        loop {
+            let Some(message) = self.read_for(wait) else {
+                assert!(result.is_some(), "等不到 tree 的結果");
+                return Conversation {
+                    result: result.unwrap(),
+                    commands,
+                };
+            };
+            match message.expect("橋斷了") {
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_APPLY || method == METHOD_DISPOSE => {
+                    commands.push((
+                        method.clone(),
+                        payload["row"].as_u64().unwrap(),
+                        payload["config"].clone(),
+                    ));
+                    self.serve_command(call, &method, &payload, fail_config);
+                }
+                PairMessage::Result { call, outcome } if call.id == id => {
+                    result =
+                        Some(outcome.map_err(|err| (err.code.as_str().to_string(), err.message)));
+                    wait = after;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+const QUIET: Duration = Duration::from_millis(400);
+
+#[test]
+fn a_tree_message_adds_a_row_and_replies_once_it_is_active() {
+    let (_rig, mut leaf) = started_empty("tree-add");
+    let talk = leaf.tree(rows_of(&[json!({ "prefix": "甲" })]), None, QUIET);
+    assert_eq!(talk.result, Ok(Value::Null));
+    assert_eq!(
+        talk.commands,
+        vec![("apply".to_string(), 0, json!({ "prefix": "甲" }))]
+    );
+}
+
+/// 葉子 `register` 之後就能送 `tree`，不等 `begin` 的回覆：`tree` 比回覆先到時，內核留著，握手完成、第一次填樹之後再處理（#3734）。
+#[test]
+fn a_tree_message_that_arrives_before_the_begin_reply_waits_for_the_handshake() {
+    let mut rig = Rig::start(
+        "tree-early",
+        Some(json!({ "host": [{ "name": "tools", "version": "2.0.0" }], "rows": [] })),
+    );
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    let (begin, handshake) = leaf.call(METHOD_BEGIN);
+    let id = leaf.send_call(METHOD_TREE, rows_of(&[json!({ "prefix": "甲" })]));
+    leaf.answer(begin, handshake);
+    let talk = leaf.converse(id, None, QUIET);
+    assert_eq!(talk.result, Ok(Value::Null));
+    assert_eq!(
+        talk.commands,
+        vec![("apply".to_string(), 0, json!({ "prefix": "甲" }))]
+    );
+}
+
+#[test]
+fn a_second_tree_message_while_one_waits_for_the_handshake_is_busy() {
+    let mut rig = Rig::start(
+        "tree-early-busy",
+        Some(json!({ "host": [{ "name": "tools", "version": "2.0.0" }], "rows": [] })),
+    );
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    let (begin, handshake) = leaf.call(METHOD_BEGIN);
+    let first = leaf.send_call(METHOD_TREE, rows_of(&[json!({ "prefix": "甲" })]));
+    let second = leaf.send_call(METHOD_TREE, rows_of(&[json!({ "prefix": "乙" })]));
+    match leaf.read() {
+        Some(PairMessage::Result { call, outcome }) if call.id == second => {
+            assert_eq!(outcome.unwrap_err().code.as_str(), "busy");
+        }
+        other => panic!("等第二則 tree 的 busy，讀到 {other:?}"),
+    }
+    leaf.answer(begin, handshake);
+    let talk = leaf.converse(first, None, QUIET);
+    assert_eq!(talk.result, Ok(Value::Null));
+}
+
+#[test]
+fn an_identical_tree_message_touches_nothing() {
+    let (_rig, mut leaf) = started_empty("tree-same");
+    let first = leaf.tree(rows_of(&[json!({ "prefix": "甲" })]), None, QUIET);
+    assert_eq!(first.result, Ok(Value::Null));
+    let again = leaf.tree(rows_of(&[json!({ "prefix": "甲" })]), None, QUIET);
+    assert_eq!(again.result, Ok(Value::Null));
+    assert!(again.commands.is_empty(), "{:?}", again.commands);
+}
+
+#[test]
+fn a_changed_config_mounts_a_new_row_first_and_only_then_disposes_the_old_one() {
+    let (_rig, mut leaf) = started_empty("tree-swap");
+    leaf.tree(rows_of(&[json!({ "prefix": "甲" })]), None, QUIET);
+    let swap = leaf.tree(rows_of(&[json!({ "prefix": "乙" })]), None, QUIET);
+    assert_eq!(swap.result, Ok(Value::Null));
+    assert_eq!(
+        swap.commands,
+        vec![
+            ("apply".to_string(), 1, json!({ "prefix": "乙" })),
+            ("dispose".to_string(), 0, Value::Null),
+        ]
+    );
+}
+
+#[test]
+fn a_candidate_the_leaf_refuses_fails_the_message_and_leaves_the_old_row_alone() {
+    let (_rig, mut leaf) = started_empty("tree-refused");
+    leaf.tree(rows_of(&[json!({ "prefix": "甲" })]), None, QUIET);
+    let refuse = json!({ "prefix": "壞" });
+    let talk = leaf.tree(rows_of(std::slice::from_ref(&refuse)), Some(&refuse), QUIET);
+    let Err((code, message)) = talk.result else {
+        panic!("候選被葉子拒了，tree 應該回錯");
+    };
+    assert_eq!(code, "service_error");
+    assert!(message.contains("葉子拒掛"), "{message}");
+    assert!(
+        talk.commands
+            .iter()
+            .all(|(method, row, _)| method != "dispose" || *row != 0),
+        "舊的那一列不該被收：{:?}",
+        talk.commands
+    );
+}
+
+#[test]
+fn a_tree_message_with_an_unknown_field_or_a_bad_row_or_host_is_refused() {
+    let (_rig, mut leaf) = started_empty("tree-bad");
+    for bad in [
+        json!({ "rows": [], "extra": [] }),
+        json!({ "rows": [], "host": [{ "name": "nope", "version": "1.0.0" }] }),
+        json!({ "rows": [{ "manifest": { "name": "" } }] }),
+        json!({ "rows": [{ "manifest": echo_manifest(), "extra": 1 }] }),
+        json!({}),
+    ] {
+        let talk = leaf.tree(bad.clone(), None, Duration::from_millis(50));
+        let Err((code, _)) = talk.result else {
+            panic!("{bad} 該被拒");
+        };
+        assert_eq!(code, "bad_payload", "{bad}");
+    }
+}
+
+const MCP_HOST_SERVICES: [&str; 5] = [
+    "mcp.pool@1",
+    "mcp.host-row@1",
+    "mcp.credentials@1",
+    "mcp.sandbox-wrapper@1",
+    "mcp.guard-wrapper@1",
+];
+
+fn mcp_host() -> Value {
+    json!(MCP_HOST_SERVICES
+        .iter()
+        .map(|name| json!({ "name": name, "version": "1.0.0" }))
+        .collect::<Vec<_>>())
+}
+
+fn host_taker_manifest(name: &str, declared: &[&str]) -> Value {
+    let mut inject = vec![json!({ "service": "tools", "range": "^2.0.0" })];
+    inject.extend(declared.iter().map(|service| {
+        json!({ "service": service, "range": "^1.0.0", "optional": true, "provider": "host" })
+    }));
+    json!({ "name": name, "inject": inject })
+}
+
+impl Leaf {
+    fn take(&mut self, row: &str, service: &str) -> Result<Value, (String, String)> {
+        let id = self.send_call(
+            nexus_host::composition::leaf_exec::METHOD_TAKE,
+            json!({ "row": row, "service": service }),
+        );
+        loop {
+            match self.read().expect("橋斷了") {
+                PairMessage::Result { call, outcome } if call.id == id => {
+                    return outcome.map_err(|err| (err.code.as_str().to_string(), err.message));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn mounted_takers(tag: &str) -> (Rig, Leaf) {
+    let (rig, mut leaf) = started_empty(tag);
+    let tree = json!({
+        "host": mcp_host(),
+        "rows": [
+            { "manifest": host_taker_manifest("declares-all", &MCP_HOST_SERVICES), "config": {} },
+            { "manifest": host_taker_manifest("declares-none", &[]), "config": {} },
+        ]
+    });
+    let talk = leaf.tree(tree, None, QUIET);
+    assert_eq!(talk.result, Ok(Value::Null), "{:?}", talk.commands);
+    (rig, leaf)
+}
+
+#[test]
+fn every_mcp_interface_is_taken_when_declared_and_denied_when_not() {
+    let (rig, mut leaf) = mounted_takers("take-mcp");
+    for service in MCP_HOST_SERVICES {
+        assert_eq!(
+            leaf.take("declares-all", service),
+            Ok(Value::Null),
+            "{service} 宣告了 provider: host 就放行"
+        );
+        let Err((code, message)) = leaf.take("declares-none", service) else {
+            panic!("{service} 沒宣告就取用該被拒");
+        };
+        assert_eq!(code, "service_error", "{service}");
+        assert!(message.starts_with("denied:"), "{service}：{message}");
+        let audited = "AccessDenied { fiber: ";
+        assert!(rig.wait_stderr(audited), "{service}：稽核沒有 AccessDenied");
+        assert!(
+            rig.stderr_text()
+                .lines()
+                .any(|line| line.contains("AccessDenied")
+                    && line.contains("declares-none")
+                    && line.contains(&format!("service: \"{service}\""))),
+            "{service}：稽核沒記到這一筆：{}",
+            rig.stderr_text()
+        );
+    }
+}
+
+#[test]
+fn a_service_that_is_not_a_host_interface_is_denied_even_to_a_row_that_declares_it() {
+    let (_rig, mut leaf) = mounted_takers("take-unknown");
+    let Err((_, message)) = leaf.take("declares-all", "someoneElse") else {
+        panic!("宿主沒有提供的服務不該放行");
+    };
+    assert!(message.starts_with("denied:"), "{message}");
+}
+
+#[test]
+fn a_provider_host_declaration_for_a_service_the_host_does_not_provide_refuses_the_tree() {
+    let (_rig, mut leaf) = started_empty("take-bad-decl");
+    let talk = leaf.tree(
+        json!({ "rows": [{ "manifest": host_taker_manifest("bad", &["notHosted"]), "config": {} }] }),
+        None,
+        Duration::from_millis(50),
+    );
+    let Err((code, message)) = talk.result else {
+        panic!("宿主沒有的服務宣告成 provider: host，tree 該被拒");
+    };
+    assert_eq!(code, "bad_payload");
+    assert!(message.contains("provider: host"), "{message}");
+}
+
+#[test]
+fn a_provider_other_than_host_is_refused_by_the_manifest_parser() {
+    let (_rig, mut leaf) = started_empty("take-bad-provider");
+    let manifest = json!({ "name": "x", "inject": [{ "service": "tools", "provider": "plugin" }] });
+    let talk = leaf.tree(
+        json!({ "rows": [{ "manifest": manifest, "config": {} }] }),
+        None,
+        Duration::from_millis(50),
+    );
+    let Err((code, _)) = talk.result else {
+        panic!("provider 只認 host");
+    };
+    assert_eq!(code, "bad_payload");
+}

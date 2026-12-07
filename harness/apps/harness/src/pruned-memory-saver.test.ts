@@ -1,10 +1,10 @@
 import { tool } from '@langchain/core/tools';
+import { adaptLangGraph } from '@nexus/core';
 import { MemorySaver } from '@langchain/langgraph';
 import type { Checkpoint, CheckpointMetadata } from '@langchain/langgraph-checkpoint';
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
 import {
   appendDecision,
-  createWireClient,
   emptyConversation,
   reduceConversation,
   uniformDecisions,
@@ -15,9 +15,9 @@ import { z } from 'zod';
 import {
   approvalAt,
   emptyCommandPoint,
-  loopbackRequest,
   noSessions,
   TEST_BROWSER_AUTH,
+  wireClientOver,
 } from './fixtures.js';
 import { PrunedMemorySaver, RETAINED_CHECKPOINTS, RUN_DURABILITY } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -173,7 +173,7 @@ function buildAgent(
     checkpointer: saver,
     ...(interruptOn === undefined ? {} : { interruptOn: interruptOn as never }),
   });
-  return { agent: agent as unknown as PumpAgent, calls };
+  return { agent: adaptLangGraph(agent), calls };
 }
 
 function connect(agent: PumpAgent) {
@@ -188,10 +188,7 @@ function connect(agent: PumpAgent) {
   });
   return {
     handler,
-    client: createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    }),
+    client: wireClientOver(handler, BASE_URL),
   };
 }
 

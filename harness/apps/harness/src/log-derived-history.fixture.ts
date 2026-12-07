@@ -1,9 +1,9 @@
 /**
- * 「從日誌推回的歷史」對「端點實際收到的請求」的比對夾具（#1299，承 #1159 的探針）。
+ * 「從日誌推回的歷史」對「端點實際收到的請求」的比對夾具。
  *
  * S2 要把請求的訊息串變成日誌的導出物。這份夾具回答一個問題：**今天，拿一份會話日誌的某個位置以前的事件
  * 重放出歷史、再經同一個 `BaseChatOpenAI` 送出去，得到的 wire `messages` 跟產品當時真的送給模型的那份，逐位元組
- * 一樣嗎？** 不一樣的地方就是 S2 以前要補的缺口（地圖 #1298 的 #1300–#1303）。
+ * 一樣嗎？** 已知的不一樣列在各場景傳給 `expectDerivedHistory` 的清單裡。
  *
  * ## 量法
  *
@@ -18,22 +18,21 @@
  * 逐呼叫一筆 {@link Verdict}：
  *
  * - `kinds`：差在哪一類（{@link DifferenceKind}），用**內容**判，不只看序號——同一個序號換了一種差異要看得出來。
- * - `systemMatches`：線上系統訊息的文字（區塊串起來）是否等於日誌 `request/system`。探針當年沒比這一格。
+ * - `systemMatches`：線上系統訊息的文字（區塊串起來）是否等於日誌 `request/system`。
  *
- * ## 兩處決議（#1342，見 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/log-derived-history-vs-wire-2026-10-08.md 最後一則補記）
+ * ## 兩處決議
  *
- * - **助手訊息不送 `name`**（#1392）：LangChain 的 `AgentNode` 在非串流路徑把 `name: "model"` 掛在助手訊息上，
+ * - **助手訊息不送 `name`**：LangChain 的 `AgentNode` 在非串流路徑把 `name: "model"` 掛在助手訊息上，
  *   日誌不記、推導不產生，產品的 `fetch` 層（`live-model.ts` 的 `withoutAssistantName`）送出前去掉它。夾具**不**
  *   把它正規化掉：線上任何助手訊息只要帶 `name`，這一格就是 `other` 差異（{@link assistantNameLeaks}）。
- *   夾具自己組的模型（`model()`）與 `createLiveModel` 共用同一個 `withShippedRequestBody`（#1398：換掉空的助手內容 #592、
- *   去掉 `name` #1392），所以手挑組裝（S 系列）量到的就是出貨時線上的形狀，包括撞輸出上限那一步的空助手訊息（S12）。
+ *   夾具自己組的模型（`model()`）與 `createLiveModel` 共用同一個 `withShippedRequestBody`（換掉空的助手內容、
+ *   去掉 `name`），所以手挑組裝（S 系列）量到的就是出貨時線上的形狀，包括撞輸出上限那一步的空助手訊息（S12）。
  * - **系統訊息只比「區塊文字串起來」**（{@link systemText}）：日誌的 `request/system` 只記文字、不記區塊邊界，
  *   這是**契約**不是補丁——產品路徑沒有用 `cache_control` 的供應商（`agent-assembly.ts` 對 Anthropic／Bedrock
  *   遇到就拋）。**放開那條限制之前要先開卡決定怎麼記區塊**，到那時這一處才跟著改。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage } from 'node:http';
 import { existsSync, writeFileSync } from 'node:fs';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -67,13 +66,19 @@ import { emptyConversation, reduceConversation } from '@nexus/wire';
 import type { ConversationState, Event as WireEvent } from '@nexus/wire';
 
 import { createNexusAgent } from './agent-factory.js';
+import { chatCompletionBody, listenHttp, sseChunk } from './fake-openai.testkit.js';
 import type { CreateNexusAgentOptions } from './agent-factory.js';
 import { openEndpointCollection } from './request-baseline.js';
 import { BaseChatOpenAI } from './base-chat-openai.js';
 import { runCli, runRepl } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toolResultAsSeen } from './conversation-restore.js';
-import { foldTurn, serveClient, TIME_CONTEXT_OFF_PATCH_ROWS } from './fixtures.js';
+import {
+  optionalRowsFlagsText,
+  foldTurn,
+  serveClient,
+  TIME_CONTEXT_OFF_PATCH_ROWS,
+} from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { projectKey } from './jsonl-session-store.js';
 import { DEFAULT_LIVE_MODEL_ID, withShippedRequestBody } from './live-model.js';
@@ -104,14 +109,20 @@ export interface Reply {
   content?: string;
   /**
    * `argsJson` 是參數已經組好的 JSON 文字，給了就原樣送、不看 `args`：原生 `JSON.stringify` 是遞迴的，CI（Linux x64）上約 4100 層
-   * 就 `RangeError`（#1661），比那更深的參數要由測試自己迭代組好再交過來（#1668）。
+   * 就 `RangeError`，比那更深的參數要由測試自己迭代組好再交過來。
    */
   tools?: { id: string; name: string; args: unknown; argsJson?: string }[];
   finish?: string;
   /** 先睡這麼多毫秒才回（讓「模型呼叫進行中」有一段可以按停、插話的時間）。 */
   delay?: number;
-  /** 串流專用：推理內容（`reasoning_content` 片段）。 */
+  delayUntil?: Promise<void>;
   reasoning?: string;
+  status?: number;
+  error?: Record<string, unknown>;
+  id?: string;
+  omitId?: boolean;
+  usage?: Record<string, number>;
+  model?: string;
   /** 串流專用：內容、推理、並行工具呼叫的參數都拆成小片，且並行工具的片段交錯。 */
   chunky?: boolean;
 }
@@ -119,7 +130,7 @@ export interface Reply {
 /** 腳本：第幾次請求（含標題、生摘要這類非主呼叫的）與它的 body → 回什麼。 */
 export type Script = (index: number, body: Body) => Reply;
 
-/** 生摘要的重播（#2775）：帶著上一次主請求的工具，最後一則是摘要指令。 */
+/** 生摘要的重播：帶著上一次主請求的工具，最後一則是摘要指令。 */
 export const isSummaryReplay = (body: Body): boolean =>
   body.messages.at(-1)?.content === SUMMARY_INSTRUCTION ||
   body.messages.at(-1)?.content === SUMMARY_ENTRY_INSTRUCTION;
@@ -142,7 +153,7 @@ export const mainOnly = (script: (k: number) => Reply): Script => {
 export interface FakeEndpoint {
   readonly baseURL: string;
   readonly bodies: Body[];
-  close(): Promise<void>;
+  close(options?: { closeAllConnections?: boolean }): Promise<void>;
 }
 
 /**
@@ -155,16 +166,17 @@ export async function fakeEndpoint(
   script: Script,
   stream: boolean,
   hold?: (body: Body) => boolean,
+  onRequest?: (request: IncomingMessage, body: Body) => void,
 ): Promise<FakeEndpoint> {
   const bodies: Body[] = [];
   const recorded = openEndpointCollection();
-  const server = createServer((req, res) => {
+  const server = await listenHttp((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', async () => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Body;
       // `hold` 說要扣住的請求：不計入 `bodies`、不回，等呼叫端自己斷線。量具上等於「中止來在請求被假端點記下之前」，
-      // 日誌那頭 `model/start` 已經落了（或在失敗路徑補寫），這邊少一筆（#2673）。
+      // 日誌那頭 `model/start` 已經落了（或在失敗路徑補寫），這邊少一筆。
       if (hold?.(body) === true) {
         await new Promise<void>((resolve) => res.once('close', resolve));
         return;
@@ -172,10 +184,20 @@ export async function fakeEndpoint(
       const index = bodies.length;
       bodies.push(body);
       recorded?.push(body);
+      onRequest?.(req, body);
       const reply = script(index, body);
       if (reply.delay !== undefined)
         await new Promise((resolve) => setTimeout(resolve, reply.delay));
-      const id = `chatcmpl-${index}-${Math.random().toString(36).slice(2)}`;
+      await reply.delayUntil;
+      if (reply.status !== undefined) {
+        res.writeHead(reply.status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: reply.error }));
+        return;
+      }
+      const id = reply.omitId
+        ? undefined
+        : (reply.id ?? `chatcmpl-${index}-${Math.random().toString(36).slice(2)}`);
+      const usage = reply.usage ?? { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 };
       const finish = reply.finish ?? (reply.tools === undefined ? 'stop' : 'tool_calls');
       const text = reply.content ?? (reply.tools === undefined ? '好。' : '');
       const calls = (reply.tools ?? []).map((call) => ({
@@ -184,31 +206,22 @@ export async function fakeEndpoint(
         function: { name: call.name, arguments: call.argsJson ?? JSON.stringify(call.args) },
       }));
       if (!stream && body.stream !== true) {
+        const completion = chatCompletionBody({
+          id,
+          model: reply.model,
+          content: text === '' ? null : text,
+          tool_calls: calls.length > 0 ? calls : undefined,
+          finishReason: finish,
+          usage,
+        });
+        if (reply.reasoning !== undefined)
+          Object.assign(completion.choices[0]!.message, { reasoning_content: reply.reasoning });
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: text === '' ? null : text,
-                  ...(calls.length > 0 && { tool_calls: calls }),
-                },
-                finish_reason: finish,
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
+        res.end(JSON.stringify(completion));
         return;
       }
-      const frame = (payload: Record<string, unknown>) =>
-        `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: DEFAULT_LIVE_MODEL_ID, ...payload })}\n\n`;
+      const frame = (payload: Parameters<typeof sseChunk>[1]) =>
+        sseChunk({ id, model: reply.model ?? DEFAULT_LIVE_MODEL_ID }, payload);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       if (reply.chunky === true) {
         const pieces = (str: string, n: number) =>
@@ -280,12 +293,7 @@ export async function fakeEndpoint(
           }
         }
         res.write(frame({ choices: [{ index: 0, delta: {}, finish_reason: finish }] }));
-        res.write(
-          frame({
-            choices: [],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
+        res.write(frame({ choices: [], usage }));
         res.end('data: [DONE]\n\n');
         return;
       }
@@ -318,19 +326,11 @@ export async function fakeEndpoint(
         );
       }
       res.write(frame({ choices: [{ index: 0, delta: {}, finish_reason: finish }] }));
-      res.write(
-        frame({ choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }),
-      );
+      res.write(frame({ choices: [], usage }));
       res.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
-  return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    bodies,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+  return { baseURL: server.baseUrl, bodies, close: server.close };
 }
 
 const model = (baseURL: string) =>
@@ -339,8 +339,8 @@ const model = (baseURL: string) =>
     apiKey: 'sk-loopback',
     maxRetries: 0,
     temperature: 0.3,
-    // 同出貨的 `fetch` 層（`createLiveModel`）：同一個 `withShippedRequestBody`——換掉空的助手內容（#592）與
-    // 去掉助手訊息的 `name`（#1392），兩格都在，手挑組裝量到的才是出貨時線上的形狀（#1398）。
+    // 同出貨的 `fetch` 層（`createLiveModel`）：同一個 `withShippedRequestBody`——換掉空的助手內容與
+    // 去掉助手訊息的 `name`，兩格都在，手挑組裝量到的才是出貨時線上的形狀。
     configuration: { baseURL, fetch: withShippedRequestBody() },
   });
 
@@ -405,7 +405,7 @@ export function systemText(content: unknown): string {
 }
 
 /**
- * 線上帶著 `name` 的助手訊息的位置（#1392：產品的 `fetch` 層送出前去掉它，兩條路徑都不送）。
+ * 線上帶著 `name` 的助手訊息的位置（產品的 `fetch` 層送出前去掉它，兩條路徑都不送）。
  *
  * 這是**斷言的依據，不是正規化**：不要在比對前把 `name` 拿掉。拿掉就等於替一個漏回來的欄位掩蓋——
  * 出貨路徑少了那層去除時，這裡要看得見。
@@ -482,7 +482,7 @@ function serializedReplay(
 
 /**
  * 按停落在請求到達假端點之前時，日誌有一對 `model/start`→`model/end{outcome:'aborted'}`、其間沒有回覆（`assistant/message`、
- * `assistant/attempt`），假端點卻沒有這一筆（`model-calls.ts` 的失敗路徑補寫起訖，#1702）。這種「被中止、沒有回覆」的起訖不對應任何請求。
+ * `assistant/attempt`），假端點卻沒有這一筆（`model-calls.ts` 的失敗路徑補寫起訖）。這種「被中止、沒有回覆」的起訖不對應任何請求。
  *
  * **放行得窄**：只在日誌的 start 比請求多、而且「被中止且沒有回覆」的 start 恰好等於多出來的數量時，才把它們拿掉（數量對不上就分不出
  * 是哪幾筆，原樣交回、由呼叫端的數量檢查拋）。沒中止的多一筆 start、或有回覆的 start 都不在其中，仍然拋。
@@ -515,7 +515,7 @@ function withoutUnreachedAborted<T extends SessionEvent>(
  * 對每次主呼叫比一次。`events` 是整份日誌，`mainBodies` 是假端點收到的主呼叫（{@link isMainCall}）body，照順序。
  *
  * 主呼叫的數量必須等於日誌裡 root 的 `model/start` 數——對不上就是量具壞了（少一邊的話逐個配對會默默漏比），
- * 當場拋。每次主呼叫同時拿增量推導（{@link ModelHistoryCache}，#2349）跟整份重算比，逐則序列化不同也當場拋：
+ * 當場拋。每次主呼叫同時拿增量推導（{@link ModelHistoryCache}）跟整份重算比，逐則序列化不同也當場拋：
  * 這份夾具的每個場景因此也是增量推導的等價夾具。
  */
 export async function compareToLog(
@@ -578,7 +578,7 @@ export async function compareToLog(
         ? systemText(actualAll[0]?.content) === logged
         : false;
     const classified = classify(actualAll.slice(1), derivedWire.slice(1));
-    // 線上助手訊息帶 `name` 就是差異（#1392）：推導不產生它，classify 的逐格比對本來也會抓到，這裡再單獨
+    // 線上助手訊息帶 `name` 就是差異：推導不產生它，classify 的逐格比對本來也會抓到，這裡再單獨
     // 點名，免得讀的人要從 JSON 差異裡自己認出是 `name`。
     const leaks = assistantNameLeaks(actualAll);
     const kinds =
@@ -609,7 +609,7 @@ export interface Run {
   readonly bodies: Body[];
   readonly mainBodies: Body[];
   /**
-   * 影子比對（#2355）的計數：這一次跑的是 `shadow` 時，組裝點與 serve 兩條路徑有；CLI 數不到，只收得到不同的那幾行（{@link Run.shadowLines}）。
+   * 影子比對的計數：這一次跑的是 `shadow` 時，組裝點與 serve 兩條路徑有；CLI 數不到，只收得到不同的那幾行（{@link Run.shadowLines}）。
    * `state`、`log` 沒有比對，兩格都不給。
    */
   readonly shadow?: ShadowCounts;
@@ -621,7 +621,7 @@ export interface Run {
 export type ShadowCounts = Readonly<Record<HistoryShadowKind, number>>;
 
 /**
- * 夾具跑哪一種歷史來源（#2355）：預設 `shadow`；環境變數 `NEXUS_LDH_HISTORY_SOURCE=log` 時改跑 `log`，同一套場景再跑一次
+ * 夾具跑哪一種歷史來源：預設 `shadow`；環境變數 `NEXUS_LDH_HISTORY_SOURCE=log` 時改跑 `log`，同一套場景再跑一次
  * （`log-derived-history.log.test.ts` 與 `log-derived-history.agents.log.test.ts` 兩份入口）。兩種都不寫進會話日誌，所以不影響任何一份日誌的比對。
  */
 export const HISTORY_SOURCE_UNDER_TEST: 'shadow' | 'log' =
@@ -665,7 +665,7 @@ interface SessionOnDisk {
 }
 
 /**
- * 日誌目錄底下（遞迴）每一份落了盤的會話，經 `session-files.fixture.ts`（#1868）。日誌還不在的那份不算：這裡要的是
+ * 日誌目錄底下（遞迴）每一份落了盤的會話，經 `session-files.fixture.ts`。日誌還不在的那份不算：這裡要的是
  * 落了盤的事件。事件逐行解開、不驗：要的是寫方落盤的原樣，不是讀方的修復。這裡在關檔之後才讀，尾巴是半行就拋
  * （`closedSessionEvents`）。
  */
@@ -683,8 +683,7 @@ async function sessionsUnder(root: string): Promise<SessionOnDisk[]> {
  * 出貨的 `live-model` 那一列（`harness/apps/harness/cordis.yml`，已驗過形狀）的 `config`。
  *
  * patch 對既有列是**整份替換 `config`**（`applyEntryPatches` 的淺層覆寫），所以夾具只想換 `baseUrl` 與重試的時候，
- * 不能只寫那幾格——#1372 之前夾具就是這樣寫的，SH、SV 系列跑的 `live-model` 少了出貨型錄、相容設定與逾時，
- * 名義上量「出貨設定」實際不是。
+ * 不能只寫那幾格：那樣 `live-model` 會少了出貨型錄、相容設定與逾時，名義上量「出貨設定」實際不是。
  */
 export function shippedLiveModelConfig(): Record<string, unknown> {
   const row = composeEntries().find((entry) => entry.id === 'live-model');
@@ -694,7 +693,7 @@ export function shippedLiveModelConfig(): Record<string, unknown> {
 
 /**
  * 夾具疊在出貨清單上的 `live-model` patch：**以出貨那一列為底**，只換 `baseUrl` 指向假端點，並把重試
- * （#1427 之後只剩 `retryPolicy.maxRetries` 一格）關成 0——重打會多出請求 body，比對要求主呼叫數等於
+ * （`retryPolicy.maxRetries`）關成 0——重打會多出請求 body，比對要求主呼叫數等於
  * `model/start` 數。其餘（型錄、相容設定、逾時、`modelId`、可重試碼、退避）都留出貨值。
  *
  * @param extra - 接在 `live-model` 後面的其他 patch 列（例如 {@link LOW_SUMMARIZATION}）。
@@ -711,9 +710,9 @@ export function liveModelPatch(
     id: 'live-model',
     config: { ...shipped, baseUrl, retryPolicy },
   };
-  // `time-context` 關掉：兩次跑（不重啟與重啟）要逐位元組相同，而讀數帶牆鐘秒數（#1625，見 `withoutTimeContext`）。
+  // `time-context` 關掉：兩次跑（不重啟與重啟）要逐位元組相同，而讀數帶牆鐘秒數（見 `withoutTimeContext`）。
   const off = options.timeContext === true ? '' : TIME_CONTEXT_OFF_PATCH_ROWS;
-  return `${stringify([row])}${off}${HISTORY_SOURCE_PATCH_ROWS}${extra}\n`;
+  return `${stringify([row])}${off}${optionalRowsFlagsText()}${HISTORY_SOURCE_PATCH_ROWS}${extra}\n`;
 }
 
 /**
@@ -896,7 +895,7 @@ export async function runServePhases(
 }
 
 // ---------------------------------------------------------------------------
-// 驅動式的 serve 跑法：子代理、核准、中止、插話、重啟（#1343）
+// 驅動式的 serve 跑法：子代理、核准、中止、插話、重啟
 // ---------------------------------------------------------------------------
 
 export type ServeClient = Awaited<ReturnType<typeof serveClient>>;

@@ -1,8 +1,8 @@
 /**
- * 瀏覽器信任圍欄的判準（#387）。
+ * 瀏覽器信任圍欄的判準。
  *
  * 線上四條路徑有沒有真的先過這道圍欄，在 `wire.test.ts`。
- * 檔尾三組（#2369）：指名的公開 authority（`trustedHosts`）、Origin 依自己的 scheme 比對、`assertTrustedAuthority`。
+ * 檔尾三組：指名的公開 authority（`trustedHosts`）、Origin 依自己的 scheme 比對、`assertTrustedAuthority`。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -208,5 +208,52 @@ describe('assertTrustedAuthority', () => {
     ]) {
       expect(() => assertTrustedAuthority(entry), JSON.stringify(entry)).toThrow(/host\[:port\]/);
     }
+  });
+});
+
+describe('listener 的 scheme', () => {
+  const fence = (headers: Record<string, string>, scheme: 'http:' | 'https:') =>
+    isTrustedWireRequest(new Headers(headers), ['app.example:443'], undefined, scheme);
+
+  it('https 下 --trusted-host app.example:443 對得上瀏覽器送的 Host: app.example，http 下對不上', () => {
+    expect(fence({ host: 'app.example' }, 'https:')).toBe(true);
+    expect(fence({ host: 'app.example:443' }, 'https:')).toBe(true);
+    expect(fence({ host: 'app.example' }, 'http:')).toBe(false);
+    expect(fence({ host: 'app.example:8443' }, 'https:')).toBe(false);
+  });
+});
+
+describe('綁定的 IP（--host）', () => {
+  const bound = (headers: Record<string, string>, bindHost: string | undefined = '10.0.0.7') =>
+    isTrustedWireRequest(new Headers(headers), [], bindHost);
+
+  it('Host 等於綁定的 IP，任何 port 都放行；其他非 loopback 照舊拒絕', () => {
+    expect(bound({ host: '10.0.0.7' })).toBe(true);
+    expect(bound({ host: '10.0.0.7:8787' })).toBe(true);
+    expect(bound({ host: '10.0.0.7:443', origin: 'https://10.0.0.7' })).toBe(true);
+    expect(bound({ host: '10.0.0.8:8787' })).toBe(false);
+    expect(bound({ host: 'app.example' })).toBe(false);
+  });
+
+  it('沒有綁定位址就沒有這一條', () => {
+    expect(isTrustedWireRequest(new Headers({ host: '10.0.0.7:8787' }), [], undefined)).toBe(false);
+  });
+
+  it('IPv6 綁定位址用方括號的 Host 對得上，不同寫法的同一個位址也是', () => {
+    expect(bound({ host: '[fd00::7]:8787' }, 'fd00::7')).toBe(true);
+    expect(bound({ host: '[fd00:0:0:0:0:0:0:7]' }, 'fd00::7')).toBe(true);
+    expect(bound({ host: '[fd00::8]:8787' }, 'fd00::7')).toBe(false);
+  });
+
+  it('放行 Host 不放寬後兩道：跨站標記與不同源的 Origin 照擋', () => {
+    expect(bound({ host: '10.0.0.7:8787', 'sec-fetch-site': 'cross-site' })).toBe(false);
+    expect(bound({ host: '10.0.0.7:8787', origin: 'http://evil.example' })).toBe(false);
+  });
+
+  it('Origin 是 https 時，Host 寫 10.0.0.7 與 10.0.0.7:443 是同一個 authority（Origin 依自己的 scheme 比）', () => {
+    expect(bound({ host: '10.0.0.7', origin: 'https://10.0.0.7' })).toBe(true);
+    expect(bound({ host: '10.0.0.7:443', origin: 'https://10.0.0.7' })).toBe(true);
+    expect(bound({ host: '10.0.0.7', origin: 'https://10.0.0.7:443' })).toBe(true);
+    expect(bound({ host: '10.0.0.7:444', origin: 'https://10.0.0.7' })).toBe(false);
   });
 });

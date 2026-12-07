@@ -66,7 +66,7 @@ export interface SessionPersistenceCoordinatorOptions {
   /**
    * 日誌前面有幾筆**已經在把手那一側了**。省略即 0。
    *
-   * 續接（[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的門 A）用它：一份帶
+   * 續接用它：一份帶
    * seed 開出來的日誌，seed 那幾筆就是從把手讀回來的，再送一次會跟已存的撞號。只寫還沒存的
    * 後綴，第一筆就是那顆 `session/end-seed`。
    */
@@ -85,6 +85,8 @@ export class SessionPersistenceCoordinator {
   readonly #windowMs: number;
   /** 還沒被接受的事件，**照 seq 排**。寫入失敗時整批留在頭上，順序不動。 */
   readonly #pending: SessionEvent[] = [];
+  #accepted = 0;
+  #flushed = 0;
   #unsubscribe: (() => void) | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** 飛在空中的那一次排空。同一時間只有一次。 */
@@ -126,6 +128,11 @@ export class SessionPersistenceCoordinator {
     return this.#pending.length;
   }
 
+  /** 有事件還沒過耐久屏障：還沒送出的，或後端收下了但之後沒有成功的 `flush()`。 */
+  get unflushed(): boolean {
+    return this.#pending.length > 0 || this.#accepted > this.#flushed;
+  }
+
   /** 自動路徑現在是不是暫停著。 */
   get paused(): boolean {
     return this.#paused !== undefined;
@@ -155,7 +162,9 @@ export class SessionPersistenceCoordinator {
     this.#cancelTimer();
     // 排到停穩：`#drain` 每次只送出當下看得到的那一批，中途進來的下一圈再送。
     while (this.#pending.length > 0) await this.#run();
+    const accepted = this.#accepted;
     await this.#stored.flush();
+    this.#flushed = accepted;
     this.#paused = undefined;
   }
 
@@ -198,7 +207,7 @@ export class SessionPersistenceCoordinator {
   }
 
   /**
-   * 丟掉：退訂、取消窗口、只關把手，還沒送出的不送，**不做最後一次 flush**（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580)）。
+   * 丟掉：退訂、取消窗口、只關把手，還沒送出的不送，**不做最後一次 flush**。
    * 給還沒發佈就組裝失敗的分叉子 thread：同 dsh `create` 失敗時只關掉還沒實體化的把手（`agent-loop/src/index.ts:688-702`，
    * `687f282e`），磁碟上不留東西。退訂、取消窗口在呼叫的當下同步做完，之後窗口不會再開（`#schedule` 看 `#disposed`）。之後再呼叫 {@link dispose} 是 no-op。
    *
@@ -263,6 +272,7 @@ export class SessionPersistenceCoordinator {
       }
       // 等待期間可能又進來幾筆，所以移掉的是「送出去的那些」而不是全部。
       this.#pending.splice(0, batch.length);
+      this.#accepted += 1;
     }
   }
 }
@@ -275,15 +285,13 @@ export class SessionPersistenceCoordinator {
  * 也是這裡唯一正確的選擇：subagent 的日誌是**第一次有人要寫的時候才出生的**
  * （`SessionRegistry` 的偏離 1），接在進入點會漏掉它們，而且漏得沒有徵兆。
  *
- * @param sessions - 這次組裝的會話註冊表。
- * @param store - 後端。
  * @param options - `cwd` 與 `workspaceRoot` 進 header；`warn` 轉給每個協調器；`resumedRoot`
  *   是續接時 root 那一份**接著寫**的把手與它已存的筆數——給了就不替 root `create`（見
  *   {@link SessionPersistenceCoordinatorOptions.storedCount}）。subagent 那些照常 `create`：
  *   它們是這個行程新開的。
  *
  *   **`resumedRoot` 那條路把這裡建的 header 整個丟掉**，而那正是「續接不回填 `workspaceRoot`」
- *   自動成立的機制（[#504](https://github.com/DemianLi/nexus-agent/issues/504)）：一份舊日誌
+ *   自動成立的機制：一份舊日誌
  *   接回來之後 header 的 `version` 會升到這一版（那是 `jsonl-session-store.ts` 覆寫的），
  *   但**不會**長出這一格。同一個 run 目錄裡因此可能「root 沒有、subagent 有」——subagent
  *   那些日誌是這個行程新生的，它們的根就是這一次的根，所以那是對的，不要改成回填。
@@ -291,10 +299,9 @@ export class SessionPersistenceCoordinator {
  *   **接上的同時在註冊表登記一位排空者**（{@link SessionRegistry.onFlush}，#599）：
  *   `sessions.flush(log)` 只排空那一份，給一輪之中的耐久檢查點用
  *   （{@link ./session-checkpoint-policy.ts | sessionCheckpointPlugin}）。
- * @returns `flush()` 把每一份都排空（響亮）；`flushPending()` 只對還有待寫事件的那幾份做 `flush()`（響亮，#2689），沒有待寫的連後端的 flush 都不叫，對它們不是耐久屏障；`dispose()` 退訂、退掉排空者並收掉每一份（響亮）；`abandon()` 同 `dispose()`
+ * @returns `flush()` 把每一份都排空（響亮）；`flushPending()` 只對有事件還沒過耐久屏障的那幾份做 `flush()`（響亮，#2689），其餘（含沒寫過事件的）連後端的 flush 都不叫；`dispose()` 退訂、退掉排空者並收掉每一份（響亮）；`abandon()` 同 `dispose()`
  *   但不做最後一次排空，只關把手（還沒發佈的分叉子 thread 組裝失敗時用，#1580）；`rootHeader()` 是 root 那一份檔的 header：
- *   新建的是這裡交給 `store.create` 的那一份，續接的是 `resumedRoot.header`；root 還沒接上、或續接沒給 header 時是 `undefined`
- *   （[#1599](https://github.com/DemianLi/nexus-agent/issues/1599)）。
+ *   新建的是這裡交給 `store.create` 的那一份，續接的是 `resumedRoot.header`；root 還沒接上、或續接沒給 header 時是 `undefined`。
  */
 export function attachSessionPersistence(
   sessions: SessionRegistry,
@@ -306,11 +313,11 @@ export function attachSessionPersistence(
     readonly resumedRoot?: {
       readonly stored: StoredSession;
       readonly storedCount: SessionLogOffset;
-      /** 讀回來的那一份 header，只拿來交給 `rootHeader()`（#1599）；省略時續接的 root 的 `rootHeader()` 是 `undefined`。 */
+      /** 讀回來的那一份 header，只拿來交給 `rootHeader()`；省略時續接的 root 的 `rootHeader()` 是 `undefined`。 */
       readonly header?: StoredSessionHeader;
     };
     /**
-     * 建置版本、插件清單與設定雜湊（[#1025](https://github.com/DemianLi/nexus-agent/issues/1025)）：**這裡新建的每一份
+     * 建置版本、插件清單與設定雜湊：**這裡新建的每一份
      * header 都帶**（root 與 subagent），由入口算一次往下傳——這個套件不碰 git、不讀設定檔。`resumedRoot` 那一份
      * 不新建 header，所以續接的 root 留著最初那一份，同 `workspaceRoot`。
      */
@@ -324,14 +331,15 @@ export function attachSessionPersistence(
      * `meta`（`session-controller/src/commands.ts:281-283`，`687f282e`）。`resumedRoot` 那一份不新建 header，所以兩個一起給沒有意義。
      */
     readonly rootLineage?: { readonly parentSession: string; readonly isSeeded: true };
-    /** 照嵌入版設定檔開的 root（#2367）：**只進 root 的 header**，見 {@link StoredSessionHeader.profile}。 */
+    /** 照嵌入版設定檔開的 root：**只進 root 的 header**，見 {@link StoredSessionHeader.profile}。 */
     readonly rootProfile?: 'embed';
     /**
-     * 嵌入身分開的 root（#2370）：**只進 root 的 header**，見 {@link StoredSessionHeader.owner}。只能跟 `rootProfile` 一起給。
+     * 有擁有者的 root：**只進 root 的 header**，見 {@link StoredSessionHeader.owner}。嵌入身分開的帶 `embedOrigin`、
+     * 而且要跟 `rootProfile` 一起給；帳號開的只帶 `owner`，不帶 `rootProfile`。
      */
     readonly rootOwner?: {
       readonly owner: StoredSessionOwner;
-      readonly embedOrigin: StoredSessionEmbedOrigin;
+      readonly embedOrigin?: StoredSessionEmbedOrigin;
     };
     /**
      * 批次窗口，毫秒。省略即 {@link DEFAULT_PERSISTENCE_WINDOW_MS}。
@@ -353,7 +361,7 @@ export function attachSessionPersistence(
   let rootHeader: StoredSessionHeader | undefined;
   /** 這一組裡每一份的會話 id，給聚合錯誤指名用。 */
   const idOf = new Map<SessionPersistenceCoordinator, string>();
-  /** 同一批協調器，按日誌找——耐久檢查點問的是「這一份」，不是全部（#599）。 */
+  /** 同一批協調器，按日誌找——耐久檢查點問的是「這一份」，不是全部。 */
   const byLog = new Map<SessionLog, SessionPersistenceCoordinator>();
   const unobserve = sessions.observe((entry) => {
     const { address, log } = entry;
@@ -379,7 +387,7 @@ export function attachSessionPersistence(
       id: log.sessionId,
       createdAt: Date.now(),
       ...(options.cwd !== undefined && { cwd: options.cwd }),
-      // 沒跑在工作區底下就不寫這一格（#504）。**缺席與空字串不是同一件事**：續接的守衛
+      // 沒跑在工作區底下就不寫這一格。**缺席與空字串不是同一件事**：續接的守衛
       // 對「沒記」放行，而對任何記下來的值逐字比。
       ...(options.workspaceRoot !== undefined && { workspaceRoot: options.workspaceRoot }),
       // 血緣：subagent 那些的 id 是 `<root>/<runId>`，root 就是它的父。`origin` 說它是 spawn 出來的（#1579，照 dsh），
@@ -407,10 +415,12 @@ export function attachSessionPersistence(
       ...(address.kind === 'root' &&
         options.rootOwner !== undefined && {
           owner: options.rootOwner.owner,
-          embedOrigin: options.rootOwner.embedOrigin,
+          ...(options.rootOwner.embedOrigin !== undefined && {
+            embedOrigin: options.rootOwner.embedOrigin,
+          }),
         }),
     };
-    // 接回來的有兩種：root 由入口在建構時給（`resumedRoot`），子代理冷復活（#1271）由執行期開日誌時帶在 entry 上。
+    // 接回來的有兩種：root 由入口在建構時給（`resumedRoot`），子代理冷復活由執行期開日誌時帶在 entry 上。
     const resumed =
       entry.resume !== undefined
         ? { stored: entry.resume.stored, storedCount: SessionLogOffset(entry.resume.events.length) }
@@ -432,7 +442,7 @@ export function attachSessionPersistence(
     if (address.kind === 'root') {
       rootHeader = resumed === undefined ? header : options.resumedRoot?.header;
     }
-    // **續接的 root 記下這一次實際載入的清單**（#1138）：header 沿用最初那一份，這一顆補上「後來是誰接手的」。
+    // **續接的 root 記下這一次實際載入的清單**：header 沿用最初那一份，這一顆補上「後來是誰接手的」。
     // 協調器已經接上，所以這一筆會跟著落盤。前一顆是同樣內容的 `session/resumed` 就不疊——空轉的續接不讓日誌長。
     if (resumed !== undefined && options.buildMetadata !== undefined) {
       const data = {
@@ -472,12 +482,10 @@ export function attachSessionPersistence(
       }
       throwAggregate(failures, '會話日誌 flush 失敗');
     },
-    // **只排有待寫事件的那幾份**（#2689）：沒有待寫的不叫 `flush()`，因為 JSONL 後端（`jsonl-session-store.ts` 的 `flush`）對還沒寫過的會話會在 flush 時建出一個空檔，
-    // 給別的行程看的排空不該讓一條沒講過話的會話落盤。報錯同 `flush`。
     async flushPending() {
       const failures: Error[] = [];
       for (const coordinator of [...coordinators]) {
-        if (coordinator.disposed || coordinator.pending === 0) continue;
+        if (coordinator.disposed || !coordinator.unflushed) continue;
         try {
           await coordinator.flush();
         } catch (error: unknown) {
@@ -594,7 +602,7 @@ export type SessionPersistenceConfig = z.infer<typeof sessionPersistenceConfigSc
  *
  * ## 為什麼是空的 `apply`
  *
- * 同一份出貨清單上，`@nexus/core` 那幾列（#456）的消費者是 `foldRegistry`，**註冊表就在
+ * 同一份出貨清單上，`@nexus/core` 那幾列的消費者是 `foldRegistry`，**註冊表就在
  * 手上**，所以它們的 `apply` 提供一顆服務、fold 去讀。這一列做不到那件事：它的兩個消費點
  * 是 `cli.ts` 與 `serve.ts` 裡呼叫 {@link attachSessionPersistence} 的那兩行，跑在
  * `createCliAgent` **回來之後**——而那個函式一格註冊表都沒有回傳。

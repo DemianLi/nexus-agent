@@ -37,15 +37,6 @@ class Tree:
         self.edit(rel, old, new)
 
 
-def stale_tree(test: unittest.TestCase) -> Tree:
-    tree = Tree(test, STALE_CRATE, STALE_HARNESS)
-    for rel in (mod.ACTION, mod.CI):
-        tree.move(rel, CURRENT_CRATE, STALE_CRATE)
-    for rel in (mod.CI, mod.POST_MERGE):
-        tree.move(rel, f'cp {CURRENT_HARNESS}/', f'cp {STALE_HARNESS}/')
-    return tree
-
-
 class RealRepoTest(unittest.TestCase):
     def test_this_repo_passes(self) -> None:
         self.assertEqual(mod.check(ROOT), [])
@@ -59,9 +50,6 @@ class RealRepoTest(unittest.TestCase):
 class BothShapesTest(unittest.TestCase):
     def test_current_shape_is_green(self) -> None:
         self.assertEqual(mod.check(Tree(self).root), [])
-
-    def test_both_sides_in_the_stale_shape_together_is_green(self) -> None:
-        self.assertEqual(mod.check(stale_tree(self).root), [])
 
 
 class MutationTest(unittest.TestCase):
@@ -100,12 +88,14 @@ class MutationTest(unittest.TestCase):
         self.assertTrue(any('打包執行檔' in e for e in mod.check(tree.root)))
 
     def test_a_crate_that_is_not_on_disk_is_red(self) -> None:
-        tree = stale_tree(self)
-        shutil.rmtree(tree.root / STALE_CRATE)
+        tree = Tree(self)
+        shutil.rmtree(tree.root / CURRENT_CRATE)
         self.assertTrue(any('Cargo.toml' in e for e in mod.check(tree.root)))
 
     def test_vitest_result_path_must_follow_the_harness_package(self) -> None:
-        tree = Tree(self, harness=STALE_HARNESS)
+        tree = Tree(self)
+        for rel in (mod.CI, mod.POST_MERGE):
+            tree.edit(rel, f'cp {CURRENT_HARNESS}/', f'cp {STALE_HARNESS}/')
         errors = mod.check(tree.root)
         self.assertEqual(len([e for e in errors if 'vitest' in e]), 2, errors)
 

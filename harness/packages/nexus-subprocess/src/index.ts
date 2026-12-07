@@ -1,7 +1,7 @@
 /**
- * `@nexus/subprocess`：插件自己起子行程時要用的兩支宿主函式（[#2544](https://github.com/DemianLi/nexus-agent/issues/2544)）。
+ * `@nexus/subprocess`：插件自己起子行程時要用的兩支宿主函式。
  *
- * 遷出的插件不能 import `@nexus/core`（外部插件只相依 SDK 與服務定義套件，#1420 的 lint 擋它），但起子行程時要跟宿主
+ * 遷出的插件不能 import `@nexus/core`（外部插件只相依 SDK 與服務定義套件， 的 lint 擋它），但起子行程時要跟宿主
  * 用同一套規則：
  *
  * - `scrubbedParentEnv`：子行程的基底環境。不分大小寫地拿掉名字像憑證的與 `NEXUS_*` 變數；省略參數、讀 `process.env` 時，
@@ -19,9 +19,10 @@
  * - **撤除條件**：SDK 與定義套件要發布到私有 registry 之前，改成宿主經服務把這兩支交給插件，插件不再於執行期載入 core。
  *
  * 只放今天有消費者的東西：`@nexus/plugin-mcp`（起 stdio server）與 `@nexus/plugin-workspace-changes`（git 的環境與找執行檔用
- * `scrubbedParentEnv`，只給測試的 `directGitStarter` 用 `trackHostExitChild`）。後者還沒套 SDK 的 lint，其他檔仍從 core 取東西。
+ * `scrubbedParentEnv`，只給測試的 `directGitStarter` 用 `trackHostExitChild`）。另外轉出宿主服務名 `GIT_STARTER_SERVICE`：宿主
+ * 交給插件的 git 啟動器是起子行程的另一條路。
  *
  * @module
  */
 
-export { scrubbedParentEnv, trackHostExitChild } from '@nexus/core';
+export { GIT_STARTER_SERVICE, scrubbedParentEnv, trackHostExitChild } from '@nexus/core';

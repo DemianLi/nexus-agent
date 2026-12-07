@@ -1,5 +1,5 @@
 /**
- * 停在核准點時再送一句話（[#629](https://github.com/DemianLi/nexus-agent/issues/629)），在 `history-source=log` 下
+ * 停在核准點時再送一句話，在 `history-source=log` 下
  * 與 `state` 逐字相同，**真的組裝、兩種 loop 各跑一次**。
  *
  * 情境：模型叫一顆要核准的工具，pump 停在核准點；再送第二句話，pump 自己停住它（不靠補懸空呼叫）；核准之後第一輪收尾，才跑第二句。
@@ -21,7 +21,6 @@ import { createNexusAgent } from './agent-factory.js';
 import type { CreateNexusAgentOptions } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Loop = NonNullable<CreateNexusAgentOptions['agentLoop']>;
 
@@ -70,7 +69,7 @@ async function run(loop: Loop, historySource: HistorySource) {
     agentLoop: loop,
     historySource,
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'resend-log');
+  const pump = new ThreadPump(built.agent, 'resend-log');
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '第一句' });

@@ -1,0 +1,1058 @@
+{
+  "description": "核准閘門規則、管道與政策怎麼判的共用樣本：TS 的 gateRulesListener 加 settleApproval（harness/packages/nexus-core/src/gate-rules.ts、approval.ts）與 Rust 的 host/src/approval.rs 跑同一份。gates 照登記順序；沒寫 owner 是查不到登記者。invalid 的每一筆兩邊都要整組不收。",
+  "invalid": [
+    {
+      "name": "決定是 allow",
+      "gate": { "rules": [{ "match": { "kind": "any" }, "decision": "allow", "reason": [] }] }
+    },
+    {
+      "name": "比對不認得",
+      "gate": { "rules": [{ "match": { "kind": "regex", "source": "x" }, "decision": "pass" }] }
+    },
+    {
+      "name": "比對缺欄位",
+      "gate": { "rules": [{ "match": { "kind": "prefix" }, "decision": "pass" }] }
+    },
+    {
+      "name": "after-prefix 配的不是 prefix",
+      "gate": {
+        "rules": [
+          { "match": { "kind": "any" }, "decision": "ask", "reason": [{ "slot": "after-prefix" }] }
+        ]
+      }
+    },
+    { "name": "rules 不是陣列", "gate": { "rules": "" } },
+    { "name": "缺 match", "gate": { "rules": [{ "decision": "pass" }] } },
+    {
+      "name": "names 不是陣列",
+      "gate": { "rules": [{ "match": { "kind": "names", "names": "x" }, "decision": "pass" }] }
+    },
+    {
+      "name": "owner 不是字串",
+      "gate": { "rules": [{ "match": { "kind": "owner", "owner": 1 }, "decision": "pass" }] }
+    },
+    {
+      "name": "ask 缺 reason",
+      "gate": { "rules": [{ "match": { "kind": "any" }, "decision": "ask" }] }
+    },
+    {
+      "name": "reason 是字串",
+      "gate": { "rules": [{ "match": { "kind": "any" }, "decision": "ask", "reason": "r" }] }
+    },
+    {
+      "name": "slot 不認得",
+      "gate": {
+        "rules": [{ "match": { "kind": "any" }, "decision": "ask", "reason": [{ "slot": "args" }] }]
+      }
+    },
+    { "name": "缺 decision", "gate": { "rules": [{ "match": { "kind": "any" } }] } },
+    { "name": "整個不是物件", "gate": "x" }
+  ],
+  "cases": [
+    {
+      "name": "沒有閘門就放行",
+      "gates": [],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "write_file"
+      },
+      "expect": {
+        "kind": "run"
+      }
+    },
+    {
+      "name": "比到名字就問",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["submit_record"]
+              },
+              "decision": "ask",
+              "reason": ["這一列要寫出去，先讓人看過"]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "submit_record"
+      },
+      "expect": {
+        "kind": "ask",
+        "because": "這一列要寫出去，先讓人看過"
+      }
+    },
+    {
+      "name": "名字要整個相同",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["submit_record"]
+              },
+              "decision": "ask",
+              "reason": ["這一列要寫出去，先讓人看過"]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "submit_records"
+      },
+      "expect": {
+        "kind": "run"
+      }
+    },
+    {
+      "name": "mcp：名單上的問",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["mcp__crm__record_order"]
+              },
+              "decision": "ask",
+              "reason": ["MCP server crm 的工具 record_order 要先讓人看過（設定 approval）"]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "mcp__crm__record_order",
+        "owner": "mcp"
+      },
+      "expect": {
+        "kind": "ask",
+        "because": "MCP server crm 的工具 record_order 要先讓人看過（設定 approval）"
+      }
+    },
+    {
+      "name": "mcp：不在名單上的放行",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["mcp__crm__record_order"]
+              },
+              "decision": "ask",
+              "reason": ["MCP server crm 的工具 record_order 要先讓人看過（設定 approval）"]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "mcp__crm__orders_search",
+        "owner": "mcp"
+      },
+      "expect": {
+        "kind": "run"
+      }
+    },
+    {
+      "name": "embed：免核准的宿主頁工具 pass，後面的 prefix 與 any 都不看",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["page__search"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "prefix",
+                "prefix": "page__"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的頁面要執行 ",
+                {
+                  "slot": "after-prefix"
+                },
+                "，這支不在 serve 設定的免核准名單上，要先讓人看過"
+              ]
+            },
+            {
+              "match": {
+                "kind": "names",
+                "names": ["ls", "ask_user_question"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "owner",
+                "owner": "mcp"
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "any"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的對話框裡，工具 ",
+                {
+                  "slot": "name"
+                },
+                " 沒標唯讀，要先讓人看過"
+              ]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "page__search"
+      },
+      "expect": {
+        "kind": "run"
+      }
+    },
+    {
+      "name": "embed：其他宿主頁工具問，理由代入去掉前綴的名字",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["page__search"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "prefix",
+                "prefix": "page__"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的頁面要執行 ",
+                {
+                  "slot": "after-prefix"
+                },
+                "，這支不在 serve 設定的免核准名單上，要先讓人看過"
+              ]
+            },
+            {
+              "match": {
+                "kind": "names",
+                "names": ["ls", "ask_user_question"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "owner",
+                "owner": "mcp"
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "any"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的對話框裡，工具 ",
+                {
+                  "slot": "name"
+                },
+                " 沒標唯讀，要先讓人看過"
+              ]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "page__save"
+      },
+      "expect": {
+        "kind": "ask",
+        "because": "嵌入的頁面要執行 save，這支不在 serve 設定的免核准名單上，要先讓人看過"
+      }
+    },
+    {
+      "name": "embed：唯讀名單 pass",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["page__search"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "prefix",
+                "prefix": "page__"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的頁面要執行 ",
+                {
+                  "slot": "after-prefix"
+                },
+                "，這支不在 serve 設定的免核准名單上，要先讓人看過"
+              ]
+            },
+            {
+              "match": {
+                "kind": "names",
+                "names": ["ls", "ask_user_question"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "owner",
+                "owner": "mcp"
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "any"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的對話框裡，工具 ",
+                {
+                  "slot": "name"
+                },
+                " 沒標唯讀，要先讓人看過"
+              ]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "ls"
+      },
+      "expect": {
+        "kind": "run"
+      }
+    },
+    {
+      "name": "embed：MCP 那一列的工具照 owner pass",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["page__search"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "prefix",
+                "prefix": "page__"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的頁面要執行 ",
+                {
+                  "slot": "after-prefix"
+                },
+                "，這支不在 serve 設定的免核准名單上，要先讓人看過"
+              ]
+            },
+            {
+              "match": {
+                "kind": "names",
+                "names": ["ls", "ask_user_question"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "owner",
+                "owner": "mcp"
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "any"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的對話框裡，工具 ",
+                {
+                  "slot": "name"
+                },
+                " 沒標唯讀，要先讓人看過"
+              ]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "mcp__crm__x",
+        "owner": "mcp"
+      },
+      "expect": {
+        "kind": "run"
+      }
+    },
+    {
+      "name": "embed：名字長得像 MCP、owner 不是就問",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["page__search"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "prefix",
+                "prefix": "page__"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的頁面要執行 ",
+                {
+                  "slot": "after-prefix"
+                },
+                "，這支不在 serve 設定的免核准名單上，要先讓人看過"
+              ]
+            },
+            {
+              "match": {
+                "kind": "names",
+                "names": ["ls", "ask_user_question"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "owner",
+                "owner": "mcp"
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "any"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的對話框裡，工具 ",
+                {
+                  "slot": "name"
+                },
+                " 沒標唯讀，要先讓人看過"
+              ]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "mcp__crm__x"
+      },
+      "expect": {
+        "kind": "ask",
+        "because": "嵌入的對話框裡，工具 mcp__crm__x 沒標唯讀，要先讓人看過"
+      }
+    },
+    {
+      "name": "embed：其餘全部問",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["page__search"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "prefix",
+                "prefix": "page__"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的頁面要執行 ",
+                {
+                  "slot": "after-prefix"
+                },
+                "，這支不在 serve 設定的免核准名單上，要先讓人看過"
+              ]
+            },
+            {
+              "match": {
+                "kind": "names",
+                "names": ["ls", "ask_user_question"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "owner",
+                "owner": "mcp"
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "any"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的對話框裡，工具 ",
+                {
+                  "slot": "name"
+                },
+                " 沒標唯讀，要先讓人看過"
+              ]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "write_file",
+        "owner": "fs"
+      },
+      "expect": {
+        "kind": "ask",
+        "because": "嵌入的對話框裡，工具 write_file 沒標唯讀，要先讓人看過"
+      }
+    },
+    {
+      "name": "pass 只結束這一位，下一位照判",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["page__search"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "prefix",
+                "prefix": "page__"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的頁面要執行 ",
+                {
+                  "slot": "after-prefix"
+                },
+                "，這支不在 serve 設定的免核准名單上，要先讓人看過"
+              ]
+            },
+            {
+              "match": {
+                "kind": "names",
+                "names": ["ls", "ask_user_question"]
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "owner",
+                "owner": "mcp"
+              },
+              "decision": "pass"
+            },
+            {
+              "match": {
+                "kind": "any"
+              },
+              "decision": "ask",
+              "reason": [
+                "嵌入的對話框裡，工具 ",
+                {
+                  "slot": "name"
+                },
+                " 沒標唯讀，要先讓人看過"
+              ]
+            }
+          ]
+        },
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["ls"]
+              },
+              "decision": "deny",
+              "reason": ["不准"]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "ls"
+      },
+      "expect": {
+        "kind": "deny",
+        "code": "TOOL_DENIED_BY_LISTENER",
+        "reason": "不准"
+      }
+    },
+    {
+      "name": "先登記的 ask 短路後面的 deny",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["x"]
+              },
+              "decision": "ask",
+              "reason": ["先問"]
+            }
+          ]
+        },
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["x"]
+              },
+              "decision": "deny",
+              "reason": ["不准"]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "x"
+      },
+      "expect": {
+        "kind": "ask",
+        "because": "先問"
+      }
+    },
+    {
+      "name": "先登記的 deny 贏後面的 ask",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["x"]
+              },
+              "decision": "deny",
+              "reason": ["不准"]
+            }
+          ]
+        },
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["x"]
+              },
+              "decision": "ask",
+              "reason": ["後問"]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "x"
+      },
+      "expect": {
+        "kind": "deny",
+        "code": "TOOL_DENIED_BY_LISTENER",
+        "reason": "不准"
+      }
+    },
+    {
+      "name": "tightenOnly 的 ask 不短路後面的 deny",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["x"]
+              },
+              "decision": "ask",
+              "reason": ["先問"]
+            }
+          ],
+          "tightenOnly": true
+        },
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["x"]
+              },
+              "decision": "deny",
+              "reason": ["不准"]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "x"
+      },
+      "expect": {
+        "kind": "deny",
+        "code": "TOOL_DENIED_BY_LISTENER",
+        "reason": "不准"
+      }
+    },
+    {
+      "name": "tightenOnly：一樣嚴取後面的理由",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["x"]
+              },
+              "decision": "ask",
+              "reason": ["先問"]
+            }
+          ],
+          "tightenOnly": true
+        },
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["x"]
+              },
+              "decision": "ask",
+              "reason": ["後問"]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "x"
+      },
+      "expect": {
+        "kind": "ask",
+        "because": "後問"
+      }
+    },
+    {
+      "name": "tightenOnly：後面放行時照自己的",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["mcp__crm__record_order"]
+              },
+              "decision": "ask",
+              "reason": ["MCP server crm 的工具 record_order 要先讓人看過（設定 approval）"]
+            }
+          ],
+          "tightenOnly": true
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "mcp__crm__record_order",
+        "owner": "mcp"
+      },
+      "expect": {
+        "kind": "ask",
+        "because": "MCP server crm 的工具 record_order 要先讓人看過（設定 approval）"
+      }
+    },
+    {
+      "name": "tightenOnly：自己沒比到就交給後面",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["mcp__crm__record_order"]
+              },
+              "decision": "ask",
+              "reason": ["MCP server crm 的工具 record_order 要先讓人看過（設定 approval）"]
+            }
+          ],
+          "tightenOnly": true
+        },
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["submit_record"]
+              },
+              "decision": "ask",
+              "reason": ["這一列要寫出去，先讓人看過"]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "ask",
+      "call": {
+        "name": "submit_record"
+      },
+      "expect": {
+        "kind": "ask",
+        "because": "這一列要寫出去，先讓人看過"
+      }
+    },
+    {
+      "name": "政策 never：不問，記 rejected",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["submit_record"]
+              },
+              "decision": "ask",
+              "reason": ["這一列要寫出去，先讓人看過"]
+            }
+          ]
+        }
+      ],
+      "channel": "human",
+      "policy": "never",
+      "call": {
+        "name": "submit_record"
+      },
+      "expect": {
+        "kind": "refuse",
+        "code": "APPROVAL_POLICY_NEVER",
+        "audit": "rejected",
+        "because": "這一列要寫出去，先讓人看過"
+      }
+    },
+    {
+      "name": "CLI：管道是 policy-never",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["submit_record"]
+              },
+              "decision": "ask",
+              "reason": ["這一列要寫出去，先讓人看過"]
+            }
+          ]
+        }
+      ],
+      "channel": "policy-never",
+      "policy": "ask",
+      "call": {
+        "name": "submit_record"
+      },
+      "expect": {
+        "kind": "refuse",
+        "code": "APPROVAL_POLICY_NEVER",
+        "audit": "rejected",
+        "because": "這一列要寫出去，先讓人看過"
+      }
+    },
+    {
+      "name": "管道是 policy-never 時不看政策",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["submit_record"]
+              },
+              "decision": "ask",
+              "reason": ["這一列要寫出去，先讓人看過"]
+            }
+          ]
+        }
+      ],
+      "channel": "policy-never",
+      "policy": "never",
+      "call": {
+        "name": "submit_record"
+      },
+      "expect": {
+        "kind": "refuse",
+        "code": "APPROVAL_POLICY_NEVER",
+        "audit": "rejected",
+        "because": "這一列要寫出去，先讓人看過"
+      }
+    },
+    {
+      "name": "沒有管道：記 unavailable",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["submit_record"]
+              },
+              "decision": "ask",
+              "reason": ["這一列要寫出去，先讓人看過"]
+            }
+          ]
+        }
+      ],
+      "channel": "no-channel",
+      "policy": "ask",
+      "call": {
+        "name": "submit_record"
+      },
+      "expect": {
+        "kind": "refuse",
+        "code": "APPROVAL_NO_CHANNEL",
+        "audit": "unavailable",
+        "because": "這一列要寫出去，先讓人看過"
+      }
+    },
+    {
+      "name": "沒有管道排在政策之前",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["submit_record"]
+              },
+              "decision": "ask",
+              "reason": ["這一列要寫出去，先讓人看過"]
+            }
+          ]
+        }
+      ],
+      "channel": "no-channel",
+      "policy": "never",
+      "call": {
+        "name": "submit_record"
+      },
+      "expect": {
+        "kind": "refuse",
+        "code": "APPROVAL_NO_CHANNEL",
+        "audit": "unavailable",
+        "because": "這一列要寫出去，先讓人看過"
+      }
+    },
+    {
+      "name": "deny 不看管道與政策",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["x"]
+              },
+              "decision": "deny",
+              "reason": ["不准"]
+            }
+          ]
+        }
+      ],
+      "channel": "no-channel",
+      "policy": "never",
+      "call": {
+        "name": "x"
+      },
+      "expect": {
+        "kind": "deny",
+        "code": "TOOL_DENIED_BY_LISTENER",
+        "reason": "不准"
+      }
+    },
+    {
+      "name": "放行不看管道與政策",
+      "gates": [
+        {
+          "rules": [
+            {
+              "match": {
+                "kind": "names",
+                "names": ["submit_record"]
+              },
+              "decision": "ask",
+              "reason": ["這一列要寫出去，先讓人看過"]
+            }
+          ]
+        }
+      ],
+      "channel": "policy-never",
+      "policy": "never",
+      "call": {
+        "name": "ls"
+      },
+      "expect": {
+        "kind": "run"
+      }
+    }
+  ]
+}

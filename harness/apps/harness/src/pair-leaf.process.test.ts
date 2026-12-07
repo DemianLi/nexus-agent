@@ -1,5 +1,5 @@
 /**
- * 一對裡的葉子整支跑起來（[#2769](https://github.com/DemianLi/nexus-agent/issues/2769)）：子行程起真的 `conversation-process.ts`
+ * 一對裡的葉子整支跑起來：子行程起真的 `conversation-process.ts`
  * 加 `--pair-socket`，橋那一端是這個測試用 TS 寫的**假組合行程**（`pair-protocol.ts` 的編解碼；握手、登記、`attach` 的順序照
  * `pair_protocol.rs` 檔頭），不是真的 `nexus-composition`。真的組合行程對真的葉子在 `per-thread.integration.test.ts`
  * （要 Linux 與 `nexus-composition` 執行檔）。這支量的是葉子自己的行為：連橋、登記、收 `attach`、橋斷時結束，不要 Linux。
@@ -9,10 +9,9 @@
 
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,6 +35,9 @@ import {
   takeFrames,
 } from './supervisor-protocol.js';
 import type { ConversationReport } from './supervisor-protocol.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ENTRY = fileURLToPath(new URL('./conversation-process.ts', import.meta.url));
 const TSX = import.meta.resolve('tsx');
@@ -152,7 +154,6 @@ interface Leaf {
   exited(): Promise<number | null>;
 }
 
-const roots: string[] = [];
 const children: ChildProcess[] = [];
 const bridges: FakeComposition[] = [];
 
@@ -161,12 +162,10 @@ afterEach(async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   }
   await Promise.all(bridges.splice(0).map((bridge) => bridge.close()));
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 async function start(): Promise<Leaf> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-pair-leaf-'));
-  roots.push(dir);
+  const dir = temps.tempDir('nexus-pair-leaf-');
   const sockets = join(dir, 'sockets');
   await mkdir(sockets, { mode: 0o700 });
   const bridge = await FakeComposition.listen(join(sockets, 'p.sock'));

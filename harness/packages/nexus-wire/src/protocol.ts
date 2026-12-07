@@ -24,7 +24,7 @@ import type {
   RunStartParams,
 } from '@langchain/protocol';
 
-// 命令與回饋的詞彙是 core 的型別，這裡只取別名（#683）。**只有 `import type`**，`@nexus/core` 只進
+// 命令與回饋的詞彙是 core 的型別，這裡只取別名。**只有 `import type`**，`@nexus/core` 只進
 // `devDependencies`：`verbatimModuleSyntax` 會把這兩行整行擦掉，所以上面「plain node 那條路」與瀏覽器都不會載到 core。
 import type { CommandDescriptor, CommandInputDescriptor } from '@nexus/core/src/commands.ts';
 import type {
@@ -134,7 +134,7 @@ export type PageContext = PageContextRef;
 /**
  * `run.start` 的封包。**`params` 比協定的 `RunStartParams` 多一格我們自己的 {@link RunStartMode}**：協定的 `Command`
  * 沒有送出模式那一格，而 dsh 的送出模式就掛在送出請求本身（`prompt` 的 `mode`）。另立一支命令的話，同一句話會有
- * 兩條上行，將來每會話的模型選擇（#723）也要掛在送出請求上，又得再長一支。所以加在這裡。
+ * 兩條上行，將來每會話的模型選擇也要掛在送出請求上，又得再長一支。所以加在這裡。
  */
 export interface RunStartCommand {
   readonly id: number;
@@ -154,7 +154,7 @@ export interface RunStartCommand {
      */
     readonly mention?: SubagentMention;
     /**
-     * 嵌入的對話框附在這句話上的畫面情境（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)）：宿主頁目前選取的東西。
+     * 嵌入的對話框附在這句話上的畫面情境：宿主頁目前選取的東西。
      * 協定的 `RunStartParams` 沒有這一格。**只有嵌入版開的 thread 收**，其餘回 `not_supported`；`context` 只能有 `label` 一格，
      * `label` 是空字串、只有空白、超過 `@nexus/core` 的 `PAGE_CONTEXT_LABEL_MAX` 個字，或多了別的鍵，都回 `invalid_argument`，不截。交給模型時寫成「畫面上目前選取 …」，見 `page-context.ts`。
      */
@@ -166,7 +166,7 @@ export interface RunStartCommand {
      */
     readonly host_tools?: readonly HostToolDeclaration[];
     /**
-     * 客戶端給這一次送出的請求編號（[#1335](https://github.com/DemianLi/nexus-agent/issues/1335)），**選填**。
+     * 客戶端給這一次送出的請求編號，**選填**。
      * 照 dsh `session.prompt` 的 `requestId`（`packages/api/session-controller/src/types.ts:340`，`d7432673886`）：
      * 帶了的話，伺服器先查這個編號收過沒有，收過就**不再排第二次**。
      *
@@ -185,7 +185,7 @@ export interface RunStartCommand {
      */
     readonly request_id?: string;
     /**
-     * 使用者在哪個時區（[#1629](https://github.com/DemianLi/nexus-agent/issues/1629)），**選填**，給 `@nexus/plugin-time-context`
+     * 使用者在哪個時區，**選填**，給 `@nexus/plugin-time-context`
      * 的「Browser time zone」那一行用。照 dsh `session.prompt` 的 `clientTimeZone`（`packages/api/session-controller/src/index.ts:467-482`，
      * `687f282e`）：多人共用一台主機時，主機的時區不等於每個使用者的時區，瀏覽器知道使用者在哪。
      *
@@ -226,8 +226,7 @@ export function streamPath(threadId: string): string {
  * 這兩支不進 {@link UPLINK_METHODS}：那個 union 綁著協定自己的 `Command`，而
  * `@langchain/protocol@0.0.18` 的 `Command` 只有五個 method（`run.start`、
  * `subscription.subscribe`、`agent.getTree`、`input.respond`、`state.get`），
- * **沒有一個是命令列舉或命令執行**。所以信封是我們自己的
- * （[#123](https://github.com/DemianLi/nexus-agent/issues/123)）。
+ * **沒有一個是命令列舉或命令執行**。所以信封是我們自己的。
  *
  * 名字刻意不叫 `command.*`：**「command」這個字在這棵樹上已經被佔了兩次**——
  * {@link commandPath} 拼出來的那一段指的是**上行封包**，`web` 的 `commandError`
@@ -264,15 +263,14 @@ export function isSkillMethod(value: unknown): value is SkillMethod {
 }
 
 /**
- * 中止這一輪（[#276](https://github.com/DemianLi/nexus-agent/issues/276)）。**以 thread 為單位、不帶
+ * 中止這一輪。**以 thread 為單位、不帶
  * run id**：一條 thread 一次只跑一個 run。回 `{ accepted: true }`——只代表受理，不等停穩；這一輪
  * 結束的事實走下行（root 那顆收尾的 `lifecycle` 帶 `aborted: true`）。
  *
  * **這是我們加在自己 wire 上的命令**：`@langchain/protocol@0.0.18` 的 `Command` 沒有任何取消類的
  * method（見 {@link SLASH_METHODS} 那段的清單），所以它跟斜線命令一樣不進 {@link UPLINK_METHODS}。
  * 形狀照 dsh 的 `session.cancel({ sessionId })` → `{ accepted: true }`
- * （`packages/api/session-controller/src/commands.ts:497-510`，`c291e79`）：不查是哪個分頁送的
- * （#265 的 Q3）。
+ * （`packages/api/session-controller/src/commands.ts:497-510`，`c291e79`）：不查是哪個分頁送的。
  */
 export const RUN_CANCEL_METHOD = 'run.cancel';
 
@@ -286,7 +284,7 @@ export function isRunCancelMethod(value: unknown): value is typeof RUN_CANCEL_ME
 }
 
 /**
- * 改或刪送出佇列裡排著的一件（[#637](https://github.com/DemianLi/nexus-agent/issues/637)）。佇列本身的形狀見
+ * 改或刪送出佇列裡排著的一件。佇列本身的形狀見
  * `inbox.ts`。
  *
  * 照 dsh 的 `session.updateQueue({ sessionId, itemId, action })` → `{ accepted: true }`
@@ -297,7 +295,7 @@ export function isRunCancelMethod(value: unknown): value is typeof RUN_CANCEL_ME
  * - `remove`：拿掉，它不會跑。
  * - 已經不在隊裡（開跑了、被刪了、從沒有過）：回 {@link QUEUE_ITEM_NOT_FOUND}，同 dsh 的
  *   `session/queue-item-not-found`。
- * - `steer`：排著的那一件改成插話（[#710](https://github.com/DemianLi/nexus-agent/issues/710)），下一步送進模型、這一輪
+ * - `steer`：排著的那一件改成插話，下一步送進模型、這一輪
  *   不停。條件照 dsh：那一件還在 `next-turn`、這一輪還收插話，否則回 {@link STEER_UNAVAILABLE}，同 dsh 的
  *   `session/steer-unavailable`（`:495-497`）。
  *
@@ -313,7 +311,7 @@ export type QueueUpdateAction =
   { readonly kind: 'edit'; readonly text: string } | { readonly kind: 'remove' };
 
 /**
- * `queue.update` 的第三種：改成插話（#710）。**不併進 {@link QueueUpdateAction}**：那個聯集今天在 web 裡被窮舉成改、刪兩種，
+ * `queue.update` 的第三種：改成插話。**不併進 {@link QueueUpdateAction}**：那個聯集今天在 web 裡被窮舉成改、刪兩種，
  * 加寬它會讓 web 當場編不過，而 web 送不送插話是它自己那一張卡的事。上行的型別收兩種的聯集。
  */
 export interface QueueSteerAction {
@@ -351,7 +349,7 @@ export const QUEUE_ITEM_NOT_FOUND = 'queue_item_not_found';
 export const STEER_UNAVAILABLE = 'steer_unavailable';
 
 /**
- * 對單一背景子代理傳話、單獨停下（[#865](https://github.com/DemianLi/nexus-agent/issues/865)）。
+ * 對單一背景子代理傳話、單獨停下。
  *
  * 照 dsh 對 continuable 子代理的兩個動作（`477b4f4`）：
  * - `subagent.send` ＝ 瀏覽器端的 `prompt`：**人**對那個子代理說一句話。模型看到的是原文，**沒有**
@@ -361,7 +359,7 @@ export const STEER_UNAVAILABLE = 'steer_unavailable';
  *   也不連帶它）。被它中斷而排著的輪次不丟，等下一次 `subagent.send` 喚醒。不認得的編號、沒在跑的：**被接受的 no-op**
  *   （dsh 明寫，也不讓呼叫端靠回應試探編號）。
  *
- * `subagent.send` 的話跟 `run.start` 同一道准入（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）：serve 是 `--agent-loop native`
+ * `subagent.send` 的話跟 `run.start` 同一道准入：serve 是 `--agent-loop native`
  * 時太大的回 `invalid_argument`（`message-too-large: …`），排在找編號之前；`langgraph` 照收，閒著的子代理收到話開新的一輪，由那一輪開頭搬到
  * `/conversation_history/`。
  *
@@ -392,8 +390,8 @@ export interface SubagentSendCommand {
     /** 不能是空白；長度不另設上限，同 `run.start`。 */
     readonly text: string;
     /**
-     * 使用者在哪個時區（[#1734](https://github.com/DemianLi/nexus-agent/issues/1734)），**選填**，形狀與語意同 `run.start` 的
-     * `client_time_zone`（[#1629](https://github.com/DemianLi/nexus-agent/issues/1629)）：`UTC` 或 IANA 的 `Area/Location` 名，伺服器驗證並正規化，
+     * 使用者在哪個時區，**選填**，形狀與語意同 `run.start` 的
+     * `client_time_zone`：`UTC` 或 IANA 的 `Area/Location` 名，伺服器驗證並正規化，
      * 不合法回 `invalid_argument` 並指名這個欄位，那句話不送給子代理。照 dsh `subagent.prompt` 的 `clientTimeZone`
      * （`packages/subagent/subagent/src/index.ts:447-475`、`control-types.ts:110`，`687f282e`）。**錯誤碼對照**：dsh 回的是
      * `subagent/invalid-time-zone`，我們沿用 `run.start` 的 `invalid_argument`（這條 wire 沒有 dsh 的命名空間碼，欄位名寫在 message 裡）。
@@ -437,21 +435,21 @@ export const TURN_NOT_FOUND = 'turn_not_found';
 export const THREAD_AT_CAPACITY = 'thread_at_capacity';
 
 /**
- * 這個 id 是**子代理的會話**（`<thread>/<編號>`，header 是子代理的：`origin: 'subagent'`，或 50 以前帶 `parentSession` 的），不能當一條 thread 開或驅動
- * （[#1544](https://github.com/DemianLi/nexus-agent/issues/1544)）。serve 在碰日誌之前就拒絕，日誌一個位元組都不動。
+ * 這個 id 是**子代理的會話**（`<thread>/<編號>`，header 是子代理的：`origin: 'subagent'`，或 50 以前帶 `parentSession` 的），不能當一條 thread 開或驅動。
+ * serve 在碰日誌之前就拒絕，日誌一個位元組都不動。
  * 要對子代理說話，請從它的主對話用 `subagent.send`。對到 dsh 的 `session/agent-busy`＋`use subagent delivery`
  * （`packages/api/session-controller/src/agent.ts:24-30`、`:127-133`）。**不是暫時失敗，重試沒用**。
  */
 export const THREAD_IS_SUBAGENT = 'thread_is_subagent';
 
 /**
- * 嵌入的對話框（{@link EMBED_PATH_PREFIX}）碰到一條不是從嵌入版開的 thread（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)）。
+ * 嵌入的對話框（{@link EMBED_PATH_PREFIX}）碰到一條不是從嵌入版開的 thread。
  * 嵌入版設定檔綁在 thread 上：從獨立頁面開的 thread 掛著完整的工具，嵌入連線不准接手它。**不是暫時失敗，重試沒用**：要開一條新對話。
  */
 export const THREAD_NOT_EMBEDDED = 'thread_not_embedded';
 
 /**
- * 嵌入的對話框碰到一條不是這位使用者開的嵌入版 thread（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：別人的，或沒有擁有者的。
+ * 嵌入的對話框碰到一條不是這位使用者開的嵌入版 thread：別人的，或沒有擁有者的。
  * **不是暫時失敗，重試沒用**：要開一條新對話。訊息不帶擁有者是誰。
  */
 export const THREAD_NOT_OWNED = 'thread_not_owned';
@@ -463,14 +461,14 @@ export const THREAD_NOT_OWNED = 'thread_not_owned';
 export const THREAD_NOT_BOUND = 'thread_not_bound';
 
 /**
- * 這條 thread 的歷史（磁碟上的會話日誌）裡有一則巢狀太深，灌不回 serve 的狀態，這條 thread 建不起來
- * （[#1668](https://github.com/DemianLi/nexus-agent/issues/1668)）。多半是上限出現之前寫下的舊日誌。message 寫了是日誌第幾顆事件、
+ * 這條 thread 的歷史（磁碟上的會話日誌）裡有一則巢狀太深，灌不回 serve 的狀態，這條 thread 建不起來。
+ * 多半是上限出現之前寫下的舊日誌。message 寫了是日誌第幾顆事件、
  * 幾層、上限多少。**不是暫時失敗，重試沒用**：同一份日誌每次都一樣深。任何會經 `threadFor` 續接舊 thread 的路都可能回。
  */
 export const THREAD_HISTORY_TOO_DEEP = 'thread_history_too_deep';
 
 /**
- * 這條 thread 的會話日誌，寫租約被**別的寫入者**握著（[#2031](https://github.com/DemianLi/nexus-agent/issues/2031)）：多半是另一個
+ * 這條 thread 的會話日誌，寫租約被**別的寫入者**握著：多半是另一個
  * serve 行程（不同 home、同一個 `--session-log` 與工作目錄）還開著它。serve 沒有開這條 thread，日誌不動。**是暫時的**：握著的那一方
  * 關掉這條 thread 或結束之後，再送就不會再因為寫租約被拒；日誌記的是那一方 home 底下的私有根、這台又給了 `--workspace` 時，這條 thread 接著回 {@link THREAD_ROOT_MISMATCH}，要回原本的 home 才打得開。
  * 任何會經 `threadFor` 續接舊 thread 的路都可能回。message 寫明是哪一份會話與下一步。
@@ -478,7 +476,7 @@ export const THREAD_HISTORY_TOO_DEEP = 'thread_history_too_deep';
 export const THREAD_WRITER_HELD = 'thread_writer_held';
 
 /**
- * 這條 thread 的日誌記著的可寫根，這台 serve 接不上（[#2222](https://github.com/DemianLi/nexus-agent/issues/2222)）：記的是私有根、卻不在這台的基底底下
+ * 這條 thread 的日誌記著的可寫根，這台 serve 接不上：記的是私有根、卻不在這台的基底底下
  * （多半是換過 home），或對話跑在另一個 `--workspace`。serve 沒有開這條 thread，日誌不動。**重試沒用**：要在原本的 home 或 `--workspace` 上才打得開。
  * 任何會經 `threadFor` 續接舊 thread 的路都可能回。message 寫明是哪一份會話與下一步，**不帶主機路徑**；兩個根印在 serve 的日誌。
  */
@@ -499,7 +497,7 @@ export const THREAD_LOG_TOO_LARGE = 'thread_log_too_large';
 export const THREAD_LOG_BUSY = 'thread_log_busy';
 
 /**
- * 這條會話正在刪除或已刪除（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)），serve 不開它。任何會經 `threadFor` 續接舊 thread 的路都可能回（例如開下行、送話）。
+ * 這條會話正在刪除或已刪除，serve 不開它。任何會經 `threadFor` 續接舊 thread 的路都可能回（例如開下行、送話）。
  * **已刪除的重試沒用**：寬限期內用 `thread.restore` 復原之後才打得開。正在刪除的等刪除結束：做成了同已刪除，沒做成就打得開。
  * `thread.delete` 對已刪除的那一條回的是業務結果裡的同名碼，不是這個錯誤回應。
  */
@@ -548,7 +546,7 @@ export type WireErrorCode =
 /**
  * 協定的 `ErrorResponse`，錯誤碼換成 {@link WireErrorCode}。
  *
- * **不能寫成 `Omit<ErrorResponse, 'error'> & {...}`**（[#1166](https://github.com/DemianLi/nexus-agent/issues/1166)）：
+ * **不能寫成 `Omit<ErrorResponse, 'error'> & {...}`**：
  * `ErrorResponse` 是 `Extensible & {...}`，`Extensible` 帶 `string` 索引簽名，`Omit` 的 `keyof` 因此是 `string`，
  * `Pick` 只剩索引簽名，`type`、`id`、`message` 這些具名鍵全掉了——`UplinkResult` 在 `type === 'error'` 之後不收窄，
  * `message` 讀出來是 `any`。所以具名鍵照 `ErrorResponse` 逐個列出，只把 `error` 換掉；索引簽名留著（協定允許額外欄位）。
@@ -575,7 +573,7 @@ export type WireErrorResponse = Extensible & {
  * thread 就是一個會話。
  *
  * **任何時候都收**：跑著、停在核准點、任何分頁——不經過斜線命令那道「還在跑就擋」
- * （#267 的 Q10）。所以 web 的回饋對話框送的是 `feedback.record`，不是 `slash.run` 的
+ * 所以 web 的回饋對話框送的是 `feedback.record`，不是 `slash.run` 的
  * `/feedback <文字>`。
  */
 export const FEEDBACK_METHODS = [
@@ -592,7 +590,7 @@ export function isFeedbackMethod(value: unknown): value is FeedbackMethod {
 }
 
 /**
- * 回饋的分類：**就是 `@nexus/core` 的 `FeedbackCategory`**，別名，不另寫一份（[#683](https://github.com/DemianLi/nexus-agent/issues/683)）。
+ * 回饋的分類：**就是 `@nexus/core` 的 `FeedbackCategory`**，別名，不另寫一份。
  * 理由同 {@link SlashDescriptor}。
  */
 export type WireFeedbackCategory = FeedbackCategory;
@@ -857,7 +855,7 @@ export type SlashInputDescriptor = CommandInputDescriptor;
 /**
  * 線上的命令視圖，**不帶 handler**。
  *
- * **就是 `@nexus/core` 的 `CommandDescriptor`**，別名，不另寫一份（[#683](https://github.com/DemianLi/nexus-agent/issues/683)）。
+ * **就是 `@nexus/core` 的 `CommandDescriptor`**，別名，不另寫一份。
  * 照 dsh：UI 對領域套件做 type-only 相依拿型別，只有一份（dsh `packages/client/ui-commands/src/client/directory.ts:8`
  * 從 `dsh-commands/types` 拿 `CommandDescriptor`）。原本手抄一份、在 harness 釘單向可指派，core 多一格選填欄位時
  * 照樣編得過——兩份本來就不該存在。
@@ -945,7 +943,7 @@ export interface SkillEntry {
 export type SkillListResult = { readonly skills: readonly SkillEntry[] };
 
 /**
- * 列出以前的 thread 走的路徑（[#302](https://github.com/DemianLi/nexus-agent/issues/302)），`GET`。
+ * 列出以前的 thread 走的路徑，`GET`。
  *
  * 對到 dsh 的 `session/list`。**不進 {@link RpcMethod}**：那一族綁在 `/threads/:id/commands/:method`
  * 上，而列表不屬於任何一條 thread；`@langchain/protocol` 的 `Command` 也沒有這個 method（同斜線命令那兩支）。
@@ -962,9 +960,9 @@ export const THREADS_PATH = '/threads';
 export const DELETED_THREADS_PATH = '/threads/deleted';
 
 /**
- * 嵌入的對話框（`<nexus-chat>`）走的路徑前綴（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)）：疊在 thread 那一族的路徑前面，
+ * 嵌入的對話框（`<nexus-chat>`）走的路徑前綴：疊在 thread 那一族的路徑前面，
  * 例如 `/embed/threads/:id/stream`、`/embed/threads/mux`；只認 `/embed/` 開頭，`/embed.js` 不算。server 照它認出連線來自嵌入元件，
- * 套嵌入版的設定檔。它不是轉發的範圍：元件的 `embed.js`、字型（`assets/…`）與登入（`/?token=`）在 serve 的其他路徑，
+ * 套嵌入版的設定檔。它不是轉發的範圍：元件的 `embed.js`、字型（`assets/…`）與登入頁（`/login`、`/auth/…`）在 serve 的其他路徑，
  * 反向代理要把整個掛載路徑轉給 serve（見 `docs/operations.md`〈放在反向代理後面〉）。
  */
 export const EMBED_PATH_PREFIX = '/embed';
@@ -982,7 +980,7 @@ export interface ThreadSummary {
   /**
    * 這台 server 上這條 thread 的 agent 在跑：有一輪在跑或排著要跑，**或停在等人回答**（核准、提問、計劃審核），
    * 同 dsh 的 `agent/status`（等核准發生在一輪裡面）。按了停止之後停住的那幾件不算。之後的切換走
-   * {@link THREAD_FEED_PATH} 的 {@link ThreadStatusFrame}，兩邊是同一個判準（#632）。
+   * {@link THREAD_FEED_PATH} 的 {@link ThreadStatusFrame}，兩邊是同一個判準。
    */
   readonly running: boolean;
   /** 還沒有任何一輪，同 dsh 的 `blank`。 */
@@ -1019,7 +1017,7 @@ export type ThreadListResponse =
   { readonly type: 'success'; readonly result: ThreadListResult } | ErrorResponse;
 
 /**
- * 按內容搜尋以前的 thread（[#631](https://github.com/DemianLi/nexus-agent/issues/631)），`POST`，body 是一顆
+ * 按內容搜尋以前的 thread，`POST`，body 是一顆
  * {@link ThreadSearchRequest}，回 {@link ThreadSearchResponse}。
  *
  * 對到 dsh 的 `session.search`（`packages/api/session-controller/src/index.ts:262-265`、`list.ts:163-266`，`477b4f4`）：
@@ -1090,7 +1088,7 @@ export type ThreadSearchResponse =
   { readonly type: 'success'; readonly result: ThreadSearchResult } | ErrorResponse;
 
 /**
- * 全部 thread 共用的一條下行（[#632](https://github.com/DemianLi/nexus-agent/issues/632)），`GET`，回
+ * 全部 thread 共用的一條下行，`GET`，回
  * `text/event-stream`。每顆 SSE frame 的 `data` 是一顆 {@link ThreadFeedFrame}。
  *
  * 照 dsh gateway 的 remote event 串流（`packages/api/gateway/src/index.ts:490-600`，`477b4f4`）：一個 client 接一條，
@@ -1105,10 +1103,10 @@ export type ThreadSearchResponse =
  *
  * **回答不走這條線**：照舊走那條 thread 自己的 `input.respond`。
  *
- * - **新增**：一條 thread 接上這台 server 的這條線時一顆 {@link ThreadAddedFrame}（#2988）。
+ * - **新增**：一條 thread 接上這台 server 的這條線時一顆 {@link ThreadAddedFrame}。
  *   新開的會話不必等下一份列表就進得了側欄。**接上時不補送**：已經接著的那些由列表給。
- * - **刪除**：`thread.delete` 寫成功之後一顆 {@link ThreadRemovedFrame}（#2990）。撤出記憶體不算，會話還在列表上。
- * - **釘選與封存**：集合變了才各送一顆整份的 {@link ThreadArchivedFrame}、{@link ThreadPinnedFrame}（#2990），
+ * - **刪除**：`thread.delete` 寫成功之後一顆 {@link ThreadRemovedFrame}。撤出記憶體不算，會話還在列表上。
+ * - **釘選與封存**：集合變了才各送一顆整份的 {@link ThreadArchivedFrame}、{@link ThreadPinnedFrame}，
  *   封存順手取消釘選時兩顆都送。**接上時不補送**：起點是列表帶的兩個集合。
  *
  * **client 要跳過不認得的 `type`**：這條線之後會加種類，舊的 client 收到新種類不能當掉。
@@ -1332,8 +1330,7 @@ export function historyPath(threadId: string): string {
 }
 
 /**
- * `GET /threads/:id/subagents/:runId/history`——背景子代理**自己那份對話**的一頁歷史
- * （[#871](https://github.com/DemianLi/nexus-agent/issues/871)）。
+ * `GET /threads/:id/subagents/:runId/history`——背景子代理**自己那份對話**的一頁歷史。
  *
  * 照 dsh：continuable 子代理是自己一份 session（`SessionHeader.parentSession` 指回 parent），人的 `prompt` 記在它自己的日誌，
  * 瀏覽器是**跟隨那份 session**，不是把它併進 parent 的歷史（`docs/subsystems/subagent.zh.md`，`477b4f4`）。所以這條路徑
@@ -1344,7 +1341,7 @@ export function historyPath(threadId: string): string {
  * - 它的第一則「人話」是派它的那段指示（`turn/start` 的 `message`）；之後 `subagent.send` 的人話（輪次開頭的 `message`、
  *   輪中插的 `user/message` 來源 `user`）也是人話。
  * - 模型的回覆（含推理）、工具卡。
- * - 主對話寫給它的話（`agent-message`）長成「某某說」，同主對話那一側（#863）。
+ * - 主對話寫給它的話（`agent-message`）長成「某某說」，同主對話那一側。
  *
  * 找不到（編號不是 `bg-` 加十二位十六進位、不是這條 thread 派出去的、日誌讀不到）：`subagent_not_found`，不細分，免得
  * 呼叫端靠回應試探編號。**授權就是這條 thread 的會話認證**，而且只在這條 thread 的 id 底下找。
@@ -1358,8 +1355,7 @@ export function subagentHistoryPath(threadId: string, runId: string): string {
 }
 
 /**
- * `GET /threads/:id/trajectory/turn?seq=|messageId=[&runId=]`——軌跡的某一個邏輯輪的細節
- * （[#1083](https://github.com/DemianLi/nexus-agent/issues/1083)）。
+ * `GET /threads/:id/trajectory/turn?seq=|messageId=[&runId=]`——軌跡的某一個邏輯輪的細節。
  *
  * 軌跡投影只推有界的骨架（每輪一筆摘要），逐呼叫、逐工具的細節由客戶端帶著錨點來要。照 dsh 的形狀：投影只推小而有界的整份值，
  * 細節走 seq 錨點按需拉（`loadThrough(seq)`）。**偏離**：dsh 拉的是事件頁、由客戶端自己折；我們的軌跡是伺服端折疊的投影，
@@ -1380,7 +1376,7 @@ export function trajectoryTurnPath(threadId: string): string {
 export const HISTORY_PAGE_MESSAGES = 50;
 
 /**
- * 一頁歷史的**位元組上限**（[#479](https://github.com/DemianLi/nexus-agent/issues/479)）。
+ * 一頁歷史的**位元組上限**。
  *
  * ## 為什麼則數上限不夠
  *
@@ -1424,7 +1420,7 @@ export const HISTORY_PAGE_MESSAGES = 50;
  * import，所以這裡只能寫字面值）：那條測試把 8 MB、50000 與兩倍三個值一起釘死，任何一個動了都會紅。
  * 同一個做法見 `conversation.ts:927` 那條。
  *
- * **但它只釘得住出廠那一份**（[#538](https://github.com/DemianLi/nexus-agent/issues/538)）：`meta` 的上限
+ * **但它只釘得住出廠那一份**：`meta` 的上限
  * 在 #538 之後是清單上 `tool-text` 那一列的 `config`，**部署在 patch 裡改掉它，這個比例就不再成立，
  * 而且沒有任何東西會紅**。配對的另一半是這裡——一個協定常數，兩端對「一頁多大」的共識不該是執行期
  * 的事，所以它刻意沒跟著變成設定。
@@ -1443,7 +1439,7 @@ export const HISTORY_PAGE_MAX_BYTES = 8_000_000;
 /**
  * 拿一頁歷史的參數。三格都省略就是最後一頁。
  *
- * **位元組上限不在這裡**（#479）：{@link HISTORY_PAGE_MAX_BYTES} 限的是「server 為一個呼叫端一次組多少
+ * **位元組上限不在這裡**：{@link HISTORY_PAGE_MAX_BYTES} 限的是「server 為一個呼叫端一次組多少
  * 東西出來」，而呼叫端正是被限的那個人——可以被調高的參數限不住任何東西。只能調低的參數今天沒有消費者
  * （要小一點的頁調 {@link ThreadHistoryQuery.maxMessages} 就是了），哪天真有再加。
  */
@@ -1462,7 +1458,7 @@ export interface ThreadHistoryResult {
    * 照順序折進 `reduceConversation`。**一顆都不帶 `seq`**，見 {@link historyPath}。
    *
    * **切點一律落在一輪的開頭**，而且這條保證比 {@link HISTORY_PAGE_MAX_BYTES} 強：單獨一輪就超過那個
-   * 上限時，**那一頁就是超標**，不會從輪中間切開（#479）。從輪中間切會送出孤兒工具卡——有 `tool/result`
+   * 上限時，**那一頁就是超標**，不會從輪中間切開。從輪中間切會送出孤兒工具卡——有 `tool/result`
    * 沒有對應的 `tool/call`——畫面上是半張卡。dsh 的 `paginate` 也把切點無條件退到群組開頭
    * （`history.ts:397-405` 的 `groupStart`），這一條與它同向。
    *

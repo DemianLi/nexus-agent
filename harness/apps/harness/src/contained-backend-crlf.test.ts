@@ -1,5 +1,5 @@
 /**
- * **改檔保留 CRLF**（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563) N0335）：Windows 行尾的檔，模型照讀到的內容去改就改得成功，
+ * **改檔保留 CRLF**：Windows 行尾的檔，模型照讀到的內容去改就改得成功，
  * 而且行尾保持原樣。
  *
  * 每一條都**看磁碟上的位元組**：行尾對不對的答案在檔案內容上，不在回傳值的措辭上。拿掉正規化，CRLF 檔裡 LF 寫的 `old_string` 就回「找不到」；
@@ -8,29 +8,27 @@
  * **零憑證、零外部連線**：`read_file` 那一條的模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let root: string;
 let backend: ContainedFilesystemBackend;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-crlf-'));
+  root = temps.tempDir('nexus-crlf-');
   backend = new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' });
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
 });
 
 const bytesOf = async (name: string): Promise<string> =>

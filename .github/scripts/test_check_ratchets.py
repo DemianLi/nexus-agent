@@ -9,7 +9,6 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from check_adrs import check
 from check_ratchets import (
     BASELINE_DIR,
     LEGACY_BASELINE,
@@ -26,14 +25,7 @@ from check_ratchets import (
     read_baseline,
     write_baseline,
 )
-
-
-def write(root: Path, files: dict[str, str]) -> list[str]:
-    for path, text in files.items():
-        p = root / path
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding='utf-8')
-    return list(files)
+from testsupport import commit, git, write
 
 
 class MeasureTest(unittest.TestCase):
@@ -64,6 +56,33 @@ class MeasureTest(unittest.TestCase):
             })
             self.assertEqual(measure(root, files)['dsh'], {})
 
+    def test_counts_files_importing_cordis_under_harness_once_each(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            files = write(root, {
+                'harness/apps/harness/src/a.ts': (
+                    "import type { Context } from '@nexus/cordis';\n"
+                    "import Loader from '@nexus/cordis-plugin-loader';\n"
+                ),
+                'harness/apps/harness/src/b.ts': "export {\n  Context,\n} from '@nexus/cordis';\n",
+                'harness/apps/harness/src/c.ts': "const m = await import('@nexus/cordis/src/x');\n",
+                'harness/packages/nexus-core/src/d.ts': "declare module '@nexus/cordis' {}\n",
+                'harness/packages/nexus-core/src/e.ts': "import '@nexus/cordis-plugin-include';\n",
+                'harness/packages/nexus-core/src/f.mjs': "const c = require('@nexus/cordis');\n",
+                'harness/apps/harness/src/g.test.ts': "import { Context } from '@nexus/cordis';\n",
+                'harness/apps/harness/src/h.fixture.ts': "import { Context } from '@nexus/cordis';\n",
+                'harness/apps/harness/src/i.ts': (
+                    " * import { Context } from '@nexus/cordis';\n"
+                    "// from '@nexus/cordis'\n"
+                    "const name = '@nexus/cordis';\n"
+                    "import x from '@nexus/cordisx';\n"
+                ),
+                'harness/vendor/loader/src/j.ts': "import { Context } from '@nexus/cordis';\n",
+                '.github/scripts/k.mjs': "import { Context } from '@nexus/cordis';\n",
+                'harness/apps/harness/src/l.sh': "echo from '@nexus/cordis'\n",
+            })
+            self.assertEqual(measure(root, files)['cordis'], {'apps/harness': 3, 'packages/nexus-core': 3})
+
     def test_counts_narrative_only_in_comments(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -92,27 +111,7 @@ class MeasureTest(unittest.TestCase):
 
 
 class MovedLayoutTest(unittest.TestCase):
-    PAIRS = {
-        'apps/harness/src/a.ts': 'harness/apps/harness/src/a.ts',
-        'packages/nexus-core/src/b.ts': 'harness/packages/nexus-core/src/b.ts',
-        'apps/web/src/c.ts': 'web/src/c.ts',
-        'scripts/d.sh': 'harness/scripts/d.sh',
-        'native/sandbox-spawner/src/e.rs': 'harness/native/sandbox-spawner/src/e.rs',
-        '.github/workflows/ci.yml': '.github/workflows/ci.yml',
-        'eslint.config.js': 'eslint.config.js',
-    }
     EXCLUDED = ['vendor/y/a.ts', 'apps/web/src/vendor/z/a.ts', 'docs/a.ts', 'apps/harness/src/fixtures/a.ts', 'apps/harness/src/__snapshots__/a.ts']
-
-    def test_same_files_in_both_layouts_give_the_same_counts(self) -> None:
-        results = []
-        for layout in (self.PAIRS.keys(), self.PAIRS.values()):
-            with tempfile.TemporaryDirectory() as d:
-                root = Path(d)
-                files = write(root, {path: '// dsh\n// 這張卡\n' for path in layout})
-                results.append(measure(root, files))
-        self.assertEqual(results[0], results[1])
-        self.assertEqual(sorted(results[0]['dsh']), ['.', '.github', 'apps/harness', 'apps/web', 'native', 'packages/nexus-core', 'scripts'])
-        self.assertEqual(results[0]['narrative'], results[0]['dsh'])
 
     def test_excluded_paths_stay_excluded_in_the_new_layout(self) -> None:
         for path in self.EXCLUDED:
@@ -144,57 +143,6 @@ def canonical_new(path: str) -> str:
     return 'harness/' + path if head in ('apps', 'packages', 'native', 'vendor', 'scripts') else path
 
 
-class CompareTest(unittest.TestCase):
-    def test_equal_passes(self) -> None:
-        counts = {'dsh': {'apps/web': 3}, 'narrative': {}}
-        self.assertEqual(compare(counts, counts, counts), [])
-
-    def test_more_than_baseline_fails(self) -> None:
-        errors = compare({'dsh': {'apps/web': 4}}, {'dsh': {'apps/web': 3}}, None)
-        self.assertEqual(len(errors), 1)
-        self.assertIn('新增的要拿掉', errors[0])
-
-    def test_new_directory_fails(self) -> None:
-        errors = compare({'dsh': {'apps/new': 1}}, {'dsh': {}}, None)
-        self.assertEqual(len(errors), 1)
-
-    def test_less_than_baseline_asks_to_lower_it(self) -> None:
-        errors = compare({'dsh': {'apps/web': 2}}, {'dsh': {'apps/web': 3}}, None)
-        self.assertEqual(len(errors), 1)
-        self.assertIn('調成 2', errors[0])
-
-    def test_raising_baseline_against_base_fails(self) -> None:
-        raised = {'dsh': {'apps/web': 4}}
-        errors = compare(raised, raised, {'dsh': {'apps/web': 3}})
-        self.assertEqual(len(errors), 1)
-        self.assertIn('基準只能降', errors[0])
-
-    def test_lowering_baseline_against_base_passes(self) -> None:
-        lowered = {'dsh': {'apps/web': 2}}
-        self.assertEqual(compare(lowered, lowered, {'dsh': {'apps/web': 3}}), [])
-
-
-def git(root: Path, *args: str) -> str:
-    out = subprocess.run(
-        ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
-        cwd=root, capture_output=True, text=True, check=True,
-    )
-    return out.stdout.strip()
-
-
-def commit(root: Path, files: dict[str, str | None], message: str = 'c') -> str:
-    for path, text in files.items():
-        p = root / path
-        if text is None:
-            git(root, 'rm', '-q', path)
-            continue
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding='utf-8')
-        git(root, 'add', path)
-    git(root, 'commit', '-q', '--allow-empty', '-m', message)
-    return git(root, 'rev-parse', 'HEAD')
-
-
 def entry(dsh: int, narrative: int = 0) -> str:
     return json.dumps({'dsh': dsh, 'narrative': narrative})
 
@@ -207,6 +155,37 @@ class RepoTest(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
+
+
+class LaterRuleTest(RepoTest):
+    def test_base_without_the_rule_is_not_compared(self) -> None:
+        rev = commit(self.root, {baseline_path('apps/web'): entry(3), SCRIPT: "RULES = ('dsh', 'narrative')\n"})
+        base = baseline_at(self.root, rev)
+        self.assertNotIn('cordis', base)
+        self.assertEqual(compare({'cordis': {'apps/web': 2}}, {'cordis': {'apps/web': 2}}, base), [])
+
+    def test_base_with_the_rule_blocks_a_raise(self) -> None:
+        rev = commit(self.root, {
+            baseline_path('apps/web'): json.dumps({'dsh': 0, 'narrative': 0, 'cordis': 1}),
+            SCRIPT: "RULES = ('dsh', 'narrative', 'cordis')\n",
+        })
+        base = baseline_at(self.root, rev)
+        self.assertEqual(base['cordis'], {'apps/web': 1})
+        errors = compare({'cordis': {'apps/web': 2}}, {'cordis': {'apps/web': 2}}, base)
+        self.assertEqual(len(errors), 1)
+        self.assertIn('調高到 2', errors[0])
+
+    def test_base_with_the_rule_and_no_entries_counts_as_zero(self) -> None:
+        rev = commit(self.root, {baseline_path('apps/web'): entry(3), SCRIPT: "RULES = ('cordis',)\n"})
+        errors = compare({'cordis': {'apps/web': 1}}, {'cordis': {'apps/web': 1}}, baseline_at(self.root, rev))
+        self.assertEqual(len(errors), 1)
+
+    def test_zero_is_left_out_of_the_written_file(self) -> None:
+        write_baseline(self.root, {'dsh': {'apps/web': 1}, 'narrative': {}, 'cordis': {}})
+        self.assertEqual(
+            json.loads((self.root / baseline_path('apps/web')).read_text(encoding='utf-8')),
+            {'dsh': 1, 'narrative': 0},
+        )
 
 
 class BaselineFilesTest(unittest.TestCase):
@@ -246,7 +225,7 @@ class BaselineFilesTest(unittest.TestCase):
             assemble({f'{BASELINE_DIR}/apps__web.json': entry(1), f'{BASELINE_DIR}/z/apps__web.json': entry(2)})
 
     def test_broken_file_is_an_error(self) -> None:
-        for text in ('{', '[]', '{"dsh": 1}', '{"dsh": -1, "narrative": 0}', '{"dsh": true, "narrative": 0}'):
+        for text in ('{', '[]', '{"dsh": 1}', '{"dsh": -1, "narrative": 0}', '{"dsh": true, "narrative": 0}', '{"dsh": 0, "narrative": 0, "other": 1}'):
             with tempfile.TemporaryDirectory() as d:
                 root = Path(d)
                 write(root, {baseline_path('apps/web'): text})
@@ -364,13 +343,6 @@ class BaselineAtTest(RepoTest):
         with self.assertRaises(BaselineError):
             baseline_at(self.root, 'no-such-rev')
 
-    def test_moving_the_file_while_raising_a_baseline_is_caught(self) -> None:
-        rev = commit(self.root, {LEGACY_BASELINE: json.dumps({'dsh': {'apps/web': 3}, 'narrative': {}}), SCRIPT: ''})
-        raised = {'dsh': {'apps/web': 4}, 'narrative': {}}
-        errors = compare(raised, raised, baseline_at(self.root, rev))
-        self.assertEqual(len(errors), 1)
-        self.assertIn('基準只能降', errors[0])
-
     def test_moving_the_file_without_raising_passes(self) -> None:
         rev = commit(self.root, {LEGACY_BASELINE: json.dumps({'dsh': {'apps/web': 3}, 'narrative': {}}), SCRIPT: ''})
         same = {'dsh': {'apps/web': 3}, 'narrative': {}}
@@ -413,6 +385,12 @@ class MainEntryTest(RepoTest):
         result = self.run_main()
         self.assertEqual(result.returncode, 1)
         self.assertIn('apps/web 有 1 處，基準是 0', result.stdout)
+
+    def test_more_narrative_than_the_baseline_fails(self) -> None:
+        self.land({'apps/web/a.ts': '// 這張卡\n// 這張卡\n', baseline_path('apps/web'): entry(0, 1)})
+        result = self.run_main()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('註解裡的變更敘事用語：apps/web 有 2 處，基準是 1', result.stdout)
 
     def test_lower_than_the_baseline_asks_to_lower_it(self) -> None:
         self.land({'apps/web/a.ts': '// dsh\n', baseline_path('apps/web'): entry(2)})
@@ -553,53 +531,6 @@ class ParallelMergeTest(RepoTest):
         git(self.root, 'checkout', '-q', 'a')
         git(self.root, 'merge', '-q', '--no-edit', 'main')
         self.assertEqual(self.patch_id(head_b, 'HEAD'), before)
-
-
-class AdrTest(unittest.TestCase):
-    def run_check(self, files: dict[str, str]) -> list[str]:
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            write(root, files)
-            return check(root)
-
-    def test_valid_dirs_pass(self) -> None:
-        self.assertEqual(self.run_check({
-            'docs/adr/0001-first.md': '# 第一個\n\n正文。\n',
-            'docs/adr/0002-second-one.md': '# 第二個\n\n正文。\n',
-            'apps/web/docs/adr/0001-web.md': '# web 的\n\n正文。\n',
-        }), [])
-
-    def test_no_dirs_pass(self) -> None:
-        self.assertEqual(self.run_check({'README.md': '# x\n'}), [])
-
-    def test_bad_name_fails(self) -> None:
-        errors = self.run_check({'docs/adr/1-first.md': '# x\n\ny\n'})
-        self.assertEqual(len(errors), 1)
-        self.assertIn('檔名', errors[0])
-
-    def test_gap_fails(self) -> None:
-        errors = self.run_check({
-            'docs/adr/0001-a.md': '# a\n\nb\n',
-            'docs/adr/0003-c.md': '# c\n\nd\n',
-        })
-        self.assertEqual(len(errors), 1)
-        self.assertIn('缺 0002', errors[0])
-
-    def test_duplicate_fails(self) -> None:
-        errors = self.run_check({
-            'docs/adr/0001-a.md': '# a\n\nb\n',
-            'docs/adr/0001-b.md': '# b\n\nc\n',
-        })
-        self.assertTrue(any('重複' in e for e in errors))
-
-    def test_title_and_body_required(self) -> None:
-        self.assertEqual(len(self.run_check({'docs/adr/0001-a.md': '沒有標題\n'})), 1)
-        self.assertEqual(len(self.run_check({'docs/adr/0001-a.md': '# 只有標題\n\n'})), 1)
-
-    def test_package_adr_fails(self) -> None:
-        errors = self.run_check({'packages/nexus-core/docs/adr/0001-a.md': '# a\n\nb\n'})
-        self.assertEqual(len(errors), 1)
-        self.assertIn('套件不放 ADR', errors[0])
 
 
 if __name__ == '__main__':

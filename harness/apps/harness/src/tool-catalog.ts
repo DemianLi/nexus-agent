@@ -1,42 +1,44 @@
 /**
- * 工具 schema 目錄的產生器（[#442](https://github.com/DemianLi/nexus-agent/issues/442)）：把**模型實際收到的**每個工具的
+ * 工具 schema 目錄的產生器：把**模型實際收到的**每個工具的
  * 名稱、描述、參數 schema 列成一份提交進 repo 的 `docs/tool-catalog.md`。描述一改，review 時 diff 裡就看得到；
  * 目錄過期，[`tool-catalog.test.ts`](./tool-catalog.test.ts) 在 CI 裡就紅。
  *
- * 照 dsh 的 `scripts/gen-tool-catalog.ts`（`5badb15`）：**不從原始碼靜態推**——schema 靜態看不出來（拼接的描述、由
+ * **不從原始碼靜態推**——schema 靜態看不出來（拼接的描述、由
  * 設定決定的名稱）——而是真的把工具組出來、讀它們交給模型的那一份；每個套件都要在清單裡有一列，漏了就讓產生器失敗
- * （`assertManifestComplete`），清單說有工具的套件載入後零個工具也失敗（dsh 的 `assertToolsHarvested`）。
+ * （`assertManifestComplete`），清單說有工具的套件載入後零個工具也失敗。
  *
- * ## 與 dsh 的偏離
+ * ## 產生的做法
  *
- * - **不是每個套件各自用預設 Config 單獨啟動。** dsh 的 Config 都有 schema 預設值，單獨啟動得出合法設定；我們好幾個
+ * - **不是每個套件各自用預設 Config 單獨啟動。** 好幾個
  *   plugin 的設定欄位是必填（`todo` 的 `allowParallelInProgress`、`workspace-changes` 的 `root`…），出廠值寫在
  *   `harness/apps/harness/cordis.yml` 的條目上，而且有的要別的 plugin 先提供服務（`sandbox-policy`）。所以出廠
  *   清單**一次**載進產品組裝，工具各自歸給註冊它的 plugin（`registry.tools` 的 `origin`）。不在出廠清單裡的套件
  *   （選配或由外部決定工具的），清單裡明寫是哪一種，選配的用清單上給的設定單獨載。
- * - **目錄讀的是 `bindTools` 收到的那一份**（`convertToOpenAITool` 轉出來的線上形狀），不是 plugin 註冊時的原物件：
+ * - **目錄讀的是 `bindTools` 收到的那一份**（模型轉接層的 `toCompletionsTool` 轉出來的線上形狀），不是 plugin 註冊時的原物件：
  *   中間隔著圍堵與 middleware，模型看到的才是要審的東西。
- * - **基座的工具也列**（dsh 的 `dsh-tools` 也在它的目錄裡）：零 plugin 組裝綁到的那些，來源標成基座。
+ * - **基座的工具也列**：零 plugin 組裝綁到的那些，來源標成基座。
  * - **兩條產品路徑都收**：CLI（`task` 委派，沒有背景續行）與 `serve`（出廠就是背景續行：`subagent`、`list_agents`、
  *   `interrupt_agent`、`send_message`，沒有 `task`）。只收 CLI 那一條的話，web 實際看到的工具就不在目錄裡。出廠關著的
- *   選配（子代理的模型授權清單，#877）另收一份：新增的 `list_subagent_models` 列在選配那一節，`subagent` 多出的欄位
+ *   選配（子代理的模型授權清單）另收一份：新增的 `list_subagent_models` 列在選配那一節，`subagent` 多出的欄位
  *   以「選配版本」接在它自己底下。兩條路都有的同名工具，描述與 schema 必須逐字相同，不同就失敗。
  */
 
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { Context } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
 import { createRegistry, loadPlugins } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { langChainToolOf, toLangChainTool } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
+import type { NexusTool } from '@nexus/tools';
+import { createToolsProvider } from './cordis-registries.js';
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
-import { shippedPlugins, withSystemPromptVariables } from './fixtures.js';
-import { isFunctionPluginModule } from './plugin-tree.js';
+import { toCompletionsTool } from './base-chat-openai.js';
+import { shippedPluginsWithOptionalRows, withSystemPromptVariables } from './fixtures.js';
+import { isHostMountModule } from './host-mount.js';
+import { isFunctionPluginModule } from './plugin-host.js';
 import { DEFAULT_LIVE_MODEL_ID } from './live-model.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -79,6 +81,7 @@ export const OPTIONAL_SOURCE = '組裝點（harness）· 選配（出廠關著�
 /** 清單上一個套件的預期。 */
 export type PackageExpectation =
   | { readonly kind: 'shipped'; readonly reason: string }
+  | { readonly kind: 'disabled'; readonly reason: string }
   | {
       readonly kind: 'standalone';
       readonly reason: string;
@@ -98,6 +101,7 @@ export type PackageExpectation =
  * `harness/packages/nexus-plugin-*` 每一個套件都要在這裡有一列，說它**預期**怎麼貢獻工具：
  *
  * - `shipped`：在出廠清單裡，註冊至少一個工具；
+ * - `disabled`：在出廠清單裡但停用，掛回來（`optional-rows.patch.yml`）之後註冊至少一個工具；
  * - `standalone`：不在出廠清單裡，用這一列給的設定單獨載入，要有至少一個工具；
  * - `external`：工具由設定指到的外部 server 決定，目錄列不出；
  * - `assembly`：工具由組裝點在某些條件下掛上（例如給了 `--workspace`），列在「組裝點」一節，名字寫在這一列；
@@ -111,16 +115,16 @@ export const PACKAGE_MANIFEST: Readonly<Record<string, PackageExpectation>> = {
     reason: '每次 agent 呼叫開頭把工作區的 AGENTS.md 當一則使用者訊息注入（不是系統提示詞）。',
   },
   'nexus-plugin-ask-user': { kind: 'shipped', reason: '`ask_user_question`。' },
-  'nexus-plugin-commands': {
-    kind: 'none',
-    reason: '命令解析與執行的函式庫，不是 plugin（沒有預設匯出的 plugin）。',
-  },
-  'nexus-plugin-echo': { kind: 'shipped', reason: '`echo`，出廠清單上的示範工具。' },
+  'nexus-plugin-diagram': { kind: 'shipped', reason: '`diagram`。' },
+  'nexus-plugin-echo': { kind: 'disabled', reason: '`echo`，示範工具，出廠停用。' },
   'nexus-plugin-feedback': {
     kind: 'none',
     reason: '評分與評語走 `/feedback` 命令與 wire，不是模型的工具。',
   },
-  'nexus-plugin-goal': { kind: 'shipped', reason: '`get_goal`、`create_goal`、`update_goal`。' },
+  'nexus-plugin-goal': {
+    kind: 'disabled',
+    reason: '`get_goal`、`create_goal`、`update_goal`，出廠停用。',
+  },
   'nexus-plugin-mcp': {
     kind: 'external',
     reason:
@@ -133,18 +137,30 @@ export const PACKAGE_MANIFEST: Readonly<Record<string, PackageExpectation>> = {
   },
   'nexus-plugin-plan-mode': { kind: 'shipped', reason: '`exit_plan_mode`。' },
   'nexus-plugin-present': { kind: 'shipped', reason: '`present`。' },
-  'nexus-plugin-quickjs': {
-    kind: 'standalone',
-    reason: '`run_javascript`；不在出廠清單（選配），用預設設定單獨載入。',
-    config: {},
-  },
   'nexus-plugin-sandbox-policy': {
     kind: 'assembly',
     reason: '`request_sandbox_escalation` 由 `createCliAgent` 在給了 `--workspace` 時掛上。',
     tools: ['request_sandbox_escalation'],
   },
+  'nexus-plugin-model-usage': {
+    kind: 'none',
+    reason: '逐次模型呼叫的 token 帳目開關，不是模型的工具。',
+  },
+  'nexus-plugin-observation-policy': {
+    kind: 'none',
+    reason: '「先讀後改」觀察策略的開關，不是模型的工具。',
+  },
+  'nexus-plugin-repeat-reminder': {
+    kind: 'none',
+    reason: '重複工具呼叫提醒器的設定，不是模型的工具。',
+  },
+  'nexus-plugin-summarization': { kind: 'none', reason: '摘要的門檻與去向設定，不是模型的工具。' },
+  'nexus-plugin-tool-result-pruner': {
+    kind: 'none',
+    reason: '工具結果剪刀的預算設定，不是模型的工具。',
+  },
   'nexus-plugin-skills': { kind: 'none', reason: '只把技能清單注入系統提示詞。' },
-  'nexus-plugin-submit-record': { kind: 'shipped', reason: '`submit_record`。' },
+  'nexus-plugin-submit-record': { kind: 'disabled', reason: '`submit_record`，出廠停用。' },
   'nexus-plugin-system-prompt': { kind: 'none', reason: '只組系統提示詞。' },
   'nexus-plugin-telemetry-otel': { kind: 'none', reason: '遙測匯出，不是模型的工具。' },
   'nexus-plugin-time-context': {
@@ -195,7 +211,9 @@ export function assertManifestComplete(
       continue;
     }
     if (
-      (expectation.kind === 'shipped' || expectation.kind === 'standalone') &&
+      (expectation.kind === 'shipped' ||
+        expectation.kind === 'disabled' ||
+        expectation.kind === 'standalone') &&
       tools.length === 0
     ) {
       problems.push(
@@ -233,14 +251,14 @@ export function pluginPackageDirs(packagesRoot: string): readonly string[] {
     .sort();
 }
 
-async function packageFacts(packagesRoot: string, dir: string): Promise<PackageFacts> {
+export async function packageFacts(packagesRoot: string, dir: string): Promise<PackageFacts> {
   const name = (
     JSON.parse(readFileSync(join(packagesRoot, dir, 'package.json'), 'utf8')) as { name: string }
   ).name;
   const mod = (await import(name)) as { default?: unknown; name?: unknown; apply?: unknown };
-  // 樹上的函式插件（#1416）沒有 default：身分是具名匯出的 `name`，判別式與 `resolveEntryModule` 同一支。
-  if (isFunctionPluginModule(mod) && typeof mod.apply === 'function') {
-    return { dir, pluginName: String(mod.name) };
+  if (isFunctionPluginModule(mod) && (typeof mod.apply === 'function' || isHostMountModule(mod))) {
+    const named = typeof mod.name === 'string' && mod.name !== '' ? mod.name : undefined;
+    return { dir, pluginName: named ?? String((mod.manifest as { id?: unknown }).id) };
   }
   const candidate = mod.default as { name?: unknown; apply?: unknown } | undefined;
   const isPlugin = candidate !== undefined && typeof candidate.apply === 'function';
@@ -249,11 +267,13 @@ async function packageFacts(packagesRoot: string, dir: string): Promise<PackageF
 
 type BoundTool = { name: string; description?: string };
 
-/** 一次組裝裡模型實際綁到的工具，依名字索引；`parameters` 是送出去的那一份。 */
+/** 一次組裝裡模型實際綁到的工具，依名字索引。 */
 function boundCatalogTools(bound: readonly unknown[]): Map<string, CatalogTool> {
   const tools = new Map<string, CatalogTool>();
   for (const candidate of bound) {
-    const openai = convertToOpenAITool(candidate as BoundTool);
+    const openai = toCompletionsTool(candidate as BoundTool, {}) as {
+      function: { name: string; description?: string; parameters?: unknown };
+    };
     tools.set(openai.function.name, {
       name: openai.function.name,
       description: openai.function.description ?? '',
@@ -264,7 +284,7 @@ function boundCatalogTools(bound: readonly unknown[]): Map<string, CatalogTool> 
 }
 
 /**
- * 說法跟著 backend 走的工具（#1605）：給了 `--workspace` 才講 ripgrep 的語意（`grep` 是正規式、`glob` 是基名規則與修改時間序），
+ * 說法跟著 backend 走的工具：給了 `--workspace` 才講 ripgrep 的語意（`grep` 是正規式、`glob` 是基名規則與修改時間序），
  * 沒給時 default 是記憶體裡的 `StateBackend`，留基座原說法（字面比對）。目錄列**給了 `--workspace` 的那一份**——那是會碰到檔案的實際用法；
  * 沒給 `--workspace` 的說法見該工具的來源（`search-descriptions.ts`、`fs-tool-descriptions.ts`）。除了這幾個，兩種組裝不同一律失敗。
  */
@@ -324,7 +344,7 @@ async function shippedTools(tempRoot: string): Promise<{
   /** 授權清單打開之後內容跟出廠不同的同名工具，值是打開之後的那一份。 */
   optionalVariants: Map<string, CatalogTool>;
 }> {
-  const shipped = await shippedPlugins();
+  const shipped = await shippedPluginsWithOptionalRows();
   const bound = new Map<string, CatalogTool>();
   for (const workspace of [undefined, tempRoot]) {
     const assembled = await createCliAgent(
@@ -423,7 +443,9 @@ async function standaloneTools(
     JSON.parse(readFileSync(join(packagesRoot, dir, 'package.json'), 'utf8')) as { name: string }
   ).name;
   const mod = (await import(name)) as Record<string, unknown>;
-  if (isFunctionPluginModule(mod)) return treeTools(mod, config);
+  if (isFunctionPluginModule(mod)) {
+    return isV2Module(mod) ? v2Tools(mod, config) : treeTools(mod, config);
+  }
   const plugin = (mod as { default: PluginEntry['plugin'] }).default;
   const { registry, dispose } = await loadPlugins(
     withSystemPromptVariables([{ plugin, config } as PluginEntry]),
@@ -433,6 +455,47 @@ async function standaloneTools(
     return boundCatalogTools([...registry.tools.effective().values()].map((entry) => entry.value));
   } finally {
     await dispose();
+  }
+}
+
+interface V2Module {
+  readonly manifest: { readonly contract?: unknown; readonly config?: unknown };
+  readonly apply: (
+    handles: {
+      readonly tools: { register(tool: NexusTool): void };
+      readonly log: { info(message: string): void };
+    },
+    config: unknown,
+    signal: AbortSignal,
+  ) => void | Promise<void>;
+}
+
+export function isV2Module(mod: object): mod is V2Module {
+  const manifest = (mod as { manifest?: { contract?: unknown } }).manifest;
+  return manifest?.contract === 'v2' && typeof (mod as { apply?: unknown }).apply === 'function';
+}
+
+/**
+ * 新契約的插件不經 Cordis：照 manifest 的設定 schema 驗設定，
+ * 拿一份只記 `tools.register` 的 handle 跑一次 `apply`，交回登記的工具。
+ */
+export async function v2Tools(module: object, config: unknown): Promise<Map<string, CatalogTool>> {
+  const mod = module as V2Module;
+  const schema = mod.manifest.config as { parse(value: unknown): unknown } | undefined;
+  const registered: NexusTool[] = [];
+  const controller = new AbortController();
+  try {
+    await mod.apply(
+      {
+        tools: { register: (tool) => void registered.push(tool) },
+        log: { info: () => undefined },
+      },
+      schema === undefined ? config : schema.parse(config ?? {}),
+      controller.signal,
+    );
+    return boundCatalogTools(registered.map((tool) => toLangChainTool(tool)));
+  } finally {
+    controller.abort();
   }
 }
 
@@ -546,7 +609,13 @@ export async function collectToolCatalog(repoRoot: string): Promise<readonly Cat
     const dir = facts.find((pkg) => pkg.pluginName === pluginName)?.dir;
     sections.push({
       source: pluginName,
-      note: dir === undefined ? 'plugin' : `plugin，套件 harness/packages/${dir}`,
+      note:
+        dir === undefined
+          ? 'plugin'
+          : `plugin，套件 harness/packages/${dir}` +
+            (PACKAGE_MANIFEST[dir]?.kind === 'disabled'
+              ? '。**出廠停用**，patch 寫 `disabled: false` 才有。'
+              : ''),
       tools: [...(byPlugin.get(pluginName) ?? [])].sort(byName),
     });
   }

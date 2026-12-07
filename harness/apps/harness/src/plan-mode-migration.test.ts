@@ -1,5 +1,5 @@
 /**
- * 產品組裝裡 `exit_plan_mode`（#2353）的工具定義、模型看到的工具結果、提問中斷的酬載、日誌上的 `tool/result` 與
+ * 產品組裝裡 `exit_plan_mode` 的工具定義、模型看到的工具結果、提問中斷的酬載、日誌上的 `tool/result` 與
  * `plan/mode`、這一輪叫了模型幾次（收不收這一輪看這一格），與 `plan-mode-migration.baseline.json` 逐字相同。
  *
  * 走的是出貨清單（`plan-mode` 那一列開 `startActive`）＋腳本模型，要問人的案例先停在中斷上、再用 `Command({ resume })` 接回去。
@@ -23,8 +23,8 @@ import { expect, it } from 'vitest';
 import { HEADLESS_APPROVALS } from './agent-factory.js';
 import { createCliAgent, THREAD_ID } from './assembly-root.js';
 import {
-  shippedPlugins,
   shippedPluginsWithConfig,
+  shippedPluginsWithOptionalRows,
   withoutTimeContext,
   withScriptedModel,
 } from './fixtures.js';
@@ -34,7 +34,7 @@ import type { ScriptedChatModel } from './scripted-model.js';
 const BASELINE = new URL('./plan-mode-migration.baseline.json', import.meta.url);
 const PLAN = '# 計劃\n\n先看再改。';
 
-const shipped = withoutTimeContext(await shippedPlugins());
+const shipped = withoutTimeContext(await shippedPluginsWithOptionalRows());
 const GUIDANCE = (shipped.find((entry) => entry.id === 'plan-mode')?.config as { guidance: string })
   .guidance;
 

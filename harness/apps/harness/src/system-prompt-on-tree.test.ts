@@ -1,18 +1,3 @@
-/**
- * system-prompt 在 Cordis 樹上，並提供 `systemPrompt` 服務（[#1477](https://github.com/DemianLi/nexus-agent/issues/1477)，
- * 逐條 thread 接縫之後第一顆「插件自己提供服務、宿主在組 thread 時取快照」的遷移）：驗收 B、D2、E。
- * 量的是產品路徑——真的 `createCordisRoot`、真的 `loadDefaultPlugins`（帶樹）、真的相容層 `assembly.create`（serve 每條 thread
- * 一次）、真的 `createNexusAgent`；不手搭 `ctx.plugin`。
- *
- * 驗收 A（SDK lint、一致性套件、套一次服務兩條 thread）在 `harness/packages/nexus-plugin-system-prompt` 與 `migrated-plugin-gate.test.ts`；
- * 驗收 C（golden）是一次性錄製，做法與數字寫在 PR 內文；驗收 D（寫壞的變數在 CLI／serve 起動與 thread 組裝的失敗）在
- * `startup-audit.test.ts` 與 `serve-plugin-failed-record.test.ts`；既有的產品路徑測試（出貨值、後綴最後一段、子代理也帶、patch 改前後綴）
- * 是 `system-prompt-persona.test.ts`，斷言一個字沒動。`system-prompt-middleware.test.ts` 量宿主建的 middleware 本身。
- *
- * **D2 的核心風險**：快照是「組 thread 當下」取的，不是「每次模型呼叫」取的。後者的樣子是——開著的 thread 在設定改了之後，下一輪
- * 就講起新的前後綴，而且沒有任何例外。所以 D2 讓兩條 thread 跨過一次合法的設定變更，**各看各的**。
- */
-
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HEADLESS_APPROVALS, createNexusAgent } from './agent-factory.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { shippedPluginsWithConfig, withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { toAgentInvocation } from './messages.js';
@@ -166,14 +151,17 @@ describe('B：出貨清單上的 system-prompt 經樹進來，提供 systemPromp
     expect(service?.contractVersion).toBe('1.2.0');
   }, 60000);
 
-  it('一條 thread 組裝後模型讀到身分句開頭、出貨前後綴；兩條 thread 各組一次也一樣', async () => {
+  it('一條 thread 組裝後模型讀到出貨的核心規則（角色開頭）、沒有 cwd 句；兩條 thread 各組一次也一樣', async () => {
     const booted = await boot(home().env);
     const a = await systemTextOn(booted, booted.loaded, 'thread-a');
     const b = await systemTextOn(booted, booted.loaded, 'thread-b');
     for (const { text } of [a, b]) {
-      expect(text.startsWith(HARNESS_IDENTITY_SENTENCE)).toBe(true);
-      expect(text).toContain('You are a helpful assistant powered by the scripted model.');
-      expect(text.trimEnd().endsWith('Your working directory is /.')).toBe(true);
+      expect(
+        text.startsWith('<role>\nYou are the internal chatbot assistant of an enterprise'),
+      ).toBe(true);
+      expect(text).toContain('powered by the scripted model.');
+      expect(text).toContain('<hard_limits>');
+      expect(text).not.toContain('working directory');
     }
     await a.dispose();
     await b.dispose();
@@ -212,13 +200,12 @@ describe('D2：快照在組 thread 當下取，之後設定改了，開著的 th
     const oldSecond = systemOf(model.prompts[1] ?? []);
     expect(oldSecond).toBe(oldFirst);
     expect(oldSecond).not.toContain('新的收尾。');
-    expect(oldSecond.startsWith(HARNESS_IDENTITY_SENTENCE)).toBe(true);
-    expect(oldSecond.trimEnd().endsWith('Your working directory is /.')).toBe(true);
+    expect(oldSecond.startsWith('<role>\nYou are the internal chatbot assistant')).toBe(true);
+    expect(oldSecond).not.toContain('working directory');
 
     // 新 thread：用新讀的那份清單組裝，看到新的後綴。
     const fresh = await systemTextOn(booted, reloaded, 'new');
     expect(fresh.text.trimEnd().endsWith('新的收尾。')).toBe(true);
-    expect(fresh.text).not.toContain('Your working directory is /.');
     expect(fresh.text.startsWith(HARNESS_IDENTITY_SENTENCE)).toBe(true);
 
     await attachment.detach();
@@ -304,7 +291,11 @@ describe('E：同一棵樹／同一份清單上多條 thread，`{{model}}` 與 `
   });
 
   it('同一份出貨清單組兩條 createNexusAgent thread、交錯跑：各代入各的 model 與 cwd，互不串線', async () => {
-    const shipped = await shippedPlugins();
+    const shipped = await shippedPluginsWithConfig('system-prompt', {
+      includeHarnessIdentity: false,
+      personaPrefix: 'You are an assistant powered by the {{model}} model.',
+      personaSuffix: 'Your working directory is {{cwd}}.',
+    });
     const mk = async (model: string, cwd: string) => {
       const scripted = new ScriptedChatModel({ turns: [{ content: '好。' }] });
       const built = await createNexusAgent({

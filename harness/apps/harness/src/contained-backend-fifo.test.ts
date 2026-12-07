@@ -1,31 +1,29 @@
 /**
- * `read`、`edit`、`readRaw` 用路徑判完一般檔之後、開檔之前，路徑被換成 FIFO（[#2312](https://github.com/DemianLi/nexus-agent/issues/2312)、
- * [#2322](https://github.com/DemianLi/nexus-agent/issues/2322)）：開檔不卡住，用開好的把手判出不是一般檔，回跟路徑判斷同一句錯誤。
+ * `read`、`edit`、`readRaw` 用路徑判完一般檔之後、開檔之前，路徑被換成 FIFO：開檔不卡住，
+ * 用開好的把手判出不是一般檔，回跟路徑判斷同一句錯誤。
  * 換檔用 `beforeReadOpen` 接縫。`downloadFiles` 不先用路徑判一般檔，所以直接拿一個本來就是 FIFO 的檔來讀。卡住時這幾條會逾時。
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { FilesystemBackend } from 'deepagents';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { NON_TEXT_EXTENSIONS } from './binary-read.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let base: string;
 let root: string;
 
 beforeEach(async () => {
-  base = await mkdtemp(join(tmpdir(), 'nexus-fifo-'));
+  base = temps.tempDir('nexus-fifo-');
   root = join(base, 'root');
   await mkdir(root);
-});
-
-afterEach(async () => {
-  await rm(base, { recursive: true, force: true });
 });
 
 /** 開檔之前把 `path` 換成 FIFO 的 backend。 */

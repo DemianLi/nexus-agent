@@ -1,5 +1,5 @@
 /**
- * 會話日誌格式的**版本邊目錄**（[#1529](https://github.com/DemianLi/nexus-agent/issues/1529) 第一刀）：每一次升
+ * 會話日誌格式的**版本邊目錄**：每一次升
  * {@link SESSION_LOG_FORMAT_VERSION}，這一版與上一版是什麼關係，寫成資料、在模組載入時驗。
  *
  * ## 照 dsh 的什麼
@@ -12,7 +12,7 @@
  * ## 跟 dsh 不一樣的
  *
  * dsh 的邊是真的遷移（凍結的 codec 加轉換），我們到今天一條都沒有：每一版的檔頭都寫「舊檔直接讀」（`session-store.ts`），
- * 續接把舊檔的事件原樣搬進這一版的世代檔，只把 header 換成最新（#1594 ③）。所以這裡的邊只有兩種：
+ * 續接把舊檔的事件原樣搬進這一版的世代檔，只把 header 換成最新。所以這裡的邊只有兩種：
  *
  * - **`additive`**：比 `to` 舊的檔，今天的讀方直接讀得對。有些靠讀方裡為舊形狀留的分支，記在 `readerBranch`——
  *   那些分支哪天被當成死碼清掉，夾具測試（`harness/apps/harness/src/session-format-fixtures.test.ts`）會紅。限制：這支測試只認登記的那一整行文字，
@@ -250,6 +250,7 @@ export const SESSION_FORMAT_EDGES: readonly SessionFormatEdge[] = [
     ref: '#2649',
     readerBranch: 'harness/packages/nexus-core/src/subagent-mention.ts',
   },
+  { from: 56, to: 57, kind: 'additive', ref: '#3755' },
 ];
 
 /** 產品用的目錄。模組載入時就驗，不合就拋。 */

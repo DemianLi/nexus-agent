@@ -1,8 +1,7 @@
 /**
- * 路徑圍堵的驗收（[#34](https://github.com/DemianLi/nexus-agent/issues/34) 的「圍堵驗收」）。
+ * 路徑圍堵的驗收。
  *
- * 判準是 [#28](https://github.com/DemianLi/nexus-agent/issues/28) 收下的政策 4「test denial
- * through the executor」——這裡的 executor 是 **backend 的方法**，不是 middleware 也不是規則表。
+ * 判準是「test denial through the executor」：這裡的 executor 是 **backend 的方法**，不是 middleware 也不是規則表。
  * 所以每一條都直接呼叫 `write` / `edit` / `delete`，並且**看磁碟**：擋沒擋住的答案在檔案內容上，
  * 不在回傳值的措辭上。
  *
@@ -55,8 +54,7 @@ beforeEach(async () => {
  * 基座的 `virtualMode` 擋不住 symlink——**這一組是刻意斷言缺陷的**。
  *
  * 兩個用途。一是它就是這個 class 存在的理由，寫成可執行的證據比寫在註解裡強；二是它是
- * 一條**升版絆索**（[#32](https://github.com/DemianLi/nexus-agent/issues/32) 的升版檢查清單
- * 精神）：哪天 deepagents 自己把 `write` / `edit` 補上 canonicalize，這一組會紅，而那正是
+ * 一條**升版絆索**：哪天 deepagents 自己把 `write` / `edit` 補上 canonicalize，這一組會紅，而那正是
  * 我們該回頭看這個 class 還要不要留的時刻。紅了不是壞消息。
  */
 describe('基座的 virtualMode 是純字串比對（升版絆索）', () => {
@@ -153,7 +151,7 @@ const readDenied = (
   `[containment] 拒絕 ${operation} "${path}"：經符號連結解析之後落在根之外（mode: ${mode}）`;
 
 /**
- * 讀取面的圍堵（[#1982](https://github.com/DemianLi/nexus-agent/issues/1982)）：經往外指的符號連結讀到根外的一律拒。
+ * 讀取面的圍堵：經往外指的符號連結讀到根外的一律拒。
  *
  * 讀得到內容的入口有六個：`read`、`readRaw`、`ls`、`grep`、`glob`、`downloadFiles`。每一個入口至少有一條
  * 只靠它自己那道檢查的斷言。
@@ -316,9 +314,6 @@ describe('三個 mode', () => {
 });
 
 /**
- * fence 的協議與覆蓋面——三條都是 [PR #62](https://github.com/DemianLi/nexus-agent/pull/62)
- * 的 review 實測出來的，不是想像的邊界。
- *
  * 前兩條講的是**同一件事的兩面**：fence 只有在「每一條進得來的路都經過它」而且「它報錯的
  * 方式模型看得懂」時才算數。第三條講的是覆蓋面——`write`/`edit`/`delete` 不是 backend 上
  * 僅有的變更方法。
@@ -336,8 +331,8 @@ describe('fence 的協議與覆蓋面', () => {
     expect((await backend.delete('/loop/a.txt')).error).toContain('[containment]');
   });
 
-  // 這一條不是圍堵漏洞（`~/../x` 仍會撞上 ".." 那條，`/~/x` 落在根內），是**死掉的防線**：
-  // 補前置斜線那一步跑在檢查之前，`startsWith('~')` 因此永遠是 false。
+  // 這一條不是圍堵漏洞（`~/../x` 仍會撞上 ".." 那條，`/~/x` 落在根內），守的是檢查的順序：
+  // 補前置斜線那一步若跑在檢查之前，`startsWith('~')` 就永遠是 false。
   it('"~" 開頭的路徑被擋——補前置斜線不能把這條檢查吃掉', async () => {
     const backend = contained(terrain.root);
     expect((await backend.write('~/a.txt', 'x')).error).toContain('"~"');
@@ -373,7 +368,7 @@ describe('fence 的協議與覆蓋面', () => {
 });
 
 // `--workspace /` 時可寫根是 `/`：包含判斷若用 `realRoot + sep` 前綴，`/` 加分隔符是 `//`，什麼都比不中，
-// 根底下的每一筆寫入都會被誤判成「落在可寫根之外」（#1647）。
+// 根底下的每一筆寫入都會被誤判成「落在可寫根之外」。
 describe('可寫根是檔案系統根 `/`', () => {
   it('寫、改、刪根底下的檔都放行', async () => {
     const backend = contained('/');

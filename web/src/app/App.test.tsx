@@ -79,9 +79,11 @@ import {
   textFrames,
   ONE_TURN_HISTORY,
   toastWith,
+  heldSlashList,
 } from '@/test/app-harness.fixture';
+import { submitPrompt } from '@/test/submit-prompt';
 
-// `serverSupportsAttachments` 的真實作回 true（#733）；這裡接到 `attachmentGate`，預設關著。這一檔沒有測試打開它。
+// `serverSupportsAttachments` 的真實作回 true；這裡接到 `attachmentGate`，預設關著。這一檔沒有測試打開它。
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/attachments/attachments')>()),
   serverSupportsAttachments: () => attachmentGate.on,
@@ -178,7 +180,7 @@ describe('對話介面', () => {
   });
 
   /**
-   * 人的話**等開跑才畫**（#645）：伺服器收下就進送出佇列，領走開跑那一顆 `inbox` 帶 `claimed`，泡泡由它畫——跑著時
+   * 人的話**等開跑才畫**：伺服器收下就進送出佇列，領走開跑那一顆 `inbox` 帶 `claimed`，泡泡由它畫——跑著時
    * 送的那句才不會插進正在跑的那一輪中間。送出當下什麼都不畫。
    */
   it('人的話等開跑才畫：送出當下不畫，伺服器領走那一顆到了才畫', async () => {
@@ -196,14 +198,13 @@ describe('對話介面', () => {
     render(<App client={client} />);
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '記一筆。' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('記一筆。');
     await waitFor(() => expect(fake.sent).toEqual(['記一筆。']));
     expect(screen.queryByText('記一筆。')).toBeNull();
 
     accepted?.();
     await waitFor(() => expect(screen.getByText('記一筆。')).toBeTruthy());
-    // 閒著時收下與領走緊接著到：佇列一次都不畫（Q5）。
+    // 閒著時收下與領走緊接著到：佇列一次都不畫。
     expect(screen.queryByTestId('queue-dock')).toBeNull();
   });
 
@@ -211,7 +212,7 @@ describe('對話介面', () => {
     setSeq(0);
     stubCmdkLayout();
     const fake = fakeClient([frame('lifecycle', [], { event: 'running', graph_name: 'root' })], {
-      // `/feedback` 在真的伺服器上也列（回饋插件登記的命令），命令認不認得照這份清單（#1929）。
+      // `/feedback` 在真的伺服器上也列（回饋插件登記的命令），命令認不認得照這份清單。
       commands: [
         { name: 'plan', description: '計劃模式', input: { hint: '[on|off]' } },
         { name: 'feedback', description: '回饋' },
@@ -389,8 +390,8 @@ describe('對話介面', () => {
         frame('lifecycle', [], { event: 'running', graph_name: 'root' }),
       ]);
       const holds: ((outcome: SlashRunOutcome) => void)[] = [];
-      // 跑著也放行的那一行（有 input、宣告了 runWhileBusy，同出貨的 `/goal pause`）：按 Enter 進在途（#1941）。
-      // 沒有 input 的 bare 命令不進在途（#1971），伺服器也不讓它宣告 runWhileBusy 的空字串。
+      // 跑著也放行的那一行（有 input、宣告了 runWhileBusy，同出貨的 `/goal pause`）：按 Enter 進在途。
+      // 沒有 input 的 bare 命令不進在途，伺服器也不讓它宣告 runWhileBusy 的空字串。
       const client: WireClient = {
         ...made.client,
         slashList: async () => ({
@@ -653,7 +654,7 @@ describe('對話介面', () => {
       expect(screen.getByRole('status').textContent).toBe(THREAD_AT_CAPACITY_TEXT),
     );
     expect(screen.queryByText(/2／2|重啟 serve|下行被拒/)).toBeNull();
-    // 滿了是暫時的、背景在重試：送出框照舊講「連線中…」（#1865）。
+    // 滿了是暫時的、背景在重試：送出框照舊講「連線中…」。
     expect(screen.getByPlaceholderText('連線中…')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '立刻重連' }));
@@ -758,7 +759,7 @@ describe('對話介面', () => {
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toBe(THREAD_IS_SUBAGENT_TEXT),
     );
-    // 送出框不講「連線中…」：不會再接回（#1865）。
+    // 送出框不講「連線中…」：不會再接回。
     expect(screen.getByPlaceholderText(REFUSED_PLACEHOLDER)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '立刻重連' })).toBeNull();
     expect(screen.queryByText(/subagent\.send|下行被拒/)).toBeNull();
@@ -786,7 +787,7 @@ describe('對話介面', () => {
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toBe(THREAD_HISTORY_TOO_DEEP_TEXT),
     );
-    // 送出框不講「連線中…」：不會再接回（#1865）。
+    // 送出框不講「連線中…」：不會再接回。
     expect(screen.getByPlaceholderText(REFUSED_PLACEHOLDER)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '立刻重連' })).toBeNull();
     expect(screen.queryByText(/建不起來|下行被拒|上限 600/)).toBeNull();
@@ -841,12 +842,12 @@ describe('核准請求', () => {
     render(<App client={client} />);
 
     await waitFor(() => expect(screen.getByTestId('approval-card')).toBeTruthy());
-    // 多個操作時每段參數上方各有工具名標籤（#3039）。
+    // 多個操作時每段參數上方各有工具名標籤。
     expect(screen.getAllByTestId('approval-tool').map((tool) => tool.textContent)).toEqual([
       'alpha',
       'beta',
     ]);
-    // 等核准時送不出下一句話：基座那時會把中斷靜靜丟掉。面板換掉了輸入框（#408），送出鍵不在可及的畫面上，
+    // 等核准時送不出下一句話：基座那時會把中斷靜靜丟掉。面板換掉了輸入框，送出鍵不在可及的畫面上，
     // 藏起來的那一顆也照舊是停用的。
     expect(screen.queryByRole('button', { name: '送出' })).toBeNull();
     expect(
@@ -893,7 +894,7 @@ describe('核准請求', () => {
     const panel = await screen.findByTestId('approval-card');
     expect(within(panel).queryByRole('button', { name: '全部核准' })).toBeNull();
     expect(within(panel).queryByRole('button', { name: '全部拒絕' })).toBeNull();
-    // 原始中斷先摺著；工具名由面板名稱列講（#3035），摺著的是參數。
+    // 原始中斷先摺著；工具名由面板名稱列講，摺著的是參數。
     expect(within(panel).queryByText(/"n": "alpha"/)).toBeNull();
     fireEvent.click(within(panel).getByRole('button', { name: '原始中斷內容' }));
     expect(await within(panel).findByText(/"n": "alpha"/)).toBeTruthy();
@@ -1042,8 +1043,7 @@ describe('斜線命令', () => {
     render(<App client={client} />);
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/plan' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/plan');
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('計劃模式打開了'));
     // **一句都沒送給模型**，而且畫面上沒有「使用者說了 /plan」這一筆——
@@ -1063,8 +1063,7 @@ describe('斜線命令', () => {
     render(<App client={client} />);
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/nope' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/nope');
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('不認得這個命令'));
     expect(sent).toEqual([]);
@@ -1082,14 +1081,12 @@ describe('斜線命令', () => {
     render(<App client={client} />);
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/plan off' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/plan off');
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toContain('本來就不在計劃模式'),
     );
 
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/plan' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/plan');
     // 「沒送出去」與「送出去了但命令說不行」是兩件事，混起來的那一刻人就不知道要等
     // 還是要改。
     await waitFor(() =>
@@ -1099,82 +1096,30 @@ describe('斜線命令', () => {
 });
 
 describe('slash.run 遇到 serve 收尾（#1995）', () => {
-  it('狀態列畫 web 的那一句，不接 server 的原文；草稿留著', async () => {
-    setSeq(0);
-    const { client } = fakeClient([], {
-      commands: [{ name: 'plan', description: '進出計劃模式。', input: { hint: '[off]' } }],
-      run: () => ({ kind: 'rejected', code: SERVER_CLOSING, message: 'serve 給的原文' }),
-    });
-    render(<App client={client} />);
+  it.each([
+    ['serve 收尾中（#1995）', SERVER_CLOSING, SERVER_CLOSING_TEXT],
+    ['日誌超過額度（#2203）', THREAD_LOG_BUSY, THREAD_LOG_BUSY_TEXT],
+    ['被別的寫入者握著（#2214）', THREAD_WRITER_HELD, THREAD_WRITER_HELD_TEXT],
+    ['開在別的 home 或工作區（#2222）', THREAD_ROOT_MISMATCH, THREAD_ROOT_MISMATCH_TEXT],
+  ] as const)(
+    '%s，碼 %s：狀態列畫 web 的那一句，不接 server 的原文；草稿留著',
+    async (_label, code, text) => {
+      setSeq(0);
+      const { client } = fakeClient([], {
+        commands: [{ name: 'plan', description: '進出計劃模式。', input: { hint: '[off]' } }],
+        run: () => ({ kind: 'rejected', code, message: 'serve 給的原文' }),
+      });
+      render(<App client={client} />);
 
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/plan 想一下' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+      await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
+      const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
+      submitPrompt('/plan 想一下');
 
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toContain(SERVER_CLOSING_TEXT),
-    );
-    expect(screen.getByRole('status').textContent).not.toContain('serve 給的原文');
-    expect(input.value).toBe('/plan 想一下');
-  });
-
-  it('日誌超過額度（#2203）：一樣畫 web 的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const { client } = fakeClient([], {
-      commands: [{ name: 'plan', description: '進出計劃模式。', input: { hint: '[off]' } }],
-      run: () => ({ kind: 'rejected', code: THREAD_LOG_BUSY, message: 'serve 給的原文' }),
-    });
-    render(<App client={client} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/plan 想一下' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toContain(THREAD_LOG_BUSY_TEXT),
-    );
-    expect(screen.getByRole('status').textContent).not.toContain('serve 給的原文');
-  });
-
-  it('被別的寫入者握著（#2214）：一樣畫 web 的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const { client } = fakeClient([], {
-      commands: [{ name: 'plan', description: '進出計劃模式。', input: { hint: '[off]' } }],
-      run: () => ({ kind: 'rejected', code: THREAD_WRITER_HELD, message: 'serve 給的原文' }),
-    });
-    render(<App client={client} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/plan 想一下' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toContain(THREAD_WRITER_HELD_TEXT),
-    );
-    expect(screen.getByRole('status').textContent).not.toContain('serve 給的原文');
-  });
-
-  it('開在別的 home 或工作區（#2222）：一樣畫 web 的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const { client } = fakeClient([], {
-      commands: [{ name: 'plan', description: '進出計劃模式。', input: { hint: '[off]' } }],
-      run: () => ({ kind: 'rejected', code: THREAD_ROOT_MISMATCH, message: 'serve 給的原文' }),
-    });
-    render(<App client={client} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/plan 想一下' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toContain(THREAD_ROOT_MISMATCH_TEXT),
-    );
-    expect(screen.getByRole('status').textContent).not.toContain('serve 給的原文');
-  });
+      await waitFor(() => expect(screen.getByRole('status').textContent).toContain(text));
+      expect(screen.getByRole('status').textContent).not.toContain('serve 給的原文');
+      expect(input.value).toBe('/plan 想一下');
+    },
+  );
 });
 
 describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#1574 Q2 (a)）', () => {
@@ -1241,21 +1186,17 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
       commands: [planCommand],
       run: () => ({ kind: 'success', command_id: 'c' }),
     });
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () => resolve({ kind: 'ok', commands: [planCommand] });
-      });
-    render(<App client={{ ...fake.client, slashList }} />);
+    const held = heldSlashList([planCommand]);
+    render(<App client={{ ...fake.client, slashList: held.slashList }} />);
     await screen.findByPlaceholderText('說點什麼…');
-    await waitFor(() => expect(arrive).toBeDefined());
+    await waitFor(() => expect(held.arrive).toBeDefined());
 
     sendLine('/plan');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(fake.sent).toEqual([]);
     expect(fake.slashed).toEqual([]);
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(fake.slashed).toEqual(['/plan']));
     expect(fake.sent).toEqual([]);
   });
@@ -1266,14 +1207,10 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
       commands: [planCommand],
       run: () => ({ kind: 'success', command_id: 'c' }),
     });
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () => resolve({ kind: 'ok', commands: [planCommand] });
-      });
-    render(<App client={{ ...fake.client, slashList }} />);
+    const held = heldSlashList([planCommand]);
+    render(<App client={{ ...fake.client, slashList: held.slashList }} />);
     await screen.findByPlaceholderText('說點什麼…');
-    await waitFor(() => expect(arrive).toBeDefined());
+    await waitFor(() => expect(held.arrive).toBeDefined());
 
     sendLine('/plan');
     // 在等的時候草稿不動（還沒 commit）。
@@ -1285,7 +1222,7 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
     expect(fake.sent).toEqual([]);
     expect(fake.slashed).toEqual([]);
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(fake.slashed).toEqual(['/plan']));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(fake.slashed).toEqual(['/plan']);
@@ -1295,14 +1232,10 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
   it('等清單認的期間文字框唯讀：草稿照樣看得到、打字不進去；認完才放開', async () => {
     setSeq(0);
     const fake = fakeClient([], { commands: [planCommand] });
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () => resolve({ kind: 'ok', commands: [planCommand] });
-      });
-    render(<App client={{ ...fake.client, slashList }} />);
+    const held = heldSlashList([planCommand]);
+    render(<App client={{ ...fake.client, slashList: held.slashList }} />);
     await screen.findByPlaceholderText('說點什麼…');
-    await waitFor(() => expect(arrive).toBeDefined());
+    await waitFor(() => expect(held.arrive).toBeDefined());
     expect(input().readOnly).toBe(false);
 
     sendLine('/plna 試試');
@@ -1311,7 +1244,7 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
     fireEvent.change(input(), { target: { value: '/plna 改了' } });
     expect(input().value).toBe('/plna 試試');
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(fake.sent).toEqual(['/plna 試試']));
     await waitFor(() => expect(input().readOnly).toBe(false));
     expect(input().value).toBe('');
@@ -1320,14 +1253,10 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
   it('等清單認的期間 / 選單收起：游標移回 / 那一段也不開（#1929）', async () => {
     setSeq(0);
     const fake = fakeClient([], { commands: [planCommand] });
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () => resolve({ kind: 'ok', commands: [planCommand] });
-      });
-    render(<App client={{ ...fake.client, slashList, skillList }} />);
+    const held = heldSlashList([planCommand]);
+    render(<App client={{ ...fake.client, slashList: held.slashList, skillList }} />);
     await screen.findByPlaceholderText('說點什麼…');
-    await waitFor(() => expect(arrive).toBeDefined());
+    await waitFor(() => expect(held.arrive).toBeDefined());
     // 技能列到了：沒鎖時游標在 `/` 後面就列得出 /deploy。
     fireEvent.change(input(), { target: { value: '/' } });
     await within(await screen.findByRole('listbox')).findByText('/deploy');
@@ -1339,7 +1268,7 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(screen.queryByRole('listbox')).toBeNull();
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(fake.sent).toEqual(['/plna 試試']));
   });
 
@@ -1478,8 +1407,7 @@ describe('斜線命令回應讓位給伺服器自己排的輪（#947）', () => 
 
   async function typeGoal() {
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/goal 做完' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/goal 做完');
   }
 
   it('回應畫出來之後伺服器開了一輪：跑著時講執行中，收尾後講就緒，命令回應不再冒出來', async () => {
@@ -1692,7 +1620,7 @@ describe('目標列（#945）', () => {
     await waitFor(() => expect(bar()).toBeTruthy());
     expect(bar()!.getAttribute('aria-label')).toBe('目標：未完成，把登入改好');
     expect(bar()!.textContent).toContain('把登入改好');
-    // 只推了目標、沒推 activation（還沒收到，`null`）：畫面上不寫階段字，名稱照中性的寫，不說進行中（#1608、#3052）。
+    // 只推了目標、沒推 activation（還沒收到，`null`）：畫面上不寫階段字，名稱照中性的寫，不說進行中。
     expect(bar()!.textContent).not.toMatch(/目標|未完成|進行中|正在跑/);
 
     downlink.push(opened[0]!, [goalFrame(downlink, wireGoal({ phase: 'paused' }))]);
@@ -1969,7 +1897,7 @@ describe('停止（#276）', () => {
 
 describe('上行被拒絕的時候', () => {
   /**
-   * 一句話伺服器沒收下（#645 Q4）：跳 toast、草稿放回去。**不寫頂端的紅字**：那一行講的是這條線的狀態，一句話
+   * 一句話伺服器沒收下：跳 toast、草稿放回去。**不寫頂端的紅字**：那一行講的是這條線的狀態，一句話
    * 沒送出去是這一句的事，而且放回去的草稿就在眼前。
    */
   it.each([
@@ -1997,8 +1925,7 @@ describe('上行被拒絕的時候', () => {
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
     const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '一句話' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('一句話');
 
     // sonner 的 toast 是全域的、跨測試留著：斷言這一條才有的說明，不斷言共用的標題。
     expect(await screen.findByText(message)).toBeTruthy();
@@ -2019,8 +1946,7 @@ describe('上行被拒絕的時候', () => {
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
     const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '第一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('第一句');
     fireEvent.change(input, { target: { value: '第二句' } });
     reject({ type: 'error', id: 1, error: 'invalid_argument', message: '第一句收不了' });
 
@@ -2044,8 +1970,7 @@ describe('上行被拒絕的時候', () => {
 
       await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
       const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-      fireEvent.change(input, { target: { value: '一句話' } });
-      fireEvent.click(screen.getByRole('button', { name: '送出' }));
+      submitPrompt('一句話');
 
       const card = await toastWith(`原樣再按一次送出，不會重複。（${error.message}）`);
       expect(card.getAttribute('data-type')).toBe('warning');
@@ -2086,9 +2011,7 @@ describe('上行被拒絕的時候', () => {
     render(<App client={{ ...fake.client, runStart }} />);
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '一句話' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('一句話');
 
     const card = await toastWith(message);
     expect(card.getAttribute('data-type')).toBe('error');
@@ -2096,117 +2019,78 @@ describe('上行被拒絕的時候', () => {
     expect(card.textContent).not.toContain('不確定');
   });
 
-  it('thread 數滿了（#1478）：草稿放回去，說明換成給使用者看的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    const runStart = async (): Promise<UplinkResult> => ({
-      type: 'error',
-      id: 1,
-      error: THREAD_AT_CAPACITY,
-      message: 'thread 數已到上限 2／2（#1478 toast）；重啟 serve 才會釋放',
-    });
-    render(<App client={{ ...fake.client, runStart }} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '滿了的那一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    const card = await toastWith(THREAD_AT_CAPACITY_TEXT);
-    expect(card.textContent).not.toContain('#1478 toast');
-    expect(input.value).toBe('滿了的那一句');
-  });
-
-  it('serve 收尾中（#1995）：草稿放回去，說明換成 web 的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    const runStart = async (): Promise<UplinkResult> => ({
-      type: 'error',
-      id: 1,
-      error: SERVER_CLOSING,
-      message: 'serve 給的原文（#1995 toast）',
-    });
-    render(<App client={{ ...fake.client, runStart }} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '收尾中的那一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    const card = await toastWith(SERVER_CLOSING_TEXT);
-    expect(card.textContent).not.toContain('#1995 toast');
-    expect(input.value).toBe('收尾中的那一句');
-  });
-
-  it('歷史太深（#1753）：草稿放回去，說明換成給使用者看的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    const runStart = async (): Promise<UplinkResult> => ({
-      type: 'error',
-      id: 1,
-      error: THREAD_HISTORY_TOO_DEEP,
-      message: '這條 thread 建不起來：日誌第 3 顆事件巢狀 3000 層（#1753 toast）',
-    });
-    render(<App client={{ ...fake.client, runStart }} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '太深的那一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    const card = await toastWith(THREAD_HISTORY_TOO_DEEP_TEXT);
-    expect(card.textContent).not.toContain('#1753 toast');
-    expect(input.value).toBe('太深的那一句');
-  });
-
   it.each([
-    [THREAD_LOG_TOO_LARGE, THREAD_LOG_TOO_LARGE_TEXT],
-    [THREAD_LOG_BUSY, THREAD_LOG_BUSY_TEXT],
-    [THREAD_ROOT_MISMATCH, THREAD_ROOT_MISMATCH_TEXT],
+    [
+      'thread 數滿了（#1478）',
+      THREAD_AT_CAPACITY,
+      THREAD_AT_CAPACITY_TEXT,
+      'thread 數已到上限 2／2（#1478 toast）；重啟 serve 才會釋放',
+      '#1478 toast',
+    ],
+    [
+      'serve 收尾中（#1995）',
+      SERVER_CLOSING,
+      SERVER_CLOSING_TEXT,
+      'serve 給的原文（#1995 toast）',
+      '#1995 toast',
+    ],
+    [
+      '歷史太深（#1753）',
+      THREAD_HISTORY_TOO_DEEP,
+      THREAD_HISTORY_TOO_DEEP_TEXT,
+      '這條 thread 建不起來：日誌第 3 顆事件巢狀 3000 層（#1753 toast）',
+      '#1753 toast',
+    ],
+    [
+      '日誌超過額度（#2203）',
+      THREAD_LOG_TOO_LARGE,
+      THREAD_LOG_TOO_LARGE_TEXT,
+      '會話日誌 115 MiB（#2203 toast）',
+      '#2203 toast',
+    ],
+    [
+      '額度被佔滿（#2203）',
+      THREAD_LOG_BUSY,
+      THREAD_LOG_BUSY_TEXT,
+      '會話日誌 115 MiB（#2203 toast）',
+      '#2203 toast',
+    ],
+    [
+      '開在別的 home 或工作區（#2222）',
+      THREAD_ROOT_MISMATCH,
+      THREAD_ROOT_MISMATCH_TEXT,
+      '會話日誌 115 MiB（#2203 toast）',
+      '#2203 toast',
+    ],
+    [
+      '被別的寫入者握著（#2214）',
+      THREAD_WRITER_HELD,
+      THREAD_WRITER_HELD_TEXT,
+      '會話 "t"（#2214 toast）',
+      '#2214 toast',
+    ],
   ] as const)(
-    '伺服器給專用碼（%s，#2203、#2222）：草稿放回去，說明換成那一句，不接原文',
-    async (code, text) => {
+    '%s，碼 %s：草稿放回去，說明換成給使用者看的那一句，不接 server 的原文',
+    async (_label, code, text, message, forbidden) => {
       setSeq(0);
       const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
       const runStart = async (): Promise<UplinkResult> => ({
         type: 'error',
         id: 1,
         error: code,
-        message: '會話日誌 115 MiB（#2203 toast）',
+        message,
       });
       render(<App client={{ ...fake.client, runStart }} />);
 
       await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
       const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-      fireEvent.change(input, { target: { value: '這一句' } });
-      fireEvent.click(screen.getByRole('button', { name: '送出' }));
+      submitPrompt('這一句');
 
       const card = await toastWith(text);
-      expect(card.textContent).not.toContain('#2203 toast');
+      expect(card.textContent).not.toContain(forbidden);
       expect(input.value).toBe('這一句');
     },
   );
-
-  it('被別的寫入者握著（#2214）：草稿放回去，說明換成那一句，不接原文', async () => {
-    setSeq(0);
-    const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    const runStart = async (): Promise<UplinkResult> => ({
-      type: 'error',
-      id: 1,
-      error: THREAD_WRITER_HELD,
-      message: '會話 "t"（#2214 toast）',
-    });
-    render(<App client={{ ...fake.client, runStart }} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '這一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    const card = await toastWith(THREAD_WRITER_HELD_TEXT);
-    expect(card.textContent).not.toContain('#2214 toast');
-    expect(input.value).toBe('這一句');
-  });
 });
 
 describe('重送同一句話（請求編號，#1335）', () => {
@@ -2566,7 +2450,7 @@ describe('提問面板', () => {
     expect(screen.getByRole('status').textContent).toBe(
       '等待核准：write_file（子代理「explore」要的）（1／2）',
     );
-    // 誰在問由名稱列講，卡裡只留它在做的事（#3039）。
+    // 誰在問由名稱列講，卡裡只留它在做的事。
     expect(within(first).getByTestId('pending-head').textContent).toBe(
       '等待核准 write_file・子代理「explore」（1／2）',
     );
@@ -2660,7 +2544,7 @@ describe('停在提問時停止之後', () => {
     expect(trigger.textContent).toContain(STOPPED_QUESTION_TEXT);
     expect(within(card).getByText('哪一天？')).toBeTruthy();
     expect(within(card).getByText('週一：早上')).toBeTruthy();
-    // 那句紅字是給模型看的英文；停止不是失敗（#276）。
+    // 那句紅字是給模型看的英文；停止不是失敗。
     expect(within(card).queryByText(WITHDRAWN_TEXT)).toBeNull();
     expect(within(card).queryByText('失敗')).toBeNull();
   });
@@ -2683,7 +2567,7 @@ describe('停在提問時停止之後', () => {
  * 送出框那句灰字。
  *
  * **等人回答時它看不見**（面板換掉輸入框，#408／#409），所以以前「掛著核准講核准、掛著問答講問題、兩種都講」
- * 那一組比對拿掉了——那是卡片疊在輸入框上方時的補丁（#239）。剩下連線與「停在提問上被停止」兩格。
+ * 那一組比對拿掉了——那是卡片疊在輸入框上方時的補丁。剩下連線與「停在提問上被停止」兩格。
  */
 describe('送出框說的話', () => {
   it('停在提問上被停止時請人直接打字回覆；其他時候分連上了沒有', () => {

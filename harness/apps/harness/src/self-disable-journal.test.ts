@@ -37,7 +37,7 @@ import { readJournal } from './plugin-journal.js';
 import type { JournalRecord } from './plugin-journal.js';
 import { pluginSnapshotPath } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
-import type { SelfDisableEvent } from './plugin-tree.js';
+import type { SelfDisableEvent } from './plugin-host.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 
@@ -310,6 +310,7 @@ describe('只有自己停用才有事件（驗收 H）', () => {
   it('寫入口的 disable（樹上的 echo）：不產生 self-disabled；紀錄與快照的存檔那一側都是 disabled', async () => {
     // 出貨清單上的 echo 是樹上的函式插件列：寫入口停用它走的是 Loader 的 `entry.update`，不是插件自己 `ctx.fiber.dispose()` 那一格。
     const h = home({ seedInsert: false });
+    expect(await h.change({ op: 'enable', id: 'echo' })).toBeGreaterThan(0);
     const server = await start(h.env);
     expect(await say(server, 'a')).toBeUndefined();
     const stateOf = (side: 'running' | 'saved'): string | undefined => {

@@ -281,7 +281,7 @@ describe('goal 收尾指示這則合成訊息', () => {
 });
 
 /**
- * **只有人講話才清零，生產者自己宣告來源**（[#662](https://github.com/DemianLi/nexus-agent/issues/662)）。
+ * **只有人講話才清零，生產者自己宣告來源**。
  *
  * 判準讀的是 `additional_kwargs` 上通用的來源，不是 core 裡一張記號白名單：續行輪次的頭、插件在一輪中間注入的
  * 訊息，都不必在這裡登記。
@@ -462,7 +462,7 @@ describe('記不進去：這一步失敗', () => {
 });
 
 /**
- * `history-source=log` 的 root：鏈從日誌推出來、沒套摘要的那一串算（#2362）。
+ * `history-source=log` 的 root：鏈從日誌推出來、沒套摘要的那一串算。
  *
  * state 那一邊用現成的 {@link conversation}（`state.messages` 讀法當基準），log 那一邊餵同一串呼叫，兩邊逐輪比提醒全文。
  */

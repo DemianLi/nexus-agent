@@ -1,15 +1,12 @@
 /**
- * LLM 標題（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）：什麼時候排、送出去的是什麼、拒收哪些、拆掉時
- * 中止得了。
+ * LLM 標題：什麼時候排、送出去的是什麼、拒收哪些、拆掉時中止得了。
  *
  * 前半直接對一份 `SessionLog` 與一顆假的標題模型；後半走產品路徑——serve 與 CLI 各帶 `--live`，端點由 patch 換成
  * 這個檔自己開的 loopback 假端點。**零憑證、零外部連線**：key 用 `vi.stubEnv` 給一把假的，同 `settings/live-model.test.ts`。
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { Server } from 'node:http';
 import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -31,7 +28,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runCli } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
-import { bodyLog, serveClient, shippedPlugins } from './fixtures.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
+import { bodyLog, serveClient, shippedPlugins, useCleanup } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV } from './live-model.js';
 import { projectKey } from './jsonl-session-store.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -58,7 +56,7 @@ const LIMITS = { maxWords: 5, maxBytes: 40, maxTitleBytes: 80 };
 const ROUTE = { provider: 'http://title.test/v1', model: 'nexus-test/title-model' };
 
 /**
- * 標題的系統提示（五行，#1573），數字代入 base 的 5 與 10。
+ * 標題的系統提示（五行），數字代入 base 的 5 與 10。
  * 字面值：函式改掉的話這一條要紅。
  */
 const DSH_SYSTEM_PROMPT = [
@@ -201,7 +199,7 @@ describe('送出去的是什麼、寫了什麼', () => {
   });
 
   /**
-   * #1021／#1427：標題請求由 `model/start` 的訂閱者排起，它回報的失敗不能算進主呼叫的那一次嘗試——否則主呼叫會被當成
+   * 標題請求由 `model/start` 的訂閱者排起，它回報的失敗不能算進主呼叫的那一次嘗試——否則主呼叫會被當成
    * 「帶著一個可重試的失敗」而重打，它的 `llm/retry` 也會寫進主日誌。擋住這件事的是標題呼叫綁在**接上那一刻**的
    * context 上（`AsyncResource.bind`），所以標題的 `noteStreamFailure` 落在範圍外、是空操作。
    *
@@ -247,7 +245,7 @@ describe('送出去的是什麼、寫了什麼', () => {
   });
 
   /**
-   * 同上，但 `model/start` 走 `model-call-scope.ts` 檔頭的**第 2 條路**（格式 55，#2416）：模型是 Runnable，所以起訖紀錄器
+   * 同上，但 `model/start` 走 `model-call-scope.ts` 檔頭的**第 2 條路**（格式 55）：模型是 Runnable，所以起訖紀錄器
    * 一進來不寫；請求沒送出，回一則帶用量的回覆，用量那一格要這次呼叫的識別，在範圍**裡面**補寫 `model/start`。標題的訂閱者因此
    * 跑在主呼叫的 `AsyncLocalStorage` 裡，只剩 `bind` 那一層擋著。
    */
@@ -316,8 +314,7 @@ describe('送出去的是什麼、寫了什麼', () => {
   });
 
   /**
-   * #1573 N0885：只取第一個非空行，並剝掉包住整行的
-   * 星號強調。以前整段文字被 `cleanTitleText` 收成一行，「標題＋一段說明」整串進了側欄。
+   * 只取第一個非空行，並剝掉包住整行的星號強調：整段收成一行的話，「標題＋一段說明」會整串進側欄。
    */
   describe('取標題：第一個非空行、剝整行強調', () => {
     async function providerTitle(text: string): Promise<string | undefined> {
@@ -355,7 +352,7 @@ describe('送出去的是什麼、寫了什麼', () => {
   });
 
   /**
-   * #1573 N0885：請求紀錄多一格 `reasoningEffort`（有 effort 才記）。
+   * 請求紀錄多一格 `reasoningEffort`（有 effort 才記）。
    * 組裝端交進來的值原樣記；沒交就沒有這個 key。**只是紀錄，不改送出去的東西**。
    */
   describe('請求紀錄的 reasoningEffort', () => {
@@ -375,31 +372,24 @@ describe('送出去的是什麼、寫了什麼', () => {
       await without.detach();
     });
 
-    it('跟隨主路由的那一顆用自己的：跟隨的沒交就沒有這個 key，不借預設那顆的', async () => {
+    it.each([
+      ['跟隨主路由的那一顆用自己的：跟隨的沒交就沒有這個 key，不借預設那顆的', 'off', undefined],
+      ['跟隨的那一顆交了就記它的', undefined, 'off'],
+    ])('%s', async (_title, own, followed) => {
       const followedModel = fakeTitleModel(() => stopReply());
+      const effort = (value?: string) => (value === undefined ? {} : { reasoningEffort: value });
       const t = attached(() => stopReply(), {
-        reasoningEffort: 'off',
-        follow: () => ({ model: followedModel.model, route: ROUTE }),
+        ...effort(own),
+        follow: () => ({ model: followedModel.model, route: ROUTE, ...effort(followed) }),
       });
       t.log.append('turn/start', { kind: 'message', text: FIRST });
       ensureFallbackTitle(t.log, LIMITS);
       t.log.append('model/start', { route: { model: 'other' } });
       await until(() => titleEvents(t.log.events).length === 2);
       expect(followedModel.calls).toHaveLength(1);
-      expect('reasoningEffort' in requestEvents(t.log.events)[0]!.data).toBe(false);
-      await t.detach();
-    });
-
-    it('跟隨的那一顆交了就記它的', async () => {
-      const followedModel = fakeTitleModel(() => stopReply());
-      const t = attached(() => stopReply(), {
-        follow: () => ({ model: followedModel.model, route: ROUTE, reasoningEffort: 'off' }),
-      });
-      t.log.append('turn/start', { kind: 'message', text: FIRST });
-      ensureFallbackTitle(t.log, LIMITS);
-      t.log.append('model/start', { route: { model: 'other' } });
-      await until(() => titleEvents(t.log.events).length === 2);
-      expect(requestEvents(t.log.events)[0]!.data.reasoningEffort).toBe('off');
+      const { data } = requestEvents(t.log.events)[0]!;
+      expect('reasoningEffort' in data).toBe(followed !== undefined);
+      expect(data.reasoningEffort).toBe(followed);
       await t.detach();
     });
   });
@@ -766,14 +756,11 @@ describe('組裝：什麼時候有 attachTitle', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
+  const { defer, track } = useCleanup();
 
   it('沒帶 --live 不掛：假模型的腳本會被多出來的呼叫吃掉一格', async () => {
-    const built = await createCliAgent({ live: false }, await shippedPlugins());
-    try {
-      expect(built.attachTitle).toBeUndefined();
-    } finally {
-      await built.dispose();
-    }
+    const built = track(await createCliAgent({ live: false }, await shippedPlugins()));
+    expect(built.attachTitle).toBeUndefined();
   });
 
   it('--live 預設就掛；那一列關掉就不掛', async () => {
@@ -786,13 +773,10 @@ describe('組裝：什麼時候有 attachTitle', () => {
       (await loadDefaultPlugins({ env: {}, patches: [await writePatch(DISABLE_TITLE_LLM)] }))
         .plugins,
     );
-    try {
-      expect(on.attachTitle).toBeTypeOf('function');
-      expect(off.attachTitle).toBeUndefined();
-    } finally {
-      await on.dispose();
-      await off.dispose();
-    }
+    defer(() => off.dispose());
+    defer(() => on.dispose());
+    expect(on.attachTitle).toBeTypeOf('function');
+    expect(off.attachTitle).toBeUndefined();
   });
 });
 
@@ -848,7 +832,7 @@ async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late'
   const titleSeen = new Promise<void>((resolve) => (titleArrived = resolve));
   if (titleMode === 'absent') titleArrived();
   let next = 0;
-  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  const { server, baseUrl } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
@@ -883,23 +867,7 @@ async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late'
           return;
         }
         const reply = (): void => {
-          response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(
-            JSON.stringify({
-              id,
-              object: 'chat.completion',
-              created: 1_790_000_000,
-              model,
-              choices: [
-                {
-                  index: 0,
-                  message: { role: 'assistant', content: MODEL_TITLE },
-                  finish_reason: 'stop',
-                },
-              ],
-              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-            }),
-          );
+          replyCompletion(response, { id, model, created: 1_790_000_000, content: MODEL_TITLE });
         };
         if (titleMode === 'late') void released.then(reply);
         else reply();
@@ -908,33 +876,14 @@ async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late'
       void Promise.race([titleSeen, new Promise((resolve) => setTimeout(resolve, 5000))]).then(
         () => {
           if (body.stream !== true) {
-            response.writeHead(200, { 'content-type': 'application/json' });
-            response.end(
-              JSON.stringify({
-                id,
-                object: 'chat.completion',
-                created: 1_790_000_000,
-                model,
-                choices: [
-                  {
-                    index: 0,
-                    message: { role: 'assistant', content: '好' },
-                    finish_reason: 'stop',
-                  },
-                ],
-                usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-              }),
-            );
+            replyCompletion(response, { id, model, created: 1_790_000_000, content: '好' });
             return;
           }
           const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
-            `data: ${JSON.stringify({
-              id,
-              object: 'chat.completion.chunk',
-              created: 1_790_000_000,
-              model,
-              choices: [{ index: 0, delta, finish_reason: finish }],
-            })}\n\n`;
+            sseChunk(
+              { id, model, created: 1_790_000_000 },
+              { choices: [{ index: 0, delta, finish_reason: finish }] },
+            );
           response.writeHead(200, { 'content-type': 'text/event-stream' });
           response.write(chunk({ role: 'assistant', content: '' }, null));
           response.write(chunk({ content: '好' }, null));
@@ -944,11 +893,9 @@ async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late'
       );
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
   return {
     server,
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    baseUrl,
     seen,
     titleClosed: () => titleClosed,
     release,
@@ -989,8 +936,8 @@ async function closeServer(server: Server): Promise<void> {
 }
 
 /**
- * 那一列寫壞了：**起動期就講，但照樣起來**（#751）。`thread-title-llm` 是可少掛的：讀完清單時就驗、那一列掉了、印一段
- * 警告；掉了算沒掛，所以沒有模型產生的標題，退回標題照舊。以前是整個起不來。
+ * 那一列寫壞了：**起動期就講，但照樣起來**。`thread-title-llm` 是可少掛的：讀完清單時就驗、那一列掉了、印一段
+ * 警告；掉了算沒掛，所以沒有模型產生的標題，退回標題照舊。
  */
 describe('那一列寫壞了：起動期就講，照樣起來、沒有模型標題', () => {
   const BAD = '- id: thread-title-llm\n  config:\n    timeoutMs: 0\n';
@@ -1006,6 +953,7 @@ describe('那一列寫壞了：起動期就講，照樣起來、沒有模型標�
     running = undefined;
     vi.unstubAllEnvs();
   });
+  const { track } = useCleanup();
 
   it('serve：起得來，伺服器日誌的警告指名那一列——沒帶 --live 也一樣', async () => {
     const logged: string[] = [];
@@ -1030,15 +978,13 @@ describe('那一列寫壞了：起動期就講，照樣起來、沒有模型標�
   });
 
   it('掉了算沒掛：帶 --live 也沒有模型標題，同寫 `disabled: true`', async () => {
-    const built = await createCliAgent(
-      { live: true },
-      (await loadDefaultPlugins({ env: {}, patches: [await writePatch(BAD)] })).plugins,
+    const built = track(
+      await createCliAgent(
+        { live: true },
+        (await loadDefaultPlugins({ env: {}, patches: [await writePatch(BAD)] })).plugins,
+      ),
     );
-    try {
-      expect(built.attachTitle).toBeUndefined();
-    } finally {
-      await built.dispose();
-    }
+    expect(built.attachTitle).toBeUndefined();
   });
 });
 
@@ -1104,7 +1050,7 @@ describe('產品路徑：serve --live', () => {
     await until(() => titlePushes(frames).length === 2);
     expect(titlePushes(frames)).toEqual([{ title: FIRST_FALLBACK }, { title: MODEL_TITLE }]);
 
-    // 列表冷讀落盤的檔，取最後一顆 `session/title`：中間夾著的 `session/title-llm-request` 不算（#649 的讀法不用改）。
+    // 列表冷讀落盤的檔，取最後一顆 `session/title`：中間夾著的 `session/title-llm-request` 不算。
     let listed: string | undefined;
     for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
       const outcome = await client.listThreads();
@@ -1153,7 +1099,7 @@ describe('產品路徑：serve --live', () => {
   }, 30000);
 
   /**
-   * #1573 N0885：跟隨主路由的那一顆（`titleLlmFor` 的 `follow`）也各記各的 `reasoningEffort`，從 `runServe --live` 起量：
+   * 跟隨主路由的那一顆（`titleLlmFor` 的 `follow`）也各記各的 `reasoningEffort`，從 `runServe --live` 起量：
    * 兩條 thread 各選型錄裡的一顆，標題跟著走，紀錄上記的是**那一顆**條目的宣告——選了宣告 off 的記 `off`，選了沒宣告的沒有這個 key
    * （預設那顆是宣告了的，所以「借預設的」或「寫死 off」都會讓第二條紅）。
    */
@@ -1219,8 +1165,7 @@ describe('產品路徑：serve --live', () => {
     ]);
   }, 30000);
 
-  it('模型標題在那一輪收完之後才到：閒著的 thread 照推、照折，不變量不報錯', async () => {
-    const errors = vi.spyOn(console, 'error');
+  it('模型標題在那一輪收完之後才到：閒著的 thread 照推、照折', async () => {
     const { client, frames } = await openThread('late', 'title-llm-late');
     await client.runStart('title-llm-late', FIRST);
     await until(() => rootCompletions(frames) === 1);
@@ -1240,13 +1185,6 @@ describe('產品路徑：serve --live', () => {
     const lastTitleAt = frames.map((frame) => titlePushes([frame]).length > 0).lastIndexOf(true);
     expect(lastTitleAt).toBeGreaterThan(completedAt);
     expect(reduceAll(emptyConversation(), frames).title).toBe(MODEL_TITLE);
-    // 一輪之外寫的 `session/title-llm-request` 與 `session/title` 沒讓不變量 runner 報錯（serve 走它的預設 console.error）。
-    expect(
-      errors.mock.calls
-        .map((call) => call.map(String).join(' '))
-        .filter((line) => /invariant/u.test(line)),
-    ).toEqual([]);
-    errors.mockRestore();
   }, 30000);
 
   it('標題請求卡住：主回覆照常收尾；關掉 server 時那次請求在 fetch 層被中止', async () => {
@@ -1381,7 +1319,7 @@ describe('產品路徑：CLI --live', () => {
   }, 30000);
 
   /**
-   * #1573 N0885 驗收 D：請求紀錄的 `reasoningEffort` 走**產品組裝路徑**（`createCliAgent` → `titleLlmFor`），不是直接餵 `createSessionTitleLlm`。
+   * 請求紀錄的 `reasoningEffort` 走**產品組裝路徑**（`createCliAgent` → `titleLlmFor`），不是直接餵 `createSessionTitleLlm`。
    * 判準看型錄條目**有沒有宣告 `off`**（`declaresOffEffort`），跟 `thinkingOffBody` 關推理用同一個判準；每一格同時量兩件事：
    * 送出去的請求本文（端點收到的）與紀錄上記的，並且記的 system／訊息就是送出去的那一份。
    */

@@ -1,6 +1,5 @@
 /**
- * **在真的 `runServe` 上起一台、模型換成腳本提供者**，給要在產品路徑上跑一條自訂工具回合的測試
- * （[#670](https://github.com/DemianLi/nexus-agent/issues/670)）。
+ * **在真的 `runServe` 上起一台、模型換成腳本提供者**，給要在產品路徑上跑一條自訂工具回合的測試。
  *
  * 做法就是 `serve-scripted-provider.test.ts` 示範的那一份 patch：`insert` 一列腳本提供者
  * （`#settings/scripted-model`，腳本當 config）、把 `agent-default-model` 指過去。其餘一律是真的——`runServe`、每條 thread 的 `createCliAgent`、
@@ -15,6 +14,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import type { MemoryGaugeDeps } from './memory-gauge.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import type { SessionLogBudget } from './session-log-budget.js';
@@ -28,9 +28,7 @@ export const SCRIPTED_PROVIDER_ID = 'test-script';
  * 把腳本寫成 patch 文字：`insert` 提供者那一列、再把選擇列指過去。腳本用 JSON 寫（YAML 的子集），
  * 不必自己處理引號與縮排。
  *
- * @param turns - 腳本。
  * @param extraRows - 同一份 patch 裡接在後面的其餘列（YAML 文字，例如調某一列的 config）。
- * @returns patch 檔的內容。
  */
 export function scriptedPatchText(turns: readonly ScriptedTurn[], extraRows = ''): string {
   return `- insert:
@@ -56,7 +54,6 @@ export interface ScriptedServe {
  * @param turns - 腳本。每條 thread 的 `createCliAgent` 各建一顆新模型，所以腳本**每條 thread 從第一輪開始吃**。
  * @param options - `workspace` 是 `--workspace`（省略即沒有，跑在虛擬檔案系統）；`extraRows` 見 {@link scriptedPatchText}；
  *   `argv` 接在後面的其餘旗標；`log` 收起動日誌（省略即丟掉）。
- * @returns 跑著的 serve 與收尾函式。
  */
 export async function startScriptedServe(
   turns: readonly ScriptedTurn[],
@@ -74,6 +71,7 @@ export async function startScriptedServe(
     readonly sessionLogBudget?: SessionLogBudget;
     /** 行程環境（`RunServeOptions.env`）；省略即空的。 */
     readonly env?: NodeJS.ProcessEnv;
+    readonly optionalRows?: boolean;
   } = {},
 ): Promise<ScriptedServe> {
   const dir = await mkdtemp(join(tmpdir(), 'nexus-scripted-serve-'));
@@ -84,6 +82,7 @@ export async function startScriptedServe(
       '--port',
       '0',
       ...(options.workspace === undefined ? [] : ['--workspace', options.workspace]),
+      ...(options.optionalRows === true ? ['--patch', OPTIONAL_ROWS_PATCH] : []),
       '--patch',
       patch,
       ...(options.argv ?? []),

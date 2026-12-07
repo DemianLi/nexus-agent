@@ -1,5 +1,5 @@
 /**
- * serve 的啟動器（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §3-2、§八）：
+ * serve 的啟動器：
  * `per-thread` 時把這個行程 `process.execve` 換成監督行程 `nexus-supervisor`，由它起前台（`front-process.ts`）與每條 thread 的
  * 對話行程（`conversation-process.ts`）。`single` 時什麼都不做，`serve-run.ts` 照單行程起 server。
  *
@@ -10,7 +10,7 @@
  * - **兩邊的 leader 都是 node**：`process.execPath` 加上 `process.execArgv`（對話行程的拿掉 inspector 旗標，
  *   {@link childExecArgv}）再接入口檔，所以開發時（tsx 的 loader 在 execArgv 裡）與裝好的 `lib/*.js` 走同一條路。
  *   入口檔的副檔名跟這個模組一樣。
- * - **旗標分兩份**：前台拿除了 `--process-model` 以外的全部；對話行程只拿 {@link CONVERSATION_FLAGS} 那幾個，它不聽 port、不印登入網址。
+ * - **旗標分兩份**：前台拿除了 `--process-model` 以外的全部；對話行程只拿 {@link CONVERSATION_FLAGS} 那幾個，它不聽 port、不印網址。
  * - **PDEATHSIG 不能在 exec 時被清掉**：監督行程替前台與對話行程設了 `PR_SET_PDEATHSIG`，exec 帶 setuid、setgid 或
  *   file capabilities 的執行檔時核心會清掉它（prctl(2)），監督行程被 SIGKILL 時就會留下孤兒。所以 node 與監督行程本身都不能帶
  *   setuid／setgid 位元，非 root 時 node 也不能帶任何 capability（從 `/proc/self/status` 的 `CapPrm` 看：這個行程跑的就是同一支
@@ -24,10 +24,13 @@ import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import type { AgentLoopKind } from '@nexus/core';
+
 import { resolveHarnessHome } from './harness-home.js';
 import { hostPluginRows, writeHostPluginsFile } from './host-plugins-file.js';
 import { findNativeBinary } from './native-binary.js';
 import { loadLaunchEnv, processLaunchEnv, type LaunchEnvironment } from './launch-env.js';
+import { KERNEL_TREE_FILE, writeKernelTreeFile } from './kernel-tree.js';
 import { composeDefaultEntries } from './plugin-config.js';
 import { threadCapacityConfigSchema } from './settings/thread-capacity.js';
 import type { ConfigEntry } from './plugin-config.js';
@@ -46,8 +49,23 @@ export const PER_THREAD_ENTRIES = {
   conversation: 'conversation-process',
 } as const;
 
+/** 前台入口的第一個參數：回答是核准時先告訴組合行程（`front-wire.ts`）。{@link supervisorLaunch} 帶它的條件跟組合行程的 `--approval-ledger` 相同。 */
+export const RECORD_APPROVALS_ARG = '--record-approvals';
+
+/** 把 {@link RECORD_APPROVALS_ARG} 從前台的參數裡拿掉，剩下的是 serve 的旗標。 */
+export function takeFrontArgv(argv: readonly string[]): {
+  readonly argv: readonly string[];
+  readonly recordApprovals: boolean;
+} {
+  const recordApprovals = argv[0] === RECORD_APPROVALS_ARG;
+  return { argv: recordApprovals ? argv.slice(1) : argv, recordApprovals };
+}
+
 /** 宿主執行檔的檔名，跟監督行程放在同一個目錄（同一個 Cargo workspace 編出來）。 */
 export const HOST_BINARY_NAME = 'nexus-host';
+
+/** 組合行程的檔名，跟監督行程放在同一個目錄；{@link ProcessModelConfig.composition} 開著才用。 */
+export const COMPOSITION_BINARY_NAME = 'nexus-composition';
 
 /** 宿主的插件清單在 home 底下的檔名。有宿主就一律傳給它：檔不在，宿主照常起、不掛插件，放了檔要等宿主重起才讀到。 */
 export const HOST_PLUGINS_FILE = 'host-plugins.json';
@@ -59,7 +77,7 @@ export const SUPERVISOR_RUN_DIR = 'run';
 // session-file-exempt: 監督行程的稽核檔，不是會話日誌
 export const SUPERVISOR_AUDIT_FILE = 'supervisor-audit.jsonl';
 
-/** 對話行程也要的 serve 旗標：決定組裝與落盤的那幾個。其餘（port、登入網址、壓縮、信任的 Host）只歸前台。 */
+/** 對話行程也要的 serve 旗標：決定組裝與落盤的那幾個。其餘（port、網址、壓縮、信任的 Host）只歸前台。 */
 export const CONVERSATION_FLAGS = [
   'live',
   'patch',
@@ -92,6 +110,9 @@ export const SERVE_FLAG_TAKES_VALUE: Readonly<Record<string, boolean>> = {
   'session-log': true,
   'agent-loop': true,
   port: true,
+  host: true,
+  'tls-cert': true,
+  'tls-key': true,
   'trusted-host': true,
   'public-url': true,
   'unix-socket': true,
@@ -271,10 +292,21 @@ export interface SupervisorLaunchInput {
   readonly frontEntry: string;
   readonly conversationEntry: string;
   readonly serveArgv: readonly string[];
+  /** 組合行程寫會話日誌的根（`--composition-arg --session-log-root`）；要 {@link SupervisorLaunchInput.composition} 也有給才帶。 */
+  readonly sessionLogRoot?: string;
+  /** 帶 `--composition-arg --approval-ledger`；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。 */
+  readonly approvalLedger?: boolean;
   /** 對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
   readonly idleMs?: number;
   /** 傳給 `--start-timeout-ms`：對話行程（成對的是組合行程）從起到回 `ready` 的上限（毫秒，`0` 不判）；省略用監督行程的預設。 */
   readonly startTimeoutMs?: number;
+  /** 組合行程執行檔的路徑；給了就帶 `--composition`，省略就不帶。 */
+  readonly composition?: string;
+  /**
+   * 組合行程的期望樹檔（{@link KERNEL_TREE_FILE}，宿主提供的服務）。`--composition-arg --tree` 要 {@link SupervisorLaunchInput.composition} 也有給才帶；
+   * `--kernel` 只看這一欄，所以只在 `composition` 有給時給它，否則對話行程沒有 `--pair-socket`、起不來。
+   */
+  readonly kernelTree?: { readonly file: string };
 }
 
 /** 值可以分開寫成下一個參數的 inspector 旗標。 */
@@ -308,6 +340,8 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
   const { front, conversation } = splitServeArgv(input.serveArgv);
   const each = (flag: string, values: readonly string[]) =>
     values.flatMap((value) => [flag, value]);
+  const logRoot = input.composition === undefined ? undefined : input.sessionLogRoot;
+  const ledger = logRoot !== undefined && input.approvalLedger === true;
   return {
     file: input.supervisor,
     args: [
@@ -326,15 +360,28 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
             input.host,
             ...each('--host-arg', ['--plugins', join(input.home, HOST_PLUGINS_FILE)]),
           ]),
+      ...(input.composition === undefined ? [] : ['--composition', input.composition]),
+      ...(input.composition === undefined || input.kernelTree === undefined
+        ? []
+        : each('--composition-arg', ['--tree', input.kernelTree.file])),
+      ...(logRoot === undefined ? [] : each('--composition-arg', ['--session-log-root', logRoot])),
+      ...(ledger ? each('--composition-arg', ['--approval-ledger']) : []),
       '--front',
       input.execPath,
-      ...each('--front-arg', [...input.execArgv, input.frontEntry, ...front]),
+      ...each('--front-arg', [
+        ...input.execArgv,
+        input.frontEntry,
+        ...(ledger ? [RECORD_APPROVALS_ARG] : []),
+        ...front,
+      ]),
       '--conversation',
       input.execPath,
       ...each('--conversation-arg', [
         ...childExecArgv(input.execArgv),
         input.conversationEntry,
         ...conversation,
+        ...(input.kernelTree === undefined ? [] : ['--kernel']),
+        ...(logRoot === undefined ? [] : ['--composition-session-log']),
       ]),
     ],
   };
@@ -354,6 +401,9 @@ export interface LaunchContext {
   readonly platform: NodeJS.Platform;
   /** 專案那層 `.env` 所在的目前資料夾；省略是 `process.cwd()`。測試才傳。 */
   readonly cwd?: string;
+  /** 解會話日誌的根，只在起組合行程時呼叫。 */
+  readonly sessionLogRoot?: () => string | undefined;
+  readonly agentLoop?: AgentLoopKind;
 }
 
 /**
@@ -367,6 +417,7 @@ export function resolveProcessModel(context: LaunchContext): {
   readonly supervisorBinary?: string;
   readonly idleMs?: number;
   readonly startTimeoutMs?: number;
+  readonly composition?: true;
 } {
   if (isPrintOnly(context.argv)) return { mode: 'single' };
   const { patch } = parseArgs({
@@ -415,6 +466,7 @@ export function resolveProcessModel(context: LaunchContext): {
     ...(mode === 'per-thread' && idleMs !== undefined && { idleMs }),
     ...(mode === 'per-thread' &&
       setting.startTimeoutMs !== undefined && { startTimeoutMs: setting.startTimeoutMs }),
+    ...(mode === 'per-thread' && setting.composition && { composition: true as const }),
   };
 }
 
@@ -422,7 +474,7 @@ export function resolveProcessModel(context: LaunchContext): {
  * 解宿主代理用的啟動環境，跟 `serve-run.ts` 為模型請求裝代理時看的是同一份：帶 `--live` 才讀兩層 `.env`（目前資料夾、home），沒帶只有行程環境。
  *
  * - **不動行程環境**：`target` 傳複本。`loadLaunchEnv` 會把 `.env` 的值寫進 `target`，寫進真的 `context.env` 就會經 `execve`
- *   帶給監督行程與它起的每個子行程，那是行為變更。
+ *   帶給監督行程與它起的每個子行程。
  * - **不印警告**：`.env` 讀不了的訊息由前台載入同一份 `.env` 時印一次；啟動器再印就是兩次。
  * - **壞的 `.env` 在這裡就丟**（任何一層設了只有啟動環境能設的名字）：換成監督行程之後前台會丟同一個錯、起不來、被一直重起，
  *   在啟動器丟，錯誤直接出現在啟動的終端機上。
@@ -459,10 +511,18 @@ export function launchProcessModel(context: LaunchContext): false {
       `找不到宿主（監督行程旁邊的 ${HOST_BINARY_NAME}，${host}）：兩支要放在同一個目錄`,
     );
   }
+  const composition =
+    model.composition === true ? join(dirname(supervisor), COMPOSITION_BINARY_NAME) : undefined;
+  if (composition !== undefined && !existsSync(composition)) {
+    throw new Error(
+      `找不到組合行程（監督行程旁邊的 ${COMPOSITION_BINARY_NAME}，${composition}）：process-model 的 composition 開著，三支要放在同一個目錄`,
+    );
+  }
   const hazards = pdeathsigHazards([
     { label: 'node', path: process.execPath },
     { label: '監督行程', path: supervisor },
     { label: '宿主', path: host },
+    ...(composition === undefined ? [] : [{ label: '組合行程', path: composition }]),
   ]);
   if (hazards.length > 0) {
     throw new Error(
@@ -476,6 +536,9 @@ export function launchProcessModel(context: LaunchContext): false {
     join(home, HOST_PLUGINS_FILE),
     hostPluginRows(context.env, context.cwd ?? process.cwd(), proxyLaunchEnv(context, home)),
   );
+  const kernelTree = { file: join(home, KERNEL_TREE_FILE) };
+  if (composition !== undefined) writeKernelTreeFile(kernelTree.file);
+  const sessionLogRoot = composition === undefined ? undefined : context.sessionLogRoot?.();
   const launch = supervisorLaunch({
     supervisor,
     host,
@@ -487,6 +550,10 @@ export function launchProcessModel(context: LaunchContext): false {
     serveArgv: context.argv,
     ...(model.idleMs !== undefined && { idleMs: model.idleMs }),
     ...(model.startTimeoutMs !== undefined && { startTimeoutMs: model.startTimeoutMs }),
+    ...(composition !== undefined && { composition }),
+    ...(composition !== undefined && { kernelTree }),
+    ...(sessionLogRoot !== undefined && { sessionLogRoot }),
+    ...(context.agentLoop === 'native' && { approvalLedger: true }),
   });
   process.execve!(launch.file, [launch.file, ...launch.args], context.env);
   throw new Error('process.execve 回來了');

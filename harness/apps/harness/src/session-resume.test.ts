@@ -1,9 +1,8 @@
 /**
- * CLI 的 `--resume`：會話 resume 的門 A 真的開了——
- * [#251](https://github.com/DemianLi/nexus-agent/issues/251) 的端到端驗收。
+ * CLI 的 `--resume`：會話 resume 的門 A 真的開了，端到端驗收。
  *
- * 形狀（seed 是一個建構選項、`SessionStore` 多了 `resume`）在 `session-resume-doors.test.ts`
- * 與 `sandbox-mode.test.ts`；`session/end-seed` 的重設在各自的配套入口測試裡。這一檔只問
+ * 形狀（seed 是一個建構選項、`SessionStore` 的 `resume`）在 `session-resume-doors.test.ts`
+ * 與 `sandbox-mode.test.ts`；`session/end-seed` 的重設在各自的測試裡。這一檔只問
  * **兩次真的 `runCli`**：上一次留下什麼、這一次接回來什麼、檔案被寫成什麼樣。
  *
  * ## 前提先釘死
@@ -13,6 +12,7 @@
  * `--resume` 的對照：同一個工作區、同一份清單，起始那一格是 `workspace-write`。
  */
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { appendFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,9 +33,10 @@ import {
   PLAN_ALREADY_ACTIVE_MESSAGE,
   PLAN_COMMAND_NAME,
   PLAN_ENTERED_MESSAGE,
+  RESUMED_PLAN_MODE_NOTICE,
 } from '@nexus/plugin-plan-mode';
 
-import { parseCliArgs, RESUMED_PLAN_MODE_NOTICE, runCli } from './cli.js';
+import { parseCliArgs, runCli } from './cli.js';
 import {
   assertSameWorkspaceRoot,
   ResumeCwdConflictError,
@@ -48,14 +49,10 @@ import {
   sessionHeaderOf,
   sessionsUnder,
 } from './session-files.fixture.js';
-import {
-  legacyTwoFilePathsIn,
-  openJsonlSessionStore,
-  sessionPathsIn,
-} from './jsonl-session-store.js';
+import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
+import { relationshipViolations } from './session-relationships.testkit.js';
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
 
-/** 分開收 stdout 與 stderr：不變量違規走的是後者。 */
 function recorder() {
   const out: string[] = [];
   const err: string[] = [];
@@ -79,7 +76,7 @@ async function cli(argv: readonly string[], lines = '/exit\n', cwd?: string) {
   const input = new PassThrough();
   input.end(lines);
   await runCli({
-    argv: [...argv],
+    argv: ['--patch', OPTIONAL_ROWS_PATCH, ...argv],
     input,
     output: new PassThrough(),
     printer,
@@ -88,8 +85,7 @@ async function cli(argv: readonly string[], lines = '/exit\n', cwd?: string) {
   return { stdout: stdout(), stderr: stderr() };
 }
 
-/** 讀一份 jsonl 日誌。 */
-/** run 目錄裡 root（`cli`）那一份的事件，經 `session-files.fixture.ts`（#1868）。 */
+/** run 目錄裡 root（`cli`）那一份的事件，經 `session-files.fixture.ts`。 */
 function readLog(runDir: string): Promise<SessionEvent[]> {
   return sessionEventsOf(runDir, 'cli');
 }
@@ -107,20 +103,24 @@ async function splitGeneration(runDir: string): Promise<{ headerLine: string; bo
 }
 
 /**
- * 把 run 目錄裡 `cli` 那一份換成舊兩檔（v0.5.19 以前寫的樣子），給驗續接遷移的用：header 是世代檔的 header 行拿掉 `type`、
- * 版號換成 `version`，日誌是世代檔第二行起的原樣本文。會話目錄刪掉：留著的話兩種佈局並存，讀方拒讀。舊路徑的墓碑被這份
- * header 蓋掉。
+ * 把 run 目錄裡 `cli` 那一份換成舊版本寫的世代檔，給驗續接遷移的用：header 行的版號換成 `version`、檔名換成那一版的，
+ * 本文原樣；這一版的世代檔拿掉（留著的話挑中的是最高世代，就不是舊版本了）。
  *
- * @returns 寫進舊路徑的 header。
+ * @returns 換過去的 header 行內容拿掉 `type`：續接遷完之後，新世代的 header 該跟它一樣，只有版號是這一版。
  */
-async function toLegacyTwoFile(runDir: string, version: number): Promise<Record<string, unknown>> {
+async function toOlderGeneration(
+  runDir: string,
+  version: number,
+): Promise<Record<string, unknown>> {
   const { headerLine, body } = await splitGeneration(runDir);
   const { type: _type, ...fields } = JSON.parse(headerLine) as Record<string, unknown>;
   const header = { ...fields, version };
-  const legacy = legacyTwoFilePathsIn(runDir, 'cli');
-  await writeFile(legacy.header, JSON.stringify(header));
-  await writeFile(legacy.log, body);
-  await rm(sessionPathsIn(runDir, 'cli').sessionDirectory, { recursive: true });
+  const sessionDirectory = sessionPathsIn(runDir, 'cli').sessionDirectory;
+  await rm(logOf(runDir));
+  await writeFile(
+    join(sessionDirectory, generationLogFilename(version)),
+    `${JSON.stringify({ type: 'session', ...header })}\n${body}`,
+  );
   return header;
 }
 
@@ -143,15 +143,14 @@ let workspace: string;
 let logs: string;
 
 /**
- * **熱身：第一次 `runCli` 的一次性成本不能算在第一條測試頭上**
- * （[#1382](https://github.com/DemianLi/nexus-agent/issues/1382)）。
+ * **熱身：第一次 `runCli` 的一次性成本不能算在第一條測試頭上**。
  *
  * 這個檔每條測試都是真的 `runCli`——整份出廠 plugin 清單（約 144 次動態 `import()`）與 agent 都從頭建。
  * 那些 import 與初始化只在**這個檔的第一次呼叫**付一次，之後都在模組快取裡：本機實測第一次約 220ms、之後約 20ms
  * （第一條測試含兩次 `runCli`，約 505ms，其餘每條 30–70ms）。冷成本因此全落在檔案裡的第一條，
  * 而那一條跟別條一樣只有預設的 5 秒。
  *
- * CI 吃緊時（#1380 第一次跑：這一份 shard import 就花 134s）冷成本放大到超過 5 秒，第一條逾時，
+ * CI 吃緊時（量過一次：這一份 shard import 就花 134s）冷成本放大到超過 5 秒，第一條逾時，
  * 其餘 34 條合計只花約 5.4 秒、一條沒掛。所以**把冷成本搬到這裡、給它一個明講的逾時**，每條測試都只量熱路徑，
  * 不放寬全域逾時、也不替某一條單獨加時間——加時間只是把一個一次性的成本繼續算在不相干的測試上。
  *
@@ -192,7 +191,7 @@ async function firstRun(): Promise<string> {
 describe('接回來的是日誌那一半', () => {
   it('上一次切成 read-only，`--resume` 回來還是 read-only，目標在但要人重新授權', async () => {
     const runDir = await firstRun();
-    const { stdout, stderr } = await cli(
+    const { stdout } = await cli(
       ['--workspace', workspace, '--resume', runDir],
       `/${PERMISSION_COMMAND_NAME}\n/${GOAL_COMMAND_NAME}\n/exit\n`,
     );
@@ -208,7 +207,7 @@ describe('接回來的是日誌那一半', () => {
     expect(stdout).toContain(
       '續接：沙箱模式、計劃模式與目標照日誌回來；日誌裡還沒有對話；會話歷史檔沒有回來',
     );
-    expect(stderr).not.toContain('[不變量]');
+    expect(relationshipViolations(await readLog(runDir))).toEqual([]);
   });
 
   it('對照：同一個工作區不給 `--resume`，起始那一格是 workspace-write', async () => {
@@ -221,7 +220,7 @@ describe('接回來的是日誌那一半', () => {
 
 describe('計劃模式跟著回來', () => {
   /**
-   * `plan/mode` 是第一顆要**熬過** `session/end-seed` 的狀態——別的配套入口都在那顆標記上
+   * `plan/mode` 是第一顆要**熬過** `session/end-seed` 的狀態——別的折疊都在那顆標記上
    * 重設，所以「在 end-seed 歸零」是這一帶最順手寫錯的那一種。驗收要接**兩次**：第二次
    * 讀到的日誌上有兩顆標記，而模式得跨過兩顆。
    */
@@ -236,14 +235,19 @@ describe('計劃模式跟著回來', () => {
     );
     expect(once.stdout).toContain(PLAN_ALREADY_ACTIVE_MESSAGE);
     // **接回來的是一個 CLI 收不了核准的狀態**：計劃交不出去，唯一的出路是人打 `/plan off`。
-    // 以前這個狀態跨不過重啟，現在跨得過，所以要在一開始就講，不是等模型被拒了才知道。
+    // 這個狀態跨得過重啟，所以要在一開始就講，不是等模型被拒了才知道。
     expect(once.stdout).toContain(RESUMED_PLAN_MODE_NOTICE);
+    const lines = once.stdout.split('\n');
+    const noticeAt = lines.indexOf(RESUMED_PLAN_MODE_NOTICE);
+    expect(noticeAt).toBeGreaterThan(lines.findIndex((line) => line.startsWith('會話日誌：')));
+    expect(noticeAt).toBeLessThan(lines.findIndex((line) => line.startsWith('續行：')));
+    expect(once.stderr).not.toContain(RESUMED_PLAN_MODE_NOTICE);
     const twice = await cli(
       ['--workspace', workspace, '--resume', runDir],
       `/${PLAN_COMMAND_NAME}\n/exit\n`,
     );
     expect(twice.stdout).toContain(PLAN_ALREADY_ACTIVE_MESSAGE);
-    expect(twice.stderr).not.toContain('[不變量]');
+    expect(relationshipViolations(await readLog(runDir))).toEqual([]);
 
     const events = await readLog(runDir);
     expect(events.filter((event) => event.type === 'session/end-seed')).toHaveLength(2);
@@ -275,8 +279,8 @@ describe('往原檔續寫', () => {
   it('seq 從上一次的長度接下去，中間只有一顆 `session/end-seed`，header 升到這一版', async () => {
     const runDir = await firstRun();
     const before = await readLog(runDir);
-    // 讓這一份看起來是上一版寫的舊兩檔：續接要把它遷成這一版的世代（續寫進去的是這一版的詞彙）。
-    const header = await toLegacyTwoFile(runDir, LEGACY_TWO_FILE_FORMAT_VERSION);
+    // 讓這一份看起來是上一版寫的世代檔：續接要把它遷成這一版的世代（續寫進去的是這一版的詞彙）。
+    const header = await toOlderGeneration(runDir, LEGACY_TWO_FILE_FORMAT_VERSION);
 
     await cli(['--workspace', workspace, '--resume', runDir]);
 
@@ -297,7 +301,7 @@ describe('往原檔續寫', () => {
 describe('接第二次', () => {
   /**
    * 續接 → 做事 → 離開 → 再續接，是一般使用者的路徑。第二次讀到的是**自己這一版蓋過的
-   * header**，seed 裡已經有一顆 end-seed，而配套入口要認的是**最後那一顆**。
+   * header**，seed 裡已經有一顆 end-seed，而讀方要認的是**最後那一顆**。
    */
   it('中間有做事：兩顆 end-seed，第二次接回來的是第二段的狀態', async () => {
     const runDir = await firstRun();
@@ -305,13 +309,13 @@ describe('接第二次', () => {
       ['--workspace', workspace, '--resume', runDir],
       `/${PERMISSION_COMMAND_NAME} workspace-write\n說點什麼\n/exit\n`,
     );
-    const { stdout, stderr } = await cli(
+    const { stdout } = await cli(
       ['--workspace', workspace, '--resume', runDir],
       `/${PERMISSION_COMMAND_NAME}\n說點什麼\n/exit\n`,
     );
 
     expect(stdout).toContain('起始 mode: workspace-write（從續接的日誌來）');
-    expect(stderr).not.toContain('[不變量]');
+    expect(relationshipViolations(await readLog(runDir))).toEqual([]);
     const after = await readLog(runDir);
     expect(after.map((event) => event.seq)).toEqual(after.map((_, index) => index));
     expect(after.filter((event) => event.type === 'session/end-seed')).toHaveLength(2);
@@ -333,7 +337,7 @@ describe('接第二次', () => {
     const twice = await readLog(runDir);
 
     expect(twice).toEqual(once);
-    // 尾巴是 end-seed 加上續接寫的 `session/resumed`（#1138）；第二次內容相同不疊，所以兩次一模一樣。
+    // 尾巴是 end-seed 加上續接寫的 `session/resumed`；第二次內容相同不疊，所以兩次一模一樣。
     expect(twice.slice(-2).map((event) => event.type)).toEqual([
       'session/end-seed',
       'session/resumed',
@@ -342,12 +346,6 @@ describe('接第二次', () => {
 });
 
 describe('尾巴', () => {
-  /**
-   * 上一個行程當在輪中、一個命令沒落定、最後一行寫到一半——三件事都是當掉的常態。
-   *
-   * 截掉半行是讀方的事，不重設 turn 與命令的開關是配套入口的事；三件任何一件沒做，
-   * 這一條都會紅：半行會讓續寫的第一行黏成壞行，另外兩件會讓 stderr 出現 `[不變量]`。
-   */
   it('當在輪中、命令沒落定、最後一行寫到一半：接得回來，不報違規，半行被截掉', async () => {
     const runDir = await firstRun();
     const logPath = logOf(runDir);
@@ -365,15 +363,15 @@ describe('尾巴', () => {
     await appendFile(logPath, `${tail.map((event) => JSON.stringify(event)).join('\n')}\n`);
     await appendFile(logPath, '{"type":"turn/end","seq":');
 
-    const { stderr } = await cli(
+    await cli(
       ['--workspace', workspace, '--resume', runDir],
       `/${PERMISSION_COMMAND_NAME}\n說點什麼\n/exit\n`,
     );
 
-    expect(stderr).not.toContain('[不變量]');
+    expect(relationshipViolations(await readLog(runDir))).toEqual([]);
     const after = await readLog(runDir);
     expect(after.map((event) => event.seq)).toEqual(after.map((_, index) => index));
-    // 當掉那一輪的收尾補在 end-seed 前面（#721）；命令沒落定那一顆不屬於這張卡，沒有補。
+    // 當掉那一輪的收尾補在 end-seed 前面；命令沒落定那一顆沒有補。
     expect(after[next + 2]).toMatchObject({
       type: 'turn/end',
       seq: next + 2,
@@ -383,9 +381,9 @@ describe('尾巴', () => {
   });
 
   /**
-   * 當掉那一輪的收尾寫回檔上（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）：一次工具呼叫記了
+   * 當掉那一輪的收尾寫回檔上：一次工具呼叫記了
    * `tool/call`、沒有結果，續接之後檔上依序是原有事件、補的 `tool/result`、`turn/end {interrupted}`、
-   * `session/end-seed`；不變量不報；再接一次不重補。拿掉寫回那一步，這一條會紅。
+   * `session/end-seed`；跨筆關係沒有違規；再接一次不重補。拿掉寫回那一步，這一條會紅。
    */
   it('當在工具呼叫中：補結與 turn/end interrupted 寫在 end-seed 前面，再接一次不重補', async () => {
     const runDir = await firstRun();
@@ -398,8 +396,8 @@ describe('尾巴', () => {
     ].map((event, index) => ({ ...event, seq: next + index, time: 1 }));
     await appendFile(logPath, `${tail.map((event) => JSON.stringify(event)).join('\n')}\n`);
 
-    const { stderr } = await cli(['--workspace', workspace, '--resume', runDir]);
-    expect(stderr).not.toContain('[不變量]');
+    await cli(['--workspace', workspace, '--resume', runDir]);
+    expect(relationshipViolations(await readLog(runDir))).toEqual([]);
     const once = await readLog(runDir);
     expect(once.map((event) => event.seq)).toEqual(once.map((_, index) => index));
     expect(once.slice(next + 2, next + 5).map((event) => event.type)).toEqual([
@@ -445,9 +443,9 @@ describe('尾巴', () => {
     ].map((event, index) => ({ ...event, seq: next + index, time: 1 }));
 
   /**
-   * 三種殘局一次補齊（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）：記過 `tool/call` 的「結果不明」、
+   * 三種殘局一次補齊：記過 `tool/call` 的「結果不明」、
    * 回覆裡要了卻沒記到 `tool/call` 的「還沒開始」、沒結尾的 `model/start`。順序是結果、`model/end`、`turn/end`，都在 `end-seed` 前面；
-   * 不變量不報（「還沒開始」的結果沒有前面的 `tool/call`，明文放行）；再接一次不重補。
+   * 跨筆關係沒有違規（「還沒開始」的結果沒有前面的 `tool/call`，明文放行）；再接一次不重補。
    */
   it('當在一批工具中間：結果不明、還沒開始、model/end 與 turn/end 依序補齊，再接一次不重補', async () => {
     const runDir = await firstRun();
@@ -460,8 +458,8 @@ describe('尾巴', () => {
         .join('\n')}\n`,
     );
 
-    const { stderr } = await cli(['--workspace', workspace, '--resume', runDir]);
-    expect(stderr).not.toContain('[不變量]');
+    await cli(['--workspace', workspace, '--resume', runDir]);
+    expect(relationshipViolations(await readLog(runDir))).toEqual([]);
     const once = await readLog(runDir);
     expect(once.map((event) => event.seq)).toEqual(once.map((_, index) => index));
     expect(once.slice(next + 4, next + 8).map((event) => event.type)).toEqual([
@@ -504,8 +502,8 @@ describe('尾巴', () => {
     ];
     await appendFile(logPath, `${tail.map((event) => JSON.stringify(event)).join('\n')}\n`);
 
-    const { stderr } = await cli(['--workspace', workspace, '--resume', runDir]);
-    expect(stderr).not.toContain('[不變量]');
+    await cli(['--workspace', workspace, '--resume', runDir]);
+    expect(relationshipViolations(await readLog(runDir))).toEqual([]);
     const once = await readLog(runDir);
     expect(once.map((event) => event.seq)).toEqual(once.map((_, index) => index));
     expect(once.slice(next + 4, next + 9).map((event) => event.type)).toEqual([
@@ -527,13 +525,12 @@ describe('尾巴', () => {
 });
 
 /**
- * 日誌裡的模式名認不得（[#699](https://github.com/DemianLi/nexus-agent/issues/699)）。
+ * 日誌裡的模式名認不得。
  *
- * 讀回時不擋——jsonl store 不看酬載，`recordedSandboxMode` 原樣交出去——所以接得回來；
- * 對它的回應是 sandbox-policy 的配套入口在重播時報違規，CLI 印成 `[不變量]` 走 stderr。
+ * 讀回時不擋——jsonl store 不看酬載，`recordedSandboxMode` 原樣交出去——所以接得回來，也沒有人回報那個值。
  */
 describe('認不得的沙箱模式', () => {
-  it('最後一顆 `sandbox/mode` 被改成 bogus：接得回來，stderr 報出帶 bogus 的違規', async () => {
+  it('最後一顆 `sandbox/mode` 被改成 bogus：接得回來，照日誌上那個值起算', async () => {
     const runDir = await firstRun();
     const logPath = logOf(runDir);
     // 逐行改，只動最後一顆 `sandbox/mode` 的 `data.mode`：`/permission read-only` 的 `command/run`
@@ -550,18 +547,14 @@ describe('認不得的沙箱模式', () => {
       `${[headerLine, ...rewritten.map((event) => JSON.stringify(event))].join('\n')}\n`,
     );
 
-    const { stdout, stderr } = await cli(['--workspace', workspace, '--resume', runDir]);
+    const { stdout } = await cli(['--workspace', workspace, '--resume', runDir]);
 
-    // 前提：真的是從日誌接回來的那一格，不是預設。
     expect(stdout).toContain('起始 mode: bogus');
-    expect(stderr).toContain('[不變量] invariant violated by "@nexus/plugin-sandbox-policy"');
-    expect(stderr).toContain(`seq ${String(last)}`);
-    expect(stderr).toContain('"bogus"');
   });
 });
 
 describe('讀不了的時候在什麼都還沒起來之前就講', () => {
-  // #1508：壞行之後**有收尾**才是壞檔（落在已收尾的輪中間）；沒有收尾的壞行是當機的尾巴，續接時丟掉。
+  // 壞行之後**有收尾**才是壞檔（落在已收尾的輪中間）；沒有收尾的壞行是當機的尾巴，續接時丟掉。
   // 這兩條的日誌只有命令、沒有輪，所以壞行之後補一顆完整的 `turn/end` 才站得住「壞檔」。
   const CLOSER = `${JSON.stringify({ type: 'turn/end', seq: 999, time: 1, data: { reason: { kind: 'done' } } })}\n`;
 
@@ -598,7 +591,7 @@ describe('讀不了的時候在什麼都還沒起來之前就講', () => {
     await expect(cli(['--resume', runDir])).rejects.toThrow(/檔案沒有壞，是比這一版新/);
   });
 
-  // #1559 N0646：錯誤訊息本身不帶路徑，CLI 的終端機是本機使用者自己的，所以另印一行。
+  // 錯誤訊息本身不帶路徑，CLI 的終端機是本機使用者自己的，所以另印一行。
   it('版本比這一版新：終端機印出原始日誌在哪裡', async () => {
     const runDir = await firstRun();
     const log = await plantNewerGeneration(runDir);
@@ -715,7 +708,7 @@ describe('屬於哪個目錄', () => {
 });
 
 /**
- * 跑在哪個工作區底下（[#504](https://github.com/DemianLi/nexus-agent/issues/504)）。
+ * 跑在哪個工作區底下。
  *
  * **`cwd` 那一格分不出這件事**：`--workspace` 照 cwd 解析，所以下面每一條都站在**同一個
  * `process.cwd()`**——上面那個 describe 的守衛全程放行，紅起來的只可能是這一道。
@@ -763,7 +756,7 @@ describe('屬於哪個工作區', () => {
   });
 
   /**
-   * **跟 `cwd` 那一格相反的那一條，而且它是這張卡最容易被做錯的地方。** 照抄
+   * **跟 `cwd` 那一格相反的那一條，也是最容易做錯的地方。** 照抄
    * `assertSameCwd` 的「沒記也拒」會讓格式 13 出貨那天，每一份跑在工作區底下的舊日誌
    * 永久接不回來。
    */

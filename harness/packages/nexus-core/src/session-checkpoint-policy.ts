@@ -1,6 +1,6 @@
 /**
  * 一輪之中的**耐久檢查點**：模型請求之前、工具動手之前，先把這次呼叫所屬的那一份
- * 會話日誌排空到耐久（[#599](https://github.com/DemianLi/nexus-agent/issues/599)）。
+ * 會話日誌排空到耐久。
  *
  * ## 照 dsh
  *
@@ -20,7 +20,7 @@
  * ## 為什麼要有它
  *
  * 持久化的寫回窗口（{@link ./session-persistence.ts}，10ms）只限制「有意的批次等待」，不限制
- * 事件迴圈排不排得到它。實測（#599）：腳本模型一整輪都是 microtask，窗口到一輪結束都沒觸發過；
+ * 事件迴圈排不排得到它。實測：腳本模型一整輪都是 microtask，窗口到一輪結束都沒觸發過；
  * 行程第一條 thread 還有約 240ms 的同步工作。所以畫面回到就緒的那一刻，**整輪還只在記憶體
  * 裡**，這時一個強制結束（收尾中的第二次 Ctrl-C、`kill -9`、當機）會讓整輪連檔案都不見。
  * 有了它，使用者那句話與之前每一步都在模型被叫之前落地，強制結束最多丟最後一步的尾巴——
@@ -36,7 +36,7 @@
  *    自己的 `wrapModelCall` 裡直接 `request.model.invoke`（{@link ./summarization.ts}），不經過
  *    這一顆。緊接著的那次主呼叫仍會先排空，摘要寫下的事件在那時一起落地。
  * 3. **載體是 `@nexus/core` 的子路徑**，不是獨立套件；建構與排位由 fold 決定，這個條目只負責
- *    「在場、可以被 disabled」，同 {@link ./model-usage.ts | modelUsagePlugin}。
+ *    「在場、可以被 disabled」，同 `@nexus/plugin-model-usage`。
  *
  * ## 副作用：工具卡多半收到兩顆 `tool-finished`
  *
@@ -154,7 +154,7 @@ export function createSessionCheckpointMiddleware(sessions: CheckpointSessions):
 /**
  * 耐久檢查點的**設定條目**。
  *
- * **一顆服務都不註冊，`apply` 是空的**，形狀同 {@link ./model-usage.ts | modelUsagePlugin}：
+ * **一顆服務都不註冊，`apply` 是空的**，形狀同 `@nexus/plugin-model-usage`：
  * 沒有設定，而且組裝點也沒有旗標，所以只有兩態——條目被明著關掉、或照預設掛著。這一列
  * 因此**沒有 `config`**：寫了也沒有作用（`parseEntryConfig` 照 dsh 原樣交下去、不驗，產品路徑上啟動時印警告）。
  *

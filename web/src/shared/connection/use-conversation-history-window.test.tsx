@@ -7,9 +7,10 @@ import { JUMP_PAGE_MESSAGES, useConversation } from '@/shared/connection/use-con
 import type { PlanScanOutcome } from '@/shared/connection/plan-document';
 import { THREAD_PROTOCOL_ERROR_PAGE_TEXT } from '@/shared/connection/thread-protocol-error';
 import { Script } from '@/test/conversation-frames';
+import { tick } from '@/test/scripted-client';
 
 /**
- * 畫面上那段歷史碰上重連時怎麼辦（#1601）：重連時歷史被拒保留畫面（`N1345`）、「載入更早的」碰上換代整份丟掉（`N1372`）、
+ * 畫面上那段歷史碰上重連時怎麼辦：重連時歷史被拒保留畫面（`N1345`）、「載入更早的」碰上換代整份丟掉（`N1372`）、
  * `loadThrough` 一頁一頁載到指定位置、一次接上（`N1356`）。退避與重接的主線在 `use-conversation-reconnect.test.tsx`。
  */
 
@@ -88,14 +89,6 @@ function scriptedClient(answers: (ThreadHistoryOutcome | Deferred<ThreadHistoryO
     slashList: async () => ({ kind: 'ok', commands: [] }),
   } as unknown as WireClient;
   return { client, openEvents, threadHistory, latest: () => lines[lines.length - 1]! };
-}
-
-async function tick(ms = 0) {
-  await act(async () => {
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-    if (ms > 0) await vi.advanceTimersByTimeAsync(ms);
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-  });
 }
 
 /** 亂數固定在 0，第 1 次重試等 250ms（見 `use-conversation-reconnect.test.tsx`）。 */
@@ -527,7 +520,7 @@ describe('findPlan：計劃分頁的旁路掃描（#1798）', () => {
 });
 
 /**
- * **真的 `createWireClient`**，只注入 `fetch`（#1866）：歷史照 `beforeSeq` 回測試排好的頁（第一頁不帶 `beforeSeq`，鍵是 `first`），
+ * **真的 `createWireClient`**，只注入 `fetch`：歷史照 `beforeSeq` 回測試排好的頁（第一頁不帶 `beforeSeq`，鍵是 `first`），
  * 壞資料由 client 自己的 `readHistory` 驗出來、拋 `WireProtocolError`；測試不自己丟替身。下行開著、一顆都不送。
  */
 function wiredHistory() {

@@ -1,50 +1,82 @@
 /**
  * `@nexus/plugin-mcp`——把一台外部 MCP server 的工具接進 agent。
  *
- * **樹上的函式插件**（#2533），具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**。**一列對一台 server**：
+ * **新插件契約**（`@nexus/sdk/v2`，`contract: 'v2'`），具名匯出 `manifest`／`plugin`／`apply`，**沒有 default**。**一列對一台 server**：
  * 同一顆插件掛多列是合法的，`serverName: 'github'` 與 `serverName: 'linear'` 兩列的工具各在 `mcp__github__*` 與 `mcp__linear__*`
  * 底下。同一條 thread 上兩列用同一個 `serverName`，後來那一列在連線之前就拋（{@link mountServer}）。
  *
- * 連線用 `@modelcontextprotocol/client` 的 SDK client（`connection.ts`），重連監督自己做（`supervisor.ts`）。每顆工具是一個
- * `NexusTool`，`parameters` 是 server 給的 `inputSchema` 原樣（`rawParameters: true`），一次呼叫做什麼見 `tool-call.ts`。
+ * 連線用 `@modelcontextprotocol/client` 的 SDK client；連線、重連監督、一次呼叫怎麼做與連線池在 `@nexus/mcp-pool`
+ * （`connection.ts`、`supervisor.ts`、`tool-call.ts`、`pool.ts`）。每顆工具是一個
+ * `NexusTool`，`parameters` 是 server 給的 `inputSchema` 原樣（`rawParameters: true`）。
  */
 
 import type { Tool } from '@modelcontextprotocol/client';
-import type { Context } from '@nexus/cordis';
 import { CHANNEL_SERVICE } from '@nexus/approval-channel';
 import type { ApprovalChannel } from '@nexus/approval-channel';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { toolsToken } from '@nexus/tools';
-import type { NexusTool, ToolAdmission, ToolThread } from '@nexus/tools';
+import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
+import {
+  FIRST_CONNECT_WAIT_MS,
+  MCP_CREDENTIALS_SERVICE,
+  MCP_GUARD_SERVICE,
+  MCP_HOST_BRIDGE_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_PLUGIN_NAME,
+  MCP_POOL_SERVICE,
+  MCP_SANDBOX_SERVICE,
+} from '@nexus/tools';
+import type {
+  HostInterfaceHandle,
+  NexusTool,
+  ToolAdmission,
+  ToolRegistry,
+  ToolThread,
+} from '@nexus/tools';
 import { z } from 'zod';
 import { SERVER_NAME_PATTERN, publicToolName } from './names.js';
-import { mcpApprovalGate, mcpApprovalSchema, unknownExempt } from './approval.js';
-import { attemptsOn, closeGeneration, isRequestTimeout, probeLiveness } from './connection.js';
+import { mcpApprovalRules, mcpApprovalSchema, unknownExempt } from './approval.js';
 import {
+  attemptsOn,
+  closeGeneration,
   envValueSchema,
   headerValueSchema,
-  MCP_CREDENTIALS_SERVICE,
+  isRequestTimeout,
+  isSessionExpired,
+  probeLiveness,
+  reconnectSchema,
   resolveCredentials,
-} from './credentials.js';
-import type { McpCredentials, ResolvedCredentials } from './credentials.js';
-import type { Generation, RequestOptions, SdkClient } from './connection.js';
-import type { Redactor } from './redact.js';
+  Supervisor,
+} from '@nexus/mcp-pool';
+import type {
+  Acquired,
+  Generation,
+  McpConnectionPool,
+  McpCredentials,
+  ReconnectPolicy,
+  Redactor,
+  RequestOptions,
+  ResolvedCredentials,
+  SdkClient,
+} from '@nexus/mcp-pool';
 import { asAbort, ensureHub } from './hub.js';
 import { HostMcpClient } from './host-pool.js';
 import type { HostCaller } from './host-pool.js';
-import { MCP_POOL_SERVICE } from './pool.js';
-import type { Acquired, McpConnectionPool } from './pool.js';
-import { Supervisor, reconnectSchema } from './supervisor.js';
-import type { ReconnectPolicy } from './supervisor.js';
 import type { McpResourceRequest, McpSource } from './hub.js';
 
 export { publicToolName, SERVER_NAME_PATTERN } from './names.js';
 export { RESOURCE_TOOL_NAMES, UNTRUSTED_CONTENT_PROMPT } from './hub.js';
-export { reconnectSchema } from './supervisor.js';
+export { reconnectSchema } from '@nexus/mcp-pool';
 export { approvalReason, mcpApprovalSchema } from './approval.js';
 export type { McpApproval } from './approval.js';
-export type { ReconnectPolicy } from './supervisor.js';
-export { FIRST_CONNECT_WAIT_MS, MCP_POOL_SERVICE, McpConnectionPool } from './pool.js';
+export type { McpCredentialUse, McpCredentials, ReconnectPolicy } from '@nexus/mcp-pool';
+export {
+  FIRST_CONNECT_WAIT_MS,
+  MCP_CREDENTIALS_SERVICE,
+  MCP_GUARD_SERVICE,
+  MCP_HOST_BRIDGE_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_POOL_SERVICE,
+  MCP_SANDBOX_SERVICE,
+};
 export {
   DEFAULT_REBIND_WAIT_MS,
   HOST_CODES,
@@ -52,15 +84,6 @@ export {
   MCP_HOST_SERVICE,
 } from './host-pool.js';
 export type { HostCaller, HostOpenOptions } from './host-pool.js';
-export type { Acquired, McpConnectionPoolOptions, SharedConnection } from './pool.js';
-export {
-  AUTHORIZATION_HEADER_NAMES,
-  CREDENTIAL_REF_PATTERN,
-  hostHeaders,
-  MCP_CREDENTIALS_SERVICE,
-  redactorFor,
-} from './credentials.js';
-export type { HostHeaders, McpCredentialUse, McpCredentials } from './credentials.js';
 
 /** 帶出處標頭的 server 指引預設上限（UTF-8 位元組），照 dsh 的 `maxInstructionBytes`。 */
 export const DEFAULT_MAX_INSTRUCTION_BYTES = 32_768;
@@ -74,24 +97,11 @@ export const DEFAULT_LIVENESS_TIMEOUT_MS = 15_000;
 /** {@link McpConfig.livenessTimeoutMs} 的上限：SDK 直接交給 `setTimeout`，超過就溢位成約 1 毫秒，呼叫一逾時就判定卡死。 */
 export const MAX_LIVENESS_TIMEOUT_MS = 2_147_483_647;
 
-/**
- * 宿主給的 host 服務：把一列設定換成 Rust 宿主 `mcp/client` 的 `open` 收的 `server`（HTTP 的 headers 代入、`credentialHeaders`；
- * stdio 的 command 絕對路徑、整份 env、`credentialEnv`），不能換就拋。有它、又有 {@link MCP_HOST_BRIDGE_SERVICE}，這條 thread 的 MCP 連線走宿主，
- * 不自己連、也不用 {@link MCP_POOL_SERVICE}。
- */
-export const MCP_HOST_ROW_SERVICE = 'mcpHostRow';
-
 /** {@link MCP_HOST_ROW_SERVICE} 收到的東西：連線之前已經照沙箱包過的設定，與解析好的憑證。 */
 export type McpHostRowBuilder = (
   config: McpConfig,
   credentials: ResolvedCredentials,
 ) => { readonly serverName: string } & Readonly<Record<string, unknown>>;
-
-/** 宿主門面在插件服務表上的名字，同 `@nexus/host-bridge` 的 `HOST_BRIDGE_SERVICE`（harness 有一支測試釘住兩邊相等；外掛不相依那個套件）。 */
-export const MCP_HOST_BRIDGE_SERVICE = 'hostBridge';
-
-/** 宿主給的 host 服務：把宣告了 `sandbox` 的 stdio 設定換成包過的 command 與 args。不能套就拋。 */
-export const MCP_SANDBOX_SERVICE = 'mcpSandbox';
 
 /** {@link MCP_SANDBOX_SERVICE} 收到的東西。 */
 export interface McpSandboxRequest {
@@ -108,9 +118,6 @@ export interface McpSandboxRequest {
 export type McpSandboxWrapper = (
   request: McpSandboxRequest,
 ) => Promise<{ readonly command: string; readonly args: readonly string[] }>;
-
-/** 宿主給的 host 服務：沒宣告 `sandbox` 的 stdio 也包一層，宿主行程被硬殺時子行程跟著走（#2197）。包不了回 `undefined`，照舊直接起。 */
-export const MCP_GUARD_SERVICE = 'mcpGuard';
 
 /** {@link MCP_GUARD_SERVICE} 收到的東西。 */
 export type McpGuardRequest = Pick<McpSandboxRequest, 'command' | 'args' | 'cwd' | 'path'>;
@@ -140,7 +147,7 @@ export const mcpStdioConnectionSchema = z.strictObject({
    * server 的憑證（例如 `GITHUB_TOKEN`）得明著寫在這裡，同名時這一格的值蓋過父環境的。
    *
    * 值可以是字串，或 `{ credential: <名字> }`：建連線那一刻向宿主的憑證服務要值、代入（[#1989](https://github.com/DemianLi/nexus-agent/issues/1989)，
-   * 見 [`credentials.ts`](./credentials.ts)）。秘密寫成引用，設定裡只有名字。
+   * 見 `@nexus/mcp-pool` 的 `credentials.ts`）。秘密寫成引用，設定裡只有名字。
    */
   env: z.record(z.string(), envValueSchema).optional(),
   /** 子行程的工作目錄。 */
@@ -239,7 +246,7 @@ export const mcpConfigSchema = z.strictObject({
    * 連線掉了之後的自動重連（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)），欄位與預設照 dsh 的
    * `reconnect`：`enabled`（`true`）、`initialDelayMs`（500，每次連續失敗加倍）、`maxDelayMs`（30000，退避上限，也是穩定多久
    * 之後失敗次數歸零）、`maxAttempts`（10）。掛上之後才掉的線照這份重連；掛上那一刻就連不上的列，serve（有連線池）照同一份在背景
-   * 重試，CLI 不重連（見 `supervisor.ts` 檔頭偏離 5）。
+   * 重試，CLI 不重連（見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 5）。
    */
   reconnect: reconnectSchema.default(() => reconnectSchema.parse({})),
   /**
@@ -263,7 +270,7 @@ export const mcpConfigSchema = z.strictObject({
 /** 驗過的設定。 */
 export type McpConfig = z.infer<typeof mcpConfigSchema>;
 
-/** 一列 mcp 的 config 輸入面（`Config` 解析之前）：清單與測試照這個形狀寫。 */
+/** 一列 mcp 的 config 輸入面（`mcpConfigSchema` 解析之前）：清單與測試照這個形狀寫。 */
 export type McpPluginOptions = z.input<typeof mcpConfigSchema>;
 
 /** `thread.shared` 上放已預留的 `serverName` 的那一格。 */
@@ -283,10 +290,10 @@ const SERVERS = Symbol('mcp:servers');
  *   交出一則警告，那一列照樣掛上、這台伺服器沒有工具。寫 `failOnStartupError: true` 才拋。
  *
  * **掛上那一刻就連不上的列，這一條 thread 補不了工具**：一條 thread 組好之後工具就定了（`harness/packages/nexus-core/src/load.ts` 檔頭）。
- * serve 有連線池（[`pool.ts`](./pool.ts)，[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）在背景重試，連上之後組的 thread 有工具，
+ * serve 有連線池（`@nexus/mcp-pool` 的 `pool.ts`，[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）在背景重試，連上之後組的 thread 有工具，
  * 之前組好的沒有；CLI 不在背景重試首連。
  *
- * **掛上之後才掉的線會自動重連**（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)），見 [`supervisor.ts`](./supervisor.ts) 檔頭：
+ * **掛上之後才掉的線會自動重連**（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)），見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭：
  * 已註冊的工具物件換不掉，所以註冊的物件把呼叫委派給目前這一代連線。
  *
  * **每條 thread 才有的狀態一律活在這裡**：行程級的 {@link apply} 只登記來源；工具、閘門、隱藏規則與 hub 每條
@@ -294,9 +301,14 @@ const SERVERS = Symbol('mcp:servers');
  *
  * @param thread - 這條 thread。
  * @param declared - 驗過的設定。
+ * @param hosts - 宿主介面的 handle（`consumes`，`provider: host`）；沒給或缺席的介面當宿主沒提供。
  * @throws 同一條 thread 上已有一列掛了同一個 `serverName`；寫了 `failOnStartupError: true` 而這一列起不來。
  */
-export async function mountServer(thread: ToolThread, declared: McpConfig): Promise<void> {
+export async function mountServer(
+  thread: ToolThread,
+  declared: McpConfig,
+  hosts: McpHostInterfaces = {},
+): Promise<void> {
   const { serverName } = declared;
   // 名字先佔住，在連線之前：重名是設定寫錯，不是伺服器不在，這一列失敗、不收成警告。
   const slots = thread.shared as { [SERVERS]?: Set<string> };
@@ -315,8 +327,8 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
   try {
     config = await wrapStdio(
       declared,
-      thread.services.get(MCP_SANDBOX_SERVICE) as McpSandboxWrapper | undefined,
-      thread.services.get(MCP_GUARD_SERVICE) as McpGuardWrapper | undefined,
+      await hosts[MCP_SANDBOX_SERVICE]?.forThread(thread),
+      await hosts[MCP_GUARD_SERVICE]?.forThread(thread),
     );
   } catch (error) {
     unreachable(thread, declared, error);
@@ -330,7 +342,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
   try {
     credentials = resolveCredentials(
       config,
-      thread.services.get(MCP_CREDENTIALS_SERVICE) as McpCredentials | undefined,
+      await hosts[MCP_CREDENTIALS_SERVICE]?.forThread(thread),
     );
   } catch (error) {
     unreachable(thread, config, error);
@@ -338,17 +350,16 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
   }
   // 掛了 `MCP_HOST_ROW_SERVICE`（per-thread，#3000）就經宿主：連線在宿主那邊，整台一份；這一側向宿主門面 `open` 一份綁定，其餘（工具、核准、資源）照舊。
   // 門面由 harness 給：thread 組裝時是接著宿主的那一個；啟動時的試組（前台與對話行程都有）給的是不連線的門面，`open` 當場回空清單，只驗這一列的設定。
-  const hostRow = thread.services.get(MCP_HOST_ROW_SERVICE) as McpHostRowBuilder | undefined;
+  const hostRow = await hosts[MCP_HOST_ROW_SERVICE]?.forThread(thread);
   const hostBridge = thread.services.get(MCP_HOST_BRIDGE_SERVICE) as HostCaller | undefined;
   const throughHost = hostRow !== undefined && hostBridge !== undefined;
   // 沒走宿主時：宿主給了連線池（serve，#1677）就向池取用，一份設定整台一份連線；沒給（CLI）照舊這次組裝自己連。
-  const pool = throughHost
-    ? undefined
-    : (thread.services.get(MCP_POOL_SERVICE) as McpConnectionPool | undefined);
+  const pool = throughHost ? undefined : await hosts[MCP_POOL_SERVICE]?.forThread(thread);
   if (pool !== undefined) {
     await applyShared(thread, config, await pool.acquire(config, elicitation, credentials));
     return;
   }
+  let hostClient: HostMcpClient | undefined;
   const attempts = attemptsOn(
     config,
     elicitation,
@@ -363,6 +374,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
             },
           });
           track(client as never);
+          hostClient = client;
           return client as never;
         }
       : undefined,
@@ -377,7 +389,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
   const report = (message: string): void => {
     logger.warn(message);
   };
-  // dsh 這幾句是 error 級；插件 logger 只有 warn，所以退成 warn（`supervisor.ts` 檔頭偏離 6）。
+  // dsh 這幾句是 error 級；插件 logger 只有 warn，所以退成 warn（`@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 6）。
   const error = report;
   try {
     // 首連與重連、池走同一個 `connectGeneration`（#1572 N0516）：`taskSupport: 'required'` 的拒絕與指引上限只寫一處。
@@ -392,8 +404,8 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
       registered.push(thread.register(tool));
     }
     // 閘門跟工具一起進 `registered`：下面任何一步收住或拋，它跟工具一起撤掉，不留一位擋著不存在的工具的 listener。
-    const gate = mcpApprovalGate(serverName, config.approval, rawNameOf);
-    if (gate !== undefined) registered.push(thread.gate(gate));
+    const rules = mcpApprovalRules(serverName, config.approval, rawNameOf);
+    if (rules !== undefined) registered.push(thread.gateRules!(rules));
     const unknown = unknownExempt(config.approval, rawNameOf.values());
     if (unknown.length > 0) {
       thread.logger.warn(
@@ -427,10 +439,10 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
       first,
     ));
     // 放棄重連之後，這一台的工具對模型隱藏（dsh 此時把工具從註冊表撤掉；我們的註冊表在組裝之後撤了沒有效果，
-    // 所以改在每次模型呼叫前把它們從請求的工具清單拿掉，見 `supervisor.ts` 檔頭偏離 4）。
+    // 所以改在每次模型呼叫前把它們從請求的工具清單拿掉，見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 4）。
     registered.push(
       thread.admit(
-        hiddenAfterGiveUp(names, () => current.gaveUp),
+        hiddenAfterGiveUp(names, () => current.gaveUp || hostClient?.hidden === true),
         {
           name: `mcp-tools-guard:${serverName}`,
         },
@@ -469,7 +481,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
   thread.onDispose(async () => {
     unregisterSource?.();
     // 取消待跑的重連、等進行中的那次收斂、收掉 client，整段一個期限（#1543）。收 client 在監督者的 `release` 裡，算在同一個期限內；
-    // 期限到了還在握手的嘗試，見 `supervisor.ts` 偏離 6。
+    // 期限到了還在握手的嘗試，見 `@nexus/mcp-pool` 的 `supervisor.ts` 偏離 6。
     await supervisor.dispose();
   });
 }
@@ -564,8 +576,8 @@ async function applyShared(
       registered.push(thread.register(tool));
     }
     // 閘門一份註冊表一顆，同自己連的那條（#1622）；共用的只有連線。
-    const gate = mcpApprovalGate(serverName, config.approval, rawNameOf);
-    if (gate !== undefined) registered.push(thread.gate(gate));
+    const rules = mcpApprovalRules(serverName, config.approval, rawNameOf);
+    if (rules !== undefined) registered.push(thread.gateRules!(rules));
     const unknown = unknownExempt(config.approval, rawNameOf.values());
     if (unknown.length > 0) {
       thread.logger.warn(
@@ -613,52 +625,83 @@ async function applyShared(
   thread.onDispose(unregisterSource);
 }
 
-/** 樹上那一列的插件名：橋接列的 `origin.name` 取它，embed 的審批靠它認出 mcp 的工具。 */
-export const name = 'mcp';
+/** {@link apply} 向宿主要的 `tools` handle：只用得到 `threadSource`。 */
+export type McpToolsHandle = Pick<ToolRegistry, 'threadSource'>;
 
-/** 要宿主的工具接縫 `^2.6.0`：`threadSource` 從 2.5.0 起、`ToolThread.section` 從 2.6.0 起。 */
-export const inject = injectOf(need(toolsToken, '^2.6.0'));
+const tools = defineHandle<McpToolsHandle>()('tools', '^2.12.0');
 
-/** 這一列的設定。 */
-export const Config = mcpConfigSchema;
+/** 宿主介面的 handle 宣告：選配，`provider: host`。缺席時那個介面當宿主沒提供（行為同今天）。 */
+const hostInterface = <const N extends string, T>(token: N) =>
+  defineHandle<HostInterfaceHandle<T>>()(token, '^1.0.0', { optional: true, provider: 'host' });
 
-/** 樹上的宣告：不提供服務，只用工具接縫；每條 thread 組的時候才掛 server，改設定從下一條 thread 起生效。 */
-export const manifest = defineManifest({
-  id: 'mcp',
+const hostPool = hostInterface<typeof MCP_POOL_SERVICE, McpConnectionPool>(MCP_POOL_SERVICE);
+const hostRowInterface = hostInterface<typeof MCP_HOST_ROW_SERVICE, McpHostRowBuilder>(
+  MCP_HOST_ROW_SERVICE,
+);
+const hostCredentials = hostInterface<typeof MCP_CREDENTIALS_SERVICE, McpCredentials>(
+  MCP_CREDENTIALS_SERVICE,
+);
+const hostSandbox = hostInterface<typeof MCP_SANDBOX_SERVICE, McpSandboxWrapper>(
+  MCP_SANDBOX_SERVICE,
+);
+const hostGuard = hostInterface<typeof MCP_GUARD_SERVICE, McpGuardWrapper>(MCP_GUARD_SERVICE);
+
+/** {@link mountServer} 收的宿主介面 handle，鍵是介面名。 */
+export interface McpHostInterfaces {
+  readonly [MCP_POOL_SERVICE]?: HostInterfaceHandle<McpConnectionPool> | undefined;
+  readonly [MCP_HOST_ROW_SERVICE]?: HostInterfaceHandle<McpHostRowBuilder> | undefined;
+  readonly [MCP_CREDENTIALS_SERVICE]?: HostInterfaceHandle<McpCredentials> | undefined;
+  readonly [MCP_SANDBOX_SERVICE]?: HostInterfaceHandle<McpSandboxWrapper> | undefined;
+  readonly [MCP_GUARD_SERVICE]?: HostInterfaceHandle<McpGuardWrapper> | undefined;
+}
+
+/** 不提供服務，只用工具接縫；每條 thread 組的時候才掛 server，改設定從下一條 thread 起生效。 */
+export const manifest = defineManifestV2({
+  id: MCP_PLUGIN_NAME,
   version: '0.6.0',
   owner: '平台團隊',
+  contract: 'v2',
+  hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section'),
   provides: [],
-  consumes: [{ token: toolsToken.name, range: '^2.6.0' }],
+  consumes: [tools, hostPool, hostRowInterface, hostCredentials, hostSandbox, hostGuard],
   config: mcpConfigSchema,
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });
 
-/** {@link mountServer} 讀的宿主服務：`threadSource` 要先宣告，`thread.services.get` 才給。 */
-const HOST_SERVICES = [
-  CHANNEL_SERVICE,
-  MCP_POOL_SERVICE,
-  MCP_HOST_ROW_SERVICE,
-  MCP_HOST_BRIDGE_SERVICE,
-  MCP_CREDENTIALS_SERVICE,
-  MCP_SANDBOX_SERVICE,
-  MCP_GUARD_SERVICE,
-] as const;
+/**
+ * {@link mountServer} 還經 `thread.services` 讀的宿主服務：`threadSource` 要先宣告，`thread.services.get` 才給。
+ * 答題管道不是 mcp 的介面；宿主門面跟宿主列成對才走宿主，兩者都由宿主的同一次組裝給（沒有宿主時門面是回 `host_absent` 的空殼），所以留在這裡。
+ */
+const HOST_SERVICES = [CHANNEL_SERVICE, MCP_HOST_BRIDGE_SERVICE] as const;
 
 /**
  * 行程級的那一次：只登記一個逐條 thread 的來源，每條 thread 組的時候才 {@link mountServer}。
  *
- * @param ctx - 這一列的 context。
- * @param config - 驗過的設定。
  * @throws 宿主的工具接縫沒有 `threadSource`。
  */
-export function apply(ctx: Context, config: McpConfig): void {
-  const tools = service(ctx, toolsToken);
-  if (tools.threadSource === undefined) {
-    throw new Error('mcp 要宿主的 tools.threadSource()，這個宿主沒有提供');
-  }
-  tools.threadSource((thread) => mountServer(thread, config), { services: HOST_SERVICES });
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    const registry = handles.tools;
+    if (registry.threadSource === undefined) {
+      throw new Error('mcp 要宿主的 tools.threadSource()，這個宿主沒有提供');
+    }
+    const hosts: McpHostInterfaces = {
+      [MCP_POOL_SERVICE]: handles[MCP_POOL_SERVICE],
+      [MCP_HOST_ROW_SERVICE]: handles[MCP_HOST_ROW_SERVICE],
+      [MCP_CREDENTIALS_SERVICE]: handles[MCP_CREDENTIALS_SERVICE],
+      [MCP_SANDBOX_SERVICE]: handles[MCP_SANDBOX_SERVICE],
+      [MCP_GUARD_SERVICE]: handles[MCP_GUARD_SERVICE],
+    };
+    registry.threadSource((thread) => mountServer(thread, config, hosts), {
+      services: HOST_SERVICES,
+    });
+  },
+});
+
+export const apply = plugin.apply;
 
 /**
  * 連線斷了的錯誤長相：SDK 在 transport 已經關掉之後送請求是 `Not connected`，請求進行到一半被關是 `Connection closed`
@@ -725,7 +768,7 @@ function nexusToolOf(
       try {
         return await call(args, exec, client);
       } catch (error) {
-        if (isConnectionLost(error)) supervisor.down(used);
+        if (isConnectionLost(error) || isSessionExpired(error, used.sdk)) supervisor.down(used);
         else if (isRequestTimeout(error)) {
           probeLiveness(used, () => {
             supervisor.stalled(used);
@@ -777,7 +820,7 @@ function resourceSource(
             return await sdk.readResource({ uri: request.uri }, options);
         }
       } catch (error) {
-        if (isConnectionLost(error)) held.lost();
+        if (isConnectionLost(error) || isSessionExpired(error, sdk)) held.lost();
         else if (isRequestTimeout(error)) held.suspect();
         throw error;
       }

@@ -1,7 +1,7 @@
 /**
  * 提問選項的「（推薦）」字尾（[#1306](https://github.com/DemianLi/nexus-agent/issues/1306)）。
  *
- * 字尾是模型寫進標籤的：ask-user 插件要模型「你有推薦的就放第一個，並在標籤後面加上『（推薦）』」
+ * 字尾是模型寫進標籤的：ask-user 插件要模型「Put your recommendation first and end its label with 「（推薦）」」
  * （`docs/tool-catalog.md` 的 `ask_user_question`）。web 只把它從畫面上的文字拆出來畫成小標，**送出的值仍是整個標籤**——
  * 模型拿回來比對的是它自己寫的那串字。
  *

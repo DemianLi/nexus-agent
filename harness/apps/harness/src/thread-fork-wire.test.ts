@@ -1,5 +1,5 @@
 /**
- * `thread.fork`（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 刀 2）：wire 這一層。
+ * `thread.fork`：wire 這一層。
  *
  * 流程：讀來源（活的讀記憶體、不在就冷讀）、換算切點、帶 seed 建子 thread、回新 id。這一檔問的是 handler 的判斷順序、
  * 名額、讀活的、清佇列；真落盤、列表、重啟在 `serve-thread-fork.test.ts`（真 `runServe`）。
@@ -7,9 +7,7 @@
  * **零憑證、零外部連線**：agent 是空殼，冷讀由測試給。
  */
 
-import { mkdtemp, open, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { open, readdir } from 'node:fs/promises';
 
 import { AIMessage } from '@langchain/core/messages';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -35,16 +33,16 @@ import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixture
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import type { LogFileHandle, OpenLogFile } from './jsonl-session-store.js';
 import { findSession } from './session-files.fixture.js';
-import type { PumpAgent } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadForkSeed, WireHandler } from './wire-handler.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const opened: WireHandler[] = [];
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   for (const handler of opened.splice(0)) await handler.close();
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
 type HandlerOptions = Parameters<typeof createWireHandler>[0];
@@ -108,7 +106,7 @@ function rig(
       }
       const rootSeed = fork?.seed ?? seeds?.[threadId];
       return {
-        agent: {} as PumpAgent,
+        agent: fakePumpAgent(),
         commands: emptyCommandPoint(),
         dispose: async () => {},
         attachSessions: () => ({ detach: async () => {} }),
@@ -179,7 +177,7 @@ function flakyStore(inner: SessionStore, failAppends: number): SessionStore {
 
 /**
  * 開檔照真的開（世代檔的暫存檔已經 `wx` 建出來），**第一個 `wx` 把手的第一次 `writeFile`**（header 行加首批）才拋 ENOSPC：
- * 「實體化了、第一批寫不進去」（#1580）。世代檔還沒 `link` 發佈，後端整個收回。
+ * 「實體化了、第一批寫不進去」。世代檔還沒 `link` 發佈，後端整個收回。
  */
 function firstLogWriteFails(): OpenLogFile {
   let left = 1;
@@ -204,8 +202,8 @@ function firstLogWriteFails(): OpenLogFile {
 }
 
 /**
- * 第一次 `open(<暫存檔>, 'wx')` 就拋 EMFILE：會話目錄與鎖檔已經建了、世代檔的暫存檔沒開成，實體化在寫入之前就失敗
- * （#1580）。之後照真的開。
+ * 第一次 `open(<暫存檔>, 'wx')` 就拋 EMFILE：會話目錄與鎖檔已經建了、世代檔的暫存檔沒開成，實體化在寫入之前就失敗。
+ * 之後照真的開。
  */
 function firstLogOpenFails(): OpenLogFile {
   let left = 1;
@@ -227,8 +225,7 @@ async function realRig(options: {
   readonly failTitles?: number;
   readonly openLog?: OpenLogFile;
 }) {
-  const directory = await mkdtemp(join(tmpdir(), 'nexus-fork-real-'));
-  temporary.push(directory);
+  const directory = tempDir('nexus-fork-real-');
   const store = flakyStore(
     openJsonlSessionStore({
       directory,
@@ -244,7 +241,7 @@ async function realRig(options: {
     readStoredThread: async (id) => (id === 'src' ? cold('src', sourceEvents()) : undefined),
     maxThreads: 1,
     createAgent: async (_threadId: string, fork?: ThreadForkSeed) => ({
-      agent: {} as PumpAgent,
+      agent: fakePumpAgent(),
       commands: emptyCommandPoint(),
       dispose: async () => {},
       attachSessions: () => ({ detach: async () => {} }),
@@ -389,6 +386,40 @@ describe('thread.fork', () => {
     });
     expect(materialized).toBe(true);
     expect(inheritedEventCount(record.forks[0]!.fork.seed)).toBe(6);
+  });
+
+  it('冷的來源分叉不排空也不記', async () => {
+    const warnings: string[] = [];
+    const { client } = rig({
+      warn: (message) => warnings.push(message),
+      readStoredThread: async (id) => (id === 'src' ? cold('src', sourceEvents()) : undefined),
+    });
+    expect(await client.threadFork('src', 'm2')).toMatchObject({ result: { ok: true } });
+    expect(warnings).toEqual([]);
+  });
+
+  it('活的來源在交出 seed 之前排空一次；排不出去記一行、照舊分叉', async () => {
+    for (const failing of [false, true]) {
+      const live = sourceEvents();
+      const order: string[] = [];
+      const warnings: string[] = [];
+      const { client, record } = rig({
+        seeds: { src: live },
+        warn: (message) => warnings.push(message),
+        onFlush: (threadId) => {
+          order.push(`${threadId} ${String(record.forks.length)}`);
+          if (failing && threadId === 'src') throw new Error('磁碟滿了');
+        },
+        readStoredThread: async (id) => (id === 'src' ? cold('src', live) : undefined),
+      });
+      const events = await client.openEvents('src');
+      await events.return?.(undefined);
+      expect(await client.threadFork('src', 'm2')).toMatchObject({ result: { ok: true } });
+      expect(order[0]).toBe('src 0');
+      expect(warnings.filter((message) => message.includes('分叉前排空'))).toHaveLength(
+        failing ? 1 : 0,
+      );
+    }
   });
 
   it('名額滿：thread_at_capacity（協定層），不建子 thread、名額數不變', async () => {

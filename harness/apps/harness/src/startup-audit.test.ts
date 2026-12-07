@@ -24,7 +24,7 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
 import { loadDefaultPlugins, loadPluginConfig } from './plugin-config.js';
-import { seedHomePatch } from './plugin-journal.fixture.js';
+import { journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import {
@@ -79,15 +79,17 @@ const BAD_BROWSER_SESSION = '- id: browser-session\n  config:\n    maxAgeDays: 0
 const BAD_TODO = "- id: todo\n  config:\n    allowParallelInProgress: '不是布林'\n";
 
 describe('必掛的列掉了：兩個入口都起不來', () => {
-  it('名單上是 browser-session、system-prompt、background-subagents、permission-presets、goal-round-cap、turn-timeout 與 session-reference，而且比的是條目 id', () => {
-    expect([...REQUIRED_ENTRY_IDS]).toEqual([
-      'browser-session',
-      'system-prompt',
+  it('名單上是 account-policy、account-session、browser-session、system-prompt、background-subagents、permission-presets、goal-round-cap、turn-timeout 與 session-reference，而且比的是條目 id', () => {
+    expect([...REQUIRED_ENTRY_IDS].sort()).toEqual([
+      'account-policy',
+      'account-session',
       'background-subagents',
-      'permission-presets',
+      'browser-session',
       'goal-round-cap',
-      'turn-timeout',
+      'permission-presets',
       'session-reference',
+      'system-prompt',
+      'turn-timeout',
     ]);
   });
 
@@ -293,6 +295,20 @@ describe('組裝之前就拋的錯', () => {
       runServe({ argv: ['--port', '0', '--session-log', logRoot], log: () => undefined, env }),
     ).rejects.toThrow(reason);
   });
+
+  it('serve 起不來而拋出的那一刻，掉了的那一列已經記進變更紀錄：home 沒有還在寫的東西', async () => {
+    const env = homeWith('- id: session-persistence\n  config:\n    windowMs: 2147483648\n');
+    const logRoot = mkdtempSync(join(tmpdir(), 'nexus-startup-audit-log-'));
+    temporary.push(logRoot);
+
+    await expect(
+      runServe({ argv: ['--port', '0', '--session-log', logRoot], log: () => undefined, env }),
+    ).rejects.toThrow('--session-log 跟設定矛盾');
+
+    expect(readFileSync(journalPathOf(env[HARNESS_HOME_ENV] ?? ''), 'utf8')).toMatch(
+      /"op":"failed","id":"session-persistence"/u,
+    );
+  });
 });
 
 describe('掉了的列算沒掛', () => {
@@ -317,10 +333,10 @@ describe('掉了的列算沒掛', () => {
 });
 
 describe('沒有設定格式卻寫了 config：照樣掛，警告講那份設定沒有作用', () => {
-  const EXTRA = '- id: observation-policy\n  config:\n    anything: 1\n';
-  const LINE = '  observation-policy（@nexus/core/observation-policy）';
+  const EXTRA = '- id: session-checkpoint-policy\n  config:\n    anything: 1\n';
+  const LINE = '  session-checkpoint-policy（@nexus/core/session-checkpoint-policy）';
 
-  it('CLI 與 serve 都起得來，同一段警告指名它；那一列照樣掛著（先讀後改照樣在）', async () => {
+  it('CLI 與 serve 都起得來，同一段警告指名它；那一列照樣掛著（耐久檢查點照樣在）', async () => {
     const env = homeWith(EXTRA);
     const fromCli = await cli(env);
     expect(fromCli.error).toBeUndefined();
@@ -339,7 +355,7 @@ describe('沒有設定格式卻寫了 config：照樣掛，警告講那份設定
       createRegistry({ adaptTool: toLangChainTool }),
     );
     await dispose();
-    expect(registry.disabledEntries.has('observation-policy')).toBe(false);
+    expect(registry.disabledEntries.has('session-checkpoint-policy')).toBe(false);
   });
 });
 

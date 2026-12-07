@@ -1,5 +1,5 @@
 /**
- * 子代理選模型的政策走過產品路徑（[#875](https://github.com/DemianLi/nexus-agent/issues/875)）：真的 `runServe`、真的落盤，
+ * 子代理選模型的政策走過產品路徑：真的 `runServe`、真的落盤，
  * 看 root 日誌上有沒有 `subagent/model-selection-policy`。
  *
  * 要釘的：新會話在設定打開時取樣一次、而且在第一輪開始之前；續接只讀日誌，不重寫也不看現在的設定（關掉了仍在、
@@ -13,11 +13,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionEvent } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { foldTurn, serveClient } from './fixtures.js';
 import { projectKey } from './jsonl-session-store.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { sessionEventsOf } from './session-files.fixture.js';
+import { driveTurn } from './serve-under-test.fixture.js';
 
 const ON = 'src/settings/model-selection-on.patch.yml';
 const UNKNOWN = 'src/settings/model-selection-unknown.patch.yml';
@@ -42,14 +42,6 @@ async function start(root: string, patches: readonly string[]): Promise<RunningS
 async function stop(server: RunningServe): Promise<void> {
   await server.close();
   running = undefined;
-}
-
-async function driveTurn(server: RunningServe, threadId: string, prompt: string): Promise<void> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(threadId);
-  await client.runStart(threadId, prompt);
-  await foldTurn(events);
-  await events.return?.(undefined);
 }
 
 async function logOf(root: string, threadId: string): Promise<readonly SessionEvent[]> {

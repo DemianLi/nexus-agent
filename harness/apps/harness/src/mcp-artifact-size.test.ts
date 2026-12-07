@@ -1,25 +1,22 @@
 /**
- * MCP 工具結果的 artifact 不會把原始資料帶進會話日誌，也到不了瀏覽器（[#1320](https://github.com/DemianLi/nexus-agent/issues/1320)）。
+ * MCP 工具結果的 artifact 不會把原始資料帶進會話日誌，也到不了瀏覽器。
  *
  * 起一台真的 MCP server（stdio），要它回幾 MB 的內嵌資源、結構值與圖片，走完整條線——agent、會話日誌、
- * 即時串流與歷史端點——量每一層看到多大。對照 `harness/packages/nexus-plugin-mcp/src/artifact-bound.ts` 裡的實測表：
+ * 即時串流與歷史端點——量每一層看到多大。對照 `harness/packages/nexus-mcp-pool/src/artifact-bound.ts` 裡的實測表：
  * 沒有上限處理之前，內嵌資源 3 MB 就是 3 MB 的 `tool/result`。
  */
 
 import { fileURLToPath } from 'node:url';
 import { createHostServicesPlugin, SessionRegistry } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
-import { MCP_POOL_SERVICE, McpConnectionPool } from '@nexus/plugin-mcp';
-import { createWireClient } from '@nexus/wire';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { MCP_POOL_SERVICE } from '@nexus/plugin-mcp';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
+import { wireHandlerOver, wireClientOver } from './fixtures.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
-import { createWireHandler } from './wire-handler.js';
 
 const SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/fixture-server.ts', import.meta.url),
@@ -36,11 +33,11 @@ interface Measured {
   readonly history: number;
   /** 串流與歷史端點中是否出現過填充字元（原始資料漏上線的徵兆）。 */
   readonly leaked: boolean;
-  /** 會話日誌裡那則工具訊息的 content 與 artifact，序列化（#1677 驗收 K 拿來逐位元組比）。 */
+  /** 會話日誌裡那則工具訊息的 content 與 artifact，序列化（拿來逐位元組比）。 */
   readonly payload: string;
 }
 
-/** @param pool - 給了就經宿主服務交給 MCP 那一列（serve 的形狀，#1677）；省略是每列自己連（CLI 的形狀）。 */
+/** @param pool - 給了就經宿主服務交給 MCP 那一列（serve 的形狀）；省略是每列自己連（CLI 的形狀）。 */
 async function measure(tool: string, kb: number, pool?: McpConnectionPool): Promise<Measured> {
   const model = new ScriptedChatModel({
     turns: [
@@ -55,34 +52,16 @@ async function measure(tool: string, kb: number, pool?: McpConnectionPool): Prom
       ...(pool === undefined ? [] : [createHostServicesPlugin({ [MCP_POOL_SERVICE]: pool })]),
       ...(await mcpRows({
         serverName: 'srv',
-        // 量的不是核准：這台的工具都不問（#1622 起沒寫 approval 就整台都問）。
+        // 量的不是核准：這台的工具都不問（沒寫 approval 就整台都問）。
         approval: { default: 'allow' },
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', 'tsx', SERVER],
-        },
+        connection: stdioConnection(SERVER),
       })),
     ],
   });
   let sessions: SessionRegistry | undefined;
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
-      commands: emptyCommandPoint(),
-      attachSessions: (registry, backgroundPort) => {
-        sessions = registry;
-        return composeAttachSessions(built)(registry, backgroundPort);
-      },
-      dispose: built.dispose,
-    }),
-  });
+  const handler = wireHandlerOver(built, { onSessions: (registry) => (sessions = registry) });
   try {
-    const client = createWireClient({
-      baseUrl: 'http://m.test',
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, 'http://m.test');
     const thread = `artifact-size-${tool}`;
     const events = await client.openEvents(thread);
     await client.runStart(thread, '呼叫工具');
@@ -159,8 +138,8 @@ describe('MCP 的 artifact 到會話日誌與瀏覽器各多大（#1320）', () 
 
 describe('走宿主的連線池（#1677 驗收 K）', () => {
   /**
-   * 池與 plugin 自己連共用 `connection.ts` 的 `attemptsOn` 與 `tool-call.ts` 的 `toolCallOf`，所以非文字塊換說明（#642）與
-   * artifact 上限（#1320）兩邊一樣：同一支工具走池與不走池，日誌裡的工具訊息逐位元組相同。
+   * 池與 plugin 自己連共用 `connection.ts` 的 `attemptsOn` 與 `tool-call.ts` 的 `toolCallOf`，所以非文字塊換說明與
+   * artifact 上限兩邊一樣：同一支工具走池與不走池，日誌裡的工具訊息逐位元組相同。
    */
   it.each([
     ['embed_blob', 3072],

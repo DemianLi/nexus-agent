@@ -29,7 +29,7 @@
 | `workspace-write`（預設） | `workspace-write` | `ask`                   |
 
 **出廠不給全開**（[#1621](https://github.com/DemianLi/nexus-agent/issues/1621)）：dsh 出廠還有第三組 `danger-full-access`
-（檔案政策 `danger-full-access`、核准 `never`，要人點頭的事一律直接回絕）。serve 多人共用一台主機，同一把 token 底下的每個人都切得到，
+（檔案政策 `danger-full-access`、核准 `never`，要人點頭的事一律直接回絕）。serve 多人共用一台主機，登入這台 serve 的每個人都切得到，
 所以出廠拿掉（偏離 dsh，理由 2）；CLI 用同一份表，也跟著少（理由 1：出貨層只有一份表，表達不出「serve 少一組、CLI 照舊」）。
 部署方要全開就自己加回（見下面「設定」那條），加回之後的行為跟以前一樣，下面各條講到全開的地方都是指加回之後。
 已經切到全開的舊會話，續接時**自動收回**：日誌記的檔案政策比表裡每一組都寬，就切到預設組（`defaultPreset`，沒設就是表裡檔案政策最寬的那一組，
@@ -483,21 +483,21 @@ connection:
 
 **今天的形狀**
 
-- serve 預設綁 `127.0.0.1:8787`，沒有綁其他位址的旗標。同一台主機上的其他帳號連得到這個 port，擋人的是瀏覽器會話的 cookie（〈瀏覽器會話的安全約束〉）。
-- 連法有兩種：SSH 轉 port（下面這幾條），或 serve 改聽 Unix socket、經同一台主機上的反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉）。後者不開 port，同主機的其他帳號連不進 serve。
+- serve 預設綁 `127.0.0.1:8787`。同一台主機上的其他帳號連得到這個 port，擋人的是瀏覽器會話的 cookie（〈瀏覽器會話的安全約束〉）。
+- 連法有三種：SSH 轉 port（下面這幾條）；serve 改聽 Unix socket、經同一台主機上的反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉），這一條不開 port，同主機的其他帳號連不進 serve；或 serve 自己綁內網位址、直接走 TLS（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉），不架代理。
 
 - 網頁的兩條下行共用一條 WebSocket（`/threads/mux`，[#2262](https://github.com/DemianLi/nexus-agent/issues/2262)），解掉 HTTP/1.1 每個來源 6 條連線的上限，分頁開多也不會卡住。升級請求一定要帶同源的 `Origin` 與有效 cookie。一台 serve 最多 1024 條 socket，握手失敗或超過上限時，那一頁改走 SSE，30 秒後再試；走 SSE 時第三分頁起會排隊。
 
 **做什麼**
 
-- 下面這幾條是 SSH 轉 port 的部署：不改綁位址。經反向代理的部署照〈[放在反向代理後面](#放在反向代理後面)〉。
+- 下面這幾條是 SSH 轉 port 的部署：不改綁位址。經反向代理的部署照〈[放在反向代理後面](#放在反向代理後面)〉，自己綁內網位址的照〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉。
 - 只為了連 serve 而開的主機帳號，在 `sshd_config` 裡用 `Match User <帳號>` 收窄成「只能把本機 port 轉到 serve 那一個 port、不能執行指令」：
   - `AllowTcpForwarding local`、`PermitOpen 127.0.0.1:8787`：只准本機轉發、只准轉到 serve。`PermitOpen` 逐字比對主機字串，寫成 `localhost:8787` 的轉發會被拒；
   - `AllowStreamLocalForwarding no`：Unix socket 轉發由它管，預設是開的。不要靠 `PermitOpen` 順便擋：OpenSSH 9.2 實測 `PermitOpen` 會一起擋，其他版本沒有量；
   - `PermitTTY no`、`ForceCommand /usr/sbin/nologin`：不給 shell、不給指令。`PermitTTY` 只管配不配 pty，擋不住 `ssh <主機> <指令>`；只把帳號的 shell 設成 nologin、不設 `ForceCommand`，擋得住指令，擋不住 `Subsystem sftp internal-sftp`（sftp 不經 shell），所以兩個都要設；
   - `X11Forwarding no`、`AllowAgentForwarding no`、`PermitTunnel no`：關掉其他轉發。
-- serve 的輸出只讓管理者讀得到：啟動印的網址帶 token，會進 journal（〈用 systemd 常駐〉）；別把輸出轉存到別人讀得到的檔。
-- 帶 token 的網址由管理者交給該用的人。今天一個 serve 行程一顆 token，所有人共用同一顆；換成個人帳號登入是 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 的事。
+- serve 的輸出只讓管理者讀得到：啟動輸出不印任何憑證，但會有路徑與錯誤訊息，會進 journal（〈用 systemd 常駐〉）；別把輸出轉存到別人讀得到的檔。
+- 帳號由管理者用 `account add` 建好，再把帳號與初始密碼交給該用的人（〈[帳號密碼登入](#帳號密碼登入)〉）；每個人各自一個帳號，不共用憑證。
 - 閒著的死線要靠 sshd 收：`ClientAliveInterval`、`ClientAliveCountMax`（〈瀏覽器會話的安全約束〉）。
 
 **為什麼**
@@ -516,7 +516,7 @@ ssh -N -L 9998:/tmp/x.sock <收窄過的帳號>@<主機>   # 轉到 Unix socket�
 echo ls | sftp <收窄過的帳號>@<主機>                # 失敗
 ```
 
-`--host` 與 TLS 那一段留給 [#1547](https://github.com/DemianLi/nexus-agent/issues/1547)；到時「把 port 的可達範圍限制在需要它的內網段」（dsh 的 `public-deployments.zh.md` 也這樣要求）也要寫進來。
+自己綁內網位址的部署照〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉，那一節也寫了怎麼把 port 的可達範圍限制在需要它的內網段。
 
 ### 7. 全開權限模式
 
@@ -527,7 +527,7 @@ echo ls | sftp <收窄過的帳號>@<主機>                # 失敗
 **為什麼**
 
 - 三組權限組合是政策，不是隔離。
-- serve 多人共用，同一把 token 底下的每個人都切得到；加回去之後，每一個人都可以把自己的對話切成全開。
+- serve 多人共用，登入這台 serve 的每個人都切得到；加回去之後，每一個人都可以把自己的對話切成全開。
 
 **怎麼確認**
 
@@ -587,15 +587,16 @@ banner 那一行改印「只在記憶體裡」並點名是這一列關的。**�
 CLI 每一次啟動各自一個 run 目錄，一份會話一個會話目錄：`<會話>/session.v<格式版本>.jsonl`（第一行是 header 行，之後一行一筆事件）
 加上寫租約的 `<會話>/session.lock`，舊路徑另外留一份 `<會話>.header.json` 墓碑（[#1594](https://github.com/DemianLi/nexus-agent/issues/1594)）。
 目錄名把 `/` 這類字元編成 `~` 加四位十六進位，太長的截短後接一段摘要；空的 id 是 `~`。v0.5.19 以前寫的舊兩檔
-（`<會話>.header.json`、`<會話>.jsonl`）照讀，**續接時遷成新的世代檔**：已接受的那一段原樣複製過去，舊日誌留著不動，舊 header 換成墓碑；
-唯讀打開（列表、搜尋、看內容）不遷。所以遷移當下那份會話要**兩倍的磁碟**，遷完之後舊日誌也一直佔著同樣大小。確定不退版的話，
-**舊路徑的 header 已經是墓碑**（第一行是 `"type":"session"`、版本 52 以上）的會話可以手動刪掉 `<會話>.jsonl`；header 還是舊版的不要刪，
-那是遷移做到一半，讀方要拿舊日誌核對。`serve` 吃同一個旗標、同一個預設，
+（`<會話>.header.json`、`<會話>.jsonl`，header 版本 51 以下）**不再讀、也不再遷**：列表算進「讀不懂」，開啟與續接拒成「這份會話是舊版寫的」，
+同一個 id 的世代檔與舊兩檔並存時報讀不懂；來源檔一個位元組都不動。要接這種會話，先用 v0.6.x 續接一次遷成世代檔（見
+`docs/upgrade-guide/v0.6.3/drop-two-file-session-layout/guide.md`）。比這一版舊的**世代檔**照讀，續接時遷成這一版的世代檔；唯讀打開不遷。
+舊路徑的 header 是墓碑（第一行是 `"type":"session"`、版本 52 以上）的會話，v0.6.x 遷移時留下的舊 `<會話>.jsonl` 可以手動刪掉。
+`serve` 吃同一個旗標、同一個預設，
 會話根按目錄分，底下一條 thread 一個檔——**所以重開 `serve` 之後，網頁的 thread 清單會帶回同一個目錄底下以前的對話**。
 兩者共用同一個根：run 目錄以時間戳開頭，`serve` 那一格以 `--` 開頭，撞不到。eval 那條路沒有會話日誌，而那是一個登記過的決定
 （理由與絆索見 `harness/apps/harness/src/eval/runner.ts` 的檔頭）。
 
-header（世代檔的第一行；舊兩檔是 `.header.json`）自格式 30 起記下**寫這份日誌的是誰**（#1025）：程式碼的 commit 與工作樹有沒有未提交的改動、疊完的插件清單
+header（世代檔的第一行）自格式 30 起記下**寫這份日誌的是誰**（#1025）：程式碼的 commit 與工作樹有沒有未提交的改動、疊完的插件清單
 （每一列的 `name`、`id`、是否停用，**不含設定內容**）、整份設定的雜湊，以及 root 用的模型型錄 id（只在 `--live`）。`serve` 記的是
 那條 thread 組裝時重讀的那一份清單（#1405），所以同一台 server 上改了清單之後開的對話，header 跟著不同。續接不改它，
 永遠是最初那一個行程。設定雜湊是帶鍵的，鍵在 `~/.nexus-agent/config-hash-key.json`（`0600`）：**只能跟同一個 home 寫的日誌比**，
@@ -655,7 +656,7 @@ CLI（`nexus-agent` 的單次執行）不在這張的範圍。
 世代檔發佈了、墓碑還沒寫就斷掉的，讀得到，下一次續接補上墓碑。檢查點的 `flush()` 說「已落盤」時，新檔的目錄項也一起落盤。
 目錄 `fsync` 失敗會往外報（不吞），重試只補沒做完的那一步，不會撞上自己剛發佈的檔。當機時殘留的 `*.tmp` 不會清（列表與離線掃描只認
 正規的世代檔名與 `.header.json` 結尾，不會撿到它），可以手動刪。Windows 開不了目錄，照樣用 `link` 發佈但不做目錄 `fsync`。
-**已經被舊版寫成空 header 的舊兩檔 thread 救不回來**：把那個 `<會話>.header.json` 刪掉，同一個 id 才能重建。
+**已經被舊版寫成空 header 的舊兩檔 thread 救不回來**：把那個 `<會話>.header.json` 刪掉，同一個 id 才能重建（後端不再讀舊兩檔，刪掉只是讓出 id）。
 
 **續接不再就地覆寫 header、讀日誌本文走穩定快照**（[#1509](https://github.com/DemianLi/nexus-agent/issues/1509)）：
 以前每次續接都把 header 先截成 0 位元組再寫，當機或斷電會留下空的或半份的 header，那條 thread 從此接不回來、側欄也找不到。
@@ -674,8 +675,8 @@ thread id、截到第幾個位元組、丟了幾個位元組。**截掉的位元
 離線掃描（`eval/session-scan.ts`）仍是 strict：任何壞行都報成讀不了。
 
 **事件之間的關係錯掉的日誌，讀盤時拒開**（[#1597](https://github.com/DemianLi/nexus-agent/issues/1597)）。續接與唯讀打開讀完之後，
-逐顆檢查輪的開關、工具結果配呼叫、模型呼叫的起訖與 `modelCall`、重試連號與開跑、送出佇列，規則跟執行期的不變量
-檢查同一支（`@nexus/core` 的 `createSessionRelationshipChecker`）；標題的來源另由 harness 驗。第一筆違規就回「存檔壞了：第 N 行不合
+逐顆檢查輪的開關、工具結果配呼叫、模型呼叫的起訖與 `modelCall`、重試連號與開跑、送出佇列，規則在
+`@nexus/core` 的 `createSessionRelationshipChecker`；標題的來源另由 harness 驗。第一筆違規就回「存檔壞了：第 N 行不合
 事件之間的關係（規則）：…」（標題來源不對時是「第 N 行的 session/title …」）；
 serve 上那條對話建不起來，回應與伺服器日誌照上面「對話建不起來、又沒有專用碼時」那一段。出貨過的寫入器寫得出的形狀都照常讀回，會被拒的是手改、拼接或寫壞的日誌。
 列表、搜尋走撿回，不跑這一道；離線掃描也不跑。升級時要做什麼見
@@ -727,8 +728,8 @@ serve 上那條對話建不起來，回應與伺服器日誌照上面「對話�
 
 三件要知道的事：
 
-- `skill-catalog` 與 `memory` 那兩段各有一塊固定的說明文字（幾千位元組），不會縮。窗口很小的模型上，就算條目全部延後，
-  這一段的 `bytes` 仍可能大於 `limit`。
+- `skill-catalog` 與 `memory` 那兩段各有一塊固定的說明文字（`skill-catalog` 的幾百位元組，`memory` 的幾千位元組），不會縮。
+  窗口很小的模型上，就算條目全部延後，這一段的 `bytes` 仍可能大於 `limit`。
 - 技能目錄裡每一條描述原有的字數截斷沒有變：那是摘要欄，正文本來就要另外讀。
 - 延後之後模型要多一次讀檔才看得到內容，也可能不讀。`deferredBytes` 一直出現在同一個來源上，就該縮那份檔，或調它的上限。
 
@@ -759,38 +760,6 @@ serve 上那條對話建不起來，回應與伺服器日誌照上面「對話�
 
 各源的上限彼此不共用；總量仍由摘要門檻管。
 
-### 不變量量測記錄
-
-不變量配套入口的違規原本只進 `console.error`（CLI 是 stderr 的 `[不變量] …`，serve 起初也是 `console.error`，#1534 起走伺服器日誌的 `error` 等級，見〈伺服器日誌的等級與格式〉），
-沒有計數、沒有留存，所以「這些檢查過去有沒有報過」答不了。為了讓第二刀（那八個配套入口要不要留）
-的決策有數字（[#976](https://github.com/DemianLi/nexus-agent/issues/976)），CLI 與 serve 都會另外
-append 一份 `$NEXUS_AGENT_HOME/invariant-log.jsonl`，一行一筆、兩種：
-
-- `{"kind":"installed","sessionId":…,"packages":[…]}`：**每一份會話日誌各一行**，列這一份上真的
-  裝上了哪幾個 package 的檢查。這是分母——沒有它，「零違規」與「檢查根本沒掛上」長得一模一樣。
-  過濾成空集合時 `packages` 是空的，照樣寫。
-- `{"kind":"violation","sessionId":…,"package":…,"message":…}`：一條違規，`message` 最多留前 500 個字元。
-
-**跟著會話日誌的兩條承諾走**：清單上 `session-persistence` 那一列關掉時一個位元組都不寫（home 不建）；
-home 落在 `--workspace` 底下時也不寫（不拋——量測記錄不值得擋掉一次啟動；只有 CLI 到得了這一格，serve 上 home 在工作區裡
-就起不來）。檔案 `0600`、目錄 `0700`，
-不輪替，要清就直接刪。寫不進去只講一次，不影響產品；違規本身仍照舊印出來。
-
-每個 package 掛上幾個會話、報了幾次違規：
-
-```bash
-jq -rs '
-  (map(select(.kind=="installed") | .packages[]) | group_by(.) | map({key: .[0], value: length}) | from_entries) as $s
-  | (map(select(.kind=="violation") | .package) | group_by(.) | map({key: .[0], value: length}) | from_entries) as $v
-  | ([$s, $v] | map(keys) | add | unique) as $all
-  | (["package", "sessions", "violations"] | @tsv),
-    ($all[] | [., ($s[.] // 0), ($v[.] // 0)] | @tsv)' ~/.nexus-agent/invariant-log.jsonl | column -t
-```
-
-`sessions` 是 0 而 `violations` 不是 0 的列是異常（報了違規卻沒有「裝上」那一行），先查記錄有沒有被截斷或
-換過 home。**零違規是弱證據**：一個人在自己機器上跑一陣子沒報過，不代表檢查沒有價值（它們擋的是回歸，
-測試也擋回歸）。這份記錄是 dsh 沒有的、我們自己加的；第二刀若選全部拿掉，它跟著拿掉。
-
 ## 已刪除存放區
 
 刪除一條會話時，它的整條軌跡（主對話與所有子代理的日誌）會搬到已刪除存放區，不會真的刪掉。寬限期內可以復原；過了寬限期只是不能復原，檔案留著。
@@ -813,7 +782,7 @@ jq -rs '
 CLI 用 `--resume <run 目錄>` 讀回那個目錄裡 root 的那一份日誌、往同一個檔續寫；serve 不用旗標——
 碰到一條以前在同一個會話根寫過的 thread 就接回來。
 
-**回來的是日誌上推得出來的**：沙箱模式、目標（授權打回 disarmed，要 `/goal resume` 才會再往下走）、
+**回來的是日誌上推得出來的**：沙箱模式、目標（`goal` 列出廠停用，打開才有；授權打回 disarmed，要 `/goal resume` 才會再往下走）、
 計劃模式，以及對話——模型歷史從日誌推出來、在第一輪之前灌回模型。**推不出完整歷史的就不灌半截**，
 模型從空的開始，入口會講原因。
 
@@ -851,7 +820,7 @@ CLI 用 `--resume <run 目錄>` 讀回那個目錄裡 root 的那一份日誌、
 
 **搜尋結果看筆數、不看字數**：`grep` 命中超過 `tool-fs-search` 那一列的 `grepMaxMatches`（出貨 250）、`glob` 或 `ls` 超過 `globMaxResults`（出貨 100）時，模型只收到前段，結尾一句帶路徑的定位（`Full grep result stored at: …`），完整結果存進上面那個暫存目錄，用 `read_file` 照路徑讀。`grep` 只管逐行命中（`content`）那種輸出，`count`／`files_with_matches` 照原樣。暫存目錄寫不進去、或沒有會話日誌時照樣只留前段，結尾改講沒存到，搜尋不算失敗。把那一列標成 `disabled: true` 就回到基座原樣：超過 80,000 字元由工具自己截掉，原文不留。
 
-**`glob` 與 `grep` 的語意、檔案工具組態**（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605)）：`glob` 跟 `grep` 一樣走內附 ripgrep（`rg --files`，`--no-ignore --hidden`），不列 `.git`、`.svn`、`.hg`、`.bzr`、`.jj`、`.sl` 底下的任何內容，結果照修改時間排序（舊的在前），不跟 symlink；沒有 `/` 的 pattern 比檔名、任何深度，帶 `/` 的從工作區根錨定。`grep` 的 `pattern` 是 ripgrep 正規式，`glob` 參數是一個檔案過濾（不收空字串、`!` 否定、逗號清單），不合法回 `SEARCH_INVALID_PATTERN`；每一行命中文字限在 `tool-fs-search` 那一列的 `grepMaxLineBytes`（出貨 2000）位元組內，在 UTF-8 邊界上切並加 ` (line truncated)`。`tool-fs` 那一列（出貨全開）：`write: false` 關掉 `write_file` 與 `delete`、`edit: false` 關掉 `edit_file`，關掉的工具不進模型的工具清單，對應的「先讀後改」提示也跟著不出現；`readLimit`、`readMaxLineLength`、`readMaxBytes`、`readStreamMinSize` 調讀檔的上限（正整數）；`read: false` 載入就失敗（基座要求 `read_file` 在清單裡）。這一列**關不掉**：標成 `disabled: true` 啟動就失敗（關掉它只會讓所有檔案工具全開，原本寫了 `write: false` 的部署反而把寫檔放回來）。這一列管的是模型看得到什麼，圍堵（`read-only` 之類）管叫了會怎樣，兩者可以疊用。升級的差異見 [`docs/upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md`](upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md)。
+**`glob` 與 `grep` 的語意、檔案工具組態**（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605)）：`glob` 跟 `grep` 一樣走內附 ripgrep（`rg --files`，`--no-ignore --hidden`），不列 `.git`、`.svn`、`.hg`、`.bzr`、`.jj`、`.sl` 底下的任何內容，結果照修改時間排序（舊的在前），不跟 symlink；沒有 `/` 的 pattern 比檔名、任何深度，帶 `/` 的從工作區根錨定。`grep` 的 `pattern` 是 ripgrep 正規式，`glob` 參數是一個檔案過濾（不收空字串、`!` 否定、逗號清單），不合法回 `SEARCH_INVALID_PATTERN`；每一行命中文字限在 `tool-fs-search` 那一列的 `grepMaxLineBytes`（出貨 2000）位元組內，在 UTF-8 邊界上切並加 ` (line truncated)`。`tool-fs` 那一列（出貨全開）：`write: false` 關掉 `write_file` 與 `delete`、`edit: false` 關掉 `edit_file`，關掉的工具不進模型的工具清單（`edit_file` 描述裡那句先讀後改跟著工具一起不出現）；`readLimit`、`readMaxLineLength`、`readMaxBytes`、`readStreamMinSize` 調讀檔的上限（正整數）；`read: false` 載入就失敗（基座要求 `read_file` 在清單裡）。這一列**關不掉**：標成 `disabled: true` 啟動就失敗（關掉它只會讓所有檔案工具全開，原本寫了 `write: false` 的部署反而把寫檔放回來）。這一列管的是模型看得到什麼，圍堵（`read-only` 之類）管叫了會怎樣，兩者可以疊用。升級的差異見 [`docs/upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md`](upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md)。
 
 **模型照抄檔案不保證逐字**（[#2286](https://github.com/DemianLi/nexus-agent/issues/2286)）：`read_file` 每行前面帶右靠齊的行號與 tab，工具描述叫模型不要把它們放進 `write_file` 或 `edit_file`，但這只是提示，寫入時沒有檢查，`write_file` 帶著前綴不會出錯。2026-11-02 用出廠預設模型複製一份 8 行檔，更正描述前後各 5 次都沒有一次逐字相符，有行號前綴寫進檔案，也有開頭空白走樣，沒有量到更正帶來改善。要逐字複製重要內容時，從外面核對結果；根因追在 [#2289](https://github.com/DemianLi/nexus-agent/issues/2289)。
 
@@ -925,19 +894,18 @@ serve 沒重開過的話面板會回來、答了接著跑；重開過就是上�
   只有 Linux 鎖得到，拿鎖的是出貨包裡的 `native/nexus-sandbox-spawner`（找不到它也算鎖不到）；其他情形 `serve` 照常起來，伺服器日誌講一行 `[home 鎖] 這個平台拿不到 home 鎖，不擋第二個 serve`，
   同會話寫租約。拿不到鎖的原因是 `EACCES` 這類權限／IO 錯誤則不照常起來，原樣報出。
 
-**網頁與 API 都要瀏覽器會話。** `serve` 印出來的網址帶著這個行程的 token，開一次就換到一顆 cookie
-（`HttpOnly`、`SameSite=Strict`、30 天，serve 重啟之後照樣有效），沒有 cookie 的請求一律 401。
-綁 `127.0.0.1` 擋不住同一台機器上的其他使用者，這顆 cookie 才擋得住。
+**網頁與 API 都要登入。** 沒登入打網頁（`/`）會被轉到登入頁（`/login`），在那裡用帳號密碼登入換一顆 cookie
+（`HttpOnly`、`SameSite=Strict`，有效期與逾時見〈[帳號密碼登入](#帳號密碼登入)〉）；沒有有效 cookie 的 API 請求一律 401。
+**沒有任何不經帳號就換得到登入的路**：serve 的輸出不印憑證，網址帶的 `?token=` 沒有任何作用。
+綁 `127.0.0.1` 擋不住同一台機器上的其他使用者，這道登入才擋得住。**第一次啟動前先建一個帳號**（〈[帳號密碼登入](#帳號密碼登入)〉的 `account add`），
+否則沒有人登得進去（帳號簿是空的時候，serve 啟動時會多印一行提醒）。
 
-- **那一行是敏感輸出。** token 在 serve 活著的期間都換得到 cookie。別貼給別人，也別把 serve 的輸出
-  轉存到別人讀得到的檔——`serve > serve.log` 在預設 umask 下是 `0644`。
 - **簽章密鑰住在 harness home**：`~/.nexus-agent/browser-session.json`（目錄 `0700`、檔案 `0600`；
-  `NEXUS_AGENT_HOME` 可以換位置）。刪掉它再重啟 serve，所有瀏覽器會話一起失效；這個檔別人讀得到
+  `NEXUS_AGENT_HOME` 可以換位置）。登入 cookie 的簽章鑰從它衍生；刪掉它再重啟 serve，所有登入與嵌入 cookie 一起失效。這個檔別人讀得到
   的話，serve 會拒絕啟動並告訴你要跑的 `chmod`。
-- **serve 沒在跑的時候別開那個網址。** cookie 是持有即用的憑證：別人趁 serve 沒跑先佔住同一個 port，
-  你的瀏覽器（經 SSH 轉 port 也一樣）就會把 cookie 送給他，等你在同一個 port 重開 serve，那顆 cookie
-  仍然有效。懷疑外洩時刪掉 `~/.nexus-agent/browser-session.json` 再重啟 serve，所有既有會話一起作廢。
-- **在多人共用的主機上**，從自己的電腦用 SSH 轉 port 連進去，或經反向代理（〈[放在反向代理後面](#放在反向代理後面)〉）。SSH 轉 port 是這樣：
+- **登入的狀態住在 serve 的記憶體。** serve 重啟，所有人要重新登入；別人趁 serve 沒跑先佔住同一個 port、瀏覽器把 cookie 送給他，那顆 cookie 對重開的 serve 也無效。
+  別把 serve 的輸出轉存到別人讀得到的檔——輸出裡雖然沒有憑證，但有主機與使用的設定。
+- **在多人共用的主機上**，從自己的電腦用 SSH 轉 port 連進去、經反向代理（〈[放在反向代理後面](#放在反向代理後面)〉），或直接綁內網位址走 TLS（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉）。SSH 轉 port 是這樣：
 
   ```bash
   ssh -L 8787:127.0.0.1:8787 <主機>
@@ -957,8 +925,8 @@ serve 沒重開過的話面板會回來、答了接著跑；重開過就是上�
 2 拍都沒有排出去，serve 斷那一條線並在伺服器日誌記一行 `[下行] 斷開卡住的串流 …`（含路徑與卡住的位元組數，不含對話內容）。另外每條線
 排著等送的事件有位元組上限 `maxQueuedBytes`（出廠 2 MiB）：對方活著但比事件產生得慢、積壓超過上限時，只斷那一條線，其他分頁不受影響。
 **單一事件本身就超過 `maxQueuedBytes` 時**（例如極大的工具結果）**那條線也會被斷開重連**，所以調大 `spill-policy` 或讀檔的上限時，`maxQueuedBytes` 要跟著調大。斷線之後網頁走既有的重連（狀態列短暫出現「連線中斷，正在重新連線…」，接回來後重抓歷史）。**預設開、這一列關不掉**（`disabled: true`
-會在啟動時拋錯）：要放寬就把兩個數值調大；改了要重啟 serve。數值全照 dsh（`websocketHeartbeatIntervalMs` 預設 2000、漏 2 拍淘汰、
-`TerminalFollower` 的 2 MiB）。
+會在啟動時拋錯）：要放寬就把兩個數值調大；改了要重啟 serve。兩個數值全照 dsh（`websocketHeartbeatIntervalMs` 預設 2000、漏 2 拍淘汰、
+`TerminalFollower` 的 2 MiB）。同一列的第三格 `webSocketCompression` 見〈[下行 WebSocket 的壓縮](#下行-websocket-的壓縮)〉。
 
 **網頁從來不由 Vite 服務**（[#426](https://github.com/DemianLi/nexus-agent/issues/426)）：`vite` 與
 `vite preview` 會拒絕啟動。Vite 的開發伺服器會把整個 repo 的檔案交給連得到那個 port 的任何人，
@@ -969,6 +937,65 @@ serve 沒重開過的話面板會回來、答了接著跑；重開過就是上�
 來源（同一個主機加 port，經 SSH 轉 port 也一樣）最多同時開 6 條連線，所以開到第 3 個分頁就用滿了。用滿之後，
 任何一個分頁再送出的請求（送訊息、列清單）都要排隊等一條連線空出來，看起來就是按了沒反應；再開一個分頁的話，
 連載入網頁本身都要排隊，會卡在載入畫面。關掉多的分頁就好。
+
+## 帳號密碼登入
+
+[#3751](https://github.com/DemianLi/nexus-agent/issues/3751)，地圖 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 第一段的 B。
+瀏覽器只有帳號密碼這一種登入（[#3753](https://github.com/DemianLi/nexus-agent/issues/3753) 拿掉了行程啟動 token）。帳號簿與規則見 `harness/apps/harness/src/accounts/`，登入端點見 `harness/apps/harness/src/accounts/account-routes.ts`。
+
+**建第一個帳號（開發者管理員）**用命令列，在 serve 起來之前或之後都行：
+
+```bash
+pnpm --filter @nexus/harness account add --id admin --role developer-admin
+```
+
+- 發佈包裡同一支叫 `nexus-account`。`--role` 是 `user`、`buyer-admin`、`developer-admin`；`--id` 是小寫英數開頭、只含小寫英數與 `. _ -`、最長 64 字。
+- **密碼只從終端或標準輸入讀**：標準輸入是終端時提示兩次、不回顯。標準輸入不是終端時（管線、測試、冒煙），整個標準輸入就是密碼，只去掉結尾的一個換行。**命令參數不收密碼**
+  （共用主機上別人用 `ps` 看得到）。輸出、稽核與 serve 的日誌都不印密碼。
+- 它直接寫 `$NEXUS_AGENT_HOME/accounts.json`（`0600`）：**信任靠 home 的檔案權限，誰擁有 home，誰就能建**，任何角色都建得出來。
+  serve 開著時建也行：serve 與命令列在每次寫檔之前都會把被改過的檔讀回來合併。**但沒有跨行程的鎖**：讀回來到寫完（一次 tmp 寫入加 rename）之間
+  兩邊同時寫的話，後寫的一方會蓋掉另一方的那一筆（帳號、失敗計數與鎖定、改過的密碼、用掉的符記）。窗口很短，不是 scrypt 那麼長；
+  所以盡量在沒人登入時建，serve 開著時建的帳號，建完先登入一次確認，登不進去就再建一次。
+- 帳號規則（最短長度、鎖定等）讀有效的清單（`account-policy` 那一列）；改過規則的話，帶跟 serve 同一組 `--patch`。
+- serve 的輸出不印任何帳號憑證。
+
+**登入端點**（全部 `POST`、本文 JSON，過信任圍欄，同 wire）：
+
+| 路徑                | 本文               | 做什麼                                                        |
+| ------------------- | ------------------ | ------------------------------------------------------------- |
+| `/auth/login`       | `{ id, password }` | 帳號密碼換登入 cookie                                         |
+| `/auth/token-login` | `{ id, token }`    | 管理員發的重設符記換登入 cookie；進來的登入處在「必須改密碼」 |
+| `/auth/password`    | `{ password }`     | 用登入 cookie 認出來的帳號設新密碼；不收本文裡的帳號 id       |
+| `/auth/logout`      | `{}`               | 這次登入作廢、丟掉 cookie                                     |
+
+這一版還沒有發重設符記的入口（命令列只有 `add`，也沒有發符記的端點），所以 `/auth/token-login` 目前拿不到可用的符記。
+
+沒登入也打得到的：這四條、登入頁（`/login`，讀 `web/dist/login.html`）、`dist` 底下 index 以外的靜態檔（本來就公開，登入頁的資源在裡面），
+以及本來就不靠瀏覽器會話的探針（`/livez`、`/readyz`，見〈探針與指標〉）與嵌入方的換票端點（設了 `embed-login` 才有，驗的是嵌入方自己的憑證或票）。
+要登入的：wire（`/threads…`）沒登入回 401；index（`/`、`/index.html`）沒登入回 303，轉到相對的 `./login`（放在反向代理的子路徑底下也回得到 `/nexus/login`），
+登入了才給 index、而且帶 `cache-control: no-store`（登出之後按上一頁，瀏覽器重問 serve，不從快取還原出對話）；「必須改密碼」的登入不算；`/metrics` 照舊只認它的 bearer token。
+`GET /?token=…` 之類的 query 沒有任何作用：沒登入就是被轉到登入頁，不會換到 cookie。
+
+- **失敗只有一種回應**：密碼錯、帳號不存在、帳號停用、鎖定中，都是同一個最小的 `401 unauthorized`。真正的原因只進稽核。
+  連續失敗與鎖定照 `account-policy`（預設 5 次鎖 15 分鐘）。
+- **必須改密碼**（符記登入，或密碼超過 `passwordMaxAgeDays`）：這次登入除了改密碼與登出，其他路由一律被拒。改完密碼，這個帳號的其他登入全部作廢。
+- **cookie**：`HttpOnly`、`SameSite=Strict`、host-only、authority 綁進簽章，走 TLS 才加 `Secure`；簽章用瀏覽器會話密鑰衍生出的帳號專用子鑰，
+  嵌入 cookie 與帳號 cookie 彼此驗不過；舊版 serve 簽的 token cookie 完全不認。登入的狀態住在 serve 的記憶體：**serve 重啟，所有人要重登**。
+- **逾時**（`account-session` 那一列，起動期讀一次、改了要重啟）：閒置 30 分鐘失效，登入滿 12 小時失效（不管有沒有活動），登出立刻失效；
+  帳號在 serve 手上的帳號簿裡被停用（含閒置超過 `idleDisableDays`）或不在了，下一個請求就失效；這一版沒有停用或刪帳號的入口，
+  手改 `accounts.json` 要等 serve 下一次動帳號簿把檔讀回來才算。數值是可逆的預設，待核。
+- **網頁怎麼走**：登入頁（`/login`）失敗只顯示一句，看不出是帳號不對還是密碼不對；要換密碼的，改好密碼才進對話。登入頁暫時不顯示「改用重設符記登入」（還沒有發符記的入口）。
+  對話中途登入失效（逾時、被登出、serve 重啟），畫面導回登入頁並說一聲；同一個帳號登回來，回到原本那則對話、輸入框裡打到一半的字放回（這個分頁要在登入頁登入過，才認得出是同一個帳號），
+  換別的帳號登入則不帶草稿；附件不會跟著留。右上角的登出鈕登出並回登入頁，之後按上一頁看不到對話內容。嵌入版沒有登出鈕。
+- **速率限制**：登入與符記登入端點全站共用一個桶，預設每 60 秒最多 60 次嘗試，超過回 `429`。不分來源位址（走 unix socket 或反向代理時看不到可靠的來源位址）；單一帳號另有鎖定。
+- **稽核**：`$NEXUS_AGENT_HOME/account-audit.jsonl`（`0600`，只增不改，寫好才回應），記登入成功、登入失敗（帶原因）、登出、鎖定、解鎖、改密碼。
+  不記密碼、符記、cookie 值；登入失敗只在帳號真的存在時記帳號 id（打錯欄位把密碼打進帳號欄是常見的事）。寫不進稽核，登入回 500、不發 cookie。
+  速率限制擋住的那一段只記第一次。這一版不帶雜湊鏈（第二段補）。
+- **對話按人隔離**（[#3755](https://github.com/DemianLi/nexus-agent/issues/3755)）：帳號開的對話，session log header 記 `owner:{userId:<帳號 id>}`（帳號沒有 `embedOrigin`、`profile`）；每個帳號只看得到、打得開自己的：列表、搜尋、`@` 引用、全域下行、開對話／歷史／下行／送話、fork、改名、釘選與封存、刪除與還原、子代理與軌跡、附件，都先過這一道，不是自己的回 `thread_not_owned`，列表上直接不出現。
+  開發者管理員也一樣打不開別人的；沒有 `owner` 的舊對話只有開發者管理員打得開。fork 出來的歸 fork 的人。嵌入身分與帳號互不相通：嵌入身分打不開帳號的對話，帳號打不開嵌入身分開的。
+  擁有者身分（宿主與內部）不受這一道限制，仍看得到全部。刪除記錄帶 `deletedBy`，已刪清單與還原也只給刪的那個帳號。
+  角色分路由是後面的卡；在那之前 `develop` 不進 `main`、不發版（見 #1827〈發版限制〉）。session log 格式 56→57，升級指南見 `docs/upgrade-guide/v0.6.3/account-thread-owner/`。
+- 對話行程（per-thread）經 socket 進來的請求仍是內部身分，沒有身分標頭就是擁有者，不是任何一種使用者角色；前台把帳號身分放在內部標頭往下傳。
 
 ## 嵌入方換票登入
 
@@ -991,7 +1018,7 @@ serve 沒重開過的話面板會回來、答了接著跑；重開過就是上�
     cookieMaxAgeSeconds: 900   # 兌換出來的嵌入 cookie 多久失效，60 到 86400
 ```
 
-加一個嵌入方，在自己的 `cordis.patch.yml` 整份寫出 `config`（patch 是整份替換）：
+加一個嵌入方，在自己的 `--patch <檔>`（或 `plugin config set embed-login --file -`）整份寫出 `config`（patch 是整份替換）：
 
 ```yaml
 - id: embed-login
@@ -1083,8 +1110,8 @@ Content-Type: application/json
 | `500` | 稽核紀錄寫不進去：不設 cookie |
 | `403`（純文字）、`405` | 同換票 |
 
-- **嵌入 cookie 跟獨立頁面那顆是兩顆**：名字是 `nexus-embed-…`（獨立頁面是 `nexus-auth-…`），簽章用從同一把密鑰導出的另一把，值搬到對方的名字底下也驗不過。屬性同獨立頁面那顆（`HttpOnly`、`SameSite=Strict`、`Path=/`、不設 `Domain`），經代理照樣由 `proxy_cookie_path` 改成 `/nexus/`。
-- **只打得到 `/embed/…`**：帶嵌入 cookie 打獨立頁面（`/`、`/index.html`）、`/threads`、`/threads/mux` 都是 `401`，跟沒帶 cookie 一樣。獨立頁面那顆 cookie 照舊打得到嵌入路由。
+- **嵌入 cookie 跟獨立頁面那顆是兩顆**：名字是 `nexus-embed-…`（獨立頁面的帳號登入 cookie 是 `nexus-acct-…`），簽章用從同一把密鑰導出的另一把，值搬到對方的名字底下也驗不過。屬性同獨立頁面那顆（`HttpOnly`、`SameSite=Strict`、`Path=/`、不設 `Domain`），經代理照樣由 `proxy_cookie_path` 改成 `/nexus/`。
+- **只打得到 `/embed/…`**：帶嵌入 cookie 打 `/threads`、`/threads/mux` 是 `401`，打獨立頁面（`/`、`/index.html`）被轉到登入頁（`303`），跟沒帶 cookie 一樣。獨立頁面的帳號登入 cookie 照舊打得到嵌入路由。
 - cookie 裡帶著身分（嵌入方、對方帳號、nexus 使用者、session id 的 sha256），伺服器不留狀態：到期前、對應還在表上就一直有效，重啟 serve 也不會作廢。把某個嵌入方從設定拿掉再重啟，它簽出去的嵌入 cookie 就驗不過；要讓所有 cookie（含獨立頁面那顆）一起失效，換掉 home 裡的瀏覽器會話密鑰。
 - **續期**：快到期時嵌入方的後端用同一個 `sessionId` 再換一張票，元件再兌換一次；新的 cookie 同名，蓋掉舊的。身分指紋跟上一次一樣時元件不重接，已經開著的下行留在原本的 WebSocket 上不斷，之後新開的下行才走帶新 cookie 的連線（[`embed-chat.md`](embed-chat.md)〈續期〉）；不一樣才改接 serve 回的那一條。
 - **身分指紋**（`identityFingerprint`）：讓元件分得出續期的是同一個人還是換了人。同一個嵌入方＋使用者代號就相同，跟「對話歸誰」的範圍一樣（換 `sessionId`、表上另一個對方帳號對到同一個使用者代號，都算同一個人）。它是用瀏覽器會話密鑰導出的另一把子鑰算的 HMAC：反查不回使用者代號，不同的 serve 算出來不同，換掉密鑰之後全部改變（那時所有 cookie 也一起失效）。
@@ -1146,7 +1173,7 @@ serve --unix-socket /run/nexus-agent/serve.sock --socket-group <代理群組的 
 - `--unix-socket`：改聽這個 socket，不綁任何 port。不能配 `--port`。
 - `--socket-group`：代理所在群組的**數字 gid**（`getent group nginx` 的第三欄）。不收群組名：Node 查不到 LDAP、SSSD 這類目錄服務的群組。
 - `--trusted-host`：瀏覽器網址列上的 authority，可以給多次。帶 port 的只認那個 port，不帶的認任何 port。沒指名的 `Host` 一律 403。
-- `--public-url`：瀏覽器開的網址，啟動時印的登入網址用它。聽 socket 時一定要給：serve 自己沒有瀏覽器開得到的網址。它只是公告，放行要靠 `--trusted-host`。
+- `--public-url`：瀏覽器開的網址，啟動時印的網址用它。聽 socket 時一定要給：serve 自己沒有瀏覽器開得到的網址。它只是公告，放行要靠 `--trusted-host`。
 
 **socket 目錄決定誰連得進來。** serve 起動時驗這個目錄，任何一條不合就起不來，home 底下一個檔都不寫：
 
@@ -1248,7 +1275,7 @@ server {
 - **剝掉前綴**：serve 只認根路徑。`proxy_pass` 結尾的 `/` 把 `/nexus/threads` 變成 `/threads`。
 - **Host 原樣轉**：serve 拿它比 `--trusted-host`。要用 `$http_host`：`$host` 會丟掉 port，跟瀏覽器送的 `Origin` 對不上，每個 API 請求都會被 403。
 - **轉 WebSocket**：獨立頁面的下行走 `/threads/mux`，元件的走 `/embed/threads/mux`。nginx 1.30.6 的 `proxy_http_version` 預設已經是 1.1，舊版是 1.0，所以範本明寫。
-- **改 cookie**：serve 發的會話 cookie 是 `Path=/`、沒有 `Secure`，因為 serve 自己沒有 TLS。代理把 `Path` 改成掛載路徑，再加上 `Secure`。
+- **改 cookie**：serve 發的會話 cookie 是 `Path=/`、沒有 `Secure`：serve 聽 socket 時沒有自己的 TLS，只有 serve 自己的 listener 走 TLS（`--tls-cert`）才帶。代理把 `Path` 改成掛載路徑，再加上 `Secure`。
 - **裸的掛載路徑轉成帶 `/`**：serve 看不到 `/nexus` 這段，補不回來。
 - **本文上限**：nginx 預設只收 1m，serve 收到 300m。不調的話，附件上傳會先被 nginx 回 413。
 
@@ -1291,10 +1318,10 @@ sudo ss -ltnp | grep node                       # 沒有 serve：它不聽任何
 ls -ld /run/nexus-agent                          # drwxr-x--- nexus-agent nginx
 sudo -u nobody curl --unix-socket /run/nexus-agent/serve.sock http://localhost/livez   # 連不進去：nobody 不在代理群組
 curl -sI https://app.example/nexus               # 308，Location: /nexus/
-journalctl -u nexus-agent -n 20                  # 找「nexus-agent 在 https://app.example/nexus/?token=…」，在瀏覽器開它
+journalctl -u nexus-agent -n 20                  # 找「nexus-agent 在 https://app.example/nexus/」，在瀏覽器開它，用帳號登入
 ```
 
-登入 token 仍然是一個 serve 行程一顆、所有人共用，跟 SSH 轉 port 一樣；換成個人帳號登入是 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 的事。
+登入用個人帳號（〈[帳號密碼登入](#帳號密碼登入)〉）；代理要把 `/nexus/login` 與 `/nexus/auth/…` 也轉給 serve（上面範本的 `location /nexus/` 已涵蓋，剝掉前綴之後是 `/login`、`/auth/…`）。第一個帳號在主機上用 `account add` 建。
 
 **驗過什麼**
 
@@ -1320,14 +1347,41 @@ journalctl -u nexus-agent -n 20                  # 找「nexus-agent 在 https:/
 
 - 沒有 systemd，所以上面「`ExecStart` 換成四個旗標」的 systemd 單元沒有在這個環境跑過；serve 以 `sudo -u` 直接起。
 - 容器裡只裝了 `systemd-standalone-tmpfiles`，它不建 `/etc/tmpfiles.d`，所以先建好這個目錄才跑那兩行。裝了 systemd 的主機本來就有這個目錄。
-- 〈怎麼確認〉那幾行裡，`curl` 與 `journalctl` 沒有照原樣跑：連 socket 改用 `socat`，打代理改用 Node，登入網址直接從 serve 的輸出取。
+- 〈怎麼確認〉那幾行裡，`curl` 與 `journalctl` 沒有照原樣跑：連 socket 改用 `socat`，打代理改用 Node，網址直接從 serve 的輸出取。
+
+## 直接綁內網位址（`--host` 加 TLS）
+
+[#1547](https://github.com/DemianLi/nexus-agent/issues/1547)。不架反向代理，也能讓內網的人用 `https://<主機 IP>:<port>` 直接連進來：serve 綁一個具體的內網 IP，自己終止 TLS。
+
+```bash
+serve --host 10.0.0.7 --port 8787 \
+      --tls-cert /etc/nexus-agent/tls/server-chain.pem --tls-key /etc/nexus-agent/tls/server-key.pem \
+      --live --workspace /srv/nexus-agent/workspace
+```
+
+- `--host`：只收具體的 IPv4／IPv6 位址，不收主機名，也不收帶 `%zone` 的寫法。**`0.0.0.0`、`::` 與它們的 mapped 形式（`::ffff:0.0.0.0`）一律拒絕啟動**：綁每一張網卡，等於把 agent 的遠端執行開給整個網路，要綁就指名一張。
+- `--tls-cert`、`--tls-key`：PEM 憑證鏈與**沒加密**的 PEM 私鑰，兩個要一起給。路徑相對的，照 serve 的目前資料夾解析。
+- **綁 loopback 以外的位址，一定要給 `--tls-cert` 與 `--tls-key`。** 不給就在綁 port 之前拒絕啟動，跟 wildcard 一樣是用法錯誤，不會退回明文。理由：這個位址上的人是多人共用的內網，明文會把帳號密碼與會話 cookie 直接送上網路。綁 loopback 的 `--host 127.0.0.1` 可以帶 TLS，也可以不帶。
+- **憑證有問題就起不來，也不會退回明文**：讀不到、是空檔（只有空白也算）、PEM 壞掉、憑證與私鑰不成對，serve 在綁 port 之前就結束，錯誤訊息點名欄位（`certFile`／`keyFile`）與絕對路徑。旗標本身的錯（wildcard、不成對、非 loopback 不帶 TLS）更早，連 home 底下都還沒寫任何檔。
+- **憑證由客戶的內網 CA 簽發，nexus 不產生、不續期**（沒有 ACME、不做 mTLS、不從 HTTP 跳轉到 HTTPS）。換憑證要重啟 serve。憑證的 SAN 要含使用者網址列上打的那個 IP 或名字，否則瀏覽器會擋。
+- 啟動輸出印 serve 的網址：`https://<IP>:<port>/`，用帳號登入。登入換到的 cookie 帶 `Secure`（只有這條 listener 自己走 TLS 才帶；經代理終止 TLS 的部署由代理加，見〈[放在反向代理後面](#放在反向代理後面)〉）。
+- **信任圍欄**：`Host` 等於綁定的那個 IP（任何 port）放行；其他非 loopback 的名字 403，要用名字連就另外給 `--trusted-host`。`Origin` 與跨站兩道照判，探針與指標走同一道圍欄（〈[探針與指標](#探針與指標)〉）。
+- **把 port 的可達範圍限制在需要它的內網段**：`--host` 只決定綁哪一張網卡，不管誰連得到那個位址。防火牆（主機的或網段邊界的）只放行需要的內網段連 serve 的 port；`--host` 綁的位址要是只有內網段到得了的那一張。
+- 不能配 `--unix-socket`：那條路徑只讓同主機的反向代理連進來，TLS 歸代理。
+
+**怎麼確認**
+
+```bash
+curl --cacert <內網 CA 的根憑證> -sS -o /dev/null -w '%{http_code}\n' https://10.0.0.7:8787/   # 401：要登入
+curl --cacert <內網 CA 的根憑證> https://10.0.0.7:8787/livez                                       # ok
+```
 
 ## 金鑰放哪裡
 
 真實供應商（`--live`）的 key 預設叫 `NVIDIA_API_KEY`（[#730](https://github.com/DemianLi/nexus-agent/issues/730)）。
 **下面寫的 `NVIDIA_API_KEY` 都是預設名字**：`cordis.yml` 的 `live-model` 那一列可以用 `apiKeyEnv` 改成別的名字
 （例如 `baseUrl` 指到公司內部閘道時叫 `GATEWAY_KEY`，[#1604](https://github.com/DemianLi/nexus-agent/issues/1604)），改過之後受管憑證檔的 `refs:`、
-啟動環境、`.env`、缺金鑰與格式錯誤的訊息、起動時那一行來源，全部換成那個名字（**例外：`eval` 與 `spike` 一律用預設名字**，它們不讀 `live-model` 那一列，見後面 `live-model` 那一列說明的「`eval` 與 `spike` 不跟這一列走」）。**每次模型請求前**才解析一次，
+啟動環境、`.env`、缺金鑰與格式錯誤的訊息、起動時那一行來源，全部換成那個名字（**例外：`eval` 一律用預設名字**，它不讀 `live-model` 那一列，見後面 `live-model` 那一列說明的「`eval` 不跟這一列走」）。**每次模型請求前**才解析一次，
 依序找，先找到的算數。**兩種入口順序不同**（[#1540](https://github.com/DemianLi/nexus-agent/issues/1540)，各自照 dsh 的 Web profile 與 headless profile）：
 
 **`serve`**：
@@ -1338,12 +1392,12 @@ journalctl -u nexus-agent -n 20                  # 找「nexus-agent 在 https:/
 3. **目前資料夾的 `.env`**（已被 `.gitignore` 排除）。
 4. **harness home 的 `.env`**：`~/.nexus-agent/.env`，不跟著專案走。
 
-**一次性入口（`cli`、`eval`、`spike`）不讀受管檔**，只看 2、3、4（啟動環境 > 目前資料夾 `.env` > harness home `.env`）：
+**一次性入口（`cli`、`eval`）不讀受管檔**，只看 2、3、4（啟動環境 > 目前資料夾 `.env` > harness home `.env`）：
 不 `stat`、不讀、不檢查它，壞掉的受管檔也不擋。理由：在共用的 home 上用 `NVIDIA_API_KEY=… pnpm cli:live` 明確帶一把 key 跑一次驗證，
 不該被受管檔那一把靜靜換掉。
 
 **起動時會印一行這把 key 來自哪一層**（只有名字與來源，不印值）：`NVIDIA_API_KEY：來自受管檔 <路徑>`、`來自啟動環境`、
-`來自<路徑>/.env`；一次性入口那一行結尾寫明「（此入口不讀受管檔）」。serve 印在 server 日誌，CLI／eval／spike 印在標準錯誤。
+`來自<路徑>/.env`；一次性入口那一行結尾寫明「（此入口不讀受管檔）」。serve 印在 server 日誌，CLI／eval 印在標準錯誤。
 
 ```yaml
 version: 1
@@ -1363,7 +1417,7 @@ refs:
      **別用 `systemctl show -p Environment`**：它會把值印出來（〈金鑰放哪裡〉那一段也講過）。**別 `cat` 檔、別 `echo` 值。**
   2. **決定留哪一把**。要用環境那一把，就改寫進受管檔；要用受管檔那一把，把環境裡那個同名變數拿掉（不然只是白白留著一把會讓人誤會的 key）。
   3. **要停用受管檔那一把：刪掉 `refs` 底下那一行。** 執行期改受管檔，下一個請求就生效，不必重啟。
-  4. **一次性驗證**（`cli:live`、eval、spike）的 key 要放在環境或 `.env`，不要只放受管檔。要確認 serve 目前用的是哪一層，才需要重啟，看起動日誌那一行來源（它只在起動時印一次）。
+  4. **一次性驗證**（`cli:live`、eval）的 key 要放在環境或 `.env`，不要只放受管檔。要確認 serve 目前用的是哪一層，才需要重啟，看起動日誌那一行來源（它只在起動時印一次）。
 - **受管檔一定要 `chmod 600`。** group 或 other 任何一位有權限，serve 起動就拒絕，訊息帶著要跑的指令（一次性入口不讀這個檔，也就不檢查它）。
   檔案格式錯（`version` 不是 1、`records`、`refs` 裡重複的鍵或非字串的值，或用了 YAML 指令 `%YAML`／`%TAG` 與明示 tag `!!str`、`!!binary`、`!…`）也是起動就失敗；訊息指名檔案與行欄，不會把值印出來。
   **`version`、`refs` 以外的頂層鍵不擋**（別的工具多放的條目，[#1507](https://github.com/DemianLi/nexus-agent/issues/1507)，照 dsh）：
@@ -1478,7 +1532,7 @@ if(missing.length+extra.length===0){console.log("一致："+installed.size+" 顆
 
 第 4 步跟發版時 `release:verify-packed-install` 做的是同一件事（`harness/scripts/release/sbom.ts` 的 `sbomProblems`）：每一顆都在 SBOM 裡，SBOM 裡也沒有閉包外的。
 沙箱 spawner 那一側，crate 與 C 函式庫（musl、LLVM libunwind）從 `licenses/sandbox-spawner/` 的目錄名讀，執行檔與標準函式庫只看檔（`native/nexus-sandbox-spawner`、`licenses/sandbox-spawner/rust-std/COPYRIGHT-library.html`）在不在，crate 印成 `cargo:<名>@<版本>`、C 函式庫印成 `<名>@<版本>`；`sbomProblems` 另外核對執行檔的 SHA-256 等於 SBOM 記的。
-同一件事 CI 的 `packed-install` 跑在每個合進 `develop` 的 commit（合併後完整一輪）、動到 TypeScript 或相依這類要掃的檔的 `develop → main` PR 與 push 到 `main`、動到 `.github/workflows|scripts|actions/` 的功能 PR，其他功能 PR 走輕的模式，不打包；每次 Release 也由 `release:verify-packed-install` 跑一次。主機上再跑一次，核的是「解開之後到現在，沒有人往 `node_modules` 裡加或換過套件版本」。
+同一件事 CI 的 `packed-install` 跑在每個合進 `develop` 的 commit（合併後完整一輪）、改到要掃的檔（TypeScript 或相依這類）或打包讀的檔時的 `develop → main` PR 與 push 到 `main`、動到 `.github/workflows|scripts|actions/` 的功能 PR；功能 PR 改到打包讀的檔（`plan_ci.py` 的 `PACK_RE`）也打包，其他功能 PR 不打包；每次 Release 也由 `release:verify-packed-install` 跑一次。主機上再跑一次，核的是「解開之後到現在，沒有人往 `node_modules` 裡加或換過套件版本」。
 
 - **SBOM 的雜湊是 registry tarball 的。** 第三方套件的 `hashes` 取自閉包 lockfile 的 integrity（npm registry 上那個 `.tgz` 的 SHA-512），
   拿來對弱點資料庫或 registry 都對得上，但**不能**拿主機上解開的檔案重算出來。我們自己的套件（`@nexus/*`）lockfile 不記 integrity，所以沒有 `hashes`，
@@ -1532,7 +1586,7 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 
 | 等級 | 放什麼 |
 | --- | --- |
-| `error` | 起不來、收不了（`[啟動失敗] 收尾也出錯`）、不變量違規（logger 名 `invariant`）、Cordis 樹上 disposer 拋的錯（例如插件關不掉；以前只進記憶體緩衝，緩衝滿 1000 則就被擠掉） |
+| `error` | 起不來、收不了（`[啟動失敗] 收尾也出錯`）、Cordis 樹上 disposer 拋的錯（例如插件關不掉；以前只進記憶體緩衝，緩衝滿 1000 則就被擠掉） |
 | `warn` | 要人處理的：`[組裝] …沒掛上`／`警告`、`[外掛]`（含 MCP 掉線重連的進度）、`[權限] … 收窄`（有會話的權限被收回）、`[清單]` 的警告、`[請求] <方法> <路徑> 處理失敗，回 400`、`[回合] … 失敗`（一輪對話失敗，見〈從回報追到請求〉）、寫不進去的 `[會話日誌]`／`[對照快照]`／`[變更紀錄]`、不可用的 `代理：`、`[home 鎖]`、`serve 收尾逾時`（收尾到了 5 秒上限，見〈會話日誌〉停 `serve` 那一段） |
 | `info` | 狀態披露：網址、模型、plugin 清單、會話日誌路徑、thread 上限、閒置逐出、遙測與 tracing 披露、`[會話日誌] … 接回來了`、`[對照快照]` 的摘要 |
 
@@ -1542,7 +1596,7 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 ### 調門檻與格式
 
 設定是清單上的一列 `logger-console`（`cordis.serve.yml`，只有 `serve` 載；**起動期讀一次、改了要重啟**；**關不掉**——要少印請調高門檻）。
-在自己的 `~/.nexus-agent/cordis.patch.yml`（或 `--patch`）整份取代它的 `config`：
+在自己的 `--patch <檔>`（或 `plugin config set logger-console --file -`）整份取代它的 `config`：
 
 ```yaml
 - id: logger-console
@@ -1550,14 +1604,14 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
     format: json          # text（預設）| json
     levels:
       default: warn       # 共用主機只留警告以上
-      invariant: error    # 也可以按 logger 名單獨設
+      serve: info         # 也可以按 logger 名單獨設
     showTime: ''          # 文字格式的時間前綴；journald 底下它自己會加，設空字串就不重複
 ```
 
 - **`levels` 的值是等級名稱**（`error`／`warn`／`info`／`debug`），不是數字：dsh 的 Cordis 是自己的 fork，順序是 error 0、info 1、warn 2、debug 3；
   我們 vendor 的上游是 error 0、warn 1、info 2、debug 3，同一個數字在兩邊意思不同。名稱寫錯（例如 `warning`）那一列掉了，啟動時有一段警告指名它，門檻回到出廠的 info。
-- 出廠 `levels: { default: info }`，印出來的行數和沒有這一列時一樣（行首多了時間與等級前綴）。門檻設成 `warn` 之後 **info 的披露不印——包括那一行帶 token 的網址**；
-  靠那一行登入的部署請把 `default` 留在 `info`。
+- 出廠 `levels: { default: info }`，印出來的行數和沒有這一列時一樣（行首多了時間與等級前綴）。門檻設成 `warn` 之後 **info 的披露不印——包括那一行網址**；
+  從日誌找網址的部署請把 `default` 留在 `info`。
 - `colors`（出廠 `false`）只對文字格式有意義；JSON 一律不上色。`maxLength`（省略＝10240）對每一行截斷、行尾接 `...`，**JSON 的 `msg` 也一樣**。
 
 ### JSON 格式（`format: json`）
@@ -1568,14 +1622,13 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 | --- | --- |
 | `ts` | ISO 8601，UTC（`2026-10-19T02:00:00.000Z`） |
 | `level` | `error`／`warn`／`info`／`debug` |
-| `logger` | logger 名（`serve`、`invariant`，樹上插件是它的名稱） |
+| `logger` | logger 名（`serve`、`mcp`、`history-shadow`，樹上插件是它的名稱） |
 | `msg` | 訊息本文（錯誤物件放 `stack`，沒有就放 `message`；物件參數用 `util.inspect` 的形式） |
 | `thread_id`、`run_id`、`session_id`、`seq`、`code`、`status`、`provider_request_id` | 只有 `[回合] … 失敗` 那一行帶（見〈從回報追到請求〉）；其他行沒有這幾個鍵。`provider_request_id` 沒有就不出現，超過 200 字元的截斷接 `…` |
 
 欄位名取 OTel Logs 資料模型的慣用語意，但**不引入 OTel SDK、不送出去**：只寫標準輸出，和文字格式同一個出口。
 
-- **帶 token 的網址那一行（`nexus-agent 在 …`）在 JSON 模式照樣印**（`info` 等級，在 `msg` 裡）：它今天就進標準輸出、systemd 底下就進 journald，換格式不改變暴露面。
-  **日誌平台要當成含秘密的資料處理**；根本解是 #1428 的身分，不是藏這一行。
+- **網址那一行（`nexus-agent 在 …`）在 JSON 模式照樣印**（`info` 等級，在 `msg` 裡）：它不帶任何憑證，換格式不改變暴露面。
 - 致命的啟動失敗與收尾失敗（`serve-run.ts` 的 `serveMain`）仍以純文字寫標準錯誤，不看格式與門檻：根可能已經收掉，沒有 logger 可用。
 - 不做轉送（syslog、OTLP、HTTP 推送）、不寫檔、不輪替：交給 systemd／journald 或 logrotate。
 
@@ -1611,12 +1664,12 @@ jq -c 'select(.seq == N)' ~/.nexus-agent/sessions/<專案目錄>/t1~002Fbg-1/ses
 - JSON 格式下，同樣的資料是 `thread_id`、`run_id`、`session_id`（只有背景子代理有，就是上表的子代理日誌 id）、`seq`、`code`、`status`、`provider_request_id` 這幾個鍵（見上面的欄位表），`msg` 仍是上面那行文字。
 - **串流中段才送來的錯誤信封**（HTTP 200 開線之後，`data: {"error":…}`）：SDK 丟出的錯誤帶著回應標頭，所以 `turn/failed` 與 `llm/retry` 兩邊都有請求編號（實測、有測試釘著）。
   這種情況 `turn/failed` 的失敗碼目前是 `UNKNOWN`、沒有 status，`llm/retry` 記的卻是 `SERVER`／503；分類的落差另案處理（#1763），不影響用請求編號追。
-- **請求錯誤行**：`[請求] <方法> <路徑> 處理失敗，回 400：…` 帶方法與路徑（只有 pathname，**不帶 `?` 後面的 query**，`/?token=` 的權杖在 query 裡），
+- **請求錯誤行**：`[請求] <方法> <路徑> 處理失敗，回 400：…` 帶方法與路徑（只有 pathname，**不帶 `?` 後面的 query**，query 裡可能有不該進日誌的值），
   管理者才知道是哪一個請求。
 
 ## 探針與指標
 
-[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)。以前要知道 serve 活不活著，只能看 port 有沒有開、去 `ps`、讀 stdout。現在有三個路徑，**只在本機 loopback 上、只被動抓取、serve 不往任何地方送**：
+[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)。以前要知道 serve 活不活著，只能看 port 有沒有開、去 `ps`、讀 stdout。現在有三個路徑，**預設只在本機 loopback 上（開了 `--host` 就是綁定的那個位址也聽得到）、只被動抓取、serve 不往任何地方送**：
 
 | 路徑 | 預設 | 要登入嗎 | 回應 |
 | --- | --- | --- | --- |
@@ -1624,7 +1677,7 @@ jq -c 'select(.seq == N)' ~/.nexus-agent/sessions/<專案目錄>/t1~002Fbg-1/ses
 | `GET /readyz` | 開 | 不用 | `200 ok`：在聽、收尾還沒開始。`503 storage-full`：寫資料的地方滿了。`503 closing`：收尾已經開始（serve 收到 SIGTERM／SIGINT 後第一件事就是立旗，**之後 listener 再照常在聽一小段時間窗**，這段時間內抓到的是 503，時間窗過了才關 listener，之後是連不上）。 |
 | `GET /metrics` | **關** | `Authorization: Bearer <token>` | Prometheus 文字格式 0.0.4（`text/plain; version=0.0.4`）。 |
 
-- **三個路徑都先過信任圍欄**，跟 wire 同一道：`Host` 不是 loopback（`localhost`、`127.x.x.x`、`[::1]`）、`Sec-Fetch-Site: cross-site`、`Origin` 與 `Host` 不一致，一律 `403`。只收 `GET`／`HEAD`，其餘 `405`。
+- **三個路徑都先過信任圍欄**，跟 wire 同一道：`Host` 不是 loopback（`localhost`、`127.x.x.x`、`[::1]`）、也不是 `--host` 綁定的 IP 或 `--trusted-host` 指名的、`Sec-Fetch-Site: cross-site`、`Origin` 與 `Host` 不一致，一律 `403`。只收 `GET`／`HEAD`，其餘 `405`。
 - **探針免登入，本文只有狀態字**（`ok`／`closing`／`storage-full`），不帶數字、版本或任何細節。同機的人用 `ss -ltn` 本來就看得到有一台 serve 在聽。
 - **寫資料的地方滿了回 `503 storage-full`**（[#2195](https://github.com/DemianLi/nexus-agent/issues/2195)），`closing` 優先；釋放後回 200，不用重啟。查的目錄分兩區：`home`（harness home、`--session-log` 指到的目錄、工具結果暫存根）與 `thread-roots`（thread-roots 基底）。`--workspace` 不查：對新 thread 它是唯讀共用區，放在唯讀檔案系統或滿的知識庫磁碟上都不影響寫入，查了可能一直 503；舊 thread 寫它撞滿時，只有工具與輪次的失敗看得到。thread 到上限是設計好的狀態，磁碟滿是壞了，所以只有後者算沒就緒。
   - 判準是區塊或 inode 用完，看非特權可用的 `bavail`。`files` 回 0 的檔案系統（btrfs、部分 NFS）只看區塊。
@@ -1637,7 +1690,7 @@ jq -c 'select(.seq == N)' ~/.nexus-agent/sessions/<專案目錄>/t1~002Fbg-1/ses
 ### 打開指標
 
 ```yaml
-# ~/.nexus-agent/cordis.patch.yml
+# 自己的 --patch 檔
 - id: ops-endpoints
   config:
     metrics:
@@ -1710,7 +1763,7 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 - **計數是行程內的**，serve 重啟歸零（Prometheus 的 `rate()` 認得 counter 重置）。
 - **不做的**：推送（OTel metrics、StatsD、remote write）、逐 thread 或逐使用者的指標（thread id 進標籤基數無上限，而且在共用主機上等於公開別人的活動）、逐請求延遲直方圖（SSE 長連線會把直方圖撐歪）、web 的管理畫面（等 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 的管理員身分）。
 - **偏離 dsh（登記，理由 2：產品需求超出 dsh）**：dsh（`687f282e`）沒有探針端點，也沒有指標出口（唯一相關的是 OTel 的 `selfObsMeterProvider` 被刻意排除）。判準取公開的慣例（Kubernetes 的 `livez`／`readyz`、Prometheus 文字格式），逐點見 `harness/apps/harness/src/ops-endpoints.ts` 的檔頭。這一列沒有新增任何出境路徑。
-- **將來若開 `--host`（[#1547](https://github.com/DemianLi/nexus-agent/issues/1547)）**，「探針免登入、只在 loopback」的前提要重看；現在 serve 只綁 `127.0.0.1`。
+- **開了 `--host`（[#1547](https://github.com/DemianLi/nexus-agent/issues/1547)），探針從網路上打得到。** 探針免登入、本文只有狀態字，`/metrics` 預設關、開了要 bearer token。經反向代理時探針本來就對外可見（〈[放在反向代理後面](#放在反向代理後面)〉）。不想讓網路上的人看到探針，就不要開 `--host`，改走代理再在代理擋掉。
 
 ## 壓縮 HTTP 回應（gzip）
 
@@ -1725,10 +1778,65 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 
 - **壓什麼**：網頁 bundle、CSS 與 JSON 回應（歷史頁、列表），而且只在瀏覽器的 `Accept-Encoding` 接受 gzip 時（`gzip;q=0.5, identity;q=1` 這種偏好 identity 的不壓）。已知長度小於門檻的不壓，長度未知的串流可以壓；**目前只對自帶 `Content-Length` 的回應有效**——nexus 的回應都沒有已知長度（`writeResponse` 先 `writeHead` 再寫 body），所以門檻實際上不會生效，語意跟 dsh 相同。
 - **不壓什麼**：`text/event-stream`（SSE 下行）與帶 `Content-Range` 的回應。壓縮串流會把逐顆 frame 積在緩衝裡，等於關掉 SSE 的即時性，所以 SSE 一律照原樣送；帶 range 的回應壓了位元組範圍就對不上。探針與 `/metrics` 照同一套規則：因為門檻不生效，抓取端帶 `Accept-Encoding: gzip` 時連只有 `ok` 兩個字的探針本文也會被壓（實測壓成 22 位元組），抓取端不需要這個的話不要帶。
+- **WebSocket 下行另有自己的壓縮開關**，見〈[下行 WebSocket 的壓縮](#下行-websocket-的壓縮)〉。
 - **三個旗標逐欄獨立驗**（同 dsh）：等級超出 0 到 9、門檻不是非負整數、`--compression` 不是 `none`／`gzip` 都是 usage error，在任何檔案寫入之前失敗；沒打開 gzip 時給等級或門檻照收但不生效。
-- **設定走旗標，不走 `cordis.yml` 的列**：listener 的設定（`--port`）本來就是旗標，將來的 `--host` 與 TLS（[#1547](https://github.com/DemianLi/nexus-agent/issues/1547)）也一樣。起動時決定，改了要重啟。
+- **設定走旗標，不走 `cordis.yml` 的列**：listener 的設定（`--port`、`--host`、`--tls-cert`／`--tls-key`，見〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉）本來就是旗標。起動時決定，改了要重啟。
 - **放在反向代理後面時**（〈[放在反向代理後面](#放在反向代理後面)〉），代理也可以自己壓（nginx 的 `gzip`），跟 `serve` 這一層擇一開就好。
 - **偏離 dsh**：無。形狀照抄 dsh `packages/host/webserver/src/index.ts` 的 `createGzipMiddleware`（`:218-246`）與接在 listener 最外層的做法（`:443-457`），只是載體從 Cordis 的 `WebServer` 服務換成 `wire-server.ts`。
+
+## 下行 WebSocket 的壓縮
+
+[#3571](https://github.com/DemianLi/nexus-agent/issues/3571)。網頁與嵌入元件的下行走一條 WebSocket（`/threads/mux`、`/embed/threads/mux`），serve 可以接 `permessage-deflate`，**出廠是關的**（[#3598](https://github.com/DemianLi/nexus-agent/issues/3598)）。開了之後瀏覽器在握手時自己會提，不用改網頁；沒提的對方照原樣收送。協定不變。這跟上面 HTTP 回應的 `--compression` 是兩件事，SSE 下行照舊不壓。
+
+要打開，在 patch 檔改 `downlink` 那一列，改了要重啟 serve：
+
+```yaml
+- id: downlink
+  config:
+    webSocketCompression: true
+```
+
+**參數是寫死的**（`harness/apps/harness/src/wire-mux.ts` 的 `MUX_DEFLATE`）：每顆訊息都壓、跨訊息保留字典（瀏覽器不提 `server_no_context_takeover` 時；提了的對方，小於 1024 byte 的訊息不壓）、等級 1、伺服器視窗 12、`memLevel` 5、zlib 的 `chunkSize` 1024。
+
+**預設關的理由**：壓縮只省頻寬（下行的位元組幾乎都是逐顆事件重複的 JSON 信封，壓得掉九成以上），代價是 CPU。在出貨平台 linux-x64 上，1,024 條連線同時串流時整機 CPU 是不壓的約 2.9–3.6 倍，serve 的主執行緒吃到串流時間的 92–99%（不壓 44–71%）；每輪換新連線的兩組，一則回覆送完的時間是不壓的約 1.8 倍（較早一次在 EPYC 7763 上是 2.4 倍）。主執行緒是整個 serve 行程共用的。記憶體不是理由（見下面 Linux 那張表）。
+
+**Linux 量測**（2026-12-05，GitHub `ubuntu-latest`：4 vCPU（2 實體核）、約 16 GB、無 swap、glibc 2.43、Node 24.22.3；[run 47474946132](https://github.com/DemianLi/nexus-agent/actions/runs/47474946132)，head `6a3c9ec02`）。1,024 條連線看同一則回覆、每 60 ms 一顆，每組先關後開、各起一個 serve 行程接連跑多輪；表裡的時間與 CPU 是各輪的中位數，RSS 是最後一輪的值。**三組拿到的 CPU 型號不同，只能在同一組裡比開與關**。量測端（解壓 1,024 條）跟 serve 在同一台，它的主執行緒開壓縮時是串流時間的 79–88%，整機 4 vCPU 平均用掉 2.5–2.7 個。
+
+| 組（每則字數×輪數；CPU）                         | 送完時間 關／開 | serve CPU 秒 關／開 | 整機 CPU 秒 關／開 | 末輪 RSS 關／開 |
+| ------------------------------------------------ | --------------- | ------------------- | ------------------ | --------------- |
+| 連線留著（300×20；Xeon 6975P-C）                 | 18.6／18.6 s    | 9.0／28.2           | 17.4／51.0         | 716／880 MiB    |
+| 每輪重連（300×20；EPYC 9V45）                    | 18.9／34.3 s    | 14.4／48.7          | 24.9／86.8         | 744／655 MiB    |
+| 每輪重連、回覆短（60×80；EPYC 9V74）             | 4.3／7.8 s      | 3.2／11.9           | 5.8／21.0          | 583／506 MiB    |
+
+「末輪 RSS」在重連的兩組是全部斷線之後，連線留著那組是末輪送完 3 秒後。80 輪那一組，開與關的 RSS 都隨輪數往上走，開壓縮那組在後 40 輪沒有比不壓的高，所以看不出 deflate 造成的累積；「每輪重連」20 輪的兩次 run，末輪開減關一次 +234、一次 −89 MiB，不拿單次比。連線留著那組開減關從約 80 MiB 走到約 164 MiB，但同一條 thread 一輪接一輪、每輪下行量也在增加。重跑：`.github/workflows/measure-ws-deflate.yml`（手動觸發）。
+
+**macOS 量測**（macOS arm64、12 核、36 GB，2026-12-05；`node lib/serve.js` 單行程，模型是腳本，一個中文字一顆增量，是顆數最多的情況。位元組、記憶體與 CPU 的量具是 `harness/apps/harness/src/measure/ws-deflate-cli.ts`，「`ws` 原廠視窗」那幾列是暫時把 `MUX_DEFLATE` 改成只剩 `level: 1` 量的。這幾張表記憶體是 `footprint`，不能跟上面 Linux 的 RSS 直接比）：
+
+一條連線、一則 1,464 字的回覆（1,490 顆訊息，文字本身 4,358 byte）：
+
+|                      | 上線位元組 | 每顆訊息 | 對文字本身 |
+| -------------------- | ---------- | -------- | ---------- |
+| 不壓                 | 約 705 KB  | 473 byte | 162 倍     |
+| 壓（出貨參數）       | 約 53 KB   | 36 byte  | 12 倍      |
+| 壓（`ws` 原廠視窗）   | 約 50 KB   | 33 byte  | 11 倍      |
+
+1,024 條連線（`DEFAULT_MUX_MAX_SOCKETS`，上限）同時看同一則 300 字的回覆、每 60 ms 一顆，不壓量 6 次、壓的兩組各 3 次。記憶體是整個 serve 行程的 `footprint`，不壓時的起點約 290 MiB：
+
+|                      | 開著閒置（每條） | 送完之後（整個行程） | serve CPU | 送完花的時間 |
+| -------------------- | ---------------- | -------------------- | --------- | ------------ |
+| 不壓                 | 15–21 KiB        | 398–518 MiB          | 6.7–7.6 s | 18.7–20.1 s  |
+| 壓（出貨參數）       | 80–92 KiB        | 618–691 MiB          | 21–24 s   | 18.5–18.6 s  |
+| 壓（`ws` 原廠視窗）   | 220–224 KiB      | 740–916 MiB          | 24–27 s   | 19.2–22.5 s  |
+
+- **記憶體怎麼估**：macOS 上跑滿 1,024 條時，開壓縮（出貨參數）比不開多約 60–80 MiB（全部閒置）到 100–290 MiB（全部串流過；不壓那一欄各次本身就差約 120 MiB）。zlib 的緩衝是 native 記憶體，不算在 V8 heap 裡，吃的是〈[用 systemd 常駐](#用-systemd-常駐)〉「記憶體上限」留給 heap 以外的那 30%。`per-thread` 下這些連線在前台行程。
+- **CPU**：1,024 條同時串流時在約 18 秒的串流裡多約 15 秒 CPU（約每顆訊息 50 µs），壓縮跑在 libuv 的執行緒池，跟檔案讀寫共用。64 條、1,464 字、每 20 ms 一顆（約 31 秒）時，CPU 從 4–6 秒變約 9 秒。
+- **事件迴圈很忙時比較慢**：壓縮是非同步的、一條 socket 一次壓一顆。在一條 socket 上開 50 條串流，同時每 5 ms 強制一次完整垃圾回收：不壓 74 ms，壓 4.2 s（不強制回收時壓的那一組 33 ms）。這是人為的壓力，正常負載下沒有量到。
+- **逐字顯示**：真的 Chrome、一個分頁、680 顆增量每 20 ms 一顆，開與關各 2 次：到達間隔 p50 21.9–22.0 ms、p95 24.2–24.6 ms 沒有差，p99 從 25.6–26.0 ms 變 29.1–29.9 ms，整段時間 15.0–15.2 s。
+- **1,024 條的量法**：量測端是一個行程扛全部連線的解壓，要把量測端 `ws` 的 zlib 並行上限放寬，否則量到的是量測端自己（放寬前出貨參數那一組送完要 35–47 s）。
+
+**心跳**：壓縮是非同步的，serve 改看 TCP 那一層有沒有積壓來認「排過隊才完成的寫入」，所以不回 pong、寫入又沒有在 TCP 排隊的對方，在下行一直送的時候照樣兩拍後斷線；有排隊而排得掉的寫入照舊算活著。
+
+**什麼時候打開**：使用者到 serve 之間的頻寬是瓶頸，而且主機的 CPU 有餘裕。開之前另外考慮：在 serve 前面的 TLS 代理上，靠壓縮後長度推內容的側信道（CRIME／BREACH 那一類，要攻擊者能反覆注入內容又看得到密文長度）。
 
 ## 行程模型：`single` 與 `per-thread`
 
@@ -1739,7 +1847,7 @@ serve 預設是 `single`：一個行程放所有 thread。`per-thread`（[#2341]
 nexus-agent serve --process-model per-thread
 ```
 
-或寫在自己的 `~/.nexus-agent/cordis.patch.yml`：
+或寫在自己的 `--patch <檔>`：
 
 ```yaml
 - id: process-model
@@ -1753,6 +1861,9 @@ nexus-agent serve --process-model per-thread
 - **只在 Linux 起得來**，其他平台起動就停下來講原因。
 - 監督行程找不到就停：省略 `supervisorBinary` 時從 harness 的位置往上找 `native/nexus-supervisor`；原始碼樹裡放在 `harness/native/nexus-supervisor`，放在 repo 根或更上層的舊位置（搬到 `harness/` 之前）會報錯、不會被用。離線包**不帶**這個執行檔，要自己放、用 `supervisorBinary` 指過去；宿主 `nexus-host` 也要放在它旁邊（見〈宿主 `nexus-host`〉）。
 - **執行檔不能帶 setuid／setgid，node 行程不能帶 capability**（例如對 node 做過 `setcap cap_net_bind_service`）。監督行程替子行程設了「父行程死了就跟著死」（`PR_SET_PDEATHSIG`），這兩種情形下核心在 exec 時會把它清掉，監督行程被 `SIGKILL` 時就留下孤兒，所以起動時查到就拒起。capability 是看 serve 自己行程的 `CapPrm`，以 root 跑時不查（root 本來就有全部的 capability）；監督行程執行檔上的 file capability 查不到、**不擋**，不要對它做 `setcap`。要綁 1024 以下的 port，放在反向代理後面（見〈放在反向代理後面〉）。
+- `composition`（布林，預設 `false`）**是測試路徑用的開關，出貨不開**；出貨的切換見 [#3383](https://github.com/DemianLi/nexus-agent/issues/3383)。`true` 時啟動器在 `supervisorBinary` 旁邊找 `nexus-composition`，給監督行程帶 `--composition`，每條對話起一對（組合行程加葉子）；旁邊沒有這一支就拒起。**關著（省略也是關）時給監督行程的命令列與沒有這個鍵時逐字相同。**只在 `per-thread` 下有作用。離線包不帶 `nexus-composition`，同監督行程要自己放。
+  - 開著而且啟動器解得出會話日誌根時，會話日誌由組合行程寫（[#2571](https://github.com/DemianLi/nexus-agent/issues/2571)）：讀、續接與舊版遷移照舊在對話行程，磁碟上的位元組相同。併批窗口固定 10 ms，`session-persistence` 的 `windowMs` 這時不生效。組合行程不在了，這條對話之後的事件寫不進去。
+  - 開著時，`contract: 'v2'` 的列（出貨的函式插件除了 `system-prompt` 都是）不經 Cordis，而是核心掛在葉子上（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：啟動器把一棵沒有列、只寫了宿主提供哪些服務的期望樹寫成 harness home 的 `composition-tree.json`，給組合行程 `--tree <檔>`，給對話行程 `--kernel`；這些列由 serve 每次讀清單時整份經葉子對組合行程的 `tree` 呼叫送去，組合行程用內核的 `commit` 提交（先掛後卸，候選不健康就整次被拒），回覆在提交結束才送。每一列帶清單上的 `config`；整次被拒時這幾列判成掉了（掉在 `apply`，訊息是內核給的原因），記不記 `failed` 照〈被拒絕、掛不上、自己停用也進紀錄〉的規則。沒有 `manifest` 的插件照舊走相容層。宿主提供的服務是 `tools`、`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`、`projections`、`skillSources`、`commands`、`memory`：期望樹檔的 `host` 列這九項；清單掛著落盤時另有 `sessionDurability`，不寫進檔，由 `tree` 每次帶上。v2 的列拿到的這些 handle 都接在對話行程自己持有的物件上：讀的方法取 `LeafTree.hostService`，登記的方法經 `LeafTree.adoptKernel*`，登記者是那一列；這個模式的對話行程不建 Cordis 的 `Context` 與插件樹，不是 `v2` 的函式插件列只掛得了由宿主掛的 `system-prompt`，其他的判成掉了。組合行程收尾（stdin 讀到 EOF 或 SIGTERM）時，葉子還連著就先對它發 `dispose`、等回報，最多 5 秒；監督行程只在葉子已經不在時才關組合行程的 stdin，所以經監督行程收尾時沒有東西要卸。私有根孤兒暫存的背景清掃在這個模式下登記在 serve 自己的收尾清單上，不掛在 Cordis 的 effect 上。
 - `startTimeoutMs`（毫秒，非負整數，`0` 不判）交給監督行程的 `--start-timeout-ms`：對話行程從起行程到它回 `ready` 的上限，已指派 thread 與預熱池裡的都算；逾時被殺，那條 thread 的前台請求回「對話行程沒起來（stalled）」。**省略就不傳旗標，用監督行程的預設（30000），行為與沒有這個鍵時相同。**只在 `per-thread` 下有作用。
   成對的（組合行程加葉子）從起到讀到組合行程的 `ready` 算一筆，補葉子時另算一筆，過了就整對收、`down` 帶 `stalled`；`nexus-agent serve` 起的是不成對的，從 spawn 到讀到對話行程自己的 `ready` 算一筆，預熱池裡的也算，過了殺它；已指派的回 `down(stalled)`，預熱池的沒有 thread、不回 `down`，之後照預熱池的退避再補：從退避起點（`--front-restart-ms` 與 100 毫秒的較大者）起、每失敗一次加倍、最多 30 秒。距上一次預熱失敗至少 60 秒，或這個預熱行程到過 `ready`、活過 60 秒才死，等待就回到起點；看的是失敗的時間，不看有沒有行程被指派走。永不 `ready` 的預熱行程每次要活到逾時才死，預設 30 秒，所以等待長到 30 秒那一輪之後會回到起點重來，補的間隔仍至少隔一個逾時。旗標小於 100 毫秒（含 0）時退避起點是 100 毫秒，前台重起的間隔仍是旗標本身。`startTimeoutMs` 的預設 30000 是跟 `--host-ready-timeout-ms` 取同一個值；依據是 CI 兩輪共 40 個樣本，冷起動 1.4–2.3 秒（最大 2274 ms）。量的是跑原始碼的對話行程，不含外掛與 MCP，也不是客戶主機，所以只說 30 秒對這個量測有餘裕，不是對任何部署都夠（細節見 [#2852](https://github.com/DemianLi/nexus-agent/issues/2852)）。
 - **一條 thread 一直死會被放慢重起**（#2815）：同一條 thread 的行程（成對是一對）連續死在 60 秒內（`--front-restart-ms` 大過 30 秒時是實際上限的兩倍），第一次照常重起，第二次起前台再要它時監督行程先不起，只回上一次的死因（`down`），等一個窗過了才又起；窗從退避起點（`--front-restart-ms` 與 100 毫秒的較大者，預設 1 秒）起、每連續失敗一次加倍、最多 30 秒（起點比 30 秒大就用它），不放棄。別的 thread 不受影響。逐出（`evicted`）與停機不算失敗。
@@ -1762,7 +1873,7 @@ nexus-agent serve --process-model per-thread
 - `thread-capacity` 的 `idleEvictAfterMs` 交給監督行程：對話行程閒置這麼久就收掉（`0` 不收）。
   只讀打開（開了 thread 沒講話、看歷史、附件）的行程閒置 5 分鐘就收，不吃這一格，名額滿時閒置的只讀行程也先收；開著的下行不算閒置，最後一條下行關掉時前台請監督行程先收，行程一回報閒置（約 1 秒內）就收，不等 5 分鐘。落盤那一列關掉時，一般的不照時間收（收掉的行程不留日誌）；只讀打開的照上面的時間收。`maxThreads` 在 `per-thread` 下不管用：
   同時活著的對話行程數由監督行程照記憶體上限算（含一個預熱的空行程）。
-- 前台掛了監督行程會重起它，對話行程不斷；網頁重連即可，不用重新登入。
+- 前台掛了監督行程會重起它，對話行程不斷（那一輪照跑）；登入的狀態住在前台的記憶體，所以網頁要重新登入（畫面導回登入頁，草稿暫存，同一個帳號登回來放回），登入後重連就接得回。
 - **內容搜尋由前台讀磁碟**，不讀對話行程的記憶體。搜之前，前台先請每條活著的對話行程把批次窗口裡還沒寫出去的事件寫出去，所以剛送出的那一句搜得到。
   這一步不起新的對話行程，也不讓閒置的行程晚收；最多等 1 秒，等不到或寫不出去就照舊讀磁碟，serve 日誌記一行「排空失敗，照舊冷讀」（寫不出去時，對話行程另記一行它自己的「排空失敗」）。回覆兩種模式都一樣，一輪講完才搜得到。
   因為讀的是磁碟，per-thread 下不比對記憶體與磁碟兩份會話 header（`single` 會比，對不上那次搜尋回失敗）。
@@ -1770,7 +1881,7 @@ nexus-agent serve --process-model per-thread
   規則同 `single`，只是前台要冷讀那個檔，對帳的窗口比較長，碰到的機會比較多（加上排空之前的實測：2 顆 CPU 的容器把 per-thread 整合測試「搜尋與 @ 會話候選只讀磁碟」連跑 12 次，每次搜完隔 10 ms 再搜，約 5,400 次裡 2 次）。
 - **`@` 會話候選也由前台讀磁碟**，但不先排空：剛開的會話與它的標題，要等對話行程的批次窗口寫出去才出現在候選裡（per-thread 整合測試在 CI 上實測 8–147 ms）。
 - `plugin-snapshot.json` 由前台寫，`live` 列的是對話行程回報的 thread（只看過歷史、沒講話的也算），行程收掉就不再列。
-  掉列紀錄與不變量記錄檔由各對話行程直接寫同一個檔，路徑與格式同 `single`。
+  掉列紀錄檔由各對話行程直接寫同一個檔，路徑與格式同 `single`。
 - **插件模組每個對話行程各求值一次、各試組一次**（`single` 整台一次），所以求值的總次數跟著起過的行程數走；清單本身在起動與組裝綁著的那條 thread 時各讀一次。
   起動試組實測約 19 ms（主機負載約 12 時量的）；預熱的行程在綁 thread 之前就做完，不在請求路徑上，只有預熱池空了的冷開才算進第一句的延遲。
 - **試組掉了的列每個行程各記各的**：前台起動時試組掉了的列，每個新起的對話行程會再試一次；同一個行程裡設定沒變就不再試，改了才重試。
@@ -1816,6 +1927,7 @@ nexus-agent serve --process-model per-thread
   - 宿主不在、拒絕這條連線、送來解不開的框或斷線時，對話行程自己重連：第一次等 0.2 秒，之後每次加倍，最長 5 秒；宿主收下一次（記 `[宿主] 連上了`）之後回到 0.2 秒。對話照常跑，不受影響。
   - 對話行程的標準錯誤只在狀態變了時記一行：`[宿主] 連上了`、`[宿主] 斷線（…），重連中`、`[宿主] 連不上（…），重連中`。一段連不上的期間只記第一次。
   - 出貨的宿主還沒有任何服務；插件送來的呼叫會得到 `unknown_service`。
+  - 帶 `--composition`（出貨預設不帶）時，組合行程也在身分表上（`grant … composition`），同樣收 token 之後才連宿主，連上記 `連上宿主（第 N 次）`，宿主不在、拒絕或斷線的退避與重連同上；這條連線上還沒有呼叫。
 - **插件呼叫宿主服務**：插件在 `apply` 時從服務表讀 `hostBridge`（`@nexus/host-bridge` 的 `HOST_BRIDGE_SERVICE`），用 `defineHostService('<服務名>')(bridge)` 包成具名的把手，
   再 `call(method, payload, { signal, onChunk })`。這一格一定在：單行程 serve 與 CLI 沒有宿主，serve 起動時的試組也不連宿主，交的都是每個呼叫都回 `host_absent` 的那一個，插件不必分兩種情況。
   - 呼叫還沒連上宿主時先等，最多 5 秒（`DEFAULT_HOST_WAIT_MS`；程式裡用 `createHostBridge({ waitMs })` 可改，對話行程用預設值，沒有營運設定可改）。
@@ -1829,6 +1941,7 @@ nexus-agent serve --process-model per-thread
     | `busy` | 這條連線同時在跑的呼叫已經 64 個 | 等手上的呼叫結束再送 |
     | `cancelled` | 呼叫被 `signal` 中止；客戶端當場結算，宿主之後回的 `cancelled` 丟掉 | 自己取消的不用處理 |
     | `too_large` | 結果或其中一塊編成一框超過 256 KiB（`MAX_FRAME`） | 服務要改用串流或分段，重試沒用 |
+    | `denied` | 這個角色不准叫這個服務：宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給）時，`mcp/client` 只收身分表上是組合行程的連線，前台與對話行程叫它的任何方法都回這個碼（連線不斷；稽核記一行 `"event":"denied"`，帶角色、thread、服務與方法；同一條連線反覆被拒時只在第 1、2、4、8… 次記） | 原樣重試沒用。不帶 `--composition`（出貨預設）不會有這個碼 |
     | `service_error` | 服務自己失敗了；或單次的方法推了塊、一步推的塊加起來超過 1 MiB、提供服務的插件在呼叫途中卸載或換了實體 | 看 `message`；能不能重試由那個服務決定 |
 
   - 「宿主不在」那一族是客戶端自己結算的，宿主沒回過：
@@ -1862,7 +1975,7 @@ nexus-agent serve --process-model per-thread
     - **宿主 `ready` 過**（清單在 serve 跑著的時候被改壞，宿主之後又因故重起）：不會因為設定壞了而整台停機，照上面的退避重起，最長每 30 秒一次，對話照常跑。
       這種失敗跟 `ready` 之後才死的一樣，不算進連續失敗的次數，也不會把次數歸零：夾在中間的逾時或起不來照樣累加，到上限整台停機，結束碼 4。每一次重起都失敗、都寫一行稽核與 log。
       修法：改好檔案就好，不用重起 serve，下一次退避重起就會接上，已經在跑的對話不受影響。
-  - `intercept` 還沒做（[#2596](https://github.com/DemianLi/nexus-agent/issues/2596)）：寫了一樣當成清單壞了，照上面兩種情形處理，錯誤訊息指到那張卡。
+  - `intercept` 不做，改用內核的綁定參數（[#3407](https://github.com/DemianLi/nexus-agent/issues/3407)；清單裡還沒有設它的欄位）：寫了一樣當成清單壞了，照上面兩種情形處理，錯誤訊息指到那張卡。
   - 插件自己不收它的 `config` 時，只有那一列沒掛，宿主照常起來，標準錯誤記一行 `插件 … 沒掛：…`。
 - **剩下的風險：每 30 秒重起一次**。宿主自己的 bug 若被某個合法的框反覆觸發，宿主每次 `ready` 之後都會死、活不過 60 秒，
   於是退避停在最長的 30 秒，一直重起下去，整台不會停。從稽核紀錄認得出來：
@@ -1883,7 +1996,7 @@ nexus-agent serve --process-model per-thread
     看到 3，多半是升級時只換了其中一支執行檔，或 `supervisorBinary` 指到舊版。
   - 第一框根本解不開的，照壞框處理：前台殺掉重起；宿主殺掉，算一次 `ready` 之前的失敗。
 - **`supervisor-audit.jsonl` 只追加**，0600，不能是連結。
-  - 每個行程結束寫一行，用 `role`（`conversation`、`front`、`host`）分辨；事件寫一行，用 `event`（目前只有 `protocol`）分辨。
+  - 每個行程結束寫一行，用 `role`（`conversation`、`composition`、`front`、`host`）分辨；事件寫一行，用 `event`（`protocol`、`denied`）分辨。
   - 欄位與值只加不改：讀它的工具遇到不認得的欄位或死因要略過，不要報錯。對話行程的死因（`cause`）多了 `protocol`。
   - 這份檔是稽核用的，serve 不讀、不輪替、不截斷。要清，先停 serve 再處理。
 
@@ -1892,10 +2005,15 @@ nexus-agent serve --process-model per-thread
 **只在成對執行時適用**：監督行程起一對（組合行程 `nexus-composition` 加對話行程，[#2583](https://github.com/DemianLi/nexus-agent/issues/2583)）時，對話行程的命令列多一個 `--pair-socket <路徑>`。沒有這個旗標的對話行程，這一節的東西一行都不會執行（[#2769](https://github.com/DemianLi/nexus-agent/issues/2769)）。
 
 - **連線與登記**：對話行程連組合行程的橋、驗過之後登記空的 `tools` 與 `hooks`，並替組合行程做 `attach`（綁 thread，`payload` 是 `{ "threadId": … }`）。`attach` 的 result 在 `handler.open` 結束之後才回，組合行程收到才送 `bound`。payload 的 threadId 不是非空字串、或葉子已綁別條 thread 時回錯，組合行程不送 `bound`，自己以 4 結束；監督行程整對收，前台收到 `down`（死因 `crash`，`supervisor-audit.jsonl` 裡組合行程那一行 `exit_code` 是 4）。
+- **核准的判斷走橋**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在 `--agent-loop native`。閘門鏈的規則交給組合行程，每次工具呼叫在本體之前問它一次，只送工具名、登記它的插件名、核准管道與政策，不送參數。人的答覆、`approval/*` 事件照舊在對話行程。判不出來（橋斷、組合行程回錯、回覆看不懂）時那次呼叫是工具錯、本體不跑，不退回在對話行程判。鏈裡有函式閘門（`gate()`）時整條照舊在對話行程判，stderr 記一行；出貨的閘門都是規則。一位閘門都沒有時不走橋。
+- **組合行程對核准紀錄**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在 `--agent-loop native` 且會話日誌經組合行程寫時。葉子寫的 `approval/asked` 要有組合行程判過的紀錄、`approval/decided` 要對得上開著的詢問，對不上時組合行程的 stderr 記一行 `核准對不上：…`，那一行照樣寫進日誌、工具照原樣收。葉子重起後補寫的、函式閘門那條鏈問的、分叉出來的日誌抄來的也會被記到。
+- **沒核准的 `allowed-once` 寫不進日誌**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在上一條的對帳開著時。`approval/decided` 的結局是 `allowed-once` 時，組合行程要收過那一顆的核准（見下面〈人的核准另送組合行程〉），而且還沒被同一個 `id` 的任何一顆 `approval/decided` 用掉。不符的整批不寫；那一批不是以換行結尾、裡面的 `approval/decided` 解不開、`allowed-once` 沒有字串的 `id` 時也一樣。組合行程的 stderr 記一行 `拒收一批日誌：…`、回 `approval_refused`，那份日誌的寫入器從此停用，之後的寫入與排空都回錯（讀照舊）。分叉出來的日誌第一批抄來的核准，由組合行程讀來源日誌核對（同一個專案目錄下、同一個 `seq` 與 `id`）；抄來的裡有 `allowed-once` 而來源讀不到（含只有舊兩檔或舊版世代檔）時這次分叉失敗。第一批裡跟抄來的 `allowed-once` 同 `id` 的 `approval/asked`，`seq`、`toolName`、`callId` 也要和來源記的相同；不同、或這一批裡有 `approval/asked` 解不開時整批不寫。只比第一批：之後才寫的 `asked` 照上一條只記；組合行程也不要求抄來的 `decided` 一定配著 `asked`。
+- **值域外的政策事件寫不進日誌**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在上面〈組合行程對核准紀錄〉的對帳開著時。`sandbox/mode` 的 `mode`、`approval/policy` 的 `policy` 要在值域裡；這兩種的 `source` 只能缺席或是 `delegation`，帶 `delegation` 的 `approval/policy` 只能是 `never`；`permission/preset` 的 `preset` 要是非空字串（組名不對部署的組合表）。不符或那一行解不開的，照上一條整批不寫、停用那份日誌的寫入器。只擋「寫進日誌」：組合行程的判斷不讀日誌裡的這些值。
+- **人的核准另送組合行程**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在上面〈組合行程對核准紀錄〉的對帳開著時。回答是核准的 `input.respond`，前台先經監督行程告訴組合行程，拿到「記到了」的回條才轉給對話行程。拿不到（監督行程不在、那條 thread 的行程在這之間結束、它的組合行程正在收或還沒起好）回 `unknown_error`、回答沒有送出去，重送即可。沒開對帳（含 `--agent-loop langgraph` 與不成對）的前台不走這一步。拒絕與其他回答不經這一步。
 - **前台的連線不走橋**：組合行程聽前台的 `--socket`，原樣轉到對話行程自己聽的 `--socket`。橋斷了，前台流量照通。
 - **橋斷了，對話行程自己結束**：組合行程在葉子斷線後不收同一個葉子重連，留著沒有路能恢復。
   - 還沒 `attach` 成功（沒綁，或 `handler.open` 還在跑）：立刻結束。
-  - 已綁：先停收會開新一輪的命令（`stopAdmission`，已在跑的一輪與串流照舊），閒了就結束；等滿 **120 秒**還不閒就強制結束。**120 秒是暫定值，沒量過一輪的長度分布。**
+  - 已綁：先停收會開新一輪的命令（`stopAdmission`，已在跑的一輪與串流照舊），閒了就結束；等滿 **120 秒**還不閒就強制結束。有閘門的組裝在這段時間裡判不出核准，之後的工具呼叫是工具錯（見上面核准那一條）。**120 秒是暫定值，沒量過一輪的長度分布。**
   - stderr 記原因（已綁且忙時多記一行等待的說明）；結束前最多等 serve 收尾 5 秒。
 - **結束碼**（監督行程不對這兩個碼賦予意義，`supervisor-audit.jsonl` 只原樣記 `exit_code`；死因記成 `crash`，只能靠結束碼與 stderr 跟真的壞掉分開）：
 
@@ -2028,10 +2146,9 @@ WantedBy=multi-user.target
   代理設定寫在 `/var/lib/nexus-agent/.env`（見〈經代理連外〉）。`WorkingDirectory` 是 home 時，「目前資料夾」與 home 的 `.env` 是同一份，不會讀兩次；
   照〈升級〉第 4 步把 `WorkingDirectory` 改成舊版的目錄（例如 `<checkout>/apps/harness`）的話，那個目錄的 `.env` 也會讀、而且比 home 的優先，
   裡面不能有代理變數（有就拒絕啟動），代理照樣寫在 home 的那一份。
-- **預設只監聽 `127.0.0.1`。** `serve` 沒有綁其他位址的旗標。連法是 SSH 轉 port（見〈瀏覽器會話的安全約束〉；只為了連 serve 而開的 SSH 帳號怎麼收窄，見〈[多人共用主機的部署清單](#多人共用主機的部署清單)〉第 6 條），
-  或改聽 Unix socket、經反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉）。
-- **啟動印的網址帶登入 token，會進 journal。** 讀得到 journal 的人（`systemd-journal`、`adm` 群組、root）就拿得到：
-  `journalctl -u nexus-agent -n 20` 找「nexus-agent 在 http://…」那一行。token 每次重啟都換新。
+- **預設只監聽 `127.0.0.1`。** 連法是 SSH 轉 port（見〈瀏覽器會話的安全約束〉；只為了連 serve 而開的 SSH 帳號怎麼收窄，見〈[多人共用主機的部署清單](#多人共用主機的部署清單)〉第 6 條）、
+  改聽 Unix socket、經反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉），或用 `--host` 綁一個內網位址並自己走 TLS（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉）。
+- **啟動印的網址不帶憑證。** `journalctl -u nexus-agent -n 20` 找「nexus-agent 在 http://…」那一行拿網址；登入要有帳號（〈[帳號密碼登入](#帳號密碼登入)〉），serve 重啟後所有人要重新登入。
 - **一個 home 只能起一個 serve**（`<home>/serve.lock`，[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)）：
   第二個單元共用同一個 `NEXUS_AGENT_HOME` 會起不來，被 `StartLimitBurst` 擋下；要兩套就各給一個 home 與 port。
 - **刻意沒加的**：`ProtectSystem=`、`PrivateTmp=` 這類 systemd 沙箱指令。agent 的檔案圍堵由 `serve --sandbox` 做（見〈檔案圍堵〉），
@@ -2063,17 +2180,17 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `attachments/` | 上傳的檔案與圖 | 內容定址，會話日誌只記參照 |
 | `tool-results/` | 過大的工具結果原文 | 有保留期（〈接著上一次跑下去〉） |
 | `plugin-journal.jsonl` | 插件清單的變更紀錄 | 舊版不認得它；`.lock` 是它的鎖檔 |
-| `cordis.patch.yml.migrated-<時間>` | 從舊版遷移時改名留下的原檔 | 不再讀取 |
 | `thread-organization.json` | 側欄的釘選與封存 | 會話落盤開著才有 |
 | `.credentials.yaml` | 受管憑證（API key） | **秘密** |
 | `.env` | 代理設定等環境變數 | **秘密**（可能有 key） |
 | `browser-session.json` | 瀏覽器登入的簽章密鑰 | **秘密** |
+| `accounts.json` | 帳號簿（帳號、角色、密碼雜湊、鎖定狀態；〈帳號密碼登入〉） | **秘密**（含密碼雜湊）；`nexus-account add` 建，serve 登入時也寫 |
+| `account-audit.jsonl` | 帳號登入的稽核紀錄 | 只追加；serve 起來就有（前台） |
 | `config-hash-key.json` | 會話日誌 header 設定雜湊的鍵 | **秘密** |
 | `metrics-token` | 指標的 bearer token | **秘密**；打開指標才有，`tokenFile` 有設就在那個位置、不在 home |
 | `embed-credential-<id>` | 嵌入方 `<id>` 換票用的服務憑證 | **秘密**；`embed-login` 列了嵌入方才有，`credentialFile` 有設就在那個位置、不在 home |
 | `embed-audit.jsonl` | 嵌入換票與兌換的稽核紀錄 | `embed-login` 列了嵌入方才有；只追加 |
 | `embed-identities.json` | 嵌入方的身分對應表（對方帳號 → nexus 使用者） | **管理者寫**；`embed-login` 列了嵌入方就要有，serve 不建 |
-| `invariant-log.jsonl` | 不變量量測記錄 | |
 | `plugin-snapshot.json` | 已儲存與執行中的清單對照 | 每次啟動重寫，還原時不必在意 |
 | `host-plugins.json` | 宿主的插件清單（主機級，見〈宿主 `nexus-host`〉） | **harness 產生，不手改**；`per-thread` 啟動時照環境整份重寫；宿主重起才讀到 |
 | `serve.lock` | 「一個 home 一個 serve」的鎖檔 | 備份可以帶，還原時不必 |
@@ -2093,16 +2210,17 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 | --- | --- | --- | --- |
 | `.credentials.yaml`（秘密） | 帶 `--live` 的 serve：啟動。沒帶 `--live` 的 serve：有 MCP 列引用憑證時，連那幾列之前讀（見〈MCP server 要的憑證〉） | 帶 `--live`：**起不來**：根不是 mapping、`version` 不是 1、有 `records`、`refs` 裡的鍵不是環境變數形狀或值不是非空字串、重複的鍵、YAML 壞、權限讓別人讀得到。訊息指名檔案，不印值。`version`、`refs` 以外的頂層鍵、整份只有註解，**不算壞**（見〈金鑰放哪裡〉）。跑著的時候才改壞：保留最後一份能用的內容，警告一次。沒帶 `--live`：serve 照樣起來，只有引用憑證的那幾列連不上，伺服器日誌一則警告（寫了 `failOnStartupError: true` 的列整列不掛，什麼時候回來見〈MCP server 要的憑證〉）；讀成功過之後才改壞，同樣續用上一份並警告 | 照訊息修；權限過寬跑 `chmod 600`；要停用一把 key 就刪掉那一行，不要留空字串 |
 | `plugin-journal.jsonl` | 啟動，之後每條新 thread 重讀一次 | **起不來**：中間某行壞了、欄位多或少、`seq` 跳號、`failed` 指錯筆、權限過寬；訊息指名第幾行。最後一行沒寫完會略過。**不讓略過壞行**：略過會把被停用的插件重新掛上、也漏掉稽核紀錄。跑著的時候壞了，只有重讀清單的那條新 thread 建不起來 | 〈後台改清單〉的「紀錄壞了怎麼救」三步 |
-| 舊的 `cordis.patch.yml` | 紀錄檔還不在時，當待遷移的那一層讀；紀錄檔已經在就不讀，只警告 | **起不來**：YAML 壞、形狀不合（不是 patch 清單）、權限不合 | 修好 YAML 或權限再啟動；它的內容會在第一次啟動時遷進紀錄檔 |
 | `browser-session.json`（秘密） | 啟動 | **起不來**：版本不對、JSON 壞、密鑰不是 32 bytes 的 base64url、權限過寬 | 要重設：刪掉它再重啟，**所有瀏覽器會話一起失效** |
+| `accounts.json`（秘密） | 啟動，在綁 port 之前；檔不在是空的帳號簿（第一次寫入才建）。之後被別的行程（`nexus-account`）改過，serve 下一次動帳號簿之前重讀 | **起不來，不覆寫**：JSON 壞、版本不對、欄位多或少、id 重複或不合格、雜湊字串不合格、權限讓別人讀得到、不是一般檔案、超過 16 MiB、讀不了；訊息指名檔與第幾筆、不印 id 與雜湊。跑著的時候重讀到壞檔：那一次請求失敗，不覆寫 | 備份後修好那一筆；要重設：刪掉它再重啟，**所有帳號都沒了**，要用 `nexus-account add` 重建第一個 |
+| `account-audit.jsonl` | 前台啟動時打開（只追加，不讀內容）；沒有就建（`0600`） | **起不來**：權限讓別人讀得到（訊息指名檔案）、打不開。跑著的時候寫不進去：那一次登入回 500、不發 cookie | 修好權限或磁碟；不要刪，它是稽核紀錄 |
 | `thread-organization.json` | 會話落盤開著才開它（沒落盤就不開）；開的時候沒有這個檔，就是兩個空集合 | **起不來**：版本不對、JSON 壞、欄位型別不對、集合裡有重複、釘選與封存重疊、權限過寬 | 要重設：刪掉它再重啟，**釘選與封存全部清空** |
 | `metrics-token`（秘密） | 打開指標時，在綁 port 之前讀；沒有就建（目錄 `0700`、檔 `0600`）。`tokenFile` 有設就是那個檔 | **起不來，不覆寫**：權限讓別人讀得到、內容不是 43 字元的 base64url | 要重設：刪掉它再重啟，**監控那一側要換新的 token**（見〈探針與指標〉） |
 | `embed-credential-<id>`（秘密） | `embed-login` 列了嵌入方時，在綁 port 之前讀；沒有就建（目錄 `0700`、檔 `0600`）。`credentialFile` 有設就是那個檔 | **起不來，不覆寫**：權限讓別人讀得到、內容不是 43 字元的 base64url；訊息指名檔案 | 要重設：刪掉它再重啟，**嵌入方的後端要換新的憑證**（見〈嵌入方換票登入〉） |
 | `embed-identities.json` | `embed-login` 列了嵌入方時，在綁 port 之前讀；**不建** | **起不來，不覆寫**：檔不在、權限讓別人讀得到、不是合規的表；訊息指名檔與第幾筆、不印值。跑著的時候才改壞不會停：換票、兌換與嵌入 cookie 一律拒，已開的嵌入版下行切掉，修好自動恢復（〈身分對應表〉） | 照〈身分對應表〉寫好、`chmod 600`；權限過寬跑 `chmod 600` |
 | `embed-audit.jsonl` | `embed-login` 列了嵌入方時，在綁 port 之前打開（只追加，不讀內容）；沒有就建（`0600`） | **起不來**：權限讓別人讀得到；訊息指名檔案。跑著的時候寫不進去：那一次換票回 500、不發票，那一次兌換回 500、不設 cookie，那一次嵌入版下行開線回 500、不開線（認不出是誰的那一類、下行的收尾與對話被拒只記伺服器日誌，照原本的回應） | 權限過寬跑 `chmod 600`；內容不讀，壞行不影響啟動 |
-| `config-hash-key.json`（秘密） | 會話落盤開著才讀（落盤關掉就不取）；啟動時讀兩處：會話日誌 header 的設定雜湊、對照快照的活著版本 | **警告，少一格**：兩處各講一次，新寫的會話日誌 header 不記設定雜湊、對照快照不列活著的設定版本；檔不動，之後每次啟動都一樣，直到它修好 | 要重設：刪掉它，之後寫的設定雜湊換一套，**跟之前的比不起來** |
+| `config-hash-key.json`（秘密） | 會話落盤開著才讀（落盤關掉就不取）；啟動時讀兩處：會話日誌 header 的設定雜湊、對照快照的活著版本。`per-thread` 下由前台建，對話行程只讀、不建（鍵檔還不在時不擋起動，背景補讀到有為止，超過 30 秒還沒有就講一次；補到之前那一格雜湊就少） | **警告，少一格**：兩處各講一次，新寫的會話日誌 header 不記設定雜湊、對照快照不列活著的設定版本；檔不動，之後每次啟動都一樣，直到它修好 | 要重設：刪掉它，之後寫的設定雜湊換一套，**跟之前的比不起來** |
 
-表裡「起不來」的，serve 不碰檔：不會備份、不會用空內容重建、不會跳過壞的部分。`plugin-snapshot.json` 每次啟動重寫、`invariant-log.jsonl` 只追加，serve 啟動時都不讀它們，壞了不影響啟動；`serve.lock` 是空的鎖檔，不用管。
+表裡「起不來」的，serve 不碰檔：不會備份、不會用空內容重建、不會跳過壞的部分。`plugin-snapshot.json` 每次啟動重寫，serve 啟動時不讀它，壞了不影響啟動；`serve.lock` 是空的鎖檔，不用管。
 `.env` 是設定、不是狀態檔，寫壞了同樣起不來（見〈金鑰放哪裡〉）。`sessions/` 與 `attachments/` 用到才讀，各有自己的處置，見〈會話日誌〉與〈接著上一次跑下去〉。
 
 之後改這幾份檔的 schema 或版本時，同一張 PR 要留著 v1 的夾具，並證明舊檔怎麼處置（`docs/standards.md` 的〈home 底下的狀態檔〉）。
@@ -2125,8 +2243,8 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
      pgrep -af /opt/nexus-agent/   # 沒有輸出：這個安裝樹的 serve、CLI、plugin 指令都沒在跑
      ```
 
-     **不要用「另起一個 serve」來試**：起得來的那一個就成了寫入者；拿新版來試的話，它會先拿到鎖、接著遷移 home，
-     等於在你備份**之前**就把 `cordis.patch.yml` 遷走了。
+     **不要用「另起一個 serve」來試**：起得來的那一個就成了寫入者；拿新版來試的話，它會先拿到鎖、接著動 home
+     （建變更紀錄、清暫存等），等於在你備份**之前**就改了 home。
    - v0.5.19：沒有這把鎖，另起一個也不會被擋。看行程與埠：`pgrep -af 'src/(serve|cli)\.ts'` 沒有輸出、
      `ss -ltnp 'sport = :8787'`（給過 `--port` 的換成那個埠）沒有人在聽；自己寫了 systemd 單元的，`systemctl is-active <單元>` 是 `inactive`。
 3. **備份整個 home，連權限一起**。在 `umask 077` 底下打包，檔案一建出來就是 `0600`；先打包再 `chmod` 的話，中間有一段時間別人讀得到：
@@ -2158,8 +2276,6 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 
 - **版本**：`node /opt/nexus-agent/current/lib/serve.js --version` 印的是新版號。
 - **啟動輸出**（`journalctl -u nexus-agent -n 50`）：
-  - 從還有 `cordis.patch.yml` 的版本升上來時，第一次啟動有一行
-    `[清單] 已把舊的 cordis.patch.yml 的 N 條 patch 遷進變更紀錄 …；原檔改名為 ….migrated-<時間>（不再讀取，0600）。`；
   - `[對照快照] N 列，與執行中相同 …` 那一行（見〈plugin 清單〉）；
   - 有「nexus-agent 在 http://…」那一行。
 - **插件設定**：同一個 `NEXUS_AGENT_HOME` 跑 `node /opt/nexus-agent/current/lib/serve.js --dump-config`（不開 server）。
@@ -2188,7 +2304,7 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
    - **版本**：`node /opt/nexus-agent/current/lib/serve.js --version` 是舊版號。v0.5.19 沒有 `--version`，在 checkout 跑 `git rev-parse HEAD`，要跟升級時第 4 步記下的 commit 一樣。
    - **插件設定**：照「升級之後確認」跑 `--dump-config`，停用的插件仍是停用。v0.5.19 在 checkout 跑
      `pnpm --filter @nexus/harness run cli --dump-config`（pnpm 10 會把 `--` 原樣傳給腳本，所以不加），改過插件設定的，
-     分組行是 `patched by <home>/cordis.patch.yml`，不是 `plugin-journal.jsonl`（實測）。
+     分組行指向的是舊版 home 底下的 patch 檔，不是 `plugin-journal.jsonl`（實測）。
    - **對話**：舊對話都在。
 
 ### 為什麼不能直接換回舊程式
@@ -2200,11 +2316,8 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
   算成「讀不了 N 條」，打開或往裡送話都回「這條 thread 建不起來：會話 "…" 的格式版本是 49，這一版只讀得懂到 14。
   檔案沒有壞，是比這一版新。」（實測的兩個號；`harness/packages/nexus-core/src/session-store.ts` 的 `SessionFormatUnsupportedError`）。
   新版沒碰過的舊對話照常讀得到。格式每一版改了什麼，紀錄在同一個檔的檔頭。
-- **從還沒有變更紀錄的版本（例如 v0.5.19）升上來，再換回去，插件設定靜靜回到出廠**。新版第一次啟動已經把 home 的
-  `cordis.patch.yml` 遷進變更紀錄、原檔改名；舊版不認得變更紀錄，也找不到 `cordis.patch.yml`，就照出廠設定跑：
-  之前停用的插件又回來、改過的設定都不見。啟動輸出沒有任何一行提到，只有 `--dump-config` 看得出來（分組行不再有 `patched by`）。
 - **換回的版本認得變更紀錄、但紀錄裡有它不認得的筆，serve 起不來**。紀錄是 strict 讀的，讀到不認得的 `op` 會當成壞檔、
-  指名第幾行（見〈後台改清單〉的「換回舊版程式」）。v0.5.19 不讀變更紀錄，所以從它升上來再換回去碰不到這一條。
+  指名第幾行（見〈後台改清單〉的「換回舊版程式」）。
 
 ## 執行上限
 
@@ -2247,18 +2360,21 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 
 **同一步平行跑的工具呼叫也有上限**：模型一步吐出很多顆工具呼叫時，同時在跑的最多 10 顆（照 dsh），
 其餘照模型給的順序等空位；一次性與背景子代理同一個值。要改就改清單裡 `agent-loop` 那一列的
-`config.maxParallelToolCalls`（至少 1，`1` 就是串行，同 dsh；改了要重啟）。**只有宣告了「可以重疊」的工具才會跟別顆重疊**，
+`config.maxParallelToolCalls`（至少 1，`1` 就是串行，同 dsh；每條對話組裝時讀，改了新對話生效，開著的對話不變）。**只有宣告了「可以重疊」的工具才會跟別顆重疊**，
 其餘一顆一顆照模型給的順序跑，同時也擋住後面的（[#711](https://github.com/DemianLi/nexus-agent/issues/711) 第 2 步，照 dsh）：
 基座工具靠名字表，只有 `read_file`、`task`（與選配的 `subagent`）可以重疊，`grep`、`glob`、`ls`、`write_file`、`edit_file`、`execute`
 與沒宣告的外掛工具都是獨佔；外掛工具要重疊，在工具的 `metadata` 上寫 `concurrencySafe: true`（只有剛好是 `true` 才算）。
 **要核准的工具因此一次只問一顆**：同一步裡排前面的先問，後面的等它答完才開卡。
+
+**目標功能出廠停用**：`goal` 那一列在清單裡但 `disabled: true`，打開它（例如在 `--patch` 覆寫檔寫 `disabled: false`，或 `plugin enable goal`）才有目標、`/goal` 與續行
+（[升級指南](upgrade-guide/v0.6.2/builtin-tools-trim/guide.md)）。以下講的是打開之後。
 
 **目標自己往下走與否，CLI 與 `serve` 的預設相反**（[#445](https://github.com/DemianLi/nexus-agent/issues/445)）。
 開著的時候，一個 active 的目標在每一輪落定時會自己再開一輪，直到它被完成、被擋住、用完自己的
 `max_goal_rounds`（預設 256），或撞到操作者給的上限（`goal-round-cap` 那一列或 `--max-goal-rounds`，見下一段）。**CLI 預設關**，要 `--goal-driver` 才開：CLI 的核准是自動拒絕，續行只會一再撞
 同一個拒絕、空轉燒輪。**`serve` 預設開**，要 `--no-goal-driver` 才關：要核准的工具在 `serve` 上是停下來等人，
 不會空轉（`serve` 也接受 `--goal-driver`，意思是明講要開；兩個一起給會報錯）。啟動時印的那一行「續行：…」
-講的是這一次實際的狀態。模型從第 `blockedAfterConsecutiveRounds` 輪（預設 3）起可以把自己標成 blocked 而退出迴圈，
+講的是這一次實際的狀態（`goal` 那一列沒掛時寫「沒有作用」）。模型從第 `blockedAfterConsecutiveRounds` 輪（預設 3）起可以把自己標成 blocked 而退出迴圈，
 但那是准許不是保證。額外那條「連續 N 輪沒進展就停」刻意沒做，理由在
 `harness/apps/harness/src/goal-driver.ts` 的檔頭。
 
@@ -2433,8 +2549,8 @@ agent 由什麼組成」的來源。例外是組裝點在程式碼裡掛的一�
    見下面「後台改清單」）
 3. 任意個 `--patch <檔>`，照命令列順序。給了 `--workspace` 時檔案不能落在工作區裡
 
-**home 的 `cordis.patch.yml` 不再是一層**：第一次啟動時它的每條 patch 被遷進變更紀錄（見「後台改清單」的遷移），
-之後放一個進來只會警告、不讀。下面講的 patch 檔格式仍然是 `--patch <檔>` 的格式，也是變更紀錄裡 `patch` 那種紀錄的內容。
+**home 底下沒有 patch 檔這一層**：放一個 `cordis.patch.yml` 進 home 不會有任何作用，也不會警告；home 的改動走變更紀錄
+（`plugin` 寫入口，見「後台改清單」）。下面講的 patch 檔格式仍然是 `--patch <檔>` 的格式，也是變更紀錄裡 `patch` 那種紀錄的內容。
 
 patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 
@@ -2615,8 +2731,13 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   所以事後從日誌回放看不到那份原始內容，只看到它存在過、多大、哪個 URI。瀏覽器那一側本來就收不到（串流與歷史端點只送結果文字）。
 - **MCP 伺服器掛上之後掉了線會自動重連**（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)，照 dsh）：500 ms
   起每次連續失敗加倍、上限 30 秒，連續失敗 10 次放棄，連上之後撐過 30 秒失敗次數歸零；斷線期間工具照列但呼叫失敗，連回來之後同一批
-  工具又叫得動、定義不變；`serve` 在斷線空窗裡新組的對話也照最近一代的清單看得到同一批工具。放棄之後那台的工具對模型隱藏，到下一次組裝才恢復。進度往伺服器日誌寫（`serve` 是標準輸出、logger 名 `mcp`，關閉確認不到那幾句是 error、其餘 warn；CLI 才是標準錯誤）。`reconnect.enabled: false`
+  工具又叫得動、定義不變；`serve` 在斷線空窗裡新組的對話也照最近一代的清單看得到同一批工具。放棄之後那台的工具對模型隱藏，到下一次組裝才恢復（`process-model: per-thread` 的連線在宿主：下一次取用就在原地重起，開著的對話跟著恢復，見 [`host-mcp.md`](host-mcp.md)〈連線池〉）。進度往伺服器日誌寫（`serve` 是標準輸出、logger 名 `mcp`，關閉確認不到那幾句是 error、其餘 warn；CLI 才是標準錯誤）。`reconnect.enabled: false`
   關掉。`tools/list_changed` 與重連後的新工具不處理（工具集合在組裝時定下）。
+  **什麼算掉線**：兩種傳輸都認工具或資源呼叫的錯誤帶 `Not connected`／`Connection closed`；此外
+  - stdio：子行程結束；卡死的由探活收掉（[#2194](https://github.com/DemianLi/nexus-agent/issues/2194)）。
+  - HTTP：連線不會自己通報掉線，認帶 session id 的請求回 404（[#3606](https://github.com/DemianLi/nexus-agent/issues/3606)）——舊協定的伺服器重啟、忘掉 session 之後就是這樣。
+    撞到的那一次呼叫失敗（錯誤帶伺服器回的內容），空窗裡的呼叫回 `server is disconnected`，新的 session 連上之後成功。要有呼叫打到才發現。
+    伺服器連不上（`fetch failed`）、回其他狀態碼、沒帶 session id 的 404（新協定、不發 session id 的伺服器）都只是那一次失敗，不重連。
 - **空檔與只有註解的檔會讓啟動失敗。** 要停用某一層請寫 `[]`——「我把它清空了」與「我把它
   寫壞了」在磁碟上長得一樣，所以不猜。
 - **patch 檔只有你自己動得了才會被接受。** 檔案本身與它每一層上層目錄都不能讓群組或其他人
@@ -2657,7 +2778,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 
 ```yaml
 - id: repeat-reminder
-  name: '@nexus/core/repeat-reminder'
+  name: '@nexus/plugin-repeat-reminder'
   config:
     thresholds: [3, 5, 8]
     include: []
@@ -2677,7 +2798,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   `repeatReminder` 時，以那句話為準；而手搭 plugin 清單（沒有這幾列）的組裝拿到的是內建
   預設，不是「什麼都沒掛」。
 
-出貨清單上這幾列（完整名單與順序以 `harness/apps/harness/cordis.yml` 為準，這裡不寫顆數）：
+出貨清單上這幾列（完整名單與順序以 `harness/apps/harness/cordis.yml` 為準，這裡不寫顆數）。**「關得掉嗎」那一欄以 `harness/apps/harness/src/plugin-row-rules.ts` 那張表為準**：17 列關不掉的（有 `protectedReason` 的）都在下面這張表上，標 **關不掉**；這張表不收出貨的全部列，不在表上的列是否關得掉看那張表。
 
 | id                          | 管什麼                                                                                                                         | 有 `config` 嗎                   | 關得掉嗎                 |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- | ------------------------ |
@@ -2694,20 +2815,23 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 | `thread-search`             | 按內容搜尋以前的會話（側欄的搜尋框）；**出廠不開**                                                                             | 有（一格）                       | 關得掉（＝搜尋一律失敗） |
 | `session-reference`         | 引用別的會話：一則訊息最多引幾條、候選清單上限、每條來源最多留幾個位元組（照模型窗口算）；**出廠 3 條、候選 50、窗口的 10%**，見〈引用別的會話〉 | 有（四格，`maxReferenceBytes` 選配） | **關不掉**               |
 | `thread-capacity`           | serve 行程裡最多同時有幾條 thread，與閒置的 thread 多久之後撤出記憶體；**出廠開著**（500 條、2 小時）                           | 有（兩格）                       | **關不掉**               |
-| `downlink`                  | 下行串流的心跳間隔，與每條下行線排著等送的位元組上限；**出廠開著**                                                              | 有（兩格）                       | **關不掉**               |
+| `downlink`                  | 下行串流的心跳間隔、每條下行線排著等送的位元組上限（**出廠開著**）、瀏覽器 WebSocket 的壓縮（出廠關） | 有（三格）                       | **關不掉**               |
 | `logger-console`            | 伺服器日誌的等級門檻與格式（文字／一行一筆 JSON）；**只有 `serve` 載**，見〈伺服器日誌的等級與格式〉；**出廠 info、文字**           | 有（五格）                       | **關不掉**               |
 | `attachment-images`         | 圖片轉碼（落盤前規範化）同時最多幾張；**只有 `serve` 載**；**出廠 2**（1 到 8），見〈送出時帶附件〉                                | 有（一格）                       | **關不掉**               |
 | `host-tools`                | 嵌入的對話框替宿主頁宣告的工具（`page__<名字>`）：哪幾支不先問人（`approval.exempt`，宿主頁宣告時的名字），與宿主頁幾毫秒沒回就交回逾時（`timeoutMs`）；**只有 `serve` 載**；**出廠空名單、30 秒**，見 [`host-page-tools-2374-design-2026-11-03.md`（封存）](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/host-page-tools-2374-design-2026-11-03.md) | 有（兩格）                       | 關得掉（＝空名單、30 秒） |
-| `browser-session`           | 瀏覽器 cookie 的絕對有效期                                                                                                     | 有（一格）                       | **關不掉**               |
+| `browser-session`           | （沒有消費者）原本是 token cookie 的絕對有效期；登入 cookie 的有效期看 `account-session`。必掛與設定驗證照留，讀了不用                  | 有（一格）                       | **關不掉**               |
 | `embed-login`               | 嵌入方用服務憑證換一次性登入票、元件拿票兌換嵌入 cookie：有哪些嵌入方、憑證檔在哪、票多久作廢、cookie 多久失效；**只有 `serve` 用**（CLI 也載這一列，不讀）；**出廠沒有嵌入方（沒有這兩條路由）、票 60 秒、cookie 900 秒**，見〈嵌入方換票登入〉 | 有（兩格）                       | 關得掉（＝沒有嵌入方）   |
 | `deliverable-files`         | 交付檔的三個上限（一頁位元組／整檔位元組（只管整檔讀）／一頁行數）                                                             | 有（三格）                       | **關不掉**               |
 | `tool-text`                 | 工具結果的結構化資料（`meta`）與壓縮摘要全文放上線的位元組上限（結果文字本身不截）                                             | 有（一格）                       | **關不掉**               |
+| `projection-flush`          | 插件投影 frame 的合併視窗毫秒數                                                                                                | 有（一格）                       | **關不掉**               |
+| `tool-result-stash`         | 過大工具結果暫存的根目錄與保留天數                                                                                             | 有（兩格，`root` 選配）          | **關不掉**               |
 | `live-model`                | `--live` 時真實供應商的連線值（端點／預設模型 id／逾時／重試次數），加上模型型錄（每顆的窗口、輸出上限、收不收圖、怎麼關推理），以及全機的模型請求並行上限（選配，出廠不限） | 有                       | **關不掉**               |
 | `agent-default-model`       | 沒帶 `--live` 時用哪個模型提供者（出貨值 `cli-script` 是清單上的腳本提供者那一列）                                             | 有（一格）                       | **關不掉**               |
 | `recursion-limit`           | agent 迴圈的 super-step 上限                                                                                                   | 有（一格）                       | **關不掉**               |
 | `turn-timeout`              | `serve` 上一輪的時鐘上限，到點照停止鈕中止；**出廠 30 分鐘**，見〈執行上限〉                                                    | 有（一格）                       | 關得掉（關掉就是不限）   |
 | `agent-loop`                | 模型同一步吐出多顆工具呼叫時，同時在跑的最多幾顆                                                                               | 有（一格）                       | **關不掉**               |
 | `history-source`            | 模型歷史從哪裡來：`log`（出廠）送從會話日誌推出來的，見下面那一段；`state` 送 LangGraph state；`shadow` 送 state，另拿從會話日誌推出來的歷史比一次 | 有（一格）                       | 關得掉（＝`log`） |
+| `tool-fs`                   | 檔案工具的組態：`write`／`edit` 開關與讀檔的四個上限；**出廠全開**                                                             | 有（多格）                       | **關不掉**               |
 
 **從 `session-persistence` 往下的這一段，除了 `session-persistence` 之外，都是「不裝功能、只講設定」的那一型；`session-persistence` 例外，
 它代表落盤本身**（[#612](https://github.com/DemianLi/nexus-agent/issues/612)，關掉就不落盤）。**擁有者分兩邊**：`session-persistence` 住在
@@ -2717,7 +2841,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 
 - **`session-persistence`、`thread-title`、`thread-title-llm`、`thread-search`、`session-reference`、`thread-capacity`、`logger-console`、`attachment-images`、`browser-session`、`deliverable-files`、
   `tool-text`、`live-model` 跑在註冊表存在之前**，所以 `apply` 是空的、值在起動期解一次往下傳。`thread-search`、
-  `session-reference`、`browser-session`、`deliverable-files`、`tool-text` 的消費點分別是內容搜尋的索引、引用的候選清單與每則訊息的引用政策、瀏覽器會話的建構子、兩支交付方法（`deliverable.read`／`deliverable.readBytes`）、
+  `session-reference`、`browser-session`、`deliverable-files`、`tool-text` 的消費點分別是內容搜尋的索引、引用的候選清單與每則訊息的引用政策、（`browser-session` 已沒有消費者，必掛的檢查照留）、兩支交付方法（`deliverable.read`／`deliverable.readBytes`）、
   以及工具結果 `meta` 與壓縮摘要那兩條（即時的 `ThreadPump` 與重播的 `historyPage`，都在 `createWireHandler` 的閉包底下），
   **只在 `serve` 上有作用**；**`session-persistence`、`thread-title` 與 `live-model` 兩條路都讀**——`session-persistence` 由
   `cli.ts` 與 `serve-run.ts` 各自在接落盤時讀；`thread-title` 在 serve 上給冷讀清單、pump 與歷史，在 CLI 上給
@@ -2847,7 +2971,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   與出貨的 `nvidia/nemotron-3.5-lightning-30b-a3b` 不送也推理）。換模型時看回覆的推理 token 確認。
 - **key 的名字在這一列，值不在**：名字預設 `NVIDIA_API_KEY`，可以用 `apiKeyEnv` 改（環境變數形狀：字母或底線開頭，之後只有字母、數字、底線；
   空字串、含空白、含 `=` 會被拒收）；值放哪裡、順序見「金鑰放哪裡」。
-- **`eval` 與 `spike` 不跟這一列走**：它們量的是出貨預設那一組設定底下的模型。
+- **`eval` 不跟這一列走**：它量的是出貨預設那一組設定底下的模型。
 
 **每會話選模型**（[#723](https://github.com/DemianLi/nexus-agent/issues/723)，只有 `serve --live`）：web 的模型座列出型錄（`model.catalog`），
 使用者替**這條 thread** 挑一顆模型與推理強度（`model.select`）。幾件要知道的事：
@@ -2940,7 +3064,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
   超過預算的來源會被截，訊息裡帶 `Reference omissions` 標記，模型看得到被截了。
 - **出廠比例是 0.1，不是 dsh 的 0.2**（schema 的預設仍是 0.2）：三條上限大小的中文來源，乘上實測的中文校正 1.10 之後要留在摘要門檻之內。
   量法與數字在 `harness/apps/harness/cordis.yml` 那一列的註解與 `session-reference-budget.test.ts`；比例調大前先照那個量法重量。
-- **patch 是整份替換 `config`，不是深層合併**：在自己的 `cordis.patch.yml` 或 `--patch` 裡只寫 `candidateLimit` 或 `maxReferences` 的話，
+- **patch 是整份替換 `config`，不是深層合併**：在自己的 `--patch` 檔或 `plugin config set` 裡只寫 `candidateLimit` 或 `maxReferences` 的話，
   另外幾格由 schema 補，**`referenceContextFraction` 會靜靜回到 schema 的 0.2**，出廠調低的 0.1 就被拿掉了，起動時沒有任何警告。
   所以調任何一格都要把 `referenceContextFraction: 0.1`（或你量出來的值）一起寫進去。
 - **窗口一律查型錄**。型錄裡沒有的模型（續接的會話選過、後來被拿掉的那顆）下一步退回部署預設，窗口也是部署預設那顆的。
@@ -2963,7 +3087,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
   2 GB 的容器 heap 上限約 1 GB，死在 800–826 條；4 GB 約 2 GB，死在 1725–1750 條；兩種都是 heap 先到，容器記憶體只用到約 64%。
   500 對 2 GB 留約四成餘裕，**這四成只對短 thread 成立**。量測條件：Linux aarch64、Node 22、發版包用 `node` 直接起、develop `1cd7606c`；
   每條 thread 一輪短對話（讀一個檔、搜一次），不掛 MCP，逐出關掉。掛 MCP 不會讓每條 thread 多一個子行程：連線由整台 serve 共用
-  （#1677，`harness/packages/nexus-plugin-mcp/src/pool.ts`）；每條 thread 的 heap 因此多多少沒有量。
+  （#1677，`harness/packages/nexus-mcp-pool/src/pool.ts`）；每條 thread 的 heap 因此多多少沒有量。
   **這是後盾，不是記憶體保證**：長對話每輪還要再加幾 MB，thread 數上限擋得住「thread 很多」，擋不住「thread 很長」。
   定得寬是刻意的：讀歷史也佔名額，定太低的話，一個人在側欄連點很多舊對話就能把其他人擋在外面。
 - **數的是行程裡的 thread 數，含還在組裝中的**。到了上限，**新的** thread 一律拒收：送訊息、開下行、讀歷史、續聊磁碟上的舊
@@ -3077,7 +3201,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 **`memory-gauge`（[#1490](https://github.com/DemianLi/nexus-agent/issues/1490)）**讓 serve 把自己的記憶體寫進日誌，給管理者看「serve 多大、容器還剩多少、主機還剩多少」。**預設關閉**：不寫這一列，或寫 `reportIntervalMs: 0`，除了清單多一列（`[對照快照]` 的列數、`plugin-snapshot.json`、`--dump-config`），serve 的行為與日誌和沒有這一列時一樣。
 
 ```yaml
-# ~/.nexus-agent/cordis.patch.yml
+# 自己的 --patch 檔
 - id: memory-gauge
   config:
     reportIntervalMs: 60000   # 0＝不啟動；開了是 1000 到 2147483647（計時器上限，約 24.8 天）
@@ -3186,28 +3310,51 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 
 ### 部署方的身分與 persona
 
-系統提示詞最前面那句身分、以及前後各一段，由 `system-prompt` 這一列決定
-（[#720](https://github.com/DemianLi/nexus-agent/issues/720)，照 dsh 的 `systemPrompt` 三格）。出貨值是：
+系統提示詞的身分、核心規則、以及前後各一段，由 `system-prompt` 這一列決定
+（[#720](https://github.com/DemianLi/nexus-agent/issues/720)，身分句與前後綴三格照 dsh 的 `systemPrompt`）。出貨值是：
 
 ```yaml
 - id: system-prompt
   config:
-    includeHarnessIdentity: true # 最前面那句 "You are an AI agent powered by nexus-agent."
-    personaPrefix: 'You are a helpful assistant powered by the {{model}} model.'
-    personaSuffix: 'Your working directory is {{cwd}}.'
+    includeHarnessIdentity: false # 沒開 core 時設成 true，最前面多一句 "You are an AI agent powered by nexus-agent."
+    core: true # 核心規則，身分寫在它的第一塊；見下面〈核心提示詞、領域包與組織設定〉
+    personaPrefix: ''
+    personaSuffix: ''
 ```
 
-送給模型的順序是：**身分句、前綴、（基座與各 plugin 附加的指引）、後綴**。後綴掛成 `last`，
+送給模型的順序是：**身分句、核心、領域包、組織設定、前綴、（基座與各 plugin 附加的指引）、後綴**。後綴掛成 `last`，
 排在每一顆會往提示詞附加文字的 middleware 內側，所以不論掛了 `--workspace`、skills 或子代理，
-它都是最後一段；子代理也拿到同樣的前後綴。
+它都是最後一段；子代理也拿到同樣的這幾段。
 
-- **`config` 是整份替換**：想只改後綴，前綴要一起重述，否則前綴回到空字串。
+- **`config` 是整份替換**：想只改後綴，其餘格子要一起重述，否則回到預設值（`core` 的預設是不開、身分句的預設是開）。
 - **插值是嚴格的**：只認 `{{model}}`（這個 agent 的模型）與 `{{cwd}}`，寫了別的名字就是
   **啟動失敗**（CLI 與 `serve` 都在進對話、印網址之前報出來，指名是哪一格哪個變數）。不是空字串、也不是原樣保留。
 - **`{{cwd}}` 是 `/`**：agent 看到的檔案系統是虛擬的（掛了 `--workspace` 也是），
   真實路徑不會告訴模型。
-- 三格都空、身分句也關掉時，這顆 middleware 根本不掛。
+- 沒有任何一段有字（身分句與核心都關掉、其餘都空）時，這顆 middleware 根本不掛。
 - 這一列是必掛的：`disabled: true` 或設定寫壞，整個起不來。
+
+#### 核心提示詞、領域包與組織設定
+
+同一列另有五格（[#3502](https://github.com/DemianLi/nexus-agent/issues/3502)）。出貨清單只開 `core`，其餘四格沒寫、用預設：
+
+| 鍵 | 預設 | 作用 |
+| --- | --- | --- |
+| `core` | `false` | 放上核心規則。英文原稿在 [`core.en.md`](../harness/packages/nexus-plugin-system-prompt/core/core.en.md)，中文對照 [`core.zh.md`](../harness/packages/nexus-plugin-system-prompt/core/core.zh.md) 不出貨 |
+| `agentName` | `the internal chatbot assistant` | 核心裡的助理名稱 |
+| `organizationName` | `an enterprise` | 核心裡的組織名稱 |
+| `domainPack` | 空 | 行業規則原文，建議 1,500 token 內；門檻值、SOP、聯絡人不放這裡 |
+| `tenantConfig` | 空 | 組織自己的設定原文 |
+
+三塊依「核心、領域包、組織設定」排在身分句之後、`personaPrefix` 之前；空的整塊不出現。子代理同樣帶著。
+核心的第一塊講身分：開 `core` 時身分句不放（`includeHarnessIdentity` 不起作用），`personaPrefix` 不用再寫身分。
+`domainPack`、`tenantConfig` 跟前後綴一樣是嚴格插值；`core` 開著時 `agentName`、`organizationName` 不能含 `{{`。
+身分句、這三塊與前綴合起來算 `system-prompt-prefix` 的注入預算（必帶，見〈各注入源的用量〉那張表），超過時組不起 thread。
+
+完整的判斷方法不常駐，是一份 skill：[`judgment-method/SKILL.md`](../harness/packages/nexus-plugin-system-prompt/skills/judgment-method/SKILL.md)
+（中文對照 [`judgment-method.zh.md`](../harness/packages/nexus-plugin-system-prompt/core/judgment-method.zh.md) 不出貨）。
+出貨清單不會自己登記它：把整個 `judgment-method/` 資料夾放進工作區的 `skills/`，清單上就列得出來，模型需要時用 `read_file` 讀全文。
+工作區裡只要有任何一份 skill，系統提示詞就多一段 skill 指引。
 
 ### 時間讀數：`time-context`
 
@@ -3228,7 +3375,7 @@ When the user gives a date without a year, infer the year from the timestamp abo
 - **同一條 thread 10 分鐘內不重複**（`refreshIntervalMs`，預設 600000）；`0` 是每次呼叫都注入，不是關掉。兩條 thread 各算各的。
 - **顯示時區預設是行程的 `TZ`**，載入時解析一次。**容器裡常常是 UTC**，要固定成使用者看得懂的時區，啟動時設 `TZ`，或用 `plugin config set time-context --file <檔>`（檔裡寫 `timeZone: Asia/Taipei`，IANA 名），或在 `--patch` 裡給這一列的 `config`。
 - **設定寫錯（不是 IANA 名、間隔不是非負安全整數、多出來的欄位）這一列掉下來**，啟動時印原因，其餘照常；設定只給新的 thread。
-- **關掉**：`plugin disable time-context`，或 patch 寫 `- id: time-context` ＋ `disabled: true`。這一列在 `cordis.yml`（CLI 與 serve 共用），所以兩邊一起關：dsh 只有 web-app 掛它、照理只掛 serve，但 serve 專屬層的函式插件上不了樹（`plugin-tree.ts:51-52`），所以我們的 CLI 也掛（偏離登記在套件檔頭第 5 條，撤除條件：serve 層經 Include 上樹後搬到 `cordis.serve.yml`）。
+- **關掉**：`plugin disable time-context`，或 patch 寫 `- id: time-context` ＋ `disabled: true`。這一列在 `cordis.yml`（CLI 與 serve 共用），所以兩邊一起關：dsh 只有 web-app 掛它、照理只掛 serve，而我們的 CLI 也掛（偏離登記在套件檔頭第 5 條）。撤除條件是 serve 專屬層的函式插件上得了樹；它已經成立（`plugin-config.ts` 的 `treeInputOf`），這一列還沒搬到 `cordis.serve.yml`。
 - **每次 invoke 多一個圖節點**（`TimeContextMiddleware.before_agent`）。2026-10-23 起清單上另有 `/名字` 叫用那一顆（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)），預設遞迴上限 100 下 CLI 的樹是 31 輪、serve 的樹是 23 輪；CLI 的樹拿掉這一列（或叫用那一列）是 32 輪。不經樹的裸出貨清單（`createNexusAgent` 直接給清單）在 `history-source=log` 下是 32 輪（補懸空工具呼叫那顆不掛改狀態的節點，少一格），在 `state` 下是 31 輪。上限壓得很低的部署要自己量。
 - **畫面上不會多一則**：讀數是持久訊息、模型看得到，但帶 `source.plugin`，web 的對話畫面不把它當使用者說的話畫出來（同 AGENTS.md 基線）。
 
@@ -3306,6 +3453,8 @@ home 是 `0700`；不要把它貼進 issue 或聊天）。直接 `cat` 就能讀
 **被拒絕、掛不上、自己停用也進紀錄**（`rejected`、`failed`、`self-disabled`）：這三種筆**只記不折**，清單不因它們改變——同一份紀錄有它們與沒有
 它們，折出來的清單相同。它們是讓稽核看得到「有人想改什麼、被攔下了」、「哪一列掛不上、歸因到紀錄裡的哪一筆」與「哪一個插件自己停用了自己」，不是讓它們有作用。
 
+**`--process-model per-thread` 下是前台寫的**：對話行程不寫變更紀錄，它發現掛不上的列或插件自己停用，經 `plugin-failures` 這條內部路由推給前台，前台收到、交給自己的記錄器處理完才回條（沒寫成也算處理完）；回條沒到的對話行程留著，前台重新接上時整份重送，前台照「行程＋序號」去重。前台只認自己清單上有的列，不在清單上的丟掉並在伺服器日誌講一次，記進紀錄的模組名取前台那份。對話行程結束、死因不是 `evicted`、`shutdown` 的，前台重讀一次清單：前台重讀時自己也掉的列（例如必掛的列）照重讀記一筆；只在那個對話行程裡發生、還沒送出的（自己停用、組裝時才掉的）就漏了。對話行程等回條最多 2 秒，逾時只記一行日誌、照原來的路走；前台還沒接上時（例如綁定時續接已有 thread 的那一次組裝）不等，留著之後補送。
+
 | `op` | 誰寫 | 什麼時候 | 帶什麼 |
 |---|---|---|---|
 | `rejected` | `plugin` 寫入口（`actor` 是主機帳號） | 驗證那一段拒絕了：id 不存在、設定不合 schema、關的是必掛的列、設定被 `--patch` 蓋住、試掛時有列新掛不上 | `requested`（要做的操作：`disable`／`enable`／`config-set`／`config-reset`）、`id`、`reason`（驗證器的原文） |
@@ -3317,7 +3466,7 @@ home 是 `0700`；不要把它貼進 issue 或聊天）。直接 `cat` 就能讀
 - **不是每一次沒寫都算拒絕**：參數解析錯誤、`--file` 讀不到或不是一張表、「已經是那個狀態」（沒有改變任何東西）都沒有形成一筆
   變更，紀錄不動。清單讀不了、紀錄壞了也不記（那是別的錯，不在驗證那一段）。
 - **`failed` 只記紀錄造成的**：那一列在紀錄裡沒有任何改動指到它（出貨設定本身就掛不上、只被 `--patch` 改過），照舊只進伺服器日誌
-  與快照——**除了下一條**。歸因到**最後一筆**指到它的、被接受的紀錄，包括遷移進來的 `patch`；一筆 `insert` 讓好幾列掛不上時，每一列各記一筆，
+  與快照——**除了下一條**。歸因到**最後一筆**指到它的、被接受的紀錄，包括以前遷移進來的 `patch`；一筆 `insert` 讓好幾列掛不上時，每一列各記一筆，
   帶同一個 `triggerSeq`。**同一次歸因只記一次**（鍵是列 id 加 `triggerSeq`，跨重啟、跨多個 serve 都不重複）；那一列又被改一次又掛
   不上，就是新的 `triggerSeq`、再記一筆。
 - **依賴的列被關掉**（#1423）：A 依賴 B，用寫入口關掉 B，A 自己在紀錄裡沒有任何改動，掉在 `requires`。這種掉法也記一筆 `failed`，
@@ -3349,12 +3498,9 @@ home 是 `0700`；不要把它貼進 issue 或聊天）。直接 `cat` 就能讀
 最後一行沒寫完就略過；寫的一方拿到鎖後發現尾巴不完整，會截掉並在 stderr 講一聲。**中間某一行壞了、或 `seq` 斷號**：
 serve 起不來，訊息指名壞在第幾行；已經在跑的 serve 只有重讀的那條對話失敗，其他不受影響。
 
-**第一次啟動的遷移**：serve 起動時（或你第一次跑 `plugin`），如果 home 有舊的 `cordis.patch.yml` 而紀錄檔還沒有，
-它的每條 patch 變成一筆 `patch` 紀錄（操作者記「遷移」，帶來源路徑與全文的 SHA-256；`insert` 的相對模組路徑換成絕對路徑），
-舊檔改名成 `cordis.patch.yml.migrated-<時間>`（`0600`）。這是遷移的界線：**紀錄檔存在之後**，舊檔再出現一律警告一次、不讀、
-不再遷（誰都能放一個檔進 home，自動遷移會讓「誰改的」全記成「遷移」）。要保留那個檔的內容，用 `plugin` 重做，或改放進 `--patch`。
-**搬 home 會讓遷移進來的絕對 `insert` 路徑指到舊位置**，搬完要核對。一次性的 CLI（`pnpm … run cli`）沒有舊檔要遷時什麼都不寫；
-紀錄檔由 serve 或 `plugin` 第一次建。
+**第一次啟動**：serve 起動時（或你第一次跑 `plugin`）紀錄檔不在就建一個空的。一次性的 CLI（`pnpm … run cli`）什麼都不寫；
+紀錄檔由 serve 或 `plugin` 第一次建。home 底下的 `cordis.patch.yml` 不讀，也不遷：要保留它的內容，用 `plugin` 重做，或改放進 `--patch`。
+**搬 home 會讓以前遷移進來的絕對 `insert` 路徑指到舊位置**，搬完要核對（已遷移過的紀錄裡的 `insert` 模組路徑已經是絕對的 file URL）。
 
 **紀錄壞了怎麼救**（沒有救援指令，三步手動，**這一步本身不進紀錄**）：
 
@@ -3363,7 +3509,7 @@ serve 起不來，訊息指名壞在第幾行；已經在跑的 serve 只有重�
 3. 剩下的前半段 `seq` 本來就連續，起得來；之後要補回挪走的改動，用 `plugin` 重做，讓它們重新進紀錄。
 
 **沒走變更紀錄的改動看得到**：`--patch` 蓋住的列，在 `plugin-snapshot.json` 裡標 `unaudited: true`，serve 日誌第一次看到時記一行
-`[清單] 有未稽核的覆蓋層在作用`（只有檔名與列，不印值）。`--dump-config` 照舊印疊完的樣子，**不遷移、不寫任何檔**。
+`[清單] 有未稽核的覆蓋層在作用`（只有檔名與列，不印值）。`--dump-config` 照舊印疊完的樣子，**不寫任何檔**。
 
 ### 看這台機器上疊出來的是什麼
 
@@ -3378,6 +3524,7 @@ server、不綁 port：
 # == /path/to/harness/apps/harness/cordis.yml
 - id: echo
   name: '@nexus/plugin-echo'
+  disabled: true
 # == /path/to/harness/apps/harness/cordis.yml, patched by /home/you/.nexus-agent/plugin-journal.jsonl
 - id: todo
   name: '@nexus/plugin-todo'
@@ -3450,7 +3597,7 @@ pnpm --filter @nexus/harness run serve --patch src/approval.patch.yml
 > 那是設計不是故障。也因為這樣，只改這份文件的 PR 會觸發 CI 的完整掃描（`ci.yml` 的窄例外）。
 > 整段指令改寫法、或這份文件多出第二道 `run serve --patch`，解析會當場拋並指名該修哪裡。
 
-這一份把 `echo` 與 `write_file` 標起來，假模型的腳本正好兩個都會呼叫——一條對話會停兩次，核准或
+這一份把 `echo` 與 `write_file` 標起來。出廠的假模型腳本呼叫 `write_file`（`echo` 出廠停用），所以一條對話會停一次，核准或
 拒絕都繼續得下去。**介面一批只送一個決定**（`uniformDecisions`）：逐筆按是介面還沒做，不是底下擋著。
 
 `exit_plan_mode` 不走核准：它問一題「同意這份計劃並離開計劃模式？」，計劃全文附在題目裡，選「繼續規劃」
@@ -3477,6 +3624,10 @@ pnpm --filter @nexus/harness exec vitest run src/eval
 ```bash
 pnpm --filter @nexus/harness run eval:compare --samples 2
 ```
+
+eval 組的是 serve 一條 thread 的出貨組裝（出貨清單加 serve 層、相容層 `assembly.create`、私有根與 `/shared` 用暫存目錄、核准政策取出廠值；
+`src/eval/assembly.ts`），所以結果檔每個受測模型各記一份提示詞雜湊（`settings.systemPromptVersions`，鍵是模型 id），記的是那個模型實際送出的 `request/system`——`{{model}}` 換成它的 id，所以每個模型不同。每次模型呼叫另記 `request/system`、工具名稱與雜湊、
+輸入／輸出 token（`src/eval/runner.ts` 的 `UsageTally`，不經會話日誌）。對話史來源明著用 `state`：沒有會話日誌，出廠的 `log` 組不起來。
 
 它跑 `MEASURED_MODELS`，`--models` 可以挑子集，`--cases` 只跑指定的題目。**成本是題數 × 模型數 ×
 取樣數的乘積**，跑滿是小時級。量過的結論與模型盤點在
@@ -3514,7 +3665,7 @@ pnpm --filter @nexus/harness run eval:compare --floor-only
 `eval:compare` 與 `eval:survey` 的報表上，「這題成功」「工具成功率」「參數正確性」「回覆提到」四欄底下各有一行**區間**
 （survey 全部與難題各一行），方法與 n 都印在行裡，並配著它自己的中心值（題均）：以題目為單位重抽的百分位 bootstrap（每題先把自己的執行取平均，再把題當獨立單位抽 2000
 次，取 2.5% 與 97.5%；種子固定，同一份資料永遠同一個區間）。同題重跑的變異在「每題先取平均」那
-一步收掉，不會單獨撐大區間；七題的區間很寬，這是對的。同一行也印**一題 = X 個百分點**（按該欄
+一步收掉，不會單獨撐大區間；題數少的區間很寬，這是對的。同一行也印**一題 = X 個百分點**（按該欄
 判得動的題數算，取樣不止一次時另印一次執行等於幾個百分點）。括號裡的「範圍」是最小到最大，**不是
 誤差棒**。少於兩題抽不出區間，所有題目同值時區間會塌成一點（報表會明說，那不代表沒有不確定度）。
 最後一行 **token 合計**把評到分的與失敗的執行分開列：失敗的（被上限切掉、被端點拒絕）也花了 token，
@@ -3523,9 +3674,33 @@ pnpm --filter @nexus/harness run eval:compare --floor-only
 CI 那條（`pnpm --filter @nexus/harness exec vitest run src/eval`）同時擋兩個方向：平凡 agent 不准
 被判成功（`floor.test.ts`），每題的標準解必須被判成功（`eval.test.ts`）。
 
-這七題上的分數**當上限、不當實力**（設定與題目是同一批挑的），要拿它挑改動就得在新題上驗過；
+這幾題上的分數**當上限、不當實力**（設定與題目是同一批挑的），要拿它挑改動就得在新題上驗過；
 LLM 評審與使用者模擬器的準入規則、暫緩項與重開條件見
 [`harness/apps/harness/docs/eval-measurement.md`](../harness/apps/harness/docs/eval-measurement.md)。
+
+### τ²-bench airline（`eval:tau2`）
+
+出貨組裝當客服 agent，跑 [τ²-bench](https://github.com/sierra-research/tau2-bench) 的 airline 題：領域工具走 MCP、政策是 `/shared/skills/airline-policy` 這份 skill、領域包放摘要、什麼時候讀政策 skill、固定的「現在時間」與寫入前要明確同意；模擬使用者講繁中，終態由 τ² 原本的程式判，只有 `communicate_info` 改用它內建的子字串比對（預設的語意評審要另打 OpenAI 的模型）。`--run` **要 key、會花錢**；`eval:tau2` 這支指令不進 CI，轉接層的單元測試照常跑。
+
+**τ² 不在這個 repo 裡。** 要另外有 `v2.0.0` 的原始碼，以及照它的 `uv.lock` 建的 venv（只要基本相依，不裝套件本身）。在放這兩樣的目錄跑（會下載）：
+
+```bash
+UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$PWD/tau2-venv" uv sync --project tau2-bench --frozen --no-dev --no-install-project --no-build --python python3.12
+```
+
+位置用 `--tau2-root`、`--python`（或環境變數 `NEXUS_TAU2_ROOT`、`NEXUS_TAU2_PYTHON`）給：
+
+```bash
+pnpm --filter @nexus/harness run eval:tau2 --help
+```
+
+- 離線：`--compose` 印系統提示詞與工具 schema 的大小，`--count` 估請求數，`--report <結果檔>` 重印報告。
+- 打端點：`--run --approved-requests <N>`。agent 與使用者模擬器經同一個本機計數代理，N 是 POST 上限：兩邊合計，加上起跑時量 token 的 4 個與重試；用完就停，被擋到的那一題不算成敗。agent 是出貨預設模型。
+- 切分：`tune`（30 題，改提示詞只看這組）與 `holdout`（20 題，量基準線與採用與否）寫死在 `src/eval/tau2/splits.ts`。
+- 跟出貨組裝的差別：拿掉 `time-context`（τ² 的「現在」固定）與 `ask-user`，領域 MCP 的核准設成放行。
+- 報告：token（系統提示詞、內建工具、領域工具分開）、pass^1 與逐次值、終態通過但過程違規的比例、非繁中回覆比例。過程違規有三種：沒先取得同意就寫入是字面規則（寫入工具照 τ² 的 `ToolType.WRITE`），邊說話邊呼叫、一次多支呼叫是照模型回覆的結構數。「同意」與語言判定（`src/eval/tau2/metrics.ts`）會錯判。
+- `--without-policy-skill` 是突變：不放政策 skill，pass^1 應該明顯下降。
+- 模擬使用者是量具，不是真人的替身（[量測規矩](../harness/apps/harness/docs/eval-measurement.md)第一節）。
 
 ## 點名子代理
 

@@ -4,7 +4,6 @@
  * 量的是產品路徑——真的 `createCordisRoot`、真的 `loadDefaultPlugins`（帶樹）、真的寫入口 `changePlugin`、真的相容層
  * `assembly.create`（serve 每條 thread 一次）、真的 `attachSessions`、真的檔案系統 backend；不手搭 `ctx.plugin`。
  *
- * 驗收 A（SDK lint、一致性套件、套一次服務兩條 thread）在 `harness/packages/nexus-plugin-present` 與 `migrated-plugin-gate.test.ts`；
  * 驗收 F（既有測試的斷言一個字不動）是 `present-tool.test.ts`、`deliverable-files.test.ts`、`present-delivery-differential.test.ts`、
  * `serve-scripted-provider.test.ts`、`submit-record-mounts.test.ts`；驗收 C（golden）是一次性錄製，做法與數字寫在 PR 內文。
  *
@@ -13,10 +12,8 @@
  * 都先把另一條 thread 開著、不收，再從這一條呼叫；兩條 thread 還刻意用**同一個 `callId`**。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import {
   SessionRegistry,
@@ -34,7 +31,7 @@ import { createCliAgent } from './assembly-root.js';
 import { runCli } from './cli.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
-import { withScriptedModel } from './fixtures.js';
+import { withScriptedModel, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { HEADLESS_APPROVALS } from './agent-factory.js';
 import { toAgentInvocation } from './messages.js';
@@ -48,20 +45,18 @@ import { scriptedPatchText } from './scripted-serve.js';
 import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
 import { auditStartupEntries } from './startup-audit.js';
 import { writeFile } from 'node:fs/promises';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(prefix = 'nexus-present-tree-'): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { mode: 0o700 });
 }
 
 function home(): { dir: string; env: NodeJS.ProcessEnv } {
@@ -294,13 +289,13 @@ describe('B：出貨清單上的 present 經樹進來，位置與名字不變', 
     });
   }, 60000);
 
-  it('契約版本：tools 服務 2.11.0（onResult 加 #1469、concludeTurn 加 #1607、#2351 加 NexusTool 後跳 major、#2352 加 deferContext 與 interrupt、#2353 加 concludesTurn（2.2.0）與 rawParameters、timeoutMs、artifact（2.3.0）、#2416 加 onResult 看得到的 signal、blocks、content（2.4.0）、#2533 加 threadSource（2.5.0）與 thread.section（2.6.0）、#2416 定 tools/execute 交回結果的內容形狀（2.6.1）、加 thread.on／join／provide（2.7.0）、#2551 讓 thread.section 的 text 收呼叫者（2.8.0）、#2575 讓工具事件的視圖帶 shape 與 command 的內容（2.9.0）、#2358 讓 interrupt 多一種寫明的拒絕（2.10.0）、ToolThread.on 多收 agent/pre-step（2.11.0））、fs 查找服務 2.2.0（hasWorkspace 加 #1469、行程級 workspaceRoot 加 #1491、#1774 改逐條 thread 後跳 major、#1775 加 sharedWorkspacePrefix、#1919 加 skillSources）', async () => {
+  it('契約版本：tools 服務 2.12.0（onResult 加 #1469、concludeTurn 加 #1607、#2351 加 NexusTool 後跳 major、#2352 加 deferContext 與 interrupt、#2353 加 concludesTurn（2.2.0）與 rawParameters、timeoutMs、artifact（2.3.0）、#2416 加 onResult 看得到的 signal、blocks、content（2.4.0）、#2533 加 threadSource（2.5.0）與 thread.section（2.6.0）、#2416 定 tools/execute 交回結果的內容形狀（2.6.1）、加 thread.on／join／provide（2.7.0）、#2551 讓 thread.section 的 text 收呼叫者（2.8.0）、#2575 讓工具事件的視圖帶 shape 與 command 的內容（2.9.0）、#2358 讓 interrupt 多一種寫明的拒絕（2.10.0）、ToolThread.on 多收 agent/pre-step（2.11.0）、閘門可用規則登記（2.12.0，#2572））、fs 查找服務 2.2.0（hasWorkspace 加 #1469、行程級 workspaceRoot 加 #1491、#1774 改逐條 thread 後跳 major、#1775 加 sharedWorkspacePrefix、#1919 加 skillSources）', async () => {
     const { env } = home();
     const root = newRoot();
     await loadDefaultPlugins({ env, warn: warnNothing }, { tree: root.tree });
     const tree = await root.tree.context();
     expect((tree.get('tools') as { contractVersion?: string } | undefined)?.contractVersion).toBe(
-      '2.11.0',
+      '2.12.0',
     );
     expect((tree.get('fs') as { contractVersion?: string } | undefined)?.contractVersion).toBe(
       '2.2.0',
@@ -606,8 +601,7 @@ describe('三個入口各有一條（拿掉任一入口的接線要紅）', () =
 
     await runCli({
       argv: ['--patch', patch, '--workspace', workspace, '交付吧。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: record, error: record },
       env: { [HARNESS_HOME_ENV]: dir },
       cwd: workspace,

@@ -1,6 +1,6 @@
 /**
  * 推理列要的幾個判斷（[#527](https://github.com/DemianLi/nexus-agent/issues/527)）。資料由 `@nexus/wire` 的
- * `AiEntry.reasoning` 帶來，即時與重新整理後同形狀（#562）；這裡只決定畫什麼。
+ * `AiEntry.reasoning` 帶來，即時與重新整理後同形狀；這裡只決定畫什麼。
  *
  * @module
  */
@@ -23,21 +23,16 @@ export function reasoningRunning(entry: AiEntry): boolean {
 }
 
 /**
- * 收合時那一行（同 dsh 的 `ReasoningRow`）：串流中是最新一行，講完是第一行；拿掉 `**`。
+ * 「思考了 N 秒」的 N（[#3020](https://github.com/DemianLi/nexus-agent/issues/3020)）；算不出思考花多久就是 `undefined`。
  *
- * 跟 dsh 差一點：跳過空行。推理常以換行開頭，照 dsh 取第一行會得到空字串，摘要就是空的。
- *
- * 每來一顆 chunk 算一次，所以只找頭尾那一行，不切整串。
+ * 線上沒有「推理講完」的時刻，只有整則回覆的起訖（`AiEntry.startedAt`／`settledAt`）。所以只有**只想沒說話**的那一步算得出來；
+ * 有正文的回覆，起訖包含寫答案的時間，不給。重播的起點是模型呼叫開始、即時是第一個字（見 `AiEntry.startedAt`），
+ * 同一則重新整理後秒數可能變大。起訖相同（沒記呼叫起點的舊日誌）也不給。
  */
-export function reasoningSummary(text: string, running: boolean): string {
-  let line: string;
-  if (running) {
-    const visible = text.trimEnd();
-    line = visible.slice(visible.lastIndexOf('\n') + 1);
-  } else {
-    const visible = text.trimStart();
-    const newline = visible.indexOf('\n');
-    line = newline === -1 ? visible : visible.slice(0, newline);
-  }
-  return line.trim().replaceAll('**', '');
+export function reasoningSeconds(entry: AiEntry): number | undefined {
+  const { startedAt, settledAt } = entry;
+  if (entry.streaming || entry.text.trim() !== '') return undefined;
+  if (startedAt === undefined || settledAt === undefined || settledAt <= startedAt)
+    return undefined;
+  return Math.max(1, Math.round((settledAt - startedAt) / 1000));
 }

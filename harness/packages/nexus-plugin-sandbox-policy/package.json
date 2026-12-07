@@ -1,12 +1,11 @@
 {
   "name": "@nexus/plugin-sandbox-policy",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
-    "./invariant": "./lib/invariant.js",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
@@ -22,7 +21,7 @@
   },
   "devDependencies": {
     "@nexus/approval-channel": "workspace:*",
-    "@nexus/cordis": "workspace:*",
+    "@nexus/core": "workspace:*",
     "@nexus/fs": "workspace:*",
     "@nexus/permission-presets": "workspace:*",
     "@nexus/sdk": "workspace:*",
@@ -39,7 +38,6 @@
   },
   "dependencies": {
     "@langchain/core": "^1.2.9",
-    "@nexus/core": "workspace:*",
     "langchain": "^1.5.10",
     "zod": "^4.6.7"
   },

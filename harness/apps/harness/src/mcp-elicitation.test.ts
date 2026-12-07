@@ -1,5 +1,5 @@
 /**
- * MCP server 反問使用者（[#1098](https://github.com/DemianLi/nexus-agent/issues/1098)）：翻譯的單元判準，加上真的
+ * MCP server 反問使用者：翻譯的單元判準，加上真的
  * `ThreadPump`＋新協議 stdio server 的整條路。
  *
  * 整條路的判準：
@@ -19,7 +19,7 @@ import type { SessionEvent } from '@nexus/core';
 import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { shippedPlugins } from './fixtures.js';
 import {
   answerElicitation,
@@ -31,7 +31,6 @@ import {
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
@@ -209,19 +208,15 @@ async function rig(turns: ScriptedTurn[], channel: 'human' | 'none' = 'human'): 
       ...shipped,
       ...(await mcpRows({
         serverName: 'srv',
-        // 量的不是核准：這台的工具都不問（#1622 起沒寫 approval 就整台都問）。
+        // 量的不是核准：這台的工具都不問（沒寫 approval 就整台都問）。
         approval: { default: 'allow' },
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', 'tsx', SERVER],
-        },
+        connection: stdioConnection(SERVER),
       })),
     ],
   });
   const warnings: string[] = [];
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     `elicit-${String(Math.random())}`,
     undefined,
     undefined,

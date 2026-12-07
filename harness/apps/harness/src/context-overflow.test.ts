@@ -1,10 +1,9 @@
 /**
- * **供應商回上下文溢出時，基座那條緊急摘要的恢復路徑到底跑不跑得起來**——#150 的 go／no-go。
+ * **供應商回上下文溢出時，基座那條緊急摘要的恢復路徑到底跑不跑得起來**。
  *
  * 基座認的是型別化的 `ContextOverflowError`（`@langchain/core/errors`），`isContextOverflow`
  * 沿 `cause` 鏈走（`dist/langsmith-zm0ILQsV.js:3126`）。**問題在於錯誤到得了那裡嗎**：
- * 模型拋出來的東西會先經過 `MiddlewareError.wrap`，包完之後我們那顆還在不在鏈上，沒有人量過。
- * 這一格是紅的話，#150 就不是「補一個 matcher」而是另一個形狀的問題。
+ * 模型拋出來的東西會先經過 `MiddlewareError.wrap`，包完之後我們那顆還在不在鏈上，就是這一檔量的。
  *
  * **不打真端點**：這裡要驗的是**我們這棵樹**認不認得那個型別，不是供應商回什麼字——後者由
  * `live-model.test.ts` 那側負責。而且今天的 `DEFAULT_LIVE_MODEL_ID` **根本逼不出上下文溢出**
@@ -35,7 +34,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 
 /**
- * 對話內容的墊料：框好的摘要要比被取代那段小才會提交（#1396），一句「第 1 句。」連框架文字都比不過。
+ * 對話內容的墊料：框好的摘要要比被取代那段小才會提交，一句「第 1 句。」連框架文字都比不過。
  * 墊到比摘要框架大，這一檔才走得到「摘要真的提交」那條路。
  */
 const PAD = '內容'.repeat(60);
@@ -162,7 +161,7 @@ async function runUntilThrow(
   let rejected: unknown = null;
   try {
     for (let index = 0; index < invocations; index += 1) {
-      // 使用者句墊兩份：框好的摘要（含索引）要比被取代的那一段小（#1396），第一次摘要取代的只有這一問一答。
+      // 使用者句墊兩份：框好的摘要（含索引）要比被取代的那一段小，第一次摘要取代的只有這一問一答。
       const text = `第 ${index + 1} 句。${PAD}${PAD}`;
       // `invoke` 自己不寫 `turn/start`（寫它的是 runRepl／pump），少了它日誌推不出歷史，這裡照它的樣子先記人話。
       sessions.root.append('turn/start', { kind: 'message', text });
@@ -208,8 +207,7 @@ describe('供應商回上下文溢出', () => {
   });
 
   /**
-   * **會話統計的偏離，釘成一個決定**（[#266](https://github.com/DemianLi/nexus-agent/issues/266)，
-   * 見 `harness/packages/nexus-core/src/model-calls.ts` 的「偏離」一節）：起訖紀錄器在摘要器裡面，
+   * **會話統計的偏離**（見 `harness/packages/nexus-core/src/model-calls.ts` 的「偏離」一節）：起訖紀錄器在摘要器裡面，
    * 所以溢出的那一次與重試的那一次各落一對起訖——四次模型節點，**五步**。摘要那次呼叫不經過
    * 內層，不算。哪天有人把它「修」成四步或六步，這一條會紅，逼他回去改那一節。
    */
@@ -228,7 +226,7 @@ describe('供應商回上下文溢出', () => {
   });
 
   /**
-   * **預算觸發的摘要只算一步**（[#588](https://github.com/DemianLi/nexus-agent/issues/588)）：`tokens` 門檻超過時，
+   * **預算觸發的摘要只算一步**：`tokens` 門檻超過時，
    * 摘要器那一層拋一顆合成的 `ContextOverflowError` 讓基座走同一條緊急摘要——但拋在內層 `handler` 之前，起訖
    * 紀錄器根本沒被叫到。跟上一條相反：那條的溢出是真的送出去、失敗了的請求。
    *
@@ -266,8 +264,7 @@ describe('供應商回上下文溢出', () => {
    * **`cause` 鏈是真的在走，不是只認最外層那顆。**
    *
    * 這一條釘住 `isContextOverflow` 的 `for(;;)` 迴圈：把 `ContextOverflowError` 埋在
-   * 一個普通 `Error` 的 `cause` 底下，基座照樣要認得。它同時是我們之後要做的
-   * brand-and-rethrow 的前提——那一層包出來的東西正是這個形狀。
+   * 一個普通 `Error` 的 `cause` 底下，基座照樣要認得。
    */
   it('埋在 cause 底下的 ContextOverflowError 照樣認得', async () => {
     const buried = new Error('400 Bad Request', {
@@ -282,10 +279,10 @@ describe('供應商回上下文溢出', () => {
 });
 
 /**
- * **端點真的回超窗：緊急摘要不保留尾巴**（[#1381](https://github.com/DemianLi/nexus-agent/issues/1381)）。
+ * **端點真的回超窗：緊急摘要不保留尾巴**。
  *
- * 沒有型錄時保留量退到 20 則，4 句話才 8 則，**尾巴原本蓋住全部**：照保留量算沒有東西可摘，基座只能把同一個請求
- * 再送一次（端點已經說裝不下了）。retain 0 之後，端點超窗那一次照樣摘要、只留最新一則。
+ * 沒有型錄時保留量退到 20 則，4 句話才 8 則，**尾巴蓋住全部**：照保留量算沒有東西可摘，基座只能把同一個請求
+ * 再送一次（端點已經說裝不下了）。所以端點超窗那一次 retain 0：照樣摘要、只留最新一則。
  * 對照是預算層合成的超窗（上面「尾巴蓋住全部」那條）：我們自己的門檻到了不繞過保留量。
  */
 describe('端點超窗：retain 0', () => {
@@ -310,7 +307,7 @@ describe('端點超窗：retain 0', () => {
 });
 
 /**
- * **門檻到了但尾巴蓋住全部：整棵樹什麼都不多做**（#1374；單元級的在 `summary-failure.test.ts`）。
+ * **門檻到了但尾巴蓋住全部：整棵樹什麼都不多做**（單元級的在 `summary-failure.test.ts`）。
  * 沒有型錄時保留量退到 20 則，4 句話才 8 則——訊息數門檻 3 到了，沒有東西可摘。
  * 每一步都會遇到這種情況，所以不多叫一次摘要模型、不記 `compaction/summary`。
  */
@@ -332,7 +329,7 @@ describe('尾巴蓋住全部', () => {
 });
 
 /**
- * **生摘要那次呼叫壞掉時，整場怎麼走**（[#1374](https://github.com/DemianLi/nexus-agent/issues/1374)，單元級的釘在
+ * **生摘要那次呼叫壞掉時，整場怎麼走**（單元級的釘在
  * `harness/packages/nexus-core/src/summary-failure.test.ts`；這裡走整棵樹，確認走到的是同一個處理）。
  *
  * 我們自己的門檻觸發 ＝ pressure（warn、照原請求送出）；端點真的回超窗 ＝ overflow
@@ -369,7 +366,7 @@ describe('摘要那次呼叫失敗', () => {
     expect(chainHas(rejected, (candidate) => candidate instanceof ContextOverflowError)).toBe(true);
     // 摘要的錯被記在 warn 上，沒有換掉要還給使用者的那個錯。
     expect(String(rejected)).not.toContain('摘要模型當場炸了');
-    // 三次正常、溢出一次、摘要一次——恢復不再重送原請求，因為端點已經說裝不下了。
+    // 三次正常、溢出一次、摘要一次——恢復不重送原請求，因為端點已經說裝不下了。
     expect(calls).toBe(5);
     const lines = warn.mock.calls.map((call) => String(call[0]));
     expect(lines.filter((line) => line.includes('保留原本的請求錯誤'))).toHaveLength(1);

@@ -1,5 +1,5 @@
 /**
- * 工具子行程的接縫（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)）：工具只說要起什麼、在哪個模式、能讀寫哪些根，
+ * 工具子行程的接縫：工具只說要起什麼、在哪個模式、能讀寫哪些根，
  * 怎麼起由 {@link ToolLauncher} 決定。產品的選法在 `tool-launcher.ts`，經常駐 spawner 的實作在 `sandbox-spawner-client.ts`，
  * 直接 spawn 的實作在這裡。
  *
@@ -32,7 +32,7 @@ export interface ToolRequest {
 }
 
 /**
- * 工具沒有跑起來的原因。起點讀不到、執行檔不在、沙箱不可用是三件事，文案不能混（#1945）。
+ * 工具沒有跑起來的原因。起點讀不到、執行檔不在、沙箱不可用是三件事，文案不能混。
  */
 export type ToolLaunchFailure = 'sandbox-unavailable' | 'start-dir' | 'not-found' | 'launch-failed';
 
@@ -69,7 +69,7 @@ function startDirUsable(cwd: string): boolean {
 
 /**
  * 不經沙箱直接 spawn：只有非 Linux 的 `danger-full-access` 與測試設施走這裡。`process.exit` 時由 core 同步 SIGKILL（只殺直接子行程，
- * 不做 process group，#1542）。
+ * 不做 process group）。
  */
 export const directToolLauncher: ToolLauncher = (request) => {
   if (!startDirUsable(request.cwd)) return Promise.resolve('start-dir');

@@ -1,5 +1,5 @@
 /**
- * 「這一輪在這一批工具之後收」的落點（[#1607](https://github.com/DemianLi/nexus-agent/issues/1607)）：
+ * 「這一輪在這一批工具之後收」的落點：
  * `returnDirect` 工具的結果，**標了才保留 `name`**；沒標、混批、拋錯、被拒絕都拿掉 `name`。
  *
  * 直接餵圍堵一個假 handler，看它交回什麼——`name` 在不在就是基座路由（`ReactAgent.js:359-365`）收不收的判準
@@ -9,15 +9,11 @@
 import { AIMessage, ToolMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
 
+import type { Wrapper } from './hooks.fixture.js';
 import { createContainmentMiddleware } from './containment.js';
 import { markToolError, toolErrorOf } from './tool-events.js';
 import { concludeTurn } from './tool-result-meta.js';
 import { settleTurnConclusion } from './turn-conclusion.js';
-
-type Wrapper = (
-  request: unknown,
-  handler: (request: unknown) => Promise<unknown>,
-) => Promise<unknown>;
 
 const wrap = (createContainmentMiddleware() as unknown as { wrapToolCall: Wrapper }).wrapToolCall;
 

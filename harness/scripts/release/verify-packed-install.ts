@@ -18,8 +18,10 @@
  * 6. 起一次 `lib/serve.js --port 0`：印出網址、啟動日誌講的 grep 用的 ripgrep 在**安裝樹裡**（不是宿主 `PATH` 上的）、
  *    首頁 200 且是網頁 index、Linux 上第二台 serve 被 home 鎖拒絕、安裝樹裡沒有 pnpm／tsx 行程、`SIGTERM` 後 exit 0；
  * 7. **給了 `--supervisor` 才跑**（[#2657](https://github.com/DemianLi/nexus-agent/issues/2657)）：同一個 `lib/serve.js` 以 `per-thread` 起，
- *    監督行程用 `--supervisor` 指的那一支（旁邊要有 `nexus-host`，產物不帶這兩支）。跟步驟 6 同一套檢查（第二台 serve 被 home 鎖拒絕那一條不查），另外要等到監督行程底下有
- *    安裝樹裡的 `lib/front-process.js` 與 `lib/conversation-process.js` 各自跑著（監督行程預熱的那一條，不必開 thread）。
+ *    監督行程用 `--supervisor` 指的那一支（旁邊要有 `nexus-host` 與 `nexus-composition`，產物不帶這幾支）。**開、關各跑一輪，home 各自一份**：
+ *    開著那輪 process-model 那一列開 `composition`，旁邊沒有 `nexus-composition` 就報，且要它跑著；
+ *    關著那輪（出貨的樣子）不要求旁邊有它，並檢查它沒在跑。兩輪其餘檢查相同：跟步驟 6 同一套（第二台 serve 被 home 鎖拒絕那一條不查），
+ *    另外要等到監督行程底下有安裝樹裡的 `lib/front-process.js` 與 `lib/conversation-process.js` 各自跑著（監督行程預熱的那一條，不必開 thread）。
  *    發版的 workflow 不給這個旗標，只有 CI 的 packed-install 給。
  *
  * 子行程環境清掉 `NODE_OPTIONS`、`NODE_PATH`、`TSX_TSCONFIG_PATH`，`NEXUS_AGENT_HOME`／`HOME` 指進暫存目錄，`cwd` 在 repo 外。
@@ -45,14 +47,17 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import {
   parseGenerationLogFilename,
   sessionDirectoryName,
 } from '../../packages/nexus-core/src/session-filename.js';
-import { PER_THREAD_ENTRIES } from '../../apps/harness/src/process-launcher.js';
+import {
+  COMPOSITION_BINARY_NAME,
+  PER_THREAD_ENTRIES,
+} from '../../apps/harness/src/process-launcher.js';
 import { serverLogBody } from '../../apps/harness/src/server-log-line.js';
 import { fileSha256 } from './pack.js';
 import {
@@ -399,22 +404,23 @@ export function serveOutputProblems(output: string, url: string | undefined): st
 }
 
 /**
- * 步驟 6b：token 交換（303＋set-cookie）與帶 cookie 的首頁（200 且像網頁 index）。
+ * 步驟 6b：沒登入打網址，要被轉到登入頁（303、`location` 是 `./login`、不發 cookie），而登入頁本身是安裝樹裡的網頁（200 且像網頁 index）。
  *
- * @param exchange - 第一次打網址的結果。
- * @param home - 帶 cookie 打首頁的結果；token 交換失敗時沒有。
+ * @param root - 沒帶 cookie 打網址的結果。
+ * @param login - 照 `location` 打登入頁的結果；沒轉到登入頁時沒有。
  */
 export function homepageProblems(
-  exchange: { status: number; cookie: string | undefined },
-  home: { status: number; body: string } | undefined,
+  root: { status: number; location: string | undefined; cookie: string | undefined },
+  login: { status: number; body: string } | undefined,
 ): string[] {
-  if (exchange.status !== 303 || exchange.cookie === undefined) {
-    return [`token 交換失敗：${String(exchange.status)}`];
+  if (root.status !== 303 || root.location !== './login') {
+    return [`沒登入打網址要 303 到 ./login，實際 ${String(root.status)} ${String(root.location)}`];
   }
-  if (home === undefined) return ['token 交換成功但沒有打首頁'];
-  if (home.status !== 200) return [`首頁回 ${String(home.status)}，要 200`];
-  if (!/<div id="root"|<script[^>]+type="module"/u.test(home.body)) {
-    return [`首頁 200 但不像網頁 index：${JSON.stringify(home.body.slice(0, 200))}`];
+  if (root.cookie !== undefined) return ['沒登入打網址卻發了 cookie'];
+  if (login === undefined) return ['轉到登入頁之後沒有打登入頁'];
+  if (login.status !== 200) return [`登入頁回 ${String(login.status)}，要 200`];
+  if (!/<div id="root"|<script[^>]+type="module"/u.test(login.body)) {
+    return [`登入頁 200 但不像網頁 index：${JSON.stringify(login.body.slice(0, 200))}`];
   }
   return [];
 }
@@ -490,6 +496,17 @@ export async function verifyPackedInstall(
     if (top === undefined) return ['tarball 解開是空的'];
     const root = join(extract, top);
     const env = cleanEnv(home);
+    const runNode = (
+      args: string[],
+      overrides: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {},
+    ) =>
+      spawnSync(process.execPath, args, {
+        cwd: work,
+        env,
+        timeout: 60_000,
+        ...overrides,
+        encoding: 'utf8',
+      });
 
     // 2. 靜態檢查（對解開後的樹再來一次，不是只信打包當下）。
     for (const violation of collectPayloadViolations(root, { nativeSuffix: platform })) {
@@ -514,23 +531,13 @@ export async function verifyPackedInstall(
     problems.push(...stampProblems(stamp, options));
 
     // 3. --version
-    const version = spawnSync(process.execPath, [join(root, 'lib/serve.js'), '--version'], {
-      cwd: work,
-      env,
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
+    const version = runNode([join(root, 'lib/serve.js'), '--version']);
     problems.push(...versionProblems(version, manifest.version));
 
     // 4. 打包裡的 spawner 鎖得住。spawner 只在 Linux 出貨。
     if (process.platform === 'linux') {
       const lockProbe = spawnerLockProbe(join(root, SPAWNER_PATH), join(scratch, 'probe.lock'));
-      const lockRun = spawnSync(process.execPath, ['--input-type=module', '--eval', lockProbe], {
-        cwd: root,
-        env,
-        encoding: 'utf8',
-        timeout: 60_000,
-      });
+      const lockRun = runNode(['--input-type=module', '--eval', lockProbe], { cwd: root });
       problems.push(...spawnerLockProblems(lockRun));
     }
 
@@ -542,21 +549,14 @@ export async function verifyPackedInstall(
       "import { spawnSync } from 'node:child_process';\n" +
       "const run = spawnSync(rgPath, ['--version'], { encoding: 'utf8' });\n" +
       'process.stdout.write(run.status === 0 ? run.stdout : `FAIL ${run.error?.message ?? run.status}`);';
-    const bundledRg = spawnSync(process.execPath, ['--input-type=module', '--eval', rgProbe], {
+    const bundledRg = runNode(['--input-type=module', '--eval', rgProbe], {
       cwd: root,
       env: { ...env, PATH: emptyBin },
-      encoding: 'utf8',
-      timeout: 60_000,
     });
     problems.push(...bundledRgProblems(bundledRg));
 
     // 4d. sharp：從產物根解析，原生的 sharp 與 libvips 都要載得起來（import 就會載 .so；真的轉一次，才確認建圖、色彩轉換、縮放與 JPEG 編碼都能跑）。
-    const sharpRun = spawnSync(process.execPath, ['--input-type=module', '--eval', SHARP_PROBE], {
-      cwd: root,
-      env,
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
+    const sharpRun = runNode(['--input-type=module', '--eval', SHARP_PROBE], { cwd: root });
     problems.push(...sharpProblems(sharpRun));
 
     // 4e. 沙箱 spawner（只有 Linux 的產物帶）：起產物裡那一支、等 Ready，再經它起一次主機的 git。
@@ -617,16 +617,9 @@ export async function verifyPackedInstall(
 
     // 5. 會話 header 的 build.commit 等於戳記。
     const logs = join(scratch, 'sessions');
-    const cli = spawnSync(
-      process.execPath,
-      [join(root, 'lib/cli.js'), '--session-log', logs, 'hi'],
-      {
-        cwd: work,
-        env,
-        encoding: 'utf8',
-        timeout: 120_000,
-      },
-    );
+    const cli = runNode([join(root, 'lib/cli.js'), '--session-log', logs, 'hi'], {
+      timeout: 120_000,
+    });
     const cliProblems = cliRunProblems(cli);
     problems.push(...cliProblems);
     if (cliProblems.length === 0) {
@@ -645,24 +638,19 @@ export async function verifyPackedInstall(
     // spawner 只在 Linux 出貨，其他平台拿不到 home 鎖，第二台擋不下來。
     const whileServing = (): string[] =>
       process.platform === 'linux'
-        ? secondServeProblems(
-            spawnSync(process.execPath, [join(root, 'lib/serve.js'), '--port', '0'], {
-              cwd: work,
-              env,
-              encoding: 'utf8',
-              timeout: 60_000,
-            }),
-          )
+        ? secondServeProblems(runNode([join(root, 'lib/serve.js'), '--port', '0']))
         : [];
     problems.push(...(await smokeInstalledServe(root, work, env, scratch, {}, whileServing)));
 
     // 7. per-thread
     if (options.supervisor !== undefined) {
-      problems.push(
-        ...(await smokeInstalledPerThread(root, work, scratch, options.supervisor)).map(
-          (problem) => `per-thread：${problem}`,
-        ),
-      );
+      for (const composition of [true, false]) {
+        problems.push(
+          ...(
+            await smokeInstalledPerThread(root, work, scratch, options.supervisor, composition)
+          ).map((problem) => `per-thread（composition ${composition ? '開' : '關'}）：${problem}`),
+        );
+      }
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -741,21 +729,18 @@ export async function smokeInstalledServe(
       }
       problems.push(...ripgrepDisclosureProblems(output, root));
       try {
-        // 啟動印的網址帶登入 token：先換 cookie（303＋set-cookie），再帶 cookie 打首頁（同 fixtures.ts 的 exchangeServeToken）。
-        const exchange = await fetch(url, {
-          redirect: 'manual',
-          signal: AbortSignal.timeout(30_000),
-        });
-        const cookie = exchange.headers.get('set-cookie')?.split(';', 1)[0];
-        let home: { status: number; body: string } | undefined;
-        if (exchange.status === 303 && cookie !== undefined) {
-          const response = await fetch(new URL('/', url), {
-            headers: { cookie },
+        // 沒登入：打網址要被轉到登入頁，再照 location 打登入頁（serve 不印任何憑證，也沒有帶 token 的網址）。
+        const root = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(30_000) });
+        const location = root.headers.get('location') ?? undefined;
+        const cookie = root.headers.get('set-cookie') ?? undefined;
+        let login: { status: number; body: string } | undefined;
+        if (root.status === 303 && location !== undefined) {
+          const response = await fetch(new URL(location, url), {
             signal: AbortSignal.timeout(30_000),
           });
-          home = { status: response.status, body: await response.text() };
+          login = { status: response.status, body: await response.text() };
         }
-        problems.push(...homepageProblems({ status: exchange.status, cookie }, home));
+        problems.push(...homepageProblems({ status: root.status, location, cookie }, login));
       } catch (error) {
         problems.push(`打首頁失敗：${(error as Error).message}`);
       }
@@ -791,8 +776,24 @@ export async function smokeInstalledServe(
  * @param commandLines - 監督行程每個子行程的命令列（引數以空白相接）。
  * @param lib - 安裝樹的 `lib/`，取真實路徑（子行程的入口是 `sibling()` 從真實路徑算出來的）。
  */
-export function perThreadChildrenProblems(commandLines: readonly string[], lib: string): string[] {
+export function perThreadChildrenProblems(
+  commandLines: readonly string[],
+  lib: string,
+  composition?: { readonly path: string; readonly expectRunning: boolean },
+): string[] {
   const problems: string[] = [];
+  if (composition !== undefined) {
+    const running = commandLines.some((line) => line.split(' ')[0] === composition.path);
+    if (composition.expectRunning && !running) {
+      problems.push(
+        `監督行程底下沒有跑著 ${composition.path}：${JSON.stringify(commandLines.slice(0, 4))}`,
+      );
+    } else if (!composition.expectRunning && running) {
+      problems.push(
+        `開關關著，監督行程底下卻跑著 ${composition.path}：${JSON.stringify(commandLines.slice(0, 4))}`,
+      );
+    }
+  }
   for (const entry of Object.values(PER_THREAD_ENTRIES)) {
     const path = join(lib, `${entry}.js`);
     if (!commandLines.some((line) => line.split(' ').includes(path))) {
@@ -800,6 +801,14 @@ export function perThreadChildrenProblems(commandLines: readonly string[], lib: 
     }
   }
   return problems;
+}
+
+/** 步驟 7：`nexus-composition` 要在 `supervisor` 旁邊（啟動器在那裡找它）；打包少了這一支就報。 */
+export function compositionBinaryProblems(supervisor: string): string[] {
+  const composition = join(dirname(supervisor), COMPOSITION_BINARY_NAME);
+  return existsSync(composition)
+    ? []
+    : [`${composition} 不在：打包少了 ${COMPOSITION_BINARY_NAME}（監督行程旁邊要有）`];
 }
 
 /** `pid` 的每個子行程的命令列（`/proc`，只在 Linux）。 */
@@ -822,31 +831,44 @@ function childCommandLines(pid: number): string[] {
 /**
  * 步驟 7：以 `per-thread` 起已安裝的 `lib/serve.js`，home 另開一份（不跟步驟 6 共用）。
  *
- * @param supervisor - `nexus-supervisor` 的路徑；啟動器在它旁邊找 `nexus-host`。
+ * @param supervisor - `nexus-supervisor` 的路徑；啟動器在它旁邊找 `nexus-host` 與 `nexus-composition`。
  */
 async function smokeInstalledPerThread(
   root: string,
   work: string,
   scratch: string,
   supervisor: string,
+  compositionOn: boolean,
 ): Promise<string[]> {
   if (process.platform !== 'linux')
     return ['--supervisor 只在 Linux 上給得了（per-thread 只在 Linux 起得來）'];
-  const home = join(scratch, 'home-per-thread');
+  const composition = {
+    path: join(dirname(supervisor), COMPOSITION_BINARY_NAME),
+    expectRunning: compositionOn,
+  };
+  if (compositionOn) {
+    const missing = compositionBinaryProblems(supervisor);
+    if (missing.length > 0) return missing;
+  }
+  // 名字要短：監督行程的 socket 路徑連 home 放進 108 bytes，CI 的暫存目錄已經很長。
+  const home = join(scratch, compositionOn ? 'home-pt-on' : 'home-pt-off');
   mkdirSync(home, { recursive: true });
-  const patch = join(scratch, 'per-thread.patch.yml');
+  const patch = join(
+    scratch,
+    compositionOn ? 'per-thread-on.patch.yml' : 'per-thread-off.patch.yml',
+  );
   writeFileSync(
     patch,
-    `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${JSON.stringify(supervisor)}\n`,
+    `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${JSON.stringify(supervisor)}\n${compositionOn ? '    composition: true\n' : ''}`,
   );
   const lib = join(realpathSync(root), 'lib');
   const whileServing = async (pid: number): Promise<string[]> => {
     // 預熱的對話行程是監督行程在前台起來之後才背景補的：等一下，不是一看沒有就算壞。
     const deadline = Date.now() + 30_000;
-    let problems = perThreadChildrenProblems(childCommandLines(pid), lib);
+    let problems = perThreadChildrenProblems(childCommandLines(pid), lib, composition);
     while (problems.length > 0 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 200));
-      problems = perThreadChildrenProblems(childCommandLines(pid), lib);
+      problems = perThreadChildrenProblems(childCommandLines(pid), lib, composition);
     }
     return problems;
   };
@@ -883,7 +905,7 @@ if (import.meta.main) {
     process.exitCode = 1;
   } else {
     console.log(
-      `verify-packed-install：${basename(tarball)} 解開即用——sha256 對上、靜態檢查過、SBOM 與閉包相同、授權、--version、spawner 的鎖、sharp 與內附 ripgrep、header 戳記、serve 起得來、SIGTERM exit 0${values.supervisor === undefined ? '' : '；per-thread 的前台與對話行程照產物起得來'}。`,
+      `verify-packed-install：${basename(tarball)} 解開即用——sha256 對上、靜態檢查過、SBOM 與閉包相同、授權、--version、spawner 的鎖、sharp 與內附 ripgrep、header 戳記、serve 起得來、SIGTERM exit 0${values.supervisor === undefined ? '' : '；per-thread 開、關 composition 兩輪的前台與對話行程照產物起得來'}。`,
     );
   }
 }

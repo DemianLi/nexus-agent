@@ -1,5 +1,5 @@
 /**
- * `--dump-default-config`（[#740](https://github.com/DemianLi/nexus-agent/issues/740)）：只印出貨那一層，**真的不讀**
+ * `--dump-default-config`：只印出貨那一層，**真的不讀**
  * home 覆寫檔與 `--patch`。
  *
  * 這個旗標存在的理由是「覆寫檔壞了，`--dump-config` 連自己都印不出來」，所以核心判準是壞檔的對照組：
@@ -7,34 +7,28 @@
  * 「印得出來」有可能只是因為檔剛好沒壞。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { CLI_PROBE_FILE } from './assembly-root.js';
 import { USAGE, parseCliArgs, runCli } from './cli.js';
 import { ConfigSchemaIncompleteError } from './config-schema-dump.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
-import { USER_PATCH_FILENAME, renderConfigDump, serveShippedConfigPath } from './plugin-config.js';
+import { renderConfigDump, serveShippedConfigPath } from './plugin-config.js';
 import { parseServeArgs, runServe } from './serve-run.js';
+import { silentIo } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 function privateHome(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-dump-default-'));
-  temporary.push(root);
-  chmodSync(root, 0o700);
-  return root;
+  return temps.tempDir('nexus-dump-default-', { mode: 0o700 });
 }
 
-function writeHomePatch(home: string, content: string, mode: number): string {
-  const path = join(home, USER_PATCH_FILENAME);
+function writePatchFile(home: string, content: string, mode: number): string {
+  const path = join(home, 'override.patch.yml');
   writeFileSync(path, content);
   chmodSync(path, mode);
   return path;
@@ -45,8 +39,7 @@ async function cliPrint(argv: readonly string[], home: string): Promise<string> 
   await runCli({
     argv,
     env: { [HARNESS_HOME_ENV]: home },
-    input: new PassThrough(),
-    output: new PassThrough(),
+    ...silentIo(),
     printer: { log: (line) => printed.push(line), error: () => undefined },
   });
   return printed.join('\n');
@@ -65,12 +58,12 @@ describe('--dump-default-config 印的是出貨那一層', () => {
     );
   });
 
-  it('home 覆寫檔改過的列，--dump-default-config 看不到，--dump-config 看得到', async () => {
+  it('--patch 檔改過的列，--dump-default-config 看不到，--dump-config 看得到', async () => {
     const home = privateHome();
-    const path = writeHomePatch(home, '- id: todo\n  disabled: true\n', 0o600);
+    const path = writePatchFile(home, '- id: todo\n  disabled: true\n', 0o600);
 
     const shipped = await cliPrint(['--dump-default-config'], home);
-    const layered = await cliPrint(['--dump-config'], home);
+    const layered = await cliPrint(['--dump-config', '--patch', path], home);
 
     expect(layered).toContain(path);
     expect(shipped).not.toContain(path);
@@ -84,19 +77,19 @@ describe('假模型是清單上的一列（#670）', () => {
     expect(dump).toContain('id: cli-script');
     expect(dump).toContain('name: "#settings/scripted-model"');
     // 腳本的內容是資料，印得出來：呼叫的工具名、寫的檔，跟 CLI 測試拿來確認 `--workspace` 的 `CLI_PROBE_FILE` 同一個字串。
-    expect(dump).toContain('name: echo');
+    expect(dump).toContain('name: ls');
     expect(dump).toContain('name: write_file');
     expect(dump).toContain(`file_path: ${CLI_PROBE_FILE}`);
   });
 });
 
-describe('覆寫檔壞了：--dump-config 印不出來，--dump-default-config 照印', () => {
+describe('--patch 檔壞了：--dump-config 印不出來，--dump-default-config 照印', () => {
   it('權限是別人也寫得動（0666）', async () => {
     const home = privateHome();
-    const path = writeHomePatch(home, '[]\n', 0o666);
+    const path = writePatchFile(home, '[]\n', 0o666);
 
     // 對照組：同一個壞掉的 home，`--dump-config` 拋。
-    await expect(cliPrint(['--dump-config'], home)).rejects.toThrow(/可寫/u);
+    await expect(cliPrint(['--dump-config', '--patch', path], home)).rejects.toThrow(/可寫/u);
 
     const printed = await cliPrint(['--dump-default-config'], home);
     expect(printed).toBe(renderConfigDump({}).trimEnd());
@@ -105,9 +98,9 @@ describe('覆寫檔壞了：--dump-config 印不出來，--dump-default-config �
 
   it('YAML 寫壞', async () => {
     const home = privateHome();
-    const path = writeHomePatch(home, 'id: [這不是 yaml\n  - : :\n', 0o600);
+    const path = writePatchFile(home, 'id: [這不是 yaml\n  - : :\n', 0o600);
 
-    await expect(cliPrint(['--dump-config'], home)).rejects.toThrow();
+    await expect(cliPrint(['--dump-config', '--patch', path], home)).rejects.toThrow();
 
     const printed = await cliPrint(['--dump-default-config'], home);
     expect(printed).toBe(renderConfigDump({}).trimEnd());
@@ -116,12 +109,12 @@ describe('覆寫檔壞了：--dump-config 印不出來，--dump-default-config �
 
   it('serve：同一個壞掉的 home，印完就走、沒有綁任何 port', async () => {
     const home = privateHome();
-    writeHomePatch(home, '[]\n', 0o666);
+    const path = writePatchFile(home, '[]\n', 0o666);
     const printed: string[] = [];
 
     await expect(
       runServe({
-        argv: ['--dump-config', '--port', '0'],
+        argv: ['--dump-config', '--patch', path, '--port', '0'],
         log: (line) => printed.push(line),
         env: { [HARNESS_HOME_ENV]: home },
       }),
@@ -135,7 +128,7 @@ describe('覆寫檔壞了：--dump-config 印不出來，--dump-default-config �
 
     // **回 undefined 才代表沒起 server**：有起來的話它回的是 `{ url, close }`。
     expect(result).toBeUndefined();
-    // serve 的出貨層多一個專屬檔（#669），所以對的是帶 serve 層的那份。
+    // serve 的出貨層多一個專屬檔，所以對的是帶 serve 層的那份。
     expect(printed.join('\n')).toBe(
       renderConfigDump({ shippedLayers: [serveShippedConfigPath()] }).trimEnd(),
     );
@@ -143,7 +136,7 @@ describe('覆寫檔壞了：--dump-config 印不出來，--dump-default-config �
 });
 
 /**
- * **dump 分入口**（[#669](https://github.com/DemianLi/nexus-agent/issues/669) 第 4 步）：每一輪改了哪些檔那一列在 serve 專屬的出貨層，
+ * **dump 分入口**：每一輪改了哪些檔那一列在 serve 專屬的出貨層，
  * 所以 `serve --dump-config` 印得到、`cli --dump-config` 印不到——dump 印的要是「這個入口啟動會掛的樹」。
  * 三個旗標（`--dump-config`、`--dump-default-config`、`--dump-config-schema`）兩個入口各一條。
  */
@@ -201,8 +194,7 @@ describe('dump 跟著入口走：serve 多一層專屬出貨清單', () => {
       await runCli({
         argv: ['--dump-config-schema'],
         env: { [HARNESS_HOME_ENV]: home },
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer: { log: (line) => captured.push(line), error: () => undefined },
       });
       return captured.join('\n');
@@ -211,10 +203,10 @@ describe('dump 跟著入口走：serve 多一層專屬出貨清單', () => {
     expect(cli).not.toContain('diffTimeoutMs');
   });
 
-  it('home 的 patch 照樣能停用 serve 層那一列，dump 標出是誰改的', async () => {
+  it('--patch 照樣能停用 serve 層那一列，dump 標出是誰改的', async () => {
     const home = privateHome();
-    const path = writeHomePatch(home, '- id: workspace-changes\n  disabled: true\n', 0o600);
-    const serve = await servePrint(['--dump-config'], home);
+    const path = writePatchFile(home, '- id: workspace-changes\n  disabled: true\n', 0o600);
+    const serve = await servePrint(['--dump-config', '--patch', path], home);
     expect(serve).toContain(`patched by ${path}`);
     expect(serve).toContain('disabled: true');
   });

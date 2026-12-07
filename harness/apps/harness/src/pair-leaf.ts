@@ -1,5 +1,5 @@
 /**
- * 一對裡的葉子這一側（[#2769](https://github.com/DemianLi/nexus-agent/issues/2769)）：`--pair-socket` 給了，對話行程就連組合行程的橋、
+ * 一對裡的葉子這一側：`--pair-socket` 給了，對話行程就連組合行程的橋、
  * 登記空的 `tools` 與 `hooks`，並替它做 `attach`，綁 thread 走 {@link ConversationControl.bind}，與 stdio 的 `bind` 同一條路。
  * 沒給 `--pair-socket` 就不呼叫這裡的任何東西。
  *
@@ -21,7 +21,19 @@ import {
   type PairDisconnect,
 } from '@nexus/host-bridge';
 
+import type { SessionLogClient } from './composition-session-store.js';
 import type { BindOutcome } from './conversation-control.js';
+import type { KernelLeaf, LeafReportBody } from './kernel-leaf.js';
+import type { KernelHostService, KernelRow } from './kernel-tree.js';
+
+/** 葉子向組合行程回報指令結果的 method（`host/src/composition/leaf_exec.rs` 的 `METHOD_REPORT`）。 */
+export const REPORT_METHOD = 'report';
+
+/** 把清單上 `v2` 的列整份交給組合行程的內核（`host/src/composition/leaf_exec.rs` 的 `tree`）。 */
+export const TREE_METHOD = 'tree';
+
+/** 葉子取宿主介面之前問內核的 method（`host/src/composition/leaf_exec.rs` 的 `METHOD_TAKE`）。被拒時訊息以 `denied:` 開頭。 */
+export const TAKE_METHOD = 'take_service';
 
 /** 橋斷了、葉子自己結束的結束碼。 */
 export const BRIDGE_LOST_EXIT_CODE = 70;
@@ -50,6 +62,18 @@ export interface PairLeafOptions {
   /** 結束這個行程；呼叫之後不再回來。測試換成記錄。 */
   readonly exit: (code: number) => void | Promise<void>;
   readonly log: (line: string) => void;
+  /**
+   * 有給就是核心掛列的葉子：橋上多收 `begin`、`apply`、`dispose` 三個 method（{@link KernelLeaf.methods}），
+   * 回報經 `report` 送上橋。
+   */
+  readonly kernel?: (
+    report: (body: LeafReportBody) => Promise<void>,
+    tree: (rows: readonly KernelRow[], host: readonly KernelHostService[]) => Promise<void>,
+    take: (row: string, service: string) => Promise<void>,
+  ) => KernelLeaf;
+  /** 有給就在連上橋之後把連線交給它：會話日誌的寫入走這條橋（`composition-session-store.ts`）。 */
+  readonly sessionLog?: { connect(client: SessionLogClient): void };
+  readonly approval?: { connect(client: SessionLogClient): void };
   /** 預設 {@link PairClient.connect}；測試換成假的。 */
   readonly connect?: (options: PairConnectOptions) => Promise<PairLeafClient>;
   readonly startupDeadlineMs?: number;
@@ -62,14 +86,20 @@ export interface PairLeafOptions {
 }
 
 /** 連上之後這一側用到的：連線什麼時候斷。 */
-export interface PairLeafClient {
+export interface PairLeafClient extends Partial<Pick<SessionLogClient, 'paused' | 'writable'>> {
   readonly closed: Promise<PairDisconnect>;
+  /** 叫組合行程的 method（`report`）；沒有核心的葉子用不到。 */
+  call?(method: string, payload: Json): Promise<Json>;
 }
 
 function threadIdOf(payload: Json): string | undefined {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined;
   const { threadId } = payload as { readonly [key: string]: Json };
   return typeof threadId === 'string' && threadId !== '' ? threadId : undefined;
+}
+
+function isSessionLogClient(client: PairLeafClient): client is PairLeafClient & SessionLogClient {
+  return client.call !== undefined && client.writable !== undefined && client.paused !== undefined;
 }
 
 /**
@@ -94,12 +124,37 @@ export async function startPairLeaf(options: PairLeafOptions): Promise<void> {
   } = options;
 
   let client: PairLeafClient;
+  let clientReady: (client: PairLeafClient) => void = () => undefined;
+  const connected = new Promise<PairLeafClient>((resolve) => {
+    clientReady = resolve;
+  });
+  const kernelLeaf = options.kernel?.(
+    async (body) => {
+      const bridge = await connected;
+      if (bridge.call === undefined) throw new Error('這條橋不能回報');
+      await bridge.call(REPORT_METHOD, { ...body });
+    },
+    async (rows, host) => {
+      const bridge = await connected;
+      if (bridge.call === undefined) throw new Error('這條橋不能送 tree');
+      await bridge.call(TREE_METHOD, {
+        rows: rows as unknown as Json,
+        host: host as unknown as Json,
+      });
+    },
+    async (row, service) => {
+      const bridge = await connected;
+      if (bridge.call === undefined) throw new Error('這條橋不能送 take_service');
+      await bridge.call(TAKE_METHOD, { row, service });
+    },
+  );
   try {
     client = await connect({
       socketPath,
       startupDeadlineMs,
       register: { tools: [], hooks: [] },
       methods: {
+        ...kernelLeaf?.methods(),
         [PAIR_ATTACH_METHOD]: async (payload) => {
           const threadId = threadIdOf(payload);
           if (threadId === undefined) throw new Error('attach 的 payload 要有字串 threadId');
@@ -119,6 +174,15 @@ export async function startPairLeaf(options: PairLeafOptions): Promise<void> {
     log(`[橋] 連不上組合行程的橋（${socketPath}），這個葉子結束：${detail}`);
     await exit(BRIDGE_UNREACHABLE_EXIT_CODE);
     return;
+  }
+  clientReady(client);
+  if (options.sessionLog !== undefined) {
+    if (!isSessionLogClient(client)) throw new Error('這條橋不能寫會話日誌');
+    options.sessionLog.connect(client);
+  }
+  if (options.approval !== undefined) {
+    if (!isSessionLogClient(client)) throw new Error('這條橋不能問核准');
+    options.approval.connect(client);
   }
 
   void client.closed.then(async (disconnect) => {

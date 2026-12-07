@@ -1,5 +1,5 @@
 /**
- * 每一輪改動檔案的紀錄上線的形狀（[#443](https://github.com/DemianLi/nexus-agent/issues/443)）。
+ * 每一輪改動檔案的紀錄上線的形狀。
  *
  * 照 dsh `workspace-changes`（`packages/deliverables/workspace-changes/src/types.ts`、
  * `packages/client/ui-deliverables/src/{changes.ts,present-open.ts}`，`ddefc45`）：
@@ -119,7 +119,7 @@ function isChangedFile(value: unknown): value is WorkspaceChangedFile {
 
 /**
  * `changes/summary` 回應的形狀檢查，同 dsh `isChangesSummary`：對不上就當成沒有，不讓半截的東西進畫面。
- * 從 web 原樣搬來（#684），不順手收緊。
+ * 從 web 原樣搬來，不順手收緊。
  */
 export function isChangesSummary(value: unknown): value is WorkspaceChangesSummary {
   const summary = value as Partial<WorkspaceChangesSummary> | null;
@@ -162,7 +162,7 @@ export function isChangesDiff(value: unknown): value is WorkspaceFileDiff {
   );
 }
 
-// 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
+// 名字→酬載表上屬於這個檔的格子，見 `custom-frame.ts`。
 declare module './custom-frame.js' {
   interface CustomFramePayloads {
     [WORKSPACE_CHANGES]: WorkspaceChangesPayload;

@@ -1,40 +1,32 @@
 /**
- * **產品組裝（#670）**：這一檔的案例都經 `createCliAgent` 跑，清單是 `cordis.yml` 出貨的那一份——`plan-mode` 那一列用
- * config 換 `startActive`／`guidance`、`summarization` 那一列換低門檻、模型用 `withScriptedModel` 換成腳本。以前是手搭的
- * `createNexusAgent` 單獨掛上 `plan-mode`，量到的是「一個 plugin 掛在空清單上」；現在量的是它在出貨清單裡、跟其餘
- * 條目一起 fold 之後的樣子（指引疊在記憶與別的 prompt 貢獻者上、`exit_plan_mode` 走產品算出來的提問通道）。
+ * **產品組裝**：這一檔的案例都經 `createCliAgent` 跑，清單是 `cordis.yml` 出貨的那一份——`plan-mode` 那一列用
+ * config 換 `startActive`／`guidance`、`summarization` 那一列換低門檻、模型用 `withScriptedModel` 換成腳本。量的是它在出貨清單裡、
+ * 跟其餘條目一起 fold 之後的樣子（指引疊在記憶與別的 prompt 貢獻者上、`exit_plan_mode` 走產品算出來的提問通道）。
  *
  * **留在手搭組裝的一處**：「工具目錄不隨模式變動」那條（`createNexusAgent` ＋ `toolOrder`）。產品組裝沒有 `toolOrder`
  * 這個選項（`createCliAgent` 不傳，`assembly-root.ts` 零處提到它），而這條要證明的是「模式關著時 `exit_plan_mode` 仍是
  * 一個排得進呈現順序的已註冊工具」——`agent-factory.test.ts` 守的是用 echo／note 兩顆的泛用排序，不涵蓋這一點。
  * 產品組裝那側另外加了「模式關著時 `exit_plan_mode` 仍綁在模型上」，不替代它。
  *
- *  * 計劃模式的**行為**驗收（[#116](https://github.com/DemianLi/nexus-agent/issues/116)）。
+ * 計劃模式的**行為**驗收。
  *
  * `harness/packages/nexus-plugin-plan-mode` 那邊的薄測試看的是 registry 的內容；這裡看的是
  * **模型收到的 prompt** 與**跑完之後的日誌**——一個 middleware 有沒有作用，只有在
- * 真的組出一個 agent、真的跑一輪之後才看得見。模式住在會話日誌上
- * （[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的第二刀），所以要看模式的
- * 那幾條都接了 `SessionRegistry`。
+ * 真的組出一個 agent、真的跑一輪之後才看得見。模式住在會話日誌上，所以要看模式的那幾條都接了 `SessionRegistry`。
  *
- * 四組，各自釘一件不同的事：
+ * 五組，各自釘一件不同的事：
  *
  * 1. **指引**：開著才夾、關著一個字都不多、而且不會踩掉別人的 prompt。
- * 2. **`exit_plan_mode` 的結局**：同意、繼續規劃、關掉這一題、沒人可問、不在模式裡——走提問通道
- *    （[#652](https://github.com/DemianLi/nexus-agent/issues/652)），結局要分得開。
+ * 2. **`exit_plan_mode` 的結局**：同意、繼續規劃、關掉這一題、沒人可問、不在模式裡——走提問通道，結局要分得開。
  * 3. **模式狀態活得過什麼**：同一條 thread 的下一輪、以及一次真的壓縮。跨重啟那一條在
  *    `session-resume.test.ts`。
- * 4. **拒絕在核准之前的證據**：模式外的呼叫拿到的是「不在計劃模式」，不是核准的措辭（第 2 組最後一條）。
- *    現在翻面了（#1276）：拒絕只在 `exit_plan_mode` 的工具本體裡，所以掛全攔核准閘門時模型先看到核准的措辭。
- *    曾經有一層排在閘門之前的拒絕（#1272 搬上事件匯流排、#1276 拿掉）；兩段行為的差分在
- *    `plan-mode-refusal-differential.test.ts`。
- * 5. **`/plan` 這條路**：人打的那一行到底有沒有讓下一輪的 prompt 變得不一樣
- *    （[#120](https://github.com/DemianLi/nexus-agent/issues/120)）。
+ * 4. **核准先於模式外的拒絕**：拒絕只在 `exit_plan_mode` 的工具本體裡，所以掛全攔核准閘門時模型先看到核准的措辭
+ *    （第 2 組最後一條）。對照見 `plan-mode-refusal-differential.test.ts`。
+ * 5. **`/plan` 這條路**：人打的那一行到底有沒有讓下一輪的 prompt 變得不一樣。
  */
 
 import { PassThrough } from 'node:stream';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BaseMessage, ToolMessage } from '@langchain/core/messages';
 import { Command } from '@langchain/langgraph';
@@ -73,7 +65,7 @@ import {
 } from '@nexus/plugin-plan-mode';
 import { createEchoPlugin, ECHO_TOOL_NAME } from './echo.fixture.js';
 import { createMemoryPlugin } from '@nexus/plugin-memory';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createNexusAgent, HEADLESS_APPROVALS } from './agent-factory.js';
 import { createCliAgent, THREAD_ID } from './assembly-root.js';
 import { restoreConversation } from './conversation-restore.js';
@@ -81,6 +73,7 @@ import { runRepl } from './cli.js';
 import {
   shippedPlugins,
   shippedPluginsWithConfig,
+  shippedPluginsWithConfigs,
   testPlanModePlugin,
   withoutTimeContext,
   withScriptedModel,
@@ -89,12 +82,14 @@ import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = withoutTimeContext(await shippedPlugins());
 
 /**
- * 出貨清單 `plan-mode` 那一列的 `guidance`，讀 `cordis.yml`。**套件沒有預設值了**（#1607：部署必給），所以出貨那一句
+ * 出貨清單 `plan-mode` 那一列的 `guidance`，讀 `cordis.yml`。**套件沒有預設值**（部署必給），所以出貨那一句
  * 住在 yml 裡；這一檔「指引進不進 system prompt」的案例量的就是它，不是測試自己寫的一句。
  */
 const SHIPPED_GUIDANCE = (
@@ -114,15 +109,8 @@ async function withPlanMode(config?: {
   ];
 }
 
-/** 暫存的 workspace，測完收掉。 */
-const roots: string[] = [];
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
 async function tmpRoot(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  roots.push(dir);
-  return dir;
+  return temps.tempDir(prefix);
 }
 
 interface AssembleOptions {
@@ -130,11 +118,13 @@ interface AssembleOptions {
   readonly plan?: { startActive?: boolean; guidance?: string };
   /** 放在清單**最前面**的條目：註冊順序在計劃模式之前，所以更外層。 */
   readonly before?: readonly PluginEntry[];
-  /** 對整份清單再做一次改動（例如換 `summarization` 那一列）。 */
+  /** `summarization` 那一列的 `config`（整份替換）。 */
+  readonly summarization?: object;
+  /** 對整份清單再做一次改動。 */
   readonly patch?: (plugins: PluginEntry[]) => PluginEntry[];
   readonly workspace?: string;
   readonly headless?: boolean;
-  /** 掛插話的載體（serve 才開，#710）；要配 `configurable` 裡的 `STEP_INBOX_CONFIG_KEY` handle 才有東西可領。 */
+  /** 掛插話的載體（serve 才開）；要配 `configurable` 裡的 `STEP_INBOX_CONFIG_KEY` handle 才有東西可領。 */
   readonly stepInbox?: boolean;
   /** 續接：新行程的根日誌從這份事件開始（`rootSeed`，同 CLI 的 `--resume`）。 */
   readonly rootSeed?: readonly SessionEvent[];
@@ -144,7 +134,20 @@ interface AssembleOptions {
 
 /** 在產品組裝上跑：出貨清單＋這一檔要的改動＋腳本模型。 */
 async function assemble(turns: readonly ScriptedTurn[], options: AssembleOptions = {}) {
-  const base = [...(options.before ?? []), ...(await withPlanMode(options.plan))];
+  const base = [
+    ...(options.before ?? []),
+    ...(options.summarization === undefined
+      ? await withPlanMode(options.plan)
+      : withoutTimeContext(
+          await shippedPluginsWithConfigs([
+            {
+              id: 'plan-mode',
+              config: { guidance: SHIPPED_GUIDANCE, ...options.plan },
+            },
+            { id: 'summarization', config: options.summarization },
+          ]),
+        )),
+  ];
   const plugins = withScriptedModel(options.patch ? options.patch(base) : base, turns);
   const built = await createCliAgent(
     {
@@ -162,7 +165,7 @@ async function assemble(turns: readonly ScriptedTurn[], options: AssembleOptions
       ...(options.rootSeed !== undefined && { rootSeed: [...options.rootSeed] }),
     },
   );
-  // log 是產品預設，第一次 invoke 前要有日誌接著（#2814）。
+  // log 是產品預設，第一次 invoke 前要有日誌接著。
   if (options.attach === false) return { ...built, model: built.model as ScriptedChatModel };
   const detach = built.attachSession(built.sessions);
   return {
@@ -209,17 +212,46 @@ const PLAN_SCRIPT: readonly ScriptedTurn[] = [
   { content: '開始動手。' },
 ];
 
+async function promptAfterHello(options?: AssembleOptions): Promise<string> {
+  const { agent, model, dispose } = await assemble(quiet(), options);
+  try {
+    await agent.invoke(toAgentInvocation('嗨。'), { configurable: { thread_id: THREAD_ID } });
+  } finally {
+    await dispose();
+  }
+  return systemPrompt(model.lastPrompt);
+}
+
+function recordingInbox(pending: HumanMessage[] = []) {
+  let queued = pending;
+  const finishCalls: number[] = [];
+  const inbox: StepInbox = {
+    claim: () => Promise.resolve([]),
+    finish: () => {
+      finishCalls.push(queued.length);
+      const taken = queued;
+      queued = [];
+      return Promise.resolve(taken);
+    },
+  };
+  return { inbox, finishCalls };
+}
+
+async function invokeHeadless(options: AssembleOptions) {
+  const { agent, sessions, dispose } = await assemble(PLAN_SCRIPT, { ...options, headless: true });
+  try {
+    const result = await agent.invoke(toAgentInvocation('幫我改一下。'), {
+      configurable: { thread_id: THREAD_ID },
+    });
+    return { result, sessions };
+  } finally {
+    await dispose();
+  }
+}
+
 describe('計劃指引進不進 system prompt', () => {
   it('startActive 開著就夾進去', async () => {
-    const { agent, model, dispose } = await assemble(quiet(), { plan: { startActive: true } });
-
-    try {
-      await agent.invoke(toAgentInvocation('嗨。'), { configurable: { thread_id: THREAD_ID } });
-    } finally {
-      await dispose();
-    }
-
-    expect(systemPrompt(model.lastPrompt)).toContain(SHIPPED_GUIDANCE);
+    expect(await promptAfterHello({ plan: { startActive: true } })).toContain(SHIPPED_GUIDANCE);
   });
 
   /**
@@ -229,34 +261,12 @@ describe('計劃指引進不進 system prompt', () => {
    * 這一條走**出貨的 `plan-mode` 那一列、不加任何 config**：出貨預設是關的才算數。
    */
   it('出貨預設是關的，prompt 裡一個字都不多', async () => {
-    const { agent, model, dispose } = await assemble(quiet());
-
-    try {
-      await agent.invoke(toAgentInvocation('嗨。'), {
-        configurable: { thread_id: THREAD_ID },
-      });
-    } finally {
-      await dispose();
-    }
-
-    expect(systemPrompt(model.lastPrompt)).not.toContain(SHIPPED_GUIDANCE);
+    expect(await promptAfterHello()).not.toContain(SHIPPED_GUIDANCE);
   });
 
   it('部署換掉的指引就是原樣那一段', async () => {
     const guidance = '<部署自己寫的那一段>';
-    const { agent, model, dispose } = await assemble(quiet(), {
-      plan: { startActive: true, guidance },
-    });
-
-    try {
-      await agent.invoke(toAgentInvocation('嗨。'), {
-        configurable: { thread_id: THREAD_ID },
-      });
-    } finally {
-      await dispose();
-    }
-
-    const prompt = systemPrompt(model.lastPrompt);
+    const prompt = await promptAfterHello({ plan: { startActive: true, guidance } });
     expect(prompt).toContain(guidance);
     expect(prompt).not.toContain(SHIPPED_GUIDANCE);
   });
@@ -277,19 +287,11 @@ describe('計劃指引進不進 system prompt', () => {
   it('記憶與指引在同一份 prompt 裡同時存在', async () => {
     const root = await tmpRoot('nexus-plan-');
     await writeFile(join(root, 'AGENTS.md'), '使用者的代號是胡桃。');
-    const { agent, model, dispose } = await assemble(quiet(), {
+    const prompt = await promptAfterHello({
       plan: { startActive: true },
       before: [createMemoryPlugin()],
       workspace: root,
     });
-
-    try {
-      await agent.invoke(toAgentInvocation('嗨。'), { configurable: { thread_id: THREAD_ID } });
-    } finally {
-      await dispose();
-    }
-
-    const prompt = systemPrompt(model.lastPrompt);
     expect(prompt).toContain('胡桃');
     expect(prompt).toContain(SHIPPED_GUIDANCE);
   });
@@ -330,18 +332,7 @@ describe('計劃指引進不進 system prompt', () => {
       },
     };
 
-    const { agent, model, dispose } = await assemble(quiet(), {
-      plan: { startActive: true },
-      before: [outer],
-    });
-
-    try {
-      await agent.invoke(toAgentInvocation('嗨。'), { configurable: { thread_id: THREAD_ID } });
-    } finally {
-      await dispose();
-    }
-
-    const prompt = systemPrompt(model.lastPrompt);
+    const prompt = await promptAfterHello({ plan: { startActive: true }, before: [outer] });
     expect(prompt).toContain(marker);
     expect(prompt).toContain(SHIPPED_GUIDANCE);
   });
@@ -407,17 +398,15 @@ function exitVerdicts(events: readonly SessionEvent[]): unknown[] {
 }
 
 /**
- * `exit_plan_mode` 走提問通道（[#652](https://github.com/DemianLi/nexus-agent/issues/652)）。
+ * `exit_plan_mode` 走提問通道。
  *
- * **以前這一組叫「三條路」**，走的是核准：plan-mode 掛一位閘門對 `exit_plan_mode` 回 `ask`，計劃變成
- * 核准卡上的工具參數。不走那條路，因為核准的詞彙封閉，拒絕帶不回意見。現在的結局有五種：
+ * 不走核准，因為核准的詞彙封閉，拒絕帶不回意見。結局有五種：
  * 同意、繼續規劃（帶意見）、關掉這一題、沒有人可以回答、不在模式裡。停止這一輪那條在
  * `plan-review-wire.test.ts`，要真的 pump。
  */
 describe('exit_plan_mode 的結局', () => {
   /**
-   * **翻過來的絆索**：以前這裡斷言「停在一顆核准中斷上、`actionRequests` 帶著計劃」。現在剛好一顆中斷、
-   * 是提問、沒有 `actionRequests`——鏈底要是對它回了 `ask`，這裡會看到兩顆，或看到一顆核准。
+   * 剛好一顆中斷、是提問、沒有 `actionRequests`——鏈底要是對它回了 `ask`，這裡會看到兩顆，或看到一顆核准。
    *
    * 計劃全文在 `detail`；`intent.callId` 是日誌上那顆 `tool/call` 的 id，歷史重播時計劃卡從它的參數畫。
    */
@@ -491,17 +480,17 @@ describe('exit_plan_mode 的結局', () => {
 
     expect(exitVerdicts(events)).toEqual([{ callId: expect.any(String), isError: true }]);
     expect(lastToolMessage(after.messages)?.text).toBe(`Error: ${planFeedbackMessage(feedback)}`);
-    // 驗收 6：繼續規劃照舊再叫一次模型（擋「審核一結束就跳」）。
+    // 繼續規劃照樣再叫一次模型（擋「審核一結束就跳」）。
     expect(model.prompts).toHaveLength(2);
     expect(events.some((event) => event.type === 'plan/mode')).toBe(false);
     expect(systemPrompt(model.lastPrompt)).toContain(SHIPPED_GUIDANCE);
   });
 
   /**
-   * **關掉這一題 → 成功結果，這一輪在這一批工具之後收**（#1607）。
+   * **關掉這一題 → 成功結果，這一輪在這一批工具之後收**。
    *
    * 不是 `ask_user_question` 的 {@link CANCELLED_MESSAGE}（它叫模型別重問同一組），也不是失敗：工具卡 `done`、字不帶
-   * `Error:`。**只有一次模型呼叫**——以前這裡還有第二次，模型讀到「停在這裡」才停。
+   * `Error:`。**只有一次模型呼叫**。
    */
   it('關掉這一題 → 成功結果、只有一次模型呼叫，模式留著，這一輪沒有被中止', async () => {
     const { after, events, model } = await reviewPlan({ cancelled: true });
@@ -513,7 +502,7 @@ describe('exit_plan_mode 的結局', () => {
     expect(exitVerdicts(events)).toEqual([{ callId: expect.any(String), isError: false }]);
     expect(events.some((event) => event.type === 'plan/mode')).toBe(false);
     expect(after.__interrupt__).toBeUndefined();
-    // 驗收 4：這一輪只叫了一次模型，沒有「停在這裡」之後的第二次。
+    // 這一輪只叫了一次模型，沒有「停在這裡」之後的第二次。
     expect(model.prompts).toHaveLength(1);
     expect(events.filter((event) => event.type === 'model/end')).toHaveLength(1);
     // 收尾是圖自己收的，不是中止；`turn/end` 不帶理由在線上那一檔量（`plan-review-wire.test.ts`）。
@@ -523,24 +512,14 @@ describe('exit_plan_mode 的結局', () => {
   });
 
   /**
-   * **取消後、下一步之前 `next-step` 有一件輸入：這一輪繼續**（驗收 5：整批工具跑完才判，
+   * **取消後、下一步之前 `next-step` 有一件輸入：這一輪繼續**（整批工具跑完才判，
    * `nextStep` 還有插話就不收）。這是唯一分得出「無條件直達 END」的一條。
    *
    * 人送的話走不到這裡（停在提問上時進送出佇列，`wire-handler.ts`），所以直接操作 `StepInbox` 的 handle：`finish()` 領走一件，
    * 同機器輸入在跑著的一輪裡進 `next-step`。第二次模型呼叫要讀到那件輸入。
    */
   it('關掉這一題、但 next-step 還有一件輸入 → 這一輪繼續，第二次呼叫讀到那件輸入', async () => {
-    let pending: HumanMessage[] = [new HumanMessage('補一句：先不要動 lib/。')];
-    const finishCalls: number[] = [];
-    const inbox: StepInbox = {
-      claim: () => Promise.resolve([]),
-      finish: () => {
-        finishCalls.push(pending.length);
-        const taken = pending;
-        pending = [];
-        return Promise.resolve(taken);
-      },
-    };
+    const { inbox, finishCalls } = recordingInbox([new HumanMessage('補一句：先不要動 lib/。')]);
     const { after, events, model } = await reviewPlan({ cancelled: true }, inbox);
 
     // 第一次收尾領走那一件、跳回模型；第二次收尾（模型說完）窗是空的。
@@ -559,14 +538,7 @@ describe('exit_plan_mode 的結局', () => {
 
   /** 沒有插話就關窗：`finish()` 被叫一次（取代 step-inbox 被跳過的 `afterAgent`），這一輪收。 */
   it('關掉這一題、next-step 是空的 → 收，並且關了窗（finish 叫一次）', async () => {
-    const finishCalls: number[] = [];
-    const inbox: StepInbox = {
-      claim: () => Promise.resolve([]),
-      finish: () => {
-        finishCalls.push(0);
-        return Promise.resolve([]);
-      },
-    };
+    const { inbox, finishCalls } = recordingInbox();
     const { model } = await reviewPlan({ cancelled: true }, inbox);
 
     expect(finishCalls).toEqual([0]);
@@ -574,9 +546,9 @@ describe('exit_plan_mode 的結局', () => {
   });
 
   /**
-   * **熱續（同一個 state）與冷續接（從日誌重建）之後，送給模型的 `exit_plan_mode` 結果跟改動前逐位元組相同**（#1607）。
+   * **熱續（同一個 state）與冷續接（從日誌重建）之後，送給模型的 `exit_plan_mode` 結果逐位元組等於寫死的期望值**。
    * 同意、繼續規劃沒標記收尾，core 把交給基座的那則的 `name` 拿掉（路由才不收，`turn-conclusion.ts`），所以 **state 裡的訊息不帶
-   * `name`；日誌上的 `tool/result` 是拿掉之前那一則，仍帶 `name`**（跟改動前相同）。
+   * `name`；日誌上的 `tool/result` 是拿掉之前那一則，仍帶 `name`**。
    * 熱：同一輪的第二次請求，`wrapModelCall` 把 `name` 補回。冷：從日誌重建的本來就帶 `name`。期望值寫死成供應商那一側的形狀
    * （Chat Completions 的 `tool` 訊息帶 `name`）。
    */
@@ -605,7 +577,7 @@ describe('exit_plan_mode 的結局', () => {
         name: EXIT_PLAN_MODE_TOOL_NAME,
         tool_call_id: expect.any(String),
       };
-      // state 裡的訊息不帶 name（路由因此不收）；日誌那一則仍帶（跟改動前相同）。
+      // state 裡的訊息不帶 name（路由因此不收）；日誌那一則仍帶。
       expect((lastToolMessage(after.messages) as ToolMessage).name).toBeUndefined();
       const logged = events.filter((event) => event.type === 'tool/result');
       const loggedData = (logged[0]?.data as { message?: { data?: { name?: unknown } } }).message
@@ -639,7 +611,7 @@ describe('exit_plan_mode 的結局', () => {
   );
 
   /**
-   * **同一批還有別的工具呼叫時，關掉這一題不收這一輪**（#1607 登記的偏離，理由 1）：
+   * **同一批還有別的工具呼叫時，關掉這一題不收這一輪**：
    * 基座的路由每個呼叫各判，混批會讓 exitNode 與 beforeModel 在同一個 super-step 都寫 `jumpTo` 而整輪擲 `InvalidUpdateError`
    * （`returndirect-route.test.ts` 釘住基座形狀）。這裡用真工具＋step-inbox（產品組裝永遠有 `beforeModel`）驗：不擲、照常繼續、
    * 兩種批內順序都一樣、模式還開著、結果仍是成功那一句。
@@ -652,14 +624,7 @@ describe('exit_plan_mode 的結局', () => {
       { name: 'write_todos', args: { todos: [] } },
     ];
     calls.splice(at, 0, { name: EXIT_PLAN_MODE_TOOL_NAME, args: { plan: '# 計劃\n\n先看再改。' } });
-    const finishCalls: number[] = [];
-    const inbox: StepInbox = {
-      claim: () => Promise.resolve([]),
-      finish: () => {
-        finishCalls.push(0);
-        return Promise.resolve([]);
-      },
-    };
+    const { inbox, finishCalls } = recordingInbox();
     const { after, events, model } = await reviewPlan({ cancelled: true }, inbox, [
       { content: '並行。', toolCalls: calls },
       { content: '再說一句。' },
@@ -671,7 +636,7 @@ describe('exit_plan_mode 的結局', () => {
       (message) => message.getType() === 'tool' && message.text === PLAN_REVIEW_DISMISSED_MESSAGE,
     ) as ToolMessage;
     expect(exit.status).not.toBe('error');
-    // 送給模型的請求跟以前一樣帶 `name`（middleware 補回去）。
+    // 送給模型的請求帶 `name`（middleware 補回去）。
     const seenByModel = (model.prompts[1] ?? []).find(
       (message) => message.getType() === 'tool' && message.text === PLAN_REVIEW_DISMISSED_MESSAGE,
     ) as ToolMessage;
@@ -683,23 +648,10 @@ describe('exit_plan_mode 的結局', () => {
    * **沒有人可以回答 → 確定性拒絕，請使用者自己切模式，而且模式還開著。**
    *
    * `channel` 由產品組裝點自己算（`createCliAgent` 收 `approvals: HEADLESS_APPROVALS`，同
-   * `cli.ts`）；少了這一格的話 plugin 退到「有人在」，這一輪會停下來問一個不會來的答案。以前這裡手交一顆
-   * `createHostServicesPlugin({ channel })`，現在是產品算出來的那一顆。
+   * `cli.ts`）；少了這一格的話 plugin 退到「有人在」，這一輪會停下來問一個不會來的答案。
    */
   it('headless → 請使用者自己切模式，沒有中斷，模式還開著', async () => {
-    const { agent, sessions, dispose } = await assemble(PLAN_SCRIPT, {
-      plan: { startActive: true },
-      headless: true,
-    });
-
-    let result;
-    try {
-      result = await agent.invoke(toAgentInvocation('幫我改一下。'), {
-        configurable: { thread_id: THREAD_ID },
-      });
-    } finally {
-      await dispose();
-    }
+    const { result, sessions } = await invokeHeadless({ plan: { startActive: true } });
 
     expect(result.__interrupt__).toBeUndefined();
     expect(lastToolMessage(result.messages as BaseMessage[])?.text).toBe(
@@ -710,13 +662,11 @@ describe('exit_plan_mode 的結局', () => {
   });
 
   /**
-   * **不在模式裡、又掛著全攔的核准閘門：模型先看到核准的措辭**（[#1276](https://github.com/DemianLi/nexus-agent/issues/1276) 翻面）。
+   * **不在模式裡、又掛著全攔的核准閘門：模型先看到核准的措辭**。
    *
-   * 以前這一條釘的是相反的事：「說的是不在計劃模式，不是核准的措辭」，靠一層排在核准閘門之前的拒絕（先是 middleware 的
-   * `prepend`，#1272 之後是 `tools/pre-execute` 的監聽者）。現在拒絕只在 `exit_plan_mode` 的工具本體裡檢查，
-   * 核准 listener 先於本體——demian 2026-10-09 決定拿掉那一層。所以這裡掛一位**什麼工具都要核准**的探針
+   * 拒絕只在 `exit_plan_mode` 的工具本體裡檢查，核准 listener 先於本體。所以這裡掛一位**什麼工具都要核准**的探針
    * （`approval.patch.yml` 那一類組裝會長這樣），headless 底下呼叫先撞上探針，拿到「沒有人被問到」；本體的
-   * 「不在計劃模式」要等核准放行才會走到。**絆索翻面不是刪**：以後有人再把拒絕排回閘門之前，這一條會紅。
+   * 「不在計劃模式」要等核准放行才會走到。有人把拒絕排回閘門之前，這一條會紅。
    */
   it('模式外呼叫 + 全攔核准閘門 → 先看到核准的措辭，不是「不在計劃模式」', async () => {
     const askEverything: PluginEntry = {
@@ -727,19 +677,7 @@ describe('exit_plan_mode 的結局', () => {
         },
       },
     };
-    const { agent, sessions, dispose } = await assemble(PLAN_SCRIPT, {
-      before: [askEverything],
-      headless: true,
-    });
-
-    let result;
-    try {
-      result = await agent.invoke(toAgentInvocation('幫我改一下。'), {
-        configurable: { thread_id: THREAD_ID },
-      });
-    } finally {
-      await dispose();
-    }
+    const { result, sessions } = await invokeHeadless({ before: [askEverything] });
 
     const refusal = lastToolMessage(result.messages as BaseMessage[]);
     expect(refusal?.text).toContain('是沒有人被問到');
@@ -777,39 +715,30 @@ describe('模式狀態活得過什麼', () => {
   /**
    * **壓縮會重寫 `messages`，這一條問的是「它會不會順手把模式也一起吃掉」。**
    *
-   * 模式住在 graph state 裡的時候，這一條擋的是「摘要器只改 `messages`」這個沒人承諾過的
-   * 實作細節。模式搬進日誌之後它**在構造上就成立了**——摘要器碰不到日誌——但照樣留著：
-   * 它釘的是一句宣稱，不是一個機制，哪天模式又搬回 state，這一條就回到有牙齒的樣子。
-   * 低門檻是把出貨清單上 `summarization` 那一列的 config 換掉（整份替換，所以其餘格照抄），
-   * 不再另掛一顆摘要器。
+   * 模式住在日誌上，摘要器碰不到日誌，所以它**在構造上就成立**；照樣留著：它釘的是一句宣稱，不是一個機制，
+   * 哪天模式搬到 state，這一條就有牙齒。低門檻是把出貨清單上 `summarization` 那一列的 config 換掉（整份替換，所以其餘格照抄）。
    */
   it('一次真的壓縮之後還在', async () => {
     const root = await tmpRoot('nexus-plan-sum-');
-    const omitRetainRatio = ({ retainRatio: _ratio, ...rest }: Record<string, unknown>) => rest;
-    const lowThreshold = (plugins: PluginEntry[]): PluginEntry[] =>
-      plugins.map((entry) =>
-        entry.id === 'summarization'
-          ? {
-              ...entry,
-              config: {
-                // 兩個保留量互斥：出貨檔寫的是 `retainRatio`，換成 `retainTokens` 就要把它拿掉。
-                ...omitRetainRatio(entry.config as Record<string, unknown>),
-                trigger: [{ type: 'messages', value: 3 }],
-                retainTokens: 1,
-              },
-            }
-          : entry,
-      );
     const { agent, model, attachSession, dispose } = await assemble(
       Array.from({ length: 12 }, (_, index) => ({ content: `第 ${index + 1} 次回話。` })),
-      { plan: { startActive: true }, workspace: root, patch: lowThreshold, attach: false },
+      {
+        plan: { startActive: true },
+        summarization: {
+          // patch 整份替換 `config`：保留量只寫 `retainTokens`，不留出貨檔的 `retainRatio`（兩者擇一）。
+          trigger: [{ type: 'messages', value: 3 }],
+          retainTokens: 1,
+        },
+        workspace: root,
+        attach: false,
+      },
     );
-    // 多輪走 `ThreadPump`：使用者句由它寫進日誌（`turn/start`），摘要切點才對得上（#2814）。
-    const pump = new ThreadPump(agent as unknown as PumpAgent, THREAD_ID);
+    // 多輪走 `ThreadPump`：使用者句由它寫進日誌（`turn/start`），摘要切點才對得上。
+    const pump = new ThreadPump(agent, THREAD_ID);
     const detach = attachSession(pump.sessions);
 
     try {
-      // 使用者句墊長：框好的摘要要比被取代那段小才會提交（#1396）。回話不墊——腳本的回話也會被摘要呼叫領走，
+      // 使用者句墊長：框好的摘要要比被取代那段小才會提交。回話不墊——腳本的回話也會被摘要呼叫領走，
       // 墊長了摘要就比被取代的大。
       for (const line of ['第一句。', '第二句。', '第三句。', '第四句。']) {
         await pump.submit({ kind: 'message', text: `${line}${'內容'.repeat(200)}` });
@@ -823,7 +752,7 @@ describe('模式狀態活得過什麼', () => {
 
     // **先證明壓縮真的發生了。** 少了這一句，一個根本沒觸發摘要的組裝也會讓下面兩條
     // 通過——那時綠的是「什麼都沒發生」，不是「熬過了壓縮」。外顯是會話日誌上的 `compaction/summary`
-    // （#143；摘要不寫工作區，所以不看 `conversation_history` 目錄）。
+    // （摘要不寫工作區，所以不看 `conversation_history` 目錄）。
     expect(pump.sessions.root.events.some((event) => event.type === 'compaction/summary')).toBe(
       true,
     );
@@ -939,10 +868,6 @@ describe('/plan 這條路', () => {
     expect(stdout).toContain(PLAN_LEFT_MESSAGE);
   });
 
-  /**
-   * **命令那兩行不能變成模型的一輪。** 這是 `@nexus/plugin-commands` 那條「認得的就
-   * 不掉回模型」在計劃模式上的驗收：模型只該看到兩句人話，日誌裡則是兩對命令事件。
-   */
   it('命令走命令的路，模型只收到那兩句人話', async () => {
     const { events } = await repl('/plan\n先想想\n/plan off\n動手吧\n/exit\n', 2);
 
@@ -962,12 +887,9 @@ describe('/plan 這條路', () => {
   /**
    * **人自己打的那一句不會被某個節點再印一次。**
    *
-   * 基座把這一輪的輸入訊息掛在**第一個真的寫了東西的節點**的 update 上，而在
-   * [#120](https://github.com/DemianLi/nexus-agent/issues/120) 之前沒有任何 plugin 的
-   * `beforeAgent` 回傳非空更新——所以這個形狀是那張卡第一次讓它現形的：畫面上會出現
-   * `[nexusPlanMode.before_agent] 先想想`，看起來像那個 plugin 在說話。`runTurn` 因此
-   * 濾掉 human message，這一條釘著它。計劃模式搬進日誌之後它沒有 `beforeAgent` 了，這一條
-   * 照舊留著：那個形狀歸基座，下一個回非空更新的節點照樣會帶著它。
+   * 基座把這一輪的輸入訊息掛在**第一個真的寫了東西的節點**的 update 上：哪個 plugin 的 `beforeAgent` 回傳非空更新，
+   * 畫面上就會出現像 `[nexusPlanMode.before_agent] 先想想` 這樣、看起來像那個 plugin 在說話的一行。`runTurn` 因此
+   * 濾掉 human message，這一條釘著它：那個形狀歸基座，任何回非空更新的節點都會帶著它。
    */
   it('進了計劃模式之後，使用者那句話不會在畫面上出現兩次', async () => {
     const { stdout } = await repl('/plan\n先想想\n/exit\n', 1);
@@ -978,10 +900,10 @@ describe('/plan 這條路', () => {
   });
 
   /**
-   * **`/plan <message>` 的產品路徑**（[#776](https://github.com/DemianLi/nexus-agent/issues/776)）：
+   * **`/plan <message>` 的產品路徑**：
    * 日誌順序是命令那一對先收完、才有那一輪；第一次模型請求同時帶計劃指引與那句話。
    *
-   * 只斷言「有一輪」的話，一個把話在 `command/done` 之前就送出去的實作照樣綠——順序才是這張卡的承諾。
+   * 只斷言「有一輪」的話，一個把話在 `command/done` 之前就送出去的實作照樣綠——順序才是承諾。
    */
   it('/plan 幫我規劃：命令落定之後才開那一輪，第一個請求有指引也有那句話', async () => {
     const { model, events, stdout } = await repl('/plan 幫我規劃\n/exit\n', 1);
@@ -1006,8 +928,8 @@ describe('/plan 這條路', () => {
   });
 
   /**
-   * **`off` 以外都是訊息。** `/plan of` 是打錯的 `/plan off`，現在進計劃模式並把 `of` 送給模型
-   * ——以前它回 error。翻面登記在 `index.ts` 的偏離說明，這條是它的絆索。
+   * **`off` 以外都是訊息。** `/plan of` 是打錯的 `/plan off`，照樣進計劃模式並把 `of` 送給模型。
+   * 這條是 `index.ts` 偏離說明的絆索。
    */
   it('/plan of 是進入並把 of 送給模型，不是離開也不是錯誤', async () => {
     const { model, stderr } = await repl('/plan of\n/exit\n', 1);

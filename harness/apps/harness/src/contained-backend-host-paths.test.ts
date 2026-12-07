@@ -1,33 +1,26 @@
 /**
- * 回給模型的錯誤文字不含主機路徑（[#2201](https://github.com/DemianLi/nexus-agent/issues/2201)）。模型的回覆使用者看得到，多人共用的主機上，
+ * 回給模型的錯誤文字不含主機路徑。模型的回覆使用者看得到，多人共用的主機上，
  * 根放在哪、連結指到哪都是不該講出去的佈局。
  *
  * backend 那一層逐入口斷言；工具層的樣子見 `read-containment-tools.test.ts`。
  */
 
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ContainedFilesystemBackend, pathlessReason } from './contained-backend.js';
 import type { ContainedFilesystemBackendOptions } from './contained-backend.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let base: string;
 let root: string;
 let outside: string;
 
 beforeEach(async () => {
-  base = await realpath(await mkdtemp(join(tmpdir(), 'nexus-host-paths-')));
+  base = await realpath(temps.tempDir('nexus-host-paths-'));
   root = join(base, 'thread-root');
   outside = join(base, 'somewhere-else');
   await mkdir(root);
@@ -39,7 +32,6 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await chmod(join(root, 'locked'), 0o700).catch(() => undefined);
-  await rm(base, { recursive: true, force: true });
 });
 
 function backend(options: Partial<ContainedFilesystemBackendOptions> = {}) {

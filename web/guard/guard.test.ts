@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** 瀏覽器護欄（#1512）：出貨 CSS 的焦點、對比、陰影與 modal 浮層。量具與 Chrome、伺服器的生命週期在 `harness.ts`。 */
+/** 瀏覽器護欄：出貨 CSS 的焦點、對比、陰影與 modal 浮層。量具與 Chrome、伺服器的生命週期在 `harness.ts`。 */
 import { readFileSync } from 'node:fs';
 
 import { type Page } from 'playwright-core';
@@ -51,6 +51,7 @@ import {
   scrimDimming,
   worstContrast,
   worstOn,
+  keep,
 } from './harness';
 
 test('量具自檢：往上任一層的 opacity 不是 1 就判不合格，全是 1 才照常算', () => {
@@ -85,7 +86,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量出貨的 CSS：%s', (theme
   let groups: Record<string, { opacity: string; backgroundColor: string }>;
 
   beforeAll(async () => {
-    page = await open(theme);
+    page = keep(await open(theme));
     texts = await collectTexts(page);
     shadows = await collectShadows(page);
     chips = await collectChips(page);
@@ -379,7 +380,7 @@ describe.each(
   let surfaces: { name: string; backgroundColor: string; backdropFilter: string }[];
 
   beforeAll(async () => {
-    page = await open(theme, mode);
+    page = keep(await open(theme, mode));
     texts = await collectTexts(page);
     surfaces = await page.$$eval('[data-guard-surface]', (els) =>
       els.map((el) => {
@@ -437,11 +438,13 @@ describe.each(
   let checks: { name: string; visible: string[]; hidden: number }[];
 
   beforeAll(async () => {
-    page = await openOverlay(overlay.name, theme, {
-      ...(overlay.viewport === undefined ? {} : { viewport: overlay.viewport }),
-      marks: overlay.marks,
-      ...(overlay.prepare === undefined ? {} : { prepare: overlay.prepare }),
-    });
+    page = keep(
+      await openOverlay(overlay.name, theme, {
+        ...(overlay.viewport === undefined ? {} : { viewport: overlay.viewport }),
+        marks: overlay.marks,
+        ...(overlay.prepare === undefined ? {} : { prepare: overlay.prepare }),
+      }),
+    );
     texts = await collectTexts(page);
     rows = await page.$$eval(
       '[data-guard-text^="dropdown-item"], [data-guard-text^="command-item"]',
@@ -630,12 +633,14 @@ describe.each(
   let backdrops: BackdropSample[];
 
   beforeAll(async () => {
-    page = await openOverlay(overlay.name, theme, {
-      mode,
-      ...(overlay.viewport === undefined ? {} : { viewport: overlay.viewport }),
-      marks: overlay.marks,
-      ...(overlay.prepare === undefined ? {} : { prepare: overlay.prepare }),
-    });
+    page = keep(
+      await openOverlay(overlay.name, theme, {
+        mode,
+        ...(overlay.viewport === undefined ? {} : { viewport: overlay.viewport }),
+        marks: overlay.marks,
+        ...(overlay.prepare === undefined ? {} : { prepare: overlay.prepare }),
+      }),
+    );
     texts = await collectTexts(page);
     surfaces = await collectSurfaces(page);
     backdrops = await collectBackdrops(page);
@@ -675,7 +680,7 @@ describe.each<Theme>(['light', 'dark'])('axe 在真瀏覽器裡跑（#2765）：
   let axe: Awaited<ReturnType<typeof collectAxe>>;
 
   beforeAll(async () => {
-    page = await open(theme);
+    page = keep(await open(theme));
     axe = await collectAxe(page);
     report[`${theme}:axe`] = axe;
   });
@@ -720,7 +725,7 @@ const OVERLAY_NAMES = [
 ];
 
 /**
- * axe 掃每個子頁（#2765）：上面那一組只掃總覽，浮層開著、選單展開的樣子都在子頁上。
+ * axe 掃每個子頁：上面那一組只掃總覽，浮層開著、選單展開的樣子都在子頁上。
  * 每頁亮暗各掃一次；違規照「規則 元素」合起來比，不分是哪一頁的。問整份文件結構的規則不跑（`AXE_PAGE_RULES`）。
  */
 describe.each<Theme>(['light', 'dark'])('axe 掃每個子頁（#2765）：%s', (theme) => {
@@ -783,7 +788,7 @@ describe.each<Theme>(['light', 'dark'])('Button 的尺寸與停用（#2762）：
   let buttons: Record<string, { height: number; opacity: string; pointerEvents: string }>;
 
   beforeAll(async () => {
-    page = await openOverlay('buttons', theme, { marks: { '[data-guard-button]': {} } });
+    page = keep(await openOverlay('buttons', theme, { marks: { '[data-guard-button]': {} } }));
     buttons = Object.fromEntries(
       await page.$$eval('[data-guard-button]', (els) =>
         els.map((el) => {
@@ -859,7 +864,7 @@ describe.each<Theme>(['light', 'dark'])('Button 的尺寸與停用（#2762）：
 });
 
 /**
- * Windows 高對比的通用門檻（#2796）：每一個測試頁上，表示選取的元素與 SG 的面在 `forced-colors: active` 下都要有邊框或外框。
+ * Windows 高對比的通用門檻：每一個測試頁上，表示選取的元素與 SG 的面在 `forced-colors: active` 下都要有邊框或外框。
  * 新元件畫在測試頁上就會被量到，不必逐個加案例。只開亮色：高對比下顏色由系統色決定，亮暗畫出來一樣。
  * `data-active`、`data-checked`、`data-state` 不算在內：它們的意思每個元件不一樣，有的自己另畫了記號（勾、圓點）。
  */
@@ -1000,7 +1005,7 @@ describe('Windows 高對比：每個測試頁（#2796）', () => {
 });
 
 /**
- * Windows 高對比（#2796）：瀏覽器把底色換成系統色、拿掉陰影之後，選取與面的邊界要靠外框看得出來。
+ * Windows 高對比：瀏覽器把底色換成系統色、拿掉陰影之後，選取與面的邊界要靠外框看得出來。
  * 量的是 Chrome 模擬的 `forced-colors: active`，不是真的 Windows。
  */
 describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (theme) => {
@@ -1030,13 +1035,9 @@ describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (th
     const expected = CASES[name] ?? {};
     const marks = Object.fromEntries(Object.keys(expected).map((selector) => [selector, {}]));
     const page = await openOverlay(name, theme, { forcedColors: true, marks });
-    try {
-      expect(await outlines(page, Object.keys(expected))).toEqual(
-        Object.entries(expected).map(([selector, width]) => `${selector} solid ${width}`),
-      );
-    } finally {
-      await page.close();
-    }
+    expect(await outlines(page, Object.keys(expected))).toEqual(
+      Object.entries(expected).map(([selector, width]) => `${selector} solid ${width}`),
+    );
   });
 
   test('目前這條會話不畫成停用：不變淡，字色跟其他會話列一樣', async () => {
@@ -1045,40 +1046,90 @@ describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (th
       forcedColors: true,
       marks: { [current]: {} },
     });
-    try {
-      const look = await page.evaluate((selector) => {
-        const el = document.querySelector(selector);
-        const other = document.querySelector(
-          "[data-slot='sidebar-menu-button']:not([data-active]):not(:disabled)",
-        );
-        if (el === null || other === null) return null;
-        const colors = [el, ...el.querySelectorAll('*')].map(
-          (node) => getComputedStyle(node).color,
-        );
-        return {
-          opacity: getComputedStyle(el).opacity,
-          colors: [...new Set(colors)],
-          other: getComputedStyle(other).color,
-        };
-      }, current);
-      expect(look).not.toBeNull();
-      expect(look?.opacity).toBe('1');
-      expect(look?.colors).toEqual([look?.other]);
-    } finally {
-      await page.close();
-    }
+    const look = await page.evaluate((selector) => {
+      const el = document.querySelector(selector);
+      const other = document.querySelector(
+        "[data-slot='sidebar-menu-button']:not([data-active]):not(:disabled)",
+      );
+      if (el === null || other === null) return null;
+      const colors = [el, ...el.querySelectorAll('*')].map((node) => getComputedStyle(node).color);
+      return {
+        opacity: getComputedStyle(el).opacity,
+        colors: [...new Set(colors)],
+        other: getComputedStyle(other).color,
+      };
+    }, current);
+    expect(look).not.toBeNull();
+    expect(look?.opacity).toBe('1');
+    expect(look?.colors).toEqual([look?.other]);
   });
 
   test('一般模式下沒有這些外框', async () => {
     const page = await openOverlay('dialog', theme, {
       marks: { "[data-slot='dialog-content']": {} },
     });
-    try {
-      expect(await outlines(page, ["[data-slot='dialog-content']"])).toEqual([
-        expect.stringContaining(' none '),
-      ]);
-    } finally {
-      await page.close();
-    }
+    expect(await outlines(page, ["[data-slot='dialog-content']"])).toEqual([
+      expect.stringContaining(' none '),
+    ]);
   });
+});
+
+describe('瀏覽器量每個子頁的捲動區塊（#3547）', () => {
+  const scan = (page: Page) =>
+    page.evaluate(() => {
+      const describeEl = (el: Element) =>
+        `${el.tagName.toLowerCase()}[${el.getAttribute('data-slot') ?? ''}].${String(el.getAttribute('class')).slice(0, 80)}`;
+      const scrolls = (style: CSSStyleDeclaration) =>
+        /auto|scroll/.test(`${style.overflowX} ${style.overflowY}`);
+      const containsAbsolute = (style: CSSStyleDeclaration) =>
+        style.position !== 'static' ||
+        style.transform !== 'none' ||
+        style.filter !== 'none' ||
+        style.backdropFilter !== 'none' ||
+        /paint|layout|strict|content/.test(style.contain);
+      const all = [...document.querySelectorAll('*')];
+      const scrollers = all.filter((el) => scrolls(getComputedStyle(el)));
+      const thick = scrollers
+        .filter((el) => getComputedStyle(el).scrollbarWidth !== 'thin')
+        .map((el) => `${describeEl(el)}：${getComputedStyle(el).scrollbarWidth}`);
+      const escaping = all
+        .filter(
+          (el) => el.classList.contains('sr-only') && getComputedStyle(el).position === 'absolute',
+        )
+        .flatMap((el) => {
+          for (let a = el.parentElement; a !== null; a = a.parentElement) {
+            const style = getComputedStyle(a);
+            if (containsAbsolute(style)) return [];
+            if (scrolls(style) && a !== document.documentElement && a !== document.body)
+              return [`${el.textContent?.slice(0, 20)} ← ${describeEl(a)}`];
+          }
+          return [];
+        });
+      return { count: scrollers.length, thick, escaping };
+    });
+
+  test('捲軸是細的，sr-only 不跑出捲動區', async () => {
+    const thick = new Set<string>();
+    const escaping = new Set<string>();
+    let scrollers = 0;
+    for (let i = 0; i < OVERLAY_NAMES.length; i += 4) {
+      await Promise.all(
+        OVERLAY_NAMES.slice(i, i + 4).map(async (name) => {
+          const page = await openOverlay(name, 'light', { marks: {} });
+          try {
+            const found = await scan(page);
+            scrollers += found.count;
+            for (const item of found.thick) thick.add(`${name}：${item}`);
+            for (const item of found.escaping) escaping.add(`${name}：${item}`);
+          } finally {
+            await page.close();
+          }
+        }),
+      );
+    }
+    report['scrollers'] = scrollers;
+    expect(scrollers).toBeGreaterThan(20);
+    expect([...thick]).toEqual([]);
+    expect([...escaping]).toEqual([]);
+  }, 240_000);
 });

@@ -1,11 +1,10 @@
 /**
  * 評估結果檔 —— `eval:compare` 與 `eval:survey` 跑完留下的東西。
- * [#1000](https://github.com/DemianLi/nexus-agent/issues/1000)。
  *
  * ## 為什麼要有它
  *
- * 之前結果只印在終端。事後重算不了，也分不出兩次跑的是不是同一份題庫、同一個評分程式：
- * 題庫從三題變七題之後，同名的「參數正確性」前後指的是不同題組，只能靠人記。這個檔把
+ * 結果只印在終端的話事後重算不了，也分不出兩次跑的是不是同一份題庫、同一個評分程式：
+ * 題庫一變，同名的「參數正確性」前後指的是不同題組，只能靠人記。這個檔把
  * 「這個數字是在什麼條件下量的」跟數字一起存下來（藍圖規則 4：固定並記錄設定，自己重算）。
  *
  * ## 形狀：JSON Lines，逐筆 append
@@ -32,7 +31,7 @@
  * ## 什麼不會進檔案
  *
  * 沒有環境變數、沒有憑證、沒有 base URL。失敗的錯誤訊息會先過 {@link redactMessage}：
- * 對外代理（#746）的 URL 可能帶帳密，錯誤訊息會把它夾帶出來。
+ * 對外代理的 URL 可能帶帳密，錯誤訊息會把它夾帶出來。
  *
  * 預設目錄 {@link defaultResultDir} 在 `.gitignore` 裡；結果檔不進版控。
  */
@@ -43,7 +42,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readGitProvenance, type BuildVersion } from '../build-version.js';
 import { stableStringify } from '../stable-stringify.js';
-import { BENCHMARK_SYSTEM_PROMPT } from './assembly.js';
 import {
   EVAL_DEADLINE_MS,
   EVAL_RECURSION_LIMIT,
@@ -59,15 +57,18 @@ import type { ModelUnderTest } from './model-under-test.js';
  *
  * 2：每筆 scored 的 `score` 多了 `success`（「這題成功」）。舊檔沒有那一欄，照讀的話
  * `summarize` 會把成功題數靜靜算成 0，所以拋比讀得通好。
+ *
+ * 3：`settings.systemPromptVersion`（一個字串）換成 `systemPromptVersions`（模型 id → 雜湊）。系統提示詞的 `{{model}}`
+ * 跟著那一輪實際用的模型走，一份結果檔混跑幾個模型就有幾份不同的 `request/system`，一個雜湊對不上任何一個。
  */
-export const EVAL_RESULT_FORMAT_VERSION = 2;
+export const EVAL_RESULT_FORMAT_VERSION = 3;
 
 /** 哪一支進入點產生的。 */
 export type EvalTool = 'eval:compare' | 'eval:survey';
 
 /**
  * 跑的時候 repo 是什麼狀態。拿不到（不在 git 底下、沒有 git）就是 `null`，不猜。取法在 `../build-version.ts`，
- * 會話日誌的 header 也用那一份（#1025）。
+ * 會話日誌的 header 也用那一份。
  */
 export type EvalProvenance = BuildVersion;
 
@@ -81,8 +82,11 @@ export interface EvalRunSettings {
   /** 模型實例上讀到的取樣溫度；讀不到是 `null`。 */
   readonly temperature: number | null;
   readonly topP: number | null;
-  /** `BENCHMARK_SYSTEM_PROMPT` 的雜湊。提示詞也是受測條件的一部分。 */
-  readonly systemPromptVersion: string;
+  /**
+   * 每個受測模型實際送出的 `request/system` 的雜湊，鍵是模型 id。提示詞也是受測條件的一部分；
+   * 每個模型一份，是因為系統提示詞的 `{{model}}` 換成那個模型的 id。
+   */
+  readonly systemPromptVersions: Readonly<Record<string, string>>;
 }
 
 /** 結果檔第一行。 */
@@ -154,8 +158,8 @@ export function scorerVersion(readSource: (name: string) => string = readOwnSour
   return shortHash(parts.join('\0\0'));
 }
 
-/** `BENCHMARK_SYSTEM_PROMPT` 的雜湊。 */
-export function systemPromptVersion(prompt: string = BENCHMARK_SYSTEM_PROMPT): string {
+/** 一份 `request/system` 的雜湊（全文由 `runner.ts` 的 `shippedSystemPrompt` 給）。 */
+export function systemPromptVersion(prompt: string): string {
   return shortHash(prompt);
 }
 
@@ -168,6 +172,8 @@ export interface DescribeSettingsInput {
   /** 從模型實例讀到的取樣設定；`undefined` 記成 `null`，不補預設值。 */
   readonly temperature?: number | undefined;
   readonly topP?: number | undefined;
+  /** 每個受測模型實際送出的 `request/system` 全文，鍵是模型 id（`runner.ts` 的 `shippedSystemPrompt(plugins, modelId)`）。 */
+  readonly systemPrompts: Readonly<Record<string, string>>;
 }
 
 export function describeSettings(input: DescribeSettingsInput): EvalRunSettings {
@@ -178,11 +184,15 @@ export function describeSettings(input: DescribeSettingsInput): EvalRunSettings 
     deadlineMs: input.deadlineMs,
     temperature: input.temperature ?? null,
     topP: input.topP ?? null,
-    systemPromptVersion: systemPromptVersion(),
+    systemPromptVersions: Object.fromEntries(
+      Object.entries(input.systemPrompts).map(([modelId, prompt]) => [
+        modelId,
+        systemPromptVersion(prompt),
+      ]),
+    ),
   };
 }
 
-// 這一輪跑在哪個 commit、工作樹乾不乾淨：取法搬到 `../build-version.ts`（#1025），會話日誌的 header 用同一份。
 export { readGitProvenance, type GitProbe } from '../build-version.js';
 
 // ───────────────────────── 失敗訊息的遮罩 ─────────────────────────
@@ -243,6 +253,8 @@ export interface StartResultFileInput {
   readonly cases: readonly BenchmarkCase[];
   readonly models: readonly ModelUnderTest[];
   readonly samples: number;
+  /** 每個受測模型實際送出的 `request/system` 全文，鍵是模型 id，取自 `runner.ts` 的 `shippedSystemPrompt`。 */
+  readonly systemPrompts: Readonly<Record<string, string>>;
   /** 模型實例上讀到的取樣設定。由呼叫端讀，這個模組不去猜、也不抄一份字面值。 */
   readonly sampling: {
     readonly temperature?: number | undefined;
@@ -270,6 +282,7 @@ export function startResultFile(input: StartResultFileInput): ResultWriter {
       samples: input.samples,
       recursionLimit: EVAL_RECURSION_LIMIT,
       deadlineMs: EVAL_DEADLINE_MS,
+      systemPrompts: input.systemPrompts,
       ...input.sampling,
     }),
     models: input.models,
@@ -422,4 +435,42 @@ export function reportsFromResult(result: ParsedEvalResult): readonly TierReport
     tier,
     outcomes: result.outcomes.filter((entry) => entry.model === tier.label).map((e) => e.outcome),
   }));
+}
+
+type TrialTool = 'eval:l1' | 'eval:tau2';
+
+export function startTrialFile<T extends object, F extends object>(
+  dir: string | undefined,
+  tool: TrialTool,
+  formatVersion: number,
+  header: object,
+) {
+  const resolved = dir ?? defaultResultDir();
+  mkdirSync(resolved, { recursive: true });
+  const startedAt = new Date().toISOString();
+  const stamp = startedAt.replace(/[:.]/g, '-');
+  // session-file-exempt: eval:l1 與 eval:tau2 的結果檔，不是會話日誌。
+  const path = join(resolved, `${tool.slice('eval:'.length)}-${stamp}.jsonl`);
+  const full = {
+    type: 'header',
+    formatVersion,
+    tool,
+    startedAt,
+    provenance: readGitProvenance(),
+    ...header,
+  };
+  writeFileSync(path, `${JSON.stringify(full)}\n`, { flag: 'wx' });
+  let count = 0;
+  return {
+    path,
+    append(sample: number, trial: T): void {
+      appendFileSync(path, `${JSON.stringify({ type: 'trial', sample, ...trial })}\n`);
+      count += 1;
+    },
+    finish(extra: F): number {
+      const footer = { type: 'footer', finishedAt: new Date().toISOString(), trials: count };
+      appendFileSync(path, `${JSON.stringify({ ...footer, ...extra })}\n`);
+      return count;
+    },
+  };
 }

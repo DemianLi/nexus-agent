@@ -1,6 +1,5 @@
 /**
- * 評分與評語那一條線（[#278](https://github.com/DemianLi/nexus-agent/issues/278)、
- * [#382](https://github.com/DemianLi/nexus-agent/issues/382)）：真的組裝（core 的核准閘門、
+ * 評分與評語那一條線：真的組裝（core 的核准閘門、
  * `@nexus/plugin-feedback`）、真的 handler、真的 pump、真的折疊器。
  *
  * **指名用的一律是折疊器折出來的 `AiEntry.messageId`**——跟瀏覽器拿到的是同一個值。自己從日誌抄一個
@@ -13,19 +12,16 @@
  * - 「模型下一輪看不到備註」配著「那一份 prompt 裡有下一句話」——不然「根本沒抓到那一輪」也長這樣。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
 import { loggedMessageId } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionLog } from '@nexus/core';
 import type { SessionDurabilityService } from '@nexus/session';
-import { createCommandExecutor } from '@nexus/plugin-commands';
+import { createCommandExecutor } from '@nexus/commands/executor';
 import type { AiEntry, ConversationState, Event, WireClient } from '@nexus/wire';
 import {
   appendDecision,
-  createWireClient,
   emptyConversation,
   reduceAll,
   reduceConversation,
@@ -37,14 +33,20 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { createFeedbackPlugin } from './feedback.fixture.js';
-import { TEST_BROWSER_AUTH, approvalAt, loopbackRequest, shippedPlugins } from './fixtures.js';
+import {
+  TEST_BROWSER_AUTH,
+  approvalAt,
+  shippedPlugins,
+  settled,
+  wireClientOver,
+} from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 const shipped = await shippedPlugins();
 
@@ -100,7 +102,7 @@ async function line(
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       ...(built.feedback !== undefined && { feedback: built.feedback }),
       dispose: built.dispose,
@@ -111,11 +113,7 @@ async function line(
     }),
   });
   opened.push(handler);
-  const connect = () =>
-    createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+  const connect = () => wireClientOver(handler, BASE_URL);
   return {
     model,
     handler,
@@ -164,13 +162,6 @@ async function rootCompleted(session: Session): Promise<void> {
     )
       return;
   }
-}
-
-/** 模型講完幾輪話、而且閒下來了。不能只看 idle，理由同 `hitl-wire.test.ts` 的 `settled`。 */
-function settled(turns: number) {
-  return (state: ConversationState): boolean =>
-    state.status === 'idle' &&
-    state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >= turns;
 }
 
 /** 折出來的 AI 條目，依歸屬。 */
@@ -326,7 +317,7 @@ describe('評一則回覆', () => {
     // 停在核准點不是收尾。
     expect(paused?.turnTail).toBeUndefined();
 
-    // 停在核准點時照樣評得到（#267 的 Q10）：線上指得到任何一則回覆。
+    // 停在核准點時照樣評得到：線上指得到任何一則回覆。
     const early = await wired.client.feedbackPut('t', {
       messageId: messageIdOf(paused),
       rating: 'negative',
@@ -348,7 +339,7 @@ describe('評一則回覆', () => {
       ['做完了。', true],
     ]);
 
-    // 重播出來的同一條 thread：收尾放在同一則上（#382 的 (a)：以前重播會在停下來之前那則也長一個）。
+    // 重播出來的同一條 thread：收尾放在同一則上。
     const replayed = aiEntries(await reloaded(wired.client, 't'), 'root');
     expect(replayed.map((entry) => [entry.text, entry.turnTail, entry.messageId])).toEqual(
       live.map((entry) => [entry.text, entry.turnTail, entry.messageId]),
@@ -496,7 +487,7 @@ describe('查不到的目標', () => {
     await until(session, settled(3));
     const [sub] = aiEntries(session.state, 'subagent');
     expect(sub?.text).toBe('子代理做完了。');
-    // 重播出來人那一則的 key（`history-<seq>`）：它也是 `turn/start` 的 seq，以前的輪判法會收下它。
+    // 重播出來人那一則的 key（`history-<seq>`）：它也是 `turn/start` 的 seq。
     const human = (await reloaded(wired.client, 't')).entries.find(
       (entry) => entry.kind === 'human',
     );
@@ -544,32 +535,14 @@ describe('查不到的目標', () => {
  * chunk 不帶 `id`——供應商沒給 id 的那一種。
  */
 async function fakeOpenAi(texts: readonly string[], chunkId: boolean) {
-  let served = 0;
-  const server = createServer((req, res) => {
-    req.resume();
-    req.on('end', () => {
-      served += 1;
-      const text = texts[served - 1] ?? '（腳本用完）';
-      const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-        `data: ${JSON.stringify({
-          ...(chunkId && { id: `chatcmpl-${served}` }),
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(chunk({ role: 'assistant', content: text }));
-      res.write(chunk({}, 'stop'));
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
-  return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+  return fakeEndpoint(
+    (index) => ({
+      content: texts[index] ?? '（腳本用完）',
+      id: `chatcmpl-${index + 1}`,
+      omitId: !chunkId,
+    }),
+    true,
+  );
 }
 
 describe('上游絆索：串流 message-start 的 id 就是日誌 assistant/message 記的那個', () => {
@@ -588,7 +561,7 @@ describe('上游絆索：串流 message-start 的 id 就是日誌 assistant/mess
         checkpointer: new MemorySaver(),
         plugins: [],
       });
-      const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'tripwire');
+      const pump = new ThreadPump(built.agent, 'tripwire');
       const detach = built.attachSession(pump.sessions);
       const frames: Event[] = [];
       const stop = new AbortController();
@@ -626,7 +599,7 @@ describe('/feedback 與零 plugin 設定', () => {
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: built.commands,
         ...(built.feedback !== undefined && { feedback: built.feedback }),
         dispose: built.dispose,
@@ -637,10 +610,7 @@ describe('/feedback 與零 plugin 設定', () => {
       }),
     });
     opened.push(handler);
-    const client = createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, BASE_URL);
     return { built, client, log: () => captured! };
   }
 

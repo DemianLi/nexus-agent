@@ -1,10 +1,10 @@
 /**
- * **手搭組裝（#670）**：這一檔留在手搭（`createNexusAgent`），產品組裝（`createCliAgent`）組不出來。兩個原因，都查過：
+ * **手搭組裝**：這一檔留在手搭（`createNexusAgent`），產品組裝（`createCliAgent`）組不出來。兩個原因，都查過：
  * 一是背景子代理的規格帶**自己的假模型**（`model`），root 與背景那一輪各吃各的腳本，產品組裝的模型來源只有一列提供者；
- * 二是沙箱那幾條由測試握著 `SandboxModeController`（`createHostServicesPlugin({ fsContainment: CONTAINED_FILESYSTEM, sandboxPolicy: { controller, … } })`），
- * 要在背景那一輪跑到一半時對它 `switchTo`；產品的控制器建在組裝點裡，測試拿不到（同 `subagent-sandbox.test.ts`）。
+ * 二是沙箱那幾條由測試經 `createSandboxModeAccess` 握著那一列建的控制器（`sandboxPolicy: { thread, … }`），
+ * 要在背景那一輪跑到一半時對它 `switchTo`；`createCliAgent` 不把它交出來，測試拿不到（同 `subagent-sandbox.test.ts`）。
  *
- * 背景派出的委派工具 `subagent`（[#831](https://github.com/DemianLi/nexus-agent/issues/831)）的驗收。
+ * 背景派出的委派工具 `subagent`的驗收。
  *
  * 產品路徑：真的組裝（`createNexusAgent({ backgroundSubagents })`）、真的 deepagents `task`（前景改派）、
  * 真的 `attachSession` 建的 host。**子代理有自己的假模型**（規格上的 `model`），所以 root 與背景那一輪各吃各的腳本、
@@ -30,6 +30,8 @@ import {
   withModelCallStep,
 } from '@nexus/core';
 import { ASK_USER_QUESTION_TOOL_NAME, DELEGATED_CALLER_MESSAGE } from '@nexus/plugin-ask-user';
+import type { SandboxModeHandle } from '@nexus/fs';
+import { createSandboxModeAccess } from './sandbox-mode-access.js';
 import { createAskUserPlugin } from './ask-user.fixture.js';
 import { hasDirectHumanTurn } from '@nexus/plugin-goal';
 import {
@@ -52,7 +54,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxMode } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
-import { shippedPlugins } from './fixtures.js';
+import { shippedPlugins, until } from './fixtures.js';
 
 /** 出貨清單上的 sandbox-policy 那一列：橋接列要經 `loadPluginConfig` 綁定才組得起來（沒綁的外殼一組裝就拋）。 */
 const shippedSandboxPolicy = (await shippedPlugins()).find(
@@ -97,13 +99,6 @@ function systemTextOf(prompt: readonly BaseMessage[]): string {
     .join('\n');
 }
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 const toolTexts = (messages: readonly BaseMessage[]) =>
@@ -112,13 +107,17 @@ const toolTexts = (messages: readonly BaseMessage[]) =>
 interface Options {
   readonly rootTurns: readonly ScriptedTurn[];
   readonly workerTurns: readonly ScriptedTurn[];
-  /** `undefined`＝不給選項（今天的樣子）。 */
+  /** `undefined`＝不給選項。 */
   readonly background?:
-    { readonly sandbox?: SandboxModeController; readonly maxActive?: number } | undefined;
+    | {
+        readonly sandbox?: Pick<SandboxModeController, 'delegate' | 'delegateFromLog'>;
+        readonly maxActive?: number;
+      }
+    | undefined;
   readonly plugins?: readonly PluginEntry[];
   readonly backend?: ContainedFilesystemBackend;
-  readonly flipTo?: SandboxModeController;
-  /** 子代理寫話給主對話的出口（#849）。不給就是沒有出口。 */
+  readonly flipTo?: Pick<SandboxModeHandle, 'switchTo'>;
+  /** 子代理寫話給主對話的出口。不給就是沒有出口。 */
   readonly onMessage?: (message: BackgroundAgentMessage) => void;
   readonly maxTurns?: number;
 }
@@ -186,7 +185,6 @@ async function assemble(options: Options) {
         { configurable: { thread_id: 'thread-1' } },
       )) as { messages: BaseMessage[] };
     },
-    /** 背景子代理的日誌。 */
     backgroundLogs(): SessionLog[] {
       return sessions
         .list()
@@ -297,8 +295,7 @@ describe('模型面的描述', () => {
  * 上游絆索：釘住 `background-delegation.ts` 檔頭引的 langchain 第一條規則——`wrapModelCall` 裡把已註冊的工具換成
  * 同名的另一個實例一律拒絕（`dist/agents/nodes/AgentNode.js:246-257`）。這裡用 `tool()` 造的實例去換，正好落在檢查內。
  * 預設的 langgraph loop 下轉紅，代表 langchain 改了這條規則，檔頭那段說明要照新版重讀；`vitest.native.config.ts`
- * 下丟錯的是 `native-loop/model-node.ts` 照同一套寫的那份檢查，轉紅是我們自己改了它。委派工具的命名與前景委派不因此改，
- * 在 [#2363](https://github.com/DemianLi/nexus-agent/issues/2363#issuecomment-6653783737) 處理。
+ * 下丟錯的是 `native-loop/model-node.ts` 照同一套寫的那份檢查，轉紅是我們自己改了它。委派工具的命名與前景委派不因此改。
  */
 describe('上游絆索：wrapModelCall 不能改已註冊的工具', () => {
   it('換掉 task 會拋 “You have modified a tool”', async () => {
@@ -344,7 +341,7 @@ describe('給了選項：模型面', () => {
       expect(run.rootModel.boundToolNames).toContain('list_agents');
       const bound = run.rootModel.prompts[0]!;
       const system = bound.find((message) => message.getType() === 'system')!.text;
-      expect(system).toContain('同一則訊息裡一起呼叫 `subagent`');
+      expect(system).toContain('Launch independent subagents together in one message');
     } finally {
       await run.close();
     }
@@ -362,10 +359,14 @@ describe('並行派那一句只給 root（#2414）', () => {
       await run.say();
       const systemOf = (prompt: (typeof run.workerModel.prompts)[number]): string =>
         prompt.find((message) => message.getType() === 'system')!.text;
-      expect(systemOf(run.rootModel.prompts[0]!)).toContain('同一則訊息裡一起呼叫 `subagent`');
+      expect(systemOf(run.rootModel.prompts[0]!)).toContain(
+        'Launch independent subagents together in one message',
+      );
       expect(run.workerModel.prompts.length).toBeGreaterThan(0);
       for (const prompt of run.workerModel.prompts) {
-        expect(systemOf(prompt)).not.toContain('同一則訊息裡一起呼叫 `subagent`');
+        expect(systemOf(prompt)).not.toContain(
+          'Launch independent subagents together in one message',
+        );
       }
     } finally {
       await run.close();
@@ -1053,7 +1054,7 @@ describe('背景路徑上的 #324：核准自動拒絕、問答拒絕樁', () =>
         .flat()
         .find((message) => message.getType() === 'tool');
       expect(refusal?.text).toContain('沒有人被問到');
-      // 原因是背景子代理沒有人可以問，不是設定關掉了核准（#2649）。
+      // 原因是背景子代理沒有人可以問，不是設定關掉了核准。
       expect(refusal?.text).toContain('背景子代理沒有人可以問');
       expect(refusal?.text).not.toContain('關掉了人工核准');
     } finally {
@@ -1065,35 +1066,35 @@ describe('背景路徑上的 #324：核准自動拒絕、問答拒絕樁', () =>
 describe('背景路徑上的 #326：沙箱快照', () => {
   /** root 是 read-only 時派出去；背景那一輪裡 root 被切到 workspace-write，寫檔仍要被擋。 */
   async function readOnlyDelegation(withSandboxPlugin: boolean) {
-    const controller = new SandboxModeController('read-only');
+    const standalone = withSandboxPlugin ? undefined : new SandboxModeController('read-only');
+    const sandbox = createSandboxModeAccess();
     const backend = new ContainedFilesystemBackend({
       rootDir: dir,
-      mode: controller.source,
-      grants: controller,
+      mode: standalone?.source ?? sandbox.source,
+      grants: standalone ?? sandbox.grants,
     });
-    return {
-      controller,
-      run: await assemble({
-        rootTurns: [delegate(true), { content: '根收尾' }],
-        workerTurns: [
-          call('flip', { to: 'workspace-write' }),
-          call('write_file', { file_path: '/b.txt', content: '寫' }),
-          { content: '背景收工' },
-        ],
-        background: { sandbox: controller },
-        flipTo: controller,
-        backend,
-        plugins: withSandboxPlugin
-          ? [
-              createHostServicesPlugin({
-                fsContainment: CONTAINED_FILESYSTEM,
-                sandboxPolicy: { controller, rootDir: dir },
-              }),
-              sandboxPolicyRow,
-            ]
-          : [],
-      }),
-    };
+    const run = await assemble({
+      rootTurns: [delegate(true), { content: '根收尾' }],
+      workerTurns: [
+        call('flip', { to: 'workspace-write' }),
+        call('write_file', { file_path: '/b.txt', content: '寫' }),
+        { content: '背景收工' },
+      ],
+      background: { sandbox: standalone ?? sandbox.delegation },
+      flipTo: standalone ?? { switchTo: (to) => sandbox.require().switchTo(to) },
+      backend,
+      plugins: withSandboxPlugin
+        ? [
+            createHostServicesPlugin({
+              fsContainment: CONTAINED_FILESYSTEM,
+              sandboxPolicy: { thread: sandbox.thread, initialMode: 'read-only', rootDir: dir },
+            }),
+            sandboxPolicyRow,
+          ]
+        : [],
+    });
+    sandbox.bind(run.built.services);
+    return { controller: standalone ?? (sandbox.require() as SandboxModeController), run };
   }
 
   it('委派那一格記在子代理日誌，root 之後放寬也不越權', async () => {
@@ -1119,13 +1120,13 @@ describe('背景路徑上的 #326：沙箱快照', () => {
   });
 
   /**
-   * **子代理的加寬請求不問人，兩條委派入口都量**（#700）。升級的問人搬進工具本體之後，子代理被拒只靠
+   * **子代理的加寬請求不問人，兩條委派入口都量**。升級的問人在工具本體裡，子代理被拒只靠
    * 委派快照（`controller.delegatedMode`）有值；同步 `task` 那條在 `subagent-sandbox.test.ts`，這裡量
    * 背景組裝的前景改派（`run_in_background: false`）與背景 start。核准管道給 `human`——快照沒接上的話
    * 本體就會讀到有人在、真的中斷，root 那一輪停在一張從子代理冒出來的核准卡上。
    */
   async function widenFromSubagent(runInBackground: boolean) {
-    const controller = new SandboxModeController('read-only');
+    const sandbox = createSandboxModeAccess();
     const run = await assemble({
       rootTurns: [delegate(runInBackground), { content: '根收尾' }],
       workerTurns: [
@@ -1136,26 +1137,27 @@ describe('背景路徑上的 #326：沙箱快照', () => {
         }),
         { content: '子代理收工' },
       ],
-      background: { sandbox: controller },
+      background: { sandbox: sandbox.delegation },
       backend: new ContainedFilesystemBackend({
         rootDir: dir,
-        mode: controller.source,
-        grants: controller,
+        mode: sandbox.source,
+        grants: sandbox.grants,
       }),
       plugins: [
         createHostServicesPlugin({
           channel: { kind: 'human' },
           fsContainment: CONTAINED_FILESYSTEM,
-          sandboxPolicy: { controller, rootDir: dir },
+          sandboxPolicy: { thread: sandbox.thread, initialMode: 'read-only', rootDir: dir },
         }),
         sandboxPolicyRow,
       ],
     });
-    return { controller, run };
+    sandbox.bind(run.built.services);
+    return { controller: sandbox.require() as SandboxModeController, run };
   }
 
   /**
-   * **兩條委派入口的核准待遇不同**（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 1 項）：產品的 `subagent` 工具帶 `run_in_background: false` 時改派給基座 `task`，
+   * **兩條委派入口的核准待遇不同**：產品的 `subagent` 工具帶 `run_in_background: false` 時改派給基座 `task`，
    * 那是前景，子代理要核准的操作冒到人面前（root 這一輪停在中斷上）；背景 start 背後沒有人，確定性回絕。
    */
   describe('子代理要核准的操作：前景改派問人，背景 start 回絕', () => {
@@ -1189,7 +1191,7 @@ describe('背景路徑上的 #326：沙箱快照', () => {
         expect('__interrupt__' in result).toBe(true);
         const state = (await run.built.agent.getState({
           configurable: { thread_id: 'thread-1' },
-        })) as { tasks: readonly { interrupts: readonly unknown[] }[] };
+        })) as unknown as { tasks: readonly { interrupts: readonly unknown[] }[] };
         expect(state.tasks.flatMap((task) => task.interrupts)).not.toEqual([]);
         // 子代理被告知的是前景那句：核准交給使用者。
         const system = systemTextOf(run.workerModel.prompts[0] ?? []);
@@ -1235,7 +1237,7 @@ describe('背景路徑上的 #326：沙箱快照', () => {
         await until(() => run.workerModel.prompts.length === 2);
         const state = (await run.built.agent.getState({
           configurable: { thread_id: 'thread-1' },
-        })) as { tasks: readonly { interrupts: readonly unknown[] }[] };
+        })) as unknown as { tasks: readonly { interrupts: readonly unknown[] }[] };
         expect(state.tasks.flatMap((task) => task.interrupts)).toEqual([]);
         expect('__interrupt__' in result).toBe(false);
         expect(controller.peekGrant()).toBeUndefined();
@@ -1246,6 +1248,24 @@ describe('背景路徑上的 #326：沙箱快照', () => {
       }
     });
   }
+
+  it('有圍堵而取不到沙箱模式：背景委派被拒，不派出子代理（#3538）', async () => {
+    const run = await assemble({
+      rootTurns: [delegate(true), { content: '根收尾' }],
+      workerTurns: [{ content: '背景收工' }],
+      background: { sandbox: createSandboxModeAccess().delegation },
+    });
+    try {
+      await run.say();
+      const refused = toolTexts(run.rootModel.prompts.at(-1)!).at(-1);
+      expect(refused).toContain('取不到這條 thread 的沙箱模式');
+      await settle();
+      expect(run.backgroundLogs()).toHaveLength(0);
+      expect(run.workerModel.prompts).toHaveLength(0);
+    } finally {
+      await run.close();
+    }
+  });
 
   it('沒掛沙箱 plugin 的組裝：背景那一輪正常結束，不是 turn/failed', async () => {
     const run = await assemble({

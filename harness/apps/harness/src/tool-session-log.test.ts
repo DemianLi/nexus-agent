@@ -1,20 +1,13 @@
 /**
- * **模型工具寫得進哪一份會話日誌** —— [#134](https://github.com/DemianLi/nexus-agent/issues/134)
- * 開的頭，[#137](https://github.com/DemianLi/nexus-agent/issues/137) 收的尾。
+ * **模型工具寫得進哪一份會話日誌**。
  *
- * dsh 的模型工具靠 `exec.agent.session.append(...)` 寫日誌
- * （`references/deepseek-harness/packages/todo/tool-todo/src/index.ts:210`），而那個
- * `agent` 是 **agent loop 派發工具時主動塞進去的**（`packages/core/agent-loop/src/tool-calls.ts:78`，
- * `ToolExecutionInput.agent` 的註解就寫著 “set by the agent loop”）。**那個派發點是
- * dsh 自己的**；我們的工具是 LangGraph 的 ToolNode 在跑，插不進去。
- *
- * 所以答案分兩半，而兩半現在都有了：
+ * 我們的工具是 LangGraph 的 ToolNode 在跑，沒有派發點可以把呼叫者身分塞進去，所以答案分兩半：
  *
  * 1. **「哪一份日誌」** —— 一次組裝一張會話註冊表（`SessionRegistry`），由
  *    `attachSession` 綁上來。第一條測試驗它。
  * 2. **「哪一個 agent」** —— 從執行期的 `checkpoint_ns` 認出來
  *    （`@nexus/core` 的 `toolCallSessionAddress`），root 與每一次 spawn 各一份。
- *    第三、四條驗它，而**第三條是從絆索翻過來的**：它以前釘的是「兩筆落在同一份」。
+ *    第三、四條驗它。
  */
 
 import { tool } from '@langchain/core/tools';
@@ -23,13 +16,16 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { SessionRegistry } from '@nexus/core';
 import type { PluginEntry, SessionEvent } from '@nexus/core';
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 
+const { defer } = useCleanup();
+
 const WRITER_TOOL_NAME = 'writer_tool';
 
-/** 沒接線時工具回的話。**明確講出來，不要靜默 no-op** —— 照 dsh 那句註解的理由。 */
+/** 沒接線時工具回的話。**明確講出來，不要靜默 no-op**。 */
 const NOT_ATTACHED = '這次組裝沒有接上會話日誌，所以沒有寫。';
 
 /**
@@ -84,7 +80,7 @@ function writerPlugin(withSubagent: boolean): PluginEntry {
 /**
  * 工具自己寫進去的那幾筆。
  *
- * 同一份日誌上還有圍堵替每次呼叫記的 `tool/call`／`tool/result`（[#264](https://github.com/DemianLi/nexus-agent/issues/264)），
+ * 同一份日誌上還有圍堵替每次呼叫記的 `tool/call`／`tool/result`，
  * 那不是這一份要驗的東西——這裡問的是**工具**寫得進哪一份。
  */
 function written(events: readonly SessionEvent[]): unknown[] {
@@ -134,28 +130,19 @@ describe('模型工具與會話日誌', () => {
       plugins: [writerPlugin(false)],
     });
 
-    try {
-      const result = await agent.invoke(toAgentInvocation('跑。'), {
-        configurable: { thread_id: 'unattached' },
-      });
-      const messages = result.messages as { getType(): string; text: string }[];
-      const toolMessage = messages.filter((message) => message.getType() === 'tool').at(-1);
+    defer(dispose);
+    const result = await agent.invoke(toAgentInvocation('跑。'), {
+      configurable: { thread_id: 'unattached' },
+    });
+    const messages = result.messages as { getType(): string; text: string }[];
+    const toolMessage = messages.filter((message) => message.getType() === 'tool').at(-1);
 
-      expect(toolMessage?.text).toBe(NOT_ATTACHED);
-    } finally {
-      await dispose();
-    }
+    expect(toolMessage?.text).toBe(NOT_ATTACHED);
   });
 
   /**
-   * **這一條是翻過面的絆索。**
-   *
-   * 它以前釘的是現況：root 與 subagent 寫進**同一份**日誌，而那跟 dsh 的單一所有者規則
-   * 相反（`tool-todo/README.zh.md`：「subagent 与其他 agent 各自维护自己的列表」）。當時
-   * 缺的不只是判斷依據，還缺**第二份日誌可以寫**——認得出來與有地方去是兩件事。
-   *
-   * 兩件都補上了，所以它反過來寫。**留著這條而不是刪掉**：哪天有人把身分那一層拆掉，
-   * 兩筆會重新落回同一份，而紅的就是這裡。
+   * root 與 subagent 各寫各的一份（單一所有者；subagent 與其他 agent 各自維護自己的列表）。
+   * 哪天有人把身分那一層拆掉，兩筆會落回同一份，而紅的就是這裡。
    */
   it('root 與 subagent 各寫各的一份——單一所有者', async () => {
     const model = new ScriptedChatModel({
@@ -198,12 +185,9 @@ describe('模型工具與會話日誌', () => {
   });
 
   /**
-   * **這一條是這張卡最重要的測試**（#137 自己這樣寫的）。
-   *
    * 組裝期的路（`registry.tools.register(tool, { scope })`）給得出的最細粒度是
-   * **subagent 的名字**，所以同一個 subagent 併發兩次會被併成一格——而那正是這類卡最怕
-   * 的靜默合流：兩份狀態變成一份，看起來像正常運作。執行期的身分（`checkpoint_ns` 去掉
-   * 最後一段）分得開，這一條釘住它。
+   * **subagent 的名字**，所以同一個 subagent 併發兩次會被併成一格——而那正是最怕的靜默合流：
+   * 兩份狀態變成一份，看起來像正常運作。執行期的身分（`checkpoint_ns` 去掉最後一段）分得開，這一條釘住它。
    *
    * **斷言刻意不看哪一份是甲哪一份是乙。** 兩個 subagent 併發跑，共用同一份腳本游標，
    * 誰先拿到哪一輪沒有保證；有保證的是**兩份、各一筆**。

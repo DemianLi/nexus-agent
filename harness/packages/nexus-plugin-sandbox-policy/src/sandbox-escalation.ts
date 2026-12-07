@@ -98,8 +98,7 @@ import {
   APPROVAL_REJECTED_BY_USER,
   approvalDenied,
 } from '@nexus/tool-result';
-import type { ToolErrorInfo } from '@nexus/tool-result';
-import { isHumanInputUnavailable } from '@nexus/tools';
+import { isHumanInputUnavailable, refusal } from '@nexus/tools';
 import type { JsonValue, NexusTool, NexusToolResult, ToolThread } from '@nexus/tools';
 import { z } from 'zod';
 
@@ -114,24 +113,11 @@ export const SANDBOX_ESCALATION_TOOL_NAME = 'request_sandbox_escalation';
  */
 export const ESCALATION_TARGETS = ['workspace-write'] as const;
 
-/**
- * 升級可達表：鍵是這一刻的模式，值是從它**經升級**升得到的那幾格。每一格都比鍵嚴格更寬，但比鍵寬的不一定在裡面——
- * 寬窄本身看 {@link SANDBOX_MODE_WIDTH}。
- */
+/** 升級可達表：鍵是這一刻的模式，值是從它**經升級**升得到的那幾格。 */
 export const ESCALATABLE_MODES: Readonly<Record<SandboxMode, readonly SandboxMode[]>> = {
   'read-only': ['workspace-write'],
   'workspace-write': [],
   'danger-full-access': [],
-};
-
-/**
- * 沙箱模式的寬窄序，越大越寬。只表達寬窄，不表達升不升得到（那是 {@link ESCALATABLE_MODES}）。
- * `@nexus/plugin-permission-presets` 自留一份同樣的序，harness 的 `permission-resume-narrow.test.ts` 逐格對照兩邊。
- */
-export const SANDBOX_MODE_WIDTH: Readonly<Record<SandboxMode, number>> = {
-  'read-only': 0,
-  'workspace-write': 1,
-  'danger-full-access': 2,
 };
 
 /**
@@ -299,15 +285,15 @@ export function escalationReason(target: string, mode: SandboxMode, justificatio
  * 換一條路再寫一次。
  */
 export const SANDBOX_ESCALATION_DESCRIPTION =
-  '檔案變更被圍堵擋下來、而這件事真的需要更寬的權限時，用這個工具請人核准一次升級。' +
-  '**只在剛被擋下之後用**，file_path 填被擋的那個檔；核准之後把那一次操作原樣重試一次。' +
-  '一次核准只蓋被擋下的那一次操作：同一個檔、同樣的內容、只蓋一次；改了內容就要重新升級。' +
-  '被拒絕時不要換個路徑再寫，去問人為什麼。';
+  'Only after the sandbox blocked a file change that needs wider access: ask the user to approve it, ' +
+  'then retry exactly that operation once. If rejected, do not write elsewhere; ask why.';
 
 const escalationSchema = z.object({
-  file_path: z.string().describe('剛才被擋下的那個檔，照被擋的那次呼叫的寫法填。'),
-  sandbox_permissions: z.enum(ESCALATION_TARGETS).describe('要升到哪一格。選夠用的最窄那一格。'),
-  justification: z.string().describe('一句話，給按核准的人看：為什麼這一次操作需要更寬的權限。'),
+  file_path: z.string().describe('The blocked file, written as in the blocked call.'),
+  sandbox_permissions: z.enum(ESCALATION_TARGETS).describe('Narrowest level that suffices.'),
+  justification: z
+    .string()
+    .describe('One sentence for the approver, in their language: why this needs wider access.'),
 });
 
 /** 升級工具的參數，`input` 模式（同 `NexusTool.parameters`）。 */
@@ -343,13 +329,6 @@ function createEscalationTool(
   targets: EscalationTargets,
 ): NexusTool {
   const { sharedPrefix, reservedReason } = targets;
-  // 回 `ok: false`，不 reject：中斷之後才落定的那幾條出口，拋出去會在 resume 那一輪逸出成整場 run 死掉
-  // （`@nexus/plugin-ask-user` 量過）。核准閘門的 `denial()` 也是這個形狀。
-  const refuse = (content: string, error?: ToolErrorInfo): NexusToolResult => ({
-    ok: false,
-    content,
-    ...(error === undefined ? {} : { error }),
-  });
   return {
     name: SANDBOX_ESCALATION_TOOL_NAME,
     description: SANDBOX_ESCALATION_DESCRIPTION,
@@ -358,21 +337,22 @@ function createEscalationTool(
       const args = raw as z.infer<typeof escalationSchema>;
       const { file_path: target, sandbox_permissions: requested, justification } = args;
       // **順序照 dsh**：先驗欄位（`validateEscalationArgs`），再判加寬，最後才看有沒有人可問。
-      if (target.trim() === '') return refuse(MISSING_TARGET_REFUSAL);
-      if (justification.trim() === '') return refuse(BLANK_JUSTIFICATION_REFUSAL);
+      if (target.trim() === '') return refusal(MISSING_TARGET_REFUSAL);
+      if (justification.trim() === '') return refusal(BLANK_JUSTIFICATION_REFUSAL);
       // 唯讀共用區：在判加寬之前（偏離 2 的延伸，#1800，見模組註解）——升到哪一格都不會讓它成功，也就不該問人。
       if (sharedPrefix !== undefined && isUnderSharedPrefix(target, sharedPrefix)) {
-        return refuse(sharedReadOnlyRefusal(sharedPrefix));
+        return refusal(sharedReadOnlyRefusal(sharedPrefix));
       }
       // 舊 thread 的保留清單（#2078）：也判在加寬之前，fence 不論模式都不讓寫，見模組註解。
       const reserved = await reservedReason?.(target);
-      if (reserved !== undefined) return refuse(reservedTargetRefusal(reserved));
+      if (reserved !== undefined) return refusal(reservedTargetRefusal(reserved));
       // 加寬與要不要問人這兩格，在**人按下去之後**要再判一次：人看卡片的那段時間裡，`/permission` 可能已經換過格子或政策。
       // 答覆之後這一次兩個 loop 都跑：`langgraph` resume 時本體整個重跑，問之前那一次已讀到換過的格子，這一次結果相同；native 在
       // 行程內等，靠這一次補上，順序與拒絕的話一樣。
       const recheck = (): NexusToolResult | undefined => {
         const current = controller.current;
-        if (!canEscalate(current, requested)) return refuse(nonWideningRefusal(requested, current));
+        if (!canEscalate(current, requested))
+          return refusal(nonWideningRefusal(requested, current));
         // 子代理不問人升級（#324／#328），見模組註解「子代理怎麼拒」。
         const unasked: UnaskedReason | undefined =
           controller.delegatedMode !== undefined
@@ -385,7 +365,7 @@ function createEscalationTool(
                   approvalPolicy?.() === 'never'
                   ? 'approval-never'
                   : undefined;
-        return unasked === undefined ? undefined : refuse(unaskedRefusal(unasked, requested));
+        return unasked === undefined ? undefined : refusal(unaskedRefusal(unasked, requested));
       };
       const before = recheck();
       if (before !== undefined) return before;
@@ -410,7 +390,7 @@ function createEscalationTool(
       try {
         answer = (await asked) as EscalationVerdict | undefined;
       } catch (error) {
-        if (isHumanInputUnavailable(error)) return refuse(unaskedRefusal('no-channel', requested));
+        if (isHumanInputUnavailable(error)) return refusal(unaskedRefusal('no-channel', requested));
         throw error;
       }
       const after = recheck();
@@ -420,13 +400,13 @@ function createEscalationTool(
       if (verdict?.type === 'reject') {
         // 人按了拒絕：碼同核准閘門（#1029）。這條工具本體裡的其他拒絕（政策關掉、沒有管道）不寫 `approval/*`，
         // 因為沒有走核准閘門——見 `approval.ts` 的檔頭。
-        return refuse(
+        return refusal(
           verdict.message ?? rejectedRefusal(target, requested),
           approvalDenied(APPROVAL_REJECTED_BY_USER),
         );
       }
       if (verdict?.type !== 'approve') {
-        return refuse(
+        return refusal(
           `核准回覆看不懂：${JSON.stringify(answer)}。` +
             '這一格只收 { decisions: [{ type: "approve" | "reject" }] }，所以沒有升級。',
           approvalDenied(APPROVAL_INVALID_REPLY),

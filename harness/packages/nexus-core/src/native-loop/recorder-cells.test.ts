@@ -1,5 +1,5 @@
 /**
- * native 模型那一串只記錄、不改請求的七格（#2416）：中止閘門與檢查點的模型那一半、起訖、空回覆、用量、請求快照、綁中止訊號。
+ * native 模型那一串只記錄、不改請求的七格：中止閘門與檢查點的模型那一半、起訖、空回覆、用量、請求快照、綁中止訊號。
  * 每一格登記成一步（`model-call-step.ts` 的 `withModelCallStep`），root 與前景子代理都由 native 在模型那一串原位直接呼叫。
  *
  * 計數做法同 `summarizer-cell.test.ts`：登記的那一步包一個計數；native 直接呼叫的那一支（`wrapModelCallFromStep`）包一層
@@ -9,51 +9,20 @@
  * 的 root 日誌，用量與回覆指到的 `model/start` 要相同；請求快照（格式 55 起不帶識別）看位置，歸給它之後的第一顆 `model/start`。
  */
 
-import { AsyncLocalStorage } from 'node:async_hooks';
-
-import { AIMessage, HumanMessage } from '@langchain/core/messages';
-import type { BaseMessage } from '@langchain/core/messages';
-import { StateBackend } from 'deepagents';
-import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { runRootTaskSubagent } from './subagent-run.fixture.js';
+import { reply, type Count } from './cells.fixture.js';
 import type { AgentLoopKind } from '../agent-assembly.js';
-import { assembleAgent } from '../agent-assembly.js';
-import { fakePlugin, fakeTool } from '../fixtures.js';
-import { foldRegistry } from '../fold.js';
-import { loadPlugins } from '../load.js';
 import type * as ModelCallStepModule from '../model-call-step.js';
 import { SessionRegistry } from '../session-registry.js';
-
-type Via = 'native' | 'hook';
-type Count = Record<Via, number>;
 
 /** `格名 › 哪一邊` → 兩條路各被叫了幾次。 */
 const counts = vi.hoisted(() => new Map<string, Count>());
 
 vi.mock('../model-call-step.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof ModelCallStepModule>();
-  const viaNative = new AsyncLocalStorage<true>();
-  const sideOf = (request: unknown): string =>
-    (request as { state?: { messages?: readonly BaseMessage[] } }).state?.messages?.[0]?.text ?? '';
-  const withModelCallStep: typeof actual.withModelCallStep = (step, build) => {
-    let name = '';
-    const middleware = actual.withModelCallStep((request, next) => {
-      const key = `${name} › ${sideOf(request)}`;
-      const entry = counts.get(key) ?? { native: 0, hook: 0 };
-      counts.set(key, entry);
-      entry[(viaNative.getStore() === true ? 'native' : 'hook') satisfies Via] += 1;
-      return step(request, (inner) => viaNative.exit(() => next(inner)));
-    }, build);
-    name = String((middleware as { name?: unknown }).name);
-    return middleware;
-  };
-  const wrapModelCallFromStep = ((step: ModelCallStepModule.ModelCallStep) => {
-    const wrap = actual.wrapModelCallFromStep(step);
-    return (request: object, handler: (request: object) => unknown) =>
-      viaNative.run(true, () => wrap(request, handler));
-  }) as typeof actual.wrapModelCallFromStep;
-  return { ...actual, withModelCallStep, wrapModelCallFromStep };
+  const { countedModelCallStep } = await import('./cells.fixture.js');
+  return countedModelCallStep(await importOriginal<typeof ModelCallStepModule>(), { counts });
 });
 
 const CELLS = [
@@ -66,54 +35,16 @@ const CELLS = [
   'nexusTurnCancelModelSignal',
 ];
 
-const usage = { input_tokens: 3, output_tokens: 4, total_tokens: 7 };
-const reply = (fields: ConstructorParameters<typeof AIMessage>[0] & object) =>
-  new AIMessage({ ...fields, usage_metadata: usage });
-
 async function run(loop: AgentLoopKind) {
   counts.clear();
-  const { registry } = await loadPlugins([
-    fakePlugin('tools', (r) => {
-      r.tools.register(fakeTool('alpha'));
-    }),
-  ]);
   const sessions = new SessionRegistry('t');
-  registry.sessions.bind(sessions);
-  const backend = new StateBackend();
-  const params = foldRegistry(registry, {
-    stepInbox: true,
-    defaultBackend: backend,
-    events: registry.dispatch,
-  });
-  const model = fakeModel()
-    .respond(reply({ content: '', tool_calls: [{ name: 'alpha', args: {}, id: 'root-alpha' }] }))
-    .respond(
-      reply({
-        content: '',
-        tool_calls: [
-          {
-            name: 'task',
-            args: { description: '叫一下 alpha', subagent_type: 'general-purpose' },
-            id: 'root-task',
-          },
-        ],
-      }),
-    )
-    .respond(reply({ content: '', tool_calls: [{ name: 'alpha', args: {}, id: 'sub-alpha' }] }))
-    .respond(reply({ content: '子代理好了' }))
-    .respond(reply({ content: '好了' }));
-  const agent = assembleAgent({
-    ...params,
-    model,
-    backend: params.backend ?? backend,
+  const { messages } = await runRootTaskSubagent({
+    fold: { stepInbox: true },
     loop,
-    events: registry.dispatch,
+    sessions,
+    reply,
   });
-  const state = await agent.invoke(
-    { messages: [new HumanMessage('動手')] },
-    { configurable: { thread_id: 't' } },
-  );
-  return { messages: state.messages as BaseMessage[], root: sessions.root };
+  return { messages, root: sessions.root };
 }
 
 const cellCounts = () =>

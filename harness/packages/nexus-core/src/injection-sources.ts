@@ -1,5 +1,5 @@
 /**
- * **一次模型請求裡各注入源放了多少位元組**（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)），給 `context/measure` 的
+ * **一次模型請求裡各注入源放了多少位元組**，給 `context/measure` 的
  * `sources`。只量，不改請求。
  *
  * 源分兩邊，量法不同：
@@ -79,7 +79,6 @@ function reportsOf(sums: Map<string, Tally>): InjectionSourceReport[] {
 /**
  * 回報一步接上的那幾塊。同一批裡同名的相加；跟格子裡已有的同名則蓋掉。
  *
- * @param reports - 這一步接上的。
  * @returns 有沒有開著的格子收下；`false` 時呼叫端要自己帶（{@link INJECTION_SOURCES}）。
  */
 export function reportInjectionSources(reports: readonly InjectionSourceReport[]): boolean {
@@ -93,7 +92,6 @@ export function reportInjectionSources(reports: readonly InjectionSourceReport[]
  * 開一格（以 `seed` 打底）、在裡面跑 `call`，交回這一格最後的內容：`seed` 加內層回報的，同名以內層為準。
  *
  * @param seed - 外層已經接上的（請求上的 {@link INJECTION_SOURCES}）。
- * @param call - 往內的那次呼叫。
  * @returns `call` 的結果，與這一格收到的。`call` 拋的錯原樣往外傳。
  */
 export async function captureInjectionSources<T>(
@@ -103,6 +101,15 @@ export async function captureInjectionSources<T>(
   const collector = totals(seed ?? []);
   const result = await collectors.run(collector, call);
   return { result, reports: reportsOf(collector) };
+}
+
+/**
+ * 這一刻開著的那一格目前收到的（只讀）；沒有開著的格子是 `undefined`。模型呼叫開始時，內層各步已經回報完。
+ *
+ */
+export function currentInjectionSources(): readonly InjectionSourceReport[] | undefined {
+  const collector = collectors.getStore();
+  return collector === undefined ? undefined : reportsOf(collector);
 }
 
 /** 請求上掛著的那幾筆；沒有就是 `undefined`。 */
@@ -138,7 +145,6 @@ function contentBytes(content: unknown): number {
 /**
  * 送出的訊息串裡，表上的源各佔多少：同一個源的幾則相加。
  *
- * @param messages - 這次送出的訊息。
  */
 export function messageInjectionSources(
   messages: readonly {

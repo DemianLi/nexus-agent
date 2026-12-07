@@ -1,8 +1,7 @@
 /**
  * `present` 這顆工具：**它檢查什麼、回什麼，以及什麼時候寫交付**。
  *
- * 這一檔走樹的這一層（[#1469](https://github.com/DemianLi/nexus-agent/issues/1469) 起 present 掛在 Cordis 樹上）：tools 提供者、
- * 會話查找與 fs 查找三位提供者加 `present` 那一列，backend 是真的磁碟（基座的 `FilesystemBackend`，虛擬路徑模式，同
+ * backend 是真的磁碟（基座的 `FilesystemBackend`，虛擬路徑模式，同
  * `harness/apps/harness` 的圍堵 backend）。`tool/call`、`tools/result` 的派發與 `tool/result` 由測試自己照圍堵的順序做
  * （`tool/call` → 本體 → 派發 `tools/result` → 同步記 `tool/result`，見 {@link settle}）；派發給的是提供者登記簿裡**每一位**
  * `tools/result` 觀察者，就是宿主折進 thread 的那一批。圍堵、真的圖與 pump 那一半在 `harness/apps/harness/src/present-tool.test.ts`。
@@ -27,14 +26,9 @@ import {
   toolErrorOf,
 } from '@nexus/core';
 import type { FsService, SessionEvent, SessionLog } from '@nexus/core';
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
 import type { FsLookup } from '@nexus/fs';
-import { createFsLookupProvider } from '@nexus/fs/provider';
-import { checkConformance } from '@nexus/sdk';
-import { createSessionLookupProvider } from '@nexus/session/provider';
 import { langChainToolOf } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
+import { ToolRegistrations } from '@nexus/tools/provider';
 import { FilesystemBackend } from 'deepagents';
 
 import * as present from './index.js';
@@ -53,11 +47,11 @@ import {
 } from './index.js';
 
 const roots: string[] = [];
-const opened: Context[] = [];
+const unloads: (() => void)[] = [];
 /** `tools/result` 的監聽者失敗（派發面把它們吞掉回報）：每個案例結束時必須是空的。 */
 const observerFailures: unknown[] = [];
 afterEach(async () => {
-  for (const root of opened.splice(0)) await root.fiber.dispose();
+  for (const unload of unloads.splice(0)) unload();
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
   vi.restoreAllMocks();
   expect(observerFailures.splice(0)).toEqual([]);
@@ -73,8 +67,8 @@ async function workspace(): Promise<string> {
 interface Mounted {
   readonly tool: StructuredToolInterface;
   readonly sessions: SessionRegistry;
-  readonly root: Context;
-  readonly tools: ReturnType<typeof createToolsProvider>;
+  readonly unload: () => void;
+  readonly tools: ToolRegistrations;
   readonly backend: FilesystemBackend | undefined;
 }
 
@@ -109,38 +103,40 @@ async function mount(
     skillSources: () => [],
   };
   const sessions = new SessionRegistry('unit');
-  const tools = createToolsProvider();
-  const root = new Context();
-  opened.push(root);
-  await root.plugin(Loader);
+  const tools = new ToolRegistrations();
   const lookupFs = (config: unknown): FsLookup => {
     if (options.fs === 'none') return { kind: 'not-attached' };
     const address = toolCallSessionAddress(config);
     if (address === undefined) return { kind: 'unknown-caller' };
     return { kind: 'ok', fs: handle, address };
   };
-  Object.assign(root.loader.builtins, {
-    tools: tools.Provider,
-    'session-lookup': createSessionLookupProvider((config) =>
-      pickSessionForCall([sessions], config),
-    ).Provider,
-    fs: createFsLookupProvider(lookupFs).Provider,
-    present,
-  });
-  const create = (entry: { id: string; name: string; config?: unknown }) =>
-    root.loader.create(entry as never, null);
-  await create({ id: 'tools', name: 'cordis:tools' });
-  await create({ id: 'session-lookup', name: 'cordis:session-lookup' });
-  await create({ id: 'fs', name: 'cordis:fs' });
-  await create({
-    id: 'present',
-    name: 'cordis:present',
-    config: options.maxFiles === undefined ? {} : { maxFiles: options.maxFiles },
-  });
-  await root.loader.await();
+  const controller = new AbortController();
+  const disposers: (() => void)[] = [];
+  const track = (dispose: () => void): (() => void) => {
+    disposers.push(dispose);
+    return dispose;
+  };
+  present.apply(
+    {
+      tools: {
+        register: (tool, registerOptions) => track(tools.adopt('present', tool, registerOptions)),
+        onResult: (listener) => track(tools.adoptResult('present', listener)),
+      },
+      sessionLookup: { forCall: (config) => pickSessionForCall([sessions], config) },
+      fs: { forCall: lookupFs },
+      log: { info: () => undefined },
+    },
+    presentConfigSchema.parse(options.maxFiles === undefined ? {} : { maxFiles: options.maxFiles }),
+    controller.signal,
+  );
+  const unload = (): void => {
+    controller.abort();
+    for (const dispose of disposers.splice(0).reverse()) dispose();
+  };
+  unloads.push(unload);
   const entry = tools.entries().find((item) => item.tool.name === PRESENT_TOOL_NAME);
   if (entry === undefined) throw new Error('工具沒註冊上');
-  return { tool: langChainToolOf(entry.tool), sessions, root, tools, backend };
+  return { tool: langChainToolOf(entry.tool), sessions, unload, tools, backend };
 }
 
 /** root 的一次呼叫。`toolCall.id` 就是 `callId`。 */
@@ -259,16 +255,13 @@ describe('模型看到的描述', () => {
     const { tool } = await mount();
     const { function: sent } = convertToOpenAITool(tool);
     expect(sent.description).toBe(
-      'Declare existing files as final deliverables for the user. ' +
-        'Use it when the user needs a separate file, especially Office documents, spreadsheets, and slide decks; ' +
-        'prefer your final response when that suffices. The user opens the current files; their contents are not copied.',
+      'Declare existing files as final deliverables when the user needs a separate file, such as an Office document; ' +
+        'otherwise answer in your reply.',
     );
     const parameters = sent.parameters as {
       properties: { files: { description?: string } };
     };
-    expect(parameters.properties.files.description).toBe(
-      'Usually the 1-2 most important deliverables; at most 4 per call.',
-    );
+    expect(parameters.properties.files.description).toBe('Usually 1-2 deliverables; at most 4.');
   });
 });
 
@@ -344,7 +337,7 @@ describe('成功的那一次', () => {
   });
 
   /**
-   * **#1469 Q3 (a)：交付表是行程級，不在列卸載時清。** 以前組裝收掉時整張清空（落定的結果不交付）；上樹後工具與 listener 一起被快照進
+   * **交付表是行程級，不在列卸載時清。** 工具與 listener 一起被快照進
    * 開著的 thread，兩者共用同一個閉包，列被停用或重載就清表的話，懸著的那一次交付會寫不進日誌。這一條釘的是反過來的行為：
    * 本體跑完、`present` 那一列卸載、**之後**才落定——快照裡的那一對仍然把交付寫進日誌。
    */
@@ -356,7 +349,7 @@ describe('成功的那一次', () => {
     // 宿主折進 thread 的快照：工具與 listener 都在卸載之前握在手上。
     const [snapshotListener] = mounted.tools.resultListeners().map((entry) => entry.listener);
     await callThrough(mounted, log, [{ path: 'a' }], rootConfig('late'), 'pending');
-    await mounted.root.loader.resolve('present').fiber?.ctx.fiber.dispose();
+    mounted.unload();
     // 提供者那一側的登記撤乾淨（新 thread 看不到它），但快照裡的 listener 還在。
     expect(mounted.tools.resultListeners()).toEqual([]);
     expect(mounted.tools.entries()).toEqual([]);
@@ -410,9 +403,9 @@ describe('成功的那一次', () => {
     expect(deliveries(log).map((event) => event.data.callId)).toEqual(['retry']);
   });
 
-  it('只有一位 tools/result 監聽者，登記者就是 present 那一列', async () => {
+  it('只登記一位 tools/result 監聽者', async () => {
     const mounted = await mount();
-    expect(mounted.tools.resultListeners().map((entry) => entry.source)).toEqual(['present']);
+    expect(mounted.tools.resultListeners()).toHaveLength(1);
   });
 });
 
@@ -529,7 +522,7 @@ describe('拒絕', () => {
 
   /**
    * **這兩條同時是 `harness/apps/harness` 那條交付讀檔路由的正確性前提**
-   * （[#519](https://github.com/DemianLi/nexus-agent/issues/519)）：那條路由「日誌 header 記著
+   * 那條路由「日誌 header 記著
    * 工作區根 ⟹ 線以下每一顆交付都錨在它」的推理，靠的就是「沒有工作區的那一段生不出交付」。
    * 這裡改成「沒有工作區就錨在 cwd」的那天，那條路由會開始靜默錯檔，而 `harness/apps/harness` 不會有
    * 任何東西紅——所以要從這裡紅。
@@ -606,7 +599,6 @@ describe('已知的偏離', () => {
 });
 
 describe('設定（#453）', () => {
-  // **翻面過的絆索**：原本是工廠當場拋，現在驗在載入的時候（Loader 用 manifest 的 `config` 驗），訊息因此指得出條目。
   it('maxFiles 不是正的安全整數就讓載入失敗', () => {
     for (const maxFiles of [0, 1.5, Number.POSITIVE_INFINITY, -1]) {
       const result = Config.safeParse({ maxFiles });
@@ -624,69 +616,53 @@ describe('設定（#453）', () => {
   });
 });
 
-describe('樹上這一列（#1469）', () => {
-  it('一致性套件全格通過：manifest、匯出形式、卸載後登記處回到空的、缺提供者停在 PENDING', async () => {
-    let latest = createToolsProvider();
-    const failures = await checkConformance({
-      row: 'present',
-      module: present,
-      config: {},
-      providers: {
-        tools: () => {
-          latest = createToolsProvider();
-          return latest.Provider;
-        },
-        sessionLookup: () => createSessionLookupProvider(() => ({ kind: 'not-attached' })).Provider,
-        fs: () => createFsLookupProvider(() => ({ kind: 'not-attached' })).Provider,
-      },
-      residue: () => latest.entries().length + latest.resultListeners().length,
-    });
-    expect(failures).toEqual([]);
-  });
-
-  it('manifest 宣告三個必要依賴：tools（^2.0.0）、sessionLookup（^1.0.0）、fs（^2.0.0）；沒有 default 匯出', () => {
+describe('樹上這一列（#1469、#3410）', () => {
+  it('manifest 標 v2，宣告三個必要依賴：tools（^2.0.0）、sessionLookup（^1.0.0）、fs（^2.0.0）；沒有 default 匯出', () => {
+    expect(present.manifest.contract).toBe('v2');
     expect(present.manifest.consumes).toEqual([
       { token: 'tools', range: '^2.0.0' },
       { token: 'sessionLookup', range: '^1.0.0' },
       { token: 'fs', range: '^2.0.0' },
     ]);
     expect(present.manifest.provides).toEqual([]);
-    expect(present.inject).toEqual({
-      tools: { range: '^2.0.0' },
-      sessionLookup: { range: '^1.0.0' },
-      fs: { range: '^2.0.0' },
-    });
     expect('default' in present).toBe(false);
   });
 
-  it('提供者沒有 onResult（tools 契約低於 1.3.0 的形狀）就拒絕掛載：工具沒登記，不讓它靜靜不交付', async () => {
-    const tools = createToolsProvider();
-    // 同一個提供者，只是把 `onResult` 遮掉：宣告的版本仍是 1.3.0，所以擋下它的是 `apply` 裡的守衛，不是版本範圍。
-    class WithoutOnResult extends tools.Provider {
-      constructor(ctx: Context) {
-        super(ctx);
-        Object.defineProperty(this, 'onResult', { value: undefined });
-      }
-    }
-    const root = new Context();
-    opened.push(root);
-    await root.plugin(Loader);
-    const sessions = new SessionRegistry('unit');
-    Object.assign(root.loader.builtins, {
-      tools: WithoutOnResult,
-      'session-lookup': createSessionLookupProvider((config) =>
-        pickSessionForCall([sessions], config),
-      ).Provider,
-      fs: createFsLookupProvider(() => ({ kind: 'not-attached' })).Provider,
-      present,
-    });
-    const create = (entry: { id: string; name: string; config?: unknown }) =>
-      root.loader.create(entry as never, null);
-    await create({ id: 'tools', name: 'cordis:tools' });
-    await create({ id: 'session-lookup', name: 'cordis:session-lookup' });
-    await create({ id: 'fs', name: 'cordis:fs' });
-    await create({ id: 'present', name: 'cordis:present', config: {} });
-    await root.loader.await();
+  it('掛的時候 signal 已經 abort：什麼都不登記', () => {
+    const controller = new AbortController();
+    controller.abort();
+    const tools = new ToolRegistrations();
+    present.apply(
+      {
+        tools: {
+          register: (tool) => tools.adopt('present', tool),
+          onResult: (listener) => tools.adoptResult('present', listener),
+        },
+        sessionLookup: { forCall: () => ({ kind: 'not-attached' }) },
+        fs: { forCall: () => ({ kind: 'not-attached' }) },
+        log: { info: () => undefined },
+      },
+      presentConfigSchema.parse({}),
+      controller.signal,
+    );
+    expect(tools.entries()).toEqual([]);
+    expect(tools.resultListeners()).toEqual([]);
+  });
+
+  it('handle 沒有 onResult就拒絕掛載：工具沒登記，不讓它靜靜不交付', () => {
+    const tools = new ToolRegistrations();
+    expect(() =>
+      present.apply(
+        {
+          tools: { register: (tool) => tools.adopt('present', tool), onResult: undefined },
+          sessionLookup: { forCall: () => ({ kind: 'not-attached' }) },
+          fs: { forCall: () => ({ kind: 'not-attached' }) },
+          log: { info: () => undefined },
+        },
+        presentConfigSchema.parse({}),
+        new AbortController().signal,
+      ),
+    ).toThrow('onResult');
     expect(tools.entries()).toEqual([]);
     expect(tools.resultListeners()).toEqual([]);
   });

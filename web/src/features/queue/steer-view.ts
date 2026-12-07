@@ -35,7 +35,7 @@ export function pendingSteerText(status: ConversationStatus): string {
 }
 
 /**
- * 排著的背景子代理結算通知與來信那一句（#851、#861）：不是人的泡泡，只說「有這件事、什麼時候送進模型」。跑著的時候
+ * 排著的背景子代理結算通知與來信那一句：不是人的泡泡，只說「有這件事、什麼時候送進模型」。跑著的時候
  * 這一輪下一步就會領走，停了就等下一輪，跟 {@link pendingSteerText} 同一條線。
  */
 export function pendingAgentText(agentText: string, status: ConversationStatus): string {

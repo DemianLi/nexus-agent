@@ -1,17 +1,16 @@
 /**
- * 新會話第一次落盤是原子的（[#1510](https://github.com/DemianLi/nexus-agent/issues/1510)、#1594 ③）：header 行加首批事件
+ * 新會話第一次落盤是原子的：header 行加首批事件
  * 先寫暫存檔、`fsync`、用 `link` 發佈成世代檔、`fsync` 會話目錄，然後才在舊路徑寫墓碑、用 `a` 開世代檔。斷電或行程被殺
  * 只會有「整份在」或「整份不在」，不會留下半份的 header 讓這條 thread 之後每次打開都回「建不起來」。
  *
  * 照 `attachment-alias-atomic.test.ts` 的做法：包一層 `node:fs/promises`，記下檔案系統呼叫的順序、在指定的地方注入失敗。
  */
 
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   generationLogFilename,
@@ -21,6 +20,9 @@ import {
   SessionNotFoundError,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /** 失敗注入。每條測試開頭重設。 */
 interface Injection {
@@ -154,7 +156,7 @@ const { openJsonlSessionStore } = await import('./jsonl-session-store.js');
 let root: string;
 
 beforeEach(async () => {
-  tmpBase = await mkdtemp(join(tmpdir(), 'nexus-materialize-'));
+  tmpBase = temps.tempDir('nexus-materialize-');
   root = join(tmpBase, 'root');
   projectDir = join(root, 'project');
   calls.length = 0;
@@ -168,10 +170,6 @@ beforeEach(async () => {
   };
   fileHandles.opened = 0;
   fileHandles.closed = 0;
-});
-
-afterEach(async () => {
-  await rm(tmpBase, { recursive: true, force: true });
 });
 
 function header(id: string): StoredSessionHeader {

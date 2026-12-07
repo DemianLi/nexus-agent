@@ -1,33 +1,20 @@
 //! 插件樹內核（`kernel`）的語意，一條測試釘一條。
 
-use std::cell::RefCell;
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
 use std::time::{Duration, Instant};
 
-use nexus_host::json::{self, Value};
+use nexus_host::json::Value;
 use nexus_host::kernel::config::{self, Fields};
 use nexus_host::kernel::{
-    Applied, ConfigError, Cx, Effect, Event, FiberId, Health, Inject, Kernel, KernelError,
-    KernelEvent, Limits, Plugin, PluginError, Range, RequiredProblem, Row, Service, Spec, State,
-    Step, Version, CARD_ISOLATE, CARD_LOADER_DIFF, CARD_UPDATE_VETO,
+    Applied, Booting, CommitError, ConfigError, Cx, Effect, Event, FiberId, Health, Inject, Kernel,
+    KernelError, KernelEvent, Limits, Plugin, PluginError, Range, RequiredProblem, Row, Service,
+    Spec, State, Step, Tree, Version,
 };
 
-thread_local! {
-    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-fn log(line: String) {
-    LOG.with(|l| l.borrow_mut().push(line));
-}
-
-fn take_log() -> Vec<String> {
-    LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
-}
-
-struct Counter(i64);
-impl Service for Counter {
-    const NAME: &'static str = "counter";
-}
-
+use support::{cfg, find, kernel, log, row, settle, take_log, Counter};
 /// 名稱跟 `Counter` 一樣、型別不同。
 struct NotCounter;
 impl Service for NotCounter {
@@ -149,63 +136,36 @@ impl Effect for Forever {
     }
 }
 
-static PROVIDER: Spec = Spec {
-    name: "provider",
-    inject: &[],
-    required: false,
-    build: build_probe,
+static PROVIDER: Spec = Spec::fixed("provider", &[], false, build_probe);
+static CONSUMER: Spec = {
+    const INJECT: &[Inject] = &[Inject::new("counter")];
+    Spec::fixed("consumer", INJECT, false, build_probe)
 };
-static CONSUMER: Spec = Spec {
-    name: "consumer",
-    inject: &[Inject::new("counter")],
-    required: false,
-    build: build_probe,
+static CONSUMER_V1: Spec = {
+    const INJECT: &[Inject] = &[Inject::with_range("counter", "^1.2.0")];
+    Spec::fixed("consumer-v1", INJECT, false, build_probe)
 };
-static CONSUMER_V1: Spec = Spec {
-    name: "consumer-v1",
-    inject: &[Inject::with_range("counter", "^1.2.0")],
-    required: false,
-    build: build_probe,
+static BAD_RANGE: Spec = {
+    const INJECT: &[Inject] = &[Inject::with_range("counter", "1.x")];
+    Spec::fixed("bad-range", INJECT, false, build_probe)
 };
-static BAD_RANGE: Spec = Spec {
-    name: "bad-range",
-    inject: &[Inject::with_range("counter", "1.x")],
-    required: false,
-    build: build_probe,
-};
-static REQUIRED: Spec = Spec {
-    name: "required",
-    inject: &[],
-    required: true,
-    build: build_probe,
-};
-static REQUIRED_CONSUMER: Spec = Spec {
-    name: "required-consumer",
-    inject: &[Inject::new("counter")],
-    required: true,
-    build: build_probe,
+static REQUIRED: Spec = Spec::fixed("required", &[], true, build_probe);
+static REQUIRED_CONSUMER: Spec = {
+    const INJECT: &[Inject] = &[Inject::new("counter")];
+    Spec::fixed("required-consumer", INJECT, true, build_probe)
 };
 
-fn cfg(text: &str) -> Value {
-    json::parse(text.as_bytes()).expect("測試設定要是合法 JSON")
+fn boot(k: &mut Booting, t0: Instant, rows: &[Row]) {
+    k.load(k.root(), rows).unwrap();
+    settle(k, t0);
+    take_log();
+    k.drain_events();
 }
 
-fn kernel() -> (Kernel, Instant) {
-    let t0 = Instant::now();
-    let mut k = Kernel::new(Limits::default(), t0);
-    k.set_log(|line| log(format!("log:{line}")));
-    (k, t0)
-}
-
-/// 跑到樹穩定為止（不前進時間）。
-fn settle(k: &mut Kernel, now: Instant) {
-    for _ in 0..50 {
-        k.run(now);
-        if k.is_settled() {
-            return;
-        }
-    }
-    panic!("50 次 run 之內沒有穩定");
+fn commit(k: &mut Kernel, t0: Instant, rows: Vec<Row>) -> Vec<KernelEvent> {
+    k.commit(&Tree::new(rows)).expect("這棵樹應該被接受");
+    settle(k, t0);
+    k.drain_events()
 }
 
 fn statuses(events: &[KernelEvent], fiber: FiberId) -> Vec<(State, State)> {
@@ -258,7 +218,7 @@ fn a_dependent_waits_in_pending_until_the_service_is_provided() {
     assert_eq!(
         report.health,
         Health::Waiting {
-            missing: vec!["counter"]
+            missing: vec!["counter".to_string()]
         }
     );
     k.mount(k.root(), &PROVIDER, cfg(r#"{"tag":"p","provide":7}"#))
@@ -325,7 +285,7 @@ fn a_second_provider_of_the_same_name_fails() {
     assert_eq!(k.state(b), Some(State::Failed));
     let expected = KernelError::AlreadyProvided {
         service: "counter",
-        by: "provider",
+        by: "provider".to_string(),
     }
     .to_string();
     assert!(k
@@ -337,17 +297,24 @@ fn a_second_provider_of_the_same_name_fails() {
 #[test]
 fn a_new_provider_epoch_reloads_the_dependent() {
     let (mut k, t0) = kernel();
-    let p = k
-        .mount(k.root(), &PROVIDER, cfg(r#"{"tag":"p","provide":1}"#))
-        .unwrap();
-    let c = k
-        .mount(k.root(), &CONSUMER, cfg(r#"{"tag":"c","read":true}"#))
-        .unwrap();
-    settle(&mut k, t0);
-    take_log();
-    k.update(p, &cfg(r#"{"provide":2}"#)).unwrap();
-    settle(&mut k, t0);
-    assert_eq!(k.state(c), Some(State::Active));
+    boot(
+        &mut k,
+        t0,
+        &[
+            row(&PROVIDER, r#"{"tag":"p","provide":1}"#),
+            row(&CONSUMER, r#"{"tag":"c","read":true}"#),
+        ],
+    );
+    let c = find(&k, "consumer");
+    commit(
+        &mut k,
+        t0,
+        vec![
+            row(&PROVIDER, r#"{"tag":"p","provide":2}"#),
+            row(&CONSUMER, r#"{"tag":"c","read":true}"#),
+        ],
+    );
+    assert_eq!(k.state(c), Some(State::Active), "依賴者沒變的列沒換 fiber");
     let log = take_log();
     assert!(log.contains(&"c:read:2".to_string()), "{log:?}");
     let c_dispose = log.iter().position(|l| l.starts_with("c:dispose")).unwrap();
@@ -386,22 +353,17 @@ fn effects_of_one_fiber_are_disposed_in_reverse_order() {
     impl Plugin for Two {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
             cx.on_dispose("first", |_| {
-                log("first".into());
+                log("first");
                 Ok(())
             })?;
             cx.on_dispose("second", |_| {
-                log("second".into());
+                log("second");
                 Ok(())
             })?;
             Ok(Applied::Done)
         }
     }
-    static TWO: Spec = Spec {
-        name: "two",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Two)),
-    };
+    static TWO: Spec = Spec::fixed("two", &[], false, |_| Ok(Box::new(Two)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &TWO, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -412,12 +374,7 @@ fn effects_of_one_fiber_are_disposed_in_reverse_order() {
 
 #[test]
 fn children_are_collected_with_their_parent() {
-    static PARENT: Spec = Spec {
-        name: "parent",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Parent)),
-    };
+    static PARENT: Spec = Spec::fixed("parent", &[], false, |_| Ok(Box::new(Parent)));
     struct Parent;
     impl Plugin for Parent {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
@@ -488,57 +445,78 @@ fn a_failed_first_apply_rolls_back_everything_it_registered() {
 }
 
 #[test]
-fn update_brings_a_failed_fiber_back_and_null_keeps_the_old_value() {
+fn committing_the_row_again_brings_a_failed_fiber_back() {
     let (mut k, t0) = kernel();
-    k.mount(k.root(), &PROVIDER, cfg(r#"{"tag":"p","provide":3}"#))
-        .unwrap();
-    let id = k
-        .mount(
-            k.root(),
-            &CONSUMER,
-            cfg(r#"{"tag":"c","read":true,"wrong_type":true}"#),
-        )
-        .unwrap();
-    settle(&mut k, t0);
-    assert_eq!(k.state(id), Some(State::Failed));
-    k.update(id, &cfg(r#"{"wrong_type":null}"#)).unwrap();
-    settle(&mut k, t0);
-    assert_eq!(
-        k.state(id),
-        Some(State::Failed),
-        "null 不覆寫：wrong_type 還是 true"
+    let provider = row(&PROVIDER, r#"{"tag":"p","provide":3}"#);
+    let broken = r#"{"tag":"c","read":true,"wrong_type":true}"#;
+    boot(&mut k, t0, &[provider.clone(), row(&CONSUMER, broken)]);
+    let failed = find(&k, "consumer");
+    assert_eq!(k.state(failed), Some(State::Failed));
+
+    let events = commit(&mut k, t0, vec![provider.clone(), row(&CONSUMER, broken)]);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, KernelEvent::CommitFailed { .. })),
+        "同一份設定再提交一次是重試，這次還是失敗"
     );
+    assert_eq!(
+        k.state(failed),
+        Some(State::Failed),
+        "失敗的舊 fiber 原樣在"
+    );
+
     take_log();
-    k.update(id, &cfg(r#"{"wrong_type":false}"#)).unwrap();
-    settle(&mut k, t0);
-    assert_eq!(k.state(id), Some(State::Active), "失敗只有 update 救得回來");
+    let events = commit(
+        &mut k,
+        t0,
+        vec![
+            provider,
+            row(&CONSUMER, r#"{"tag":"c","read":true,"wrong_type":false}"#),
+        ],
+    );
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, KernelEvent::Committed { .. })));
+    assert_eq!(k.state(failed), None, "失敗的舊 fiber 被頂替收掉");
+    assert_eq!(k.state(find(&k, "consumer")), Some(State::Active));
     assert!(take_log().contains(&"c:read:3".to_string()));
 }
 
 #[test]
-fn a_rejected_update_changes_nothing() {
+fn a_rejected_commit_changes_nothing() {
     let (mut k, t0) = kernel();
-    let id = k
-        .mount(k.root(), &PROVIDER, cfg(r#"{"tag":"p","provide":3}"#))
-        .unwrap();
+    boot(&mut k, t0, &[row(&PROVIDER, r#"{"tag":"p","provide":3}"#)]);
+    let before = k.report();
+    let id = find(&k, "provider");
+    let rows = |config: &str| vec![row(&PROVIDER, config)];
+    for config in [
+        r#"{"tag":"p","typo":1}"#,
+        r#"{"tag":"p","x":{"__jsExpr":"1"}}"#,
+    ] {
+        assert!(matches!(
+            k.commit(&Tree::new(rows(config))),
+            Err(CommitError::Config { .. })
+        ));
+    }
     settle(&mut k, t0);
-    take_log();
-    assert!(matches!(
-        k.update(id, &cfg(r#"{"typo":1}"#)),
-        Err(KernelError::Config(_))
-    ));
-    assert!(matches!(
-        k.update(id, &cfg(r#"{"x":{"__jsExpr":"1"}}"#)),
-        Err(KernelError::Config(_))
-    ));
-    settle(&mut k, t0);
-    assert_eq!(k.state(id), Some(State::Active));
-    assert!(take_log().is_empty(), "沒有重新 apply");
+    assert_eq!(k.report(), before, "拒絕時連 fiber 都沒建");
+    assert!(
+        take_log().iter().all(|l| l.starts_with("log:提交被拒")),
+        "沒有重新 apply，只有拒絕的 log"
+    );
+    let events = k.drain_events();
+    assert!(
+        events.len() == 2
+            && events
+                .iter()
+                .all(|e| matches!(e, KernelEvent::CommitRejected { .. })),
+        "事件只有拒絕那兩筆：{events:?}"
+    );
     assert_eq!(k.service::<Counter>().unwrap().0, 3);
-    k.update(id, &cfg(r#"{"provide":4}"#))
-        .expect("被拒的鍵沒有留在設定裡");
-    settle(&mut k, t0);
-    assert_eq!(k.service::<Counter>().unwrap().0, 4);
+    commit(&mut k, t0, rows(r#"{"tag":"p","provide":4}"#));
+    assert_eq!(k.service::<Counter>().unwrap().0, 4, "被拒的鍵沒有留下");
+    assert_eq!(k.state(id), None, "換了設定，舊 fiber 被頂替");
 }
 
 #[test]
@@ -693,7 +671,7 @@ fn self_disabled_is_reported_apart_from_failed_and_off() {
     assert_eq!(
         k.check_required(),
         Err(vec![RequiredProblem::NotActive {
-            name: "required",
+            name: "required".to_string(),
             health: Health::SelfDisabled("沒有設定金鑰".to_string())
         }])
     );
@@ -703,79 +681,46 @@ fn self_disabled_is_reported_apart_from_failed_and_off() {
 fn check_required_lists_every_required_row_that_is_not_active() {
     let (mut k, t0) = kernel();
     let rows = vec![
+        row(&REQUIRED, r#"{"tag":"ok"}"#),
         Row::Plugin {
-            spec: &REQUIRED,
-            config: cfg(r#"{"tag":"ok"}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: &REQUIRED,
+            spec: std::sync::Arc::new(REQUIRED.clone()),
             config: cfg(r#"{"tag":"off"}"#),
             disabled: true,
         },
-        Row::Plugin {
-            spec: &REQUIRED,
-            config: cfg(r#"{"tag":"t","typo":1}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: &REQUIRED_CONSUMER,
-            config: cfg(r#"{"tag":"wait"}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: &PROVIDER,
-            config: cfg(r#"{"tag":"optional","fail":"x"}"#),
-            disabled: false,
-        },
+        row(&REQUIRED, r#"{"tag":"t","typo":1}"#),
+        row(&REQUIRED_CONSUMER, r#"{"tag":"wait"}"#),
+        row(&PROVIDER, r#"{"tag":"optional","fail":"x"}"#),
     ];
     k.load(k.root(), &rows).unwrap();
     settle(&mut k, t0);
     let problems = k.check_required().unwrap_err();
     assert_eq!(problems.len(), 3, "{problems:?}");
     assert!(problems.contains(&RequiredProblem::NotActive {
-        name: "required-consumer",
+        name: "required-consumer".to_string(),
         health: Health::Waiting {
-            missing: vec!["counter"]
+            missing: vec!["counter".to_string()]
         }
     }));
-    assert!(problems.contains(&RequiredProblem::Off { name: "required" }));
-    assert!(problems.iter().any(|p| matches!(p, RequiredProblem::Rejected { name: "required", error } if error.contains("typo"))));
+    assert!(problems.contains(&RequiredProblem::Off {
+        name: "required".to_string()
+    }));
+    assert!(problems.iter().any(|p| matches!(p, RequiredProblem::Rejected { name, error } if name == "required" && error.contains("typo"))));
 }
 
 #[test]
 fn a_row_with_a_bad_config_is_skipped_and_the_others_are_mounted() {
     let (mut k, t0) = kernel();
     let rows = vec![
-        Row::Plugin {
-            spec: &PROVIDER,
-            config: cfg(r#"{"tag":"a","unknown":1}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: &PROVIDER,
-            config: cfg(r#"{"tag":{"__jsExpr":"x"}}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: &PROVIDER,
-            config: cfg(r#"{"tag":"b","provide":"one"}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: &BAD_RANGE,
-            config: cfg(r#"{"tag":"r"}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: &PROVIDER,
-            config: cfg(r#"{"tag":"good"}"#),
-            disabled: false,
-        },
+        row(&PROVIDER, r#"{"tag":"a","unknown":1}"#),
+        row(&PROVIDER, r#"{"tag":{"__jsExpr":"x"}}"#),
+        row(&PROVIDER, r#"{"tag":"b","provide":"one"}"#),
+        row(&BAD_RANGE, r#"{"tag":"r"}"#),
+        row(&PROVIDER, r#"{"tag":"good"}"#),
     ];
     k.load(k.root(), &rows).unwrap();
     settle(&mut k, t0);
-    let names: Vec<_> = k.report().into_iter().map(|r| (r.name, r.state)).collect();
+    let reports = k.report();
+    let names: Vec<_> = reports.iter().map(|r| (r.name.as_str(), r.state)).collect();
     assert_eq!(
         names,
         vec![("root", State::Active), ("provider", State::Active)]
@@ -803,29 +748,20 @@ fn a_disabled_group_mounts_nothing_below_it() {
         Row::Group {
             name: "on",
             disabled: false,
-            rows: vec![Row::Plugin {
-                spec: &PROVIDER,
-                config: cfg(r#"{"tag":"in-on"}"#),
-                disabled: false,
-            }],
+            owner: None,
+            rows: vec![row(&PROVIDER, r#"{"tag":"in-on"}"#)],
         },
         Row::Group {
             name: "off",
             disabled: true,
+            owner: None,
             rows: vec![
-                Row::Plugin {
-                    spec: &PROVIDER,
-                    config: cfg(r#"{"tag":"in-off"}"#),
-                    disabled: false,
-                },
+                row(&PROVIDER, r#"{"tag":"in-off"}"#),
                 Row::Group {
                     name: "nested",
                     disabled: false,
-                    rows: vec![Row::Plugin {
-                        spec: &REQUIRED,
-                        config: cfg(r#"{"tag":"deep"}"#),
-                        disabled: false,
-                    }],
+                    owner: None,
+                    rows: vec![row(&REQUIRED, r#"{"tag":"deep"}"#)],
                 },
             ],
         },
@@ -837,7 +773,9 @@ fn a_disabled_group_mounts_nothing_below_it() {
     assert_eq!(names, vec!["root", "on", "provider"]);
     assert_eq!(
         k.check_required(),
-        Err(vec![RequiredProblem::Off { name: "required" }]),
+        Err(vec![RequiredProblem::Off {
+            name: "required".to_string()
+        }]),
         "停用的 group 裡的必掛列也看得到"
     );
 }
@@ -846,20 +784,14 @@ fn group_rows(disabled: bool) -> Vec<Row> {
     vec![Row::Group {
         name: "g",
         disabled,
+        owner: None,
         rows: vec![
-            Row::Plugin {
-                spec: &PROVIDER,
-                config: cfg(r#"{"tag":"first"}"#),
-                disabled: false,
-            },
+            row(&PROVIDER, r#"{"tag":"first"}"#),
             Row::Group {
                 name: "nested",
                 disabled: false,
-                rows: vec![Row::Plugin {
-                    spec: &REQUIRED,
-                    config: cfg(r#"{"tag":"second"}"#),
-                    disabled: false,
-                }],
+                owner: None,
+                rows: vec![row(&REQUIRED, r#"{"tag":"second"}"#)],
             },
         ],
     }]
@@ -877,7 +809,8 @@ fn a_group_mounts_its_rows_in_order_unless_it_is_disabled() {
     k.load(k.root(), &group_rows(false)).unwrap();
     settle(&mut k, t0);
     assert_eq!(take_log(), vec!["first:apply", "second:apply"]);
-    let names: Vec<_> = k.report().into_iter().map(|r| (r.name, r.state)).collect();
+    let reports = k.report();
+    let names: Vec<_> = reports.iter().map(|r| (r.name.as_str(), r.state)).collect();
     assert_eq!(
         names,
         vec![
@@ -894,17 +827,17 @@ fn a_group_mounts_its_rows_in_order_unless_it_is_disabled() {
 #[test]
 fn a_semver_range_gates_the_dependency_and_a_mismatch_is_reported_once() {
     let (mut k, t0) = kernel();
-    let p = k
-        .mount(
-            k.root(),
-            &PROVIDER,
-            cfg(r#"{"tag":"p","provide":1,"version":"2.0.0"}"#),
-        )
-        .unwrap();
-    let c = k
-        .mount(k.root(), &CONSUMER_V1, cfg(r#"{"tag":"c","read":true}"#))
-        .unwrap();
+    let consumer = row(&CONSUMER_V1, r#"{"tag":"c","read":true}"#);
+    k.load(
+        k.root(),
+        &[
+            row(&PROVIDER, r#"{"tag":"p","provide":1,"version":"2.0.0"}"#),
+            consumer.clone(),
+        ],
+    )
+    .unwrap();
     settle(&mut k, t0);
+    let c = find(&k, "consumer-v1");
     assert_eq!(k.state(c), Some(State::Pending));
     k.run(t0);
     let mismatches = k
@@ -913,8 +846,14 @@ fn a_semver_range_gates_the_dependency_and_a_mismatch_is_reported_once() {
         .filter(|e| matches!(e, KernelEvent::ContractMismatch { .. }))
         .count();
     assert_eq!(mismatches, 1);
-    k.update(p, &cfg(r#"{"version":"1.4.0"}"#)).unwrap();
-    settle(&mut k, t0);
+    commit(
+        &mut k,
+        t0,
+        vec![
+            row(&PROVIDER, r#"{"tag":"p","provide":1,"version":"1.4.0"}"#),
+            consumer,
+        ],
+    );
     assert_eq!(k.state(c), Some(State::Active));
 }
 
@@ -976,12 +915,7 @@ fn a_listener_error_does_not_stop_the_others_or_reach_the_emitter() {
             Ok(Applied::Done)
         }
     }
-    static LISTENERS: Spec = Spec {
-        name: "listeners",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Listeners)),
-    };
+    static LISTENERS: Spec = Spec::fixed("listeners", &[], false, |_| Ok(Box::new(Listeners)));
     let (mut k, t0) = kernel();
     k.mount(k.root(), &LISTENERS, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1010,12 +944,7 @@ fn dispatch_uses_a_snapshot_and_a_reentrant_listener_is_skipped() {
             Ok(Applied::Done)
         }
     }
-    static GROWER: Spec = Spec {
-        name: "grower",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Grower)),
-    };
+    static GROWER: Spec = Spec::fixed("grower", &[], false, |_| Ok(Box::new(Grower)));
     let (mut k, t0) = kernel();
     k.mount(k.root(), &GROWER, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1046,12 +975,7 @@ fn listeners_go_away_with_their_fiber() {
             Ok(Applied::Done)
         }
     }
-    static ONE: Spec = Spec {
-        name: "one",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(One)),
-    };
+    static ONE: Spec = Spec::fixed("one", &[], false, |_| Ok(Box::new(One)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &ONE, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1073,12 +997,7 @@ fn internal_events_are_reserved_for_the_kernel() {
             Ok(Applied::Done)
         }
     }
-    static SNEAKY: Spec = Spec {
-        name: "sneaky",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Sneaky)),
-    };
+    static SNEAKY: Spec = Spec::fixed("sneaky", &[], false, |_| Ok(Box::new(Sneaky)));
     let (mut k, t0) = kernel();
     k.mount(k.root(), &SNEAKY, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1098,23 +1017,18 @@ fn timers_fire_on_time_and_are_cancelled_with_their_fiber() {
     impl Plugin for Ticker {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
             cx.timeout("once", Duration::from_secs(1), |_| {
-                log("once".into());
+                log("once");
                 Ok(())
             })?;
             cx.interval("tick", Duration::from_secs(2), |_| {
-                log("tick".into());
+                log("tick");
                 Ok(())
             })?;
             cx.timeout("bad", Duration::from_secs(1), |_| Err("timer broke".into()))?;
             Ok(Applied::Done)
         }
     }
-    static TICKER: Spec = Spec {
-        name: "ticker",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Ticker)),
-    };
+    static TICKER: Spec = Spec::fixed("ticker", &[], false, |_| Ok(Box::new(Ticker)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &TICKER, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1149,12 +1063,7 @@ fn registering_on_a_fiber_that_is_unloading_is_refused() {
             Ok(Applied::Done)
         }
     }
-    static LATE: Spec = Spec {
-        name: "late",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Late)),
-    };
+    static LATE: Spec = Spec::fixed("late", &[], false, |_| Ok(Box::new(Late)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &LATE, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1187,73 +1096,8 @@ fn disposing_the_root_takes_the_whole_tree_down() {
 }
 
 #[test]
-fn the_three_deferred_entries_fail_loudly() {
-    struct Deferred;
-    impl Plugin for Deferred {
-        fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
-            log(format!("{:?}", cx.isolate("counter")));
-            log(format!("{:?}", cx.on_update_veto()));
-            Ok(Applied::Done)
-        }
-    }
-    static DEFERRED: Spec = Spec {
-        name: "deferred",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Deferred)),
-    };
-    let (mut k, t0) = kernel();
-    k.mount(k.root(), &DEFERRED, Value::Null).unwrap();
-    settle(&mut k, t0);
-    assert_eq!(
-        k.apply_diff(k.root(), &[]),
-        Err(KernelError::NotImplemented {
-            what: "Loader 以 diff 做執行期編輯",
-            card: CARD_LOADER_DIFF
-        })
-    );
-    let log = take_log();
-    assert_eq!(
-        log,
-        vec![
-            "log:isolate 還沒實作（#2598）".to_string(),
-            format!(
-                "{:?}",
-                Err::<(), _>(KernelError::NotImplemented {
-                    what: "isolate",
-                    card: CARD_ISOLATE
-                })
-            ),
-            "log:update 否決 還沒實作（#2597）".to_string(),
-            format!(
-                "{:?}",
-                Err::<(), _>(KernelError::NotImplemented {
-                    what: "update 否決",
-                    card: CARD_UPDATE_VETO
-                })
-            ),
-            "log:Loader 以 diff 做執行期編輯 還沒實作（#2596）".to_string(),
-        ]
-    );
-    let cards: Vec<u32> = k
-        .drain_events()
-        .into_iter()
-        .filter_map(|e| match e {
-            KernelEvent::NotImplemented { card, .. } => Some(card),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(cards, vec![2598, 2597, 2596]);
-}
-
-#[test]
 fn a_plugin_that_never_settles_is_cut_off_per_run() {
-    static LOOPER: Spec = Spec {
-        name: "looper",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Looper)),
-    };
+    static LOOPER: Spec = Spec::fixed("looper", &[], false, |_| Ok(Box::new(Looper)));
     struct Looper;
     impl Plugin for Looper {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
@@ -1262,7 +1106,7 @@ fn a_plugin_that_never_settles_is_cut_off_per_run() {
         }
     }
     let t0 = Instant::now();
-    let mut k = Kernel::new(
+    let mut k = Booting::new(
         Limits {
             max_steps: 50,
             ..Limits::default()
@@ -1287,14 +1131,9 @@ fn a_slow_listener_is_reported() {
             Ok(Applied::Done)
         }
     }
-    static SLOW: Spec = Spec {
-        name: "slow",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Slow)),
-    };
+    static SLOW: Spec = Spec::fixed("slow", &[], false, |_| Ok(Box::new(Slow)));
     let t0 = Instant::now();
-    let mut k = Kernel::new(
+    let mut k = Booting::new(
         Limits {
             slow_callback: Duration::from_millis(5),
             ..Limits::default()
@@ -1361,11 +1200,9 @@ fn a_dependent_can_change_a_service_it_injected() {
             Ok(Applied::Done)
         }
     }
-    static BUMP: Spec = Spec {
-        name: "bump",
-        inject: &[Inject::new("counter")],
-        required: false,
-        build: |_| Ok(Box::new(Bump)),
+    static BUMP: Spec = {
+        const INJECT: &[Inject] = &[Inject::new("counter")];
+        Spec::fixed("bump", INJECT, false, |_| Ok(Box::new(Bump)))
     };
     let (mut k, t0) = kernel();
     k.mount(k.root(), &PROVIDER, cfg(r#"{"tag":"p","provide":1}"#))
@@ -1380,31 +1217,21 @@ fn a_rejected_row_is_reported_once_after_its_parent_is_applied_again() {
     struct Loader;
     impl Plugin for Loader {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
-            cx.load(&[Row::Plugin {
-                spec: &REQUIRED,
-                config: cfg(r#"{"tag":"t","typo":1}"#),
-                disabled: false,
-            }])?;
+            cx.load(&[row(&REQUIRED, r#"{"tag":"t","typo":1}"#)])?;
             Ok(Applied::Done)
         }
     }
-    static LOADER: Spec = Spec {
-        name: "loader",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Loader)),
-    };
+    static LOADER: Spec = Spec::fixed("loader", &[], false, |_| Ok(Box::new(Loader)));
     let (mut k, t0) = kernel();
-    let id = k.mount(k.root(), &LOADER, cfg(r#"{"rev":1}"#)).unwrap();
-    settle(&mut k, t0);
+    boot(&mut k, t0, &[row(&LOADER, r#"{"rev":1}"#)]);
     assert_eq!(k.check_required().unwrap_err().len(), 1);
-    k.update(id, &cfg(r#"{"rev":2}"#)).unwrap();
-    settle(&mut k, t0);
+    commit(&mut k, t0, vec![row(&LOADER, r#"{"rev":2}"#)]);
     assert_eq!(
         k.check_required().unwrap_err().len(),
         1,
-        "重新 apply 不重記"
+        "換了一個候選頂替，舊的底下被拒的列作廢，不重記"
     );
+    let id = find(&k, "loader");
     k.dispose(id).unwrap();
     settle(&mut k, t0);
     assert_eq!(
@@ -1416,11 +1243,11 @@ fn a_rejected_row_is_reported_once_after_its_parent_is_applied_again() {
 
 #[test]
 fn an_ancestor_that_injects_a_descendant_service_can_still_go_away() {
-    for action in ["dispose", "update", "dispose-root"] {
+    for action in ["dispose", "commit", "dispose-root"] {
         let (mut k, t0) = kernel();
-        let c = k
-            .mount(k.root(), &CONSUMER, cfg(r#"{"tag":"c","read":true}"#))
+        k.load(k.root(), &[row(&CONSUMER, r#"{"tag":"c","read":true}"#)])
             .unwrap();
+        let c = find(&k, "consumer");
         let p = k
             .mount(c, &PROVIDER, cfg(r#"{"tag":"p","provide":1}"#))
             .unwrap();
@@ -1428,17 +1255,26 @@ fn an_ancestor_that_injects_a_descendant_service_can_still_go_away() {
         assert_eq!(k.state(c), Some(State::Active), "{action}");
         match action {
             "dispose" => k.dispose(c).unwrap(),
-            "update" => k.update(c, &cfg(r#"{"tag":"c2"}"#)).unwrap(),
+            "commit" => {
+                k.commit(&Tree::new(vec![row(
+                    &CONSUMER,
+                    r#"{"tag":"c2","read":true}"#,
+                )]))
+                .unwrap();
+            }
             _ => k.dispose(k.root()).unwrap(),
         }
         settle(&mut k, t0);
         assert_eq!(k.state(p), None, "{action}：子孫提供者收完了");
-        let expected = if action == "update" {
-            Some(State::Pending)
-        } else {
-            None
-        };
-        assert_eq!(k.state(c), expected, "{action}：祖先沒有卡在 UNLOADING");
+        assert_eq!(k.state(c), None, "{action}：祖先沒有卡在 UNLOADING");
+        if action == "commit" {
+            let next = find(&k, "consumer");
+            assert_eq!(
+                k.state(next),
+                Some(State::Pending),
+                "頂替的新依賴者回去等已經收掉的服務"
+            );
+        }
     }
 }
 
@@ -1449,7 +1285,7 @@ fn durations_that_overflow_are_clamped_and_a_zero_interval_is_refused() {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
             cx.timeout("once", Duration::MAX, |_| Ok(()))?;
             cx.interval("every", Duration::MAX, |_| {
-                log("far:tick".into());
+                log("far:tick");
                 Ok(())
             })?;
             log(format!(
@@ -1459,14 +1295,9 @@ fn durations_that_overflow_are_clamped_and_a_zero_interval_is_refused() {
             Ok(Applied::Done)
         }
     }
-    static FAR: Spec = Spec {
-        name: "far",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Far)),
-    };
+    static FAR: Spec = Spec::fixed("far", &[], false, |_| Ok(Box::new(Far)));
     let t0 = Instant::now();
-    let mut k = Kernel::new(
+    let mut k = Booting::new(
         Limits {
             apply: Duration::MAX,
             dispose: Duration::MAX,
@@ -1502,29 +1333,31 @@ fn durations_that_overflow_are_clamped_and_a_zero_interval_is_refused() {
 }
 
 #[test]
-fn an_update_during_a_pending_apply_is_applied_after_the_old_one_fails() {
+fn a_commit_during_a_pending_apply_replaces_the_old_one_without_waiting_for_it() {
     let (mut k, t0) = kernel();
-    let id = k
-        .mount(k.root(), &PROVIDER, cfg(r#"{"tag":"p","pending":-1}"#))
+    k.load(k.root(), &[row(&PROVIDER, r#"{"tag":"p","pending":-1}"#)])
         .unwrap();
     k.run(t0);
-    assert_eq!(k.state(id), Some(State::Loading));
-    k.update(id, &cfg(r#"{"pending":0}"#)).unwrap();
-    let late = t0 + Limits::default().apply;
-    k.run(late);
-    settle(&mut k, late);
-    assert_eq!(
-        k.state(id),
-        Some(State::Active),
-        "新設定接著 apply，不停在 FAILED"
+    let old = find(&k, "provider");
+    assert_eq!(k.state(old), Some(State::Loading));
+    take_log();
+    let events = commit(
+        &mut k,
+        t0,
+        vec![row(&PROVIDER, r#"{"tag":"n","pending":0}"#)],
     );
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, KernelEvent::Committed { .. })));
+    assert_eq!(k.state(old), None, "卡在 apply 的舊 fiber 被取消、收掉");
+    assert_eq!(k.state(find(&k, "provider")), Some(State::Active));
     assert!(
-        k.drain_events()
+        !events
             .iter()
-            .any(|e| matches!(e, KernelEvent::ApplyFailed { fiber, .. } if *fiber == id)),
-        "舊的逾時照樣回報"
+            .any(|e| matches!(e, KernelEvent::ApplyFailed { .. })),
+        "舊的沒有等到逾時"
     );
-    assert_eq!(take_log().iter().filter(|l| *l == "p:apply").count(), 2);
+    assert!(take_log().contains(&"p:cancel".to_string()));
 }
 
 #[test]
@@ -1543,12 +1376,7 @@ fn a_provider_reads_its_own_service_in_a_dispose_registered_after_providing() {
             Ok(Applied::Done)
         }
     }
-    static OWN: Spec = Spec {
-        name: "own",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Own)),
-    };
+    static OWN: Spec = Spec::fixed("own", &[], false, |_| Ok(Box::new(Own)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &OWN, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1574,12 +1402,7 @@ fn every_effect_starts_disposing_even_after_one_is_pending() {
             Ok(Applied::Done)
         }
     }
-    static TWO: Spec = Spec {
-        name: "two-slow",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Two)),
-    };
+    static TWO: Spec = Spec::fixed("two-slow", &[], false, |_| Ok(Box::new(Two)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &TWO, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1622,7 +1445,7 @@ fn a_dependency_lost_during_a_pending_apply_sends_the_fiber_back_to_waiting() {
 }
 
 #[test]
-fn an_update_during_a_pending_apply_outlives_its_self_disable() {
+fn a_commit_during_a_pending_apply_replaces_a_fiber_that_would_self_disable() {
     /// `disable` 為真時 apply 回 `Pending`，第二次 poll 才自我停用；否則 apply 直接完成。
     struct Flaky {
         disable: bool,
@@ -1645,34 +1468,21 @@ fn an_update_during_a_pending_apply_outlives_its_self_disable() {
             })
         }
     }
-    static FLAKY: Spec = Spec {
-        name: "flaky",
-        inject: &[],
-        required: false,
-        build: |v| {
-            let mut f = Fields::new(v)?;
-            let disable = f.opt_bool("disable")?.unwrap_or(false);
-            f.finish()?;
-            Ok(Box::new(Flaky { disable, polls: 0 }))
-        },
-    };
+    static FLAKY: Spec = Spec::fixed("flaky", &[], false, |v| {
+        let mut f = Fields::new(v)?;
+        let disable = f.opt_bool("disable")?.unwrap_or(false);
+        f.finish()?;
+        Ok(Box::new(Flaky { disable, polls: 0 }))
+    });
     let (mut k, t0) = kernel();
-    let id = k
-        .mount(k.root(), &FLAKY, cfg(r#"{"disable":true}"#))
+    k.load(k.root(), &[row(&FLAKY, r#"{"disable":true}"#)])
         .unwrap();
     k.run(t0);
-    assert_eq!(k.state(id), Some(State::Loading));
-    k.update(id, &cfg(r#"{"disable":false}"#)).unwrap();
-    settle(&mut k, t0);
-    assert_eq!(
-        k.state(id),
-        Some(State::Active),
-        "新設定接著 apply，不停在自我停用"
-    );
-    assert!(k
-        .drain_events()
-        .iter()
-        .any(|e| matches!(e, KernelEvent::SelfDisabled { fiber, .. } if *fiber == id)));
+    let old = find(&k, "flaky");
+    assert_eq!(k.state(old), Some(State::Loading));
+    commit(&mut k, t0, vec![row(&FLAKY, r#"{"disable":false}"#)]);
+    assert_eq!(k.state(old), None, "還在 apply 的舊 fiber 被頂替收掉");
+    assert_eq!(k.state(find(&k, "flaky")), Some(State::Active));
 }
 
 /// 用 `expose` 提供的服務，宿主照名字叫得到；`provide` 的叫不到；提供者收掉之後也叫不到。
@@ -1713,12 +1523,7 @@ mod remote {
         }
     }
 
-    static EXPOSER: Spec = Spec {
-        name: "exposer",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Exposer)),
-    };
+    static EXPOSER: Spec = Spec::fixed("exposer", &[], false, |_| Ok(Box::new(Exposer)));
 
     #[test]
     fn only_exposed_services_of_active_providers_are_callable() {
@@ -1752,5 +1557,51 @@ mod remote {
         settle(&mut k, t0);
         let (again, _) = k.remote("shout").unwrap();
         assert_ne!(again, uid, "重新 provide 是新的實體");
+    }
+}
+
+#[test]
+fn replaying_the_graph_log_matches_the_graph_after_every_run_while_an_ancestor_goes_away() {
+    for action in ["dispose", "commit", "dispose-root"] {
+        let (mut k, t0) = kernel();
+        k.load(
+            k.root(),
+            &[row(
+                &CONSUMER,
+                r#"{"tag":"c","read":true,"dispose_pending":true}"#,
+            )],
+        )
+        .unwrap();
+        let c = find(&k, "consumer");
+        k.mount(c, &PROVIDER, cfg(r#"{"tag":"p","provide":1}"#))
+            .unwrap();
+        settle(&mut k, t0);
+        let same = |k: &Kernel, at: &str| {
+            assert_eq!(
+                nexus_host::kernel::graph::replay(k.graph_log()),
+                k.graph(),
+                "{action}：{at}"
+            );
+        };
+        same(&k, "穩定時");
+        match action {
+            "dispose" => k.dispose(c).unwrap(),
+            "commit" => {
+                k.commit(&Tree::new(vec![row(
+                    &CONSUMER,
+                    r#"{"tag":"c2","read":true}"#,
+                )]))
+                .unwrap();
+            }
+            _ => k.dispose(k.root()).unwrap(),
+        }
+        same(&k, "要求收掉之後");
+        for i in 0..50u64 {
+            k.run(t0 + Duration::from_secs(i));
+            same(&k, &format!("第 {i} 次 run"));
+            if k.is_settled() {
+                break;
+            }
+        }
     }
 }

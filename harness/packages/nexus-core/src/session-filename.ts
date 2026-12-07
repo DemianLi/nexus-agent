@@ -1,5 +1,5 @@
 /**
- * 一份會話落盤的檔名，**只在這裡定義**（[#1857](https://github.com/DemianLi/nexus-agent/issues/1857)，#1594 拆刀 ①）。
+ * 一份會話落盤的檔名，**只在這裡定義**。
  *
  * 檔名的規則跟版本目錄（`session-format.ts`）放在同一個格式層：持久化後端與離線讀方（eval 掃描、發版驗證、夾具產生器）都
  * import 這一份，不各自拼。
@@ -7,12 +7,12 @@
  * 兩組定義：
  *
  * - **每會話目錄與世代檔**（`sessionDirectoryName`、`generationLogFilename`／`parseGenerationLogFilename`、
- *   {@link SESSION_LOCK_FILENAME}）：寫方的佈局（#1594 ③），`<目錄>/<sessionDirectoryName(id)>/session.v<N>.jsonl`，
+ *   {@link SESSION_LOCK_FILENAME}）：寫方的佈局，`<目錄>/<sessionDirectoryName(id)>/session.v<N>.jsonl`，
  *   header 在第一行，檔名帶格式版本；寫租約是同一個目錄裡的 `session.lock`。
  * - **舊兩檔佈局**（`legacyTwoFileSessionFilenames`／`parseLegacyTwoFileHeaderFilename`，#1872）：v0.5.19 以前的版本寫的佈局，
  *   一份會話三個檔並排：`<base>.header.json`、`<base>.jsonl`、`<base>.lock`。檔名不帶格式版本，格式版本看 header 的
- *   `version`。已出貨的資料要永久讀得懂，所以這一組不隨寫方換佈局而變。綁這一組的是讀方（後端的讀取接縫、離線掃描）、
- *   `create` 的撞名檢查、遷移時拿的 `<base>.lock`、寫在舊路徑的墓碑，與夾具產生器（`harness/scripts/session-format-fixtures/run-directory.ts`）。
+ *   `version`。後端已不讀、不遷這個佈局，遇到就拒讀（#2571）；這一組檔名留著，是為了認得它、擋 `create` 撞名、清理刪除，
+ *   與認出寫在舊路徑的墓碑。綁這一組的還有夾具產生器（`harness/scripts/session-format-fixtures/run-directory.ts`）。
  *   舊路徑的 header 版本到了 {@link FIRST_GENERATION_FORMAT_VERSION} 就是墓碑，不是一份舊兩檔會話。
  *
  * 舊兩檔的 `base` 由後端從 session id 算出來（`harness/apps/harness` 的 `safeBaseName`），不歸這裡。
@@ -62,8 +62,8 @@ export function parseLegacyTwoFileHeaderFilename(filename: string): string | und
 }
 
 /**
- * 寫方改寫世代檔的第一個格式版本。舊兩檔的寫方最後寫的是它的前一版，所以舊路徑的 header 版本不小於它的，是寫方留下的墓碑
- * （#1594 ③）：讀方照它旁邊的會話目錄讀，v0.5.19 以前的版本讀到它會以「格式太新」拒讀。
+ * 寫方改寫世代檔的第一個格式版本。舊兩檔的寫方最後寫的是它的前一版，所以舊路徑的 header 版本不小於它的，是寫方留下的墓碑：
+ * 讀方照它旁邊的會話目錄讀，v0.5.19 以前的版本讀到它會以「格式太新」拒讀。
  */
 export const FIRST_GENERATION_FORMAT_VERSION = 52;
 
@@ -77,7 +77,6 @@ export const SESSION_LOCK_FILENAME = 'session.lock';
  * **不截短**：編出來可能超過檔案系統的單段上限（255 位元組）；截短歸 {@link sessionDirectoryName}。**大小寫原樣保留**：
  * 不分大小寫的檔案系統上，只差大小寫的兩個字串落在同一個名字。輸出裡的 `~` 後面一定接四位十六進位，所以產生不出單獨一個 `~`。
  *
- * @param raw - 要編的字串。
  * @throws `Error` 空字串。
  */
 export function encodeSegment(raw: string): string {
@@ -149,7 +148,6 @@ export function generationLogFilename(version: number): string {
 /**
  * 由一個目錄項的檔名認回它的世代版本：暫存檔、大寫、前導零、`.v0` 與超出安全整數的都不認。
  *
- * @param filename - 會話目錄裡的一個檔名。
  * @returns 世代版本；不是正規的世代檔名就是 `undefined`。
  */
 export function parseGenerationLogFilename(filename: string): number | undefined {

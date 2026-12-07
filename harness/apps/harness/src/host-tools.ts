@@ -1,5 +1,5 @@
 /**
- * 宿主頁工具（[#2374](https://github.com/DemianLi/nexus-agent/issues/2374)，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/host-page-tools-2374-design-2026-11-03.md）：嵌入的對話框在
+ * 宿主頁工具（設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/host-page-tools-2374-design-2026-11-03.md）：嵌入的對話框在
  * `run.start` 替宿主頁宣告的工具，這一輪模型看到的是 `page__<name>`。只掛在嵌入版的組裝。
  *
  * - **每輪一份**：宣告放在 {@link HostToolsSlot}，pump 開一輪時寫進去（插話不換），這裡每次模型呼叫時讀。
@@ -24,7 +24,7 @@ import {
   wrapToolCallWith,
 } from '@nexus/core';
 import type { PluginEntry, ToolAddition, ToolCallStep, ToolListStep } from '@nexus/core';
-import { toLangChainTool } from '@nexus/tool-adapter';
+import { closed, toLangChainTool } from '@nexus/tool-adapter';
 import type { JsonSchema, JsonValue, NexusTool, NexusToolResult } from '@nexus/tools';
 import {
   HOST_TOOL_INTERRUPT_KIND,
@@ -40,7 +40,7 @@ import { z } from 'zod';
 declare module '@nexus/core' {
   interface SessionEventMap {
     /**
-     * 這一輪模型看得到的宿主頁工具（[#2374](https://github.com/DemianLi/nexus-agent/issues/2374)）：`run.start` 帶來的整份宣告原文，寫在 `turn/start`
+     * 這一輪模型看得到的宿主頁工具：`run.start` 帶來的整份宣告原文，寫在 `turn/start`
      * 之後。只給稽核看：不進模型、不左右重建，重放與續接也不讀它（工具集每一句重送），所以標 `ignorable`、不升格式。
      */
     'host-tools/declared': {
@@ -53,7 +53,6 @@ declare module '@nexus/core' {
   }
 }
 
-/** 宿主頁幾毫秒沒回就當失敗（設計 Q6）。 */
 export const HOST_TOOL_TIMEOUT_MS = 30_000;
 
 /** 逾時由系統代答時，`interrupt/system-answered` 的 `reason`。 */
@@ -72,7 +71,6 @@ export function createHostToolsSlot(timeoutMs: number = HOST_TOOL_TIMEOUT_MS): H
   return { current: [], timeoutMs };
 }
 
-/** 中斷酬載是不是宿主頁工具的。 */
 export function isHostToolInterrupt(value: unknown): value is HostToolInterruptPayload {
   return (
     value !== null &&
@@ -81,7 +79,6 @@ export function isHostToolInterrupt(value: unknown): value is HostToolInterruptP
   );
 }
 
-/** 宣告的名字在模型那頭叫什麼。 */
 export function hostToolModelName(name: string): string {
   return `${HOST_TOOL_PREFIX}${name}`;
 }
@@ -105,21 +102,8 @@ function quoted(value: unknown): string {
   return JSON.stringify(value).replaceAll('<', '\\u003c');
 }
 
-/** 模型看到的說明。 */
 export function hostToolDescription(description: string): string {
   return `${DESCRIPTION_OPEN}${quoted(description)}`;
-}
-
-/** 帶 `properties`、沒寫 `additionalProperties` 的物件補 `false`：LangChain 送上線時本來就這樣補，先補了巢狀的物件才轉得過 zod 那一趟。 */
-function closed(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(closed);
-  if (typeof value !== 'object' || value === null) return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, inner] of Object.entries(value)) out[key] = closed(inner);
-  if (out.type === 'object' && out.properties !== undefined && !('additionalProperties' in out)) {
-    out.additionalProperties = false;
-  }
-  return out;
 }
 
 /**
@@ -128,7 +112,7 @@ function closed(value: unknown): unknown {
  * 照樣在轉接器那一關拋。
  */
 function wireParameters(parameters: HostToolDeclaration['parameters']): JsonSchema {
-  return toJsonSchema(z.fromJSONSchema(closed(parameters) as never)) as JsonSchema;
+  return toJsonSchema(z.fromJSONSchema(closed(parameters as JsonValue) as never)) as JsonSchema;
 }
 
 const tools = new WeakMap<HostToolDeclaration, NexusTool>();
@@ -162,7 +146,6 @@ function build(declaration: HostToolDeclaration): NexusTool {
       const problem = hostToolResponseProblem(answer);
       if (problem !== undefined) return { ok: false, content: problem };
       const response = answer as HostToolResponse;
-      // 超過上限照設計 Q3：不截，這次呼叫算失敗，模型看得到原因。
       const tooLarge = hostToolResultProblem(response);
       if (tooLarge !== undefined) return { ok: false, content: tooLarge };
       if (!response.ok) {
@@ -197,13 +180,11 @@ export function hostToolsDeclarationProblem(raw: unknown): string | undefined {
   return undefined;
 }
 
-/** middleware 的名字。 */
 export const HOST_TOOLS_MIDDLEWARE_NAME = 'host-tools';
 
 /**
  * 模型那一側：這一輪的宣告，每次模型呼叫時讀 {@link HostToolsSlot}。
  *
- * @param slot - 這份組裝的槽。
  * @param toTool - 把 {@link hostTool} 轉成交給模型的那一種。
  * @returns 接在清單尾端的那幾顆。
  */
@@ -217,9 +198,7 @@ export function hostToolsAddition(
 /**
  * 工具那一側：root 叫的 `page__<name>` 在宣告裡，就換上當場轉出來的工具再往內交；其餘原樣往內交。
  *
- * @param slot - 這份組裝的槽。
  * @param toTool - 把 {@link hostTool} 轉成內層跑得動的那一種。
- * @returns 這一步。
  */
 export function hostToolsToolStep(
   slot: HostToolsSlot,

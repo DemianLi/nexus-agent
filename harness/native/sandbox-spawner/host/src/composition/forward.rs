@@ -14,6 +14,7 @@
 //! - 同時最多 [`MAX_LINKS`] 條，到了就不 accept，多的排在 listen 的 backlog。
 //! - 連不上葉子：進來的那一條直接關。連是非阻塞的，葉子的 backlog 滿了也算連不上。
 
+use nexus_sandbox_spawner::sys::{errno, pollfd};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
@@ -23,27 +24,16 @@ use std::time::{Duration, Instant};
 
 /// 每個方向最多留這麼多還沒寫出去的位元組，也是一次讀的上限。
 pub const BUFFER: usize = 64 * 1024;
-/// 同時轉送的連線數上限。
 pub const MAX_LINKS: usize = 64;
 /// accept 出錯（開檔數用完之類）之後多久不看 listener。
 pub const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
-fn pollfd(fd: RawFd, events: libc::c_short) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events,
-        revents: 0,
-    }
-}
-
-/// 一條連線的一端。
 struct End {
     fd: OwnedFd,
     /// 這一端斷了：不再 poll 它（`POLLHUP`、`POLLERR` 不用登記也會一直回報），剩下的靠另一端的事件推進。
     gone: bool,
 }
 
-/// 一個方向。
 #[derive(Default)]
 struct Half {
     /// 讀進來、還沒寫出去的。
@@ -88,10 +78,6 @@ fn events(end: &End, from: &Half, to: &Half) -> libc::pollfd {
         events |= libc::POLLOUT;
     }
     pollfd(if end.gone { -1 } else { end.fd.as_raw_fd() }, events)
-}
-
-fn errno() -> i32 {
-    io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
 /// 寫到寫完或 EAGAIN 為止，回寫出去的位元組數。
@@ -274,7 +260,7 @@ impl Forward {
             if (client | leaf) & libc::POLLNVAL != 0 {
                 return false;
             }
-            let gone = libc::POLLHUP | libc::POLLERR;
+            let gone = GONE_EVENTS;
             link.client.gone |= client & gone != 0;
             link.leaf.gone |= leaf & gone != 0;
             if client == 0 && leaf == 0 && !link.client.gone && !link.leaf.gone {
@@ -339,6 +325,13 @@ impl Forward {
         }
     }
 }
+
+/// 算「這一端斷了」的 poll 事件。Linux 的 `POLLHUP` 只在兩個方向都關了才有；macOS 對方只關寫的方向就有，當成斷了會砍掉還沒轉完的另一個方向，
+/// 所以非 Linux 只認 `POLLERR`，對方關了靠讀到 EOF 收尾。
+#[cfg(target_os = "linux")]
+const GONE_EVENTS: libc::c_short = libc::POLLHUP | libc::POLLERR;
+#[cfg(not(target_os = "linux"))]
+const GONE_EVENTS: libc::c_short = libc::POLLERR;
 
 #[cfg(test)]
 mod tests {

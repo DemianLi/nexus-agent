@@ -1,6 +1,5 @@
 /**
- * skills 的 middleware——**包一層基座的 `createSkillsMiddleware`，補上三件它不做的事**
- * （[#440](https://github.com/DemianLi/nexus-agent/issues/440)、[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)）。
+ * skills 的 middleware——**包一層基座的 `createSkillsMiddleware`，補上三件它不做的事**。
  * 掃描委派給基座的 `beforeAgent`，掃到的清單記在這一層；接進系統訊息的那一段由這一層從那份清單渲染（`base-prompt-text.ts`，
  * [#2414](https://github.com/DemianLi/nexus-agent/issues/2414)），不讀模型請求上的 state。
  *
@@ -26,7 +25,7 @@
  * 基座在 `ls` 失敗時回空陣列且完全無聲（見 `assertLoadableSkillsPath` 的說明），所以「備份端暫時讀不到」與
  * 「目錄是空的」在這裡分不開，兩者都會被當成空。
  *
- * ## 只給人叫的技能不列給模型（#1574）
+ * ## 只給人叫的技能不列給模型
  *
  * 基座不讀 SKILL.md 的 `disable-model-invocation`／`user-invocable`，掃到的全部印進 prompt。dsh 在提供者解析這兩個旗標、
  * 不合規的整份不收，`tool-skill` 只把 `isModelInvocable` 的列給模型，快照不完整就整份目錄不發
@@ -35,13 +34,13 @@
  * **偏離登記（理由 1：基座表達不出來）**：基座不讀這兩個鍵，`createSkillsMiddleware` 也沒有過濾參數
  * （`langsmith-zm0ILQsV.js:4516-4553`）。退到：nexus 自己解析（`skill-catalog.ts`），交給基座的 `backend` 換成
  * {@link modelVisibleSkillsBackend} 的視圖：它先自己掃一次、記下快照，基座的 `ls` 與讀 `SKILL.md` 都由這份快照回應，
- * 該藏的目錄不在 `ls` 裡。基座的解析一行都不動，格式化照抄基座（`base-prompt-text.test.ts` 釘住），沒有旗標的技能 prompt 位元組跟沒包時一樣。
+ * 該藏的目錄不在 `ls` 裡。
  * - **代價**：每次掃描多一層解析與一份快照的記憶體；碰 backend 的次數不變（基座讀的是快照，不再讀 inner）。基座看到的是
  *   掃描當時那一份，掃完之後才改的檔案，跟今天一樣要等下一次掃描。
  * - **不完整就這一次不發、下一次 invoke 重掃**：掃描遇到「不存在」以外的讀檔或列目錄錯誤，這一次一份技能都不給模型
  *   （不接任何字），也**不**把這次的空結果凍住。dsh 不完整的快照不進快取（`skill/src/index.ts:540`、`:604-611`），
  *   下一步（pre-step）重取；這裡基座只在 `beforeAgent` 掃描，所以退到下一次 invoke 重掃。serve 每條 thread 各組一個
- *   agent（#1405），這個旗標是那一條 thread 的。出廠的 `FilesystemBackend.ls` 把錯誤吞成空列表，那一種這一側看不出來，
+ *   agent，這個旗標是那一條 thread 的。出廠的 `FilesystemBackend.ls` 把錯誤吞成空列表，那一種這一側看不出來，
  *   照「目錄是空的」處理（同上一段）；基座讀的是同一份快照，不會因此自己列出該藏的技能。
  * - **擋的只有清單**：nexus 沒有 dsh 的 `skill` 載入工具（正文由模型自己 `read_file`），所以沒有「拒絕叫用」那一道。
  *   基座的提示詞會印出來源目錄（`formatSkillsLocations`），模型 `ls` 一次就看得到那個目錄，照樣讀得到檔。dsh 也不擋檔案讀取，

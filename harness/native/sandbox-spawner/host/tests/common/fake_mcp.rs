@@ -13,7 +13,6 @@ use serde_json::{json, Value};
 
 use super::{Handler, Request, Response};
 
-/// 這台假 server 怎麼回。
 #[derive(Clone, Default)]
 pub struct FakeMcp {
     /// 講新協定（`server/discover`）。
@@ -43,12 +42,15 @@ impl Sessions {
         self.valid.store(0, Ordering::SeqCst);
     }
 
+    pub fn accept_again(&self) {
+        self.reject_all.store(false, Ordering::SeqCst);
+    }
+
     /// 之後發出去的 session 也一律無效：每個帶 session id 的 POST 都回 404。
     pub fn reject_all(&self) {
         self.reject_all.store(true, Ordering::SeqCst);
     }
 
-    /// 已經發了幾個 session。
     pub fn issued(&self) -> u64 {
         self.issued.load(Ordering::SeqCst)
     }

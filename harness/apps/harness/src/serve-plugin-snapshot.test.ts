@@ -1,32 +1,33 @@
 /**
- * serve 的「已儲存 vs 執行中」對照快照（[#1406](https://github.com/DemianLi/nexus-agent/issues/1406)）：量的是產品路徑
- * （`runServe` 加真的 wire client），在兩條對話之間改 home 層（#1412 起是變更紀錄），讀 home 底下那份 JSON 檔。
+ * serve 的「已儲存 vs 執行中」對照快照：量的是產品路徑
+ * （`runServe` 加真的 wire client），在兩條對話之間改 home 層（變更紀錄），讀 home 底下那份 JSON 檔。
  *
  * 判準是「檔裡的列對得上 `--dump-config`」：同一個函式、同一個 home 層、同一組 `--patch`，列數與 id 一個都不能差。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
+import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { sayOrError as say } from './serve-under-test.fixture.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 interface Home {
@@ -42,8 +43,7 @@ interface Home {
 }
 
 function home(): Home {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-plugin-snapshot-serve-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-plugin-snapshot-serve-');
   chmodSync(dir, 0o700);
   const snapshotPath = join(dir, PLUGIN_SNAPSHOT_FILE_NAME);
   return {
@@ -59,27 +59,12 @@ function home(): Home {
 
 async function start(env: NodeJS.ProcessEnv, lines: string[]): Promise<RunningServe> {
   const server = (await runServe({
-    argv: ['--port', '0'],
+    argv: ['--port', '0', '--patch', OPTIONAL_ROWS_PATCH],
     log: bodyLog(lines),
     env,
   })) as RunningServe;
   running = server;
   return server;
-}
-
-/** 在這條 thread 上說一句，讓它組裝一次（重讀一次清單）；建不起來就回錯誤訊息。 */
-async function say(server: RunningServe, thread: string): Promise<string | undefined> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(thread).catch((error: unknown) => error as Error);
-  if (events instanceof Error) return events.message;
-  try {
-    const started = await client.runStart(thread, '說點什麼');
-    if (started.type === 'error') return started.message;
-    await foldTurn(events);
-    return undefined;
-  } finally {
-    await events.return?.(undefined);
-  }
 }
 
 /** `--dump-config` 印出來的列 id（同一個 home、同一組 patch）。 */
@@ -135,8 +120,8 @@ describe('serve 的對照快照檔（#1406）', () => {
     expect(byId.get('thread-title')?.sync).toBe('restart');
     expect(byId.get('todo')?.sync).toBe('next-thread');
     expect(byId.get('todo')?.saved).toEqual({ state: 'disabled' });
-    // 第二個 echo 登記的工具名跟出貨的那一列撞名：echo 是樹上的函式插件之後，這一列在讀清單那一步就被樹判掉
-    // （`saved` 是 dropped），不再等到組裝那一刻才掉（#1416）。它仍是「新插進來、下一條對話才會看到」的列。
+    // 第二個 echo 登記的工具名跟出貨的那一列撞名：這一列在讀清單那一步就被樹判掉
+    // （`saved` 是 dropped）。它仍是「新插進來、下一條對話才會看到」的列。
     expect(byId.get('extra-echo')).toMatchObject({
       running: { state: 'absent' },
       saved: { state: 'dropped' },

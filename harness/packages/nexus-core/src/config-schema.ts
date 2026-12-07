@@ -1,5 +1,5 @@
 /**
- * 一顆 plugin 的 `Config` → JSON Schema，並回報轉不出來的地方（[#741](https://github.com/DemianLi/nexus-agent/issues/741)）。
+ * 一顆 plugin 的 `Config` → JSON Schema，並回報轉不出來的地方。
  *
  * 照 dsh 的 `--dump-config-schema`（`apps/cli/reference/README.zh.md:58-70`，`477b4f4`）：每顆 plugin 的欄位、預設值、說明
  * 從它自己的設定宣告轉出來；**回呼驗證這類轉不出來的限制標成不完整（partial），不靜靜丟掉**。
@@ -18,7 +18,7 @@
  *
  * `refine` 與 `superRefine` 在 zod 裡是同一種檢查，分不出來，一律叫 `refine`。
  *
- * ## pattern 的可攜檢查（[#1560](https://github.com/DemianLi/nexus-agent/issues/1560) N0043）
+ * ## pattern 的可攜檢查
  *
  * `.regex()` 在 zod 裡是一顆 `string_format` 檢查，`z.toJSONSchema` 把它的 `source` 原樣寫成 `pattern`。**但同一個 source 在兩邊的
  * 語意不一樣**：JSON Schema 的 `pattern` 以 Unicode 語意比對，serve 用原生 `RegExp`（沒有 `u` 旗標時以 UTF-16 code unit 比對），
@@ -28,8 +28,7 @@
  *
  * ## 放在這裡的理由
  *
- * 轉換程式獨立成函式、放在套件裡（dsh 的轉換函式在 app-boot 套件，檢視工具是另一個套件）：命令列的規格表用它，
- * 原本打算 Creator 的唯讀檢視也用同一份、**只寫一份**（#741 的拍板）；Creator 於 2026-10-10 判過不做（#714），所以現在只有命令列的規格表用它。`Config` 的型別就在這個套件
+ * 轉換程式獨立成函式、放在套件裡（dsh 的轉換函式在 app-boot 套件，檢視工具是另一個套件）。`Config` 的型別就在這個套件
  * （{@link NexusPlugin.Config}），也已經相依 zod。
  *
  * @module

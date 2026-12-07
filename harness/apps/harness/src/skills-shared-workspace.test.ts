@@ -1,40 +1,39 @@
 /**
- * serve 的新 thread 讀得到部署方放在 `--workspace/skills/` 的技能（[#1928](https://github.com/DemianLi/nexus-agent/issues/1928)）。
+ * serve 的新 thread 讀得到部署方放在 `--workspace/skills/` 的技能。
  *
- * 新 thread 有私有可寫根，`--workspace` 退成唯讀的 `/shared`（#1775）。技能來源寫的是工作區裡的 `/skills/`，在有共用區的 thread
+ * 新 thread 有私有可寫根，`--workspace` 退成唯讀的 `/shared`。技能來源寫的是工作區裡的 `/skills/`，在有共用區的 thread
  * 上換成 `/shared/skills/`（`@nexus/core` 的 `threadSkillSources`）。三條路各一盞：模型的清單（`request/system`）、人打的 `/名字`
  * （`skill-invocation` 那一則）、`skill.list`。都走真的 `runServe` 與產品的 placer（不給 `workspaceRootOf`），模型換成腳本。
  *
  * **零憑證、零外部連線**。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { foldTurn, serveClient, useCleanup } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { THREAD_ROOTS_DIR_NAME } from './thread-roots.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+const { track } = useCleanup();
 
 function scratch(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = tempDir(prefix);
   chmodSync(dir, 0o700);
-  temporary.push(dir);
   return dir;
 }
 
@@ -157,15 +156,11 @@ describe('新 thread 讀 --workspace/skills/（經 /shared）', () => {
   }, 90000);
 
   it('skill.list：一句話都還沒說就列得到 [deploy, normal]，路徑在 /shared/skills/ 底下', async () => {
-    const serving = await serveOn(deployerWorkspace(), [{ content: '好。' }]);
-    try {
-      expect(await skillNames(serving.client, 't-list')).toEqual([
-        ['deploy', '/shared/skills/deploy/SKILL.md', '部署方的 deploy。'],
-        ['normal', '/shared/skills/normal/SKILL.md', '部署方的 normal。'],
-      ]);
-    } finally {
-      await serving.close();
-    }
+    const serving = track(await serveOn(deployerWorkspace(), [{ content: '好。' }]));
+    expect(await skillNames(serving.client, 't-list')).toEqual([
+      ['deploy', '/shared/skills/deploy/SKILL.md', '部署方的 deploy。'],
+      ['normal', '/shared/skills/normal/SKILL.md', '部署方的 normal。'],
+    ]);
   }, 90000);
 });
 

@@ -1,17 +1,16 @@
 /**
- * JSONL 後端的唯讀那兩條：`list` 與 `open(id, 'read')`（[#665](https://github.com/DemianLi/nexus-agent/issues/665)），
- * 以及給產品路徑外的讀方用的接縫（`readSessionEntry`、`sessionPathsIn`，#1857）、header 解析與會話根的格子列舉。
+ * JSONL 後端的唯讀那兩條：`list` 與 `open(id, 'read')`，
+ * 以及給產品路徑外的讀方用的接縫（`readSessionEntry`、`sessionPathsIn`）、header 解析與會話根的格子列舉。
  * 契約見 `@nexus/core` 的 `session-store.ts`；檔名本身的單元測試在 `@nexus/core` 的 `session-filename.test.ts`。
  *
- * 會話都經後端寫；要壞掉、版本太新、舊兩檔佈局的才手寫。
+ * 會話都經後端寫；要壞掉、版本太新、舊版本的世代檔、舊兩檔佈局（只驗它被拒）的才手寫。
  */
 
 import { existsSync } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   SESSION_LOG_FORMAT_VERSION,
@@ -24,9 +23,9 @@ import {
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 
+import { useCleanup } from './fixtures.js';
 import {
   createJsonlSessionStore,
-  legacyTwoFilePathsIn,
   listSessionStoreDirectories,
   openJsonlSessionStore,
   parseHeader,
@@ -36,16 +35,20 @@ import {
   sessionPathsIn,
 } from './jsonl-session-store.js';
 import type { SessionDirent, SessionEntry, StableReadFileSystem } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION, rewriteSessionHeader } from './session-files.fixture.js';
+import {
+  LEGACY_TWO_FILE_FORMAT_VERSION,
+  rewriteSessionHeader,
+  writeGenerationFile,
+  writeLegacyTwoFile,
+} from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
 
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-store-read-'));
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+const { defer } = useCleanup();
+beforeEach(() => {
+  dir = tempDir('nexus-store-read-');
 });
 
 /** 寫在磁碟上的 header：`version` 可以是任何一版（舊的寫方、比這一版新的寫方）。讀回來才轉譯成這一版。 */
@@ -53,11 +56,6 @@ type OnDiskHeader = Omit<StoredSessionHeader, 'version'> & { readonly version: n
 
 function header(id: string, extra: Partial<OnDiskHeader> = {}): OnDiskHeader {
   return { version: SESSION_LOG_FORMAT_VERSION, id, createdAt: 1, cwd: '/tmp', ...extra };
-}
-
-/** 手寫舊兩檔用的 header：版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}（版本 52 起舊路徑上的 header 是墓碑）。 */
-function legacyHeader(id: string, extra: Partial<OnDiskHeader> = {}): OnDiskHeader {
-  return header(id, { version: LEGACY_TWO_FILE_FORMAT_VERSION, ...extra });
 }
 
 /** 這一版寫方給 `create` 的 header。 */
@@ -102,11 +100,14 @@ async function writeGeneration(id: string, version: number): Promise<void> {
   );
 }
 
-/** 手寫一份舊兩檔：header 與日誌本文。 */
-async function writeLegacy(id: string, body: string): Promise<void> {
-  const paths = legacyTwoFilePathsIn(dir, id);
-  await writeFile(paths.header, JSON.stringify(legacyHeader(id)));
-  await writeFile(paths.log, body);
+/** 手寫一份第一行讀不懂的世代檔。 */
+async function writeBrokenGeneration(id: string): Promise<void> {
+  const sessionDirectory = join(dir, sessionDirectoryName(id));
+  await mkdir(sessionDirectory, { recursive: true });
+  await writeFile(
+    join(sessionDirectory, generationLogFilename(SESSION_LOG_FORMAT_VERSION)),
+    '{壞的\n',
+  );
 }
 
 /** 目錄裡（含會話目錄）每個檔的相對路徑與內容：唯讀的兩條前後要一模一樣。 */
@@ -139,16 +140,17 @@ describe('list', () => {
     expect(unreadable).toBe(0);
   });
 
-  it('header 讀不懂、版本太新、檔名對不上 id 的不列，但數出來', async () => {
+  it('header 讀不懂、版本太新、目錄名對不上 id、舊兩檔的不列，但數出來', async () => {
     await written('good');
-    await writeFile(join(dir, 'broken.header.json'), '{壞的');
+    await writeBrokenGeneration('broken');
     await writeGeneration('future', SESSION_LOG_FORMAT_VERSION + 1);
-    // `open('renamed')` 照 id 算檔名，找不到這一份：列了也打不開。
-    await writeFile(join(dir, 'moved.header.json'), JSON.stringify(legacyHeader('renamed')));
+    // `open('renamed')` 照 id 算目錄名，找不到這一份：列了也打不開。
+    await writeGenerationFile(dir, 'moved', SESSION_LOG_FORMAT_VERSION, '', { id: 'renamed' });
+    await writeLegacyTwoFile(dir, 'old');
 
     const { sessions, unreadable } = await openJsonlSessionStore({ directory: dir }).list();
     expect(sessions.map(({ header: h }) => h.id)).toEqual(['good']);
-    expect(unreadable).toBe(3);
+    expect(unreadable).toBe(4);
   });
 
   it('存放處還不存在：空的，不拋；不動任何檔', async () => {
@@ -182,29 +184,15 @@ describe('list', () => {
     expect(await revision()).not.toBe(appended);
   });
 
-  it('revision（舊兩檔）：只有 header 被等長改寫也會變', async () => {
-    const paths = legacyTwoFilePathsIn(dir, 'old');
-    await writeFile(paths.header, JSON.stringify(legacyHeader('old', { cwd: '/tm1' })));
-    await writeFile(paths.log, `${JSON.stringify(event(0))}\n`);
-    const store = openJsonlSessionStore({ directory: dir });
-    const first = (await store.list()).sessions[0]!.revision;
-
-    await writeFile(paths.header, JSON.stringify(legacyHeader('old', { cwd: '/tm2' })));
-    expect((await store.list()).sessions[0]!.revision).not.toBe(first);
-  });
-
   it('不拿租約、不讀本文：別的把手握著照樣列，一個位元組都不改', async () => {
     await written('held', 2);
     await appendFile(logOf('held'), '{"半行');
     const holder = await openJsonlSessionStore({ directory: dir }).resume('held');
-    try {
-      const before = await snapshot();
-      const { sessions } = await openJsonlSessionStore({ directory: dir }).list();
-      expect(sessions.map(({ header: h }) => h.id)).toEqual(['held']);
-      expect(await snapshot()).toEqual(before);
-    } finally {
-      await holder.stored.close();
-    }
+    defer(() => holder.stored.close());
+    const before = await snapshot();
+    const { sessions } = await openJsonlSessionStore({ directory: dir }).list();
+    expect(sessions.map(({ header: h }) => h.id)).toEqual(['held']);
+    expect(await snapshot()).toEqual(before);
   });
 });
 
@@ -213,26 +201,26 @@ describe("open(id, 'read')", () => {
     await written('held', 2);
     await appendFile(logOf('held'), '{"type":"turn/end","seq":');
     const holder = await openJsonlSessionStore({ directory: dir }).resume('held');
-    try {
-      const before = await snapshot();
-      const reader = await openJsonlSessionStore({ directory: dir }).open('held', 'read');
-      expect((await reader.read()).map((e) => e.seq)).toEqual([0, 1]);
-      expect(await snapshot()).toEqual(before);
-    } finally {
-      await holder.stored.close();
-    }
+    defer(() => holder.stored.close());
+    const before = await snapshot();
+    const reader = await openJsonlSessionStore({ directory: dir }).open('held', 'read');
+    expect((await reader.read()).map((e) => e.seq)).toEqual([0, 1]);
+    expect(await snapshot()).toEqual(before);
   });
 
-  it('比這一版舊的舊兩檔：不遷移、不寫墓碑、不截尾巴，交出的 header 轉譯成這一版', async () => {
-    // 這一條不另開續接把手：續接會先把舊兩檔遷成世代檔，就量不到唯讀直接讀舊兩檔。
+  it('比這一版舊的世代檔：不遷移、不截尾巴，交出的 header 轉譯成這一版', async () => {
+    // 這一條不另開續接把手：續接會先把它遷成這一版的世代檔，就量不到唯讀直接讀舊版本的世代檔。
     expect(LEGACY_TWO_FILE_FORMAT_VERSION).toBeLessThan(SESSION_LOG_FORMAT_VERSION);
-    await writeLegacy(
+    await writeGenerationFile(
+      dir,
       'old',
+      LEGACY_TWO_FILE_FORMAT_VERSION,
       `${JSON.stringify(event(0))}\n${JSON.stringify(event(1))}\n{"type":"turn/end","seq":`,
+      { cwd: '/tmp' },
     );
     const before = await snapshot();
     const reader = await openJsonlSessionStore({ directory: dir }).open('old', 'read');
-    // 磁碟上的 header 不動（下面的 snapshot 比對）；交出來的 header 轉譯成這一版，原版號在 storedFormatVersion（#1856）。
+    // 磁碟上的世代檔不動（下面的 snapshot 比對）；交出來的 header 轉譯成這一版，原版號在 storedFormatVersion。
     expect(reader.header.version).toBe(SESSION_LOG_FORMAT_VERSION);
     expect(reader.storedFormatVersion).toBe(LEGACY_TWO_FILE_FORMAT_VERSION);
     expect((await reader.read()).map((e) => e.seq)).toEqual([0, 1]);
@@ -263,7 +251,7 @@ describe("open(id, 'read')", () => {
       ].join('\n'),
     );
     const reader = await openJsonlSessionStore({ directory: dir }).open('torn', 'read');
-    // #1508：壞行與它之後沒收尾的行是當機留下的尾巴，recoverable 丟掉；撕裂的 turn/end 沒有換行，不算收尾。
+    // 壞行與它之後沒收尾的行是當機留下的尾巴，recoverable 丟掉；撕裂的 turn/end 沒有換行，不算收尾。
     expect((await reader.read()).map((e) => e.seq)).toEqual([0]);
     expect((await reader.read({ salvage: true })).map((e) => e.seq)).toEqual([0, 3]);
   });
@@ -289,15 +277,18 @@ describe("open(id, 'read')", () => {
     }
   });
 
-  it('找不到、版本太新、header 記的 id 對不上：各拋各的', async () => {
+  it('找不到、版本太新、舊兩檔、header 記的是別的 id：各拋各的', async () => {
     const store = openJsonlSessionStore({ directory: dir });
     await expect(store.open('nobody', 'read')).rejects.toBeInstanceOf(SessionNotFoundError);
     await writeGeneration('future', SESSION_LOG_FORMAT_VERSION + 1);
     await expect(store.open('future', 'read')).rejects.toBeInstanceOf(
       SessionFormatUnsupportedError,
     );
-    await writeFile(join(dir, 'moved.header.json'), JSON.stringify(legacyHeader('renamed')));
-    await expect(store.open('moved', 'read')).rejects.toBeInstanceOf(SessionCorruptionError);
+    await writeLegacyTwoFile(dir, 'old');
+    await expect(store.open('old', 'read')).rejects.toBeInstanceOf(SessionFormatUnsupportedError);
+    // 目錄名是 moved、header 行記的是 renamed：那一份是別的 id 的，當沒有這一份。
+    await writeGenerationFile(dir, 'moved', SESSION_LOG_FORMAT_VERSION, '', { id: 'renamed' });
+    await expect(store.open('moved', 'read')).rejects.toBeInstanceOf(SessionNotFoundError);
     // 找不到的那一次不留鎖檔（會話目錄裡也沒有）。
     expect(
       (await readdir(dir, { recursive: true })).filter((name) => name.endsWith('.lock')),
@@ -344,7 +335,7 @@ describe('readSessionEntry：讀一份會話的接縫（#1857 C）', () => {
         paths.push(path);
         return statResults.shift()!;
       },
-      // 舊兩檔的 header 也經同一個 fs 讀（#1559 的 revision 要對到同一份讀法），讀真檔；日誌本文才換成假的。
+      // 其餘的檔讀真檔；日誌本文才換成假的。
       readFile: async (path) =>
         path === logOf('a') ? Buffer.from(reads.shift()!) : readFile(path),
     };
@@ -357,10 +348,11 @@ describe('readSessionEntry：讀一份會話的接縫（#1857 C）', () => {
 
   it('分類跟 list 一致：只有 header 是零顆、讀不懂與版本太新照拋、不是 header 檔或讀之前不見了是 undefined', async () => {
     await written('good', 2);
-    await writeFile(join(dir, 'lonely.header.json'), JSON.stringify(legacyHeader('lonely')));
-    await writeFile(join(dir, 'broken.header.json'), '{壞的');
+    await writeGeneration('lonely', SESSION_LOG_FORMAT_VERSION);
+    await writeBrokenGeneration('broken');
     await writeGeneration('future', SESSION_LOG_FORMAT_VERSION + 1);
-    await writeFile(join(dir, 'moved.header.json'), JSON.stringify(legacyHeader('renamed')));
+    await writeGenerationFile(dir, 'moved', SESSION_LOG_FORMAT_VERSION, '', { id: 'renamed' });
+    await writeLegacyTwoFile(dir, 'old');
     await writeFile(join(dir, 'good.header.json.0123456789ab.tmp'), '{殘留');
 
     const outcome = async (
@@ -380,13 +372,14 @@ describe('readSessionEntry：讀一份會話的接縫（#1857 C）', () => {
         recovery: 'strict',
       }).events,
     ).toHaveLength(2);
-    const lonely = (await outcome('lonely.header.json')) as SessionEntry;
+    const lonely = (await outcome(sessionDirectoryEntry('lonely'))) as SessionEntry;
     expect((await lonely.readBody()).byteLength).toBe(0);
-    expect(await outcome('broken.header.json')).toBe(SessionCorruptionError.name);
+    expect(await outcome(sessionDirectoryEntry('broken'))).toBe(SessionCorruptionError.name);
     expect(await outcome(sessionDirectoryEntry('future'))).toBe(SessionFormatUnsupportedError.name);
     // 檔名基底對不上 id 不歸接縫判：交出來，列表自己算讀不懂。
-    const moved = (await outcome('moved.header.json')) as SessionEntry;
+    const moved = (await outcome(sessionDirectoryEntry('moved'))) as SessionEntry;
     expect([moved.name, moved.header.id]).toEqual(['moved', 'renamed']);
+    expect(await outcome('old.header.json')).toBe(SessionFormatUnsupportedError.name);
     // 舊路徑上的墓碑不是一份會話：會話目錄那一項代表它。
     for (const name of [
       'good.header.json',
@@ -398,10 +391,10 @@ describe('readSessionEntry：讀一份會話的接縫（#1857 C）', () => {
     }
     expect(await outcome('gone.header.json')).toBeUndefined();
 
-    // 同一個目錄，list 的分類：讀得到的兩份，讀不懂的三份（壞的、太新、檔名對不上）。
+    // 同一個目錄，list 的分類：讀得到的兩份，讀不懂的四份（壞的、太新、目錄名對不上、舊兩檔）。
     const { sessions, unreadable } = await openJsonlSessionStore({ directory: dir }).list();
     expect(sessions.map(({ header: h }) => h.id).sort()).toEqual(['good', 'lonely']);
-    expect(unreadable).toBe(3);
+    expect(unreadable).toBe(4);
   });
 
   it('acceptNewer 照傳給 header 的讀法：比這一版新的照讀，原版號另交', async () => {
@@ -471,7 +464,7 @@ function futureEvent(seq: number, extra: Record<string, unknown> = {}): string {
 }
 
 /**
- * 不認得的種類：沒標可忽略就整份拒絕，標了就原樣放行（[#507](https://github.com/DemianLi/nexus-agent/issues/507)）。
+ * 不認得的種類：沒標可忽略就整份拒絕，標了就原樣放行。
  * 守衛在**讀方**（解析本文那一步），所以唯讀打開、續接、離線掃描三條各有一個斷言。
  */
 describe('不認得的事件種類', () => {
@@ -552,7 +545,7 @@ describe('不認得的事件種類', () => {
         recovery: 'strict',
       }),
     ).toThrow(SessionCorruptionError);
-    // 不先報不認得的話，recoverable 會把新版行程寫的事件當成壞尾，靜靜丟掉（#1508）。
+    // 不先報不認得的話，recoverable 會把新版行程寫的事件當成壞尾，靜靜丟掉。
     const reader = await openJsonlSessionStore({ directory: dir }).open('both', 'read');
     await expect(reader.read()).rejects.toBeInstanceOf(SessionEventUnsupportedError);
   });

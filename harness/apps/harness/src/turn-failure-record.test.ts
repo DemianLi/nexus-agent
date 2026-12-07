@@ -1,6 +1,5 @@
 /**
- * 模型失敗的紀錄：欄位驗證、凍結、供應商措辭的額度與超窗、`UNKNOWN` 失敗的原因鏈
- * （[#1557](https://github.com/DemianLi/nexus-agent/issues/1557)，成熟度地圖 #1499 的 `N0471`／`N0478`／`N0479`／`N0480`）。
+ * 模型失敗的紀錄：欄位驗證、凍結、供應商措辭的額度與超窗、`UNKNOWN` 失敗的原因鏈。
  *
  * 分兩層：
  *
@@ -27,11 +26,15 @@ import { tool } from 'langchain';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { classifyFailedAttempt, classifyTurnFailure, turnFailureOf } from './live-model.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
+
+const { defer } = useCleanup();
 
 /** 一顆 `toString` 會拋錯的值。 */
 const hostile = (): object => ({
@@ -326,7 +329,7 @@ describe('整條產品路徑（createNexusAgent＋ThreadPump）', () => {
       turns: [{ content: '好' }],
     });
     const built = await createNexusAgent({ model, checkpointer: new MemorySaver(), plugins });
-    const agent = built.agent as unknown as PumpAgent;
+    const agent = built.agent;
     const pump = new ThreadPump(
       wrapAgent === undefined ? agent : wrapAgent(agent),
       'turn-failure-record',
@@ -367,11 +370,13 @@ describe('整條產品路徑（createNexusAgent＋ThreadPump）', () => {
 
   it('拋出來的值 toString 會拋錯：turn/failed 照樣寫成（UNKNOWN、固定字），不丟出原本的錯誤以外的東西', async () => {
     const value = hostile();
-    const { failed, thrown } = await failedEvents([], (agent) => ({
-      streamEvents: () => Promise.reject(value),
-      getState: (config) => agent.getState(config),
-      updateState: (config, values) => agent.updateState!(config, values),
-    }));
+    const { failed, thrown } = await failedEvents([], (agent) =>
+      fakePumpAgent({
+        streamEvents: () => Promise.reject(value),
+        getState: (config) => agent.getState(config),
+        appendLoggedMessages: (config, messages) => agent.appendLoggedMessages(config, messages),
+      }),
+    );
     expect(failed).toHaveLength(1);
     expect(failed[0]!.error.code).toBe('UNKNOWN');
     expect(failed[0]!.message).toBe(LLM_FAILURE_FALLBACK_MESSAGE);
@@ -404,35 +409,32 @@ describe('收回那一步（#withdraw）失敗：同一支記法', () => {
       checkpointer: new MemorySaver(),
       plugins: [dangerPlugin],
     });
-    const real = built.agent as unknown as PumpAgent;
+    const real = built.agent;
     let broken = false;
-    const agent: PumpAgent = {
+    const agent = fakePumpAgent({
       streamEvents: (input, config) => real.streamEvents(input, config),
-      getState: (config) => (broken ? Promise.reject(hostile()) : real.getState(config)),
-      updateState: (config, values) => real.updateState!(config, values),
-    };
+      getState: (config) => real.getState(config),
+      danglingCalls: (config, events) =>
+        broken ? Promise.reject(hostile()) : real.danglingCalls(config, events),
+      appendLoggedMessages: (config, messages) => real.appendLoggedMessages(config, messages),
+    });
     const pump = new ThreadPump(agent, 'turn-failure-withdraw');
     const detach = built.attachSession(pump.sessions);
-    try {
-      await pump.submit({ kind: 'message', text: '做危險的事' });
-      expect(pump.awaitingInput).toBe(true);
-      broken = true;
-      expect(pump.cancel()).toBe('withdrawn');
-      await pump.whenIdle().catch(() => undefined);
-      const failed = [...pump.sessions.root.events]
-        .filter((event) => event.type === 'turn/failed')
-        .map(
-          (event) => event.data as { message: string; error: { code: string; message: string } },
-        );
-      expect(failed).toHaveLength(1);
-      expect(failed[0]!.message).toBe(LLM_FAILURE_FALLBACK_MESSAGE);
-      expect(failed[0]!.error).toMatchObject({
-        code: 'UNKNOWN',
-        message: LLM_FAILURE_FALLBACK_MESSAGE,
-      });
-    } finally {
-      detach();
-      await built.dispose();
-    }
+    defer(() => built.dispose());
+    defer(() => void detach());
+    await pump.submit({ kind: 'message', text: '做危險的事' });
+    expect(pump.awaitingInput).toBe(true);
+    broken = true;
+    expect(pump.cancel()).toBe('withdrawn');
+    await pump.whenIdle().catch(() => undefined);
+    const failed = [...pump.sessions.root.events]
+      .filter((event) => event.type === 'turn/failed')
+      .map((event) => event.data as { message: string; error: { code: string; message: string } });
+    expect(failed).toHaveLength(1);
+    expect(failed[0]!.message).toBe(LLM_FAILURE_FALLBACK_MESSAGE);
+    expect(failed[0]!.error).toMatchObject({
+      code: 'UNKNOWN',
+      message: LLM_FAILURE_FALLBACK_MESSAGE,
+    });
   }, 30_000);
 });

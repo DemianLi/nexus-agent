@@ -1,5 +1,5 @@
 /**
- * `errorChain`：診斷文字要帶出 cause 鏈與聚合成員，而且任何奇怪的值都不能讓它拋（#1511）。
+ * `errorChain`：診斷文字要帶出 cause 鏈與聚合成員，而且任何奇怪的值都不能讓它拋。
  */
 
 import { describe, expect, it } from 'vitest';

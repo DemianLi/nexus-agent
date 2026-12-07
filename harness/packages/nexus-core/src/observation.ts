@@ -30,26 +30,14 @@
  * 之間有縫。這跟 `ContainedFilesystemBackend` 已經明文接受的那條同型（policy fence，
  * 不是 kernel boundary）。
  *
- * **讀檔記的版本可以由 backend 回報**（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）：backend 讀的時候就把版本交上來
+ * **讀檔記的版本可以由 backend 回報**：backend 讀的時候就把版本交上來
  * （{@link noteReadVersion}），這裡記它，不必為了版本再問一次。沒回報的，由 `look` 問：先 {@link FILE_VERSION}，再 `readRaw`。
  * 回報的與寫前比對的 token 必須逐字相同——`harness/apps/harness` 的 `contained-read-window.test.ts` 釘著。
  *
- * **寫與改前的比對先問 stat**（[#2030](https://github.com/DemianLi/nexus-agent/issues/2030)）：掛了 {@link FILE_VERSION} 的 backend
+ * **寫與改前的比對先問 stat**：掛了 {@link FILE_VERSION} 的 backend
  * 用 stat 組版本、不讀內容，token 的形狀由 backend 自己決定。沒有這一格的 backend 整份 `readRaw`，算 {@link versionOf}。
  *
- * **規則寫在系統提示詞，照 dsh**（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563)）。dsh 的 `write`、`edit` 各用一個
- * `ctx.systemPrompt.section`（`packages/fs/tool-fs/src/write.ts:63-71`、`edit.ts:76-83`，`687f282e`），工具在場才寫：
- * 「Read an existing file before overwriting it with write (the default fs-observation-policy requires it) and prefer edit for targeted changes.」、
- * 「Read a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.」
- * 工具描述本身只有一句「Create or fully replace a UTF-8 text file.」／「Edit an existing UTF-8 text file by replacing literal text.」。
- * 這裡一樣是一段（{@link OBSERVATION_SECTION}）：{@link observationGuidance} 看這一輪送給模型的工具清單裡有沒有 `write_file`／`edit_file`，
- * 有才接；句子用 dsh 原句，只把工具名換成我們的（`write`→`write_file`、`edit`→`edit_file`，機械對應，不算偏離）。
- * 模型看得到這句才不會每碰一個新檔都先撞一次牆。策略沒掛（`observationPolicy: false`）就不會有這句。
- *
- * 以前這一段登記成「偏離二：dsh 把它寫進工具描述」，那是寫錯的說明（沒有核原始碼），已更正：規則本來就在系統提示詞的 section。
- *
- * **鍵的範圍：** {@link observationKey} 只看得到兩層路由，見該函式的說明。TODO(#1910)：{@link createObservationListener}
- * 多收 `offWorkspacePrefixes()`、由 `fold.ts` 交進來就看得到全部前綴。
+ * **鍵的範圍：** {@link observationKey} 只看得到兩層路由，見該函式的說明。
  *
  * @module
  */
@@ -59,13 +47,10 @@ import { posix } from 'node:path';
 
 import { adaptBackendProtocol } from 'deepagents';
 import type { AnyBackendProtocol } from 'deepagents';
-import type { NexusPlugin } from './plugin.js';
 import { toolNameOfCall } from './tool-call-step.js';
 import { TOOL_ERROR_PREFIX } from './tool-events.js';
 import { freshTextResult } from './tool-pipeline.js';
 import type { CoreToolListener, PipelineExecuteResult } from './tool-pipeline.js';
-import { MIDDLE_SECTION_ORDERS } from './prompt-sections.js';
-import type { MiddleSection } from './prompt-sections.js';
 
 /** 先讀後改的名字常數：不對應 stack 裡任何一格，監聽者也不帶名字；`@nexus/core` 主入口轉出它。 */
 export const OBSERVATION_POLICY_MIDDLEWARE_NAME = 'nexusFileObservationPolicy';
@@ -85,43 +70,6 @@ export const OBSERVED_READ_TOOL = 'read_file';
 export const OBSERVED_WRITE_TOOL = 'write_file';
 /** 見 {@link OBSERVED_READ_TOOL}。 */
 export const OBSERVED_EDIT_TOOL = 'edit_file';
-
-/**
- * 先讀後改的兩句系統提示（dsh `write.ts:63-71`、`edit.ts:76-83` 的原句；工具名換成我們的）。**這兩句是機制的一部分，不是註解**：
- * 沒有它們，模型每碰一個新檔都得先撞一次牆才學會，而省掉那一輪往返正是這件事的主要價值。
- *
- * @param tools - 這一輪送給模型的工具名。`write_file`、`edit_file` 各自在場才寫各自那一句（`write` 那句在 `edit_file` 也在場時多一小段）。
- * @returns 要接在系統提示後面的文字；兩個工具都不在場時是空字串。
- */
-export function observationGuidance(tools: ReadonlySet<string>): string {
-  const sections: string[] = [];
-  if (tools.has(OBSERVED_WRITE_TOOL)) {
-    sections.push(
-      `Read an existing file before overwriting it with ${OBSERVED_WRITE_TOOL} (the default fs-observation-policy requires it)` +
-        (tools.has(OBSERVED_EDIT_TOOL)
-          ? ` and prefer ${OBSERVED_EDIT_TOOL} for targeted changes`
-          : '') +
-        '.',
-    );
-  }
-  if (tools.has(OBSERVED_EDIT_TOOL)) {
-    sections.push(
-      'Read a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.',
-    );
-  }
-  return sections.join('\n\n');
-}
-
-/**
- * 先讀後改那一段（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）：規則要在模型動手之前就講給它聽，理由與出處見檔頭。
- * 照這一格看到的工具名現算（{@link observationGuidance}），兩個工具都不在場時這一次不接。由 fold 掛在核准閘門內側的 `observationPrompt` 那一格。
- */
-export const OBSERVATION_SECTION: MiddleSection = {
-  name: 'nexus:fs-observation',
-  order: MIDDLE_SECTION_ORDERS.FS_OBSERVATION,
-  separator: '\n\n',
-  text: (context) => observationGuidance(new Set(context.tools)),
-};
 
 /**
  * 一次權威觀測。
@@ -159,7 +107,7 @@ function versionOf(data: unknown): string {
 /**
  * `FileData.content` 在 v1 是行陣列、v2 是字串或位元組。認不得的一律當空字串。
  *
- * **位元組要解碼**（[#1776](https://github.com/DemianLi/nexus-agent/issues/1776)）：基座對非文字副檔名（`.png`…）的 `readRaw` 回位元組。
+ * **位元組要解碼**：基座對非文字副檔名（`.png`…）的 `readRaw` 回位元組。
  * 當成空字串的話，版本只剩 `modified_at`，同一毫秒內的改寫抓不到。所以位元組解碼：fatal UTF-8、開頭的 BOM 留著（`ignoreBOM: true`）；
  * 解不開的（真的二進位檔）仍是空字串——那一格只剩 `modified_at` 的弱點，同上面 {@link versionOf} 所述。
  */
@@ -178,7 +126,7 @@ function contentText(content: unknown): string {
 }
 
 /**
- * 版本 token 的雜湊與長度，**可以分段餵**（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）。
+ * 版本 token 的雜湊與長度，**可以分段餵**。
  *
  * djb2 本來就是逐字元累加，分段算的結果與整份一次算相同。{@link versionOf} 用它；沒有 stat 的 backend 要回報版本也得用這同一份，
  * 兩邊才不會各算各的。
@@ -219,7 +167,7 @@ interface ReadVersionSlot {
 const currentReadVersion = new AsyncLocalStorage<ReadVersionSlot>();
 
 /**
- * backend 讀完一個檔之後回報版本（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）。`read_file` 成功時
+ * backend 讀完一個檔之後回報版本。`read_file` 成功時
  * 「先讀後改」直接記這一個，不必為了記版本再讀一次。不在 `read_file` 裡時什麼都不做。
  *
  * **只有掛了 {@link FILE_VERSION} 的 backend 才該叫它**，而且回報的要是那一格會給的同一個 token（讀內容的那個已開檔的 stat）。
@@ -233,7 +181,7 @@ export function noteReadVersion(version: string): void {
 }
 
 /**
- * backend 不讀內容、只看 stat 就給得出版本的那個方法（[#2030](https://github.com/DemianLi/nexus-agent/issues/2030)）。
+ * backend 不讀內容、只看 stat 就給得出版本的那個方法。
  * 基座的 `BackendProtocol` 沒有這一格，所以掛在一個 symbol 上，不跟基座日後的方法名撞。
  *
  * 實作了它的 backend，寫與改前的比對只做 stat；沒實作的（例如記憶體的 `StateBackend`）整份 `readRaw` 算 {@link versionOf}。
@@ -303,9 +251,9 @@ function defaultOf(level: unknown): unknown {
 const MAX_ROUTE_DEPTH = 8;
 
 /**
- * 觀測紀錄的鍵：**同一個檔的不同寫法收成同一把**（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563) N0333）。
+ * 觀測紀錄的鍵：**同一個檔的不同寫法收成同一把**。
  *
- * 紀錄以前直接用模型給的原字串當鍵，所以 `a.txt`、`/a.txt`、`./a.txt`、`dir//a.txt` 是四個檔：讀 `a.txt` 再改 `/a.txt` 被回 `FS_NOT_OBSERVED`。
+ * 直接用模型給的原字串當鍵，`a.txt`、`/a.txt`、`./a.txt`、`dir//a.txt` 就是四個檔：讀 `a.txt` 再改 `/a.txt` 被回 `FS_NOT_OBSERVED`。
  * 但後端把它們解成同一個檔（virtual mode 的 `resolvePath` 前面補 `/`、`normalize`）。鍵是 `路由前綴＋'\0'＋posix.normalize('/' + 去掉前綴的部分)`：
  *
  * - **路由前綴用跟 `CompositeBackend.getBackendAndKey` 一樣的判準**（`deepagents@1.13.1`，`dist/langsmith-zm0ILQsV.js:1123-1129`）：一層一層看，
@@ -316,7 +264,6 @@ const MAX_ROUTE_DEPTH = 8;
  *   `routePrefixes`、不留 `getBackendAndKey` 與 `default`，所以沒辦法用基座自己的 `getBackendAndKey` 一路走到底，也看不到第三層以後的前綴。
  *   看不到的那幾層裡，不同路由的同名檔會被當成同一個檔：結果只會是**錯誤碼不準**（`FS_STALE_VERSION` 而不是 `FS_NOT_OBSERVED`），不會放行——
  *   `staleness` 拿這次呼叫的原路徑問後端，版本對不上就拒絕。
- *   TODO(#1910)：{@link createObservationListener} 多收 `offWorkspacePrefixes()`、由 `fold.ts` 交進來就看得到全部前綴。
  *   另一個殘留：看不到的那幾層裡鍵相同的兩個不同檔，若版本 token 也撞號（同一毫秒 mtime、同長度、同 djb2），讀其中一個會讓另一個被放行；實務上可以忽略。
  * - 含 `..` 段的路徑不收（鍵是原字串）：後端會拒絕它，`normalize` 卻會把它折成別的檔的名字，讓一次失敗的讀誤記到那個檔身上。
  *
@@ -417,11 +364,10 @@ export function createObservationListener(
    * 同一條界線：「直接 `ctx.fs` 读取不会发出 `fs/observed`」。我們的判準只能是工具交回
    * 來的那則訊息是不是錯誤——版本照樣從 backend 取，那一格沒變。
    *
-   * @param path - 這次的目標。
    * @param readFailed - 這次讀取的工具結果是不是錯誤。變更路徑上一律 `false`。
    */
   const observe = async (path: string, readFailed = false, reported?: string): Promise<void> => {
-    // 讀成功、而且 backend 已經回報版本：記它，不再問一次（#1530）。失敗的讀不會有回報。
+    // 讀成功、而且 backend 已經回報版本：記它，不再問一次。失敗的讀不會有回報。
     if (!readFailed && reported !== undefined) {
       observed.set(keyOf(path), { kind: 'present', version: reported });
       return;
@@ -505,38 +451,6 @@ export function createObservationListener(
  *
  * **承重的常數**：{@link ./fold.ts | foldRegistry} 拿它去問
  * {@link ./registry.ts | DisabledEntryView}，所以它是「這一顆被明著關掉了」的唯一鍵。
- * 刻意不是條目的 `id`——id 是使用者的 patch 改得動的字串
- * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 刻意不是條目的 `id`——id 是使用者的 patch 改得動的字串。
  */
 export const OBSERVATION_POLICY_PLUGIN_NAME = 'observation-policy';
-
-/**
- * 「先讀後改」的**設定條目**（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
- *
- * **它一顆服務都不註冊，`apply` 是空的。** 這不是漏寫，是照抄 dsh：那側
- * `fs-observation-policy` 的檔頭第一句就是「Event-only filesystem observation policy;
- * **it registers no service**」。原因在這一顆**沒有設定**——`FoldOptions.observationPolicy`
- * 是 `boolean` 不是物件，dsh base 那一列（`packages/bundle/base/cordis.patch.yml:264`，
- * `ddefc45`）也沒有 `config`。
- *
- * 所以它跟 {@link ./repeat-reminder.ts | repeatReminderPlugin} 差一格：那邊是四態，這邊
- * **只有三態**。「條目提供了服務」與「這次組裝沒有經過部署設定層」兩格的正確答案都是
- * 「照預設開著」，一顆只能表達「開著」的服務因此帶不了任何資訊。真正要分的只有一件事
- * ——**有沒有被明著關掉**，而那件事 `disabledEntries` 已經記著了。
- *
- * **因此這一列沒有 `config`**：沒有 Config schema，寫了也沒有作用——`parseEntryConfig` 照 dsh 原樣交給 `apply`、
- * 不驗，產品路徑上啟動時印一句警告（見 {@link ./plugin.ts | parseEntryConfig}）。
- *
- * **偏離登記**同 {@link ./repeat-reminder.ts | repeatReminderPlugin}：dsh 那側是 base 的一個
- * 獨立套件、plugin 自己掛 middleware；我們表達不出來的是「逐個 agent 各建一份」
- * （觀測紀錄在 closure 裡，共用等於把這件事要擋的東西放掉）與位置。偏的是載體，
- * 建構與排位仍由 fold 決定。
- */
-export const observationPolicyPlugin: NexusPlugin = {
-  name: OBSERVATION_POLICY_PLUGIN_NAME,
-  apply() {
-    // 空的，而且是承重的空：見上面的檔頭。這一顆唯一的作用是「在場、可以被 disabled」。
-  },
-};
-
-export default observationPolicyPlugin;

@@ -84,6 +84,7 @@ import {
   THREAD_PROTOCOL_ERROR_PAGE_TEXT,
   THREAD_PROTOCOL_ERROR_TEXT,
 } from '@/shared/connection/thread-protocol-error';
+import { useRestoreMismatchedReplies } from '@/shared/connection/use-restore-mismatched-replies';
 import { randomUuid } from '@/shared/lib/uuid';
 
 /**
@@ -116,10 +117,10 @@ export interface UseConversationOptions {
   readonly client?: WireClient;
   /** 省略即這一次載入自己開一條新的。 */
   readonly threadId?: string;
-  /** `/livez` 探測打的 agent 位置；省略是 `agentBaseUrl()`，從頁面算。嵌入版跑在宿主頁上，要給從 `embed.js` 算的（#2426）。 */
+  /** `/livez` 探測打的 agent 位置；省略是 `agentBaseUrl()`，從頁面算。嵌入版跑在宿主頁上，要給從 `embed.js` 算的。 */
   readonly agentBaseUrl?: string;
   /**
-   * 嵌入版的 `signIn` 成功過幾次（#2490）。下行被 401 擋下之後不排重試，等這個數變了才重開；開線之後、401 回來之前就變了的，
+   * 嵌入版的 `signIn` 成功過幾次。下行被 401 擋下之後不排重試，等這個數變了才重開；開線之後、401 回來之前就變了的，
    * 401 回來時當場重開。獨立頁面不給。
    */
   readonly signIns?: number;
@@ -131,12 +132,12 @@ export interface UseConversationOptions {
   readonly onFeedbackCommand?: () => void;
 }
 
-/** 畫面上那段歷史的現況（#306）。 */
-/** 一句話伺服器沒收下（#645 Q4）。 */
+/** 畫面上那段歷史的現況。 */
+/** 一句話伺服器沒收下。 */
 export interface SendRejected {
   readonly message: string;
   /**
-   * 不確定伺服器有沒有收到（#1335）：`run.start` 這一趟在網路層斷了，請求可能已經到了、只是回條沒回來。只有 `run.start`
+   * 不確定伺服器有沒有收到：`run.start` 這一趟在網路層斷了，請求可能已經到了、只是回條沒回來。只有 `run.start`
    * 會設——它帶請求編號，原樣重送不會排兩次；斜線命令沒有編號，斷了也不設。
    */
   readonly uncertain?: true;
@@ -188,7 +189,7 @@ export interface HistoryView {
 export interface ConversationRecord {
   readonly state: ConversationState;
   /**
-   * 同一份狀態的可訂閱版本（#1033），給右側欄的面板讀：身分穩定，面板只在看得見時訂閱。
+   * 同一份狀態的可訂閱版本，給右側欄的面板讀：身分穩定，面板只在看得見時訂閱。
    * 它跟 {@link Conversation.state} 在同一個發布回呼裡換，所以兩邊永遠是同一份。
    */
   readonly store: ConversationStore;
@@ -207,7 +208,7 @@ export interface ConversationRecord {
    */
   loadThrough(seq: number): Promise<void>;
   /**
-   * 計劃分頁的旁路掃描（#1798）：從已載入那一頁的游標往前一頁一頁讀，找 `callId` 相同的那一份計劃。**不動對話窗口**。語意見實作。
+   * 計劃分頁的旁路掃描：從已載入那一頁的游標往前一頁一頁讀，找 `callId` 相同的那一份計劃。**不動對話窗口**。語意見實作。
    */
   findPlan(callId: string, signal: AbortSignal): Promise<PlanScanOutcome>;
 }
@@ -243,7 +244,7 @@ export interface ConversationLink {
   readonly connections: number;
   /**
    * 下行斷了（或第一次就沒開成），等著重接（[#593](https://github.com/DemianLi/nexus-agent/issues/593)）：多半是照退避自動重接；
-   * 伺服器送來看不懂的資料時（#1601 `N0758`）、或下行拋 `StreamHaltedError`（#2343）時停止自動重連，只等人按 {@link reconnectNow}，
+   * 伺服器送來看不懂的資料時（#1601 `N0758`）、或下行拋 `StreamHaltedError`時停止自動重連，只等人按 {@link reconnectNow}，
    * 這時 {@link refusal} 有那一句。
    * `wasConnected` 分得出「連上過、中斷了」與「從沒連上」；`offline` 是瀏覽器說沒有網路，這時不排重試，
    * 回到線上才從頭算。`actionLabel` 是按鈕上的字，只有 `StreamHaltedError` 給；不在就用狀態列的預設字（`shared/connection/stream-halted.ts` 的 `RECONNECT_ACTION_LABEL`）。
@@ -258,11 +259,11 @@ export interface ConversationLink {
    * （#2250，`shared/connection/livez-probe.ts`）；等退避的時間不算。
    */
   readonly slowConnect: boolean;
-  /** 這次連線等了 {@link OPENING_NOTICE_MS} 還沒成功或失敗（#2343）；等退避的時間不算。 */
+  /** 這次連線等了 {@link OPENING_NOTICE_MS} 還沒成功或失敗；等退避的時間不算。 */
   readonly opening: boolean;
   /** 剛重新接上：狀態列短暫講一句，{@link RECOVERED_NOTICE_MS} 後收掉。 */
   readonly recovered: boolean;
-  /** 不等退避，立刻重接一次，退避從頭算；停止自動重連的（#1601）也從這裡重開。下行開著、或被永久拒絕時什麼都不做。 */
+  /** 不等退避，立刻重接一次，退避從頭算；停止自動重連的也從這裡重開。下行開著、或被永久拒絕時什麼都不做。 */
   reconnectNow(): void;
 }
 
@@ -300,18 +301,18 @@ export interface ConversationStatusLine {
 /** 斜線命令與技能：命令清單、認命令、執行、退出計劃模式。 */
 export interface ConversationCommands {
   /**
-   * 這條 thread 打得出哪些斜線命令：`/` 選單的命令組，也是送出時認命令的那份（#1929）。
+   * 這條 thread 打得出哪些斜線命令：`/` 選單的命令組，也是送出時認命令的那份。
    * dsh 的 `CommandDirectory`（epoch guard、single-flight）是另一張卡。
    */
   readonly slashCommands: readonly SlashDescriptor[];
   /**
-   * 這條 thread 用 `/名字` 叫得出的技能（#1929）：`/` 選單的技能組。抓不到（伺服器沒掛技能、被拒、拋錯）就是空的，
+   * 這條 thread 用 `/名字` 叫得出的技能：`/` 選單的技能組。抓不到（伺服器沒掛技能、被拒、拋錯）就是空的，
    * 只少了那一組。
    */
   readonly skills: readonly SkillEntry[];
   /**
    * 執行一行**呼叫端確定是命令**的斜線命令（權限座的 `/permission <組名>`），直接走 `slash.run`，不經過 {@link Conversation.send}
-   * 認命令的那一道（#1929）：命令清單抓失敗時那一道會退回，座位的切換就靜靜沒了。結果照斜線命令那一套顯示。
+   * 認命令的那一道：命令清單抓失敗時那一道會退回，座位的切換就靜靜沒了。結果照斜線命令那一套顯示。
    */
   runCommand(line: string): Promise<void>;
   /**
@@ -320,7 +321,7 @@ export interface ConversationCommands {
    */
   adjudicate(line: string): Promise<Adjudication>;
   /**
-   * 退出計劃模式（#900）：送 `/plan off`，走跟打字送出同一條 `slash.run`。**結果由呼叫端自己畫**——回 `undefined` 是
+   * 退出計劃模式：送 `/plan off`，走跟打字送出同一條 `slash.run`。**結果由呼叫端自己畫**——回 `undefined` 是
    * 命令成功（標籤等線上的值翻回關著才消失），回字串是失敗的原因（被拒、不認得、命令回錯誤）。不碰
    * {@link Conversation.slashNotice} 與 {@link Conversation.slashError}：那兩格是狀態列的，標籤的失敗講在標籤旁邊。
    */
@@ -338,12 +339,12 @@ export interface ConversationTurn {
    * {@link SendRejected}（{@link commandsFailedText}），不靜默送給模型；等的時候畫面卸載就靜靜回 `undefined`。認的那一道同
    * {@link Conversation.adjudicate}，畫面要在等的期間擋住下一次送出，先自己叫那一個，再把結果帶進 `route`，這裡就不再認。
    *
-   * **一句話送出去不畫任何東西**（#645）：伺服器收下就進送出佇列，開跑那一刻才由 `inbox` 的 `claimed` 畫人的泡泡。
+   * **一句話送出去不畫任何東西**：伺服器收下就進送出佇列，開跑那一刻才由 `inbox` 的 `claimed` 畫人的泡泡。
    * 伺服器沒收下（回錯誤或這一趟就斷了）時回 {@link SendRejected}，呼叫端把草稿放回去並說出原因；斜線命令與
-   * `/feedback` 各自報自己的結果，回 `undefined`——**帶了附件的斜線命令除外**（#733）：命令沒收下（不收附件、被拒、
+   * `/feedback` 各自報自己的結果，回 `undefined`——**帶了附件的斜線命令除外**：命令沒收下（不收附件、被拒、
    * 不認得）時回 {@link SendRejected}，草稿與附件留著。
    *
-   * `mode` 是 `steer` 時送插話（#710）：跑著的這一輪下一步就送進模型，被領走時由 `inbox` 的 `claimedNextStep` 畫人的
+   * `mode` 是 `steer` 時送插話：跑著的這一輪下一步就送進模型，被領走時由 `inbox` 的 `claimedNextStep` 畫人的
    * 泡泡。斜線命令不看它。省略就是排隊。
    *
    * `attachments` 是已經準備好的附件（圖內嵌、檔案是收據，`features/attachments/send.ts`），放進 `run.start`；斜線命令則放進
@@ -359,9 +360,9 @@ export interface ConversationTurn {
    * 草稿沒送出去時呼叫端要留著它，原樣重送同一句時傳回來——第一次其實已經到了的話，伺服器認得、不再排。斜線命令不看它
    * （`slash.run` 沒有編號，見 `docs/operations.md`）。
    *
-   * `context` 是嵌入的對話框附的畫面情境（#2382），放進 `run.start`；斜線命令不看它。只有嵌入版開的 thread 收。
+   * `context` 是嵌入的對話框附的畫面情境，放進 `run.start`；斜線命令不看它。只有嵌入版開的 thread 收。
    *
-   * `hostTools` 是嵌入的對話框替宿主頁宣告的工具（#2374），放進 `run.start`，規矩同 `context`。
+   * `hostTools` 是嵌入的對話框替宿主頁宣告的工具，放進 `run.start`，規矩同 `context`。
    */
   send(
     text: string,
@@ -417,7 +418,7 @@ export interface ConversationPending {
    */
   answer(interruptId: string, answers: AnswerEntry['answers']): Promise<void>;
   /**
-   * 交回一支宿主頁工具的結果（#2374）：`input.respond`，送出的那一刻就從 `hostCalls` 收掉。拿的是轉交出去時的那一支，不是當下的
+   * 交回一支宿主頁工具的結果：`input.respond`，送出的那一刻就從 `hostCalls` 收掉。拿的是轉交出去時的那一支，不是當下的
    * `hostCalls`：一顆 `running` 會先清空、再由再度中斷接回來，宿主頁剛好在那個空檔回的話照樣要送到。
    *
    * 不寫狀態列：這一輪被停止之後宿主頁才回的，server 回 `no_such_interrupt`，那不是人要處理的錯。
@@ -427,7 +428,7 @@ export interface ConversationPending {
   respondHostCall(call: PendingHostCall, response: HostToolResponse): Promise<boolean>;
   /**
    * **關掉**指名的那一顆問答請求（送 `cancelled`，dsh 的 `ASK_CANCELLED`）：不回答，這一輪不停。計劃審核的「要求
-   * 修改」走這一條（#654）——模型收到「停在這裡等使用者的訊息」，人接著在輸入框打意見。
+   * 修改」走這一條——模型收到「停在這裡等使用者的訊息」，人接著在輸入框打意見。
    *
    * 一般提問面板的 ❌ **不走這條**，它停止這一輪（§4.3 寫明的例外）。認不得那顆 id、或那顆不是問答時，什麼都不做。
    */
@@ -459,7 +460,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
   signInsRef.current = signIns;
 
   const [state, setState] = useState<ConversationState>(emptyConversation);
-  // 右側欄的面板讀對話走這一條（#1033）：跟交給 React 的同一刻、同一份，所以放在發布回呼裡，不另外排。
+  // 右側欄的面板讀對話走這一條：跟交給 React 的同一刻、同一份，所以放在發布回呼裡，不另外排。
   const [store] = useState(() => createConversationStore(state));
   // 串流的逐字片段按動畫幀合併交給 React（`FramePublisher`，#527 Q8）。它手上的那份永遠是最新的。
   const [publisher] = useState(
@@ -485,13 +486,13 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
   const [slowConnect, setSlowConnect] = useState(false);
   const [opening, setOpening] = useState(false);
   const [recovered, setRecovered] = useState(false);
-  /** 每加一就重開一次下行（#593）：自動重試與「立刻重連」都走這一格。 */
+  /** 每加一就重開一次下行：自動重試與「立刻重連」都走這一格。 */
   const [generation, setGeneration] = useState(0);
   /**
    * 重接的帳。**放 ref 不放 state**：計時器與 `online` 事件在 effect 外面讀寫它，不需要為它重畫。
    * `attempt` 是連續第幾次重試（接上就歸零）；`lost` 是下行現在斷著；`everConnected` 分「中斷」與「從沒連上」；
    * `halted` 是最後一次失敗停了自動重連（看不懂的資料 #1601 `N0758`，或 `StreamHaltedError` #2343）：`reconnectNow`、接上、一般的斷線都清掉它。
-   * `unauthorized` 是最後一次失敗是嵌入版的 401（#2490），等 `signIns` 變了才重開；每次開線都清掉。
+   * `unauthorized` 是最後一次失敗是嵌入版的 401，等 `signIns` 變了才重開；每次開線都清掉。
    */
   const retry = useRef<{
     attempt: number;
@@ -506,7 +507,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
   const [attempted, setAttempted] = useState(false);
   const [slashCommands, setSlashCommands] = useState<readonly SlashDescriptor[]>([]);
   /**
-   * 送出時認命令用的那份清單（#1929），照 dsh 的 `CommandDirectory`：每次開線丟掉重抓、抓失敗清空、送出時等到有一份才認。
+   * 送出時認命令用的那份清單，照 dsh 的 `CommandDirectory`：每次開線丟掉重抓、抓失敗清空、送出時等到有一份才認。
    * 能用的那份換了就畫進 {@link Conversation.slashCommands}（選單、送出鈕）。
    */
   const commandDirectory = useMemo(
@@ -568,6 +569,8 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
   const jump = useRef<{ target: number; promise: Promise<void> } | undefined>(undefined);
   const clientRef = useRef(client);
   clientRef.current = client;
+
+  useRestoreMismatchedReplies(state, { threadId, clientRef, historyEpoch, advance });
   const onFeedbackCommandRef = useRef(options.onFeedbackCommand);
   onFeedbackCommandRef.current = options.onFeedbackCommand;
 
@@ -652,13 +655,13 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
       setOpening(false);
     };
     /**
-     * 這條下行斷了：翻回沒連上、講原因、排下一次（#593）。串流正常收掉也算——server 不會無故收線。
-     * `refused` 是伺服器明說不收時給使用者看的那一句（#1478）；**每次都重設**，上一次被拒的話不會留到下一次斷線。
+     * 這條下行斷了：翻回沒連上、講原因、排下一次。串流正常收掉也算——server 不會無故收線。
+     * `refused` 是伺服器明說不收時給使用者看的那一句；**每次都重設**，上一次被拒的話不會留到下一次斷線。
      */
     const lose = (reason: string | undefined, refused?: string) => {
       const book = retry.current;
       book.lost = true;
-      // 這次是一般的斷線：`halted` 只講「最後一次失敗停了自動重連」，在路上那次停住過也不算數（#1601）。
+      // 這次是一般的斷線：`halted` 只講「最後一次失敗停了自動重連」，在路上那次停住過也不算數。
       book.halted = false;
       clearTimeout(book.recoveredTimer);
       setRecovered(false);
@@ -669,7 +672,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
     };
     /**
      * 伺服器說這條**永遠**開不了（子代理的會話，#1708）：講原因、不排重試。`lost` 留在 false，所以「立刻重連」與
-     * `online` 都不會再去開它——重試幾次，server 的答案都一樣。嵌入版的 401（#2490）也走這裡，等 `signIns` 變了才重開。
+     * `online` 都不會再去開它——重試幾次，server 的答案都一樣。嵌入版的 401也走這裡，等 `signIns` 變了才重開。
      */
     const refuse = (refused: string) => {
       const book = retry.current;
@@ -688,7 +691,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
      * 狀態列講 `text`、按鈕寫 `actionLabel`（不給就是預設字）；錯誤物件只進 `console.warn`。兩種來源：
      * - 伺服器送來看不懂的資料（`WireProtocolError`，#1601 `N0758`）：下行的一顆、或歷史頁（頁欄位與每一筆）。歷史裡的壞資料
      *   每次重連都抓到同一份，所以不排重試；文案固定 `THREAD_PROTOCOL_ERROR_TEXT`，伺服器原文不進畫面。
-     * - 開線、讀歷史或抽下行時拋 `StreamHaltedError`（#2343）：文案與按鈕字由它給。
+     * - 開線、讀歷史或抽下行時拋 `StreamHaltedError`：文案與按鈕字由它給。
      */
     const halt = (
       error: WireProtocolError | StreamHaltedError,
@@ -722,7 +725,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
         if (cancelled) {
           return;
         }
-        // **歷史排在開線之後、放行送出之前**（#306），照 dsh 的「先訂閱、再拿 snapshot」：反過來的話，兩者
+        // **歷史排在開線之後、放行送出之前**，照 dsh 的「先訂閱、再拿 snapshot」：反過來的話，兩者
         // 之間發生的事兩邊都沒有。拿歷史時抽下行的迴圈還沒開始，這中間來的 frame 在線上排著，折完歷史才折
         // 它們，所以順序是對的。**`connected` 等歷史折完才翻**：早翻的話先送出去的那一句會排在歷史前面。
         const page = await client.threadHistory(threadId);
@@ -730,10 +733,10 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
           return;
         }
         settled();
-        // **從空的重折，不接在現有的後面**（#593）：重接時傳輸 seq 可能從 0 重算（serve 重開過），折疊器又丟掉
+        // **從空的重折，不接在現有的後面**：重接時傳輸 seq 可能從 0 重算（serve 重開過），折疊器又丟掉
         // `seq <= lastSeq` 的 frame，沿用舊的那份的話，新來的會全被當成重複。重接等於重新打開這一頁，只存在
         // 本地的東西（例如「已核准：X」）跟重新整理一樣不在了。第一次開線時現有的那份本來就是空的。
-        // **還掛著的中斷也靠這一條回來**（#728）：歷史折不出它，伺服器在下行接上時補送原本那一顆、號也是原本的，
+        // **還掛著的中斷也靠這一條回來**：歷史折不出它，伺服器在下行接上時補送原本那一顆、號也是原本的，
         // 排在線上等這裡折完才抽。沿用舊的那份的話，它的號比斷線前看到的小，面板就在重接那一刻不見。
         historyEpoch.current += 1;
         paging.current = false;
@@ -745,8 +748,8 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
           setHistoryError(undefined);
         } else {
           // **重連時歷史被拒，保留畫面**（#1601 `N1345`），照 dsh `journal-stream` 重連期間保留已發佈的視窗：關掉落盤的組裝
-          // （#613）歷史一律被拒，網路一閃就整份清空。**`lastSeq` 照樣歸零**，理由同上一段 #593：serve 重開過的話傳輸號從 0
-          // 起算，留著舊水位之後的即時幀全被當成重複丟掉。還掛著的中斷清掉，由伺服器接上時補送（#728）。第一次開線照舊從空的開始。
+          //歷史一律被拒，網路一閃就整份清空。**`lastSeq` 照樣歸零**，理由同上一段 #593：serve 重開過的話傳輸號從 0
+          // 起算，留著舊水位之後的即時幀全被當成重複丟掉。還掛著的中斷清掉，由伺服器接上時補送。第一次開線照舊從空的開始。
           // **代價**：落盤關掉又碰上 serve 重開時，畫面留著伺服器已經沒有的那份對話，旁邊有歷史錯誤那一句；斷線時那一輪若還在跑，
           // 狀態也可能停在跑著，等下一顆幀或重新整理才收。
           if (retry.current.everConnected) {
@@ -763,7 +766,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
         const book = retry.current;
         const wasLost = book.lost && book.everConnected;
         book.lost = false;
-        // 計時器排的那次到點、還沒換上新的一輪時，在路上那次可能才停住（#1601）：接上了就不算停著。
+        // 計時器排的那次到點、還沒換上新的一輪時，在路上那次可能才停住：接上了就不算停著。
         book.halted = false;
         book.attempt = 0;
         book.everConnected = true;
@@ -779,7 +782,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
         }
         // **抓清單排在開線之後**，跟送話同一條規則：這條線除了還掛著的中斷不重播，所有的上行都等
         // 下行開好。清單本身不需要重播，但兩套順序規則比一套容易記錯。
-        // 兩份清單都不等，事件照常往下收（#1929）。
+        // 兩份清單都不等，事件照常往下收。
         // 命令清單：每次連上都丟掉重抓（dsh `resetConnected`）——另一條線上的伺服器可能換了組裝。抓失敗照舊在狀態列說出來；
         // 送出時認命令那一道會再抓一次。
         void commandDirectory.resetConnected().then((outcome) => {
@@ -823,7 +826,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
             retry.current.unauthorized = true;
             return;
           }
-          // 認的是型別錯誤上的碼，不解析訊息（#1481）。`message` 與 `serverMessage` 都是給管理者的原文，不往畫面送。
+          // 認的是型別錯誤上的碼，不解析訊息。`message` 與 `serverMessage` 都是給管理者的原文，不往畫面送。
           // 永久或暫時由 refusal-text 的表決定；認不得的碼當暫時的，退到 THREAD_REFUSED_TEXT。
           const rejection =
             error instanceof WireRejectedError ? refusalFor(error.code, 'opening') : undefined;
@@ -865,7 +868,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
    * 斜線命令那一半。命令不進模型，也就不進 transcript。
    *
    * 命令沒收下（被拒、不認得、命令回錯誤、拋錯）回 {@link SendRejected}，狀態列照舊畫同一句。「收下」只有命令成功那一種，
-   * 同 dsh `facade.ts:903` 的 `ok: outcome.kind === 'success'`。帶了附件時呼叫端把草稿放回去、附件留著（#733）；沒帶附件時
+   * 同 dsh `facade.ts:903` 的 `ok: outcome.kind === 'success'`。帶了附件時呼叫端把草稿放回去、附件留著；沒帶附件時
    * 呼叫端在途期間沒動草稿，沒收下就照樣不動、收下才清（[#1941](https://github.com/DemianLi/nexus-agent/issues/1941)）。
    */
   const runSlash = useCallback(
@@ -903,7 +906,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
         return refuse(outcome.text);
       }
       // 命令回來之前伺服器已經排了一輪開跑（`/goal` 建好就自己續行）：那一輪的結果才是現況，回應晚到
-      // 也不畫，否則它在那一輪收尾後留在狀態列（#947）。
+      // 也不畫，否則它在那一輪收尾後留在狀態列。
       if (turnsStarted.current !== turnsBefore) return undefined;
       // 成功而沒話說時什麼都不顯示，跟 CLI 一樣（`result.text` 是選配的）。
       setSlashNotice(outcome.text);
@@ -1017,7 +1020,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
       setAttempted(true);
       let result: UplinkResult;
       try {
-        // 排隊不帶 `mode`、沒有附件不帶 `attachments`：都是預設。編號每一次都帶（#1335）。
+        // 排隊不帶 `mode`、沒有附件不帶 `attachments`：都是預設。編號每一次都帶。
         // 時區每一次都在送出當下取（#1630，照 dsh）：拿不到就拋，落在下面的 catch，這一句退回、請求沒出門。
         result = await clientRef.current.runStart(threadId, trimmed, {
           requestId: requestId ?? newRequestId(),
@@ -1030,7 +1033,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        // 請求可能已經到了（網路層斷了、閘道 502／504）就標不確定；伺服器明說不收的照舊（#1335）。
+        // 請求可能已經到了（網路層斷了、閘道 502／504）就標不確定；伺服器明說不收的照舊。
         if (mayHaveArrived(error)) return { message, uncertain: true };
         setAttempted(false);
         return { message };

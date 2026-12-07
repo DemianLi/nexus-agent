@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * e2e 用的 serve（#1602）：子行程起真的 `harness/apps/harness/src/serve.ts`，模型換成腳本提供者，網頁是 serve 自己供應的
- * 出貨 `dist/`（跟產品同源，cookie 照登入網址換）。
+ * e2e 用的 serve：子行程起真的 `harness/apps/harness/src/serve.ts`，模型換成腳本提供者，網頁是 serve 自己供應的
+ * 出貨 `dist/`（跟產品同源）。瀏覽器經帳號登入進去：起 serve 之前先用 B 的命令列子指令在它的 home 建一個帳號，
+ *   測試再用 {@link E2eServe.signIn} 在頁面的 context 裡登入。
  *
  * - **子行程，不 import harness**：`@nexus/harness` 依賴 `@nexus/web`，反過來就成環；同行程起 serve 也要搬 harness 那一整套
  *   測試設定（模組解析、工具子行程與檔案鎖的 mock）。
@@ -17,7 +18,7 @@ import { fileURLToPath } from 'node:url';
  *   讀不到任何 `.env`，key 進不來。模型是行程內的腳本，不打模型端點。
  * - **行程模型**：跑 e2e 的環境設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就用 per-thread 起（#2341，只在 Linux
  *   起得來），監督行程的路徑由 `NEXUS_SUPERVISOR_BIN` 給。
- * - **agent loop**：設了 `NEXUS_E2E_AGENT_LOOP` 就照它帶 `--agent-loop`（#2358），沒設是 serve 的預設 `langgraph`。
+ * - **agent loop**：設了 `NEXUS_E2E_AGENT_LOOP` 就照它帶 `--agent-loop`，沒設是 serve 的預設 `langgraph`。
  * - 這幾個變數都在這一端讀，不傳進子行程，見 {@link e2eServeInvocation}。
  */
 
@@ -26,8 +27,14 @@ const TSX = join(ROOT, 'node_modules', '.bin', 'tsx');
 const SERVE = join(ROOT, 'harness', 'apps', 'harness', 'src', 'serve.ts');
 const TSCONFIG = join(ROOT, 'tsconfig.runtime.json');
 
-/** 起動日誌裡帶登入 token 的那個網址。 */
-const AUTHENTICATED_URL = /http:\/\/127\.0\.0\.1:\d+\/\?token=\S+/;
+export const SUBMIT_RECORD_ROW = '- id: submit-record\n  disabled: false\n';
+
+/** 起動日誌裡 serve 說自己在哪的那個網址。 */
+const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+\/)/;
+const ACCOUNT_CLI = join(ROOT, 'harness', 'apps', 'harness', 'src', 'account-cli.ts');
+/** e2e 用的帳號：只存在這台暫存的 serve 上。 */
+export const E2E_ACCOUNT = { id: 'e2e-user', password: 'e2e-password-0001' } as const;
+export const E2E_OTHER_ACCOUNT = { id: 'e2e-other', password: 'e2e-password-0002' } as const;
 
 /**
  * patch 的約定跟 harness 對不上時 serve 照樣起得來：找不到的列印一行跳過，模型退回出廠那份腳本（同樣是假模型）。
@@ -45,13 +52,25 @@ export interface ScriptTurn {
   readonly tokenDelayMs?: number;
 }
 
+/** 頁面的 `request`（Playwright 的 `APIRequestContext`，跟頁面共用 cookie）。只列這裡用到的。 */
+export interface SignInPage {
+  readonly request: {
+    post(
+      url: string,
+      options: { headers: Record<string, string>; data: unknown },
+    ): Promise<{ ok(): boolean; status(): number }>;
+  };
+}
+
 export interface E2eServe {
-  /** 帶登入 token 的網址，瀏覽器開它換到會話 cookie。 */
+  /** serve 的網址（沒登入的話瀏覽器開它會被轉到登入頁）。 */
   readonly url: string;
+  /** 用 e2e 帳號登入：cookie 落在那個頁面的 context 裡，之後開 `url` 就是登入的。`url` 省略是 {@link E2eServe.url}，重起之後要傳新的。 */
+  signIn(page: SignInPage, url?: string): Promise<void>;
   /** serve 的 home（`NEXUS_AGENT_HOME`），例如嵌入方的服務憑證檔建在這裡。 */
   readonly home: string;
   /**
-   * 收掉子行程、留著 home（`prepareHome` 不再跑，`extraRows` 照帶），換這份腳本在同一個 home 上再起一次，回傳新的登入網址
+   * 收掉子行程、留著 home（`prepareHome` 不再跑，`extraRows` 照帶），換這份腳本在同一個 home 上再起一次，回傳新的網址
    * （port 重新分配）。腳本從第一輪重新吃：吃到第幾輪記在 serve 的記憶體裡，重起就歸零。
    * 新的起不來就跟 `close` 一樣整個收掉（home 與暫存目錄一起刪）再拋，錯誤同 {@link startE2eServe}；之後再呼叫 `close` 無害。
    */
@@ -150,7 +169,7 @@ function exited(child: ChildProcess): Promise<void> {
  * @param turns - 腳本。
  * @param extraRows - 接在腳本前面的 patch 列（YAML 頂層清單項目，換行結尾），例如改 `host-tools` 那一列。
  * @param prepareHome - serve 起動之前在它的 home 裡放檔，例如嵌入身分對應表。目錄已經建好。
- * @returns 登入網址、serve 的 home、子行程輸出、重起與收尾函式。起不來（逾時或先結束）、patch 有列沒套上、或模型不是腳本就拋，錯誤訊息帶起動日誌。
+ * @returns serve 的網址、serve 的 home、子行程輸出、重起與收尾函式。起不來（逾時或先結束）、patch 有列沒套上、或模型不是腳本就拋，錯誤訊息帶起動日誌。
  *   `NEXUS_E2E_PROCESS_MODEL` 不是 `per-thread`／空、`NEXUS_E2E_AGENT_LOOP` 不是 `langgraph`／`native`／空，或 per-thread 卻沒給
  *   `NEXUS_SUPERVISOR_BIN`，也拋（見 {@link e2eServeInvocation}）。
  */
@@ -178,7 +197,7 @@ export async function startE2eServe(
   }
   const home = join(dir, 'home');
   const harnessHome = join(home, 'harness-home');
-  if (invocation.createHome) await mkdir(harnessHome, { recursive: true, mode: 0o700 });
+  await mkdir(harnessHome, { recursive: true, mode: 0o700 });
   await prepareHome?.(harnessHome);
   let child: ChildProcess | undefined;
   let output = '';
@@ -205,35 +224,48 @@ export async function startE2eServe(
     };
     child.stdout?.on('data', collect);
     child.stderr?.on('data', collect);
-    return await authenticatedUrl(child);
+    return await listeningUrl(child);
   };
   const restart = async (script: readonly ScriptTurn[]): Promise<string> => {
     const next = invoke(script);
     await stop();
     try {
-      return await launch(next);
+      current = await launch(next);
+      return current;
     } catch (error) {
       await close();
       throw error;
     }
   };
+  const signIn = async (page: SignInPage, url?: string): Promise<void> => {
+    const origin = new URL(url ?? current).origin;
+    const response = await page.request.post(`${origin}/auth/login`, {
+      headers: { origin },
+      data: E2E_ACCOUNT,
+    });
+    if (!response.ok()) throw new Error(`e2e 帳號登入失敗：${String(response.status())}`);
+  };
+  let current = '';
   try {
+    await addAccount(E2E_ACCOUNT, dir, home, harnessHome);
+    await addAccount(E2E_OTHER_ACCOUNT, dir, home, harnessHome);
     const url = await launch(invocation);
-    return { url, home: harnessHome, restart, output: () => output, close };
+    current = url;
+    return { url, home: harnessHome, signIn, restart, output: () => output, close };
   } catch (error) {
     await close();
     throw error;
   }
 }
 
-/** 等子行程的起動日誌印出登入網址；patch 有列沒套上、模型不是腳本、逾時或先結束就拋，訊息帶起動日誌。 */
-function authenticatedUrl(child: ChildProcess): Promise<string> {
+/** 等子行程的起動日誌印出它在哪個網址；patch 有列沒套上、模型不是腳本、逾時或先結束就拋，訊息帶起動日誌。 */
+function listeningUrl(child: ChildProcess): Promise<string> {
   let log = '';
   return new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`serve 60 秒內沒起來：\n${log}`)), 60_000);
     const onData = (chunk: Buffer): void => {
       log += chunk.toString('utf8');
-      const found = AUTHENTICATED_URL.exec(log);
+      const found = LISTENING_URL.exec(log);
       const model = MODEL_LINE.exec(log);
       if (found === null || model === null) return;
       clearTimeout(timer);
@@ -241,7 +273,7 @@ function authenticatedUrl(child: ChildProcess): Promise<string> {
       if (skipped !== null) reject(new Error(`patch 有列沒套上（${skipped[0]}）：\n${log}`));
       else if (model[1] !== SCRIPTED_MODEL) {
         reject(new Error(`serve 起來了，模型卻不是腳本（${model[1]}）：\n${log}`));
-      } else resolve(found[0]);
+      } else resolve(found[1]!);
     };
     child.stdout?.on('data', onData);
     child.stderr?.on('data', onData);
@@ -250,4 +282,27 @@ function authenticatedUrl(child: ChildProcess): Promise<string> {
       reject(new Error(`serve 起動中結束（exit ${String(code)}）：\n${log}`));
     });
   });
+}
+
+async function addAccount(
+  account: { readonly id: string; readonly password: string },
+  cwd: string,
+  home: string,
+  harnessHome: string,
+): Promise<void> {
+  const child = spawn(
+    TSX,
+    ['--tsconfig', TSCONFIG, ACCOUNT_CLI, 'add', '--id', account.id, '--role', 'developer-admin'],
+    {
+      cwd,
+      env: { PATH: process.env.PATH ?? '', HOME: home, NEXUS_AGENT_HOME: harnessHome },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  );
+  let output = '';
+  child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+  child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+  child.stdin.end(`${account.password}\n`);
+  const code = await new Promise<number | null>((resolve) => child.once('exit', resolve));
+  if (code !== 0) throw new Error(`建 e2e 帳號失敗（exit ${String(code)}）：\n${output}`);
 }

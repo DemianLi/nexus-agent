@@ -1,5 +1,5 @@
 /**
- * 對話區的中段（空白頁或對話紀錄），從 `app/App.tsx` 的會話畫面拆出來，獨立頁面與嵌入版共用（#2366）。
+ * 對話區的中段（空白頁或對話紀錄），從 `app/App.tsx` 的會話畫面拆出來，獨立頁面與嵌入版共用。
  */
 
 import { EmptyHero } from '@/features/transcript/empty-hero';
@@ -20,9 +20,9 @@ import { refusalText } from '@/shared/connection/refusal-text';
 /**
  * 對話區的中段：還沒有任何一則就是空白頁，否則是對話紀錄，連同它讀的三個 context（會話引用、送出過的圖、子代理）。
  *
- * @param hasSteers - 有排著的插話（#710）：就算這一輪是從還沒有任何一則的地方跑起來的，也有東西可畫。
- * @param fork - 分支鈕（#1581）。沒給就不畫。
- * @param changes - 改動卡從哪裡讀（#443）。沒給就不畫改動卡。
+ * @param hasSteers - 有排著的插話：就算這一輪是從還沒有任何一則的地方跑起來的，也有東西可畫。
+ * @param fork - 分支鈕。沒給就不畫。
+ * @param changes - 改動卡從哪裡讀。沒給就不畫改動卡。
  * @param replayEnd - 重播結尾那條線畫哪一種（`replay-end.tsx`）。沒給就不畫。
  */
 export function ConversationBody({
@@ -37,6 +37,7 @@ export function ConversationBody({
   deliverableDownload,
   fork,
   replayEnd,
+  hideRatings,
 }: {
   readonly conversation: Pick<
     Conversation,
@@ -53,6 +54,7 @@ export function ConversationBody({
   readonly deliverableDownload: DeliverableDownloader;
   readonly fork?: TranscriptFork;
   readonly replayEnd?: ReplayEnd;
+  readonly hideRatings?: boolean;
 }) {
   const replayed = useReplayedIds(conversation.history !== undefined, conversation.state.entries);
   const historyError =
@@ -61,7 +63,10 @@ export function ConversationBody({
     );
   if (conversation.state.entries.length === 0 && !hasSteers) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6">
+      <div
+        data-slot="conversation-empty"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6"
+      >
         {historyError !== undefined && (
           <div className="mx-auto w-full max-w-2xl pt-4">{historyError}</div>
         )}
@@ -83,14 +88,18 @@ export function ConversationBody({
               ? {}
               : { replay: { ids: replayed, end: replayEnd } })}
             {...(historyError === undefined ? {} : { head: historyError })}
-            feedback={{
-              ratings: feedback.ratings,
-              busy: !conversation.connected,
-              loadFailed: feedback.ratingsLoadFailed,
-              unsupported: feedback.ratingsUnsupported,
-              onSeed: feedback.seedRatings,
-              onRate: (messageId, rating) => void feedback.rate(messageId, rating),
-            }}
+            {...(hideRatings === true
+              ? {}
+              : {
+                  feedback: {
+                    ratings: feedback.ratings,
+                    busy: !conversation.connected,
+                    loadFailed: feedback.ratingsLoadFailed,
+                    unsupported: feedback.ratingsUnsupported,
+                    onSeed: feedback.seedRatings,
+                    onRate: (messageId, rating) => void feedback.rate(messageId, rating),
+                  },
+                })}
             {...(conversation.history === undefined
               ? {}
               : {
@@ -108,7 +117,7 @@ export function ConversationBody({
 
 /**
  * 第一頁歷史拿不回來的那一句，畫在對話最上面，也就是重播歷史該在的位置。thread 數滿了、歷史太深、日誌超過額度、被別處握著、
- * 開在別的 home 或工作區都不是歷史掉了：換成那一句，不加前綴（#1478、#1753、#2203、#2214、#2222）。
+ * 開在別的 home 或工作區都不是歷史掉了：換成那一句，不加前綴。
  */
 function HistoryError({ error }: { error: NonNullable<Conversation['historyError']> }) {
   return (

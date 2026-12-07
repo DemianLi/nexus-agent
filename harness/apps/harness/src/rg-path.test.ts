@@ -1,24 +1,22 @@
 /**
- * 內附 ripgrep 的路徑與啟動那一行（[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 4）。
+ * 內附 ripgrep 的路徑與啟動那一行。
  *
  * 內附的 rg 缺了壞了不讓組裝失敗，只在啟動時講出來（`formatRipgrepDisclosure`）；搜尋時才以 `SEARCH_FAILED` 失敗。
  * 這一份釘狀態判斷與那一行字，`contained-backend-ripgrep.test.ts` 釘搜尋端的失敗。
  */
 
 import { spawnSync } from 'node:child_process';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { formatRipgrepDisclosure, resolveRgPath, ripgrepStatus } from './rg-path.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-rg-path-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-rg-path-');
 });
 
 describe('resolveRgPath', () => {

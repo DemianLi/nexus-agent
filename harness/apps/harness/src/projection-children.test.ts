@@ -1,5 +1,5 @@
 /**
- * 宣告 `children: true` 的投影單元，也折子代理自己的日誌（[#1028](https://github.com/DemianLi/nexus-agent/issues/1028) 的通道）。
+ * 宣告 `children: true` 的投影單元，也折子代理自己的日誌。
  *
  * **全走產品組裝**：`createNexusAgent`＋腳本模型＋`createWireHandler`＋JSONL 落盤。兩顆單元都數 `tool/call`：
  * `child-calls` 宣告 `children`，`root-calls` 沒宣告——對照出「預設只折 root」。
@@ -25,7 +25,7 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { readSessionLogs } from './eval/session-scan.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import {
   catalogRunIds,
@@ -34,7 +34,6 @@ import {
 } from './projection-children.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 
@@ -49,14 +48,6 @@ afterEach(async () => {
   for (const handler of opened.splice(0)) await handler.close();
   await rm(dir, { recursive: true, force: true });
 });
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 const CHILD_KEY = 'child-calls';
 const ROOT_KEY = 'root-calls';
@@ -174,7 +165,7 @@ describe.each(CASES)('$label：子代理的投影即時、歷史、重開之後�
       auth: TEST_BROWSER_AUTH,
       warn: (message) => reported.push(message),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         projections: built.projections,
         dispose: () => built.dispose(),
@@ -250,7 +241,7 @@ describe.each(CASES)('$label：子代理的投影即時、歷史、重開之後�
         return cold.get(each);
       },
       createAgent: async () => ({
-        agent: rebuilt.agent as unknown as PumpAgent,
+        agent: rebuilt.agent,
         commands: emptyCommandPoint(),
         projections: rebuilt.projections,
         dispose: () => rebuilt.dispose(),
@@ -281,7 +272,7 @@ describe('沒有單元要折子代理', () => {
       auth: TEST_BROWSER_AUTH,
       warn: (message) => reported.push(message),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         projections: built.projections,
         dispose: () => built.dispose(),
@@ -316,7 +307,7 @@ describe('沒有單元要折子代理', () => {
         return undefined;
       },
       createAgent: async () => ({
-        agent: rebuilt.agent as unknown as PumpAgent,
+        agent: rebuilt.agent,
         commands: emptyCommandPoint(),
         projections: rebuilt.projections,
         dispose: () => rebuilt.dispose(),

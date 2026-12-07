@@ -1,5 +1,5 @@
 /**
- * **`run.start` 的 `client_time_zone`：瀏覽器時區記在人話的來源上**——[#1629](https://github.com/DemianLi/nexus-agent/issues/1629)。
+ * **`run.start` 的 `client_time_zone`：瀏覽器時區記在人話的來源上**。
  *
  * 伺服器驗過、正規化，
  * 記在使用者訊息的來源上，不進 thread 設定（那樣會是整條 thread 共用的一個值，同一條 thread 換了時區就說謊）。
@@ -19,19 +19,22 @@ import { foldTimeContext } from '@nexus/plugin-time-context';
 import { createWireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  TEST_BROWSER_AUTH,
+  until,
+  useCleanup,
+} from './fixtures.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const { defer } = useCleanup();
+
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 const COMPLETED = {
   type: 'event',
@@ -42,14 +45,13 @@ const COMPLETED = {
 
 /** 假 agent：每一輪立刻收尾。 */
 function instantAgent(): PumpAgent {
-  return {
+  return fakePumpAgent({
     streamEvents: async () =>
       (async function* () {
         yield COMPLETED;
       })(),
     getState: async () => ({ values: {} }),
-    updateState: async () => ({}),
-  } as unknown as PumpAgent;
+  });
 }
 
 const turnStarts = (events: readonly SessionEvent[]) =>
@@ -111,7 +113,7 @@ describe('wire：run.start 帶 client_time_zone', () => {
     const { client, log } = wire();
     const result = await client.runStart('tz-valid', '嗨', { clientTimeZone: 'Asia/Taipei' });
     expect(result.type).toBe('success');
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     expect(turnStarts(log())[0]?.data).toMatchObject({
       kind: 'message',
       text: '嗨',
@@ -123,16 +125,16 @@ describe('wire：run.start 帶 client_time_zone', () => {
   it('UTC 也是有效的', async () => {
     const { client, log } = wire();
     expect((await client.runStart('tz-utc', '嗨', { clientTimeZone: 'UTC' })).type).toBe('success');
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     expect(turnStarts(log())[0]?.data).toMatchObject({ clientTimeZone: 'UTC' });
   });
 
   it('別名會正規化：記下的是 Intl 的正規名，同一個時區兩種寫法記同一個值', async () => {
     const { client, log } = wire();
     await client.runStart('tz-alias', '一', { clientTimeZone: 'Asia/Calcutta' });
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     await client.runStart('tz-alias', '二', { clientTimeZone: 'Asia/Kolkata' });
-    await until(() => turnStarts(log()).length === 2);
+    await poll(() => turnStarts(log()).length === 2);
     const zones = turnStarts(log()).map(
       (event) => (event.data as { clientTimeZone?: string }).clientTimeZone,
     );
@@ -143,7 +145,7 @@ describe('wire：run.start 帶 client_time_zone', () => {
   it('沒帶：日誌與以前位元組相同，turn/start 與 source 都沒有多出來的 key', async () => {
     const { client, log } = wire();
     await client.runStart('tz-omitted', '嗨');
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     expect(turnStarts(log())[0]?.data).toStrictEqual({ kind: 'message', text: '嗨' });
     expect(insertedSources(log())).toStrictEqual([{ kind: 'user' }]);
   });
@@ -172,7 +174,7 @@ describe('wire：run.start 帶 client_time_zone', () => {
   it('時區壞了先於重送判斷：同一個 request_id 帶壞時區也是 invalid_argument，不被當成重送', async () => {
     const { client, log } = wire();
     await client.runStart('tz-resend', '嗨', { requestId: 'req-1' });
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     const again = await client.runStart('tz-resend', '嗨', {
       requestId: 'req-1',
       clientTimeZone: 'Nowhere',
@@ -188,52 +190,46 @@ describe('pump：三個位置與舊日誌', () => {
 
   it('turn/start 與排進去那一件的 source 都帶時區；沒帶的那一句兩處都沒有 key', async () => {
     const pump = new ThreadPump(instantAgent(), 'tz-pump');
-    try {
-      await pump.submit({
-        kind: 'message',
-        text: '有時區',
-        id: 'with-zone',
-        clientTimeZone: 'America/New_York',
-      });
-      await pump.whenIdle();
-      await pump.submit({ kind: 'message', text: '沒時區', id: 'without-zone' });
-      await pump.whenIdle();
-      const events = pump.sessionLog.events;
-      expect(turnStarts(events).map((event) => event.data)).toStrictEqual([
-        { kind: 'message', text: '有時區', clientTimeZone: 'America/New_York' },
-        { kind: 'message', text: '沒時區' },
-      ]);
-      expect(insertedSources(events)).toStrictEqual([
-        { kind: 'user', clientTimeZone: 'America/New_York' },
-        { kind: 'user' },
-      ]);
-    } finally {
-      pump.close();
-    }
+    defer(() => void pump.close());
+    await pump.submit({
+      kind: 'message',
+      text: '有時區',
+      id: 'with-zone',
+      clientTimeZone: 'America/New_York',
+    });
+    await pump.whenIdle();
+    await pump.submit({ kind: 'message', text: '沒時區', id: 'without-zone' });
+    await pump.whenIdle();
+    const events = pump.sessionLog.events;
+    expect(turnStarts(events).map((event) => event.data)).toStrictEqual([
+      { kind: 'message', text: '有時區', clientTimeZone: 'America/New_York' },
+      { kind: 'message', text: '沒時區' },
+    ]);
+    expect(insertedSources(events)).toStrictEqual([
+      { kind: 'user', clientTimeZone: 'America/New_York' },
+      { kind: 'user' },
+    ]);
   });
 
   it('時區獨立於 request_id／run_id：只帶時區也記，兩個都帶各自記', async () => {
     const pump = new ThreadPump(instantAgent(), 'tz-independent');
-    try {
-      await pump.submit({
-        kind: 'message',
-        text: '都帶',
-        id: 'run-1',
-        requestId: 'req-1',
-        clientTimeZone: 'Asia/Tokyo',
-      });
-      await pump.whenIdle();
-      expect(turnStarts(pump.sessionLog.events)[0]?.data).toStrictEqual({
-        kind: 'message',
-        text: '都帶',
-        requestId: 'req-1',
-        runId: 'run-1',
-        clientTimeZone: 'Asia/Tokyo',
-      });
-      expect(pump.findPromptRequest('req-1')).toBe('run-1');
-    } finally {
-      pump.close();
-    }
+    defer(() => void pump.close());
+    await pump.submit({
+      kind: 'message',
+      text: '都帶',
+      id: 'run-1',
+      requestId: 'req-1',
+      clientTimeZone: 'Asia/Tokyo',
+    });
+    await pump.whenIdle();
+    expect(turnStarts(pump.sessionLog.events)[0]?.data).toStrictEqual({
+      kind: 'message',
+      text: '都帶',
+      requestId: 'req-1',
+      runId: 'run-1',
+      clientTimeZone: 'Asia/Tokyo',
+    });
+    expect(pump.findPromptRequest('req-1')).toBe('run-1');
   });
 
   it('舊日誌（沒有這個欄位）交給新的 pump：照樣讀得回來，編號查找不受影響', async () => {
@@ -254,26 +250,23 @@ describe('pump：三個位置與舊日誌', () => {
     expect(JSON.stringify(seed)).not.toContain('clientTimeZone');
 
     const second = new ThreadPump(instantAgent(), 'tz-old', undefined, seed);
-    try {
-      expect(second.findPromptRequest('req-old')).toBe('run-old');
-      await second.submit({
-        kind: 'message',
-        text: '新的一句',
-        id: 'run-new',
-        clientTimeZone: 'Asia/Taipei',
-      });
-      await second.whenIdle();
-      expect(turnStarts(second.sessionLog.events).map((event) => event.data)).toStrictEqual([
-        { kind: 'message', text: '舊的一句', requestId: 'req-old', runId: 'run-old' },
-        { kind: 'message', text: '新的一句', clientTimeZone: 'Asia/Taipei' },
-      ]);
-    } finally {
-      second.close();
-    }
+    defer(() => void second.close());
+    expect(second.findPromptRequest('req-old')).toBe('run-old');
+    await second.submit({
+      kind: 'message',
+      text: '新的一句',
+      id: 'run-new',
+      clientTimeZone: 'Asia/Taipei',
+    });
+    await second.whenIdle();
+    expect(turnStarts(second.sessionLog.events).map((event) => event.data)).toStrictEqual([
+      { kind: 'message', text: '舊的一句', requestId: 'req-old', runId: 'run-old' },
+      { kind: 'message', text: '新的一句', clientTimeZone: 'Asia/Taipei' },
+    ]);
   });
 });
 
-// #1779：升 Node 之前排著、還沒開跑的項目（排隊中的 `next-turn`、插話的 `next-step`）也帶著日誌上記的時區名。
+// 升 Node 之前排著、還沒開跑的項目（排隊中的 `next-turn`、插話的 `next-step`）也帶著日誌上記的時區名。
 // 開那一輪（或領走）時 `pumpInputOf`／`userMessageSourceOf` 把它**原樣**抄進 `turn/start`／`user/message`，不重新正規化；
 // 那個名字在新 Node 上若不是正規名，讀的時候（`foldTimeContext`）就拋 `must be canonical`。`docs/operations.md`「升 Node 之前」
 // 寫的處理方式（升之前佇列也要清空）依據的就是這個行為；這裡把它釘住，不改行為。
@@ -289,7 +282,7 @@ describe('升 Node 之前排著的項目：原樣抄進新一輪，讀的時候�
 
   /** 領得走插話的假 agent：一輪開頭領一次、收尾前領到空為止。 */
   function claimingAgent(): PumpAgent {
-    return {
+    return fakePumpAgent({
       streamEvents: async (_input: unknown, config: { configurable: Record<string, unknown> }) => {
         const inbox = config.configurable[STEP_INBOX_CONFIG_KEY] as StepInbox;
         return (async function* () {
@@ -299,8 +292,7 @@ describe('升 Node 之前排著的項目：原樣抄進新一輪，讀的時候�
         })();
       },
       getState: async () => ({ values: {} }),
-      updateState: async () => ({}),
-    } as unknown as PumpAgent;
+    });
   }
 
   function pumpOver(seed: SessionLog, agent: PumpAgent): ThreadPump {
@@ -326,34 +318,31 @@ describe('升 Node 之前排著的項目：原樣抄進新一輪，讀的時候�
       ],
     });
     const pump = pumpOver(seed, claimingAgent());
-    try {
-      expect(pump.inbox.map((item) => item.id)).toEqual(['old-q']);
-      // 使用者升級後再送一句：排在舊項目後面，舊項目先開那一輪。
-      await pump.submit({
-        kind: 'message',
-        text: '升級後的新一句',
-        id: 'new-q',
-        clientTimeZone: 'Asia/Calcutta',
-      });
-      await pump.whenIdle();
-      const starts = turnStarts(pump.sessionLog.events).map((event) => event.data);
-      expect(starts[0]).toStrictEqual({
-        kind: 'message',
-        text: '升級前排著的',
-        clientTimeZone: OLD_NAME,
-      });
-      // 讀「第一輪」的日誌（最後一個 turn/start 之前的那一段）：舊名字原樣在裡面，一讀就拋。
-      const events = pump.sessionLog.events;
-      const firstStart = events.findIndex((event) => event.type === 'turn/start');
-      const secondStart = events.findIndex(
-        (event, index) => index > firstStart && event.type === 'turn/start',
-      );
-      expect(() => foldTimeContext(events.slice(0, secondStart))).toThrow(
-        `browser time zone must be canonical: "${OLD_NAME}"`,
-      );
-    } finally {
-      pump.close();
-    }
+    defer(() => void pump.close());
+    expect(pump.inbox.map((item) => item.id)).toEqual(['old-q']);
+    // 使用者升級後再送一句：排在舊項目後面，舊項目先開那一輪。
+    await pump.submit({
+      kind: 'message',
+      text: '升級後的新一句',
+      id: 'new-q',
+      clientTimeZone: 'Asia/Calcutta',
+    });
+    await pump.whenIdle();
+    const starts = turnStarts(pump.sessionLog.events).map((event) => event.data);
+    expect(starts[0]).toStrictEqual({
+      kind: 'message',
+      text: '升級前排著的',
+      clientTimeZone: OLD_NAME,
+    });
+    // 讀「第一輪」的日誌（最後一個 turn/start 之前的那一段）：舊名字原樣在裡面，一讀就拋。
+    const events = pump.sessionLog.events;
+    const firstStart = events.findIndex((event) => event.type === 'turn/start');
+    const secondStart = events.findIndex(
+      (event, index) => index > firstStart && event.type === 'turn/start',
+    );
+    expect(() => foldTimeContext(events.slice(0, secondStart))).toThrow(
+      `browser time zone must be canonical: "${OLD_NAME}"`,
+    );
   });
 
   it('插話（next-step）：領走時 user/message 的 source 照抄別名，foldTimeContext 拋 must be canonical', async () => {
@@ -374,27 +363,24 @@ describe('升 Node 之前排著的項目：原樣抄進新一輪，讀的時候�
     });
     seed.append('turn/end', { reason: { kind: 'aborted', cause: { kind: 'user' } } });
     const pump = pumpOver(seed, claimingAgent());
-    try {
-      expect(pump.nextStep.map((item) => item.id)).toEqual(['old-s']);
-      await pump.submit({
-        kind: 'message',
-        text: '升級後',
-        id: 'new-m',
-        clientTimeZone: 'Asia/Calcutta',
-      });
-      await pump.whenIdle();
-      const claimed = pump.sessionLog.events.filter(
-        (event) => event.type === 'user/message' && event.data.source.kind === 'user',
-      );
-      expect(claimed.map((event) => (event.data as { source: unknown }).source)).toContainEqual({
-        kind: 'user',
-        clientTimeZone: OLD_NAME,
-      });
-      expect(() => foldTimeContext(pump.sessionLog.events)).toThrow(
-        `browser time zone must be canonical: "${OLD_NAME}"`,
-      );
-    } finally {
-      pump.close();
-    }
+    defer(() => void pump.close());
+    expect(pump.nextStep.map((item) => item.id)).toEqual(['old-s']);
+    await pump.submit({
+      kind: 'message',
+      text: '升級後',
+      id: 'new-m',
+      clientTimeZone: 'Asia/Calcutta',
+    });
+    await pump.whenIdle();
+    const claimed = pump.sessionLog.events.filter(
+      (event) => event.type === 'user/message' && event.data.source.kind === 'user',
+    );
+    expect(claimed.map((event) => (event.data as { source: unknown }).source)).toContainEqual({
+      kind: 'user',
+      clientTimeZone: OLD_NAME,
+    });
+    expect(() => foldTimeContext(pump.sessionLog.events)).toThrow(
+      `browser time zone must be canonical: "${OLD_NAME}"`,
+    );
   });
 });

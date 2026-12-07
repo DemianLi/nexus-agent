@@ -1,5 +1,5 @@
 /**
- * 兩個 loop 送給模型的請求，投影後逐位元組相同（#2416）：同一份組裝、同一份腳本，`agentLoop` 明給 `langgraph` 與 `native` 各跑一次，
+ * 兩個 loop 送給模型的請求，投影後逐位元組相同：同一份組裝、同一份腳本，`agentLoop` 明給 `langgraph` 與 `native` 各跑一次，
  * 比每一次模型呼叫收到的訊息串（含 system 訊息與工具結果；欄位見 {@link project}）與綁定的工具清單（`convertToOpenAITool` 的整份輸出）。
  *
  * 腳本走過先讀後改的拒絕與放行、一般工具、`task` 委派，所以 root 與子代理的請求都在裡面。外溢不在這裡：預覽切在哪跟著存檔名的

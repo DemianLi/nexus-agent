@@ -1,5 +1,5 @@
 /**
- * `permissions` 的 deny 規則，拿來比**解開符號連結之後**的位置（[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)）。
+ * `permissions` 的 deny 規則，拿來比**解開符號連結之後**的位置。
  *
  * 基座的檔案工具比的是模型給的路徑（`deepagents@1.13.1` 的 `checkPermission`，`dist/langsmith-zm0ILQsV.js:1742`），
  * 根內一條連結指到被擋的路徑時，經連結就讀寫得到。`ContainedFilesystemBackend` 解開連結之後用這裡的函式再判一次。
@@ -41,7 +41,6 @@ const GLOB_WILDCARD_CHARACTERS = ['*', '?', '{', '['];
 /**
  * 基座的 `validatePath`：要是絕對路徑、不含 `..` 與 `~` 段，合併重複的斜線。不合格回 `undefined`。
  *
- * @param raw - 路徑。
  * @returns 正規化後的路徑，或 `undefined`。
  */
 function validPath(raw: string): string | undefined {
@@ -58,10 +57,7 @@ function globMatch(path: string, pattern: string): boolean {
 /**
  * 基座的 `decidePathAccess`。
  *
- * @param rules - 規則表。
- * @param operation - 操作。
  * @param path - 已正規化的路徑。
- * @returns `allow` 或 `deny`。
  */
 export function decidePathAccess(
   rules: PermissionRules,
@@ -79,8 +75,6 @@ export function decidePathAccess(
  * 讀或寫 `path` 被規則擋下時的拒絕句，文字同基座 `checkPermission` 去掉 `Error: ` 開頭（基座的檔案工具把 backend 的錯誤交給模型時會加）。
  * 路徑不合格時不判，交給後面的檢查。
  *
- * @param rules - 規則表。
- * @param operation - 操作。
  * @param path - 解開連結之後的虛擬路徑。
  * @returns 拒絕句，或沒被擋時的 `undefined`。
  */
@@ -150,7 +144,6 @@ function deleteDenyPatternsForLeaf(rules: PermissionRules, target: string): stri
 /**
  * 基座的 `findDeleteDenyPatterns`：擋下刪除 `target` 的那幾條 deny。
  *
- * @param rules - 規則表。
  * @param target - 已正規化的路徑。
  * @param hasDescendants - 目標可能是目錄（刪掉會連子樹一起）。
  * @returns 命中的 deny pattern，沒有就是空的。
@@ -183,7 +176,6 @@ export function deleteDenyPatterns(
 /**
  * 刪除 `path` 被規則擋下時的拒絕句，文字同基座 `delete` 工具去掉 `Error: ` 開頭。
  *
- * @param rules - 規則表。
  * @param path - 解開連結之後的虛擬路徑。
  * @param hasDescendants - 目標可能是目錄。
  * @returns 拒絕句，或沒被擋時的 `undefined`。

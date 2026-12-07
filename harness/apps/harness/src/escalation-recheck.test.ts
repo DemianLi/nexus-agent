@@ -1,14 +1,10 @@
 /**
- * 沙箱升級在人答了核准之後再判一次（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）：人看卡片的那段時間裡格子或核准政策
+ * 沙箱升級在人答了核准之後再判一次：人看卡片的那段時間裡格子或核准政策
  * 換了，答核准也照換過的那一格回絕、不發 grant，兩個 loop 結局一樣。`langgraph` 接回時本體整個重跑、自然再判；`native` 在行程內等，
  * 由工具本體在答覆之後補判。
  *
  * **零憑證、零外部連線**：模型是腳本。
  */
-
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { Command, MemorySaver } from '@langchain/langgraph';
 import {
@@ -20,16 +16,20 @@ import {
   CONTAINED_FILESYSTEM,
   nonWideningRefusal,
   SANDBOX_ESCALATION_TOOL_NAME,
-  SandboxModeController,
+  type SandboxModeController,
   unaskedRefusal,
 } from '@nexus/plugin-sandbox-policy';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { createSandboxModeAccess } from './sandbox-mode-access.js';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { shippedPlugins } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const LOOPS = ['langgraph', 'native'] as const;
 
@@ -69,7 +69,7 @@ interface Streaming {
   ): Promise<{ values: { messages?: readonly { content: unknown; getType?: () => string }[] } }>;
 }
 
-/** langchain 在 v3 run 物件上掛的每顆工具呼叫投影；`langgraph` 那條才有，沒人讀的 rejection 標成已處理（#346）。 */
+/** langchain 在 v3 run 物件上掛的每顆工具呼叫投影；`langgraph` 那條才有，沒人讀的 rejection 標成已處理。 */
 interface Projections {
   readonly toolCalls?: AsyncIterable<{ readonly output: Promise<unknown> }>;
 }
@@ -77,11 +77,7 @@ interface Projections {
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-escalation-recheck-'));
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  root = temps.tempDir('nexus-escalation-recheck-');
 });
 
 interface Built {
@@ -93,14 +89,14 @@ interface Built {
 }
 
 async function assemble(loop: (typeof LOOPS)[number]): Promise<Built> {
-  const controller = new SandboxModeController('read-only');
+  const sandbox = createSandboxModeAccess();
   const approvalPolicy = new ApprovalPolicyController('ask');
   const backend = new ContainedFilesystemBackend({
     rootDir: root,
-    mode: controller.source,
-    grants: controller,
+    mode: sandbox.source,
+    grants: sandbox.grants,
   });
-  const { agent, dispose } = await createNexusAgent({
+  const { agent, dispose, services } = await createNexusAgent({
     model: new ScriptedChatModel({ turns: TURNS }),
     backend,
     plugins: [
@@ -109,13 +105,15 @@ async function assemble(loop: (typeof LOOPS)[number]): Promise<Built> {
         approvalPolicy,
         channel: deriveApprovalChannel({ awaitsAnswer: true }),
         fsContainment: CONTAINED_FILESYSTEM,
-        sandboxPolicy: { controller, rootDir: root },
+        sandboxPolicy: { thread: sandbox.thread, initialMode: 'read-only', rootDir: root },
       }),
       sandboxPolicyRow!,
     ],
     checkpointer: new MemorySaver(),
     agentLoop: loop,
   });
+  sandbox.bind(services);
+  const controller = sandbox.require() as SandboxModeController;
   const streaming = agent as unknown as Streaming;
   const options = { version: 'v3', configurable: { thread_id: 't' } };
   const drain = async (input: unknown): Promise<StreamEvent[]> => {

@@ -2,14 +2,14 @@
  * 插件的 manifest：身分、提供什麼、需要什麼、設定的形狀、什麼時候生效、要什麼特權。
  *
  * 決議 §3-4 第 10 條：**必填，缺一個就不載入**。這支驗證只是函式庫——載入期的接線（`plugin-config.ts`）
- * 不在這一刀（#1416 PR 1），所以它今天不會擋任何出貨的列。
+ * 不在這一刀，所以它今天不會擋任何出貨的列。
  *
  * ## 必填欄位
  *
  * 身分不只 `package.json` 的 `name`／`version` 加 Loader 的列 id，還要 id、owner、provides、
  * consumes、capabilities、reload。這些必填欄位是產品需求（決議 §五登記）。`config` 用 zod `strictObject` 是沿用既有偏離（`@nexus/core` 的 `plugin.ts` 檔頭）。
  *
- * ## `reload` 拆成兩軸（#1136）
+ * ## `reload` 拆成兩軸
  *
  * 一條 `即時／需重啟` 說不清「改程式碼」與「改設定」是兩回事：
  *
@@ -20,8 +20,7 @@
  * | `config` | `next-thread` | 設定一改，下一條 thread 看到新值，開著的不動 |
  * | `config` | `restart` | 設定一改要重啟行程 |
  *
- * **`code: 'coexist'` 今天被拒收**：兩版並存的案例要等版本路由那張卡落地才驗得到，先收下就是一個沒驗過的宣告
- * （demian 2026-10-13 拍板，Q4）。
+ * **`code: 'coexist'` 今天被拒收**：兩版並存的案例要等版本路由那張卡落地才驗得到，先收下就是一個沒驗過的宣告。
  *
  * **插件只宣告自己知道的那一半。** 宿主那一半（這一列被宿主 import、自建、起動期讀）由宿主機械算出，今天是
  * `harness/apps/harness/src/plugin-row-classes.ts`；{@link effectiveReload} 取兩邊較嚴的那個，不是只看 manifest。
@@ -32,10 +31,20 @@
 import semver from 'semver';
 import { z } from 'zod';
 
+import type { HookContract } from './hooks.js';
+
 /** `reload.code` 的值，由鬆到嚴。 */
 export const CODE_RELOADS = ['coexist', 'restart'] as const;
 /** `reload.config` 的值，由鬆到嚴。 */
 export const CONFIG_RELOADS = ['next-thread', 'restart'] as const;
+
+/**
+ * 遷移期的暫時欄位 `contract`（設計 `docs/design/plugin-contract-and-kernel.md` 9.3）：`v1-cordis` 是今天的 Cordis 插件，
+ * `v2` 是新契約（`apply(handles, config, signal)`）。
+ */
+export const CONTRACTS = ['v1-cordis', 'v2'] as const;
+
+export type Contract = (typeof CONTRACTS)[number];
 
 export type CodeReload = (typeof CODE_RELOADS)[number];
 export type ConfigReload = (typeof CONFIG_RELOADS)[number];
@@ -58,6 +67,11 @@ export interface Consume {
   readonly range: string;
   /** 選配的服務不放進 `inject`，用 `ctx.get` 讀；省略即必要。 */
   readonly optional?: boolean;
+  /**
+   * 這個依賴由誰提供：`host` 是宿主自己提供的介面（組合行程內核的 `HOST_SERVICES`），不是樹上別的列。
+   * 省略即樹上別的列。宣告了才取得到；沒宣告就取用，內核授權層回 `Denied` 並記稽核。
+   */
+  readonly provider?: 'host';
 }
 
 /** 通過驗證的 manifest。 */
@@ -75,6 +89,20 @@ export interface Manifest {
   readonly reload: Reload;
   /** 子行程、網路、檔案系統等特權。這一刀只驗它在場，「不宣告就不給」的執行另開一張。 */
   readonly capabilities: readonly string[];
+  /** 遷移期的暫時欄位，缺欄當 `v1-cordis`（讀它用 {@link contractOf}）。契約檢查依它分流。 */
+  readonly contract?: Contract;
+  /** 這一列要訂閱的事件名（只有 `v2` 能寫）；葉子的 `events.on` 只收這裡列的名字。 */
+  readonly subscribes?: readonly string[];
+  /**
+   * 這一列用到的 hook 與事件的輸入輸出 schema，鍵是接法的名字（只有 `v2` 能寫）。值取自 `hooks.ts` 的 `HOOKS`
+   * （用 `defineHooks`）；新一致性套件比對是同一個物件。
+   */
+  readonly hooks?: Readonly<Record<string, HookContract>>;
+}
+
+/** 一份 manifest 屬於哪個契約：缺 `contract` 欄就是 `v1-cordis`，所以還沒遷的插件不用改 manifest。 */
+export function contractOf(manifest: Pick<Manifest, 'contract'>): Contract {
+  return manifest.contract ?? 'v1-cordis';
 }
 
 /** 必填的欄位，以巢狀路徑寫。缺任何一個都拒收。 */
@@ -135,15 +163,33 @@ export function isStrictObjectSchema(value: unknown): value is z.ZodObject {
   return def?.type === 'object' && def.catchall?._zod?.def?.type === 'never';
 }
 
+const zodSchema = z.custom<z.ZodType>(
+  (value) => typeof (value as { safeParse?: unknown } | null | undefined)?.safeParse === 'function',
+  '要是 zod schema',
+);
+
 const manifestShape = z.strictObject({
   id: nonEmpty,
   version,
   owner: nonEmpty,
   provides: z.array(z.strictObject({ token: nonEmpty, version })),
-  consumes: z.array(z.strictObject({ token: nonEmpty, range, optional: z.boolean().optional() })),
+  consumes: z.array(
+    z.strictObject({
+      token: nonEmpty,
+      range,
+      optional: z.boolean().optional(),
+      provider: z.literal('host').optional(),
+    }),
+  ),
   config: z.custom<z.ZodObject>(isStrictObjectSchema, 'config 必須是 zod strictObject'),
   reload: z.strictObject({ code: z.enum(CODE_RELOADS), config: z.enum(CONFIG_RELOADS) }),
   capabilities: z.array(nonEmpty),
+  contract: z.enum(CONTRACTS).optional(),
+  subscribes: z
+    .array(nonEmpty)
+    .refine((names) => new Set(names).size === names.length, '事件名不能重複')
+    .optional(),
+  hooks: z.record(nonEmpty, z.strictObject({ input: zodSchema, output: zodSchema })).optional(),
 });
 
 function lookup(value: unknown, path: string): unknown {
@@ -194,10 +240,19 @@ export function validateManifest(raw: unknown, row: string): Manifest {
     });
   }
 
+  if (lookup(raw, 'subscribes') !== undefined && lookup(raw, 'contract') !== 'v2') {
+    invalid.push({ field: 'subscribes', reason: "只有 contract: 'v2' 能宣告訂閱" });
+  }
+  if (lookup(raw, 'hooks') !== undefined && lookup(raw, 'contract') !== 'v2') {
+    invalid.push({ field: 'hooks', reason: "只有 contract: 'v2' 能宣告 hook" });
+  }
+
   if (missing.length > 0 || invalid.length > 0) {
     throw new ManifestError(row, pluginId, missing, invalid);
   }
-  return parsed.data as Manifest;
+  // zod 的 record 回的是複本；`hooks` 的值要跟插件宣告的是同一個物件。
+  const hooks = (raw as Manifest).hooks;
+  return { ...(parsed.data as Manifest), ...(hooks !== undefined && { hooks }) };
 }
 
 /** 宣告一份 manifest：只為了讓型別推得出來，執行期原樣回傳。驗證在載入期做，不在這裡。 */

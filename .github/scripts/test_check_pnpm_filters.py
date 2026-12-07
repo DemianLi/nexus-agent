@@ -6,16 +6,14 @@ import unittest
 from pathlib import Path
 
 from check_pnpm_filters import FLAG, ROOT, TYPECHECK_SCRIPT, check, logical_lines, tracked, violations
+from testsupport import write
 
 CI = '.github/workflows/ci.yml'
 
 
 def build(files: dict[str, str]) -> tuple[Path, list[str]]:
     root = Path(tempfile.mkdtemp())
-    for path, text in files.items():
-        (root / path).parent.mkdir(parents=True, exist_ok=True)
-        (root / path).write_text(text, encoding='utf-8')
-    return root, list(files)
+    return root, write(root, files)
 
 
 class ViolationsTest(unittest.TestCase):

@@ -1,5 +1,5 @@
 /**
- * 檔案工具組態（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605) N0355）的驗收：真的組裝、真的基座工具、真的檔案系統，
+ * 檔案工具組態的驗收：真的組裝、真的基座工具、真的檔案系統，
  * 量**模型實際拿到什麼**——送給它的工具清單、系統提示、`read_file` 與 `grep` 的結果。
  *
  * 判準不是「服務有沒有被提供」，而是「關掉的工具模型看不到、調過的上限模型感受得到」；只看服務分不出
@@ -166,19 +166,19 @@ describe('設定列的 schema', () => {
   });
 });
 
-describe('關掉的工具模型看不到，連同它的系統提示', { timeout: 30_000 }, () => {
-  it('全開（含沒有這一列）：八顆檔案工具都在，兩句「先讀後改」都在', async () => {
+describe('關掉的工具模型看不到（先讀後改不在系統提示裡，#3017）', { timeout: 30_000 }, () => {
+  it('全開（含沒有這一列）：八顆檔案工具都在，系統提示沒有先讀後改', async () => {
     for (const plugins of [[], [toolFs({})]]) {
       const { tools, system } = await run([], { plugins });
       for (const name of ['ls', 'read_file', 'write_file', 'edit_file', 'delete', 'glob', 'grep']) {
         expect(tools, name).toContain(name);
       }
-      expect(system).toContain(WRITE_SENTENCE);
-      expect(system).toContain(EDIT_SENTENCE);
+      expect(system).not.toContain(WRITE_SENTENCE);
+      expect(system).not.toContain(EDIT_SENTENCE);
     }
   });
 
-  it('`write: false`：write_file 與 delete 不在清單，write 那句不出現，edit 那句還在', async () => {
+  it('`write: false`：write_file 與 delete 不在清單', async () => {
     const { tools, system } = await run([], { plugins: [toolFs({ write: false })] });
 
     expect(tools).not.toContain('write_file');
@@ -187,21 +187,20 @@ describe('關掉的工具模型看不到，連同它的系統提示', { timeout:
     expect(tools).toContain('read_file');
     expect(tools).toContain('grep');
     expect(system).not.toContain(WRITE_SENTENCE);
-    expect(system).toContain(EDIT_SENTENCE);
+    expect(system).not.toContain(EDIT_SENTENCE);
   });
 
-  it('`edit: false`：edit_file 不在清單，edit 那句不出現，write 那句還在且不再提 edit_file', async () => {
+  it('`edit: false`：edit_file 不在清單', async () => {
     const { tools, system } = await run([], { plugins: [toolFs({ edit: false })] });
 
     expect(tools).not.toContain('edit_file');
     expect(tools).toContain('write_file');
     expect(tools).toContain('delete');
     expect(system).not.toContain(EDIT_SENTENCE);
-    expect(system).toContain(WRITE_SENTENCE);
-    expect(system).not.toContain('prefer edit_file');
+    expect(system).not.toContain(WRITE_SENTENCE);
   });
 
-  it('兩個都關：兩句都不出現，讀取面工具照樣在', async () => {
+  it('兩個都關：讀取面工具照樣在', async () => {
     const { tools, system } = await run([], {
       plugins: [toolFs({ write: false, edit: false })],
     });

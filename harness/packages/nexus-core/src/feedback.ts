@@ -31,15 +31,15 @@
  *   就是一個會話。
  * - **兩個服務併成一個、兩顆套件併成一顆**（#1456 Q3 (a)，類別：遷移卡不改行為（暫時））：dsh 的評分是 `messageFeedback`
  *   服務（list／put／delete），評語是另一顆套件 `command-feedback` 提供的 `sessionFeedback` 服務（`record`）。{@link FeedbackService}
- *   把 `record` 併成第四個方法，一顆 `@nexus/plugin-feedback` 套件提供。#278 起如此，這裡先前沒有登記。**撤除條件**：要拆時
+ *   把 `record` 併成第四個方法，一顆 `@nexus/plugin-feedback` 套件提供。**撤除條件**：要拆時
  *   另開卡，連同 home 變更紀錄裡 `feedback` 列 id 的遷移一起處理（紀錄裡找不到 id 的 patch 只警告就跳過，停用過的列會靜靜
  *   重新啟用）。完整的偏離表在 `docs/plugin-contract.md`。
  */
 
 import type { LoggedMessage } from './logged-message.js';
 import { loggedContentBlocks, loggedMessageId } from './logged-message.js';
-import { isLogicalTurnStart } from './session-log.js';
 import type { SessionEvent, SessionLog } from './session-log.js';
+import { foldTurn, initialTurnFold } from './turn-fold.js';
 
 /**
  * 回饋的分類，**依畫面呈現的順序**。字面是日誌詞彙，照抄 dsh
@@ -177,7 +177,6 @@ export type MessageFeedbackListResult = FeedbackSuccess<{
   readonly items: readonly MessageFeedbackItem[];
 }>;
 
-/** `record` 的結果：記進日誌了。 */
 export type FeedbackRecordResult = FeedbackSuccess<{ readonly recorded: true }>;
 
 /**
@@ -203,7 +202,6 @@ export interface FeedbackService {
   /**
    * 收回一則回覆的評分。本來就沒有也成功，而且不記。
    * @param log - 會話 root 的那一份日誌。
-   * @param request - 目標與看到的版本。
    * @returns 「現在沒有了」，或版本衝突。
    */
   delete(
@@ -214,14 +212,12 @@ export interface FeedbackService {
    * 讀回目前的評分，照 dsh 的 `list`：web 靠它在重新整理之後把讚／踩畫回來。舊日誌裡以輪記、對不到
    * 回覆的那幾筆不在裡面（沒有畫面上的東西可以掛）。
    * @param log - 會話 root 的那一份日誌。
-   * @returns 目前的評分。
    */
   list(log: SessionLog): Promise<MessageFeedbackListResult>;
   /**
    * 記一則對整個會話的評語。文字去掉前後空白，空的就當沒有。
    * @param log - 會話 root 的那一份日誌。
    * @param entry - 文字與分類，都可以省略。
-   * @returns 記下了。
    */
   record(log: SessionLog, entry: FeedbackRecord): Promise<FeedbackRecordResult>;
 }
@@ -242,7 +238,7 @@ export interface CurrentMessageFeedback {
    * （例如格式 9 以前根本沒記回覆）原樣是 {@link LegacyTurnFeedbackItem}。
    */
   readonly item: MessageFeedbackItem | LegacyTurnFeedbackItem;
-  /** 它所屬那一輪起頭那顆 `turn/start` 的 `seq`（往回找第一顆開邏輯輪的，見 {@link isLogicalTurnStart}）。 */
+  /** 它所屬那一輪起頭那顆 `turn/start` 的 `seq`（最近一顆開邏輯輪的，見 `turn-fold.ts`）。 */
   readonly turn: number;
 }
 
@@ -253,7 +249,7 @@ export interface CurrentMessageFeedback {
  * `assistant/message`（那時的按鈕就放在那一則上），之後同一則回覆的新評分照常覆蓋它。對不到的照輪留著，
  * 只有按輪統計的讀方（離線掃描）用得到。
  *
- * **繼承來的前綴裡的評分不算**（[#1579](https://github.com/DemianLi/nexus-agent/issues/1579)）：那是父會話給的。前綴裡的回覆照樣是
+ * **繼承來的前綴裡的評分不算**：那是父會話給的。前綴裡的回覆照樣是
  * 評分的目標（分叉之後可以對它重新評）。dsh 靠評分事件裡記的 `sessionId` 分（`message-feedback/src/index.ts:97-113`，只收
  * `data.sessionId === sessionId` 的，`687f282e`）；**偏離（理由 1）**：我們的評分事件沒有 `sessionId` 這一格，舊檔也補不回來，
  * 所以退到用切點分——分叉的前綴原樣是父會話的事件，切點之前的評分一定是父會話記的，結果與 dsh 相同。
@@ -270,12 +266,15 @@ export function currentMessageFeedback(
   const turnOfMessage = new Map<string, number>();
   /** 輪 → 那一輪到目前為止最後一則有文字、有 id 的回覆。 */
   const tailOfTurn = new Map<number, string>();
+  // `session/end-seed` 不重設：停在核准點、重啟之後的 `resume` 接的是重啟前那個邏輯輪，在這裡重設的話重啟後的回覆就沒有歸屬。
   let origin: number | undefined;
+  let turns = initialTurnFold();
   for (const event of events) {
-    if (isLogicalTurnStart(event)) origin = event.seq;
+    turns = foldTurn(turns, event);
+    if (turns.last.kind === 'open' && turns.last.logical) origin = event.seq;
     if (event.type !== 'assistant/message' || origin === undefined) continue;
     // 講到一半被停下來的那則不能評（同 dsh：凍結的半段沒有 `messageId`）。它帶著即時那則的 id 只是為了讓重新整理時補送與歷史
-    // 對得上（#1044），不是為了讓它變成評分的目標。
+    // 對得上，不是為了讓它變成評分的目標。
     if (event.data.interrupted === true) continue;
     const id = loggedMessageId(event.data.message);
     if (id === undefined) continue;
@@ -314,7 +313,7 @@ export function currentMessageFeedback(
 }
 
 /**
- * 日誌裡的評分事件**結構不對**（[#1606](https://github.com/DemianLi/nexus-agent/issues/1606)）：評分值不在兩種之內、時間戳倒過來、
+ * 日誌裡的評分事件**結構不對**：評分值不在兩種之內、時間戳倒過來、
  * 備註全是空白……。照 dsh 的 `currentItems`（`message-feedback/src/index.ts:96-115`，`687f282e`）逐顆 `parse`、不合就拋，
  * 不靜靜吞掉、也不折進畫面。另立一個類別，是為了讓 wire 分得出「紀錄壞了」與「沒存成」兩種失敗。
  */
@@ -323,7 +322,7 @@ export class FeedbackLogCorruptionError extends Error {
 }
 
 /**
- * 這個組裝**沒有掛落盤**，評分（list／put／delete）存不住（[#1606](https://github.com/DemianLi/nexus-agent/issues/1606) 題 2 (a)）。
+ * 這個組裝**沒有掛落盤**，評分（list／put／delete）存不住。
  *
  * 對到 dsh：`messageFeedback` inject `sessionPersistence`（`message-feedback/src/index.ts:119`），沒掛落盤它根本不在；評語
  * （`sessionFeedback`）照常。我們兩個服務併成一個（`@nexus/feedback` 檔頭的偏離），所以由評分那三個方法各自拋這一個，wire 回

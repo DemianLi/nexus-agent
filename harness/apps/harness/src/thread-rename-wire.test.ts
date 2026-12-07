@@ -1,7 +1,7 @@
 /**
- * `thread.rename`（[#633](https://github.com/DemianLi/nexus-agent/issues/633) 第二張）：wire 這一層。
+ * `thread.rename`：wire 這一層。
  *
- * 照 dsh `SessionController.rename`：標題正規化、追加成這條會話日誌上的一顆 `session/title`（`source: user`，釘住），
+ * 標題正規化、追加成這條會話日誌上的一顆 `session/title`（`source: user`，釘住），
  * 回受理後的標題與事件的 `seq`；正規化完是空的 → `title_invalid`；不存在 → `thread_not_found`。
  * 打進線上的字、列表上的字、重啟之後還在的部分在 `serve-thread-rename.test.ts`（真 `runServe`、真落盤）。
  *
@@ -15,9 +15,9 @@ import { createWireClient } from '@nexus/wire';
 import type { Event } from '@nexus/wire';
 
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const opened: WireHandler[] = [];
 
@@ -32,7 +32,7 @@ function rig(options: Partial<Omit<HandlerOptions, 'auth'>> = {}) {
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: {} as PumpAgent,
+      agent: fakePumpAgent(),
       commands: emptyCommandPoint(),
       dispose: async () => {},
       attachSessions: (registry) => {
@@ -132,7 +132,7 @@ describe('thread.rename', () => {
       createAgent: async () => {
         created += 1;
         return {
-          agent: {} as PumpAgent,
+          agent: fakePumpAgent(),
           commands: emptyCommandPoint(),
           dispose: async () => {},
           attachSessions: () => ({ detach: async () => {} }),

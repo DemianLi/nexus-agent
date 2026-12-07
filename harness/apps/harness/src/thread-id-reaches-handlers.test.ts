@@ -1,23 +1,11 @@
 /**
- * **thread 身分拿得到嗎**（[#1418](https://github.com/DemianLi/nexus-agent/issues/1418) Q3 的前提證明，PR 的第一個 commit）。
+ * **thread 身分拿得到嗎**。
  *
- * #1418 要讓「插件只套一次、也分得清這次呼叫是哪一條 thread」。Q3 拍板的來源是 LangGraph 的呼叫設定
- * （`configurable.thread_id`），對應 dsh 的 `exec.agent`：**身分隨呼叫明確傳進來**。卡上寫明這個前提「還沒實測」：
- * 只核過 `thread-pump.ts` 把 `thread_id` 交給圖、以及認會話的 `checkpoint_ns` 來自同一份設定。這一檔就是那個實測，
- * 量三種情況下**工具 handler 的第二個參數**與 **middleware 的 `request.runtime.configurable`** 各看到什麼：
- *
- * 1. 根 agent；
- * 2. 同步子代理（`task` 派出去、在父圖裡跑）；
- * 3. 背景子代理（`BackgroundSubagentHost` 在 `task` 之外用自己的 `thread_id` 拉起）。
- *
- * 這一檔只量、不改產品程式碼。證明不了就停下來回報到卡上，不換別的來源（PM 派工第 1 點）。
+ * 這一檔只量、不改產品程式碼。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { tool } from '@langchain/core/tools';
 import type { PluginEntry } from '@nexus/core';
 import type { ToolCallStep } from '@nexus/core';
@@ -27,18 +15,17 @@ import {
   withToolCallStep,
   wrapToolCallWith,
 } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { BackgroundSubagentHost } from './background-subagents.js';
-import type { BackgroundAgent } from './background-subagents.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const ROOT_THREAD = 'tid-root';
 
@@ -76,11 +63,9 @@ const call = (name: string, args: Record<string, unknown>): ScriptedTurn => ({
 });
 
 let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-thread-id-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-thread-id-');
 });
 
 /**
@@ -155,12 +140,11 @@ async function assemble(turns: readonly ScriptedTurn[]) {
     plugins: [plugin],
     backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, ROOT_THREAD);
+  const pump = new ThreadPump(built.agent, ROOT_THREAD);
   const detach = built.attachSession(pump.sessions);
   const host = new BackgroundSubagentHost({
     sessions: pump.sessions,
-    compile: (name) =>
-      built.compileSubagent(name, new PrunedMemorySaver()) as unknown as BackgroundAgent,
+    compile: (name) => built.compileSubagent(name, new PrunedMemorySaver()),
   });
   holder.host = host;
   return {

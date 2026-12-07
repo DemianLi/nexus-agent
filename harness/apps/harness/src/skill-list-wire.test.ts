@@ -1,5 +1,5 @@
 /**
- * `skill.list` 走完 wire（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574) N0929，驗收紅燈 1、3）。
+ * `skill.list` 走完 wire。
  *
  * 真的 `runServe`（出貨清單、每條 thread 的組裝、wire handler），模型換成腳本提供者，工作區用 `workspaceRootOf` 固定成暫存目錄
  * （不配私有根，`/skills/` 就是工作區底下的 `skills/`）。量的是 HTTP 上的原始回應，不經 client 的逐格重建——
@@ -8,8 +8,8 @@
  * **零憑證、零外部連線**。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { adaptLangGraph } from '@nexus/core';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MemorySaver } from '@langchain/langgraph';
@@ -19,35 +19,35 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   emptyCommandPoint,
-  exchangeServeToken,
+  loginToServe,
   fetchWithCookie,
   loopbackRequest,
   noSessions,
   TEST_BROWSER_AUTH,
+  useCleanup,
 } from './fixtures.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { SkillCatalog } from './skill-catalog-wire.js';
-import type { PumpAgent } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createWireHandler } from './wire-handler.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 const serves: ScriptedServe[] = [];
 
 afterEach(async () => {
   for (const serve of serves.splice(0)) await serve.close();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+const { track } = useCleanup();
 
 /** 工作區：`<dir>/<名字>/SKILL.md`（`dir` 預設 `skills`），frontmatter 可以多帶幾行。 */
 function workspace(
   skills: Record<string, string>,
   more: Record<string, Record<string, string>> = {},
 ): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-skill-list-ws-'));
+  const root = tempDir('nexus-skill-list-ws-');
   chmodSync(root, 0o700);
-  temporary.push(root);
   const layout = Object.entries({ skills, ...more }).flatMap(([dir, entries]) =>
     Object.entries(entries).map(([name, frontmatter]) => [dir, name, frontmatter] as const),
   );
@@ -85,7 +85,7 @@ async function serveOn(
     log: (line) => void lines.push(line),
   });
   serves.push(serve);
-  const fetch = fetchWithCookie(await exchangeServeToken(serve.running.authenticatedUrl));
+  const fetch = fetchWithCookie(await loginToServe(serve.running));
   const list = async (threadId: string): Promise<unknown> => {
     const response = await fetch(
       new URL(commandPath(threadId, 'skill.list'), serve.running.url).toString(),
@@ -143,8 +143,8 @@ describe('紅燈 1：只列人叫得到的、依名字排序、不帶正文', ()
 
 describe('產品路徑的 placer（不給 workspaceRootOf）', () => {
   it('新 thread、一句話都還沒說：列的是 `--workspace/skills/`，路徑在 `/shared/skills/` 底下', async () => {
-    // 新 thread 配私有根、`--workspace` 退成唯讀的 `/shared`（#1775，`docs/operations.md`〈私有根〉）。出廠來源 `/skills/` 在這種 thread 上
-    // 換成 `/shared/skills/`（[#1928](https://github.com/DemianLi/nexus-agent/issues/1928)），模型清單與 `/名字` 見 `skills-shared-workspace.test.ts`。
+    // 新 thread 配私有根、`--workspace` 退成唯讀的 `/shared`（`docs/operations.md`〈私有根〉）。出廠來源 `/skills/` 在這種 thread 上
+    // 換成 `/shared/skills/`，模型清單與 `/名字` 見 `skills-shared-workspace.test.ts`。
     const { list, lines } = await serveOn(workspace(STANDARD), '', { productPlacer: true });
     const raw = (await list('t-placer')) as {
       type: string;
@@ -160,9 +160,8 @@ describe('產品路徑的 placer（不給 workspaceRootOf）', () => {
 });
 
 /**
- * 沒有磁碟根的 thread：墊底是只在圖內讀得到的記憶體 FS，`/skills/` 在那上面等於「這個來源沒有檔案提供者」——回空、**不 warn**
- * （issuecomment-6361790065）。路由到磁碟的來源（`/shared/skills/`）照常讀；給了 `--workspace` 的新 thread 有共用區，
- * 出廠的 `/skills/` 換成 `/shared/skills/`（#1928），不落在墊底那一格。
+ * 沒有磁碟根的 thread：墊底是只在圖內讀得到的記憶體 FS，`/skills/` 在那上面等於「這個來源沒有檔案提供者」——回空、**不 warn**。路由到磁碟的來源（`/shared/skills/`）照常讀；給了 `--workspace` 的新 thread 有共用區，
+ * 出廠的 `/skills/` 換成 `/shared/skills/`，不落在墊底那一格。
  */
 describe('沒有磁碟根：圖內才讀得到的來源不掃、不 warn', () => {
   const sharedSkills =
@@ -238,32 +237,32 @@ describe('清單本身拋錯', () => {
     const skillCatalog: SkillCatalog = async () => {
       throw new Error('磁碟不見了');
     };
-    const handler = createWireHandler({
-      auth: TEST_BROWSER_AUTH,
-      createAgent: async () => ({
-        agent: createDeepAgent({
-          model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
-          backend: new StateBackend(),
-          checkpointer: new MemorySaver(),
-        }) as unknown as PumpAgent,
-        attachSessions: noSessions,
-        commands: emptyCommandPoint(),
-        skillCatalog,
-        dispose: async () => undefined,
+    const handler = track(
+      createWireHandler({
+        auth: TEST_BROWSER_AUTH,
+        createAgent: async () => ({
+          agent: adaptLangGraph(
+            createDeepAgent({
+              model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
+              backend: new StateBackend(),
+              checkpointer: new MemorySaver(),
+            }),
+          ),
+          attachSessions: noSessions,
+          commands: emptyCommandPoint(),
+          skillCatalog,
+          dispose: async () => undefined,
+        }),
       }),
+    );
+    const client = createWireClient({
+      baseUrl: 'http://skill.test',
+      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
     });
-    try {
-      const client = createWireClient({
-        baseUrl: 'http://skill.test',
-        fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-      });
-      expect(await client.skillList('t')).toEqual({
-        kind: 'rejected',
-        code: 'unknown_error',
-        message: '技能清單讀不出來，原因記在 serve 的日誌',
-      });
-    } finally {
-      await handler.close();
-    }
+    expect(await client.skillList('t')).toEqual({
+      kind: 'rejected',
+      code: 'unknown_error',
+      message: '技能清單讀不出來，原因記在 serve 的日誌',
+    });
   });
 });

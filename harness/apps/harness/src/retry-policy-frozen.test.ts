@@ -1,5 +1,5 @@
 /**
- * **解出來的重試政策是凍結的，而且凍結一路走到組裝點**（[#1603](https://github.com/DemianLi/nexus-agent/issues/1603)，N0470）。
+ * **解出來的重試政策是凍結的，而且凍結一路走到組裝點**。
  *
  * 這一份政策由 `startupSetting` 在起動期解一次、全行程的對話共用（主模型的 `streamRetry`、標題的 `retry`）。
  * 凍結：誰在執行期對它寫東西，當場拋 `TypeError`，不是靜靜改到所有對話。
@@ -15,10 +15,7 @@
  *   斷言標題模型的路由指到 loopback 端點，證明這一列真的載入了；預設碼是出廠那五個。
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { mkdtemp, writeFile } from 'node:fs/promises';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -56,6 +53,7 @@ vi.mock('./session-title-llm.js', async (importOriginal) => {
 });
 
 import { runCli } from './cli.js';
+import { listenHttp } from './fake-openai.testkit.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 
@@ -65,7 +63,7 @@ const WRITTEN_CODES = ['RATE_LIMIT'];
 
 /** 一台永遠回 200 的 loopback 假端點：非串流回 JSON，串流回 SSE。只為讓一次性的 CLI 收尾，斷言都在組裝點。 */
 async function endpoint() {
-  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  const { baseUrl, close } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (piece: Buffer) => chunks.push(piece));
     request.on('end', () => {
@@ -100,15 +98,9 @@ async function endpoint() {
       response.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    baseUrl,
+    close: () => close({ closeAllConnections: true }),
   };
 }
 

@@ -1,15 +1,16 @@
 /**
- * 產品路徑上的 `GET /threads/:id/session-references`——[#713](https://github.com/DemianLi/nexus-agent/issues/713)。
+ * 產品路徑上的 `GET /threads/:id/session-references`。
  *
  * 候選排得對不對在 [`session-reference-candidates.test.ts`](./session-reference-candidates.test.ts)；這一檔問的是只有產品路徑上量得到的：
  *
  * 1. **列候選一條 agent 都不建**，連提問的那條 thread 也不建。量具是一顆只記次數的見證 plugin（`assembly-witness.fixture.ts`）。
  * 2. **跨專案**：會話根底下別格的會話列得出來，標同工作區與否。
  * 3. **沒落盤就是「不提供」**，不是空清單。
- * 4. **同一行程裡活著的 thread 被引用時讀記憶體**（#1940）。
- * 5. **快照記的是被引用那份磁碟上的版號**（#1856）：header 讀回來轉譯成這一版，`capturedFormatVersion` 仍記原版號。
+ * 4. **同一行程裡活著的 thread 被引用時讀記憶體**。
+ * 5. **快照記的是被引用那份磁碟上的版號**：header 讀回來轉譯成這一版，`capturedFormatVersion` 仍記原版號。
  */
 
+import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,17 +21,16 @@ import type { SessionReferenceListResult } from '@nexus/wire';
 import { formatSessionReferenceMention, parseSessionReferenceText } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { assemblyWitness, resetAssemblyWitness } from './assembly-witness.fixture.js';
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import { HARNESS_HOME_DIR_NAME } from './harness-home.js';
-import {
-  legacyTwoFilePathsIn,
-  openJsonlSessionStore,
-  projectKey,
-  sessionPathsIn,
-} from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { openJsonlSessionStore, projectKey, sessionPathsIn } from './jsonl-session-store.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeGenerationFile } from './session-files.fixture.js';
 import { TOOL_RESULT_STASH_DIR_NAME } from './settings/tool-result-stash.js';
-import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from './serve-under-test.fixture.js';
+import {
+  PROCESS_MODEL_UNDER_TEST,
+  startServeUnderTest,
+  driveTurn,
+} from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 
 let running: ServeUnderTest | undefined;
@@ -56,14 +56,6 @@ async function start(root: string, extra: readonly string[] = []): Promise<Serve
     env: {},
   })) as ServeUnderTest;
   return running;
-}
-
-async function driveTurn(server: ServeUnderTest, threadId: string, prompt: string): Promise<void> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(threadId);
-  await client.runStart(threadId, prompt);
-  await foldTurn(events);
-  await events.return?.(undefined);
 }
 
 async function references(server: ServeUnderTest, threadId: string, query: string) {
@@ -100,6 +92,7 @@ describe('GET /threads/:id/session-references', () => {
       id: 'elsewhere',
       createdAt: 5,
       cwd: '/別的專案',
+      owner: { userId: 'serve-test' },
     });
     await other.append([
       {
@@ -200,7 +193,7 @@ describe('GET /threads/:id/session-references', () => {
     const snapshot = beta.find(
       (event) => event.type === 'user/message' && event.data.source.kind === 'session-reference',
     ) as SessionEvent<'user/message'>;
-    // per-thread：取快照的是 beta 的對話行程，讀不到 alpha 那個行程的記憶體，只讀得到盤上那份（#2341）。
+    // per-thread：取快照的是 beta 的對話行程，讀不到 alpha 那個行程的記憶體，只讀得到盤上那份。
     expect(JSON.stringify(snapshot.data.message)).toContain(
       PROCESS_MODEL_UNDER_TEST === 'per-thread' ? '盤上被改過的話' : '記憶體裡的蘋果派',
     );
@@ -213,11 +206,10 @@ describe('GET /threads/:id/session-references', () => {
     await first.close();
     running = undefined;
 
-    // 把 alpha 換成上一版寫的舊兩檔：header 是世代檔的 header 行拿掉 `type`、版號換成上一版，日誌是世代檔第二行起的原樣
-    // 本文（本文照上一版讀得懂）。會話目錄刪掉：留著的話兩種佈局並存，讀方拒讀。
+    // 把 alpha 換成上一版寫的世代檔：header 行的版號換成上一版，日誌是世代檔第二行起的原樣本文（本文照上一版讀得懂）。
+    // 這一版的世代檔拿掉：留著的話挑中的是最高世代，就不是舊版本了。
     const directory = join(root, projectKey(process.cwd()));
     const generation = sessionPathsIn(directory, 'alpha');
-    const headerPath = legacyTwoFilePathsIn(directory, 'alpha').header;
     const older = LEGACY_TWO_FILE_FORMAT_VERSION;
     const text = await readFile(generation.log, 'utf8');
     const newline = text.indexOf('\n');
@@ -225,9 +217,14 @@ describe('GET /threads/:id/session-references', () => {
       string,
       unknown
     >;
-    await writeFile(headerPath, JSON.stringify({ ...onDisk, version: older }));
-    await writeFile(legacyTwoFilePathsIn(directory, 'alpha').log, text.slice(newline + 1));
-    await rm(generation.sessionDirectory, { recursive: true });
+    await rm(generation.log);
+    const olderPath = await writeGenerationFile(
+      directory,
+      'alpha',
+      older,
+      text.slice(newline + 1),
+      { ...onDisk, version: older },
+    );
 
     const second = await start(root);
     const candidate = available(await references(second, 'beta', '')).find(
@@ -244,15 +241,17 @@ describe('GET /threads/:id/session-references', () => {
     expect(snapshot?.data.source).toMatchObject({
       references: [{ sessionId: 'alpha', capturedFormatVersion: older }],
     });
-    // 被引用的那份只被讀，沒被續接（續接會遷成世代、舊路徑換成這一版的墓碑）：磁碟上仍是舊版號。
-    expect((JSON.parse(await readFile(headerPath, 'utf8')) as { version: number }).version).toBe(
-      older,
-    );
+    // 被引用的那份只被讀，沒被續接（續接會遷成這一版的世代檔）：磁碟上仍是舊版號的世代檔，沒有這一版的。
+    expect(
+      (JSON.parse((await readFile(olderPath, 'utf8')).split('\n')[0]!) as { version: number })
+        .version,
+    ).toBe(older);
+    expect(existsSync(generation.log)).toBe(false);
   });
 
   it('被引用的會話塞不進預算：截掉的全文存進工具結果暫存，快照裡帶 saved 與位址（#1553，出貨組裝、真的落盤）', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-serve-refs-spill-'));
-    // 遠超過預算（今天 64 KiB），又在人話的上限之內（native 下過了就拒收，#2415）；中間的記號對齊 64 碼點分段，在逐字稿裡自成一行。
+    // 遠超過預算（今天 64 KiB），又在人話的上限之內（native 下過了就拒收）；中間的記號對齊 64 碼點分段，在逐字稿裡自成一行。
     const middle = 'MIDDLE-OF-THE-REFERENCED-SESSION'.padEnd(64, '-');
     const first = await start(root);
     await driveTurn(first, 'alpha', `${'a'.repeat(64 * 1500)}${middle}${'b'.repeat(64 * 1500)}`);
@@ -299,7 +298,7 @@ describe('GET /threads/:id/session-references', () => {
 });
 
 /**
- * 候選上限走設定（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573) N0862 驗收 E）：`session-reference` 那一列的 `candidateLimit` 經
+ * 候選上限走設定：`session-reference` 那一列的 `candidateLimit` 經
  * `startupSetting` 讀出來，`serve-run.ts` 建 `SessionReferenceCandidates` 時給 `limit`。`session-reference-candidates.test.ts` 直接傳 `limit`，
  * 那種測法拿掉 `serve-run.ts` 傳 `limit` 的那一行也照樣綠；這一條走 `runServe`。
  */
@@ -314,6 +313,7 @@ describe('候選上限，從 serve 組裝起', () => {
         id,
         createdAt: 100 + at,
         cwd: process.cwd(),
+        owner: { userId: 'serve-test' },
       });
       await session.append([
         {

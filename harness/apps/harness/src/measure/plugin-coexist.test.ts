@@ -1,11 +1,10 @@
 /**
- * 「新舊並存」的功能面成立——[#1139](https://github.com/DemianLi/nexus-agent/issues/1139)。後台不停機更新的設計假設
+ * 「新舊並存」的功能面成立。後台不停機更新的設計假設
  * 靠它：同一個 plugin 的兩個版本放在不同目錄，走出貨載入器 `resolveEntryModule` 與 `loadPlugins`，能各被一個 thread 使用。
  *
  * **在 `tsx` 的子行程裡跑，不在 vitest 裡跑。** 產品是 `tsx src/serve.ts` 起來的，模組載入歸 Node 加 tsx；vitest 有自己的
  * 模組執行器（查詢字串、`import.meta.url` 的行為都不同，實測 `query` 那一列在 vitest 裡連「各自的網址」都對不上），在它裡面量到的不是產品。
  *
- * 記憶體累積的數字不進測試（它量的是機器與版本，不是對錯），量法見 `plugin-coexist-cli.ts`。
  * `query` 那一列釘的是**壞消息**：同一個檔加 `?v=` 只重新求值入口檔，輔助檔共用，兩個版本會互相墊高計數、舊版的計時器也被新版的接手——
  * 有人想用它省掉版本目錄，這條會先紅。
  */

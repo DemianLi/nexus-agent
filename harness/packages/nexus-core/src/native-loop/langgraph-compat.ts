@@ -23,9 +23,7 @@ export class NodeTask {
   /**
    * @param base - 這次 run 的 config（configurable、callbacks、signal、writer）。
    * @param checkpointNs - 這個節點的命名空間（`model_request:<id>`、`tools:<id>`）。
-   * @param node - 節點名。
    * @param state - 節點開始時的 state。
-   * @param channels - 合併規則。
    * @param taskInput - `getCurrentTaskInput()` 讀到的值。
    * @param onFlush - 節點寫回之後（{@link NodeTask.flush}）。
    * @param stepSignal - 同一批工具共用、一顆拋了就舉起來的訊號；工具進 `invoke` 前看它。
@@ -70,8 +68,6 @@ export class NodeTask {
    * 在這個節點的 config 裡跑，照呼叫端的 signal 中止，同 LangGraph 的一個節點（`PregelRunner` 起跑前那一檢，加上節點那串
    * `RunnableSequence` 的 `raceWithSignal`）：起跑前已中止拋 `Abort`；跑著時中止拋 signal 的 reason（`abort.ts` 的 `abortReason`），
    * 這個節點的寫入不套。不多包一層 `async`：兄弟失敗時 `stepSignal` 要趕在兄弟進工具之前舉起來（`tool-node.ts` 的 `runTool`）。
-   * @param body - 要跑的東西。
-   * @returns 它的結果。
    */
   run<T>(body: () => Promise<T>): Promise<T> {
     const signal = this.callerSignal;

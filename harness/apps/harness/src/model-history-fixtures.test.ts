@@ -1,5 +1,5 @@
 /**
- * 增量推導對出貨寫入器寫的夾具（[#2349](https://github.com/DemianLi/nexus-agent/issues/2349)）：拿 `fixtures/session-format/` 裡的每一份會話，
+ * 增量推導對出貨寫入器寫的夾具：拿 `fixtures/session-format/` 裡的每一份會話，
  * 逐個前綴、以及只在每顆 `model/start` 之前（呼叫端實際的時機），比 {@link ModelHistoryCache} 與 `replayConversation`，三組選項各一次（不套、換預覽並套剪法與縮短、共用讀盤的事件）。
  * 事件從 store 讀回，是凍過、共用的那一種，跟讀方實際拿到的一樣。手寫日誌的對照與每種重建事件的紅燈在 core 的 `model-history.test.ts`。
  */
@@ -17,6 +17,7 @@ import type { DerivedConversation, ModelHistoryOptions } from '@nexus/core';
 
 import { toolResultAsSeen } from './conversation-restore.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
+import { convertLegacyTwoFilesToGenerations } from './session-files.fixture.js';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/session-format/', import.meta.url));
 const names = readdirSync(FIXTURES, { withFileTypes: true })
@@ -66,6 +67,7 @@ describe.each(names)('夾具 %s', (name) => {
   it.each(idsOf(name))('%s：每個前綴，增量與整份重算逐則相同', async (id) => {
     const directory = join(scratch, name);
     await cp(join(FIXTURES, name), directory, { recursive: true });
+    await convertLegacyTwoFilesToGenerations(directory);
     const events = await (await openJsonlSessionStore({ directory }).open(id, 'read')).read();
     const strides = {
       逐顆: events.map((_, k) => k).concat(events.length),

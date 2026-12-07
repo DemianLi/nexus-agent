@@ -1,5 +1,5 @@
 /*
- * TeX → React（#406）：照 dsh `packages/client/ui-primitives/src/markdown/katex.tsx`（本機 clone `ddefc45`，MIT，
+ * TeX → React：照 dsh `packages/client/ui-primitives/src/markdown/katex.tsx`（本機 clone `ddefc45`，MIT，
  * Copyright (c) DeepSeek）。三段錯誤處理照搬：先嚴格畫、失敗再用 `strict: 'ignore'` 重畫、還是不行就畫錯誤
  * span。KaTeX 給的是 HTML 字串，交給瀏覽器自己的 `DOMParser`（它套用 SVG／MathML 外來內容的屬性修正，KaTeX
  * 的輸出靠這個）轉成樹，再逐個對到 React 元素。KaTeX 的輸出是固定的 span／MathML／SVG 詞彙，沒有使用者的

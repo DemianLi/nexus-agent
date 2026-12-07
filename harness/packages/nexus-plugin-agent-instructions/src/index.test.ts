@@ -1,5 +1,5 @@
 /**
- * 薄測試：listener 讀得到什麼、什麼時候不加（backend 是替身，不經過 agent），加上樹上這一列（#1474）的接線與一致性。
+ * 薄測試：listener 讀得到什麼、什麼時候不加（backend 是替身，不經過 agent），加上樹上這一列的接線與一致性。
  *
  * **基線真的有沒有進到模型、會不會重複**的驗收在組裝點（`harness/apps/harness/src/agent-instructions.test.ts`），
  * 而且那裡用的是零設定的出貨清單（`harness/apps/harness/cordis.yml`）。**摘要之後的判準**（宿主用 `applySummaryCutoff` 套上切點再交給 listener）
@@ -14,16 +14,11 @@ import { join } from 'node:path';
 
 import { HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
-import { agentLoopToken } from '@nexus/agent-loop';
-import type { PreStepInjection, PreStepInvocation } from '@nexus/agent-loop';
-import { createAgentLoopProvider } from '@nexus/agent-loop/provider';
+import type { PreStepInjection, PreStepInvocation, PreStepListener } from '@nexus/agent-loop';
 import { toolCallSessionAddress } from '@nexus/core';
 import type { FsService } from '@nexus/core';
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
 import type { FsLookup } from '@nexus/fs';
-import { createFsLookupProvider } from '@nexus/fs/provider';
-import { checkConformance } from '@nexus/sdk';
+import { contractOf, validateManifest } from '@nexus/sdk';
 import { CompositeBackend, FilesystemBackend, StateBackend } from 'deepagents';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -33,12 +28,12 @@ import {
   INJECTION_DEFERRED_BYTES_KEY,
   AGENT_INSTRUCTIONS_MIDDLEWARE_NAME,
   agentInstructionsConfigSchema,
-  Config,
   createAgentInstructionsListener,
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_SOURCE_BYTES,
   INSTRUCTION_FILE_CANDIDATES,
   isAgentInstructionsMessage,
+  manifest,
 } from './index.js';
 
 /** 出廠的兩個上限。 */
@@ -159,11 +154,11 @@ describe('設定', () => {
       expect(result.success, String(contextFraction)).toBe(false);
       expect(JSON.stringify(result.error?.issues)).toContain('contextFraction');
     }
-    expect(Config.parse({}).contextFraction).toBe(0.1);
-    expect(Config.parse({ contextFraction: 1 }).contextFraction).toBe(1);
+    expect(manifest.config.parse({}).contextFraction).toBe(0.1);
+    expect(manifest.config.parse({ contextFraction: 1 }).contextFraction).toBe(1);
   });
 
-  // **翻面過的絆索**（#453）：驗在載入的時候，訊息因此指得出條目。
+  // **翻面過的絆索**：驗在載入的時候，訊息因此指得出條目。
   // dsh 拿非正數當「關掉」，我們這側不留那條路——一個看起來像設定值的 `0` 靜靜關掉整個功能
   // 是那種沒有人會發現的失敗。
   it('上限不是正的有限數就讓設定驗證失敗，不會靜默變成「沒有工作區指令」', () => {
@@ -172,9 +167,9 @@ describe('設定', () => {
       expect(result.success).toBe(false);
       expect(JSON.stringify(result.error?.issues)).toContain('maxBytes');
     }
-    expect(Config).toBe(agentInstructionsConfigSchema);
-    expect(Config.parse({}).maxBytes).toBe(DEFAULT_MAX_BYTES);
-    expect(Config.safeParse({ extra: 1 }).success).toBe(false);
+    expect(manifest.config).toBe(agentInstructionsConfigSchema);
+    expect(manifest.config.parse({}).maxBytes).toBe(DEFAULT_MAX_BYTES);
+    expect(manifest.config.safeParse({ extra: 1 }).success).toBe(false);
   });
 
   it('單檔上限要是正整數，不是就讓設定驗證失敗、訊息指得出欄位；省略是 1 MiB', () => {
@@ -184,8 +179,8 @@ describe('設定', () => {
       expect(JSON.stringify(result.error?.issues)).toContain('maxSourceBytes');
     }
     expect(DEFAULT_MAX_SOURCE_BYTES).toBe(1_048_576);
-    expect(Config.parse({}).maxSourceBytes).toBe(DEFAULT_MAX_SOURCE_BYTES);
-    expect(Config.parse({ maxSourceBytes: 1 }).maxSourceBytes).toBe(1);
+    expect(manifest.config.parse({}).maxSourceBytes).toBe(DEFAULT_MAX_SOURCE_BYTES);
+    expect(manifest.config.parse({ maxSourceBytes: 1 }).maxSourceBytes).toBe(1);
   });
 });
 
@@ -564,95 +559,79 @@ describe('什麼時候不注入（查找不是 ok、或沒有 backend）', () =>
   });
 });
 
-describe('樹上這一列（#1474）', () => {
-  const opened: Context[] = [];
-  afterEach(async () => {
-    for (const root of opened.splice(0)) await root.fiber.dispose();
-  });
-
-  /** 掛一次：agentLoop 提供者、fs 查找（backend 是替身）與這一列。 */
-  async function mount(files: Record<string, string>, lookups: unknown[] = []) {
-    const loop = createAgentLoopProvider();
+describe('新契約（v2）：manifest 與 apply（#1474）', () => {
+  async function mount(
+    files: Record<string, string>,
+    lookups: unknown[] = [],
+    signal = new AbortController().signal,
+  ) {
     const handle = handleOf(fakeBackend(files));
-    const root = new Context();
-    opened.push(root);
-    await root.plugin(Loader);
-    Object.assign(root.loader.builtins, {
-      'pre-step': loop.Provider,
-      fs: createFsLookupProvider((config) => {
-        lookups.push(config);
-        const address = toolCallSessionAddress(config);
-        return address === undefined
-          ? { kind: 'unknown-caller' }
-          : { kind: 'ok', fs: handle, address };
-      }).Provider,
-      'agent-instructions': module,
-    });
-    const create = (entry: { id: string; name: string; config?: unknown }) =>
-      root.loader.create(entry as never, null);
-    await create({ id: 'pre-step', name: 'cordis:pre-step' });
-    await create({ id: 'fs', name: 'cordis:fs' });
-    await create({ id: 'agent-instructions', name: 'cordis:agent-instructions', config: {} });
-    await root.loader.await();
-    return { loop, root };
+    const registered: { name: string; listener: PreStepListener }[] = [];
+    await module.apply(
+      {
+        agentLoop: {
+          preStep: (name: string, listener: PreStepListener) => {
+            registered.push({ name, listener });
+            return () => undefined;
+          },
+        },
+        fs: {
+          forCall: (config: unknown): FsLookup => {
+            lookups.push(config);
+            const address = toolCallSessionAddress(config as never);
+            return address === undefined
+              ? { kind: 'unknown-caller' }
+              : { kind: 'ok', fs: handle, address };
+          },
+        },
+        log: { info: () => undefined },
+      },
+      module.manifest.config.parse({}),
+      signal,
+    );
+    return { registered };
   }
 
-  it('一致性套件全格通過：manifest、匯出形式、卸載後登記處回到空的、缺提供者停在 PENDING', async () => {
-    let latest = createAgentLoopProvider();
-    const failures = await checkConformance({
-      row: 'agent-instructions',
-      module,
-      config: {},
-      providers: {
-        agentLoop: () => {
-          latest = createAgentLoopProvider();
-          return latest.Provider;
-        },
-        fs: () => createFsLookupProvider(() => ({ kind: 'not-attached' })).Provider,
-      },
-      residue: () => latest.registrations(),
-    });
-    expect(failures).toEqual([]);
-  });
-
-  it('manifest 宣告兩個必要依賴：agentLoop（^1.4.0）、fs（^2.1.0）；沒有 default 匯出', () => {
+  it('manifest 通過驗證、contract 是 v2；宣告兩個必要依賴：agentLoop（^1.4.0）、fs（^2.1.0）；沒有 default 匯出', () => {
+    expect(contractOf(validateManifest(module.manifest, 'agent-instructions'))).toBe('v2');
     expect(module.manifest.consumes).toEqual([
       { token: 'agentLoop', range: '^1.4.0' },
       { token: 'fs', range: '^2.1.0' },
     ]);
     expect(module.manifest.provides).toEqual([]);
-    expect(module.inject).toEqual({
-      agentLoop: { range: '^1.4.0' },
-      fs: { range: '^2.1.0' },
-    });
-    expect(agentLoopToken.name).toBe('agentLoop');
+    expect('inject' in module).toBe(false);
     expect('default' in module).toBe(false);
     expect(module.manifest.reload).toEqual({ code: 'restart', config: 'next-thread' });
   });
 
-  it('掛上之後登記的是一位名叫 AgentInstructionsMiddleware 的 listener，登記者是這一列', async () => {
-    const { loop } = await mount({ '/AGENTS.md': '規矩。' });
-    expect(loop.preSteps().map(({ name, source }) => ({ name, source }))).toEqual([
-      { name: AGENT_INSTRUCTIONS_MIDDLEWARE_NAME, source: 'agent-instructions' },
-    ]);
+  it('掛上之後登記的是一位名叫 AgentInstructionsMiddleware 的 listener', async () => {
+    const { registered } = await mount({ '/AGENTS.md': '規矩。' });
+    expect(registered.map(({ name }) => name)).toEqual([AGENT_INSTRUCTIONS_MIDDLEWARE_NAME]);
+  });
+
+  it('signal 已經 abort：什麼都不登記', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { registered } = await mount({ '/AGENTS.md': '規矩。' }, [], controller.signal);
+    expect(registered).toEqual([]);
   });
 
   it('登記的 listener 在呼叫當下才問 fs 查找，而且把呼叫設定原樣交過去', async () => {
     const lookups: unknown[] = [];
-    const { loop } = await mount({ '/AGENTS.md': '規矩。' }, lookups);
+    const { registered } = await mount({ '/AGENTS.md': '規矩。' }, lookups);
     expect(lookups).toEqual([]);
-    const listener = loop.preSteps()[0]!.listener;
+    const listener = registered[0]!.listener;
     const invocation = { configurable: { thread_id: 'x', checkpoint_ns: ROOT_NS } };
     const injections = await listener([], invocation);
     expect(lookups).toEqual([invocation]);
     expect(injections?.[0]?.content).toContain('規矩。');
   });
 
-  it('列卸載之後抓進閉包的 fs 服務仍可呼叫（沒有樹的路徑掛完就卸載）', async () => {
-    const { loop, root } = await mount({ '/AGENTS.md': '規矩。' });
-    const listener = loop.preSteps()[0]!.listener;
-    await root.loader.resolve('agent-instructions').fiber?.ctx.fiber.dispose();
-    expect(loop.preSteps()).toEqual([]);
+  it('列卸載（signal abort）之後抓進閉包的 fs handle 仍可呼叫（沒有樹的路徑掛完就卸載）', async () => {
+    const controller = new AbortController();
+    const { registered } = await mount({ '/AGENTS.md': '規矩。' }, [], controller.signal);
+    const listener = registered[0]!.listener;
+    controller.abort();
     const injections = await listener([], {
       configurable: { thread_id: 'x', checkpoint_ns: ROOT_NS },
     });

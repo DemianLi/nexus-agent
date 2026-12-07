@@ -1,15 +1,13 @@
 /**
- * 「活著的設定版本 → thread」那張表的單元測試（[#1442](https://github.com/DemianLi/nexus-agent/issues/1442)）。
+ * 「活著的設定版本 → thread」那張表的單元測試。
  *
  * 清單不手搭：同 `plugin-snapshot.test.ts`，兩份清單都是 `loadDefaultPlugins` 真的讀出來的。產品路徑（serve 開兩條 thread、
  * 改設定、讀快照檔）在 `serve-live-versions.test.ts`。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-import { afterEach, describe, expect, it } from 'vitest';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
+import { seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
+import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -20,25 +18,24 @@ import type { PluginSnapshot, SnapshotSource } from './plugin-snapshot.js';
 import { createThreadPluginList } from './thread-plugin-list.js';
 import { declarationSignature } from './plugin-row-state.js';
 import { hmacHashOf } from './session-header-metadata.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const AT = new Date('2026-10-15T00:00:00.000Z');
 const KEY = Buffer.from('k'.repeat(32));
 
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
 async function load(patch?: string): Promise<LoadedPluginConfig> {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-live-versions-'));
-  temporary.push(dir);
-  chmodSync(dir, 0o700);
+  const dir = temps.tempDir('nexus-live-versions-', { mode: 0o700 });
   if (patch !== undefined) {
-    const file = join(dir, 'cordis.patch.yml');
-    writeFileSync(file, patch);
-    chmodSync(file, 0o600);
+    seedHomePatch(dir, patch);
   }
-  return loadDefaultPlugins({ serve: true, env: { [HARNESS_HOME_ENV]: dir }, warn: () => {} });
+  return loadDefaultPlugins({
+    serve: true,
+    env: { [HARNESS_HOME_ENV]: dir },
+    patches: [OPTIONAL_ROWS_PATCH],
+    warn: () => {},
+  });
 }
 
 function sourceOf(loaded: LoadedPluginConfig): SnapshotSource {
@@ -311,9 +308,15 @@ describe('current：下一條新 thread 會拿到的就是這一版（#1442 PM �
 
 describe('ThreadPluginReader.bindThread', () => {
   function reader(env: NodeJS.ProcessEnv, published: PluginSnapshot[], logged: string[] = []) {
-    return loadDefaultPlugins({ serve: true, env, warn: () => {} }).then((startup) =>
+    return loadDefaultPlugins({
+      serve: true,
+      env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: () => {},
+    }).then((startup) =>
       createThreadPluginList({
-        load: (warn) => loadDefaultPlugins({ serve: true, env, warn }),
+        load: (warn) =>
+          loadDefaultPlugins({ serve: true, env, patches: [OPTIONAL_ROWS_PATCH], warn }),
         startup,
         trialDropped: [],
         audit: { live: false },
@@ -329,15 +332,12 @@ describe('ThreadPluginReader.bindThread', () => {
   }
 
   function home(): { env: NodeJS.ProcessEnv; patch(body: string): void } {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-live-bind-'));
-    temporary.push(dir);
-    chmodSync(dir, 0o700);
+    const dir = temps.tempDir('nexus-live-bind-', { mode: 0o700 });
     return {
       env: { [HARNESS_HOME_ENV]: dir },
       patch(body) {
-        const file = join(dir, 'cordis.patch.yml');
-        writeFileSync(file, body);
-        chmodSync(file, 0o600);
+        if (body === '') writeJournalText(dir, '');
+        else seedHomePatch(dir, body);
       },
     };
   }
@@ -380,7 +380,12 @@ describe('ThreadPluginReader.bindThread', () => {
     const h = home();
     const published: PluginSnapshot[] = [];
     const list = await reader(h.env, published);
-    const startup = await loadDefaultPlugins({ serve: true, env: h.env, warn: () => {} });
+    const startup = await loadDefaultPlugins({
+      serve: true,
+      env: h.env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: () => {},
+    });
     const bindings = liveBindingsOf({ loaded: startup, plugins: startup.plugins }, []);
     // 前台起來之後，寫入口停用了一列；對話行程讀到新的清單組了 thread，前台綁它。
     h.patch('- id: todo\n  disabled: true\n');
@@ -401,7 +406,12 @@ describe('ThreadPluginReader.bindThread', () => {
     const h = home();
     const logged: string[] = [];
     const list = await reader(h.env, [], logged);
-    const startup = await loadDefaultPlugins({ serve: true, env: h.env, warn: () => {} });
+    const startup = await loadDefaultPlugins({
+      serve: true,
+      env: h.env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: () => {},
+    });
     const bindings = liveBindingsOf({ loaded: startup, plugins: startup.plugins }, []);
     h.patch('- id: no-such-row\n  disabled: true\n');
     const first = await list.bindElsewhere('t1', bindings);

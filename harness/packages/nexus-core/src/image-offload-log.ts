@@ -1,5 +1,5 @@
 /**
- * `image/offload` 在會話日誌裡的樣子，與把決定標上去的純函式（[#1270](https://github.com/DemianLi/nexus-agent/issues/1270)）。
+ * `image/offload` 在會話日誌裡的樣子，與把決定標上去的純函式。
  *
  * 兩個讀者共用「標哪幾張」的規則（{@link offloadedContent}）：請求端（`image-offload.ts` 的 middleware，在 `BaseMessage` 上標）與推導端
  * （`conversation-replay.ts` 的 `applyImageOffloads`、`model-history.ts`，在 {@link NexusMessage} 上標，{@link offloadLoggedMessages}）。

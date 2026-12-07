@@ -1,9 +1,9 @@
 /**
- * **web 的工具卡從會話日誌開**——[#297](https://github.com/DemianLi/nexus-agent/issues/297) 的驗收。
+ * **web 的工具卡從會話日誌開**。
  *
  * 基座只在**工具本體被呼叫到**時發 `tools` frame。本體沒被呼叫到的那幾類——`handler` 之前就被擋的、
- * 基座找不到的工具、停在核准點按了停止——修之前 web 上連卡都沒有，日誌上卻有一對 `tool/call`／
- * `tool/result`。現在 pump 照 dsh：`tool/call` 開卡、`tool/result` 收卡。
+ * 基座找不到的工具、停在核准點按了停止——日誌上有一對 `tool/call`／`tool/result`，
+ * pump 從日誌開卡與收卡：`tool/call` 開卡、`tool/result` 收卡。
  *
  * 兩層，同 `tool-status-wire.test.ts`：
  *
@@ -17,8 +17,7 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
@@ -27,33 +26,23 @@ import { TOOL_ABORTED_BEFORE_DISPATCH_TEXT, toLoggedMessage } from '@nexus/core'
 import type { PluginEntry } from '@nexus/core';
 import type { ConversationState, Event } from '@nexus/wire';
 import { emptyConversation, reduceConversation } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { historyFrames } from './conversation-history.js';
+import { until, isRootDone, useCleanup } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
+import { fakePumpAgent } from './fake-agent.fixture.js';
 
 type ToolEntry = Extract<ConversationState['entries'][number], { kind: 'tool' }>;
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 const isStoppedFrame = (frame: Event): boolean =>
   frame.method === 'lifecycle' &&
@@ -115,12 +104,10 @@ const DELEGATE: ScriptedTurn = {
 describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-tool-card-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  const { track } = useCleanup();
+  beforeEach(() => {
+    root = tempDir('nexus-tool-card-');
   });
 
   /** 真的組裝接上一個 pump 與一條下行——serve 那條路的形狀，同 `tool-status-wire.test.ts`。 */
@@ -131,7 +118,7 @@ describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', 
       plugins: [...plugins],
       backend: new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' }),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'tool-card');
+    const pump = new ThreadPump(built.agent, 'tool-card');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();
@@ -146,7 +133,7 @@ describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', 
       async say(text: string): Promise<void> {
         const done = frames.filter(isRootDone).length;
         await pump.submit({ kind: 'message', text });
-        await until(() => frames.filter(isRootDone).length > done);
+        await poll(() => frames.filter(isRootDone).length > done);
       },
       close: async () => {
         line.abort();
@@ -158,149 +145,145 @@ describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', 
   }
 
   it('基座找不到的工具：失敗、紅字是模型看到的那一句', async () => {
-    const run = await assemble([
-      { content: '', toolCalls: [{ name: 'ghost', args: {} }] },
-      { content: '收工。' },
-    ]);
-    try {
-      await run.say('叫一個不存在的');
-      expect(baseToolFrames(run.frames)).toEqual([]);
-      const [card] = toolEntries(run.frames);
-      expect(card).toMatchObject({
-        name: 'ghost',
-        status: 'failed',
-        attribution: { kind: 'root' },
-      });
-      expect(card?.error).toMatch(/ghost/);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([
+        { content: '', toolCalls: [{ name: 'ghost', args: {} }] },
+        { content: '收工。' },
+      ]),
+    );
+    await run.say('叫一個不存在的');
+    expect(baseToolFrames(run.frames)).toEqual([]);
+    const [card] = toolEntries(run.frames);
+    expect(card).toMatchObject({
+      name: 'ghost',
+      status: 'failed',
+      attribution: { kind: 'root' },
+    });
+    expect(card?.error).toMatch(/ghost/);
   }, 20000);
 
   it('先讀後改：沒讀過就 `edit_file`，失敗、紅字是要求先讀的那一句', async () => {
     await writeFile(join(root, 'a.txt'), '一');
-    const run = await assemble([
-      {
-        content: '',
-        toolCalls: [
-          { name: 'edit_file', args: { file_path: '/a.txt', old_string: '一', new_string: '二' } },
-        ],
-      },
-      { content: '收工。' },
-    ]);
-    try {
-      await run.say('改檔');
-      expect(baseToolFrames(run.frames)).toEqual([]);
-      const [card] = toolEntries(run.frames);
-      expect(card).toMatchObject({ name: 'edit_file', status: 'failed' });
-      expect(card?.error).toMatch(/得先讀過它/);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([
+        {
+          content: '',
+          toolCalls: [
+            {
+              name: 'edit_file',
+              args: { file_path: '/a.txt', old_string: '一', new_string: '二' },
+            },
+          ],
+        },
+        { content: '收工。' },
+      ]),
+    );
+    await run.say('改檔');
+    expect(baseToolFrames(run.frames)).toEqual([]);
+    const [card] = toolEntries(run.frames);
+    expect(card).toMatchObject({ name: 'edit_file', status: 'failed' });
+    expect(card?.error).toMatch(/得先讀過它/);
   }, 20000);
 
   it('停在核准點按停止：等核准時卡在執行中，收回之後失敗、紅字是 before dispatch 那一句', async () => {
-    const run = await assemble(
-      [{ content: '動手。', toolCalls: [{ name: 'danger', args: {} }] }, { content: '換個話題。' }],
-      [DANGER],
+    const run = track(
+      await assemble(
+        [
+          { content: '動手。', toolCalls: [{ name: 'danger', args: {} }] },
+          { content: '換個話題。' },
+        ],
+        [DANGER],
+      ),
     );
-    try {
-      await run.say('做危險的事');
-      expect(run.pump.awaitingInput).toBe(true);
-      expect(toolEntries(run.frames).map((card) => [card.name, card.status])).toEqual([
-        ['danger', 'running'],
-      ]);
+    await run.say('做危險的事');
+    expect(run.pump.awaitingInput).toBe(true);
+    expect(toolEntries(run.frames).map((card) => [card.name, card.status])).toEqual([
+      ['danger', 'running'],
+    ]);
 
-      expect(run.pump.cancel()).toBe('withdrawn');
-      await run.pump.whenIdle();
-      await until(() => run.frames.some(isStoppedFrame));
-      expect(baseToolFrames(run.frames)).toEqual([]);
-      // 是 pump 照它寫的 `tool/result` 收的，不是折疊器在停止時兜底收的——紅字分得出來。
-      expect(toolEntries(run.frames)).toMatchObject([
-        { name: 'danger', status: 'failed', error: TOOL_ABORTED_BEFORE_DISPATCH_TEXT },
-      ]);
-    } finally {
-      await run.close();
-    }
+    expect(run.pump.cancel()).toBe('withdrawn');
+    await run.pump.whenIdle();
+    await poll(() => run.frames.some(isStoppedFrame));
+    expect(baseToolFrames(run.frames)).toEqual([]);
+    // 是 pump 照它寫的 `tool/result` 收的，不是折疊器在停止時兜底收的——紅字分得出來。
+    expect(toolEntries(run.frames)).toMatchObject([
+      { name: 'danger', status: 'failed', error: TOOL_ABORTED_BEFORE_DISPATCH_TEXT },
+    ]);
   }, 20000);
 
   it('子代理裡基座找不到的工具：卡掛在那個子代理底下', async () => {
-    const run = await assemble(
-      [
-        DELEGATE,
-        { content: '', toolCalls: [{ name: 'ghost', args: {} }] },
-        { content: '子代理收工。' },
-        { content: '根收工。' },
-        { content: '根再收一次。' },
-      ],
-      [WORKER],
+    const run = track(
+      await assemble(
+        [
+          DELEGATE,
+          { content: '', toolCalls: [{ name: 'ghost', args: {} }] },
+          { content: '子代理收工。' },
+          { content: '根收工。' },
+          { content: '根再收一次。' },
+        ],
+        [WORKER],
+      ),
     );
-    try {
-      await run.say('交給子代理');
-      // 前提：真的有一個子代理，而且那顆 `ghost` 記在它的日誌上。
-      const subagents = run.pump.sessions
-        .list()
-        .filter((session) => session.address.kind === 'subagent');
-      expect(subagents).toHaveLength(1);
-      expect(subagents[0]?.log.events.map((event) => event.type)).toContain('tool/call');
-      expect(baseToolFrames(run.frames, 'ghost')).toEqual([]);
+    await run.say('交給子代理');
+    // 前提：真的有一個子代理，而且那顆 `ghost` 記在它的日誌上。
+    const subagents = run.pump.sessions
+      .list()
+      .filter((session) => session.address.kind === 'subagent');
+    expect(subagents).toHaveLength(1);
+    expect(subagents[0]?.log.events.map((event) => event.type)).toContain('tool/call');
+    expect(baseToolFrames(run.frames, 'ghost')).toEqual([]);
 
-      const ghost = toolEntries(run.frames).find((card) => card.name === 'ghost');
-      expect(ghost).toMatchObject({
-        status: 'failed',
-        // **這一句量的是 `runId` ＝ 基座給 `task` 的 `namespace[0]`**：不相等的話折疊器查不到，
-        // 會是 `unattributed`；namespace 只有一段的話會是 `root`。
-        attribution: { kind: 'subagent', name: 'worker' },
-      });
-    } finally {
-      await run.close();
-    }
+    const ghost = toolEntries(run.frames).find((card) => card.name === 'ghost');
+    expect(ghost).toMatchObject({
+      status: 'failed',
+      // **這一句量的是 `runId` ＝ 基座給 `task` 的 `namespace[0]`**：不相等的話折疊器查不到，
+      // 會是 `unattributed`；namespace 只有一段的話會是 `root`。
+      attribution: { kind: 'subagent', name: 'worker' },
+    });
   }, 20000);
 
   /**
-   * **[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 1 項翻回來**（#324 曾翻成不停）。前景子代理叫到要核准的工具會停在核准點：
+   * 前景子代理叫到要核准的工具會停在核准點：
    * `danger` 的本體沒被呼叫到，卡從子代理日誌的 `tool/call` 開、掛在那個子代理底下、執行中；人拒絕之後由它的 `tool/result` 收成失敗，
    * 紅字是人拒絕那句；root 的 `task` 照常完成。
    */
   it('前景子代理叫到要核准的工具：卡掛在子代理底下，人拒絕後失敗、紅字是人拒絕', async () => {
-    const run = await assemble(
-      [
-        DELEGATE,
-        { content: '子代理動手。', toolCalls: [{ name: 'danger', args: {} }] },
-        { content: '子代理收工。' },
-        { content: '根收工。' },
-      ],
-      [DANGER, WORKER],
+    const run = track(
+      await assemble(
+        [
+          DELEGATE,
+          { content: '子代理動手。', toolCalls: [{ name: 'danger', args: {} }] },
+          { content: '子代理收工。' },
+          { content: '根收工。' },
+        ],
+        [DANGER, WORKER],
+      ),
     );
-    try {
-      await run.say('派出去');
-      // 前提：真的停在核准上，而且是子代理在問（中斷帶子代理的 namespace）。
-      expect(run.pump.awaitingInput).toBe(true);
-      const waiting = toolEntries(run.frames).find((card) => card.name === 'danger');
-      expect(waiting).toMatchObject({
-        status: 'running',
-        attribution: { kind: 'subagent', name: 'worker' },
-      });
+    await run.say('派出去');
+    // 前提：真的停在核准上，而且是子代理在問（中斷帶子代理的 namespace）。
+    expect(run.pump.awaitingInput).toBe(true);
+    const waiting = toolEntries(run.frames).find((card) => card.name === 'danger');
+    expect(waiting).toMatchObject({
+      status: 'running',
+      attribution: { kind: 'subagent', name: 'worker' },
+    });
 
-      const done = run.frames.filter(isRootDone).length;
-      await run.pump.submit({
-        kind: 'resume',
-        interruptId: run.pump.pendings[0]!.interruptId,
-        response: { decisions: [{ type: 'reject' }] },
-      });
-      await until(() => run.frames.filter(isRootDone).length > done);
-      expect(run.pump.awaitingInput).toBe(false);
-      const cards = toolEntries(run.frames);
-      const danger = cards.find((card) => card.name === 'danger');
-      expect(danger).toMatchObject({
-        status: 'failed',
-        attribution: { kind: 'subagent', name: 'worker' },
-      });
-      expect(danger?.error).toMatch(/有人看過並拒絕了 "danger"/);
-      expect(cards.find((card) => card.name === 'task')).toMatchObject({ status: 'done' });
-    } finally {
-      await run.close();
-    }
+    const done = run.frames.filter(isRootDone).length;
+    await run.pump.submit({
+      kind: 'resume',
+      interruptId: run.pump.pendings[0]!.interruptId,
+      response: { decisions: [{ type: 'reject' }] },
+    });
+    await poll(() => run.frames.filter(isRootDone).length > done);
+    expect(run.pump.awaitingInput).toBe(false);
+    const cards = toolEntries(run.frames);
+    const danger = cards.find((card) => card.name === 'danger');
+    expect(danger).toMatchObject({
+      status: 'failed',
+      attribution: { kind: 'subagent', name: 'worker' },
+    });
+    expect(danger?.error).toMatch(/有人看過並拒絕了 "danger"/);
+    expect(cards.find((card) => card.name === 'task')).toMatchObject({ status: 'done' });
   }, 20000);
 });
 
@@ -350,17 +333,16 @@ describe('送達的先後：判定比基座那顆 `tool-started` 先到', () => 
       }
       if (base === 'early') {
         // 讓 pump 先把基座那顆轉發出去，判定才落。
-        await until(() => frames.filter((next) => next.method === 'tools').length >= 2);
+        await poll(() => frames.filter((next) => next.method === 'tools').length >= 2);
         record();
       }
       yield frame('lifecycle', [], { event: 'completed', graph_name: 'root' });
     }
-    const agent = {
+    const agent = fakePumpAgent({
       streamEvents: async () => stream(),
       getState: async () => ({ values: {} }),
-      updateState: async () => ({}),
-    };
-    const pump = new ThreadPump(agent as unknown as PumpAgent, 'order');
+    });
+    const pump = new ThreadPump(agent, 'order');
     const frames: Event[] = [];
     const line = new AbortController();
     const draining = (async () => {
@@ -368,7 +350,7 @@ describe('送達的先後：判定比基座那顆 `tool-started` 先到', () => 
         frames.push(next);
     })();
     await pump.submit({ kind: 'message', text: '寫' });
-    await until(() => frames.some(isRootDone));
+    await poll(() => frames.some(isRootDone));
     line.abort();
     await draining;
     return frames;
@@ -394,7 +376,7 @@ describe('送達的先後：判定比基座那顆 `tool-started` 先到', () => 
   });
 
   /**
-   * **日誌的錯誤碼跟著上線**（[#667](https://github.com/DemianLi/nexus-agent/issues/667)）：經 `#noteVerdict` 收的
+   * **日誌的錯誤碼跟著上線**：經 `#noteVerdict` 收的
    * 失敗結果，frame 帶 `tool/result.error.code`，折疊器放進 `ToolEntry.errorCode`。三種先後各一條。
    */
   it.each(['none', 'late', 'early'] as const)('碼跟著判定上線（基座 %s）', async (base) => {
@@ -411,7 +393,7 @@ describe('送達的先後：判定比基座那顆 `tool-started` 先到', () => 
   });
 
   /**
-   * **只差碼也要補發**（#667，同 #617 替 meta 補的那一格）：基座那顆已經轉發，`failed` 與文字都跟日誌一樣，
+   * **只差碼也要補發**：基座那顆已經轉發，`failed` 與文字都跟日誌一樣，
    * 少的只有碼。不補發的話碼永遠到不了畫面。
    */
   it('基座那顆先轉發、只差碼：補一顆帶碼的更正', async () => {
@@ -436,8 +418,7 @@ describe('送達的先後：判定比基座那顆 `tool-started` 先到', () => 
 });
 
 /**
- * 結果文字：成功那一側也交出來，而且**即時與重播是同一串**
- * （[#439](https://github.com/DemianLi/nexus-agent/issues/439)）。
+ * 結果文字：成功那一側也交出來，而且**即時與重播是同一串**。
  *
  * 抽字的規則兩條路共用（`tool-result-text.ts`）。各寫一份的話，同一張卡會「即時一個樣、
  * 重新整理另一個樣」——而且兩邊各自的測試都會綠。
@@ -490,18 +471,11 @@ describe('結果文字：即時與重播同一串（#439）', () => {
       }
       yield frame('lifecycle', [], { event: 'completed', graph_name: 'root' });
     }
-    const agent = {
+    const agent = fakePumpAgent({
       streamEvents: async () => stream(),
       getState: async () => ({ values: {} }),
-      updateState: async () => ({}),
-    };
-    const pump = new ThreadPump(
-      agent as unknown as PumpAgent,
-      'text',
-      undefined,
-      undefined,
-      toolText,
-    );
+    });
+    const pump = new ThreadPump(agent, 'text', undefined, undefined, toolText);
     const frames: Event[] = [];
     const line = new AbortController();
     const draining = (async () => {
@@ -509,7 +483,7 @@ describe('結果文字：即時與重播同一串（#439）', () => {
         frames.push(next);
     })();
     await pump.submit({ kind: 'message', text: '回聲' });
-    await until(() => frames.some(isRootDone));
+    await poll(() => frames.some(isRootDone));
     line.abort();
     await draining;
     return { frames, events: pump.sessionLog.events };
@@ -524,8 +498,8 @@ describe('結果文字：即時與重播同一串（#439）', () => {
   it('基座那顆先到：補一顆更正把文字帶上，`output` 一路都不上線', async () => {
     const { frames } = await play('late');
     expect(toolEntries(frames)).toMatchObject([{ status: 'done', text: BODY }]);
-    // **序列化的 ToolMessage 不再出現在任何一顆 frame 上**：它是基座搬移過的預覽，
-    // 文字改由 `message` 交出來（#439）。
+    // **序列化的 ToolMessage 不出現在任何一顆 frame 上**：它是基座搬移過的預覽，
+    // 文字由 `message` 交出來。
     const payloads = frames
       .filter((next) => next.method === 'tools')
       .map((next) => next.params.data as Record<string, unknown>);
@@ -541,10 +515,9 @@ describe('結果文字：即時與重播同一串（#439）', () => {
   });
 
   /**
-   * **`tool-text` 那一列不再截結果文字**（[#736](https://github.com/DemianLi/nexus-agent/issues/736)）。
+   * **`tool-text` 那一列不截結果文字**。
    *
-   * 這條原本是「上限從設定來：即時與重播截在同一個位置」（#538）。外溢層（#719）落地後照 dsh 翻面：上限在模型面，
-   * 日誌到畫面不截。所以給一個**離預設很遠的小值**（schema 的下限 128），兩條路照樣是日誌裡那則的原文——
+   * 上限在模型面（外溢層），日誌到畫面不截。所以給一個**離預設很遠的小值**（schema 的下限 128），兩條路照樣是日誌裡那則的原文——
    * 把傳輸截斷加回去的話，這裡會紅；不把值調小的話，2000 個位元組本來就在預設底下，加回去也綠。
    */
   it('`tool-text` 調到最小，即時與重播照樣是原文', async () => {
@@ -573,8 +546,7 @@ describe('結果文字：即時與重播同一串（#439）', () => {
 });
 
 /**
- * 給專屬卡的 `meta`：**即時與重播是同一份**（[#617](https://github.com/DemianLi/nexus-agent/issues/617)
- * 驗收 5、6）。
+ * 給專屬卡的 `meta`：**即時與重播是同一份**。
  *
  * 同上一組的理由：截的規則兩條路共用（`tool-result-text.ts` 的 `capToolResultMeta`），各寫一份的話
  * 同一張卡會「即時一個樣、重新整理另一個樣」。
@@ -648,18 +620,11 @@ describe('meta：即時與重播同一份（#617）', () => {
       record();
       yield frame('lifecycle', [], { event: 'completed', graph_name: 'root' });
     }
-    const agent = {
+    const agent = fakePumpAgent({
       streamEvents: async () => stream(),
       getState: async () => ({ values: {} }),
-      updateState: async () => ({}),
-    };
-    const pump = new ThreadPump(
-      agent as unknown as PumpAgent,
-      'meta',
-      undefined,
-      undefined,
-      toolText,
-    );
+    });
+    const pump = new ThreadPump(agent, 'meta', undefined, undefined, toolText);
     const frames: Event[] = [];
     const line = new AbortController();
     const draining = (async () => {
@@ -667,7 +632,7 @@ describe('meta：即時與重播同一份（#617）', () => {
         frames.push(next);
     })();
     await pump.submit({ kind: 'message', text: '讀' });
-    await until(() => frames.some(isRootDone));
+    await poll(() => frames.some(isRootDone));
     line.abort();
     await draining;
     return { frames, events: pump.sessionLog.events };
@@ -800,21 +765,18 @@ describe('meta：即時與重播同一份（#617）', () => {
 });
 
 /**
- * **讀檔 meta 的兩倍上限，量在真的讀檔上**（[#630](https://github.com/DemianLi/nexus-agent/issues/630)）。
+ * **讀檔 meta 的兩倍上限，量在真的讀檔上**。
  *
- * meta 由真的組裝、真的基座 `read_file` 產生，一頁照 #602 是 2000 行、50 KiB，上限用 `tool-text` 的預設值。
- * 兩個檔的 meta 各落在一段：短行的大檔落在一倍與兩倍之間（#628 探針量到被丟掉的那種），tab 縮排的
+ * meta 由真的組裝、真的基座 `read_file` 產生，一頁是 2000 行、50 KiB，上限用 `tool-text` 的預設值。
+ * 兩個檔的 meta 各落在一段：短行的大檔落在一倍與兩倍之間（探針量到被丟掉的那種），tab 縮排的
  * 2000 行超過兩倍。每個檔都先斷言它真的落在那一段——少了這一句，檔的形狀一變，這組就不再問它要問的事。
  */
 describe('產品路徑：讀檔 meta 的上限是文字的兩倍（#630）', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-read-meta-cap-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-read-meta-cap-');
   });
 
   const bytes = (meta: unknown) => Buffer.byteLength(JSON.stringify(meta), 'utf8');
@@ -850,7 +812,7 @@ describe('產品路徑：讀檔 meta 的上限是文字的兩倍（#630）', () 
       plugins: [],
       backend: new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' }),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'read-meta-cap');
+    const pump = new ThreadPump(built.agent, 'read-meta-cap');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();
@@ -860,7 +822,7 @@ describe('產品路徑：讀檔 meta 的上限是文字的兩倍（#630）', () 
     })();
     try {
       await pump.submit({ kind: 'message', text: '讀兩個檔' });
-      await until(() => frames.some(isRootDone));
+      await poll(() => frames.some(isRootDone));
 
       // 日誌記的是全份：先確定兩份各落在要問的那一段。
       const logged = pump.sessionLog.events
@@ -902,21 +864,18 @@ describe('產品路徑：讀檔 meta 的上限是文字的兩倍（#630）', () 
 });
 
 /**
- * **外溢層開著時，卡上就是日誌裡那則**（[#736](https://github.com/DemianLi/nexus-agent/issues/736)）。
+ * **外溢層開著時，卡上就是日誌裡那則**。
  *
- * 照 dsh：上限在模型面（外溢層把超過預算的結果換成頭尾預覽加帶路徑的通知，日誌記的就是換過的那則），
- * 日誌到畫面不再截第二次。組裝是真的 `createNexusAgent`＋外溢層＋主機暫存目錄，pump 的 `tool-text` 調到
+ * 上限在模型面（外溢層把超過預算的結果換成頭尾預覽加帶路徑的通知，日誌記的就是換過的那則），
+ * 日誌到畫面不截第二次。組裝是真的 `createNexusAgent`＋外溢層＋主機暫存目錄，pump 的 `tool-text` 調到
  * schema 的下限 128——**比預覽小得多**，所以傳輸截斷要是還在，即時與重播都會被它截，這兩條就紅。
  */
 describe('產品路徑：外溢層開著，卡上是日誌裡那則預覽，一字不差（#736）', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-spill-card-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-spill-card-');
   });
 
   /** 每行都不一樣（一種字重複 o200k 會壓成很少的 token，量不出預算），約 40,000 字元。 */
@@ -954,13 +913,7 @@ describe('產品路徑：外溢層開著，卡上是日誌裡那則預覽，一�
       toolResultStash: { rootDir: root, session: 'spill-card' },
       spillPolicy: { maxInlineTokens: 3_000 },
     });
-    const pump = new ThreadPump(
-      built.agent as unknown as PumpAgent,
-      'spill-card',
-      undefined,
-      undefined,
-      TOOL_TEXT,
-    );
+    const pump = new ThreadPump(built.agent, 'spill-card', undefined, undefined, TOOL_TEXT);
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();
@@ -970,7 +923,7 @@ describe('產品路徑：外溢層開著，卡上是日誌裡那則預覽，一�
     })();
     try {
       await pump.submit({ kind: 'message', text: '去拿一坨。' });
-      await until(() => frames.some(isRootDone));
+      await poll(() => frames.some(isRootDone));
       const results = pump.sessionLog.events.filter((event) => event.type === 'tool/result');
       expect(results).toHaveLength(1);
       const content = (results[0]!.data as { message?: { data: { content: unknown } } }).message

@@ -3,16 +3,14 @@
  *
  * ## 為什麼它是一個純函式，而且住在這個套件
  *
- * 排它的人（`harness/apps/harness` 的排程器）與**驗它的人**（`invariant.ts` 的伴生）必須算得出
- * 同一串字，否則伴生驗的是自己。純函式 ＋ 單一擁有者是那個「同一串」唯一撐得住的形狀：
- * 伴生從耐久前綴重建目標、呼叫這裡、逐字比對日誌上那顆。
+ * 排它的人（`harness/apps/harness` 的排程器）與准入前重算比對的人（`thread-pump.ts`）必須算得出同一串字。
+ * 純函式 ＋ 單一擁有者是那個「同一串」唯一撐得住的形狀。
  *
  * ## 兩處形狀差異
  *
  * - **回一個 `string`，不是 `ContentBlock[]`。** `turn/start` 帶的是 `text: string`，而 `HumanMessage` 也吃字串。
  * - **吃 `GoalSnapshot`，不是 `GoalView`。** 這個 renderer 只讀 `objective` 與
- *   `maxGoalRounds`，兩格都在快照裡。伴生（`invariant.ts`）手上只有自己折出來的快照，
- *   沒有只活在行程裡的 `activation`；吃視圖就得替它造一份假的。
+ *   `maxGoalRounds`，兩格都在快照裡。
  *
  * @module
  */

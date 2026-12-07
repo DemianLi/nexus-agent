@@ -3,9 +3,8 @@
  *
  * 為什麼要有這一份，而不是靠 `@nexus/plugin-ask-user` 的單元測試：那一份把 `interrupt()`
  * 換成了替身，證得了「我們交給它什麼」，證不了**這顆中斷在線上活得下來**——
- * 判別式要穿過 pump、`input.requested` 的 payload、折疊器三層，而
- * [#232](https://github.com/DemianLi/nexus-agent/issues/232) 那次的教訓正是「三層之間掉東西
- * 不會有人報錯」。
+ * 判別式要穿過 pump、`input.requested` 的 payload、折疊器三層，而三層之間掉東西
+ * 不會有人報錯。
  *
  * **這裡也是判別式那兩個字串唯一對得起來的地方**：`@nexus/wire` 不相依 `@nexus/core`
  * （它要在瀏覽器裡跑），所以 `question` 這個值在兩邊各寫了一份。
@@ -27,7 +26,6 @@ import {
   appendAnswers,
   appendQuestionCancel,
   cancelResponse,
-  createWireClient,
   emptyConversation,
   isQuestionPending,
   reduceConversation,
@@ -38,16 +36,14 @@ import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { createNexusAgent } from './agent-factory.js';
 import { historyFrames } from './conversation-history.js';
 import {
-  emptyCommandPoint,
   humanChannelPlugin,
-  loopbackRequest,
-  TEST_BROWSER_AUTH,
+  pullUntil,
+  settled,
+  wireHandlerOver,
+  wireClientOver,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
-import { createWireHandler } from './wire-handler.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
-import { composeAttachSessions } from './session-attach.js';
 
 const BASE_URL = 'http://ask.test';
 
@@ -83,24 +79,10 @@ async function open(threadId: string): Promise<Session> {
   });
   // **日誌要接在 pump 自己那一份註冊表上**：handler 建完 pump 才把它交過來（`wire-handler.ts`），
   // 另外建一份的話圍堵寫的是別人，pump 一顆 `tool/result` 都收不到——工具卡的終態就退回只看基座的
-  // frame，#439 的結果文字也不會出現。產品路徑（`serve-run.ts`）走的就是這一條。
+  // frame，卡上的結果文字也不會出現。產品路徑（`serve-run.ts`）走的就是這一條。
   let sessions: SessionRegistry | undefined;
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
-      commands: emptyCommandPoint(),
-      attachSessions: (registry, backgroundPort) => {
-        sessions = registry;
-        return composeAttachSessions(built)(registry, backgroundPort);
-      },
-      dispose: built.dispose,
-    }),
-  });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const handler = wireHandlerOver(built, { onSessions: (registry) => (sessions = registry) });
+  const client = wireClientOver(handler, BASE_URL);
   const events = await client.openEvents(threadId);
   await client.runStart(threadId, '幫我登記一位訪客');
   return {
@@ -117,45 +99,17 @@ async function open(threadId: string): Promise<Session> {
   };
 }
 
-async function until(session: Session, done: (session: Session) => boolean): Promise<void> {
-  while (!done(session)) {
-    const next = await session.events.next();
-    if (next.done === true) break;
-    session.frames.push(next.value);
-    session.state = reduceConversation(session.state, next.value);
-  }
-}
-
-/**
- * 這一輪真的收完了。
- *
- * **不能只看 `status === 'idle'`，也不能只看「有沒有 tool entry」**：中斷在線上就會產生一則
- * tool entry，而中斷那一輪的 `lifecycle completed / root` 照樣會發。兩個判準都會在**還沒
- * resume** 的時候就成立。所以數模型講完幾輪話。
- *
- * **那則 entry 的 `status` 曾經是 `'failed'`**（`error` 裝著整顆 `GraphInterrupt` 的酬載），
- * 那正是 [#239](https://github.com/DemianLi/nexus-agent/issues/239) 第 1 項修掉的東西；
- * 現在是 `'suspended'`，驗收句在下面「掛著與收尾各自說對了什麼」。
- */
-function settled(session: Session): boolean {
-  return (
-    session.state.status === 'idle' &&
-    session.state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >= 2
-  );
-}
-
 /**
  * 模型**實際收到的那則 ToolMessage**（`status` 與 `content`）。
  *
- * **這裡讀的是模型那一側，`ToolEntry.status` 讀的是畫面那一側。** 兩邊今天說的是同一件事
- * （[#239](https://github.com/DemianLi/nexus-agent/issues/239) 第 1 項之後 pump 會把
+ * **這裡讀的是模型那一側，`ToolEntry.status` 讀的是畫面那一側。** 兩邊說的是同一件事
+ * （pump 會把
  * `kwargs.status === 'error'` 分類成 `failed`），但**它們的來源不同**：這一份是圍堵記進會話
  * 日誌的那一則，那一格是折疊器的狀態機。所以兩邊各驗各的——只驗其中一邊，另一邊靜靜地
  * 分岔不會有人知道。
  *
- * **從日誌讀，不從工具卡讀**：[#439](https://github.com/DemianLi/nexus-agent/issues/439)
- * 之後那顆序列化的 ToolMessage 不再上線（卡上只剩抽好的文字），而模型那一側的原樣一直都在
- * 日誌裡。
+ * **從日誌讀，不從工具卡讀**：序列化的 ToolMessage 不上線（卡上只剩抽好的文字），
+ * 模型那一側的原樣在日誌裡。
  */
 function toolMessageOf(session: Session): { status?: string; content?: string } {
   const results = session.log().filter((event) => event.type === 'tool/result');
@@ -172,8 +126,7 @@ function toolMessageOf(session: Session): { status?: string; content?: string } 
  * 這一次呼叫**最後**的樣子。
  *
  * **同一個 `callId` 只該有一個條目。** 線上會來兩顆 `tool-started`（中斷一次、resume 之後
- * 重跑一次），折疊器把第二顆當成同一次呼叫的續行——那是
- * [#239](https://github.com/DemianLi/nexus-agent/issues/239) 第 3 項的一半。這個 helper
+ * 重跑一次），折疊器把第二顆當成同一次呼叫的續行。這個 helper
  * 保留「取最後一個」的寫法，因為它**不該**是承重的那條；真正釘住只有一個的是下面那條驗收。
  */
 function lastToolEntry(
@@ -197,7 +150,7 @@ describe('判別式的兩個字串', () => {
 describe('ask_user_question 走真的線', () => {
   it('中斷帶著 `kind` 與整批問題上線，折疊器折成一顆問答', async () => {
     const session = await open('a1');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
 
     const frame = session.frames.find((candidate) => candidate.method === 'input.requested');
     const payload = (frame?.params as { data: { payload?: { kind?: string } } }).data.payload;
@@ -214,7 +167,7 @@ describe('ask_user_question 走真的線', () => {
 
   it('**答案原封不動走到工具手上**——空的 `selected` 是跳過，不會在路上被補成別的', async () => {
     const session = await open('a2');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
     const pending = session.state.pendings[0];
     if (pending === undefined) throw new Error('沒有掛著的問答');
 
@@ -228,7 +181,7 @@ describe('ask_user_question 走真的線', () => {
       interrupt_id: pending.interruptId,
       response: answerResponse(answers),
     });
-    await until(session, settled);
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     const message = toolMessageOf(session);
     expect(message.status).toBe('success');
@@ -238,13 +191,13 @@ describe('ask_user_question 走真的線', () => {
         { id: 'day', selected: ['週二'] },
       ],
     });
-    // **畫面那一側拿到同一段字**（#439）：卡上的結果文字就是模型收到的那一則的內容，
+    // **畫面那一側拿到同一段字**：卡上的結果文字就是模型收到的那一則的內容，
     // web 的提問卡靠它逐題配答案。少了這一格，重新整理之後答案就不見了。
     expect(lastToolEntry(session).text).toBe(message.content);
     // 沒有殘留——答完了就不該還掛著一張卡。
     expect(session.state.pendings).toEqual([]);
 
-    // **重新整理之後還在**（#439 存在的理由）：同一份日誌重播出來的卡，狀態是完成、文字是
+    // **重新整理之後還在**：同一份日誌重播出來的卡，狀態是完成、文字是
     // 同一串，web 的提問卡靠它逐題配答案。這條路上這顆呼叫的 `tool/call` 有**兩顆**（中斷一次、
     // resume 重跑一次），所以它同時也釘住重播那側把它們折成同一張卡。
     const replayed = historyFrames(session.log(), DEFAULT_TOOL_TEXT_MAX_BYTES)
@@ -264,7 +217,7 @@ describe('ask_user_question 走真的線', () => {
 
   it('**掛著的時候不說失敗，也不把中斷酬載當錯誤字印出來**', async () => {
     const session = await open('a4');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
 
     const tools = session.state.entries.filter((entry) => entry.kind === 'tool');
     const tool = tools[0];
@@ -282,7 +235,7 @@ describe('ask_user_question 走真的線', () => {
 
   it('**放棄整組讓工具收到錯誤**，而不是一份「每題都跳過」的答案', async () => {
     const session = await open('a3');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
     const pending = session.state.pendings[0];
     if (pending === undefined) throw new Error('沒有掛著的問答');
 
@@ -292,7 +245,7 @@ describe('ask_user_question 走真的線', () => {
       interrupt_id: pending.interruptId,
       response: cancelResponse(),
     });
-    await until(session, settled);
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     const message = toolMessageOf(session);
     // **承重的是 `status`**：只看內容的話，一則普通的工具結果也可能夾著這串字，
@@ -306,7 +259,7 @@ describe('ask_user_question 走真的線', () => {
 describe('掛著與收尾各自說對了什麼', () => {
   it('**放棄之後那一格是「失敗」不是「完成」，而且同一個 callId 只剩一個條目**', async () => {
     const session = await open('a5');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
     const pending = session.state.pendings[0];
     if (pending === undefined) throw new Error('沒有掛著的問答');
 
@@ -316,7 +269,7 @@ describe('掛著與收尾各自說對了什麼', () => {
       interrupt_id: pending.interruptId,
       response: cancelResponse(),
     });
-    await until(session, settled);
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     const tools = session.state.entries.filter((entry) => entry.kind === 'tool');
     // **這一條與上面「掛著不說失敗」是一對。** 少了它，一個把所有工具都畫成
@@ -333,7 +286,7 @@ describe('掛著與收尾各自說對了什麼', () => {
 
   it('**答完的那一格是「完成」**——不是把每一格都畫成失敗', async () => {
     const session = await open('a6');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
     const pending = session.state.pendings[0];
     if (pending === undefined) throw new Error('沒有掛著的問答');
 
@@ -347,7 +300,7 @@ describe('掛著與收尾各自說對了什麼', () => {
       interrupt_id: pending.interruptId,
       response: answerResponse(answers),
     });
-    await until(session, settled);
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     const tool = session.state.entries.find((entry) => entry.kind === 'tool');
     if (tool === undefined || tool.kind !== 'tool') throw new Error('一則工具紀錄都沒有');
@@ -358,7 +311,7 @@ describe('掛著與收尾各自說對了什麼', () => {
 });
 
 /**
- * **停在提問時按停止：線上帶的碼就是畫面要比的那個值**（[#667](https://github.com/DemianLi/nexus-agent/issues/667)）。
+ * **停在提問時按停止：線上帶的碼就是畫面要比的那個值**。
  *
  * 畫面判「這張提問卡是停在提問時被停止的」比碼不比字。所以這一條**用字面值斷言**：pump
  * 對提問改送別的碼（例如換成「已開始的中止」）時，這裡會紅，而不是讓畫面靜靜比不到。工具是真的
@@ -369,13 +322,13 @@ describe('停在提問時按停止：碼跨線（#667）', () => {
 
   it('即時與重新整理那顆 `tool-finished` 都帶同一個碼，卡上的 `errorCode` 也是它', async () => {
     const session = await open('a-stop');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
     // 停在提問的那一輪先在日誌上收完（中斷那一輪照樣寫 `turn/end`），這時按停止走的才是收回那條路。
     await vi.waitFor(() => {
       expect(session.log().some((event) => event.type === 'turn/end')).toBe(true);
     });
     await session.client.runCancel('a-stop');
-    await until(session, (s) => s.state.status === 'stopped');
+    await pullUntil(session, (s) => s.state.status === 'stopped');
 
     const finishedOf = (frames: readonly Event[]) =>
       frames

@@ -1,5 +1,5 @@
 /**
- * 瀏覽器護欄的測試頁（#1512）：把關鍵元件原樣畫出來，`*.test.ts` 用真的 Chrome 量它們在**出貨 CSS** 下的計算值。
+ * 瀏覽器護欄的測試頁：把關鍵元件原樣畫出來，`*.test.ts` 用真的 Chrome 量它們在**出貨 CSS** 下的計算值。
  *
  * - 本頁**不寫任何 class**，版面只用 inline style：寫了 class 也不在出貨的 CSS 裡，量到的會是「沒有樣式」（`src/guard-page.test.ts` 擋）。
  * - 要量的元素掛 `data-guard-*`：
@@ -13,10 +13,10 @@
  *   - `data-guard-surface`：不透明的退路（reduced-transparency、`data-glass="opaque"`）下，量這個面是不是真的不透明、沒有 blur。
  *   - `data-guard-chip`：裡面那顆按鈕平常、滑鼠移上去、清單開著三種狀態各量一次字色對底色（輸入框底列的 Pick，#1591）。
  *   - `data-guard-press`：平常、滑鼠移上去、按著（`:active`）三種狀態各量一次字色對底色：平常是次要字疊在頁面上，移上去與按著
- *     照 SG ghost 是 foreground 疊在 SG 的 `--hover` 上（#1689）。
+ *     照 SG ghost 是 foreground 疊在 SG 的 `--hover` 上。
  *   - `data-guard-located`：對話裡被定位的那一則（`[data-slot=message-scroller-item][data-located]`），量圓角真的畫出來。
  *   - `data-guard-glass`：SG 畫成玻璃的按鈕（outline、secondary、glass），量它真的有 `backdrop-filter`：`solid-glass.css:642-679`
- *     靠 vendor Button 輸出的 `data-variant` 命中（#1523）。
+ *     靠 vendor Button 輸出的 `data-variant` 命中。
  *   - `data-guard-expanded`：浮層 Trigger（`render` 接 Base UI 的 Button）開著時（`trigger`）跟沒開的（`reference`）比底色：
  *     Trigger 開著時掛 `data-popup-open` 與 `aria-expanded="true"`，SG 用後者把它畫成按下去的樣子（#1523 混合期起量，#1583 換成 Base UI）。
  *   - `data-guard-hover`：平常與滑鼠移上去兩種狀態各量一次字對底色（destructive 按鈕，頁面上與卡片裡各一顆；hover 底是覆寫檔調淡的，#1523）。
@@ -35,25 +35,25 @@
  *   vendor 元件自己畫的部分（關閉鈕、遮罩）掛不了屬性，由 `harness.ts` 的 `openOverlay` 開頁後照 `OVERLAYS` 的 `marks` 補上。
  * - 亮暗由網址的 `?theme=dark` 決定，在第一次繪製前套好（同 `index.html`）。
  * - `?glass=opaque` 在 `<html>` 掛 `data-glass="opaque"`（#1468 Q7：效能不達標時退回的那條路），量不透明的面。
- * - `?overlay=<名字>` 換成只畫一個開著的 modal 浮層（#1583）：modal 會把頁面其他部分設成 inert，跟主頁的焦點量測放不到一起。
+ * - `?overlay=<名字>` 換成只畫一個開著的 modal 浮層：modal 會把頁面其他部分設成 inert，跟主頁的焦點量測放不到一起。
  *   `dialog`、`sheet`、`mobile-sidebar`（要用手機寬度開）、`feedback`（回饋框，量寬度）、`alert-dialog`、`dropdown`（側欄列的「⋯」選單）、
  *   `command`（開著的 command 清單，有搜尋框；#1591 之前是底列的選擇座位）、`dropdown-keyboard`（關著的選單，量鍵盤 Enter 打開與選取，#1583 驗收 D）。
  * - `?overlay=composer-<狀態>` 畫產品的輸入框（SG 的 `Composer`，#1591 驗收 D）：`idle`（閒著）、`draft`（有草稿）、`running`（跑著）、
  *   `running-draft`（跑著有草稿）、`menu`（`/` 選單開著）；底列的 `danger`、`locked`、`pick-open`、`tones`、`dormant` 見
  *   `ComposerPage`。輸入框貼在頁面底部，寬度跟產品一樣（左右各 16px、最寬 48rem）。
- * - `?overlay=collapsibles` 畫產品裡展開收合的元件（#1638 PR A），都關著：思考過程、摘要列、工具卡、待辦、提問面板。量摘要列展開途中的
+ * - `?overlay=collapsibles` 畫產品裡展開收合的元件，都關著：思考過程、摘要列、工具卡、待辦、提問面板。量摘要列展開途中的
  *   高度、reduced-motion 直接到位、箭頭跟著 `data-panel-open` 轉（靠真的 CSS 命中 Base UI 的屬性，jsdom 量不到）；思考過程（#1683 起是
  *   SG 的原生 `<details>`）量箭頭跟著 `details[open]` 轉、展開後藏摘要。
  * - `?overlay=messages` 畫產品的對話區（`Transcript`，#1638 PR B）：人與 AI 輪流十二則、最後一則 AI 被停止（帶表尾），高度固定、
  *   內容超出，量泡泡字與表尾的對比、捲到最新的按鈕（焦點、動效、reduced-motion）、每一則的 `content-visibility`、外殼的行高、底部淡出。
- * - `?overlay=questionnaire` 畫產品的提問面板（#1638 PR C），量選項的焦點外框（offset、不帶 ring）與字的對比。
+ * - `?overlay=questionnaire` 畫產品的提問面板，量選項的焦點外框（offset、不帶 ring）與字的對比。
  * - `?overlay=tool-steps` 畫 SG 的 tool-steps（nexus 的包裝層，#1682 PR A）：一段展開的群組（執行中、完成、失敗各一列，完成與失敗的列展開）
  *   與一列單獨放在頁面上、展開的列。量執行中不閃、結果框聚焦的外框、1024 以下 44px、減少動態時箭頭不轉場、疊在清單裡的結果框不 blur
  *   （README 本地修改第 61–65 條）。兩塊各包一層 `data-guard-tool`（`group`、`standalone`）給 `*.test.ts` 找。
- * - `?overlay=tool-cards` 畫產品的工具卡與工具段（#1682 PR B）：一段打開的工具段（兩張完成的卡，第一張展開）、單獨的卡（執行中、
+ * - `?overlay=tool-cards` 畫產品的工具卡與工具段：一段打開的工具段（兩張完成的卡，第一張展開）、單獨的卡（執行中、
  *   等你回答、完成展開、失敗展開、停止的提問、子代理歸屬、背景子代理、撞到輸出上限）。量三種底上的字（頁面、清單的 `--panel`、結果框）、
  *   Badge、背景子代理的狀態字、錯誤框與撞到上限那段說明的紅字，列、群組、結果框的焦點；`data-guard-cards` 包整頁。
- * - `?overlay=stage-surfaces` 畫其餘畫在 stage 上的面（#1689）：讀檔、搜尋、交付、待辦四張展開的工具卡，撞到輸出上限、帶半段輸出的
+ * - `?overlay=stage-surfaces` 畫其餘畫在 stage 上的面：讀檔、搜尋、交付、待辦四張展開的工具卡，撞到輸出上限、帶半段輸出的
  *   子代理卡，交付清單，回覆裡的程式碼區塊（`.md-code`），以及經過換手層、MCP 反問、帶「拒絕」的提問面板（釘在底部的那一列）。
  *   `*.test.ts` 不量這一頁：它讓 stage 的每一種消費者都畫得出來，給換底色時逐一實量面、字與 sticky 的差，以及前後截圖。
  * - `?overlay=reasoning` 畫產品的推理列（SG 的 `Reasoning`，#1683）：講完的一列（內文有粗體、清單、行內 code、連結）、還在想的一列
@@ -68,34 +68,35 @@
  * - `?overlay=diff-stats` 畫增刪行數（SG 的 `DiffStats`＋nexus 包裝層，#1685 PR A）：頁面上一顆、工具段裡寫檔那張卡、改動卡（讀假的
  *   fetch，路徑故意很長）；測試再點開審查頁與選檔器。量 `+`／`−` 在四種底上的對比、算出來的顏色是 `--success`／`--destructive`（第 75 條）、
  *   375 寬不被擠（第 76 條）；三塊各包一層 `data-guard-diffstats`（`page`、`panel`、`changes`）。
- * - `?overlay=transcript-rows` 畫對話流裡用到 SG `DotLoader`／`Empty` 的三種列（#1695 PR A）：輪尾的重試提示、往前翻的待命／讀取中／
+ * - `?overlay=transcript-rows` 畫對話流裡用到 SG `DotLoader`／`Empty` 的三種列：輪尾的重試提示、往前翻的待命／讀取中／
  *   失敗三格（各包一層 `data-guard-pager`，寬度同 `app/App.tsx` 的對話欄，最寬 42rem），一格按得動的往前翻（`live`：按下去讀取
  *   300ms 再回到待命），以及空白畫面。量字的對比、焦點、點的大小與顏色、減少動態時停住，待命、讀取中與 `live` 一樣高。
- * - `?overlay=transcript-refs` 畫產品的 `Transcript`（#1695 PR B）：一則人話帶兩個會話引用（`@部署腳本除錯` 能點、`@月報` 不能點）、
+ * - `?overlay=transcript-refs` 畫產品的 `Transcript`：一則人話帶兩個會話引用（`@部署腳本除錯` 能點、`@月報` 不能點）、
  *   一則壓縮標記與一則決定紀錄（置中的 chip），前面墊幾輪對話讓它捲得動（捲到底的鈕）；底下一條斷線中的狀態列（「立刻重連」）
  *   與封存橫幅。
  *   量引用的底線、引用與 chip 的字、引用與「立刻重連」的焦點外框，以及兩顆鈕與 chip 的圓角。
  *   壓縮標記與封存橫幅不量，放著給 X2、X5 的前後截圖對照（#1695〈驗收〉）。
- * - `?overlay=handoff` 畫核准與換手這一組（#1694）：換手層裡的核准卡（有允許／不允許的、只剩「停止這一輪」的）、可收起的提問面板（收起鈕）、送出佇列、輸入框上方的委派
+ * - `?overlay=handoff` 畫核准與換手這一組：換手層裡的核准卡（有允許／不允許的、只剩「停止這一輪」的）、可收起的提問面板（收起鈕）、送出佇列、輸入框上方的委派
  *   chip 與對話裡的委派標記，以及展開的背景子代理卡兩張（跑著、閒著；各包一層 `data-guard-handoff`）。量子代理面板的字、焦點
  *   外框與幾顆鈕的圓角；核准卡的呼吸光一圈還是兩圈只記錄、不斷言，交給截圖（#1694〈要看稿確認〉）。
- * - `?overlay=plan` 畫計劃與目標這一組（#1692）：輸入框上方的計劃模式標籤三塊（能按、跑著停用、按下去會回失敗原因；各包一層
+ * - `?overlay=plan` 畫計劃與目標這一組：輸入框上方的計劃模式標籤三塊（能按、跑著停用、按下去會回失敗原因；各包一層
  *   `data-guard-plan`）、計劃審核面板（有右側欄，帶「查看全文」）、帶結果 chip 的計劃卡，以及目標列（帶暫停鈕）。量 SG Badge 不在 Tab
- *   順序裡、「退出」鈕的名稱與停用、字與焦點外框、圓角（#1827 G2），375 寬時幾顆鈕 44px 高。
+ *   順序裡、「退出」鈕的名稱與停用、字與焦點外框、圓角，375 寬時幾顆鈕 44px 高。
  * - `?overlay=trace-heads` 畫觀測分頁一輪標頭的九種收法（#1690 T8，各包一層 `data-guard-head`）；`trace-empty`、`trace-plan`、
  *   `trace-digests`、`trace-groups`、`trace-subagent`、`trace-steps` 各畫一個打開觀測分頁的右側欄（產品的 `RightSidebarPanel`，假的
  *   `trajectoryTurn` 照 seq 回應，`trace-digests` 一律不回）：空狀態、計劃那一列（結果 chip、定位鈕）、更早的摘要、只有摘要的組、子代理的呼叫結構、
  *   一輪裡的各種列（`trace-steps`，#1690 T3、T5、T7：輸入、重試、成功與失敗的工具、兩次模型呼叫、派出子代理的工具，子代理推了一輪兩次呼叫）。
- *   量狀態膠囊的字、載入細節的鈕與進度、空狀態、圓角，以及分頁只有一格 `role=status`（#1690）；`trace-steps` 另量列、數字格、結果框的字與焦點外框，375 寬時列高 44px。
+ *   量狀態膠囊的字、載入細節的鈕與進度、空狀態、圓角，以及分頁只有一格 `role=status`；`trace-steps` 另量列、數字格、結果框的字與焦點外框，375 寬時列高 44px。
+ * - `?overlay=shell` 畫整個產品外殼：左側欄、很長的對話、右側欄五種分頁。
  * - `?overlay=cost` 畫打開成本分頁的右側欄（產品的 `RightSidebarPanel`：root 的總帳、口徑、兩個背景子代理，假的讀取照 runId 回應），
- *   主區放頂列的用量鈕（#1691）。量用量鈕的圓角（#1827 G2）、字與焦點外框，分頁裡的總計與子代理列的字。
+ *   主區放頂列的用量鈕。量用量鈕的圓角、字與焦點外框，分頁裡的總計與子代理列的字。
  * - `?overlay=right-empty` 畫打開、但一個分頁都沒有的右側欄（產品的 `RightSidebarPanel`，#1696）：收起鈕與兩顆「打開某面板」的鈕，
- *   量圓角（#1827 G2）、字與焦點外框。
+ *   量圓角、字與焦點外框。
  * - `?overlay=thread-statuses` 畫產品的左側欄（`AppSidebar`，#1696 S1-C）：目前這條在跑，另外五種狀態與一條沒有狀態的各一列，
  *   有幾條是長標題，每列都有「⋯」。手機寬度時抽屜自己打開。量標題與時間、色條、焦點外框、報讀名稱（狀態字是 sr-only），以及窄側欄裡標題沒被擠掉。
- * - `?overlay=attachments` 畫輸入框底下的草稿附件兩排（放得下、放不下）與已送出的附件（#1638 PR C），量按鈕聚焦時外殼不出 ring、
+ * - `?overlay=attachments` 畫輸入框底下的草稿附件兩排（放得下、放不下）與已送出的附件，量按鈕聚焦時外殼不出 ring、
  *   字的對比（上傳中的標題是 shimmer，另量漸層每個色標）、左右淡出跟著橫向捲動。
- * - `?overlay=buttons` 畫 `Button` 的每一種 variant 配每一種尺寸，另加每種 variant 停用的一顆（#2762）：量各尺寸的高度與
+ * - `?overlay=buttons` 畫 `Button` 的每一種 variant 配每一種尺寸，另加每種 variant 停用的一顆：量各尺寸的高度與
  *   停用的透明度（規格 §5「互動狀態」）。
  * - `?overlay=primitives` 畫別的子頁都沒畫到的三個共用元件：`Separator`（橫、直）、`Skeleton`、toast（一般與錯誤各一則）。
  *   每個共用元件都要有預覽（`COMPONENTS.md`「共用元件一覽」），這一頁補齊剩下的。
@@ -103,14 +104,13 @@
 import {
   APPROVAL_PENDING_KIND,
   MODEL_USAGE,
-  SESSION_STATS,
-  TOKEN_USAGE,
   TRAJECTORY_PROJECTION,
   TRAJECTORY_VERSION,
   emptyConversation,
   reduceAll,
 } from '@nexus/wire';
 import type {
+  Event,
   ConversationEntry,
   ConversationState,
   PendingApproval,
@@ -205,6 +205,9 @@ import type { ThreadManagement } from '@/features/threads/management';
 import type { RowStatus } from '@/features/threads/status';
 import type { TurnHead } from '@/features/trace/view';
 import { createTrajectoryPuller } from '@/features/trace/trajectory-pull';
+import { TAB_DEFINITIONS } from '@/app/right-sidebar/tabs';
+import { meterTurn, meterView, span, withMeter } from '@/test/token-meter-fixtures';
+import type { DeliverableFileState, DeliverableFileStore } from '@/features/deliverable/file';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -288,6 +291,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { STATUS_FIGURES } from '@/components/ui/status-glyph';
 import { StepGroup, StepRow } from '@/components/ui/tool-steps';
 import type { Step } from '@/components/ui/tool-steps';
+import type { ReactNode } from 'react';
 
 const params = new URLSearchParams(window.location.search);
 const dark = params.get('theme') === 'dark';
@@ -858,7 +862,7 @@ const TRACE_HEADS: readonly (readonly [string, Partial<TurnHead>])[] = [
   ['blocked', { end: 'blocked' }],
 ];
 
-/** 觀測分頁一輪的標頭（#1690 T8）：九種收法，寬度同右側欄的最小寬。 */
+/** 觀測分頁一輪的標頭：九種收法，寬度同右側欄的最小寬。 */
 function TraceHeadsPage() {
   return (
     <div
@@ -1158,7 +1162,7 @@ function TracePanelPage({ name }: { name: string }) {
   );
 }
 
-/** 打開、但沒有分頁的右側欄（#1696）。 */
+/** 打開、但沒有分頁的右側欄。 */
 function RightEmptyPage() {
   const [sources] = useState(() => {
     const threadId = 'guard-right-empty';
@@ -1180,7 +1184,7 @@ function RightEmptyPage() {
   );
 }
 
-/** 左側欄的會話狀態（#1696 S1-C）：`s0` 是目前這條、在跑；其餘五種狀態各一列，加一列沒有狀態的。 */
+/** 左側欄的會話狀態：`s0` 是目前這條、在跑；其餘五種狀態各一列，加一列沒有狀態的。 */
 const THREAD_STATUSES: readonly (readonly [string, RowStatus])[] = [
   ['部署腳本除錯', 'running'],
   ['整理 README 的部署段落與回滾步驟', 'approval'],
@@ -1244,14 +1248,14 @@ function ThreadStatusesPage() {
   );
 }
 
-/** 成本分頁（#1691）：root 的總帳加兩個背景子代理，子代理的用量照 runId 回。頂列的用量鈕讀同一份總帳。 */
-const COST_USAGE = {
-  inputTokens: 1_412_380,
-  uncachedInputTokens: 212_380,
+/** 成本分頁：root 的總帳加兩個背景子代理，子代理的用量照 runId 回。頂列的用量鈕讀同一份總帳。 */
+const COST_USAGE_VIEW = {
+  inputTokens: 212_380,
   cacheReadTokens: 1_150_000,
   cacheWriteTokens: 50_000,
   outputTokens: 9_815,
 };
+const COST_USAGE = { ...COST_USAGE_VIEW, uncachedInputTokens: COST_USAGE_VIEW.inputTokens };
 const COST_STATS = { turns: 4, steps: 17, llmMs: 133_000, toolMs: 38_400 };
 
 function costState(): ConversationState {
@@ -1272,8 +1276,8 @@ function costState(): ConversationState {
       subagentType: 'writer',
     }),
     ...script.ai('a', { text: '派出去了。' }),
-    script.custom(TOKEN_USAGE, COST_USAGE),
-    script.custom(SESSION_STATS, COST_STATS),
+    script.tokenUsage(COST_USAGE_VIEW),
+    script.sessionStats(COST_STATS),
     script.custom(MODEL_USAGE, { inputTokens: 98_200 }),
     script.completed(),
   ]);
@@ -1326,7 +1330,179 @@ function CostPage() {
   );
 }
 
-/** 展開收合的元件（#1638 PR A）：思考過程、摘要列、工具卡（Root 用 `render` 接 `Surface`）、待辦、提問面板（內容保持掛載）。都是關著畫出來的。 */
+const SHELL_ROUNDS = 40;
+const SHELL_LINES = Array.from({ length: 200 }, (_, i) => `第 ${i + 1} 行：撐高面板用的一行文字。`);
+
+function shellState(): ConversationState {
+  const script = new Script();
+  const frames: Event[] = [];
+  for (let n = 1; n <= SHELL_ROUNDS; n++)
+    frames.push(
+      script.running(),
+      ...script.human(`inbox:r${n}`, `第 ${n} 個問題`),
+      ...script.ai(`m${n}`, { text: SHELL_LINES.slice(0, 8).join('\n\n') }),
+      script.completed(),
+    );
+  frames.push(
+    script.tokenUsage(COST_USAGE_VIEW),
+    script.sessionStats(COST_STATS),
+    script.custom(MODEL_USAGE, { inputTokens: 98_200 }),
+  );
+  const traced = withTrajectory(
+    reduceAll(emptyConversation(), frames),
+    script,
+    view([turn(SHELL_ROUNDS, { calls: [call(SHELL_ROUNDS * 10)] })], {
+      digests: Array.from({ length: SHELL_ROUNDS - 1 }, (_, i) => digest(i + 1)),
+    }),
+  );
+  return withMeter(
+    traced,
+    script,
+    meterView({
+      turns: Array.from({ length: SHELL_ROUNDS }, (_, i) =>
+        meterTurn(i + 1, { seq: (i + 1) * 100, steps: 2, inputTokens: 900, outputTokens: 80 }),
+      ),
+      outside: span(),
+      totalTurns: SHELL_ROUNDS,
+    }),
+  );
+}
+
+const SHELL_DIRECTORY: ThreadDirectory = {
+  ...THREAD_DIRECTORY,
+  listing: {
+    kind: 'ok',
+    result: {
+      items: Array.from({ length: 80 }, (_, index) => ({
+        threadId: `s${index}`,
+        updatedAt: Date.now() - index * 60_000,
+        running: false,
+        blank: false,
+        title: `第 ${index + 1} 條會話`,
+      })),
+      unreadable: 0,
+    },
+  },
+  statusOf: () => 'completed',
+};
+
+const SHELL_PLAN = `# 很長的計劃\n\n${SHELL_LINES.map((line) => `- ${line}`).join('\n')}`;
+
+const SHELL_CHANGES = createChangesStores({
+  threadId: 'guard-shell',
+  baseUrl: 'http://guard.invalid',
+  fetch: async (url) =>
+    new Response(
+      JSON.stringify(
+        new URL(String(url)).pathname.endsWith('/summary')
+          ? DIFF_SUMMARY
+          : {
+              ...DIFF_FILE,
+              hunks: [
+                {
+                  oldStart: 1,
+                  oldLines: 0,
+                  newStart: 1,
+                  newLines: SHELL_LINES.length,
+                  lines: SHELL_LINES.map((line) => `+${line}`),
+                },
+              ],
+            },
+      ),
+    ),
+});
+
+const SHELL_FILE: DeliverableFileState = {
+  path: 'report.txt',
+  version: 'v1',
+  text: SHELL_LINES.join('\n'),
+  offset: 0,
+  lines: SHELL_LINES.length,
+  bytes: 8000,
+  eof: true,
+};
+const SHELL_FILES: DeliverableFileStore = {
+  read: () => SHELL_FILE,
+  load: () => undefined,
+  subscribe: () => () => undefined,
+  revision: () => 1,
+};
+
+function ShellPage() {
+  const [sources] = useState(() => {
+    const threadId = 'guard-shell';
+    localStorage.setItem(
+      LAYOUT_KEY_PREFIX + threadId,
+      JSON.stringify({
+        open: true,
+        tabs: [
+          { kind: 'trace' },
+          { kind: 'cost' },
+          { kind: 'plan', id: 'call-plan' },
+          { kind: 'changes', seq: 7, index: 0 },
+          { kind: 'deliverable', file: { path: 'report.txt', seq: 7, index: 0 } },
+        ],
+        active: 'trace',
+      }),
+    );
+    const state = shellState();
+    return {
+      threadId,
+      state,
+      conversation: createConversationStore(state),
+      trajectoryPull: createTrajectoryPuller(
+        { trajectoryTurn: () => new Promise(() => {}) },
+        threadId,
+      ),
+    };
+  });
+  return (
+    <SidebarProvider style={{ height: '100svh' }}>
+      <RightSidebarProvider
+        threadId={sources.threadId}
+        sources={{
+          conversation: sources.conversation,
+          trajectoryPull: sources.trajectoryPull,
+          subagentUsage: costLoader,
+          plans: new Map([['call-plan', planDocument(SHELL_PLAN)]]),
+          changes: SHELL_CHANGES,
+          deliverableFiles: SHELL_FILES,
+        }}
+      >
+        <AppSidebar
+          directory={SHELL_DIRECTORY}
+          currentThreadId="s0"
+          currentTitle="第 1 條會話"
+          onNewConversation={() => undefined}
+          onPick={() => undefined}
+          management={THREAD_MANAGEMENT}
+        />
+        <SidebarInset
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            height: '100svh',
+            minWidth: 0,
+            flexBasis: 480,
+          }}
+        >
+          <header
+            style={{ display: 'flex', height: 56, flexShrink: 0, alignItems: 'center', gap: 8 }}
+            data-guard-tab-kinds={TAB_DEFINITIONS.map((tab) => tab.kind)
+              .sort()
+              .join(' ')}
+          >
+            <RightSidebarToggle />
+          </header>
+          <Transcript state={sources.state} isFresh={() => false} />
+        </SidebarInset>
+        <RightSidebarPanel />
+      </RightSidebarProvider>
+    </SidebarProvider>
+  );
+}
+
+/** 展開收合的元件：思考過程、摘要列、工具卡（Root 用 `render` 接 `Surface`）、待辦、提問面板（內容保持掛載）。都是關著畫出來的。 */
 function CollapsiblesPage() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   return (
@@ -1358,7 +1534,7 @@ function CollapsiblesPage() {
   );
 }
 
-/** tool-steps（#1682 PR A）：執行中那一列要有東西可展開（`detail`），不然按鈕停用、量不到 `animate-pulse` 那一顆。 */
+/** tool-steps：執行中那一列要有東西可展開（`detail`），不然按鈕停用、量不到 `animate-pulse` 那一顆。 */
 const TOOL_STEPS: Step[] = [
   { id: 'running', label: '執行指令 pnpm test', status: 'running', detail: 'pnpm test' },
   {
@@ -1410,7 +1586,7 @@ function ToolStepsPage() {
   );
 }
 
-/** 產品的工具卡與工具段（#1682 PR B）。 */
+/** 產品的工具卡與工具段。 */
 const CARD = (overrides: Partial<ToolEntry>): ToolEntry => ({ ...TOOL, ...overrides });
 const RUN_TOOLS: ToolEntry[] = [
   CARD({
@@ -1440,6 +1616,18 @@ const GUARD_SUBAGENTS: SubagentControl = {
 };
 const ASK_INPUT = JSON.stringify({ questions: [{ id: 'd', question: '哪一天？' }] });
 
+function ScrolledRun({ children }: { children: ReactNode }) {
+  return (
+    <MessageScrollerProvider>
+      <MessageScroller>
+        <MessageScrollerViewport aria-label="工具段">
+          <MessageScrollerContent>{children}</MessageScrollerContent>
+        </MessageScrollerViewport>
+      </MessageScroller>
+    </MessageScrollerProvider>
+  );
+}
+
 function ToolCardsPage() {
   const [open, setOpen] = useState(true);
   return (
@@ -1454,30 +1642,23 @@ function ToolCardsPage() {
         gap: 12,
       }}
     >
-      {/* 段裡每一則是一格 `MessageScrollerItem`，要包在 scroller 裡（同 `Transcript`）。 */}
-      <MessageScrollerProvider>
-        <MessageScroller>
-          <MessageScrollerViewport aria-label="工具段">
-            <MessageScrollerContent>
-              <ToolRun
-                run={{
-                  kind: 'tool-run',
-                  id: 'tools:run-0',
-                  entries: RUN_ENTRIES,
-                  tools: RUN_TOOLS,
-                }}
-                open={open}
-                onOpenChange={setOpen}
-                renderEntry={(entry) =>
-                  entry.kind === 'tool' ? (
-                    <ToolCard entry={entry} defaultOpen={entry.id === 'run-1'} />
-                  ) : null
-                }
-              />
-            </MessageScrollerContent>
-          </MessageScrollerViewport>
-        </MessageScroller>
-      </MessageScrollerProvider>
+      <ScrolledRun>
+        <ToolRun
+          run={{
+            kind: 'tool-run',
+            id: 'tools:run-0',
+            entries: RUN_ENTRIES,
+            tools: RUN_TOOLS,
+          }}
+          open={open}
+          onOpenChange={setOpen}
+          renderEntry={(entry) =>
+            entry.kind === 'tool' ? (
+              <ToolCard entry={entry} defaultOpen={entry.id === 'run-1'} />
+            ) : null
+          }
+        />
+      </ScrolledRun>
       <ToolCard
         entry={CARD({
           id: 'running',
@@ -1551,7 +1732,7 @@ function ToolCardsPage() {
   );
 }
 
-/** stage 上的工具卡：讀檔、搜尋、交付、待辦，以及撞到上限、帶半段輸出的子代理卡（#1689）。 */
+/** stage 上的工具卡：讀檔、搜尋、交付、待辦，以及撞到上限、帶半段輸出的子代理卡。 */
 const STAGE_TOOLS: ToolEntry[] = [
   CARD({
     id: 'stage-read',
@@ -1654,7 +1835,7 @@ function StageSurfacesPage() {
   );
 }
 
-/** 推理列（#1683）：內文要有連結與行內 code（量對比），還在想的那列摘要要長（量 375 寬往左裁）。 */
+/** 推理列：內文要有連結與行內 code（量對比），還在想的那列摘要要長（量 375 寬往左裁）。 */
 const REASONING_MD =
   '先讀**需求**，再對照 `docs/plan.md` 的[成本表](https://example.com)。\n\n- 方案 A：成本低、風險高\n- 方案 B：成本中、風險中\n\n建議方案 B。';
 const REASONING_LONG =
@@ -1690,41 +1871,34 @@ function ReasoningPage() {
       <div data-guard-reasoning="running">
         <ReasoningRow text={REASONING_LONG} running />
       </div>
-      {/* 段裡每一則是一格 `MessageScrollerItem`，要包在 scroller 裡（同 `Transcript`）。 */}
       <div data-guard-reasoning="panel">
-        <MessageScrollerProvider>
-          <MessageScroller>
-            <MessageScrollerViewport aria-label="工具段">
-              <MessageScrollerContent>
-                <ToolRun
-                  run={{
-                    kind: 'tool-run',
-                    id: 'tools:reasoning-run-0',
-                    entries: REASONING_RUN_ENTRIES,
-                    tools: REASONING_RUN_ENTRIES.filter(
-                      (entry): entry is ToolEntry => entry.kind === 'tool',
-                    ),
-                  }}
-                  open={open}
-                  onOpenChange={setOpen}
-                  renderEntry={(entry) =>
-                    entry.kind === 'tool' ? (
-                      <ToolCard entry={entry} />
-                    ) : entry.kind === 'ai' && entry.reasoning !== undefined ? (
-                      <ReasoningRow text={entry.reasoning} running={false} />
-                    ) : null
-                  }
-                />
-              </MessageScrollerContent>
-            </MessageScrollerViewport>
-          </MessageScroller>
-        </MessageScrollerProvider>
+        <ScrolledRun>
+          <ToolRun
+            run={{
+              kind: 'tool-run',
+              id: 'tools:reasoning-run-0',
+              entries: REASONING_RUN_ENTRIES,
+              tools: REASONING_RUN_ENTRIES.filter(
+                (entry): entry is ToolEntry => entry.kind === 'tool',
+              ),
+            }}
+            open={open}
+            onOpenChange={setOpen}
+            renderEntry={(entry) =>
+              entry.kind === 'tool' ? (
+                <ToolCard entry={entry} />
+              ) : entry.kind === 'ai' && entry.reasoning !== undefined ? (
+                <ReasoningRow text={entry.reasoning} running={false} />
+              ) : null
+            }
+          />
+        </ScrolledRun>
       </div>
     </div>
   );
 }
 
-/** 狀態列（#1684）：執行中那一列每種 activity 一個本輪的樣子（判法見 `features/status/turn-activity.ts`）。 */
+/** 狀態列：執行中那一列每種 activity 一個本輪的樣子（判法見 `features/status/turn-activity.ts`）。 */
 const TURN_ENTRIES: Readonly<Record<string, readonly ConversationEntry[]>> = {
   thinking: [],
   searching: [RUN_TOOLS[0]!].map((t) => ({ ...t, name: 'grep', status: 'running' as const })),
@@ -1918,29 +2092,20 @@ function DiffStatsPage() {
         <div data-guard-diffstats="page">
           <DiffStats added={1234} removed={0} />
         </div>
-        {/* 段裡每一則是一格 `MessageScrollerItem`，要包在 scroller 裡（同 `Transcript`）。 */}
         <div data-guard-diffstats="panel">
-          <MessageScrollerProvider>
-            <MessageScroller>
-              <MessageScrollerViewport aria-label="工具段">
-                <MessageScrollerContent>
-                  <ToolRun
-                    run={{
-                      kind: 'tool-run',
-                      id: 'tools:diff-run',
-                      entries: DIFF_TOOLS,
-                      tools: DIFF_TOOLS,
-                    }}
-                    open={open}
-                    onOpenChange={setOpen}
-                    renderEntry={(entry) =>
-                      entry.kind === 'tool' ? <ToolCard entry={entry} /> : null
-                    }
-                  />
-                </MessageScrollerContent>
-              </MessageScrollerViewport>
-            </MessageScroller>
-          </MessageScrollerProvider>
+          <ScrolledRun>
+            <ToolRun
+              run={{
+                kind: 'tool-run',
+                id: 'tools:diff-run',
+                entries: DIFF_TOOLS,
+                tools: DIFF_TOOLS,
+              }}
+              open={open}
+              onOpenChange={setOpen}
+              renderEntry={(entry) => (entry.kind === 'tool' ? <ToolCard entry={entry} /> : null)}
+            />
+          </ScrolledRun>
         </div>
         <div data-guard-diffstats="changes">
           <ChangesCard seq={7} changes={DIFF_CHANGES} />
@@ -1997,27 +2162,21 @@ function DiffViewPage() {
       }}
     >
       <div data-guard-diffview="group">
-        <MessageScrollerProvider>
-          <MessageScroller>
-            <MessageScrollerViewport aria-label="工具段">
-              <MessageScrollerContent>
-                <ToolRun
-                  run={{
-                    kind: 'tool-run',
-                    id: 'tools:dv-run',
-                    entries: DIFF_VIEW_TOOLS,
-                    tools: DIFF_VIEW_TOOLS,
-                  }}
-                  open={open}
-                  onOpenChange={setOpen}
-                  renderEntry={(entry) =>
-                    entry.kind === 'tool' ? <ToolCard entry={entry} defaultOpen /> : null
-                  }
-                />
-              </MessageScrollerContent>
-            </MessageScrollerViewport>
-          </MessageScroller>
-        </MessageScrollerProvider>
+        <ScrolledRun>
+          <ToolRun
+            run={{
+              kind: 'tool-run',
+              id: 'tools:dv-run',
+              entries: DIFF_VIEW_TOOLS,
+              tools: DIFF_VIEW_TOOLS,
+            }}
+            open={open}
+            onOpenChange={setOpen}
+            renderEntry={(entry) =>
+              entry.kind === 'tool' ? <ToolCard entry={entry} defaultOpen /> : null
+            }
+          />
+        </ScrolledRun>
       </div>
       <div data-guard-diffview="standalone">
         <ToolCard entry={{ ...DIFF_VIEW_EDIT, id: 'dv-edit-2' }} defaultOpen />
@@ -2027,7 +2186,7 @@ function DiffViewPage() {
   );
 }
 
-/** 對話區（#1638 PR B）：人與 AI 輪流，AI 的回覆夠長、總高度超出容器，捲到最新的按鈕才有機會出現；最後一則 AI 被停止，畫表尾。 */
+/** 對話區：人與 AI 輪流，AI 的回覆夠長、總高度超出容器，捲到最新的按鈕才有機會出現；最後一則 AI 被停止，畫表尾。 */
 const MESSAGES: ConversationEntry[] = Array.from({ length: 6 }, (_, i): ConversationEntry[] => [
   { kind: 'human', id: `h-${i}`, text: `第 ${i + 1} 個問題：這份報表的數字要怎麼看？` },
   {
@@ -2098,7 +2257,7 @@ function TranscriptRefsPage() {
 }
 
 /**
- * 附件（#1638 PR C）：輸入框底下的草稿列兩排，與已送出的附件一排。
+ * 附件：輸入框底下的草稿列兩排，與已送出的附件一排。
  * - `fits`：一張檔案卡、寬度放得下，不會溢出（量左右淡出不出現）。
  * - `overflows`：五張、寬度放不下（量頭尾的淡出），涵蓋圖的縮圖、可移除的檔案、上傳中（有進度與不確定長度兩種，標題 shimmer）、上傳失敗。
  * - `sent`：已送出的檔案卡（沒有按鈕）。
@@ -2133,7 +2292,7 @@ const SENT: WireAttachmentRef[] = [
   { type: 'file', attachmentId: 'sent-1', name: '已送出.pdf', bytes: 12_345 },
 ];
 
-/** 問答（#1638 PR C）：產品的提問面板直接畫出來（不經換手層），第一題是複選、帶說明，量選項的焦點外框、字的對比。 */
+/** 問答：產品的提問面板直接畫出來（不經換手層），第一題是複選、帶說明，量選項的焦點外框、字的對比。 */
 const QUESTIONNAIRE: PendingQuestion = {
   kind: 'question',
   interruptId: 'q-guard',
@@ -2397,7 +2556,7 @@ function OverlayPage({ name }: { name: string }) {
     case 'command':
       return <OpenCommand />;
     case 'desktop-sidebar':
-      // 桌面側欄（offcanvas，產品 `app-sidebar.tsx` 的形狀）：量收合的 transition（#1680 PR B）。
+      // 桌面側欄（offcanvas，產品 `app-sidebar.tsx` 的形狀）：量收合的 transition。
       return (
         <SidebarProvider>
           <Sidebar>桌面側欄</Sidebar>
@@ -2443,6 +2602,8 @@ function OverlayPage({ name }: { name: string }) {
       return <TracePanelPage name={name} />;
     case 'cost':
       return <CostPage />;
+    case 'shell':
+      return <ShellPage />;
     case 'right-empty':
       return <RightEmptyPage />;
     case 'thread-statuses':
@@ -2471,7 +2632,7 @@ function OverlayPage({ name }: { name: string }) {
   }
 }
 
-/** 關著的選單：鍵盤 Enter 打開、選項上按 Enter 觸發 `onClick`，選了什麼寫在頁面上給 `*.test.ts` 讀（#1583 驗收 D）。 */
+/** 關著的選單：鍵盤 Enter 打開、選項上按 Enter 觸發 `onClick`，選了什麼寫在頁面上給 `*.test.ts` 讀。 */
 function KeyboardMenu() {
   const [picked, setPicked] = useState('');
   return (
@@ -2524,7 +2685,7 @@ function OpenCommand() {
 }
 
 /**
- * 產品的輸入框（#1591 驗收 D）：貼在頁面底部，左右各 16px、最寬 48rem（同產品）。底列是產品的元件：左邊權限、右邊模型、
+ * 產品的輸入框：貼在頁面底部，左右各 16px、最寬 48rem（同產品）。底列是產品的元件：左邊權限、右邊模型、
  * 推理強度與用量環；模型名稱用型錄裡最長的那種，量 375 寬放不放得下。底列的狀態：
  * - `danger`：權限是「全開」（警示色，本地修改第 35 條）。
  * - `locked`：權限鎖住（一輪在跑；`aria-disabled`，第 39 條）。

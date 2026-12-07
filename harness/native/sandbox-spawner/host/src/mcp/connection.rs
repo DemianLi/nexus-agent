@@ -1,5 +1,5 @@
 //! 一台 MCP server 的「一代」連線：建 transport、握手、`tools/list` 分頁走完、查指引上限，三步都過才算連上。
-//! 照 `harness/packages/nexus-plugin-mcp/src/connection.ts`；訊息的英文照它。池經 [`Http`] 拿一代（這個連接器 HTTP 與 stdio 都管）。
+//! 照 `harness/packages/nexus-mcp-pool/src/connection.ts`；訊息的英文照它。池經 [`Http`] 拿一代（這個連接器 HTTP 與 stdio 都管）。
 //!
 //! - HTTP 的 transport 只用 rmcp 的 `StreamableHttpClientTransport::with_client`，客戶端由呼叫方傳入，要用 [`crate::tls::http_client`] 建，TLS 與代理才會照設定。
 //! - stdio 的 transport 是 [`super::stdio::spawn`] 起的子行程的 stdin／stdout；一代結束時連子行程一起收（[`super::stdio::reap`]），[`pool::Generation::close`] 回來時子行程已經 `wait` 掉。
@@ -12,6 +12,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::model::{
@@ -29,6 +30,7 @@ use super::config::{Connection, Server, Stdio};
 use super::pool;
 use super::redact::scrub;
 use super::stdio;
+use super::supervisor::GENERATION_CLOSE_TIMEOUT;
 
 /// 握手時報給 server 的身分，同 TS 的 `CLIENT_IDENTITY`：同一台 server 從 TS 或宿主連進來，看到的身分相同。
 const CLIENT_NAME: &str = "@nexus/plugin-mcp";
@@ -60,7 +62,6 @@ pub struct Caller {
     pub modern: bool,
 }
 
-/// 一代列出的東西。
 #[derive(Clone)]
 pub struct Listed {
     pub tools: Vec<Tool>,
@@ -94,8 +95,18 @@ pub struct Generation {
     closed: watch::Receiver<bool>,
     /// 子行程收掉了（沒有子行程的一代一開始就是 `true`）。
     reaped: watch::Receiver<bool>,
+    /// 喊停之後服務迴圈沒結束：叫背景 task 不等它，直接收子行程。
+    force: Arc<Notify>,
     lost: Arc<Notify>,
 }
+
+/// 喊停之後等服務迴圈結束的上限。迴圈卡在寫 stdin（server 不讀、管線積滿）時喊停叫不動它，要先收子行程、把管線弄斷它才會結束。
+/// 正常的迴圈喊停就結束，用不到這個上限。加上收線梯度要在 [`GENERATION_CLOSE_TIMEOUT`] 之內。
+const LOOP_STOP_GRACE: Duration = Duration::from_millis(300);
+const _: () = assert!(
+    LOOP_STOP_GRACE.as_millis() + stdio::REAP_BUDGET.as_millis()
+        < GENERATION_CLOSE_TIMEOUT.as_millis()
+);
 
 impl pool::Generation for Generation {
     type Peer = Caller;
@@ -126,7 +137,13 @@ impl pool::Generation for Generation {
         let mut cancel = self.cancel;
         cancel.cancel();
         let mut closed = self.closed;
-        let _ = closed.wait_for(|c| *c).await;
+        if tokio::time::timeout(LOOP_STOP_GRACE, closed.wait_for(|c| *c))
+            .await
+            .is_err()
+        {
+            self.force.notify_one();
+            let _ = closed.wait_for(|c| *c).await;
+        }
         let mut reaped = self.reaped;
         let _ = reaped.wait_for(|r| *r).await;
     }
@@ -275,8 +292,13 @@ fn assemble(
     let cancel = CancelOnDrop(Some(running.cancellation_token()));
     let (closed_tx, closed) = watch::channel(false);
     let (reaped_tx, reaped) = watch::channel(child.is_none());
+    let force = Arc::new(Notify::new());
+    let forced = Arc::clone(&force);
     tokio::spawn(async move {
-        let _ = running.waiting().await;
+        tokio::select! {
+            _ = running.waiting() => {}
+            _ = forced.notified() => {}
+        }
         closed_tx.send_replace(true);
         if let Some(child) = child {
             stdio::reap(child).await;
@@ -297,6 +319,7 @@ fn assemble(
         cancel,
         closed,
         reaped,
+        force,
         lost: Arc::default(),
     }
 }

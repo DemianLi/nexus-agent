@@ -1,5 +1,5 @@
 /**
- * `glob` 自己起 rg（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605) N0345）：不列版本控制目錄、照修改時間排序、
+ * `glob` 自己起 rg：不列版本控制目錄、照修改時間排序、
  * 每一筆補 `size`／`modified_at`、沒有 rg 就是錯誤。
  *
  * 基座的 `glob` 是 `fast-glob` 的 `dot: true`，不剪目錄、照路徑排序；下面每一條都對著這兩個差別，

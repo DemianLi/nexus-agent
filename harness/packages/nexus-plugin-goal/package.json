@@ -1,12 +1,11 @@
 {
   "name": "@nexus/plugin-goal",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
-    "./invariant": "./lib/invariant.js",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
@@ -22,8 +21,6 @@
   },
   "devDependencies": {
     "@nexus/commands": "workspace:*",
-    "@nexus/cordis": "workspace:*",
-    "@nexus/cordis-plugin-loader": "workspace:*",
     "@nexus/core": "workspace:*",
     "@nexus/goal": "workspace:*",
     "@nexus/sdk": "workspace:*",

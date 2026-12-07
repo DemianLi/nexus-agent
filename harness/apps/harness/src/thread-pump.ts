@@ -5,7 +5,7 @@
  * `streamEvents(new Command({ resume }), …)` 回的是**另一個** run 物件，而且只帶
  * resume 之後的訊息。把某一個 run 直接交給瀏覽器，核准一次就斷一次線。
  *
- * 量到而且會無聲壞掉的四件事（見開發計劃第 7 節決策 6）：
+ * 量到而且會無聲壞掉的四件事：
  *
  * 1. **`seq` 在每個 run 上從 0 重來**，所以接起來的時候一定要重新編號；照原樣轉出去
  *    的話瀏覽器那側的排序與去重會靜靜地壞掉——seq 不會變小到看得出來，它是一段一段重來。
@@ -16,24 +16,23 @@
  * 4. **失敗會先上線再拋**：最後一顆 frame 是 `lifecycle { event:'failed', … , error }`，
  *    然後 iteration 才 throw。所以這裡的 try/catch 是用來收尾的，不是用來補錯誤 frame 的。
  *
- * 第五件是 `feat/web-hitl` 動工前才量到的，理由不同（它不是接線問題，是**靜默**問題）：
+ * 第五件不是接線問題，是**靜默**問題：
  *
  * 5. **停在核准點時再送一句話，中斷會被靜靜丟掉。** 實測基座照跑新的一輪
  *    （`patchToolCallsMiddleware.before_agent` 補掉懸空的工具呼叫），那個等著核准的工具
  *    **既沒執行也沒被拒絕**，而且**不會再發第二顆 `input.requested`**——核准請求就這樣
  *    蒸發了，下行上一顆 frame 都看不出來。所以 pump 記著還掛著的那些中斷
- *    （{@link ThreadPump.awaitingInput}），排在後面的說話由 pump 自己停住，等中斷答完才跑
- *    （[#629](https://github.com/DemianLi/nexus-agent/issues/629)）。所以上行在停在核准點時照收
- *    `run.start`（[#637](https://github.com/DemianLi/nexus-agent/issues/637) 的 Q4）。
+ *    （{@link ThreadPump.awaitingInput}），排在後面的說話由 pump 自己停住，等中斷答完才跑。
+ *    所以上行在停在核准點時照收 `run.start`。
  *
- * ## 送出佇列（[#637](https://github.com/DemianLi/nexus-agent/issues/637)）
+ * ## 送出佇列
  *
  * 人送出的話一律先進佇列，閒著時也一樣：
  * 每一次變動在 root 日誌上落一顆 `inbox/spliced`，佇列由它折出來；一輪開始時領一件（{@link ThreadPump.#runQueued}）。
  * 列得出（{@link ThreadPump.inbox}）、改得動刪得掉（{@link ThreadPump.updateQueue}）、每次變動推一顆 `custom`
  * `inbox`。按停止之後排著的**停住**，下一次送出才喚醒；重啟之後從日誌折回來，一樣停住。
  *
- * ## 工具卡從日誌開、以日誌收（[#296](https://github.com/DemianLi/nexus-agent/issues/296)、[#297](https://github.com/DemianLi/nexus-agent/issues/297)）
+ * ## 工具卡從日誌開、以日誌收
  *
  * 我們的 `tools` frame 是基座在**工具本體**被呼叫時發的：本體沒被呼叫到的那些——核准閘門、先讀後改、
  * plan-mode 在 `handler` 之前擋下的，分派前就中止的，基座找不到的工具——一顆都沒有；本體之後才把結果
@@ -44,18 +43,17 @@
  *   來了套上；基座從沒開始的，由這裡合成收尾（{@link ThreadPump.#noteVerdict}）。紅字就是那顆事件帶的
  *   訊息的文字。
  *
- * **登記的偏離剩兩條。** 一、**基座的 `tools` frame 照舊轉發**，同一張卡因此收得到兩顆 `tool-started`
+ * **登記的偏離有兩條。** 一、**基座的 `tools` frame 照舊轉發**，同一張卡因此收得到兩顆 `tool-started`
  * （合成的先、基座的後，折疊器照 id 取代）：子代理的歸屬只從 `task` 那顆 frame 的 `namespace[0]` 學，
  * 而那一段是基座的 task id，日誌上沒有（`@nexus/core` 的 `toolCallSessionAddress` 正是把它去掉的）。
- * 二、**逐字片段仍走基座的 frame**，同 #296。射程只到經過圍堵的呼叫——圍堵是每一層 middleware 陣列的
+ * 二、**逐字片段走基座的 frame**。射程只到經過圍堵的呼叫——圍堵是每一層 middleware 陣列的
  * 第 0 格，基座自己長出來、沒有我們 middleware 的 agent 不寫 `tool/call`／`tool/result`，那裡照舊只有
  * 基座的 frame。
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
-import type { BaseMessage } from '@langchain/core/messages';
+import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { Command } from '@langchain/langgraph';
 import {
   APPROVAL_INTERRUPT_KIND,
@@ -93,6 +91,12 @@ import {
   userContent,
   withModelCall,
   type ApprovalOutcome,
+  type LoopAgent,
+  type RawProtocolEvent,
+  type RunProjections,
+  type SubagentProjection,
+  type ThreadConfig,
+  type ToolCallProjection,
   type LoggedMessage,
   type AttachmentRef,
   type PageContextRef,
@@ -126,18 +130,26 @@ import {
   LLM_RETRY_STARTED,
   GOAL_ACTIVATION,
   MESSAGE_DISCARD,
+  replyDigest,
   SessionReferenceError,
   SUBAGENT_STATUS,
 } from '@nexus/wire';
-import type { CustomFrameData, HostToolDeclaration, SubagentStatusPayload } from '@nexus/wire';
+import type {
+  CustomFrameData,
+  HostToolDeclaration,
+  SubagentStatusPayload,
+  ToolFigure,
+} from '@nexus/wire';
 import { HOST_TOOL_TIMEOUT_ERROR } from '@nexus/wire';
 
+import { firstDecisionType } from './approval-reply.js';
 import {
   BoundedQueue,
   DEFAULT_DOWNLINK_MAX_BYTES,
   DOWNLINK_MAX_DEPTH,
   boundFrame,
 } from './bounded-event-queue.js';
+import { errorMessage } from './error-message.js';
 import { RootGoal } from './goal-wire.js';
 import { imageOffloadData } from './image-offload-wire.js';
 import {
@@ -150,7 +162,6 @@ import {
   isLegacyLog,
   isTodosReset,
   modelUsageData,
-  SessionTotals,
   planModeData,
   subagentCatalogData,
   titleData,
@@ -172,7 +183,7 @@ import {
 import type { SessionReferencePolicy } from './session-reference-budget.js';
 import type { GoalDriverPort, GoalRoundRequest } from './goal-driver.js';
 import { isBackgroundAddress } from './background-run-id.js';
-import { capToolResultMeta, toolResultText } from './tool-result-text.js';
+import { capToolResultMeta, toolResultFigure, toolResultText } from './tool-result-text.js';
 import { assertThreadTitleLimits, ensureFallbackTitle } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
 import { threadTitleConfigSchema } from './settings/thread-title.js';
@@ -181,7 +192,7 @@ import type { ToolTextConfig } from './settings/tool-text.js';
 import { TURN_TIMEOUT_REASON } from './settings/turn-timeout.js';
 import { startTurnClock, unsettledToolNames } from './turn-clock.js';
 import type { TurnClock } from './turn-clock.js';
-// 讀這些種類（#679 第 4 步：由各自的 owner 套件用宣告合併補進 `SessionEventMap`）；沒有執行期的引用。
+import { TurnEdges } from './turn-edges.js';
 import {
   classifyTurnFailure,
   failureOriginalText,
@@ -200,48 +211,14 @@ import type { McpElicitation, SystemAnswerReason } from './mcp-elicitation.js';
 import { HOST_TOOL_TIMEOUT_REASON, isHostToolInterrupt } from './host-tools.js';
 import type { HostToolsSlot } from './host-tools.js';
 import { renderGoalRoundPrompt } from '@nexus/goal';
+// 讀這些種類（由各自的 owner 套件用宣告合併補進 `SessionEventMap`）；沒有執行期的引用。
 import type {} from '@nexus/plugin-plan-mode';
 import type {} from '@nexus/plugin-workspace-changes';
-
-/** 基座 v3 run 抽出來的一顆原始封包（`GraphRunStream implements AsyncIterable<ProtocolEvent>`）。 */
-interface RawProtocolEvent {
-  readonly type: 'event';
-  readonly seq: number;
-  readonly method: string;
-  readonly params: {
-    readonly namespace: string[];
-    readonly timestamp: number;
-    readonly node?: string;
-    readonly data: unknown;
-  };
-}
-
-/** langchain 投影裡一次工具呼叫的那一格。這裡只碰得到它的 `output`。 */
-interface ToolCallProjection {
-  readonly output: Promise<unknown>;
-}
-
-/** langchain 投影裡一個子代理：自己的 `output`，外加它那一層的工具呼叫與再下一層的子代理。 */
-interface SubagentProjection {
-  readonly output: Promise<unknown>;
-  readonly toolCalls: AsyncIterable<ToolCallProjection>;
-  readonly subagents: AsyncIterable<SubagentProjection>;
-}
-
-/**
- * langchain 在 v3 run 物件上掛的原生投影裡，**帶 promise 的那兩種**。可選：替身 agent 沒有它們。
- *
- * 形狀照 `langchain@1.5.10` 的 `dist/agents/transformers/tool-call.js` 與 `subagent.js`。
- */
-export interface RunProjections {
-  readonly toolCalls?: AsyncIterable<ToolCallProjection>;
-  readonly subagents?: AsyncIterable<SubagentProjection>;
-}
 
 const ignore = (): void => undefined;
 
 /**
- * **把 langchain 投影裡沒人讀的 promise 標成已處理**（[#346](https://github.com/DemianLi/nexus-agent/issues/346)）。
+ * **把 langchain 投影裡沒人讀的 promise 標成已處理**。
  *
  * v3 run 替每次工具呼叫、每個子代理（連同子代理那一層的工具呼叫）各建一顆 `output`，工具本體一拋錯、
  * 子代理那一輪一失敗就 reject。pump 讀的是原始封包，從來不 await 它們，所以每一顆都會變成未處理的
@@ -252,10 +229,10 @@ const ignore = (): void => undefined;
  * **這不是吞錯。** 這一輪的失敗照舊以 `lifecycle failed` 上線、記成 `turn/failed`；工具的錯照舊由
  * `containment` 回給模型。標掉的只是那份沒有人要讀的副本。
  *
- * 行程層會大聲死（`installFailLoud`，[#1501](https://github.com/DemianLi/nexus-agent/issues/1501) 由 `serve-run.ts` 的 `serveMain` 裝上），
+ * 行程層會大聲死（`installFailLoud`，由 `serve-run.ts` 的 `serveMain` 裝上），
  * 所以這裡標掉的是**已知會產生的孤兒**，不是替行程層的 handler 讓路：沒標到的 rejection 會被那個 handler
  * 當成致命失敗收尾、以 1 結束。代價是這裡**依賴投影的形狀**：哪天 langchain 加一種帶 promise 的原生
- * 投影，這裡會漏，而漏的後果現在是行程以 1 結束（帶標籤診斷），不再是 Node 預設的無診斷崩潰。
+ * 投影，這裡會漏，而漏的後果是行程以 1 結束、帶標籤診斷（不是 Node 預設的無診斷崩潰）。
  * 上游修掉那天，`tool-throw-orphan.test.ts` 的上游絆索會紅，這一段該拆。
  *
  * 不等它：投影在 run 收尾（或失敗）時才關，而那時 pump 早就往下走了。迭代本身在 run 失敗時也會拋，
@@ -282,63 +259,10 @@ function markSubagents(subagents: AsyncIterable<SubagentProjection>): void {
   })().catch(ignore);
 }
 
-/** 這條 thread 的位址。 */
-interface ThreadConfig {
-  readonly configurable: { readonly thread_id: string };
-}
+export type PumpAgent = LoopAgent;
 
 /**
- * pump 對 agent 的全部要求：給我一個可抽的 v3 run，與把中止這一輪補的東西寫回對話（[#276](https://github.com/DemianLi/nexus-agent/issues/276)）：
- * 停在核准點時收回要知道哪幾顆呼叫還懸著、要把收回的結果寫進去；模型講到一半被切斷時要把使用者看到的那半段寫回對話。
- * `langgraph` 的圖經 checkpoint 讀寫（`getState`／`updateState`），native agent 經 `appendLoggedMessages`。
- */
-export type PumpAgent = PumpAgentBase & (CheckpointPumpAgent | LoggedPumpAgent);
-
-/** 兩個 loop 共有的那一面。 */
-interface PumpAgentBase {
-  streamEvents(
-    input: never,
-    config: {
-      readonly version: 'v3';
-      readonly durability?: typeof RUN_DURABILITY;
-      readonly configurable: {
-        readonly thread_id: string;
-        /** 這一輪的中止訊號。**不交給 LangGraph 的 `signal`**，理由見 `@nexus/core` 的 `turn-cancel.ts`。 */
-        readonly [TURN_CANCEL_CONFIG_KEY]?: AbortSignal;
-        /** 插話的領取口（#710）。圖裡沒掛那顆 middleware 就沒人讀，見 `@nexus/core` 的 `step-inbox.ts`。 */
-        readonly [STEP_INBOX_CONFIG_KEY]?: StepInbox;
-        /** 準入閘門（#633）：每次模型呼叫之前問，回 `true` 就擋下。只有接了整理檔的組裝才放。 */
-        readonly [ARCHIVE_GATE_CONFIG_KEY]?: () => boolean;
-      };
-    },
-  ): Promise<AsyncIterable<RawProtocolEvent> & RunProjections>;
-  /** 這條 thread 的 state：`langgraph` 讀 checkpoint；native 是行程內快取的唯讀視圖，pump 在 native 下不讀它。 */
-  getState(config: ThreadConfig): Promise<{ readonly values: unknown }>;
-  /**
-   * 收回停在等待點、還在記憶體裡等答覆的那次 run（`@nexus/core` 的 `NativeAgent.discardSuspended`）：不發事件；停住那一步已經收完的呼叫寫入同步套進 state，等核准那幾顆的不寫。
-   * 只有停在中斷時 JS 呼叫沒結束的 loop 有這一支；LangGraph 的中斷當場收掉那次 run，沒有東西可收。
-   */
-  discardSuspended?(config: ThreadConfig): void;
-}
-
-/** `langgraph` 的圖：中止補的東西經 checkpoint 寫回。 */
-interface CheckpointPumpAgent {
-  updateState(config: ThreadConfig, values: Record<string, unknown>): Promise<unknown>;
-  readonly appendLoggedMessages?: never;
-}
-
-/**
- * native agent：pump 不經 `getState`／`updateState` 碰它的 state，只經這一支接上剛寫進日誌的幾則；懸著的呼叫從日誌找，
- * 見 {@link danglingLoggedCalls}。
- */
-interface LoggedPumpAgent {
-  /** 把剛寫進日誌的幾則接到這條 thread 的對話後面（`@nexus/core` 的 `NativeAgent.appendLoggedMessages`）。 */
-  appendLoggedMessages(config: ThreadConfig, messages: readonly BaseMessage[]): void;
-  readonly updateState?: never;
-}
-
-/**
- * 送出佇列的一件開跑時用哪一種 {@link PumpInput}，**由它的 `source` 推出來**（[#686](https://github.com/DemianLi/nexus-agent/issues/686)）。
+ * 送出佇列的一件開跑時用哪一種 {@link PumpInput}，**由它的 `source` 推出來**。
  *
  * `turn/start` 的 `kind` 是授權的判別欄，佇列項的 `source` 是另一個判別式；兩者之間的映射寫在這一支，對 `source.kind`
  * 窮舉。`QueuedInputSource` 加成員時，這裡當場編不過，不會只紅在 wire 的投影——否則新成員的那一輪會被靜靜寫成 `message`，
@@ -388,7 +312,7 @@ function pumpInputOf(item: QueuedInput): PumpInput {
 }
 
 /**
- * 插話被領走時寫進 `user/message` 的來源，由佇列項的 `source` 推出來（[#840](https://github.com/DemianLi/nexus-agent/issues/840)）。
+ * 插話被領走時寫進 `user/message` 的來源，由佇列項的 `source` 推出來。
  * 授權判別看這一格：`user` 才是人，結算通知不是。窮舉，理由同 {@link pumpInputOf}。
  */
 function userMessageSourceOf(source: QueuedInputSource): UserMessageSource {
@@ -431,45 +355,45 @@ export type PumpInput =
       readonly kind: 'message';
       readonly text: string;
       /**
-       * 這一件在送出佇列裡的 id（#637）。wire 拿 `run.start` 回給呼叫端的 `run_id` 填，畫面據它對上自己送出的那一句；
+       * 這一件在送出佇列裡的 id。wire 拿 `run.start` 回給呼叫端的 `run_id` 填，畫面據它對上自己送出的那一句；
        * 省略就由 pump 自己產一個。
        */
       readonly id?: string;
       /**
-       * 客戶端給這句話的請求編號（`run.start` 的 `request_id`，[#1335](https://github.com/DemianLi/nexus-agent/issues/1335)）。
+       * 客戶端給這句話的請求編號（`run.start` 的 `request_id`）。
        * 進佇列那一件的 `source`、開跑時的 `turn/start`、插話領走時的 `user/message` 都帶著它，重送時由
-       * {@link ThreadPump.findPromptRequest} 認出。省略就是客戶端沒帶，日誌與以前位元組相同。
+       * {@link ThreadPump.findPromptRequest} 認出。省略就是客戶端沒帶，日誌裡也沒有這一格。
        */
       readonly requestId?: string;
       /**
-       * 使用者的時區（`run.start` 的 `client_time_zone`，[#1629](https://github.com/DemianLi/nexus-agent/issues/1629)），邊界上已正規化。
+       * 使用者的時區（`run.start` 的 `client_time_zone`），邊界上已正規化。
        * 進佇列那一件的 `source`、開跑時的 `turn/start`、插話領走時的 `user/message` 都帶著它，time-context 據此告訴模型使用者在哪個時區。
-       * 省略就是客戶端沒帶，日誌與以前位元組相同。
+       * 省略就是客戶端沒帶，日誌裡也沒有這一格。
        */
       readonly clientTimeZone?: string;
       /**
-       * 插話（#710，`run.start` 的 `mode: 'steer'`）：這一輪還收插話就排進 `next-step`，下一步送進模型、不開新的一輪；
+       * 插話（`run.start` 的 `mode: 'steer'`）：這一輪還收插話就排進 `next-step`，下一步送進模型、不開新的一輪；
        * 不收了（閒著、按了停止、正在收尾）就排到 `next-turn` 的**頭**，照樣開一輪。見 {@link ThreadPump.submit}。
        */
       readonly steer?: true;
       /**
-       * 這句話帶的附件（[#732](https://github.com/DemianLi/nexus-agent/issues/732)），照選取順序，只放參照；呼叫端（`run.start`）
+       * 這句話帶的附件，照選取順序，只放參照；呼叫端（`run.start`）
        * 已經收過收據、驗過圖。空陣列與省略同義，進佇列前正規化成省略。
        */
       readonly attachments?: readonly AttachmentRef[];
       /**
-       * 這句話點名派哪一個子代理（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項）；呼叫端（`run.start`）已驗過名字在清單上。
+       * 這句話點名派哪一個子代理；呼叫端（`run.start`）已驗過名字在清單上。
        * 進佇列、`turn/start`、插話的 `HumanMessage` 都帶著它，形狀見 `@nexus/core` 的 `subagent-mention.ts`。
        */
       readonly mention?: SubagentMentionRef;
       /**
-       * 嵌入的對話框附的畫面情境（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)）；呼叫端（`run.start`）已驗過這條 thread 是嵌入版、`label` 合格。
+       * 嵌入的對話框附的畫面情境；呼叫端（`run.start`）已驗過這條 thread 是嵌入版、`label` 合格。
        * 跟 `mention` 走同一條路，形狀見 `@nexus/core` 的 `page-context.ts`。
        */
       readonly context?: PageContextRef;
       /**
-       * 嵌入的對話框替宿主頁宣告的工具（[#2374](https://github.com/DemianLi/nexus-agent/issues/2374)）；呼叫端（`run.start`）已驗過。
-       * **不進佇列**（落盤的格式不動），記在 {@link ThreadPump.#hostToolsByItem}，這一句開跑時寫進 {@link HostToolsSlot}。
+       * 嵌入的對話框替宿主頁宣告的工具；呼叫端（`run.start`）已驗過。
+       * **不進佇列**（佇列落盤的格式沒有它），記在 {@link ThreadPump.#hostToolsByItem}，這一句開跑時寫進 {@link HostToolsSlot}。
        */
       readonly hostTools?: readonly HostToolDeclaration[];
     }
@@ -481,13 +405,12 @@ export type PumpInput =
        * 承重：`Command({ resume })` 在基座有兩條路——鍵全是 32 個小寫 hex（`isXXH3`，
        * `@langchain/langgraph@1.4.12` 的 `hash.js`）走逐 task 派送，否則整個
        * `resume` 值**廣播給每一顆待決的 task**（`pregel/io.js:48`）。裸值送出去走的
-       * 正是廣播那一支，那就是「一個決定套到同一輪兩顆中斷上」的機制本身
-       * （[#232](https://github.com/DemianLi/nexus-agent/issues/232)）。
+       * 正是廣播那一支，那就是「一個決定套到同一輪兩顆中斷上」的機制本身。
        */
       readonly interruptId: string;
       readonly response: unknown;
       /**
-       * 這一次回答**不是人答的，是系統代答**（[#1098](https://github.com/DemianLi/nexus-agent/issues/1098)，MCP 反問的
+       * 這一次回答**不是人答的，是系統代答**（MCP 反問的
        * `url` 模式與子代理）：這一輪裡記一顆 `interrupt/system-answered`。人答的路不帶。
        */
       readonly systemAnswered?: {
@@ -498,22 +421,22 @@ export type PumpInput =
   | ({ readonly kind: 'goal' } & GoalRoundRequest)
   | {
       /**
-       * 背景子代理結算的通知（[#840](https://github.com/DemianLi/nexus-agent/issues/840)）：執行期的記帳，**不是人說的話**。
+       * 背景子代理結算的通知：執行期的記帳，**不是人說的話**。
        * 只有送出佇列開跑時會走到（{@link pumpInputOf}），它與 `goal` 一樣在圖上是一則 `HumanMessage`，差別全在日誌上
        * `turn/start` 的 `kind`。
        */
       readonly kind: 'subagent-settled';
       readonly text: string;
       readonly summary: string;
-      /** 怎麼收的（#884）。選填：從舊日誌折出來的排著的一件沒有。 */
+      /** 怎麼收的。選填：從舊日誌折出來的排著的一件沒有。 */
       readonly reason?: SubagentSettleReason;
-      /** `reason` 是 `aborted` 時為什麼停（#1847）。選填，同上。 */
+      /** `reason` 是 `aborted` 時為什麼停。選填，同上。 */
       readonly cause?: TurnAbortCause;
       readonly senderSessionId: string;
     }
   | {
       /**
-       * 背景子代理用 `send_message` 寫來的話（[#849](https://github.com/DemianLi/nexus-agent/issues/849)）：agent 寫的，
+       * 背景子代理用 `send_message` 寫來的話：agent 寫的，
        * **不是人說的話**。同 `subagent-settled`，只有送出佇列開跑時會走到。`text` 含前綴 `Agent <寄件人> sent a message: `。
        */
       readonly kind: 'agent-message';
@@ -523,14 +446,14 @@ export type PumpInput =
 
 interface Subscriber {
   readonly channels: readonly WireChannel[];
-  /** 位元組有界（#1504，偏離 B／C 的登記見 `bounded-event-queue.ts`）。 */
+  /** 位元組有界（偏離 B／C 的登記見 `bounded-event-queue.ts`）。 */
   readonly queue: BoundedQueue<Event>;
   wake?: () => void;
   done: boolean;
 }
 
 /**
- * 排著、還沒開跑的一件事（[#629](https://github.com/DemianLi/nexus-agent/issues/629)）。
+ * 排著、還沒開跑的一件事。
  *
  * 分兩種：**答覆**（`resume` 與收回）屬於停在核准點的那一輪，**開新一輪的**（說話、續行）是收件匣
  * 裡的東西，只在一輪開始時領。
@@ -538,10 +461,10 @@ interface Subscriber {
 interface QueuedJob {
   /** 是答覆：停在核准點時照樣跑，而且排在開新一輪的前面。 */
   readonly answers: boolean;
-  /** 人送出的那一句在送出佇列裡的 id（#637）。續行那一輪與答覆沒有。 */
+  /** 人送出的那一句在送出佇列裡的 id。續行那一輪與答覆沒有。 */
   readonly itemId?: string;
   /**
-   * 是回答核准的那一種（`resume`），不是收回：它跑起來會接著叫模型，所以停在核准點時送來的插話由它領走（#710）。
+   * 是回答核准的那一種（`resume`），不是收回：它跑起來會接著叫模型，所以停在核准點時送來的插話由它領走。
    * 收回（{@link ThreadPump.#withdraw}）不叫模型。
    */
   readonly resumes?: true;
@@ -550,9 +473,8 @@ interface QueuedJob {
   readonly reject: (error: unknown) => void;
 }
 
-/** 掛在這條 thread 上、還沒被回答的其中一顆中斷。 */
 /**
- * 這條 thread 對全部 thread 共用的那條下行講的事（[#632](https://github.com/DemianLi/nexus-agent/issues/632)）：
+ * 這條 thread 對全部 thread 共用的那條下行講的事：
  * 那條線上的 frame 拿掉 `threadId`，由接上的人補（`thread-feed.ts`）。契約見 `@nexus/wire` 的 `THREAD_FEED_PATH`。
  */
 export type PumpActivity = WithoutThread<ThreadFeedFrame>;
@@ -560,31 +482,32 @@ export type PumpActivity = WithoutThread<ThreadFeedFrame>;
 /** 逐個成員拿掉 `threadId`（聯集上的 `Omit` 會把成員併成一個）。 */
 type WithoutThread<F> = F extends unknown ? Omit<F, 'threadId'> : never;
 
+/** 掛在這條 thread 上、還沒被回答的其中一顆中斷。 */
 export interface PendingInterrupt {
   readonly interruptId: string;
   /** 這一批要回答幾筆決定——基座逐 index 配對，長度不符當場拋。 */
   readonly actionCount: number;
   /**
    * 停在核准上的那幾顆工具的名字（酬載的 `actionRequests[].name`）；問答那一種是空的。核准閘門與在本體裡問人的
-   * `request_sandbox_escalation`（[#700](https://github.com/DemianLi/nexus-agent/issues/700)）發的是同一個形狀。
+   * `request_sandbox_escalation` 發的是同一個形狀。
    *
-   * 重播靠它分兩種等法（[#317](https://github.com/DemianLi/nexus-agent/issues/317)）：日誌上兩種都只留一顆沒落定的
+   * 重播靠它分兩種等法：日誌上兩種都只留一顆沒落定的
    * `tool/call` 與一顆只帶 id 的 `interrupt/raised`，核准的酬載也沒有 callId——這裡是唯一分得出來的地方。
    */
   readonly gatedTools: readonly string[];
   /**
-   * 發出去的那一顆 `input.requested`，**蓋過號的原物**（[#728](https://github.com/DemianLi/nexus-agent/issues/728)）。
+   * 發出去的那一顆 `input.requested`，**蓋過號的原物**。
    *
    * 中斷的酬載只在這顆 frame 上，日誌只記一顆帶 id 的 `interrupt/raised`。之後才接上的下行由
    * {@link ThreadPump.subscribe} 補送它，重新整理的網頁因此拿得回面板。
    */
   readonly request: Event;
   /**
-   * 這顆是 MCP server 的反問時，驗過形狀的原酬載（[#1098](https://github.com/DemianLi/nexus-agent/issues/1098)）。
+   * 這顆是 MCP server 的反問時，驗過形狀的原酬載。
    * 廣播出去的是翻成問答卡的那一份，人的回覆要靠它翻回 adapter 要的 `{ responses }`（{@link answerElicitation}）。
    */
   readonly elicitation?: McpElicitation;
-  /** 這顆是宿主頁工具的（[#2374](https://github.com/DemianLi/nexus-agent/issues/2374)）：回應要合 `@nexus/wire` 的 `hostToolResponseProblem`。 */
+  /** 這顆是宿主頁工具的：回應要合 `@nexus/wire` 的 `hostToolResponseProblem`。 */
   readonly hostTool?: true;
 }
 
@@ -627,8 +550,7 @@ export function asInterruptEntries(data: unknown): readonly InterruptEntry[] {
  * 中斷是用**拋例外**實作的（`interrupt()`），所以基座的 tools 節點把它當成工具炸了，
  * 在線上發一顆 `tool-error`——`message` 裝的是那顆 `GraphInterrupt` 的酬載。下游沒有第二
  * 個訊號分得出「等人」與「炸了」，於是畫面把一顆還沒回的問題畫成紅字「失敗」，
- * 而且把整串原始酬載當錯誤訊息印出來（[#239](https://github.com/DemianLi/nexus-agent/issues/239)
- * 實測）。
+ * 而且把整串原始酬載當錯誤訊息印出來（實測）。
  *
  * **`tools` 那幾顆 frame 是基座產的**（`streamEvents(version: 'v3')` 直出），最靠近來源的那一層
  * 就是這裡的 `#translate`。分類放到瀏覽器那側等於讓消費端去猜一個它看不見的成因。
@@ -659,10 +581,10 @@ function suspensionEntriesOf(message: unknown): readonly InterruptEntry[] {
 }
 
 /**
- * 這顆 `tool-error` 是工具**本體**停在核准上嗎（[#700](https://github.com/DemianLi/nexus-agent/issues/700)）——是的話
+ * 這顆 `tool-error` 是工具**本體**停在核准上嗎——是的話
  * 整顆不上線。
  *
- * 核准的等待不畫在工具卡上：卡維持執行中，面板接管輸入框（#317）。停在核准閘門上的那顆本體沒被呼叫到，
+ * 核准的等待不畫在工具卡上：卡維持執行中，面板接管輸入框。停在核准閘門上的那顆本體沒被呼叫到，
  * 基座不發 `tool-started` 也不發這顆，所以從來不是問題；`request_sandbox_escalation` 在本體裡問人之後，
  * 本體被呼叫到了，中斷又是拋出來的，基座就跟問答一樣發一顆 `tool-error`。換成 `tool-suspended` 會畫成
  * 「等你回答」、重新整理又變回執行中（重播靠 `gatedTools` 認名字）；原樣放行會畫成失敗。所以丟掉。
@@ -697,7 +619,7 @@ export function isApprovalSuspension(data: unknown): boolean {
  *
  * **其餘一律原樣穿過去。** 這一層只看基座那顆 frame 本身，不改基座的欄位。第 2 項讀的是**工具本體**
  * 回的那則，而本體之後還有 middleware 會改結果——終態以日誌為準的那一步在 pump 的
- * `#settleFinish`（[#296](https://github.com/DemianLi/nexus-agent/issues/296)），這裡的判斷是日誌
+ * `#settleFinish`，這裡的判斷是日誌
  * 判定沒來時的退路。
  *
  * @param data - 基座給的那顆 `tools` data。
@@ -718,12 +640,12 @@ export function classifyToolData(data: unknown): unknown {
 }
 
 /**
- * 參數解不開的那顆，模型吐的原字串（[#281](https://github.com/DemianLi/nexus-agent/issues/281)）。
+ * 參數解不開的那顆，模型吐的原字串。
  *
  * 那一顆在歷史裡已經被改寫成 `{}`（`@nexus/core` 的 `invalid-tool-args.ts`），所以基座發的
  * `tool-started` 帶的 `input` 是 `"{}"`。原字串在同一條串流上更早的地方：模型那一段收尾時的
  * `content-block-finish`，block 的 `type` 是 `invalid_tool_call`（實測）。pump 記下它，等
- * `tool-started` 來了換掉 `input`——這是 #269 登記的偏離：工具卡的參數由 pump 換，因為開卡的
+ * `tool-started` 來了換掉 `input`——這是登記的偏離：工具卡的參數由 pump 換，因為開卡的
  * `tool-started` 是基座產的，我們能做的是轉發時改它。
  *
  * **不讀 core 記在 AI 訊息上的記號**（`invalid-tool-args.ts`）：這一層看的是串流 frame，不是 graph state。
@@ -750,8 +672,7 @@ export function invalidArgumentsOf(data: unknown): { id: string; raw: string } |
  *
  * `tool-finished` 帶的 `output` 是一則序列化過的 `ToolMessage`，**失敗與否住在
  * `kwargs.status` 裡**（核准閘門的拒絕、`ask_user_question` 的放棄都走這條）。折疊器
- * 今天只看事件名，所以一則 `status: 'error'` 的結果在畫面上是「完成」——這是
- * [#239](https://github.com/DemianLi/nexus-agent/issues/239) 第 1 項的另一面。
+ * 只看事件名，所以不補這一格的話，一則 `status: 'error'` 的結果在畫面上是「完成」。
  *
  * **讀 `kwargs` 這個形狀的知識留在這一層**：`@nexus/wire` 跑在瀏覽器裡、不相依
  * LangChain，讓它去拆序列化格式等於把基座的形狀搬進前端。
@@ -776,13 +697,15 @@ function failureTextOf(output: unknown): string | undefined {
 }
 
 /**
- * 日誌對一次呼叫的判定（#296）：失敗與否、模型看到的那一句、給畫面的 `meta`（#617，已照上限截過；
- * 失敗的不帶），與失敗的錯誤碼（[#667](https://github.com/DemianLi/nexus-agent/issues/667)）。
+ * 日誌對一次呼叫的判定：失敗與否、模型看到的那一句、給畫面的 `meta`（已照上限截過；
+ * 失敗的不帶），與失敗的錯誤碼。
  */
 interface ToolVerdict {
   readonly failed: boolean;
   readonly text: string | undefined;
   readonly meta?: unknown;
+  /** 畫圖工具畫出的圖（#3302），從結果的 `artifact` 抽，規則與重播共用（`tool-result-text.ts`）。失敗的不帶。 */
+  readonly figure?: ToolFigure;
   /**
    * 日誌 `tool/result.error.code` 的那個碼，原樣（例如 `ABORTED_BEFORE_DISPATCH`、`FS_SANDBOX_DENIED`）。
    * 碼原樣送到 client，畫面比碼不比字。
@@ -800,7 +723,7 @@ interface ForwardedFinish {
 /**
  * 把日誌的判定套到一顆 `tool-finished` 的 data 上。
  *
- * `message` 是**這次呼叫的結果文字**，成功與失敗都帶（#439）：成功時就是日誌那一則的內容，
+ * `message` 是**這次呼叫的結果文字**，成功與失敗都帶：成功時就是日誌那一則的內容，
  * 沒抽出文字（內容混了非文字）就不帶這一格；失敗時取同一段字，沒有的話退回本體自己說的，再退回
  * 「未指名的錯誤」。畫面上分紅字還是輸出，看的是 `failed`。
  */
@@ -808,12 +731,13 @@ function applyVerdict(
   data: Record<string, unknown>,
   verdict: ToolVerdict,
 ): Record<string, unknown> {
-  const { failed: _failed, message: bodyText, meta: _meta, ...rest } = data;
+  const { failed: _failed, message: bodyText, meta: _meta, figure: _figure, ...rest } = data;
   if (!verdict.failed) {
     return {
       ...rest,
       ...(verdict.text === undefined ? {} : { message: verdict.text }),
       ...(verdict.meta === undefined ? {} : { meta: verdict.meta }),
+      ...(verdict.figure === undefined ? {} : { figure: verdict.figure }),
     };
   }
   return {
@@ -821,13 +745,13 @@ function applyVerdict(
     failed: true,
     message: verdict.text ?? (typeof bodyText === 'string' ? bodyText : '未指名的錯誤'),
     // 欄位名照協定 `ToolErrorData` 的 `code`。`tool-finished` 的 data 在協定裡是 `Extensible`，
-    // 上面的 `failed`、`message`、`meta` 本來就是協定外的，多這一格同理（#667）。
+    // 上面的 `failed`、`message`、`meta` 本來就是協定外的，多這一格同理。
     ...(verdict.code === undefined ? {} : { code: verdict.code }),
   };
 }
 
 /**
- * 從日誌開的那張卡，掛在哪個 namespace 上（#297）。
+ * 從日誌開的那張卡，掛在哪個 namespace 上。
  *
  * 折疊器只看得懂兩件事：長度 ≤ 1 是 root，否則拿 `namespace[0]` 去查 `task` 那顆 frame 記下的子代理
  * （`@nexus/wire` 的 `attribute`）。子代理的 `runId` 就是父圖那次 `task` 呼叫的命名空間，與基座給那顆
@@ -850,11 +774,11 @@ function turnStartOf(input: PumpInput): SessionEventMap['turn/start'] {
           : { attachments: input.attachments }),
         ...(input.mention === undefined ? {} : { mention: input.mention }),
         ...(input.context === undefined ? {} : { context: input.context }),
-        // 兩格一起寫、一起缺（#1335）：沒有 `id` 的話（手搭的呼叫端）認出重送也回不了原本那一件，所以不寫半套。
+        // 兩格一起寫、一起缺：沒有 `id` 的話（手搭的呼叫端）認出重送也回不了原本那一件，所以不寫半套。
         ...(input.requestId === undefined || input.id === undefined
           ? {}
           : { requestId: input.requestId, runId: input.id }),
-        // 和 `requestId` 各自獨立（#1629）：只帶時區沒帶編號的送出也要記下時區。
+        // 和 `requestId` 各自獨立：只帶時區沒帶編號的送出也要記下時區。
         ...(input.clientTimeZone === undefined ? {} : { clientTimeZone: input.clientTimeZone }),
       };
     case 'resume':
@@ -890,7 +814,7 @@ function actionCountOf(value: unknown): number {
 /**
  * 這顆中斷停在核准上的工具名。問答那一種沒有 `actionRequests`，是空的。見 {@link PendingInterrupt.gatedTools}。
  *
- * @param nested - 中斷是前景子代理發的（namespace 不空，[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 1 項）。那時 root 上**停著的是委派
+ * @param nested - 中斷是前景子代理發的（namespace 不空）。那時 root 上**停著的是委派
  *   的那一張卡**（`task`／`subagent`，它的本體就是這個子代理）：它跟核准閘門上的工具一樣維持「執行中」，不畫成「等你回答」，所以委派工具名也算進去
  *   （即時那條 {@link isApprovalSuspension} 不改卡，重播靠這份名字認）。同樣認名字不認 callId：同一步另一顆同名的委派卡也會維持執行中，它本來就在跑。
  */
@@ -904,7 +828,7 @@ function gatedToolsOf(value: unknown, nested = false): string[] {
   return nested ? [...names, ...DELEGATION_TOOL_NAMES] : names;
 }
 
-/** 改、刪送出佇列裡的一件（#637），或把它改成插話（#710）。 */
+/** 改、刪送出佇列裡的一件，或把它改成插話。 */
 export type QueueAction =
   | { readonly kind: 'edit'; readonly text: string }
   | { readonly kind: 'remove' }
@@ -918,7 +842,7 @@ const GOAL_DROP_LIMIT = 3;
 /** 人按了停止。見 `session-log.ts` 的 `TurnAbortCause`。 */
 const USER_CAUSE: TurnAbortCause = { kind: 'user' };
 
-/** 一輪的時鐘到點（#1624）。見 `settings/turn-timeout.ts`。 */
+/** 一輪的時鐘到點。見 `settings/turn-timeout.ts`。 */
 const TURN_TIMEOUT_CAUSE: TurnAbortCause = { kind: 'hook', reason: TURN_TIMEOUT_REASON };
 
 /** 這一輪被中止時 `turn/end` 帶的那一格：原因記在 {@link CurrentRun.cause}，沒記就是人按了停止。 */
@@ -926,7 +850,7 @@ function abortedBy(current: CurrentRun): TurnEndReason {
   return { kind: 'aborted', cause: current.cause ?? USER_CAUSE };
 }
 
-/** 被準入閘門擋下的一輪（#633），見 {@link ThreadPump.#runOnce} 的 catch。 */
+/** 被準入閘門擋下的一輪，見 {@link ThreadPump.#runOnce} 的 catch。 */
 const BLOCKED: TurnEndReason = { kind: 'blocked' };
 
 /**
@@ -934,20 +858,13 @@ const BLOCKED: TurnEndReason = { kind: 'blocked' };
  *
  * **只用在收回時選碼**：停在核准點時懸著的 root 呼叫，一般是那幾顆等核准的（從沒開始 →
  * `ABORTED_BEFORE_DISPATCH`）；而**等核准的是子代理的話**，root 這一層懸著的是 `task` 本身——它早就
- * 開始了，是 `ABORTED`。名字取自 deepagents 的 `task` 工具，與背景選項開啟時模型看到的 `subagent`
- * （#831）——兩個都是「派子代理的那顆」。
+ * 開始了，是 `ABORTED`。名字取自 deepagents 的 `task` 工具，與背景選項開啟時模型看到的 `subagent`：
+ * 兩個都是「派子代理的那顆」。
  */
 const DELEGATION_TOOLS: readonly string[] = DELEGATION_TOOL_NAMES;
 
 /**
- * 正在跑的那一輪：它自己的中止控制器，與 pump 在線上看到的、root 那則還沒講完的回覆。
- *
- * **半段文字只有這裡看得到**：產品路徑的 `streamEvents` v3 上，逐字片段不經過模型層的回呼，
- * 經過的是這條線（見 `@nexus/core` 的 `turn-cancel.ts`「兩處偏離」）。這裡收到的正好是瀏覽器畫出
- * 來的那些字。
- */
-/**
- * 「這一刻的 async 鏈在哪一輪裡」（[#1516](https://github.com/DemianLi/nexus-agent/issues/1516)）。值是那一輪的 {@link CurrentRun}。
+ * 「這一刻的 async 鏈在哪一輪裡」。值是那一輪的 {@link CurrentRun}。
  *
  * 模型在輪內用 `update_goal` 暫停，工具跑在這一輪的 async 鏈上，寫日誌時
  * 訂閱者同步地被叫到，`getStore()` 就是這一輪；人從 wire 或斜線命令下的暫停跑在 HTTP 請求自己的鏈上，沒有這個 store。
@@ -960,7 +877,7 @@ const DELEGATION_TOOLS: readonly string[] = DELEGATION_TOOL_NAMES;
 const runScope = new AsyncLocalStorage<CurrentRun>();
 
 /**
- * 一輪失敗、`turn/failed` 寫進日誌之後交給外面的那一份（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)）：
+ * 一輪失敗、`turn/failed` 寫進日誌之後交給外面的那一份：
  * 管理者從 thread 與回合對得回伺服器日誌、再對到會話日誌的那一筆與閘道的那一次請求。**只有編號與失敗碼，不含訊息本文**
  * （訊息可能帶路徑或使用者內容，那些留在會話日誌，誰能讀照會話日誌的規矩）。
  */
@@ -981,39 +898,42 @@ export interface TurnFailedReport {
   readonly requestId?: string;
 }
 
+/**
+ * 正在跑的那一輪：它自己的中止控制器，與 pump 在線上看到的、root 那則還沒講完的回覆。
+ *
+ * **半段文字只有這裡看得到**：產品路徑的 `streamEvents` v3 上，逐字片段不經過模型層的回呼，
+ * 經過的是這條線（見 `@nexus/core` 的 `turn-cancel.ts`「兩處偏離」）。這裡收到的正好是瀏覽器畫出
+ * 來的那些字。
+ */
 interface CurrentRun {
   readonly controller: AbortController;
   /**
-   * 這一輪為什麼被中止（#1624）；`undefined` 是人按了停止。**不放進 `controller.abort(reason)`**：中止訊號的 `reason` 會被原樣拋出來
+   * 這一輪為什麼被中止；`undefined` 是人按了停止。**不放進 `controller.abort(reason)`**：中止訊號的 `reason` 會被原樣拋出來
    * （`request-gate.ts` 的 `abortReason`、LangChain 的 `getAbortSignalError`），放一個不是 `Error` 的原因進去，排隊等名額的那一格
    * 拋的就是一個普通物件。收尾時讀這一格，不讀 `signal.reason`。
    */
   cause?: TurnAbortCause;
   /** root 那則回覆到目前為止的文字。`message-finish` 之後清空——講完的那則已經在 checkpoint 裡了。 */
   partial: string;
-  /** 同 {@link partial}，是那則回覆到目前為止的推理（#561）。 */
+  /** 同 {@link partial}，是那則回覆到目前為止的推理。 */
   reasoning: string;
   /** root 有一則回覆講到一半。 */
   replyOpen: boolean;
-  /**
-   * root 上最近一則**還沒落進日誌**的回覆，給新接上的下行補送（[#953](https://github.com/DemianLi/nexus-agent/issues/953)
-   * 第二刀）。跟 {@link partial} 分開：它撐到 `assistant/message` 落盤才放掉，不是撐到 `message-finish`（量過，
-   * `message-finish` 先到 pump、日誌後寫，中間那段重新整理拿不到歷史、線上也沒有，回覆就憑空消失）；而且不收人話。
-   */
-  reply: UnsettledReply | undefined;
+  readonly replies: Map<string, TrackedReply>;
+  readonly loggedReplies: Set<string>;
   /** root 那顆收尾的 `lifecycle` 已經標成中止送上線了。日誌照它收尾，畫面與日誌才對得上。 */
   stopped: boolean;
-  /** 同 {@link stopped}，標的是撞到輸出上限（#433）。 */
+  /** 同 {@link stopped}，標的是撞到輸出上限。 */
   maxTokens: boolean;
-  /** 準入閘門擋下了這一輪的某一步（#633）。收尾 frame 據它標 `blocked`，日誌據錯誤的類別收成 `blocked`。 */
+  /** 準入閘門擋下了這一輪的某一步。收尾 frame 據它標 `blocked`，日誌據錯誤的類別收成 `blocked`。 */
   blocked: boolean;
   /**
-   * 這一輪不再收插話了（#710）：圖在收尾時沒有插話可領（`@nexus/core` 的 `StepInbox.finish`），或串流已經抽完。
+   * 這一輪不再收插話了：圖在收尾時沒有插話可領（`@nexus/core` 的 `StepInbox.finish`），或串流已經抽完。
    * 之後到的插話排 `next-turn`，見 {@link ThreadPump.#acceptsSteer}。
    */
   closed: boolean;
   /**
-   * 這一輪開頭那一句 `@` 的會話（[#713](https://github.com/DemianLi/nexus-agent/issues/713)），還沒準備成快照的。
+   * 這一輪開頭那一句 `@` 的會話，還沒準備成快照的。
    * 這一輪第一次 `claim` 時領走並清掉（{@link ThreadPump.#takeSteps}）：快照排在那一句人話後面、插話前面。
    */
   opening: OpeningReferences | undefined;
@@ -1063,15 +983,54 @@ function trackRootReply(current: CurrentRun, raw: RawProtocolEvent): void {
   }
 }
 
-/** 手上那則講到一半的回覆跟剛記進日誌的那則，兩邊都有 id 而且不同。 */
-function isOtherReply(reply: UnsettledReply | undefined, logged: LoggedMessage): boolean {
-  const live = (reply?.start as { id?: unknown } | undefined)?.id;
-  const written = (logged.data as { id?: unknown }).id;
-  return typeof live === 'string' && typeof written === 'string' && live !== written;
+function messageIdOf(start: object): string | undefined {
+  const id = (start as { id?: unknown }).id;
+  return typeof id === 'string' && id !== '' ? id : undefined;
 }
 
-/** 一則已經上線、日誌還沒記的 root 回覆：開頭、到目前為止的推理與正文、收尾（有的話）。見 {@link CurrentRun.reply}。 */
-interface UnsettledReply {
+/** 日誌這一則是不是 `reply`：任一邊沒有 id 就當是。 */
+function isSameReply(reply: TrackedReply, loggedId: string | undefined): boolean {
+  const live = messageIdOf(reply.start);
+  return loggedId === undefined || live === undefined || live === loggedId;
+}
+
+function markReplyLogged(current: CurrentRun, logged: LoggedMessage): void {
+  const id = messageIdOf(logged.data);
+  if (id !== undefined) current.loggedReplies.add(id);
+  for (const reply of current.replies.values()) {
+    if (reply.logged || !isSameReply(reply, id)) continue;
+    reply.logged = true;
+    if (reply.finish !== undefined) current.replies.delete(reply.key);
+    return;
+  }
+}
+
+function partialReplyMessage(
+  start: unknown,
+  reasoning: string,
+  text: string,
+  additional?: Record<string, unknown>,
+): AIMessage {
+  const liveId = (start as { id?: unknown } | undefined)?.id;
+  return new AIMessage({
+    ...(typeof liveId === 'string' && liveId !== '' ? { id: liveId } : {}),
+    content:
+      reasoning.trim() === ''
+        ? text
+        : [
+            { type: 'reasoning', reasoning },
+            ...(text === '' ? [] : [{ type: 'text' as const, text }]),
+          ],
+    ...(additional !== undefined && { additional_kwargs: additional }),
+  });
+}
+
+function latestUnloggedReply(current: CurrentRun): TrackedReply | undefined {
+  const latest = [...current.replies.values()].at(-1);
+  return latest?.logged === false ? latest : undefined;
+}
+
+interface TrackedReply {
   /** 畫面上那一格的 key：`run_id`，沒有就取 `id`（同 `@nexus/wire` 的 `reduceMessage`）。 */
   readonly key: string;
   readonly namespace: readonly string[];
@@ -1081,19 +1040,17 @@ interface UnsettledReply {
   readonly start: object;
   reasoning: string;
   text: string;
-  /** `message-finish` 的 `data` 原樣；還沒收尾是 `undefined`。 */
   finish: object | undefined;
+  logged: boolean;
 }
 
 /**
- * 跟著 root 那一層的訊息片段，記下 {@link CurrentRun.reply}。
- *
  * **只收回覆、不收人話**：圖裡注進來的 human 訊息不上線（{@link ThreadPump.#dropInjectedMessage}），這裡記下它的話，
  * 補送出去的是一則線上從沒出現過的訊息。**之後的片段認 key 不認順序**：別則訊息的 `message-finish` 不能把這一則收掉。
  * 跟 {@link trackRootReply} 在同一個同步段裡呼叫、早於廣播，所以 `subscribe` 看到的永遠是已經廣播出去的那一份。
  */
-function trackUnsettledReply(current: CurrentRun, raw: RawProtocolEvent): void {
-  if (raw.method !== 'messages' || raw.params.namespace.length > 1) return;
+function trackReplyAndStampDigest(current: CurrentRun, raw: RawProtocolEvent): RawProtocolEvent {
+  if (raw.method !== 'messages' || raw.params.namespace.length > 1) return raw;
   const data = raw.params.data as {
     event?: string;
     role?: string;
@@ -1101,12 +1058,13 @@ function trackUnsettledReply(current: CurrentRun, raw: RawProtocolEvent): void {
     run_id?: unknown;
     delta?: { type?: string; text?: string; reasoning?: string };
   } | null;
-  if (data === null || typeof data !== 'object') return;
+  if (data === null || typeof data !== 'object') return raw;
   const key = typeof data.run_id === 'string' ? data.run_id : data.id;
-  if (typeof key !== 'string') return;
+  if (typeof key !== 'string') return raw;
   if (data.event === 'message-start') {
-    if (data.role === 'human') return;
-    current.reply = {
+    if (data.role === 'human') return raw;
+    const id = messageIdOf(data);
+    current.replies.set(key, {
       key,
       namespace: raw.params.namespace,
       node: raw.params.node,
@@ -1115,17 +1073,22 @@ function trackUnsettledReply(current: CurrentRun, raw: RawProtocolEvent): void {
       reasoning: '',
       text: '',
       finish: undefined,
-    };
-    return;
+      logged: id !== undefined && current.loggedReplies.has(id),
+    });
+    return raw;
   }
-  const reply = current.reply;
-  if (reply === undefined || reply.key !== key) return;
+  const reply = current.replies.get(key);
+  if (reply === undefined) return raw;
   if (data.event === 'content-block-delta') {
     if (data.delta?.type === 'text-delta') reply.text += data.delta.text ?? '';
     if (data.delta?.type === 'reasoning-delta') reply.reasoning += data.delta.reasoning ?? '';
   } else if (data.event === 'message-finish') {
-    reply.finish = data;
+    const finish = { ...data, digest: replyDigest(reply.text, reply.reasoning) };
+    reply.finish = finish;
+    if (reply.logged) current.replies.delete(key);
+    return { ...raw, params: { ...raw.params, data: finish } };
   }
+  return raw;
 }
 
 /**
@@ -1137,7 +1100,7 @@ function trackUnsettledReply(current: CurrentRun, raw: RawProtocolEvent): void {
  * 下行與歷史是兩個請求，所以 ①在下行註冊時補送、②蓋新號（合成的片段沒有原始號）、③撐到
  * `assistant/message` 落盤才放掉（量過 `message-finish` 先到），重疊由折疊器照訊息 id 擋。
  */
-function replyBaseline(reply: UnsettledReply): Event[] {
+function replyBaseline(reply: TrackedReply): Event[] {
   const frame = (data: object): Event =>
     ({
       method: 'messages',
@@ -1174,7 +1137,6 @@ function replyBaseline(reply: UnsettledReply): Event[] {
   ];
 }
 
-/** root 那一層「這一輪結束了」的那顆 `lifecycle`：完成與失敗都算。 */
 /** root 那一層正常收尾的 `lifecycle`。失敗的那一顆不算：拋錯記的是 `turn/failed`。 */
 function isRootCompleted(raw: RawProtocolEvent): boolean {
   return (
@@ -1198,65 +1160,11 @@ function withFailureDetail(raw: RawProtocolEvent, error: unknown): RawProtocolEv
   return { ...raw, params: { ...raw.params, data } } as RawProtocolEvent;
 }
 
+/** root 那一層「這一輪結束了」的那顆 `lifecycle`：完成與失敗都算。 */
 function isRootTerminal(raw: RawProtocolEvent): boolean {
   if (raw.method !== 'lifecycle' || raw.params.namespace.length > 0) return false;
   const data = raw.params.data as { event?: unknown; graph_name?: unknown } | null;
   return data?.graph_name === 'root' && (data.event === 'completed' || data.event === 'failed');
-}
-
-/**
- * checkpoint 上最後一則帶工具呼叫的 AI 訊息裡，**還沒配到結果的那幾顆**。
- *
- * 停在核准點時是那幾顆等核准的，加上同一批排在後面、還沒起跑的呼叫（見 {@link loggedCallIds}）。前景子代理的核准冒到人面前（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 1 項），
- * 那時 `task` 也是其中一顆沒配到結果的——`gatedToolsOf` 的 `nested` 把委派工具名併進等核准的名單，卡維持「執行中」。
- */
-function danglingToolCalls(
-  values: unknown,
-): { readonly id: string; readonly name: string; readonly args: unknown }[] {
-  const messages = (values as { messages?: unknown } | null)?.messages;
-  if (!Array.isArray(messages)) return [];
-  let last = -1;
-  for (let at = messages.length - 1; at >= 0; at -= 1) {
-    const message: unknown = messages[at];
-    if (AIMessage.isInstance(message) && (message.tool_calls?.length ?? 0) > 0) {
-      last = at;
-      break;
-    }
-  }
-  if (last < 0) return [];
-  const answered = new Set<string>();
-  for (const message of messages.slice(last + 1) as unknown[]) {
-    if (ToolMessage.isInstance(message)) answered.add(message.tool_call_id);
-  }
-  const ai = messages[last] as AIMessage;
-  return (ai.tool_calls ?? [])
-    .filter((call) => call.id !== undefined && !answered.has(call.id))
-    .map((call) => ({ id: call.id as string, name: call.name, args: call.args }));
-}
-
-/**
- * 日誌上最後一則帶工具呼叫的 `assistant/message` 裡還沒有 `tool/result` 的那幾顆，規則同 {@link danglingToolCalls}，讀的是日誌。
- *
- * @param events - 這份日誌的事件，照 `seq` 排。
- */
-function danglingLoggedCalls(
-  events: readonly SessionEvent[],
-): { readonly id: string; readonly name: string; readonly args: unknown }[] {
-  const answered = new Set<string>();
-  for (let at = events.length - 1; at >= 0; at -= 1) {
-    const event = events[at]!;
-    if (event.type === 'tool/result') {
-      answered.add((event as SessionEvent<'tool/result'>).data.callId);
-      continue;
-    }
-    if (event.type !== 'assistant/message') continue;
-    const message = toBaseMessage((event as SessionEvent<'assistant/message'>).data.message);
-    if (!AIMessage.isInstance(message) || (message.tool_calls?.length ?? 0) === 0) continue;
-    return (message.tool_calls ?? [])
-      .filter((call) => call.id !== undefined && !answered.has(call.id))
-      .map((call) => ({ id: call.id as string, name: call.name, args: call.args }));
-  }
-  return [];
 }
 
 /**
@@ -1277,13 +1185,13 @@ function loggedCallIds(events: readonly SessionEvent[]): ReadonlySet<string> {
 export class ThreadPump {
   readonly #agent: PumpAgent;
   readonly #threadId: string;
-  /** `tool-text` 那一列的上限，見建構子的 `toolText`（#538）：管 meta 與壓縮摘要，結果文字自 #736 起不截。 */
+  /** `tool-text` 那一列的上限，見建構子的 `toolText`：管 meta 與壓縮摘要，結果文字不截。 */
   readonly #toolTextMaxBytes: number;
-  /** 退回標題的兩個上限（#647），建構時驗過。 */
+  /** 退回標題的兩個上限，建構時驗過。 */
   readonly #titleLimits: ThreadTitleLimits;
   /** 這台 server 講話的地方，見建構子的 `warn`。 */
   readonly #warn: ((message: string) => void) | undefined;
-  /** 封存的閘門（#633）：放進圖的 `configurable`，每次模型呼叫之前問。見 {@link ThreadPump.#runOnce} 的 catch。 */
+  /** 封存的閘門：放進圖的 `configurable`，每次模型呼叫之前問。見 {@link ThreadPump.#runOnce} 的 catch。 */
   readonly #isArchived: (() => boolean) | undefined;
   readonly #subscribers = new Set<Subscriber>();
   readonly #downlinkMaxBytes: number;
@@ -1293,8 +1201,7 @@ export class ThreadPump {
    * 傳輸層的號，給瀏覽器排序去重用的。
    *
    * **跟 {@link ThreadPump.sessionLog} 的 `seq` 是兩個號、兩個工作**，而且刻意不互相
-   * 讀取——[#89](https://github.com/DemianLi/nexus-agent/issues/89) 否掉方案 (A) 的理由
-   * 就是「拿傳輸序號去冒充耐久序號」。這個號在伺服器重啟時歸零（pump 是 per-instance 的），
+   * 讀取：傳輸序號不能冒充耐久序號。這個號在伺服器重啟時歸零（pump 是 per-instance 的），
    * 那對瀏覽器無所謂，對遙測會要命。
    */
   #seq = 0;
@@ -1302,38 +1209,37 @@ export class ThreadPump {
    * 還沒被回答的中斷，**逐 `interruptId` 並存**。
    *
    * 同一輪兩個工具都要核准時閘門逐次呼叫各自 `interrupt()`，`#translate` 那個迴圈
-   * 會一次收到兩顆。這裡曾經是單一欄位，第二顆直接覆寫第一顆——上行那側因此會把
-   * 「回答第一顆」判成 `no_such_interrupt`。
+   * 會一次收到兩顆。只留一格的話第二顆會覆寫第一顆，上行那側就把「回答第一顆」判成 `no_such_interrupt`。
    */
   readonly #pending = new Map<string, PendingInterrupt>();
   /**
-   * 已經記過 `approval/asked`、還欠一顆 `approval/decided` 的中斷 id（#1029）。
+   * 已經記過 `approval/asked`、還欠一顆 `approval/decided` 的中斷 id。
    *
    * 不能拿 {@link ThreadPump.#pending} 代替：回答收下的那一刻它就清掉了（`submit`），而 decided 要等這一輪的
    * `turn/start` 落了才寫（審計要落在輪裡）。同 id 再度中斷（沒被答到的那些會帶著原本的 id 重來）時，靠它不重記 asked。
    */
   readonly #approvalOpen = new Set<string>();
   /**
-   * MCP 反問的中斷 id → 它是不是子代理發的（#1098）。**第一次看到時的 namespace 定案**：前景子代理的中斷先以
+   * MCP 反問的中斷 id → 它是不是子代理發的。**第一次看到時的 namespace 定案**：前景子代理的中斷先以
    * `["tools:<父呼叫>"]` 出現，隨後同一顆又在 root 層（`[]`）出現一次；只看後面那一顆會把子代理的反問當成 root 的、送給人。
    */
   readonly #elicitationOrigins = new Map<string, boolean>();
   /**
-   * 這一次行程裡開跑的人話：日誌事件的 `seq` → 送出佇列那一件的 id（#1270）。`image/offload` 通知畫面時，同一句人話在客戶端手上可能是
+   * 這一次行程裡開跑的人話：日誌事件的 `seq` → 送出佇列那一件的 id。`image/offload` 通知畫面時，同一句人話在客戶端手上可能是
    * 即時長出來的（`inbox:<id>`）也可能是歷史載入的（`history-<seq>`），所以兩個都給；重啟前的那些不在表裡，只給 `seq`。
    */
   readonly #inboxIdBySeq = new Map<number, string>();
   /**
-   * 核准問題的中斷 id：已經以子代理的 namespace 露過面、等著它在 root 層的第二次露面被吞掉（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 1 項）。
+   * 核准問題的中斷 id：已經以子代理的 namespace 露過面、等著它在 root 層的第二次露面被吞掉。
    *
-   * **前景子代理的核准中斷會被看到兩次**（實測，同 #1098 的 MCP 反問）：先以 `["tools:<父呼叫>"]` 出現，隨後同一顆又在 root 層（`[]`）出現。
+   * **前景子代理的核准中斷會被看到兩次**（實測，同 MCP 反問）：先以 `["tools:<父呼叫>"]` 出現，隨後同一顆又在 root 層（`[]`）出現。
    * 兩次都照原樣處理的話，`interrupt/raised` 記兩筆、下行收到兩顆 `input.requested`，而且 {@link ThreadPump.#pending} 被第二次（root 的
    * namespace）蓋掉，畫面就認不出是哪個子代理在問。所以第一次（子代理的）定案，root 層那次吞掉並忘掉這個 id。
    * 沒等到 root 層那次露面的 id 會留在這裡（實測兩次露面的 id 相同）；同一顆中斷之後再露面仍是先以子代理的 namespace 出現，所以留著的不會誤吞別的東西。
    */
   readonly #nestedApprovals = new Set<string>();
   /**
-   * 這一輪裡要由系統代答的反問，等這一輪收尾後逐顆 resume（#1098）。**不放進 {@link ThreadPump.#pending}**：沒有人要答，
+   * 這一輪裡要由系統代答的反問，等這一輪收尾後逐顆 resume。**不放進 {@link ThreadPump.#pending}**：沒有人要答，
    * 下行也不該看到一張沒人按的卡。
    */
   #systemAnswers: {
@@ -1342,7 +1248,7 @@ export class ThreadPump {
     reason: SystemAnswerReason;
   }[] = [];
   /**
-   * 最後一顆背景子代理現況的 frame（#867），**帶著它原本的號**。新接上的下行在註冊當下先收到它，見 {@link ThreadPump.subscribe}。
+   * 最後一顆背景子代理現況的 frame，**帶著它原本的號**。新接上的下行在註冊當下先收到它，見 {@link ThreadPump.subscribe}。
    * 沒有背景派出、或從沒變過就是 `undefined`。
    */
   #subagentStatusFrame: Event | undefined;
@@ -1361,12 +1267,12 @@ export class ThreadPump {
    */
   readonly #invalidArguments = new Map<string, string>();
   /**
-   * 圖裡注進來的那幾則 human 訊息的 `run_id`——**這些 frame 不上線**（[#388](https://github.com/DemianLi/nexus-agent/issues/388)）。
+   * 圖裡注進來的那幾則 human 訊息的 `run_id`——**這些 frame 不上線**。
    *
    * middleware 往 state 塞一則 `HumanMessage` 時（工作區指令的基線、重複提醒），LangGraph 照樣把它當成
    * 一則訊息串出來：`message-start role: "human"` ＋ 逐段 `content-block-delta`。而 `@nexus/wire` 的
    * `reduceMessage` 看到 `role: "human"` 就開一顆使用者泡泡——它的註解寫著「**`human` 只有歷史送**」，
-   * 那句話一直是**假設**，不是有人在擋。基線一來就被打破：畫面上每個會話開頭都會多
+   * 那句話是**假設**，不是有人在擋。注入的基線會打破它：畫面上每個會話開頭都會多
    * 一顆幾百個位元組的 `<system-reminder>` 泡泡，而那是給模型看的東西，不是誰講的話。
    *
    * **所以這裡把那個假設變成護欄**：線上一則 human 訊息都不送。人剛打的那句走 `inbox` 的 `claimed`（開跑那一刻
@@ -1375,8 +1281,7 @@ export class ThreadPump {
    */
   readonly #injectedMessages = new Set<string>();
   /**
-   * 這一輪轉發過、還在等日誌判定的 `tool-finished`：callId → 那顆 frame
-   * （[#296](https://github.com/DemianLi/nexus-agent/issues/296)）。
+   * 這一輪轉發過、還在等日誌判定的 `tool-finished`：callId → 那顆 frame。
    *
    * **工具卡的終態以日誌的 `tool/result` 為準**，不以基座那顆 `tool-finished` 為準：基座在工具本體
    * 裡就發了它，之後還有 middleware 把成功換成錯誤——檔案工具的失敗、輸出不合 schema、停止之後才落定
@@ -1388,8 +1293,10 @@ export class ThreadPump {
    * 兩種先後都會發生。
    */
   readonly #earlyVerdicts = new Map<string, ToolVerdict>();
+  /** 開著的卡的工具名（呼叫 id → 名字）：圖只認畫圖工具自己的結果，別的工具（MCP）的 `artifact` 長得像圖也不畫。 */
+  readonly #callNames = new Map<string, string>();
   /**
-   * 從日誌 `tool/call` 開過、還沒收的卡：callId → 它的 namespace（#297）。
+   * 從日誌 `tool/call` 開過、還沒收的卡：callId → 它的 namespace。
    *
    * **活在 thread 上、不是 run 上**，理由同 {@link ThreadPump.#invalidArguments}：被核准閘門中斷的那顆，
    * `tool/call` 在第一個 run 記一次，resume 之後圍堵再進一次、再記一次。第二次不再開卡。
@@ -1403,23 +1310,18 @@ export class ThreadPump {
   /** 收掉日誌的訂閱：註冊表那一層，與每一份日誌那一層。 */
   readonly #unobserveLogs: () => void;
   /**
-   * root 日誌的會話累計（[#574](https://github.com/DemianLi/nexus-agent/issues/574)）：token 總帳與會話統計，從日誌
-   * 開頭折起。**這是 pump 唯一記著的投影狀態**——用量表、待辦清單一顆事件就算得出值，這兩個是累計的。
-   */
-  readonly #totals = new SessionTotals();
-  /**
-   * root 日誌的目標（[#897](https://github.com/DemianLi/nexus-agent/issues/897)）：從日誌開頭折起，輪數靠 `turn/start{kind:'goal'}`
-   * 推進，所以不像標題或計劃模式一顆事件就算得出值。跟 {@link ThreadPump.#totals} 同樣是 pump 記著的投影狀態。
+   * root 日誌的目標：從日誌開頭折起，輪數靠 `turn/start{kind:'goal'}`
+   * 推進，所以不像標題或計劃模式一顆事件就算得出值。
    */
   readonly #goal = new RootGoal();
   /**
-   * 續行授權現在是什麼（#1575 N0376）。行程內的狀態、不落盤：**起始是 `disarmed`**（重啟之後一定是），
+   * 續行授權現在是什麼。行程內的狀態、不落盤：**起始是 `disarmed`**（重啟之後一定是），
    * 之後只由 {@link ThreadPump.notifyGoalActivation} 改。新接上的下行補送的是「這個值＋目前的目標」，不記上一顆 frame——
    * 目標的修訂在授權不變時也會變，記著的 frame 會過期。
    */
   #goalActivation: 'armed' | 'disarmed' = 'disarmed';
   /**
-   * 插件投影（[#1026](https://github.com/DemianLi/nexus-agent/issues/1026)）：單元清單與同一個折疊器（歷史路由用同一個
+   * 插件投影：單元清單與同一個折疊器（歷史路由用同一個
    * `createProjectionFold`）。`#projections` 是 root 日誌那一份的即時折疊，接上 root 時 seed。只收 root：
    * 歷史路由只讀 root，子代理的即時送出去重新整理就不見了。
    */
@@ -1429,13 +1331,14 @@ export class ThreadPump {
   /** {@link ThreadPump.legacyLog} 上一次算的值，與當時 root 日誌的長度。日誌只會長，長度沒變值就沒變。 */
   #legacy: { readonly length: number; readonly value: boolean } | undefined;
   /**
-   * 子代理自己的投影（[#1028](https://github.com/DemianLi/nexus-agent/issues/1028)）：只有宣告 `children` 的單元，一個子代理一份折疊
+   * 子代理自己的投影：只有宣告 `children` 的單元，一個子代理一份折疊
    * （`runId` → 折疊），形狀與理由見 `projection-children.ts`。`#childSeeds` 是上一個行程留下的子代理日誌（啟動時讀進來），
    * 歷史路由透過 {@link ThreadPump.projectionChildren} 與活著的合起來讀，兩條路讀同一份集合。
    */
   readonly #childFold: ProjectionFold;
-  /** 投影 frame 的出口（#1071）：輪中同一個單元連續的變更合成一顆，輪結束與收線之前送完，見 `projection-coalescer.ts`。 */
+  /** 投影 frame 的出口：輪中同一個單元連續的變更合成一顆，輪結束與收線之前送完，見 `projection-coalescer.ts`。 */
   readonly #projectionOut: ProjectionCoalescer;
+  readonly #rootTurnEdges = new TurnEdges();
   readonly #childUnits: readonly ProjectionUnit[];
   readonly #childSeeds: ProjectionChildren;
   readonly #childSessions = new Map<string, ProjectionSession>();
@@ -1443,51 +1346,51 @@ export class ThreadPump {
    * 排著、還沒開跑的事。**一個 thread 一次只跑一件**；後到的排隊，不平行跑。
    *
    * 挑下一件的規則在 {@link ThreadPump.#nextIndex}：答覆先跑；還有中斷掛著、又沒有答覆排著的時候，
-   * 開新一輪的停住（#629）；按了停止之後開新一輪的也停住（#637）。
+   * 開新一輪的停住；按了停止之後開新一輪的也停住。
    *
    * **人送出的那幾件跟 {@link ThreadPump.#inbox} 一一對應、順序相同**：送出時兩邊各加一件，刪的時候兩邊各拿掉
    * 一件，改不動順序。所以輪到其中一件時，它一定是佇列的第一件（{@link ThreadPump.#runQueued} 會驗）。
    */
   readonly #queue: QueuedJob[] = [];
   /**
-   * 送出佇列（#637）：從 root 日誌的 `inbox/spliced` 折出來的那份，**寫入當下就更新**。不靠日誌的訂閱者：
+   * 送出佇列：從 root 日誌的 `inbox/spliced` 折出來的那份，**寫入當下就更新**。不靠日誌的訂閱者：
    * 訂閱者拋錯只換來一行 warn，而且發佈期間不能寫。先算出下一份、驗過，才落日誌、才換掉這一份。
    */
   #inbox: InboxState;
-  /** 這個 agent 的圖裡掛沒掛插話的載體（#710），見建構子的 `stepInbox`。 */
+  /** 這個 agent 的圖裡掛沒掛插話的載體，見建構子的 `stepInbox`。 */
   readonly #stepInboxMounted: boolean;
-  /** 讀被引用的會話（#713）；省略即這條 thread 不收引用，見 {@link ThreadPump.referencedText}。 */
+  /** 讀被引用的會話；省略即這條 thread 不收引用，見 {@link ThreadPump.referencedText}。 */
   readonly #referenceReader: SessionReferenceReader | undefined;
   /**
-   * 按了停止之後，開新一輪的停住（#637 的 Q2）：排著的保留但不跑，等下一次送出才喚醒。重啟之後接回來的佇列也是這個狀態。
+   * 按了停止之後，開新一輪的停住：排著的保留但不跑，等下一次送出才喚醒。重啟之後接回來的佇列也是這個狀態。
    *
    * **跟停在核准點的那一種不能併成一個旗標**：那一種 `running` 為真、中斷答完就跑；這一種 `running` 為假、等人再送。
    */
   #stopParked = false;
   /**
    * 按了停止，還沒看到那一輪怎麼收。**停住以那一輪真的收成中止、或收回為準**（{@link ThreadPump.#parkIfStopped}），不以
-   * 按下去的那一刻為準：停止撞上核准點時那一輪照常停在核准點、不落 aborted，收尾之後才收回（#2592），排著的在收回那一輪停住。
+   * 按下去的那一刻為準：停止撞上核准點時那一輪照常停在核准點、不落 aborted，收尾之後才收回，排著的在收回那一輪停住。
    * 那之間又送了一句的話，那一句就是「下一次送出」，把這一格清掉。
    */
   #stopRequested = false;
-  /** 一輪的時鐘（#1624），見建構參數 `turnClock`。 */
+  /** 一輪的時鐘，見建構參數 `turnClock`。 */
   readonly #turnClock: TurnClock | undefined;
-  /** 這條 thread 自己的外溢存檔服務（#1553 N0948），見建構參數 `spillStore`。 */
+  /** 這條 thread 自己的外溢存檔服務，見建構參數 `spillStore`。 */
   readonly #spillStore: SpillStore | undefined;
-  /** 引用別的會話的上限與預算（#1573 N0862），見建構參數 `referencePolicy`。 */
+  /** 引用別的會話的上限與預算，見建構參數 `referencePolicy`。 */
   readonly #referencePolicy: SessionReferencePolicy | undefined;
-  /** 宿主頁工具的插槽（#2374），見建構參數 `hostTools`。 */
+  /** 宿主頁工具的插槽，見建構參數 `hostTools`。 */
   readonly #hostTools: HostToolsSlot | undefined;
   /** 排在佇列裡的句子各自帶的宿主頁工具宣告，鍵是佇列那一件的 id；開跑時取走。 */
   readonly #hostToolsByItem = new Map<string, readonly HostToolDeclaration[]>();
-  /** 等宿主頁回應的中斷 → 逾時的計時器（#2374）。第一次廣播時起算，答掉、收回、收線時清掉。 */
+  /** 等宿主頁回應的中斷 → 逾時的計時器。第一次廣播時起算，答掉、收回、收線時清掉。 */
   readonly #hostToolTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** 有一件正在跑（一輪 run，或一次收回）。 */
   #busy = false;
   /** 等「沒有可跑的、也沒在跑」的人，見 {@link ThreadPump.whenIdle}。 */
   readonly #idleWaiters: (() => void)[] = [];
   #closed = false;
-  /** 收線時舉起：正在等背景子代理的續行排程器放手（#1575）。 */
+  /** 收線時舉起：正在等背景子代理的續行排程器放手。 */
   readonly #closing = new AbortController();
   /** 正在跑的那一輪；沒有就是 `undefined`（閒著、停在核准點、或排著還沒開跑）。 */
   #current: CurrentRun | undefined;
@@ -1501,13 +1404,13 @@ export class ThreadPump {
   /** 已經排了一次延後的「問排程器」，等它跑。一串 `goal/change` 只問一次。 */
   #goalDriveScheduled = false;
   /**
-   * 連續幾次領走時發現預約已經失效、丟掉重排（#638）。預約的失效條件（修訂、輪數、授權、人排在前面）每次都由日誌與目前的
+   * 連續幾次領走時發現預約已經失效、丟掉重排。預約的失效條件（修訂、輪數、授權、人排在前面）每次都由日誌與目前的
    * 視圖算出來，照理一次丟掉之後重排的就是有效的；這一格擋的是兩邊算法走散時的空轉——到頂就停用續行並說一聲。
    * 一輪續行真的開跑就歸零。
    */
   #goalDropStreak = 0;
   /**
-   * 被人從佇列上刪掉或改掉的續行預約，等 pump 閒下來再暫停目標（#638）。
+   * 被人從佇列上刪掉或改掉的續行預約，等 pump 閒下來再暫停目標。
    * 刪的當下若還有別的輪在跑，目標在那幾輪期間仍然 active——現在就暫停會讓那幾輪中途被 `goal/change` 攪動。
    */
   #cancelledGoalRounds: Extract<QueuedInputSource, { kind: 'goal' }>[] = [];
@@ -1519,39 +1422,36 @@ export class ThreadPump {
    * @param threadId - 就是 root 會話的 id。
    * @param driver - 續行排程器那一側；省略即這條 thread 一輪都不自己排。
    * @param rootSeed - root 日誌的 seed：serve 碰到一條以前寫過的 thread 時，上一個行程留下的
-   *   事件（[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的門 A，同 CLI 的
-   *   `--resume`）。省略即一份新日誌。
-   * @param toolText - `tool-text` 那一列（[#538](https://github.com/DemianLi/nexus-agent/issues/538)）：工具結果 meta 與壓縮摘要
-   *   放上線的上限；結果文字本身自 [#736](https://github.com/DemianLi/nexus-agent/issues/736) 起不截。
+   *   事件（同 CLI 的 `--resume`）。省略即一份新日誌。
+   * @param toolText - `tool-text` 那一列：工具結果 meta 與壓縮摘要
+   *   放上線的上限；結果文字本身不截。
    *   值由 `serve-run.ts` 在起動期從清單解出來、經 `createWireHandler` 傳進來。**省略即 schema 的
    *   預設**——這條路上有二十九個測試呼叫點，全部改成必填買不到任何東西：它們量的不是上限。
-   * @param titleLimits - 退回標題的兩個上限（[#647](https://github.com/DemianLi/nexus-agent/issues/647)）。來路與
+   * @param titleLimits - 退回標題的兩個上限。來路與
    *   「省略即 schema 的預設」同 `toolText`。**在這裡驗**：寫標題的那一刻已經在一輪裡面，那時才拋只剩一行 warn，標題永遠寫不出來。
-   * @param warn - 這台 server 講話的地方（`createWireHandler` 的 `warn`）。今天只有退回標題寫不進去時會走到它。
+   * @param warn - 這台 server 講話的地方（`createWireHandler` 的 `warn`）。只有退回標題寫不進去時會走到它。
    *   **省略即不講**，同 `createWireHandler`。
-   * @param stepInbox - `agent` 的圖裡掛沒掛插話的載體（[#710](https://github.com/DemianLi/nexus-agent/issues/710)，
-   *   `createNexusAgent` 回的那一格）。**省略即沒掛**：插話退成排隊，不放進一條沒人領的 `next-step`。
-   * @param sessionReferences - 讀被引用的會話（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）。**省略即這條
+   * @param stepInbox - `agent` 的圖裡掛沒掛插話的載體（`createNexusAgent` 回的那一格）。**省略即沒掛**：插話退成排隊，不放進一條沒人領的 `next-step`。
+   * @param sessionReferences - 讀被引用的會話。**省略即這條
    *   thread 不收引用**：帶引用的話會被 {@link ThreadPump.referencedText} 擋下。
-   * @param projectionChildSeeds - 上一個行程留下的子代理日誌（#1028），見 `projection-children.ts`。
-   * @param projectionFlushMs - 插件投影 frame 的合併視窗毫秒（`projection-flush` 那一列，#1071）。值由 `serve-run.ts` 在起動期解出來、
+   * @param projectionChildSeeds - 上一個行程留下的子代理日誌，見 `projection-children.ts`。
+   * @param projectionFlushMs - 插件投影 frame 的合併視窗毫秒（`projection-flush` 那一列）。值由 `serve-run.ts` 在起動期解出來、
    *   經 `createWireHandler` 傳進來。**省略即合併器的預設 100**，同 `toolText`。
-   * @param isArchived - 這條 thread 封存了沒有（[#633](https://github.com/DemianLi/nexus-agent/issues/633)，`thread-organization.ts`）。
+   * @param isArchived - 這條 thread 封存了沒有（`thread-organization.ts`）。
    *   **省略即沒有封存這回事**（沒接整理檔的組裝）。封存的 thread 不跑模型步驟：每一步送出請求之前問一次，擋下的那一輪以 `blocked` 收，
    *   見 {@link ThreadPump.#runOnce} 的 catch。
-   * @param onTurnFailed - 一輪失敗、`turn/failed` 寫進日誌之後叫一次（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)），
+   * @param onTurnFailed - 一輪失敗、`turn/failed` 寫進日誌之後叫一次，
    *   serve 用它在伺服器日誌記一行。**回呼拋錯吞掉**，不影響這一輪的收尾。使用者按停止、準入閘門擋下的輪不叫它（那兩條不是失敗）。
-   * @param downlinkMaxBytes - 每條下行的佇列位元組上限（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504)，`downlink` 那一列）。
+   * @param downlinkMaxBytes - 每條下行的佇列位元組上限（`downlink` 那一列）。
    *   **省略即 {@link DEFAULT_DOWNLINK_MAX_BYTES}**。
-   * @param turnClock - 一輪的時鐘（[#1624](https://github.com/DemianLi/nexus-agent/issues/1624)，`turn-timeout` 那一列）：一輪從
-   *   `turn/start` 起算，到點就照停止鍵的路中止，原因 `hook`。**省略即不限**，同今天。
-   * @param spillStore - 這條 thread 自己的外溢存檔服務（[#1553](https://github.com/DemianLi/nexus-agent/issues/1553) N0948）：
+   * @param turnClock - 一輪的時鐘（`turn-timeout` 那一列）：一輪從
+   *   `turn/start` 起算，到點就照停止鍵的路中止，原因 `hook`。**省略即不限**。
+   * @param spillStore - 這條 thread 自己的外溢存檔服務：
    *   引用別的會話被截斷時，全文存進這裡、模型拿到讀得回的位址。同一份實例也給
    *   外溢層與搜尋上限用（`agent-factory.ts`）。**省略即沒有地方存**，說明裡寫 `storage-not-configured`。
-   * @param referencePolicy - 引用別的會話的上限與預算（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573) N0862，
-   *   `session-reference` 那一列）：一則訊息最多幾條，與每條來源的位元組預算（跟著這條 thread 下一步會走的模型）。
-   *   **省略即 3 條、每條 64 KiB**（`MAX_SESSION_REFERENCES`、`DEFAULT_MAX_REFERENCE_BYTES`），同今天。
-   * @param hostTools - 嵌入版的宿主頁工具插槽（[#2374](https://github.com/DemianLi/nexus-agent/issues/2374)，`createNexusAgent` 回的那一格）：
+   * @param referencePolicy - 引用別的會話的上限與預算（`session-reference` 那一列）：一則訊息最多幾條，與每條來源的位元組預算（跟著這條 thread 下一步會走的模型）。
+   *   **省略即 3 條、每條 64 KiB**（`MAX_SESSION_REFERENCES`、`DEFAULT_MAX_REFERENCE_BYTES`）。
+   * @param hostTools - 嵌入版的宿主頁工具插槽（`createNexusAgent` 回的那一格）：
    *   每一句開跑時寫進那一句帶的宣告。**省略即不是嵌入版**，帶了宣告也不收。
    * @throws `titleLimits` 不是兩個正整數。
    */
@@ -1593,7 +1493,7 @@ export class ThreadPump {
     this.#childFold = createProjectionFold(this.#childUnits, {
       onFailure: (key, error) =>
         this.#warn?.(
-          `[投影] thread ${threadId} 的子代理投影 "${key}" 折疊失敗，已停用：${error instanceof Error ? error.message : String(error)}`,
+          `[投影] thread ${threadId} 的子代理投影 "${key}" 折疊失敗，已停用：${errorMessage(error)}`,
         ),
     });
     this.#childSeeds = projectionChildSeeds ?? new Map();
@@ -1602,10 +1502,10 @@ export class ThreadPump {
       this.#childSessions.set(runId, this.#childFold.session(events));
     }
     this.#projectionFold = createProjectionFold(projections, {
-      // 每個單元在一份折疊器裡最多回報一次：拋錯的投影只停用自己，產品路徑不受影響（#1026）。
+      // 每個單元在一份折疊器裡最多回報一次：拋錯的投影只停用自己，產品路徑不受影響。
       onFailure: (key, error) =>
         this.#warn?.(
-          `[投影] thread ${threadId} 的投影 "${key}" 折疊失敗，已停用：${error instanceof Error ? error.message : String(error)}`,
+          `[投影] thread ${threadId} 的投影 "${key}" 折疊失敗，已停用：${errorMessage(error)}`,
         ),
     });
     this.#stepInboxMounted = stepInbox;
@@ -1617,16 +1517,13 @@ export class ThreadPump {
     this.#warn = warn;
     this.#sessions = new SessionRegistry(threadId, rootSeed === undefined ? {} : { rootSeed });
     this.#driver = driver;
-    // 訂閱**註冊表**，不是只訂 root：子代理的日誌後來才開，`observe` 會補上每一份（#296）。
+    // 訂閱**註冊表**，不是只訂 root：子代理的日誌後來才開，`observe` 會補上每一份。
     // 這個回呼跑在寫日誌那一層的堆疊上，而註冊表不接訂閱者的例外——`subscribe` 本身不會拋。
     const unsubscribes: (() => void)[] = [];
     const unobserve = this.#sessions.observe((entry) => {
       if (entry.address.kind === 'root') {
-        // 上一個行程留下的那一段（seed）先折進來、不送：那一段的值由歷史的最後一頁送。漏折它的話，重開之後送出去的
-        // 總帳只剩這個行程叫的那幾次。**跟訂閱在同一個同步段裡**，中間沒有空檔讓一顆事件兩邊都沒算到或兩邊都算到。
-        this.#totals.seed(entry.log.events);
-        this.#totals.flush();
-        // 目標同理：那一段的值由歷史的最後一頁送，即時只送之後的變化。
+        // 上一個行程留下的那一段（seed）先折進來、不送：那一段的值由歷史的最後一頁送，即時只送之後的變化。
+        // **跟訂閱在同一個同步段裡**，中間沒有空檔讓一顆事件兩邊都沒算到或兩邊都算到。
         this.#goal.seed(entry.log.events);
         this.#goal.flush();
         // 投影同理：已經在日誌裡的先折進來、不送，那一段的值由歷史的最新一頁送。
@@ -1634,7 +1531,7 @@ export class ThreadPump {
         this.#reportGoalFailure();
       }
       if (entry.address.kind === 'subagent' && this.#childUnits.length > 0) {
-        // 這個子代理的投影折疊（#1028）：已經有（上一個行程讀進來的）就沿用，否則從它目前的日誌開始。
+        // 這個子代理的投影折疊：已經有（上一個行程讀進來的）就沿用，否則從它目前的日誌開始。
         const { runId } = entry.address;
         if (!this.#childSessions.has(runId)) {
           this.#childSessions.set(runId, this.#childFold.session(entry.log.events));
@@ -1646,7 +1543,7 @@ export class ThreadPump {
       unobserve();
       for (const unsubscribe of unsubscribes.splice(0)) unsubscribe();
     };
-    // 上一個行程留下的佇列（#637）：折回來、**停住**。不推：那一段的值由歷史送。
+    // 上一個行程留下的佇列：折回來、**停住**。不推：那一段的值由歷史送。
     // 日誌壞了（範圍超出、id 重複）就在這裡拋，這條 thread 起不來；靜靜收下的話跑的東西會跟佇列對不上。
     //
     // **插話那一條（`next-step`）不排工作**：它不開新的一輪，留著的由下一輪的第一次模型呼叫領走。
@@ -1684,7 +1581,7 @@ export class ThreadPump {
   }
 
   /**
-   * 這個請求編號收過沒有（`run.start` 的 `request_id`，[#1335](https://github.com/DemianLi/nexus-agent/issues/1335)）：
+   * 這個請求編號收過沒有（`run.start` 的 `request_id`）：
    * 查現在的收件匣，再查 root 日誌上已落地的 `turn/start`／`user/message`。**三個階段都認得**（排著、已領走、已落日誌，
    * 含重啟之後），收過就回原本那一件的 `run_id`，呼叫端不再排第二次。判法與偏離登記見 {@link findPromptRequest}。
    *
@@ -1721,7 +1618,7 @@ export class ThreadPump {
   }
 
   /**
-   * 子代理自己的日誌集合，給歷史路由折子代理的投影用（#1028）：上一個行程留下的（啟動時讀進來）加上註冊表裡活著的，
+   * 子代理自己的日誌集合，給歷史路由折子代理的投影用：上一個行程留下的（啟動時讀進來）加上註冊表裡活著的，
    * 同一個 `runId` 以活著的為準。**沒有單元宣告 `children` 時是空的**——不為了沒人讀的東西把子日誌複製出來。
    */
   projectionChildren(): ProjectionChildren {
@@ -1753,22 +1650,22 @@ export class ThreadPump {
     return this.#pending.get(interruptId);
   }
 
-  /** 送出佇列：人送出、還沒開跑的那幾件（`next-turn`），照開跑的先後（#637）。 */
+  /** 送出佇列：人送出、還沒開跑的那幾件（`next-turn`），照開跑的先後。 */
   get inbox(): readonly QueuedInput[] {
     return this.#inbox['next-turn'];
   }
 
-  /** 插話：人在這一輪跑著時插的、還沒被領走送進模型的那幾句（`next-step`），照送出的先後（#710）。 */
+  /** 插話：人在這一輪跑著時插的、還沒被領走送進模型的那幾句（`next-step`），照送出的先後。 */
   get nextStep(): readonly QueuedInput[] {
     return this.#inbox['next-step'];
   }
 
   /**
-   * 這條 thread 上有沒有 run 還沒跑完——**排隊中的也算**，停在核准點而等著的那幾句也算（#629）。
-   * 所以停在核准點時它可以跟 {@link ThreadPump.awaitingInput} 同時為真。**按了停止之後停住的那幾件不算**
-   * （#637）：那時是閒著，斜線命令放行。
+   * 這條 thread 上有沒有 run 還沒跑完——**排隊中的也算**，停在核准點而等著的那幾句也算。
+   * 所以停在核准點時它可以跟 {@link ThreadPump.awaitingInput} 同時為真。**按了停止之後停住的那幾件不算**：
+   * 那時是閒著，斜線命令放行。
    *
-   * 給上行那一側擋斜線命令用（[#123](https://github.com/DemianLi/nexus-agent/issues/123)）。
+   * 給上行那一側擋斜線命令用。
    * 與 {@link ThreadPump.awaitingInput} 各擋一種：那個是「停在核准點」，這個是「還在飛」。
    * 兩個都不擋的話，`/plan` 的 pending intent 會跟飛行中那一輪的 `beforeAgent` 賽跑。
    */
@@ -1779,7 +1676,7 @@ export class ThreadPump {
   }
 
   /**
-   * 整個 agent 在跑沒有，給列表與全域下行（[#632](https://github.com/DemianLi/nexus-agent/issues/632)）：
+   * 整個 agent 在跑沒有，給列表與全域下行：
    * {@link ThreadPump.running}，**加上停在等人回答**。核准與提問發生在一輪的工具執行當中，那段時間算在跑。pump 的那一輪在中斷時就收了，所以要把掛著的中斷加回來。按了停止之後停住的仍然不算。
    *
    * **不拿它取代 {@link ThreadPump.running}**：斜線命令的閘門與續行的讓行靠的是那一個，停在核准點另有
@@ -1828,11 +1725,11 @@ export class ThreadPump {
    * 沒有重播——訂閱之前發生的事這條線上看不到，接回來的方式是重開 ＋ 重抓歷史。
    *
    * **例外有三種現況，都是歷史折不出來的「現在」**：
-   * - 還掛著的中斷（[#728](https://github.com/DemianLi/nexus-agent/issues/728)）：註冊當下把它們那幾顆
+   * - 還掛著的中斷：註冊當下把它們那幾顆
    *   `input.requested` 先放進這條線的佇列。歷史折不出它們——酬載不在日誌上。**號是原本那顆的**：歷史的 frame 不帶號，從空重折的一頁收得下它，
    *   之後的即時 frame 號都比它大。答掉或收回的那一刻就從 `#pending` 拿掉，之後接上的不會再拿到。
-   * - 背景子代理現況（#867）。
-   * - 還沒落盤的 root 回覆（[#953](https://github.com/DemianLi/nexus-agent/issues/953)），見 {@link CurrentRun.reply}。
+   * - 背景子代理現況。
+   * - 還沒落盤的 root 回覆，見 {@link CurrentRun.replies}。
    */
   subscribe(
     channels: readonly WireChannel[],
@@ -1863,14 +1760,14 @@ export class ThreadPump {
           seed(request);
         }
       }
-      // **背景子代理現況也補送**（#867）：它是「現在」的事，歷史沒有，不補的話重新整理之後要等下一次變動才看得到。
+      // **背景子代理現況也補送**：它是「現在」的事，歷史沒有，不補的話重新整理之後要等下一次變動才看得到。
       // 號是原本那顆的，理由同上面那段。
       if (!subscriber.done && this.#subagentStatusFrame !== undefined) {
         if (accepts(subscriber, this.#subagentStatusFrame)) {
           seed(this.#subagentStatusFrame);
         }
       }
-      // **續行授權也補送**（#1575 N0376）：行程內的「現在」，歷史沒有。**有目標才送**：沒有目標時授權沒有意義（web 的格子停在 `null`）；
+      // **續行授權也補送**：行程內的「現在」，歷史沒有。**有目標才送**：沒有目標時授權沒有意義（web 的格子停在 `null`）；
       // 有目標時不論有沒有發生過變化都送——重啟之後的 thread 從沒有過 `armed → disarmed` 的邊，但畫面要拿到「不會自己跑」。
       // 蓋新號，理由同下面那段回覆。
       const goalNow = this.#goal.value;
@@ -1883,13 +1780,14 @@ export class ThreadPump {
         });
         if (accepts(subscriber, frame)) seed(frame);
       }
-      // **還沒落盤的那則回覆也補送**（[#953](https://github.com/DemianLi/nexus-agent/issues/953) 第二刀）：它的開頭與已吐出的
+      // **還沒落盤的那則回覆也補送**：它的開頭與已吐出的
       // 字在下行開之前就送完了，歷史又要等那次模型呼叫結束才有，不補的話重新整理之後這一則要等下一次重新整理才看得到。
       // **蓋的是新號、不是原本的號**：合成的字是一整塊，沒有哪一顆原始 frame 的號對得上；新號比這條線上已經排著的
       // （上面兩種）都大、又比之後的即時 frame 都小，折疊器照號丟的規則不會把它丟掉，也不會把後面的丟掉。
       // 補送與歷史可能重疊（回覆在開線與拿歷史之間落盤了），由折疊器照訊息 id 擋掉，見 `@nexus/wire` 的 `reduceMessage`。
-      const reply = this.#current?.reply;
-      if (!subscriber.done && reply !== undefined) {
+      for (const reply of this.#current?.replies.values() ?? []) {
+        if (subscriber.done) break;
+        if (reply.logged) continue;
         const frames = replyBaseline(reply);
         if (frames.length > 0 && accepts(subscriber, frames[0] as Event)) {
           for (const frame of frames) seed(this.#seal(frame));
@@ -1900,7 +1798,7 @@ export class ThreadPump {
       subscriber.done = true;
       subscriber.queue.clear();
       this.#warn?.(
-        `[下行] thread ${this.#threadId} 開線時補送的事件無法序列化，已斷開這一條：${errorText(error)}`,
+        `[下行] thread ${this.#threadId} 開線時補送的事件無法序列化，已斷開這一條：${errorMessage(error)}`,
       );
     }
     this.#subscribers.add(subscriber);
@@ -1943,7 +1841,7 @@ export class ThreadPump {
   }
 
   /**
-   * 續行排程器有一次「決定 → 耐久檢查點 → 預約」正在飛（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)，閒置逐出的判準）。
+   * 續行排程器有一次「決定 → 耐久檢查點 → 預約」正在飛（閒置逐出的判準）。
    *
    * 那段時間 `running` 是假的（一輪剛落定、下一輪還沒預約進佇列），但這條 thread 不閒：撤掉它，排程器接著會往一個已收線的
    * pump 預約。{@link running} 看不到這一段，所以單獨給一個讀數。
@@ -1955,14 +1853,14 @@ export class ThreadPump {
   /**
    * 送一件事進去，排在目前那一輪後面跑。
    *
-   * **說話與續行在停在核准點時不開跑**（[#629](https://github.com/DemianLi/nexus-agent/issues/629)）：
+   * **說話與續行在停在核准點時不開跑**：
    * 它們留在隊裡，等中斷被回答或收回、那一輪收掉之後才照 FIFO 跑。答覆（`resume`）排在它們前面。
    *
    * 回傳的 promise 在**這一段** run 抽完時 resolve（跑完或停在核准點都算）；停住的那段要等它真的
    * 跑完。收線時還停著的會 reject。這一輪失敗就以原錯 reject；當場補寫沒配到結果的呼叫也失敗時是 `AggregateError`
    * （`cause` 是原錯，見 {@link ThreadPump.#closeUnansweredCalls}）。上行的 handler 不等它——那是收件回條，不是「跑完了」。
    *
-   * **插話**（`steer`，[#710](https://github.com/DemianLi/nexus-agent/issues/710)）：這一輪還收插話（{@link ThreadPump.#acceptsSteer}）
+   * **插話**（`steer`）：這一輪還收插話（{@link ThreadPump.#acceptsSteer}）
    * 就排進 `next-step`，回的 promise 當場 resolve——它不開一段 run，由跑著的那一段在下一步領走。不收了就照送出開一輪，
    * 但排在 `next-turn` 的**頭**（見下面）。
    *
@@ -2009,7 +1907,7 @@ export class ThreadPump {
       if (this.#hostTools !== undefined && input.hostTools !== undefined) {
         this.#hostToolsByItem.set(id, input.hostTools);
       }
-      // **下一次送出喚醒停住的**（#637 的 Q2）：它們排在前面，照 FIFO 先跑。按了停止、那一輪還沒收尾就又送的話，
+      // **下一次送出喚醒停住的**：它們排在前面，照 FIFO 先跑。按了停止、那一輪還沒收尾就又送的話，
       // 那一句一樣是「下一次送出」，所以停住的請求也一起清掉。退成排隊的插話同樣是一次送出。
       this.#stopParked = false;
       this.#stopRequested = false;
@@ -2021,8 +1919,8 @@ export class ThreadPump {
     // **只收掉被答的那一顆。** 同一輪的其他中斷還等著人，整個清掉的話回答它們會被
     // 判成 `no_such_interrupt`。
     //
-    // 說話與續行**不碰**掛著的中斷：它們停在隊裡等（#629）。以前這裡整個清掉當止血，那等於
-    // 讓繞過上行那道擋的呼叫端把中斷靜靜丟掉——正是這張卡要修的事換一扇門進來。
+    // 說話與續行**不碰**掛著的中斷：它們停在隊裡等。這裡清掉的話，繞過上行那道擋的呼叫端
+    // 就能把中斷靜靜丟掉。
     if (input.kind === 'resume') {
       const elicitation = this.#pending.get(input.interruptId)?.elicitation;
       if (elicitation !== undefined) {
@@ -2059,7 +1957,7 @@ export class ThreadPump {
   }
 
   /**
-   * 背景子代理結算了，通知這條 thread 的主對話（[#840](https://github.com/DemianLi/nexus-agent/issues/840)）。
+   * 背景子代理結算了，通知這條 thread 的主對話。
    * 分三種：
    *
    * - **主對話閒著**：排進 `next-turn` 的尾巴並叫醒它開一輪。這一輪的 `turn/start` 是 `subagent-settled`，**不是人話、
@@ -2068,12 +1966,12 @@ export class ThreadPump {
    *   就退成排隊，同人的插話（{@link ThreadPump.submit}）。
    * - **這條 thread 已經收了**：**不喚醒**——只落進佇列、不排程，下次接回來時折成停住的佇列。
    *
-   * 按了停止之後停住的佇列**不被這個叫醒**：那是「下一次人送出」才放行的（#637 的 Q2），機器的通知不替人放行。
+   * 按了停止之後停住的佇列**不被這個叫醒**：那是「下一次人送出」才放行的，機器的通知不替人放行。
    *
    * @param notice.text - 送進模型的那一串字。
-   * @param notice.summary - 一行摘要（記在來源上，經 {@link boundContextSummary} 夾到 `CONTEXT_SUMMARY_MAX_CHARS` 以內，#1567 N0136）。
-   * @param notice.reason - 怎麼收的（記在來源上，#884）；畫面據它分「完成、被停止、失敗、超出上限」。
-   * @param notice.cause - 被中止時為什麼停（記在來源上，#1847）。
+   * @param notice.summary - 一行摘要（記在來源上，經 {@link boundContextSummary} 夾到 `CONTEXT_SUMMARY_MAX_CHARS` 以內）。
+   * @param notice.reason - 怎麼收的（記在來源上）；畫面據它分「完成、被停止、失敗、超出上限」。
+   * @param notice.cause - 被中止時為什麼停（記在來源上）。
    * @param notice.senderSessionId - 結算的背景子代理的會話 id。
    */
   notifySettled(notice: {
@@ -2093,7 +1991,7 @@ export class ThreadPump {
   }
 
   /**
-   * 背景子代理的現況變了（[#867](https://github.com/DemianLi/nexus-agent/issues/867)）：合成一顆 `custom` frame，**整份取代**，
+   * 背景子代理的現況變了：合成一顆 `custom` frame，**整份取代**，
    * 並記下它，新接上的下行補送。形狀與規則見 `@nexus/wire` 的 `subagent-status.ts`。
    *
    * @param items - 每個認得的背景子代理一項（host 給的整份）。
@@ -2106,7 +2004,7 @@ export class ThreadPump {
   }
 
   /**
-   * 續行授權變了（[#1575](https://github.com/DemianLi/nexus-agent/issues/1575) N0376）：記下新值、合成一顆 `goal/activation` frame 廣播。服務那一側已經只在值真的變了才通知，這裡不再去重。
+   * 續行授權變了：記下新值、合成一顆 `goal/activation` frame 廣播。服務那一側只在值真的變了才通知，這裡不去重。
    * 沒有目前目標時 `goal` 缺席、授權收成 `disarmed`。收線之後什麼都不做。
    *
    * @param change - 服務交來的變化（`GoalActivationChange`）。
@@ -2127,7 +2025,7 @@ export class ThreadPump {
   }
 
   /**
-   * 背景子代理用 `send_message` 寫給主對話（[#849](https://github.com/DemianLi/nexus-agent/issues/849)）。投遞方式同
+   * 背景子代理用 `send_message` 寫給主對話。投遞方式同
    * {@link ThreadPump.notifySettled}（閒著叫醒開一輪、忙著走插話、已收線不喚醒），來源是 `agent-message`：agent 寫的話，
    * **不是人說的話**，`hasDirectHumanTurn` 為假。
    *
@@ -2163,11 +2061,11 @@ export class ThreadPump {
    * 排一件事到這條 thread 的序列上：一輪 run，或一次收回（{@link ThreadPump.#withdrawPending}）。
    *
    * 收回走同一條序列，是因為它也要讀寫 checkpoint、也要寫一輪日誌——跟一輪 run 並行的話，
-   * 兩邊的 `turn/start`／`turn/end` 會交錯，不變量會把它讀成寫錯了。
+   * 兩邊的 `turn/start`／`turn/end` 會交錯，讀盤會把它當成寫壞而拒開。
    *
    * @param answers - 是不是答覆（`resume`、收回），見 {@link QueuedJob.answers}。
    * @param extra.itemId - 見 {@link QueuedJob.itemId}。
-   * @param extra.atHead - 排在其他開新一輪的前面（答覆照樣先跑）：退成排隊的插話（#710），它在送出佇列裡也插在頭上。
+   * @param extra.atHead - 排在其他開新一輪的前面（答覆照樣先跑）：退成排隊的插話，它在送出佇列裡也插在頭上。
    * @param extra.resumes - 見 {@link QueuedJob.resumes}。
    */
   #schedule(
@@ -2206,7 +2104,7 @@ export class ThreadPump {
    *
    * **答覆先跑**：它屬於停在核准點的那一輪，連比它早排進來的說話也要讓它（第一輪還在收尾時就答了，
    * 答覆排在第二句後面）。**還有中斷掛著、又沒有答覆排著的時候，開新一輪的停住**——收件匣只在
-   * 一輪開始時領，而那一輪還沒結束（#629）。**按了停止之後開新一輪的也停住**，等下一次送出（#637）。其餘照 FIFO。
+   * 一輪開始時領，而那一輪還沒結束。**按了停止之後開新一輪的也停住**，等下一次送出。其餘照 FIFO。
    */
   #nextIndex(): number {
     const answer = this.#queue.findIndex((job) => job.answers);
@@ -2220,7 +2118,7 @@ export class ThreadPump {
     const index = this.#nextIndex();
     if (index < 0) {
       if (this.#closed) {
-        // **收線之後還停著的收掉**（#629）：停在核准點、又沒有答覆排著，它們永遠等不到開跑。不收的話
+        // **收線之後還停著的收掉**：停在核准點、又沒有答覆排著，它們永遠等不到開跑。不收的話
         // 送出它們的 promise 永遠掛著，`running` 也永遠是真的。
         // 日誌不動：佇列是耐久的，重啟之後接回來。
         for (const job of this.#queue.splice(0)) job.reject(new Error('這條 thread 已經收掉了'));
@@ -2252,7 +2150,7 @@ export class ThreadPump {
   /**
    * 等到沒有能跑的、也沒在跑的。測試用。
    *
-   * **停住的不算**（#629）：停在核准點、後面有說話排著的 thread 是閒著的——它在等人。
+   * **停住的不算**：停在核准點、後面有說話排著的 thread 是閒著的——它在等人。
    */
   whenIdle(): Promise<void> {
     if (!this.#busy && this.#nextIndex() < 0) return Promise.resolve();
@@ -2260,22 +2158,22 @@ export class ThreadPump {
   }
 
   /**
-   * 中止這一輪（[#276](https://github.com/DemianLi/nexus-agent/issues/276)）。**只受理、不等停穩**：停下來的事實走下行與日誌。
+   * 中止這一輪。**只受理、不等停穩**：停下來的事實走下行與日誌。
    *
    * 四種情況，各落一種：
    *
    * - **有一輪在跑**：觸發它的中止訊號。正在跑的工具等它落定、還沒開始的不開始、模型請求中途
    *   切斷，這一步之後圖停下（`@nexus/core` 的 `turn-cancel.ts`）；這一輪收成 `turn/end` 帶 aborted。那一輪若停在核准點，
-   *   收完之後收回（#2592），帶 aborted 的是收回那一輪。
-   * - **停在核准點**：收回——排一次 {@link ThreadPump.#withdraw}（#265 的 Q7／Q15）。
-   * - **續行排程器正在飛**（沒有輪在跑，但預約馬上要排進去）：收回續行授權、這一次不排（#1518）。
+   *   收完之後收回，帶 aborted 的是收回那一輪。
+   * - **停在核准點**：收回——排一次 {@link ThreadPump.#withdraw}。
+   * - **續行排程器正在飛**（沒有輪在跑，但預約馬上要排進去）：收回續行授權、這一次不排。
    * - **閒著**：什麼都不做。
    *
-   * **排在後面的輸入保留但停住**（#637 的 Q2）：不接著跑，
+   * **排在後面的輸入保留但停住**：不接著跑，
    * 等下一次送出才照 FIFO 跑。停不停住以那一輪真的收成中止、或收回為準，
    * 見 {@link ThreadPump.#stopRequested}。
    *
-   * @param cause - 為什麼停（#1624）。省略即人按了停止。只有「有一輪在跑」那一格用得到它：
+   * @param cause - 為什麼停。省略即人按了停止。只有「有一輪在跑」那一格用得到它：
    *   `cancel` 的收回與停續行兩格只由人觸發；時鐘撞上核准點的收回走 {@link ThreadPump.#runOnce} 的收尾，帶這一輪的原因。
    * @returns 這一次落在哪一種。線上只回受理，這個給測試看。
    */
@@ -2283,8 +2181,8 @@ export class ThreadPump {
     const current = this.#current;
     if (current !== undefined) {
       this.#abortRun(current, cause);
-      // **每次都設**，不只第一次：停止之後那一輪還在等工具落定時送了一句（`submit` 會清掉這個請求），再按停止，那一句要停住
-      // （#637 的 Q2；#1831 審查 B1）。`#abortRun` 在已經中止過時什麼都不做，所以這一行不能收進去。
+      // **每次都設**，不只第一次：停止之後那一輪還在等工具落定時送了一句（`submit` 會清掉這個請求），再按停止，那一句要停住。
+      // `#abortRun` 在已經中止過時什麼都不做，所以這一行不能收進去。
       this.#stopRequested = true;
       return 'run';
     }
@@ -2295,7 +2193,7 @@ export class ThreadPump {
     }
     if (this.#goalDrives > 0 && !this.#closed) {
       // **續行排程器正在飛**（決定了、`flush()` 還沒回來，預約還沒排進佇列）：這一刻 `running` 是假的，沒有輪可以中止，
-      // 但排程器回來之後會把下一輪排進去——按下去等於沒按。收回續行授權（#265 的 Q8：目標的相位不動），排程器回來的第二次決定
+      // 但排程器回來之後會把下一輪排進去——按下去等於沒按。收回續行授權（目標的相位不動），排程器回來的第二次決定
       // 讀到 `disarmed` 就不排。第二次決定已經讀完視圖、預約還沒排進去的那一拍，擋住它的是領走時的驗證
       // （{@link ThreadPump.#goalReservationValid}：授權不是 armed 就丟掉，不跑、不暫停目標）。不寫日誌：沒有輪被中止，
       // 後面的 `resume` 不會撞到 aborted 收尾。
@@ -2303,9 +2201,7 @@ export class ThreadPump {
       try {
         driver?.disarm();
       } catch (error: unknown) {
-        driver?.warn(
-          `停止之後停用續行失敗：${error instanceof Error ? error.message : String(error)}`,
-        );
+        driver?.warn(`停止之後停用續行失敗：${errorMessage(error)}`);
       }
       return 'drive';
     }
@@ -2313,14 +2209,13 @@ export class ThreadPump {
   }
 
   /**
-   * 中止正在跑的這一輪：{@link ThreadPump.cancel} 的「有一輪在跑」那一格，與一輪的時鐘到點（#1624）共用。
+   * 中止正在跑的這一輪：{@link ThreadPump.cancel} 的「有一輪在跑」那一格，與一輪的時鐘到點共用。
    *
    * 時鐘**不經過 `cancel()`**，差在**已經中止過**的那一輪：人先按了停止、接著送了一句（`submit` 清掉停住的請求），那一輪還在
    * 等工具落定時時鐘才到點——`cancel()` 每次都把停住的請求設回來，那一句會被一顆已經被人中止的輪的時鐘停住；這裡什麼都不做
-   * （先到的原因算數），那一句照常跑。這一輪第一次被中止時一樣把 {@link ThreadPump.#stopRequested} 設起來，排著的輸入照停止鍵停住
-   * （Q-B3 (a)）。
+   * （先到的原因算數），那一句照常跑。這一輪第一次被中止時一樣把 {@link ThreadPump.#stopRequested} 設起來，排著的輸入照停止鍵停住。
    *
-   * 「只認它自己那一輪」（`#current !== current`）是防禦，今天量不出來：計時器在這一輪的 `finally` 裡、`#current` 清掉之前就同步
+   * 「只認它自己那一輪」（`#current !== current`）是防禦，量不出來：計時器在這一輪的 `finally` 裡、`#current` 清掉之前就同步
    * 清掉，回呼也先查自己還算不算數，到點的回呼碰不到下一輪。
    */
   #abortRun(current: CurrentRun, cause: TurnAbortCause | undefined): void {
@@ -2332,13 +2227,13 @@ export class ThreadPump {
 
   /**
    * 收回掛著的每一顆中斷：同步清掉、講給下行，再排一次 {@link ThreadPump.#withdraw}。兩條路叫它：停在核准點時按停止
-   * （{@link ThreadPump.cancel}），與這一輪被中止過、收尾時卻停在核准點（#2592，{@link ThreadPump.#runOnce} 的收尾）。
+   * （{@link ThreadPump.cancel}），與這一輪被中止過、收尾時卻停在核准點（{@link ThreadPump.#runOnce} 的收尾）。
    *
    * @param cause - 收回那一輪的 `turn/end` 與收尾 frame 帶的原因。
    */
   #withdrawPending(cause: TurnAbortCause): void {
     // **同步就清**，同 `submit`：決定收回的那一刻就不再掛著，緊接著到的 `run.start` 排在這次收回後面、
-    // 喚醒停住的那幾件（#637）。
+    // 喚醒停住的那幾件。
     const withdrawn = [...this.#pending.keys()];
     this.#pending.clear();
     for (const interruptId of withdrawn) this.#clearHostToolTimer(interruptId);
@@ -2349,16 +2244,16 @@ export class ThreadPump {
   }
 
   /**
-   * 把停在核准點的那幾顆等核准的呼叫、連同同一批排在後面還沒起跑的呼叫收回（#265 的 Q7，日誌形狀是 Q15），由 {@link ThreadPump.#withdrawPending} 排進來。
+   * 把停在核准點的那幾顆等核准的呼叫、連同同一批排在後面還沒起跑的呼叫收回，由 {@link ThreadPump.#withdrawPending} 排進來。
    *
    * 那時沒有 run 在跑，圍堵看不到它們，所以日誌由這裡寫：**一輪 `resume`**（那張核准卡被回覆了，
    * 回覆的內容是「停」）→ 每一顆懸著的呼叫一個 `tool/result` → `turn/end` 帶 aborted。同一批排在核准那顆後面、
-   * 還沒起跑的呼叫沒有 `tool/call`，先補一顆再寫結果。不變量的配對
+   * 還沒起跑的呼叫沒有 `tool/call`，先補一顆再寫結果。讀盤的配對
    * 成立，那顆中斷也就算答了（日誌上「答了」的樣子本來就是下一顆 `resume`）。
    *
    * 對話那一側也由這裡寫：每一顆一則錯誤 ToolMessage。**不讓基座補**——
-   * `patchToolCallsMiddleware` 補的那句說「another message came in」，成因是錯的（#265 的 Q12）。
-   * **日誌的 `tool/result` 帶的就是寫進對話的那一則**（#305）：同一個實例，兩邊不會各算各的。
+   * `patchToolCallsMiddleware` 補的那句說「another message came in」，成因是錯的。
+   * **日誌的 `tool/result` 帶的就是寫進對話的那一則**：同一個實例，兩邊不會各算各的。
    *
    * @param cause - 為什麼收回，見 {@link ThreadPump.#withdrawPending}。
    */
@@ -2367,17 +2262,14 @@ export class ThreadPump {
     log.append('turn/start', { kind: 'resume' });
     // 停在中斷時呼叫還沒結束的 loop：先收掉那次 run，下面讀到的 state 才是它不會再寫的那一份。
     this.#discardSuspended();
-    // 還欠決定的那幾顆核准問題，在這一輪裡收回（#1029）。
+    // 還欠決定的那幾顆核准問題，在這一輪裡收回。
     for (const id of [...this.#approvalOpen]) this.#noteApprovalDecided(id, undefined);
-    let dangling: { readonly id: string; readonly name: string; readonly args: unknown }[];
+    let dangling: readonly { readonly id: string; readonly name: string; readonly args: unknown }[];
     let started: (call: { readonly id: string; readonly name: string }) => boolean;
     try {
       const config: ThreadConfig = { configurable: { thread_id: this.#threadId } };
       const agent = this.#agent;
-      dangling =
-        agent.appendLoggedMessages !== undefined
-          ? danglingLoggedCalls(log.events)
-          : danglingToolCalls((await agent.getState(config)).values);
+      dangling = await agent.danglingCalls(config, log.events);
       const logged = loggedCallIds(log.events);
       // 委派的那顆停在核准點時本體已經開始；沒記過 `tool/call` 的就是還沒起跑。
       started = (call) => logged.has(call.id) && DELEGATION_TOOLS.includes(call.name);
@@ -2406,13 +2298,7 @@ export class ThreadPump {
           message: toLoggedMessage(withdrawn[index]!),
         });
       }
-      if (withdrawn.length > 0) {
-        if (agent.appendLoggedMessages !== undefined) {
-          agent.appendLoggedMessages(config, withdrawn);
-        } else {
-          await agent.updateState(config, { messages: withdrawn });
-        }
-      }
+      if (withdrawn.length > 0) await agent.appendLoggedMessages(config, withdrawn);
       log.append('turn/end', { reason: { kind: 'aborted', cause } });
       this.#parkIfStopped();
     } catch (error) {
@@ -2421,9 +2307,9 @@ export class ThreadPump {
       this.#reportTurnFailed(log.append('turn/failed', this.#turnFailureNoted(error)));
       throw failure;
     }
-    // 那幾張卡照上面寫的 `tool/result` 收（#297）。**不走日誌的訂閱者**：它只認有 run 的時候，
+    // 那幾張卡照上面寫的 `tool/result` 收。**不走日誌的訂閱者**：它只認有 run 的時候，
     // 見 `#noteVerdict`。文字就是寫進對話的那一句，模型看到的也是它。
-    // 碼跟寫進日誌的那個一樣（#667）：畫面比碼判「停在提問時被停止」，不比紅字的結尾。
+    // 碼跟寫進日誌的那個一樣：畫面比碼判「停在提問時被停止」，不比紅字的結尾。
     for (const call of dangling) {
       this.#closeCard(call.id, {
         failed: true,
@@ -2467,7 +2353,7 @@ export class ThreadPump {
     this.#hostToolsByItem.clear();
     this.#unobserveLogs();
     this.#projectionOut.dispose();
-    // 停住的那幾件由 `#next` 收掉（#629）。**不在這裡收**：這一刻還在跑的那一輪可能之後才撞上
+    // 停住的那幾件由 `#next` 收掉。**不在這裡收**：這一刻還在跑的那一輪可能之後才撞上
     // 核准點，那時排著的才變成停住的——只在這裡看一次會漏掉它們。
     this.#kick();
     for (const subscriber of this.#subscribers) {
@@ -2487,7 +2373,7 @@ export class ThreadPump {
     if (driver === undefined || this.#closed) return;
     // **有人在排隊就讓行**，而且送出去之前還會再問一次（下面那一句）。
     //
-    // **這兩道今天量不出行為差異，而且那件事要講清楚**：`#queue` 已經把所有輸入序列化
+    // **這兩道量不出行為差異，而且那件事要講清楚**：`#queue` 已經把所有輸入序列化
     // 了，所以排程器排出來的那一輪一定接在人那一筆後面——它搶不了先。留著它們是因為
     // 它們擋的是**多算一次**（連 `flush()` 都省下來），而且 `#queue` 那個保證一旦鬆動，
     // 這兩句就是唯一擋得住的東西。**不要把它們讀成有測試釘住的因果。**
@@ -2496,7 +2382,7 @@ export class ThreadPump {
     this.#goalDrives += 1;
     void (async () => {
       try {
-        // 操作者上限跟著 port 來（serve 的 `goal-round-cap` 那一列，#1623）；缺席即只有目標自己那一條。
+        // 操作者上限跟著 port 來（serve 的 `goal-round-cap` 那一列）；缺席即只有目標自己那一條。
         const round = await driveGoalRound(
           () => this.#sessions.root.events,
           driver,
@@ -2508,7 +2394,7 @@ export class ThreadPump {
         if (round === undefined || this.#closed || this.running) return;
         this.#reserveGoalRound(driver, round);
       } catch (error: unknown) {
-        driver.warn(`排下一輪時出事：${error instanceof Error ? error.message : String(error)}`);
+        driver.warn(`排下一輪時出事：${errorMessage(error)}`);
       } finally {
         this.#goalDrives -= 1;
       }
@@ -2516,7 +2402,7 @@ export class ThreadPump {
   }
 
   /**
-   * 把排程器排出來的一輪**預約進送出佇列**（[#638](https://github.com/DemianLi/nexus-agent/issues/638)）：`next-turn` 的尾巴，
+   * 把排程器排出來的一輪**預約進送出佇列**：`next-turn` 的尾巴，
    * `source` 是 `goal`：它
    * 列得出、改得動刪得掉、和人送的一樣照 FIFO 開跑；開跑時 {@link ThreadPump.#runQueued} 先驗這份預約還有沒有效。
    *
@@ -2545,7 +2431,7 @@ export class ThreadPump {
         inserted: [item],
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       driver.warn(`續行第 ${String(round.round)} 輪排不進送出佇列：${message}`);
       try {
         driver.block(
@@ -2614,9 +2500,7 @@ export class ThreadPump {
         { code: 'prompt-rejected', message: 'Goal round was rejected before entering its step.' },
       );
     } catch (error: unknown) {
-      this.#driver.warn(
-        `擋下目標失敗（續行那一輪被準入閘門擋下）：${error instanceof Error ? error.message : String(error)}`,
-      );
+      this.#driver.warn(`擋下目標失敗（續行那一輪被準入閘門擋下）：${errorMessage(error)}`);
     }
   }
 
@@ -2645,9 +2529,9 @@ export class ThreadPump {
       return;
     }
     try {
-      // pump 自己為了「刪不掉的預約」下的暫停，不是人在外面按的暫停：不中止任何東西（#1516，維持 #638 的行為）。
+      // pump 自己為了「刪不掉的預約」下的暫停，不是人在外面按的暫停：不中止任何東西。
       //
-      // **這道排除今天走不到，沒有測試釘住（突變：拿掉它，全套仍綠——已知）。** 它要有作用，得在清 `#cancelledGoalRounds` 的這一刻
+      // **這道排除走不到，沒有測試釘住（突變：拿掉它，全套仍綠——已知）。** 它要有作用，得在清 `#cancelledGoalRounds` 的這一刻
       // `agentRunning` 為真而 `running` 為假（核准掛著），且有一份預約剛被刪。但預約只在 pump 閒著時排、下一輪開始就被領走；
       // 實測（模型建好目標後停在核准點）停在核准點時 inbox 是空的，排程器不在核准點排預約。所以這裡的暫停碰到 `agentRunning`
       // 為真的機會是零。留著是保險：**以後誰改了預約的排程時機（例如允許在核准點排預約），就要在這裡補一條測試**——
@@ -2655,23 +2539,21 @@ export class ThreadPump {
       this.#pausingInternally = true;
       driver.pause({ id: goal.id, revision: goal.revision });
     } catch (error: unknown) {
-      driver.warn(
-        `刪掉續行預約之後暫停目標失敗：${error instanceof Error ? error.message : String(error)}`,
-      );
+      driver.warn(`刪掉續行預約之後暫停目標失敗：${errorMessage(error)}`);
     } finally {
       this.#pausingInternally = false;
     }
   }
 
   /**
-   * 目標被暫停了：**人下的暫停會當場中止這一輪**（[#1516](https://github.com/DemianLi/nexus-agent/issues/1516)），模型在自己這一輪裡
+   * 目標被暫停了：**人下的暫停會當場中止這一輪**，模型在自己這一輪裡
    * 用 `update_goal` 下的暫停照常收完。**不分這一輪是續行輪還是人打的那一輪**。
    *
    * - **誰下的**：{@link runScope}。這顆事件是在哪條 async 鏈上寫的，訂閱者同步被叫到，所以 `getStore()` 讀得到寫它的人。
    * - **「在跑」**：{@link ThreadPump.agentRunning}——一輪跑著、排著還沒開跑，**或停在核准點**都算：
    *   人在那時暫停也會 cancel，走的是 {@link ThreadPump.cancel} 的「收回」那一支。
    * - **中止的方式**：走既有的 {@link ThreadPump.cancel}，也就是停止鈕那條路，**不是另一套**。
-   *   停止鈕（#637 的 Q2）：排在後面的人類輸入保留但停住、等下一次送出才照 FIFO 跑；排著的續行預約在那一輪收成
+   *   停止鈕：排在後面的人類輸入保留但停住、等下一次送出才照 FIFO 跑；排著的續行預約在那一輪收成
    *   中止時整件拿掉（`#parkIfStopped`）。
    * - **為什麼延後一拍才動手**：這裡跑在日誌的發佈期間（`#noteLogEvent` 的說明），中止會同步觸發訊號的監聽者，其中可能寫日誌——發佈期間不能
    *   `append`。延到微任務，中止前再確認一次還在跑（這一拍之間那一輪若已經收了就不必動）。
@@ -2690,10 +2572,10 @@ export class ThreadPump {
   }
 
   /**
-   * 目標變了（root 日誌出現 `goal/change`）：排一次延後的「問排程器」（[#661](https://github.com/DemianLi/nexus-agent/issues/661)）。
+   * 目標變了（root 日誌出現 `goal/change`）：排一次延後的「問排程器」。
    *
-   * `/goal <目標>` 與 `/goal resume` 走 `wire-handler` 的斜線命令，直接叫執行器、不經過 pump，所以以前唯一的觸發點
-   * （一件工作收尾）一次都不會碰到：畫面回了「目標建好了」，然後什麼都不發生，要等人再講一句話。
+   * `/goal <目標>` 與 `/goal resume` 走 `wire-handler` 的斜線命令，直接叫執行器、不經過 pump，所以只靠另一個觸發點
+   * （一件工作收尾）的話一次都不會碰到：畫面回了「目標建好了」，然後什麼都不發生，要等人再講一句話。
    *
    * **為什麼延後而不是當場問**：授權（`armed`）由 goal 服務自己訂這顆日誌事件時才掛上（`service.ts` 的 `#observe`），
    * 這裡是另一個訂閱者，先到先後不是我們該押的東西；延一個 tick 就一定在它之後。同一串變更（建立後立刻改）也因此只問一次。
@@ -2737,9 +2619,7 @@ export class ThreadPump {
         try {
           this.#driver?.disarm();
         } catch (error: unknown) {
-          this.#driver?.warn(
-            `停用續行失敗：${error instanceof Error ? error.message : String(error)}`,
-          );
+          this.#driver?.warn(`停用續行失敗：${errorMessage(error)}`);
         }
       }
       return;
@@ -2749,9 +2629,9 @@ export class ThreadPump {
   }
 
   /**
-   * 送出佇列的一次變動：先算、驗過，再落日誌、換掉手上那份、推一顆（#637）。
+   * 送出佇列的一次變動：先算、驗過，再落日誌、換掉手上那份、推一顆。
    *
-   * @param claimed - 這一次是領走開跑的那一件（`turn`），或領走送進模型的整條插話（`steps`，#710）：推送多帶它們，
+   * @param claimed - 這一次是領走開跑的那一件（`turn`），或領走送進模型的整條插話（`steps`）：推送多帶它們，
    *   畫面據它們畫人的泡泡。
    * @throws 變動不合規（{@link spliceInbox}）——日誌不動。
    */
@@ -2763,7 +2643,7 @@ export class ThreadPump {
   }
 
   /**
-   * 這一輪現在收不收插話（#710）：收就排進 `next-step`，跑著的這一段在下一步領走；不收就退成排隊。四條都要成立：agent 在跑（含等核准）、這一輪還沒被中止，以及：
+   * 這一輪現在收不收插話：收就排進 `next-step`，跑著的這一段在下一步領走；不收就退成排隊。四條都要成立：agent 在跑（含等核准）、這一輪還沒被中止，以及：
    *
    * - **圖裡要掛了載體**（{@link ThreadPump.#stepInboxMounted}），否則放進去的永遠沒人領。
    * - **這一輪還沒關窗**（{@link CurrentRun.closed}）：圖在收尾時已經問過最後一次。收尾之後插進來的，由退成排隊的那一件開下一輪，見 {@link ThreadPump.submit}。
@@ -2780,7 +2660,7 @@ export class ThreadPump {
   }
 
   /**
-   * 解析並驗證一句人話裡的引用（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）。**同步、不讀任何東西**，
+   * 解析並驗證一句人話裡的引用。**同步、不讀任何東西**，
    * 所以 wire 能在收下那句話的時候呼叫：壞了回 `invalid_argument`，那句話不進佇列。
    *
    * 引用要能用才收：這條 thread 沒接讀會話的載體，或圖裡沒掛插話的載體（快照就是靠它進到模型手上的），都拒絕——收下之後
@@ -2812,14 +2692,14 @@ export class ThreadPump {
       return this.referencedText(text);
     } catch (error: unknown) {
       this.#warn?.(
-        `[引用] thread ${this.#threadId} 的引用沒有展開，照原文送：${error instanceof Error ? error.message : String(error)}`,
+        `[引用] thread ${this.#threadId} 的引用沒有展開，照原文送：${errorMessage(error)}`,
       );
       return { text, references: [] };
     }
   }
 
   /**
-   * 領走整條插話（#710）與這一輪開頭的快照（#713）：**領走本身是同步的**——這一個同步段裡整條 `next-step` 從收件匣
+   * 領走整條插話與這一輪開頭的快照：**領走本身是同步的**——這一個同步段裡整條 `next-step` 從收件匣
    * 拿掉、落領走那一顆 `inbox/spliced`，之後到的插話屬於下一次。準備與落 `user/message` 是非同步的
    * （{@link ThreadPump.#deliverSteps}）。
    *
@@ -2851,7 +2731,7 @@ export class ThreadPump {
   /**
    * 把領走的東西準備好、落日誌，回要併進 state 的訊息，照日誌的先後：逐則寫 `user/message`；有引用的那一句，快照緊跟在它後面。回的訊息要原封不動併進 state：推回模型照日誌推。
    *
-   * **沒有引用時整段同步**，跟 #710 一樣。有引用才 await 準備；**準備失敗就拋**，這一輪失敗，領走的那幾句丟了。人按了停止的話，準備被取消、這裡拋出去，由 {@link ThreadPump.#runOnce} 照中止收。
+   * **沒有引用時整段同步**。有引用才 await 準備；**準備失敗就拋**，這一輪失敗，領走的那幾句丟了。人按了停止的話，準備被取消、這裡拋出去，由 {@link ThreadPump.#runOnce} 照中止收。
    */
   async #deliverSteps(current: CurrentRun, taken: TakenSteps | undefined): Promise<HumanMessage[]> {
     if (taken === undefined) return [];
@@ -2874,7 +2754,7 @@ export class ThreadPump {
     const reader = this.#referenceReader;
     const signal = current.controller.signal;
     const hasReferences = jobs.some((job) => job.references.length > 0);
-    // **這一批的預算在第一個 await 之前同步算一次，整批共用**（#1573 N0862）：開場那句與插話走同一處（step-inbox 的 `claim`），
+    // **這一批的預算在第一個 await 之前同步算一次，整批共用**：開場那句與插話走同一處（step-inbox 的 `claim`），
     // 同一批的兩句不會各算各的。路由用控制器的 `next()`（純讀日誌），不叫 `assembleStep()`／`takeStepRoute()`，見
     // `ModelSelectionHost.nextContextWindow`。領走發生在這一步的 `beforeModel` 裡、早於後面的 `assembleStep()`，所以這一步的路由
     // 還沒定，見 `session-reference.ts` 檔頭偏離 5。沒有引用就不算，免得每一步都掃一次日誌。
@@ -2918,7 +2798,7 @@ export class ThreadPump {
           message: toLoggedMessage(message),
           source: userMessageSourceOf(job.text.source),
         });
-        // 圖的來源記號（#1270）：`image/offload` 靠「出自哪顆事件」定位這則訊息裡的圖；記在記完事件之後才知道 seq。沒有圖時不動。
+        // 圖的來源記號：`image/offload` 靠「出自哪顆事件」定位這則訊息裡的圖；記在記完事件之後才知道 seq。沒有圖時不動。
         this.#inboxIdBySeq.set(logged.seq, job.text.id);
         messages.push(stampImageOrigin(message, logged.seq));
       }
@@ -2935,7 +2815,7 @@ export class ThreadPump {
   }
 
   /**
-   * 改、刪送出佇列裡排著的一件（#637），或把它改成插話（#710）。在兩條清單裡找那一件。
+   * 改、刪送出佇列裡排著的一件，或把它改成插話。在兩條清單裡找那一件。
    *
    * - **改**：同一顆裡拿掉再插回（id、位置不變），帶 `outcome: 'canceled'`。
    * - **刪**：拿掉，帶 `outcome: 'canceled'`。在 `next-turn` 的話排程那一件一起拿掉。
@@ -2953,20 +2833,12 @@ export class ThreadPump {
     if (target === undefined) return 'not-found';
     const index = this.#inbox[target].findIndex((item) => item.id === itemId);
     const item = this.#inbox[target][index]!;
-    // 續行預約（#638）：改它的文字＝刪掉它（提示詞必須逐字等於目前目標的那一份，改過的就不是那一輪了，領走時一定失效），
+    // 續行預約：改它的文字＝刪掉它（提示詞必須逐字等於目前目標的那一份，改過的就不是那一輪了，領走時一定失效），
     // 所以兩者都是「取消這一輪並暫停目標」；不收轉成插話——續行不是人的插話。
     if (item.source.kind === 'goal') {
       if (action.kind === 'steer') return 'steer-unavailable';
-      this.#spliceInbox({
-        target,
-        start: index,
-        removedCount: 1,
-        inserted: [],
-        outcome: 'canceled',
-      });
-      const at = this.#queue.findIndex((job) => job.itemId === itemId);
-      const [job] = at < 0 ? [] : this.#queue.splice(at, 1);
-      job?.resolve();
+      this.#cancelInboxItem(target, index);
+      this.#dropJob(this.#queue.findIndex((job) => job.itemId === itemId));
       this.#noteStatus();
       // 暫停等閒下來：這一刻就閒著的話下一行馬上做，還有別的輪在跑就留給那幾輪收尾後的 `#driveGoalRound`。
       this.#cancelledGoalRounds.push(item.source);
@@ -2987,7 +2859,7 @@ export class ThreadPump {
     if (action.kind === 'steer' && (target !== 'next-turn' || !this.#acceptsSteer())) {
       return 'steer-unavailable';
     }
-    this.#spliceInbox({ target, start: index, removedCount: 1, inserted: [], outcome: 'canceled' });
+    this.#cancelInboxItem(target, index);
     // 不會照它自己開一輪了（刪掉、或轉成插話併進跑著的那一輪），它帶的宿主頁工具一起丟掉。
     this.#hostToolsByItem.delete(itemId);
     if (action.kind === 'steer') {
@@ -2999,24 +2871,32 @@ export class ThreadPump {
     }
     if (target === 'next-turn') {
       // 它不會開一輪了：排程那一件一起拿掉，送出它的 promise 就此有結果。
-      const at = this.#queue.findIndex((job) => job.itemId === itemId);
-      const [job] = at < 0 ? [] : this.#queue.splice(at, 1);
-      job?.resolve();
+      this.#dropJob(this.#queue.findIndex((job) => job.itemId === itemId));
       this.#noteStatus();
       this.#kick();
     }
     return 'updated';
   }
 
+  #cancelInboxItem(target: InboxSplice['target'], start: number): void {
+    this.#spliceInbox({ target, start, removedCount: 1, inserted: [], outcome: 'canceled' });
+  }
+
+  #dropJob(at: number): void {
+    if (at < 0) return;
+    const [job] = this.#queue.splice(at, 1);
+    job?.resolve();
+  }
+
   /** 收掉這條 thread 停在等待點的那次 run（{@link PumpAgent.discardSuspended}）；沒有就什麼都不做。 */
   #discardSuspended(): void {
-    this.#agent.discardSuspended?.({ configurable: { thread_id: this.#threadId } });
+    this.#agent.discardSuspended({ configurable: { thread_id: this.#threadId } });
   }
 
   /**
-   * 那一輪收成了中止：按停止時的請求這時才算數，排著的開新一輪的停住（#637 的 Q2）。
+   * 那一輪收成了中止：按停止時的請求這時才算數，排著的開新一輪的停住。
    *
-   * 續行那一輪（沒有 `itemId` 的）直接拿掉：中止之後目標不續行（#265 的 Q8），停住它等人再送的話，那時跑的是
+   * 續行那一輪（沒有 `itemId` 的）直接拿掉：中止之後目標不續行，停住它等人再送的話，那時跑的是
    * 一份過期的輪次。
    */
   #parkIfStopped(): void {
@@ -3026,34 +2906,26 @@ export class ThreadPump {
       const job = this.#queue[at]!;
       if (job.answers) continue;
       if (job.itemId !== undefined) {
-        // 排在佇列上的續行預約（#638）也一樣拿掉：人的件停住等下一次送出，預約不是人的——停住它等人再送的話，那時
-        // 跑的是一份過期的輪次。**不暫停目標**（#265 的 Q8：目標狀態不動）；授權由排程器的 `turn-aborted` 收回。
+        // 排在佇列上的續行預約也一樣拿掉：人的件停住等下一次送出，預約不是人的——停住它等人再送的話，那時
+        // 跑的是一份過期的輪次。**不暫停目標**（目標狀態不動）；授權由排程器的 `turn-aborted` 收回。
         const list = this.#inbox['next-turn'];
         const itemAt = list.findIndex((item) => item.id === job.itemId);
         if (itemAt < 0 || list[itemAt]!.source.kind !== 'goal') continue;
-        this.#spliceInbox({
-          target: 'next-turn',
-          start: itemAt,
-          removedCount: 1,
-          inserted: [],
-          outcome: 'canceled',
-        });
+        this.#cancelInboxItem('next-turn', itemAt);
       }
-      this.#queue.splice(at, 1);
-      job.resolve();
+      this.#dropJob(at);
     }
     this.#stopParked = this.#queue.some((job) => !job.answers);
   }
 
   /**
-   * 一輪失敗、寫 `turn/failed` 之前，替這一輪**沒配到結果的呼叫**當場補錯誤結果（[#2029](https://github.com/DemianLi/nexus-agent/issues/2029)）。
+   * 一輪失敗、寫 `turn/failed` 之前，替這一輪**沒配到結果的呼叫**當場補錯誤結果。
    * 不補的話日誌上那幾顆一直沒有配對：續接的補結看到 `turn/failed` 就當這一輪收了，不會替它補。
    *
    * 結果從 {@link unansweredCallResults} 拿，句子與碼同續接的補結。對話那一側也由這裡寫，同 {@link ThreadPump.#withdraw}：
-   * 對話上還懸著的那幾顆推同一則 ToolMessage 進去，下一輪就不會由基座補上那句成因錯的話（#265 的 Q12）。
+   * 對話上還懸著的那幾顆推同一則 ToolMessage 進去，下一輪就不會由基座補上那句成因錯的話。
    * 只推對話上真的懸著的：模型那一步還沒進對話就失敗的話，那則回覆不在 state 裡，推進去會是一則沒有呼叫的結果。
-   * `langgraph` 寫存檔點、只推存檔點上懸著的；native 經 `appendLoggedMessages`，懸著與否由它照快取篩。
-   * 先寫日誌、再寫存檔點：存檔點那一步失敗時日誌已經有結果，存檔點沒有，下一輪那幾顆由基座補（句子不同，則數一樣）。
+   * 先寫日誌、再寫對話：對話那一步失敗時日誌已經有結果，對話沒有；`langgraph` 下一輪那幾顆由基座補（句子不同，則數一樣）。
    *
    * @param failure - 這一輪的原錯。
    * @returns 原錯；補寫也失敗時是把兩個錯一起帶出來的 `AggregateError`，`cause` 是原錯，沿 `cause` 認錯的地方照舊認得出原錯。
@@ -3065,21 +2937,10 @@ export class ThreadPump {
       if (results.length === 0) return failure;
       for (const { data } of results) log.append('tool/result', data);
       const config: ThreadConfig = { configurable: { thread_id: this.#threadId } };
-      const agent = this.#agent;
-      if (agent.appendLoggedMessages !== undefined) {
-        agent.appendLoggedMessages(
-          config,
-          results.map(({ message }) => toBaseMessage(message)),
-        );
-        return failure;
-      }
-      const pending = new Set(
-        danglingToolCalls((await agent.getState(config)).values).map((call) => call.id),
+      await this.#agent.appendLoggedMessages(
+        config,
+        results.map(({ message }) => toBaseMessage(message)),
       );
-      const messages = results
-        .filter(({ data }) => pending.has(data.callId))
-        .map(({ message }) => toBaseMessage(message));
-      if (messages.length > 0) await agent.updateState(config, { messages });
       return failure;
     } catch (recoveryError) {
       return new AggregateError(
@@ -3101,7 +2962,7 @@ export class ThreadPump {
   }
 
   /**
-   * 宿主頁工具的中斷開始計時（#2374，設計 Q6）：到點還掛著就由系統代答 `{ ok: false, error: 'timeout' }`，這一輪接著跑，模型看到的是逾時。
+   * 宿主頁工具的中斷開始計時：到點還掛著就由系統代答 `{ ok: false, error: 'timeout' }`，這一輪接著跑，模型看到的是逾時。
    * **只在第一次起算**：同一顆中斷再度出現（同 id 覆寫）不重算。走 {@link ThreadPump.submit}，排隊與日誌同人答的路，多記一顆
    * `interrupt/system-answered`。
    */
@@ -3135,7 +2996,7 @@ export class ThreadPump {
   }
 
   /**
-   * 這一輪的宿主頁工具（#2374）：接著上一輪中斷的不換；一句話開跑換成它自己帶的宣告，沒帶就清空；其他輪（續行、背景結算）清空。
+   * 這一輪的宿主頁工具：接著上一輪中斷的不換；一句話開跑換成它自己帶的宣告，沒帶就清空；其他輪（續行、背景結算）清空。
    * 有宣告時記一顆可略過的 `host-tools/declared`。
    */
   #declareHostTools(input: PumpInput, claimed: QueuedInput | undefined): void {
@@ -3153,7 +3014,7 @@ export class ThreadPump {
     }
   }
 
-  /** `turn/failed` 寫進日誌之後通知外面（#1536）。回呼拋錯吞掉：通知是附帶的，不能改變這一輪怎麼收尾。 */
+  /** `turn/failed` 寫進日誌之後通知外面。回呼拋錯吞掉：通知是附帶的，不能改變這一輪怎麼收尾。 */
   #reportTurnFailed(failed: SessionEvent<'turn/failed'>, runId?: string): void {
     const handler = this.#onTurnFailed;
     if (handler === undefined) return;
@@ -3175,7 +3036,7 @@ export class ThreadPump {
   async #runOnce(input: PumpInput, claimed?: QueuedInput): Promise<void> {
     // **記在這裡而不是 submit 裡**：submit 只是排隊，真正開跑才是這一輪的起點。
     // 記在排隊時的話，兩件事排在一起時日誌會出現「兩個 start 之後才有第一個 end」。
-    // **引用先換成 `@標題`，日誌與模型看到的是同一份**（#713）：`turn/start.text` 是這一句話的唯一來源（`session-log.ts`
+    // **引用先換成 `@標題`，日誌與模型看到的是同一份**：`turn/start.text` 是這一句話的唯一來源（`session-log.ts`
     // 登記過的偏離），網址留在日誌上的話，重放與搜尋都會撞見一個不是人打的字串。
     const referenced = input.kind === 'message' ? this.#referencedTextOrRaw(input.text) : undefined;
     if (referenced !== undefined && input.kind === 'message') {
@@ -3184,7 +3045,7 @@ export class ThreadPump {
     const turnStart = this.#sessions.root.append('turn/start', turnStartOf(input));
     this.#declareHostTools(input, claimed);
     if (claimed !== undefined) this.#inboxIdBySeq.set(turnStart.seq, claimed.id);
-    // 人的決定落在它回答的那一輪裡（審計要在輪內，#1029）。
+    // 人的決定落在它回答的那一輪裡（審計要在輪內）。
     if (input.kind === 'resume') this.#noteApprovalDecided(input.interruptId, input.response);
     // 答了就忘掉它是誰發的：同一個 task 的下一次反問會帶著**同一個 id** 再度中斷（id 是 task 的雜湊），留著會把新的一顆當成
     // 看過的、不排代答，那一輪就永遠停在中斷上。
@@ -3218,16 +3079,16 @@ export class ThreadPump {
       );
     }
     // **`text` 只讀一次的那個值就是上面寫進日誌的那個。** 兩份分開算的話，一顆日誌上
-    // 逐字正確的 `turn/start` 可以配上餵給模型的任意字串，而不變量伴生只看得到日誌那
-    // 一份——它結構上驗不到這種偏差。所以這兩行必須共用同一個來源。
+    // 逐字正確的 `turn/start` 可以配上餵給模型的任意字串，而讀日誌的人只看得到日誌那
+    // 一份——結構上驗不到這種偏差。所以這兩行必須共用同一個來源。
     const payload =
       input.kind === 'resume'
         ? // **逐 id 派送，不是裸值。** 鍵是那顆 `XXH3(checkpoint_ns)`，基座只把值送給
           // 那一顆 task；裸值會廣播給每一顆待決的 task（見 `PumpInput` 的 `interruptId`）。
-          // **這也是工具屏障（#711 第 2 步）的承重點**：中斷時排在後面、一起退出的呼叫，resume 時會重跑並掛出自己的卡；
+          // **這也是工具屏障的承重點**：中斷時排在後面、一起退出的呼叫，resume 時會重跑並掛出自己的卡；
           // 改成裸值，答前一顆的那個決定就會被重跑的那一顆讀走，一個決定蓋住兩顆。
           new Command({ resume: { [input.interruptId]: input.response } })
-        : // 蓋上這顆 `turn/start` 的 seq（#1270）：重放（`replayConversation`）蓋的是同一顆事件的 seq，所以續接前後同一張圖是同一個身分。
+        : // 蓋上這顆 `turn/start` 的 seq：重放（`replayConversation`）蓋的是同一顆事件的 seq，所以續接前後同一張圖是同一個身分。
           {
             messages: [
               stampImageOrigin(humanMessageForTurnStart(turnStartOf(input)), turnStart.seq),
@@ -3239,7 +3100,8 @@ export class ThreadPump {
       partial: '',
       reasoning: '',
       replyOpen: false,
-      reply: undefined,
+      replies: new Map(),
+      loggedReplies: new Set(),
       stopped: false,
       maxTokens: false,
       blocked: false,
@@ -3252,7 +3114,7 @@ export class ThreadPump {
               messageId: snapshotIdOf(claimed?.id ?? crypto.randomUUID()),
             },
     };
-    // 插話的領取口（#710）：圖裡那顆 middleware 每次叫模型之前 `claim`、收尾時 `finish`，見 `@nexus/core` 的 `step-inbox.ts`。
+    // 插話的領取口：圖裡那顆 middleware 每次叫模型之前 `claim`、收尾時 `finish`，見 `@nexus/core` 的 `step-inbox.ts`。
     const stepInbox: StepInbox = {
       claim: () => this.#deliverSteps(current, this.#takeSteps(current)),
       finish: () => {
@@ -3263,7 +3125,7 @@ export class ThreadPump {
       },
     };
     this.#current = current;
-    // 一輪的時鐘（#1624）：從 `turn/start` 寫下之後起算，到點照停止鍵的路中止。停在核准點、正常收尾、拋錯都在 `finally` 清掉；
+    // 一輪的時鐘：從 `turn/start` 寫下之後起算，到點照停止鍵的路中止。停在核准點、正常收尾、拋錯都在 `finally` 清掉；
     // 人批准是新的一輪，重新計時，等人的時間不算。
     const stopClock = startTurnClock(
       this.#turnClock,
@@ -3276,7 +3138,7 @@ export class ThreadPump {
       },
     );
     try {
-      // **輪頭先問一次，人話不進圖**（#633）：圖的輸入只要送進去，基座就把它存進存檔點——就算第一次模型呼叫被閘門擋下、圖拋錯也一樣
+      // **輪頭先問一次，人話不進圖**：圖的輸入只要送進去，基座就把它存進存檔點——就算第一次模型呼叫被閘門擋下、圖拋錯也一樣
       // （實測，見 `goal-driver-pump.test.ts`）。被擋下的話不能留在之後的對話裡，所以輪頭的擋要在
       // 把輸入交給圖**之前**。`resume` 沒有人話可漏，留給圖裡的閘門（它要讓掛著的核准照常走到下一次模型呼叫才知道）。
       // 輪頭放行、取到串流之前才封存的那個縫：閘門仍在圖裡每次模型呼叫前擋，只是那一句話已進了存檔點（已知的小縫）。
@@ -3295,7 +3157,7 @@ export class ThreadPump {
         );
         throw new TurnBlockedError();
       }
-      // 退回標題（#647）：這條會話還沒有標題就從第一則合格的人話推一個。**在領走之後**，所以是開跑的那一刻、用開跑的
+      // 退回標題：這條會話還沒有標題就從第一則合格的人話推一個。**在領走之後**，所以是開跑的那一刻、用開跑的
       // 那份文字。**寫不進去只講一聲，這一輪照跑**：標題是附帶的，不值得賠上使用者那一輪。自己包一層、又放在外層 try 裡面，兩件都保住。
       if (input.kind === 'message') {
         try {
@@ -3317,7 +3179,7 @@ export class ThreadPump {
             // 工具（實測），見 `@nexus/core` 的 `turn-cancel.ts`。
             [TURN_CANCEL_CONFIG_KEY]: current.controller.signal,
             [STEP_INBOX_CONFIG_KEY]: stepInbox,
-            // 封存的會話不跑模型步驟（#633）：每一步送出請求之前問一次，擋下的那一輪以 `blocked` 收，見下面的 catch。
+            // 封存的會話不跑模型步驟：每一步送出請求之前問一次，擋下的那一輪以 `blocked` 收，見下面的 catch。
             ...(this.#isArchived !== undefined && {
               [ARCHIVE_GATE_CONFIG_KEY]: () => {
                 const archived = this.#isArchived!();
@@ -3328,7 +3190,7 @@ export class ThreadPump {
           },
         }),
       );
-      // **在第一顆封包之前**：投影裡的 promise 一建立就可能被 reject，晚掛就漏（#346）。
+      // **在第一顆封包之前**：投影裡的 promise 一建立就可能被 reject，晚掛就漏。
       markProjectionsHandled(run);
       // 圖在串流被抽的時候推進，工具在這條 async 鏈上執行：包進 `runScope`，模型在輪內的 `update_goal` 才認得出自己是這一輪。
       await runScope.run(current, async () => {
@@ -3347,10 +3209,10 @@ export class ThreadPump {
           for await (const raw of run) {
             this.#applyStreamRetrySignal(current, raw);
             trackRootReply(current, raw);
-            trackUnsettledReply(current, raw);
+            const outgoing = trackReplyAndStampDigest(current, raw);
             releaseFailure();
             if (isRootFailed(raw)) heldFailure = raw;
-            else send(raw);
+            else send(outgoing);
           }
         } catch (error) {
           releaseFailure(error);
@@ -3358,7 +3220,7 @@ export class ThreadPump {
         }
         releaseFailure();
       });
-      // 串流抽完就關窗（#710）：圖收尾時通常已經關了（`finish`），這裡擋的是沒經過那顆 middleware 就收掉的圖——停在
+      // 串流抽完就關窗：圖收尾時通常已經關了（`finish`），這裡擋的是沒經過那顆 middleware 就收掉的圖——停在
       // 核准點的不算，那時之後的插話由 `#pending` 那一條收。
       current.closed = true;
       // 跑完與停在核准點都算收工——停在核准點時前面會有一顆 `interrupt/raised`。
@@ -3372,7 +3234,7 @@ export class ThreadPump {
             ? { reason: MAX_TOKENS_TURN_END }
             : {},
       );
-      // 這一輪被中止過卻停在核准點（停止或一輪的時鐘到點撞上核准點，#2592）：收回掛著的那幾顆，同停在核准點時按停止——停止贏過提問。
+      // 這一輪被中止過卻停在核准點（停止或一輪的時鐘到點撞上核准點）：收回掛著的那幾顆，同停在核准點時按停止——停止贏過提問。
       // 收回那一輪把懸著的呼叫全收掉，要由系統代答的那幾顆也在裡面，所以不代答。
       const withdrawing =
         !current.stopped &&
@@ -3385,7 +3247,7 @@ export class ThreadPump {
       else this.#stopRequested = false;
       this.#answerForSystem(current.stopped || withdrawing);
     } catch (error) {
-      // **被準入閘門擋下**（#633，封存的會話）：一個模型請求都沒發，這一輪以 `blocked` 收。**認的是類別**（沿 `MiddlewareError` 拆到底），
+      // **被準入閘門擋下**（封存的會話）：一個模型請求都沒發，這一輪以 `blocked` 收。**認的是類別**（沿 `MiddlewareError` 拆到底），
       // 理由同下面的中止。在中止之前判不會搶：中止的訊號一舉起來，閘門那一側先讓路給中止（`turn-cancel.ts`），兩者不會同時成立。
       //
       // **被領走的輸入沒有進對話**：人話在輪頭就擋下、沒交給圖，
@@ -3398,7 +3260,7 @@ export class ThreadPump {
       }
       // **認的是中止訊號已經觸發**，不是錯誤長什麼樣：被切斷的模型請求拋什麼要看供應商與抽法，
       // 而 `TurnCancelledError` 是我們自己的類別（沿 `MiddlewareError` 拆到底再認），兩個都不比對
-      // 訊息（#276）。
+      // 訊息。
       if (current.controller.signal.aborted || isTurnCancelled(error)) {
         await this.#keepInterruptedReply(current);
         this.#sessions.root.append('turn/end', { reason: abortedBy(current) });
@@ -3435,7 +3297,7 @@ export class ThreadPump {
   }
 
   /**
-   * 串流中段出錯、整次重打（[#520](https://github.com/DemianLi/nexus-agent/issues/520)）時，`@nexus/core` 的 `stream-retry.ts`
+   * 串流中段出錯、整次重打時，`@nexus/core` 的 `stream-retry.ts`
    * 在**失敗當下**用 `config.writer` 送來一顆 {@link StreamRetrySignal}。它和字片段在同一條輸出佇列上，所以讀到它的時候失敗那次的
    * 片段一個都不會再來（順序的依據與常駐測試見該檔檔頭與 `stream-retry.test.ts`）。
    *
@@ -3483,30 +3345,20 @@ export class ThreadPump {
     modelCall: number | undefined,
     attemptRecorded: boolean,
   ): void {
-    const previous = current.reply;
+    const previous = latestUnloggedReply(current);
     if (!current.replyOpen || previous === undefined || previous.finish !== undefined) return;
     // 通知帶 `attemptRecorded`：模型呼叫的起訖紀錄器已在失敗當下把這半段記成 `assistant/attempt`，這裡只管線上與追蹤。
     if (!attemptRecorded) {
       const reasoning = current.reasoning;
       const text = current.partial;
-      const liveId = (previous.start as { id?: unknown }).id;
-      const abandoned = new AIMessage({
-        ...(typeof liveId === 'string' && liveId !== '' ? { id: liveId } : {}),
-        content:
-          reasoning.trim() === ''
-            ? text
-            : [
-                { type: 'reasoning', reasoning },
-                ...(text === '' ? [] : [{ type: 'text' as const, text }]),
-              ],
-      });
+      const abandoned = partialReplyMessage(previous.start, reasoning, text);
       try {
         this.#sessions.root.append(
           'assistant/attempt',
           withModelCall({ message: toLoggedMessage(abandoned) }, modelCall),
         );
       } catch (error: unknown) {
-        // **寫不進去不拋（#1665）**：這一格在 pump、在圖外，從這裡拋停不住圖：`@langchain/langgraph@1.4.19` 的 `streamEvents` v3 由
+        // **寫不進去不拋**：這一格在 pump、在圖外，從這裡拋停不住圖：`@langchain/langgraph@1.4.19` 的 `streamEvents` v3 由
         // `createGraphRunStream` 在背景抽圖（`dist/stream/run-stream.js:428` 的 `pump(source, mux)`），上面那個 `for await` 只是
         // mux 的一個訂閱（`:106-107`），跳出迴圈只是退訂；它的 abortController 也沒接到 Pregel 的 signal（`dist/pregel/index.js:983-1007`）。
         // 交給 LangGraph 的 `signal` 停圖也不行：那會丟下正在跑的工具（實測，見上面 `streamEvents` 呼叫處的註解與 `turn-cancel.ts`），
@@ -3519,53 +3371,44 @@ export class ThreadPump {
       }
     }
     this.#presentCustom({ name: MESSAGE_DISCARD, payload: { messageId: previous.key } });
-    current.reply = undefined;
+    current.replies.delete(previous.key);
     current.partial = '';
     current.reasoning = '';
     current.replyOpen = false;
   }
 
   /**
-   * 模型講到一半被切斷：把使用者看到的那半段寫回對話，帶 {@link INTERRUPTED_REPLY_MARKER}
-   * （#265 的 Q11）。一個字都沒送出就不寫——沒有看得見的內容就不算一則回覆。
+   * 模型講到一半被切斷：把使用者看到的那半段寫回對話，帶 {@link INTERRUPTED_REPLY_MARKER}。
+   * 一個字都沒送出就不寫——沒有看得見的內容就不算一則回覆。
    *
-   * **推理也是看得見的內容**（#561），跟正文一起留：逐塊判，只有空白的
+   * **推理也是看得見的內容**，跟正文一起留：逐塊判，只有空白的
    * 那塊不留，一塊都不剩就整則不寫。所以停在推理階段的那則也會留下來，只是正文是空的。
    * - 它送回模型時是 `{"role":"assistant","content":[]}`：`ChatOpenAI` 會丟掉推理區塊。NVIDIA 閘道收這種
-   *   訊息，#561 用真的 `ChatOpenAI` 量過。
-   * - 一則裡的推理攤平成一塊、排在正文前面，同 `@nexus/wire` 的 `AiEntry.reasoning`（#527 登記過的偏離）。
+   *   訊息，用真的 `ChatOpenAI` 量過。
+   * - 一則裡的推理攤平成一塊、排在正文前面，同 `@nexus/wire` 的 `AiEntry.reasoning`（登記過的偏離）。
    * - 沒有推理時 content 照舊是字串。
    *
-   * **寫不進去不能把這一輪變成失敗**：人按了停止是事實，留不下半段只是少了一則訊息。**日誌不收就連對話也不寫**（#1665）：
+   * **寫不進去不能把這一輪變成失敗**：人按了停止是事實，留不下半段只是少了一則訊息。**日誌不收就連對話也不寫**：
    * 兩邊一起少這一則，不分岔；並經 `warn` 大聲講。
    *
-   * **日誌同時記一顆 `assistant/message {interrupted: true}`**（#305），把已送出的前綴收成一則帶記號的回覆。先記日誌再寫對話：日誌是對話的真相，對話那一側寫不進去時，推歷史的
+   * **日誌同時記一顆 `assistant/message {interrupted: true}`**，把已送出的前綴收成一則帶記號的回覆。先記日誌再寫對話：日誌是對話的真相，對話那一側寫不進去時，推歷史的
    * 一側照樣拿得到這半段。它落在被切斷那次呼叫的 `model/end` 之後——寫入點看到的是拋錯，不是回覆。
    */
   async #keepInterruptedReply(current: CurrentRun): Promise<void> {
-    // 整次重打的退避期間被停止（#520）：上一次失敗的嘗試在失敗當下就作廢了（{@link ThreadPump.#applyStreamRetrySignal}），
+    // 整次重打的退避期間被停止：上一次失敗的嘗試在失敗當下就作廢了（{@link ThreadPump.#applyStreamRetrySignal}），
     // 這裡看到的 `replyOpen` 一定是這一輪真的被我打斷的那則。
     const reasoning = current.reasoning.trim() === '' ? '' : current.reasoning;
     const text = current.partial.trim() === '' ? '' : current.partial;
     if (!current.replyOpen || (reasoning === '' && text === '')) return;
-    // **沿用即時那則的 id**（[#1044](https://github.com/DemianLi/nexus-agent/issues/1044)）：沒有 id 的話，停止與重新整理撞在一起時，
-    // 下行補送的那份（帶即時 id，{@link CurrentRun.reply}）與歷史那份（日誌上這一則）對不起來，畫面出現同一則兩次，折疊器照訊息
+    // **沿用即時那則的 id**：沒有 id 的話，停止與重新整理撞在一起時，
+    // 下行補送的那份（帶即時 id，{@link CurrentRun.replies}）與歷史那份（日誌上這一則）對不起來，畫面出現同一則兩次，折疊器照訊息
     // id 去重擋不到（下行與歷史是兩個請求）。**評分不因此開放**：兩處讀方都明確排除 `interrupted`（`@nexus/core` 的 `currentMessageFeedback`、
     // 評分外掛的 `isAssistantMessage`），web 的 `isRatable` 也照舊不畫。
-    const liveId = (current.reply?.start as { id?: unknown } | undefined)?.id;
-    const reply = new AIMessage({
-      ...(typeof liveId === 'string' && liveId !== '' ? { id: liveId } : {}),
-      content:
-        reasoning === ''
-          ? text
-          : [
-              { type: 'reasoning', reasoning },
-              ...(text === '' ? [] : [{ type: 'text' as const, text }]),
-            ],
-      additional_kwargs: { [INTERRUPTED_REPLY_MARKER]: true },
+    const reply = partialReplyMessage(latestUnloggedReply(current)?.start, reasoning, text, {
+      [INTERRUPTED_REPLY_MARKER]: true,
     });
     try {
-      // 被切斷的是這份日誌最近開的那次呼叫（一份日誌一次一個），#1021。
+      // 被切斷的是這份日誌最近開的那次呼叫（一份日誌一次一個）。
       this.#sessions.root.append(
         'assistant/message',
         withModelCall(
@@ -3574,7 +3417,7 @@ export class ThreadPump {
         ),
       );
     } catch (error: unknown) {
-      // **日誌不收就不寫對話**（#1665）：這半段進模型歷史，只寫對話的話記憶體有、日誌沒有，續接後模型看到的歷史不同。
+      // **日誌不收就不寫對話**：這半段進模型歷史，只寫對話的話記憶體有、日誌沒有，續接後模型看到的歷史不同。
       // 這一輪照樣收成中止（人按了停止是事實），所以不拋，大聲講一聲，兩邊都少這一則。
       this.#warn?.(
         `[會話日誌] thread ${this.#threadId} 被停止那則回覆的半段記不進去，對話也不留：${String(error)}`,
@@ -3582,28 +3425,23 @@ export class ThreadPump {
       return;
     }
     const config: ThreadConfig = { configurable: { thread_id: this.#threadId } };
-    const agent = this.#agent;
-    if (agent.appendLoggedMessages !== undefined) {
-      agent.appendLoggedMessages(config, [reply]);
-      return;
-    }
     try {
-      await agent.updateState(config, { messages: [reply] });
+      await this.#agent.appendLoggedMessages(config, [reply]);
     } catch {
       // 見上面：這一輪照樣收成中止。
     }
   }
 
   /**
-   * 這顆中斷若是核准問題，記 `approval/asked`（#1029）。`id` 就是中斷的 id，之後的 `approval/decided` 靠它配對。
+   * 這顆中斷若是核准問題，記 `approval/asked`。`id` 就是中斷的 id，之後的 `approval/decided` 靠它配對。
    *
    * **為什麼在這裡寫，不在核准閘門**：閘門在圖內，`interrupt()` 回來之後整顆 middleware 會從頭重跑，在它之前寫會寫成兩筆。
    * 這裡每顆中斷只走一次——除了「沒被答到的那些會帶著原本的 id 再度中斷」，那一次靠 {@link ThreadPump.#approvalOpen} 擋掉。
    *
    * **只認明寫 `kind: 'approval'` 的**（同 {@link isApprovalSuspension}；線上每一顆都有寫，判別式缺席只是給舊測試的
-   * 向後相容）：問答（`ask_user_question`、計劃審核）不長這顆事件。核准閘門與在本體裡問人的 `request_sandbox_escalation`（#700）發的是同一個
+   * 向後相容）：問答（`ask_user_question`、計劃審核）不長這顆事件。核准閘門與在本體裡問人的 `request_sandbox_escalation` 發的是同一個
    * 形狀，所以兩者都算——那是刻意的：兩者都是「把一個放行與否的決定擺到人面前」。一顆中斷問幾件事都只記第一件，閘門與升級
-   * 工具今天都恆為一件。
+   * 工具都恆為一件。
    */
   #noteApprovalAsked(entry: InterruptEntry): void {
     if (this.#approvalOpen.has(entry.id)) return;
@@ -3628,11 +3466,11 @@ export class ThreadPump {
   }
 
   /**
-   * 記 `approval/decided`（#1029），只對 {@link ThreadPump.#noteApprovalAsked} 記過的 id。
+   * 記 `approval/decided`，只對 {@link ThreadPump.#noteApprovalAsked} 記過的 id。
    *
    * @param id - 中斷的 id。
    * @param response - 人的回覆（`{ decisions: [{ type }] }`）；`undefined` 是問題被收回（按了停止，或一輪的時鐘到點撞上核准點）。
-   *   不是 `approve` 也不是 `reject` 的回覆記 `unavailable`：沒有拿到有效的決定，提問的一方照拒絕處理，碼是 `APPROVAL_INVALID_REPLY`（#2027）。
+   *   不是 `approve` 也不是 `reject` 的回覆記 `unavailable`：沒有拿到有效的決定，提問的一方照拒絕處理，碼是 `APPROVAL_INVALID_REPLY`。
    */
   #noteApprovalDecided(id: string, response: unknown): void {
     if (!this.#approvalOpen.delete(id)) return;
@@ -3640,7 +3478,7 @@ export class ThreadPump {
     if (response === undefined) {
       outcome = 'cancelled';
     } else {
-      const type = (response as { decisions?: { type?: unknown }[] } | null)?.decisions?.[0]?.type;
+      const type = firstDecisionType(response);
       if (type === 'approve') outcome = 'allowed-once';
       else if (type === 'reject') outcome = 'rejected';
       else outcome = 'unavailable';
@@ -3649,7 +3487,7 @@ export class ThreadPump {
   }
 
   /**
-   * 一顆 MCP server 的反問（[#1098](https://github.com/DemianLi/nexus-agent/issues/1098)）。
+   * 一顆 MCP server 的反問。
    *
    * - 要問人的（root 發的、至少一個 `form`）：酬載換成問答卡（`kind: 'question'`＋`origin`）廣播，掛進 `#pending`，
    *   並把原酬載記在上面，回覆時靠它翻回去（{@link ThreadPump.submit}）。
@@ -3733,7 +3571,7 @@ export class ThreadPump {
         }
         if (raw.params.namespace.length === 0 && this.#nestedApprovals.delete(entry.id)) continue;
         if (raw.params.namespace.length > 0) this.#nestedApprovals.add(entry.id);
-        // **先記日誌、再蓋號**，同以前的先後：日誌的訂閱者同步送出的 frame 要拿比這顆小的號，否則這顆廣播出去時
+        // **先記日誌、再蓋號**：日誌的訂閱者同步送出的 frame 要拿比這顆小的號，否則這顆廣播出去時
         // 會被折疊器當成重複丟掉。
         this.#sessions.root.append('interrupt/raised', { interruptId: entry.id });
         this.#noteApprovalAsked(entry);
@@ -3768,14 +3606,14 @@ export class ThreadPump {
       current.controller.signal.aborted &&
       isRootTerminal(raw) &&
       // **停在核准點的那一次不標**：停止剛好撞上這一輪要停下來等核准時，讓它照常停在核准點，
-      // 收尾之後由 `#runOnce` 收回（#2592），同停在核准點時按停止：側欄「等人回答」由 `input-withdrawn` 收，
+      // 收尾之後由 `#runOnce` 收回，同停在核准點時按停止：側欄「等人回答」由 `input-withdrawn` 收，
       // 對話裡的卡由收回那一輪的中止收尾 frame 收。
       // 這裡就標的話，畫面會把卡片清掉，伺服器這一側卻還掛著那顆中斷，兩邊對不上。
       this.#pending.size === 0
     ) {
       // **只加分類，不改基座的欄位**，同 `classifyToolData`：協定的 `AgentStatus` 沒有「被中止」
       // 這一種（`interrupted` 是停下來等輸入），所以用一格我們自己的 `aborted` 讓畫面分得出
-      // 「已停止」與「失敗」（#265 的 Q13）。
+      // 「已停止」與「失敗」。
       current.stopped = true;
       // 取消不是失敗，不帶碼。
       const { code: _code, ...data } = raw.params.data as { code?: string };
@@ -3795,7 +3633,7 @@ export class ThreadPump {
     }
 
     if (current !== undefined && current.blocked && isRootTerminal(raw)) {
-      // **被準入閘門擋下（#633）一樣只加分類**：閘門拋的錯讓基座發了 `failed`，但這不是失敗——一個請求都沒發、沒有東西壞掉。
+      // **被準入閘門擋下一樣只加分類**：閘門拋的錯讓基座發了 `failed`，但這不是失敗——一個請求都沒發、沒有東西壞掉。
       // 換成帶 `blocked` 的 `completed`，不帶錯誤字串，畫面不會畫成失敗；怎麼講「這句話沒有送給模型」是畫面的事。
       yield this.#seal({
         method: raw.method,
@@ -3814,7 +3652,7 @@ export class ThreadPump {
       this.#pending.size === 0 &&
       turnReachedMaxTokens(this.#sessions.root.events)
     ) {
-      // **撞到輸出上限（#433）一樣只加分類**，理由同上面那一格：協定的 `AgentStatus` 沒有這一種。判準讀的是
+      // **撞到輸出上限一樣只加分類**，理由同上面那一格：協定的 `AgentStatus` 沒有這一種。判準讀的是
       // 這一輪記下的回覆——`assistant/message` 在模型呼叫的 middleware 裡寫，早於這顆收尾 frame。中止先判，
       // 蓋過它。停在核准點的那一次不標：那一輪還沒收。
       current.maxTokens = true;
@@ -3915,8 +3753,8 @@ export class ThreadPump {
     callId: string,
     raw: Record<string, unknown>,
   ): Record<string, unknown> {
-    // **`output` 不上線**（#439）：它是序列化過的 `ToolMessage`，而且是基座搬移過的預覽——
-    // 文字現在由 `message` 交出來，`output` 就只剩沒有上限的重複品，瀏覽器那側也從來沒有人讀它。
+    // **`output` 不上線**：它是序列化過的 `ToolMessage`，而且是基座搬移過的預覽——
+    // 文字由 `message` 交出來，`output` 就只剩沒有上限的重複品，瀏覽器那側也沒有人讀它。
     const { output: _output, ...data } = raw;
     const verdict = this.#earlyVerdicts.get(callId);
     if (verdict !== undefined) {
@@ -3929,7 +3767,7 @@ export class ThreadPump {
 
   /**
    * 目標的折疊折壞了（接不上的變更、不屬於目前目標的續行輪次）：講一行 warn，**只講一次**。投影從此停在最後一個好的
-   * 值（`goal-wire.ts`）；日誌那一側的違規由 goal 的配套入口報，這裡報的是「畫面上的目標不再更新」。
+   * 值（`goal-wire.ts`）；這裡報的是「畫面上的目標不再更新」。
    */
   #reportGoalFailure(): void {
     const failure = this.#goal.takeFailure();
@@ -3941,18 +3779,18 @@ export class ThreadPump {
   }
 
   /**
-   * 日誌的訂閱者（#296、#297）。
+   * 日誌的訂閱者。
    *
    * **這裡跑在寫日誌那一層的呼叫堆疊上**（圍堵的 `wrapToolCall`），而且在發佈期間——不能 `append`
    * （日誌的重入防護會拋），拋了也只換來一行 warn、判定就丟了。所以只動幾張表與下行的佇列。
    */
   #noteLogEvent(entry: SessionEntry, event: SessionEvent): void {
-    // 會話累計（#574）：只收 root 的；子代理是另一份日誌。值變了才送。
+    const rootTurnEnd =
+      entry.address.kind === 'root' ? this.#rootTurnEdges.push(event).closer : null;
     if (entry.address.kind === 'root') {
       // 投影先推進、照原位置送：前面哪一個拋了，即時折疊也不會漏掉這顆而從此跟日誌對不上——歷史的最新一頁讀的是它
       // （{@link ThreadPump.projectionValues}）。
       const projected = this.#projections?.push(event) ?? [];
-      for (const data of this.#totals.apply(event)) this.#presentCustom(data);
       const goal = this.#goal.apply(event);
       if (goal !== undefined) this.#presentCustom(goal);
       this.#reportGoalFailure();
@@ -3966,24 +3804,21 @@ export class ThreadPump {
         this.#projectionOut.offer(value.key, projectionData(value), this.#current !== undefined);
       }
     }
-    // 子代理自己的投影（#1028）：宣告 `children` 的單元對每個子代理各折一份，值帶 `session`（它的 `runId`）送出。
+    // 子代理自己的投影：宣告 `children` 的單元對每個子代理各折一份，值帶 `session`（它的 `runId`）送出。
     if (entry.address.kind === 'subagent') {
       const { runId } = entry.address;
       for (const value of this.#childSessions.get(runId)?.push(event) ?? []) {
         this.#projectionOut.offer(`${runId}\0${value.key}`, projectionData(value, runId));
       }
     }
-    // 一輪收尾（root 的 `turn/end`）：合併視窗裡待送的當場全送，下行看到的就是最終值（#1071）。
-    if (event.type === 'turn/end' && entry.address.kind === 'root') this.#projectionOut.flush();
-    // 回覆落進日誌了：從這一刻起歷史拿得到它，不再補送（#953）。日誌由圖寫、片段由 pump 讀，兩邊不同步：讀得慢的時候，記下來的
-    // 可能已經是重打那一次，而 pump 手上還是失敗那一次（還沒讀到重打記號）。兩邊都有 id 又不同就不清，留給作廢記號收。
+    // 一輪收尾（root 的 `turn/end`）：合併視窗裡待送的當場全送，下行看到的就是最終值。`turn/failed` 不 flush（待送的值等視窗到），`thread-pump-projection-flush.test.ts` 釘著。
+    if (rootTurnEnd === 'end') this.#projectionOut.flush();
     if (
       event.type === 'assistant/message' &&
       entry.address.kind === 'root' &&
-      this.#current !== undefined &&
-      !isOtherReply(this.#current.reply, event.data.message)
+      this.#current !== undefined
     ) {
-      this.#current.reply = undefined;
+      markReplyLogged(this.#current, event.data.message);
     }
     if (event.type === 'tool/call') this.#openCard(entry.address, event.data);
     else if (event.type === 'tool/result') this.#noteVerdict(event, entry.address);
@@ -3992,29 +3827,29 @@ export class ThreadPump {
     } else if (event.type === 'workspace/changes' && entry.address.kind === 'root') {
       this.#presentCustom(workspaceChangesData(event.seq));
     } else if (event.type === 'model/usage' && entry.address.kind === 'root') {
-      // 用量表（#528）：只收 root 的；子代理的呼叫不算進主對話的大小。
-      // 沒有正常回來的呼叫（#1022）也算一筆樣本：那份請求真的送出去過，prompt 大小是真的。歷史那一側同一條。
+      // 用量表：只收 root 的；子代理的呼叫不算進主對話的大小。
+      // 沒有正常回來的呼叫也算一筆樣本：那份請求真的送出去過，prompt 大小是真的。歷史那一側同一條。
       this.#presentCustom(modelUsageData(event.data));
     } else if (event.type === 'context/measure' && entry.address.kind === 'root') {
       this.#presentCustom(contextMeasureData(event.data));
     } else if (event.type === 'todo/write' && entry.address.kind === 'root') {
-      // 待辦清單（#575）：只收 root 的；子代理各寫各的那一份，不進面板。
+      // 待辦清單：只收 root 的；子代理各寫各的那一份，不進面板。
       this.#presentCustom(todosData(event.data.todos));
     } else if (event.type === 'compaction/summary' && entry.address.kind === 'root') {
-      // 壓縮過這件事（#896）：只收 root 的；子代理壓縮是它自己那份日誌的事，歷史路由也只讀 root。
+      // 壓縮過這件事：只收 root 的；子代理壓縮是它自己那份日誌的事，歷史路由也只讀 root。
       this.#presentCustom(compactionData(event, this.#toolTextMaxBytes));
     } else if (event.type === 'plan/mode' && entry.address.kind === 'root') {
-      // 計劃模式（#895）：只收 root 的；`/plan` 與 `exit_plan_mode` 都只寫 root 那一份。
+      // 計劃模式：只收 root 的；`/plan` 與 `exit_plan_mode` 都只寫 root 那一份。
       this.#presentCustom(planModeData(event.data.active));
     } else if (event.type === 'session/title' && entry.address.kind === 'root') {
-      // 標題（#647）：只收 root 的。
+      // 標題：只收 root 的。
       this.#presentCustom(titleData(event.data.title));
     } else if (event.type === 'image/offload' && entry.address.kind === 'root') {
-      // 圖片額度省略（#1270）：只收 root 的（圖由人送出、住在 root 的日誌上）。與歷史那一側共用 {@link imageOffloadData}。
+      // 圖片額度省略：只收 root 的（圖由人送出、住在 root 的日誌上）。與歷史那一側共用 {@link imageOffloadData}。
       const data = imageOffloadData(event, entry.log.events, (seq) => this.#inboxIdBySeq.get(seq));
       if (data !== undefined) this.#presentCustom(data);
     } else if (event.type === 'subagent/catalog' && entry.address.kind === 'root') {
-      // 子代理目錄（#1023）：只收 root 的；與歷史那一側共用 {@link subagentCatalogData}。
+      // 子代理目錄：只收 root 的；與歷史那一側共用 {@link subagentCatalogData}。
       this.#presentCustom(subagentCatalogData(event.data));
     } else if (entry.address.kind === 'root' && isTodosReset(event)) {
       // 開新的一輪：清單回到 `null`。每一輪都送，不管之前有沒有清單——pump 不記清單的狀態。
@@ -4023,7 +3858,7 @@ export class ThreadPump {
   }
 
   /**
-   * root 那一份記了一筆交付：合成一顆 `custom` frame（[#441](https://github.com/DemianLi/nexus-agent/issues/441)）。
+   * root 那一份記了一筆交付：合成一顆 `custom` frame。
    *
    * **只收 root 那一份**：歷史路由只讀 root（`conversation-history.ts`），子代理的交付即時送出去的話，
    * 重新整理之後就不見了。子代理宣告的本來就歸子代理那個會話，主代理要交付得
@@ -4034,9 +3869,8 @@ export class ThreadPump {
   }
 
   /**
-   * 送一顆從 root 日誌合成的 `custom` frame。一輪的改動紀錄（`workspace/changes`，
-   * [#443](https://github.com/DemianLi/nexus-agent/issues/443)）也走這裡，`data` 與歷史那一側共用
-   * {@link workspaceChangesData}。
+   * 送一顆從 root 日誌合成的 `custom` frame。一輪的改動紀錄（`workspace/changes`）也走這裡，
+   * `data` 與歷史那一側共用 {@link workspaceChangesData}。
    */
   #presentCustom(data: CustomFrameData): void {
     this.#broadcast(this.#customFrame(data));
@@ -4044,7 +3878,7 @@ export class ThreadPump {
 
   /**
    * 封一顆 `custom` frame。**即時這一側的 `custom` frame 一律從這裡長**：`data` 只收 `@nexus/wire` 那張名字→酬載表上的
-   * 一格（[#685](https://github.com/DemianLi/nexus-agent/issues/685)），名字不在表上、或酬載形狀不對，當場編不過。
+   * 一格，名字不在表上、或酬載形狀不對，當場編不過。
    */
   #customFrame(data: CustomFrameData): Event {
     return this.#seal({
@@ -4055,13 +3889,14 @@ export class ThreadPump {
   }
 
   /**
-   * 圍堵記下一顆 `tool/call`：開卡（#297）。
+   * 圍堵記下一顆 `tool/call`：開卡。
    *
    * **在 `handler` 之前**，所以等核准的、會被擋下的、基座找不到的都有卡；本體後來真的被呼叫到的話，
    * 基座那顆 `tool-started` 晚到，折疊器照 id 取代。`input` 是圍堵記的那一格——平常是參數物件序列化後
    * 的字串，解不開的那顆是模型吐的原字串。
    */
   #openCard(address: SessionAddress, call: SessionEventMap['tool/call']): void {
+    this.#callNames.set(call.callId, call.name);
     if (this.#openCards.has(call.callId)) return;
     const namespace = cardNamespace(address);
     this.#openCards.set(call.callId, namespace);
@@ -4103,36 +3938,40 @@ export class ThreadPump {
    *
    * 三種情況：
    *
-   * - 基座那顆 `tool-finished` **已經轉發**：跟它對一次，不同就補發一顆同 id 的更正（#296）。
-   * - 基座那顆 `tool-started` 轉發過、`tool-finished` **還在路上**：記著，它來了再套上（#296）。
+   * - 基座那顆 `tool-finished` **已經轉發**：跟它對一次，不同就補發一顆同 id 的更正。
+   * - 基座那顆 `tool-started` 轉發過、`tool-finished` **還在路上**：記著，它來了再套上。
    * - **基座這一輪沒轉發過 `tool-started`**：本體沒被呼叫到，或它那顆還在串流上沒抽到——落定的這一刻
    *   分不出來（判定與 frame 誰先到 pump 因生產者而異）。**兩種都當場收卡**，並且照樣記著：真的晚到的
-   *   `tool-started` 會把卡翻回執行中，緊接著的 `tool-finished` 再套上同一個判定，終態一樣（#297）。
+   *   `tool-started` 會把卡翻回執行中，緊接著的 `tool-finished` 再套上同一個判定，終態一樣。
    *
-   * **只認這一輪裡的**：pump 自己也寫 `tool/result`（停在核准點時收回，#276），那時沒有 run，那幾張卡由
+   * **只認這一輪裡的**：pump 自己也寫 `tool/result`（停在核准點時收回），那時沒有 run，那幾張卡由
    * {@link ThreadPump.#withdraw} 就地收；在這裡記著的話，會被當成下一輪同 id 那顆的判定。
    *
-   * **判定是雙向的**，照拍板「本體的 `status` 不再決定終態」：日誌說成功，本體自己標的 `failed` 也拿掉。
-   * 今天樹上沒有「本體錯、日誌成功」的生產者（handler 之後改結果的只往錯誤那邊改；剪工具結果的那一層
-   * 原樣帶 `status`），所以這一向目前只是對稱，沒有案例。
+   * **判定是雙向的**，本體的 `status` 不決定終態：日誌說成功，本體自己標的 `failed` 也拿掉。
+   * 樹上沒有「本體錯、日誌成功」的生產者（handler 之後改結果的只往錯誤那邊改；剪工具結果的那一層
+   * 原樣帶 `status`），所以這一向只是對稱，沒有案例。
    */
   #noteVerdict(event: SessionEvent<'tool/result'>, address: SessionAddress): void {
     // **背景子代理的不看 run**：它的串流由 host 自己排空，線上從來沒有基座的 `tool-finished`，卡只能由
-    // 這裡收；而它在 root 閒著的時候照樣跑（#832）。判定也不記進 `#earlyVerdicts`——沒有 frame 會來取，
+    // 這裡收；而它在 root 閒著的時候照樣跑。判定也不記進 `#earlyVerdicts`——沒有 frame 會來取，
     // 記著只是漏（同 id 的下一輪不會有，但表會一直長）。
     const background = isBackgroundAddress(address);
     if (this.#current === undefined && !background) return;
     const { callId, isError, message, meta, error } = event.data;
     // 失敗的不帶由 `applyVerdict` 管（它只在成功那一支放 meta），這裡不再判一次。
     const capped = capToolResultMeta(meta, this.#toolTextMaxBytes);
+    const toolName = this.#callNames.get(callId);
+    this.#callNames.delete(callId);
+    const figure = isError ? undefined : toolResultFigure(toolName, message);
     const verdict: ToolVerdict = {
       failed: isError,
-      // **成功也帶文字**（#439）：工具卡文字就是這一則的內容，`isError` 是另一個旗標。
+      // **成功也帶文字**：工具卡文字就是這一則的內容，`isError` 是另一個旗標。
       // 抽字的規則與重播那一條共用（`tool-result-text.ts`），兩邊不共用的話同一張卡會「即時
-      // 一個樣、重新整理另一個樣」。文字原樣不截（#736），meta 的上限同理共用。
+      // 一個樣、重新整理另一個樣」。文字原樣不截，meta 的上限同理共用。
       text: toolResultText(message),
       ...(capped === undefined ? {} : { meta: capped }),
-      // 碼原樣交出（#667）；成功的不上線由 `applyVerdict` 管。
+      ...(figure === undefined ? {} : { figure }),
+      // 碼原樣交出；成功的不上線由 `applyVerdict` 管。
       ...(error?.code === undefined ? {} : { code: error.code }),
     };
     if (background) {
@@ -4149,12 +3988,13 @@ export class ThreadPump {
     this.#openCards.delete(callId);
     this.#forwardedFinishes.delete(callId);
     const settled = applyVerdict(forwarded.data, verdict);
-    // **meta 也要比**（#617）：基座那顆從來不帶 meta，只差這一格的時候不補發，卡就永遠拿不到它。
-    // **碼同理**（#667）：基座那顆從來不帶碼，`failed` 與文字都對得上、只差碼時不補發，碼就到不了畫面。
+    // **meta 也要比**：基座那顆從來不帶 meta，只差這一格的時候不補發，卡就永遠拿不到它。
+    // **碼同理**：基座那顆從來不帶碼，`failed` 與文字都對得上、只差碼時不補發，碼就到不了畫面。
     if (
       settled.failed === forwarded.data.failed &&
       settled.message === forwarded.data.message &&
       settled.meta === forwarded.data.meta &&
+      settled.figure === forwarded.data.figure &&
       settled.code === forwarded.data.code
     ) {
       return;
@@ -4231,13 +4071,9 @@ export class ThreadPump {
       closed += 1;
     }
     this.#warn?.(
-      `[下行] thread ${this.#threadId} 有一顆 ${event.method} 事件無法序列化，已斷開 ${String(closed)} 條下行：${errorText(error)}`,
+      `[下行] thread ${this.#threadId} 有一顆 ${event.method} 事件無法序列化，已斷開 ${String(closed)} 條下行：${errorMessage(error)}`,
     );
   }
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** 這條下行訂了這顆 frame 的 channel 沒有。即時廣播與補送共用這一個，兩邊的過濾才不會分岔。 */

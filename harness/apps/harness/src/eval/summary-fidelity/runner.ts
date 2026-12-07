@@ -1,5 +1,5 @@
 /**
- * 交接保真度評估的跑者（[#2774](https://github.com/DemianLi/nexus-agent/issues/2774)）。
+ * 交接保真度評估的跑者。
  *
  * 一個變體跑兩步：
  *
@@ -13,11 +13,11 @@
  * 門檻與保留量照出貨在預設模型上的實際比例（保留量封在 token 門檻的兩成），絕對值縮小：題庫要的是「事實被摘掉」，不是把窗口塞滿。
  * 只留 token 門檻，出貨的 60 則訊息數門檻不設。
  *
- * **帶讀回工具的量法**（`answerStep`，[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）：每一段對話先寫進日誌，摘要的前言
+ * **帶讀回工具的量法**（`answerStep`）：每一段對話先寫進日誌，摘要的前言
  * 指向 `history_read`／`history_search`，問題目那一步變成工具迴圈，模型叫工具就從日誌讀回被摘掉的原文。系統提示與題目不變，
  * 所以量到的是模型拿到讀回前言和兩個工具的定義之後，會不會自己去讀。
  *
- * **成對的量法**（`paired`，[#2908](https://github.com/DemianLi/nexus-agent/issues/2908)）：同一份摘要、同一題問兩次，一次不帶工具、
+ * **成對的量法**（`paired`）：同一份摘要、同一題問兩次，一次不帶工具、
  * 一次帶。兩次的訊息逐則相同，差別只有請求上有沒有工具定義；不帶工具那一次的前言仍然指向讀回工具（摘要只生一次）。
  */
 
@@ -27,7 +27,9 @@ import {
   createSummarizer,
   DEFAULT_SUMMARIZATION,
   noteSentRequest,
+  parseSummaryHead,
   SessionLog,
+  summaryBodyOf,
   TokenAnchorBook,
   toLoggedMessage,
 } from '@nexus/core';
@@ -65,7 +67,7 @@ export interface FidelityModels {
   /** 摘要器那一次呼叫的重試政策。省略就不重試。 */
   readonly retry?: StreamRetryOptions;
   /**
-   * 生摘要的請求形狀（[#2775](https://github.com/DemianLi/nexus-agent/issues/2775)）。`template`（預設）把要摘的那段攤成一個字串；
+   * 生摘要的請求形狀。`template`（預設）把要摘的那段攤成一個字串；
    * `replay` 照 `history-source: log` 的出貨路徑：系統訊息、原訊息到切點為止、最後接摘要指令。這裡沒有日誌推導，
    * 「送出去的那一串」就用摘要器手上的有效訊息串頂替；主模型那一格是罐頭，所以量不到前綴快取，只量保真度。
    */
@@ -118,6 +120,8 @@ export interface FidelityVariantResult {
     readonly summarizeMs: number;
     readonly summaryChars: number;
     readonly retainedMessages: number;
+    /** 這一段新加的條目是不是只剩指標；摘要沒有索引時是 `undefined`。 */
+    readonly newEntryPointerOnly: boolean | undefined;
   }[];
   readonly questions: readonly FidelityQuestionResult[];
   /** 沒洩漏的題目的平均分；全洩漏時是 `undefined`。 */
@@ -308,6 +312,7 @@ export async function runFidelityVariant(
       summarizeMs,
       summaryChars: textOf(summary).length,
       retainedMessages: seen.length - 1,
+      newEntryPointerOnly: parseSummaryHead(summaryBodyOf(summary)).lastEntryPointerOnly,
     });
     const canned = new AIMessage(CANNED_REPLY);
     state.push(canned);

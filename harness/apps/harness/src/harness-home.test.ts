@@ -1,5 +1,5 @@
 /**
- * harness home 的解析（#424）。
+ * harness home 的解析。
  */
 
 import { homedir } from 'node:os';

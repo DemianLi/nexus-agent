@@ -1,12 +1,12 @@
 /**
- * 讀方認得每會話目錄的單檔佈局（[#2122](https://github.com/DemianLi/nexus-agent/issues/2122)）：
+ * 讀方認得每會話目錄的單檔佈局：
  * `<目錄>/<sessionDirectoryName(id)>/session.v<N>.jsonl`，header 在第一行，同一個目錄裡挑最高世代。要哪一版、哪種壞法的世代檔
- * 都造得出來，所以單檔佈局的會話在這裡手寫（{@link writeGeneration}）；舊兩檔也手寫（{@link writeTwoFile}，寫方從 #1594 ③ 起
- * 只寫世代檔）。檔名都經 `@nexus/core` 產生。寫方本身（墓碑、遷移）見 `session-generation-writer.test.ts`。
+ * 都造得出來，所以會話在這裡手寫（{@link writeGeneration}）；v0.5.19 以前的舊兩檔也手寫
+ * （{@link writeLegacyTwoFile}），驗它被拒。檔名都經 `@nexus/core` 產生。寫方本身（墓碑、世代遷移）見 `session-generation-writer.test.ts`。
  *
- * 蓋的是卡上的驗收：等價、每種新狀態的歸類、挑最高世代、撞名、冷讀快取換世代、`.header.json` 結尾的目錄、位元組額度量的檔，
- * 以及：單檔撕裂尾巴從 header 行之後截、續接不建出舊兩檔、只有「不在」那幾種錯算不在、目錄名截短與空 id 的 `~`、挑定的世代檔
- * 在讀本文之前不見了、列表讀第一行時看 `signal`。
+ * 蓋的是：四條讀路徑讀到同樣的東西、每種狀態的歸類、舊兩檔拒讀、挑最高世代、撞名、冷讀快取換世代、`.header.json` 結尾的目錄、
+ * 位元組額度量的檔，以及：撕裂尾巴從 header 行之後截、續接不建出舊兩檔、只有「不在」那幾種錯算不在、目錄名截短與空 id 的 `~`、
+ * 挑定的世代檔在讀本文之前不見了、列表讀第一行時看 `signal`。
  */
 
 import {
@@ -45,7 +45,7 @@ import {
   sessionPathsIn,
 } from './jsonl-session-store.js';
 import type { JsonlSessionStoreOptions } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeLegacyTwoFile } from './session-files.fixture.js';
 import type { SessionLogBudget } from './session-log-budget.js';
 
 let dir: string;
@@ -102,16 +102,13 @@ async function writeGeneration(
   return path;
 }
 
-/** 手寫一份舊兩檔的會話（v0.5.19 以前的寫方寫的樣子，版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}）。 */
+/** 手寫一份舊兩檔的會話（v0.5.19 以前的寫方寫的樣子）。 */
 async function writeTwoFile(
   directory: string,
   id: string,
   events: readonly SessionEvent[],
 ): Promise<void> {
-  const paths = legacyTwoFilePathsIn(directory, id);
-  await mkdir(directory, { recursive: true });
-  await writeFile(paths.header, JSON.stringify(header(id, LEGACY_TWO_FILE_FORMAT_VERSION)));
-  await writeFile(paths.log, lines(events));
+  await writeLegacyTwoFile(directory, id, lines(events));
 }
 
 /** 記下額度收到的位元組數，永遠放行。 */
@@ -150,37 +147,26 @@ it('OLDER 這一版讀得了（不然下面「挑最高世代」「舊世代拒�
   expect(classifyStoredFormatVersion(OLDER)).toBe('readable');
 });
 
-describe('單檔佈局讀得到，跟同內容的兩檔等價', () => {
+describe('世代檔讀得到', () => {
   it('列表、唯讀打開、續接、離線掃描都讀得到同樣的 header 與事件', async () => {
-    const twoFileDir = join(dir, 'two-file');
-    await writeTwoFile(twoFileDir, 't1', EVENTS);
-    // 兩邊同一個版本：列表比的含 storedFormatVersion。續接兩邊都遷成這一版的世代，之後的掃描讀的是遷過去的那一份。
-    const generationDir = join(dir, 'generation');
-    await writeGeneration(generationDir, 't1', LEGACY_TWO_FILE_FORMAT_VERSION, EVENTS);
+    await writeGeneration(dir, 't1', CURRENT, EVENTS);
+    const backend = store();
+    const listing = await backend.list();
+    const opened = await backend.open('t1', 'read');
+    const resumed = await backend.resume('t1');
+    await resumed.stored.close();
+    const scanned = await readSessionLogs([dir]);
 
-    const read = async (directory: string) => {
-      const backend = openJsonlSessionStore({ directory, warn: () => undefined });
-      const listing = await backend.list();
-      const opened = await (await backend.open('t1', 'read')).read();
-      const resumed = await backend.resume('t1');
-      await resumed.stored.close();
-      const scanned = await readSessionLogs([directory]);
-      return {
-        listed: listing.sessions.map(({ header: h, storedFormatVersion }) => ({
-          h,
-          storedFormatVersion,
-        })),
-        unreadable: listing.unreadable,
-        opened,
-        resumed: { header: resumed.header, events: resumed.events },
-        scanned: scanned.logs.map(({ header: h, events }) => ({ h, events })),
-        scanUnreadable: scanned.unreadable,
-      };
-    };
-    const twoFile = await read(twoFileDir);
-    expect(twoFile.listed).toHaveLength(1);
-    expect(twoFile.opened).toHaveLength(3);
-    expect(await read(generationDir)).toEqual(twoFile);
+    expect(listing.unreadable).toBe(0);
+    expect(scanned.unreadable).toEqual([]);
+    expect(scanned.logs).toHaveLength(1);
+    expect(listing.sessions).toHaveLength(1);
+    expect(await opened.read()).toEqual(EVENTS);
+    expect(resumed.events).toEqual(EVENTS);
+    expect(scanned.logs[0]!.events).toEqual(EVENTS);
+    expect(listing.sessions[0]!.header).toEqual(opened.header);
+    expect(resumed.header).toEqual(opened.header);
+    expect(scanned.logs[0]!.header.id).toBe('t1');
   });
 });
 
@@ -227,7 +213,7 @@ describe('新出現的狀態各歸一類', () => {
       await errorOf(store().resume('both')),
     ]) {
       expect(error).toBeInstanceOf(SessionCorruptionError);
-      // 訊息不帶路徑：路徑只放 location（#1558 Q1 (a)）。
+      // 訊息不帶路徑：路徑只放 location。
       expect((error as SessionCorruptionError).location).toEqual({
         kind: 'jsonl',
         path: generation,
@@ -236,12 +222,19 @@ describe('新出現的狀態各歸一類', () => {
     }
   });
 
-  it('並存而其中一份讀不懂：讀得懂的那份也不列，合起來算一份讀不懂', async () => {
-    await writeTwoFile(dir, 'legacy-ok', EVENTS);
-    await writeGeneration(dir, 'legacy-ok', OLDER, [], headerLine('legacy-ok'));
+  it('並存、舊路徑的 header 讀不出：世代檔讀得懂也不列，合起來算一份讀不懂', async () => {
     await writeTwoFile(dir, 'generation-ok', EVENTS);
     await writeFile(legacyTwoFilePathsIn(dir, 'generation-ok').header, 'not json');
     await writeGeneration(dir, 'generation-ok', CURRENT, EVENTS);
+    await writeGeneration(dir, 'other', CURRENT, EVENTS);
+    const { sessions, unreadable } = await store().list();
+    expect(sessions.map(({ header: h }) => h.id)).toEqual(['other']);
+    expect(unreadable).toBe(1);
+  });
+
+  it('並存而兩份都讀不懂：認不出同一個 id，各算一份', async () => {
+    await writeTwoFile(dir, 'both-bad', EVENTS);
+    await writeGeneration(dir, 'both-bad', OLDER, [], headerLine('both-bad'));
     await writeGeneration(dir, 'other', CURRENT, EVENTS);
     const { sessions, unreadable } = await store().list();
     expect(sessions.map(({ header: h }) => h.id)).toEqual(['other']);
@@ -270,8 +263,54 @@ describe('新出現的狀態各歸一類', () => {
   });
 });
 
-describe('舊兩檔照舊認得', () => {
-  it('以符號連結放著的 header 與日誌：列表照列、照讀（目錄項不是一般檔也看名字）', async () => {
+describe('舊兩檔拒讀', () => {
+  it('列表算讀不懂、其餘照列；打開與續接拒成 SessionFormatUnsupportedError，訊息講明先用 v0.6.x 續接，路徑只放 location；檔案與會話目錄都沒被動', async () => {
+    await writeTwoFile(dir, 'old', EVENTS);
+    await writeGeneration(dir, 'good', CURRENT, EVENTS);
+    const legacy = legacyTwoFilePathsIn(dir, 'old');
+    const before = [await readFile(legacy.header), await readFile(legacy.log)];
+    expect(await store().list()).toMatchObject({
+      unreadable: 1,
+      sessions: [{ header: { id: 'good' } }],
+    });
+    for (const error of [
+      await errorOf(store().open('old', 'read')),
+      await errorOf(store().resume('old')),
+    ]) {
+      expect(error).toBeInstanceOf(SessionFormatUnsupportedError);
+      expect((error as SessionFormatUnsupportedError).version).toBe(LEGACY_TWO_FILE_FORMAT_VERSION);
+      expect((error as SessionFormatUnsupportedError).location).toEqual({
+        kind: 'jsonl',
+        path: legacy.header,
+      });
+      expect((error as Error).message).toContain('舊兩檔');
+      expect((error as Error).message).toContain('v0.6.x');
+      expect((error as Error).message).not.toContain(dir);
+    }
+    expect([await readFile(legacy.header), await readFile(legacy.log)]).toEqual(before);
+    expect(existsSync(sessionDir(dir, 'old'))).toBe(false);
+  });
+
+  it('header 讀不出版本（不是 JSON）：同樣拒成舊兩檔，不當成壞檔', async () => {
+    await writeTwoFile(dir, 'old', EVENTS);
+    await writeFile(legacyTwoFilePathsIn(dir, 'old').header, 'not json');
+    expect(await errorOf(store().open('old', 'read'))).toBeInstanceOf(
+      SessionFormatUnsupportedError,
+    );
+    expect(await store().list()).toEqual({ sessions: [], unreadable: 1 });
+  });
+
+  it('墓碑（版本 52 起）不算舊兩檔：會話目錄在就由那一項代表，不算讀不懂', async () => {
+    await writeGeneration(dir, 't1', CURRENT, EVENTS);
+    await writeFile(legacyTwoFilePathsIn(dir, 't1').header, headerLine('t1'));
+    expect(await store().list()).toMatchObject({
+      unreadable: 0,
+      sessions: [{ header: { id: 't1' } }],
+    });
+    expect(await (await store().open('t1', 'read')).read()).toEqual(EVENTS);
+  });
+
+  it('以符號連結放著的 header 與日誌：列表同樣算讀不懂、打開拒讀（目錄項不是一般檔也看名字）', async () => {
     const elsewhere = join(dir, 'elsewhere');
     await writeTwoFile(elsewhere, 't1', EVENTS);
     const linked = join(dir, 'linked');
@@ -283,8 +322,8 @@ describe('舊兩檔照舊認得', () => {
       await symlink(path, join(linked, path.slice(elsewhere.length + 1)));
     }
     const backend = openJsonlSessionStore({ directory: linked, warn: () => undefined });
-    expect((await backend.list()).sessions.map(({ header: h }) => h.id)).toEqual(['t1']);
-    expect(await (await backend.open('t1', 'read')).read()).toEqual(EVENTS);
+    expect(await backend.list()).toEqual({ sessions: [], unreadable: 1 });
+    expect(await errorOf(backend.open('t1', 'read'))).toBeInstanceOf(SessionFormatUnsupportedError);
   });
 });
 
@@ -309,10 +348,17 @@ describe('同一個目錄裡有幾個世代就挑最高的', () => {
   });
 });
 
-describe('create 的撞名檢查兩種佈局都看', () => {
-  it('只有單檔佈局的同 id：create 拒絕', async () => {
+describe('create 的撞名檢查舊路徑與會話目錄都看', () => {
+  it('只有世代檔的同 id：create 拒絕', async () => {
     await writeGeneration(dir, 't1', CURRENT, EVENTS);
     expect(() => store().create(header('t1'))).toThrow(SessionAlreadyExistsError);
+  });
+
+  it('只有舊路徑的舊兩檔（header 或日誌任一個）：create 拒絕', async () => {
+    await writeTwoFile(dir, 'both', EVENTS);
+    expect(() => store().create(header('both'))).toThrow(SessionAlreadyExistsError);
+    await writeFile(legacyTwoFilePathsIn(dir, 'log-only').log, lines(EVENTS));
+    expect(() => store().create(header('log-only'))).toThrow(SessionAlreadyExistsError);
   });
 
   it('只有一個空的會話目錄（沒有世代檔）：不算建過', async () => {
@@ -358,7 +404,7 @@ describe('位元組額度量的是實際要讀的那個世代檔（#2115）', ()
   });
 });
 
-describe('續接單檔佈局：往挑中的世代檔續寫', () => {
+describe('續接：往挑中的世代檔續寫', () => {
   it('撕裂的尾巴從 header 行之後截：第一行原樣、讀得懂，追加接在已接受的前綴後面', async () => {
     const first = headerLine('t1');
     const path = await writeGeneration(
@@ -423,12 +469,12 @@ describe('續接單檔佈局：往挑中的世代檔續寫', () => {
   });
 });
 
-describe('探單檔佈局時只有「不在」那幾種錯算不在', () => {
+describe('探世代目錄時只有「不在」那幾種錯算不在', () => {
   // 目錄名截短之後不會超過單段上限；上層目錄長到整條路徑超限才碰得到。門檻是 PATH_MAX（含結尾的 NUL）：探世代目錄的路徑
-  // （上層＋120 字元）要超過，舊兩檔的檔名（72 字元的基底加副檔名與暫存後綴）要進得去。
+  // （上層＋120 字元）要超過，舊路徑的檔名（72 字元的基底加副檔名與暫存後綴）要進得去。
   const PATH_MAX = process.platform === 'darwin' ? 1024 : process.platform === 'linux' ? 4096 : 0;
   it.skipIf(PATH_MAX === 0)(
-    '上層目錄長到探世代目錄的路徑超限（ENAMETOOLONG）：舊兩檔照舊打開，續接建不出會話目錄就照拋、來源原樣，create 照樣撞名',
+    '上層目錄長到探世代目錄的路徑超限（ENAMETOOLONG）：算沒有世代目錄，舊兩檔照樣拒讀（不是 ENAMETOOLONG），來源原樣，create 照樣撞名',
     async () => {
       const id = '/'.repeat(24);
       expect(sessionDirectoryName(id)).toHaveLength(120);
@@ -439,20 +485,24 @@ describe('探單檔佈局時只有「不在」那幾種錯算不在', () => {
       await mkdir(deep, { recursive: true });
       await writeTwoFile(deep, id, EVENTS);
       const backend = openJsonlSessionStore({ directory: deep, warn: () => undefined });
-      expect(await (await backend.open(id, 'read')).read()).toEqual(EVENTS);
-      // 續接要遷成世代檔，會話目錄建不出來：照拋，不退回往舊兩檔續寫。
       const legacy = legacyTwoFilePathsIn(deep, id);
       const before = [await readFile(legacy.header), await readFile(legacy.log)];
-      expect(await errorOf(backend.resume(id))).toMatchObject({ code: 'ENAMETOOLONG' });
+      for (const error of [
+        await errorOf(backend.open(id, 'read')),
+        await errorOf(backend.resume(id)),
+      ]) {
+        expect(error).toBeInstanceOf(SessionFormatUnsupportedError);
+      }
+      expect(await backend.list()).toEqual({ sessions: [], unreadable: 1 });
       expect([await readFile(legacy.header), await readFile(legacy.log)]).toEqual(before);
       expect(() => backend.create(header(id))).toThrow(SessionAlreadyExistsError);
     },
   );
 
-  it('會話目錄名的位置上是個一般檔（ENOTDIR）：舊兩檔照舊打開', async () => {
+  it('會話目錄名的位置上是個一般檔（ENOTDIR）：算沒有世代目錄，舊兩檔照樣拒讀（不是 ENOTDIR）', async () => {
     await writeTwoFile(dir, 't1', EVENTS);
     await writeFile(join(dir, sessionDirectoryName('t1')), 'not a directory');
-    expect(await (await store().open('t1', 'read')).read()).toEqual(EVENTS);
+    expect(await errorOf(store().open('t1', 'read'))).toBeInstanceOf(SessionFormatUnsupportedError);
   });
 
   // root 不受目錄權限限制，擋不出 EACCES。
@@ -482,24 +532,21 @@ describe('探單檔佈局時只有「不在」那幾種錯算不在', () => {
     expect(existsSync(sessionPathsIn(dir, 'empty').lock)).toBe(false);
   });
 
-  it('空 id：舊兩檔照舊建、讀、撞名', async () => {
+  it('空 id：舊兩檔拒讀、撞名', async () => {
     await writeTwoFile(dir, '', EVENTS);
-    expect(await (await store().open('', 'read')).read()).toEqual(EVENTS);
+    expect(await errorOf(store().open('', 'read'))).toBeInstanceOf(SessionFormatUnsupportedError);
     expect(() => store().create(header(''))).toThrow(SessionAlreadyExistsError);
   });
 });
 
 describe('目錄名截短與空 id 的 ~', () => {
-  it('長 id 探的是截短後的目錄名：舊兩檔照舊打開，續接遷進截短後的目錄，create 照樣撞名', async () => {
+  it('長 id 的舊兩檔：拒讀，不在截短後的目錄名下留任何東西，create 照樣撞名', async () => {
     const id = '中'.repeat(120);
     expect(sessionDirectoryName(id)).toHaveLength(96 + 1 + 12);
     await writeTwoFile(dir, id, EVENTS);
-    expect(await (await store().open(id, 'read')).read()).toEqual(EVENTS);
-    const resumed = await store().resume(id);
-    expect(resumed.events).toEqual(EVENTS);
-    await resumed.stored.close();
-    expect((await store().list()).sessions.map(({ header: h }) => h.id)).toEqual([id]);
-    expect(existsSync(sessionPathsIn(dir, id).log)).toBe(true);
+    expect(await errorOf(store().open(id, 'read'))).toBeInstanceOf(SessionFormatUnsupportedError);
+    expect(await errorOf(store().resume(id))).toBeInstanceOf(SessionFormatUnsupportedError);
+    expect(existsSync(sessionPathsIn(dir, id).sessionDirectory)).toBe(false);
     expect(() => store().create(header(id))).toThrow(SessionAlreadyExistsError);
   });
 
@@ -535,12 +582,14 @@ describe('目錄名截短與空 id 的 ~', () => {
 
 describe('放舊兩檔的那一層不是會話目錄', () => {
   // 空 id 與 `session.v3` 的舊日誌叫 `session.jsonl`、`session.v3.jsonl`，名字跟世代檔一樣。
-  it('離線掃描往下走、照掃那一層的每一份；列表、打開、create 照樣把它當成沒有', async () => {
+  it('離線掃描往下走、那一層的每一份舊兩檔各報一份讀不懂，日誌不當成世代檔；列表、打開、create 照樣把它當成沒有', async () => {
     const run = join(dir, 'run');
     for (const id of ['', 'session.v3', 'other']) await writeTwoFile(run, id, EVENTS);
     const scanned = await readSessionLogs([dir]);
-    expect(scanned.unreadable).toEqual([]);
-    expect(scanned.logs.map((log) => log.header.id).sort()).toEqual(['', 'other', 'session.v3']);
+    expect(scanned.logs).toEqual([]);
+    expect(scanned.unreadable.map((entry) => entry.file).sort()).toEqual(
+      ['', 'other', 'session.v3'].map((id) => legacyTwoFilePathsIn(run, id).header).sort(),
+    );
     expect(await store().list()).toEqual({ sessions: [], unreadable: 0 });
     expect(await errorOf(store().open('run', 'read'))).toBeInstanceOf(SessionNotFoundError);
     expect(() => store().create(header('run'))).not.toThrow();

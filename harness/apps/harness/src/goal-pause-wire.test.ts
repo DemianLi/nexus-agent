@@ -1,5 +1,5 @@
 /**
- * 目標在跑的時候暫停，**走真的 serve 與 wire**（[#1516](https://github.com/DemianLi/nexus-agent/issues/1516) 的 B、C、E 與 `slash.list` 那一格）。
+ * 目標在跑的時候暫停，**走真的 serve 與 wire**（含 `slash.list` 那一格）。
  *
  * `goal-pause-running.test.ts` 量 pump 這一段（服務寫出暫停 → 中止在跑的那一輪）；這一份量入口接線：
  * `goal.pause` 與 `/goal pause` 兩條路在一輪跑著時被收下、當場中止那一輪，其餘斜線命令照舊被擋，descriptor 把「忙的時候放行」的宣告帶到 web。
@@ -7,31 +7,25 @@
  * 模型是腳本：先由模型建目標（`create_goal`），之後的續行輪是一段故意拖長的回覆，測試在中間動手。**零憑證、零外部連線**。
  */
 
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { Event, WireClient } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MockInstance } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { foldTurn, serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
+import { sessionEventsOf } from './session-files.fixture.js';
+import { relationshipViolations } from './session-relationships.testkit.js';
 import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
 import type { ScriptedServe } from './scripted-serve.js';
 
 let served: ScriptedServe | undefined;
-/**
- * 不變量違規的去處是 `console.error`（runner 的預設）。`/goal pause` 在一輪中間執行，日誌上多一對 `command/run`＋`command/done` 落在開著的 turn 裡，
- * 配套入口（配對、turn 結構）不能因此報違規——這個斜線入口以前從沒在 turn 中間跑過。
- */
-let errors: MockInstance<typeof console.error>;
-beforeEach(() => {
-  errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-});
 afterEach(async () => {
   await served?.close();
   served = undefined;
-  const logged = errors.mock.calls.map((call) => call.map(String).join(' '));
-  errors.mockRestore();
-  expect(logged).toEqual([]);
 });
 
 /** 一輪故意拖長的回覆。被中止時不會跑完。 */
@@ -96,7 +90,7 @@ async function startGoalRound(
   turns: readonly ScriptedTurn[] = CREATE_THEN_SLOW,
   argv: readonly string[] = [],
 ) {
-  served = await startScriptedServe(turns, { argv });
+  served = await startScriptedServe(turns, { argv, optionalRows: true });
   const client = await serveClient(served.running);
   const events = await client.openEvents(thread);
   expect((await client.runStart(thread, '開個頭')).type).toBe('success');
@@ -145,8 +139,12 @@ describe('續行輪在跑：兩條入口都收，都當場中止那一輪（#151
     });
   });
 
-  it('A：/goal pause——跑著時被收下，那一輪以 aborted 收，目標是暫停', async () => {
-    const { client, events } = await startGoalRound('wire-pause-a');
+  it('A：/goal pause——跑著時被收下，那一輪以 aborted 收，目標是暫停；命令落在開著的輪裡，日誌照樣合跨筆關係', async () => {
+    const logs = await mkdtemp(join(tmpdir(), 'nexus-wire-pause-'));
+    const { client, events } = await startGoalRound('wire-pause-a', CREATE_THEN_SLOW, [
+      '--session-log',
+      logs,
+    ]);
 
     expect(await client.slashRun('wire-pause-a', '/goal pause')).toMatchObject({
       kind: 'success',
@@ -154,6 +152,13 @@ describe('續行輪在跑：兩條入口都收，都當場中止那一輪（#151
     await untilAborted(events);
     expect(await isBusy(client, 'wire-pause-a')).toBe(false);
     expect(await goalText(client, 'wire-pause-a')).toContain('狀態：暫停');
+
+    await served?.close();
+    served = undefined;
+    const logged = await sessionEventsOf(logs, 'wire-pause-a');
+    expect(logged.map((event) => event.type)).toContain('command/run');
+    expect(relationshipViolations(logged)).toEqual([]);
+    await rm(logs, { recursive: true, force: true });
   });
 });
 
@@ -235,7 +240,7 @@ describe('一輪跑著時，其餘斜線命令照舊被擋（#1516 E）', () => 
   });
 
   it('slash.list 的 descriptor 帶著宣告：只有 /goal 的 pause；其餘命令沒有這一格', async () => {
-    served = await startScriptedServe([{ content: '好。' }]);
+    served = await startScriptedServe([{ content: '好。' }], { optionalRows: true });
     const client = await serveClient(served.running);
     const listed = await client.slashList('wire-pause-list');
     if (listed.kind !== 'ok') throw new Error(`slash.list 失敗：${JSON.stringify(listed)}`);
@@ -291,7 +296,7 @@ describe('停在核准點（等人回答）：/goal pause 與 goal.pause 收，�
 
   it.each(['goal.pause', '/goal pause'] as const)('%s', async (entry) => {
     const thread = `wire-pause-approval-${entry === 'goal.pause' ? 'method' : 'slash'}`;
-    served = await startScriptedServe(ASK_TURNS);
+    served = await startScriptedServe(ASK_TURNS, { optionalRows: true });
     const client = await serveClient(served.running);
     const events = await client.openEvents(thread);
     expect((await client.runStart(thread, '開個頭')).type).toBe('success');
@@ -340,7 +345,10 @@ describe('--no-goal-driver：兩條入口一樣（#1516）', () => {
     '%s 照樣收下並中止人打的那一輪（暫停是 goal 服務自己的事，不經續行排程器）',
     async (entry) => {
       const thread = `wire-pause-no-driver-${entry === 'goal.pause' ? 'method' : 'slash'}`;
-      served = await startScriptedServe(NO_DRIVER_TURNS, { argv: ['--no-goal-driver'] });
+      served = await startScriptedServe(NO_DRIVER_TURNS, {
+        argv: ['--no-goal-driver'],
+        optionalRows: true,
+      });
       const client = await serveClient(served.running);
       const events = await client.openEvents(thread);
       expect((await client.runStart(thread, '開個頭')).type).toBe('success');

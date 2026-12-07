@@ -1,6 +1,6 @@
 /**
- * **模型回覆撞到輸出上限：這一步收掉、這一輪記成截斷**——[#433](https://github.com/DemianLi/nexus-agent/issues/433)
- * 的驗收。規則本身在 `harness/packages/nexus-core/src/max-tokens.test.ts`。
+ * **模型回覆撞到輸出上限：這一步收掉、這一輪記成截斷**。
+ * 規則本身在 `harness/packages/nexus-core/src/max-tokens.test.ts`。
  *
  * ## 為什麼一定要真的 `ChatOpenAI`
  *
@@ -13,14 +13,11 @@
  * `withEmptyAssistantContent`，所以「下一輪送出去的歷史長什麼樣」量的是真的會送出去的那一份。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
 import { SessionRegistry, SUBAGENT_MAX_TOKENS_REASON } from '@nexus/core';
-import type { InvariantError, PluginEntry, SessionEvent } from '@nexus/core';
-import { createCoreInvariantPlugin } from '@nexus/core/invariant';
+import type { PluginEntry, SessionEvent } from '@nexus/core';
 import type { AiEntry, ConversationState, Event } from '@nexus/wire';
 import { emptyConversation, reduceConversation } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
@@ -31,7 +28,9 @@ import { historyFrames } from './conversation-history.js';
 import { withEmptyAssistantContent } from './live-model.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
+import { contentTextOf as textOf } from './fixtures.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 /** 串到一半被切掉的參數。 */
 const CUT_ARGS = '{"text": "嗨';
@@ -63,74 +62,36 @@ interface Recorded {
 
 /** 照腳本回答的 Chat Completions 端點。`stream` 為真時吐 SSE，否則一整份 JSON。 */
 async function fakeOpenAi(replies: readonly Reply[]) {
-  const requests: Recorded[] = [];
-  const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk: Buffer) => (body += chunk.toString()));
-    req.on('end', () => {
-      const parsed = JSON.parse(body) as { stream?: boolean; messages?: WireMessage[] };
-      requests.push({ stream: parsed.stream === true, messages: parsed.messages ?? [] });
+  const upstream = await fakeEndpoint((index) => {
+    const reply = replies[index];
+    if (reply === undefined)
+      return { status: 500, error: { message: `腳本只有 ${replies.length} 次` } };
+    const calls = reply.calls ?? [];
+    return {
+      content: reply.text ?? '',
+      ...(calls.length > 0 && {
+        tools: calls.map(({ id, name, arguments: argsJson }) => ({
+          id,
+          name,
+          args: null,
+          argsJson,
+        })),
+      }),
+      finish: reply.finish,
       // 每次回覆的 id 要不同：同 id 的兩則 AI 訊息會被 reducer 當成同一則取代掉。
-      const completionId = `chatcmpl-${requests.length}`;
-      const reply = replies[requests.length - 1];
-      if (reply === undefined) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: `腳本只有 ${replies.length} 次` } }));
-        return;
-      }
-      const calls = (reply.calls ?? []).map((call) => ({
-        id: call.id,
-        type: 'function',
-        function: { name: call.name, arguments: call.arguments },
-      }));
-      const finish = reply.finish ?? (calls.length > 0 ? 'tool_calls' : 'stop');
-      if (parsed.stream !== true) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            id: completionId,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: reply.text ?? null,
-                  ...(calls.length > 0 ? { tool_calls: calls } : {}),
-                },
-                finish_reason: finish,
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 16, total_tokens: 17 },
-          }),
-        );
-        return;
-      }
-      const chunk = (delta: Record<string, unknown>, finishReason: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: completionId,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finishReason }],
-        })}\n\n`;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(chunk({ role: 'assistant', content: reply.text ?? '' }));
-      for (const [index, call] of calls.entries()) {
-        res.write(chunk({ tool_calls: [{ index, ...call }] }));
-      }
-      res.write(chunk({}, finish));
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
+      id: `chatcmpl-${index + 1}`,
+      usage: { prompt_tokens: 1, completion_tokens: 16, total_tokens: 17 },
+    };
+  }, false);
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    baseURL: upstream.baseURL,
+    get requests(): Recorded[] {
+      return upstream.bodies.map((body) => ({
+        stream: body.stream === true,
+        messages: body.messages as WireMessage[],
+      }));
+    },
+    close: upstream.close,
   };
 }
 
@@ -193,28 +154,18 @@ function roles(request: Recorded | undefined): string[] {
   );
 }
 
-function textOf(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    return content.map((part) => (part as { text?: string }).text ?? '').join('');
-  }
-  return '';
-}
-
 /** CLI 那條：`runTurn` 本身，串流模式、`turn/end` 都是它寫的。 */
 async function assembleCli(replies: readonly Reply[], plugins: readonly PluginEntry[]) {
   const upstream = await fakeOpenAi(replies);
-  const violations: InvariantError[] = [];
+  const violations: string[] = [];
   const built = await createNexusAgent({
     model: openAi(upstream.baseURL),
     checkpointer: new MemorySaver(),
-    plugins: [...plugins, createCoreInvariantPlugin()],
-    onInvariantViolation: (error) => violations.push(error),
+    plugins: [...plugins],
   });
   const sessions = new SessionRegistry('max-tokens-cli');
   const detach = built.attachSession(sessions);
-  const unwatch = built.attachInvariants(sessions);
-  if (unwatch === undefined) throw new Error('不變量沒接上：配套入口是空的');
+  const unwatch = watchSessionRelationships(sessions, violations);
   return {
     upstream,
     sessions,
@@ -224,7 +175,7 @@ async function assembleCli(replies: readonly Reply[], plugins: readonly PluginEn
       detach();
       await built.dispose();
       await upstream.close();
-      expect(violations.map((error) => error.message)).toEqual([]);
+      expect(violations).toEqual([]);
     },
   };
 }
@@ -296,7 +247,7 @@ describe('CLI（非串流）', () => {
     }
   });
 
-  /** 對照組：同一個形狀、`finish_reason` 正常，走的是 #281 那條——拿到 INVALID_ARGS、同一輪再叫一次。 */
+  /** 對照組：同一個形狀、`finish_reason` 正常，走的是壞參數那條——拿到 INVALID_ARGS、同一輪再叫一次。 */
   it('對照：finish_reason 不是 length 就照舊當成壞參數，這一輪繼續', async () => {
     const run = await assembleCli(
       [{ calls: [{ id: 'call_cut', name: 'echo', arguments: CUT_ARGS }] }, { text: '參數壞了。' }],
@@ -315,17 +266,15 @@ describe('CLI（非串流）', () => {
 /** web 那條：真的 pump、訂 `messages`／`tools`／`lifecycle`，同瀏覽器那一端。 */
 async function assembleWeb(replies: readonly Reply[], bodies: string[]) {
   const upstream = await fakeOpenAi(replies);
-  const violations: InvariantError[] = [];
+  const violations: string[] = [];
   const built = await createNexusAgent({
     model: openAi(upstream.baseURL),
     checkpointer: new MemorySaver(),
-    plugins: [echoPlugin(bodies), createCoreInvariantPlugin()],
-    onInvariantViolation: (error) => violations.push(error),
+    plugins: [echoPlugin(bodies)],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'max-tokens-web');
+  const pump = new ThreadPump(built.agent, 'max-tokens-web');
   const detach = built.attachSession(pump.sessions);
-  const unwatch = built.attachInvariants(pump.sessions);
-  if (unwatch === undefined) throw new Error('不變量沒接上：配套入口是空的');
+  const unwatch = watchSessionRelationships(pump.sessions, violations);
   const frames: Event[] = [];
   const line = new AbortController();
   const stream = pump.subscribe(['messages', 'tools', 'lifecycle'], line.signal);
@@ -343,7 +292,7 @@ async function assembleWeb(replies: readonly Reply[], bodies: string[]) {
       detach();
       await built.dispose();
       await upstream.close();
-      expect(violations.map((error) => error.message)).toEqual([]);
+      expect(violations).toEqual([]);
     },
   };
 }

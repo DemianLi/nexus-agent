@@ -5,12 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CLEAR_SEARCH_LABEL, ThreadList } from '@/features/threads/list';
 import { SidebarProvider } from '@/components/ui/sidebar';
-import type { ThreadDirectory } from '@/features/threads/use-directory';
 import { SEARCH_DEBOUNCE_MS } from '@/features/threads/search';
 import { ROW_STATUS_TEXT } from '@/features/threads/status';
 import type { RowStatus } from '@/features/threads/status';
 import type { ThreadManagement } from '@/features/threads/management';
 import { axeViolations } from '@/test/axe';
+import { fakeDirectory } from '@/test/thread-fixtures';
 
 /**
  * 側欄按內容搜（[#760](https://github.com/DemianLi/nexus-agent/issues/760)）。合併與標亮的規則驗在
@@ -22,20 +22,7 @@ function thread(threadId: string, title: string): ThreadSummary {
   return { threadId, updatedAt: NOW, running: false, blank: false, title };
 }
 const ITEMS = [thread('a', '幫我改登入頁'), thread('b', '讀規格'), thread('c', '整理部署腳本')];
-const DIRECTORY: ThreadDirectory = {
-  listing: { kind: 'ok', result: { items: ITEMS, unreadable: 0 } },
-  statusOf: () => undefined,
-  blankOf: (item) => item.blank,
-  refresh: () => undefined,
-  placeholders: [],
-  addPlaceholder: () => undefined,
-  pushedSets: {},
-  loadMore: () => undefined,
-  loadingMore: false,
-  ensureRows: () => undefined,
-  findTitles: () => Promise.resolve(undefined),
-  removals: 0,
-};
+const DIRECTORY = fakeDirectory(ITEMS);
 
 function searcher() {
   const calls: {
@@ -81,7 +68,7 @@ function renderList(search?: ReturnType<typeof searcher>['search']) {
 const box = () => screen.getByRole('searchbox', { name: '搜尋以前的會話' }) as HTMLInputElement;
 const type = (value: string) => fireEvent.change(box(), { target: { value } });
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
-/** 會話列的字。搜尋框的 ×（#1307）也是按鈕，不是列。 */
+/** 會話列的字。搜尋框的 ×也是按鈕，不是列。 */
 const rows = () =>
   screen
     .queryAllByRole('button')
@@ -283,7 +270,7 @@ describe('退回只比標題', () => {
     expect(box().placeholder).toBe('搜尋標題');
     const live = screen.getByRole('status');
     type('沒這個字');
-    // 沒回過「有」：不畫骨架，「搜不到」照 #610 馬上講——填進早就掛著的那一格（#1290）。
+    // 沒回過「有」：不畫骨架，「搜不到」照 #610 馬上講——填進早就掛著的那一格。
     expect(skeleton()).toBeNull();
     expect(screen.getByRole('status')).toBe(live);
     expect(live.textContent).toBe('沒有符合「沒這個字」的會話');
@@ -344,7 +331,7 @@ describe('釘選、封存、改名（#633）', () => {
 
   /**
    * Base UI 的 Trigger 是原生 button，鍵盤 Enter 打開靠瀏覽器把 Enter 轉成 click——jsdom 不做這一步，所以這裡直接點。
-   * 鍵盤打開與在選項上按 Enter 由 `guard/` 用真的 Chrome 量（#1583 驗收 D）。
+   * 鍵盤打開與在選項上按 Enter 由 `guard/` 用真的 Chrome 量。
    */
   const openMenu = (title: string) => {
     fireEvent.click(screen.getByRole('button', { name: `「${title}」的選項` }));

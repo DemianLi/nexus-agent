@@ -1,40 +1,22 @@
 /**
- * 基座檔案工具的描述，換成講得出我們實際行為的那一份（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563)、[#2286](https://github.com/DemianLi/nexus-agent/issues/2286)）。
+ * 基座檔案工具的描述，換成講我們實際行為的精簡英文。
  *
- * ## 換哪幾顆：`read_file`，以及搜尋在場時的 `grep`、`glob`
+ * 換的方式是 `createFilesystemMiddleware` 的
+ * `customToolDescriptions`（認 `ls`、`read_file`、`write_file`、`edit_file`、`delete`、`glob`、`grep`、`execute`，`deepagents@1.13.1`，
+ * `dist/langsmith-zm0ILQsV.js:2363-2407`）。
  *
- * 基座 `read_file` 的描述寫死「By default, it reads up to 100 lines」（`READ_FILE_TOOL_DESCRIPTION`，`deepagents@1.13.1`，
- * `dist/langsmith-zm0ILQsV.js:1951-1963`），而我們的預設一頁是 {@link READ_LIMIT} 行（照 dsh，#602）；寫錯的描述會讓模型照 100 行規劃分頁。
- * 以前 `read-continuation.ts` 在 `wrapModelCall` 裡改送給模型的工具定義，理由是「`customToolDescriptions` 沒有往下傳」——那只對
- * `createDeepAgent` 成立（它建 `createFilesystemMiddleware` 時只傳 `{ backend, permissions, tools }`）。自有組裝收得到它
- * （#1776 補正）：`createFilesystemMiddleware` 的 `customToolDescriptions` 認 `ls`、`read_file`、`write_file`、`edit_file`、`delete`、`glob`、
- * `grep`、`execute`，每個工具建立時把 `customDescription || 基座預設` 當 `description`（`dist/langsmith-zm0ILQsV.js:2363-2407`）。所以描述現在由這裡換。
- *
- * **講行號的那一句也換**（[#2286](https://github.com/DemianLi/nexus-agent/issues/2286)）：基座寫行號後面是「two spaces」、實際是 tab（`formatContentWithLineNumbers`，
- * `dist/langsmith-zm0ILQsV.js:155`），「Never include …」也只講 `when editing`，`write_file` 帶著前綴不會出錯，只會靜靜把檔案寫壞。
- * 這只是描述更正：寫入時沒有檢查，模型照抄不保證逐字，根因追在 [#2289](https://github.com/DemianLi/nexus-agent/issues/2289)。
- *
- * **`write_file`／`edit_file` 的描述不換。** 先讀後改的規則照 dsh 寫在系統提示詞的 section（`observation.ts` 的 {@link observationGuidance}），
- * 不是工具描述；dsh 的工具描述只有一句 UTF-8 文字檔的說明。
+ * 行號那一句寫 tab：基座寫「two spaces」、實際是 tab
+ * （`formatContentWithLineNumbers`，`dist/langsmith-zm0ILQsV.js:155`），帶著前綴 `write_file` 不會出錯，只會靜靜把檔案寫壞。
  *
  * ## 開不開，看讀到哪與搜尋說明掛不掛
  *
- * 描述講實際行為，行為不在就是在說謊：`read_file` 的「預設 {@link READ_LIMIT} 行」只在 `read-continuation.ts` 掛上時寫（預設的
- * `limit` 是它的 `wrapToolCall` 填的）；`grep`、`glob` 講的是工作區 backend 的語意，跟 `search-descriptions.ts` 同一個條件
- * （`FoldOptions.workspaceSearch`）一起換。fold 決定兩顆掛不掛，在同一處算好這份描述，放進 `FoldedAgentParams.fileToolDescriptions`
- * 交給組裝。行號那一句跟著 `read_file` 的開關換：不開時 `read_file` 的描述維持基座原文，逐位元組相同。
- *
- * ## 從基座的原文改，不是整段重寫
- *
- * 描述由基座的原文換掉指定的片段：升版後基座改了其中任何一段，{@link swap} 找不到就拋，不會悄悄變成兩套說法並存。
- * 原文從 `createFilesystemMiddleware` 建出來的工具取（不碰 backend，建工具時不會呼叫它），每個進程算一次。
+ * 描述講實際行為，行為不在就是在說謊：`read_file` 的預設行數只在 `read-continuation.ts` 掛上時寫（預設的 `limit` 是它的
+ * `wrapToolCall` 填的）；`grep`、`glob` 講的是工作區 backend 的語意，跟 `search-descriptions.ts` 同一個條件
+ * （`FoldOptions.workspaceSearch`）一起換。fold 決定兩顆掛不掛，在同一處算好這份描述，放進 `FoldedAgentParams.fileToolDescriptions`。
  *
  * ## `read_file` 的 JSON schema 換不掉，留在 `read-continuation.ts`
  *
- * `customToolDescriptions` 只換描述。`limit` 是 `z.coerce.number().optional().default(100)`（`langsmith-zm0ILQsV.js:2129`），
- * 被 langchain 轉成「必填、預設 100」的 JSON schema，`createFilesystemMiddleware` 沒有任何選項換 schema；`tools` 選項只是**名單**
- * （哪幾個基座工具要掛），不收工具實例。換掉實例又會被 langchain 拒絕（同名不同實例的 client tool）。所以 schema 那一半仍由
- * `read-continuation.ts` 的 `wrapModelCall` 在模型那一側換（偏離，理由 1）。
+ * `customToolDescriptions` 只換描述。schema 那一半仍由 `read-continuation.ts` 的 `wrapModelCall` 在模型那一側換（偏離，理由 1）。
  *
  * @module
  */
@@ -50,64 +32,49 @@ export interface MountedDescriptionMiddleware {
   readonly searchDescriptions: boolean;
 }
 
-/** `createFilesystemMiddleware` 的 `customToolDescriptions` 形狀（用到 `read_file`、`grep` 與 `glob`）。 */
+/** `createFilesystemMiddleware` 的 `customToolDescriptions` 形狀。 */
 export type FilesystemToolDescriptions = Readonly<
-  Partial<Record<'read_file' | 'grep' | 'glob', string>>
+  Record<'ls' | 'write_file' | 'edit_file' | 'delete', string> &
+    Partial<Record<'read_file' | 'grep' | 'glob', string>>
 >;
 
-/**
- * 基座 `grep` 描述最前面講「字面」的那兩段（`GREP_TOOL_DESCRIPTION`，`dist/langsmith-zm0ILQsV.js`）：從開頭到 `\n\nReturns matching files`。
- * 換成 dsh 的第一句（`grep.ts:286`）加一句 `/conversation_history/` 的例外；後面基座講輸出與 `/large_tool_results/` 的部分原樣留著。
- */
-const BASE_GREP_LITERAL_HEAD_END = '\n\nReturns matching files';
-const BASE_GREP_LITERAL_HEAD_START = 'Search for a LITERAL text pattern across files (NOT regex).';
+/** 各工具基座原描述的第一句（升版絆索）。 */
+export const BASE_DESCRIPTION_HEADS = {
+  ls: 'Lists all files in a directory.',
+  read_file: 'Reads a file from the filesystem.',
+  write_file: 'Writes content to a file.',
+  edit_file: 'Performs exact string replacements in files.',
+  delete: 'Deletes a file or directory from the filesystem.',
+  glob: 'Find files matching a glob pattern, returning absolute paths.',
+  grep: 'Search for a LITERAL text pattern across files (NOT regex).',
+} as const;
 
-/** `grep`、`glob` 都不跟連結（#2193），模型要知道搜不到不等於沒有。 */
-const SYMLINKS_NOT_SEARCHED =
-  'Directory searches skip symbolic links; `read_file` can still open a link that stays inside the workspace.';
+const LS =
+  'List the direct entries of one directory. Use glob to find files by name, grep to search contents.';
 
-/**
- * 換進去的正規式說法：第一句**照 dsh 原句**（`grep.ts:286`），後面接一句 `/conversation_history/` 的例外。
- *
- * **偏離 dsh（理由 1：基座表達不出來）。** 兩處，都不是我們自己多寫說明：
- *
- * - **不搬 dsh 的輸出句。** dsh 接著講「Returns matching lines with line numbers, grouped by file. Returns up to N matches …」，
- *   那是 dsh 自己的輸出形狀；基座的 `grep` 有 `output_mode`（`files_with_matches`／`content`／`count`），後面那段基座原文（講輸出與 `/large_tool_results/`）照留，
- *   搬 dsh 的句子進來會跟它矛盾。
- * - **加 `/conversation_history/` 的例外句。** 工作區底下這一格路由是記憶體裡的 `StateBackend`，基座的 `grep` 在那裡是字面比對；
- *   描述若只說「正規式」，模型在那裡寫 `foo|bar` 會得到 0 筆並當成「沒有」。這是基座實際的行為，不是我們另外立的規則。
- *
- * 基座原文開頭那段講「regex metacharacters are ordinary characters」的文字，隨著被換掉的開頭一併拿掉，不補我們自己寫的轉義說明。
- */
-export const GREP_REGEXP_HEAD =
-  'Search file contents with a ripgrep regular expression.\n\n' +
-  'Files under `/conversation_history/` are the exception: they are searched as literal text.\n\n' +
-  SYMLINKS_NOT_SEARCHED;
+const WRITE_FILE =
+  'Create a file, or replace all of it. To change part of an existing file use edit_file.';
 
-/** 基座 `glob` 描述的第一句（`GLOB_TOOL_DESCRIPTION`，`dist/langsmith-zm0ILQsV.js`）。後面講 `*`、`**`、`?` 的一段原樣留著。 */
-const BASE_GLOB_HEAD = 'Find files matching a glob pattern, returning absolute paths.';
+const EDIT_FILE =
+  'Replace an exact string in a file. You must read the file before editing; keep its indentation and leave out line-number prefixes.';
 
-/**
- * 換進去的 `glob` 說法：第一句照 dsh `glob.ts:308`（「Find files, not directories, … including hidden and ignored files」），
- * 第二句照 dsh 的「in modification-time order」。**偏離（理由 1：基座表達不出來）**：dsh 的第二句還有「Returns up to N paths … a larger result keeps the first paths and reports where the complete list was saved」，
- * 那是外溢層（`tool-fs-search`，可關）的行為，不一定在，所以不寫；「absolute paths」「oldest first」是基座與我們實際的輸出。
- */
-export const GLOB_HEAD =
-  'Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. ' +
-  'Returns absolute paths in modification-time order, oldest first. ' +
-  SYMLINKS_NOT_SEARCHED;
+const DELETE = 'Delete a file or directory (recursively). Cannot be undone.';
 
-/** 基座 `read_file` 描述裡講預設行數的那一句（`READ_FILE_TOOL_DESCRIPTION`，`dist/langsmith-zm0ILQsV.js:1951-1963`）。 */
-const BASE_READ_DEFAULT = 'By default, it reads up to 100 lines';
+const GLOB =
+  'Find files (not directories) by path pattern, including hidden and ignored files, in modification-time order ' +
+  '(oldest first); skips symlinked directories. Use grep to search contents.';
 
-/** 基座 `read_file` 描述裡講行號格式的那一段。 */
-const BASE_READ_LINE_PREFIX =
-  'then two spaces, then the source line. Never include these line-number prefixes when editing.';
+const GREP =
+  'Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. ' +
+  'Use glob for file names, read_file for a file you already know.';
 
-/** 換進去的說法：分隔符照實際輸出，禁止範圍涵蓋 `write_file` 的 `content` 與 `edit_file` 的兩個字串參數。 */
-const READ_LINE_PREFIX =
-  'then a tab, then the source line. The number and the tab are not file content: ' +
-  'never include them in `write_file` content or in `edit_file` old_string or new_string.';
+function readFileDescription(readLimit: number): string {
+  return (
+    `Read a file. By default, it reads up to ${readLimit} lines; page long files with offset/limit. To find which file ` +
+    'or line has something, use grep. Each line is its number, a tab, then the content: never copy the number or tab into ' +
+    '`write_file` or `edit_file` strings. For images and PDFs pass `file_path` only.'
+  );
+}
 
 /** 基座檔案工具的原描述，每個進程算一次。 */
 let baseDescriptions: Readonly<Record<string, string>> | undefined;
@@ -122,58 +89,35 @@ function baseDescriptionsOf(): Readonly<Record<string, string>> {
   return baseDescriptions;
 }
 
-/** 在基座的原描述裡逐一換掉 `[from, to]`；找不到就拋，讓升版時的改動顯形。 */
-function swap(tool: string, ...swaps: readonly (readonly [string, string])[]): string {
-  return swaps.reduce((description, [from, to]) => {
-    if (!description.includes(from)) {
-      throw new Error(
-        `deepagents 的 ${tool} 工具描述不是預期的樣子，找不到「${from}」：升版後要對一次 fs-tool-descriptions.ts`,
-      );
-    }
-    return description.replace(from, to);
-  }, baseDescriptionsOf()[tool] ?? '');
-}
-
-/** `grep` 的描述：把基座講字面的開頭換成講正規式的。找不到基座的開頭就拋，同 {@link swap}。 */
-function grepRegexpDescription(): string {
-  const description = baseDescriptionsOf()['grep'];
-  const end = description?.indexOf(BASE_GREP_LITERAL_HEAD_END) ?? -1;
-  if (
-    description === undefined ||
-    !description.startsWith(BASE_GREP_LITERAL_HEAD_START) ||
-    end < 0
-  ) {
+function replace(tool: keyof typeof BASE_DESCRIPTION_HEADS, text: string): string {
+  const head = BASE_DESCRIPTION_HEADS[tool];
+  if (!(baseDescriptionsOf()[tool] ?? '').startsWith(head)) {
     throw new Error(
-      'deepagents 的 grep 工具描述不是預期的樣子，找不到講字面比對的開頭：升版後要對一次 fs-tool-descriptions.ts',
+      `deepagents 的 ${tool} 工具描述不是預期的樣子，開頭不是「${head}」：升版後要對一次 fs-tool-descriptions.ts`,
     );
   }
-  return `${GREP_REGEXP_HEAD}${description.slice(end)}`;
+  return text;
 }
 
 /**
  * 讀到哪（`read-continuation.ts`）與搜尋說明（`search-descriptions.ts`）掛上之後，基座檔案工具該用的描述。
  *
- * @param mounted - 這次組裝掛了哪幾顆。
- * @param options - `tool-fs` 設定（#1605）：`read_file` 描述裡的預設行數用 `readLimit`；缺席用 {@link READ_LIMIT}。
- * @returns 要交給 `createFilesystemMiddleware({ customToolDescriptions })` 的表；一顆都不用換時是 `undefined`（組成與基座逐位元組相同）。
+ * @param options - `tool-fs` 設定：`read_file` 描述裡的預設行數用 `readLimit`；缺席用 {@link READ_LIMIT}。
+ * @returns 要交給 `createFilesystemMiddleware({ customToolDescriptions })` 的表。
  */
 export function filesystemToolDescriptions(
   mounted: MountedDescriptionMiddleware,
   options?: Pick<FileToolsOptions, 'readLimit'>,
-): FilesystemToolDescriptions | undefined {
+): FilesystemToolDescriptions {
   const { readContinuation: readFile, searchDescriptions: search } = mounted;
-  if (!readFile && !search) return undefined;
   return {
+    ls: replace('ls', LS),
+    write_file: replace('write_file', WRITE_FILE),
+    edit_file: replace('edit_file', EDIT_FILE),
+    delete: replace('delete', DELETE),
     ...(readFile && {
-      read_file: swap(
-        'read_file',
-        [BASE_READ_DEFAULT, `By default, it reads up to ${options?.readLimit ?? READ_LIMIT} lines`],
-        [BASE_READ_LINE_PREFIX, READ_LINE_PREFIX],
-      ),
+      read_file: replace('read_file', readFileDescription(options?.readLimit ?? READ_LIMIT)),
     }),
-    ...(search && {
-      grep: grepRegexpDescription(),
-      glob: swap('glob', [BASE_GLOB_HEAD, GLOB_HEAD]),
-    }),
+    ...(search && { grep: replace('grep', GREP), glob: replace('glob', GLOB) }),
   };
 }
