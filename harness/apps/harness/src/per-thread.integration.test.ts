@@ -1761,7 +1761,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
     it('開關開：前台起動時不經宿主報 MCP（宿主只收組合行程的 mcp/client），只記一行為什麼', async () => {
       const down = [
         '- insert:',
-        '    - id: mcp-down',
+        '    - id: mcp',
         "      name: '@nexus/plugin-mcp'",
         `      config: ${JSON.stringify({
           serverName: 'down',
@@ -1781,12 +1781,14 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         .poll(() => running.log().includes(MCP_REPORT_COMPOSITION_NOTICE), { timeout: 30_000 })
         .toBe(true);
       await new Promise((resolve) => setTimeout(resolve, 10_000));
-      const mcpRowLines = running
-        .log()
+      const log = running.log();
+      expect(log).not.toContain('v2 的列 id 要等於插件 id');
+      const afterNotice = log
+        .slice(log.indexOf(MCP_REPORT_COMPOSITION_NOTICE))
         .split('\n')
         .map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''))
-        .filter((line) => line.startsWith('  mcp-down（'));
-      expect(mcpRowLines).toEqual([]);
+        .filter((line) => line.startsWith('  mcp（'));
+      expect(afterNotice).toEqual([]);
     }, 180_000);
 
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
