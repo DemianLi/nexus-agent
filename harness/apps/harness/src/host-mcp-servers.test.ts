@@ -95,12 +95,15 @@ describe('hostMcpServers', () => {
       wrap: 'guard',
     });
     expect(table['boxed']).toEqual({
-      server: { serverName: 'boxed', connection: { transport: 'stdio', command: '/bin/echo' } },
+      server: {
+        serverName: 'boxed',
+        connection: { transport: 'stdio', command: '/bin/echo', env: {} },
+      },
       wrap: 'sandbox',
     });
   });
 
-  it('stdio 相對的 command 與 cwd 照啟動器的 cwd 解成絕對（宿主的工作目錄不同）；不是字串的原樣交宿主拒', () => {
+  it('stdio 相對的 command 與 cwd 照啟動器的 cwd 解成絕對（宿主的工作目錄不同）；不是字串的原樣交宿主拒；沒寫 env 補 {}', () => {
     const table = hostMcpServers(
       [
         {
@@ -112,7 +115,10 @@ describe('hostMcpServers', () => {
         },
         {
           name: MCP,
-          config: { serverName: 'broken', connection: { transport: 'stdio', command: 5, cwd: 7 } },
+          config: {
+            serverName: 'broken',
+            connection: { transport: 'stdio', command: 5, cwd: 7, env: 'x' },
+          },
         },
       ],
       '/work',
@@ -121,11 +127,13 @@ describe('hostMcpServers', () => {
       transport: 'stdio',
       command: '/work/srv/bin/run',
       cwd: '/work/srv',
+      env: {},
     });
     expect(table['broken']?.server['connection']).toEqual({
       transport: 'stdio',
       command: 5,
       cwd: 7,
+      env: 'x',
     });
   });
 

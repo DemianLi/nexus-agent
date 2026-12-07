@@ -7,7 +7,8 @@
  *   驗不過的列在宿主是不能用，建表時印一行警告；同一列在對話行程那邊照舊由外掛報錯。只拿掉宿主不收、也不歸它管的 `approval`
  *   與 stdio 的 `sandbox`（後者換成 `wrap` 標記）。
  * - **範本**：憑證寫成 `{ credential, prefix? }` 的值原樣留著，由宿主在 `open` 當下從受管憑證檔代入。stdio 的 `command` 照 `PATH` 找成
- *   絕對路徑、相對的 `cwd` 照啟動器的 cwd 解（宿主不查 `PATH`，工作目錄也不同），同 `mcpHostRow`。
+ *   絕對路徑、相對的 `cwd` 照啟動器的 cwd 解（宿主不查 `PATH`，工作目錄也不同），同 `mcpHostRow`；沒寫的 `env` 補成 `{}`（同 zod 的預設，
+ *   宿主的範本要它是物件）。
  * - **包裝**：宣告了 `sandbox` 的 stdio 標 `wrap: "sandbox"`；其餘 stdio 在 per-thread 下由守衛包裝（`assembly-root.ts` 一律掛 guard），標
  *   `wrap: "guard"`。宿主還不會包，標了的列在宿主是不能用、`open` 回錯（demian 2026-12-08 核可，#2699 留言 7490768845）；http 不包。
  *
@@ -68,6 +69,7 @@ function hostMcpServer(config: Fields, cwd: string): HostMcpServer {
       ...rest,
       connection: {
         ...stdio,
+        ...(stdio['env'] === undefined && { env: {} }),
         command:
           typeof command === 'string'
             ? resolveOnPath(command, typeof path === 'string' ? path : undefined, childCwd)

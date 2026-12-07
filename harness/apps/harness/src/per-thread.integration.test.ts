@@ -1855,7 +1855,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       await expect.poll(() => assemblyWarnings().length, { timeout: 30_000 }).toBe(1);
       expect(assemblyWarnings()[0]).toContain('MCP 伺服器 "down"');
       expect(assemblyWarnings()[0]).toContain(
-        'Failed to connect to stdio server "down" in auto mode: SdkError: Connection closed',
+        'servers.down 不能用：這一列宣告了 guard 包裝；包裝還在對話行程那邊，宿主不重做，不連線',
       );
     }, 180_000);
 
