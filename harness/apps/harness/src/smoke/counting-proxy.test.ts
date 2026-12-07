@@ -24,7 +24,7 @@ afterEach(async () => {
   upstreamSeen.length = 0;
 });
 
-async function start(cap: number): Promise<CountingProxy> {
+async function start(cap: number, minIntervalMs?: number): Promise<CountingProxy> {
   upstream = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -41,7 +41,11 @@ async function start(cap: number): Promise<CountingProxy> {
   });
   await new Promise<void>((resolve) => upstream!.listen(0, '127.0.0.1', resolve));
   const { port } = upstream.address() as AddressInfo;
-  proxy = await startCountingProxy({ upstream: `http://127.0.0.1:${String(port)}/v1`, cap });
+  proxy = await startCountingProxy({
+    upstream: `http://127.0.0.1:${String(port)}/v1`,
+    cap,
+    ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
+  });
   return proxy;
 }
 
@@ -64,7 +68,13 @@ describe('計數代理', () => {
     ]);
     expect(counting.forwardedPosts()).toBe(1);
     expect(counting.requests()).toEqual([
-      { method: 'POST', path: '/chat/completions', status: 200, blocked: false },
+      {
+        method: 'POST',
+        path: '/chat/completions',
+        status: 200,
+        blocked: false,
+        forwardedAt: expect.any(Number) as number,
+      },
     ]);
     expect(JSON.stringify(counting.requests())).not.toContain('test-key');
   });
@@ -90,5 +100,36 @@ describe('計數代理', () => {
     expect(reply.status).toBe(502);
     expect(counting.requests()[0]).toMatchObject({ status: 502, blocked: false });
     expect(counting.forwardedPosts()).toBe(1);
+  });
+
+  it('上一個 POST 的計時器晚觸發：下一個從它實際轉出的時刻起算，轉出間隔不小於 minIntervalMs', async () => {
+    const minIntervalMs = 100;
+    const counting = await start(5, minIntervalMs);
+    await post(counting.baseUrl, '1');
+    const firstAt = counting.requests()[0]!.forwardedAt!;
+    const second = post(counting.baseUrl, '2');
+    setTimeout(
+      () => {
+        while (Date.now() < firstAt + minIntervalMs + 30);
+      },
+      Math.max(0, firstAt + minIntervalMs - 10 - Date.now()),
+    );
+    await second;
+    await post(counting.baseUrl, '3');
+    const at = counting.requests().map((request) => request.forwardedAt!);
+    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(minIntervalMs + 20);
+    expect(at[2]! - at[1]!).toBeGreaterThanOrEqual(minIntervalMs);
+  });
+
+  it('同時進來的 POST 排隊轉出，相鄰兩個的轉出間隔都不小於 minIntervalMs', async () => {
+    const minIntervalMs = 50;
+    const counting = await start(5, minIntervalMs);
+    await Promise.all(['1', '2', '3'].map((body) => post(counting.baseUrl, body)));
+    const at = counting
+      .requests()
+      .map((request) => request.forwardedAt!)
+      .sort((a, b) => a - b);
+    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(minIntervalMs);
+    expect(at[2]! - at[1]!).toBeGreaterThanOrEqual(minIntervalMs);
   });
 });

@@ -600,10 +600,13 @@ describe('已知的偏離', () => {
 
 describe('設定（#453）', () => {
   it('maxFiles 不是正的安全整數就讓載入失敗', () => {
-    for (const maxFiles of [0, 1.5, Number.POSITIVE_INFINITY, -1]) {
+    for (const maxFiles of [0, 1.5, Number.POSITIVE_INFINITY, -1, Number.NaN, 2 ** 53, '3', null]) {
       const result = Config.safeParse({ maxFiles });
       expect(result.success, String(maxFiles)).toBe(false);
-      expect(JSON.stringify(result.error?.issues)).toContain('positive integer maxFiles');
+      expect(
+        result.error?.issues.map(({ message, path }) => ({ message, path })),
+        String(maxFiles),
+      ).toEqual([{ message: 'present requires a positive integer maxFiles', path: ['maxFiles'] }]);
     }
   });
 

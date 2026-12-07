@@ -453,7 +453,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 | 清單上有一列不受 `ROW_RULES` 管 | 不過 |
 | 相容葉還在出貨清單裡 | 不過（K14：不進出貨） |
 
-**現況（#3383 第 1 項）**：gate 在 `harness/apps/harness/src/switch-gate.ts`，`migrated-plugin-gate.ts` 已拿掉。比上表多定了三件：#3382 去處是「變成插件」或「拿掉」而還沒做的非函式列也算不過；相容葉今天沒有實體，以列 id 或 specifier 含 `compat` 認；切換的判定點是 `process-model` 不是 `single`。上面七項新套件都有格；設定有表單帶不出來的限制的插件列在 `CONFIG_FORM_GAPS`（#3614），套件放行、gate 仍當違規列出，切換前要收掉。
+**現況（#3383 第 1 項）**：gate 在 `harness/apps/harness/src/switch-gate.ts`，`migrated-plugin-gate.ts` 已拿掉。比上表多定了三件：#3382 去處是「變成插件」或「拿掉」而還沒做的非函式列也算不過；相容葉今天沒有實體，以列 id 或 specifier 含 `compat` 認；切換的判定點是 `process-model` 不是 `single`。上面七項新套件都有格；設定有表單帶不出來的限制的插件列在 `CONFIG_FORM_GAPS`，套件放行、gate 仍當違規列出；這張表現在是空的。JSON Schema 講不出來、又不能放寬的 `refine`，插件在那個節點上用 `.meta(declareSubmitChecks(…))`（`@nexus/sdk/v2`）宣告「提交時由伺服器查」，`configToJsonSchema` 的結果仍是 `partial`、宣告列在 `submitChecks`，套件的設定表單格認得宣告、判過（#3614）。
 
 ### 14.3 切換那一刻改哪幾處
 

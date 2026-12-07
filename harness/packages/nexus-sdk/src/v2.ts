@@ -201,3 +201,4 @@ export { HOOKS, NO_VALUE, defineHooks } from './hooks.js';
 export type { HookContract, HookName } from './hooks.js';
 export { contractOf } from './manifest.js';
 export type { Contract, Manifest } from './manifest.js';
+export { declareSubmitChecks } from './submit-checks.js';
