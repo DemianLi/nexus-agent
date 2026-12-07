@@ -1335,7 +1335,6 @@ async function startServer(
     .create(
       trialInvocation,
       // per-thread 的對話行程與前台，試組都不在這一個行程裡自己連 MCP server；對話行程也不等還沒接上的宿主：用試組專用的門面，見 `mcp-trial-host-bridge.ts`。
-      // 連不上的 server 由前台開始聽之後經宿主再報一次（`per-thread-mcp-report.ts`）。
       {
         session: {
           ...(tree.awaitingKernel && { kernelRowsPending: true }),
@@ -2656,7 +2655,6 @@ async function startServer(
   // 已儲存 vs 執行中的對照：寫成功才講，寫不進去的警告已經在上面記過。
   if (startupSnapshotWritten) log(describeSnapshot(startupSnapshot, pluginSnapshotPath(env)));
 
-  // per-thread 的前台：起動前的試組不連 MCP，開始聽之後經宿主把 MCP 列再組一次，連不上的照 single 那一段印一次，不擋起動。
   const mcpHostReport =
     options.front === undefined
       ? undefined

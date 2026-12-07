@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { LoadedPluginConfig } from './plugin-config.js';
 import { mcpReportLines, startMcpHostReport } from './per-thread-mcp-report.js';
 
-/** 只夠 `createHostBridge().attach` 用的宿主連線：`ready()` 之前一直在連。 */
 function fakeHost() {
   const listeners: (() => void)[] = [];
   const host = {
