@@ -1232,6 +1232,8 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(expected).toHaveLength(1);
     expect(expected[0]).toContain('MCP 伺服器 "down"');
     expect(expected[0]).toContain('Failed to connect to stdio server "down" in auto mode: ');
+    expect(single.log()).not.toContain('[MCP] 沒拿到連宿主的 token');
+    expect(single.log()).not.toContain(MCP_REPORT_COMPOSITION_NOTICE);
 
     const running = await start([{ content: '好' }, { content: '好' }], down);
     const client = await clientOf(await running.loginUrl(1));
@@ -1246,6 +1248,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     await turn(client, 'thread-d1', '你好');
     await turn(client, 'thread-d2', '你好');
     expect(startupRowLines(running.log())).toHaveLength(1);
+    expect(running.log()).not.toContain(MCP_REPORT_COMPOSITION_NOTICE);
   }, 180_000);
 
   it('憑證值出現在工具結果裡時被遮：受管憑證經宿主起的 server 環境交進去，成功結果回出來時不含原值', async () => {

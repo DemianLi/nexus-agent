@@ -2672,11 +2672,7 @@ async function startServer(
           warn,
           probe: async (hostBridge) => {
             const probe = await assembly.create(trialInvocation, {
-              session: {
-                ...(tree.awaitingKernel && { kernelRowsPending: true }),
-                mcpPool,
-                hostBridge,
-              },
+              session: { mcpPool, hostBridge },
             });
             try {
               return mcpReportLines(loaded, probe);

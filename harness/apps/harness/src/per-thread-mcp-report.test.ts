@@ -87,6 +87,30 @@ describe('startMcpHostReport', () => {
     expect(warn.mock.calls).toEqual([['[MCP] 起動後經宿主試連 MCP server 失敗：組不起來']]);
   });
 
+  it('收尾之後才拋：不印', async () => {
+    let fail: (error: Error) => void = () => {};
+    const { host, warn, report } = started(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    host.ready();
+    await tick();
+    const closing = report.close();
+    fail(new Error('太晚了'));
+    await closing;
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('close 第一次關宿主連線，第二次什麼都不做', async () => {
+    const { host, report } = started(() => Promise.resolve([]));
+    await report.close();
+    expect(host.closed).toBe(1);
+    await report.close();
+    expect(host.closed).toBe(1);
+  });
+
   it('沒拿到 token：記一行、不連也不組', async () => {
     const { warn, probe, report } = started(() => Promise.resolve(['不該印']), null);
     await report.done;
