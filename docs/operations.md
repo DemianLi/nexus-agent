@@ -1919,7 +1919,15 @@ nexus-agent serve --process-model per-thread
   - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。宿主的取用最多等 5 秒，起得慢的 server 報 `still connecting after <ms>ms`；`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）才報，沒有自己的上限。
   - 一個前台報一次，對話行程不報；前台被監督行程重起時再報一次。thread 組裝時的 `[組裝] thread … 警告：` 兩種模式都照舊。
   - 宿主的連線不回收（[`host-mcp.md`](host-mcp.md)〈stdio〉的「池不回收」），所以這一次 `open` 會讓 stdio server 在起動時就起在宿主底下（連得上的也是），之後的對話共用它。
-  - **組合模式（`composition` 開著）不報**：宿主帶 `--mcp-composition-only`，前台的 `open` 一律回 `denied`，照常報會把每一列都印成連不上。前台改記一行 `[MCP] 組合模式開著：MCP 只由組合行程代發，起動時不報連不上的 MCP server，要等 thread 組裝時才看得到`。
+  - **組合模式（`composition` 開著）起動時不報，要等 thread 組裝時才看得到**：宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的呼叫，前台的 `open` 一律回 `denied`（`mcp/client 只收組合行程的呼叫`）。
+    - 起動時：前台不 `open`（照常報的話每一列都會印成連不上），改記一行 `[MCP] 組合模式開著：宿主的 mcp/client 只收組合行程，起動時不報連不上的 MCP server，要等 thread 組裝時才看得到`。
+    - thread 組裝時：對話行程不經宿主、也不經連線池，每條 thread 組裝時自己用 TS 連一份，連不上的每條 thread 各記一行 `[組裝] thread "…" 警告：<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`，原因句跟 `single` 逐字相同（`in auto mode:` 之後也是 TS 的字，不是宿主的）；這條對話沒有這一列的工具。
+    - **這是缺陷，不是設計**：葉子交給插件的 thread 是另造的物件（`leaf-tree.ts` 的 `adoptKernelThreadSource`），宿主給的介面（連線池、宿主列、憑證、沙箱與守衛包裝）都按原本那條 thread 查（`hostInterfaceOf`），所以查不到，退回在葉子裡自己連。照程式推（沒有實跑）：引用憑證的列連不上（「這個入口沒有提供憑證服務」），宣告了 `sandbox` 的列連不上（「這個宿主沒有沙箱」），其餘 stdio server 不套守衛、由葉子自己起。組合模式出貨不開；切換前要修。
+    - 改由組合行程代發（宿主的 `servers` 名字表、組合行程提供的 `mcp.*`）是 [#2699](https://github.com/DemianLi/nexus-agent/issues/2699) 的範圍。它接上之後，起動時改由前台經監督行程請一個組合行程代開、照上面的字報一次（[#3814](https://github.com/DemianLi/nexus-agent/issues/3814)）。
+- **寫了 `failOnStartupError: true` 的 MCP 列連不上**（跟 `single` 不同，是宣告的偏差）：
+  - 兩種模式都不讓 serve 起不來：MCP 不在必掛名單裡，那一列掉了，其餘照樣起來。
+  - `single`：起動試組就掉，印 `警告：1 列沒有掛上，其餘照樣起來：`；之後每條新對話都不掛、不再試，要重啟 serve 或改那一列的設定才再試（〈MCP server 要的憑證〉那一段）。
+  - `per-thread`：前台與對話行程起動時的試組不連線，這一列不會在試組掉。前台開始聽之後的那一次 `open` 照上面報一次同樣的 `警告：1 列沒有掛上…`（組合模式開著時沒有這一次，見上一條）。之後每條 thread 組裝時各試一次，連不上就那一條不掛、伺服器日誌各記一行 `[組裝] thread "…" 這一條沒掛上：…`。
 - **試組掉了的列每個行程各記各的**：前台起動時試組掉了的列，每個新起的對話行程會再試一次；同一個行程裡設定沒變就不再試，改了才重試。
   `single` 整台記一份，只試一次。多試的那一次代價是那一列自己的 `apply`，實測跟沒有掉列的試組分不出差別（量測雜訊之內）。
 - **「啟動時讀一次」的列**（例如 `thread-title`）改了：寫入口回 `restart`，落盤開著時，前台在下一次綁上或放掉一條 thread 時記一次「已儲存，待重啟」（落盤關掉時 `per-thread` 不記這一句，見 [#2529](https://github.com/DemianLi/nexus-agent/issues/2529)）。在 `per-thread` 下：
@@ -1997,7 +2005,7 @@ nexus-agent serve --process-model per-thread
     - 同一份環境解得出代理（`HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY`，解法與模型請求那條相同）：那一列多一個 `proxy`。解的環境與模型請求看的是同一份：帶 `--live` 時是行程環境加上兩層 `.env`（目前資料夾、harness home；行程環境優先，其次目前資料夾，最後 home），沒帶 `--live` 只有行程環境。`.env` 的值不會進行程環境，監督行程與子行程繼承的環境不變。任何一份 `.env` 壞了（設了只有啟動環境能設的名字，目前資料夾那份設代理也算），啟動器就丟錯，不再等前台起來才丟。
     - 沒設 `NODE_EXTRA_CA_CERTS`：那一列不帶 `roots`，宿主不信任任何 https 憑證：網址是 https 的 MCP server 連不上，錯誤訊息指名 `NODE_EXTRA_CA_CERTS`；http 與 stdio 的 server 照常。只設代理、沒設根，那一列只帶 `proxy`。
     - `NODE_EXTRA_CA_CERTS` 指的檔讀不了、是空檔或裡面有認不得的憑證：`mcp` 插件照常掛上，改用空信任庫，標準錯誤記一行 `nexus-host: mcp 警告：…`（指名檔案與原因）；https 的 MCP server 在 `open` 時被拒，錯誤訊息同樣指名檔案與原因，http 與 stdio 的 server 照常。
-    - **per-thread 的對話行程連 MCP 一律走宿主**（`mcp` 沒掛上時，工具連不上，不退回 TS 自己連）：每條對話向宿主 `open` 一份綁定，同一份設定整台共用一份連線。單行程（`single`）與 CLI 不經宿主，照舊由 TS 自己連；前台與對話行程起動前的試組用不連線的門面，不連任何 server。前台開始聽之後經宿主各 `open` 一次（組合模式開著時不做），見上面「連不上的 MCP server 在開始聽之後才報」。
+    - **per-thread 的對話行程連 MCP 一律走宿主**（`mcp` 沒掛上時，工具連不上，不退回 TS 自己連；組合模式開著時例外，見〈行程模型：`single` 與 `per-thread`〉）：每條對話向宿主 `open` 一份綁定，同一份設定整台共用一份連線。單行程（`single`）與 CLI 不經宿主，照舊由 TS 自己連；前台與對話行程起動前的試組用不連線的門面，不連任何 server。前台開始聽之後經宿主各 `open` 一次（組合模式開著時不做），見上面「連不上的 MCP server 在開始聽之後才報」。
     - 宿主重起（崩潰、被監督行程重起）時，對話行程自己重連宿主（重連間隔封頂 1 秒），執行中的 MCP 工具呼叫回「結果不明」、不自動重送；呼叫進來時綁定還沒回來的，最多等 5 秒，到了回 `server is disconnected`。
   - 宿主只在起來時讀這個檔。環境變了之後（包括帶 `--live` 時 `.env` 裡的代理），要重起 serve 才會重寫並讀到；單獨結束宿主行程，監督行程重起的宿主讀的是同一份舊檔。前台被重起時會重讀 `.env`、模型請求吃到新的代理，宿主清單不會跟著重讀，兩邊要等 serve 重起才一致。
   - 檔案是 JSON 陣列，一列一個插件：`name`（必填）、`config`（選填，交給插件自己判）、`disabled`（選填，`true` 或 `false`；`null` 當沒寫）。
