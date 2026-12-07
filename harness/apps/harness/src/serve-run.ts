@@ -2666,7 +2666,8 @@ async function startServer(
   // 已儲存 vs 執行中的對照：寫成功才講，寫不進去的警告已經在上面記過。
   if (startupSnapshotWritten) log(describeSnapshot(startupSnapshot, pluginSnapshotPath(env)));
 
-  const composition = startupSetting(plugins, processModelPlugin).composition;
+  const composition =
+    options.front !== undefined && startupSetting(plugins, processModelPlugin).composition;
   if (composition) warn(MCP_REPORT_COMPOSITION_NOTICE);
   const mcpHostReport =
     options.front === undefined || composition
