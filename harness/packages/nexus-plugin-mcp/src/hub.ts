@@ -118,7 +118,10 @@ export const CITATION_PROMPT =
   'If the result gives only titles or links and no content, say you could not read the content and give the links; ' +
   'do not describe what those documents presumably say or fill in a typical process. ' +
   'If the result says nothing was found, say so first, naming what you looked for; ' +
-  'you may then ask one clarifying question, but do not ask instead of saying nothing was found.';
+  'you may then ask one clarifying question, but do not ask instead of saying nothing was found. ' +
+  'Claim a lookup, retry or check only if you called a tool this turn. ' +
+  'While tools are available, query again rather than reuse old results; ' +
+  'if you reuse one, state its age and whether it came from a compacted summary.';
 
 /**
  * 提示詞裡的「外部內容」一句：

@@ -904,6 +904,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: ^2.3.1
         version: 2.3.1
+      '@nexus/agent-loop':
+        specifier: workspace:*
+        version: link:../nexus-agent-loop
       '@nexus/approval-channel':
         specifier: workspace:*
         version: link:../nexus-approval-channel
@@ -916,6 +919,9 @@ importers:
       '@nexus/sdk':
         specifier: workspace:*
         version: link:../nexus-sdk
+      '@nexus/session':
+        specifier: workspace:*
+        version: link:../nexus-session
       '@nexus/subprocess':
         specifier: workspace:*
         version: link:../nexus-subprocess

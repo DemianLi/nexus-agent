@@ -13,7 +13,9 @@
 import type { Tool } from '@modelcontextprotocol/client';
 import { CHANNEL_SERVICE } from '@nexus/approval-channel';
 import type { ApprovalChannel } from '@nexus/approval-channel';
+import type { AgentLoop } from '@nexus/agent-loop';
 import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
+import type { SessionLookupService } from '@nexus/session';
 import {
   FIRST_CONNECT_WAIT_MS,
   MCP_CREDENTIALS_SERVICE,
@@ -58,6 +60,8 @@ import type {
   SdkClient,
 } from '@nexus/mcp-pool';
 import { asAbort, ensureHub } from './hub.js';
+import { MCP_TOOLS_NOTICE_NAME, createToolsNotices } from './tools-notice.js';
+import type { ToolsNotices } from './tools-notice.js';
 import { HostMcpClient } from './host-pool.js';
 import type { HostCaller } from './host-pool.js';
 import type { McpResourceRequest, McpSource } from './hub.js';
@@ -308,6 +312,7 @@ export async function mountServer(
   thread: ToolThread,
   declared: McpConfig,
   hosts: McpHostInterfaces = {},
+  notices: ToolsNotices = createToolsNotices(),
 ): Promise<void> {
   const { serverName } = declared;
   // 名字先佔住，在連線之前：重名是設定寫錯，不是伺服器不在，這一列失敗、不收成警告。
@@ -356,7 +361,12 @@ export async function mountServer(
   // 沒走宿主時：宿主給了連線池（serve，#1677）就向池取用，一份設定整台一份連線；沒給（CLI）照舊這次組裝自己連。
   const pool = throughHost ? undefined : await hosts[MCP_POOL_SERVICE]?.forThread(thread);
   if (pool !== undefined) {
-    await applyShared(thread, config, await pool.acquire(config, elicitation, credentials));
+    await applyShared(
+      thread,
+      config,
+      await pool.acquire(config, elicitation, credentials),
+      notices,
+    );
     return;
   }
   let hostClient: HostMcpClient | undefined;
@@ -447,6 +457,9 @@ export async function mountServer(
           name: `mcp-tools-guard:${serverName}`,
         },
       ),
+    );
+    registered.push(
+      notices.register(thread, serverName, () => !(current.gaveUp || hostClient?.hidden === true)),
     );
     unregisterSource = ensureHub(thread).add(
       resourceSource(serverName, instructions, config.toolCallTimeoutMs, () => {
@@ -556,6 +569,7 @@ async function applyShared(
   thread: ToolThread,
   config: McpConfig,
   { shared, error: connectError }: Acquired,
+  notices: ToolsNotices,
 ): Promise<void> {
   const { serverName } = config;
   const { label, supervisor, redactor } = shared;
@@ -593,6 +607,7 @@ async function applyShared(
         },
       ),
     );
+    registered.push(notices.register(thread, serverName, () => !supervisor.gaveUp));
     instructions = listing.instructions;
   } catch (error) {
     for (const undo of registered.reverse()) undo();
@@ -629,6 +644,11 @@ async function applyShared(
 export type McpToolsHandle = Pick<ToolRegistry, 'threadSource'>;
 
 const tools = defineHandle<McpToolsHandle>()('tools', '^2.12.0');
+const agentLoop = defineHandle<Pick<AgentLoop, 'preStep'>>()('agentLoop', '^1.0.0');
+const sessionLookup = defineHandle<Pick<SessionLookupService, 'forCall'>>()(
+  'sessionLookup',
+  '^1.0.0',
+);
 
 /** 宿主介面的 handle 宣告：選配，`provider: host`。缺席時那個介面當宿主沒提供（行為同今天）。 */
 const hostInterface = <const N extends string, T>(token: N) =>
@@ -661,9 +681,18 @@ export const manifest = defineManifestV2({
   version: '0.6.0',
   owner: '平台團隊',
   contract: 'v2',
-  hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section'),
+  hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section', 'agentLoop/preStep'),
   provides: [],
-  consumes: [tools, hostPool, hostRowInterface, hostCredentials, hostSandbox, hostGuard],
+  consumes: [
+    tools,
+    agentLoop,
+    sessionLookup,
+    hostPool,
+    hostRowInterface,
+    hostCredentials,
+    hostSandbox,
+    hostGuard,
+  ],
   config: mcpConfigSchema,
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
@@ -695,11 +724,23 @@ export const plugin = definePluginV2({
       [MCP_SANDBOX_SERVICE]: handles[MCP_SANDBOX_SERVICE],
       [MCP_GUARD_SERVICE]: handles[MCP_GUARD_SERVICE],
     };
-    registry.threadSource((thread) => mountServer(thread, config, hosts), {
+    const notices = createToolsNotices();
+    registry.threadSource((thread) => mountServer(thread, config, hosts, notices), {
       services: HOST_SERVICES,
     });
+    try {
+      handles.agentLoop.preStep(
+        `${MCP_TOOLS_NOTICE_NAME}-${config.serverName}`,
+        notices.listener((invocation) => handles.sessionLookup.forCall(invocation)),
+      );
+    } catch (error) {
+      if (!DUPLICATE_LISTENER.test(String(error))) throw error;
+    }
   },
 });
+
+/** 同一個 serverName 的兩列：後掛那一列的 listener 名撞名（`@nexus/agent-loop` 的 `provider.ts`），它自己會在組 thread 時因重名失敗，不必在這裡先掉。 */
+const DUPLICATE_LISTENER = /不能再登記同名的 listener/u;
 
 export const apply = plugin.apply;
 

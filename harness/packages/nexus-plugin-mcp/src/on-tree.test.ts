@@ -109,14 +109,16 @@ describe('mountServer（樹上）', () => {
   });
 });
 
+const noLoop = {
+  log: { info: () => undefined },
+  agentLoop: { preStep: () => () => undefined },
+  sessionLookup: { forCall: () => ({ kind: 'none' }) as never },
+};
+
 describe('apply（行程級）', () => {
   it('宿主的工具接縫沒有 threadSource：拋', () => {
     expect(() => {
-      apply(
-        { log: { info: () => undefined }, tools: {} },
-        unreachableConfig('srv'),
-        new AbortController().signal,
-      );
+      apply({ ...noLoop, tools: {} }, unreachableConfig('srv'), new AbortController().signal);
     }).toThrow('mcp 要宿主的 tools.threadSource()');
   });
 
@@ -124,7 +126,7 @@ describe('apply（行程級）', () => {
     let registered = 0;
     apply(
       {
-        log: { info: () => undefined },
+        ...noLoop,
         tools: {
           threadSource: () => {
             registered += 1;
@@ -138,20 +140,24 @@ describe('apply（行程級）', () => {
     expect(registered).toBe(0);
   });
 
-  it('manifest 是 v2，取 tools 與五個 provider: host 的選配介面', () => {
+  it('manifest 是 v2，取 tools、agentLoop、sessionLookup 與五個 provider: host 的選配介面', () => {
     expect(manifest.contract).toBe('v2');
     expect(manifest.consumes.map((consume) => consume.token)).toEqual([
       'tools',
+      'agentLoop',
+      'sessionLookup',
       'mcp.pool@1',
       'mcp.host-row@1',
       'mcp.credentials@1',
       'mcp.sandbox-wrapper@1',
       'mcp.guard-wrapper@1',
     ]);
-    for (const consume of manifest.consumes.slice(1)) {
+    for (const consume of manifest.consumes.slice(3)) {
       expect(consume).toMatchObject({ optional: true, provider: 'host' });
     }
-    expect(manifest.consumes[0]?.provider).toBeUndefined();
+    for (const consume of manifest.consumes.slice(0, 3)) {
+      expect(consume.provider).toBeUndefined();
+    }
   });
 });
 

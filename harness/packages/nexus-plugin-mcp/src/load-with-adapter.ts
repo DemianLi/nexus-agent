@@ -56,6 +56,8 @@ function mcpRow(owner: string): NexusPlugin<McpConfig> {
       mcp.apply(
         {
           log: { info: () => undefined },
+          agentLoop: { preStep: () => () => undefined },
+          sessionLookup: { forCall: () => ({ kind: 'none' }) as never },
           [MCP_POOL_SERVICE]: hostInterface(MCP_POOL_SERVICE),
           [MCP_HOST_ROW_SERVICE]: hostInterface(MCP_HOST_ROW_SERVICE),
           [MCP_CREDENTIALS_SERVICE]: hostInterface(MCP_CREDENTIALS_SERVICE),
