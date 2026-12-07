@@ -111,6 +111,22 @@ describe('startMcpHostReport', () => {
     expect(host.closed).toBe(1);
   });
 
+  it('連線沒建起來（connect 回 undefined）：收尾照樣落定、不組不印', async () => {
+    const warn = vi.fn<(line: string) => void>();
+    const probe = vi.fn(() => Promise.resolve(['不該印']));
+    const report = startMcpHostReport({
+      token: 'token',
+      hostSocket: '/nonexistent/host.sock',
+      warn,
+      probe,
+      connect: () => undefined,
+    });
+    await report.close();
+    await report.done;
+    expect(probe).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('沒拿到 token：記一行、不連也不組', async () => {
     const { warn, probe, report } = started(() => Promise.resolve(['不該印']), null);
     await report.done;
