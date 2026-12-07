@@ -110,6 +110,25 @@ export function accessOfHeader(header: StoredSessionHeader): StoredThreadAccess 
 }
 
 /**
+ * 冷讀一條 thread 的設定檔與擁有者（帳號閘、嵌入閘問的那一支）。子代理的會話 header 不記擁有者，照它的父會話的 header 判；
+ * 父會話讀不到時當沒有擁有者。
+ *
+ * @returns 磁碟上沒有 `threadId` 回 `undefined`。
+ * @throws `readHeader` 拋的原樣拋。
+ */
+export async function storedAccessOf(
+  threadId: string,
+  readHeader: (threadId: string) => Promise<StoredSessionHeader | undefined>,
+): Promise<StoredThreadAccess | undefined> {
+  const header = await readHeader(threadId);
+  if (header === undefined) return undefined;
+  if (!isSubagentSessionHeader(header)) return accessOfHeader(header);
+  const parent =
+    header.parentSession === undefined ? undefined : await readHeader(header.parentSession);
+  return parent === undefined ? { profile: 'full' } : accessOfHeader(parent);
+}
+
+/**
  * 一份列得出來嗎：root、`cwd` 對得上。判準見檔頭的「列出來的每一列都要切得過去」。
  *
  * 列表與內容搜尋（`thread-search.ts`）共用這一支：

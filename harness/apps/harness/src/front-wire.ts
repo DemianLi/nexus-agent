@@ -42,6 +42,8 @@ import {
   principalHeaders,
 } from './forwarded-principal.js';
 import type { FrontForwarder } from './front-forward.js';
+import { isRecord } from './is-record.js';
+import type { StoredThreadAccess } from './session-list.js';
 import { StreamCutError } from './sse-response.js';
 import type { EnsureOutcome, SupervisorClient } from './supervisor-client.js';
 import type { OpenMode } from './supervisor-protocol.js';
@@ -634,8 +636,22 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   };
 }
 
+/** 對話行程 `access` 回的那一格：設定檔，與帳號或嵌入身分的擁有者（選填）。 */
+function isThreadAccess(value: unknown): value is StoredThreadAccess {
+  if (!isRecord(value) || (value.profile !== 'full' && value.profile !== 'embed')) return false;
+  const { owner } = value;
+  if (owner === undefined) return true;
+  if (!isRecord(owner) || typeof owner.userId !== 'string') return false;
+  return (
+    owner.kind === 'account' ||
+    (owner.kind === undefined &&
+      typeof owner.embedder === 'string' &&
+      typeof owner.loginSessionSha256 === 'string')
+  );
+}
+
 /**
- * 前台封存時問對話行程的那一組（{@link WireHandlerOptions.threadActivityElsewhere}）：沒有行程就是閒著、停無可停；
+ * 前台封存時問對話行程的那一組（{@link WireHandlerOptions.threadActivityElsewhere}）：沒有行程就是閒著、停無可停、沒有沒落盤的 thread；
  * 連不上而行程剛好走了也一樣。其餘的錯照拋：`activity` 拋了封存不寫，`stop` 拋了封存照舊、由封存那一側講一聲（`ArchiveDeps.stop`）。
  */
 export function threadActivityOverSocket(
@@ -644,12 +660,12 @@ export function threadActivityOverSocket(
 ): NonNullable<WireHandlerOptions['threadActivityElsewhere']> {
   async function call(
     threadId: string,
-    action: 'activity' | 'stop' | 'release',
+    action: 'activity' | 'access' | 'stop' | 'release',
   ): Promise<Response | undefined> {
     const socket = supervisor.socketOf(threadId);
     if (socket === undefined) return undefined;
     const request = new Request(`http://localhost${internalThreadPath(threadId, action)}`, {
-      method: action === 'activity' ? 'GET' : 'POST',
+      method: action === 'activity' || action === 'access' ? 'GET' : 'POST',
     });
     let response: Response;
     try {
@@ -681,6 +697,16 @@ export function threadActivityOverSocket(
     release: async (threadId) => {
       const response = await call(threadId, 'release');
       await response?.body?.cancel();
+    },
+    access: async (threadId) => {
+      const response = await call(threadId, 'access');
+      if (response === undefined) return undefined;
+      const body = (await response.json()) as { access?: unknown };
+      if (body.access === null) return undefined;
+      if (!isThreadAccess(body.access)) {
+        throw new Error(`thread "${threadId}" 的對話行程回的 access 認不得`);
+      }
+      return body.access;
     },
   };
 }
