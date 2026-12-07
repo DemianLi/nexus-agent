@@ -1,14 +1,3 @@
-/**
- * 帳號的 HTTP 路由，都在前台：
- *
- * - **登入之前**：登入、符記登入、登出。
- * - **登入之後**：改自己的密碼（必須改密碼的登入也進得來），與帳號管理（{@link ACCOUNTS_PATH} 底下，必須改密碼的登入進不來）。
- *   哪些角色打得到照 `route-roles.ts` 的表；打得到之後能動哪個帳號照 {@link mayManage}。沒有改角色的路由，也不能對自己停用、啟用或發符記。
- * - **帳號異動每一筆記稽核**（`account-audit.ts`），寫不進去回 500；發符記時稽核沒寫成就不交出符記，稽核裡沒有符記的值。
- *
- * @module
- */
-
 import {
   ACCOUNT_PASSWORD_PATH,
   ACCOUNT_ROLES,
@@ -52,7 +41,6 @@ export function isAccountAuthPath(pathname: string): boolean {
   );
 }
 
-/** 買方管理員管一般使用者，開發者管理員管兩種管理員帳號；一般使用者誰都不管。 */
 export function mayManage(actor: AccountRole, target: AccountRole): boolean {
   if (actor === 'buyer-admin') return target === 'user';
   if (actor === 'developer-admin') return target !== 'user';

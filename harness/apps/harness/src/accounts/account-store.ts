@@ -133,9 +133,6 @@ export class AccountStore {
     return account === undefined || this.#disabled(account, this.#now());
   }
 
-  /**
-   * @param input.mustChangePassword - 第一次登入要不要先改密碼。管理員在網頁上建的帳號是 `true`：密碼是管理員給的。
-   */
   async create(input: {
     readonly id: string;
     readonly role: AccountRole;
@@ -165,7 +162,6 @@ export class AccountStore {
     });
   }
 
-  /** 帳號清單，照檔裡的順序。不帶密碼雜湊與符記雜湊。 */
   summaries(): AccountSummary[] {
     const now = this.#now();
     return [...this.#book.values()].map((account) => ({

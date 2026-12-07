@@ -1,9 +1,3 @@
-/**
- * thread 那一族的路徑解析：`wire-handler.ts`、前台轉送（`front-wire.ts`）與路由對角色的表（`route-roles.ts`）共用這一份。
- *
- * @module
- */
-
 import {
   changesDiffPath,
   changesSummaryPath,
@@ -13,15 +7,15 @@ import {
   uploadPath,
 } from '@nexus/wire';
 
+export type ThreadRoute = NonNullable<ReturnType<typeof parsePath>>;
+
+export type ThreadRouteKind = ThreadRoute['kind'];
+
 /**
  * `/threads/:id/stream`、`/threads/:id/uploads`、`/threads/:id/attachments/:attachmentId`、`/threads/:id/history`、`/threads/:id/subagents/:runId/history`、`/threads/:id/file-references`、`/threads/:id/session-references`、
  * `/threads/:id/changes/{summary,diff}` 或
  * `/threads/:id/commands/:method`，都不是就 undefined。
  */
-export type ThreadRoute = NonNullable<ReturnType<typeof parsePath>>;
-
-export type ThreadRouteKind = ThreadRoute['kind'];
-
 export function parsePath(
   pathname: string,
 ):

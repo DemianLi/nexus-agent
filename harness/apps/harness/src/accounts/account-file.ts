@@ -30,7 +30,6 @@ const FILE_VERSION = 1;
 const FILE_LABEL = '帳號檔';
 const TOKEN_HASH_PATTERN = /^[0-9a-f]{64}$/u;
 
-/** 一般使用者、買方管理員、開發者管理員。 */
 export { ACCOUNT_ROLES } from '@nexus/wire';
 export type { AccountRole } from '@nexus/wire';
 

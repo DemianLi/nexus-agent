@@ -1,15 +1,3 @@
-/**
- * 路由對角色的表：帳號登入的身分（`wire-principal.ts` 的 `account`）每條路由能不能打，都查這一份。
- *
- * - **不在表上的路由只給開發者管理員**（{@link roleMayReach}）。日後新增的路由沒列進來，一般使用者與買方管理員打不到。
- * - **對話類給三種角色**：列表、搜尋、全域下行、mux、每條 thread 的路由與每一支命令。對話是誰的另外由 `embed/thread-owner.ts` 判。
- * - **帳號管理給兩種管理員**：能動哪個帳號另外由 `accounts/account-routes.ts` 照角色判（買方管理員管一般使用者，開發者管理員管管理員帳號）。
- * - 主機擁有者（對話行程的 socket）與嵌入身分不查這張表：前者全部放行，後者照 `principalMayReach` 只放行 `/embed/`。
- * - 登入、符記登入、登出在登入之前，不查這張表（`accounts/account-routes.ts`）。
- *
- * @module
- */
-
 import {
   ACCOUNT_PASSWORD_PATH,
   ACCOUNTS_PATH,
@@ -110,10 +98,6 @@ const GLOBAL_ROUTES: ReadonlyMap<string, RouteKey> = new Map<string, RouteKey>([
   [ACCOUNTS_PATH, 'accounts.collection'],
 ]);
 
-/**
- * @param pathname - 請求的 pathname（不帶 query）；嵌入前綴先拿掉。
- * @returns 表上的哪一列；不在表上回 `undefined`。
- */
 export function routeKeyOf(pathname: string): RouteKey | undefined {
   const path = withoutEmbedPrefix(pathname) ?? pathname;
   const global = GLOBAL_ROUTES.get(path);
@@ -126,7 +110,6 @@ export function routeKeyOf(pathname: string): RouteKey | undefined {
   return isRpcMethod(route.method) ? `command:${route.method}` : undefined;
 }
 
-/** 這個角色可不可以打這條路徑。不在表上的只給開發者管理員。 */
 export function roleMayReach(role: AccountRole, pathname: string): boolean {
   const key = routeKeyOf(pathname);
   return (key === undefined ? DEVELOPER_ADMIN : ROUTE_ROLES[key]).includes(role);

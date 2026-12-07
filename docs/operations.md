@@ -999,14 +999,14 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 
 ### 帳號管理與角色
 
-[#3752](https://github.com/DemianLi/nexus-agent/issues/3752)。帳號登入的請求，每條路由哪些角色打得到照一份表（`harness/apps/harness/src/route-roles.ts`）：
+[#3752](https://github.com/DemianLi/nexus-agent/issues/3752)。帳號登入的請求打 wire（`/threads` 底下）、`/auth/password` 與帳號管理時，每條路由哪些角色打得到照一份表（`harness/apps/harness/src/route-roles.ts`）；登入頁、靜態檔、探針不查這張表：
 
 | 路由                                                                      | 一般使用者 | 買方管理員 | 開發者管理員 |
 | ------------------------------------------------------------------------- | ---------- | ---------- | ------------ |
 | 對話類：`/threads` 底下的列表、搜尋、全域下行、mux、每條對話的路由與每一支命令 | 可         | 可         | 可           |
 | `/auth/password`（改自己的密碼）                                          | 可         | 可         | 可           |
 | `/auth/accounts` 與它底下（帳號管理）                                     | 不可       | 可         | 可           |
-| 不在表上的任何路由                                                        | 不可       | 不可       | 可           |
+| `/threads` 與 `/auth/accounts` 底下不在表上的路由                         | 不可       | 不可       | 可           |
 
 - **被角色擋下回 `403 forbidden`**，不是 401：登入還有效，網頁不把它當成登入失效。對話是誰的另外照〈對話按人隔離〉判，表上的「可」不代表打得開別人的對話。
 - 擁有者身分（對話行程的 socket）不查這張表；嵌入身分照舊只打得到 `/embed/` 底下。
@@ -1024,7 +1024,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 - **誰能動誰**：買方管理員只管一般使用者；開發者管理員只管買方管理員與開發者管理員帳號，不管一般使用者。不在自己範圍的帳號，清單上不出現，動它回 403。
 - **不能自己升權**：沒有改角色的端點；本文多出欄位（例如 `role`）回 400；對自己停用、啟用或發符記回 403。
 - **稽核**：建立、停用、啟用、發符記各記一筆（`account_create`、`account_disable`、`account_enable`、`reset_token_issue`），帶被動的帳號、動手的帳號與那一次登入的 id；
-  不記密碼與符記。寫不進稽核回 500，發符記時不交出符記（帳號上的符記已換新，再發一次就好）。
+  不記密碼與符記。稽核在帳號簿改完之後才寫：寫不進去回 500，但改動已經生效（帳號已建好、已停用或啟用、符記已換新），稽核裡少這一筆；發符記時不交出符記，再發一次就好。
 
 ## 嵌入方換票登入
 

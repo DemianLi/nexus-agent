@@ -75,7 +75,6 @@ export interface ResetTokenResponse {
   readonly expiresAt: number;
 }
 
-/** 成功但沒有別的內容的回應。 */
 export interface AccountOkResponse {
   readonly ok: true;
 }

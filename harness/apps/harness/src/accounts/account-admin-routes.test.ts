@@ -1,9 +1,3 @@
-/**
- * 帳號管理路由（#3752）：誰能動誰、不能改自己的角色、重設符記只出現一次、清單帶審核要的欄位、每筆異動記稽核。
- *
- * 用真的 `createAccountRoutes`、真的帳號簿與登入表，身分是 `/auth/login` 換到的 cookie。
- */
-
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
