@@ -315,7 +315,6 @@ describe('沒有 checkpointer 的組裝', () => {
     );
     const root = await mkdtemp(join(tmpdir(), 'nexus-lifetime-'));
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model: new ChatOpenAI({
         model: 'fake',
         apiKey: 'sk-loopback',
@@ -372,7 +371,6 @@ describe('沒有 checkpointer 的組裝', () => {
     );
     const root = await mkdtemp(join(tmpdir(), 'nexus-lifetime-short-'));
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model: new ChatOpenAI({
         model: 'fake',
         apiKey: 'sk-loopback',
@@ -439,7 +437,6 @@ describe('沒有日誌的組裝', () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-lifetime-nolog-'));
     let limits = SMALL;
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' }),
       checkpointer: new MemorySaver(),

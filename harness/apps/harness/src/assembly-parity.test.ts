@@ -227,7 +227,6 @@ async function observe(agent: Runnable, model: RecordingModel): Promise<Observed
 async function assemble(model: RecordingModel, plugins: readonly PluginEntry[] = [WORKER]) {
   captured.params = undefined;
   const built = await createNexusAgent({
-    historySource: 'state',
     model,
     checkpointer: new MemorySaver(),
     plugins: [...plugins],
@@ -424,7 +423,6 @@ describe('基座的工具結果搬檔', () => {
       ],
     });
     const { agent, attachSession, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       plugins: [BULK_HOST],
       checkpointer: new MemorySaver(),

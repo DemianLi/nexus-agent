@@ -95,11 +95,7 @@ describe('HIDE_INPUTS / HIDE_OUTPUTS', () => {
         { content: '唸完了。' },
       ],
     });
-    const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
-      model,
-      plugins: [plugin],
-    });
+    const { agent, dispose } = await createNexusAgent({ model, plugins: [plugin] });
     try {
       await agent.invoke(toAgentInvocation('唸一下。'));
     } finally {

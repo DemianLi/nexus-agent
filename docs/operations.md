@@ -1622,7 +1622,7 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 | --- | --- |
 | `ts` | ISO 8601，UTC（`2026-10-19T02:00:00.000Z`） |
 | `level` | `error`／`warn`／`info`／`debug` |
-| `logger` | logger 名（`serve`、`mcp`，樹上插件是它的名稱） |
+| `logger` | logger 名（`serve`、`mcp`、`history-shadow`，樹上插件是它的名稱） |
 | `msg` | 訊息本文（錯誤物件放 `stack`，沒有就放 `message`；物件參數用 `util.inspect` 的形式） |
 | `thread_id`、`run_id`、`session_id`、`seq`、`code`、`status`、`provider_request_id` | 只有 `[回合] … 失敗` 那一行帶（見〈從回報追到請求〉）；其他行沒有這幾個鍵。`provider_request_id` 沒有就不出現，超過 200 字元的截斷接 `…` |
 
@@ -2492,10 +2492,10 @@ dsh 是在 `turn/end` 抵達的當下收回（`goal-round-driver/src/index.ts:35
 | 欄位              | 意思                                                                  |
 | ----------------- | --------------------------------------------------------------------- |
 | `model`           | 型錄 id（字串）：這個子代理一律用它。也可以給模型實例（不經型錄）。   |
-| `reasoningEffort` | 推理強度（`off`／`default`）；沒給 `model` 時套在主對話當下的模型上。 |
+| `reasoningEffort` | 推理強度（那顆型錄宣告過的等級，或 `default`）；沒給 `model` 時套在主對話當下的模型上。 |
 | `maxTurns`        | 一次執行最多叫幾次模型，正整數；到了就收尾。                          |
 
-**註冊當下就驗**：`model` 不在型錄、`reasoningEffort` 不是那顆模型宣告過而且今天實作的等級、`maxTurns` 不是正整數，
+**註冊當下就驗**：`model` 不在型錄、`reasoningEffort` 不是那顆模型宣告過的等級、`maxTurns` 不是正整數，
 都在組裝時失敗，訊息指名註冊的 plugin 與子代理，不等到委派。沒連真實供應商的組裝沒有型錄，字串 `model` 與 `reasoningEffort` 一律拒絕。
 出廠沒有任何 plugin 註冊子代理，所以這一節只對自己寫子代理的部署方有影響；**沒有設定列**。
 
@@ -2598,7 +2598,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   外掛掛上去時拋錯，都在那一刻報出來，訊息兩邊同一句。**`disabled: true` 的那一列不驗設定。**
 - **`serve` 改了清單，新對話就生效，不必重啟**（[#1405](https://github.com/DemianLi/nexus-agent/issues/1405)）。每條對話組裝時
   照同一組 env 與 `--patch` 重讀一次清單，所以用 `plugin` 寫入口改了變更紀錄，之後開的對話看得到：哪幾列掛、組裝時讀的設定
-  （`agent-loop`、`recursion-limit`、`tool-fs-search`、`tool-fs` 與 `@nexus/core/*` 那幾列，`session-persistence` 除外）。**已經開著的對話不變**；重開 server 之後才
+  （`agent-loop`、`recursion-limit`、`history-source`、`tool-fs-search`、`tool-fs` 與 `@nexus/core/*` 那幾列，`session-persistence` 除外）。**已經開著的對話不變**；重開 server 之後才
   第一次碰到的舊對話，拿的是那一刻的清單。兩件事照舊要重啟：
   - **換插件的版本**：同一個模組只載一次，改了程式碼要重啟。
   - **啟動時讀一次的那幾列**（`browser-session`、`thread-title`、`thread-title-llm`、`thread-search`、`session-reference`、`thread-capacity`、`logger-console`、`memory-gauge`、`ops-endpoints`、`embed-login`、`deliverable-files`、
@@ -2830,6 +2830,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 | `recursion-limit`           | agent 迴圈的 super-step 上限                                                                                                   | 有（一格）                       | **關不掉**               |
 | `turn-timeout`              | `serve` 上一輪的時鐘上限，到點照停止鈕中止；**出廠 30 分鐘**，見〈執行上限〉                                                    | 有（一格）                       | 關得掉（關掉就是不限）   |
 | `agent-loop`                | 模型同一步吐出多顆工具呼叫時，同時在跑的最多幾顆                                                                               | 有（一格）                       | **關不掉**               |
+| `history-source`            | 模型歷史從哪裡來：`log`（出廠）送從會話日誌推出來的，見下面那一段；`state` 送 LangGraph state；`shadow` 送 state，另拿從會話日誌推出來的歷史比一次 | 有（一格）                       | 關得掉（＝`log`） |
 | `tool-fs`                   | 檔案工具的組態：`write`／`edit` 開關與讀檔的四個上限；**出廠全開**                                                             | 有（多格）                       | **關不掉**               |
 
 **從 `session-persistence` 往下的這一段，除了 `session-persistence` 之外，都是「不裝功能、只講設定」的那一型；`session-persistence` 例外，
@@ -2857,11 +2858,16 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 - **`recursion-limit` 與 `agent-loop` 相反，它們的消費點在組裝期**（`agent-factory`），跟前七列同一個位置，所以它們
   跟前七列完全同形（`apply` 提供一顆服務、組裝點去讀）。**CLI 的 `--recursion-limit` 仍然贏過
   這一列**——程式路徑上直接傳的參數贏過這份清單，那條規則對它照樣適用。
-- **模型歷史固定從會話日誌推**（`log`，[#3728](https://github.com/DemianLi/nexus-agent/issues/3728)）：清單上沒有 `history-source` 那一列了，沒有設定也沒有出路選別的來源。
-  root 與子代理各從自己的日誌推：日誌上沒有的不會送出去；找不到日誌或推不出來時，那一輪以錯誤結束，不退回 state。
-  CLI 的 `--history-source` 只收 `log`（跟不給一樣），`state`、`shadow` 拒收；patch 或變更紀錄指到 `history-source` 那一列，警告一句、照樣跳過。
-  老日誌（推不回模型歷史的）續接，第一次模型呼叫會失敗，訊息點名原因，出路只有另開一條對話。
-  升級前設了 `history-source` 的人怎麼辦見 `docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md`。
+- **`history-source` 也在組裝期讀**（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)），同形；CLI 的 `--history-source <state|shadow|log>` 贏過這一列。
+  出廠是 `log`，root 與子代理各從自己的日誌推；`shadow` 只比對 root。**關掉這一列、或整列掉下來，是 `log`，不是 `state`**：要 `state` 就在這一列明寫
+  `source: state`，或帶 `--history-source state`。老日誌（推不回模型歷史的）續接，第一次模型呼叫會失敗，訊息點名原因與兩條出路（`source: state`、
+  `--history-source state`）外加另開一條對話。
+  寫 `shadow` 時送給模型的內容不變，只在 root 每次呼叫模型之前，拿從會話日誌推出來的歷史跟這次的請求比一次：
+  `serve` 上差異寫到伺服器日誌的 `history-shadow` logger（debug 等級），CLI 上印成 `[歷史比對] <類別>：<細節>` 到 stderr；
+  兩邊都不寫進會話日誌。類別有 `match`、`image-offload-after-start`（相同，但圖片卸載落在這次呼叫開始之後）、`patch-closer`（只差補結的句子）、`other`。
+  寫 `log` 時改送從會話日誌推出來的那一串：日誌上沒有的不會送出去；找不到日誌或推不出來時，那一輪以錯誤結束，不退回 state。
+  跟 `state` 唯一預期的差別是補結的句子：沒有回應的工具呼叫，模型看到的是會話日誌上的那一句，不是基座的 "was cancelled"。
+  關掉這一列跟寫 `state` 同一個結果，所以它不在下面「關不掉」的那幾列裡。
 
 **這十列裡關得掉的有三列。** `session-persistence`（[#612](https://github.com/DemianLi/nexus-agent/issues/612)）
 代表落盤本身，關掉就是不落盤（見上面「會話日誌」一節）；它曾經也關不掉，那時它只講批次窗口、
@@ -2901,7 +2907,8 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 - **`models` 是模型型錄，`modelId` 必須在裡面**，不在就起不來（訊息指名那一列與那個 id）。每一筆帶 `id`、
   `contextWindow`（窗口）、`maxTokens`（這顆每一次請求送出去的輸出上限）、選配的 `input`（收哪些種類，
   `[text]` 或 `[text, image]`；這是對端點的宣告，不是檢查——宣告收圖而端點不收，請求當下才被供應商拒絕）、
-  `reasoningEfforts`（`off:` 是不推理；寫成 `{}`、`off` 以外的等級沒給線上的寫法、或值是空字串，起動就拒絕並指名是哪一顆的哪一級，#1561）、`imageBudget`（一次請求收得下的圖，見「圖片額度與 `image/offload`」，沒寫不檢查）與 `compat`（關推理的 chat template 參數）。**寫 `models` 是整份取代**，
+  `reasoningEfforts`（`off:` 是不推理；寫成 `{}`、`off` 以外的等級沒給線上的寫法、或值是空字串，起動就拒絕並指名是哪一顆的哪一級，#1561）、
+  選配的 `defaultEffort`（見下面「推理等級怎麼送」）、`imageBudget`（一次請求收得下的圖，見「圖片額度與 `image/offload`」，沒寫不檢查）與 `compat`（推理等級的 chat template 參數）。**寫 `models` 是整份取代**，
   不是逐筆合併：想只改預設那一筆的 `maxTokens`，要把整筆連 `reasoningEfforts` 與 `compat` 一起重述。
   出貨型錄有三筆：預設那顆；`meta/llama-3.2-11b-vision-instruct`（宣告純文字：#732 實跑量到它在**請求帶 `tools`** 時，圖在**整段對話的第一則使用者訊息**就 400「The number of image tokens (0) must be the same as the number of images (1)」（前面已有一輪往返再帶圖就正常），產品每一輪都帶 `tools`，而型錄表達不出「第一則不收」，所以寧可收件時就拒圖，也不讓最常見的路——新對話第一句帶圖——跑到一半撞 400；代價是已有歷史時它其實看得到圖卻被擋）；與看圖模型 `meta/llama-3.2-90b-vision-instruct`（帶 `tools` 也收得了圖，單次約 68–76 秒，**每次請求最多一張圖**（`imageBudget.maxImages: 1`，#1270 量到 2 張起回 400），**窗口只有 32,768**，2026-10-09 真端點量過：`max_tokens` 131072 回 400「maximum context length is 32768」）。`maxTokens` 取 4096 是選擇不是上限。**新增一筆之前先確認它吃得下自己的 `maxTokens`**——出貨那顆模型量過吃得下 16384，吃不下的模型會**每一次**呼叫都失敗，沒有任何東西會擋你。
 - **`baseUrl` 要是 `http:` 或 `https:` 的網址，不能帶帳密、query 或 fragment**（照 dsh）。`http:` 放行，
@@ -2956,13 +2963,18 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   `content_filter`）當成失敗（`UNKNOWN`、不重打，訊息指名原字串）。**內網自架的端點（vLLM 之類）若串流不送 `finish_reason`**，
   那一筆型錄寫 `compat: { supportsFinishReason: false }`，兩項檢查都關掉，行為同沒有這一層；不寫就是 `true`。症狀是每一輪都以
   `TRANSPORT` 失敗、端點收到的請求數是 `1 + maxRetries`。只有推理、沒有 `finish_reason` 就斷掉的串流，從今天的靜靜結束變成 `TRANSPORT` 重打。
-- **關推理的寫法在型錄那一筆**（[#650](https://github.com/DemianLi/nexus-agent/issues/650)、原本的 `thinkingOffBody`）：
-  `off` 那一級加 `compat.chatTemplateKwargs`（`$var: thinking.enabled` 在 `off` 解成 `false`）。它只有標題呼叫會
-  加進請求 body，主請求不帶。出貨那顆模型不關推理的話，標題那 64 個輸出 token 全被推理吃光，一個標題都回不出來
-  （實測不帶 0/1、帶 2/2）。換一顆不認得 `chat_template_kwargs` 的模型時，那一筆不要寫 `compat`，或另外量它自己
-  的寫法——不認得的參數可能讓標題請求整個 400，也可能靜靜沒效果。**`default` 不代表會推理**：主請求不送這一格，
-  開不開推理由模型自己的預設決定，各顆不同（`nvidia/nemotron-3.5-bolt-e4b` 不送就不推理，`nvidia/nemotron-3.5-super-vl-120b-a12b`
-  與出貨的 `nvidia/nemotron-3.5-lightning-30b-a3b` 不送也推理）。換模型時看回覆的推理 token 確認。
+- **推理等級怎麼送，寫在型錄那一筆**（[#650](https://github.com/DemianLi/nexus-agent/issues/650)、[#3796](https://github.com/DemianLi/nexus-agent/issues/3796)）：
+  `compat.chatTemplateKwargs` 的值認兩個佔位符：`{ $var: thinking.enabled }` 在 `off` 解成 `false`、其他等級解成 `true`；
+  `{ $var: thinking.effort }` 解成那一級在 `reasoningEfforts` 裡的值（`off` 的值是 `null` 時那一格不送）。宣告了 `off`、`default` 以外的等級，
+  就要有一格寫成 `thinking.effort`，否則起動就拒絕（那些等級選得到卻送不出去）。`default` 是保留名：等於沒選等級（送 `defaultEffort`，沒寫就什麼都不送、照模型自己的預設）。
+  每會話的選單與子代理選得到的，就是那一筆宣告過的等級，選了就送；`off` 沒有 `compat` 時選了也什麼都不送。
+  `defaultEffort`（選配，要是宣告過的一級、不能是 `default`）寫了，沒選等級的模型呼叫（主對話、沒指定等級的子代理）都送那一級；沒寫就什麼都不送。
+  出貨那一筆不寫，所以不選等級時主請求不帶 `chat_template_kwargs`；標題一律帶 `off`。出貨那顆模型不關推理的話，標題那 64 個輸出 token
+  全被推理吃光，一個標題都回不出來（實測不帶 0/1、帶 2/2）。換一顆不認得 `chat_template_kwargs` 的模型時，那一筆不要寫 `compat`，
+  或另外量它自己的寫法——不認得的參數可能讓請求整個 400，也可能靜靜沒效果。**`default` 不代表會推理**：開不開推理由模型自己的預設決定，
+  各顆不同（`nvidia/nemotron-3.5-bolt-e4b` 不送就不推理，`nvidia/nemotron-3.5-super-vl-120b-a12b`
+  與出貨的 `nvidia/nemotron-3.5-lightning-30b-a3b` 不送也推理）；Bolt 明送 `enable_thinking: true` 時 8 次裡有 6 次不呼叫工具，
+  所以 `defaultEffort` 要逐顆量過才寫。換模型時看回覆的推理 token 確認。
 - **key 的名字在這一列，值不在**：名字預設 `NVIDIA_API_KEY`，可以用 `apiKeyEnv` 改（環境變數形狀：字母或底線開頭，之後只有字母、數字、底線；
   空字串、含空白、含 `=` 會被拒收）；值放哪裡、順序見「金鑰放哪裡」。
 - **`eval` 不跟這一列走**：它量的是出貨預設那一組設定底下的模型。
@@ -2990,7 +3002,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 （列表、畫面標頭、歷史都讀最後一顆）。續接回來的舊 thread、第二句以後、子代理都不打。幾件要知道的事：
 
 - **每條新 thread 多一次請求**，走 `live-model` 那一列的端點與 key，輸出上限是這一列的
-  `maxOutputTokens`（64，不看型錄）。**模型預設沿用 `live-model` 的預設模型**；選配的 `modelId`（[#657](https://github.com/DemianLi/nexus-agent/issues/657)）
+  `maxOutputTokens`（不看型錄的 `maxTokens`；不寫時，型錄那一筆宣告了 `off` 或沒宣告推理等級的是 64，關不掉推理的是 1024，留推理的額度）。**模型預設沿用 `live-model` 的預設模型**；選配的 `modelId`（[#657](https://github.com/DemianLi/nexus-agent/issues/657)）
   可以改挑那一列 `models` 型錄裡的另一筆（例如一顆便宜、沒有推理的），關推理的寫法跟著那一筆走。
   挑的 id 不在型錄裡，帶 `--live` 時 CLI 與 serve 都在啟動時起不來，訊息指名這一列與那個 id。換之前照 #650 的量法量一次
   （`maxOutputTokens` 64 下，關推理與不關推理各跑 6 次）。`session/title-llm-request` 的 `route.model` 與標題的來源記的是實際走的那一顆。
@@ -3001,7 +3013,14 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
   `finish_reason` 不是 `stop`（例如推理吃光上限）、要求呼叫工具、正規化後是空的、輸入超過 `maxInputBytes`，
   都算失敗。
 - **CLI 一次性的呼叫多半等不到它**：主回覆收完行程就收尾，還沒回來的標題請求會被中止（不講話），只留退回標題。
-- 送出去的系統提示與訊息原文記在日誌的 `session/title-llm-request`，想知道模型看到什麼去讀那一顆。型錄條目宣告了 `off`（`reasoningEfforts` 有 `off` 這個鍵，值是 `null` 也算）時，那一顆多記一格 `"reasoningEffort": "off"`；沒宣告就沒有這一格。這一格只是紀錄，送出去的請求怎麼關推理看條目的 `compat`，與它無關（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
+- **關不掉推理的模型**（宣告了推理等級卻沒有 `off`，[#3796](https://github.com/DemianLi/nexus-agent/issues/3796)）：標題送這一列的 `reasoningEffort`
+  （那顆宣告過的一級），沒寫就送那一筆的 `defaultEffort`。兩邊都沒有時，標題照端點預設的推理量跑。
+  起動時的標題模型（這一列的 `modelId`，沒寫就是 `live-model` 的預設模型）：`reasoningEffort` 不是它宣告過的一級就起動拒絕，兩邊都沒有時起動時講一次（前綴 `[標題]`）。
+  標題跟著每會話選的模型走時，`reasoningEffort` 不是那顆宣告過的，就送那顆的 `defaultEffort`，不拒絕也不講。
+  宣告了 `off` 的模型不看 `reasoningEffort`，關推理。
+- 送出去的系統提示與訊息原文記在日誌的 `session/title-llm-request`，想知道模型看到什麼去讀那一顆。解得出推理等級時那一顆多記一格 `reasoningEffort`
+  （宣告了 `off` 的是 `"off"`，`reasoningEfforts` 有 `off` 這個鍵、值是 `null` 也算）；解不出就沒有這一格（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
+  這一格只是紀錄，送出去的請求怎麼關推理看條目的 `compat`。回覆在時限內回來時再記一顆 `session/title-llm-response`，`finishReason` 是端點回的結束原因（`length` 就是輸出上限被用完），標題收不收都記。
 - **模型回的文字只取第一個非空行**，並剝掉包住整行的 `*`／`**`／`***`（`**甲** 與 **乙**` 這種中間還有同樣記號的不剝）。模型不聽「只回一行」、在標題後面接了一段說明時，說明不會進側欄。系統提示的最後一行要它在沒什麼可命名時（例如只打招呼）也給一個簡短標題，不要解釋（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
 
 **`thread-search`**（[#631](https://github.com/DemianLi/nexus-agent/issues/631)）讓側欄按**內容**搜尋以前的會話，

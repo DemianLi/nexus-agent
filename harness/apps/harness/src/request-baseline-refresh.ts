@@ -1,7 +1,7 @@
 /**
  * **錄請求基準檔**：同一批測試共跑四次，把「線上實際送給模型的請求」存成進版控的檔。
  *
- * - 各跑兩次 `shadow` 與 `log`（`log` 是線上送的，日誌推出來的）：`shadow` 那一輪只有組裝點的案例送 state、CLI 與 serve 的案例跟 `log` 一樣（產品入口走不到 `state`）；兩次 `log`、或兩次 `shadow` 不同，都標 `unstable`。
+ * - 各跑兩次 `shadow`（線上送的是 state 那條）與 `log`（線上送的是日誌推出來的）：兩次 `log`、或兩次 `shadow` 不同，都標 `unstable`。
  * - 逐案比對 `shadow` 與 `log`：相同標 `identical`；不同的（`summary-shape` 除外）必須在 `known-differences.json` 登記原因（存檔裡記成 `note`，狀態 `known-difference`），
  *   沒登記、或只有一邊錄到，就整個失敗，不寫任何檔——不明的差異不能悄悄進黃金檔。只在 `log` 那一輪才跑的案例（測試自己 state 與 log 並排並斷言相同）標
  *   `self-compared`，只比兩次 `log`。不穩的案例只記狀態、不存內容（併發時請求到達的先後會變）。
@@ -12,7 +12,7 @@
  *
  * ```
  * cd harness/apps/harness
- * node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json src/request-baseline-refresh.ts
+ * node_modules/.bin/tsx --tsconfig ../../tsconfig.runtime.json src/request-baseline-refresh.ts
  * ```
  *
  * 故意改了請求的形狀（例如摘要請求的重播）時重跑這支，PR 內文要貼 `git diff --stat` 與每一份差異的原因。

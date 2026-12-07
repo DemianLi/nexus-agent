@@ -4,7 +4,7 @@
  *
  * ```
  * cd harness/apps/harness
- * node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json src/snapshot/refresh.ts [場景名…]
+ * node_modules/.bin/tsx --tsconfig ../../tsconfig.runtime.json src/snapshot/refresh.ts [場景名…]
  * ```
  *
  * 不給場景名就跑全部。模型呼叫次數變了（多叫或少叫一次）refresh 不了，停在那個場景、拋錯，要用 `record.ts` 重錄。

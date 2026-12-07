@@ -249,7 +249,6 @@ describe('產品組裝：摘要器生摘要的那一次呼叫吃同一份政策'
     const root = await mkdtemp(join(tmpdir(), 'nexus-retry-wiring-sum-'));
     const shared = { summaryCalls: 0, mainCalls: 0 };
     const built = await createNexusAgent({
-      historySource: 'state',
       model: new SummaryFlakyModel(shared, 1),
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       checkpointer: new MemorySaver(),

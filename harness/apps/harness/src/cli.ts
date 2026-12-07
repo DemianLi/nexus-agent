@@ -33,6 +33,7 @@ import {
   AGENT_STEP_LIMIT_CODE,
   approvalPolicyOnResume,
   createHistoryShadowTally,
+  HISTORY_SOURCES,
   humanMessageRejection,
   recordedSandboxMode,
 } from '@nexus/core';
@@ -118,6 +119,7 @@ import {
   goalDriverPort,
   describeDelegationNarrowing,
   describePermissionNarrowing,
+  titleReasoningWarning,
 } from './assembly-root.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
@@ -152,9 +154,10 @@ export const USAGE = `用法：cli [選項] [要說的話...]
   --recursion-limit <n>
                        agent 迴圈上限（LangGraph super-step，預設 100 ≈ 33 個模型輪）
                        一次性模式撞到時退出碼是 2，其他失敗是 1
-  --history-source <log>
-                       模型歷史從哪裡來，只收 log（也是不給時的值）：送日誌推出來的；推不出來這一輪就失敗
-                       state、shadow 已拿掉，見 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md
+  --history-source <state|shadow|log>
+                       模型歷史從哪裡來（預設照清單上 history-source 那一列，出廠 log；那一列關掉也是 log）
+                       shadow：送的仍是 state，另外拿日誌推出來的比一次，不是 match 的印在標準錯誤
+                       log：送日誌推出來的；推不出來這一輪就失敗
   --agent-loop <langgraph|native>
                        驅動 middleware 的迴圈（預設 langgraph）；CLI 沒有人可問，兩種都一樣：要核准、要問人的工具一律回絕，不停下來等
   --dump-config        把三層疊完的 plugin 設定印出來就退出（一個 plugin 都不載）
@@ -370,21 +373,21 @@ function parsePositiveInteger(flag: string, raw: string | undefined): number | u
 }
 
 /**
- * `--history-source` 的值：只收 `log`；`state`、`shadow` 產品入口不收，拒收訊息指到升級指南。
+ * `--history-source` 的值。
  *
  * @param raw - 命令列上那串字，沒給就是 `undefined`。
- * @returns `log`，或沒給時的 `undefined`。
- * @throws 不是 `log`——訊息指到升級指南並接上用法。
+ * @returns 那個值，或沒給時的 `undefined`。
+ * @throws 不是認得的值——訊息接上用法。
  */
 function parseHistorySource(raw: string | undefined): HistorySource | undefined {
   if (raw === undefined) return undefined;
-  if (raw.trim() !== 'log') {
+  const value = HISTORY_SOURCES.find((source) => source === raw.trim());
+  if (value === undefined) {
     throw new Error(
-      `--history-source 只收 log（拿到 ${JSON.stringify(raw)}）；state、shadow 已拿掉，` +
-        `見 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。\n\n${USAGE}`,
+      `--history-source 只收 ${HISTORY_SOURCES.join('、')}（拿到 ${JSON.stringify(raw)}）。\n\n${USAGE}`,
     );
   }
-  return 'log';
+  return value;
 }
 
 /**
@@ -1026,6 +1029,11 @@ async function runLaunched(
   const threadTitle = startupSetting(plugins, threadTitlePlugin);
   // LLM 標題那一列，同上：沒帶 `--live` 也解，寫壞的設定不因為這一次用不到就放過。
   const threadTitleLlm = startupSetting(plugins, threadTitleLlmPlugin);
+  const titleWarning =
+    invocation.live && startupEntryMounted(plugins, threadTitleLlmPlugin)
+      ? titleReasoningWarning(liveModel, threadTitleLlm)
+      : undefined;
+  if (titleWarning !== undefined) printer.error(titleWarning);
   // 目標續行的操作者上限：`--max-goal-rounds` 贏過 `goal-round-cap` 那一列，那一列贏過「不設」。續行沒開時不起作用：
   // 旗標沒配 `--goal-driver` 已經在解析時報錯，那一列則安靜地不用（出廠就有值，CLI 預設不開續行，見 `settings/goal-round-cap.ts`）。
   // 掛沒掛先問，理由同 serve：`startupSetting` 對關掉的列回 schema 預設。

@@ -5327,6 +5327,76 @@
       }
     },
     {
+      "key": "event:session/title-llm-response",
+      "kind": "event",
+      "event": "session/title-llm-response",
+      "surface": false,
+      "digest": "23b8ca969bc70e8e1a954e950bc4c5e7acd9e463214e08832101dfc3c55754b7",
+      "schema": {
+        "root": 0,
+        "nodes": [
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "data",
+                "type": 1,
+                "optional": false
+              },
+              {
+                "name": "ignorable",
+                "type": 3,
+                "optional": true
+              },
+              {
+                "name": "seq",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "time",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "type",
+                "type": 5,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "finishReason",
+                "type": 2,
+                "optional": true
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "primitive",
+            "type": "string"
+          },
+          {
+            "kind": "literal",
+            "value": true
+          },
+          {
+            "kind": "primitive",
+            "type": "number"
+          },
+          {
+            "kind": "literal",
+            "value": "session/title-llm-response"
+          }
+        ]
+      }
+    },
+    {
       "key": "event:subagent/catalog",
       "kind": "event",
       "event": "subagent/catalog",
@@ -7485,6 +7555,13 @@
       "sources": []
     },
     {
+      "digest": "073dbc65902153c2723d30af46695b74a5f2920ab3736626fb8a494aea827fa1",
+      "names": [],
+      "sources": [
+        "harness/apps/harness/src/session-title.ts"
+      ]
+    },
+    {
       "digest": "08d25c5cc66e0146769404f17b3b7cb05f8c7812ad1aaaeba1be95b81ace28f1",
       "names": [],
       "sources": []
@@ -7664,6 +7741,13 @@
       ],
       "sources": [
         "harness/packages/nexus-core/src/subagent-catalog.ts"
+      ]
+    },
+    {
+      "digest": "23b8ca969bc70e8e1a954e950bc4c5e7acd9e463214e08832101dfc3c55754b7",
+      "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
       ]
     },
     {
@@ -8438,6 +8522,11 @@
       "sources": [
         "harness/packages/nexus-core/src/session-log.ts"
       ]
+    },
+    {
+      "digest": "7f50d2459a7e80f4819106fd98288e70d8dacbb47b3056e60ec5a045b24d753f",
+      "names": [],
+      "sources": []
     },
     {
       "digest": "7fb2599549a034f3b6032619c7253171ead072004957babb43cd002f1b1f8e3e",

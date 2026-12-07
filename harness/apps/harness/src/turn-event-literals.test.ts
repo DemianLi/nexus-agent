@@ -63,11 +63,6 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     literals: ['turn/start', 'turn/end', 'turn/failed', 'session/end-seed'],
     why: '輪界問 `foldTurn`；字面值只用來分派歷史的框、分頁與自己的記帳',
   },
-  'apps/harness/src/eval/assembly.ts': {
-    identity: 'WRITER',
-    literals: ['turn/start'],
-    why: '評測組裝往行程內的日誌寫每輪人說的話',
-  },
   'apps/harness/src/eval/injection-deferral/runner.ts': {
     identity: 'WRITER',
     literals: ['turn/start', 'turn/end'],

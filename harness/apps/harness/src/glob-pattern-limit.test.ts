@@ -44,7 +44,6 @@ async function run(calls: readonly ScriptedToolCall[]) {
     turns: [...calls.map((call) => ({ content: '', toolCalls: [call] })), { content: '收工。' }],
   });
   const { agent, dispose } = await createNexusAgent({
-    historySource: 'state',
     model,
     plugins: [],
     backend,

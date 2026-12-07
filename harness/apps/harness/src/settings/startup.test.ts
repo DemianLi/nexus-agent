@@ -242,7 +242,6 @@ describe('startupSetting', () => {
       targetWords: 5,
       targetCjkCharacters: 10,
       maxInputBytes: 4096,
-      maxOutputTokens: 64,
       timeoutMs: 60000,
     });
     expect(startupEntryMounted(plugins, threadTitleLlmPlugin)).toBe(true);

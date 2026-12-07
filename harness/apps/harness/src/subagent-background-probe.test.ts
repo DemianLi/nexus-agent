@@ -180,7 +180,6 @@ async function assemble(
   const backend =
     options.backend ?? new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' });
   const built = await createNexusAgent({
-    historySource: 'state',
     model,
     checkpointer: new MemorySaver(),
     plugins: [...plugins],
@@ -360,7 +359,6 @@ describe('第 1 項：子代理在 task 以外用自己的 thread id 連跑兩�
       },
     };
     const built = await createNexusAgent({
-      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [compiled],

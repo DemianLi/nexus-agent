@@ -147,7 +147,6 @@ describe('工具拋錯', () => {
    */
   it('**零 plugin 的裸組裝：拋錯變成一則 error ToolMessage，那一輪繼續走完**', async () => {
     const { agent } = await createNexusAgent({
-      historySource: 'state',
       model: scripted('boom'),
       plugins: [boomPlugin()],
     });
@@ -185,7 +184,6 @@ describe('工具拋錯', () => {
       { content: '根再收一次。' },
     ];
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model: new ScriptedChatModel({ turns }),
       checkpointer: new MemorySaver(),
       plugins: [boomPlugin(true)],
@@ -202,7 +200,6 @@ describe('工具拋錯', () => {
 
   it('內層 middleware 自己的 bug 也接得住，**而且不靠載入順序**', async () => {
     const { agent } = await createNexusAgent({
-      historySource: 'state',
       model: scripted('report'),
       // **壞掉的那個刻意排在最前。** 只靠「註冊得晚」的話這條會過得莫名其妙——真正把
       // 圍堵推到最外的是 fold 把它放在整份陣列的第 0 格，連 `prepend` 的都在它裡面。
@@ -218,7 +215,6 @@ describe('工具拋錯', () => {
 describe('圍堵與核准的交界', () => {
   it('**中斷不會被吃掉**——停得下來，也接得回去', async () => {
     const { agent } = await createNexusAgent({
-      historySource: 'state',
       model: scripted('ask'),
       checkpointer: new MemorySaver(),
       // **不掛 plugin。** 圍堵在 fold 的第 0 格，這裡要驗的就是那一格上的 `isGraphBubbleUp` 還讓中斷穿得過去。
@@ -243,7 +239,6 @@ describe('native 下工具本體直接呼叫 LangGraph 的 `interrupt()`（#2608
   // 免得圍堵哪天改成把它吞掉而登記表默默變假。明給 loop，所以兩份設定下都跑 native。K13 拿掉 LangGraph 的 `interrupt` 時跟著刪。
   it('是一則帶原因的 error ToolMessage：沒有 __interrupt__、工具沒跑完', async () => {
     const { agent } = await createNexusAgent({
-      historySource: 'state',
       agentLoop: 'native',
       model: scripted('ask'),
       plugins: [askPlugin()],
@@ -265,7 +260,6 @@ describe('輸出 schema（隨註冊帶，fold 打底，#252）', () => {
 
   it('不合宣告的形狀 → 帶原因的 error ToolMessage，原輸出不跟著出去', async () => {
     const { agent } = await createNexusAgent({
-      historySource: 'state',
       model: scripted('report'),
       plugins: [reportPlugin('{"total":"一百"}', schema)],
     });
@@ -278,7 +272,6 @@ describe('輸出 schema（隨註冊帶，fold 打底，#252）', () => {
 
   it('合的原樣送到模型面前（上一條的對照組）', async () => {
     const { agent } = await createNexusAgent({
-      historySource: 'state',
       model: scripted('report'),
       plugins: [reportPlugin('{"total":100}', schema)],
     });
@@ -290,7 +283,6 @@ describe('輸出 schema（隨註冊帶，fold 打底，#252）', () => {
 
   it('沒宣告 schema 的工具不受影響', async () => {
     const { agent } = await createNexusAgent({
-      historySource: 'state',
       model: scripted('report'),
       plugins: [reportPlugin('隨便什麼都行')],
     });

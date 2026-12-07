@@ -110,7 +110,6 @@ async function gatedAgent(options: {
   observe?: (exec: ToolExecution) => void;
 }) {
   return createNexusAgent({
-    historySource: 'state',
     model: scripted(options.tools),
     checkpointer: new MemorySaver(),
     plugins: [spyPlugin(options.tools), gatePlugin(options.gated, options.observe)],
@@ -364,7 +363,6 @@ describe('閘門本身的邊界', () => {
   it('沒有 checkpointer → **組得起來，但確定性拒絕**，理由說的是沒有管道', async () => {
     // 在 fold 就拋的話，任何 bundle 了 approval-gated 工具的 plugin 在批次／CI 模式下都載不起來。
     const { agent } = await createNexusAgent({
-      historySource: 'state',
       model: scripted(['danger']),
       plugins: [spyPlugin(['danger']), gatePlugin(['danger'])],
     });
@@ -382,7 +380,6 @@ describe('閘門本身的邊界', () => {
   it('關掉核准 → **一樣跑得完**，沒被擋的工具照跑，被擋的說「沒有人被問到」', async () => {
     // 正面驗收：headless 下 agent 跑得起來。
     const { agent } = await createNexusAgent({
-      historySource: 'state',
       model: scripted(['ok_tool', 'danger']),
       checkpointer: new MemorySaver(),
       approvals: { enabled: false },
@@ -450,7 +447,6 @@ describe('subagent 裡的閘門', () => {
   async function pausedInSubagent(subagentType: string) {
     const model = new ScriptedChatModel({ turns: delegateTurns(subagentType) });
     const { agent } = await createNexusAgent({
-      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [spyPlugin(['danger']), delegatePlugin, gatePlugin(['danger'])],

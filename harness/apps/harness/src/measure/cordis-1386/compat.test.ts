@@ -16,7 +16,6 @@ import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
-import { SessionRegistry } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NexusAgentHandle } from '../../agent-factory.js';
 import { createNexusAgent } from '../../agent-factory.js';
@@ -64,7 +63,6 @@ function project(messages: readonly BaseMessage[]): unknown[] {
 async function observe(create: (model: RecordingModel) => Promise<NexusAgentHandle>) {
   const model = new RecordingModel();
   const handle = await create(model);
-  const detach = handle.attachSession(new SessionRegistry('parity'));
   try {
     type Runnable = {
       invoke: (input: unknown, config?: unknown) => Promise<unknown>;
@@ -87,7 +85,6 @@ async function observe(create: (model: RecordingModel) => Promise<NexusAgentHand
         .sort(),
     });
   } finally {
-    detach();
     await handle.dispose();
   }
 }
@@ -95,11 +92,13 @@ async function observe(create: (model: RecordingModel) => Promise<NexusAgentHand
 /** 今天的路：解出貨清單、直接組。 */
 async function today(serve: boolean): Promise<string> {
   const { plugins } = await loadDefaultPlugins({ serve });
+  // 與 `viaCordis` 那側同為 `state`：比的是組裝差異，歷史來源不在量測範圍內。
   return observe((model) =>
     createNexusAgent({
       model,
       checkpointer: new MemorySaver(),
       plugins: [...plugins],
+      historySource: 'state',
     }),
   );
 }
