@@ -982,8 +982,11 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 - **cookie**：`HttpOnly`、`SameSite=Strict`、host-only、authority 綁進簽章，走 TLS 才加 `Secure`；簽章用瀏覽器會話密鑰衍生出的帳號專用子鑰，
   嵌入 cookie 與帳號 cookie 彼此驗不過；舊版 serve 簽的 token cookie 完全不認。登入的狀態住在 serve 的記憶體：**serve 重啟，所有人要重登**。
 - **逾時**（`account-session` 那一列，起動期讀一次、改了要重啟）：閒置 30 分鐘失效，登入滿 12 小時失效（不管有沒有活動），登出立刻失效；
-  帳號在 serve 手上的帳號簿裡被停用（管理員從帳號管理端點停用，或閒置超過 `idleDisableDays`）或不在了，下一個請求就失效；這一版沒有刪帳號的入口，
+  管理員從帳號管理端點停用的帳號，它的登入當場全部作廢；閒置超過 `idleDisableDays` 或不在帳號簿裡的，下一個請求就失效；這一版沒有刪帳號的入口，
   手改 `accounts.json` 要等 serve 下一次動帳號簿把檔讀回來才算。數值是可逆的預設，待核。
+- **作廢時關掉開著的下行**（[#3845](https://github.com/DemianLi/nexus-agent/issues/3845)）：下行（WebSocket 與退回的 SSE）只在開的時候驗登入，
+  所以一次登入作廢的那一刻（登出、改密碼作廢的其他登入、停用帳號、驗的時候發現逾時），serve 把這次登入開著的下行一起關掉，不再送事件。
+  分頁重連時被拒，就走下面「對話中途登入失效」那條路。閒置與滿 12 小時要等下一個請求才發現，發現之前開著的下行照送。
 - **網頁怎麼走**：登入頁（`/login`）失敗只顯示一句，看不出是帳號不對還是密碼不對；要換密碼的，改好密碼才進對話。登入頁暫時不顯示「改用重設符記登入」（發符記的端點有了，發符記的畫面還沒有，等帳號管理頁 [#3754](https://github.com/DemianLi/nexus-agent/issues/3754)）。
   對話中途登入失效（逾時、被登出、serve 重啟），畫面導回登入頁並說一聲；同一個帳號登回來，回到原本那則對話、輸入框裡打到一半的字放回（這個分頁要在登入頁登入過，才認得出是同一個帳號），
   換別的帳號登入則不帶草稿；附件不會跟著留。右上角的登出鈕登出並回登入頁，之後按上一頁看不到對話內容。嵌入版沒有登出鈕。
@@ -1017,8 +1020,8 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 | ----------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------- |
 | `GET /auth/accounts`                | 無（要帶 `content-type: application/json`） | 列出自己管得到的帳號：角色、停用、閒置、最近登入時間、建立時間、有沒有待用的重設符記 |
 | `POST /auth/accounts`               | `{ id, role, password }` | 建帳號；建好的帳號第一次登入要先改密碼                                                   |
-| `POST /auth/accounts/<id>/disable`  | `{}`                   | 停用；那個帳號的登入下一個請求就失效                                                     |
-| `POST /auth/accounts/<id>/enable`   | `{}`                   | 解除停用旗標；閒置超過 `idleDisableDays` 的仍登不進來（閒置不是旗標，見〈逾時〉）        |
+| `POST /auth/accounts/<id>/disable`  | `{}`                   | 停用；那個帳號的登入當場全部作廢，開著的下行跟著關                                       |
+| `POST /auth/accounts/<id>/enable`   | `{}`                   | 解除停用旗標；停用前的登入不會回來，要重新登入；閒置超過 `idleDisableDays` 的仍登不進來（閒置不是旗標，見〈逾時〉） |
 | `POST /auth/accounts/<id>/reset-token` | `{}`                | 發重設符記，蓋掉原有的；回 `{ token, expiresAt }`，符記只在這一次回應裡                  |
 
 - **誰能動誰**：買方管理員只管一般使用者；開發者管理員只管買方管理員與開發者管理員帳號，不管一般使用者。不在自己範圍的帳號，清單上不出現，動它回 403。

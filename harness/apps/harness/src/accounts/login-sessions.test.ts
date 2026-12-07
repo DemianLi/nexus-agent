@@ -177,4 +177,90 @@ describe('LoginSessions', () => {
     const rawSigned = createHmac('sha256', SECRET).update(body).digest('base64url');
     expect(sessions.resolve(headers(`${name}=${tag}.${body}.${rawSigned}`))).toBeUndefined();
   });
+
+  describe('撤銷通知與 loginIdOf（#3845）', () => {
+    function watch(sessions: LoginSessions): string[] {
+      const revoked: string[] = [];
+      sessions.onRevoked((loginId) => revoked.push(loginId));
+      return revoked;
+    }
+
+    it('登出叫一次；同一個 id 再撤銷、不在表上的 id 不叫', () => {
+      const { sessions, login } = rig();
+      const revoked = watch(sessions);
+      const { loginId } = login();
+      sessions.revoke(loginId);
+      sessions.revoke(loginId);
+      sessions.revoke('nobody-at-all-xxxxxxxx');
+      expect(revoked).toEqual([loginId]);
+    });
+
+    it('改密碼：同帳號別的登入叫，保留的與別的帳號不叫', () => {
+      const { sessions, login } = rig([account('alice'), account('bob')]);
+      const revoked = watch(sessions);
+      const keep = login('alice');
+      const stale = login('alice');
+      login('bob');
+      sessions.passwordChanged('alice', keep.loginId);
+      expect(revoked).toEqual([stale.loginId]);
+    });
+
+    it('revokeAccount：那個帳號的每個登入都作廢、各叫一次，別的帳號不動', () => {
+      const { sessions, headers, login } = rig([account('alice'), account('bob')]);
+      const revoked = watch(sessions);
+      const first = login('alice');
+      const second = login('alice');
+      const bob = login('bob');
+      sessions.revokeAccount('alice');
+      expect(revoked.sort()).toEqual([first.loginId, second.loginId].sort());
+      expect(sessions.authenticate(headers(first.cookie))).toBeUndefined();
+      expect(sessions.authenticate(headers(bob.cookie))).toBeDefined();
+    });
+
+    it('驗的時候發現逾時而刪掉的，也叫', () => {
+      const { sessions, headers, login, clock } = rig();
+      const revoked = watch(sessions);
+      const { cookie, loginId } = login();
+      clock.advance(31 * MINUTE);
+      expect(sessions.authenticate(headers(cookie))).toBeUndefined();
+      expect(revoked).toEqual([loginId]);
+    });
+
+    it('取消訂閱之後不再叫', () => {
+      const { sessions, login } = rig();
+      const revoked: string[] = [];
+      const stop = sessions.onRevoked((loginId) => revoked.push(loginId));
+      stop();
+      sessions.revoke(login().loginId);
+      expect(revoked).toEqual([]);
+    });
+
+    it('loginIdOf：撤銷之後照樣對得回是哪一次登入，也不算一次活動', () => {
+      const { sessions, headers, login, clock } = rig();
+      const { cookie, loginId } = login();
+      clock.advance(20 * MINUTE);
+      expect(sessions.loginIdOf(headers(cookie))).toBe(loginId);
+      clock.advance(20 * MINUTE);
+      expect(sessions.authenticate(headers(cookie))).toBeUndefined();
+      expect(sessions.loginIdOf(headers(cookie))).toBe(loginId);
+    });
+
+    it('loginIdOf：沒 cookie、別台的 cookie、簽章不對、這台簽的值搬到別台的名字底下都是 undefined', () => {
+      const { sessions, login } = rig();
+      const { cookie } = login();
+      expect(sessions.loginIdOf(new Headers({ host: HOST }))).toBeUndefined();
+      expect(sessions.loginIdOf(new Headers({ cookie }))).toBeUndefined();
+      expect(sessions.loginIdOf(new Headers({ host: 'other:1', cookie }))).toBeUndefined();
+      const tampered = cookie.slice(0, -2) + (cookie.endsWith('AA') ? 'BB' : 'AA');
+      expect(sessions.loginIdOf(new Headers({ host: HOST, cookie: tampered }))).toBeUndefined();
+      const elsewhere = sessions.issue(
+        'other:1',
+        { id: 'alice', mustChangePassword: false },
+        false,
+      );
+      const otherName = (elsewhere?.setCookie ?? '').split('=', 1)[0] as string;
+      const moved = `${otherName}=${cookie.slice(cookie.indexOf('=') + 1)}`;
+      expect(sessions.loginIdOf(new Headers({ host: 'other:1', cookie: moved }))).toBeUndefined();
+    });
+  });
 });

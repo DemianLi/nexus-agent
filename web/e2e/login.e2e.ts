@@ -134,6 +134,16 @@ async function routeMux(page: Page): Promise<WebSocketRoute[]> {
   return open;
 }
 
+/**
+ * serve 關掉下行的那一下不傳到頁面：登出之後 serve 會關這個登入的下行（#3845），頁面接著自己導回登入頁。
+ * 測「按送出才發現失效」要的是關線還沒到的那一刻，所以讓頁面那一端繼續開著。要在頁面開 socket 之前掛。
+ */
+async function holdMux(page: Page): Promise<void> {
+  await page.routeWebSocket(/\/threads\/mux$/u, (socket) => {
+    socket.connectToServer().onClose(() => undefined);
+  });
+}
+
 async function dropMux(open: WebSocketRoute[]): Promise<void> {
   await Promise.all(open.splice(0).map((socket) => socket.close()));
 }
@@ -161,8 +171,27 @@ test('對話中途失效：回到登入頁，同一個帳號登回來草稿還�
   });
 });
 
+test('別處登出、這個分頁閒著：serve 關掉它的下行，幾秒內自己回到登入頁（#3845）', async () => {
+  await eachMode('relogin-idle', async (page, url) => {
+    await page.goto(url);
+    await signInThroughPage(page, E2E_ACCOUNT);
+    await waitReady(page);
+    await page.waitForLoadState('networkidle');
+    await page.getByRole('textbox', { name: '要說的話' }).fill('閒著時打的字');
+    await expireSession(page, url);
+    // 第一次重連最多等 500 毫秒（`reconnect.ts`），其餘是一次升級被拒加一次 SSE 401；給 5 秒，遠超過這些。
+    await page.waitForURL(/\/login$/u, { timeout: 5_000 });
+    await page.getByText('登入已失效，請重新登入。登入後回到原本的對話。').waitFor();
+
+    await signInThroughPage(page, E2E_ACCOUNT);
+    const box = page.getByRole('textbox', { name: '要說的話' });
+    await expect.poll(() => box.inputValue()).toBe('閒著時打的字');
+  });
+});
+
 test('按送出才發現失效：送出的那一句不丟，同一個帳號登回來放回輸入框', async () => {
   await eachMode('relogin-submit', async (page, url) => {
+    await holdMux(page);
     await page.goto(url);
     await signInThroughPage(page, E2E_ACCOUNT);
     await waitReady(page);
@@ -179,6 +208,7 @@ test('按送出才發現失效：送出的那一句不丟，同一個帳號登�
 
 test('對話中途失效後換別的帳號登入：看不到前一個人的草稿，回上一頁也看不到', async () => {
   await eachMode('relogin-other', async (page, url) => {
+    await holdMux(page);
     await page.goto(url);
     await signInThroughPage(page, E2E_ACCOUNT);
     await page.getByRole('textbox', { name: '要說的話' }).fill('前一頁的字');

@@ -284,6 +284,7 @@ export function createAccountRoutes(options: AccountRoutesOptions): AccountRoute
     }
     const disable = target.action === 'disable';
     if (!(await store.setDisabled(target.id, disable))) return json(404, { error: 'not_found' });
+    if (disable) sessions.revokeAccount(target.id);
     return recordChange(
       { event: disable ? 'account_disable' : 'account_enable', ...by },
       json(200, { ok: true }),

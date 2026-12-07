@@ -66,6 +66,7 @@ export class LoginSessions {
   readonly #accounts: AccountLookup;
   readonly #now: () => number;
   readonly #logins = new Map<string, LoginRecord>();
+  readonly #revoked = new Set<(loginId: string) => void>();
 
   /**
    * @param secret - 瀏覽器會話密鑰（32 bytes，`browser-session-secret.ts`）；這裡只用它衍生的子鑰。
@@ -155,12 +156,12 @@ export class LoginSessions {
       now >= payload.expiresAt ||
       now - login.lastSeen >= this.#idleMs
     ) {
-      this.#logins.delete(payload.loginId);
+      this.#drop(payload.loginId);
       return undefined;
     }
     const account = this.#accounts.get(login.accountId);
     if (account === undefined || this.#accounts.isDisabled(login.accountId)) {
-      this.#logins.delete(payload.loginId);
+      this.#drop(payload.loginId);
       return undefined;
     }
     login.lastSeen = now;
@@ -185,7 +186,41 @@ export class LoginSessions {
   }
 
   revoke(loginId: string): void {
-    this.#logins.delete(loginId);
+    this.#drop(loginId);
+  }
+
+  /** 帳號停用：它的登入全部作廢，重新啟用之後舊 cookie 也不復活。 */
+  revokeAccount(accountId: string): void {
+    for (const [loginId, login] of this.#logins) {
+      if (login.accountId === accountId) this.#drop(loginId);
+    }
+  }
+
+  /**
+   * 登入紀錄從表上刪掉的那一刻叫 `listener`，不分原因（登出、作廢、停用、發現逾時）。serve 用它關掉這個登入開著的下行：
+   * 下行只在升級與開線時過閘門（`wire-mux.ts`），開著的那幾條不會自己發現。
+   *
+   * @returns 取消訂閱。
+   */
+  onRevoked(listener: (loginId: string) => void): () => void {
+    this.#revoked.add(listener);
+    return () => {
+      this.#revoked.delete(listener);
+    };
+  }
+
+  /**
+   * 請求帶的帳號 cookie 是哪一次登入：只驗簽章與這台的 authority，不看登入表、不算活動。撤銷之後紀錄已經不在了，
+   * 要比對的是升級當下記住的 cookie。
+   */
+  loginIdOf(headers: Headers): string | undefined {
+    const authority = requestAuthority(headers);
+    const raw = headers.get('cookie') ?? undefined;
+    if (authority === undefined || raw === undefined) return undefined;
+    const value = cookieValue(raw, cookieName(authority));
+    if (value === undefined) return undefined;
+    const payload = this.#decode(value);
+    return payload?.authority === authority ? payload.loginId : undefined;
   }
 
   /**
@@ -200,7 +235,7 @@ export class LoginSessions {
       if (loginId === keepLoginId) {
         login.mustChangePassword = false;
       } else {
-        this.#logins.delete(loginId);
+        this.#drop(loginId);
         revoked += 1;
       }
     }
@@ -228,8 +263,13 @@ export class LoginSessions {
   #sweep(now: number): void {
     for (const [loginId, login] of this.#logins) {
       if (now >= login.issuedAt + this.#maxAgeMs || now - login.lastSeen >= this.#idleMs) {
-        this.#logins.delete(loginId);
+        this.#drop(loginId);
       }
     }
+  }
+
+  #drop(loginId: string): void {
+    if (!this.#logins.delete(loginId)) return;
+    for (const listener of this.#revoked) listener(loginId);
   }
 }

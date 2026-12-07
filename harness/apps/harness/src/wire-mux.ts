@@ -6,6 +6,9 @@
  * cookie 到期之後新開的就是 401。升級比 HTTP 多要一條：**一定要帶 `Origin`**。WebSocket 沒有同源政策與 preflight，
  * 跨站只能看請求標頭，`Origin` 是其中瀏覽器一定會帶的。
  *
+ * 已經開著的串流不再過閘門：登入被撤銷時，由上層用升級當下的標頭挑出那幾條 socket 關掉（{@link WireMux.closeWhere}）。
+ * 頁面重連時升級被拒、退回 SSE 也拿到 401，就走登入失效的那條路。
+ *
  * `handle` 繞過了 `wire-server.ts` 的 listener，那一層的事這裡要自己做：
  *
  * - **Request 活到這條結束**：`request.signal` 對來源 signal 是弱參照，Request 被回收之後中止就到不了 handler。
@@ -137,7 +140,8 @@ interface MuxStreamState {
 
 class MuxConnection {
   readonly #streams = new Map<string, MuxStreamState>();
-  readonly #headers: Headers;
+  /** 升級當下的標頭（閘門要看的那幾個）：每條開線都帶它，撤銷時也拿它比。 */
+  readonly headers: Headers;
   #missed = 0;
 
   constructor(
@@ -149,7 +153,7 @@ class MuxConnection {
     private readonly options: WireMuxOptions,
     private readonly onClosed: () => void,
   ) {
-    this.#headers = logicalHeaders(upgrade);
+    this.headers = logicalHeaders(upgrade);
     socket.on('pong', this.#alive);
     socket.on('message', (raw: RawData, binary: boolean) => {
       this.#alive();
@@ -284,7 +288,7 @@ class MuxConnection {
     const { signal } = stream.abort;
     stream.request = new Request(`${this.options.origin()}${message.path}`, {
       method: message.method,
-      headers: this.#headers,
+      headers: this.headers,
       signal,
       ...(message.body === undefined ? {} : { body: message.body }),
     });
@@ -415,6 +419,13 @@ export class WireMux {
       this.#connections.add(connection);
       this.#startHeartbeat();
     });
+  }
+
+  /** 關掉升級標頭符合 `match` 的 socket，上面每條串流跟著中止。不等本體放掉。 */
+  closeWhere(match: (headers: Headers) => boolean): void {
+    for (const connection of this.#connections) {
+      if (match(connection.headers)) void connection.close();
+    }
   }
 
   /** 收掉所有 socket，等每條串流放掉本體。 */
