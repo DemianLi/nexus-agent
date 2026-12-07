@@ -42,6 +42,7 @@ const ALLOWED_ATTRS: ReadonlySet<string> = new Set([
   'cy',
   'r',
   'rx',
+  'ry',
   'dy',
   'd',
   'points',

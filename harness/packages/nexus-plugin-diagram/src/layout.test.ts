@@ -36,6 +36,7 @@ const ALLOWED_ATTRS = new Set([
   'cy',
   'r',
   'rx',
+  'ry',
   'dy',
   'd',
   'points',

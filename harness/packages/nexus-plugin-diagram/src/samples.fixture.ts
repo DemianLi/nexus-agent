@@ -70,6 +70,29 @@ export const SAMPLES: readonly {
     },
   },
   {
+    name: 'flow 由左到右、三條邊收到結束節點（箭頭要落在膠囊的弧線上）',
+    type: 'flow',
+    title: '公文流程',
+    data: {
+      direction: 'right',
+      nodes: [
+        { id: 'a', label: '收文', shape: 'terminal' },
+        { id: 'b', label: '承辦審查', shape: 'decision' },
+        { id: 'c', label: '陳核' },
+        { id: 'd', label: '退件' },
+        { id: 'e', label: '歸檔', shape: 'terminal' },
+      ],
+      edges: [
+        { from: 'a', to: 'b' },
+        { from: 'b', to: 'c', label: '符合' },
+        { from: 'b', to: 'd', label: '不符' },
+        { from: 'c', to: 'e' },
+        { from: 'd', to: 'e' },
+        { from: 'b', to: 'e', label: '免辦' },
+      ],
+    },
+  },
+  {
     name: 'flow 由左到右的架構圖',
     type: 'flow',
     title: 'System architecture 系統架構',

@@ -63,6 +63,7 @@ const TURNS: ScriptTurn[] = [
 async function open(): Promise<Page> {
   serve = await startE2eServe(TURNS);
   const page = await browser.newPage();
+  await serve.signIn(page);
   await page.goto(serve.url);
   await page.getByRole('textbox', { name: '要說的話' }).fill('畫趨勢與流程');
   await page.getByRole('button', { name: '送出', exact: true }).click();

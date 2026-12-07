@@ -77,6 +77,20 @@ describe('版面檢查的每一條規則，各有紅例與綠例', () => {
     expect(rules(svg(nodes + edge(30, 60)))).toContain('edge-off-node');
   });
 
+  it('端點量的是畫出來的框線：膠囊的弧線、菱形的斜邊，離外接矩形的邊還有一段就是紅', () => {
+    const pill = `<g data-role="node" data-id="e"><rect x="100" y="10" width="64" height="84" rx="32" ry="32" data-role="node-shape"/></g>`;
+    const from = `<g data-role="node" data-id="a"><rect x="10" y="5" width="40" height="90" data-role="node-shape"/></g>`;
+    const edge = (x: number, y: number): string =>
+      `<path d="M50 ${y} L${x} ${y}" data-role="edge" data-edge="0" data-from="a" data-to="e"/>`;
+    expect(rules(svg(from + pill + edge(100, 52)))).toEqual([]);
+    expect(rules(svg(from + pill + edge(100, 12)))).toContain('edge-off-node');
+    expect(rules(svg(from + pill + edge(100 + 32 - Math.sqrt(32 * 32 - 10 * 10), 32)))).toEqual([]);
+    const diamond = `<g data-role="node" data-id="e"><polygon points="112,10 152,10 164,22 164,82 152,94 112,94 100,82 100,22" data-role="node-shape"/></g>`;
+    expect(rules(svg(from + diamond + edge(100, 52)))).toEqual([]);
+    expect(rules(svg(from + diamond + edge(100, 12)))).toContain('edge-off-node');
+    expect(rules(svg(from + diamond + edge(106, 16)))).toEqual([]);
+  });
+
   it('樹狀圖的邊：父節點下與子節點上的線都要接在框上', () => {
     const node = (id: number, x: number, y: number): string =>
       `<g data-role="node" data-id="${id}"><rect x="${x}" y="${y}" width="40" height="20" data-role="node-shape"/></g>`;

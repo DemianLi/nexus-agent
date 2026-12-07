@@ -31,7 +31,7 @@ interface TextBox extends Box {
 }
 
 const MIN_FONT = 11;
-/** 邊的端點離節點框線多遠以內算「接在框上」（座標有四捨五入）。 */
+/** 邊的端點離節點畫出來的框線（圓角、膠囊的弧線、菱形的斜邊）多遠以內算「接在框上」（座標有四捨五入）。 */
 const FRAME_TOLERANCE = 1.5;
 /** 邊標籤的框離自己那條邊最遠能多遠（px）；超過讀圖的人就看不出它在說哪條線。 */
 const MAX_LABEL_DISTANCE = 56;
@@ -190,16 +190,43 @@ function distanceToSegment(seg: Segment, box: Box): number {
   return best;
 }
 
-function onFrame(point: readonly [number, number], box: Box): boolean {
+/** 節點畫出來的外框：圓角矩形（rx／ry 夾到邊長的一半）或多邊形，量點到框線的距離。 */
+function outlineDistance(source: string, point: readonly [number, number]): number | undefined {
   const [x, y] = point;
-  const t = FRAME_TOLERANCE;
-  if (x < box.x0 - t || x > box.x1 + t || y < box.y0 - t || y > box.y1 + t) return false;
-  return (
-    Math.abs(x - box.x0) <= t ||
-    Math.abs(x - box.x1) <= t ||
-    Math.abs(y - box.y0) <= t ||
-    Math.abs(y - box.y1) <= t
-  );
+  const rect = /<rect\b([^>]*)\/>/.exec(source);
+  if (rect !== null) {
+    const rx = attr(rect[1]!, 'rx');
+    const ry = attr(rect[1]!, 'ry');
+    const left = Number(attr(rect[1]!, 'x'));
+    const top = Number(attr(rect[1]!, 'y'));
+    const w = Number(attr(rect[1]!, 'width'));
+    const h = Number(attr(rect[1]!, 'height'));
+    const radius = Math.min(Number(rx ?? ry ?? 0), Number(ry ?? rx ?? 0), w / 2, h / 2);
+    const qx = Math.abs(x - (left + w / 2)) - (w / 2 - radius);
+    const qy = Math.abs(y - (top + h / 2)) - (h / 2 - radius);
+    return Math.abs(
+      Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius,
+    );
+  }
+  const polygon = /<polygon\b([^>]*)\/>/.exec(source);
+  if (polygon !== null) {
+    const pts = (attr(polygon[1]!, 'points') ?? '')
+      .split(' ')
+      .map((p) => p.split(',').map(Number) as [number, number]);
+    let best = Infinity;
+    pts.forEach((p, i) => {
+      const q = pts[(i + 1) % pts.length]!;
+      const dx = q[0] - p[0];
+      const dy = q[1] - p[1];
+      const t = Math.max(
+        0,
+        Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1)),
+      );
+      best = Math.min(best, Math.hypot(x - (p[0] + dx * t), y - (p[1] + dy * t)));
+    });
+    return best;
+  }
+  return undefined;
 }
 
 function subpaths(d: string): (readonly [number, number])[][] {
@@ -219,11 +246,10 @@ function subpaths(d: string): (readonly [number, number])[][] {
  * `data-children` 是子節點編號，依序），路徑依序是「父節點下的短線、橫向匯流線、各子節點上方的短線」。
  */
 function checkEdgeEnds(svg: string): LayoutViolation[] {
-  const boxes = new Map<string, Box>();
+  const outlines = new Map<string, string>();
   for (const group of svg.matchAll(/<g\b([^>]*data-role="node"[^>]*)>(.*?)<\/g>/gs)) {
     const id = attr(group[1]!, 'data-id');
-    const box = parseShapeBox(group[2]!);
-    if (id !== undefined && box !== undefined) boxes.set(unescapeXml(id), box);
+    if (id !== undefined) outlines.set(unescapeXml(id), group[2]!);
   }
   const out: LayoutViolation[] = [];
   const need = (
@@ -232,12 +258,13 @@ function checkEdgeEnds(svg: string): LayoutViolation[] {
     what: string,
   ): void => {
     if (id === undefined) return;
-    const box = boxes.get(unescapeXml(id));
-    if (box === undefined) return;
-    if (point === undefined || !onFrame(point, box)) {
+    const outline = outlines.get(unescapeXml(id));
+    if (outline === undefined) return;
+    const distance = point === undefined ? undefined : outlineDistance(outline, point);
+    if (distance === undefined || distance > FRAME_TOLERANCE) {
       out.push({
         rule: 'edge-off-node',
-        detail: `${what}（${point === undefined ? '無' : `${point[0]},${point[1]}`}）沒接在節點「${unescapeXml(id)}」的框上`,
+        detail: `${what}（${point === undefined ? '無' : `${point[0]},${point[1]}`}）沒接在節點「${unescapeXml(id)}」畫出來的框線上`,
       });
     }
   };

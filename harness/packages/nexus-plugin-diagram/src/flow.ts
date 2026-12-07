@@ -92,7 +92,9 @@ interface Box {
 
 const hits = (a: Box, b: Box): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
-const GAP_EXTRAS = [0, 24, 48, 96] as const;
+/** 決策節點八角形四個角切掉的邊長（px）。 */
+const DECISION_BEVEL = 12;
+const GAP_EXTRAS = [0, 24, 48, 96, 160, 240] as const;
 
 /** 標籤找不到不壓到別的東西的位置時，把層距加大再排一次，直到都放得下或加到上限。 */
 export function renderFlow(title: string, data: FlowData): string {
@@ -375,6 +377,14 @@ function layoutFlow(
     return v.cross + (index - (list.length - 1) / 2) * step;
   };
 
+  const recess = (v: Vertex, offset: number): number => {
+    const half = crossSize(v) / 2;
+    if (v.shape === 'decision') return Math.max(0, Math.abs(offset) - (half - DECISION_BEVEL));
+    const radius = v.shape === 'terminal' ? Math.min(v.w, v.h) / 2 : THEME.radius;
+    const into = Math.abs(offset) - (half - radius);
+    return into <= 0 ? 0 : radius - Math.sqrt(Math.max(0, radius * radius - into * into));
+  };
+
   const edgeSvg: string[] = [];
   const labelSvg: string[] = [];
   let labelRight = 0;
@@ -398,7 +408,7 @@ function layoutFlow(
     const startCross = portCross(a, portsOut.get(link.from)!, link, true);
     const endCross = portCross(b, portsIn.get(link.to)!, link, false);
     const pts: (readonly [number, number])[] = [];
-    const startMain = a.main + mainSize(a);
+    const startMain = a.main + mainSize(a) - recess(a, startCross - a.cross);
     pts.push([startMain, startCross]);
     const laneMain = (gap: number): number => {
       const list = lanesAt.get(gap)!;
@@ -420,7 +430,7 @@ function layoutFlow(
         pts.push([laneMain(nextGap), currentCross]);
       }
     }
-    pts.push([b.main, endCross]);
+    pts.push([b.main + recess(b, endCross - b.cross), endCross]);
     const compact: (readonly [number, number])[] = [];
     for (const p of pts) {
       const last = compact[compact.length - 1];
@@ -470,14 +480,14 @@ function layoutFlow(
       v.shape === 'decision'
         ? el('polygon', {
             points: [
-              [left + 12, top],
-              [left + v.w - 12, top],
-              [left + v.w, top + 12],
-              [left + v.w, top + v.h - 12],
-              [left + v.w - 12, top + v.h],
-              [left + 12, top + v.h],
-              [left, top + v.h - 12],
-              [left, top + 12],
+              [left + DECISION_BEVEL, top],
+              [left + v.w - DECISION_BEVEL, top],
+              [left + v.w, top + DECISION_BEVEL],
+              [left + v.w, top + v.h - DECISION_BEVEL],
+              [left + v.w - DECISION_BEVEL, top + v.h],
+              [left + DECISION_BEVEL, top + v.h],
+              [left, top + v.h - DECISION_BEVEL],
+              [left, top + DECISION_BEVEL],
             ]
               .map((p) => `${n(p[0]!)},${n(p[1]!)}`)
               .join(' '),
@@ -491,7 +501,8 @@ function layoutFlow(
             y: top,
             width: v.w,
             height: v.h,
-            rx: v.shape === 'terminal' ? v.h / 2 : THEME.radius,
+            rx: v.shape === 'terminal' ? Math.min(v.w, v.h) / 2 : THEME.radius,
+            ry: v.shape === 'terminal' ? Math.min(v.w, v.h) / 2 : THEME.radius,
             fill: v.shape === 'terminal' ? THEME.ink : THEME.nodeFill,
             stroke: v.shape === 'terminal' ? THEME.ink : THEME.line,
             'stroke-width': THEME.strokeWidth,

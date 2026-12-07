@@ -147,6 +147,35 @@ function backEdgeData(next: () => number) {
   };
 }
 
+function terminalData(next: () => number) {
+  const count = 3 + Math.floor(next() * 7);
+  const ids = Array.from({ length: count }, (_, i) => `n${i}`);
+  const shape = (i: number): { shape?: string } =>
+    i === count - 1 || i === 0 || next() < 0.2
+      ? { shape: 'terminal' }
+      : next() < 0.3
+        ? { shape: 'decision' }
+        : {};
+  const edges: { from: string; to: string; label?: string }[] = ids.slice(1).map((to, i) => ({
+    from: ids[i]!,
+    to,
+    ...(next() < 0.5 ? { label: name(next, 8) } : {}),
+  }));
+  for (let k = 0; k < 1 + Math.floor(next() * 5); k += 1) {
+    const a = Math.floor(next() * (count - 1));
+    edges.push({
+      from: ids[a]!,
+      to: next() < 0.7 ? ids[count - 1]! : ids[Math.floor(next() * count)]!,
+      ...(next() < 0.6 ? { label: name(next, 8) } : {}),
+    });
+  }
+  return {
+    direction: next() < 0.7 ? 'right' : 'down',
+    nodes: ids.map((id, i) => ({ id, label: name(next, 6), ...shape(i) })),
+    edges: edges.filter((e) => e.from !== e.to),
+  };
+}
+
 function parallelData(next: () => number) {
   const count = 2 + Math.floor(next() * 5);
   const ids = Array.from({ length: count }, (_, i) => `n${i}`);
@@ -181,6 +210,7 @@ describe('隨機結構：sequence 與 flow 的角色、訊息、節點、連線�
     ['flow', chainData, 17],
     ['flow', backEdgeData, 19],
     ['flow', parallelData, 23],
+    ['flow', terminalData, 29],
   ] as const)('%s：固定種子 300 筆', (type, make, seed) => {
     const next = rng(seed);
     const bad: string[] = [];
