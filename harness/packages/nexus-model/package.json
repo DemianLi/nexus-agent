@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@langchain/core": "^1.2.9",
+    "@nexus/sdk": "workspace:*",
     "@nexus/timeout": "workspace:*",
     "zod": "^4.6.7"
   }

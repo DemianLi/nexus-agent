@@ -28,10 +28,10 @@
  * `initialDelayMs` 大於 0、不超過 `MAX_TIMER_DELAY_MS`、不大於 `maxDelayMs`；`jitterRatio` 在 0 到 1；`retryableCodes` 不能
  * 是空陣列、不能有空字串、不能重複；未知欄位拒收。
  *
- * **解出來的政策是凍結的**（[#1603](https://github.com/DemianLi/nexus-agent/issues/1603)，
- * 每條回傳路徑都 `Object.freeze`）：這一份在起動期解一次、全行程的對話共用（起動期讀的那一份），
- * 誰在執行期對它 `push` 一個碼或改一個數字，所有對話的重試都會跟著變、而且不報錯；凍結之後那一處當場拋 `TypeError`。
- * `readonly` 只在編譯期有效，這一層是執行期的。使用者寫進設定的陣列是複製後才凍結，不會被凍到。
+ * **交給執行期的政策是凍結的**（[#1603](https://github.com/DemianLi/nexus-agent/issues/1603)）：宿主把這一格攤平成
+ * `@nexus/core` 的重試選項時複製再凍結（`live-model-config.ts` 的 `streamRetryOptionsOf`），主模型、標題、摘要器拿到的都是凍結的那一份，
+ * 誰在執行期對它 `push` 一個碼或改一個數字，當場拋 `TypeError`，不會靜靜改到別的對話。`readonly` 只在編譯期有效，這一層是執行期的。
+ * 凍結不放在 schema 上：`.transform` 在設定表單帶不出來（設定表單一致性格），使用者寫進設定的陣列也不會被凍到。
  *
  * **重試只有 `@nexus/core` 的 `retryModelCall` 這一層**：SDK 的 `AsyncCaller` `maxRetries` 恆為 0（`live-model.ts`
  * 的 `onFailedAttempt` 只做分類與回報）。以前兩層各算各的（SDK 6 次＋串流中段 2 次），同一個情境最壞 (1+6)×(1+2) 次請求、
@@ -173,6 +173,7 @@
 
 import { z } from 'zod';
 
+import { declareSubmitChecks } from '@nexus/sdk/v2';
 import { MAX_TIMER_DELAY_MS } from '@nexus/timeout';
 
 import { findModelEntry, modelCatalogSchema } from './catalog.js';
@@ -285,7 +286,8 @@ const retryBackoffSchema = z
   .refine((backoff) => backoff.initialDelayMs <= backoff.maxDelayMs, {
     path: ['initialDelayMs'],
     message: 'initialDelayMs 不能大於 maxDelayMs',
-  });
+  })
+  .meta(declareSubmitChecks('`initialDelayMs` 不大於 `maxDelayMs`'));
 
 /** `mode` 只收 `normal`；`always` 的拒收理由登記在檔頭「偏離二」。 */
 function retryModeError(issue: { readonly input?: unknown }): string {
@@ -317,6 +319,7 @@ const retryPolicyShape = z.strictObject({
     .array(z.string().min(1, 'retryableCodes 不能有空字串'))
     .min(1, 'retryableCodes 不能是空陣列')
     .refine((codes) => new Set(codes).size === codes.length, 'retryableCodes 不能重複')
+    .meta(declareSubmitChecks('`retryableCodes` 不重複'))
     .default(() => [...DEFAULT_STREAM_RETRYABLE_CODES]),
   backoff: retryBackoffSchema.default(() => ({
     initialDelayMs: DEFAULT_RETRY_INITIAL_DELAY_MS,
@@ -325,41 +328,12 @@ const retryPolicyShape = z.strictObject({
   })),
 });
 
-/** 驗完、還沒凍結的重試政策（形狀）。 */
-type RetryPolicyShape = z.infer<typeof retryPolicyShape>;
-
-/** 凍結後的重試政策：整份唯讀，`retryableCodes` 與 `backoff` 也各自凍結。 */
-type FrozenRetryPolicy = Readonly<
-  Omit<RetryPolicyShape, 'retryableCodes' | 'backoff'> & {
-    retryableCodes: readonly string[];
-    backoff: Readonly<RetryPolicyShape['backoff']>;
-  }
->;
-
 /**
- * 把驗過的重試政策凍結，見檔頭「解出來的政策是凍結的」那一段。**複製再凍結**：使用者寫進設定的那個陣列
- * 不被凍結、也不會被這一份共用；`backoff` 是巢狀物件，要另外凍一層。
- *
- * @param policy - 驗過的政策。
- * @returns 一份新的、整份凍結的政策。
+ * 整個不寫 `retryPolicy` 時的值：normal、出廠的四個數字、預設可重試碼。每次呼叫一份新的。
+ * 不在 schema 上凍結：表單帶不出轉換（設定表單一致性格）。凍結在交給執行期的那一步，見檔頭「交給執行期的政策是凍結的」。
  */
-function freezeRetryPolicy(policy: RetryPolicyShape): FrozenRetryPolicy {
-  return Object.freeze({
-    ...policy,
-    retryableCodes: Object.freeze([...policy.retryableCodes]),
-    backoff: Object.freeze({ ...policy.backoff }),
-  });
-}
-
-/**
- * 重試政策：驗完就凍結。**zod 4 的 `.default()` 在整格沒寫時直接回預設函式給的值、不跑內層的 transform**
- * （#1603 實測），所以 `retryPolicy` 那一格的預設值要自己凍（{@link defaultRetryPolicy}），兩條路都要凍到。
- */
-const retryPolicySchema = retryPolicyShape.transform(freezeRetryPolicy);
-
-/** 整個不寫 `retryPolicy` 時的值：normal、出廠的四個數字、預設可重試碼；**凍結的**，見 {@link retryPolicySchema}。 */
-function defaultRetryPolicy(): FrozenRetryPolicy {
-  return freezeRetryPolicy({
+function defaultRetryPolicy(): z.output<typeof retryPolicyShape> {
+  return {
     mode: 'normal',
     maxRetries: DEFAULT_RETRY_MAX_RETRIES,
     retryableCodes: [...DEFAULT_STREAM_RETRYABLE_CODES],
@@ -368,7 +342,7 @@ function defaultRetryPolicy(): FrozenRetryPolicy {
       maxDelayMs: DEFAULT_STREAM_RETRY_MAX_DELAY_MS,
       jitterRatio: DEFAULT_STREAM_RETRY_JITTER_RATIO,
     },
-  });
+  };
 }
 
 /** 九格。`strictObject`：多寫一個欄位是打錯字，不是擴充點。 */
@@ -379,6 +353,7 @@ export const liveModelConfigSchema = z
       baseUrl: z
         .string()
         .refine(isHttpRoot, '端點要是 http: 或 https: 的網址，不能帶帳密、query 或 fragment')
+        .meta(declareSubmitChecks('是 http: 或 https: 的網址，不帶帳密、query 或 fragment'))
         .default(DEFAULT_LIVE_BASE_URL),
       /**
        * 金鑰的名字（#1604，見檔頭「金鑰的名字在這一列」）。**名字**在這一列，**值**不在：
@@ -409,7 +384,7 @@ export const liveModelConfigSchema = z
        * 模型請求失敗的重試政策（#1427），**首事件之前與之後共用這一份預算**，見檔頭「偏離二」。整個不寫就是
        * normal 的預設值；**寫了就必填 `mode`**。`maxRetries: 0` 就是不重打，回到只打一次。
        */
-      retryPolicy: retryPolicySchema.default(defaultRetryPolicy),
+      retryPolicy: retryPolicyShape.default(defaultRetryPolicy),
       /**
        * 整台 serve 同時最多幾個模型請求在跑（#1505）；**不寫就不限**（不建閘），見檔頭「偏離六」。正整數。只有 serve 讀（per-thread 是啟動器讀了交給監督行程），改了要重啟。
        */
@@ -438,7 +413,8 @@ export const liveModelConfigSchema = z
       path: ['modelId'],
       message: `模型 "${config.modelId}" 不在 models 型錄裡（型錄有：${known === '' ? '（空的）' : known}）`,
     });
-  });
+  })
+  .meta(declareSubmitChecks('`modelId` 是 `models` 型錄裡的一筆'));
 
 /** 驗過的設定。 */
 export type LiveModelConfig = z.infer<typeof liveModelConfigSchema>;

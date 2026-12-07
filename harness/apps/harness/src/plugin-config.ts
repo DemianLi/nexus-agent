@@ -1017,19 +1017,25 @@ function bindToTree(
   contributions: RowContributions & { readonly modelServices?: ModelRowServices },
 ): PluginEntry {
   const bridge = entry.plugin as BridgePlugin;
-  const plugin: BridgePlugin & { [MODEL_SERVICES]?: ModelRowServices } = {
+  const plugin: BridgePlugin & { [MODEL_SERVICES]?: BoundModelServices } = {
     ...bridge,
     apply(registry) {
       return registerFolded(registry, contributions, { id, module: bridge[BRIDGE].module });
     },
     ...(contributions.modelServices !== undefined && {
-      [MODEL_SERVICES]: contributions.modelServices,
+      [MODEL_SERVICES]: { rowId: id, services: contributions.modelServices },
     }),
   };
   return { ...entry, plugin };
 }
 
 const MODEL_SERVICES = Symbol.for('nexus.model-row-services');
+
+/** 樹上綁給某一列的模型服務，記著是綁給哪一列的。 */
+interface BoundModelServices {
+  readonly rowId: string;
+  readonly services: ModelRowServices;
+}
 
 /** 一列模型供應端：manifest id（認是哪一種供應端）與它提供的服務。 */
 export interface ModelRow {
@@ -1040,7 +1046,8 @@ export interface ModelRow {
 /**
  * 這一列是不是模型供應端（manifest 宣告提供 `MODEL_ROW_SERVICES` 之一），是的話它的服務。
  *
- * - **樹上綁過的列**：組 thread 的臨界區裡取的那一份（`plugin-host.ts` 的 `assignModelServices`）。
+ * - **樹上綁過的列**：組 thread 的臨界區裡取的那一份（`plugin-host.ts` 的 `assignModelServices`）。只認綁給同一個列 id 的：
+ *   抄一列的條目、換了 id 與 config（例如 `fixtures.ts` 的 `withScriptedModel`），條目上還帶著原列的服務，那份不是這一列的，照沒有樹的那條路建。
  * - **沒有樹的清單**（手搭清單的測試、`shippedPlugins()`）：沒有樹可讀，就地呼叫模組的 `apply` 一次，設定照 manifest 的 `config` 解。
  *   這些供應端的 `apply` 不取 handle、不登記東西，只回服務。
  *
@@ -1052,8 +1059,10 @@ export function modelRowOf(entry: PluginEntry): ModelRow | undefined {
   const meta = bridgeOf(entry.plugin);
   if (meta === undefined) return undefined;
   if (!MODEL_ROW_SERVICES.some(({ name }) => meta.provides.includes(name))) return undefined;
-  const bound = (entry.plugin as { [MODEL_SERVICES]?: ModelRowServices })[MODEL_SERVICES];
-  if (bound !== undefined) return { manifestId: meta.manifest.id, services: bound };
+  const bound = (entry.plugin as { [MODEL_SERVICES]?: BoundModelServices })[MODEL_SERVICES];
+  if (bound !== undefined && bound.rowId === (entry.id ?? meta.manifest.id)) {
+    return { manifestId: meta.manifest.id, services: bound.services };
+  }
   const parsed = meta.manifest.config.safeParse(entry.config ?? {});
   if (!parsed.success) {
     throw new Error(

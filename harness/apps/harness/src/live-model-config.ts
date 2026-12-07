@@ -16,7 +16,8 @@ export type { LiveModelConfig } from '@nexus/model';
  * 把驗過的 `retryPolicy` 攤平成 `@nexus/core` 的執行參數（`mode` 只有 `normal`，沒有東西要帶）。
  *
  * @param policy - `live-model` 那一列驗過的 `retryPolicy`。
- * @returns 給 `streamRetry`、標題與摘要器生摘要那幾處共用的同一份；**凍結的**（#1603）。
+ * @returns 給 `streamRetry`、標題與摘要器生摘要那幾處的執行參數；**凍結的**（#1603）：`retryableCodes` 是複製後凍結的一份，
+ *   誰在執行期寫它當場拋 `TypeError`，設定裡那個陣列不被凍到、之後改它也不連動。
  */
 export function streamRetryOptionsOf(policy: LiveModelConfig['retryPolicy']): StreamRetryOptions {
   return Object.freeze({
@@ -24,8 +25,7 @@ export function streamRetryOptionsOf(policy: LiveModelConfig['retryPolicy']): St
     initialDelayMs: policy.backoff.initialDelayMs,
     maxDelayMs: policy.backoff.maxDelayMs,
     jitterRatio: policy.backoff.jitterRatio,
-    // 政策上那個已凍結的陣列，不複製：全行程共用的是同一個，誰寫它都會當場拋。
-    retryableCodes: policy.retryableCodes,
+    retryableCodes: Object.freeze([...policy.retryableCodes]),
   });
 }
 

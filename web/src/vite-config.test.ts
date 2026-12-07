@@ -128,6 +128,8 @@ describe('tsconfig 的 @nexus paths（#1633）', () => {
       '@nexus/model',
       '@nexus/plugin-workspace-changes/types',
       '@nexus/sdk',
+      '@nexus/sdk/v2',
+      '@nexus/timeout',
       '@nexus/tools',
       '@nexus/wire',
     ]);

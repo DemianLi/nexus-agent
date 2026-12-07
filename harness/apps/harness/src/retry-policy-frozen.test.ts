@@ -8,7 +8,7 @@
  * `createSessionTitleLlm` 收到的 `retry` 是 `assembly-root.ts` 交出去的那一份。設定在路上若被複製一份（外掛列的
  * config 被深複製之類），凍結就沒了，只有從組裝點拿才看得出來。走的是真的 `runCli --live`＋loopback 假端點。
  *
- * **每一條都先證明走的是它要測的那條路**（不然預設值照樣凍結、拿掉 transform 也不會紅）：
+ * **每一條都先證明走的是它要測的那條路**（不然預設值照樣凍結，拿掉凍結也不會紅）：
  * - 「寫了 `retryPolicy`」：`--patch` 給一組跟出廠不同的 `retryableCodes`，斷言截到的陣列內容剛好是那一組——
  *   設定若退回預設，內容就不是那一組。
  * - 「整格不寫」：`--patch` 把 `live-model` 的 `config` 整份取代成只有 `baseUrl`（patch 是淺層覆寫），
@@ -173,7 +173,7 @@ describe('產品組裝：交給每個入口的重試選項是凍結的', () => {
     expectFrozenOptions(seen.titleRetry[0]);
   }, 30000);
 
-  it('主模型與標題：整格不寫 retryPolicy（出廠那條路，zod 的 .default 不跑內層 transform）', async () => {
+  it('主模型與標題：整格不寫 retryPolicy（出廠那條路）', async () => {
     const baseUrl = await runLive([]);
     // 先證明 `live-model` 那一列真的載入了（路由指到 loopback 端點）、而且吃的是預設碼。
     expect((seen.titleRoute[0] as { provider: string }).provider).toBe(baseUrl);
@@ -189,48 +189,34 @@ describe('產品組裝：交給每個入口的重試選項是凍結的', () => {
   }, 30000);
 });
 
-describe('解析出來的重試政策', () => {
-  it('使用者寫進設定的陣列不被凍結，解出來的是另一份、而且凍結', () => {
+describe('交給執行期的重試選項', () => {
+  it('使用者寫進設定的陣列不被凍結，選項裡的是另一份、而且凍結', () => {
     const codes = ['RATE_LIMIT'];
     const parsed = liveModelConfigSchema.parse({
       retryPolicy: { mode: 'normal', retryableCodes: codes },
     });
+    const options = streamRetryOptionsOf(parsed.retryPolicy);
     expect(Object.isFrozen(codes)).toBe(false);
-    expect(parsed.retryPolicy.retryableCodes).not.toBe(codes);
-    expect(parsed.retryPolicy.retryableCodes).toEqual(['RATE_LIMIT']);
-    expect(Object.isFrozen(parsed.retryPolicy.retryableCodes)).toBe(true);
-    // 使用者那一份之後改它，不會連動到解出來的政策。
+    expect(options.retryableCodes).not.toBe(codes);
+    expect(options.retryableCodes).toEqual(['RATE_LIMIT']);
+    expect(Object.isFrozen(options.retryableCodes)).toBe(true);
+    // 使用者那一份之後改它，不會連動到選項。
     codes.push('SERVER');
-    expect(parsed.retryPolicy.retryableCodes).toEqual(['RATE_LIMIT']);
+    expect(options.retryableCodes).toEqual(['RATE_LIMIT']);
   });
 
   it.each([
     ['寫了 retryPolicy', { retryPolicy: { mode: 'normal' } }],
     ['整格不寫', {}],
-  ] as const)('%s：整份、retryableCodes、backoff 都凍結，寫入當場拋 TypeError', (_name, input) => {
-    const { retryPolicy } = liveModelConfigSchema.parse(input);
-    expect(Object.isFrozen(retryPolicy)).toBe(true);
-    expect(Object.isFrozen(retryPolicy.retryableCodes)).toBe(true);
-    expect(Object.isFrozen(retryPolicy.backoff)).toBe(true);
-    const writable = retryPolicy as unknown as {
-      maxRetries: number;
-      retryableCodes: string[];
-      backoff: { initialDelayMs: number };
-    };
+  ] as const)('%s：整份與 retryableCodes 都凍結，寫入當場拋 TypeError', (_name, input) => {
+    const options = streamRetryOptionsOf(liveModelConfigSchema.parse(input).retryPolicy);
+    expect(Object.isFrozen(options)).toBe(true);
+    expect(Object.isFrozen(options.retryableCodes)).toBe(true);
+    const writable = options as unknown as { maxRetries: number; retryableCodes: string[] };
     expect(() => {
       writable.maxRetries = 99;
     }).toThrow(TypeError);
     expect(() => writable.retryableCodes.push('HTTP_422')).toThrow(TypeError);
-    expect(() => {
-      writable.backoff.initialDelayMs = 1;
-    }).toThrow(TypeError);
-  });
-
-  it('streamRetryOptionsOf 回凍結的物件，retryableCodes 就是政策上那個凍結的陣列（不再複製）', () => {
-    const { retryPolicy } = liveModelConfigSchema.parse({});
-    const options = streamRetryOptionsOf(retryPolicy);
-    expect(Object.isFrozen(options)).toBe(true);
-    expect(options.retryableCodes).toBe(retryPolicy.retryableCodes);
   });
 
   it('兩次解析各是各的：出廠預設不共用同一個物件', () => {

@@ -15,6 +15,7 @@
         "../harness/packages/nexus-plugin-workspace-changes/src/types.ts"
       ],
       "@nexus/sdk": ["../harness/packages/nexus-sdk/src/index.ts"],
+      "@nexus/sdk/v2": ["../harness/packages/nexus-sdk/src/v2.ts"],
       "@nexus/timeout": ["../harness/packages/nexus-timeout/src/index.ts"],
       "@nexus/tools": ["../harness/packages/nexus-tools/src/index.ts"],
       "@nexus/wire": ["../harness/packages/nexus-wire/src/index.ts"]
