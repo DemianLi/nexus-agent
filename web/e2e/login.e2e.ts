@@ -91,12 +91,20 @@ test('serve 要求換密碼時強制改密碼（login 回應為攔截）', async
   });
 });
 
+async function waitReady(page: Page): Promise<void> {
+  await page
+    .getByRole('main')
+    .getByRole('status')
+    .filter({ hasText: /^就緒$/u })
+    .waitFor();
+}
+
 test('對話頁與登出鈕', async () => {
   await eachMode('conversation', async (page, url, serve) => {
     await serve.signIn(page);
     await page.goto(url);
     await page.getByRole('textbox', { name: '要說的話' }).waitFor();
-    await expect.poll(() => page.getByRole('main').getByRole('status').textContent()).toBe('就緒');
+    await waitReady(page);
   });
 });
 
@@ -138,11 +146,7 @@ test('對話中途失效：回到登入頁，同一個帳號登回來草稿還�
     const mux = await routeMux(page);
     await page.goto(url);
     await signInThroughPage(page, E2E_ACCOUNT);
-    await page
-      .getByRole('main')
-      .getByRole('status')
-      .filter({ hasText: /^就緒$/u })
-      .waitFor();
+    await waitReady(page);
     await page.waitForLoadState('networkidle');
     await page.getByRole('textbox', { name: '要說的話' }).fill('打到一半的字');
     await expireSession(page, url);
@@ -164,7 +168,7 @@ test('按送出才發現失效：送出的那一句不丟，同一個帳號登�
   await eachMode('relogin-submit', async (page, url) => {
     await page.goto(url);
     await signInThroughPage(page, E2E_ACCOUNT);
-    await expect.poll(() => page.getByRole('main').getByRole('status').textContent()).toBe('就緒');
+    await waitReady(page);
     await page.getByRole('textbox', { name: '要說的話' }).fill('按送出那一句');
     await expireSession(page, url);
     await page.getByRole('button', { name: '送出' }).click();
@@ -182,7 +186,7 @@ test('對話中途失效後換別的帳號登入：看不到前一個人的草�
     await signInThroughPage(page, E2E_ACCOUNT);
     await page.getByRole('textbox', { name: '要說的話' }).fill('前一頁的字');
     await page.goto(`${url}?next=1`);
-    await expect.poll(() => page.getByRole('main').getByRole('status').textContent()).toBe('就緒');
+    await waitReady(page);
     await page.getByRole('textbox', { name: '要說的話' }).fill('前一個人的字');
     expect(await page.evaluate(() => history.length)).toBeGreaterThan(1);
     await expireSession(page, url);
