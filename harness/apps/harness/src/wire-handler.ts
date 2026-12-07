@@ -514,6 +514,7 @@ export interface WireHandlerOptions {
   /**
    * 落盤的 thread 是照哪一份設定檔開的、擁有者是誰，只冷讀 header、不建 agent。磁碟上沒有它回 `undefined`；
    * header 讀不了照拋。嵌入連線碰一條還沒載進記憶體的 thread 時先問這一支，不為一條會被拒的 thread 組 agent。
+   * 子代理的會話回它的父會話的（`session-list.ts` 的 `storedAccessOf`）。
    * **缺席就是沒有落盤**：只看記憶體裡的。
    */
   storedAccess?(
@@ -749,6 +750,11 @@ export interface WireHandlerOptions {
      */
     release?(threadId: string): Promise<void>;
   };
+  /**
+   * 磁碟上還沒有 header 的 thread（剛建、還沒落盤）在對話行程裡的設定檔與擁有者，帳號閘在 {@link storedAccess} 回 `undefined` 之後問它。
+   * 沒有行程、行程裡也沒有它回 `undefined`；讀不了照拋。缺席＝不是 per-thread 的前台。對話行程那一側答的是 {@link internalThreadPath} 的 `access`。
+   */
+  readonly threadAccessElsewhere?: (threadId: string) => Promise<StoredThreadAccess | undefined>;
   /**
    * 全域下行用這一條，不自己建（per-thread 的前台：每件都由 `front-feed.ts`
    * 從對話行程接進來）。帶了它，{@link downlinkMaxBytes} 就不管全域下行，上限照這一條建時給的。handler 收尾時照樣關它。
@@ -1050,7 +1056,7 @@ function historyQueryOf(search: URLSearchParams): ThreadHistoryQuery | Response 
 }
 
 /**
- * 對話行程給前台的內部路由：`activity` 用 GET 問還有什麼在跑，`stop` 用 POST 請它停，
+ * 對話行程給前台的內部路由：`activity` 用 GET 問還有什麼在跑，`access` 用 GET 問設定檔與擁有者，`stop` 用 POST 請它停，
  * `plugins` 用 GET 問這條 thread 綁著哪幾列（{@link WireHandlerOptions.liveBindings}），
  * `turn-failures` 用 GET 接這個行程的回合失敗（{@link WireHandlerOptions.turnFailures}），
  * `plugin-failures` 用 GET 接這個行程發現的掛不上的列、用 POST 回條（{@link WireHandlerOptions.pluginFailures}），
@@ -1061,6 +1067,7 @@ export function internalThreadPath(
   threadId: string,
   action:
     | 'activity'
+    | 'access'
     | 'stop'
     | 'plugins'
     | 'turn-failures'
@@ -5161,7 +5168,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       : handleCommand(route.threadId, route.method, body, request.signal, profile, principal);
   }
 
-  /** 這條 thread 的設定檔與擁有者：記憶體裡的看它自己，不在記憶體裡的冷讀 header（不建 agent）；磁碟上也沒有回 `undefined`。 */
   async function accessOfThread(
     threadId: string,
   ): Promise<{ readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined> {
@@ -5170,7 +5176,25 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const state = await loaded.catch(() => undefined);
       if (state !== undefined) return state;
     }
-    return options.storedAccess?.(threadId);
+    return (await options.storedAccess?.(threadId)) ?? options.threadAccessElsewhere?.(threadId);
+  }
+
+  async function accessRoute(threadId: string): Promise<Response> {
+    try {
+      const access = await accessOfThread(threadId);
+      return json({
+        access:
+          access === undefined
+            ? null
+            : {
+                profile: access.profile,
+                ...(access.owner !== undefined && { owner: access.owner }),
+              },
+      });
+    } catch (error: unknown) {
+      options.warn?.(`thread "${threadId}" 的擁有者讀不了：${errorChain(error)}`);
+      return new Response('access failed', { status: 500 });
+    }
   }
 
   /** 這條已刪除的 thread 是誰刪的；不在已刪除存放區回 `undefined`。 */
@@ -5371,7 +5395,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   ): Response | Promise<Response> | undefined {
     if (options.boundThread === undefined || principal.kind !== 'owner') return undefined;
     const match =
-      /^\/internal\/threads\/([^/]+)\/(activity|stop|plugins|turn-failures|plugin-failures|fork-seed|fork-adopt|flush|release)$/u.exec(
+      /^\/internal\/threads\/([^/]+)\/(activity|access|stop|plugins|turn-failures|plugin-failures|fork-seed|fork-adopt|flush|release)$/u.exec(
         pathname,
       );
     if (match === null) return undefined;
@@ -5380,6 +5404,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (match[2] === 'activity' && request.method === 'GET') {
       return json({ activity: activityOf(threadId) });
     }
+    if (match[2] === 'access' && request.method === 'GET') return accessRoute(threadId);
     if (match[2] === 'plugins' && request.method === 'GET') {
       return json({ bindings: options.liveBindings?.(threadId) ?? [] });
     }

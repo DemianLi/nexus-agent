@@ -84,6 +84,7 @@ import {
   isListedThread,
   isSubagentSessionHeader,
   readStoredSubagentSession,
+  storedAccessOf,
 } from './session-list.js';
 import { ThreadFeed } from './thread-feed.js';
 import { createThreadIndex, THREAD_INDEX_REVALIDATE_MS, touchingIndex } from './thread-index.js';
@@ -154,6 +155,7 @@ import { forwardedFromClosingFront } from './forwarded-principal.js';
 import {
   createFrontWireHandler,
   flushLiveThreadsOverSocket,
+  threadAccessOverSocket,
   threadActivityOverSocket,
 } from './front-wire.js';
 import type { FrontForwarder } from './front-forward.js';
@@ -1846,6 +1848,10 @@ async function startServer(
         options.front.supervisor,
         options.front.forwarder,
       ),
+      threadAccessElsewhere: threadAccessOverSocket(
+        options.front.supervisor,
+        options.front.forwarder,
+      ),
       ...(frontThreadFeed !== undefined && { threadFeed: frontThreadFeed }),
       runningElsewhere: (threadId: string) => options.front?.feed.running(threadId),
     }),
@@ -1935,16 +1941,8 @@ async function startServer(
         return header !== undefined && isSubagentSessionHeader(header);
       },
     }),
-    // 嵌入連線碰到還沒載進記憶體的 thread 時問這一支：只冷讀 header。讀不了的照拋，handler 回跟獨立頁面一樣的碼。
-    storedAccess: async (threadId: string) => {
-      const header = await coldSessionHeader(threadId).catch(noteRefusedLog(threadId));
-      if (header === undefined) return undefined;
-      const owner = ownerOfHeader(header);
-      return {
-        profile: header.profile === 'embed' ? ('embed' as const) : ('full' as const),
-        ...(owner !== undefined && { owner }),
-      };
-    },
+    storedAccess: (threadId: string) =>
+      storedAccessOf(threadId, (id) => coldSessionHeader(id).catch(noteRefusedLog(id))),
     // 一個 thread 一個 agent——各自的 state（langgraph 存在 checkpointer，native 在 agent 的行程內快取）、各自的虛擬檔案系統。
     createAgent: async (
       threadId: string,
