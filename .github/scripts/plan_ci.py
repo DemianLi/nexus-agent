@@ -507,15 +507,13 @@ def light_scope(changed: list[str], root: Path = ROOT) -> dict:
     return light(changed, project_names(root), lambda p: (root / p).is_file(), web_design_guards(root), project_dirs(root), related)
 
 
-# 改到很多測試共用的模組時，import 鏈選到的測試接近整套 harness（#3821 前四例 482～884 個檔），在 plan 裡依序跑要 15～25 分鐘。
-# 到這個數目就分成 SHARD_COUNT 片，交給 ci.yml 的 test-light 平行跑。選到的檔數是兩極的（近 30 天要跑測試的 485 張 PR，248 張到 200 個，
-# 其中 227 張在 400 以上；150～199 個的只有 5 張），門檻落在中間哪裡差別不大；200 個 harness 測試依序跑約 5 分鐘。片數受 job 預算限制，算式見 ci.yml 檔頭。
+# 選到的檔數是兩極的（近 30 天要跑測試的 485 張 PR，248 張到 200 個，其中 227 張在 400 以上；150～199 個的只有 5 張）；
+# 200 個 harness 測試依序跑約 5 分鐘。
 SHARD_THRESHOLD = 200
 SHARD_COUNT = 2
 
 
 def split_tests(tests: dict[str, list[str]], count: int = SHARD_COUNT, threshold: int = SHARD_THRESHOLD) -> list[dict[str, list[str]]]:
-    """選到的測試檔不到 threshold 個時回空清單（在 plan 裡跑）；到了就依序輪流分成 count 片，每片都有檔、不重複、聯集就是原本的選檔。"""
     rows = [(d, f) for d, files in sorted(tests.items()) for f in files]
     if len(rows) < threshold:
         return []
@@ -530,7 +528,7 @@ def tsv(tests: dict[str, list[str]]) -> str:
 
 
 def write_light(scope: dict, out: Path, shards: list[dict[str, list[str]]] = ()) -> None:
-    """寫成 shell 好讀的檔：`typecheck.txt` 是 pnpm 的參數，`lint.tsv`、`tests.tsv` 一行是「目錄<TAB>檔」。分片時 `tests.tsv` 是空的。"""
+    """寫成 shell 好讀的檔：`typecheck.txt` 是 pnpm 的參數，`lint.tsv`、`tests.tsv` 一行是「目錄<TAB>檔」。"""
     out.mkdir(parents=True, exist_ok=True)
     if scope['typecheck'] == 'all':
         args = list(TYPECHECK_ALL_FILTERS)

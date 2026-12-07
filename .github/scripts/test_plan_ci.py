@@ -349,8 +349,6 @@ def selected_tests_of(tests: dict) -> set[str]:
 
 
 class SplitTestsTest(unittest.TestCase):
-    """選到的測試多時分片（#3821）：每片都有檔（空的一片 vitest 會以找不到測試檔紅），不重複，合起來就是原本的選檔。"""
-
     def selection(self, n: int) -> dict[str, list[str]]:
         return {'harness/apps/harness': [f'src/t{i:04}.test.ts' for i in range(n - 1)], 'web': ['src/w.test.ts']}
 

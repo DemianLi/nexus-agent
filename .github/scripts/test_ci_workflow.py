@@ -321,8 +321,6 @@ class PackedInstallGate(unittest.TestCase):
 
 
 class TestLight(unittest.TestCase):
-    """輕的模式選到的測試多時（#3821），plan 不跑測試，由 test-light 分片跑；片的清單是 plan_ci.py 分好的。"""
-
     def setUp(self) -> None:
         self.ci = load(CI)
         self.job = self.ci['jobs']['test-light']
@@ -349,6 +347,9 @@ class TestLight(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'Test')
         self.assertEqual(step['env']['TESTS'], '${{ fromJSON(needs.plan.outputs.test_shards)[matrix.index] }}')
         self.assertIn('.github/scripts/per_dir.sh "$RUNNER_TEMP/tests.tsv" vitest run', step['run'])
+        empty = subprocess.run(['bash', '-c', step['run']], env={**os.environ, 'TESTS': '', 'RUNNER_TEMP': tempfile.mkdtemp()}, cwd=ROOT,
+                               capture_output=True).returncode
+        self.assertNotEqual(empty, 0)
 
     def test_plan_leaves_the_tests_to_it_when_sharded(self) -> None:
         step = next(s for s in self.ci['jobs']['plan']['steps'] if s.get('name') == '型別檢查、format、lint、測試')
@@ -369,8 +370,6 @@ class TestLight(unittest.TestCase):
 
 
 class PerDir(unittest.TestCase):
-    """per_dir.sh：每個目錄各跑一次，檔接在指令後面；一個目錄紅了其餘照跑、整體紅。"""
-
     def run_script(self, rows: str, fail_in: str = '') -> tuple[int, list[str]]:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -401,7 +400,6 @@ class PerDir(unittest.TestCase):
 
 # 接在中間那一段某個 job 後面跑的：跟它依序，不另外佔一格。
 CHAINED = {'packed-install': 'sandbox-spawner', 'e2e-native': 'e2e-single'}
-# 只在輕的模式跑的：全跑的峰值不算它，由 Budget 另算。
 LIGHT_ONLY = ('test-light',)
 
 
@@ -432,8 +430,7 @@ class Budget(unittest.TestCase):
         self.assertEqual(full_peak(load(CI)['jobs']), 13)
 
     def test_post_merge_and_two_light_gates_fit(self) -> None:
-        """ci.yml 檔頭的算式：合併後一輪的峰值（ci.yml 中間那一段加上 post-merge.yml 的 native agent loop），加上兩張功能 PR 的輕 gate：
-        一張選到的測試多、分成 test-light 幾片，另一張同時只有一個 job。"""
+        """ci.yml 檔頭的算式：合併後一輪的峰值（ci.yml 中間那一段加上 post-merge.yml 的 native agent loop），加上兩張功能 PR 的輕 gate。"""
         jobs = load(CI)['jobs']
         # 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate：中間那一段都只在全跑時跑，gate 等 plan 跑完才開始，同時只有 1 個。
         self.assertEqual(jobs['sandbox-spawner']['needs'], 'plan')

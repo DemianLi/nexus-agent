@@ -68,7 +68,7 @@ permissions:
 # 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate（rust 為 true 時中間多一個 sandbox-spawner，pack 為 true 時再接 packed-install），依序跑，同時只有 1 個；
 # 選到的測試多時 plan 之後是 test-light 兩片（rust 也為 true 時再加 sandbox-spawner，三個）。近 30 天要跑測試的功能 PR 約一半會分片，
 # 算式取「一張分片、一張不分片」：合併後的一輪加上兩張功能 PR 同時跑是 13 ＋ 4 ＋ 2 ＋ 1 ＝ 20，在 20 之內。
-# 兩張都分片（或分片又動到 spawner）時超出的 job 排隊等空位，不會失敗，只是那一輪慢；片數多一片就是每張分片的 PR 都多佔一格，取捨見 #3821。
+# 兩張都分片（或分片又動到 spawner）時超出的 job 排隊等空位，不會失敗，只是那一輪慢。
 # 這兩個算式由 .github/scripts/test_ci_workflow.py 釘住：ci.yml 加 job、加矩陣格或 native agent loop 加片時它會紅；post-merge.yml
 # 另加平行的 job 時要自己改算式。
 #
@@ -517,8 +517,6 @@ jobs:
           path: .harness-durations/results-${{ matrix.shard }}.json
           key: harness-durations-${{ matrix.shard }}-${{ github.sha }}
 
-  # 輕的模式選到的測試檔到 plan_ci.py 的 SHARD_THRESHOLD 時（改到很多測試共用的模組，#3821），plan 不跑測試，
-  # 由這裡分 SHARD_COUNT 片平行跑；每片的「目錄<TAB>檔」清單由 plan 的 test_shards 帶過來，plan_ci.py 保證每片都有檔、合起來就是選到的全部。
   test-light:
     name: test-light (${{ matrix.shard }}/2)
     needs: plan
@@ -539,6 +537,7 @@ jobs:
           TESTS: ${{ fromJSON(needs.plan.outputs.test_shards)[matrix.index] }}
         run: |
           printf '%s' "$TESTS" > "$RUNNER_TEMP/tests.tsv"
+          [ -s "$RUNNER_TEMP/tests.tsv" ] || { echo "::error::這一片沒有測試檔：per_dir.sh 會一個目錄都不跑就綠"; exit 1; }
           .github/scripts/per_dir.sh "$RUNNER_TEMP/tests.tsv" vitest run
 
   # 沙箱 spawner（#1946，`harness/native/sandbox-spawner/`）：Rust，在真的核心上跑整合測試，再用編好的執行檔跑 TS 那一側。plan 的 `rust` 決定跑不跑，跟模式無關：
@@ -830,7 +829,6 @@ jobs:
             fail "plan 輸出的模式是 '$MODE'、ts 是 '$TS'，無法判斷該跑什麼。"
           fi
 
-          # test-light 看 plan 的 sharded：輕的模式選到的測試多時，測試只在那裡跑。
           if [ "$SHARDED" = "true" ]; then
             [ "$TEST_LIGHT" = "success" ] || fail "test-light 的結果是 '$TEST_LIGHT'，需要 success。"
           elif [ "$SHARDED" = "false" ]; then
