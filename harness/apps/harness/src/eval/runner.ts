@@ -22,9 +22,7 @@
  * - 未來 Proteus 那條要量的是 **CLI**，不是我們自己的基準跑者。
  *
  * **而「決定不落盤」與「忘了接」在檔案上長得一樣**，所以配一條絆索：
- * [`session-absence.test.ts`](./session-absence.test.ts) 盯著這個檔與 `assembly.ts` 的 import，
- * 出現 `attachSessionPersistence` 或盤上的 store（`jsonl-session-store.ts`）就紅。那不是禁止
- * ——是要求接的人回來把這一段改掉，順便回答「那落盤呢」。
+ * [`session-absence.test.ts`](./session-absence.test.ts)。
  */
 
 import { createHash } from 'node:crypto';

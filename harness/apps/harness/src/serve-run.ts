@@ -765,8 +765,7 @@ export interface RunningServe {
   /** 伺服器日誌 `serve` logger 的 `warn`。行程層的收尾逾時那一行從這裡寫（{@link installServeProcessLifecycle}）。 */
   readonly warn: (line: string) => void;
   /**
-   * 影子比對的計數：一台 server 一份，每條 thread 的組裝傳同一份。只有組裝明給 `historySource: 'shadow'` 才會數，
-   * serve 的組裝不給 `historySource`、一律走 `log`，所以出貨的 serve 上它不會數到；接口留著給程式化組裝。
+   * 影子比對的計數：一台 server 一份，每條 thread 的組裝傳同一份。
    * 不是 `match` 的那幾次另走伺服器日誌的 `history-shadow` logger（debug 等級）。
    */
   readonly historyShadow: HistoryShadowTally;
