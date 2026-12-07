@@ -537,10 +537,6 @@ describe('per-thread 前台：記憶體與磁碟上都還沒有的新 thread，�
     NonNullable<WireHandlerOptions['threadActivityElsewhere']>['access']
   >;
 
-  /**
-   * 前台的形狀：記憶體裡沒有 thread，全域下行由外面接進來的 `tnew` 講話；磁碟上一開始沒有它（還沒第一次落盤）。
-   * 每次冷讀磁碟都記一筆，`diskReads` 等得到第 n 次。
-   */
   function front(access: LiveAccess | undefined) {
     const feed = new ThreadFeed();
     const listeners = new Set<(activity: PumpActivity) => void>();
@@ -581,7 +577,6 @@ describe('per-thread 前台：記憶體與磁碟上都還沒有的新 thread，�
     return { handler, feed, tell, onDisk, diskRead };
   }
 
-  /** 開 `who` 的全域下行，`during` 講完之後收掉，回這條線上 `tnew` 的狀態。 */
   async function statuses(
     rigged: ReturnType<typeof front>,
     who: string,
@@ -602,7 +597,6 @@ describe('per-thread 前台：記憶體與磁碟上都還沒有的新 thread，�
     return seen;
   }
 
-  /** 照 #3822 那一輪的先後：`true` 在第一次落盤之前到、`false` 在之後。 */
   const turn = (rigged: ReturnType<typeof front>) => async () => {
     rigged.tell(true);
     await rigged.diskRead(1);

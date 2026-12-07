@@ -692,7 +692,6 @@ export function threadActivityOverSocket(
   };
 }
 
-/** 對話行程回的 `access`：`null` 是它也不知道；格式不對照拋（帳號的全域下行就不給那一框）。 */
 function decodeLiveAccess(
   threadId: string,
   body: unknown,

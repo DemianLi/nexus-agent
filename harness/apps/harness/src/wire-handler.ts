@@ -754,7 +754,7 @@ export interface WireHandlerOptions {
     release?(threadId: string): Promise<void>;
     /**
      * 帳號的全域下行判不出一條 thread 是誰的（記憶體裡沒有、磁碟上也還沒有）時問這一支：那一條的對話行程記憶體裡的設定檔與擁有者。
-     * 新開的 thread 第一次落盤之前講的框（`running: true` 在排進時就講）靠它判。沒有行程、它也不知道回 `undefined`；讀不了照拋。
+     * 沒有行程、它也不知道回 `undefined`；讀不了照拋。
      */
     access?(
       threadId: string,
@@ -3086,8 +3086,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
 
   /**
    * 帳號的全域下行：只留自己的 thread 的框（狀態、等人回答、接上、刪除），封存與釘選的整份集合也過成自己的。
-   * `input-requested` 帶著那一題的全文，一定要擋。記憶體與磁碟上都沒有的（per-thread 前台上第一次落盤之前的新 thread），再問它的對話行程；
-   * 都看不出是誰的、讀不了一律不給。擁有者不會變，看得到的記下來不再問。
+   * `input-requested` 帶著那一題的全文，一定要擋。擁有者不會變，看得到的記下來不再問。
    */
   async function* ownFeedFrames(
     source: AsyncGenerator<ThreadFeedFrame, void, undefined>,
