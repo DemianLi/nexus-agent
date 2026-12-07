@@ -51,19 +51,20 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** 等到橋上第 `index` 次呼叫送出。 */
 async function sentAt(bridge: { readonly sent: Sent[] }, index: number): Promise<Sent> {
-  for (let round = 0; round < 50; round += 1) {
+  // 重送前會真的等（50 毫秒起），所以照時間等，最多約 1 秒。
+  for (let round = 0; round < 500; round += 1) {
     const found = bridge.sent[index];
     if (found !== undefined) return found;
-    await tick();
+    await (round < 50 ? tick() : new Promise((resolve) => setTimeout(resolve, 2)));
   }
   throw new Error(`橋上沒有第 ${String(index)} 次呼叫`);
 }
 
 const codeOf = (error: unknown): unknown => (error as { code?: unknown }).code;
 
-function opened() {
+function opened(waitMs = 0) {
   const bridge = fakeBridge();
-  const link = createCompositionMcpLink();
+  const link = createCompositionMcpLink(waitMs);
   link.connect(bridge);
   return { bridge, host: link.bridge(ABSENT_HOST_BRIDGE) };
 }
@@ -303,6 +304,56 @@ describe('createCompositionMcpLink', () => {
     watch.options?.onChunk?.('hidden');
     watch.resolve(null);
     expect(codeOf(await settled)).toBe('host_lost');
+  });
+
+  it('組合行程還沒連上宿主：mcp_open 退避重送，連上了照常開；等滿 waitMs 才回 host_unavailable', async () => {
+    const { bridge, host } = opened(2_000);
+    const settled = host
+      .call('mcp/client', 'open', { server: { serverName: 'late-host' } })
+      .catch((error: unknown) => error);
+    (await sentAt(bridge, 0)).reject(new PairCallError('service_error', '組合行程沒連上宿主'));
+    const again = await sentAt(bridge, 1);
+    expect(again.method).toBe(MCP_OPEN_METHOD);
+    expect(again.payload).toEqual({ name: 'late-host', elicitation: false });
+    again.resolve({ binding: 4, ready: { chunks: 0, bytes: 0 } });
+    expect((await sentAt(bridge, 2)).method).toBe(MCP_WATCH_METHOD);
+
+    const short = opened(0);
+    const gaveUp = short.host
+      .call('mcp/client', 'open', { server: { serverName: 'never' } })
+      .catch((error: unknown) => error);
+    (await sentAt(short.bridge, 0)).reject(
+      new PairCallError('service_error', '組合行程沒連上宿主'),
+    );
+    expect(codeOf(await gaveUp)).toBe('host_unavailable');
+    expect(short.bridge.sent).toHaveLength(1);
+    void settled;
+  });
+
+  it('等著重送時取消：以 cancelled 結算，不再送', async () => {
+    const { bridge, host } = opened(2_000);
+    const controller = new AbortController();
+    const settled = host
+      .call('mcp/client', 'open', { server: { serverName: 'x' } }, { signal: controller.signal })
+      .catch((error: unknown) => error);
+    (await sentAt(bridge, 0)).reject(new PairCallError('service_error', '組合行程沒連上宿主'));
+    await tick();
+    controller.abort();
+    expect(codeOf(await settled)).toBe('cancelled');
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(bridge.sent).toHaveLength(1);
+  });
+
+  it('別的錯不重送：組合行程沒有這幾個 method（沒帶 --host-socket）回 host_absent', async () => {
+    const { bridge, host } = opened(2_000);
+    const settled = host
+      .call('mcp/client', 'open', { server: { serverName: 'x' } })
+      .catch((error: unknown) => error);
+    (await sentAt(bridge, 0)).reject(new PairCallError('unknown_method', 'mcp_open'));
+    const error = await settled;
+    expect(codeOf(error)).toBe('host_absent');
+    expect((error as Error).message).toContain('--host-socket');
+    expect(bridge.sent).toHaveLength(1);
   });
 
   it('連上橋之前發的呼叫等到 connect 才送', async () => {

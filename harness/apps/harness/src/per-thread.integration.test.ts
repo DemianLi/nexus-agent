@@ -44,7 +44,7 @@ import {
   WIRE_MUX_PATH,
 } from '@nexus/wire';
 import type { AiEntry, ConversationState, MuxSocket, WireClient } from '@nexus/wire';
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFailed, onTestFinished, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import { embedAuditLines, redeemEmbedCookie } from './embed/embed-redeem.fixture.js';
@@ -1847,6 +1847,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           [],
           { composition: true },
         );
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
         const client = await clientOf(await running.loginUrl(1));
         const state = await turn(client, 'thread-mcp-via-composition', '查');
         expect(JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'))).toContain(
@@ -1910,6 +1913,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           [],
           { composition: true },
         );
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
         const client = await clientOf(await running.loginUrl(1));
         const thread = `thread-cancel-${protocol}`;
         const events = await client.openEvents(thread);
@@ -1980,6 +1986,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           [],
           { composition },
         );
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
         const supervisor = running.child.pid!;
         const client = await clientOf(await running.loginUrl(1));
         const thread = `thread-measure-${composition ? 'on' : 'off'}`;
