@@ -418,29 +418,29 @@ enum Read {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::host_protocol::{encode_host_message, ClientMessage};
     use nexus_sandbox_spawner::protocol::take_frame_within;
     use std::io::{Read as _, Write as _};
     use std::os::unix::net::{UnixListener, UnixStream};
 
-    fn dir(tag: &str) -> PathBuf {
+    pub(crate) fn dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("nxl-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
 
-    fn frame_of(payload: &[u8]) -> Vec<u8> {
+    pub(crate) fn frame_of(payload: &[u8]) -> Vec<u8> {
         let mut out = (payload.len() as u32).to_le_bytes().to_vec();
         out.extend_from_slice(payload);
         out
     }
 
-    fn read_hello(stream: &mut UnixStream) -> ClientMessage {
+    pub(crate) fn read_hello(stream: &mut UnixStream) -> ClientMessage {
         let mut buf = Vec::new();
-        let mut chunk = [0u8; 256];
+        let mut chunk = [0u8; 1]; // 一次一個位元組，不多讀下一框
         loop {
             if let Some(frame) = take_frame_within(&mut buf, MAX_FRAME).unwrap() {
                 return crate::host_protocol::decode_client_message(&frame).unwrap();
@@ -451,7 +451,7 @@ mod tests {
         }
     }
 
-    fn pump(link: &mut HostLink, until: impl Fn(&HostLink) -> bool) {
+    pub(crate) fn pump(link: &mut HostLink, until: impl Fn(&HostLink) -> bool) {
         let end = Instant::now() + Duration::from_secs(10);
         while !until(link) {
             assert!(Instant::now() < end, "等不到");
@@ -518,7 +518,7 @@ mod tests {
         assert!(connect_nonblocking(&dir.join("absent.sock")).is_err());
     }
 
-    fn up(tag: &str) -> (HostLink, UnixStream) {
+    pub(crate) fn up(tag: &str) -> (HostLink, UnixStream) {
         let dir = dir(tag);
         let listener = UnixListener::bind(dir.join("h.sock")).unwrap();
         let mut link = HostLink::new(dir.join("h.sock"));
@@ -531,6 +531,8 @@ mod tests {
         })))
         .unwrap();
         pump(&mut link, HostLink::is_up);
+        // 該到的框沒到時兩秒就失敗，不無限卡住。
+        host.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         (link, host)
     }
 
@@ -725,5 +727,175 @@ mod tests {
         pump(&mut link, |l| !l.is_up());
         pump(&mut link, |l| matches!(l.state, State::Greeting { .. }));
         assert_eq!(link.ups(), 1, "斷線之後重連，還沒回 hello 不算連上");
+    }
+
+    pub(crate) fn host_quiet(host: &mut UnixStream) -> bool {
+        host.set_nonblocking(true).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        let mut byte = [0u8; 1];
+        let quiet = matches!(host.read(&mut byte), Err(err) if err.kind() == std::io::ErrorKind::WouldBlock);
+        host.set_nonblocking(false).unwrap();
+        quiet
+    }
+
+    fn send_host(host: &mut UnixStream, message: &HostMessage) {
+        host.write_all(&frame_of(&encode_host_message(message)))
+            .unwrap();
+    }
+
+    fn drain(link: &mut HostLink) -> Vec<HostEvent> {
+        for _ in 0..20 {
+            link.step(Instant::now());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        link.take_events()
+    }
+
+    fn chunk_msg(side: Side, id: u64) -> HostMessage {
+        HostMessage::Chunk {
+            side,
+            id,
+            seq: 0,
+            payload: serde_json::json!("p"),
+        }
+    }
+
+    fn result_msg(side: Side, id: u64) -> HostMessage {
+        HostMessage::Result {
+            side,
+            id,
+            outcome: Ok(serde_json::json!(null)),
+        }
+    }
+
+    #[test]
+    fn cancel_reaches_the_host_only_for_a_call_still_in_flight() {
+        let (mut link, mut host) = up("cancel-gate");
+        let id = link
+            .call("mcp/client", "open", serde_json::json!({}))
+            .unwrap();
+        read_hello(&mut host);
+        link.cancel(id + 100);
+        link.step(Instant::now());
+        assert!(host_quiet(&mut host), "不認得的編號不送");
+        link.cancel(id);
+        link.step(Instant::now());
+        assert!(
+            matches!(read_hello(&mut host), ClientMessage::Cancel { id: got, .. } if got == id)
+        );
+        send_host(&mut host, &result_msg(Side::Client, id));
+        drain(&mut link);
+        link.cancel(id);
+        link.step(Instant::now());
+        assert!(host_quiet(&mut host), "已結束的不送");
+        let mut down = HostLink::new(dir("cancel-down").join("h.sock"));
+        down.cancel(1);
+        assert!(!down.is_up(), "沒連上時取消不出事");
+    }
+
+    #[test]
+    fn host_frames_only_count_for_the_clients_own_calls_in_flight_and_a_result_counts_once() {
+        let (mut link, mut host) = up("filter");
+        let id = link
+            .call("mcp/client", "open", serde_json::json!({}))
+            .unwrap();
+        read_hello(&mut host);
+        send_host(&mut host, &chunk_msg(Side::Host, id));
+        send_host(&mut host, &result_msg(Side::Host, id));
+        send_host(&mut host, &chunk_msg(Side::Client, id + 50));
+        send_host(&mut host, &result_msg(Side::Client, id + 50));
+        send_host(
+            &mut host,
+            &HostMessage::Hello {
+                version: HOST_PROTOCOL_VERSION,
+            },
+        );
+        assert!(
+            drain(&mut link).is_empty(),
+            "別的邊、不認得的編號、多餘的 hello 都不成事件"
+        );
+        assert_eq!(link.in_flight(), 1);
+        send_host(&mut host, &chunk_msg(Side::Client, id));
+        send_host(&mut host, &result_msg(Side::Client, id));
+        send_host(&mut host, &result_msg(Side::Client, id));
+        send_host(&mut host, &chunk_msg(Side::Client, id));
+        let events = drain(&mut link);
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert!(matches!(events[0], HostEvent::Chunk { .. }));
+        assert!(matches!(events[1], HostEvent::Result { .. }));
+        assert_eq!(link.in_flight(), 0);
+    }
+
+    #[test]
+    fn a_rejection_or_garbage_while_up_drops_the_link_once_with_down() {
+        for (tag, bytes) in [
+            (
+                "up-rej",
+                frame_of(&encode_host_message(&HostMessage::Rejected {
+                    reason: "x".into(),
+                })),
+            ),
+            ("up-bad", frame_of(b"not a message")),
+        ] {
+            let (mut link, mut host) = up(tag);
+            link.call("mcp/client", "open", serde_json::json!({}))
+                .unwrap();
+            host.write_all(&bytes).unwrap();
+            let events = drain(&mut link);
+            assert_eq!(events, vec![HostEvent::Down], "{tag}");
+            assert!(!link.is_up(), "{tag}");
+            assert_eq!(link.in_flight(), 0, "{tag}");
+        }
+    }
+
+    #[test]
+    fn a_failed_greeting_drops_without_down_and_a_pause_only_stops_reading_while_up() {
+        for (tag, message) in [
+            (
+                "greet-ver",
+                HostMessage::Hello {
+                    version: HOST_PROTOCOL_VERSION + 1,
+                },
+            ),
+            ("greet-other", chunk_msg(Side::Client, 1)),
+        ] {
+            let dir = dir(tag);
+            let listener = UnixListener::bind(dir.join("h.sock")).unwrap();
+            let mut link = HostLink::new(dir.join("h.sock"));
+            link.set_token(b"t", Instant::now());
+            link.step(Instant::now());
+            let (mut host, _) = listener.accept().unwrap();
+            read_hello(&mut host);
+            let mut fds = Vec::new();
+            link.set_read_paused(true);
+            link.poll_fds(&mut fds);
+            assert_eq!(
+                fds.len(),
+                1,
+                "{tag}: 還在問候時暫停不影響讀端（只有讀端，寫端沒東西要送）"
+            );
+            send_host(&mut host, &message);
+            assert!(drain(&mut link).is_empty(), "{tag}");
+            assert!(matches!(link.state, State::Idle { .. }), "{tag}");
+        }
+        let (mut link, mut host) = up("pause");
+        let id = link
+            .call("mcp/client", "open", serde_json::json!({}))
+            .unwrap();
+        read_hello(&mut host);
+        let mut open = Vec::new();
+        link.poll_fds(&mut open);
+        link.set_read_paused(true);
+        let mut paused = Vec::new();
+        link.poll_fds(&mut paused);
+        assert_eq!(paused.len() + 1, open.len(), "暫停時 poll 少一個讀端");
+        send_host(&mut host, &result_msg(Side::Client, id));
+        assert!(drain(&mut link).is_empty(), "暫停時不讀");
+        link.set_read_paused(false);
+        let events = drain(&mut link);
+        assert!(
+            matches!(events.as_slice(), [HostEvent::Result { .. }]),
+            "放開之後照收：{events:?}"
+        );
     }
 }

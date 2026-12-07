@@ -34,6 +34,7 @@ pub const METHODS: [&str; 4] = [METHOD_OPEN, METHOD_CALL, METHOD_WATCH, METHOD_R
 /// 同時最多幾個綁定：宿主一條連線最多 64 個呼叫，每個綁定佔一個。
 pub const MAX_BINDINGS: usize = 32;
 
+#[derive(Debug)]
 enum Out {
     Chunk(u64, String),
     Finish(u64, Result<Value, CallError>),
@@ -66,6 +67,30 @@ pub struct McpPort {
     out: VecDeque<Out>,
 }
 
+/// payload 要是物件，而且只有 `allowed` 裡的欄位。
+fn fields<'a>(
+    payload: &'a Value,
+    allowed: &[&str],
+) -> Result<&'a serde_json::Map<String, Value>, CallError> {
+    let Some(fields) = payload.as_object() else {
+        return Err(error(ErrorCode::BadPayload, "payload 要是物件"));
+    };
+    if let Some(extra) = fields.keys().find(|key| !allowed.contains(&key.as_str())) {
+        return Err(error(
+            ErrorCode::BadPayload,
+            format!("不認得的欄位 {extra}"),
+        ));
+    }
+    Ok(fields)
+}
+
+fn binding_of(fields: &serde_json::Map<String, Value>) -> Result<u64, CallError> {
+    fields
+        .get("binding")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| error(ErrorCode::BadPayload, "binding 要是非負整數"))
+}
+
 fn error(code: ErrorCode, message: impl Into<String>) -> CallError {
     CallError {
         code,
@@ -90,7 +115,7 @@ impl McpPort {
             METHOD_OPEN => self.open(id, payload, link),
             METHOD_CALL => self.invoke(id, payload, link),
             METHOD_WATCH => self.watch(id, payload),
-            METHOD_RELEASE => self.release(id, payload, link),
+            METHOD_RELEASE => self.release(payload, link),
             _ => Some(Err(error(ErrorCode::UnknownMethod, "沒有這個 method"))),
         };
         if let Some(result) = result {
@@ -104,21 +129,18 @@ impl McpPort {
         payload: &Value,
         link: &mut HostLink,
     ) -> Option<Result<Value, CallError>> {
-        let Some(name) = payload.get("name").and_then(Value::as_str) else {
+        let fields = match fields(payload, &["name", "elicitation"]) {
+            Ok(fields) => fields,
+            Err(err) => return Some(Err(err)),
+        };
+        let Some(name) = fields.get("name").and_then(Value::as_str) else {
             return Some(Err(error(ErrorCode::BadPayload, "name 要是字串")));
         };
-        let elicitation = match payload.get("elicitation") {
+        let elicitation = match fields.get("elicitation") {
             None | Some(Value::Null) => false,
             Some(Value::Bool(b)) => *b,
             Some(_) => return Some(Err(error(ErrorCode::BadPayload, "elicitation 要是布林"))),
         };
-        if payload.as_object().is_some_and(|fields| {
-            fields
-                .keys()
-                .any(|key| !["name", "elicitation"].contains(&key.as_str()))
-        }) {
-            return Some(Err(error(ErrorCode::BadPayload, "mcp_open 不認得的欄位")));
-        }
         if self.bindings.len() >= MAX_BINDINGS {
             return Some(Err(error(ErrorCode::Busy, "綁定太多")));
         }
@@ -158,22 +180,20 @@ impl McpPort {
         payload: &Value,
         link: &mut HostLink,
     ) -> Option<Result<Value, CallError>> {
-        let Some(binding) = payload.get("binding").and_then(Value::as_u64) else {
-            return Some(Err(error(ErrorCode::BadPayload, "binding 要是非負整數")));
+        let fields = match fields(payload, &["binding", "method", "params"]) {
+            Ok(fields) => fields,
+            Err(err) => return Some(Err(err)),
         };
-        let Some(method) = payload.get("method").and_then(Value::as_str) else {
+        let binding = match binding_of(fields) {
+            Ok(binding) => binding,
+            Err(err) => return Some(Err(err)),
+        };
+        let Some(method) = fields.get("method").and_then(Value::as_str) else {
             return Some(Err(error(ErrorCode::BadPayload, "method 要是字串")));
         };
-        let Some(params) = payload.get("params").and_then(Value::as_str) else {
+        let Some(params) = fields.get("params").and_then(Value::as_str) else {
             return Some(Err(error(ErrorCode::BadPayload, "params 要是 JSON 文字")));
         };
-        if payload.as_object().is_some_and(|fields| {
-            fields
-                .keys()
-                .any(|key| !["binding", "method", "params"].contains(&key.as_str()))
-        }) {
-            return Some(Err(error(ErrorCode::BadPayload, "mcp_call 不認得的欄位")));
-        }
         let host_open = match self.bindings.get(&binding) {
             Some(Binding {
                 ready: true,
@@ -201,8 +221,9 @@ impl McpPort {
     }
 
     fn watch(&mut self, id: u64, payload: &Value) -> Option<Result<Value, CallError>> {
-        let Some(binding) = payload.get("binding").and_then(Value::as_u64) else {
-            return Some(Err(error(ErrorCode::BadPayload, "binding 要是非負整數")));
+        let binding = match fields(payload, &["binding"]).and_then(binding_of) {
+            Ok(binding) => binding,
+            Err(err) => return Some(Err(err)),
         };
         match self.bindings.get_mut(&binding) {
             Some(entry) if entry.ready && entry.watcher.is_none() => {
@@ -210,22 +231,26 @@ impl McpPort {
                 self.flush_states(binding);
                 None
             }
+            Some(entry) if !entry.ready => {
+                Some(Err(error(ErrorCode::BadPayload, "這個綁定還沒 ready")))
+            }
             Some(_) => Some(Err(error(
                 ErrorCode::BadPayload,
-                "這個綁定還沒 ready，或已經有人在 watch",
+                "這個綁定已經有人在 watch",
             ))),
             None => Some(Err(error(ErrorCode::BadPayload, "沒有這個綁定"))),
         }
     }
 
+    /// 放掉綁定。沒有這個綁定也回 `null`（放兩次不是錯）。
     fn release(
         &mut self,
-        _id: u64,
         payload: &Value,
         link: &mut HostLink,
     ) -> Option<Result<Value, CallError>> {
-        let Some(binding) = payload.get("binding").and_then(Value::as_u64) else {
-            return Some(Err(error(ErrorCode::BadPayload, "binding 要是非負整數")));
+        let binding = match fields(payload, &["binding"]).and_then(binding_of) {
+            Ok(binding) => binding,
+            Err(err) => return Some(Err(err)),
         };
         if let Some(entry) = self.bindings.get(&binding) {
             link.cancel(entry.host_open);
@@ -433,5 +458,619 @@ impl McpPort {
             }
         }
         link.set_read_paused(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::host_link::tests::{host_quiet, read_hello, up};
+    use super::*;
+    use crate::host_protocol::ClientMessage;
+    use serde_json::json;
+    use std::os::unix::net::UnixStream;
+    use std::path::PathBuf;
+    use std::time::Instant;
+
+    fn down() -> HostLink {
+        HostLink::new(PathBuf::from("/nonexistent/host.sock"))
+    }
+
+    /// 排著要送給葉子的，照序取走。
+    fn out(port: &mut McpPort) -> Vec<Out> {
+        port.out.drain(..).collect()
+    }
+
+    fn finish_of(items: &[Out], id: u64) -> Option<&Result<Value, CallError>> {
+        items.iter().find_map(|item| match item {
+            Out::Finish(got, outcome) if *got == id => Some(outcome),
+            _ => None,
+        })
+    }
+
+    fn chunks_of(items: &[Out], id: u64) -> Vec<&str> {
+        items
+            .iter()
+            .filter_map(|item| match item {
+                Out::Chunk(got, piece) if *got == id => Some(piece.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn code_of(items: &[Out], id: u64) -> ErrorCode {
+        finish_of(items, id)
+            .expect("要有收尾")
+            .as_ref()
+            .expect_err("要是錯")
+            .code
+    }
+
+    fn call(port: &mut McpPort, link: &mut HostLink, id: u64, method: &str, payload: Value) {
+        port.call(id, method, &payload, link);
+        link.step(Instant::now());
+    }
+
+    /// 宿主那一側讀到的下一框。
+    fn host_next(host: &mut UnixStream) -> ClientMessage {
+        read_hello(host)
+    }
+
+    fn expect_call(host: &mut UnixStream, method: &str) -> (u64, Value) {
+        match host_next(host) {
+            ClientMessage::Call {
+                id,
+                method: got,
+                payload,
+                ..
+            } => {
+                assert_eq!(got, method);
+                (id, payload)
+            }
+            other => panic!("要 {method} 的 call，收到 {other:?}"),
+        }
+    }
+
+    fn expect_cancel(host: &mut UnixStream) -> u64 {
+        match host_next(host) {
+            ClientMessage::Cancel { id, .. } => id,
+            other => panic!("要 cancel，收到 {other:?}"),
+        }
+    }
+
+    fn chunk(id: u64, payload: Value) -> HostEvent {
+        HostEvent::Chunk { id, payload }
+    }
+
+    fn done(id: u64, outcome: Result<Value, CallError>) -> HostEvent {
+        HostEvent::Result { id, outcome }
+    }
+
+    fn ready() -> Value {
+        json!({ "ready": { "chunks": 1, "bytes": 2 } })
+    }
+
+    /// 開一個 ready 的綁定，回 `(binding, 宿主那次 open 的編號)`；葉子那次 `mcp_open` 用 `leaf_id`。
+    fn open_ready(
+        port: &mut McpPort,
+        link: &mut HostLink,
+        host: &mut UnixStream,
+        leaf_id: u64,
+    ) -> (u64, u64) {
+        call(port, link, leaf_id, METHOD_OPEN, json!({ "name": "docs" }));
+        let (host_id, _) = expect_call(host, "open");
+        port.on_host(vec![chunk(host_id, ready())]);
+        let items = out(port);
+        let binding = finish_of(&items, leaf_id)
+            .expect("ready 時收尾")
+            .as_ref()
+            .expect("成功")["binding"]
+            .as_u64()
+            .expect("binding");
+        (binding, host_id)
+    }
+
+    #[test]
+    fn a_bad_payload_is_refused_on_the_spot_and_a_good_one_gets_past_the_checks() {
+        let bad: Vec<(&str, Value)> = vec![
+            (METHOD_OPEN, json!([])),
+            (METHOD_OPEN, json!({})),
+            (METHOD_OPEN, json!({ "name": 5 })),
+            (METHOD_OPEN, json!({ "name": "a", "elicitation": "yes" })),
+            (METHOD_OPEN, json!({ "name": "a", "server": {} })),
+            (METHOD_CALL, json!({ "method": "m", "params": "{}" })),
+            (
+                METHOD_CALL,
+                json!({ "binding": -1, "method": "m", "params": "{}" }),
+            ),
+            (
+                METHOD_CALL,
+                json!({ "binding": "1", "method": "m", "params": "{}" }),
+            ),
+            (
+                METHOD_CALL,
+                json!({ "binding": 1, "method": 5, "params": "{}" }),
+            ),
+            (METHOD_CALL, json!({ "binding": 1, "params": "{}" })),
+            (
+                METHOD_CALL,
+                json!({ "binding": 1, "method": "m", "params": 5 }),
+            ),
+            (METHOD_CALL, json!({ "binding": 1, "method": "m" })),
+            (
+                METHOD_CALL,
+                json!({ "binding": 1, "method": "m", "params": "{}", "url": "x" }),
+            ),
+            (METHOD_WATCH, json!({})),
+            (METHOD_WATCH, json!({ "binding": "1" })),
+            (METHOD_WATCH, json!({ "binding": 1, "x": 1 })),
+            (METHOD_RELEASE, json!({})),
+            (METHOD_RELEASE, json!({ "binding": 1.5 })),
+            (METHOD_RELEASE, json!({ "binding": 1, "x": 1 })),
+        ];
+        let mut port = McpPort::default();
+        let mut link = down();
+        for (n, (method, payload)) in bad.iter().enumerate() {
+            let id = n as u64 + 1;
+            port.call(id, method, payload, &mut link);
+            let items = out(&mut port);
+            assert_eq!(
+                code_of(&items, id),
+                ErrorCode::BadPayload,
+                "{method} {payload}"
+            );
+        }
+        // 放行例：過了這些檢查，才輪到「宿主沒連上」（`service_error`），不是 `bad_payload`。
+        for payload in [
+            json!({ "name": "a" }),
+            json!({ "name": "a", "elicitation": true }),
+            json!({ "name": "a", "elicitation": false }),
+            json!({ "name": "a", "elicitation": null }),
+        ] {
+            port.call(100, METHOD_OPEN, &payload, &mut link);
+            let items = out(&mut port);
+            assert_eq!(code_of(&items, 100), ErrorCode::ServiceError, "{payload}");
+        }
+        // 沒有的 method 也是明確的錯（橋只登記四個，這裡是第二道）。
+        port.call(200, "nope", &json!({}), &mut link);
+        assert_eq!(code_of(&out(&mut port), 200), ErrorCode::UnknownMethod);
+    }
+
+    #[test]
+    fn every_way_the_host_link_cannot_take_a_call_has_its_own_error() {
+        assert_eq!(
+            send_error(HostSendError::Down).code,
+            ErrorCode::ServiceError
+        );
+        assert_eq!(send_error(HostSendError::Busy).code, ErrorCode::Busy);
+        assert_eq!(send_error(HostSendError::Paused).code, ErrorCode::Busy);
+        assert_eq!(
+            send_error(HostSendError::TooLarge).code,
+            ErrorCode::TooLarge
+        );
+    }
+
+    #[test]
+    fn a_call_needs_a_binding_that_exists_and_is_ready_and_then_reaches_the_host_with_its_open() {
+        let (mut link, mut host) = up("mcp-call-binding");
+        let mut port = McpPort::default();
+        let payload =
+            |binding: u64| json!({ "binding": binding, "method": "tools/call", "params": "{}" });
+        call(&mut port, &mut link, 1, METHOD_CALL, payload(7));
+        assert_eq!(
+            code_of(&out(&mut port), 1),
+            ErrorCode::BadPayload,
+            "沒有這個綁定"
+        );
+        call(
+            &mut port,
+            &mut link,
+            2,
+            METHOD_OPEN,
+            json!({ "name": "docs" }),
+        );
+        let (open_id, _) = expect_call(&mut host, "open");
+        call(&mut port, &mut link, 3, METHOD_CALL, payload(1));
+        assert_eq!(
+            code_of(&out(&mut port), 3),
+            ErrorCode::BadPayload,
+            "還沒 ready"
+        );
+        port.on_host(vec![chunk(open_id, ready())]);
+        out(&mut port);
+        call(&mut port, &mut link, 4, METHOD_CALL, payload(1));
+        let (_, sent) = expect_call(&mut host, "call");
+        assert_eq!(
+            sent,
+            json!({ "open": open_id, "method": "tools/call", "params": "{}" })
+        );
+    }
+
+    #[test]
+    fn the_thirty_third_binding_is_busy_and_a_released_one_frees_a_place() {
+        let (mut link, mut host) = up("mcp-max");
+        let mut port = McpPort::default();
+        for id in 1..=MAX_BINDINGS as u64 {
+            call(
+                &mut port,
+                &mut link,
+                id,
+                METHOD_OPEN,
+                json!({ "name": "s" }),
+            );
+            expect_call(&mut host, "open");
+        }
+        assert!(out(&mut port).is_empty(), "前 32 個都轉給宿主");
+        call(
+            &mut port,
+            &mut link,
+            100,
+            METHOD_OPEN,
+            json!({ "name": "s" }),
+        );
+        assert_eq!(code_of(&out(&mut port), 100), ErrorCode::Busy);
+        call(
+            &mut port,
+            &mut link,
+            101,
+            METHOD_RELEASE,
+            json!({ "binding": 1 }),
+        );
+        expect_cancel(&mut host);
+        out(&mut port);
+        call(
+            &mut port,
+            &mut link,
+            102,
+            METHOD_OPEN,
+            json!({ "name": "s" }),
+        );
+        expect_call(&mut host, "open");
+    }
+
+    #[test]
+    fn watch_needs_a_ready_binding_with_nobody_watching_and_reports_hidden_and_shown_in_order() {
+        let (mut link, mut host) = up("mcp-watch");
+        let mut port = McpPort::default();
+        call(
+            &mut port,
+            &mut link,
+            1,
+            METHOD_WATCH,
+            json!({ "binding": 9 }),
+        );
+        assert_eq!(
+            code_of(&out(&mut port), 1),
+            ErrorCode::BadPayload,
+            "沒有這個綁定"
+        );
+        call(
+            &mut port,
+            &mut link,
+            2,
+            METHOD_OPEN,
+            json!({ "name": "docs" }),
+        );
+        let (open_id, _) = expect_call(&mut host, "open");
+        call(
+            &mut port,
+            &mut link,
+            3,
+            METHOD_WATCH,
+            json!({ "binding": 1 }),
+        );
+        let items = out(&mut port);
+        assert_eq!(code_of(&items, 3), ErrorCode::BadPayload, "還沒 ready");
+        port.on_host(vec![
+            chunk(open_id, ready()),
+            chunk(open_id, json!({ "state": { "hidden": true } })),
+            chunk(open_id, json!({ "state": { "hidden": false } })),
+        ]);
+        out(&mut port);
+        // 沒人在 watch 時狀態先留著，一開始 watch 就照序送出。
+        call(
+            &mut port,
+            &mut link,
+            4,
+            METHOD_WATCH,
+            json!({ "binding": 1 }),
+        );
+        let items = out(&mut port);
+        assert_eq!(chunks_of(&items, 4), vec!["hidden", "shown"]);
+        call(
+            &mut port,
+            &mut link,
+            5,
+            METHOD_WATCH,
+            json!({ "binding": 1 }),
+        );
+        assert_eq!(
+            code_of(&out(&mut port), 5),
+            ErrorCode::BadPayload,
+            "已經有人在 watch"
+        );
+        // watch 那一次被取消：綁定還在，只是沒人看；可以換人 watch。
+        port.cancelled(4, &mut link);
+        call(
+            &mut port,
+            &mut link,
+            6,
+            METHOD_WATCH,
+            json!({ "binding": 1 }),
+        );
+        assert!(out(&mut port).is_empty(), "換人 watch 成功，沒有錯");
+    }
+
+    #[test]
+    fn release_ends_the_watch_and_cancels_the_open_and_a_second_release_is_harmless() {
+        let (mut link, mut host) = up("mcp-release");
+        let mut port = McpPort::default();
+        let (binding, open_id) = open_ready(&mut port, &mut link, &mut host, 1);
+        call(
+            &mut port,
+            &mut link,
+            2,
+            METHOD_WATCH,
+            json!({ "binding": binding }),
+        );
+        call(
+            &mut port,
+            &mut link,
+            3,
+            METHOD_RELEASE,
+            json!({ "binding": binding }),
+        );
+        assert_eq!(expect_cancel(&mut host), open_id);
+        let items = out(&mut port);
+        assert_eq!(
+            finish_of(&items, 2),
+            Some(&Ok(Value::Null)),
+            "watch 以 null 收尾"
+        );
+        assert_eq!(finish_of(&items, 3), Some(&Ok(Value::Null)));
+        call(
+            &mut port,
+            &mut link,
+            4,
+            METHOD_RELEASE,
+            json!({ "binding": binding }),
+        );
+        assert_eq!(finish_of(&out(&mut port), 4), Some(&Ok(Value::Null)));
+        assert!(
+            host_quiet(&mut host),
+            "放掉不存在的綁定不該對宿主送任何東西"
+        );
+    }
+
+    #[test]
+    fn a_leaf_cancel_reaches_the_host_only_for_what_that_call_started() {
+        let (mut link, mut host) = up("mcp-cancel");
+        let mut port = McpPort::default();
+        let (binding, _) = open_ready(&mut port, &mut link, &mut host, 1);
+        // 取消一次 `call`：取消宿主那次，之後宿主的遲到結果不再送給葉子。
+        call(
+            &mut port,
+            &mut link,
+            2,
+            METHOD_CALL,
+            json!({ "binding": binding, "method": "m", "params": "{}" }),
+        );
+        let (call_id, _) = expect_call(&mut host, "call");
+        port.cancelled(2, &mut link);
+        link.step(Instant::now());
+        assert_eq!(expect_cancel(&mut host), call_id);
+        port.on_host(vec![
+            chunk(call_id, json!("late")),
+            done(call_id, Ok(Value::Null)),
+        ]);
+        assert!(out(&mut port).is_empty(), "遲到的塊與結果丟掉");
+        // 取消一個沒聽過的編號：什麼都不送。
+        port.cancelled(99, &mut link);
+        link.step(Instant::now());
+        assert!(host_quiet(&mut host));
+        // 取消還沒 ready 的 `mcp_open`：取消宿主那次 open，綁定一併作廢。
+        call(
+            &mut port,
+            &mut link,
+            3,
+            METHOD_OPEN,
+            json!({ "name": "docs" }),
+        );
+        let (open_id, _) = expect_call(&mut host, "open");
+        port.cancelled(3, &mut link);
+        link.step(Instant::now());
+        assert_eq!(expect_cancel(&mut host), open_id);
+        call(
+            &mut port,
+            &mut link,
+            4,
+            METHOD_CALL,
+            json!({ "binding": binding + 1, "method": "m", "params": "{}" }),
+        );
+        assert_eq!(
+            code_of(&out(&mut port), 4),
+            ErrorCode::BadPayload,
+            "那個綁定沒了"
+        );
+    }
+
+    #[test]
+    fn a_disconnected_leaf_cancels_everything_at_the_host_and_new_bindings_never_reuse_old_numbers()
+    {
+        let (mut link, mut host) = up("mcp-disconnect");
+        let mut port = McpPort::default();
+        let (binding, open_id) = open_ready(&mut port, &mut link, &mut host, 1);
+        call(
+            &mut port,
+            &mut link,
+            2,
+            METHOD_CALL,
+            json!({ "binding": binding, "method": "m", "params": "{}" }),
+        );
+        let (call_id, _) = expect_call(&mut host, "call");
+        port.disconnected(&mut link);
+        link.step(Instant::now());
+        let mut cancelled = vec![expect_cancel(&mut host), expect_cancel(&mut host)];
+        cancelled.sort_unstable();
+        let mut expected = vec![open_id, call_id];
+        expected.sort_unstable();
+        assert_eq!(cancelled, expected);
+        let (again, _) = open_ready(&mut port, &mut link, &mut host, 3);
+        assert!(again > binding, "編號不重用：{again} 要大於 {binding}");
+    }
+
+    #[test]
+    fn host_chunks_are_forwarded_only_where_they_belong() {
+        let (mut link, mut host) = up("mcp-chunks");
+        let mut port = McpPort::default();
+        call(
+            &mut port,
+            &mut link,
+            1,
+            METHOD_OPEN,
+            json!({ "name": "docs" }),
+        );
+        let (open_id, _) = expect_call(&mut host, "open");
+        port.on_host(vec![
+            chunk(open_id, json!("piece-1")),
+            chunk(open_id, json!(7)),
+            chunk(open_id, json!({ "other": true })),
+            chunk(open_id, json!({ "state": { "hidden": "no" } })),
+            chunk(open_id, json!({ "state": { "hidden": true } })),
+            chunk(open_id, ready()),
+            chunk(open_id, ready()),
+            chunk(open_id, json!("after-ready")),
+            chunk(999, json!("nobody")),
+        ]);
+        let items = out(&mut port);
+        assert_eq!(
+            chunks_of(&items, 1),
+            vec!["piece-1"],
+            "清單塊轉，ready 之後的字串塊與別人的塊不轉"
+        );
+        let finishes = items
+            .iter()
+            .filter(|item| matches!(item, Out::Finish(1, _)))
+            .count();
+        assert_eq!(finishes, 1, "ready 只收尾一次");
+        let (binding, _) = (1u64, ());
+        call(
+            &mut port,
+            &mut link,
+            2,
+            METHOD_WATCH,
+            json!({ "binding": binding }),
+        );
+        assert_eq!(
+            chunks_of(&out(&mut port), 2),
+            vec!["hidden"],
+            "ready 之前到的 state 照樣留著，壞的 state 不留"
+        );
+        call(
+            &mut port,
+            &mut link,
+            3,
+            METHOD_CALL,
+            json!({ "binding": binding, "method": "m", "params": "{}" }),
+        );
+        let (call_id, _) = expect_call(&mut host, "call");
+        port.on_host(vec![
+            chunk(call_id, json!("a")),
+            chunk(call_id, json!({ "ready": {} })),
+            chunk(call_id, json!(1)),
+            chunk(call_id, json!("b")),
+        ]);
+        assert_eq!(chunks_of(&out(&mut port), 3), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn host_results_end_the_right_leaf_call_and_a_closed_open_ends_its_binding() {
+        let (mut link, mut host) = up("mcp-results");
+        let mut port = McpPort::default();
+        let denied = || CallError {
+            code: ErrorCode::Denied,
+            message: "no".into(),
+        };
+        // call：成功與錯誤都原樣轉。
+        let (binding, open_id) = open_ready(&mut port, &mut link, &mut host, 1);
+        let payload = json!({ "binding": binding, "method": "m", "params": "{}" });
+        call(&mut port, &mut link, 2, METHOD_CALL, payload.clone());
+        let (a, _) = expect_call(&mut host, "call");
+        call(&mut port, &mut link, 3, METHOD_CALL, payload);
+        let (b, _) = expect_call(&mut host, "call");
+        port.on_host(vec![
+            done(a, Ok(json!({ "chunks": 0, "bytes": 0 }))),
+            done(b, Err(denied())),
+        ]);
+        let items = out(&mut port);
+        assert_eq!(
+            finish_of(&items, 2),
+            Some(&Ok(json!({ "chunks": 0, "bytes": 0 })))
+        );
+        assert_eq!(code_of(&items, 3), ErrorCode::Denied);
+        port.on_host(vec![done(12345, Ok(Value::Null))]);
+        assert!(out(&mut port).is_empty(), "不認得的編號忽略");
+        // 已 ready 的 open 被宿主收掉：綁定結束，watch 以 null 收尾。
+        call(
+            &mut port,
+            &mut link,
+            4,
+            METHOD_WATCH,
+            json!({ "binding": binding }),
+        );
+        port.on_host(vec![done(open_id, Ok(Value::Null))]);
+        assert_eq!(finish_of(&out(&mut port), 4), Some(&Ok(Value::Null)));
+        // 還沒 ready 的 open：宿主回錯就原樣轉；宿主回成功（不該發生）換成 service_error。
+        call(&mut port, &mut link, 5, METHOD_OPEN, json!({ "name": "x" }));
+        let (c, _) = expect_call(&mut host, "open");
+        port.on_host(vec![done(c, Err(denied()))]);
+        assert_eq!(code_of(&out(&mut port), 5), ErrorCode::Denied);
+        call(&mut port, &mut link, 6, METHOD_OPEN, json!({ "name": "x" }));
+        let (d, _) = expect_call(&mut host, "open");
+        port.on_host(vec![done(d, Ok(Value::Null))]);
+        assert_eq!(code_of(&out(&mut port), 6), ErrorCode::ServiceError);
+    }
+
+    #[test]
+    fn a_host_that_went_away_ends_every_call_and_binding_with_one_clear_error() {
+        let (mut link, mut host) = up("mcp-down");
+        let mut port = McpPort::default();
+        let (binding, _) = open_ready(&mut port, &mut link, &mut host, 1);
+        call(
+            &mut port,
+            &mut link,
+            2,
+            METHOD_WATCH,
+            json!({ "binding": binding }),
+        );
+        call(
+            &mut port,
+            &mut link,
+            3,
+            METHOD_CALL,
+            json!({ "binding": binding, "method": "m", "params": "{}" }),
+        );
+        expect_call(&mut host, "call");
+        call(&mut port, &mut link, 4, METHOD_OPEN, json!({ "name": "x" }));
+        expect_call(&mut host, "open");
+        port.on_host(vec![HostEvent::Down]);
+        let items = out(&mut port);
+        assert_eq!(finish_of(&items, 2), Some(&Ok(Value::Null)), "watch 結束");
+        for id in [3, 4] {
+            assert_eq!(code_of(&items, id), ErrorCode::ServiceError);
+            let message = &finish_of(&items, id).unwrap().as_ref().unwrap_err().message;
+            assert!(message.contains("宿主斷線"), "{message}");
+        }
+        call(
+            &mut port,
+            &mut link,
+            5,
+            METHOD_CALL,
+            json!({ "binding": binding, "method": "m", "params": "{}" }),
+        );
+        assert_eq!(
+            code_of(&out(&mut port), 5),
+            ErrorCode::BadPayload,
+            "綁定沒了"
+        );
     }
 }
