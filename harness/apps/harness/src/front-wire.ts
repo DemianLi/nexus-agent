@@ -35,7 +35,9 @@ import { firstDecisionType } from './approval-reply.js';
 import type { EmbedAccessRoute, StreamRecord } from './embed/audit.js';
 import { IDENTITY_TABLE_STAT_INTERVAL_MS } from './embed/identities.js';
 import { EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './embed/profile.js';
+import type { ThreadProfile } from './embed/profile.js';
 import type { EmbedCookieRefusal } from './embed/session.js';
+import type { ThreadOwner } from './embed/thread-owner.js';
 import {
   EMBED_REFUSED_HEADER,
   FRONT_CLOSING_HEADER,
@@ -644,12 +646,12 @@ export function threadActivityOverSocket(
 ): NonNullable<WireHandlerOptions['threadActivityElsewhere']> {
   async function call(
     threadId: string,
-    action: 'activity' | 'stop' | 'release',
+    action: 'activity' | 'stop' | 'release' | 'access',
   ): Promise<Response | undefined> {
     const socket = supervisor.socketOf(threadId);
     if (socket === undefined) return undefined;
     const request = new Request(`http://localhost${internalThreadPath(threadId, action)}`, {
-      method: action === 'activity' ? 'GET' : 'POST',
+      method: action === 'activity' || action === 'access' ? 'GET' : 'POST',
     });
     let response: Response;
     try {
@@ -682,7 +684,48 @@ export function threadActivityOverSocket(
       const response = await call(threadId, 'release');
       await response?.body?.cancel();
     },
+    access: async (threadId) => {
+      const response = await call(threadId, 'access');
+      if (response === undefined) return undefined;
+      return decodeLiveAccess(threadId, await response.json());
+    },
   };
+}
+
+/** 對話行程回的 `access`：`null` 是它也不知道；格式不對照拋（帳號的全域下行就不給那一框）。 */
+function decodeLiveAccess(
+  threadId: string,
+  body: unknown,
+): { readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined {
+  const access = (body as { access?: unknown } | null)?.access;
+  if (access === null) return undefined;
+  const wrong = new Error(`thread "${threadId}" 的對話行程回的 access 認不得`);
+  if (typeof access !== 'object' || access === undefined) throw wrong;
+  const { profile, owner } = access as { profile?: unknown; owner?: unknown };
+  if (profile !== 'full' && profile !== 'embed') throw wrong;
+  if (owner === undefined) return { profile };
+  const decoded = decodeOwner(owner);
+  if (decoded === undefined) throw wrong;
+  return { profile, owner: decoded };
+}
+
+function decodeOwner(owner: unknown): ThreadOwner | undefined {
+  if (typeof owner !== 'object' || owner === null) return undefined;
+  const fields = owner as Record<string, unknown>;
+  if (typeof fields.userId !== 'string') return undefined;
+  if (fields.kind === 'account') return { kind: 'account', userId: fields.userId };
+  if (
+    fields.kind === undefined &&
+    typeof fields.embedder === 'string' &&
+    typeof fields.loginSessionSha256 === 'string'
+  ) {
+    return {
+      userId: fields.userId,
+      embedder: fields.embedder,
+      loginSessionSha256: fields.loginSessionSha256,
+    };
+  }
+  return undefined;
 }
 
 /** 搜尋前排空整段最多等多久：到了就不等，照舊冷讀。 */

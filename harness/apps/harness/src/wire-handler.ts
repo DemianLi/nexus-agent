@@ -752,6 +752,13 @@ export interface WireHandlerOptions {
      * 沒有行程就什麼都不做（沒有寫入方）。缺席＝不是 per-thread 的前台。
      */
     release?(threadId: string): Promise<void>;
+    /**
+     * 帳號的全域下行判不出一條 thread 是誰的（記憶體裡沒有、磁碟上也還沒有）時問這一支：那一條的對話行程記憶體裡的設定檔與擁有者。
+     * 新開的 thread 第一次落盤之前講的框（`running: true` 在排進時就講）靠它判。沒有行程、它也不知道回 `undefined`；讀不了照拋。
+     */
+    access?(
+      threadId: string,
+    ): Promise<{ readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined>;
   };
   /**
    * 全域下行用這一條，不自己建（per-thread 的前台：每件都由 `front-feed.ts`
@@ -1059,7 +1066,8 @@ function historyQueryOf(search: URLSearchParams): ThreadHistoryQuery | Response 
  * `turn-failures` 用 GET 接這個行程的回合失敗（{@link WireHandlerOptions.turnFailures}），
  * `plugin-failures` 用 GET 接這個行程發現的掛不上的列、用 POST 回條（{@link WireHandlerOptions.pluginFailures}），
  * `fork-seed` 用 POST 交出分叉子 thread 的 seed，`fork-adopt` 用 POST 照 seed 建子 thread（`forkSeedRoute`／`forkAdoptRoute`），
- * `flush` 用 POST 請它把還沒落盤的事件寫出去（見 `flushRoute`）。
+ * `flush` 用 POST 請它把還沒落盤的事件寫出去（見 `flushRoute`），`access` 用 GET 問這條 thread 的設定檔與擁有者
+ * （{@link WireHandlerOptions.threadActivityElsewhere} 的 `access`）。
  */
 export function internalThreadPath(
   threadId: string,
@@ -1072,7 +1080,8 @@ export function internalThreadPath(
     | 'fork-seed'
     | 'fork-adopt'
     | 'flush'
-    | 'release',
+    | 'release'
+    | 'access',
 ): string {
   return `/internal/threads/${encodeURIComponent(threadId)}/${action}`;
 }
@@ -3077,7 +3086,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
 
   /**
    * 帳號的全域下行：只留自己的 thread 的框（狀態、等人回答、接上、刪除），封存與釘選的整份集合也過成自己的。
-   * `input-requested` 帶著那一題的全文，一定要擋。看不出是誰的（磁碟上還沒有、讀不了）一律不給；擁有者不會變，看得到的記下來不再問。
+   * `input-requested` 帶著那一題的全文，一定要擋。記憶體與磁碟上都沒有的（per-thread 前台上第一次落盤之前的新 thread），再問它的對話行程；
+   * 都看不出是誰的、讀不了一律不給。擁有者不會變，看得到的記下來不再問。
    */
   async function* ownFeedFrames(
     source: AsyncGenerator<ThreadFeedFrame, void, undefined>,
@@ -3089,7 +3099,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (mineById.has(threadId)) return true;
       let access: Awaited<ReturnType<typeof accessOfThread>>;
       try {
-        access = await accessOfThread(threadId);
+        access =
+          (await accessOfThread(threadId)) ??
+          (await options.threadActivityElsewhere?.access?.(threadId));
       } catch {
         return false;
       }
@@ -5439,7 +5451,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   ): Response | Promise<Response> | undefined {
     if (options.boundThread === undefined || principal.kind !== 'owner') return undefined;
     const match =
-      /^\/internal\/threads\/([^/]+)\/(activity|stop|plugins|turn-failures|plugin-failures|fork-seed|fork-adopt|flush|release)$/u.exec(
+      /^\/internal\/threads\/([^/]+)\/(activity|stop|plugins|turn-failures|plugin-failures|fork-seed|fork-adopt|flush|release|access)$/u.exec(
         pathname,
       );
     if (match === null) return undefined;
@@ -5447,6 +5459,18 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (threadId !== options.boundThread()) return new Response('not bound', { status: 404 });
     if (match[2] === 'activity' && request.method === 'GET') {
       return json({ activity: activityOf(threadId) });
+    }
+    if (match[2] === 'access' && request.method === 'GET') {
+      return accessOfThread(threadId).then(
+        (access) =>
+          json({
+            access:
+              access === undefined
+                ? null
+                : { profile: access.profile, ...(access.owner && { owner: access.owner }) },
+          }),
+        () => new Response('access unreadable', { status: 500 }),
+      );
     }
     if (match[2] === 'plugins' && request.method === 'GET') {
       return json({ bindings: options.liveBindings?.(threadId) ?? [] });

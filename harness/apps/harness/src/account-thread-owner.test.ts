@@ -20,6 +20,7 @@ import {
   THREAD_FEED_PATH,
   THREAD_NOT_OWNED,
   THREAD_SEARCH_PATH,
+  decodeSseData,
   trajectoryTurnPath,
   uploadPath,
 } from '@nexus/wire';
@@ -32,7 +33,11 @@ import type { ThreadOwner } from './embed/thread-owner.js';
 import { loopbackRequest } from './fixtures.js';
 import type { StoredThreadAccess } from './session-list.js';
 import { ThreadOrganization } from './thread-organization.js';
-import { createWireHandler } from './wire-handler.js';
+import { threadActivityOverSocket } from './front-wire.js';
+import { ThreadFeed, type FeedSource } from './thread-feed.js';
+import type { PumpActivity } from './thread-pump.js';
+import { createWireHandler, internalThreadPath } from './wire-handler.js';
+import type { WireHandlerOptions } from './wire-handler.js';
 import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 
@@ -93,7 +98,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function rig(): Promise<{
+async function rig(extra: Partial<WireHandlerOptions> = {}): Promise<{
   readonly handler: ReturnType<typeof createWireHandler>;
   readonly org: ThreadOrganization;
 }> {
@@ -176,6 +181,7 @@ async function rig(): Promise<{
           updatedAt: 1,
           mention: `@${sessionId}`,
         })),
+    ...extra,
   });
   return { handler, org };
 }
@@ -523,6 +529,220 @@ describe('全域下行只送自己的 thread 的框', () => {
     expect(forA.join('')).toContain('"threadId":"ta"');
     expect(forB.join('')).not.toContain('"ta"');
     expect(forAdmin.join('')).not.toContain('"ta"');
+  });
+});
+
+describe('per-thread 前台：記憶體與磁碟上都還沒有的新 thread，問它的對話行程（#3822）', () => {
+  type LiveAccess = NonNullable<NonNullable<WireHandlerOptions['threadActivityElsewhere']>['access']>;
+
+  /**
+   * 前台的形狀：記憶體裡沒有 thread，全域下行由外面接進來的 `tnew` 講話；磁碟上一開始沒有它（還沒第一次落盤）。
+   * 每次冷讀磁碟都記一筆，`diskReads` 等得到第 n 次。
+   */
+  function front(access: LiveAccess | undefined) {
+    const feed = new ThreadFeed();
+    const listeners = new Set<(activity: PumpActivity) => void>();
+    const onDisk = { owner: undefined as ThreadOwner | undefined };
+    const reads: (() => void)[] = [];
+    let readCount = 0;
+    const handler = createWireHandler({
+      auth: { authenticate: (headers) => WHO[headers.get('x-who') ?? 'owner'] },
+      createAgent: async () => {
+        throw new Error('前台不建 thread');
+      },
+      storedAccess: async () => {
+        readCount += 1;
+        for (const wake of reads.splice(0)) wake();
+        return onDisk.owner === undefined ? undefined : { profile: 'full', owner: onDisk.owner };
+      },
+      threadFeed: feed,
+      threadActivityElsewhere: {
+        activity: async () => [],
+        stop: async () => undefined,
+        ...(access !== undefined && { access }),
+      },
+    });
+    const source: FeedSource = {
+      threadId: 'tnew',
+      pendings: [],
+      watch: (listener) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    };
+    feed.attach(source);
+    const tell = (running: boolean): void => {
+      for (const listener of listeners) listener({ type: 'status', running });
+    };
+    const diskRead = (n: number): Promise<void> =>
+      readCount >= n ? Promise.resolve() : new Promise((resolve) => reads.push(resolve));
+    return { handler, feed, tell, onDisk, diskRead };
+  }
+
+  /** 開 `who` 的全域下行，`during` 講完之後收掉，回這條線上 `tnew` 的狀態。 */
+  async function statuses(
+    rigged: ReturnType<typeof front>,
+    who: string,
+    during: () => Promise<void>,
+  ): Promise<boolean[]> {
+    const response = await send(rigged.handler, who, THREAD_FEED_PATH);
+    const seen: boolean[] = [];
+    const reading = (async () => {
+      for await (const frame of decodeSseData(response.body!)) {
+        const parsed = frame as { type?: string; threadId?: string; running?: boolean };
+        if (parsed.type === 'status' && parsed.threadId === 'tnew') seen.push(parsed.running!);
+      }
+    })();
+    await during();
+    rigged.feed.close();
+    await reading;
+    await rigged.handler.close();
+    return seen;
+  }
+
+  /** 照 #3822 那一輪的先後：`true` 在第一次落盤之前到、`false` 在之後。 */
+  const turn = (rigged: ReturnType<typeof front>) => async () => {
+    rigged.tell(true);
+    await rigged.diskRead(1);
+    rigged.onDisk.owner = OWNED_BY_A;
+    rigged.tell(false);
+  };
+
+  it('對話行程說是 A 的：A 收得到落盤之前的 running: true', async () => {
+    const rigged = front(async () => ({ profile: 'full', owner: OWNED_BY_A }));
+    expect(await statuses(rigged, 'a', turn(rigged))).toEqual([true, false]);
+  });
+
+  it('對話行程說是 A 的：B 收不到', async () => {
+    const rigged = front(async () => ({ profile: 'full', owner: OWNED_BY_A }));
+    expect(await statuses(rigged, 'b', turn(rigged))).toEqual([]);
+  });
+
+  it('對話行程答不出（沒有行程、它也不知道）：落盤之前的那一框不給', async () => {
+    const rigged = front(async () => undefined);
+    expect(await statuses(rigged, 'a', turn(rigged))).toEqual([false]);
+  });
+
+  it('問對話行程拋了：落盤之前的那一框不給', async () => {
+    const rigged = front(async () => {
+      throw new Error('連不上');
+    });
+    expect(await statuses(rigged, 'a', turn(rigged))).toEqual([false]);
+  });
+
+  it('磁碟上已經有的：不問對話行程', async () => {
+    const asked: string[] = [];
+    const rigged = front(async (threadId) => {
+      asked.push(threadId);
+      return undefined;
+    });
+    rigged.onDisk.owner = OWNED_BY_A;
+    const seen = await statuses(rigged, 'a', async () => {
+      rigged.tell(true);
+      rigged.tell(false);
+    });
+    expect(seen).toEqual([true, false]);
+    expect(asked).toEqual([]);
+  });
+});
+
+describe('對話行程的 access 路由：只答綁著的那一條、只給主機擁有者', () => {
+  const ask = (handler: ReturnType<typeof createWireHandler>, who: string, threadId: string) =>
+    send(handler, who, internalThreadPath(threadId, 'access'), { method: 'GET' });
+
+  it('還沒落盤的新 thread：答記憶體裡的擁有者', async () => {
+    const { handler } = await rig({ boundThread: () => 'tnew' });
+    expect((await send(handler, 'a', historyPath('tnew'))).status).toBe(200);
+    disk.delete('tnew');
+    const response = await ask(handler, 'owner', 'tnew');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ access: { profile: 'full', owner: OWNED_BY_A } });
+    await handler.close();
+  });
+
+  it('沒有擁有者的：只回設定檔', async () => {
+    const { handler } = await rig({ boundThread: () => 'legacy' });
+    expect(await (await ask(handler, 'owner', 'legacy')).json()).toEqual({
+      access: { profile: 'full' },
+    });
+    await handler.close();
+  });
+
+  it('哪裡都沒有：回 null', async () => {
+    const { handler } = await rig({ boundThread: () => 'tnone' });
+    expect(await (await ask(handler, 'owner', 'tnone')).json()).toEqual({ access: null });
+    await handler.close();
+  });
+
+  it('header 讀不了：500', async () => {
+    unreadable.add('tbad');
+    const { handler } = await rig({ boundThread: () => 'tbad' });
+    expect((await ask(handler, 'owner', 'tbad')).status).toBe(500);
+    await handler.close();
+  });
+
+  it('不是綁著的那一條：404', async () => {
+    const { handler } = await rig({ boundThread: () => 'tb' });
+    expect((await ask(handler, 'owner', 'ta')).status).toBe(404);
+    await handler.close();
+  });
+
+  it('帳號問：不答', async () => {
+    const { handler } = await rig({ boundThread: () => 'ta' });
+    const response = await ask(handler, 'a', 'ta');
+    expect(await response.text()).not.toContain('"access"');
+    await handler.close();
+  });
+});
+
+describe('前台的 socket 轉送：access 問那條 thread 的對話行程', () => {
+  function port(reply: unknown, sockets: Record<string, string | undefined> = { tnew: '/s' }) {
+    const asked: string[] = [];
+    const access = threadActivityOverSocket(
+      { socketOf: (threadId: string) => sockets[threadId] } as never,
+      {
+        forward: async (request: Request) => {
+          asked.push(`${request.method} ${new URL(request.url).pathname}`);
+          return reply instanceof Response ? reply : Response.json(reply);
+        },
+      } as never,
+    ).access!;
+    return { access, asked };
+  }
+
+  it('GET 那條的 access 路徑，照回的解', async () => {
+    const { access, asked } = port({ access: { profile: 'full', owner: OWNED_BY_A } });
+    expect(await access('tnew')).toEqual({ profile: 'full', owner: OWNED_BY_A });
+    expect(asked).toEqual([`GET ${internalThreadPath('tnew', 'access')}`]);
+  });
+
+  it('嵌入身分的擁有者、沒有擁有者的、null', async () => {
+    expect(await port({ access: { profile: 'embed', owner: EMBED_OWNER } }).access('tnew')).toEqual(
+      { profile: 'embed', owner: EMBED_OWNER },
+    );
+    expect(await port({ access: { profile: 'full' } }).access('tnew')).toEqual({
+      profile: 'full',
+    });
+    expect(await port({ access: null }).access('tnew')).toBeUndefined();
+  });
+
+  it('沒有行程：不送、回 undefined', async () => {
+    const { access, asked } = port({ access: null }, {});
+    expect(await access('tnew')).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+
+  it.each([
+    ['非 2xx', new Response('nope', { status: 500 })],
+    ['沒有 access 這一格', {}],
+    ['access 不是物件', { access: 'a' }],
+    ['設定檔認不得', { access: { profile: 'other' } }],
+    ['擁有者不是物件', { access: { profile: 'full', owner: 'acc-a' } }],
+    ['擁有者沒有 userId', { access: { profile: 'full', owner: { kind: 'account' } } }],
+    ['帳號以外的 kind', { access: { profile: 'full', owner: { kind: 'x', userId: 'u' } } }],
+    ['嵌入擁有者缺欄位', { access: { profile: 'full', owner: { userId: 'u', embedder: 'crm' } } }],
+  ])('%s：拋', async (_name, reply) => {
+    await expect(port(reply).access('tnew')).rejects.toThrow();
   });
 });
 
