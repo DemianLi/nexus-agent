@@ -67,7 +67,7 @@ import { toolResultStashPlugin } from './settings/tool-result-stash.js';
 import { toolTextPlugin } from './settings/tool-text.js';
 import { turnTimeoutPlugin } from './settings/turn-timeout.js';
 import { ROW_RULES } from './plugin-row-rules.js';
-import type { RowReloadClass } from './plugin-row-rules.js';
+import type { RowReloadClass, RowRule } from './plugin-row-rules.js';
 
 /** 一列改了之後什麼時候生效。 */
 export type RowClass = RowReloadClass;
@@ -114,20 +114,31 @@ const STARTUP_READ_ROW_CONFIGS: ReadonlyMap<
 > = new Map([[LIVE_MODEL_ID, liveModelConfigSchema]]);
 
 /**
- * 起動期讀一次的**插件列**：`ROW_RULES` 上 `startup-read`、specifier 是 `@nexus/plugin-*` 的那幾列（今天只有 `live-model`），各配它的 `Config`，
+ * 起動期讀一次的**插件列**：`rules` 上 `startup-read`、specifier 是 `@nexus/plugin-*` 的那幾列，各配它的 `Config`，
  * 形狀同 {@link STARTUP_READ_PLUGINS} 的一顆，好讓快照與待重啟的判定用同一支讀（`startupSetting` 照名字找，插件列的名字就是 manifest id）。
  *
  * @throws 表上有這樣一列卻沒配 `Config`。
  */
-export const STARTUP_READ_ROWS: readonly NexusPlugin<unknown>[] = ROW_RULES.filter(
-  (rule) => rule.reload === 'startup-read' && rule.specifier.startsWith('@nexus/plugin-'),
-).map((rule) => {
-  const Config = STARTUP_READ_ROW_CONFIGS.get(rule.pluginName);
-  if (Config === undefined) {
-    throw new Error(`${rule.id} 是起動期讀的插件列，plugin-row-classes.ts 卻沒有配它的 Config`);
-  }
-  return { name: rule.pluginName, Config, apply: () => undefined };
-});
+export function startupReadRowsOf(
+  rules: readonly Pick<RowRule, 'id' | 'pluginName' | 'specifier' | 'reload'>[],
+  configs: ReadonlyMap<string, NonNullable<NexusPlugin<unknown>['Config']>>,
+): readonly NexusPlugin<unknown>[] {
+  return rules
+    .filter((rule) => rule.reload === 'startup-read' && rule.specifier.startsWith('@nexus/plugin-'))
+    .map((rule) => {
+      const Config = configs.get(rule.pluginName);
+      if (Config === undefined) {
+        throw new Error(`${rule.id} 是起動期讀的插件列，plugin-row-classes.ts 卻沒有配它的 Config`);
+      }
+      return { name: rule.pluginName, Config, apply: () => undefined };
+    });
+}
+
+/** 出貨的 `ROW_RULES` 上起動期讀的插件列（今天只有 `live-model`），見 {@link startupReadRowsOf}。 */
+export const STARTUP_READ_ROWS: readonly NexusPlugin<unknown>[] = startupReadRowsOf(
+  ROW_RULES,
+  STARTUP_READ_ROW_CONFIGS,
+);
 
 /** 起動期讀的全部：{@link STARTUP_READ_PLUGINS} 與 {@link STARTUP_READ_ROWS}。快照與待重啟的判定照這一份。 */
 export const STARTUP_READERS: readonly NexusPlugin<unknown>[] = [

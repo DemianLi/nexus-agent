@@ -1,3 +1,5 @@
+import { MODEL_PROVIDER_SERVICE } from '@nexus/model';
+import * as scriptPlugin from '@nexus/plugin-model-script';
 import { describe, expect, it } from 'vitest';
 
 import { createShoutTool, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
@@ -178,5 +180,93 @@ describe('送不進內核的 v2 列', () => {
     expect(snapshot.verdict('bare')).toMatchObject({ kind: 'dropped', stage: 'apply' });
     expect(JSON.stringify(snapshot.verdict('bare'))).toContain('沒有帶 manifest');
     expect(JSON.stringify(snapshot.verdict('renamed'))).toContain('要等於插件 id（other）');
+  });
+});
+
+/**
+ * 組合模式下的模型供應端列（`leaf-tree.ts` 的 `#modelRowVerdict`）：不送內核，在行程內就地 `apply`；
+ * 宿主照列讀它們的服務（`plugin-host.ts` 的 `assignModelServices`）。
+ */
+describe('組合模式的模型列', () => {
+  const TURNS = { turns: [{ content: '好。' }] };
+  const modelRow = (id: string, extra: Partial<TreeRowInput> = {}): TreeRowInput =>
+    row(id, {
+      contract: 'v2',
+      manifest: scriptPlugin.manifest as never,
+      leafModule: scriptPlugin,
+      provides: [MODEL_PROVIDER_SERVICE.name],
+      config: TURNS,
+      ...extra,
+    });
+  const droppedMessage = (verdict: RowVerdict): string => {
+    if (verdict.kind !== 'dropped') throw new Error(`不是 dropped：${verdict.kind}`);
+    return verdict.message;
+  };
+
+  it('就地 apply：active，宿主讀到那一列的 model.provider', async () => {
+    const verdict = active(
+      (await sync(new LeafTree(), [modelRow('cli-script')])).verdict('cli-script'),
+    );
+    expect(verdict.modelServices?.provider).toHaveProperty('create');
+  });
+
+  it('不送內核：等內核的列不含模型列', async () => {
+    const snapshot = await sync(new LeafTree({ bridgeLater: true }), [modelRow('cli-script')]);
+    expect(active(snapshot.verdict('cli-script')).modelServices?.provider).toBeDefined();
+  });
+
+  it('停用的模型列是 off', async () => {
+    const snapshot = await sync(new LeafTree(), [modelRow('cli-script', { disabled: true })]);
+    expect(snapshot.verdict('cli-script')).toEqual({ kind: 'off' });
+  });
+
+  it('沒帶 manifest 或 apply：掉在 apply，指名那一列', async () => {
+    const snapshot = await sync(new LeafTree(), [
+      modelRow('no-manifest', { manifest: undefined }),
+      modelRow('no-apply', { leafModule: { manifest: scriptPlugin.manifest } }),
+    ]);
+    expect(droppedMessage(snapshot.verdict('no-manifest'))).toMatch(
+      /no-manifest 是模型供應端卻沒有帶 manifest 或 apply/,
+    );
+    expect(droppedMessage(snapshot.verdict('no-apply'))).toMatch(
+      /no-apply 是模型供應端卻沒有帶 manifest 或 apply/,
+    );
+  });
+
+  it('設定驗不過：掉在 apply，訊息是驗證的錯', async () => {
+    const snapshot = await sync(new LeafTree(), [
+      modelRow('cli-script', { config: { turns: [] } }),
+    ]);
+    expect(droppedMessage(snapshot.verdict('cli-script'))).toMatch(/turns/);
+  });
+
+  it('manifest 宣告提供、apply 卻沒回傳：掉在 apply，指名那個服務', async () => {
+    const leafModule = { ...scriptPlugin, apply: () => ({}) };
+    const snapshot = await sync(new LeafTree(), [modelRow('cli-script', { leafModule })]);
+    expect(droppedMessage(snapshot.verdict('cli-script'))).toMatch(
+      /cli-script 的 manifest 宣告提供 model\.provider，apply 卻沒有回傳它/,
+    );
+  });
+
+  it('列宣告提供 model.provider、樹上卻取不到：判 dropped，不讓選它的組裝拿不到模型（assignModelServices）', async () => {
+    const manifest = { ...scriptPlugin.manifest, provides: [] };
+    const snapshot = await sync(new LeafTree(), [
+      modelRow('cli-script', { manifest: manifest as never }),
+    ]);
+    expect(droppedMessage(snapshot.verdict('cli-script'))).toMatch(
+      /宣告提供 model\.provider，樹上卻取不到它的服務（讀不到，或讀到的不是契約服務）/,
+    );
+  });
+
+  it('服務版本不在宿主要的範圍裡：判在 requires（assignModelServices）', async () => {
+    const manifest = {
+      ...scriptPlugin.manifest,
+      provides: scriptPlugin.manifest.provides.map((provide) => ({ ...provide, version: '2.0.0' })),
+    };
+    const verdict = (
+      await sync(new LeafTree(), [modelRow('cli-script', { manifest: manifest as never })])
+    ).verdict('cli-script');
+    expect(verdict).toMatchObject({ kind: 'dropped', stage: 'requires' });
+    expect(droppedMessage(verdict)).toMatch(/宿主要的服務 model\.provider 是 \^1\.0\.0/);
   });
 });

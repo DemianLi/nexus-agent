@@ -845,4 +845,12 @@ describe('createCliAgent 拿到的是哪一份', () => {
       /--live.*live-model.*@nexus\/plugin-model-live/u,
     );
   });
+  it('live-model 那一列從清單上拿掉時帶 --live：同樣組裝就拋，訊息指名那一列', async () => {
+    const { plugins } = await loadDefaultPlugins({ env: {} });
+    const without = plugins.filter((entry) => entry.id !== LIVE_MODEL_ID);
+    expect(without).toHaveLength(plugins.length - 1);
+    await expect(createCliAgent({ live: true }, without)).rejects.toThrow(
+      /--live.*live-model.*@nexus\/plugin-model-live/u,
+    );
+  });
 });

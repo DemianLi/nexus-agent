@@ -6,10 +6,16 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins } from './plugin-config.js';
-import { classOfRow, ROW_CLASSES, STARTUP_READERS } from './plugin-row-classes.js';
+import {
+  classOfRow,
+  ROW_CLASSES,
+  STARTUP_READERS,
+  startupReadRowsOf,
+} from './plugin-row-classes.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -79,5 +85,40 @@ describe('列的分類表', () => {
     expect(classOfRow('todo', 'todo')).toBe('next-thread');
     expect(classOfRow('my-own-row', 'my-own-plugin')).toBe('next-thread');
     expect(classOfRow('my-own-row', undefined)).toBe('next-thread');
+  });
+});
+
+describe('startupReadRowsOf：起動期讀的插件列', () => {
+  const rule = (
+    overrides: Partial<{
+      id: string;
+      pluginName: string;
+      specifier: string;
+      reload: 'startup-read' | 'next-thread';
+    }>,
+  ) => ({
+    id: 'row-a',
+    pluginName: 'plugin-a',
+    specifier: '@nexus/plugin-a',
+    reload: 'startup-read' as const,
+    ...overrides,
+  });
+
+  it('起動期讀的插件列配了 Config：名字是 manifest id、Config 是配的那一份', () => {
+    const Config = z.strictObject({});
+    const rows = startupReadRowsOf([rule({})], new Map([['plugin-a', Config]]));
+    expect(rows.map((row) => [row.name, row.Config])).toEqual([['plugin-a', Config]]);
+  });
+
+  it('起動期讀的插件列沒配 Config：拋，指名那一列', () => {
+    expect(() => startupReadRowsOf([rule({})], new Map())).toThrow(/row-a 是起動期讀的插件列/u);
+  });
+
+  it('不是插件列、或不是起動期讀的：不收', () => {
+    const rows = startupReadRowsOf(
+      [rule({ specifier: './settings/a.js' }), rule({ reload: 'next-thread' })],
+      new Map(),
+    );
+    expect(rows).toEqual([]);
   });
 });

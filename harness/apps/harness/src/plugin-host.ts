@@ -634,7 +634,7 @@ async function assignSystemPrompt(
 /**
  * 取模型供應端那幾列的服務，交給提供它的那一列。**在 `run` 的臨界區裡取**，理由同 {@link assignSystemPrompt}：組 thread 用的是讀清單那一刻的那一份。
  *
- * - 只看 manifest 宣告提供 {@link MODEL_ROW_SERVICES} 的、`active` 的列；內核還沒接上的列跳過。
+ * - 只看 manifest 宣告提供 {@link MODEL_ROW_SERVICES} 的、`active` 的列。模型列不送內核（`leaf-tree.ts` 的 `#modelRowVerdict`），不會有「等內核」的列。
  * - **宣告了卻取不到**（讀不到、歸屬不是這一列）：判成 `dropped`，寫明原因。不然這一列 `active`，選它的組裝卻拿不到模型。
  * - 契約版本不在宿主要的範圍裡：判在 `requires`。
  */
@@ -647,7 +647,7 @@ function assignModelServices(
     const wanted = MODEL_ROW_SERVICES.filter(({ name }) => row.provides.includes(name));
     if (wanted.length === 0) continue;
     const verdict = verdicts.get(row.id);
-    if (verdict?.kind !== 'active' || source.rowsAwaitingKernel?.has(row.id) === true) continue;
+    if (verdict?.kind !== 'active') continue;
     const id = treeId(row.id);
     const found: Record<string, object> = {};
     let problem: { stage: 'apply' | 'requires'; message: string } | undefined;
