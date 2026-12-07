@@ -193,6 +193,8 @@ export function presentedText(files: readonly PresentedFile[]): string {
   return files.map((file) => `Presented ${file.path}`).join('\n');
 }
 
+const MAX_FILES_MESSAGE = 'present requires a positive integer maxFiles';
+
 /**
  * 掛載參數。
  *
@@ -202,13 +204,10 @@ export function presentedText(files: readonly PresentedFile[]): string {
 export const presentConfigSchema = z.strictObject({
   /** 一次呼叫最多幾個檔。正整數，省略即 {@link DEFAULT_MAX_FILES}。 */
   maxFiles: z
-    // **一條判準，一句話**：dsh 對每一種壞值都回同一句。拆成 `.number().int().positive()`
-    // 的話訊息會隨壞法換三種，而 `Infinity` 印出來的是「expected number, received number」
-    // （實測），對著設定檔的人看不懂那在講什麼。
-    .custom<number>(
-      (value) => Number.isSafeInteger(value) && (value as number) >= 1,
-      'present requires a positive integer maxFiles',
-    )
+    // dsh 對每一種壞值都回同一句，所以三段都給同一句。
+    .number({ error: MAX_FILES_MESSAGE })
+    .int({ error: MAX_FILES_MESSAGE })
+    .positive({ error: MAX_FILES_MESSAGE })
     .default(DEFAULT_MAX_FILES),
 });
 

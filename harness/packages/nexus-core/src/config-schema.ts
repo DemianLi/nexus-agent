@@ -18,6 +18,13 @@
  *
  * `refine` 與 `superRefine` 在 zod 裡是同一種檢查，分不出來，一律叫 `refine`。
  *
+ * ## 提交時才查的限制
+ *
+ * JSON Schema 講不出來、又不能放寬的 `refine`（跨欄位比較、UTF-8 位元組上限），插件在掛那幾條 `refine` 的節點上用
+ * `.meta(declareSubmitChecks(…))`（`@nexus/sdk/v2`）宣告「這幾條在提交時由伺服器查」，每條一句給人看的說明。宣告**不讓結果變成 `complete`**：
+ * `losses` 照列，另外在 `submitChecks` 列出每條宣告的位置與說明。宣告按節點算數量：一個節點上的 `refine` 比宣告多，
+ * 多出來的不算宣告過；宣告只抵 `refine`，不抵 `custom`、`transform` 這類。
+ *
  * ## pattern 的可攜檢查
  *
  * `.regex()` 在 zod 裡是一顆 `string_format` 檢查，`z.toJSONSchema` 把它的 `source` 原樣寫成 `pattern`。**但同一個 source 在兩邊的
@@ -70,12 +77,27 @@ export interface ConfigSchemaLoss {
  */
 export type ConfigSchemaStatus = 'complete' | 'partial' | 'absent';
 
+/** 一條宣告過的「提交時由伺服器查」的限制。 */
+export interface ConfigSubmitCheck {
+  /** 同 {@link ConfigSchemaLoss.path}。 */
+  readonly path: readonly string[];
+  readonly description: string;
+}
+
+/**
+ * `@nexus/sdk/v2` 的 `declareSubmitChecks` 寫進 `.meta` 的鍵。core 在執行期不相依 sdk，所以這裡另寫一份；
+ * 兩邊對不上時 `config-schema.test.ts` 用 sdk 宣告的那幾條會紅。
+ */
+const SUBMIT_CHECKS_META_KEY = 'nexusSubmitChecks';
+
 export interface ConfigSchemaResult {
   readonly status: ConfigSchemaStatus;
   /** `absent` 時是 `undefined`。不帶 `$schema`：一份文件裡只在根上宣告一次。 */
   readonly schema: JsonSchemaDocument | undefined;
   /** `complete` 與 `absent` 時是空的。 */
   readonly losses: readonly ConfigSchemaLoss[];
+  /** 宣告過的 `refine`；每一條在 `losses` 都有一筆同位置的 `refine`。 */
+  readonly submitChecks: readonly ConfigSubmitCheck[];
 }
 
 interface Def {
@@ -86,6 +108,15 @@ interface Def {
 
 function defOf(schema: unknown): Def {
   return (schema as { _zod: { def: Def } })._zod.def;
+}
+
+function declaredSubmitChecks(schema: unknown): string[] {
+  const meta = (schema as { meta?: () => Record<string, unknown> | undefined }).meta?.();
+  const declared = meta?.[SUBMIT_CHECKS_META_KEY];
+  if (!Array.isArray(declared)) return [];
+  return declared.filter(
+    (description): description is string => typeof description === 'string' && description !== '',
+  );
 }
 
 /** JSON Schema 講不出來的型別。`custom` 與 `pipe`／`transform` 另外處理。 */
@@ -269,9 +300,10 @@ function dropNonPortablePatterns(ctx: {
   readonly zodSchema: unknown;
   readonly jsonSchema: Record<string, unknown>;
 }): void {
+  const json = ctx.jsonSchema;
+  delete json[SUBMIT_CHECKS_META_KEY];
   const sources = new Set(nonPortableRegexes(ctx.zodSchema).map((regex) => regex.source));
   if (sources.size === 0) return;
-  const json = ctx.jsonSchema;
   if (typeof json['pattern'] === 'string' && sources.has(json['pattern'])) delete json['pattern'];
   const allOf = json['allOf'];
   if (Array.isArray(allOf)) {
@@ -288,16 +320,24 @@ function dropNonPortablePatterns(ctx: {
   }
 }
 
-function findLosses(root: z.ZodType): ConfigSchemaLoss[] {
+function findLosses(root: z.ZodType): {
+  losses: ConfigSchemaLoss[];
+  submitChecks: ConfigSubmitCheck[];
+} {
   const losses: ConfigSchemaLoss[] = [];
+  const submitChecks: ConfigSubmitCheck[] = [];
   // 同一個節點走兩次（`lazy` 的自我參照、共用的子 schema）只報一次，也不會無窮遞迴。
   const seen = new Set<unknown>();
   const walk = (schema: unknown, path: readonly string[], parent: string | undefined): void => {
     const def = defOf(schema);
     if (seen.has(def)) return;
     seen.add(def);
+    const declared = declaredSubmitChecks(schema);
     for (const check of def.checks ?? []) {
-      if (check._zod.def.check === 'custom') losses.push({ kind: 'refine', path });
+      if (check._zod.def.check !== 'custom') continue;
+      losses.push({ kind: 'refine', path });
+      const description = declared.shift();
+      if (description !== undefined) submitChecks.push({ path, description });
     }
     if (nonPortableRegexes(schema).length > 0) losses.push({ kind: 'pattern', path });
     if (def.type === 'custom') losses.push({ kind: 'custom', path });
@@ -318,7 +358,7 @@ function findLosses(root: z.ZodType): ConfigSchemaLoss[] {
     }
   };
   walk(root, [], undefined);
-  return losses;
+  return { losses, submitChecks };
 }
 
 /**
@@ -331,8 +371,10 @@ function findLosses(root: z.ZodType): ConfigSchemaLoss[] {
  * @returns 狀態、schema 與每一處轉不出來的地方。
  */
 export function configToJsonSchema(config: z.ZodType | undefined): ConfigSchemaResult {
-  if (config === undefined) return { status: 'absent', schema: undefined, losses: [] };
-  const losses = findLosses(config);
+  if (config === undefined) {
+    return { status: 'absent', schema: undefined, losses: [], submitChecks: [] };
+  }
+  const { losses, submitChecks } = findLosses(config);
   let schema: JsonSchemaDocument;
   try {
     schema = z.toJSONSchema(config, {
@@ -341,6 +383,7 @@ export function configToJsonSchema(config: z.ZodType | undefined): ConfigSchemaR
       // 轉不出來的當成「什麼都收」，配上上面的 `losses` 講清楚；不讓 zod 為了一處就整份丟掉。
       unrepresentable: 'any',
       // 不可攜的 `pattern` 不寫進去（`findLosses` 已記一筆 `pattern`）：寫了就是一條兩邊判得不一樣的約束。
+      // 宣告的鍵也拿掉，宣告列在 `submitChecks`。
       override: dropNonPortablePatterns,
     }) as JsonSchemaDocument;
   } catch {
@@ -348,8 +391,9 @@ export function configToJsonSchema(config: z.ZodType | undefined): ConfigSchemaR
       status: 'partial',
       schema: undefined,
       losses: [...losses, { kind: 'unrepresentable', path: [] }],
+      submitChecks,
     };
   }
   delete schema['$schema'];
-  return { status: losses.length === 0 ? 'complete' : 'partial', schema, losses };
+  return { status: losses.length === 0 ? 'complete' : 'partial', schema, losses, submitChecks };
 }

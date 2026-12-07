@@ -31,6 +31,7 @@ export type {
   ConfigSchemaLossKind,
   ConfigSchemaResult,
   ConfigSchemaStatus,
+  ConfigSubmitCheck,
   JsonSchemaDocument,
 } from './config-schema.js';
 export { configToJsonSchema } from './config-schema.js';
