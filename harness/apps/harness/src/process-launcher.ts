@@ -230,9 +230,7 @@ export function idleEvictAfterMs(entries: readonly ConfigEntry[]): number {
 export function modelRequestLimit(
   entries: readonly ConfigEntry[],
 ): { readonly limit: number; readonly waitMs: number } | undefined {
-  const found = entries.find(
-    (entry) => entry.name === LIVE_MODEL_ENTRY_NAME && entry.disabled !== true,
-  );
+  const found = entries.find((entry) => entry.name === LIVE_MODEL_ENTRY_NAME);
   const parsed = liveModelConfigSchema.safeParse(found?.config ?? {});
   if (!parsed.success || parsed.data.maxConcurrentRequests === undefined) return undefined;
   return { limit: parsed.data.maxConcurrentRequests, waitMs: parsed.data.maxWaitMs };

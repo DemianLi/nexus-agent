@@ -5014,6 +5014,11 @@ fn model_requests_count_across_conversations_and_a_killed_holder_hands_its_slots
         raw_log(&a)
     );
     assert!(raw_log(&a).contains(&"model-requests 2".to_string()));
+    assert!(
+        supervisor_stderr(&h).contains("模型請求並行上限：2（全機"),
+        "{}",
+        supervisor_stderr(&h)
+    );
     let b = h.up("b,acquire:1");
     assert!(
         stays_false(Duration::from_millis(500), || logged(&b, "granted 1")),
@@ -5070,6 +5075,11 @@ fn without_the_flag_the_hello_carries_no_limit_and_acquire_is_granted_at_once() 
     let a = h.up("a,acquire:1,acquire:2,acquire:3");
     assert!(wait_until(|| logged(&a, "granted 3")), "{:?}", log(&a));
     assert!(!raw_log(&a).iter().any(|l| l.starts_with("model-requests")));
+    assert!(
+        supervisor_stderr(&h).contains("模型請求並行上限：不限"),
+        "{}",
+        supervisor_stderr(&h)
+    );
     kill(h.pid(), libc::SIGTERM);
     assert!(h.wait_exit().success());
 }

@@ -113,11 +113,7 @@ impl Gate {
         reachable: impl Fn(libc::pid_t) -> bool,
     ) -> Vec<Answer> {
         self.queue.retain(|w| w.ticket.pid != pid);
-        let before = self.held.len();
         self.held.retain(|t| t.pid != pid);
-        if self.held.len() == before {
-            return Vec::new();
-        }
         self.hand_off(reachable)
     }
 
@@ -226,7 +222,7 @@ impl Supervisor {
         let answers = self
             .gate
             .as_mut()
-            .map(|gate| gate.forget(pid, |p| p != pid && hears(conversations, compositions, p)))
+            .map(|gate| gate.forget(pid, |p| hears(conversations, compositions, p)))
             .unwrap_or_default();
         self.answer(answers);
     }

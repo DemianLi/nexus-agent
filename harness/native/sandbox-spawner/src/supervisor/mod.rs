@@ -5392,6 +5392,57 @@ mod tests {
         );
     }
 
+    /// 開始收了、但排著的框還沒寫完（寫端還開著）的行程也收不到回答：有空名額也不給它，它排著的輪到時跳過。
+    #[test]
+    fn a_process_being_stopped_with_frames_still_queued_gets_no_slot() {
+        let mut supervisor = gated("gate-stopping", "1");
+        report_from(
+            &mut supervisor,
+            A,
+            ConversationReport::Acquire { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, A), granted(1));
+        report_from(
+            &mut supervisor,
+            B,
+            ConversationReport::Acquire { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, B), Vec::new());
+        let b = index_of(&supervisor, B);
+        supervisor.conversations[b].proc.stop = Some((Step::Eof, None));
+        assert!(!supervisor.conversations[b].proc.chan.write_closed());
+        supervisor.on_gate_report(A, &ConversationReport::Release { request: 1 });
+        supervisor.on_gate_report(B, &ConversationReport::Acquire { request: 2 });
+        let gate = supervisor.gate.as_ref().unwrap();
+        assert_eq!((gate.active(), gate.waiting()), (0, 0));
+        assert_eq!(commands_to(&mut supervisor, B), Vec::new());
+    }
+
+    /// 寫端已經關了（對方不收）、還沒開始收的行程也收不到回答：有空名額也不給它，它排著的輪到時跳過。
+    #[test]
+    fn a_process_whose_control_channel_no_longer_writes_gets_no_slot() {
+        let mut supervisor = gated("gate-write-closed", "1");
+        report_from(
+            &mut supervisor,
+            A,
+            ConversationReport::Acquire { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, A), granted(1));
+        report_from(
+            &mut supervisor,
+            B,
+            ConversationReport::Acquire { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, B), Vec::new());
+        let b = index_of(&supervisor, B);
+        supervisor.conversations[b].proc.chan.close_write();
+        assert!(supervisor.conversations[b].proc.stop.is_none());
+        supervisor.on_gate_report(A, &ConversationReport::Release { request: 1 });
+        supervisor.on_gate_report(B, &ConversationReport::Acquire { request: 2 });
+        let gate = supervisor.gate.as_ref().unwrap();
+        assert_eq!((gate.active(), gate.waiting()), (0, 0));
+    }
+
     /// 出廠不開：沒給 `--model-requests`，`hello` 帶 0；照理不會來的 `acquire` 當場給、不記帳。
     #[test]
     fn without_the_flag_there_is_no_gate() {
