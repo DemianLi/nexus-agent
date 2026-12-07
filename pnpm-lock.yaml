@@ -652,9 +652,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@nexus/sdk':
-        specifier: workspace:*
-        version: link:../nexus-sdk
       '@types/node':
         specifier: ^24.10.0
         version: 24.13.3

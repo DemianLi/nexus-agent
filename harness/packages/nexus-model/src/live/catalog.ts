@@ -29,8 +29,9 @@
  * @module
  */
 
-import { declareSubmitChecks } from '@nexus/sdk/v2';
 import { z } from 'zod';
+
+import { declareSubmitChecks } from './submit-checks.js';
 
 /** 保留的等級名：等於沒指定等級。見檔頭。 */
 export const DEFAULT_EFFORT = 'default';

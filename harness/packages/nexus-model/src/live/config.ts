@@ -173,7 +173,6 @@
 
 import { z } from 'zod';
 
-import { declareSubmitChecks } from '@nexus/sdk/v2';
 import { MAX_TIMER_DELAY_MS } from '@nexus/timeout';
 
 import { findModelEntry, modelCatalogSchema } from './catalog.js';
@@ -185,6 +184,7 @@ import {
   DEFAULT_LIVE_TIMEOUT_MS,
   LIVE_API_KEY_ENV,
 } from './defaults.js';
+import { declareSubmitChecks } from './submit-checks.js';
 
 /**
  * 金鑰名字的形狀：環境變數形狀。同宿主 `credentials.ts` 的 `CREDENTIAL_NAME_PATTERN`（受管檔 `refs` 的鍵），這個套件不 import 宿主，
