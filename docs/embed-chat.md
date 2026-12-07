@@ -13,7 +13,7 @@ serve 在 `/nexus/` 底下供應兩個檔：
 
 元件照 `embed.js` 自己的網址找 serve：從 `/nexus/embed.js` 載入，對話請求就打 `/nexus/embed/threads/…`，下行的 WebSocket 是 `/nexus/embed/threads/mux`，字型在 `/nexus/assets/…`，全都落在 `/nexus/` 這一條裡，代理不用另外轉別的路徑。serve 看 `/embed` 這段決定這條對話能用什麼：沒有子代理、沒有斜線命令；內建工具沒標唯讀的都要使用者核准，MCP 工具照那一列設定的 `approval`。
 
-登入：使用者先開 `https://<宿主頁的網域>/nexus/`，沒登入會被轉到 `/nexus/login`，用 serve 的帳號密碼登入；登入成功 serve 設好會話 cookie 並進到 `/nexus/`，也就是獨立頁面；之後開宿主頁，元件就帶著這個 cookie。帳號由管理者在主機上建（見 [`operations.md`](operations.md)〈帳號密碼登入〉）。反向代理要把 `/nexus/login` 與 `/nexus/auth/…` 一併轉給 serve（`location /nexus/` 已涵蓋）。cookie 只送給 `/nexus/`，宿主頁自己的路徑收不到。
+登入：使用者先開 `https://<宿主頁的網域>/nexus/`，沒登入會被轉到 `/nexus/login`，用 serve 的帳號密碼登入；登入成功 serve 設好會話 cookie 並進到 `/nexus/`，也就是獨立頁面；之後開宿主頁，元件就帶著這個 cookie；但元件裡只有開發者管理員帳號能開對話，一般帳號開的對話會被擋（`thread_not_owned`）。正式上線只走換票登入（`POST /nexus/embed/exchange` → `chat.signIn(ticket)`，見〈[換票登入](#換票登入)〉）。帳號由管理者在主機上建（見 [`operations.md`](operations.md)〈帳號密碼登入〉），給開發用的要建成 `--role developer-admin`。反向代理要把 `/nexus/login` 與 `/nexus/auth/…` 一併轉給 serve（`location /nexus/` 已涵蓋）。cookie 只送給 `/nexus/`，宿主頁自己的路徑收不到。
 
 換票登入（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：宿主系統的後端用服務憑證打 `POST /nexus/embed/exchange`，替使用者換一張一次性的登入票；元件拿票打 `POST /nexus/embed/session`，兌換一顆只打得到嵌入路由的 cookie，見 [`operations.md`](operations.md) 的〈嵌入方換票登入〉。元件收票的入口是 `signIn`，見〈[換票登入](#換票登入)〉。
 
@@ -419,7 +419,7 @@ Vite 不改 Origin。key 用 `^` 開頭的 RegExp：字串 key 比的是前綴�
 
 ### 登入
 
-架 serve 的人在 serve 的主機上建一個帳號（`account add`），把帳號與密碼交給工程師。工程師開 `http://localhost:<port>/nexus/`：請求經 `/nexus/` 那一條轉給 serve，沒登入被轉到 `/nexus/login`，登入之後落在 `/nexus/`，也就是 serve 的獨立頁面；再開工程師自己的頁面，元件就帶著這個 cookie。
+架 serve 的人在 serve 的主機上建一個帳號（`account add`），把帳號與密碼交給工程師。工程師開 `http://localhost:<port>/nexus/`：請求經 `/nexus/` 那一條轉給 serve，沒登入被轉到 `/nexus/login`，登入之後落在 `/nexus/`，也就是 serve 的獨立頁面；再開工程師自己的頁面，元件就帶著這個 cookie。這個帳號要建成開發者管理員（`pnpm --filter @nexus/harness account add --id <帳號> --role developer-admin`）；一般帳號在元件裡開對話會被擋（`thread_not_owned`），正式上線見〈換票登入〉。
 
 ### 注意事項
 
@@ -429,5 +429,5 @@ Vite 不改 Origin。key 用 `^` 開頭的 RegExp：字串 key 比的是前綴�
 ### 代價與限制
 
 - **只限開發。** 代理對區網開放之後，同網段任何人都能帶 `Host: localhost` 打進來，擋人的只剩帳號密碼，以及登入之後的 cookie；走 HTTP 時，cookie 在區網上是明文。
-- 多位工程師各自用帳號登入。嵌入方要分人，就要設好嵌入方與身分對應表，由後端替每個人換票，見〈[換票登入](#換票登入)〉。
+- 開發時可以讓多位工程師各自用開發者管理員帳號登入。正式上線要分人，就要設好嵌入方與身分對應表，由嵌入方後端替每個人換票，見〈[換票登入](#換票登入)〉；一般帳號不能用這個元件開對話。
 - 兩台機器之間的防火牆要放行代理的 port。
