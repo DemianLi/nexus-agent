@@ -125,6 +125,19 @@ export class GatedChatOpenAI extends GuardedChatOpenAI {
     }
   }
 
+  override async *streamChunks(
+    request: Parameters<BaseChatOpenAI['streamChunks']>[0],
+  ): ReturnType<BaseChatOpenAI['streamChunks']> {
+    this.precheck(request.messages);
+    const release = await this.#enter(request.signal);
+    try {
+      request.signal?.throwIfAborted();
+      yield* super.streamChunks({ ...request, messages: await this.#prepare(request.messages) });
+    } finally {
+      release();
+    }
+  }
+
   /**
    * 消費者提早結束（`break` 觸發 `return()`，或呼叫 `throw()`）時**先中止底下的請求**，名額與連線一起收。
    *

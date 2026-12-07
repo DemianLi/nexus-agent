@@ -71,8 +71,9 @@ import { getEnvironmentVariable } from '@langchain/core/utils/env';
 import { convertToOpenAITool, isLangChainTool } from '@langchain/core/utils/function_calling';
 import { APIConnectionTimeoutError, APIUserAbortError, OpenAI } from 'openai';
 import type { ClientOptions } from 'openai';
-import { beginPartialReply, LLM_STREAM_CONFIG_KEY } from '@nexus/core';
-import type { ModelStreamAround, ModelStreamChunk } from '@nexus/core';
+import { beginPartialReply, imageBudgetOf, LLM_STREAM_CONFIG_KEY, routeOfModel } from '@nexus/core';
+import type { ModelStreamAround } from '@nexus/core';
+import type { ModelDescription, ModelPort, ModelRequest, ModelStreamChunk } from '@nexus/model';
 
 /** {@link BaseChatOpenAI} 的建構欄位。沒列在這裡的 `ChatOpenAI` 欄位不讀（例如 `streaming`）。 */
 export interface BaseChatOpenAIFields extends BaseChatModelParams {
@@ -128,7 +129,10 @@ const DEFAULT_MODEL = 'gpt-3.5-turbo';
  * {@link BaseChatOpenAI.completionWithRetry} 打 `openai` SDK；SDK client 建成 `maxRetries: 0`（`configuration.maxRetries` 會跟著 client 設定進每次請求的選項、蓋過它）。子類（`GuardedChatOpenAI` 等）要覆寫
  * `withConfig`，否則 `bindTools`／`withConfig` 建出來的會是這個基底類別。
  */
-export class BaseChatOpenAI extends BaseChatModel<BaseChatOpenAICallOptions, AIMessageChunk> {
+export class BaseChatOpenAI
+  extends BaseChatModel<BaseChatOpenAICallOptions, AIMessageChunk>
+  implements ModelPort
+{
   model: string;
   /** 序列化時記成 `OPENAI_API_KEY` 的秘密佔位（同 `@langchain/openai`），值不會寫出去。 */
   apiKey: ClientOptions['apiKey'] | undefined;
@@ -348,15 +352,8 @@ export class BaseChatOpenAI extends BaseChatModel<BaseChatOpenAICallOptions, AIM
     tools: BindToolsInput[],
     kwargs?: Partial<CallOptions>,
   ): Runnable<BaseLanguageModelInput, AIMessageChunk, CallOptions> {
-    const strict = kwargs?.strict;
     return this.withConfig({
-      tools: tools.map((tool) => {
-        if (hasProviderToolDefinition(tool)) return tool.extras.providerToolDefinition;
-        const converted = toCompletionsTool(tool, { strict }) as Record<string, unknown>;
-        if (isLangChainTool(tool) && tool.extras?.['defer_loading'] === true)
-          return { ...converted, defer_loading: true };
-        return converted;
-      }),
+      tools: toBoundTools(tools, kwargs?.strict),
       ...kwargs,
     } as Partial<CallOptions>);
   }
@@ -669,6 +666,53 @@ export class BaseChatOpenAI extends BaseChatModel<BaseChatOpenAICallOptions, AIM
     if (options.signal?.aborted) throw new Error('AbortError');
   }
 
+  async *streamChunks(request: ModelRequest): AsyncGenerator<ModelStreamChunk> {
+    const options = this.#portOptions(request);
+    options.signal?.throwIfAborted();
+    const params = {
+      ...this.invocationParams(options, { streaming: true }),
+      messages: toCompletionsMessages([...request.messages], this.model),
+      stream: true,
+    };
+    const stream = (await this.completionWithRetry(
+      params,
+      options,
+    )) as AsyncIterable<ModelStreamChunk>;
+    yield* abortable(stream, options.signal);
+  }
+
+  describeModel(): ModelDescription {
+    const imageBudget = imageBudgetOf(this);
+    const maxInputTokens = (this.profile as { maxInputTokens?: unknown } | undefined)
+      ?.maxInputTokens;
+    return {
+      model: this.model,
+      route: routeOfModel(this) ?? { model: this.model },
+      displayName: this._llmType(),
+      ...(imageBudget === undefined ? {} : { imageBudget }),
+      ...(typeof maxInputTokens === 'number' ? { maxInputTokens } : {}),
+    };
+  }
+
+  previewParams(request: Omit<ModelRequest, 'messages'>): Readonly<Record<string, unknown>> {
+    return {
+      ...this.invocationParams(this.#portOptions(request), { streaming: true }),
+      stream: true,
+    };
+  }
+
+  #portOptions(request: Omit<ModelRequest, 'messages'>): CallOptions {
+    return this._combineCallOptions({
+      ...(request.tools === undefined
+        ? {}
+        : {
+            tools: toBoundTools(request.tools, request.params?.['strict'] as boolean | undefined),
+          }),
+      ...request.params,
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
+    } as Partial<CallOptions>);
+  }
+
   /**
    * 打一次 SDK。`maxRetries` 交給 `this.caller`（建構時的 `maxRetries`／`onFailedAttempt`），其餘選項連同建構時的 client 設定原樣當成
    * SDK 的請求選項。
@@ -775,6 +819,16 @@ interface CompletionResponse {
   }[];
 }
 
+function toBoundTools(tools: readonly BindToolsInput[], strict: boolean | undefined): unknown[] {
+  return tools.map((tool) => {
+    if (hasProviderToolDefinition(tool)) return tool.extras.providerToolDefinition;
+    const converted = toCompletionsTool(tool, { strict }) as Record<string, unknown>;
+    if (isLangChainTool(tool) && tool.extras?.['defer_loading'] === true)
+      return { ...converted, defer_loading: true };
+    return converted;
+  });
+}
+
 /**
  * `llm/stream` 的環繞函式在 `configurable` 裡進來（`model-node.ts` 放的），搬成呼叫選項：`configurable` 會跟著 config 往下傳，
  * 留著的話下一層的模型呼叫也會取到它。
@@ -816,7 +870,7 @@ export async function passAroundOnce(options: object, message: AIMessage): Promi
     LLM_STREAM_CONFIG_KEY
   ];
   if (around === undefined) return;
-  const chunk = chunkOf(message);
+  const chunk = chunkOfMessage(message);
   for await (const _ of streamFromListener(
     around(async function* () {
       yield chunk;
@@ -848,7 +902,7 @@ function streamFromListener(wrapped: unknown): AsyncIterable<ModelStreamChunk> {
 }
 
 /** 一則整理好的回覆推回一顆 chunk：文字、推理、工具呼叫、結束原因、用量。 */
-function chunkOf(message: AIMessage): ModelStreamChunk {
+export function chunkOfMessage(message: AIMessage): ModelStreamChunk {
   const reasoning = message.additional_kwargs['reasoning_content'];
   const usage = message.usage_metadata;
   const finishReason = message.response_metadata['finish_reason'];

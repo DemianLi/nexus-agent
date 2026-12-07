@@ -3,7 +3,6 @@ import { parseRetryAfterMs } from '@langchain/core/utils/async_caller';
 import { MiddlewareError } from 'langchain';
 import { OpenAIError } from 'openai';
 import {
-  beginAttemptReport,
   DEFAULT_STREAM_RETRYABLE_CODES,
   errorChain,
   isBlankContent,
@@ -13,11 +12,12 @@ import {
   markModelCallFailure,
   noteStreamFailure,
   SESSION_EVENT_DEPTH_EXCEEDED,
-  streamFailureReporter,
   tagModelRoute,
   thrownMessage,
 } from '@nexus/core';
-import type { AttemptUsage, ImageBudget, LlmFailure, StreamFailure } from '@nexus/core';
+import type { LlmFailure } from '@nexus/core';
+import { beginAttemptReport, streamFailureReporter } from '@nexus/model';
+import type { AttemptUsage, ImageBudget, StreamFailure } from '@nexus/model';
 import { AUTH_FAILURE_CODE, AUTH_FAILURE_MESSAGE } from '@nexus/wire';
 import { CHECKPOINT_DEPTH_EXCEEDED } from './checkpoint-serde.js';
 import {
@@ -1449,7 +1449,7 @@ function usageOfSseLine(line: string): AttemptUsage | undefined {
 }
 
 /**
- * 把串流裡供應商報的用量回報給這次模型呼叫（`@nexus/core` 的 `beginAttemptReport`）：
+ * 把串流裡供應商報的用量回報給這次模型呼叫（`@nexus/model` 的 `beginAttemptReport`）：
  * 呼叫沒有正常回來時，用量記錄器靠它記下那次燒掉的 token。
  *
  * ## 為什麼在 `fetch` 層
