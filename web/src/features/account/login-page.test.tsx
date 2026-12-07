@@ -306,6 +306,7 @@ describe('登入頁：要換密碼', () => {
     type(ACCOUNT_COPY.confirmPassword, 'pw-pw-pw');
     fireEvent.click(screen.getByRole('button', { name: ACCOUNT_COPY.submitPassword }));
     await screen.findByRole('heading', { name: ACCOUNT_COPY.loginTitle });
+    expect(document.activeElement).toBe(field(ACCOUNT_COPY.id));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(ACCOUNT_COPY.expired));
   });
 
