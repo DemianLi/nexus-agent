@@ -1886,7 +1886,7 @@ nexus-agent serve --process-model per-thread
   起動試組實測約 19 ms（主機負載約 12 時量的）；預熱的行程在綁 thread 之前就做完，不在請求路徑上，只有預熱池空了的冷開才算進第一句的延遲。
 - **連不上的 MCP server 在開始聽之後才報**（跟 `single` 不同，是宣告的偏差）：起動前的試組不連 MCP（前台沒有宿主連線，對話行程的宿主還沒接上）。前台開始聽之後用監督行程給的 token 連宿主，等宿主就緒，把清單再組一次：清單上每一列 MCP 各向宿主 `open` 一次，連不上的照 `single` 那一段（`警告：N 則外掛掛上時交出的話：`，底下一行 `<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`）印進伺服器日誌，再收掉、關掉這條宿主連線。
   - 不擋起動：`single` 在印網址之前報，`per-thread` 在之後、宿主就緒時報。
-  - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。宿主的取用最多等 5 秒，起得慢的 server 報 `still connecting after <ms>ms`，`single` 等到 `startupTimeoutMs` 報 `timed out`。
+  - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。宿主的取用最多等 5 秒，起得慢的 server 報 `still connecting after <ms>ms`；`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）才報，沒有自己的上限。
   - 一個前台報一次，對話行程不報；前台被監督行程重起時再報一次。thread 組裝時的 `[組裝] thread … 警告：` 兩種模式都照舊。
   - 宿主的連線不回收（[`host-mcp.md`](host-mcp.md)〈stdio〉的「池不回收」），所以這一次 `open` 會讓 stdio server 在起動時就起在宿主底下（連得上的也是），之後的對話共用它。
   - **組合模式（`composition` 開著）不報**：宿主帶 `--mcp-composition-only`，前台的 `open` 一律回 `denied`，照常報會把每一列都印成連不上。前台改記一行 `[MCP] 組合模式開著：MCP 只由組合行程代發，起動時不報連不上的 MCP server，要等 thread 組裝時才看得到`。

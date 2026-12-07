@@ -1780,6 +1780,13 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       await expect
         .poll(() => running.log().includes(MCP_REPORT_COMPOSITION_NOTICE), { timeout: 30_000 })
         .toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 10_000));
+      const mcpRowLines = running
+        .log()
+        .split('\n')
+        .map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''))
+        .filter((line) => line.startsWith('  mcp-down（'));
+      expect(mcpRowLines).toEqual([]);
     }, 180_000);
 
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
