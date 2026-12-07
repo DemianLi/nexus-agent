@@ -442,6 +442,11 @@ class RelatedTestsTest(unittest.TestCase):
                 scope = plan_ci.light([path], plan_ci.project_names(), lambda p: (plan_ci.ROOT / p).is_file(), None,
                                       plan_ci.project_dirs())
                 self.assertIn(plan_ci.SNAPSHOT_TEST, selected_tests(scope))
+        for path in ('harness/apps/harness/cordis.local.yml', 'harness/apps/harness/src/cordis.yml'):
+            with self.subTest(path=path):
+                scope = plan_ci.light([path], plan_ci.project_names(), lambda p: (plan_ci.ROOT / p).is_file(), None,
+                                      plan_ci.project_dirs())
+                self.assertNotIn(plan_ci.SNAPSHOT_TEST, selected_tests(scope))
 
     def test_documentation_only_builds_no_graph_and_installs_nothing(self) -> None:
         with mock.patch.object(plan_ci, 'importers_by_target', side_effect=AssertionError('建了 import 圖')):
@@ -471,6 +476,22 @@ class ImportGraphTest(unittest.TestCase):
             'harness/apps/harness/src/lazy.test.ts': "const m = await import(\n  './settings/row.js'\n);\n",
             'web/src/view.tsx': "import { log } from '@nexus/core';\n",
             'web/src/view.test.tsx': "import {\n  View,\n} from '@/view';\n",
+            'harness/packages/nexus-core/src/kinds/a.ts': 'export type A = 1;\n',
+            'harness/packages/nexus-core/src/kinds/b.ts': 'export type B = 1;\n',
+            'harness/packages/nexus-core/src/kinds/c.ts': 'export type C = 1;\n',
+            'harness/packages/nexus-core/src/kinds/d.ts': 'export type D = 1;\n',
+            'harness/apps/harness/src/kinds.test.ts': "import type * as A from '../../../packages/nexus-core/src/kinds/a.js';\n"
+            "import type B from '../../../packages/nexus-core/src/kinds/b.js';\n"
+            "export type { C } from '../../../packages/nexus-core/src/kinds/c.js';\n"
+            "export type * from '../../../packages/nexus-core/src/kinds/d.js';\n",
+            'harness/packages/nexus-core/src/folder/index.ts': 'export const f = 1;\n',
+            'harness/packages/nexus-core/src/mod.mts': 'export const m = 1;\n',
+            'harness/apps/harness/src/folder.test.ts': "import { f } from '../../../packages/nexus-core/src/folder';\n"
+            "import { m } from '../../../packages/nexus-core/src/mod.mjs';\n",
+            'harness/apps/harness/src/outside.ts': "import { readFileSync } from 'node:fs';\nimport { it } from 'vitest';\n"
+            "import { x } from '@nexus/missing';\nimport { y } from './missing.js';\n",
+            'tools/script.ts': "import { log } from '../harness/packages/nexus-core/src/log.js';\n",
+            'harness/apps/harness/src/plain.test.js': "import { log } from '../../../packages/nexus-core/src/log.js';\n",
         })
 
     def test_walks_the_import_chain_up_to_test_files(self) -> None:
@@ -482,12 +503,52 @@ class ImportGraphTest(unittest.TestCase):
 
     def test_type_only_imports_are_not_edges(self) -> None:
         graph = plan_ci.importers_by_target(self.root)
-        self.assertEqual(plan_ci.related_tests(['harness/packages/nexus-core/src/shape.ts'], graph), [])
+        for target in ('shape', 'kinds/a', 'kinds/b', 'kinds/c', 'kinds/d'):
+            with self.subTest(target=target):
+                self.assertEqual(plan_ci.related_tests([f'harness/packages/nexus-core/src/{target}.ts'], graph), [])
+
+    def test_directory_and_mts_imports_resolve(self) -> None:
+        graph = plan_ci.importers_by_target(self.root)
+        for target in ('folder/index.ts', 'mod.mts'):
+            with self.subTest(target=target):
+                self.assertEqual(plan_ci.related_tests([f'harness/packages/nexus-core/src/{target}'], graph),
+                                 ['harness/apps/harness/src/folder.test.ts'])
+
+    def test_unresolved_specifiers_make_no_edge(self) -> None:
+        graph = plan_ci.importers_by_target(self.root)
+        self.assertNotIn('harness/apps/harness/src/outside.ts', set().union(*graph.values()))
+        files = set(plan_ci.tracked(self.root))
+        self.assertTrue(all(target in files for target in graph))
+
+    def test_only_harness_and_web_typescript_is_scanned(self) -> None:
+        importers = plan_ci.importers_by_target(self.root)['harness/packages/nexus-core/src/log.ts']
+        self.assertNotIn('tools/script.ts', importers)
+        self.assertNotIn('harness/apps/harness/src/plain.test.js', importers)
+        self.assertIn('harness/packages/nexus-core/src/index.ts', importers)
 
     def test_a_changed_test_selects_itself(self) -> None:
         graph = plan_ci.importers_by_target(self.root)
         self.assertEqual(plan_ci.related_tests(['harness/apps/harness/src/types.test.ts'], graph),
                          ['harness/apps/harness/src/types.test.ts'])
+
+
+class RelatedTestFilterTest(unittest.TestCase):
+    """import 鏈走到的測試檔只收各套件預設 vitest 設定收得到的位置。"""
+
+    def selected(self, related: list[str]) -> set[str]:
+        return selected_tests(plan_ci.light([], plan_ci.project_names(), lambda p: True, None, plan_ci.project_dirs(), related))
+
+    def test_keeps_tests_vitest_collects(self) -> None:
+        for path in ('harness/apps/harness/src/a.test.ts', 'harness/packages/nexus-core/src/b.test.ts',
+                     'web/src/c.test.tsx', 'web/e2e/d.test.ts'):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path]), {canonical(path)})
+
+    def test_drops_tests_outside_them(self) -> None:
+        for path in ('harness/apps/harness/scripts/a.test.ts', 'web/guard/guard.test.ts', 'harness/apps/harness/src/a.ts',
+                     'harness/packages/nexus-core/test/b.test.ts'):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path]), set())
 
 
 class E2eTriggerTest(unittest.TestCase):
@@ -499,14 +560,19 @@ class E2eTriggerTest(unittest.TestCase):
             'web/src/App.tsx',
             'web/src/styles/theme.css',
             'web/e2e/figure.e2e.ts',
+            'web/index.html',
             'web/login.html',
+            'web/vite.config.ts',
+            'web/vitest.e2e.config.ts',
             'harness/packages/nexus-wire/src/conversation.ts',
             'harness/apps/harness/src/accounts/login-sessions.ts',
-            'harness/apps/harness/src/serve-run.ts',
-            'harness/apps/harness/src/wire-handler.ts',
-            'harness/apps/harness/src/web-static.ts',
-            'harness/apps/harness/src/settings/account-session.ts',
+            *(f'harness/apps/harness/src/{name}.ts' for name in (
+                'serve', 'serve-run', 'web-static', 'wire-server', 'wire-mux', 'wire-handler', 'wire-principal',
+                'forwarded-principal', 'attachment-route', 'browser-session-secret', 'account-cli')),
+            *(f'harness/apps/harness/src/settings/{name}.ts' for name in (
+                'account-policy', 'account-session', 'browser-session', 'embed-login')),
             'harness/apps/harness/src/embed/login.ts',
+            'harness/apps/harness/src/embed/http.ts',
         ):
             with self.subTest(path=path):
                 self.assertTrue(self.e2e(path))
@@ -522,9 +588,20 @@ class E2eTriggerTest(unittest.TestCase):
             'harness/apps/harness/src/eval/runner.ts',
             'harness/packages/nexus-core/src/index.ts',
             'harness/apps/harness/cordis.yml',
+            'web/vite.config.mts',
+            'web/README.md',
+            'harness/apps/harness/src/serve-thread-search.ts',
+            'harness/apps/harness/src/serve.test.ts',
+            'harness/apps/harness/src/settings/model.ts',
+            'harness/apps/harness/src/embed/thread-owner.ts',
         ):
             with self.subTest(path=path):
                 self.assertFalse(self.e2e(path))
+
+    def test_needs_web_in_the_workspace(self) -> None:
+        names = {k: v for k, v in plan_ci.project_names().items() if k != plan_ci.WEB and v != plan_ci.WEB}
+        scope = plan_ci.light(['web/src/App.tsx'], names, lambda p: False, None, plan_ci.project_dirs())
+        self.assertFalse(scope['e2e'])
 
     def test_e2e_alone_installs_dependencies(self) -> None:
         self.assertTrue(plan_ci.needs_node({'typecheck': [], 'format': [], 'lint': {}, 'tests': {}, 'e2e': True}))

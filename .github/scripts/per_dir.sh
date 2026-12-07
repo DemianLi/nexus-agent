@@ -6,7 +6,7 @@ shift
 rc=0
 while IFS= read -r d; do
   files=()
-  while IFS=$'\t' read -r dir f; do
+  while IFS=$'\t' read -r dir f || [ -n "$dir" ]; do
     [ "$dir" = "$d" ] && files+=("$f")
   done < "$tsv"
   echo "--- ${d}：${files[*]}"

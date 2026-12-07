@@ -347,15 +347,37 @@ class TestLight(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'Test')
         self.assertEqual(step['env']['TESTS'], '${{ fromJSON(needs.plan.outputs.test_shards)[matrix.index] }}')
         self.assertIn('.github/scripts/per_dir.sh "$RUNNER_TEMP/tests.tsv" vitest run', step['run'])
-        empty = subprocess.run(['bash', '-c', step['run']], env={**os.environ, 'TESTS': '', 'RUNNER_TEMP': tempfile.mkdtemp()}, cwd=ROOT,
-                               capture_output=True).returncode
-        self.assertNotEqual(empty, 0)
+        self.assertNotEqual(self.run_step(step, ''), 0)
+        self.assertEqual(self.run_step(step, 'harness/apps/harness\tsrc/a.test.ts\n'), 0)
+
+    def run_step(self, step: dict, tests: str) -> int:
+        """拿假的 pnpm 跑 test-light 的 Test 那一步。"""
+        tmp = Path(tempfile.mkdtemp())
+        fake = tmp / 'pnpm'
+        fake.write_text('#!/bin/sh\nexit 0\n')
+        fake.chmod(0o755)
+        env = {**os.environ, 'TESTS': tests, 'RUNNER_TEMP': str(tmp), 'PATH': f'{tmp}:{os.environ["PATH"]}'}
+        return subprocess.run(['bash', '-c', step['run']], env=env, cwd=ROOT, capture_output=True).returncode
 
     def test_plan_leaves_the_tests_to_it_when_sharded(self) -> None:
         step = next(s for s in self.ci['jobs']['plan']['steps'] if s.get('name') == '型別檢查、format、lint、測試')
         self.assertEqual(step['env']['SHARDED'], '${{ steps.scope.outputs.sharded }}')
-        tests = step['run'][step['run'].index('tests() {'):]
-        self.assertLess(tests.index('"$SHARDED" = "true"'), tests.index('per_dir.sh "$L/tests.tsv" vitest run'))
+        run = step['run']
+        start = run.index('tests() {')
+        tests = run[start:run.index('\n}\n', start) + 3]
+        for sharded, ran in (('true', False), ('false', True)):
+            with self.subTest(sharded=sharded):
+                tmp = Path(tempfile.mkdtemp())
+                (tmp / 'light').mkdir()
+                (tmp / 'light' / 'tests.tsv').write_text('harness/apps/harness\tsrc/a.test.ts\n')
+                script = tmp / '.github' / 'scripts' / 'per_dir.sh'
+                script.parent.mkdir(parents=True)
+                script.write_text(f'#!/bin/sh\necho "$@" > {tmp}/called\n')
+                script.chmod(0o755)
+                env = {**os.environ, 'SHARDED': sharded, 'L': str(tmp / 'light')}
+                rc = subprocess.run(['bash', '-c', tests + 'tests'], env=env, cwd=tmp, capture_output=True).returncode
+                self.assertEqual(rc, 0)
+                self.assertEqual((tmp / 'called').exists(), ran)
 
     def test_gate_judges_it_by_the_sharded_flag(self) -> None:
         self.assertEqual(self.gate['env']['SHARDED'], '${{ needs.plan.outputs.sharded }}')
@@ -391,6 +413,11 @@ class PerDir(unittest.TestCase):
         rc, calls = self.run_script('a\tx.test.ts\nb\ty.test.ts\na\tz.test.ts\n')
         self.assertEqual(rc, 0)
         self.assertEqual(calls, ['a exec vitest run x.test.ts z.test.ts', 'b exec vitest run y.test.ts'])
+
+    def test_a_list_without_a_trailing_newline_keeps_its_last_row(self) -> None:
+        rc, calls = self.run_script('a\tx.test.ts\nb\ty.test.ts')
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, ['a exec vitest run x.test.ts', 'b exec vitest run y.test.ts'])
 
     def test_a_red_directory_fails_but_the_rest_still_run(self) -> None:
         rc, calls = self.run_script('a\tx.test.ts\nb\ty.test.ts\n', fail_in='a')
