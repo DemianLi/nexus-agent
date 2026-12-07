@@ -75,6 +75,7 @@ function helpNamedPlugin(name: string): PluginEntry {
 
 async function replFor(plugins: readonly PluginEntry[]) {
   const { agent, commands } = await createNexusAgent({
+    historySource: 'state',
     model: new ScriptedChatModel({ turns: ONE_TURN }),
     plugins,
   });

@@ -391,6 +391,7 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
     };
     const rootModel = new ScriptedChatModel({ turns: rootTurns });
     const built = await createNexusAgent({
+      historySource: 'state',
       model: rootModel,
       checkpointer: new MemorySaver(),
       plugins: [

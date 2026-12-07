@@ -79,6 +79,7 @@ async function runStep(
     id: `c${at}`,
   }));
   const { agent, dispose } = await createNexusAgent({
+    historySource: 'state',
     model: new ScriptedChatModel({
       turns: [{ content: '', toolCalls: scripted }, { content: '好。' }],
     }),
@@ -190,6 +191,7 @@ describe('同一步的獨佔屏障（#711 第 2 步）', { timeout: 30_000 }, ()
       const asked: string[] = [];
       const names = ['a', 'b', 'c'];
       const { agent, dispose } = await createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({
           turns: [
             { content: '', toolCalls: names.map((name) => ({ name, args: {} })) },
@@ -296,6 +298,7 @@ describe('同一步的獨佔屏障（#711 第 2 步）', { timeout: 30_000 }, ()
       await writeFile(join(dir, 'b.txt'), '另一個檔\n');
       const file = '/a.txt';
       const { agent, dispose } = await createNexusAgent({
+        historySource: 'state',
         model: new ScriptedChatModel({
           turns: [
             {

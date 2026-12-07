@@ -137,6 +137,7 @@ describe('組裝', () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: dir }),
       checkpointer: new MemorySaver(),
