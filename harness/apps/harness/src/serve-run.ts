@@ -260,9 +260,14 @@ import { opsEndpointsPlugin } from './settings/ops-endpoints.js';
 import { embedLoginPlugin } from './settings/embed-login.js';
 import { loggerConsolePlugin } from './settings/logger-console.js';
 import { attachmentImagesPlugin } from './settings/attachment-images.js';
-import { PROCESS_MODELS } from './settings/process-model.js';
+import { PROCESS_MODELS, processModelPlugin } from './settings/process-model.js';
 import { launchProcessModel, SUPERVISOR_RUN_DIR } from './process-launcher.js';
-import { HOST_SOCKET_FILE, mcpReportLines, startMcpHostReport } from './per-thread-mcp-report.js';
+import {
+  HOST_SOCKET_FILE,
+  MCP_REPORT_COMPOSITION_NOTICE,
+  mcpReportLines,
+  startMcpHostReport,
+} from './per-thread-mcp-report.js';
 import type { ProcessModel } from './settings/process-model.js';
 import { hostToolsPlugin } from './settings/host-tools.js';
 import { threadCapacityPlugin } from './settings/thread-capacity.js';
@@ -2655,8 +2660,11 @@ async function startServer(
   // 已儲存 vs 執行中的對照：寫成功才講，寫不進去的警告已經在上面記過。
   if (startupSnapshotWritten) log(describeSnapshot(startupSnapshot, pluginSnapshotPath(env)));
 
+  const composition =
+    options.front !== undefined && startupSetting(plugins, processModelPlugin).composition;
+  if (composition) warn(MCP_REPORT_COMPOSITION_NOTICE);
   const mcpHostReport =
-    options.front === undefined
+    options.front === undefined || composition
       ? undefined
       : startMcpHostReport({
           token: options.front.supervisor.hostToken,

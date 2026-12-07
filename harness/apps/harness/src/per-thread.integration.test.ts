@@ -70,6 +70,7 @@ import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixtur
 import { readJournal } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import { HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
+import { MCP_REPORT_COMPOSITION_NOTICE } from './per-thread-mcp-report.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { measureDurability } from './measure/session-log-durability.js';
@@ -1755,6 +1756,30 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       for (const pid of leaves) {
         expect(argvOf(pid)).toContain('--pair-socket');
       }
+    }, 180_000);
+
+    it('開關開：前台起動時不經宿主報 MCP（宿主只收組合行程的 mcp/client），只記一行為什麼', async () => {
+      const down = [
+        '- insert:',
+        '    - id: mcp-down',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify({
+          serverName: 'down',
+          connection: {
+            transport: 'stdio',
+            command: process.execPath,
+            args: ['-e', 'process.exit(3)'],
+          },
+        })}`,
+        '',
+      ].join('\n');
+      const running = await start([{ content: '好' }], down, undefined, [], {
+        composition: true,
+      });
+      await running.loginUrl(1);
+      await expect
+        .poll(() => running.log().includes(MCP_REPORT_COMPOSITION_NOTICE), { timeout: 30_000 })
+        .toBe(true);
     }, 180_000);
 
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
