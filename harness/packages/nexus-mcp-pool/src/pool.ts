@@ -184,7 +184,7 @@ export class McpConnectionPool {
     const { log } = this.options;
     const error = this.options.error ?? log;
     let last: Listed | undefined;
-    const attempts = attemptsOn(config, elicitation, credentials);
+    const attempts = attemptsOn(config, elicitation, credentials, undefined, error);
     const supervisor = new Supervisor<Generation>(
       {
         label,

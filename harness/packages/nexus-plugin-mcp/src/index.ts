@@ -378,6 +378,9 @@ export async function mountServer(
           return client as never;
         }
       : undefined,
+    (message) => {
+      thread.logger.warn(message);
+    },
   );
   const label = `mcp-client(${serverName})`;
   const registered: (() => void)[] = [];
