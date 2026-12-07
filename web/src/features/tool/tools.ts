@@ -79,6 +79,11 @@ export const TOOLS: Readonly<Record<string, ToolRow & { readonly phrase: ToolPhr
   write_file: { adapter: write, phrase: phrase('寫入', '寫入檔案', (n) => `寫入了 ${n} 個檔案`) },
   edit_file: { adapter: edit, phrase: phrase('編輯', '編輯檔案', (n) => `編輯了 ${n} 個檔案`) },
   execute: { adapter: bash, phrase: phrase('執行', '執行指令', (n) => `執行了 ${n} 個指令`) },
+  diagram: {
+    adapter: others,
+    title: '畫圖',
+    phrase: phrase('畫圖', '畫圖', (n) => `畫了 ${n} 張圖`),
+  },
   echo: { adapter: others, title: '回聲', phrase: phrase('回聲', '回聲', (n) => `回聲了 ${n} 次`) },
   // 刪檔不能復原（基座的工具說明寫明），標題不能是一句「工具」；參數只有 `file_path`，摘要退到第一個字串值就是它。
   delete: {

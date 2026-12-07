@@ -23,6 +23,7 @@
     "@nexus/permission-presets",
     "@nexus/plugin-agent-instructions",
     "@nexus/plugin-ask-user",
+    "@nexus/plugin-diagram",
     "@nexus/plugin-echo",
     "@nexus/plugin-feedback",
     "@nexus/plugin-goal",
@@ -1043,6 +1044,10 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
           "section": "devDependencies"
         },
@@ -1463,6 +1468,10 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
           "section": "devDependencies"
         },
         {
@@ -1907,6 +1916,10 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
           "section": "devDependencies"
         },
@@ -2180,6 +2193,10 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
           "section": "devDependencies"
         },
@@ -2414,6 +2431,10 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
           "section": "dependencies"
         },
         {
