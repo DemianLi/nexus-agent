@@ -87,6 +87,13 @@ describe('startMcpHostReport', () => {
     expect(warn.mock.calls).toEqual([['[MCP] 起動後經宿主試連 MCP server 失敗：組不起來']]);
   });
 
+  it('組的時候拋的不是 Error：照字串記一行', async () => {
+    const { host, warn, report } = started(() => Promise.reject('宿主斷了'));
+    host.ready();
+    await report.done;
+    expect(warn.mock.calls).toEqual([['[MCP] 起動後經宿主試連 MCP server 失敗：宿主斷了']]);
+  });
+
   it('收尾之後才拋：不印', async () => {
     let fail: (error: Error) => void = () => {};
     const { host, warn, report } = started(

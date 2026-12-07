@@ -1223,8 +1223,8 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     const startupRowLines = (log: string): string[] =>
       withoutLogPrefix(log).filter((line) => line.startsWith('  mcp-down（'));
     const beforeTransportError = (line: string): string => {
-      const end = line.indexOf(' in auto mode: ');
-      return end === -1 ? line : line.slice(0, end);
+      expect(line).toContain(' in auto mode: ');
+      return line.slice(0, line.indexOf(' in auto mode: '));
     };
     const single = await start([{ content: '好' }], down, undefined, [], { single: true });
     await single.loginUrl(1);
@@ -1779,7 +1779,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const running = await start([{ content: '好' }], down, undefined, [], {
         composition: true,
       });
-      await running.loginUrl(1);
+      const client = await clientOf(await running.loginUrl(1));
       await expect
         .poll(() => running.log().includes(MCP_REPORT_COMPOSITION_NOTICE), { timeout: 30_000 })
         .toBe(true);
@@ -1792,6 +1792,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         .map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''))
         .filter((line) => line.startsWith('  mcp（'));
       expect(afterNotice).toEqual([]);
+
+      expect(replies(await turn(client, 'thread-mcp-comp', '你好'))).toEqual(['好']);
+      expect(running.log().split(MCP_REPORT_COMPOSITION_NOTICE)).toHaveLength(2);
     }, 180_000);
 
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
