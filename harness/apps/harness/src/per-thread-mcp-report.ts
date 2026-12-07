@@ -23,10 +23,10 @@ export const MCP_PLUGIN_MODULE = '@nexus/plugin-mcp';
 
 /**
  * 組合模式（`process-model` 的 `composition`）開著時前台記的那一行。宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的連線，
- * 前台的 `open` 一律回 `denied`，照常報會把每一列都印成連不上。thread 組裝時對話行程自己的 `open` 也回 `denied`：組合行程代發 MCP 還沒接上（#2699）。
+ * 前台的 `open` 一律回 `denied`，照常報會把每一列都印成連不上。thread 組裝時對話行程不經宿主、自己用 TS 連，連不上的原因在那時記。
  */
 export const MCP_REPORT_COMPOSITION_NOTICE =
-  '[MCP] 組合模式開著：起動時不報連不上的 MCP server；組合行程代發 MCP 還沒接上，thread 組裝時每一列都被宿主拒絕（denied）';
+  '[MCP] 組合模式開著：宿主的 mcp/client 只收組合行程，起動時不報連不上的 MCP server，要等 thread 組裝時才看得到';
 
 export interface McpProbeResult {
   readonly warnings: readonly PluginWarning[];

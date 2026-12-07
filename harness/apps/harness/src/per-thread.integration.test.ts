@@ -1847,7 +1847,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           );
       await expect.poll(() => assemblyWarnings().length, { timeout: 30_000 }).toBe(1);
       expect(assemblyWarnings()[0]).toContain('MCP 伺服器 "down"');
-      expect(assemblyWarnings()[0]).toContain('mcp/client 只收組合行程的呼叫');
+      expect(assemblyWarnings()[0]).toContain(
+        'Failed to connect to stdio server "down" in auto mode: SdkError: Connection closed',
+      );
     }, 180_000);
 
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
