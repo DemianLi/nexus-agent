@@ -507,8 +507,30 @@ def light_scope(changed: list[str], root: Path = ROOT) -> dict:
     return light(changed, project_names(root), lambda p: (root / p).is_file(), web_design_guards(root), project_dirs(root), related)
 
 
-def write_light(scope: dict, out: Path) -> None:
-    """寫成 shell 好讀的檔：`typecheck.txt` 是 pnpm 的參數，`lint.tsv`、`tests.tsv` 一行是「目錄<TAB>檔」。"""
+# 改到很多測試共用的模組時，import 鏈選到的測試接近整套 harness（#3821 前四例 482～884 個檔），在 plan 裡依序跑要 15～25 分鐘。
+# 到這個數目就分成 SHARD_COUNT 片，交給 ci.yml 的 test-light 平行跑。選到的檔數是兩極的（近 30 天要跑測試的 485 張 PR，248 張到 200 個，
+# 其中 227 張在 400 以上；150～199 個的只有 5 張），門檻落在中間哪裡差別不大；200 個 harness 測試依序跑約 5 分鐘。片數受 job 預算限制，算式見 ci.yml 檔頭。
+SHARD_THRESHOLD = 200
+SHARD_COUNT = 2
+
+
+def split_tests(tests: dict[str, list[str]], count: int = SHARD_COUNT, threshold: int = SHARD_THRESHOLD) -> list[dict[str, list[str]]]:
+    """選到的測試檔不到 threshold 個時回空清單（在 plan 裡跑）；到了就依序輪流分成 count 片，每片都有檔、不重複、聯集就是原本的選檔。"""
+    rows = [(d, f) for d, files in sorted(tests.items()) for f in files]
+    if len(rows) < threshold:
+        return []
+    shards: list[dict[str, list[str]]] = [{} for _ in range(count)]
+    for i, (d, f) in enumerate(rows):
+        shards[i % count].setdefault(d, []).append(f)
+    return shards
+
+
+def tsv(tests: dict[str, list[str]]) -> str:
+    return ''.join(f'{d}\t{f}\n' for d, files in sorted(tests.items()) for f in files)
+
+
+def write_light(scope: dict, out: Path, shards: list[dict[str, list[str]]] = ()) -> None:
+    """寫成 shell 好讀的檔：`typecheck.txt` 是 pnpm 的參數，`lint.tsv`、`tests.tsv` 一行是「目錄<TAB>檔」。分片時 `tests.tsv` 是空的。"""
     out.mkdir(parents=True, exist_ok=True)
     if scope['typecheck'] == 'all':
         args = list(TYPECHECK_ALL_FILTERS)
@@ -516,9 +538,8 @@ def write_light(scope: dict, out: Path) -> None:
         args = [f'--filter=...{name}' for name in scope['typecheck']]
     (out / 'typecheck.txt').write_text(''.join(f'{a}\n' for a in args), encoding='utf-8')
     (out / 'format.txt').write_text(''.join(f'{p}\n' for p in scope['format']), encoding='utf-8')
-    for name in ('lint', 'tests'):
-        rows = [f'{d}\t{f}\n' for d, files in sorted(scope[name].items()) for f in files]
-        (out / f'{name}.tsv').write_text(''.join(rows), encoding='utf-8')
+    (out / 'lint.tsv').write_text(tsv(scope['lint']), encoding='utf-8')
+    (out / 'tests.tsv').write_text('' if shards else tsv(scope['tests']), encoding='utf-8')
 
 
 def needs_node(scope: dict) -> bool:
@@ -543,14 +564,17 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == 'light' and len(argv) > 2:
         scope = light_scope(read_changed())
+        shards = split_tests(scope['tests'])
         print(json.dumps(scope, ensure_ascii=False, indent=2))
-        write_light(scope, Path(argv[2]))
+        write_light(scope, Path(argv[2]), shards)
         target = os.environ.get('GITHUB_OUTPUT')
         if target:
             with open(target, 'a', encoding='utf-8') as fh:
                 fh.write(f"node={'true' if needs_node(scope) else 'false'}\n")
                 fh.write(f"typecheck={'true' if scope['typecheck'] else 'false'}\n")
                 fh.write(f"e2e={'true' if scope['e2e'] else 'false'}\n")
+                fh.write(f"sharded={'true' if shards else 'false'}\n")
+                fh.write(f'test_shards={json.dumps([tsv(shard) for shard in shards])}\n')
         return 0
     print(__doc__, file=sys.stderr)
     return 2

@@ -238,6 +238,7 @@ class Gate(unittest.TestCase):
             'plan',
             'sandbox-spawner',
             'packed-install',
+            'test-light',
             'sandbox-spawner-arm64',
             'e2e-single',
             'e2e-native',
@@ -295,7 +296,7 @@ class PackedInstallGate(unittest.TestCase):
     def run_gate(self, **env: str) -> int:
         step = next(s for s in load(CI)['jobs']['gate']['steps'] if s.get('name') == '彙總')
         base = {key: 'skipped' for key in step['env']}
-        base.update(PLAN='success', MODE='light', TS='false', RUST='true', PACK='true', FULL='false',
+        base.update(PLAN='success', MODE='light', TS='false', RUST='true', PACK='true', FULL='false', SHARDED='false',
                     SANDBOX_SPAWNER='success', PACKED_INSTALL='success', GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
         base.update(env)
         return subprocess.run(['bash', '-c', step['run']], env=base, capture_output=True).returncode
@@ -318,15 +319,97 @@ class PackedInstallGate(unittest.TestCase):
         self.assertEqual(step['env']['PACK'], '${{ needs.plan.outputs.pack }}')
 
 
+
+class TestLight(unittest.TestCase):
+    """輕的模式選到的測試多時（#3821），plan 不跑測試，由 test-light 分片跑；片的清單是 plan_ci.py 分好的。"""
+
+    def setUp(self) -> None:
+        self.ci = load(CI)
+        self.job = self.ci['jobs']['test-light']
+        self.gate = next(s for s in self.ci['jobs']['gate']['steps'] if s.get('name') == '彙總')
+
+    def run_gate(self, **env: str) -> int:
+        base = {key: 'skipped' for key in self.gate['env']}
+        base.update(PLAN='success', MODE='light', TS='false', RUST='false', PACK='false', FULL='false',
+                    GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
+        base.update(env)
+        return subprocess.run(['bash', '-c', self.gate['run']], env=base, capture_output=True).returncode
+
+    def test_one_cell_per_shard_plan_ci_writes(self) -> None:
+        cells = self.job['strategy']['matrix']['include']
+        self.assertEqual(cells, [{'shard': i + 1, 'index': i} for i in range(plan_ci.SHARD_COUNT)])
+        self.assertEqual(self.job['name'], f'test-light (${{{{ matrix.shard }}}}/{plan_ci.SHARD_COUNT})')
+        self.assertFalse(self.job['strategy']['fail-fast'])
+
+    def test_runs_its_shard_of_the_plan_list(self) -> None:
+        self.assertEqual(self.job['if'], "needs.plan.outputs.sharded == 'true'")
+        outputs = self.ci['jobs']['plan']['outputs']
+        self.assertEqual(outputs['sharded'], "${{ steps.scope.outputs.sharded || 'false' }}")
+        self.assertEqual(outputs['test_shards'], '${{ steps.scope.outputs.test_shards }}')
+        step = next(s for s in self.job['steps'] if s.get('name') == 'Test')
+        self.assertEqual(step['env']['TESTS'], '${{ fromJSON(needs.plan.outputs.test_shards)[matrix.index] }}')
+        self.assertIn('.github/scripts/per_dir.sh "$RUNNER_TEMP/tests.tsv" vitest run', step['run'])
+
+    def test_plan_leaves_the_tests_to_it_when_sharded(self) -> None:
+        step = next(s for s in self.ci['jobs']['plan']['steps'] if s.get('name') == '型別檢查、format、lint、測試')
+        self.assertEqual(step['env']['SHARDED'], '${{ steps.scope.outputs.sharded }}')
+        tests = step['run'][step['run'].index('tests() {'):]
+        self.assertLess(tests.index('"$SHARDED" = "true"'), tests.index('per_dir.sh "$L/tests.tsv" vitest run'))
+
+    def test_gate_judges_it_by_the_sharded_flag(self) -> None:
+        self.assertEqual(self.gate['env']['SHARDED'], '${{ needs.plan.outputs.sharded }}')
+        self.assertEqual(self.gate['env']['TEST_LIGHT'], '${{ needs.test-light.result }}')
+        self.assertEqual(self.run_gate(SHARDED='true', TEST_LIGHT='success'), 0)
+        self.assertEqual(self.run_gate(SHARDED='false', TEST_LIGHT='skipped'), 0)
+        for result in ('skipped', 'failure', 'cancelled'):
+            with self.subTest(result=result):
+                self.assertNotEqual(self.run_gate(SHARDED='true', TEST_LIGHT=result), 0)
+        self.assertNotEqual(self.run_gate(SHARDED='false', TEST_LIGHT='success'), 0)
+        self.assertNotEqual(self.run_gate(SHARDED='', TEST_LIGHT='skipped'), 0)
+
+
+class PerDir(unittest.TestCase):
+    """per_dir.sh：每個目錄各跑一次，檔接在指令後面；一個目錄紅了其餘照跑、整體紅。"""
+
+    def run_script(self, rows: str, fail_in: str = '') -> tuple[int, list[str]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for d in ('a', 'b'):
+                (root / d).mkdir()
+            bin_dir = root / 'bin'
+            bin_dir.mkdir()
+            log = root / 'log'
+            fake = bin_dir / 'pnpm'
+            fake.write_text(f'#!/bin/sh\necho "$(basename "$PWD") $*" >> {log}\n[ "$(basename "$PWD")" != "{fail_in}" ]\n')
+            fake.chmod(0o755)
+            (root / 'list.tsv').write_text(rows)
+            script = ROOT / '.github' / 'scripts' / 'per_dir.sh'
+            env = {**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}'}
+            rc = subprocess.run([str(script), 'list.tsv', 'vitest', 'run'], cwd=root, env=env, capture_output=True).returncode
+            return rc, log.read_text().splitlines()
+
+    def test_one_call_per_directory(self) -> None:
+        rc, calls = self.run_script('a\tx.test.ts\nb\ty.test.ts\na\tz.test.ts\n')
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, ['a exec vitest run x.test.ts z.test.ts', 'b exec vitest run y.test.ts'])
+
+    def test_a_red_directory_fails_but_the_rest_still_run(self) -> None:
+        rc, calls = self.run_script('a\tx.test.ts\nb\ty.test.ts\n', fail_in='a')
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(calls), 2)
+
+
 # 接在中間那一段某個 job 後面跑的：跟它依序，不另外佔一格。
 CHAINED = {'packed-install': 'sandbox-spawner', 'e2e-native': 'e2e-single'}
+# 只在輕的模式跑的：全跑的峰值不算它，由 Budget 另算。
+LIGHT_ONLY = ('test-light',)
 
 
 def full_peak(jobs: dict) -> int:
     """全跑時 plan 之後、gate 之前那一段同時活躍的 job 數，也就是合併後完整一輪的峰值。"""
     peak = 0
     for name, job in jobs.items():
-        if name in ('plan', 'gate'):
+        if name in ('plan', 'gate', *LIGHT_ONLY):
             continue
         if name in CHAINED:
             if job.get('needs') != ['plan', CHAINED[name]] or job.get('strategy') is not None:
@@ -349,7 +432,8 @@ class Budget(unittest.TestCase):
         self.assertEqual(full_peak(load(CI)['jobs']), 13)
 
     def test_post_merge_and_two_light_gates_fit(self) -> None:
-        """ci.yml 檔頭的算式：合併後一輪的峰值（ci.yml 中間那一段加上 post-merge.yml 的 native agent loop），加上兩張功能 PR 的輕 gate（各同時只有一個 job）。"""
+        """ci.yml 檔頭的算式：合併後一輪的峰值（ci.yml 中間那一段加上 post-merge.yml 的 native agent loop），加上兩張功能 PR 的輕 gate：
+        一張選到的測試多、分成 test-light 幾片，另一張同時只有一個 job。"""
         jobs = load(CI)['jobs']
         # 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate：中間那一段都只在全跑時跑，gate 等 plan 跑完才開始，同時只有 1 個。
         self.assertEqual(jobs['sandbox-spawner']['needs'], 'plan')
@@ -361,12 +445,13 @@ class Budget(unittest.TestCase):
             self.assertEqual(jobs[name]['if'], 'inputs.full', name)
         self.assertIn('&& inputs.full &&', jobs['e2e-native']['if'])
         for name, job in jobs.items():
-            if name not in ('plan', 'gate', 'sandbox-spawner', 'packed-install', 'e2e-native', *post_merge_only):
+            if name not in ('plan', 'gate', 'sandbox-spawner', 'packed-install', 'e2e-native', *LIGHT_ONLY, *post_merge_only):
                 self.assertTrue(job['if'].startswith("needs.plan.outputs.mode == 'full'"), name)
-        light_peak = 1
+        self.assertEqual(jobs['test-light']['needs'], 'plan')
+        sharded = len(jobs['test-light']['strategy']['matrix']['include'])
         native = load(CI.with_name('post-merge.yml'))['jobs']['native-loop']['strategy']['matrix']['shard']
-        self.assertEqual(full_peak(jobs) + len(native) + 2 * light_peak, 19)
-        self.assertLessEqual(full_peak(jobs) + len(native) + 2 * light_peak, JOB_LIMIT)
+        self.assertEqual(full_peak(jobs) + len(native) + sharded + 1, 20)
+        self.assertLessEqual(full_peak(jobs) + len(native) + sharded + 1, JOB_LIMIT)
 
 
 class HostMcpConformance(unittest.TestCase):

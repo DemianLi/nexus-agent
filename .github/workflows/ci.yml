@@ -36,20 +36,22 @@ permissions:
 #       動到 web 的 tsx、css 或顏色 token 的產生器時加跑 web 的設計護欄測試（#2757）；動到 web 的 ts、tsx 時加跑結構護欄測試（#2883）；
 #       動到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 .ts 時加跑全樹掃描守衛（#3480）；改到某支守衛另外讀的檔
 #       （見 plan_ci.py 的 HARNESS_SCAN_INPUTS）時加跑那一支（#3489）。改到 web、wire、serve 的登入與路由時（plan_ci.py 的 E2E_TRIGGER_RE），
-#       同一個 job 接著跑 e2e (single) 那一組指令（#3821）。動到打包讀的檔時（plan 的 pack），另外跑 sandbox-spawner 與 packed-install。
+#       同一個 job 接著跑 e2e (single) 那一組指令（#3821）。選到的測試檔多到 plan_ci.py 的 SHARD_THRESHOLD 時，測試不在 plan 裡跑，
+#       交給 test-light 分兩片平行跑（#3821）。動到打包讀的檔時（plan 的 pack），另外跑 sandbox-spawner 與 packed-install。
 #   - 全跑：develop → main 的 PR、main 的 push、合進 develop 之後，以及動到 `.github/workflows|scripts|actions` 的功能 PR
 #     （改壞了 CI 自己，合併前只有全跑驗得出來）。合進 develop 之後那一輪由 post-merge.yml 帶 `full: true` 呼叫這支，
 #     每個 develop commit 一輪、不被下一個 commit 取消、不擋合併；check 名稱帶呼叫端前綴 `完整一輪 / gate`，
 #     跟 required 的 `gate` 不同名。這一輪的 typecheck 把 buildinfo 與宣告檔存成快取，給輕的模式讀。
 #
 # 全跑的結構：plan 算出模式與要不要掃，各項檢查平行跑，最後由 gate 收斂成單一 required check。
-# 輕的模式，中間那一段除了 sandbox-spawner 與 packed-install（看 plan 的 rust、pack）整排 skipped；plan 成功、rust 為 false、其餘全是 skipped 時 gate 不起 job（skipped 的 gate 算通過），其餘情況 gate 照跑、照判。
+# 輕的模式，中間那一段除了 sandbox-spawner、packed-install 與 test-light（看 plan 的 rust、pack、sharded）整排 skipped；plan 成功、rust 為 false、其餘全是 skipped 時 gate 不起 job（skipped 的 gate 算通過），其餘情況 gate 照跑、照判。
 #
 #   plan ─┬─ static ───────────┐   CI 腳本的測試、format、lint、web build、web 的瀏覽器護欄
 #         ├─ typecheck ────────┤
 #         ├─ test-packages ────┤
 #         ├─ test-web ─────────┼─► gate
 #         ├─ test-harness ─────┤   四片
+#         ├─ test-light ───────┤   只在輕的模式、選到的測試多時：兩片（#3821）
 #         ├─ node-compat ──────┤   Node 下限 22.19 與下一版 26 各跑一輪相容冒煙，依序跑（#1546）
 #         ├─ sandbox-spawner ──┤   Rust 的沙箱 spawner（#1946）。不看模式，看 plan 的 rust：輕的模式也會跑
 #         │  └ packed-install ─┤   接在 spawner 後面：打成 tarball（帶 spawner 的 bundle）、在 repo 外解開、用純 node 起 single 與 per-thread（#1502 刀 2＋3、#2657）
@@ -63,8 +65,10 @@ permissions:
 # ＋ sandbox-spawner 接 packed-install 1（依序，同時只有一個）＋ sandbox-spawner-arm64 1 ＋ e2e-single 接 e2e-native 1（依序）
 # ＋ e2e-per-thread 1 ＝ 13。plan 在它之前、gate 在它之後，不同時。
 # 合併後那一輪的 post-merge.yml 另有 native agent loop 4 片，跟這一段同時跑。
-# 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate（rust 為 true 時中間多一個 sandbox-spawner，pack 為 true 時再接 packed-install），依序跑，同時只有 1 個，
-# 所以合併後的一輪加上兩張功能 PR 同時跑是 13 ＋ 4 ＋ 1 ＋ 1 ＝ 19，在 20 之內。
+# 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate（rust 為 true 時中間多一個 sandbox-spawner，pack 為 true 時再接 packed-install），依序跑，同時只有 1 個；
+# 選到的測試多時 plan 之後是 test-light 兩片（rust 也為 true 時再加 sandbox-spawner，三個）。近 30 天要跑測試的功能 PR 約一半會分片，
+# 算式取「一張分片、一張不分片」：合併後的一輪加上兩張功能 PR 同時跑是 13 ＋ 4 ＋ 2 ＋ 1 ＝ 20，在 20 之內。
+# 兩張都分片（或分片又動到 spawner）時超出的 job 排隊等空位，不會失敗，只是那一輪慢；片數多一片就是每張分片的 PR 都多佔一格，取捨見 #3821。
 # 這兩個算式由 .github/scripts/test_ci_workflow.py 釘住：ci.yml 加 job、加矩陣格或 native agent loop 加片時它會紅；post-merge.yml
 # 另加平行的 job 時要自己改算式。
 #
@@ -85,6 +89,8 @@ jobs:
       base_sha: ${{ steps.base.outputs.sha }}
       changed_count: ${{ steps.checks.outputs.count }}
       affected: ${{ steps.light.outputs.affected }}
+      sharded: ${{ steps.scope.outputs.sharded || 'false' }}
+      test_shards: ${{ steps.scope.outputs.test_shards }}
       durations_key_1: ${{ steps.durations-1.outputs.cache-matched-key }}
       durations_key_2: ${{ steps.durations-2.outputs.cache-matched-key }}
       durations_key_3: ${{ steps.durations-3.outputs.cache-matched-key }}
@@ -191,23 +197,14 @@ jobs:
       - name: 型別檢查、format、lint、測試
         id: light
         if: steps.plan.outputs.mode == 'light' && steps.scope.outputs.node == 'true'
+        env:
+          SHARDED: ${{ steps.scope.outputs.sharded }}
         run: |
           L="$RUNNER_TEMP/light"
           run() {
             local name="$1" rc=0 start=$SECONDS; shift
             "$@" > "$RUNNER_TEMP/$name.log" 2>&1 || rc=$?
             echo $rc > "$RUNNER_TEMP/$name.rc"; echo $((SECONDS - start)) > "$RUNNER_TEMP/$name.sec"
-          }
-          # $1 是「目錄<TAB>檔」的清單，其餘是指令：每個目錄各跑一次，檔接在指令後面。
-          per_dir() {
-            local tsv="$1" rc=0 d; shift
-            mapfile -t dirs < <(cut -f1 "$tsv" | sort -u)
-            for d in "${dirs[@]}"; do
-              mapfile -t files < <(awk -F'\t' -v d="$d" '$1 == d { print $2 }' "$tsv")
-              echo "--- $d：${files[*]}"
-              (cd "$d" && pnpm exec "$@" "${files[@]}") || rc=1
-            done
-            return $rc
           }
           typecheck() {
             [ -s "$L/typecheck.txt" ] || { echo "沒有受影響的套件"; return 0; }
@@ -221,11 +218,12 @@ jobs:
           }
           lint() {
             [ -s "$L/lint.tsv" ] || { echo "沒有要檢查的檔"; return 0; }
-            pnpm run build:lib && per_dir "$L/lint.tsv" eslint --no-warn-ignored
+            pnpm run build:lib && .github/scripts/per_dir.sh "$L/lint.tsv" eslint --no-warn-ignored
           }
           tests() {
+            [ "$SHARDED" = "true" ] && { echo "選到的測試檔多，分片交給 test-light"; return 0; }
             [ -s "$L/tests.tsv" ] || { echo "沒有要跑的測試檔"; return 0; }
-            per_dir "$L/tests.tsv" vitest run
+            .github/scripts/per_dir.sh "$L/tests.tsv" vitest run
           }
           run typecheck typecheck &
           run format format &
@@ -519,6 +517,30 @@ jobs:
           path: .harness-durations/results-${{ matrix.shard }}.json
           key: harness-durations-${{ matrix.shard }}-${{ github.sha }}
 
+  # 輕的模式選到的測試檔到 plan_ci.py 的 SHARD_THRESHOLD 時（改到很多測試共用的模組，#3821），plan 不跑測試，
+  # 由這裡分 SHARD_COUNT 片平行跑；每片的「目錄<TAB>檔」清單由 plan 的 test_shards 帶過來，plan_ci.py 保證每片都有檔、合起來就是選到的全部。
+  test-light:
+    name: test-light (${{ matrix.shard }}/2)
+    needs: plan
+    if: needs.plan.outputs.sharded == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: 1, index: 0 }
+          - { shard: 2, index: 1 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Test
+        env:
+          TESTS: ${{ fromJSON(needs.plan.outputs.test_shards)[matrix.index] }}
+        run: |
+          printf '%s' "$TESTS" > "$RUNNER_TEMP/tests.tsv"
+          .github/scripts/per_dir.sh "$RUNNER_TEMP/tests.tsv" vitest run
+
   # 沙箱 spawner（#1946，`harness/native/sandbox-spawner/`）：Rust，在真的核心上跑整合測試，再用編好的執行檔跑 TS 那一側。plan 的 `rust` 決定跑不跑，跟模式無關：
   # 動到它、TS 那一側的接縫與 client 或 CI 自己的功能 PR（輕的模式也跑，#1827 D55：接受超過 60 秒）、packed-install 要跑的一輪（並打 bundle 給它）與合併後完整一輪。
   # 核心沒有 Landlock 時測試紅，不准自我跳過。同一個 crate 也編出監督行程（`src/bin/nexus-supervisor.rs`），per-thread 的整合測試（#2341）在這裡跑。
@@ -717,6 +739,7 @@ jobs:
         test-packages,
         test-web,
         test-harness,
+        test-light,
         packed-install,
         node-compat,
         sandbox-spawner,
@@ -730,7 +753,8 @@ jobs:
         needs.plan.result == 'success' && needs.plan.outputs.mode == 'light' && needs.plan.outputs.rust == 'false'
         && needs.static.result == 'skipped' && needs.typecheck.result == 'skipped'
         && needs.test-packages.result == 'skipped' && needs.test-web.result == 'skipped'
-        && needs.test-harness.result == 'skipped' && needs.packed-install.result == 'skipped'
+        && needs.test-harness.result == 'skipped' && needs.test-light.result == 'skipped'
+        && needs.packed-install.result == 'skipped'
         && needs.node-compat.result == 'skipped' && needs.sandbox-spawner.result == 'skipped'
         && needs.sandbox-spawner-arm64.result == 'skipped' && needs.e2e-single.result == 'skipped'
         && needs.e2e-native.result == 'skipped' && needs.e2e-per-thread.result == 'skipped'
@@ -749,6 +773,8 @@ jobs:
           TEST_PACKAGES: ${{ needs.test-packages.result }}
           TEST_WEB: ${{ needs.test-web.result }}
           TEST_HARNESS: ${{ needs.test-harness.result }}
+          SHARDED: ${{ needs.plan.outputs.sharded }}
+          TEST_LIGHT: ${{ needs.test-light.result }}
           PACKED_INSTALL: ${{ needs.packed-install.result }}
           NODE_COMPAT: ${{ needs.node-compat.result }}
           RUST: ${{ needs.plan.outputs.rust }}
@@ -777,6 +803,7 @@ jobs:
             echo "| test-packages | $TEST_PACKAGES |"
             echo "| test-web | $TEST_WEB |"
             echo "| test-harness | $TEST_HARNESS |"
+            echo "| test-light | $TEST_LIGHT |"
             echo "| packed-install | $PACKED_INSTALL |"
             echo "| node-compat | $NODE_COMPAT |"
             echo "| sandbox-spawner | $SANDBOX_SPAWNER |"
@@ -801,6 +828,15 @@ jobs:
             done
           else
             fail "plan 輸出的模式是 '$MODE'、ts 是 '$TS'，無法判斷該跑什麼。"
+          fi
+
+          # test-light 看 plan 的 sharded：輕的模式選到的測試多時，測試只在那裡跑。
+          if [ "$SHARDED" = "true" ]; then
+            [ "$TEST_LIGHT" = "success" ] || fail "test-light 的結果是 '$TEST_LIGHT'，需要 success。"
+          elif [ "$SHARDED" = "false" ]; then
+            [ "$TEST_LIGHT" = "skipped" ] || fail "不需要跑，test-light 卻是 '$TEST_LIGHT'。"
+          else
+            fail "plan 輸出的 sharded 是 '$SHARDED'，無法判斷 test-light 該不該跑。"
           fi
 
           if [ "$PACK" = "true" ]; then

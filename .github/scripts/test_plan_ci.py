@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -343,6 +344,57 @@ def selected_tests(scope: dict) -> set[str]:
     return {canonical(f'{d}/{f}') for d, files in scope['tests'].items() for f in files}
 
 
+def selected_tests_of(tests: dict) -> set[str]:
+    return selected_tests({'tests': tests})
+
+
+class SplitTestsTest(unittest.TestCase):
+    """選到的測試多時分片（#3821）：每片都有檔（空的一片 vitest 會以找不到測試檔紅），不重複，合起來就是原本的選檔。"""
+
+    def selection(self, n: int) -> dict[str, list[str]]:
+        return {'harness/apps/harness': [f'src/t{i:04}.test.ts' for i in range(n - 1)], 'web': ['src/w.test.ts']}
+
+    def test_below_the_threshold_stays_in_plan(self) -> None:
+        self.assertEqual(plan_ci.split_tests(self.selection(plan_ci.SHARD_THRESHOLD - 1)), [])
+        self.assertEqual(plan_ci.split_tests({}), [])
+
+    def test_shards_partition_the_selection(self) -> None:
+        tests = self.selection(plan_ci.SHARD_THRESHOLD)
+        shards = plan_ci.split_tests(tests)
+        self.assertEqual(len(shards), plan_ci.SHARD_COUNT)
+        rows = [{(d, f) for d, files in shard.items() for f in files} for shard in shards]
+        self.assertTrue(all(rows))
+        self.assertEqual(sum(map(len, rows)), plan_ci.SHARD_THRESHOLD)
+        self.assertEqual(set().union(*rows), {(d, f) for d, files in tests.items() for f in files})
+        sizes = [len(r) for r in rows]
+        self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+    def test_sharded_plan_runs_no_tests_itself(self) -> None:
+        scope = {'typecheck': [], 'format': [], 'lint': {}, 'tests': self.selection(plan_ci.SHARD_THRESHOLD), 'e2e': False}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            plan_ci.write_light(scope, out, plan_ci.split_tests(scope['tests']))
+            self.assertEqual((out / 'tests.tsv').read_text(), '')
+            plan_ci.write_light(scope, out)
+            self.assertEqual(len((out / 'tests.tsv').read_text().splitlines()), plan_ci.SHARD_THRESHOLD)
+
+    def test_main_hands_the_shards_to_test_light(self) -> None:
+        tests = self.selection(plan_ci.SHARD_THRESHOLD)
+        scope = {'typecheck': [], 'format': [], 'lint': {}, 'tests': tests, 'e2e': False}
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'output'
+            with mock.patch.object(plan_ci, 'light_scope', return_value=scope), \
+                    mock.patch.object(plan_ci, 'read_changed', return_value=[]), \
+                    mock.patch.dict(os.environ, {'GITHUB_OUTPUT': str(output)}), \
+                    mock.patch('sys.stdout'):
+                self.assertEqual(plan_ci.main(['plan_ci.py', 'light', str(Path(tmp) / 'light')]), 0)
+            lines = dict(line.split('=', 1) for line in output.read_text().splitlines())
+        self.assertEqual(lines['sharded'], 'true')
+        shards = json.loads(lines['test_shards'])
+        self.assertEqual(len(shards), plan_ci.SHARD_COUNT)
+        self.assertEqual(''.join(shards).count('\n'), plan_ci.SHARD_THRESHOLD)
+
+
 class RelatedTestsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -378,6 +430,13 @@ class RelatedTestsTest(unittest.TestCase):
                 self.assertLessEqual(selected_tests(old), selected_tests(new))
                 self.assertEqual({k: v for k, v in old.items() if k not in ('tests', 'e2e')},
                                  {k: v for k, v in new.items() if k not in ('tests', 'e2e')})
+
+    def test_examples_are_sharded_and_every_red_file_lands_in_a_shard(self) -> None:
+        for pr, changed in EXAMPLES.items():
+            with self.subTest(pr=pr):
+                shards = plan_ci.split_tests(plan_ci.light_scope(changed)['tests'])
+                self.assertEqual(len(shards), plan_ci.SHARD_COUNT)
+                self.assertLessEqual(RED_AFTER_MERGE[pr], set().union(*map(selected_tests_of, shards)))
 
     def test_cordis_yml_alone_runs_the_snapshot_replay(self) -> None:
         for path in ('harness/apps/harness/cordis.yml', 'harness/apps/harness/cordis.serve.yml'):
