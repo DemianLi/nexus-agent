@@ -18,6 +18,8 @@ import { statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
+import type { AccountSummary } from '@nexus/wire';
+
 import { writeAtomic } from '../atomic-file.js';
 import { USER_ID_PATTERN } from '../embed/identities.js';
 import { PRIVATE_DIR_MODE } from '../owner-only.js';
@@ -131,10 +133,14 @@ export class AccountStore {
     return account === undefined || this.#disabled(account, this.#now());
   }
 
+  /**
+   * @param input.mustChangePassword - 第一次登入要不要先改密碼。管理員在網頁上建的帳號是 `true`：密碼是管理員給的。
+   */
   async create(input: {
     readonly id: string;
     readonly role: AccountRole;
     readonly password: string;
+    readonly mustChangePassword?: boolean;
   }): Promise<CreateResult> {
     return this.#exclusive(async () => {
       if (!USER_ID_PATTERN.test(input.id)) return { ok: false, reason: 'invalid_id' };
@@ -147,7 +153,7 @@ export class AccountStore {
         role: input.role,
         passwordHashes: [await hashPassword(input.password, this.#policy.scryptCost)],
         passwordChangedAt: now,
-        mustChangePassword: false,
+        mustChangePassword: input.mustChangePassword ?? false,
         failedAttempts: 0,
         lockedUntil: null,
         lastLoginAt: null,
@@ -156,6 +162,34 @@ export class AccountStore {
         resetToken: null,
       });
       return { ok: true };
+    });
+  }
+
+  /** 帳號清單，照檔裡的順序。不帶密碼雜湊與符記雜湊。 */
+  summaries(): AccountSummary[] {
+    const now = this.#now();
+    return [...this.#book.values()].map((account) => ({
+      id: account.id,
+      role: account.role,
+      disabled: account.disabled,
+      idle: this.#idle(account, now),
+      lastLoginAt: account.lastLoginAt,
+      createdAt: account.createdAt,
+      hasPendingResetToken: account.resetToken !== null && now < account.resetToken.expiresAt,
+    }));
+  }
+
+  /**
+   * 設停用旗標。閒置算出來的停用不受它影響（{@link AccountStore.isDisabled}）。
+   *
+   * @returns 帳號不存在回 `false`。
+   */
+  async setDisabled(id: string, disabled: boolean): Promise<boolean> {
+    return this.#exclusive(async () => {
+      const account = this.#book.get(id);
+      if (account === undefined) return false;
+      if (account.disabled !== disabled) await this.#commit({ ...account, disabled });
+      return true;
     });
   }
 
@@ -275,7 +309,10 @@ export class AccountStore {
   }
 
   #disabled(account: Account, now: number): boolean {
-    if (account.disabled) return true;
+    return account.disabled || this.#idle(account, now);
+  }
+
+  #idle(account: Account, now: number): boolean {
     const lastActive = account.lastLoginAt ?? account.createdAt;
     return now - lastActive > this.#policy.idleDisableDays * DAY_MS;
   }

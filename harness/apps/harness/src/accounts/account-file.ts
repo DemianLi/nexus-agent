@@ -12,6 +12,9 @@
 
 import { readFileSync, statSync } from 'node:fs';
 
+import { ACCOUNT_ROLES } from '@nexus/wire';
+import type { AccountRole } from '@nexus/wire';
+
 import { USER_ID_PATTERN } from '../embed/identities.js';
 import { isRecord } from '../is-record.js';
 import { assertOwnerOnlyMode } from '../owner-only.js';
@@ -27,10 +30,9 @@ const FILE_VERSION = 1;
 const FILE_LABEL = '帳號檔';
 const TOKEN_HASH_PATTERN = /^[0-9a-f]{64}$/u;
 
-export const ACCOUNT_ROLES = ['user', 'buyer-admin', 'developer-admin'] as const;
-
 /** 一般使用者、買方管理員、開發者管理員。 */
-export type AccountRole = (typeof ACCOUNT_ROLES)[number];
+export { ACCOUNT_ROLES } from '@nexus/wire';
+export type { AccountRole } from '@nexus/wire';
 
 /** 待用的重設符記：只存雜湊。 */
 export interface ResetTokenRecord {
