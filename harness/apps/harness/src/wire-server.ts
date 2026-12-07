@@ -176,6 +176,10 @@ function createGzipMiddleware(config: WireCompression): NodeMiddleware {
 export interface WireServer {
   readonly url: string;
   close(): Promise<void>;
+  /**
+   * 關掉開著的下行（WebSocket 與 SSE）裡，開它的請求標頭符合 `match` 的那幾條。
+   */
+  closeDownlinks(match: (headers: Headers) => boolean): void;
 }
 
 export interface StartWireServerOptions {
@@ -503,6 +507,7 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
       // 計數壞了不該連累回應。
     }
   };
+  const sseResponses = new Map<ServerResponse, Headers>();
   /** 一個請求只算一次：`handle` 內已經算過，最後一道防線就不再補算。 */
   const counted = new WeakSet<IncomingMessage>();
   const count = (incoming: IncomingMessage, path: string, status: number): void => {
@@ -545,6 +550,13 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
     } as RequestInit);
     const response = await options.handler.handle(live);
     count(incoming, path, response.status);
+    if (
+      response.headers.get('content-type')?.startsWith('text/event-stream') === true &&
+      !outgoing.destroyed
+    ) {
+      sseResponses.set(outgoing, request.headers);
+      outgoing.once('close', () => sseResponses.delete(outgoing));
+    }
     if (streaming) {
       // 串流本文路由回應時本文可能還沒讀完（早退的 415、錯誤）：這條連線不能再當 keep-alive 用，
       // 回完就把沒讀完的請求端砍掉。
@@ -649,6 +661,12 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
 
   return {
     url: originOf(),
+    closeDownlinks: (match) => {
+      mux?.closeWhere(match);
+      for (const [outgoing, headers] of sseResponses) {
+        if (match(headers)) outgoing.destroy();
+      }
+    },
     close: async () => {
       // 計時器先清：之後 `closeAllConnections` 觸發的 'close' 都不會再碰到它。
       heartbeat.close();
