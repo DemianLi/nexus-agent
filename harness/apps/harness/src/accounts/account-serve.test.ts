@@ -230,10 +230,14 @@ describe('真的 serve：帳號管理路由與角色閘門（#3752）', () => {
       headers: { 'content-type': 'application/json', cookie: buyer },
     });
     expect(listed.status).toBe(200);
-    const ids = ((await listed.json()) as { accounts: { id: string }[] }).accounts.map(
-      ({ id }) => id,
-    );
-    expect(ids).toEqual(['alice', 'carol']);
+    const rows = (
+      (await listed.json()) as { accounts: { id: string; canManage: boolean }[] }
+    ).accounts.map(({ id, canManage }) => [id, canManage]);
+    expect(rows).toEqual([
+      ['buyer', false],
+      ['alice', true],
+      ['carol', true],
+    ]);
 
     const denied = await fetch(`${server.url}/auth/accounts`, {
       headers: { 'content-type': 'application/json', cookie: alice },

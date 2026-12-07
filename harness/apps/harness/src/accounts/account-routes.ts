@@ -47,6 +47,13 @@ export function mayManage(actor: AccountRole, target: AccountRole): boolean {
   return false;
 }
 
+function mayAct(
+  actor: AccountPrincipal,
+  target: { readonly id: string; readonly role: AccountRole },
+): boolean {
+  return target.id !== actor.accountId && mayManage(actor.role, target.role);
+}
+
 function isRole(value: unknown): value is AccountRole {
   return typeof value === 'string' && (ACCOUNT_ROLES as readonly string[]).includes(value);
 }
@@ -233,7 +240,9 @@ export function createAccountRoutes(options: AccountRoutesOptions): AccountRoute
       return plain(415, 'content type must be application/json');
     }
     const body: AccountListResponse = {
-      accounts: store.summaries().filter((account) => mayManage(actor.role, account.role)),
+      accounts: store
+        .summaries()
+        .map((account) => ({ ...account, canManage: mayAct(actor, account) })),
     };
     return json(200, body);
   }
@@ -272,8 +281,7 @@ export function createAccountRoutes(options: AccountRoutesOptions): AccountRoute
       return json(400, { error: 'bad_request' });
     }
     const account = store.get(target.id);
-    if (account === undefined) return json(404, { error: 'not_found' });
-    if (target.id === actor.accountId || !mayManage(actor.role, account.role)) return forbidden();
+    if (account === undefined || !mayAct(actor, account)) return forbidden();
     const by = { id: target.id, by: actor.accountId, byLoginId: actor.loginId };
     if (target.action === 'reset-token') {
       const token = await store.issueResetToken(target.id);
