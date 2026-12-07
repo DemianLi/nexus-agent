@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Page, type WebSocketRoute } from 'playwright-core';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { E2E_ACCOUNT, E2E_OTHER_ACCOUNT, startE2eServe } from './serve';
@@ -116,12 +116,33 @@ async function expireSession(page: Page, url: string): Promise<void> {
   await page.request.post(`${origin}/auth/logout`, { headers: { origin }, data: {} });
 }
 
+/**
+ * 經 mux 那條 socket 的路由：放著照常轉給 serve，{@link dropMux} 從 serve 那一端把開著的都關掉，像 serve 重啟或網路斷一下。
+ * 要在頁面開 socket 之前掛。
+ */
+async function routeMux(page: Page): Promise<WebSocketRoute[]> {
+  const open: WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/threads\/mux$/u, (socket) => {
+    socket.connectToServer();
+    open.push(socket);
+  });
+  return open;
+}
+
+async function dropMux(open: WebSocketRoute[]): Promise<void> {
+  await Promise.all(open.splice(0).map((socket) => socket.close()));
+}
+
 test('對話中途失效：回到登入頁，同一個帳號登回來草稿還在、焦點在輸入框', async () => {
   await eachMode('relogin-same', async (page, url, _serve, snap) => {
+    const mux = await routeMux(page);
     await page.goto(url);
     await signInThroughPage(page, E2E_ACCOUNT);
+    await expect.poll(() => page.getByRole('main').getByRole('status').textContent()).toBe('就緒');
+    await page.waitForLoadState('networkidle');
     await page.getByRole('textbox', { name: '要說的話' }).fill('打到一半的字');
     await expireSession(page, url);
+    await dropMux(mux);
     await page.waitForURL(/\/login$/u);
     await page.getByText('登入已失效，請重新登入。登入後回到原本的對話。').waitFor();
     await snap('relogin-login-page');
