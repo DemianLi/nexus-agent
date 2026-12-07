@@ -1048,6 +1048,19 @@ class WebE2e(unittest.TestCase):
         runs = [step.get('run', '') for step in self.ci['jobs']['static']['steps']]
         self.assertFalse(any('test:e2e' in run for run in runs))
 
+    def test_light_mode_runs_the_same_commands_when_plan_says_so(self) -> None:
+        """輕的模式在 plan 裡接著跑同一組指令（#3821），只看 `plan_ci.py light` 的 e2e；帶了 env 就不是 single 了。"""
+        steps = self.ci['jobs']['plan']['steps']
+        names = [step.get('name') for step in steps]
+        light = steps[names.index('真瀏覽器 e2e（single）')]
+        self.assertEqual(light['if'], f"{LIGHT_IF} && steps.scope.outputs.e2e == 'true'")
+        self.assertNotIn('env', light)
+        single = self.job['steps']
+        expected = single[self.names.index('建置 lib 與 web')]['run'].split('\n')[:-1]
+        expected.append(single[self.names.index('真瀏覽器 e2e')]['run'])
+        self.assertEqual(light['run'].strip().split('\n'), expected)
+        self.assertLess(names.index('型別檢查、format、lint、測試'), names.index('真瀏覽器 e2e（single）'))
+
 
 class TypecheckCache(unittest.TestCase):
     """合併後那一輪存、輕的模式的 plan 讀。兩邊的路徑對不上時快取靜靜沒效，gate 照樣綠，只是慢。"""

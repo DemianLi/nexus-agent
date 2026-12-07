@@ -19,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from project_paths import HARNESS_DIR, WEB_DIR, actual, canonical, unknown_source  # noqa: E402
+from project_paths import HARNESS_DIR, WEB_DIR, actual, canonical, tracked, unknown_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -146,10 +146,12 @@ FORMAT_SKIP_RE = re.compile(r'\.md$')
 
 # 重放快照（#1556）在真的 serve 上重放、比對落盤日誌，同名規則排不到它：改到這些時輕的模式也跑 `SNAPSHOT_TEST`。
 # `snapshot/` 整個目錄（場景、夾具、重放 harness）、重放模型（`llm-replay.ts`、`settings/replay-model.ts`）、真模型提供者與
-# 它的設定列（`live-model.ts`、`settings/live-model.ts`，錄製走它們）、wire，以及會話日誌的寫法與格式。
+# 它的設定列（`live-model.ts`、`settings/live-model.ts`，錄製走它們）、wire、會話日誌的寫法與格式，以及組裝 serve 的 `cordis(.serve).yml`
+# （加一列，session header 的 `plugins` 就跟夾具不同，#3768）。
 SNAPSHOT_TEST = 'apps/harness/src/snapshot/snapshot.test.ts'
 SNAPSHOT_TRIGGER_RE = re.compile(
     r'^apps/harness/src/snapshot/'
+    r'|^apps/harness/cordis(\.serve)?\.yml$'
     r'|^apps/harness/src/(llm-replay|live-model|jsonl-session-store|session-log-[\w-]+)\.ts$'
     r'|^apps/harness/src/settings/(replay-model|live-model)\.ts$'
     r'|^packages/nexus-wire/src/(?!.*\.test\.ts$)'
@@ -313,6 +315,98 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
 }
 
 
+# 用到改動的測試（#3821）：import 鏈上會碰到改動檔的測試檔，跟 `vitest related` 同一個算法，在這裡用 Python 照抄，不安裝相依就算得出來、
+# 也不用為此加相依。圖是靜態的：`from '…'`、`import '…'`、`import('…')`，加上 `new URL('…', import.meta.url)`（測試用它起子行程，
+# vitest 看不到這條，但子行程跑的就是那支檔）。`import type`／`export type` 在執行期不存在，不算。裸名照 vitest 讀的 tsconfig 的 `paths` 解析：
+# harness 讀 `tsconfig.runtime.json`（`vitest.shared.ts`），web 先讀自己的 `tsconfig.json`（`@/*`、`cn`），再落回 runtime 那份；解不到的是外部套件。
+IMPORT_SPEC_RE = re.compile(r'''(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"\n]+)['"]''')
+URL_SPEC_RE = re.compile(r'''\bnew\s+URL\(\s*['"](\.{1,2}/[^'"\n]+)['"]\s*,\s*import\.meta\.url''')
+TYPE_ONLY_RE = re.compile(
+    r'''\b(?:import|export)\s+type\s+(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?|\w+)\s*from\s*['"][^'"\n]+['"]'''
+)
+GRAPH_SOURCE_RE = re.compile(r'^(harness|web)/.*\.(ts|tsx|mts|cts)$')
+RESOLVE_SUFFIXES = ('.ts', '.tsx', '.mts', '.cts', '/index.ts', '/index.tsx')
+# 各套件 vitest 預設設定收的測試檔（harness 用 vitest 預設的 include，web 只收 `src/`、`e2e/`）；其他位置的測試檔選了 vitest 會說找不到。
+RELATED_TEST_RE = re.compile(r'^(apps/harness|packages/[^/]+)/src/.*\.test\.tsx?$|^apps/web/(src|e2e)/.*\.test\.tsx?$')
+
+
+def tsconfig_paths(root: Path, tsconfig: str) -> list[tuple[str, str]]:
+    """`compilerOptions.paths` 的 `(別名, 目標)`，目標換成從 repo 根算的路徑。tsconfig 是 JSONC：整行的註解與結尾逗號先拿掉。"""
+    path = root / tsconfig
+    if not path.is_file():
+        return []
+    text = re.sub(r'(?m)^\s*//.*$', '', path.read_text(encoding='utf-8'))
+    text = re.sub(r',(\s*[}\]])', r'\1', text)
+    paths = json.loads(text).get('compilerOptions', {}).get('paths', {})
+    base = path.parent
+    return [(alias, os.path.relpath(base / targets[0], root).replace(os.sep, '/')) for alias, targets in paths.items()]
+
+
+def import_graph(root: Path = ROOT) -> dict[str, set[str]]:
+    """反向的 import 圖：檔 → import 它的檔，路徑都是磁碟上的真路徑。"""
+    files = set(tracked(root))
+    harness = tsconfig_paths(root, 'tsconfig.runtime.json')
+    web = tsconfig_paths(root, f'{WEB_DIR}/tsconfig.json') + harness
+
+    def resolve(importer: str, spec: str) -> str | None:
+        if spec.startswith('.'):
+            target = os.path.normpath(os.path.join(os.path.dirname(importer), spec)).replace(os.sep, '/')
+        else:
+            target = None
+            for alias, to in web if importer.startswith(f'{WEB_DIR}/') else harness:
+                if alias.endswith('/*') and spec.startswith(alias[:-1]):
+                    target = to.replace('*', spec[len(alias) - 1:], 1)
+                    break
+                if alias == spec:
+                    target = to
+                    break
+            if target is None:
+                return None
+        stem = re.sub(r'\.[cm]?js$', '', target)
+        for candidate in (target, *(stem + s for s in RESOLVE_SUFFIXES)):
+            if candidate in files:
+                return candidate
+        return None
+
+    importers: dict[str, set[str]] = {}
+    for f in sorted(files):
+        if not GRAPH_SOURCE_RE.match(f) or not (root / f).is_file():
+            continue
+        text = TYPE_ONLY_RE.sub('', (root / f).read_text(encoding='utf-8', errors='replace'))
+        for spec in [*IMPORT_SPEC_RE.findall(text), *URL_SPEC_RE.findall(text)]:
+            if (target := resolve(f, spec)) and target != f:
+                importers.setdefault(target, set()).add(f)
+    return importers
+
+
+def related_tests(changed: list[str], importers: dict[str, set[str]]) -> list[str]:
+    """import 鏈往上走到的每一支 `*.test.ts(x)`（含改到的測試檔本身），真路徑。"""
+    seen = set(changed)
+    queue = list(changed)
+    while queue:
+        for importer in importers.get(queue.pop(), ()):
+            if importer not in seen:
+                seen.add(importer)
+                queue.append(importer)
+    return sorted(p for p in seen if TEST_RE.search(p))
+
+
+# 真瀏覽器 e2e（#3821）：改到 web、wire、serve 的登入與路由時，輕的模式也跑 `e2e (single)` 那一組指令；per-thread 與 native 留給合併後那一輪。
+# serve 的登入與路由是 e2e 走過的那一段：起 serve 與供應網頁（`serve.ts`、`serve-run.ts`、`web-static.ts`）、帳號與登入（`accounts/`、
+# 帳號與瀏覽器會話的設定列、`embed/login.ts`、`embed/http.ts`）、wire 的連線與分派（`wire-server.ts`、`wire-mux.ts`、`wire-handler.ts`、
+# `wire-principal.ts`、`forwarded-principal.ts`）與附件路由。測試檔與夾具不觸發。
+E2E_TRIGGER_RE = re.compile(
+    r'^apps/web/(src|e2e)/(?!.*\.test\.tsx?$)'
+    r'|^apps/web/(index\.html|login\.html|vite\.config\.ts|vitest\.e2e\.config\.ts)$'
+    r'|^packages/nexus-wire/src/(?!.*\.test\.ts$)'
+    r'|^apps/harness/src/accounts/(?!.*\.(test|fixture)\.ts$)'
+    r'|^apps/harness/src/(serve|serve-run|web-static|wire-server|wire-mux|wire-handler|wire-principal|forwarded-principal'
+    r'|attachment-route|browser-session-secret|account-cli)\.ts$'
+    r'|^apps/harness/src/settings/(account-policy|account-session|browser-session|embed-login)\.ts$'
+    r'|^apps/harness/src/embed/(login|http)\.ts$'
+)
+
+
 def web_design_guards(root: Path = ROOT) -> list[str]:
     base = root / actual(WEB, lambda p: (root / p).is_dir())
     found = [*(base / 'src/styles').glob('*.test.ts'), base / 'src/components/ui/local-edits.test.ts']
@@ -343,11 +437,13 @@ def light(
     exists: Callable[[str], bool],
     design_guards: list[str] | None = None,
     dirs: dict[str, str] | None = None,
+    related: list[str] | None = None,
 ) -> dict:
     """輕的模式的範圍（#2088 決議第 5、7 條）。`exists` 判斷檔案在這一版還在不在：刪掉的檔不 format、不 lint、不測。
 
     `design_guards` 是 web 的設計護欄測試檔（`web_design_guards()`）。`names` 與判斷用的路徑都是舊形狀；
     `dirs` 把舊形狀的專案目錄對到磁碟上的真目錄，format 的檔與 lint、測試的目錄輸出真路徑。
+    `related` 是用到改動的測試檔（`related_tests()`，真路徑），加在同名規則選到的之上。
     """
     dirs = dirs or {d: d for d in names}
     present: list[str] = []
@@ -389,6 +485,9 @@ def light(
         for c in candidates:
             if is_present(c):
                 tests.setdefault(d, set()).add(c[len(d) + 1:])
+    for p in map(canonical, related or ()):
+        if RELATED_TEST_RE.search(p) and (d := project(p)) and is_present(p):
+            tests.setdefault(d, set()).add(p[len(d) + 1:])
     if any(SNAPSHOT_TRIGGER_RE.search(p) for p in changed) and is_present(SNAPSHOT_TEST):
         d = 'apps/harness'
         tests.setdefault(d, set()).add(SNAPSHOT_TEST[len(d) + 1:])
@@ -409,7 +508,16 @@ def light(
         'format': [p for p in present if not FORMAT_SKIP_RE.search(p)],
         'lint': lint,
         'tests': {dirs.get(d, d): sorted(files) for d, files in tests.items()},
+        'e2e': WEB in names and any(E2E_TRIGGER_RE.search(p) for p in changed),
     }
+
+
+def light_scope(changed: list[str], root: Path = ROOT) -> dict:
+    """`plan_ci.py light` 算的範圍。沒動到任何專案裡的檔（例如只改文件）就不建 import 圖。"""
+    related = None
+    if any(PROJECT_RE.match(canonical(p)) for p in changed):
+        related = related_tests(changed, import_graph(root))
+    return light(changed, project_names(root), lambda p: (root / p).is_file(), web_design_guards(root), project_dirs(root), related)
 
 
 def write_light(scope: dict, out: Path) -> None:
@@ -427,8 +535,8 @@ def write_light(scope: dict, out: Path) -> None:
 
 
 def needs_node(scope: dict) -> bool:
-    """四件事都沒東西可做時，輕的模式不安裝相依（只改文件的 PR）。"""
-    return bool(scope['typecheck'] or scope['format'] or scope['lint'] or scope['tests'])
+    """四件事與 e2e 都沒東西可做時，輕的模式不安裝相依（只改文件的 PR）。"""
+    return bool(scope['typecheck'] or scope['format'] or scope['lint'] or scope['tests'] or scope['e2e'])
 
 
 def main(argv: list[str]) -> int:
@@ -448,7 +556,7 @@ def main(argv: list[str]) -> int:
                     fh.write(f'{key}={value}\n')
         return 0
     if cmd == 'light' and len(argv) > 2:
-        scope = light(read_changed(), project_names(), lambda p: (ROOT / p).is_file(), web_design_guards(), project_dirs())
+        scope = light_scope(read_changed())
         print(json.dumps(scope, ensure_ascii=False, indent=2))
         write_light(scope, Path(argv[2]))
         target = os.environ.get('GITHUB_OUTPUT')
@@ -456,6 +564,7 @@ def main(argv: list[str]) -> int:
             with open(target, 'a', encoding='utf-8') as fh:
                 fh.write(f"node={'true' if needs_node(scope) else 'false'}\n")
                 fh.write(f"typecheck={'true' if scope['typecheck'] else 'false'}\n")
+                fh.write(f"e2e={'true' if scope['e2e'] else 'false'}\n")
         return 0
     print(__doc__, file=sys.stderr)
     return 2

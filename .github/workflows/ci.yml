@@ -32,10 +32,11 @@ permissions:
 #   - 輕的：功能分支 → develop 的 PR。擋合併所需的檢查都在 plan 這一個 job 裡跑完：
 #       異動與格式檢查（PR 標題、升級指南、Markdown 連結、大檔）、CI 腳本的測試、lockfile 新版本的發布年齡、
 #       受影響套件的型別檢查（改到的與下游，讀合併後那一輪存的快取）、異動檔的 format 與 lint、
-#       這次改到的測試檔加上改到的原始檔同名的測試檔；改到重放快照的輸入時加跑快照測試（#1556）；
+#       這次改到的測試檔、改到的原始檔同名的測試檔，加上 import 鏈上用到改動檔的測試檔（#3821）；改到重放快照的輸入（含 cordis(.serve).yml）時加跑快照測試（#1556）；
 #       動到 web 的 tsx、css 或顏色 token 的產生器時加跑 web 的設計護欄測試（#2757）；動到 web 的 ts、tsx 時加跑結構護欄測試（#2883）；
 #       動到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 .ts 時加跑全樹掃描守衛（#3480）；改到某支守衛另外讀的檔
-#       （見 plan_ci.py 的 HARNESS_SCAN_INPUTS）時加跑那一支（#3489）。動到打包讀的檔時（plan 的 pack），另外跑 sandbox-spawner 與 packed-install。
+#       （見 plan_ci.py 的 HARNESS_SCAN_INPUTS）時加跑那一支（#3489）。改到 web、wire、serve 的登入與路由時（plan_ci.py 的 E2E_TRIGGER_RE），
+#       同一個 job 接著跑 e2e (single) 那一組指令（#3821）。動到打包讀的檔時（plan 的 pack），另外跑 sandbox-spawner 與 packed-install。
 #   - 全跑：develop → main 的 PR、main 的 push、合進 develop 之後，以及動到 `.github/workflows|scripts|actions` 的功能 PR
 #     （改壞了 CI 自己，合併前只有全跑驗得出來）。合進 develop 之後那一輪由 post-merge.yml 帶 `full: true` 呼叫這支，
 #     每個 develop commit 一輪、不被下一個 commit 取消、不擋合併；check 名稱帶呼叫端前綴 `完整一輪 / gate`，
@@ -75,7 +76,7 @@ jobs:
   plan:
     name: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       ts: ${{ steps.plan.outputs.ts }}
@@ -241,6 +242,15 @@ jobs:
             [ "$(cat "$RUNNER_TEMP/$name.rc")" = "0" ] || { echo "::error::$name 失敗"; rc=1; }
           done
           exit $rc
+
+      # 改到 web、wire、serve 的登入與路由時（#3821），輕的模式也跑真瀏覽器 e2e，指令跟 e2e-single 那個 job 一樣；per-thread 與 native 留給合併後那一輪。
+      # 放在 plan 裡依序跑、不另起 job：輕的一輪同時只有一個 job（job 預算見檔頭）。
+      - name: 真瀏覽器 e2e（single）
+        if: steps.plan.outputs.mode == 'light' && steps.scope.outputs.e2e == 'true'
+        run: |
+          pnpm run build:lib
+          pnpm --filter @nexus/web --fail-if-no-match run build
+          pnpm --filter @nexus/web --fail-if-no-match run test:e2e
 
       # gate 不起 job 時沒有 gate 的摘要（條件見 gate 的 if），異動檔案數與受影響套件數也寫在這裡。
       - name: 輕的模式的摘要
