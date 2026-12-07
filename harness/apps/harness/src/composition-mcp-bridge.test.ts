@@ -282,6 +282,27 @@ describe('createCompositionMcpLink', () => {
       .catch((e: unknown) => e);
     (await sentAt(bridge, 2)).resolve({ binding: 'x', ready: {} });
     expect(codeOf(await third)).toBe('service_error');
+    const fourth = host
+      .call('mcp/client', 'open', { server: { serverName: 'a' } })
+      .catch((e: unknown) => e);
+    (await sentAt(bridge, 3)).resolve({ binding: 2, ready: 5 });
+    expect(codeOf(await fourth)).toBe('service_error');
+  });
+
+  it('open 沒給 signal、onId、onChunk 也開得成：塊與 ready 沒人收不出錯，watch 收尾照樣以 host_lost 結算', async () => {
+    const { bridge, host } = opened();
+    const settled = host
+      .call('mcp/client', 'open', { server: { serverName: 'bare' } })
+      .catch((error: unknown) => error);
+    const open = await sentAt(bridge, 0);
+    expect(open.options?.signal).toBeUndefined();
+    open.options?.onChunk?.('{"tools":[]}');
+    open.resolve({ binding: 5, ready: { chunks: 1, bytes: 12 } });
+    const watch = await sentAt(bridge, 1);
+    expect(watch.payload).toEqual({ binding: 5 });
+    watch.options?.onChunk?.('hidden');
+    watch.resolve(null);
+    expect(codeOf(await settled)).toBe('host_lost');
   });
 
   it('連上橋之前發的呼叫等到 connect 才送', async () => {
