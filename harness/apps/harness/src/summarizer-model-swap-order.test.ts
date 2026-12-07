@@ -167,6 +167,7 @@ async function observe(options: RunOptions): Promise<Observation> {
     },
   };
   const built = await createNexusAgent({
+    historySource: 'state',
     model: options.viaSelection ? defaultModel : smallModel,
     checkpointer: new MemorySaver(),
     backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),

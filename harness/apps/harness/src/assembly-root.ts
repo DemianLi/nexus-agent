@@ -37,7 +37,6 @@ import type { SessionLookupRegistrar } from './thread-sessions.js';
 import type { ThreadProfile } from './embed/profile.js';
 import type { HostToolsSlot } from './host-tools.js';
 import { backgroundSubagentsPlugin } from './settings/background-subagents.js';
-import { HISTORY_SOURCE_ROW_DEFAULT } from './settings/history-source.js';
 import { liveModelPlugin, streamRetryOptionsOf } from './settings/live-model.js';
 import type { LiveModelConfig } from './settings/live-model.js';
 import { startupEntryMounted, startupSetting } from './settings/startup.js';
@@ -239,8 +238,8 @@ export interface CliInvocation {
    */
   readonly recursionLimit?: number;
   /**
-   * `--history-source`：模型歷史從哪裡來。在場時贏過 `#settings/history-source`
-   * 那一列，四層見 `agent-factory.ts` 的 `historyFor`。同 {@link recursionLimit}，只作用在這一次行程，`--resume` 要重給。
+   * `--history-source`：模型歷史從哪裡來，CLI 只收 `log`；程式化呼叫端（測試）才能給 `state`、`shadow`，見 `agent-factory.ts` 的 `historyFor`。
+   * 同 {@link recursionLimit}，只作用在這一次行程，`--resume` 要重給。
    */
   readonly historySource?: HistorySource;
   /**
@@ -1290,8 +1289,6 @@ export async function createCliAgent(
     ...(sharedWorkspaceRoot !== undefined && { sharedWorkspace: { rootDir: sharedWorkspaceRoot } }),
     ...(invocation.recursionLimit !== undefined && { recursionLimit: invocation.recursionLimit }),
     ...(invocation.historySource !== undefined && { historySource: invocation.historySource }),
-    // 入口的預設：那一列關掉、掉下來時是 `log`，不是裸組裝的 `state`。
-    defaultHistorySource: HISTORY_SOURCE_ROW_DEFAULT,
     ...(invocation.agentLoop !== undefined && { agentLoop: invocation.agentLoop }),
     ...(historyShadow !== undefined && { historyShadow }),
     systemPrompt: SYSTEM_PROMPT,

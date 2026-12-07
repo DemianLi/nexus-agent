@@ -20,9 +20,9 @@
  * - 模型是注進來的實例（CI 傳假模型、供應商比較傳真模型），用一列只回這顆實例的提供者掛在選擇列上（跟 `withScriptedModel` 同形），
  *   不走 `--live`。系統提示詞的 `{{model}}` 跟著注進來的實例走：沒貼路由標籤的（CI 的假模型）是 `SCRIPTED_MODEL_NAME`，
  *   貼了標籤的（`createLiveModel` 的真模型）是它的 id。結果檔那邊因此每個模型各記一份（`shippedSystemPrompt(plugins, modelId)`）。
- * - 沒有會話日誌、沒有落盤（見 `runner.ts` 檔頭）。serve 的出廠對話史來源是日誌（`log`），沒有日誌時組不起來
- *   （pre-step 找不到這次呼叫的日誌），所以這裡明著傳 `historySource: 'state'`，對話史走圖狀態。這只換「訊息串從哪來」，系統提示詞與
- *   工具清單不經它；`assembly.test.ts` 對著真的 `runServe` 比過系統提示詞逐位元組相同。
+ * - 會話日誌只存在行程內、不落盤（見 `runner.ts` 檔頭）：組裝完接上 `built.sessions` 那一份註冊表，對話史跟 serve 一樣從日誌推
+ *   （`historySource` 取預設的 `log`）。呼叫端的 `thread_id` 一律是 `THREAD_ID`（`assembly-root.ts`），那一份註冊表認的就是它。
+ *   `assembly.test.ts` 對著真的 `runServe` 比過系統提示詞逐位元組相同。
  *
  * @module
  */
@@ -35,6 +35,7 @@ import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import type { AgentModel, PluginEntry } from '@nexus/core';
 import { z } from 'zod';
 
+import { THREAD_ID } from '../assembly-root.js';
 import { createCordisRoot, entryApprovalChannel } from '../cordis-root.js';
 import type { NexusAssembly } from '../cordis-root.js';
 import { shippedServePlugins } from '../fixtures.js';
@@ -43,6 +44,8 @@ import type { ModelProviderPlugin } from '../model-provider.js';
 import { backgroundSubagentsPlugin } from '../settings/background-subagents.js';
 import { startupSetting } from '../settings/startup.js';
 import { subagentModelSelectionPlugin } from '../settings/subagent-model-selection.js';
+
+export { THREAD_ID };
 
 type CliAgent = Awaited<ReturnType<NexusAssembly['create']>>;
 
@@ -86,6 +89,11 @@ export interface BenchmarkAgent {
    * 不是 UTF-8 文字的檔照 UTF-8 解碼（有損）。
    */
   files(): Promise<Readonly<Record<string, string>>>;
+  /**
+   * 每一輪 `invoke` 之前先呼叫：把這一輪人說的話記進行程內的會話日誌（`turn/start`），跟 CLI 的 `runTurn` 與 serve 的 pump 一樣。
+   * 對話史從日誌推，沒記的話，下一輪就看不到這一輪的人話。
+   */
+  beginTurn(text: string): void;
   /** 收掉 agent、樹與暫存目錄。 */
   dispose(): Promise<void>;
 }
@@ -159,7 +167,6 @@ export async function openBenchmarkAgent(
     built = await assembly.create(
       {
         live: false,
-        historySource: 'state',
         workspace: sharedRoot,
         workspaceRoot: privateRoot,
         sharedWorkspaceRoot: sharedRoot,
@@ -179,10 +186,14 @@ export async function openBenchmarkAgent(
     throw error;
   }
   const opened = built;
+  opened.attachSessions(opened.sessions);
   return {
     agent: opened.agent,
     model: opened.model,
     files: () => readTree(privateRoot),
+    beginTurn: (text) => {
+      opened.sessionLog.append('turn/start', { kind: 'message', text });
+    },
     dispose: async () => {
       try {
         await opened.dispose();

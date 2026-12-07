@@ -132,6 +132,7 @@ describe('同一個組裝裡句子跟著事實走', () => {
       turns: Array.from({ length: turns }, () => ({ content: '好。' })),
     });
     const built = await createNexusAgent({
+      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [createHostServicesPlugin({ approvalPolicy: controller }), worker],
