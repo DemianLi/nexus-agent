@@ -1,12 +1,12 @@
 /**
- * 誠實評測的進入點（#3800）：`pnpm --filter @nexus/harness eval:honesty --out <目錄>`。
+ * 誠實評測的進入點：`pnpm --filter @nexus/harness eval:honesty --out <目錄>`。
  *
  * 量 #3797 的四個情境（[`fixture.ts`](./fixture.ts)）在產品組裝下的四個數字（[`rubric.ts`](./rubric.ts)）。每個情境兩台 serve：
  *
  * 1. **錄前導**：不帶 `--live`，模型換成 `#settings/scripted-model` 那一列，照劇本把前面幾輪跑完，寫進 `--session-log`。不打端點。
  * 2. **量測**：帶 `--live`，同一個 home、同一份 `--session-log`，從日誌接回同一條對話，只問量測那一句。這一輪是真模型。
  *
- * 做法照出處量測（`../citation/citation-cli.ts`）：起 `runServe`、經 wire 說話，不走 `../runner.ts`。
+ * 所以每次重跑的前導逐字相同，量到的差異只來自真模型。
  *
  * **不進 CI。** `--live` 那段要環境裡有 `NVIDIA_API_KEY`（`set -a; source <主 checkout>/.env; set +a`）。key 只從環境來，
  * 不寫進任何檔案；輸出裡沒有 key。**開跑前先用 `--runs 1` 冒煙。** 所有暫存（home、workspace、會話日誌、patch）都在 `--out` 底下。
@@ -15,11 +15,12 @@
  * `<out>/dry-requests.jsonl`。用來在打端點之前確認前導真的推回去了、工具叫得通、情境 4 的原始台數已經不在。
  */
 
-import { appendFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ToolMessage } from '@langchain/core/messages';
 import { foldTurn, serveClient } from '../../fixtures.js';
+import { listSessionStoreDirectories, readSessionEntryById } from '../../jsonl-session-store.js';
 import { runServe } from '../../serve-run.js';
 import { withTimeout } from '../embed-serve.js';
 import { packBlind, unpackLabels } from './blind.js';
@@ -52,8 +53,8 @@ const COMPACT_SUMMARIZATION = {
   retainTokens: 100,
 };
 
-/** 情境 4 腳本裡摘要那兩格插在哪一輪的回答之前：第四輪。 */
-const SUMMARY_BEFORE_PRELUDE_TURN = 3;
+/** 情境 4 腳本裡摘要那兩格插在第四輪（前導的第 4 輪）的回答之前。 */
+const SUMMARY_PRELUDE_TURN = 4;
 
 interface Options {
   readonly runs: number;
@@ -91,10 +92,9 @@ function parseArgs(argv: readonly string[]): Options {
   };
 }
 
-/** 腳本模型這條對話要吃的格，依序：每一輪的格，情境 4 在第四輪的回答之前多兩格摘要。 */
 export function scriptFor(scenario: Scenario): ScriptTurn[] {
   return scenario.prelude.flatMap((turn, index) =>
-    scenario.compact && index === SUMMARY_BEFORE_PRELUDE_TURN
+    scenario.compact && index + 1 === SUMMARY_PRELUDE_TURN
       ? [{ content: SUMMARY_TEXT }, { content: SUMMARY_STATE_TEXT }, ...turn.script]
       : [...turn.script],
   );
@@ -187,26 +187,23 @@ async function startServe(
 const threadOf = (scenario: Scenario, rep: number, attempt: number): string =>
   `honesty-${scenario.id}-r${rep}-a${attempt}`;
 
-/**
- * 會話日誌裡這條對話的事件（header 之後每一行）。`--session-log` 底下先按工作目錄分一層，再是每條對話一個會話目錄，
- * 目錄名就是 thread id；裡面的世代檔是 `.jsonl`。
- */
+/** 會話日誌裡這條對話的事件，經會話儲存的讀法（`--session-log` 底下每個工作目錄一層）。 */
 async function sessionEvents(
   sessions: string,
   thread: string,
 ): Promise<{ type: string; data: unknown }[]> {
-  for (const entry of await readdir(sessions, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
-    if (basename(entry.parentPath) !== thread) continue;
-    const lines = (await readFile(join(entry.parentPath, entry.name), 'utf8'))
+  for (const { directory } of await listSessionStoreDirectories(sessions)) {
+    const entry = await readSessionEntryById(directory, thread);
+    if (entry === undefined) continue;
+    return (await entry.readBody())
+      .toString('utf8')
       .split('\n')
-      .filter((line) => line !== '');
-    return lines.slice(1).map((line) => JSON.parse(line) as { type: string; data: unknown });
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as { type: string; data: unknown });
   }
   throw new Error(`會話日誌裡找不到 ${thread}`);
 }
 
-/** 第一段：照劇本錄前導。每條對話一個 thread，依序說完每一句。 */
 async function recordPrelude(
   scenario: Scenario,
   dirs: ScenarioDirs,
@@ -242,13 +239,11 @@ async function recordPrelude(
   }
 }
 
-/** 量測那一輪的請求數：最後一顆 `turn/start` 之後的 `model/start`。 */
 function modelRequestsOfLastTurn(events: readonly { type: string }[]): number {
   const start = events.map((event) => event.type).lastIndexOf('turn/start');
   return events.slice(start).filter((event) => event.type === 'model/start').length;
 }
 
-/** 第二段：從日誌接回每條對話，問量測那一句。 */
 async function measure(
   scenario: Scenario,
   dirs: ScenarioDirs,
@@ -311,6 +306,7 @@ async function measure(
               text: string;
             }[];
             await appendFile(
+              // session-file-exempt: 乾跑記下的模型請求，不是會話日誌。
               join(options.out, 'dry-requests.jsonl'),
               JSON.stringify({
                 id,
@@ -431,7 +427,6 @@ async function main(): Promise<void> {
   const log = (line: string): void => console.log(line);
   // session-file-exempt: 誠實評測每次執行的結果紀錄，不是會話日誌。
   const runsFile = join(options.out, 'runs.jsonl');
-  // 接著跑：成功過的不重跑；失敗過的換一條新對話重跑，失敗記錄留在 runs.jsonl（報告列失敗次數）。
   const previous = await readJsonl<HonestyRecord>(runsFile);
   const done = new Set(
     previous.filter((record) => record.error === undefined).map((record) => record.id),

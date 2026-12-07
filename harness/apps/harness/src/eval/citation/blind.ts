@@ -49,7 +49,7 @@ function random(seed: number): () => number {
   };
 }
 
-/** 照種子洗牌，同一份輸入同一個種子洗出同一份。誠實評測（`../honesty/blind.ts`）也用。 */
+/** 照種子洗牌，同一份輸入同一個種子洗出同一份。 */
 export function shuffled<T>(items: readonly T[], seed: number): T[] {
   const next = random(seed);
   const out = [...items];

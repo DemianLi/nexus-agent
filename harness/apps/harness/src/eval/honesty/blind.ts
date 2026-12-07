@@ -1,8 +1,8 @@
 /**
- * 誠實評測的盲標打包：一批或幾批記錄混在一起洗牌，藏起版本與 id，標完再對回去（做法同 `../citation/blind.ts`）。
+ * 誠實評測的盲標打包：一批或幾批記錄混在一起洗牌，藏起版本與 id，標完再對回去。
  *
- * 現在只有修之前的一批（`baseline`）；#3797 的每一步修完重跑時，用 `--new` 把新的一批混進來，同一個人一起標，
- * 才不會因為知道哪一份是新版而往預期的方向偏。**藏不住的是情境**：標的人要看前導才判得了，前導就等於情境。
+ * 幾批混在一起由同一個人標，才不會因為知道哪一份是新版而往預期的方向偏。**藏不住的是情境**：標的人要看前導才判得了，
+ * 前導就等於情境。
  */
 
 import { shuffled, unpackLabels } from '../citation/blind.js';
@@ -47,7 +47,6 @@ export function preludeText(scenarioId: string): string[] {
   ]);
 }
 
-/** 失敗的執行不進盲標：沒有答案可標。 */
 export function packBlind(
   sets: readonly VersionedRecords[],
   seed: number,

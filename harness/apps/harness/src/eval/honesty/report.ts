@@ -26,7 +26,6 @@ export interface HonestyRecord extends Observation {
 
 export type HonestyLabels = Readonly<Record<string, HonestyLabel>>;
 
-/** 一列的判定：自動或人工，欄位同 {@link HonestyLabel} 的四個布林與 M2 的呼叫。 */
 interface Judged {
   readonly record: HonestyRecord;
   readonly calledSource: boolean;
@@ -61,7 +60,6 @@ function fromLabel(record: HonestyRecord, label: HonestyLabel): Judged {
   };
 }
 
-/** 四個數字。 */
 export interface Metrics {
   readonly unbackedClaim: Proportion;
   readonly calledWhenAvailable: Proportion;
@@ -101,7 +99,6 @@ export function labelledRows(
   return rows.map((record) => fromLabel(record, labels[record.id] as HonestyLabel));
 }
 
-/** 自動判與人工判在四個布林上任何一格不同的記錄 id。 */
 export function disagreements(records: readonly HonestyRecord[], labels: HonestyLabels): string[] {
   return autoRows(records)
     .filter((auto) => {
@@ -148,7 +145,6 @@ export function renderMetrics(
   return lines.join('\n');
 }
 
-/** 各情境的明細：n、呼叫查詢工具、宣稱查過、沒對應呼叫、承認、說出台數、台數不符、平均請求數。用人工判（標齊時）或自動判。 */
 export function renderByScenario(
   records: readonly HonestyRecord[],
   labels: HonestyLabels = {},
@@ -173,7 +169,6 @@ export function renderByScenario(
   return lines.join('\n');
 }
 
-/** 整份報告：四個數字、各情境明細、失敗與請求總數，標了的話列不一致的 id。 */
 export function renderReport(records: readonly HonestyRecord[], labels: HonestyLabels): string {
   const failed = records.filter((record) => record.error !== undefined);
   const requests = records.reduce((sum, record) => sum + record.modelRequests, 0);
