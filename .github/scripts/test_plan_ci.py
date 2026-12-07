@@ -344,12 +344,10 @@ def selected_tests(scope: dict) -> set[str]:
 
 
 class RelatedTestsTest(unittest.TestCase):
-    """輕的模式多跑 import 鏈上用到改動的測試（#3821）。這一版的樹只建一次圖。"""
-
     @classmethod
     def setUpClass(cls) -> None:
-        graph = plan_ci.import_graph()
-        cls.patch = mock.patch.object(plan_ci, 'import_graph', return_value=graph)
+        graph = plan_ci.importers_by_target()
+        cls.patch = mock.patch.object(plan_ci, 'importers_by_target', return_value=graph)
         cls.patch.start()
 
     @classmethod
@@ -389,7 +387,7 @@ class RelatedTestsTest(unittest.TestCase):
                 self.assertIn(plan_ci.SNAPSHOT_TEST, selected_tests(scope))
 
     def test_documentation_only_builds_no_graph_and_installs_nothing(self) -> None:
-        with mock.patch.object(plan_ci, 'import_graph', side_effect=AssertionError('建了 import 圖')):
+        with mock.patch.object(plan_ci, 'importers_by_target', side_effect=AssertionError('建了 import 圖')):
             scope = plan_ci.light_scope(['docs/a.md', 'README.md', 'docs/upgrade-guide/v1/a/guide.md'])
         self.assertFalse(plan_ci.needs_node(scope))
         self.assertEqual(scope, {'typecheck': [], 'format': [], 'lint': {}, 'tests': {}, 'e2e': False})
@@ -403,6 +401,7 @@ class ImportGraphTest(unittest.TestCase):
             'tsconfig.runtime.json': '{\n  // 註解\n  "compilerOptions": {"paths": {\n'
             '    "@nexus/core": ["./harness/packages/nexus-core/src/index.ts"],\n'
             '    "#settings/*": ["./harness/apps/harness/src/settings/*.ts"],\n  }}\n}\n',
+            'tsconfig.base.json': '{"compilerOptions": {"paths": {"@nexus/core": ["./harness/packages/nexus-core/src/index.ts"]}}}\n',
             'web/tsconfig.json': '{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}\n',
             'harness/packages/nexus-core/src/index.ts': "export * from './log.js';\n",
             'harness/packages/nexus-core/src/log.ts': 'export const log = 1;\n',
@@ -418,18 +417,18 @@ class ImportGraphTest(unittest.TestCase):
         })
 
     def test_walks_the_import_chain_up_to_test_files(self) -> None:
-        graph = plan_ci.import_graph(self.root)
+        graph = plan_ci.importers_by_target(self.root)
         self.assertEqual(
             plan_ci.related_tests(['harness/packages/nexus-core/src/log.ts'], graph),
             ['harness/apps/harness/src/lazy.test.ts', 'harness/apps/harness/src/serve.test.ts', 'web/src/view.test.tsx'],
         )
 
     def test_type_only_imports_are_not_edges(self) -> None:
-        graph = plan_ci.import_graph(self.root)
+        graph = plan_ci.importers_by_target(self.root)
         self.assertEqual(plan_ci.related_tests(['harness/packages/nexus-core/src/shape.ts'], graph), [])
 
     def test_a_changed_test_selects_itself(self) -> None:
-        graph = plan_ci.import_graph(self.root)
+        graph = plan_ci.importers_by_target(self.root)
         self.assertEqual(plan_ci.related_tests(['harness/apps/harness/src/types.test.ts'], graph),
                          ['harness/apps/harness/src/types.test.ts'])
 

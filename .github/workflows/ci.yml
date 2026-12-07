@@ -243,8 +243,6 @@ jobs:
           done
           exit $rc
 
-      # 改到 web、wire、serve 的登入與路由時（#3821），輕的模式也跑真瀏覽器 e2e，指令跟 e2e-single 那個 job 一樣；per-thread 與 native 留給合併後那一輪。
-      # 放在 plan 裡依序跑、不另起 job：輕的一輪同時只有一個 job（job 預算見檔頭）。
       - name: 真瀏覽器 e2e（single）
         if: steps.plan.outputs.mode == 'light' && steps.scope.outputs.e2e == 'true'
         run: |

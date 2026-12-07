@@ -315,23 +315,17 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
 }
 
 
-# 用到改動的測試（#3821）：import 鏈上會碰到改動檔的測試檔，跟 `vitest related` 同一個算法，在這裡用 Python 照抄，不安裝相依就算得出來、
-# 也不用為此加相依。圖是靜態的：`from '…'`、`import '…'`、`import('…')`，加上 `new URL('…', import.meta.url)`（測試用它起子行程，
-# vitest 看不到這條，但子行程跑的就是那支檔）。`import type`／`export type` 在執行期不存在，不算。裸名照 vitest 讀的 tsconfig 的 `paths` 解析：
-# harness 讀 `tsconfig.runtime.json`（`vitest.shared.ts`），web 先讀自己的 `tsconfig.json`（`@/*`、`cn`），再落回 runtime 那份；解不到的是外部套件。
 IMPORT_SPEC_RE = re.compile(r'''(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"\n]+)['"]''')
-URL_SPEC_RE = re.compile(r'''\bnew\s+URL\(\s*['"](\.{1,2}/[^'"\n]+)['"]\s*,\s*import\.meta\.url''')
+SPAWNED_FILE_RE = re.compile(r'''\bnew\s+URL\(\s*['"](\.{1,2}/[^'"\n]+)['"]\s*,\s*import\.meta\.url''')
 TYPE_ONLY_RE = re.compile(
     r'''\b(?:import|export)\s+type\s+(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?|\w+)\s*from\s*['"][^'"\n]+['"]'''
 )
 GRAPH_SOURCE_RE = re.compile(r'^(harness|web)/.*\.(ts|tsx|mts|cts)$')
 RESOLVE_SUFFIXES = ('.ts', '.tsx', '.mts', '.cts', '/index.ts', '/index.tsx')
-# 各套件 vitest 預設設定收的測試檔（harness 用 vitest 預設的 include，web 只收 `src/`、`e2e/`）；其他位置的測試檔選了 vitest 會說找不到。
 RELATED_TEST_RE = re.compile(r'^(apps/harness|packages/[^/]+)/src/.*\.test\.tsx?$|^apps/web/(src|e2e)/.*\.test\.tsx?$')
 
 
 def tsconfig_paths(root: Path, tsconfig: str) -> list[tuple[str, str]]:
-    """`compilerOptions.paths` 的 `(別名, 目標)`，目標換成從 repo 根算的路徑。tsconfig 是 JSONC：整行的註解與結尾逗號先拿掉。"""
     path = root / tsconfig
     if not path.is_file():
         return []
@@ -342,11 +336,10 @@ def tsconfig_paths(root: Path, tsconfig: str) -> list[tuple[str, str]]:
     return [(alias, os.path.relpath(base / targets[0], root).replace(os.sep, '/')) for alias, targets in paths.items()]
 
 
-def import_graph(root: Path = ROOT) -> dict[str, set[str]]:
-    """反向的 import 圖：檔 → import 它的檔，路徑都是磁碟上的真路徑。"""
+def importers_by_target(root: Path = ROOT) -> dict[str, set[str]]:
     files = set(tracked(root))
     harness = tsconfig_paths(root, 'tsconfig.runtime.json')
-    web = tsconfig_paths(root, f'{WEB_DIR}/tsconfig.json') + harness
+    web = tsconfig_paths(root, f'{WEB_DIR}/tsconfig.json') + tsconfig_paths(root, 'tsconfig.base.json')
 
     def resolve(importer: str, spec: str) -> str | None:
         if spec.startswith('.'):
@@ -373,14 +366,13 @@ def import_graph(root: Path = ROOT) -> dict[str, set[str]]:
         if not GRAPH_SOURCE_RE.match(f) or not (root / f).is_file():
             continue
         text = TYPE_ONLY_RE.sub('', (root / f).read_text(encoding='utf-8', errors='replace'))
-        for spec in [*IMPORT_SPEC_RE.findall(text), *URL_SPEC_RE.findall(text)]:
+        for spec in [*IMPORT_SPEC_RE.findall(text), *SPAWNED_FILE_RE.findall(text)]:
             if (target := resolve(f, spec)) and target != f:
                 importers.setdefault(target, set()).add(f)
     return importers
 
 
 def related_tests(changed: list[str], importers: dict[str, set[str]]) -> list[str]:
-    """import 鏈往上走到的每一支 `*.test.ts(x)`（含改到的測試檔本身），真路徑。"""
     seen = set(changed)
     queue = list(changed)
     while queue:
@@ -391,10 +383,6 @@ def related_tests(changed: list[str], importers: dict[str, set[str]]) -> list[st
     return sorted(p for p in seen if TEST_RE.search(p))
 
 
-# 真瀏覽器 e2e（#3821）：改到 web、wire、serve 的登入與路由時，輕的模式也跑 `e2e (single)` 那一組指令；per-thread 與 native 留給合併後那一輪。
-# serve 的登入與路由是 e2e 走過的那一段：起 serve 與供應網頁（`serve.ts`、`serve-run.ts`、`web-static.ts`）、帳號與登入（`accounts/`、
-# 帳號與瀏覽器會話的設定列、`embed/login.ts`、`embed/http.ts`）、wire 的連線與分派（`wire-server.ts`、`wire-mux.ts`、`wire-handler.ts`、
-# `wire-principal.ts`、`forwarded-principal.ts`）與附件路由。測試檔與夾具不觸發。
 E2E_TRIGGER_RE = re.compile(
     r'^apps/web/(src|e2e)/(?!.*\.test\.tsx?$)'
     r'|^apps/web/(index\.html|login\.html|vite\.config\.ts|vitest\.e2e\.config\.ts)$'
@@ -513,10 +501,9 @@ def light(
 
 
 def light_scope(changed: list[str], root: Path = ROOT) -> dict:
-    """`plan_ci.py light` 算的範圍。沒動到任何專案裡的檔（例如只改文件）就不建 import 圖。"""
     related = None
     if any(PROJECT_RE.match(canonical(p)) for p in changed):
-        related = related_tests(changed, import_graph(root))
+        related = related_tests(changed, importers_by_target(root))
     return light(changed, project_names(root), lambda p: (root / p).is_file(), web_design_guards(root), project_dirs(root), related)
 
 
@@ -535,7 +522,6 @@ def write_light(scope: dict, out: Path) -> None:
 
 
 def needs_node(scope: dict) -> bool:
-    """四件事與 e2e 都沒東西可做時，輕的模式不安裝相依（只改文件的 PR）。"""
     return bool(scope['typecheck'] or scope['format'] or scope['lint'] or scope['tests'] or scope['e2e'])
 
 
