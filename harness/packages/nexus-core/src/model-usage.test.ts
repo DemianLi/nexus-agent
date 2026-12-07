@@ -9,7 +9,8 @@
 import { AIMessage } from '@langchain/core/messages';
 import { describe, expect, it, vi } from 'vitest';
 import { hookOf } from './hooks.fixture.js';
-import { beginAttemptReport, openModelCall } from './model-call-scope.js';
+import { beginAttemptReport } from '@nexus/model';
+import { openModelCall } from './model-call-scope.js';
 import { createModelUsageRecorder, readModelUsage } from './model-usage.js';
 import { INTERRUPTED_REPLY_MARKER, TURN_CANCEL_CONFIG_KEY } from './turn-cancel.js';
 import type { SessionLookup } from './registry.js';

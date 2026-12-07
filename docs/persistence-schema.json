@@ -8701,10 +8701,10 @@
     {
       "digest": "8beb37bbc3881b30a79cd93a67309263b374b2a431d92ec992d4ace26be68ba7",
       "names": [
-        "harness/packages/nexus-core/src/model-route.ts#ModelRoute"
+        "harness/packages/nexus-model/src/port.ts#ModelRoute"
       ],
       "sources": [
-        "harness/packages/nexus-core/src/model-route.ts"
+        "harness/packages/nexus-model/src/port.ts"
       ]
     },
     {

@@ -10,8 +10,8 @@ import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import type { Runnable } from '@langchain/core/runnables';
 import { FakeListChatModel } from '@langchain/core/utils/testing';
 import { describe, expect, it } from 'vitest';
+import { beginAttemptReport } from '@nexus/model';
 import {
-  beginAttemptReport,
   captureModelCall,
   captureModelCallSettled,
   currentModelCall,
