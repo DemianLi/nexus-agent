@@ -579,9 +579,7 @@ describe('子代理的會話照父會話的擁有者擋（#3790）', () => {
       expect(org.pinnedThreadIds).not.toContain(SUB);
       expect(org.archivedThreadIds).not.toContain(SUB);
       expect(built).toEqual([]);
-      expect(await refused(await send(handler, 'a', at(SUB, method), command(method)))).toBe(
-        false,
-      );
+      expect(await refused(await send(handler, 'a', at(SUB, method), command(method)))).toBe(false);
     });
   }
 
