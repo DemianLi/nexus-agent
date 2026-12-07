@@ -362,12 +362,7 @@ export {
   formatValidatorFailure,
 } from './output-schema.js';
 
-export type {
-  ImageBudget,
-  ImageOccurrence,
-  ImageOffloadDeps,
-  ImageOffloadTarget,
-} from './image-offload.js';
+export type { ImageOccurrence, ImageOffloadDeps, ImageOffloadTarget } from './image-offload.js';
 export {
   applyImageOffload,
   assertImageBudget,
@@ -600,13 +595,7 @@ export {
   TOOL_ORDER_REST,
 } from './fold.js';
 export { createModelCallRecorder, MODEL_CALL_EVENTS_MIDDLEWARE_NAME } from './model-calls.js';
-export {
-  beginAttemptReport,
-  beginPartialReply,
-  lastModelCall,
-  withModelCall,
-} from './model-call-scope.js';
-export type { AttemptUsage } from './model-call-scope.js';
+export { beginPartialReply, lastModelCall, withModelCall } from './model-call-scope.js';
 export {
   createRequestSnapshotRecorder,
   extractRequest,
@@ -637,17 +626,11 @@ export {
   DEFAULT_STREAM_RETRY_JITTER_RATIO,
   DEFAULT_STREAM_RETRYABLE_CODES,
   DEFAULT_STREAM_RETRY_MAX_DELAY_MS,
-  streamFailureReporter,
   streamRetrySignalOf,
   STREAM_RETRY_MIDDLEWARE_NAME,
   STREAM_RETRY_SIGNAL,
 } from './stream-retry.js';
-export type {
-  RetryRunContext,
-  StreamFailure,
-  StreamRetryOptions,
-  StreamRetrySignal,
-} from './stream-retry.js';
+export type { RetryRunContext, StreamRetryOptions, StreamRetrySignal } from './stream-retry.js';
 export {
   interruptedTurnClosers,
   readColdSession,
@@ -781,7 +764,6 @@ export {
   tagModelRoute,
   taggedRouteOf,
 } from './model-route.js';
-export type { ModelRoute } from './model-route.js';
 export { STEP_NOTICE_MIDDLEWARE_NAME, createStepNoticeMiddleware } from './repeat-reminder.js';
 export type { StepNoticeSource } from './repeat-reminder.js';
 export { WINDOW_THRESHOLD_RATIO, effectiveTrigger, windowThreshold } from './summarization.js';
@@ -1133,10 +1115,10 @@ export { LLM_STREAM_CONFIG_KEY } from './native-loop/events.js';
 export type {
   AgentStepPayload,
   ModelStreamAround,
-  ModelStreamChunk,
   PreStepDecision,
   RequestErrorAction,
 } from './native-loop/events.js';
+export type { ImageBudget, ModelRoute, ModelStreamChunk } from '@nexus/model';
 export type { NativeProtocolEvent } from './native-loop/protocol.js';
 export type { AgentLoopKind, AssembleAgentParams } from './agent-assembly.js';
 export {
