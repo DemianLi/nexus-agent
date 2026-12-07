@@ -886,6 +886,7 @@ class JsonlStoredSession implements StoredSession {
       } catch (error: unknown) {
         return this.#abandonFresh(error, true);
       }
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
       try {
         await link(temp, logPath);
       } catch (error: unknown) {

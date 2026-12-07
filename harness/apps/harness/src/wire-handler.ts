@@ -3099,9 +3099,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (mineById.has(threadId)) return true;
       let access: Awaited<ReturnType<typeof accessOfThread>>;
       try {
-        access =
-          (await accessOfThread(threadId)) ??
-          (await options.threadActivityElsewhere?.access?.(threadId));
+        access = await accessOfThread(threadId);
       } catch {
         return false;
       }
