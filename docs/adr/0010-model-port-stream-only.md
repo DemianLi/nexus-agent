@@ -10,6 +10,6 @@
 
 ## Consequences
 
-- `@nexus/model` 只相依 `@nexus/sdk` 與 `@langchain/core`；請求與組出來的訊息先用 LangChain 的訊息型別，語彙在 #2363 換。組訊息要用 `@langchain/core` 的執行期程式（`convertOpenAICompletionsStream`、`ChatModelStream`），所以那是一般相依，不是只取型別。
+- `@nexus/model` 只相依 `@langchain/core`（沒有用到 `@nexus/sdk` 的東西，宣告了會讓每個相依 `@nexus/core` 的套件在 `pnpm deploy --prod` 缺 peer）；請求與組出來的訊息先用 LangChain 的訊息型別，語彙在 #2363 換。組訊息要用 `@langchain/core` 的執行期程式（`convertOpenAICompletionsStream`、`ChatModelStream`），所以那是一般相依，不是只取型別。
 - `beginAttemptReport`、`streamFailureReporter` 兩條環境通道住在 `@nexus/model`：adapter 呼叫，core 開範圍、接住回報。
 - 這一步不改任何 loop 的行為：loop 與一次性的呼叫者都還沒用到 port，改走 port 與刪側通道是 #3351 剩下的部分。
