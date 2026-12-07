@@ -35,7 +35,7 @@
  * dsh 的 `assistant/attempt` 串流裡報了用量就算，失敗與中止的 attempt 也在帳上
  * （`packages/llm/token-meter/src/usage-projection.ts`）。我們的呼叫拋錯時沒有回應物件可讀，v3 串流的模型層又收不到 token 回呼，
  * 供應商的用量只活在 `fetch` 回來的位元組裡——所以由 adapter（`live-model.ts` 的串流用量嗅探）在請求開跑時拿一個回報函式
- * （`beginAttemptReport`，{@link ./model-call-scope.ts}），串流裡看到用量就回報；這顆 middleware 在呼叫拋錯（或子代理被中止回合成收尾）
+ * （`@nexus/model` 的 `beginAttemptReport`），串流裡看到用量就回報；這顆 middleware 在呼叫拋錯（或子代理被中止回合成收尾）
  * 時讀它，**過同一把尺**（{@link validateUsage}）才記，記成帶 `outcome` 的 `model/usage`。**沒報就不記**：「不知道花了多少」
  * 不是 0，由配對的 `model/end.outcome` 表態。每次請求各換一格（#1427 之後重打只有 core 那一層，每次重打都是自己的一對 `model/start`／`model/end`），所以一次請求只記它自己那一格的用量。
  *

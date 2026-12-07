@@ -254,7 +254,6 @@ async function runInAttempt<T>(
   return { scope, outcome, captured };
 }
 
-/** 即時回報（等於 `streamFailureReporter()(failure)`（`@nexus/model`））。 */
 export function noteStreamFailure(failure: StreamFailure): void {
   streamFailureReporter()(failure);
 }

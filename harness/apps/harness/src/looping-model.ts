@@ -87,7 +87,6 @@ export class LoopingChatModel extends BaseChatModel implements ModelPort {
     return this;
   }
 
-  /** `ModelPort` 的串流面：每一輪吐一顆帶同一個工具呼叫的 chunk。 */
   async *streamChunks(request: ModelRequest): AsyncGenerator<ModelStreamChunk> {
     request.signal?.throwIfAborted();
     yield chunkOfMessage(await this.nextMessage(request.messages));

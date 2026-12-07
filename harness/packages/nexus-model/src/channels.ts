@@ -1,11 +1,3 @@
-/**
- * 模型呼叫前後的兩條環境通道（`AsyncLocalStorage`）。**通道本身住在這裡，讀值與開範圍的是 `@nexus/core`**：
- * adapter（`fetch` 層）呼叫 {@link beginAttemptReport}、{@link streamFailureReporter}，core 的起訖紀錄器與重試層用
- * {@link runWithAttemptReports}、{@link runWithStreamFailureSink} 開範圍、接住回報。範圍外兩者都是空操作。
- *
- * @module
- */
-
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
@@ -25,7 +17,7 @@ export interface AttemptUsage {
 /** 一次串流失敗，由 adapter（fetch 那一層）在看到的當下回報。 */
 export interface StreamFailure {
   /**
-   * 失敗的種類，照 dsh 的碼：`TIMEOUT`（停住）、`TRANSPORT`（斷線）、`EMPTY_RESPONSE`、`RATE_LIMIT`、`SERVER`，
+   * 失敗的種類：`TIMEOUT`（停住）、`TRANSPORT`（斷線）、`EMPTY_RESPONSE`、`RATE_LIMIT`、`SERVER`，
    * 其餘取 HTTP 狀態（`HTTP_<n>`）或供應商碼。**重打與否只看它**。
    */
   readonly code: string;
@@ -60,7 +52,7 @@ export function runWithStreamFailureSink<T>(
  * adapter 在**每次請求開跑**時呼叫，換來一個回報函式：請求的串流裡看到供應商的用量就用它回報。
  * 串流是之後才被讀的，那時已經不在這個範圍的 `AsyncLocalStorage` 裡，所以請求開跑時就要拿住；重試的下一次請求會換一格新的。
  *
- * @returns 回報函式（後到的覆蓋先到的）；範圍外是 `undefined`，呼叫端不回報。
+ * @returns 回報函式；範圍外是 `undefined`，呼叫端不回報。
  */
 export function beginAttemptReport(): ((usage: AttemptUsage) => void) | undefined {
   return attemptReports.getStore()?.();
@@ -68,12 +60,10 @@ export function beginAttemptReport(): ((usage: AttemptUsage) => void) | undefine
 
 /**
  * 取得「回報這一次嘗試的串流失敗」的函式，**綁在呼叫當下的範圍上**：要在 `fetch` 被呼叫的當下就拿住，之後不論從哪裡回報都落在這一次嘗試上。
- * 同一次嘗試回報多次時以第一次為準（由開範圍的一側決定）。範圍外拿到的是空操作。
+ * 範圍外拿到的是空操作。
  */
 export function streamFailureReporter(): (failure: StreamFailure) => void {
   return failureSinks.getStore() ?? noop;
 }
 
-function noop(): void {
-  // 範圍外：沒有人在聽。
-}
+function noop(): void {}

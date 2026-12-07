@@ -666,10 +666,6 @@ export class BaseChatOpenAI
     if (options.signal?.aborted) throw new Error('AbortError');
   }
 
-  /**
-   * `ModelPort` 的串流面：把請求組成跟 `bindTools(...).stream()` 同一份請求本文（同一支 `invocationParams`、同一支訊息轉換、同一支工具轉換），
-   * 打 SDK，原樣交出 SDK 的 chunk。收到中止訊號就停止往下交 chunk。
-   */
   async *streamChunks(request: ModelRequest): AsyncGenerator<ModelStreamChunk> {
     const options = this.#portOptions(request);
     options.signal?.throwIfAborted();
@@ -685,7 +681,6 @@ export class BaseChatOpenAI
     yield* abortable(stream, options.signal);
   }
 
-  /** `ModelPort` 的描述面。 */
   describeModel(): ModelDescription {
     const imageBudget = imageBudgetOf(this);
     const maxInputTokens = (this.profile as { maxInputTokens?: unknown } | undefined)
@@ -699,7 +694,6 @@ export class BaseChatOpenAI
     };
   }
 
-  /** `ModelPort` 的參數預覽面：這個請求會送出的供應端參數（不含 `messages`），不送請求。 */
   previewParams(request: Omit<ModelRequest, 'messages'>): Readonly<Record<string, unknown>> {
     return {
       ...this.invocationParams(this.#portOptions(request), { streaming: true }),
@@ -825,7 +819,6 @@ interface CompletionResponse {
   }[];
 }
 
-/** `bindTools` 與 `ModelPort` 的請求共用：工具換成 Chat Completions 的 function 形狀。 */
 function toBoundTools(tools: readonly BindToolsInput[], strict: boolean | undefined): unknown[] {
   return tools.map((tool) => {
     if (hasProviderToolDefinition(tool)) return tool.extras.providerToolDefinition;
@@ -908,7 +901,7 @@ function streamFromListener(wrapped: unknown): AsyncIterable<ModelStreamChunk> {
   return wrapped as AsyncIterable<ModelStreamChunk>;
 }
 
-/** 一則整理好的回覆推回一顆 chunk：文字、推理、工具呼叫、結束原因、用量。腳本與重放的 `ModelPort` 串流面也用它。 */
+/** 一則整理好的回覆推回一顆 chunk：文字、推理、工具呼叫、結束原因、用量。 */
 export function chunkOfMessage(message: AIMessage): ModelStreamChunk {
   const reasoning = message.additional_kwargs['reasoning_content'];
   const usage = message.usage_metadata;

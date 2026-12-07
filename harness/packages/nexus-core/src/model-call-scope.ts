@@ -230,8 +230,8 @@ export function noteModelCallReplied(log: SessionLog, modelCall: number): void {
  * `content-block-delta`、`message-finish`，同 pump 的 `trackRootReply` 讀的那幾種）餵進來，累積這次請求已經吐出的回覆。
  * 起訖紀錄器在失敗分支用 {@link OpenedModelCall.partialReply} 讀，決定要不要寫 `assistant/attempt`。
  *
- * 範圍在這一刻抓住，之後每顆事件只碰閉包：串流是之後才被讀的，那時不一定還在這個範圍的 `AsyncLocalStorage` 裡
- * （`beginAttemptReport`（`@nexus/model`）同理）。每次請求換一格新的。**不是 `llm/stream` 的監聽者**，不影響 `count('llm/stream')`。
+ * 範圍在這一刻抓住，之後每顆事件只碰閉包：串流是之後才被讀的，那時不一定還在這個範圍的 `AsyncLocalStorage` 裡。
+ * 每次請求換一格新的。**不是 `llm/stream` 的監聽者**，不影響 `count('llm/stream')`。
  *
  * @returns 餵事件的函式；不在起訖紀錄器的範圍裡（例如測試直接叫）是 `undefined`。
  */

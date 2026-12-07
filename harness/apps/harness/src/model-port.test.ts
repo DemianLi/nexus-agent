@@ -1,8 +1,3 @@
-/**
- * 各模型的 `ModelPort` 面：同一組合約跑過真模型（loopback 假端點）與三顆假模型，
- * 加上真模型這一側的請求位元組、閘、失敗翻譯。`core/fixtures.ts` 的 `fakeModel` 那一份在 `@nexus/core` 的 `fixtures-model-port.test.ts`。
- */
-
 import type { IncomingMessage } from 'node:http';
 
 import { AIMessage, HumanMessage } from '@langchain/core/messages';

@@ -1,11 +1,3 @@
-/**
- * 每個 {@link ModelPort} 實作都要跑的合約測試。實作各自建一個 {@link PortHarness}（怎麼造出一顆照 {@link PortScript} 回答的模型、
- * 怎麼數它收到幾次請求），呼叫 {@link describeModelPortContract}。測試檔在各實作那一邊（`harness/apps/harness`、`@nexus/core`），
- * 因為 `@nexus/model` 不認得任何一個實作。
- *
- * @module
- */
-
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
 

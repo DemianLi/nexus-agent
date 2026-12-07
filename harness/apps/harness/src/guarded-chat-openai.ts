@@ -51,7 +51,6 @@ export class GuardedChatOpenAI extends BaseChatOpenAI {
     }
   }
 
-  /** `ModelPort` 的串流面：丟出來的錯同樣先過 {@link GuardedChatOpenAIFields.translateFailure}。 */
   override async *streamChunks(
     ...args: Parameters<BaseChatOpenAI['streamChunks']>
   ): ReturnType<BaseChatOpenAI['streamChunks']> {

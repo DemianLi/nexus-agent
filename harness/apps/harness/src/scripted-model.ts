@@ -199,10 +199,6 @@ export class ScriptedChatModel extends BaseChatModel implements ModelPort {
     });
   }
 
-  /**
-   * `ModelPort` 的串流面：記 prompt、取下一輪腳本，吐一顆從這一輪推出來的 chunk（形狀同 `passAroundOnce` 交給環繞函式的那一顆）。
-   * 請求帶了工具就記成這顆模型綁過的工具（同 `bindTools`）。
-   */
   async *streamChunks(request: ModelRequest): AsyncGenerator<ModelStreamChunk> {
     request.signal?.throwIfAborted();
     if (request.tools !== undefined) this.noteBoundTools(request.tools);

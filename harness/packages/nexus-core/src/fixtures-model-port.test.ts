@@ -1,5 +1,3 @@
-/** `fixtures.ts` 的 `fakeModel` 是 `ModelPort`：跑跟其他實作同一組合約。 */
-
 import { AIMessage } from '@langchain/core/messages';
 import { describeModelPortContract } from '@nexus/model/src/contract.js';
 import type { PortHarness } from '@nexus/model/src/contract.js';

@@ -140,7 +140,6 @@ export class ReplayChatModel extends BaseChatModel implements ModelPort {
     return message;
   }
 
-  /** `ModelPort` 的串流面：吐一顆從腳本下一則推出來的 chunk；腳本用完就拋。 */
   async *streamChunks(request: ModelRequest): AsyncGenerator<ModelStreamChunk> {
     request.signal?.throwIfAborted();
     yield chunkOfMessage(this.nextMessage());
