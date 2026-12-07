@@ -124,10 +124,7 @@ async function expireSession(page: Page, url: string): Promise<void> {
   await page.request.post(`${origin}/auth/logout`, { headers: { origin }, data: {} });
 }
 
-/**
- * 經 mux 那條 socket 的路由：放著照常轉給 serve，{@link dropMux} 從 serve 那一端把開著的都關掉，像 serve 重啟或網路斷一下。
- * 要在頁面開 socket 之前掛。
- */
+/** 要在頁面開 socket 之前掛。 */
 async function routeMux(page: Page): Promise<WebSocketRoute[]> {
   const open: WebSocketRoute[] = [];
   await page.routeWebSocket(/\/threads\/mux$/u, (socket) => {
