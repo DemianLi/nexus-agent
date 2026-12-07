@@ -12,8 +12,8 @@
 
 import type { NexusSubAgent } from '@nexus/core';
 
-import { declaredEfforts, findModelEntry } from './model-catalog.js';
-import type { ModelEntry } from './model-catalog.js';
+import { declaredEfforts, findModelEntry } from '@nexus/model';
+import type { ModelEntry } from '@nexus/model';
 
 /**
  * 造註冊時用的驗證函式。

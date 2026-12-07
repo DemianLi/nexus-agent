@@ -55,7 +55,7 @@ vi.mock('./session-title-llm.js', async (importOriginal) => {
 import { runCli } from './cli.js';
 import { listenHttp } from './fake-openai.testkit.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
-import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { liveModelConfigSchema, streamRetryOptionsOf } from './live-model-config.js';
 
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
 /** 出廠沒有的一組碼：只寫一個，截到的陣列內容剛好是它，就證明走的是「寫了 `retryPolicy`」那條。 */

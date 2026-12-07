@@ -34,7 +34,8 @@ import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
 import { RequestGate } from './request-gate.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
+import { liveSourceOf } from './fixtures.js';
 
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
 const A = 'model-a';
@@ -412,7 +413,7 @@ describe('liveSubagentModelFor：背景子代理指定的模型也受閘管', ()
         models: [entry(A), entry(B)],
       });
       const gate = new RequestGate({ maxConcurrent: 1, maxWaitMs: 60_000 });
-      const make = liveSubagentModelFor(liveModel, undefined, gate);
+      const make = liveSubagentModelFor(liveSourceOf(liveModel), undefined, gate);
       const model = make({ model: B, ...(effort !== undefined && { effort }) }) as unknown as {
         invoke(messages: HumanMessage[]): Promise<unknown>;
       };
@@ -435,7 +436,7 @@ describe('liveSubagentModelFor：背景子代理指定的模型也受閘管', ()
       models: [entry(A), entry(B)],
     });
     const model = liveSubagentModelFor(
-      liveModel,
+      liveSourceOf(liveModel),
       undefined,
       undefined,
     )({ model: B }) as unknown as {

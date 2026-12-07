@@ -42,7 +42,7 @@ import { LoopingChatModel } from './looping-model.js';
 import { DEFAULT_RECURSION_LIMIT } from './settings/recursion-limit.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { middlewareNames, useCleanup } from './fixtures.js';

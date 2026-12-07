@@ -290,7 +290,7 @@ export interface CreateNexusAgentOptions {
   readonly modelUsage?: boolean;
   /**
    * 模型呼叫失敗的整次重打政策（首事件之前與之後共用），原樣轉給
-   * `FoldOptions.streamRetry`。省略（或 `maxRetries` 為 0）就不重打。產品路徑由 `settings/live-model.ts` 的 `retryPolicy` 給。
+   * `FoldOptions.streamRetry`。省略（或 `maxRetries` 為 0）就不重打。產品路徑由 `@nexus/plugin-model-live` 的 `config.ts` 的 `retryPolicy` 給。
    */
   readonly streamRetry?: StreamRetryOptions;
   /**

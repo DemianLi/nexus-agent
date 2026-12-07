@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins } from './plugin-config.js';
-import { classOfRow, ROW_CLASSES, STARTUP_READ_PLUGINS } from './plugin-row-classes.js';
+import { classOfRow, ROW_CLASSES, STARTUP_READERS } from './plugin-row-classes.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -30,17 +30,20 @@ async function shippedRows(): Promise<{ id: string; pluginName: string | undefin
 describe('列的分類表', () => {
   it('起動期讀的每一顆都對得上出貨的一列，名字不重複', async () => {
     const rows = await shippedRows();
-    const names = STARTUP_READ_PLUGINS.map((plugin) => plugin.name);
+    const names = STARTUP_READERS.map((plugin) => plugin.name);
     expect(names).toHaveLength(28);
     expect(new Set(names).size).toBe(names.length);
     const shipped = new Set(rows.map((row) => row.pluginName));
     expect(names.filter((name) => !shipped.has(name))).toEqual([]);
   });
 
-  it('serve-run.ts 起動期讀的設定列就是 `STARTUP_READ_PLUGINS` 那幾顆：多讀一顆而名單沒加，這裡是紅的', () => {
+  it('serve-run.ts 起動期讀的設定列與插件列就是 `STARTUP_READERS` 那幾顆：多讀一顆而名單沒加，這裡是紅的', () => {
     const source = readFileSync(join(import.meta.dirname, 'serve-run.ts'), 'utf8');
     const read = new Set<string>();
-    for (const match of source.matchAll(/startup(?:Setting|EntryMounted)\(plugins, (\w+)\)/gu)) {
+    for (const match of source.matchAll(
+      /startup(?:Setting|EntryMounted)\(plugins, (\w+)\)|startupRowConfig\(plugins, (\w+),/gu,
+    )) {
+      if (match[2] !== undefined) read.add(match[2]);
       if (match[1] !== undefined) read.add(match[1]);
     }
     // `process-model` 在任何組裝之前由啟動器讀（`process-launcher.ts` 的 `processModelSetting`）；per-thread 的前台另在
@@ -49,7 +52,7 @@ describe('列的分類表', () => {
     expect(launcher).toMatch(/processModelSetting\(entries\)/u);
     read.add('processModelPlugin');
     // 只比數量：識別字與插件名不是同一個字串。一顆不多一顆不少。
-    expect(read.size).toBe(STARTUP_READ_PLUGINS.length);
+    expect(read.size).toBe(STARTUP_READERS.length);
   });
 
   it('mount-restart 的列一律寫了理由；目前這一類是空的', () => {

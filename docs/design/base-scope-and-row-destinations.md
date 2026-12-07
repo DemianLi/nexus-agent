@@ -254,9 +254,9 @@
 | `tool-fs` | next-thread | 底座設定 | `fs-tools`（T3） | C6、C10 |
 | `background-subagents` | startup-read | 底座設定 | `subagents`（T2） | C6、C10 |
 | `subagent-model-selection` | startup-read | 底座設定 | `subagents`（T2） | C6、C10 |
-| `live-model` | startup-read | **插件** | 新插件「模型供應端（live）」的設定（T4） | C10、A2、C17 |
+| `live-model`（`@nexus/plugin-model-live`） | startup-read | **插件** | 新插件「模型供應端（live）」的設定（T4） | C10、A2、C17 |
 | `agent-default-model`（`#settings/default-model`） | next-thread | 底座設定 | `model`（指向哪一列供應端；值是列 id，型別是 `rowRef`，第 7.2 節） | C6、C10 |
-| `cli-script`（`#settings/scripted-model`） | next-thread | **插件** | 「腳本模型供應端」的設定（`turns` 就是腳本，`--dump-config` 看得到）。測試與 CLI 零設定預設用，出貨清單照舊有這一列（T4） | C10、A2、C17 |
+| `cli-script`（`@nexus/plugin-model-script`） | next-thread | **插件** | 「腳本模型供應端」的設定（`turns` 就是腳本，`--dump-config` 看得到）。測試與 CLI 零設定預設用，出貨清單照舊有這一列（T4） | C10、A2、C17 |
 | `recursion-limit` | next-thread | 底座設定 | `loop` | C6、C10 |
 | `turn-timeout` | startup-read | 底座設定 | `loop` | C6、C10 |
 | `goal-round-cap` | startup-read | 底座設定 | `loop`（操作者上限，底座強制，plugin 不能自己放寬，B3） | C6、C10 |
@@ -297,7 +297,7 @@
 - **列 id 保留**：今天的變更紀錄與 `--patch` 靠列 id 覆寫（`cordis.yml` 檔頭），底座設定的每一項沿用原來的列 id 作鍵，所以覆寫 `config` 的既有 patch 不用改；`--dump-config` 照樣印得出來。這是遷移成本最低的做法，也是可逆的。
 - **`disabled` 與 `insert` 對底座設定項**：今天對「只講設定」的列下 `disabled: true` 就是會失敗，而且那是驗收（`settings/settings-disabled.patch.yml` 檔頭：「這一份的驗收是它會失敗」，#529）。新契約沿用：底座設定項**拒收** `disabled` 與 `insert`，由 B18 在提交期望樹時擋下，訊息指向「要改值就改 `config`」。要「不要這個設定」沒有意義，值取預設就是答案。變成插件的兩列（`live-model`、`cli-script`）是普通的插件列，可以 `disabled`，照 `protectedReason` 與 `required` 判。
 - 底座設定的區段只是 manifest 裡的分組，不是新的列種類：區段名 `threads`、`serve`、`tools`、`fs-tools`、`subagents`、`model`、`loop`、`session-log`。
-- 變成插件的兩個 `#settings/*`（`live-model`、`cli-script`）今天也是「只講設定」（`apply` 空，`settings/live-model.ts:476`、`scripted-model.ts:59`），供應端的程式在宿主的 `model-provider.ts` 與 core 的模型綁定（`model-bind.ts`、`model-route.ts`）。T4 的傾向是把那段程式搬成 `ModelPort` 的實作（插件），兩列的設定跟著它；這是整個設計裡搬動最大的一項，T4 不同意時兩列併進底座設定的 `model` 區段，其餘不變。
+- 變成插件的兩列（`live-model`、`cli-script`）已是 v2 插件（#3727）：`@nexus/plugin-model-live` 與 `@nexus/plugin-model-script` 持有設定，提供 `model.provider@1`（live 另提供 `model.catalog@1`）；建模型的實作還在宿主（`live-model.ts`、`scripted-model.ts`），由 `create` 的選項帶建構函式進去，等 #3351 剩下的部分再搬。設定的 schema 與型錄在定義套件 `@nexus/model`，宿主起動期讀那一列也用它。
 
 ### 6.3 配套入口：走向一已定案
 

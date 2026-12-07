@@ -32,7 +32,7 @@ import { RequestGate } from './request-gate.js';
 import type { BaseChatOpenAIFields } from './base-chat-openai.js';
 import { classifyTurnFailure, createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { MEASURED_MODELS } from './eval/tiers.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { listenHttp } from './fake-openai.testkit.js';
 
 type Script = (response: ServerResponse) => void;

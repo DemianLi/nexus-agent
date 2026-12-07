@@ -5,7 +5,7 @@
  * `enabled` 預設 `false`、`allowedModels` 預設空。
  *
  * **`allowedModels` 是型錄 id 的清單，不是 `{provider, model}`。** 我們只有一個 OpenAI 相容端點與一把 key，
- * 型錄條目（`model-catalog.ts`）也沒有 provider 欄位，所以路由就是型錄 id。
+ * 型錄條目（`@nexus/model` 的 `live/catalog.ts`）也沒有 provider 欄位，所以路由就是型錄 id。
  *
  * **這一顆不裝功能，只講設定**，`apply` 是空的，同 `background-subagents`。消費點在起動期：`runServe` 解一次、對著
  * `live-model` 的型錄驗，然後**每個新會話取樣一次寫進日誌**（`subagent/model-selection-policy`），之後只讀日誌那份。

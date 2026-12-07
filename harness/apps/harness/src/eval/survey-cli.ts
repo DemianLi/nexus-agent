@@ -14,7 +14,7 @@
  */
 
 import { createLiveModel } from '../live-model.js';
-import { liveModelConfigForModel } from '../settings/live-model.js';
+import { liveModelConfigForModel } from '../live-model-config.js';
 import { parseCases, parseModels, parseOut, parseSamples } from './cli-args.js';
 import { EVAL_RETRY_POLICY, prepareEvalLaunch } from './live-launch.js';
 import {
@@ -178,7 +178,7 @@ async function main(argv: readonly string[]): Promise<void> {
 
   const reports = await compareTiers<SurveyModel>(models, {
     // **只換模型 id**：其餘四格是 schema 預設，不跟任何一台部署的設定走——量的是出貨
-    // 那一組設定底下的模型。見 `settings/live-model.ts` 的「eval 不跟這一列走」。
+    // 那一組設定底下的模型。見 `@nexus/plugin-model-live` 的 `config.ts` 的「eval 不跟這一列走」。
     createModel: (modelId) =>
       createLiveModel(liveModelConfigForModel(modelId), undefined, credentials),
     samples,

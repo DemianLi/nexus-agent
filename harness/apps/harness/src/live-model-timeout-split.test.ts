@@ -11,7 +11,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { createLiveModel, LIVE_API_KEY_ENV, StreamIdleTimeoutError } from './live-model.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 
 /** 假端點的兩段等待：吐第一則事件之前等多久、第一則事件之後到下一段之間等多久（毫秒）。 */

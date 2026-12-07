@@ -2,7 +2,7 @@
  * **在真的 serve 上，用 patch 換掉模型提供者，跑一條自訂的工具回合**
  *
  * 做法：一份 patch
- * `insert` 一列腳本提供者（`#settings/scripted-model`，腳本是它的 config）、再把 `agent-default-model` 指過去。整條路是
+ * `insert` 一列腳本提供者（`@nexus/plugin-model-script`，腳本是它的 config）、再把 `agent-default-model` 指過去。整條路是
  * 真的——`runServe` 讀 patch、每條 thread 的 `createCliAgent` 解析選擇列、真的 `present` 工具、真的 wire handler——
  * 唯一換掉的是模型。
  *
@@ -51,7 +51,7 @@ async function presentThenRead(deliverableFilesPatch: string): Promise<Deliverab
     patch,
     `- insert:
     - id: probe-script
-      name: '#settings/scripted-model'
+      name: '@nexus/plugin-model-script'
       config:
         turns:
           - content: '交付。'

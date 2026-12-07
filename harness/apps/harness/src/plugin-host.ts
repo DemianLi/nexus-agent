@@ -21,6 +21,7 @@ import type {
 import { feedbackToken } from '@nexus/feedback';
 import { SANDBOX_MODE_SERVICE_RANGE, sandboxModeToken } from '@nexus/fs';
 import { goalsToken } from '@nexus/goal';
+import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
 import { permissionPresetsToken } from '@nexus/permission-presets';
 import type { ProjectionEntry, ProjectionRegistrations } from '@nexus/projections/provider';
 import { defineToken } from '@nexus/sdk';
@@ -123,6 +124,30 @@ export const HOST_SERVICES: readonly {
  * 段會跨 thread 越疊越多。宿主改在樹的臨界區（{@link FunctionPluginHost.run}）裡 `assemble()` 一次，只留**資料**（快照）。
  */
 export const SYSTEM_PROMPT_SERVICE_RANGE = '^1.0.0';
+
+/**
+ * 模型供應端那幾列提供的兩個服務（`model.provider@1`、`model.catalog@1`）與宿主要的範圍。
+ *
+ * **不從根讀，逐列讀**：出貨清單上 `live-model`、`cli-script` 兩列都提供 `model.provider`，測試還會 `insert` 第三列；
+ * 同名服務在同一棵樹上只能有一個提供者（Cordis 拋 `has been registered`，內核拒後來的那一列），所以 single 的樹給這幾列各開一個
+ * isolate（`plugin-config.ts` 的 `treeInputOf`），宿主照列 id 讀（{@link HostServiceSource.readRow}）。選哪一列由 `agent-default-model` 的
+ * `provider` 決定（`model-provider.ts`）。
+ */
+export const MODEL_ROW_SERVICES: readonly { readonly name: string; readonly range: string }[] = [
+  { name: MODEL_PROVIDER_SERVICE.name, range: '^1.0.0' },
+  { name: MODEL_CATALOG_SERVICE.name, range: '^1.0.0' },
+];
+
+/** 這一列是不是模型供應端：manifest 宣告提供 {@link MODEL_ROW_SERVICES} 之一。 */
+export function isModelRow(row: Pick<TreeRowInput, 'provides'>): boolean {
+  return MODEL_ROW_SERVICES.some(({ name }) => row.provides.includes(name));
+}
+
+/** 一列模型供應端在組 thread 的臨界區裡取到的服務：只有 manifest 宣告提供的那幾格。值是行程內的物件。 */
+export interface ModelRowServices {
+  readonly provider?: object;
+  readonly catalog?: object;
+}
 
 export interface AdoptedService {
   readonly source: string;
@@ -243,7 +268,11 @@ export function checkKernelRow(
 
 /** 一列在樹上的結果。 */
 export type RowVerdict =
-  | ({ readonly kind: 'active' } & RowContributions)
+  | ({
+      readonly kind: 'active';
+      /** 模型供應端那幾列提供的服務（{@link MODEL_ROW_SERVICES}）；別的列沒有這一格。不折進 thread，由組裝根建模型時讀。 */
+      readonly modelServices?: ModelRowServices;
+    } & RowContributions)
   | { readonly kind: 'off' }
   | {
       readonly kind: 'dropped';
@@ -360,6 +389,14 @@ export interface HostServiceSource {
     token: ServiceToken<unknown>,
   ): { value: unknown; provider: string; version: string } | undefined;
   readonly adopted: readonly AdoptedService[];
+  /**
+   * 讀某一列自己提供的服務（{@link MODEL_ROW_SERVICES} 用）：同名服務可能有好幾列各提供一份，從根讀分不出是誰的。
+   * 沒有這一格的來源（測試搭的）就當讀不到。
+   */
+  readRow?(
+    rowId: string,
+    token: ServiceToken<unknown>,
+  ): { value: unknown; provider: string; version: string } | undefined;
   /** 內核還沒接上的列：它們宣告提供的服務取不到不算錯，留給接上之後的組裝判。 */
   readonly rowsAwaitingKernel?: ReadonlySet<string>;
 }
@@ -419,6 +456,7 @@ export async function snapshotOfVerdicts(
   // 宿主取的服務先分：契約版本不合的那一列在這裡判掉，後面三個 `assign*` 只看 `active` 的列，掉了的不會被當成登記者。
   assignServices(source, rows, verdicts);
   await assignSystemPrompt(source, rows, verdicts);
+  assignModelServices(source, rows, verdicts);
   assignProjections(rows, verdicts, registries.projections.entries());
   assignSkillSources(rows, verdicts, registries.skillSources.entries());
   assignCommands(rows, verdicts, registries.commands.entries());
@@ -523,6 +561,7 @@ function assignServices(
   const deliveredElsewhere = new Set([
     ...HOST_SERVICES.map(({ token }) => token.name),
     systemPromptToken.name,
+    ...MODEL_ROW_SERVICES.map(({ name }) => name),
   ]);
   for (const { source: from, name, value } of source.adopted) {
     const owner = rowIdOf.get(from);
@@ -589,6 +628,70 @@ async function assignSystemPrompt(
         message: `${id} 的 ${systemPromptToken.name} 服務取不了快照：${error instanceof Error ? error.message : String(error)}`,
       });
     }
+  }
+}
+
+/**
+ * 取模型供應端那幾列的服務，交給提供它的那一列。**在 `run` 的臨界區裡取**，理由同 {@link assignSystemPrompt}：組 thread 用的是讀清單那一刻的那一份。
+ *
+ * - 只看 manifest 宣告提供 {@link MODEL_ROW_SERVICES} 的、`active` 的列；內核還沒接上的列跳過。
+ * - **宣告了卻取不到**（讀不到、歸屬不是這一列）：判成 `dropped`，寫明原因。不然這一列 `active`，選它的組裝卻拿不到模型。
+ * - 契約版本不在宿主要的範圍裡：判在 `requires`。
+ */
+function assignModelServices(
+  source: HostServiceSource,
+  rows: readonly TreeRowInput[],
+  verdicts: Map<string, RowVerdict>,
+): void {
+  for (const row of rows) {
+    const wanted = MODEL_ROW_SERVICES.filter(({ name }) => row.provides.includes(name));
+    if (wanted.length === 0) continue;
+    const verdict = verdicts.get(row.id);
+    if (verdict?.kind !== 'active' || source.rowsAwaitingKernel?.has(row.id) === true) continue;
+    const id = treeId(row.id);
+    const found: Record<string, object> = {};
+    let problem: { stage: 'apply' | 'requires'; message: string } | undefined;
+    for (const { name, range } of wanted) {
+      const token = defineToken<unknown>(name, '0.0.0');
+      const read = source.readRow?.(row.id, token);
+      if (
+        read === undefined ||
+        read.provider !== id ||
+        typeof read.value !== 'object' ||
+        read.value === null
+      ) {
+        problem = {
+          stage: 'apply',
+          message:
+            `${id} 的 manifest 宣告提供 ${name}，樹上卻取不到它的服務` +
+            (read === undefined
+              ? '（讀不到，或讀到的不是契約服務）'
+              : `（歸屬是 ${read.provider}）`),
+        };
+        break;
+      }
+      const mismatch = hostRangeProblem(token, range, read.provider, read.version);
+      if (mismatch !== undefined) {
+        problem = { stage: 'requires', message: mismatch };
+        break;
+      }
+      found[name] = read.value;
+    }
+    if (problem !== undefined) {
+      verdicts.set(row.id, { kind: 'dropped', ...problem });
+      continue;
+    }
+    verdicts.set(row.id, {
+      ...verdict,
+      modelServices: {
+        ...(found[MODEL_PROVIDER_SERVICE.name] !== undefined && {
+          provider: found[MODEL_PROVIDER_SERVICE.name],
+        }),
+        ...(found[MODEL_CATALOG_SERVICE.name] !== undefined && {
+          catalog: found[MODEL_CATALOG_SERVICE.name],
+        }),
+      },
+    });
   }
 }
 

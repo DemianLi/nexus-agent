@@ -57,7 +57,7 @@ export type ScenarioId = 's1' | 's2' | 's3' | 's4';
 
 export const SCENARIO_IDS: readonly ScenarioId[] = ['s1', 's2', 's3', 's4'];
 
-/** 腳本模型的一格，欄位照 `#settings/scripted-model`。 */
+/** 腳本模型的一格，欄位照 `@nexus/plugin-model-script`。 */
 export interface ScriptTurn {
   readonly content: string;
   readonly toolCalls?: readonly { readonly name: string; readonly args: Record<string, unknown> }[];

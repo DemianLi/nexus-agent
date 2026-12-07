@@ -3,7 +3,7 @@
  *
  * **型錄的來源是設定，不去問端點有哪些模型**；每一筆帶 `id`、`contextWindow`、`maxTokens`（設了就是這顆每次請求的預設輸出上限）、
  * `input`、`reasoningEfforts` 與 `compat`；`models` 整份取代型錄，不是逐筆合併。
- * 只有查詢與解析在這裡，不裝功能；設定的邊界在 `settings/live-model.ts`。
+ * 只有查詢與解析在這裡，不裝功能；設定的邊界在 `config.ts`。
  *
  * ## 欄位的設計
  *

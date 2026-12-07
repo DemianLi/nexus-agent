@@ -38,6 +38,7 @@
 
 import { sessionPersistencePlugin } from '@nexus/core';
 import type { NexusPlugin } from '@nexus/core';
+import { LIVE_MODEL_ID, liveModelConfigSchema } from '@nexus/model';
 
 import { accountPolicyPlugin } from './settings/account-policy.js';
 import { accountSessionPlugin } from './settings/account-session.js';
@@ -48,7 +49,6 @@ import { downlinkPlugin } from './settings/downlink.js';
 import { embedLoginPlugin } from './settings/embed-login.js';
 import { goalRoundCapPlugin } from './settings/goal-round-cap.js';
 import { threadDeletionStorePlugin } from './settings/thread-deletion-store.js';
-import { liveModelPlugin } from './settings/live-model.js';
 import { attachmentImagesPlugin } from './settings/attachment-images.js';
 import { hostToolsPlugin } from './settings/host-tools.js';
 import { loggerConsolePlugin } from './settings/logger-console.js';
@@ -73,9 +73,9 @@ import type { RowReloadClass } from './plugin-row-rules.js';
 export type RowClass = RowReloadClass;
 
 /**
- * 起動期讀一次的那幾顆（`startupSetting`／`startupEntryMounted` 的呼叫者在 `serve-run.ts` 起動那一段）。
+ * 起動期讀一次的那幾顆**只講設定的列**（`startupSetting`／`startupEntryMounted` 的呼叫者在 `serve-run.ts` 起動那一段）。
  *
- * **`startup-read` 這一類只從這份名單來**，分類表不抄：兩邊各寫一次就是兩份真相。
+ * 起動期讀的**插件列**（`startupRowConfig` 的呼叫者）不在這裡，在 {@link STARTUP_READ_ROWS}；兩份合起來是 {@link STARTUP_READERS}。
  */
 export const STARTUP_READ_PLUGINS: readonly NexusPlugin<unknown>[] = [
   browserSessionPlugin,
@@ -89,7 +89,6 @@ export const STARTUP_READ_PLUGINS: readonly NexusPlugin<unknown>[] = [
   toolResultStashPlugin,
   spillPolicyPlugin,
   backgroundSubagentsPlugin,
-  liveModelPlugin,
   subagentModelSelectionPlugin,
   threadTitleLlmPlugin,
   threadSearchPlugin,
@@ -108,8 +107,36 @@ export const STARTUP_READ_PLUGINS: readonly NexusPlugin<unknown>[] = [
   processModelPlugin,
 ] as readonly NexusPlugin<unknown>[];
 
+/** 起動期讀的插件列各自的 `Config`，鍵是 manifest id。 */
+const STARTUP_READ_ROW_CONFIGS: ReadonlyMap<
+  string,
+  NonNullable<NexusPlugin<unknown>['Config']>
+> = new Map([[LIVE_MODEL_ID, liveModelConfigSchema]]);
+
+/**
+ * 起動期讀一次的**插件列**：`ROW_RULES` 上 `startup-read`、specifier 是 `@nexus/plugin-*` 的那幾列（今天只有 `live-model`），各配它的 `Config`，
+ * 形狀同 {@link STARTUP_READ_PLUGINS} 的一顆，好讓快照與待重啟的判定用同一支讀（`startupSetting` 照名字找，插件列的名字就是 manifest id）。
+ *
+ * @throws 表上有這樣一列卻沒配 `Config`。
+ */
+export const STARTUP_READ_ROWS: readonly NexusPlugin<unknown>[] = ROW_RULES.filter(
+  (rule) => rule.reload === 'startup-read' && rule.specifier.startsWith('@nexus/plugin-'),
+).map((rule) => {
+  const Config = STARTUP_READ_ROW_CONFIGS.get(rule.pluginName);
+  if (Config === undefined) {
+    throw new Error(`${rule.id} 是起動期讀的插件列，plugin-row-classes.ts 卻沒有配它的 Config`);
+  }
+  return { name: rule.pluginName, Config, apply: () => undefined };
+});
+
+/** 起動期讀的全部：{@link STARTUP_READ_PLUGINS} 與 {@link STARTUP_READ_ROWS}。快照與待重啟的判定照這一份。 */
+export const STARTUP_READERS: readonly NexusPlugin<unknown>[] = [
+  ...STARTUP_READ_PLUGINS,
+  ...STARTUP_READ_ROWS,
+];
+
 export interface RowClassEntry {
-  /** 只會是 `next-thread` 或 `mount-restart`；`startup-read` 由 {@link STARTUP_READ_PLUGINS} 決定。 */
+  /** 只會是 `next-thread` 或 `mount-restart`；`startup-read` 由 `ROW_RULES` 的 `reload` 決定。 */
   readonly class: Exclude<RowClass, 'startup-read'>;
   /** 要讀的人注意的一句；沒有就省略。`mount-restart` 一律要寫理由。 */
   readonly note?: string;
@@ -118,7 +145,7 @@ export interface RowClassEntry {
 /**
  * 出貨清單（`cordis.yml`、`cordis.serve.yml`）每一列的分類，以列 id 為鍵。
  *
- * **起動期讀的那幾列不在這張表上**，它們由 {@link STARTUP_READ_PLUGINS} 決定。
+ * **起動期讀的那幾列不在這張表上**，它們由 {@link classOfRow} 照 `ROW_RULES` 的 `reload` 判。
  * 表上沒有的列（使用者 `insert` 進來的）一律當 `next-thread`：重讀會讓它掛上。
  */
 export const ROW_CLASSES: ReadonlyMap<string, RowClassEntry> = new Map(
@@ -145,7 +172,7 @@ export const ROW_CLASSES: ReadonlyMap<string, RowClassEntry> = new Map(
 export function classOfRow(id: string, pluginName: string | undefined): RowClass {
   if (
     pluginName !== undefined &&
-    STARTUP_READ_PLUGINS.some((plugin) => plugin.name === pluginName)
+    ROW_RULES.some((rule) => rule.reload === 'startup-read' && rule.pluginName === pluginName)
   ) {
     return 'startup-read';
   }

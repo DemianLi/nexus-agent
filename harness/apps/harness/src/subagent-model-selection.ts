@@ -10,7 +10,7 @@
  * ## 範圍（照 docs/plugin-contract.md〈偏離〉 登記）
  *
  * - **沒有 `provider`**：我們只有一個端點，路由就是型錄 id。
- * - **推理等級就是型錄宣告過的那幾級**：`off` 以外的等級宣告得出來就送得出去（型錄載入時擋掉送不出去的，見 `model-catalog.ts`），
+ * - **推理等級就是型錄宣告過的那幾級**：`off` 以外的等級宣告得出來就送得出去（型錄載入時擋掉送不出去的，見 `@nexus/model` 的 `live/catalog.ts`），
  *   `off` 沒有 chat template 參數時什麼都不送。`default` 等於沒給：送那顆的 `defaultEffort`，
  *   沒寫就什麼都不送；解析時就丟掉，讓圖快取鍵不因為「寫了 default」多出一張一樣的圖。模型宣告了任何等級就收，不必宣告 `default` 本身。
  * - **`list_subagent_models` 兩層**：無參數列授權清單；帶 `model` 看那顆的推理等級。
@@ -19,8 +19,8 @@
  */
 
 import type { ModelChoice } from './background-subagents.js';
-import { declaredEfforts, findModelEntry } from './model-catalog.js';
-import type { ModelEntry } from './model-catalog.js';
+import { declaredEfforts, findModelEntry } from '@nexus/model';
+import type { ModelEntry } from '@nexus/model';
 
 /** 這個會話的選模型設定：授權清單、root 的模型、型錄。 */
 export interface ModelSelectionConfig {

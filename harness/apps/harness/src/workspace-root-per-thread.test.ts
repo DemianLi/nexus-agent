@@ -51,7 +51,7 @@ function scratch(prefix: string): string {
 /** 腳本：第一輪寫一個檔，第二輪交付 `probe.md`，第三輪收尾。 */
 const SCRIPT = `- insert:
     - id: probe-script
-      name: '#settings/scripted-model'
+      name: '@nexus/plugin-model-script'
       config:
         turns:
           - content: ''

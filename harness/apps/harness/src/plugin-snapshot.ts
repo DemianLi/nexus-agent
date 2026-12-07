@@ -76,7 +76,7 @@ import type { PluginEntry } from '@nexus/core';
 import { writeAtomic } from './atomic-file.js';
 import { resolveHarnessHome } from './harness-home.js';
 import type { ConfigEntry, LayerReport, StartupDrop } from './plugin-config.js';
-import { classOfRow, STARTUP_READ_PLUGINS } from './plugin-row-classes.js';
+import { classOfRow, STARTUP_READERS } from './plugin-row-classes.js';
 import type { RowClass } from './plugin-row-classes.js';
 import type { LiveVersionRows } from './plugin-live-versions.js';
 import { declarationSignature, rowKey, snapshotOf, snapshotsDiffer } from './plugin-row-state.js';
@@ -333,7 +333,7 @@ function syncOf(input: {
   if (kind === 'startup-read') {
     // 起動期讀進去的是**值**：比解析後的值與掛沒掛，不比宣告字串（明寫一個等於預設的值不算變）。
     // 判定與日誌那一句同一支（`snapshotsDiffer`），不另算一套。
-    const plugin = STARTUP_READ_PLUGINS.find((candidate) => candidate.name === input.pluginName);
+    const plugin = STARTUP_READERS.find((candidate) => candidate.name === input.pluginName);
     if (plugin === undefined) return 'same';
     return snapshotsDiffer(
       snapshotOf(input.running.plugins, plugin),

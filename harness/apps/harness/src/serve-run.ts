@@ -39,7 +39,7 @@ import type { ThreadProfile } from './embed/profile.js';
 import { headerFieldsOf, latestThreadOfLogin, ownerOfHeader } from './embed/thread-owner.js';
 import type { ThreadOwner } from './embed/thread-owner.js';
 import type { EmbedThreadOwner } from './embed/thread-owner.js';
-import { singleDigitModelIds } from './model-catalog.js';
+import { singleDigitModelIds } from '@nexus/model';
 import type {
   PluginEntry,
   ResumedStoredSession,
@@ -207,9 +207,9 @@ import { createRequestGate } from './request-gate.js';
 import { formatRipgrepDisclosure, ripgrepStatus } from './rg-path.js';
 import { mcpGuardNotice } from './mcp-sandbox.js';
 import { productSandboxStatus, reportSandboxTo } from './tool-launcher.js';
-import { liveModelPlugin } from './settings/live-model.js';
-import { startupEntryMounted, startupSetting } from './settings/startup.js';
-import { STARTUP_READ_PLUGINS } from './plugin-row-classes.js';
+import { LIVE_MODEL_ID, liveModelConfigSchema } from '@nexus/model';
+import { startupEntryMounted, startupRowConfig, startupSetting } from './settings/startup.js';
+import { STARTUP_READERS } from './plugin-row-classes.js';
 import {
   createPluginSnapshotWriter,
   describeSnapshot,
@@ -1212,7 +1212,7 @@ async function startServer(
   // 真實供應商的五個連線值。**model 是一條 thread 一顆**（下面每次 `createCliAgent` 各建
   // 一顆），但設定是 server 的性質：解在這裡，設定寫壞的話在 server 起來之前就失敗，而不是等到
   // 第一條 thread；啟動時印的模型名也從這一份來。
-  const liveModel = startupSetting(plugins, liveModelPlugin);
+  const liveModel = startupRowConfig(plugins, LIVE_MODEL_ID, liveModelConfigSchema);
   // 這一把 key 來自哪一層：只講名字與來源、不含值；名字是 `live-model` 那一列的 `apiKeyEnv`，所以讀完設定才印。
   // 排在拿到 home 鎖之後（`runServe` 先拿鎖才進 `startServer`）、任何模型建構與請求之前。
   // 舊位置搬家檢查也在這裡、用同一個名字：設定要的那把找不到、而舊位置的 `.env` 還在才失敗；在 `startServer` 裡拋，鎖與根照一般的起不來路徑收。
@@ -1409,7 +1409,7 @@ async function startServer(
     recorder: failureRecorder,
     audit,
     // 起動期讀的那幾列：名單與分類表同一份（`plugin-row-classes.ts`），上面 `startupSetting` 那幾行讀的就是它們。
-    startupRead: STARTUP_READ_PLUGINS,
+    startupRead: STARTUP_READERS,
     ...(options.front !== undefined && {
       startupReadEffect:
         '這一列在每個對話行程起動時讀一次：之後起來的對話行程用新值，已經起著的（含預熱池）照舊，要全部生效就重啟 serve',
