@@ -50,6 +50,16 @@ SPAWNER_RELEASE = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/${{ env.
 PER_THREAD_ENV = {'NEXUS_E2E_PROCESS_MODEL': 'per-thread', 'NEXUS_SUPERVISOR_BIN': SPAWNER_RELEASE + 'nexus-supervisor'}
 
 
+PER_THREAD_REPRESENTATIVES = (
+    'serve-browser-auth',
+    'serve-plugin-journal',
+    'serve-session-references',
+    'serve-thread-fork',
+    'serve-thread-reread',
+    'goal-server-closing-wire',
+)
+
+
 def load(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding='utf-8'))
 
@@ -746,7 +756,7 @@ class SandboxSpawner(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑內容搜尋')
         self.assertEqual(
             step['run'],
-            "pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-search -t '批次窗口裡的那一句都搜得到'",
+            "pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-search -t '批次窗口裡的那一句都搜得到' --testTimeout=60000",
         )
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 
@@ -755,9 +765,19 @@ class SandboxSpawner(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑刪除碰到分叉')
         self.assertEqual(
             step['run'],
-            'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork-deletion src/serve-fork-stash-deleted',
+            'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork-deletion src/serve-fork-stash-deleted --testTimeout=60000',
         )
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+
+    def test_representative_files_run_under_per_thread_only_in_the_full_run(self) -> None:
+        """代表檔各有一步用 per-thread 跑（#2341）：只在合併後完整一輪跑，PR 上 skipped、不擋合併；start 放寬到 60 秒；env 要釘，理由同上。"""
+        for path in PER_THREAD_REPRESENTATIVES:
+            with self.subTest(path=path):
+                step = next(s for s in self.job['steps'] if s.get('name') == f'per-thread 跑 {path}')
+                self.assertEqual(step['run'], f'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/{path}.test.ts --testTimeout=60000')
+                self.assertEqual(step.get('if'), 'inputs.full')
+                self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+                self.assertTrue((ROOT / f'harness/apps/harness/src/{path}.test.ts').is_file())
 
     def test_per_thread_thread_search_filter_matches_one_test(self) -> None:
         """`-t` 篩不到任何一支時 vitest 4 回 exit 0（全部 skipped），測試改名後這一步會靜靜變綠：名字要恰好對到一支 it。"""
