@@ -153,7 +153,11 @@ impl State {
             .pending
             .len()
             .saturating_sub(self.longest.saturating_sub(1));
-        while safe > 0 && safe < self.pending.len() && is_continuation(self.pending[safe]) {
+        // 一個字元最多四個位元組：退三步就到字元開頭；不合法的 UTF-8 也最多退三步，留住的那一段才有上限。
+        for _ in 0..3 {
+            if safe == 0 || safe >= self.pending.len() || !is_continuation(self.pending[safe]) {
+                break;
+            }
             safe -= 1;
         }
         // 從 `safe` 之前開始的命中，最長也在 `pending` 裡結束：延到它結束，整個一起遮。
@@ -352,7 +356,6 @@ mod tests {
 
     #[test]
     fn 值被尾段上限切開也不留半截原文() {
-        // 值跨在 4 KiB 的切點上：先遮後截，切到的是 `***`，不是值的後半。
         for pad in 0..SECRET.len() + 2 {
             let mut text = format!("{SECRET}{}", "x".repeat(MAX_BYTES - pad));
             text.push('\n');
@@ -392,6 +395,20 @@ mod tests {
         }
         let shown = tail.text();
         assert!(shown.len() <= MAX_BYTES && !shown.contains(SECRET));
+    }
+
+    #[test]
+    fn 不合法的_utf8_一直寫也不超過上限() {
+        let tail = StderrTail::new([SECRET]);
+        let chunk = vec![0x80_u8; 8 * 1024];
+        for _ in 0..200 {
+            tail.push(&chunk);
+            assert!(
+                tail.held_bytes() <= MAX_BYTES + SECRET.len() + 3,
+                "{}",
+                tail.held_bytes()
+            );
+        }
     }
 
     #[test]

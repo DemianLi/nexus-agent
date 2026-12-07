@@ -904,7 +904,6 @@ mod bridge {
         }
     }
 
-    /// `within` 之內收到的日誌行裡，第一個含 `needle` 的。
     fn log_line(bridge: &Bridge, needle: &str, within: Duration) -> Option<String> {
         let deadline = Instant::now() + within;
         loop {

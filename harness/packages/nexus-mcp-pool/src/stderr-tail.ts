@@ -69,7 +69,11 @@ export class StderrTail {
   push(bytes: Uint8Array): void {
     const pending = Buffer.concat([this.#pending, bytes]);
     let safe = Math.max(0, pending.length - Math.max(0, this.#longest - 1));
-    while (safe > 0 && safe < pending.length && isContinuation(pending[safe]!)) safe -= 1;
+    // 一個字元最多四個位元組：退三步就到字元開頭；不合法的 UTF-8 也最多退三步，留住的那一段才有上限。
+    for (let back = 0; back < 3; back += 1) {
+      if (safe === 0 || safe >= pending.length || !isContinuation(pending[safe]!)) break;
+      safe -= 1;
+    }
     // 從 `safe` 之前開始的命中，最長也在 `pending` 裡結束：延到它結束，整個一起遮。
     for (const [start, end] of spans(pending, this.#patterns)) {
       if (start < safe && end > safe) safe = end;

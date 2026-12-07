@@ -306,7 +306,6 @@ async fn connect_stdio(
         .map_err(fail)
 }
 
-/// stdio server 自己斷掉時記的那一筆：哪一台、它的 stderr 尾段、寫去哪。
 struct Died {
     server: String,
     tail: StderrTail,

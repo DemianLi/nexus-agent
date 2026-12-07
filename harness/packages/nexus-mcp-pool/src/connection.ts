@@ -50,6 +50,22 @@ export async function connectGeneration(
   const calls = new Map<string, ToolCall>();
   const generation = generationOf(calls, client);
   onAttached?.(generation.closed);
+  try {
+    return await listed(client, generation, calls, config, elicitation, redactor);
+  } catch (error) {
+    await failureLogs.get(client)?.(redactor.scrubText(String(error)));
+    throw error;
+  }
+}
+
+async function listed(
+  client: Client,
+  generation: Generation,
+  calls: Map<string, ToolCall>,
+  config: McpServerConfig,
+  elicitation: boolean,
+  redactor: Redactor,
+): Promise<ListedGeneration> {
   const tools = await listAllTools(client, config.serverName, redactor);
   for (const tool of tools) {
     calls.set(
@@ -187,12 +203,15 @@ function rejectTaskRequired(rawName: string, redactor: Redactor): ToolCall {
     );
 }
 
+/** `openClient` 連上的 stdio client：握手之後的步驟（列工具、指引上限）失敗時，錯誤連同 stderr 尾段寫進日誌。 */
+const failureLogs = new WeakMap<Client, (message: string) => Promise<void>>();
+
 /**
  * 開一個 SDK client 並連上這台 server。`track` 在連線之前就拿到 client：握手卡住時，呼叫端收得掉它。連不上就收掉 client 與 transport 再拋，
  * 拋的錯誤訊息與 `cause` 已遮掉網址的帳密、query、fragment 與這份連線的憑證值。`redactor` 省略就照 `credentials` 現建。
  *
- * stdio 的 stderr 接成管線交給 {@link StderrTail}（不繼承到這個行程的 stderr）：只留遮過的尾段，連不上時把錯誤連同尾段寫進 `log`；
- * 連上之後 server 自己斷掉（不是這邊收的）也寫一筆。stderr 沒有輸出就不寫。拋出去的錯誤不帶尾段：它會進插件失敗紀錄、經 `warning` 上 wire。`log` 省略就不寫。
+ * stdio 的 stderr 接成管線交給 {@link StderrTail}（不繼承到這個行程的 stderr）：只留遮過的尾段，連不上、或連上之後在 {@link connectGeneration} 列工具或指引上限失敗時，把錯誤連同尾段寫進 `log`；
+ * 連上之後 server 自己斷掉（不是這邊收的）也寫一筆。stderr 沒有輸出就不寫。拋出去的錯誤不帶尾段：它會變成插件的警告，寫了 `failOnStartupError` 時讓那一列掛不上、可能記進插件變更紀錄的 `failed`（`plugin-failure-recorder.ts`）。`log` 省略就不寫。
  */
 export async function openClient(
   config: McpServerConfig,
@@ -237,6 +256,11 @@ export async function openClient(
         cause: redactor.empty ? error : scrubbedCopy(error, redactor.scrubText),
       });
     }
+    failureLogs.set(client, async (message) => {
+      await tail.settled();
+      const shown = tail.shown();
+      if (shown !== undefined) log(`${message}；stderr 尾段（遮過）：${shown}`);
+    });
     client.onclose = () => {
       if (closing) return;
       void tail.settled().then(() => {

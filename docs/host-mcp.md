@@ -208,7 +208,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 起行程：`std::process::Command`，stdin、stdout 轉成 tokio 的非阻塞管線（`tokio::net::unix::pipe`，底下是 `AsyncFd`）交給 rmcp 的 `AsyncRwTransport`；沒有新相依、沒有新 feature。
 - **stderr 只留遮過的尾段**（#3802，`mcp/stderr_tail.rs`）：接成管線持續讀走（server 一直寫也不會積滿、卡住），只留最後 20 行、最多 4 KiB（取先到的）。
   `env` 的每個值與 `args` 的每個參數，長度至少 8 個 code point 的，換成 `***`；先遮後截，值被切在兩次讀取之間或被上限切開都不留半截。
-  只寫進伺服器日誌（錯誤級，前綴 `nexus-host: mcp 錯誤`）：連不上時，那筆連線錯誤後面接 `stderr 尾段（遮過）：…`；連上之後 server 自己斷掉（不是這邊收的）記一筆「`stdio server "<名字>" 的連線斷了`」帶尾段。stderr 沒有輸出就不另記。
+  只寫進伺服器日誌（錯誤級，前綴 `nexus-host: mcp 錯誤`）：連不上時另記一筆，連線錯誤的原文後面接 `；stderr 尾段（遮過）：…`；連上之後 server 自己斷掉（不是這邊收的）記一筆「`stdio server "<名字>" 的連線斷了`」帶尾段。stderr 沒有輸出就不另記。
   回給對話行程的錯誤（`open` 的 `warning`）不帶尾段，所以不上 wire、模型看不到。只保證 `env` 與 `args` 這兩處：server 自己從設定檔或別處讀進來的秘密遮不到（[`operations.md`](operations.md)〈MCP 伺服器的 stderr〉）。
   TS 自己連的路（`single`、CLI）照同一套規則（`@nexus/mcp-pool` 的 `stderr-tail.ts`），兩邊跑 `credentials-vectors.json` 的 `stderrTail[]`。
 - 收線：transport 關了（stdin 跟著關）之後等子行程自己結束 2 秒，沒結束就對整組 SIGTERM，再等領頭最多 2 秒，之後對整組 SIGKILL（領頭已結束也送，收掉剩下的子孫），SIGKILL 之後等 `wait` 最多 0.5 秒（`KILL_WAIT`），合計 4.5 秒（`REAP_BUDGET`）。`Generation::close` 回來時領頭已經收掉、不留殭屍，子孫只收到訊號、不等它們結束；唯一例外是 SIGKILL 之後 0.5 秒內還沒結束（行程卡在不可中斷的睡眠），那時記一行錯誤、不再等，`wait` 由阻塞執行緒自己做完。輪詢間隔 20 ms，最壞約 4.5 秒再加兩個輪詢間隔。

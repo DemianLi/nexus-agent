@@ -1,12 +1,7 @@
-/**
- * stdio server 的 stderr 尾段：共用樣本（同 Rust 宿主的 `stderr_tail.rs`）、上限、先遮後截，再用真的 `/bin/sh` 假 server 走一次
- * {@link openClient}：連不上時日誌帶著遮過的那一行、拋出的錯誤不帶；一直寫 stderr 不會卡住握手；連上之後掛掉，日誌記一筆帶尾段的。
- */
-
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { openClient } from './connection.js';
+import { attemptsOn, openClient } from './connection.js';
 import { serverConfig } from './server-config.fixture.js';
 import { MAX_BYTES, MAX_LINES, StderrTail } from './stderr-tail.js';
 
@@ -92,6 +87,15 @@ describe('stderr 尾段', () => {
     expect(shown).not.toContain(SECRET);
   });
 
+  it('不合法的 UTF-8 一直寫也不超過上限', () => {
+    const tail = new StderrTail([SECRET]);
+    const chunk = Buffer.alloc(8 * 1024, 0x80);
+    for (let i = 0; i < 200; i += 1) {
+      tail.push(chunk);
+      expect(tail.heldBytes()).toBeLessThanOrEqual(MAX_BYTES + SECRET.length + 3);
+    }
+  });
+
   it('日誌的形式是一行', () => {
     expect(fed([], ['a\nb\u001b[31m\n']).shown()).toBe('"a\\nb\\u001b[31m"');
     expect(new StderrTail([]).shown()).toBeUndefined();
@@ -105,9 +109,15 @@ const FIXTURE_SERVER = fileURLToPath(
 const SERVE = `exec "$NODE" --import tsx "$FIXTURE"`;
 
 /** `script` 當 `/bin/sh -c` 跑，`$1` 是 {@link ARG_SECRET}，環境裡的 `FAKE_SECRET` 是 {@link SECRET}、`ENV_PLAIN` 是沒標成憑證的長字面值。 */
-function stdioConfig(script: string): Parameters<typeof openClient>[0] {
+function stdioConfig(
+  script: string,
+  extra: { env?: Record<string, string>; maxInstructionBytes?: number } = {},
+): Parameters<typeof openClient>[0] {
   return serverConfig({
     serverName: 'fake',
+    ...(extra.maxInstructionBytes !== undefined && {
+      maxInstructionBytes: extra.maxInstructionBytes,
+    }),
     connection: {
       transport: 'stdio',
       command: '/bin/sh',
@@ -118,6 +128,7 @@ function stdioConfig(script: string): Parameters<typeof openClient>[0] {
         ENV_PLAIN: 'env-plain-long-1',
         NODE: process.execPath,
         FIXTURE: FIXTURE_SERVER,
+        ...extra.env,
       },
     },
   });
@@ -181,6 +192,29 @@ ${SERVE}`;
     expect(shown.split('\n').length).toBeLessThanOrEqual(MAX_LINES);
     await client.close();
   }, 20_000);
+
+  it('握手之後列工具或指引上限失敗：日誌帶著遮過的尾段，拋出的錯誤不帶', { timeout: 20_000 }, async () => {
+    const logged: string[] = [];
+    const attempts = attemptsOn(
+      stdioConfig(`echo "booting $FAKE_SECRET" >&2\n${SERVE}`, {
+        env: { FIXTURE_INSTRUCTIONS: 'x'.repeat(200) },
+        maxInstructionBytes: 40,
+      }),
+      false,
+      new Map(),
+      undefined,
+      (line) => logged.push(line),
+    );
+    const thrown = await attempts.first().catch((error: unknown) => error as Error);
+    await attempts.close();
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toContain('maxInstructionBytes');
+    expect((thrown as Error).message).not.toContain('booting');
+    const line = logged.find((entry) => entry.includes('maxInstructionBytes'));
+    expect(line, JSON.stringify(logged)).toBeDefined();
+    expect(line).toContain('stderr 尾段（遮過）："booting ***"');
+    expect(line).not.toContain(SECRET);
+  });
 
   it('這邊收掉的連線不記「連線斷了」', { timeout: 20_000 }, async () => {
     const logged: string[] = [];
