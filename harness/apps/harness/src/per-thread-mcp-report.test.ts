@@ -220,8 +220,8 @@ describe('mcpProbePlugins（#3861）', () => {
     const droppedMcp = entry('mcp-dropped');
     const shipped = entry('todo');
     const userRow = entry('probe');
-    const userProvider = entry('scripted-model', 'my-model');
-    const otherProvider = entry('scripted-model', 'spare-model');
+    const userProvider = entry('model-script', 'my-model');
+    const otherProvider = entry('model-script', 'spare-model');
     const selection: PluginEntry = {
       plugin: defaultModelPlugin as PluginEntry['plugin'],
       config: { provider: 'my-model' },
@@ -232,8 +232,8 @@ describe('mcpProbePlugins（#3861）', () => {
         [droppedMcp, { id: 'mcp-bad', module: MCP_PLUGIN_MODULE }],
         [shipped, { id: 'todo', module: '@nexus/plugin-todo' }],
         [userRow, { id: 'probe', module: './probe.ts' }],
-        [userProvider, { id: 'my-model', module: '#settings/scripted-model' }],
-        [otherProvider, { id: 'spare-model', module: '#settings/scripted-model' }],
+        [userProvider, { id: 'my-model', module: '@nexus/plugin-model-script' }],
+        [otherProvider, { id: 'spare-model', module: '@nexus/plugin-model-script' }],
         [selection, { id: 'agent-default-model', module: '#settings/default-model' }],
       ]),
     };
@@ -348,7 +348,7 @@ describe('mcpProbePlugins（#3861）', () => {
   it('agent-default-model 指到使用者插的提供者：報告那一次照樣組得起來', async () => {
     const { afterProbe, lines } = await serveLikeProbe([
       '    - id: my-model',
-      "      name: '#settings/scripted-model'",
+      "      name: '@nexus/plugin-model-script'",
       '      config:',
       '        turns:',
       '          - content: 好',
