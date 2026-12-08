@@ -55,7 +55,11 @@ async function seed(url: string): Promise<void> {
   });
   expect(created.status()).toBe(200);
   await dev.dispose();
-  const buyer = await apiAs(origin, { id: BUYER.id, password: 'e2e-initial-pass-01' }, BUYER.password);
+  const buyer = await apiAs(
+    origin,
+    { id: BUYER.id, password: 'e2e-initial-pass-01' },
+    BUYER.password,
+  );
   for (const id of USERS) {
     const user = await buyer.post('auth/accounts', {
       data: { id, role: 'user', password: USER_PASSWORD },
