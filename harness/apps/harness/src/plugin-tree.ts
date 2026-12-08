@@ -171,7 +171,7 @@ const resolveBareSpecifier = (specifier: string): string => import.meta.resolve(
  * 讀不出字串型的 `provider` 與 `contractVersion` 的不是契約服務，不認。
  */
 function readHostService(
-  root: Context,
+  root: Pick<Context, 'get'>,
   token: ServiceToken<unknown>,
 ): { value: unknown; provider: string; version: string } | undefined {
   const value = root.get(token.name) as
@@ -597,6 +597,16 @@ export class PluginTree implements FunctionPluginHost {
     for (const row of rows) verdicts.set(row.id, await this.#verdictOf(root, row));
     return snapshotOfVerdicts(rows, verdicts, this.#registries, {
       read: (token) => readHostService(root, token),
+      // 那幾列各在自己的 isolate 裡提供（`treeInputOf`），從那一列的 context 讀才看得到。
+      readRow: (rowId, token) => {
+        let entry;
+        try {
+          entry = root.loader.resolve(treeId(rowId));
+        } catch {
+          return undefined;
+        }
+        return readHostService(entry.ctx, token);
+      },
       adopted: [],
     });
   }

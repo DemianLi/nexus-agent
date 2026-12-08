@@ -381,7 +381,7 @@ describe('判定的幾支函式', () => {
     const rows = new Map([
       [todo, { id: 'todo', module: '@nexus/plugin-todo' }],
       [browser, { id: 'browser-session', module: '#settings/browser-session' }],
-      [live, { id: 'live-model', module: '#settings/live-model' }],
+      [live, { id: 'live-model', module: '@nexus/plugin-model-live' }],
     ]);
     expect([...optionalEntriesOf({ rows }, { live: false })]).toEqual([todo, live]);
     expect([...optionalEntriesOf({ rows }, { live: true })]).toEqual([todo]);

@@ -3,7 +3,7 @@
  *
  * **型錄的來源是設定，不去問端點有哪些模型**；每一筆帶 `id`、`contextWindow`、`maxTokens`（設了就是這顆每次請求的預設輸出上限）、
  * `input`、`reasoningEfforts` 與 `compat`；`models` 整份取代型錄，不是逐筆合併。
- * 只有查詢與解析在這裡，不裝功能；設定的邊界在 `settings/live-model.ts`。
+ * 只有查詢與解析在這裡，不裝功能；設定的邊界在 `config.ts`。
  *
  * ## 欄位的設計
  *
@@ -30,6 +30,8 @@
  */
 
 import { z } from 'zod';
+
+import { declareSubmitChecks } from './submit-checks.js';
 
 /** 保留的等級名：等於沒指定等級。見檔頭。 */
 export const DEFAULT_EFFORT = 'default';
@@ -83,8 +85,9 @@ const modelEntryFields = z.strictObject({
       z.literal(false),
       z.record(z.string(), z.string().nullable()),
       // YAML 寫了 `reasoningEfforts:` 卻沒給值會是 `null`。它跟 `{}` 併成同一則訊息；這裡讓它過了欄位這一層，
-      // 由下面的 `superRefine` 帶 id 拒收（欄位層的 union 錯誤只有 `Invalid input`，沒有指名是哪一顆）。型別是 `never`：拒收之後不會有 `null` 流到消費者。
-      z.null().transform((value) => value as never),
+      // 由下面的 `superRefine` 帶 id 拒收（欄位層的 union 錯誤只有 `Invalid input`，沒有指名是哪一顆）。拒收之後不會有 `null` 流到消費者，
+      // 所以輸出型別是 `never`。不用 `.transform` 改型別：表單帶不出轉換（設定表單一致性格），這裡只在型別上收窄。
+      z.null() as unknown as z.ZodType<never, null>,
     ])
     .optional(),
   /**
@@ -119,61 +122,67 @@ const modelEntryFields = z.strictObject({
  * `reasoningEfforts` 做三條檢查：
  * 空 dict 拒收、`off` 以外的等級不能留空（沒有線上的寫法）、值不能是空字串。放在條目這一層，因為 record 那一支拿不到 `id`，訊息要指名是哪一顆。
  */
-export const modelEntrySchema = modelEntryFields.superRefine((entry, context) => {
-  const efforts = entry.reasoningEfforts;
-  if (entry.defaultEffort !== undefined) {
-    const declared = efforts !== undefined && efforts !== false && (efforts as unknown) !== null;
-    if (entry.defaultEffort === DEFAULT_EFFORT) {
-      context.addIssue({
-        code: 'custom',
-        path: ['defaultEffort'],
-        message: `模型 "${entry.id}" 的 defaultEffort 不能是 default：要用模型自己的預設，整格不寫`,
-      });
-    } else if (!declared || !Object.hasOwn(efforts, entry.defaultEffort)) {
-      context.addIssue({
-        code: 'custom',
-        path: ['defaultEffort'],
-        message: `模型 "${entry.id}" 的 defaultEffort "${entry.defaultEffort}" 不在 reasoningEfforts 宣告的等級裡`,
-      });
+export const modelEntrySchema = modelEntryFields
+  .superRefine((entry, context) => {
+    const efforts = entry.reasoningEfforts;
+    if (entry.defaultEffort !== undefined) {
+      const declared = efforts !== undefined && efforts !== false && (efforts as unknown) !== null;
+      if (entry.defaultEffort === DEFAULT_EFFORT) {
+        context.addIssue({
+          code: 'custom',
+          path: ['defaultEffort'],
+          message: `模型 "${entry.id}" 的 defaultEffort 不能是 default：要用模型自己的預設，整格不寫`,
+        });
+      } else if (!declared || !Object.hasOwn(efforts, entry.defaultEffort)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['defaultEffort'],
+          message: `模型 "${entry.id}" 的 defaultEffort "${entry.defaultEffort}" 不在 reasoningEfforts 宣告的等級裡`,
+        });
+      }
     }
-  }
-  if (efforts === undefined || efforts === false) return;
-  // 欄位型別排除了 `null`（見 `reasoningEfforts` 那一格），所以比較要先放寬。
-  if ((efforts as unknown) === null || Object.keys(efforts).length === 0) {
-    context.addIssue({
-      code: 'custom',
-      path: ['reasoningEfforts'],
-      message: `模型 "${entry.id}" 的 reasoningEfforts 是空的：列出提供的等級，非推理模型寫 false，或整格不寫`,
-    });
-    return;
-  }
-  const sendsEffort = templateUses(entry, 'thinking.effort');
-  for (const [level, wire] of Object.entries(efforts)) {
-    if (wire === null) {
-      if (level !== 'off') {
+    if (efforts === undefined || efforts === false) return;
+    // 欄位型別排除了 `null`（見 `reasoningEfforts` 那一格），所以比較要先放寬。
+    if ((efforts as unknown) === null || Object.keys(efforts).length === 0) {
+      context.addIssue({
+        code: 'custom',
+        path: ['reasoningEfforts'],
+        message: `模型 "${entry.id}" 的 reasoningEfforts 是空的：列出提供的等級，非推理模型寫 false，或整格不寫`,
+      });
+      return;
+    }
+    const sendsEffort = templateUses(entry, 'thinking.effort');
+    for (const [level, wire] of Object.entries(efforts)) {
+      if (wire === null) {
+        if (level !== 'off') {
+          context.addIssue({
+            code: 'custom',
+            path: ['reasoningEfforts', level],
+            message: `模型 "${entry.id}" 的 reasoningEfforts.${level} 沒有線上的寫法：要寫送給端點的值，只有 off 可以留空`,
+          });
+        }
+      } else if (wire === '') {
         context.addIssue({
           code: 'custom',
           path: ['reasoningEfforts', level],
-          message: `模型 "${entry.id}" 的 reasoningEfforts.${level} 沒有線上的寫法：要寫送給端點的值，只有 off 可以留空`,
+          message: `模型 "${entry.id}" 的 reasoningEfforts.${level} 不能是空字串`,
+        });
+      } else if (level !== 'off' && level !== DEFAULT_EFFORT && !sendsEffort) {
+        context.addIssue({
+          code: 'custom',
+          path: ['reasoningEfforts', level],
+          message:
+            `模型 "${entry.id}" 的 reasoningEfforts.${level} 送不出去：` +
+            'compat.chatTemplateKwargs 要有一格寫成 { $var: thinking.effort }',
         });
       }
-    } else if (wire === '') {
-      context.addIssue({
-        code: 'custom',
-        path: ['reasoningEfforts', level],
-        message: `模型 "${entry.id}" 的 reasoningEfforts.${level} 不能是空字串`,
-      });
-    } else if (level !== 'off' && level !== DEFAULT_EFFORT && !sendsEffort) {
-      context.addIssue({
-        code: 'custom',
-        path: ['reasoningEfforts', level],
-        message:
-          `模型 "${entry.id}" 的 reasoningEfforts.${level} 送不出去：` +
-          'compat.chatTemplateKwargs 要有一格寫成 { $var: thinking.effort }',
-      });
     }
-  }
-});
+  })
+  .meta(
+    declareSubmitChecks(
+      '`defaultEffort` 是 `reasoningEfforts` 宣告過的一級；`reasoningEfforts` 不是空的，`off` 以外的等級有線上的寫法，而且送得出去',
+    ),
+  );
 
 type ModelEntryFieldsType = z.infer<typeof modelEntryFields>;
 
@@ -181,19 +190,22 @@ type ModelEntryFieldsType = z.infer<typeof modelEntryFields>;
 export type ModelEntry = z.infer<typeof modelEntrySchema>;
 
 /** 型錄：一串條目，`id` 不重複。 */
-export const modelCatalogSchema = z.array(modelEntrySchema).superRefine((entries, context) => {
-  const seen = new Set<string>();
-  for (const [index, entry] of entries.entries()) {
-    if (seen.has(entry.id)) {
-      context.addIssue({
-        code: 'custom',
-        path: [index, 'id'],
-        message: `型錄裡 "${entry.id}" 出現了不只一次`,
-      });
+export const modelCatalogSchema = z
+  .array(modelEntrySchema)
+  .superRefine((entries, context) => {
+    const seen = new Set<string>();
+    for (const [index, entry] of entries.entries()) {
+      if (seen.has(entry.id)) {
+        context.addIssue({
+          code: 'custom',
+          path: [index, 'id'],
+          message: `型錄裡 "${entry.id}" 出現了不只一次`,
+        });
+      }
+      seen.add(entry.id);
     }
-    seen.add(entry.id);
-  }
-});
+  })
+  .meta(declareSubmitChecks('型錄裡的 `id` 不重複'));
 
 /**
  * 依模型 id 查那一筆。

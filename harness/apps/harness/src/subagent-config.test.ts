@@ -20,12 +20,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { listenHttp, sseChunk } from './fake-openai.testkit.js';
-import { shippedPlugins, useCleanup } from './fixtures.js';
+import { shippedPluginsWithConfig, useCleanup } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
-
-const shipped = await shippedPlugins();
 
 const A = 'model-a';
 const B = 'model-b';
@@ -174,11 +172,14 @@ async function assemble(
   const built = await createCliAgent(
     {
       live: true,
-      liveModel: configFor(baseUrl, options.retries),
       ...(options.background === true && { backgroundSubagents: { maxActive: 2 } }),
       ...(options.policy === true && { modelSelectionPolicy: { allowedModels: [A, B] } }),
     },
-    [...shipped, workerPlugin(definition)],
+    // 連線值寫在清單上 `live-model` 那一列：模型經那一列的 `model.provider@1` 建。
+    [
+      ...(await shippedPluginsWithConfig('live-model', configFor(baseUrl, options.retries))),
+      workerPlugin(definition),
+    ],
     undefined,
     {},
   );

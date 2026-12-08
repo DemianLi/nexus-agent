@@ -195,13 +195,13 @@ function expectBuildShape(header: Record<string, unknown>): void {
 
 describe('寫的一側：投影與雜湊', () => {
   const entries: ConfigEntry[] = [
-    { id: 'live-model', name: '#settings/live-model', config: { token: CANARY } },
+    { id: 'live-model', name: '@nexus/plugin-model-live', config: { token: CANARY } },
     { name: '@nexus/plugin-todo', disabled: true },
   ];
 
   it('插件清單只留 name、id、disabled，沒寫 id 的列沒有那一格', () => {
     expect(pluginRowsOf(entries)).toEqual([
-      { name: '#settings/live-model', id: 'live-model', disabled: false },
+      { name: '@nexus/plugin-model-live', id: 'live-model', disabled: false },
       { name: '@nexus/plugin-todo', disabled: true },
     ]);
     expect('id' in pluginRowsOf(entries)[1]!).toBe(false);

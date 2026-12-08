@@ -7,7 +7,6 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   currentSupply,
   gapsOf,
-  ROW_TARGETS,
   rustHostServices,
   unmigratedTargets,
   usesOf,
@@ -19,8 +18,6 @@ const KNOWN: Readonly<Record<string, readonly string[]>> = {};
 
 const PROBE_ENTRY = fileURLToPath(new URL('./composition-inventory.fixture.ts', import.meta.url));
 const PROBE: Target = { id: '假插件', entries: [PROBE_ENTRY], files: [PROBE_ENTRY] };
-
-const TAKES_NOTHING = ['#settings/live-model', '#settings/scripted-model'];
 
 const known = Object.values(KNOWN).flat().sort();
 const ROOT = repositoryRoot();
@@ -49,14 +46,9 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
     expect(new Set(known).size).toBe(known.length);
   });
 
-  it('清點得到東西：什麼都沒取的目標正好是列出來的那幾個', () => {
+  it('清點得到東西：沒有什麼都沒取的目標', () => {
     const empty = [...uses].filter(([, list]) => list.size === 0).map(([id]) => id);
-    expect(empty.sort()).toEqual(TAKES_NOTHING);
-  });
-
-  it('清單列的目標仍是出貨清單上的列', () => {
-    const listing = readFileSync(resolve(ROOT, 'harness/apps/harness/cordis.yml'), 'utf8');
-    for (const name of Object.keys(ROW_TARGETS)) expect(listing).toContain(`name: '${name}'`);
+    expect(empty).toEqual([]);
   });
 
   it('突變：Rust 的 HOST_SERVICES 少一個名字，缺口多出來', async () => {

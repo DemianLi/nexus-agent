@@ -3,7 +3,7 @@
  *
  * 量 #3797 的四個情境（[`fixture.ts`](./fixture.ts)）在產品組裝下的四個數字（[`rubric.ts`](./rubric.ts)）。每個情境兩台 serve：
  *
- * 1. **錄前導**：不帶 `--live`，模型換成 `#settings/scripted-model` 那一列，照劇本把前面幾輪跑完，寫進 `--session-log`。不打端點。
+ * 1. **錄前導**：不帶 `--live`，模型換成腳本供應端（`@nexus/plugin-model-script`）那一列，照劇本把前面幾輪跑完，寫進 `--session-log`。不打端點。
  * 2. **量測**：帶 `--live`，同一個 home、同一份 `--session-log`，從日誌接回同一條對話，只問量測那一句。這一輪是真模型。
  *
  * 所以每次重跑的前導逐字相同，量到的差異只來自真模型。
@@ -126,7 +126,7 @@ function mcpRow(mode: Mode): unknown {
 
 function scriptedRows(id: string, turns: readonly ScriptTurn[]): unknown[] {
   return [
-    { insert: [{ id, name: '#settings/scripted-model', config: { turns } }] },
+    { insert: [{ id, name: '@nexus/plugin-model-script', config: { turns } }] },
     { id: 'agent-default-model', config: { provider: id } },
   ];
 }

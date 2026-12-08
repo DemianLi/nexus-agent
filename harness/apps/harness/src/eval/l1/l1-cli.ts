@@ -2,7 +2,7 @@
  * **這裡不設 `LANGSMITH_TRACING`，也不要在跑它的 shell 裡設**（題目與工具參數會跟著 trace 出境）。
  */
 import { createLiveModel, DEFAULT_LIVE_MODEL_ID } from '../../live-model.js';
-import { liveModelConfigForModel } from '../../settings/live-model.js';
+import { liveModelConfigForModel } from '../../live-model-config.js';
 import { EVAL_DEADLINE_MS, EVAL_RECURSION_LIMIT, evalModelRounds } from '../compare.js';
 import { flagValue } from '../cli-args.js';
 import { prepareEvalLaunch } from '../live-launch.js';

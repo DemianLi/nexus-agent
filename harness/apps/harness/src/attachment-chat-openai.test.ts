@@ -22,11 +22,11 @@ import type { AttachmentSource } from './attachment-projection.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { PNG_7X5 } from './image-fixtures.js';
 import { requestImageBudget } from './live-model.js';
-import { modelEntrySchema } from './model-catalog.js';
+import { modelEntrySchema } from '@nexus/model';
 import { loadDefaultPlugins } from './plugin-config.js';
-import { liveModelPlugin } from './settings/live-model.js';
-import { startupSetting } from './settings/startup.js';
+import { startupRowConfig } from './settings/startup.js';
 import { listenHttp } from './fake-openai.testkit.js';
+import { LIVE_MODEL_ID, liveModelConfigSchema } from '@nexus/model';
 
 const IMAGE = {
   attachmentId: `sha256:${'d'.repeat(64)}`,
@@ -354,7 +354,7 @@ describe('requestImageBudget（型錄條目 → adapter 要量的額度）', () 
     try {
       for (const serve of [false, true]) {
         const { plugins } = await loadDefaultPlugins({ serve, env: { [HARNESS_HOME_ENV]: home } });
-        const { models } = startupSetting(plugins, liveModelPlugin);
+        const { models } = startupRowConfig(plugins, LIVE_MODEL_ID, liveModelConfigSchema);
         expect(models.length).toBeGreaterThan(0);
         const declaring = models
           .filter((m) => m.imageBudget?.maxBytes !== undefined)

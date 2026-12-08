@@ -140,6 +140,12 @@ importers:
       '@nexus/plugin-memory':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-memory
+      '@nexus/plugin-model-live':
+        specifier: workspace:*
+        version: link:../../packages/nexus-plugin-model-live
+      '@nexus/plugin-model-script':
+        specifier: workspace:*
+        version: link:../../packages/nexus-plugin-model-script
       '@nexus/plugin-model-usage':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-model-usage
@@ -639,6 +645,12 @@ importers:
       '@langchain/core':
         specifier: ^1.2.9
         version: 1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
+      '@nexus/timeout':
+        specifier: workspace:*
+        version: link:../nexus-timeout
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -981,6 +993,52 @@ importers:
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.13.3
+      eslint:
+        specifier: ^9.39.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+  harness/packages/nexus-plugin-model-live:
+    devDependencies:
+      '@nexus/model':
+        specifier: workspace:*
+        version: link:../nexus-model
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.13.3
+      eslint:
+        specifier: ^9.39.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+  harness/packages/nexus-plugin-model-script:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@nexus/model':
+        specifier: workspace:*
+        version: link:../nexus-model
       '@nexus/sdk':
         specifier: workspace:*
         version: link:../nexus-sdk

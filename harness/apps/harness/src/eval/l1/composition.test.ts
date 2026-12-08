@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createLiveModel, LIVE_API_KEY_ENV } from '../../live-model.js';
-import { liveModelConfigSchema } from '../../settings/live-model.js';
+import { liveModelConfigSchema } from '../../live-model-config.js';
 import { ScriptedChatModel } from '../../scripted-model.js';
 import { shippedSystemPrompt } from '../runner.js';
 import {
