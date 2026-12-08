@@ -207,6 +207,8 @@ describe('登入頁：用重設符記登入', () => {
     field(ACCOUNT_COPY.token).focus();
     pressEnter();
     await screen.findByRole('heading', { name: ACCOUNT_COPY.passwordTitle });
+    expect(screen.getByText(ACCOUNT_COPY.passwordHint)).toBeTruthy();
+    expect(screen.queryByText(ACCOUNT_COPY.tokenHint)).toBeNull();
     expect(navigate).not.toHaveBeenCalled();
     type(ACCOUNT_COPY.newPassword, 'brand-new-pw');
     type(ACCOUNT_COPY.confirmPassword, 'brand-new-pw');

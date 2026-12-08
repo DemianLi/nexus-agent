@@ -43,17 +43,9 @@ export function AdminPanel({
   const [issued, setIssued] = useState<(IssuedToken & { readonly account: string }) | undefined>();
   const [creating, setCreating] = useState(false);
   const busy = useRef(false);
-  const live = useRef(true);
-  useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-    };
-  }, []);
 
   const reload = useCallback(async () => {
     const result = await listAccounts(fetch);
-    if (!live.current) return;
     if (result.kind === 'ok') return setLoaded({ kind: 'ready', list: result.value });
     if (result.failure === 'signed-out') return onSignedOut();
     setLoaded({ kind: 'failed', failure: result.failure });
@@ -69,7 +61,6 @@ export function AdminPanel({
     setError('');
     void request().then(async (result) => {
       busy.current = false;
-      if (!live.current) return;
       if (result.kind === 'ok') done(result.value);
       else if (result.failure === 'signed-out') return onSignedOut();
       else setError(FAILURE_TEXT[result.failure]);
@@ -178,7 +169,7 @@ function AccountRow({
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-tip text-muted-foreground">
           <span>{ROLE_LABEL[account.role]}</span>
           <span aria-hidden>·</span>
-          <Badge variant={state === 'active' ? 'secondary' : 'outline'}>{STATE_LABEL[state]}</Badge>
+          <Badge variant="outline">{STATE_LABEL[state]}</Badge>
           <span aria-hidden>·</span>
           <span>
             {ADMIN_COPY.lastLogin} {lastLogin}

@@ -21,13 +21,7 @@ import { AdminPanel } from '@/features/account-admin/panel';
 export function useAccountAdminAccess(fetch?: Fetch): boolean {
   const [allowed, setAllowed] = useState(false);
   useEffect(() => {
-    let live = true;
-    void listAccounts(fetch).then((result) => {
-      if (live) setAllowed(result.kind === 'ok');
-    });
-    return () => {
-      live = false;
-    };
+    void listAccounts(fetch).then((result) => setAllowed(result.kind === 'ok'));
   }, [fetch]);
   return allowed;
 }

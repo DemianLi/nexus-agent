@@ -494,3 +494,105 @@ describe('無障礙與鍵盤', () => {
     await waitFor(() => expect(document.activeElement).toBe(entry));
   });
 });
+
+describe('讀不到、壞掉、重複按', () => {
+  it('打開時清單回應壞掉：先說讀取中，再說沒做成、附重試；重試讀到就畫清單', async () => {
+    const serve = fakeAdminServe('buyer');
+    let broken = true;
+    const fetch: Fetch = async (input, init) => {
+      if (broken && String(input) === 'auth/accounts' && serve.calls.length > 0) {
+        serve.calls.push({
+          path: String(input),
+          method: 'GET',
+          contentType: null,
+          body: undefined,
+        });
+        return Response.json({ accounts: 'nope' });
+      }
+      return serve.fetch(input, init);
+    };
+    render(<Header fetch={fetch} />);
+    fireEvent.click(await screen.findByRole('button', { name: ADMIN_COPY.open }));
+    expect(screen.getByText(ADMIN_COPY.loading)).toBeTruthy();
+    expect(await screen.findByText(FAILURE_TEXT.failed)).toBeTruthy();
+    expect(screen.queryByRole('list', { name: ADMIN_COPY.list })).toBeNull();
+    broken = false;
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_COPY.retry }));
+    expect(await screen.findByRole('list', { name: ADMIN_COPY.list })).toBeTruthy();
+  });
+
+  it('打開時清單回 401：交給 onSignedOut', async () => {
+    const serve = fakeAdminServe('buyer');
+    const onSignedOut = vi.fn();
+    render(<Header fetch={serve.fetch} onSignedOut={onSignedOut} />);
+    const entry = await screen.findByRole('button', { name: ADMIN_COPY.open });
+    serve.state.status = 401;
+    fireEvent.click(entry);
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
+  });
+
+  it('發符記的回應壞掉（沒有 token）：說沒做成，不開符記對話框', async () => {
+    const serve = fakeAdminServe('buyer');
+    const fetch: Fetch = async (input, init) =>
+      String(input).endsWith('/reset-token')
+        ? Response.json({ ok: true })
+        : serve.fetch(input, init);
+    render(<Header fetch={fetch} />);
+    fireEvent.click(await screen.findByRole('button', { name: ADMIN_COPY.open }));
+    fireEvent.click(await screen.findByRole('button', { name: '發重設符記 alice' }));
+    expect(await screen.findByText(FAILURE_TEXT.failed)).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: `${ADMIN_COPY.tokenTitle}：alice` })).toBeNull();
+  });
+
+  it('停用連按兩次：只送一次', async () => {
+    const { serve } = await openAs('buyer');
+    const button = screen.getByRole('button', { name: '停用 alice' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(rowOf('alice').textContent).toContain('已停用'));
+    expect(serve.calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+  });
+
+  it('建立連按兩次：只送一次，送出中的鈕是 aria-disabled', async () => {
+    const { serve } = await openAs('buyer');
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_COPY.create }));
+    const form = await screen.findByRole('dialog', { name: ADMIN_COPY.createTitle });
+    fireEvent.change(within(form).getByLabelText(ADMIN_COPY.id), { target: { value: 'carol' } });
+    fireEvent.change(within(form).getByLabelText(ADMIN_COPY.password), {
+      target: { value: 'a-long-enough-password' },
+    });
+    const submit = within(form).getByRole('button', { name: ADMIN_COPY.submitCreate });
+    expect(submit.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(submit);
+    expect(submit.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(submit);
+    await waitFor(() => expect(rowOf('carol')).toBeTruthy());
+    expect(serve.calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+  });
+
+  it('建立時登入失效（401）：交給 onSignedOut', async () => {
+    const onSignedOut = vi.fn();
+    const { serve } = await openAs('buyer', { onSignedOut });
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_COPY.create }));
+    const form = await screen.findByRole('dialog', { name: ADMIN_COPY.createTitle });
+    fireEvent.change(within(form).getByLabelText(ADMIN_COPY.id), { target: { value: 'carol' } });
+    fireEvent.change(within(form).getByLabelText(ADMIN_COPY.password), {
+      target: { value: 'a-long-enough-password' },
+    });
+    serve.state.status = 401;
+    fireEvent.click(within(form).getByRole('button', { name: ADMIN_COPY.submitCreate }));
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
+  });
+
+  it('建立帳號的對話框按 Esc：關掉，不送請求', async () => {
+    const { serve } = await openAs('buyer');
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_COPY.create }));
+    const form = await screen.findByRole('dialog', { name: ADMIN_COPY.createTitle });
+    fireEvent.keyDown(form, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: ADMIN_COPY.createTitle })).toBeNull(),
+    );
+    expect(screen.getByRole('dialog', { name: ADMIN_COPY.title })).toBeTruthy();
+    expect(serve.calls.filter((call) => call.method === 'POST')).toEqual([]);
+  });
+});
