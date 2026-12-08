@@ -225,6 +225,10 @@ export const MCP_URL_HELD_BY_HOST = 'https://url-held-by-the-host.invalid/';
 
 const INVALID_MCP_URL_HELD_BY_HOST = 'url-held-by-the-host';
 
+/**
+ * @returns 新陣列：`@nexus/plugin-mcp` 列的 `connection.url` 換成占位值，原網址過得了 `MCP_HTTP_URL_PATTERN` 的換成
+ *   `MCP_URL_HELD_BY_HOST`，過不了的換成一樣過不了的值；其餘列原樣回同一個物件，傳入的條目不改。
+ */
 export function withMcpUrlsHeldByHost<
   T extends { readonly name: string; readonly config?: unknown },
 >(entries: readonly T[]): T[] {
