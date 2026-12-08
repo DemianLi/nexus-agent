@@ -16,14 +16,12 @@ import { formatTime } from '@/features/account-admin/status';
 
 type CopyState = 'idle' | 'copied' | 'manual';
 
-/** 複製成了，按鈕上的字就換成「已複製」：焦點還在這顆鈕上，報讀器唸得到新的名字，不必另開 live region。 */
 const COPY_LABEL: Readonly<Record<CopyState, string>> = {
   idle: ADMIN_COPY.copy,
   copied: ADMIN_COPY.copied,
   manual: ADMIN_COPY.copy,
 };
 
-/** 自動複製不成時，焦點移到欄位、字選好，這一句掛在欄位的 `aria-describedby`，移過去就唸。 */
 const COPY_HINT: Readonly<Record<CopyState, string>> = {
   idle: '',
   copied: '',
@@ -40,9 +38,6 @@ async function writeClipboard(text: string): Promise<boolean> {
 }
 
 /**
- * 剛發的重設符記，只顯示這一次。值只在呼叫端的 React state 裡，關掉（按鈕、Esc、點外面）就交回 `onClose` 由呼叫端丟掉；
- * 不寫進 storage 或網址，重新整理也拿不回來。
- *
  * `navigator.clipboard` 只在安全來源有（`https`、`localhost`），內網用 http 開的拿不到：複製不成就選取欄位裡的字，請人自己按複製鍵。
  */
 export function TokenDialog({

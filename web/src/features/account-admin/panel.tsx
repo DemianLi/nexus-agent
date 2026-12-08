@@ -23,14 +23,6 @@ type Loaded =
   | { readonly kind: 'ready'; readonly list: AccountList }
   | { readonly kind: 'failed'; readonly failure: AdminFailure };
 
-/**
- * 帳號管理的內容：清單、建立、停用與啟用、發重設符記。
- *
- * - **操作鈕只照 serve 給的 `canManage` 畫**，建立的角色只照 `creatableRoles`：誰能動誰不在畫面上另算一份。
- * - **每次改動之後重讀清單**，狀態以 serve 回的為準。
- * - **符記只放在這個元件的 state**：關掉符記對話框就丟掉；整個畫面卸載（關掉帳號管理、重新整理）也跟著沒了。
- * - 登入失效（任一個請求回 401）交給 `onSignedOut`，走對話頁同一條導回登入頁的路。
- */
 export function AdminPanel({
   fetch,
   onSignedOut,

@@ -1,12 +1,3 @@
-/**
- * 帳號管理的端點（`@nexus/wire` 的 `accounts.ts`）：列清單、建帳號、停用、啟用、發重設符記。
- *
- * 網址從 wire 的路徑去掉前導斜線（`auth/accounts`），掛在反向代理的子路徑底下也解得對（同 `features/account/api.ts`）。
- * 誰能動誰只由 serve 判：畫面照清單每一列的 `canManage` 與 `creatableRoles` 畫，不在這裡另算一份。
- *
- * @module
- */
-
 import { ACCOUNTS_PATH, accountActionPath } from '@nexus/wire';
 import type {
   AccountAction,
@@ -17,7 +8,6 @@ import type {
 
 export type Fetch = typeof globalThis.fetch;
 
-/** 畫面要分的失敗：`signed-out` 是登入失效（401），`forbidden` 是角色或對象不准（403），其餘照 serve 的 `error`。 */
 export type AdminFailure =
   | 'signed-out'
   | 'forbidden'
@@ -121,7 +111,6 @@ export interface IssuedToken {
   readonly expiresAt: number;
 }
 
-/** 列出全部帳號。一般使用者拿到 `forbidden`。 */
 export function listAccounts(fetch: Fetch = globalThis.fetch): Promise<Result<AccountList>> {
   return call(fetch, ACCOUNTS_PATH, 'GET', undefined, readList);
 }
@@ -142,7 +131,6 @@ export function setDisabled(
   return call(fetch, accountActionPath(id, action), 'POST', {}, readOk);
 }
 
-/** 發重設符記。符記只在這一次的結果裡，呼叫端不存進任何 storage。 */
 export function issueResetToken(
   id: string,
   fetch: Fetch = globalThis.fetch,

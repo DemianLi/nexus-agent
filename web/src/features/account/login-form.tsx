@@ -7,7 +7,6 @@ import { Field, FormAlert } from '@/features/account/field';
 
 export type LoginMethod = 'password' | 'token';
 
-/** 兩種登入只差第二欄與送去哪裡；失敗的字各一句，同樣不分原因。 */
 const METHOD: Readonly<
   Record<
     LoginMethod,

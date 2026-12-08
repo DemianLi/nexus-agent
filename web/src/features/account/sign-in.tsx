@@ -8,7 +8,6 @@ import { PasswordForm } from '@/features/account/password-form';
 
 export type SignInStep = 'login' | 'token' | 'password';
 
-/** 兩種登入之間的切換鈕：在哪一種，就換到另一種。 */
 const SWITCH: Readonly<Record<LoginMethod, { readonly to: LoginMethod; readonly label: string }>> =
   {
     password: { to: 'token', label: ACCOUNT_COPY.useToken },

@@ -13,7 +13,6 @@ const TITLE = {
   password: ACCOUNT_COPY.passwordTitle,
 } as const;
 
-/** 標題下的說明：改密碼與符記登入各一句；一般登入只有失效導回來的才有。 */
 const HINT = { token: ACCOUNT_COPY.tokenHint, password: ACCOUNT_COPY.passwordHint } as const;
 
 /**

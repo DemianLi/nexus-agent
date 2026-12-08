@@ -10,7 +10,6 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { E2E_ACCOUNT, startE2eServe, type E2eServe } from './serve';
 import { shot } from './shot';
 
-/** 設了 `NEXUS_E2E_SHOTS` 才跑滿三個寬度與亮暗；平常只跑一組，流程斷言不變。 */
 const FULL = process.env.NEXUS_E2E_SHOTS !== undefined;
 const WIDTHS = FULL ? ([375, 768, 1280] as const) : ([1280] as const);
 const SCHEMES = FULL ? (['light', 'dark'] as const) : (['light'] as const);
@@ -31,7 +30,6 @@ afterAll(async () => {
   await browser?.close();
 });
 
-/** 登入一個 API 的 context；`changeTo` 有給就接著把「必須改密碼」改掉。 */
 async function apiAs(
   origin: string,
   account: { readonly id: string; readonly password: string },
@@ -46,7 +44,6 @@ async function apiAs(
   return api;
 }
 
-/** 開發者管理員建買方管理員，買方管理員再建兩個一般使用者、停用其中一個。全走帳號管理的 API。 */
 async function seed(url: string): Promise<void> {
   const origin = new URL(url).origin;
   const dev = await apiAs(origin, E2E_ACCOUNT);

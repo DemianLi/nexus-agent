@@ -14,13 +14,6 @@ import { createAccount, type Fetch, type AdminFailure } from '@/features/account
 import { ADMIN_COPY, FAILURE_TEXT, ROLE_LABEL } from '@/features/account-admin/copy';
 import { Field } from '@/features/account-admin/field';
 
-/**
- * 建立帳號：帳號、角色、初始密碼。角色只列 serve 說這個人建得了的（清單的 `creatableRoles`），只有一種就預先選好。
- * 漏填時說哪一欄並把焦點移過去，不送請求；serve 拒絕時焦點留在原處。
- *
- * @param onCreated - 建好了，呼叫端關掉對話框、重讀清單。
- * @param onSignedOut - 登入失效（401）。
- */
 export function CreateDialog({
   roles,
   onCreated,

@@ -1,9 +1,3 @@
-/**
- * 帳號管理畫面上的字。
- *
- * @module
- */
-
 import type { AccountRole } from '@nexus/wire';
 
 import type { AdminFailure } from '@/features/account-admin/api';

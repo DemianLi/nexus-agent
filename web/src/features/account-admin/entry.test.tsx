@@ -10,7 +10,6 @@ type Fetch = typeof globalThis.fetch;
 
 const BASE = Date.UTC(2026, 11, 1, 1, 0);
 
-/** 照 serve 的 `mayManage` 手寫：買方管理員管一般使用者，開發者管理員管兩種管理員。期望值不取自被測物。 */
 const MANAGES: Readonly<Record<AccountRole, readonly AccountRole[]>> = {
   user: [],
   'buyer-admin': ['user'],
@@ -76,10 +75,6 @@ interface Call {
   readonly body: unknown;
 }
 
-/**
- * 假的 serve 帳號簿：照登入者的角色回清單（全部帳號、`canManage`、`creatableRoles`），停用、啟用、發符記、建立都改帳號簿，
- * 管不到的回 403；`token` 是下一次發出去的符記。`status` 有值時，任何請求都回那個狀態碼。
- */
 function fakeAdminServe(
   who: string,
   options: { token?: string; creatable?: readonly AccountRole[] } = {},
@@ -151,7 +146,6 @@ function fakeAdminServe(
   return { fetch, calls, book, state };
 }
 
-/** 跟 `app/App.tsx` 頂列同一個接法：讀得到清單才掛入口。 */
 function Header({
   fetch,
   onSignedOut = () => undefined,
@@ -201,7 +195,6 @@ function rowOf(id: string): HTMLElement {
   return row;
 }
 
-/** 有操作鈕的列：每顆鈕的名字是「動作 帳號」。 */
 function actionButtons(): string[] {
   const list = screen.getByRole('list', { name: ADMIN_COPY.list });
   return within(list)

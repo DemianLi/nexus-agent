@@ -2,7 +2,6 @@ import { useId, type Ref } from 'react';
 
 import { Input } from '@/components/ui/input';
 
-/** 一個欄位：原生 `<label for>` 加 vendor 的 `Input`。觸控目標 44px，1024 以上回 36（§9）。 */
 export function Field({
   label,
   value,

@@ -1,9 +1,3 @@
-/**
- * 清單一列的狀態字與時間。停用（管理員設的旗標）優先於閒置（太久沒登入，自動擋）：兩個都成立時，要先啟用才談得到閒置。
- *
- * @module
- */
-
 import type { AccountSummary } from '@nexus/wire';
 
 export type AccountState = 'disabled' | 'idle' | 'active';

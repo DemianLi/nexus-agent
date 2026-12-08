@@ -161,7 +161,6 @@ export function App({
    * 測試注入假的連線，自己決定什麼時候叫它。
    */
   connect?: (hooks: { readonly onSignedOut: () => void }) => AgentConnection;
-  /** 帳號管理那幾個端點用的 `fetch`；預設是全域的。測試注入假的 serve。 */
   adminFetch?: typeof globalThis.fetch;
 } = {}) {
   const [choice, setChoice] = useState(() => {
@@ -196,7 +195,6 @@ export function App({
     [client, connect, signOut],
   );
   const adminAccess = useAccountAdminAccess(adminFetch);
-  // 頂列在 `ConversationView` 裡，它換對話就重掛；能不能管帳號在這裡讀一次，換對話不重讀。
   const adminEntry = adminAccess ? (
     <AccountAdminEntry
       className="size-11 rounded-md lg:size-9"
@@ -427,7 +425,6 @@ function ConversationView({
   readonly onNewConversation: (engaged: boolean) => void;
   readonly signedOutNow: RefObject<boolean>;
   readonly liveDraft: RefObject<() => string>;
-  /** 頂列的帳號管理鈕；這個登入管不了帳號時是 `null`。 */
   readonly adminEntry: ReactNode;
   readonly onSwitch: (threadId: string) => void;
 }) {
