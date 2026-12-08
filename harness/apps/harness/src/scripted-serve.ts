@@ -1,9 +1,9 @@
 /**
  * **在真的 `runServe` 上起一台、模型換成腳本提供者**，給要在產品路徑上跑一條自訂工具回合的測試。
  *
- * 做法就是 `serve-scripted-provider.test.ts` 示範的那一份 patch：`insert` 一列腳本提供者
- * （`@nexus/plugin-model-script`，腳本當 config）、把 `agent-default-model` 指過去。其餘一律是真的——`runServe`、每條 thread 的 `createCliAgent`、
- * 出貨清單、wire handler——唯一換掉的是模型。
+ * 做法是一份 patch：覆寫出貨的腳本列 `cli-script`（`@nexus/plugin-model-script`）的 `config.turns`，`agent-default-model` 指向它。
+ * 不另插一列：組合模式下列 id 要等於 manifest id，另一個 id 的腳本列掛不上（#3833）；組合模式的 `kernel-paired.testkit.ts` 也用這份。
+ * 其餘一律是真的——`runServe`、每條 thread 的 `createCliAgent`、出貨清單、wire handler——唯一換掉的是模型。
  *
  * **零憑證、零外部連線**：腳本是資料，工作區由呼叫端給（暫存目錄）。
  *
@@ -14,6 +14,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { SCRIPT_MODEL_ID } from '@nexus/model';
+
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import type { MemoryGaugeDeps } from './memory-gauge.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -21,23 +23,18 @@ import type { SessionLogBudget } from './session-log-budget.js';
 import { startServeUnderTest } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 
-/** 腳本提供者那一列的 id。 */
-export const SCRIPTED_PROVIDER_ID = 'test-script';
-
 /**
- * 把腳本寫成 patch 文字：`insert` 提供者那一列、再把選擇列指過去。腳本用 JSON 寫（YAML 的子集），
+ * 把腳本寫成 patch 文字：覆寫 `cli-script` 的 `config.turns`、選擇列指向它。腳本用 JSON 寫（YAML 的子集），
  * 不必自己處理引號與縮排。
  *
  * @param extraRows - 同一份 patch 裡接在後面的其餘列（YAML 文字，例如調某一列的 config）。
  */
 export function scriptedPatchText(turns: readonly ScriptedTurn[], extraRows = ''): string {
-  return `- insert:
-    - id: ${SCRIPTED_PROVIDER_ID}
-      name: '@nexus/plugin-model-script'
-      config: ${JSON.stringify({ turns })}
+  return `- id: ${SCRIPT_MODEL_ID}
+  config: ${JSON.stringify({ turns })}
 - id: agent-default-model
   config:
-    provider: ${SCRIPTED_PROVIDER_ID}
+    provider: ${SCRIPT_MODEL_ID}
 ${extraRows}`;
 }
 

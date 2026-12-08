@@ -169,11 +169,22 @@ describe('modelRowOf：沒有樹的清單就地建', () => {
 });
 
 describe('withScriptedModel', () => {
-  it('清單上有 cli-script：抄那一列、換 id 與腳本', () => {
-    const copied = withScriptedModel([...shipped], [{ content: '好。' }]).find(
-      (entry) => entry.id === 'test-script',
+  it('清單上有 cli-script：覆寫那一列的腳本、不另插一列，選擇列指向它', () => {
+    const replaced = withScriptedModel([...shipped], [{ content: '換過的。' }]);
+    expect(replaced.map((entry) => entry.id)).toEqual(shipped.map((entry) => entry.id));
+    expect(replaced.find((entry) => entry.id === SCRIPT_MODEL_ID)?.config).toEqual({
+      turns: [{ content: '換過的。' }],
+    });
+    expect(replaced.find((entry) => entry.id === 'agent-default-model')?.config).toEqual({
+      provider: SCRIPT_MODEL_ID,
+    });
+  });
+
+  it('清單上沒有選擇列：拋，指名那一列', () => {
+    const without = shipped.filter((entry) => entry.id !== 'agent-default-model');
+    expect(() => withScriptedModel([...without], [{ content: '好。' }])).toThrow(
+      /清單上沒有 agent-default-model 那一列，換不了模型/u,
     );
-    expect(copied?.config).toEqual({ turns: [{ content: '好。' }] });
   });
 
   it('清單上沒有 cli-script：拋，指名那一列', () => {

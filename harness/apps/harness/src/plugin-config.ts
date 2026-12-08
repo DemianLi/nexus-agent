@@ -1047,7 +1047,8 @@ export interface ModelRow {
  * 這一列是不是模型供應端（manifest 宣告提供 `MODEL_ROW_SERVICES` 之一），是的話它的服務。
  *
  * - **樹上綁過的列**：組 thread 的臨界區裡取的那一份（`plugin-host.ts` 的 `assignModelServices`）。只認綁給同一個列 id 的：
- *   抄一列的條目、換了 id 與 config（例如 `fixtures.ts` 的 `withScriptedModel`），條目上還帶著原列的服務，那份不是這一列的，照沒有樹的那條路建。
+ *   抄一列的條目、換了 id 與 config，條目上還帶著原列的服務，那份不是這一列的，照沒有樹的那條路建。
+ *   同一列只換 config 時，綁好的服務由 {@link withModelRowConfig} 拿掉。
  * - **沒有樹的清單**（手搭清單的測試、`shippedPlugins()`）：沒有樹可讀，就地呼叫模組的 `apply` 一次，設定照 manifest 的 `config` 解。
  *   這些供應端的 `apply` 不取 handle、不登記東西，只回服務。
  *
@@ -1092,6 +1093,20 @@ export function modelRowOf(entry: PluginEntry): ModelRow | undefined {
       ...(catalog !== undefined && { catalog }),
     },
   };
+}
+
+/**
+ * 換掉一列模型供應端的 config。樹上綁給這一列的服務是照舊 config 建的，一併拿掉，{@link modelRowOf} 才會照新的 config 建。
+ *
+ * @param entry - 清單上的一列，樹上綁過或沒有都可以。
+ * @param config - 新的 config。
+ * @returns 換好的條目，原條目不動。
+ */
+export function withModelRowConfig(entry: PluginEntry, config: unknown): PluginEntry {
+  const { [MODEL_SERVICES]: _bound, ...plugin } = entry.plugin as NexusPlugin<unknown> & {
+    [MODEL_SERVICES]?: BoundModelServices;
+  };
+  return { ...entry, config, plugin };
 }
 
 /** 沒有樹的呼叫端（手搭清單的測試、基準任務）：組裝時單獨掛一次、取工具、立刻卸載。 */

@@ -56,7 +56,7 @@ import type { Account } from './accounts/account-file.js';
 import { AccountStore } from './accounts/account-store.js';
 import { LoginSessions } from './accounts/login-sessions.js';
 import { accountPolicyConfigSchema } from './settings/account-policy.js';
-import { loadPluginConfig, modelRowOf, serveShippedConfigPath } from './plugin-config.js';
+import { loadPluginConfig, serveShippedConfigPath, withModelRowConfig } from './plugin-config.js';
 import type { WireMessage } from './log-derived-history.fixture.js';
 import type { PluginConfigSources } from './plugin-config.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -279,14 +279,15 @@ export async function shippedModelRow(): Promise<PluginEntry> {
 }
 
 /**
- * 在出貨清單上**換一顆腳本模型**：照清單上 `cli-script` 那一列（`@nexus/plugin-model-script`）再插一列、腳本當 config，把
- * `agent-default-model` 指過去——跟 `serve-scripted-provider.test.ts` 那份 patch 的形狀一樣，只是這裡直接改條目、不經檔案。
+ * 在出貨清單上**換一顆腳本模型**：覆寫 `cli-script` 那一列（`@nexus/plugin-model-script`）的 `config.turns`，把
+ * `agent-default-model` 指向它——跟 `scripted-serve.ts` 那份 patch 的形狀一樣，只是這裡直接改條目、不經檔案。
+ * 不另插一列：組合模式下列 id 要等於 manifest id，另一個 id 的腳本列掛不上（#3833）。
  *
  * **給「要在產品組裝（`createCliAgent`）上跑一條自訂工具回合」的測試**：
  * 組裝是真的，只換模型。要讀模型實例（`boundToolNames`、`prompts`）就用 `createCliAgent` 回傳的 `model`。
  * 腳本是資料（`ScriptedTurn` 的 `content`／`toolCalls`／`usage`／`error`）；要共用 `shared` 狀態的案例留在手搭的組裝上。
  *
- * @param plugins - 底下那份清單，通常是 {@link shippedPlugins}。
+ * @param plugins - 底下那份清單，通常是 {@link shippedPlugins}，也可以是樹上載好的清單。
  * @param turns - 腳本。
  * @returns 換好模型的清單，原清單不動。
  * @throws {Error} 清單上找不到選擇列或 `cli-script` 那一列——出貨清單改了名，這裡要跟著改，不要靜靜退回出貨的腳本。
@@ -295,18 +296,20 @@ export function withScriptedModel(
   plugins: readonly PluginEntry[],
   turns: readonly ScriptedTurn[],
 ): PluginEntry[] {
-  const providerId = 'test-script';
   let selected = false;
+  let script = false;
   const rows = plugins.map((entry) => {
-    if (entry.id !== 'agent-default-model') return entry;
-    selected = true;
-    return { ...entry, config: { provider: providerId } };
+    if (entry.id === 'agent-default-model') {
+      selected = true;
+      return { ...entry, config: { provider: SCRIPT_MODEL_ID } };
+    }
+    if (entry.id !== SCRIPT_MODEL_ID) return entry;
+    script = true;
+    return withModelRowConfig(entry, { turns });
   });
   if (!selected) throw new Error('清單上沒有 agent-default-model 那一列，換不了模型');
-  // 照抄那一列的條目、只換 id 與 config：沒有樹的清單（`shippedPlugins()` 那幾份）上，供應端的服務在建模型時照條目的 config 就地建（`modelRowOf`）。
-  const script = plugins.find((entry) => modelRowOf(entry)?.manifestId === SCRIPT_MODEL_ID);
-  if (script === undefined) throw new Error(`清單上沒有 ${SCRIPT_MODEL_ID} 那一列，換不了模型`);
-  return [...rows, { ...script, id: providerId, config: { turns } }];
+  if (!script) throw new Error(`清單上沒有 ${SCRIPT_MODEL_ID} 那一列，換不了模型`);
+  return rows;
 }
 
 /**

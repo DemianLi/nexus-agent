@@ -2908,8 +2908,19 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 
 **換模型提供者**（[#670](https://github.com/DemianLi/nexus-agent/issues/670)，照 dsh 的 `agent-default-model`）：沒帶 `--live`
 時模型由 `agent-default-model` 那一列的 `provider` 選。出貨值 `cli-script` 是 `cordis.yml` 上的一列腳本供應端（`@nexus/plugin-model-script`，假模型的預設腳本就是它的 `config.turns`，`--dump-config` 看得到）；只換腳本就在 patch 裡
-覆寫 `cli-script` 的 `config.turns`。要另一列，`insert` 一列 `@nexus/plugin-model-script`（腳本當 `config.turns`），再把 `agent-default-model` 的 `provider` 寫成那一列的 `id`
-（single 與 per-thread 下可以；組合模式下另插的腳本列見 [#3833](https://github.com/DemianLi/nexus-agent/issues/3833)）。
+覆寫 `cli-script` 的 `config.turns`：
+
+```yaml
+- id: cli-script
+  config:
+    turns:
+      - { content: '好。' }
+```
+
+single 與 per-thread 下也可以 `insert` 另一列 `@nexus/plugin-model-script`（腳本當 `config.turns`），再把 `agent-default-model` 的 `provider` 寫成那一列的 `id`。
+`process-model` 是 `composition` 時不行：模型列照內核的規則，列 id 要等於 manifest id，另一個 id 的腳本列載入時掉在 `apply`、當成停用；
+選擇列又指著它，對話行程起不來，訊息是「agent-default-model 的 provider "…" 在清單上找不到（那一列被停用了）」。
+組合模式下換腳本一律覆寫 `cli-script`（[#3833](https://github.com/DemianLi/nexus-agent/issues/3833)）。
 **`--live` 不看這一列**——它是進 live 的唯一閘門，因為 `.env` 與代理在載入清單之前就依它處理好了。指到的 id 找不到、
 被停用、或那一列不是行程內的供應端（例如 `live-model`），啟動時當場拋。這是給測試與嵌入方用的接縫，不是換真實供應商的辦法（那是 `live-model`）。
 `live-model`（`@nexus/plugin-model-live`）可以 `disabled`：關掉之後帶 `--live` 起不來，訊息指名那一列。
