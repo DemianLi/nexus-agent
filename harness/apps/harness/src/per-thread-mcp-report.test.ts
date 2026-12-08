@@ -1,8 +1,37 @@
-import type { HostClient } from '@nexus/host-bridge';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import type { PluginEntry } from '@nexus/core';
+import {
+  createHostBridge,
+  HostCallError,
+  type HostBridge,
+  type HostClient,
+} from '@nexus/host-bridge';
+import { HostMcpClient } from '@nexus/plugin-mcp';
 import { describe, expect, it, vi } from 'vitest';
 
+import { entryApprovalChannel } from './assembly-host.js';
+import { createCordisRoot } from './cordis-root.js';
+import { HARNESS_HOME_ENV } from './harness-home.js';
+import { loadDefaultPlugins } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
-import { mcpReportLines, startMcpHostReport } from './per-thread-mcp-report.js';
+import { seedHomePatch } from './plugin-journal.fixture.js';
+import { TRIAL_HOST_BRIDGE } from './mcp-trial-host-bridge.js';
+import { defaultModelPlugin } from './settings/default-model.js';
+import { optionalEntriesOf } from './startup-audit.js';
+import {
+  compositionProbeBridge,
+  MCP_PLUGIN_MODULE,
+  mcpProbePlugins,
+  mcpReportLines,
+  startCompositionMcpReport,
+  startMcpHostReport,
+} from './per-thread-mcp-report.js';
+import type { McpProbeOutcome } from './supervisor-protocol.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 function fakeHost() {
   const listeners: (() => void)[] = [];
@@ -187,4 +216,373 @@ describe('mcpReportLines', () => {
       }),
     ).toEqual([]);
   });
+});
+
+async function openThrough(outcome: McpProbeOutcome): Promise<unknown> {
+  const asked: string[] = [];
+  const bridge = compositionProbeBridge((name) => {
+    asked.push(name);
+    return Promise.resolve(outcome);
+  });
+  try {
+    const client = await HostMcpClient.open(bridge, {
+      server: { serverName: 'docs', connection: { transport: 'http', url: 'http://x' } },
+      elicitation: false,
+    });
+    await client.close();
+    return 'opened';
+  } catch (error) {
+    return error;
+  } finally {
+    expect(asked).toEqual(['docs']);
+  }
+}
+
+describe('compositionProbeBridge', () => {
+  it('只送名字；連得上：照宿主的形狀交空清單與 ready，開得成', async () => {
+    expect(await openThrough({ kind: 'ready' })).toBe('opened');
+  });
+
+  it('清單帶 warning：插件丟的錯就是宿主那句', async () => {
+    const error = await openThrough({
+      kind: 'warning',
+      message: 'MCP 伺服器 "docs" 連不上：refused',
+    });
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe('MCP 伺服器 "docs" 連不上：refused');
+  });
+
+  it('宿主回錯：以同一個錯誤碼與那句話丟 HostCallError，跟直接叫宿主時一樣', async () => {
+    const error = await openThrough({
+      kind: 'failed',
+      code: 'service_error',
+      message: 'servers.docs 不能用',
+    });
+    expect(error).toBeInstanceOf(HostCallError);
+    expect(error).toMatchObject({ code: 'service_error', message: 'servers.docs 不能用' });
+  });
+
+  it('不是 mcp/client 的 open，或沒帶 serverName：不問組合行程', async () => {
+    const ask = vi.fn<(name: string, signal: AbortSignal) => Promise<McpProbeOutcome>>();
+    const bridge = compositionProbeBridge(ask);
+    await expect(bridge.call('mcp/client', 'call', {})).rejects.toMatchObject({
+      code: 'host_absent',
+    });
+    await expect(bridge.call('fs', 'open', {})).rejects.toMatchObject({ code: 'host_absent' });
+    await expect(bridge.call('mcp/client', 'open', { server: {} })).rejects.toMatchObject({
+      code: 'bad_payload',
+    });
+    await expect(bridge.call('mcp/client', 'open', null)).rejects.toMatchObject({
+      code: 'bad_payload',
+    });
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('ready 之後掛著，呼叫端取消才收尾；已經取消的當場收尾', async () => {
+    const bridge = compositionProbeBridge(() => Promise.resolve({ kind: 'ready' }));
+    const chunks: unknown[] = [];
+    const controller = new AbortController();
+    let settled = false;
+    const call = bridge
+      .call(
+        'mcp/client',
+        'open',
+        { server: { serverName: 'docs' } },
+        {
+          signal: controller.signal,
+          onChunk: (chunk) => chunks.push(chunk),
+        },
+      )
+      .catch((error: unknown) => {
+        settled = true;
+        throw error;
+      });
+    await tick();
+    expect(chunks).toHaveLength(2);
+    expect(settled).toBe(false);
+    controller.abort();
+    await expect(call).rejects.toMatchObject({ code: 'cancelled' });
+
+    const gone = new AbortController();
+    gone.abort();
+    await expect(
+      bridge.call(
+        'mcp/client',
+        'open',
+        { server: { serverName: 'docs' } },
+        { signal: gone.signal },
+      ),
+    ).rejects.toMatchObject({ code: 'cancelled' });
+  });
+
+  it('沒給 signal 也開得成（掛著）', async () => {
+    const bridge = compositionProbeBridge(() => Promise.resolve({ kind: 'ready' }));
+    let settled = false;
+    void bridge.call('mcp/client', 'open', { server: { serverName: 'docs' } }).finally(() => {
+      settled = true;
+    });
+    await tick();
+    expect(settled).toBe(false);
+  });
+});
+
+describe('startCompositionMcpReport', () => {
+  const asking = (outcome: Promise<McpProbeOutcome>) =>
+    vi.fn<(name: string, signal: AbortSignal) => Promise<McpProbeOutcome>>(() => outcome);
+
+  it('組一次、每行印一次；門面問的是傳進來的 ask', async () => {
+    const ask = asking(Promise.resolve({ kind: 'ready' }));
+    const warn = vi.fn<(line: string) => void>();
+    const probe = vi.fn(async (bridge: HostBridge) => {
+      await bridge
+        .call(
+          'mcp/client',
+          'open',
+          { server: { serverName: 'docs' } },
+          {
+            signal: AbortSignal.abort(),
+          },
+        )
+        .catch(() => {});
+      return ['第一行', '第二行'];
+    });
+    const report = startCompositionMcpReport({ ask, warn, probe });
+    await report.done;
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls.map(([name]) => name)).toEqual(['docs']);
+    expect(warn.mock.calls).toEqual([['第一行'], ['第二行']]);
+  });
+
+  it('不擋起動：組合行程一直沒回時照樣回來；收尾中止還在等的那一次，一行都不印', async () => {
+    let signal: AbortSignal | undefined;
+    const ask = vi.fn((_name: string, given: AbortSignal) => {
+      signal = given;
+      return new Promise<McpProbeOutcome>((_resolve, reject) => {
+        given.addEventListener('abort', () => {
+          reject(given.reason as Error);
+        });
+      });
+    });
+    const warn = vi.fn<(line: string) => void>();
+    const report = startCompositionMcpReport({
+      ask,
+      warn,
+      probe: async (bridge) => {
+        await bridge.call(
+          'mcp/client',
+          'open',
+          { server: { serverName: 'docs' } },
+          {
+            signal: new AbortController().signal,
+          },
+        );
+        return ['不該印'];
+      },
+    });
+    await tick();
+    expect(signal?.aborted).toBe(false);
+    await report.close();
+    expect(signal?.aborted).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+    await report.close();
+  });
+
+  it('組的時候拋：記一行原因；不是 Error 照字串記', async () => {
+    const warn = vi.fn<(line: string) => void>();
+    await startCompositionMcpReport({
+      ask: asking(Promise.resolve({ kind: 'ready' })),
+      warn,
+      probe: () => Promise.reject(new Error('組不起來')),
+    }).done;
+    await startCompositionMcpReport({
+      ask: asking(Promise.resolve({ kind: 'ready' })),
+      warn,
+      probe: () => Promise.reject('字串'),
+    }).done;
+    expect(warn.mock.calls).toEqual([
+      ['[MCP] 起動後經組合行程試連 MCP server 失敗：組不起來'],
+      ['[MCP] 起動後經組合行程試連 MCP server 失敗：字串'],
+    ]);
+  });
+
+  it('收尾之後才回來的行不印、才拋的錯也不記', async () => {
+    const warn = vi.fn<(line: string) => void>();
+    let finish: ((lines: readonly string[]) => void) | undefined;
+    const report = startCompositionMcpReport({
+      ask: asking(Promise.resolve({ kind: 'ready' })),
+      warn,
+      probe: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const closing = report.close();
+    finish?.(['不該印']);
+    await closing;
+    let fail: ((error: Error) => void) | undefined;
+    const late = startCompositionMcpReport({
+      ask: asking(Promise.resolve({ kind: 'ready' })),
+      warn,
+      probe: () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+    });
+    const lateClosing = late.close();
+    fail?.(new Error('不該記'));
+    await lateClosing;
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('mcpProbePlugins（#3861）', () => {
+  const entry = (name: string, id?: string): PluginEntry => ({
+    plugin: { name, apply() {} },
+    ...(id !== undefined && { id }),
+  });
+
+  it('MCP 列、出廠列、選中的提供者原樣交出；使用者插的其他列與試組掉的列標成停用', () => {
+    const mcp = entry('mcp');
+    const droppedMcp = entry('mcp-dropped');
+    const shipped = entry('todo');
+    const userRow = entry('probe');
+    const userProvider = entry('model-script', 'my-model');
+    const otherProvider = entry('model-script', 'spare-model');
+    const selection: PluginEntry = {
+      plugin: defaultModelPlugin as PluginEntry['plugin'],
+      config: { provider: 'my-model' },
+    };
+    const loaded = {
+      rows: new Map<PluginEntry, { id: string; module: string }>([
+        [mcp, { id: 'mcp-up', module: MCP_PLUGIN_MODULE }],
+        [droppedMcp, { id: 'mcp-bad', module: MCP_PLUGIN_MODULE }],
+        [shipped, { id: 'todo', module: '@nexus/plugin-todo' }],
+        [userRow, { id: 'probe', module: './probe.ts' }],
+        [userProvider, { id: 'my-model', module: '@nexus/plugin-model-script' }],
+        [otherProvider, { id: 'spare-model', module: '@nexus/plugin-model-script' }],
+        [selection, { id: 'agent-default-model', module: '#settings/default-model' }],
+      ]),
+    };
+    const list = [mcp, droppedMcp, shipped, userRow, userProvider, otherProvider, selection];
+    const out = mcpProbePlugins(loaded, list, new Set([droppedMcp]));
+    expect(out[0]).toBe(mcp);
+    expect(out[1]).toEqual({ ...droppedMcp, disabled: true });
+    expect(out[2]).toBe(shipped);
+    expect(out[3]).toEqual({ ...userRow, disabled: true });
+    expect(out[4]).toBe(userProvider);
+    expect(out[5]).toEqual({ ...otherProvider, disabled: true });
+    expect(out[6]).toBe(selection);
+  });
+
+  it('試組掉的出廠列也標成停用', () => {
+    const shipped = entry('todo');
+    const loaded = { rows: new Map([[shipped, { id: 'todo', module: '@nexus/plugin-todo' }]]) };
+    expect(mcpProbePlugins(loaded, [shipped], new Set([shipped]))[0]).toEqual({
+      ...shipped,
+      disabled: true,
+    });
+  });
+
+  async function serveLikeProbe(extraRows: readonly string[]) {
+    const home = temps.tempDir('nexus-mcp-probe-plugins-', { base: '/var/tmp' });
+    chmodSync(home, 0o700);
+    const appliedPath = join(home, 'applied.txt');
+    writeFileSync(
+      join(home, 'probe.ts'),
+      [
+        "import { appendFileSync } from 'node:fs';",
+        'export default {',
+        "  name: 'probe',",
+        `  apply() { appendFileSync(${JSON.stringify(appliedPath)}, 'x\\n'); },`,
+        '};',
+        '',
+      ].join('\n'),
+      { mode: 0o600 },
+    );
+    seedHomePatch(
+      home,
+      [
+        '- insert:',
+        '    - id: probe',
+        "      name: './probe.ts'",
+        '    - id: mcp-down',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify({
+          serverName: 'down',
+          connection: {
+            transport: 'stdio',
+            command: process.execPath,
+            args: ['-e', 'process.exit(3)'],
+          },
+        })}`,
+        ...extraRows,
+        '',
+      ].join('\n'),
+    );
+    const applied = () =>
+      (existsSync(appliedPath) ? readFileSync(appliedPath, 'utf8') : '').split('\n').filter(Boolean)
+        .length;
+    const workspace = temps.tempDir('nexus-mcp-probe-workspace-', { base: '/var/tmp' });
+    const root = createCordisRoot({ channel: entryApprovalChannel(undefined), contained: true });
+    try {
+      const loaded = await loadDefaultPlugins(
+        {
+          env: { [HARNESS_HOME_ENV]: home },
+          serve: true,
+          warn: (message) => {
+            throw new Error(message);
+          },
+        },
+        { tree: root.tree },
+      );
+      expect(loaded.dropped).toEqual([]);
+      const assembly = await root.boot('serve', { plugins: loaded.plugins, cwd: workspace });
+      const invocation = {
+        live: false,
+        workspace,
+        optionalEntries: optionalEntriesOf(loaded, { live: false }),
+      };
+      const trial = await assembly.create(invocation, {
+        session: { hostBridge: TRIAL_HOST_BRIDGE },
+      });
+      await trial.dispose();
+      const afterTrial = applied();
+      const probe = await assembly.create(invocation, {
+        plugins: mcpProbePlugins(loaded, loaded.plugins, new Set()),
+        session: { hostBridge: createHostBridge().bridge },
+      });
+      try {
+        return { afterTrial, afterProbe: applied(), lines: mcpReportLines(loaded, probe) };
+      } finally {
+        await probe.dispose();
+      }
+    } finally {
+      await root.dispose();
+    }
+  }
+
+  const reportsDown = (lines: readonly string[]) =>
+    lines.some((line) => line.startsWith('  mcp-down（@nexus/plugin-mcp）'));
+
+  it('照 serve 的組法：使用者插的列只在起動試組 apply 一次，MCP 列照樣組、報得出來', async () => {
+    const { afterTrial, afterProbe, lines } = await serveLikeProbe([]);
+    expect(afterTrial).toBe(1);
+    expect(afterProbe).toBe(1);
+    expect(reportsDown(lines)).toBe(true);
+  }, 30_000);
+
+  it('agent-default-model 指到使用者插的提供者：報告那一次照樣組得起來', async () => {
+    const { afterProbe, lines } = await serveLikeProbe([
+      '    - id: my-model',
+      "      name: '@nexus/plugin-model-script'",
+      '      config:',
+      '        turns:',
+      '          - content: 好',
+      '- id: agent-default-model',
+      '  config:',
+      '    provider: my-model',
+    ]);
+    expect(afterProbe).toBe(1);
+    expect(reportsDown(lines)).toBe(true);
+  }, 30_000);
 });

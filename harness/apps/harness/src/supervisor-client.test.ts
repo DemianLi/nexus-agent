@@ -357,6 +357,39 @@ describe('SupervisorClient', () => {
     await expect(h.client.approve('t1', 'i-4')).rejects.toBeInstanceOf(SupervisorGoneError);
   });
 
+  it('mcpProbe 各帶自己的號，同號的 mcp-probed 原樣交回結果；別的號不了結它', async () => {
+    const h = harness();
+    const first = h.client.mcpProbe('docs');
+    const second = h.client.mcpProbe('down');
+    await tick();
+    expect(h.sent).toEqual([
+      { type: 'mcp-probe', request: 1, name: 'docs' },
+      { type: 'mcp-probe', request: 2, name: 'down' },
+    ]);
+    const failed = { kind: 'failed', code: 'service_error', message: '不能用' } as const;
+    h.emit({ type: 'mcp-probed', request: 2, outcome: failed });
+    await expect(second).resolves.toEqual(failed);
+    h.emit({ type: 'mcp-probed', request: 9, outcome: { kind: 'ready' } });
+    h.emit({ type: 'mcp-probed', request: 1, outcome: { kind: 'warning', message: '連不上' } });
+    await expect(first).resolves.toEqual({ kind: 'warning', message: '連不上' });
+  });
+
+  it('mcpProbe：signal 中止就不等；控制通道斷了丟 SupervisorGoneError', async () => {
+    const h = harness();
+    const controller = new AbortController();
+    const aborted = h.client.mcpProbe('docs', controller.signal);
+    controller.abort(new Error('serve 收了'));
+    await expect(aborted).rejects.toThrow('serve 收了');
+    h.emit({ type: 'mcp-probed', request: 1, outcome: { kind: 'ready' } });
+    await tick();
+    expect(h.warnings).toEqual([]);
+    await expect(h.client.mcpProbe('docs', controller.signal)).rejects.toThrow('serve 收了');
+    const waiting = expect(h.client.mcpProbe('docs')).rejects.toBeInstanceOf(SupervisorGoneError);
+    h.end();
+    await waiting;
+    await expect(h.client.mcpProbe('docs')).rejects.toBeInstanceOf(SupervisorGoneError);
+  });
+
   it('一框拆成好幾段送來也解得開', async () => {
     const input = new PassThrough();
     const client = new SupervisorClient({ input, output: new PassThrough() });

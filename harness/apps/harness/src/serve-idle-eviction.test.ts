@@ -21,8 +21,10 @@ import type { WireClient } from '@nexus/wire';
 import { emptyConversation, reduceAll } from '@nexus/wire';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { processBuildVersion } from './build-version.js';
 import { bodyLog, foldTurn, levelsOf, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV, HARNESS_SESSIONS_DIR_NAME } from './harness-home.js';
+import { loadDefaultPlugins } from './plugin-config.js';
 import { seedHomePatch } from './plugin-journal.fixture.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
@@ -34,8 +36,19 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 const { tempDir } = useTempDirs();
 const running: RunningServe[] = [];
 
-beforeAll(() => {
+async function prepayWorkerFirstServeCostOutsideTestTimeout(): Promise<void> {
+  processBuildVersion();
+  await loadDefaultPlugins({
+    serve: true,
+    env: home().env,
+    patches: [OPTIONAL_ROWS_PATCH],
+    warn: () => {},
+  });
+}
+
+beforeAll(async () => {
   vi.stubEnv('NVIDIA_API_KEY', 'nvapi-fake-for-idle-eviction');
+  await prepayWorkerFirstServeCostOutsideTestTimeout();
 });
 afterAll(() => {
   vi.unstubAllEnvs();
