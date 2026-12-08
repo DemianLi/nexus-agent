@@ -391,7 +391,7 @@ describe('建立帳號', () => {
       within(roles).getByRole('button', { name: '一般使用者' }).getAttribute('aria-pressed'),
     ).toBe('true');
     const id = within(form).getByLabelText(ADMIN_COPY.id);
-    expect(document.activeElement).toBe(id);
+    await waitFor(() => expect(document.activeElement).toBe(id));
     fireEvent.change(id, { target: { value: ' carol ' } });
     const password = within(form).getByLabelText(ADMIN_COPY.password);
     fireEvent.change(password, { target: { value: 'a-long-enough-password' } });
