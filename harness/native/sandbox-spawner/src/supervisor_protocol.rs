@@ -1435,6 +1435,15 @@ mod tests {
             decode_front_request(&ensure),
             Err(DecodeError("不認得的打開方式"))
         );
+        let mut probed = encode_front_event(&FrontEvent::McpProbed {
+            request: 1,
+            outcome: McpProbeOutcome::Ready,
+        });
+        *probed.last_mut().unwrap() = 3;
+        assert_eq!(
+            decode_front_event(&probed),
+            Err(DecodeError("不認得的 MCP 試連結果"))
+        );
         for code in [0, DEATH_CAUSES as u8 + 1, u8::MAX] {
             let mut down = encode_front_event(&FrontEvent::Down {
                 thread_id: Vec::new(),
