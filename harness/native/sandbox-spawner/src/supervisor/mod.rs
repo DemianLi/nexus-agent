@@ -100,8 +100,9 @@ pub mod sweep;
 use crate::supervisor_protocol::{
     decode_conversation_report, decode_front_request, decode_host_report,
     encode_conversation_command, encode_front_event, encode_host_command, ConversationCommand,
-    ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand, HostReport, OpenMode,
-    Role, TurnPhase, DEATH_CAUSES, FRONT_EXIT_START, HOST_EXIT_CONFIG, PROTOCOL_VERSION,
+    ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand, HostReport,
+    McpProbeOutcome, OpenMode, Role, TurnPhase, DEATH_CAUSES, FRONT_EXIT_START, HOST_EXIT_CONFIG,
+    PROTOCOL_VERSION,
 };
 use crate::sys::pollfd;
 use audit::{Audit, Exit, Record};
@@ -414,6 +415,8 @@ struct Supervisor {
     stop_rounds: u32,
     /// 全機的模型請求並行閘（[`gate`]）；沒給 `--model-requests` 是 `None`。
     gate: Option<gate::Gate>,
+    /// 前台要的 MCP 試連（[`FrontRequest::McpProbe`]），先來的在前；交給哪個組合行程見 [`composition::McpProbeRequest`]。前台結束時清掉。
+    mcp_probes: Vec<composition::McpProbeRequest>,
 }
 
 /// 執行檔的入口。回 0：停機完成；1：起不來（signalfd、`PR_SET_CHILD_SUBREAPER`、`--run-dir`、`--audit`），
@@ -522,6 +525,7 @@ impl Supervisor {
             exit_code: 0,
             stop_rounds: 0,
             gate,
+            mcp_probes: Vec::new(),
         }
     }
 }
@@ -1269,6 +1273,7 @@ impl Supervisor {
                     thread_id,
                     interrupt_id,
                 }) => self.approve(request, &thread_id, interrupt_id),
+                Ok(FrontRequest::McpProbe { request, name }) => self.mcp_probe(request, name),
                 Ok(FrontRequest::AdmissionStopped) => self.admission_until = None,
                 Ok(FrontRequest::Hello { .. }) => {}
                 Err(err) => {
@@ -2747,6 +2752,8 @@ impl Supervisor {
         }
         if self.front.as_ref().is_some_and(|front| front.pid == pid) {
             self.front = None;
+            // 回答只送得到這個前台：重起的前台編的號另算，舊的不再交、不再轉。
+            self.mcp_probes.clear();
             let start_failed = exit.code == Some(FRONT_EXIT_START);
             self.audit.record(&Record::Front {
                 pid,

@@ -21,7 +21,7 @@ export { MAX_FRAME, frame, takeFrames } from './sandbox-protocol.js';
 import { Reader } from './sandbox-protocol.js';
 
 /** 控制面協定的版本，跟 `supervisor_protocol.rs` 的 `PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。 */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 /**
  * 前台在 serve 起好之前就失敗（設定或環境錯）時的結束碼，跟 `supervisor_protocol.rs` 的 `FRONT_EXIT_START` 與向量檔的 `frontExitStart` 相同。
@@ -49,7 +49,18 @@ export type ConversationCommand =
       readonly active: number;
       readonly waiting: number;
       readonly limit: number;
-    };
+    }
+  /** 只給組合行程：用自己在宿主上的連線 `open` 宿主 `servers` 表上的 `name` 一次，等到 `ready` 或錯誤就放掉，回 `mcp-probed`。還沒連上宿主時排著。 */
+  | { readonly type: 'mcp-probe'; readonly request: number; readonly name: string };
+
+/**
+ * 向宿主 `open` 一台 MCP server 一次的結果。`ready`：清單文件的 `warning` 是 `null`；`warning`：清單文件帶連不上的原因；
+ * `failed`：宿主的 `open` 以錯誤結束（`code` 是宿主的錯誤碼），或在 `ready` 之前就收尾。字都是宿主給的。
+ */
+export type McpProbeOutcome =
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'warning'; readonly message: string }
+  | { readonly kind: 'failed'; readonly code: string; readonly message: string };
 
 /** 對話行程（或一對裡的組合行程）→ 監督行程。 */
 export type ConversationReport =
@@ -75,7 +86,9 @@ export type ConversationReport =
   /** 還拿到的名額。不認得的號監督行程不理。 */
   | { readonly type: 'release'; readonly request: number }
   /** 不排了（等待中被中止）。已經拿到（`granted` 還在路上）的監督行程當成 `release`；不認得的號不理。 */
-  | { readonly type: 'cancel'; readonly request: number };
+  | { readonly type: 'cancel'; readonly request: number }
+  /** 只有組合行程送：回 `mcp-probe`。 */
+  | { readonly type: 'mcp-probed'; readonly request: number; readonly outcome: McpProbeOutcome };
 
 /** `ensure` 這次打開是為了什麼。`read-only`：只讀歷史（設計 §7-3），閒置時間短、名額滿時最先被逐出。 */
 export type OpenMode = 'run' | 'read-only';
@@ -94,7 +107,9 @@ export type FrontRequest =
       readonly request: number;
       readonly threadId: string;
       readonly interruptId: string;
-    };
+    }
+  /** 組合模式起動後報連不上的 MCP server：請一個組合行程向宿主 `open` `servers` 表上的 `name` 一次。回帶同一個 `request` 的 `mcp-probed`；還沒有組合行程可交、或交出去的那個在回答之前就沒了，監督行程排著等下一個。 */
+  | { readonly type: 'mcp-probe'; readonly request: number; readonly name: string };
 
 /** 對話行程為什麼結束，依碼（1 起）的順序。前七類見設計 §6-2；`protocol`：控制通道的第一框不是版本相同的 `hello`，或 `runsLoop` 是 `false`。 */
 export const DEATH_CAUSES = [
@@ -136,7 +151,9 @@ export type FrontEvent =
       readonly deaths: Readonly<Record<DeathCause, number>>;
     }
   /** 回 `approve`，帶回同一個 `request`。`recorded` 是 `false`：沒有可交的組合行程。 */
-  | { readonly type: 'approved'; readonly request: number; readonly recorded: boolean };
+  | { readonly type: 'approved'; readonly request: number; readonly recorded: boolean }
+  /** 回 `mcp-probe`：組合行程回的結果原樣轉；監督行程沒帶 `--composition` 時直接回 `failed`。 */
+  | { readonly type: 'mcp-probed'; readonly request: number; readonly outcome: McpProbeOutcome };
 
 const CMD_HELLO = 0x77; // w
 const CMD_BIND = 0x62; // b
@@ -145,6 +162,7 @@ const CMD_LEAF = 0x6c; // l
 const CMD_APPROVE = 0x6e; // n
 const CMD_GRANTED = 0x67; // g
 const CMD_TIMED_OUT = 0x65; // e
+const CMD_MCP_PROBE = 0x70; // p
 const REP_HELLO = 0x56; // V
 const REP_READY = 0x52; // R
 const REP_BOUND = 0x42; // B
@@ -157,11 +175,13 @@ const REP_APPROVED = 0x57; // W
 const REP_ACQUIRE = 0x43; // C
 const REP_RELEASE = 0x55; // U
 const REP_CANCEL = 0x58; // X
+const REP_MCP_PROBED = 0x4d; // M
 const REQ_HELLO = 0x46; // F
 const REQ_ENSURE = 0x45; // E
 const REQ_RELEASE = 0x4c; // L
 const REQ_ADMISSION_STOPPED = 0x53; // S
 const REQ_APPROVE = 0x41; // A
+const REQ_MCP_PROBE = 0x4a; // J
 const EV_HELLO = 0x66; // f
 const EV_STOP_ADMISSION = 0x73; // s
 const EV_UP = 0x75; // u
@@ -169,10 +189,12 @@ const EV_DOWN = 0x78; // x
 const EV_CAPACITY = 0x63; // c
 const EV_STATS = 0x6d; // m
 const EV_APPROVED = 0x6f; // o
+const EV_MCP_PROBED = 0x71; // q
 
 const PHASES = ['begin', 'end'] as const;
 const BOOLEANS = [false, true] as const;
 const OPEN_MODES: readonly OpenMode[] = ['run', 'read-only'];
+const PROBE_KINDS = ['ready', 'warning', 'failed'] as const;
 
 /** 內容解不開（截斷、框尾多餘、不認得的種類或列舉碼）丟這個；框太大是 `takeFrames` 丟的 `SpawnerProtocolError`，兩個都要接。 */
 export class SupervisorProtocolError extends Error {
@@ -207,6 +229,24 @@ class Writer {
   done(): Buffer {
     return Buffer.concat(this.parts);
   }
+}
+
+function writeProbeOutcome(w: Writer, outcome: McpProbeOutcome): Writer {
+  switch (outcome.kind) {
+    case 'ready':
+      return w.u8(0);
+    case 'warning':
+      return w.u8(1).text(outcome.message);
+    case 'failed':
+      return w.u8(2).text(outcome.code).text(outcome.message);
+  }
+}
+
+function readProbeOutcome(r: Reader): McpProbeOutcome {
+  const kind = r.pick(PROBE_KINDS, 0, ' MCP 試連結果');
+  if (kind === 'ready') return { kind };
+  if (kind === 'warning') return { kind, message: r.text() };
+  return { kind, code: r.text(), message: r.text() };
 }
 
 function decoded<T>(payload: Buffer, read: (r: Reader, kind: number) => T | undefined): T {
@@ -247,6 +287,8 @@ export function encodeConversationCommand(command: ConversationCommand): Buffer 
         .u32(command.waiting)
         .u32(command.limit)
         .done();
+    case 'mcp-probe':
+      return w.u8(CMD_MCP_PROBE).u32(command.request).text(command.name).done();
   }
 }
 
@@ -271,6 +313,7 @@ export function decodeConversationCommand(payload: Buffer): ConversationCommand 
         limit: r.u32(),
       };
     }
+    if (kind === CMD_MCP_PROBE) return { type: 'mcp-probe', request: r.u32(), name: r.text() };
     return undefined;
   });
 }
@@ -307,6 +350,8 @@ export function encodeConversationReport(report: ConversationReport): Buffer {
       return w.u8(REP_RELEASE).u32(report.request).done();
     case 'cancel':
       return w.u8(REP_CANCEL).u32(report.request).done();
+    case 'mcp-probed':
+      return writeProbeOutcome(w.u8(REP_MCP_PROBED).u32(report.request), report.outcome).done();
   }
 }
 
@@ -338,6 +383,8 @@ export function decodeConversationReport(payload: Buffer): ConversationReport {
         return { type: 'release', request: r.u32() };
       case REP_CANCEL:
         return { type: 'cancel', request: r.u32() };
+      case REP_MCP_PROBED:
+        return { type: 'mcp-probed', request: r.u32(), outcome: readProbeOutcome(r) };
       default:
         return undefined;
     }
@@ -363,6 +410,8 @@ export function encodeFrontRequest(request: FrontRequest): Buffer {
         .text(request.threadId)
         .text(request.interruptId)
         .done();
+    case 'mcp-probe':
+      return w.u8(REQ_MCP_PROBE).u32(request.request).text(request.name).done();
   }
 }
 
@@ -378,6 +427,7 @@ export function decodeFrontRequest(payload: Buffer): FrontRequest {
     if (kind === REQ_APPROVE) {
       return { type: 'approve', request: r.u32(), threadId: r.text(), interruptId: r.text() };
     }
+    if (kind === REQ_MCP_PROBE) return { type: 'mcp-probe', request: r.u32(), name: r.text() };
     return undefined;
   });
 }
@@ -410,6 +460,8 @@ export function encodeFrontEvent(event: FrontEvent): Buffer {
         .u32(event.request)
         .u8(event.recorded ? 1 : 0)
         .done();
+    case 'mcp-probed':
+      return writeProbeOutcome(w.u8(EV_MCP_PROBED).u32(event.request), event.outcome).done();
   }
 }
 
@@ -439,6 +491,8 @@ export function decodeFrontEvent(payload: Buffer): FrontEvent {
       }
       case EV_APPROVED:
         return { type: 'approved', request: r.u32(), recorded: r.pick(BOOLEANS, 0, '核准回條') };
+      case EV_MCP_PROBED:
+        return { type: 'mcp-probed', request: r.u32(), outcome: readProbeOutcome(r) };
       default:
         return undefined;
     }

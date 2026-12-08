@@ -1928,14 +1928,15 @@ nexus-agent serve --process-model per-thread
   - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。宿主的取用最多等 5 秒，起得慢的 server 報 `still connecting after <ms>ms`；`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）才報，沒有自己的上限。
   - 一個前台報一次，對話行程不報；前台被監督行程重起時再報一次。thread 組裝時的 `[組裝] thread … 警告：` 兩種模式都照舊。
   - 宿主的連線不回收（[`host-mcp.md`](host-mcp.md)〈stdio〉的「池不回收」），所以這一次 `open` 會讓 stdio server 在起動時就起在宿主底下（連得上的也是），之後的對話共用它。
-  - **組合模式（`composition` 開著）起動時不報，要等 thread 組裝時才看得到**：宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的呼叫，前台的 `open` 一律回 `denied`（`mcp/client 只收組合行程的呼叫`）。
-    - 起動時：前台不 `open`（照常報的話每一列都會印成連不上），改記一行 `[MCP] 組合模式開著：宿主的 mcp/client 只收組合行程，起動時不報連不上的 MCP server，要等 thread 組裝時才看得到`。
+  - **組合模式（`composition` 開著）改由組合行程代開**：宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的呼叫，所以前台不自己 `open`。
+    - 起動時：前台開始聽之後照樣組一次、排版同上，只是每一列的 `open` 經監督行程請一個組合行程向宿主 `open` 那一列的名字，等到 `ready` 或錯誤就放掉，結果原樣帶回前台（[#3814](https://github.com/DemianLi/nexus-agent/issues/3814)）。名字與原因句同組合模式關著時（宿主給的字）；一台 serve 只報一次，前台被重起時再報一次，對話行程與組合行程不報。
+    - 還沒有組合行程可交時（預熱池是 0，或還在起），監督行程排著，等第一個組合行程起來才交；交出去的那個在回答之前就沒了，改交下一個。所以預熱池是 0 時，要等第一條對話開起來才報。不擋起動。
+    - stdio 的列在這一次報的是宿主不包裝的原因（下一點），跟組合模式關著時不同，是 #2699 宣告的偏差。
     - thread 組裝時：對話行程經組合行程向宿主 `open` 那一列的名字（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，見 [`host-mcp.md`](host-mcp.md)〈組合行程代發〉），連不上的每條 thread 各記一行 `[組裝] thread "…" 警告：<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`，原因句：http 的是宿主給的錯（連不上，或引用的憑證不在受管檔）；stdio 沒宣告 `sandbox` 的是宿主給的 `servers.<name> 不能用：這一列宣告了 guard 包裝；包裝還在對話行程那邊，宿主不重做，不連線`；宣告了 `sandbox` 的不送到宿主，是對話行程的 `這個宿主沒有沙箱，宣告了 sandbox 的 server 不連線`；這條對話沒有這一列的工具。
-    - 起動時改由前台經監督行程請一個組合行程代開、照上面的字報一次，是 [#3814](https://github.com/DemianLi/nexus-agent/issues/3814) 的範圍。
 - **寫了 `failOnStartupError: true` 的 MCP 列連不上**（跟 `single` 不同，是宣告的偏差）：
   - 兩種模式都不讓 serve 起不來：MCP 不在必掛名單裡，那一列掉了，其餘照樣起來。
   - `single`：起動試組就掉，印 `警告：1 列沒有掛上，其餘照樣起來：`；之後每條新對話都不掛、不再試，要重啟 serve 或改那一列的設定才再試（〈MCP server 要的憑證〉那一段）。
-  - `per-thread`：前台與對話行程起動時的試組不連線，這一列不會在試組掉。前台開始聽之後的那一次 `open` 照上面報一次同樣的 `警告：1 列沒有掛上…`（組合模式開著時沒有這一次，見上一條）。之後每條 thread 組裝時各試一次，連不上就那一條不掛、伺服器日誌各記一行 `[組裝] thread "…" 這一條沒掛上：…`。
+  - `per-thread`：前台與對話行程起動時的試組不連線，這一列不會在試組掉。前台開始聽之後的那一次 `open` 照上面報一次同樣的 `警告：1 列沒有掛上…`（組合模式開著時由組合行程代開，見上一條）。之後每條 thread 組裝時各試一次，連不上就那一條不掛、伺服器日誌各記一行 `[組裝] thread "…" 這一條沒掛上：…`。
 - **試組掉了的列每個行程各記各的**：前台起動時試組掉了的列，每個新起的對話行程會再試一次；同一個行程裡設定沒變就不再試，改了才重試。
   `single` 整台記一份，只試一次。多試的那一次代價是那一列自己的 `apply`，實測跟沒有掉列的試組分不出差別（量測雜訊之內）。
 - **「啟動時讀一次」的列**（例如 `thread-title`）改了：寫入口回 `restart`，落盤開著時，前台在下一次綁上或放掉一條 thread 時記一次「已儲存，待重啟」（落盤關掉時 `per-thread` 不記這一句，見 [#2529](https://github.com/DemianLi/nexus-agent/issues/2529)）。在 `per-thread` 下：

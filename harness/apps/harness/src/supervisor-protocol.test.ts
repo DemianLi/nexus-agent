@@ -73,6 +73,7 @@ const CODECS: Record<string, AnyCodec> = {
       approve: true,
       granted: true,
       'timed-out': true,
+      'mcp-probe': true,
     },
   }),
   conversationReports: codec<ConversationReport>({
@@ -92,13 +93,21 @@ const CODECS: Record<string, AnyCodec> = {
       acquire: true,
       release: true,
       cancel: true,
+      'mcp-probed': true,
     },
   }),
   frontRequests: codec<FrontRequest>({
     vectors: VECTORS.frontRequests,
     encode: encodeFrontRequest,
     decode: decodeFrontRequest,
-    types: { hello: true, ensure: true, release: true, 'admission-stopped': true, approve: true },
+    types: {
+      hello: true,
+      ensure: true,
+      release: true,
+      'admission-stopped': true,
+      approve: true,
+      'mcp-probe': true,
+    },
   }),
   frontEvents: codec<FrontEvent>({
     vectors: VECTORS.frontEvents,
@@ -112,6 +121,7 @@ const CODECS: Record<string, AnyCodec> = {
       capacity: true,
       stats: true,
       approved: true,
+      'mcp-probed': true,
     },
   }),
 };

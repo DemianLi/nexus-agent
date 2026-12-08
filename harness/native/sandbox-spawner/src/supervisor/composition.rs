@@ -37,6 +37,15 @@ pub(super) struct Composition {
     pub(super) generation: u32,
 }
 
+/// 前台要的一次 MCP 試連（[`FrontRequest::McpProbe`]）。
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct McpProbeRequest {
+    pub(super) request: u32,
+    pub(super) name: Vec<u8>,
+    /// 交給了哪個組合行程（pid）；還沒交是 `None`。那個組合行程在回答之前收完屍，就改回 `None` 交下一個。
+    pub(super) at: Option<i32>,
+}
+
 /// 一對走到哪。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PairState {
@@ -473,6 +482,60 @@ impl Supervisor {
         }
     }
 
+    /// 前台要試連一台 MCP server：排著，交給一個組合行程。沒給 `--composition` 就沒有組合行程可交，當場回錯。
+    pub(super) fn mcp_probe(&mut self, request: u32, name: Vec<u8>) {
+        if self.args.composition.is_none() {
+            self.tell_front(&FrontEvent::McpProbed {
+                request,
+                outcome: McpProbeOutcome::Failed {
+                    code: b"service_error".to_vec(),
+                    message: "監督行程沒帶 --composition，沒有組合行程可代開"
+                        .as_bytes()
+                        .to_vec(),
+                },
+            });
+            return;
+        }
+        self.mcp_probes.push(McpProbeRequest {
+            request,
+            name,
+            at: None,
+        });
+        self.dispatch_mcp_probes();
+    }
+
+    /// 還沒交出去的試連交給一個送過 `hello`、沒在收、沒被隔離的組合行程（第一個找到的）。一個都沒有就留著，等下一個組合行程送 `hello`。
+    pub(super) fn dispatch_mcp_probes(&mut self) {
+        let Some(composition) = self.compositions.iter_mut().find(|composition| {
+            composition.proc.hello && composition.proc.stop.is_none() && !composition.quarantined
+        }) else {
+            return;
+        };
+        for probe in self
+            .mcp_probes
+            .iter_mut()
+            .filter(|probe| probe.at.is_none())
+        {
+            composition.proc.chan.send(&encode_conversation_command(
+                &ConversationCommand::McpProbe {
+                    request: probe.request,
+                    name: probe.name.clone(),
+                },
+            ));
+            probe.at = Some(composition.proc.pid);
+        }
+    }
+
+    /// 組合行程收完屍：交給它、還沒回答的試連改交下一個。
+    fn requeue_mcp_probes(&mut self, pid: i32) {
+        for probe in &mut self.mcp_probes {
+            if probe.at == Some(pid) {
+                probe.at = None;
+            }
+        }
+        self.dispatch_mcp_probes();
+    }
+
     pub(super) fn on_composition_readable(&mut self, index: usize) {
         let composition = &mut self.compositions[index];
         let frames = match composition.proc.chan.receive() {
@@ -519,6 +582,7 @@ impl Supervisor {
                     if composition.proc.stop.is_none() && !self.shutting_down {
                         self.start_leaf(index);
                     }
+                    self.dispatch_mcp_probes();
                     continue;
                 }
                 say!(
@@ -593,6 +657,18 @@ impl Supervisor {
                         request,
                         recorded: true,
                     });
+                }
+                // 只收交給這個組合行程的那一次：前台重起過（清掉了）或已經改交別人的不轉。
+                ConversationReport::McpProbed { request, outcome } => {
+                    let pid = composition.proc.pid;
+                    if let Some(at) = self
+                        .mcp_probes
+                        .iter()
+                        .position(|probe| probe.request == request && probe.at == Some(pid))
+                    {
+                        self.mcp_probes.remove(at);
+                        self.tell_front(&FrontEvent::McpProbed { request, outcome });
+                    }
                 }
                 _ => {}
             }
@@ -755,6 +831,7 @@ impl Supervisor {
             }
             leaf.proc.kill_now();
         }
+        self.requeue_mcp_probes(composition.proc.pid);
         if counted {
             self.count_death(cause);
             match composition.thread {

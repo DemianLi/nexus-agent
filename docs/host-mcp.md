@@ -5,7 +5,7 @@ Rust 宿主（`harness/native/sandbox-spawner/host/`）連 MCP server（HTTP 與
 
 **現況：`process-model: per-thread` 的對話行程連 MCP 一律走這裡**（#3000；組合模式開著時例外，見本段「thread 組裝改經組合行程」那一句）：`harness/packages/nexus-plugin-mcp` 在有宿主時用 `host-pool.ts` 的門面（長得像 SDK `Client`）向 `mcp/client` `open` 一份綁定、用 `call` 送請求，
 連線在宿主，整台共用。單行程 serve 與 CLI 沒有宿主，仍由 TS 自己連。
-per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-host-bridge.ts`）：只驗設定與組裝，所以起不來的 server 不會讓那一列在試組掉。前台開始聽之後經宿主把每一列各 `open` 一次、報連不上的、再放掉（`per-thread-mcp-report.ts`，見 `operations.md`〈行程模型：`single` 與 `per-thread`〉；組合模式開著時不做，前台的 `open` 會被回 `denied`）；之後每條 thread 組裝時各自 `open`。組合模式開著時，thread 組裝改經組合行程：葉子不碰連線池，經橋叫下面〈組合行程代發〉的 `mcp_open`，由宿主照 `servers` 表連（#2699）。
+per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-host-bridge.ts`）：只驗設定與組裝，所以起不來的 server 不會讓那一列在試組掉。前台開始聽之後經宿主把每一列各 `open` 一次、報連不上的、再放掉（`per-thread-mcp-report.ts`，見 `operations.md`〈行程模型：`single` 與 `per-thread`〉；組合模式開著時前台的 `open` 會被回 `denied`，改經監督行程請一個組合行程代開，見〈組合行程代發〉的「起動時的試連」）；之後每條 thread 組裝時各自 `open`。組合模式開著時，thread 組裝改經組合行程：葉子不碰連線池，經橋叫下面〈組合行程代發〉的 `mcp_open`，由宿主照 `servers` 表連（#2699）。
 寫入口（`plugin enable`、`plugin config set` 等，`plugin-trial.ts`）是另一個行程，拿不到 serve 的 `--process-model` 旗標，不分行程模型，試掛時一律自己連一次、組完就收。
 
 語意照 TS，下面標了「同 TS」的，訊息的英文也逐字相同（例外見〈跟 TS 的差距〉）。
@@ -67,6 +67,12 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 錯誤碼原樣帶宿主的（`denied`、`bad_payload`、`service_error`…）。組合行程沒連上宿主：`service_error`；宿主那條連線已有 64 個呼叫在跑或排著的寫不出去：`busy`。
 - 葉子取消一次呼叫：取消宿主那邊對應的呼叫。宿主斷線：所有綁定作廢，還在跑的呼叫各回一次 `service_error`（`宿主斷線，這個綁定沒了；要重新 mcp_open`），重連之後不自動重開。
 - 沒帶 `--host-socket`：這四個 method 不存在。
+
+**起動時的試連（#3814）**：前台開始聽之後要報連不上的 server，但它叫不了 `mcp/client`。所以前台試組時的門面（`compositionProbeBridge`）把每一列的 `open` 換成控制面的 `mcp-probe{request, name}`：監督行程交給一個送過 `hello` 的組合行程，組合行程用自己在宿主上的連線 `open{name}` 一次（`host/src/composition/mcp_probe.rs`），等到 `ready` 就取消那一次 `open`，回清單文件的 `warning`（沒有就是連得上）；宿主回錯就原樣帶錯誤碼與訊息。前台照這個結果交給插件：連得上的給空清單，連不上的照宿主的字丟，排版同組合模式關著時。
+
+- 跟葉子的綁定分開放：葉子斷線清掉的是葉子的綁定，試連不受影響。組合行程還沒連上宿主時排著，連上再送；宿主斷線時送出去還沒結果的重新排。
+- 監督行程還沒有組合行程可交時排著，第一個組合行程送 `hello` 就交；交出去的那個在回答之前收完屍，改交下一個。前台結束時監督行程清掉排著的（重起的前台自己再發）。沒帶 `--composition` 的監督行程當場回 `service_error`。
+- 組合行程沒帶 `--host-socket`：當場回 `service_error`（`組合行程沒帶 --host-socket，沒有宿主可問`）。
 
 **葉子與表從哪來（#2699）**：
 

@@ -12,8 +12,8 @@ use common::temp_dir;
 use nexus_sandbox_spawner::protocol::{frame, take_frame};
 use nexus_sandbox_spawner::supervisor::sweep;
 use nexus_sandbox_spawner::supervisor_protocol::{
-    decode_front_event, encode_front_request, DeathCause, FrontEvent, FrontRequest, OpenMode,
-    FRONT_EXIT_START, PROTOCOL_VERSION,
+    decode_front_event, encode_front_request, DeathCause, FrontEvent, FrontRequest,
+    McpProbeOutcome, OpenMode, FRONT_EXIT_START, PROTOCOL_VERSION,
 };
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt;
@@ -299,6 +299,27 @@ impl Harness {
             thread_id: thread.as_bytes().to_vec(),
             interrupt_id: b"i-1".to_vec(),
         });
+    }
+
+    fn mcp_probe(&mut self, request: u32, name: &str) {
+        self.request(&FrontRequest::McpProbe {
+            request,
+            name: name.as_bytes().to_vec(),
+        });
+    }
+
+    /// 等到 `request` 的 `mcp-probed`，回它的結果；中間的 `up`、`down` 略過。
+    fn mcp_probed(&mut self, request: u32) -> McpProbeOutcome {
+        loop {
+            match self.event() {
+                FrontEvent::McpProbed {
+                    request: got,
+                    outcome,
+                } if got == request => return outcome,
+                FrontEvent::Up { .. } | FrontEvent::Down { .. } => {}
+                other => panic!("要 {request} 的 mcp-probed，拿到 {other:?}"),
+            }
+        }
     }
 
     fn request(&mut self, request: &FrontRequest) {
@@ -3795,6 +3816,59 @@ fn an_approval_for_a_composition_that_is_stopping_is_answered_at_once() {
         }
     }
     kill(pid, libc::SIGKILL);
+}
+
+/// 沒帶 `--host-socket` 的組合行程回的那一句：測試裡的監督行程不起宿主。
+const NO_HOST: &str = "組合行程沒帶 --host-socket，沒有宿主可問";
+
+fn failed_with(outcome: &McpProbeOutcome) -> (String, String) {
+    match outcome {
+        McpProbeOutcome::Failed { code, message } => (
+            String::from_utf8_lossy(code).into_owned(),
+            String::from_utf8_lossy(message).into_owned(),
+        ),
+        other => panic!("要 failed，拿到 {other:?}"),
+    }
+}
+
+#[test]
+fn an_mcp_probe_without_composition_is_answered_at_once() {
+    let mut h = Harness::start(Options::default());
+    h.mcp_probe(1, "docs");
+    let (code, message) = failed_with(&h.mcp_probed(1));
+    assert_eq!(code, "service_error");
+    assert!(message.contains("--composition"), "{message}");
+}
+
+/// 還沒有組合行程（預熱池是 0）：排著，第一個組合行程送 `hello` 才交出去，它的回答原樣轉回前台。
+#[test]
+fn an_mcp_probe_waits_for_a_composition_and_its_answer_comes_back() {
+    let mut h = Harness::start(paired());
+    h.mcp_probe(7, "docs");
+    h.ensure("a");
+    assert_eq!(
+        failed_with(&h.mcp_probed(7)),
+        ("service_error".to_string(), NO_HOST.to_string())
+    );
+}
+
+/// 交出去的組合行程在回答之前就沒了：改交下一個組合行程，前台只收到一次回答。
+#[test]
+fn an_mcp_probe_is_handed_on_when_its_composition_dies_before_answering() {
+    let mut h = Harness::start(paired());
+    let socket = h.up("a");
+    let pid = composition_pid(&h, &socket);
+    kill(pid, libc::SIGSTOP);
+    h.mcp_probe(3, "docs");
+    // 前台的請求照序處理：這一則當場回，回來時試連已經交給停住的那一個了。
+    h.approve(9, "no-such-thread");
+    assert_eq!(h.event(), approved(9, false));
+    kill(pid, libc::SIGKILL);
+    h.ensure("b");
+    assert_eq!(
+        failed_with(&h.mcp_probed(3)),
+        ("service_error".to_string(), NO_HOST.to_string())
+    );
 }
 
 /// 組合行程的 `hello` 宣告 loop 在自己這裡（拿假對話行程當組合行程）：`protocol`，葉子不起。

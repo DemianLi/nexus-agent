@@ -268,8 +268,8 @@ import { PROCESS_MODELS, processModelPlugin } from './settings/process-model.js'
 import { launchProcessModel, SUPERVISOR_RUN_DIR } from './process-launcher.js';
 import {
   HOST_SOCKET_FILE,
-  MCP_REPORT_COMPOSITION_NOTICE,
   mcpReportLines,
+  startCompositionMcpReport,
   startMcpHostReport,
 } from './per-thread-mcp-report.js';
 import type { ProcessModel } from './settings/process-model.js';
@@ -2678,27 +2678,31 @@ async function startServer(
   // 已儲存 vs 執行中的對照：寫成功才講，寫不進去的警告已經在上面記過。
   if (startupSnapshotWritten) log(describeSnapshot(startupSnapshot, pluginSnapshotPath(env)));
 
-  const composition =
-    options.front !== undefined && startupSetting(plugins, processModelPlugin).composition;
-  if (composition) warn(MCP_REPORT_COMPOSITION_NOTICE);
+  const reportMcp = async (hostBridge: HostBridge): Promise<readonly string[]> => {
+    const probe = await assembly.create(trialInvocation, {
+      session: { mcpPool, hostBridge },
+    });
+    try {
+      return mcpReportLines(loaded, probe);
+    } finally {
+      await probe.dispose();
+    }
+  };
   const mcpHostReport =
-    options.front === undefined || composition
+    front === undefined
       ? undefined
-      : startMcpHostReport({
-          token: options.front.supervisor.hostToken,
-          hostSocket: join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
-          warn,
-          probe: async (hostBridge) => {
-            const probe = await assembly.create(trialInvocation, {
-              session: { mcpPool, hostBridge },
-            });
-            try {
-              return mcpReportLines(loaded, probe);
-            } finally {
-              await probe.dispose();
-            }
-          },
-        });
+      : startupSetting(plugins, processModelPlugin).composition
+        ? startCompositionMcpReport({
+            ask: (name, signal) => front.supervisor.mcpProbe(name, signal),
+            warn,
+            probe: reportMcp,
+          })
+        : startMcpHostReport({
+            token: front.supervisor.hostToken,
+            hostSocket: join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
+            warn,
+            probe: reportMcp,
+          });
 
   // 記憶體量具：放在所有起動披露之後，讓第一行讀數是 serve 全部起來之後的樣子。關著（預設）就一個字都不印、不建計時器。
   const memoryGauge =
