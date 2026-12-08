@@ -36,11 +36,7 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 const { tempDir } = useTempDirs();
 const running: RunningServe[] = [];
 
-beforeAll(async () => {
-  vi.stubEnv('NVIDIA_API_KEY', 'nvapi-fake-for-idle-eviction');
-  // 一個 worker 第一次起 serve 才付、跟逐出無關的兩段，在這裡先付掉，不算進排第一的那一支的 5 秒（#3703）：
-  // 原始碼樹沒有建置戳記，建置版本要同步跑 `git rev-parse` 與 `git status`（`build-version.ts`）；
-  // 插件模組第一次 `import()` 要經 vitest 轉譯。
+async function prepayWorkerFirstServeCostOutsideTestTimeout(): Promise<void> {
   processBuildVersion();
   await loadDefaultPlugins({
     serve: true,
@@ -48,6 +44,11 @@ beforeAll(async () => {
     patches: [OPTIONAL_ROWS_PATCH],
     warn: () => {},
   });
+}
+
+beforeAll(async () => {
+  vi.stubEnv('NVIDIA_API_KEY', 'nvapi-fake-for-idle-eviction');
+  await prepayWorkerFirstServeCostOutsideTestTimeout();
 });
 afterAll(() => {
   vi.unstubAllEnvs();
