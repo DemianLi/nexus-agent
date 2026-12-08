@@ -7,7 +7,14 @@ import { CONVERSATION_URL, replaceLocation, type Navigate } from '@/features/acc
 import { SignIn } from '@/features/account/sign-in';
 import { Surface } from '@/shared/blocks/surface';
 
-const TITLE = { login: ACCOUNT_COPY.loginTitle, password: ACCOUNT_COPY.passwordTitle } as const;
+const TITLE = {
+  login: ACCOUNT_COPY.loginTitle,
+  token: ACCOUNT_COPY.tokenTitle,
+  password: ACCOUNT_COPY.passwordTitle,
+} as const;
+
+/** 標題下的說明：改密碼與符記登入各一句；一般登入只有失效導回來的才有。 */
+const HINT = { token: ACCOUNT_COPY.tokenHint, password: ACCOUNT_COPY.passwordHint } as const;
 
 /**
  * 登入頁（`login.html`）：視窗正中一張卡片，寬度到 `max-w-sm` 為止，窄螢幕留 `p-4` 的邊。走完登入（要換密碼的連改密碼）
@@ -34,11 +41,12 @@ export function LoginPage({
             title={(step) => (
               <div className="flex flex-col gap-1.5">
                 <h1 className="text-body font-medium">{TITLE[step]}</h1>
-                {step === 'password' && (
-                  <p className="text-tip text-muted-foreground">{ACCOUNT_COPY.passwordHint}</p>
-                )}
-                {step === 'login' && expired && (
-                  <p className="text-tip text-muted-foreground">{ACCOUNT_COPY.expiredHint}</p>
+                {step === 'login' ? (
+                  expired && (
+                    <p className="text-tip text-muted-foreground">{ACCOUNT_COPY.expiredHint}</p>
+                  )
+                ) : (
+                  <p className="text-tip text-muted-foreground">{HINT[step]}</p>
                 )}
               </div>
             )}
