@@ -63,11 +63,17 @@ function signalName(signo: number): string {
   return found?.[0] ?? `signal ${String(signo)}`;
 }
 
-/** 檔案路徑長度放不下時退到 `/tmp`：`TMPDIR` 可以很長。 */
-function privateSocketDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-sb-'));
-  if (join(dir, 's').length <= MAX_SOCKET_PATH) return dir;
-  rmSync(dir, { recursive: true, force: true });
+/**
+ * spawner 控制 socket 的私有目錄，建在 `TMPDIR` 底下：先用好認的名字，放不下再用最短的 `s<6 碼>`，都放不下才退到 `/tmp`（`TMPDIR` 可以很長）。
+ * per-thread 的對話行程的 `TMPDIR` 是監督行程給它自己的那一個（寫根只有它，`/tmp` 寫不進去），監督行程起動時就保證 `s<6 碼>/s` 放得下，
+ * 走不到 `/tmp` 那一步。
+ */
+export function privateSocketDir(base = tmpdir()): string {
+  for (const prefix of ['nexus-sb-', 's']) {
+    const dir = mkdtempSync(join(base, prefix));
+    if (join(dir, 's').length <= MAX_SOCKET_PATH) return dir;
+    rmSync(dir, { recursive: true, force: true });
+  }
   return mkdtempSync('/tmp/nexus-sb-');
 }
 

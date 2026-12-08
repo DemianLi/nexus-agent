@@ -31,7 +31,23 @@ pub fn spawn(
     args: &[OsString],
     tap_stderr: bool,
 ) -> std::io::Result<(libc::pid_t, Chan, Option<StderrTap>)> {
-    spawn_with(program, args, tap_stderr, false)
+    spawn_with(program, args, tap_stderr, false, &Confine::default())
+}
+
+/// 對話行程多加的限制：自己的暫存目錄（設成 `TMPDIR`），與 exec 之前套用的 Landlock 規則（`crate::landlock::write_ruleset` 建好的 fd）。
+#[derive(Default)]
+pub struct Confine<'a> {
+    pub tmpdir: Option<&'a std::path::Path>,
+    pub ruleset: Option<std::os::fd::RawFd>,
+}
+
+/// 同 [`spawn`]，stderr 接到監督行程，另照 `confine` 加限制。給對話行程用。
+pub fn spawn_confined(
+    program: &OsString,
+    args: &[OsString],
+    confine: &Confine<'_>,
+) -> std::io::Result<(libc::pid_t, Chan, Option<StderrTap>)> {
+    spawn_with(program, args, true, false, confine)
 }
 
 /// 同 [`spawn`]，但子行程自成一個 session（兼一組，pgid＝sid＝pid）而不只是一組：它底下不論再分成幾組都還在這個 session 裡，
@@ -40,7 +56,7 @@ pub fn spawn_in_session(
     program: &OsString,
     args: &[OsString],
 ) -> std::io::Result<(libc::pid_t, Chan, Option<StderrTap>)> {
-    spawn_with(program, args, false, true)
+    spawn_with(program, args, false, true, &Confine::default())
 }
 
 fn spawn_with(
@@ -48,10 +64,15 @@ fn spawn_with(
     args: &[OsString],
     tap_stderr: bool,
     session: bool,
+    confine: &Confine<'_>,
 ) -> std::io::Result<(libc::pid_t, Chan, Option<StderrTap>)> {
     let parent = std::process::id() as libc::pid_t;
+    let ruleset = confine.ruleset;
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
+    if let Some(tmpdir) = confine.tmpdir {
+        cmd.env("TMPDIR", tmpdir);
+    }
     cmd.stderr(if tap_stderr {
         Stdio::piped()
     } else {
@@ -78,6 +99,12 @@ fn spawn_with(
             if libc::getppid() != parent {
                 return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
             }
+            #[cfg(target_os = "linux")]
+            if let Some(ruleset) = ruleset {
+                crate::landlock::enforce(ruleset).map_err(std::io::Error::from_raw_os_error)?;
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = ruleset;
             Ok(())
         });
     }

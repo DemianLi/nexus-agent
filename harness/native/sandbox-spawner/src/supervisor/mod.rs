@@ -124,6 +124,11 @@ const LOG: &str = "[nexus-supervisor]";
 const LONGEST_SOCKET_NAME: &str = "/c18446744073709551615.sock";
 /// 成對時最長的是橋與葉子的那兩個（`.p.sock`、`.l.sock`）。
 const LONGEST_PAIR_SOCKET_NAME: &str = "/c18446744073709551615.p.sock";
+/// 對話行程在自己的暫存目錄（`<--run-dir>/t<序號>`，序號是 u64）裡最長的 socket：spawner 的控制 socket 是 `<TMPDIR>/s<6 碼>/s`
+/// （`sandbox-spawner-client.ts` 的 `privateSocketDir`）。`--run-dir` 加上它也要放得進 `sun_path`，對話行程就不必退到系統暫存目錄。
+const LONGEST_TMP_SOCKET_NAME: &str = "/t18446744073709551615/sXXXXXX/s";
+/// 監督行程設給前台的環境變數：對話行程的 Landlock 用的 ABI（0 是沒上）；沒有 `--conversation-write` 就不設。前台起動時那一行沙箱狀態讀它。
+pub const CONVERSATION_LANDLOCK_ENV: &str = "NEXUS_CONVERSATION_LANDLOCK_ABI";
 /// `sockaddr_un.sun_path` 的長度，含結尾的 NUL。
 const SUN_PATH: usize = 108;
 /// 收屍時 stderr 最多再讀多少：還握著寫端的後代一直寫，也不會卡住收屍。1 MiB 是 Linux `pipe-max-size` 的預設值，
@@ -249,6 +254,8 @@ struct Conversation {
     leaf_socket: Option<PathBuf>,
     /// 組合行程先死、被連帶收掉的：稽核記 `peer`，不回 `down`、不進死因累計。
     peer: bool,
+    /// 它自己的暫存目錄（`TMPDIR`），收屍時整個刪掉。
+    tmpdir: PathBuf,
 }
 
 impl Conversation {
@@ -370,6 +377,10 @@ struct Supervisor {
     /// 有給 `--composition` 才會有。
     compositions: Vec<Composition>,
     next_socket: u64,
+    /// 對話行程暫存目錄的序號。
+    next_tmpdir: u64,
+    /// 對話行程的 Landlock 用的 ABI：沒給 `--conversation-write`、核心沒有 Landlock 或不是 Linux 是 0（不上）；比 [`crate::landlock`] 要的舊就是 partial。
+    conversation_abi: i32,
     shutting_down: bool,
     oom: OomCounter,
     rss_poll_at: Instant,
@@ -471,6 +482,7 @@ fn start(args: args::Args) -> Result<Supervisor, String> {
         None => say!("模型請求並行上限：不限"),
     }
     let mut supervisor = Supervisor::assemble(args, audit, sigfd, capacity);
+    supervisor.announce_conversation_landlock();
     supervisor.fill_warm();
     supervisor.start_host();
     supervisor.start_front();
@@ -490,6 +502,7 @@ impl Supervisor {
             .model_requests
             .as_ref()
             .map(|m| gate::Gate::new(m.limit, m.wait));
+        let args_conversation_write = args.conversation_write.clone();
         Supervisor {
             args,
             audit,
@@ -500,6 +513,8 @@ impl Supervisor {
             conversations: Vec::new(),
             compositions: Vec::new(),
             next_socket: 0,
+            next_tmpdir: 0,
+            conversation_abi: conversation_abi(&args_conversation_write),
             shutting_down: false,
             oom: OomCounter::open(),
             rss_poll_at: Instant::now(),
@@ -581,8 +596,10 @@ fn prepare_run_dir(dir: &Path, paired: bool) -> Result<(), String> {
         LONGEST_PAIR_SOCKET_NAME
     } else {
         LONGEST_SOCKET_NAME
-    };
-    if dir.as_os_str().len() + longest.len() >= SUN_PATH {
+    }
+    .len()
+    .max(LONGEST_TMP_SOCKET_NAME.len());
+    if dir.as_os_str().len() + longest >= SUN_PATH {
         return Err(format!(
             "--run-dir 太長，socket 路徑放不進 {SUN_PATH} bytes：{}",
             dir.display()
@@ -610,7 +627,50 @@ fn prepare_run_dir(dir: &Path, paired: bool) -> Result<(), String> {
             meta.mode() & 0o777
         ));
     }
+    sweep_stale_tmpdirs(dir);
     Ok(())
+}
+
+/// 上一個監督行程沒收完（例如被 SIGKILL）留下的對話行程暫存目錄（`t<序號>`）：起動時刪掉。`--run-dir` 是自己的 0700 目錄，裡面只有監督行程建的東西。
+fn sweep_stale_tmpdirs(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.as_bytes();
+        if name.len() > 1 && name[0] == b't' && name[1..].iter().all(u8::is_ascii_digit) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// 對話行程的 Landlock 要用哪個 ABI：見 `Supervisor` 的 `conversation_abi`。
+#[cfg(target_os = "linux")]
+fn conversation_abi(write: &[PathBuf]) -> i32 {
+    if write.is_empty() {
+        return 0;
+    }
+    crate::landlock::effective_abi(
+        crate::landlock::kernel_abi(),
+        crate::landlock::test_abi_cap(),
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn conversation_abi(_write: &[PathBuf]) -> i32 {
+    0
+}
+
+#[cfg(target_os = "linux")]
+fn landlock_wanted_abi() -> i32 {
+    crate::landlock::WANTED_ABI
+}
+
+/// 不是 Linux 沒有 Landlock；數字只給起動那一行用，跟 [`crate::landlock`] 的一樣。
+#[cfg(not(target_os = "linux"))]
+fn landlock_wanted_abi() -> i32 {
+    6
 }
 
 #[cfg(target_os = "linux")]
@@ -1777,6 +1837,80 @@ impl Supervisor {
         *slot = slot.saturating_add(1);
     }
 
+    /// 起動時講一次對話行程的 Landlock：沒給 `--conversation-write` 不講、不設環境變數；有給就設 [`CONVERSATION_LANDLOCK_ENV`] 給前台，
+    /// 上不了（核心沒有 Landlock）或只有部分（ABI 比要的舊）時另寫一筆稽核。對話行程照起（#2698 的 PM 定案）。
+    fn announce_conversation_landlock(&mut self) {
+        if self.args.conversation_write.is_empty() {
+            return;
+        }
+        let abi = self.conversation_abi;
+        // 還沒起任何子行程、也還沒有別的執行緒：改自己的環境是安全的，之後起的前台繼承它。
+        std::env::set_var(CONVERSATION_LANDLOCK_ENV, abi.to_string());
+        let wanted = landlock_wanted_abi();
+        if abi >= wanted {
+            say!("對話行程：寫入受 Landlock 限制（ABI {abi}）");
+            return;
+        }
+        let status = if abi == 0 { "none" } else { "partial" };
+        if abi == 0 {
+            say!("對話行程：這台沒有 Landlock，對話行程沒有核心級的寫入限制，照起");
+        } else {
+            say!("對話行程：Landlock ABI {abi}，寫入限制只有部分（完整要 ABI {wanted}），照起");
+        }
+        self.audit
+            .record(&Record::ConversationLandlock { abi, status });
+    }
+
+    /// 起一個對話行程：建它自己的暫存目錄（0700，設成 `TMPDIR`），有寫根而且 ABI ≥ 1 時在 fork 之前建好 Landlock 規則，交給子行程在 exec 之前套用。
+    /// 規則建不起來（例如某個寫根打不開）就不起：不默默放寬。
+    fn spawn_confined(
+        &self,
+        args: &[OsString],
+        tmpdir: &Path,
+    ) -> std::io::Result<(libc::pid_t, process::Chan, Option<process::StderrTap>)> {
+        let _ = std::fs::remove_dir_all(tmpdir);
+        std::fs::DirBuilder::new().mode(0o700).create(tmpdir)?;
+        let ruleset = self.conversation_ruleset(tmpdir)?;
+        process::spawn_confined(
+            &self.args.conversation,
+            args,
+            &process::Confine {
+                tmpdir: Some(tmpdir),
+                ruleset: ruleset.as_ref().map(std::os::fd::AsRawFd::as_raw_fd),
+            },
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    fn conversation_ruleset(&self, tmpdir: &Path) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
+        if self.args.conversation_write.is_empty() || self.conversation_abi < 1 {
+            return Ok(None);
+        }
+        let bytes = |p: &Path| p.as_os_str().as_bytes().to_vec();
+        let writable: Vec<Vec<u8>> = self
+            .args
+            .conversation_write
+            .iter()
+            .map(|p| bytes(p))
+            .chain(std::iter::once(bytes(tmpdir)))
+            .collect();
+        crate::landlock::write_ruleset(
+            self.conversation_abi,
+            &writable,
+            &[bytes(&self.args.run_dir)],
+        )
+        .map(Some)
+        .map_err(|err| std::io::Error::other(format!("對話行程的 Landlock 規則建不起來：{err}")))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn conversation_ruleset(
+        &self,
+        _tmpdir: &Path,
+    ) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
+        Ok(None)
+    }
+
     fn start_conversation(&mut self, thread: Option<Vec<u8>>, open: OpenMode) {
         if self.args.composition.is_some() {
             self.start_pair(thread, open);
@@ -1800,6 +1934,8 @@ impl Supervisor {
         pair: Option<(u64, PathBuf, PathBuf)>,
     ) -> Option<libc::pid_t> {
         let _ = std::fs::remove_file(&socket);
+        self.next_tmpdir += 1;
+        let tmpdir = self.args.run_dir.join(format!("t{}", self.next_tmpdir));
         let mut args = self.args.conversation_args.clone();
         args.push("--socket".into());
         args.push(socket.clone().into_os_string());
@@ -1816,9 +1952,7 @@ impl Supervisor {
             args.push("--host-socket".into());
             args.push(self.host_socket().into_os_string());
         }
-        match new_token()
-            .and_then(|token| Ok((process::spawn(&self.args.conversation, &args, true)?, token)))
-        {
+        match new_token().and_then(|token| Ok((self.spawn_confined(&args, &tmpdir)?, token))) {
             Ok(((pid, chan, stderr), token)) => {
                 let generation = self.next_generation();
                 self.conversations.push(Conversation {
@@ -1847,6 +1981,7 @@ impl Supervisor {
                     pair: serial,
                     leaf_socket,
                     peer: false,
+                    tmpdir,
                 });
                 // 先登記、再交 token：同 `start_front`。
                 self.regrant(pid);
@@ -1877,6 +2012,7 @@ impl Supervisor {
             }
             Err(err) => {
                 say!("對話行程起不來：{err}");
+                let _ = std::fs::remove_dir_all(&tmpdir);
                 let error = err.to_string();
                 self.audit.record(&Record::Conversation {
                     pair: serial.map(|serial| audit::Pair {
@@ -2828,6 +2964,7 @@ impl Supervisor {
                 .as_ref()
                 .unwrap_or(&conversation.socket),
         );
+        let _ = std::fs::remove_dir_all(&conversation.tmpdir);
         if conversation.peer {
             // 組合行程先死：`down` 與死因累計在它那邊算過了。
             self.serve_pending();
@@ -2901,6 +3038,7 @@ mod tests {
             pair: None,
             leaf_socket: None,
             peer: false,
+            tmpdir: PathBuf::new(),
         }
     }
 
@@ -4671,6 +4809,30 @@ mod tests {
             "d".repeat(SUN_PATH - LONGEST_SOCKET_NAME.len())
         ));
         assert!(prepare_run_dir(&long, false).unwrap_err().contains("太長"));
+        // 放得下對話行程的 socket、放不下它暫存目錄裡 spawner 的 socket，一樣太長。
+        let long = PathBuf::from(format!(
+            "/{}",
+            "d".repeat(SUN_PATH - LONGEST_TMP_SOCKET_NAME.len())
+        ));
+        assert!(long.as_os_str().len() + LONGEST_PAIR_SOCKET_NAME.len() < SUN_PATH);
+        assert!(prepare_run_dir(&long, true).unwrap_err().contains("太長"));
+    }
+
+    #[test]
+    fn stale_tmpdirs_are_swept_at_start_and_nothing_else() {
+        let base = temp("sweep-tmp");
+        let run = base.join("run");
+        std::fs::DirBuilder::new().mode(0o700).create(&run).unwrap();
+        std::fs::create_dir_all(run.join("t7/s123456")).unwrap();
+        std::fs::write(run.join("t7/s123456/s"), b"").unwrap();
+        std::fs::create_dir(run.join("t")).unwrap();
+        std::fs::create_dir(run.join("tx1")).unwrap();
+        std::fs::write(run.join("c1.sock"), b"").unwrap();
+        prepare_run_dir(&run, false).unwrap();
+        assert!(!run.join("t7").exists());
+        assert!(run.join("t").exists());
+        assert!(run.join("tx1").exists());
+        assert!(run.join("c1.sock").exists());
     }
 
     fn entry<'a>(supervisor: &'a Supervisor, thread: &[u8]) -> &'a ThreadBackoff {

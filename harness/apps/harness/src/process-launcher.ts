@@ -11,6 +11,8 @@
  *   {@link childExecArgv}）再接入口檔，所以開發時（tsx 的 loader 在 execArgv 裡）與裝好的 `lib/*.js` 走同一條路。
  *   入口檔的副檔名跟這個模組一樣。
  * - **旗標分兩份**：前台拿除了 `--process-model` 以外的全部；對話行程只拿 {@link CONVERSATION_FLAGS} 那幾個，它不聽 port、不印網址。
+ * - **對話行程的寫根**：{@link conversationWriteRoots} 解出對話行程准寫的目錄（建好），各帶一個 `--conversation-write`；監督行程在 exec 之前
+ *   替每個對話行程上一份只管寫的 Landlock，另給它自己的暫存目錄當 `TMPDIR`（#2698）。
  * - **PDEATHSIG 不能在 exec 時被清掉**：監督行程替前台與對話行程設了 `PR_SET_PDEATHSIG`，exec 帶 setuid、setgid 或
  *   file capabilities 的執行檔時核心會清掉它（prctl(2)），監督行程被 SIGKILL 時就會留下孤兒。所以 node 與監督行程本身都不能帶
  *   setuid／setgid 位元，非 root 時 node 也不能帶任何 capability（從 `/proc/self/status` 的 `CapPrm` 看：這個行程跑的就是同一支
@@ -20,7 +22,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -38,6 +40,11 @@ import { liveModelConfigSchema } from '@nexus/model';
 import { threadCapacityConfigSchema } from './settings/thread-capacity.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { PROCESS_MODEL_ENTRY_NAME, processModelConfigSchema } from './settings/process-model.js';
+import {
+  resolveToolResultStashRoot,
+  toolResultStashConfigSchema,
+} from './settings/tool-result-stash.js';
+import { resolveThreadRootsBase } from './thread-roots.js';
 import type { ProcessModel, ProcessModelConfig } from './settings/process-model.js';
 
 /** 產物裡監督行程的位置，相對於往上找到的那一層，同 spawner 的 `SPAWNER_PATH`。 */
@@ -322,6 +329,8 @@ export interface SupervisorLaunchInput {
   readonly composition?: string;
   /** 全機的模型請求並行上限與排隊上限（毫秒），見 {@link modelRequestLimit}；省略就不帶，監督行程不限。 */
   readonly modelRequests?: { readonly limit: number; readonly waitMs: number };
+  /** 對話行程的寫根（{@link conversationWriteRoots}），各帶一個 `--conversation-write`；省略或空的就不帶，監督行程不上 Landlock。 */
+  readonly conversationWrite?: readonly string[];
   /**
    * 組合行程的期望樹檔（{@link KERNEL_TREE_FILE}，宿主提供的服務）。`--composition-arg --tree` 要 {@link SupervisorLaunchInput.composition} 也有給才帶；
    * `--kernel` 只看這一欄，所以只在 `composition` 有給時給它，否則對話行程沒有 `--pair-socket`、起不來。
@@ -388,6 +397,7 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
             '--model-request-wait-ms',
             String(input.modelRequests.waitMs),
           ]),
+      ...each('--conversation-write', input.conversationWrite ?? []),
       ...(input.composition === undefined ? [] : ['--composition', input.composition]),
       ...(input.composition === undefined || input.kernelTree === undefined
         ? []
@@ -415,6 +425,85 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
   };
 }
 
+/** 附件存放的根在 harness home 底下的名字（`attachment-store.ts` 的 `ATTACHMENTS_DIR_NAME`；那個模組載入成本高，啟動器不 import，測試比對兩邊一樣）。 */
+export const ATTACHMENTS_ROOT_NAME = 'attachments';
+/** 送模型的縮圖快取的根在 harness home 底下的名字（`request-image.ts` 的 `requestImagesRootOf` 的第一段）。 */
+export const CACHE_ROOT_NAME = 'cache';
+/** `tool-result-stash` 那一列的名字。 */
+const TOOL_RESULT_STASH_ENTRY_NAME = '#settings/tool-result-stash';
+
+/** {@link conversationWriteRoots} 的參數。 */
+export interface ConversationWriteRootsInput {
+  readonly home: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  /** 疊完的清單：讀 `tool-result-stash` 那一列的 `root`。 */
+  readonly entries: readonly ConfigEntry[];
+  /** `--workspace` 解析成的絕對路徑；沒給是 `undefined`。 */
+  readonly workspace: string | undefined;
+  /** 會話日誌的根（`resolveSessionLogDir`）；解不出來是 `undefined`。 */
+  readonly sessionLog: string | undefined;
+}
+
+/**
+ * 對話行程准寫的目錄（#2698 的第 4 項），起監督行程之前建好（0700、遞迴）：核心的規則以已存在的目錄為單位，對話行程在 home 那一層沒有寫權，
+ * 自己建不出這幾個目錄。順序：各對話的私有根基底、`--workspace`（舊對話的可寫根；不存在就不列、也不建）、會話日誌、工具結果暫存、附件、縮圖快取。
+ * home 那一層本身不在裡面：稽核檔、憑證、插件變更紀錄、設定雜湊的鑰匙都在那一層，對話行程寫不到。
+ *
+ * `tool-result-stash` 那一列寫壞了（設定不合、`root` 不是絕對路徑）就用預設的根：前台與對話行程起動時照樣會報同一個錯。
+ * 建不出來的目錄不列（同會話日誌的根解不出來不擋啟動）：對話行程寫那裡時被拒，跟建不出來時一樣失敗。
+ */
+export function conversationWriteRoots(input: ConversationWriteRootsInput): string[] {
+  const stashEntry = input.entries.find(
+    (entry) => entry.name === TOOL_RESULT_STASH_ENTRY_NAME && entry.disabled !== true,
+  );
+  const parsed = toolResultStashConfigSchema.safeParse(stashEntry?.config ?? {});
+  let stashRoot: string;
+  try {
+    stashRoot = resolveToolResultStashRoot(
+      parsed.success ? parsed.data : toolResultStashConfigSchema.parse({}),
+      input.env,
+    );
+  } catch {
+    stashRoot = resolveToolResultStashRoot(toolResultStashConfigSchema.parse({}), input.env);
+  }
+  const made = (dirs: readonly string[]): string[] =>
+    dirs.filter((dir) => {
+      try {
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  const workspace =
+    input.workspace !== undefined &&
+    statSync(input.workspace, { throwIfNoEntry: false })?.isDirectory() === true
+      ? [input.workspace]
+      : [];
+  return [
+    ...new Set([
+      ...made([resolveThreadRootsBase(input.env)]),
+      ...workspace,
+      ...made([
+        ...(input.sessionLog === undefined ? [] : [input.sessionLog]),
+        stashRoot,
+        join(input.home, ATTACHMENTS_ROOT_NAME),
+        join(input.home, CACHE_ROOT_NAME),
+      ]),
+    ]),
+  ];
+}
+
+function workspaceOf(argv: readonly string[], cwd: string): string | undefined {
+  const { workspace } = parseArgs({
+    args: [...argv],
+    options: { workspace: { type: 'string' } },
+    strict: false,
+    allowPositionals: true,
+  }).values;
+  return typeof workspace === 'string' ? resolve(cwd, workspace) : undefined;
+}
+
 /** 跟這個模組同一個副檔名的入口檔（開發時是 `.ts`，裝好之後是 `.js`）。 */
 function sibling(name: string): string {
   const self = fileURLToPath(import.meta.url);
@@ -429,7 +518,7 @@ export interface LaunchContext {
   readonly platform: NodeJS.Platform;
   /** 專案那層 `.env` 所在的目前資料夾；省略是 `process.cwd()`。測試才傳。 */
   readonly cwd?: string;
-  /** 解會話日誌的根，只在起組合行程時呼叫。 */
+  /** 解會話日誌的根：組合行程寫日誌用，也是對話行程的寫根之一。 */
   readonly sessionLogRoot?: () => string | undefined;
   readonly agentLoop?: AgentLoopKind;
 }
@@ -505,15 +594,19 @@ function patchesOf(argv: readonly string[]): readonly string[] | undefined {
     : undefined;
 }
 
-function compositionMcpServers(context: LaunchContext): Readonly<Record<string, HostMcpServer>> {
+/** 啟動器看的那份疊完的清單（只疊層、不載模組，警告不印）。 */
+function launchEntries(context: LaunchContext): readonly ConfigEntry[] {
   const patches = patchesOf(context.argv);
-  const entries = composeDefaultEntries({
+  return composeDefaultEntries({
     serve: true,
     env: context.env,
     warn: () => {},
     ...(patches !== undefined && { patches }),
   });
-  return hostMcpServers(entries, context.cwd ?? process.cwd());
+}
+
+function compositionMcpServers(context: LaunchContext): Readonly<Record<string, HostMcpServer>> {
+  return hostMcpServers(launchEntries(context), context.cwd ?? process.cwd());
 }
 
 /**
@@ -591,7 +684,15 @@ export function launchProcessModel(context: LaunchContext): false {
   );
   const kernelTree = { file: join(home, KERNEL_TREE_FILE) };
   if (composition !== undefined) writeKernelTreeFile(kernelTree.file);
-  const sessionLogRoot = composition === undefined ? undefined : context.sessionLogRoot?.();
+  const resolvedSessionLog = context.sessionLogRoot?.();
+  const sessionLogRoot = composition === undefined ? undefined : resolvedSessionLog;
+  const conversationWrite = conversationWriteRoots({
+    home,
+    env: context.env,
+    entries: launchEntries(context),
+    workspace: workspaceOf(context.argv, context.cwd ?? process.cwd()),
+    sessionLog: resolvedSessionLog,
+  });
   const launch = supervisorLaunch({
     supervisor,
     host,
@@ -608,6 +709,7 @@ export function launchProcessModel(context: LaunchContext): false {
     ...(composition !== undefined && { kernelTree }),
     ...(sessionLogRoot !== undefined && { sessionLogRoot }),
     ...(context.agentLoop === 'native' && { approvalLedger: true }),
+    conversationWrite,
   });
   process.execve!(launch.file, [launch.file, ...launch.args], context.env);
   throw new Error('process.execve 回來了');
