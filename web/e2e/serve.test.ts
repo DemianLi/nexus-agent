@@ -12,7 +12,7 @@ const TURNS = [{ content: '你好。' }];
 const PATCH_PATH = '/tmp/x/script.patch.yml';
 const SCRIPT_ROWS = `- insert:
     - id: e2e-script
-      name: '#settings/scripted-model'
+      name: '@nexus/plugin-model-script'
       config: {"turns":[{"content":"你好。"}]}
 - id: agent-default-model
   config:

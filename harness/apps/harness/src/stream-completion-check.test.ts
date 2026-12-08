@@ -31,7 +31,7 @@ import {
   UnknownFinishReasonError,
   withStreamCompletionCheck,
 } from './live-model.js';
-import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { liveModelConfigSchema, streamRetryOptionsOf } from './live-model-config.js';
 
 const RETRIES = 1;
 

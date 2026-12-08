@@ -10,7 +10,7 @@
 
 import type { SessionEvent } from '@nexus/core';
 
-import type { ModelEntry } from './model-catalog.js';
+import type { ModelEntry } from '@nexus/model';
 import type { SubagentModelSelectionConfig } from './settings/subagent-model-selection.js';
 
 /** 一個會話生效的政策：允許子代理挑的型錄 id。 */

@@ -1,7 +1,7 @@
 /**
  * 瀏覽器下行那條 WebSocket（`wire-mux.ts`）的位元組、記憶體與 CPU。
  *
- * **serve 是真的產品行程**（`node lib/serve.js`，子行程；先 `pnpm run build:lib`），模型換成腳本提供者（`#settings/scripted-model`），不打模型端點。
+ * **serve 是真的產品行程**（`node lib/serve.js`，子行程；先 `pnpm run build:lib`），模型換成腳本提供者（`@nexus/plugin-model-script`），不打模型端點。
  *
  * - **上線位元組**讀客戶端 TCP socket 的 `bytesRead`（含 WebSocket 標頭，不含升級的握手回應）。
  * - **記憶體**讀 serve 行程的 `footprint`（macOS；含壓縮掉的頁）或 RSS（其他平台）。zlib 的緩衝是原生記憶體，heap 讀數看不到。
@@ -59,7 +59,7 @@ export async function startMeasuredServe(options: {
     patch,
     `- insert:
     - id: measure-script
-      name: '#settings/scripted-model'
+      name: '@nexus/plugin-model-script'
       config: ${JSON.stringify({ turns })}
 - id: agent-default-model
   config:

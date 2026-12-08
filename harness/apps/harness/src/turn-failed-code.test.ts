@@ -26,7 +26,7 @@ import {
   NESTING_TOO_DEEP_CODE,
 } from './live-model.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
 
 type Reply =

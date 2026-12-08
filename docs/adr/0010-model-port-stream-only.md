@@ -10,6 +10,9 @@
 
 ## Consequences
 
-- `@nexus/model` 只相依 `@langchain/core`（沒有用到 `@nexus/sdk` 的東西，宣告了會讓每個相依 `@nexus/core` 的套件在 `pnpm deploy --prod` 缺 peer）；請求與組出來的訊息先用 LangChain 的訊息型別，語彙在 #2363 換。組訊息要用 `@langchain/core` 的執行期程式（`convertOpenAICompletionsStream`、`ChatModelStream`），所以那是一般相依，不是只取型別。
+- `@nexus/model` 的一般相依有三條：
+  - `@langchain/core`：請求與組出來的訊息先用 LangChain 的訊息型別，語彙在 #2363 換。組訊息要用它的執行期程式（`convertOpenAICompletionsStream`、`ChatModelStream`），所以是一般相依，不是只取型別。
+  - `zod` 與 `@nexus/timeout`：`live-model` 那一列的設定 schema、型錄與出廠值放在這個套件的 `src/live/`（[#3727](https://github.com/DemianLi/nexus-agent/issues/3727)，demian 核可）。宿主起動期要用這份 schema 讀那一列，可是宿主的產品檔不准 import 插件的值，插件又不准 import 宿主與 `@nexus/core`，三邊都能 import 的只有這個定義套件。逾時上限取 `@nexus/timeout` 的 `MAX_TIMER_DELAY_MS`。
+- `@nexus/model` **不宣告 `@nexus/sdk`**，peer 也不行。`@nexus/core` 以一般相依的方式依賴 model，model 的 peer 要由 core 提供，core 沒有 sdk，結果每個相依 core 的套件在 `pnpm deploy --prod` 都缺 peer。#3727 宣告過一次，CI 的 packed-install 就紅在這裡。設定要宣告「提交時由伺服器查」時，`.meta` 鍵在 `src/live/submit-checks.ts` 另寫一份（`@nexus/core` 與 sdk 也各寫一份同一個鍵），由宿主的設定表單一致性測試釘住 core 認得它。
 - `beginAttemptReport`、`streamFailureReporter` 兩條環境通道住在 `@nexus/model`：adapter 呼叫，core 開範圍、接住回報。
 - 這一步不改任何 loop 的行為：loop 與一次性的呼叫者都還沒用到 port，改走 port 與刪側通道是 #3351 剩下的部分。

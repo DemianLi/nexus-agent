@@ -6,7 +6,7 @@ import { parse as parseYaml } from 'yaml';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins } from './plugin-config.js';
-import { STARTUP_READ_PLUGINS } from './plugin-row-classes.js';
+import { STARTUP_READERS } from './plugin-row-classes.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -66,8 +66,8 @@ describe('規則表', () => {
     );
   });
 
-  it('STARTUP_READ_PLUGINS 的插件名等於表上 startup-read 的列的插件名', () => {
-    expect(STARTUP_READ_PLUGINS.map((plugin) => plugin.name).sort()).toEqual(
+  it('STARTUP_READERS 的插件名等於表上 startup-read 的列的插件名', () => {
+    expect(STARTUP_READERS.map((plugin) => plugin.name).sort()).toEqual(
       ROW_RULES.filter((rule) => rule.reload === 'startup-read')
         .map((rule) => rule.pluginName)
         .sort(),

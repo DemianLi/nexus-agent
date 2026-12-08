@@ -54,15 +54,6 @@ export interface Target {
   readonly entries: readonly string[];
 }
 
-/**
- * 要變成插件、但仍是清單上設定列的兩列（兩顆模型供應端；五顆 `@nexus/core/*` 已是 `@nexus/plugin-*`），
- * 清單依 `docs/design/base-scope-and-row-destinations.md`。能力照樣從檔案讀。
- */
-export const ROW_TARGETS: Readonly<Record<string, string>> = {
-  '#settings/live-model': 'harness/apps/harness/src/settings/live-model.ts',
-  '#settings/scripted-model': 'harness/apps/harness/src/settings/scripted-model.ts',
-};
-
 function reachable(entries: readonly string[]): string[] {
   const seen = new Set<string>();
   const queue = [...entries];
@@ -95,17 +86,12 @@ export async function unmigratedTargets(): Promise<Target[]> {
   if (broken.length > 0)
     throw new Error(`插件入口載不進來：${broken.map(([dir]) => dir).join('、')}`);
   const migrated = new Set(v2Packages(packages, loaded).map((pkg) => pkg.name));
-  const plugins = packages
+  return packages
     .filter((pkg) => !migrated.has(pkg.name))
     .map((pkg) => {
       const entries = sourceEntries(resolve(ROOT, pkg.dir));
       return { id: pkg.name, entries, files: reachable(entries) };
     });
-  const rows = Object.entries(ROW_TARGETS).map(([id, path]) => {
-    const file = resolve(ROOT, path);
-    return { id, entries: [file], files: [file] };
-  });
-  return [...plugins, ...rows];
 }
 
 export type Uses = ReadonlyMap<string, readonly string[]>;

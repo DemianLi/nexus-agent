@@ -32,9 +32,10 @@ import {
 } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { fakeEndpoint } from './log-derived-history.fixture.js';
+import { liveSourceOf } from './fixtures.js';
 
 const temps = useTempDirs();
 
@@ -482,14 +483,14 @@ describe('背景子代理被指定模型時建的那一顆（`liveSubagentModelF
     const choice = { model: DEFAULT_LIVE_MODEL_ID };
     expect(() =>
       liveSubagentModelFor(
-        config,
+        liveSourceOf(config),
         ambientCredentials({ [NAME]: GATEWAY_VALUE }),
         undefined,
       )(choice),
     ).not.toThrow();
     expect(() =>
       liveSubagentModelFor(
-        config,
+        liveSourceOf(config),
         ambientCredentials({ [LIVE_API_KEY_ENV]: DECOY_VALUE }),
         undefined,
       )(choice),

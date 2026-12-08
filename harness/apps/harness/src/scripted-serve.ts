@@ -2,7 +2,7 @@
  * **在真的 `runServe` 上起一台、模型換成腳本提供者**，給要在產品路徑上跑一條自訂工具回合的測試。
  *
  * 做法就是 `serve-scripted-provider.test.ts` 示範的那一份 patch：`insert` 一列腳本提供者
- * （`#settings/scripted-model`，腳本當 config）、把 `agent-default-model` 指過去。其餘一律是真的——`runServe`、每條 thread 的 `createCliAgent`、
+ * （`@nexus/plugin-model-script`，腳本當 config）、把 `agent-default-model` 指過去。其餘一律是真的——`runServe`、每條 thread 的 `createCliAgent`、
  * 出貨清單、wire handler——唯一換掉的是模型。
  *
  * **零憑證、零外部連線**：腳本是資料，工作區由呼叫端給（暫存目錄）。
@@ -33,7 +33,7 @@ export const SCRIPTED_PROVIDER_ID = 'test-script';
 export function scriptedPatchText(turns: readonly ScriptedTurn[], extraRows = ''): string {
   return `- insert:
     - id: ${SCRIPTED_PROVIDER_ID}
-      name: '#settings/scripted-model'
+      name: '@nexus/plugin-model-script'
       config: ${JSON.stringify({ turns })}
 - id: agent-default-model
   config:

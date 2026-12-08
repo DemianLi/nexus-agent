@@ -35,7 +35,7 @@ import {
   LIVE_API_KEY_ENV,
   withStreamIdleTimeout,
 } from './live-model.js';
-import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { liveModelConfigSchema, streamRetryOptionsOf } from './live-model-config.js';
 import { listenHttp } from './fake-openai.testkit.js';
 
 /** 重打兩次：可重試的列請求數是 3，不可重試的是 1。 */

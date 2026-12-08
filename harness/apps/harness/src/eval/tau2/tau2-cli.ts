@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { assertUsableApiKey } from '../../api-key.js';
 import { createLiveModel, DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV } from '../../live-model.js';
-import { liveModelConfigForModel } from '../../settings/live-model.js';
+import { liveModelConfigForModel } from '../../live-model-config.js';
 import { flagValue } from '../cli-args.js';
 import { loadEvalEnv, startEvalNetwork } from '../live-launch.js';
 import { AIRLINE_DOMAIN_PACK, DOMAIN_PACK_BYTES_LIMIT } from './composition.js';

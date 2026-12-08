@@ -71,3 +71,24 @@ export function startupEntryMounted(
 ): boolean {
   return plugins.some((entry) => entry.plugin.name === plugin.name && entry.disabled !== true);
 }
+
+/**
+ * 起動期讀一列**插件**的設定：照列的 manifest id 找（橋接列的 `plugin.name` 就是 manifest id），用插件的 `Config` 解。
+ *
+ * 跟 {@link startupSetting} 同一套語意（關掉的、掉了的、沒有的都回 schema 預設，訊息與組裝期同一種），分開是因為插件列沒有
+ * `NexusPlugin` 可交：它的設定 schema 是 manifest 的 `config`。今天只有 `live-model` 這樣讀（宿主在起動期據它建閘、定位金鑰、驗授權清單）。
+ *
+ * @param plugins - 這一次解析好的條目清單。
+ * @param id - 插件的 manifest id。
+ * @param schema - 插件的 `Config`。
+ * @returns 驗過的設定；清單上沒有啟用的那一列就是 schema 的預設值。
+ * @throws {TypeError} 那一列的 `config` 不合法。
+ */
+export function startupRowConfig<T>(
+  plugins: readonly PluginEntry[],
+  id: string,
+  schema: NonNullable<NexusPlugin<T>['Config']>,
+): T {
+  const reader: NexusPlugin<T> = { name: id, Config: schema, apply: () => undefined };
+  return startupSetting(plugins, reader);
+}

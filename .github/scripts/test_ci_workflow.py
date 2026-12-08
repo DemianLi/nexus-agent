@@ -50,6 +50,9 @@ SPAWNER_RELEASE = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/${{ env.
 PER_THREAD_ENV = {'NEXUS_E2E_PROCESS_MODEL': 'per-thread', 'NEXUS_SUPERVISOR_BIN': SPAWNER_RELEASE + 'nexus-supervisor'}
 
 
+PER_THREAD_REPRESENTATIVES = ('embed/serve-login', 'serve-ops-endpoints')
+
+
 def load(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding='utf-8'))
 
@@ -855,7 +858,7 @@ class SandboxSpawner(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑內容搜尋')
         self.assertEqual(
             step['run'],
-            "pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-search -t '批次窗口裡的那一句都搜得到'",
+            "pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-search -t '批次窗口裡的那一句都搜得到' --testTimeout=60000",
         )
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 
@@ -864,7 +867,7 @@ class SandboxSpawner(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑刪除碰到分叉')
         self.assertEqual(
             step['run'],
-            'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork-deletion src/serve-fork-stash-deleted',
+            'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork-deletion src/serve-fork-stash-deleted --testTimeout=60000',
         )
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 
@@ -892,6 +895,15 @@ class SandboxSpawner(unittest.TestCase):
             counts,
             {'src/embed/serve-login': 6, 'src/serve-ops-endpoints': 1, 'src/serve-browser-auth': 2, 'src/permission-wire': 1},
         )
+
+    def test_representative_files_run_under_per_thread_only_in_the_full_run(self) -> None:
+        for path in PER_THREAD_REPRESENTATIVES:
+            with self.subTest(path=path):
+                step = next(s for s in self.job['steps'] if s.get('name') == f'per-thread 跑 {path}')
+                self.assertEqual(step['run'], f'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/{path}.test.ts --testTimeout=60000')
+                self.assertEqual(step.get('if'), 'inputs.full')
+                self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+                self.assertTrue((ROOT / f'harness/apps/harness/src/{path}.test.ts').is_file())
 
     def test_per_thread_thread_search_filter_matches_one_test(self) -> None:
         """`-t` 篩不到任何一支時 vitest 4 回 exit 0（全部 skipped），測試改名後這一步會靜靜變綠：名字要恰好對到一支 it。"""
@@ -1430,7 +1442,11 @@ class LightScope(unittest.TestCase):
             'apps/harness/src/jsonl-session-store.ts',
             'apps/harness/src/session-log-budget.ts',
             'apps/harness/src/settings/replay-model.ts',
-            'apps/harness/src/settings/live-model.ts',
+            'apps/harness/src/live-model-config.ts',
+            'packages/nexus-plugin-model-live/src/index.ts',
+            'packages/nexus-model/src/live/config.ts',
+            'packages/nexus-model/src/live/defaults.ts',
+            'packages/nexus-model/src/live/catalog.ts',
             'packages/nexus-wire/src/index.ts',
             'packages/nexus-core/src/session-log.ts',
             'packages/nexus-core/src/session-store.ts',
@@ -1440,7 +1456,12 @@ class LightScope(unittest.TestCase):
                 self.assertIn('src/snapshot/snapshot.test.ts', tests.get('apps/harness', []))
 
         # `snapshot/` 以外，觸發路徑旁的測試檔或無關的檔不排快照。
-        for path in ('apps/harness/src/live-model.test.ts', 'packages/nexus-wire/src/a.test.ts', 'apps/harness/src/other.ts'):
+        for path in (
+            'apps/harness/src/live-model.test.ts',
+            'packages/nexus-wire/src/a.test.ts',
+            'packages/nexus-model/src/live/a.test.ts',
+            'apps/harness/src/other.ts',
+        ):
             with self.subTest(path=path):
                 tests = self.scope([path], {path, plan_ci.SNAPSHOT_TEST})['tests']
                 self.assertNotIn('src/snapshot/snapshot.test.ts', tests.get('apps/harness', []))

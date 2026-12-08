@@ -26,6 +26,8 @@ import {
   assertNoJsExpr,
   checkKernelRow,
   checkpointThread,
+  isFunctionPluginModule,
+  isModelRow,
   KernelSubscription,
   snapshotOfVerdicts,
   treeId,
@@ -104,6 +106,7 @@ export class LeafTree implements FunctionPluginHost {
   #kernelCommitted = false;
   readonly #kernelModules = new Map<string, unknown>();
   readonly #kernelServices: AdoptedService[] = [];
+  readonly #modelRowServices = new Map<string, AdoptedService[]>();
   readonly #subscriptions = new Set<KernelSubscription<EventName>>();
   #chain: Promise<unknown> = Promise.resolve();
   onSelfDisable?: (event: SelfDisableEvent) => void;
@@ -476,18 +479,25 @@ export class LeafTree implements FunctionPluginHost {
     for (const row of input.rows) assertNoJsExpr(row.config, `${row.id} 的 config`);
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
     this.#durable = input.durable === true;
+    const toKernel = (row: TreeRowInput): boolean => row.contract === 'v2' && !isModelRow(row);
     await this.#commitKernel(
-      input.rows.filter((row) => row.contract === 'v2'),
+      input.rows.filter(toKernel),
       this.#durable ? KERNEL_DURABLE_HOST_SERVICES : [],
     );
+    this.#modelRowServices.clear();
     const verdicts = new Map<string, RowVerdict>();
     for (const row of input.rows) {
       verdicts.set(
         row.id,
-        row.contract === 'v2' ? this.#kernelVerdict(row) : this.#nonV2Verdict(row),
+        isModelRow(row)
+          ? this.#modelRowVerdict(row)
+          : row.contract === 'v2'
+            ? this.#kernelVerdict(row)
+            : this.#nonV2Verdict(row),
       );
     }
     const adopted = this.#kernelServices;
+    const modelRows = this.#modelRowServices;
     return snapshotOfVerdicts(input.rows, verdicts, this.#registries, {
       read: (token: ServiceToken<unknown>) => {
         const found = adopted.find((service) => service.name === token.name);
@@ -495,11 +505,15 @@ export class LeafTree implements FunctionPluginHost {
           ? undefined
           : { value: found.value, provider: found.source, version: found.version };
       },
+      readRow: (rowId: string, token: ServiceToken<unknown>) => {
+        const found = modelRows.get(rowId)?.find((service) => service.name === token.name);
+        return found === undefined
+          ? undefined
+          : { value: found.value, provider: found.source, version: found.version };
+      },
       adopted: this.#kernelServices,
       ...(this.awaitingKernel && {
-        rowsAwaitingKernel: new Set(
-          input.rows.filter((row) => row.contract === 'v2').map((row) => row.id),
-        ),
+        rowsAwaitingKernel: new Set(input.rows.filter(toKernel).map((row) => row.id)),
       }),
     });
   }
@@ -532,6 +546,49 @@ export class LeafTree implements FunctionPluginHost {
       const failure = this.#kernelFailed.get(row.id);
       if (failure === undefined) return { kind: 'off' };
       return { kind: 'dropped', stage: 'apply', message: failure };
+    }
+    return this.#active(treeId(row.id));
+  }
+
+  /**
+   * 模型供應端那幾列（`plugin-host.ts` 的 `MODEL_ROW_SERVICES`）在組合模式下**不送內核**，在這個行程裡就地 `apply`，宿主照列 id 讀它們的服務。
+   *
+   * 送內核不行：出貨清單上兩列都提供 `model.provider`，內核拒後來的那一列，而提交是整棵原子的，整份 v2 的列跟著退回；
+   * `ModelPort` 也還沒有過橋的形狀。組合模式下這兩列怎麼跑在 #3833 定；在那之前模型在對話行程裡建。
+   */
+  #modelRowVerdict(row: TreeRowInput): RowVerdict {
+    if (row.disabled) return { kind: 'off' };
+    const module = row.leafModule;
+    const { manifest } = row;
+    if (!isFunctionPluginModule(module) || !manifest || typeof module['apply'] !== 'function') {
+      return {
+        kind: 'dropped',
+        stage: 'apply',
+        message: `${row.id} 是模型供應端卻沒有帶 manifest 或 apply`,
+      };
+    }
+    try {
+      const config: unknown = manifest.config.parse(row.config ?? {});
+      const provided: unknown = (module['apply'] as (...args: unknown[]) => unknown)(
+        {},
+        config,
+        new AbortController().signal,
+      );
+      const services: AdoptedService[] = [];
+      for (const { token, version } of manifest.provides) {
+        const value = (provided as Record<string, unknown> | undefined)?.[token];
+        if (typeof value !== 'object' || value === null) {
+          throw new Error(`${row.id} 的 manifest 宣告提供 ${token}，apply 卻沒有回傳它`);
+        }
+        services.push({ source: treeId(row.id), name: token, version, value });
+      }
+      this.#modelRowServices.set(row.id, services);
+    } catch (error) {
+      return {
+        kind: 'dropped',
+        stage: 'apply',
+        message: error instanceof Error ? error.message : String(error),
+      };
     }
     return this.#active(treeId(row.id));
   }

@@ -78,7 +78,7 @@ export interface ScriptedTurn {
    */
   readonly error?: string;
   /**
-   * 給了就**每吐一個字**等這麼多毫秒：回覆串流到一半的那一段，測試可以停在裡面。是資料，所以腳本設定（`settings/scripted-model.ts`）也收。
+   * 給了就**每吐一個字**等這麼多毫秒：回覆串流到一半的那一段，測試可以停在裡面。是資料，所以腳本設定（`@nexus/plugin-model-script`）也收。
    * 只對串流那條路有作用——web 與產品路徑走的是它。
    */
   readonly tokenDelayMs?: number;

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ambientCredentials } from '../../credentials.js';
 import { replyCompletion } from '../../fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from '../../live-model.js';
-import { liveModelConfigSchema } from '../../settings/live-model.js';
+import { liveModelConfigSchema } from '../../live-model-config.js';
 import { useTempDirs } from '../../temp-dirs.testkit.js';
 import { L1_CASES } from './cases.js';
 import { runL1Live } from './live.js';

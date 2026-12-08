@@ -34,7 +34,7 @@ import { findNativeBinary } from './native-binary.js';
 import { loadLaunchEnv, processLaunchEnv, type LaunchEnvironment } from './launch-env.js';
 import { KERNEL_TREE_FILE, writeKernelTreeFile } from './kernel-tree.js';
 import { composeDefaultEntries } from './plugin-config.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from '@nexus/model';
 import { threadCapacityConfigSchema } from './settings/thread-capacity.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { PROCESS_MODEL_ENTRY_NAME, processModelConfigSchema } from './settings/process-model.js';
@@ -239,7 +239,7 @@ export function modelRequestLimit(
 }
 
 const THREAD_CAPACITY_ENTRY_NAME = '#settings/thread-capacity';
-const LIVE_MODEL_ENTRY_NAME = '#settings/live-model';
+const LIVE_MODEL_ENTRY_NAME = '@nexus/plugin-model-live';
 const SESSION_PERSISTENCE_ENTRY_NAME = '@nexus/core/session-persistence';
 
 /** 從這個模組往上找產物裡的監督行程；找法與舊位置報錯見 {@link findNativeBinary}。 */

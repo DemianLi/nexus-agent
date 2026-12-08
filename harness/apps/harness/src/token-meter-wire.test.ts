@@ -38,7 +38,7 @@ import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, useCleanup } fro
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
 import { CASES, childDone, until, useSubagentWire } from './subagent-wire.fixture.js';
 import { createWireHandler } from './wire-handler.js';
