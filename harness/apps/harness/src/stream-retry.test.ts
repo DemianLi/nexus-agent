@@ -27,7 +27,7 @@ import { STREAM_RETRY_SIGNAL, streamRetrySignalOf } from '@nexus/core';
 import { createNexusAgent } from './agent-factory.js';
 import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
 

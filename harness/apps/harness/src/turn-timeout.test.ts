@@ -48,7 +48,7 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
 import { REAL_TURN_TIMERS, startTurnClock } from './turn-clock.js';
 import type { TurnClock, TurnTimers } from './turn-clock.js';

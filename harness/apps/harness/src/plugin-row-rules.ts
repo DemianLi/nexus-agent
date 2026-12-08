@@ -1,7 +1,7 @@
 /**
  * 出貨清單每一列受什麼規則管，以列 id 為鍵。
- * 鍵有三種：列 id、清單上的 `name:`（`specifier`）、插件物件的 `name`（`pluginName`）；`agent-default-model`、`cli-script`
- * 兩列的 specifier 與插件名不同。表上沒有的列（使用者自己插進來的）：能不能關看 specifier，是不是起動期讀看插件名，
+ * 鍵有三種：列 id、清單上的 `name:`（`specifier`）、插件物件的 `name`（`pluginName`）；`agent-default-model`
+ * 那一列的 specifier 與插件名不同。表上沒有的列（使用者自己插進來的）：能不能關看 specifier，是不是起動期讀看插件名，
  * 其餘當 `next-thread`，不在必掛名單上。
  *
  * **不在這張表上的三處條件要求**：
@@ -310,11 +310,9 @@ export const ROW_RULES: readonly RowRule[] = [
   },
   {
     id: 'live-model',
-    specifier: '#settings/live-model',
+    specifier: '@nexus/plugin-model-live',
     pluginName: 'live-model',
     reload: 'startup-read',
-    protectedReason:
-      '這一列不裝任何東西，只講真實供應商的五個連線值（端點、模型 id、輸出上限、逾時、重試次數）。關掉它不會讓 `--live` 不再有這些值——`startupSetting` 把關掉的那一列當成沒有那一列，五個值於是回到 schema 的預設，連的還是同一個端點、同一顆模型，只會讓這份設定讀起來像關掉了什麼。',
     startupFailure: 'live',
   },
   {
@@ -328,8 +326,8 @@ export const ROW_RULES: readonly RowRule[] = [
   },
   {
     id: 'cli-script',
-    specifier: '#settings/scripted-model',
-    pluginName: 'scripted-model',
+    specifier: '@nexus/plugin-model-script',
+    pluginName: 'cli-script',
     reload: 'next-thread',
   },
   {

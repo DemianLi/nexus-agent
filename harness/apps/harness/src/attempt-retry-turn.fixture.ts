@@ -11,7 +11,7 @@ import type { Event } from '@nexus/wire';
 import { vi } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { createLiveModel } from './live-model.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
 import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 

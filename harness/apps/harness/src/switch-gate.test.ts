@@ -33,7 +33,7 @@ import { repositoryRoot } from './repository-root.js';
 const ROOT = repositoryRoot();
 
 /** 這個 repo 現在有的插件套件數。**寫死**：拿掃描的結果自己比自己驗不出東西。 */
-const EXPECTED_PLUGIN_PACKAGES = 26;
+const EXPECTED_PLUGIN_PACKAGES = 28;
 const EXPECTED_V2 = [
   '@nexus/plugin-agent-instructions',
   '@nexus/plugin-ask-user',
@@ -43,6 +43,8 @@ const EXPECTED_V2 = [
   '@nexus/plugin-goal',
   '@nexus/plugin-mcp',
   '@nexus/plugin-memory',
+  '@nexus/plugin-model-live',
+  '@nexus/plugin-model-script',
   '@nexus/plugin-model-usage',
   '@nexus/plugin-observation-policy',
   '@nexus/plugin-permission-presets',
@@ -66,7 +68,7 @@ const EXPECTED_MIGRATED: string[] = [];
 
 const EXPECTED_ROWS = 60;
 
-const PENDING = ['row:live-model [row-form]', 'row:cli-script [row-form]'];
+const PENDING: string[] = [];
 
 let real: SwitchGateInput;
 let realViolations: SwitchGateViolation[];

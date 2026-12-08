@@ -1,6 +1,6 @@
 import { installLaunchProxy } from '../http-proxy-boot.js';
 import { LIVE_API_KEY_ENV, loadLiveLaunchEnv, type LiveLaunch } from '../live-model.js';
-import { liveModelConfigSchema, streamRetryOptionsOf } from '../settings/live-model.js';
+import { liveModelConfigSchema, streamRetryOptionsOf } from '../live-model-config.js';
 
 export const EVAL_RETRY_POLICY = streamRetryOptionsOf(liveModelConfigSchema.parse({}).retryPolicy);
 

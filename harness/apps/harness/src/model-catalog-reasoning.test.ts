@@ -15,15 +15,12 @@ import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
 
 import { DEFAULT_LIVE_MODEL_ENTRY, DEFAULT_LIVE_MODEL_ID } from './live-model.js';
-import { effortBody, modelCatalogSchema, modelEntrySchema, titleEffort } from './model-catalog.js';
+import { effortBody, modelCatalogSchema, modelEntrySchema, titleEffort } from '@nexus/model';
 import { selectableEfforts } from './model-selection-host.js';
 import { loadDefaultPlugins } from './plugin-config.js';
-import {
-  liveModelConfigForModel,
-  liveModelConfigSchema,
-  liveModelPlugin,
-} from './settings/live-model.js';
-import { startupSetting } from './settings/startup.js';
+import { liveModelConfigForModel, liveModelConfigSchema } from './live-model-config.js';
+import { startupRowConfig } from './settings/startup.js';
+import { LIVE_MODEL_ID } from '@nexus/model';
 
 const ID = 'nexus-test/reasoning-model';
 
@@ -201,7 +198,7 @@ describe('reasoningEfforts：合格的宣告照常過', () => {
     // **live-model 那一列沒被停用**：設定驗不過時那一列會被標成停用、退回 schema 預設的 1 筆（`DEFAULT_LIVE_MODEL_ENTRY`），那一筆本身就宣告了
     // 推理等級，下面兩句照樣綠——所以要先斷言沒有任何一列掉了，而且型錄是出廠那份（不只是退回的那一筆）。
     expect(dropped).toEqual([]);
-    const { models } = startupSetting(plugins, liveModelPlugin);
+    const { models } = startupRowConfig(plugins, LIVE_MODEL_ID, liveModelConfigSchema);
     expect(models.length).toBeGreaterThan(1);
 
     expect(() => modelCatalogSchema.parse(models)).not.toThrow();

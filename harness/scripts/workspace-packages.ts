@@ -5,8 +5,8 @@
  * **manifest 是唯一的來源。** 每個套件的 `main`、`exports`、`bin`、`imports` 都直接指 `lib/`，開發時由 `tsconfig.base.json`
  * 的 `paths` 對回 `src/`。這個檔從 manifest 推兩件事：
  *
- * - **要編哪些入口**：`./lib/<路徑>.js` 對應 `./src/<路徑>.ts`，路徑原樣保留（`lib/settings/live-model.js` 來自
- *   `src/settings/live-model.ts`），所以 `import.meta.url` 相對來源位置算的路徑（`../cordis.yml`）在 `src/` 與 `lib/` 同一深度時兩邊都對。
+ * - **要編哪些入口**：`./lib/<路徑>.js` 對應 `./src/<路徑>.ts`，路徑原樣保留（`lib/settings/default-model.js` 來自
+ *   `src/settings/default-model.ts`），所以 `import.meta.url` 相對來源位置算的路徑（`../cordis.yml`）在 `src/` 與 `lib/` 同一深度時兩邊都對。
  * - **開發時每個說法對到哪個來源檔**：一個套件名與它的每個 subpath。`<套件>/src/*` 這種深路徑由 manifest 的 `./src/*` export 直接指到 `src/`（仍在原本的 manifest 裡），不產生別名。
  *
  * `web` 不在這裡：它由 vite 建成 `dist`，不是 Node 載入的套件。

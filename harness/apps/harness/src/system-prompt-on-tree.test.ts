@@ -21,7 +21,7 @@ import { seedHomePatch } from './plugin-journal.fixture.js';
 import { buildPluginSnapshot } from './plugin-snapshot.js';
 import { mountDetached } from './plugin-tree.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { liveModelConfigForModel } from './settings/live-model.js';
+import { liveModelConfigForModel } from './live-model-config.js';
 import { auditStartupEntries } from './startup-audit.js';
 import { createSystemPromptMiddleware } from './system-prompt-middleware.js';
 
