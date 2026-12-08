@@ -16,3 +16,13 @@ export type { AttemptUsage, BeginAttemptReport, StreamFailure } from './channels
 export { collectModelStream } from './assemble.js';
 export type { CollectedModelStream, CollectOptions } from './assemble.js';
 export { isModelPort } from './guard.js';
+export {
+  LIVE_MODEL_ID,
+  MODEL_CATALOG_SERVICE,
+  MODEL_PROVIDER_SERVICE,
+  SCRIPT_MODEL_ID,
+} from './provider.js';
+export type { ModelCatalog, ModelProvider } from './provider.js';
+export * from './live/catalog.js';
+export * from './live/config.js';
+export * from './live/defaults.js';

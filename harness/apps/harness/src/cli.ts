@@ -39,8 +39,8 @@ import {
 import type { HistorySource } from '@nexus/core';
 import { errorMessage } from './error-message.js';
 import { RUN_DURABILITY } from './pruned-memory-saver.js';
-import { liveModelPlugin } from './settings/live-model.js';
-import { startupEntryMounted, startupSetting } from './settings/startup.js';
+import { LIVE_MODEL_ID, liveModelConfigSchema } from '@nexus/model';
+import { startupEntryMounted, startupRowConfig, startupSetting } from './settings/startup.js';
 import { threadTitleConfigSchema, threadTitlePlugin } from './settings/thread-title.js';
 import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
 import { threadCapacityPlugin } from './settings/thread-capacity.js';
@@ -1016,7 +1016,7 @@ async function runLaunched(
   // **起動期解一次**。值不合法跟清單上其他列的毛病落在同一個時刻——跑起來之前。
   const persistenceWindow = startupSetting(plugins, sessionPersistencePlugin);
   // 真實供應商的連線值。
-  const liveModel = startupSetting(plugins, liveModelPlugin);
+  const liveModel = startupRowConfig(plugins, LIVE_MODEL_ID, liveModelConfigSchema);
   // 這一把 key 來自哪一層：CLI 不讀受管檔，那一行會寫明；只有名字與來源、不含值。名字是 `live-model` 那一列的 `apiKeyEnv`，
   // 所以讀完設定才印：仍在任何模型建構與請求之前。
   // 舊位置搬家檢查也在這裡、用同一個名字：設定要的那把找不到、而舊位置的 `.env` 還在才失敗。

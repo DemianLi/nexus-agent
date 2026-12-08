@@ -29,6 +29,8 @@
     "@nexus/plugin-goal",
     "@nexus/plugin-mcp",
     "@nexus/plugin-memory",
+    "@nexus/plugin-model-live",
+    "@nexus/plugin-model-script",
     "@nexus/plugin-model-usage",
     "@nexus/plugin-observation-policy",
     "@nexus/plugin-permission-presets",
@@ -1056,6 +1058,14 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-plugin-model-live/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-model-script/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
           "section": "devDependencies"
         },
@@ -1480,6 +1490,14 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-memory/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-model-live/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-model-script/package.json",
           "section": "devDependencies"
         },
         {
@@ -1928,6 +1946,14 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-plugin-model-live/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-model-script/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
           "section": "devDependencies"
         },
@@ -2205,6 +2231,14 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-plugin-model-live/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-model-script/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
           "section": "devDependencies"
         },
@@ -2414,6 +2448,10 @@
           "section": "dependencies"
         },
         {
+          "manifest": "harness/packages/nexus-model/package.json",
+          "section": "dependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
           "section": "dependencies"
         },
@@ -2443,6 +2481,10 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-memory/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-model-script/package.json",
           "section": "dependencies"
         },
         {

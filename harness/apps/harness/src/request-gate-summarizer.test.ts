@@ -24,7 +24,7 @@ import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js'
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { toAgentInvocation } from './messages.js';
 import { RequestGate } from './request-gate.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 
 /** 摘要那次呼叫的提示詞開頭；用它從請求裡把摘要請求挑出來。 */
 const SUMMARY_MARK = SUMMARY_PROMPT.split('\n')[0]!;

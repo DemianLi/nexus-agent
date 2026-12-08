@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
  *
  * - **子行程，不 import harness**：`@nexus/harness` 依賴 `@nexus/web`，反過來就成環；同行程起 serve 也要搬 harness 那一整套
  *   測試設定（模組解析、工具子行程與檔案鎖的 mock）。
- * - **腳本走 `--patch`**：`insert` 一列 `#settings/scripted-model`，再把 `agent-default-model` 指過去，跟
+ * - **腳本走 `--patch`**：`insert` 一列 `@nexus/plugin-model-script`，再把 `agent-default-model` 指過去，跟
  *   `harness/apps/harness/src/scripted-serve.ts` 的 `scriptedPatchText` 同一個約定（照上一條不 import 它）。腳本欄位見
- *   `harness/apps/harness/src/settings/scripted-model.ts` 檔頭。呼叫方可在前面多接幾列（`extraRows`）。
+ *   `harness/packages/nexus-plugin-model-script/src/index.ts` 檔頭。呼叫方可在前面多接幾列（`extraRows`）。
  * - **零憑證**：子行程的環境只有 `PATH` 與暫存的 `HOME`、`NEXUS_AGENT_HOME`，不繼承呼叫端的環境；cwd 與 home 都是暫存目錄，
  *   讀不到任何 `.env`，key 進不來。模型是行程內的腳本，不打模型端點。
  * - **行程模型**：跑 e2e 的環境設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就用 per-thread 起（#2341，只在 Linux
@@ -84,7 +84,7 @@ export interface E2eServe {
 function scriptRows(turns: readonly ScriptTurn[]): string {
   return `- insert:
     - id: e2e-script
-      name: '#settings/scripted-model'
+      name: '@nexus/plugin-model-script'
       config: ${JSON.stringify({ turns })}
 - id: agent-default-model
   config:

@@ -28,10 +28,11 @@ import { createModelSelectionHost, createModelSelectionPlugin } from './model-se
 import { composeAttachSessions } from './session-attach.js';
 import type { SessionReferenceReader } from './session-reference.js';
 import { DEFAULT_MAX_REFERENCE_BYTES } from './session-reference.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { sessionReferenceConfigSchema } from './settings/session-reference.js';
 import type { SessionReferenceConfig } from './settings/session-reference.js';
 import { createWireHandler } from './wire-handler.js';
+import { liveSourceOf } from './fixtures.js';
 
 const BASE_URL = 'http://wire.test';
 const THREAD = 'budget-wiring';
@@ -123,7 +124,7 @@ interface ConnectOptions {
 function connect(options: ConnectOptions) {
   const live = liveConfig(options.modelId);
   const credentials = ambientCredentials({ [LIVE_API_KEY_ENV]: 'sk-loopback' });
-  const host = createModelSelectionHost({ liveModel: live, credentials });
+  const host = createModelSelectionHost({ live: liveSourceOf(live), credentials });
   let registry: SessionRegistry | undefined;
   const checkpointer = new MemorySaver();
   const handler = createWireHandler({

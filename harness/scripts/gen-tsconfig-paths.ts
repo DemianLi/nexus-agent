@@ -36,7 +36,7 @@ const END = '// END generated package aliases';
  * web 的 tsconfig 只收這幾條（[#3147](https://github.com/DemianLi/nexus-agent/issues/3147)）：web 只能相依 `@nexus/wire`，
  * 其餘 workspace 套件不進它的 `paths`，web 的程式碼 import 了就解不到、編不過。
  * `@nexus/plugin-workspace-changes/types` 是 wire 的原始碼自己 import 的型別（`workspace-changes.ts`），tsc 走進 wire 時要解得到；
- * wire 還 import 的 `@nexus/core/src/*` 走套件的 `exports['./src/*']`，不需要別名；那幾支 core 檔再 import 的 `@nexus/brand`、`@nexus/model`、`@nexus/tools`，與 `@nexus/tools` 再 import 的 `@nexus/sdk`，要有別名才解得到原始碼（沒建置 `lib/`）。
+ * wire 還 import 的 `@nexus/core/src/*` 走套件的 `exports['./src/*']`，不需要別名；那幾支 core 檔再 import 的 `@nexus/brand`、`@nexus/model`、`@nexus/tools`，與 `@nexus/tools` 再 import 的 `@nexus/sdk`，要有別名才解得到原始碼（沒建置 `lib/`）；`@nexus/model` 的設定 schema 再 import 的 `@nexus/timeout` 同理。
  */
 export const WEB_SPECIFIERS: ReadonlySet<string> = new Set([
   '@nexus/wire',
@@ -45,6 +45,7 @@ export const WEB_SPECIFIERS: ReadonlySet<string> = new Set([
   '@nexus/model',
   '@nexus/tools',
   '@nexus/sdk',
+  '@nexus/timeout',
 ]);
 
 /** 要寫區塊的 tsconfig（路徑相對這個檔所在目錄寫），與它收哪些說法（沒給就全收）。不含 vendor：理由見檔頭。 */

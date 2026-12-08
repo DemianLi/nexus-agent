@@ -18,7 +18,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { listenHttp, replyCompletion } from './fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { LOCAL_CAPACITY_CODE, RequestGate } from './request-gate.js';
-import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { liveModelConfigSchema, streamRetryOptionsOf } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
 
 let upstream: Awaited<ReturnType<typeof listenHttp>>;

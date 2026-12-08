@@ -27,7 +27,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { runCli } from './cli.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { sessionEventsOf } from './session-files.fixture.js';
-import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { liveModelConfigSchema, streamRetryOptionsOf } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
 import { silentIo } from './fixtures.js';
 import { fakeEndpoint } from './log-derived-history.fixture.js';

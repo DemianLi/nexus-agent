@@ -29,7 +29,7 @@ import { projectKey, sessionPathsIn } from '../jsonl-session-store.js';
 import { DEFAULT_LIVE_BASE_URL } from '../live-model.js';
 import { runServe } from '../serve-run.js';
 import type { RunningServe } from '../serve-run.js';
-import { liveModelConfigSchema } from '../settings/live-model.js';
+import { liveModelConfigSchema } from '../live-model-config.js';
 import { startCountingProxy } from '../smoke/counting-proxy.js';
 import {
   SECRET_LIKE,

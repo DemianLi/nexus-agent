@@ -46,6 +46,8 @@
       "@nexus/plugin-goal": ["./harness/packages/nexus-plugin-goal/src/index.ts"],
       "@nexus/plugin-mcp": ["./harness/packages/nexus-plugin-mcp/src/index.ts"],
       "@nexus/plugin-memory": ["./harness/packages/nexus-plugin-memory/src/index.ts"],
+      "@nexus/plugin-model-live": ["./harness/packages/nexus-plugin-model-live/src/index.ts"],
+      "@nexus/plugin-model-script": ["./harness/packages/nexus-plugin-model-script/src/index.ts"],
       "@nexus/plugin-model-usage": ["./harness/packages/nexus-plugin-model-usage/src/index.ts"],
       "@nexus/plugin-observation-policy": [
         "./harness/packages/nexus-plugin-observation-policy/src/index.ts"

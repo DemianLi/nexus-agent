@@ -20,7 +20,7 @@
  * ## 關不掉推理的模型
  *
  * 型錄條目宣告了 `off` 的，標題關推理。其餘的，標題送這一列的 `reasoningEffort`（那顆有宣告才用），沒設就送那顆的
- * `defaultEffort`（`model-catalog.ts` 的 `titleEffort`）。`maxOutputTokens` 沒寫時，關不掉推理的模型用
+ * `defaultEffort`（`@nexus/model` 的 `live/catalog.ts` 的 `titleEffort`）。`maxOutputTokens` 沒寫時，關不掉推理的模型用
  * {@link TITLE_REASONING_MAX_OUTPUT_TOKENS}、其餘用 {@link TITLE_MAX_OUTPUT_TOKENS}（{@link titleMaxOutputTokens}）。
  *
  * **沒有 `provider`。** 我們一個組裝只有一條連線（`live-model` 那一列的端點與那一把 key），挑同一個端點上的
@@ -81,7 +81,7 @@ export type ThreadTitleLlmConfig = z.infer<typeof threadTitleLlmConfigSchema>;
 /**
  * 標題送到某顆模型的 `max_tokens`：這一列寫了就用它，沒寫看那顆關不關得掉推理。
  *
- * @param cannotTurnOff - 那顆關不掉推理（`model-catalog.ts` 的 `reasoningCannotBeOff`）。
+ * @param cannotTurnOff - 那顆關不掉推理（`@nexus/model` 的 `live/catalog.ts` 的 `reasoningCannotBeOff`）。
  */
 export function titleMaxOutputTokens(config: ThreadTitleLlmConfig, cannotTurnOff: boolean): number {
   return (

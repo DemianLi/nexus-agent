@@ -142,6 +142,14 @@ export const PACKAGE_MANIFEST: Readonly<Record<string, PackageExpectation>> = {
     reason: '`request_sandbox_escalation` 由 `createCliAgent` 在給了 `--workspace` 時掛上。',
     tools: ['request_sandbox_escalation'],
   },
+  'nexus-plugin-model-live': {
+    kind: 'none',
+    reason: '真實供應商的模型供應端（`model.provider`、`model.catalog`），不是模型的工具。',
+  },
+  'nexus-plugin-model-script': {
+    kind: 'none',
+    reason: '腳本模型供應端（`model.provider`），不是模型的工具。',
+  },
   'nexus-plugin-model-usage': {
     kind: 'none',
     reason: '逐次模型呼叫的 token 帳目開關，不是模型的工具。',

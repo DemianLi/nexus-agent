@@ -1430,7 +1430,11 @@ class LightScope(unittest.TestCase):
             'apps/harness/src/jsonl-session-store.ts',
             'apps/harness/src/session-log-budget.ts',
             'apps/harness/src/settings/replay-model.ts',
-            'apps/harness/src/settings/live-model.ts',
+            'apps/harness/src/live-model-config.ts',
+            'packages/nexus-plugin-model-live/src/index.ts',
+            'packages/nexus-model/src/live/config.ts',
+            'packages/nexus-model/src/live/defaults.ts',
+            'packages/nexus-model/src/live/catalog.ts',
             'packages/nexus-wire/src/index.ts',
             'packages/nexus-core/src/session-log.ts',
             'packages/nexus-core/src/session-store.ts',
@@ -1440,7 +1444,12 @@ class LightScope(unittest.TestCase):
                 self.assertIn('src/snapshot/snapshot.test.ts', tests.get('apps/harness', []))
 
         # `snapshot/` 以外，觸發路徑旁的測試檔或無關的檔不排快照。
-        for path in ('apps/harness/src/live-model.test.ts', 'packages/nexus-wire/src/a.test.ts', 'apps/harness/src/other.ts'):
+        for path in (
+            'apps/harness/src/live-model.test.ts',
+            'packages/nexus-wire/src/a.test.ts',
+            'packages/nexus-model/src/live/a.test.ts',
+            'apps/harness/src/other.ts',
+        ):
             with self.subTest(path=path):
                 tests = self.scope([path], {path, plan_ci.SNAPSHOT_TEST})['tests']
                 self.assertNotIn('src/snapshot/snapshot.test.ts', tests.get('apps/harness', []))

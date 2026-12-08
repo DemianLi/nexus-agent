@@ -47,8 +47,9 @@ import { probeImageHeader } from './image-intake.js';
 import type { ImageSubmission } from './image-normalization.js';
 import { createModelSelectionHost } from './model-selection-host.js';
 import { requestImagesRootOf } from './request-image.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { createWireHandler } from './wire-handler.js';
+import { liveSourceOf } from './fixtures.js';
 
 const BASE_URL = 'http://wire.test';
 const THREAD = 'attachment-wire';
@@ -140,7 +141,7 @@ function connect(modelId: 'vision' | 'texty' | 'silent', agentLoop?: 'langgraph'
         },
         commands: emptyCommandPoint(),
         modelSelection: createModelSelectionHost({
-          liveModel: live,
+          live: liveSourceOf(live),
           credentials,
           attachments: store,
         }),
