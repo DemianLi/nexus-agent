@@ -6,12 +6,25 @@
  */
 
 import type { PluginEntry } from '@nexus/core';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
+import { shippedPlugins } from './fixtures.js';
 import { SHIPPED_PROVIDER, resolveDefaultModel } from './model-provider.js';
 import { defaultModelPlugin } from './settings/default-model.js';
-import { liveModelPlugin } from './settings/live-model.js';
-import { scriptedModelPlugin } from './settings/scripted-model.js';
+
+// 供應端列是函式插件的橋接列，照出貨清單上那兩列抄（只換 id 與 config）。
+let shippedScript: PluginEntry;
+let shippedLive: PluginEntry;
+beforeAll(async () => {
+  const shipped = await shippedPlugins();
+  const row = (id: string): PluginEntry => {
+    const found = shipped.find((entry) => entry.id === id);
+    if (found === undefined) throw new Error(`出貨清單上沒有 ${id}`);
+    return found;
+  };
+  shippedScript = row('cli-script');
+  shippedLive = row('live-model');
+});
 
 const selection = (provider: string): PluginEntry => ({
   id: 'agent-default-model',
@@ -20,8 +33,8 @@ const selection = (provider: string): PluginEntry => ({
 });
 
 const scripted = (id: string, extra: Partial<PluginEntry> = {}): PluginEntry => ({
+  ...shippedScript,
   id,
-  plugin: scriptedModelPlugin as never,
   config: { turns: [{ content: '好。' }] },
   ...extra,
 });
@@ -67,10 +80,9 @@ describe('resolveDefaultModel', () => {
     ).toThrow(/停用/u);
   });
 
-  it('指到的列存在但不是提供者：拋，不會悄悄退回內建', () => {
-    const notProvider: PluginEntry = { id: 'live-model', plugin: liveModelPlugin as never };
-    expect(() => resolveDefaultModel([selection('live-model'), notProvider])).toThrow(
-      /不是模型提供者/u,
+  it('指到 live-model：拋，live 只經 --live 進，不會悄悄退回內建', () => {
+    expect(() => resolveDefaultModel([selection('live-model'), shippedLive])).toThrow(
+      /live-model.*不是行程內的模型供應端/u,
     );
   });
 });

@@ -11,12 +11,18 @@ import { describeModelPortContract } from '@nexus/model/src/contract.js';
 import type { PortHarness, PortScript } from '@nexus/model/src/contract.js';
 import type { ModelStreamChunk } from '@nexus/model';
 
+import { LIVE_API_KEY_ENV, liveModelConfigSchema } from '@nexus/model';
+import { liveModelServices } from '@nexus/plugin-model-live';
+import { scriptModelConfigSchema, scriptModelProvider } from '@nexus/plugin-model-script';
+
 import { AttachmentChatOpenAI } from './attachment-chat-openai.js';
+import { ambientCredentials } from './credentials.js';
 import { GatedChatOpenAI } from './gated-chat-openai.js';
 import { GuardedChatOpenAI } from './guarded-chat-openai.js';
 import { listenHttp } from './fake-openai.testkit.js';
 import { ReplayChatModel } from './llm-replay.js';
 import { LoopingChatModel } from './looping-model.js';
+import { createLiveModel } from './live-model.js';
 import { RequestGate } from './request-gate.js';
 import { ScriptedChatModel } from './scripted-model.js';
 
@@ -146,8 +152,54 @@ const loopingHarness: PortHarness = {
   },
 };
 
+/** `live-model` 那一列（`@nexus/plugin-model-live`）的 `model.provider@1` 交出的那一顆，接宿主的建構函式，打 loopback。 */
+const liveProviderHarness: PortHarness = {
+  name: '@nexus/plugin-model-live 的 model.provider（loopback）',
+  async make(script) {
+    const { server, bodies } = await loopback(script);
+    const config = liveModelConfigSchema.parse({
+      baseUrl: server.baseUrl,
+      retryPolicy: { mode: 'normal', maxRetries: 0 },
+    });
+    const credentials = ambientCredentials({ [LIVE_API_KEY_ENV]: 'sk-loopback' });
+    const port = liveModelServices(config).provider.create({
+      build: (bound) => createLiveModel(bound, undefined, credentials),
+      extra: undefined,
+    });
+    return {
+      port,
+      requestsSent: () => bodies.length,
+      dispose: () => server.close({ closeAllConnections: true }),
+    };
+  },
+};
+
+/** 腳本列（`@nexus/plugin-model-script`）的 `model.provider@1` 交出的那一顆，接宿主的 `ScriptedChatModel`。 */
+const scriptProviderHarness: PortHarness = {
+  name: '@nexus/plugin-model-script 的 model.provider',
+  make(script) {
+    const config = scriptModelConfigSchema.parse({
+      turns: [
+        {
+          content: script.text,
+          ...(script.toolCall === undefined
+            ? {}
+            : { toolCalls: [{ name: script.toolCall.name, args: script.toolCall.args }] }),
+        },
+      ],
+    });
+    let model: ScriptedChatModel | undefined;
+    const port = scriptModelProvider(config).create({
+      build: (turns) => (model = new ScriptedChatModel({ turns: [...turns] })),
+    });
+    return Promise.resolve({ port, requestsSent: () => model?.prompts.length ?? 0 });
+  },
+};
+
 describeModelPortContract(realHarness);
 describeModelPortContract(scriptedHarness);
+describeModelPortContract(liveProviderHarness);
+describeModelPortContract(scriptProviderHarness);
 describeModelPortContract(replayHarness);
 describeModelPortContract(loopingHarness);
 

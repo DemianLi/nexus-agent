@@ -32,7 +32,7 @@ import {
 import { EMPTY_RESULT } from './mcp-fixture-server.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { fakeEndpoint } from './log-derived-history.fixture.js';
 

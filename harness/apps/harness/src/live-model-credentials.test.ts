@@ -16,7 +16,7 @@ import { InvalidCredentialError } from './api-key.js';
 import { CREDENTIALS_FILE, createCredentialService } from './credentials.js';
 import { loadLaunchEnv } from './launch-env.js';
 import { LIVE_API_KEY_ENV, classifyTurnFailure, createLiveModel } from './live-model.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { listenHttp } from './fake-openai.testkit.js';
 
 const FILE_KEY = 'nvapi-only-in-the-managed-file';

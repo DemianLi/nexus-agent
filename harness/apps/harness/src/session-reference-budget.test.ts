@@ -13,12 +13,13 @@ import { estimateRequestTokens, SessionLog, windowThreshold } from '@nexus/core'
 import { systemPromptConfigSchema, systemPromptSectionsOf } from '@nexus/plugin-system-prompt';
 import { describe, expect, it } from 'vitest';
 
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { createModelSelectionHost } from './model-selection-host.js';
 import { composeEntries } from './plugin-config.js';
 import { DEFAULT_MAX_REFERENCE_BYTES } from './session-reference.js';
 import { referenceBudgetBytes } from './session-reference-budget.js';
 import { sessionReferenceConfigSchema } from './settings/session-reference.js';
+import { liveSourceOf } from './fixtures.js';
 
 const WINDOW = 700_045;
 
@@ -86,7 +87,7 @@ function hostWith(modelId: 'small' | 'big') {
       { id: 'big', contextWindow: WINDOW, maxTokens: 16_384 },
     ],
   });
-  const host = createModelSelectionHost({ liveModel: live, credentials: undefined });
+  const host = createModelSelectionHost({ live: liveSourceOf(live), credentials: undefined });
   const log = new SessionLog('t');
   host.controller.attach(log);
   return { host, log };

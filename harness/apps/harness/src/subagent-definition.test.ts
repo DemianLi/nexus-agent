@@ -7,7 +7,7 @@ import { createRegistry } from '@nexus/core';
 import type { NexusSubAgent } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
-import type { ModelEntry } from './model-catalog.js';
+import type { ModelEntry } from '@nexus/model';
 import { subagentDefinitionValidator } from './subagent-definition.js';
 
 const entry = (id: string, extra: Partial<ModelEntry> = {}): ModelEntry => ({

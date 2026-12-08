@@ -2,7 +2,7 @@
  * 每會話模型選擇的**組裝端**：從型錄建控制器、
  * 把控制器接上 root 的日誌、把選擇的現況投影給 web。機制本身（快照、換模型、通知）在 `@nexus/core` 的 `model-selection.ts`。
  *
- * 我們的 adapter 是 `createLiveModel`，型錄是 `live-model` 那一列的 `models`。
+ * 型錄與別顆實例都出自 `live-model` 那一列：型錄是它的 `model.catalog@1`，別顆實例經它的 `model.provider@1` 建（`model-rows.ts`）。
  *
  * ## 設計取捨（登記）
  *
@@ -38,12 +38,11 @@ import type {
 } from '@nexus/wire';
 
 import type { CredentialService } from './credentials.js';
-import { createLiveModel } from './live-model.js';
 import type { AttachmentSource } from './attachment-projection.js';
 import type { ModelRequestGate } from './request-gate.js';
-import { acceptsImages, DEFAULT_EFFORT, declaredEfforts, findModelEntry } from './model-catalog.js';
-import type { ImageSupport, ModelEntry } from './model-catalog.js';
-import type { LiveModelConfig } from './settings/live-model.js';
+import { acceptsImages, DEFAULT_EFFORT, declaredEfforts, findModelEntry } from '@nexus/model';
+import type { ImageSupport, ModelEntry } from '@nexus/model';
+import type { LiveModelSource } from './model-rows.js';
 
 /** 一筆型錄條目對外可選的推理等級：宣告過的，`default` 除外（它由 {@link catalogModelOf} 另外放在最前面）。 */
 export function selectableEfforts(entry: ModelEntry): readonly string[] {
@@ -91,24 +90,25 @@ export interface ModelSelectionHost {
 /**
  * 建這條會話的模型選擇。
  *
- * @param options.liveModel - `live-model` 那一列（連線值與型錄）。
+ * @param options.live - `live-model` 那一列的模型來源（型錄與建構）。
  * @param options.credentials - 憑證服務，建別顆實例用。
  */
 export function createModelSelectionHost(options: {
-  readonly liveModel: LiveModelConfig;
+  readonly live: LiveModelSource;
   readonly credentials: CredentialService | undefined;
   /** 附件儲存：給了，這裡建的別顆實例也會在送出請求前投影附件。 */
   readonly attachments?: AttachmentSource;
   /** 全機的模型請求並行閘：給了，這裡建的別顆實例的請求也受它管。 */
   readonly requestGate?: ModelRequestGate;
 }): ModelSelectionHost {
-  const { liveModel, credentials, attachments, requestGate } = options;
-  const defaultRoute: ModelRoute = { model: liveModel.modelId };
+  const { live, credentials, attachments, requestGate } = options;
+  const { defaultModelId, models } = live.catalog;
+  const defaultRoute: ModelRoute = { model: defaultModelId };
   const instances = new Map<string, BaseChatModel>();
 
   const controller = new ModelSelectionController({
     defaultRoute,
-    inCatalog: (model) => findModelEntry(liveModel.models, model) !== undefined,
+    inCatalog: (model) => findModelEntry(models, model) !== undefined,
     instanceFor: (route) => {
       // 預設那顆在組裝時建好、貼好標籤了，不為它另建。
       if (sameRoute(route, defaultRoute)) return undefined;
@@ -116,10 +116,14 @@ export function createModelSelectionHost(options: {
       let instance = instances.get(key);
       if (instance === undefined) {
         // 型錄沒有這個 id 會在這裡拋，訊息指名它與型錄。下一步的路由已經跳過這種 id，走得到這裡的只有讀最近一次請求的摘要器，它接住了。
-        instance = createLiveModel({ ...liveModel, modelId: route.model }, undefined, credentials, {
-          ...(route.effort !== undefined && { effort: route.effort }),
-          ...(attachments !== undefined && { attachments }),
-          ...(requestGate !== undefined && { requestGate }),
+        instance = live.create({
+          modelId: route.model,
+          credentials,
+          overrides: {
+            ...(route.effort !== undefined && { effort: route.effort }),
+            ...(attachments !== undefined && { attachments }),
+            ...(requestGate !== undefined && { requestGate }),
+          },
         });
         instances.set(key, instance);
       }
@@ -132,7 +136,7 @@ export function createModelSelectionHost(options: {
     limitsOf(model) {
       const id = modelNameOf(model);
       if (id === undefined) return undefined;
-      const entry = findModelEntry(liveModel.models, id);
+      const entry = findModelEntry(models, id);
       return entry === undefined
         ? undefined
         : {
@@ -142,8 +146,8 @@ export function createModelSelectionHost(options: {
     },
     catalog() {
       return {
-        default: { modelId: liveModel.modelId },
-        models: liveModel.models.map(catalogModelOf),
+        default: { modelId: defaultModelId },
+        models: models.map(catalogModelOf),
       };
     },
     state() {
@@ -157,14 +161,14 @@ export function createModelSelectionHost(options: {
       return { ok: true, value: { selected: selection } };
     },
     imageSupport() {
-      const entry = findModelEntry(liveModel.models, controller.next().model);
+      const entry = findModelEntry(models, controller.next().model);
       return entry === undefined ? 'undeclared' : acceptsImages(entry);
     },
     nextContextWindow() {
-      return findModelEntry(liveModel.models, controller.next().model)?.contextWindow;
+      return findModelEntry(models, controller.next().model)?.contextWindow;
     },
     validate(selection) {
-      const entry = findModelEntry(liveModel.models, selection.modelId);
+      const entry = findModelEntry(models, selection.modelId);
       if (entry === undefined) return unavailable(selection);
       const effort = selection.reasoningEffort;
       if (effort !== undefined) {

@@ -27,7 +27,7 @@ import {
   withEmptyToolContent,
 } from './live-model.js';
 import { MEASURED_MODELS } from './eval/tiers.js';
-import { liveModelConfigForModel, liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigForModel, liveModelConfigSchema } from './live-model-config.js';
 import { listenHttp } from './fake-openai.testkit.js';
 
 /** schema 預設的那一組。`createLiveModel` 沒有預設參數，要建預設那顆就明著傳這個。 */

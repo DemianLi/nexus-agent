@@ -13,18 +13,17 @@ import type { SessionEvent } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { shippedPlugins } from './fixtures.js';
+import { shippedPluginsWithConfig } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
 import {
   createModelSelectionHost,
   foldModelSelection,
   modelSelectionView,
 } from './model-selection-host.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
 import { fakeEndpoint } from './log-derived-history.fixture.js';
-
-const shipped = await shippedPlugins();
+import { liveSourceOf } from './fixtures.js';
 
 const A = 'model-a';
 const B = 'model-b';
@@ -96,9 +95,10 @@ function configFor(baseUrl: string) {
 }
 
 async function assemble(baseUrl: string) {
+  // 連線值寫在清單上 `live-model` 那一列：模型經那一列的 `model.provider@1` 建。
   const built = await createCliAgent(
-    { live: true, liveModel: configFor(baseUrl) },
-    shipped,
+    { live: true },
+    await shippedPluginsWithConfig('live-model', configFor(baseUrl)),
     undefined,
     {},
   );
@@ -339,10 +339,12 @@ describe('收圖檢查看下一步走的那顆（#2288）', () => {
 
   function hostWith(modelId: 'text-only' | 'vision') {
     const host = createModelSelectionHost({
-      liveModel: liveModelConfigSchema.parse({
-        modelId,
-        models: [entry('text-only', ['text']), entry('vision', ['text', 'image'])],
-      }),
+      live: liveSourceOf(
+        liveModelConfigSchema.parse({
+          modelId,
+          models: [entry('text-only', ['text']), entry('vision', ['text', 'image'])],
+        }),
+      ),
       credentials: undefined,
     });
     const log = new SessionLog('image-support');

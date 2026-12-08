@@ -18,7 +18,7 @@ import type { AIMessage, BaseMessage } from '@langchain/core/messages';
 import type { NexusTool } from '@nexus/tools';
 import { retryModelCall } from '@nexus/core';
 import { createLiveModel, DEFAULT_LIVE_MODEL_ID } from '../../live-model.js';
-import { liveModelConfigForModel } from '../../settings/live-model.js';
+import { liveModelConfigForModel } from '../../live-model-config.js';
 import { parseSamples } from '../cli-args.js';
 import { EVAL_RETRY_POLICY, prepareEvalLaunch } from '../live-launch.js';
 import { ALL_FIDELITY_VARIANTS, DETAIL_VARIANTS, FIDELITY_VARIANTS } from './dataset.js';

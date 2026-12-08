@@ -1,6 +1,6 @@
 /**
  * **重放模型提供者**：把一份錄好的模型呼叫腳本當成一個可以被
- * `agent-default-model` 選到的提供者，形狀同 `scripted-model.ts`；in-process，不起 HTTP 假端點。不在出貨清單上；snapshot 場景用 patch `insert` 這一列、
+ * `agent-default-model` 選到的提供者，用 `model-provider.ts` 的舊形式（只講設定的列外加 `createModel`）；in-process，不起 HTTP 假端點。不在出貨清單上；snapshot 場景用 patch `insert` 這一列、
  * 再把選擇列指過去（`snapshot/harness.ts`）。
  *
  * 腳本是資料：每一次呼叫要吐的那一則 `assistant/message`（日誌裡的 `LoggedMessage`），由 harness 從夾具讀出來（走日誌的正式讀方），
@@ -38,7 +38,7 @@ export const replayModelPlugin: ModelProviderPlugin<ReplayModelConfig> = {
   name: REPLAY_MODEL_PLUGIN_NAME,
   Config: replayModelConfigSchema,
   apply: (_registry: PluginRegistry, _config: ReplayModelConfig): void => {
-    // 空的：組裝期沒有消費者，同 `scripted-model.ts`。
+    // 空的：組裝期沒有消費者。
   },
   createModel: (config) =>
     new ReplayChatModel({
