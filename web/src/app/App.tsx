@@ -1,6 +1,14 @@
 import { sessionStatsOf, tokenUsageOf } from '@nexus/wire';
 import type { SlashDescriptor, WireClient } from '@nexus/wire';
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -93,6 +101,7 @@ import {
   stashExpired,
   useBfcacheReload,
 } from '@/features/account';
+import { AccountAdminEntry, useAccountAdminAccess } from '@/features/account-admin';
 import { createChangesStores } from '@/features/changes';
 import { createDeliverableDownloader, createDeliverableFileStore } from '@/features/deliverable';
 import { createTrajectoryPuller } from '@/features/trace';
@@ -144,6 +153,7 @@ function reportToast(report: SubmitReport | undefined): void {
 export function App({
   client,
   connect = createAgentConnection,
+  adminFetch,
 }: {
   client?: WireClient;
   /**
@@ -151,6 +161,8 @@ export function App({
    * 測試注入假的連線，自己決定什麼時候叫它。
    */
   connect?: (hooks: { readonly onSignedOut: () => void }) => AgentConnection;
+  /** 帳號管理那幾個端點用的 `fetch`；預設是全域的。測試注入假的 serve。 */
+  adminFetch?: typeof globalThis.fetch;
 } = {}) {
   const [choice, setChoice] = useState(() => {
     const arrival = peekArrival();
@@ -170,20 +182,28 @@ export function App({
     liveThread.current = choice.threadId;
   }, [choice.threadId]);
   // 一個 App 一個 client：清單與對話走同一條線。放在這裡而不是 hook 裡，是因為清單不屬於任何一條 thread。
+  const signOut = useCallback(() => {
+    if (signedOutNow.current) return;
+    signedOutNow.current = true;
+    stashExpired({ threadId: liveThread.current, draft: liveDraft.current() });
+    replaceLocation(LOGIN_URL);
+  }, []);
   const connection = useMemo<AgentConnection>(
     () =>
       client === undefined
-        ? connect({
-            onSignedOut: () => {
-              if (signedOutNow.current) return;
-              signedOutNow.current = true;
-              stashExpired({ threadId: liveThread.current, draft: liveDraft.current() });
-              replaceLocation(LOGIN_URL);
-            },
-          })
+        ? connect({ onSignedOut: signOut })
         : { client, renewStreams: () => undefined },
-    [client, connect],
+    [client, connect, signOut],
   );
+  const adminAccess = useAccountAdminAccess(adminFetch);
+  // 頂列在 `ConversationView` 裡，它換對話就重掛；能不能管帳號在這裡讀一次，換對話不重讀。
+  const adminEntry = adminAccess ? (
+    <AccountAdminEntry
+      className="size-11 rounded-md lg:size-9"
+      {...(adminFetch === undefined ? {} : { fetch: adminFetch })}
+      onSignedOut={signOut}
+    />
+  ) : null;
   const wire = connection.client;
   // 登出之後按上一頁：bfcache 端回來的整頁重新載入，serve 再轉去登入頁。
   useBfcacheReload();
@@ -367,6 +387,7 @@ export function App({
         onNewConversation={newConversation}
         signedOutNow={signedOutNow}
         liveDraft={liveDraft}
+        adminEntry={adminEntry}
         onSwitch={(threadId) => {
           navigation.current += 1;
           setChoice({ threadId, origin: 'listed' });
@@ -390,6 +411,7 @@ function ConversationView({
   onNewConversation,
   signedOutNow,
   liveDraft,
+  adminEntry,
   onSwitch,
 }: {
   readonly client: WireClient;
@@ -405,6 +427,8 @@ function ConversationView({
   readonly onNewConversation: (engaged: boolean) => void;
   readonly signedOutNow: RefObject<boolean>;
   readonly liveDraft: RefObject<() => string>;
+  /** 頂列的帳號管理鈕；這個登入管不了帳號時是 `null`。 */
+  readonly adminEntry: ReactNode;
   readonly onSwitch: (threadId: string) => void;
 }) {
   // 回饋要 `connections` 與狀態列，核心要「開回饋對話框」：兩邊互相要，靠 ref 接，不讓兩個檔互相 import。
@@ -787,6 +811,7 @@ function ConversationView({
             tokenUsage={tokenUsageOf(conversation.state.projections)}
             sessionStats={sessionStatsOf(conversation.state.projections)}
           />
+          {adminEntry}
           <ThemeToggle className="size-11 rounded-md lg:size-9" />
           <LogoutButton className="size-11 rounded-md lg:size-9" />
           {/* 會話標頭那一列的右端（#640 決定 2；#655 確認不用再搬）。 */}

@@ -1,0 +1,73 @@
+import { UsersRound } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { listAccounts, type Fetch } from '@/features/account-admin/api';
+import { ADMIN_COPY } from '@/features/account-admin/copy';
+import { AdminPanel } from '@/features/account-admin/panel';
+
+/**
+ * 這個登入能不能管帳號。**由 serve 決定**：讀一次清單，拿到清單（兩種管理員）才是 `true`；一般使用者被角色閘擋成 403。
+ * serve 沒有「我是誰」的端點，畫面也不另記角色。讀到之前、讀不到都是 `false`。
+ */
+export function useAccountAdminAccess(fetch?: Fetch): boolean {
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void listAccounts(fetch).then((result) => {
+      if (live) setAllowed(result.kind === 'ok');
+    });
+    return () => {
+      live = false;
+    };
+  }, [fetch]);
+  return allowed;
+}
+
+/**
+ * 頂列的帳號管理鈕（主題鈕左邊，圖示鈕），按下去開帳號管理的對話框。只在 {@link useAccountAdminAccess} 是 `true` 時掛。
+ * 對話框每次打開都重讀清單，關掉就整個卸載（剛發的符記跟著丟掉）。
+ */
+export function AccountAdminEntry({
+  className,
+  fetch,
+  onSignedOut,
+}: {
+  readonly className?: string;
+  readonly fetch?: Fetch;
+  readonly onSignedOut: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className={className}
+            aria-label={ADMIN_COPY.open}
+          />
+        }
+      >
+        <UsersRound aria-hidden />
+      </DialogTrigger>
+      <DialogContent className="flex max-h-[calc(100svh-2rem)] flex-col sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{ADMIN_COPY.title}</DialogTitle>
+          <DialogDescription>{ADMIN_COPY.description}</DialogDescription>
+        </DialogHeader>
+        <AdminPanel {...(fetch === undefined ? {} : { fetch })} onSignedOut={onSignedOut} />
+      </DialogContent>
+    </Dialog>
+  );
+}
