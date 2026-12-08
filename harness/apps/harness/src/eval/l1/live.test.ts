@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ambientCredentials } from '../../credentials.js';
 import { replyCompletion } from '../../fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from '../../live-model.js';
-import { liveModelConfigSchema } from '../../settings/live-model.js';
+import { liveModelConfigSchema } from '../../live-model-config.js';
 import { useTempDirs } from '../../temp-dirs.testkit.js';
 import { L1_CASES } from './cases.js';
 import { runL1Live } from './live.js';
@@ -27,12 +27,11 @@ afterEach(async () => {
 });
 
 async function fakeUpstream(statusOf: (nth: number) => 200 | 429, retryAfter?: string) {
-  const state = { posts: 0, arrivals: [] as number[] };
+  const state = { posts: 0 };
   upstream = createServer((request, response) => {
     request.resume();
     request.on('end', () => {
       state.posts += 1;
-      state.arrivals.push(Date.now());
       if (statusOf(state.posts) === 429) {
         response.writeHead(429, {
           'content-type': 'application/json',
@@ -151,17 +150,15 @@ describe('L1 節流與退避', () => {
   const LONG = '3600';
   const none = { minIntervalMs: 0, backoffInitialMs: 0, backoffMaxMs: 0 };
 
-  it('兩個 POST 之間至少隔 minIntervalMs，等了多久記進 footer 與報告', async () => {
+  it('minIntervalMs 交給出口的代理排隊，等了多久記進 footer 與報告', async () => {
     const { url, state } = await fakeUpstream(() => 200);
-    const { outcome, result } = await run(url, 10, 4, {
-      throttle: { ...none, minIntervalMs: 400 },
+    const { outcome, result } = await run(url, 10, 2, {
+      throttle: { ...none, minIntervalMs: 1500 },
     });
-    expect(state.arrivals).toHaveLength(4);
-    const gaps = state.arrivals.slice(1).map((at, i) => at - state.arrivals[i]!);
-    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(380);
+    expect(state.posts).toBe(2);
     expect(outcome.throttle.intervalWaitedMs).toBeGreaterThan(0);
     expect(result.requests?.throttle).toEqual(outcome.throttle);
-    expect(requestLine(result)).toContain('POST 間隔 400 毫秒');
+    expect(requestLine(result)).toContain('POST 間隔 1500 毫秒');
   });
 
   it('一筆被 429 吃掉之後先暫停，連續被限加倍，成功一筆就歸零；被吃掉的不重跑', async () => {

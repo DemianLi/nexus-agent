@@ -48,7 +48,7 @@ async function startServe(home: string, readPath: string): Promise<ServeUnderTes
     patch,
     `- insert:
     - id: probe-script
-      name: '#settings/scripted-model'
+      name: '@nexus/plugin-model-script'
       config:
         turns:
           - content: ''

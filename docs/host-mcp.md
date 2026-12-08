@@ -3,9 +3,9 @@
 Rust 宿主（`harness/native/sandbox-spawner/host/`）連 MCP server（HTTP 與 stdio）的現有行為（[#2570](https://github.com/DemianLi/nexus-agent/issues/2570) PR-D）。
 寫給要改這一層、或要對照 TS 的人。管理者怎麼設一列 MCP，看 [`operations.md`](operations.md)，這裡不重寫。
 
-**現況：`process-model: per-thread` 的對話行程連 MCP 一律走這裡**（#3000）：`harness/packages/nexus-plugin-mcp` 在有宿主時用 `host-pool.ts` 的門面（長得像 SDK `Client`）向 `mcp/client` `open` 一份綁定、用 `call` 送請求，
+**現況：`process-model: per-thread` 的對話行程連 MCP 一律走這裡**（#3000；組合模式開著時例外，見本段「thread 組裝改經組合行程」那一句）：`harness/packages/nexus-plugin-mcp` 在有宿主時用 `host-pool.ts` 的門面（長得像 SDK `Client`）向 `mcp/client` `open` 一份綁定、用 `call` 送請求，
 連線在宿主，整台共用。單行程 serve 與 CLI 沒有宿主，仍由 TS 自己連。
-per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-host-bridge.ts`）：只驗設定與組裝，所以起不來的 server 不會讓那一列在試組掉，連得上連不上到 thread 組裝時才知道。
+per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-host-bridge.ts`）：只驗設定與組裝，所以起不來的 server 不會讓那一列在試組掉。前台開始聽之後經宿主把每一列各 `open` 一次、報連不上的、再放掉（`per-thread-mcp-report.ts`，見 `operations.md`〈行程模型：`single` 與 `per-thread`〉；組合模式開著時前台的 `open` 會被回 `denied`，改經監督行程請一個組合行程代開，見〈組合行程代發〉的「起動時的試連」）；之後每條 thread 組裝時各自 `open`。組合模式開著時，thread 組裝改經組合行程：葉子不碰連線池，經橋叫下面〈組合行程代發〉的 `mcp_open`，由宿主照 `servers` 表連（#2699）。
 寫入口（`plugin enable`、`plugin config set` 等，`plugin-trial.ts`）是另一個行程，拿不到 serve 的 `--process-model` 旗標，不分行程模型，試掛時一律自己連一次、組完就收。
 
 語意照 TS，下面標了「同 TS」的，訊息的英文也逐字相同（例外見〈跟 TS 的差距〉）。
@@ -49,6 +49,38 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 呼叫端取消或斷線時，還在跑的 `call` 對 server 送 `notifications/cancelled`（理由 `cancelled`），不等它回；新協定下通知沒上線，見〈跟 TS 的差距〉。
 - 連線池一個插件實體一座：宿主不在執行中改插件設定，所以等於整個宿主一座。宿主結束時不卸載插件，連線不送 `DELETE`，隨行程結束。
 - 橋的日誌（監督者的進度與放棄）寫 stderr，前綴 `nexus-host: mcp`。
+
+## 組合行程代發
+
+組合模式下（監督行程帶 `--composition`），MCP 的連線與呼叫由 Rust 組合行程經它自己在宿主上的連線（`Role::Composition`）發；葉子沒有連線也沒有呼叫權，只能經橋叫 `mcp_open`、`mcp_call`、`mcp_watch`、`mcp_release`（`host/src/composition/mcp_port.rs`）。
+
+| method | payload | 塊 | 收尾 |
+| --- | --- | --- | --- |
+| `mcp_open` | `{ name, elicitation? }` | 宿主 `open` 的清單文件字串塊，原樣轉 | `{ binding, ready: {chunks, bytes} }` |
+| `mcp_call` | `{ binding, method, params }`（`params` 是 JSON 文字） | 結果的字串塊，原樣轉 | 宿主 `call` 收尾的 `{chunks, bytes}` |
+| `mcp_watch` | `{ binding }` | 工具藏起來或放回來時一塊 `hidden` 或 `shown` | 綁定結束時 `null` |
+| `mcp_release` | `{ binding }` | 無 | `null` |
+
+- `name` 對應宿主 `servers` 表（見〈插件與服務〉）；payload 沒有網址、command 與憑證值的欄位，多的欄位回 `bad_payload`。宿主帶 `--mcp-composition-only` 時也只收名字，所以葉子即使能偽造宿主連線也送不進整列設定。
+- 宿主的 `open` 是掛著的綁定。`mcp_open` 在宿主送完 `ready` 就收尾，帶組合行程自己編的 `binding`（只在這條橋上有效，同時最多 32 個）；宿主那一次 `open` 留著，`mcp_release` 或葉子斷線才取消。
+- 塊原樣轉、不整份緩衝：宿主一塊最多 32 KiB，橋一塊最多 128 KiB。橋排著的到了暫停線，組合行程就不再讀宿主連線（`HostLink::set_read_paused`），宿主那邊的寫入被核心擋住，一路擋回 server；橋恢復（`Resumed`）再接著讀。葉子一直不讀的話，橋照 `STALL_TIMEOUT` 斷線，斷線時取消宿主那邊的呼叫。
+- 錯誤碼原樣帶宿主的（`denied`、`bad_payload`、`service_error`…）。組合行程沒連上宿主：`service_error`；宿主那條連線已有 64 個呼叫在跑或排著的寫不出去：`busy`。
+- 葉子取消一次呼叫：取消宿主那邊對應的呼叫。宿主斷線：所有綁定作廢，還在跑的呼叫各回一次 `service_error`（`宿主斷線，這個綁定沒了；要重新 mcp_open`），重連之後不自動重開。
+- 沒帶 `--host-socket`：這四個 method 不存在。
+
+**起動時的試連（#3814）**：前台開始聽之後要報連不上的 server，但它叫不了 `mcp/client`。所以前台試組時的門面（`compositionProbeBridge`）把每一列的 `open` 換成控制面的 `mcp-probe{request, name}`：監督行程交給一個送過 `hello` 的組合行程，組合行程用自己在宿主上的連線 `open{name}` 一次（`host/src/composition/mcp_probe.rs`），等到 `ready` 就取消那一次 `open`，回清單文件的 `warning`（沒有就是連得上）；宿主回錯就原樣帶錯誤碼與訊息。前台照這個結果交給插件：連得上的給空清單，連不上的照宿主的字丟，排版同組合模式關著時。
+
+- 跟葉子的綁定分開放：葉子斷線清掉的是葉子的綁定，試連不受影響。組合行程還沒連上宿主時排著，連上再送；宿主斷線時送出去還沒結果的重新排。
+- 監督行程交給組合行程時另編自己的號，回答照這個號配回前台的那一次：前台重起後從頭編號，舊前台交出去的回來時不會配上新前台的。被宿主隔離的組合行程不交，剛隔離時交給它的改交下一個。
+- 監督行程還沒有組合行程可交時排著，第一個組合行程送 `hello` 就交；交出去的那個在回答之前收完屍，改交下一個。前台結束時監督行程把排著的與交出去還沒回的一起清掉（重起的前台自己再發）。沒帶 `--composition` 的監督行程當場回 `service_error`。
+- 組合行程沒帶 `--host-socket`：當場回 `service_error`（`組合行程沒帶 --host-socket，沒有宿主可問`）。
+
+**葉子與表從哪來（#2699）**：
+
+- 啟動器（`process-launcher.ts`）開了 composition 時，把宿主清單 `mcp` 那一列多寫 `servers` 與 `credentials`：`servers` 取 serve 讀的同一組疊層裡每一列沒停用的 `@nexus/plugin-mcp`（`host-mcp-servers.ts`）。設定不在 TS 驗（宿主不 import 插件的值），由宿主的 `Server::parse` 驗與補預設，驗不過的列在宿主是不能用；搬進範本時只動這幾處：拿掉 `approval`，stdio 另外拿掉 `sandbox`（換成下一條的 `wrap`）、`command` 照 `PATH` 解成絕對路徑、相對的 `cwd` 照啟動器的 cwd 解、沒寫 `env` 時補 `env: {}`（宿主的範本要它是物件；zod 不補）。`credentials` 指 `<home>/.credentials.yaml`。沒開時兩格都不寫。
+- stdio 的列在 per-thread 下一律有包裝（宣告了 `sandbox` 標 `wrap: "sandbox"`，其餘標 `wrap: "guard"`），所以組合模式下 stdio 的 MCP 不能用：宣告了 `sandbox` 的在葉子就掉（葉子沒有沙箱介面，外掛的 `wrapStdio` 拋「這個宿主沒有沙箱」，不送 `mcp_open`）；其餘的送到宿主，`open` 回 `service_error`（`servers.<name> 不能用：這一列宣告了 guard 包裝…`）。http 的列照常。包裝搬進宿主之前都是這樣（demian 2026-12-08 核可）。
+- 葉子（`conversation-process.ts`）的 MCP 插件拿到的宿主列只帶名字、憑證解析器只給佔位字串，`hostBridge` 的 `mcp/client` 換成經橋叫上面四個 method 的轉接（`composition-mcp-bridge.ts`）：葉子照舊讀清單上那一列的設定，但送出去的只有名字；憑證值不經葉子，葉子也不會退回自己直連。網址也不在葉子：葉子讀清單時（`plugin-config.ts` 的 `loadPluginConfig`，樹是 `LeafTree` 的那一次），`@nexus/plugin-mcp` 列的 `connection.url` 就換成占位值 `https://url-held-by-the-host.invalid/`（`composition-mcp-bridge.ts` 的 `withMcpUrlsHeldByHost`，#3865），之後留著的條目、插件與送進內核的列都是換過的；過不了外掛 schema 的網址換成照樣過不了的值，設定錯誤的判定不變。真網址只在啟動器寫給宿主的 `servers` 表裡。讀檔與解析的那一刻原文還在行程裡，換完就不留。開關關時不換。這幾個值跟 thread 物件無關，所以 `LeafTree` 換了 thread 物件也取得到。
+- 轉接的錯誤對照：橋寫不出去、組合行程沒連上宿主、`busy` → `host_unavailable`（`call` 遇到它在等待期內重試）；橋斷、`宿主斷線…` → `host_lost`（在跑的 `call` 不重送、結果不明；綁定由插件重新 `open`）；組合行程回 `unknown_method`（它沒帶 `--host-socket`，沒有這四個 method）→ `host_absent`（不重試）；綁定的 `mcp_watch` 收尾也當 `host_lost`。
 
 ## 橋
 
@@ -188,9 +220,11 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 | `credentialEnv` | **必填**（沒有憑證就給 `[]`），`env` 裡值來自憑證的名字，每個都要在 `env` 裡。漏送整列拒絕：不然會變成起不來，而不是憑證靜靜沒被遮；它抓不到「送了 `[]` 但其實有憑證」。**只有這些值進遮蔽器**，並照〈MCP 憑證值的遮蔽〉的檢查（修頭尾空白、不到 8 個字元拒收）；`PATH`、`HOME` 這類字面值不進，成功結果才不會被遮壞。 |
 
 - 起行程：`std::process::Command`，stdin、stdout 轉成 tokio 的非阻塞管線（`tokio::net::unix::pipe`，底下是 `AsyncFd`）交給 rmcp 的 `AsyncRwTransport`；沒有新相依、沒有新 feature。
-- **stderr 現在不留**（接 `/dev/null`）。原因：宿主分不出子行程印的字裡有沒有憑證值，繼承會把它原樣寫進宿主的 stderr（監督行程的日誌，多人共用主機上是共用的）；
-  留下來要先過遮蔽器，這一版沒做。代價：server 起不來時，維運只看得到「Failed to connect to stdio server …」，看不到它自己印的原因。
-  這不是終點，下一步（#2570 (b) 的第四張）：握手失敗或提早退出時，留 stderr 尾端有限位元組、過遮蔽器後帶進錯誤；遮不乾淨就寫明為什麼不做。
+- **stderr 只留遮過的尾段**（#3802，`mcp/stderr_tail.rs`）：接成管線持續讀走（server 一直寫也不會積滿、卡住），只留最後 20 行、最多 4 KiB（取先到的）。
+  `env` 的每個值與 `args` 的每個參數，長度至少 8 個 code point 的，換成 `***`；先遮後截，值被切在兩次讀取之間或被上限切開都不留半截。
+  只寫進伺服器日誌（錯誤級，前綴 `nexus-host: mcp 錯誤`）：連不上時另記一筆，連線錯誤的原文後面接 `；stderr 尾段（遮過）：…`；連上之後 server 自己斷掉（不是這邊收的）記一筆「`stdio server "<名字>" 的連線斷了`」帶尾段。stderr 沒有輸出就不另記。
+  回給對話行程的錯誤（`open` 的 `warning`）不帶尾段，所以不上 wire、模型看不到。只保證 `env` 與 `args` 這兩處：server 自己從設定檔或別處讀進來的秘密遮不到（[`operations.md`](operations.md)〈MCP 伺服器的 stderr〉）。
+  TS 自己連的路（`single`、CLI）照同一套規則（`@nexus/mcp-pool` 的 `stderr-tail.ts`），兩邊跑 `credentials-vectors.json` 的 `stderrTail[]`。
 - 收線：transport 關了（stdin 跟著關）之後等子行程自己結束 2 秒，沒結束就對整組 SIGTERM，再等領頭最多 2 秒，之後對整組 SIGKILL（領頭已結束也送，收掉剩下的子孫），SIGKILL 之後等 `wait` 最多 0.5 秒（`KILL_WAIT`），合計 4.5 秒（`REAP_BUDGET`）。`Generation::close` 回來時領頭已經收掉、不留殭屍，子孫只收到訊號、不等它們結束；唯一例外是 SIGKILL 之後 0.5 秒內還沒結束（行程卡在不可中斷的睡眠），那時記一行錯誤、不再等，`wait` 由阻塞執行緒自己做完。輪詢間隔 20 ms，最壞約 4.5 秒再加兩個輪詢間隔。
 - 被丟下的連線：握手完成前，子行程由連線的 future 裡的 `ChildGuard` 擁有，future 被丟下時 guard 的 drop 直接 SIGKILL 並在另一條執行緒 `wait`。握手完成後，擁有者換成背景 task（等服務迴圈結束、再照上面的梯度收）；這一代沒走 `close` 就被丟下時，`CancelOnDrop` 對服務迴圈喊停，背景 task 照梯度收，這是正常路徑（例如啟動上限在列工具中途到了、橋還活著）。橋關閉時，池裡還連著的那一代照常走 `close`，`Generation::close` 會等到子行程收掉（最多 5 秒）。沒被等的只有三類：監督者的 5 秒到了而被丟下的、沒走 `close` 就被丟下的（上一句的 `CancelOnDrop` 路徑）、`Pool::close` 自己逾時放手的；它們的背景 task 在 `serve` 回來、執行環境拆掉時被丟下，落到 `ChildGuard` 的 drop（SIGKILL，不走梯度），server 沒有機會清理自己的暫存。這是刻意的取捨：關橋不等例外路徑，最壞耗時有上限。三條路各有一條測試。
 - 單行超過 16 MiB：rmcp 的行傳輸丟掉那一行（記一筆、連線不斷），server 等不到回應的那一次呼叫會等到逾時。

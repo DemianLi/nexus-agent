@@ -20,6 +20,8 @@
 //!   `open` 是 `read-only` 的標成只讀開啟；同一條 thread 之後收到 `ensure(run)` 或 `turn(begin)` 就轉成一般的。
 //! - `release(thread)`：只收只讀開啟的，已經轉成一般的不理。已經閒置就送 `drain`；還沒閒置（含正在等 `drain` 回答的）就記著，一回報閒置就送，之間再被 `ensure` 或轉成一般的就作廢。
 //! - 前台結束（不是停機）：寫稽核，隔 `--front-restart-ms` 重起；重起之後對每條已經 `up` 的對話行程再送一次 `up`。
+//!   例外是前台以 [`FRONT_EXIT_START`] 結束（serve 起好之前就失敗，設定或環境錯），而它是這個監督行程第一個結束的前台（沒起成的不算）：
+//!   重起也一樣起不來，所以不重起，整台停機、回 6；錯誤是前台自己印在 stderr 上的那一句。有前台以別的方式結束過之後的照舊重起。
 //!   前台不在的期間要給它的訊息丟掉。
 //!
 //! 容量：同時活著的對話行程（含預熱池、起動中與正在收的）最多 `--capacity` 個，沒給就照記憶體上限算
@@ -65,8 +67,8 @@
 //! 不會讓整台結束：在 `ready` 之前宿主還沒開始收連線，那之前的失敗一定是它自己（執行檔、設定、環境）的問題，之後的可能是客戶端觸發的。
 //!
 //! 停機：收到 SIGINT／SIGTERM／SIGHUP，順序是 ① 送前台 `stop-admission`，等它回答最多 `--admission-timeout-ms`（前台不在、或在等的時候結束了就不等）；
-//! ② 所有對話行程走拆除梯度；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上或宿主起不來造成的，回 3 或 4）。
-//! 停機中再收到一次這些訊號，所有對話行程與宿主的群組當場 SIGKILL。「再一次」指第二輪外部停止訊號：停機若是內部開始的（`hello` 對不上、宿主起不來、宿主設定壞了），第一輪外部訊號只在 stderr 記一行、照拆除梯度的順序走，第二輪才殺。被殺的對話行程與組合行程也算停機收的（還沒有死因的記 `shutdown`，在 ① 還沒等完時也一樣）；前台照樣先收到它們的 `down`（排著的框寫完才關它的 stdin），① 等完之後再走拆除梯度。
+//! ② 所有對話行程走拆除梯度；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上、宿主起不來、宿主設定壞了或前台起動就失敗造成的，回 3、4、5 或 6）。
+//! 停機中再收到一次這些訊號，所有對話行程與宿主的群組當場 SIGKILL。「再一次」指第二輪外部停止訊號：停機若是內部開始的（上面回 3–6 的那幾種），第一輪外部訊號只在 stderr 記一行、照拆除梯度的順序走，第二輪才殺。被殺的對話行程與組合行程也算停機收的（還沒有死因的記 `shutdown`，在 ① 還沒等完時也一樣）；前台照樣先收到它們的 `down`（排著的框寫完才關它的 stdin），① 等完之後再走拆除梯度。
 //!
 //! 一對（`--composition`；沒給就是上面的一條對話一個行程）：每條對話是組合行程
 //! （[`Composition`]）加葉子（[`Conversation`]，就是 `--conversation`），佔一個名額。先起組合行程，收到它不宣告 loop 的 `hello` 才起葉子；
@@ -90,6 +92,7 @@ mod args;
 mod audit;
 mod composition;
 mod cpu;
+mod gate;
 mod memory;
 pub mod process;
 pub mod sweep;
@@ -97,8 +100,9 @@ pub mod sweep;
 use crate::supervisor_protocol::{
     decode_conversation_report, decode_front_request, decode_host_report,
     encode_conversation_command, encode_front_event, encode_host_command, ConversationCommand,
-    ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand, HostReport, OpenMode,
-    Role, TurnPhase, DEATH_CAUSES, HOST_EXIT_CONFIG, PROTOCOL_VERSION,
+    ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand, HostReport,
+    McpProbeOutcome, OpenMode, Role, TurnPhase, DEATH_CAUSES, FRONT_EXIT_START, HOST_EXIT_CONFIG,
+    PROTOCOL_VERSION,
 };
 use crate::sys::pollfd;
 use audit::{Audit, Exit, Record};
@@ -333,6 +337,8 @@ const EXIT_PROTOCOL: i32 = 3;
 const EXIT_HOST_FAILED: i32 = 4;
 /// 這個監督行程起來之後宿主一次都還沒 `ready` 過、插件清單就壞了（宿主報 `config-broken` 或回 [`crate::supervisor_protocol::HOST_EXIT_CONFIG`]）而停機時的結束碼。
 const EXIT_HOST_CONFIG: i32 = 5;
+/// 這個監督行程第一個結束的前台就以 [`FRONT_EXIT_START`] 結束（前台起動就失敗）而停機時的結束碼。
+const EXIT_FRONT_START: i32 = 6;
 /// 撤銷寫進宿主控制通道最多等這麼久；收屍會等它，所以要短。
 const REVOKE_WRITE_LIMIT: Duration = Duration::from_millis(500);
 
@@ -358,6 +364,8 @@ struct Supervisor {
     sigfd: libc::c_int,
     front: Option<Proc>,
     front_restart_at: Option<Instant>,
+    /// 有前台以 [`FRONT_EXIT_START`] 以外的方式結束過。
+    front_exited_otherwise: bool,
     conversations: Vec<Conversation>,
     /// 有給 `--composition` 才會有。
     compositions: Vec<Composition>,
@@ -405,6 +413,10 @@ struct Supervisor {
     exit_code: i32,
     /// 收過幾輪外部停止訊號（一輪讀到的幾個只算一次）。`shutting_down` 不能拿來數：內部觸發的停機也會把它設成 true。
     stop_rounds: u32,
+    /// 全機的模型請求並行閘（[`gate`]）；沒給 `--model-requests` 是 `None`。
+    gate: Option<gate::Gate>,
+    mcp_probes: Vec<composition::McpProbeRequest>,
+    next_mcp_probe: u32,
 }
 
 /// 執行檔的入口。回 0：停機完成；1：起不來（signalfd、`PR_SET_CHILD_SUBREAPER`、`--run-dir`、`--audit`），
@@ -450,6 +462,14 @@ fn start(args: args::Args) -> Result<Supervisor, String> {
             capacity
         }
     };
+    match &args.model_requests {
+        Some(m) => say!(
+            "模型請求並行上限：{}（全機，監督行程數；名額滿了排隊，等超過 {} 毫秒以 LOCAL_CAPACITY 失敗、不重試）",
+            m.limit,
+            m.wait.as_millis()
+        ),
+        None => say!("模型請求並行上限：不限"),
+    }
     let mut supervisor = Supervisor::assemble(args, audit, sigfd, capacity);
     supervisor.fill_warm();
     supervisor.start_host();
@@ -466,12 +486,17 @@ impl Supervisor {
             .host
             .as_ref()
             .map_or(Duration::ZERO, |host| host.backoff);
+        let gate = args
+            .model_requests
+            .as_ref()
+            .map(|m| gate::Gate::new(m.limit, m.wait));
         Supervisor {
             args,
             audit,
             sigfd,
             front: None,
             front_restart_at: None,
+            front_exited_otherwise: false,
             conversations: Vec::new(),
             compositions: Vec::new(),
             next_socket: 0,
@@ -499,6 +524,9 @@ impl Supervisor {
             admission_until: None,
             exit_code: 0,
             stop_rounds: 0,
+            gate,
+            mcp_probes: Vec::new(),
+            next_mcp_probe: 0,
         }
     }
 }
@@ -887,6 +915,7 @@ impl Supervisor {
         self.check_idle(now);
         self.check_leafless(now);
         self.check_starts(now);
+        self.expire_model_requests(now);
         if self.warm_retry_at.is_some_and(|at| at <= now) {
             self.warm_retry_at = None;
             self.fill_warm();
@@ -977,6 +1006,7 @@ impl Supervisor {
             .chain(self.host_ready_deadline())
             .chain(self.host_restart_at.filter(|_| !self.shutting_down))
             .chain(self.admission_until)
+            .chain(self.gate.as_ref().and_then(gate::Gate::deadline))
             .min()
     }
 
@@ -1244,6 +1274,7 @@ impl Supervisor {
                     thread_id,
                     interrupt_id,
                 }) => self.approve(request, &thread_id, interrupt_id),
+                Ok(FrontRequest::McpProbe { request, name }) => self.mcp_probe(request, name),
                 Ok(FrontRequest::AdmissionStopped) => self.admission_until = None,
                 Ok(FrontRequest::Hello { .. }) => {}
                 Err(err) => {
@@ -1835,6 +1866,7 @@ impl Supervisor {
                     let hello = ConversationCommand::Hello {
                         version: PROTOCOL_VERSION,
                         token,
+                        model_requests: self.gate.as_ref().map_or(0, gate::Gate::limit),
                     };
                     conversation
                         .proc
@@ -2037,6 +2069,11 @@ impl Supervisor {
                 conversation.proc.kill_now();
                 return;
             }
+            if gate::is_gate_report(&report) {
+                let pid = conversation.proc.pid;
+                self.on_gate_report(pid, &report);
+                continue;
+            }
             match report {
                 // 成對時 `ready` 與 `bound` 看組合行程的（[`Self::on_composition_readable`]），葉子送的不理。
                 ConversationReport::Ready
@@ -2150,7 +2187,7 @@ impl Supervisor {
     }
 
     /// 這一輪讀到外部停止訊號。第一輪若還沒停機就開始停機；第二輪起才當場 SIGKILL。
-    /// 停機若是內部開始的（`hello` 對不上、宿主起不來、宿主設定壞了），第一輪外部訊號只記一行、照拆除梯度走：
+    /// 停機若是內部開始的（見檔頭〈停機〉），第一輪外部訊號只記一行、照拆除梯度走：
     /// 操作的人只按了一次，不該讓正在拆除的行程少掉梯度。
     fn on_stop_signal(&mut self) {
         self.stop_rounds += 1;
@@ -2543,6 +2580,9 @@ impl Supervisor {
         } else {
             ("unknown", Vec::new(), false)
         };
+        if role == "composition" && newly {
+            self.requeue_mcp_probes(pid);
+        }
         if role == "unknown" {
             let generation = generation.map_or_else(String::new, |g| format!("，序號 {g}"));
             say!("宿主斷了 pid {pid}{generation} 的連線：{reason}；對不上現在這邊起的行程（序號 0 只對已隔離的），只寫稽核");
@@ -2716,11 +2756,19 @@ impl Supervisor {
         }
         if self.front.as_ref().is_some_and(|front| front.pid == pid) {
             self.front = None;
+            self.mcp_probes.clear();
+            let start_failed = exit.code == Some(FRONT_EXIT_START);
             self.audit.record(&Record::Front {
                 pid,
                 exit,
-                error: None,
+                error: start_failed.then_some("起動失敗"),
             });
+            if start_failed && !self.front_exited_otherwise && !self.shutting_down {
+                say!("前台起動就失敗了，整台停機");
+                self.begin_shutdown(EXIT_FRONT_START);
+                return;
+            }
+            self.front_exited_otherwise |= !start_failed;
             if !self.shutting_down {
                 say!(
                     "前台結束了（{exit:?}），{} ms 後重起",
@@ -2730,6 +2778,7 @@ impl Supervisor {
             }
             return;
         }
+        self.reclaim_model_requests(pid);
         if let Some(index) = self.compositions.iter().position(|p| p.proc.pid == pid) {
             self.on_composition_exit(index, exit);
             return;
@@ -2999,6 +3048,26 @@ mod tests {
         let lines = std::fs::read_to_string(&audit).unwrap();
         let line = lines.lines().find(|l| l.contains("框太大")).unwrap();
         assert!(line.contains("\"role\":\"composition\""), "{lines}");
+    }
+
+    #[test]
+    fn a_quarantined_composition_gives_back_its_mcp_probes_and_gets_no_more() {
+        let (mut supervisor, ..) = with_a_pair("probe-quarantine", PairState::Bound);
+        supervisor.compositions[0].generation = 7;
+        supervisor.compositions[0].proc.hello = true;
+        supervisor.mcp_probe(1, b"docs".to_vec());
+        assert_eq!(supervisor.mcp_probes[0].handed_to, Some(COMPOSITION));
+        supervisor.on_violation(
+            u32::try_from(COMPOSITION).unwrap(),
+            Some(7),
+            "框太大".as_bytes(),
+        );
+        assert_eq!(supervisor.mcp_probes[0].handed_to, None);
+        supervisor.mcp_probe(2, b"docs".to_vec());
+        assert!(supervisor
+            .mcp_probes
+            .iter()
+            .all(|probe| probe.handed_to.is_none()));
     }
 
     /// 宿主拒了一次 `call`：稽核一行 `denied`，帶角色、thread、被叫的服務與方法；不隔離、不撤身分；序號對不上現在行程的記 `unknown`。
@@ -3453,6 +3522,54 @@ mod tests {
             .iter()
             .map(|frame| crate::supervisor_protocol::decode_front_event(frame).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn an_mcp_probe_answer_for_an_old_front_is_not_given_to_the_new_one() {
+        fn drain(supervisor: &mut Supervisor) {
+            let chan = &mut supervisor.compositions[0].proc.chan;
+            chan.flush();
+            chan.receive().unwrap();
+        }
+        let (mut supervisor, ..) = with_a_pair("probe-ids", PairState::Bound);
+        supervisor.compositions[0].proc.hello = true;
+        front_events(&mut supervisor);
+        supervisor.mcp_probe(1, b"a".to_vec());
+        drain(&mut supervisor);
+        let old = supervisor.mcp_probes[0].wire_id;
+        let front = supervisor.front.as_ref().unwrap().pid;
+        supervisor.on_exit(front, KILLED);
+        front_events(&mut supervisor);
+        supervisor.mcp_probe(1, b"b".to_vec());
+        drain(&mut supervisor);
+        let new = supervisor.mcp_probes[0].wire_id;
+        assert_ne!(old, new);
+        let chan = &mut supervisor.compositions[0].proc.chan;
+        for (id, outcome) in [
+            (
+                old,
+                McpProbeOutcome::Warning {
+                    message: b"a".to_vec(),
+                },
+            ),
+            (new, McpProbeOutcome::Ready),
+        ] {
+            chan.send(&crate::supervisor_protocol::encode_conversation_report(
+                &ConversationReport::McpProbed {
+                    request: id,
+                    outcome,
+                },
+            ));
+        }
+        supervisor.on_composition_readable(0);
+        assert_eq!(
+            front_events(&mut supervisor),
+            [FrontEvent::McpProbed {
+                request: 1,
+                outcome: McpProbeOutcome::Ready,
+            }]
+        );
+        assert!(supervisor.mcp_probes.is_empty());
     }
 
     /// 被當場殺（不是逐出）、還沒收屍的對話行程或組合行程，這時來的 `ensure` 什麼都不回：收完回的 `down` 就是回答。前台重送 `ensure`
@@ -5103,5 +5220,338 @@ mod tests {
         );
         supervisor.thread_down(b"u".to_vec(), DeathCause::Evicted);
         assert_eq!(supervisor.pending.len(), 1, "逐出不算失敗");
+    }
+
+    /// 模型請求名額的兩個假對話行程（pid 是假的，`kill_now` 只會拿到 ESRCH）。
+    const A: libc::pid_t = libc::pid_t::MAX - 10;
+    const B: libc::pid_t = libc::pid_t::MAX - 11;
+
+    /// 開了 `--model-requests <limit>`（等 1 秒）、手上有兩個已經 `up` 的對話行程 A、B 的監督行程。其他期限都關掉或推遠，
+    /// [`Supervisor::next_deadline`] 看得到的只剩閘的。
+    fn gated(tag: &str, limit: &str) -> Supervisor {
+        let dir = temp(tag);
+        let flags = [
+            "--warm",
+            "0",
+            "--stats-ms",
+            "0",
+            "--stall-ms",
+            "0",
+            "--model-requests",
+            limit,
+            "--model-request-wait-ms",
+            "1000",
+        ];
+        let run = dir.join("run");
+        let mut supervisor = assembled(
+            run.to_str().unwrap(),
+            "/bin/true",
+            &flags,
+            &dir.join("audit.jsonl"),
+        );
+        supervisor.rss_poll_at = Instant::now() + Duration::from_secs(3600);
+        for (pid, thread) in [(A, b"a"), (B, b"b")] {
+            let mut conversation = conversation(pid, 1, false);
+            conversation.proc.hello = true;
+            conversation.thread = Some(thread.to_vec());
+            supervisor.conversations.push(conversation);
+        }
+        supervisor
+    }
+
+    fn index_of(supervisor: &Supervisor, pid: libc::pid_t) -> usize {
+        supervisor
+            .conversations
+            .iter()
+            .position(|c| c.proc.pid == pid)
+            .unwrap()
+    }
+
+    /// 對話行程 `pid` 送來一則回報。假行程的管線是接回自己的（[`conversation`]），所以先把監督行程送給它、還沒讀的框取走（[`commands_to`]）再叫。
+    fn report_from(supervisor: &mut Supervisor, pid: libc::pid_t, report: ConversationReport) {
+        let index = index_of(supervisor, pid);
+        supervisor.conversations[index].proc.chan.send(
+            &crate::supervisor_protocol::encode_conversation_report(&report),
+        );
+        supervisor.on_conversation_readable(index);
+    }
+
+    /// 監督行程送給 `pid` 的框。
+    fn commands_to(supervisor: &mut Supervisor, pid: libc::pid_t) -> Vec<ConversationCommand> {
+        let index = index_of(supervisor, pid);
+        supervisor.conversations[index]
+            .proc
+            .chan
+            .receive()
+            .unwrap()
+            .iter()
+            .map(|payload| {
+                crate::supervisor_protocol::decode_conversation_command(payload).unwrap()
+            })
+            .collect()
+    }
+
+    fn granted(request: u32) -> Vec<ConversationCommand> {
+        vec![ConversationCommand::Granted { request }]
+    }
+
+    /// 兩條對話同時要：加總不超過上限，第三個排隊；A 還一個，名額直接交給 B 排著的那一個。
+    #[test]
+    fn two_conversations_share_one_machine_wide_limit() {
+        let mut supervisor = gated("gate-sum", "2");
+        report_from(
+            &mut supervisor,
+            A,
+            ConversationReport::Acquire { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, A), granted(1));
+        report_from(
+            &mut supervisor,
+            B,
+            ConversationReport::Acquire { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, B), granted(1));
+        report_from(
+            &mut supervisor,
+            B,
+            ConversationReport::Acquire { request: 2 },
+        );
+        assert_eq!(commands_to(&mut supervisor, B), Vec::new());
+        report_from(
+            &mut supervisor,
+            A,
+            ConversationReport::Release { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, A), Vec::new());
+        assert_eq!(commands_to(&mut supervisor, B), granted(2));
+        assert!(supervisor
+            .conversations
+            .iter()
+            .all(|c| c.proc.stop.is_none()));
+    }
+
+    /// 拿著名額的 A 被殺：收屍時收回，名額交給隊首 B。
+    #[test]
+    fn a_killed_holder_gives_its_slot_to_the_head_of_the_queue() {
+        let mut supervisor = gated("gate-kill", "1");
+        report_from(
+            &mut supervisor,
+            A,
+            ConversationReport::Acquire { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, A), granted(1));
+        report_from(
+            &mut supervisor,
+            A,
+            ConversationReport::Acquire { request: 2 },
+        );
+        assert_eq!(commands_to(&mut supervisor, A), Vec::new());
+        report_from(
+            &mut supervisor,
+            B,
+            ConversationReport::Acquire { request: 7 },
+        );
+        assert_eq!(commands_to(&mut supervisor, B), Vec::new());
+        assert!(supervisor
+            .conversations
+            .iter()
+            .all(|c| c.proc.stop.is_none()));
+        supervisor.on_exit(A, KILLED);
+        assert_eq!(commands_to(&mut supervisor, B), granted(7));
+    }
+
+    /// 組合行程也可能持有名額（#1827 D278）：它送的 `acquire` 照給，它死了照收回。
+    #[test]
+    fn a_composition_holds_and_gives_back_slots_too() {
+        let (mut supervisor, _, _) = with_a_pair("gate-composition", PairState::Bound);
+        supervisor.gate = Some(gate::Gate::new(1, Duration::from_secs(60)));
+        let composition = &mut supervisor.compositions[0];
+        composition.proc.hello = true;
+        composition
+            .proc
+            .chan
+            .send(&crate::supervisor_protocol::encode_conversation_report(
+                &ConversationReport::Acquire { request: 3 },
+            ));
+        supervisor.on_composition_readable(0);
+        let answers: Vec<ConversationCommand> = supervisor.compositions[0]
+            .proc
+            .chan
+            .receive()
+            .unwrap()
+            .iter()
+            .map(|payload| {
+                crate::supervisor_protocol::decode_conversation_command(payload).unwrap()
+            })
+            .collect();
+        assert_eq!(answers, granted(3));
+        supervisor.conversations[0].proc.hello = true;
+        supervisor.conversations[0].proc.chan.send(
+            &crate::supervisor_protocol::encode_conversation_report(&ConversationReport::Acquire {
+                request: 4,
+            }),
+        );
+        supervisor.on_conversation_readable(0);
+        assert_eq!(commands_to(&mut supervisor, LEAF), Vec::new());
+        supervisor.on_exit(COMPOSITION, KILLED);
+        assert_eq!(commands_to(&mut supervisor, LEAF), granted(4));
+    }
+
+    /// 排過頭的回 `timed-out`，數字含它自己；期限在 [`Supervisor::next_deadline`] 裡，`on_timers` 到了才判。
+    #[test]
+    fn a_request_queued_past_the_wait_times_out_on_the_timer() {
+        let mut supervisor = gated("gate-timeout", "1");
+        report_from(
+            &mut supervisor,
+            A,
+            ConversationReport::Acquire { request: 1 },
+        );
+        commands_to(&mut supervisor, A);
+        let before = Instant::now();
+        report_from(
+            &mut supervisor,
+            B,
+            ConversationReport::Acquire { request: 5 },
+        );
+        let after = Instant::now();
+        let deadline = supervisor.next_deadline().unwrap();
+        let wait = Duration::from_millis(1000);
+        assert!(
+            before + wait <= deadline && deadline <= after + wait,
+            "{deadline:?}"
+        );
+        supervisor.on_timers(deadline - Duration::from_millis(1));
+        assert_eq!(commands_to(&mut supervisor, B), Vec::new());
+        supervisor.on_timers(deadline);
+        match commands_to(&mut supervisor, B).as_slice() {
+            [ConversationCommand::TimedOut {
+                request: 5,
+                waited_ms,
+                active: 1,
+                waiting: 1,
+                limit: 1,
+            }] => assert!(*waited_ms >= 1000, "{waited_ms}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(supervisor.next_deadline(), Some(supervisor.rss_poll_at));
+        report_from(
+            &mut supervisor,
+            B,
+            ConversationReport::Cancel { request: 5 },
+        );
+        report_from(
+            &mut supervisor,
+            B,
+            ConversationReport::Acquire { request: 6 },
+        );
+        assert_eq!(commands_to(&mut supervisor, B), Vec::new());
+    }
+
+    /// 停機：對話行程開始收（stdin 關了）之後收不到框，排著的不交名額、直接丟掉，它新送的 `acquire` 也不理；拿著的照樣能還。
+    #[test]
+    fn at_shutdown_queued_requests_of_a_stopping_process_end_without_a_slot() {
+        let mut supervisor = gated("gate-shutdown", "1");
+        report_from(
+            &mut supervisor,
+            A,
+            ConversationReport::Acquire { request: 1 },
+        );
+        commands_to(&mut supervisor, A);
+        report_from(
+            &mut supervisor,
+            B,
+            ConversationReport::Acquire { request: 1 },
+        );
+        supervisor.begin_shutdown(0);
+        assert!(supervisor.advance_shutdown(Instant::now()).is_none());
+        assert!(supervisor
+            .conversations
+            .iter()
+            .all(|c| c.proc.stop.is_some()));
+        supervisor.on_gate_report(B, &ConversationReport::Acquire { request: 2 });
+        supervisor.on_gate_report(A, &ConversationReport::Release { request: 1 });
+        let gate = supervisor.gate.as_ref().unwrap();
+        assert_eq!((gate.active(), gate.waiting()), (0, 0));
+        assert_eq!(
+            supervisor.next_deadline(),
+            Some(supervisor.rss_poll_at).min(
+                supervisor
+                    .conversations
+                    .iter()
+                    .filter_map(|c| c.proc.deadline())
+                    .min()
+            )
+        );
+    }
+
+    /// 開始收了、但排著的框還沒寫完（寫端還開著）的行程也收不到回答：有空名額也不給它，它排著的輪到時跳過。
+    #[test]
+    fn a_process_being_stopped_with_frames_still_queued_gets_no_slot() {
+        let mut supervisor = gated("gate-stopping", "1");
+        report_from(
+            &mut supervisor,
+            A,
+            ConversationReport::Acquire { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, A), granted(1));
+        report_from(
+            &mut supervisor,
+            B,
+            ConversationReport::Acquire { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, B), Vec::new());
+        let b = index_of(&supervisor, B);
+        supervisor.conversations[b].proc.stop = Some((Step::Eof, None));
+        assert!(!supervisor.conversations[b].proc.chan.write_closed());
+        supervisor.on_gate_report(A, &ConversationReport::Release { request: 1 });
+        supervisor.on_gate_report(B, &ConversationReport::Acquire { request: 2 });
+        let gate = supervisor.gate.as_ref().unwrap();
+        assert_eq!((gate.active(), gate.waiting()), (0, 0));
+        assert_eq!(commands_to(&mut supervisor, B), Vec::new());
+    }
+
+    /// 寫端已經關了（對方不收）、還沒開始收的行程也收不到回答：有空名額也不給它，它排著的輪到時跳過。
+    #[test]
+    fn a_process_whose_control_channel_no_longer_writes_gets_no_slot() {
+        let mut supervisor = gated("gate-write-closed", "1");
+        report_from(
+            &mut supervisor,
+            A,
+            ConversationReport::Acquire { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, A), granted(1));
+        report_from(
+            &mut supervisor,
+            B,
+            ConversationReport::Acquire { request: 1 },
+        );
+        assert_eq!(commands_to(&mut supervisor, B), Vec::new());
+        let b = index_of(&supervisor, B);
+        supervisor.conversations[b].proc.chan.close_write();
+        assert!(supervisor.conversations[b].proc.stop.is_none());
+        supervisor.on_gate_report(A, &ConversationReport::Release { request: 1 });
+        supervisor.on_gate_report(B, &ConversationReport::Acquire { request: 2 });
+        let gate = supervisor.gate.as_ref().unwrap();
+        assert_eq!((gate.active(), gate.waiting()), (0, 0));
+    }
+
+    /// 出廠不開：沒給 `--model-requests`，`hello` 帶 0；照理不會來的 `acquire` 當場給、不記帳。
+    #[test]
+    fn without_the_flag_there_is_no_gate() {
+        let dir = temp("gate-off");
+        let mut supervisor = assembled(
+            dir.join("run").to_str().unwrap(),
+            "/bin/true",
+            &["--warm", "0"],
+            &dir.join("audit.jsonl"),
+        );
+        assert!(supervisor.gate.is_none());
+        let mut conversation = conversation(A, 1, false);
+        conversation.proc.hello = true;
+        supervisor.conversations.push(conversation);
+        for request in 1..=3 {
+            report_from(&mut supervisor, A, ConversationReport::Acquire { request });
+            assert_eq!(commands_to(&mut supervisor, A), granted(request));
+        }
     }
 }

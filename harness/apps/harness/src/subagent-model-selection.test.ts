@@ -32,10 +32,10 @@ import { readSessionLogs, scanSessionLog, UNCODED_ERROR } from './eval/session-s
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { createLiveModel, DEFAULT_LIVE_MODEL_ENTRY } from './live-model.js';
 import { createModelSelectionHost } from './model-selection-host.js';
-import type { ModelEntry } from './model-catalog.js';
+import type { ModelEntry } from '@nexus/model';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { subagentDefinitionValidator } from './subagent-definition.js';
 import {
   baselineChoice,
@@ -45,6 +45,7 @@ import {
 } from './subagent-model-selection.js';
 import type { DelegationBaseline, ModelSelectionConfig } from './subagent-model-selection.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { liveSourceOf } from './fixtures.js';
 
 const entry = (id: string, extra: Partial<ModelEntry> = {}): ModelEntry => ({
   id,
@@ -53,8 +54,14 @@ const entry = (id: string, extra: Partial<ModelEntry> = {}): ModelEntry => ({
   ...extra,
 });
 const THINKING = { chatTemplateKwargs: { enable_thinking: { $var: 'thinking.enabled' as const } } };
+const LEVELS = {
+  chatTemplateKwargs: {
+    enable_thinking: { $var: 'thinking.enabled' as const },
+    reasoning_effort: { $var: 'thinking.effort' as const },
+  },
+};
 const CATALOG: ModelEntry[] = [
-  entry('strong', { reasoningEfforts: { off: null, low: 'low', default: null }, compat: THINKING }),
+  entry('strong', { reasoningEfforts: { off: null, low: 'low', default: null }, compat: LEVELS }),
   entry('cheap', { reasoningEfforts: { off: null }, compat: THINKING }),
   entry('plain', { reasoningEfforts: false }),
   entry('silent'),
@@ -116,7 +123,7 @@ describe('resolveModelSelection', () => {
     expect(resolve({ model: 'strong' })).toEqual({ ok: true, choice: undefined });
   });
 
-  it('推理等級：沒宣告（false／沒寫）、名字不在宣告裡、宣告了但還不支援，各自拒絕並說明', () => {
+  it('推理等級：沒宣告（false／沒寫）、名字不在宣告裡，各自拒絕並說明；宣告過的就收', () => {
     const text = (request: Parameters<typeof resolveModelSelection>[1]) => {
       const outcome = resolve(request);
       return outcome.ok ? '' : outcome.error;
@@ -124,7 +131,10 @@ describe('resolveModelSelection', () => {
     expect(text({ model: 'plain', reasoning_effort: 'off' })).toContain('沒有宣告可選的推理等級');
     expect(text({ model: 'silent', reasoning_effort: 'off' })).toContain('沒有宣告可選的推理等級');
     expect(text({ model: 'cheap', reasoning_effort: 'high' })).toContain('沒有推理等級 "high"');
-    expect(text({ model: 'strong', reasoning_effort: 'low' })).toContain('還不支援');
+    expect(resolve({ model: 'strong', reasoning_effort: 'low' })).toEqual({
+      ok: true,
+      choice: { model: 'strong', effort: 'low' },
+    });
   });
 
   it('空字串兩格都拒絕', () => {
@@ -300,7 +310,10 @@ describe('宣告 { off: null } 的模型指定 default：三條路徑一致（#1
   });
 
   it('web 選等級、子代理定義檔、派子代理時指定，都等於不加設定', () => {
-    const host = createModelSelectionHost({ liveModel, credentials: undefined });
+    const host = createModelSelectionHost({
+      live: liveSourceOf(liveModel),
+      credentials: undefined,
+    });
     expect(host.validate({ modelId: model, reasoningEffort: 'default' })).toEqual({ model });
 
     const validate = subagentDefinitionValidator(liveModel.models);
@@ -336,9 +349,9 @@ describe('describeSubagentModels', () => {
     expect(text.split('\n')).toEqual(['strong（主對話目前用的）', 'cheap', 'plain']);
     expect(text).not.toContain('secret');
   });
-  it('帶 model：列宣告過又支援的推理等級，宣告了任何等級就另加 default（strong 的 low 還不支援，不列）', () => {
+  it('帶 model：列宣告過的推理等級，宣告了任何等級就另加 default', () => {
     expect(describeSubagentModels(c, { model: 'strong' })).toBe(
-      'strong\nReasoning efforts:\noff\ndefault',
+      'strong\nReasoning efforts:\noff\nlow\ndefault',
     );
     expect(describeSubagentModels(c, { model: 'plain' })).toBe(
       'plain\nReasoning efforts:\n(no advertised reasoning efforts)',
@@ -350,28 +363,28 @@ describe('describeSubagentModels', () => {
   });
 });
 
-describe('createLiveModel 的 thinkingOff', () => {
+describe('createLiveModel 的 effort', () => {
   const live = {
     modelId: 'cheap',
     models: CATALOG,
     baseUrl: 'http://127.0.0.1:1/v1',
   };
-  const kwargs = (thinkingOff?: boolean) =>
+  const kwargs = (effort?: string) =>
     (
       createLiveModel(
         live as never,
         undefined,
         { resolve: () => ({ value: 'k', source: 'env' }) } as never,
         {
-          ...(thinkingOff !== undefined && { thinkingOff }),
+          ...(effort !== undefined && { effort }),
         },
       ) as unknown as { modelKwargs?: Record<string, unknown> }
     ).modelKwargs;
 
-  it('開了就帶型錄的 off 寫法；沒開（主對話那一顆）什麼都不帶', () => {
-    expect(kwargs(true)).toEqual({ chat_template_kwargs: { enable_thinking: false } });
+  it('給 off 就帶型錄的 off 寫法；沒給（主對話那一顆、沒寫 defaultEffort）或給 default 什麼都不帶', () => {
+    expect(kwargs('off')).toEqual({ chat_template_kwargs: { enable_thinking: false } });
     expect(kwargs(undefined)).not.toHaveProperty('chat_template_kwargs');
-    expect(kwargs(false)).not.toHaveProperty('chat_template_kwargs');
+    expect(kwargs('default')).not.toHaveProperty('chat_template_kwargs');
   });
 });
 

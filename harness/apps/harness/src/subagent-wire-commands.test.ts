@@ -414,6 +414,7 @@ describe('真組裝：從 wire 對背景子代理傳話、單獨停', () => {
       turns: [delegate, { content: '派出去了，等通知。' }],
     });
     const built = await createNexusAgent({
+      historySource: 'state',
       model: rootModel,
       checkpointer: new MemorySaver(),
       plugins: [worker],

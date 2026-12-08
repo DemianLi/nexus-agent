@@ -9,14 +9,10 @@
  * 序列。兩條路徑會不會分歧是另一件事，由 [`stream-parity.test.ts`](../stream-parity.test.ts)
  * 釘住（分歧是靜默的）。
  *
- * ## 這條路上沒有會話日誌，而那是一個決定
+ * ## 會話日誌只在行程內，不落盤，而那是一個決定
  *
- * 另外兩個入口都有一張會話註冊表——CLI 在 `runCli` 裡建、`serve` 一條 thread 一張
- * （`thread-pump.ts`）——而 eval **一張都沒有**：它組的是 serve 一條 thread 的組裝（`assembly.ts`），但不接
- * 註冊表，所以連行程內的日誌都不存在，更談不上落盤。
- * 組裝因此明著傳 `historySource: 'state'`（出廠的 `log` 沒有日誌就組不起來），見 `assembly.ts`。
- *
- * **今天不接，理由是這條路沒有消費者，不是接不上：**
+ * 模型歷史只從會話日誌推（`log`），所以 `assembly.ts` 組完就接上那一份行程內的註冊表（`built.sessions`），
+ * `thread_id` 一律是 `THREAD_ID`（`assembly-root.ts`）。但**不落盤**：
  *
  * - 這一層要的兩樣東西都不經過日誌。工具呼叫從 `result.messages` 讀，token 用量從
  *   `usage_metadata` 加總（見 {@link BenchmarkRun.usage}）——會話日誌的 `model/usage`
@@ -25,10 +21,8 @@
  *   會回頭讀第 37 次執行的事件序列。
  * - 未來 Proteus 那條要量的是 **CLI**，不是我們自己的基準跑者。
  *
- * **而「決定不接」與「忘了接」在檔案上長得一樣**，所以配一條絆索：
- * [`session-absence.test.ts`](./session-absence.test.ts) 盯著這個檔的 import 行，
- * 出現 `SessionRegistry`／`attachSession`／`attachSessionPersistence` 就紅。那不是禁止
- * ——是要求接的人回來把這一段改掉，順便回答「那落盤呢」。
+ * **而「決定不落盤」與「忘了接」在檔案上長得一樣**，所以配一條絆索：
+ * [`session-absence.test.ts`](./session-absence.test.ts)。
  */
 
 import { createHash } from 'node:crypto';
@@ -42,7 +36,7 @@ import { extractRequest, tagModelRoute } from '@nexus/core';
 import type { AgentModel, PluginEntry } from '@nexus/core';
 import type { createNexusAgent } from '../agent-factory.js';
 import { toAgentInvocation } from '../messages.js';
-import { openBenchmarkAgent } from './assembly.js';
+import { openBenchmarkAgent, THREAD_ID } from './assembly.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import { BENCHMARK } from './dataset.js';
 import type { BenchmarkCase } from './dataset.js';
@@ -239,7 +233,7 @@ export async function runBenchmarkCase(
   testCase: BenchmarkCase,
   options: RunBenchmarkOptions,
 ): Promise<BenchmarkRun> {
-  const { agent, model, dispose, files } = await openBenchmarkAgent({
+  const { agent, model, dispose, files, beginTurn } = await openBenchmarkAgent({
     model: options.model,
     ...(options.seedFiles === undefined ? {} : { seedFiles: options.seedFiles }),
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
@@ -260,9 +254,10 @@ export async function runBenchmarkCase(
     );
     const config = {
       callbacks: [tally, ...(options.callbacks ?? [])],
-      configurable: { thread_id: `eval-${testCase.id}` },
+      configurable: { thread_id: THREAD_ID },
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     };
+    beginTurn(testCase.prompt);
     const result = await invoke(toAgentInvocation(testCase.prompt), config);
     const run = summarize(testCase.id, result.messages, calls);
     return options.snapshotFiles === true ? { ...run, files: await files() } : run;

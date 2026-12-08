@@ -8,6 +8,8 @@
  *   bootstrap 名字，`.env` 本來就設不了，所以只看行程環境不會漏掉哪一層。
  * - **代理跟著那一列**：用 TS 那邊同一個 `resolveProxyPolicy` 解，有代理才寫 `proxy`。解的是啟動器交來的分層啟動環境
  *   （行程環境、home 的 `.env`；帶 `--live` 才讀 `.env`），跟 serve 為模型請求裝代理時看的是同一份。
+ * - **組合模式多兩格**：`servers`（組合行程只送名字，宿主照這張表開，`host-mcp-servers.ts`）與 `credentials`（受管憑證檔，宿主代入憑證只讀它）。
+ *   不開組合模式（出貨預設）不寫。
  * - **整份覆寫**：舊檔裡的列（包括管理者手寫的）不保留；原子替換，權限 0600（代理網址可能帶帳密）。
  *
  * @module
@@ -18,6 +20,7 @@ import { dirname, resolve } from 'node:path';
 
 import { resolveProxyPolicy } from '@nexus/core';
 
+import type { HostMcpServer } from './host-mcp-servers.js';
 import { processLaunchEnv, type LaunchEnvironment } from './launch-env.js';
 
 /** 宿主 `mcp` 插件的 `proxy`：宿主 `ProxyPolicy::parse` 收的形狀，`source` 不寫。 */
@@ -30,19 +33,33 @@ export interface HostProxyConfig {
 /** 清單的一列：宿主 `host/plugins.rs` 收的形狀。 */
 export interface HostPluginRow {
   readonly name: 'mcp';
-  readonly config: { readonly roots?: string; readonly proxy?: HostProxyConfig };
+  readonly config: {
+    readonly roots?: string;
+    readonly proxy?: HostProxyConfig;
+    readonly servers?: Readonly<Record<string, HostMcpServer>>;
+    readonly credentials?: string;
+  };
+}
+
+/** 組合模式才有：宿主照名字開的那張表與受管憑證檔（`host-mcp-servers.ts`）。 */
+export interface HostMcpNames {
+  readonly servers: Readonly<Record<string, HostMcpServer>>;
+  /** 受管憑證檔的絕對路徑：宿主代入憑證只讀它，不讀環境變數。 */
+  readonly credentials: string;
 }
 
 /**
  * @param env - 啟動器看到的行程環境；`NODE_EXTRA_CA_CERTS` 只看這裡。
  * @param cwd - 相對路徑照它解成絕對路徑：宿主的工作目錄不是啟動器的。
  * @param launchEnv - 解代理用的分層啟動環境；省略是只有 `env` 那一層。
+ * @param names - 組合模式才給：多寫 `servers` 與 `credentials`。
  * @returns 要寫進清單的列：一列 `mcp`；`NODE_EXTRA_CA_CERTS` 沒設（或只有空白）就不帶 `roots`。
  */
 export function hostPluginRows(
   env: NodeJS.ProcessEnv,
   cwd: string = process.cwd(),
   launchEnv: LaunchEnvironment = processLaunchEnv(env),
+  names?: HostMcpNames,
 ): readonly HostPluginRow[] {
   const roots = env.NODE_EXTRA_CA_CERTS?.trim();
   const { policy } = resolveProxyPolicy(launchEnv);
@@ -60,6 +77,7 @@ export function hostPluginRows(
       config: {
         ...(roots !== undefined && roots !== '' && { roots: resolve(cwd, roots) }),
         ...(proxy !== undefined && { proxy }),
+        ...(names !== undefined && { servers: names.servers, credentials: names.credentials }),
       },
     },
   ];

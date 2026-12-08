@@ -1,13 +1,24 @@
 {
-  "protocolVersion": 8,
+  "protocolVersion": 10,
+  "frontExitStart": 78,
   "conversationCommands": [
     {
       "value": {
         "type": "hello",
-        "version": 8,
-        "token": "00112233445566778899aabbccddeeff"
+        "version": 10,
+        "token": "00112233445566778899aabbccddeeff",
+        "modelRequests": 0
       },
-      "hex": "7708000000200000003030313132323333343435353636373738383939616162626363646465656666"
+      "hex": "770a00000020000000303031313232333334343535363637373838393961616262636364646565666600000000"
+    },
+    {
+      "value": {
+        "type": "hello",
+        "version": 10,
+        "token": "00112233445566778899aabbccddeeff",
+        "modelRequests": 8
+      },
+      "hex": "770a00000020000000303031313232333334343535363637373838393961616262636364646565666608000000"
     },
     {
       "value": {
@@ -43,24 +54,50 @@
         "interruptId": "0123456789abcdef"
       },
       "hex": "6e070000001000000030313233343536373839616263646566"
+    },
+    {
+      "value": {
+        "type": "granted",
+        "request": 4294967295
+      },
+      "hex": "67ffffffff"
+    },
+    {
+      "value": {
+        "type": "timed-out",
+        "request": 3,
+        "waitedMs": 60000,
+        "active": 8,
+        "waiting": 2,
+        "limit": 8
+      },
+      "hex": "650300000060ea0000080000000200000008000000"
+    },
+    {
+      "value": {
+        "type": "mcp-probe",
+        "request": 5,
+        "name": "docs é"
+      },
+      "hex": "700500000007000000646f637320c3a9"
     }
   ],
   "conversationReports": [
     {
       "value": {
         "type": "hello",
-        "version": 8,
+        "version": 10,
         "runsLoop": true
       },
-      "hex": "560800000001"
+      "hex": "560a00000001"
     },
     {
       "value": {
         "type": "hello",
-        "version": 8,
+        "version": 10,
         "runsLoop": false
       },
-      "hex": "560800000000"
+      "hex": "560a00000000"
     },
     {
       "value": {
@@ -127,15 +164,69 @@
         "request": 4294967295
       },
       "hex": "57ffffffff"
+    },
+    {
+      "value": {
+        "type": "acquire",
+        "request": 1
+      },
+      "hex": "4301000000"
+    },
+    {
+      "value": {
+        "type": "release",
+        "request": 1
+      },
+      "hex": "5501000000"
+    },
+    {
+      "value": {
+        "type": "cancel",
+        "request": 4294967295
+      },
+      "hex": "58ffffffff"
+    },
+    {
+      "value": {
+        "type": "mcp-probed",
+        "request": 5,
+        "outcome": {
+          "kind": "ready"
+        }
+      },
+      "hex": "4d0500000000"
+    },
+    {
+      "value": {
+        "type": "mcp-probed",
+        "request": 6,
+        "outcome": {
+          "kind": "warning",
+          "message": "連不上"
+        }
+      },
+      "hex": "4d060000000109000000e980a3e4b88de4b88a"
+    },
+    {
+      "value": {
+        "type": "mcp-probed",
+        "request": 4294967295,
+        "outcome": {
+          "kind": "failed",
+          "code": "service_error",
+          "message": "不能用"
+        }
+      },
+      "hex": "4dffffffff020d000000736572766963655f6572726f7209000000e4b88de883bde794a8"
     }
   ],
   "frontRequests": [
     {
       "value": {
         "type": "hello",
-        "version": 8
+        "version": 10
       },
-      "hex": "4608000000"
+      "hex": "460a000000"
     },
     {
       "value": {
@@ -174,16 +265,24 @@
         "interruptId": "é"
       },
       "hex": "410100000003000000742d3102000000c3a9"
+    },
+    {
+      "value": {
+        "type": "mcp-probe",
+        "request": 2,
+        "name": "docs"
+      },
+      "hex": "4a0200000004000000646f6373"
     }
   ],
   "frontEvents": [
     {
       "value": {
         "type": "hello",
-        "version": 8,
+        "version": 10,
         "token": "00112233445566778899aabbccddeeff"
       },
-      "hex": "6608000000200000003030313132323333343435353636373738383939616162626363646465656666"
+      "hex": "660a000000200000003030313132323333343435353636373738383939616162626363646465656666"
     },
     {
       "value": {
@@ -306,15 +405,48 @@
         "recorded": false
       },
       "hex": "6f0700000000"
+    },
+    {
+      "value": {
+        "type": "mcp-probed",
+        "request": 2,
+        "outcome": {
+          "kind": "ready"
+        }
+      },
+      "hex": "710200000000"
+    },
+    {
+      "value": {
+        "type": "mcp-probed",
+        "request": 2,
+        "outcome": {
+          "kind": "warning",
+          "message": "連不上"
+        }
+      },
+      "hex": "71020000000109000000e980a3e4b88de4b88a"
+    },
+    {
+      "value": {
+        "type": "mcp-probed",
+        "request": 2,
+        "outcome": {
+          "kind": "failed",
+          "code": "host_unavailable",
+          "message": ""
+        }
+      },
+      "hex": "71020000000210000000686f73745f756e617661696c61626c6500000000"
     }
   ],
   "hostCommands": [
     {
       "value": {
         "type": "hello",
-        "version": 8
+        "version": 10
       },
-      "hex": "6b08000000"
+      "hex": "6b0a000000"
     },
     {
       "value": {
@@ -367,9 +499,9 @@
     {
       "value": {
         "type": "hello",
-        "version": 8
+        "version": 10
       },
-      "hex": "4b08000000"
+      "hex": "4b0a000000"
     },
     {
       "value": {

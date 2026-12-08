@@ -39,7 +39,7 @@ import type { ThreadProfile } from './embed/profile.js';
 import { headerFieldsOf, latestThreadOfLogin, ownerOfHeader } from './embed/thread-owner.js';
 import type { ThreadOwner } from './embed/thread-owner.js';
 import type { EmbedThreadOwner } from './embed/thread-owner.js';
-import { singleDigitModelIds } from './model-catalog.js';
+import { singleDigitModelIds } from '@nexus/model';
 import type {
   PluginEntry,
   ResumedStoredSession,
@@ -63,6 +63,7 @@ import {
   SESSION_LOG_OFF_DISCLOSURE,
   describeDelegationNarrowing,
   describePermissionNarrowing,
+  titleReasoningWarning,
 } from './assembly-root.js';
 import type { WorkspaceRootOf } from './assembly-root.js';
 import { entryApprovalChannel } from './assembly-host.js';
@@ -83,6 +84,7 @@ import {
   isListedThread,
   isSubagentSessionHeader,
   readStoredSubagentSession,
+  storedAccessOf,
 } from './session-list.js';
 import { ThreadFeed } from './thread-feed.js';
 import { createThreadIndex, THREAD_INDEX_REVALIDATE_MS, touchingIndex } from './thread-index.js';
@@ -153,6 +155,7 @@ import { forwardedFromClosingFront } from './forwarded-principal.js';
 import {
   createFrontWireHandler,
   flushLiveThreadsOverSocket,
+  threadAccessOverSocket,
   threadActivityOverSocket,
 } from './front-wire.js';
 import type { FrontForwarder } from './front-forward.js';
@@ -203,12 +206,13 @@ import { accountSessionPlugin } from './settings/account-session.js';
 import { browserSessionPlugin } from './settings/browser-session.js';
 import { deliverableFilesPlugin } from './settings/deliverable-files.js';
 import { createRequestGate } from './request-gate.js';
+import type { ModelRequestGate } from './request-gate.js';
 import { formatRipgrepDisclosure, ripgrepStatus } from './rg-path.js';
 import { mcpGuardNotice } from './mcp-sandbox.js';
 import { productSandboxStatus, reportSandboxTo } from './tool-launcher.js';
-import { liveModelPlugin } from './settings/live-model.js';
-import { startupEntryMounted, startupSetting } from './settings/startup.js';
-import { STARTUP_READ_PLUGINS } from './plugin-row-classes.js';
+import { LIVE_MODEL_ID, liveModelConfigSchema } from '@nexus/model';
+import { startupEntryMounted, startupRowConfig, startupSetting } from './settings/startup.js';
+import { STARTUP_READERS } from './plugin-row-classes.js';
 import {
   createPluginSnapshotWriter,
   describeSnapshot,
@@ -260,8 +264,15 @@ import { opsEndpointsPlugin } from './settings/ops-endpoints.js';
 import { embedLoginPlugin } from './settings/embed-login.js';
 import { loggerConsolePlugin } from './settings/logger-console.js';
 import { attachmentImagesPlugin } from './settings/attachment-images.js';
-import { PROCESS_MODELS } from './settings/process-model.js';
-import { launchProcessModel } from './process-launcher.js';
+import { PROCESS_MODELS, processModelPlugin } from './settings/process-model.js';
+import { launchProcessModel, SUPERVISOR_RUN_DIR } from './process-launcher.js';
+import {
+  HOST_SOCKET_FILE,
+  mcpProbePlugins,
+  mcpReportLines,
+  startCompositionMcpReport,
+  startMcpHostReport,
+} from './per-thread-mcp-report.js';
 import type { ProcessModel } from './settings/process-model.js';
 import { hostToolsPlugin } from './settings/host-tools.js';
 import { threadCapacityPlugin } from './settings/thread-capacity.js';
@@ -733,6 +744,11 @@ export interface ConversationProcessMode {
   readonly sessionLog?: SessionLogLink;
   /** 組合模式：核准的判斷經這裡問組合行程。只有 `--agent-loop native` 會叫它，最多一次；沒叫就不建這條連線。 */
   readonly approval?: () => SessionLogLink;
+  /**
+   * 模型請求並行閘：per-thread 下計數在監督行程（`supervisor-request-gate.ts`），上限也照監督行程給的，不照這個行程的 `live-model`。
+   * 起動期叫一次，`warn` 是排隊逾時那一行的去處。省略就照 single 用行程內的那一份。
+   */
+  readonly requestGate?: (warn: (line: string) => void) => ModelRequestGate;
 }
 
 /**
@@ -764,7 +780,7 @@ export interface RunningServe {
   /** 伺服器日誌 `serve` logger 的 `warn`。行程層的收尾逾時那一行從這裡寫（{@link installServeProcessLifecycle}）。 */
   readonly warn: (line: string) => void;
   /**
-   * 影子比對的計數：一台 server 一份，每條 thread 的組裝傳同一份；`#settings/history-source` 是 `shadow` 的 thread 才會數。
+   * 影子比對的計數：一台 server 一份，每條 thread 的組裝傳同一份。
    * 不是 `match` 的那幾次另走伺服器日誌的 `history-shadow` logger（debug 等級）。
    */
   readonly historyShadow: HistoryShadowTally;
@@ -1205,16 +1221,18 @@ async function startServer(
   // 真實供應商的五個連線值。**model 是一條 thread 一顆**（下面每次 `createCliAgent` 各建
   // 一顆），但設定是 server 的性質：解在這裡，設定寫壞的話在 server 起來之前就失敗，而不是等到
   // 第一條 thread；啟動時印的模型名也從這一份來。
-  const liveModel = startupSetting(plugins, liveModelPlugin);
+  const liveModel = startupRowConfig(plugins, LIVE_MODEL_ID, liveModelConfigSchema);
   // 這一把 key 來自哪一層：只講名字與來源、不含值；名字是 `live-model` 那一列的 `apiKeyEnv`，所以讀完設定才印。
   // 排在拿到 home 鎖之後（`runServe` 先拿鎖才進 `startServer`）、任何模型建構與請求之前。
   // 舊位置搬家檢查也在這裡、用同一個名字：設定要的那把找不到、而舊位置的 `.env` 還在才失敗；在 `startServer` 裡拋，鎖與根照一般的起不來路徑收。
   liveLaunch?.assertKeyLocated(liveModel.apiKeyEnv);
   const keySource = liveLaunch?.keySourceOf(liveModel.apiKeyEnv);
   if (keySource !== undefined) log(keySource);
-  // 全機的模型請求並行閘：起動期建一份，每條 thread 的組裝共用；沒設 `maxConcurrentRequests` 就沒有。
-  // 排隊逾時的那一行走獨立的 `warn`，不借別處的。
-  const requestGate = createRequestGate(liveModel, warn);
+  // 全機的模型請求並行閘：起動期建一份，每條 thread 的組裝共用。single 沒設 `maxConcurrentRequests` 就沒有；per-thread 用監督行程那一份。
+  const requestGate =
+    options.conversation?.requestGate !== undefined
+      ? options.conversation.requestGate(warn)
+      : createRequestGate(liveModel, warn);
   // 子代理逐次選模型：server 的性質，解一次、對著型錄驗一次（起不來就在 server 起來之前）。
   // 每個新會話在 `createAgent` 裡各自取樣，續接的會話讀日誌那一份。
   const modelSelection = startupSetting(plugins, subagentModelSelectionPlugin);
@@ -1321,19 +1339,19 @@ async function startServer(
   });
   // `skill.list` 在每條 thread 的閉包裡讀它：`root` 是 `let`，進閉包就失去收窄。
   const tree = root.tree;
+  const trialInvocation = {
+    ...invocation,
+    liveModel,
+    ...(requestGate !== undefined && { requestGate }),
+    credentials,
+    threadTitle,
+    threadTitleLlm,
+    optionalEntries,
+  };
   const trial = await assembly
     .create(
-      {
-        ...invocation,
-        liveModel,
-        ...(requestGate !== undefined && { requestGate }),
-        credentials,
-        threadTitle,
-        threadTitleLlm,
-        optionalEntries,
-      },
+      trialInvocation,
       // per-thread 的對話行程與前台，試組都不在這一個行程裡自己連 MCP server；對話行程也不等還沒接上的宿主：用試組專用的門面，見 `mcp-trial-host-bridge.ts`。
-      // 前台不組 thread，連線只在對話行程向宿主 `open`。
       {
         session: {
           ...(tree.awaitingKernel && { kernelRowsPending: true }),
@@ -1402,7 +1420,7 @@ async function startServer(
     recorder: failureRecorder,
     audit,
     // 起動期讀的那幾列：名單與分類表同一份（`plugin-row-classes.ts`），上面 `startupSetting` 那幾行讀的就是它們。
-    startupRead: STARTUP_READ_PLUGINS,
+    startupRead: STARTUP_READERS,
     ...(options.front !== undefined && {
       startupReadEffect:
         '這一列在每個對話行程起動時讀一次：之後起來的對話行程用新值，已經起著的（含預熱池）照舊，要全部生效就重啟 serve',
@@ -1831,6 +1849,10 @@ async function startServer(
         options.front.supervisor,
         options.front.forwarder,
       ),
+      threadAccessElsewhere: threadAccessOverSocket(
+        options.front.supervisor,
+        options.front.forwarder,
+      ),
       ...(frontThreadFeed !== undefined && { threadFeed: frontThreadFeed }),
       runningElsewhere: (threadId: string) => options.front?.feed.running(threadId),
     }),
@@ -1920,16 +1942,8 @@ async function startServer(
         return header !== undefined && isSubagentSessionHeader(header);
       },
     }),
-    // 嵌入連線碰到還沒載進記憶體的 thread 時問這一支：只冷讀 header。讀不了的照拋，handler 回跟獨立頁面一樣的碼。
-    storedAccess: async (threadId: string) => {
-      const header = await coldSessionHeader(threadId).catch(noteRefusedLog(threadId));
-      if (header === undefined) return undefined;
-      const owner = ownerOfHeader(header);
-      return {
-        profile: header.profile === 'embed' ? ('embed' as const) : ('full' as const),
-        ...(owner !== undefined && { owner }),
-      };
-    },
+    storedAccess: (threadId: string) =>
+      storedAccessOf(threadId, (id) => coldSessionHeader(id).catch(noteRefusedLog(id))),
     // 一個 thread 一個 agent——各自的 state（langgraph 存在 checkpointer，native 在 agent 的行程內快取）、各自的虛擬檔案系統。
     createAgent: async (
       threadId: string,
@@ -2511,6 +2525,12 @@ async function startServer(
       }
     }
     server = started;
+    if (listening.kind === 'front') {
+      const { sessions } = listening.accounts;
+      sessions.onRevoked((loginId) => {
+        started.closeDownlinks((headers) => sessions.loginIdOf(headers) === loginId);
+      });
+    }
   } catch (error) {
     // 啟動失敗的收尾：先保住原本的錯（收尾的錯記進伺服器日誌，不蓋掉它），`threadSearch` 照樣收。
     try {
@@ -2545,6 +2565,11 @@ async function startServer(
   const disclose = options.conversation === undefined ? log : (_line: string): void => {};
   // 印的是這一次真的用的那一個，不是預設值。
   disclose(`模型：${invocation.live ? liveModel.modelId : '假模型（ScriptedChatModel）'}`);
+  const titleWarning =
+    invocation.live && startupEntryMounted(plugins, threadTitleLlmPlugin)
+      ? titleReasoningWarning(liveModel, threadTitleLlm)
+      : undefined;
+  if (titleWarning !== undefined) disclose(titleWarning);
   disclose(
     `plugin：${
       plugins
@@ -2614,9 +2639,9 @@ async function startServer(
   }
   // 模型請求並行上限講出來：不設就印「不限」。沒連真實供應商（假模型）時閘不會被用到，也照實講出設定值。
   disclose(
-    requestGate === undefined
+    liveModel.maxConcurrentRequests === undefined
       ? '模型請求並行上限：不限'
-      : `模型請求並行上限：${String(requestGate.maxConcurrent)}（整台 serve 共用；名額滿了排隊，等超過 ${String(liveModel.maxWaitMs)} 毫秒以 LOCAL_CAPACITY 失敗、不重試）`,
+      : `模型請求並行上限：${String(liveModel.maxConcurrentRequests)}（整台 serve 共用；名額滿了排隊，等超過 ${String(liveModel.maxWaitMs)} 毫秒以 LOCAL_CAPACITY 失敗、不重試）`,
   );
   // 閒置逐出講出來：一律印一行，三種之一。設成 0 先講——那是管理者明著關的，有沒有落盤都一樣不逐出。
   // 沒落盤那一句是中性的：出廠就有 T，沒落盤的部署每次啟動都會印它，不是管理者設錯了什麼。
@@ -2653,6 +2678,33 @@ async function startServer(
   }
   // 已儲存 vs 執行中的對照：寫成功才講，寫不進去的警告已經在上面記過。
   if (startupSnapshotWritten) log(describeSnapshot(startupSnapshot, pluginSnapshotPath(env)));
+
+  const reportMcp = async (hostBridge: HostBridge): Promise<readonly string[]> => {
+    const probe = await assembly.create(trialInvocation, {
+      plugins: mcpProbePlugins(loaded, plugins, trialDropped),
+      session: { mcpPool, hostBridge },
+    });
+    try {
+      return mcpReportLines(loaded, probe);
+    } finally {
+      await probe.dispose();
+    }
+  };
+  const mcpHostReport =
+    front === undefined
+      ? undefined
+      : startupSetting(plugins, processModelPlugin).composition
+        ? startCompositionMcpReport({
+            ask: (name, signal) => front.supervisor.mcpProbe(name, signal),
+            warn,
+            probe: reportMcp,
+          })
+        : startMcpHostReport({
+            token: front.supervisor.hostToken,
+            hostSocket: join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
+            warn,
+            probe: reportMcp,
+          });
 
   // 記憶體量具：放在所有起動披露之後，讓第一行讀數是 serve 全部起來之後的樣子。關著（預設）就一個字都不印、不建計時器。
   const memoryGauge =
@@ -2713,6 +2765,7 @@ async function startServer(
           failures.push(error);
         }
       };
+      await attempt(() => mcpHostReport?.close());
       await attempt(() => memoryGauge?.stop());
       await attempt(() => opsMetrics?.stop());
       await attempt(() => server.close());

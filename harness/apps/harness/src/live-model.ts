@@ -3,7 +3,6 @@ import { parseRetryAfterMs } from '@langchain/core/utils/async_caller';
 import { MiddlewareError } from 'langchain';
 import { OpenAIError } from 'openai';
 import {
-  beginAttemptReport,
   DEFAULT_STREAM_RETRYABLE_CODES,
   errorChain,
   isBlankContent,
@@ -13,11 +12,12 @@ import {
   markModelCallFailure,
   noteStreamFailure,
   SESSION_EVENT_DEPTH_EXCEEDED,
-  streamFailureReporter,
   tagModelRoute,
   thrownMessage,
 } from '@nexus/core';
-import type { AttemptUsage, ImageBudget, LlmFailure, StreamFailure } from '@nexus/core';
+import type { LlmFailure } from '@nexus/core';
+import { beginAttemptReport, streamFailureReporter } from '@nexus/model';
+import type { AttemptUsage, ImageBudget, StreamFailure } from '@nexus/model';
 import { AUTH_FAILURE_CODE, AUTH_FAILURE_MESSAGE } from '@nexus/wire';
 import { CHECKPOINT_DEPTH_EXCEEDED } from './checkpoint-serde.js';
 import {
@@ -34,7 +34,7 @@ import { GatedChatOpenAI } from './gated-chat-openai.js';
 import { GuardedChatOpenAI } from './guarded-chat-openai.js';
 import type { GuardedChatOpenAIFields } from './guarded-chat-openai.js';
 import { LOCAL_CAPACITY_CODE } from './request-gate.js';
-import type { RequestGate } from './request-gate.js';
+import type { ModelRequestGate } from './request-gate.js';
 import { projectAttachments } from './attachment-projection.js';
 import type { AttachmentSource } from './attachment-projection.js';
 import { resolveHarnessHome } from './harness-home.js';
@@ -42,9 +42,9 @@ import { ambientCredentials, createCredentialService, describeKeySource } from '
 import type { CredentialService } from './credentials.js';
 import { legacyEnvMovedError, loadLaunchEnv } from './launch-env.js';
 import type { LaunchEnvironment } from './launch-env.js';
-import { acceptsImages, requireModelEntry, thinkingOffBody } from './model-catalog.js';
-import type { ModelEntry } from './model-catalog.js';
-import type { LiveModelConfig } from './settings/live-model.js';
+import { acceptsImages, effortBody, requireModelEntry, titleEffort } from '@nexus/model';
+import type { ModelEntry } from '@nexus/model';
+import type { LiveModelConfig } from './live-model-config.js';
 
 /**
  * 真實供應商接線。
@@ -56,97 +56,19 @@ import type { LiveModelConfig } from './settings/live-model.js';
  *
  * ## 這個檔裡的 `DEFAULT_LIVE_*` 都只是**預設值**
  *
- * 連線值與模型型錄由清單上 `live-model` 那一列講（`settings/live-model.ts`），這裡的常數是那一列的 schema 預設。
+ * 連線值與模型型錄由清單上 `live-model` 那一列講（`@nexus/plugin-model-live`），這裡的常數是那一列的 schema 預設，由插件匯出。
  * **測量與理由留在各常數的檔頭**——
  * 部署要改其中一個之前，該讀的就是那一段。
  */
-export const DEFAULT_LIVE_BASE_URL = 'https://integrate.api.nvidia.com/v1';
-
-/**
- * NVIDIA 閘道上的預設模型 id。
- *
- * ## 這顆是指定的，不是盤點選出來的
- *
- * 不走盤點與決選：`nvidia/nemotron-3-super-120b-a12b` 已下架，這把 key 回 `404 Not found for account`。
- *
- * 它在 2026-09-04 的決選（七題 × 3 次）裡是這一行：
- *
- * | | 難題 arg | 七題 arg | 多叫 | token | 秒 | 評到分 |
- * | --- | --- | --- | --- | --- | --- | --- |
- * | `google/gemma-4-31b-it` | 0.93 | 0.97 | 0.57 | 7639 | 17.5 | 21/21 |
- * | **這一個** | 0.93 | 0.97 | 1.33 | 13530 | 38.4 | 21/21 |
- * | `nvidia/nemotron-3-super-120b-a12b` | 0.98 | 0.99 | 0.29 | 10661 | 8.0 | 21/21 |
- * | `openai/gpt-oss-20b` | 0.92 | 0.96 | 0.45 | 7076 | 17.1 | 20/21 |
- *
- * **它比 `nemotron-3-super-120b-a12b` 慢，也比較會多叫**。逾時與摘要門檻對這顆的量測（2026-11-02）：
- *
- * | 串流請求 | 首事件 | 段間最大間隔 | 全程 |
- * | --- | --- | --- | --- |
- * | 32 token 的中文問答 | 0.4 秒 | 1.0 秒 | 9.6 秒 |
- * | 100,029 token（摘要門檻的大小） | 4.1 秒 | 0.5 秒 | 16.2 秒 |
- *
- * - {@link DEFAULT_LIVE_TIMEOUT_MS} 180 秒、{@link DEFAULT_LIVE_STREAM_IDLE_TIMEOUT_MS} 90 秒都遠大於上表。
- * - `turn-timeout` 30 分鐘：32 token 那題非串流量到過 58.2 秒，乘上 serve 一輪最多 23 次模型呼叫約 22 分鐘，蓋得過；這只是單次量到的最慢值。
- * - 摘要門檻是絕對值 `tokens: 100_000`，約佔這顆窗口 1/8，塞得下。
- *
- * ## 窗口是量到的，而且大得離譜
- *
- * **≥ 784,369 token**（2026-11-02）。判準不是「沒回錯」——那分不出截斷：把一個唯一暗號放在提示詞**最前面**、再塞 400 萬
- * 個字元、最後要求它唸回來，推理裡唸對了，`usage.prompt_tokens` 從 392,212 線性到 784,369，連同 `max_tokens` 16384
- * 都收。所以**不是截斷，是真的讀到了**。那兩次答案都只在推理裡、正文是空的；`serve` 實跑與一般問答正文都有。
- * 端點自己講的上限是 100 萬（1,098,060 token 回 `400 maximum context length is 1000000 tokens`），這段沒有唸回來量過，型錄記的是唸得回來的下限。
- *
- * 對照組 `openai/gpt-oss-20b` 在 2026-09-04 量到的是 **131,007**（128K 扣掉約 65 個 template
- * overhead），做法是反解那個導出來的負 `max_tokens`（見 {@link isDerivedContextOverflow}）。
- * 同一個端點上兩顆模型差五倍以上——**窗口不能從端點推得，只能逐顆量**。
- *
- * **直接後果**：這一顆身上**逼不出上下文溢出**。`DEFAULT_SUMMARIZATION` 的 `tokens: 100_000`
- * 在這個窗口上約 1/8，摘要會遠遠早於任何溢出發生。{@link isDerivedContextOverflow} 因此
- * 對**預設路徑**是備而不用的——它仍然要留著，因為 eval 會把 `gpt-oss-20b` 那一階逐一傳進
- * {@link createLiveModel}，而那一顆 131,007 就滿了。
- *
- * ## 邊界
- *
- * **候選集合綁在帳號上，也綁在時間上**：`GET /models` 列得出來不代表叫得動，同一把 key 幾輪盤點成員就換過。
- *
- * 這是**預設**的 id：`cli:live` / `serve:live` 走 `live-model` 那一列（出貨值與它相同），
- * eval 直接吃 schema 預設，尺寸比較則把各道階梯的 id 逐一傳進 {@link createLiveModel}。
- *
- * **換它之前**：新的那顆要先量過吃得下 {@link DEFAULT_LIVE_MAX_OUTPUT_TOKENS}，
- * 兩個是綁著的（`settings/live-model.ts` 的檔頭）。
- */
-export const DEFAULT_LIVE_MODEL_ID = 'nvidia/nemotron-3.5-lightning-30b-a3b';
-
-/** 環境變數名。刻意不叫 `OPENAI_API_KEY`（`openai` SDK 的預設），免得這把 key 是誰的變模糊。 */
-export const LIVE_API_KEY_ENV = 'NVIDIA_API_KEY';
-
-/**
- * 「連線到第一則事件」的逾時上限（SDK 的 `timeout`）。
- *
- * **這不是調校，是止血。** 這個端點的失敗模式是**永遠不回來**，
- * 而尺寸比較是一連串請求 —— 沒有上限的話，中間掛住一次換來的是整輪比較沒有結果，
- * 而不是「那一格失敗」。
- *
- * **為什麼是 180 秒**：視覺模型吐第一則事件前會先吃圖，`meta/llama-3.2-90b-vision-instruct` 實測首事件 133 秒。
- * 兩段的性質不同——首事件前的等待含排隊與預處理（吃圖），本來就長；吐字之後的停頓才是「掛住」的訊號——
- * 所以兩段各自有各自的值。
- *
- * **範圍**：連線到第一則事件，由 SDK 的計時器管；逾時算 `TIMEOUT`，由 `@nexus/core` 的 `stream-retry.ts` 整次重打
- * （政策在 `settings/live-model.ts` 的 `retryPolicy`）。
- * 第一則事件**之後**每一段的閒置歸 {@link DEFAULT_LIVE_STREAM_IDLE_TIMEOUT_MS} 與 {@link withStreamIdleTimeout}，
- * 逾時同樣整次重打，兩段共用同一份預算。
- *
- * **最壞情況是它乘上重試次數**：開了線卻不吐位元組，每一次都等滿，180 秒 × (6 + 1) = 1260 秒，再加上
- * 退避的約 25.5 秒（`settings/live-model.ts` 的偏離二）。
- */
-export const DEFAULT_LIVE_TIMEOUT_MS = 180_000;
-
-/**
- * 串流的閒置逾時：第一則事件之後，兩段位元組之間最多等多久（毫秒）。
- *
- * 90 秒照段間停頓量：最慢的成功回應 43 秒，掛住的請求到 90 秒仍是零位元組。
- */
-export const DEFAULT_LIVE_STREAM_IDLE_TIMEOUT_MS = 90_000;
+export {
+  DEFAULT_LIVE_BASE_URL,
+  DEFAULT_LIVE_MAX_OUTPUT_TOKENS,
+  DEFAULT_LIVE_MODEL_ENTRY,
+  DEFAULT_LIVE_MODEL_ID,
+  DEFAULT_LIVE_STREAM_IDLE_TIMEOUT_MS,
+  DEFAULT_LIVE_TIMEOUT_MS,
+  LIVE_API_KEY_ENV,
+} from '@nexus/model';
 
 /**
  * 端點限流（HTTP 429）的判定。
@@ -175,68 +97,6 @@ export function isRetryableRateLimit(error: unknown): boolean {
   }
   return false;
 }
-
-/**
- * 我們送出去的輸出上限。
- *
- * **它是正數，而那是 {@link isDerivedContextOverflow} 唯一的前提。** 抽成常數不是為了
- * 好改，是為了讓那個前提在型別旁邊看得見：改成會產生負值或零的東西，那個判別式當場失效。
- * 守住這個前提的是 `live-model` 那一列 schema 的下限 1。
- */
-export const DEFAULT_LIVE_MAX_OUTPUT_TOKENS = 16_384;
-
-/**
- * 預設那顆模型在型錄裡的那一筆：出廠型錄只放這一筆。要加一筆先過入場量測：吃得下 {@link DEFAULT_LIVE_MAX_OUTPUT_TOKENS}，窗口不小於量過最小那顆的
- * 131,007。
- *
- * - `contextWindow`：見 {@link DEFAULT_LIVE_MODEL_ID} 的「窗口是量到的」，記的是量過的**下限**。
- * - `maxTokens`：{@link DEFAULT_LIVE_MAX_OUTPUT_TOKENS}，這顆每一次請求送出去的 `max_tokens`。
- * - `input`：只有文字。這顆收不收圖沒有量過，不宣告收圖。
- * - `reasoningEfforts` 與 `compat`：關推理的寫法。**只宣告 `off` 與 `default`
- *   兩級**：這顆開著推理時有沒有分級沒在實際端點量過，`default` 是「不送任何東西、用模型自己的預設」，沒有線上的寫法要送。
- *   `enable_thinking` 那一格寫成 `thinking.enabled` 的佔位符，`off` 那一級把它解成 `false`。寫法的出處見下面
- *   「關推理的寫法是量出來的」。
- * - `tokenizer`：數字逐位切詞，量法見下面。
- *
- * ## 關推理的寫法是量出來的
- *
- * 2026-11-02，這顆、NVIDIA 閘道、非串流，標題形狀的請求（`maxOutputTokens: 64`）：
- *
- * - **不帶**：0/1。`finish_reason: length`、64 個 token 全是推理、正文空。
- * - **帶這一份**：2/2。`stop`、推理 0、輸出 9～10 個 token。
- *
- * 這格的寫法出自 `nemotron-3-super-120b-a12b` 的 model card（「Reasoning OFF」那段），那顆量到不帶 0/6、帶 6/6。
- *
- * ## 數字逐位切詞是量出來的
- *
- * 2026-11-02：6000 位隨機數字的 `prompt_tokens` 是 6019，比 `say ok` 的 18 多 6001，一位一個 token，所以條目宣告
- * `tokenizer.digits: 'single'`。
- *
- * ## 它跟這一筆的 id 是綁著的
- *
- * 關推理的寫法是各家模型自己的（chat template 的參數），不是 OpenAI 協定的一部分。**換模型時要一起換**：新模型
- * 不認得這一格的話，可能回 400，也可能照樣推理；兩種都讓標題一律失敗，而退回標題會把失敗蓋住。所以它住在型錄的
- * 條目裡，跟 id 同一筆。
- *
- * ## 只有標題這種用途會帶
- *
- * 主請求不帶 `chat_template_kwargs`，`default` 用模型自己的預設；這顆不帶時會推理（上面「不帶」那組）。pi-ai 在非 `off`
- * 的等級底下會明著送 `enable_thinking: true`，我們不送：**這顆明送跟不送等不等價沒有量過**，別顆量到不等價——見
- * `model-catalog.ts` 檔頭。
- */
-export const DEFAULT_LIVE_MODEL_ENTRY: ModelEntry = Object.freeze({
-  id: DEFAULT_LIVE_MODEL_ID,
-  contextWindow: 784_369,
-  maxTokens: DEFAULT_LIVE_MAX_OUTPUT_TOKENS,
-  input: Object.freeze(['text' as const]) as ModelEntry['input'],
-  reasoningEfforts: Object.freeze({ off: null, default: 'default' }),
-  tokenizer: Object.freeze({ digits: 'single' as const }),
-  compat: Object.freeze({
-    chatTemplateKwargs: Object.freeze({
-      enable_thinking: Object.freeze({ $var: 'thinking.enabled' as const }),
-    }),
-  }),
-});
 
 /** `(parameter=max_tokens, value=-46771)`／`got -46771` 裡那個數字。 */
 const DERIVED_VALUE = /\(parameter=max_tokens,\s*value=(-?\d+)\)|got\s+(-?\d+)/;
@@ -804,7 +664,7 @@ export class StreamIdleTimeoutError extends Error {
  *
  * 1. **中段逾時由 core 的 `stream-retry.ts` 整次重打**。這裡拋
  *    {@link StreamIdleTimeoutError} 的同時向重試那一顆回報 `TIMEOUT`，跟串流中途斷掉（`TRANSPORT`）走同一條路。重打的預算
- *    與第一則事件之前的失敗**共用同一份 `retryPolicy`**（出廠 6 次，見 `settings/live-model.ts`
+ *    與第一則事件之前的失敗**共用同一份 `retryPolicy`**（出廠 6 次，見 `@nexus/model` 的 `src/live/config.ts`
  *    的偏離二）。**第一則事件之前的逾時由 SDK 的 `timeout` 計時器產生**，同樣經 `onFailedAttempt` 回報、進同一份預算。
  * 2. **事件級，不是 chunk 級**。
  *    這一層疊在 {@link withStreamCompletionCheck} **外面**，只看得到它放行的位元組，而它只交**完整的 SSE 事件**：
@@ -1449,7 +1309,7 @@ function usageOfSseLine(line: string): AttemptUsage | undefined {
 }
 
 /**
- * 把串流裡供應商報的用量回報給這次模型呼叫（`@nexus/core` 的 `beginAttemptReport`）：
+ * 把串流裡供應商報的用量回報給這次模型呼叫（`@nexus/model` 的 `beginAttemptReport`）：
  * 呼叫沒有正常回來時，用量記錄器靠它記下那次燒掉的 token。
  *
  * ## 為什麼在 `fetch` 層
@@ -1524,7 +1384,7 @@ export function withStreamUsageReport(baseFetch: typeof fetch = fetch): typeof f
 /**
  * 一次模型呼叫的用途；一般的對話請求不帶。
  *
- * - `session-title`：標題。帶上型錄條目的關推理寫法（`thinkingOffBody`），僅限條目宣告了 `off` 的，見 `settings/live-model.ts` 偏離四。
+ * - `session-title`：標題。推理等級照 `titleEffort`（宣告了 `off` 就關推理），見 `@nexus/model` 的 `src/live/config.ts` 偏離四。
  */
 export type LiveModelPurpose = 'session-title';
 
@@ -1575,7 +1435,7 @@ function credentialRejection(
  * key **每次請求前才向憑證服務取**（`credentials.ts`），缺少時直接失敗，沒有預設值也不 fallback
  * （[docs/standards.md](../../../../docs/standards.md) 的秘密處理規則）。
  *
- * @param config - 連線值與型錄（`settings/live-model.ts`）。**必填，沒有預設參數**：
+ * @param config - 連線值與型錄（`@nexus/model` 的 `src/live/config.ts`）。**必填，沒有預設參數**：
  *   一個預設參數會讓「呼叫端忘了傳」跟「設定就是這個」長得一模一樣。產品路徑（CLI、serve）
  *   傳起動期從清單解出來的那一份；eval 手上沒有清單，在自己的入口用 schema 預設，
  *   eval 只換 `modelId`（見 [`eval/tiers.ts`](./eval/tiers.ts)）——**除了模型 id，取樣設定、
@@ -1589,10 +1449,10 @@ export function createLiveModel(
   overrides: {
     readonly maxOutputTokens?: number;
     /**
-     * 關掉這顆的推理（背景子代理被指定 `off` 那一級）：疊上型錄條目的
-     * `thinkingOffBody`，同標題那一顆的做法。條目沒宣告 `off` 或沒有 chat template 參數時什麼都不加。
+     * 明著指定的推理等級（每會話選的、背景子代理被指定的、標題算出來的），疊上型錄條目的 `effortBody`。
+     * 省略：對話請求用條目的 `defaultEffort`（沒寫就什麼都不加），標題用 `titleEffort`。
      */
-    readonly thinkingOff?: boolean;
+    readonly effort?: string;
     /**
      * 附件儲存：給了就建會在送出請求前把附件參照換成模型看得懂的
      * 東西的子類（`attachment-chat-openai.ts`）。對話那條路（root，與可以換成的別顆）給；標題與背景子代理的模型不會看到附件參照。
@@ -1603,12 +1463,17 @@ export function createLiveModel(
      * 每一次模型呼叫先取名額、結束時還。**只有 serve 給**（一次性 CLI、REPL、eval 不建閘）；全機只有一份，每個建模型的地方
      * （對話、換模型、背景子代理、標題）都要交同一份，不然那一處的請求不受管。
      */
-    readonly requestGate?: RequestGate;
+    readonly requestGate?: ModelRequestGate;
   } = {},
 ): GuardedChatOpenAI {
   // 型錄沒有這個 id 就拋，訊息指名 id：設定的 schema 已經擋過一次，這裡是手搭設定的呼叫端（測試、eval）的最後一道。
   const entry = requireModelEntry(config.models, config.modelId);
   resolveUsableKey(credentials, config.apiKeyEnv);
+  const reasoningBody = effortBody(
+    entry,
+    overrides.effort ??
+      (purpose === 'session-title' ? titleEffort(entry, undefined) : entry.defaultEffort),
+  );
 
   const fields: GuardedChatOpenAIFields = {
     model: config.modelId,
@@ -1654,10 +1519,7 @@ export function createLiveModel(
     translateFailure: credentialRejection(credentials, config),
     // 用途專屬的請求內容，見 {@link LiveModelPurpose}。**要在建構時給**：`bindTools`／`withConfig` 建新實例時只沿用建構欄位，
     // 建好之後才改的 `modelKwargs` 帶不過去。
-    ...((purpose === 'session-title' || overrides.thinkingOff === true) &&
-      Object.keys(thinkingOffBody(entry)).length > 0 && {
-        modelKwargs: thinkingOffBody(entry),
-      }),
+    ...(Object.keys(reasoningBody).length > 0 && { modelKwargs: reasoningBody }),
   };
   // 帶了附件儲存的才用會投影附件的子類：沒有儲存就不會有附件參照進得了請求，也就不需要它。
   const attachments = overrides.attachments;
@@ -1678,7 +1540,7 @@ export function createLiveModel(
   return purpose === undefined
     ? tagModelRoute(instance, {
         model: config.modelId,
-        ...(overrides.thinkingOff === true && { effort: 'off' }),
+        ...(overrides.effort !== undefined && { effort: overrides.effort }),
       })
     : instance;
 }

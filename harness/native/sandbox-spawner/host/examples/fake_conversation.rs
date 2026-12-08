@@ -16,7 +16,8 @@
 //! 要心跳照送就加 `--heartbeat-early`（連橋的才有用：送完 `hello` 就開始，不等 `bind`）。
 //!
 //! - 第一框送 `hello`（版本照 `--hello-version`，預設是 [`PROTOCOL_VERSION`]；宣告 loop 在自己這裡，`--no-loop` 不宣告）；`--skip-hello` 不送，直接送 `ready`。
-//!   收到監督行程的 `hello` 記一行 `hello <token 的長度>`（不記值），token 留著給連宿主的動作用。
+//!   收到監督行程的 `hello` 記一行 `hello <token 的長度>`（不記值），token 留著給連宿主的動作用；帶的模型請求上限不是 0 時再記一行 `model-requests <上限>`。
+//!   收到 `granted` 記一行 `granted <號>`，收到 `timed-out` 記一行 `timed-out <號> <在跑> <排隊> <上限>`。
 //! - `--die-before-ready`：一起來就以 7 結束。
 //! - `--ready-after-ms`：等這麼久才送 `ready`。
 //! - thread id 以逗號分段，第一段是名字，之後每段是一個動作，回 `bound` 之後依序做：
@@ -27,7 +28,9 @@
 //!   `wait-go`（等 `<socket 路徑>.go` 出現）、`stderr-junk:<KiB>`（stderr 的管線放大到 1 MiB，寫這麼多填充、以換行結尾；KiB ≤ 1024 時不等人讀）、
 //!   `hang`（停掉心跳，之後什麼都不做、不讀 stdin）、`silent:<毫秒>`（心跳停這麼久、主執行緒也睡這麼久，
 //!   之後恢復）、`spin:<毫秒>`（心跳停這麼久、主執行緒空轉這麼久，之後恢復；0 是一直轉）、`idle:<毫秒>`（送 `idle`，帶這個毫秒數）、`busy-on-drain`（收到 `drain` 回 `busy`）、`ignore-drain`（收到 `drain` 不回）、`slow-drain:<毫秒>`（收到 `drain` 等這麼久才回）、
-//!   `busy-then-idle`（第一次收到 `drain` 回 `busy`，接著送 `idle(0)`、記一行 `idle`；之後的照預設回 `drained`）。
+//!   `busy-then-idle`（第一次收到 `drain` 回 `busy`，接著送 `idle(0)`、記一行 `idle`；之後的照預設回 `drained`）、
+//!   `acquire:<號>`、`release:<號>`、`cancel:<號>`（送模型請求名額的那三種回報）、
+//!   `roundtrip:<次數>`（號 1 起依序送 `acquire`、讀到同號的 `granted` 才送 `release`，其間收到的別的框丟掉；記一行 `roundtrip <次數> <p50 微秒> <p99 微秒>`）。
 //!   連宿主（`--host-socket` 給的路徑；沒給就不連，記一行 `host no-socket`），回答記一行（`common/host_client.rs` 的格式）：`host-hello`（用監督行程給的 token）、
 //!   `host-bad-token`（用別的 token）、`host-garbage`（送一個超過上限的框長）、`host-retry:<毫秒>`（每 50 ms 送一次 `hello`，
 //!   直到宿主收下或過了這麼久，只記最後一次）。
@@ -419,13 +422,36 @@ fn main() {
         input.extend_from_slice(&buf[..n]);
         while let Some(payload) = take_frame(&mut input).unwrap() {
             let thread_id = match decode_conversation_command(&payload).unwrap() {
-                ConversationCommand::Hello { token: given, .. } => {
+                ConversationCommand::Hello {
+                    token: given,
+                    model_requests,
+                    ..
+                } => {
                     token = given;
                     log(&format!("hello {}", token.len()));
+                    if model_requests != 0 {
+                        log(&format!("model-requests {model_requests}"));
+                    }
+                    continue;
+                }
+                ConversationCommand::Granted { request } => {
+                    log(&format!("granted {request}"));
+                    continue;
+                }
+                ConversationCommand::TimedOut {
+                    request,
+                    active,
+                    waiting,
+                    limit,
+                    ..
+                } => {
+                    log(&format!("timed-out {request} {active} {waiting} {limit}"));
                     continue;
                 }
                 ConversationCommand::Bind { thread_id } => thread_id,
-                ConversationCommand::Leaf { .. } | ConversationCommand::Approve { .. } => continue,
+                ConversationCommand::Leaf { .. }
+                | ConversationCommand::Approve { .. }
+                | ConversationCommand::McpProbe { .. } => continue,
                 ConversationCommand::Drain => {
                     log("drain");
                     std::thread::sleep(drain_delay);
@@ -532,6 +558,39 @@ fn main() {
                         unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
                     }
                     ("wrong-bound", _) => {}
+                    ("acquire", request) => report(&ConversationReport::Acquire {
+                        request: request.parse().unwrap(),
+                    }),
+                    ("release", request) => report(&ConversationReport::Release {
+                        request: request.parse().unwrap(),
+                    }),
+                    ("cancel", request) => report(&ConversationReport::Cancel {
+                        request: request.parse().unwrap(),
+                    }),
+                    ("roundtrip", count) => {
+                        let mut took = Vec::new();
+                        for request in 1..=count.parse::<u32>().unwrap() {
+                            let start = std::time::Instant::now();
+                            report(&ConversationReport::Acquire { request });
+                            'granted: loop {
+                                while let Some(payload) = take_frame(&mut input).unwrap() {
+                                    if decode_conversation_command(&payload).unwrap()
+                                        == (ConversationCommand::Granted { request })
+                                    {
+                                        break 'granted;
+                                    }
+                                }
+                                let n = stdin.read(&mut buf).unwrap();
+                                assert_ne!(n, 0, "roundtrip 等 granted 時 stdin EOF");
+                                input.extend_from_slice(&buf[..n]);
+                            }
+                            took.push(start.elapsed());
+                            report(&ConversationReport::Release { request });
+                        }
+                        took.sort();
+                        let at = |q: usize| took[(took.len() - 1) * q / 100].as_micros();
+                        log(&format!("roundtrip {} {} {}", took.len(), at(50), at(99)));
+                    }
                     (action, _) if action.starts_with("host-") && host_socket.is_none() => {
                         log("host no-socket")
                     }

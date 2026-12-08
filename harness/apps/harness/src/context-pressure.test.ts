@@ -101,6 +101,7 @@ async function converse(
 ) {
   const upstream = await fakeOpenAi(options.script, options.sized);
   const built = await createNexusAgent({
+    historySource: 'state',
     model: new ChatOpenAI({
       model: 'fake',
       apiKey: 'sk-loopback',

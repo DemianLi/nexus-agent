@@ -787,6 +787,7 @@ describe('工具目錄不隨模式變動', () => {
   it('手搭組裝：模式關著的時候工具也在，而且排得進 toolOrder', async () => {
     const model = new ScriptedChatModel({ turns: [{ content: '好。' }] });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       plugins: [createEchoPlugin(), testPlanModePlugin()],
       toolOrder: [EXIT_PLAN_MODE_TOOL_NAME, ECHO_TOOL_NAME, '<unlisted-tools>'],

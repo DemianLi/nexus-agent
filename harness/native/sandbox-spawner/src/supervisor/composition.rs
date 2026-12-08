@@ -37,6 +37,14 @@ pub(super) struct Composition {
     pub(super) generation: u32,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct McpProbeRequest {
+    pub(super) front_request: u32,
+    pub(super) wire_id: u32,
+    pub(super) name: Vec<u8>,
+    pub(super) handed_to: Option<i32>,
+}
+
 /// 一對走到哪。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PairState {
@@ -305,6 +313,7 @@ impl Supervisor {
                     let hello = ConversationCommand::Hello {
                         version: PROTOCOL_VERSION,
                         token,
+                        model_requests: self.gate.as_ref().map_or(0, super::gate::Gate::limit),
                     };
                     composition
                         .proc
@@ -472,6 +481,59 @@ impl Supervisor {
         }
     }
 
+    pub(super) fn mcp_probe(&mut self, request: u32, name: Vec<u8>) {
+        if self.args.composition.is_none() {
+            self.tell_front(&FrontEvent::McpProbed {
+                request,
+                outcome: McpProbeOutcome::Failed {
+                    code: b"service_error".to_vec(),
+                    message: "監督行程沒帶 --composition，沒有組合行程可代開"
+                        .as_bytes()
+                        .to_vec(),
+                },
+            });
+            return;
+        }
+        self.next_mcp_probe = self.next_mcp_probe.wrapping_add(1);
+        self.mcp_probes.push(McpProbeRequest {
+            front_request: request,
+            wire_id: self.next_mcp_probe,
+            name,
+            handed_to: None,
+        });
+        self.dispatch_mcp_probes();
+    }
+
+    pub(super) fn dispatch_mcp_probes(&mut self) {
+        let Some(composition) = self.compositions.iter_mut().find(|composition| {
+            composition.proc.hello && composition.proc.stop.is_none() && !composition.quarantined
+        }) else {
+            return;
+        };
+        for probe in self
+            .mcp_probes
+            .iter_mut()
+            .filter(|probe| probe.handed_to.is_none())
+        {
+            composition.proc.chan.send(&encode_conversation_command(
+                &ConversationCommand::McpProbe {
+                    request: probe.wire_id,
+                    name: probe.name.clone(),
+                },
+            ));
+            probe.handed_to = Some(composition.proc.pid);
+        }
+    }
+
+    pub(super) fn requeue_mcp_probes(&mut self, pid: i32) {
+        for probe in &mut self.mcp_probes {
+            if probe.handed_to == Some(pid) {
+                probe.handed_to = None;
+            }
+        }
+        self.dispatch_mcp_probes();
+    }
+
     pub(super) fn on_composition_readable(&mut self, index: usize) {
         let composition = &mut self.compositions[index];
         let frames = match composition.proc.chan.receive() {
@@ -518,6 +580,7 @@ impl Supervisor {
                     if composition.proc.stop.is_none() && !self.shutting_down {
                         self.start_leaf(index);
                     }
+                    self.dispatch_mcp_probes();
                     continue;
                 }
                 say!(
@@ -535,6 +598,11 @@ impl Supervisor {
                 composition.cause.get_or_insert(DeathCause::Protocol);
                 composition.proc.kill_now();
                 return;
+            }
+            if super::gate::is_gate_report(&report) {
+                let pid = composition.proc.pid;
+                self.on_gate_report(pid, &report);
+                continue;
             }
             let serial = composition.serial;
             let collecting = composition.proc.stop.is_some();
@@ -587,6 +655,23 @@ impl Supervisor {
                         request,
                         recorded: true,
                     });
+                }
+                ConversationReport::McpProbed {
+                    request: id,
+                    outcome,
+                } => {
+                    let pid = composition.proc.pid;
+                    if let Some(at) = self
+                        .mcp_probes
+                        .iter()
+                        .position(|probe| probe.wire_id == id && probe.handed_to == Some(pid))
+                    {
+                        let probe = self.mcp_probes.remove(at);
+                        self.tell_front(&FrontEvent::McpProbed {
+                            request: probe.front_request,
+                            outcome,
+                        });
+                    }
                 }
                 _ => {}
             }
@@ -749,6 +834,7 @@ impl Supervisor {
             }
             leaf.proc.kill_now();
         }
+        self.requeue_mcp_probes(composition.proc.pid);
         if counted {
             self.count_death(cause);
             match composition.thread {

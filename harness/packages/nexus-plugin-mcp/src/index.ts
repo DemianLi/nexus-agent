@@ -41,6 +41,7 @@ import {
   headerValueSchema,
   isRequestTimeout,
   isSessionExpired,
+  MCP_HTTP_URL_PATTERN,
   probeLiveness,
   reconnectSchema,
   resolveCredentials,
@@ -166,20 +167,17 @@ export const mcpStdioConnectionSchema = z.strictObject({
     .optional(),
 });
 
-/**
- * HTTP 網址：`http(s)://` 加不含 `@` 的 host（帶帳密的拒收），之後是路徑、query、fragment 或結尾。用 pattern 而不用 refine，
- * JSON Schema 才完整表達得出來。錯誤訊息是固定字串，不回填網址（帳密與 query 裡的 token 不能經設定錯誤外流）。
- */
-const HTTP_URL_PATTERN = /^[Hh][Tt][Tt][Pp][Ss]?:\/\/[^/?#@\s]+(?:[/?#]\S*)?$/u;
-
 /** 走 Streamable HTTP 的 MCP server。 */
 export const mcpHttpConnectionSchema = z.strictObject({
   transport: z.literal('http'),
-  /** server 的網址。 */
+  /**
+   * server 的網址，照 `MCP_HTTP_URL_PATTERN`。用 pattern 而不用 refine，JSON Schema 才完整表達得出來。錯誤訊息是固定字串，
+   * 不回填網址（帳密與 query 裡的 token 不能經設定錯誤外流）。
+   */
   url: z
     .string()
     .regex(
-      HTTP_URL_PATTERN,
+      MCP_HTTP_URL_PATTERN,
       'url 必須是不帶帳密（user:password@）的 http(s) 網址；授權請放 headers',
     ),
   /**
@@ -378,6 +376,9 @@ export async function mountServer(
           return client as never;
         }
       : undefined,
+    (message) => {
+      thread.logger.warn(message);
+    },
   );
   const label = `mcp-client(${serverName})`;
   const registered: (() => void)[] = [];

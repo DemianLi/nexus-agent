@@ -159,8 +159,8 @@ connection:
 - 系統目錄若包住 `$HOME` 或 serve 的 home，那一項不給，server 可能起不來。
 - 路徑先 realpath 再判斷。包住 `$HOME` 或 serve 的 home 的路徑、落在 serve 的 home 底下的路徑、不存在的路徑都拒絕，這條 server 不連線。
 - 不看會話模式，`danger-full-access` 也照套。
-- 不是 Linux 或找不到 spawner 時這條 server **不連線**，日誌講一句，不退回直接起；寫了 `failOnStartupError: true` 就讓這一列失敗。沒有 Landlock 時 spawner 以 125 結束，同樣是連線失敗，原因在 serve 的 stderr。
-- 核心的 Landlock ABI 不到 6 時照跑，強度跟著降低（例如沒有訊號 scope），spawner 往 stderr 講一句。
+- 不是 Linux 或找不到 spawner 時這條 server **不連線**，日誌講一句，不退回直接起；寫了 `failOnStartupError: true` 就讓這一列失敗。沒有 Landlock 時 spawner 以 125 結束，同樣是連線失敗，原因在伺服器日誌那筆連線錯誤帶的 stderr 尾段（〈MCP 伺服器的 stderr〉）。
+- 核心的 Landlock ABI 不到 6 時照跑，強度跟著降低（例如沒有訊號 scope），spawner 往 server 的 stderr 講一句；這一句只在 server 連不上或掛掉、而且還在尾段（最後 20 行、4 KiB）裡時才進伺服器日誌。
 - 重連時讀根寫根若被換成連結，spawner 拒絕，這條 server 連不回來。`command` 本身是連結時改了指向不會被拒，仍受讀根限制。下次組裝會重新檢查。
 - 給了 `--workspace` 時，`--patch` 檔落在工作區裡就起不來（`serve`、CLI、`plugin` 都是）。這道檢查只比 `--workspace`，不看 serve 新 thread 的私有根：覆寫檔放進 `<home>/thread-roots` 起得來，而模型改得到它，這個宣告就擋不住，不要放。
 
@@ -968,7 +968,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 | `/auth/password`    | `{ password }`     | 用登入 cookie 認出來的帳號設新密碼；不收本文裡的帳號 id       |
 | `/auth/logout`      | `{}`               | 這次登入作廢、丟掉 cookie                                     |
 
-這一版還沒有發重設符記的入口（命令列只有 `add`，也沒有發符記的端點），所以 `/auth/token-login` 目前拿不到可用的符記。
+重設符記由管理員從帳號管理端點發（下面〈帳號管理與角色〉）；命令列只有 `add`。
 
 沒登入也打得到的：這四條、登入頁（`/login`，讀 `web/dist/login.html`）、`dist` 底下 index 以外的靜態檔（本來就公開，登入頁的資源在裡面），
 以及本來就不靠瀏覽器會話的探針（`/livez`、`/readyz`，見〈探針與指標〉）與嵌入方的換票端點（設了 `embed-login` 才有，驗的是嵌入方自己的憑證或票）。
@@ -982,9 +982,13 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 - **cookie**：`HttpOnly`、`SameSite=Strict`、host-only、authority 綁進簽章，走 TLS 才加 `Secure`；簽章用瀏覽器會話密鑰衍生出的帳號專用子鑰，
   嵌入 cookie 與帳號 cookie 彼此驗不過；舊版 serve 簽的 token cookie 完全不認。登入的狀態住在 serve 的記憶體：**serve 重啟，所有人要重登**。
 - **逾時**（`account-session` 那一列，起動期讀一次、改了要重啟）：閒置 30 分鐘失效，登入滿 12 小時失效（不管有沒有活動），登出立刻失效；
-  帳號在 serve 手上的帳號簿裡被停用（含閒置超過 `idleDisableDays`）或不在了，下一個請求就失效；這一版沒有停用或刪帳號的入口，
+  管理員從帳號管理端點停用的帳號，它的登入當場全部作廢；閒置超過 `idleDisableDays` 或不在帳號簿裡的，下一個請求就失效；這一版沒有刪帳號的入口，
   手改 `accounts.json` 要等 serve 下一次動帳號簿把檔讀回來才算。數值是可逆的預設，待核。
-- **網頁怎麼走**：登入頁（`/login`）失敗只顯示一句，看不出是帳號不對還是密碼不對；要換密碼的，改好密碼才進對話。登入頁暫時不顯示「改用重設符記登入」（還沒有發符記的入口）。
+- **作廢時關掉開著的下行**（[#3845](https://github.com/DemianLi/nexus-agent/issues/3845)）：下行（WebSocket 與退回的 SSE）只在開的時候驗登入，
+  所以一次登入作廢的那一刻（登出、改密碼作廢的其他登入、管理員停用帳號、serve 發現它逾時或帳號停用），serve 把這次登入開著的下行一起關掉，不再送事件。
+  分頁重連時被拒，就走下面「對話中途登入失效」那條路。閒置與滿 12 小時要等這次登入的下一個請求、或任何人登入時才發現；閒置超過 `idleDisableDays`
+  或帳號不在帳號簿裡，要等這次登入的下一個請求才發現。發現之前開著的下行照送。
+- **網頁怎麼走**：登入頁（`/login`）失敗只顯示一句，看不出是帳號不對還是密碼不對；要換密碼的，改好密碼才進對話。管理員在對話頁頂列的「帳號管理」發重設符記（只顯示一次）；拿到符記的人在登入頁按「改用重設符記登入」，登入後要先換密碼。
   對話中途登入失效（逾時、被登出、serve 重啟），畫面導回登入頁並說一聲；同一個帳號登回來，回到原本那則對話、輸入框裡打到一半的字放回（這個分頁要在登入頁登入過，才認得出是同一個帳號），
   換別的帳號登入則不帶草稿；附件不會跟著留。右上角的登出鈕登出並回登入頁，之後按上一頁看不到對話內容。嵌入版沒有登出鈕。
 - **速率限制**：登入與符記登入端點全站共用一個桶，預設每 60 秒最多 60 次嘗試，超過回 `429`。不分來源位址（走 unix socket 或反向代理時看不到可靠的來源位址）；單一帳號另有鎖定。
@@ -994,8 +998,39 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 - **對話按人隔離**（[#3755](https://github.com/DemianLi/nexus-agent/issues/3755)）：帳號開的對話，session log header 記 `owner:{userId:<帳號 id>}`（帳號沒有 `embedOrigin`、`profile`）；每個帳號只看得到、打得開自己的：列表、搜尋、`@` 引用、全域下行、開對話／歷史／下行／送話、fork、改名、釘選與封存、刪除與還原、子代理與軌跡、附件，都先過這一道，不是自己的回 `thread_not_owned`，列表上直接不出現。
   開發者管理員也一樣打不開別人的；沒有 `owner` 的舊對話只有開發者管理員打得開。fork 出來的歸 fork 的人。嵌入身分與帳號互不相通：嵌入身分打不開帳號的對話，帳號打不開嵌入身分開的。
   擁有者身分（宿主與內部）不受這一道限制，仍看得到全部。刪除記錄帶 `deletedBy`，已刪清單與還原也只給刪的那個帳號。
-  角色分路由是後面的卡；在那之前 `develop` 不進 `main`、不發版（見 #1827〈發版限制〉）。session log 格式 56→57，升級指南見 `docs/upgrade-guide/v0.6.3/account-thread-owner/`。
+  每條路由哪些角色打得到見下面〈帳號管理與角色〉；能不能發版以 #1827〈發版限制〉為準。session log 格式 56→57，升級指南見 `docs/upgrade-guide/v0.6.3/account-thread-owner/`。
 - 對話行程（per-thread）經 socket 進來的請求仍是內部身分，沒有身分標頭就是擁有者，不是任何一種使用者角色；前台把帳號身分放在內部標頭往下傳。
+
+### 帳號管理與角色
+
+[#3752](https://github.com/DemianLi/nexus-agent/issues/3752)。帳號登入的請求打 wire（`/threads` 底下）、`/auth/password` 與帳號管理時，每條路由哪些角色打得到照一份表（`harness/apps/harness/src/route-roles.ts`）；登入頁、靜態檔、探針不查這張表：
+
+| 路由                                                                      | 一般使用者 | 買方管理員 | 開發者管理員 |
+| ------------------------------------------------------------------------- | ---------- | ---------- | ------------ |
+| 對話類：`/threads` 底下的列表、搜尋、全域下行、mux、每條對話的路由與每一支命令 | 可         | 可         | 可           |
+| `/auth/password`（改自己的密碼）                                          | 可         | 可         | 可           |
+| `/auth/accounts` 與它底下（帳號管理）                                     | 不可       | 可         | 可           |
+| `/threads` 與 `/auth/accounts` 底下不在表上的路由                         | 不可       | 不可       | 可           |
+
+- **被角色擋下回 `403 forbidden`**，不是 401：登入還有效，網頁不把它當成登入失效。對話是誰的另外照〈對話按人隔離〉判，表上的「可」不代表打得開別人的對話。
+- 擁有者身分（對話行程的 socket）不查這張表；嵌入身分照舊只打得到 `/embed/` 底下。
+
+**帳號管理端點**（過信任圍欄；要登入，「必須改密碼」的登入不算；回應帶 `cache-control: no-store`；請求與回應型別在 `@nexus/wire` 的 `accounts.ts`）：
+
+| 方法與路徑                          | 本文                   | 做什麼                                                                                   |
+| ----------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------- |
+| `GET /auth/accounts`                | 無（要帶 `content-type: application/json`） | 列出全部帳號（含自己）：角色、停用、閒置、最近登入時間、建立時間、有沒有待用的重設符記，以及 `canManage`（看清單的人能不能動它）；另帶 `creatableRoles`：看清單的人能建哪些角色，照下面「誰能動誰」 |
+| `POST /auth/accounts`               | `{ id, role, password }` | 建帳號；建好的帳號第一次登入要先改密碼                                                   |
+| `POST /auth/accounts/<id>/disable`  | `{}`                   | 停用；那個帳號的登入當場全部作廢，開著的下行跟著關                                       |
+| `POST /auth/accounts/<id>/enable`   | `{}`                   | 解除停用旗標；停用前的登入不會回來，要重新登入；閒置超過 `idleDisableDays` 的仍登不進來（閒置不是旗標，見〈逾時〉） |
+| `POST /auth/accounts/<id>/reset-token` | `{}`                | 發重設符記，蓋掉原有的；回 `{ token, expiresAt }`，符記只在這一次回應裡                  |
+
+- **誰能動誰**：買方管理員只管一般使用者；開發者管理員只管買方管理員與開發者管理員帳號（開發者管理員之間也能互相停用、發符記），不管一般使用者。
+- **看得到不等於動得了**（[#3824](https://github.com/DemianLi/nexus-agent/issues/3824)）：兩種管理員的清單都列出全部帳號，供定期審核；`canManage` 照上一條判，自己那一列是 `false`。清單不帶重設符記的值。
+- **分不出帳號在不在**：對單一帳號停用、啟用、發符記，帳號不存在、存在但不歸你管、或是自己，都回同一份 `403 {"error":"forbidden"}`。
+- **不能自己升權**：沒有改角色的端點；本文多出欄位（例如 `role`）回 400；對自己停用、啟用或發符記回 403。
+- **稽核**：建立、停用、啟用、發符記各記一筆（`account_create`、`account_disable`、`account_enable`、`reset_token_issue`），帶被動的帳號、動手的帳號與那一次登入的 id；
+  不記密碼與符記。稽核在帳號簿改完之後才寫：寫不進去回 500，但改動已經生效（帳號已建好、已停用或啟用、符記已換新），稽核裡少這一筆；發符記時不交出符記，再發一次就好。
 
 ## 嵌入方換票登入
 
@@ -1622,7 +1657,7 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 | --- | --- |
 | `ts` | ISO 8601，UTC（`2026-10-19T02:00:00.000Z`） |
 | `level` | `error`／`warn`／`info`／`debug` |
-| `logger` | logger 名（`serve`、`mcp`、`history-shadow`，樹上插件是它的名稱） |
+| `logger` | logger 名（`serve`、`mcp`，樹上插件是它的名稱） |
 | `msg` | 訊息本文（錯誤物件放 `stack`，沒有就放 `message`；物件參數用 `util.inspect` 的形式） |
 | `thread_id`、`run_id`、`session_id`、`seq`、`code`、`status`、`provider_request_id` | 只有 `[回合] … 失敗` 那一行帶（見〈從回報追到請求〉）；其他行沒有這幾個鍵。`provider_request_id` 沒有就不出現，超過 200 字元的截斷接 `…` |
 
@@ -1863,7 +1898,8 @@ nexus-agent serve --process-model per-thread
 - **執行檔不能帶 setuid／setgid，node 行程不能帶 capability**（例如對 node 做過 `setcap cap_net_bind_service`）。監督行程替子行程設了「父行程死了就跟著死」（`PR_SET_PDEATHSIG`），這兩種情形下核心在 exec 時會把它清掉，監督行程被 `SIGKILL` 時就留下孤兒，所以起動時查到就拒起。capability 是看 serve 自己行程的 `CapPrm`，以 root 跑時不查（root 本來就有全部的 capability）；監督行程執行檔上的 file capability 查不到、**不擋**，不要對它做 `setcap`。要綁 1024 以下的 port，放在反向代理後面（見〈放在反向代理後面〉）。
 - `composition`（布林，預設 `false`）**是測試路徑用的開關，出貨不開**；出貨的切換見 [#3383](https://github.com/DemianLi/nexus-agent/issues/3383)。`true` 時啟動器在 `supervisorBinary` 旁邊找 `nexus-composition`，給監督行程帶 `--composition`，每條對話起一對（組合行程加葉子）；旁邊沒有這一支就拒起。**關著（省略也是關）時給監督行程的命令列與沒有這個鍵時逐字相同。**只在 `per-thread` 下有作用。離線包不帶 `nexus-composition`，同監督行程要自己放。
   - 開著而且啟動器解得出會話日誌根時，會話日誌由組合行程寫（[#2571](https://github.com/DemianLi/nexus-agent/issues/2571)）：讀、續接與舊版遷移照舊在對話行程，磁碟上的位元組相同。併批窗口固定 10 ms，`session-persistence` 的 `windowMs` 這時不生效。組合行程不在了，這條對話之後的事件寫不進去。
-  - 開著時，`contract: 'v2'` 的列（出貨的函式插件除了 `system-prompt` 都是）不經 Cordis，而是核心掛在葉子上（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：啟動器把一棵沒有列、只寫了宿主提供哪些服務的期望樹寫成 harness home 的 `composition-tree.json`，給組合行程 `--tree <檔>`，給對話行程 `--kernel`；這些列由 serve 每次讀清單時整份經葉子對組合行程的 `tree` 呼叫送去，組合行程用內核的 `commit` 提交（先掛後卸，候選不健康就整次被拒），回覆在提交結束才送。每一列帶清單上的 `config`；整次被拒時這幾列判成掉了（掉在 `apply`，訊息是內核給的原因），記不記 `failed` 照〈被拒絕、掛不上、自己停用也進紀錄〉的規則。沒有 `manifest` 的插件照舊走相容層。宿主提供的服務是 `tools`、`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`、`projections`、`skillSources`、`commands`、`memory`：期望樹檔的 `host` 列這九項；清單掛著落盤時另有 `sessionDurability`，不寫進檔，由 `tree` 每次帶上。v2 的列拿到的這些 handle 都接在對話行程自己持有的物件上：讀的方法取 `LeafTree.hostService`，登記的方法經 `LeafTree.adoptKernel*`，登記者是那一列；這個模式的對話行程不建 Cordis 的 `Context` 與插件樹，不是 `v2` 的函式插件列只掛得了由宿主掛的 `system-prompt`，其他的判成掉了。組合行程收尾（stdin 讀到 EOF 或 SIGTERM）時，葉子還連著就先對它發 `dispose`、等回報，最多 5 秒；監督行程只在葉子已經不在時才關組合行程的 stdin，所以經監督行程收尾時沒有東西要卸。私有根孤兒暫存的背景清掃在這個模式下登記在 serve 自己的收尾清單上，不掛在 Cordis 的 effect 上。
+  - 開著時，`contract: 'v2'` 的列（出貨的函式插件都是）不經 Cordis，而是核心掛在葉子上（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：啟動器把一棵沒有列、只寫了宿主提供哪些服務的期望樹寫成 harness home 的 `composition-tree.json`，給組合行程 `--tree <檔>`，給對話行程 `--kernel`；這些列由 serve 每次讀清單時整份經葉子對組合行程的 `tree` 呼叫送去，組合行程用內核的 `commit` 提交（先掛後卸，候選不健康就整次被拒），回覆在提交結束才送。每一列帶清單上的 `config`；整次被拒時這幾列判成掉了（掉在 `apply`，訊息是內核給的原因），記不記 `failed` 照〈被拒絕、掛不上、自己停用也進紀錄〉的規則。沒有 `manifest` 的插件照舊走相容層。宿主提供的服務是 `tools`、`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`、`projections`、`skillSources`、`commands`、`memory`：期望樹檔的 `host` 列這九項；清單掛著落盤時另有 `sessionDurability`，不寫進檔，由 `tree` 每次帶上。v2 的列拿到的這些 handle 都接在對話行程自己持有的物件上：讀的方法取 `LeafTree.hostService`，登記的方法經 `LeafTree.adoptKernel*`，登記者是那一列；這個模式的對話行程不建 Cordis 的 `Context` 與插件樹，不是 `v2` 的函式插件列判成掉了。組合行程收尾（stdin 讀到 EOF 或 SIGTERM）時，葉子還連著就先對它發 `dispose`、等回報，最多 5 秒；監督行程只在葉子已經不在時才關組合行程的 stdin，所以經監督行程收尾時沒有東西要卸。私有根孤兒暫存的背景清掃在這個模式下登記在 serve 自己的收尾清單上，不掛在 Cordis 的 effect 上。
+  - 開著時，MCP 由組合行程代發（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，細節見 `docs/host-mcp.md`〈組合行程代發〉）：啟動器把清單上的 MCP 列寫進宿主清單 `mcp` 那一列的 `servers` 表，對話行程送出去的只有名字，宿主照表連、自己讀憑證。**憑證只取受管憑證檔**（`<home>/.credentials.yaml`，格式見〈金鑰放哪裡〉），不讀啟動環境與 `.env`：沒寫進受管檔的憑證，那一個 server 連不上，錯誤指名那把憑證。**stdio 的 MCP server 在這個模式下不能用**（per-thread 下 stdio 一律有沙箱或守衛包裝：宣告了 `sandbox` 的在對話行程就掉，其餘的宿主還不會包，`open` 回錯）；http 的照常。
 - `startTimeoutMs`（毫秒，非負整數，`0` 不判）交給監督行程的 `--start-timeout-ms`：對話行程從起行程到它回 `ready` 的上限，已指派 thread 與預熱池裡的都算；逾時被殺，那條 thread 的前台請求回「對話行程沒起來（stalled）」。**省略就不傳旗標，用監督行程的預設（30000），行為與沒有這個鍵時相同。**只在 `per-thread` 下有作用。
   成對的（組合行程加葉子）從起到讀到組合行程的 `ready` 算一筆，補葉子時另算一筆，過了就整對收、`down` 帶 `stalled`；`nexus-agent serve` 起的是不成對的，從 spawn 到讀到對話行程自己的 `ready` 算一筆，預熱池裡的也算，過了殺它；已指派的回 `down(stalled)`，預熱池的沒有 thread、不回 `down`，之後照預熱池的退避再補：從退避起點（`--front-restart-ms` 與 100 毫秒的較大者）起、每失敗一次加倍、最多 30 秒。距上一次預熱失敗至少 60 秒，或這個預熱行程到過 `ready`、活過 60 秒才死，等待就回到起點；看的是失敗的時間，不看有沒有行程被指派走。永不 `ready` 的預熱行程每次要活到逾時才死，預設 30 秒，所以等待長到 30 秒那一輪之後會回到起點重來，補的間隔仍至少隔一個逾時。旗標小於 100 毫秒（含 0）時退避起點是 100 毫秒，前台重起的間隔仍是旗標本身。`startTimeoutMs` 的預設 30000 是跟 `--host-ready-timeout-ms` 取同一個值；依據是 CI 兩輪共 40 個樣本，冷起動 1.4–2.3 秒（最大 2274 ms）。量的是跑原始碼的對話行程，不含外掛與 MCP，也不是客戶主機，所以只說 30 秒對這個量測有餘裕，不是對任何部署都夠（細節見 [#2852](https://github.com/DemianLi/nexus-agent/issues/2852)）。
 - **一條 thread 一直死會被放慢重起**（#2815）：同一條 thread 的行程（成對是一對）連續死在 60 秒內（`--front-restart-ms` 大過 30 秒時是實際上限的兩倍），第一次照常重起，第二次起前台再要它時監督行程先不起，只回上一次的死因（`down`），等一個窗過了才又起；窗從退避起點（`--front-restart-ms` 與 100 毫秒的較大者，預設 1 秒）起、每連續失敗一次加倍、最多 30 秒（起點比 30 秒大就用它），不放棄。別的 thread 不受影響。逐出（`evicted`）與停機不算失敗。
@@ -1874,6 +1910,9 @@ nexus-agent serve --process-model per-thread
   只讀打開（開了 thread 沒講話、看歷史、附件）的行程閒置 5 分鐘就收，不吃這一格，名額滿時閒置的只讀行程也先收；開著的下行不算閒置，最後一條下行關掉時前台請監督行程先收，行程一回報閒置（約 1 秒內）就收，不等 5 分鐘。落盤那一列關掉時，一般的不照時間收（收掉的行程不留日誌）；只讀打開的照上面的時間收。`maxThreads` 在 `per-thread` 下不管用：
   同時活著的對話行程數由監督行程照記憶體上限算（含一個預熱的空行程）。
 - 前台掛了監督行程會重起它，對話行程不斷（那一輪照跑）；登入的狀態住在前台的記憶體，所以網頁要重新登入（畫面導回登入頁，草稿暫存，同一個帳號登回來放回），登入後重連就接得回。
+- **設定錯起不來，跟 `single` 一樣報錯、結束**（[#3851](https://github.com/DemianLi/nexus-agent/issues/3851)）：嵌入方的對應表或憑證檔、指標 token 檔、TLS 憑證、home 鎖、port 被佔這類錯，在前台起動時才驗得到。
+  前台把錯照 `single` 的字印在啟動的終端機上，以 78 結束；這是監督行程起的第一個前台（剛起 serve 就碰上設定錯）時，就不重起，整台停機，結束碼 6。修好設定再起 serve。
+  serve 跑著的時候設定被改壞、前台之後又因故重起而起不來的，照上面重起（間隔 `--front-restart-ms`，預設 1 秒），對話照常跑；監督行程的標準錯誤會一再出現前台印的那句錯與「前台結束了」，改好設定，下一次重起就接上。
 - **內容搜尋由前台讀磁碟**，不讀對話行程的記憶體。搜之前，前台先請每條活著的對話行程把批次窗口裡還沒寫出去的事件寫出去，所以剛送出的那一句搜得到。
   這一步不起新的對話行程，也不讓閒置的行程晚收；最多等 1 秒，等不到或寫不出去就照舊讀磁碟，serve 日誌記一行「排空失敗，照舊冷讀」（寫不出去時，對話行程另記一行它自己的「排空失敗」）。回覆兩種模式都一樣，一輪講完才搜得到。
   因為讀的是磁碟，per-thread 下不比對記憶體與磁碟兩份會話 header（`single` 會比，對不上那次搜尋回失敗）。
@@ -1884,6 +1923,21 @@ nexus-agent serve --process-model per-thread
   掉列紀錄檔由各對話行程直接寫同一個檔，路徑與格式同 `single`。
 - **插件模組每個對話行程各求值一次、各試組一次**（`single` 整台一次），所以求值的總次數跟著起過的行程數走；清單本身在起動與組裝綁著的那條 thread 時各讀一次。
   起動試組實測約 19 ms（主機負載約 12 時量的）；預熱的行程在綁 thread 之前就做完，不在請求路徑上，只有預熱池空了的冷開才算進第一句的延遲。
+- **連不上的 MCP server 在開始聽之後才報**（跟 `single` 不同，是宣告的偏差）：起動前的試組不連 MCP（前台沒有宿主連線，對話行程的宿主還沒接上）。前台開始聽之後用監督行程給的 token 連宿主，等宿主就緒，把清單再組一次：清單上每一列 MCP 各向宿主 `open` 一次，連不上的照 `single` 那一段（`警告：N 則外掛掛上時交出的話：`，底下一行 `<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`）印進伺服器日誌，再收掉、關掉這條宿主連線。
+  - 不擋起動：`single` 在印網址之前報，`per-thread` 在之後、宿主就緒時報。
+  - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。宿主的取用最多等 5 秒，起得慢的 server 報 `still connecting after <ms>ms`；`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）才報，沒有自己的上限。
+  - 一個前台報一次，對話行程不報；前台被監督行程重起時再報一次。thread 組裝時的 `[組裝] thread … 警告：` 兩種模式都照舊。
+  - 宿主的連線不回收（[`host-mcp.md`](host-mcp.md)〈stdio〉的「池不回收」），所以這一次 `open` 會讓 stdio server 在起動時就起在宿主底下（連得上的也是），之後的對話共用它。
+  - **組合模式（`composition` 開著）改由組合行程代開**：宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的呼叫，所以前台不自己 `open`。
+    - 起動時：前台開始聽之後照樣組一次、排版同上，只是每一列的 `open` 經監督行程請一個組合行程向宿主 `open` 那一列的名字，等到 `ready` 或錯誤就放掉，結果原樣帶回前台（[#3814](https://github.com/DemianLi/nexus-agent/issues/3814)）。名字與原因句同組合模式關著時（宿主給的字）；一台 serve 只報一次，前台被重起時再報一次，對話行程與組合行程不報。
+    - 還沒有組合行程可交時（預熱池是 0，或還在起），監督行程排著，等第一個組合行程起來才交；交出去的那個在回答之前就沒了，改交下一個。所以預熱池是 0 時，要等第一條對話開起來才報。不擋起動。
+    - stdio 的列在這一次報的跟組合模式關著時不同，是 #2699 宣告的偏差：沒宣告 `sandbox` 的報宿主的 `servers.<name> 不能用：這一列宣告了 guard 包裝；…`（同下一點）；宣告了 `sandbox` 的先在前台包沙箱，包得起來時報宿主的 `servers.<name> 不能用：這一列宣告了 sandbox 包裝；…`；包不起來的在前台就掉、不經組合行程，報前台包沙箱的那句（同組合模式關著時）：這台主機沒有沙箱是 `這台主機沒有沙箱，宣告了 sandbox 的 server 不連線`，找不到 command、宣告的路徑不存在或不能開是 `找不到可執行的 …`、`sandbox 的路徑不存在：…`、`sandbox 不能開這個路徑：…`。宣告了 `sandbox` 的這幾種都不是下一點對話行程報的 `這個宿主沒有沙箱…`。
+    - thread 組裝時：對話行程經組合行程向宿主 `open` 那一列的名字（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，見 [`host-mcp.md`](host-mcp.md)〈組合行程代發〉），連不上的每條 thread 各記一行 `[組裝] thread "…" 警告：<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`，原因句：http 的是宿主給的錯（連不上，或引用的憑證不在受管檔）；stdio 沒宣告 `sandbox` 的是宿主給的 `servers.<name> 不能用：這一列宣告了 guard 包裝；包裝還在對話行程那邊，宿主不重做，不連線`；宣告了 `sandbox` 的不送到宿主，是對話行程的 `這個宿主沒有沙箱，宣告了 sandbox 的 server 不連線`；這條對話沒有這一列的工具。
+    - 對話行程讀清單時，`@nexus/plugin-mcp` 列的 `connection.url` 換成占位值 `https://url-held-by-the-host.invalid/`（[#3865](https://github.com/DemianLi/nexus-agent/issues/3865)）：網址連同帶在 query、path 裡的 token 都不留在對話行程，連線用的是宿主 `servers` 表裡的真網址，所以帶 token 的網址照常連得上。落盤開著時，對話行程寫的會話日誌 header（`configHash`、插件清單）用的是換過的設定（`serve-run.ts` 的 `headerMetadataOf(threadList.loaded.entries)`），所以同一份設定在開關開、開關關時算出的 `configHash` 不同。開關關時不換。
+- **寫了 `failOnStartupError: true` 的 MCP 列連不上**（跟 `single` 不同，是宣告的偏差）：
+  - 兩種模式都不讓 serve 起不來：MCP 不在必掛名單裡，那一列掉了，其餘照樣起來。
+  - `single`：起動試組就掉，印 `警告：1 列沒有掛上，其餘照樣起來：`；之後每條新對話都不掛、不再試，要重啟 serve 或改那一列的設定才再試（〈MCP server 要的憑證〉那一段）。
+  - `per-thread`：前台與對話行程起動時的試組不連線，這一列不會在試組掉。前台開始聽之後的那一次 `open` 照上面報一次同樣的 `警告：1 列沒有掛上…`（組合模式開著時由組合行程代開，見上一條）。之後每條 thread 組裝時各試一次，連不上就那一條不掛、伺服器日誌各記一行 `[組裝] thread "…" 這一條沒掛上：…`。
 - **試組掉了的列每個行程各記各的**：前台起動時試組掉了的列，每個新起的對話行程會再試一次；同一個行程裡設定沒變就不再試，改了才重試。
   `single` 整台記一份，只試一次。多試的那一次代價是那一列自己的 `apply`，實測跟沒有掉列的試組分不出差別（量測雜訊之內）。
 - **「啟動時讀一次」的列**（例如 `thread-title`）改了：寫入口回 `restart`，落盤開著時，前台在下一次綁上或放掉一條 thread 時記一次「已儲存，待重啟」（落盤關掉時 `per-thread` 不記這一句，見 [#2529](https://github.com/DemianLi/nexus-agent/issues/2529)）。在 `per-thread` 下：
@@ -1919,7 +1973,7 @@ nexus-agent serve --process-model per-thread
     到它又收下一條連線之前不重記。要放寬就調高宿主的硬上限（`ulimit -Hn`，或服務管理器的 `LimitNOFILE`）。
 - **重起**：宿主結束之後照退避重起：第一次等 1 秒，之後每次加倍，最長 30 秒；活過 60 秒才結束的，下一次回到 1 秒。
   新的宿主一 `ready`，監督行程就把整張身分表重送一次，已經在跑的前台與對話行程拿原本的 token 重連就好。
-  對話行程拿到 token 就去連宿主，斷了自己重連（見下面〈對話行程連宿主〉）；前台只收下 token，不連宿主。
+  對話行程拿到 token 就去連宿主，斷了自己重連（見下面〈對話行程連宿主〉）；前台只在開始聽之後連一次，報完連不上的 MCP server 就關（見上面「連不上的 MCP server 在開始聽之後才報」；組合模式開著時不連）。
   - 宿主在 `ready` 之前連續失敗 5 次，整台停機，結束碼 4。起了 30 秒還沒 `ready` 的，殺掉，也算一次失敗。
   - `ready` 之後才死的不算進這個次數，一律照退避重起，不會讓整台停機。
   - 插件清單壞了（下面〈插件清單〉）時怎麼處理，看這台 serve 起來之後宿主有沒有 `ready` 過，見下面〈插件清單〉。
@@ -1961,7 +2015,7 @@ nexus-agent serve --process-model per-thread
     - 同一份環境解得出代理（`HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY`，解法與模型請求那條相同）：那一列多一個 `proxy`。解的環境與模型請求看的是同一份：帶 `--live` 時是行程環境加上兩層 `.env`（目前資料夾、harness home；行程環境優先，其次目前資料夾，最後 home），沒帶 `--live` 只有行程環境。`.env` 的值不會進行程環境，監督行程與子行程繼承的環境不變。任何一份 `.env` 壞了（設了只有啟動環境能設的名字，目前資料夾那份設代理也算），啟動器就丟錯，不再等前台起來才丟。
     - 沒設 `NODE_EXTRA_CA_CERTS`：那一列不帶 `roots`，宿主不信任任何 https 憑證：網址是 https 的 MCP server 連不上，錯誤訊息指名 `NODE_EXTRA_CA_CERTS`；http 與 stdio 的 server 照常。只設代理、沒設根，那一列只帶 `proxy`。
     - `NODE_EXTRA_CA_CERTS` 指的檔讀不了、是空檔或裡面有認不得的憑證：`mcp` 插件照常掛上，改用空信任庫，標準錯誤記一行 `nexus-host: mcp 警告：…`（指名檔案與原因）；https 的 MCP server 在 `open` 時被拒，錯誤訊息同樣指名檔案與原因，http 與 stdio 的 server 照常。
-    - **per-thread 的對話行程連 MCP 一律走宿主**（`mcp` 沒掛上時，工具連不上，不退回 TS 自己連）：每條對話向宿主 `open` 一份綁定，同一份設定整台共用一份連線。單行程（`single`）、CLI 與前台的試組不經宿主，照舊由 TS 自己連。
+    - **per-thread 的對話行程連 MCP 一律走宿主**（`mcp` 沒掛上時，工具連不上，不退回 TS 自己連；組合模式開著時例外，見〈行程模型：`single` 與 `per-thread`〉）：每條對話向宿主 `open` 一份綁定，同一份設定整台共用一份連線。單行程（`single`）與 CLI 不經宿主，照舊由 TS 自己連；前台與對話行程起動前的試組用不連線的門面，不連任何 server。前台開始聽之後經宿主各 `open` 一次（組合模式開著時不做），見上面「連不上的 MCP server 在開始聽之後才報」。
     - 宿主重起（崩潰、被監督行程重起）時，對話行程自己重連宿主（重連間隔封頂 1 秒），執行中的 MCP 工具呼叫回「結果不明」、不自動重送；呼叫進來時綁定還沒回來的，最多等 5 秒，到了回 `server is disconnected`。
   - 宿主只在起來時讀這個檔。環境變了之後（包括帶 `--live` 時 `.env` 裡的代理），要重起 serve 才會重寫並讀到；單獨結束宿主行程，監督行程重起的宿主讀的是同一份舊檔。前台被重起時會重讀 `.env`、模型請求吃到新的代理，宿主清單不會跟著重讀，兩邊要等 serve 重起才一致。
   - 檔案是 JSON 陣列，一列一個插件：`name`（必填）、`config`（選填，交給插件自己判）、`disabled`（選填，`true` 或 `false`；`null` 當沒寫）。
@@ -2492,10 +2546,10 @@ dsh 是在 `turn/end` 抵達的當下收回（`goal-round-driver/src/index.ts:35
 | 欄位              | 意思                                                                  |
 | ----------------- | --------------------------------------------------------------------- |
 | `model`           | 型錄 id（字串）：這個子代理一律用它。也可以給模型實例（不經型錄）。   |
-| `reasoningEffort` | 推理強度（`off`／`default`）；沒給 `model` 時套在主對話當下的模型上。 |
+| `reasoningEffort` | 推理強度（那顆型錄宣告過的等級，或 `default`）；沒給 `model` 時套在主對話當下的模型上。 |
 | `maxTurns`        | 一次執行最多叫幾次模型，正整數；到了就收尾。                          |
 
-**註冊當下就驗**：`model` 不在型錄、`reasoningEffort` 不是那顆模型宣告過而且今天實作的等級、`maxTurns` 不是正整數，
+**註冊當下就驗**：`model` 不在型錄、`reasoningEffort` 不是那顆模型宣告過的等級、`maxTurns` 不是正整數，
 都在組裝時失敗，訊息指名註冊的 plugin 與子代理，不等到委派。沒連真實供應商的組裝沒有型錄，字串 `model` 與 `reasoningEffort` 一律拒絕。
 出廠沒有任何 plugin 註冊子代理，所以這一節只對自己寫子代理的部署方有影響；**沒有設定列**。
 
@@ -2598,7 +2652,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   外掛掛上去時拋錯，都在那一刻報出來，訊息兩邊同一句。**`disabled: true` 的那一列不驗設定。**
 - **`serve` 改了清單，新對話就生效，不必重啟**（[#1405](https://github.com/DemianLi/nexus-agent/issues/1405)）。每條對話組裝時
   照同一組 env 與 `--patch` 重讀一次清單，所以用 `plugin` 寫入口改了變更紀錄，之後開的對話看得到：哪幾列掛、組裝時讀的設定
-  （`agent-loop`、`recursion-limit`、`history-source`、`tool-fs-search`、`tool-fs` 與 `@nexus/core/*` 那幾列，`session-persistence` 除外）。**已經開著的對話不變**；重開 server 之後才
+  （`agent-loop`、`recursion-limit`、`tool-fs-search`、`tool-fs` 與 `@nexus/core/*` 那幾列，`session-persistence` 除外）。**已經開著的對話不變**；重開 server 之後才
   第一次碰到的舊對話，拿的是那一刻的清單。兩件事照舊要重啟：
   - **換插件的版本**：同一個模組只載一次，改了程式碼要重啟。
   - **啟動時讀一次的那幾列**（`browser-session`、`thread-title`、`thread-title-llm`、`thread-search`、`session-reference`、`thread-capacity`、`logger-console`、`memory-gauge`、`ops-endpoints`、`embed-login`、`deliverable-files`、
@@ -2738,6 +2792,12 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   - HTTP：連線不會自己通報掉線，認帶 session id 的請求回 404（[#3606](https://github.com/DemianLi/nexus-agent/issues/3606)）——舊協定的伺服器重啟、忘掉 session 之後就是這樣。
     撞到的那一次呼叫失敗（錯誤帶伺服器回的內容），空窗裡的呼叫回 `server is disconnected`，新的 session 連上之後成功。要有呼叫打到才發現。
     伺服器連不上（`fetch failed`）、回其他狀態碼、沒帶 session id 的 404（新協定、不發 session id 的伺服器）都只是那一次失敗，不重連。
+- **MCP 伺服器的 stderr**（[#3802](https://github.com/DemianLi/nexus-agent/issues/3802)）：stdio server 印到 stderr 的字不直接進日誌，只留最後 20 行、最多 4 KiB（取先到的），
+  連不上時另記一筆錯誤，連線錯誤的原文後面接尾段（`…；stderr 尾段（遮過）："…"`），連上之後自己斷掉時另記一筆 `stdio server "<名字>" 的連線斷了；stderr 尾段（遮過）：…`。
+  正常收掉的連線不記，沒出事時印的字也不記，server 什麼都沒印時也不另記（連線錯誤本身照舊記）。尾段寫成一行，換行與控制字元跳脫。只進伺服器日誌，不進回給連線端或模型的錯誤。
+  `single` 的 `serve` 寫在伺服器日誌的 `mcp` logger 下、error 級（標準輸出），CLI 寫在這一列的 logger 名下、warn 級（標準錯誤），`per-thread` 寫在宿主的日誌（前綴 `nexus-host: mcp 錯誤`）。
+  **遮蔽只保證兩處**：子行程環境變數的每個值（含清洗過的父環境）與起行程的每個參數，長度至少 8 個字元的換成 `***`。server 自己從設定檔、檔案或別處讀進來的秘密遮不到，
+  它把那些印到 stderr 就會進日誌；這類 server 要自己別印秘密。`PATH`、`HOME` 這類值也會被換掉，日誌裡看到 `***` 開頭的路徑是這個原因。
 - **空檔與只有註解的檔會讓啟動失敗。** 要停用某一層請寫 `[]`——「我把它清空了」與「我把它
   寫壞了」在磁碟上長得一樣，所以不猜。
 - **patch 檔只有你自己動得了才會被接受。** 檔案本身與它每一層上層目錄都不能讓群組或其他人
@@ -2830,7 +2890,6 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 | `recursion-limit`           | agent 迴圈的 super-step 上限                                                                                                   | 有（一格）                       | **關不掉**               |
 | `turn-timeout`              | `serve` 上一輪的時鐘上限，到點照停止鈕中止；**出廠 30 分鐘**，見〈執行上限〉                                                    | 有（一格）                       | 關得掉（關掉就是不限）   |
 | `agent-loop`                | 模型同一步吐出多顆工具呼叫時，同時在跑的最多幾顆                                                                               | 有（一格）                       | **關不掉**               |
-| `history-source`            | 模型歷史從哪裡來：`log`（出廠）送從會話日誌推出來的，見下面那一段；`state` 送 LangGraph state；`shadow` 送 state，另拿從會話日誌推出來的歷史比一次 | 有（一格）                       | 關得掉（＝`log`） |
 | `tool-fs`                   | 檔案工具的組態：`write`／`edit` 開關與讀檔的四個上限；**出廠全開**                                                             | 有（多格）                       | **關不掉**               |
 
 **從 `session-persistence` 往下的這一段，除了 `session-persistence` 之外，都是「不裝功能、只講設定」的那一型；`session-persistence` 例外，
@@ -2850,24 +2909,21 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   另建一顆標題用的（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）。
 
 **換模型提供者**（[#670](https://github.com/DemianLi/nexus-agent/issues/670)，照 dsh 的 `agent-default-model`）：沒帶 `--live`
-時模型由 `agent-default-model` 那一列的 `provider` 選。出貨值 `cli-script` 是 `cordis.yml` 上的一列腳本提供者（`#settings/scripted-model`，假模型的預設腳本就是它的 `config.turns`，`--dump-config` 看得到）；要換就在 patch 裡
-`insert` 一列提供者（目前有 `#settings/scripted-model`，腳本當 `config.turns`），再把那一列的 `provider` 寫成提供者的 `id`。
+時模型由 `agent-default-model` 那一列的 `provider` 選。出貨值 `cli-script` 是 `cordis.yml` 上的一列腳本供應端（`@nexus/plugin-model-script`，假模型的預設腳本就是它的 `config.turns`，`--dump-config` 看得到）；只換腳本就在 patch 裡
+覆寫 `cli-script` 的 `config.turns`。要另一列，`insert` 一列 `@nexus/plugin-model-script`（腳本當 `config.turns`），再把 `agent-default-model` 的 `provider` 寫成那一列的 `id`
+（single 與 per-thread 下可以；組合模式下另插的腳本列見 [#3833](https://github.com/DemianLi/nexus-agent/issues/3833)）。
 **`--live` 不看這一列**——它是進 live 的唯一閘門，因為 `.env` 與代理在載入清單之前就依它處理好了。指到的 id 找不到、
-被停用、或那一列不是提供者，啟動時當場拋。這是給測試與嵌入方用的接縫，不是換真實供應商的辦法（那是 `live-model`）。
+被停用、或那一列不是行程內的供應端（例如 `live-model`），啟動時當場拋。這是給測試與嵌入方用的接縫，不是換真實供應商的辦法（那是 `live-model`）。
+`live-model`（`@nexus/plugin-model-live`）可以 `disabled`：關掉之後帶 `--live` 起不來，訊息指名那一列。
 
 - **`recursion-limit` 與 `agent-loop` 相反，它們的消費點在組裝期**（`agent-factory`），跟前七列同一個位置，所以它們
   跟前七列完全同形（`apply` 提供一顆服務、組裝點去讀）。**CLI 的 `--recursion-limit` 仍然贏過
   這一列**——程式路徑上直接傳的參數贏過這份清單，那條規則對它照樣適用。
-- **`history-source` 也在組裝期讀**（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)），同形；CLI 的 `--history-source <state|shadow|log>` 贏過這一列。
-  出廠是 `log`，root 與子代理各從自己的日誌推；`shadow` 只比對 root。**關掉這一列、或整列掉下來，是 `log`，不是 `state`**：要 `state` 就在這一列明寫
-  `source: state`，或帶 `--history-source state`。老日誌（推不回模型歷史的）續接，第一次模型呼叫會失敗，訊息點名原因與兩條出路（`source: state`、
-  `--history-source state`）外加另開一條對話。
-  寫 `shadow` 時送給模型的內容不變，只在 root 每次呼叫模型之前，拿從會話日誌推出來的歷史跟這次的請求比一次：
-  `serve` 上差異寫到伺服器日誌的 `history-shadow` logger（debug 等級），CLI 上印成 `[歷史比對] <類別>：<細節>` 到 stderr；
-  兩邊都不寫進會話日誌。類別有 `match`、`image-offload-after-start`（相同，但圖片卸載落在這次呼叫開始之後）、`patch-closer`（只差補結的句子）、`other`。
-  寫 `log` 時改送從會話日誌推出來的那一串：日誌上沒有的不會送出去；找不到日誌或推不出來時，那一輪以錯誤結束，不退回 state。
-  跟 `state` 唯一預期的差別是補結的句子：沒有回應的工具呼叫，模型看到的是會話日誌上的那一句，不是基座的 "was cancelled"。
-  關掉這一列跟寫 `state` 同一個結果，所以它不在下面「關不掉」的那幾列裡。
+- **模型歷史固定從會話日誌推**（`log`，[#3728](https://github.com/DemianLi/nexus-agent/issues/3728)）：清單上沒有 `history-source` 那一列了，沒有設定也沒有出路選別的來源。
+  root 與子代理各從自己的日誌推：日誌上沒有的不會送出去；找不到日誌或推不出來時，那一輪以錯誤結束，不退回 state。
+  CLI 的 `--history-source` 只收 `log`（跟不給一樣），`state`、`shadow` 拒收；patch 或變更紀錄指到 `history-source` 那一列，警告一句、照樣跳過。
+  老日誌（推不回模型歷史的）續接，第一次模型呼叫會失敗，訊息點名原因，出路只有另開一條對話。
+  升級前設了 `history-source` 的人怎麼辦見 `docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md`。
 
 **這十列裡關得掉的有三列。** `session-persistence`（[#612](https://github.com/DemianLi/nexus-agent/issues/612)）
 代表落盤本身，關掉就是不落盤（見上面「會話日誌」一節）；它曾經也關不掉，那時它只講批次窗口、
@@ -2907,7 +2963,8 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 - **`models` 是模型型錄，`modelId` 必須在裡面**，不在就起不來（訊息指名那一列與那個 id）。每一筆帶 `id`、
   `contextWindow`（窗口）、`maxTokens`（這顆每一次請求送出去的輸出上限）、選配的 `input`（收哪些種類，
   `[text]` 或 `[text, image]`；這是對端點的宣告，不是檢查——宣告收圖而端點不收，請求當下才被供應商拒絕）、
-  `reasoningEfforts`（`off:` 是不推理；寫成 `{}`、`off` 以外的等級沒給線上的寫法、或值是空字串，起動就拒絕並指名是哪一顆的哪一級，#1561）、`imageBudget`（一次請求收得下的圖，見「圖片額度與 `image/offload`」，沒寫不檢查）與 `compat`（關推理的 chat template 參數）。**寫 `models` 是整份取代**，
+  `reasoningEfforts`（`off:` 是不推理；寫成 `{}`、`off` 以外的等級沒給線上的寫法、或值是空字串，起動就拒絕並指名是哪一顆的哪一級，#1561）、
+  選配的 `defaultEffort`（見下面「推理等級怎麼送」）、`imageBudget`（一次請求收得下的圖，見「圖片額度與 `image/offload`」，沒寫不檢查）與 `compat`（推理等級的 chat template 參數）。**寫 `models` 是整份取代**，
   不是逐筆合併：想只改預設那一筆的 `maxTokens`，要把整筆連 `reasoningEfforts` 與 `compat` 一起重述。
   出貨型錄有三筆：預設那顆；`meta/llama-3.2-11b-vision-instruct`（宣告純文字：#732 實跑量到它在**請求帶 `tools`** 時，圖在**整段對話的第一則使用者訊息**就 400「The number of image tokens (0) must be the same as the number of images (1)」（前面已有一輪往返再帶圖就正常），產品每一輪都帶 `tools`，而型錄表達不出「第一則不收」，所以寧可收件時就拒圖，也不讓最常見的路——新對話第一句帶圖——跑到一半撞 400；代價是已有歷史時它其實看得到圖卻被擋）；與看圖模型 `meta/llama-3.2-90b-vision-instruct`（帶 `tools` 也收得了圖，單次約 68–76 秒，**每次請求最多一張圖**（`imageBudget.maxImages: 1`，#1270 量到 2 張起回 400），**窗口只有 32,768**，2026-10-09 真端點量過：`max_tokens` 131072 回 400「maximum context length is 32768」）。`maxTokens` 取 4096 是選擇不是上限。**新增一筆之前先確認它吃得下自己的 `maxTokens`**——出貨那顆模型量過吃得下 16384，吃不下的模型會**每一次**呼叫都失敗，沒有任何東西會擋你。
 - **`baseUrl` 要是 `http:` 或 `https:` 的網址，不能帶帳密、query 或 fragment**（照 dsh）。`http:` 放行，
@@ -2962,13 +3019,18 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   `content_filter`）當成失敗（`UNKNOWN`、不重打，訊息指名原字串）。**內網自架的端點（vLLM 之類）若串流不送 `finish_reason`**，
   那一筆型錄寫 `compat: { supportsFinishReason: false }`，兩項檢查都關掉，行為同沒有這一層；不寫就是 `true`。症狀是每一輪都以
   `TRANSPORT` 失敗、端點收到的請求數是 `1 + maxRetries`。只有推理、沒有 `finish_reason` 就斷掉的串流，從今天的靜靜結束變成 `TRANSPORT` 重打。
-- **關推理的寫法在型錄那一筆**（[#650](https://github.com/DemianLi/nexus-agent/issues/650)、原本的 `thinkingOffBody`）：
-  `off` 那一級加 `compat.chatTemplateKwargs`（`$var: thinking.enabled` 在 `off` 解成 `false`）。它只有標題呼叫會
-  加進請求 body，主請求不帶。出貨那顆模型不關推理的話，標題那 64 個輸出 token 全被推理吃光，一個標題都回不出來
-  （實測不帶 0/1、帶 2/2）。換一顆不認得 `chat_template_kwargs` 的模型時，那一筆不要寫 `compat`，或另外量它自己
-  的寫法——不認得的參數可能讓標題請求整個 400，也可能靜靜沒效果。**`default` 不代表會推理**：主請求不送這一格，
-  開不開推理由模型自己的預設決定，各顆不同（`nvidia/nemotron-3.5-bolt-e4b` 不送就不推理，`nvidia/nemotron-3.5-super-vl-120b-a12b`
-  與出貨的 `nvidia/nemotron-3.5-lightning-30b-a3b` 不送也推理）。換模型時看回覆的推理 token 確認。
+- **推理等級怎麼送，寫在型錄那一筆**（[#650](https://github.com/DemianLi/nexus-agent/issues/650)、[#3796](https://github.com/DemianLi/nexus-agent/issues/3796)）：
+  `compat.chatTemplateKwargs` 的值認兩個佔位符：`{ $var: thinking.enabled }` 在 `off` 解成 `false`、其他等級解成 `true`；
+  `{ $var: thinking.effort }` 解成那一級在 `reasoningEfforts` 裡的值（`off` 的值是 `null` 時那一格不送）。宣告了 `off`、`default` 以外的等級，
+  就要有一格寫成 `thinking.effort`，否則起動就拒絕（那些等級選得到卻送不出去）。`default` 是保留名：等於沒選等級（送 `defaultEffort`，沒寫就什麼都不送、照模型自己的預設）。
+  每會話的選單與子代理選得到的，就是那一筆宣告過的等級，選了就送；`off` 沒有 `compat` 時選了也什麼都不送。
+  `defaultEffort`（選配，要是宣告過的一級、不能是 `default`）寫了，沒選等級的模型呼叫（主對話、沒指定等級的子代理）都送那一級；沒寫就什麼都不送。
+  出貨那一筆不寫，所以不選等級時主請求不帶 `chat_template_kwargs`；標題一律帶 `off`。出貨那顆模型不關推理的話，標題那 64 個輸出 token
+  全被推理吃光，一個標題都回不出來（實測不帶 0/1、帶 2/2）。換一顆不認得 `chat_template_kwargs` 的模型時，那一筆不要寫 `compat`，
+  或另外量它自己的寫法——不認得的參數可能讓請求整個 400，也可能靜靜沒效果。**`default` 不代表會推理**：開不開推理由模型自己的預設決定，
+  各顆不同（`nvidia/nemotron-3.5-bolt-e4b` 不送就不推理，`nvidia/nemotron-3.5-super-vl-120b-a12b`
+  與出貨的 `nvidia/nemotron-3.5-lightning-30b-a3b` 不送也推理）；Bolt 明送 `enable_thinking: true` 時 8 次裡有 6 次不呼叫工具，
+  所以 `defaultEffort` 要逐顆量過才寫。換模型時看回覆的推理 token 確認。
 - **key 的名字在這一列，值不在**：名字預設 `NVIDIA_API_KEY`，可以用 `apiKeyEnv` 改（環境變數形狀：字母或底線開頭，之後只有字母、數字、底線；
   空字串、含空白、含 `=` 會被拒收）；值放哪裡、順序見「金鑰放哪裡」。
 - **`eval` 不跟這一列走**：它量的是出貨預設那一組設定底下的模型。
@@ -2996,7 +3058,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 （列表、畫面標頭、歷史都讀最後一顆）。續接回來的舊 thread、第二句以後、子代理都不打。幾件要知道的事：
 
 - **每條新 thread 多一次請求**，走 `live-model` 那一列的端點與 key，輸出上限是這一列的
-  `maxOutputTokens`（64，不看型錄）。**模型預設沿用 `live-model` 的預設模型**；選配的 `modelId`（[#657](https://github.com/DemianLi/nexus-agent/issues/657)）
+  `maxOutputTokens`（不看型錄的 `maxTokens`；不寫時，型錄那一筆宣告了 `off` 或沒宣告推理等級的是 64，關不掉推理的是 1024，留推理的額度）。**模型預設沿用 `live-model` 的預設模型**；選配的 `modelId`（[#657](https://github.com/DemianLi/nexus-agent/issues/657)）
   可以改挑那一列 `models` 型錄裡的另一筆（例如一顆便宜、沒有推理的），關推理的寫法跟著那一筆走。
   挑的 id 不在型錄裡，帶 `--live` 時 CLI 與 serve 都在啟動時起不來，訊息指名這一列與那個 id。換之前照 #650 的量法量一次
   （`maxOutputTokens` 64 下，關推理與不關推理各跑 6 次）。`session/title-llm-request` 的 `route.model` 與標題的來源記的是實際走的那一顆。
@@ -3007,7 +3069,14 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
   `finish_reason` 不是 `stop`（例如推理吃光上限）、要求呼叫工具、正規化後是空的、輸入超過 `maxInputBytes`，
   都算失敗。
 - **CLI 一次性的呼叫多半等不到它**：主回覆收完行程就收尾，還沒回來的標題請求會被中止（不講話），只留退回標題。
-- 送出去的系統提示與訊息原文記在日誌的 `session/title-llm-request`，想知道模型看到什麼去讀那一顆。型錄條目宣告了 `off`（`reasoningEfforts` 有 `off` 這個鍵，值是 `null` 也算）時，那一顆多記一格 `"reasoningEffort": "off"`；沒宣告就沒有這一格。這一格只是紀錄，送出去的請求怎麼關推理看條目的 `compat`，與它無關（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
+- **關不掉推理的模型**（宣告了推理等級卻沒有 `off`，[#3796](https://github.com/DemianLi/nexus-agent/issues/3796)）：標題送這一列的 `reasoningEffort`
+  （那顆宣告過的一級），沒寫就送那一筆的 `defaultEffort`。兩邊都沒有時，標題照端點預設的推理量跑。
+  起動時的標題模型（這一列的 `modelId`，沒寫就是 `live-model` 的預設模型）：`reasoningEffort` 不是它宣告過的一級就起動拒絕，兩邊都沒有時起動時講一次（前綴 `[標題]`）。
+  標題跟著每會話選的模型走時，`reasoningEffort` 不是那顆宣告過的，就送那顆的 `defaultEffort`，不拒絕也不講。
+  宣告了 `off` 的模型不看 `reasoningEffort`，關推理。
+- 送出去的系統提示與訊息原文記在日誌的 `session/title-llm-request`，想知道模型看到什麼去讀那一顆。解得出推理等級時那一顆多記一格 `reasoningEffort`
+  （宣告了 `off` 的是 `"off"`，`reasoningEfforts` 有 `off` 這個鍵、值是 `null` 也算）；解不出就沒有這一格（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
+  這一格只是紀錄，送出去的請求怎麼關推理看條目的 `compat`。回覆在時限內回來時再記一顆 `session/title-llm-response`，`finishReason` 是端點回的結束原因（`length` 就是輸出上限被用完），標題收不收都記。
 - **模型回的文字只取第一個非空行**，並剝掉包住整行的 `*`／`**`／`***`（`**甲** 與 **乙**` 這種中間還有同樣記號的不剝）。模型不聽「只回一行」、在標題後面接了一段說明時，說明不會進側欄。系統提示的最後一行要它在沒什麼可命名時（例如只打招呼）也給一個簡短標題，不要解釋（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
 
 **`thread-search`**（[#631](https://github.com/DemianLi/nexus-agent/issues/631)）讓側欄按**內容**搜尋以前的會話，
@@ -3239,13 +3308,16 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
     maxWaitMs: 60000           # 排隊最多等 60 秒（這是預設值）
 ```
 
-- **數的是整台 serve 同時在跑的模型請求**：對話、換模型選的別顆、背景子代理指定的模型、標題（含標題跟隨主路由的那一顆）、摘要器生摘要的那一次呼叫都算同一份。
-  一次性 CLI、REPL、eval 不建這道閘。
+- **數的是整台 serve 同時在跑的模型請求，兩種行程模型都一樣**：對話、換模型選的別顆、背景子代理指定的模型、標題（含標題跟隨主路由的那一顆）、摘要器生摘要的那一次呼叫都算同一份。
+  single 在 serve 行程裡數；per-thread（一條對話一個行程）由監督行程數，每個對話行程送請求前向它要名額，所以上限是所有對話加起來，不是每個行程各一份
+  （[#2581](https://github.com/DemianLi/nexus-agent/issues/2581)）。一次性 CLI、REPL、eval 不建這道閘。
+- **per-thread 另外三件事**：上限由啟動器起動時讀一次 `live-model`、交給監督行程，對話行程不各讀各的。拿著名額的行程被收掉或崩潰時，監督行程收回它的名額、交給排在最前面的；
+  監督行程開始收某個對話行程（停機、逐出）時，那個行程還在排的請求當場以 `LOCAL_CAPACITY` 結束，不拿名額、不送出。每個請求多一次對話行程與監督行程之間的管線來回，量測見 #2581 的 PR。
 - **排隊是 FIFO，而且排隊的人聽停止鍵**：等待中按了停止，立刻離開隊伍、不送請求、不占名額。**429 之後的退避那段時間不占名額**，重打前重新排隊，
   所以一波一起回來的重試，同時在跑的數量也不超過上限。排隊的時間不算 `retryPolicy` 的重試次數、不寫 `llm/retry`、也不吃 180 秒的首事件逾時。
 - **等超過 `maxWaitMs`**（預設 60 秒，沒有量測依據，可改）：這一輪以本機碼 **`LOCAL_CAPACITY`** 失敗，**沒有送請求、不重試**；serve 日誌寫一行，含上限、現在在跑與排隊的數量，以及下一步
   （調高 `maxConcurrentRequests` 或 `maxWaitMs`，或查是哪條 thread 開了大量子代理）。不是每次排隊都寫，只在逾時時寫。web 對這個碼照今天對未知碼的顯示，中文標籤是另一張卡。
-- **起動時印一行** `模型請求並行上限：…`（沒設就印「不限」），設了卻不確定有沒有生效看這一行。**起動時讀一次，改了要重啟。**
+- **起動時印一行** `模型請求並行上限：…`（沒設就印「不限」），設了卻不確定有沒有生效看這一行；per-thread 看監督行程起來時印的那一行（`[nexus-supervisor]` 開頭），那才是實際在數的值。**起動時讀一次，改了要重啟。**
 - **只限同時在跑幾個，不限每分鐘幾次或幾個 token**，也沒有每個使用者一桶：serve 現在沒有使用者身分，等身分上線（[#1428](https://github.com/DemianLi/nexus-agent/issues/1428)／[#1429](https://github.com/DemianLi/nexus-agent/issues/1429)）再另開卡。
 - **偏離 dsh（登記）**：dsh 沒有任何跨 session 的模型請求並行閘（它是一個人用自己的 key）；這是多人共用一把 key 才有的產品需求。形狀借的是 dsh 背景工作的准入
   （數量從現況現算、訊息寫上限與下一步、預設不限），排隊是 dsh 沒有的部分，對 dsh 決策紀錄否決過的四種形狀的逐條回答見 `harness/apps/harness/src/request-gate.ts` 的檔頭。
@@ -3329,6 +3401,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 - **`config` 是整份替換**：想只改後綴，其餘格子要一起重述，否則回到預設值（`core` 的預設是不開、身分句的預設是開）。
 - **插值是嚴格的**：只認 `{{model}}`（這個 agent 的模型）與 `{{cwd}}`，寫了別的名字就是
   **啟動失敗**（CLI 與 `serve` 都在進對話、印網址之前報出來，指名是哪一格哪個變數）。不是空字串、也不是原樣保留。
+  組合模式例外：這一列由內核在接上橋之後才掛，`serve` 起得來，但每條 thread 都建不起來（訊息指名那個變數記在 serve 的日誌）。
 - **`{{cwd}}` 是 `/`**：agent 看到的檔案系統是虛擬的（掛了 `--workspace` 也是），
   真實路徑不會告訴模型。
 - 沒有任何一段有字（身分句與核心都關掉、其餘都空）時，這顆 middleware 根本不掛。
@@ -3376,7 +3449,7 @@ When the user gives a date without a year, infer the year from the timestamp abo
 - **顯示時區預設是行程的 `TZ`**，載入時解析一次。**容器裡常常是 UTC**，要固定成使用者看得懂的時區，啟動時設 `TZ`，或用 `plugin config set time-context --file <檔>`（檔裡寫 `timeZone: Asia/Taipei`，IANA 名），或在 `--patch` 裡給這一列的 `config`。
 - **設定寫錯（不是 IANA 名、間隔不是非負安全整數、多出來的欄位）這一列掉下來**，啟動時印原因，其餘照常；設定只給新的 thread。
 - **關掉**：`plugin disable time-context`，或 patch 寫 `- id: time-context` ＋ `disabled: true`。這一列在 `cordis.yml`（CLI 與 serve 共用），所以兩邊一起關：dsh 只有 web-app 掛它、照理只掛 serve，而我們的 CLI 也掛（偏離登記在套件檔頭第 5 條）。撤除條件是 serve 專屬層的函式插件上得了樹；它已經成立（`plugin-config.ts` 的 `treeInputOf`），這一列還沒搬到 `cordis.serve.yml`。
-- **每次 invoke 多一個圖節點**（`TimeContextMiddleware.before_agent`）。2026-10-23 起清單上另有 `/名字` 叫用那一顆（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)），預設遞迴上限 100 下 CLI 的樹是 31 輪、serve 的樹是 23 輪；CLI 的樹拿掉這一列（或叫用那一列）是 32 輪。不經樹的裸出貨清單（`createNexusAgent` 直接給清單）在 `history-source=log` 下是 32 輪（補懸空工具呼叫那顆不掛改狀態的節點，少一格），在 `state` 下是 31 輪。上限壓得很低的部署要自己量。
+- **每次 invoke 多一個圖節點**（`TimeContextMiddleware.before_agent`）。2026-10-23 起清單上另有 `/名字` 叫用那一顆（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)），預設遞迴上限 100 下 CLI 的樹是 31 輪、serve 的樹是 23 輪；CLI 的樹拿掉這一列（或叫用那一列）是 32 輪。不經樹的裸出貨清單（`createNexusAgent` 直接給清單，歷史來源是預設的 `log`）是 32 輪：`log` 下補懸空工具呼叫那顆不掛改狀態的節點，少一格。上限壓得很低的部署要自己量。
 - **畫面上不會多一則**：讀數是持久訊息、模型看得到，但帶 `source.plugin`，web 的對話畫面不把它當使用者說的話畫出來（同 AGENTS.md 基線）。
 
 ### 後台改清單：`plugin` 寫入口與變更紀錄
@@ -3569,7 +3642,7 @@ pnpm --filter @nexus/harness run cli -- --dump-config-schema > nexus-config.sche
 - **轉不出來的限制不會被靜靜丟掉。** `refine`／`superRefine`、`z.custom`、`transform`／`preprocess`／`pipe` 這類
   回呼式的驗證，JSON Schema 講不出來，那一列標成 `partial`，診斷指名是哪個欄位；**只要有任何一列 `partial`、或有一列載不起來，
   退出碼就是 1**，即使文件本身照樣可用。退出碼回答的是「這份文件能不能取代原本的驗證」：`partial` 的那幾列，
-  文件比實際的驗證寬，通過它不代表啟動時一定過。出貨的清單目前就有這幾列（`live-model`、`thread-title`、`present`），
+  文件比實際的驗證寬，通過它不代表啟動時一定過。出貨的清單目前就有這幾列（例如 `live-model`、`thread-title`、`plan-mode`），
   所以不帶任何 patch 跑一次退出碼也是 1。
   `.regex()` 也算：JSON Schema 的 `pattern` 以 Unicode 語意比對，serve 用的原生 `RegExp` 不是，`.`、`\uD83D`、`i`／`s` 旗標這類寫法
   兩邊可能判得不一樣。確定可攜的（ASCII 字元類、有界量詞、錨點等）照樣寫成 `pattern`；其餘標成 `partial`，**那條 `pattern` 不會寫進 schema**，

@@ -294,11 +294,23 @@ describe('背景子代理冷復活：history-source=log', () => {
               { type: 'human', content: '重啟後的話' },
             ]);
             expect(events.some((event) => event.type === 'turn/failed')).toBe(false);
+            expect(second.warnings).toContainEqual(
+              expect.stringContaining(
+                `${a.runId} 的對話無法從日誌推回（reply-missing），它從空的對話開始`,
+              ),
+            );
+            expect(second.warnings.some((line) => line.includes('下一輪會失敗'))).toBe(false);
           } else {
             expect(second.models['worker-a'].prompts).toEqual([]);
             const failed = events.find((event) => event.type === 'turn/failed');
             expect(JSON.stringify(failed?.data)).toContain('這個子代理的日誌推不回它的模型歷史');
-            expect(JSON.stringify(failed?.data)).toContain('source: state');
+            expect(JSON.stringify(failed?.data)).toContain('另派一個新的子代理');
+            expect(JSON.stringify(failed?.data)).not.toContain('source: state');
+            expect(second.warnings).toContainEqual(
+              expect.stringContaining(
+                `${a.runId} 的對話無法從日誌推回（reply-missing）。它的下一輪會失敗`,
+              ),
+            );
           }
         } finally {
           await second.shutdown().catch(() => undefined);

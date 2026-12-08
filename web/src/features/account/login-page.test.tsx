@@ -137,7 +137,7 @@ describe('登入頁', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('鍵盤走完整個登入：焦點從帳號開始，Tab 順序是帳號→密碼→送出，Enter 送出', async () => {
+  it('鍵盤走完整個登入：焦點從帳號開始，Tab 順序是帳號→密碼→送出→改用符記，Enter 送出', async () => {
     const navigate = vi.fn();
     const { fetch } = fakeServe({
       'auth/login': () => Response.json({ mustChangePassword: false }),
@@ -148,6 +148,7 @@ describe('登入頁', () => {
       `input:${ACCOUNT_COPY.id}`,
       `input:${ACCOUNT_COPY.password}`,
       `button:${ACCOUNT_COPY.submitLogin}`,
+      `button:${ACCOUNT_COPY.useToken}`,
     ]);
     expect(field(ACCOUNT_COPY.id).autocomplete).toBe('username');
     expect(field(ACCOUNT_COPY.password).autocomplete).toBe('current-password');
@@ -170,13 +171,72 @@ describe('登入頁', () => {
   });
 });
 
-describe('登入頁：不顯示重設符記登入（發符記的入口還沒有）', () => {
-  it('畫面上沒有「重設符記」，也沒有切換鈕；Tab 走不到', () => {
+describe('登入頁：用重設符記登入', () => {
+  const toToken = () =>
+    fireEvent.click(screen.getByRole('button', { name: ACCOUNT_COPY.useToken }));
+
+  it('切過去：標題與說明換掉，第二欄是重設符記，焦點回到帳號欄；Tab 順序是帳號→符記→送出→改用密碼', () => {
     render(<LoginPage fetch={fakeServe({}).fetch} navigate={vi.fn()} />);
-    expect(screen.queryByText(/重設符記/u)).toBeNull();
-    expect(screen.queryByLabelText(/重設符記/u)).toBeNull();
-    expect(screen.getAllByRole('button')).toHaveLength(1);
-    expect(tabOrder().join('|')).not.toContain('符記');
+    toToken();
+    expect(screen.getByRole('heading', { name: ACCOUNT_COPY.tokenTitle })).toBeTruthy();
+    expect(screen.getByText(ACCOUNT_COPY.tokenHint)).toBeTruthy();
+    expect(document.activeElement).toBe(field(ACCOUNT_COPY.id));
+    expect(field(ACCOUNT_COPY.token).autocomplete).toBe('one-time-code');
+    expect(field(ACCOUNT_COPY.token).type).toBe('password');
+    expect(tabOrder()).toEqual([
+      `input:${ACCOUNT_COPY.id}`,
+      `input:${ACCOUNT_COPY.token}`,
+      `button:${ACCOUNT_COPY.submitLogin}`,
+      `button:${ACCOUNT_COPY.usePassword}`,
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: ACCOUNT_COPY.usePassword }));
+    expect(screen.getByRole('heading', { name: ACCOUNT_COPY.loginTitle })).toBeTruthy();
+    expect(field(ACCOUNT_COPY.password)).toBeTruthy();
+  });
+
+  it('送 auth/token-login；serve 要求換密碼，改好才換頁', async () => {
+    const navigate = vi.fn();
+    const { fetch, calls } = fakeServe({
+      'auth/token-login': () => Response.json({ id: 'alice', mustChangePassword: true }),
+      'auth/password': () => Response.json({ ok: true }),
+    });
+    render(<LoginPage fetch={fetch} navigate={navigate} />);
+    toToken();
+    type(ACCOUNT_COPY.id, 'alice');
+    type(ACCOUNT_COPY.token, 'one-time');
+    field(ACCOUNT_COPY.token).focus();
+    pressEnter();
+    await screen.findByRole('heading', { name: ACCOUNT_COPY.passwordTitle });
+    expect(screen.getByText(ACCOUNT_COPY.passwordHint)).toBeTruthy();
+    expect(screen.queryByText(ACCOUNT_COPY.tokenHint)).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+    type(ACCOUNT_COPY.newPassword, 'brand-new-pw');
+    type(ACCOUNT_COPY.confirmPassword, 'brand-new-pw');
+    fireEvent.click(screen.getByRole('button', { name: ACCOUNT_COPY.submitPassword }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('./'));
+    expect(calls).toEqual([
+      { path: 'auth/token-login', body: { id: 'alice', token: 'one-time' } },
+      { path: 'auth/password', body: { password: 'brand-new-pw' } },
+    ]);
+  });
+
+  it('符記不對、用過或過期（401）：只有一句，分不出原因；漏填符記說一聲、不送', async () => {
+    const { fetch, calls } = fakeServe({
+      'auth/token-login': () => new Response('', { status: 401 }),
+    });
+    const { container } = render(<LoginPage fetch={fetch} navigate={vi.fn()} />);
+    toToken();
+    type(ACCOUNT_COPY.id, 'alice');
+    fireEvent.click(screen.getByRole('button', { name: ACCOUNT_COPY.submitLogin }));
+    expect(screen.getByRole('alert').textContent).toBe(ACCOUNT_COPY.missingToken);
+    expect(document.activeElement).toBe(field(ACCOUNT_COPY.token));
+    expect(calls).toEqual([]);
+    type(ACCOUNT_COPY.token, 'wrong');
+    fireEvent.click(screen.getByRole('button', { name: ACCOUNT_COPY.submitLogin }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(ACCOUNT_COPY.tokenFailed),
+    );
+    expect(await axeViolations(container)).toEqual([]);
   });
 });
 
@@ -306,6 +366,7 @@ describe('登入頁：要換密碼', () => {
     type(ACCOUNT_COPY.confirmPassword, 'pw-pw-pw');
     fireEvent.click(screen.getByRole('button', { name: ACCOUNT_COPY.submitPassword }));
     await screen.findByRole('heading', { name: ACCOUNT_COPY.loginTitle });
+    expect(document.activeElement).toBe(field(ACCOUNT_COPY.id));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(ACCOUNT_COPY.expired));
   });
 

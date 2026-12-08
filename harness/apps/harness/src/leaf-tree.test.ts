@@ -1,6 +1,8 @@
-import * as systemPromptPlugin from '@nexus/plugin-system-prompt';
+import { MODEL_PROVIDER_SERVICE } from '@nexus/model';
+import * as scriptPlugin from '@nexus/plugin-model-script';
 import { describe, expect, it } from 'vitest';
 
+import type { KernelRow } from './kernel-tree.js';
 import { createShoutTool, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
 import { LeafTree } from './leaf-tree.js';
 import { PluginTreeError, treeId } from './plugin-host.js';
@@ -17,9 +19,6 @@ const row = (id: string, extra: Partial<TreeRowInput> = {}): TreeRowInput => ({
 
 const v2Row = (id: string): TreeRowInput => row(id, { contract: 'v2', manifest: { id } as never });
 
-const hostRow = (id: string, config: unknown = {}): TreeRowInput =>
-  row(id, { config, leafModule: systemPromptPlugin, provides: ['systemPrompt'] });
-
 const sync = (tree: LeafTree, rows: readonly TreeRowInput[], durable = false) =>
   tree.sync({ shipped: '', patches: [], rows, durable });
 
@@ -27,9 +26,6 @@ function active(verdict: RowVerdict): Extract<RowVerdict, { kind: 'active' }> {
   if (verdict.kind !== 'active') throw new Error(`不是 active：${JSON.stringify(verdict)}`);
   return verdict;
 }
-
-const personaOf = (verdict: RowVerdict): string =>
-  JSON.stringify(active(verdict).systemPrompt ?? null);
 
 describe('葉子的登記隨列撤（#3622）', () => {
   const NOOP = async () => undefined;
@@ -120,22 +116,6 @@ describe('葉子的登記隨列撤（#3622）', () => {
     release();
     expect(await participants()).toBe(0);
   });
-
-  it('system-prompt：列在就有快照，停用或拿掉就沒有', async () => {
-    const tree = new LeafTree();
-    const prompt = hostRow('system-prompt', { personaPrefix: '你是甲。' });
-    expect(personaOf((await sync(tree, [prompt])).verdict('system-prompt'))).toContain('你是甲。');
-
-    const disabled = await sync(tree, [{ ...prompt, disabled: true }]);
-    expect(disabled.verdict('system-prompt')).toEqual({ kind: 'off' });
-
-    const gone = await sync(tree, [v2Row('a')]);
-    expect(gone.verdict('system-prompt')).toMatchObject({ kind: 'dropped' });
-
-    const changed = await sync(tree, [hostRow('system-prompt', { personaPrefix: '你是乙。' })]);
-    expect(personaOf(changed.verdict('system-prompt'))).toContain('你是乙。');
-    expect(personaOf(changed.verdict('system-prompt'))).not.toContain('你是甲。');
-  });
 });
 
 describe('葉子掛不上的列', () => {
@@ -159,20 +139,6 @@ describe('葉子掛不上的列', () => {
   it('停用的舊契約列是 off，不算掉', async () => {
     const snapshot = await sync(new LeafTree(), [row('old', { disabled: true })]);
     expect(snapshot.verdict('old')).toEqual({ kind: 'off' });
-  });
-
-  it('第二列 system-prompt 掉，第一列照常', async () => {
-    const snapshot = await sync(new LeafTree(), [hostRow('one'), hostRow('two')]);
-    expect(snapshot.verdict('one').kind).toBe('active');
-    expect(snapshot.verdict('two')).toMatchObject({ kind: 'dropped', stage: 'apply' });
-    expect(JSON.stringify(snapshot.verdict('two'))).toContain('已經有人提供');
-  });
-
-  it('設定驗不過、模板指到不存在的變數：掉在 apply', async () => {
-    expect(await dropped([hostRow('p', { nope: 1 })], 'p')).toContain('nope');
-    expect(await dropped([hostRow('p', { personaPrefix: '{{ nothing }}' })], 'p')).toContain(
-      'nothing',
-    );
   });
 
   it('設定或 patch 帶 __jsExpr：整份拒絕', async () => {
@@ -215,5 +181,108 @@ describe('送不進內核的 v2 列', () => {
     expect(snapshot.verdict('bare')).toMatchObject({ kind: 'dropped', stage: 'apply' });
     expect(JSON.stringify(snapshot.verdict('bare'))).toContain('沒有帶 manifest');
     expect(JSON.stringify(snapshot.verdict('renamed'))).toContain('要等於插件 id（other）');
+  });
+});
+
+/**
+ * 組合模式下的模型供應端列（`leaf-tree.ts` 的 `#modelRowVerdict`）：不送內核，在行程內就地 `apply`；
+ * 宿主照列讀它們的服務（`plugin-host.ts` 的 `assignModelServices`）。
+ */
+describe('組合模式的模型列', () => {
+  const TURNS = { turns: [{ content: '好。' }] };
+  const modelRow = (id: string, extra: Partial<TreeRowInput> = {}): TreeRowInput =>
+    row(id, {
+      contract: 'v2',
+      manifest: scriptPlugin.manifest as never,
+      leafModule: scriptPlugin,
+      provides: [MODEL_PROVIDER_SERVICE.name],
+      config: TURNS,
+      ...extra,
+    });
+  const droppedMessage = (verdict: RowVerdict): string => {
+    if (verdict.kind !== 'dropped') throw new Error(`不是 dropped：${verdict.kind}`);
+    return verdict.message;
+  };
+
+  it('就地 apply：active，宿主讀到那一列的 model.provider', async () => {
+    const verdict = active(
+      (await sync(new LeafTree(), [modelRow('cli-script')])).verdict('cli-script'),
+    );
+    expect(verdict.modelServices?.provider).toHaveProperty('create');
+  });
+
+  it('不送內核：等內核的列不含模型列', async () => {
+    const snapshot = await sync(new LeafTree({ bridgeLater: true }), [modelRow('cli-script')]);
+    expect(active(snapshot.verdict('cli-script')).modelServices?.provider).toBeDefined();
+  });
+
+  it('送進內核的那一份沒有模型列：內核看到兩列同名的 model.provider 會拒，整份提交一起退回', async () => {
+    const commits: (readonly KernelRow[])[] = [];
+    const tree = new LeafTree();
+    tree.bindKernelSink({
+      commit(rows) {
+        commits.push(rows);
+        return Promise.resolve();
+      },
+    });
+    const snapshot = await sync(tree, [modelRow('cli-script'), modelRow('test-script')]);
+    expect(commits.flat().map((row) => row.manifest.name)).toEqual([]);
+    expect(active(snapshot.verdict('cli-script')).modelServices?.provider).toBeDefined();
+    expect(active(snapshot.verdict('test-script')).modelServices?.provider).toBeDefined();
+  });
+
+  it('停用的模型列是 off', async () => {
+    const snapshot = await sync(new LeafTree(), [modelRow('cli-script', { disabled: true })]);
+    expect(snapshot.verdict('cli-script')).toEqual({ kind: 'off' });
+  });
+
+  it('沒帶 manifest 或 apply：掉在 apply，指名那一列', async () => {
+    const snapshot = await sync(new LeafTree(), [
+      modelRow('no-manifest', { manifest: undefined }),
+      modelRow('no-apply', { leafModule: { manifest: scriptPlugin.manifest } }),
+    ]);
+    expect(droppedMessage(snapshot.verdict('no-manifest'))).toMatch(
+      /no-manifest 是模型供應端卻沒有帶 manifest 或 apply/,
+    );
+    expect(droppedMessage(snapshot.verdict('no-apply'))).toMatch(
+      /no-apply 是模型供應端卻沒有帶 manifest 或 apply/,
+    );
+  });
+
+  it('設定驗不過：掉在 apply，訊息是驗證的錯', async () => {
+    const snapshot = await sync(new LeafTree(), [
+      modelRow('cli-script', { config: { turns: [] } }),
+    ]);
+    expect(droppedMessage(snapshot.verdict('cli-script'))).toMatch(/turns/);
+  });
+
+  it('manifest 宣告提供、apply 卻沒回傳：掉在 apply，指名那個服務', async () => {
+    const leafModule = { ...scriptPlugin, apply: () => ({}) };
+    const snapshot = await sync(new LeafTree(), [modelRow('cli-script', { leafModule })]);
+    expect(droppedMessage(snapshot.verdict('cli-script'))).toMatch(
+      /cli-script 的 manifest 宣告提供 model\.provider，apply 卻沒有回傳它/,
+    );
+  });
+
+  it('列宣告提供 model.provider、樹上卻取不到：判 dropped，不讓選它的組裝拿不到模型（assignModelServices）', async () => {
+    const manifest = { ...scriptPlugin.manifest, provides: [] };
+    const snapshot = await sync(new LeafTree(), [
+      modelRow('cli-script', { manifest: manifest as never }),
+    ]);
+    expect(droppedMessage(snapshot.verdict('cli-script'))).toMatch(
+      /宣告提供 model\.provider，樹上卻取不到它的服務（讀不到，或讀到的不是契約服務）/,
+    );
+  });
+
+  it('服務版本不在宿主要的範圍裡：判在 requires（assignModelServices）', async () => {
+    const manifest = {
+      ...scriptPlugin.manifest,
+      provides: scriptPlugin.manifest.provides.map((provide) => ({ ...provide, version: '2.0.0' })),
+    };
+    const verdict = (
+      await sync(new LeafTree(), [modelRow('cli-script', { manifest: manifest as never })])
+    ).verdict('cli-script');
+    expect(verdict).toMatchObject({ kind: 'dropped', stage: 'requires' });
+    expect(droppedMessage(verdict)).toMatch(/宿主要的服務 model\.provider 是 \^1\.0\.0/);
   });
 });

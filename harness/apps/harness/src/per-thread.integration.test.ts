@@ -23,21 +23,30 @@ import {
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 import { PAIR_ATTACH_METHOD, PairClient } from '@nexus/host-bridge';
-import { DEFAULT_REBIND_WAIT_MS } from '@nexus/plugin-mcp';
+import { DEFAULT_REBIND_WAIT_MS, publicToolName } from '@nexus/plugin-mcp';
+
 import {
+  startLegacyHttp,
+  startMeasureHttp,
+  startModernHttp,
+} from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
+import type { RecordedRequest } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
+import {
+  answerResponse,
   createMuxFetch,
   createWireClient,
   decodeSseData,
   EMBED_PATH_PREFIX,
   emptyConversation,
   isApprovalPending,
+  QUESTION_PENDING_KIND,
   reduceConversation,
   uniformDecisions,
   WIRE_CHANNELS,
   WIRE_MUX_PATH,
 } from '@nexus/wire';
 import type { AiEntry, ConversationState, MuxSocket, WireClient } from '@nexus/wire';
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFailed, onTestFinished, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import { embedAuditLines, redeemEmbedCookie } from './embed/embed-redeem.fixture.js';
@@ -147,6 +156,7 @@ interface StartOptions {
   readonly beforeSupervisor?: string;
   /** process-model 那一列開 `composition`：啟動器自己在監督行程旁邊找 `nexus-composition` 並帶 `--composition`（#3419）。 */
   readonly composition?: boolean;
+  readonly single?: boolean;
 }
 
 async function start(
@@ -176,7 +186,10 @@ async function start(
     }
   }
   const compositionRow = options.composition === true ? '    composition: true\n' : '';
-  const rows = `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisorBinary}\n${compositionRow}${extraRows}`;
+  const rows =
+    options.single === true
+      ? extraRows
+      : `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisorBinary}\n${compositionRow}${extraRows}`;
   await writeFile(
     patch,
     options.liveBaseUrl === undefined
@@ -1147,21 +1160,27 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     return found;
   }
 
-  it('兩條 thread 叫同一列：只有一個 server 子行程，它是宿主的子行程；宿主被殺重起後，同一條 thread 還叫得到', async () => {
+  it('起動與兩條 thread 叫同一列：只有一個 server 子行程，它是宿主的子行程；宿主被殺重起後，同一條 thread 還叫得到', async () => {
     const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
     const running = await start([...callOnce(), ...callOnce(), ...callOnce()], rowFor(marker));
     try {
       const supervisor = running.child.pid!;
       const client = await clientOf(await running.loginUrl(1));
-      // 前台的試組不連線（#3031）：還沒有 thread 叫它之前，整台沒有任何一個 server。
-      expect(withMarker(marker)).toEqual([]);
+      await expect
+        .poll(
+          () => {
+            const [up] = childrenRunning(supervisor, 'nexus-host');
+            return withMarker(marker).filter((item) => item.ppid === up).length;
+          },
+          { timeout: 30_000 },
+        )
+        .toBe(1);
       expect(toolText(await turn(client, 'thread-m1', '動手'))).toContain('已登記：x');
       expect(toolText(await turn(client, 'thread-m2', '動手'))).toContain('已登記：x');
       const [host] = childrenRunning(supervisor, 'nexus-host');
       expect(host).toBeDefined();
       const servers = withMarker(marker).filter((item) => item.ppid === host);
       expect(servers).toHaveLength(1);
-      // 整台只有宿主底下那一個：前台底下沒有（前台的試組有門面，不經連線池連）。
       expect(withMarker(marker)).toHaveLength(1);
       const fronts = childrenRunning(supervisor, 'front-process');
       expect(withMarker(marker).filter((item) => fronts.includes(item.ppid))).toEqual([]);
@@ -1190,6 +1209,96 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         { cause: error },
       );
     }
+  }, 180_000);
+
+  it('連不上的 server：前台開始聽之後經宿主報一次，名字與原因句同 single，開兩條 thread 不再報', async () => {
+    const down = [
+      '- insert:',
+      '    - id: mcp-down',
+      "      name: '@nexus/plugin-mcp'",
+      `      config: ${JSON.stringify({
+        serverName: 'down',
+        connection: {
+          transport: 'stdio',
+          command: process.execPath,
+          args: ['-e', 'process.exit(3)'],
+        },
+      })}`,
+      '',
+    ].join('\n');
+    const withoutLogPrefix = (log: string): string[] =>
+      log.split('\n').map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''));
+    const startupRowLines = (log: string): string[] =>
+      withoutLogPrefix(log).filter((line) => line.startsWith('  mcp-down（'));
+    const beforeTransportError = (line: string): string => {
+      expect(line).toContain(' in auto mode: ');
+      return line.slice(0, line.indexOf(' in auto mode: '));
+    };
+    const single = await start([{ content: '好' }], down, undefined, [], { single: true });
+    await single.loginUrl(1);
+    const expected = startupRowLines(single.log());
+    expect(expected).toHaveLength(1);
+    expect(expected[0]).toContain('MCP 伺服器 "down"');
+    expect(expected[0]).toContain('Failed to connect to stdio server "down" in auto mode: ');
+    expect(single.log()).not.toContain('[MCP] 沒拿到連宿主的 token');
+
+    const running = await start([{ content: '好' }, { content: '好' }], down);
+    const client = await clientOf(await running.loginUrl(1));
+    await expect.poll(() => startupRowLines(running.log()).length, { timeout: 30_000 }).toBe(1);
+    const lines = withoutLogPrefix(running.log());
+    const at = lines.findIndex((line) => line.startsWith('  mcp-down（'));
+    expect(lines[at - 1]).toMatch(/^警告：\d+ 則外掛掛上時交出的話：$/u);
+    expect(startupRowLines(running.log()).map(beforeTransportError)).toEqual(
+      expected.map(beforeTransportError),
+    );
+
+    await turn(client, 'thread-d1', '你好');
+    await turn(client, 'thread-d2', '你好');
+    expect(startupRowLines(running.log())).toHaveLength(1);
+  }, 180_000);
+
+  it('failOnStartupError 的列連不上（宣告的偏差）：serve 照常起來，起動報一次掉列，每條 thread 組裝時各試一次、各記一行', async () => {
+    const down = [
+      '- insert:',
+      '    - id: mcp-must',
+      "      name: '@nexus/plugin-mcp'",
+      `      config: ${JSON.stringify({
+        serverName: 'must',
+        failOnStartupError: true,
+        connection: {
+          transport: 'stdio',
+          command: process.execPath,
+          args: ['-e', 'process.exit(3)'],
+        },
+      })}`,
+      '',
+    ].join('\n');
+    const lines = (log: string): string[] =>
+      log.split('\n').map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''));
+    const assemblyDrops = (log: string, thread: string): string[] =>
+      lines(log).filter((line) =>
+        line.startsWith(
+          `[組裝] thread "${thread}" 這一條沒掛上：mcp-must（@nexus/plugin-mcp）掛上時失敗：`,
+        ),
+      );
+
+    const running = await start([{ content: '好' }, { content: '好' }], down);
+    const client = await clientOf(await running.loginUrl(1));
+    await expect
+      .poll(() => lines(running.log()).filter((line) => line.startsWith('  mcp-must（')).length, {
+        timeout: 30_000,
+      })
+      .toBe(1);
+    const startup = lines(running.log());
+    const at = startup.findIndex((line) => line.startsWith('  mcp-must（'));
+    expect(startup[at - 1]).toBe('警告：1 列沒有掛上，其餘照樣起來：');
+    expect(startup[at]).toMatch(/^ {2}mcp-must（@nexus\/plugin-mcp）掛上時失敗：/u);
+
+    expect(replies(await turn(client, 'thread-f1', '你好'))).toEqual(['好']);
+    expect(replies(await turn(client, 'thread-f2', '你好'))).toEqual(['好']);
+    expect(assemblyDrops(running.log(), 'thread-f1')).toHaveLength(1);
+    expect(assemblyDrops(running.log(), 'thread-f2')).toHaveLength(1);
+    expect(lines(running.log()).filter((line) => line.startsWith('  mcp-must（'))).toHaveLength(1);
   }, 180_000);
 
   it('憑證值出現在工具結果裡時被遮：受管憑證經宿主起的 server 環境交進去，成功結果回出來時不含原值', async () => {
@@ -1702,6 +1811,350 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       }
     }, 180_000);
 
+    const withoutLogPrefix = (log: string): string[] =>
+      log.split('\n').map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''));
+    const startupRowLines = (log: string, id: string): string[] =>
+      withoutLogPrefix(log).filter((line) => line.startsWith(`  ${id}（`));
+
+    it('開關開：前台開始聽之後經組合行程代開報一次，名字與原因句同開關關，開兩條 thread 不再報（#3814）', async () => {
+      const port = await freePort();
+      const down = [
+        '- insert:',
+        '    - id: mcp',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify({
+          serverName: 'down',
+          connection: { transport: 'http', url: `http://127.0.0.1:${String(port)}/mcp` },
+        })}`,
+        '',
+      ].join('\n');
+      const plain = await start([{ content: '好' }], down);
+      await clientOf(await plain.loginUrl(1));
+      await expect
+        .poll(() => startupRowLines(plain.log(), 'mcp').length, { timeout: 30_000 })
+        .toBe(1);
+      const expected = startupRowLines(plain.log(), 'mcp');
+      expect(expected[0]).toContain('MCP 伺服器 "down"');
+
+      const running = await start([{ content: '好' }, { content: '好' }], down, undefined, [], {
+        composition: true,
+      });
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const client = await clientOf(await running.loginUrl(1));
+      await expect
+        .poll(() => startupRowLines(running.log(), 'mcp').length, { timeout: 30_000 })
+        .toBe(1);
+      const lines = withoutLogPrefix(running.log());
+      const at = lines.findIndex((line) => line.startsWith('  mcp（'));
+      expect(lines[at - 1]).toMatch(/^警告：\d+ 則外掛掛上時交出的話：$/u);
+      expect(startupRowLines(running.log(), 'mcp')).toEqual(expected);
+      expect(running.log()).not.toContain('[MCP] 起動後經組合行程試連 MCP server 失敗');
+      expect(running.log()).not.toContain('v2 的列 id 要等於插件 id');
+
+      expect(replies(await turn(client, 'thread-c1', '你好'))).toEqual(['好']);
+      expect(replies(await turn(client, 'thread-c2', '你好'))).toEqual(['好']);
+      expect(startupRowLines(running.log(), 'mcp')).toHaveLength(1);
+    }, 180_000);
+
+    it('開關開，stdio 的列（宣告的偏差）：起動報一次宿主不包裝的原因，thread 組裝時照樣記同一句', async () => {
+      const down = [
+        '- insert:',
+        '    - id: mcp',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify({
+          serverName: 'down',
+          connection: {
+            transport: 'stdio',
+            command: process.execPath,
+            args: ['-e', 'process.exit(3)'],
+          },
+        })}`,
+        '',
+      ].join('\n');
+      const guard =
+        'servers.down 不能用：這一列宣告了 guard 包裝；包裝還在對話行程那邊，宿主不重做，不連線';
+      const running = await start([{ content: '好' }], down, undefined, [], {
+        composition: true,
+      });
+      const client = await clientOf(await running.loginUrl(1));
+      await expect
+        .poll(() => startupRowLines(running.log(), 'mcp').length, { timeout: 30_000 })
+        .toBe(1);
+      expect(running.log()).not.toContain('v2 的列 id 要等於插件 id');
+      const [startup] = startupRowLines(running.log(), 'mcp');
+      expect(startup).toContain('MCP 伺服器 "down"');
+      expect(startup).toContain(guard);
+
+      expect(replies(await turn(client, 'thread-mcp-comp', '你好'))).toEqual(['好']);
+      const assemblyWarnings = (): string[] =>
+        running
+          .log()
+          .split('\n')
+          .filter((line) =>
+            line.includes('[組裝] thread "thread-mcp-comp" 警告：mcp（@nexus/plugin-mcp）：'),
+          );
+      await expect.poll(() => assemblyWarnings().length, { timeout: 30_000 }).toBe(1);
+      expect(assemblyWarnings()[0]).toContain('MCP 伺服器 "down"');
+      expect(assemblyWarnings()[0]).toContain(guard);
+      expect(startupRowLines(running.log(), 'mcp')).toHaveLength(1);
+    }, 180_000);
+
+    it.each([
+      ['新協定（@modelcontextprotocol/server 2.x）', startModernHttp, '2026-07-28'],
+      ['舊協定', startLegacyHttp, undefined],
+    ] as const)(
+      '開關開，%s：工具呼叫經組合行程由宿主代發，宿主照 servers 表連、從受管憑證檔代入憑證（#2699）',
+      async (_label, startFixture, protocol) => {
+        const fixture = await startFixture();
+        onTestFinished(() => fixture.close());
+        const secret = 'FAKE-composition-token-0123456789';
+        const row = [
+          '- insert:',
+          '    - id: mcp',
+          "      name: '@nexus/plugin-mcp'",
+          `      config: ${JSON.stringify({
+            serverName: 'notes',
+            approval: { default: 'allow' },
+            connection: {
+              transport: 'http',
+              url: fixture.url,
+              headers: { Authorization: { credential: 'NEXUS_TEST_NOTES', prefix: 'Bearer ' } },
+            },
+          })}`,
+          '',
+        ].join('\n');
+        const running = await start(
+          [
+            {
+              content: '',
+              toolCalls: [{ name: 'mcp__notes__fetch_release_note', args: { topic: '橋' } }],
+            },
+            { content: '收工' },
+          ],
+          row,
+          async (home) => {
+            await writeFile(
+              join(home, CREDENTIALS_FILE),
+              `version: 1\nrefs:\n  NEXUS_TEST_NOTES: ${secret}\n`,
+              { mode: 0o600 },
+            );
+          },
+          [],
+          { composition: true },
+        );
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const client = await clientOf(await running.loginUrl(1));
+        const state = await turn(client, 'thread-mcp-via-composition', '查');
+        expect(JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'))).toContain(
+          '橋｜',
+        );
+        const calls = fixture.requests.filter((request) =>
+          request.rpcMethods.includes('tools/call'),
+        );
+        expect(calls.length).toBeGreaterThan(0);
+        // 憑證只有宿主代入得到：葉子手上的是占位值，自己連的話送出去的是它。
+        for (const request of fixture.requests) {
+          expect(request.authorization).toBe(`Bearer ${secret}`);
+        }
+        if (protocol !== undefined) expect(calls[0]?.protocolVersion).toBe(protocol);
+        const plugins = JSON.parse(
+          await readFile(join(running.home, 'host-plugins.json'), 'utf8'),
+        ) as { config: { servers: Record<string, unknown>; credentials: string } }[];
+        expect(Object.keys(plugins[0]!.config.servers)).toEqual(['notes']);
+        expect(plugins[0]!.config.credentials).toBe(join(running.home, CREDENTIALS_FILE));
+        expect(JSON.stringify(plugins)).not.toContain(secret);
+      },
+      180_000,
+    );
+
+    const measureRow = (url: string): string =>
+      [
+        '- insert:',
+        '    - id: mcp',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify({
+          serverName: 'measure',
+          approval: { default: 'allow' },
+          connection: { transport: 'http', url },
+        })}`,
+        '',
+      ].join('\n');
+
+    const toolCallsOf = (requests: readonly RecordedRequest[]): RecordedRequest[] =>
+      requests.filter((request) => request.rpcMethods.includes('tools/call'));
+
+    it.each([
+      ['新協定', 'modern'],
+      ['舊協定', 'legacy'],
+    ] as const)(
+      '開關開，%s：取消一次工具呼叫，server 那一側的那則請求被中止（#2570、#2699）',
+      async (_label, protocol) => {
+        const aborted: RecordedRequest[] = [];
+        const fixture = await startMeasureHttp(protocol, {
+          onClose: (request, finished) => {
+            if (!finished) aborted.push(request);
+          },
+        });
+        onTestFinished(() => fixture.close());
+        const running = await start(
+          [
+            { content: '', toolCalls: [{ name: 'mcp__measure__hang', args: {} }] },
+            { content: '停了' },
+          ],
+          measureRow(fixture.url),
+          undefined,
+          [],
+          { composition: true },
+        );
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const client = await clientOf(await running.loginUrl(1));
+        const thread = `thread-cancel-${protocol}`;
+        const events = await client.openEvents(thread);
+        await client.runStart(thread, '卡住');
+        await expect.poll(() => toolCallsOf(fixture.requests).length, { timeout: 60_000 }).toBe(1);
+        await client.runCancel(thread);
+        await foldTurn(events);
+        await events.return?.(undefined);
+
+        const [call] = toolCallsOf(fixture.requests);
+        await expect.poll(() => aborted.includes(call!), { timeout: 15_000 }).toBe(true);
+        const notified = fixture.requests.some((request) =>
+          request.rpcMethods.includes('notifications/cancelled'),
+        );
+        // 舊協定 server 收得到取消通知；新協定只看得到那則 POST 被中止（docs/host-mcp.md〈跟 TS 的差距〉的取消那一條）。
+        if (protocol === 'legacy') expect(notified).toBe(true);
+        console.log(
+          `[#2699 取消] ${protocol}：那則 tools/call 被中止，server 收到取消通知：${String(notified)}`,
+        );
+      },
+      180_000,
+    );
+
+    it('量測：同一個 MCP 工具呼叫開關關與開的耗時，1 KiB／1 MiB／16 MiB 的端到端時間與記憶體高水位，超過 16 MiB 照舊拒（#2699）', async () => {
+      const MiB = 1024 * 1024;
+      const SMALL = 20;
+      const sizes = [
+        ['1 KiB', 1024],
+        ['1 MiB', MiB],
+        // 結果包上 JSON-RPC 的封套之後仍在 16 MiB 之內；下一筆剛好超過。
+        ['16 MiB − 1 KiB', 16 * MiB - 1024],
+        ['16 MiB + 1 KiB', 16 * MiB + 1024],
+      ] as const;
+      const highWater = (pid: number): number => {
+        const line = readFileSync(`/proc/${String(pid)}/status`, 'utf8')
+          .split('\n')
+          .find((entry) => entry.startsWith('VmHWM:'));
+        return Number(line?.replace(/\D+/gu, '') ?? 'NaN');
+      };
+      const peakOf = (pids: readonly number[]): number =>
+        Math.max(...pids.map((pid) => highWater(pid)));
+
+      interface Measured {
+        readonly small: number[];
+        readonly sized: { label: string; ms: number; status: string; error?: string }[];
+        readonly memory: {
+          leafBefore: number;
+          leafAfter: number;
+          compBefore?: number;
+          compAfter?: number;
+        };
+      }
+
+      async function measure(composition: boolean): Promise<Measured> {
+        const fixture = await startMeasureHttp('modern');
+        onTestFinished(() => fixture.close());
+        const calls = [
+          ...Array.from({ length: SMALL }, () => 16),
+          ...sizes.map(([, bytes]) => bytes),
+        ];
+        const running = await start(
+          calls.flatMap((bytes) => [
+            { content: '', toolCalls: [{ name: 'mcp__measure__blob', args: { bytes } }] },
+            { content: '好' },
+          ]),
+          measureRow(fixture.url),
+          undefined,
+          [],
+          { composition },
+        );
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const supervisor = running.child.pid!;
+        const client = await clientOf(await running.loginUrl(1));
+        const thread = `thread-measure-${composition ? 'on' : 'off'}`;
+        const timed = async (bytes: number) => {
+          const startedAt = performance.now();
+          const state = await turn(client, thread, `取 ${String(bytes)}`);
+          const ms = performance.now() - startedAt;
+          const entry = state.entries.find((item) => item.kind === 'tool');
+          return { ms, status: entry?.status ?? 'none', error: entry?.error };
+        };
+        // 第一輪含連線與握手，不算進比較。
+        await timed(16);
+        const small: number[] = [];
+        for (let i = 1; i < SMALL; i += 1) small.push((await timed(16)).ms);
+        const leaves = () => childrenRunning(supervisor, 'conversation-process');
+        const comps = () => childrenRunning(supervisor, 'nexus-composition');
+        const leafBefore = peakOf(leaves());
+        const compBefore = composition ? peakOf(comps()) : undefined;
+        const sized: Measured['sized'] = [];
+        for (const [label, bytes] of sizes) {
+          const result = await timed(bytes);
+          sized.push({
+            label,
+            ms: result.ms,
+            status: result.status,
+            ...(result.error !== undefined && { error: result.error }),
+          });
+        }
+        return {
+          small,
+          sized,
+          memory: {
+            leafBefore,
+            leafAfter: peakOf(leaves()),
+            ...(composition && { compBefore, compAfter: peakOf(comps()) }),
+          },
+        };
+      }
+
+      const off = await measure(false);
+      const on = await measure(true);
+      const stat = (values: readonly number[]): string =>
+        `p50 ${percentile(values, 50).toFixed(1)}、p99 ${percentile(values, 99).toFixed(1)} ms`;
+      const lines = [
+        `[#2699 量測] 一輪一次 MCP 工具呼叫（16 位元組，${String(SMALL - 1)} 輪）：開關關 ${stat(off.small)}；開關開 ${stat(on.small)}`,
+        ...sizes.map(([label], i) => {
+          const a = off.sized[i]!;
+          const b = on.sized[i]!;
+          return `[#2699 量測] ${label}：開關關 ${a.ms.toFixed(0)} ms（${a.status}）；開關開 ${b.ms.toFixed(0)} ms（${b.status}）`;
+        }),
+        `[#2699 量測] VmHWM（kB，大小那幾輪之前→之後）：開關關 葉子 ${String(off.memory.leafBefore)}→${String(off.memory.leafAfter)}；` +
+          `開關開 葉子 ${String(on.memory.leafBefore)}→${String(on.memory.leafAfter)}、組合行程 ${String(on.memory.compBefore)}→${String(on.memory.compAfter)}`,
+        `[#2699 量測] 超過 16 MiB 的錯誤：開關關「${off.sized[3]?.error ?? ''}」；開關開「${on.sized[3]?.error ?? ''}」`,
+      ];
+      console.log(lines.join('\n'));
+
+      for (const measured of [off, on]) {
+        expect(measured.sized.slice(0, 3).map((entry) => entry.status)).toEqual([
+          'done',
+          'done',
+          'done',
+        ]);
+        expect(measured.sized[3]?.status).toBe('failed');
+      }
+      expect(on.sized[3]?.error).toBe(off.sized[3]?.error);
+      // 16 MiB 那一輪整輪也遠在橋的 STALL_TIMEOUT（30 秒）之內：葉子一直在讀，不會被當成不讀而斷線。
+      expect(on.sized[2]!.ms).toBeLessThan(30_000);
+    }, 600_000);
+
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
       const running = await start([{ content: '開關關的回覆。' }]);
       const supervisor = running.child.pid!;
@@ -1717,6 +2170,263 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         expect(argvOf(pid)).not.toContain('--kernel');
       }
     }, 180_000);
+  },
+);
+
+describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
+  'per-thread：組合模式下的 MCP 行為同開關關（#3865）',
+  () => {
+    const MODES = [
+      ['開關關', false],
+      ['開關開', true],
+    ] as const;
+
+    const notesRow = (url: string, approval: Record<string, unknown>): string =>
+      [
+        '- insert:',
+        '    - id: mcp',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify({
+          serverName: 'notes',
+          approval,
+          connection: { transport: 'http', url },
+        })}`,
+        '',
+      ].join('\n');
+
+    const PING = publicToolName('notes', 'legacy.ping');
+
+    const toolCalls = (fixture: { requests: readonly RecordedRequest[] }): RecordedRequest[] =>
+      fixture.requests.filter((request) => request.rpcMethods.includes('tools/call'));
+
+    const toolText = (state: ConversationState): string =>
+      JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'));
+
+    const finished = (state: ConversationState): boolean =>
+      state.status === 'idle' && replies(state).includes('收工');
+
+    async function drive(client: WireClient, thread: string, text: string) {
+      const events = await client.openEvents(thread);
+      await client.runStart(thread, text);
+      const session = { state: emptyConversation() };
+      const until = async (done: (state: ConversationState) => boolean): Promise<void> => {
+        while (!done(session.state)) {
+          const next = await events.next();
+          if (next.done === true) throw new Error('下行斷了，還沒走到');
+          session.state = reduceConversation(session.state, next.value);
+        }
+      };
+      const close = async (): Promise<void> => {
+        await events.return?.(undefined);
+      };
+      return { session, until, close };
+    }
+
+    async function serveWith(
+      composition: boolean,
+      turns: readonly ScriptedTurn[],
+      row: string,
+    ): Promise<{ running: Running; client: WireClient }> {
+      const running = await start(turns, row, undefined, [], { composition });
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const client = await clientOf(await running.loginUrl(1));
+      if (composition) {
+        await expect
+          .poll(() => childrenRunning(running.child.pid!, 'nexus-composition').length, {
+            timeout: 30_000,
+          })
+          .toBeGreaterThan(0);
+      }
+      return { running, client };
+    }
+
+    it.each(MODES)(
+      '%s：要問的工具先問，核准前 server 沒收到 tools/call，核准後才收到、結果回得來',
+      async (_label, composition) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const { client } = await serveWith(
+          composition,
+          [
+            {
+              content: '',
+              toolCalls: [{ name: 'mcp__notes__fetch_release_note', args: { topic: '核准' } }],
+            },
+            { content: '收工' },
+          ],
+          notesRow(fixture.url, { default: 'ask' }),
+        );
+        const run = await drive(client, 'thread-mcp-ask', '查');
+        await run.until((now) => now.pendings.some(isApprovalPending) || finished(now));
+        const approval = approvalAt(run.session.state.pendings);
+        expect(approval.actions.map((action) => action.name)).toEqual([
+          'mcp__notes__fetch_release_note',
+        ]);
+        expect(toolCalls(fixture)).toEqual([]);
+        expect(
+          await client.inputRespond('thread-mcp-ask', {
+            namespace: [...approval.namespace],
+            interrupt_id: approval.interruptId,
+            response: uniformDecisions(approval, 'approve'),
+          }),
+        ).not.toHaveProperty('error');
+        await run.until(finished);
+        await run.close();
+        expect(toolText(run.session.state)).toContain('核准｜');
+        expect(toolCalls(fixture)).toHaveLength(1);
+      },
+      180_000,
+    );
+
+    it.each(MODES)(
+      '%s：豁免名單上的工具不問、直接叫到 server；名單外的照 default 問',
+      async (_label, composition) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const { client } = await serveWith(
+          composition,
+          [
+            { content: '', toolCalls: [{ name: PING, args: {} }] },
+            {
+              content: '',
+              toolCalls: [{ name: 'mcp__notes__fetch_release_note', args: { topic: '豁免' } }],
+            },
+            { content: '收工' },
+          ],
+          notesRow(fixture.url, { default: 'ask', exempt: ['legacy.ping'] }),
+        );
+        const run = await drive(client, 'thread-mcp-exempt', '查');
+        await run.until((now) => now.pendings.some(isApprovalPending) || finished(now));
+        const approval = approvalAt(run.session.state.pendings);
+        expect(approval.actions.map((action) => action.name)).toEqual([
+          'mcp__notes__fetch_release_note',
+        ]);
+        expect(toolText(run.session.state)).toContain('pong');
+        expect(toolCalls(fixture)).toHaveLength(1);
+        await client.inputRespond('thread-mcp-exempt', {
+          namespace: [...approval.namespace],
+          interrupt_id: approval.interruptId,
+          response: uniformDecisions(approval, 'approve'),
+        });
+        await run.until(finished);
+        await run.close();
+        expect(toolText(run.session.state)).toContain('豁免｜');
+        expect(toolCalls(fixture)).toHaveLength(2);
+      },
+      180_000,
+    );
+
+    it.each(MODES)(
+      '%s：宿主被殺、監督行程重起它之後，同一條 thread 再叫一次拿得到結果',
+      async (_label, composition) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const call = (topic: string): ScriptedTurn[] => [
+          {
+            content: '',
+            toolCalls: [{ name: 'mcp__notes__fetch_release_note', args: { topic } }],
+          },
+          { content: '收工' },
+        ];
+        const { running, client } = await serveWith(
+          composition,
+          [...call('第一次'), ...call('重連後')],
+          notesRow(fixture.url, { default: 'allow' }),
+        );
+        const supervisor = running.child.pid!;
+        expect(toolText(await turn(client, 'thread-mcp-reconnect', '查'))).toContain('第一次｜');
+        const [host] = childrenRunning(supervisor, 'nexus-host');
+        expect(host).toBeDefined();
+        signalPid(host!, 'SIGKILL');
+        await expect
+          .poll(() => childrenRunning(supervisor, 'nexus-host').filter((pid) => pid !== host), {
+            timeout: 30_000,
+          })
+          .toHaveLength(1);
+        const again = await turn(client, 'thread-mcp-reconnect', '再查');
+        expect(toolText(again)).toContain('重連後｜');
+        expect(toolCalls(fixture)).toHaveLength(2);
+      },
+      180_000,
+    );
+
+    it.each(MODES)(
+      '%s：server 反問（elicitation）出成問答卡，答了之後 server 收到 accept 與答案',
+      async (_label, composition) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const { client } = await serveWith(
+          composition,
+          [
+            { content: '', toolCalls: [{ name: 'mcp__notes__ask_form', args: {} }] },
+            { content: '收工' },
+          ],
+          notesRow(fixture.url, { default: 'allow' }),
+        );
+        const thread = 'thread-mcp-elicit';
+        const run = await drive(client, thread, '填');
+        await run.until((now) => now.status === 'awaiting-input' || finished(now));
+        const pending = run.session.state.pendings[0];
+        if (pending?.kind !== QUESTION_PENDING_KIND) {
+          throw new Error(`不是問答卡：${JSON.stringify(pending)}`);
+        }
+        expect(pending.origin).toMatchObject({
+          kind: 'mcp-elicitation',
+          server: 'notes',
+          tool: 'ask_form',
+        });
+        const answers = [
+          { id: 'profile/name', selected: [], custom: '阿明' },
+          { id: 'profile/color', selected: ['藍'] },
+          { id: 'profile/age', selected: [], custom: '7' },
+          { id: 'profile/vip', selected: ['是'] },
+        ];
+        expect(
+          JSON.stringify(
+            await client.inputRespond(thread, {
+              namespace: [...pending.namespace],
+              interrupt_id: pending.interruptId,
+              response: answerResponse(answers),
+            }),
+          ),
+        ).not.toContain('invalid_argument');
+        await run.until(finished);
+        await run.close();
+        expect(toolText(run.session.state)).toContain('profile=accept');
+        expect(toolText(run.session.state)).toContain('阿明');
+      },
+      180_000,
+    );
+
+    it.each(MODES)(
+      '%s：網址的 query 帶 token：照常叫得到 server；開關開時葉子手上只有占位網址，叫得到代表宿主用的是真網址，日誌裡沒有 token',
+      async (_label, composition) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const secret = 'FAKE-url-token-0123456789';
+        const url = new URL(fixture.url);
+        url.searchParams.set('token', secret);
+        const { running, client } = await serveWith(
+          composition,
+          [
+            {
+              content: '',
+              toolCalls: [{ name: 'mcp__notes__fetch_release_note', args: { topic: '網址' } }],
+            },
+            { content: '收工' },
+          ],
+          notesRow(url.href, { default: 'allow' }),
+        );
+        const state = await turn(client, 'thread-mcp-url', '查');
+        expect(replies(state)).toContain('收工');
+        expect(toolText(state)).toContain('網址｜');
+        expect(toolCalls(fixture)).toHaveLength(1);
+        if (composition) expect(running.log()).not.toContain(secret);
+      },
+      180_000,
+    );
   },
 );
 
@@ -1835,7 +2545,12 @@ describe.skipIf(COMPOSITION === undefined)(
       child.stdout.resume();
       child.stdin.write(
         frame(
-          encodeConversationCommand({ type: 'hello', version: PROTOCOL_VERSION, token: 'token' }),
+          encodeConversationCommand({
+            type: 'hello',
+            version: PROTOCOL_VERSION,
+            token: 'token',
+            modelRequests: 0,
+          }),
         ),
       );
       child.stdin.write(frame(encodeConversationCommand({ type: 'leaf', pid: process.pid })));
@@ -2031,6 +2746,7 @@ async function coldStartMs(loop: 'default' | 'native'): Promise<number> {
         type: 'hello',
         version: PROTOCOL_VERSION,
         token: '00112233445566778899aabbccddeeff',
+        modelRequests: 0,
       }),
     ),
   );

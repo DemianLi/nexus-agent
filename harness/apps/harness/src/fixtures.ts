@@ -56,12 +56,17 @@ import type { Account } from './accounts/account-file.js';
 import { AccountStore } from './accounts/account-store.js';
 import { LoginSessions } from './accounts/login-sessions.js';
 import { accountPolicyConfigSchema } from './settings/account-policy.js';
-import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
+import { loadPluginConfig, modelRowOf, serveShippedConfigPath } from './plugin-config.js';
 import type { WireMessage } from './log-derived-history.fixture.js';
 import type { PluginConfigSources } from './plugin-config.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { SCRIPT_MODEL_ID } from '@nexus/model';
+import { LIVE_MODEL_ID } from '@nexus/model';
+import { liveModelServices } from '@nexus/plugin-model-live';
+import type { LiveModelConfig } from '@nexus/model';
+import { liveModelSource } from './model-rows.js';
+import type { LiveModelSource } from './model-rows.js';
 import { serverLogBody, serverLogLevel } from './server-log-line.js';
-import { scriptedModelPlugin } from './settings/scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import type { AttachSessions, SessionAttachers } from './session-attach.js';
 import { createWireHandler } from './wire-handler.js';
@@ -274,7 +279,7 @@ export async function shippedModelRow(): Promise<PluginEntry> {
 }
 
 /**
- * 在出貨清單上**換一顆腳本模型**：插一列腳本提供者（`#settings/scripted-model`，腳本當 config）、把
+ * 在出貨清單上**換一顆腳本模型**：照清單上 `cli-script` 那一列（`@nexus/plugin-model-script`）再插一列、腳本當 config，把
  * `agent-default-model` 指過去——跟 `serve-scripted-provider.test.ts` 那份 patch 的形狀一樣，只是這裡直接改條目、不經檔案。
  *
  * **給「要在產品組裝（`createCliAgent`）上跑一條自訂工具回合」的測試**：
@@ -284,7 +289,7 @@ export async function shippedModelRow(): Promise<PluginEntry> {
  * @param plugins - 底下那份清單，通常是 {@link shippedPlugins}。
  * @param turns - 腳本。
  * @returns 換好模型的清單，原清單不動。
- * @throws {Error} 清單上找不到選擇列——出貨清單改了名，這裡要跟著改，不要靜靜退回出貨的腳本。
+ * @throws {Error} 清單上找不到選擇列或 `cli-script` 那一列——出貨清單改了名，這裡要跟著改，不要靜靜退回出貨的腳本。
  */
 export function withScriptedModel(
   plugins: readonly PluginEntry[],
@@ -298,7 +303,10 @@ export function withScriptedModel(
     return { ...entry, config: { provider: providerId } };
   });
   if (!selected) throw new Error('清單上沒有 agent-default-model 那一列，換不了模型');
-  return [...rows, { id: providerId, plugin: scriptedModelPlugin, config: { turns } }];
+  // 照抄那一列的條目、只換 id 與 config：沒有樹的清單（`shippedPlugins()` 那幾份）上，供應端的服務在建模型時照條目的 config 就地建（`modelRowOf`）。
+  const script = plugins.find((entry) => modelRowOf(entry)?.manifestId === SCRIPT_MODEL_ID);
+  if (script === undefined) throw new Error(`清單上沒有 ${SCRIPT_MODEL_ID} 那一列，換不了模型`);
+  return [...rows, { ...script, id: providerId, config: { turns } }];
 }
 
 /**
@@ -1016,4 +1024,14 @@ export function useCleanup() {
       return resource;
     },
   };
+}
+
+/**
+ * 一份 `live-model` 設定的模型來源：插件的 `liveModelServices` 直接包成 {@link LiveModelSource}，不搭樹。
+ * 給「拿一份手寫的 live 設定建模型、型錄或模型選擇」的測試；跟組裝根經清單那一列取到的是同一個插件的服務。
+ *
+ * @param config - 驗過的 `live-model` 設定。
+ */
+export function liveSourceOf(config: LiveModelConfig): LiveModelSource {
+  return liveModelSource(LIVE_MODEL_ID, liveModelServices(config));
 }

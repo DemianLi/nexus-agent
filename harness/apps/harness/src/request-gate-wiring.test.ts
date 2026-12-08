@@ -34,7 +34,10 @@ import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
 import { RequestGate } from './request-gate.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
+import { liveSourceOf } from './fixtures.js';
+import { SupervisorRequestGate } from './supervisor-request-gate.js';
+import { OWNER_PRINCIPAL } from './wire-principal.js';
 
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
 const A = 'model-a';
@@ -256,6 +259,29 @@ describe('serve --live：每個建模型的地方都從全機那一份閘取名�
     expect(line).toContain('LOCAL_CAPACITY');
   });
 
+  it('per-thread 的對話行程用監督行程那一份閘（起動期叫一次），不照自己的 live-model 建行程內的閘', async () => {
+    endpoint = await startEndpoint();
+    const directory = await mkdtemp(join(tmpdir(), 'nx-'));
+    const gates: SupervisorRequestGate[] = [];
+    running = (await runServe({
+      argv: ['--live', '--patch', await patchFor(endpoint.baseUrl, { title: false, cap: 1 })],
+      log: bodyLog(logged),
+      env: {},
+      conversation: {
+        socketPath: join(directory, 's'),
+        auth: { authenticate: () => OWNER_PRINCIPAL },
+        boundThread: () => undefined,
+        onTurn: () => undefined,
+        requestGate: (warn) => {
+          const gate = new SupervisorRequestGate(warn);
+          gates.push(gate);
+          return gate;
+        },
+      },
+    })) as RunningServe;
+    expect(gates).toHaveLength(1);
+  });
+
   it('沒設 maxConcurrentRequests：起動印「不限」，兩條 thread 的請求同時到端點（與今天一樣，不排隊）', async () => {
     const { client, endpoint: fake } = await boot({ title: false });
     expect(logged).toContain('模型請求並行上限：不限');
@@ -412,7 +438,7 @@ describe('liveSubagentModelFor：背景子代理指定的模型也受閘管', ()
         models: [entry(A), entry(B)],
       });
       const gate = new RequestGate({ maxConcurrent: 1, maxWaitMs: 60_000 });
-      const make = liveSubagentModelFor(liveModel, undefined, gate);
+      const make = liveSubagentModelFor(liveSourceOf(liveModel), undefined, gate);
       const model = make({ model: B, ...(effort !== undefined && { effort }) }) as unknown as {
         invoke(messages: HumanMessage[]): Promise<unknown>;
       };
@@ -435,7 +461,7 @@ describe('liveSubagentModelFor：背景子代理指定的模型也受閘管', ()
       models: [entry(A), entry(B)],
     });
     const model = liveSubagentModelFor(
-      liveModel,
+      liveSourceOf(liveModel),
       undefined,
       undefined,
     )({ model: B }) as unknown as {

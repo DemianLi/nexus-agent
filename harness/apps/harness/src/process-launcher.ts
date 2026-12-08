@@ -27,11 +27,14 @@ import { parseArgs } from 'node:util';
 import type { AgentLoopKind } from '@nexus/core';
 
 import { resolveHarnessHome } from './harness-home.js';
+import { CREDENTIALS_FILE } from './credentials.js';
+import { hostMcpServers, type HostMcpServer } from './host-mcp-servers.js';
 import { hostPluginRows, writeHostPluginsFile } from './host-plugins-file.js';
 import { findNativeBinary } from './native-binary.js';
 import { loadLaunchEnv, processLaunchEnv, type LaunchEnvironment } from './launch-env.js';
 import { KERNEL_TREE_FILE, writeKernelTreeFile } from './kernel-tree.js';
 import { composeDefaultEntries } from './plugin-config.js';
+import { liveModelConfigSchema } from '@nexus/model';
 import { threadCapacityConfigSchema } from './settings/thread-capacity.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { PROCESS_MODEL_ENTRY_NAME, processModelConfigSchema } from './settings/process-model.js';
@@ -221,7 +224,22 @@ export function idleEvictAfterMs(entries: readonly ConfigEntry[]): number {
   return parsed.data.idleEvictAfterMs;
 }
 
+/**
+ * `live-model` 那一列的模型請求並行上限（`maxConcurrentRequests`）與排隊上限（`maxWaitMs`），交給監督行程數全機（`--model-requests`、
+ * `--model-request-wait-ms`）。per-thread 下對話行程不看自己讀到的這兩格，只照監督行程 `hello` 給的上限：啟動器在這裡讀一次，前後起的對話行程才不會各讀到不同的值。
+ * 沒設上限（出廠）是 `undefined`；那一列寫壞了也是 `undefined`，交給 `runServe` 照 single 的規則報（帶 `--live` 起不來，沒帶只印警告）。
+ */
+export function modelRequestLimit(
+  entries: readonly ConfigEntry[],
+): { readonly limit: number; readonly waitMs: number } | undefined {
+  const found = entries.find((entry) => entry.name === LIVE_MODEL_ENTRY_NAME);
+  const parsed = liveModelConfigSchema.safeParse(found?.config ?? {});
+  if (!parsed.success || parsed.data.maxConcurrentRequests === undefined) return undefined;
+  return { limit: parsed.data.maxConcurrentRequests, waitMs: parsed.data.maxWaitMs };
+}
+
 const THREAD_CAPACITY_ENTRY_NAME = '#settings/thread-capacity';
+const LIVE_MODEL_ENTRY_NAME = '@nexus/plugin-model-live';
 const SESSION_PERSISTENCE_ENTRY_NAME = '@nexus/core/session-persistence';
 
 /** 從這個模組往上找產物裡的監督行程；找法與舊位置報錯見 {@link findNativeBinary}。 */
@@ -302,6 +320,8 @@ export interface SupervisorLaunchInput {
   readonly startTimeoutMs?: number;
   /** 組合行程執行檔的路徑；給了就帶 `--composition`，省略就不帶。 */
   readonly composition?: string;
+  /** 全機的模型請求並行上限與排隊上限（毫秒），見 {@link modelRequestLimit}；省略就不帶，監督行程不限。 */
+  readonly modelRequests?: { readonly limit: number; readonly waitMs: number };
   /**
    * 組合行程的期望樹檔（{@link KERNEL_TREE_FILE}，宿主提供的服務）。`--composition-arg --tree` 要 {@link SupervisorLaunchInput.composition} 也有給才帶；
    * `--kernel` 只看這一欄，所以只在 `composition` 有給時給它，否則對話行程沒有 `--pair-socket`、起不來。
@@ -359,6 +379,14 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
             '--host',
             input.host,
             ...each('--host-arg', ['--plugins', join(input.home, HOST_PLUGINS_FILE)]),
+          ]),
+      ...(input.modelRequests === undefined
+        ? []
+        : [
+            '--model-requests',
+            String(input.modelRequests.limit),
+            '--model-request-wait-ms',
+            String(input.modelRequests.waitMs),
           ]),
       ...(input.composition === undefined ? [] : ['--composition', input.composition]),
       ...(input.composition === undefined || input.kernelTree === undefined
@@ -418,17 +446,10 @@ export function resolveProcessModel(context: LaunchContext): {
   readonly idleMs?: number;
   readonly startTimeoutMs?: number;
   readonly composition?: true;
+  readonly modelRequests?: { readonly limit: number; readonly waitMs: number };
 } {
   if (isPrintOnly(context.argv)) return { mode: 'single' };
-  const { patch } = parseArgs({
-    args: [...context.argv],
-    options: { patch: { type: 'string', multiple: true } },
-    strict: false,
-    allowPositionals: true,
-  }).values;
-  const patches = Array.isArray(patch)
-    ? patch.filter((value): value is string => typeof value === 'string')
-    : undefined;
+  const patches = patchesOf(context.argv);
   let entries: readonly ConfigEntry[];
   try {
     // 警告不在這裡印：`runServe` 疊同一份清單時會印一次，這裡再印就是兩次。
@@ -460,6 +481,7 @@ export function resolveProcessModel(context: LaunchContext): {
     );
   }
   const idleMs = mode !== 'per-thread' ? undefined : idleEvictAfterMs(entries);
+  const modelRequests = mode !== 'per-thread' ? undefined : modelRequestLimit(entries);
   return {
     mode,
     ...(setting.supervisorBinary !== undefined && { supervisorBinary: setting.supervisorBinary }),
@@ -467,7 +489,31 @@ export function resolveProcessModel(context: LaunchContext): {
     ...(mode === 'per-thread' &&
       setting.startTimeoutMs !== undefined && { startTimeoutMs: setting.startTimeoutMs }),
     ...(mode === 'per-thread' && setting.composition && { composition: true as const }),
+    ...(modelRequests !== undefined && { modelRequests }),
   };
+}
+
+function patchesOf(argv: readonly string[]): readonly string[] | undefined {
+  const { patch } = parseArgs({
+    args: [...argv],
+    options: { patch: { type: 'string', multiple: true } },
+    strict: false,
+    allowPositionals: true,
+  }).values;
+  return Array.isArray(patch)
+    ? patch.filter((value): value is string => typeof value === 'string')
+    : undefined;
+}
+
+function compositionMcpServers(context: LaunchContext): Readonly<Record<string, HostMcpServer>> {
+  const patches = patchesOf(context.argv);
+  const entries = composeDefaultEntries({
+    serve: true,
+    env: context.env,
+    warn: () => {},
+    ...(patches !== undefined && { patches }),
+  });
+  return hostMcpServers(entries, context.cwd ?? process.cwd());
 }
 
 /**
@@ -534,7 +580,14 @@ export function launchProcessModel(context: LaunchContext): false {
   // 宿主的插件清單每次啟動照當下的環境重寫（整份歸 harness，`host-plugins-file.ts`）。
   writeHostPluginsFile(
     join(home, HOST_PLUGINS_FILE),
-    hostPluginRows(context.env, context.cwd ?? process.cwd(), proxyLaunchEnv(context, home)),
+    hostPluginRows(
+      context.env,
+      context.cwd ?? process.cwd(),
+      proxyLaunchEnv(context, home),
+      composition === undefined
+        ? undefined
+        : { servers: compositionMcpServers(context), credentials: join(home, CREDENTIALS_FILE) },
+    ),
   );
   const kernelTree = { file: join(home, KERNEL_TREE_FILE) };
   if (composition !== undefined) writeKernelTreeFile(kernelTree.file);
@@ -550,6 +603,7 @@ export function launchProcessModel(context: LaunchContext): false {
     serveArgv: context.argv,
     ...(model.idleMs !== undefined && { idleMs: model.idleMs }),
     ...(model.startTimeoutMs !== undefined && { startTimeoutMs: model.startTimeoutMs }),
+    ...(model.modelRequests !== undefined && { modelRequests: model.modelRequests }),
     ...(composition !== undefined && { composition }),
     ...(composition !== undefined && { kernelTree }),
     ...(sessionLogRoot !== undefined && { sessionLogRoot }),

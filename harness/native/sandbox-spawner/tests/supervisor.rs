@@ -12,8 +12,8 @@ use common::temp_dir;
 use nexus_sandbox_spawner::protocol::{frame, take_frame};
 use nexus_sandbox_spawner::supervisor::sweep;
 use nexus_sandbox_spawner::supervisor_protocol::{
-    decode_front_event, encode_front_request, DeathCause, FrontEvent, FrontRequest, OpenMode,
-    PROTOCOL_VERSION,
+    decode_front_event, encode_front_request, DeathCause, FrontEvent, FrontRequest,
+    McpProbeOutcome, OpenMode, FRONT_EXIT_START, PROTOCOL_VERSION,
 };
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt;
@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 
 const SUPERVISOR: &str = env!("CARGO_BIN_EXE_nexus-supervisor");
 const WAIT: Duration = Duration::from_secs(20);
+
+const FRONT_EXIT_FILE: &str = "front-exit";
 
 fn example(name: &str) -> PathBuf {
     Path::new(SUPERVISOR)
@@ -90,6 +92,8 @@ struct Options {
     env: Vec<(&'static str, PathBuf)>,
     /// `--composition`；`None` 是一條對話一個行程。
     composition: Option<PathBuf>,
+    /// 最先起的幾個前台不連進來，依序直接以這些碼結束（[`Harness::front_exits_next_with`]）；不是空的，`Harness::start` 就不等前台連進來。
+    front_exits: Vec<i32>,
 }
 
 impl Default for Options {
@@ -108,6 +112,7 @@ impl Default for Options {
             host: None,
             env: Vec::new(),
             composition: None,
+            front_exits: Vec::new(),
         }
     }
 }
@@ -143,7 +148,13 @@ impl Harness {
         cmd.arg("--front")
             .arg(example("fake_front"))
             .arg("--front-arg")
-            .arg(dir.join("front.sock"));
+            .arg(dir.join("front.sock"))
+            .arg("--front-arg")
+            .arg(dir.join(FRONT_EXIT_FILE));
+        if !options.front_exits.is_empty() {
+            let codes: Vec<String> = options.front_exits.iter().map(i32::to_string).collect();
+            std::fs::write(dir.join(FRONT_EXIT_FILE), codes.join("\n")).unwrap();
+        }
         cmd.arg("--conversation").arg(&options.conversation);
         for arg in &options.conversation_args {
             cmd.arg("--conversation-arg").arg(arg);
@@ -215,8 +226,14 @@ impl Harness {
             answer_stop_admission: options.answer_stop_admission,
             front_token: Vec::new(),
         };
-        harness.accept_front();
+        if options.front_exits.is_empty() {
+            harness.accept_front();
+        }
         harness
+    }
+
+    fn front_exits_next_with(&self, code: i32) {
+        std::fs::write(self.dir.join(FRONT_EXIT_FILE), code.to_string()).unwrap();
     }
 
     fn pid(&self) -> u32 {
@@ -282,6 +299,26 @@ impl Harness {
             thread_id: thread.as_bytes().to_vec(),
             interrupt_id: b"i-1".to_vec(),
         });
+    }
+
+    fn mcp_probe(&mut self, request: u32, name: &str) {
+        self.request(&FrontRequest::McpProbe {
+            request,
+            name: name.as_bytes().to_vec(),
+        });
+    }
+
+    fn mcp_probed(&mut self, request: u32) -> McpProbeOutcome {
+        loop {
+            match self.event() {
+                FrontEvent::McpProbed {
+                    request: got,
+                    outcome,
+                } if got == request => return outcome,
+                FrontEvent::Up { .. } | FrontEvent::Down { .. } => {}
+                other => panic!("要 {request} 的 mcp-probed，拿到 {other:?}"),
+            }
+        }
     }
 
     fn request(&mut self, request: &FrontRequest) {
@@ -874,6 +911,74 @@ fn restarted_front_hears_up_for_every_live_conversation() {
         .contains("\"exit_code\":0"));
     // 對話行程沒受影響：還是同一個。
     assert_eq!(h.up("a"), a);
+}
+
+fn front_lines(h: &Harness) -> Vec<String> {
+    h.audit()
+        .into_iter()
+        .filter(|line| line.contains("\"role\":\"front\""))
+        .collect()
+}
+
+#[test]
+fn a_front_that_fails_to_start_stops_everything_with_6_without_restarting_it() {
+    let mut h = Harness::start(Options {
+        front_exits: vec![FRONT_EXIT_START],
+        extra: vec!["--warm", "1"],
+        ..Options::default()
+    });
+    assert_eq!(h.wait_exit().code(), Some(6));
+    let fronts = front_lines(&h);
+    assert_eq!(fronts.len(), 1, "只起過一次：{fronts:?}");
+    assert!(
+        fronts[0].contains(&format!("\"exit_code\":{FRONT_EXIT_START}"))
+            && fronts[0].contains("起動失敗"),
+        "{fronts:?}"
+    );
+    assert!(
+        supervisor_stderr(&h).contains("前台起動就失敗了，整台停機"),
+        "{}",
+        supervisor_stderr(&h)
+    );
+}
+
+#[test]
+fn a_front_start_failure_after_another_exit_restarts_it() {
+    let mut h = Harness::start(Options {
+        front_exits: vec![1, FRONT_EXIT_START],
+        ..Options::default()
+    });
+    h.accept_front();
+    assert!(h.child.try_wait().unwrap().is_none(), "監督行程不該停");
+    let fronts = front_lines(&h);
+    assert_eq!(fronts.len(), 2, "{fronts:?}");
+    assert!(fronts[0].contains("\"exit_code\":1"), "{fronts:?}");
+    assert!(
+        fronts[1].contains(&format!("\"exit_code\":{FRONT_EXIT_START}")),
+        "{fronts:?}"
+    );
+}
+
+#[test]
+fn a_front_start_failure_after_the_front_was_up_restarts_it() {
+    let mut h = Harness::start(Options::default());
+    let a = h.up("a");
+    h.front_exits_next_with(FRONT_EXIT_START);
+    h.front = None;
+    h.accept_front();
+    assert_eq!(
+        h.event(),
+        FrontEvent::Up {
+            thread_id: b"a".to_vec(),
+            socket: a.as_os_str().as_encoded_bytes().to_vec(),
+        }
+    );
+    let fronts = front_lines(&h);
+    assert_eq!(fronts.len(), 2, "{fronts:?}");
+    assert!(
+        fronts[1].contains(&format!("\"exit_code\":{FRONT_EXIT_START}")),
+        "{fronts:?}"
+    );
 }
 
 #[test]
@@ -3712,6 +3817,56 @@ fn an_approval_for_a_composition_that_is_stopping_is_answered_at_once() {
     kill(pid, libc::SIGKILL);
 }
 
+const NO_HOST: &str = "組合行程沒帶 --host-socket，沒有宿主可問";
+
+fn failed_with(outcome: &McpProbeOutcome) -> (String, String) {
+    match outcome {
+        McpProbeOutcome::Failed { code, message } => (
+            String::from_utf8_lossy(code).into_owned(),
+            String::from_utf8_lossy(message).into_owned(),
+        ),
+        other => panic!("要 failed，拿到 {other:?}"),
+    }
+}
+
+#[test]
+fn an_mcp_probe_without_composition_is_answered_at_once() {
+    let mut h = Harness::start(Options::default());
+    h.mcp_probe(1, "docs");
+    let (code, message) = failed_with(&h.mcp_probed(1));
+    assert_eq!(code, "service_error");
+    assert!(message.contains("--composition"), "{message}");
+}
+
+#[test]
+fn an_mcp_probe_waits_for_a_composition_and_its_answer_comes_back() {
+    let mut h = Harness::start(paired());
+    h.mcp_probe(7, "docs");
+    h.ensure("a");
+    assert_eq!(
+        failed_with(&h.mcp_probed(7)),
+        ("service_error".to_string(), NO_HOST.to_string())
+    );
+}
+
+#[test]
+fn an_mcp_probe_is_handed_on_when_its_composition_dies_before_answering() {
+    let mut h = Harness::start(paired());
+    let socket = h.up("a");
+    let pid = composition_pid(&h, &socket);
+    kill(pid, libc::SIGSTOP);
+    h.mcp_probe(3, "docs");
+    // 前台的請求照序處理：這一則當場回，回來時試連已經交給停住的那一個了。
+    h.approve(9, "no-such-thread");
+    assert_eq!(h.event(), approved(9, false));
+    kill(pid, libc::SIGKILL);
+    h.ensure("b");
+    assert_eq!(
+        failed_with(&h.mcp_probed(3)),
+        ("service_error".to_string(), NO_HOST.to_string())
+    );
+}
+
 /// 組合行程的 `hello` 宣告 loop 在自己這裡（拿假對話行程當組合行程）：`protocol`，葉子不起。
 #[test]
 fn a_composition_that_claims_the_loop_is_down_protocol() {
@@ -4986,4 +5141,173 @@ fn l1_a_descendant_that_calls_setsid_is_out_of_reach() {
     kill(grandchild_pid(&file) as u32, libc::SIGKILL);
     finish(h);
     assert!(survived, "自己開 session 的後代不在掃描範圍");
+}
+
+/// `done` 在 `within` 之內一直不成立。只拿來斷言「沒有發生」：一成立就回 `false`，機器慢不會誤報。
+fn stays_false(within: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline {
+        if done() {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    !done()
+}
+
+fn logged(socket: &Path, line: &str) -> bool {
+    log(socket).iter().any(|l| l == line)
+}
+
+#[test]
+fn model_requests_count_across_conversations_and_a_killed_holder_hands_its_slots_on() {
+    let mut h = harness_with(vec!["--model-requests", "2"]);
+    let a = h.up("a,acquire:1,acquire:2");
+    assert!(
+        wait_until(|| logged(&a, "granted 1") && logged(&a, "granted 2")),
+        "{:?}",
+        raw_log(&a)
+    );
+    assert!(raw_log(&a).contains(&"model-requests 2".to_string()));
+    assert!(
+        supervisor_stderr(&h).contains("模型請求並行上限：2（全機"),
+        "{}",
+        supervisor_stderr(&h)
+    );
+    let b = h.up("b,acquire:1");
+    assert!(
+        stays_false(Duration::from_millis(500), || logged(&b, "granted 1")),
+        "{:?}",
+        log(&b)
+    );
+    kill(logged_pid(&a, "pid") as u32, libc::SIGKILL);
+    assert_eq!(h.down_of("a,acquire:1,acquire:2"), DeathCause::Crash);
+    assert!(wait_until(|| logged(&b, "granted 1")), "{:?}", log(&b));
+    kill(h.pid(), libc::SIGTERM);
+    assert!(h.wait_exit().success());
+}
+
+#[test]
+fn a_model_request_queued_past_the_wait_times_out() {
+    let mut h = harness_with(vec![
+        "--model-requests",
+        "1",
+        "--model-request-wait-ms",
+        "200",
+    ]);
+    let a = h.up("a,acquire:1");
+    assert!(wait_until(|| logged(&a, "granted 1")));
+    let b = h.up("b,acquire:7");
+    assert!(
+        wait_until(|| logged(&b, "timed-out 7 1 1 1")),
+        "{:?}",
+        log(&b)
+    );
+    assert!(!logged(&b, "granted 7"));
+    kill(h.pid(), libc::SIGTERM);
+    assert!(h.wait_exit().success());
+}
+
+#[test]
+fn at_shutdown_a_queued_model_request_ends_without_a_slot() {
+    let mut h = harness_with(vec!["--model-requests", "1"]);
+    let a = h.up("a,acquire:1");
+    assert!(wait_until(|| logged(&a, "granted 1")));
+    let b = h.up("b,acquire:1");
+    assert!(stays_false(Duration::from_millis(300), || logged(
+        &b,
+        "granted 1"
+    )));
+    kill(h.pid(), libc::SIGTERM);
+    assert!(h.wait_exit().success());
+    assert!(logged(&b, "eof"), "{:?}", log(&b));
+    assert!(!logged(&b, "granted 1"), "{:?}", log(&b));
+}
+
+#[test]
+fn without_the_flag_the_hello_carries_no_limit_and_acquire_is_granted_at_once() {
+    let mut h = Harness::start(Options::default());
+    let a = h.up("a,acquire:1,acquire:2,acquire:3");
+    assert!(wait_until(|| logged(&a, "granted 3")), "{:?}", log(&a));
+    assert!(!raw_log(&a).iter().any(|l| l.starts_with("model-requests")));
+    assert!(
+        supervisor_stderr(&h).contains("模型請求並行上限：不限"),
+        "{}",
+        supervisor_stderr(&h)
+    );
+    kill(h.pid(), libc::SIGTERM);
+    assert!(h.wait_exit().success());
+}
+
+/// 只印量測、不斷言：每個模型請求取名額的管線來回（`acquire` 到 `granted`）與監督行程多吃的 CPU。
+/// `cargo test --test supervisor model_request_round_trip -- --ignored --nocapture`。
+#[test]
+#[ignore = "量測，只印數字"]
+fn model_request_round_trip_and_supervisor_cpu() {
+    const ROUNDS: u32 = 20_000;
+    for extra in [vec![], vec!["--model-requests", "8"]] {
+        let gated = !extra.is_empty();
+        let mut h = harness_with(extra);
+        let thread = format!("r,roundtrip:{ROUNDS}");
+        let before = cpu_ticks(h.pid());
+        let started = Instant::now();
+        let socket = h.up(&thread);
+        let mut line = None;
+        assert!(wait_until(|| {
+            line = log(&socket)
+                .into_iter()
+                .find(|l| l.starts_with("roundtrip "));
+            line.is_some()
+        }));
+        let elapsed = started.elapsed();
+        let ticks = cpu_ticks(h.pid()) - before;
+        // SAFETY：只讀常數。
+        let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
+        println!(
+            "gate={gated} {} ；牆鐘 {:?}；監督行程 CPU {:.0} ms（每千次 {:.2} ms）",
+            line.unwrap(),
+            elapsed,
+            ticks as f64 / hz * 1000.0,
+            ticks as f64 / hz * 1000.0 / f64::from(ROUNDS) * 1000.0
+        );
+        kill(h.pid(), libc::SIGTERM);
+        assert!(h.wait_exit().success());
+    }
+}
+
+/// 組合行程的 `hello` 也帶模型請求上限（拿假對話行程當組合行程：不宣告 loop、不連橋，只記收到的 `hello`）。葉子的紀錄是 `.l.sock.log`，不算。
+#[test]
+fn the_composition_hello_carries_the_model_request_limit_too() {
+    let mut h = Harness::start(Options {
+        composition: Some(example("fake_conversation")),
+        extra: vec![
+            "--model-requests",
+            "3",
+            "--composition-arg",
+            "--no-loop",
+            "--composition-arg",
+            "--no-register",
+        ],
+        ..Options::default()
+    });
+    h.ensure("a");
+    let run = h.dir.join("run");
+    let heard = || {
+        std::fs::read_dir(&run)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                let name = path.to_string_lossy();
+                name.ends_with(".sock.log") && !name.ends_with(".l.sock.log")
+            })
+            .any(|path| {
+                std::fs::read_to_string(path)
+                    .unwrap_or_default()
+                    .lines()
+                    .any(|line| line == "model-requests 3")
+            })
+    };
+    assert!(wait_until(heard));
 }

@@ -53,7 +53,8 @@ interface NexusSignInError extends Error {
 interface NexusTicketNeededDetail {
   /**
    * - `expiring`：到期前 60 秒（照 serve 的時鐘）；換票當下剩不到兩分鐘時，在剩一半的時候；
-   * - `unauthorized`：請求被 401 擋下：瀏覽器上沒有有效的會話 cookie，例如嵌入 cookie 已經過期、被撤掉，或還沒換過票、也沒有主機擁有者登入的那顆。
+   * - `unauthorized`：請求被 401 擋下：瀏覽器上沒有有效的會話 cookie，例如嵌入 cookie 已經過期、被撤掉，或還沒換過票、也沒有帳號登入的那顆。
+   *   帳號登入的 cookie 是有效的，不發這個事件：開發者管理員以外的帳號（role `user`、`buyer-admin`）在元件裡開對話被擋，回的是 `thread_not_owned`。
    */
   readonly reason: 'expiring' | 'unauthorized';
   /** `expiring` 才有：目前這顆 cookie 的到期時間，同 `signIn` resolve 的那個。 */

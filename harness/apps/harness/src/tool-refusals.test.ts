@@ -52,6 +52,7 @@ describe('拒絕在日誌上記成錯誤', () => {
   it('goal：域的拒絕帶域的碼，參數不成形帶工具層的碼', async () => {
     let serial = 0;
     const { agent, attachSession, dispose } = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({
         turns: [
           {
@@ -109,6 +110,7 @@ describe('拒絕在日誌上記成錯誤', () => {
       },
     };
     const { agent, attachSession, dispose } = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({
         turns: [
           {
@@ -150,6 +152,7 @@ describe('拒絕在日誌上記成錯誤', () => {
    */
   it('挑不出哪一份：回給模型的是錯誤，兩份日誌上什麼都沒有', async () => {
     const { agent, attachSession, dispose } = await createNexusAgent({
+      historySource: 'state',
       model: new ScriptedChatModel({
         turns: [
           {

@@ -31,7 +31,6 @@ import { parse as parseYaml } from 'yaml';
 
 import { greenManifestSpecifiers } from './conformance-coverage.js';
 import { CONFIG_FORM_GAPS } from './kernel-conformance-config-form.js';
-import { asTreeModule, isTreeModule } from './cordis-system-prompt.js';
 import { isFunctionPluginModule } from './plugin-host.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import type { RowRule } from './plugin-row-rules.js';
@@ -146,7 +145,7 @@ export async function loadPluginNamespaces(
   const loaded = new Map<string, LoadedNamespace>();
   for (const pkg of packages) {
     try {
-      const namespace: unknown = asTreeModule(await import(pathToFileURL(pkg.entry).href));
+      const namespace: unknown = await import(pathToFileURL(pkg.entry).href);
       loaded.set(pkg.dir, { kind: 'loaded', namespace });
     } catch (error) {
       loaded.set(pkg.dir, {
@@ -297,12 +296,9 @@ export function callsCheckConformance(sourceText: string, fileName = 'file.test.
   return called;
 }
 
-function conformanceViolations(root: string, pkg: PluginPackage, namespace: unknown): string[] {
+function conformanceViolations(root: string, pkg: PluginPackage): string[] {
   const packageDir = resolve(root, pkg.dir);
   const files = testFilesOf(packageDir);
-  if (isTreeModule(namespace)) {
-    files.push(resolve(root, 'harness/apps/harness/src/cordis-system-prompt.test.ts'));
-  }
   const has = files.some((file) => callsCheckConformance(readFileSync(file, 'utf8'), file));
   if (has) return [];
   return [
@@ -450,12 +446,8 @@ const BASE_SETTINGS = [
   'process-model',
 ] as const;
 
-const TO_PLUGINS = ['live-model', 'cli-script'] as const;
-
 export const NON_FUNCTION_ROWS: Readonly<Record<string, RowDestination>> = Object.fromEntries([
   ...BASE_SETTINGS.map((id) => [id, 'base-setting'] as const),
-  ...TO_PLUGINS.map((id) => [id, 'plugin'] as const),
-  ['history-source', 'removed'] as const,
 ]);
 
 export const CONFIG_FORM_VIOLATIONS: readonly SwitchGateViolation[] = CONFIG_FORM_GAPS.map(
@@ -546,7 +538,7 @@ async function packageViolations(input: SwitchGateInput): Promise<SwitchGateViol
     if (!v2 && !migrated) continue;
     push('scripts', scriptViolations(pkg));
     push('lint', await lintViolations(input.root, pkg));
-    if (migrated) push('conformance', conformanceViolations(input.root, pkg, result.namespace));
+    if (migrated) push('conformance', conformanceViolations(input.root, pkg));
     else if (!input.coverage.has(pkg.name)) push('conformance', [missingCoverage(pkg.name)]);
   }
   return violations;

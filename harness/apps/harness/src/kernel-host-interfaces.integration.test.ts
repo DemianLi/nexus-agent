@@ -6,6 +6,7 @@
 import { PairClient } from '@nexus/host-bridge';
 import { manifest as echoManifest, plugin as echoPlugin } from '@nexus/plugin-echo';
 import { manifest as mcpManifest, plugin as mcpPlugin } from '@nexus/plugin-mcp';
+import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/tools';
 import { leafShapeOf } from '@nexus/sdk/v2';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -101,7 +102,7 @@ describe.skipIf(BIN === undefined)(
       return { one, joined };
     }
 
-    it('宣告了 provider: host 的 mcp 列：五個介面的 handle 都給，取用過內核授權、這條 thread 沒提供就是 undefined', async () => {
+    it('宣告了 provider: host 的 mcp 列：五個介面的 handle 都給，取用過內核授權；值與 thread 物件無關，只有宿主列與憑證兩樣有值（#2699）', async () => {
       const { one, joined } = await start();
       for (const name of MCP_HOST_INTERFACE_NAMES) {
         // 選配的宿主介面在第一次掛上之後才綁得到時，內核會讓那一列重載一次；取用要用最新那一代的 handle。
@@ -113,11 +114,21 @@ describe.skipIf(BIN === undefined)(
               (value) => (outcome = value),
               () => (outcome = 'rejected'),
             );
-            return outcome === undefined;
+            return outcome !== 'pending' && outcome !== 'rejected';
           },
           () => one.log(),
         );
-        expect(outcome, name).toBeUndefined();
+        if (name === MCP_HOST_ROW_SERVICE) {
+          expect((outcome as (config: object) => unknown)({ serverName: 'notes' }), name).toEqual({
+            serverName: 'notes',
+          });
+        } else if (name === MCP_CREDENTIALS_SERVICE) {
+          expect((outcome as { resolve(name: string): string }).resolve('X'), name).toBe(
+            'credential-held-by-the-host',
+          );
+        } else {
+          expect(outcome, name).toBeUndefined();
+        }
       }
     });
 

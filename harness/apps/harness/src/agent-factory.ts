@@ -114,7 +114,6 @@ import { createToolResultStash } from './tool-result-stash.js';
 import type { StashRoute } from './tool-result-stash.js';
 import type { ToolResultStashOptions } from './tool-result-stash.js';
 import { DEFAULT_RECURSION_LIMIT, RECURSION_LIMIT_SERVICE } from './settings/recursion-limit.js';
-import { DEFAULT_HISTORY_SOURCE, HISTORY_SOURCE_SERVICE } from './settings/history-source.js';
 import { toolResultAsSeen } from './conversation-restore.js';
 import {
   DEFAULT_MAX_PARALLEL_TOOL_CALLS,
@@ -291,7 +290,7 @@ export interface CreateNexusAgentOptions {
   readonly modelUsage?: boolean;
   /**
    * 模型呼叫失敗的整次重打政策（首事件之前與之後共用），原樣轉給
-   * `FoldOptions.streamRetry`。省略（或 `maxRetries` 為 0）就不重打。產品路徑由 `settings/live-model.ts` 的 `retryPolicy` 給。
+   * `FoldOptions.streamRetry`。省略（或 `maxRetries` 為 0）就不重打。產品路徑由 `@nexus/model` 的 `src/live/config.ts` 的 `retryPolicy` 給。
    */
   readonly streamRetry?: StreamRetryOptions;
   /**
@@ -426,15 +425,11 @@ export interface CreateNexusAgentOptions {
    */
   readonly recursionLimit?: number;
   /**
-   * 模型歷史從哪裡來，CLI 的 `--history-source`。由 {@link historyFor}
-   * 的四層決定：明著傳的 > `#settings/history-source` 那一列 > {@link defaultHistorySource} > {@link DEFAULT_HISTORY_SOURCE}。
+   * 模型歷史從哪裡來。省略是 {@link DEFAULT_HISTORY_SOURCE}（`log`）：`log` 要有接著的會話日誌
+   * （`attachSession`），沒有的話第一次模型呼叫就拋。`state`、`shadow` 只給 `state` 對 `log` 並排的測試用，
+   * 產品入口（CLI、serve）走不到。
    */
   readonly historySource?: HistorySource;
-  /**
-   * 呼叫端給的預設：那一列關掉、掉下來時用它。`createCliAgent`（四個入口都走它）給 `log`；裸 `createNexusAgent` 不給，落到
-   * {@link DEFAULT_HISTORY_SOURCE}（`state`，裸組裝不掛日誌）。
-   */
-  readonly defaultHistorySource?: HistorySource;
   /**
    * `shadow` 時比對結果的去處。serve 一台一份、每條 thread 傳同一份；省略時這次組裝自己建一份不往外講的計數。
    */
@@ -657,22 +652,19 @@ function recursionLimitFor(registry: PluginRegistry, options: CreateNexusAgentOp
 }
 
 /**
- * 模型歷史從哪裡來：明著傳的 > 那一列 > 呼叫端給的預設 > {@link DEFAULT_HISTORY_SOURCE}。
- * 這一列關得掉：關掉與沒有那一列落到呼叫端的預設（入口給 `log`），沒給才是 `state`。
+ * 沒傳 {@link CreateNexusAgentOptions.historySource} 時的來源：`log`，root 與子代理各從自己的會話日誌推。
+ * 沒有接著的日誌，第一次模型呼叫就拋，不退回 `state`。
+ */
+export const DEFAULT_HISTORY_SOURCE: HistorySource = 'log';
+
+/**
+ * 模型歷史從哪裡來：明著傳的，沒傳就是 {@link DEFAULT_HISTORY_SOURCE}。
  *
- * @param registry - 已經跑完 `loadPlugins()` 的 registry。
  * @param options - 組裝點自有的那些。
  * @returns 交給 fold 的 `history`。
  */
-function historyFor(
-  registry: PluginRegistry,
-  options: CreateNexusAgentOptions,
-): NonNullable<FoldOptions['history']> {
-  const source =
-    options.historySource ??
-    registry.services.get(HISTORY_SOURCE_SERVICE) ??
-    options.defaultHistorySource ??
-    DEFAULT_HISTORY_SOURCE;
+function historyFor(options: CreateNexusAgentOptions): NonNullable<FoldOptions['history']> {
+  const source = options.historySource ?? DEFAULT_HISTORY_SOURCE;
   if (source === 'state') return { source };
   if (source === 'log') return { source, toolResultAsSeen };
   return {
@@ -808,10 +800,13 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
   const delegation =
     options.backgroundSubagents === undefined
       ? undefined
-      : new BackgroundDelegation({
-          ...options.backgroundSubagents,
-          ...(delegationBaseline !== undefined && { delegationBaseline }),
-        });
+      : new BackgroundDelegation(
+          {
+            ...options.backgroundSubagents,
+            ...(delegationBaseline !== undefined && { delegationBaseline }),
+          },
+          options.historySource ?? DEFAULT_HISTORY_SOURCE,
+        );
 
   // 這次組裝的 fs 把手：**只建這一份**，host-services 提供它（`present`、`submit_record` 的舊路徑從 `registry.services` 讀），
   // `attachSession` 登記進行程級的 fs 查找的也是它——兩邊是同一個物件，fold 填一次、兩邊都讀得到。
@@ -902,7 +897,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       options.attachments === undefined
         ? undefined
         : await options.attachments.readOnlyRoute(attachmentScope, options.toolMode);
-    const history = historyFor(registry, options);
+    const history = historyFor(options);
     const params = foldRegistry(registry, {
       // 工具事件：宿主持有的派發面。沒有監聽者時三顆生產者與圍堵的派發都是直通。
       events: registry.dispatch,

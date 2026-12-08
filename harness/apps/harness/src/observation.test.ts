@@ -61,6 +61,7 @@ async function run(
   options: { policy?: boolean; plugins?: PluginEntry[] } = {},
 ): Promise<{ text: string; status?: string }[]> {
   const { agent, dispose } = await createNexusAgent({
+    historySource: 'state',
     model: new ScriptedChatModel({ turns }),
     backend: new ContainedFilesystemBackend({ rootDir: root }),
     checkpointer: new MemorySaver(),
@@ -283,6 +284,7 @@ describe('先讀後改只在 edit_file 的工具描述講一次（#3017）', () 
     const root = await workspace();
     const model = new ScriptedChatModel({ turns: DONE });
     const { agent, dispose } = await createNexusAgent({
+      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
       plugins: [],

@@ -2,8 +2,10 @@
  * 真實供應商的連線值與**模型型錄**的設定條目（[#545](https://github.com/DemianLi/nexus-agent/issues/545)／
  * [#457](https://github.com/DemianLi/nexus-agent/issues/457)／[#729](https://github.com/DemianLi/nexus-agent/issues/729)）。
  *
- * **這一顆不裝功能，只講設定**，`apply` 是空的，同 `thread-title`／`tool-text` 那幾列。
- * 消費者是 `live-model.ts` 的 `createLiveModel`，只在 `--live` 時才建。
+ * 這一份是 `@nexus/plugin-model-live`（`live-model` 那一列）的 `Config`。插件拿它綁定 `model.provider@1` 的工廠、提供 `model.catalog@1`；
+ * 宿主在起動期也拿同一份 schema 讀那一列（建閘、定位金鑰、重試）。插件不准 import 宿主、宿主不准 import 插件的值，所以 schema 放在這個
+ * 定義套件，兩邊各自 import。建模型的實作是宿主 `live-model.ts` 的 `createLiveModel`，只在 `--live` 時才建。下面提到的 `live-model.ts`、`cli.ts`、
+ * `credentials.ts`、`startup-audit.ts` 都在宿主（`harness/apps/harness/src`）。
  *
  * ## 偏離一：逐次請求解析，退到起動期解一次
  *
@@ -11,9 +13,9 @@
  * 凍在那顆 client 裡；模型 id 寫死 `model: this.model`（`dist/chat_models/completions.cjs:29`），
  * 不看 per-call options。逐次換只能每次重建實例。
  *
- * 所以退到 `startupSetting`：起動期解一次、往下傳一份，同 `#settings/…` 那幾列
+ * 所以退到起動期解一次（宿主的 `startupRowConfig`）、往下傳一份，同 `#settings/…` 那幾列
  * （[#529](https://github.com/DemianLi/nexus-agent/issues/529) 的 A2）。key 的**值**不在這一列：它已經是逐次請求解析
- * （[#730](https://github.com/DemianLi/nexus-agent/issues/730)，`credentials.ts`），跟這裡的「起動期解一次」是兩件事；
+ * （[#730](https://github.com/DemianLi/nexus-agent/issues/730)，宿主的 `credentials.ts`），跟這裡的「起動期解一次」是兩件事；
  * key 的**名字**在這一列（`apiKeyEnv`，見下一節）。
  * 重試政策（偏離二）同樣在起動期解一次、進組裝點的那一份；退避與次數的有界性已經由 `retryModelCall` 自己守，不再依賴
  * 「自己包一層 caller」。
@@ -26,10 +28,10 @@
  * `initialDelayMs` 大於 0、不超過 `MAX_TIMER_DELAY_MS`、不大於 `maxDelayMs`；`jitterRatio` 在 0 到 1；`retryableCodes` 不能
  * 是空陣列、不能有空字串、不能重複；未知欄位拒收。
  *
- * **解出來的政策是凍結的**（[#1603](https://github.com/DemianLi/nexus-agent/issues/1603)，
- * 每條回傳路徑都 `Object.freeze`）：這一份在起動期解一次、全行程的對話共用（`startupSetting`），
- * 誰在執行期對它 `push` 一個碼或改一個數字，所有對話的重試都會跟著變、而且不報錯；凍結之後那一處當場拋 `TypeError`。
- * `readonly` 只在編譯期有效，這一層是執行期的。使用者寫進設定的陣列是複製後才凍結，不會被凍到。
+ * **交給執行期的政策是凍結的**（[#1603](https://github.com/DemianLi/nexus-agent/issues/1603)）：宿主把這一格攤平成
+ * `@nexus/core` 的重試選項時複製再凍結（`live-model-config.ts` 的 `streamRetryOptionsOf`），主模型、標題、摘要器拿到的都是凍結的那一份，
+ * 誰在執行期對它 `push` 一個碼或改一個數字，當場拋 `TypeError`，不會靜靜改到別的對話。`readonly` 只在編譯期有效，這一層是執行期的。
+ * 凍結不放在 schema 上：`.transform` 在設定表單帶不出來（設定表單一致性格），使用者寫進設定的陣列也不會被凍到。
  *
  * **重試只有 `@nexus/core` 的 `retryModelCall` 這一層**：SDK 的 `AsyncCaller` `maxRetries` 恆為 0（`live-model.ts`
  * 的 `onFailedAttempt` 只做分類與回報）。以前兩層各算各的（SDK 6 次＋串流中段 2 次），同一個情境最壞 (1+6)×(1+2) 次請求、
@@ -90,9 +92,9 @@
  * ## 型錄：輸出上限、窗口、收不收圖、怎麼關推理都跟著模型走（#729）
  *
  * 型錄寫成這一列的 `models`
- * 欄位，形狀與逐欄的差異在 `model-catalog.ts` 的檔頭。
+ * 欄位，形狀與逐欄的差異在 `catalog.ts` 的檔頭。
  *
- * - **`modelId` 必須在 `models` 裡**，不在就是載入期失敗，訊息指名 id（那一列的名字由 `startupSetting` 加上）。
+ * - **`modelId` 必須在 `models` 裡**，不在就是載入期失敗，訊息指名 id（那一列的名字由宿主讀設定時加上）。
  *   換 `modelId` 之前，先確認新那一筆的 `maxTokens` 吃得下：預設那顆量過吃得下 16384，
  *   吃不下的模型會每一次呼叫都失敗，沒有任何測試會紅。
  * - **`models` 是整份替換。** patch 只想改預設那一筆的 `maxTokens` 也要把整筆（連 `reasoningEfforts` 與 `compat`）
@@ -120,22 +122,22 @@
  * `apiKeyEnv` 是設定欄位，跟端點同一份設定的兩格，預設 `NVIDIA_API_KEY`（出廠端點是 NVIDIA），出廠行為不變；
  * 把 `baseUrl` 指到公司內部閘道時，金鑰可以叫 `GATEWAY_KEY`，不必借用 `NVIDIA_API_KEY`。
  *
- * - **名字在這一列，值不在**：值照舊每次請求前由憑證服務按名字解析（#730，受管檔 `refs:`、啟動環境、`.env`，順序見 `credentials.ts`），
+ * - **名字在這一列，值不在**：值照舊每次請求前由憑證服務按名字解析（#730，受管檔 `refs:`、啟動環境、`.env`，順序見宿主的 `credentials.ts`），
  *   受管檔改了下一個請求就用新的。名字跟 `baseUrl` 一樣跟著起動期解一次的那一份走（偏離一）。
  * - **形狀**同受管檔 `refs` 的鍵：環境變數形狀（`CREDENTIAL_NAME_PATTERN`），空字串、含空白、含 `=` 都拒收。
  * - **舊位置（程式碼資料夾根目錄）`.env` 的搬家檢查跟著這個名字走**：`loadLiveLaunchEnv` 跑在讀設定之前，所以它不自己判斷，
  *   交出 `assertKeyLocated(name)`，由 serve／CLI 讀完這一列之後用 `apiKeyEnv` 呼叫（「設定要的那把」找不到、舊位置的檔又在，才擋）；
  *   `eval` 不讀這一列，傳預設名字。只有一條路由，所以一列一把金鑰。
  *
- * ## 偏離四：標題要關推理，由 `createLiveModel` 依用途帶型錄條目的寫法
+ * ## 偏離四：標題的推理等級依用途決定，送法照型錄條目的寫法
  *
  * - **「怎麼關推理」放在型錄條目**（`off` 那一級加 `compat.chatTemplateKwargs`）：
  *   寫法跟模型 id 一起換，所以住在同一筆。
- * - **「標題要關推理」依用途在程式裡決定**：僅限條目宣告了 `off` 的，沒宣告的什麼都不加（見
- *   `model-catalog.ts` 的 `off` 那一級）。標題程式只表明用途，由 `createLiveModel` 決定帶什麼（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）。
+ * - **「標題要關推理」依用途在程式裡決定**：僅限條目宣告了 `off` 的；沒宣告的送 `thread-title-llm` 設的等級或條目的 `defaultEffort`
+ *   （`catalog.ts` 的 `titleEffort`）。標題程式只表明用途；等級由組裝端照 `titleEffort` 算出交給 `createLiveModel`（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）。
  *
- * **主請求的送法**：非 `off` 的等級，主請求不送 `chat_template_kwargs`（不送 `thinking.enabled: true`）。沒有量過送與不送是否等價——這台機器沒有 key，量不了——所以維持不送，見
- * `model-catalog.ts` 檔頭。量測與寫法在 `live-model.ts` 的 `DEFAULT_LIVE_MODEL_ENTRY`。
+ * **主請求的送法**：條目沒寫 `defaultEffort`、也沒有選等級時，主請求不送 `chat_template_kwargs`（不送 `thinking.enabled: true`）。
+ * 送與不送不等價（見 `catalog.ts` 檔頭），所以要不要送由型錄逐顆決定，出廠那一筆不寫。量測與寫法在 `defaults.ts` 的 `DEFAULT_LIVE_MODEL_ENTRY`。
  *
  * ## 偏離五：串流中段的失敗整次重打（[#520](https://github.com/DemianLi/nexus-agent/issues/520)）
  *
@@ -147,18 +149,19 @@
  *
  * `maxConcurrentRequests` 是「整台 serve 同時最多幾個模型請求在跑」，名額滿了排隊（FIFO、聽中止訊號），等超過 `maxWaitMs`
  * 就以本機碼 `LOCAL_CAPACITY` 失敗、不重試。我們是多人共用
- * 一把 key，供應商的配額是全機共用的資源。語意與閘為什麼放在模型類別的呼叫方法上，見 `../request-gate.ts` 與 `../gated-chat-openai.ts` 的檔頭。
+ * 一把 key，供應商的配額是全機共用的資源。語意與閘為什麼放在模型類別的呼叫方法上，見宿主 `request-gate.ts` 與 `gated-chat-openai.ts` 的檔頭。
  *
  * - **預設不限**（`maxConcurrentRequests` 不寫就不建閘，行為與沒有這兩格一樣；照 #1476 `maxThreads` 的先例，demian 2026-10-16 拍板）：
  *   供應商的配額因端點而異，給數字沒有依據；預設打開會讓既有部署某天突然開始排隊。
  * - **`maxWaitMs`**（預設 60 秒，沒有量測依據，可改）只在設了上限時有意義：它是加上 180 秒首事件逾時之後，使用者最壞還等得下去的量級。
  * - **只有 serve 建閘**；一次性 CLI、REPL、eval 不建。**改了要重啟 serve**（起動期讀一次，不在 `apply` 裡）。
+ *   per-thread 的計數在監督行程：啟動器（`../process-launcher.ts`）起動時讀這兩格、交給監督行程，對話行程不看自己這份（#2581，見 `../supervisor-request-gate.ts`）。
  * - 只限同時在跑幾個，不限每分鐘速率（Q3 (a)）；只做全機一桶，每人的那一桶等身分上線（#1428／#1429）另開卡（Q2 (a)）。
  *
- * ## 這一列關不掉
+ * ## 關掉這一列就沒有 live 供應端
  *
- * `disabled: true` 在載入期當場拋，理由同起動期那幾列：`startupSetting` 把關掉的那一列當成
- * 沒有那一列，值回到 schema 的預設，看起來像關掉了什麼，實際上什麼都沒變。
+ * `disabled: true` 或拿掉這一列，樹上就沒有它提供的 `model.provider@1` 與 `model.catalog@1`：帶 `--live` 整個起不來，
+ * 訊息指名這一列（`startupFailure: 'live'`，`plugin-row-rules.ts`）；沒帶 `--live` 時沒人用它。
  *
  * ## eval 不跟這一列走
  *
@@ -170,15 +173,9 @@
 
 import { z } from 'zod';
 
-import {
-  DEFAULT_STREAM_RETRYABLE_CODES,
-  DEFAULT_STREAM_RETRY_JITTER_RATIO,
-  DEFAULT_STREAM_RETRY_MAX_DELAY_MS,
-} from '@nexus/core';
-import type { NexusPlugin, PluginRegistry, StreamRetryOptions } from '@nexus/core';
 import { MAX_TIMER_DELAY_MS } from '@nexus/timeout';
 
-import { CREDENTIAL_NAME_PATTERN } from '../credentials.js';
+import { findModelEntry, modelCatalogSchema } from './catalog.js';
 import {
   DEFAULT_LIVE_BASE_URL,
   DEFAULT_LIVE_MODEL_ENTRY,
@@ -186,12 +183,29 @@ import {
   DEFAULT_LIVE_STREAM_IDLE_TIMEOUT_MS,
   DEFAULT_LIVE_TIMEOUT_MS,
   LIVE_API_KEY_ENV,
-} from '../live-model.js';
-import { findModelEntry, modelCatalogSchema } from '../model-catalog.js';
-import type { ModelEntry } from '../model-catalog.js';
+} from './defaults.js';
+import { declareSubmitChecks } from './submit-checks.js';
 
-/** 這一列在訊息裡叫什麼。 */
-export const LIVE_MODEL_PLUGIN_NAME = 'live-model';
+/**
+ * 金鑰名字的形狀：環境變數形狀。同宿主 `credentials.ts` 的 `CREDENTIAL_NAME_PATTERN`（受管檔 `refs` 的鍵），這個套件不 import 宿主，
+ * 所以這裡寫一份，宿主的 `live-model-plugin.test.ts` 釘住兩份相同。
+ */
+export const CREDENTIAL_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+/**
+ * 重試的三個出廠值，同 `@nexus/core` 的 `DEFAULT_STREAM_RETRY_MAX_DELAY_MS`、`DEFAULT_STREAM_RETRY_JITTER_RATIO`、
+ * `DEFAULT_STREAM_RETRYABLE_CODES`。`@nexus/core` 依賴這個套件，這裡反過來 import 會成環，所以這裡寫一份，
+ * 宿主的 `live-model-plugin.test.ts` 釘住兩份相同。
+ */
+export const DEFAULT_STREAM_RETRY_MAX_DELAY_MS = 10_000;
+export const DEFAULT_STREAM_RETRY_JITTER_RATIO = 0.1;
+export const DEFAULT_STREAM_RETRYABLE_CODES: readonly string[] = Object.freeze([
+  'EMPTY_RESPONSE',
+  'RATE_LIMIT',
+  'SERVER',
+  'TIMEOUT',
+  'TRANSPORT',
+]);
 
 /** 逾時的上限：Node 計時器收得住的最大延遲，見檔頭「偏離三」。 */
 export const MAX_LIVE_TIMEOUT_MS = MAX_TIMER_DELAY_MS;
@@ -232,7 +246,7 @@ function isHttpRoot(value: string): boolean {
 }
 
 /** 這一列拿掉的兩個欄位（#1427）：舊的兩套重試預算。 */
-const LEGACY_RETRY_KEYS: ReadonlySet<string> = new Set(['maxRetries', 'streamRetry']);
+const LEGACY_RETRY_KEYS: readonly string[] = Object.freeze(['maxRetries', 'streamRetry']);
 
 /**
  * 舊欄位被拒收時的訊息（#1427）：指名舊欄位、新欄位，並講清楚兩邊語意不同。
@@ -271,8 +285,9 @@ const retryBackoffSchema = z
   })
   .refine((backoff) => backoff.initialDelayMs <= backoff.maxDelayMs, {
     path: ['initialDelayMs'],
-    message: 'initialDelayMs 不能大於 maxDelayMs（dsh 的 resolveBackoff 同一條）',
-  });
+    message: 'initialDelayMs 不能大於 maxDelayMs',
+  })
+  .meta(declareSubmitChecks('`initialDelayMs` 不大於 `maxDelayMs`'));
 
 /** `mode` 只收 `normal`；`always` 的拒收理由登記在檔頭「偏離二」。 */
 function retryModeError(issue: { readonly input?: unknown }): string {
@@ -282,7 +297,7 @@ function retryModeError(issue: { readonly input?: unknown }): string {
   if (issue.input === 'always') {
     return (
       "retryPolicy.mode 不收 'always'（無限重試）：企業聊天機器人的一輪沒有盡頭，中段失敗會無限重付整個回覆。" +
-      '這是登記在案的偏離（settings/live-model.ts 檔頭「偏離二」、plugin-contract.md 偏離表），' +
+      '這是登記在案的偏離（@nexus/model 的 src/live/config.ts 檔頭「偏離二」、plugin-contract.md 偏離表），' +
       '要撤除請由 demian 提出需要無限重試的情境。'
     );
   }
@@ -304,6 +319,7 @@ const retryPolicyShape = z.strictObject({
     .array(z.string().min(1, 'retryableCodes 不能有空字串'))
     .min(1, 'retryableCodes 不能是空陣列')
     .refine((codes) => new Set(codes).size === codes.length, 'retryableCodes 不能重複')
+    .meta(declareSubmitChecks('`retryableCodes` 不重複'))
     .default(() => [...DEFAULT_STREAM_RETRYABLE_CODES]),
   backoff: retryBackoffSchema.default(() => ({
     initialDelayMs: DEFAULT_RETRY_INITIAL_DELAY_MS,
@@ -312,41 +328,12 @@ const retryPolicyShape = z.strictObject({
   })),
 });
 
-/** 驗完、還沒凍結的重試政策（形狀）。 */
-type RetryPolicyShape = z.infer<typeof retryPolicyShape>;
-
-/** 凍結後的重試政策：整份唯讀，`retryableCodes` 與 `backoff` 也各自凍結。 */
-type FrozenRetryPolicy = Readonly<
-  Omit<RetryPolicyShape, 'retryableCodes' | 'backoff'> & {
-    retryableCodes: readonly string[];
-    backoff: Readonly<RetryPolicyShape['backoff']>;
-  }
->;
-
 /**
- * 把驗過的重試政策凍結，見檔頭「解出來的政策是凍結的」那一段。**複製再凍結**：使用者寫進設定的那個陣列
- * 不被凍結、也不會被這一份共用；`backoff` 是巢狀物件，要另外凍一層。
- *
- * @param policy - 驗過的政策。
- * @returns 一份新的、整份凍結的政策。
+ * 整個不寫 `retryPolicy` 時的值：normal、出廠的四個數字、預設可重試碼。每次呼叫一份新的。
+ * 不在 schema 上凍結：表單帶不出轉換（設定表單一致性格）。凍結在交給執行期的那一步，見檔頭「交給執行期的政策是凍結的」。
  */
-function freezeRetryPolicy(policy: RetryPolicyShape): FrozenRetryPolicy {
-  return Object.freeze({
-    ...policy,
-    retryableCodes: Object.freeze([...policy.retryableCodes]),
-    backoff: Object.freeze({ ...policy.backoff }),
-  });
-}
-
-/**
- * 重試政策：驗完就凍結。**zod 4 的 `.default()` 在整格沒寫時直接回預設函式給的值、不跑內層的 transform**
- * （#1603 實測），所以 `retryPolicy` 那一格的預設值要自己凍（{@link defaultRetryPolicy}），兩條路都要凍到。
- */
-const retryPolicySchema = retryPolicyShape.transform(freezeRetryPolicy);
-
-/** 整個不寫 `retryPolicy` 時的值：normal、出廠的四個數字、預設可重試碼；**凍結的**，見 {@link retryPolicySchema}。 */
-function defaultRetryPolicy(): FrozenRetryPolicy {
-  return freezeRetryPolicy({
+function defaultRetryPolicy(): z.output<typeof retryPolicyShape> {
+  return {
     mode: 'normal',
     maxRetries: DEFAULT_RETRY_MAX_RETRIES,
     retryableCodes: [...DEFAULT_STREAM_RETRYABLE_CODES],
@@ -355,7 +342,7 @@ function defaultRetryPolicy(): FrozenRetryPolicy {
       maxDelayMs: DEFAULT_STREAM_RETRY_MAX_DELAY_MS,
       jitterRatio: DEFAULT_STREAM_RETRY_JITTER_RATIO,
     },
-  });
+  };
 }
 
 /** 九格。`strictObject`：多寫一個欄位是打錯字，不是擴充點。 */
@@ -366,6 +353,7 @@ export const liveModelConfigSchema = z
       baseUrl: z
         .string()
         .refine(isHttpRoot, '端點要是 http: 或 https: 的網址，不能帶帳密、query 或 fragment')
+        .meta(declareSubmitChecks('是 http: 或 https: 的網址，不帶帳密、query 或 fragment'))
         .default(DEFAULT_LIVE_BASE_URL),
       /**
        * 金鑰的名字（#1604，見檔頭「金鑰的名字在這一列」）。**名字**在這一列，**值**不在：
@@ -396,9 +384,9 @@ export const liveModelConfigSchema = z
        * 模型請求失敗的重試政策（#1427），**首事件之前與之後共用這一份預算**，見檔頭「偏離二」。整個不寫就是
        * normal 的預設值；**寫了就必填 `mode`**。`maxRetries: 0` 就是不重打，回到只打一次。
        */
-      retryPolicy: retryPolicySchema.default(defaultRetryPolicy),
+      retryPolicy: retryPolicyShape.default(defaultRetryPolicy),
       /**
-       * 整台 serve 同時最多幾個模型請求在跑（#1505）；**不寫就不限**（不建閘），見檔頭「偏離六」。正整數。只有 serve 讀，改了要重啟。
+       * 整台 serve 同時最多幾個模型請求在跑（#1505）；**不寫就不限**（不建閘），見檔頭「偏離六」。正整數。只有 serve 讀（per-thread 是啟動器讀了交給監督行程），改了要重啟。
        */
       maxConcurrentRequests: z.number().int().positive().optional(),
       /** 名額滿了最多排隊等幾毫秒，超過就以 `LOCAL_CAPACITY` 失敗、不重試；只在設了 `maxConcurrentRequests` 時有意義。 */
@@ -412,7 +400,7 @@ export const liveModelConfigSchema = z
     {
       error: (issue) => {
         if (issue.code !== 'unrecognized_keys') return undefined;
-        const legacy = issue.keys.filter((key) => LEGACY_RETRY_KEYS.has(key));
+        const legacy = issue.keys.filter((key) => LEGACY_RETRY_KEYS.includes(key));
         return legacy.length === 0 ? undefined : legacyRetryKeysMessage(legacy);
       },
     },
@@ -425,57 +413,8 @@ export const liveModelConfigSchema = z
       path: ['modelId'],
       message: `模型 "${config.modelId}" 不在 models 型錄裡（型錄有：${known === '' ? '（空的）' : known}）`,
     });
-  });
+  })
+  .meta(declareSubmitChecks('`modelId` 是 `models` 型錄裡的一筆'));
 
 /** 驗過的設定。 */
 export type LiveModelConfig = z.infer<typeof liveModelConfigSchema>;
-
-/**
- * 把驗過的 `retryPolicy` 攤平成 `@nexus/core` 的執行參數（`mode` 只有 `normal`，沒有東西要帶）。
- *
- * @param policy - `live-model` 那一列驗過的 `retryPolicy`。
- * @returns 給 `streamRetry`、標題與摘要器生摘要那幾處共用的同一份；**凍結的**（#1603）。
- */
-export function streamRetryOptionsOf(policy: LiveModelConfig['retryPolicy']): StreamRetryOptions {
-  return Object.freeze({
-    maxRetries: policy.maxRetries,
-    initialDelayMs: policy.backoff.initialDelayMs,
-    maxDelayMs: policy.backoff.maxDelayMs,
-    jitterRatio: policy.backoff.jitterRatio,
-    // 政策上那個已凍結的陣列，不複製：全行程共用的是同一個，誰寫它都會當場拋。
-    retryableCodes: policy.retryableCodes,
-  });
-}
-
-/**
- * eval 用的設定：出廠那一組，只換模型 id（`eval/*` 逐階傳各道階梯的 id，見 `eval/tiers.ts`）。
- *
- * 那些 id 多半不在出廠型錄裡，所以型錄裡沒有的就**合成一筆**：輸出上限沿用出廠那一筆（比較的是模型、不是設定），
- * 窗口取量過最小那顆的下限 131,007。這一筆只給 eval 用，產品路徑不走這裡。
- *
- * @param modelId - 要比的模型 id。
- * @returns 解好的設定。
- */
-export function liveModelConfigForModel(modelId: string): LiveModelConfig {
-  const defaults = liveModelConfigSchema.parse({});
-  if (findModelEntry(defaults.models, modelId) !== undefined) {
-    return liveModelConfigSchema.parse({ modelId });
-  }
-  const synthesized: ModelEntry = {
-    id: modelId,
-    contextWindow: 131_007,
-    maxTokens: DEFAULT_LIVE_MODEL_ENTRY.maxTokens,
-  };
-  return liveModelConfigSchema.parse({ modelId, models: [...defaults.models, synthesized] });
-}
-
-/** 只講設定的那一顆，見檔頭。 */
-export const liveModelPlugin: NexusPlugin<LiveModelConfig> = {
-  name: LIVE_MODEL_PLUGIN_NAME,
-  Config: liveModelConfigSchema,
-  apply: (_registry: PluginRegistry, _config: LiveModelConfig): void => {
-    // 空的，見檔頭：組裝期沒有消費者。
-  },
-};
-
-export default liveModelPlugin;

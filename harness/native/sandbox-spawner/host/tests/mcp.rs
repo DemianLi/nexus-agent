@@ -277,7 +277,12 @@ mod pool {
     impl Connector for Fake {
         type Generation = FakeGeneration;
 
-        async fn connect(&self, _: &Server, secrets: &[String]) -> Result<FakeGeneration, String> {
+        async fn connect(
+            &self,
+            _: &Server,
+            secrets: &[String],
+            _: &Log,
+        ) -> Result<FakeGeneration, String> {
             let attempt = {
                 let mut attempts = self.attempts.lock().expect("鎖");
                 attempts.push(secrets.to_vec());
@@ -971,7 +976,9 @@ mod http {
         fake.instructions = Some("use me  \n\n".into());
         let (port, log) = start(fake);
         let s = server(port, json!({}));
-        let generation = connect(&s, &client(), &s.secrets()).await.expect("連得上");
+        let generation = connect(&s, &client(), &s.secrets(), &quiet())
+            .await
+            .expect("連得上");
         assert!(!generation.caller.modern);
         assert_eq!(
             names(&generation.listed.tools),
@@ -1011,7 +1018,9 @@ mod http {
     async fn 新協定_每次呼叫自己帶反問能力() {
         let (port, _log) = start(FakeMcp::with_tools(true, &["x", "y"]));
         let s = server(port, json!({}));
-        let generation = connect(&s, &client(), &s.secrets()).await.expect("連得上");
+        let generation = connect(&s, &client(), &s.secrets(), &quiet())
+            .await
+            .expect("連得上");
         assert!(generation.caller.modern);
         assert_eq!(names(&generation.listed.tools), ["x", "y"]);
         assert_eq!(generation.listed.instructions, "");
@@ -1035,7 +1044,7 @@ mod http {
         fake.instructions = Some("x".repeat(100));
         let (port, _log) = start(fake);
         let s = server(port, json!({ "maxInstructionBytes": 64 }));
-        let err = connect(&s, &client(), &s.secrets())
+        let err = connect(&s, &client(), &s.secrets(), &quiet())
             .await
             .err()
             .expect("要失敗");
@@ -1068,7 +1077,7 @@ mod http {
         fake.list_fails = true;
         let (port, _log) = start(fake);
         let s = server(port, json!({}));
-        let err = connect(&s, &client(), &s.secrets())
+        let err = connect(&s, &client(), &s.secrets(), &quiet())
             .await
             .err()
             .expect("要失敗");
@@ -1093,7 +1102,7 @@ mod http {
             }
             let (port, log) = start(fake);
             let s = server(port, extra);
-            connect(&s, &client(), &s.secrets())
+            connect(&s, &client(), &s.secrets(), &quiet())
                 .await
                 .err()
                 .expect("要失敗");
@@ -1120,7 +1129,7 @@ mod http {
             },
         });
         let s = Server::parse(&config).expect("設定");
-        let err = connect(&s, &client(), &s.secrets())
+        let err = connect(&s, &client(), &s.secrets(), &quiet())
             .await
             .err()
             .expect("要失敗");
@@ -1146,7 +1155,7 @@ mod http {
             },
         }))
         .expect("設定");
-        let err = connect(&s, &client(), &s.secrets())
+        let err = connect(&s, &client(), &s.secrets(), &quiet())
             .await
             .err()
             .expect("要失敗");
@@ -1166,7 +1175,7 @@ mod http {
         let s = server(port, json!({}));
         let config = client_config(&fixture("ca-b.pem")).expect("根");
         let http = http_client(config, &ProxyPolicy::direct()).expect("客戶端");
-        let err = connect(&s, &http, &s.secrets())
+        let err = connect(&s, &http, &s.secrets(), &quiet())
             .await
             .err()
             .expect("要失敗");
@@ -1180,7 +1189,9 @@ mod http {
     async fn 呼叫端判斷線就算掉線() {
         let (port, _log) = start(FakeMcp::with_tools(false, &["a"]));
         let s = server(port, json!({}));
-        let generation = connect(&s, &client(), &s.secrets()).await.expect("連得上");
+        let generation = connect(&s, &client(), &s.secrets(), &quiet())
+            .await
+            .expect("連得上");
         let pending = tokio::time::timeout(Duration::from_millis(100), generation.down()).await;
         assert!(pending.is_err(), "還連著");
         generation.lost_signal().notify_one();

@@ -14,6 +14,14 @@ async function tempDir(): Promise<string> {
 }
 
 describe('hostPluginRows', () => {
+  it('給了組合模式的名字表：那一列多 servers 與 credentials；沒給就不帶（#2699）', () => {
+    const servers = { notes: { server: { serverName: 'notes' } } };
+    expect(
+      hostPluginRows({}, '/srv', undefined, { servers, credentials: '/home/u/.credentials.yaml' }),
+    ).toEqual([{ name: 'mcp', config: { servers, credentials: '/home/u/.credentials.yaml' } }]);
+    expect(hostPluginRows({}, '/srv')[0]?.config).not.toHaveProperty('servers');
+  });
+
   it('NODE_EXTRA_CA_CERTS 沒設或只有空白：仍有 mcp 那一列，不帶 roots（stdio 與 http 的 server 照常）', () => {
     expect(hostPluginRows({})).toEqual([{ name: 'mcp', config: {} }]);
     expect(hostPluginRows({ NODE_EXTRA_CA_CERTS: '   ' })).toEqual([{ name: 'mcp', config: {} }]);

@@ -46,6 +46,7 @@
       "@nexus/goal": ["./harness/packages/nexus-goal/src/index.ts"],
       "@nexus/host-bridge": ["./harness/packages/nexus-host-bridge/src/index.ts"],
       "@nexus/mcp-pool": ["./harness/packages/nexus-mcp-pool/src/index.ts"],
+      "@nexus/model": ["./harness/packages/nexus-model/src/index.ts"],
       "@nexus/permission-presets": ["./harness/packages/nexus-permission-presets/src/index.ts"],
       "@nexus/plugin-agent-instructions": [
         "./harness/packages/nexus-plugin-agent-instructions/src/index.ts"
@@ -57,6 +58,8 @@
       "@nexus/plugin-goal": ["./harness/packages/nexus-plugin-goal/src/index.ts"],
       "@nexus/plugin-mcp": ["./harness/packages/nexus-plugin-mcp/src/index.ts"],
       "@nexus/plugin-memory": ["./harness/packages/nexus-plugin-memory/src/index.ts"],
+      "@nexus/plugin-model-live": ["./harness/packages/nexus-plugin-model-live/src/index.ts"],
+      "@nexus/plugin-model-script": ["./harness/packages/nexus-plugin-model-script/src/index.ts"],
       "@nexus/plugin-model-usage": ["./harness/packages/nexus-plugin-model-usage/src/index.ts"],
       "@nexus/plugin-observation-policy": [
         "./harness/packages/nexus-plugin-observation-policy/src/index.ts"

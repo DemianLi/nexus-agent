@@ -45,7 +45,6 @@ import { MemorySaver } from '@langchain/langgraph';
 import { stringify } from 'yaml';
 import {
   createHistoryShadowTally,
-  HISTORY_SHADOW_KINDS,
   ModelHistoryCache,
   SessionRegistry,
   SUMMARY_ENTRY_INSTRUCTION,
@@ -609,12 +608,10 @@ export interface Run {
   readonly bodies: Body[];
   readonly mainBodies: Body[];
   /**
-   * 影子比對的計數：這一次跑的是 `shadow` 時，組裝點與 serve 兩條路徑有；CLI 數不到，只收得到不同的那幾行（{@link Run.shadowLines}）。
-   * `state`、`log` 沒有比對，兩格都不給。
+   * 影子比對的計數：只有組裝點那條路徑（{@link runAssembly}）跑 `shadow` 時有；CLI 與 serve 是產品入口，只走 `log`，沒有比對。
+   * `state`、`log` 也沒有比對，不給。
    */
   readonly shadow?: ShadowCounts;
-  /** CLI 印在標準錯誤的 `[歷史比對]` 那幾行。 */
-  readonly shadowLines?: readonly string[];
 }
 
 /** 影子比對各類別的次數。 */
@@ -627,35 +624,16 @@ export type ShadowCounts = Readonly<Record<HistoryShadowKind, number>>;
 export const HISTORY_SOURCE_UNDER_TEST: 'shadow' | 'log' =
   process.env['NEXUS_LDH_HISTORY_SOURCE'] === 'log' ? 'log' : 'shadow';
 
-/** 夾具疊在每一份 patch 上的那一列：{@link HISTORY_SOURCE_UNDER_TEST}。 */
-export const HISTORY_SOURCE_PATCH_ROWS = `- id: history-source\n  config:\n    source: ${HISTORY_SOURCE_UNDER_TEST}\n`;
-
-/** `log` 時沒有比對，計數不交出去。 */
-const shadowOnly = <T>(value: T): T | undefined =>
-  HISTORY_SOURCE_UNDER_TEST === 'shadow' ? value : undefined;
-
-/** 幾份計數加起來（serve 每一段是一台、各一份）。 */
-export function addShadowCounts(counts: readonly ShadowCounts[]): ShadowCounts {
-  return Object.fromEntries(
-    HISTORY_SHADOW_KINDS.map((kind) => [kind, counts.reduce((sum, each) => sum + each[kind], 0)]),
-  ) as ShadowCounts;
-}
-
 const finish = (
   events: SessionEvent[],
   bodies: Body[],
-  shadow: { readonly shadow?: ShadowCounts; readonly shadowLines?: readonly string[] } = {},
-): Run => {
-  const counts = shadowOnly(shadow.shadow);
-  const lines = shadowOnly(shadow.shadowLines);
-  return {
-    events,
-    bodies,
-    mainBodies: bodies.filter(isMainCall),
-    ...(counts !== undefined && { shadow: counts }),
-    ...(lines !== undefined && { shadowLines: lines }),
-  };
-};
+  shadow: { readonly shadow?: ShadowCounts } = {},
+): Run => ({
+  events,
+  bodies,
+  mainBodies: bodies.filter(isMainCall),
+  ...(shadow.shadow !== undefined && { shadow: shadow.shadow }),
+});
 
 /** 一份落了盤的會話：讀取接縫交出來的 id 與日誌路徑，加上逐行解開的事件。 */
 interface SessionOnDisk {
@@ -712,7 +690,7 @@ export function liveModelPatch(
   };
   // `time-context` 關掉：兩次跑（不重啟與重啟）要逐位元組相同，而讀數帶牆鐘秒數（見 `withoutTimeContext`）。
   const off = options.timeContext === true ? '' : TIME_CONTEXT_OFF_PATCH_ROWS;
-  return `${stringify([row])}${off}${optionalRowsFlagsText()}${HISTORY_SOURCE_PATCH_ROWS}${extra}\n`;
+  return `${stringify([row])}${off}${optionalRowsFlagsText()}${extra}\n`;
 }
 
 /**
@@ -778,7 +756,6 @@ export async function runShippedCli(lines: string, script: Script, patchExtra = 
   writeFileSync(patch, liveModelPatch(upstream.baseURL, patchExtra), { mode: 0o600 });
   const input = new PassThrough();
   input.end(lines);
-  const shadowLines: string[] = [];
   try {
     await runCli({
       argv: ['--live', '--session-log', logs, '--workspace', workspace, '--patch', patch],
@@ -786,12 +763,7 @@ export async function runShippedCli(lines: string, script: Script, patchExtra = 
       env: { [HARNESS_HOME_ENV]: home },
       input,
       output: new PassThrough(),
-      printer: {
-        log: () => {},
-        error: (line: string) => {
-          if (line.startsWith('[歷史比對]')) shadowLines.push(line);
-        },
-      },
+      printer: { log: () => {}, error: () => {} },
     });
   } finally {
     await upstream.close();
@@ -802,7 +774,7 @@ export async function runShippedCli(lines: string, script: Script, patchExtra = 
   if (root === undefined) {
     throw new Error(`root 日誌不在 ${logs} 底下：${sessions.map((s) => s.logPath).join(', ')}`);
   }
-  return finish(root.events, upstream.bodies, { shadowLines });
+  return finish(root.events, upstream.bodies);
 }
 
 /** 這一句人話之後，已經有一則收尾的 AI 訊息，而且對話回到 idle。 */
@@ -842,7 +814,6 @@ export async function runServePhases(
   writeFileSync(patch, liveModelPatch(upstream.baseURL, patchExtra, patchOptions), {
     mode: 0o600,
   });
-  const shadow: ShadowCounts[] = [];
   try {
     for (const [phaseIndex, texts] of phases.entries()) {
       if (phaseIndex > 0) patchOptions.beforePhase?.(phaseIndex);
@@ -880,7 +851,6 @@ export async function runServePhases(
         }
         await events.return?.(undefined);
       } finally {
-        if (running !== undefined) shadow.push(running.historyShadow.counts());
         await running?.close();
       }
     }
@@ -890,7 +860,6 @@ export async function runServePhases(
   return finish(
     await sessionEventsOf(join(logs, projectKey(process.cwd())), 'alpha'),
     upstream.bodies,
-    { shadow: addShadowCounts(shadow) },
   );
 }
 
@@ -923,8 +892,6 @@ export interface DriverRun {
   readonly logs: LogFile[];
   readonly bodies: Body[];
   readonly mainBodies: Body[];
-  /** 每一台 serve 的影子比對計數加起來，同 {@link Run.shadow}。只比 root 的呼叫；`log` 時沒有。 */
-  readonly shadow?: ShadowCounts;
 }
 
 /** root 的日誌：id 沒有 `/`。 */
@@ -1011,7 +978,6 @@ export async function runServeDriver(
   writeFileSync(patch, liveModelPatch(upstream.baseURL, patchExtra, patchOptions), {
     mode: 0o600,
   });
-  const shadow: ShadowCounts[] = [];
   try {
     for (const driver of list) {
       let running: RunningServe | undefined;
@@ -1043,7 +1009,6 @@ export async function runServeDriver(
         await settle(600);
         await events.return?.(undefined);
       } finally {
-        if (running !== undefined) shadow.push(running.historyShadow.counts());
         await running?.close();
       }
     }
@@ -1055,6 +1020,5 @@ export async function runServeDriver(
     logs: await readAllLogs(logs),
     bodies: upstream.bodies,
     mainBodies: upstream.bodies.filter(isMainCall),
-    ...(HISTORY_SOURCE_UNDER_TEST === 'shadow' && { shadow: addShadowCounts(shadow) }),
   };
 }

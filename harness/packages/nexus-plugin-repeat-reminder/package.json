@@ -1,6 +1,6 @@
 {
   "name": "@nexus/plugin-repeat-reminder",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "private": true,
   "type": "module",
   "main": "lib/index.js",

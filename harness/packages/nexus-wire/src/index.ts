@@ -113,6 +113,26 @@ export type {
   ThreadRenameResult,
 } from './thread-management.js';
 export { isThreadManagementMethod, THREAD_MANAGEMENT_METHODS } from './thread-management.js';
+export type {
+  AccountAction,
+  AccountAdminError,
+  AccountErrorResponse,
+  AccountListEntry,
+  AccountListResponse,
+  AccountOkResponse,
+  AccountRole,
+  AccountSummary,
+  CreateAccountRequest,
+  ResetTokenResponse,
+} from './accounts.js';
+export {
+  ACCOUNT_ACTIONS,
+  ACCOUNT_PASSWORD_PATH,
+  ACCOUNT_ROLES,
+  ACCOUNTS_PATH,
+  accountActionPath,
+  parseAccountActionPath,
+} from './accounts.js';
 export type { SubagentKind, SubagentListResult, SubagentMention } from './subagent-list.js';
 export {
   isSubagentListMethod,

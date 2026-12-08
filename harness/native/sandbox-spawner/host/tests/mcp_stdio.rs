@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use nexus_host::mcp::bridge::{Bridge, Command, Outcome, CLOSE_WAIT};
 use nexus_host::mcp::config::{Connection, Server, AUTHORIZATION_HEADERS};
 use nexus_host::mcp::redact::Redactor;
+use nexus_host::mcp::stderr_tail::{StderrTail, MAX_BYTES, MAX_LINES};
 use nexus_host::mcp::stdio::{self, REAP_BUDGET, STDIN_GRACE, TERM_GRACE};
 use serde_json::{json, Value};
 
@@ -882,6 +883,132 @@ mod bridge {
         bridge.send(Command::Shutdown);
         wait_for(&bridge, |o| matches!(o, Outcome::Closed));
     }
+
+    const ARG_SECRET: &str = "FAKE-arg-secret-0002";
+
+    /// 一直收到 `pick` 挑中的那一則為止；途中的日誌行另外收著回傳（`wait_for` 會把它們丟掉）。
+    fn wait_logging(bridge: &Bridge, pick: impl Fn(&Outcome) -> bool) -> (Outcome, Vec<String>) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut lines = Vec::new();
+        loop {
+            for outcome in bridge.take() {
+                if let Outcome::Log { line, .. } = &outcome {
+                    lines.push(line.clone());
+                }
+                if pick(&outcome) {
+                    return (outcome, lines);
+                }
+            }
+            assert!(Instant::now() < deadline, "等不到結果；日誌：{lines:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn log_line(bridge: &Bridge, needle: &str, within: Duration) -> Option<String> {
+        let deadline = Instant::now() + within;
+        loop {
+            for outcome in bridge.take() {
+                if let Outcome::Log { line, .. } = outcome {
+                    if line.contains(needle) {
+                        return Some(line);
+                    }
+                }
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// `script` 當 `/bin/sh -c` 跑，`$1` 是 [`ARG_SECRET`]，環境裡的 `FAKE_SECRET` 是 [`SECRET`]（標成憑證）、`ENV_PLAIN` 是沒標成憑證的長字面值。
+    fn stderr_config(script: &str) -> Value {
+        json!({
+            "serverName": "fake",
+            "connection": {
+                "transport": "stdio",
+                "command": "/bin/sh",
+                "args": ["-c", script, "sh", ARG_SECRET],
+                "env": { "PATH": "/usr/bin:/bin", "FAKE_SECRET": SECRET, "ENV_PLAIN": "env-plain-long-1", "PIDFILE": "/dev/null" },
+                "credentialEnv": ["FAKE_SECRET"],
+            },
+        })
+    }
+
+    #[test]
+    fn 起來就寫一行錯誤再退出_日誌帶著遮過的那一行_回傳的錯誤不帶() {
+        let script = r#"echo "fatal: cannot start env=$FAKE_SECRET plain=$ENV_PLAIN arg=$1 short=-y" >&2; exit 3"#;
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        bridge.send(Command::Open {
+            open: 1,
+            server: Box::new(Server::parse(&stderr_config(script)).expect("設定")),
+            elicitation: false,
+        });
+        let (opened, mut lines) = wait_logging(&bridge, |o| matches!(o, Outcome::Opened { .. }));
+        let Outcome::Opened { result, .. } = opened else {
+            unreachable!()
+        };
+        let warning = result
+            .expect("沒寫 failOnStartupError 照樣 Ok")
+            .warning
+            .expect("帶原因");
+        assert!(
+            !warning.contains("fatal"),
+            "stderr 不進回傳的錯誤（它會上 wire）：{warning}"
+        );
+        lines.extend(log_line(&bridge, "fatal", Duration::from_secs(2)));
+        let line = lines
+            .iter()
+            .find(|line| line.contains("fatal"))
+            .unwrap_or_else(|| panic!("日誌裡沒有 stderr 那一行：{lines:?}"));
+        assert!(
+            line.contains("Failed to connect to stdio server \"fake\"")
+                && line.contains("fatal: cannot start env=*** plain=*** arg=*** short=-y"),
+            "連線錯誤帶著遮過的尾段：{line}"
+        );
+        for raw in [SECRET, ARG_SECRET, "env-plain-long-1"] {
+            assert!(!line.contains(raw), "{raw} 原文出現在日誌：{line}");
+        }
+        bridge.send(Command::Shutdown);
+        wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+    }
+
+    #[test]
+    fn 一直寫_stderr_不會卡住握手_掛掉時日誌只帶上限內的尾段() {
+        let pid_file = pid_file("stderr-flood");
+        let _ = std::fs::remove_file(&pid_file);
+        // 先寫 1 MiB 多（遠超過管線的 64 KiB）再當 server：沒人讀 stderr 的話，寫的那一步就卡住，握手逾時。
+        // 之後背景一直寫，最後那幾行帶著憑證值；背景那段不握 stdout，領頭被殺時 transport 才會關。
+        let script = format!(
+            r#"i=0; while [ $i -lt 20000 ]; do echo "noise $i $FAKE_SECRET $1 padding-padding-padding" >&2; i=$((i+1)); done
+( while :; do echo "late $FAKE_SECRET" >&2; sleep 0.01; done ) > /dev/null &
+{FAKE_SERVER}"#
+        );
+        let mut config = stderr_config(&script);
+        config["connection"]["env"]["PIDFILE"] = json!(pid_file);
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let opened = open(&bridge, &config).expect("連得上");
+        assert!(opened.warning.is_none(), "{:?}", opened.warning);
+        assert!(opened.tools.contains("\"echo\""), "{}", opened.tools);
+        let pid = read_pid(&pid_file);
+        // SAFETY：殺這個測試自己起的假 server。
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+        let line = log_line(&bridge, "的連線斷了", Duration::from_secs(10))
+            .expect("掛掉時日誌記一筆帶尾段的錯誤");
+        assert!(line.contains("stdio server \"fake\""), "{line}");
+        assert!(line.contains("late ***"), "{line}");
+        assert!(
+            !line.contains(SECRET) && !line.contains(ARG_SECRET),
+            "{line}"
+        );
+        let tail = line.split("（遮過）：").nth(1).expect("尾段");
+        let shown: String = serde_json::from_str(tail).unwrap_or_else(|_| tail.to_string());
+        assert!(shown.len() <= MAX_BYTES, "{}", shown.len());
+        assert!(shown.lines().count() <= MAX_LINES, "{shown}");
+        bridge.send(Command::Shutdown);
+        wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+        let _ = std::fs::remove_file(&pid_file);
+    }
 }
 
 /// 起一個 stdio 子行程（沒有憑證、沒有環境），回起好的行程與它的 pid。
@@ -898,7 +1025,7 @@ fn spawn_for_reap(command: &str, args: &[&str]) -> (stdio::Spawned, i32) {
         Connection::Stdio(spec) => spec,
         Connection::Http { .. } => unreachable!(),
     };
-    let spawned = stdio::spawn(&spec).expect("起得來");
+    let spawned = stdio::spawn(&spec, &StderrTail::for_spec(&spec)).expect("起得來");
     let pid = spawned.child.id().expect("還沒收走") as i32;
     (spawned, pid)
 }

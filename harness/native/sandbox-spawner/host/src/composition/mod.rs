@@ -13,6 +13,8 @@
 //! 橋上一直收核准的兩個 method（`approval_port.rs`）。`--approval-ledger`（不收值）加上 `--session-log-root` 時，
 //! 另外拿日誌裡的核准事件對判過的紀錄；監督行程只在葉子的判斷走橋時帶它。
 //!
+//! 帶 `--host-socket` 時橋上另外收 `mcp_open`／`mcp_call`／`mcp_watch`／`mcp_release`（`mcp_port.rs`）：葉子沒有 MCP 連線，由這裡用自己在宿主上的連線代發。
+//!
 //! 控制通道是 stdin／stdout，走對話行程那一組訊息（[`nexus_sandbox_spawner::supervisor_protocol`]）。單執行緒、一個 poll 迴圈。
 //!
 //! - 一起來先綁兩個 socket（舊的先刪掉）再送 `hello`（不宣告 loop 在自己這裡）：監督行程讀到 `hello` 時兩個 socket 都已經在聽。
@@ -45,6 +47,8 @@ pub mod host_link;
 pub mod kernel_host;
 pub mod leaf_exec;
 mod log_port;
+mod mcp_port;
+mod mcp_probe;
 
 use crate::pair::{Failure, Pair, PairEvent, SendError};
 use approval_port::ApprovalPort;
@@ -53,10 +57,12 @@ use host_link::HostLink;
 use kernel_host::KernelHost;
 use leaf_exec::LEAF_METHODS;
 use log_port::LogPort;
+use mcp_port::McpPort;
+use mcp_probe::McpProbe;
 use nexus_sandbox_spawner::supervisor::process::Chan;
 use nexus_sandbox_spawner::supervisor_protocol::{
     decode_conversation_command, encode_conversation_report, ConversationCommand,
-    ConversationReport, PROTOCOL_VERSION,
+    ConversationReport, McpProbeOutcome, PROTOCOL_VERSION,
 };
 use nexus_sandbox_spawner::sys::pollfd;
 use std::ffi::OsString;
@@ -199,6 +205,9 @@ struct Composition {
     approvals: ApprovalPort,
     /// 連宿主的那一條：帶 `--host-socket` 才有。
     host: Option<HostLink>,
+    /// 葉子經橋叫 `mcp_*`、這裡代發宿主的 `mcp/client`：帶 `--host-socket` 才收這幾個 method。
+    mcp: McpPort,
+    probe: McpProbe,
     term: OwnedFd,
     /// 收到監督行程的 `hello` 了。
     hello: bool,
@@ -272,6 +281,9 @@ pub fn run(args: Vec<OsString>) -> i32 {
         if log.is_some() {
             methods.extend(log_port::METHODS);
         }
+        if args.host_socket.is_some() {
+            methods.extend(mcp_port::METHODS);
+        }
         let pair = Pair::new(bind(&args.pair_socket)?, &methods)?;
         // 橋的 socket 是這個行程剛建的檔：前台的那一個起不來就一起刪掉。
         let forward = bind(&args.socket)
@@ -304,6 +316,8 @@ pub fn run(args: Vec<OsString>) -> i32 {
             ApprovalPort::default()
         },
         host: args.host_socket.clone().map(HostLink::new),
+        mcp: McpPort::default(),
+        probe: McpProbe::default(),
         term,
         hello: false,
         ready: false,
@@ -393,6 +407,13 @@ impl Composition {
             self.forward.step(&fds, now);
             if let Some(host) = self.host.as_mut() {
                 host.step(now);
+                let events = self.probe.on_host(host.take_events(), host);
+                self.mcp.on_host(events);
+                self.mcp.pump(&mut self.pair, host);
+                self.probe.send(host);
+            }
+            for (request, outcome) in self.probe.take_done() {
+                self.report(&ConversationReport::McpProbed { request, outcome });
             }
             if self.heartbeat.is_some_and(|at| at <= now) {
                 self.report(&ConversationReport::Heartbeat);
@@ -453,6 +474,7 @@ impl Composition {
                 ConversationCommand::Hello {
                     version: PROTOCOL_VERSION,
                     token,
+                    ..
                 } => {
                     self.hello = true;
                     if let Some(host) = self.host.as_mut() {
@@ -487,7 +509,25 @@ impl Composition {
                 }
                 self.report(&ConversationReport::Approved { request });
             }
+            ConversationCommand::McpProbe { request, name } => match self.host.as_mut() {
+                Some(host) => {
+                    self.probe.ask(request, name);
+                    self.probe.send(host);
+                }
+                None => self.report(&ConversationReport::McpProbed {
+                    request,
+                    outcome: McpProbeOutcome::Failed {
+                        code: b"service_error".to_vec(),
+                        message: "組合行程沒帶 --host-socket，沒有宿主可問"
+                            .as_bytes()
+                            .to_vec(),
+                    },
+                }),
+            },
             ConversationCommand::Drain => say!("收到 drain：loop 不在這裡，不理"),
+            ConversationCommand::Granted { .. } | ConversationCommand::TimedOut { .. } => {
+                say!("收到模型請求名額的回答：模型請求不在這裡送，不理")
+            }
         }
         Ok(())
     }
@@ -582,6 +622,9 @@ impl Composition {
                         log.disconnected();
                     }
                     self.approvals.disconnected();
+                    if let Some(host) = self.host.as_mut() {
+                        self.mcp.disconnected(host);
+                    }
                     self.registered = false;
                     self.bound = false;
                     self.attaching = None;
@@ -597,16 +640,23 @@ impl Composition {
                 } => {
                     if approval_port::METHODS.contains(&method.as_str()) {
                         self.approvals.call(id, &method, &payload);
+                    } else if let (true, Some(host)) = (
+                        mcp_port::METHODS.contains(&method.as_str()),
+                        self.host.as_mut(),
+                    ) {
+                        self.mcp.call(id, &method, &payload, host);
                     } else if let Some(log) = self.log.as_mut() {
                         if log_port::METHODS.contains(&method.as_str()) {
                             log.call(id, &method, &payload);
                         }
                     }
                 }
-                PairEvent::Cancelled { .. }
-                | PairEvent::Chunk { .. }
-                | PairEvent::Finished { .. }
-                | PairEvent::Resumed => {}
+                PairEvent::Cancelled { id } => {
+                    if let Some(host) = self.host.as_mut() {
+                        self.mcp.cancelled(id, host);
+                    }
+                }
+                PairEvent::Chunk { .. } | PairEvent::Finished { .. } | PairEvent::Resumed => {}
             }
         }
         if let Some(log) = self.log.as_mut() {
@@ -616,6 +666,9 @@ impl Composition {
             }
         }
         self.approvals.pump(&mut self.pair);
+        if let Some(host) = self.host.as_mut() {
+            self.mcp.pump(&mut self.pair, host);
+        }
         if self.held && self.registered && self.kernel_settled() {
             self.held = false;
             self.attach()?;

@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import ts from 'typescript';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { greenManifestSpecifiers } from './conformance-coverage.js';
 import {
@@ -33,7 +33,7 @@ import { repositoryRoot } from './repository-root.js';
 const ROOT = repositoryRoot();
 
 /** 這個 repo 現在有的插件套件數。**寫死**：拿掃描的結果自己比自己驗不出東西。 */
-const EXPECTED_PLUGIN_PACKAGES = 26;
+const EXPECTED_PLUGIN_PACKAGES = 28;
 const EXPECTED_V2 = [
   '@nexus/plugin-agent-instructions',
   '@nexus/plugin-ask-user',
@@ -43,6 +43,8 @@ const EXPECTED_V2 = [
   '@nexus/plugin-goal',
   '@nexus/plugin-mcp',
   '@nexus/plugin-memory',
+  '@nexus/plugin-model-live',
+  '@nexus/plugin-model-script',
   '@nexus/plugin-model-usage',
   '@nexus/plugin-observation-policy',
   '@nexus/plugin-permission-presets',
@@ -53,6 +55,7 @@ const EXPECTED_V2 = [
   '@nexus/plugin-skills',
   '@nexus/plugin-submit-record',
   '@nexus/plugin-summarization',
+  '@nexus/plugin-system-prompt',
   '@nexus/plugin-telemetry-otel',
   '@nexus/plugin-time-context',
   '@nexus/plugin-todo',
@@ -61,20 +64,11 @@ const EXPECTED_V2 = [
   '@nexus/plugin-trajectory',
   '@nexus/plugin-workspace-changes',
 ];
-const EXPECTED_MIGRATED = ['@nexus/plugin-system-prompt'];
+const EXPECTED_MIGRATED: string[] = [];
 
-const EXPECTED_ROWS = 61;
+const EXPECTED_ROWS = 60;
 
-const PENDING = [
-  'plugin:@nexus/plugin-system-prompt [contract]',
-  'row:system-prompt [contract]',
-  'row:live-model [row-form]',
-  'row:cli-script [row-form]',
-  'row:history-source [row-form]',
-  'plugin:@nexus/plugin-mcp [config-form]',
-  'plugin:@nexus/plugin-plan-mode [config-form]',
-  'plugin:@nexus/plugin-present [config-form]',
-];
+const PENDING: string[] = [];
 
 let real: SwitchGateInput;
 let realViolations: SwitchGateViolation[];
@@ -98,7 +92,7 @@ describe('對著真的 repo', () => {
     expect(failed).toEqual([]);
   });
 
-  it('遷出的集合正好是 system-prompt；新契約的是 EXPECTED_V2 那幾顆', () => {
+  it('沒有遷出的；新契約的是 EXPECTED_V2 那幾顆', () => {
     const { packages, loaded } = real;
     expect(migratedPackages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_MIGRATED);
     expect(v2Packages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_V2);
@@ -117,7 +111,7 @@ describe('對著真的 repo', () => {
       ...real.rows
         .filter((row) => row.specifier.startsWith('@nexus/plugin-'))
         .map((row) => row.specifier),
-    ].filter((specifier) => specifier !== '@nexus/plugin-system-prompt');
+    ];
     const covered = conformanceCoverage(ROOT);
     expect(wanted.filter((specifier) => !covered.has(specifier))).toEqual([]);
   });
@@ -188,9 +182,34 @@ describe('卡的四個突變：各自轉紅並指名', () => {
     expect(await added({ destinations })).toEqual(['row:tool-fs [row-form]']);
   });
 
-  it('套件放行的表單缺口要算違規', () => {
-    expect(CONFIG_FORM_VIOLATIONS).not.toEqual([]);
-    expect(keysOf(realViolations)).toEqual(expect.arrayContaining(keysOf(CONFIG_FORM_VIOLATIONS)));
+  it('套件放行的表單缺口要算違規（缺口表現在是空的，塞一筆進去看）', async () => {
+    expect(CONFIG_FORM_VIOLATIONS).toEqual([]);
+    expect(real.knownGaps).toEqual([]);
+    vi.resetModules();
+    vi.doMock('./kernel-conformance-config-form.js', () => ({
+      CONFIG_FORM_GAPS: [
+        {
+          manifestId: 'todo',
+          packageName: '@nexus/plugin-todo',
+          kind: 'refine',
+          path: ['x'],
+          reason: '測試用',
+          closingIssue: 1,
+        },
+      ],
+    }));
+    try {
+      const gate = await import('./switch-gate.js');
+      expect(keysOf(gate.CONFIG_FORM_VIOLATIONS)).toEqual([
+        'plugin:@nexus/plugin-todo [config-form]',
+      ]);
+      expect(await added({ knownGaps: gate.CONFIG_FORM_VIOLATIONS })).toEqual([
+        'plugin:@nexus/plugin-todo [config-form]',
+      ]);
+    } finally {
+      vi.doUnmock('./kernel-conformance-config-form.js');
+      vi.resetModules();
+    }
   });
 });
 

@@ -10,10 +10,12 @@
       "cn": ["./src/lib/utils.ts"],
       // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
       "@nexus/brand": ["../harness/packages/nexus-brand/src/index.ts"],
+      "@nexus/model": ["../harness/packages/nexus-model/src/index.ts"],
       "@nexus/plugin-workspace-changes/types": [
         "../harness/packages/nexus-plugin-workspace-changes/src/types.ts"
       ],
       "@nexus/sdk": ["../harness/packages/nexus-sdk/src/index.ts"],
+      "@nexus/timeout": ["../harness/packages/nexus-timeout/src/index.ts"],
       "@nexus/tools": ["../harness/packages/nexus-tools/src/index.ts"],
       "@nexus/wire": ["../harness/packages/nexus-wire/src/index.ts"]
       // END generated package aliases

@@ -21,9 +21,9 @@ import { PassThrough } from 'node:stream';
 import type { ChatOpenAI } from '@langchain/openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { runCli } from '../cli.js';
-import { createCliAgent } from '../assembly-root.js';
-import { bodyLog, foldTurn, serveClient } from '../fixtures.js';
+import { runCli } from './cli.js';
+import { createCliAgent } from './assembly-root.js';
+import { bodyLog, foldTurn, serveClient } from './fixtures.js';
 import {
   DEFAULT_LIVE_BASE_URL,
   DEFAULT_LIVE_MAX_OUTPUT_TOKENS,
@@ -33,26 +33,23 @@ import {
   DEFAULT_LIVE_TIMEOUT_MS,
   LIVE_API_KEY_ENV,
   createLiveModel,
-} from '../live-model.js';
+} from './live-model.js';
 import {
   acceptsImages,
-  findModelEntry,
-  singleDigitModelIds,
-  thinkingOffBody,
-} from '../model-catalog.js';
-import type { ModelEntry } from '../model-catalog.js';
-import { loadDefaultPlugins } from '../plugin-config.js';
-import { runServe } from '../serve-run.js';
-import type { RunningServe } from '../serve-run.js';
-import {
   DEFAULT_MAX_REQUEST_WAIT_MS,
-  liveModelConfigForModel,
-  liveModelConfigSchema,
-  liveModelPlugin,
+  effortBody,
+  findModelEntry,
+  LIVE_MODEL_ID,
   MAX_LIVE_TIMEOUT_MS,
-} from './live-model.js';
-import type { LiveModelConfig } from './live-model.js';
-import { startupSetting } from './startup.js';
+  singleDigitModelIds,
+} from '@nexus/model';
+import type { ModelEntry } from '@nexus/model';
+import { loadDefaultPlugins } from './plugin-config.js';
+import { runServe } from './serve-run.js';
+import type { RunningServe } from './serve-run.js';
+import { liveModelConfigForModel, liveModelConfigSchema } from './live-model-config.js';
+import type { LiveModelConfig } from './live-model-config.js';
+import { startupRowConfig } from './settings/startup.js';
 
 /** 一把明顯是假的 key。每一條產品路徑測試都斷言請求帶的是它。 */
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
@@ -226,7 +223,7 @@ describe('live-model 的 schema', () => {
       tokenizer: { digits: 'single' },
       compat: { chatTemplateKwargs: { enable_thinking: { $var: 'thinking.enabled' } } },
     });
-    expect(thinkingOffBody(entry!)).toEqual({ chat_template_kwargs: { enable_thinking: false } });
+    expect(effortBody(entry!, 'off')).toEqual({ chat_template_kwargs: { enable_thinking: false } });
   });
 
   it.each([
@@ -415,13 +412,13 @@ describe('型錄的查詢（#729）', () => {
     const compat = {
       chatTemplateKwargs: { enable_thinking: { $var: 'thinking.enabled' as const } },
     };
-    expect(thinkingOffBody({ ...base, reasoningEfforts: { off: null }, compat })).toEqual({
+    expect(effortBody({ ...base, reasoningEfforts: { off: null }, compat }, 'off')).toEqual({
       chat_template_kwargs: { enable_thinking: false },
     });
-    expect(thinkingOffBody({ ...base, reasoningEfforts: false, compat })).toEqual({});
-    expect(thinkingOffBody({ ...base, reasoningEfforts: { high: 'high' }, compat })).toEqual({});
-    expect(thinkingOffBody({ ...base, compat })).toEqual({});
-    expect(thinkingOffBody({ ...base, reasoningEfforts: { off: null } })).toEqual({});
+    expect(effortBody({ ...base, reasoningEfforts: false, compat }, 'off')).toEqual({});
+    expect(effortBody({ ...base, reasoningEfforts: { high: 'high' }, compat }, 'off')).toEqual({});
+    expect(effortBody({ ...base, compat }, 'off')).toEqual({});
+    expect(effortBody({ ...base, reasoningEfforts: { off: null } }, 'off')).toEqual({});
   });
 });
 
@@ -698,7 +695,9 @@ describe('在設定裡覆寫會生效——產品路徑（#545）', () => {
       env: {},
     })) as RunningServe;
     expect(
-      logged.filter((line) => /^ {2}live-model（#settings\/live-model）設定驗不過：/u.test(line)),
+      logged.filter((line) =>
+        /^ {2}live-model（@nexus\/plugin-model-live）設定驗不過：/u.test(line),
+      ),
     ).toHaveLength(1);
     expect(logged).toContain('模型：假模型（ScriptedChatModel）');
   });
@@ -711,7 +710,7 @@ describe('在設定裡覆寫會生效——產品路徑（#545）', () => {
    */
   it('帶 --live：serve 與 CLI 都起不來，訊息標出 live-model 是必掛的', async () => {
     const patch = await writeBadPatch();
-    const required = /live-model（#settings\/live-model）〔必掛〕設定驗不過/u;
+    const required = /live-model（@nexus\/plugin-model-live）〔必掛〕設定驗不過/u;
     await expect(
       runServe({
         argv: ['--port', '0', '--live', '--patch', patch],
@@ -789,7 +788,7 @@ describe('在設定裡覆寫會生效——產品路徑（#545）', () => {
       DEFAULT_LIVE_MODEL_ENTRY,
     ]);
     await expect(runOnce(patch)).rejects.toThrow(
-      /live-model（#settings\/live-model）〔必掛〕設定驗不過.*nexus-test\/not-in-catalog/su,
+      /live-model（@nexus\/plugin-model-live）〔必掛〕設定驗不過.*nexus-test\/not-in-catalog/su,
     );
     expect(fake.seen).toEqual([]);
   });
@@ -828,22 +827,30 @@ describe('createCliAgent 拿到的是哪一份', () => {
     try {
       expect(readBack(built.model)).toEqual(connectionOf({ ...OVERRIDE, baseUrl }));
       // 前提：清單上那一列真的是覆寫值——不然上面那句可能只是「跟某個東西相等」。
-      expect(startupSetting(plugins, liveModelPlugin)).toEqual({ ...OVERRIDE, baseUrl });
+      expect(startupRowConfig(plugins, LIVE_MODEL_ID, liveModelConfigSchema)).toEqual({
+        ...OVERRIDE,
+        baseUrl,
+      });
     } finally {
       await built.dispose();
     }
   });
 
-  it('傳了 liveModel：用傳進來的那一份，不再讀清單', async () => {
+  it('live-model 那一列停用時帶 --live：組裝就拋，訊息指名那一列，不退回別的模型', async () => {
     const { plugins } = await loadDefaultPlugins({ env: {} });
-    const passed: LiveModelConfig = { ...OVERRIDE, baseUrl: 'http://127.0.0.1:9/v1' };
-    const built = await createCliAgent({ live: true, liveModel: passed }, plugins);
-    try {
-      // 清單上是出貨值，所以讀回覆寫值只可能是傳進來的那一份。
-      expect(startupSetting(plugins, liveModelPlugin).modelId).toBe(DEFAULT_LIVE_MODEL_ID);
-      expect(readBack(built.model)).toEqual(connectionOf(passed));
-    } finally {
-      await built.dispose();
-    }
+    const off = plugins.map((entry) =>
+      entry.id === LIVE_MODEL_ID ? { ...entry, disabled: true } : entry,
+    );
+    await expect(createCliAgent({ live: true }, off)).rejects.toThrow(
+      /--live.*live-model.*@nexus\/plugin-model-live/u,
+    );
+  });
+  it('live-model 那一列從清單上拿掉時帶 --live：同樣組裝就拋，訊息指名那一列', async () => {
+    const { plugins } = await loadDefaultPlugins({ env: {} });
+    const without = plugins.filter((entry) => entry.id !== LIVE_MODEL_ID);
+    expect(without).toHaveLength(plugins.length - 1);
+    await expect(createCliAgent({ live: true }, without)).rejects.toThrow(
+      /--live.*live-model.*@nexus\/plugin-model-live/u,
+    );
   });
 });

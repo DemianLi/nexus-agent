@@ -5,7 +5,7 @@
  * @module
  */
 
-import { hostInterfaceOf } from '@nexus/tool-adapter';
+import { compositionMcpInterface } from './composition-mcp-bridge.js';
 import { MCP_HOST_INTERFACE_NAMES, TREE_HOST_SERVICE_NAMES } from './kernel-tree.js';
 import type { CommandRegistry } from '@nexus/commands';
 import type { ProjectionRegistry } from '@nexus/projections';
@@ -188,9 +188,9 @@ export function createKernelLeaf(
         MCP_HOST_INTERFACE_NAMES.map((name) => [
           name,
           (scope: RowScope) => ({
-            forThread: async (thread: object) => {
+            forThread: async () => {
               await take(scope.plugin, name);
-              return hostInterfaceOf(thread, name);
+              return compositionMcpInterface(name);
             },
           }),
         ]),

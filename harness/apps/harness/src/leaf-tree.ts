@@ -5,14 +5,12 @@ import { CommandRegistrations } from '@nexus/commands/provider';
 import { assertLoadableMemoryPath, concludeTurn } from '@nexus/core';
 import type { EventName, Events, SessionStore } from '@nexus/core';
 import { FsLookupSource } from '@nexus/fs/provider';
-import type * as SystemPromptPlugin from '@nexus/plugin-system-prompt';
 import { ProjectionRegistrations } from '@nexus/projections/provider';
 import type { ServiceToken } from '@nexus/sdk';
 import { sessionDurabilityToken } from '@nexus/session';
 import type { SessionLog } from '@nexus/session';
 import { SessionRegistrations } from '@nexus/session/provider';
 import { SkillSourceRegistrations } from '@nexus/skills/provider';
-import { SYSTEM_PROMPT_VARIABLE_NAMES, systemPromptToken } from '@nexus/system-prompt';
 import type { ToolGate } from '@nexus/tools/provider';
 import { ToolRegistrations } from '@nexus/tools/provider';
 
@@ -21,7 +19,6 @@ import {
   DEFAULT_EVENT_INTERCEPT_GRANTS,
 } from './event-intercept-grants.js';
 import type { EventInterceptGrants } from './event-intercept-grants.js';
-import { isHostMountModule } from './host-mount.js';
 import { KERNEL_DURABLE_HOST_SERVICES, kernelRowOf } from './kernel-tree.js';
 import type { KernelHostService, KernelRow } from './kernel-tree.js';
 import {
@@ -29,6 +26,8 @@ import {
   assertNoJsExpr,
   checkKernelRow,
   checkpointThread,
+  isFunctionPluginModule,
+  isModelRow,
   KernelSubscription,
   snapshotOfVerdicts,
   treeId,
@@ -43,7 +42,6 @@ import type {
   TreeRowInput,
   TreeSnapshot,
 } from './plugin-host.js';
-import { normalizedConfig } from './plugin-row-state.js';
 import type { Manifest } from '@nexus/sdk';
 import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
 import type { ThreadServiceGrants } from './thread-service-grants.js';
@@ -108,6 +106,7 @@ export class LeafTree implements FunctionPluginHost {
   #kernelCommitted = false;
   readonly #kernelModules = new Map<string, unknown>();
   readonly #kernelServices: AdoptedService[] = [];
+  readonly #modelRowServices = new Map<string, AdoptedService[]>();
   readonly #subscriptions = new Set<KernelSubscription<EventName>>();
   #chain: Promise<unknown> = Promise.resolve();
   onSelfDisable?: (event: SelfDisableEvent) => void;
@@ -480,19 +479,25 @@ export class LeafTree implements FunctionPluginHost {
     for (const row of input.rows) assertNoJsExpr(row.config, `${row.id} 的 config`);
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
     this.#durable = input.durable === true;
+    const toKernel = (row: TreeRowInput): boolean => row.contract === 'v2' && !isModelRow(row);
     await this.#commitKernel(
-      input.rows.filter((row) => row.contract === 'v2'),
+      input.rows.filter(toKernel),
       this.#durable ? KERNEL_DURABLE_HOST_SERVICES : [],
     );
+    this.#modelRowServices.clear();
     const verdicts = new Map<string, RowVerdict>();
-    const prompts: AdoptedService[] = [];
     for (const row of input.rows) {
       verdicts.set(
         row.id,
-        row.contract === 'v2' ? this.#kernelVerdict(row) : this.#hostVerdict(row, prompts),
+        isModelRow(row)
+          ? this.#modelRowVerdict(row)
+          : row.contract === 'v2'
+            ? this.#kernelVerdict(row)
+            : this.#nonV2Verdict(row),
       );
     }
-    const adopted = [...this.#kernelServices, ...prompts];
+    const adopted = this.#kernelServices;
+    const modelRows = this.#modelRowServices;
     return snapshotOfVerdicts(input.rows, verdicts, this.#registries, {
       read: (token: ServiceToken<unknown>) => {
         const found = adopted.find((service) => service.name === token.name);
@@ -500,7 +505,16 @@ export class LeafTree implements FunctionPluginHost {
           ? undefined
           : { value: found.value, provider: found.source, version: found.version };
       },
+      readRow: (rowId: string, token: ServiceToken<unknown>) => {
+        const found = modelRows.get(rowId)?.find((service) => service.name === token.name);
+        return found === undefined
+          ? undefined
+          : { value: found.value, provider: found.source, version: found.version };
+      },
       adopted: this.#kernelServices,
+      ...(this.awaitingKernel && {
+        rowsAwaitingKernel: new Set(input.rows.filter(toKernel).map((row) => row.id)),
+      }),
     });
   }
 
@@ -536,37 +550,56 @@ export class LeafTree implements FunctionPluginHost {
     return this.#active(treeId(row.id));
   }
 
-  #hostVerdict(row: TreeRowInput, prompts: AdoptedService[]): RowVerdict {
+  /**
+   * 模型供應端那幾列（`plugin-host.ts` 的 `MODEL_ROW_SERVICES`）在組合模式下**不送內核**，在這個行程裡就地 `apply`，宿主照列 id 讀它們的服務。
+   *
+   * 送內核不行：出貨清單上兩列都提供 `model.provider`，內核拒後來的那一列，而提交是整棵原子的，整份 v2 的列跟著退回；
+   * `ModelPort` 也還沒有過橋的形狀。組合模式下這兩列怎麼跑在 #3833 定；在那之前模型在對話行程裡建。
+   */
+  #modelRowVerdict(row: TreeRowInput): RowVerdict {
     if (row.disabled) return { kind: 'off' };
-    const id = treeId(row.id);
-    const dropped = (message: string): RowVerdict => ({ kind: 'dropped', stage: 'apply', message });
-    if (!isHostMountModule(row.leafModule)) {
-      return dropped(
-        `${row.id} 不是 v2 的插件：組合模式的葉子沒有 Cordis 樹，掛不了舊契約的函式插件`,
-      );
+    const module = row.leafModule;
+    const { manifest } = row;
+    if (!isFunctionPluginModule(module) || !manifest || typeof module['apply'] !== 'function') {
+      return {
+        kind: 'dropped',
+        stage: 'apply',
+        message: `${row.id} 是模型供應端卻沒有帶 manifest 或 apply`,
+      };
     }
-    if (prompts.length > 0) return dropped(`服務 ${systemPromptToken.name} 已經有人提供`);
-    const definition = row.leafModule as unknown as typeof SystemPromptPlugin;
     try {
-      const config = definition.Config.parse(normalizedConfig(row.config));
-      definition.assertTemplatesValid(config, SYSTEM_PROMPT_VARIABLE_NAMES);
-      const registrations = new definition.SystemPromptRegistrations();
-      for (const variable of SYSTEM_PROMPT_VARIABLE_NAMES) {
-        registrations.prepareVariable(variable)();
+      const config: unknown = manifest.config.parse(row.config ?? {});
+      const provided: unknown = (module['apply'] as (...args: unknown[]) => unknown)(
+        {},
+        config,
+        new AbortController().signal,
+      );
+      const services: AdoptedService[] = [];
+      for (const { token, version } of manifest.provides) {
+        const value = (provided as Record<string, unknown> | undefined)?.[token];
+        if (typeof value !== 'object' || value === null) {
+          throw new Error(`${row.id} 的 manifest 宣告提供 ${token}，apply 卻沒有回傳它`);
+        }
+        services.push({ source: treeId(row.id), name: token, version, value });
       }
-      for (const section of definition.systemPromptSectionsOf(config)) {
-        registrations.prepareSection(section)();
-      }
-      prompts.push({
-        source: id,
-        name: systemPromptToken.name,
-        version: systemPromptToken.version,
-        value: { assemble: async () => registrations.assemble() },
-      });
+      this.#modelRowServices.set(row.id, services);
     } catch (error) {
-      return dropped(error instanceof Error ? error.message : String(error));
+      return {
+        kind: 'dropped',
+        stage: 'apply',
+        message: error instanceof Error ? error.message : String(error),
+      };
     }
-    return this.#active(id);
+    return this.#active(treeId(row.id));
+  }
+
+  #nonV2Verdict(row: TreeRowInput): RowVerdict {
+    if (row.disabled) return { kind: 'off' };
+    return {
+      kind: 'dropped',
+      stage: 'apply',
+      message: `${row.id} 不是 v2 的插件：組合模式的葉子沒有 Cordis 樹，掛不了舊契約的函式插件`,
+    };
   }
 
   async #commitKernel(

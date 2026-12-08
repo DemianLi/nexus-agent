@@ -36,13 +36,13 @@ import {
   DEFAULT_DELIVERABLE_MAX_LINES,
   DEFAULT_DELIVERABLE_MAX_PAGE_BYTES,
 } from './deliverable-files.js';
-import { liveModelPlugin } from './live-model.js';
-import { startupEntryMounted, startupSetting } from './startup.js';
+import { startupEntryMounted, startupRowConfig, startupSetting } from './startup.js';
 import { projectionFlushPlugin } from './projection-flush.js';
 import { toolTextPlugin } from './tool-text.js';
 import { DEFAULT_THREAD_TITLE_MAX_WORDS, threadTitlePlugin } from './thread-title.js';
 import { threadSearchPlugin } from './thread-search.js';
 import { threadTitleLlmPlugin } from './thread-title-llm.js';
+import { LIVE_MODEL_ID, liveModelConfigSchema } from '@nexus/model';
 
 const OVERRIDE_PATCH = 'src/settings/settings-override.patch.yml';
 const DISABLED_PATCH = 'src/settings/settings-disabled.patch.yml';
@@ -242,7 +242,6 @@ describe('startupSetting', () => {
       targetWords: 5,
       targetCjkCharacters: 10,
       maxInputBytes: 4096,
-      maxOutputTokens: 64,
       timeoutMs: 60000,
     });
     expect(startupEntryMounted(plugins, threadTitleLlmPlugin)).toBe(true);
@@ -260,7 +259,7 @@ describe('startupSetting', () => {
     // 字面值，理由同上一段：10 同時是出貨那一列、schema 的預設、以及協調器自己的退路。
     expect(startupSetting(plugins, sessionPersistencePlugin).windowMs).toBe(10);
     // 字面值，理由同上：出貨那一列、schema 預設、`live-model.ts` 的常數是同一組數字。
-    expect(startupSetting(plugins, liveModelPlugin)).toEqual({
+    expect(startupRowConfig(plugins, LIVE_MODEL_ID, liveModelConfigSchema)).toEqual({
       baseUrl: 'https://integrate.api.nvidia.com/v1',
       // 金鑰的名字，出廠寫出來、值就是預設。
       apiKeyEnv: 'NVIDIA_API_KEY',

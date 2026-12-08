@@ -21,16 +21,25 @@ use crate::protocol::{DecodeError, Reader, Writer};
 
 /// 控制面的協定版本。兩邊各自的常數要跟 `supervisor-vectors.json` 的 `protocolVersion` 相等（兩邊的測試各自核對）；改了任何一則訊息的格式就加一。
 /// 宿主 socket 的協定版本另算（`nexus-host` 的 `HOST_PROTOCOL_VERSION`，向量檔 `host-vectors.json`）。
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// 宿主的 `--plugins` 檔案讀不了或解析不過時的結束碼。監督行程看它判斷插件清單壞了，所以放在兩邊共用的協定這裡。
 pub const HOST_EXIT_CONFIG: i32 = 4;
 
+/// 前台在 serve 起好之前就失敗（設定或環境錯，例如嵌入方的對應表不合規、指標 token 檔權限過寬）時的結束碼。監督行程看它判斷前台起不來，
+/// 前台（TS）那一側的常數要跟它與向量檔的 `frontExitStart` 相等。選 Node 自己不會用的碼：未捕捉的例外是 1，其他內部錯誤落在 1–14。
+pub const FRONT_EXIT_START: i32 = 78;
+
 /// 監督行程 → 對話行程，或一對裡的組合行程。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConversationCommand {
-    /// 第一框。`token` 是這個行程連宿主時用的身分（ASCII）。
-    Hello { version: u32, token: Vec<u8> },
+    /// 第一框。`token` 是這個行程連宿主時用的身分（ASCII）。`model_requests` 是全機的模型請求並行上限（`--model-requests`），0 是不限：
+    /// 不是 0 時，這個行程每個模型請求送出之前都要經 [`ConversationReport::Acquire`] 取名額。
+    Hello {
+        version: u32,
+        token: Vec<u8>,
+        model_requests: u32,
+    },
     /// 綁定一條 thread。預熱池裡的行程與一開始就為某條 thread 起的行程都走這一則。
     Bind { thread_id: Vec<u8> },
     /// 準備收：對話行程確認自己仍閒置才回 [`ConversationReport::Drained`]，否則回 [`ConversationReport::Busy`]。收掉是接著關 stdin。
@@ -39,6 +48,32 @@ pub enum ConversationCommand {
     Leaf { pid: u32 },
     /// 只給組合行程：人核准了這條對話的 `interrupt_id`（[`FrontRequest::Approve`]）。組合行程交給核准帳本（沒開就不記）之後回 [`ConversationReport::Approved`]，帶回 `request`。
     Approve { request: u32, interrupt_id: Vec<u8> },
+    /// 回 [`ConversationReport::Acquire`]：這個 `request` 拿到一個名額了。
+    Granted { request: u32 },
+    /// 回 [`ConversationReport::Acquire`]：這個 `request` 排隊超過 `--model-request-wait-ms`，已經離開隊伍、沒拿到名額，請求不送出。
+    /// `waited_ms` 是它排了多久；`active`、`waiting`、`limit` 是判逾時那一刻全機在跑的名額數、排隊數（含它自己）與上限，給對話行程寫那一行說明。
+    TimedOut {
+        request: u32,
+        waited_ms: u32,
+        active: u32,
+        waiting: u32,
+        limit: u32,
+    },
+    /// 只給組合行程：前台要知道宿主 `servers` 表上的 `name` 這一台連不連得上（[`FrontRequest::McpProbe`]）。組合行程用自己在宿主上的連線 `open` 它一次，
+    /// 等到 `ready` 或錯誤就放掉，回 [`ConversationReport::McpProbed`]，帶回同一個 `request`。還沒連上宿主時排著，連上再送。
+    McpProbe { request: u32, name: Vec<u8> },
+}
+
+/// 向宿主 `open` 一台 MCP server 一次的結果（[`ConversationCommand::McpProbe`]）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpProbeOutcome {
+    /// 宿主送了 `ready`，清單文件的 `warning` 是 `null`：連得上。
+    Ready,
+    /// 宿主送了 `ready`，清單文件帶 `warning`（連不上的原因，UTF-8）。
+    Warning { message: Vec<u8> },
+    /// 宿主的 `open` 以錯誤結束：`code` 是宿主的錯誤碼（例如 `service_error`），`message` 是宿主給的那句。沒拿到宿主的清單（在 `ready` 之前收尾、
+    /// 清單解不開、名字不是 UTF-8、`open` 超過一框、沒有宿主或組合行程可問）時，字是組合行程或監督行程給的。兩格都是 UTF-8。
+    Failed { code: Vec<u8>, message: Vec<u8> },
 }
 
 /// 一輪的開始或結束。
@@ -80,6 +115,23 @@ pub enum ConversationReport {
     Approved {
         request: u32,
     },
+    /// 要一個模型請求的名額。`request` 是送端自己編的號（同一個行程裡不重複）；監督行程回 [`ConversationCommand::Granted`] 或 [`ConversationCommand::TimedOut`]。
+    Acquire {
+        request: u32,
+    },
+    /// 還一個拿到的名額。不認得的號不理（還過、或已經逾時）。
+    Release {
+        request: u32,
+    },
+    /// 不排了（等待中被中止）。已經拿到名額（`granted` 還在路上）的當成 [`ConversationReport::Release`]；不認得的號不理。
+    Cancel {
+        request: u32,
+    },
+    /// 只有組合行程送：回 [`ConversationCommand::McpProbe`]。
+    McpProbed {
+        request: u32,
+        outcome: McpProbeOutcome,
+    },
 }
 
 /// 前台要一條 thread 的對話行程時，這次打開是為了什麼。
@@ -109,6 +161,9 @@ pub enum FrontRequest {
         thread_id: Vec<u8>,
         interrupt_id: Vec<u8>,
     },
+    /// 起動之後報連不上的 MCP server（組合模式）：請一個組合行程向宿主 `open` 宿主 `servers` 表上的 `name` 一次。監督行程回帶同一個 `request` 的
+    /// [`FrontEvent::McpProbed`]；還沒有組合行程可交、或交出去的那個在回答之前就沒了，排著等下一個。`request` 是前台自己編的號。
+    McpProbe { request: u32, name: Vec<u8> },
 }
 
 /// 對話行程為什麼結束。碼從 1 起，[`FrontEvent::Stats`] 的 `deaths` 依碼的順序排。
@@ -181,6 +236,11 @@ pub enum FrontEvent {
     /// 回 [`FrontRequest::Approve`]。`recorded` 為真是這條 thread 的組合行程回了（沒開核准帳本或沒有日誌時不記，照回真）；沒有可交的組合行程
     /// （不成對、那一對不在、還沒送 `hello` 或正在收）由監督行程直接回假。
     Approved { request: u32, recorded: bool },
+    /// 回 [`FrontRequest::McpProbe`]：組合行程回的結果原樣轉。
+    McpProbed {
+        request: u32,
+        outcome: McpProbeOutcome,
+    },
 }
 
 /// 宿主連線的身分是誰的。
@@ -263,6 +323,9 @@ const CMD_BIND: u8 = b'b';
 const CMD_DRAIN: u8 = b'd';
 const CMD_LEAF: u8 = b'l';
 const CMD_APPROVE: u8 = b'n';
+const CMD_GRANTED: u8 = b'g';
+const CMD_TIMED_OUT: u8 = b'e';
+const CMD_MCP_PROBE: u8 = b'p';
 const REP_HELLO: u8 = b'V';
 const REP_READY: u8 = b'R';
 const REP_BOUND: u8 = b'B';
@@ -272,11 +335,16 @@ const REP_BUSY: u8 = b'Y';
 const REP_HEARTBEAT: u8 = b'H';
 const REP_DRAINED: u8 = b'D';
 const REP_APPROVED: u8 = b'W';
+const REP_ACQUIRE: u8 = b'C';
+const REP_RELEASE: u8 = b'U';
+const REP_CANCEL: u8 = b'X';
+const REP_MCP_PROBED: u8 = b'M';
 const REQ_HELLO: u8 = b'F';
 const REQ_ADMISSION_STOPPED: u8 = b'S';
 const REQ_ENSURE: u8 = b'E';
 const REQ_RELEASE: u8 = b'L';
 const REQ_APPROVE: u8 = b'A';
+const REQ_MCP_PROBE: u8 = b'J';
 const EV_HELLO: u8 = b'f';
 const EV_STOP_ADMISSION: u8 = b's';
 const EV_UP: u8 = b'u';
@@ -284,6 +352,7 @@ const EV_DOWN: u8 = b'x';
 const EV_CAPACITY: u8 = b'c';
 const EV_STATS: u8 = b'm';
 const EV_APPROVED: u8 = b'o';
+const EV_MCP_PROBED: u8 = b'q';
 const HCMD_HELLO: u8 = b'k';
 const HCMD_GRANT: u8 = b'a';
 const HCMD_REVOKE: u8 = b'r';
@@ -294,6 +363,35 @@ const HREP_VIOLATION: u8 = b'P';
 const HREP_UNREGISTERED: u8 = b'N';
 const HREP_CONFIG_BROKEN: u8 = b'G';
 const HREP_DENIED: u8 = b'D';
+
+fn write_probe_outcome(w: &mut Writer, outcome: &McpProbeOutcome) {
+    match outcome {
+        McpProbeOutcome::Ready => w.u8(0),
+        McpProbeOutcome::Warning { message } => {
+            w.u8(1);
+            w.bytes(message);
+        }
+        McpProbeOutcome::Failed { code, message } => {
+            w.u8(2);
+            w.bytes(code);
+            w.bytes(message);
+        }
+    }
+}
+
+fn read_probe_outcome(r: &mut Reader<'_>) -> Result<McpProbeOutcome, DecodeError> {
+    Ok(match r.u8()? {
+        0 => McpProbeOutcome::Ready,
+        1 => McpProbeOutcome::Warning {
+            message: r.bytes()?,
+        },
+        2 => McpProbeOutcome::Failed {
+            code: r.bytes()?,
+            message: r.bytes()?,
+        },
+        _ => return Err(DecodeError("不認得的 MCP 試連結果")),
+    })
+}
 
 fn decoded<T>(
     mut r: Reader<'_>,
@@ -308,10 +406,15 @@ fn decoded<T>(
 pub fn encode_conversation_command(command: &ConversationCommand) -> Vec<u8> {
     let mut w = Writer(Vec::new());
     match command {
-        ConversationCommand::Hello { version, token } => {
+        ConversationCommand::Hello {
+            version,
+            token,
+            model_requests,
+        } => {
             w.u8(CMD_HELLO);
             w.u32(*version);
             w.bytes(token);
+            w.u32(*model_requests);
         }
         ConversationCommand::Bind { thread_id } => {
             w.u8(CMD_BIND);
@@ -330,6 +433,29 @@ pub fn encode_conversation_command(command: &ConversationCommand) -> Vec<u8> {
             w.u32(*request);
             w.bytes(interrupt_id);
         }
+        ConversationCommand::Granted { request } => {
+            w.u8(CMD_GRANTED);
+            w.u32(*request);
+        }
+        ConversationCommand::TimedOut {
+            request,
+            waited_ms,
+            active,
+            waiting,
+            limit,
+        } => {
+            w.u8(CMD_TIMED_OUT);
+            w.u32(*request);
+            w.u32(*waited_ms);
+            w.u32(*active);
+            w.u32(*waiting);
+            w.u32(*limit);
+        }
+        ConversationCommand::McpProbe { request, name } => {
+            w.u8(CMD_MCP_PROBE);
+            w.u32(*request);
+            w.bytes(name);
+        }
     }
     w.0
 }
@@ -340,6 +466,7 @@ pub fn decode_conversation_command(payload: &[u8]) -> Result<ConversationCommand
             CMD_HELLO => ConversationCommand::Hello {
                 version: r.u32()?,
                 token: r.bytes()?,
+                model_requests: r.u32()?,
             },
             CMD_BIND => ConversationCommand::Bind {
                 thread_id: r.bytes()?,
@@ -349,6 +476,18 @@ pub fn decode_conversation_command(payload: &[u8]) -> Result<ConversationCommand
             CMD_APPROVE => ConversationCommand::Approve {
                 request: r.u32()?,
                 interrupt_id: r.bytes()?,
+            },
+            CMD_GRANTED => ConversationCommand::Granted { request: r.u32()? },
+            CMD_TIMED_OUT => ConversationCommand::TimedOut {
+                request: r.u32()?,
+                waited_ms: r.u32()?,
+                active: r.u32()?,
+                waiting: r.u32()?,
+                limit: r.u32()?,
+            },
+            CMD_MCP_PROBE => ConversationCommand::McpProbe {
+                request: r.u32()?,
+                name: r.bytes()?,
             },
             _ => return Err(DecodeError("不認得的種類")),
         })
@@ -383,6 +522,23 @@ pub fn encode_conversation_report(report: &ConversationReport) -> Vec<u8> {
             w.u8(REP_APPROVED);
             w.u32(*request);
         }
+        ConversationReport::Acquire { request } => {
+            w.u8(REP_ACQUIRE);
+            w.u32(*request);
+        }
+        ConversationReport::Release { request } => {
+            w.u8(REP_RELEASE);
+            w.u32(*request);
+        }
+        ConversationReport::Cancel { request } => {
+            w.u8(REP_CANCEL);
+            w.u32(*request);
+        }
+        ConversationReport::McpProbed { request, outcome } => {
+            w.u8(REP_MCP_PROBED);
+            w.u32(*request);
+            write_probe_outcome(&mut w, outcome);
+        }
     }
     w.0
 }
@@ -414,6 +570,13 @@ pub fn decode_conversation_report(payload: &[u8]) -> Result<ConversationReport, 
             REP_HEARTBEAT => ConversationReport::Heartbeat,
             REP_DRAINED => ConversationReport::Drained,
             REP_APPROVED => ConversationReport::Approved { request: r.u32()? },
+            REP_ACQUIRE => ConversationReport::Acquire { request: r.u32()? },
+            REP_RELEASE => ConversationReport::Release { request: r.u32()? },
+            REP_CANCEL => ConversationReport::Cancel { request: r.u32()? },
+            REP_MCP_PROBED => ConversationReport::McpProbed {
+                request: r.u32()?,
+                outcome: read_probe_outcome(r)?,
+            },
             _ => return Err(DecodeError("不認得的種類")),
         })
     })
@@ -446,6 +609,11 @@ pub fn encode_front_request(request: &FrontRequest) -> Vec<u8> {
             w.bytes(thread_id);
             w.bytes(interrupt_id);
         }
+        FrontRequest::McpProbe { request, name } => {
+            w.u8(REQ_MCP_PROBE);
+            w.u32(*request);
+            w.bytes(name);
+        }
     }
     w.0
 }
@@ -470,6 +638,10 @@ pub fn decode_front_request(payload: &[u8]) -> Result<FrontRequest, DecodeError>
                 request: r.u32()?,
                 thread_id: r.bytes()?,
                 interrupt_id: r.bytes()?,
+            },
+            REQ_MCP_PROBE => FrontRequest::McpProbe {
+                request: r.u32()?,
+                name: r.bytes()?,
             },
             _ => return Err(DecodeError("不認得的種類")),
         })
@@ -524,6 +696,11 @@ pub fn encode_front_event(event: &FrontEvent) -> Vec<u8> {
             w.u32(*request);
             w.u8(u8::from(*recorded));
         }
+        FrontEvent::McpProbed { request, outcome } => {
+            w.u8(EV_MCP_PROBED);
+            w.u32(*request);
+            write_probe_outcome(&mut w, outcome);
+        }
     }
     w.0
 }
@@ -551,6 +728,10 @@ pub fn decode_front_event(payload: &[u8]) -> Result<FrontEvent, DecodeError> {
                     1 => true,
                     _ => return Err(DecodeError("不認得的核准回條")),
                 },
+            },
+            EV_MCP_PROBED => FrontEvent::McpProbed {
+                request: r.u32()?,
+                outcome: read_probe_outcome(r)?,
             },
             EV_CAPACITY => FrontEvent::Capacity {
                 thread_id: r.bytes()?,
@@ -721,6 +902,12 @@ mod tests {
             ConversationCommand::Hello {
                 version: PROTOCOL_VERSION,
                 token: TOKEN.to_vec(),
+                model_requests: 0,
+            },
+            ConversationCommand::Hello {
+                version: PROTOCOL_VERSION,
+                token: TOKEN.to_vec(),
+                model_requests: 8,
             },
             ConversationCommand::Bind {
                 thread_id: T.to_vec(),
@@ -733,6 +920,18 @@ mod tests {
             ConversationCommand::Approve {
                 request: 7,
                 interrupt_id: b"0123456789abcdef".to_vec(),
+            },
+            ConversationCommand::Granted { request: u32::MAX },
+            ConversationCommand::TimedOut {
+                request: 3,
+                waited_ms: 60_000,
+                active: 8,
+                waiting: 2,
+                limit: 8,
+            },
+            ConversationCommand::McpProbe {
+                request: 5,
+                name: "docs é".as_bytes().to_vec(),
             },
         ]
     }
@@ -763,6 +962,26 @@ mod tests {
             ConversationReport::Heartbeat,
             ConversationReport::Drained,
             ConversationReport::Approved { request: u32::MAX },
+            ConversationReport::Acquire { request: 1 },
+            ConversationReport::Release { request: 1 },
+            ConversationReport::Cancel { request: u32::MAX },
+            ConversationReport::McpProbed {
+                request: 5,
+                outcome: McpProbeOutcome::Ready,
+            },
+            ConversationReport::McpProbed {
+                request: 6,
+                outcome: McpProbeOutcome::Warning {
+                    message: "連不上".as_bytes().to_vec(),
+                },
+            },
+            ConversationReport::McpProbed {
+                request: u32::MAX,
+                outcome: McpProbeOutcome::Failed {
+                    code: b"service_error".to_vec(),
+                    message: "不能用".as_bytes().to_vec(),
+                },
+            },
         ]
     }
 
@@ -787,6 +1006,10 @@ mod tests {
                 request: 1,
                 thread_id: b"t-1".to_vec(),
                 interrupt_id: "é".as_bytes().to_vec(),
+            },
+            FrontRequest::McpProbe {
+                request: 2,
+                name: b"docs".to_vec(),
             },
         ]
     }
@@ -833,6 +1056,22 @@ mod tests {
             request: 7,
             recorded,
         }));
+        events.extend(
+            [
+                McpProbeOutcome::Ready,
+                McpProbeOutcome::Warning {
+                    message: "連不上".as_bytes().to_vec(),
+                },
+                McpProbeOutcome::Failed {
+                    code: b"host_unavailable".to_vec(),
+                    message: Vec::new(),
+                },
+            ]
+            .map(|outcome| FrontEvent::McpProbed {
+                request: 2,
+                outcome,
+            }),
+        );
         events
     }
 
@@ -972,6 +1211,17 @@ mod tests {
         assert_eq!(digits.parse::<u32>().unwrap(), PROTOCOL_VERSION);
     }
 
+    #[test]
+    fn the_front_start_exit_code_matches_the_vector_file() {
+        let key = "\"frontExitStart\": ";
+        let at = VECTORS.find(key).unwrap() + key.len();
+        let digits: String = VECTORS[at..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        assert_eq!(digits.parse::<i32>().unwrap(), FRONT_EXIT_START);
+    }
+
     /// 這裡列出的每個種類 byte、每一類死因都要有向量。清單是手寫的，新增種類要同時加進來（TS 那一側由型別強制）。
     #[test]
     fn every_kind_and_cause_has_a_vector() {
@@ -986,7 +1236,16 @@ mod tests {
         };
         expect(
             "conversationCommands",
-            &[CMD_HELLO, CMD_BIND, CMD_DRAIN, CMD_LEAF, CMD_APPROVE],
+            &[
+                CMD_HELLO,
+                CMD_BIND,
+                CMD_DRAIN,
+                CMD_LEAF,
+                CMD_APPROVE,
+                CMD_GRANTED,
+                CMD_TIMED_OUT,
+                CMD_MCP_PROBE,
+            ],
         );
         expect(
             "conversationReports",
@@ -1000,6 +1259,10 @@ mod tests {
                 REP_HEARTBEAT,
                 REP_DRAINED,
                 REP_APPROVED,
+                REP_ACQUIRE,
+                REP_RELEASE,
+                REP_CANCEL,
+                REP_MCP_PROBED,
             ],
         );
         expect(
@@ -1010,6 +1273,7 @@ mod tests {
                 REQ_ENSURE,
                 REQ_RELEASE,
                 REQ_APPROVE,
+                REQ_MCP_PROBE,
             ],
         );
         expect(
@@ -1022,6 +1286,7 @@ mod tests {
                 EV_CAPACITY,
                 EV_STATS,
                 EV_APPROVED,
+                EV_MCP_PROBED,
             ],
         );
         expect(
@@ -1075,6 +1340,8 @@ mod tests {
             CMD_BIND,
             CMD_DRAIN,
             CMD_LEAF,
+            CMD_GRANTED,
+            CMD_TIMED_OUT,
             REP_HELLO,
             REP_READY,
             REP_BOUND,
@@ -1083,6 +1350,9 @@ mod tests {
             REP_BUSY,
             REP_HEARTBEAT,
             REP_DRAINED,
+            REP_ACQUIRE,
+            REP_RELEASE,
+            REP_CANCEL,
             REQ_HELLO,
             REQ_ADMISSION_STOPPED,
             REQ_ENSURE,
@@ -1165,6 +1435,15 @@ mod tests {
         assert_eq!(
             decode_front_request(&ensure),
             Err(DecodeError("不認得的打開方式"))
+        );
+        let mut probed = encode_front_event(&FrontEvent::McpProbed {
+            request: 1,
+            outcome: McpProbeOutcome::Ready,
+        });
+        *probed.last_mut().unwrap() = 3;
+        assert_eq!(
+            decode_front_event(&probed),
+            Err(DecodeError("不認得的 MCP 試連結果"))
         );
         for code in [0, DEATH_CAUSES as u8 + 1, u8::MAX] {
             let mut down = encode_front_event(&FrontEvent::Down {

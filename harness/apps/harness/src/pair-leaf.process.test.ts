@@ -206,6 +206,7 @@ async function start(): Promise<Leaf> {
         type: 'hello',
         version: PROTOCOL_VERSION,
         token: '00112233445566778899aabbccddeeff',
+        modelRequests: 0,
       }),
     ),
   );

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEATH_CAUSES,
+  FRONT_EXIT_START,
   PROTOCOL_VERSION,
   SupervisorProtocolError,
   type ConversationCommand,
@@ -39,6 +40,7 @@ const VECTORS = JSON.parse(
   ),
 ) as {
   protocolVersion: number;
+  frontExitStart: number;
   conversationCommands: Vector<ConversationCommand>[];
   conversationReports: Vector<ConversationReport>[];
   frontRequests: Vector<FrontRequest>[];
@@ -63,7 +65,16 @@ const CODECS: Record<string, AnyCodec> = {
     vectors: VECTORS.conversationCommands,
     encode: encodeConversationCommand,
     decode: decodeConversationCommand,
-    types: { hello: true, bind: true, drain: true, leaf: true, approve: true },
+    types: {
+      hello: true,
+      bind: true,
+      drain: true,
+      leaf: true,
+      approve: true,
+      granted: true,
+      'timed-out': true,
+      'mcp-probe': true,
+    },
   }),
   conversationReports: codec<ConversationReport>({
     vectors: VECTORS.conversationReports,
@@ -79,13 +90,24 @@ const CODECS: Record<string, AnyCodec> = {
       heartbeat: true,
       drained: true,
       approved: true,
+      acquire: true,
+      release: true,
+      cancel: true,
+      'mcp-probed': true,
     },
   }),
   frontRequests: codec<FrontRequest>({
     vectors: VECTORS.frontRequests,
     encode: encodeFrontRequest,
     decode: decodeFrontRequest,
-    types: { hello: true, ensure: true, release: true, 'admission-stopped': true, approve: true },
+    types: {
+      hello: true,
+      ensure: true,
+      release: true,
+      'admission-stopped': true,
+      approve: true,
+      'mcp-probe': true,
+    },
   }),
   frontEvents: codec<FrontEvent>({
     vectors: VECTORS.frontEvents,
@@ -99,6 +121,7 @@ const CODECS: Record<string, AnyCodec> = {
       capacity: true,
       stats: true,
       approved: true,
+      'mcp-probed': true,
     },
   }),
 };
@@ -110,6 +133,10 @@ const cases = Object.entries(CODECS).flatMap(([group, c]) =>
 describe('supervisor-protocol', () => {
   it('協定版本跟向量檔（也就是 Rust 那一側）相同', () => {
     expect(PROTOCOL_VERSION).toBe(VECTORS.protocolVersion);
+  });
+
+  it('前台起動失敗的結束碼跟向量檔（也就是 Rust 那一側）相同', () => {
+    expect(FRONT_EXIT_START).toBe(VECTORS.frontExitStart);
   });
 
   it.each(cases)('%s 照向量檔編碼', (_, c, { value, hex }) => {
@@ -171,6 +198,9 @@ describe('supervisor-protocol', () => {
     const ensure = encodeFrontRequest({ type: 'ensure', threadId: '', open: 'run' });
     ensure[ensure.length - 1] = 2;
     expect(() => decodeFrontRequest(ensure)).toThrow('不認得的打開方式');
+    const probed = encodeFrontEvent({ type: 'mcp-probed', request: 1, outcome: { kind: 'ready' } });
+    probed[probed.length - 1] = 3;
+    expect(() => decodeFrontEvent(probed)).toThrow('不認得的 MCP 試連結果');
     for (const code of [0, DEATH_CAUSES.length + 1, 255]) {
       const down = encodeFrontEvent({ type: 'down', threadId: '', cause: 'heap' });
       down[down.length - 1] = code;

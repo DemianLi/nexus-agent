@@ -10,9 +10,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { SESSION_LOG_FORMAT_VERSION } from '@nexus/core';
+import type { StoredSessionHeader } from '@nexus/core';
 import {
   changesDiffPath,
   changesSummaryPath,
+  decodeSseData,
   fileReferencesPath,
   historyPath,
   sessionReferencesPath,
@@ -30,9 +33,13 @@ import type { ThreadProfile } from './embed/profile.js';
 import { mayAccountOpenThread, referenceVisibleTo } from './embed/thread-owner.js';
 import type { ThreadOwner } from './embed/thread-owner.js';
 import { loopbackRequest } from './fixtures.js';
+import { storedAccessOf } from './session-list.js';
 import type { StoredThreadAccess } from './session-list.js';
+import { ThreadFeed, type FeedSource } from './thread-feed.js';
 import { ThreadOrganization } from './thread-organization.js';
+import type { PumpActivity } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
+import type { WireHandlerOptions } from './wire-handler.js';
 import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 
@@ -74,12 +81,39 @@ let disk: Map<string, StoredThreadAccess>;
 let built: string[];
 let deleted: { threadId: string; deletedBy: WirePrincipal }[];
 let unreadable: Set<string>;
+let subagents: Map<string, StoredSessionHeader>;
+
+function headerOf(threadId: string): StoredSessionHeader | undefined {
+  const access = disk.get(threadId);
+  if (access === undefined) return subagents.get(threadId);
+  const { owner } = access;
+  return {
+    version: SESSION_LOG_FORMAT_VERSION,
+    id: threadId,
+    createdAt: 1,
+    ...(access.profile === 'embed' && { profile: 'embed' as const }),
+    ...(owner !== undefined && { owner: { userId: owner.userId } }),
+    ...(owner !== undefined &&
+      owner.kind === undefined && {
+        embedOrigin: { embedder: owner.embedder, loginSessionSha256: owner.loginSessionSha256 },
+      }),
+  };
+}
+
+const subagentOf = (parent: string): StoredSessionHeader => ({
+  version: SESSION_LOG_FORMAT_VERSION,
+  id: `${parent}/bg-1`,
+  createdAt: 1,
+  parentSession: parent,
+  origin: 'subagent',
+});
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'nexus-account-owner-'));
   built = [];
   deleted = [];
   unreadable = new Set();
+  subagents = new Map();
   disk = new Map<string, StoredThreadAccess>([
     ['ta', { profile: 'full', owner: OWNED_BY_A }],
     ['tb', { profile: 'full', owner: OWNED_BY_B }],
@@ -93,7 +127,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function rig(): Promise<{
+async function rig(extra: Partial<WireHandlerOptions> = {}): Promise<{
   readonly handler: ReturnType<typeof createWireHandler>;
   readonly org: ThreadOrganization;
 }> {
@@ -113,10 +147,11 @@ async function rig(): Promise<{
       if (onDisk === undefined) disk.set(threadId, { profile: kept, ...(owner && { owner }) });
       return scriptedThreadAgent({ profile: kept, owner, replies: 3 });
     },
-    storedAccess: async (threadId) => {
-      if (unreadable.has(threadId)) throw new Error(`header 壞了：${threadId}`);
-      return disk.get(threadId);
-    },
+    storedAccess: (threadId) =>
+      storedAccessOf(threadId, async (id) => {
+        if (unreadable.has(id)) throw new Error(`header 壞了：${id}`);
+        return headerOf(id);
+      }),
     storedThreadKnown: async (threadId) => disk.has(threadId),
     threadOrganization: org,
     listThreads: async () => ({
@@ -176,6 +211,7 @@ async function rig(): Promise<{
           updatedAt: 1,
           mention: `@${sessionId}`,
         })),
+    ...extra,
   });
   return { handler, org };
 }
@@ -246,7 +282,7 @@ const ROUTES: readonly {
     'thread.delete',
     'thread.restore',
     'subagent.send',
-    'feedback.rate',
+    'feedback.put',
   ].map((method) => ({
     name: `POST ${method}`,
     path: (id: string) => `/threads/${id}/commands/${method}`,
@@ -523,6 +559,189 @@ describe('全域下行只送自己的 thread 的框', () => {
     expect(forA.join('')).toContain('"threadId":"ta"');
     expect(forB.join('')).not.toContain('"ta"');
     expect(forAdmin.join('')).not.toContain('"ta"');
+  });
+});
+
+describe('per-thread 前台：落盤之前的 running: true 也送到擁有者的全域下行（#3822）', () => {
+  type LiveAccess = NonNullable<WireHandlerOptions['threadAccessElsewhere']>;
+
+  function front(access: LiveAccess | undefined) {
+    const feed = new ThreadFeed();
+    const listeners = new Set<(activity: PumpActivity) => void>();
+    const onDisk = { owner: undefined as ThreadOwner | undefined };
+    const reads: (() => void)[] = [];
+    let readCount = 0;
+    const handler = createWireHandler({
+      auth: { authenticate: (headers) => WHO[headers.get('x-who') ?? 'owner'] },
+      createAgent: async () => {
+        throw new Error('前台不建 thread');
+      },
+      storedAccess: async () => {
+        readCount += 1;
+        for (const wake of reads.splice(0)) wake();
+        return onDisk.owner === undefined ? undefined : { profile: 'full', owner: onDisk.owner };
+      },
+      threadFeed: feed,
+      ...(access !== undefined && { threadAccessElsewhere: access }),
+    });
+    const source: FeedSource = {
+      threadId: 'tnew',
+      pendings: [],
+      watch: (listener) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    };
+    feed.attach(source);
+    const tell = (running: boolean): void => {
+      for (const listener of listeners) listener({ type: 'status', running });
+    };
+    const diskRead = (n: number): Promise<void> =>
+      readCount >= n ? Promise.resolve() : new Promise((resolve) => reads.push(resolve));
+    return { handler, feed, tell, onDisk, diskRead };
+  }
+
+  async function statuses(
+    rigged: ReturnType<typeof front>,
+    who: string,
+    during: () => Promise<void>,
+  ): Promise<boolean[]> {
+    const response = await send(rigged.handler, who, THREAD_FEED_PATH);
+    const seen: boolean[] = [];
+    const reading = (async () => {
+      for await (const frame of decodeSseData(response.body!)) {
+        const parsed = frame as { type?: string; threadId?: string; running?: boolean };
+        if (parsed.type === 'status' && parsed.threadId === 'tnew') seen.push(parsed.running!);
+      }
+    })();
+    await during();
+    rigged.feed.close();
+    await reading;
+    await rigged.handler.close();
+    return seen;
+  }
+
+  const turn = (rigged: ReturnType<typeof front>) => async () => {
+    rigged.tell(true);
+    await rigged.diskRead(1);
+    rigged.onDisk.owner = OWNED_BY_A;
+    rigged.tell(false);
+  };
+
+  it('對話行程說是 A 的：A 收得到落盤之前的 running: true', async () => {
+    const rigged = front(async () => ({ profile: 'full', owner: OWNED_BY_A }));
+    expect(await statuses(rigged, 'a', turn(rigged))).toEqual([true, false]);
+  });
+
+  it('對話行程說是 A 的：B 收不到', async () => {
+    const rigged = front(async () => ({ profile: 'full', owner: OWNED_BY_A }));
+    expect(await statuses(rigged, 'b', turn(rigged))).toEqual([]);
+  });
+
+  it('對話行程答不出（沒有行程、它也不知道）：落盤之前的那一框不給', async () => {
+    const rigged = front(async () => undefined);
+    expect(await statuses(rigged, 'a', turn(rigged))).toEqual([false]);
+  });
+
+  it('問對話行程拋了：落盤之前的那一框不給', async () => {
+    const rigged = front(async () => {
+      throw new Error('連不上');
+    });
+    expect(await statuses(rigged, 'a', turn(rigged))).toEqual([false]);
+  });
+
+  it('磁碟上已經有的：不問對話行程', async () => {
+    const asked: string[] = [];
+    const rigged = front(async (threadId) => {
+      asked.push(threadId);
+      return undefined;
+    });
+    rigged.onDisk.owner = OWNED_BY_A;
+    const seen = await statuses(rigged, 'a', async () => {
+      rigged.tell(true);
+      rigged.tell(false);
+    });
+    expect(seen).toEqual([true, false]);
+    expect(asked).toEqual([]);
+  });
+});
+
+describe('子代理的會話照父會話的擁有者擋（#3790）', () => {
+  const SUB = 'ta/bg-1';
+  const at = (threadId: string, method: string) =>
+    `/threads/${encodeURIComponent(threadId)}/commands/${method}`;
+
+  for (const method of ['thread.delete', 'thread.archive', 'thread.pin']) {
+    it(`${method}：開發者管理員、別的帳號、買方管理員都被拒，沒刪、沒動整理檔；父會話的帳號過得了閘`, async () => {
+      subagents.set(SUB, subagentOf('ta'));
+      const { handler, org } = await rig();
+      for (const who of ['admin', 'b', 'buyer']) {
+        expect(await refused(await send(handler, who, at(SUB, method), command(method)))).toBe(
+          true,
+        );
+      }
+      expect(deleted).toEqual([]);
+      expect(org.pinnedThreadIds).not.toContain(SUB);
+      expect(org.archivedThreadIds).not.toContain(SUB);
+      expect(built).toEqual([]);
+      expect(await refused(await send(handler, 'a', at(SUB, method), command(method)))).toBe(false);
+    });
+  }
+
+  it('父會話讀不到：當沒有擁有者的舊 thread，只有開發者管理員過得了閘', async () => {
+    subagents.set('gone/bg-1', subagentOf('gone'));
+    const { handler } = await rig();
+    const archive = (who: string) =>
+      send(handler, who, at('gone/bg-1', 'thread.archive'), command('thread.archive'));
+    expect(await refused(await archive('a'))).toBe(true);
+    expect(await refused(await archive('admin'))).toBe(false);
+  });
+});
+
+describe('run.cancel 讀不了子代理 header 的分支（#3790）', () => {
+  async function cancelWithBrokenHeader(who: string, path: string) {
+    const warnings: string[] = [];
+    const { handler } = await rig({
+      isSubagentSession: async () => {
+        throw new Error('header 壞了');
+      },
+      warn: (message) => warnings.push(message),
+    });
+    const response = await send(handler, who, path, command('run.cancel'));
+    return { body: (await response.json()) as unknown, warnings };
+  }
+
+  it('主機擁有者：當不是子代理，記一行 warn，照常回受理，不建 agent', async () => {
+    const { body, warnings } = await cancelWithBrokenHeader(
+      'owner',
+      '/threads/legacy/commands/run.cancel',
+    );
+    expect(body).toMatchObject({ type: 'success', result: { accepted: true } });
+    expect(warnings).toContainEqual(
+      expect.stringContaining('run.cancel 查不了 "legacy" 是不是子代理會話（header 壞了）'),
+    );
+    expect(built).toEqual([]);
+  });
+
+  it('嵌入身分對自己的 thread：同樣記 warn、照常回受理', async () => {
+    const { body, warnings } = await cancelWithBrokenHeader(
+      'embed',
+      '/embed/threads/emb/commands/run.cancel',
+    );
+    expect(body).toMatchObject({ type: 'success', result: { accepted: true } });
+    expect(warnings).toContainEqual(expect.stringContaining('run.cancel 查不了 "emb"'));
+  });
+});
+
+describe('對話行程答前台的 access（#3790）', () => {
+  it('記憶體裡的 thread 回設定檔與擁有者，header 還沒落盤也一樣；還沒建的回 null', async () => {
+    const { handler } = await rig({ boundThread: () => 'fresh' });
+    const access = async () =>
+      (await send(handler, 'owner', '/internal/threads/fresh/access')).json();
+    expect(await access()).toEqual({ access: null });
+    expect(await refused(await send(handler, 'a', historyPath('fresh')))).toBe(false);
+    disk.delete('fresh');
+    expect(await access()).toEqual({ access: { profile: 'full', owner: OWNED_BY_A } });
   });
 });
 

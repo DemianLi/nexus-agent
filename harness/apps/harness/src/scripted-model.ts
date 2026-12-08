@@ -8,7 +8,9 @@ import type { ChatGenerationChunk, ChatResult } from '@langchain/core/outputs';
 import { assertImageBudget, IMAGE_BUDGET_PROPERTY } from '@nexus/core';
 import type { ImageBudget } from '@nexus/core';
 
-import { passAroundOnce, takeAround, withoutAround } from './base-chat-openai.js';
+import type { ModelDescription, ModelPort, ModelRequest, ModelStreamChunk } from '@nexus/model';
+
+import { chunkOfMessage, passAroundOnce, takeAround, withoutAround } from './base-chat-openai.js';
 
 /**
  * bindTools 會產生新實例，游標與綁定記錄要留在本體與副本共用的物件上。
@@ -76,7 +78,7 @@ export interface ScriptedTurn {
    */
   readonly error?: string;
   /**
-   * 給了就**每吐一個字**等這麼多毫秒：回覆串流到一半的那一段，測試可以停在裡面。是資料，所以腳本設定（`settings/scripted-model.ts`）也收。
+   * 給了就**每吐一個字**等這麼多毫秒：回覆串流到一半的那一段，測試可以停在裡面。是資料，所以腳本設定（`@nexus/plugin-model-script`）也收。
    * 只對串流那條路有作用——web 與產品路徑走的是它。
    */
   readonly tokenDelayMs?: number;
@@ -132,7 +134,7 @@ interface ScriptedChatModelOptions extends BaseChatModelParams {
  * 迴圈的形狀、工具呼叫的接線、虛擬檔案的寫入、streaming 的事件序列
  * 都是真的，只有「模型決定要呼叫哪個工具」這一步是寫死的。
  */
-export class ScriptedChatModel extends BaseChatModel {
+export class ScriptedChatModel extends BaseChatModel implements ModelPort {
   private readonly turns: readonly ScriptedTurn[];
   private readonly shared: ScriptedModelState;
   private readonly imageBudget: ImageBudget | undefined;
@@ -189,15 +191,40 @@ export class ScriptedChatModel extends BaseChatModel {
   }
 
   override bindTools(tools: readonly unknown[]): ScriptedChatModel {
-    this.shared.boundTools = tools;
-    this.shared.boundToolNames = tools.map((candidate) => {
-      const name = (candidate as { name?: unknown }).name;
-      return typeof name === 'string' ? name : '<anonymous>';
-    });
+    this.noteBoundTools(tools);
     return new ScriptedChatModel({
       turns: this.turns,
       shared: this.shared,
       ...(this.imageBudget !== undefined && { imageBudget: this.imageBudget }),
+    });
+  }
+
+  async *streamChunks(request: ModelRequest): AsyncGenerator<ModelStreamChunk> {
+    request.signal?.throwIfAborted();
+    if (request.tools !== undefined) this.noteBoundTools(request.tools);
+    this.record([...request.messages]);
+    const turn = this.nextTurn();
+    yield chunkOfMessage(this.toMessage(turn));
+  }
+
+  describeModel(): ModelDescription {
+    return {
+      model: 'scripted',
+      route: { model: 'scripted' },
+      displayName: this._llmType(),
+      ...(this.imageBudget === undefined ? {} : { imageBudget: this.imageBudget }),
+    };
+  }
+
+  previewParams(request: Omit<ModelRequest, 'messages'>): Readonly<Record<string, unknown>> {
+    return { model: 'scripted', ...request.params };
+  }
+
+  private noteBoundTools(tools: readonly unknown[]): void {
+    this.shared.boundTools = tools;
+    this.shared.boundToolNames = tools.map((candidate) => {
+      const name = (candidate as { name?: unknown }).name;
+      return typeof name === 'string' ? name : '<anonymous>';
     });
   }
 

@@ -17,10 +17,12 @@ import {
   PairClient,
   PairConnectError,
   type Json,
+  type PairCallOptions,
   type PairConnectOptions,
   type PairDisconnect,
 } from '@nexus/host-bridge';
 
+import type { McpBridgeClient } from './composition-mcp-bridge.js';
 import type { SessionLogClient } from './composition-session-store.js';
 import type { BindOutcome } from './conversation-control.js';
 import type { KernelLeaf, LeafReportBody } from './kernel-leaf.js';
@@ -74,6 +76,8 @@ export interface PairLeafOptions {
   /** 有給就在連上橋之後把連線交給它：會話日誌的寫入走這條橋（`composition-session-store.ts`）。 */
   readonly sessionLog?: { connect(client: SessionLogClient): void };
   readonly approval?: { connect(client: SessionLogClient): void };
+  /** 有給就在連上橋之後把連線交給它：組合模式的 MCP 經這條橋叫組合行程代發（`composition-mcp-bridge.ts`）。 */
+  readonly mcp?: { connect(client: McpBridgeClient): void };
   /** 預設 {@link PairClient.connect}；測試換成假的。 */
   readonly connect?: (options: PairConnectOptions) => Promise<PairLeafClient>;
   readonly startupDeadlineMs?: number;
@@ -89,7 +93,7 @@ export interface PairLeafOptions {
 export interface PairLeafClient extends Partial<Pick<SessionLogClient, 'paused' | 'writable'>> {
   readonly closed: Promise<PairDisconnect>;
   /** 叫組合行程的 method（`report`）；沒有核心的葉子用不到。 */
-  call?(method: string, payload: Json): Promise<Json>;
+  call?(method: string, payload: Json, options?: PairCallOptions): Promise<Json>;
 }
 
 function threadIdOf(payload: Json): string | undefined {
@@ -183,6 +187,13 @@ export async function startPairLeaf(options: PairLeafOptions): Promise<void> {
   if (options.approval !== undefined) {
     if (!isSessionLogClient(client)) throw new Error('這條橋不能問核准');
     options.approval.connect(client);
+  }
+  if (options.mcp !== undefined) {
+    const { call } = client;
+    if (call === undefined) throw new Error('這條橋不能叫 MCP');
+    options.mcp.connect({
+      call: (method, payload, callOptions) => call.call(client, method, payload, callOptions),
+    });
   }
 
   void client.closed.then(async (disconnect) => {

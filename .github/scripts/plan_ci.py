@@ -19,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from project_paths import HARNESS_DIR, WEB_DIR, actual, canonical, unknown_source  # noqa: E402
+from project_paths import HARNESS_DIR, WEB_DIR, actual, canonical, tracked, unknown_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -146,12 +146,16 @@ FORMAT_SKIP_RE = re.compile(r'\.md$')
 
 # 重放快照（#1556）在真的 serve 上重放、比對落盤日誌，同名規則排不到它：改到這些時輕的模式也跑 `SNAPSHOT_TEST`。
 # `snapshot/` 整個目錄（場景、夾具、重放 harness）、重放模型（`llm-replay.ts`、`settings/replay-model.ts`）、真模型提供者與
-# 它的設定列（`live-model.ts`、`settings/live-model.ts`，錄製走它們）、wire，以及會話日誌的寫法與格式。
+# 它的設定列（`live-model.ts`、`live-model-config.ts` 與 `@nexus/plugin-model-live`，錄製走它們）、wire、會話日誌的寫法與格式，以及組裝 serve 的 `cordis(.serve).yml`
+# （加一列，session header 的 `plugins` 就跟夾具不同，#3768）。
 SNAPSHOT_TEST = 'apps/harness/src/snapshot/snapshot.test.ts'
 SNAPSHOT_TRIGGER_RE = re.compile(
     r'^apps/harness/src/snapshot/'
-    r'|^apps/harness/src/(llm-replay|live-model|jsonl-session-store|session-log-[\w-]+)\.ts$'
-    r'|^apps/harness/src/settings/(replay-model|live-model)\.ts$'
+    r'|^apps/harness/cordis(\.serve)?\.yml$'
+    r'|^apps/harness/src/(llm-replay|live-model|live-model-config|jsonl-session-store|session-log-[\w-]+)\.ts$'
+    r'|^apps/harness/src/settings/replay-model\.ts$'
+    r'|^packages/nexus-plugin-model-live/src/(?!.*\.test\.ts$)'
+    r'|^packages/nexus-model/src/live/(?!.*\.test\.ts$)'
     r'|^packages/nexus-wire/src/(?!.*\.test\.ts$)'
     r'|^packages/nexus-core/src/(session-log|session-store|session-format|session-persistence|logged-message)\.ts$'
 )
@@ -313,6 +317,88 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
 }
 
 
+IMPORT_SPEC_RE = re.compile(r'''(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"\n]+)['"]''')
+SPAWNED_FILE_RE = re.compile(r'''\bnew\s+URL\(\s*['"](\.{1,2}/[^'"\n]+)['"]\s*,\s*import\.meta\.url''')
+TYPE_ONLY_RE = re.compile(
+    r'''\b(?:import|export)\s+type\s+(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?|\w+)\s*from\s*['"][^'"\n]+['"]'''
+)
+GRAPH_SOURCE_RE = re.compile(r'^(harness|web)/.*\.(ts|tsx|mts|cts)$')
+RESOLVE_SUFFIXES = ('.ts', '.tsx', '.mts', '.cts', '/index.ts', '/index.tsx')
+RELATED_TEST_RE = re.compile(r'^(apps/harness|packages/[^/]+)/src/.*\.test\.tsx?$|^apps/web/(src|e2e)/.*\.test\.tsx?$')
+
+
+def tsconfig_paths(root: Path, tsconfig: str) -> list[tuple[str, str]]:
+    path = root / tsconfig
+    if not path.is_file():
+        raise SystemExit(f'plan_ci: 讀不到 {tsconfig}，裸名 import 的別名表會變空、輕的模式會少選測試；檔案搬了就改 importers_by_target()')
+    text = re.sub(r'(?m)^\s*//.*$', '', path.read_text(encoding='utf-8'))
+    text = re.sub(r',(\s*[}\]])', r'\1', text)
+    paths = json.loads(text).get('compilerOptions', {}).get('paths', {})
+    if not paths:
+        raise SystemExit(f'plan_ci: {tsconfig} 沒有 compilerOptions.paths，裸名 import 的別名表會變空、輕的模式會少選測試')
+    base = path.parent
+    return [(alias, os.path.relpath(base / targets[0], root).replace(os.sep, '/')) for alias, targets in paths.items()]
+
+
+def importers_by_target(root: Path = ROOT) -> dict[str, set[str]]:
+    files = set(tracked(root))
+    harness = tsconfig_paths(root, 'tsconfig.runtime.json')
+    web = tsconfig_paths(root, f'{WEB_DIR}/tsconfig.json') + tsconfig_paths(root, 'tsconfig.base.json')
+
+    def resolve(importer: str, spec: str) -> str | None:
+        if spec.startswith('.'):
+            target = os.path.normpath(os.path.join(os.path.dirname(importer), spec)).replace(os.sep, '/')
+        else:
+            target = None
+            for alias, to in web if importer.startswith(f'{WEB_DIR}/') else harness:
+                if alias.endswith('/*') and spec.startswith(alias[:-1]):
+                    target = to.replace('*', spec[len(alias) - 1:], 1)
+                    break
+                if alias == spec:
+                    target = to
+                    break
+            if target is None:
+                return None
+        stem = re.sub(r'\.[cm]?js$', '', target)
+        for candidate in (target, *(stem + s for s in RESOLVE_SUFFIXES)):
+            if candidate in files:
+                return candidate
+        return None
+
+    importers: dict[str, set[str]] = {}
+    for f in sorted(files):
+        if not GRAPH_SOURCE_RE.match(f) or not (root / f).is_file():
+            continue
+        text = TYPE_ONLY_RE.sub('', (root / f).read_text(encoding='utf-8', errors='replace'))
+        for spec in [*IMPORT_SPEC_RE.findall(text), *SPAWNED_FILE_RE.findall(text)]:
+            if (target := resolve(f, spec)) and target != f:
+                importers.setdefault(target, set()).add(f)
+    return importers
+
+
+def related_tests(changed: list[str], importers: dict[str, set[str]]) -> list[str]:
+    seen = set(changed)
+    queue = list(changed)
+    while queue:
+        for importer in importers.get(queue.pop(), ()):
+            if importer not in seen:
+                seen.add(importer)
+                queue.append(importer)
+    return sorted(p for p in seen if TEST_RE.search(p))
+
+
+E2E_TRIGGER_RE = re.compile(
+    r'^apps/web/(src|e2e)/(?!.*\.test\.tsx?$)'
+    r'|^apps/web/(index\.html|login\.html|vite\.config\.ts|vitest\.e2e\.config\.ts)$'
+    r'|^packages/nexus-wire/src/(?!.*\.test\.ts$)'
+    r'|^apps/harness/src/accounts/(?!.*\.(test|fixture)\.ts$)'
+    r'|^apps/harness/src/(serve|serve-run|web-static|wire-server|wire-mux|wire-handler|wire-principal|forwarded-principal'
+    r'|attachment-route|browser-session-secret|account-cli)\.ts$'
+    r'|^apps/harness/src/settings/(account-policy|account-session|browser-session|embed-login)\.ts$'
+    r'|^apps/harness/src/embed/(login|http)\.ts$'
+)
+
+
 def web_design_guards(root: Path = ROOT) -> list[str]:
     base = root / actual(WEB, lambda p: (root / p).is_dir())
     found = [*(base / 'src/styles').glob('*.test.ts'), base / 'src/components/ui/local-edits.test.ts']
@@ -343,11 +429,13 @@ def light(
     exists: Callable[[str], bool],
     design_guards: list[str] | None = None,
     dirs: dict[str, str] | None = None,
+    related: list[str] | None = None,
 ) -> dict:
     """輕的模式的範圍（#2088 決議第 5、7 條）。`exists` 判斷檔案在這一版還在不在：刪掉的檔不 format、不 lint、不測。
 
     `design_guards` 是 web 的設計護欄測試檔（`web_design_guards()`）。`names` 與判斷用的路徑都是舊形狀；
     `dirs` 把舊形狀的專案目錄對到磁碟上的真目錄，format 的檔與 lint、測試的目錄輸出真路徑。
+    `related` 是用到改動的測試檔（`related_tests()`，真路徑），加在同名規則選到的之上。
     """
     dirs = dirs or {d: d for d in names}
     present: list[str] = []
@@ -389,6 +477,9 @@ def light(
         for c in candidates:
             if is_present(c):
                 tests.setdefault(d, set()).add(c[len(d) + 1:])
+    for p in map(canonical, related or ()):
+        if RELATED_TEST_RE.search(p) and (d := project(p)) and is_present(p):
+            tests.setdefault(d, set()).add(p[len(d) + 1:])
     if any(SNAPSHOT_TRIGGER_RE.search(p) for p in changed) and is_present(SNAPSHOT_TEST):
         d = 'apps/harness'
         tests.setdefault(d, set()).add(SNAPSHOT_TEST[len(d) + 1:])
@@ -409,10 +500,38 @@ def light(
         'format': [p for p in present if not FORMAT_SKIP_RE.search(p)],
         'lint': lint,
         'tests': {dirs.get(d, d): sorted(files) for d, files in tests.items()},
+        'e2e': WEB in names and any(E2E_TRIGGER_RE.search(p) for p in changed),
     }
 
 
-def write_light(scope: dict, out: Path) -> None:
+def light_scope(changed: list[str], root: Path = ROOT) -> dict:
+    related = None
+    if any(PROJECT_RE.match(canonical(p)) for p in changed):
+        related = related_tests(changed, importers_by_target(root))
+    return light(changed, project_names(root), lambda p: (root / p).is_file(), web_design_guards(root), project_dirs(root), related)
+
+
+# 選到的檔數是兩極的（近 30 天要跑測試的 485 張 PR，248 張到 200 個，其中 227 張在 400 以上；150～199 個的只有 5 張）；
+# 200 個 harness 測試依序跑約 5 分鐘。
+SHARD_THRESHOLD = 200
+SHARD_COUNT = 2
+
+
+def split_tests(tests: dict[str, list[str]], count: int = SHARD_COUNT, threshold: int = SHARD_THRESHOLD) -> list[dict[str, list[str]]]:
+    rows = [(d, f) for d, files in sorted(tests.items()) for f in files]
+    if len(rows) < threshold:
+        return []
+    shards: list[dict[str, list[str]]] = [{} for _ in range(count)]
+    for i, (d, f) in enumerate(rows):
+        shards[i % count].setdefault(d, []).append(f)
+    return shards
+
+
+def tsv(tests: dict[str, list[str]]) -> str:
+    return ''.join(f'{d}\t{f}\n' for d, files in sorted(tests.items()) for f in files)
+
+
+def write_light(scope: dict, out: Path, shards: list[dict[str, list[str]]] = ()) -> None:
     """寫成 shell 好讀的檔：`typecheck.txt` 是 pnpm 的參數，`lint.tsv`、`tests.tsv` 一行是「目錄<TAB>檔」。"""
     out.mkdir(parents=True, exist_ok=True)
     if scope['typecheck'] == 'all':
@@ -421,14 +540,12 @@ def write_light(scope: dict, out: Path) -> None:
         args = [f'--filter=...{name}' for name in scope['typecheck']]
     (out / 'typecheck.txt').write_text(''.join(f'{a}\n' for a in args), encoding='utf-8')
     (out / 'format.txt').write_text(''.join(f'{p}\n' for p in scope['format']), encoding='utf-8')
-    for name in ('lint', 'tests'):
-        rows = [f'{d}\t{f}\n' for d, files in sorted(scope[name].items()) for f in files]
-        (out / f'{name}.tsv').write_text(''.join(rows), encoding='utf-8')
+    (out / 'lint.tsv').write_text(tsv(scope['lint']), encoding='utf-8')
+    (out / 'tests.tsv').write_text('' if shards else tsv(scope['tests']), encoding='utf-8')
 
 
 def needs_node(scope: dict) -> bool:
-    """四件事都沒東西可做時，輕的模式不安裝相依（只改文件的 PR）。"""
-    return bool(scope['typecheck'] or scope['format'] or scope['lint'] or scope['tests'])
+    return bool(scope['typecheck'] or scope['format'] or scope['lint'] or scope['tests'] or scope['e2e'])
 
 
 def main(argv: list[str]) -> int:
@@ -448,14 +565,18 @@ def main(argv: list[str]) -> int:
                     fh.write(f'{key}={value}\n')
         return 0
     if cmd == 'light' and len(argv) > 2:
-        scope = light(read_changed(), project_names(), lambda p: (ROOT / p).is_file(), web_design_guards(), project_dirs())
+        scope = light_scope(read_changed())
+        shards = split_tests(scope['tests'])
         print(json.dumps(scope, ensure_ascii=False, indent=2))
-        write_light(scope, Path(argv[2]))
+        write_light(scope, Path(argv[2]), shards)
         target = os.environ.get('GITHUB_OUTPUT')
         if target:
             with open(target, 'a', encoding='utf-8') as fh:
                 fh.write(f"node={'true' if needs_node(scope) else 'false'}\n")
                 fh.write(f"typecheck={'true' if scope['typecheck'] else 'false'}\n")
+                fh.write(f"e2e={'true' if scope['e2e'] else 'false'}\n")
+                fh.write(f"sharded={'true' if shards else 'false'}\n")
+                fh.write(f'test_shards={json.dumps([tsv(shard) for shard in shards])}\n')
         return 0
     print(__doc__, file=sys.stderr)
     return 2

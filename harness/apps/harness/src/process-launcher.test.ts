@@ -13,6 +13,7 @@ import {
   HOST_PLUGINS_FILE,
   isPrintOnly,
   launchProcessModel,
+  modelRequestLimit,
   pdeathsigHazards,
   processModelSetting,
   SERVE_FLAG_TAKES_VALUE,
@@ -22,6 +23,7 @@ import {
   type PdeathsigProbe,
 } from './process-launcher.js';
 import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
+import { composeDefaultEntries } from './plugin-config.js';
 import { PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -250,6 +252,41 @@ describe('processModelSetting', () => {
   });
 });
 
+describe('modelRequestLimit', () => {
+  it('出貨清單上 live-model 那一列寫了上限：讀得到（照那一列的模組名找，模組名改了這裡會紅）', () => {
+    const entries = composeDefaultEntries().map((entry) =>
+      entry.id === 'live-model'
+        ? { ...entry, config: { ...entry.config, maxConcurrentRequests: 3, maxWaitMs: 1500 } }
+        : entry,
+    );
+    expect(modelRequestLimit(entries)).toEqual({ limit: 3, waitMs: 1500 });
+  });
+
+  it('沒寫上限是 undefined', () => {
+    expect(modelRequestLimit(composeDefaultEntries())).toBeUndefined();
+  });
+});
+
+describe('supervisorLaunch 的 modelRequests', () => {
+  it('沒給就不傳旗標（出廠不限），給了傳上限與排隊上限', () => {
+    const plain = supervisorLaunch(LAUNCH_INPUT).args;
+    expect(plain).not.toContain('--model-requests');
+    expect(plain).not.toContain('--model-request-wait-ms');
+    const args = supervisorLaunch({
+      ...LAUNCH_INPUT,
+      modelRequests: { limit: 8, waitMs: 60_000 },
+    }).args;
+    const at = args.indexOf('--model-requests');
+    expect(args.slice(at, at + 4)).toEqual([
+      '--model-requests',
+      '8',
+      '--model-request-wait-ms',
+      '60000',
+    ]);
+    expect(at).toBeLessThan(args.indexOf('--front'));
+  });
+});
+
 describe('resolveProcessModel', () => {
   const base = { env: { NEXUS_AGENT_HOME: '/nonexistent-home' }, platform: 'linux' as const };
 
@@ -274,6 +311,32 @@ describe('resolveProcessModel', () => {
       idleMs: 60_000,
     });
     expect(resolveProcessModel({ ...base, argv, flag: undefined })).toEqual({ mode: 'single' });
+  });
+
+  it('per-thread 把 live-model 的模型請求並行上限交給監督行程；沒設、single、寫壞了都沒有', async () => {
+    const patch = await patchFile(
+      '- id: live-model\n  config:\n    maxConcurrentRequests: 4\n    maxWaitMs: 1500\n',
+    );
+    const argv = ['--patch', patch];
+    expect(resolveProcessModel({ ...base, argv, flag: 'per-thread' }).modelRequests).toEqual({
+      limit: 4,
+      waitMs: 1500,
+    });
+    expect(resolveProcessModel({ ...base, argv, flag: 'single' })).toEqual({ mode: 'single' });
+    const waitDefault = await patchFile(
+      '- id: live-model\n  config:\n    maxConcurrentRequests: 2\n',
+    );
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', waitDefault], flag: 'per-thread' })
+        .modelRequests,
+    ).toEqual({ limit: 2, waitMs: 60_000 });
+    expect(resolveProcessModel({ ...base, argv: [], flag: 'per-thread' })).not.toHaveProperty(
+      'modelRequests',
+    );
+    const broken = await patchFile('- id: live-model\n  config:\n    maxConcurrentRequests: 0\n');
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'per-thread' }),
+    ).not.toHaveProperty('modelRequests');
   });
 
   it('process-model 的 startTimeoutMs 只在 per-thread 交給監督行程，沒設就沒有', async () => {
@@ -402,7 +465,13 @@ describe('宿主', () => {
     readonly projectFiles?: Readonly<Record<string, string>>;
     /** home 底下要建成目錄的名字。 */
     readonly homeDirs?: readonly string[];
-  }): Promise<{ home: string; env: NodeJS.ProcessEnv; thrown: unknown }> {
+    readonly patch?: string;
+  }): Promise<{
+    home: string;
+    env: NodeJS.ProcessEnv;
+    thrown: unknown;
+    args: readonly string[];
+  }> {
     const dir = temps.tempDir('process-launcher-plugins-');
     // 專案那層 .env 所在的目錄：指到臨時目錄，不吃跑測試的資料夾，免得本機有 .env 莫名紅。
     const cwd = join(dir, 'project');
@@ -414,7 +483,7 @@ describe('宿主', () => {
     await writeFile(supervisor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await writeFile(join(dir, 'nexus-host'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const patch = await patchFile(
-      `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n`,
+      `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n${options.patch ?? ''}`,
     );
     const home = join(dir, 'home');
     await mkdir(home);
@@ -425,7 +494,9 @@ describe('宿主', () => {
     const env: NodeJS.ProcessEnv = { NEXUS_AGENT_HOME: home, ...options.env };
     const stop = new Error('execve 被攔下');
     const real = (process as { execve?: unknown }).execve;
-    (process as { execve?: unknown }).execve = () => {
+    let args: readonly string[] = [];
+    (process as { execve?: unknown }).execve = (_file: string, argv: readonly string[]) => {
+      args = argv;
       throw stop;
     };
     let thrown: unknown;
@@ -439,15 +510,32 @@ describe('宿主', () => {
       });
     } catch (error) {
       thrown = error;
-      if (error !== stop) return { home, env, thrown };
+      if (error !== stop) return { home, env, thrown, args };
     } finally {
       (process as { execve?: unknown }).execve = real;
     }
-    return { home, env, thrown: undefined };
+    return { home, env, thrown: undefined, args };
   }
 
   const pluginsOf = (home: string): unknown =>
     JSON.parse(readFileSync(join(home, HOST_PLUGINS_FILE), 'utf8'));
+
+  it('launchProcessModel：live-model 設了上限，換成的監督行程帶 --model-requests 與排隊上限；沒設就不帶', async () => {
+    const limited = await launchOnce({
+      patch: '- id: live-model\n  config:\n    maxConcurrentRequests: 3\n    maxWaitMs: 2500\n',
+    });
+    expect(limited.thrown).toBeUndefined();
+    const at = limited.args.indexOf('--model-requests');
+    expect(limited.args.slice(at, at + 4)).toEqual([
+      '--model-requests',
+      '3',
+      '--model-request-wait-ms',
+      '2500',
+    ]);
+    const unlimited = await launchOnce({});
+    expect(unlimited.thrown).toBeUndefined();
+    expect(unlimited.args).not.toContain('--model-requests');
+  });
 
   it('launchProcessModel：換成監督行程之前，照啟動環境重寫 host-plugins.json（舊內容不留）', async () => {
     const { home, thrown } = await launchOnce({
@@ -774,6 +862,49 @@ describe('組合行程開關（#3419）', () => {
     expect(none).toContain('--kernel');
     expect(none).not.toContain('--session-log-root');
     expect(none).not.toContain('--composition-session-log');
+  });
+
+  it('launchProcessModel：開關開著，宿主清單的 mcp 列多寫 servers 表與受管憑證檔；關著不寫（#2699）', async () => {
+    const mcp = (id: string, config: object, disabled = false): string =>
+      `- id: ${id}\n  name: '@nexus/plugin-mcp'\n${disabled ? '  disabled: true\n' : ''}  config: ${JSON.stringify(config)}\n`;
+    const rows = [
+      mcp('mcp-web', {
+        serverName: 'web',
+        connection: {
+          transport: 'http',
+          url: 'https://mcp.example.test/mcp',
+          headers: { Authorization: { credential: 'WEB_TOKEN', prefix: 'Bearer ' } },
+        },
+      }),
+      mcp(
+        'mcp-off',
+        { serverName: 'off', connection: { transport: 'http', url: 'https://x.test' } },
+        true,
+      ),
+    ].join('');
+    const insert = `- insert:\n${rows.replace(/^/gmu, '    ').replace(/^ {4}- id/gmu, '    - id')}`;
+    await launchWith(`    composition: true\n${insert}`, true);
+    const home = join(launchDir, 'home');
+    const [row] = JSON.parse(readFileSync(join(home, HOST_PLUGINS_FILE), 'utf8')) as {
+      config: {
+        servers?: Record<string, { server: { connection: unknown } }>;
+        credentials?: string;
+      };
+    }[];
+    expect(Object.keys(row!.config.servers!)).toEqual(['web']);
+    expect(row!.config.servers!['web']!.server.connection).toEqual({
+      transport: 'http',
+      url: 'https://mcp.example.test/mcp',
+      headers: { Authorization: { credential: 'WEB_TOKEN', prefix: 'Bearer ' } },
+    });
+    expect(row!.config.credentials).toBe(join(home, '.credentials.yaml'));
+
+    await launchWith(insert, true);
+    const [plain] = JSON.parse(
+      readFileSync(join(launchDir, 'home', HOST_PLUGINS_FILE), 'utf8'),
+    ) as { config: object }[];
+    expect(plain!.config).not.toHaveProperty('servers');
+    expect(plain!.config).not.toHaveProperty('credentials');
   });
 
   it('launchProcessModel：開關開著，帶監督行程旁邊的 nexus-composition', async () => {

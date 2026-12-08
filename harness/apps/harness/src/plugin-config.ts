@@ -57,11 +57,13 @@ import {
   summaryCutoffsOf,
 } from '@nexus/core';
 import type { NexusPlugin, PluginEntry, RegisterOptions } from '@nexus/core';
+import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
 import { ManifestError, contractOf, validateManifest } from '@nexus/sdk';
 import type { Manifest } from '@nexus/sdk';
 import { runThreadSources } from '@nexus/tool-adapter';
 import type { ThreadSourceOwner } from '@nexus/tool-adapter';
 
+import { withMcpUrlsHeldByHost } from './composition-mcp-bridge.js';
 import { isHostMountModule } from './host-mount.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { nextContextWindowOf } from './model-selection-host.js';
@@ -84,7 +86,8 @@ import {
 } from './plugin-journal.js';
 import type { JournalBody } from './plugin-journal.js';
 import type { ContributionKey, RowContributions } from './plugin-contributions.js';
-import { findJsExpr, isFunctionPluginModule } from './plugin-host.js';
+import { findJsExpr, isFunctionPluginModule, MODEL_ROW_SERVICES } from './plugin-host.js';
+import type { ModelRowServices } from './plugin-host.js';
 import { isV2Module } from './v2-module.js';
 import type {
   FunctionPluginHost,
@@ -344,6 +347,11 @@ export const REMOVED_ENTRY_IDS: ReadonlyMap<string, string> = new Map([
     'quickjs',
     '`quickjs` 這一列已移除，`run_javascript` 工具不再提供（#3736），' +
       '見 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。',
+  ],
+  [
+    'history-source',
+    '`history-source` 這一列已移除，模型歷史固定從會話日誌推（`log`），`state`、`shadow` 不再收，' +
+      '見 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。',
   ],
   ...REMOVED_INVARIANT_IDS.map((id): [string, string] => [
     id,
@@ -1004,15 +1012,87 @@ export function registerFolded(
   return THREAD_SOURCES_STEP.run(registry, contributions, owner);
 }
 
-function bindToTree(entry: PluginEntry, id: string, contributions: RowContributions): PluginEntry {
+function bindToTree(
+  entry: PluginEntry,
+  id: string,
+  contributions: RowContributions & { readonly modelServices?: ModelRowServices },
+): PluginEntry {
   const bridge = entry.plugin as BridgePlugin;
-  const plugin: BridgePlugin = {
+  const plugin: BridgePlugin & { [MODEL_SERVICES]?: BoundModelServices } = {
     ...bridge,
     apply(registry) {
       return registerFolded(registry, contributions, { id, module: bridge[BRIDGE].module });
     },
+    ...(contributions.modelServices !== undefined && {
+      [MODEL_SERVICES]: { rowId: id, services: contributions.modelServices },
+    }),
   };
   return { ...entry, plugin };
+}
+
+const MODEL_SERVICES = Symbol.for('nexus.model-row-services');
+
+/** 樹上綁給某一列的模型服務，記著是綁給哪一列的。 */
+interface BoundModelServices {
+  readonly rowId: string;
+  readonly services: ModelRowServices;
+}
+
+/** 一列模型供應端：manifest id（認是哪一種供應端）與它提供的服務。 */
+export interface ModelRow {
+  readonly manifestId: string;
+  readonly services: ModelRowServices;
+}
+
+/**
+ * 這一列是不是模型供應端（manifest 宣告提供 `MODEL_ROW_SERVICES` 之一），是的話它的服務。
+ *
+ * - **樹上綁過的列**：組 thread 的臨界區裡取的那一份（`plugin-host.ts` 的 `assignModelServices`）。只認綁給同一個列 id 的：
+ *   抄一列的條目、換了 id 與 config（例如 `fixtures.ts` 的 `withScriptedModel`），條目上還帶著原列的服務，那份不是這一列的，照沒有樹的那條路建。
+ * - **沒有樹的清單**（手搭清單的測試、`shippedPlugins()`）：沒有樹可讀，就地呼叫模組的 `apply` 一次，設定照 manifest 的 `config` 解。
+ *   這些供應端的 `apply` 不取 handle、不登記東西，只回服務。
+ *
+ * @param entry - 清單上的一列。
+ * @returns 不是模型供應端就是 `undefined`。
+ * @throws 沒有樹時那一列的設定驗不過，或 `apply` 是非同步的。
+ */
+export function modelRowOf(entry: PluginEntry): ModelRow | undefined {
+  const meta = bridgeOf(entry.plugin);
+  if (meta === undefined) return undefined;
+  if (!MODEL_ROW_SERVICES.some(({ name }) => meta.provides.includes(name))) return undefined;
+  const bound = (entry.plugin as { [MODEL_SERVICES]?: BoundModelServices })[MODEL_SERVICES];
+  if (bound !== undefined && bound.rowId === (entry.id ?? meta.manifest.id)) {
+    return { manifestId: meta.manifest.id, services: bound.services };
+  }
+  const parsed = meta.manifest.config.safeParse(entry.config ?? {});
+  if (!parsed.success) {
+    throw new Error(
+      `${entry.id ?? meta.manifest.id} 的 config 驗不過：${parsed.error.issues.map((issue) => `${issue.path.join('.') || '(根)'} ${issue.message}`).join('；')}`,
+    );
+  }
+  const config: unknown = parsed.data;
+  const apply = meta.module['apply'] as (
+    handles: object,
+    config: unknown,
+    signal: AbortSignal,
+  ) => unknown;
+  const provided = apply({}, config, new AbortController().signal);
+  if (provided instanceof Promise) {
+    throw new Error(`${meta.manifest.id} 的 apply 是非同步的，沒有樹的清單上建不了模型`);
+  }
+  const value = (name: string): object | undefined => {
+    const found = (provided as Record<string, unknown> | undefined)?.[name];
+    return typeof found === 'object' && found !== null ? found : undefined;
+  };
+  const provider = value(MODEL_PROVIDER_SERVICE.name);
+  const catalog = value(MODEL_CATALOG_SERVICE.name);
+  return {
+    manifestId: meta.manifest.id,
+    services: {
+      ...(provider !== undefined && { provider }),
+      ...(catalog !== undefined && { catalog }),
+    },
+  };
 }
 
 /** 沒有樹的呼叫端（手搭清單的測試、基準任務）：組裝時單獨掛一次、取工具、立刻卸載。 */
@@ -1584,7 +1664,10 @@ async function loadPluginConfigOnce(
   sources: PluginConfigSources,
   tree: FunctionPluginHost | undefined,
 ): Promise<LoadedPluginConfig> {
-  const { entries, report, source, acceptedSeq } = composeEntriesWithReport(sources);
+  const composed = composeEntriesWithReport(sources);
+  const { report, source, acceptedSeq } = composed;
+  const entries =
+    tree?.composition === true ? withMcpUrlsHeldByHost(composed.entries) : composed.entries;
   const loaded: { readonly row: ConfigEntry; readonly entry: PluginEntry }[] = [];
   const dropped: StartupDrop[] = [];
   // `entries` 每一列解析後的 id：先放「宣告的 id 或模組名」，載進來的那幾列等載入器補完號再換成補過的那個。
@@ -1752,7 +1835,16 @@ function treeInputOf(
     if (patch.id !== undefined && treeIds.has(patch.id)) patches.push(structuredClone(patch));
   }
   for (const row of bridged) {
-    if (row.disabled && treeIds.has(row.id)) patches.push({ id: row.id, disabled: true });
+    if (!treeIds.has(row.id)) continue;
+    if (row.disabled) patches.push({ id: row.id, disabled: true });
+    // 模型供應端的服務每列一個 isolate：好幾列提供同名的 `model.provider`，宿主照列 id 讀（`plugin-host.ts` 的 `MODEL_ROW_SERVICES`）。
+    const isolated = MODEL_ROW_SERVICES.filter(({ name }) => row.provides.includes(name));
+    if (isolated.length > 0) {
+      patches.push({
+        id: row.id,
+        isolate: Object.fromEntries(isolated.map(({ name }) => [name, true])),
+      });
+    }
   }
   return { shipped: source.shipped, patches, rows: bridged };
 }
@@ -1762,9 +1854,7 @@ function contractFields(
 ): Pick<TreeRowInput, 'contract' | 'manifest' | 'leafModule'> {
   const meta = bridgeOf(entry.plugin);
   if (meta === undefined) return {};
-  if (contractOf(meta.manifest) !== 'v2') {
-    return isHostMountModule(meta.module) ? { leafModule: meta.module } : {};
-  }
+  if (contractOf(meta.manifest) !== 'v2') return {};
   return { contract: 'v2', manifest: meta.manifest, leafModule: meta.module };
 }
 

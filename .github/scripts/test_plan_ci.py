@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import plan_ci
+from testsupport import commit, git
 from project_paths import actual, canonical, unknown_source
 
 PAIRS = [
@@ -187,10 +191,10 @@ GUARD_INPUT_CASES: dict[str, set[str]] = {
     'harness/native/sandbox-spawner/host/src/composition/kernel_host.rs': guards('composition-inventory'),
     'harness/apps/harness/cordis.yml': guards(
         'composition-inventory', 'eval/assembly', 'history-source-log-default', 'release-scripts', 'switch-gate',
-        'tool-catalog',
+        'tool-catalog', 'snapshot/snapshot',
     ),
     'harness/apps/harness/cordis.serve.yml': guards(
-        'eval/assembly', 'history-source-log-default', 'release-scripts', 'switch-gate',
+        'eval/assembly', 'history-source-log-default', 'release-scripts', 'switch-gate', 'snapshot/snapshot',
     ),
     'harness/packages/nexus-plugin-echo/package.json': PACKAGE_MANIFEST_READERS,
     'harness/packages/nexus-host-bridge/package.json': PACKAGE_MANIFEST_READERS
@@ -318,6 +322,327 @@ class CompositionTest(unittest.TestCase):
     def test_composition_inventory_testkit_does_not_build_the_spawner(self) -> None:
         path = 'harness/apps/harness/src/composition-inventory.testkit.ts'
         self.assertEqual(feature([path]), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
+
+
+# #3821 表上前四例：PR head 的異動清單（`gh pr diff --name-only`），與合併後那一輪紅在哪些檔。圖是在這一版的樹上建的，不是各自的 head：
+# 之後重構切斷了 import 鏈，這裡會紅，要重新核那個例子還選不選得到。
+EXAMPLES = json.loads((Path(__file__).with_name('plan_ci_examples.json')).read_text(encoding='utf-8'))
+RED_AFTER_MERGE = {
+    '3768': {f'{A}snapshot/snapshot.test.ts'},
+    '3776': {f'{A}composition-approval.test.ts'},
+    '3787': {
+        f'{A}cli.test.ts',
+        f'{A}serve-session-list.test.ts',
+        f'{A}serve-session-references.test.ts',
+        f'{A}serve-subagent-ownership.test.ts',
+    },
+    '3793': {f'{A}request-snapshot.test.ts'},
+}
+
+
+def selected_tests(scope: dict) -> set[str]:
+    return {canonical(f'{d}/{f}') for d, files in scope['tests'].items() for f in files}
+
+
+def selected_tests_of(tests: dict) -> set[str]:
+    return selected_tests({'tests': tests})
+
+
+class SplitTestsTest(unittest.TestCase):
+    def selection(self, n: int) -> dict[str, list[str]]:
+        return {'harness/apps/harness': [f'src/t{i:04}.test.ts' for i in range(n - 1)], 'web': ['src/w.test.ts']}
+
+    def test_below_the_threshold_stays_in_plan(self) -> None:
+        self.assertEqual(plan_ci.split_tests(self.selection(plan_ci.SHARD_THRESHOLD - 1)), [])
+        self.assertEqual(plan_ci.split_tests({}), [])
+
+    def test_shards_partition_the_selection(self) -> None:
+        tests = self.selection(plan_ci.SHARD_THRESHOLD)
+        shards = plan_ci.split_tests(tests)
+        self.assertEqual(len(shards), plan_ci.SHARD_COUNT)
+        rows = [{(d, f) for d, files in shard.items() for f in files} for shard in shards]
+        self.assertTrue(all(rows))
+        self.assertEqual(sum(map(len, rows)), plan_ci.SHARD_THRESHOLD)
+        self.assertEqual(set().union(*rows), {(d, f) for d, files in tests.items() for f in files})
+        sizes = [len(r) for r in rows]
+        self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+    def test_sharded_plan_runs_no_tests_itself(self) -> None:
+        scope = {'typecheck': [], 'format': [], 'lint': {}, 'tests': self.selection(plan_ci.SHARD_THRESHOLD), 'e2e': False}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            plan_ci.write_light(scope, out, plan_ci.split_tests(scope['tests']))
+            self.assertEqual((out / 'tests.tsv').read_text(), '')
+            plan_ci.write_light(scope, out)
+            self.assertEqual(len((out / 'tests.tsv').read_text().splitlines()), plan_ci.SHARD_THRESHOLD)
+
+    def test_main_hands_the_shards_to_test_light(self) -> None:
+        tests = self.selection(plan_ci.SHARD_THRESHOLD)
+        scope = {'typecheck': [], 'format': [], 'lint': {}, 'tests': tests, 'e2e': False}
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'output'
+            with mock.patch.object(plan_ci, 'light_scope', return_value=scope), \
+                    mock.patch.object(plan_ci, 'read_changed', return_value=[]), \
+                    mock.patch.dict(os.environ, {'GITHUB_OUTPUT': str(output)}), \
+                    mock.patch('sys.stdout'):
+                self.assertEqual(plan_ci.main(['plan_ci.py', 'light', str(Path(tmp) / 'light')]), 0)
+            lines = dict(line.split('=', 1) for line in output.read_text().splitlines())
+        self.assertEqual(lines['sharded'], 'true')
+        shards = json.loads(lines['test_shards'])
+        self.assertEqual(len(shards), plan_ci.SHARD_COUNT)
+        self.assertEqual(''.join(shards).count('\n'), plan_ci.SHARD_THRESHOLD)
+
+
+class RelatedTestsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        try:
+            graph = plan_ci.importers_by_target()
+        except SystemExit as stop:
+            raise RuntimeError(stop.code) from None
+        cls.patch = mock.patch.object(plan_ci, 'importers_by_target', return_value=graph)
+        cls.patch.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.patch.stop()
+
+    def test_examples_select_the_files_that_went_red_after_merge(self) -> None:
+        self.assertEqual(set(EXAMPLES), set(RED_AFTER_MERGE))
+        for pr, changed in EXAMPLES.items():
+            with self.subTest(pr=pr):
+                self.assertLessEqual(RED_AFTER_MERGE[pr], selected_tests(plan_ci.light_scope(changed)))
+
+    def test_the_same_name_rule_alone_misses_them(self) -> None:
+        names, dirs = plan_ci.project_names(), plan_ci.project_dirs()
+        for pr in ('3776', '3787', '3793'):
+            with self.subTest(pr=pr):
+                old = plan_ci.light(EXAMPLES[pr], names, lambda p: (plan_ci.ROOT / p).is_file(), None, dirs)
+                self.assertFalse(RED_AFTER_MERGE[pr] <= selected_tests(old))
+
+    def test_related_tests_only_add(self) -> None:
+        names, dirs = plan_ci.project_names(), plan_ci.project_dirs()
+        exists = lambda p: (plan_ci.ROOT / p).is_file()
+        guards = plan_ci.web_design_guards()
+        for pr, changed in EXAMPLES.items():
+            with self.subTest(pr=pr):
+                old = plan_ci.light(changed, names, exists, guards, dirs)
+                new = plan_ci.light_scope(changed)
+                self.assertLessEqual(selected_tests(old), selected_tests(new))
+                self.assertEqual({k: v for k, v in old.items() if k not in ('tests', 'e2e')},
+                                 {k: v for k, v in new.items() if k not in ('tests', 'e2e')})
+
+    def test_examples_are_sharded_and_every_red_file_lands_in_a_shard(self) -> None:
+        for pr, changed in EXAMPLES.items():
+            with self.subTest(pr=pr):
+                shards = plan_ci.split_tests(plan_ci.light_scope(changed)['tests'])
+                self.assertEqual(len(shards), plan_ci.SHARD_COUNT)
+                self.assertLessEqual(RED_AFTER_MERGE[pr], set().union(*map(selected_tests_of, shards)))
+
+    def test_cordis_yml_alone_runs_the_snapshot_replay(self) -> None:
+        for path in ('harness/apps/harness/cordis.yml', 'harness/apps/harness/cordis.serve.yml'):
+            with self.subTest(path=path):
+                scope = plan_ci.light([path], plan_ci.project_names(), lambda p: (plan_ci.ROOT / p).is_file(), None,
+                                      plan_ci.project_dirs())
+                self.assertIn(plan_ci.SNAPSHOT_TEST, selected_tests(scope))
+        for path in ('harness/apps/harness/cordis.local.yml', 'harness/apps/harness/src/cordis.yml'):
+            with self.subTest(path=path):
+                scope = plan_ci.light([path], plan_ci.project_names(), lambda p: (plan_ci.ROOT / p).is_file(), None,
+                                      plan_ci.project_dirs())
+                self.assertNotIn(plan_ci.SNAPSHOT_TEST, selected_tests(scope))
+
+    def test_documentation_only_builds_no_graph_and_installs_nothing(self) -> None:
+        with mock.patch.object(plan_ci, 'importers_by_target', side_effect=AssertionError('建了 import 圖')):
+            scope = plan_ci.light_scope(['docs/a.md', 'README.md', 'docs/upgrade-guide/v1/a/guide.md'])
+        self.assertFalse(plan_ci.needs_node(scope))
+        self.assertEqual(scope, {'typecheck': [], 'format': [], 'lint': {}, 'tests': {}, 'e2e': False})
+
+
+TSCONFIGS = ('tsconfig.runtime.json', 'web/tsconfig.json', 'tsconfig.base.json')
+
+
+class ImportGraphTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+        git(self.root, 'init', '-q')
+        commit(self.root, {
+            'tsconfig.runtime.json': '{\n  // 註解\n  "compilerOptions": {"paths": {\n'
+            '    "@nexus/core": ["./harness/packages/nexus-core/src/index.ts"],\n'
+            '    "#settings/*": ["./harness/apps/harness/src/settings/*.ts"],\n  }}\n}\n',
+            'tsconfig.base.json': '{"compilerOptions": {"paths": {"@nexus/core": ["./harness/packages/nexus-core/src/index.ts"]}}}\n',
+            'web/tsconfig.json': '{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}\n',
+            'harness/packages/nexus-core/src/index.ts': "export * from './log.js';\n",
+            'harness/packages/nexus-core/src/log.ts': 'export const log = 1;\n',
+            'harness/packages/nexus-core/src/shape.ts': 'export type Shape = 1;\n',
+            'harness/apps/harness/src/settings/row.ts': "import { log } from '@nexus/core';\n",
+            'harness/apps/harness/src/serve.ts': "import '#settings/row';\n",
+            'harness/apps/harness/src/serve.test.ts': "const p = new URL('./serve.ts', import.meta.url);\n",
+            'harness/apps/harness/src/types.test.ts': "import type { Shape } from '@nexus/core/shape';\n"
+            "import type {\n  Shape,\n} from '../../../packages/nexus-core/src/shape.js';\n",
+            'harness/apps/harness/src/lazy.test.ts': "const m = await import(\n  './settings/row.js'\n);\n",
+            'web/src/view.tsx': "import { log } from '@nexus/core';\n",
+            'web/src/view.test.tsx': "import {\n  View,\n} from '@/view';\n",
+            'harness/packages/nexus-core/src/kinds/a.ts': 'export type A = 1;\n',
+            'harness/packages/nexus-core/src/kinds/b.ts': 'export type B = 1;\n',
+            'harness/packages/nexus-core/src/kinds/c.ts': 'export type C = 1;\n',
+            'harness/packages/nexus-core/src/kinds/d.ts': 'export type D = 1;\n',
+            'harness/apps/harness/src/kinds.test.ts': "import type * as A from '../../../packages/nexus-core/src/kinds/a.js';\n"
+            "import type B from '../../../packages/nexus-core/src/kinds/b.js';\n"
+            "export type { C } from '../../../packages/nexus-core/src/kinds/c.js';\n"
+            "export type * from '../../../packages/nexus-core/src/kinds/d.js';\n",
+            'harness/packages/nexus-core/src/folder/index.ts': 'export const f = 1;\n',
+            'harness/packages/nexus-core/src/mod.mts': 'export const m = 1;\n',
+            'harness/apps/harness/src/folder.test.ts': "import { f } from '../../../packages/nexus-core/src/folder';\n"
+            "import { m } from '../../../packages/nexus-core/src/mod.mjs';\n",
+            'harness/apps/harness/src/outside.ts': "import { readFileSync } from 'node:fs';\nimport { it } from 'vitest';\n"
+            "import { x } from '@nexus/missing';\nimport { y } from './missing.js';\n",
+            'tools/script.ts': "import { log } from '../harness/packages/nexus-core/src/log.js';\n",
+            'harness/apps/harness/src/plain.test.js': "import { log } from '../../../packages/nexus-core/src/log.js';\n",
+        })
+
+    def test_walks_the_import_chain_up_to_test_files(self) -> None:
+        graph = plan_ci.importers_by_target(self.root)
+        self.assertEqual(
+            plan_ci.related_tests(['harness/packages/nexus-core/src/log.ts'], graph),
+            ['harness/apps/harness/src/lazy.test.ts', 'harness/apps/harness/src/serve.test.ts', 'web/src/view.test.tsx'],
+        )
+
+    def test_type_only_imports_are_not_edges(self) -> None:
+        graph = plan_ci.importers_by_target(self.root)
+        for target in ('shape', 'kinds/a', 'kinds/b', 'kinds/c', 'kinds/d'):
+            with self.subTest(target=target):
+                self.assertEqual(plan_ci.related_tests([f'harness/packages/nexus-core/src/{target}.ts'], graph), [])
+
+    def test_directory_and_mts_imports_resolve(self) -> None:
+        graph = plan_ci.importers_by_target(self.root)
+        for target in ('folder/index.ts', 'mod.mts'):
+            with self.subTest(target=target):
+                self.assertEqual(plan_ci.related_tests([f'harness/packages/nexus-core/src/{target}'], graph),
+                                 ['harness/apps/harness/src/folder.test.ts'])
+
+    def test_unresolved_specifiers_make_no_edge(self) -> None:
+        graph = plan_ci.importers_by_target(self.root)
+        self.assertNotIn('harness/apps/harness/src/outside.ts', set().union(*graph.values()))
+        files = set(plan_ci.tracked(self.root))
+        self.assertTrue(all(target in files for target in graph))
+
+    def test_only_harness_and_web_typescript_is_scanned(self) -> None:
+        importers = plan_ci.importers_by_target(self.root)['harness/packages/nexus-core/src/log.ts']
+        self.assertNotIn('tools/script.ts', importers)
+        self.assertNotIn('harness/apps/harness/src/plain.test.js', importers)
+        self.assertIn('harness/packages/nexus-core/src/index.ts', importers)
+
+    def test_a_changed_test_selects_itself(self) -> None:
+        graph = plan_ci.importers_by_target(self.root)
+        self.assertEqual(plan_ci.related_tests(['harness/apps/harness/src/types.test.ts'], graph),
+                         ['harness/apps/harness/src/types.test.ts'])
+
+    def test_a_missing_tsconfig_fails_and_names_the_file(self) -> None:
+        for name in TSCONFIGS:
+            with self.subTest(name=name):
+                path = self.root / name
+                saved = path.read_text(encoding='utf-8')
+                path.rename(path.with_name(path.name + '.moved'))
+                try:
+                    with self.assertRaises(SystemExit) as raised:
+                        plan_ci.importers_by_target(self.root)
+                    self.assertIn(name, str(raised.exception.code))
+                finally:
+                    path.with_name(path.name + '.moved').rename(path)
+                self.assertEqual(path.read_text(encoding='utf-8'), saved)
+
+    def test_a_tsconfig_without_paths_fails_and_names_the_file(self) -> None:
+        for name in TSCONFIGS:
+            with self.subTest(name=name):
+                path = self.root / name
+                saved = path.read_text(encoding='utf-8')
+                path.write_text('{"compilerOptions": {}}\n', encoding='utf-8')
+                try:
+                    with self.assertRaises(SystemExit) as raised:
+                        plan_ci.importers_by_target(self.root)
+                    self.assertIn(name, str(raised.exception.code))
+                finally:
+                    path.write_text(saved, encoding='utf-8')
+
+    def test_the_real_tsconfigs_all_have_aliases(self) -> None:
+        for name in TSCONFIGS:
+            with self.subTest(name=name):
+                self.assertTrue(plan_ci.tsconfig_paths(plan_ci.ROOT, name))
+
+
+class RelatedTestFilterTest(unittest.TestCase):
+    """import 鏈走到的測試檔只收各套件預設 vitest 設定收得到的位置。"""
+
+    def selected(self, related: list[str]) -> set[str]:
+        return selected_tests(plan_ci.light([], plan_ci.project_names(), lambda p: True, None, plan_ci.project_dirs(), related))
+
+    def test_keeps_tests_vitest_collects(self) -> None:
+        for path in ('harness/apps/harness/src/a.test.ts', 'harness/packages/nexus-core/src/b.test.ts',
+                     'web/src/c.test.tsx', 'web/e2e/d.test.ts'):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path]), {canonical(path)})
+
+    def test_drops_tests_outside_them(self) -> None:
+        for path in ('harness/apps/harness/scripts/a.test.ts', 'web/guard/guard.test.ts', 'harness/apps/harness/src/a.ts',
+                     'harness/packages/nexus-core/test/b.test.ts'):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path]), set())
+
+
+class E2eTriggerTest(unittest.TestCase):
+    def e2e(self, path: str) -> bool:
+        return plan_ci.light([path], plan_ci.project_names(), lambda p: False, None, plan_ci.project_dirs())['e2e']
+
+    def test_web_wire_and_serve_login_and_routes_run_e2e(self) -> None:
+        for path in (
+            'web/src/App.tsx',
+            'web/src/styles/theme.css',
+            'web/e2e/figure.e2e.ts',
+            'web/index.html',
+            'web/login.html',
+            'web/vite.config.ts',
+            'web/vitest.e2e.config.ts',
+            'harness/packages/nexus-wire/src/conversation.ts',
+            'harness/apps/harness/src/accounts/login-sessions.ts',
+            *(f'harness/apps/harness/src/{name}.ts' for name in (
+                'serve', 'serve-run', 'web-static', 'wire-server', 'wire-mux', 'wire-handler', 'wire-principal',
+                'forwarded-principal', 'attachment-route', 'browser-session-secret', 'account-cli')),
+            *(f'harness/apps/harness/src/settings/{name}.ts' for name in (
+                'account-policy', 'account-session', 'browser-session', 'embed-login')),
+            'harness/apps/harness/src/embed/login.ts',
+            'harness/apps/harness/src/embed/http.ts',
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(self.e2e(path))
+
+    def test_other_changes_do_not(self) -> None:
+        for path in (
+            'docs/a.md',
+            'web/src/App.test.tsx',
+            'web/guard/guard.test.ts',
+            'harness/packages/nexus-wire/src/index.test.ts',
+            'harness/apps/harness/src/accounts/account-store.test.ts',
+            'harness/apps/harness/src/accounts/account.fixture.ts',
+            'harness/apps/harness/src/eval/runner.ts',
+            'harness/packages/nexus-core/src/index.ts',
+            'harness/apps/harness/cordis.yml',
+            'web/vite.config.mts',
+            'web/README.md',
+            'harness/apps/harness/src/serve-thread-search.ts',
+            'harness/apps/harness/src/serve.test.ts',
+            'harness/apps/harness/src/settings/model.ts',
+            'harness/apps/harness/src/embed/thread-owner.ts',
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(self.e2e(path))
+
+    def test_needs_web_in_the_workspace(self) -> None:
+        names = {k: v for k, v in plan_ci.project_names().items() if k != plan_ci.WEB and v != plan_ci.WEB}
+        scope = plan_ci.light(['web/src/App.tsx'], names, lambda p: False, None, plan_ci.project_dirs())
+        self.assertFalse(scope['e2e'])
+
+    def test_e2e_alone_installs_dependencies(self) -> None:
+        self.assertTrue(plan_ci.needs_node({'typecheck': [], 'format': [], 'lint': {}, 'tests': {}, 'e2e': True}))
 
 
 if __name__ == '__main__':
