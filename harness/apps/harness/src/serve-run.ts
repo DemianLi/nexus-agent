@@ -269,6 +269,7 @@ import { launchProcessModel, SUPERVISOR_RUN_DIR } from './process-launcher.js';
 import {
   HOST_SOCKET_FILE,
   MCP_REPORT_COMPOSITION_NOTICE,
+  mcpProbePlugins,
   mcpReportLines,
   startMcpHostReport,
 } from './per-thread-mcp-report.js';
@@ -2690,6 +2691,7 @@ async function startServer(
           warn,
           probe: async (hostBridge) => {
             const probe = await assembly.create(trialInvocation, {
+              plugins: mcpProbePlugins(loaded, plugins, trialDropped),
               session: { mcpPool, hostBridge },
             });
             try {
