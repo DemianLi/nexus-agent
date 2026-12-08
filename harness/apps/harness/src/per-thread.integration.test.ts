@@ -2133,11 +2133,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
   },
 );
 
-/**
- * MCP 的核准、豁免名單、宿主被殺之後重連、elicitation 在組合模式下跟開關關一樣（#3865）：同一份測試本體在開關關與開關開各跑一次。
- * 開關開走真的組合行程：葉子經橋請組合行程代發，宿主照 `servers` 表連。server 用 HTTP 的新協定 fixture：
- * 沒宣告 `sandbox` 的 stdio 列在組合模式下要 guard 包裝，宿主不連（上面「前台起動時不經宿主報 MCP」那一條），跟這裡要驗的無關。
- */
 describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
   'per-thread：組合模式下的 MCP 行為同開關關（#3865）',
   () => {
@@ -2159,7 +2154,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         '',
       ].join('\n');
 
-    /** fixture 的 `legacy.ping`：豁免名單寫 server 公告的原名，模型叫的是換過的公開名。 */
     const PING = publicToolName('notes', 'legacy.ping');
 
     const toolCalls = (fixture: { requests: readonly RecordedRequest[] }): RecordedRequest[] =>
@@ -2171,7 +2165,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
     const finished = (state: ConversationState): boolean =>
       state.status === 'idle' && replies(state).includes('收工');
 
-    /** 開下行、送一句，回一個往前折到條件成立的 `until`；下行斷了就拋，不等到逾時。 */
     async function drive(client: WireClient, thread: string, text: string) {
       const events = await client.openEvents(thread);
       await client.runStart(thread, text);
@@ -2199,7 +2192,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         console.log(running.log().slice(-20_000));
       });
       const client = await clientOf(await running.loginUrl(1));
-      // 監督行程在前台印出網址之後才起得到對話；組合行程是不是在跑，要等它起來再看。
       if (composition) {
         await expect
           .poll(() => childrenRunning(running.child.pid!, 'nexus-composition').length, {

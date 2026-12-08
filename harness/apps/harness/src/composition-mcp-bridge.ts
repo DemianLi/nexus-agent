@@ -221,12 +221,6 @@ export function compositionMcpInterface(name: string): unknown {
   return undefined;
 }
 
-/**
- * 組合模式下 mcp 那一列的設定會進對話行程（葉子），網址也在裡面；連線由宿主照 `servers` 表連，葉子用不到網址（#3865）。
- * 所以可能帶憑證的網址（{@link urlMayCarrySecrets}：帳密、query、fragment，或解析不了）在葉子組裝時就拒絕，那一列不送進內核。
- *
- * @returns 拒絕的原因，網址只印 scheme、host、port、path；不是 mcp 的列、沒有網址（stdio）或網址乾淨的回 `undefined`。
- */
 export function mcpUrlRefusal(row: {
   readonly module: string;
   readonly config: unknown;

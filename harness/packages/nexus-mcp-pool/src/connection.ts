@@ -315,9 +315,7 @@ export function redactedUrl(url: string): string {
   }
 }
 
-/**
- * 網址有沒有可能帶憑證：帳密、query、fragment 任一段不是空的（它們常帶 token），或解析不了（不知道帶了什麼，當作帶）。
- */
+/** 帳密、query、fragment 任一段不是空的，或解析不了，都回 `true`。 */
 export function urlMayCarrySecrets(url: string): boolean {
   try {
     const parsed = new URL(url);
