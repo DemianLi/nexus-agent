@@ -23,7 +23,7 @@ import {
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 import { PAIR_ATTACH_METHOD, PairClient } from '@nexus/host-bridge';
-import { DEFAULT_REBIND_WAIT_MS } from '@nexus/plugin-mcp';
+import { DEFAULT_REBIND_WAIT_MS, publicToolName } from '@nexus/plugin-mcp';
 
 import {
   startLegacyHttp,
@@ -2159,6 +2159,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         '',
       ].join('\n');
 
+    /** fixture 的 `legacy.ping`：豁免名單寫 server 公告的原名，模型叫的是換過的公開名。 */
+    const PING = publicToolName('notes', 'legacy.ping');
+
     const toolCalls = (fixture: { requests: readonly RecordedRequest[] }): RecordedRequest[] =>
       fixture.requests.filter((request) => request.rpcMethods.includes('tools/call'));
 
@@ -2195,10 +2198,16 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       onTestFailed(() => {
         console.log(running.log().slice(-20_000));
       });
+      const client = await clientOf(await running.loginUrl(1));
+      // 監督行程在前台印出網址之後才起得到對話；組合行程是不是在跑，要等它起來再看。
       if (composition) {
-        expect(childrenRunning(running.child.pid!, 'nexus-composition').length).toBeGreaterThan(0);
+        await expect
+          .poll(() => childrenRunning(running.child.pid!, 'nexus-composition').length, {
+            timeout: 30_000,
+          })
+          .toBeGreaterThan(0);
       }
-      return { running, client: await clientOf(await running.loginUrl(1)) };
+      return { running, client };
     }
 
     it.each(MODES)(
@@ -2247,14 +2256,14 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         const { client } = await serveWith(
           composition,
           [
-            { content: '', toolCalls: [{ name: 'mcp__notes__ping', args: {} }] },
+            { content: '', toolCalls: [{ name: PING, args: {} }] },
             {
               content: '',
               toolCalls: [{ name: 'mcp__notes__fetch_release_note', args: { topic: '豁免' } }],
             },
             { content: '收工' },
           ],
-          notesRow(fixture.url, { default: 'ask', exempt: ['ping'] }),
+          notesRow(fixture.url, { default: 'ask', exempt: ['legacy.ping'] }),
         );
         const run = await drive(client, 'thread-mcp-exempt', '查');
         await run.until((now) => now.pendings.some(isApprovalPending) || finished(now));
