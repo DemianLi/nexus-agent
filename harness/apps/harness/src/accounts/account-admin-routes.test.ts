@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { ACCOUNT_ACTIONS, ACCOUNTS_PATH, accountActionPath } from '@nexus/wire';
-import type { AccountListResponse, AccountRole, AccountSummary } from '@nexus/wire';
+import { ACCOUNT_ACTIONS, ACCOUNT_ROLES, ACCOUNTS_PATH, accountActionPath } from '@nexus/wire';
+import type { AccountListEntry, AccountListResponse, AccountRole } from '@nexus/wire';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { useTempDirs } from '../temp-dirs.testkit.js';
@@ -119,7 +119,7 @@ async function setup(options: { audit?: (real: AccountAudit) => AccountAudit } =
 const create = (rig: Rig, who: string, id: string, role: AccountRole) =>
   rig.as(who, ACCOUNTS_PATH, { body: { id, role, password: NEW_PASSWORD } });
 
-async function list(rig: Rig, who: string): Promise<AccountSummary[]> {
+async function list(rig: Rig, who: string): Promise<AccountListEntry[]> {
   const response = await rig.as(who, ACCOUNTS_PATH, { method: 'GET' });
   expect(response.status).toBe(200);
   return [...((await response.json()) as AccountListResponse).accounts];
@@ -187,11 +187,6 @@ describe('買方管理員管一般使用者', () => {
     expect(JSON.stringify(SEED.map(({ id }) => rig.store.get(id)))).toBe(before);
     expect(changes(rig)).toEqual([]);
   });
-
-  it('清單只列一般使用者', async () => {
-    const rig = await setup();
-    expect((await list(rig, 'buyer')).map(({ id }) => id)).toEqual(['alice', 'bob']);
-  });
 });
 
 describe('開發者管理員管管理員帳號', () => {
@@ -212,6 +207,8 @@ describe('開發者管理員管管理員帳號', () => {
     expect(rig.store.isDisabled('buyer')).toBe(false);
     expect(rig.store.get('buyer3')?.role).toBe('buyer-admin');
     expect((await list(rig, 'dev')).map(({ id }) => id)).toEqual([
+      'alice',
+      'bob',
       'buyer',
       'buyer2',
       'dev',
@@ -306,6 +303,7 @@ describe('重設符記', () => {
     const bob = (JSON.parse(text) as AccountListResponse).accounts.find(({ id }) => id === 'bob');
     expect(bob).toMatchObject({ hasPendingResetToken: true });
     expect(Object.keys(bob ?? {}).sort()).toEqual([
+      'canManage',
       'createdAt',
       'disabled',
       'hasPendingResetToken',
@@ -350,7 +348,7 @@ describe('帳號清單', () => {
     rig.clock.advance(DAY);
     expect((await rig.as('buyer', accountActionPath('bob', 'disable'))).status).toBe(200);
     const created = rig.clock.now() - DAY;
-    expect(await list(rig, 'buyer')).toEqual([
+    expect((await list(rig, 'buyer')).slice(0, 2)).toEqual([
       {
         id: 'alice',
         role: 'user',
@@ -359,6 +357,7 @@ describe('帳號清單', () => {
         lastLoginAt: loggedInAt,
         createdAt: created,
         hasPendingResetToken: false,
+        canManage: true,
       },
       {
         id: 'bob',
@@ -368,6 +367,7 @@ describe('帳號清單', () => {
         lastLoginAt: null,
         createdAt: created,
         hasPendingResetToken: false,
+        canManage: true,
       },
     ]);
   });
@@ -380,4 +380,103 @@ describe('帳號清單', () => {
     });
     expect(response.status).toBe(415);
   });
+});
+
+describe('審核用的清單：兩種管理員都看得到全部帳號，每列標能不能動', () => {
+  const ALL = ['alice', 'bob', 'buyer', 'buyer2', 'dev', 'dev2'];
+  for (const { who, manageable } of [
+    { who: 'buyer', manageable: ['alice', 'bob'] },
+    { who: 'dev', manageable: ['buyer', 'buyer2', 'dev2'] },
+  ]) {
+    it(`${who}：清單有每一個帳號（含自己），canManage 只在動得了的帳號是 true`, async () => {
+      const rig = await setup();
+      const rows = await list(rig, who);
+      expect(rows.map(({ id, canManage }) => [id, canManage])).toEqual(
+        ALL.map((id) => [id, manageable.includes(id)]),
+      );
+    });
+
+    it(`${who}：標不能動的動不了（403、帳號簿與稽核沒動），標能動的動得了`, async () => {
+      const rig = await setup();
+      const rows = await list(rig, who);
+      for (const { id, canManage } of rows.filter((row) => !row.canManage)) {
+        const before = JSON.stringify(rig.store.get(id));
+        const response = await rig.as(who, accountActionPath(id, 'disable'));
+        expect({ id, canManage, status: response.status }).toEqual({
+          id,
+          canManage: false,
+          status: 403,
+        });
+        expect(JSON.stringify(rig.store.get(id))).toBe(before);
+      }
+      expect(changes(rig)).toEqual([]);
+      for (const { id } of rows.filter((row) => row.canManage)) {
+        const response = await rig.as(who, accountActionPath(id, 'disable'));
+        expect({ id, status: response.status }).toEqual({ id, status: 200 });
+        expect(rig.store.isDisabled(id)).toBe(true);
+      }
+    });
+  }
+
+  for (const { who, creatable } of [
+    { who: 'buyer', creatable: ['user'] as AccountRole[] },
+    { who: 'dev', creatable: ['buyer-admin', 'developer-admin'] as AccountRole[] },
+  ]) {
+    it(`${who}：清單帶得出能建的角色，列出的建得成、沒列的被拒（403）`, async () => {
+      const rig = await setup();
+      const response = await rig.as(who, ACCOUNTS_PATH, { method: 'GET' });
+      const { creatableRoles } = (await response.json()) as AccountListResponse;
+      expect(creatableRoles).toEqual(creatable);
+      for (const role of ACCOUNT_ROLES) {
+        const created = await create(rig, who, `new-${role}`, role);
+        expect({ role, status: created.status }).toEqual({
+          role,
+          status: creatable.includes(role) ? 200 : 403,
+        });
+      }
+    });
+  }
+
+  it('清單不帶重設符記的值', async () => {
+    const rig = await setup();
+    const issued = await rig.as('dev', accountActionPath('buyer', 'reset-token'));
+    const { token } = (await issued.json()) as { token: string };
+    for (const who of ['buyer', 'dev']) {
+      const listed = await rig.as(who, ACCOUNTS_PATH, { method: 'GET' });
+      expect(await listed.text()).not.toContain(token);
+    }
+  });
+
+  it('一般使用者列清單照舊是 403', async () => {
+    const rig = await setup();
+    expect((await rig.as('alice', ACCOUNTS_PATH, { method: 'GET' })).status).toBe(403);
+  });
+});
+
+describe('對單一帳號的操作分不出帳號在不在', () => {
+  const REFUSED = { status: 403, body: '{"error":"forbidden"}' };
+  for (const { who, notYours } of [
+    { who: 'alice', notYours: 'bob' },
+    { who: 'buyer', notYours: 'dev' },
+    { who: 'dev', notYours: 'alice' },
+  ]) {
+    it(`${who}：不存在的帳號、存在但不歸你管的帳號、自己，回應的狀態碼與本文逐位元組相同`, async () => {
+      const rig = await setup();
+      await rig.cookieOf(who);
+      const before = JSON.stringify(SEED.map(({ id }) => rig.store.get(id)));
+      for (const target of ['no-such-account', notYours, who]) {
+        for (const action of ACCOUNT_ACTIONS) {
+          const response = await rig.as(who, accountActionPath(target, action));
+          expect({ target, action, status: response.status, body: await response.text() }).toEqual({
+            target,
+            action,
+            ...REFUSED,
+          });
+        }
+      }
+      expect(rig.store.get('no-such-account')).toBeUndefined();
+      expect(JSON.stringify(SEED.map(({ id }) => rig.store.get(id)))).toBe(before);
+      expect(changes(rig)).toEqual([]);
+    });
+  }
 });

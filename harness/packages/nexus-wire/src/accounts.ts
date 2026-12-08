@@ -58,8 +58,17 @@ export interface AccountSummary {
   readonly hasPendingResetToken: boolean;
 }
 
+/** 清單裡的一列：帳號加上看清單的人能不能動它。 */
+export interface AccountListEntry extends AccountSummary {
+  /** 能停用、啟用、發重設符記。自己那一列是 `false`。 */
+  readonly canManage: boolean;
+}
+
+/** 管理員看得到全部帳號。 */
 export interface AccountListResponse {
-  readonly accounts: readonly AccountSummary[];
+  readonly accounts: readonly AccountListEntry[];
+  /** 看清單的人能建哪些角色的帳號，跟動得了哪些帳號同一條規則。 */
+  readonly creatableRoles: readonly AccountRole[];
 }
 
 /** 建立帳號。帳號建好之後第一次登入要先改密碼。 */
@@ -83,8 +92,8 @@ export interface AccountOkResponse {
  * 錯誤回應的 `error`：
  *
  * - `bad_request`：本文不合（多了欄位也算，例如想順便改角色）。
- * - `forbidden`（403）：這個角色不能動這個帳號，或是對自己。
- * - `not_found`（404）：沒有這個帳號。
+ * - `forbidden`（403）：沒有這個帳號、這個角色不能動它，或是對自己；三種回同一份，分不出帳號在不在。
+ * - `not_found`（404）：確認過能動之後、改動之前帳號不見了。
  * - `invalid_id`、`exists`、`too_short`、`reused`：建立帳號時帳號或密碼不合規則。
  */
 export type AccountAdminError =
