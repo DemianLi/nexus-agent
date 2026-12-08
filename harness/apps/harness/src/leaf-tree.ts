@@ -14,7 +14,6 @@ import { SkillSourceRegistrations } from '@nexus/skills/provider';
 import type { ToolGate } from '@nexus/tools/provider';
 import { ToolRegistrations } from '@nexus/tools/provider';
 
-import { mcpUrlRefusal } from './composition-mcp-bridge.js';
 import {
   assertInterceptGranted,
   DEFAULT_EVENT_INTERCEPT_GRANTS,
@@ -561,12 +560,7 @@ export class LeafTree implements FunctionPluginHost {
     for (const row of rows) {
       if (row.disabled) continue;
       const checked = checkKernelRow(row);
-      if ('rejected' in checked) {
-        this.#kernelRejected.set(row.id, checked.rejected);
-        continue;
-      }
-      const refused = mcpUrlRefusal(row);
-      if (refused !== undefined) this.#kernelRejected.set(row.id, refused);
+      if ('rejected' in checked) this.#kernelRejected.set(row.id, checked.rejected);
       else live.push({ row, manifest: checked.manifest });
     }
     if (live.length === 0 && !this.#kernelCommitted) return;

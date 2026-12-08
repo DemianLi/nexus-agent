@@ -1931,7 +1931,7 @@ nexus-agent serve --process-model per-thread
   - **組合模式（`composition` 開著）起動時不報，要等 thread 組裝時才看得到**：宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的呼叫，前台的 `open` 一律回 `denied`（`mcp/client 只收組合行程的呼叫`）。
     - 起動時：前台不 `open`（照常報的話每一列都會印成連不上），改記一行 `[MCP] 組合模式開著：宿主的 mcp/client 只收組合行程，起動時不報連不上的 MCP server，要等 thread 組裝時才看得到`。
     - thread 組裝時：對話行程經組合行程向宿主 `open` 那一列的名字（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，見 [`host-mcp.md`](host-mcp.md)〈組合行程代發〉），連不上的每條 thread 各記一行 `[組裝] thread "…" 警告：<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`，原因句：http 的是宿主給的錯（連不上，或引用的憑證不在受管檔）；stdio 沒宣告 `sandbox` 的是宿主給的 `servers.<name> 不能用：這一列宣告了 guard 包裝；包裝還在對話行程那邊，宿主不重做，不連線`；宣告了 `sandbox` 的不送到宿主，是對話行程的 `這個宿主沒有沙箱，宣告了 sandbox 的 server 不連線`；這條對話沒有這一列的工具。
-    - 網址帶帳密、query 或 fragment（或解析不了）的 http 列在組合模式下不收（[#3865](https://github.com/DemianLi/nexus-agent/issues/3865)）：設定會進對話行程，所以對話行程組裝時就把那一列判成掉了（掉在 `apply`，不送進組合行程），原因是 `組合模式不收帶帳密、query 或 fragment 的 MCP 網址（<scheme>://<host><path>）：…`，只印 scheme、host、port、path。憑證改寫在 `connection.headers` 的 `{ credential }` 引用。開關關時照常連。
+    - 對話行程讀清單時，`@nexus/plugin-mcp` 列的 `connection.url` 換成占位值 `https://url-held-by-the-host.invalid/`（[#3865](https://github.com/DemianLi/nexus-agent/issues/3865)）：網址連同帶在 query、path 裡的 token 都不留在對話行程，連線用的是宿主 `servers` 表裡的真網址，所以帶 token 的網址照常連得上。落盤開著時，對話行程寫的會話日誌 header（`configHash`、插件清單）用的是換過的設定（`serve-run.ts` 的 `headerMetadataOf(threadList.loaded.entries)`），所以同一份設定在開關開、開關關時算出的 `configHash` 不同。開關關時不換。
     - 起動時改由前台經監督行程請一個組合行程代開、照上面的字報一次，是 [#3814](https://github.com/DemianLi/nexus-agent/issues/3814) 的範圍。
 - **寫了 `failOnStartupError: true` 的 MCP 列連不上**（跟 `single` 不同，是宣告的偏差）：
   - 兩種模式都不讓 serve 起不來：MCP 不在必掛名單裡，那一列掉了，其餘照樣起來。

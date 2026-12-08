@@ -28,8 +28,6 @@ export {
   isSessionExpired,
   openClient,
   probeLiveness,
-  redactedUrl,
-  urlMayCarrySecrets,
   withUrlScrubbing,
 } from './connection.js';
 export type { Attempts, Generation, RequestOptions, SdkClient } from './connection.js';

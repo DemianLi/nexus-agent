@@ -25,7 +25,7 @@ import {
   type Json,
   type PairCallOptions,
 } from '@nexus/host-bridge';
-import { redactedUrl, urlMayCarrySecrets } from '@nexus/mcp-pool';
+import { mcpHttpConnectionSchema } from '@nexus/plugin-mcp';
 import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/tools';
 
 const MCP_SERVICE = 'mcp/client';
@@ -221,16 +221,25 @@ export function compositionMcpInterface(name: string): unknown {
   return undefined;
 }
 
-export function mcpUrlRefusal(row: {
-  readonly module: string;
-  readonly config: unknown;
-}): string | undefined {
-  if (row.module !== MCP_PLUGIN || !isRecord(row.config)) return undefined;
-  const { connection } = row.config;
-  if (!isRecord(connection) || typeof connection.url !== 'string') return undefined;
-  if (!urlMayCarrySecrets(connection.url)) return undefined;
-  return (
-    `組合模式不收帶帳密、query 或 fragment 的 MCP 網址（${redactedUrl(connection.url)}）：設定會進對話行程，` +
-    '憑證改寫在 connection.headers 的 { credential } 引用，由宿主代入'
-  );
+/** 葉子手上的 mcp 列，網址一律換成這個：連線由宿主照 `servers` 表連，葉子只送名字。 */
+export const MCP_URL_HELD_BY_HOST = 'https://url-held-by-the-host.invalid/';
+
+/** 原網址過不了外掛 schema 時換成這個，照樣過不了：設定錯誤的判定跟沒換之前一樣。 */
+const INVALID_MCP_URL_HELD_BY_HOST = 'url-held-by-the-host';
+
+/**
+ * @returns `entries` 的複本：`@nexus/plugin-mcp` 列的 `connection.url` 換成占位值，其餘原樣。
+ */
+export function withMcpUrlsHeldByHost<
+  T extends { readonly name: string; readonly config?: unknown },
+>(entries: readonly T[]): T[] {
+  return entries.map((entry) => {
+    if (entry.name !== MCP_PLUGIN || !isRecord(entry.config)) return entry;
+    const { connection } = entry.config;
+    if (!isRecord(connection) || typeof connection.url !== 'string') return entry;
+    const url = mcpHttpConnectionSchema.shape.url.safeParse(connection.url).success
+      ? MCP_URL_HELD_BY_HOST
+      : INVALID_MCP_URL_HELD_BY_HOST;
+    return { ...entry, config: { ...entry.config, connection: { ...connection, url } } };
+  });
 }

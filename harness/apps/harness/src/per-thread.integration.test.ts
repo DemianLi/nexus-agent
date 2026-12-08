@@ -2361,7 +2361,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
     );
 
     it.each(MODES)(
-      '%s：網址的 query 帶 token：開關關照常叫得到；開關開在葉子組裝時就拒絕，server 收不到 tools/call，日誌裡沒有 token',
+      '%s：網址的 query 帶 token：照常叫得到 server；開關開時葉子手上只有占位網址，叫得到代表宿主用的是真網址，日誌裡沒有 token',
       async (_label, composition) => {
         const fixture = await startModernHttp();
         onTestFinished(() => fixture.close());
@@ -2381,21 +2381,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         );
         const state = await turn(client, 'thread-mcp-url', '查');
         expect(replies(state)).toContain('收工');
-        if (composition) {
-          await expect
-            .poll(
-              () => running.log().includes('組合模式不收帶帳密、query 或 fragment 的 MCP 網址'),
-              {
-                timeout: 30_000,
-              },
-            )
-            .toBe(true);
-          expect(toolText(state)).not.toContain('網址｜');
-          expect(toolCalls(fixture)).toEqual([]);
-          expect(running.log()).not.toContain(secret);
-        } else {
-          expect(toolText(state)).toContain('網址｜');
-        }
+        expect(toolText(state)).toContain('網址｜');
+        expect(toolCalls(fixture)).toHaveLength(1);
+        if (composition) expect(running.log()).not.toContain(secret);
       },
       180_000,
     );

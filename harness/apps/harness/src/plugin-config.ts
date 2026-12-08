@@ -62,6 +62,7 @@ import type { Manifest } from '@nexus/sdk';
 import { runThreadSources } from '@nexus/tool-adapter';
 import type { ThreadSourceOwner } from '@nexus/tool-adapter';
 
+import { withMcpUrlsHeldByHost } from './composition-mcp-bridge.js';
 import { isHostMountModule } from './host-mount.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { nextContextWindowOf } from './model-selection-host.js';
@@ -1589,7 +1590,10 @@ async function loadPluginConfigOnce(
   sources: PluginConfigSources,
   tree: FunctionPluginHost | undefined,
 ): Promise<LoadedPluginConfig> {
-  const { entries, report, source, acceptedSeq } = composeEntriesWithReport(sources);
+  const composed = composeEntriesWithReport(sources);
+  const { report, source, acceptedSeq } = composed;
+  const entries =
+    tree?.composition === true ? withMcpUrlsHeldByHost(composed.entries) : composed.entries;
   const loaded: { readonly row: ConfigEntry; readonly entry: PluginEntry }[] = [];
   const dropped: StartupDrop[] = [];
   // `entries` 每一列解析後的 id：先放「宣告的 id 或模組名」，載進來的那幾列等載入器補完號再換成補過的那個。
