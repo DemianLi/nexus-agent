@@ -10,7 +10,8 @@
  * - **goal 撤掉再開 ＝ 重啟再開**：目標從落盤的日誌折回來，授權不持久（`/goal` 看得到的狀態兩邊一樣）。
  * - **沒落盤就不逐出**，而且啟動日誌明說「沒有落盤，不逐出」（出廠就有 T，措辭不暗示管理者設錯了）。
  *
- * 輪詢間隔的下限是 1 秒，所以這一檔的每一條要等一兩秒。**零憑證、零外部連線**：模型是預設的假模型。
+ * 掃描間隔經測試接縫 `idleEvictPollMs` 設成 {@link POLL_MS}（產品下限 1 秒，等一次逐出要多等 0–2 秒，負載下會吃掉 5 秒預算的大半，#3703）；
+ * 閒置門檻 {@link IDLE_MS} 比它長，撤之前讀快照的那一步有確定的餘裕。**零憑證、零外部連線**：模型是預設的假模型。
  */
 
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
@@ -21,8 +22,10 @@ import type { WireClient } from '@nexus/wire';
 import { emptyConversation, reduceAll } from '@nexus/wire';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { processBuildVersion } from './build-version.js';
 import { bodyLog, foldTurn, levelsOf, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV, HARNESS_SESSIONS_DIR_NAME } from './harness-home.js';
+import { loadDefaultPlugins } from './plugin-config.js';
 import { seedHomePatch } from './plugin-journal.fixture.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
@@ -34,8 +37,18 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 const { tempDir } = useTempDirs();
 const running: RunningServe[] = [];
 
-beforeAll(() => {
+beforeAll(async () => {
   vi.stubEnv('NVIDIA_API_KEY', 'nvapi-fake-for-idle-eviction');
+  // 一個 worker 第一次起 serve 才付、跟逐出無關的兩段，在這裡先付掉，不算進排第一的那一支的 5 秒（#3703）：
+  // 原始碼樹沒有建置戳記，建置版本要同步跑 `git rev-parse` 與 `git status`（`build-version.ts`）；
+  // 插件模組第一次 `import()` 要經 vitest 轉譯。不加負載合計約 0.65 秒，負載下 2–3 秒。
+  processBuildVersion();
+  await loadDefaultPlugins({
+    serve: true,
+    env: home().env,
+    patches: [OPTIONAL_ROWS_PATCH],
+    warn: () => {},
+  });
 });
 afterAll(() => {
   vi.unstubAllEnvs();
@@ -44,7 +57,9 @@ afterEach(async () => {
   for (const server of running.splice(0)) await server.close();
 });
 
-const EVICT_PATCH = '- id: thread-capacity\n  config:\n    idleEvictAfterMs: 50\n';
+const IDLE_MS = 300;
+const POLL_MS = 50;
+const EVICT_PATCH = `- id: thread-capacity\n  config:\n    idleEvictAfterMs: ${String(IDLE_MS)}\n`;
 
 interface Home {
   readonly env: NodeJS.ProcessEnv;
@@ -74,6 +89,7 @@ async function start(h: Home, lines: string[], raw?: string[]): Promise<RunningS
     env: h.env,
     // 量的是逐出與續接，不是私有根：可寫根固定成 `--workspace`（接縫）。
     workspaceRootOf: () => h.workspace,
+    idleEvictPollMs: POLL_MS,
   })) as RunningServe;
   running.push(server);
   return server;
@@ -141,7 +157,9 @@ describe('閒置逐出從 serve 組裝起（#1484）', () => {
     const lines: string[] = [];
     const raw: string[] = [];
     const server = await start(h, lines, raw);
-    expect(lines.some((line) => line.startsWith('thread 閒置逐出：閒置 50 毫秒'))).toBe(true);
+    expect(
+      lines.some((line) => line.startsWith(`thread 閒置逐出：閒置 ${String(IDLE_MS)} 毫秒`)),
+    ).toBe(true);
     const client = await serveClient(server);
     await setup(client, 't1');
     // 前提：撤之前快照列著它。
@@ -296,7 +314,7 @@ describe('閒置逐出從 serve 組裝起（#1484）', () => {
     await foldTurn(events);
     controller.abort();
     await events.return?.(undefined).catch(() => undefined);
-    // 輪詢間隔 1 秒：等兩次以上，真的有在掃的話早就撤了。
+    // 遠超過閒置門檻加幾十次掃描：真的有在掃的話早就撤了。
     await new Promise((resolve) => setTimeout(resolve, 2500));
     expect(lines.some((line) => line.startsWith('[閒置逐出]'))).toBe(false);
   });

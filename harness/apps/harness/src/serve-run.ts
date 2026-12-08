@@ -688,6 +688,11 @@ export interface RunServeOptions {
    */
   readonly workspaceRootOf?: WorkspaceRootOf;
   /**
+   * 閒置逐出掃描的間隔（毫秒），只給測試用：下限 1 秒的掃描讓等一次逐出要多等 0–2 秒，負載下吃掉單支測試大半的預算（#3703）。
+   * 產品路徑不設，照 `idleEvictAfterMs` 算（`wire-handler.ts` 的 `WireHandlerOptions.idleEvictPollMs`）。
+   */
+  readonly idleEvictPollMs?: number;
+  /**
    * 會話日誌的位元組額度，只給測試用：換一本小的，才量得出「太大的拒收、小的照常」而不必造幾百 MiB 的日誌。
    * 產品路徑不設，照 `thread-capacity` 的 `sessionLogBudgetMiB` 開一本（不寫就自動算）。serve 自己的存放處與引用候選逐格開的都記在這一本。
    */
@@ -1840,6 +1845,9 @@ async function startServer(
       ? {}
       : {
           idleEvictMs,
+          ...(options.idleEvictPollMs !== undefined && {
+            idleEvictPollMs: options.idleEvictPollMs,
+          }),
           onThreadEvicted: () => threadPluginList.republishSnapshot(),
         }),
     // 前台：手上沒有 thread。封存問的「還有什麼在跑」與停、全域下行、列表的在跑，都從那條的對話行程來（`front-wire.ts`、`front-feed.ts`）。
