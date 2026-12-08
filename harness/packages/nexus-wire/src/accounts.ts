@@ -67,6 +67,8 @@ export interface AccountListEntry extends AccountSummary {
 /** 管理員看得到全部帳號。 */
 export interface AccountListResponse {
   readonly accounts: readonly AccountListEntry[];
+  /** 看清單的人能建哪些角色的帳號，跟動得了哪些帳號同一條規則。 */
+  readonly creatableRoles: readonly AccountRole[];
 }
 
 /** 建立帳號。帳號建好之後第一次登入要先改密碼。 */
