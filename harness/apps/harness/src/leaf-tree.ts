@@ -617,11 +617,31 @@ export class LeafTree implements FunctionPluginHost {
       }
     }
     const live: { row: TreeRowInput; manifest: Manifest }[] = [];
+    // 內核的提交是整份原子的：同一個服務有兩個提供者，整份退回。同一個插件掛兩列又提供服務時，後面那一列在這裡就判掉，前面的照送；
+    // 不同插件撞名照舊交給內核判。
+    const providers = new Map<string, { readonly rowId: string; readonly plugin: string }>();
     for (const row of rows) {
       if (row.disabled) continue;
       const checked = checkKernelRow(row);
-      if ('rejected' in checked) this.#kernelRejected.set(row.id, checked.rejected);
-      else live.push({ row, manifest: checked.manifest });
+      if ('rejected' in checked) {
+        this.#kernelRejected.set(row.id, checked.rejected);
+        continue;
+      }
+      const taken = checked.manifest.provides
+        .map(({ token }) => ({ token, owner: providers.get(token) }))
+        .find(({ owner }) => owner?.plugin === checked.manifest.id);
+      if (taken !== undefined) {
+        this.#kernelRejected.set(
+          row.id,
+          `${row.id}：服務 ${taken.token} 已經由 ${taken.owner?.rowId ?? ''} 提供`,
+        );
+        continue;
+      }
+      for (const { token } of checked.manifest.provides) {
+        if (!providers.has(token))
+          providers.set(token, { rowId: row.id, plugin: checked.manifest.id });
+      }
+      live.push({ row, manifest: checked.manifest });
     }
     if (live.length === 0 && !this.#kernelCommitted) return;
     const sink = this.#kernelSink;

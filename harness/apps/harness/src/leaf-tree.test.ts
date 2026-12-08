@@ -19,7 +19,8 @@ const row = (id: string, extra: Partial<TreeRowInput> = {}): TreeRowInput => ({
   ...extra,
 });
 
-const v2Row = (id: string): TreeRowInput => row(id, { contract: 'v2', manifest: { id } as never });
+const v2Row = (id: string): TreeRowInput =>
+  row(id, { contract: 'v2', manifest: { id, provides: [] } as never });
 
 const sync = (tree: LeafTree, rows: readonly TreeRowInput[], durable = false) =>
   tree.sync({ shipped: '', patches: [], rows, durable });
@@ -206,6 +207,53 @@ describe('同一個插件掛兩列（#3891）', () => {
       'echo-2',
     ]);
     expect(JSON.stringify(snapshot.verdict('echo-2'))).not.toContain('要等於插件 id');
+  });
+
+  it('兩列提供同一個服務：後面那一列掉在 apply、不送內核，前面那一列照送', async () => {
+    const commits: (readonly KernelRow[])[] = [];
+    const tree = new LeafTree();
+    tree.bindKernelSink({
+      commit(rows) {
+        commits.push(rows);
+        return Promise.resolve();
+      },
+    });
+    const provider = {
+      ...echoManifest,
+      provides: [{ token: 'greeter', version: '1.0.0' }],
+    } as never;
+    const snapshot = await sync(tree, [
+      row('greeter', { contract: 'v2', manifest: provider }),
+      row('greeter-2', { contract: 'v2', manifest: provider }),
+    ]);
+    expect(commits.at(-1)?.map((committed) => committed.manifest.name)).toEqual(['greeter']);
+    expect(snapshot.verdict('greeter-2')).toMatchObject({ kind: 'dropped', stage: 'apply' });
+    expect(JSON.stringify(snapshot.verdict('greeter-2'))).toContain(
+      '服務 greeter 已經由 greeter 提供',
+    );
+  });
+
+  it('不同插件提供同一個服務：兩列都送內核，由內核判', async () => {
+    const commits: (readonly KernelRow[])[] = [];
+    const tree = new LeafTree();
+    tree.bindKernelSink({
+      commit(rows) {
+        commits.push(rows);
+        return Promise.resolve();
+      },
+    });
+    const provides = [{ token: 'greeter', version: '1.0.0' }];
+    await sync(tree, [
+      row('greeter', { contract: 'v2', manifest: { ...echoManifest, provides } as never }),
+      row('rival', {
+        contract: 'v2',
+        manifest: { ...echoManifest, id: 'rival', provides } as never,
+      }),
+    ]);
+    expect(commits.at(-1)?.map((committed) => committed.manifest.name)).toEqual([
+      'greeter',
+      'rival',
+    ]);
   });
 });
 
