@@ -80,7 +80,10 @@ interface Call {
  * 假的 serve 帳號簿：照登入者的角色回清單（全部帳號、`canManage`、`creatableRoles`），停用、啟用、發符記、建立都改帳號簿，
  * 管不到的回 403；`token` 是下一次發出去的符記。`status` 有值時，任何請求都回那個狀態碼。
  */
-function fakeAdminServe(who: string, options: { token?: string } = {}) {
+function fakeAdminServe(
+  who: string,
+  options: { token?: string; creatable?: readonly AccountRole[] } = {},
+) {
   const book: FakeAccount[] = SEED.map((account) => ({ ...account }));
   const calls: Call[] = [];
   const state: { status?: number; issued: number } = { issued: 0 };
@@ -106,7 +109,10 @@ function fakeAdminServe(who: string, options: { token?: string } = {}) {
         createdAt: BASE,
         canManage: mayAct(account),
       }));
-      return Response.json({ accounts, creatableRoles: MANAGES[actor().role] });
+      return Response.json({
+        accounts,
+        creatableRoles: options.creatable ?? MANAGES[actor().role],
+      });
     }
     if (path === 'auth/accounts' && method === 'POST') {
       const request = JSON.parse(String(init?.body)) as { id: string; role: AccountRole };
@@ -169,7 +175,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function openAs(who: string, options: { token?: string; onSignedOut?: () => void } = {}) {
+async function openAs(
+  who: string,
+  options: { token?: string; creatable?: readonly AccountRole[]; onSignedOut?: () => void } = {},
+) {
   const serve = fakeAdminServe(who, options);
   const view = render(
     <Header
@@ -370,6 +379,11 @@ describe('重設符記：只顯示一次', () => {
 });
 
 describe('建立帳號', () => {
+  it('serve 說建不了任何角色：沒有建立帳號鈕', async () => {
+    await openAs('buyer', { creatable: [] });
+    expect(screen.queryByRole('button', { name: ADMIN_COPY.create })).toBeNull();
+  });
+
   it('買方管理員：角色只有一般使用者、預先選好；Enter 送出，建好之後清單有它', async () => {
     const { serve } = await openAs('buyer');
     fireEvent.click(screen.getByRole('button', { name: ADMIN_COPY.create }));
