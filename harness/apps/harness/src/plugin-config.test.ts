@@ -78,7 +78,7 @@ import { embedLoginConfigSchema } from './settings/embed-login.js';
 import { threadCapacityConfigSchema } from './settings/thread-capacity.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { DEFAULT_TOOL_RESULT_STASH_RETENTION_DAYS } from './settings/tool-result-stash.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { DEFAULT_MAX_PARALLEL_TOOL_CALLS } from './settings/agent-loop.js';
 import { toolFsConfigSchema } from './settings/tool-fs.js';
 import { toolFsSearchConfigSchema } from './settings/tool-fs-search.js';
@@ -1159,7 +1159,6 @@ describe('保護名單', () => {
       '#settings/logger-console',
       '#settings/attachment-images',
       '#settings/tool-result-stash',
-      '#settings/live-model',
       '#settings/default-model',
       '#settings/recursion-limit',
       '#settings/agent-loop',

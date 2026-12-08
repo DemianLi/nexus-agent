@@ -20,8 +20,9 @@ import { ambientCredentials } from './credentials.js';
 import { listenHttp, sseChunk, chatCompletionBody } from './fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { createModelSelectionHost } from './model-selection-host.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
-import type { LiveModelConfig } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
+import type { LiveModelConfig } from './live-model-config.js';
+import { liveSourceOf } from './fixtures.js';
 
 const credentials = ambientCredentials({ [LIVE_API_KEY_ENV]: 'nvapi-fake-for-loopback-only' });
 
@@ -106,14 +107,18 @@ describe('出廠那一筆（沒寫 defaultEffort）：請求本體逐位元組�
 
   it('背景子代理指定了出廠那顆、沒給等級', async () => {
     const config = await shippedConfig();
-    const model = liveSubagentModelFor(config, credentials, undefined)({ model: config.modelId });
+    const model = liveSubagentModelFor(
+      liveSourceOf(config),
+      credentials,
+      undefined,
+    )({ model: config.modelId });
     expect(await sentBody(model)).toBe(SHIPPED_MAIN);
   });
 
   it('背景子代理指定了 off', async () => {
     const config = await shippedConfig();
     const model = liveSubagentModelFor(
-      config,
+      liveSourceOf(config),
       credentials,
       undefined,
     )({ model: config.modelId, effort: 'off' });
@@ -155,7 +160,11 @@ describe('寫了 defaultEffort 的模型：請求本體帶那一級的值', () =
 
   it('背景子代理沒給等級：用那顆的 defaultEffort', async () => {
     const config = await leveledConfig();
-    const model = liveSubagentModelFor(config, credentials, undefined)({ model: LEVELED.id });
+    const model = liveSubagentModelFor(
+      liveSourceOf(config),
+      credentials,
+      undefined,
+    )({ model: LEVELED.id });
     expect(await sentKwargs(model)).toEqual({ reasoning_effort: 'medium' });
   });
 
@@ -167,7 +176,7 @@ describe('寫了 defaultEffort 的模型：請求本體帶那一級的值', () =
     );
     expect(choice).toEqual({ ok: true, choice: { model: LEVELED.id, effort: 'low' } });
     const model = liveSubagentModelFor(
-      config,
+      liveSourceOf(config),
       credentials,
       undefined,
     )(choice.ok ? choice.choice! : never());
@@ -186,7 +195,7 @@ describe('寫了 defaultEffort 的模型：請求本體帶那一級的值', () =
 
   it('每會話選了宣告過的 high：可選清單有它，選了就送', async () => {
     const config = await leveledConfig();
-    const host = createModelSelectionHost({ liveModel: config, credentials });
+    const host = createModelSelectionHost({ live: liveSourceOf(config), credentials });
     expect(host.catalog().models[0]!.reasoning?.efforts.map((effort) => effort.id)).toEqual([
       'default',
       'low',

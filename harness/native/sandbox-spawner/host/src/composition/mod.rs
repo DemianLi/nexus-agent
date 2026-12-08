@@ -48,6 +48,7 @@ pub mod kernel_host;
 pub mod leaf_exec;
 mod log_port;
 mod mcp_port;
+mod mcp_probe;
 
 use crate::pair::{Failure, Pair, PairEvent, SendError};
 use approval_port::ApprovalPort;
@@ -57,10 +58,11 @@ use kernel_host::KernelHost;
 use leaf_exec::LEAF_METHODS;
 use log_port::LogPort;
 use mcp_port::McpPort;
+use mcp_probe::McpProbe;
 use nexus_sandbox_spawner::supervisor::process::Chan;
 use nexus_sandbox_spawner::supervisor_protocol::{
     decode_conversation_command, encode_conversation_report, ConversationCommand,
-    ConversationReport, PROTOCOL_VERSION,
+    ConversationReport, McpProbeOutcome, PROTOCOL_VERSION,
 };
 use nexus_sandbox_spawner::sys::pollfd;
 use std::ffi::OsString;
@@ -205,6 +207,7 @@ struct Composition {
     host: Option<HostLink>,
     /// 葉子經橋叫 `mcp_*`、這裡代發宿主的 `mcp/client`：帶 `--host-socket` 才收這幾個 method。
     mcp: McpPort,
+    probe: McpProbe,
     term: OwnedFd,
     /// 收到監督行程的 `hello` 了。
     hello: bool,
@@ -314,6 +317,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         },
         host: args.host_socket.clone().map(HostLink::new),
         mcp: McpPort::default(),
+        probe: McpProbe::default(),
         term,
         hello: false,
         ready: false,
@@ -403,8 +407,13 @@ impl Composition {
             self.forward.step(&fds, now);
             if let Some(host) = self.host.as_mut() {
                 host.step(now);
-                self.mcp.on_host(host.take_events());
+                let events = self.probe.on_host(host.take_events(), host);
+                self.mcp.on_host(events);
                 self.mcp.pump(&mut self.pair, host);
+                self.probe.send(host);
+            }
+            for (request, outcome) in self.probe.take_done() {
+                self.report(&ConversationReport::McpProbed { request, outcome });
             }
             if self.heartbeat.is_some_and(|at| at <= now) {
                 self.report(&ConversationReport::Heartbeat);
@@ -500,6 +509,21 @@ impl Composition {
                 }
                 self.report(&ConversationReport::Approved { request });
             }
+            ConversationCommand::McpProbe { request, name } => match self.host.as_mut() {
+                Some(host) => {
+                    self.probe.ask(request, name);
+                    self.probe.send(host);
+                }
+                None => self.report(&ConversationReport::McpProbed {
+                    request,
+                    outcome: McpProbeOutcome::Failed {
+                        code: b"service_error".to_vec(),
+                        message: "組合行程沒帶 --host-socket，沒有宿主可問"
+                            .as_bytes()
+                            .to_vec(),
+                    },
+                }),
+            },
             ConversationCommand::Drain => say!("收到 drain：loop 不在這裡，不理"),
             ConversationCommand::Granted { .. } | ConversationCommand::TimedOut { .. } => {
                 say!("收到模型請求名額的回答：模型請求不在這裡送，不理")

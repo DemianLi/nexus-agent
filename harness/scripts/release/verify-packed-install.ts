@@ -576,7 +576,7 @@ export async function verifyPackedInstall(
       [
         '- insert:',
         '    - id: grep-probe',
-        "      name: '#settings/scripted-model'",
+        "      name: '@nexus/plugin-model-script'",
         '      config:',
         '        turns:',
         "          - content: ''",

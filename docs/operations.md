@@ -988,7 +988,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
   所以一次登入作廢的那一刻（登出、改密碼作廢的其他登入、管理員停用帳號、serve 發現它逾時或帳號停用），serve 把這次登入開著的下行一起關掉，不再送事件。
   分頁重連時被拒，就走下面「對話中途登入失效」那條路。閒置與滿 12 小時要等這次登入的下一個請求、或任何人登入時才發現；閒置超過 `idleDisableDays`
   或帳號不在帳號簿裡，要等這次登入的下一個請求才發現。發現之前開著的下行照送。
-- **網頁怎麼走**：登入頁（`/login`）失敗只顯示一句，看不出是帳號不對還是密碼不對；要換密碼的，改好密碼才進對話。登入頁暫時不顯示「改用重設符記登入」（發符記的端點有了，發符記的畫面還沒有，等帳號管理頁 [#3754](https://github.com/DemianLi/nexus-agent/issues/3754)）。
+- **網頁怎麼走**：登入頁（`/login`）失敗只顯示一句，看不出是帳號不對還是密碼不對；要換密碼的，改好密碼才進對話。管理員在對話頁頂列的「帳號管理」發重設符記（只顯示一次）；拿到符記的人在登入頁按「改用重設符記登入」，登入後要先換密碼。
   對話中途登入失效（逾時、被登出、serve 重啟），畫面導回登入頁並說一聲；同一個帳號登回來，回到原本那則對話、輸入框裡打到一半的字放回（這個分頁要在登入頁登入過，才認得出是同一個帳號），
   換別的帳號登入則不帶草稿；附件不會跟著留。右上角的登出鈕登出並回登入頁，之後按上一頁看不到對話內容。嵌入版沒有登出鈕。
 - **速率限制**：登入與符記登入端點全站共用一個桶，預設每 60 秒最多 60 次嘗試，超過回 `429`。不分來源位址（走 unix socket 或反向代理時看不到可靠的來源位址）；單一帳號另有鎖定。
@@ -1019,7 +1019,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 
 | 方法與路徑                          | 本文                   | 做什麼                                                                                   |
 | ----------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------- |
-| `GET /auth/accounts`                | 無（要帶 `content-type: application/json`） | 列出全部帳號（含自己）：角色、停用、閒置、最近登入時間、建立時間、有沒有待用的重設符記，以及 `canManage`（看清單的人能不能動它） |
+| `GET /auth/accounts`                | 無（要帶 `content-type: application/json`） | 列出全部帳號（含自己）：角色、停用、閒置、最近登入時間、建立時間、有沒有待用的重設符記，以及 `canManage`（看清單的人能不能動它）；另帶 `creatableRoles`：看清單的人能建哪些角色，照下面「誰能動誰」 |
 | `POST /auth/accounts`               | `{ id, role, password }` | 建帳號；建好的帳號第一次登入要先改密碼                                                   |
 | `POST /auth/accounts/<id>/disable`  | `{}`                   | 停用；那個帳號的登入當場全部作廢，開著的下行跟著關                                       |
 | `POST /auth/accounts/<id>/enable`   | `{}`                   | 解除停用旗標；停用前的登入不會回來，要重新登入；閒置超過 `idleDisableDays` 的仍登不進來（閒置不是旗標，見〈逾時〉） |
@@ -1928,15 +1928,16 @@ nexus-agent serve --process-model per-thread
   - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。宿主的取用最多等 5 秒，起得慢的 server 報 `still connecting after <ms>ms`；`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）才報，沒有自己的上限。
   - 一個前台報一次，對話行程不報；前台被監督行程重起時再報一次。thread 組裝時的 `[組裝] thread … 警告：` 兩種模式都照舊。
   - 宿主的連線不回收（[`host-mcp.md`](host-mcp.md)〈stdio〉的「池不回收」），所以這一次 `open` 會讓 stdio server 在起動時就起在宿主底下（連得上的也是），之後的對話共用它。
-  - **組合模式（`composition` 開著）起動時不報，要等 thread 組裝時才看得到**：宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的呼叫，前台的 `open` 一律回 `denied`（`mcp/client 只收組合行程的呼叫`）。
-    - 起動時：前台不 `open`（照常報的話每一列都會印成連不上），改記一行 `[MCP] 組合模式開著：宿主的 mcp/client 只收組合行程，起動時不報連不上的 MCP server，要等 thread 組裝時才看得到`。
+  - **組合模式（`composition` 開著）改由組合行程代開**：宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的呼叫，所以前台不自己 `open`。
+    - 起動時：前台開始聽之後照樣組一次、排版同上，只是每一列的 `open` 經監督行程請一個組合行程向宿主 `open` 那一列的名字，等到 `ready` 或錯誤就放掉，結果原樣帶回前台（[#3814](https://github.com/DemianLi/nexus-agent/issues/3814)）。名字與原因句同組合模式關著時（宿主給的字）；一台 serve 只報一次，前台被重起時再報一次，對話行程與組合行程不報。
+    - 還沒有組合行程可交時（預熱池是 0，或還在起），監督行程排著，等第一個組合行程起來才交；交出去的那個在回答之前就沒了，改交下一個。所以預熱池是 0 時，要等第一條對話開起來才報。不擋起動。
+    - stdio 的列在這一次報的跟組合模式關著時不同，是 #2699 宣告的偏差：沒宣告 `sandbox` 的報宿主的 `servers.<name> 不能用：這一列宣告了 guard 包裝；…`（同下一點）；宣告了 `sandbox` 的先在前台包沙箱，包得起來時報宿主的 `servers.<name> 不能用：這一列宣告了 sandbox 包裝；…`；包不起來的在前台就掉、不經組合行程，報前台包沙箱的那句（同組合模式關著時）：這台主機沒有沙箱是 `這台主機沒有沙箱，宣告了 sandbox 的 server 不連線`，找不到 command、宣告的路徑不存在或不能開是 `找不到可執行的 …`、`sandbox 的路徑不存在：…`、`sandbox 不能開這個路徑：…`。宣告了 `sandbox` 的這幾種都不是下一點對話行程報的 `這個宿主沒有沙箱…`。
     - thread 組裝時：對話行程經組合行程向宿主 `open` 那一列的名字（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，見 [`host-mcp.md`](host-mcp.md)〈組合行程代發〉），連不上的每條 thread 各記一行 `[組裝] thread "…" 警告：<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`，原因句：http 的是宿主給的錯（連不上，或引用的憑證不在受管檔）；stdio 沒宣告 `sandbox` 的是宿主給的 `servers.<name> 不能用：這一列宣告了 guard 包裝；包裝還在對話行程那邊，宿主不重做，不連線`；宣告了 `sandbox` 的不送到宿主，是對話行程的 `這個宿主沒有沙箱，宣告了 sandbox 的 server 不連線`；這條對話沒有這一列的工具。
     - 對話行程讀清單時，`@nexus/plugin-mcp` 列的 `connection.url` 換成占位值 `https://url-held-by-the-host.invalid/`（[#3865](https://github.com/DemianLi/nexus-agent/issues/3865)）：網址連同帶在 query、path 裡的 token 都不留在對話行程，連線用的是宿主 `servers` 表裡的真網址，所以帶 token 的網址照常連得上。落盤開著時，對話行程寫的會話日誌 header（`configHash`、插件清單）用的是換過的設定（`serve-run.ts` 的 `headerMetadataOf(threadList.loaded.entries)`），所以同一份設定在開關開、開關關時算出的 `configHash` 不同。開關關時不換。
-    - 起動時改由前台經監督行程請一個組合行程代開、照上面的字報一次，是 [#3814](https://github.com/DemianLi/nexus-agent/issues/3814) 的範圍。
 - **寫了 `failOnStartupError: true` 的 MCP 列連不上**（跟 `single` 不同，是宣告的偏差）：
   - 兩種模式都不讓 serve 起不來：MCP 不在必掛名單裡，那一列掉了，其餘照樣起來。
   - `single`：起動試組就掉，印 `警告：1 列沒有掛上，其餘照樣起來：`；之後每條新對話都不掛、不再試，要重啟 serve 或改那一列的設定才再試（〈MCP server 要的憑證〉那一段）。
-  - `per-thread`：前台與對話行程起動時的試組不連線，這一列不會在試組掉。前台開始聽之後的那一次 `open` 照上面報一次同樣的 `警告：1 列沒有掛上…`（組合模式開著時沒有這一次，見上一條）。之後每條 thread 組裝時各試一次，連不上就那一條不掛、伺服器日誌各記一行 `[組裝] thread "…" 這一條沒掛上：…`。
+  - `per-thread`：前台與對話行程起動時的試組不連線，這一列不會在試組掉。前台開始聽之後的那一次 `open` 照上面報一次同樣的 `警告：1 列沒有掛上…`（組合模式開著時由組合行程代開，見上一條）。之後每條 thread 組裝時各試一次，連不上就那一條不掛、伺服器日誌各記一行 `[組裝] thread "…" 這一條沒掛上：…`。
 - **試組掉了的列每個行程各記各的**：前台起動時試組掉了的列，每個新起的對話行程會再試一次；同一個行程裡設定沒變就不再試，改了才重試。
   `single` 整台記一份，只試一次。多試的那一次代價是那一列自己的 `apply`，實測跟沒有掉列的試組分不出差別（量測雜訊之內）。
 - **「啟動時讀一次」的列**（例如 `thread-title`）改了：寫入口回 `restart`，落盤開著時，前台在下一次綁上或放掉一條 thread 時記一次「已儲存，待重啟」（落盤關掉時 `per-thread` 不記這一句，見 [#2529](https://github.com/DemianLi/nexus-agent/issues/2529)）。在 `per-thread` 下：
@@ -2908,10 +2909,12 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   另建一顆標題用的（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）。
 
 **換模型提供者**（[#670](https://github.com/DemianLi/nexus-agent/issues/670)，照 dsh 的 `agent-default-model`）：沒帶 `--live`
-時模型由 `agent-default-model` 那一列的 `provider` 選。出貨值 `cli-script` 是 `cordis.yml` 上的一列腳本提供者（`#settings/scripted-model`，假模型的預設腳本就是它的 `config.turns`，`--dump-config` 看得到）；要換就在 patch 裡
-`insert` 一列提供者（目前有 `#settings/scripted-model`，腳本當 `config.turns`），再把那一列的 `provider` 寫成提供者的 `id`。
+時模型由 `agent-default-model` 那一列的 `provider` 選。出貨值 `cli-script` 是 `cordis.yml` 上的一列腳本供應端（`@nexus/plugin-model-script`，假模型的預設腳本就是它的 `config.turns`，`--dump-config` 看得到）；只換腳本就在 patch 裡
+覆寫 `cli-script` 的 `config.turns`。要另一列，`insert` 一列 `@nexus/plugin-model-script`（腳本當 `config.turns`），再把 `agent-default-model` 的 `provider` 寫成那一列的 `id`
+（single 與 per-thread 下可以；組合模式下另插的腳本列見 [#3833](https://github.com/DemianLi/nexus-agent/issues/3833)）。
 **`--live` 不看這一列**——它是進 live 的唯一閘門，因為 `.env` 與代理在載入清單之前就依它處理好了。指到的 id 找不到、
-被停用、或那一列不是提供者，啟動時當場拋。這是給測試與嵌入方用的接縫，不是換真實供應商的辦法（那是 `live-model`）。
+被停用、或那一列不是行程內的供應端（例如 `live-model`），啟動時當場拋。這是給測試與嵌入方用的接縫，不是換真實供應商的辦法（那是 `live-model`）。
+`live-model`（`@nexus/plugin-model-live`）可以 `disabled`：關掉之後帶 `--live` 起不來，訊息指名那一列。
 
 - **`recursion-limit` 與 `agent-loop` 相反，它們的消費點在組裝期**（`agent-factory`），跟前七列同一個位置，所以它們
   跟前七列完全同形（`apply` 提供一顆服務、組裝點去讀）。**CLI 的 `--recursion-limit` 仍然贏過

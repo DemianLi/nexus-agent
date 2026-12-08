@@ -30,7 +30,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { LIVE_API_KEY_ENV, createLiveModel } from './live-model.js';
-import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { liveModelConfigSchema, streamRetryOptionsOf } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { listenHttp } from './fake-openai.testkit.js';

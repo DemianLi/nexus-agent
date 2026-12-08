@@ -73,6 +73,7 @@ const CODECS: Record<string, AnyCodec> = {
       approve: true,
       granted: true,
       'timed-out': true,
+      'mcp-probe': true,
     },
   }),
   conversationReports: codec<ConversationReport>({
@@ -92,13 +93,21 @@ const CODECS: Record<string, AnyCodec> = {
       acquire: true,
       release: true,
       cancel: true,
+      'mcp-probed': true,
     },
   }),
   frontRequests: codec<FrontRequest>({
     vectors: VECTORS.frontRequests,
     encode: encodeFrontRequest,
     decode: decodeFrontRequest,
-    types: { hello: true, ensure: true, release: true, 'admission-stopped': true, approve: true },
+    types: {
+      hello: true,
+      ensure: true,
+      release: true,
+      'admission-stopped': true,
+      approve: true,
+      'mcp-probe': true,
+    },
   }),
   frontEvents: codec<FrontEvent>({
     vectors: VECTORS.frontEvents,
@@ -112,6 +121,7 @@ const CODECS: Record<string, AnyCodec> = {
       capacity: true,
       stats: true,
       approved: true,
+      'mcp-probed': true,
     },
   }),
 };
@@ -188,6 +198,9 @@ describe('supervisor-protocol', () => {
     const ensure = encodeFrontRequest({ type: 'ensure', threadId: '', open: 'run' });
     ensure[ensure.length - 1] = 2;
     expect(() => decodeFrontRequest(ensure)).toThrow('不認得的打開方式');
+    const probed = encodeFrontEvent({ type: 'mcp-probed', request: 1, outcome: { kind: 'ready' } });
+    probed[probed.length - 1] = 3;
+    expect(() => decodeFrontEvent(probed)).toThrow('不認得的 MCP 試連結果');
     for (const code of [0, DEATH_CAUSES.length + 1, 255]) {
       const down = encodeFrontEvent({ type: 'down', threadId: '', cause: 'heap' });
       down[down.length - 1] = code;

@@ -32,10 +32,10 @@ import { readSessionLogs, scanSessionLog, UNCODED_ERROR } from './eval/session-s
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { createLiveModel, DEFAULT_LIVE_MODEL_ENTRY } from './live-model.js';
 import { createModelSelectionHost } from './model-selection-host.js';
-import type { ModelEntry } from './model-catalog.js';
+import type { ModelEntry } from '@nexus/model';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { subagentDefinitionValidator } from './subagent-definition.js';
 import {
   baselineChoice,
@@ -45,6 +45,7 @@ import {
 } from './subagent-model-selection.js';
 import type { DelegationBaseline, ModelSelectionConfig } from './subagent-model-selection.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { liveSourceOf } from './fixtures.js';
 
 const entry = (id: string, extra: Partial<ModelEntry> = {}): ModelEntry => ({
   id,
@@ -309,7 +310,10 @@ describe('宣告 { off: null } 的模型指定 default：三條路徑一致（#1
   });
 
   it('web 選等級、子代理定義檔、派子代理時指定，都等於不加設定', () => {
-    const host = createModelSelectionHost({ liveModel, credentials: undefined });
+    const host = createModelSelectionHost({
+      live: liveSourceOf(liveModel),
+      credentials: undefined,
+    });
     expect(host.validate({ modelId: model, reasoningEffort: 'default' })).toEqual({ model });
 
     const validate = subagentDefinitionValidator(liveModel.models);

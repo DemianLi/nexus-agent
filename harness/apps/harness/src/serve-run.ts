@@ -39,7 +39,7 @@ import type { ThreadProfile } from './embed/profile.js';
 import { headerFieldsOf, latestThreadOfLogin, ownerOfHeader } from './embed/thread-owner.js';
 import type { ThreadOwner } from './embed/thread-owner.js';
 import type { EmbedThreadOwner } from './embed/thread-owner.js';
-import { singleDigitModelIds } from './model-catalog.js';
+import { singleDigitModelIds } from '@nexus/model';
 import type {
   PluginEntry,
   ResumedStoredSession,
@@ -210,9 +210,9 @@ import type { ModelRequestGate } from './request-gate.js';
 import { formatRipgrepDisclosure, ripgrepStatus } from './rg-path.js';
 import { mcpGuardNotice } from './mcp-sandbox.js';
 import { productSandboxStatus, reportSandboxTo } from './tool-launcher.js';
-import { liveModelPlugin } from './settings/live-model.js';
-import { startupEntryMounted, startupSetting } from './settings/startup.js';
-import { STARTUP_READ_PLUGINS } from './plugin-row-classes.js';
+import { LIVE_MODEL_ID, liveModelConfigSchema } from '@nexus/model';
+import { startupEntryMounted, startupRowConfig, startupSetting } from './settings/startup.js';
+import { STARTUP_READERS } from './plugin-row-classes.js';
 import {
   createPluginSnapshotWriter,
   describeSnapshot,
@@ -268,8 +268,9 @@ import { PROCESS_MODELS, processModelPlugin } from './settings/process-model.js'
 import { launchProcessModel, SUPERVISOR_RUN_DIR } from './process-launcher.js';
 import {
   HOST_SOCKET_FILE,
-  MCP_REPORT_COMPOSITION_NOTICE,
+  mcpProbePlugins,
   mcpReportLines,
+  startCompositionMcpReport,
   startMcpHostReport,
 } from './per-thread-mcp-report.js';
 import type { ProcessModel } from './settings/process-model.js';
@@ -1220,7 +1221,7 @@ async function startServer(
   // 真實供應商的五個連線值。**model 是一條 thread 一顆**（下面每次 `createCliAgent` 各建
   // 一顆），但設定是 server 的性質：解在這裡，設定寫壞的話在 server 起來之前就失敗，而不是等到
   // 第一條 thread；啟動時印的模型名也從這一份來。
-  const liveModel = startupSetting(plugins, liveModelPlugin);
+  const liveModel = startupRowConfig(plugins, LIVE_MODEL_ID, liveModelConfigSchema);
   // 這一把 key 來自哪一層：只講名字與來源、不含值；名字是 `live-model` 那一列的 `apiKeyEnv`，所以讀完設定才印。
   // 排在拿到 home 鎖之後（`runServe` 先拿鎖才進 `startServer`）、任何模型建構與請求之前。
   // 舊位置搬家檢查也在這裡、用同一個名字：設定要的那把找不到、而舊位置的 `.env` 還在才失敗；在 `startServer` 裡拋，鎖與根照一般的起不來路徑收。
@@ -1419,7 +1420,7 @@ async function startServer(
     recorder: failureRecorder,
     audit,
     // 起動期讀的那幾列：名單與分類表同一份（`plugin-row-classes.ts`），上面 `startupSetting` 那幾行讀的就是它們。
-    startupRead: STARTUP_READ_PLUGINS,
+    startupRead: STARTUP_READERS,
     ...(options.front !== undefined && {
       startupReadEffect:
         '這一列在每個對話行程起動時讀一次：之後起來的對話行程用新值，已經起著的（含預熱池）照舊，要全部生效就重啟 serve',
@@ -2678,27 +2679,32 @@ async function startServer(
   // 已儲存 vs 執行中的對照：寫成功才講，寫不進去的警告已經在上面記過。
   if (startupSnapshotWritten) log(describeSnapshot(startupSnapshot, pluginSnapshotPath(env)));
 
-  const composition =
-    options.front !== undefined && startupSetting(plugins, processModelPlugin).composition;
-  if (composition) warn(MCP_REPORT_COMPOSITION_NOTICE);
+  const reportMcp = async (hostBridge: HostBridge): Promise<readonly string[]> => {
+    const probe = await assembly.create(trialInvocation, {
+      plugins: mcpProbePlugins(loaded, plugins, trialDropped),
+      session: { mcpPool, hostBridge },
+    });
+    try {
+      return mcpReportLines(loaded, probe);
+    } finally {
+      await probe.dispose();
+    }
+  };
   const mcpHostReport =
-    options.front === undefined || composition
+    front === undefined
       ? undefined
-      : startMcpHostReport({
-          token: options.front.supervisor.hostToken,
-          hostSocket: join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
-          warn,
-          probe: async (hostBridge) => {
-            const probe = await assembly.create(trialInvocation, {
-              session: { mcpPool, hostBridge },
-            });
-            try {
-              return mcpReportLines(loaded, probe);
-            } finally {
-              await probe.dispose();
-            }
-          },
-        });
+      : startupSetting(plugins, processModelPlugin).composition
+        ? startCompositionMcpReport({
+            ask: (name, signal) => front.supervisor.mcpProbe(name, signal),
+            warn,
+            probe: reportMcp,
+          })
+        : startMcpHostReport({
+            token: front.supervisor.hostToken,
+            hostSocket: join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
+            warn,
+            probe: reportMcp,
+          });
 
   // 記憶體量具：放在所有起動披露之後，讓第一行讀數是 serve 全部起來之後的樣子。關著（預設）就一個字都不印、不建計時器。
   const memoryGauge =

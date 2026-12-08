@@ -13,6 +13,7 @@ import {
   HOST_PLUGINS_FILE,
   isPrintOnly,
   launchProcessModel,
+  modelRequestLimit,
   pdeathsigHazards,
   processModelSetting,
   SERVE_FLAG_TAKES_VALUE,
@@ -22,6 +23,7 @@ import {
   type PdeathsigProbe,
 } from './process-launcher.js';
 import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
+import { composeDefaultEntries } from './plugin-config.js';
 import { PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -247,6 +249,21 @@ describe('processModelSetting', () => {
         { name: PROCESS_MODEL_ENTRY_NAME, config: { mode: 'forked' } },
       ] as never),
     ).toThrow(PROCESS_MODEL_ENTRY_NAME);
+  });
+});
+
+describe('modelRequestLimit', () => {
+  it('出貨清單上 live-model 那一列寫了上限：讀得到（照那一列的模組名找，模組名改了這裡會紅）', () => {
+    const entries = composeDefaultEntries().map((entry) =>
+      entry.id === 'live-model'
+        ? { ...entry, config: { ...entry.config, maxConcurrentRequests: 3, maxWaitMs: 1500 } }
+        : entry,
+    );
+    expect(modelRequestLimit(entries)).toEqual({ limit: 3, waitMs: 1500 });
+  });
+
+  it('沒寫上限是 undefined', () => {
+    expect(modelRequestLimit(composeDefaultEntries())).toBeUndefined();
   });
 });
 

@@ -26,7 +26,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { PROJECTION_FLUSH_MS } from './projection-coalescer.js';
 import { historyPage } from './conversation-history.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import {
   createSessionLedgerPlugin,
   historyPageWithTotals,

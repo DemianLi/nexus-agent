@@ -1,5 +1,5 @@
 /**
- * 帳號的三個端點：登入、改密碼、登出。都是 POST、JSON 本文，登入狀態在 serve 設的 cookie 裡。
+ * 帳號的四個端點：用密碼登入、用重設符記登入、改密碼、登出。都是 POST、JSON 本文，登入狀態在 serve 設的 cookie 裡。
  *
  * **網址一律相對、不帶前導斜線**（`auth/login`）：從 `/login` 與 `/` 解出來都是 `/auth/login`，掛在反向代理的子路徑底下
  * （`/nexus/login`）也解到 `/nexus/auth/login`。
@@ -68,6 +68,15 @@ export async function login(
   fetch: Fetch = globalThis.fetch,
 ): Promise<LoginOutcome> {
   return loginOutcome(await post(fetch, 'auth/login', { id, password }));
+}
+
+/** 用管理員發的重設符記登入（`auth/token-login`）。成功時 serve 一定要求先換密碼。 */
+export async function tokenLogin(
+  id: string,
+  token: string,
+  fetch: Fetch = globalThis.fetch,
+): Promise<LoginOutcome> {
+  return loginOutcome(await post(fetch, 'auth/token-login', { id, token }));
 }
 
 /** 用登入的 cookie 認人，換成新密碼（`auth/password`）。 */

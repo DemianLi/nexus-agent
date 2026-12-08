@@ -33,9 +33,10 @@ import { untilTurnsEnd } from './turn-end.fixture.js';
 import { PNG_7X5 } from './image-fixtures.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { createModelSelectionHost } from './model-selection-host.js';
-import { liveModelConfigSchema } from './settings/live-model.js';
+import { liveModelConfigSchema } from './live-model-config.js';
 import { createWireHandler } from './wire-handler.js';
 import { listenHttp } from './fake-openai.testkit.js';
+import { liveSourceOf } from './fixtures.js';
 
 const BASE_URL = 'http://wire.test';
 const THREAD = 'attachment-slash';
@@ -164,7 +165,7 @@ function connect(modelId: 'vision' | 'texty' | 'silent') {
         },
         commands: commandPoint(),
         modelSelection: createModelSelectionHost({
-          liveModel: live,
+          live: liveSourceOf(live),
           credentials,
           attachments: store,
         }),

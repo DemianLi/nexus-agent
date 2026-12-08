@@ -79,7 +79,6 @@ import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixtur
 import { readJournal } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import { HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
-import { MCP_REPORT_COMPOSITION_NOTICE } from './per-thread-mcp-report.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { measureDurability } from './measure/session-log-durability.js';
@@ -1242,7 +1241,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(expected[0]).toContain('MCP 伺服器 "down"');
     expect(expected[0]).toContain('Failed to connect to stdio server "down" in auto mode: ');
     expect(single.log()).not.toContain('[MCP] 沒拿到連宿主的 token');
-    expect(single.log()).not.toContain(MCP_REPORT_COMPOSITION_NOTICE);
 
     const running = await start([{ content: '好' }, { content: '好' }], down);
     const client = await clientOf(await running.loginUrl(1));
@@ -1257,7 +1255,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     await turn(client, 'thread-d1', '你好');
     await turn(client, 'thread-d2', '你好');
     expect(startupRowLines(running.log())).toHaveLength(1);
-    expect(running.log()).not.toContain(MCP_REPORT_COMPOSITION_NOTICE);
   }, 180_000);
 
   it('failOnStartupError 的列連不上（宣告的偏差）：serve 照常起來，起動報一次掉列，每條 thread 組裝時各試一次、各記一行', async () => {
@@ -1301,6 +1298,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(replies(await turn(client, 'thread-f2', '你好'))).toEqual(['好']);
     expect(assemblyDrops(running.log(), 'thread-f1')).toHaveLength(1);
     expect(assemblyDrops(running.log(), 'thread-f2')).toHaveLength(1);
+    expect(lines(running.log()).filter((line) => line.startsWith('  mcp-must（'))).toHaveLength(1);
   }, 180_000);
 
   it('憑證值出現在工具結果裡時被遮：受管憑證經宿主起的 server 環境交進去，成功結果回出來時不含原值', async () => {
@@ -1813,7 +1811,54 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       }
     }, 180_000);
 
-    it('開關開：前台起動時不經宿主報 MCP（宿主只收組合行程的 mcp/client），只記一行為什麼', async () => {
+    const withoutLogPrefix = (log: string): string[] =>
+      log.split('\n').map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''));
+    const startupRowLines = (log: string, id: string): string[] =>
+      withoutLogPrefix(log).filter((line) => line.startsWith(`  ${id}（`));
+
+    it('開關開：前台開始聽之後經組合行程代開報一次，名字與原因句同開關關，開兩條 thread 不再報（#3814）', async () => {
+      const port = await freePort();
+      const down = [
+        '- insert:',
+        '    - id: mcp',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify({
+          serverName: 'down',
+          connection: { transport: 'http', url: `http://127.0.0.1:${String(port)}/mcp` },
+        })}`,
+        '',
+      ].join('\n');
+      const plain = await start([{ content: '好' }], down);
+      await clientOf(await plain.loginUrl(1));
+      await expect
+        .poll(() => startupRowLines(plain.log(), 'mcp').length, { timeout: 30_000 })
+        .toBe(1);
+      const expected = startupRowLines(plain.log(), 'mcp');
+      expect(expected[0]).toContain('MCP 伺服器 "down"');
+
+      const running = await start([{ content: '好' }, { content: '好' }], down, undefined, [], {
+        composition: true,
+      });
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const client = await clientOf(await running.loginUrl(1));
+      await expect
+        .poll(() => startupRowLines(running.log(), 'mcp').length, { timeout: 30_000 })
+        .toBe(1);
+      const lines = withoutLogPrefix(running.log());
+      const at = lines.findIndex((line) => line.startsWith('  mcp（'));
+      expect(lines[at - 1]).toMatch(/^警告：\d+ 則外掛掛上時交出的話：$/u);
+      expect(startupRowLines(running.log(), 'mcp')).toEqual(expected);
+      expect(running.log()).not.toContain('[MCP] 起動後經組合行程試連 MCP server 失敗');
+      expect(running.log()).not.toContain('v2 的列 id 要等於插件 id');
+
+      expect(replies(await turn(client, 'thread-c1', '你好'))).toEqual(['好']);
+      expect(replies(await turn(client, 'thread-c2', '你好'))).toEqual(['好']);
+      expect(startupRowLines(running.log(), 'mcp')).toHaveLength(1);
+    }, 180_000);
+
+    it('開關開，stdio 的列（宣告的偏差）：起動報一次宿主不包裝的原因，thread 組裝時照樣記同一句', async () => {
       const down = [
         '- insert:',
         '    - id: mcp',
@@ -1828,25 +1873,21 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         })}`,
         '',
       ].join('\n');
+      const guard =
+        'servers.down 不能用：這一列宣告了 guard 包裝；包裝還在對話行程那邊，宿主不重做，不連線';
       const running = await start([{ content: '好' }], down, undefined, [], {
         composition: true,
       });
       const client = await clientOf(await running.loginUrl(1));
       await expect
-        .poll(() => running.log().includes(MCP_REPORT_COMPOSITION_NOTICE), { timeout: 30_000 })
-        .toBe(true);
-      await new Promise((resolve) => setTimeout(resolve, 10_000));
-      const log = running.log();
-      expect(log).not.toContain('v2 的列 id 要等於插件 id');
-      const afterNotice = log
-        .slice(log.indexOf(MCP_REPORT_COMPOSITION_NOTICE))
-        .split('\n')
-        .map((line) => line.replace(/^.*? \[[A-Z]\] \S+ /u, ''))
-        .filter((line) => line.startsWith('  mcp（'));
-      expect(afterNotice).toEqual([]);
+        .poll(() => startupRowLines(running.log(), 'mcp').length, { timeout: 30_000 })
+        .toBe(1);
+      expect(running.log()).not.toContain('v2 的列 id 要等於插件 id');
+      const [startup] = startupRowLines(running.log(), 'mcp');
+      expect(startup).toContain('MCP 伺服器 "down"');
+      expect(startup).toContain(guard);
 
       expect(replies(await turn(client, 'thread-mcp-comp', '你好'))).toEqual(['好']);
-      expect(running.log().split(MCP_REPORT_COMPOSITION_NOTICE)).toHaveLength(2);
       const assemblyWarnings = (): string[] =>
         running
           .log()
@@ -1856,9 +1897,8 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           );
       await expect.poll(() => assemblyWarnings().length, { timeout: 30_000 }).toBe(1);
       expect(assemblyWarnings()[0]).toContain('MCP 伺服器 "down"');
-      expect(assemblyWarnings()[0]).toContain(
-        'servers.down 不能用：這一列宣告了 guard 包裝；包裝還在對話行程那邊，宿主不重做，不連線',
-      );
+      expect(assemblyWarnings()[0]).toContain(guard);
+      expect(startupRowLines(running.log(), 'mcp')).toHaveLength(1);
     }, 180_000);
 
     it.each([

@@ -37,9 +37,10 @@ import type { SessionLookupRegistrar } from './thread-sessions.js';
 import type { ThreadProfile } from './embed/profile.js';
 import type { HostToolsSlot } from './host-tools.js';
 import { backgroundSubagentsPlugin } from './settings/background-subagents.js';
-import { liveModelPlugin, streamRetryOptionsOf } from './settings/live-model.js';
-import type { LiveModelConfig } from './settings/live-model.js';
-import { startupEntryMounted, startupSetting } from './settings/startup.js';
+import { streamRetryOptionsOf } from './live-model-config.js';
+import { LIVE_MODEL_ID, liveModelConfigSchema } from '@nexus/model';
+import type { LiveModelConfig } from './live-model-config.js';
+import { startupEntryMounted, startupRowConfig, startupSetting } from './settings/startup.js';
 import { threadTitlePlugin } from './settings/thread-title.js';
 import type { ThreadTitleConfig } from './settings/thread-title.js';
 import {
@@ -49,9 +50,11 @@ import {
   reasoningCannotBeOff,
   singleDigitModelIds,
   titleEffort,
-} from './model-catalog.js';
-import type { ModelEntry } from './model-catalog.js';
+} from '@nexus/model';
+import type { ModelEntry } from '@nexus/model';
 import { resolveDefaultModel } from './model-provider.js';
+import { liveModelSourceOf } from './model-rows.js';
+import type { LiveModelSource } from './model-rows.js';
 import type { ModelSelectionPolicy } from './model-selection-policy.js';
 import { threadTitleLlmPlugin, titleMaxOutputTokens } from './settings/thread-title-llm.js';
 import type { AttachmentStore } from './attachment-store.js';
@@ -116,7 +119,6 @@ import type { SandboxMode } from './contained-backend.js';
 import type { CredentialService } from './credentials.js';
 import { assertUsableMcpCredential } from './mcp-credential.js';
 import type { ModelRequestGate } from './request-gate.js';
-import { createLiveModel } from './live-model.js';
 import { subagentDefinitionValidator } from './subagent-definition.js';
 import { createModelSelectionHost, createModelSelectionPlugin } from './model-selection-host.js';
 import { createSessionLedgerPlugin } from './session-totals-host.js';
@@ -778,27 +780,28 @@ export function formatGoalDriverDisclosure(
 }
 
 /**
- * 依這次呼叫建 model。
+ * 依這次呼叫建 model：都經清單上供應端那一列的 `model.provider@1`（`model-rows.ts`）。
  *
- * @param live - 是否用真實供應商。
- * @param liveModel - 真實供應商的連線值，清單上 `live-model` 那一列。
+ * @param live - `--live` 時是 `live-model` 那一列的模型來源；沒帶 `--live` 是 `undefined`。
  * @returns 可以交給組裝點的 model。
  * @throws `--live` 但環境變數裡沒有 key——訊息指名缺哪一個，不 fallback（兩層 `.env` 在入口載入，見 `runCli`）。
  */
 function createCliModel(
-  live: boolean,
-  liveModel: LiveModelConfig,
+  live: LiveModelSource | undefined,
   credentials: CredentialService | undefined,
   plugins: readonly PluginEntry[],
   attachments: AttachmentStore | undefined,
   requestGate: ModelRequestGate | undefined,
 ): BaseChatModel {
   // **`--live` 是進 live 的唯一閘門**，不看選擇列（理由見 `model-provider.ts`）；沒帶它才由清單上的
-  // `agent-default-model` 在清單上的提供者之間選：出貨值指的是清單上那一列腳本提供者 `cli-script`。
-  if (!live) return resolveDefaultModel(plugins);
-  return createLiveModel(liveModel, undefined, credentials, {
-    ...(attachments !== undefined && { attachments }),
-    ...(requestGate !== undefined && { requestGate }),
+  // `agent-default-model` 在清單上的供應端之間選：出貨值指的是清單上那一列腳本供應端 `cli-script`。
+  if (live === undefined) return resolveDefaultModel(plugins);
+  return live.create({
+    credentials,
+    overrides: {
+      ...(attachments !== undefined && { attachments }),
+      ...(requestGate !== undefined && { requestGate }),
+    },
   });
 }
 
@@ -889,10 +892,13 @@ export async function createCliAgent(
      * 跑一次，只解在這裡的話設定寫壞要等到第一條 thread 才炸；起動期那一次也是啟動時印模型名
      * 的來源）。省略時從 `plugins` 解，給手上只有清單的呼叫端（測試、嵌入方）。
      *
-     * **傳與不傳拿到的值一樣**——同一份清單、同一支 `startupSetting`。所以這一格的作用是
+     * **傳與不傳拿到的值一樣**——同一份清單、同一支 `startupRowConfig`。所以這一格的作用是
      * **不解第二次**，不是改變值；突變量過（2026-09-23）：拿掉 serve 傳下來的那一格，全樹照樣綠。
      * 「寫壞的設定在起動期就炸」由 serve 起動期那一次解析負責，那一條有測試
-     * （`settings/live-model.test.ts`）。
+     * （`live-model-config.test.ts`）。
+     *
+     * **模型不從這一格建**：`--live` 的主模型、標題、模型選擇、背景子代理都經清單上 `live-model` 那一列的
+     * `model.provider@1` 建（`model-rows.ts`），那一列綁的是它自己的設定。這一格給宿主在起動期讀的其餘幾格（重試、型錄查詢）。
      */
     readonly liveModel?: LiveModelConfig;
     /**
@@ -1095,11 +1101,18 @@ export async function createCliAgent(
   /** 每會話模型選擇的組裝端；**沒帶 `--live` 是 `undefined`**（假模型沒有型錄）。 */
   modelSelection: ModelSelectionHost | undefined;
 }> {
-  const liveModel = invocation.liveModel ?? startupSetting(plugins, liveModelPlugin);
+  const liveModel =
+    invocation.liveModel ?? startupRowConfig(plugins, LIVE_MODEL_ID, liveModelConfigSchema);
   const subagentToolFilter = startupSetting(plugins, backgroundSubagentsPlugin).toolFilter;
+  // `--live` 時模型與型錄都從 `live-model` 那一列取；那一列關掉或拿掉就在這裡拋，訊息指名它。
+  const liveSource = invocation.live ? liveModelSourceOf(plugins) : undefined;
+  // 型錄：`--live` 時是那一列的 `model.catalog@1`；沒帶時沒有 live 模型，查詢（數字切詞、子代理定義的驗證）照那一列的設定。
+  const catalog = liveSource?.catalog ?? {
+    defaultModelId: liveModel.modelId,
+    models: liveModel.models,
+  };
   const model = createCliModel(
-    invocation.live,
-    liveModel,
+    liveSource,
     invocation.credentials,
     plugins,
     invocation.attachments,
@@ -1108,8 +1121,9 @@ export async function createCliAgent(
   // **標題模型是另一顆實例**：輸出上限換成標題那一列的，並表明用途，由 `createLiveModel` 決定要不要關推理
   // （`live-model.ts` 的 `LiveModelPurpose`）。`.env` 已經在入口（`runCli`／`runServe`）載入過了。
   const attachTitle =
-    invocation.live && startupEntryMounted(plugins, threadTitleLlmPlugin)
+    liveSource !== undefined && startupEntryMounted(plugins, threadTitleLlmPlugin)
       ? titleLlmFor(
+          liveSource,
           liveModel,
           invocation.threadTitleLlm ?? startupSetting(plugins, threadTitleLlmPlugin),
           invocation.threadTitle ?? startupSetting(plugins, threadTitlePlugin),
@@ -1194,14 +1208,15 @@ export async function createCliAgent(
         });
   // **每會話模型選擇只在 `--live` 時有**：假模型沒有型錄可選。控制器由組裝點建、經 `createNexusAgent` 折進 root，
   // 同一個 host 回傳給呼叫端（serve 的 `model.catalog`／`model.select` 用它驗型錄）。
-  const modelSelection = invocation.live
-    ? createModelSelectionHost({
-        liveModel,
-        credentials: invocation.credentials,
-        ...(invocation.attachments !== undefined && { attachments: invocation.attachments }),
-        ...(invocation.requestGate !== undefined && { requestGate: invocation.requestGate }),
-      })
-    : undefined;
+  const modelSelection =
+    liveSource !== undefined
+      ? createModelSelectionHost({
+          live: liveSource,
+          credentials: invocation.credentials,
+          ...(invocation.attachments !== undefined && { attachments: invocation.attachments }),
+          ...(invocation.requestGate !== undefined && { requestGate: invocation.requestGate }),
+        })
+      : undefined;
   const {
     agent,
     commands,
@@ -1228,7 +1243,7 @@ export async function createCliAgent(
     // 沒傳就在這裡按型錄建一本：fold 自己 new 的那本不認得哪些模型逐位切詞。
     tokenAnchorBook:
       tokenAnchorBook ??
-      new TokenAnchorBook({ singleDigitModels: singleDigitModelIds(liveModel.models) }),
+      new TokenAnchorBook({ singleDigitModels: singleDigitModelIds(catalog.models) }),
     plugins: [
       // **組裝點的協作者排最前面**：ask-user、plan-mode、sandbox-policy 在自己的
       // `apply` 當下就讀，排後面它們會拿不到。載入是一趟到底的，不會回頭等。
@@ -1280,7 +1295,7 @@ export async function createCliAgent(
       modelSelection: modelSelection.controller,
       modelLimits: modelSelection.limitsOf,
       // 子代理定義的 `model`／`reasoningEffort` 在註冊那一刻對型錄驗；沒有每會話選擇（假模型）就沒有型錄，驗證函式走預設的全拒。
-      validateSubagent: subagentDefinitionValidator(liveModel.models),
+      validateSubagent: subagentDefinitionValidator(catalog.models),
     }),
     // 模型呼叫失敗的整次重打：首事件之前與之後共用 `retryPolicy` 這一份。只有真模型的 fetch 層與
     // `onFailedAttempt` 會回報失敗，腳本模型照給也無事發生。
@@ -1297,7 +1312,7 @@ export async function createCliAgent(
     // **`--live` 時是 `live-model` 那一列的型號**，跟上面 `createCliModel` 讀的是同一份，兩邊不會漂移；
     // 假模型沒有型號，用 {@link SCRIPTED_MODEL_NAME}。
     systemPromptVariables: {
-      model: invocation.live ? liveModel.modelId : SCRIPTED_MODEL_NAME,
+      model: invocation.live ? catalog.defaultModelId : SCRIPTED_MODEL_NAME,
       cwd: PROMPT_WORKING_DIRECTORY,
     },
     ...(checkpointer !== undefined && { checkpointer }),
@@ -1325,13 +1340,17 @@ export async function createCliAgent(
         ...(invocation.modelSelectionPolicy !== undefined && {
           modelSelection: {
             allowedModels: invocation.modelSelectionPolicy.allowedModels,
-            rootModelId: liveModel.modelId,
-            catalog: liveModel.models,
+            rootModelId: catalog.defaultModelId,
+            catalog: catalog.models,
           },
         }),
         // 背景子代理被指定模型時才用到：同一個端點、另一個型錄 id。沒連真實供應商就沒有別的模型可建。
-        ...(invocation.live && {
-          modelFor: liveSubagentModelFor(liveModel, invocation.credentials, invocation.requestGate),
+        ...(liveSource !== undefined && {
+          modelFor: liveSubagentModelFor(
+            liveSource,
+            invocation.credentials,
+            invocation.requestGate,
+          ),
         }),
         ...(workspaceRoot !== undefined && { sandbox: sandboxMode.delegation }),
       },
@@ -1489,19 +1508,23 @@ export function mcpCredentialsOf(credentials: CredentialService): McpCredentials
  * 衝量的那一類。抽成具名函式，是為了它測得到（`request-gate-wiring.test.ts`）；`requestGate` 是**必傳的位置參數**，
  * 少寫在型別上就編不過（不給閘要明著傳 `undefined`）。
  *
- * @param liveModel - `live-model` 那一列（連線值與型錄）。
+ * @param live - `live-model` 那一列的模型來源。
  * @param credentials - 憑證服務。
  * @param requestGate - 全機的模型請求並行閘；`undefined`＝不限。
  */
 export function liveSubagentModelFor(
-  liveModel: LiveModelConfig,
+  live: LiveModelSource,
   credentials: CredentialService | undefined,
   requestGate: ModelRequestGate | undefined,
 ): (choice: ModelChoice) => BaseChatModel {
   return (choice) =>
-    createLiveModel({ ...liveModel, modelId: choice.model }, undefined, credentials, {
-      ...(choice.effort !== undefined && { effort: choice.effort }),
-      ...(requestGate !== undefined && { requestGate }),
+    live.create({
+      modelId: choice.model,
+      credentials,
+      overrides: {
+        ...(choice.effort !== undefined && { effort: choice.effort }),
+        ...(requestGate !== undefined && { requestGate }),
+      },
     });
 }
 
@@ -1555,6 +1578,7 @@ export function titleReasoningWarning(
  * @throws 標題挑的 `modelId` 不在 `live-model` 的型錄裡：指名 `thread-title-llm` 這一列與那個 id。
  */
 function titleLlmFor(
+  live: LiveModelSource,
   liveModel: LiveModelConfig,
   config: ThreadTitleLlmConfig,
   limits: ThreadTitleConfig,
@@ -1566,11 +1590,11 @@ function titleLlmFor(
   } = { followMainRoute: false },
 ): AttachSessionTitleLlm {
   const requestGate = options.requestGate;
-  const modelId = config.modelId ?? liveModel.modelId;
+  const modelId = config.modelId ?? live.catalog.defaultModelId;
   const followedTitleModels = new Map<string, BaseChatModel>();
-  const entry = findModelEntry(liveModel.models, modelId);
+  const entry = findModelEntry(live.catalog.models, modelId);
   if (entry === undefined) {
-    const known = liveModel.models.map((each) => each.id).join('、');
+    const known = live.catalog.models.map((each) => each.id).join('、');
     throw new Error(
       `thread-title-llm（#settings/thread-title-llm）的 modelId "${modelId}" 不在 live-model 的 models 型錄裡（型錄有：${known}）`,
     );
@@ -1588,10 +1612,15 @@ function titleLlmFor(
   }
   const own = titleRequestOf(entry, config);
   return createSessionTitleLlm({
-    model: createLiveModel({ ...liveModel, modelId }, 'session-title', credentials, {
-      maxOutputTokens: own.maxTokens,
-      ...(own.effort !== undefined && { effort: own.effort }),
-      ...(requestGate !== undefined && { requestGate }),
+    model: live.create({
+      modelId,
+      purpose: 'session-title',
+      credentials,
+      overrides: {
+        maxOutputTokens: own.maxTokens,
+        ...(own.effort !== undefined && { effort: own.effort }),
+        ...(requestGate !== undefined && { requestGate }),
+      },
     }),
     route: { provider: liveModel.baseUrl, model: modelId },
     maxTokens: own.maxTokens,
@@ -1606,21 +1635,21 @@ function titleLlmFor(
       config.modelId === undefined && {
         follow: (mainRoute: ModelRoute) => {
           if (mainRoute.model === modelId) return undefined;
-          const followedEntry = findModelEntry(liveModel.models, mainRoute.model);
+          const followedEntry = findModelEntry(live.catalog.models, mainRoute.model);
           if (followedEntry === undefined) return undefined;
           const request = titleRequestOf(followedEntry, config);
           let followed = followedTitleModels.get(mainRoute.model);
           if (followed === undefined) {
-            followed = createLiveModel(
-              { ...liveModel, modelId: mainRoute.model },
-              'session-title',
+            followed = live.create({
+              modelId: mainRoute.model,
+              purpose: 'session-title',
               credentials,
-              {
+              overrides: {
                 maxOutputTokens: request.maxTokens,
                 ...(request.effort !== undefined && { effort: request.effort }),
                 ...(requestGate !== undefined && { requestGate }),
               },
-            );
+            });
             followedTitleModels.set(mainRoute.model, followed);
           }
           return {
