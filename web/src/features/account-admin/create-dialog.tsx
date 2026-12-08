@@ -80,7 +80,7 @@ export function CreateDialog({
         if (!open) onCancel();
       }}
     >
-      <DialogContent showCloseButton={false} className="max-w-md sm:max-w-md" initialFocus={idRef}>
+      <DialogContent showCloseButton={false} className="sm:max-w-md" initialFocus={idRef}>
         <DialogHeader>
           <DialogTitle>{ADMIN_COPY.createTitle}</DialogTitle>
           <DialogDescription>{ADMIN_COPY.createHint}</DialogDescription>

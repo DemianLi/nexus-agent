@@ -65,7 +65,7 @@ export function TokenDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent showCloseButton={false} className="max-w-md sm:max-w-md">
+      <DialogContent showCloseButton={false} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
             {ADMIN_COPY.tokenTitle}：{account}
