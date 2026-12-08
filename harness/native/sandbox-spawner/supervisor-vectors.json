@@ -1,5 +1,6 @@
 {
   "protocolVersion": 9,
+  "frontExitStart": 78,
   "conversationCommands": [
     {
       "value": {

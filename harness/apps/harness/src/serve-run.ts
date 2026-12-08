@@ -2524,6 +2524,12 @@ async function startServer(
       }
     }
     server = started;
+    if (listening.kind === 'front') {
+      const { sessions } = listening.accounts;
+      sessions.onRevoked((loginId) => {
+        started.closeDownlinks((headers) => sessions.loginIdOf(headers) === loginId);
+      });
+    }
   } catch (error) {
     // 啟動失敗的收尾：先保住原本的錯（收尾的錯記進伺服器日誌，不蓋掉它），`threadSearch` 照樣收。
     try {

@@ -117,6 +117,7 @@ export type {
   AccountAction,
   AccountAdminError,
   AccountErrorResponse,
+  AccountListEntry,
   AccountListResponse,
   AccountOkResponse,
   AccountRole,

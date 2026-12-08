@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEATH_CAUSES,
+  FRONT_EXIT_START,
   PROTOCOL_VERSION,
   SupervisorProtocolError,
   type ConversationCommand,
@@ -39,6 +40,7 @@ const VECTORS = JSON.parse(
   ),
 ) as {
   protocolVersion: number;
+  frontExitStart: number;
   conversationCommands: Vector<ConversationCommand>[];
   conversationReports: Vector<ConversationReport>[];
   frontRequests: Vector<FrontRequest>[];
@@ -121,6 +123,10 @@ const cases = Object.entries(CODECS).flatMap(([group, c]) =>
 describe('supervisor-protocol', () => {
   it('協定版本跟向量檔（也就是 Rust 那一側）相同', () => {
     expect(PROTOCOL_VERSION).toBe(VECTORS.protocolVersion);
+  });
+
+  it('前台起動失敗的結束碼跟向量檔（也就是 Rust 那一側）相同', () => {
+    expect(FRONT_EXIT_START).toBe(VECTORS.frontExitStart);
   });
 
   it.each(cases)('%s 照向量檔編碼', (_, c, { value, hex }) => {

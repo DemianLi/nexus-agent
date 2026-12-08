@@ -864,6 +864,49 @@ describe('組合行程開關（#3419）', () => {
     expect(none).not.toContain('--composition-session-log');
   });
 
+  it('launchProcessModel：開關開著，宿主清單的 mcp 列多寫 servers 表與受管憑證檔；關著不寫（#2699）', async () => {
+    const mcp = (id: string, config: object, disabled = false): string =>
+      `- id: ${id}\n  name: '@nexus/plugin-mcp'\n${disabled ? '  disabled: true\n' : ''}  config: ${JSON.stringify(config)}\n`;
+    const rows = [
+      mcp('mcp-web', {
+        serverName: 'web',
+        connection: {
+          transport: 'http',
+          url: 'https://mcp.example.test/mcp',
+          headers: { Authorization: { credential: 'WEB_TOKEN', prefix: 'Bearer ' } },
+        },
+      }),
+      mcp(
+        'mcp-off',
+        { serverName: 'off', connection: { transport: 'http', url: 'https://x.test' } },
+        true,
+      ),
+    ].join('');
+    const insert = `- insert:\n${rows.replace(/^/gmu, '    ').replace(/^ {4}- id/gmu, '    - id')}`;
+    await launchWith(`    composition: true\n${insert}`, true);
+    const home = join(launchDir, 'home');
+    const [row] = JSON.parse(readFileSync(join(home, HOST_PLUGINS_FILE), 'utf8')) as {
+      config: {
+        servers?: Record<string, { server: { connection: unknown } }>;
+        credentials?: string;
+      };
+    }[];
+    expect(Object.keys(row!.config.servers!)).toEqual(['web']);
+    expect(row!.config.servers!['web']!.server.connection).toEqual({
+      transport: 'http',
+      url: 'https://mcp.example.test/mcp',
+      headers: { Authorization: { credential: 'WEB_TOKEN', prefix: 'Bearer ' } },
+    });
+    expect(row!.config.credentials).toBe(join(home, '.credentials.yaml'));
+
+    await launchWith(insert, true);
+    const [plain] = JSON.parse(
+      readFileSync(join(launchDir, 'home', HOST_PLUGINS_FILE), 'utf8'),
+    ) as { config: object }[];
+    expect(plain!.config).not.toHaveProperty('servers');
+    expect(plain!.config).not.toHaveProperty('credentials');
+  });
+
   it('launchProcessModel：開關開著，帶監督行程旁邊的 nexus-composition', async () => {
     const argv = await launchWith('    composition: true\n', true);
     expect(argv).toBeInstanceOf(Array);
