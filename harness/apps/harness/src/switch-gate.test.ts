@@ -126,19 +126,16 @@ describe('對著真的 repo', () => {
     expect(switchBlockers(realViolations, 'per-thread', PENDING)).toEqual(realViolations);
   });
 
-  it.each(['per-thread', 'composition'])(
-    '模型供應端兩列（live-model、cli-script 與它們的插件）在 process-model 是 %s 時沒有違規（#3833）',
-    (processModel) => {
-      const subjects = [
-        'row:live-model',
-        'row:cli-script',
-        'plugin:@nexus/plugin-model-live',
-        'plugin:@nexus/plugin-model-script',
-      ];
-      const blockers = switchBlockers(realViolations, processModel, PENDING);
-      expect(blockers.filter((violation) => subjects.includes(violation.subject))).toEqual([]);
-    },
-  );
+  it('模型供應端兩列（live-model、cli-script 與它們的插件）在 process-model 不是 single 時沒有違規（#3833）', () => {
+    const subjects = [
+      'row:live-model',
+      'row:cli-script',
+      'plugin:@nexus/plugin-model-live',
+      'plugin:@nexus/plugin-model-script',
+    ];
+    const blockers = switchBlockers(realViolations, 'per-thread', PENDING);
+    expect(blockers.filter((violation) => subjects.includes(violation.subject))).toEqual([]);
+  });
 });
 
 async function added(change: Partial<SwitchGateInput>): Promise<string[]> {

@@ -1,10 +1,6 @@
 /**
  * 組合模式下的模型供應端（#3833）：真的組合行程加真的對話行程（`kernel-paired.testkit.ts`），`live-model` 與 `cli-script`
  * 兩列由對話行程的 `LeafTree` 就地 `apply`、不送內核，`ModelPort` 在對話行程裡建。
- *
- * - 腳本與 `--live` 各跑完一輪。
- * - 取消與端點斷線：同一個情境在 single（測試行程裡的 `runServe`）與組合模式各跑一次，結果相同。
- * - 另插一列 id 不同的腳本列：組合模式下掉在 `apply`（`leaf-tree.ts`），選擇列指著它，對話行程起不來。
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -142,7 +138,7 @@ describe.skipIf(BIN === undefined)('組合模式的模型供應端', GUARD, () =
     );
   });
 
-  it('取消：模型請求進行中按停，single 與組合模式都是已停止、不帶碼，端點那條連線被斷開', async () => {
+  it('取消：模型請求進行中按停，single 與組合模式都是已停止、不帶碼', async () => {
     const results: Outcome[] = [];
     for (const [, start] of MODES) {
       const upstream = await endpoint('不該講完。', true);

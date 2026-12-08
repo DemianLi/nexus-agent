@@ -56,7 +56,7 @@ import type { Account } from './accounts/account-file.js';
 import { AccountStore } from './accounts/account-store.js';
 import { LoginSessions } from './accounts/login-sessions.js';
 import { accountPolicyConfigSchema } from './settings/account-policy.js';
-import { loadPluginConfig, serveShippedConfigPath, withModelRowConfig } from './plugin-config.js';
+import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
 import type { WireMessage } from './log-derived-history.fixture.js';
 import type { PluginConfigSources } from './plugin-config.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -281,7 +281,6 @@ export async function shippedModelRow(): Promise<PluginEntry> {
 /**
  * 在出貨清單上**換一顆腳本模型**：覆寫 `cli-script` 那一列（`@nexus/plugin-model-script`）的 `config.turns`，把
  * `agent-default-model` 指向它——跟 `scripted-serve.ts` 那份 patch 的形狀一樣，只是這裡直接改條目、不經檔案。
- * 不另插一列：組合模式下列 id 要等於 manifest id，另一個 id 的腳本列掛不上（#3833）。
  *
  * **給「要在產品組裝（`createCliAgent`）上跑一條自訂工具回合」的測試**：
  * 組裝是真的，只換模型。要讀模型實例（`boundToolNames`、`prompts`）就用 `createCliAgent` 回傳的 `model`。
@@ -305,7 +304,7 @@ export function withScriptedModel(
     }
     if (entry.id !== SCRIPT_MODEL_ID) return entry;
     script = true;
-    return withModelRowConfig(entry, { turns });
+    return { ...entry, config: { turns } };
   });
   if (!selected) throw new Error('清單上沒有 agent-default-model 那一列，換不了模型');
   if (!script) throw new Error(`清單上沒有 ${SCRIPT_MODEL_ID} 那一列，換不了模型`);

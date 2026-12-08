@@ -57,6 +57,7 @@ describe('liveModelSourceOf', () => {
         ...entry.plugin,
         [Symbol.for('nexus.model-row-services')]: {
           rowId: LIVE_MODEL_ID,
+          config: entry.config,
           services: { provider: {} },
         },
       } as never,

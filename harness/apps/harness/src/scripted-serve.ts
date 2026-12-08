@@ -2,7 +2,6 @@
  * **在真的 `runServe` 上起一台、模型換成腳本提供者**，給要在產品路徑上跑一條自訂工具回合的測試。
  *
  * 做法是一份 patch：覆寫出貨的腳本列 `cli-script`（`@nexus/plugin-model-script`）的 `config.turns`，`agent-default-model` 指向它。
- * 不另插一列：組合模式下列 id 要等於 manifest id，另一個 id 的腳本列掛不上（#3833）；組合模式的 `kernel-paired.testkit.ts` 也用這份。
  * 其餘一律是真的——`runServe`、每條 thread 的 `createCliAgent`、出貨清單、wire handler——唯一換掉的是模型。
  *
  * **零憑證、零外部連線**：腳本是資料，工作區由呼叫端給（暫存目錄）。

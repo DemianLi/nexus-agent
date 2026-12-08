@@ -3,8 +3,6 @@
  *
  * - 出貨清單上 `live-model`、`cli-script` 兩列，`modelRowOf` 每次回的都是同一個服務物件：樹上綁給這一列的那一份。
  *   比對綁定的列 id 一旦錯了，`modelRowOf` 會改走沒有樹的那條路、每次就地 `apply` 一份新的，這裡就紅。
- * - 覆寫一列的 config（`fixtures.ts` 的 `withScriptedModel`），條目上還帶著照舊 config 綁好的服務：不能拿那一份，
- *   要照新的 config 建，不然換的腳本不會生效。
  */
 
 import { LIVE_MODEL_ID, SCRIPT_MODEL_ID } from '@nexus/model';
