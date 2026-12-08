@@ -25,6 +25,7 @@ import {
   activeVerdict,
   assertNoJsExpr,
   checkKernelRow,
+  checkModelRow,
   checkpointThread,
   isFunctionPluginModule,
   isModelRow,
@@ -566,7 +567,7 @@ export class LeafTree implements FunctionPluginHost {
         message: `${row.id} 是模型供應端卻沒有帶 manifest 或 apply`,
       };
     }
-    const checked = checkKernelRow(row);
+    const checked = checkModelRow(row);
     if ('rejected' in checked)
       return { kind: 'dropped', stage: 'apply', message: checked.rejected };
     try {
@@ -634,7 +635,7 @@ export class LeafTree implements FunctionPluginHost {
     }
     try {
       await sink.commit(
-        live.map(({ row, manifest }) => kernelRowOf(manifest, row.config)),
+        live.map(({ row, manifest }) => kernelRowOf(manifest, row.config, row.id)),
         live.length === 0 ? [] : host,
       );
       this.#kernelCommitted = true;

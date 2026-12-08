@@ -1,4 +1,5 @@
 import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
+import { manifest as echoManifest } from '@nexus/plugin-echo';
 import * as livePlugin from '@nexus/plugin-model-live';
 import * as scriptPlugin from '@nexus/plugin-model-script';
 import { describe, expect, it } from 'vitest';
@@ -174,14 +175,37 @@ describe('葉子的宿主服務', () => {
 });
 
 describe('送不進內核的 v2 列', () => {
-  it('沒帶 manifest、列 id 不等於插件 id：掉在 apply，指名原因', async () => {
+  it('沒帶 manifest、列 id 以 host: 開頭：掉在 apply，指名原因', async () => {
     const snapshot = await sync(new LeafTree({ bridgeLater: true }), [
       row('bare', { contract: 'v2' }),
-      row('renamed', { contract: 'v2', manifest: { id: 'other' } as never }),
+      row('host:tools', { contract: 'v2', manifest: echoManifest }),
     ]);
     expect(snapshot.verdict('bare')).toMatchObject({ kind: 'dropped', stage: 'apply' });
     expect(JSON.stringify(snapshot.verdict('bare'))).toContain('沒有帶 manifest');
-    expect(JSON.stringify(snapshot.verdict('renamed'))).toContain('要等於插件 id（other）');
+    expect(snapshot.verdict('host:tools')).toMatchObject({ kind: 'dropped', stage: 'apply' });
+    expect(JSON.stringify(snapshot.verdict('host:tools'))).toContain('不能以 host: 開頭');
+  });
+});
+
+describe('同一個插件掛兩列（#3891）', () => {
+  it('列 id 不等於插件 id 也送進內核，內核裡的名字是各自的列 id', async () => {
+    const commits: (readonly KernelRow[])[] = [];
+    const tree = new LeafTree();
+    tree.bindKernelSink({
+      commit(rows) {
+        commits.push(rows);
+        return Promise.resolve();
+      },
+    });
+    const snapshot = await sync(tree, [
+      row(echoManifest.id, { contract: 'v2', manifest: echoManifest }),
+      row('echo-2', { contract: 'v2', manifest: echoManifest }),
+    ]);
+    expect(commits.at(-1)?.map((committed) => committed.manifest.name)).toEqual([
+      echoManifest.id,
+      'echo-2',
+    ]);
+    expect(JSON.stringify(snapshot.verdict('echo-2'))).not.toContain('要等於插件 id');
   });
 });
 
@@ -238,7 +262,7 @@ describe('組合模式的模型列', () => {
     expect(active(snapshot.verdict('cli-script')).modelServices?.provider).toBeDefined();
   });
 
-  it('列 id 不等於 manifest id（另插一列腳本）：掉在 apply，照內核的規則指名插件 id；cli-script 照常', async () => {
+  it('列 id 不等於 manifest id（另插一列腳本）：掉在 apply，指名插件 id；cli-script 照常', async () => {
     const snapshot = await sync(new LeafTree(), [modelRow('cli-script'), modelRow('test-script')]);
     expect(active(snapshot.verdict('cli-script')).modelServices?.provider).toBeDefined();
     expect(snapshot.verdict('test-script')).toMatchObject({ kind: 'dropped', stage: 'apply' });
