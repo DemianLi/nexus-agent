@@ -187,3 +187,27 @@ fn without_a_host_socket_it_never_connects() {
     assert!(listener.accept().is_err(), "沒帶 --host-socket 卻連了宿主");
     assert!(!rig.stderr_text().contains("宿主"), "{}", rig.stderr_text());
 }
+
+#[test]
+fn without_a_host_socket_an_mcp_probe_is_answered_at_once() {
+    use nexus_sandbox_spawner::supervisor_protocol::McpProbeOutcome;
+    let mut rig = launch("probe-none", None);
+    greet(&mut rig);
+    rig.command(&ConversationCommand::McpProbe {
+        request: 3,
+        name: b"docs".to_vec(),
+    });
+    assert_eq!(
+        rig.next_but_heartbeats(),
+        ConversationReport::McpProbed {
+            request: 3,
+            outcome: McpProbeOutcome::Failed {
+                code: b"service_error".to_vec(),
+                message: "組合行程沒帶 --host-socket，沒有宿主可問"
+                    .as_bytes()
+                    .to_vec(),
+            },
+        }
+    );
+    still_serving(&mut rig);
+}

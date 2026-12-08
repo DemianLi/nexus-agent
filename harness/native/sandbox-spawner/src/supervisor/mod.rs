@@ -100,8 +100,9 @@ pub mod sweep;
 use crate::supervisor_protocol::{
     decode_conversation_report, decode_front_request, decode_host_report,
     encode_conversation_command, encode_front_event, encode_host_command, ConversationCommand,
-    ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand, HostReport, OpenMode,
-    Role, TurnPhase, DEATH_CAUSES, FRONT_EXIT_START, HOST_EXIT_CONFIG, PROTOCOL_VERSION,
+    ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand, HostReport,
+    McpProbeOutcome, OpenMode, Role, TurnPhase, DEATH_CAUSES, FRONT_EXIT_START, HOST_EXIT_CONFIG,
+    PROTOCOL_VERSION,
 };
 use crate::sys::pollfd;
 use audit::{Audit, Exit, Record};
@@ -414,6 +415,8 @@ struct Supervisor {
     stop_rounds: u32,
     /// 全機的模型請求並行閘（[`gate`]）；沒給 `--model-requests` 是 `None`。
     gate: Option<gate::Gate>,
+    mcp_probes: Vec<composition::McpProbeRequest>,
+    next_mcp_probe: u32,
 }
 
 /// 執行檔的入口。回 0：停機完成；1：起不來（signalfd、`PR_SET_CHILD_SUBREAPER`、`--run-dir`、`--audit`），
@@ -522,6 +525,8 @@ impl Supervisor {
             exit_code: 0,
             stop_rounds: 0,
             gate,
+            mcp_probes: Vec::new(),
+            next_mcp_probe: 0,
         }
     }
 }
@@ -1269,6 +1274,7 @@ impl Supervisor {
                     thread_id,
                     interrupt_id,
                 }) => self.approve(request, &thread_id, interrupt_id),
+                Ok(FrontRequest::McpProbe { request, name }) => self.mcp_probe(request, name),
                 Ok(FrontRequest::AdmissionStopped) => self.admission_until = None,
                 Ok(FrontRequest::Hello { .. }) => {}
                 Err(err) => {
@@ -2574,6 +2580,9 @@ impl Supervisor {
         } else {
             ("unknown", Vec::new(), false)
         };
+        if role == "composition" && newly {
+            self.requeue_mcp_probes(pid);
+        }
         if role == "unknown" {
             let generation = generation.map_or_else(String::new, |g| format!("，序號 {g}"));
             say!("宿主斷了 pid {pid}{generation} 的連線：{reason}；對不上現在這邊起的行程（序號 0 只對已隔離的），只寫稽核");
@@ -2747,6 +2756,7 @@ impl Supervisor {
         }
         if self.front.as_ref().is_some_and(|front| front.pid == pid) {
             self.front = None;
+            self.mcp_probes.clear();
             let start_failed = exit.code == Some(FRONT_EXIT_START);
             self.audit.record(&Record::Front {
                 pid,
@@ -3038,6 +3048,26 @@ mod tests {
         let lines = std::fs::read_to_string(&audit).unwrap();
         let line = lines.lines().find(|l| l.contains("框太大")).unwrap();
         assert!(line.contains("\"role\":\"composition\""), "{lines}");
+    }
+
+    #[test]
+    fn a_quarantined_composition_gives_back_its_mcp_probes_and_gets_no_more() {
+        let (mut supervisor, ..) = with_a_pair("probe-quarantine", PairState::Bound);
+        supervisor.compositions[0].generation = 7;
+        supervisor.compositions[0].proc.hello = true;
+        supervisor.mcp_probe(1, b"docs".to_vec());
+        assert_eq!(supervisor.mcp_probes[0].handed_to, Some(COMPOSITION));
+        supervisor.on_violation(
+            u32::try_from(COMPOSITION).unwrap(),
+            Some(7),
+            "框太大".as_bytes(),
+        );
+        assert_eq!(supervisor.mcp_probes[0].handed_to, None);
+        supervisor.mcp_probe(2, b"docs".to_vec());
+        assert!(supervisor
+            .mcp_probes
+            .iter()
+            .all(|probe| probe.handed_to.is_none()));
     }
 
     /// 宿主拒了一次 `call`：稽核一行 `denied`，帶角色、thread、被叫的服務與方法；不隔離、不撤身分；序號對不上現在行程的記 `unknown`。
@@ -3492,6 +3522,54 @@ mod tests {
             .iter()
             .map(|frame| crate::supervisor_protocol::decode_front_event(frame).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn an_mcp_probe_answer_for_an_old_front_is_not_given_to_the_new_one() {
+        fn drain(supervisor: &mut Supervisor) {
+            let chan = &mut supervisor.compositions[0].proc.chan;
+            chan.flush();
+            chan.receive().unwrap();
+        }
+        let (mut supervisor, ..) = with_a_pair("probe-ids", PairState::Bound);
+        supervisor.compositions[0].proc.hello = true;
+        front_events(&mut supervisor);
+        supervisor.mcp_probe(1, b"a".to_vec());
+        drain(&mut supervisor);
+        let old = supervisor.mcp_probes[0].wire_id;
+        let front = supervisor.front.as_ref().unwrap().pid;
+        supervisor.on_exit(front, KILLED);
+        front_events(&mut supervisor);
+        supervisor.mcp_probe(1, b"b".to_vec());
+        drain(&mut supervisor);
+        let new = supervisor.mcp_probes[0].wire_id;
+        assert_ne!(old, new);
+        let chan = &mut supervisor.compositions[0].proc.chan;
+        for (id, outcome) in [
+            (
+                old,
+                McpProbeOutcome::Warning {
+                    message: b"a".to_vec(),
+                },
+            ),
+            (new, McpProbeOutcome::Ready),
+        ] {
+            chan.send(&crate::supervisor_protocol::encode_conversation_report(
+                &ConversationReport::McpProbed {
+                    request: id,
+                    outcome,
+                },
+            ));
+        }
+        supervisor.on_composition_readable(0);
+        assert_eq!(
+            front_events(&mut supervisor),
+            [FrontEvent::McpProbed {
+                request: 1,
+                outcome: McpProbeOutcome::Ready,
+            }]
+        );
+        assert!(supervisor.mcp_probes.is_empty());
     }
 
     /// 被當場殺（不是逐出）、還沒收屍的對話行程或組合行程，這時來的 `ensure` 什麼都不回：收完回的 `down` 就是回答。前台重送 `ensure`

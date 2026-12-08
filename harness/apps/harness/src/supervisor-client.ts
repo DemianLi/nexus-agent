@@ -25,6 +25,7 @@ import {
   takeFrames,
   type DeathCause,
   type FrontEvent,
+  type McpProbeOutcome,
   type OpenMode,
 } from './supervisor-protocol.js';
 
@@ -68,7 +69,12 @@ interface Approval {
   readonly reject: (error: Error) => void;
 }
 
-/** 控制通道斷了之後，`ensure` 與 `approve` 丟這個。 */
+interface Probe {
+  readonly resolve: (outcome: McpProbeOutcome) => void;
+  readonly reject: (error: Error) => void;
+}
+
+/** 控制通道斷了之後，`ensure`、`approve` 與 `mcpProbe` 丟這個。 */
 export class SupervisorGoneError extends Error {
   constructor() {
     super('監督行程的控制通道斷了');
@@ -90,6 +96,8 @@ export class SupervisorClient {
   readonly #pending = new Map<string, Pending>();
   readonly #approvals = new Map<number, Approval>();
   #nextApproval = 0;
+  readonly #probes = new Map<number, Probe>();
+  #nextProbe = 0;
   #buffer: Buffer = Buffer.alloc(0);
   #gone = false;
   #stats: SupervisorStats | undefined;
@@ -193,6 +201,32 @@ export class SupervisorClient {
     });
   }
 
+  /**
+   * 組合模式起動後報 MCP：請一個組合行程向宿主 `open` `servers` 表上的 `name` 一次，等它的結果。監督行程沒有組合行程可交時排著，
+   * 所以可能等很久（預熱池是 0、還沒有人開對話）；不要的時候用 `signal` 收掉。
+   *
+   * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；`signal` 中止時以 `signal.reason` 拒絕。
+   */
+  mcpProbe(name: string, signal?: AbortSignal): Promise<McpProbeOutcome> {
+    if (this.#gone) return Promise.reject(new SupervisorGoneError());
+    if (signal?.aborted) return Promise.reject(signal.reason as Error);
+    const request = (this.#nextProbe = (this.#nextProbe + 1) >>> 0);
+    return new Promise<McpProbeOutcome>((resolve, reject) => {
+      const settle = (done: () => void): void => {
+        this.#probes.delete(request);
+        signal?.removeEventListener('abort', onAbort);
+        done();
+      };
+      const onAbort = (): void => settle(() => reject(signal?.reason as Error));
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.#probes.set(request, {
+        resolve: (outcome) => settle(() => resolve(outcome)),
+        reject: (error) => settle(() => reject(error)),
+      });
+      this.#send({ type: 'mcp-probe', request, name });
+    });
+  }
+
   /** 前台用完了這條 thread。監督行程只收只讀開啟的；轉成一般的不理，照 `--idle-ms` 收（`harness/native/sandbox-spawner/README.md` 的逐出那一條）。 */
   release(threadId: string): void {
     if (!this.#gone) this.#send({ type: 'release', threadId });
@@ -291,6 +325,9 @@ export class SupervisorClient {
         else approval?.reject(new Error('沒有可記這顆核准的組合行程'));
         return;
       }
+      case 'mcp-probed':
+        this.#probes.get(event.request)?.resolve(event.outcome);
+        return;
       case 'hello':
         this.#warn('[supervisor] 又收到一次 hello，略過');
         return;
@@ -316,6 +353,7 @@ export class SupervisorClient {
       for (const waiter of pending.waiters) waiter.reject(error);
     }
     for (const approval of [...this.#approvals.values()]) approval.reject(error);
+    for (const probe of [...this.#probes.values()]) probe.reject(error);
     this.#pending.clear();
     this.#live.clear();
   }
