@@ -504,11 +504,13 @@ impl Supervisor {
         self.dispatch_mcp_probes();
     }
 
-    /// 還沒交出去的試連交給一個送過 `hello`、沒在收、沒被隔離的組合行程（第一個找到的）。一個都沒有就留著，等下一個組合行程送 `hello`。
+    /// 還沒交出去的試連交給一個送過 `hello`、沒在收的組合行程（第一個找到的；同 [`Self::approve`]，不看隔離）。一個都沒有就留著，等下一個組合行程送 `hello`。
     pub(super) fn dispatch_mcp_probes(&mut self) {
-        let Some(composition) = self.compositions.iter_mut().find(|composition| {
-            composition.proc.hello && composition.proc.stop.is_none() && !composition.quarantined
-        }) else {
+        let Some(composition) = self
+            .compositions
+            .iter_mut()
+            .find(|composition| composition.proc.hello && composition.proc.stop.is_none())
+        else {
             return;
         };
         for probe in self

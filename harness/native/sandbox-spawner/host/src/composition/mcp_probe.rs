@@ -103,22 +103,30 @@ impl McpProbe {
         let mut rest = Vec::with_capacity(events.len());
         for event in events {
             match event {
-                HostEvent::Chunk { id, payload } if self.in_flight.contains_key(&id) => {
-                    self.on_chunk(id, payload, link);
-                }
-                HostEvent::Result { id, outcome } if self.in_flight.contains_key(&id) => {
-                    if let Some(probe) = self.in_flight.remove(&id) {
-                        self.done.push((
-                            probe.request,
-                            match outcome {
-                                Err(err) => failed(err.code.as_str(), err.message),
-                                Ok(_) => {
-                                    failed("service_error", "宿主在 ready 之前就收掉了這次 open")
-                                }
-                            },
-                        ));
-                    }
-                }
+                HostEvent::Chunk { id, payload } => match self.in_flight.get_mut(&id) {
+                    Some(probe) => match payload {
+                        Value::String(piece) => probe.pieces.push(piece),
+                        Value::Object(fields) if fields.contains_key("ready") => {
+                            let document = probe.pieces.concat();
+                            let request = probe.request;
+                            self.in_flight.remove(&id);
+                            link.cancel(id);
+                            self.done.push((request, outcome_of(&document)));
+                        }
+                        _ => {}
+                    },
+                    None => rest.push(HostEvent::Chunk { id, payload }),
+                },
+                HostEvent::Result { id, outcome } => match self.in_flight.remove(&id) {
+                    Some(probe) => self.done.push((
+                        probe.request,
+                        match outcome {
+                            Err(err) => failed(err.code.as_str(), err.message),
+                            Ok(_) => failed("service_error", "宿主在 ready 之前就收掉了這次 open"),
+                        },
+                    )),
+                    None => rest.push(HostEvent::Result { id, outcome }),
+                },
                 HostEvent::Down => {
                     let mut lost: Vec<(u64, InFlight)> = self.in_flight.drain().collect();
                     lost.sort_by_key(|(id, _)| *id);
@@ -127,28 +135,9 @@ impl McpProbe {
                     }
                     rest.push(HostEvent::Down);
                 }
-                other => rest.push(other),
             }
         }
         rest
-    }
-
-    fn on_chunk(&mut self, id: u64, payload: Value, link: &mut HostLink) {
-        match payload {
-            Value::String(piece) => {
-                if let Some(probe) = self.in_flight.get_mut(&id) {
-                    probe.pieces.push(piece);
-                }
-            }
-            Value::Object(fields) if fields.contains_key("ready") => {
-                if let Some(probe) = self.in_flight.remove(&id) {
-                    link.cancel(id);
-                    self.done
-                        .push((probe.request, outcome_of(&probe.pieces.concat())));
-                }
-            }
-            _ => {}
-        }
     }
 
     /// 有結果的，交給組合行程回監督行程。
@@ -162,6 +151,7 @@ mod tests {
     use super::super::host_link::tests::{dir, read_hello, up};
     use super::*;
     use crate::host_protocol::{CallError, ClientMessage, ErrorCode};
+    use nexus_sandbox_spawner::protocol::MAX_FRAME;
     use serde_json::json;
     use std::os::unix::net::UnixStream;
     use std::time::Instant;
@@ -353,6 +343,33 @@ mod tests {
             probe.take_done().as_slice(),
             [(6, McpProbeOutcome::Failed { code, .. })] if code == b"bad_payload"
         ));
+    }
+
+    #[test]
+    fn an_open_too_large_for_one_host_frame_is_answered_at_once() {
+        let (mut link, _host) = up("probe-large");
+        let mut probe = McpProbe::default();
+        probe.ask(2, vec![b'a'; MAX_FRAME]);
+        probe.send(&mut link);
+        assert!(probe.queued.is_empty());
+        assert!(matches!(
+            probe.take_done().as_slice(),
+            [(2, McpProbeOutcome::Failed { code, .. })] if code == b"too_large"
+        ));
+    }
+
+    #[test]
+    fn an_object_chunk_before_ready_is_ignored() {
+        let (mut link, mut host) = up("probe-state");
+        let mut probe = asked(&mut link, 1, "docs");
+        let (id, _) = expect_open(&mut host);
+        let mut events = vec![HostEvent::Chunk {
+            id,
+            payload: json!({ "state": { "hidden": true } }),
+        }];
+        events.extend(ready_events(id, r#"{"tools":[],"warning":null}"#));
+        assert!(probe.on_host(events, &mut link).is_empty());
+        assert_eq!(probe.take_done(), vec![(1, McpProbeOutcome::Ready)]);
     }
 
     #[test]
