@@ -62,15 +62,18 @@ test('登入失敗', async () => {
   });
 });
 
-test('登入頁不顯示重設符記登入', async () => {
-  await eachMode('no-token-login', async (page, url) => {
+test('登入頁可以改用重設符記登入：鍵盤 Tab 到切換鈕、Enter 切過去', async () => {
+  await eachMode('token-login', async (page, url) => {
     await page.goto(url);
     await page.getByLabel('帳號').waitFor();
-    expect(await page.getByText('重設符記').count()).toBe(0);
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('改用重設符記登入');
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name: '用重設符記登入' }).waitFor();
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('autocomplete'))).toBe(
+      'username',
+    );
+    await page.getByLabel('重設符記').waitFor();
   });
 });
 
