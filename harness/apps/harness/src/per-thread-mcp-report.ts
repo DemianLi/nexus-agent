@@ -52,20 +52,9 @@ export function mcpReportLines(
   );
 }
 
-/** 出廠清單的列 id（`plugin-row-rules.test.ts` 釘住表的鍵等於出廠的列）。 */
 const SHIPPED_ROW_IDS: ReadonlySet<string> = new Set(ROW_RULES.map((rule) => rule.id));
 
-/**
- * 報告那一次組裝的清單：前台的 `apply` 只該有起動試組那一次，試組掉的列同一個行程裡不再試（`docs/operations.md`〈行程模型〉）。
- *
- * - 起動試組掉的列：標成 `disabled: true`，不再試。
- * - MCP 列：原樣交出，報告要的就是它們。
- * - 出廠的列（`ROW_RULES` 上的）與 `agent-default-model` 選中的提供者：原樣交出。組裝點要它們（模型提供者、
- *   `sandbox-policy`、`permission-presets` 等，見 `plugin-row-rules.ts` 檔頭），停掉就組不起來。
- * - 其餘（使用者插進來的列）：標成 `disabled: true`，`apply` 不跑。
- *
- * 條目物件原樣交出，`loaded.rows` 照樣查得到；標成停用的保留位置，自動 id 不位移。
- */
+/** 報告那一次組裝的清單：前台的 `apply` 只該有起動試組那一次，試組掉的列同一個行程裡不再試（`docs/operations.md`〈行程模型〉）。 */
 export function mcpProbePlugins(
   loaded: Pick<LoadedPluginConfig, 'rows'>,
   plugins: readonly PluginEntry[],

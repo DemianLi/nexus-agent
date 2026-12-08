@@ -257,7 +257,6 @@ describe('mcpProbePlugins（#3861）', () => {
     });
   });
 
-  /** 照 serve 的組法：同一棵樹、同一份呼叫，先起動試組一次，再組報告那一次。 */
   async function serveLikeProbe(extraRows: readonly string[]) {
     const home = temps.tempDir('nexus-mcp-probe-plugins-', { base: '/var/tmp' });
     chmodSync(home, 0o700);
