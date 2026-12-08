@@ -260,7 +260,7 @@ export interface SummarizationThreshold {
 
 /**
  * 一顆模型自己的上限：窗口，與這顆每次請求送出去的輸出上限。
- * 來自型錄（`harness/apps/harness/src/model-catalog.ts`）。
+ * 來自型錄（`harness/packages/nexus-model/src/live/catalog.ts`）。
  */
 export interface ModelContextLimits {
   readonly contextWindow: number;

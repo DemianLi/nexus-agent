@@ -36,7 +36,7 @@ import type { FileAttachmentRef, ImageAttachmentRef } from '@nexus/core';
 import type { BaseMessage } from '@langchain/core/messages';
 
 import { AttachmentError } from './attachment-error.js';
-import type { ImageSupport } from './model-catalog.js';
+import type { ImageSupport } from '@nexus/model';
 import type { RequestImage } from './request-image.js';
 
 /** 投影要問儲存的兩件事；`AttachmentStore` 滿足它。 */

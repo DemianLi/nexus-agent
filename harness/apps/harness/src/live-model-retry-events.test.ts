@@ -16,7 +16,7 @@ import {
   LIVE_API_KEY_ENV,
   StreamIdleTimeoutError,
 } from './live-model.js';
-import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { liveModelConfigSchema, streamRetryOptionsOf } from './live-model-config.js';
 import { listenHttp } from './fake-openai.testkit.js';
 
 const RETRIES = 2;

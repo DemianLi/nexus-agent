@@ -232,7 +232,7 @@ declare module '@nexus/core' {
       readonly messages: readonly SessionTitleLlmMessage[];
       readonly maxTokens: number;
       /**
-       * 這一次請求的推理強度（有 effort 才多記這一格）：`model-catalog.ts` 的 `titleEffort` 解出來的那一級，宣告了 `off` 的是 `'off'`
+       * 這一次請求的推理強度（有 effort 才多記這一格）：`@nexus/model` 的 `live/catalog.ts` 的 `titleEffort` 解出來的那一級，宣告了 `off` 的是 `'off'`
        * （沒有 chat template 參數時也記，但什麼都沒送）。解不出等級就沒有這個 key。只進日誌的資訊欄位，不影響送出的請求。
        */
       readonly reasoningEffort?: string;

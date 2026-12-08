@@ -2,7 +2,7 @@
  * LLM 標題：什麼時候排、送出去的是什麼、拒收哪些、拆掉時中止得了。
  *
  * 前半直接對一份 `SessionLog` 與一顆假的標題模型；後半走產品路徑——serve 與 CLI 各帶 `--live`，端點由 patch 換成
- * 這個檔自己開的 loopback 假端點。**零憑證、零外部連線**：key 用 `vi.stubEnv` 給一把假的，同 `settings/live-model.test.ts`。
+ * 這個檔自己開的 loopback 假端點。**零憑證、零外部連線**：key 用 `vi.stubEnv` 給一把假的，同 `live-model-config.test.ts`。
  */
 
 import type { Server } from 'node:http';

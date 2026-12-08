@@ -26,7 +26,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { CREDENTIALS_FILE, createCredentialService } from './credentials.js';
 import { loadLaunchEnv } from './launch-env.js';
 import { LIVE_API_KEY_ENV, createLiveModel } from './live-model.js';
-import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { liveModelConfigSchema, streamRetryOptionsOf } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
 import { fakeEndpoint } from './log-derived-history.fixture.js';
 

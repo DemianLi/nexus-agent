@@ -319,9 +319,10 @@ describe('一次性模式', () => {
       'tool-fs',
       'background-subagents',
       'subagent-model-selection',
+      // 兩列模型供應端是 v2 插件（`@nexus/plugin-model-live`／`@nexus/plugin-model-script`），名字是 manifest id。
       'live-model',
       'default-model',
-      'scripted-model',
+      'cli-script',
       'recursion-limit',
       // **`turn-timeout` 是一輪的時鐘上限**：消費者是 serve 的 pump 與背景子代理，
       // 起動期讀一次；CLI 一次性路徑不套。關得掉，關掉就是不限。
