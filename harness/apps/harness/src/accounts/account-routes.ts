@@ -243,7 +243,6 @@ export function createAccountRoutes(options: AccountRoutesOptions): AccountRoute
       accounts: store
         .summaries()
         .map((account) => ({ ...account, canManage: mayAct(actor, account) })),
-      creatableRoles: ACCOUNT_ROLES.filter((role) => mayManage(actor.role, role)),
     };
     return json(200, body);
   }
