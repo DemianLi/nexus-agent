@@ -246,29 +246,32 @@ connection:
 
 ## 多人共用主機的部署清單
 
-[#1678](https://github.com/DemianLi/nexus-agent/issues/1678)。給要把 serve 架在多人共用主機上的管理者，照下面七條做。**這一節全是部署層的防護，程式碼這一層不提供 OS 級隔離**：
-serve 起的每個子行程（git、`rg`、以 stdio 起的 MCP server）都跟 serve 用同一個 OS 帳號，程式碼裡沒有任何切換帳號的地方；檔案 fence 與權限組合是政策圍欄，不是隔離
-（見〈檔案圍堵〉的〈這道 fence 管不到的〉）。同屬部署層、但不在這七條裡的是行程的記憶體上限（`MemoryMax` 與 `--max-old-space-size` 成對，
-[#1767](https://github.com/DemianLi/nexus-agent/issues/1767)），見〈[用 systemd 常駐](#用-systemd-常駐)〉的「記憶體上限」那一條。**按人隔離不在這一節**：同一個 serve 帳號底下，OS 層分不開網頁上的使用者，應用層的按人隔離是 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 的事。
+[#1678](https://github.com/DemianLi/nexus-agent/issues/1678)。這一節給要把 serve 架在多人共用主機上的管理者，照下面七條做。
+**這一節全是部署層的防護，程式碼這一層不提供 OS 級隔離**。serve 起的每個子行程（git、`rg`、以 stdio 起的 MCP server）都跟 serve 用同一個 OS 帳號；
+程式碼裡沒有任何切換帳號的地方。檔案 fence 與權限組合是政策圍欄，不是隔離
+（見〈檔案圍堵〉的〈這道 fence 管不到的〉）。
+行程的記憶體上限也屬於部署層，但不在這七條裡：`MemoryMax` 與 `--max-old-space-size` 要成對設定（[#1767](https://github.com/DemianLi/nexus-agent/issues/1767)），見〈[用 systemd 常駐](#用-systemd-常駐)〉的「記憶體上限」那一條。
+**按人隔離不在這一節**。同一個 serve 帳號底下，OS 層分不開網頁上的使用者。應用層的按人隔離是 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 的事。
 
-形狀是**一台 serve、一個專屬帳號、多人經瀏覽器共用**，帳號名沿用〈用 systemd 常駐〉的 `nexus-agent`。每一條寫「做什麼、為什麼、怎麼確認」；
-建法在別處已經寫過的（第 1、2、3 條的前半），這裡連過去、只補怎麼確認，不抄。下面的指令在 Linux 上寫（Debian／Ubuntu 的 `useradd`、GNU `find`），其他發行版找對應的指令。
+部署的形狀是**一台 serve、一個專屬帳號、多人經瀏覽器共用**。帳號名沿用〈用 systemd 常駐〉的 `nexus-agent`，安裝用 Release 的 tar.gz。每一條都寫「做什麼、為什麼、怎麼確認」。
+建法在別處已經寫過的（第 1、2、3 條的前半），這裡只連過去、補怎麼確認，不重抄。下面的指令以 Linux 為準（Debian／Ubuntu 的 `useradd`、GNU `find`）；其他發行版請換成對應的指令。
 
 ### 1. serve 用專屬、不能登入的帳號
 
 **做什麼**
 
-- 建一個系統帳號，沒有密碼、沒有登入 shell，不跟別的服務或人共用。用 systemd 的話，〈用 systemd 常駐〉的第一個指令與 `User=` 已經做到；不用 systemd 的部署要自己做到同等條件。
-- serve、`plugin` 寫入口、`--dump-config` 都以它的身分、帶 serve 用的那個 `NEXUS_AGENT_HOME` 跑（`sudo -u nexus-agent …`）。以別的帳號跑，寫出來的檔擁有者就不是它。
-- 不以 root 跑。
-- 程式碼與安裝目錄的擁有者不是它，它只能讀。serve 的工作目錄指到它自己擁有的目錄（systemd 範本是 home），不指到安裝樹。
+- 建一個系統帳號。它沒有密碼、沒有登入 shell，不跟別的服務或人共用。用 systemd 的話，〈用 systemd 常駐〉的第一個指令與 `User=` 已經做到；不用 systemd 的部署，要自己做到同等條件。
+- serve、`plugin` 寫入口、`--dump-config`、建帳號的 `nexus-account`（tar.gz 裡是 `lib/account-cli.js`），都以這個帳號的身分執行（`sudo -u nexus-agent …`），並帶 serve 用的那個 `NEXUS_AGENT_HOME`。以別的帳號執行，寫出來的檔擁有者就不是它。
+- 不以 root 執行。
+- 程式碼與安裝目錄的擁有者不是它，它只能讀。
+- serve 的工作目錄指到它自己擁有的目錄（systemd 範本是 home），不指到安裝樹。
 
 **為什麼**
 
-- serve 起的子行程都跟它同一個帳號，home 的 `0600`／`0700` 只擋得住別的帳號，所以這個帳號只做這一件事。
-- 套件名引用的插件不檢查權限，理由是它們跟出貨的 `cordis.yml` 在同一條邊界上（〈plugin 清單〉）；這個前提要求 serve 帳號改不了安裝樹。
-- 第 4 條的出口限制要以帳號為條件，先要有專屬帳號。
-- 變更紀錄記的操作者是有效帳號加 `SUDO_USER`（〈後台改清單〉），是自報、不是身分認證；要能追責，靠主機本身的存取控制，也就是誰能登入、誰能 `sudo`。另設安裝帳號與它的 sudo 規則屬 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428)，這一條不寫。
+- serve 起的子行程都跟它同一個帳號。home 的 `0600`／`0700` 只擋得住別的帳號，所以這個帳號只做這一件事。
+- 用套件名引用的插件不檢查權限，因為它們跟出貨的 `cordis.yml` 在同一條邊界上（〈plugin 清單〉）。這個前提要求 serve 帳號改不了安裝樹。
+- 第 4 條的出口限制要以帳號為條件，所以要先有專屬帳號。
+- 變更紀錄記的操作者是有效帳號加上 `SUDO_USER`（〈後台改清單〉）。這是自報的，不是身分認證。要能追究責任，靠的是主機本身的存取控制：誰能登入、誰能 `sudo`。另設安裝帳號與它的 sudo 規則屬於 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428)，這一條不寫。
 
 **怎麼確認**
 
@@ -284,18 +287,18 @@ sudo -u nexus-agent test -w /opt/nexus-agent/current || echo 唯讀   # 印「�
 
 **做什麼**
 
-- 明設 `NEXUS_AGENT_HOME`，指到 serve 帳號擁有、留得住的位置。系統帳號可能沒有家目錄，不設就落到 `homedir()` 底下的 `.nexus-agent`。
-- 先以 `0700` 建好，擁有者是 serve 帳號。**serve 不會收緊已經存在的目錄**：它只在自己新建目錄時給 `0700`，home 本身它不 `chmod`，預先建成 `0755` 的 home 就一直是 `0755`。
-- 用 systemd 的話，前兩點〈用 systemd 常駐〉已經做到（`install -d -m 0700`、`StateDirectoryMode=0700`、`Environment=NEXUS_AGENT_HOME=`）；不用 systemd 的部署自己做到。
-- key 放受管憑證檔、`chmod 600`（〈金鑰放哪裡〉），不放 `.env`，也不放 serve 的啟動環境。**兩份 `.env` 讀的時候不查權限**；受管檔與瀏覽器會話簽章、設定雜湊這類密鑰檔才查。
-- 要加插件，優先裝成套件、用套件名引用，走 serve 帳號只能讀的安裝樹。改用檔案路徑 `insert` 的模組與 patch 檔，要屬於 serve 帳號、群組與其他人不可寫，每一層上層目錄也不可寫（〈plugin 清單〉）：
-  放在 home 與工作區以外的專用目錄，只在維護時由管理者改。
+- 明確設定 `NEXUS_AGENT_HOME`，指到 serve 帳號擁有、留得住的位置。系統帳號可能沒有家目錄；不設的話，home 會落在 `homedir()` 底下的 `.nexus-agent`。
+- 先以 `0700` 建好 home，擁有者是 serve 帳號。**serve 不會收緊已經存在的目錄**：它只在自己新建目錄時給 `0700`，不對 home 本身 `chmod`。預先建成 `0755` 的 home 會一直是 `0755`。
+- 用 systemd 的話，前兩點〈用 systemd 常駐〉已經做到（`install -d -m 0700`、`StateDirectoryMode=0700`、`Environment=NEXUS_AGENT_HOME=`）；不用 systemd 的部署要自己做到。
+- key 放受管憑證檔，並 `chmod 600`（〈金鑰放哪裡〉）。不放 `.env`，也不放 serve 的啟動環境。**兩份 `.env` 讀的時候不查權限**；受管檔，以及瀏覽器會話簽章、設定雜湊這類密鑰檔才查。
+- 要加插件，優先裝成套件、用套件名引用，走 serve 帳號只能讀的安裝樹。改用檔案路徑 `insert` 的模組與 patch 檔，擁有者要是 serve 帳號，群組與其他人不可寫，每一層上層目錄也不可寫（〈plugin 清單〉）。
+  這些檔放在 home 與工作區以外的專用目錄，只在維護時由管理者改。
 
 **為什麼**
 
-- home 底下有會話日誌、瀏覽器會話簽章鍵、設定雜湊鍵、受管憑證、所有人的附件，以及每條對話的私有可寫根（`thread-roots/`）。除了 `thread-roots/` 之外的內容見〈升級與回滾〉的〈home 底下有什麼〉。
-- 同一個帳號底下的 `0700` 分不開人（見上面第 1 條），它擋的是同一台主機上的其他帳號。
-- 從舊版升上來時，啟動環境裡同名的舊 key 以前會蓋過受管檔、現在受管檔優先，見〈[金鑰放哪裡](#金鑰放哪裡)〉的「從舊版升上來的遷移」那一條。
+- home 底下有會話日誌、帳號簿（含密碼雜湊）、瀏覽器會話簽章鍵、設定雜湊鍵、受管憑證、所有人的附件，以及每條對話的私有可寫根（`thread-roots/`）。完整的清單見〈升級與回滾〉的〈home 底下有什麼〉。
+- 同一個帳號底下的 `0700` 分不開人（見上面第 1 條）。它擋的是同一台主機上的其他帳號。
+- 受管檔優先於啟動環境裡同名的 key。從舊版升上來的遷移，見〈[金鑰放哪裡](#金鑰放哪裡)〉的「從舊版升上來的遷移」那一條。
 
 **怎麼確認**
 
@@ -304,23 +307,23 @@ sudo stat -c '%U %a %n' /var/lib/nexus-agent                                    
 sudo find /var/lib/nexus-agent -path '/var/lib/nexus-agent/thread-roots/*/*' -prune -o \( ! -user nexus-agent -o -perm /077 \) -print   # 沒有輸出
 ```
 
-`-path … -prune` 把每條對話私有根**裡面**的東西排除在外：serve 只替私有根本身（`thread-roots/` 與 `thread-<雜湊>/` 兩層）設 `0700`，
-模型在根裡建的巢狀目錄是 `0755`、檔案用預設 mode，不排除的話，只要有人讓模型寫過巢狀路徑，這條 `find` 就會列出它們。
-那些內容受上一層的 `0700` 保護；私有根本身的擁有者或 mode 不對，仍然會被列出來。
-serve 開頭「會話日誌：」那一行印的目錄，要在這個 home 底下。
+`-path … -prune` 把每條對話私有根**裡面**的東西排除在外。serve 只替私有根本身（`thread-roots/` 與 `thread-<雜湊>/` 兩層）設 `0700`。
+模型在根裡建的巢狀目錄是 `0755`，檔案用預設 mode。不排除的話，只要有人讓模型寫過巢狀路徑，這條 `find` 就會列出它們。
+那些內容受上一層的 `0700` 保護。私有根本身的擁有者或 mode 不對，仍然會被列出來。
+serve 啟動時「會話日誌：」那一行印的目錄，要在這個 home 底下。
 
 ### 3. 工作區的擁有者與權限，與 home 分開
 
 **做什麼**
 
-- serve 上 `--workspace` 是所有對話共用的唯讀參考區，模型的可寫根在 home 底下（〈serve：每條 thread 一個私有可寫根〉），所以這一條管的是「放什麼進去」。
+- serve 上的 `--workspace` 是所有對話共用的唯讀參考區。模型的可寫根在 home 底下（〈serve：每條 thread 一個私有可寫根〉），所以這一條管的是「放什麼進去」。
 - 擁有者是 serve 帳號（〈用 systemd 常駐〉已經 `chown`），群組與其他人不可寫。
 - 只放這台 serve 的每位使用者都可以讀的東西。
-- 工作區跟 home、跟任何一份 `.env` 的所在目錄都不重疊。serve 啟動時已經擋（〈serve：key 與 home 不能跟工作區重疊〉），這裡不重述規則。
+- 工作區不跟 home 重疊，也不跟任何一份 `.env` 的所在目錄重疊。serve 啟動時已經會擋（〈serve：key 與 home 不能跟工作區重疊〉），這裡不重述規則。
 
 **為什麼**
 
-- 共用區誰的模型都讀得到，放進去的東西等於對所有使用者公開。
+- 共用區裡的東西，每個人的模型都讀得到。放進去等於對所有使用者公開。
 
 **怎麼確認**
 
@@ -334,17 +337,17 @@ realpath /srv/nexus-agent/workspace /var/lib/nexus-agent                        
 
 **做什麼**
 
-以 serve 帳號為條件，預設拒絕出站，只放行：
+以 serve 帳號為條件，預設拒絕出站，只放行下面這些：
 
-- 模型端點，也就是 `live-model` 那一列的 `baseUrl`（出廠是 `https://integrate.api.nvidia.com/v1`，指到公司內部閘道就放行那個閘道）；
+- 模型端點，也就是 `live-model` 那一列的 `baseUrl`（出廠是 `https://integrate.api.nvidia.com/v1`；指到公司內部閘道的話，就放行那個閘道）；
 - 設了代理時，只放行代理（〈經代理連外〉）；
 - HTTP 傳輸的 MCP server；
 - 開了遙測時的 OTLP 收集器（它直連，不經代理）；
 - DNS 與 loopback。
 
-寫法用以帳號為條件的主機防火牆出站規則：nftables 的 `meta skuid`、iptables 的 `-m owner --uid-owner`。
-systemd 的 `IPAddressDeny=`／`IPAddressAllow=` 限制的是單元的 cgroup，用 `sudo -u nexus-agent curl` 起的行程不在那個單元裡，下面的確認量不到它，所以這一條不點名它。
-文件不給完整規則：名單內容每家不同，寫錯發行版的規則比不寫更糟。在容器裡跑的 MCP server 的網路，由第 5 條管。
+寫法是以帳號為條件的主機防火牆出站規則：nftables 用 `meta skuid`，iptables 用 `-m owner --uid-owner`。
+systemd 的 `IPAddressDeny=`／`IPAddressAllow=` 限制的是單元的 cgroup。用 `sudo -u nexus-agent curl` 起的行程不在那個單元裡，下面的確認量不到它，所以這一條不採用它。
+文件不給完整規則。名單內容每家不同，寫錯發行版的規則比不寫更糟。在容器裡跑的 MCP server 的網路，由第 5 條管。
 
 **為什麼**
 
@@ -359,17 +362,18 @@ sudo -u nexus-agent curl -sS -m 5 <名單外的內部位址>                    
 curl -sS -m 5 <名單外的內部位址>                                                          # 用別的帳號跑，結果不受這條規則影響
 ```
 
-最後一行證明規則是以帳號為條件，而不是整台機器一起封。
+最後一行證明規則是以帳號為條件，不是整台機器一起封。
 
 ### 5. MCP stdio server 怎麼圍起來
 
-以 stdio 起的 MCP server 是部署方接上的任意程式，**不在 fence 底下**（〈這道 fence 管不到的〉第 2 條）：環境有清洗（名字像憑證的與 `NEXUS_*` 拿掉），但檔案系統與網路不受限。要圍它，只能從啟動它的方式下手。
+以 stdio 起的 MCP server 是部署方接上的任意程式，**不在 fence 底下**（〈這道 fence 管不到的〉第 2 條）。
+它的環境有清洗：名字像憑證的變數與 `NEXUS_*` 會拿掉。但檔案系統與網路不受限。要圍它，只能從啟動它的方式下手。
 
 **做什麼**
 
-以 rootless 容器為主，另一個帳號為備案。實機驗證的範圍見這一條最後的〈驗過什麼〉；寫法照下面「怎麼確認」自己驗過再上線。
+以 rootless 容器為主，另一個帳號為備案。實機驗證的範圍見這一條最後的〈驗過什麼〉；請照下面「怎麼確認」自己驗過再上線。
 
-容器的形狀（寫在 patch 檔裡，`insert` 一列 MCP；起法見〈用 systemd 常駐〉。`--dump-config` 不載 plugin，驗不到這一列的欄位，載得進來與否看 serve 起動後的快照）：
+容器的形狀寫在 patch 檔裡，用 `insert` 加一列 MCP；起法見〈用 systemd 常駐〉。`--dump-config` 不載 plugin，驗不到這一列的欄位；載不載得進來，要看 serve 起動後的快照。
 
 <!-- mcp-container-example:begin（harness/apps/harness/src/operations-mcp-container.test.ts 讀這一段，改了要一起過） -->
 ```yaml
@@ -399,48 +403,60 @@ curl -sS -m 5 <名單外的內部位址>                                        
 <!-- mcp-container-example:end -->
 
 - **`-i` 一定要給**：stdio 走的就是容器的標準輸入輸出。**不要加 `-t`**：配了 pty，stdio 就不是乾淨的 pipe。
-- **`--rm` 一定要給**：stdin 關掉時 server 要自己結束（〈會話日誌〉停 serve 那一段），容器跟著清掉。
-- **網路**：上面寫 `--network=none`，不需要網路的 server 用它。要連內部系統的，改成只通到那個系統的容器網路，並且把那個系統也放進第 4 條的名單。
-- **環境變數**：先到 `podman` 這個行程（清洗過的父環境加 `connection.env`），容器只拿得到 `-e NAME` 點名的。podman 預設把代理變數傳進容器（`--http-proxy` 預設開），而代理網址可能帶帳密，所以範例加 `--http-proxy=false`，要代理就用 `-e` 明寫。範例的 `LANG` 只是示範 `-e` 怎麼用。
-- **憑證**：範例不放憑證。需要憑證的 server，值放受管憑證檔，設定只寫憑證名，見這一條最後的〈MCP server 要的憑證〉。用容器時記得在 `args` 用 `-e <變數名>` 點名，值才到得了容器裡。
+- **`--rm` 一定要給**：stdin 關掉時，server 要自己結束（〈會話日誌〉停 serve 那一段），容器跟著清掉。
+- **網路**：上面寫的是 `--network=none`，給不需要網路的 server 用。要連內部系統的，改成只通到那個系統的容器網路，並把那個系統也放進第 4 條的名單。
+- **環境變數**：先到 `podman` 這個行程（清洗過的父環境加上 `connection.env`）。容器只拿得到 `-e NAME` 點名的變數。
+  podman 預設把代理變數傳進容器（`--http-proxy` 預設開），而代理網址可能帶帳密，所以範例加了 `--http-proxy=false`；要代理就用 `-e` 明寫。範例的 `LANG` 只是示範 `-e` 怎麼用。
+- **憑證**：範例不放憑證。需要憑證的 server，值放受管憑證檔，設定只寫憑證名，見這一條最後的〈MCP server 要的憑證〉。用容器時，記得在 `args` 用 `-e <變數名>` 點名，值才到得了容器裡。
 - **映像**：寫固定版本，從內網映像庫拉。
-- **rootless**：serve 帳號要配 `subuid`／`subgid`（`usermod --add-subuids … --add-subgids …`）。**podman 的 `HOME` 要跟 harness home 分開**：rootless 的映像與容器儲存預設落在 `$HOME` 底下，
-  放進 harness home 會讓第 2 條的 `find` 掃出幾萬筆不是 `0700` 的檔（實測 3.7 萬筆、1.2G），所以範例用 `connection.env` 給 `podman` 一個專用的 `HOME`（`/var/lib/nexus-agent-podman`，擁有者是 serve 帳號、`0700`）。
-  載映像、`podman ps -a` 之類的管理指令也要帶同一個 `HOME`：`sudo -u nexus-agent env HOME=/var/lib/nexus-agent-podman podman pull <映像>`（或 `podman load -i <檔>`）。
-  不帶的話讀到的是另一份空的儲存，查殘留永遠是空的，還會在 harness home 底下新建 `.local`、`.config`。
-  runtime 目錄不用另外給：系統服務沒有 user session、沒有 `XDG_RUNTIME_DIR`，實測 podman 照樣跑，runtime 檔落在 `/tmp/containers-user-<uid>` 與 `/tmp/podman-run-<uid>`（擁有者是 serve 帳號、`0700`）。
-  **不要為了這一條把 serve 帳號加進有特權的容器群組**，那會推翻第 1 條；用 rootless 的執行環境。
-- **容器的數量**：serve 上一列 stdio 的 MCP 就是一個容器，不管開了幾條對話；對話被逐出或關掉不收它，serve 收掉才收。改了那一列的設定，新對話連到新的一份、開著的照舊用舊的，舊的一份留到重啟（〈plugin 清單〉的 MCP 連線那一條）。
-- **必要的一步**：同一台 server 由所有使用者共用一條連線，server 記在連線上的狀態會跨人共用。接上之前，先確認那台 server 沒有連線級的狀態，否則就自己把 server 隔開。
+- **rootless**：serve 帳號要配 `subuid`／`subgid`（`usermod --add-subuids … --add-subgids …`）。
+  - **podman 的 `HOME` 要跟 harness home 分開**。rootless 的映像與容器儲存預設落在 `$HOME` 底下。放進 harness home 的話，第 2 條的 `find` 會掃出幾萬筆不是 `0700` 的檔（實測 3.7 萬筆、1.2G）。
+    所以範例用 `connection.env` 給 `podman` 一個專用的 `HOME`（`/var/lib/nexus-agent-podman`，擁有者是 serve 帳號、`0700`）。
+  - 載映像、`podman ps -a` 這類管理指令也要帶同一個 `HOME`：`sudo -u nexus-agent env HOME=/var/lib/nexus-agent-podman podman pull <映像>`（或 `podman load -i <檔>`）。
+    不帶的話，讀到的是另一份空的儲存，查殘留永遠是空的，還會在 harness home 底下新建 `.local`、`.config`。
+  - runtime 目錄不用另外給。系統服務沒有 user session，也沒有 `XDG_RUNTIME_DIR`；實測 podman 照樣跑，runtime 檔落在 `/tmp/containers-user-<uid>` 與 `/tmp/podman-run-<uid>`（擁有者是 serve 帳號、`0700`）。
+  - **不要為了這一條把 serve 帳號加進有特權的容器群組**，那會推翻第 1 條。請用 rootless 的執行環境。
+- **容器的數量**：serve 上一列 stdio 的 MCP 就是一個容器，不管開了幾條對話。對話被逐出或關掉時不收它，serve 收掉時才收。
+  改了那一列的設定，新對話會連到新的一份，開著的對話照舊用舊的；舊的一份留到重啟（〈plugin 清單〉的 MCP 連線那一條）。
+- **必要的一步**：同一台 server 由所有使用者共用一條連線，server 記在連線上的狀態會跨人共用。接上之前，先確認那台 server 沒有連線層級的狀態；有的話，自己把 server 隔開。
 
-另一個帳號的形狀：`command: sudo`，`args: ['-n', '-u', '<server 專屬帳號>', '<server 的絕對路徑>']`。配一條 `NOPASSWD` 的 sudoers 規則，只准 serve 帳號以那個帳號跑那一支程式（`-n` 才不會卡在問密碼）。
-sudo 預設會重設環境，代理與 `connection.env` 的變數到不了 server，要在 sudoers 點名保留，例如 `Defaults:nexus-agent env_keep += "HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_USE_ENV_PROXY"`
-（serve 替子行程補的是 `NODE_USE_ENV_PROXY=1` 加上代理變數，大小寫都可能出現）；沒點名的變數不會傳到 server。
-這一條給 serve 帳號多一條 sudo 權限，而且網路要另外按**那個帳號**限制（第 4 條）：第 4 條的規則是以 serve 帳號為條件，server 專屬帳號不在它的範圍裡，要自己再補一條。
+另一個帳號的形狀：`command: sudo`，`args: ['-n', '-u', '<server 專屬帳號>', '<server 的絕對路徑>']`。
+配一條 `NOPASSWD` 的 sudoers 規則，只准 serve 帳號以那個帳號跑那一支程式（`-n` 才不會卡在問密碼）。
+sudo 預設會重設環境，所以代理與 `connection.env` 的變數到不了 server。要在 sudoers 點名保留，例如 `Defaults:nexus-agent env_keep += "HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_USE_ENV_PROXY"`。
+serve 替子行程補的是 `NODE_USE_ENV_PROXY=1` 加上代理變數，大小寫都可能出現。沒點名的變數不會傳到 server。
+這個做法給 serve 帳號多一條 sudo 權限。網路也要另外按**那個帳號**限制：第 4 條的規則以 serve 帳號為條件，server 專屬帳號不在它的範圍裡，要自己再補一條。
 
 **為什麼**
 
-容器同時限得住檔案與網路；換帳號只限得住檔案，網路要另外按帳號限。不論哪一種，MCP 的核准（〈plugin 清單〉的「MCP 的工具預設都要人核准」）管的是「這一次呼叫送不送出去」，這一條管的是「server 這個行程碰得到什麼」，兩者互補。
+容器同時限得住檔案與網路。換帳號只限得住檔案，網路要另外按帳號限。
+不論哪一種，MCP 的核准（〈plugin 清單〉的「MCP 的工具預設都要人核准」）管的是「這一次呼叫送不送出去」；這一條管的是「server 這個行程碰得到什麼」。兩者互補。
 
 **怎麼確認**
 
-- 照範例掛上之後，serve 起動不報這一列，工具列得出、叫得動（沒寫 `approval` 時整台都問，要先在畫面上按允許）。
+- 照範例掛上之後，serve 起動時不報這一列，工具列得出來、叫得動（沒寫 `approval` 時整台都問，要先在畫面上按允許）。
 - serve 正常停、強制停之後，`sudo -u nexus-agent env HOME=/var/lib/nexus-agent-podman podman ps -a` 都沒有殘留（要帶那個 `HOME`，原因見上面「rootless」）。
-- 用 `--network=none` 時，在容器裡連不出去；容器裡 `env | grep -i proxy` 沒有輸出（或只有 `-e` 明寫的）。
+- 用 `--network=none` 時，容器裡連不出去；容器裡 `env | grep -i proxy` 沒有輸出（或只有 `-e` 明寫的）。
 
 **驗過什麼**
 
-在 Linux arm64 容器（Debian bookworm、podman 4.3.1、nftables、OpenSSH 9.2）裡，用上面的範例 YAML 照這條的作法跑過一輪；沒有 systemd，serve 以 `sudo -u nexus-agent` 直接起：
+在 Linux 容器（Debian bookworm、podman 4.3.1、nftables、OpenSSH 9.2）裡，用上面的範例 YAML 照這條的作法跑過一輪。那個環境沒有 systemd，serve 以 `sudo -u nexus-agent` 直接起：
 
-- 範例 YAML 原樣（只把映像名換成實驗室建的那個）經 patch 載入，serve 的 MCP 快照出現 `mcp-crm` 這一列，容器 `Up`。沒寫 `approval`，所以叫工具時 serve 發出核准請求，從連線端答「允許」之後，`mcp__crm__fetch_release_note` 回 `isError: false` 與工具的內容；日誌裡有 `approval/asked` 與 `approval/decided`（`allowed-once`）。
-- `SIGTERM` 與對 serve `SIGKILL` 之後，帶專用 `HOME` 的 `podman ps -a` 都是空的（server 在 stdin 關掉時自己結束）；不帶 `HOME` 的那條也是空的，所以它證明不了任何事。
-- `--network=none`：容器內連 `10.77.0.2` 得到 `ENETUNREACH`，預設網路連得上；預設的 podman 把 `HTTP_PROXY` 傳進容器（1 行），加 `--http-proxy=false` 之後是 0 行。
-- 備案：`sudo -n -u <專屬帳號> <node> <server>` 配 `NOPASSWD` 規則，server 起得來、`initialize` 有回應；規則之外的程式被拒（`a password is required`）；server 看到的 `USER` 是專屬帳號；有 `env_keep` 才收得到點名的代理變數，其他沒點名的變數收不到。專屬帳號不受第 4 條「以 serve 帳號為條件」的規則限制（實測連得到名單外的位址）。
-- 這次的環境限制：容器裡再起容器用不了 overlay，實驗是把儲存驅動設成 `vfs`（範例裡的旗標沒變）；備案只驗到 sudo 這一層，沒有經 serve 叫過工具；沒有 systemd，所以 systemd 單元底下的 runtime 目錄與 `ps -o user:32= -p $(systemctl show …)` 這種寫法沒有在這個環境跑過；`MemoryMax` 對容器的效果沒量。
+- 範例 YAML 原樣經 patch 載入（只把映像名換成實驗室建的那個）。serve 的 MCP 快照出現 `mcp-crm` 這一列，容器是 `Up`。
+  沒寫 `approval`，所以叫工具時 serve 發出核准請求。從連線端答「允許」之後，`mcp__crm__fetch_release_note` 回 `isError: false` 與工具的內容；日誌裡有 `approval/asked` 與 `approval/decided`（`allowed-once`）。
+- 送 `SIGTERM` 與對 serve 送 `SIGKILL` 之後，帶專用 `HOME` 的 `podman ps -a` 都是空的（server 在 stdin 關掉時自己結束）。不帶 `HOME` 的那條也是空的，所以它證明不了任何事。
+- `--network=none`：容器內連 `10.77.0.2` 得到 `ENETUNREACH`，預設網路連得上。預設的 podman 把 `HTTP_PROXY` 傳進容器（1 行），加 `--http-proxy=false` 之後是 0 行。
+- 備案：`sudo -n -u <專屬帳號> <node> <server>` 配 `NOPASSWD` 規則，server 起得來、`initialize` 有回應；規則之外的程式被拒（`a password is required`）。
+  server 看到的 `USER` 是專屬帳號。有 `env_keep` 才收得到點名的代理變數，其他沒點名的變數收不到。專屬帳號不受第 4 條「以 serve 帳號為條件」的規則限制（實測連得到名單外的位址）。
+- 這次的環境限制：
+  - 容器裡再起容器用不了 overlay，實驗把儲存驅動設成 `vfs`（範例裡的旗標沒變）。
+  - 備案只驗到 sudo 這一層，沒有經 serve 叫過工具。
+  - 沒有 systemd，所以 systemd 單元底下的 runtime 目錄，以及 `ps -o user:32= -p $(systemctl show …)` 這種寫法，都沒有在這個環境跑過。
+  - `MemoryMax` 對容器的效果沒量。
 
 #### MCP server 要的憑證
 
-[#1989](https://github.com/DemianLi/nexus-agent/issues/1989)：值放受管憑證檔（`<home>/.credentials.yaml`，格式與 `chmod 600` 的要求見〈金鑰放哪裡〉），MCP 那一列只寫憑證名。stdio 寫在 `connection.env`，HTTP 寫在 `connection.headers`，`prefix` 接在值前面：
+[#1989](https://github.com/DemianLi/nexus-agent/issues/1989)。值放受管憑證檔（`<home>/.credentials.yaml`，格式與 `chmod 600` 的要求見〈金鑰放哪裡〉），MCP 那一列只寫憑證名。
+stdio 寫在 `connection.env`，HTTP 寫在 `connection.headers`；`prefix` 會接在值前面：
 
 ```yaml
 # <home>/.credentials.yaml（chmod 600）
@@ -462,43 +478,55 @@ connection:
 #     Authorization: { credential: CRM_API_TOKEN, prefix: 'Bearer ' }
 ```
 
-- **找值的規則跟模型 key 一樣**：serve 先找受管檔，找不到才往下一層找（〈金鑰放哪裡〉）；沒帶 `--live` 時只有受管檔與啟動環境，`.env` 那兩層要帶 `--live` 才看。請放受管檔。
-- **值長什麼樣才代入**（[#2667](https://github.com/DemianLi/nexus-agent/issues/2667)）：比模型 key 寬，因為這裡也會放資料庫密碼這類值。
-  - 頭尾的空白、換行**靜靜修掉**（YAML 用 `|` 寫的值會帶到尾端換行）；修完是空的，拒收。
-  - `connection.env`：只再擋 NUL。中間的空白、非 ASCII 字元照收。
-  - `connection.headers`：照 HTTP header 的規則，只收 tab、可列印 ASCII 與 0x80–0xFF；換行、NUL 這類控制字元與中文等字元拒收。
-  - 拒收時那一列連不上，同下面「找不到值」；訊息指名是哪一把、來自哪一層，不含值的任何片段。
-- **什麼時候代入**：每次連這一列之前（serve 起動時的試組、之後每條新對話）。沒帶 `--live` 時，沒有任何一列引用憑證就不讀受管檔，受管檔壞了也只讓引用它的那幾列連不上，不擋 serve 起動（帶 `--live` 時起動就檢查受管檔，見〈金鑰放哪裡〉）。讀成功過之後改壞，續用上一份並警告，同〈金鑰放哪裡〉的執行期改壞。
-- **找不到值、受管檔第一次讀就權限不對或格式錯**：那一列連不上，跟 MCP server 起不來一樣處理（serve 照樣起來）：
-  - 預設：伺服器日誌一則警告，這一列沒有工具。修好之後，下一條新對話就連得上。
-  - 寫了 `failOnStartupError: true`：這一列整列不掛（同〈plugin 清單〉「報了之後起不起得來」的可少掛）。起動試組就掉的，之後每條新對話都不掛、不再試，修好受管檔也一樣，要重啟 serve 或改了那一列的設定才再試（又掉就照樣記住）；起動時沒掉、某一條新對話組裝時才掉的，只那一條不掛，伺服器日誌記「[組裝] thread "…" 這一條沒掛上」，下一條再試。
+- **找值的規則跟模型 key 一樣**：serve 先找受管檔，找不到才往下一層找（〈金鑰放哪裡〉）。沒帶 `--live` 時只有受管檔與啟動環境兩層；`.env` 那兩層要帶 `--live` 才看。請放受管檔。
+- **值長什麼樣才代入**（[#2667](https://github.com/DemianLi/nexus-agent/issues/2667)）：規則比模型 key 寬，因為這裡也會放資料庫密碼這類值。
+  - 頭尾的空白、換行會**直接修掉，不另外警告**（YAML 用 `|` 寫的值會帶到尾端換行）。修完是空的就拒收。
+  - `connection.env`：另外只擋 NUL。中間的空白、非 ASCII 字元照收。
+  - `connection.headers`：照 HTTP header 的規則，只收 tab、可列印 ASCII 與 0x80–0xFF。換行、NUL 這類控制字元，以及中文等字元，一律拒收。
+  - 拒收時那一列連不上，處理同下面「找不到值」。訊息指名是哪一把、來自哪一層，不含值的任何片段。
+- **什麼時候代入**：每次連這一列之前。serve 起動時的試組，以及之後每條新對話。
+  沒帶 `--live` 時，沒有任何一列引用憑證就不讀受管檔。受管檔壞了，也只讓引用它的那幾列連不上，不擋 serve 起動（帶 `--live` 時起動就檢查受管檔，見〈金鑰放哪裡〉）。
+  讀成功過之後才改壞，就續用上一份並警告，同〈金鑰放哪裡〉的執行期改壞。
+- **找不到值，或受管檔第一次讀就權限不對、格式錯**：那一列連不上，跟 MCP server 起不來一樣處理（serve 照樣起來）。
+  - 預設：伺服器日誌記一則警告，這一列沒有工具。修好之後，下一條新對話就連得上。
+  - 寫了 `failOnStartupError: true`：這一列整列不掛（同〈plugin 清單〉「報了之後起不起得來」的可少掛）。
+    - 起動試組就掉的，之後每條新對話都不掛、不再試；修好受管檔也一樣。要重啟 serve，或改了那一列的設定，才會再試（又掉的話照樣記住）。
+    - 起動時沒掉、某一條新對話組裝時才掉的，只有那一條不掛。伺服器日誌記「[組裝] thread "…" 這一條沒掛上」，下一條再試。
   - 兩種都一樣：訊息只寫列、欄位與憑證名，不帶值。`--dump-config` 與日誌裡也只有憑證名。
 - **換值**：改受管檔之後，新對話會連一份帶新值的 server。開著的對話照舊用舊的那一份，舊的留到 serve 重啟（同上面「容器的數量」）。
-  要讓舊值完全失效，要重啟 serve。
+  要讓舊值完全失效，就要重啟 serve。
 - **CLI 不讀受管檔**：只看啟動環境（帶 `--live` 時再加 `.env`），同〈金鑰放哪裡〉的一次性入口。
-- **今天整台共用，一列一把**：後端只看得到這把憑證對應的服務帳號，分不出是哪一位使用者在查。這個服務帳號看得到的資料，每一位能用這台 nexus 的人都查得到，
-  所以**服務帳號的權限只開到所有使用者都可以看的範圍**。每人各用自己的憑證要等 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428)。
+- **目前整台共用，一列一把**：後端只看得到這把憑證對應的服務帳號，分不出是哪一位使用者在查。這個服務帳號看得到的資料，每一位能用這台 nexus 的人都查得到。
+  所以**服務帳號的權限只開到所有使用者都可以看的範圍**。每人各用自己的憑證，要等 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428)。
 
 ### 6. serve 綁的位址與前面那一層
 
 **今天的形狀**
 
 - serve 預設綁 `127.0.0.1:8787`。同一台主機上的其他帳號連得到這個 port，擋人的是瀏覽器會話的 cookie（〈瀏覽器會話的安全約束〉）。
-- 連法有三種：SSH 轉 port（下面這幾條）；serve 改聽 Unix socket、經同一台主機上的反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉），這一條不開 port，同主機的其他帳號連不進 serve；或 serve 自己綁內網位址、直接走 TLS（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉），不架代理。
+- 連法有三種：
+  - SSH 轉 port（下面這幾條）；
+  - serve 改聽 Unix socket，經同一台主機上的反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉）。這種不開 port，同主機的其他帳號連不進 serve；
+  - serve 自己綁內網位址、直接走 TLS，不架代理（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉）。
 
-- 網頁的兩條下行共用一條 WebSocket（`/threads/mux`，[#2262](https://github.com/DemianLi/nexus-agent/issues/2262)），解掉 HTTP/1.1 每個來源 6 條連線的上限，分頁開多也不會卡住。升級請求一定要帶同源的 `Origin` 與有效 cookie。一台 serve 最多 1024 條 socket，握手失敗或超過上限時，那一頁改走 SSE，30 秒後再試；走 SSE 時第三分頁起會排隊。
+- 網頁的兩條下行共用一條 WebSocket（`/threads/mux`，[#2262](https://github.com/DemianLi/nexus-agent/issues/2262)）。這解掉了 HTTP/1.1 每個來源 6 條連線的上限，分頁開多也不會卡住。
+  升級請求一定要帶同源的 `Origin` 與有效的 cookie。一台 serve 最多 1024 條 socket。握手失敗或超過上限時，那一頁改走 SSE，30 秒後再試；走 SSE 時，第三個分頁起會排隊。
 
 **做什麼**
 
-- 下面這幾條是 SSH 轉 port 的部署：不改綁位址。經反向代理的部署照〈[放在反向代理後面](#放在反向代理後面)〉，自己綁內網位址的照〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉。
+- 下面這幾條適用 SSH 轉 port 的部署，不改綁定位址。經反向代理的部署照〈[放在反向代理後面](#放在反向代理後面)〉；自己綁內網位址的照〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉。
 - 只為了連 serve 而開的主機帳號，在 `sshd_config` 裡用 `Match User <帳號>` 收窄成「只能把本機 port 轉到 serve 那一個 port、不能執行指令」：
-  - `AllowTcpForwarding local`、`PermitOpen 127.0.0.1:8787`：只准本機轉發、只准轉到 serve。`PermitOpen` 逐字比對主機字串，寫成 `localhost:8787` 的轉發會被拒；
+  - `AllowTcpForwarding local`、`PermitOpen 127.0.0.1:8787`：只准本機轉發，只准轉到 serve。`PermitOpen` 逐字比對主機字串，寫成 `localhost:8787` 的轉發會被拒；
   - `AllowStreamLocalForwarding no`：Unix socket 轉發由它管，預設是開的。不要靠 `PermitOpen` 順便擋：OpenSSH 9.2 實測 `PermitOpen` 會一起擋，其他版本沒有量；
-  - `PermitTTY no`、`ForceCommand /usr/sbin/nologin`：不給 shell、不給指令。`PermitTTY` 只管配不配 pty，擋不住 `ssh <主機> <指令>`；只把帳號的 shell 設成 nologin、不設 `ForceCommand`，擋得住指令，擋不住 `Subsystem sftp internal-sftp`（sftp 不經 shell），所以兩個都要設；
+  - `PermitTTY no`、`ForceCommand /usr/sbin/nologin`：不給 shell、不給指令。`PermitTTY` 只管配不配 pty，擋不住 `ssh <主機> <指令>`。
+    只把帳號的 shell 設成 nologin、不設 `ForceCommand` 的話，擋得住指令，擋不住 `Subsystem sftp internal-sftp`（sftp 不經 shell）。所以兩個都要設；
   - `X11Forwarding no`、`AllowAgentForwarding no`、`PermitTunnel no`：關掉其他轉發。
-- serve 的輸出只讓管理者讀得到：啟動輸出不印任何憑證，但會有路徑與錯誤訊息，會進 journal（〈用 systemd 常駐〉）；別把輸出轉存到別人讀得到的檔。
-- 帳號由管理者用 `account add` 建好，再把帳號與初始密碼交給該用的人（〈[帳號密碼登入](#帳號密碼登入)〉）；每個人各自一個帳號，不共用憑證。
-- 閒著的死線要靠 sshd 收：`ClientAliveInterval`、`ClientAliveCountMax`（〈瀏覽器會話的安全約束〉）。
+- serve 的輸出只讓管理者讀得到。啟動輸出不印任何憑證，但會有路徑與錯誤訊息，而且會進 journal（〈用 systemd 常駐〉）。別把輸出轉存到別人讀得到的檔。
+- 每個人各自一個帳號，不共用憑證（〈[帳號密碼登入](#帳號密碼登入)〉）。
+  - 第一個帳號（開發者管理員）由管理者在主機上用 `nexus-account add` 建，身分照第 1 條。
+  - 之後的帳號由管理員在網頁的「帳號管理」建，誰能建哪一種角色見〈帳號管理與角色〉。建好的帳號第一次登入要先改密碼。
+  - 帳號與初始密碼交給該用的人。
+- 閒著的連線要靠 sshd 收：`ClientAliveInterval`、`ClientAliveCountMax`（〈瀏覽器會話的安全約束〉）。
 
 **為什麼**
 
@@ -516,7 +544,7 @@ ssh -N -L 9998:/tmp/x.sock <收窄過的帳號>@<主機>   # 轉到 Unix socket�
 echo ls | sftp <收窄過的帳號>@<主機>                # 失敗
 ```
 
-自己綁內網位址的部署照〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉，那一節也寫了怎麼把 port 的可達範圍限制在需要它的內網段。
+自己綁內網位址的部署照〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉。那一節也寫了怎麼把 port 的可達範圍限制在需要它的內網段。
 
 ### 7. 全開權限模式
 
@@ -527,14 +555,14 @@ echo ls | sftp <收窄過的帳號>@<主機>                # 失敗
 **為什麼**
 
 - 三組權限組合是政策，不是隔離。
-- serve 多人共用，登入這台 serve 的每個人都切得到；加回去之後，每一個人都可以把自己的對話切成全開。
+- serve 多人共用，登入這台 serve 的每個人都切得到。加回去之後，每一個人都可以把自己的對話切成全開。
 
 **怎麼確認**
 
-- `/permission` 不帶引數，「切得過去的」只列 `read-only`、`workspace-write`；網頁的權限座也沒有全開。
-- `/permission danger-full-access` 回「認不得」，不切。
+- `/permission` 不帶引數時，「切得過去的」只列 `read-only`、`workspace-write`；網頁的權限座也沒有全開。
+- `/permission danger-full-access` 回「認不得」，不切換。
 
-這一條管的是會話層的切換。**經人核准的單次升級不經權限表**：模型呼叫 `request_sandbox_escalation`，使用者在核准卡上點頭之後，只有那一個檔的下一次變更跑在升上去的那一格，用完就沒了。升級最多到 `workspace-write`，所以這條路到不了全開。
+這一條管的是會話層的切換。**經人核准的單次升級不經權限表**：模型呼叫 `request_sandbox_escalation`，使用者在核准卡上同意之後，只有那一個檔的下一次變更跑在升上去的那一格，用完就沒了。升級最多到 `workspace-write`，所以這條路到不了全開。
 
 ## 會話日誌
 
@@ -1520,10 +1548,20 @@ export HTTP_PROXY=http://127.0.0.1:7890
 | `nexus-agent-<版本>-audit.json` | 發版當下的漏洞掃描結果，見下面〈漏洞掃描〉 |
 | `nexus-agent-<版本>-audit.json.sha256` | 掃描結果的雜湊 |
 
-tarball 裡另有 `LICENSE`、`THIRD_PARTY_NOTICES.md`（第三方授權清單）、`licenses/`（內附的 libvips 要附的 LGPL 3.0 與 GPL 3.0 全文，以及 `licenses/sandbox-spawner/` 底下沙箱 spawner 連進去的程式碼的授權全文）、`native/nexus-sandbox-spawner`（沙箱 spawner 的執行檔，[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)）和 `sbom.cdx.json`，最後這份與 Release 附的那份位元組相同。
-以下全程離線，主機上只要有 Node（產物本來就要它）。第 1、2 步在放這些檔的下載目錄裡執行。SBOM 列的是 linux-x64 版的
-閉包，平台套件（原生二進位、內附的 ripgrep）也是 linux-x64 那一版：Release 只出這一個平台。第 4 步有測試盯著
-（`harness/apps/harness/src/release-scripts.test.ts`），改它要讓那條測試照樣過：
+tarball 裡另外有這幾樣：
+
+- `LICENSE`；
+- `THIRD_PARTY_NOTICES.md`（第三方授權清單）；
+- `licenses/`：內附的 libvips 要附的 LGPL 3.0 與 GPL 3.0 全文，以及 `licenses/sandbox-spawner/` 底下沙箱 spawner 連進去的程式碼的授權全文；
+- `native/nexus-sandbox-spawner`：沙箱 spawner 的執行檔（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)）；
+- `sbom.cdx.json`：與 Release 附的那份位元組相同。
+
+tarball 只支援 `single`，不帶 `per-thread` 要的執行檔，SBOM 也不列它們。
+這一節只適用 Release 的 tar.gz。從原始碼 checkout 跑的話，沒有 SBOM，也沒有內附的沙箱 spawner，這幾步都不適用。
+
+以下全程離線，主機上只要有 Node（產物本來就要它）。第 1、2 步在放這些檔的下載目錄裡執行。
+SBOM 列的是 linux-x64 版的閉包，平台套件（原生二進位、內附的 ripgrep）也是 linux-x64 那一版，因為 Release 只出這一個平台。
+第 3、4 步有測試盯著（`harness/apps/harness/src/release-scripts.test.ts`），改它們要讓那條測試照樣過：
 
 <!-- verify-install:start -->
 ```bash
@@ -1566,29 +1604,47 @@ if(missing.length+extra.length===0){console.log("一致："+installed.size+" 顆
 <!-- verify-install:end -->
 
 第 4 步跟發版時 `release:verify-packed-install` 做的是同一件事（`harness/scripts/release/sbom.ts` 的 `sbomProblems`）：每一顆都在 SBOM 裡，SBOM 裡也沒有閉包外的。
-沙箱 spawner 那一側，crate 與 C 函式庫（musl、LLVM libunwind）從 `licenses/sandbox-spawner/` 的目錄名讀，執行檔與標準函式庫只看檔（`native/nexus-sandbox-spawner`、`licenses/sandbox-spawner/rust-std/COPYRIGHT-library.html`）在不在，crate 印成 `cargo:<名>@<版本>`、C 函式庫印成 `<名>@<版本>`；`sbomProblems` 另外核對執行檔的 SHA-256 等於 SBOM 記的。
-同一件事 CI 的 `packed-install` 跑在每個合進 `develop` 的 commit（合併後完整一輪）、改到要掃的檔（TypeScript 或相依這類）或打包讀的檔時的 `develop → main` PR 與 push 到 `main`、動到 `.github/workflows|scripts|actions/` 的功能 PR；功能 PR 改到打包讀的檔（`plan_ci.py` 的 `PACK_RE`）也打包，其他功能 PR 不打包；每次 Release 也由 `release:verify-packed-install` 跑一次。主機上再跑一次，核的是「解開之後到現在，沒有人往 `node_modules` 裡加或換過套件版本」。
+沙箱 spawner 那一側的核對方式：
 
-- **SBOM 的雜湊是 registry tarball 的。** 第三方套件的 `hashes` 取自閉包 lockfile 的 integrity（npm registry 上那個 `.tgz` 的 SHA-512），
-  拿來對弱點資料庫或 registry 都對得上，但**不能**拿主機上解開的檔案重算出來。我們自己的套件（`@nexus/*`）lockfile 不記 integrity，所以沒有 `hashes`，
-  版本與內容跟 tarball 一起由 `.sha256` 釘住；授權取 repo 根 `LICENSE`（MIT）。
-  沙箱 spawner 的 crate 帶 `Cargo.lock` 記的 checksum（crates.io 上那個 `.crate` 檔的 SHA-256），一樣不能拿主機上的檔重算；
-  spawner 執行檔本身帶它的 SHA-256，可以直接 `sha256sum native/nexus-sandbox-spawner` 對。
-- **缺口：擋得住損壞，擋不住惡意替換。** `.sha256` 與 SBOM 跟 tarball 從同一個 Release 頁面下載；能換掉 tarball 的人也換得掉其他幾個檔，
-  雜湊照樣對得上。產物簽章不在這張（#1545 Q3 (a)），併進企業決議 §八 的發行金鑰（[#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 第二版）。
+- crate 與 C 函式庫（musl、LLVM libunwind）從 `licenses/sandbox-spawner/` 的目錄名讀。crate 印成 `cargo:<名>@<版本>`，C 函式庫印成 `<名>@<版本>`。
+- 執行檔與標準函式庫只看檔在不在（`native/nexus-sandbox-spawner`、`licenses/sandbox-spawner/rust-std/COPYRIGHT-library.html`）。
+- `sbomProblems` 另外核對執行檔的 SHA-256 等於 SBOM 記的。
+
+CI 的 `packed-install` 也做同一件事，跑在這幾種時候：
+
+- 每個合進 `develop` 的 commit（合併後完整一輪）；
+- 改到要掃的檔（TypeScript 或相依這類）或打包讀的檔時，`develop → main` 的 PR 與 push 到 `main`；
+- 動到 `.github/workflows|scripts|actions/` 的功能 PR；
+- 改到打包讀的檔（`plan_ci.py` 的 `PACK_RE`）的功能 PR。其他功能 PR 不打包。
+
+每次 Release 也由 `release:verify-packed-install` 跑一次。主機上再跑一次，核的是「解開之後到現在，沒有人往 `node_modules` 裡加或換過套件版本」。
+
+- **SBOM 的雜湊是 registry tarball 的。**
+  - 第三方套件的 `hashes` 取自閉包 lockfile 的 integrity，也就是 npm registry 上那個 `.tgz` 的 SHA-512。
+    拿來對弱點資料庫或 registry 都對得上，但**不能**拿主機上解開的檔案重算出來。
+  - 我們自己的套件（`@nexus/*`）lockfile 不記 integrity，所以沒有 `hashes`。它們的版本與內容跟 tarball 一起由 `.sha256` 釘住；授權取 repo 根的 `LICENSE`（MIT）。
+  - 沙箱 spawner 的 crate 帶 `Cargo.lock` 記的 checksum，也就是 crates.io 上那個 `.crate` 檔的 SHA-256，一樣不能拿主機上的檔重算。
+  - spawner 執行檔本身帶它的 SHA-256，可以直接用 `sha256sum native/nexus-sandbox-spawner` 對。
+- **缺口：擋得住損壞，擋不住惡意替換。** `.sha256` 與 SBOM 跟 tarball 從同一個 Release 頁面下載。能換掉 tarball 的人，也換得掉其他幾個檔，雜湊照樣對得上。
+  產物簽章不在這張（#1545 Q3 (a)），併進企業決議 §八 的發行金鑰（[#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 第二版）。
 
 ### 漏洞掃描
 
 [#1545](https://github.com/DemianLi/nexus-agent/issues/1545) 步驟 5、6。對 prod 相依跑 `pnpm audit --prod --json`，判斷在 `.github/scripts/check_audit.py`。
-只在 GitHub runner 上跑，主機上不跑、不連外。
+掃描只在 GitHub runner 上跑。主機上不跑，也不連外。
 
-- **每天一次**：台北時間 08:43，在 `develop` 上跑（`.github/workflows/audit.yml`）。紅了 GitHub 會通知最後改過那份排程的人；也可以到 Actions 頁手動跑。
+- **每天一次**：台北時間 08:43，在 `develop` 上跑（`.github/workflows/audit.yml`）。紅了的話，GitHub 會通知最後改過那份排程的人。也可以到 Actions 頁手動跑。
 - **發版前一次**：Release 在打包之前跑同一支。prod 相依有 high 或 critical、又不在例外清單上，Release 就停在這一步，不會打包。
 - **不擋 PR**（#1545 Q1 (a)）：結果跟著上游公告變，不是哪張 PR 改出來的。
 - moderate、low 不擋，只列在輸出裡。
 
-Release 附的 `nexus-agent-<版本>-audit.json` 有三個鍵：`audit` 是 pnpm 的原始輸出，`exceptions` 是當時的例外清單，`checkedOn` 是判斷到期用的日期（UTC）。
-用 `sha256sum -c nexus-agent-<版本>-audit.json.sha256` 核對。它只反映**發版當下**的公告；之後才公布的弱點，要拿 SBOM 去對機關的弱點資料庫。
+Release 附的 `nexus-agent-<版本>-audit.json` 有三個鍵：
+
+- `audit`：pnpm 的原始輸出；
+- `exceptions`：當時的例外清單；
+- `checkedOn`：判斷到期用的日期（UTC）。
+
+用 `sha256sum -c nexus-agent-<版本>-audit.json.sha256` 核對。它只反映**發版當下**的公告。之後才公布的弱點，要拿 SBOM 去對機關的弱點資料庫。
 
 **例外清單**是 `.github/audit-exceptions.json`。列進去等於接受一條風險，要 demian 拍板。每一條六個欄位都要有，少一個掃描就紅：
 
@@ -1601,9 +1657,15 @@ Release 附的 `nexus-agent-<版本>-audit.json` 有三個鍵：`audit` 是 pnpm
 | `review` | 到期前要重新評估什麼 |
 | `removal` | 什麼條件成立就撤掉 |
 
-下面三種情況掃描也會紅，要回頭改清單：例外到期了；列了例外的那一筆出了修補版（`patched_versions` 不再是 `<0.0.0`，該升版）；audit 已經不報那一筆了（該撤）。
+下面三種情況掃描也會紅，要回頭改清單：
 
-**不要在 `pnpm-workspace.yaml` 加 `auditConfig.ignoreGhsas`。** 在 pnpm 10.34.5 實測，列進去的那一筆會從 `--json` 的 `advisories` 消失，就看不到它出了修補版沒有；
+- 例外到期了；
+- 列了例外的那一筆出了修補版（`patched_versions` 不再是 `<0.0.0`），該升版；
+- audit 已經不報那一筆了，該撤。
+
+audit 的輸出解不出來（網路錯、registry 錯）時，掃描同樣算紅，不當成沒有弱點。
+
+**不要在 `pnpm-workspace.yaml` 加 `auditConfig.ignoreGhsas`。** 在 pnpm 10.34.5 實測，列進去的那一筆會從 `--json` 的 `advisories` 消失，就看不到它出了修補版沒有。
 字串陣列也放不下理由與到期日。判斷只看例外清單，所以在開發機上直接跑 `pnpm audit`，會看到清單上那幾筆，這是預期的。
 
 ## 伺服器日誌的等級與格式
@@ -2080,9 +2142,11 @@ nexus-agent serve --process-model per-thread
 
 ## 用 systemd 常駐
 
-[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 5。對象是 Release 打出來的 `nexus-agent-<版本>-linux-x64.tar.gz`（解開即用，目標機不用裝 pnpm、不用連 registry），
+[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 5。對象是 Release 打出來的 `nexus-agent-<版本>-linux-x64.tar.gz`。它解開即用，目標機不用裝 pnpm，也不用連 registry。
 Node 要 22.19 以上的 22.x，或 24 以上（23 已 EOL，不支援），以 `package.json` 的 `engines` 為準。
-主機的 C 函式庫要是 glibc 2.28 以上（RHEL／Rocky 8、Debian 10、Ubuntu 20.04 以上；`ldd --version` 看得到），因為產物裡的 sharp 只帶 linux-x64 glibc 版，它用的 libvips 要求 glibc 2.28 以上（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）；Node 官方的 linux-x64 二進位本身也要 glibc 2.28。Alpine 這類用 musl 的發行版不支援。
+主機的 C 函式庫要是 glibc 2.28 以上（RHEL／Rocky 8、Debian 10、Ubuntu 20.04 以上；用 `ldd --version` 看）。
+原因是產物裡的 sharp 只帶 linux-x64 glibc 版，它用的 libvips 要求 glibc 2.28 以上（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）；Node 官方的 linux-x64 二進位本身也要 glibc 2.28。Alpine 這類用 musl 的發行版不支援。
+下面的範本是 `single`。從 Release 安裝只能用 `single`。
 
 ```bash
 sudo useradd --system --home-dir /var/lib/nexus-agent --shell /usr/sbin/nologin nexus-agent
@@ -2146,30 +2210,39 @@ WantedBy=multi-user.target
 ```
 <!-- systemd-unit:end -->
 
-- **`TimeoutStopSec` 要大於收尾的最壞值。** 單行程 serve 的收尾上限是 `harness/apps/harness/src/process-shutdown.ts` 的 `PROCESS_SHUTDOWN_TIMEOUT_MS`（5 秒，
-  [#599](https://github.com/DemianLi/nexus-agent/issues/599)／[#1501](https://github.com/DemianLi/nexus-agent/issues/1501)）：`SIGTERM` 之後 serve 最多等 5 秒收完每條 thread，
-  到了就強制結束、退出碼仍是 0。**所以逾時的 0 不代表都收好了**：退出碼分不出來，要看 journald 裡有沒有 `serve 收尾逾時` 那一行（標準錯誤一行；伺服器日誌的門檻沒調到 `error` 時再一行；[#2231](https://github.com/DemianLi/nexus-agent/issues/2231)）。
-  `--process-model per-thread` 時 serve 會 execve 成監督行程，停機照它自己的順序與寬限（見〈行程模型：`single` 與 `per-thread`〉）：先等前台回「已停准入」（`--admission-timeout-ms`，預設 5 秒），再讓對話行程、宿主、前台依序走拆除梯度（stdin EOF 等 `--eof-grace-ms` 6 秒、SIGTERM 等 `--term-grace-ms` 3 秒，再 SIGKILL）。
-  serve 起監督行程時沒有帶這三個旗標，部署出去一定是預設值。每一段都有一個行程不理 EOF 也不理 SIGTERM 的最壞情況是 **5 ＋ 3 × (6 ＋ 3) ＝ 32 秒**（有宿主、不成對；沒有宿主是 23 秒）；成對（組合行程加葉子）多一次梯度，是 41 秒，serve 今天不會這樣起。
-  這是照碼算的，沒有量，監督行程每段醒來的間隔沒有算進去（量級是毫秒到幾百毫秒）。45 秒蓋得住 32 秒與 41 秒。
-  `harness/apps/harness/src/systemd-unit.test.ts` 讀這一段與 `harness/native/sandbox-spawner/src/supervisor/args.rs` 的三個預設值：`TimeoutStopSec` 不大於單行程的 5 秒、或不大於監督行程的最壞值就紅。
-- **`KillMode=mixed`：`SIGTERM` 只給主行程。** systemd 預設的 `KillMode=control-group` 會把停止訊號送給 cgroup 裡**每一個**行程，前台、對話行程、宿主會和監督行程同時收到 SIGTERM，監督行程的停機順序就被繞過。
-  `mixed` 是 SIGTERM 只給主行程（serve 或監督行程）、SIGKILL 給 cgroup 裡剩下的全部；**要求停止時，手冊列的 SIGKILL 觸發條件是「主行程已結束」或「`TimeoutStopSec` 到了」**，所以主行程照順序收完自己結束，45 秒只是它卡住時的上限。這一點只來自手冊，沒有實跑。
-  依據是 systemd 手冊（`systemd.kill`、`systemd.service`，頁首標 262）：預設值（`control-group`）與 `mixed` 的行為與上面一致；其他 `KillMode` 值這裡沒用到，沒有核。
-  - 單行程 serve：SIGTERM 只給 serve，serve 的收尾（`disposeWith`）會關 MCP 連線池與根（`mcpPool.close()`、`root.dispose()`，見 `harness/apps/harness/src/serve-run.ts`），MCP stdio 子行程是這樣被收掉的，不靠 systemd 直接送訊號給它們；
-    `systemctl stop` 時，收尾逾時（5 秒）serve 強制結束後沒收掉的子行程，靠上面 systemd 的 SIGKILL 收；有包 spawner `--guard` 的 stdio 子行程另靠 `PR_SET_PDEATHSIG` 隨 serve 死（沒包的情況見 `harness/apps/harness/src/mcp-sandbox.ts`）。
-  - `KillSignal` 之後 systemd 一定緊接著送 SIGCONT：`mixed` 下只有主行程收到。harness 的 TypeScript 沒有任何行程註冊 SIGCONT；監督行程只用 signalfd 收 SIGINT、SIGTERM、SIGHUP、SIGCHLD，SIGCONT 落回預設（行程沒被停住就忽略）。
-    監督行程自己送給對話行程的 SIGCONT（壓住 CPU 的行程用的，#2496）是另一回事。
-  - **沒有在真的 systemd 底下跑過。** 手冊 `systemd.service` 只讀到前半，`Restart=` 那一節沒讀；主行程自己結束（不是被要求停止）時 cgroup 裡剩下的行程怎麼處理，手冊沒有明寫，監督行程直接起的行程另帶 `PR_SET_PDEATHSIG`（監督行程被殺，它們跟著死）；更下一層的行程不一定有。
-- **收尾失敗之後**（[#2196](https://github.com/DemianLi/nexus-agent/issues/2196)）：serve 以 1 結束，原因印在標準錯誤。照 systemd 的語意（**沒有實跑過**），上面這份 `Restart=on-failure` 的單元：`systemctl stop` 不重啟，單元進 `failed`，
-  排除原因後 `systemctl reset-failed nexus-agent` 再啟動；不是 `systemctl stop` 送的 `SIGTERM` 會重啟，連續失敗滿 `StartLimitBurst` 後單元進 `failed`。
+- **`TimeoutStopSec` 要大於收尾的最壞值。**
+  - 單行程 serve 的收尾上限是 `harness/apps/harness/src/process-shutdown.ts` 的 `PROCESS_SHUTDOWN_TIMEOUT_MS`，5 秒（[#599](https://github.com/DemianLi/nexus-agent/issues/599)／[#1501](https://github.com/DemianLi/nexus-agent/issues/1501)）。
+    `SIGTERM` 之後，serve 最多等 5 秒收完每條 thread；時間到就強制結束，退出碼仍是 0。
+    **所以逾時的 0 不代表都收好了**。退出碼分不出來，要看 journald 裡有沒有 `serve 收尾逾時` 那一行。這一行在標準錯誤印一次；伺服器日誌的門檻沒調到 `error` 時，伺服器日誌再印一次（[#2231](https://github.com/DemianLi/nexus-agent/issues/2231)）。
+  - `--process-model per-thread` 時，serve 會 execve 成監督行程，停機照監督行程自己的順序與寬限（見〈行程模型：`single` 與 `per-thread`〉）：
+    1. 先等前台回「已停准入」（`--admission-timeout-ms`，預設 5 秒）。
+    2. 再讓對話行程、宿主、前台依序走拆除梯度：stdin EOF 後等 `--eof-grace-ms`（6 秒），SIGTERM 後等 `--term-grace-ms`（3 秒），再 SIGKILL。
+  - serve 起監督行程時不帶這三個旗標，所以部署出去一定是預設值。
+  - 最壞情況是每一段都有一個行程不理 EOF、也不理 SIGTERM：有宿主、不成對時是 **5 ＋ 3 × (6 ＋ 3) ＝ 32 秒**；沒有宿主是 23 秒。
+  - `process-model` 那一列開了 `composition` 時（出貨不開），監督行程每條對話起一對（組合行程加葉子），多一次梯度，最壞是 41 秒。
+  - 這些是照程式算的，沒有量過；監督行程每段醒來的間隔沒有算進去（量級是毫秒到幾百毫秒）。45 秒蓋得住 32 秒與 41 秒。
+  - `harness/apps/harness/src/systemd-unit.test.ts` 讀單元檔那一段，以及 `harness/native/sandbox-spawner/src/supervisor/args.rs` 的三個預設值。`TimeoutStopSec` 不大於單行程的 5 秒，或不大於監督行程不成對的最壞值，測試就紅。
+- **`KillMode=mixed`：`SIGTERM` 只給主行程。**
+  - systemd 預設的 `KillMode=control-group` 會把停止訊號送給 cgroup 裡**每一個**行程。前台、對話行程、宿主會和監督行程同時收到 SIGTERM，監督行程的停機順序就被繞過。
+  - `mixed` 是 SIGTERM 只給主行程（serve 或監督行程），SIGKILL 給 cgroup 裡剩下的全部。
+  - **要求停止時，手冊列的 SIGKILL 觸發條件是「主行程已結束」或「`TimeoutStopSec` 到了」**。所以主行程照順序收完、自己結束時就觸發；45 秒只是它卡住時的上限。這一點只來自手冊，沒有實跑。
+  - 依據是 systemd 手冊（`systemd.kill`、`systemd.service`，頁首標 262）：預設值（`control-group`）與 `mixed` 的行為與上面一致。其他 `KillMode` 值這裡沒用到，沒有核。
+  - 單行程 serve：SIGTERM 只給 serve。serve 的收尾（`disposeWith`）會關 MCP 連線池與根（`mcpPool.close()`、`root.dispose()`，見 `harness/apps/harness/src/serve-run.ts`），MCP stdio 子行程就是這樣收掉的，不靠 systemd 直接送訊號給它們。
+    `systemctl stop` 時，收尾逾時（5 秒）、serve 強制結束後還沒收掉的子行程，靠上面 systemd 的 SIGKILL 收。有包 spawner `--guard` 的 stdio 子行程，另外靠 `PR_SET_PDEATHSIG` 跟著 serve 死（沒包的情況見 `harness/apps/harness/src/mcp-sandbox.ts`）。
+  - systemd 在 `KillSignal` 之後一定緊接著送 SIGCONT，`mixed` 下只有主行程收到。harness 的 TypeScript 沒有任何行程註冊 SIGCONT。監督行程只用 signalfd 收 SIGINT、SIGTERM、SIGHUP、SIGCHLD；SIGCONT 落回預設處置，行程沒被停住時就忽略。
+    監督行程自己送給對話行程的 SIGCONT（用來壓住吃滿 CPU 的行程，#2496）是另一回事。
+  - **沒有在真的 systemd 底下跑過。** 手冊 `systemd.service` 只讀到前半，`Restart=` 那一節沒讀。
+    主行程自己結束（不是被要求停止）時，cgroup 裡剩下的行程怎麼處理，手冊沒有明寫。監督行程直接起的行程另外帶 `PR_SET_PDEATHSIG`，監督行程被殺時它們跟著死；更下一層的行程不一定有。
+- **收尾失敗之後**（[#2196](https://github.com/DemianLi/nexus-agent/issues/2196)）：serve 以 1 結束，原因印在標準錯誤。下面照 systemd 的語意推論，**沒有實跑過**：
+  - 上面這份 `Restart=on-failure` 的單元，`systemctl stop` 時不重啟，單元進 `failed`。排除原因後，`systemctl reset-failed nexus-agent` 再啟動。
+  - 不是 `systemctl stop` 送的 `SIGTERM` 會重啟；連續失敗滿 `StartLimitBurst` 後，單元進 `failed`。
 - **記憶體上限：`MemoryMax` 與 `--max-old-space-size` 成對，heap 取 70%**（[#1767](https://github.com/DemianLi/nexus-agent/issues/1767)）。
-  Node 沒給旗標時，V8 的 heap 上限是依容器上限推出來的一個**較小的值**（1g 約 520 MiB、4g 約 2080 MiB，約一半），
-  容器多給的記憶體 heap 用不到，會先以 `FATAL ERROR: … JavaScript heap out of memory`（退出碼 134、不是 cgroup OOM kill）死掉；
+  Node 沒給旗標時，V8 的 heap 上限是依容器上限推出來的一個**較小的值**（1g 約 520 MiB、4g 約 2080 MiB，約一半）。
+  容器多給的記憶體 heap 用不到，行程會先以 `FATAL ERROR: … JavaScript heap out of memory` 死掉（退出碼 134，不是 cgroup OOM kill）。
   [#1490](https://github.com/DemianLi/nexus-agent/issues/1490) 實測 6 次都是這樣，死的當下 cgroup 只用到 60–67%。
   - **算法：`--max-old-space-size` ＝ ⌊`MemoryMax`（MiB）× 0.7⌋。** 範本的 4G ＝ 4096 MiB，所以是 2867。
-    剩下的 30% 給 heap 以外的東西：native 記憶體、page cache、`rg`，以及 MCP 的 stdio 子行程（每條對話 +43.5 MiB 左右，見 #1490）。
-  - **為什麼是 70%**（2026-10-23 在 #1490 的環境重跑，同一個假模型端點、一條一條開 thread 到 serve 死；每組一次，1g 的 70% 跑了 3 次）：
+    剩下的 30% 給 heap 以外的東西：native 記憶體、page cache、`rg`，以及 MCP 的 stdio 子行程（每條對話約多 43.5 MiB，見 #1490）。
+  - **為什麼是 70%**：2026-10-23 在 #1490 的環境重跑，用同一個假模型端點，一條一條開 thread 到 serve 死。每組跑一次，1g 的 70% 跑了 3 次：
     | 容器 | `--max-old-space-size` | 死的原因 | 死前 cgroup | 撐到幾條 thread |
     | --- | --- | --- | --- | --- |
     | 1g | 不給 | heap（134） | 66.0% | 202 |
@@ -2179,34 +2252,40 @@ WantedBy=multi-user.target
     | 4g | 不給 | heap（134） | 58.1% | 1008 |
     | 4g | 2867（70%） | heap（134） | 79.9% | 1439 |
 
-    75% 在 1g 死前離 cgroup 上限只剩 52 MiB，heap 以外再多長一點就換成 cgroup OOM kill（SIGKILL，日誌上沒有任何遺言），所以不取；
-    70% 在 1g 留 100 MiB 以上。**這組量測沒有 MCP 子行程**：開了 MCP 的部署，heap 以外長得比這張表快，要看自己的 `記憶體用量` 那一行，不夠就把 `MemoryMax` 加大或旗標往下調。
-  - **跟用量警告（[#1718](https://github.com/DemianLi/nexus-agent/issues/1718)）的關係：** 警告的 heap 分母是 `v8.getHeapStatistics().heap_size_limit`，
-    給了旗標之後就是旗標算出來的那個值，**比旗標的數字大一點**（`--max-old-space-size=716` 時印 `728.0 MiB`，2867 時印 `2915.0 MiB`，多出來的是新生代）。
-    上表每一組在死之前都先印過至少一行警告（預設的 1g 第 153 條 thread 響 heap，70% 的 1g 在第 202–210 條響 heap、再 1–12 條響 cgroup）。
-  - **改 `MemoryMax` 之後要重算旗標**：`harness/apps/harness/src/systemd-unit.test.ts` 讀這一段，旗標不等於 ⌊`MemoryMax` 的 MiB 數 × 0.7⌋ 就紅。
-- **不是用這份範本起 node 的部署，要自己設上限。** 沒有 systemd 單元的起法（docker／podman、`pnpm --filter @nexus/harness run serve`、自己寫的腳本）不會有人替你設：
-  容器照上面的算法，用起動命令的旗標給（`docker run --memory=4g … node --max-old-space-size=2867 …`），或者在**行程環境**放 `NODE_OPTIONS=--max-old-space-size=2867`（`-e`、`Environment=`）。
-  **不能放在任何一份 `.env` 裡**：`NODE_OPTIONS` 是兩份 `.env` 都不准設的名字，起動就失敗並指名檔案（見〈金鑰放哪裡〉）。
-  沒設的話 serve 照樣跑，只是 heap 上限落在 Node 依容器推出來的預設值，容器多給的記憶體用不到；用量警告的 heap 那個來源仍然會響，分母是那個預設值。
-  **沒有容器上限的主機**（裸機、沒設 `MemoryMax` 的單元）沒有可乘的數字，Node 預設就依主機記憶體推，不必設。
-- **`ExecStart` 指的是 `current` 這個符號連結。** 換版就是解開另一版、`ln -sfn` 換掉 `current`、重啟；連結換掉之前跑著的行程不受影響。
-  **退回舊版不能只把 `current` 指回去**：新版寫過的 home 舊版讀不了，要連 home 一起還原，見〈升級與回滾〉。
-- **`--live` 要有 key，而且要在第一次 `enable --now` 之前就位。** 上面第三、四步放進 home 的受管憑證檔最合適（`chmod 600`，擁有者是 `nexus-agent`；
-  見〈金鑰放哪裡〉），它的值不進行程的環境變數。**不要把 key 寫在命令列或 heredoc 裡**：那會跟著指令進管理員的 shell history（`~/.bash_history`）；
-  所以先建出權限 600 的空檔，再用編輯器填。單元檔不要寫 `Environment=NVIDIA_API_KEY=…`：`systemctl show` 讀得到，子行程也繼承得到。
-  沒有 key 的話 serve 印「缺少環境變數 NVIDIA_API_KEY」就以 1 結束，`Restart=on-failure` 每 5 秒拉一次，滿 `StartLimitBurst` 後單元進 `failed`；
-  補上 key 之後 `sudo systemctl reset-failed nexus-agent && sudo systemctl start nexus-agent`。
-  代理設定寫在 `/var/lib/nexus-agent/.env`（見〈經代理連外〉）。`WorkingDirectory` 是 home 時，「目前資料夾」與 home 的 `.env` 是同一份，不會讀兩次；
-  照〈升級〉第 4 步把 `WorkingDirectory` 改成舊版的目錄（例如 `<checkout>/apps/harness`）的話，那個目錄的 `.env` 也會讀、而且比 home 的優先，
-  裡面不能有代理變數（有就拒絕啟動），代理照樣寫在 home 的那一份。
-- **預設只監聽 `127.0.0.1`。** 連法是 SSH 轉 port（見〈瀏覽器會話的安全約束〉；只為了連 serve 而開的 SSH 帳號怎麼收窄，見〈[多人共用主機的部署清單](#多人共用主機的部署清單)〉第 6 條）、
-  改聽 Unix socket、經反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉），或用 `--host` 綁一個內網位址並自己走 TLS（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉）。
-- **啟動印的網址不帶憑證。** `journalctl -u nexus-agent -n 20` 找「nexus-agent 在 http://…」那一行拿網址；登入要有帳號（〈[帳號密碼登入](#帳號密碼登入)〉），serve 重啟後所有人要重新登入。
-- **一個 home 只能起一個 serve**（`<home>/serve.lock`，[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)）：
-  第二個單元共用同一個 `NEXUS_AGENT_HOME` 會起不來，被 `StartLimitBurst` 擋下；要兩套就各給一個 home 與 port。
-- **刻意沒加的**：`ProtectSystem=`、`PrivateTmp=` 這類 systemd 沙箱指令。agent 的檔案圍堵由 `serve --sandbox` 做（見〈檔案圍堵〉），
-  疊上 systemd 的沙箱會改變 git 快照、MCP server 看得到的路徑，要加請在你的機器上實測過再加。
+    75% 在 1g 死前離 cgroup 上限只剩 52 MiB。heap 以外再多長一點，就換成 cgroup OOM kill（SIGKILL，日誌上沒有任何遺言），所以不取。
+    70% 在 1g 還留 100 MiB 以上。**這組量測沒有 MCP 子行程**：開了 MCP 的部署，heap 以外長得比這張表快。要看自己的 `記憶體用量` 那一行，不夠就把 `MemoryMax` 加大，或把旗標往下調。
+  - **跟用量警告（[#1718](https://github.com/DemianLi/nexus-agent/issues/1718)）的關係：** 警告的 heap 分母是 `v8.getHeapStatistics().heap_size_limit`。
+    給了旗標之後，分母就是旗標算出來的值，**比旗標的數字大一點**（`--max-old-space-size=716` 時印 `728.0 MiB`，2867 時印 `2915.0 MiB`；多出來的是新生代）。
+    上表每一組在死之前都先印過至少一行警告：預設的 1g 在第 153 條 thread 響 heap；70% 的 1g 在第 202–210 條響 heap，再過 1–12 條響 cgroup。
+  - **改 `MemoryMax` 之後要重算旗標**：`harness/apps/harness/src/systemd-unit.test.ts` 讀單元檔那一段，旗標不等於 ⌊`MemoryMax` 的 MiB 數 × 0.7⌋ 就紅。
+- **不是用這份範本起 node 的部署，要自己設上限。** 沒有 systemd 單元的起法（docker／podman、從原始碼跑的 `pnpm --filter @nexus/harness run serve`、自己寫的腳本）不會有人替你設。
+  - 容器照上面的算法設。用起動命令的旗標給（`docker run --memory=4g … node --max-old-space-size=2867 …`），或在**行程環境**放 `NODE_OPTIONS=--max-old-space-size=2867`（`-e`、`Environment=`）。
+  - **不能放在任何一份 `.env` 裡**：`NODE_OPTIONS` 是兩份 `.env` 都不准設的名字，放了起動就失敗並指名檔案（見〈金鑰放哪裡〉）。
+  - 沒設的話 serve 照樣跑，只是 heap 上限落在 Node 依容器推出來的預設值，容器多給的記憶體用不到。用量警告的 heap 那個來源仍然會響，分母是那個預設值。
+  - **沒有容器上限的主機**（裸機、沒設 `MemoryMax` 的單元）沒有可乘的數字。Node 預設就依主機記憶體推，不必設。
+- **`ExecStart` 指的是 `current` 這個符號連結。** 換版就是解開另一版、用 `ln -sfn` 換掉 `current`、重啟。連結換掉之前跑著的行程不受影響。
+  **退回舊版不能只把 `current` 指回去**：新版寫過的 home，舊版讀不了，要連 home 一起還原，見〈升級與回滾〉。
+- **`--live` 要有 key，而且要在第一次 `enable --now` 之前就位。**
+  - 最適合放在上面第三、四步放進 home 的受管憑證檔（`chmod 600`，擁有者是 `nexus-agent`；見〈金鑰放哪裡〉）。它的值不進行程的環境變數。
+  - key 的名字出廠是 `NVIDIA_API_KEY`；`live-model` 那一列的 `apiKeyEnv` 改過的話，就是改過的那個名字。
+  - **不要把 key 寫在命令列或 heredoc 裡**：那會跟著指令進管理員的 shell history（`~/.bash_history`）。所以先建出權限 600 的空檔，再用編輯器填。
+  - 單元檔不要寫 `Environment=NVIDIA_API_KEY=…`：`systemctl show` 讀得到，子行程也繼承得到。
+  - 沒有 key 的話，serve 印「缺少環境變數 NVIDIA_API_KEY」就以 1 結束。`Restart=on-failure` 每 5 秒拉一次，滿 `StartLimitBurst` 後單元進 `failed`。
+    補上 key 之後，執行 `sudo systemctl reset-failed nexus-agent && sudo systemctl start nexus-agent`。
+  - 代理設定寫在 `/var/lib/nexus-agent/.env`（見〈經代理連外〉）。`WorkingDirectory` 是 home 時，「目前資料夾」與 home 的 `.env` 是同一份，不會讀兩次。
+  - 照〈升級〉第 4 步把 `WorkingDirectory` 改成舊版的目錄（例如 `<checkout>/apps/harness`）的話，那個目錄的 `.env` 也會讀，而且比 home 的優先。
+    那一份裡不能有代理變數，有就拒絕啟動；代理照樣寫在 home 的那一份。
+- **預設只監聽 `127.0.0.1`。** 連法有三種：
+  - SSH 轉 port（見〈瀏覽器會話的安全約束〉；只為了連 serve 而開的 SSH 帳號怎麼收窄，見〈[多人共用主機的部署清單](#多人共用主機的部署清單)〉第 6 條）；
+  - 改聽 Unix socket，經反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉）；
+  - 用 `--host` 綁一個內網位址，自己走 TLS（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉）。
+- **啟動印的網址不帶憑證。** 用 `journalctl -u nexus-agent -n 20` 找「nexus-agent 在 http://…」那一行拿網址。
+  登入要有帳號（〈[帳號密碼登入](#帳號密碼登入)〉）。第一個帳號在主機上建：`sudo -u nexus-agent env NEXUS_AGENT_HOME=/var/lib/nexus-agent node /opt/nexus-agent/current/lib/account-cli.js add --id admin --role developer-admin`，密碼從終端輸入。
+  serve 重啟後，所有人要重新登入。
+- **一個 home 只能起一個 serve**（`<home>/serve.lock`，[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)）。
+  第二個單元共用同一個 `NEXUS_AGENT_HOME` 會起不來，被 `StartLimitBurst` 擋下。要兩套，就各給一個 home 與 port。
+- **刻意沒加的**：`ProtectSystem=`、`PrivateTmp=` 這類 systemd 沙箱指令。agent 的檔案圍堵由 `serve --sandbox` 做（見〈檔案圍堵〉）。
+  疊上 systemd 的沙箱，會改變 git 快照、MCP server 看得到的路徑；要加的話，請先在你的機器上實測過。
 
 驗證：
 
@@ -2217,16 +2296,168 @@ journalctl -u nexus-agent -n 20                                  # 找到「nexu
 sudo systemctl stop nexus-agent; systemctl status nexus-agent    # inactive (dead)，Main PID 的 status=0/SUCCESS
 ```
 
+## 在 Docker 裡跑
+
+這一節講怎麼把 Release 的 tar.gz 包成映像，放進 Docker 跑。
+
+### 先知道的限制
+
+- 映像一律從 Release 的 tar.gz 建，不從原始碼建。
+- tar.gz 只有 `linux-x64` 一種，映像要建成 `linux/amd64`。
+- 基底映像要有 glibc 2.28 以上。
+- 基底映像的 Node 要是 22.19 以上的 22.x，或 24 以上。
+- `node:22-bookworm-slim` 符合。
+- tar.gz 沒有附監督行程，只能用 `single`。
+- 給 `--process-model per-thread` 會直接起不來，訊息是「找不到監督行程」。
+- 沙箱 spawner 要用 Landlock 與 seccomp。
+- Docker 預設的 seccomp 設定不用改。
+- 在 Docker 28、核心有開 Landlock 的 x86-64 主機上，沙箱是完整強制。
+- Landlock 看的是宿主的核心。
+- 要在宿主上看 `/sys/kernel/security/lsm`，容器裡沒有這個檔。
+- spawner 起不來時，serve 照樣起得來。
+- 這時 grep、glob 與改動卡的 git 會跑不了。
+- 日誌會寫「沙箱：spawner 起不來」和原因。
+- 部署後先看這一行。
+
+### 建映像
+
+先照〈核對安裝內容〉核對 tar.gz 的 sha256，再放進建置目錄。
+下面以 0.6.5 為例，換成你要裝的版本。
+
+```dockerfile
+FROM node:22-bookworm-slim
+RUN useradd --system --uid 10001 --home-dir /var/lib/nexus-agent --shell /usr/sbin/nologin nexus-agent \
+ && install -d -m 0700 -o nexus-agent -g nexus-agent /var/lib/nexus-agent \
+ && install -d -m 0755 -o nexus-agent -g nexus-agent /srv/nexus-agent/workspace \
+ && install -d -m 0755 /etc/nexus-agent
+ADD nexus-agent-0.6.5-linux-x64.tar.gz /opt/nexus-agent/
+RUN ln -s /opt/nexus-agent/nexus-agent-0.6.5-linux-x64 /opt/nexus-agent/current \
+ && chown -R root:root /opt/nexus-agent \
+ && chmod -R go-w /opt/nexus-agent
+USER nexus-agent
+ENV NEXUS_AGENT_HOME=/var/lib/nexus-agent
+WORKDIR /var/lib/nexus-agent
+EXPOSE 8787
+ENTRYPOINT ["node", "--max-old-space-size=2867", "/opt/nexus-agent/current/lib/serve.js"]
+CMD ["--workspace", "/srv/nexus-agent/workspace", "--port", "8787"]
+```
+
+```bash
+docker build --platform linux/amd64 -t nexus-agent:0.6.5 .
+```
+
+- `ADD` 會自己解開 tar.gz。
+- 目錄先用 `install -d` 建好，再 `COPY` 檔案進去。
+- 不要靠 `COPY --chmod` 建目錄。
+- `COPY --chmod=644` 新建的上層目錄也會是 644，serve 就進不去那個目錄。
+- `ADD` 解開的檔案保留 tar.gz 裡的擁有者，所以要改成 root。
+- 安裝目錄對 serve 的帳號要唯讀。
+- serve 用 uid 10001 跑，不用 root。
+
+### 對外連線
+
+- serve 不收 `0.0.0.0`、`::` 這類 wildcard 位址。
+- serve 預設綁容器裡的 `127.0.0.1`，`docker run -p` 轉不進來。
+- 要從容器外連進來，綁容器自己的 IP，再配 TLS。
+- 綁不是 loopback 的位址一定要配 `--tls-cert` 與 `--tls-key`，否則起不來。
+- 容器的 IP 要固定，所以先建一個自己的網路，再用 `--ip` 指定。
+- 瀏覽器實際開的 `主機:port` 要用 `--trusted-host` 列出來。
+- 沒列的 Host 一律回 403。
+
+```bash
+docker network create --subnet 172.30.65.0/24 nexus-net
+```
+
+```bash
+docker run -d --name nexus-agent --init --restart on-failure \
+  --network nexus-net --ip 172.30.65.10 \
+  -p 8787:8787 \
+  -v nexus-home:/var/lib/nexus-agent \
+  -v nexus-workspace:/srv/nexus-agent/workspace \
+  -v /etc/nexus-agent/tls:/etc/nexus-agent/tls:ro \
+  nexus-agent:0.6.5 \
+  --workspace /srv/nexus-agent/workspace --port 8787 \
+  --host 172.30.65.10 \
+  --tls-cert /etc/nexus-agent/tls/cert.pem --tls-key /etc/nexus-agent/tls/key.pem \
+  --trusted-host nexus.example.internal:8787
+```
+
+- 網段與 IP 換成你們沒用到的。
+- 憑證由內網 CA 簽發，主體別名要含瀏覽器開的主機名稱。
+- 私鑰不能加密。
+- 容器裡的 uid 10001 要讀得到憑證與私鑰。
+- 換憑證要重啟容器。
+- 要加 `--init`。
+- 加了 `--init`，`docker stop` 幾秒內就會停好。
+
+### 接真實模型
+
+- 不帶 `--live` 時，serve 用的是假模型。
+- 要接真實模型，在 `docker run` 的參數加 `--live`。
+- 帶 `--live` 卻找不到 key 時，serve 拒絕啟動。
+- key 不要寫進映像。
+- 最優先的是 home 裡的受管憑證檔 `.credentials.yaml`。
+- 受管憑證檔的權限要是 600，寫法見〈金鑰放哪裡〉。
+- 也可以用 `docker run --env-file` 從檔案傳進去。
+- 用環境變數傳時，有 Docker 權限的人用 `docker inspect` 看得到 key 的值。
+- key 的名字跟著 `live-model` 那一列的 `apiKeyEnv` 走，出廠是 `NVIDIA_API_KEY`。
+- 要改成公司內部閘道，用 `--patch` 改 `live-model` 那一列的 `baseUrl`。
+
+### 保存資料
+
+- `/var/lib/nexus-agent` 是 serve 的 home，裡面有帳號簿、會話日誌與設定變更紀錄。
+- `/srv/nexus-agent/workspace` 是工作區。
+- 這兩個目錄都要掛 volume。
+- 沒掛的話，容器刪掉資料就跟著不見。
+- 用具名 volume 時，第一次掛上會沿用映像裡的擁有者（uid 10001）與權限。
+- 改掛主機目錄時，擁有者要先改成 uid 10001，home 的權限要是 0700。
+- 同一個 home 一次只能給一個容器用。
+- serve 會拿 home 裡的 `serve.lock`。
+
+### 建第一個帳號
+
+serve 起來之後，在容器裡用 `account-cli.js` 建第一個帳號：
+
+```bash
+docker exec -it nexus-agent node /opt/nexus-agent/current/lib/account-cli.js add --id admin --role developer-admin
+```
+
+- 密碼從終端輸入，不會顯示。
+- 也可以從管線餵密碼。
+- 這時要用 `docker exec -i`，不加 `-t`。
+- serve 開著也能建。
+- 建好就能登入，不用重啟。
+- 之後的帳號在網頁的帳號管理建。
+
+### 加 patch 與 MCP server
+
+- `--patch` 指到的檔，擁有者要是 serve 的帳號（uid 10001），否則 serve 拒絕啟動。
+- 這個限制是因為 patch 檔改得動 plugin 清單，包括把核准關掉。
+- 在 Dockerfile 用 `COPY --chown=nexus-agent:nexus-agent` 放進去。
+- stdio MCP server 是 serve 的子行程，跑在同一個容器裡。
+- MCP server 用到的程式與相依要一起放進映像。
+- `command` 寫絕對路徑，例如 `/usr/local/bin/node`。
+
+### 起來之後核對
+
+- `docker logs nexus-agent` 看到「serve nexus-agent 在 https://…」就是起來了。
+- 從容器外打 `/livez` 要回 200，`/readyz` 要回 `ok`。
+- 日誌裡找「沙箱」那一行。
+- 正常的是「沙箱：Landlock ABI 6，完整強制」。
+- 看到「spawner 起不來」，照它寫的原因查。
+- 用第一個帳號登入一次。
+
 ## 升級與回滾
 
-[#1537](https://github.com/DemianLi/nexus-agent/issues/1537)。**1.0 之前不承諾相容，也不支援降版**：新版寫過的會話日誌與變更紀錄，
-舊版讀不了（dsh 也一樣，不支援降版）。所以出事時的退路是**還原升級前備份的整個 home，再起舊版**，不是把程式換回舊版。
+[#1537](https://github.com/DemianLi/nexus-agent/issues/1537)。**1.0 之前不承諾相容，也不支援降版**：新版寫過的會話日誌與變更紀錄，舊版讀不了（dsh 也一樣，不支援降版）。
+所以出事時的退路是**還原升級前備份的整個 home，再起舊版**，不是把程式換回舊版。
 升級之後新寫的對話與設定會跟著丟掉。
+正式部署的新版一律從 Release 的 tar.gz 裝（〈核對安裝內容〉）。
 
 ### home 底下有什麼
 
 home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法是 `/var/lib/nexus-agent`，見〈用 systemd 常駐〉）。
-備份時整個 home 一起打包，不要挑檔；下表是讓你知道裡面有哪些是秘密、哪些換不回來：
+備份時整個 home 一起打包，不要挑檔。下表是讓你知道裡面有哪些是秘密、哪些換不回來：
 
 | 檔或目錄 | 是什麼 | 備註 |
 | --- | --- | --- |
@@ -2235,6 +2466,10 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `tool-results/` | 過大的工具結果原文 | 有保留期（〈接著上一次跑下去〉） |
 | `plugin-journal.jsonl` | 插件清單的變更紀錄 | 舊版不認得它；`.lock` 是它的鎖檔 |
 | `thread-organization.json` | 側欄的釘選與封存 | 會話落盤開著才有 |
+| `thread-roots/` | 每條新對話的私有可寫根（〈serve：每條 thread 一個私有可寫根〉） | 有新 thread 才建；不會自動清 |
+| `sessions-deleted/` | 刪掉的對話搬去的存放區（〈已刪除存放區〉） | 路徑改過的話在那個位置，也要一起備份 |
+| `thread-deletions.json` | 已刪除存放區的索引與進行中的刪除 | 會話落盤開著才有；跟 `sessions-deleted/` 成對，不要只還原一邊 |
+| `thread-deletions.log.jsonl` | 刪除與復原的記錄 | 只追加 |
 | `.credentials.yaml` | 受管憑證（API key） | **秘密** |
 | `.env` | 代理設定等環境變數 | **秘密**（可能有 key） |
 | `browser-session.json` | 瀏覽器登入的簽章密鑰 | **秘密** |
@@ -2249,16 +2484,18 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `host-plugins.json` | 宿主的插件清單（主機級，見〈宿主 `nexus-host`〉） | **harness 產生，不手改**；`per-thread` 啟動時照環境整份重寫；宿主重起才讀到 |
 | `serve.lock` | 「一個 home 一個 serve」的鎖檔 | 備份可以帶，還原時不必 |
 
-備份檔裡有秘密，要用跟 home 一樣的權限保管（擁有者是跑 serve 的那個使用者、`0600`），不要放進別人讀得到的地方。
+備份檔裡有秘密。要用跟 home 一樣的權限保管（擁有者是跑 serve 的那個使用者、`0600`），不要放進別人讀得到的地方。
 
 ### home 底下的狀態檔壞了怎麼辦
 
-serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/DemianLi/nexus-agent/issues/1507)）。壞了的處置只有兩種，**每份檔屬於其中一種**；`.credentials.yaml` 例外，帶 `--live` 屬於起不來，沒帶 `--live` 屬於警告、少一格（見下表）：
+serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/DemianLi/nexus-agent/issues/1507)）。
+壞了的處置只有兩種，**每份檔屬於其中一種**。`.credentials.yaml` 例外：帶 `--live` 屬於起不來，沒帶 `--live` 屬於警告、少一格（見下表）。
 
 - **起不來，不覆寫**：檔在、但不能信。serve 不會把它當成「沒有這份資料」往下跑，也不會自己改寫它，交給人決定。
 - **警告，少一格**：檔只是描述用的。serve 照樣起來，日誌講一聲，少掉的那一格寫在下表。
 
-**不論哪一種，動手之前先備份整個檔**：`cp <檔> <檔>.bak-$(date +%s)`。備份跟原檔一樣有秘密的（標「秘密」的那幾份），用同樣的權限保管（`chmod 600`，擁有者是跑 serve 的那個使用者）。
+**不論哪一種，動手之前先備份整個檔**：`cp <檔> <檔>.bak-$(date +%s)`。
+標「秘密」的那幾份，備份跟原檔一樣有秘密，用同樣的權限保管（`chmod 600`，擁有者是跑 serve 的那個使用者）。
 
 | 檔 | 什麼時候讀 | 壞了的時候 | 怎麼救（都先備份整個檔） |
 | --- | --- | --- | --- |
@@ -2268,37 +2505,40 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 | `accounts.json`（秘密） | 啟動，在綁 port 之前；檔不在是空的帳號簿（第一次寫入才建）。之後被別的行程（`nexus-account`）改過，serve 下一次動帳號簿之前重讀 | **起不來，不覆寫**：JSON 壞、版本不對、欄位多或少、id 重複或不合格、雜湊字串不合格、權限讓別人讀得到、不是一般檔案、超過 16 MiB、讀不了；訊息指名檔與第幾筆、不印 id 與雜湊。跑著的時候重讀到壞檔：那一次請求失敗，不覆寫 | 備份後修好那一筆；要重設：刪掉它再重啟，**所有帳號都沒了**，要用 `nexus-account add` 重建第一個 |
 | `account-audit.jsonl` | 前台啟動時打開（只追加，不讀內容）；沒有就建（`0600`） | **起不來**：權限讓別人讀得到（訊息指名檔案）、打不開。跑著的時候寫不進去：那一次登入回 500、不發 cookie | 修好權限或磁碟；不要刪，它是稽核紀錄 |
 | `thread-organization.json` | 會話落盤開著才開它（沒落盤就不開）；開的時候沒有這個檔，就是兩個空集合 | **起不來**：版本不對、JSON 壞、欄位型別不對、集合裡有重複、釘選與封存重疊、權限過寬 | 要重設：刪掉它再重啟，**釘選與封存全部清空** |
+| `thread-deletions.json` | 會話落盤開著時，前台（或單行程 serve）啟動時讀；檔不在是空的索引 | **起不來，不覆寫**：JSON 壞、版本不對、`deleted` 不是陣列、有重複；訊息指名檔案，寫「不覆寫，請人看過再處理」 | 照訊息修好那一處。刪掉它也起得來，但 `sessions-deleted/` 裡的對話就不在介面上，只能照〈已刪除存放區〉的「怎麼手動搬」搬回 |
 | `metrics-token`（秘密） | 打開指標時，在綁 port 之前讀；沒有就建（目錄 `0700`、檔 `0600`）。`tokenFile` 有設就是那個檔 | **起不來，不覆寫**：權限讓別人讀得到、內容不是 43 字元的 base64url | 要重設：刪掉它再重啟，**監控那一側要換新的 token**（見〈探針與指標〉） |
 | `embed-credential-<id>`（秘密） | `embed-login` 列了嵌入方時，在綁 port 之前讀；沒有就建（目錄 `0700`、檔 `0600`）。`credentialFile` 有設就是那個檔 | **起不來，不覆寫**：權限讓別人讀得到、內容不是 43 字元的 base64url；訊息指名檔案 | 要重設：刪掉它再重啟，**嵌入方的後端要換新的憑證**（見〈嵌入方換票登入〉） |
 | `embed-identities.json` | `embed-login` 列了嵌入方時，在綁 port 之前讀；**不建** | **起不來，不覆寫**：檔不在、權限讓別人讀得到、不是合規的表；訊息指名檔與第幾筆、不印值。跑著的時候才改壞不會停：換票、兌換與嵌入 cookie 一律拒，已開的嵌入版下行切掉，修好自動恢復（〈身分對應表〉） | 照〈身分對應表〉寫好、`chmod 600`；權限過寬跑 `chmod 600` |
 | `embed-audit.jsonl` | `embed-login` 列了嵌入方時，在綁 port 之前打開（只追加，不讀內容）；沒有就建（`0600`） | **起不來**：權限讓別人讀得到；訊息指名檔案。跑著的時候寫不進去：那一次換票回 500、不發票，那一次兌換回 500、不設 cookie，那一次嵌入版下行開線回 500、不開線（認不出是誰的那一類、下行的收尾與對話被拒只記伺服器日誌，照原本的回應） | 權限過寬跑 `chmod 600`；內容不讀，壞行不影響啟動 |
 | `config-hash-key.json`（秘密） | 會話落盤開著才讀（落盤關掉就不取）；啟動時讀兩處：會話日誌 header 的設定雜湊、對照快照的活著版本。`per-thread` 下由前台建，對話行程只讀、不建（鍵檔還不在時不擋起動，背景補讀到有為止，超過 30 秒還沒有就講一次；補到之前那一格雜湊就少） | **警告，少一格**：兩處各講一次，新寫的會話日誌 header 不記設定雜湊、對照快照不列活著的設定版本；檔不動，之後每次啟動都一樣，直到它修好 | 要重設：刪掉它，之後寫的設定雜湊換一套，**跟之前的比不起來** |
 
-表裡「起不來」的，serve 不碰檔：不會備份、不會用空內容重建、不會跳過壞的部分。`plugin-snapshot.json` 每次啟動重寫，serve 啟動時不讀它，壞了不影響啟動；`serve.lock` 是空的鎖檔，不用管。
-`.env` 是設定、不是狀態檔，寫壞了同樣起不來（見〈金鑰放哪裡〉）。`sessions/` 與 `attachments/` 用到才讀，各有自己的處置，見〈會話日誌〉與〈接著上一次跑下去〉。
+表裡「起不來」的，serve 不碰檔：不會備份、不會用空內容重建、不會跳過壞的部分。
+`plugin-snapshot.json` 每次啟動重寫，serve 啟動時不讀它，壞了不影響啟動。
+`serve.lock` 是空的鎖檔，不用管。
+`.env` 是設定、不是狀態檔，寫壞了同樣起不來（見〈金鑰放哪裡〉）。
+`sessions/` 與 `attachments/` 用到才讀，各有自己的處置，見〈會話日誌〉與〈接著上一次跑下去〉。
 
 之後改這幾份檔的 schema 或版本時，同一張 PR 要留著 v1 的夾具，並證明舊檔怎麼處置（`docs/standards.md` 的〈home 底下的狀態檔〉）。
 
 ### 升級
 
-下面的指令照〈用 systemd 常駐〉的裝法寫：tar.gz 安裝樹在 `/opt/nexus-agent/nexus-agent-<版本>-linux-x64`（`current` 指到它）、home 在 `/var/lib/nexus-agent`。tar.gz 安裝樹、
-`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之後才有的（[#1502](https://github.com/DemianLi/nexus-agent/issues/1502)、
+下面的指令照〈用 systemd 常駐〉的裝法寫：tar.gz 安裝樹在 `/opt/nexus-agent/nexus-agent-<版本>-linux-x64`（`current` 指到它），home 在 `/var/lib/nexus-agent`。
+tar.gz 安裝樹、`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之後才有的（[#1502](https://github.com/DemianLi/nexus-agent/issues/1502)、
 [#1503](https://github.com/DemianLi/nexus-agent/issues/1503)、[#1412](https://github.com/DemianLi/nexus-agent/issues/1412)）。
-**從 v0.5.19 升上來的，舊版是原始碼 checkout**（`pnpm --filter @nexus/harness run serve` 起、home 預設是起它那個使用者的
-`~/.nexus-agent`），各步照標「v0.5.19」的那一條做。
+**從 v0.5.19 升上來的，舊版是原始碼 checkout**（用 `pnpm --filter @nexus/harness run serve` 起，home 預設是起它那個使用者的 `~/.nexus-agent`）。各步照標「v0.5.19」的那一條做。
 
-1. **讀升級指南**：Release 說明開頭有連結；也可以直接看 repo 的 `docs/upgrade-guide/v<目前在跑的版本>/`，每一份的「遷移」都要做。
+1. **讀升級指南**：Release 說明開頭有連結。也可以直接看 repo 的 `docs/upgrade-guide/v<目前在跑的版本>/`；每一份的「遷移」都要做。
 2. **停 serve，確認沒有行程還在寫這個 home**：`sudo systemctl stop nexus-agent`（或對 serve 的 node 行程送 `SIGTERM`；別對 `pnpm` 送，它會把訊號吃掉）。
-   - 有 `serve.lock` 的版本：跑著的 serve 對 `<home>/serve.lock` 握著 `flock(2)` 的排他鎖（`harness/apps/harness/src/home-lock.ts`），
-     拿得到代表沒有 serve 握著；CLI 與 `plugin` 指令不拿這把鎖（照 dsh 共用 home），備份前另外確認它們沒在跑：
+   - 有 `serve.lock` 的版本：跑著的 serve 對 `<home>/serve.lock` 握著 `flock(2)` 的排他鎖（`harness/apps/harness/src/home-lock.ts`）。
+     CLI、`plugin` 指令與 `nexus-account` 不拿這把鎖（照 dsh 共用 home），備份前另外確認它們沒在跑：
 
      ```bash
      sudo -u nexus-agent flock -n /var/lib/nexus-agent/serve.lock true && echo 沒有 serve 握著這個 home
      pgrep -af /opt/nexus-agent/   # 沒有輸出：這個安裝樹的 serve、CLI、plugin 指令都沒在跑
      ```
 
-     **不要用「另起一個 serve」來試**：起得來的那一個就成了寫入者；拿新版來試的話，它會先拿到鎖、接著動 home
-     （建變更紀錄、清暫存等），等於在你備份**之前**就改了 home。
+     **不要用「另起一個 serve」來試**：起得來的那一個就成了寫入者。
+     拿新版來試的話，它會先拿到鎖、接著動 home（建變更紀錄、清暫存等），等於在你備份**之前**就改了 home。
    - v0.5.19：沒有這把鎖，另起一個也不會被擋。看行程與埠：`pgrep -af 'src/(serve|cli)\.ts'` 沒有輸出、
      `ss -ltnp 'sport = :8787'`（給過 `--port` 的換成那個埠）沒有人在聽；自己寫了 systemd 單元的，`systemctl is-active <單元>` 是 `inactive`。
 3. **備份整個 home，連權限一起**。在 `umask 077` 底下打包，檔案一建出來就是 `0600`；先打包再 `chmod` 的話，中間有一段時間別人讀得到：
@@ -2331,9 +2571,12 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 - **版本**：`node /opt/nexus-agent/current/lib/serve.js --version` 印的是新版號。
 - **啟動輸出**（`journalctl -u nexus-agent -n 50`）：
   - `[對照快照] N 列，與執行中相同 …` 那一行（見〈plugin 清單〉）；
-  - 有「nexus-agent 在 http://…」那一行。
+  - 有「nexus-agent 在 http://…」那一行；
+  - 沒有指到自己 patch 過的列的「這一列已移除」或「N 列沒有掛上」。有的話是新版拿掉了那一列，照升級指南的「遷移」改。
 - **插件設定**：同一個 `NEXUS_AGENT_HOME` 跑 `node /opt/nexus-agent/current/lib/serve.js --dump-config`（不開 server）。
-  改過插件設定的，那一組的分組行（`# ==` 開頭那一行）寫 `patched by <home>/plugin-journal.jsonl`，之前停用的列仍有 `disabled: true`。
+  - 改過插件設定的，那一組的分組行（`# ==` 開頭那一行）寫 `patched by <home>/plugin-journal.jsonl`。
+  - 之前停用的列仍有 `disabled: true`。
+- **帳號**：用升級前的帳號登得進去。
 - **對話**：開一條升級前的舊對話，內容都在；再開一條新對話，送一句話有回覆。
 
 ### 回滾
