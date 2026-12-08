@@ -50,6 +50,9 @@ SPAWNER_RELEASE = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/${{ env.
 PER_THREAD_ENV = {'NEXUS_E2E_PROCESS_MODEL': 'per-thread', 'NEXUS_SUPERVISOR_BIN': SPAWNER_RELEASE + 'nexus-supervisor'}
 
 
+PER_THREAD_REPRESENTATIVES = ('embed/serve-login', 'serve-ops-endpoints')
+
+
 def load(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding='utf-8'))
 
@@ -892,6 +895,15 @@ class SandboxSpawner(unittest.TestCase):
             counts,
             {'src/embed/serve-login': 6, 'src/serve-ops-endpoints': 1, 'src/serve-browser-auth': 2, 'src/permission-wire': 1},
         )
+
+    def test_representative_files_run_under_per_thread_only_in_the_full_run(self) -> None:
+        for path in PER_THREAD_REPRESENTATIVES:
+            with self.subTest(path=path):
+                step = next(s for s in self.job['steps'] if s.get('name') == f'per-thread 跑 {path}')
+                self.assertEqual(step['run'], f'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/{path}.test.ts --testTimeout=60000')
+                self.assertEqual(step.get('if'), 'inputs.full')
+                self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+                self.assertTrue((ROOT / f'harness/apps/harness/src/{path}.test.ts').is_file())
 
     def test_per_thread_thread_search_filter_matches_one_test(self) -> None:
         """`-t` 篩不到任何一支時 vitest 4 回 exit 0（全部 skipped），測試改名後這一步會靜靜變綠：名字要恰好對到一支 it。"""
