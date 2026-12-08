@@ -315,6 +315,20 @@ export function redactedUrl(url: string): string {
   }
 }
 
+/**
+ * 網址有沒有可能帶憑證：帳密、query、fragment 任一段不是空的（它們常帶 token），或解析不了（不知道帶了什麼，當作帶）。
+ */
+export function urlMayCarrySecrets(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.search !== '' || parsed.hash !== '' || parsed.username !== '' || parsed.password !== ''
+    );
+  } catch {
+    return true;
+  }
+}
+
 /** 單獨換掉密碼時的最短長度：更短的字串在訊息裡太容易誤傷別的字。帶 `user:password@` 的整段不受此限。 */
 const MIN_STANDALONE_PASSWORD_LENGTH = 4;
 
@@ -375,17 +389,7 @@ export function withUrlScrubbing(config: McpServerConfig, base: Redactor): Redac
   const { connection } = config;
   if (connection.transport === 'stdio') return base;
   const { url } = connection;
-  try {
-    const parsed = new URL(url);
-    const hidden =
-      parsed.search !== '' ||
-      parsed.hash !== '' ||
-      parsed.username !== '' ||
-      parsed.password !== '';
-    if (!hidden && base.empty) return base;
-  } catch {
-    // 解析不了的網址照遮，錯誤訊息裡不留原文。
-  }
+  if (!urlMayCarrySecrets(url) && base.empty) return base;
   return {
     scrubText: (text) => scrubbed(text, [url], base),
     redactText: base.redactText,

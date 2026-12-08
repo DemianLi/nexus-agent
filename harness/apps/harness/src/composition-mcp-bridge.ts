@@ -25,9 +25,11 @@ import {
   type Json,
   type PairCallOptions,
 } from '@nexus/host-bridge';
+import { redactedUrl, urlMayCarrySecrets } from '@nexus/mcp-pool';
 import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/tools';
 
 const MCP_SERVICE = 'mcp/client';
+const MCP_PLUGIN = '@nexus/plugin-mcp';
 
 export const MCP_OPEN_METHOD = 'mcp_open';
 export const MCP_CALL_METHOD = 'mcp_call';
@@ -217,4 +219,24 @@ export function compositionMcpInterface(name: string): unknown {
   }
   if (name === MCP_CREDENTIALS_SERVICE) return { resolve: () => CREDENTIAL_HELD_BY_HOST };
   return undefined;
+}
+
+/**
+ * 組合模式下 mcp 那一列的設定會進對話行程（葉子），網址也在裡面；連線由宿主照 `servers` 表連，葉子用不到網址（#3865）。
+ * 所以可能帶憑證的網址（{@link urlMayCarrySecrets}：帳密、query、fragment，或解析不了）在葉子組裝時就拒絕，那一列不送進內核。
+ *
+ * @returns 拒絕的原因，網址只印 scheme、host、port、path；不是 mcp 的列、沒有網址（stdio）或網址乾淨的回 `undefined`。
+ */
+export function mcpUrlRefusal(row: {
+  readonly module: string;
+  readonly config: unknown;
+}): string | undefined {
+  if (row.module !== MCP_PLUGIN || !isRecord(row.config)) return undefined;
+  const { connection } = row.config;
+  if (!isRecord(connection) || typeof connection.url !== 'string') return undefined;
+  if (!urlMayCarrySecrets(connection.url)) return undefined;
+  return (
+    `組合模式不收帶帳密、query 或 fragment 的 MCP 網址（${redactedUrl(connection.url)}）：設定會進對話行程，` +
+    '憑證改寫在 connection.headers 的 { credential } 引用，由宿主代入'
+  );
 }

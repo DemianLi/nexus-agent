@@ -180,3 +180,66 @@ describe('送不進內核的 v2 列', () => {
     expect(JSON.stringify(snapshot.verdict('renamed'))).toContain('要等於插件 id（other）');
   });
 });
+
+describe('組合模式下 mcp 列的網址（#3865）', () => {
+  const SECRET = 'SECRET-in-url-0123';
+  const mcpRow = (
+    id: string,
+    connection?: Record<string, unknown>,
+    config?: unknown,
+  ): TreeRowInput =>
+    row(id, {
+      module: '@nexus/plugin-mcp',
+      contract: 'v2',
+      manifest: { id, consumes: [], provides: [] } as never,
+      config: config === undefined ? { serverName: id, connection } : config,
+    });
+  const http = (url: string): Record<string, unknown> => ({ transport: 'http', url });
+
+  it.each([
+    ['帳密', `https://user:${SECRET}@mcp.example.test/mcp`],
+    ['只有帳號', `https://${SECRET}@mcp.example.test/mcp`],
+    ['只有密碼', `https://:${SECRET}@mcp.example.test/mcp`],
+    ['query', `https://mcp.example.test/mcp?token=${SECRET}`],
+    ['fragment', `https://mcp.example.test/mcp#${SECRET}`],
+    ['解析不了', `mcp.example.test/mcp?token=${SECRET}`],
+  ])('網址帶%s：在葉子就掉在 apply，不送進內核，原因不印原文', async (_label, url) => {
+    const tree = new LeafTree({ bridgeLater: true });
+    const committed: string[] = [];
+    tree.bindKernelSink({
+      commit: async (rows) => {
+        committed.push(...rows.map((one) => JSON.stringify(one)));
+      },
+    });
+    const snapshot = await sync(tree, [
+      mcpRow('mcp', http(url)),
+      mcpRow('clean', http('https://mcp.example.test/mcp')),
+    ]);
+    const verdict = snapshot.verdict('mcp');
+    expect(verdict).toMatchObject({ kind: 'dropped', stage: 'apply' });
+    const text = JSON.stringify(verdict);
+    expect(text).toContain('組合模式不收帶帳密、query 或 fragment 的 MCP 網址');
+    expect(text).not.toContain(SECRET);
+    expect(committed).toHaveLength(1);
+    expect(committed[0]).toContain('"serverName":"clean"');
+    expect(committed.join('\n')).not.toContain(SECRET);
+  });
+
+  it('乾淨的網址、stdio、設定不全的 mcp 列與別的插件，都不因網址被擋', async () => {
+    const tree = new LeafTree({ bridgeLater: true });
+    const snapshot = await sync(tree, [
+      mcpRow('clean', http('https://mcp.example.test:8443/mcp')),
+      mcpRow('local', { transport: 'stdio', command: 'node' }),
+      mcpRow('bare'),
+      mcpRow('nothing', undefined, null),
+      row('other', {
+        contract: 'v2',
+        manifest: { id: 'other' } as never,
+        config: { connection: http(`https://x.test/?token=${SECRET}`) },
+      }),
+    ]);
+    for (const id of ['clean', 'local', 'bare', 'nothing', 'other']) {
+      expect(snapshot.verdict(id).kind, id).toBe('active');
+    }
+  });
+});
