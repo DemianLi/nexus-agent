@@ -1019,7 +1019,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 
 | 方法與路徑                          | 本文                   | 做什麼                                                                                   |
 | ----------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------- |
-| `GET /auth/accounts`                | 無（要帶 `content-type: application/json`） | 列出全部帳號（含自己）：角色、停用、閒置、最近登入時間、建立時間、有沒有待用的重設符記，以及 `canManage`（看清單的人能不能動它） |
+| `GET /auth/accounts`                | 無（要帶 `content-type: application/json`） | 列出全部帳號（含自己）：角色、停用、閒置、最近登入時間、建立時間、有沒有待用的重設符記，以及 `canManage`（看清單的人能不能動它）；另帶 `creatableRoles`：看清單的人能建哪些角色，照下面「誰能動誰」 |
 | `POST /auth/accounts`               | `{ id, role, password }` | 建帳號；建好的帳號第一次登入要先改密碼                                                   |
 | `POST /auth/accounts/<id>/disable`  | `{}`                   | 停用；那個帳號的登入當場全部作廢，開著的下行跟著關                                       |
 | `POST /auth/accounts/<id>/enable`   | `{}`                   | 解除停用旗標；停用前的登入不會回來，要重新登入；閒置超過 `idleDisableDays` 的仍登不進來（閒置不是旗標，見〈逾時〉） |
