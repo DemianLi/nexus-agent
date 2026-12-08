@@ -1931,7 +1931,7 @@ nexus-agent serve --process-model per-thread
   - **組合模式（`composition` 開著）改由組合行程代開**：宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的呼叫，所以前台不自己 `open`。
     - 起動時：前台開始聽之後照樣組一次、排版同上，只是每一列的 `open` 經監督行程請一個組合行程向宿主 `open` 那一列的名字，等到 `ready` 或錯誤就放掉，結果原樣帶回前台（[#3814](https://github.com/DemianLi/nexus-agent/issues/3814)）。名字與原因句同組合模式關著時（宿主給的字）；一台 serve 只報一次，前台被重起時再報一次，對話行程與組合行程不報。
     - 還沒有組合行程可交時（預熱池是 0，或還在起），監督行程排著，等第一個組合行程起來才交；交出去的那個在回答之前就沒了，改交下一個。所以預熱池是 0 時，要等第一條對話開起來才報。不擋起動。
-    - stdio 的列在這一次報的跟組合模式關著時不同，是 #2699 宣告的偏差：沒宣告 `sandbox` 的報宿主的 `servers.<name> 不能用：這一列宣告了 guard 包裝；…`（同下一點）；宣告了 `sandbox` 的先在前台包沙箱，這台主機有沙箱時報宿主的 `servers.<name> 不能用：這一列宣告了 sandbox 包裝；…`，沒有時在前台就掉，報 `這台主機沒有沙箱，宣告了 sandbox 的 server 不連線`（同組合模式關著時）。宣告了 `sandbox` 的這兩種都不是下一點對話行程報的 `這個宿主沒有沙箱…`。
+    - stdio 的列在這一次報的跟組合模式關著時不同，是 #2699 宣告的偏差：沒宣告 `sandbox` 的報宿主的 `servers.<name> 不能用：這一列宣告了 guard 包裝；…`（同下一點）；宣告了 `sandbox` 的先在前台包沙箱，包得起來時報宿主的 `servers.<name> 不能用：這一列宣告了 sandbox 包裝；…`；包不起來的在前台就掉、不經組合行程，報前台包沙箱的那句（同組合模式關著時）：這台主機沒有沙箱是 `這台主機沒有沙箱，宣告了 sandbox 的 server 不連線`，找不到 command、宣告的路徑不存在或不能開是 `找不到可執行的 …`、`sandbox 的路徑不存在：…`、`sandbox 不能開這個路徑：…`。宣告了 `sandbox` 的這幾種都不是下一點對話行程報的 `這個宿主沒有沙箱…`。
     - thread 組裝時：對話行程經組合行程向宿主 `open` 那一列的名字（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，見 [`host-mcp.md`](host-mcp.md)〈組合行程代發〉），連不上的每條 thread 各記一行 `[組裝] thread "…" 警告：<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`，原因句：http 的是宿主給的錯（連不上，或引用的憑證不在受管檔）；stdio 沒宣告 `sandbox` 的是宿主給的 `servers.<name> 不能用：這一列宣告了 guard 包裝；包裝還在對話行程那邊，宿主不重做，不連線`；宣告了 `sandbox` 的不送到宿主，是對話行程的 `這個宿主沒有沙箱，宣告了 sandbox 的 server 不連線`；這條對話沒有這一列的工具。
 - **寫了 `failOnStartupError: true` 的 MCP 列連不上**（跟 `single` 不同，是宣告的偏差）：
   - 兩種模式都不讓 serve 起不來：MCP 不在必掛名單裡，那一列掉了，其餘照樣起來。

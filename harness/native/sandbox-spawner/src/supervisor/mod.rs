@@ -3050,7 +3050,6 @@ mod tests {
         assert!(line.contains("\"role\":\"composition\""), "{lines}");
     }
 
-    /// 被隔離的組合行程不接試連：剛被隔離時交給它的改回排著，之後也不交給它。
     #[test]
     fn a_quarantined_composition_gives_back_its_mcp_probes_and_gets_no_more() {
         let (mut supervisor, ..) = with_a_pair("probe-quarantine", PairState::Bound);
@@ -3525,7 +3524,6 @@ mod tests {
             .collect()
     }
 
-    /// 前台重起後從頭編號：舊前台交出去、還在組合行程手上的試連回來時，不配新前台同號的那一次。
     #[test]
     fn an_mcp_probe_answer_for_an_old_front_is_not_given_to_the_new_one() {
         fn drain(supervisor: &mut Supervisor) {
@@ -3538,13 +3536,13 @@ mod tests {
         front_events(&mut supervisor);
         supervisor.mcp_probe(1, b"a".to_vec());
         drain(&mut supervisor);
-        let old = supervisor.mcp_probes[0].id;
+        let old = supervisor.mcp_probes[0].wire_id;
         let front = supervisor.front.as_ref().unwrap().pid;
         supervisor.on_exit(front, KILLED);
         front_events(&mut supervisor);
         supervisor.mcp_probe(1, b"b".to_vec());
         drain(&mut supervisor);
-        let new = supervisor.mcp_probes[0].id;
+        let new = supervisor.mcp_probes[0].wire_id;
         assert_ne!(old, new);
         let chan = &mut supervisor.compositions[0].proc.chan;
         for (id, outcome) in [

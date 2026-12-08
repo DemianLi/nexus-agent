@@ -39,10 +39,8 @@ pub(super) struct Composition {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct McpProbeRequest {
-    /// 前台編的號，回前台時帶回去。前台每次重起都從頭編，所以不拿來配組合行程的回答。
-    pub(super) request: u32,
-    /// 監督行程自己編的號，送給組合行程、配它的回答：整個監督行程裡不重複，舊前台交出去、還在組合行程手上的試連回來時配不上新前台的。
-    pub(super) id: u32,
+    pub(super) front_request: u32,
+    pub(super) wire_id: u32,
     pub(super) name: Vec<u8>,
     pub(super) handed_to: Option<i32>,
 }
@@ -498,16 +496,14 @@ impl Supervisor {
         }
         self.next_mcp_probe = self.next_mcp_probe.wrapping_add(1);
         self.mcp_probes.push(McpProbeRequest {
-            request,
-            id: self.next_mcp_probe,
+            front_request: request,
+            wire_id: self.next_mcp_probe,
             name,
             handed_to: None,
         });
         self.dispatch_mcp_probes();
     }
 
-    /// 還沒交出去的試連交給一個送過 `hello`、沒在收、沒被隔離的組合行程（第一個找到的）。一個都沒有就留著，等下一個組合行程送 `hello`。
-    /// 隔離的不交：宿主斷了它的連線、撤了身分，它連不回宿主，交給它的試連等到它結束才會改交。
     pub(super) fn dispatch_mcp_probes(&mut self) {
         let Some(composition) = self.compositions.iter_mut().find(|composition| {
             composition.proc.hello && composition.proc.stop.is_none() && !composition.quarantined
@@ -521,7 +517,7 @@ impl Supervisor {
         {
             composition.proc.chan.send(&encode_conversation_command(
                 &ConversationCommand::McpProbe {
-                    request: probe.id,
+                    request: probe.wire_id,
                     name: probe.name.clone(),
                 },
             ));
@@ -668,11 +664,11 @@ impl Supervisor {
                     if let Some(at) = self
                         .mcp_probes
                         .iter()
-                        .position(|probe| probe.id == id && probe.handed_to == Some(pid))
+                        .position(|probe| probe.wire_id == id && probe.handed_to == Some(pid))
                     {
                         let probe = self.mcp_probes.remove(at);
                         self.tell_front(&FrontEvent::McpProbed {
-                            request: probe.request,
+                            request: probe.front_request,
                             outcome,
                         });
                     }
