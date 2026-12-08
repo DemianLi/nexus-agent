@@ -25,7 +25,7 @@ import {
   type Json,
   type PairCallOptions,
 } from '@nexus/host-bridge';
-import { mcpHttpConnectionSchema } from '@nexus/plugin-mcp';
+import { MCP_HTTP_URL_PATTERN } from '@nexus/mcp-pool';
 import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/tools';
 
 const MCP_SERVICE = 'mcp/client';
@@ -237,7 +237,7 @@ export function withMcpUrlsHeldByHost<
     if (entry.name !== MCP_PLUGIN || !isRecord(entry.config)) return entry;
     const { connection } = entry.config;
     if (!isRecord(connection) || typeof connection.url !== 'string') return entry;
-    const url = mcpHttpConnectionSchema.shape.url.safeParse(connection.url).success
+    const url = MCP_HTTP_URL_PATTERN.test(connection.url)
       ? MCP_URL_HELD_BY_HOST
       : INVALID_MCP_URL_HELD_BY_HOST;
     return { ...entry, config: { ...entry.config, connection: { ...connection, url } } };
