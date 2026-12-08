@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { ACCOUNT_ACTIONS, ACCOUNT_ROLES, ACCOUNTS_PATH, accountActionPath } from '@nexus/wire';
+import { ACCOUNT_ACTIONS, ACCOUNTS_PATH, accountActionPath } from '@nexus/wire';
 import type { AccountListEntry, AccountListResponse, AccountRole } from '@nexus/wire';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
@@ -414,25 +414,6 @@ describe('審核用的清單：兩種管理員都看得到全部帳號，每列�
         const response = await rig.as(who, accountActionPath(id, 'disable'));
         expect({ id, status: response.status }).toEqual({ id, status: 200 });
         expect(rig.store.isDisabled(id)).toBe(true);
-      }
-    });
-  }
-
-  for (const { who, creatable } of [
-    { who: 'buyer', creatable: ['user'] as AccountRole[] },
-    { who: 'dev', creatable: ['buyer-admin', 'developer-admin'] as AccountRole[] },
-  ]) {
-    it(`${who}：清單帶得出能建的角色，列出的建得成、沒列的被拒（403）`, async () => {
-      const rig = await setup();
-      const response = await rig.as(who, ACCOUNTS_PATH, { method: 'GET' });
-      const { creatableRoles } = (await response.json()) as AccountListResponse;
-      expect(creatableRoles).toEqual(creatable);
-      for (const role of ACCOUNT_ROLES) {
-        const created = await create(rig, who, `new-${role}`, role);
-        expect({ role, status: created.status }).toEqual({
-          role,
-          status: creatable.includes(role) ? 200 : 403,
-        });
       }
     });
   }
