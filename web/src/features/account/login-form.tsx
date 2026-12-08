@@ -1,44 +1,15 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { login, tokenLogin, type Fetch, type LoginOutcome } from '@/features/account/api';
+import { login, type Fetch, type LoginOutcome } from '@/features/account/api';
 import { ACCOUNT_COPY } from '@/features/account/copy';
 import { Field, FormAlert } from '@/features/account/field';
 
-export type LoginMethod = 'password' | 'token';
-
-const METHOD: Readonly<
-  Record<
-    LoginMethod,
-    {
-      readonly label: string;
-      readonly autoComplete: string;
-      readonly missing: string;
-      readonly rejected: string;
-      readonly submit: (id: string, secret: string, fetch?: Fetch) => Promise<LoginOutcome>;
-    }
-  >
-> = {
-  password: {
-    label: ACCOUNT_COPY.password,
-    autoComplete: 'current-password',
-    missing: ACCOUNT_COPY.missingPassword,
-    rejected: ACCOUNT_COPY.loginFailed,
-    submit: login,
-  },
-  token: {
-    label: ACCOUNT_COPY.token,
-    autoComplete: 'one-time-code',
-    missing: ACCOUNT_COPY.missingToken,
-    rejected: ACCOUNT_COPY.tokenFailed,
-    submit: tokenLogin,
-  },
-};
-
-const FAILURE_TEXT: Readonly<Record<'throttled' | 'offline', string>> = {
-  throttled: ACCOUNT_COPY.throttled,
-  offline: ACCOUNT_COPY.offline,
-};
+function failureText(outcome: Exclude<LoginOutcome, { kind: 'ok' }>): string {
+  if (outcome.kind === 'throttled') return ACCOUNT_COPY.throttled;
+  if (outcome.kind === 'offline') return ACCOUNT_COPY.offline;
+  return ACCOUNT_COPY.loginFailed;
+}
 
 /**
  * 失敗時焦點留在原處（送出鈕送出中只是 `aria-disabled`，不會把焦點丟掉）；漏填的欄位把焦點移到第一個空的。
@@ -48,17 +19,14 @@ const FAILURE_TEXT: Readonly<Record<'throttled' | 'offline', string>> = {
  * @param notice - 從別處帶來、掛上時就要說的一句（改密碼時登入失效）。
  */
 export function LoginForm({
-  method = 'password',
   onSignedIn,
   fetch,
   notice,
 }: {
-  readonly method?: LoginMethod;
   readonly onSignedIn: (account: string, mustChangePassword: boolean) => void;
   readonly fetch?: Fetch;
   readonly notice?: string;
 }) {
-  const how = METHOD[method];
   const [id, setId] = useState('');
   const [secret, setSecret] = useState('');
   const [error, setError] = useState<string | undefined>(undefined);
@@ -86,7 +54,7 @@ export function LoginForm({
       return;
     }
     if (secret === '') {
-      setError(how.missing);
+      setError(ACCOUNT_COPY.missingPassword);
       secretRef.current?.focus();
       return;
     }
@@ -94,14 +62,14 @@ export function LoginForm({
     setPending(true);
     // 先清空：回來的若是同一句，報讀器才會再唸一次。
     setError(undefined);
-    void how.submit(account, secret, fetch).then((outcome) => {
+    void login(account, secret, fetch).then((outcome) => {
       busy.current = false;
       setPending(false);
       if (outcome.kind === 'ok') {
         onSignedIn(account, outcome.mustChangePassword);
         return;
       }
-      setError(outcome.kind === 'rejected' ? how.rejected : FAILURE_TEXT[outcome.kind]);
+      setError(failureText(outcome));
     });
   };
 
@@ -115,11 +83,11 @@ export function LoginForm({
         inputRef={idRef}
       />
       <Field
-        label={how.label}
+        label={ACCOUNT_COPY.password}
         value={secret}
         onChange={setSecret}
         type="password"
-        autoComplete={how.autoComplete}
+        autoComplete="current-password"
         inputRef={secretRef}
       />
       <FormAlert id={alertId} {...(error === undefined ? {} : { message: error })} />
