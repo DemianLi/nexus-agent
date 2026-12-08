@@ -1818,7 +1818,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const port = await freePort();
       const down = [
         '- insert:',
-        '    - id: mcp-down',
+        '    - id: mcp',
         "      name: '@nexus/plugin-mcp'",
         `      config: ${JSON.stringify({
           serverName: 'down',
@@ -1829,9 +1829,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const plain = await start([{ content: '好' }], down);
       await clientOf(await plain.loginUrl(1));
       await expect
-        .poll(() => startupRowLines(plain.log(), 'mcp-down').length, { timeout: 30_000 })
+        .poll(() => startupRowLines(plain.log(), 'mcp').length, { timeout: 30_000 })
         .toBe(1);
-      const expected = startupRowLines(plain.log(), 'mcp-down');
+      const expected = startupRowLines(plain.log(), 'mcp');
       expect(expected[0]).toContain('MCP 伺服器 "down"');
 
       const running = await start([{ content: '好' }, { content: '好' }], down, undefined, [], {
@@ -1842,17 +1842,18 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       });
       const client = await clientOf(await running.loginUrl(1));
       await expect
-        .poll(() => startupRowLines(running.log(), 'mcp-down').length, { timeout: 30_000 })
+        .poll(() => startupRowLines(running.log(), 'mcp').length, { timeout: 30_000 })
         .toBe(1);
       const lines = withoutLogPrefix(running.log());
-      const at = lines.findIndex((line) => line.startsWith('  mcp-down（'));
+      const at = lines.findIndex((line) => line.startsWith('  mcp（'));
       expect(lines[at - 1]).toMatch(/^警告：\d+ 則外掛掛上時交出的話：$/u);
-      expect(startupRowLines(running.log(), 'mcp-down')).toEqual(expected);
+      expect(startupRowLines(running.log(), 'mcp')).toEqual(expected);
       expect(running.log()).not.toContain('[MCP] 起動後經組合行程試連 MCP server 失敗');
+      expect(running.log()).not.toContain('v2 的列 id 要等於插件 id');
 
       expect(replies(await turn(client, 'thread-c1', '你好'))).toEqual(['好']);
       expect(replies(await turn(client, 'thread-c2', '你好'))).toEqual(['好']);
-      expect(startupRowLines(running.log(), 'mcp-down')).toHaveLength(1);
+      expect(startupRowLines(running.log(), 'mcp')).toHaveLength(1);
     }, 180_000);
 
     it('開關開，stdio 的列（宣告的偏差）：起動報一次宿主不包裝的原因，thread 組裝時照樣記同一句', async () => {
