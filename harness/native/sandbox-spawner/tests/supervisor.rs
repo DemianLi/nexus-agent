@@ -5388,9 +5388,9 @@ fn a_conversation_can_only_write_its_write_roots_its_tmpdir_and_sockets_in_the_r
     std::fs::write(&journal, b"").unwrap();
     std::fs::write(&key, b"{}").unwrap();
     let audit = h.dir.join("audit.jsonl");
-    // 別條對話的 socket。
-    let other = h.up("other");
-    assert_eq!(other.parent().unwrap(), run);
+    // 別條對話的 socket：測試自己在 run 綁一個、整條測試都留著，不靠另一條對話活到試刪的時候（它可能被逐出、socket 先被監督行程刪掉）。
+    let other = run.join("c18446744073709551615.sock");
+    let _other = UnixListener::bind(&other).unwrap();
     // 自己的程式所在的目錄（真的對話行程是 node 讀的 .js）：改不了旁邊的檔、也建不了新檔。正在跑的那支執行檔不拿來試：開它來寫是 ETXTBSY，輪不到 Landlock。
     let program = example("pgexec");
     assert!(program.exists());
