@@ -180,13 +180,13 @@ export function App({
   useEffect(() => {
     liveThread.current = choice.threadId;
   }, [choice.threadId]);
-  // 一個 App 一個 client：清單與對話走同一條線。放在這裡而不是 hook 裡，是因為清單不屬於任何一條 thread。
   const signOut = useCallback(() => {
     if (signedOutNow.current) return;
     signedOutNow.current = true;
     stashExpired({ threadId: liveThread.current, draft: liveDraft.current() });
     replaceLocation(LOGIN_URL);
   }, []);
+  // 一個 App 一個 client：清單與對話走同一條線。放在這裡而不是 hook 裡，是因為清單不屬於任何一條 thread。
   const connection = useMemo<AgentConnection>(
     () =>
       client === undefined
