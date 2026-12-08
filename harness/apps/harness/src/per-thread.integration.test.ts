@@ -23,7 +23,7 @@ import {
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 import { PAIR_ATTACH_METHOD, PairClient } from '@nexus/host-bridge';
-import { DEFAULT_REBIND_WAIT_MS } from '@nexus/plugin-mcp';
+import { DEFAULT_REBIND_WAIT_MS, publicToolName } from '@nexus/plugin-mcp';
 
 import {
   startLegacyHttp,
@@ -32,12 +32,14 @@ import {
 } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import type { RecordedRequest } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import {
+  answerResponse,
   createMuxFetch,
   createWireClient,
   decodeSseData,
   EMBED_PATH_PREFIX,
   emptyConversation,
   isApprovalPending,
+  QUESTION_PENDING_KIND,
   reduceConversation,
   uniformDecisions,
   WIRE_CHANNELS,
@@ -2168,6 +2170,263 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         expect(argvOf(pid)).not.toContain('--kernel');
       }
     }, 180_000);
+  },
+);
+
+describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
+  'per-thread：組合模式下的 MCP 行為同開關關（#3865）',
+  () => {
+    const MODES = [
+      ['開關關', false],
+      ['開關開', true],
+    ] as const;
+
+    const notesRow = (url: string, approval: Record<string, unknown>): string =>
+      [
+        '- insert:',
+        '    - id: mcp',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify({
+          serverName: 'notes',
+          approval,
+          connection: { transport: 'http', url },
+        })}`,
+        '',
+      ].join('\n');
+
+    const PING = publicToolName('notes', 'legacy.ping');
+
+    const toolCalls = (fixture: { requests: readonly RecordedRequest[] }): RecordedRequest[] =>
+      fixture.requests.filter((request) => request.rpcMethods.includes('tools/call'));
+
+    const toolText = (state: ConversationState): string =>
+      JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'));
+
+    const finished = (state: ConversationState): boolean =>
+      state.status === 'idle' && replies(state).includes('收工');
+
+    async function drive(client: WireClient, thread: string, text: string) {
+      const events = await client.openEvents(thread);
+      await client.runStart(thread, text);
+      const session = { state: emptyConversation() };
+      const until = async (done: (state: ConversationState) => boolean): Promise<void> => {
+        while (!done(session.state)) {
+          const next = await events.next();
+          if (next.done === true) throw new Error('下行斷了，還沒走到');
+          session.state = reduceConversation(session.state, next.value);
+        }
+      };
+      const close = async (): Promise<void> => {
+        await events.return?.(undefined);
+      };
+      return { session, until, close };
+    }
+
+    async function serveWith(
+      composition: boolean,
+      turns: readonly ScriptedTurn[],
+      row: string,
+    ): Promise<{ running: Running; client: WireClient }> {
+      const running = await start(turns, row, undefined, [], { composition });
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const client = await clientOf(await running.loginUrl(1));
+      if (composition) {
+        await expect
+          .poll(() => childrenRunning(running.child.pid!, 'nexus-composition').length, {
+            timeout: 30_000,
+          })
+          .toBeGreaterThan(0);
+      }
+      return { running, client };
+    }
+
+    it.each(MODES)(
+      '%s：要問的工具先問，核准前 server 沒收到 tools/call，核准後才收到、結果回得來',
+      async (_label, composition) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const { client } = await serveWith(
+          composition,
+          [
+            {
+              content: '',
+              toolCalls: [{ name: 'mcp__notes__fetch_release_note', args: { topic: '核准' } }],
+            },
+            { content: '收工' },
+          ],
+          notesRow(fixture.url, { default: 'ask' }),
+        );
+        const run = await drive(client, 'thread-mcp-ask', '查');
+        await run.until((now) => now.pendings.some(isApprovalPending) || finished(now));
+        const approval = approvalAt(run.session.state.pendings);
+        expect(approval.actions.map((action) => action.name)).toEqual([
+          'mcp__notes__fetch_release_note',
+        ]);
+        expect(toolCalls(fixture)).toEqual([]);
+        expect(
+          await client.inputRespond('thread-mcp-ask', {
+            namespace: [...approval.namespace],
+            interrupt_id: approval.interruptId,
+            response: uniformDecisions(approval, 'approve'),
+          }),
+        ).not.toHaveProperty('error');
+        await run.until(finished);
+        await run.close();
+        expect(toolText(run.session.state)).toContain('核准｜');
+        expect(toolCalls(fixture)).toHaveLength(1);
+      },
+      180_000,
+    );
+
+    it.each(MODES)(
+      '%s：豁免名單上的工具不問、直接叫到 server；名單外的照 default 問',
+      async (_label, composition) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const { client } = await serveWith(
+          composition,
+          [
+            { content: '', toolCalls: [{ name: PING, args: {} }] },
+            {
+              content: '',
+              toolCalls: [{ name: 'mcp__notes__fetch_release_note', args: { topic: '豁免' } }],
+            },
+            { content: '收工' },
+          ],
+          notesRow(fixture.url, { default: 'ask', exempt: ['legacy.ping'] }),
+        );
+        const run = await drive(client, 'thread-mcp-exempt', '查');
+        await run.until((now) => now.pendings.some(isApprovalPending) || finished(now));
+        const approval = approvalAt(run.session.state.pendings);
+        expect(approval.actions.map((action) => action.name)).toEqual([
+          'mcp__notes__fetch_release_note',
+        ]);
+        expect(toolText(run.session.state)).toContain('pong');
+        expect(toolCalls(fixture)).toHaveLength(1);
+        await client.inputRespond('thread-mcp-exempt', {
+          namespace: [...approval.namespace],
+          interrupt_id: approval.interruptId,
+          response: uniformDecisions(approval, 'approve'),
+        });
+        await run.until(finished);
+        await run.close();
+        expect(toolText(run.session.state)).toContain('豁免｜');
+        expect(toolCalls(fixture)).toHaveLength(2);
+      },
+      180_000,
+    );
+
+    it.each(MODES)(
+      '%s：宿主被殺、監督行程重起它之後，同一條 thread 再叫一次拿得到結果',
+      async (_label, composition) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const call = (topic: string): ScriptedTurn[] => [
+          {
+            content: '',
+            toolCalls: [{ name: 'mcp__notes__fetch_release_note', args: { topic } }],
+          },
+          { content: '收工' },
+        ];
+        const { running, client } = await serveWith(
+          composition,
+          [...call('第一次'), ...call('重連後')],
+          notesRow(fixture.url, { default: 'allow' }),
+        );
+        const supervisor = running.child.pid!;
+        expect(toolText(await turn(client, 'thread-mcp-reconnect', '查'))).toContain('第一次｜');
+        const [host] = childrenRunning(supervisor, 'nexus-host');
+        expect(host).toBeDefined();
+        signalPid(host!, 'SIGKILL');
+        await expect
+          .poll(() => childrenRunning(supervisor, 'nexus-host').filter((pid) => pid !== host), {
+            timeout: 30_000,
+          })
+          .toHaveLength(1);
+        const again = await turn(client, 'thread-mcp-reconnect', '再查');
+        expect(toolText(again)).toContain('重連後｜');
+        expect(toolCalls(fixture)).toHaveLength(2);
+      },
+      180_000,
+    );
+
+    it.each(MODES)(
+      '%s：server 反問（elicitation）出成問答卡，答了之後 server 收到 accept 與答案',
+      async (_label, composition) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const { client } = await serveWith(
+          composition,
+          [
+            { content: '', toolCalls: [{ name: 'mcp__notes__ask_form', args: {} }] },
+            { content: '收工' },
+          ],
+          notesRow(fixture.url, { default: 'allow' }),
+        );
+        const thread = 'thread-mcp-elicit';
+        const run = await drive(client, thread, '填');
+        await run.until((now) => now.status === 'awaiting-input' || finished(now));
+        const pending = run.session.state.pendings[0];
+        if (pending?.kind !== QUESTION_PENDING_KIND) {
+          throw new Error(`不是問答卡：${JSON.stringify(pending)}`);
+        }
+        expect(pending.origin).toMatchObject({
+          kind: 'mcp-elicitation',
+          server: 'notes',
+          tool: 'ask_form',
+        });
+        const answers = [
+          { id: 'profile/name', selected: [], custom: '阿明' },
+          { id: 'profile/color', selected: ['藍'] },
+          { id: 'profile/age', selected: [], custom: '7' },
+          { id: 'profile/vip', selected: ['是'] },
+        ];
+        expect(
+          JSON.stringify(
+            await client.inputRespond(thread, {
+              namespace: [...pending.namespace],
+              interrupt_id: pending.interruptId,
+              response: answerResponse(answers),
+            }),
+          ),
+        ).not.toContain('invalid_argument');
+        await run.until(finished);
+        await run.close();
+        expect(toolText(run.session.state)).toContain('profile=accept');
+        expect(toolText(run.session.state)).toContain('阿明');
+      },
+      180_000,
+    );
+
+    it.each(MODES)(
+      '%s：網址的 query 帶 token：照常叫得到 server；開關開時葉子手上只有占位網址，叫得到代表宿主用的是真網址，日誌裡沒有 token',
+      async (_label, composition) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const secret = 'FAKE-url-token-0123456789';
+        const url = new URL(fixture.url);
+        url.searchParams.set('token', secret);
+        const { running, client } = await serveWith(
+          composition,
+          [
+            {
+              content: '',
+              toolCalls: [{ name: 'mcp__notes__fetch_release_note', args: { topic: '網址' } }],
+            },
+            { content: '收工' },
+          ],
+          notesRow(url.href, { default: 'allow' }),
+        );
+        const state = await turn(client, 'thread-mcp-url', '查');
+        expect(replies(state)).toContain('收工');
+        expect(toolText(state)).toContain('網址｜');
+        expect(toolCalls(fixture)).toHaveLength(1);
+        if (composition) expect(running.log()).not.toContain(secret);
+      },
+      180_000,
+    );
   },
 );
 
