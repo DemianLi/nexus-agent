@@ -1975,7 +1975,7 @@ nexus-agent serve --process-model per-thread
   `plugin-journal.jsonl`、`config-hash-key.json` 對話行程都寫不到。**讀不收**：對話行程仍讀得到憑證與別條對話的日誌（收讀是 [#2571](https://github.com/DemianLi/nexus-agent/issues/2571) 之後的事）。
   - 寫根由啟動器在換成監督行程之前解好、建好（0700），各帶一個 `--conversation-write`；建不出來的不列，對話行程寫那裡時被拒。改了 `--session-log`、`tool-result-stash` 的 `root` 或 `--workspace`，重啟 serve 才算進去。
   - **每個對話行程有自己的暫存目錄**：`run/t<序號>`（0700），設成它的 `TMPDIR`，行程收掉時監督行程整個刪掉；上一個監督行程沒收完的，下次起動時刪。對話行程與它起的子行程（spawner、ripgrep、stdio 的 MCP server）都繼承這個 `TMPDIR` 與寫入限制，寫不進系統的 `/tmp`。
-    因為 spawner 的控制 socket 放在這裡，`run/` 的路徑比以前多要 3 個字元的餘裕：home 長到 `run/` 加 32 個字元放不進 108 bytes 時，監督行程起動就停（`--run-dir 太長`）。
+    spawner 的控制 socket 放在這裡，所以 `run/` 的路徑加 32 個字元（`/t<序號>/s<6 碼>/s`）要放得進 108 bytes，放不進時監督行程起動就停（`--run-dir 太長`）。
   - 起動時多一行講對話行程：`對話行程：寫入受 Landlock 限制（ABI 6），只准寫進寫根`。核心沒有 Landlock，或 ABI 不到 6（6.12 之前的核心）時，對話行程**照起**，這一行改講沒有限制或只有部分強制，
     監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-landlock","abi":3,"status":"partial"}`（沒有 Landlock 是 `"abi":0,"status":"none"`）。解析監督行程稽核的腳本要放過這一種 `event`。
   - 寫根有一個打不開（例如起動後被刪掉），新的對話行程起不來（稽核的 `error` 是「對話行程的 Landlock 規則建不起來」），不會不設限地照起。
