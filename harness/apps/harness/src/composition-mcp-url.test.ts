@@ -36,7 +36,6 @@ function patchFor(url: string): string {
   return file;
 }
 
-/** 物件圖裡每一個字串（含 Map、陣列、巢狀物件），走過的不重走。 */
 function stringsIn(value: unknown, seen = new Set<unknown>()): string[] {
   if (typeof value === 'string') return [value];
   if (typeof value !== 'object' || value === null || seen.has(value)) return [];
