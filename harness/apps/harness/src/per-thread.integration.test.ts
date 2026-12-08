@@ -1296,7 +1296,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(replies(await turn(client, 'thread-f2', '你好'))).toEqual(['好']);
     expect(assemblyDrops(running.log(), 'thread-f1')).toHaveLength(1);
     expect(assemblyDrops(running.log(), 'thread-f2')).toHaveLength(1);
-    // 起動那一次只報一次：兩條 thread 組完之後，起動報告那一行仍然只有一行。
     expect(lines(running.log()).filter((line) => line.startsWith('  mcp-must（'))).toHaveLength(1);
   }, 180_000);
 

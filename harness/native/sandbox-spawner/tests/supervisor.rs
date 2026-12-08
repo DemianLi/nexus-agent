@@ -308,7 +308,6 @@ impl Harness {
         });
     }
 
-    /// 等到 `request` 的 `mcp-probed`，回它的結果；中間的 `up`、`down` 略過。
     fn mcp_probed(&mut self, request: u32) -> McpProbeOutcome {
         loop {
             match self.event() {
@@ -3818,7 +3817,6 @@ fn an_approval_for_a_composition_that_is_stopping_is_answered_at_once() {
     kill(pid, libc::SIGKILL);
 }
 
-/// 沒帶 `--host-socket` 的組合行程回的那一句：測試裡的監督行程不起宿主。
 const NO_HOST: &str = "組合行程沒帶 --host-socket，沒有宿主可問";
 
 fn failed_with(outcome: &McpProbeOutcome) -> (String, String) {
@@ -3840,7 +3838,6 @@ fn an_mcp_probe_without_composition_is_answered_at_once() {
     assert!(message.contains("--composition"), "{message}");
 }
 
-/// 還沒有組合行程（預熱池是 0）：排著，第一個組合行程送 `hello` 才交出去，它的回答原樣轉回前台。
 #[test]
 fn an_mcp_probe_waits_for_a_composition_and_its_answer_comes_back() {
     let mut h = Harness::start(paired());
@@ -3852,7 +3849,6 @@ fn an_mcp_probe_waits_for_a_composition_and_its_answer_comes_back() {
     );
 }
 
-/// 交出去的組合行程在回答之前就沒了：改交下一個組合行程，前台只收到一次回答。
 #[test]
 fn an_mcp_probe_is_handed_on_when_its_composition_dies_before_answering() {
     let mut h = Harness::start(paired());

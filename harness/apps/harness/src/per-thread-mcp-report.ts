@@ -5,8 +5,6 @@
  * - 組合模式開著（{@link startCompositionMcpReport}）：宿主的 `mcp/client` 只收組合行程，前台改經監督行程請一個組合行程代開，只送名字
  *   （{@link compositionProbeBridge}）。只報一次由前台保證：前台只組這一次，監督行程不對每個組合行程廣播。
  *
- * 兩支都由前台組一次、用 {@link mcpReportLines} 排版，原因句都是宿主給的。
- *
  * **跟 single 的差別**：single 在開始聽之前報，這裡在之後；宿主的取用最多等 5 秒，慢起的 server 報的是 `still connecting`。
  * 見 `docs/operations.md`〈行程模型：`single` 與 `per-thread`〉。
  *

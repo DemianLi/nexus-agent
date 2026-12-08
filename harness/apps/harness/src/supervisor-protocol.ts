@@ -55,7 +55,8 @@ export type ConversationCommand =
 
 /**
  * 向宿主 `open` 一台 MCP server 一次的結果。`ready`：清單文件的 `warning` 是 `null`；`warning`：清單文件帶連不上的原因；
- * `failed`：宿主的 `open` 以錯誤結束（`code` 是宿主的錯誤碼），或在 `ready` 之前就收尾。字都是宿主給的。
+ * `failed`：宿主的 `open` 以錯誤結束（`code` 與 `message` 原樣是宿主的），或沒拿到宿主的清單（在 `ready` 之前收尾、清單解不開、名字不是 UTF-8、`open` 超過一框、沒有宿主或組合行程可問），
+ * 這幾種的字是組合行程或監督行程給的。
  */
 export type McpProbeOutcome =
   | { readonly kind: 'ready' }

@@ -207,7 +207,6 @@ struct Composition {
     host: Option<HostLink>,
     /// 葉子經橋叫 `mcp_*`、這裡代發宿主的 `mcp/client`：帶 `--host-socket` 才收這幾個 method。
     mcp: McpPort,
-    /// 前台經監督行程要的 MCP 試連（[`mcp_probe`]）：跟葉子的綁定分開，葉子斷線不影響。
     probe: McpProbe,
     term: OwnedFd,
     /// 收到監督行程的 `hello` 了。

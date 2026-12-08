@@ -71,7 +71,8 @@ pub enum McpProbeOutcome {
     Ready,
     /// 宿主送了 `ready`，清單文件帶 `warning`（連不上的原因，UTF-8）。
     Warning { message: Vec<u8> },
-    /// 宿主的 `open` 以錯誤結束，或在 `ready` 之前就收尾：`code` 是宿主的錯誤碼（例如 `service_error`），`message` 是宿主給的那句（都是 UTF-8）。
+    /// 宿主的 `open` 以錯誤結束：`code` 是宿主的錯誤碼（例如 `service_error`），`message` 是宿主給的那句。沒拿到宿主的清單（在 `ready` 之前收尾、
+    /// 清單解不開、名字不是 UTF-8、`open` 超過一框、沒有宿主或組合行程可問）時，字是組合行程或監督行程給的。兩格都是 UTF-8。
     Failed { code: Vec<u8>, message: Vec<u8> },
 }
 

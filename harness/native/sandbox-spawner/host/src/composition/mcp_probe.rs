@@ -1,11 +1,9 @@
-//! 起動時報連不上的 MCP server（組合模式，#3814）：前台經監督行程送來 `mcp_probe{request, name}`（[`ConversationCommand::McpProbe`]），
+//! 起動時報連不上的 MCP server（組合模式，#3814）：前台經監督行程送來 `mcp-probe{request, name}`（[`ConversationCommand::McpProbe`]），
 //! 這裡用組合行程自己在宿主上的連線（[`HostLink`]，身分是 `Role::Composition`）對宿主的 `mcp/client` 發一次 `open{name}`，
-//! 等到 `ready`（照清單文件的 `warning` 分連得上、連不上）或錯誤，就取消那一次 `open`、回 `mcp_probed`。
+//! 等到 `ready` 就取消那一次 `open`（照清單文件的 `warning` 分連得上、連不上），宿主回錯就帶錯，都回 `mcp-probed`。
 //!
 //! - 跟葉子的綁定（[`super::mcp_port::McpPort`]）分開放：那邊在葉子斷線時整個清掉，試連不跟著葉子走。宿主那一條上來的事先經這裡挑走自己的，
 //!   其餘原樣交給 `McpPort`；[`HostEvent::Down`] 兩邊都要。
-//! - 宿主還沒連上（或連線忙）時排著，連上再送；宿主斷線時送出去還沒結果的那幾次重新排，連回來再送一次（`open` 再取消，沒有副作用）。
-//! - 字原樣帶宿主的：錯誤碼與訊息、清單文件的 `warning`，前台照它們組那一行，跟不在組合模式時經宿主報的同一個來源。
 //!
 //! [`ConversationCommand::McpProbe`]: nexus_sandbox_spawner::supervisor_protocol::ConversationCommand::McpProbe
 
@@ -24,9 +22,7 @@ struct InFlight {
 
 #[derive(Default)]
 pub struct McpProbe {
-    /// 還沒送出去的（宿主沒連上或忙），先來的在前。
     queued: VecDeque<(u32, Vec<u8>)>,
-    /// 宿主那一次 `open` 的編號 → 這一次試連。
     in_flight: HashMap<u64, InFlight>,
     done: Vec<(u32, McpProbeOutcome)>,
 }
@@ -38,7 +34,6 @@ fn failed(code: &str, message: impl Into<String>) -> McpProbeOutcome {
     }
 }
 
-/// `ready` 時的清單文件（`{"tools":…,"warning":"…"|null,…}`）：`warning` 是字串就是連不上。
 fn outcome_of(document: &str) -> McpProbeOutcome {
     match serde_json::from_str::<Value>(document) {
         Ok(Value::Object(fields)) => match fields.get("warning") {
@@ -54,12 +49,10 @@ fn outcome_of(document: &str) -> McpProbeOutcome {
 }
 
 impl McpProbe {
-    /// 監督行程交來一次試連。
     pub fn ask(&mut self, request: u32, name: Vec<u8>) {
         self.queued.push_back((request, name));
     }
 
-    /// 排著的送出去：宿主連上了才送，送不出去（沒連上、忙）就留著下一圈再試。名字不是 UTF-8 當場回錯。
     pub fn send(&mut self, link: &mut HostLink) {
         while let Some((request, name)) = self.queued.pop_front() {
             let Ok(text) = std::str::from_utf8(&name) else {
@@ -98,7 +91,6 @@ impl McpProbe {
         }
     }
 
-    /// 宿主那一條上來的事：挑走自己那幾次的，其餘照原樣回給呼叫端（交給葉子的綁定）。`Down` 兩邊都要。
     pub fn on_host(&mut self, events: Vec<HostEvent>, link: &mut HostLink) -> Vec<HostEvent> {
         let mut rest = Vec::with_capacity(events.len());
         for event in events {
@@ -140,7 +132,6 @@ impl McpProbe {
         rest
     }
 
-    /// 有結果的，交給組合行程回監督行程。
     pub fn take_done(&mut self) -> Vec<(u32, McpProbeOutcome)> {
         std::mem::take(&mut self.done)
     }
@@ -156,7 +147,6 @@ mod tests {
     use std::os::unix::net::UnixStream;
     use std::time::Instant;
 
-    /// 宿主那一側讀到的下一次 `open`：回編號與 payload。
     fn expect_open(host: &mut UnixStream) -> (u64, Value) {
         match read_hello(host) {
             ClientMessage::Call {

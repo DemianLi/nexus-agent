@@ -197,7 +197,6 @@ describe('mcpReportLines', () => {
   });
 });
 
-/** 經組合行程代開的門面，交給插件真的那一層（`HostMcpClient`）開：它丟的錯就是那一列警告裡的原因。 */
 async function openThrough(outcome: McpProbeOutcome): Promise<unknown> {
   const asked: string[] = [];
   const bridge = compositionProbeBridge((name) => {
