@@ -25,9 +25,11 @@ import {
   type Json,
   type PairCallOptions,
 } from '@nexus/host-bridge';
+import { MCP_HTTP_URL_PATTERN } from '@nexus/mcp-pool';
 import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/tools';
 
 const MCP_SERVICE = 'mcp/client';
+const MCP_PLUGIN = '@nexus/plugin-mcp';
 
 export const MCP_OPEN_METHOD = 'mcp_open';
 export const MCP_CALL_METHOD = 'mcp_call';
@@ -217,4 +219,26 @@ export function compositionMcpInterface(name: string): unknown {
   }
   if (name === MCP_CREDENTIALS_SERVICE) return { resolve: () => CREDENTIAL_HELD_BY_HOST };
   return undefined;
+}
+
+export const MCP_URL_HELD_BY_HOST = 'https://url-held-by-the-host.invalid/';
+
+const INVALID_MCP_URL_HELD_BY_HOST = 'url-held-by-the-host';
+
+/**
+ * @returns 新陣列：`@nexus/plugin-mcp` 列的 `connection.url` 換成占位值，原網址過得了 `MCP_HTTP_URL_PATTERN` 的換成
+ *   `MCP_URL_HELD_BY_HOST`，過不了的換成一樣過不了的值；其餘列原樣回同一個物件，傳入的條目不改。
+ */
+export function withMcpUrlsHeldByHost<
+  T extends { readonly name: string; readonly config?: unknown },
+>(entries: readonly T[]): T[] {
+  return entries.map((entry) => {
+    if (entry.name !== MCP_PLUGIN || !isRecord(entry.config)) return entry;
+    const { connection } = entry.config;
+    if (!isRecord(connection) || typeof connection.url !== 'string') return entry;
+    const url = MCP_HTTP_URL_PATTERN.test(connection.url)
+      ? MCP_URL_HELD_BY_HOST
+      : INVALID_MCP_URL_HELD_BY_HOST;
+    return { ...entry, config: { ...entry.config, connection: { ...connection, url } } };
+  });
 }
