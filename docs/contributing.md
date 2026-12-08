@@ -8,7 +8,7 @@ PR 標題與內文、分支、技術實現標準、ADR 與註解的規則。程�
 feature/*  --squash-->  develop  --merge commit-->  main  --workflow_dispatch-->  Release
 ```
 
-兩條分支都只走 PR、`gate` 綠才能合，禁止 force push 與刪除，無人可繞過；`develop` 要求 strict。規則快照見 [`.github/rulesets/README.md`](../.github/rulesets/README.md)。分支命名 `<type>/<kebab-case>`，type 同下面的標題。
+兩條分支都只走 PR、`gate` 綠才能合，禁止 force push 與刪除，無人可繞過；兩條都不要求 strict（`develop` 要不要同步由 `merge_check.py` 判）。規則快照見 [`.github/rulesets/README.md`](../.github/rulesets/README.md)。分支命名 `<type>/<kebab-case>`，type 同下面的標題。
 
 ## PR 標題
 
