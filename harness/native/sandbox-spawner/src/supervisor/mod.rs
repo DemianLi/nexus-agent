@@ -4205,6 +4205,7 @@ mod tests {
         let events = dir.join("memory.events");
         std::fs::write(&events, "oom_kill 0\n").unwrap();
         let run = dir.join("run");
+        std::fs::DirBuilder::new().mode(0o700).create(&run).unwrap();
         let mut supervisor =
             assembled(run.to_str().unwrap(), "/bin/true", &["--warm", "0"], &audit);
         supervisor.oom = OomCounter::at(Some(events));

@@ -1116,6 +1116,24 @@ describe('conversationWriteRoots', () => {
     expect(roots.some((root) => root.endsWith('relative'))).toBe(false);
   });
 
+  it('tool-result-stash 那一列關掉時它的 root 不列，列預設的根', () => {
+    const home = temps.tempDir('process-launcher-home-');
+    const custom = join(temps.tempDir('process-launcher-stash-'), 'stash');
+    const entry = { name: '#settings/tool-result-stash', config: { root: custom } };
+    const rootsOf = (disabled: boolean): string[] =>
+      conversationWriteRoots({
+        home,
+        env: { NEXUS_AGENT_HOME: home },
+        entries: [{ ...entry, disabled }],
+        workspace: undefined,
+        sessionLog: undefined,
+      });
+    expect(rootsOf(false)).toContain(custom);
+    const off = rootsOf(true);
+    expect(off).not.toContain(custom);
+    expect(off).toContain(join(home, 'tool-results'));
+  });
+
   it('附件與縮圖快取的名字跟存放它們的模組一樣', () => {
     expect(ATTACHMENTS_ROOT_NAME).toBe(ATTACHMENTS_DIR_NAME);
     expect(requestImagesRootOf('/h').startsWith(join('/h', CACHE_ROOT_NAME) + '/')).toBe(true);
