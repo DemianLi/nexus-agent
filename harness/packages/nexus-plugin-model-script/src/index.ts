@@ -12,8 +12,8 @@
  *       - { content: '好。' }
  * ```
  *
- * single 與 per-thread 下也可以 `insert` 另一列、再把選擇列 `agent-default-model` 的 `provider` 指過去；組合模式下這樣不行
- * （內核只收列 id 等於 manifest id 的 v2 列），見 #3833。
+ * single 與沒開 `composition` 的 per-thread 下也可以 `insert` 另一列、再把選擇列 `agent-default-model` 的 `provider` 指過去；組合模式下這樣不行
+ * （模型列照內核的規則，列 id 要等於 manifest id），見 #3833。
  *
  * 腳本是資料：`content`、可選的 `toolCalls`（`name`／`args`／`id`）、`usage`、`error`、`tokenDelayMs`，欄位照宿主的 `ScriptedChatModel`。
  *

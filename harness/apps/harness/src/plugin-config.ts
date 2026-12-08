@@ -1024,7 +1024,7 @@ function bindToTree(
       return registerFolded(registry, contributions, { id, module: bridge[BRIDGE].module });
     },
     ...(contributions.modelServices !== undefined && {
-      [MODEL_SERVICES]: { rowId: id, services: contributions.modelServices },
+      [MODEL_SERVICES]: { rowId: id, config: entry.config, services: contributions.modelServices },
     }),
   };
   return { ...entry, plugin };
@@ -1032,9 +1032,11 @@ function bindToTree(
 
 const MODEL_SERVICES = Symbol.for('nexus.model-row-services');
 
-/** 樹上綁給某一列的模型服務，記著是綁給哪一列的。 */
+/** 樹上綁給某一列的模型服務，記著是綁給哪一列、照哪一份 config 建的。 */
 interface BoundModelServices {
   readonly rowId: string;
+  /** 綁定那一刻條目上的 config 物件：條目換了 config（同一個物件以外的任何值），這一份就不是它的。 */
+  readonly config: unknown;
   readonly services: ModelRowServices;
 }
 
@@ -1047,8 +1049,7 @@ export interface ModelRow {
 /**
  * 這一列是不是模型供應端（manifest 宣告提供 `MODEL_ROW_SERVICES` 之一），是的話它的服務。
  *
- * - **樹上綁過的列**：組 thread 的臨界區裡取的那一份（`plugin-host.ts` 的 `assignModelServices`）。只認綁給同一個列 id 的：
- *   抄一列的條目、換了 id 與 config（例如 `fixtures.ts` 的 `withScriptedModel`），條目上還帶著原列的服務，那份不是這一列的，照沒有樹的那條路建。
+ * - **樹上綁過的列**：組 thread 的臨界區裡取的那一份（`plugin-host.ts` 的 `assignModelServices`）。只認綁給同一個列 id、同一份 config 的。
  * - **沒有樹的清單**（手搭清單的測試、`shippedPlugins()`）：沒有樹可讀，就地呼叫模組的 `apply` 一次，設定照 manifest 的 `config` 解。
  *   這些供應端的 `apply` 不取 handle、不登記東西，只回服務。
  *
@@ -1061,7 +1062,11 @@ export function modelRowOf(entry: PluginEntry): ModelRow | undefined {
   if (meta === undefined) return undefined;
   if (!MODEL_ROW_SERVICES.some(({ name }) => meta.provides.includes(name))) return undefined;
   const bound = (entry.plugin as { [MODEL_SERVICES]?: BoundModelServices })[MODEL_SERVICES];
-  if (bound !== undefined && bound.rowId === (entry.id ?? meta.manifest.id)) {
+  if (
+    bound !== undefined &&
+    bound.rowId === (entry.id ?? meta.manifest.id) &&
+    bound.config === entry.config
+  ) {
     return { manifestId: meta.manifest.id, services: bound.services };
   }
   const parsed = meta.manifest.config.safeParse(entry.config ?? {});

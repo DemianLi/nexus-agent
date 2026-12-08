@@ -553,8 +553,7 @@ export class LeafTree implements FunctionPluginHost {
   /**
    * 模型供應端那幾列（`plugin-host.ts` 的 `MODEL_ROW_SERVICES`）在組合模式下**不送內核**，在這個行程裡就地 `apply`，宿主照列 id 讀它們的服務。
    *
-   * 送內核不行：出貨清單上兩列都提供 `model.provider`，內核拒後來的那一列，而提交是整棵原子的，整份 v2 的列跟著退回；
-   * `ModelPort` 也還沒有過橋的形狀。組合模式下這兩列怎麼跑在 #3833 定；在那之前模型在對話行程裡建。
+   * 送內核不行：出貨清單上兩列都提供 `model.provider`，內核拒後來的那一列，而提交是整棵原子的，整份 v2 的列跟著退回。
    */
   #modelRowVerdict(row: TreeRowInput): RowVerdict {
     if (row.disabled) return { kind: 'off' };
@@ -567,6 +566,9 @@ export class LeafTree implements FunctionPluginHost {
         message: `${row.id} 是模型供應端卻沒有帶 manifest 或 apply`,
       };
     }
+    const checked = checkKernelRow(row);
+    if ('rejected' in checked)
+      return { kind: 'dropped', stage: 'apply', message: checked.rejected };
     try {
       const config: unknown = manifest.config.parse(row.config ?? {});
       const provided: unknown = (module['apply'] as (...args: unknown[]) => unknown)(

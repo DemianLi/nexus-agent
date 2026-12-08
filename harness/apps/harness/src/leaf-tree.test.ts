@@ -1,4 +1,5 @@
-import { MODEL_PROVIDER_SERVICE } from '@nexus/model';
+import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
+import * as livePlugin from '@nexus/plugin-model-live';
 import * as scriptPlugin from '@nexus/plugin-model-script';
 import { describe, expect, it } from 'vitest';
 
@@ -225,10 +226,25 @@ describe('組合模式的模型列', () => {
         return Promise.resolve();
       },
     });
-    const snapshot = await sync(tree, [modelRow('cli-script'), modelRow('test-script')]);
+    const live = row('live-model', {
+      contract: 'v2',
+      manifest: livePlugin.manifest as never,
+      leafModule: livePlugin,
+      provides: [MODEL_PROVIDER_SERVICE.name, MODEL_CATALOG_SERVICE.name],
+    });
+    const snapshot = await sync(tree, [live, modelRow('cli-script')]);
     expect(commits.flat().map((row) => row.manifest.name)).toEqual([]);
+    expect(active(snapshot.verdict('live-model')).modelServices?.provider).toBeDefined();
     expect(active(snapshot.verdict('cli-script')).modelServices?.provider).toBeDefined();
-    expect(active(snapshot.verdict('test-script')).modelServices?.provider).toBeDefined();
+  });
+
+  it('列 id 不等於 manifest id（另插一列腳本）：掉在 apply，照內核的規則指名插件 id；cli-script 照常', async () => {
+    const snapshot = await sync(new LeafTree(), [modelRow('cli-script'), modelRow('test-script')]);
+    expect(active(snapshot.verdict('cli-script')).modelServices?.provider).toBeDefined();
+    expect(snapshot.verdict('test-script')).toMatchObject({ kind: 'dropped', stage: 'apply' });
+    expect(droppedMessage(snapshot.verdict('test-script'))).toMatch(
+      /v2 的列 id 要等於插件 id（cli-script），這一列的 id 是 test-script/,
+    );
   });
 
   it('停用的模型列是 off', async () => {
