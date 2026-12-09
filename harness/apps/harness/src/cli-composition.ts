@@ -75,12 +75,13 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   const { tree, threadId, env, log } = options;
   const startupMs = options.startupMs ?? COMPOSITION_STARTUP_MS;
   const stopMs = options.stopMs ?? COMPOSITION_STOP_MS;
+  const binary = options.binary ?? resolveCompositionBinary(env);
   const dir = mkdtempSync(join(tmpdir(), 'nxc-'));
   const treeFile = join(dir, 'tree.json');
   writeKernelTreeFile(treeFile);
   const pairSocket = join(dir, 'pair.sock');
   const child: ChildProcessWithoutNullStreams = spawn(
-    options.binary ?? resolveCompositionBinary(env),
+    binary,
     [
       '--socket',
       join(dir, 'front.sock'),
