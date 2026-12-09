@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -122,6 +123,22 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
     cli.child.kill('SIGKILL');
     await cli.exited;
     await until('組合行程結束', () => !alive(composition!));
+  }, 120_000);
+
+  it('起動失敗：組合行程收掉、暫存目錄移除、退出碼 1', async () => {
+    const home = await freshHome();
+    const leftovers = (): string[] =>
+      readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'));
+    const before = leftovers();
+    const failed = await runOnce(home, [
+      '--composition',
+      '--resume',
+      join(home, '沒有這個目錄'),
+      '你好',
+    ]);
+    expect(failed.code).toBe(1);
+    expect(failed.stderr).not.toContain('橋斷了');
+    expect(leftovers()).toEqual(before);
   }, 120_000);
 
   it('組合行程先死：橋斷，CLI 以 70 結束，不掛住', async () => {
