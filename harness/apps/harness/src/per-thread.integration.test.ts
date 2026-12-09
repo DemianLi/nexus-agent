@@ -78,7 +78,7 @@ import { composeEntries, defaultSources } from './plugin-config.js';
 import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
-import { HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
+import { CACHE_ROOT_NAME, HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { measureDurability } from './measure/session-log-durability.js';
@@ -1234,8 +1234,15 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       const audit = await readFile(join(running.home, SUPERVISOR_AUDIT_FILE), 'utf8').catch(
         () => '（沒有稽核檔）',
       );
+      const servers = withMarker(marker).map(({ pid, ppid }) => {
+        try {
+          return `${String(pid)}（父 ${String(ppid)}）：${readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').replaceAll('\0', ' ')}`;
+        } catch {
+          return `${String(pid)}（父 ${String(ppid)}）：已結束`;
+        }
+      });
       throw new Error(
-        `${error instanceof Error ? error.message : String(error)}\n--- serve 輸出 ---\n${running.log()}\n--- 監督行程稽核 ---\n${audit}`,
+        `${error instanceof Error ? error.message : String(error)}\n--- 帶記號的行程 ---\n${servers.join('\n')}\n--- serve 輸出 ---\n${running.log()}\n--- 監督行程稽核 ---\n${audit}`,
         { cause: error },
       );
     }
@@ -1712,7 +1719,8 @@ describe.skipIf(SUPERVISOR === undefined)(
           [],
           '',
           async (home) => {
-            marker = join(home, 'hang.marker');
+            // 工具在對話行程裡跑，只寫得進寫根：記號放在 home 底下的快取根，home 本身不是寫根。
+            marker = join(home, CACHE_ROOT_NAME, 'hang.marker');
             await writeFile(join(home, 'probe.ts'), HANG_PROBE, { mode: 0o600 });
             seedHomePatch(
               home,
