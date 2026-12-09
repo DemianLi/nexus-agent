@@ -1968,6 +1968,18 @@ nexus-agent serve --process-model per-thread
   - `--front-restart-ms` 小於 100 毫秒（含 0）時，退避的起點是 100 毫秒，不是沒有退避；前台重起的間隔仍是旗標本身（0 就是馬上重起）。
   - 稽核紀錄多一種：`{"ts_ms":…,"event":"backoff","thread":"…","cause":"memory","failures":3,"wait_ms":2000}`。**每個窗一行**，寫在窗內第一個被擋的請求上；它不是被擋請求的次數，監督行程不記被擋了幾次。`cause` 是回給前台的死因，`failures` 是連續第幾次，`wait_ms` 是這個窗的長度。解析監督行程稽核的腳本要放過這一種 `event`。
 - 前台與對話行程之間走 home 底下 `run/` 的 Unix socket，目錄權限 0700；監督行程的稽核紀錄寫在 home 的 `supervisor-audit.jsonl`。
+- **對話行程只准寫進幾個目錄**（[#2698](https://github.com/DemianLi/nexus-agent/issues/2698)）：監督行程起每個對話行程時，在 exec 之前替它上一份 Landlock，只管寫、不管讀與網路。准寫的是：
+  home 底下的 `thread-roots/`（各對話的私有根）、`--workspace`（舊對話的可寫根；目錄不存在就不列）、會話日誌的根（預設 home 底下的 `sessions/`，`--session-log` 可改）、
+  工具結果暫存的根（預設 home 底下的 `tool-results/`，`tool-result-stash` 的 `root` 可改）、home 底下的 `attachments/` 與 `cache/`、`/dev/null`，
+  加上它自己的暫存目錄；`run/` 底下只准建 socket，不准刪、不准改名，也不准建別的檔。home 那一層本身不在裡面：稽核紀錄、憑證、`.env`、`serve.lock`、
+  `plugin-journal.jsonl`、`config-hash-key.json` 對話行程都寫不到。**讀不收**：對話行程仍讀得到憑證與別條對話的日誌。
+  - 寫根由啟動器在換成監督行程之前解好、建好（0700），各帶一個 `--conversation-write`；建不出來的不列，對話行程寫那裡時被拒。改了 `--session-log`、`tool-result-stash` 的 `root` 或 `--workspace`，重啟 serve 才算進去。
+  - **每個對話行程有自己的暫存目錄**：`run/t<序號>`（0700），設成它的 `TMPDIR`，行程收掉時監督行程整個刪掉；上一個監督行程沒收完的，下次起動時刪。對話行程與它起的子行程（spawner、ripgrep）都繼承這個 `TMPDIR` 與寫入限制，寫不進系統的 `/tmp`。stdio 的 MCP server 在 `per-thread` 下由宿主起、各對話共用，不受這份限制，`TMPDIR` 照 serve 的（監督行程把自己的放在 `NEXUS_SERVE_TMPDIR` 交給對話行程，對話行程交給宿主時換回來）。
+    spawner 的控制 socket 放在這裡，所以 `run/` 的路徑加 32 個字元（`/t<序號>/s<6 碼>/s`）要放得進 108 bytes，放不進時監督行程起動就停（`--run-dir 太長`）。
+  - 起動時多一行講對話行程：`對話行程：寫入受 Landlock 限制（ABI 6），只准寫進寫根`。核心沒有 Landlock，或 ABI 不到 6（6.12 之前的核心）時，對話行程**照起**，這一行改講沒有限制或只有部分強制，
+    監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-landlock","abi":3,"status":"partial"}`（沒有 Landlock 是 `"abi":0,"status":"none"`）。解析監督行程稽核的腳本要放過這一種 `event`。
+  - 寫根有一個打不開（例如起動後被刪掉），新的對話行程起不來（稽核的 `error` 是「對話行程的 Landlock 規則建不起來」），不會不設限地照起。
+  - 各對話在核心層還沒分開：對話行程寫得到別條對話的私有根（行程內的圍堵仍分開），`single` 與 CLI 沒有這一層。
 - `thread-capacity` 的 `idleEvictAfterMs` 交給監督行程：對話行程閒置這麼久就收掉（`0` 不收）。
   只讀打開（開了 thread 沒講話、看歷史、附件）的行程閒置 5 分鐘就收，不吃這一格，名額滿時閒置的只讀行程也先收；開著的下行不算閒置，最後一條下行關掉時前台請監督行程先收，行程一回報閒置（約 1 秒內）就收，不等 5 分鐘。落盤那一列關掉時，一般的不照時間收（收掉的行程不留日誌）；只讀打開的照上面的時間收。`maxThreads` 在 `per-thread` 下不管用：
   同時活著的對話行程數由監督行程照記憶體上限算（含一個預熱的空行程）。

@@ -23,7 +23,7 @@
 
 ```text
 nexus-supervisor --run-dir <目錄> --audit <檔> --front <程式> [--front-arg <參數>]...
-                 --conversation <程式> [--conversation-arg <參數>]...
+                 --conversation <程式> [--conversation-arg <參數>]... [--conversation-write <目錄>]...
                  [--composition <程式> [--composition-arg <參數>]...]
                  [--eof-grace-ms 6000] [--term-grace-ms 3000] [--front-restart-ms 1000]
                  [--rss-limit-mb <MiB>] [--rss-poll-ms 250] [--stall-ms 15000] [--start-timeout-ms 30000]
@@ -38,6 +38,8 @@ nexus-supervisor --run-dir <目錄> --audit <檔> --front <程式> [--front-arg 
 - 前台與對話行程的 stdin／stdout 是控制通道（框格式見上），stdout 只能寫框。前台的 stderr 照監督行程的；對話行程的 stderr 接到監督行程，由它原樣轉到自己的 stderr，同時找 V8 heap 用完的訊息（見死因）；leader 收屍時再讀最多 1 MiB 就關掉，之後群組外還活著的後代寫的不轉出。**監督行程的 stderr 一定要有人讀**：它是阻塞的而沒人讀時，整個監督行程（計時器、RSS 上限、拆除梯度）都停住；寫不出去（非阻塞而滿了、或壞了）的丟掉、記數，監督行程自己的訊息與轉出的對話行程 stderr 都一樣，下次寫得出去時先講一句丟了多少。
 - 對話行程的 leader 本身要是跑 V8 的 `node`（node 的旗標放在腳本前面；或用 `exec` 換成 node），不能多一層會留下來的外層行程（shell、`tsx` CLI）：外層不是以 SIGABRT 結束，heap 會判成 `crash`，RSS 量到的也是外層。
 - 對話行程的 argv 是 `<程式> <--conversation-arg>... --socket <--run-dir>/c<序號>.sock`，有給 `--host` 時再加 `--host-socket <--run-dir>/host.sock`（就是宿主 bind 的那一個）。`--run-dir` 不在就建成 0700；已存在就要是自己擁有、0700 的目錄；也不能長到 socket 路徑放不進 `sun_path`（108 bytes）。否則不起。
+- 每個對話行程（成對時是葉子）有自己的暫存目錄 `<--run-dir>/t<序號>`（0700），設成它的 `TMPDIR`，收屍時整個刪掉；起動時刪掉上一個監督行程留下的 `t<序號>`。`--run-dir` 的長度另要放得下 `t<序號>/s<6 碼>/s`（spawner 的控制 socket，`sandbox-spawner-client.ts` 的 `privateSocketDir`）。
+- 給了 `--conversation-write`（絕對路徑，可重複；#2698）就替每個對話行程上一份只管寫的 Landlock（`src/landlock.rs` 的 `write_ruleset`）：寫只准落在這幾個目錄、它自己的暫存目錄與 `/dev/null`，`--run-dir` 底下只准建 socket；讀、執行、網路與訊號不管。規則在 fork 之前建好，子行程在 exec 之前只做 `PR_SET_NO_NEW_PRIVS` 與 `landlock_restrict_self`。有一個路徑打不開就不起那個對話行程（死因 `crash`，稽核 `error` 寫原因）。核心沒有 Landlock 或 ABI 不到 6 時照起，起動時講一行，稽核記一筆 `{"event":"conversation-landlock","abi":<版本>,"status":"none"|"partial"}`；有給這個旗標時，監督行程另把用的 ABI 設成環境變數 `NEXUS_CONVERSATION_LANDLOCK_ABI` 給前台（serve 起動時那一行讀它）。沒給就不上。
 - 有給 `--composition` 就每條對話起一對（#2583），見下面〈一對〉；沒給就照上面一條對話一個行程。
 - 每個子行程自成一個行程群組，設 `PR_SET_PDEATHSIG`（SIGKILL）：監督行程被 SIGKILL，前台與對話行程跟著死。監督行程設了 `PR_SET_CHILD_SUBREAPER`，後代成了孤兒也由它收。
 - 每條控制通道的第一框都是 `hello`，協定版本是 `src/supervisor_protocol.rs` 的 `PROTOCOL_VERSION`：子行程一起來監督行程先送自己的，給前台、對話行程與組合行程的帶連宿主用的 token（只在這一框，不放 env 也不放 argv）；子行程送來的第一框也要是版本相等的 `hello`；對話行程的 `hello` 另帶「agent loop 在自己這裡」的宣告，一定要宣告（#2583）。對話行程不是就當場 SIGKILL，死因 `protocol`；前台或宿主送來的解得開卻不是，就不重起，整台停機、回 3。第一框解不開的照壞框處置：前台殺掉重起，宿主殺掉、算一次 `ready` 之前的失敗。

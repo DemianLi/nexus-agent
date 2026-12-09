@@ -81,6 +81,27 @@ export function formatSandboxStatus(
   return `沙箱：Landlock ABI ${String(landlockAbi)}，完整強制`;
 }
 
+/** 監督行程設給前台的環境變數（監督行程的 `CONVERSATION_LANDLOCK_ENV`）：對話行程的 Landlock 用的 ABI。 */
+export const CONVERSATION_LANDLOCK_ENV = 'NEXUS_CONVERSATION_LANDLOCK_ABI';
+
+/**
+ * serve 起動時講對話行程那一行：只有 per-thread、監督行程拿到 `--conversation-write` 時，它才設 {@link CONVERSATION_LANDLOCK_ENV}（核心沒有 Landlock 時設 `0`）；沒設（single）回 `undefined`，不講。
+ */
+export function formatConversationSandboxStatus(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const raw = env[CONVERSATION_LANDLOCK_ENV];
+  if (raw === undefined) return undefined;
+  const abi = Number(raw);
+  if (!Number.isInteger(abi) || abi < 1) {
+    return '對話行程：這台主機沒有 Landlock，對話行程沒有核心級的寫入限制（照起，監督行程的稽核記了一筆）';
+  }
+  if (abi < WANTED_LANDLOCK_ABI) {
+    return `對話行程：Landlock ABI ${String(abi)}，寫入限制只有部分強制（完整強制要 ABI ${String(WANTED_LANDLOCK_ABI)}；照起，監督行程的稽核記了一筆）`;
+  }
+  return `對話行程：寫入受 Landlock 限制（ABI ${String(abi)}），只准寫進寫根`;
+}
+
 /** 起 spawner，回這台主機的狀態行。 */
 export async function productSandboxStatus(): Promise<string> {
   productToolLauncher();

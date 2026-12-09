@@ -94,6 +94,9 @@ struct Options {
     composition: Option<PathBuf>,
     /// 最先起的幾個前台不連進來，依序直接以這些碼結束（[`Harness::front_exits_next_with`]）；不是空的，`Harness::start` 就不等前台連進來。
     front_exits: Vec<i32>,
+    write_roots: Vec<&'static str>,
+    /// 假對話行程的 `--log-dir`：測試目錄底下的名字。它在規則底下跑，要寫得進去就得是 `write_roots` 之一。
+    log_dir: Option<&'static str>,
 }
 
 impl Default for Options {
@@ -113,6 +116,8 @@ impl Default for Options {
             env: Vec::new(),
             composition: None,
             front_exits: Vec::new(),
+            write_roots: Vec::new(),
+            log_dir: None,
         }
     }
 }
@@ -158,6 +163,15 @@ impl Harness {
         cmd.arg("--conversation").arg(&options.conversation);
         for arg in &options.conversation_args {
             cmd.arg("--conversation-arg").arg(arg);
+        }
+        for name in &options.write_roots {
+            let root = dir.join(name);
+            std::fs::create_dir_all(&root).unwrap();
+            cmd.arg("--conversation-write").arg(&root);
+        }
+        if let Some(name) = options.log_dir {
+            cmd.arg("--conversation-arg").arg("--log-dir");
+            cmd.arg("--conversation-arg").arg(dir.join(name));
         }
         cmd.args(["--eof-grace-ms", &options.eof_grace_ms.to_string()]);
         cmd.args([
@@ -5310,4 +5324,171 @@ fn the_composition_hello_carries_the_model_request_limit_too() {
             })
     };
     assert!(wait_until(heard));
+}
+
+fn landlock_or_skip() -> bool {
+    if nexus_sandbox_spawner::landlock::kernel_abi() >= 1 {
+        return true;
+    }
+    assert_ne!(
+        std::env::var("NEXUS_REQUIRE_LANDLOCK").as_deref(),
+        Ok("1"),
+        "這個核心沒有 Landlock"
+    );
+    eprintln!("跳過：這個核心沒有 Landlock");
+    false
+}
+
+fn log_in(dir: &Path, socket: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join(format!(
+        "{}.log",
+        socket.file_name().unwrap().to_string_lossy()
+    )))
+    .unwrap_or_default()
+    .lines()
+    .map(String::from)
+    .collect()
+}
+
+#[track_caller]
+fn logged_outcome(dir: &Path, socket: &Path, prefix: &str) -> String {
+    let mut found = None;
+    assert!(
+        wait_until(|| {
+            found = log_in(dir, socket).into_iter().find_map(|line| {
+                line.strip_prefix(prefix)
+                    .map(|rest| rest.trim().to_string())
+            });
+            found.is_some()
+        }),
+        "紀錄裡沒有 {prefix}：{:?}",
+        log_in(dir, socket)
+    );
+    found.unwrap()
+}
+
+const EACCES: &str = "errno 13";
+
+#[test]
+fn a_conversation_can_only_write_its_write_roots_its_tmpdir_and_sockets_in_the_run_dir() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        write_roots: vec!["w"],
+        log_dir: Some("w"),
+        ..Options::default()
+    });
+    let w = h.dir.join("w");
+    let run = h.dir.join("run");
+    let journal = h.dir.join("plugin-journal.jsonl");
+    let key = h.dir.join("config-hash-key.json");
+    std::fs::write(&journal, b"").unwrap();
+    std::fs::write(&key, b"{}").unwrap();
+    let audit = h.dir.join("audit.jsonl");
+    // 別條對話的 socket：測試自己在 run 綁一個、整條測試都留著，不靠另一條對話活到試刪的時候（它可能被逐出、socket 先被監督行程刪掉）。
+    let other = run.join("c18446744073709551615.sock");
+    let _other = UnixListener::bind(&other).unwrap();
+    // 自己的程式所在的目錄（真的對話行程是 node 讀的 .js）：改不了旁邊的檔、也建不了新檔。正在跑的那支執行檔不拿來試：開它來寫是 ETXTBSY，輪不到 Landlock。
+    let program = example("pgexec");
+    assert!(program.exists());
+    let beside = program.with_file_name("planted");
+    let thread = [
+        "probe".to_string(),
+        format!("write:{}/inside", w.display()),
+        format!("write:{}/outside", h.dir.display()),
+        format!("write:{}", audit.display()),
+        format!("write:{}", journal.display()),
+        format!("write:{}", key.display()),
+        format!("write:{}", program.display()),
+        format!("write:{}", beside.display()),
+        format!("unlink:{}", other.display()),
+        format!("write:{}/plain", run.display()),
+        format!("bind:{}/mine.sock", run.display()),
+        "tmpdir".to_string(),
+    ]
+    .join(",");
+    let socket = h.up(&thread);
+    let outcome = |prefix: String| logged_outcome(&w, &socket, &prefix);
+    assert_eq!(outcome(format!("write {}/inside ", w.display())), "ok");
+    assert!(w.join("inside").exists());
+    assert_eq!(
+        outcome(format!("write {}/outside ", h.dir.display())),
+        EACCES
+    );
+    assert!(!h.dir.join("outside").exists());
+    assert_eq!(outcome(format!("write {} ", audit.display())), EACCES);
+    assert_eq!(outcome(format!("write {} ", journal.display())), EACCES);
+    assert_eq!(outcome(format!("write {} ", key.display())), EACCES);
+    assert_eq!(outcome(format!("write {} ", program.display())), EACCES);
+    assert_eq!(outcome(format!("write {} ", beside.display())), EACCES);
+    assert!(!beside.exists());
+    assert_eq!(outcome(format!("unlink {} ", other.display())), EACCES);
+    assert!(other.exists());
+    assert_eq!(outcome(format!("write {}/plain ", run.display())), EACCES);
+    assert_eq!(outcome(format!("bind {}/mine.sock ", run.display())), "ok");
+    let tmpdir = PathBuf::from(logged_outcome(&w, &socket, "tmpdir "));
+    assert_eq!(tmpdir.parent().unwrap(), run);
+    assert_eq!(std::fs::metadata(&tmpdir).unwrap().mode() & 0o777, 0o700);
+    assert_eq!(outcome(format!("write {}/probe ", tmpdir.display())), "ok");
+    let abi = nexus_sandbox_spawner::landlock::kernel_abi();
+    if abi >= nexus_sandbox_spawner::landlock::WANTED_ABI {
+        assert!(!h
+            .audit()
+            .iter()
+            .any(|line| line.contains("conversation-landlock")));
+    }
+}
+
+#[test]
+fn the_tmpdir_goes_away_with_its_conversation() {
+    let mut h = Harness::start(Options::default());
+    let socket = h.up("a,tmpdir");
+    let run = h.dir.join("run");
+    let tmpdir = PathBuf::from(logged_outcome(&run, &socket, "tmpdir "));
+    assert!(tmpdir.is_dir());
+    assert_eq!(
+        logged_outcome(&run, &socket, &format!("write {}/probe ", tmpdir.display())),
+        "ok"
+    );
+    kill(logged_pid(&socket, "pid") as u32, libc::SIGKILL);
+    assert_eq!(h.down_of("a,tmpdir"), DeathCause::Crash);
+    assert!(wait_until(|| !tmpdir.exists()), "{} 還在", tmpdir.display());
+}
+
+#[test]
+fn an_old_kernel_abi_is_partial_audited_and_still_confines_writes() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        write_roots: vec!["w"],
+        log_dir: Some("w"),
+        env: vec![("NEXUS_SPAWNER_TEST_ABI_CAP", PathBuf::from("3"))],
+        ..Options::default()
+    });
+    let line = h.audit_line("conversation-landlock");
+    assert!(line.contains("\"abi\":3,\"status\":\"partial\""), "{line}");
+    let w = h.dir.join("w");
+    let socket = h.up(&format!("p,write:{}/outside", h.dir.display()));
+    assert_eq!(
+        logged_outcome(&w, &socket, &format!("write {}/outside ", h.dir.display())),
+        EACCES
+    );
+}
+
+#[test]
+fn an_unopenable_write_root_refuses_to_start_the_conversation() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        write_roots: vec!["w"],
+        log_dir: Some("w"),
+        ..Options::default()
+    });
+    std::fs::remove_dir(h.dir.join("w")).unwrap();
+    assert_eq!(h.down("gone"), DeathCause::Crash);
+    let line = h.audit_line("\"thread\":\"gone\"");
+    assert!(line.contains("Landlock 規則建不起來"), "{line}");
 }

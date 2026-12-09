@@ -57,6 +57,7 @@ import { ATTACHMENTS_MODEL_PREFIX } from '@nexus/core';
 import type { FileAttachmentRef, ImageAttachmentRef, ImageMediaType } from '@nexus/core';
 
 import { syncDirectory } from './atomic-file.js';
+import { HARNESS_ATTACHMENTS_DIR_NAME } from './harness-home.js';
 import { AttachmentError } from './attachment-error.js';
 import { ThreadScopedAttachmentBackend } from './attachment-route.js';
 import type { AttachmentScope } from './attachment-route.js';
@@ -79,8 +80,7 @@ import {
 } from './request-image.js';
 import type { RequestImage } from './request-image.js';
 
-/** 附件根在 harness home 底下的名字；`v1` 是目錄佈局的版本。 */
-export const ATTACHMENTS_DIR_NAME = 'attachments';
+/** 附件根的目錄佈局版本。 */
 export const ATTACHMENTS_LAYOUT_VERSION = 'v1';
 
 /** 模型讀附件的虛擬前綴（沒有結尾斜線；路由鍵加斜線，見 `agent-factory.ts`）。 */
@@ -109,7 +109,7 @@ export type { AttachmentErrorCode } from './attachment-error.js';
 
 /** 附件根：`<harness home>/attachments/v1`。只解析，不建目錄。 */
 export function attachmentsRootOf(home: string): string {
-  return join(home, ATTACHMENTS_DIR_NAME, ATTACHMENTS_LAYOUT_VERSION);
+  return join(home, HARNESS_ATTACHMENTS_DIR_NAME, ATTACHMENTS_LAYOUT_VERSION);
 }
 
 function isWindowsDeviceName(name: string): boolean {

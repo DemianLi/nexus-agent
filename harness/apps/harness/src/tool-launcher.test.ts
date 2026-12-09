@@ -11,6 +11,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import {
   findSpawnerBinary,
+  CONVERSATION_LANDLOCK_ENV,
+  formatConversationSandboxStatus,
   formatSandboxStatus,
   productToolLauncher,
   selectToolLauncher,
@@ -74,6 +76,22 @@ describe('formatSandboxStatus', () => {
     ['linux', '/s', 6, 'ABI 6，完整強制'],
   ] as const)('%s %s ABI %s', (platform, binary, abi, expected) => {
     expect(formatSandboxStatus(platform, binary, abi)).toContain(expected);
+  });
+});
+
+describe('formatConversationSandboxStatus', () => {
+  it.each([
+    [undefined, undefined],
+    ['0', '沒有 Landlock'],
+    ['x', '沒有 Landlock'],
+    ['3', 'ABI 3，寫入限制只有部分強制'],
+    ['6', '寫入受 Landlock 限制（ABI 6）'],
+  ] as const)('%s', (raw, expected) => {
+    const line = formatConversationSandboxStatus(
+      raw === undefined ? {} : { [CONVERSATION_LANDLOCK_ENV]: raw },
+    );
+    if (expected === undefined) expect(line).toBeUndefined();
+    else expect(line).toContain(expected);
   });
 });
 

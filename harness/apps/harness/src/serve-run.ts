@@ -209,7 +209,11 @@ import { createRequestGate } from './request-gate.js';
 import type { ModelRequestGate } from './request-gate.js';
 import { formatRipgrepDisclosure, ripgrepStatus } from './rg-path.js';
 import { mcpGuardNotice } from './mcp-sandbox.js';
-import { productSandboxStatus, reportSandboxTo } from './tool-launcher.js';
+import {
+  formatConversationSandboxStatus,
+  productSandboxStatus,
+  reportSandboxTo,
+} from './tool-launcher.js';
 import { LIVE_MODEL_ID, liveModelConfigSchema } from '@nexus/model';
 import { startupEntryMounted, startupRowConfig, startupSetting } from './settings/startup.js';
 import { STARTUP_READERS } from './plugin-row-classes.js';
@@ -2589,6 +2593,8 @@ async function startServer(
   reportSandboxTo(disclose);
   // 同上：沒有沙箱時 grep、glob 與改動卡的 git 跑不了，別等到模型第一次用它們才知道。
   disclose(await productSandboxStatus());
+  const conversationSandbox = formatConversationSandboxStatus(env);
+  if (conversationSandbox !== undefined) disclose(conversationSandbox);
   // **披露，不是設定。** 每一條 thread 的對話都會寫上磁碟（預設就寫），寫去哪裡
   // 不該要讀文件才知道；清單把落盤關掉時，講的是「只在記憶體裡」與是哪一列關的。
   disclose(
