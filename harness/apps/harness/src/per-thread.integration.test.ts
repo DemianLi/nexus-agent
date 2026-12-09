@@ -2007,6 +2007,94 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       180_000,
     );
 
+    it('開關開，清單掛兩台 MCP server：兩列都起，兩台的工具都經宿主呼叫得到（#3891）', async () => {
+      const notes = await startModernHttp();
+      onTestFinished(() => notes.close());
+      const crm = await startModernHttp();
+      onTestFinished(() => crm.close());
+      const mcpRow = (id: string, serverName: string, url: string): string =>
+        [
+          `    - id: ${id}`,
+          "      name: '@nexus/plugin-mcp'",
+          `      config: ${JSON.stringify({
+            serverName,
+            approval: { default: 'allow' },
+            connection: { transport: 'http', url },
+          })}`,
+        ].join('\n');
+      const rows = [
+        '- insert:',
+        mcpRow('mcp', 'notes', notes.url),
+        mcpRow('mcp-crm', 'crm', crm.url),
+        '',
+      ].join('\n');
+      const running = await start(
+        [
+          {
+            content: '',
+            toolCalls: [
+              { name: 'mcp__notes__fetch_release_note', args: { topic: '甲' } },
+              { name: 'mcp__crm__fetch_release_note', args: { topic: '乙' } },
+            ],
+          },
+          { content: '收工' },
+        ],
+        rows,
+        undefined,
+        [],
+        { composition: true },
+      );
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const client = await clientOf(await running.loginUrl(1));
+      const state = await turn(client, 'thread-two-mcp', '查');
+      const tools = state.entries.filter((entry) => entry.kind === 'tool');
+      expect(tools.map((entry) => [entry.name, entry.status])).toEqual([
+        ['mcp__notes__fetch_release_note', 'done'],
+        ['mcp__crm__fetch_release_note', 'done'],
+      ]);
+      expect(notes.requests.some((request) => request.rpcMethods.includes('tools/call'))).toBe(
+        true,
+      );
+      expect(crm.requests.some((request) => request.rpcMethods.includes('tools/call'))).toBe(true);
+      expect(running.log()).not.toContain('v2 的列 id 要等於插件 id');
+    }, 180_000);
+
+    it('開關開，清單掛兩台連不上的 MCP server：起動時兩列經組合行程代開，各報一次（#3891）', async () => {
+      const downRow = (id: string, serverName: string, port: number): string =>
+        [
+          `    - id: ${id}`,
+          "      name: '@nexus/plugin-mcp'",
+          `      config: ${JSON.stringify({
+            serverName,
+            connection: { transport: 'http', url: `http://127.0.0.1:${String(port)}/mcp` },
+          })}`,
+        ].join('\n');
+      const rows = [
+        '- insert:',
+        downRow('mcp', 'down-a', await freePort()),
+        downRow('mcp-crm', 'down-b', await freePort()),
+        '',
+      ].join('\n');
+      const running = await start([{ content: '好' }], rows, undefined, [], { composition: true });
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      await clientOf(await running.loginUrl(1));
+      await expect
+        .poll(
+          () =>
+            startupRowLines(running.log(), 'mcp').length +
+            startupRowLines(running.log(), 'mcp-crm').length,
+          { timeout: 30_000 },
+        )
+        .toBe(2);
+      expect(startupRowLines(running.log(), 'mcp')[0]).toContain('MCP 伺服器 "down-a"');
+      expect(startupRowLines(running.log(), 'mcp-crm')[0]).toContain('MCP 伺服器 "down-b"');
+      expect(running.log()).not.toContain('v2 的列 id 要等於插件 id');
+    }, 180_000);
+
     const measureRow = (url: string): string =>
       [
         '- insert:',

@@ -495,6 +495,29 @@ describe.skipIf(BIN === undefined)(
       },
     );
 
+    it('清單掛兩台 MCP server：兩個 MCP 列都送進內核、各自判 Active，葉子不拒收（#3891）', async () => {
+      const mcpRow = (id: string, serverName: string): string =>
+        `    - id: ${id}\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify({ ...MCP_CONFIG, serverName })}\n`;
+      const paired = await startPaired({
+        turns: [{ content: '好。' }],
+        extraRows: `${disabledExcept('mcp')}- insert:\n${mcpRow('mcp', 'srv')}${mcpRow('mcp-crm', 'crm')}`,
+      });
+      opened.push(paired);
+      const events = await paired.client.openEvents(paired.thread);
+      await paired.client.runStart(paired.thread, '你好');
+      await foldTurn(events);
+      await events.return?.(undefined);
+      for (const id of ['mcp', 'mcp-crm']) {
+        await until(
+          `${id} 在內核判 Active`,
+          () => paired.compositionLog().includes(`內核：${id} Loading → Active`),
+          () => `${paired.compositionLog()}\n${paired.leafLog()}`,
+        );
+      }
+      expect(paired.leafLog()).not.toContain('v2 的列 id 要等於插件 id');
+      expect(paired.compositionLog()).not.toMatch(/mcp.*(Failed|ApplyFailed)/u);
+    });
+
     it('工作區預放的檔在 /shared：讀得到、不能直接交付，複製進可寫根才交付得到（#3471）', async () => {
       const workspace = mkdtempSync(join(tmpdir(), 'nkw-'));
       try {

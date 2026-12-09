@@ -106,14 +106,13 @@ describe.skipIf(BIN === undefined)(
       expect(JSON.stringify(verdict)).toContain('modle');
     });
 
-    it('第二列 system-prompt：id 不是插件 id，掉在 apply；第一列照常', async () => {
+    it('第二列 system-prompt：同一個服務的第二個提供者，掉在 apply；第一列照常', async () => {
       const one = await boot();
       const rows = [promptRow({ personaPrefix: '你是甲。' }), promptRow({}, 'system-prompt-2')];
       expect(personaOf(await verdictOf(one, rows))).toContain('你是甲。');
-      expect(await verdictOf(one, rows, 'system-prompt-2')).toMatchObject({
-        kind: 'dropped',
-        stage: 'apply',
-      });
+      const second = await verdictOf(one, rows, 'system-prompt-2');
+      expect(second).toMatchObject({ kind: 'dropped', stage: 'apply' });
+      expect(JSON.stringify(second)).toContain('已經由 system-prompt 提供');
     });
   },
 );

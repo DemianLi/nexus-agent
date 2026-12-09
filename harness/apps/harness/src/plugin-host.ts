@@ -254,7 +254,26 @@ export interface TreeInput {
   readonly durable?: boolean;
 }
 
+/** 內核給宿主服務的 fiber 取的名字的前綴（`composition/kernel_host.rs` 的 `host:<服務>`）。 */
+const HOST_FIBER_PREFIX = 'host:';
+
+/**
+ * 一列 `v2` 送不送得進內核。`host:` 開頭的名字留給宿主服務的 fiber：列 id 跟它撞名時，葉子取宿主服務的授權（`take_service`）分不出是哪一個。
+ */
 export function checkKernelRow(
+  row: TreeRowInput,
+): { readonly manifest: Manifest } | { readonly rejected: string } {
+  if (row.manifest === undefined) return { rejected: `${row.id} 是 v2 的列卻沒有帶 manifest` };
+  if (row.id.startsWith(HOST_FIBER_PREFIX)) {
+    return {
+      rejected: `v2 的列 id 不能以 ${HOST_FIBER_PREFIX} 開頭（內核用它命名宿主服務），這一列的 id 是 ${row.id}`,
+    };
+  }
+  return { manifest: row.manifest };
+}
+
+/** 組合模式下模型供應端列的列 id 要等於插件 id：換腳本一律覆寫 `cli-script`，不另插一列（#3833）。 */
+export function checkModelRow(
   row: TreeRowInput,
 ): { readonly manifest: Manifest } | { readonly rejected: string } {
   if (row.manifest === undefined) return { rejected: `${row.id} 是 v2 的列卻沒有帶 manifest` };
