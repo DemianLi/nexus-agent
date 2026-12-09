@@ -110,10 +110,17 @@ export interface KernelTreeDocument {
   readonly rows: readonly KernelRow[];
 }
 
-/** 把一份 manifest 轉成內核收的 `manifest`：依賴逐項照搬（選配的帶 `optional: true`），提供的服務逐項照搬。 */
-export function kernelManifestOf(manifest: Manifest): KernelRow['manifest'] {
+/**
+ * 把一份 manifest 轉成內核收的 `manifest`：依賴逐項照搬（選配的帶 `optional: true`），提供的服務逐項照搬。
+ *
+ * @param name - 內核裡這一列的名字；葉子照它找回清單上的列，所以清單的列一律給列 id。
+ */
+export function kernelManifestOf(
+  manifest: Manifest,
+  name: string = manifest.id,
+): KernelRow['manifest'] {
   return {
-    name: manifest.id,
+    name,
     inject: manifest.consumes.map((consume) => ({
       service: consume.token,
       range: consume.range,
@@ -127,8 +134,8 @@ export function kernelManifestOf(manifest: Manifest): KernelRow['manifest'] {
 }
 
 /** 一列清單上的 `v2` 插件變成內核的一列。 */
-export function kernelRowOf(manifest: Manifest, config: unknown): KernelRow {
-  return { manifest: kernelManifestOf(manifest), config: config ?? {} };
+export function kernelRowOf(manifest: Manifest, config: unknown, rowId: string): KernelRow {
+  return { manifest: kernelManifestOf(manifest, rowId), config: config ?? {} };
 }
 
 /** 期望樹檔的內容：只有宿主提供的服務；列在起來之後由葉子經 `tree` 送，所以檔裡是空的。 */

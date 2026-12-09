@@ -25,6 +25,7 @@ import {
   activeVerdict,
   assertNoJsExpr,
   checkKernelRow,
+  checkModelRow,
   checkpointThread,
   isFunctionPluginModule,
   isModelRow,
@@ -566,7 +567,7 @@ export class LeafTree implements FunctionPluginHost {
         message: `${row.id} 是模型供應端卻沒有帶 manifest 或 apply`,
       };
     }
-    const checked = checkKernelRow(row);
+    const checked = checkModelRow(row);
     if ('rejected' in checked)
       return { kind: 'dropped', stage: 'apply', message: checked.rejected };
     try {
@@ -616,11 +617,31 @@ export class LeafTree implements FunctionPluginHost {
       }
     }
     const live: { row: TreeRowInput; manifest: Manifest }[] = [];
+    // 內核的提交是整份原子的：同一個服務有兩個提供者，整份退回。這裡只先判掉同一個插件的後一列，
+    // 讓多掛一列不會連累整份；不同插件撞名是清單寫錯，交給內核整份退回並指名。
+    const providers = new Map<string, { readonly rowId: string; readonly plugin: string }>();
     for (const row of rows) {
       if (row.disabled) continue;
       const checked = checkKernelRow(row);
-      if ('rejected' in checked) this.#kernelRejected.set(row.id, checked.rejected);
-      else live.push({ row, manifest: checked.manifest });
+      if ('rejected' in checked) {
+        this.#kernelRejected.set(row.id, checked.rejected);
+        continue;
+      }
+      const taken = checked.manifest.provides
+        .map(({ token }) => ({ token, owner: providers.get(token) }))
+        .find(({ owner }) => owner?.plugin === checked.manifest.id);
+      if (taken !== undefined) {
+        this.#kernelRejected.set(
+          row.id,
+          `${row.id}：服務 ${taken.token} 已經由 ${taken.owner?.rowId ?? ''} 提供`,
+        );
+        continue;
+      }
+      for (const { token } of checked.manifest.provides) {
+        if (!providers.has(token))
+          providers.set(token, { rowId: row.id, plugin: checked.manifest.id });
+      }
+      live.push({ row, manifest: checked.manifest });
     }
     if (live.length === 0 && !this.#kernelCommitted) return;
     const sink = this.#kernelSink;
@@ -634,7 +655,7 @@ export class LeafTree implements FunctionPluginHost {
     }
     try {
       await sink.commit(
-        live.map(({ row, manifest }) => kernelRowOf(manifest, row.config)),
+        live.map(({ row, manifest }) => kernelRowOf(manifest, row.config, row.id)),
         live.length === 0 ? [] : host,
       );
       this.#kernelCommitted = true;

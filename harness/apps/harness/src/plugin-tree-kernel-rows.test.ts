@@ -118,11 +118,11 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     expect(result.dropped[0]?.message).toContain('出口還沒接上');
   }, 60000);
 
-  it('v2 的列 id 不等於插件 id：整列判掉，不送進內核', async () => {
+  it('v2 的列 id 不等於插件 id：照樣送進內核，內核裡的名字是列 id（#3891）', async () => {
     const { sink, load } = fixture({ row: `- id: 別名\n  name: '${V2_MODULE}'\n` });
     const result = await load();
-    expect(result.dropped[0]?.message).toContain('要等於插件 id');
-    expect(sink.commits).toEqual([]);
+    expect(result.dropped).toEqual([]);
+    expect(sink.commits.at(-1)?.map((row) => row.manifest.name)).toEqual(['別名']);
   }, 60000);
 
   it('停用的 v2 列不送；之前送過的，下一份清單就是空的（內核把它收掉）', async () => {
