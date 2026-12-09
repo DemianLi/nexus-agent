@@ -116,8 +116,6 @@ pub enum Record<'a> {
         failures: u32,
         wait_ms: u64,
     },
-    /// 起動時一筆：對話行程的 Landlock 上不了（`none`，核心沒有）或只有部分（`partial`，ABI 比要的舊）；對話行程照起。`abi` 是實際用的版本。
-    ConversationLandlock { abi: i32, status: &'a str },
 }
 
 pub fn cause_name(cause: DeathCause) -> &'static str {
@@ -305,14 +303,6 @@ fn line(ts_ms: u128, record: &Record<'_>) -> String {
             ));
             return out;
         }
-        Record::ConversationLandlock { abi, status } => {
-            out.push_str(&format!(
-                ",\"event\":\"conversation-landlock\",\"abi\":{abi},\"status\":"
-            ));
-            json_string(&mut out, status);
-            out.push_str("}\n");
-            return out;
-        }
     };
     out.push_str(&format!(
         ",\"exit_code\":{},\"signal\":{}",
@@ -392,18 +382,6 @@ mod tests {
         assert_eq!(
             line(7, &record),
             "{\"ts_ms\":7,\"event\":\"backoff\",\"thread\":\"t\\\"1\",\"cause\":\"memory\",\"failures\":3,\"wait_ms\":2000}\n"
-        );
-    }
-
-    #[test]
-    fn conversation_landlock_line() {
-        let record = Record::ConversationLandlock {
-            abi: 3,
-            status: "partial",
-        };
-        assert_eq!(
-            line(7, &record),
-            "{\"ts_ms\":7,\"event\":\"conversation-landlock\",\"abi\":3,\"status\":\"partial\"}\n"
         );
     }
 

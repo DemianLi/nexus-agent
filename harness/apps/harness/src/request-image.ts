@@ -23,7 +23,6 @@ import { dirname, join } from 'node:path';
 import type { ImageAttachmentRef, ImageMediaType } from '@nexus/core';
 
 import { AttachmentError } from './attachment-error.js';
-import { HARNESS_CACHE_DIR_NAME } from './harness-home.js';
 import { probeImageHeader } from './image-intake.js';
 import {
   decodeImage,
@@ -58,7 +57,7 @@ export interface RequestImage {
 
 /** 請求圖的快取根：`<harness home>/cache/attachments/request-images`。只解析，不建目錄。 */
 export function requestImagesRootOf(home: string): string {
-  return join(home, HARNESS_CACHE_DIR_NAME, 'attachments', 'request-images');
+  return join(home, 'cache', 'attachments', 'request-images');
 }
 
 /**

@@ -26,9 +26,6 @@ import { resolveHarnessHome } from '../harness-home.js';
 /** 這一列在訊息裡叫什麼。 */
 export const TOOL_RESULT_STASH_PLUGIN_NAME = 'tool-result-stash';
 
-/** 清單上這一列的名字。 */
-export const TOOL_RESULT_STASH_ENTRY_NAME = '#settings/tool-result-stash';
-
 /** 沒設保留天數時的預設。 */
 export const DEFAULT_TOOL_RESULT_STASH_RETENTION_DAYS = 30;
 

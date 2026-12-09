@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { InvalidCredentialError } from './api-key.js';
 import type { ResolvedCredential } from './credentials.js';
-import { SERVE_TMPDIR_ENV, hostStdioConnection } from './mcp-host-stdio-row.js';
+import { hostStdioConnection } from './mcp-host-stdio-row.js';
 
 const SECRET = 'FAKE-secret-value-0001';
 
@@ -43,26 +43,6 @@ describe('環境', () => {
       EXTRA: 'literal',
     });
     expect(row.credentialEnv).toEqual([]);
-  });
-
-  it('父環境有監督行程交的 TMPDIR 就換回它，空字串就拿掉；設定寫的 TMPDIR 照樣蓋過', () => {
-    const own = { ...PARENT, TMPDIR: '/home/FAKE/run/t3' };
-    const tmpdirOf = (parentEnv: Record<string, string>, env: Record<string, string> = {}) =>
-      hostStdioConnection({ ...BASE, parentEnv, env, credentialEnv: {} }).env['TMPDIR'];
-    expect(tmpdirOf({ ...own, [SERVE_TMPDIR_ENV]: '/var/tmp' })).toBe('/var/tmp');
-    expect(tmpdirOf({ ...own, [SERVE_TMPDIR_ENV]: '' })).toBeUndefined();
-    expect(tmpdirOf(own)).toBe('/home/FAKE/run/t3');
-    expect(tmpdirOf({ ...own, [SERVE_TMPDIR_ENV]: '/var/tmp' }, { TMPDIR: '/srv/tmp' })).toBe(
-      '/srv/tmp',
-    );
-    expect(
-      hostStdioConnection({
-        ...BASE,
-        parentEnv: { ...own, [SERVE_TMPDIR_ENV]: '/var/tmp' },
-        env: {},
-        credentialEnv: {},
-      }).env,
-    ).not.toHaveProperty(SERVE_TMPDIR_ENV);
   });
 
   it('command、args 原樣交出；cwd 一律是絕對路徑：省略用對話行程的、相對的照它解', () => {

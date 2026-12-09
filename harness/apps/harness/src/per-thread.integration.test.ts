@@ -78,7 +78,6 @@ import { composeEntries, defaultSources } from './plugin-config.js';
 import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
-import { HARNESS_CACHE_DIR_NAME } from './harness-home.js';
 import { HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
@@ -501,34 +500,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     // 腳本吃到第二輪：是同一個對話行程、同一份組裝接著答，不是重起的。
     expect(replies(await turn(again, 'thread-a', '再一輪'))).toEqual(['第二輪的回覆。']);
     expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
-  }, 180_000);
-
-  it('對話行程起在自己的暫存目錄、上了寫入限制，起動時那一行講出來；照樣講得完一輪', async () => {
-    const running = await start([{ content: '受限也答得出來。' }]);
-    const supervisor = running.child.pid!;
-    const client = await clientOf(await running.loginUrl(1));
-    expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['受限也答得出來。']);
-    const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
-    expect(conversations).toHaveLength(1 + WARM);
-    const line = running
-      .log()
-      .split('\n')
-      .find((text) => text.includes('對話行程：'));
-    expect(line).toBeDefined();
-    const required = process.env.NEXUS_REQUIRE_LANDLOCK === '1';
-    if (required) expect(line).not.toContain('沒有 Landlock');
-    const confined = !line!.includes('沒有 Landlock');
-    const tmpdirs = conversations.map((pid) => {
-      const environ = readFileSync(`/proc/${String(pid)}/environ`, 'utf8').split('\0');
-      const status = readFileSync(`/proc/${String(pid)}/status`, 'utf8');
-      // 上 Landlock 之前先設 no_new_privs：設了就是規則那一段跑過了（套用失敗的話行程根本起不來）。
-      expect(/^NoNewPrivs:\s+(\d)$/mu.exec(status)?.[1]).toBe(confined ? '1' : '0');
-      return environ.find((entry) => entry.startsWith('TMPDIR='))?.slice('TMPDIR='.length);
-    });
-    for (const tmpdir of tmpdirs) {
-      expect(tmpdir).toMatch(new RegExp(`^${join(running.home, 'run')}/t\\d+$`, 'u'));
-    }
-    expect(new Set(tmpdirs).size).toBe(tmpdirs.length);
   }, 180_000);
 
   it('前台被殺時有一輪在跑：重新登入之後，全域下行重開得了，新前台從對話行程接回在跑與跑完', async () => {
@@ -1233,15 +1204,8 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       const audit = await readFile(join(running.home, SUPERVISOR_AUDIT_FILE), 'utf8').catch(
         () => '（沒有稽核檔）',
       );
-      const servers = withMarker(marker).map(({ pid, ppid }) => {
-        try {
-          return `${String(pid)}（父 ${String(ppid)}）：${readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').replaceAll('\0', ' ')}`;
-        } catch {
-          return `${String(pid)}（父 ${String(ppid)}）：已結束`;
-        }
-      });
       throw new Error(
-        `${error instanceof Error ? error.message : String(error)}\n--- 帶記號的行程 ---\n${servers.join('\n')}\n--- serve 輸出 ---\n${running.log()}\n--- 監督行程稽核 ---\n${audit}`,
+        `${error instanceof Error ? error.message : String(error)}\n--- serve 輸出 ---\n${running.log()}\n--- 監督行程稽核 ---\n${audit}`,
         { cause: error },
       );
     }
@@ -1718,7 +1682,7 @@ describe.skipIf(SUPERVISOR === undefined)(
           [],
           '',
           async (home) => {
-            marker = join(home, HARNESS_CACHE_DIR_NAME, 'hang.marker');
+            marker = join(home, 'hang.marker');
             await writeFile(join(home, 'probe.ts'), HANG_PROBE, { mode: 0o600 });
             seedHomePatch(
               home,

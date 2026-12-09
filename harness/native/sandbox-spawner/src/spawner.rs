@@ -84,6 +84,18 @@ fn unavailable(err: i32, detail: &str) -> ! {
 }
 
 #[cfg(feature = "test-hooks")]
+fn test_abi_cap() -> Option<i32> {
+    std::env::var("NEXUS_SPAWNER_TEST_ABI_CAP")
+        .ok()
+        .and_then(|v| v.parse().ok())
+}
+
+#[cfg(not(feature = "test-hooks"))]
+fn test_abi_cap() -> Option<i32> {
+    None
+}
+
+#[cfg(feature = "test-hooks")]
 fn test_child_delay_us() -> u32 {
     std::env::var("NEXUS_SPAWNER_TEST_CHILD_DELAY_US")
         .ok()
@@ -776,7 +788,7 @@ fn exec_confined(args: &[OsString]) -> ! {
             die(format!("{} 不是 realpath", path.display()));
         }
     }
-    let abi = landlock::effective_abi(landlock::kernel_abi(), landlock::test_abi_cap());
+    let abi = landlock::effective_abi(landlock::kernel_abi(), test_abi_cap());
     if abi < 1 {
         die("這台主機沒有 Landlock".to_string());
     }
@@ -929,7 +941,7 @@ pub fn main() {
     let cpath =
         CString::new(path.as_bytes()).unwrap_or_else(|_| unavailable(0, "socket 路徑含 NUL"));
 
-    let abi = landlock::effective_abi(landlock::kernel_abi(), landlock::test_abi_cap());
+    let abi = landlock::effective_abi(landlock::kernel_abi(), test_abi_cap());
     let sigfd = signal_fd().unwrap_or_else(|e| unavailable(errno(), &e));
     let lfd = listen(&path).unwrap_or_else(|e| unavailable(errno(), &e));
     let insns = seccomp::install()

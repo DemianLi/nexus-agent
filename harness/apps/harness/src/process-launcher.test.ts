@@ -1,12 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -14,7 +6,6 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
-  conversationWriteRoots,
   RECORD_APPROVALS_ARG,
   takeFrontArgv,
   childExecArgv,
@@ -526,41 +517,6 @@ describe('宿主', () => {
     return { home, env, thrown: undefined, args };
   }
 
-  const writeRootsOf = (args: readonly string[]): string[] =>
-    args.flatMap((arg, index) => (arg === '--conversation-write' ? [args[index + 1]!] : []));
-
-  it('launchProcessModel：對話行程的寫根照順序各帶一個 --conversation-write，建好、0700，不含 home 本身', async () => {
-    const workspaceDir = temps.tempDir('process-launcher-ws-');
-    const stash = join(temps.tempDir('process-launcher-stash-'), 'stash');
-    const { home, thrown, args } = await launchOnce({
-      argv: ['--workspace', workspaceDir],
-      patch: `- id: tool-result-stash\n  config:\n    root: ${stash}\n`,
-    });
-    expect(thrown).toBeUndefined();
-    const roots = writeRootsOf(args);
-    expect(roots).toEqual([
-      join(home, 'thread-roots'),
-      workspaceDir,
-      stash,
-      join(home, 'attachments'),
-      join(home, 'cache'),
-    ]);
-    expect(roots).not.toContain(home);
-    for (const root of roots.filter((root) => root !== workspaceDir)) {
-      expect(statSync(root).mode & 0o777).toBe(0o700);
-    }
-  });
-
-  it('launchProcessModel：--workspace 指到不存在的目錄就不列也不建；沒給 --workspace 也不列', async () => {
-    const missing = join(temps.tempDir('process-launcher-ws-'), 'missing');
-    const withMissing = await launchOnce({ argv: ['--workspace', missing] });
-    expect(withMissing.thrown).toBeUndefined();
-    expect(writeRootsOf(withMissing.args)).not.toContain(missing);
-    expect(existsSync(missing)).toBe(false);
-    const without = await launchOnce({});
-    expect(writeRootsOf(without.args)).toHaveLength(4);
-  });
-
   const pluginsOf = (home: string): unknown =>
     JSON.parse(readFileSync(join(home, HOST_PLUGINS_FILE), 'utf8'));
 
@@ -890,15 +846,17 @@ describe('組合行程開關（#3419）', () => {
     expect(argv).not.toContain('--composition');
   });
 
-  it('launchProcessModel：會話日誌根只在起組合行程時交給組合行程，解不出來就不帶（#2571）；不論開關都是對話行程的寫根（#2698）', async () => {
-    const logs = join(temps.tempDir('process-launcher-logs-'), 'logs');
-    const root = () => logs;
-    const off = (await launchWith('', true, root)) as string[];
-    expect(off).not.toContain('--session-log-root');
-    expect(off[off.indexOf(logs) - 1]).toBe('--conversation-write');
+  it('launchProcessModel：會話日誌根只在起組合行程時解，解不出來就不帶（#2571）', async () => {
+    let asked = 0;
+    const root = () => {
+      asked += 1;
+      return '/logs';
+    };
+    expect(await launchWith('', true, root)).not.toContain('--session-log-root');
+    expect(asked).toBe(0);
     const on = await launchWith('    composition: true\n', true, root);
     expect(on).toContain('--session-log-root');
-    expect(on).toContain(logs);
+    expect(on).toContain('/logs');
     expect(on).toContain('--composition-session-log');
     const none = (await launchWith('    composition: true\n', true, () => undefined)) as string[];
     expect(none).toContain('--kernel');
@@ -959,8 +917,7 @@ describe('組合行程開關（#3419）', () => {
 
   it('launchProcessModel：只有 native 讓組合行程對核准紀錄（#2572）', async () => {
     const on = '    composition: true\n';
-    const logs = join(temps.tempDir('process-launcher-logs-'), 'logs');
-    const root = () => logs;
+    const root = () => '/logs';
     expect(await launchWith(on, true, root, 'native')).toContain('--approval-ledger');
     expect(await launchWith(on, true, root, 'langgraph')).not.toContain('--approval-ledger');
     expect(await launchWith(on, true, root)).not.toContain('--approval-ledger');
@@ -1066,98 +1023,5 @@ describe('組合行程開關（#3419）', () => {
     const result = await launchWith('    composition: true\n', false);
     expect(result).toBeInstanceOf(Error);
     expect((result as Error).message).toContain('找不到組合行程');
-  });
-});
-
-describe('conversationWriteRoots', () => {
-  it('會話日誌的根有給就列在私有根之後、建好；同一個目錄只列一次', () => {
-    const home = temps.tempDir('process-launcher-home-');
-    const sessionLog = join(temps.tempDir('process-launcher-log-'), 'logs');
-    const roots = conversationWriteRoots({
-      home,
-      env: { NEXUS_AGENT_HOME: home },
-      entries: [],
-      workspace: undefined,
-      sessionLog,
-    });
-    expect(roots).toEqual([
-      join(home, 'thread-roots'),
-      sessionLog,
-      join(home, 'tool-results'),
-      join(home, 'attachments'),
-      join(home, 'cache'),
-    ]);
-    expect(existsSync(sessionLog)).toBe(true);
-    const same = conversationWriteRoots({
-      home,
-      env: { NEXUS_AGENT_HOME: home },
-      entries: [],
-      workspace: undefined,
-      sessionLog: join(home, 'cache'),
-    });
-    expect(same.filter((root) => root === join(home, 'cache'))).toHaveLength(1);
-  });
-
-  it('tool-result-stash 的 root 不是絕對路徑就用預設的根（前台與對話行程起動時照樣報錯）', () => {
-    const home = temps.tempDir('process-launcher-home-');
-    const roots = conversationWriteRoots({
-      home,
-      env: { NEXUS_AGENT_HOME: home },
-      entries: [{ name: '#settings/tool-result-stash', config: { root: 'relative' } }],
-      workspace: undefined,
-      sessionLog: undefined,
-    });
-    expect(roots).toContain(join(home, 'tool-results'));
-    expect(roots.some((root) => root.endsWith('relative'))).toBe(false);
-  });
-
-  it('tool-result-stash 那一列關掉時它的 root 不列，列預設的根', () => {
-    const home = temps.tempDir('process-launcher-home-');
-    const custom = join(temps.tempDir('process-launcher-stash-'), 'stash');
-    const entry = { name: '#settings/tool-result-stash', config: { root: custom } };
-    const rootsOf = (disabled: boolean): string[] =>
-      conversationWriteRoots({
-        home,
-        env: { NEXUS_AGENT_HOME: home },
-        entries: [{ ...entry, disabled }],
-        workspace: undefined,
-        sessionLog: undefined,
-      });
-    expect(rootsOf(false)).toContain(custom);
-    const off = rootsOf(true);
-    expect(off).not.toContain(custom);
-    expect(off).toContain(join(home, 'tool-results'));
-  });
-});
-
-describe('supervisorLaunch 的 conversationWrite', () => {
-  it('每個寫根一個 --conversation-write；沒給就不帶', () => {
-    expect(supervisorLaunch(LAUNCH_INPUT).args).not.toContain('--conversation-write');
-    const args = supervisorLaunch({ ...LAUNCH_INPUT, conversationWrite: ['/a', '/b'] }).args;
-    const at = args.indexOf('--conversation-write');
-    expect(args.slice(at, at + 4)).toEqual([
-      '--conversation-write',
-      '/a',
-      '--conversation-write',
-      '/b',
-    ]);
-  });
-});
-
-describe('conversationWriteRoots 建不出來的目錄', () => {
-  it('不列，其餘照列', () => {
-    const home = temps.tempDir('process-launcher-home-');
-    const blocker = join(home, 'file');
-    writeFileSync(blocker, '');
-    const roots = conversationWriteRoots({
-      home,
-      env: { NEXUS_AGENT_HOME: home },
-      entries: [],
-      workspace: undefined,
-      sessionLog: join(blocker, 'logs'),
-    });
-    expect(roots).not.toContain(join(blocker, 'logs'));
-    expect(roots).toContain(join(home, 'thread-roots'));
-    expect(roots).toHaveLength(4);
   });
 });
