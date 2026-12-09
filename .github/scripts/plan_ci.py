@@ -79,7 +79,7 @@ FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions)/')
 # apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等合併後完整一輪才測得到。
 _COMPOSITION_TS = (
     r'^packages/nexus-sdk/src/v2\.ts$'
-    r'|^apps/harness/src/(kernel-\S*|pair-leaf\S*|plugin-tree)\.'
+    r'|^apps/harness/src/(kernel-\S*|pair-leaf\S*|cli-composition\S*|plugin-tree)\.'
 )
 RUST_RE = re.compile(
     _COMPOSITION_TS +

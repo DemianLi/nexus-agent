@@ -201,6 +201,8 @@ export interface CliInvocation {
    * `maxGoalRounds`，或 `goal-round-cap` 那一列）。「連續 N 輪沒進展就停」那條停損刻意沒做，理由在 `goal-driver.ts` 檔頭。
    */
   readonly goalDriver: boolean;
+  /** `--composition`：換成組合模式，CLI 起一個組合行程、自己當葉子，插件經內核組裝。省略即預設路徑（Cordis 樹）。 */
+  readonly composition?: true;
   /**
    * 命令列的 `--max-goal-rounds`：人每授權一次（建立或恢復目標），續行最多再排幾輪（每次授權重新起算，不比累計）。
    * 省略即沒給，這時 `goal-round-cap` 那一列有值就用它，那一列也關掉才只剩目標自己那一條。

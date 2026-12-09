@@ -48,7 +48,6 @@ import { sessionLogBudgetFromSetting } from './session-log-budget.js';
 import { spillPolicyPlugin } from './settings/spill-policy.js';
 import { resolveToolResultStashRoot, toolResultStashPlugin } from './settings/tool-result-stash.js';
 import { HARNESS_VERSION } from './harness-version.js';
-import { cordisShutdownOwner } from './shutdown-owner.js';
 import { launchToolResultStashSweep } from './tool-result-stash-sweep.js';
 import { ensureFallbackTitle } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
@@ -120,8 +119,12 @@ import {
   describePermissionNarrowing,
   titleReasoningWarning,
 } from './assembly-root.js';
-import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
-import type { CordisRoot, NexusAssembly } from './cordis-root.js';
+import { entryApprovalChannel } from './assembly-host.js';
+import type { AssemblyRoot } from './assembly-host.js';
+import { startCliPair } from './cli-composition.js';
+import type { CliPair } from './cli-composition.js';
+import { createLeafRoot } from './leaf-root.js';
+import type { NexusAssembly } from './cordis-root.js';
 
 export const USAGE = `用法：cli [選項] [要說的話...]
 
@@ -158,6 +161,8 @@ export const USAGE = `用法：cli [選項] [要說的話...]
                        state、shadow 已拿掉，見 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md
   --agent-loop <langgraph|native>
                        驅動 middleware 的迴圈（預設 langgraph）；CLI 沒有人可問，兩種都一樣：要核准、要問人的工具一律回絕，不停下來等
+  --composition        換成組合模式：起一個組合行程（nexus-composition），這個行程自己當葉子，插件經內核組裝，不經 Cordis 樹
+                       組合行程找 $NEXUS_COMPOSITION_BIN，沒設就找監督行程旁邊那一支；只有 v2 契約的插件掛得上（預設關，行程模型見 docs/operations.md）
   --dump-config        把三層疊完的 plugin 設定印出來就退出（一個 plugin 都不載）
                        每一段前面的 # == 註解標明那幾列來自哪個檔、被哪幾層改過
                        不能配 --resume 或要說的話（印設定不跑任何一輪）
@@ -200,6 +205,7 @@ export function parseCliArgs(argv: readonly string[]): CliInvocation {
         'recursion-limit': { type: 'string' },
         'history-source': { type: 'string' },
         'agent-loop': { type: 'string' },
+        composition: { type: 'boolean', default: false },
         'dump-config': { type: 'boolean', default: false },
         'dump-config-schema': { type: 'boolean', default: false },
         'dump-default-config': { type: 'boolean', default: false },
@@ -320,6 +326,7 @@ export function parseCliArgs(argv: readonly string[]): CliInvocation {
     ...(recursionLimit !== undefined && { recursionLimit }),
     ...(historySource !== undefined && { historySource }),
     ...(agentLoop !== undefined && { agentLoop }),
+    ...(values.composition === true && { composition: true as const }),
     dumpConfig,
     dumpConfigSchema,
     dumpDefaultConfig,
@@ -953,17 +960,36 @@ export async function runCli(options: RunCliOptions): Promise<void> {
   // 可寫根不在這裡：逐條 thread，CLI 的這條 thread 在組裝前取（下面 `workspaceRootOf`）。
   const contained =
     resolveWorkspaceRoot(invocation.workspace, options.cwd ?? process.cwd()) !== undefined;
-  const root = createCordisRoot({
+  const rootOptions = {
     channel: entryApprovalChannel(HEADLESS_APPROVALS),
     ...(contained && { contained }),
-  });
+  };
+  const leaf = invocation.composition === true ? createLeafRoot(rootOptions) : undefined;
+  const root: AssemblyRoot =
+    leaf ?? (await import('./cordis-root.js')).createCordisRoot(rootOptions);
+  let pair: CliPair | undefined;
   try {
     try {
+      if (leaf !== undefined) {
+        pair = await startCliPair({
+          tree: leaf.tree,
+          threadId: THREAD_ID,
+          env: options.env ?? process.env,
+          log: (line) => printer.error(line),
+          exit: (code) => {
+            printer.error(`[組合行程] 橋斷了，CLI 結束（${String(code)}）`);
+            process.exit(code);
+          },
+        });
+      }
       await runLaunched(options, invocation, printer, liveLaunch, root);
     } catch (error) {
+      await pair?.close().catch(() => {});
       await root.dispose().catch(() => {});
       throw error;
     }
+    // 先收組合行程（它收到 stdin 的 EOF 會對這個葉子發 `dispose`），再卸葉子的根。
+    await pair?.close();
     await root.dispose();
   } finally {
     await disposeProxy();
@@ -976,7 +1002,7 @@ async function runLaunched(
   invocation: CliInvocation,
   printer: Printer,
   liveLaunch: LiveLaunch | undefined,
-  root: CordisRoot,
+  root: AssemblyRoot,
 ): Promise<void> {
   // REPL 的輸入行與非同步輸出的協調點（見 {@link ReplLine}）：外掛執行期的警告與 REPL 都在這一次呼叫裡。
   const replLine: ReplLine = {};
@@ -1084,7 +1110,7 @@ async function runLaunched(
   // 外溢層的預算：省略就是不掛。
   const spillPolicy = startupSetting(plugins, spillPolicyPlugin);
   launchToolResultStashSweep(
-    cordisShutdownOwner(await root.tree.context()),
+    await root.shutdownOwner(),
     stashRoot,
     stashConfig.cleanupPeriodDays,
     stashWarn,
