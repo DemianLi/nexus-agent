@@ -74,7 +74,6 @@ async function until(what: string, check: () => boolean | Promise<boolean>): Pro
   }
 }
 
-/** 這個 CLI 行程的組合行程（它直接起的子行程）。 */
 async function compositionOf(cliPid: number): Promise<number | undefined> {
   const { stdout } = await promisify(execFile)('pgrep', ['-P', String(cliPid)]).catch(() => ({
     stdout: '',
@@ -143,6 +142,7 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
 
   it('組合行程先死：橋斷，CLI 以 70 結束，不掛住', async () => {
     const home = await freshHome();
+    const before = readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'));
     const cli = startCli(home, ['--composition']);
     await until('REPL 起來', () => cli.stdout().includes('模型：'));
     const composition = await compositionOf(cli.child.pid!);
@@ -151,6 +151,7 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
     const { code } = await cli.exited;
     expect(code).toBe(70);
     expect(cli.stderr()).toContain('橋斷了');
+    expect(readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'))).toEqual(before);
   }, 120_000);
 });
 

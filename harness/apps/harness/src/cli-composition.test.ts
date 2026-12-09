@@ -22,7 +22,6 @@ describe('找組合行程的執行檔', () => {
   });
 
   it('環境變數是空字串當沒給：往監督行程旁邊找，找不到就指名兩條路', () => {
-    // 這個 checkout 沒有建出貨產物，監督行程不在，所以第二條路必然找不到。
     expect(() => resolveCompositionBinary({ [COMPOSITION_BIN_ENV]: '' })).toThrow(
       new RegExp(`${COMPOSITION_BIN_ENV}[\\s\\S]*監督行程`),
     );

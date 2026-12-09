@@ -1,19 +1,3 @@
-/**
- * CLI 的組合模式（`--composition`）：CLI 自己扮監督行程那一側，起一個 `nexus-composition`，CLI 的 Node 行程自己當葉子。
- *
- * 跟 serve 的 `--composition` 走同一條組裝路：葉子的根是 `createLeafRoot`，掛列走 `createKernelLeaf` 經橋送進內核，
- * 橋與葉子這一側是 `startPairLeaf`，期望樹檔與組合行程的協定框都是監督行程用的那一份。不經 Cordis 樹。
- *
- * 日誌與 MCP 照今天：不帶 `--session-log-root`、`--host-socket`，會話日誌由這個 Node 行程寫，沒有宿主，MCP 的列也沒有。
- *
- * **存活**（#2568）：CLI 結束時關組合行程的 stdin，它收到 EOF 先卸葉子的整棵樹再結束；CLI 被殺，stdin 跟著斷，結果一樣。
- * 組合行程先死：橋斷，{@link startPairLeaf} 以 {@link BRIDGE_LOST_EXIT_CODE} 結束 CLI，不等這一輪。
- *
- * 理由與行程模型見 docs/operations.md〈CLI 的行程模型〉。
- *
- * @module
- */
-
 import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -37,33 +21,31 @@ import type { ConversationCommand, ConversationReport } from './supervisor-proto
 /** 組合行程環境變數：指到 `nexus-composition` 的路徑；沒設就找監督行程旁邊那一支。 */
 export const COMPOSITION_BIN_ENV = 'NEXUS_COMPOSITION_BIN';
 
-/** 從起組合行程到綁好 thread，最多等多久。 */
+/** 起組合行程到綁好 thread 的每一步（`hello`、`ready`、`bound`）各最多等多久；不是三步加起來的上限。 */
 export const COMPOSITION_STARTUP_MS = 30_000;
 /** 關 stdin 之後最多等組合行程卸完樹、結束多久，過了就 SIGKILL。 */
 export const COMPOSITION_STOP_MS = 15_000;
 
-/** 橋斷了時 CLI 不等這一輪收完：內核沒了，這一輪的工具不會再有人接。 */
 const NO_GRACE_MS = 0;
 
 export interface CliPairOptions {
   /** 葉子薄層把列掛進去的那棵樹。 */
   readonly tree: LeafTree;
-  /** 綁定的 thread。 */
   readonly threadId: string;
   readonly env: NodeJS.ProcessEnv;
   readonly log: (line: string) => void;
-  /** 橋斷了、連不上橋時結束這個行程；呼叫之後不再回來。測試換成記錄。 */
+  /** 橋斷了、連不上橋時結束這個行程；呼叫之後不再回來。 */
   readonly exit: (code: number) => void | Promise<void>;
   /** `nexus-composition` 的路徑；省略就照 {@link resolveCompositionBinary}。 */
   readonly binary?: string;
-  /** 起到綁好最多等多久；省略就是 {@link COMPOSITION_STARTUP_MS}。測試縮短它。 */
+  /** 起到綁好每一步最多等多久；省略就是 {@link COMPOSITION_STARTUP_MS}。 */
   readonly startupMs?: number;
-  /** 關 stdin 之後最多等多久；省略就是 {@link COMPOSITION_STOP_MS}。測試縮短它。 */
+  /** 關 stdin 之後最多等多久；省略就是 {@link COMPOSITION_STOP_MS}。 */
   readonly stopMs?: number;
 }
 
 export interface CliPair {
-  /** 關 stdin、等組合行程收完；超時 SIGKILL。叫幾次都一樣。 */
+  /** 關 stdin、等組合行程收完；超時 SIGKILL。叫幾次都一樣。叫過之後橋斷不再呼叫 `log`、`exit`。 */
   close(): Promise<void>;
 }
 
@@ -87,7 +69,7 @@ export function resolveCompositionBinary(env: NodeJS.ProcessEnv): string {
 /**
  * 起一對：起組合行程、這個行程連橋當葉子、綁 thread；回來時橋上已經 `attach`，之後讀清單的 `v2` 列經橋送進內核。
  *
- * @throws 起不來、30 秒內沒綁好，或組合行程在綁好之前結束——訊息附組合行程的 stderr。
+ * @throws 起不來、`hello`／`ready`／`bound` 任一步在 `startupMs` 內等不到，或組合行程在綁好之前結束——訊息附組合行程的 stderr。
  */
 export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   const { tree, threadId, env, log } = options;
@@ -128,7 +110,6 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
     child.once('exit', (code) => resolve(code));
   });
   let stopped = false;
-  // 自己關的收尾：橋斷與卸樹是預期的，不是故障，不出聲、不結束行程。
   let closing: Promise<void> | undefined;
   const quiet =
     <A extends unknown[]>(run: (...args: A) => void | Promise<void>) =>
@@ -160,7 +141,6 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
     }
   };
 
-  // 對監督行程這一側：`bind` 之後葉子的 `attach` 走到這裡，這個行程什麼都不用等，答應就是了。
   let attached = false;
   try {
     send({ type: 'hello', version: PROTOCOL_VERSION, token: 'cli', modelRequests: 0 });
@@ -176,14 +156,16 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
         get attached() {
           return attached;
         },
-        // 自己收尾時橋斷是預期的：回閒著，橋斷的處理不排計時器等這一輪（排了會讓行程多撐 0.5 秒才結束）。
         isIdle: () => closing !== undefined,
         stopAdmission: () => undefined,
       },
       kernel: (report, commit, take) =>
         createKernelLeaf(tree, report, commit, quiet(log), undefined, take),
       log: quiet(log),
-      exit: quiet(options.exit),
+      exit: quiet((code) => {
+        rmSync(dir, { recursive: true, force: true });
+        return options.exit(code);
+      }),
       graceMs: NO_GRACE_MS,
     });
     await until('組合行程的 ready', (type) => type === 'ready');

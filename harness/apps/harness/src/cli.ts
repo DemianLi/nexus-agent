@@ -964,14 +964,12 @@ export async function runCli(options: RunCliOptions): Promise<void> {
     channel: entryApprovalChannel(HEADLESS_APPROVALS),
     ...(contained && { contained }),
   };
-  // 組合模式的根是葉子的根、不經 Cordis；Cordis 根只在預設路徑上才載進來（跟 serve 同一個寫法）。
   const leaf = invocation.composition === true ? createLeafRoot(rootOptions) : undefined;
   const root: AssemblyRoot =
     leaf ?? (await import('./cordis-root.js')).createCordisRoot(rootOptions);
   let pair: CliPair | undefined;
   try {
     try {
-      // 橋要在第一次讀清單之前接好：`v2` 的列這時才推得進內核。
       if (leaf !== undefined) {
         pair = await startCliPair({
           tree: leaf.tree,
