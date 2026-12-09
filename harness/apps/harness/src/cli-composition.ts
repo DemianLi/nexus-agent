@@ -32,11 +32,7 @@ import {
   PROTOCOL_VERSION,
   takeFrames,
 } from './supervisor-protocol.js';
-import type {
-  ConversationCommand,
-  ConversationReport,
-  HostReport,
-} from './supervisor-protocol.js';
+import type { ConversationCommand, ConversationReport, HostReport } from './supervisor-protocol.js';
 
 /** 組合行程環境變數：指到 `nexus-composition` 的路徑；沒設就找監督行程旁邊那一支。 */
 export const COMPOSITION_BIN_ENV = 'NEXUS_COMPOSITION_BIN';
@@ -201,7 +197,9 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   void host.exited.then((code) => {
     hostStopped = true;
     if (closing === undefined) {
-      log(`[宿主] 結束了（${String(code)}）：這一次之後的 MCP 呼叫會失敗：${host.stderr.join('').trim()}`);
+      log(
+        `[宿主] 結束了（${String(code)}）：這一次之後的 MCP 呼叫會失敗：${host.stderr.join('').trim()}`,
+      );
     }
   });
   const child: ChildProcessWithoutNullStreams = spawn(
@@ -281,8 +279,7 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   };
   const compositionSaw = (type: ConversationReport['type']) => () => reports.includes(type);
 
-  const sessionLog =
-    options.sessionLogRoot === undefined ? undefined : createSessionLogLink();
+  const sessionLog = options.sessionLogRoot === undefined ? undefined : createSessionLogLink();
   const mcp = createCompositionMcpLink();
   let attached = false;
   try {
