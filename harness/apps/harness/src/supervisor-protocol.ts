@@ -5,7 +5,7 @@
  *
  * 框（長度前綴）與 spawner 的控制通道同一個格式，用 {@link frame}、{@link takeFrames}。四個方向各一對編解碼，種類 byte 在四個方向之間不重複：
  * 這兩條通道之間框送錯方向時，解碼器丟「不認得的種類」。跟 spawner 控制通道的種類 byte 有重疊（`R`、`E`），那條通道的框不在保證內。
- * 監督行程與宿主之間的兩個方向只在 Rust 那一側，這裡沒有。
+ * 監督行程與宿主之間：CLI 自己當宿主的監督行程（`cli-composition.ts`），所以這裡只有編 {@link HostCommand}、解 {@link HostReport} 兩個方向；另兩個方向在 Rust 那一側。
  *
  * 每條通道的第一框都是 `hello`，帶 {@link PROTOCOL_VERSION}：監督行程一起起子行程就先送它的（帶這個行程連宿主用的 token），子行程送的第一框
  * 也要是 `hello`。版本要完全相等：兩邊一起出貨，對不上就是裝錯了。
@@ -497,5 +497,106 @@ export function decodeFrontEvent(payload: Buffer): FrontEvent {
       default:
         return undefined;
     }
+  });
+}
+
+/** 宿主身分表上的角色，跟 `supervisor_protocol.rs` 的 `Role` 同順序。 */
+export type HostRole = 'front' | 'conversation' | 'composition';
+const HOST_ROLES: readonly HostRole[] = ['front', 'conversation', 'composition'];
+
+/** 監督行程 → 宿主：第一框 `hello`、身分表（`grant`／`revoke`）、表送完的 `synced`。格式與語意見 `supervisor_protocol.rs` 的 `HostCommand`。 */
+export type HostCommand =
+  | { readonly type: 'hello'; readonly version: number }
+  | {
+      readonly type: 'grant';
+      readonly pid: number;
+      readonly generation: number;
+      readonly token: string;
+      readonly role: HostRole;
+      readonly thread: string;
+    }
+  | { readonly type: 'revoke'; readonly pid: number }
+  | { readonly type: 'synced' };
+
+/** 宿主 → 監督行程，格式與語意見 `supervisor_protocol.rs` 的 `HostReport`。 */
+export type HostReport =
+  | { readonly type: 'hello'; readonly version: number }
+  | { readonly type: 'ready' }
+  | {
+      readonly type: 'violation';
+      readonly pid: number;
+      readonly generation: number;
+      readonly reason: string;
+    }
+  | {
+      readonly type: 'unregistered';
+      readonly pid: number;
+      readonly conn: number;
+      readonly reason: string;
+    }
+  | { readonly type: 'config-broken'; readonly reason: string }
+  | {
+      readonly type: 'denied';
+      readonly pid: number;
+      readonly generation: number;
+      readonly service: string;
+      readonly method: string;
+    };
+
+const HCMD_HELLO = 0x6b; // k
+const HCMD_GRANT = 0x61; // a
+const HCMD_REVOKE = 0x72; // r
+const HCMD_SYNCED = 0x79; // y
+const HREP_HELLO = 0x4b; // K
+const HREP_READY = 0x51; // Q
+const HREP_VIOLATION = 0x50; // P
+const HREP_UNREGISTERED = 0x4e; // N
+const HREP_CONFIG_BROKEN = 0x47; // G
+const HREP_DENIED = 0x44; // D
+
+/** 編一則給宿主的命令（不含長度前綴，用 {@link frame} 加）。 */
+export function encodeHostCommand(command: HostCommand): Buffer {
+  const w = new Writer();
+  switch (command.type) {
+    case 'hello':
+      return w.u8(HCMD_HELLO).u32(command.version).done();
+    case 'grant':
+      return w
+        .u8(HCMD_GRANT)
+        .u32(command.pid)
+        .u32(command.generation)
+        .text(command.token)
+        .u8(HOST_ROLES.indexOf(command.role))
+        .text(command.thread)
+        .done();
+    case 'revoke':
+      return w.u8(HCMD_REVOKE).u32(command.pid).done();
+    case 'synced':
+      return w.u8(HCMD_SYNCED).done();
+  }
+}
+
+/** 解一框宿主的回報。截斷、框尾多出來、不認得的種類都丟 {@link SupervisorProtocolError}。 */
+export function decodeHostReport(payload: Buffer): HostReport {
+  return decoded<HostReport>(payload, (r, kind) => {
+    if (kind === HREP_HELLO) return { type: 'hello', version: r.u32() };
+    if (kind === HREP_READY) return { type: 'ready' };
+    if (kind === HREP_VIOLATION) {
+      return { type: 'violation', pid: r.u32(), generation: r.u32(), reason: r.text() };
+    }
+    if (kind === HREP_UNREGISTERED) {
+      return { type: 'unregistered', pid: r.u32(), conn: r.u32(), reason: r.text() };
+    }
+    if (kind === HREP_CONFIG_BROKEN) return { type: 'config-broken', reason: r.text() };
+    if (kind === HREP_DENIED) {
+      return {
+        type: 'denied',
+        pid: r.u32(),
+        generation: r.u32(),
+        service: r.text(),
+        method: r.text(),
+      };
+    }
+    return undefined;
   });
 }
