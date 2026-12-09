@@ -9,6 +9,8 @@ import { promisify } from 'node:util';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { isAlive, signalPid } from '@nexus/core/src/test-pids.fixture.js';
+
 import { BIN, pause } from './kernel-composition-testkit.js';
 
 const CLI = fileURLToPath(new URL('./cli.ts', import.meta.url));
@@ -82,15 +84,6 @@ async function compositionOf(cliPid: number): Promise<number | undefined> {
   return Number.isInteger(pid) && pid > 0 ? pid : undefined;
 }
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 afterAll(async () => {
   for (const home of homes.splice(0)) await rm(home, { recursive: true, force: true });
 });
@@ -121,7 +114,7 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
     expect(composition).toBeDefined();
     cli.child.kill('SIGKILL');
     await cli.exited;
-    await until('組合行程結束', () => !alive(composition!));
+    await until('組合行程結束', () => !isAlive(composition!));
   }, 120_000);
 
   it('起動失敗：組合行程收掉、暫存目錄移除、退出碼 1', async () => {
@@ -147,7 +140,7 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
     await until('REPL 起來', () => cli.stdout().includes('模型：'));
     const composition = await compositionOf(cli.child.pid!);
     expect(composition).toBeDefined();
-    process.kill(composition!, 'SIGKILL');
+    signalPid(composition!, 'SIGKILL');
     const { code } = await cli.exited;
     expect(code).toBe(70);
     expect(cli.stderr()).toContain('橋斷了');
