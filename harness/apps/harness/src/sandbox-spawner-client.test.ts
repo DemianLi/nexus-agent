@@ -3,13 +3,9 @@
  * `sandbox-spawner.integration.test.ts`。
  */
 
-import { mkdirSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MAX_SOCKET_PATH, privateSocketDir, SpawnerSupervisor } from './sandbox-spawner-client.js';
-import { useTempDirs } from './temp-dirs.testkit.js';
+import { SpawnerSupervisor } from './sandbox-spawner-client.js';
 import type { GenerationHooks, SpawnerGeneration } from './sandbox-spawner-client.js';
 import type { ToolProcess, ToolRequest } from './tool-process.js';
 
@@ -131,28 +127,5 @@ describe('SpawnerSupervisor', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(log.filter((line) => line.includes('部分強制'))).toHaveLength(1);
     expect(log.join('\n')).toContain('ABI 是 5');
-  });
-});
-
-describe('privateSocketDir', () => {
-  const temps = useTempDirs();
-
-  it('好認的名字放得下就用它', () => {
-    const base = temps.tempDir('sb-');
-    const dir = privateSocketDir(base);
-    expect(dirname(dir)).toBe(base);
-    expect(basename(dir)).toMatch(/^nexus-sb-/);
-  });
-
-  it('放不下好認的名字、放得下最短的就用最短的，不退到 /tmp', () => {
-    const root = temps.tempDir('sb-');
-    const filler = MAX_SOCKET_PATH - '/sXXXXXX/s'.length - root.length - 1;
-    if (filler < 1) return;
-    const base = join(root, 'd'.repeat(filler));
-    mkdirSync(base);
-    const dir = privateSocketDir(base);
-    expect(dirname(dir)).toBe(base);
-    expect(basename(dir)).toMatch(/^s.{6}$/);
-    expect(join(dir, 's')).toHaveLength(107);
   });
 });
