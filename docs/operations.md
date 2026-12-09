@@ -2142,17 +2142,19 @@ nexus-agent serve --process-model per-thread
 
 ### CLI 的行程模型：`--composition`
 
-[#3469](https://github.com/DemianLi/nexus-agent/issues/3469)。CLI（`pnpm --filter @nexus/harness run cli`）預設跟過去一樣，一個 Node 行程、插件經 Cordis 樹組裝。加 `--composition` 就換成一對：
+[#3469](https://github.com/DemianLi/nexus-agent/issues/3469)、[#3470](https://github.com/DemianLi/nexus-agent/issues/3470)。CLI（`pnpm --filter @nexus/harness run cli`）預設跟過去一樣，一個 Node 行程、插件經 Cordis 樹組裝，MCP 由 TS 每列自己連，會話日誌由 Node 寫。加 `--composition` 就換成一對加一個宿主：
 
 - **行程**：CLI 起一個 `nexus-composition`（Rust 的組合行程）當子行程，**CLI 的 Node 行程自己當葉子**，不另起第二個 Node。CLI 自己扮監督行程那一側：起組合行程、送 `hello`、`leaf`（自己的 pid）、`bind`（thread `cli`），葉子連組合行程的橋（`--pair-socket`）、`attach`，之後清單上 `contract: 'v2'` 的列經橋送進內核（`tree`），內核對葉子發 `begin`、`apply`、`dispose`，跟 serve 的組合模式（`composition: true`）是同一條路（葉子的根取 `leaf-root.ts`，起一對的 `cli-composition.ts` 用 `kernel-leaf-host.ts`、`pair-leaf.ts`，不另寫一份）。CLI 的路徑不載入 Cordis（`cli-composition.integration.test.ts` 的模組圖檢查）。
+- **宿主**（#3470）：CLI 另起一個 `nexus-host`（`--plugins <暫存目錄的清單> --mcp-composition-only --socket <暫存目錄>/host.sock`），只給這條對話用。CLI 在宿主上扮監督行程：送 `hello`、等 `hello` 與 `ready`、送組合行程的身分（`grant`：組合行程的 pid、隨機 token、角色 `composition`、thread `cli`）與 `synced`；同一個 token 放在給組合行程的 `hello` 裡，組合行程帶 `--host-socket` 連宿主。清單檔照 `host-plugins-file.ts` 的 `hostPluginRows` 寫（`servers` 取疊好的設定裡每一列沒停用的 `@nexus/plugin-mcp`，`credentials` 指 `<home>/.credentials.yaml`，跟 serve 的組合模式同一份寫法）。宿主的位置：`NEXUS_HOST_BIN`；沒設就找組合行程旁邊的 `nexus-host`。宿主的清單壞了（`config-broken`）、起不來或沒在 30 秒內 `ready`，CLI 起不來，退出碼 1，訊息附宿主的 stderr。
 - **組合行程的位置**：`NEXUS_COMPOSITION_BIN` 指到執行檔；沒設就找監督行程旁邊的 `nexus-composition`（出貨產物的 `native/`）。找不到、起不來，或 `hello`、`ready`、`bound` 任一步 30 秒內等不到（每一步各算，不是加起來 30 秒），CLI 起不來，退出碼 1，訊息指名原因。
 - **只有 v2 契約的插件掛得上**：組合模式的葉子沒有 Cordis 樹，不是 `contract: 'v2'` 的列（舊契約的函式插件）掛不上，起動時在標準錯誤印那一列不是 v2 的插件、沒有掛上。
-- **跟 serve 的差別**：不帶 `--host-socket`、`--session-log-root`，所以**會話日誌照舊由這個 Node 行程寫**、**MCP 照舊由 TS 每列自己連**（兩者改走組合行程是 [#3470](https://github.com/DemianLi/nexus-agent/issues/3470)）；核准判斷不走橋（CLI 沒有人可問，工具要核准一律回絕，跟預設路徑一樣）。組合行程的 stderr 只在起不來時附在錯誤訊息裡，平常不印。
+- **MCP 與會話日誌**（#3470）：組合行程帶 `--host-socket` 與 `--session-log-root`。MCP 的連線在宿主那邊，葉子經橋叫 `mcp_open`、`mcp_call` 只送 server 的名字，由組合行程用自己在宿主上的連線代發（`composition-mcp-bridge.ts`，跟 serve 的組合模式同一條）；**組合模式下 stdio 的 MCP server 不能用**（宿主上 stdio 的列一律標了 guard 包裝、宿主不連，見 [host-mcp.md](host-mcp.md)〈葉子與表從哪來〉），HTTP 的可以。會話日誌的讀、續接、遷移照舊在這個 Node 行程，**寫入由組合行程的 Rust 寫入者做**（`composition-session-store.ts`，落盤的位元組跟 serve 組合模式寫的相同）；日誌根是新的一次的 `--session-log` 或預設的 `<home>/sessions`、續接時是被接回的 run 目錄的上一層。核准判斷不走橋（CLI 沒有人可問，工具要核准一律回絕，跟預設路徑一樣）。組合行程與宿主的 stderr 只在起不來時附在錯誤訊息裡，平常不印；宿主中途結束時 CLI 印一行 `[宿主] 結束了`，之後的 MCP 呼叫失敗，這一次對話不斷。
 - **存活規則**（[#2568](https://github.com/DemianLi/nexus-agent/issues/2568)）：
-  - CLI 結束（跑完、跑壞、被殺）：組合行程的 stdin 斷了，葉子還連著時它先對葉子發 `dispose` 卸掉整棵樹、等回報（最多 5 秒），再刪自己的 socket、結束（結束碼 0）。跑完或跑壞時 CLI 先關 stdin、等它收完（最多 15 秒，過了 SIGKILL）再卸葉子的根，並移除暫存目錄裡的 `nxc-` 資料夾。CLI 起組合行程時不設 `PR_SET_PDEATHSIG`（macOS 也沒有），兩個平台靠的都是這條 stdin。
-  - 組合行程先死：橋斷，CLI 不等這一輪收完，印 `[組合行程] 橋斷了，CLI 結束（70）`，退出碼 **70**（跟 per-thread 的葉子同一個碼）。20 秒內連不上橋是 71（印的也是「橋斷了」那一行）。以 70、71 結束時 CLI 先移除 `nxc-` 資料夾再結束；CLI 被 SIGKILL 時沒有機會移除，`nxc-` 資料夾（裡面的期望樹檔）留在暫存目錄。
+  - CLI 結束（跑完、跑壞、被殺）：宿主的 stdin 斷了，它刪掉自己的 socket 結束；組合行程的 stdin 斷了，葉子還連著時它先對葉子發 `dispose` 卸掉整棵樹、等回報（最多 5 秒），再刪自己的 socket、結束（結束碼 0）。跑完或跑壞時 CLI 先關組合行程的 stdin、等它收完（最多 15 秒，過了 SIGKILL），再關宿主的 stdin、同樣等它結束，然後卸葉子的根，並移除暫存目錄裡的 `nxc-` 資料夾。CLI 起組合行程時不設 `PR_SET_PDEATHSIG`（macOS 也沒有），兩個平台靠的都是這條 stdin。
+  - 組合行程先死：橋斷，CLI 不等這一輪收完，印 `[組合行程] 橋斷了，CLI 結束（70）`，退出碼 **70**（跟 per-thread 的葉子同一個碼）。20 秒內連不上橋是 71（印的也是「橋斷了」那一行）。以 70、71 結束時 CLI 先移除 `nxc-` 資料夾再結束；CLI 被 SIGKILL 時沒有機會移除，`nxc-` 資料夾（裡面的期望樹檔、宿主的清單與 socket）留在暫存目錄。
+  - 宿主先死：組合行程退避重連，在跑的 MCP 呼叫以 `host_lost` 結算；CLI 印一行 `[宿主] 結束了`，**不重起宿主**（CLI 是一次對話，沒有監督行程替它重起），之後的 MCP 呼叫失敗。
 - **平台**：組合行程在 macOS 與 Linux 都編得起來、跑得起來；非 Linux 沒有核心級檔案限制（組合行程在 stderr 印一行，CLI 平常不印出來），CLI 的 `--composition` 在哪個平台都沒有加任何限制。
-- **開銷**（macOS arm64，`tsx` 跑原始碼、組合行程是 debug 建置，一次性模式一輪、五次中位數）：預設 1.52 秒、Node 約 362 MiB；`--composition` 1.53 秒、Node 約 350 MiB 加組合行程約 8 MiB。起一對本身約 40 毫秒（起組合行程到綁好）。另起一個 Node 葉子（`kernel-paired.testkit.ts` 的 `startPaired`）要約 1.2 秒，所以選 CLI 自己當葉子。數字是這台機器這一次的量測，不是承諾。
+- **開銷**（macOS arm64，`tsx` 跑原始碼、組合行程與宿主是 debug 建置，一次性模式一輪、五次中位數）：預設 1.41 秒、Node 約 387 MiB；`--composition`（含宿主）1.44 秒、Node 約 385 MiB，另加宿主約 12 MiB、組合行程約 2 MiB（閒置時 `ps` 的 RSS）。起一對加宿主的差別在量測誤差內。另起一個 Node 葉子（`kernel-paired.testkit.ts` 的 `startPaired`）要約 1.2 秒，所以選 CLI 自己當葉子。數字是這台機器這一次的量測，不是承諾。
 
 ## 用 systemd 常駐
 
