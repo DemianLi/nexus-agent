@@ -617,8 +617,8 @@ export class LeafTree implements FunctionPluginHost {
       }
     }
     const live: { row: TreeRowInput; manifest: Manifest }[] = [];
-    // 內核的提交是整份原子的：同一個服務有兩個提供者，整份退回。同一個插件掛兩列又提供服務時，後面那一列在這裡就判掉，前面的照送；
-    // 不同插件撞名照舊交給內核判。
+    // 內核的提交是整份原子的：同一個服務有兩個提供者，整份退回。這裡只先判掉同一個插件的後一列，
+    // 讓多掛一列不會連累整份；不同插件撞名是清單寫錯，交給內核整份退回並指名。
     const providers = new Map<string, { readonly rowId: string; readonly plugin: string }>();
     for (const row of rows) {
       if (row.disabled) continue;

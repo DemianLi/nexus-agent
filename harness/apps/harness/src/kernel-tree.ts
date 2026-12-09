@@ -113,7 +113,7 @@ export interface KernelTreeDocument {
 /**
  * 把一份 manifest 轉成內核收的 `manifest`：依賴逐項照搬（選配的帶 `optional: true`），提供的服務逐項照搬。
  *
- * @param name - 內核裡這一列的名字；葉子照它找回清單上的列，所以清單的列一律給列 id。省略是 manifest id（只有一列的測試與一致性套件）。
+ * @param name - 內核裡這一列的名字；葉子照它找回清單上的列，所以清單的列一律給列 id。
  */
 export function kernelManifestOf(
   manifest: Manifest,
@@ -133,11 +133,7 @@ export function kernelManifestOf(
   };
 }
 
-/**
- * 一列清單上的 `v2` 插件變成內核的一列。內核裡的名字是列 id，不是 manifest id：同一個插件掛兩列（例如兩台 MCP server）各是一列。
- *
- * @param rowId - 清單上這一列的 id。
- */
+/** 一列清單上的 `v2` 插件變成內核的一列。 */
 export function kernelRowOf(manifest: Manifest, config: unknown, rowId: string): KernelRow {
   return { manifest: kernelManifestOf(manifest, rowId), config: config ?? {} };
 }
