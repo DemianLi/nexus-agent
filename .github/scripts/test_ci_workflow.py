@@ -845,7 +845,8 @@ class SandboxSpawner(unittest.TestCase):
                      'supervisor-protocol', 'conversation-process', 'conversation-control', 'host-client', 'peer-socket-auth',
                      'forwarded-principal', 'per-thread.integration.test', 'pair-leaf', 'pair-leaf.test', 'pair-leaf.process.test',
                      'kernel-leaf', 'kernel-leaf-host', 'kernel-tree', 'kernel-leaf.integration.test', 'kernel-tree-commit.integration.test', 'kernel-v2.fixture',
-                     'kernel-conformance', 'kernel-conformance.integration.test', 'kernel-composition-testkit'):
+                     'kernel-conformance', 'kernel-conformance.integration.test', 'kernel-composition-testkit',
+                     'cli-composition', 'cli-composition.integration.test'):
             self.assertEqual(self.rust([f'apps/harness/src/{seam}.ts']), 'true', seam)
         # 這兩支常被碰到，刻意不編 Rust，理由見 plan_ci.py 的 RUST_RE 上方（#2341）。
         self.assertEqual(self.rust(['apps/harness/src/serve.ts']), 'false')
