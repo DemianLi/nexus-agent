@@ -56,6 +56,10 @@ export interface CliPairOptions {
   readonly exit: (code: number) => void | Promise<void>;
   /** `nexus-composition` 的路徑；省略就照 {@link resolveCompositionBinary}。 */
   readonly binary?: string;
+  /** 起到綁好最多等多久；省略就是 {@link COMPOSITION_STARTUP_MS}。測試縮短它。 */
+  readonly startupMs?: number;
+  /** 關 stdin 之後最多等多久；省略就是 {@link COMPOSITION_STOP_MS}。測試縮短它。 */
+  readonly stopMs?: number;
 }
 
 export interface CliPair {
@@ -87,6 +91,8 @@ export function resolveCompositionBinary(env: NodeJS.ProcessEnv): string {
  */
 export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   const { tree, threadId, env, log } = options;
+  const startupMs = options.startupMs ?? COMPOSITION_STARTUP_MS;
+  const stopMs = options.stopMs ?? COMPOSITION_STOP_MS;
   const dir = mkdtempSync(join(tmpdir(), 'nxc-'));
   const treeFile = join(dir, 'tree.json');
   writeKernelTreeFile(treeFile);
@@ -136,7 +142,7 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   };
   const stop = async (): Promise<void> => {
     child.stdin.end();
-    const timer = setTimeout(() => child.kill('SIGKILL'), COMPOSITION_STOP_MS);
+    const timer = setTimeout(() => child.kill('SIGKILL'), stopMs);
     try {
       await exited;
     } finally {
@@ -146,7 +152,7 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   };
   const diagnose = (): string => stderr.join('').trim();
   const until = async (what: string, seen: (type: ConversationReport['type']) => boolean) => {
-    const deadline = Date.now() + COMPOSITION_STARTUP_MS;
+    const deadline = Date.now() + startupMs;
     while (!reports.some(seen)) {
       if (stopped) throw new Error(`組合行程在${what}之前結束了：${diagnose()}`);
       if (Date.now() > deadline) throw new Error(`等不到${what}：${diagnose()}`);
