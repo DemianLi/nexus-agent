@@ -579,7 +579,6 @@ jobs:
           grep -Eq 'Tests +([0-9]+ failed \| )?[1-9][0-9]* passed' "$RUNNER_TEMP/spawner-integration.txt"
         env:
           NO_COLOR: '1'
-          # 對話行程上不了 Landlock 時 per-thread 的整合測試紅，不准當成沒有限制照綠（#2698）。
           NEXUS_REQUIRE_LANDLOCK: '1'
           NEXUS_SPAWNER_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-sandbox-spawner
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
@@ -654,7 +653,6 @@ jobs:
           grep -Eq 'Tests +([0-9]+ failed \| )?[1-9][0-9]* passed' "$RUNNER_TEMP/spawner-integration.txt"
         env:
           NO_COLOR: '1'
-          # 對話行程上不了 Landlock 時 per-thread 的整合測試紅，不准當成沒有限制照綠（#2698）。
           NEXUS_REQUIRE_LANDLOCK: '1'
           NEXUS_SPAWNER_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-sandbox-spawner
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor

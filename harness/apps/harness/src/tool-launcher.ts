@@ -85,8 +85,7 @@ export function formatSandboxStatus(
 export const CONVERSATION_LANDLOCK_ENV = 'NEXUS_CONVERSATION_LANDLOCK_ABI';
 
 /**
- * serve 起動時講對話行程那一行（#2698）：只有 per-thread、監督行程有上寫入限制時，它才設 {@link CONVERSATION_LANDLOCK_ENV}；沒設（single）回 `undefined`，不講。
- * 核心沒有 Landlock 或 ABI 不到 6 時對話行程照起，這一行講清楚（監督行程另寫一筆稽核）。
+ * serve 起動時講對話行程那一行：只有 per-thread、監督行程拿到 `--conversation-write` 時，它才設 {@link CONVERSATION_LANDLOCK_ENV}（核心沒有 Landlock 時設 `0`）；沒設（single）回 `undefined`，不講。
  */
 export function formatConversationSandboxStatus(
   env: Readonly<Record<string, string | undefined>>,

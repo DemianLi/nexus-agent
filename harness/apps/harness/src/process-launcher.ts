@@ -12,7 +12,7 @@
  *   入口檔的副檔名跟這個模組一樣。
  * - **旗標分兩份**：前台拿除了 `--process-model` 以外的全部；對話行程只拿 {@link CONVERSATION_FLAGS} 那幾個，它不聽 port、不印網址。
  * - **對話行程的寫根**：{@link conversationWriteRoots} 解出對話行程准寫的目錄（建好），各帶一個 `--conversation-write`；監督行程在 exec 之前
- *   替每個對話行程上一份只管寫的 Landlock，另給它自己的暫存目錄當 `TMPDIR`（#2698）。
+ *   替每個對話行程上一份只管寫的 Landlock，另給它自己的暫存目錄當 `TMPDIR`。
  * - **PDEATHSIG 不能在 exec 時被清掉**：監督行程替前台與對話行程設了 `PR_SET_PDEATHSIG`，exec 帶 setuid、setgid 或
  *   file capabilities 的執行檔時核心會清掉它（prctl(2)），監督行程被 SIGKILL 時就會留下孤兒。所以 node 與監督行程本身都不能帶
  *   setuid／setgid 位元，非 root 時 node 也不能帶任何 capability（從 `/proc/self/status` 的 `CapPrm` 看：這個行程跑的就是同一支
@@ -28,7 +28,11 @@ import { parseArgs } from 'node:util';
 
 import type { AgentLoopKind } from '@nexus/core';
 
-import { resolveHarnessHome } from './harness-home.js';
+import {
+  HARNESS_ATTACHMENTS_DIR_NAME,
+  HARNESS_CACHE_DIR_NAME,
+  resolveHarnessHome,
+} from './harness-home.js';
 import { CREDENTIALS_FILE } from './credentials.js';
 import { hostMcpServers, type HostMcpServer } from './host-mcp-servers.js';
 import { hostPluginRows, writeHostPluginsFile } from './host-plugins-file.js';
@@ -42,6 +46,7 @@ import type { ConfigEntry } from './plugin-config.js';
 import { PROCESS_MODEL_ENTRY_NAME, processModelConfigSchema } from './settings/process-model.js';
 import {
   resolveToolResultStashRoot,
+  TOOL_RESULT_STASH_ENTRY_NAME,
   toolResultStashConfigSchema,
 } from './settings/tool-result-stash.js';
 import { resolveThreadRootsBase } from './thread-roots.js';
@@ -425,14 +430,6 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
   };
 }
 
-/** 附件存放的根在 harness home 底下的名字（`attachment-store.ts` 的 `ATTACHMENTS_DIR_NAME`；那個模組載入成本高，啟動器不 import，測試比對兩邊一樣）。 */
-export const ATTACHMENTS_ROOT_NAME = 'attachments';
-/** 送模型的縮圖快取的根在 harness home 底下的名字（`request-image.ts` 的 `requestImagesRootOf` 的第一段）。 */
-export const CACHE_ROOT_NAME = 'cache';
-/** `tool-result-stash` 那一列的名字。 */
-const TOOL_RESULT_STASH_ENTRY_NAME = '#settings/tool-result-stash';
-
-/** {@link conversationWriteRoots} 的參數。 */
 export interface ConversationWriteRootsInput {
   readonly home: string;
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -445,8 +442,8 @@ export interface ConversationWriteRootsInput {
 }
 
 /**
- * 對話行程准寫的目錄（#2698 的第 4 項），起監督行程之前建好（0700、遞迴）：核心的規則以已存在的目錄為單位，對話行程在 home 那一層沒有寫權，
- * 自己建不出這幾個目錄。順序：各對話的私有根基底、`--workspace`（舊對話的可寫根；不存在就不列、也不建）、會話日誌、工具結果暫存、附件、縮圖快取。
+ * 對話行程准寫的目錄，起監督行程之前建好（0700、遞迴）：核心的規則以已存在的目錄為單位，對話行程在 home 那一層沒有寫權，
+ * 自己建不出這幾個目錄。
  * home 那一層本身不在裡面：稽核檔、憑證、插件變更紀錄、設定雜湊的鑰匙都在那一層，對話行程寫不到。
  *
  * `tool-result-stash` 那一列寫壞了（設定不合、`root` 不是絕對路徑）就用預設的根：前台與對話行程起動時照樣會報同一個錯。
@@ -487,8 +484,8 @@ export function conversationWriteRoots(input: ConversationWriteRootsInput): stri
       ...made([
         ...(input.sessionLog === undefined ? [] : [input.sessionLog]),
         stashRoot,
-        join(input.home, ATTACHMENTS_ROOT_NAME),
-        join(input.home, CACHE_ROOT_NAME),
+        join(input.home, HARNESS_ATTACHMENTS_DIR_NAME),
+        join(input.home, HARNESS_CACHE_DIR_NAME),
       ]),
     ]),
   ];
@@ -594,7 +591,6 @@ function patchesOf(argv: readonly string[]): readonly string[] | undefined {
     : undefined;
 }
 
-/** 啟動器看的那份疊完的清單（只疊層、不載模組，警告不印）。 */
 function launchEntries(context: LaunchContext): readonly ConfigEntry[] {
   const patches = patchesOf(context.argv);
   return composeDefaultEntries({

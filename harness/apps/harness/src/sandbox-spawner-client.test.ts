@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { privateSocketDir, SpawnerSupervisor } from './sandbox-spawner-client.js';
+import { MAX_SOCKET_PATH, privateSocketDir, SpawnerSupervisor } from './sandbox-spawner-client.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import type { GenerationHooks, SpawnerGeneration } from './sandbox-spawner-client.js';
 import type { ToolProcess, ToolRequest } from './tool-process.js';
@@ -144,11 +144,9 @@ describe('privateSocketDir', () => {
     expect(basename(dir)).toMatch(/^nexus-sb-/);
   });
 
-  // 監督行程給對話行程的 `TMPDIR`（`<run>/t<序號>`）保證 `s<6 碼>/s` 放得下：走這一步，不退到 `/tmp`（對話行程寫不進去）。
   it('放不下好認的名字、放得下最短的就用最短的，不退到 /tmp', () => {
     const root = temps.tempDir('sb-');
-    // `<base>/s<6 碼>/s` 剛好 107，`<base>/nexus-sb-<6 碼>/s` 超過。
-    const filler = 107 - '/sXXXXXX/s'.length - root.length - 1;
+    const filler = MAX_SOCKET_PATH - '/sXXXXXX/s'.length - root.length - 1;
     if (filler < 1) return;
     const base = join(root, 'd'.repeat(filler));
     mkdirSync(base);

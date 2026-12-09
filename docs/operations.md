@@ -1972,7 +1972,7 @@ nexus-agent serve --process-model per-thread
   home 底下的 `thread-roots/`（各對話的私有根）、`--workspace`（舊對話的可寫根；目錄不存在就不列）、會話日誌的根（預設 home 底下的 `sessions/`，`--session-log` 可改）、
   工具結果暫存的根（預設 home 底下的 `tool-results/`，`tool-result-stash` 的 `root` 可改）、home 底下的 `attachments/` 與 `cache/`、`/dev/null`，
   加上它自己的暫存目錄；`run/` 底下只准建 socket，不准刪、不准改名，也不准建別的檔。home 那一層本身不在裡面：稽核紀錄、憑證、`.env`、`serve.lock`、
-  `plugin-journal.jsonl`、`config-hash-key.json` 對話行程都寫不到。**讀不收**：對話行程仍讀得到憑證與別條對話的日誌（收讀是 [#2571](https://github.com/DemianLi/nexus-agent/issues/2571) 之後的事）。
+  `plugin-journal.jsonl`、`config-hash-key.json` 對話行程都寫不到。**讀不收**：對話行程仍讀得到憑證與別條對話的日誌。
   - 寫根由啟動器在換成監督行程之前解好、建好（0700），各帶一個 `--conversation-write`；建不出來的不列，對話行程寫那裡時被拒。改了 `--session-log`、`tool-result-stash` 的 `root` 或 `--workspace`，重啟 serve 才算進去。
   - **每個對話行程有自己的暫存目錄**：`run/t<序號>`（0700），設成它的 `TMPDIR`，行程收掉時監督行程整個刪掉；上一個監督行程沒收完的，下次起動時刪。對話行程與它起的子行程（spawner、ripgrep）都繼承這個 `TMPDIR` 與寫入限制，寫不進系統的 `/tmp`。stdio 的 MCP server 在 `per-thread` 下由宿主起、各對話共用，不受這份限制，`TMPDIR` 照 serve 的（監督行程把自己的放在 `NEXUS_SERVE_TMPDIR` 交給對話行程，對話行程交給宿主時換回來）。
     spawner 的控制 socket 放在這裡，所以 `run/` 的路徑加 32 個字元（`/t<序號>/s<6 碼>/s`）要放得進 108 bytes，放不進時監督行程起動就停（`--run-dir 太長`）。

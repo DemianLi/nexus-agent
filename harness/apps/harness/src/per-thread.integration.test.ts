@@ -78,7 +78,8 @@ import { composeEntries, defaultSources } from './plugin-config.js';
 import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
-import { CACHE_ROOT_NAME, HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
+import { HARNESS_CACHE_DIR_NAME } from './harness-home.js';
+import { HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { measureDurability } from './measure/session-log-durability.js';
@@ -502,8 +503,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
   }, 180_000);
 
-  // #2698：監督行程替每個對話行程上一份只管寫的 Landlock（`--conversation-write` 由啟動器帶），給它自己的暫存目錄當 `TMPDIR`。
-  // 核心擋不擋得住寫在 Rust 的 `tests/supervisor.rs` 釘；這裡核真的啟動器、監督行程與 node 對話行程串起來時規則有上、起動那一行有講。
   it('對話行程起在自己的暫存目錄、上了寫入限制，起動時那一行講出來；照樣講得完一輪', async () => {
     const running = await start([{ content: '受限也答得出來。' }]);
     const supervisor = running.child.pid!;
@@ -1719,8 +1718,7 @@ describe.skipIf(SUPERVISOR === undefined)(
           [],
           '',
           async (home) => {
-            // 工具在對話行程裡跑，只寫得進寫根：記號放在 home 底下的快取根，home 本身不是寫根。
-            marker = join(home, CACHE_ROOT_NAME, 'hang.marker');
+            marker = join(home, HARNESS_CACHE_DIR_NAME, 'hang.marker');
             await writeFile(join(home, 'probe.ts'), HANG_PROBE, { mode: 0o600 });
             seedHomePatch(
               home,

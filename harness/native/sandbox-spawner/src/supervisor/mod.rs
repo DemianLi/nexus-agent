@@ -258,7 +258,6 @@ struct Conversation {
     leaf_socket: Option<PathBuf>,
     /// 組合行程先死、被連帶收掉的：稽核記 `peer`，不回 `down`、不進死因累計。
     peer: bool,
-    /// 它自己的暫存目錄（`TMPDIR`），收屍時整個刪掉。
     tmpdir: PathBuf,
 }
 
@@ -381,9 +380,7 @@ struct Supervisor {
     /// 有給 `--composition` 才會有。
     compositions: Vec<Composition>,
     next_socket: u64,
-    /// 對話行程暫存目錄的序號。
     next_tmpdir: u64,
-    /// 對話行程的 Landlock 用的 ABI：沒給 `--conversation-write`、核心沒有 Landlock 或不是 Linux 是 0（不上）；比 [`crate::landlock`] 要的舊就是 partial。
     conversation_abi: i32,
     shutting_down: bool,
     oom: OomCounter,
@@ -635,7 +632,6 @@ fn prepare_run_dir(dir: &Path, paired: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// 上一個監督行程沒收完（例如被 SIGKILL）留下的對話行程暫存目錄（`t<序號>`）：起動時刪掉。`--run-dir` 是自己的 0700 目錄，裡面只有監督行程建的東西。
 fn sweep_stale_tmpdirs(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -649,7 +645,6 @@ fn sweep_stale_tmpdirs(dir: &Path) {
     }
 }
 
-/// 對話行程的 Landlock 要用哪個 ABI：見 `Supervisor` 的 `conversation_abi`。
 #[cfg(target_os = "linux")]
 fn conversation_abi(write: &[PathBuf]) -> i32 {
     if write.is_empty() {
@@ -664,17 +659,6 @@ fn conversation_abi(write: &[PathBuf]) -> i32 {
 #[cfg(not(target_os = "linux"))]
 fn conversation_abi(_write: &[PathBuf]) -> i32 {
     0
-}
-
-#[cfg(target_os = "linux")]
-fn landlock_wanted_abi() -> i32 {
-    crate::landlock::WANTED_ABI
-}
-
-/// 不是 Linux 沒有 Landlock；數字只給起動那一行用，跟 [`crate::landlock`] 的一樣。
-#[cfg(not(target_os = "linux"))]
-fn landlock_wanted_abi() -> i32 {
-    6
 }
 
 #[cfg(target_os = "linux")]
@@ -1841,8 +1825,6 @@ impl Supervisor {
         *slot = slot.saturating_add(1);
     }
 
-    /// 起動時講一次對話行程的 Landlock：沒給 `--conversation-write` 不講、不設環境變數；有給就設 [`CONVERSATION_LANDLOCK_ENV`] 給前台，
-    /// 上不了（核心沒有 Landlock）或只有部分（ABI 比要的舊）時另寫一筆稽核。對話行程照起（#2698 的 PM 定案）。
     fn announce_conversation_landlock(&mut self) {
         if self.args.conversation_write.is_empty() {
             return;
@@ -1850,7 +1832,7 @@ impl Supervisor {
         let abi = self.conversation_abi;
         // 還沒起任何子行程、也還沒有別的執行緒：改自己的環境是安全的，之後起的前台繼承它。
         std::env::set_var(CONVERSATION_LANDLOCK_ENV, abi.to_string());
-        let wanted = landlock_wanted_abi();
+        let wanted = crate::LANDLOCK_WANTED_ABI;
         if abi >= wanted {
             say!("對話行程：寫入受 Landlock 限制（ABI {abi}）");
             return;
@@ -1865,8 +1847,6 @@ impl Supervisor {
             .record(&Record::ConversationLandlock { abi, status });
     }
 
-    /// 起一個對話行程：建它自己的暫存目錄（0700，設成 `TMPDIR`），有寫根而且 ABI ≥ 1 時在 fork 之前建好 Landlock 規則，交給子行程在 exec 之前套用。
-    /// 規則建不起來（例如某個寫根打不開）就不起：不默默放寬。
     fn spawn_confined(
         &self,
         args: &[OsString],
@@ -4814,7 +4794,6 @@ mod tests {
             "d".repeat(SUN_PATH - LONGEST_SOCKET_NAME.len())
         ));
         assert!(prepare_run_dir(&long, false).unwrap_err().contains("太長"));
-        // 放得下對話行程的 socket、放不下它暫存目錄裡 spawner 的 socket，一樣太長。
         let long = PathBuf::from(format!(
             "/{}",
             "d".repeat(SUN_PATH - LONGEST_TMP_SOCKET_NAME.len())

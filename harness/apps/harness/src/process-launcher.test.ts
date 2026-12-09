@@ -14,8 +14,6 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
-  ATTACHMENTS_ROOT_NAME,
-  CACHE_ROOT_NAME,
   conversationWriteRoots,
   RECORD_APPROVALS_ARG,
   takeFrontArgv,
@@ -33,9 +31,7 @@ import {
   supervisorLaunch,
   type PdeathsigProbe,
 } from './process-launcher.js';
-import { ATTACHMENTS_DIR_NAME } from './attachment-store.js';
 import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
-import { requestImagesRootOf } from './request-image.js';
 import { composeDefaultEntries } from './plugin-config.js';
 import { PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -530,7 +526,6 @@ describe('宿主', () => {
     return { home, env, thrown: undefined, args };
   }
 
-  /** `--conversation-write` 後面的每一個值，照順序。 */
   const writeRootsOf = (args: readonly string[]): string[] =>
     args.flatMap((arg, index) => (arg === '--conversation-write' ? [args[index + 1]!] : []));
 
@@ -1132,11 +1127,6 @@ describe('conversationWriteRoots', () => {
     const off = rootsOf(true);
     expect(off).not.toContain(custom);
     expect(off).toContain(join(home, 'tool-results'));
-  });
-
-  it('附件與縮圖快取的名字跟存放它們的模組一樣', () => {
-    expect(ATTACHMENTS_ROOT_NAME).toBe(ATTACHMENTS_DIR_NAME);
-    expect(requestImagesRootOf('/h').startsWith(join('/h', CACHE_ROOT_NAME) + '/')).toBe(true);
   });
 });
 

@@ -305,7 +305,6 @@ fn run_bridge(path: String, go: Option<String>, on_attach: OnAttach) {
     });
 }
 
-/// 寫檔類動作的結果：`ok`，或 `errno <號>`。
 fn outcome(result: std::io::Result<()>) -> String {
     match result {
         Ok(()) => "ok".into(),

@@ -94,9 +94,9 @@ struct Options {
     composition: Option<PathBuf>,
     /// 最先起的幾個前台不連進來，依序直接以這些碼結束（[`Harness::front_exits_next_with`]）；不是空的，`Harness::start` 就不等前台連進來。
     front_exits: Vec<i32>,
-    /// 對話行程的寫根：測試目錄底下這幾個名字，`Harness::start` 建好並各帶一個 `--conversation-write`。第一個也是假對話行程的 `--log-dir`
-    /// （run 目錄只准建 socket，紀錄不能寫在 socket 旁邊）。
     write_roots: Vec<&'static str>,
+    /// 假對話行程的 `--log-dir`：測試目錄底下的名字。它在規則底下跑，要寫得進去就得是 `write_roots` 之一。
+    log_dir: Option<&'static str>,
 }
 
 impl Default for Options {
@@ -117,6 +117,7 @@ impl Default for Options {
             composition: None,
             front_exits: Vec::new(),
             write_roots: Vec::new(),
+            log_dir: None,
         }
     }
 }
@@ -163,14 +164,14 @@ impl Harness {
         for arg in &options.conversation_args {
             cmd.arg("--conversation-arg").arg(arg);
         }
-        for (index, name) in options.write_roots.iter().enumerate() {
+        for name in &options.write_roots {
             let root = dir.join(name);
             std::fs::create_dir_all(&root).unwrap();
             cmd.arg("--conversation-write").arg(&root);
-            if index == 0 {
-                cmd.arg("--conversation-arg").arg("--log-dir");
-                cmd.arg("--conversation-arg").arg(&root);
-            }
+        }
+        if let Some(name) = options.log_dir {
+            cmd.arg("--conversation-arg").arg("--log-dir");
+            cmd.arg("--conversation-arg").arg(dir.join(name));
         }
         cmd.args(["--eof-grace-ms", &options.eof_grace_ms.to_string()]);
         cmd.args([
@@ -5325,7 +5326,6 @@ fn the_composition_hello_carries_the_model_request_limit_too() {
     assert!(wait_until(heard));
 }
 
-/// 有給 `--conversation-write` 時，核心沒有 Landlock 就跳過；`NEXUS_REQUIRE_LANDLOCK=1`（CI）時改成紅。
 fn landlock_or_skip() -> bool {
     if nexus_sandbox_spawner::landlock::kernel_abi() >= 1 {
         return true;
@@ -5339,7 +5339,6 @@ fn landlock_or_skip() -> bool {
     false
 }
 
-/// 寫在 `--log-dir` 的假對話行程紀錄。
 fn log_in(dir: &Path, socket: &Path) -> Vec<String> {
     std::fs::read_to_string(dir.join(format!(
         "{}.log",
@@ -5351,7 +5350,6 @@ fn log_in(dir: &Path, socket: &Path) -> Vec<String> {
     .collect()
 }
 
-/// 等到紀錄裡有 `prefix` 開頭的那一行，回它的結果（`ok` 或 `errno <號>`）。
 #[track_caller]
 fn logged_outcome(dir: &Path, socket: &Path, prefix: &str) -> String {
     let mut found = None;
@@ -5378,11 +5376,11 @@ fn a_conversation_can_only_write_its_write_roots_its_tmpdir_and_sockets_in_the_r
     }
     let mut h = Harness::start(Options {
         write_roots: vec!["w"],
+        log_dir: Some("w"),
         ..Options::default()
     });
     let w = h.dir.join("w");
     let run = h.dir.join("run");
-    // 監督行程與前台的檔：home 那一層的稽核檔、變更紀錄、設定雜湊的鑰匙，都在寫根外。
     let journal = h.dir.join("plugin-journal.jsonl");
     let key = h.dir.join("config-hash-key.json");
     std::fs::write(&journal, b"").unwrap();
@@ -5429,12 +5427,10 @@ fn a_conversation_can_only_write_its_write_roots_its_tmpdir_and_sockets_in_the_r
     assert!(other.exists());
     assert_eq!(outcome(format!("write {}/plain ", run.display())), EACCES);
     assert_eq!(outcome(format!("bind {}/mine.sock ", run.display())), "ok");
-    // 自己的暫存目錄：`<run>/t<序號>`，寫得進去。
     let tmpdir = PathBuf::from(logged_outcome(&w, &socket, "tmpdir "));
     assert_eq!(tmpdir.parent().unwrap(), run);
     assert_eq!(std::fs::metadata(&tmpdir).unwrap().mode() & 0o777, 0o700);
     assert_eq!(outcome(format!("write {}/probe ", tmpdir.display())), "ok");
-    // 核心有 Landlock 時起動不寫稽核（完整強制只講一行）。
     let abi = nexus_sandbox_spawner::landlock::kernel_abi();
     if abi >= nexus_sandbox_spawner::landlock::WANTED_ABI {
         assert!(!h
@@ -5451,7 +5447,6 @@ fn the_tmpdir_goes_away_with_its_conversation() {
     let run = h.dir.join("run");
     let tmpdir = PathBuf::from(logged_outcome(&run, &socket, "tmpdir "));
     assert!(tmpdir.is_dir());
-    // 沒給寫根就不上 Landlock：暫存目錄照樣有。
     assert_eq!(
         logged_outcome(&run, &socket, &format!("write {}/probe ", tmpdir.display())),
         "ok"
@@ -5468,6 +5463,7 @@ fn an_old_kernel_abi_is_partial_audited_and_still_confines_writes() {
     }
     let mut h = Harness::start(Options {
         write_roots: vec!["w"],
+        log_dir: Some("w"),
         env: vec![("NEXUS_SPAWNER_TEST_ABI_CAP", PathBuf::from("3"))],
         ..Options::default()
     });
@@ -5488,6 +5484,7 @@ fn an_unopenable_write_root_refuses_to_start_the_conversation() {
     }
     let mut h = Harness::start(Options {
         write_roots: vec!["w"],
+        log_dir: Some("w"),
         ..Options::default()
     });
     std::fs::remove_dir(h.dir.join("w")).unwrap();

@@ -38,7 +38,7 @@ fn rule(path: &[u8], access: BitFlags<AccessFs>, abi: ABI) -> Result<PathBeneath
     Ok(PathBeneath::new(fd, access))
 }
 
-pub const WANTED_ABI: i32 = 6;
+pub use crate::LANDLOCK_WANTED_ABI as WANTED_ABI;
 
 /// 核心支援的 Landlock ABI 版本；不支援（`ENOSYS`、`EOPNOTSUPP`）就是 0。
 pub fn kernel_abi() -> i32 {
@@ -161,7 +161,6 @@ pub fn enforce(ruleset: std::os::fd::RawFd) -> Result<(), i32> {
     Ok(())
 }
 
-/// 測試建置讀 `NEXUS_SPAWNER_TEST_ABI_CAP` 把 ABI 壓低；出貨的建置一律 `None`。spawner 與監督行程共用。
 #[cfg(feature = "test-hooks")]
 pub fn test_abi_cap() -> Option<i32> {
     std::env::var("NEXUS_SPAWNER_TEST_ABI_CAP")
