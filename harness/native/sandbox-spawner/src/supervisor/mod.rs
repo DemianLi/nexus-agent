@@ -129,6 +129,10 @@ const LONGEST_PAIR_SOCKET_NAME: &str = "/c18446744073709551615.p.sock";
 const LONGEST_TMP_SOCKET_NAME: &str = "/t18446744073709551615/sXXXXXX/s";
 /// 監督行程設給前台的環境變數：對話行程的 Landlock 用的 ABI（0 是沒上）；沒有 `--conversation-write` 就不設。前台起動時那一行沙箱狀態讀它。
 pub const CONVERSATION_LANDLOCK_ENV: &str = "NEXUS_CONVERSATION_LANDLOCK_ABI";
+
+/// 對話行程的 `TMPDIR` 換成自己的暫存目錄之前、監督行程自己的那一個（沒設是空字串）。經宿主起的 MCP server 是共用的、活得比對話行程久，
+/// 對話行程交給宿主的環境照它換回來，不帶自己的暫存目錄。
+pub const SERVE_TMPDIR_ENV: &str = "NEXUS_SERVE_TMPDIR";
 /// `sockaddr_un.sun_path` 的長度，含結尾的 NUL。
 const SUN_PATH: usize = 108;
 /// 收屍時 stderr 最多再讀多少：還握著寫端的後代一直寫，也不會卡住收屍。1 MiB 是 Linux `pipe-max-size` 的預設值，

@@ -71,6 +71,10 @@ fn spawn_with(
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
     if let Some(tmpdir) = confine.tmpdir {
+        cmd.env(
+            super::SERVE_TMPDIR_ENV,
+            std::env::var_os("TMPDIR").unwrap_or_default(),
+        );
         cmd.env("TMPDIR", tmpdir);
     }
     cmd.stderr(if tap_stderr {

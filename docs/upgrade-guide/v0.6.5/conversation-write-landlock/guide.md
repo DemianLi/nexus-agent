@@ -9,7 +9,7 @@ description: per-thread 的對話行程上了只管寫的 Landlock、改用自�
 
 - 舊行為：`--process-model per-thread` 時，對話行程沒有任何核心級限制，寫得到 harness home 那一層（稽核紀錄、憑證、`plugin-journal.jsonl`、`config-hash-key.json`）、系統的 `/tmp` 與這個使用者寫得到的任何地方；`TMPDIR` 照 serve 的。
 - 新行為（[#2698](https://github.com/DemianLi/nexus-agent/issues/2698)）：監督行程在 exec 之前替每個對話行程上一份 Landlock，只管寫。准寫的只有 home 底下的 `thread-roots/`、`attachments/`、`cache/`，`--workspace`，會話日誌的根，工具結果暫存的根，`/dev/null` 與它自己的暫存目錄（`run/t<序號>`，設成 `TMPDIR`）；`run/` 底下只准建 socket。清單與細節見 [`operations.md`](../../../operations.md)〈行程模型：`single` 與 `per-thread`〉。
-  - 對話行程起的子行程繼承這份限制，也繼承 `TMPDIR`：`danger-full-access` 模式跑的工具、stdio 的 MCP server、改動卡的 git，寫到寫根以外都會失敗（`EACCES`，Linux 的 `Permission denied`）。上 Landlock 會先設 `no_new_privs`，對話行程底下跑 `sudo` 這類 setuid 程式不再提權。
+  - 對話行程起的子行程繼承這份限制，也繼承 `TMPDIR`：`danger-full-access` 模式跑的工具、改動卡的 git，寫到寫根以外都會失敗（`EACCES`，Linux 的 `Permission denied`）。經宿主起的 stdio MCP server 是宿主的子行程，不受這份限制，`TMPDIR` 照 serve 的。上 Landlock 會先設 `no_new_privs`，對話行程底下跑 `sudo` 這類 setuid 程式不再提權。
   - 部署方自己加在 serve 的 `execArgv` 或 `NODE_OPTIONS` 裡、會讓 node 寫檔的旗標（例如 `--heapsnapshot-near-heap-limit`、`--diagnostic-dir`、`--report-directory`、`--cpu-prof-dir`），對話行程照樣拿到，寫的位置不在寫根裡就寫不出來。
   - 起動時多一行 `對話行程：…`；核心沒有 Landlock 或 ABI 不到 6 時對話行程照起，監督行程的稽核紀錄多一種 `"event":"conversation-landlock"`。
   - harness home 的路徑上限從 74 個字元降到 71：`run/t<序號>/s<6 碼>/s` 要放得進 108 bytes 的 socket 路徑，不然監督行程起動就停（`--run-dir 太長`）。
