@@ -3811,8 +3811,8 @@ export class ThreadPump {
         this.#projectionOut.offer(`${runId}\0${value.key}`, projectionData(value, runId));
       }
     }
-    // 一輪收尾（root 的 `turn/end`）：合併視窗裡待送的當場全送，下行看到的就是最終值。`turn/failed` 不 flush（待送的值等視窗到），`thread-pump-projection-flush.test.ts` 釘著。
-    if (rootTurnEnd === 'end') this.#projectionOut.flush();
+    // 一輪收尾（root 的 `turn/end` 或 `turn/failed`，輪的 fold 都算收輪）：合併視窗裡待送的當場全送，下行看到的就是最終值。
+    if (rootTurnEnd !== null) this.#projectionOut.flush();
     if (
       event.type === 'assistant/message' &&
       entry.address.kind === 'root' &&
