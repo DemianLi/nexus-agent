@@ -21,7 +21,7 @@
 import { parseArgs } from 'node:util';
 import { clearLine, cursorTo } from 'node:readline';
 import { createInterface } from 'node:readline/promises';
-import { resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import type {
   AgentLoopKind,
@@ -64,6 +64,7 @@ import {
   turnReachedMaxTokens,
   type SessionLog,
 } from '@nexus/core';
+import { createCompositionSessionStore } from './composition-session-store.js';
 import { createJsonlSessionStore, openJsonlSessionStore } from './jsonl-session-store.js';
 import { assertSameCwd, assertSameWorkspaceRoot } from './resume-guards.js';
 import { createCommandExecutor } from '@nexus/commands/executor';
@@ -73,7 +74,7 @@ import type { GoalDriverPort, GoalRoundCap, GoalRoundRequest } from './goal-driv
 import { GOAL_ROUND_CAP_SOURCE, goalRoundCapPlugin } from './settings/goal-round-cap.js';
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
 import { installLaunchProxy } from './http-proxy-boot.js';
-import { createCredentialService } from './credentials.js';
+import { createCredentialService, CREDENTIALS_FILE } from './credentials.js';
 import { processLaunchEnv } from './launch-env.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { turnFailureOf, loadLiveLaunchEnv, DEFAULT_LIVE_MODEL_ID } from './live-model.js';
@@ -122,6 +123,8 @@ import {
 import { entryApprovalChannel } from './assembly-host.js';
 import type { AssemblyRoot } from './assembly-host.js';
 import { startCliPair } from './cli-composition.js';
+import { hostMcpServers } from './host-mcp-servers.js';
+import { hostPluginRows } from './host-plugins-file.js';
 import type { CliPair } from './cli-composition.js';
 import { createLeafRoot } from './leaf-root.js';
 import type { NexusAssembly } from './cordis-root.js';
@@ -971,10 +974,14 @@ export async function runCli(options: RunCliOptions): Promise<void> {
   try {
     try {
       if (leaf !== undefined) {
+        const env = options.env ?? process.env;
+        const cwd = options.cwd ?? process.cwd();
         pair = await startCliPair({
           tree: leaf.tree,
           threadId: THREAD_ID,
-          env: options.env ?? process.env,
+          env,
+          hostPlugins: compositionHostPlugins(invocation, env, cwd, liveLaunch),
+          ...sessionLogRootOf(invocation, env, cwd),
           log: (line) => printer.error(line),
           exit: (code) => {
             printer.error(`[組合行程] 橋斷了，CLI 結束（${String(code)}）`);
@@ -982,7 +989,7 @@ export async function runCli(options: RunCliOptions): Promise<void> {
           },
         });
       }
-      await runLaunched(options, invocation, printer, liveLaunch, root);
+      await runLaunched(options, invocation, printer, liveLaunch, root, pair);
     } catch (error) {
       await pair?.close().catch(() => {});
       await root.dispose().catch(() => {});
@@ -996,6 +1003,55 @@ export async function runCli(options: RunCliOptions): Promise<void> {
   }
 }
 
+/**
+ * 組合模式的宿主清單：MCP 的 server 表照疊好的清單、憑證用受管憑證檔，跟 serve 的組合模式同一份寫法（`process-launcher.ts`）。
+ * 清單讀不了的錯留給載清單那一步講（那裡的訊息指得到哪一層），這裡退成空表。
+ */
+function compositionHostPlugins(
+  invocation: CliInvocation,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  liveLaunch: LiveLaunch | undefined,
+): ReturnType<typeof hostPluginRows> {
+  let servers: ReturnType<typeof hostMcpServers> = {};
+  try {
+    servers = hostMcpServers(
+      composeDefaultEntries({
+        env,
+        ...(invocation.patches !== undefined && { patches: invocation.patches }),
+        warn: () => {},
+      }),
+      cwd,
+    );
+  } catch {
+    servers = {};
+  }
+  return hostPluginRows(env, cwd, liveLaunch?.launchEnv ?? processLaunchEnv(env), {
+    servers,
+    credentials: join(resolveHarnessHome(env), CREDENTIALS_FILE),
+  });
+}
+
+/**
+ * 組合行程寫會話日誌的根：新的一次是日誌根，續接是被接回的 run 目錄的上一層（`handOverSessionWriter` 交出來的 `root`）。
+ * 根解析不出來（例如落在工作區裡）就不給：落盤也跟著關掉時用不到；沒關掉時 `runLaunched` 解析同一個根會拋同一個錯。
+ */
+function sessionLogRootOf(
+  invocation: CliInvocation,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+): { readonly sessionLogRoot?: string } {
+  try {
+    const resumeDir = resolveResumeDir(invocation, cwd);
+    return {
+      sessionLogRoot:
+        resumeDir === undefined ? resolveSessionLogDir(invocation, cwd, env) : dirname(resumeDir),
+    };
+  } catch {
+    return {};
+  }
+}
+
 /** {@link runCli} 在啟動環境與代理都就位之後的其餘部分：載清單、組裝、跑。 */
 async function runLaunched(
   options: RunCliOptions,
@@ -1003,6 +1059,7 @@ async function runLaunched(
   printer: Printer,
   liveLaunch: LiveLaunch | undefined,
   root: AssemblyRoot,
+  pair: CliPair | undefined,
 ): Promise<void> {
   // REPL 的輸入行與非同步輸出的協調點（見 {@link ReplLine}）：外掛執行期的警告與 REPL 都在這一次呼叫裡。
   const replLine: ReplLine = {};
@@ -1086,7 +1143,7 @@ async function runLaunched(
   const logBudget = sessionLogBudgetFromSetting(
     startupSetting(plugins, threadCapacityPlugin).sessionLogBudgetMiB,
   );
-  const sessionStore = !persistenceMounted
+  const localSessionStore = !persistenceMounted
     ? undefined
     : resumeDir === undefined
       ? createJsonlSessionStore({
@@ -1099,6 +1156,11 @@ async function runLaunched(
           logBudget,
         })
       : openJsonlSessionStore({ directory: resumeDir, warn: sessionLogWarn, logBudget });
+  // 組合模式：讀、續接照舊在這個行程，寫入交給組合行程（同 serve，`composition-session-store.ts`）。
+  const sessionStore =
+    localSessionStore === undefined || pair?.sessionLog === undefined
+      ? localSessionStore
+      : createCompositionSessionStore(localSessionStore, pair.sessionLog);
   // 落盤確認讀回比對用的 store：樹上 `session-durability` 那一列在讀清單時依清單掛上，做法在被呼叫當下才讀它。
   if (sessionStore !== undefined) root.tree.bindDurableStore(sessionStore);
   // 過大工具結果的暫存：根與保留天數從清單解一次；**啟動時清一次**超過保留期的檔（別人改得動的根
@@ -1209,6 +1271,8 @@ async function runLaunched(
         },
         {
           session: {
+            // 組合模式：MCP 經橋由組合行程在宿主上代發；省略就是沒有宿主，每列自己連（Cordis 路徑）。
+            ...(pair !== undefined && { hostBridge: pair.hostBridge }),
             // 影子比對不是 `match` 的那幾次印在標準錯誤，前綴是唯一分得出誰在講話的東西——同 `printInterrupt` 的 `[核准]`；沒開 `shadow` 時組裝點不叫它。
             historyShadow: createHistoryShadowTally((outcome) =>
               printer.error(`[歷史比對] ${outcome.kind}：${outcome.detail ?? ''}`),

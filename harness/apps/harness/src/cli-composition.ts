@@ -1,25 +1,48 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { ABSENT_HOST_BRIDGE } from '@nexus/host-bridge';
+import type { HostBridge } from '@nexus/host-bridge';
+
+import { createCompositionMcpLink } from './composition-mcp-bridge.js';
+import { createSessionLogLink } from './composition-session-store.js';
+import type { SessionLogLink } from './composition-session-store.js';
+import { writeHostPluginsFile } from './host-plugins-file.js';
+import type { HostPluginRow } from './host-plugins-file.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
 import { writeKernelTreeFile } from './kernel-tree.js';
 import type { LeafTree } from './leaf-tree.js';
 import { startPairLeaf } from './pair-leaf.js';
-import { COMPOSITION_BINARY_NAME, findSupervisorBinary } from './process-launcher.js';
+import {
+  COMPOSITION_BINARY_NAME,
+  findSupervisorBinary,
+  HOST_BINARY_NAME,
+  HOST_PLUGINS_FILE,
+} from './process-launcher.js';
 import {
   decodeConversationReport,
+  decodeHostReport,
   encodeConversationCommand,
+  encodeHostCommand,
   frame,
   PROTOCOL_VERSION,
   takeFrames,
 } from './supervisor-protocol.js';
-import type { ConversationCommand, ConversationReport } from './supervisor-protocol.js';
+import type {
+  ConversationCommand,
+  ConversationReport,
+  HostReport,
+} from './supervisor-protocol.js';
 
 /** 組合行程環境變數：指到 `nexus-composition` 的路徑；沒設就找監督行程旁邊那一支。 */
 export const COMPOSITION_BIN_ENV = 'NEXUS_COMPOSITION_BIN';
+
+/** 宿主環境變數：指到 `nexus-host` 的路徑；沒設就找組合行程旁邊那一支（兩支一起出貨）。 */
+export const HOST_BIN_ENV = 'NEXUS_HOST_BIN';
 
 /** 起組合行程到綁好 thread 的每一步（`hello`、`ready`、`bound`）各最多等多久；不是三步加起來的上限。 */
 export const COMPOSITION_STARTUP_MS = 30_000;
@@ -38,6 +61,18 @@ export interface CliPairOptions {
   readonly exit: (code: number) => void | Promise<void>;
   /** `nexus-composition` 的路徑；省略就照 {@link resolveCompositionBinary}。 */
   readonly binary?: string;
+  /** `nexus-host` 的路徑；省略就照 {@link resolveHostBinary}。 */
+  readonly hostBinary?: string;
+  /**
+   * 宿主的插件清單（`host-plugins-file.ts` 的 `hostPluginRows`，要帶 `servers` 與 `credentials`）：MCP 的連線在宿主那邊，
+   * 葉子只送 server 的名字。
+   */
+  readonly hostPlugins: readonly HostPluginRow[];
+  /**
+   * 組合行程寫會話日誌的根（`--session-log-root`）：要等於會話 store 目錄的上一層（新的一次是 `rootDir`，續接是 run 目錄的上一層）。
+   * 省略就不收日誌的四個 method，{@link CliPair.sessionLog} 是 `undefined`。
+   */
+  readonly sessionLogRoot?: string;
   /** 起到綁好每一步最多等多久；省略就是 {@link COMPOSITION_STARTUP_MS}。 */
   readonly startupMs?: number;
   /** 關 stdin 之後最多等多久；省略就是 {@link COMPOSITION_STOP_MS}。 */
@@ -45,6 +80,10 @@ export interface CliPairOptions {
 }
 
 export interface CliPair {
+  /** 會話日誌交給組合行程寫的出口（{@link CliPairOptions.sessionLogRoot} 有給才有）；橋接上之前的呼叫會等。 */
+  readonly sessionLog: SessionLogLink | undefined;
+  /** 宿主服務的門面：`mcp/client` 經橋叫組合行程代發，其餘一律 `host_absent`。 */
+  readonly hostBridge: HostBridge;
   /** 關 stdin、等組合行程收完；超時 SIGKILL。叫幾次都一樣。叫過之後橋斷不再呼叫 `log`、`exit`。 */
   close(): Promise<void>;
 }
@@ -66,21 +105,107 @@ export function resolveCompositionBinary(env: NodeJS.ProcessEnv): string {
   return join(dirname(supervisor), COMPOSITION_BINARY_NAME);
 }
 
+/** `nexus-host`：環境變數優先，否則組合行程旁邊。 */
+export function resolveHostBinary(env: NodeJS.ProcessEnv, compositionBinary: string): string {
+  const fromEnv = env[HOST_BIN_ENV];
+  if (fromEnv !== undefined && fromEnv !== '') return fromEnv;
+  return join(dirname(compositionBinary), HOST_BINARY_NAME);
+}
+
+/** 宿主的控制通道：這個行程扮監督行程（`hello`、身分表、`synced`），讀 `hello`、`ready`、`config-broken` 等回報。 */
+interface CliHost {
+  readonly child: ChildProcessWithoutNullStreams;
+  readonly exited: Promise<number | null>;
+  readonly stderr: string[];
+  readonly reports: HostReport[];
+  send(command: Parameters<typeof encodeHostCommand>[0]): void;
+}
+
+function spawnHost(binary: string, args: readonly string[], env: NodeJS.ProcessEnv): CliHost {
+  const child: ChildProcessWithoutNullStreams = spawn(binary, [...args], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env,
+  });
+  const stderr: string[] = [];
+  child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk.toString('utf8')));
+  const reports: HostReport[] = [];
+  let pending: Buffer = Buffer.alloc(0);
+  child.stdout.on('data', (chunk: Buffer) => {
+    const taken = takeFrames(Buffer.concat([pending, chunk]));
+    pending = taken.rest;
+    for (const payload of taken.frames) reports.push(decodeHostReport(payload));
+  });
+  // 宿主先結束時寫 stdin 會是 EPIPE；`exited` 自己會回報，這裡不讓它變成未處理的錯誤。
+  child.stdin.on('error', () => undefined);
+  const exited = new Promise<number | null>((resolve) => {
+    child.once('error', (error) => {
+      stderr.push(error.message);
+      resolve(null);
+    });
+    child.once('exit', (code) => resolve(code));
+  });
+  return {
+    child,
+    exited,
+    stderr,
+    reports,
+    send: (command) => {
+      child.stdin.write(frame(encodeHostCommand(command)));
+    },
+  };
+}
+
 /**
- * 起一對：起組合行程、這個行程連橋當葉子、綁 thread；回來時橋上已經 `attach`，之後讀清單的 `v2` 列經橋送進內核。
+ * 起一對加宿主：先起宿主（這個行程扮它的監督行程）、起組合行程（帶 `--host-socket`，身分表登記它的 pid 與 token）、
+ * 這個行程連橋當葉子、綁 thread；回來時橋上已經 `attach`，之後讀清單的 `v2` 列經橋送進內核，MCP 經橋由組合行程在宿主上代發，
+ * 會話日誌由組合行程寫。
  *
- * @throws 起不來、`hello`／`ready`／`bound` 任一步在 `startupMs` 內等不到，或組合行程在綁好之前結束——訊息附組合行程的 stderr。
+ * 結束時的收法（#2568）：這個行程死 → 兩個子行程的 stdin 讀到 EOF，組合行程先對葉子發 `dispose` 再結束、宿主刪掉 socket 結束；
+ * 組合行程死 → 橋斷，葉子讓這個行程以 70 結束；宿主死 → 組合行程退避重連，MCP 呼叫以 `host_lost` 結算，對話不斷。
+ *
+ * @throws 起不來、`hello`／`ready`／`bound` 任一步在 `startupMs` 內等不到、宿主的插件清單壞了，或子行程在綁好之前結束——訊息附該行程的 stderr。
  */
 export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   const { tree, threadId, env, log } = options;
   const startupMs = options.startupMs ?? COMPOSITION_STARTUP_MS;
   const stopMs = options.stopMs ?? COMPOSITION_STOP_MS;
+  const compositionBinary = options.binary ?? resolveCompositionBinary(env);
+  const hostBinary = options.hostBinary ?? resolveHostBinary(env, compositionBinary);
+  if (!existsSync(hostBinary)) {
+    throw new Error(
+      `找不到宿主：${HOST_BIN_ENV} 沒設，也找不到組合行程旁邊的 ${HOST_BINARY_NAME}（${hostBinary}）`,
+    );
+  }
   const dir = mkdtempSync(join(tmpdir(), 'nxc-'));
   const treeFile = join(dir, 'tree.json');
   writeKernelTreeFile(treeFile);
+  const pluginsFile = join(dir, HOST_PLUGINS_FILE);
+  writeHostPluginsFile(pluginsFile, options.hostPlugins);
   const pairSocket = join(dir, 'pair.sock');
+  const hostSocket = join(dir, 'host.sock');
+  const token = randomBytes(16).toString('hex');
+
+  let stopped = false;
+  let closing: Promise<void> | undefined;
+  const quiet =
+    <A extends unknown[]>(run: (...args: A) => void | Promise<void>) =>
+    (...args: A): void | Promise<void> =>
+      closing === undefined ? run(...args) : undefined;
+
+  const host = spawnHost(
+    hostBinary,
+    ['--plugins', pluginsFile, '--mcp-composition-only', '--socket', hostSocket],
+    env,
+  );
+  let hostStopped = false;
+  void host.exited.then((code) => {
+    hostStopped = true;
+    if (closing === undefined) {
+      log(`[宿主] 結束了（${String(code)}）：這一次之後的 MCP 呼叫會失敗：${host.stderr.join('').trim()}`);
+    }
+  });
   const child: ChildProcessWithoutNullStreams = spawn(
-    options.binary ?? resolveCompositionBinary(env),
+    compositionBinary,
     [
       '--socket',
       join(dir, 'front.sock'),
@@ -90,6 +215,11 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
       join(dir, 'leaf.sock'),
       '--tree',
       treeFile,
+      '--host-socket',
+      hostSocket,
+      ...(options.sessionLogRoot === undefined
+        ? []
+        : ['--session-log-root', options.sessionLogRoot]),
     ],
     { stdio: ['pipe', 'pipe', 'pipe'], env },
   );
@@ -109,12 +239,6 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
     });
     child.once('exit', (code) => resolve(code));
   });
-  let stopped = false;
-  let closing: Promise<void> | undefined;
-  const quiet =
-    <A extends unknown[]>(run: (...args: A) => void | Promise<void>) =>
-    (...args: A): void | Promise<void> =>
-      closing === undefined ? run(...args) : undefined;
   void exited.then(() => {
     stopped = true;
   });
@@ -123,28 +247,60 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   };
   const stop = async (): Promise<void> => {
     child.stdin.end();
-    const timer = setTimeout(() => child.kill('SIGKILL'), stopMs);
+    const compositionTimer = setTimeout(() => child.kill('SIGKILL'), stopMs);
     try {
       await exited;
     } finally {
-      clearTimeout(timer);
+      clearTimeout(compositionTimer);
+    }
+    host.child.stdin.end();
+    const hostTimer = setTimeout(() => host.child.kill('SIGKILL'), stopMs);
+    try {
+      await host.exited;
+    } finally {
+      clearTimeout(hostTimer);
       rmSync(dir, { recursive: true, force: true });
     }
   };
-  const diagnose = (): string => stderr.join('').trim();
-  const until = async (what: string, seen: (type: ConversationReport['type']) => boolean) => {
+  const diagnose = (): string => {
+    const hostText = host.stderr.join('').trim();
+    return `${stderr.join('').trim()}${hostText === '' ? '' : `\n宿主：${hostText}`}`;
+  };
+  const until = async (what: string, seen: () => boolean) => {
     const deadline = Date.now() + startupMs;
-    while (!reports.some(seen)) {
+    while (!seen()) {
+      const broken = host.reports.find((report) => report.type === 'config-broken');
+      if (broken !== undefined) throw new Error(`宿主的插件清單壞了：${broken.reason}`);
+      if (hostStopped && !host.reports.some((report) => report.type === 'ready')) {
+        throw new Error(`宿主在${what}之前結束了：${diagnose()}`);
+      }
       if (stopped) throw new Error(`組合行程在${what}之前結束了：${diagnose()}`);
       if (Date.now() > deadline) throw new Error(`等不到${what}：${diagnose()}`);
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   };
+  const compositionSaw = (type: ConversationReport['type']) => () => reports.includes(type);
 
+  const sessionLog =
+    options.sessionLogRoot === undefined ? undefined : createSessionLogLink();
+  const mcp = createCompositionMcpLink();
   let attached = false;
   try {
-    send({ type: 'hello', version: PROTOCOL_VERSION, token: 'cli', modelRequests: 0 });
-    await until('組合行程的 hello', (type) => type === 'hello');
+    host.send({ type: 'hello', version: PROTOCOL_VERSION });
+    await until('宿主的 hello', () => host.reports.some((report) => report.type === 'hello'));
+    await until('宿主的 ready', () => host.reports.some((report) => report.type === 'ready'));
+    if (child.pid === undefined) throw new Error(`組合行程起不來：${diagnose()}`);
+    host.send({
+      type: 'grant',
+      pid: child.pid,
+      generation: 1,
+      token,
+      role: 'composition',
+      thread: threadId,
+    });
+    host.send({ type: 'synced' });
+    send({ type: 'hello', version: PROTOCOL_VERSION, token, modelRequests: 0 });
+    await until('組合行程的 hello', compositionSaw('hello'));
     send({ type: 'leaf', pid: process.pid });
     await startPairLeaf({
       socketPath: pairSocket,
@@ -161,6 +317,8 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
       },
       kernel: (report, commit, take) =>
         createKernelLeaf(tree, report, commit, quiet(log), undefined, take),
+      ...(sessionLog !== undefined && { sessionLog }),
+      mcp,
       log: quiet(log),
       exit: quiet((code) => {
         rmSync(dir, { recursive: true, force: true });
@@ -168,12 +326,16 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
       }),
       graceMs: NO_GRACE_MS,
     });
-    await until('組合行程的 ready', (type) => type === 'ready');
+    await until('組合行程的 ready', compositionSaw('ready'));
     send({ type: 'bind', threadId });
-    await until('組合行程的 bound', (type) => type === 'bound');
+    await until('組合行程的 bound', compositionSaw('bound'));
   } catch (error) {
     await stop();
     throw error;
   }
-  return { close: () => (closing ??= stop()) };
+  return {
+    close: () => (closing ??= stop()),
+    sessionLog,
+    hostBridge: mcp.bridge(ABSENT_HOST_BRIDGE),
+  };
 }

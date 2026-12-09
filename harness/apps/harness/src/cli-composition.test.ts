@@ -28,6 +28,14 @@ describe('找組合行程的執行檔', () => {
   });
 });
 
+/** 起了就睡、不送任何框的組合行程替身。 */
+function silentComposition(dir: string): string {
+  const path = join(dir, 'silent-composition');
+  writeFileSync(path, '#!/bin/sh\nexec sleep 30\n');
+  chmodSync(path, 0o700);
+  return path;
+}
+
 describe('起不來的一對', () => {
   it('執行檔不存在：拋出原因，不留暫存目錄、不留行程', async () => {
     const before = readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'));
@@ -37,18 +45,46 @@ describe('起不來的一對', () => {
         tree: root.tree,
         threadId: 'cli',
         env: {},
+        hostPlugins: [],
         log: () => undefined,
         exit: () => undefined,
         binary: '/不存在/nexus-composition',
       }),
-    ).rejects.toThrow(/組合行程在組合行程的 hello之前結束了：spawn .*ENOENT/);
+    ).rejects.toThrow(/找不到宿主：NEXUS_HOST_BIN 沒設/);
     await root.dispose();
     expect(readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'))).toEqual(before);
   });
 
-  it('組合行程起了卻不送 hello：超過等待上限就拋，指名等的是什麼，不留暫存目錄', async () => {
+  it('宿主在送 hello 之前就結束了：拋出原因，不留暫存目錄', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nxc-fake-'));
-    const fake = join(dir, 'silent-composition');
+    const fake = join(dir, 'dying-host');
+    writeFileSync(fake, '#!/bin/sh\necho 宿主起不來 >&2\nexit 7\n');
+    chmodSync(fake, 0o700);
+    const silent = silentComposition(dir);
+    const root = createLeafRoot({});
+    try {
+      await expect(
+        startCliPair({
+          tree: root.tree,
+          threadId: 'cli',
+          env: {},
+          hostPlugins: [],
+          log: () => undefined,
+          exit: () => undefined,
+          binary: silent,
+          hostBinary: fake,
+          stopMs: 200,
+        }),
+      ).rejects.toThrow(/宿主在宿主的 hello之前結束了：[\s\S]*宿主起不來/);
+    } finally {
+      await root.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('宿主起了卻不送 hello：超過等待上限就拋，指名等的是什麼，不留暫存目錄', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nxc-fake-'));
+    const fake = join(dir, 'silent-host');
     writeFileSync(fake, '#!/bin/sh\nexec sleep 30\n');
     chmodSync(fake, 0o700);
     const before = readdirSync(tmpdir()).filter(
@@ -61,13 +97,15 @@ describe('起不來的一對', () => {
           tree: root.tree,
           threadId: 'cli',
           env: {},
+          hostPlugins: [],
           log: () => undefined,
           exit: () => undefined,
-          binary: fake,
+          binary: silentComposition(dir),
+          hostBinary: fake,
           startupMs: 300,
           stopMs: 200,
         }),
-      ).rejects.toThrow(/等不到組合行程的 hello/);
+      ).rejects.toThrow(/等不到宿主的 hello/);
       expect(
         readdirSync(tmpdir()).filter(
           (name) => name.startsWith('nxc-') && !name.startsWith('nxc-fake-'),
