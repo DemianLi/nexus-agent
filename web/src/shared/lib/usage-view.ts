@@ -32,6 +32,8 @@ import { compact } from '@/shared/lib/context-meter-view';
  * - **新 server**（有 `uncachedInputTokens`）：`input` 是未快取的輸入，與快取讀、快取寫、輸出互不重疊，`total` 是四項相加
  *   （沒記的快取那一項不加）。**完全不讀 `inputTokens`**。
  * - **舊 server**（沒有）：`input` 是 `inputTokens`（含快取讀取），兩格快取是它的明細已含在裡面，`total` 是輸入加輸出。
+ *   **頂列與成本分頁的會話總計走不到這一支**（`tokenUsageOf` 一律補 `uncachedInputTokens`）；留著是因為成本分頁的 token-meter 各段與
+ *   觀測分頁的輪、呼叫（`TokenMeterSpan`、`TokenFacts`）的 `uncachedInputTokens` 是選填，舊 server 送的同版本投影沒有這一格，web 不補。
  */
 export interface UsageBuckets {
   readonly input: number;
