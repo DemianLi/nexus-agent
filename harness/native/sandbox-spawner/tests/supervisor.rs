@@ -5576,6 +5576,8 @@ fn a_shared_root_thread_does_not_take_a_warm_pair() {
         "預熱的葉子沒起來"
     );
     assert_eq!(h.up_shared("old"), h.dir.join("run/c2.sock"));
+    let err = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
+    assert!(err.contains("收掉預熱的組合行程"), "{err}");
 }
 
 #[test]
