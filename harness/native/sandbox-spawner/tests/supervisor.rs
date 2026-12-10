@@ -5541,6 +5541,26 @@ fn without_landlock_a_shared_root_thread_still_takes_the_warm_one() {
 }
 
 #[test]
+fn without_the_shared_write_flag_a_shared_root_thread_still_takes_the_warm_one() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        shared_write: None,
+        ..legacy_options(vec!["--warm", "1"])
+    });
+    let w = h.dir.join("w");
+    let warm = h.dir.join("run/c1.sock");
+    assert!(
+        wait_until(|| log_in(&w, &warm)
+            .iter()
+            .any(|line| line.starts_with("pid "))),
+        "預熱的沒起來"
+    );
+    assert_eq!(h.up_shared("old"), warm);
+}
+
+#[test]
 fn a_shared_root_thread_does_not_take_a_warm_pair() {
     if !landlock_or_skip() {
         return;

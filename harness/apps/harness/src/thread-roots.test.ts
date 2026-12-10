@@ -197,6 +197,20 @@ describe('isSharedRootThread 與 createSharedRootLookup', () => {
     expect(await lookup('broken')).toBe(false);
     expect(warned).toHaveLength(1);
   });
+
+  it('沒有 --workspace 就沒有舊 thread，header 讀都不讀', async () => {
+    const reads: string[] = [];
+    const lookup = createSharedRootLookup(
+      async (threadId) => {
+        reads.push(threadId);
+        return header();
+      },
+      undefined,
+      () => {},
+    );
+    expect(await lookup('t')).toBe(false);
+    expect(reads).toEqual([]);
+  });
 });
 
 describe('createFixedThreadPlacer（測試接縫）：續接守衛逐字比', () => {

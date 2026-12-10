@@ -1553,11 +1553,7 @@ impl Supervisor {
                 freeing += 1;
                 continue;
             }
-            let shared_waiting = self
-                .pending
-                .iter()
-                .any(|(t, _)| self.shared_threads.contains(t));
-            if shared_waiting && self.collect_warm() {
+            if self.collect_warm() {
                 freeing += 1;
                 continue;
             }

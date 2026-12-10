@@ -476,6 +476,7 @@ describe('宿主', () => {
     /** home 底下要建成目錄的名字。 */
     readonly homeDirs?: readonly string[];
     readonly patch?: string;
+    readonly projectDirs?: readonly string[];
   }): Promise<{
     home: string;
     env: NodeJS.ProcessEnv;
@@ -489,6 +490,7 @@ describe('宿主', () => {
     for (const [name, content] of Object.entries(options.projectFiles ?? {})) {
       await writeFile(join(cwd, name), content);
     }
+    for (const name of options.projectDirs ?? []) await mkdir(join(cwd, name));
     const supervisor = join(dir, 'nexus-supervisor');
     await writeFile(supervisor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await writeFile(join(dir, 'nexus-host'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -563,6 +565,16 @@ describe('宿主', () => {
     const without = await launchOnce({});
     expect(without.args).not.toContain('--shared-write');
     expect(writeRootsOf(without.args)).toHaveLength(4);
+  });
+
+  it('launchProcessModel：相對的 --workspace 照 context.cwd 解', async () => {
+    const { thrown, args } = await launchOnce({
+      argv: ['--workspace', 'ws'],
+      projectDirs: ['ws'],
+    });
+    expect(thrown).toBeUndefined();
+    const given = args[args.indexOf('--shared-write') + 1]!;
+    expect(given.endsWith(join('project', 'ws'))).toBe(true);
   });
 
   const pluginsOf = (home: string): unknown =>

@@ -279,6 +279,28 @@ describe('createFrontWireHandler 的可寫根', () => {
     }
     expect(shared).toEqual([true, false]);
   });
+
+  it('沒給 usesSharedRoot：每一條都不是舊對話', async () => {
+    const upstream = await conversation((_request, response) => response.end('{}'));
+    const shared: boolean[] = [];
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    const handler = createFrontWireHandler({
+      local: {
+        admit: () => undefined,
+        embedRefusal: async () => undefined,
+        accountRefusal: async () => undefined,
+        handle: async () => new Response('local', { status: 418 }),
+        close: async () => {},
+        stopAdmission: () => {},
+      } as unknown as IdleSweepingWireHandler,
+      supervisor: supervisorAnswering(upstream.socket, [], [], [], shared),
+      forwarder,
+      auth: { authenticate: () => OWNER_PRINCIPAL },
+    });
+    await (await handler.handle(new Request('http://nexus.test/threads/t/history'))).text();
+    expect(shared).toEqual([false]);
+  });
 });
 
 describe('createFrontWireHandler 的 release', () => {
