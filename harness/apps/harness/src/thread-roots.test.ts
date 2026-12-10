@@ -171,7 +171,7 @@ describe('isSharedRootThread 與 createSharedRootLookup', () => {
   it('舊 thread＝header 沒記根，或記的就是這次的 --workspace；新 thread 與私有根不是', () => {
     expect(isSharedRootThread(header(), '/ws')).toBe(true);
     expect(isSharedRootThread(header('/ws'), '/ws')).toBe(true);
-    expect(isSharedRootThread(header('/home/thread-roots/thread-a'), '/ws')).toBe(false);
+    expect(isSharedRootThread(header('/srv/nexus/thread-roots/thread-a'), '/ws')).toBe(false);
     expect(isSharedRootThread(undefined, '/ws')).toBe(false);
     expect(isSharedRootThread(header(), undefined)).toBe(false);
   });
