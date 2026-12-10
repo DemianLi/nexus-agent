@@ -37,6 +37,22 @@ function silentComposition(dir: string): string {
 }
 
 describe('起不來的一對', () => {
+  it('找不到組合執行檔：先拋，不建暫存目錄', async () => {
+    const before = readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'));
+    const root = createLeafRoot({});
+    await expect(
+      startCliPair({
+        tree: root.tree,
+        threadId: 'cli',
+        env: { [COMPOSITION_BIN_ENV]: '' },
+        hostPlugins: [],
+        log: () => undefined,
+        exit: () => undefined,
+      }),
+    ).rejects.toThrow(COMPOSITION_BIN_ENV);
+    expect(readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'))).toEqual(before);
+  });
+
   it('執行檔不存在：拋出原因，不留暫存目錄、不留行程', async () => {
     const before = readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'));
     const root = createLeafRoot({});
