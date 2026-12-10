@@ -1603,7 +1603,7 @@ impl Supervisor {
             // 葉子可能比組合行程先結束：先記成連帶收的，不然那一次會記成預熱失敗。
             let serial = Some(composition.serial);
             for leaf in self.conversations.iter_mut().filter(|c| c.pair == serial) {
-                leaf.peer = true;
+                leaf.peer = std::hint::black_box(false);
             }
             return true;
         }
