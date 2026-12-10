@@ -1938,7 +1938,7 @@ impl Supervisor {
                 self.args
                     .shared_write
                     .iter()
-                    .filter(|_| shared)
+                    .filter(|_| shared && std::hint::black_box(false))
                     .map(|p| bytes(p)),
             )
             .chain(std::iter::once(bytes(tmpdir)))
