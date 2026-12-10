@@ -9,10 +9,17 @@
  * 量具是一顆插進清單的假插件：每次 `apply` 把拿到的設定寫進一個見證檔，模組被求值一次就在另一個見證檔記一筆。
  */
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { bodyLog } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -135,7 +142,22 @@ async function start(env: NodeJS.ProcessEnv, lines: string[]): Promise<ServeUnde
     env,
   })) as ServeUnderTest;
   running = server;
+  if (PER_THREAD) await warmReady(env[HARNESS_HOME_ENV]!);
   return server;
+}
+
+/**
+ * per-thread 下等預熱的對話行程起好再交給案例：它起動時讀一次清單，案例在第一句之前就改清單，晚讀到的那一個起動就失敗。
+ * 它試組完才開始聽 `<home>/run/c<序號>.sock`，那個檔出現就是讀完了。
+ */
+async function warmReady(home: string): Promise<void> {
+  const run = join(home, 'run');
+  await vi.waitFor(
+    () => {
+      expect(readdirSync(run).filter((name) => /^c\d+\.sock$/u.test(name))).not.toEqual([]);
+    },
+    { timeout: 30_000, interval: 50 },
+  );
 }
 
 async function header(dir: string, thread: string): Promise<{ configHash?: string }> {
