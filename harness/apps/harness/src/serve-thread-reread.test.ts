@@ -173,6 +173,18 @@ function assembled(groups: readonly string[][]): string[][] {
   return groups.filter((applied) => applied.length === 2);
 }
 
+/** 暫時（#2341 探測）：回「稽核檔」時當場印出伺服器日誌與稽核檔，合併前拿掉。 */
+async function dumpCrash(dir: string, lines: readonly string[], refused: unknown): Promise<void> {
+  if (!String(refused).includes('稽核檔')) return;
+  const audit = join(dir, 'supervisor-audit.jsonl');
+  for (let tries = 0; tries < 20; tries += 1) {
+    if (existsSync(audit) && readFileSync(audit, 'utf8').includes('"thread":"a"')) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  console.error(`[探測] lines:\n${lines.join('\n')}`);
+  console.error(`[探測] audit:\n${existsSync(audit) ? readFileSync(audit, 'utf8') : '（沒有）'}`);
+}
+
 describe('serve 每條 thread 重讀清單（#1405）', () => {
   it('兩條對話之間改了一列的設定：第二條拿到新值，開著的第一條不變；模組只求值一次', async () => {
     const h = home();
@@ -235,6 +247,7 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
     // 紀錄中間壞了一行（後面還有合法的一筆）：讀端拋、指名第幾行。
     h.text(`${good}{這不是 JSON\n${good.split('\n')[0] ?? ''}\n`);
     const refused = await say(server, 'a');
+    await dumpCrash(h.dir, lines, refused);
     expect(refused).toContain('原因記在 serve 的日誌');
     expect(refused).not.toContain('plugin-journal.jsonl');
     expect(lines.join('\n')).toContain('plugin-journal.jsonl');
@@ -265,6 +278,7 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
       after: { maxAgeDays: 0 },
     });
     const refused = await say(server, 'a');
+    await dumpCrash(h.dir, lines, refused);
     expect(refused).toContain('原因記在 serve 的日誌');
     expect(lines.join('\n')).toMatch(/起不來/u);
     expect(lines.join('\n')).toContain('browser-session');
@@ -395,7 +409,9 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
       before: false,
       after: true,
     });
-    expect(await say(server, 'a')).toContain('原因記在 serve 的日誌');
+    const refused = await say(server, 'a');
+    await dumpCrash(h.dir, lines, refused);
+    expect(refused).toContain('原因記在 serve 的日誌');
     expect(lines.join('\n')).toContain('approval-gate');
   }, 60000);
 });
