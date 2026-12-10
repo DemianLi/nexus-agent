@@ -910,9 +910,12 @@ class SandboxSpawner(unittest.TestCase):
         )
 
     def test_representative_files_run_under_per_thread_only_in_the_full_run(self) -> None:
+        steps = {s.get('name'): s for s in self.ci['jobs']['e2e-per-thread']['steps']}
         for path in PER_THREAD_REPRESENTATIVES:
             with self.subTest(path=path):
-                step = next(s for s in self.job['steps'] if s.get('name') == f'per-thread 跑 {path}')
+                # 留在 sandbox-spawner 的話那個 job 會撞到逾時。
+                self.assertNotIn(f'per-thread 跑 {path}', [s.get('name') for s in self.job['steps']])
+                step = steps[f'per-thread 跑 {path}']
                 self.assertEqual(step['run'], f'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/{path}.test.ts --testTimeout=60000')
                 self.assertEqual(step.get('if'), 'inputs.full && !cancelled()')
                 self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
@@ -921,8 +924,8 @@ class SandboxSpawner(unittest.TestCase):
     def test_per_thread_timeouts_are_shorter_than_the_fixture_start_wait(self) -> None:
         """逐支的逾時蓋過 `--testTimeout`，兩種都要比 fixture 等起好的時間短，否則 serve 卡住時啟動失敗的斷言照樣對得上。"""
         timeouts = {}
-        for step in self.job['steps']:
-            if step.get('env', {}).get('NEXUS_E2E_PROCESS_MODEL') != 'per-thread':
+        for step in [*self.job['steps'], *self.ci['jobs']['e2e-per-thread']['steps']]:
+            if '--testTimeout' not in step.get('run', '') or step.get('env', {}).get('NEXUS_E2E_PROCESS_MODEL') != 'per-thread':
                 continue
             timeouts[step['name']] = int(re.search(r'--testTimeout=(\d+)', step['run']).group(1))
             for file in re.findall(r'src/[\w/-]+', step['run']):
