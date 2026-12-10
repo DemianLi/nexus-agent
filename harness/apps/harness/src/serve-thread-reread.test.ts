@@ -9,10 +9,10 @@
  * 量具是一顆插進清單的假插件：每次 `apply` 把拿到的設定寫進一個見證檔，模組被求值一次就在另一個見證檔記一筆。
  */
 
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFailed } from 'vitest';
 
 import { bodyLog } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -69,8 +69,15 @@ interface Home {
 function home(failUnlessOk = false): Home {
   const dir = tempDir('nexus-thread-reread-');
   chmodSync(dir, 0o700);
-  const appliedPath = join(dir, 'applied.txt');
-  const evaluatedPath = join(dir, 'evaluated.txt');
+  // per-thread 的對話行程寫不到 home 那一層（docs/operations.md〈行程模型：`single` 與 `per-thread`〉），紀錄檔放進寫根之一的 `cache/`。
+  const written = join(dir, 'cache');
+  mkdirSync(written, { mode: 0o700 });
+  const appliedPath = join(written, 'applied.txt');
+  const evaluatedPath = join(written, 'evaluated.txt');
+  onTestFailed(() => {
+    const audit = join(dir, 'supervisor-audit.jsonl');
+    if (existsSync(audit)) console.error(readFileSync(audit, 'utf8'));
+  });
   const module = join(dir, 'probe.ts');
   writeFileSync(
     module,
