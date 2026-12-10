@@ -1530,8 +1530,6 @@ impl Supervisor {
         })
     }
 
-    /// 排著的每一條都要有一個正在收、或在等 `drain` 回答的行程讓出名額：不夠就依序收沒有葉子的組合行程、收預熱的、
-    /// 挑閒置最久的送 `drain`（只讀的先），都挑不到的從最晚排進來的起回 `capacity`。
     /// 在等自己 `drain` 回答的那條與它自己的行程互抵，兩邊都不算，也不回 `capacity`。
     fn make_room(&mut self) {
         let needed = self
@@ -1602,6 +1600,11 @@ impl Supervisor {
             let composition = &mut self.compositions[index];
             say!("名額滿，收掉預熱的組合行程 {}", composition.proc.pid);
             composition.collect(now, grace);
+            // 葉子可能比組合行程先結束：先記成連帶收的，不然那一次會記成預熱失敗。
+            let serial = Some(composition.serial);
+            for leaf in self.conversations.iter_mut().filter(|c| c.pair == serial) {
+                leaf.peer = true;
+            }
             return true;
         }
         let Some(conversation) = self.conversations.iter_mut().find(|c| c.warm()) else {
@@ -3880,7 +3883,6 @@ mod tests {
         supervisor.on_conversation_readable(0);
     }
 
-    /// 預熱那一對的葉子被當場殺、還沒收屍：它已經算在讓出名額裡，不能再當預熱的收一次，不然後排的那條拿不到 `capacity`。
     #[test]
     fn make_room_does_not_count_a_dying_warm_pair_twice() {
         let (mut supervisor, _, _) = with_a_pair("dying-warm-pair", PairState::Ready);
@@ -3899,6 +3901,24 @@ mod tests {
             }]
         );
         assert_eq!(supervisor.pending, [(b"u".to_vec(), OpenMode::Run)]);
+    }
+
+    #[test]
+    fn a_leaf_of_a_collected_warm_pair_is_not_a_warm_failure() {
+        let (mut supervisor, _, _) = with_a_pair("collected-warm-leaf-first", PairState::Ready);
+        front_events(&mut supervisor);
+        supervisor.capacity = 1;
+        supervisor.pending.push((b"u".to_vec(), OpenMode::Run));
+        supervisor.make_room();
+        supervisor.on_exit(
+            LEAF,
+            Exit {
+                code: Some(0),
+                signal: None,
+            },
+        );
+        assert!(supervisor.warm_retry_at.is_none());
+        assert_eq!(supervisor.deaths, [0; DEATH_CAUSES]);
     }
 
     /// 組合行程被當場殺、還沒收屍：名額不夠時不選這一對的葉子逐出（它不會騰出名額，`drain` 只會多一個沒人收的等待）。

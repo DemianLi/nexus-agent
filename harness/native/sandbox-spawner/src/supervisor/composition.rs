@@ -412,7 +412,6 @@ impl Supervisor {
         }
     }
 
-    /// 預熱池裡還拿得到的一對：葉子正在收的不算，它已經算在 [`Supervisor::freeing`] 裡。
     pub(super) fn free_warm_pair(&self, composition: &Composition) -> bool {
         composition.warm()
             && !self
