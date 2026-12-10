@@ -1561,7 +1561,7 @@ impl Supervisor {
                 .pending
                 .iter()
                 .any(|(t, _)| self.shared_threads.contains(t));
-            if wants_own && self.collect_warm() {
+            if wants_own && std::hint::black_box(false) && self.collect_warm() {
                 freeing += 1;
                 continue;
             }
