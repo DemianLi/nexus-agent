@@ -98,7 +98,10 @@ const temps = useTempDirs();
 const SUPERVISOR = process.env.NEXUS_SUPERVISOR_BIN;
 /** `nexus-composition` 的執行檔：一對（#2769）的整合測試要它；沒設就跳過。 */
 const COMPOSITION = process.env.NEXUS_COMPOSITION_BIN;
-const SERVE = fileURLToPath(new URL('./serve.ts', import.meta.url));
+const MEASURE_W2 = process.env.NEXUS_MEASURE_W2 === '1';
+const SERVE = fileURLToPath(
+  new URL(MEASURE_W2 ? '../lib/serve.js' : './serve.ts', import.meta.url),
+);
 const TSX = import.meta.resolve('tsx');
 const SOURCE_PATHS =
   process.env.TSX_TSCONFIG_PATH === undefined
@@ -206,8 +209,7 @@ async function start(
   const child = spawn(
     process.execPath,
     [
-      '--import',
-      TSX,
+      ...(MEASURE_W2 ? [] : ['--import', TSX]),
       SERVE,
       '--port',
       String(port),
@@ -349,6 +351,70 @@ async function turn(client: WireClient, thread: string, text: string): Promise<C
   await events.return?.(undefined);
   return state;
 }
+
+// 臨時量測（量完 revert）：同一台機器比冷起、暖池、有無寫入限制。
+const STRIP_WRITE_FLAGS = `n=$#
+while [ $n -gt 0 ]; do
+  a="$1"; shift; n=$((n-1))
+  case "$a" in
+    --conversation-write|--shared-write) shift; n=$((n-1)) ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done`;
+
+describe.skipIf(!MEASURE_W2 || SUPERVISOR === undefined)('#2698 W2 量測', () => {
+  const quantile = (xs: readonly number[], q: number): number => {
+    const sorted = [...xs].sort((a, b) => a - b);
+    return sorted[Math.ceil(q * sorted.length) - 1]!;
+  };
+  for (const round of [1, 2]) {
+    for (const [label, args, strip] of [
+      ['無限制 warm=1', [], true],
+      ['限制 warm=1', [], false],
+      ['限制 warm=0（W2）', ['--warm', '0'], false],
+    ] as const) {
+      it(`round ${String(round)} ${label}`, async () => {
+        const script: ScriptedTurn[] = [
+          { content: '一。' },
+          { content: '二。' },
+          {
+            content: '',
+            toolCalls: [{ name: 'write_file', args: { file_path: '/m.txt', content: 'x' } }],
+          },
+          { content: '三。' },
+        ];
+        const running = await start(script, '', undefined, args, {
+          beforeSupervisor: strip ? STRIP_WRITE_FLAGS : ':',
+        });
+        const client = await clientOf(await running.loginUrl(1));
+        const first: number[] = [];
+        const plain: number[] = [];
+        const tool: number[] = [];
+        for (let index = 0; index < 10; index += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 5_000));
+          const thread = `m-${String(index)}`;
+          const timed = async (into: number[], expected: string): Promise<void> => {
+            const startedAt = performance.now();
+            expect(replies(await turn(client, thread, '你好'))).toContain(expected);
+            into.push(Math.round(performance.now() - startedAt));
+          };
+          await timed(first, '一。');
+          await timed(plain, '二。');
+          await timed(tool, '三。');
+        }
+        for (const [name, xs] of [
+          ['第一輪', first],
+          ['熱的純文字輪', plain],
+          ['熱的 write_file 輪', tool],
+        ] as const) {
+          console.log(
+            `[#2698 W2] round=${String(round)} ${label} ${name} p50=${String(quantile(xs, 0.5))} p90=${String(quantile(xs, 0.9))} [${xs.join(',')}]`,
+          );
+        }
+      }, 600_000);
+    }
+  }
+});
 
 /** 量前台的併發（#2341 驗收）：設成要開幾條串流才跑，量完印數字，不斷言門檻。 */
 const MEASURE_STREAMS = Number(process.env.NEXUS_MEASURE_FRONT ?? '0');
