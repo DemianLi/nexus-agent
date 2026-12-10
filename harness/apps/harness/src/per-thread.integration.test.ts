@@ -6,7 +6,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -530,6 +530,54 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     }
     expect(new Set(tmpdirs).size).toBe(tmpdirs.length);
   }, 180_000);
+
+  it('舊 thread（header 記的根就是 --workspace）在寫入限制下寫得進工作區，新 thread 照樣在私有根', async () => {
+    const dir = realpathSync(await mkdtemp(join(tmpdir(), 'nexus-per-thread-legacy-')));
+    temps.trackTemp(dir);
+    const workspace = join(dir, 'workspace');
+    await mkdir(workspace);
+    const serveArgs = ['--workspace', workspace];
+    const write = (path: string): ScriptedTurn => ({
+      content: '',
+      toolCalls: [{ name: 'write_file', args: { file_path: path, content: 'x' } }],
+    });
+
+    const first = await start([{ content: '先開一條。' }], '', undefined, [], { dir, serveArgs });
+    await turn(await clientOf(await first.loginUrl(1)), 'thread-old', '你好');
+    first.child.kill('SIGTERM');
+    await new Promise((resolve) => first.child.once('exit', resolve));
+
+    // 做成舊 thread：header 的根改成這次的 `--workspace`（私有根上線之前建的對話就是這個樣子）。
+    const log = sessionPathsIn(
+      join(harnessSessionsDir({ [HARNESS_HOME_ENV]: first.home }), projectKey(dir)),
+      'thread-old',
+    ).log;
+    const [header, ...rest] = (await readFile(log, 'utf8')).split('\n');
+    const parsed = JSON.parse(header!) as { workspaceRoot?: string };
+    expect(parsed.workspaceRoot).toContain(join(first.home, 'thread-roots'));
+    parsed.workspaceRoot = workspace;
+    await writeFile(log, [JSON.stringify(parsed), ...rest].join('\n'), 'utf8');
+
+    const second = await start([write('/legacy.txt'), { content: '寫好了。' }], '', undefined, [], {
+      dir,
+      serveArgs,
+    });
+    const client = await clientOf(await second.loginUrl(1));
+    expect(replies(await turn(client, 'thread-old', '寫一個檔'))).toContain('寫好了。');
+    expect(await readFile(join(workspace, 'legacy.txt'), 'utf8')).toBe('x');
+    // 兩條 thread 的行程拿同一份腳本：新 thread 寫的也是 `/legacy.txt`，先把舊 thread 那一份拿掉才分得出落在哪。
+    rmSync(join(workspace, 'legacy.txt'));
+    expect(replies(await turn(client, 'thread-new', '寫一個檔'))).toContain('寫好了。');
+    expect(existsSync(join(workspace, 'legacy.txt'))).toBe(false);
+    const newLog = sessionPathsIn(
+      join(harnessSessionsDir({ [HARNESS_HOME_ENV]: second.home }), projectKey(dir)),
+      'thread-new',
+    ).log;
+    const newHeader = JSON.parse((await readFile(newLog, 'utf8')).split('\n')[0]!) as {
+      workspaceRoot: string;
+    };
+    expect(await readFile(join(newHeader.workspaceRoot, 'legacy.txt'), 'utf8')).toBe('x');
+  }, 240_000);
 
   it('前台被殺時有一輪在跑：重新登入之後，全域下行重開得了，新前台從對話行程接回在跑與跑完', async () => {
     const reply = `慢慢串的回覆${'，還在串'.repeat(10)}。`;

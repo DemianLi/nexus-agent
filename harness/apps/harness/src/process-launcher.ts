@@ -336,6 +336,8 @@ export interface SupervisorLaunchInput {
   readonly modelRequests?: { readonly limit: number; readonly waitMs: number };
   /** 對話行程的寫根（{@link conversationWriteRoots}），各帶一個 `--conversation-write`；省略或空的就不帶，監督行程不上 Landlock。 */
   readonly conversationWrite?: readonly string[];
+  /** `--workspace` 的目錄（{@link sharedWriteRoot}）：帶 `--shared-write`，只有舊 thread 的行程多拿這一處的寫權。 */
+  readonly sharedWrite?: string;
   /**
    * 組合行程的期望樹檔（{@link KERNEL_TREE_FILE}，宿主提供的服務）。`--composition-arg --tree` 要 {@link SupervisorLaunchInput.composition} 也有給才帶；
    * `--kernel` 只看這一欄，所以只在 `composition` 有給時給它，否則對話行程沒有 `--pair-socket`、起不來。
@@ -403,6 +405,7 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
             String(input.modelRequests.waitMs),
           ]),
       ...each('--conversation-write', input.conversationWrite ?? []),
+      ...(input.sharedWrite === undefined ? [] : ['--shared-write', input.sharedWrite]),
       ...(input.composition === undefined ? [] : ['--composition', input.composition]),
       ...(input.composition === undefined || input.kernelTree === undefined
         ? []
@@ -435,8 +438,6 @@ export interface ConversationWriteRootsInput {
   readonly env: Readonly<Record<string, string | undefined>>;
   /** 疊完的清單：讀 `tool-result-stash` 那一列的 `root`。 */
   readonly entries: readonly ConfigEntry[];
-  /** `--workspace` 解析成的絕對路徑；沒給是 `undefined`。 */
-  readonly workspace: string | undefined;
   /** 會話日誌的根（`resolveSessionLogDir`）；解不出來是 `undefined`。 */
   readonly sessionLog: string | undefined;
 }
@@ -472,15 +473,9 @@ export function conversationWriteRoots(input: ConversationWriteRootsInput): stri
         return false;
       }
     });
-  const workspace =
-    input.workspace !== undefined &&
-    statSync(input.workspace, { throwIfNoEntry: false })?.isDirectory() === true
-      ? [input.workspace]
-      : [];
   return [
     ...new Set([
       ...made([resolveThreadRootsBase(input.env)]),
-      ...workspace,
       ...made([
         ...(input.sessionLog === undefined ? [] : [input.sessionLog]),
         stashRoot,
@@ -489,6 +484,14 @@ export function conversationWriteRoots(input: ConversationWriteRootsInput): stri
       ]),
     ]),
   ];
+}
+
+/** `--workspace` 解析成的絕對路徑是現成的目錄才給（不替它建）；沒給或不是目錄回 `undefined`。 */
+export function sharedWriteRoot(workspace: string | undefined): string | undefined {
+  return workspace !== undefined &&
+    statSync(workspace, { throwIfNoEntry: false })?.isDirectory() === true
+    ? workspace
+    : undefined;
 }
 
 function workspaceOf(argv: readonly string[], cwd: string): string | undefined {
@@ -686,9 +689,9 @@ export function launchProcessModel(context: LaunchContext): false {
     home,
     env: context.env,
     entries: launchEntries(context),
-    workspace: workspaceOf(context.argv, context.cwd ?? process.cwd()),
     sessionLog: resolvedSessionLog,
   });
+  const sharedWrite = sharedWriteRoot(workspaceOf(context.argv, context.cwd ?? process.cwd()));
   const launch = supervisorLaunch({
     supervisor,
     host,
@@ -706,6 +709,7 @@ export function launchProcessModel(context: LaunchContext): false {
     ...(sessionLogRoot !== undefined && { sessionLogRoot }),
     ...(context.agentLoop === 'native' && { approvalLedger: true }),
     conversationWrite,
+    ...(sharedWrite !== undefined && { sharedWrite }),
   });
   process.execve!(launch.file, [launch.file, ...launch.args], context.env);
   throw new Error('process.execve 回來了');

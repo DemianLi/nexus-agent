@@ -141,6 +141,7 @@ import {
   assertThreadRootsBaseSeparate,
   verifyThreadRootsBase,
   createFixedThreadPlacer,
+  createSharedRootLookup,
   createThreadPlacer,
   isThreadRootOf,
   resolveThreadRootsBase,
@@ -2465,6 +2466,7 @@ async function startServer(
         : createFrontWireHandler({
             local: handler,
             ...options.front,
+            usesSharedRoot: createSharedRootLookup(coldSessionHeader, sharedWorkspaceRoot, warn),
             // 轉送拿到回應時對話行程已經寫完（改名、分叉）：列表下一次重讀那一條。
             onForwarded: (threadId) => {
               options.front?.plugins.touched(threadId);

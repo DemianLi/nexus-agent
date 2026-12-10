@@ -60,6 +60,8 @@ interface Waiter {
 interface Pending {
   /** 已經送出的打開方式裡最強的一個：`run` 送過就不再送 `read-only`。 */
   sent: OpenMode;
+  /** 重送 `ensure` 時照帶（這條 thread 是不是舊 thread 不會變）。 */
+  sharedRoot: boolean;
   readonly waiters: Set<Waiter>;
 }
 
@@ -140,9 +142,15 @@ export class SupervisorClient {
    * 只讀開啟的也靠 `ensure(run)` 轉成一般的。
    *
    * @param signal - 請求斷了就不等；送出去的 `ensure` 收不回，回答來了照樣更新行程表。
+   * @param sharedRoot - 這條 thread 的可寫根就是 `--workspace`（舊 thread），行程要多給那一處的寫權。
    * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；`signal` 中止時以 `signal.reason` 拒絕。
    */
-  ensure(threadId: string, open: OpenMode, signal?: AbortSignal): Promise<EnsureOutcome> {
+  ensure(
+    threadId: string,
+    open: OpenMode,
+    signal?: AbortSignal,
+    sharedRoot = false,
+  ): Promise<EnsureOutcome> {
     if (this.#gone) return Promise.reject(new SupervisorGoneError());
     if (signal?.aborted) return Promise.reject(signal.reason as Error);
     return new Promise<EnsureOutcome>((resolve, reject) => {
@@ -163,14 +171,14 @@ export class SupervisorClient {
       signal?.addEventListener('abort', onAbort, { once: true });
       const pending = this.#pending.get(threadId);
       if (pending === undefined) {
-        this.#pending.set(threadId, { sent: open, waiters: new Set([waiter]) });
-        this.#send({ type: 'ensure', threadId, open });
+        this.#pending.set(threadId, { sent: open, sharedRoot, waiters: new Set([waiter]) });
+        this.#send({ type: 'ensure', threadId, open, sharedRoot });
         return;
       }
       pending.waiters.add(waiter);
       if (open === 'run' && pending.sent === 'read-only') {
         pending.sent = 'run';
-        this.#send({ type: 'ensure', threadId, open });
+        this.#send({ type: 'ensure', threadId, open, sharedRoot: pending.sharedRoot });
       }
     });
   }
@@ -303,6 +311,7 @@ export class SupervisorClient {
             type: 'ensure',
             threadId: event.threadId,
             open: pending.sent,
+            sharedRoot: pending.sharedRoot,
           });
           return;
         }

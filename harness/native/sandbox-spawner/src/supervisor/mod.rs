@@ -111,7 +111,7 @@ use composition::Composition;
 use composition::PairState;
 use memory::OomCounter;
 use process::{Chan, StderrTap};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -382,6 +382,9 @@ struct Supervisor {
     next_socket: u64,
     next_tmpdir: u64,
     conversation_abi: i32,
+    /// 可寫根就是 `--shared-write` 的 thread（舊 thread，`ensure` 標的）：它們的行程多拿那一處的寫權，也只能現起。
+    /// 一條 thread 是不是舊的不會變（新的一出生就配私有根），所以只加不減；數量以舊 thread 數為界。
+    shared_threads: HashSet<Vec<u8>>,
     shutting_down: bool,
     oom: OomCounter,
     rss_poll_at: Instant,
@@ -516,6 +519,7 @@ impl Supervisor {
             next_socket: 0,
             next_tmpdir: 0,
             conversation_abi: conversation_abi(&args_conversation_write),
+            shared_threads: HashSet::new(),
             shutting_down: false,
             oom: OomCounter::open(),
             rss_poll_at: Instant::now(),
@@ -1315,7 +1319,16 @@ impl Supervisor {
                 }
             }
             match request {
-                Ok(FrontRequest::Ensure { thread_id, open }) => self.ensure(thread_id, open),
+                Ok(FrontRequest::Ensure {
+                    thread_id,
+                    open,
+                    shared_root,
+                }) => {
+                    if shared_root {
+                        self.note_shared(&thread_id);
+                    }
+                    self.ensure(thread_id, open);
+                }
                 Ok(FrontRequest::Release { thread_id }) => self.release(&thread_id),
                 Ok(FrontRequest::Approve {
                     request,
@@ -1333,6 +1346,13 @@ impl Supervisor {
                     return;
                 }
             }
+        }
+    }
+
+    /// 記下這條 thread 的行程要多給 `--shared-write`。沒給那個旗標、或這台上不了 Landlock，行程之間沒有差別，不記，照拿預熱的。
+    fn note_shared(&mut self, thread: &[u8]) {
+        if self.args.shared_write.is_some() && self.conversation_abi >= 1 {
+            self.shared_threads.insert(thread.to_vec());
         }
     }
 
@@ -1464,6 +1484,10 @@ impl Supervisor {
 
     /// 把預熱池裡的一個指派給 `thread`，先挑已經 `ready` 的。還沒 `ready` 的等它 `ready` 再送 `bind`。
     fn take_warm(&mut self, thread: &[u8], open: OpenMode) -> bool {
+        // 預熱的起的時候沒有給 `--shared-write`，起了就加不上。
+        if self.shared_threads.contains(thread) {
+            return false;
+        }
         if self.args.composition.is_some() {
             return self.take_warm_pair(thread, open);
         }
@@ -1532,6 +1556,15 @@ impl Supervisor {
                 freeing += 1;
                 continue;
             }
+            // 排著的舊 thread 用不了預熱的（寫權不同），佔著名額的預熱行程比收一條有人用過的對話便宜。
+            let wants_own = self
+                .pending
+                .iter()
+                .any(|(t, _)| self.shared_threads.contains(t));
+            if wants_own && self.collect_warm() {
+                freeing += 1;
+                continue;
+            }
             let victim = self
                 .conversations
                 .iter()
@@ -1561,6 +1594,26 @@ impl Supervisor {
                 limit,
             });
         }
+    }
+
+    /// 收掉一個還沒指派的預熱行程（成對時一對），讓出名額給用不了它的舊 thread。收了回 `true`。
+    fn collect_warm(&mut self) -> bool {
+        let (now, grace) = (Instant::now(), self.args.eof_grace);
+        if self.args.composition.is_some() {
+            let Some(composition) = self.compositions.iter_mut().find(|p| p.warm()) else {
+                return false;
+            };
+            say!("名額滿，收掉預熱的組合行程 {}", composition.proc.pid);
+            composition.collect(now, grace);
+            return true;
+        }
+        let Some(conversation) = self.conversations.iter_mut().find(|c| c.warm()) else {
+            return false;
+        };
+        say!("名額滿，收掉預熱的對話行程 {}", conversation.proc.pid);
+        conversation.cause = Some(DeathCause::Evicted);
+        conversation.begin_stop(now, grace);
+        true
     }
 
     fn drain(conversation: &mut Conversation) {
@@ -1851,10 +1904,11 @@ impl Supervisor {
         &self,
         args: &[OsString],
         tmpdir: &Path,
+        shared: bool,
     ) -> std::io::Result<(libc::pid_t, process::Chan, Option<process::StderrTap>)> {
         let _ = std::fs::remove_dir_all(tmpdir);
         std::fs::DirBuilder::new().mode(0o700).create(tmpdir)?;
-        let ruleset = self.conversation_ruleset(tmpdir)?;
+        let ruleset = self.conversation_ruleset(tmpdir, shared)?;
         process::spawn_confined(
             &self.args.conversation,
             args,
@@ -1866,7 +1920,11 @@ impl Supervisor {
     }
 
     #[cfg(target_os = "linux")]
-    fn conversation_ruleset(&self, tmpdir: &Path) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
+    fn conversation_ruleset(
+        &self,
+        tmpdir: &Path,
+        shared: bool,
+    ) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
         if self.args.conversation_write.is_empty() || self.conversation_abi < 1 {
             return Ok(None);
         }
@@ -1876,6 +1934,13 @@ impl Supervisor {
             .conversation_write
             .iter()
             .map(|p| bytes(p))
+            .chain(
+                self.args
+                    .shared_write
+                    .iter()
+                    .filter(|_| shared)
+                    .map(|p| bytes(p)),
+            )
             .chain(std::iter::once(bytes(tmpdir)))
             .collect();
         crate::landlock::write_ruleset(
@@ -1891,6 +1956,7 @@ impl Supervisor {
     fn conversation_ruleset(
         &self,
         _tmpdir: &Path,
+        _shared: bool,
     ) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
         Ok(None)
     }
@@ -1936,7 +2002,12 @@ impl Supervisor {
             args.push("--host-socket".into());
             args.push(self.host_socket().into_os_string());
         }
-        match new_token().and_then(|token| Ok((self.spawn_confined(&args, &tmpdir)?, token))) {
+        let shared = thread
+            .as_ref()
+            .is_some_and(|t| self.shared_threads.contains(t));
+        match new_token()
+            .and_then(|token| Ok((self.spawn_confined(&args, &tmpdir, shared)?, token)))
+        {
             Ok(((pid, chan, stderr), token)) => {
                 let generation = self.next_generation();
                 self.conversations.push(Conversation {
@@ -2957,7 +3028,8 @@ impl Supervisor {
         self.count_death(cause);
         match conversation.thread {
             Some(thread) => self.thread_down(thread, cause),
-            None if cause != DeathCause::Shutdown => {
+            // 逐出的預熱行程是自己收的（[`Supervisor::collect_warm`]），不是失敗。
+            None if !matches!(cause, DeathCause::Shutdown | DeathCause::Evicted) => {
                 let now = Instant::now();
                 let settled = conversation.phase != Phase::Starting
                     && now.duration_since(conversation.started_at) >= args::WARM_STABLE;

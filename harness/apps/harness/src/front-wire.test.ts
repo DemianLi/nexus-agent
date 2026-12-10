@@ -92,6 +92,7 @@ function supervisorAnswering(
   ensured: string[] = [],
   modes: string[] = [],
   released: string[] = [],
+  shared: boolean[] = [],
 ): SupervisorClient {
   const input = new PassThrough();
   const output = new PassThrough();
@@ -104,6 +105,7 @@ function supervisorAnswering(
       if (request.type === 'ensure') {
         ensured.push(request.threadId);
         modes.push(request.open);
+        shared.push(request.sharedRoot);
         input.write(frame(encodeFrontEvent({ type: 'up', threadId: request.threadId, socket })));
       }
       if (request.type === 'release') released.push(request.threadId);
@@ -250,6 +252,35 @@ describe('createFrontWireHandler 的打開方式', () => {
   });
 });
 
+describe('createFrontWireHandler 的可寫根', () => {
+  it('開行程時照 usesSharedRoot 逐條帶 sharedRoot', async () => {
+    const upstream = await conversation((_request, response) => response.end('{}'));
+    const shared: boolean[] = [];
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    const handler = createFrontWireHandler({
+      local: {
+        admit: () => undefined,
+        embedRefusal: async () => undefined,
+        accountRefusal: async () => undefined,
+        handle: async () => new Response('local', { status: 418 }),
+        close: async () => {},
+        stopAdmission: () => {},
+      } as unknown as IdleSweepingWireHandler,
+      supervisor: supervisorAnswering(upstream.socket, [], [], [], shared),
+      forwarder,
+      auth: { authenticate: () => OWNER_PRINCIPAL },
+      usesSharedRoot: async (threadId) => threadId === 'old',
+    });
+    for (const thread of ['old', 'new']) {
+      await (
+        await handler.handle(new Request(`http://nexus.test/threads/${thread}/history`))
+      ).text();
+    }
+    expect(shared).toEqual([true, false]);
+  });
+});
+
 describe('createFrontWireHandler 的 release', () => {
   it.each([
     ['一般路由', '/threads/t1', {}],
@@ -369,7 +400,12 @@ describe('createFrontWireHandler 的分叉（設計 §4-3）', () => {
     });
   }
 
-  function forkFront(socket: string, ensured: string[]) {
+  function forkFront(
+    socket: string,
+    ensured: string[],
+    shared: boolean[] = [],
+    usesSharedRoot?: (threadId: string) => Promise<boolean>,
+  ) {
     const forwarder = new FrontForwarder();
     cleanups.push(() => forwarder.close());
     const modes: string[] = [];
@@ -383,7 +419,8 @@ describe('createFrontWireHandler 的分叉（設計 §4-3）', () => {
     const onForwarded: string[] = [];
     const handler = createFrontWireHandler({
       local,
-      supervisor: supervisorAnswering(socket, ensured, modes),
+      supervisor: supervisorAnswering(socket, ensured, modes, [], shared),
+      ...(usesSharedRoot !== undefined && { usesSharedRoot }),
       forwarder,
       auth: { authenticate: () => OWNER_PRINCIPAL },
       newThreadId: () => 'child-1',
@@ -412,6 +449,19 @@ describe('createFrontWireHandler 的分叉（設計 §4-3）', () => {
     expect(JSON.parse(calls[1]!.body)).toEqual({ id: 9, fork: FORK });
     expect(calls.map(({ principal }) => principal)).toEqual([undefined, undefined]);
     expect(onForwarded).toEqual(['child-1']);
+  });
+
+  it('舊 thread 的分叉：子 thread 還沒有 header，照抄來源的判斷開它的行程', async () => {
+    const { upstream } = await forkingConversation({ fork: FORK });
+    const shared: boolean[] = [];
+    const asked: string[] = [];
+    const { handler } = forkFront(upstream.socket, [], shared, async (threadId) => {
+      asked.push(threadId);
+      return threadId === 'src';
+    });
+    await (await handler.handle(forkRequest())).text();
+    expect(shared).toEqual([true, true]);
+    expect(asked).toEqual(['src']);
   });
 
   it('分不出去：原樣回來源行程的那一份，不替子 thread 開行程', async () => {

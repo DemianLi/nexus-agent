@@ -200,8 +200,13 @@ describe('supervisor-protocol', () => {
     const hello = encodeConversationReport({ type: 'hello', version: 4, runsLoop: true });
     hello[hello.length - 1] = 2;
     expect(() => decodeConversationReport(hello)).toThrow('不認得的 loop 宣告');
-    const ensure = encodeFrontRequest({ type: 'ensure', threadId: '', open: 'run' });
-    ensure[ensure.length - 1] = 2;
+    const ensure = encodeFrontRequest({
+      type: 'ensure',
+      threadId: '',
+      open: 'run',
+      sharedRoot: false,
+    });
+    ensure[ensure.length - 2] = 2;
     expect(() => decodeFrontRequest(ensure)).toThrow('不認得的打開方式');
     const probed = encodeFrontEvent({ type: 'mcp-probed', request: 1, outcome: { kind: 'ready' } });
     probed[probed.length - 1] = 3;
