@@ -377,9 +377,13 @@ describe('兌換成嵌入 cookie（POST /embed/session）', () => {
         body: JSON.stringify({ channels: ['messages', 'lifecycle'] }),
       }),
     );
-    await vi.waitFor(() => {
-      expect(received).toContainEqual(expect.objectContaining({ t: 'data', id: '1' }));
-    });
+    // 這是這條對話的第一個請求，per-thread 下要先起對話行程；它有自己的 TMPDIR，從原始碼跑時 tsx 的轉譯快取是空的。
+    await vi.waitFor(
+      () => {
+        expect(received).toContainEqual(expect.objectContaining({ t: 'data', id: '1' }));
+      },
+      { timeout: 8_000 },
+    );
     return { socket, received };
   }
 
