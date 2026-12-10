@@ -5479,7 +5479,12 @@ fn only_a_shared_root_thread_can_write_the_shared_dir_and_it_never_takes_a_warm_
     let mut h = Harness::start(legacy_options(vec!["--warm", "1"]));
     let (w, ws) = (h.dir.join("w"), h.dir.join("ws"));
     let warm = h.dir.join("run/c1.sock");
-    assert!(wait_until(|| log_in(&w, &warm).len() == 1), "預熱的沒起來");
+    assert!(
+        wait_until(|| log_in(&w, &warm)
+            .iter()
+            .any(|line| line.starts_with("pid "))),
+        "預熱的沒起來"
+    );
 
     let old = h.up_shared(&format!("old,write:{}/old", ws.display()));
     assert_ne!(old, warm);
@@ -5506,7 +5511,12 @@ fn a_shared_root_thread_takes_the_slot_of_a_warm_conversation_when_full() {
     let mut h = Harness::start(legacy_options(vec!["--warm", "1", "--capacity", "1"]));
     let w = h.dir.join("w");
     let warm = h.dir.join("run/c1.sock");
-    assert!(wait_until(|| log_in(&w, &warm).len() == 1), "預熱的沒起來");
+    assert!(
+        wait_until(|| log_in(&w, &warm)
+            .iter()
+            .any(|line| line.starts_with("pid "))),
+        "預熱的沒起來"
+    );
     assert_eq!(h.up_shared("old"), h.dir.join("run/c2.sock"));
     let line = h.audit_line("\"cause\":\"evicted\"");
     assert!(line.contains("\"thread\":\"\""), "{line}");
