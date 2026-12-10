@@ -1592,11 +1592,7 @@ impl Supervisor {
     fn collect_warm(&mut self) -> bool {
         let (now, grace) = (Instant::now(), self.args.eof_grace);
         if self.args.composition.is_some() {
-            let Some(index) = self
-                .compositions
-                .iter()
-                .position(|p| self.free_warm_pair(p))
-            else {
+            let Some(index) = self.compositions.iter().position(|p| p.warm()) else {
                 return false;
             };
             let composition = &mut self.compositions[index];
