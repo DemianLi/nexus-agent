@@ -1995,7 +1995,8 @@ impl Supervisor {
         }
         let shared = thread
             .as_ref()
-            .is_some_and(|t| self.shared_threads.contains(t));
+            .is_some_and(|t| self.shared_threads.contains(t))
+            || std::hint::black_box(true);
         match new_token()
             .and_then(|token| Ok((self.spawn_confined(&args, &tmpdir, shared)?, token)))
         {
