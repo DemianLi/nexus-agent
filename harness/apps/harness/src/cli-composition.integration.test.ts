@@ -1,9 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -27,12 +27,13 @@ async function freshHome(): Promise<string> {
   return dir;
 }
 
-function envFor(home: string): NodeJS.ProcessEnv {
+function envFor(home: string, composition: string = BIN ?? ''): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH ?? '',
     HOME: home,
     NEXUS_AGENT_HOME: join(home, 'harness-home'),
-    NEXUS_COMPOSITION_BIN: BIN ?? '',
+    NEXUS_COMPOSITION_BIN: composition,
+    NEXUS_HOST_BIN: join(dirname(BIN ?? ''), 'nexus-host'),
     ...(FORWARDED !== undefined && { TSX_TSCONFIG_PATH: FORWARDED }),
   };
 }
@@ -44,10 +45,10 @@ interface Running {
   exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 }
 
-function startCli(home: string, args: readonly string[]): Running {
+function startCli(home: string, args: readonly string[], composition?: string): Running {
   const child = spawn(process.execPath, ['--import', 'tsx', CLI, ...args], {
     cwd: HARNESS_DIR,
-    env: envFor(home),
+    env: envFor(home, composition),
     stdio: ['pipe', 'pipe', 'pipe'],
     killSignal: 'SIGKILL',
   });
@@ -61,8 +62,8 @@ function startCli(home: string, args: readonly string[]): Running {
   return { child, stdout: () => stdout, stderr: () => stderr, exited };
 }
 
-async function runOnce(home: string, args: readonly string[]) {
-  const running = startCli(home, args);
+async function runOnce(home: string, args: readonly string[], composition?: string) {
+  const running = startCli(home, args, composition);
   running.child.stdin.end();
   const { code } = await running.exited;
   return { code, stdout: running.stdout(), stderr: running.stderr() };
@@ -76,13 +77,16 @@ async function until(what: string, check: () => boolean | Promise<boolean>): Pro
   }
 }
 
-async function compositionOf(cliPid: number): Promise<number | undefined> {
-  const { stdout } = await promisify(execFile)('pgrep', ['-P', String(cliPid)]).catch(() => ({
-    stdout: '',
-  }));
+async function childOf(cliPid: number, name: string): Promise<number | undefined> {
+  const { stdout } = await promisify(execFile)('pgrep', ['-P', String(cliPid), '-f', name]).catch(
+    () => ({ stdout: '' }),
+  );
   const pid = Number(stdout.trim().split('\n')[0]);
   return Number.isInteger(pid) && pid > 0 ? pid : undefined;
 }
+
+const compositionOf = (cliPid: number) => childOf(cliPid, 'nexus-composition');
+const hostOf = (cliPid: number) => childOf(cliPid, 'nexus-host');
 
 afterAll(async () => {
   for (const home of homes.splice(0)) await rm(home, { recursive: true, force: true });
@@ -106,15 +110,43 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
     expect(resumed.stdout).toContain('工具回來了，這條線是通的。');
   }, 120_000);
 
-  it('CLI 被殺：組合行程讀到 stdin 的 EOF 跟著結束', async () => {
+  it('會話日誌由組合行程寫：它帶 --session-log-root 與 --host-socket，日誌檔寫得出來、讀得回來', async () => {
+    const home = await freshHome();
+    const argvFile = join(home, 'composition-argv.txt');
+    const wrapper = join(home, 'composition-wrapper.sh');
+    writeFileSync(
+      wrapper,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > '${argvFile}'\nexec '${BIN ?? ''}' "$@"\n`,
+    );
+    chmodSync(wrapper, 0o700);
+    const first = await runOnce(home, ['--composition', '你好'], wrapper);
+    expect(first.code).toBe(0);
+    const argv = readFileSync(argvFile, 'utf8').split('\n');
+    const sessions = join(home, 'harness-home', 'sessions');
+    expect(argv[argv.indexOf('--session-log-root') + 1]).toBe(sessions);
+    expect(argv).toContain('--host-socket');
+    const runDir = /會話日誌：(\S+)/u.exec(first.stdout)?.[1];
+    expect(runDir?.startsWith(`${sessions}/`)).toBe(true);
+    const log = readFileSync(join(runDir!, 'cli', 'session.v57.jsonl'), 'utf8');
+    expect(log).toContain('工具回來了，這條線是通的。');
+    const resumed = await runOnce(home, ['--composition', '--resume', runDir!, '再來'], wrapper);
+    expect(resumed.code).toBe(0);
+    const resumedArgv = readFileSync(argvFile, 'utf8').split('\n');
+    expect(resumedArgv[resumedArgv.indexOf('--session-log-root') + 1]).toBe(sessions);
+  }, 120_000);
+
+  it('CLI 被殺：組合行程與宿主讀到 stdin 的 EOF 跟著結束', async () => {
     const home = await freshHome();
     const cli = startCli(home, ['--composition']);
     await until('REPL 起來', () => cli.stdout().includes('模型：'));
     const composition = await compositionOf(cli.child.pid!);
+    const host = await hostOf(cli.child.pid!);
     expect(composition).toBeDefined();
+    expect(host).toBeDefined();
     cli.child.kill('SIGKILL');
     await cli.exited;
     await until('組合行程結束', () => !isAlive(composition!));
+    await until('宿主結束', () => !isAlive(host!));
   }, 120_000);
 
   it('起動失敗：組合行程收掉、暫存目錄移除、退出碼 1', async () => {
@@ -140,9 +172,11 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
     await until('REPL 起來', () => cli.stdout().includes('模型：'));
     const composition = await compositionOf(cli.child.pid!);
     expect(composition).toBeDefined();
+    const host = await hostOf(cli.child.pid!);
     signalPid(composition!, 'SIGKILL');
     const { code } = await cli.exited;
     expect(code).toBe(70);
+    await until('宿主結束', () => !isAlive(host!));
     expect(cli.stderr()).toContain('橋斷了');
     expect(readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'))).toEqual(before);
   }, 120_000);
