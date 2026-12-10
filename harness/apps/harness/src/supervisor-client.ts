@@ -60,8 +60,7 @@ interface Waiter {
 interface Pending {
   /** 已經送出的打開方式裡最強的一個：`run` 送過就不再送 `read-only`。 */
   sent: OpenMode;
-  /** 重送 `ensure` 時照帶（這條 thread 是不是舊 thread 不會變）。 */
-  sharedRoot: boolean;
+  readonly sharedRoot: boolean;
   readonly waiters: Set<Waiter>;
 }
 

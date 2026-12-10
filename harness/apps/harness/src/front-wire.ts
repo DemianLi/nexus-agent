@@ -444,9 +444,14 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     const body = await request.text();
     const unreachable = (threadId: string): Response =>
       json(errorResponse(id, 'unknown_error', `thread "${threadId}" 的對話行程連不上，請重試。`));
-    // 分叉出來的子 thread 照抄來源的根（`thread-roots.ts` 的表），開它的行程時它還沒有 header 可讀，所以沿用來源的判斷。
-    const sharedRoot = await usesSharedRoot(route.threadId);
-    const source = await socketFor(route.threadId, 'read-only', id, request.signal, sharedRoot);
+    const sourceSharedRoot = await usesSharedRoot(route.threadId);
+    const source = await socketFor(
+      route.threadId,
+      'read-only',
+      id,
+      request.signal,
+      sourceSharedRoot,
+    );
     if (source instanceof Response) return source;
     const seeded = await internalPost(route.threadId, source, 'fork-seed', body, request.signal);
     if (seeded === undefined) return unreachable(route.threadId);
@@ -457,7 +462,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     const result = (await seeded.json()) as { fork?: unknown; answer?: unknown };
     if (result.fork === undefined) return json(result.answer);
     const childId = options.newThreadId?.() ?? randomUUID();
-    const child = await socketFor(childId, 'run', id, request.signal, sharedRoot);
+    const child = await socketFor(childId, 'run', id, request.signal, sourceSharedRoot);
     if (child instanceof Response) return child;
     const adopted = await internalPost(
       childId,

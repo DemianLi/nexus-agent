@@ -95,7 +95,6 @@ struct Options {
     /// 最先起的幾個前台不連進來，依序直接以這些碼結束（[`Harness::front_exits_next_with`]）；不是空的，`Harness::start` 就不等前台連進來。
     front_exits: Vec<i32>,
     write_roots: Vec<&'static str>,
-    /// 測試目錄底下的名字，建好後當 `--shared-write`。
     shared_write: Option<&'static str>,
     /// 假對話行程的 `--log-dir`：測試目錄底下的名字。它在規則底下跑，要寫得進去就得是 `write_roots` 之一。
     log_dir: Option<&'static str>,
@@ -310,7 +309,6 @@ impl Harness {
         });
     }
 
-    /// 同 [`Harness::up`]，但標著「可寫根就是 `--shared-write`」（舊 thread）。
     fn up_shared(&mut self, thread: &str) -> PathBuf {
         self.request(&FrontRequest::Ensure {
             thread_id: thread.as_bytes().to_vec(),
@@ -5470,7 +5468,6 @@ fn legacy_options(extra: Vec<&'static str>) -> Options {
     }
 }
 
-/// 預熱池裡有一個起好的：寫權少 `--shared-write`，所以舊 thread 不拿它，現起一個多給那一處；新 thread 照拿預熱的、寫不進去。
 #[test]
 fn only_a_shared_root_thread_can_write_the_shared_dir_and_it_never_takes_a_warm_one() {
     if !landlock_or_skip() {
@@ -5502,7 +5499,6 @@ fn only_a_shared_root_thread_can_write_the_shared_dir_and_it_never_takes_a_warm_
     assert!(!ws.join("new").exists());
 }
 
-/// 名額被預熱的佔滿：舊 thread 用不了它，收掉它讓出名額，不回 `capacity`；這是自己收的，不算預熱失敗。
 #[test]
 fn a_shared_root_thread_takes_the_slot_of_a_warm_conversation_when_full() {
     if !landlock_or_skip() {
@@ -5524,7 +5520,6 @@ fn a_shared_root_thread_takes_the_slot_of_a_warm_conversation_when_full() {
     assert!(!err.contains("後再補"), "{err}");
 }
 
-/// 成對時一樣：預熱的那一對不給舊 thread，名額滿時整對收掉。
 #[test]
 fn a_shared_root_thread_does_not_take_a_warm_pair() {
     if !landlock_or_skip() {
@@ -5543,7 +5538,6 @@ fn a_shared_root_thread_does_not_take_a_warm_pair() {
     assert_eq!(h.up_shared("old"), h.dir.join("run/c2.sock"));
 }
 
-/// 沒給 `--shared-write`（沒有 `--workspace`）：行程之間沒有差別，標了也照拿預熱的。
 #[test]
 fn without_a_shared_dir_the_flag_changes_nothing() {
     let mut h = harness_with(vec!["--warm", "1"]);

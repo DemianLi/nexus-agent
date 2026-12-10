@@ -152,7 +152,7 @@ pub enum FrontRequest {
     AdmissionStopped,
     /// 要這條 thread 的對話行程；監督行程回 [`FrontEvent::Up`]、[`FrontEvent::Down`] 或 [`FrontEvent::Capacity`]。
     /// `shared_root` 是「這條 thread 的可寫根就是 `--workspace`」（舊 thread，前台讀 header 判的）：行程要多給那一處的寫權，
-    /// 所以不拿預熱池的，要起的時候才給（[`Supervisor`](crate::supervisor) 的 `--shared-write`）。
+    /// 監督行程上得了這份限制時不拿預熱池的，要起的時候才給（[`Supervisor`](crate::supervisor) 的 `--shared-write`）。
     Ensure {
         thread_id: Vec<u8>,
         open: OpenMode,

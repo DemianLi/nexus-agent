@@ -546,7 +546,6 @@ describe('宿主', () => {
       join(home, 'cache'),
     ]);
     expect(roots).not.toContain(home);
-    // `--workspace` 不在每條對話的寫根裡：只經 `--shared-write` 交給舊 thread 的行程。
     expect(roots).not.toContain(workspaceDir);
     expect(args[args.indexOf('--shared-write') + 1]).toBe(workspaceDir);
     for (const root of roots) {

@@ -382,8 +382,6 @@ struct Supervisor {
     next_socket: u64,
     next_tmpdir: u64,
     conversation_abi: i32,
-    /// 可寫根就是 `--shared-write` 的 thread（舊 thread，`ensure` 標的）：它們的行程多拿那一處的寫權，也只能現起。
-    /// 一條 thread 是不是舊的不會變（新的一出生就配私有根），所以只加不減；數量以舊 thread 數為界。
     shared_threads: HashSet<Vec<u8>>,
     shutting_down: bool,
     oom: OomCounter,
@@ -1349,7 +1347,6 @@ impl Supervisor {
         }
     }
 
-    /// 記下這條 thread 的行程要多給 `--shared-write`。沒給那個旗標、或這台上不了 Landlock，行程之間沒有差別，不記，照拿預熱的。
     fn note_shared(&mut self, thread: &[u8]) {
         if self.args.shared_write.is_some() && self.conversation_abi >= 1 {
             self.shared_threads.insert(thread.to_vec());
@@ -1556,12 +1553,11 @@ impl Supervisor {
                 freeing += 1;
                 continue;
             }
-            // 排著的舊 thread 用不了預熱的（寫權不同），佔著名額的預熱行程比收一條有人用過的對話便宜。
-            let wants_own = self
+            let shared_waiting = self
                 .pending
                 .iter()
                 .any(|(t, _)| self.shared_threads.contains(t));
-            if wants_own && self.collect_warm() {
+            if shared_waiting && self.collect_warm() {
                 freeing += 1;
                 continue;
             }
@@ -1596,7 +1592,6 @@ impl Supervisor {
         }
     }
 
-    /// 收掉一個還沒指派的預熱行程（成對時一對），讓出名額給用不了它的舊 thread。收了回 `true`。
     fn collect_warm(&mut self) -> bool {
         let (now, grace) = (Instant::now(), self.args.eof_grace);
         if self.args.composition.is_some() {
@@ -3028,7 +3023,6 @@ impl Supervisor {
         self.count_death(cause);
         match conversation.thread {
             Some(thread) => self.thread_down(thread, cause),
-            // 逐出的預熱行程是自己收的（[`Supervisor::collect_warm`]），不是失敗。
             None if !matches!(cause, DeathCause::Shutdown | DeathCause::Evicted) => {
                 let now = Instant::now();
                 let settled = conversation.phase != Phase::Starting

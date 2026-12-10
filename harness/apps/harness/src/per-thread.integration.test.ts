@@ -547,7 +547,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     first.child.kill('SIGTERM');
     await new Promise((resolve) => first.child.once('exit', resolve));
 
-    // 做成舊 thread：header 的根改成這次的 `--workspace`（私有根上線之前建的對話就是這個樣子）。
     const log = sessionPathsIn(
       join(harnessSessionsDir({ [HARNESS_HOME_ENV]: first.home }), projectKey(dir)),
       'thread-old',
@@ -565,7 +564,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     const client = await clientOf(await second.loginUrl(1));
     expect(replies(await turn(client, 'thread-old', '寫一個檔'))).toContain('寫好了。');
     expect(await readFile(join(workspace, 'legacy.txt'), 'utf8')).toBe('x');
-    // 兩條 thread 的行程拿同一份腳本：新 thread 寫的也是 `/legacy.txt`，先把舊 thread 那一份拿掉才分得出落在哪。
     rmSync(join(workspace, 'legacy.txt'));
     expect(replies(await turn(client, 'thread-new', '寫一個檔'))).toContain('寫好了。');
     expect(existsSync(join(workspace, 'legacy.txt'))).toBe(false);

@@ -102,7 +102,7 @@ export type FrontRequest =
       readonly type: 'ensure';
       readonly threadId: string;
       readonly open: OpenMode;
-      /** 這條 thread 的可寫根就是 `--workspace`（舊 thread）：行程要多給那一處的寫權，監督行程不拿預熱的給它。 */
+      /** 這條 thread 的可寫根就是 `--workspace`（舊 thread）：行程要多給那一處的寫權；監督行程上得了這份限制時不拿預熱的給它。 */
       readonly sharedRoot: boolean;
     }
   | { readonly type: 'release'; readonly threadId: string }
