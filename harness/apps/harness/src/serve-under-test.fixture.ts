@@ -214,6 +214,7 @@ function lapsOfCurrentTest(): StepLaps | undefined {
       console.error(laps.render());
     });
     onTestFinished(() => {
+      console.error(laps.render());
       lapsByTest.delete(name);
     });
   } catch {
