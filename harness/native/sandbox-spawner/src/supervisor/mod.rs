@@ -1592,7 +1592,7 @@ impl Supervisor {
         let (now, grace) = (Instant::now(), self.args.eof_grace);
         if self.args.composition.is_some() {
             let Some(composition) = self.compositions.iter_mut().find(|p| p.warm()) else {
-                return false;
+                return true;
             };
             say!("名額滿，收掉預熱的組合行程 {}", composition.proc.pid);
             composition.collect(now, grace);
