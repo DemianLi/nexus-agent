@@ -610,7 +610,7 @@ jobs:
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      # per-thread 下瀏覽器打的是前台行程的 port，身分在那裡驗；要網頁 dist 的幾支跨不了行程，跳過。
+      # per-thread 下瀏覽器打的是前台行程的 port，身分在那裡驗。
       - name: per-thread 跑 serve-browser-auth
         if: inputs.full && !cancelled()
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-browser-auth.test.ts --testTimeout=60000
@@ -631,7 +631,7 @@ jobs:
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      # per-thread 下分叉的來源與子 thread 各在自己的對話行程；名額滿那一支跨不了行程，跳過。
+      # per-thread 下分叉的來源與子 thread 各在自己的對話行程。
       - name: per-thread 跑 serve-thread-fork
         if: inputs.full && !cancelled()
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork.test.ts --testTimeout=60000
@@ -653,7 +653,6 @@ jobs:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       # 設定錯在 per-thread 下也要起不來（#3851）：這幾類只在前台起動時才驗，第一個前台起動就失敗時監督行程要整台結束，不一直重起它。
-      # 逾時要比 fixture 等起好的 120 秒短：fixture 等滿 120 秒也會帶整段 stderr 拒絕，訊息一樣對得上斷言，serve 卡住不結束就會被當成綠。
       - name: per-thread 跑設定錯起不來
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login src/serve-ops-endpoints src/serve-browser-auth src/permission-wire -t '起不來|啟動失敗|起動當下失敗' --testTimeout=30000
         env:

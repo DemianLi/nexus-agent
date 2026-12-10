@@ -33,7 +33,6 @@ export const PROCESS_MODEL_UNDER_TEST: 'single' | 'per-thread' =
 /** per-thread 底下 fixture 自己那一層 `--patch`（切 `process-model`）放在這個前綴的暫存目錄；日誌裡提到它的行是 fixture 的，不是產品的。 */
 export const FIXTURE_PATCH_DIR_PREFIX = 'nexus-serve-under-test-';
 
-/** 要比 CI 上 per-thread 步與那幾檔的逐支逾時長：等滿時拒絕訊息帶整段 stderr，啟動失敗的斷言會誤中。 */
 const START_WAIT_SECONDS = 120;
 const SERVE = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//u;
