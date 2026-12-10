@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   conversationWriteRoots,
+  sharedWriteRoot,
   RECORD_APPROVALS_ARG,
   takeFrontArgv,
   childExecArgv,
@@ -1131,6 +1132,16 @@ describe('conversationWriteRoots', () => {
 });
 
 describe('supervisorLaunch 的 sharedWrite', () => {
+  it('--workspace 是現成目錄才給寫權：沒給、不存在、是檔案都不給', async () => {
+    const dir = temps.tempDir('process-launcher-shared-');
+    const file = join(dir, 'file');
+    await writeFile(file, 'x', 'utf8');
+    expect(sharedWriteRoot(dir)).toBe(dir);
+    expect(sharedWriteRoot(undefined)).toBeUndefined();
+    expect(sharedWriteRoot(join(dir, 'missing'))).toBeUndefined();
+    expect(sharedWriteRoot(file)).toBeUndefined();
+  });
+
   it('有給就帶 --shared-write；沒給就不帶', () => {
     expect(supervisorLaunch(LAUNCH_INPUT).args).not.toContain('--shared-write');
     const args = supervisorLaunch({ ...LAUNCH_INPUT, sharedWrite: '/ws' }).args;
