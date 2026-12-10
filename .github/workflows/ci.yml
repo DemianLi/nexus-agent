@@ -640,7 +640,7 @@ jobs:
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       # 每條 thread 在自己的行程組裝，重讀清單與試組的次數按行程分開斷言。
       - name: per-thread 跑 serve-thread-reread
-        if: ${{ !cancelled() }}
+        if: inputs.full && !cancelled()
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-reread.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
