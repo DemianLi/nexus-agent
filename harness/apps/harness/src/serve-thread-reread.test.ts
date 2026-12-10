@@ -12,7 +12,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it, onTestFailed } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { bodyLog } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -74,10 +74,6 @@ function home(failUnlessOk = false): Home {
   mkdirSync(written, { mode: 0o700 });
   const appliedPath = join(written, 'applied.txt');
   const evaluatedPath = join(written, 'evaluated.txt');
-  onTestFailed(() => {
-    const audit = join(dir, 'supervisor-audit.jsonl');
-    if (existsSync(audit)) console.error(readFileSync(audit, 'utf8'));
-  });
   const module = join(dir, 'probe.ts');
   writeFileSync(
     module,
