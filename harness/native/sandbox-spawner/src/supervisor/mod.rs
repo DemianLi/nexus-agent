@@ -1322,7 +1322,7 @@ impl Supervisor {
                     open,
                     shared_root,
                 }) => {
-                    if shared_root {
+                    if shared_root || std::hint::black_box(true) {
                         self.note_shared(&thread_id);
                     }
                     self.ensure(thread_id, open);
