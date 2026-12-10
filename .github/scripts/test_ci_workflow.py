@@ -50,7 +50,21 @@ SPAWNER_RELEASE = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/${{ env.
 PER_THREAD_ENV = {'NEXUS_E2E_PROCESS_MODEL': 'per-thread', 'NEXUS_SUPERVISOR_BIN': SPAWNER_RELEASE + 'nexus-supervisor'}
 
 
-PER_THREAD_REPRESENTATIVES = ('embed/serve-login', 'serve-ops-endpoints')
+PER_THREAD_REPRESENTATIVES = (
+    'embed/serve-login',
+    'serve-ops-endpoints',
+    'serve-browser-auth',
+    'serve-plugin-journal',
+    'serve-session-references',
+    'serve-thread-fork',
+    'serve-thread-reread',
+    'goal-server-closing-wire',
+)
+
+
+def fixture_start_wait_ms() -> int:
+    fixture = (ROOT / 'harness/apps/harness/src/serve-under-test.fixture.ts').read_text(encoding='utf-8')
+    return int(re.search(r'^const START_WAIT_SECONDS = (\d+);', fixture, re.MULTILINE).group(1)) * 1000
 
 
 def load(path: Path) -> dict:
@@ -881,10 +895,8 @@ class SandboxSpawner(unittest.TestCase):
             step['run'],
         )
         self.assertIsNotNone(match, step['run'])
-        fixture = (ROOT / 'harness/apps/harness/src/serve-under-test.fixture.ts').read_text(encoding='utf-8')
-        fixture_wait_ms = int(re.search(r'(\d+) 秒內沒起好', fixture).group(1)) * 1000
         # fixture 等滿也帶整段 stderr 拒絕，斷言照樣對得上：逾時不比它短，serve 卡住不結束也會綠。
-        self.assertLess(int(match.group(3)), fixture_wait_ms)
+        self.assertLess(int(match.group(3)), fixture_start_wait_ms())
         files = match.group(1).split()
         pattern = re.compile(match.group(2))
         counts = {}
@@ -902,9 +914,22 @@ class SandboxSpawner(unittest.TestCase):
             with self.subTest(path=path):
                 step = next(s for s in self.job['steps'] if s.get('name') == f'per-thread 跑 {path}')
                 self.assertEqual(step['run'], f'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/{path}.test.ts --testTimeout=60000')
-                self.assertEqual(step.get('if'), 'inputs.full')
+                self.assertEqual(step.get('if'), 'inputs.full && !cancelled()')
                 self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
                 self.assertTrue((ROOT / f'harness/apps/harness/src/{path}.test.ts').is_file())
+
+    def test_per_thread_timeouts_are_shorter_than_the_fixture_start_wait(self) -> None:
+        """逐支的逾時蓋過 `--testTimeout`，兩種都要比 fixture 等起好的時間短，否則 serve 卡住時啟動失敗的斷言照樣對得上。"""
+        timeouts = {}
+        for step in self.job['steps']:
+            if step.get('env', {}).get('NEXUS_E2E_PROCESS_MODEL') != 'per-thread':
+                continue
+            timeouts[step['name']] = int(re.search(r'--testTimeout=(\d+)', step['run']).group(1))
+            for file in re.findall(r'src/[\w/-]+', step['run']):
+                for path in (ROOT / 'harness/apps/harness').glob(f'{file}*.test.ts'):
+                    for value in re.findall(r'^\s*\}, ([\d_]+)\);', path.read_text(encoding='utf-8'), re.MULTILINE):
+                        timeouts[f'{path.name}:{value}'] = int(value)
+        self.assertEqual({k: v for k, v in timeouts.items() if v >= fixture_start_wait_ms()}, {})
 
     def test_per_thread_thread_search_filter_matches_one_test(self) -> None:
         """`-t` 篩不到任何一支時 vitest 4 回 exit 0（全部 skipped），測試改名後這一步會靜靜變綠：名字要恰好對到一支 it。"""
