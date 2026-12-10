@@ -1530,7 +1530,8 @@ impl Supervisor {
         })
     }
 
-    /// 排著的每一條都要有一個正在收、或在等 `drain` 回答的行程讓出名額：不夠就挑閒置最久的送 `drain`（只讀的先），挑不到的從最晚排進來的起回 `capacity`。
+    /// 排著的每一條都要有一個正在收、或在等 `drain` 回答的行程讓出名額：不夠就依序收沒有葉子的組合行程、收預熱的、
+    /// 挑閒置最久的送 `drain`（只讀的先），都挑不到的從最晚排進來的起回 `capacity`。
     /// 在等自己 `drain` 回答的那條與它自己的行程互抵，兩邊都不算，也不回 `capacity`。
     fn make_room(&mut self) {
         let needed = self
@@ -1591,9 +1592,14 @@ impl Supervisor {
     fn collect_warm(&mut self) -> bool {
         let (now, grace) = (Instant::now(), self.args.eof_grace);
         if self.args.composition.is_some() {
-            let Some(composition) = self.compositions.iter_mut().find(|p| p.warm()) else {
+            let Some(index) = self
+                .compositions
+                .iter()
+                .position(|p| self.free_warm_pair(p))
+            else {
                 return false;
             };
+            let composition = &mut self.compositions[index];
             say!("名額滿，收掉預熱的組合行程 {}", composition.proc.pid);
             composition.collect(now, grace);
             return true;
@@ -3872,6 +3878,27 @@ mod tests {
             &crate::supervisor_protocol::encode_conversation_report(report),
         );
         supervisor.on_conversation_readable(0);
+    }
+
+    /// 預熱那一對的葉子被當場殺、還沒收屍：它已經算在讓出名額裡，不能再當預熱的收一次，不然後排的那條拿不到 `capacity`。
+    #[test]
+    fn make_room_does_not_count_a_dying_warm_pair_twice() {
+        let (mut supervisor, _, _) = with_a_pair("dying-warm-pair", PairState::Ready);
+        front_events(&mut supervisor);
+        supervisor.capacity = 1;
+        supervisor.conversations[0].proc.kill_now();
+        supervisor.pending.push((b"u".to_vec(), OpenMode::Run));
+        supervisor.pending.push((b"v".to_vec(), OpenMode::Run));
+        supervisor.make_room();
+        assert_eq!(
+            front_events(&mut supervisor),
+            [FrontEvent::Capacity {
+                thread_id: b"v".to_vec(),
+                current: 1,
+                limit: 1,
+            }]
+        );
+        assert_eq!(supervisor.pending, [(b"u".to_vec(), OpenMode::Run)]);
     }
 
     /// 組合行程被當場殺、還沒收屍：名額不夠時不選這一對的葉子逐出（它不會騰出名額，`drain` 只會多一個沒人收的等待）。
