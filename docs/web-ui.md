@@ -76,9 +76,9 @@
 
 ### 4.1 加元件與更新
 
-（新增自己的元件、改樣式該放哪一層、用哪些值、什麼會被擋：[`web/COMPONENTS.md`](../web/COMPONENTS.md)。）
+（新增自己的元件、改樣式放哪一層、用哪些值、什麼會被擋：見 [`web/COMPONENTS.md`](../web/COMPONENTS.md)。）
 
-- **`components/ui/` 的元件來自 vendor 的 solid-glass（§3）**：加元件、更新上游照 [vendor README](../web/src/vendor/solid-glass/README.md) 的「清單」與「同步」（`sync.mjs`），不跑 `shadcn add`。`shadcn` 的 CLI 不加成相依。
+- **`components/ui/` 的元件來自 vendor 的 solid-glass（§3）**。加元件、更新上游照 [vendor README](../web/src/vendor/solid-glass/README.md) 的「清單」與「同步」（`sync.mjs`），不跑 `shadcn add`。`shadcn` 的 CLI 不加成相依。
 - **`cn` 只從 `@/lib/utils` 取，自訂的字級與圓角名要登記**：見 `COMPONENTS.md`〈新增自訂 token 要登記 `cn`〉。
 
 **AI Elements 一律不裝**（`tool`、`message`、`question`、`reasoning`…），只參考它有哪些元件。`reasoning`／`message` 會把主 chunk 拉到約 2 MB（streamdown＋mermaid，tree-shake 不掉）。
@@ -94,71 +94,115 @@
 | 3 | 主題切換 | 自建（§6） | — |
 | 6 | 會話列表 | SG `SidebarMenu*` | `features/threads/list.tsx` 留邏輯、換外殼 |
 | 7 | 空白狀態 hero | SG `Empty`（靜態圖示＋標題） | — |
-| 8 | 會話標頭 | 自建；標題規則在 `features/threads/title.ts`（標頭、瀏覽器分頁標題、側欄列表共用），換字不做動效 | 在 `app/App.tsx` |
+| 8 | 會話標頭 | 自建。標題規則在 `features/threads/title.ts`，標頭、瀏覽器分頁標題、側欄列表共用。換字不做動效 | 在 `app/App.tsx` |
 | 9 | 歷史往回捲 | SG `MessageScroller`（帶 `@shadcn/react`） | — |
-| 10／11 | 使用者／助理訊息 | SG `Message`＋`Bubble`；**markdown 自建**：`mdast-util-from-markdown`＋`micromark-extension-gfm`＋增量解析＋`cjkFriendlyStrong`。撞到輸出上限的那一輪，最後一則底下一行灰字，同「（已停止）」（`features/tool/max-tokens-view.ts`） | `features/transcript/transcript.tsx` 留（歸屬、狀態字面） |
-| 12 | 推理區塊（思考過程） | solid-glass 的 `Reasoning`（vendor `components/ui/reasoning.tsx`，套 vendor README「本地修改」第 67、68 條的 patch、第 69 條的包裝，第 63、64 條的覆寫擴到它身上）。原生 `<details>`，預設收合；收合時只有標題，不摘要思考內容：想的時候「思考中」，只想沒說話的那一步寫「思考了 N 秒」，算不出秒數的寫「思考過程」：有正文的回覆（線上只有整則回覆的起訖）、缺起點或終點、起訖相同（沒記呼叫起點的舊日誌）；內文用列 10／11 那一套 markdown | `shared/blocks/reasoning-row.tsx` 留轉接 |
-| 13 | 工具卡 | solid-glass 的 `StepRow`（vendor `components/ui/tool-steps.tsx`，套 vendor README「本地修改」第 56–59 條的 patch、第 60–66 條的包裝與覆寫）。`features/tool/step.ts` 把 `ToolEntry` 轉成 SG 的 `Step`：狀態收成 SG 的三態，對話裡執行中與完成的工具是一列一句（執行中「正在讀取 config.yml…」、完成「已讀取 config.yml」，點開才是參數與結果；每支內建工具的字在 `features/tool/tools.ts`，不認得的寫「使用」加標題；計劃、提問、交付、背景委派照舊畫卡），時態就是狀態字；其餘的卡（對話裡照舊畫卡的那幾種、等你回答、失敗、已停止、沒有執行，以及觀測分頁裡的卡）狀態字放在列尾的 `badge`（狀態不靠顏色或動效）；通用卡的參數、結果、錯誤用 SG 的結果框，寫檔／改檔給 SG 的 `step.patch`（列上的 `+N −M` 與展開後的 `DiffView` 由 SG 畫；上限與報讀在 nexus 層，第 77–80 條），其餘專屬呈現（列 14）、提問、交付、待辦、子代理面板畫在展開後的 children，不畫兩次。連續完成的工具（一顆也收）收成一列過去式的計數句（「讀取了 7 個檔案、寫入了 1 個檔案」），用 SG 的 `StepGroup`（工具段，`features/transcript/tool-run.tsx`；只有一顆時是 `StepRow` 包 `StepList`），段收著那一列有整段的 `+N −M`；打開是每顆一列與夾在中間的思考。沒有狀態圖示、邊框光、外框卡片 | `features/tool/card.tsx`、`features/transcript/tool-run.tsx` |
-| 14 | 工具專屬呈現 | 自建：依工具名分類（`classifyTool`）＋通用卡兜底，分哪幾類照 nexus 實際工具名定；讀檔卡的高亮 `shiki/core`（ts／bash／json 靜態、其餘 `import()`）、數學 `katex`。通用卡的參數是 SG 結果框裡的純文字，不上色。寫檔／改檔的 diff 是 SG 的 `DiffView`（轉換在 `shared/lib/tool-diff.ts`，見列 13） | `features/tool/result.tsx`、`shared/lib/tool-diff.ts` |
+| 10／11 | 使用者／助理訊息 | SG `Message`＋`Bubble`。**markdown 自建**：`mdast-util-from-markdown`＋`micromark-extension-gfm`＋增量解析＋`cjkFriendlyStrong`。撞到輸出上限的那一輪，最後一則底下畫一行灰字，同「（已停止）」（`features/tool/max-tokens-view.ts`） | `features/transcript/transcript.tsx` 留（歸屬、狀態字面） |
+| 12 | 推理區塊（思考過程） | solid-glass 的 `Reasoning`（vendor `components/ui/reasoning.tsx`）：套 vendor README「本地修改」第 67、68 條的 patch、第 69 條的包裝，第 63、64 條的覆寫擴到它身上。原生 `<details>`，預設收合。收合時只有標題，不摘要思考內容：想的時候寫「思考中」。只想沒說話的那一步寫「思考了 N 秒」。算不出秒數的寫「思考過程」：有正文的回覆（線上只有整則回覆的起訖）、缺起點或終點、起訖相同（沒記呼叫起點的舊日誌）。內文用列 10／11 那一套 markdown | `shared/blocks/reasoning-row.tsx` 留轉接 |
+| 13 | 工具卡 | solid-glass 的 `StepRow`（vendor `components/ui/tool-steps.tsx`）：套 vendor README「本地修改」第 56–59 條的 patch、第 60–66 條的包裝與覆寫。`features/tool/step.ts` 把 `ToolEntry` 轉成 SG 的 `Step`，狀態收成 SG 的三態。**對話裡執行中與完成的工具是一列一句**：執行中「正在讀取 config.yml…」，完成「已讀取 config.yml」，點開才是參數與結果。時態就是狀態字。每支內建工具的字在 `features/tool/tools.ts`；不認得的工具寫「使用」加標題。計劃、提問、交付、背景委派照舊畫卡。**其餘的卡**（對話裡照舊畫卡的那幾種、等你回答、失敗、已停止、沒有執行，以及觀測分頁裡的卡）：狀態字放在列尾的 `badge`。狀態不靠顏色或動效。通用卡的參數、結果、錯誤用 SG 的結果框。寫檔／改檔給 SG 的 `step.patch`：列上的 `+N −M` 與展開後的 `DiffView` 由 SG 畫，上限與報讀在 nexus 層（第 77–80 條）。其餘專屬呈現（列 14）、提問、交付、待辦、子代理面板畫在展開後的 children，不畫兩次。**連續完成的工具收成一列過去式的計數句**（只有一顆也收），例如「讀取了 7 個檔案、寫入了 1 個檔案」。用 SG 的 `StepGroup`（工具段，`features/transcript/tool-run.tsx`）；只有一顆時是 `StepRow` 包 `StepList`。段收著時那一列帶整段的 `+N −M`；打開是每顆一列，加上夾在中間的思考。沒有狀態圖示、邊框光、外框卡片 | `features/tool/card.tsx`、`features/transcript/tool-run.tsx` |
+| 14 | 工具專屬呈現 | 自建：依工具名分類（`classifyTool`），通用卡兜底；分哪幾類照 nexus 實際的工具名定。讀檔卡的高亮用 `shiki/core`（ts／bash／json 靜態載入，其餘 `import()`），數學用 `katex`。通用卡的參數是 SG 結果框裡的純文字，不上色。寫檔／改檔的 diff 是 SG 的 `DiffView`（轉換在 `shared/lib/tool-diff.ts`，見列 13） | `features/tool/result.tsx`、`shared/lib/tool-diff.ts` |
 | 15／22 | 子代理歸屬、決定紀錄 | 自建＋SG `Badge` | 在 `features/transcript/transcript.tsx` |
 | 21 | 核准 | 自建，`Surface`＋SG `Button`、`Collapsible`，換掉輸入框（§4.3） | `features/approval/card.tsx` 留邏輯 |
 | 23 | 提問 | SG `Questionnaire`＋§4.3 的補件 | — |
-| 24 | 計劃審核 | 自建，`Surface`＋SG `Button`，換掉輸入框；全文開在右側欄的「計劃」分頁，markdown 用列 10／11 那一套；對話裡的計劃卡放在 `exit_plan_mode` 工具卡的位置（§4.3） | `features/plan/review.tsx`、`features/plan/preview-tab.tsx`、`features/plan/review-view.ts` |
-| 26 | 輸入框 | solid-glass 的 `Composer`（vendor `components/ui/composer.tsx`，套 vendor README「本地修改」第 28、29、32、33 條的 patch）。`/` 與 @ 選單、附件、`@子代理` 標記由 nexus 從外面接（`leading`、`above`、外層 `div` 的 capture 階段攔鍵）。主按鈕照 dsh `InputBar`：跑著、草稿空（或送不出）是停止，有草稿是送出，名稱說出這次是排隊還是插話（`features/composer/submit-mode.ts`）；斷線時沒有停止。輸入框底下一列是 SG 的 `ComposerFooter`：左邊權限、右邊模型與推理強度，都是 SG 的 `ComposerPick`（下拉選單，鎖住時 `aria-disabled`、聚焦得到）；最右邊是 SG 的 `ContextRing`（用量環，套第 34 條；色階 70% 琥珀、90% destructive，壓回 status token） | `features/composer/composer.tsx`（App 組裝在 `app/App.tsx`） |
+| 24 | 計劃審核 | 自建，`Surface`＋SG `Button`，換掉輸入框。全文開在右側欄的「計劃」分頁，markdown 用列 10／11 那一套。對話裡的計劃卡放在 `exit_plan_mode` 工具卡的位置（§4.3） | `features/plan/review.tsx`、`features/plan/preview-tab.tsx`、`features/plan/review-view.ts` |
+| 26 | 輸入框 | solid-glass 的 `Composer`（vendor `components/ui/composer.tsx`），套 vendor README「本地修改」第 28、29、32、33 條的 patch。`/` 與 @ 選單、附件、`@子代理` 標記由 nexus 從外面接（`leading`、`above`、外層 `div` 的 capture 階段攔鍵）。主按鈕照 dsh `InputBar`：跑著而且草稿空（或送不出）時是停止，有草稿時是送出；名稱說出這次是排隊還是插話（`features/composer/submit-mode.ts`）。斷線時沒有停止。輸入框底下一列是 SG 的 `ComposerFooter`：左邊權限，右邊模型與推理強度，都是 SG 的 `ComposerPick`（下拉選單；鎖住時 `aria-disabled`，聚焦得到）。最右邊是 SG 的 `ContextRing`（用量環，套第 34 條；色階 70% 琥珀、90% destructive，壓回 status token） | `features/composer/composer.tsx`（App 組裝在 `app/App.tsx`） |
 | 27 | slash 選單 | SG `Command` | 在 `features/composer/composer.tsx` |
-| 28 | `@` 引用 | SG `Command`（跟 slash 選單共用同一顆 popover）；觸發、插入、非同步狀態照 dsh（§4.4） | `shared/lib/file-mention.ts`、`shared/lib/session-mention.ts`、`features/composer/mention-menu.ts`、`features/transcript/session-reference.tsx`、在 `features/composer/composer.tsx` |
-| 29 | 送出佇列 | 自建，SG `Collapsible`＋`Button`＋`Textarea`；行為照 dsh `QueueDock`（一件直接畫、兩件以上收合、就地改、刪與插話；插話鈕只在這一輪跑著時按得動，按下去那一則離開佇列、改畫在對話尾端）；新項目撐過 200ms 才畫、只淡入淡出不 stagger；放在待辦面板下、換手區外，停在核准點時照樣看得到。**插話**：跑著時 Cmd/Ctrl+Enter 送插話，Enter 與送出鈕照舊排隊（照 dsh 的預設，沒做它讓 Enter 改成插話的偏好設定），送出提示跟著換（提示只給報讀：sr-only、掛在輸入框的 `aria-describedby`，畫面上不畫，看畫面的人因此看不到加速鍵那一句）；排著的插話不進佇列，照 dsh 畫在對話尾端（淡一階，底下一句「插話・下一步送進模型」；這一輪停了就改說「下一輪送進模型」，harness 留到下一輪的第一次模型呼叫才領），被領走時同一格換成人的話。**草稿空白時 Cmd/Ctrl+Enter 把排著的全部改成插話**（照 dsh `steerQueue`：照排的先後一件一件送，碰到「不收了」或「不在隊裡」靜靜停），輸入框提示字跟著換 | `features/queue/dock.tsx`、`features/composer/submit-mode.ts`、`features/queue/steer-view.ts`、`features/queue/steer-queue.ts` |
-| 31 | 狀態列 | 擺在輸入框（或待決面板）的上緣；執行中那一列是 SG 的 `TurnStatus`＋`StatusGlyph`（vendor 原樣加 patch `0022`、`0023`）；其他支自建 | `features/status/line.tsx` 留（live region 與轉接層） |
+| 28 | `@` 引用 | SG `Command`，跟 slash 選單共用同一顆 popover。觸發、插入、非同步狀態照 dsh（§4.4） | `shared/lib/file-mention.ts`、`shared/lib/session-mention.ts`、`features/composer/mention-menu.ts`、`features/transcript/session-reference.tsx`、在 `features/composer/composer.tsx` |
+| 29 | 送出佇列 | 自建，SG `Collapsible`＋`Button`＋`Textarea`。行為照 dsh `QueueDock`：一件直接畫，兩件以上收合；就地改、刪與插話。插話鈕只在這一輪跑著時按得動；按下去那一則離開佇列，改畫在對話尾端。新項目撐過 200ms 才畫，只淡入淡出，不 stagger。位置在待辦面板下、換手區外；停在核准點時照樣看得到。**插話**：跑著時 Cmd/Ctrl+Enter 送插話，Enter 與送出鈕照舊排隊。這照 dsh 的預設；dsh 讓 Enter 改成插話的偏好設定沒做。送出提示跟著換。提示只給報讀：sr-only，掛在輸入框的 `aria-describedby`，畫面上不畫；看畫面的人因此看不到加速鍵那一句。排著的插話不進佇列，照 dsh 畫在對話尾端：淡一階，底下一句「插話・下一步送進模型」。這一輪停了就改說「下一輪送進模型」，harness 留到下一輪的第一次模型呼叫才領。被領走時同一格換成人的話。**草稿空白時 Cmd/Ctrl+Enter 把排著的全部改成插話**（照 dsh `steerQueue`）：照排的先後一件一件送，碰到「不收了」或「不在隊裡」就靜靜停。輸入框提示字跟著換 | `features/queue/dock.tsx`、`features/composer/submit-mode.ts`、`features/queue/steer-view.ts`、`features/queue/steer-queue.ts` |
+| 31 | 狀態列 | 擺在輸入框（或待決面板）的上緣。執行中那一列是 SG 的 `TurnStatus`＋`StatusGlyph`（vendor 原樣加 patch `0022`、`0023`）；其他支自建 | `features/status/line.tsx` 留（live region 與轉接層） |
 | 35 | 讚踩＋回饋框 | 框換 SG `Dialog`，表單邏輯留；讚踩按鈕留在 `features/transcript/transcript.tsx` | `features/feedback/dialog.tsx` 換外殼 |
-| 36 | Toast | SG `Toaster`（`sonner.tsx`）；`theme` 由呼叫端給，不靠 `next-themes`（vendor README 第 49、50 條） | — |
+| 36 | Toast | SG `Toaster`（`sonner.tsx`）。`theme` 由呼叫端給，不靠 `next-themes`（vendor README 第 49、50 條） | — |
 
 ### 4.3 核准與提問
 
 出處：[核准與提問](https://github.com/DemianLi/nexus-agent/issues/376#issuecomment-5709355235)、[無障礙](https://github.com/DemianLi/nexus-agent/issues/384#issuecomment-5719457797)。
 
-- **兩種都換掉輸入框**。輸入框用 `hidden`＋`inert` 隱藏**不卸載**，草稿保留（卸載會丟草稿，所以不卸載）。
-- **同時只一個面板、先來先處理**，面板名稱帶跨面板進度「（1／2）」。
-- **核准面板**：只有允許／不允許，沒有 ❌、沒有停止、不可收起。只有在允許的決定交集為空時，才顯示原因、摺疊原始中斷，並出現「停止這一輪」（送出不在清單上的決定會讓基座拋錯）。
-- **提問面板**：每題有選項時附一列「輸入你的答案」（單選填字就取代選項、多選並存）；可收起；可上下題、送出前回頭改；單選自動跳下一題（**只認指標選取**，§8）。題目帶 `detail` 時，在題目下、選項前畫成 markdown（同 dsh）；認得的計劃審核走下面那一節的面板，認不出來的照一般提問畫。
-- **提問的 ❌＝停止這一輪，拿掉「放棄整組」**。這是**寫明的例外**：dsh 的取消是放棄後這一輪繼續，我們表達得出來，是 demian 選擇不讓模型接著猜。停止後那張提問工具卡直接展開、列出題目與選項，標「已停止，請直接打字回覆」。
-- **面板的高度**：核准卡「要執行的內容」上限 `40cqb`（嵌入版的宿主頁可以用 `--nexus-approval-max-height` 換，下限 `min(40cqb, 6rem)`）、提問面板 `55cqb`。獨立頁面退回視窗高；嵌入版看元件高，對話區至少留 120px（根字級 16px 時）。放不下時面板跟著縮、內容在裡面捲，按鈕列看得到；框矮到連名稱列與按鈕列都放不下時，整個面板在原地捲得到按鈕（`web/e2e/embed.e2e.ts`）。
-- **答完**：`ask_user_question` 的工具卡上列「問題 → 回答」（按 id 配對，配不起來退成「已回答 N 題」）。
+- **兩種都換掉輸入框**。輸入框用 `hidden`＋`inert` 隱藏，**不卸載**：卸載會丟草稿。
+- **同時只一個面板、先來先處理**。面板名稱帶跨面板進度「（1／2）」。
+- **核准面板**：只有允許／不允許。沒有 ❌、沒有停止、不可收起。允許的決定交集為空時，才顯示原因、摺疊原始中斷、出現「停止這一輪」：送出不在清單上的決定會讓基座拋錯。
+- **提問面板**：
+  - 每題有選項時附一列「輸入你的答案」。單選填字就取代選項，多選時兩者並存。
+  - 可收起；可上下題；送出前可回頭改。
+  - 單選自動跳下一題，**只認指標選取**（§8）。
+  - 題目帶 `detail` 時，在題目下、選項前畫成 markdown（同 dsh）。
+  - 認得的計劃審核走下面〈計劃審核〉的面板；認不出來的照一般提問畫。
+- **提問的 ❌＝停止這一輪，拿掉「放棄整組」**。這是**寫明的例外**：dsh 的取消是放棄後這一輪繼續；我們表達得出來，demian 選擇不讓模型接著猜。停止後那張提問工具卡直接展開，列出題目與選項，標「已停止，請直接打字回覆」。
+- **面板的高度**：
+  - 核准卡「要執行的內容」上限 `40cqb`。嵌入版的宿主頁可以用 `--nexus-approval-max-height` 換，下限 `min(40cqb, 6rem)`。
+  - 提問面板上限 `55cqb`。
+  - 獨立頁面退回視窗高。嵌入版看元件高，對話區至少留 120px（根字級 16px 時）。
+  - 放不下時面板跟著縮，內容在裡面捲，按鈕列看得到。框矮到名稱列與按鈕列都放不下時，整個面板在原地捲得到按鈕（`web/e2e/embed.e2e.ts`）。
+- **答完**：`ask_user_question` 的工具卡上列「問題 → 回答」，按 id 配對；配不起來退成「已回答 N 題」。
 - **計劃審核**：見下一節。
-- **`questionnaire` 在 SG 的 primitive 之上補**：自由作答列、單選自動跳、中文進度（primitive 寫死 `Question ${n} of ${total}`；看得到的是一題一格，進度條的中文只在 `aria-valuetext`）、真的渲染 `QuestionnaireError` 並給中文訊息、數字快捷鍵、❌ 的位置、跨面板進度、收起／展開、legend 前的 sr-only 題號。
+- **`questionnaire` 在 SG 的 primitive 之上補這些**：
+  - 自由作答列、單選自動跳、數字快捷鍵、❌ 的位置、跨面板進度、收起／展開。
+  - 中文進度：primitive 寫死 `Question ${n} of ${total}`。看得到的是一題一格；進度條的中文只在 `aria-valuetext`。
+  - 真的渲染 `QuestionnaireError`，給中文訊息。
+  - legend 前的 sr-only 題號。
 
 #### 計劃審核
 
 出處：[#654](https://github.com/DemianLi/nexus-agent/issues/654)。行為照 dsh `477b4f4`：`ui-user-questions` 的 `planReviewOf`、`PlanReviewPanel`，`ui-plan` 的 `plan.ts`、`PlanCard.tsx`（`PlanReviewOpen`）。
 
-- **認得意圖才接管**：恰好一題、`intent.kind` 是 `plan-review`、帶 `detail`、不是複選、選項至多兩個、其中一個的標籤等於 `intent.approve`。有一條不成立就照一般提問。
-- **面板**：名稱「計劃待審」＋跨面板進度；計劃標題（第一個 `# ` 標題的純文字，沒有就寫「計劃」）＋第一段的純文字摘要（截兩行）＋「查看全文」；兩顆鈕，「要求修改」次要樣式在左、「同意執行」主要樣式在右。跟核准面板一樣：不可收起、沒有 ❌、Esc 不做事、沒有數字鍵。
+- **認得意圖才接管**。條件全部成立才算：恰好一題、`intent.kind` 是 `plan-review`、帶 `detail`、不是複選、選項至多兩個、其中一個的標籤等於 `intent.approve`。有一條不成立就照一般提問。
+- **面板**：
+  - 名稱「計劃待審」＋跨面板進度。
+  - 計劃標題：第一個 `# ` 標題的純文字，沒有就寫「計劃」。
+  - 第一段的純文字摘要（截兩行）＋「查看全文」。
+  - 兩顆鈕：「要求修改」次要樣式在左，「同意執行」主要樣式在右。
+  - 跟核准面板一樣：不可收起、沒有 ❌、Esc 不做事、沒有數字鍵。
 - **「同意執行」** 用 `intent.approve` 指名的標籤回答，不寫死字面。
-- **「要求修改」** 關掉這一題（送 `cancelled`，dsh 的 `ASK_CANCELLED`）：**這一輪不停**，模型收到「停在這裡等使用者的訊息」；面板收掉、焦點回到輸入框，人打的意見照常送（跑著時排進佇列）。它不是一般提問那顆 ❌（那顆停止這一輪）。
-- **全文**：開在右側欄的「計劃」分頁，一份計劃一個分頁（以工具呼叫 id 為鍵），面板與計劃卡打開的是同一個；內容讀對話裡那一份，還沒載入到那一段時分頁講一聲。1024 以上待審時自動停靠一次、焦點不動；同一份只自動開一次（記在 `localStorage`，重新整理後不再開），人關掉就不再彈。1024 以下不自動開，按「查看全文」才全螢幕打開。
-- **計劃卡**：放在 `exit_plan_mode` 那張工具卡的位置，跟面板同一套版型，多一顆結果 chip（已同意／要求修改／停止，決定紀錄的樣式）；還在等、或在問人之前就被擋掉的沒有 chip。沒有 `# ` 標題、參數解不開的照通用工具卡（同 dsh `submittedPlan`）。
-- **結果讀工具卡的結果**，不讀本地那則回答：工具跑完＝同意；關掉審核、選了「繼續規劃」、改路由之前的閘門拒絕＝要求修改；收回的那一句＝停止。即時與重播同一串，所以重新整理、別的分頁、舊會話都讀得到。
-- **跟 dsh 不同的地方**（UI/UX 不在 dsh 規則範圍）：計劃卡不是 dsh 那種輪尾的文件卡，而是跟面板同一套、放在原位；多一顆結果 chip；自動打開的紀錄 dsh 只放記憶體，我們記進 `localStorage`，重新整理後不再開。
+- **「要求修改」** 關掉這一題（送 `cancelled`，dsh 的 `ASK_CANCELLED`）。**這一輪不停**：模型收到「停在這裡等使用者的訊息」。面板收掉，焦點回到輸入框，人打的意見照常送（跑著時排進佇列）。它不是一般提問那顆 ❌（那顆停止這一輪）。
+- **全文**：
+  - 開在右側欄的「計劃」分頁。一份計劃一個分頁，以工具呼叫 id 為鍵；面板與計劃卡打開同一個分頁。
+  - 內容讀對話裡那一份。還沒載入到那一段時，分頁講一聲。
+  - 1024 以上：待審時自動停靠一次，焦點不動。同一份只自動開一次（記在 `localStorage`，重新整理後不再開）；人關掉就不再彈。
+  - 1024 以下：不自動開，按「查看全文」才全螢幕打開。
+- **計劃卡**：放在 `exit_plan_mode` 那張工具卡的位置，跟面板同一套版型，多一顆結果 chip（已同意／要求修改／停止，決定紀錄的樣式）。還在等的、在問人之前就被擋掉的，沒有 chip。沒有 `# ` 標題、參數解不開的，照通用工具卡（同 dsh `submittedPlan`）。
+- **結果讀工具卡的結果**，不讀本地那則回答：
+  - 工具跑完＝同意。
+  - 關掉審核、選了「繼續規劃」、改路由之前的閘門拒絕＝要求修改。
+  - 收回的那一句＝停止。
+  - 即時與重播同一串，所以重新整理、別的分頁、舊會話都讀得到。
+- **跟 dsh 不同的地方**（UI/UX 不在 dsh 規則範圍）：
+  - 計劃卡不是 dsh 那種輪尾的文件卡，跟面板同一套、放在原位。
+  - 多一顆結果 chip。
+  - 自動打開的紀錄：dsh 只放記憶體，我們記進 `localStorage`，重新整理後不再開。
 
 ### 4.4 `@` 引用
 
 出處：[#653](https://github.com/DemianLi/nexus-agent/issues/653)（純文字、只列檔案與資料夾、沒有 `--workspace` 就沒有選單、不做 chip、泡泡原樣顯示）。行為照 dsh `477b4f4`：`file-reference/src/grammar.ts`、`ui-input-trigger/src/core/`（`detect.ts`、`menu.ts`、`controller.ts`）、`ui-reference`。
 
-- **觸發**：`@` 只在字首或空白後面才算（`a@b`、`user@host`、全形 `＠` 不開）；`@"` 開頭的可以跨空白。**先判 `@` 再判 `/`**，`@/` 是路徑不是命令。
-- **插入的字**：`@/src/a.ts` 加一個空白；資料夾補結尾 `/`；有空白就用 `@"/a b.md"`；路徑有雙引號或控制字元寫不回草稿，那一列不列。送出時照舊修掉頭尾空白，`@path` 原樣送，模型自己用讀檔工具去讀。
-- **鍵盤**（dsh `arbitrate`）：上下選；Enter 選定；資料夾按 Tab 往下鑽（換上 `@/dir/`、選單留著、查下一層），檔案按 Tab 就是選定；Esc 或 Shift+Tab 收起，同一段不再自己跳出來。組字中所有鍵都不歸選單。
-- **非同步**（dsh `menuReduce`）：每次查詢一個號，號不對的結果丟掉；查詢變了先留著舊列，**還沒回來時舊列選不到**，這時 Enter／Tab 被選單吃掉、不選也不送；一列都沒有時畫骨架，這時 Enter 照常送出；回來是空的或失敗就收起。伺服器回「沒有工作區」就記住，之後一律不開。
+- **觸發**：
+  - `@` 只在字首或空白後面才算。`a@b`、`user@host`、全形 `＠` 不開選單。
+  - `@"` 開頭的可以跨空白。
+  - **先判 `@` 再判 `/`**：`@/` 是路徑，不是命令。
+- **插入的字**：
+  - `@/src/a.ts` 後面加一個空白；資料夾補結尾 `/`；有空白就用 `@"/a b.md"`。
+  - 路徑有雙引號或控制字元時寫不回草稿，那一列不列。
+  - 送出時照舊修掉頭尾空白，`@path` 原樣送，模型自己用讀檔工具去讀。
+- **鍵盤**（dsh `arbitrate`）：
+  - 上下選；Enter 選定。
+  - Tab：資料夾往下鑽（換上 `@/dir/`、選單留著、查下一層）；檔案就是選定。
+  - Esc 或 Shift+Tab 收起；同一段不再自己跳出來。
+  - 組字中所有鍵都不歸選單。
+- **非同步**（dsh `menuReduce`）：
+  - 每次查詢一個號；號不對的結果丟掉。
+  - 查詢變了先留著舊列。**還沒回來時舊列選不到**：這時 Enter／Tab 被選單吃掉，不選也不送。
+  - 一列都沒有時畫骨架，這時 Enter 照常送出。
+  - 回來是空的或失敗就收起。
+  - 伺服器回「沒有工作區」就記住，之後一律不開。
 - **畫面取捨**（UI/UX 不在 dsh 規則範圍）：
-  - **第一次回來之前不畫**（dsh 先畫骨架）：回來之前分不出有沒有工作區，沒有工作區時打 `@` 會閃一下。
-  - **不做 chip**：dsh 選定之後是一顆 chip，我們換成純文字。引號形式的資料夾選定時收掉引號，往下鑽時留著開口。
+  - **第一次回來之前不畫**（dsh 先畫骨架）：回來之前分不出有沒有工作區；先畫的話，沒有工作區時打 `@` 會閃一下。
+  - **不做 chip**：dsh 選定之後是一顆 chip，我們換成純文字。引號形式的資料夾，選定時收掉引號，往下鑽時留著開口。
   - **不畫麵包屑**：dsh 往下鑽之後在上方畫麵包屑、列裡不再寫父目錄；我們每一列都寫父目錄。
-- **會話與子代理**（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）：同一個 `@` 選單分三段——檔案、會話、子代理（有 `parentSessionId` 的算子代理）；只有檔案時不畫段標題，跟原來一樣。
-  - **問法**：打普通的字時檔案與會話一起問；`@/…`（路徑）與 `@"…`（有空白的路徑）只問檔案。每打一個字，兩邊的上一次都取消。
-  - **兩個來源各回各的**：先回來的先畫，檔案不等會話（會話是跨專案冷讀，慢一點）；後回來的併進去，選中的那一列跟著自己走。可不可用**按來源記**——沒有工作區只關掉檔案、沒接落盤只關掉會話，**兩個都不可用才整個不開**。
-  - **列**：會話寫標題，別的專案後面加目錄名；子代理寫「屬於 <母會話標題>」，不畫 id。候選內容（列全部、同工作區排前、最多 50、不搜內文）是伺服器的事，照 dsh。
-  - **插入**：選定就是把 `@…` 那一段換成伺服器編好的 `@[標題](nexus-session:…)` 加一個空白，**原樣插、不自己改寫**（不做標籤）；Tab 對會話也是選定，沒有往下鑽。草稿、送出、排隊、重新編輯看到的都是這段完整文字；選好的整段貼著游標時不算在打 `@`。
-  - **還沒被領走的話仍是原文**（`inbox` 的 `items`、`nextStep`）：停靠列的預覽與待送插話泡泡把引用換成 `@標題` 再畫（`mentionDisplayText`），編輯框拿原文。
-  - **被領走之後**：伺服器已把引用換成 `@標題` 並帶 `references`（即時走 `inbox` 的 `claimed`，歷史走人話 `message-start`），泡泡把那一段畫成引用 `@標題`，可見文字就是 `@標題`：點得開的是一直帶 brand 色底線的連結，點不開的是粗一點的字。**清單上有的會話（同專案的主會話）點了切過去**，別的專案與子代理只顯示：serve 綁在一個工作目錄上，現在切不過去。
-  - **被拒絕**（引用太多、引用自己、網址壞、沒接落盤）：伺服器回 `invalid_argument`，訊息開頭帶 `SESSION_REFERENCE_*`；送出時走原本的「這一句沒送出去」提示並把草稿放回去，改排隊裡的那一件走停靠列的錯誤提示。
+- **會話與子代理**（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）：同一個 `@` 選單分三段：檔案、會話、子代理（有 `parentSessionId` 的算子代理）。只有檔案時不畫段標題。
+  - **問法**：打普通的字時，檔案與會話一起問；`@/…`（路徑）與 `@"…`（有空白的路徑）只問檔案。每打一個字，兩邊的上一次查詢都取消。
+  - **兩個來源各回各的**：先回來的先畫，檔案不等會話（會話是跨專案冷讀，比較慢）。後回來的併進去，選中的那一列跟著自己走。可不可用**按來源記**：沒有工作區只關掉檔案，沒接落盤只關掉會話，**兩個都不可用才整個不開**。
+  - **列**：會話寫標題，別的專案後面加目錄名。子代理寫「屬於 <母會話標題>」，不畫 id。候選內容（列全部、同工作區排前、最多 50、不搜內文）由伺服器決定，照 dsh。
+  - **插入**：選定時把 `@…` 那一段換成伺服器編好的 `@[標題](nexus-session:…)`，加一個空白。**原樣插、不自己改寫**（不做標籤）。Tab 對會話也是選定，沒有往下鑽。草稿、送出、排隊、重新編輯看到的都是這段完整文字。選好的整段貼著游標時，不算在打 `@`。
+  - **還沒被領走的話仍是原文**（`inbox` 的 `items`、`nextStep`）：停靠列的預覽與待送插話泡泡把引用換成 `@標題` 再畫（`mentionDisplayText`）；編輯框拿原文。
+  - **被領走之後**：伺服器已把引用換成 `@標題`，並帶 `references`（即時走 `inbox` 的 `claimed`，歷史走人話 `message-start`）。泡泡把那一段畫成引用 `@標題`，可見文字就是 `@標題`。點得開的是一直帶 brand 色底線的連結；點不開的是粗一點的字。**清單上有的會話（同專案的主會話）點了切過去**；別的專案與子代理只顯示，因為 serve 綁在一個工作目錄上，切不過去。
+  - **被拒絕**（引用太多、引用自己、網址壞、沒接落盤）：伺服器回 `invalid_argument`，訊息開頭帶 `SESSION_REFERENCE_*`。送出時走原本的「這一句沒送出去」提示，草稿放回去；改排隊裡的那一件時走停靠列的錯誤提示。
 - **還沒做**：skill 來源；標籤（chip 進輸入框）。
 
 ## 5. 設計 token
