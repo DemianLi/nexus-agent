@@ -13,6 +13,12 @@ import { access, constants, open, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, relative, resolve } from 'node:path';
 
+import {
+  proxyEnvironmentForChild,
+  proxyOverlayForChild,
+  resolveProxyPolicy,
+  scrubbedParentEnv,
+} from '@nexus/core';
 import type {
   McpGuardRequest,
   McpGuardWrapper,
@@ -20,6 +26,7 @@ import type {
   McpSandboxWrapper,
 } from '@nexus/plugin-mcp';
 
+import type { LaunchEnvironment } from './launch-env.js';
 import { SYSTEM_READABLE } from './git-sandbox.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { findSpawnerBinary } from './tool-launcher.js';
@@ -80,12 +87,46 @@ export interface McpSandboxHost {
   readonly userHomes: readonly string[];
 }
 
-const productHost = (): McpSandboxHost => ({
+const productHost = (env: NodeJS.ProcessEnv = process.env): McpSandboxHost => ({
   platform: process.platform,
   binary: findSpawnerBinary(),
-  serveHome: resolveHarnessHome(process.env),
-  userHomes: [process.env['HOME'] || homedir(), homedir()],
+  serveHome: resolveHarnessHome(env),
+  userHomes: [env['HOME'] || homedir(), homedir()],
 });
+
+/** 宿主包 stdio server 要的主機事實，寫進清單的 `stdioHost`（宿主 `mcp/wrap.rs`）。 */
+export interface McpStdioHost {
+  /** 清過的父環境，宿主疊在設定的 `env` 底下。 */
+  readonly parentEnv: Readonly<Record<string, string>>;
+  /** spawner 執行檔；找不到就沒有。 */
+  readonly spawner?: string;
+  readonly systemReadable: readonly string[];
+  readonly serveHome: string;
+  readonly userHomes: readonly string[];
+}
+
+/**
+ * @param env - 啟動端的行程環境，帶 `--live` 時疊上兩層 `.env` 的值。
+ * @param launchEnv - 對話行程解代理政策用的那份啟動環境。
+ * @returns `parentEnv` 同對話行程 `hostStdioConnection` 給 stdio server 的父環境。
+ */
+export function mcpStdioHost(env: NodeJS.ProcessEnv, launchEnv: LaunchEnvironment): McpStdioHost {
+  const { binary, serveHome, userHomes } = productHost(env);
+  const parentEnv = scrubbedParentEnv(env);
+  const installed = env === process.env && Object.keys(proxyEnvironmentForChild()).length > 0;
+  const overlay = installed ? {} : proxyOverlayForChild(resolveProxyPolicy(launchEnv).policy, env);
+  for (const [name, value] of Object.entries(overlay)) {
+    if (value === undefined) Reflect.deleteProperty(parentEnv, name);
+    else parentEnv[name] = value;
+  }
+  return {
+    parentEnv,
+    ...(binary !== undefined && { spawner: binary }),
+    systemReadable: MCP_SYSTEM_READABLE,
+    serveHome,
+    userHomes,
+  };
+}
 
 /**
  * 組裝點交給 MCP 插件的那一格。
