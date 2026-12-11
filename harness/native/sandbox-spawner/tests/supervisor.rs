@@ -84,7 +84,6 @@ struct Options {
     piped_stderr: bool,
     /// 前台連上之後送的 `hello` 版本；`None` 是不送（測試自己送）。
     front_hello: Option<u32>,
-    /// `hello` 之後要不要接著送 `ready`。
     front_ready: bool,
     /// 讀到 `stop-admission` 時回 `admission-stopped`（並略過它，不交給測試）。
     answer_stop_admission: bool,
@@ -96,7 +95,6 @@ struct Options {
     composition: Option<PathBuf>,
     /// 最先起的幾個前台不連進來，依序直接以這些碼結束（[`Harness::front_exits_next_with`]）；不是空的，`Harness::start` 就不等前台連進來。
     front_exits: Vec<i32>,
-    /// `--front`；`None` 是 `fake_front`。給了就不等前台連進來。
     front: Option<PathBuf>,
     write_roots: Vec<&'static str>,
     shared_write: Option<&'static str>,

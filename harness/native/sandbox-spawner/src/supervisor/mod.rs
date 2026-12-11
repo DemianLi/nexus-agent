@@ -22,7 +22,7 @@
 //! - 前台結束（不是停機）：寫稽核，隔 `--front-restart-ms` 重起；重起之後對每條已經 `up` 的對話行程再送一次 `up`。
 //!   例外是前台以 [`FRONT_EXIT_START`] 結束（serve 起好之前就失敗，設定或環境錯），而它是這個監督行程第一個結束的前台（沒起成的不算）：
 //!   重起也一樣起不來，所以不重起，整台停機、回 6；錯誤是前台自己印在 stderr 上的那一句。有前台以別的方式結束過之後的照舊重起。
-//!   從沒有前台送過 `ready`（serve 起好、在聽了）時，前台結束與沒起成的累到 [`args::DEFAULT_HOST_START_FAILURES`] 次也整台停機、回 6；
+//!   從沒有前台送過 `ready`（serve 起好、在聽了）時，前台結束與沒起成的累到 [`FRONT_START_FAILURES`] 次也整台停機、回 6；
 //!   起好過一次之後不再算。
 //!   前台不在的期間要給它的訊息丟掉。
 //!
@@ -351,6 +351,7 @@ const EXIT_HOST_FAILED: i32 = 4;
 const EXIT_HOST_CONFIG: i32 = 5;
 /// 前台起不起來而停機時的結束碼：第一個結束的前台就以 [`FRONT_EXIT_START`] 結束，或起好之前失敗累到上限。
 const EXIT_FRONT_START: i32 = 6;
+const FRONT_START_FAILURES: u32 = 5;
 /// 撤銷寫進宿主控制通道最多等這麼久；收屍會等它，所以要短。
 const REVOKE_WRITE_LIMIT: Duration = Duration::from_millis(500);
 
@@ -376,9 +377,7 @@ struct Supervisor {
     sigfd: libc::c_int,
     front: Option<Proc>,
     front_restart_at: Option<Instant>,
-    /// 有前台送過 `ready`。
     front_ever_ready: bool,
-    /// 起好過之前，前台結束或沒起成的次數。
     front_start_failures: u32,
     /// 有前台以 [`FRONT_EXIT_START`] 以外的方式結束過。
     front_exited_otherwise: bool,
@@ -1278,20 +1277,19 @@ impl Supervisor {
                     exit: Exit::NOT_STARTED,
                     error: Some(&error),
                 });
-                if !self.front_start_exhausted() {
+                if !self.count_front_start_failure() {
                     self.front_restart_at = Some(Instant::now() + self.args.front_restart);
                 }
             }
         }
     }
 
-    /// 前台起好之前的一次失敗；累到上限就停機（回 `true`）。起好過一次之後不再算，對話照常跑。
-    fn front_start_exhausted(&mut self) -> bool {
+    fn count_front_start_failure(&mut self) -> bool {
         if self.front_ever_ready || self.shutting_down {
             return false;
         }
         self.front_start_failures += 1;
-        if self.front_start_failures < args::DEFAULT_HOST_START_FAILURES {
+        if self.front_start_failures < FRONT_START_FAILURES {
             return false;
         }
         say!(
@@ -2988,7 +2986,7 @@ impl Supervisor {
                 return;
             }
             self.front_exited_otherwise |= !start_failed;
-            if self.front_start_exhausted() {
+            if self.count_front_start_failure() {
                 return;
             }
             if !self.shutting_down {

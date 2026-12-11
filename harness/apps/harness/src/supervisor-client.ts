@@ -116,7 +116,7 @@ export class SupervisorClient {
     options.input.once('error', () => this.#close());
   }
 
-  /** serve 起好、在聽了。監督行程在這之前把前台的結束算進起動失敗。 */
+  /** serve 起好、在聽了。 */
   ready(): void {
     this.#send({ type: 'ready' });
   }

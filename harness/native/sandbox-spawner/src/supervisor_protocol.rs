@@ -148,7 +148,7 @@ pub enum OpenMode {
 pub enum FrontRequest {
     /// 第一框。
     Hello { version: u32 },
-    /// serve 起好、在聽了。`hello` 在這之前就送，所以監督行程用這一框分「起好了」與「起動途中」。
+    /// serve 起好、在聽了。`hello` 在這之前就送。
     Ready,
     /// 回 [`FrontEvent::StopAdmission`]：前台已經不收新的請求了。
     AdmissionStopped,

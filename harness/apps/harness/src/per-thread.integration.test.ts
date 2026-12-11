@@ -482,7 +482,7 @@ describe.skipIf(SUPERVISOR === undefined || MEASURE_STREAMS === 0)(
 );
 
 describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與對話行程', () => {
-  it('一條 thread 一個對話行程；前台被殺，監督行程重起它，對話行程不斷、下一輪照常', async () => {
+  it('一條 thread 一個對話行程；前台被殺，監督行程重起它，對話行程不斷、下一輪照常；起好過的前台再死超過起動失敗上限次也照樣重起', async () => {
     const running = await start([{ content: '第一輪的回覆。' }, { content: '第二輪的回覆。' }]);
     const supervisor = running.child.pid!;
     const client = await clientOf(await running.loginUrl(1));
@@ -502,7 +502,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     expect(replies(await turn(again, 'thread-a', '再一輪'))).toEqual(['第二輪的回覆。']);
     expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
 
-    // 起好過的前台死幾次都照樣重起：監督行程收到過 `ready`，不照起動失敗的上限（5 次）停機。
     for (let login = 3; login <= 7; login += 1) {
       const [next] = childrenRunning(supervisor, 'front-process');
       signalPid(next!, 'SIGKILL');
