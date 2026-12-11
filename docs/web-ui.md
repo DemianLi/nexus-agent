@@ -207,52 +207,90 @@
 
 ## 5. 設計 token
 
-出處：[設計 token 定稿](https://github.com/DemianLi/nexus-agent/issues/377#issuecomment-5717372498)；顏色、字型、圓角見 [#1468](https://github.com/DemianLi/nexus-agent/issues/1468#issuecomment-6221153573)（Q5、Q6、Q8、Q10）與 [#1512](https://github.com/DemianLi/nexus-agent/issues/1512)。**色碼與完整對比度表不在這裡**，在 `web/tokengen/token-table.md` 與 `web/src/styles/tokens.generated.css`（產生器 `web/tokengen/generate.mjs`，`pnpm --filter @nexus/web tokens:gen`）。
+出處：[設計 token 定稿](https://github.com/DemianLi/nexus-agent/issues/377#issuecomment-5717372498)；顏色、字型、圓角見 [#1468](https://github.com/DemianLi/nexus-agent/issues/1468#issuecomment-6221153573)（Q5、Q6、Q8、Q10）與 [#1512](https://github.com/DemianLi/nexus-agent/issues/1512)。**色碼與完整對比度表不在這裡**，在 `web/tokengen/token-table.md` 與 `web/src/styles/tokens.generated.css`。產生器是 `web/tokengen/generate.mjs`，跑 `pnpm --filter @nexus/web tokens:gen`。
 
 **顏色**
-- 全部 oklch，**語意 token 直接寫值**，不另建色板層；`--sidebar-*` 也是 oklch 值。
-- `--primary` **無彩**。`--brand` **只**用在連結、info、核准與提問面板的邊框光；error 沿用 `--destructive`。
-- **帶色相的 token 都是 SG 自己就有的**：`--brand`、`--brand-muted`、`--success`、`--destructive`、`--status-*`（都在 `web/src/vendor/solid-glass/solid-glass.css` 的亮、暗兩組）。值以 SG 的為輸入，照下面的目標解，不刪它們。用量環 70% 以下是 `--status-done`（vendor README 本地修改第 37 條）。
+- 全部用 oklch。**語意 token 直接寫值**，不另建色板層；`--sidebar-*` 也寫 oklch 值。
+- `--primary` **無彩**。`--brand` **只**用在連結、info、核准與提問面板的邊框光。error 沿用 `--destructive`。
+- **帶色相的 token 都是 SG 自己就有的**：`--brand`、`--brand-muted`、`--success`、`--destructive`、`--status-*`，都在 `web/src/vendor/solid-glass/solid-glass.css` 的亮、暗兩組。以 SG 的值為輸入，照下面的目標解；不刪它們。用量環 70% 以下是 `--status-done`（vendor README 本地修改第 37 條）。
 - nexus 另加、SG 沒有的名字：`--beam-*`（`styles/theme.css`）、`--scrollbar-thumb`（產生器解，見下面「對比度目標」）。
-- **「需要你處理」那一色是 SG 的 `--status-interrupted`**（Q14）：產生器另外要求它疊在 stage 上也過 4.5。
-- **可點的小面用 SG 的面**：平常 `--muted`；滑鼠移上去與按著同一階，照 SG ghost 是 `--hover`，字換成 foreground；選中是 SG 的 `.glass-chosen`。
-- **內層底 stage 是 SG 的 `--hover-faint`**：加一圈 `--border` 的內框線（`inset 0 0 0 1px`），不用 `.glass-panel`。疊在卡片上的鑑別度不低於 1.05，亮暗差照表面的 ≤ 0.05。畫在上面的字（foreground、次要字、brand、link、destructive、success、status-interrupted）疊在每一疊頁面與每一疊卡片上都過 4.5：產生器對 brand、link、destructive、success、status-interrupted 套這條（解出的值見 `web/tokengen/token-table.md`），foreground 與次要字由 `tokens-contrast.test.ts` 檢查。提問面板裡釘在捲動區底部的那一列要不透明，畫成 hover-faint 疊卡片、疊底色的同一疊。
+- **「需要你處理」那一色是 SG 的 `--status-interrupted`**（Q14）。產生器另外要求它疊在 stage 上也過 4.5。
+- **可點的小面用 SG 的面**：平常是 `--muted`。滑鼠移上去與按著是同一階：照 SG ghost 用 `--hover`，字換成 foreground。選中用 SG 的 `.glass-chosen`。
+- **內層底 stage 用 SG 的 `--hover-faint`**：
+  - 加一圈 `--border` 的內框線（`inset 0 0 0 1px`），不用 `.glass-panel`。
+  - 疊在卡片上的鑑別度不低於 1.05；亮暗差照表面的 ≤ 0.05。
+  - 畫在上面的字（foreground、次要字、brand、link、destructive、success、status-interrupted），疊在每一疊頁面與每一疊卡片上都過 4.5。產生器對 brand、link、destructive、success、status-interrupted 套這條（解出的值見 `web/tokengen/token-table.md`）；foreground 與次要字由 `tokens-contrast.test.ts` 檢查。
+  - 提問面板裡釘在捲動區底部的那一列要不透明，畫成 hover-faint 疊卡片、疊底色的同一疊。
 
 **對比度目標**（WCAG 2.x；產生器用 colorjs.io 逐對解，不再用 Leonardo）
-- **輸入是 SG 的值**（Q10）：色相、彩度、alpha 照 SG，彩度收進 sRGB，只解明度（步長 0.001）；SG 原值已達標的原樣留。唯一的例外是暗色 `--destructive`，照 SG 原值、不收進 sRGB。逐值的 SG 原值與產物在 `web/tokengen/token-table.md`。
-- 文字 ≥ 4.5，非文字 ≥ 3（SC 1.4.11）；狀態色對**底色** **5.2**（產生器的解目標，讓暗色狀態色對卡片仍過 4.5；SG 的 `--status-*` 也套）；brand 在亮色底色上 ≥ 4.5（Q5）。
-- **表面的亮暗鑑別度**：卡片、細線、側欄、`--muted` 這些面對底色的對比，亮色與暗色相差 ≤ 0.05；不到就只調亮色的明度（Q5）。表面只疊在底色上算；文字與狀態色的對比則疊在每一個底色與漸層停點上算，取最差的。
-- **不透明的退路一樣要過**：`prefers-reduced-transparency: reduce` 與 `<html data-glass="opaque">` 下的面換成不透明，對比與表面差照同一組目標量（Q7）。
+- **輸入是 SG 的值**（Q10）：
+  - 色相、彩度、alpha 照 SG；彩度收進 sRGB；只解明度，步長 0.001。
+  - SG 原值已經達標的，原樣留。
+  - 唯一的例外是暗色 `--destructive`：照 SG 原值，不收進 sRGB。
+  - 逐值的 SG 原值與產物在 `web/tokengen/token-table.md`。
+- 文字 ≥ 4.5，非文字 ≥ 3（SC 1.4.11）。
+- 狀態色對**底色** **5.2**。這是產生器的解目標，讓暗色狀態色對卡片仍過 4.5；SG 的 `--status-*` 也套。
+- brand 在亮色底色上 ≥ 4.5（Q5）。
+- **表面的亮暗鑑別度**：卡片、細線、側欄、`--muted` 這些面對底色的對比，亮色與暗色相差 ≤ 0.05；不到就只調亮色的明度（Q5）。表面只疊在底色上算。文字與狀態色的對比疊在每一個底色與漸層停點上算，取最差的。
+- **不透明的退路一樣要過**：`prefers-reduced-transparency: reduce` 與 `<html data-glass="opaque">` 下，面換成不透明，對比與表面差照同一組目標量（Q7）。
 - **亮暗鑑別度一樣**：兩主題共用一組目標，取兩主題較強者。
 - **已達標的對要維持達標**。可點的小面上的字（`--muted` 上的次要字、`--hover` 上的 foreground）與 `status-interrupted` 都過 4.5，沒有例外。
-- **捲軸 thumb `--scrollbar-thumb`**：非文字 ≥ 3，對捲動區會在的每個面取最差的：頁面（含漸層停點）、卡片、側欄、浮層、`--panel`、`--muted`、stage，muted、panel、stage 也疊在卡片上，不透明的退路也算。色相、彩度照 `--border`，只解明度；`--border` 帶 alpha、任何明度都到不了 3，所以 thumb 不透明，起點是 `--border` 疊在底色上的明度，停在第一個達標的值。`tokens-contrast.test.ts` 從 cascade 讀捲軸實際用的 token 來量。
-- 不用 APCA（2023-07 已從 WCAG 3 草稿移除）。人工抽驗用 Vispero Colour Contrast Analyser，CI 用 colorjs.io 重算（§11）。
+- **捲軸 thumb `--scrollbar-thumb`**：
+  - 非文字 ≥ 3。對捲動區會在的每個面取最差的：頁面（含漸層停點）、卡片、側欄、浮層、`--panel`、`--muted`、stage；muted、panel、stage 也疊在卡片上算；不透明的退路也算。
+  - 色相、彩度照 `--border`，只解明度。`--border` 帶 alpha，任何明度都到不了 3，所以 thumb 不透明。起點是 `--border` 疊在底色上的明度，停在第一個達標的值。
+  - `tokens-contrast.test.ts` 從 cascade 讀捲軸實際用的 token 來量。
+- 不用 APCA（2023-07 已從 WCAG 3 草稿移除）。人工抽驗用 Vispero Colour Contrast Analyser；CI 用 colorjs.io 重算（§11）。
 
 **形狀**
-- 圓角照 SG 的階梯，不重綁（Q8）：`--radius` 14px，`sm`／`md`／`lg`／`xl`／`2xl`／`3xl`／`4xl` 是它的 0.6／0.8／1／1.4／1.8／2.2／2.6 倍；控制項寫 `rounded-lg` 時改用小一階的 `--radius-control`（11.2px，`solid-glass.css`）。按鈕的圓角照 vendor 原文（`web/src/vendor/solid-glass/components/ui/button.tsx`，不是 `rounded-full`）。不用 superellipse。
-- 列的圓角 `--radius-row` 是 SG 的 `3xl` 減 4px（`index.css`），nexus 新增、不是改 SG。
-- **邊緣照 SG 的畫法**（Q8 外觀照 SG，#1512；以 `solid-glass.css` 實際的寫法為準）。亮暗是同一組結構，只換 token 值，所以暗色也是外環＋投影，不是 inset 疊層：
-  - **面**（`.bg-card`、`.glass-panel`、`.bg-popover`）：**邊畫在陰影裡**，`border` 歸零。由內到外是頂上一條光 `inset 0 1px 0 --glass-rim`、`inset 0 0 0 1px --glass-inner`、外側細線 `0 0 0 1px --glass-edge`（浮層是 `--popover-edge`）、貼地 `0 1px 2px --glass-contact`、投影 `0 12px 32px -14px --glass-shade`；浮層把投影換成 `0 24px 60px -18px --glass-shade` 加 `0 6px 16px -6px --glass-lift`。側欄只有 inset 線。
+- 圓角照 SG 的階梯，不重綁（Q8）：
+  - `--radius` 14px。`sm`／`md`／`lg`／`xl`／`2xl`／`3xl`／`4xl` 是它的 0.6／0.8／1／1.4／1.8／2.2／2.6 倍。
+  - 控制項寫 `rounded-lg` 時，改用小一階的 `--radius-control`（11.2px，`solid-glass.css`）。
+  - 按鈕的圓角照 vendor 原文（`web/src/vendor/solid-glass/components/ui/button.tsx`），不是 `rounded-full`。
+  - 不用 superellipse。
+- 列的圓角 `--radius-row` 是 SG 的 `3xl` 減 4px（`index.css`）。它是 nexus 新增的，不是改 SG。
+- **邊緣照 SG 的畫法**（Q8 外觀照 SG，#1512；以 `solid-glass.css` 實際的寫法為準）。亮暗用同一組結構，只換 token 值；所以暗色也是外環＋投影，不是 inset 疊層。
+  - **面**（`.bg-card`、`.glass-panel`、`.bg-popover`）：**邊畫在陰影裡**，`border` 歸零。由內到外：頂上一條光 `inset 0 1px 0 --glass-rim`、`inset 0 0 0 1px --glass-inner`、外側細線 `0 0 0 1px --glass-edge`（浮層用 `--popover-edge`）、貼地 `0 1px 2px --glass-contact`、投影 `0 12px 32px -14px --glass-shade`。浮層把投影換成 `0 24px 60px -18px --glass-shade` 加 `0 6px 16px -6px --glass-lift`。側欄只有 inset 線。
   - **控制項**（主按鈕、outline／secondary 按鈕、欄位、沒有底色的裸框）：**細線就是元素自己的 `border`**（`--border`、`--glass-edge`、`--field-edge`），同一個元素再疊 inset 光與貼地投影。所以「同一元素不同時用 `border` 與陰影」只對面成立，對控制項不成立。
-  - `border-shadow.test.ts` 量的是元件原始碼的 className：vendor 的 SG 元件放行（外觀照 SG，名單在 `src/test/vendor-upstream.ts`），產品原始碼（含 `components/ui/` 的 nexus 層）照樣檢查。
-  - **例外：貼在輸入框上方的卡片是平的、不浮起**（`Surface tone="docked"`：待辦、送出佇列、目標列）。它們不是浮在對話裡，是接在輸入框上的一排，所以只畫一圈 1px 細線（`--glass-edge`）、不帶投影；底色與 blur 照 SG。**這條是覆寫 SG 的本地修改**：SG 的 `.bg-card` 在 layer 外把 `border` 歸零、畫上浮起的整組陰影，`Surface` 給 docked 掛 `data-surface="docked"`，`solid-glass.overrides.css` 用它補回平線（vendor README「本地修改」第 13 條；Q8 機制類保留）。出處 `web/src/shared/blocks/surface.tsx` 檔頭；`design-system.test.ts` 只准 `Surface` 本身寫這組配方，`solid-glass-overrides.test.ts` 與 `guard/` 釘住它是平的。
-- 邊框光的靜態補償（亮色線 2px、光暈 brand 60% 28px、呼吸下限 .55；暗色 1.5px、30% 24px、.3）。
+  - `border-shadow.test.ts` 量元件原始碼的 className。vendor 的 SG 元件放行（外觀照 SG，名單在 `src/test/vendor-upstream.ts`）；產品原始碼（含 `components/ui/` 的 nexus 層）照樣檢查。
+  - **例外：貼在輸入框上方的卡片是平的、不浮起**（`Surface tone="docked"`：待辦、送出佇列、目標列）。它們接在輸入框上，不浮在對話裡，所以只畫一圈 1px 細線（`--glass-edge`），不帶投影；底色與 blur 照 SG。
+  - **這條例外是覆寫 SG 的本地修改**：SG 的 `.bg-card` 在 layer 外把 `border` 歸零、畫上浮起的整組陰影。`Surface` 給 docked 掛 `data-surface="docked"`，`solid-glass.overrides.css` 用它補回平線（vendor README「本地修改」第 13 條；Q8 機制類保留）。出處在 `web/src/shared/blocks/surface.tsx` 檔頭。`design-system.test.ts` 只准 `Surface` 本身寫這組配方；`solid-glass-overrides.test.ts` 與 `guard/` 釘住它是平的。
+- 邊框光的靜態補償：亮色線 2px、光暈 brand 60% 28px、呼吸下限 .55；暗色 1.5px、30% 24px、.3。
 
 **字型**
-- 介面 **Geist**；等寬 **Geist Mono**，只用在程式碼、工具輸入輸出、終端機；中文兩者都退 **Noto Sans TC**（所以介面上的中文實際是 Noto Sans TC），再退系統的 PingFang TC、Microsoft JhengHei；SG 的三個簡體中文字型不用（Q6）。等寬在 Noto Sans TC 前面先接**系統等寬**：Geist Mono → Consolas（Windows）→ Menlo（macOS）→ Noto Sans TC → 系統後備，只列名字、不打包。系統等寬接住 Geist Mono 兩個子集都沒有的字（← → 之類）；它們退到中文字型會是全形寬，程式碼的欄位就對不齊（[#1512](https://github.com/DemianLi/nexus-agent/issues/1512)）。等寬堆疊尾端保留三個 emoji 字型。
-- 三套都用 `@fontsource-variable/*` 打包（OFL）。Geist／Geist Mono **打包 latin 子集**，Geist Mono 另加 **symbols2 子集**（方框字元 U+2500–259F，5.7 KB；程式碼的樹狀圖與框線，[#1512](https://github.com/DemianLi/nexus-agent/issues/1512)）：`web/src/styles/fonts.css` 只寫這三條 `@font-face`，不 import 套件入口（入口會帶進 cyrillic 等子集）；Noto Sans TC 照套件入口，自帶 unicode-range 切片。零外部請求。堆疊在 `solid-glass.overrides.css` 的 `@theme inline`，`font-stack.test.ts` 釘住堆疊順序與打包的三條子集。
-- 字級 UI 13、內文 14／23、tooltip 12、微標籤 11（`@theme` 的 `text-ui`／`text-body`／`text-tip`／`text-micro`）；**字重只用 400／500**（`semibold`、`bold` 落在 500）。
-- **只走這四階，不用 Tailwind 預設的 `text-xs`／`text-sm`**：`text-xs`（12／16）寫成 `text-tip`（尺寸與行高相同）；`text-sm`（14／20）寫成 `text-body`（字級相同、行高 23）。`ui/` 的 nexus 層照寫；vendor 的 SG 元件（名單在 `src/test/vendor-upstream.ts`）照 SG 原樣用 `text-sm`／`text-xs`，不改（Q8）。要用第五個尺寸，先在這裡加一階，不要寫任意值。
-- **字級跟頁面縮放走**：`html`／`:root` 不設 `font-size`。字級 token（`web/src/index.css` 的 `--text-*`）是 px，所以字跟著瀏覽器的頁面縮放變大，不跟瀏覽器的預設字級。`markdown.css` 的標題、間距用 `em`，跟著它的父層。
-- **主次**：可以點的與當標題的小字用 `text-ui`（13），小字說明、附註、時間、計數用 `text-tip`（12），內文與本來就是 14 的按鈕、選單項用 `text-body`（14）。逐處怎麼判與護欄只在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「字級的主次」。`text-micro`（11）只用在程式碼區塊的語言標籤（`markdown.css` 的 `.md-code-lang` 用 `var(--text-micro)`）。
-- **markdown 標題的字級看它在訊息裡的級，不看標籤**：`shared/markdown/render.tsx` 給每個標題掛 `data-md-rank`（`#` 的個數），`markdown.css` 的字級、字重、行高、上距都掛在它上面；標籤層級由使用處決定（現在照級輸出，`#` 是 `h1`；接到頁面大綱底下是 [#3933](https://github.com/DemianLi/nexus-agent/issues/3933)），換標籤不換字級。`styles/markdown-headings.test.ts` 擋 `markdown.css` 寫回 `h1`–`h6` 選擇器。
+- 介面用 **Geist**。等寬用 **Geist Mono**，只用在程式碼、工具輸入輸出、終端機。
+- 中文兩者都退 **Noto Sans TC**（所以介面上的中文實際是 Noto Sans TC），再退系統的 PingFang TC、Microsoft JhengHei。SG 的三個簡體中文字型不用（Q6）。
+- 等寬在 Noto Sans TC 前面先接**系統等寬**：Geist Mono → Consolas（Windows）→ Menlo（macOS）→ Noto Sans TC → 系統後備。系統等寬只列名字、不打包。系統等寬接住 Geist Mono 兩個子集都沒有的字（← → 之類）：這些字退到中文字型會是全形寬，程式碼的欄位就對不齊（[#1512](https://github.com/DemianLi/nexus-agent/issues/1512)）。等寬堆疊尾端保留三個 emoji 字型。
+- 三套都用 `@fontsource-variable/*` 打包（OFL）：
+  - Geist／Geist Mono **打包 latin 子集**。Geist Mono 另加 **symbols2 子集**：方框字元 U+2500–259F，5.7 KB，給程式碼的樹狀圖與框線（[#1512](https://github.com/DemianLi/nexus-agent/issues/1512)）。
+  - `web/src/styles/fonts.css` 只寫這三條 `@font-face`，不 import 套件入口：入口會帶進 cyrillic 等子集。
+  - Noto Sans TC 照套件入口，自帶 unicode-range 切片。
+  - 零外部請求。
+  - 堆疊在 `solid-glass.overrides.css` 的 `@theme inline`。`font-stack.test.ts` 釘住堆疊順序與打包的三條子集。
+- 字級：UI 13、內文 14／23、tooltip 12、微標籤 11（`@theme` 的 `text-ui`／`text-body`／`text-tip`／`text-micro`）。**字重只用 400／500**（`semibold`、`bold` 落在 500）。
+- **只走這四階，不用 Tailwind 預設的 `text-xs`／`text-sm`**：
+  - `text-xs`（12／16）寫成 `text-tip`（尺寸與行高相同）。
+  - `text-sm`（14／20）寫成 `text-body`（字級相同、行高 23）。
+  - `ui/` 的 nexus 層照這條寫。vendor 的 SG 元件（名單在 `src/test/vendor-upstream.ts`）照 SG 原樣用 `text-sm`／`text-xs`，不改（Q8）。
+  - 要用第五個尺寸，先在這裡加一階；不寫任意值。
+- **根字級跟著使用者的設定**：`html`／`:root` 不設 `font-size`，瀏覽器與系統放大的字級直接生效。`markdown.css` 的標題、間距用 `em`，跟著它的父層。
+- **主次**：
+  - 可以點的小字、當標題的小字用 `text-ui`（13）。
+  - 小字說明、附註、時間、計數用 `text-tip`（12）。
+  - 內文，以及本來就是 14 的按鈕、選單項，用 `text-body`（14）。
+  - 逐處怎麼判與護欄只寫在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「字級的主次」。
+  - `text-micro`（11）只用在程式碼區塊的語言標籤（`markdown.css` 的 `.md-code-lang` 用 `var(--text-micro)`）。
+- **markdown 標題的字級看它在訊息裡的級，不看標籤**：
+  - `shared/markdown/render.tsx` 給每個標題掛 `data-md-rank`（`#` 的個數）。`markdown.css` 的字級、字重、行高、上距都掛在它上面。
+  - 標籤層級由使用處決定。現在照級輸出，`#` 是 `h1`；接到頁面大綱底下是 [#3933](https://github.com/DemianLi/nexus-agent/issues/3933)。換標籤不換字級。
+  - `styles/markdown-headings.test.ts` 擋 `markdown.css` 寫回 `h1`–`h6` 選擇器。
 
 **互動狀態**
-- 焦點外框 `outline: 2px solid` 文字色、`offset 2px`；vendor 元件的 `focus-visible:ring-*` 關掉。SG 用 `--focus-line`（灰）畫的焦點全部換回文字色：SG 把 ring 帶回來的選擇器照抄壓回透明，**文字欄位的聚焦是邊框換成文字色**（SG 原本是灰線，Q5 優先於 Q8）。
+- 焦點外框：`outline: 2px solid` 文字色，`offset 2px`。vendor 元件的 `focus-visible:ring-*` 關掉。
+- SG 用 `--focus-line`（灰）畫的焦點，全部換回文字色：SG 把 ring 帶回來的選擇器，照抄一份壓回透明。**文字欄位的聚焦是邊框換成文字色**（SG 原本是灰線；Q5 優先於 Q8）。
 - chip 階梯（rest／hover／pressed）、主按鈕 hover／active。
-- 停用（disabled）的透明度是 50（`disabled:`、`data-disabled:`、`aria-disabled:` 這類 variant 下只寫 `opacity-50` 或 `opacity-100`；SG 元件的現值）。不靠透明度變淡的寫 `opacity-100`（例如送出鈕停用時改用字色）。護欄與例外見 §13.4。
+- 停用（disabled）的透明度是 50（SG 元件的現值）。`disabled:`、`data-disabled:`、`aria-disabled:` 這類 variant 下只寫 `opacity-50` 或 `opacity-100`。不靠透明度變淡的寫 `opacity-100`，例如送出鈕停用時改用字色。護欄與例外見 §13.4。
 
-**Tailwind layer 的坑**：body 的底色、字色、`color-scheme` **寫在 layer 外**（SG 寫在 base layer，所以在 `solid-glass.overrides.css` 重寫一次，Q8 保留的機制）。寫在 `@layer base` 時，頁面被嵌進任何帶 reset 的外殼，暗色會變成黑底深字。
+**Tailwind layer 的坑**：body 的底色、字色、`color-scheme` **寫在 layer 外**。SG 寫在 base layer，所以 `solid-glass.overrides.css` 重寫一次（Q8 保留的機制）。寫在 `@layer base` 的話，頁面被嵌進任何帶 reset 的外殼時，暗色會變成黑底深字。
 
 ## 6. 亮暗三態
 
