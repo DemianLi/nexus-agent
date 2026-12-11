@@ -674,7 +674,8 @@ jobs:
     needs: plan
     if: inputs.full
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 慢的託管機器上這個 job 要約 29 分鐘（#2341）。
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       # 只要 release 的監督行程：Rust 的 fmt、clippy 與測試 sandbox-spawner 那個 job 已經對同一份跑過（#2809）。
