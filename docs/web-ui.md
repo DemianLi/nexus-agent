@@ -378,61 +378,94 @@
 
 出處：[無障礙](https://github.com/DemianLi/nexus-agent/issues/384#issuecomment-5719457797)。
 
-**依據**：WCAG 2.2 AA 定門檻 → WAI-ARIA APG 定模式 → Base UI（solid-glass 的元件；command 是 cmdk、toast 是 sonner）與 `@shadcn/react` primitive 的內建行為當基底。
+**依據**：WCAG 2.2 AA 定門檻 → WAI-ARIA APG 定模式 → Base UI（solid-glass 的元件；command 是 cmdk，toast 是 sonner）與 `@shadcn/react` primitive 的內建行為當基底。
 
 **焦點**
-- **只在焦點本來會丟掉時才搬**（在輸入框裡或已經在 body）。人在別處就不搶，由狀態列報讀。
-- 核准與計劃審核落在面板本身（`tabIndex=-1` 的 region），**不能落在按鈕上**；提問落在當前題的 fieldset。
-- 計劃審核按「查看全文」：焦點進右側欄的那個分頁；停靠時按收起，焦點回到「查看全文」（覆蓋那一種由 Sheet 還）。自動打開不搬焦點。
-- 面板收掉：有下一個待決就到下一張，沒有就回輸入框。
-- **焦點搬動的判斷寫在換手那一層**，不要散在各元件。
-- 對話框、抽屜一律經過 Trigger（Base UI 的）；做不到的（`SidebarTrigger`、受控開啟）自己用 Popup 的 `finalFocus` 還焦點：回傳要聚焦的元素，或自己聚焦之後回傳 `false`。
+- **只在焦點本來會丟掉時才搬**：焦點在輸入框裡，或已經在 body。人在別處就不搶，由狀態列報讀。
+- 核准與計劃審核：焦點落在面板本身（`tabIndex=-1` 的 region），**不能落在按鈕上**。提問：焦點落在當前題的 fieldset。
+- 計劃審核按「查看全文」：焦點進右側欄的那個分頁。停靠時按收起，焦點回到「查看全文」；覆蓋那一種由 Sheet 還焦點。自動打開不搬焦點。
+- 面板收掉：有下一個待決，焦點到下一張；沒有就回輸入框。
+- **焦點搬動的判斷寫在換手那一層**，不散在各元件。
+- 對話框、抽屜一律經過 Trigger（Base UI 的）開。做不到的（`SidebarTrigger`、受控開啟）自己用 Popup 的 `finalFocus` 還焦點：回傳要聚焦的元素，或自己聚焦之後回傳 `false`。
 - `[tabindex="-1"]:focus-visible` 不畫外框。
-- **會裁切的祖先裡，焦點外框往內畫**（`focus-visible:-outline-offset-2`）：捲動區、分頁列、縮圖格裡的可聚焦元素，外框畫在外面會被 `overflow` 切掉。例：右側欄的分頁（`app/right-sidebar/right-sidebar.tsx`）、附件縮圖（`features/attachments/rail.tsx`、`sent.tsx`）。
-- **載入時不自己打開對話框**；阻擋式的確認框（alert-dialog）只給重大、難回頭的動作，現在三處：切到全開（`features/seats/permission-seat.tsx`）、封存與刪除（`features/threads/row-menu.tsx`）。
-- **跳過連結**（`shared/blocks/skip-link.tsx` 的 `SkipLink`）：獨立頁面的第一個 Tab 停點，字是「跳到對話」，按下去焦點跳過左側欄、落到對話區（`<main>`）；嵌入版沒有。平常 sr-only，聚焦時浮在左上角（`fixed`、`z-50`），樣子只用現有的 token：`bg-popover`、`text-ui`、上面的焦點外框。目標只在落焦點的期間帶 `tabindex="-1"`（所以不畫外框），焦點離開就拿掉：一直掛著的話點到對話區的空白處焦點會落在 `<main>` 而不是 body，「焦點掉了才搬」就不搬了。網址不加 `#`。`skip-link.test.tsx`、`app/App.skip-link.test.tsx` 與 `guard/` 的 `skip-link` 子頁守著。
-- 確認框（alert-dialog）打開時落在第一個可 tab 的按鈕，也就是「取消」：不小心按 Enter 不會執行（Base UI 的預設）。
-- 下拉選單：Trigger 是原生 button，Enter 打開（瀏覽器轉成 click），方向鍵移動 highlighted、Enter 選取並收起（Base UI 的 Menu；`guard/` 用真的 Chrome 量）。
+- **會裁切的祖先裡，焦點外框往內畫**（`focus-visible:-outline-offset-2`）。捲動區、分頁列、縮圖格裡的可聚焦元素，外框畫在外面會被 `overflow` 切掉。例：右側欄的分頁（`app/right-sidebar/right-sidebar.tsx`）、附件縮圖（`features/attachments/rail.tsx`、`sent.tsx`）。
+- **載入時不自己打開對話框**。阻擋式的確認框（alert-dialog）只給重大、難回頭的動作，現在三處：切到全開（`features/seats/permission-seat.tsx`）、封存與刪除（`features/threads/row-menu.tsx`）。
+- **跳過連結**（`shared/blocks/skip-link.tsx` 的 `SkipLink`）：
+  - 它是獨立頁面的第一個 Tab 停點，字是「跳到對話」。按下去，焦點跳過左側欄，落到對話區（`<main>`）。嵌入版沒有。
+  - 平常 sr-only；聚焦時浮在左上角（`fixed`、`z-50`）。樣子只用現有的 token：`bg-popover`、`text-ui`、上面的焦點外框。
+  - 目標只在落焦點的期間帶 `tabindex="-1"`（所以不畫外框），焦點離開就拿掉。一直掛著的話，點到對話區的空白處時焦點會落在 `<main>` 而不是 body，「焦點掉了才搬」就不搬了。
+  - 網址不加 `#`。
+  - `skip-link.test.tsx`、`app/App.skip-link.test.tsx` 與 `guard/` 的 `skip-link` 子頁守著。
+- 確認框（alert-dialog）打開時，焦點落在第一個可 tab 的按鈕「取消」：不小心按 Enter 不會執行（Base UI 的預設）。
+- 下拉選單：Trigger 是原生 button，Enter 打開（瀏覽器轉成 click）；方向鍵移動 highlighted，Enter 選取並收起（Base UI 的 Menu；`guard/` 用真的 Chrome 量）。
 
 **Windows 高對比**（`forced-colors: active`）
-- 高對比下瀏覽器把底色換成系統色、拿掉陰影與 `backdrop-filter`。**只靠半透明底色表示的選取、只靠陰影或玻璃邊的面，要補系統色的外框**：選取 2px `Highlight`，面 1px `CanvasText`，畫在裡面不佔版面。
-- 現在補的：command 鍵盤走到的那一項、被定位的訊息、開著的選單 Trigger、目前這條會話；dialog、alert-dialog、sheet、tooltip、card、輸入框。目前這條會話是停用的按鈕，高對比下換回按鈕字色、不變淡（它是選取中，不是不能用）。
-- 規則在 `web/src/styles/solid-glass.overrides.css` 的 `@media (forced-colors: active)`（vendor README 本地修改第 85 條），`solid-glass-overrides.test.ts` 與 `guard/` 守著。測試量的是 Chrome 模擬的高對比，真的 Windows 高對比沒有留在 CI 裡，也沒有人在 Windows 桌面版上逐頁看過。
-- **沒選中的不畫外框**：Tailwind 的 `outline-hidden` 在高對比下會畫一圈 2px 的外框，vendor 無條件掛在選單項、指令項、側欄列上。覆寫檔把它拿掉，外框只留給選取、面與焦點；選取的外框不能超出會裁切的祖先（捲動清單裡的選中項往內畫）。`guard/` 兩條都量。
-- **高對比是門檻**：除了上面列名字的，覆寫檔另有通用的兩組——帶 `aria-selected`、`aria-current`、`aria-pressed`、`data-highlighted`、`data-popup-open` 的算選取（tooltip 的 Trigger 開著只是滑鼠停在上面，不算），SG 的三種面 `.bg-card`、`.bg-popover`、`.glass-panel` 算面。`guard/`「Windows 高對比：每個測試頁」在模擬的高對比下掃總覽與每個子頁，這兩類裡有一個既沒邊框也沒外框就紅。新元件的選取用這些標準屬性、面用這三種 class，就不必另外補。
-- 測試擋不到的：用別的屬性表示選取的（`data-active`、`data-checked`、`data-state` 語意不一，沒有納入）、不用這三種 class 的面、沒放進測試頁的畫面。`glass` 這個 `Button` variant 沒有邊框（產品沒用到，用到再補）。
+- 高對比下，瀏覽器把底色換成系統色，拿掉陰影與 `backdrop-filter`。**只靠半透明底色表示的選取、只靠陰影或玻璃邊的面，要補系統色的外框**：選取 2px `Highlight`，面 1px `CanvasText`，畫在裡面、不佔版面。
+- 現在補的：command 鍵盤走到的那一項、被定位的訊息、開著的選單 Trigger、目前這條會話；dialog、alert-dialog、sheet、tooltip、card、輸入框。
+- 目前這條會話是停用的按鈕。高對比下它換回按鈕字色、不變淡：它是選取中，不是不能用。
+- 規則在 `web/src/styles/solid-glass.overrides.css` 的 `@media (forced-colors: active)`（vendor README 本地修改第 85 條），`solid-glass-overrides.test.ts` 與 `guard/` 守著。測試量的是 Chrome 模擬的高對比；真的 Windows 高對比沒有留在 CI 裡，也沒有人在 Windows 桌面版上逐頁看過。
+- **沒選中的不畫外框**：Tailwind 的 `outline-hidden` 在高對比下會畫一圈 2px 的外框，vendor 無條件掛在選單項、指令項、側欄列上。覆寫檔把它拿掉，外框只留給選取、面與焦點。選取的外框不能超出會裁切的祖先：捲動清單裡的選中項往內畫。`guard/` 兩條都量。
+- **高對比是門檻**：
+  - 除了上面列名字的，覆寫檔另有通用的兩組。帶 `aria-selected`、`aria-current`、`aria-pressed`、`data-highlighted`、`data-popup-open` 的算選取；tooltip 的 Trigger 開著只是滑鼠停在上面，不算。SG 的三種面 `.bg-card`、`.bg-popover`、`.glass-panel` 算面。
+  - `guard/`「Windows 高對比：每個測試頁」在模擬的高對比下掃總覽與每個子頁。這兩類裡有一個元素既沒邊框也沒外框，就紅。
+  - 新元件的選取用這些標準屬性、面用這三種 class，就不必另外補。
+- 測試擋不到的：
+  - 用別的屬性表示選取的（`data-active`、`data-checked`、`data-state` 語意不一，沒有納入）。
+  - 不用這三種 class 的面。
+  - 沒放進測試頁的畫面。
+  - `glass` 這個 `Button` variant 沒有邊框。產品沒用到，用到再補。
 
 **鍵盤**
 - 核准面板與計劃審核面板不加快捷鍵，**Esc 不做事**。
 - 提問面板留 primitive 內建，加數字鍵 1–9，**Esc＝收起**（不是停止）。
-- **動作用 `<button>`、換網址的導覽用 `<a href>`**：切會話是動作（網址不帶對話，見 §15），用按鈕（`features/transcript/session-reference.tsx`）；markdown 的連結是 `<a>`。
-- **只在 hover 出現的控制項，鍵盤聚焦時與觸控裝置上也要出現**：`group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100`，例如附件的移除鈕（`features/attachments/rail.tsx`，`composer-attachments.test.tsx` 釘住）。
-- **單選自動跳只認指標選取**（滑鼠、觸控、VoiceOver 點兩下）；鍵盤改選取不跳，要按 Enter。說明補一句告知（WCAG 3.2.2）。
+- **動作用 `<button>`、換網址的導覽用 `<a href>`**。切會話是動作（網址不帶對話，見 §15），用按鈕（`features/transcript/session-reference.tsx`）。markdown 的連結是 `<a>`。
+- **只在 hover 出現的控制項，鍵盤聚焦時與觸控裝置上也要出現**：`group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100`。例：附件的移除鈕（`features/attachments/rail.tsx`，`composer-attachments.test.tsx` 釘住）。
+- **單選自動跳只認指標選取**（滑鼠、觸控、VoiceOver 點兩下）。鍵盤改選取不跳，要按 Enter。說明補一句告知（WCAG 3.2.2）。
 
 **螢幕閱讀器**
-- 面板出現不另開 live region，由狀態列（`role="status"`）唸；**面板的 `aria-label`＝狀態列唸的那一句**，例如「等待核准：edit_file（1／2）」「有 3 個問題要你回答（2／2）」「計劃待審」。面板看得到的名稱列是它的縮寫（「等待核准 `edit_file`（1／2）」「3 個問題（2／2）」），不必一字不差；狀態列在待決與就緒時只給讀屏。
-- **`role="status"` 只有狀態列**（`web/src/styles/live-region.test.ts` 守著）：代理的現況（待決、串流、失敗、連線）只由它唸。別處要唸，先看能不能不唸——背景變化（用量、目標、待辦、工具卡）不唸；讀取中不唸（只唸得出「開始讀」，讀完的內容不唸）；背景失敗掛在相關按鈕的 `aria-describedby`。例外只有兩格，都是**人自己的動作、焦點沒有地方落的結果**：
+- 面板出現不另開 live region，由狀態列（`role="status"`）唸。
+- **面板的 `aria-label`＝狀態列唸的那一句**，例如「等待核准：edit_file（1／2）」「有 3 個問題要你回答（2／2）」「計劃待審」。面板看得到的名稱列是它的縮寫（「等待核准 `edit_file`（1／2）」「3 個問題（2／2）」），不必一字不差。狀態列在待決與就緒時只給讀屏。
+- **`role="status"` 只有狀態列**（`web/src/styles/live-region.test.ts` 守著）。代理的現況（待決、串流、失敗、連線）只由它唸。
+- 別處要唸，先看能不能不唸：
+  - 背景變化（用量、目標、待辦、工具卡）不唸。
+  - 讀取中不唸：只唸得出「開始讀」，讀完的內容不唸。
+  - 背景失敗掛在相關按鈕的 `aria-describedby`。
+- 例外只有兩格，都是**人自己的動作、焦點沒有地方落的結果**：
   - 側欄搜尋的結果（`features/threads/list.tsx`）：焦點留在搜尋框，「沒有結果」不唸就不知道（WCAG 4.1.3 的例子）。
-  - 觀測分頁「看這一輪」與定位的結果（`features/trace/panel.tsx`）：找不到、還在拉的時候焦點沒有地方落。
-- **live region 要常駐、內容之後才填**：連同內容一起掛上去的那種，NVDA／JAWS 常常不唸。同一句要再唸一次，先清空、隔一下再填回去（DOM 沒變報讀器不會唸）。
-- `role="alert"` 留給人剛做的事失敗了、要馬上知道的那一句（改名失敗、回饋送不出去、對子代理送話被拒），不是例外清單管的範圍。
-- **複製鈕的回饋**（`shared/blocks/copy-button.tsx`）：獨立頁面成功換勾勾並跳 toast、失敗跳錯誤 toast，由 toast 唸。嵌入版沒有 toast（sonner 的樣式進不了 shadow root），由 `CopyFeedbackContext` 換掉：失敗講在輸入框底下那一行 `role="alert"`（跟沒送出去共用，不另開 live region），字是錯誤 toast 的標題與說明用「：」接；同一句再出一次重新掛上，報讀才會再唸；成功只換勾勾，勾勾在的期間按鈕名稱（`aria-label` 與 `title`）是「已複製」，先前那句複製失敗收掉。`copy-button.test.tsx`、`app/embed/nexus-chat-element.test.tsx` 守著。
-- 換題：進度條 `aria-live` 關掉，legend 前放 sr-only「第 2 題，共 3 題」。
-- AI 回覆：`role="log"` 設 `aria-live="off"`，串流不逐字唸，結束時把全文丟進 polite 區唸一次。
-- 往前翻讀完：另一格 polite 唸「載入了較早的 N 則。」（N＝人打的字與模型的回覆，同 wire 一頁的單位），**不唸接上來的內容**，也不跟上一條共用一格。
-- 工具卡狀態變化不唸。狀態列的 glyph（SG `StatusGlyph`）旁已有同義文字時 `aria-hidden`；`DotLoader` 本身沒有名稱，旁邊要有同義的字，或者放在停用（`aria-disabled`）的鈕裡，由停用狀態表達讀取中。glyph 是裝飾，非文字對比以裝飾性豁免（WCAG 1.4.11 只管辨識內容所需的圖形；這一刻在做什麼由狀態列的字與工具列的字講，不靠 glyph）。
+  - 觀測分頁「看這一輪」與定位的結果（`features/trace/panel.tsx`）：找不到、還在拉的時候，焦點沒有地方落。
+- **live region 要常駐、內容之後才填**：連同內容一起掛上去的 live region，NVDA／JAWS 會漏唸。同一句要再唸一次時，先清空、隔一下再填回去：DOM 沒變，報讀器不會唸。
+- `role="alert"` 留給人剛做的事失敗了、要馬上知道的那一句（改名失敗、回饋送不出去、對子代理送話被拒）。它不受上面例外清單管。
+- **複製鈕的回饋**（`shared/blocks/copy-button.tsx`）：
+  - 獨立頁面：成功換勾勾並跳 toast，失敗跳錯誤 toast，由 toast 唸。
+  - 嵌入版沒有 toast（sonner 的樣式進不了 shadow root），由 `CopyFeedbackContext` 換掉：
+    - 失敗講在輸入框底下那一行 `role="alert"`，跟沒送出去共用，不另開 live region。字是錯誤 toast 的標題與說明，用「：」接。同一句再出一次時重新掛上，報讀才會再唸。
+    - 成功只換勾勾。勾勾在的期間，按鈕名稱（`aria-label` 與 `title`）是「已複製」；先前那句複製失敗收掉。
+  - `copy-button.test.tsx`、`app/embed/nexus-chat-element.test.tsx` 守著。
+- 換題：進度條的 `aria-live` 關掉，legend 前放 sr-only「第 2 題，共 3 題」。
+- AI 回覆：`role="log"` 設 `aria-live="off"`，串流不逐字唸。結束時把全文丟進 polite 區唸一次。
+- 往前翻讀完：另一格 polite 唸「載入了較早的 N 則。」。N 數人打的字與模型的回覆，同 wire 一頁的單位。**不唸接上來的內容**，也不跟上一條共用一格。
+- 工具卡狀態變化不唸。
+- 狀態列的 glyph（SG `StatusGlyph`）旁已有同義文字時，glyph `aria-hidden`。glyph 是裝飾，非文字對比以裝飾性豁免：WCAG 1.4.11 只管辨識內容所需的圖形；這一刻在做什麼由狀態列的字與工具列的字講，不靠 glyph。
+- `DotLoader` 本身沒有名稱。它旁邊要有同義的字，或者放在停用（`aria-disabled`）的鈕裡，由停用狀態表達讀取中。
 - **工具卡與工具段**（SG 的 `StepRow`／`StepGroup`）：
-  - 列是一顆帶 `aria-expanded` 的按鈕，名稱＝標題＋摘要（或「正在…」「已…」那一句）＋列尾看得見的字（工具名、計數、歸屬、狀態字）。狀態一定有字（句子開頭的「正在」「已」，或 Badge），不靠顏色、圖示或動效。
-  - 群組按鈕的名稱＝收著那一句，例如「讀取了 3 個檔案、寫入了 1 個檔案」（段裡只收完成的工具）。它是純字串、會被報讀，用「、」接，不用「·」。段裡有寫檔／改檔時名稱後面接整段的合計「新增 N 行，刪除 M 行」（看得見的「+N −M」`aria-hidden`）。
-  - 寫檔／改檔的列名稱裡「新增 N 行，刪除 M 行」只唸一次（同上）。展開後的 diff（SG `DiffView`）停得上焦點（vendor patch `0024`），名稱「改動內容」，方向鍵可以橫向、直向捲。
-  - 展開後沒有內容的列，SG 會停用按鈕（聽起來像壞掉），所以空的時候放一句 emptyNote（「沒有參數。」「還沒有結果。」「沒有結果文字。」），按鈕照樣按得到。
+  - 列是一顆帶 `aria-expanded` 的按鈕。名稱＝標題＋摘要（或「正在…」「已…」那一句）＋列尾看得見的字（工具名、計數、歸屬、狀態字）。狀態一定有字（句子開頭的「正在」「已」，或 Badge），不靠顏色、圖示或動效。
+  - 群組按鈕的名稱＝收著那一句，例如「讀取了 3 個檔案、寫入了 1 個檔案」（段裡只收完成的工具）。它是純字串、會被報讀，用「、」接，不用「·」。段裡有寫檔／改檔時，名稱後面接整段的合計「新增 N 行，刪除 M 行」；看得見的「+N −M」`aria-hidden`。
+  - 寫檔／改檔的列：名稱裡的「新增 N 行，刪除 M 行」只唸一次（同上）。展開後的 diff（SG `DiffView`）停得上焦點（vendor patch `0024`），名稱「改動內容」，方向鍵可以橫向、直向捲。
+  - 展開後沒有內容的列，SG 會停用按鈕，聽起來像壞掉。所以空的時候放一句 emptyNote（「沒有參數。」「還沒有結果。」「沒有結果文字。」），按鈕照樣按得到。
   - 結果框的 `pre` 停得上焦點（vendor patch `0019`），名稱是框的標題（「參數」「結果」「錯誤」），鍵盤可以捲。
-- **思考過程**（SG 的 `Reasoning`）：原生 `<summary>`，不另加 role、`aria-expanded`，展開與否由瀏覽器報。名稱就是標題：「思考中」「思考了 N 秒」或「思考過程」。推理不進 polite 區唸（狀態列已經唸「執行中」）。
-- **狀態列執行中那一列**（SG 的 `TurnStatus`）：live region 是 `features/status/line.tsx` 包在外面的 `<div role="status">`，vendor 的兩處 `role="status"` 由 patch `0023` 拿掉（按鈕上那處還會蓋掉按鈕角色）。字固定「執行中…」，不跟著 glyph 的樣子換（換一次就唸一次）。經過時間在 live region 外、`aria-hidden`，不接 SG 的經過時間、token 數與 children（都在那一列裡，會被一起唸）。
-- **輸入框**：名稱「要說的話」（`<label for="prompt">`），送出的說明（平常「Enter 送出」，跑著時「Enter 排隊・⌘/Ctrl Enter 插話」，`features/composer/submit-mode.ts`）是 sr-only 的一段、掛在 `aria-describedby`。`/` 與 @ 選單開著時輸入框帶 `aria-controls`（清單）與 `aria-activedescendant`（目前那一項）。主按鈕的名稱是「送出」「排隊送出」「插話送出」「停止」之一，照 dsh 的 `primaryLabel`。
-- ❌ 的名稱「停止這一輪，不回答這些問題」（`aria-label` 與 tooltip 同一句），不加確認。
-- **tooltip 只是視覺**：Base UI 的 tooltip 不給 `role="tooltip"`、也不掛 `aria-describedby`，報讀器聽不到它。tooltip 的字不能帶 Trigger 名稱裡沒有的資訊，要聽到的寫進 `aria-label`（例：模型座「模型：X，從下一步生效，點開切換」）。
-- **原生 `title` 只能帶畫面上別處看得到的資訊**，多半與 `aria-label` 同一句：觸控與鍵盤看不到它，報讀器也不一定唸。例：右側欄分頁的 `title` 是完整路徑，面板裡看得到。現況有缺口，資訊只在 `title` 或 sr-only 裡：`features/plan/chip.tsx`（停用原因）、`features/transcript/transcript.tsx`（原因只在 sr-only）、`features/trace/turn-head.tsx` 與 `features/trace/subagent.tsx`（failure code）、`features/composer/agent-mention-chip.tsx`、`features/transcript/session-reference.tsx`。
+- **思考過程**（SG 的 `Reasoning`）：原生 `<summary>`，不另加 role、`aria-expanded`；展開與否由瀏覽器報。名稱就是標題：「思考中」「思考了 N 秒」或「思考過程」。推理不進 polite 區唸（狀態列已經唸「執行中」）。
+- **狀態列執行中那一列**（SG 的 `TurnStatus`）：
+  - live region 是 `features/status/line.tsx` 包在外面的 `<div role="status">`。vendor 的兩處 `role="status"` 由 patch `0023` 拿掉：按鈕上那處還會蓋掉按鈕角色。
+  - 字固定「執行中…」，不跟著 glyph 的樣子換：換一次就唸一次。
+  - 經過時間放在 live region 外、`aria-hidden`。不接 SG 的經過時間、token 數與 children：它們都在那一列裡，會被一起唸。
+- **輸入框**：
+  - 名稱「要說的話」（`<label for="prompt">`）。
+  - 送出的說明是 sr-only 的一段，掛在 `aria-describedby`：平常「Enter 送出」，跑著時「Enter 排隊・⌘/Ctrl Enter 插話」（`features/composer/submit-mode.ts`）。
+  - `/` 與 @ 選單開著時，輸入框帶 `aria-controls`（清單）與 `aria-activedescendant`（目前那一項）。
+  - 主按鈕的名稱是「送出」「排隊送出」「插話送出」「停止」之一，照 dsh 的 `primaryLabel`。
+- ❌ 的名稱是「停止這一輪，不回答這些問題」（`aria-label` 與 tooltip 同一句），不加確認。
+- **tooltip 只是視覺**：Base UI 的 tooltip 不給 `role="tooltip"`，也不掛 `aria-describedby`，報讀器聽不到它。tooltip 的字不能帶 Trigger 名稱裡沒有的資訊；要聽到的寫進 `aria-label`。例：模型座「模型：X，從下一步生效，點開切換」。
+- **原生 `title` 只能帶畫面上別處看得到的資訊**，例如與 `aria-label` 同一句：觸控與鍵盤看不到它，報讀器也不一定唸。例：右側欄分頁的 `title` 是完整路徑，面板裡看得到。
 - **英文報讀字串全換中文**（Messages、Scroll to end、Question X of Y、Toggle Sidebar、Close、Sidebar、sonner 的 Notifications）。
 
 ## 9. 版面與 RWD
