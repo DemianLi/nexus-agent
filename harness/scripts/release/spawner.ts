@@ -21,10 +21,7 @@ export { SPAWNER_PATH };
 /** 擁有執行檔的兩個 package：授權與 crate 清單是兩者的聯集。 */
 export const NATIVE_PACKAGES = ['nexus-sandbox-spawner', 'nexus-host'] as const;
 
-/**
- * 產物裡的原生執行檔，全部放在同一個目錄：啟動器在監督行程旁邊找宿主與組合行程（`process-launcher.ts`），
- * 位置與那邊的常數一致由測試釘住。`pkg` 是 `Cargo.lock` 裡的 package，版本取自它。
- */
+/** `pkg` 是 `Cargo.lock` 裡的 package，版本取自它。 */
 export const NATIVE_BINARIES = [
   { path: SPAWNER_PATH, label: '沙箱 spawner', pkg: 'nexus-sandbox-spawner' },
   { path: 'native/nexus-supervisor', label: '監督行程', pkg: 'nexus-sandbox-spawner' },

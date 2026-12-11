@@ -75,7 +75,7 @@ runs:
       run: |
         uname -r
         cat /sys/kernel/security/lsm
-    # fmt 紅了 clippy 照樣跑：一輪看得到兩邊的輸出。根是 package，cargo 預設只動它，所以編、測、查的每個 cargo 步驟都要涵蓋整個 workspace（fmt 用 `--all`，其餘用 `--workspace`）；bundle 收兩個 package。
+    # fmt 紅了 clippy 照樣跑：一輪看得到兩邊的輸出。根是 package，cargo 預設只動它，所以編、測、查的每個 cargo 步驟都要涵蓋整個 workspace（fmt 用 `--all`，其餘用 `--workspace`）。
     - name: 格式
       if: inputs.test == 'true'
       shell: bash

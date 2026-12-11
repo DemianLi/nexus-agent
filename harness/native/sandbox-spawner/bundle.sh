@@ -3,8 +3,6 @@
 # bundle 的形狀與產物裡的檢查在 harness/scripts/release/spawner.ts。
 #
 # 用法：在這個目錄、`cargo build --release --locked --workspace --target "$(uname -m)-unknown-linux-musl"` 之後跑 `./bundle.sh <輸出目錄>`。
-# 連進執行檔的 crate 用 `cargo tree -p nexus-sandbox-spawner -p nexus-host -e normal,no-proc-macro` 收（兩個 package 的聯集），授權檔從 cargo 的 registry 原始碼複製；
-# 標準函式庫的版權說明從工具鏈複製；musl 與 LLVM libunwind 的授權原文從 licenses/ 複製。
 set -eu
 
 out=$1

@@ -293,22 +293,12 @@ function component(
   return { ...base, hashes: integrityToHashes(integrity) };
 }
 
-/** 執行檔與標準函式庫的 purl 名（不含版本）。 */
 const binaryPurl = (path: string): string => `pkg:generic/${basename(path)}`;
 const RUST_STD_PURL = 'pkg:generic/rust-std';
 
 /** 標準函式庫的授權（工具鏈的 `COPYRIGHT-library.html`）。 */
 const RUST_STD_LICENSE = 'MIT OR Apache-2.0';
 
-/**
- * 產物裡有 spawner 時，每支在場的原生執行檔與標準函式庫、C 函式庫、連進去的 crate 的元件；沒有就是空的。
- *
- * @param root - 產物根。
- * @param lockText - spawner 的 `Cargo.lock` 全文。
- * @param channel - 標準函式庫的版本。
- * @param firstPartyLicense - 執行檔本身的授權。
- * @throws `Cargo.lock` 沒有 spawner 自己、有讀不出 name 或 version 的 `[[package]]`，或連進去的 crate 沒有 checksum。
- */
 function spawnerComponents(
   root: string,
   lockText: string,
@@ -567,7 +557,7 @@ function licenseText(entry: CycloneDxLicense): string {
 
 /**
  * spawner 那一側審過的非寬鬆授權：purl（不含版本）對到它唯一放行的授權字串。LLVM libunwind 由 #1827 D62 審過；換一個授權、
- * 或別的元件帶同樣的授權，都照樣報。crate 那幾條是 `spawner.ts` 的 `REVIEWED_CRATE_LICENSES`（#3956）。
+ * 或別的元件帶同樣的授權，都照樣報。
  */
 const REVIEWED_NATIVE_LICENSES: ReadonlyMap<string, string> = new Map([
   ['pkg:generic/llvm-libunwind', 'Apache-2.0 WITH LLVM-exception'],

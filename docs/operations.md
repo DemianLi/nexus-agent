@@ -1622,8 +1622,8 @@ CI 的 `packed-install` 也做同一件事，跑在這幾種時候：
   - 第三方套件的 `hashes` 取自閉包 lockfile 的 integrity，也就是 npm registry 上那個 `.tgz` 的 SHA-512。
     拿來對弱點資料庫或 registry 都對得上，但**不能**拿主機上解開的檔案重算出來。
   - 我們自己的套件（`@nexus/*`）lockfile 不記 integrity，所以沒有 `hashes`。它們的版本與內容跟 tarball 一起由 `.sha256` 釘住；授權取 repo 根的 `LICENSE`（MIT）。
-  - 沙箱 spawner 的 crate 帶 `Cargo.lock` 記的 checksum，也就是 crates.io 上那個 `.crate` 檔的 SHA-256，一樣不能拿主機上的檔重算。
-  - spawner 執行檔本身帶它的 SHA-256，可以直接用 `sha256sum native/nexus-sandbox-spawner` 對。
+  - 原生執行檔連進去的 crate 帶 `Cargo.lock` 記的 checksum，也就是 crates.io 上那個 `.crate` 檔的 SHA-256，一樣不能拿主機上的檔重算。
+  - 四支原生執行檔各帶自己的 SHA-256，可以直接用 `sha256sum native/nexus-sandbox-spawner`（其餘三支同法）對。
 - **缺口：擋得住損壞，擋不住惡意替換。** `.sha256` 與 SBOM 跟 tarball 從同一個 Release 頁面下載。能換掉 tarball 的人，也換得掉其他幾個檔，雜湊照樣對得上。
   產物簽章不在這張（#1545 Q3 (a)），併進企業決議 §八 的發行金鑰（[#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 第二版）。
 
@@ -1957,7 +1957,7 @@ nexus-agent serve --process-model per-thread
 - **只在 Linux 起得來**，其他平台起動就停下來講原因。
 - 監督行程找不到就停：省略 `supervisorBinary` 時從 harness 的位置往上找 `native/nexus-supervisor`；原始碼樹裡放在 `harness/native/nexus-supervisor`，放在 repo 根或更上層的舊位置（搬到 `harness/` 之前）會報錯、不會被用。離線包帶它與它旁邊的宿主 `nexus-host`（`native/`，見〈宿主 `nexus-host`〉），不必寫 `supervisorBinary`。
 - **執行檔不能帶 setuid／setgid，node 行程不能帶 capability**（例如對 node 做過 `setcap cap_net_bind_service`）。監督行程替子行程設了「父行程死了就跟著死」（`PR_SET_PDEATHSIG`），這兩種情形下核心在 exec 時會把它清掉，監督行程被 `SIGKILL` 時就留下孤兒，所以起動時查到就拒起。capability 是看 serve 自己行程的 `CapPrm`，以 root 跑時不查（root 本來就有全部的 capability）；監督行程執行檔上的 file capability 查不到、**不擋**，不要對它做 `setcap`。要綁 1024 以下的 port，放在反向代理後面（見〈放在反向代理後面〉）。
-- `composition`（布林，預設 `false`）**是測試路徑用的開關，出貨不開**；出貨的切換見 [#3383](https://github.com/DemianLi/nexus-agent/issues/3383)。`true` 時啟動器在 `supervisorBinary` 旁邊找 `nexus-composition`，給監督行程帶 `--composition`，每條對話起一對（組合行程加葉子）；旁邊沒有這一支就拒起。**關著（省略也是關）時給監督行程的命令列與沒有這個鍵時逐字相同。**只在 `per-thread` 下有作用。離線包帶 `nexus-composition`（`native/`）。
+- `composition`（布林，預設 `false`）**是測試路徑用的開關，出貨不開**；出貨的切換見 [#3383](https://github.com/DemianLi/nexus-agent/issues/3383)。`true` 時啟動器在監督行程旁邊找 `nexus-composition`，給監督行程帶 `--composition`，每條對話起一對（組合行程加葉子）；旁邊沒有這一支就拒起。**關著（省略也是關）時給監督行程的命令列與沒有這個鍵時逐字相同。**只在 `per-thread` 下有作用。離線包帶 `nexus-composition`（`native/`）。
   - 開著而且啟動器解得出會話日誌根時，會話日誌由組合行程寫（[#2571](https://github.com/DemianLi/nexus-agent/issues/2571)）：讀、續接與舊版遷移照舊在對話行程，磁碟上的位元組相同。併批窗口固定 10 ms，`session-persistence` 的 `windowMs` 這時不生效。組合行程不在了，這條對話之後的事件寫不進去。
   - 開著時，`contract: 'v2'` 的列（出貨的函式插件都是）不經 Cordis，而是核心掛在葉子上（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：啟動器把一棵沒有列、只寫了宿主提供哪些服務的期望樹寫成 harness home 的 `composition-tree.json`，給組合行程 `--tree <檔>`，給對話行程 `--kernel`；這些列由 serve 每次讀清單時整份經葉子對組合行程的 `tree` 呼叫送去，組合行程用內核的 `commit` 提交（先掛後卸，候選不健康就整次被拒），回覆在提交結束才送。每一列帶清單上的 `config`；整次被拒時這幾列判成掉了（掉在 `apply`，訊息是內核給的原因），記不記 `failed` 照〈被拒絕、掛不上、自己停用也進紀錄〉的規則。沒有 `manifest` 的插件照舊走相容層。宿主提供的服務是 `tools`、`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`、`projections`、`skillSources`、`commands`、`memory`：期望樹檔的 `host` 列這九項；清單掛著落盤時另有 `sessionDurability`，不寫進檔，由 `tree` 每次帶上。v2 的列拿到的這些 handle 都接在對話行程自己持有的物件上：讀的方法取 `LeafTree.hostService`，登記的方法經 `LeafTree.adoptKernel*`，登記者是那一列；這個模式的對話行程不建 Cordis 的 `Context` 與插件樹，不是 `v2` 的函式插件列判成掉了。組合行程收尾（stdin 讀到 EOF 或 SIGTERM）時，葉子還連著就先對它發 `dispose`、等回報，最多 5 秒；監督行程只在葉子已經不在時才關組合行程的 stdin，所以經監督行程收尾時沒有東西要卸。私有根孤兒暫存的背景清掃在這個模式下登記在 serve 自己的收尾清單上，不掛在 Cordis 的 effect 上。
   - 開著時，MCP 由組合行程代發（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，細節見 `docs/host-mcp.md`〈組合行程代發〉）：啟動器把清單上的 MCP 列寫進宿主清單 `mcp` 那一列的 `servers` 表，對話行程送出去的只有名字，宿主照表連、自己讀憑證。**憑證只取受管憑證檔**（`<home>/.credentials.yaml`，格式見〈金鑰放哪裡〉），不讀啟動環境與 `.env`：沒寫進受管檔的憑證，那一個 server 連不上，錯誤指名那把憑證。stdio 的 server 由宿主照表包守衛或沙箱起（見 `host-mcp.md`〈stdio 的包裝〉）。

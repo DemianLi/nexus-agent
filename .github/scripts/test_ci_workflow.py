@@ -962,7 +962,9 @@ class SandboxSpawner(unittest.TestCase):
         self.assertEqual(download['with']['name'], 'sandbox-spawner-linux-x64')
         steps = {s.get('name'): s for s in job['steps']}
         self.assertIn('--spawner "$RUNNER_TEMP/spawner"', steps['打包']['run'])
-        # per-thread 要照產物自己的執行檔起（#3956）：不拿別處的監督行程。
+
+    def test_packed_install_verifies_with_the_shipped_supervisor(self) -> None:
+        steps = {s.get('name'): s for s in self.ci['jobs']['packed-install']['steps']}
         self.assertNotIn('--supervisor', steps['在 repo 外解開並驗證']['run'])
 
     def test_bundle_ships_every_native_binary(self) -> None:

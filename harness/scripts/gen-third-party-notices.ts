@@ -636,12 +636,6 @@ LGPL 3.0 的全文與它引用的 GPL 3.0 全文放在產物的 [\`licenses/LGPL
 `;
 }
 
-/**
- * 原生執行檔那一段：`Cargo.lock` 裡四支執行檔用得到的每一個外部 crate，加上標準函式庫（版本取自 `rust-toolchain.toml`）。
- *
- * @throws `SPAWNER_CRATES` 跟 `Cargo.lock` 對不上、連進執行檔的 crate 不是寬鬆授權、`Cargo.lock` 有讀不出 name 或 version 的
- *   `[[package]]`，或 `rust-toolchain.toml` 讀不出 channel。
- */
 function renderSpawnerCrates(): string {
   const lock = readFileSync(join(ROOT, SPAWNER_LOCK), 'utf8');
   const problems = spawnerCrateProblems(lock);

@@ -829,7 +829,6 @@ function childCommandLines(pid: number): string[] {
   return lines;
 }
 
-/** `pid` 自己的命令列（`/proc`，只在 Linux）；行程走了是空字串。 */
 function commandLine(pid: number): string {
   try {
     return readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8')
@@ -841,7 +840,6 @@ function commandLine(pid: number): string {
   }
 }
 
-/** 步驟 7：以 `per-thread` 起已安裝的 `lib/serve.js`，home 另開一份（不跟步驟 6 共用）。 */
 async function smokeInstalledPerThread(
   root: string,
   work: string,

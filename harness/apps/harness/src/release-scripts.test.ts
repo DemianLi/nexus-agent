@@ -322,7 +322,6 @@ function goodTree(root: string): void {
   put('node_modules/.pnpm/@vscode+ripgrep@1.18.0/node_modules/@vscode/ripgrep/lib/index.js', '');
   put(RG_BINARY, '');
   chmodSync(join(root, RG_BINARY), 0o755);
-  // 四支原生執行檔：x64 的 static-pie，連進去的 crate、C 函式庫與標準函式庫各有授權全文。
   mkdirSync(dirname(join(root, SPAWNER_PATH)), { recursive: true });
   for (const { path } of NATIVE_BINARIES) {
     writeFileSync(join(root, path), elf(62));
@@ -675,7 +674,6 @@ describe('沙箱 spawner 的 crate 清單', () => {
       expect(lockedCrates(lock).map((entry) => entry.name)).toContain(own);
       expect(listed).not.toContain(own);
     }
-    // 只有宿主用到的相依也在名單上（#3956：它的授權要出貨）。
     expect(listed).toContain('serde_json');
     expect(new Set(listed)).toEqual(new Set(SPAWNER_CRATES.map((entry) => entry.name)));
   });
