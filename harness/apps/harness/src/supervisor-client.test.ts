@@ -470,6 +470,32 @@ describe('stop-admission', () => {
     expect(h.sent).toEqual([{ type: 'admission-stopped' }]);
   });
 
+  it('onStopAdmission 回的 Promise 落定之前不回 admission-stopped', async () => {
+    let finish!: () => void;
+    const h = harness(undefined, {
+      onStopAdmission: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    h.emit({ type: 'stop-admission' });
+    await tick();
+    expect(h.sent).toEqual([]);
+    finish();
+    await tick();
+    expect(h.sent).toEqual([{ type: 'admission-stopped' }]);
+  });
+
+  it('onStopAdmission 失敗照樣回，不讓監督行程等到逾時', async () => {
+    const h = harness(undefined, {
+      onStopAdmission: () => Promise.reject(new Error('關不掉')),
+    });
+    h.emit({ type: 'stop-admission' });
+    await tick();
+    expect(h.sent).toEqual([{ type: 'admission-stopped' }]);
+    expect(h.warnings).toEqual([expect.stringContaining('關不掉')]);
+  });
+
   it('沒給 onStopAdmission 也照回', async () => {
     const h = harness();
     h.emit({ type: 'stop-admission' });
