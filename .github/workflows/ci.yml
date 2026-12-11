@@ -58,7 +58,7 @@ permissions:
 #         ├─ spawner-arm64 ────┤   sandbox-spawner-arm64，只在合併後完整一輪：arm64 的 spawner 只編、只測，不出貨（#1946）
 #         ├─ e2e-single ───────┤   只在合併後完整一輪：真瀏覽器 e2e（#1602）
 #         │  └ e2e-native ─────┤   接在 e2e-single 後面：同一套換成 native agent loop 再跑一輪、上傳截圖（#2358）。e2e-single 紅了照跑
-#         └─ e2e-per-thread ───┘   只在合併後完整一輪：真瀏覽器 e2e 換成 per-thread 行程模型再跑一輪（#2341）
+#         └─ e2e-per-thread ───┘   只在合併後完整一輪：真瀏覽器 e2e 換成 per-thread 行程模型再跑一輪，接著跑代表檔的 per-thread 步（#2341）
 #
 # job 數是有代價的：免費額度同時只跑 20 個 job。全跑一輪的峰值是中間那一段：
 # static 1 ＋ typecheck 1 ＋ test-packages 1 ＋ test-web 1 ＋ test-harness 4 ＋ node-compat 1（`max-parallel: 1`，兩格依序跑）
@@ -598,20 +598,7 @@ jobs:
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      - name: per-thread 跑 embed/serve-login
-        if: inputs.full
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login.test.ts --testTimeout=60000
-        env:
-          NEXUS_E2E_PROCESS_MODEL: per-thread
-          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      - name: per-thread 跑 serve-ops-endpoints
-        if: inputs.full
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-ops-endpoints.test.ts --testTimeout=60000
-        env:
-          NEXUS_E2E_PROCESS_MODEL: per-thread
-          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       # 設定錯在 per-thread 下也要起不來（#3851）：這幾類只在前台起動時才驗，第一個前台起動就失敗時監督行程要整台結束，不一直重起它。
-      # 逾時要比 fixture 等起好的 60 秒短：fixture 等滿 60 秒也會帶整段 stderr 拒絕，訊息一樣對得上斷言，serve 卡住不結束就會被當成綠。
       - name: per-thread 跑設定錯起不來
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login src/serve-ops-endpoints src/serve-browser-auth src/permission-wire -t '起不來|啟動失敗|起動當下失敗' --testTimeout=30000
         env:
@@ -680,14 +667,15 @@ jobs:
         run: pnpm --filter @nexus/web --fail-if-no-match run test:e2e
 
   # 真瀏覽器 e2e 換成 per-thread 行程模型（#2341）：serve 由監督行程起前台與每條 thread 的對話行程，瀏覽器從前台的 port 打。
-  # 跟 e2e-single 同一套測試、同樣的前置建置、同樣只在合併後完整一輪跑；另開 job、不接在 e2e-single 後面，兩輪才同時跑。
+  # 跟 e2e-single 同一套測試、同樣的前置建置、同樣只在合併後完整一輪跑；另開 job、不接在 e2e-single 後面，兩輪才同時跑。瀏覽器那一步之後接代表檔的 per-thread 步。
   # 監督行程在這台機器上用 spawner 那個 action 編（同一個 crate）。
   e2e-per-thread:
     name: e2e (per-thread)
     needs: plan
     if: inputs.full
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 慢的託管機器上這個 job 要約 29 分鐘（#2341）。
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       # 只要 release 的監督行程：Rust 的 fmt、clippy 與測試 sandbox-spawner 那個 job 已經對同一份跑過（#2809）。
@@ -701,6 +689,60 @@ jobs:
           pnpm --filter @nexus/web --fail-if-no-match run build
       - name: 真瀏覽器 e2e（per-thread）
         run: pnpm --filter @nexus/web --fail-if-no-match run test:e2e
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      - name: per-thread 跑 embed/serve-login
+        if: inputs.full && !cancelled()
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login.test.ts --testTimeout=60000
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      - name: per-thread 跑 serve-ops-endpoints
+        if: inputs.full && !cancelled()
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-ops-endpoints.test.ts --testTimeout=60000
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      # per-thread 下瀏覽器打的是前台行程的 port，身分在那裡驗。
+      - name: per-thread 跑 serve-browser-auth
+        if: inputs.full && !cancelled()
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-browser-auth.test.ts --testTimeout=60000
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      # per-thread 下插件快照多一層 `process-model` 的 patch，這一檔有另一組斷言。
+      - name: per-thread 跑 serve-plugin-journal
+        if: inputs.full && !cancelled()
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-plugin-journal.test.ts --testTimeout=60000
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      # @ 活著的 thread 在 per-thread 下讀不到別的行程的記憶體，快照取盤上那份。
+      - name: per-thread 跑 serve-session-references
+        if: inputs.full && !cancelled()
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-session-references.test.ts --testTimeout=60000
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      # per-thread 下分叉的來源與子 thread 各在自己的對話行程。
+      - name: per-thread 跑 serve-thread-fork
+        if: inputs.full && !cancelled()
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork.test.ts --testTimeout=60000
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      # 每條 thread 在自己的行程組裝，重讀清單與試組的次數按行程分開斷言。
+      - name: per-thread 跑 serve-thread-reread
+        if: inputs.full && !cancelled()
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-reread.test.ts --testTimeout=60000
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      # 整組在 per-thread 下 skip（跨行程拿不到 `stopAdmission`），現在什麼都沒驗；skip 拿掉時這一步就開始跑。
+      - name: per-thread 跑 goal-server-closing-wire
+        if: inputs.full && !cancelled()
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/goal-server-closing-wire.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
