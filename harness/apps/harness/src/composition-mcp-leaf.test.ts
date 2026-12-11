@@ -1,8 +1,3 @@
-/**
- * 組合模式的葉子不自己起 stdio MCP（#3964）：mcp 那一列拿組合模式固定的那一份介面（`compositionMcpInterface`），宣告了 `sandbox`
- * 的 stdio 列只向宿主送名字；沒有宿主門面時不連線，不退回在葉子的行程裡直接起。server 是一支一起來就寫標記檔的 node，量的是有沒有起過。
- */
-
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

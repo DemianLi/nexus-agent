@@ -215,10 +215,7 @@ const COMPOSITION_HOST_ROW: McpHostRowBuilder = Object.assign(
   { sandboxedByHost: true as const },
 );
 
-/**
- * @returns 組合模式下 mcp 那一列經 `consumes` 取的介面：宿主列只交 `serverName`、標 `sandboxedByHost`（沙箱與守衛都在宿主做，
- *   葉子不包、也不自己起 stdio server）；憑證每個引用回占位值；連線池、沙箱包裝、守衛與別的名字是 `undefined`。跟 thread 物件無關。
- */
+/** @returns 組合模式下 mcp 那一列取的介面值：只有宿主列（標 `sandboxedByHost`）與憑證（占位值）有值，其餘名字是 `undefined`。 */
 export function compositionMcpInterface(name: string): unknown {
   if (name === MCP_HOST_ROW_SERVICE) return COMPOSITION_HOST_ROW;
   if (name === MCP_CREDENTIALS_SERVICE) return { resolve: () => CREDENTIAL_HELD_BY_HOST };

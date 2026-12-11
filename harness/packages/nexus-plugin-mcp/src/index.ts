@@ -99,9 +99,8 @@ export const DEFAULT_LIVENESS_TIMEOUT_MS = 15_000;
 export const MAX_LIVENESS_TIMEOUT_MS = 2_147_483_647;
 
 /**
- * {@link MCP_HOST_ROW_SERVICE} 收到的東西：連線之前已經照沙箱包過的設定，與解析好的憑證。
- *
- * `sandboxedByHost: true` 的宿主列只送名字、沙箱與守衛由宿主包（組合模式）：{@link mountServer} 不包，走不了宿主就不連線。
+ * {@link MCP_HOST_ROW_SERVICE} 收到的東西：這一列連線用的設定與解析好的憑證。設定在沒標 `sandboxedByHost` 時已經照沙箱包過；
+ * 標了 `sandboxedByHost: true` 的宿主列只送名字、沙箱與守衛由宿主包（組合模式），收到的是沒包過的設定，走不了宿主就不連線。
  */
 export type McpHostRowBuilder = ((
   config: McpConfig,
@@ -326,31 +325,16 @@ export async function mountServer(
   thread.onDispose(() => {
     reserved.delete(serverName);
   });
-  // 掛了 `MCP_HOST_ROW_SERVICE`（per-thread，#3000）就經宿主：連線在宿主那邊，整台一份；這一側向宿主門面 `open` 一份綁定，其餘（工具、核准、資源）照舊。
   // 門面由 harness 給：thread 組裝時是接著宿主的那一個；啟動時的試組（前台與對話行程都有）給的是不連線的門面，`open` 當場回空清單，只驗這一列的設定。
   const hostBridge = thread.services.get(MCP_HOST_BRIDGE_SERVICE) as HostCaller | undefined;
-  // 包裝在連線、池之前：之後就是一條 command 換過的 stdio 設定，後面的路徑不必知道沙箱。宿主自己包的列（組合模式）這裡不包，走不了宿主就不連。
-  // 宿主列的取用也在這裡：被拒（例如葉子沒接上內核的授權）同包不了，收成警告。
-  let row: McpHostRowBuilder | undefined;
-  let config: McpConfig;
-  try {
-    row = await hosts[MCP_HOST_ROW_SERVICE]?.forThread(thread);
-    if (row?.sandboxedByHost !== true) {
-      config = await wrapStdio(
-        declared,
-        await hosts[MCP_SANDBOX_SERVICE]?.forThread(thread),
-        await hosts[MCP_GUARD_SERVICE]?.forThread(thread),
-      );
-    } else if (hostBridge !== undefined) {
-      config = declared;
-    } else {
-      throw new Error('這一列的沙箱與守衛由宿主包，沒有宿主門面就不連線');
-    }
-  } catch (error) {
-    unreachable(thread, declared, error);
-    return;
-  }
-  const hostRow = row;
+  const prepared = await hostRowAndConfig(thread, declared, hosts, hostBridge).catch(
+    (error: unknown) => {
+      unreachable(thread, declared, error);
+      return undefined;
+    },
+  );
+  if (prepared === undefined) return;
+  const { row: hostRow, config } = prepared;
   const throughHost = hostRow !== undefined && hostBridge !== undefined;
   // 有人可以回答才宣告 elicitation 能力；沒人提供 channel 就是沒有答題者（同 ask-user，#669）。
   const channel = thread.services.get(CHANNEL_SERVICE) as ApprovalChannel | undefined;
@@ -500,6 +484,32 @@ export async function mountServer(
     // 期限到了還在握手的嘗試，見 `@nexus/mcp-pool` 的 `supervisor.ts` 偏離 6。
     await supervisor.dispose();
   });
+}
+
+/**
+ * 這一列的宿主列與連線用的設定。宿主列標了 `sandboxedByHost` 就原樣用 `declared`、要有門面；否則照 {@link wrapStdio} 包。
+ *
+ * @throws 宿主介面的取用被拒；包不了；宿主列標了 `sandboxedByHost` 而沒有宿主門面。
+ */
+async function hostRowAndConfig(
+  thread: ToolThread,
+  declared: McpConfig,
+  hosts: McpHostInterfaces,
+  hostBridge: HostCaller | undefined,
+): Promise<{ readonly row: McpHostRowBuilder | undefined; readonly config: McpConfig }> {
+  const row = await hosts[MCP_HOST_ROW_SERVICE]?.forThread(thread);
+  if (row?.sandboxedByHost !== true) {
+    const config = await wrapStdio(
+      declared,
+      await hosts[MCP_SANDBOX_SERVICE]?.forThread(thread),
+      await hosts[MCP_GUARD_SERVICE]?.forThread(thread),
+    );
+    return { row, config };
+  }
+  if (hostBridge === undefined) {
+    throw new Error('這一列的沙箱與守衛由宿主包，沒有宿主門面就不連線');
+  }
+  return { row, config: declared };
 }
 
 /** 宣告了 `sandbox` 的 stdio 換成包過的，宿主沒給包裝就拋，不退回直接起。沒宣告的 stdio 交給 guard，包不了原樣回；非 stdio 原樣回。 */
