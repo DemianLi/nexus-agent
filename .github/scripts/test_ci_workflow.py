@@ -1161,7 +1161,6 @@ class SandboxSpawner(unittest.TestCase):
         self.assertEqual(steps['讀 runner image 版本']['run'].strip(), self.steps['讀 runner image 版本']['run'].strip())
 
     def test_the_host_is_its_own_package_and_the_spawner_keeps_two_dependencies(self) -> None:
-        """宿主在 workspace 的另一個 package（#2570）：它的相依不進 spawner 這個 package，編、測、查的每個 cargo 步驟都要涵蓋整個 workspace。"""
         native = ROOT / 'harness' / 'native' / 'sandbox-spawner'
         root = (native / 'Cargo.toml').read_text(encoding='utf-8')
         self.assertIn('[workspace]\nmembers = ["host"]\n', root)
