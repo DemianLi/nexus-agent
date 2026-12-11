@@ -95,6 +95,7 @@ struct Options {
     /// 最先起的幾個前台不連進來，依序直接以這些碼結束（[`Harness::front_exits_next_with`]）；不是空的，`Harness::start` 就不等前台連進來。
     front_exits: Vec<i32>,
     write_roots: Vec<&'static str>,
+    shared_write: Option<&'static str>,
     /// 假對話行程的 `--log-dir`：測試目錄底下的名字。它在規則底下跑，要寫得進去就得是 `write_roots` 之一。
     log_dir: Option<&'static str>,
 }
@@ -117,6 +118,7 @@ impl Default for Options {
             composition: None,
             front_exits: Vec::new(),
             write_roots: Vec::new(),
+            shared_write: None,
             log_dir: None,
         }
     }
@@ -168,6 +170,11 @@ impl Harness {
             let root = dir.join(name);
             std::fs::create_dir_all(&root).unwrap();
             cmd.arg("--conversation-write").arg(&root);
+        }
+        if let Some(name) = options.shared_write {
+            let root = dir.join(name);
+            std::fs::create_dir_all(&root).unwrap();
+            cmd.arg("--shared-write").arg(&root);
         }
         if let Some(name) = options.log_dir {
             cmd.arg("--conversation-arg").arg("--log-dir");
@@ -298,7 +305,17 @@ impl Harness {
         self.request(&FrontRequest::Ensure {
             thread_id: thread.as_bytes().to_vec(),
             open,
+            shared_root: false,
         });
+    }
+
+    fn up_shared(&mut self, thread: &str) -> PathBuf {
+        self.request(&FrontRequest::Ensure {
+            thread_id: thread.as_bytes().to_vec(),
+            open: OpenMode::Run,
+            shared_root: true,
+        });
+        self.up_of(thread)
     }
 
     fn release(&mut self, thread: &str) {
@@ -2545,6 +2562,7 @@ fn a_front_whose_first_frame_is_not_a_matching_hello_stops_everything_with_3() {
         FrontRequest::Ensure {
             thread_id: b"a".to_vec(),
             open: OpenMode::Run,
+            shared_root: false,
         },
     ];
     for first in wrong {
@@ -5438,6 +5456,136 @@ fn a_conversation_can_only_write_its_write_roots_its_tmpdir_and_sockets_in_the_r
             .iter()
             .any(|line| line.contains("conversation-landlock")));
     }
+}
+
+fn legacy_options(extra: Vec<&'static str>) -> Options {
+    Options {
+        write_roots: vec!["w"],
+        shared_write: Some("ws"),
+        log_dir: Some("w"),
+        extra,
+        ..Options::default()
+    }
+}
+
+#[test]
+fn only_a_shared_root_thread_can_write_the_shared_dir_and_it_never_takes_a_warm_one() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(legacy_options(vec!["--warm", "1"]));
+    let (w, ws) = (h.dir.join("w"), h.dir.join("ws"));
+    let warm = h.dir.join("run/c1.sock");
+    assert!(
+        wait_until(|| log_in(&w, &warm)
+            .iter()
+            .any(|line| line.starts_with("pid "))),
+        "預熱的沒起來"
+    );
+
+    let old = h.up_shared(&format!("old,write:{}/old", ws.display()));
+    assert_ne!(old, warm);
+    assert_eq!(
+        logged_outcome(&w, &old, &format!("write {}/old ", ws.display())),
+        "ok"
+    );
+
+    let new = h.up(&format!("new,write:{}/new", ws.display()));
+    assert_eq!(new, warm);
+    assert_eq!(
+        logged_outcome(&w, &new, &format!("write {}/new ", ws.display())),
+        EACCES
+    );
+    assert!(!ws.join("new").exists());
+}
+
+#[test]
+fn a_shared_root_thread_takes_the_slot_of_a_warm_conversation_when_full() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(legacy_options(vec!["--warm", "1", "--capacity", "1"]));
+    let w = h.dir.join("w");
+    let warm = h.dir.join("run/c1.sock");
+    assert!(
+        wait_until(|| log_in(&w, &warm)
+            .iter()
+            .any(|line| line.starts_with("pid "))),
+        "預熱的沒起來"
+    );
+    assert_eq!(h.up_shared("old"), h.dir.join("run/c2.sock"));
+    let line = h.audit_line("\"cause\":\"evicted\"");
+    assert!(line.contains("\"thread\":\"\""), "{line}");
+    let err = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
+    assert!(!err.contains("後再補"), "{err}");
+}
+
+#[test]
+fn without_landlock_a_shared_root_thread_still_takes_the_warm_one() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        env: vec![("NEXUS_SPAWNER_TEST_ABI_CAP", PathBuf::from("0"))],
+        ..legacy_options(vec!["--warm", "1"])
+    });
+    let w = h.dir.join("w");
+    let warm = h.dir.join("run/c1.sock");
+    assert!(
+        wait_until(|| log_in(&w, &warm)
+            .iter()
+            .any(|line| line.starts_with("pid "))),
+        "預熱的沒起來"
+    );
+    assert_eq!(h.up_shared("old"), warm);
+}
+
+#[test]
+fn without_the_shared_write_flag_a_shared_root_thread_still_takes_the_warm_one() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        shared_write: None,
+        ..legacy_options(vec!["--warm", "1"])
+    });
+    let w = h.dir.join("w");
+    let warm = h.dir.join("run/c1.sock");
+    assert!(
+        wait_until(|| log_in(&w, &warm)
+            .iter()
+            .any(|line| line.starts_with("pid "))),
+        "預熱的沒起來"
+    );
+    assert_eq!(h.up_shared("old"), warm);
+}
+
+#[test]
+fn a_shared_root_thread_does_not_take_a_warm_pair() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        composition: paired().composition,
+        ..legacy_options(vec!["--warm", "1", "--capacity", "1"])
+    });
+    let w = h.dir.join("w");
+    let leaf = h.dir.join("run/c1.l.sock");
+    assert!(
+        wait_until(|| !log_in(&w, &leaf).is_empty()),
+        "預熱的葉子沒起來"
+    );
+    assert_eq!(h.up_shared("old"), h.dir.join("run/c2.sock"));
+    let err = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
+    assert!(err.contains("收掉預熱的組合行程"), "{err}");
+}
+
+#[test]
+fn without_a_shared_dir_the_flag_changes_nothing() {
+    let mut h = harness_with(vec!["--warm", "1"]);
+    let warm = h.dir.join("run/c1.sock");
+    assert!(wait_until(|| log(&warm).len() == 1), "預熱的沒起來");
+    assert_eq!(h.up_shared("old"), warm);
 }
 
 #[test]

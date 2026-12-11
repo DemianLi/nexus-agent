@@ -1,24 +1,24 @@
 {
-  "protocolVersion": 10,
+  "protocolVersion": 11,
   "frontExitStart": 78,
   "conversationCommands": [
     {
       "value": {
         "type": "hello",
-        "version": 10,
+        "version": 11,
         "token": "00112233445566778899aabbccddeeff",
         "modelRequests": 0
       },
-      "hex": "770a00000020000000303031313232333334343535363637373838393961616262636364646565666600000000"
+      "hex": "770b00000020000000303031313232333334343535363637373838393961616262636364646565666600000000"
     },
     {
       "value": {
         "type": "hello",
-        "version": 10,
+        "version": 11,
         "token": "00112233445566778899aabbccddeeff",
         "modelRequests": 8
       },
-      "hex": "770a00000020000000303031313232333334343535363637373838393961616262636364646565666608000000"
+      "hex": "770b00000020000000303031313232333334343535363637373838393961616262636364646565666608000000"
     },
     {
       "value": {
@@ -86,18 +86,18 @@
     {
       "value": {
         "type": "hello",
-        "version": 10,
+        "version": 11,
         "runsLoop": true
       },
-      "hex": "560a00000001"
+      "hex": "560b00000001"
     },
     {
       "value": {
         "type": "hello",
-        "version": 10,
+        "version": 11,
         "runsLoop": false
       },
-      "hex": "560a00000000"
+      "hex": "560b00000000"
     },
     {
       "value": {
@@ -224,9 +224,9 @@
     {
       "value": {
         "type": "hello",
-        "version": 10
+        "version": 11
       },
-      "hex": "460a000000"
+      "hex": "460b000000"
     },
     {
       "value": {
@@ -238,17 +238,19 @@
       "value": {
         "type": "ensure",
         "threadId": "0c4f1c8e-thread",
-        "open": "run"
+        "open": "run",
+        "sharedRoot": false
       },
-      "hex": "450f00000030633466316338652d74687265616400"
+      "hex": "450f00000030633466316338652d7468726561640000"
     },
     {
       "value": {
         "type": "ensure",
         "threadId": "",
-        "open": "read-only"
+        "open": "read-only",
+        "sharedRoot": true
       },
-      "hex": "450000000001"
+      "hex": "45000000000101"
     },
     {
       "value": {
@@ -279,10 +281,10 @@
     {
       "value": {
         "type": "hello",
-        "version": 10,
+        "version": 11,
         "token": "00112233445566778899aabbccddeeff"
       },
-      "hex": "660a000000200000003030313132323333343435353636373738383939616162626363646465656666"
+      "hex": "660b000000200000003030313132323333343435353636373738383939616162626363646465656666"
     },
     {
       "value": {
@@ -444,9 +446,9 @@
     {
       "value": {
         "type": "hello",
-        "version": 10
+        "version": 11
       },
-      "hex": "6b0a000000"
+      "hex": "6b0b000000"
     },
     {
       "value": {
@@ -499,9 +501,9 @@
     {
       "value": {
         "type": "hello",
-        "version": 10
+        "version": 11
       },
-      "hex": "4b0a000000"
+      "hex": "4b0b000000"
     },
     {
       "value": {

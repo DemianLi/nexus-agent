@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   conversationWriteRoots,
+  sharedWriteRoot,
   RECORD_APPROVALS_ARG,
   takeFrontArgv,
   childExecArgv,
@@ -475,6 +476,7 @@ describe('宿主', () => {
     /** home 底下要建成目錄的名字。 */
     readonly homeDirs?: readonly string[];
     readonly patch?: string;
+    readonly projectDirs?: readonly string[];
   }): Promise<{
     home: string;
     env: NodeJS.ProcessEnv;
@@ -488,6 +490,7 @@ describe('宿主', () => {
     for (const [name, content] of Object.entries(options.projectFiles ?? {})) {
       await writeFile(join(cwd, name), content);
     }
+    for (const name of options.projectDirs ?? []) await mkdir(join(cwd, name));
     const supervisor = join(dir, 'nexus-supervisor');
     await writeFile(supervisor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await writeFile(join(dir, 'nexus-host'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -540,13 +543,14 @@ describe('宿主', () => {
     const roots = writeRootsOf(args);
     expect(roots).toEqual([
       join(home, 'thread-roots'),
-      workspaceDir,
       stash,
       join(home, 'attachments'),
       join(home, 'cache'),
     ]);
     expect(roots).not.toContain(home);
-    for (const root of roots.filter((root) => root !== workspaceDir)) {
+    expect(roots).not.toContain(workspaceDir);
+    expect(args[args.indexOf('--shared-write') + 1]).toBe(workspaceDir);
+    for (const root of roots) {
       expect(statSync(root).mode & 0o777).toBe(0o700);
     }
   });
@@ -555,10 +559,22 @@ describe('宿主', () => {
     const missing = join(temps.tempDir('process-launcher-ws-'), 'missing');
     const withMissing = await launchOnce({ argv: ['--workspace', missing] });
     expect(withMissing.thrown).toBeUndefined();
+    expect(withMissing.args).not.toContain('--shared-write');
     expect(writeRootsOf(withMissing.args)).not.toContain(missing);
     expect(existsSync(missing)).toBe(false);
     const without = await launchOnce({});
+    expect(without.args).not.toContain('--shared-write');
     expect(writeRootsOf(without.args)).toHaveLength(4);
+  });
+
+  it('launchProcessModel：相對的 --workspace 照 context.cwd 解', async () => {
+    const { thrown, args } = await launchOnce({
+      argv: ['--workspace', 'ws'],
+      projectDirs: ['ws'],
+    });
+    expect(thrown).toBeUndefined();
+    const given = args[args.indexOf('--shared-write') + 1]!;
+    expect(given.endsWith(join('project', 'ws'))).toBe(true);
   });
 
   const pluginsOf = (home: string): unknown =>
@@ -1077,7 +1093,6 @@ describe('conversationWriteRoots', () => {
       home,
       env: { NEXUS_AGENT_HOME: home },
       entries: [],
-      workspace: undefined,
       sessionLog,
     });
     expect(roots).toEqual([
@@ -1092,7 +1107,6 @@ describe('conversationWriteRoots', () => {
       home,
       env: { NEXUS_AGENT_HOME: home },
       entries: [],
-      workspace: undefined,
       sessionLog: join(home, 'cache'),
     });
     expect(same.filter((root) => root === join(home, 'cache'))).toHaveLength(1);
@@ -1104,7 +1118,6 @@ describe('conversationWriteRoots', () => {
       home,
       env: { NEXUS_AGENT_HOME: home },
       entries: [{ name: '#settings/tool-result-stash', config: { root: 'relative' } }],
-      workspace: undefined,
       sessionLog: undefined,
     });
     expect(roots).toContain(join(home, 'tool-results'));
@@ -1120,13 +1133,30 @@ describe('conversationWriteRoots', () => {
         home,
         env: { NEXUS_AGENT_HOME: home },
         entries: [{ ...entry, disabled }],
-        workspace: undefined,
         sessionLog: undefined,
       });
     expect(rootsOf(false)).toContain(custom);
     const off = rootsOf(true);
     expect(off).not.toContain(custom);
     expect(off).toContain(join(home, 'tool-results'));
+  });
+});
+
+describe('supervisorLaunch 的 sharedWrite', () => {
+  it('--workspace 是現成目錄才給寫權：沒給、不存在、是檔案都不給', async () => {
+    const dir = temps.tempDir('process-launcher-shared-');
+    const file = join(dir, 'file');
+    await writeFile(file, 'x', 'utf8');
+    expect(sharedWriteRoot(dir)).toBe(dir);
+    expect(sharedWriteRoot(undefined)).toBeUndefined();
+    expect(sharedWriteRoot(join(dir, 'missing'))).toBeUndefined();
+    expect(sharedWriteRoot(file)).toBeUndefined();
+  });
+
+  it('有給就帶 --shared-write；沒給就不帶', () => {
+    expect(supervisorLaunch(LAUNCH_INPUT).args).not.toContain('--shared-write');
+    const args = supervisorLaunch({ ...LAUNCH_INPUT, sharedWrite: '/ws' }).args;
+    expect(args[args.indexOf('--shared-write') + 1]).toBe('/ws');
   });
 });
 
@@ -1153,7 +1183,6 @@ describe('conversationWriteRoots 建不出來的目錄', () => {
       home,
       env: { NEXUS_AGENT_HOME: home },
       entries: [],
-      workspace: undefined,
       sessionLog: join(blocker, 'logs'),
     });
     expect(roots).not.toContain(join(blocker, 'logs'));

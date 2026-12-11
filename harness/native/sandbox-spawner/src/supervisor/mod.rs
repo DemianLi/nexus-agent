@@ -111,7 +111,7 @@ use composition::Composition;
 use composition::PairState;
 use memory::OomCounter;
 use process::{Chan, StderrTap};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -382,6 +382,7 @@ struct Supervisor {
     next_socket: u64,
     next_tmpdir: u64,
     conversation_abi: i32,
+    shared_threads: HashSet<Vec<u8>>,
     shutting_down: bool,
     oom: OomCounter,
     rss_poll_at: Instant,
@@ -516,6 +517,7 @@ impl Supervisor {
             next_socket: 0,
             next_tmpdir: 0,
             conversation_abi: conversation_abi(&args_conversation_write),
+            shared_threads: HashSet::new(),
             shutting_down: false,
             oom: OomCounter::open(),
             rss_poll_at: Instant::now(),
@@ -1315,7 +1317,16 @@ impl Supervisor {
                 }
             }
             match request {
-                Ok(FrontRequest::Ensure { thread_id, open }) => self.ensure(thread_id, open),
+                Ok(FrontRequest::Ensure {
+                    thread_id,
+                    open,
+                    shared_root,
+                }) => {
+                    if shared_root {
+                        self.note_shared(&thread_id);
+                    }
+                    self.ensure(thread_id, open);
+                }
                 Ok(FrontRequest::Release { thread_id }) => self.release(&thread_id),
                 Ok(FrontRequest::Approve {
                     request,
@@ -1333,6 +1344,12 @@ impl Supervisor {
                     return;
                 }
             }
+        }
+    }
+
+    fn note_shared(&mut self, thread: &[u8]) {
+        if self.args.shared_write.is_some() && self.conversation_abi >= 1 {
+            self.shared_threads.insert(thread.to_vec());
         }
     }
 
@@ -1464,6 +1481,10 @@ impl Supervisor {
 
     /// 把預熱池裡的一個指派給 `thread`，先挑已經 `ready` 的。還沒 `ready` 的等它 `ready` 再送 `bind`。
     fn take_warm(&mut self, thread: &[u8], open: OpenMode) -> bool {
+        // 預熱的起的時候沒有給 `--shared-write`，起了就加不上。
+        if self.shared_threads.contains(thread) {
+            return false;
+        }
         if self.args.composition.is_some() {
             return self.take_warm_pair(thread, open);
         }
@@ -1509,7 +1530,6 @@ impl Supervisor {
         })
     }
 
-    /// 排著的每一條都要有一個正在收、或在等 `drain` 回答的行程讓出名額：不夠就挑閒置最久的送 `drain`（只讀的先），挑不到的從最晚排進來的起回 `capacity`。
     /// 在等自己 `drain` 回答的那條與它自己的行程互抵，兩邊都不算，也不回 `capacity`。
     fn make_room(&mut self) {
         let needed = self
@@ -1529,6 +1549,10 @@ impl Supervisor {
             if let Some(composition) = leafless {
                 say!("名額滿，先收沒有葉子的組合行程 {}", composition.proc.pid);
                 composition.collect(Instant::now(), self.args.eof_grace);
+                freeing += 1;
+                continue;
+            }
+            if self.collect_warm() {
                 freeing += 1;
                 continue;
             }
@@ -1561,6 +1585,35 @@ impl Supervisor {
                 limit,
             });
         }
+    }
+
+    fn collect_warm(&mut self) -> bool {
+        let (now, grace) = (Instant::now(), self.args.eof_grace);
+        if self.args.composition.is_some() {
+            let Some(index) = self
+                .compositions
+                .iter()
+                .position(|p| self.free_warm_pair(p))
+            else {
+                return false;
+            };
+            let composition = &mut self.compositions[index];
+            say!("名額滿，收掉預熱的組合行程 {}", composition.proc.pid);
+            composition.collect(now, grace);
+            // 葉子可能比組合行程先結束：先記成連帶收的，不然那一次會記成預熱失敗。
+            let serial = Some(composition.serial);
+            for leaf in self.conversations.iter_mut().filter(|c| c.pair == serial) {
+                leaf.peer = true;
+            }
+            return true;
+        }
+        let Some(conversation) = self.conversations.iter_mut().find(|c| c.warm()) else {
+            return false;
+        };
+        say!("名額滿，收掉預熱的對話行程 {}", conversation.proc.pid);
+        conversation.cause = Some(DeathCause::Evicted);
+        conversation.begin_stop(now, grace);
+        true
     }
 
     fn drain(conversation: &mut Conversation) {
@@ -1851,10 +1904,11 @@ impl Supervisor {
         &self,
         args: &[OsString],
         tmpdir: &Path,
+        shared: bool,
     ) -> std::io::Result<(libc::pid_t, process::Chan, Option<process::StderrTap>)> {
         let _ = std::fs::remove_dir_all(tmpdir);
         std::fs::DirBuilder::new().mode(0o700).create(tmpdir)?;
-        let ruleset = self.conversation_ruleset(tmpdir)?;
+        let ruleset = self.conversation_ruleset(tmpdir, shared)?;
         process::spawn_confined(
             &self.args.conversation,
             args,
@@ -1866,7 +1920,11 @@ impl Supervisor {
     }
 
     #[cfg(target_os = "linux")]
-    fn conversation_ruleset(&self, tmpdir: &Path) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
+    fn conversation_ruleset(
+        &self,
+        tmpdir: &Path,
+        shared: bool,
+    ) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
         if self.args.conversation_write.is_empty() || self.conversation_abi < 1 {
             return Ok(None);
         }
@@ -1876,6 +1934,13 @@ impl Supervisor {
             .conversation_write
             .iter()
             .map(|p| bytes(p))
+            .chain(
+                self.args
+                    .shared_write
+                    .iter()
+                    .filter(|_| shared)
+                    .map(|p| bytes(p)),
+            )
             .chain(std::iter::once(bytes(tmpdir)))
             .collect();
         crate::landlock::write_ruleset(
@@ -1891,6 +1956,7 @@ impl Supervisor {
     fn conversation_ruleset(
         &self,
         _tmpdir: &Path,
+        _shared: bool,
     ) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
         Ok(None)
     }
@@ -1936,7 +2002,12 @@ impl Supervisor {
             args.push("--host-socket".into());
             args.push(self.host_socket().into_os_string());
         }
-        match new_token().and_then(|token| Ok((self.spawn_confined(&args, &tmpdir)?, token))) {
+        let shared = thread
+            .as_ref()
+            .is_some_and(|t| self.shared_threads.contains(t));
+        match new_token()
+            .and_then(|token| Ok((self.spawn_confined(&args, &tmpdir, shared)?, token)))
+        {
             Ok(((pid, chan, stderr), token)) => {
                 let generation = self.next_generation();
                 self.conversations.push(Conversation {
@@ -2957,7 +3028,7 @@ impl Supervisor {
         self.count_death(cause);
         match conversation.thread {
             Some(thread) => self.thread_down(thread, cause),
-            None if cause != DeathCause::Shutdown => {
+            None if !matches!(cause, DeathCause::Shutdown | DeathCause::Evicted) => {
                 let now = Instant::now();
                 let settled = conversation.phase != Phase::Starting
                     && now.duration_since(conversation.started_at) >= args::WARM_STABLE;
@@ -3810,6 +3881,76 @@ mod tests {
             &crate::supervisor_protocol::encode_conversation_report(report),
         );
         supervisor.on_conversation_readable(0);
+    }
+
+    #[test]
+    fn make_room_does_not_count_a_dying_warm_pair_twice() {
+        let (mut supervisor, _, _) = with_a_pair("dying-warm-pair", PairState::Ready);
+        front_events(&mut supervisor);
+        supervisor.capacity = 1;
+        supervisor.conversations[0].proc.kill_now();
+        supervisor.pending.push((b"u".to_vec(), OpenMode::Run));
+        supervisor.pending.push((b"v".to_vec(), OpenMode::Run));
+        supervisor.make_room();
+        assert_eq!(
+            front_events(&mut supervisor),
+            [FrontEvent::Capacity {
+                thread_id: b"v".to_vec(),
+                current: 1,
+                limit: 1,
+            }]
+        );
+        assert_eq!(supervisor.pending, [(b"u".to_vec(), OpenMode::Run)]);
+    }
+
+    #[test]
+    fn a_leaf_of_a_collected_warm_pair_is_not_a_warm_failure() {
+        let (mut supervisor, _, _) = with_a_pair("collected-warm-leaf-first", PairState::Ready);
+        front_events(&mut supervisor);
+        supervisor.capacity = 1;
+        supervisor.pending.push((b"u".to_vec(), OpenMode::Run));
+        supervisor.make_room();
+        supervisor.on_exit(
+            LEAF,
+            Exit {
+                code: Some(0),
+                signal: None,
+            },
+        );
+        assert!(supervisor.warm_retry_at.is_none());
+        assert_eq!(supervisor.deaths, [0; DEATH_CAUSES]);
+    }
+
+    #[test]
+    fn collecting_a_warm_pair_leaves_other_leaves_alone() {
+        let (mut supervisor, _, _) = with_a_pair("warm-pair-other-leaf", PairState::Ready);
+        front_events(&mut supervisor);
+        let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut bound = Composition::staged(
+            Proc::new(
+                COMPOSITION - 10,
+                process::Chan::from_fds(
+                    std::os::fd::OwnedFd::from(read),
+                    std::os::fd::OwnedFd::from(write),
+                    1024,
+                ),
+            ),
+            Some(b"b".to_vec()),
+            PairState::Bound,
+        );
+        bound.serial = 2;
+        supervisor.compositions.push(bound);
+        let mut other = conversation(LEAF - 10, 1, false);
+        other.pair = Some(2);
+        other.thread = Some(b"b".to_vec());
+        other.phase = Phase::Up;
+        supervisor.conversations.push(other);
+        supervisor.check_pairs();
+        supervisor.capacity = 2;
+        supervisor.pending.push((b"u".to_vec(), OpenMode::Run));
+        supervisor.make_room();
+        assert!(supervisor.conversations[0].peer);
+        assert!(!supervisor.conversations[1].peer);
     }
 
     /// 組合行程被當場殺、還沒收屍：名額不夠時不選這一對的葉子逐出（它不會騰出名額，`drain` 只會多一個沒人收的等待）。

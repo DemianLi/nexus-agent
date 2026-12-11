@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub const USAGE: &str = "nexus-supervisor --run-dir <目錄> --audit <檔> --front <程式> [--front-arg <參數>]... \
---conversation <程式> [--conversation-arg <參數>]... [--conversation-write <目錄>]... [--composition <程式> [--composition-arg <參數>]...] [--eof-grace-ms <毫秒>] [--term-grace-ms <毫秒>] [--front-restart-ms <毫秒>] \
+--conversation <程式> [--conversation-arg <參數>]... [--conversation-write <目錄>]... [--shared-write <目錄>] [--composition <程式> [--composition-arg <參數>]...] [--eof-grace-ms <毫秒>] [--term-grace-ms <毫秒>] [--front-restart-ms <毫秒>] \
 [--rss-limit-mb <MiB>] [--rss-poll-ms <毫秒>] [--stall-ms <毫秒>] [--start-timeout-ms <毫秒>] [--capacity <條>] [--warm <個>] [--idle-ms <毫秒>] \
 [--read-only-idle-ms <毫秒>] [--drain-timeout-ms <毫秒>] [--stats-ms <毫秒>] [--throttle-ms <毫秒>] [--throttle-run-ms <毫秒>] \
 [--throttle-stop-ms <毫秒>] [--admission-timeout-ms <毫秒>] [--host <程式> [--host-arg <參數>]... [--host-backoff-ms <毫秒>] \
@@ -114,6 +114,9 @@ pub struct Args {
     /// 對話行程的寫根（絕對路徑）。有給就在 exec 之前替每個對話行程上一份只管寫的 Landlock（[`crate::landlock::write_ruleset`]）：
     /// 寫只准落在這幾個目錄、`--run-dir` 底下只准建 socket、自己的暫存目錄（`TMPDIR`）與 `/dev/null`。沒給就不上。
     pub conversation_write: Vec<PathBuf>,
+    /// `--workspace`（絕對路徑）。只有 `ensure` 標了 `shared_root`（可寫根就是它的舊 thread）的那條 thread，行程才多拿這一處的寫權；
+    /// 預熱池的行程不知道自己要接哪一條，所以那種 thread 不拿預熱的，要起的時候才給。有給 `--conversation-write` 才有作用。
+    pub shared_write: Option<PathBuf>,
     /// 有給就每條對話起一對：組合行程的 argv 是 `<程式> <--composition-arg>... --socket <前台連的> --pair-socket <橋> --leaf-socket <葉子的>`，
     /// 葉子（`--conversation`）的 `--socket` 換成 `--leaf-socket` 那個路徑，再加 `--pair-socket <橋>`。沒給就一條對話一個行程。
     pub composition: Option<OsString>,
@@ -160,6 +163,7 @@ pub fn parse(args: &[OsString]) -> Result<Args, String> {
     let mut conversation = None;
     let mut conversation_args = Vec::new();
     let mut conversation_write = Vec::new();
+    let mut shared_write = None;
     let mut composition = None;
     let mut composition_args = Vec::new();
     let mut eof_grace = DEFAULT_EOF_GRACE;
@@ -207,6 +211,13 @@ pub fn parse(args: &[OsString]) -> Result<Args, String> {
                     return Err(format!("{flag} 要絕對路徑：{}", dir.display()));
                 }
                 conversation_write.push(dir);
+            }
+            "--shared-write" => {
+                let dir = PathBuf::from(value()?);
+                if !dir.is_absolute() {
+                    return Err(format!("{flag} 要絕對路徑：{}", dir.display()));
+                }
+                shared_write = Some(dir);
             }
             "--composition" => composition = Some(value()?),
             "--composition-arg" => composition_args.push(value()?),
@@ -283,6 +294,7 @@ pub fn parse(args: &[OsString]) -> Result<Args, String> {
         conversation: conversation.ok_or("缺 --conversation")?,
         conversation_args,
         conversation_write,
+        shared_write,
         composition,
         composition_args,
         eof_grace,
@@ -452,6 +464,16 @@ mod tests {
         );
         let mut items = base.to_vec();
         items.extend(["--conversation-write", "rel"]);
+        assert!(parse(&os(&items)).unwrap_err().contains("絕對路徑"));
+        assert_eq!(parse(&os(&base)).unwrap().shared_write, None);
+        let mut items = base.to_vec();
+        items.extend(["--shared-write", "/ws"]);
+        assert_eq!(
+            parse(&os(&items)).unwrap().shared_write,
+            Some(PathBuf::from("/ws"))
+        );
+        let mut items = base.to_vec();
+        items.extend(["--shared-write", "rel"]);
         assert!(parse(&os(&items)).unwrap_err().contains("絕對路徑"));
     }
 

@@ -21,7 +21,7 @@ export { MAX_FRAME, frame, takeFrames } from './sandbox-protocol.js';
 import { Reader } from './sandbox-protocol.js';
 
 /** 控制面協定的版本，跟 `supervisor_protocol.rs` 的 `PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。 */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /**
  * 前台在 serve 起好之前就失敗（設定或環境錯）時的結束碼，跟 `supervisor_protocol.rs` 的 `FRONT_EXIT_START` 與向量檔的 `frontExitStart` 相同。
@@ -98,7 +98,13 @@ export type OpenMode = 'run' | 'read-only';
 export type FrontRequest =
   /** 第一框。版本不對或第一框不是它，監督行程整台停機、結束碼 3。 */
   | { readonly type: 'hello'; readonly version: number }
-  | { readonly type: 'ensure'; readonly threadId: string; readonly open: OpenMode }
+  | {
+      readonly type: 'ensure';
+      readonly threadId: string;
+      readonly open: OpenMode;
+      /** 這條 thread 的可寫根就是 `--workspace`（舊 thread）：行程要多給那一處的寫權；監督行程上得了這份限制時不拿預熱的給它。 */
+      readonly sharedRoot: boolean;
+    }
   | { readonly type: 'release'; readonly threadId: string }
   /** 回 `stop-admission`：不再收新的請求了。 */
   | { readonly type: 'admission-stopped' }
@@ -399,7 +405,12 @@ export function encodeFrontRequest(request: FrontRequest): Buffer {
     case 'hello':
       return w.u8(REQ_HELLO).u32(request.version).done();
     case 'ensure':
-      return w.u8(REQ_ENSURE).text(request.threadId).u8(OPEN_MODES.indexOf(request.open)).done();
+      return w
+        .u8(REQ_ENSURE)
+        .text(request.threadId)
+        .u8(OPEN_MODES.indexOf(request.open))
+        .u8(request.sharedRoot ? 1 : 0)
+        .done();
     case 'release':
       return w.u8(REQ_RELEASE).text(request.threadId).done();
     case 'admission-stopped':
@@ -420,7 +431,12 @@ export function encodeFrontRequest(request: FrontRequest): Buffer {
 export function decodeFrontRequest(payload: Buffer): FrontRequest {
   return decoded<FrontRequest>(payload, (r, kind) => {
     if (kind === REQ_ENSURE) {
-      return { type: 'ensure', threadId: r.text(), open: r.pick(OPEN_MODES, 0, '打開方式') };
+      return {
+        type: 'ensure',
+        threadId: r.text(),
+        open: r.pick(OPEN_MODES, 0, '打開方式'),
+        sharedRoot: r.pick(BOOLEANS, 0, '可寫根種類'),
+      };
     }
     if (kind === REQ_RELEASE) return { type: 'release', threadId: r.text() };
     if (kind === REQ_HELLO) return { type: 'hello', version: r.u32() };

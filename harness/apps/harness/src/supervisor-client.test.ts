@@ -78,7 +78,7 @@ describe('SupervisorClient', () => {
     const h = harness();
     const ensured = h.client.ensure('t1', 'run');
     await tick();
-    expect(h.sent).toEqual([{ type: 'ensure', threadId: 't1', open: 'run' }]);
+    expect(h.sent).toEqual([{ type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false }]);
     h.emit({ type: 'up', threadId: 't1', socket: '/run/c1.sock' });
     await expect(ensured).resolves.toEqual({ type: 'up', socket: '/run/c1.sock' });
     expect(h.client.socketOf('t1')).toBe('/run/c1.sock');
@@ -92,8 +92,8 @@ describe('SupervisorClient', () => {
     const d = h.client.ensure('t1', 'run');
     await tick();
     expect(h.sent).toEqual([
-      { type: 'ensure', threadId: 't1', open: 'read-only' },
-      { type: 'ensure', threadId: 't1', open: 'run' },
+      { type: 'ensure', threadId: 't1', open: 'read-only', sharedRoot: false },
+      { type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false },
     ]);
     h.emit({ type: 'capacity', threadId: 't1', current: 4, limit: 4 });
     const outcome = { type: 'capacity', current: 4, limit: 4 };
@@ -125,6 +125,21 @@ describe('SupervisorClient', () => {
     await expect(ensured).resolves.toEqual({ type: 'down', cause: 'crash' });
   });
 
+  it('舊 thread 的 sharedRoot：升成 run 與 down 之後重送的那一框照帶', async () => {
+    const h = harness();
+    h.emit({ type: 'up', threadId: 't1', socket: '/run/c1.sock' });
+    await tick();
+    void h.client.ensure('t1', 'read-only', undefined, true);
+    void h.client.ensure('t1', 'run');
+    h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
+    await tick();
+    expect(h.sent.map((r) => r.type === 'ensure' && [r.open, r.sharedRoot])).toEqual([
+      ['read-only', true],
+      ['run', true],
+      ['run', true],
+    ]);
+  });
+
   it('舊行程的 down 在 ensure 之後才到：不了結、重送一次 ensure，接著的 up 才是回答', async () => {
     const h = harness();
     h.emit({ type: 'up', threadId: 't1', socket: '/run/c1.sock' });
@@ -137,8 +152,8 @@ describe('SupervisorClient', () => {
     await tick();
     expect(settled).toBe(false);
     expect(h.sent).toEqual([
-      { type: 'ensure', threadId: 't1', open: 'run' },
-      { type: 'ensure', threadId: 't1', open: 'run' },
+      { type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false },
+      { type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false },
     ]);
     h.emit({ type: 'up', threadId: 't1', socket: '/run/c2.sock' });
     await expect(ensured).resolves.toEqual({ type: 'up', socket: '/run/c2.sock' });
@@ -221,9 +236,9 @@ describe('SupervisorClient', () => {
     h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
     await tick();
     expect(h.sent).toEqual([
-      { type: 'ensure', threadId: 't1', open: 'read-only' },
-      { type: 'ensure', threadId: 't1', open: 'run' },
-      { type: 'ensure', threadId: 't1', open: 'run' },
+      { type: 'ensure', threadId: 't1', open: 'read-only', sharedRoot: false },
+      { type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false },
+      { type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false },
     ]);
   });
 
