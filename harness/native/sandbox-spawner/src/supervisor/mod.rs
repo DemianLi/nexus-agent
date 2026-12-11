@@ -3368,6 +3368,27 @@ mod tests {
             .collect()
     }
 
+    /// 停機：還沒 `ready` 的跳過 EOF 直接到 SIGTERM，之後每一輪再看它不重設期限（不然永遠走不到 SIGKILL）；`ready` 過的照樣從 EOF 走。
+    #[test]
+    fn shutdown_skips_eof_only_for_a_conversation_still_starting() {
+        let since = Instant::now();
+        let step = |s: &Supervisor| s.conversations[0].proc.stop;
+
+        let (mut starting, _, _) = with_a_pair("term-starting", PairState::Starting { since });
+        starting.shutting_down = true;
+        let term = Some((Step::Term, Some(since + starting.args.term_grace)));
+        starting.advance_shutdown(since);
+        assert_eq!(step(&starting), term);
+        starting.advance_shutdown(since + Duration::from_millis(1));
+        assert_eq!(step(&starting), term);
+
+        let (mut ready, _, _) = with_a_pair("term-ready", PairState::Ready);
+        ready.shutting_down = true;
+        ready.advance_shutdown(since);
+        let eof = Some((Step::Eof, Some(since + ready.args.eof_grace)));
+        assert_eq!(step(&ready), eof);
+    }
+
     /// 葉子被核心 OOM kill、組合行程接著被連帶收掉（最後也是 SIGKILL）：那一次 `oom_kill` 記在葉子，連帶收的那一行是 `peer`、不進死因累計。
     #[test]
     fn a_host_oom_of_the_leaf_stays_with_the_leaf_when_the_composition_follows() {
