@@ -777,11 +777,13 @@ export interface RunningServe {
    * 而且那一段時間 serve 還在收新回合，跟「不讓壞掉的 serve 存活」衝突。預設（省略）等時間窗，SIGTERM／SIGINT 走這條。
    */
   close(options?: { readonly drain?: boolean }): Promise<void>;
-  /**
-   * 停收新的請求、不關 listener：`close` 的第一步單獨拿出來（`/readyz` 回 503，會開新一輪的命令回 `server_closing`）。
-   * per-thread 的前台收到監督行程的 `stop-admission` 時叫它，之後監督行程才收對話行程。叫幾次都一樣。
-   */
+  /** 停收新的請求、不關 listener：`close` 的第一步單獨拿出來（`/readyz` 回 503，會開新一輪的命令回 `server_closing`）。叫幾次都一樣。 */
   stopAdmission(): void;
+  /**
+   * `close` 的前段單獨拿出來：停准入、等收尾時間窗、關 listener 與下行。
+   * 叫幾次都一樣，之後的 `close` 不重做這一段，失敗由 `close` 拋。
+   */
+  closeListener(): Promise<void>;
   /** 伺服器日誌 `serve` logger 的 `warn`。行程層的收尾逾時那一行從這裡寫（{@link installServeProcessLifecycle}）。 */
   readonly warn: (line: string) => void;
   /**
@@ -2734,6 +2736,47 @@ async function startServer(
           }).observe,
         });
 
+  // **每一步各自接住，全部跑完才拋**：`servedHandler.close()` 會拒絕（thread 收尾失敗），
+  // 不能讓它擋住 `threadSearch` 與 `failureRecorder.flush()`。錯誤交給 `serveMain` 印。
+  const attemptInto =
+    (failures: unknown[]) =>
+    async (run: () => void | Promise<void>): Promise<void> => {
+      try {
+        await run();
+      } catch (error: unknown) {
+        failures.push(error);
+      }
+    };
+  let listenerShut: Promise<readonly unknown[]> | undefined;
+  const shutListener = (drain: boolean): Promise<readonly unknown[]> =>
+    (listenerShut ??= (async () => {
+      // `/readyz` 在 server 關掉之前就回 503：監管程式看到 closing 就別再送新請求。
+      closing = true;
+      // 會開新一輪的命令從這一刻起回 `server_closing`：立旗與時間窗之間不留縫，窗裡才不會再收新的一輪、在窗末被切斷。
+      // 致命例外的收尾（`drain: false`）一樣先停准入。per-thread 的前台停的是包起來的那一支：轉送之前就擋。
+      servedHandler.stopAdmission();
+      // **時間窗**：立旗之後 listener 要再照常在聽一小段，探針才抓得到 503。`server.close()` 一開頭就 `closeAllConnections()`
+      // （`wire-server.ts`），不留這一段，旗標只在同一個 macrotask 裡亮過，沒有任何請求看得到。**只有 `/readyz` 被抓過才等**：
+      // 沒有監控在看，等了也沒人聽（測試與一次性使用不付這個代價）。時間窗屬於整體 5 秒收尾上限，所以設定上限 2000。
+      // 致命例外的收尾（`drain: false`）不等：理由見 {@link RunningServe.close}。旗標照立，`/readyz` 照回 503。
+      if (
+        drain &&
+        opsConfig.probes.enabled &&
+        opsConfig.probes.drainMs > 0 &&
+        opsEndpoints.readyzProbed()
+      ) {
+        await new Promise<void>((resolve) => setTimeout(resolve, opsConfig.probes.drainMs));
+      }
+      const failures: unknown[] = [];
+      const attempt = attemptInto(failures);
+      await attempt(() => mcpHostReport?.close());
+      await attempt(() => memoryGauge?.stop());
+      await attempt(() => opsMetrics?.stop());
+      await attempt(() => server.close());
+      await attempt(() => servedHandler.close());
+      return failures;
+    })());
+
   return {
     url: server.url,
     home: resolveHarnessHome(env),
@@ -2745,39 +2788,12 @@ async function startServer(
       closing = true;
       servedHandler.stopAdmission();
     },
+    closeListener: async () => {
+      await shutListener(true);
+    },
     close: async (options) => {
-      // `/readyz` 在 server 關掉之前就回 503：監管程式看到 closing 就別再送新請求。
-      closing = true;
-      // 會開新一輪的命令從這一刻起回 `server_closing`：立旗與時間窗之間不留縫，窗裡才不會再收新的一輪、在窗末被切斷。
-      // 致命例外的收尾（`drain: false`）一樣先停准入。per-thread 的前台停的是包起來的那一支：轉送之前就擋。
-      servedHandler.stopAdmission();
-      // **時間窗**：立旗之後 listener 要再照常在聽一小段，探針才抓得到 503。`server.close()` 一開頭就 `closeAllConnections()`
-      // （`wire-server.ts`），不留這一段，旗標只在同一個 macrotask 裡亮過，沒有任何請求看得到。**只有 `/readyz` 被抓過才等**：
-      // 沒有監控在看，等了也沒人聽（測試與一次性使用不付這個代價）。時間窗屬於整體 5 秒收尾上限，所以設定上限 2000。
-      // 致命例外的收尾（`drain: false`）不等：理由見 {@link RunningServe.close}。旗標照立，`/readyz` 照回 503。
-      if (
-        options?.drain !== false &&
-        opsConfig.probes.enabled &&
-        opsConfig.probes.drainMs > 0 &&
-        opsEndpoints.readyzProbed()
-      ) {
-        await new Promise<void>((resolve) => setTimeout(resolve, opsConfig.probes.drainMs));
-      }
-      // **每一步各自接住，全部跑完才拋**：`servedHandler.close()` 會拒絕（thread 收尾失敗），
-      // 不能讓它擋住 `threadSearch` 與 `failureRecorder.flush()`。錯誤交給 `serveMain` 印。
-      const failures: unknown[] = [];
-      const attempt = async (run: () => void | Promise<void>): Promise<void> => {
-        try {
-          await run();
-        } catch (error: unknown) {
-          failures.push(error);
-        }
-      };
-      await attempt(() => mcpHostReport?.close());
-      await attempt(() => memoryGauge?.stop());
-      await attempt(() => opsMetrics?.stop());
-      await attempt(() => server.close());
-      await attempt(() => servedHandler.close());
+      const failures = [...(await shutListener(options?.drain !== false))];
+      const attempt = attemptInto(failures);
       await attempt(() => threadSearch?.close());
       await attempt(() => threadIndex?.close());
       // 背景還在寫的 `failed`：收完再回，不然關掉之後（測試刪暫存目錄）才落地。不 reject。

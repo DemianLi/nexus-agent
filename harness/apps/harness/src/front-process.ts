@@ -6,7 +6,7 @@
  * - 控制面在 stdin／stdout（`supervisor-client.ts`）。**stdout 只有框**：serve 的日誌與網址交 stderr，同 `conversation-process.ts`。
  * - `runServe` 拋錯（serve 起好之前就失敗，設定或環境錯）：照 single 的寫法把錯印在 stderr，以 {@link FRONT_EXIT_START} 結束；
  *   監督行程看這個碼，第一個結束的前台就以它結束時整台停機，不一直重起它（#3851）。
- * - stdin 讀到 EOF（監督行程走了）跟 `SIGTERM` 走同一條收尾。監督行程要停機時先送 `stop-admission`，這裡停收新的請求；
+ * - stdin 讀到 EOF（監督行程走了）跟 `SIGTERM` 走同一條收尾。監督行程要停機時先送 `stop-admission`，這裡停收新的請求、走完收尾時間窗、關掉 listener 與下行才回答；
  *   serve 還沒起好就收到的，直接回答。
  *
  * @module
@@ -33,7 +33,7 @@ async function main(): Promise<void> {
   const plugins = new FrontPluginBindings({ forwarder, warn });
   const turnFailures = new FrontTurnFailures({ forwarder, warn });
   const pluginFailures = new FrontPluginFailures({ forwarder, warn });
-  let stopAdmission: (() => void) | undefined;
+  let stopAdmission: (() => Promise<void>) | undefined;
   const supervisor = new SupervisorClient({
     input: process.stdin,
     output: frames,
@@ -73,7 +73,7 @@ async function main(): Promise<void> {
       return;
     }
     supervisor.ready();
-    stopAdmission = () => running.stopAdmission();
+    stopAdmission = () => running.closeListener();
     lifecycle.attach({
       ...running,
       close: async (options) => {
