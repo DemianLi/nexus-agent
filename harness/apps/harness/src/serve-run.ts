@@ -781,7 +781,6 @@ export interface RunningServe {
   stopAdmission(): void;
   /**
    * `close` 的前段單獨拿出來：停准入、等收尾時間窗、關 listener 與下行。
-   * per-thread 的前台收到監督行程的 `stop-admission` 時叫它，回來之後監督行程才收對話行程，下行因此不會在時間窗之前被上游切斷。
    * 叫幾次都一樣，之後的 `close` 不重做這一段，失敗由 `close` 拋。
    */
   closeListener(): Promise<void>;
@@ -2749,7 +2748,6 @@ async function startServer(
       }
     };
   let listenerShut: Promise<readonly unknown[]> | undefined;
-  /** `close` 的前段（{@link RunningServe.closeListener}）；回這一段接住的錯。 */
   const shutListener = (drain: boolean): Promise<readonly unknown[]> =>
     (listenerShut ??= (async () => {
       // `/readyz` 在 server 關掉之前就回 503：監管程式看到 closing 就別再送新請求。

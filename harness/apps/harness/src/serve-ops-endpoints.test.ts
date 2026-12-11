@@ -325,7 +325,6 @@ describe('收尾時間窗：close() 開始後 listener 還在聽，/readyz 回 5
 
     const startedAt = Date.now();
     const closing = server.close();
-    // per-thread 下 `close()` 是送訊號給子行程，立旗要等訊號走到前台；single 是同步立旗，不等。
     if (PROCESS_MODEL_UNDER_TEST === 'per-thread') {
       await expect
         .poll(
@@ -351,7 +350,6 @@ describe('收尾時間窗：close() 開始後 listener 還在聽，/readyz 回 5
     running = undefined;
   });
 
-  // `closeListener` 只有行程內的 serve 拿得到；per-thread 的前台收到 `stop-admission` 時叫它。
   it.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')(
     'closeListener() 等過時間窗、listener 關了才回；之後的 close() 不再等一次',
     async () => {
