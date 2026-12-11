@@ -275,12 +275,22 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - rmcp 把回應解成自己的型別再序列化，認得的形狀會丟掉規格外的欄位：`tools/call` 的結果丟掉內容區塊多出的欄位與不認得的頂層欄位。
   結果裡有不認得的內容區塊型別時，整個結果認不得、原樣交回（`host/tests/mcp.rs` 的 `bridge::規格外的欄位_認得的形狀丟掉_認不得的原樣`）。
   TS 的 SDK 原樣留著。這是 #1827 的 D290 接受的失真。
-- 取消：橋不分協定都呼叫 `send_notification` 送 `notifications/cancelled`。實測（`host/tests/mcp_conformance.rs`，對官方 server 2.3.1）：舊協定下 server
+- 取消：橋不分協定都呼叫 `send_notification` 送 `notifications/cancelled`。HTTP 實測（`host/tests/mcp_conformance.rs`，對官方 server 2.3.1）：舊協定下 server
   收到通知、那則 POST 也被中止；新協定下 server 只看到那則 POST 被中止、沒收到通知。新協定下通知為什麼沒上線（rmcp 丟掉，還是轉成中止），rmcp
   的原始碼本機沒有，看不到。TS 的 SDK 在新協定上只中止那一則的 POST 串流、不送通知（`@modelcontextprotocol/client` 2.3.1
   `dist/index.mjs:5363-5366`），舊協定才送。
+  stdio 實測（同檔 `stdio_` 開頭的幾支，對官方 server 2.3.1 與單包 SDK 1.32）：新舊協定的 server 都收到通知，`requestId` 是那一次呼叫，
+  `reason` 在取消時是 `cancelled`、呼叫逾時是 `request timeout`，工具的中止訊號都觸發。新協定下這則通知的 `params` 沒有 `_meta` 協定封套，官方 server
+  照樣收下。TS 的 SDK 在 stdio 上也送通知（transport 沒有 `hasPerRequestStream`，`dist/src-WCy6ifGf.mjs:6169`、`:6193`），但經 `_envelopeOutbound`
+  帶上新協定的封套（靜態核過，執行期未驗）。
 - 一則回應的上限 16 MiB：TS 的 HTTP 兩條路都不設上限。
 - SSE 事件超過上限時，錯誤訊息只說這一則的串流斷了，不說是太大（見〈橋〉）。只讓這一則失敗這一點跟 dsh 相同：dsh 的 `lost` 只在 SDK 的 `onclose`
   與工具同步失敗時呼叫（`packages/mcp/mcp-client/src/connection.ts:292-294`、`:304`，`8bd0733`），請求失敗只往外丟（`:380-383`）。
-- 新協定的 `server/discover` 10 秒沒回就退回 `initialize`，這 10 秒關不掉（rmcp 的私有常數）。TS 用 `startupTimeoutMs` 當握手期限，逾時就是錯、不退回。
+- `server/discover` 沒回的時候（[#3747](https://github.com/DemianLi/nexus-agent/issues/3747) 定為已知差異，不改宿主握手）：
+  - 宿主：`connection.rs` 的 `lifecycle()` 是 rmcp 的 `ClientLifecycleMode::Auto`，discover 10 秒沒回就改走 `initialize`，HTTP 與 stdio 一樣。
+    10 秒是 rmcp 3.9.0 的私有常數 `DEFAULT_AUTO_DISCOVER_TIMEOUT`（`src/service/client.rs:722`），關不掉。外層上限只有 stdio 有：從起行程到列完工具
+    30 秒（`config.rs` 的 `STDIO_STARTUP_TIMEOUT`），HTTP 沒有。
+  - TS：`@nexus/mcp-pool` 的 `connection.ts` 用 `versionNegotiation: { mode: 'auto' }`，`connect` 不帶 `timeout`，等 SDK 預設的 60 秒。
+    逾時在 HTTP 報錯 `Version negotiation probe timed out`、不退回；在 stdio 退回舊協定（`@modelcontextprotocol/client` 2.3.1 `dist/index.mjs:2430-2435`）。沒有另設外層上限。
+  - 所以 discover 要 10 到 60 秒才回的新協定 server，宿主在 10 秒時改走 `initialize`，TS 等到它回、走新協定；那台 server 不收 `initialize` 的話，宿主連不上。
 - 監督者的訊息有兩處不逐字：小於 1e-6 或不小於 1e21 的毫秒數，宿主不寫成指數；超過 2^31−1 ms 的延遲，TS 的 `setTimeout` 改成 1 ms，宿主照設定的時間等。

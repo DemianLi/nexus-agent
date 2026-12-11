@@ -1,6 +1,6 @@
 /**
- * 宿主的 MCP 符合性測試（`harness/native/sandbox-spawner/host/tests/mcp_conformance.rs`）用的對手：一台 HTTP MCP server，
- * 起在 `127.0.0.1`，由 Rust 測試以 `node --import tsx <這個檔> <種類>` 啟動。不進 `index.ts` 的匯出。
+ * 宿主的 MCP 符合性測試（`harness/native/sandbox-spawner/host/tests/mcp_conformance.rs`）用的對手：一台 MCP server。HTTP 的
+ * 起在 `127.0.0.1`，由 Rust 測試以 `node --import tsx <這個檔> <種類>` 啟動；stdio 的由宿主照同一行起。不進 `index.ts` 的匯出。
  *
  * 種類（第一個參數）：
  *
@@ -10,17 +10,26 @@
  * - `handwritten`：手寫的最小回應器，`initialize` 回 `2025-06-18`；`tools/list` 分兩頁。官方的 `McpServer` 兩代都不分頁，
  *   分頁只能在這一台量。
  *
+ * - `stdio-modern`：同一個 2.x 套件的 `serveStdio`，在 stdio 上講新協議（對方先送 `initialize` 也照舊協議服務）。
+ * - `stdio-legacy-2x`：2.x 的 `McpServer` 手接 `StdioServerTransport`，**只講舊協議**。
+ * - `stdio-legacy-1x`：單包 SDK 1.x 的 `StdioServerTransport`。
+ *
  * 三台官方 server 掛同一組工具與資源：`echo`、`fail`（回 `isError`）、`hang`（等到請求被中止）；文字資源、二進位資源、一個模板。
  *
- * **stdout 是記錄通道**，一行一則 JSON：`{"event":"listening","url":…}`、每個請求 `{"event":"request",…}`（欄位同
+ * HTTP 那四種的 **stdout 是記錄通道**，一行一則 JSON：`{"event":"listening","url":…}`、每個請求 `{"event":"request",…}`（欄位同
  * {@link RecordedRequest}）、每個請求的回應連線關掉時 `{"event":"response-closed","rpcMethods":…,"finished":…}`（`finished` 為假＝client 在回應寫完之前中止了那一則請求的串流）、`hang` 被呼叫與被中止時 `{"event":"hang-started"}`／`{"event":"hang-aborted"}`。stdin 關閉就收線。
+ *
+ * stdio 那三種的 stdout 是協議通道，記錄改成一行一則附加到環境變數 `NEXUS_CONFORMANCE_LOG` 指的檔：stdin 收到的每一則
+ * JSON-RPC 訊息 `{"event":"request","messages":[…]}`，與 `hang-started`／`hang-aborted`。stdin 關閉時由各 transport 收線。
  */
 
+import { appendFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   McpServer as LegacyMcpServer,
   ResourceTemplate as LegacyResourceTemplate,
 } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport as LegacyStdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
   createMcpHandler,
@@ -28,6 +37,7 @@ import {
   McpServer,
   ResourceTemplate,
 } from '@modelcontextprotocol/server';
+import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import type { NodeIncomingMessageLike } from '@modelcontextprotocol/node';
 import { z } from 'zod';
@@ -42,10 +52,24 @@ import {
   noteText,
 } from './resource-fixtures.js';
 
-type Kind = 'modern' | 'legacy-2x' | 'legacy-1x' | 'handwritten';
+type HttpKind = 'modern' | 'legacy-2x' | 'legacy-1x' | 'handwritten';
+type StdioKind = 'stdio-modern' | 'stdio-legacy-2x' | 'stdio-legacy-1x';
+
+const HTTP_KINDS: readonly string[] = ['modern', 'legacy-2x', 'legacy-1x', 'handwritten'];
+const STDIO_KINDS: readonly string[] = ['stdio-modern', 'stdio-legacy-2x', 'stdio-legacy-1x'];
+
+const kind = process.argv[2] ?? '';
+const log = process.env['NEXUS_CONFORMANCE_LOG'];
+const stdio = STDIO_KINDS.includes(kind) && log !== undefined;
+
+/** 記錄寫到哪：HTTP 是 stdout，stdio 是記錄檔（見檔頭）。 */
+const writeRecord = (line: string): void => {
+  if (stdio) appendFileSync(log, line);
+  else process.stdout.write(line);
+};
 
 function emit(record: Record<string, unknown>): void {
-  process.stdout.write(`${JSON.stringify(record)}\n`);
+  writeRecord(`${JSON.stringify(record)}\n`);
 }
 
 /** `hang` 的實作：記下開始，等到請求被中止才結束，並記下中止。 */
@@ -175,7 +199,7 @@ function handwritten(body: unknown): { status: number; json?: unknown } {
   }
 }
 
-function dispatchFor(kind: Kind): { dispatch: Dispatch; close: () => Promise<void> } {
+function dispatchFor(kind: HttpKind): { dispatch: Dispatch; close: () => Promise<void> } {
   switch (kind) {
     case 'modern': {
       const handler = createMcpHandler(() => createModern());
@@ -228,19 +252,55 @@ function dispatchFor(kind: Kind): { dispatch: Dispatch; close: () => Promise<voi
   }
 }
 
-const kind = process.argv[2] as Kind | undefined;
-if (kind !== 'modern' && kind !== 'legacy-2x' && kind !== 'legacy-1x' && kind !== 'handwritten') {
-  process.stderr.write('第一個參數要是 modern、legacy-2x、legacy-1x 或 handwritten\n');
+/** stdin 收到的每一則訊息照到達順序記下：跟 transport 一起聽 `data`，不改它讀到的東西。 */
+function recordStdin(): void {
+  let pending = '';
+  process.stdin.on('data', (chunk: Buffer) => {
+    pending += chunk.toString('utf8');
+    const lines = pending.split('\n');
+    pending = lines.pop() ?? '';
+    for (const line of lines.filter((l) => l.trim() !== '')) {
+      emit({ event: 'request', messages: [JSON.parse(line) as unknown] });
+    }
+  });
+}
+
+async function serveStdioKind(kind: StdioKind): Promise<void> {
+  recordStdin();
+  switch (kind) {
+    case 'stdio-modern':
+      serveStdio(() => createModern());
+      return;
+    case 'stdio-legacy-2x':
+      await createModern().connect(new StdioServerTransport());
+      return;
+    case 'stdio-legacy-1x':
+      await createLegacy1x().connect(new LegacyStdioServerTransport());
+      return;
+  }
+}
+
+async function serveHttpKind(kind: HttpKind): Promise<void> {
+  const { dispatch, close } = dispatchFor(kind);
+  const fixture = await startHttpFixture(dispatch, close, {
+    onRequest: (request) => emit({ event: 'request', ...request }),
+    onClose: (request, finished) =>
+      emit({ event: 'response-closed', rpcMethods: request.rpcMethods, finished }),
+  });
+  emit({ event: 'listening', url: fixture.url });
+  process.stdin.resume();
+  process.stdin.on('end', () => {
+    void fixture.close().then(() => process.exit(0));
+  });
+}
+
+if (HTTP_KINDS.includes(kind)) {
+  await serveHttpKind(kind as HttpKind);
+} else if (stdio) {
+  await serveStdioKind(kind as StdioKind);
+} else {
+  process.stderr.write(
+    `第一個參數要是 ${[...HTTP_KINDS, ...STDIO_KINDS].join('、')}；stdio 那三種另要 NEXUS_CONFORMANCE_LOG\n`,
+  );
   process.exit(2);
 }
-const { dispatch, close } = dispatchFor(kind);
-const fixture = await startHttpFixture(dispatch, close, {
-  onRequest: (request) => emit({ event: 'request', ...request }),
-  onClose: (request, finished) =>
-    emit({ event: 'response-closed', rpcMethods: request.rpcMethods, finished }),
-});
-emit({ event: 'listening', url: fixture.url });
-process.stdin.resume();
-process.stdin.on('end', () => {
-  void fixture.close().then(() => process.exit(0));
-});
