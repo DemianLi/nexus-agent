@@ -91,12 +91,10 @@ describe('operations.md 的 systemd 單元檔範本', () => {
   });
 
   it('TimeoutStopSec 大於 per-thread 監督行程成對時照預設旗標的最壞停機', () => {
-    // 停機順序（`harness/native/sandbox-spawner/src/supervisor/mod.rs` 檔頭）：等前台回「已停准入」，再依序走拆除梯度
-    // （EOF 等待＋SIGTERM 等待）。梯度的段數是順序本身，不是常數，列在這裡；成對（開 `composition`）比不成對多一段。
-    const ladders = ['葉子', '組合行程', '宿主', '前台'];
+    const pairedShutdownLadders = ['葉子', '組合行程', '宿主', '前台'];
     const worstMs =
       supervisorDefaultMs('DEFAULT_ADMISSION_TIMEOUT') +
-      ladders.length *
+      pairedShutdownLadders.length *
         (supervisorDefaultMs('DEFAULT_EOF_GRACE') + supervisorDefaultMs('DEFAULT_TERM_GRACE'));
     expect(Number(one(unit, 'Service', 'TimeoutStopSec')) * 1000).toBeGreaterThan(worstMs);
   });
