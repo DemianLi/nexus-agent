@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { createMcpGuardWrapper, createMcpSandboxWrapper, mcpGuardNotice } from './mcp-sandbox.js';
+import {
+  createMcpGuardWrapper,
+  createMcpSandboxWrapper,
+  mcpGuardNotice,
+  mcpStdioHost,
+} from './mcp-sandbox.js';
 import type { McpSandboxHost } from './mcp-sandbox.js';
 
 describe('createMcpSandboxWrapper', () => {
@@ -206,5 +211,20 @@ describe('createMcpGuardWrapper（#2197）', () => {
 
   it('包得了就不講', () => {
     expect(mcpGuardNotice(linux)).toBeUndefined();
+  });
+});
+
+describe('mcpStdioHost（組合模式交給宿主的主機事實）', () => {
+  it('父環境是清過的那一份；serve 的 home 照傳入的 env 解；系統讀根帶直譯器要的檔', () => {
+    const facts = mcpStdioHost({
+      HOME: '/home/someone',
+      NEXUS_HOME: '/srv/home',
+      PATH: '/usr/bin',
+      DOCS_API_KEY: 'sk-0123456789',
+    });
+    expect(facts.parentEnv).toMatchObject({ PATH: '/usr/bin', HOME: '/home/someone' });
+    expect(facts.parentEnv).not.toHaveProperty('DOCS_API_KEY');
+    expect(facts.userHomes[0]).toBe('/home/someone');
+    expect(facts.systemReadable).toContain('/etc/ssl/openssl.cnf');
   });
 });

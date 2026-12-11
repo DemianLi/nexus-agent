@@ -13,6 +13,7 @@ import { access, constants, open, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, relative, resolve } from 'node:path';
 
+import { scrubbedParentEnv } from '@nexus/core';
 import type {
   McpGuardRequest,
   McpGuardWrapper,
@@ -80,12 +81,35 @@ export interface McpSandboxHost {
   readonly userHomes: readonly string[];
 }
 
-const productHost = (): McpSandboxHost => ({
+const productHost = (env: NodeJS.ProcessEnv = process.env): McpSandboxHost => ({
   platform: process.platform,
   binary: findSpawnerBinary(),
-  serveHome: resolveHarnessHome(process.env),
-  userHomes: [process.env['HOME'] || homedir(), homedir()],
+  serveHome: resolveHarnessHome(env),
+  userHomes: [env['HOME'] || homedir(), homedir()],
 });
+
+/** 宿主包 stdio server 要的主機事實，寫進清單的 `stdioHost`（宿主 `mcp/wrap.rs`）。 */
+export interface McpStdioHost {
+  /** 清過的父環境，宿主疊在設定的 `env` 底下。 */
+  readonly parentEnv: Readonly<Record<string, string>>;
+  /** spawner 執行檔；找不到就沒有。 */
+  readonly spawner?: string;
+  readonly systemReadable: readonly string[];
+  readonly serveHome: string;
+  readonly userHomes: readonly string[];
+}
+
+/** @param env - 啟動器看到的行程環境。 */
+export function mcpStdioHost(env: NodeJS.ProcessEnv): McpStdioHost {
+  const { binary, serveHome, userHomes } = productHost(env);
+  return {
+    parentEnv: scrubbedParentEnv(env),
+    ...(binary !== undefined && { spawner: binary }),
+    systemReadable: MCP_SYSTEM_READABLE,
+    serveHome,
+    userHomes,
+  };
+}
 
 /**
  * 組裝點交給 MCP 插件的那一格。

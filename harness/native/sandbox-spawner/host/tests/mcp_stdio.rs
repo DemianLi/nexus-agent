@@ -15,6 +15,8 @@ use nexus_host::mcp::config::{Connection, Server, AUTHORIZATION_HEADERS};
 use nexus_host::mcp::redact::Redactor;
 use nexus_host::mcp::stderr_tail::{StderrTail, MAX_BYTES, MAX_LINES};
 use nexus_host::mcp::stdio::{self, REAP_BUDGET, STDIN_GRACE, TERM_GRACE};
+#[cfg(target_os = "linux")]
+use nexus_host::mcp::wrap;
 use serde_json::{json, Value};
 
 const SECRET: &str = "FAKE-secret-value-0001";
@@ -43,7 +45,10 @@ while IFS= read -r line; do
       # 卡死之後讀到的 stdin 寫進 `STALL_LOG`（沒給就丟掉），測試數宿主又送了什麼。
       if [ -n "$STALL_ONCE" ] && [ ! -e "$STALL_ONCE" ]; then : > "$STALL_ONCE"; exec cat 3>&1 > "${STALL_LOG:-/dev/null}"; fi
       # 只有 `tools/call` 不回，別的照回：慢、但活著。
-      if [ -z "$MUTE_CALLS" ]; then
+      # `READ_IN`：回這兩個檔的內容（讀不到寫 `denied`），測沙箱用。
+      if [ -n "$READ_IN" ]; then
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"in=%s out=%s"}],"isError":false}}\n' "$id" "$(cat "$READ_IN" 2>/dev/null || echo denied)" "$(cat "$READ_OUT" 2>/dev/null || echo denied)";
+      elif [ -z "$MUTE_CALLS" ]; then
       printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"secret=%s plain=%s probe=%s"}],"isError":false}}\n' "$id" "$FAKE_SECRET" "$PLAIN" "${NEXUS_STDIO_TEST_PROBE-unset}"; fi
       # `NOREAD_ONCE`：名字是 `arm` 的那一次照回，回完之後再也不讀 stdin（不是 `cat`，stdin 沒人讀，宿主送的東西積在管線裡）。記號檔在了就不再卡。
       case "$line" in *'"name":"arm"'*)
@@ -300,6 +305,99 @@ mod bridge {
             );
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// 照 `wrap` 包過的假 server（真的 spawner），連上、呼叫一次，回它的文字。
+    #[cfg(target_os = "linux")]
+    fn call_wrapped(
+        tag: &str,
+        how: &wrap::Wrap,
+        template: &Value,
+        facts: &wrap::HostFacts,
+    ) -> String {
+        let wrapped = wrap::apply(template, Some(how), Some(facts)).expect("包得了");
+        assert_eq!(
+            wrapped["connection"]["command"],
+            facts.spawner.as_deref().expect("spawner"),
+            "{tag}：真的包了"
+        );
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        open(&bridge, &wrapped).expect("連得上");
+        let text = call(&bridge, 10);
+        bridge.send(Command::Shutdown);
+        wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+        let result: Value = serde_json::from_str(&text).expect("JSON");
+        result["content"][0]["text"]
+            .as_str()
+            .expect("文字")
+            .to_string()
+    }
+
+    /// 宿主照表包的 stdio server 經真的 spawner 起得來：沙箱列讀得到宣告的 `readable`、讀不到之外的檔；守衛列沒有沙箱、都讀得到。
+    /// 核心沒有 Landlock 時 `--exec` 起不來，這裡紅，不跳過；有控制終端時的處理同 `reap_收掉被_spawner_exec_包起來的整組`。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn 宿主包過的_server_經真的_spawner_沙箱擋住讀根外的檔_守衛不擋() {
+        if super::group::has_controlling_terminal() {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "CI 環境的測試行程有控制終端：spawner 會拒絕包 --exec 的 server，這一支測不了"
+            );
+            eprintln!("跳過：測試行程有控制終端（用 `setsid cargo test` 跑）");
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("nexus-host-wrap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["allowed", "outside", "work", "home", "serve"] {
+            std::fs::create_dir_all(root.join(dir)).expect("目錄");
+        }
+        let root = std::fs::canonicalize(root).expect("realpath");
+        let path = |name: &str| root.join(name).to_str().expect("UTF-8").to_string();
+        std::fs::write(root.join("allowed/f"), "inside").expect("寫");
+        std::fs::write(root.join("outside/f"), "secret").expect("寫");
+        let facts = wrap::HostFacts {
+            linux: true,
+            spawner: Some(
+                spawner_common::built("nexus-sandbox-spawner")
+                    .to_str()
+                    .expect("UTF-8")
+                    .to_string(),
+            ),
+            system_readable: [
+                "/usr",
+                "/lib",
+                "/lib64",
+                "/bin",
+                "/sbin",
+                "/etc/ld.so.cache",
+                "/dev/urandom",
+            ]
+            .map(String::from)
+            .to_vec(),
+            serve_home: path("serve"),
+            user_homes: vec![path("home")],
+            parent_env: Default::default(),
+        };
+        let template = fake_config_with(
+            &path("work/pid"),
+            &[
+                ("READ_IN", &path("allowed/f")),
+                ("READ_OUT", &path("outside/f")),
+            ],
+        );
+        let sandbox = wrap::Wrap::Sandbox {
+            readable: vec![path("allowed")],
+            writable: vec![path("work")],
+        };
+        assert_eq!(
+            call_wrapped("sandbox", &sandbox, &template, &facts),
+            "in=inside out=denied"
+        );
+        assert_eq!(
+            call_wrapped("guard", &wrap::Wrap::Guard, &template, &facts),
+            "in=inside out=secret"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// 橋正常關閉：server 讀到 EOF 不結束，要等 `reap` 的 SIGTERM 才結束並留記號。收線走完 SIGTERM 梯度、領頭才收；
@@ -1087,7 +1185,7 @@ mod group {
     use super::*;
 
     /// 這個行程有沒有控制終端：`/proc/self/stat` 的 `tty_nr` 不是 0。讀不到也當成有（保守，不跳過）。
-    fn has_controlling_terminal() -> bool {
+    pub fn has_controlling_terminal() -> bool {
         std::fs::read_to_string("/proc/self/stat")
             .ok()
             .and_then(|stat| {

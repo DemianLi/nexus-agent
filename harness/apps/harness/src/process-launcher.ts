@@ -35,6 +35,7 @@ import {
 } from './harness-home.js';
 import { CREDENTIALS_FILE } from './credentials.js';
 import { hostMcpServers, type HostMcpServer } from './host-mcp-servers.js';
+import { mcpStdioHost } from './mcp-sandbox.js';
 import { hostPluginRows, writeHostPluginsFile } from './host-plugins-file.js';
 import { findNativeBinary } from './native-binary.js';
 import { loadLaunchEnv, processLaunchEnv, type LaunchEnvironment } from './launch-env.js';
@@ -678,7 +679,11 @@ export function launchProcessModel(context: LaunchContext): false {
       proxyLaunchEnv(context, home),
       composition === undefined
         ? undefined
-        : { servers: compositionMcpServers(context), credentials: join(home, CREDENTIALS_FILE) },
+        : {
+            servers: compositionMcpServers(context),
+            credentials: join(home, CREDENTIALS_FILE),
+            stdioHost: mcpStdioHost(context.env),
+          },
     ),
   );
   const kernelTree = { file: join(home, KERNEL_TREE_FILE) };

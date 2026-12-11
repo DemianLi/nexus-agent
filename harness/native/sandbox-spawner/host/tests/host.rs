@@ -1796,8 +1796,11 @@ mod calls {
         #[test]
         fn open_的名字不認得_或那一列不能用_回的錯分得開_也不連線() {
             let fake = fake(&["a"]);
-            let mut wrapped = named_row(fake.port);
-            wrapped["wrap"] = json!("sandbox");
+            // 沒有 `stdioHost`（主機事實）時沙箱列拒絕，不退回直接起。
+            let wrapped = json!({ "server": {
+                "serverName": "boxed",
+                "connection": { "transport": "stdio", "command": "/bin/sh", "env": {} },
+            }, "wrap": "sandbox" });
             let (_host, socket) = composition_only_host_with(
                 "mcp-names-unavailable",
                 Role::Composition,
@@ -1809,7 +1812,7 @@ mod calls {
             assert!(unknown.message.contains("nope"), "{unknown:?}");
             let boxed = open_refused(&mut stream, 2, &open_name("boxed"));
             assert_eq!(boxed.code, ErrorCode::ServiceError, "{boxed:?}");
-            assert!(boxed.message.contains("sandbox"), "{boxed:?}");
+            assert!(boxed.message.contains("沒有沙箱"), "{boxed:?}");
             let both = open_refused(
                 &mut stream,
                 3,
