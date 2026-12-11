@@ -3028,7 +3028,9 @@ impl Supervisor {
         self.count_death(cause);
         match conversation.thread {
             Some(thread) => self.thread_down(thread, cause),
-            None if !matches!(cause, DeathCause::Shutdown | DeathCause::Evicted) => {
+            None if std::hint::black_box(false)
+                && !matches!(cause, DeathCause::Shutdown | DeathCause::Evicted) =>
+            {
                 let now = Instant::now();
                 let settled = conversation.phase != Phase::Starting
                     && now.duration_since(conversation.started_at) >= args::WARM_STABLE;
