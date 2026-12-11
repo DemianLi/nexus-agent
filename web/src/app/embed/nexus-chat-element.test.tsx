@@ -35,6 +35,8 @@ let clients: ReturnType<typeof fakeClient>[] = [];
 let failOpen: Error | undefined;
 /** 下一個元素的下行一打開就推的 frame。 */
 let events: Event[] = [];
+/** 設著的期間，送出的每一句都被伺服器拒收，原因是這一句。 */
+let rejectStart: string | undefined;
 
 /** 最近一個元素交給注入的 client 的回呼：呼叫 `onUnauthorized` 就是假裝它的請求被 401 擋下。 */
 let hooks: { readonly onUnauthorized: () => void } | undefined;
@@ -45,6 +47,11 @@ function createClient(given: { readonly onUnauthorized: () => void }): WireClien
   clients.push(fake);
   return {
     ...fake.client,
+    runStart: async (threadId, text, options) => {
+      const reason = rejectStart;
+      if (reason === undefined) return fake.client.runStart(threadId, text, options);
+      return { type: 'error', id: 1, error: 'invalid_argument', message: reason };
+    },
     openEvents: async (threadId, options) => {
       const refusal = failOpen;
       if (refusal === undefined) return fake.client.openEvents(threadId, options);
@@ -87,6 +94,7 @@ afterEach(() => {
   document.body.replaceChildren();
   clients = [];
   failOpen = undefined;
+  rejectStart = undefined;
   events = [];
   hooks = undefined;
   vi.unstubAllGlobals();
@@ -418,6 +426,53 @@ describe('<nexus-chat> 的複製回饋：不掛 toast', () => {
     expect(view.queryByRole('alert')).toBeNull();
     expect(button.getAttribute('aria-label')).toBe('已複製');
     expect(button.querySelector('.lucide-check')).not.toBeNull();
+  });
+
+  /** 在輸入框打一句按送出。 */
+  async function send(view: ReturnType<typeof shadow>, text: string) {
+    fireEvent.change(view.getByRole('textbox', { name: '要說的話' }), { target: { value: text } });
+    const submit = view.getByRole('button', { name: '送出' });
+    await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+  }
+
+  test('沒送出去之後複製成功：那句「沒送出去」留著，只換勾勾', async () => {
+    const { view, button } = await replied();
+    rejectStart = '伺服器沒收下';
+    await send(view, '再問一次');
+    await waitFor(() =>
+      expect(view.getByRole('alert').textContent).toBe('這一句沒送出去：伺服器沒收下'),
+    );
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(writeText).toHaveBeenLastCalledWith('好了。');
+    expect(button.getAttribute('aria-label')).toBe('已複製');
+    expect(view.getByRole('alert').textContent).toBe('這一句沒送出去：伺服器沒收下');
+  });
+
+  test('沒複製成之後送出：送出去了就收掉那句，沒送出去就換成送出的原因', async () => {
+    const { view, button } = await replied();
+    writeText.mockRejectedValue(new Error('denied'));
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(view.getByRole('alert').textContent).toBe(FAILED_LINE);
+    rejectStart = '伺服器沒收下';
+    await send(view, '第一句');
+    await waitFor(() =>
+      expect(view.getByRole('alert').textContent).toBe('這一句沒送出去：伺服器沒收下'),
+    );
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(view.getByRole('alert').textContent).toBe(FAILED_LINE);
+    rejectStart = undefined;
+    await send(view, '第二句');
+    await waitFor(() => expect(clients.at(-1)?.sent).toContain('第二句'));
+    expect(view.queryByRole('alert')).toBeNull();
   });
 });
 
