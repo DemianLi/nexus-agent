@@ -27,6 +27,7 @@ jobs:
           fail=0
           for i in $(seq 20); do
             pnpm --filter @nexus/harness exec vitest run src/serve-ops-endpoints.test.ts -t "沒有人抓過 /readyz" --testTimeout=60000 > ops.log 2>&1 || fail=$((fail+1))
-            grep -E "expected [0-9]+ to be" ops.log | head -1 | sed "s/^/RUN $i /"
+            grep -E "expected [0-9]+ to be" ops.log | head -1 | sed "s/^/RUN $i /" || true
           done
           echo "RUN20 composition failures=$fail"
+          pnpm --filter @nexus/harness exec vitest run src/serve-ops-endpoints.test.ts --testTimeout=60000 2>&1 | grep -E "Tests |AssertionError|✗|×" || true
