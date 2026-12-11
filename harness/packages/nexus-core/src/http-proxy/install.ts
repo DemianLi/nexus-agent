@@ -8,9 +8,6 @@
  *
  * ## 與 dsh 的差異
  *
- * - 出口：{@link installProxyFromEnvironment}、{@link proxyEnvironmentForChild}、{@link proxyOverlayForChild}，以及給測試與結構檢查用的
- *   政策。dsh 另外兩個（`proxyRouteFor` 給網頁抓取工具、`clearedProxyEnv` 給回放測試的子行程）我們沒有使用者，
- *   哪天有，由那一次改動一起加（見 #746「不在這張」）。
  * - 放在 `@nexus/core` 而不是獨立套件：子行程那一層要讀「行程目前裝了哪份代理」，共用清洗函式住在 core。
  *
  * @module

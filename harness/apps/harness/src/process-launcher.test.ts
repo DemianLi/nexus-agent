@@ -637,10 +637,12 @@ describe('宿主', () => {
       argv: ['--live'],
       patch: '    composition: true\n',
       homeFiles: {
-        '.env': 'HTTPS_PROXY=http://envfile.corp.test:3128\nOTHER_VALUE=from-env-file\n',
+        '.env':
+          'HTTPS_PROXY=http://envfile.corp.test:3128\nOTHER_VALUE=from-env-file\nTMPDIR=/from-env-file\n',
       },
     });
     expect(thrown).toBeUndefined();
+    expect(pluginsOf(home)).not.toHaveProperty('0.config.stdioHost.parentEnv.TMPDIR');
     expect(pluginsOf(home)).toMatchObject([
       {
         config: {

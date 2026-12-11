@@ -249,7 +249,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 
 走名字的列（組合模式）由宿主在 `open` 當下、`Server::parse` 之前包（`host/src/mcp/wrap.rs`），所以池的鍵含包過的 `command`／`args`。語意照 `mcp-sandbox.ts` 的兩個包裝（組合模式關著時、前台起動後的試連、`single` 與 CLI 仍用那一份）：
 
-- `env`：`stdioHost.parentEnv` 在底、範本的 `env` 疊上去。清單沒有 `stdioHost` 時不疊。`parentEnv` 由啟動器算（`mcp-sandbox.ts` 的 `mcpStdioHost`）：帶 `--live` 時含兩層 `.env` 的值，清洗後照代理政策疊 `proxyOverlayForChild`，跟對話行程裝了代理之後清出來的一樣。
+- `env`：`stdioHost.parentEnv` 在底、範本的 `env` 疊上去。清單沒有 `stdioHost` 時不疊。`parentEnv` 由啟動器算（`mcp-sandbox.ts` 的 `mcpStdioHost`）：帶 `--live` 時含兩層 `.env` 的值，清洗後照代理政策疊 `proxyOverlayForChild`，跟對話行程 `hostStdioConnection` 給 stdio server 的父環境一樣（`TMPDIR` 只認行程環境的，不認 `.env` 的）。
 - `wrap: "sandbox"`：換成 spawner 的 `--exec`。讀根是 `systemReadable`、`command`、`cwd`、`readable`，寫根是 `writable`；`command` 不能執行的拒絕；宣告的路徑、`command`、`cwd` 先 realpath，包住使用者 home 或 serve 的 home、落在 serve 的 home 底下、不存在的都拒絕（`systemReadable` 裡包住 home 的那一項只是不給）。不是 Linux、沒有 spawner、清單沒有 `stdioHost` 就拒絕，不退回直接起。
 - `wrap: "guard"`：換成 spawner 的 `--guard`。不是 Linux、沒有 spawner、清單沒有 `stdioHost`、`command` 不能執行或檔頭不是 `#!`／ELF 時直接起。起動時的提示是前台的 `mcpGuardNotice`。
 - 相對的 `readable`／`writable` 照範本的 `cwd` 解，沒寫 `cwd` 照宿主的工作目錄：啟動器 `execve` 成監督行程、監督行程起宿主都不換目錄，所以是啟動 serve 的那個目錄。

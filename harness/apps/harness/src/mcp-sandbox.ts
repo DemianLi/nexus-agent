@@ -101,9 +101,9 @@ export interface McpStdioHost {
 }
 
 /**
- * @param env - 對話行程起 stdio server 時會看到的環境（帶 `--live` 時含 `.env` 的值），還沒裝代理。
+ * @param env - 啟動器的行程環境，帶 `--live` 時疊上兩層 `.env` 的值。
  * @param launchEnv - 對話行程解代理政策用的那份啟動環境。
- * @returns `parentEnv` 同對話行程裝了代理之後 {@link scrubbedParentEnv} 的結果。
+ * @returns `parentEnv` 同對話行程 `hostStdioConnection` 給 stdio server 的父環境。
  */
 export function mcpStdioHost(env: NodeJS.ProcessEnv, launchEnv: LaunchEnvironment): McpStdioHost {
   const { binary, serveHome, userHomes } = productHost(env);

@@ -631,6 +631,7 @@ function proxyLaunchEnv(
     target: env,
     warn: () => {},
   });
+  if (context.env['TMPDIR'] === undefined) Reflect.deleteProperty(env, 'TMPDIR');
   return { launchEnv, env };
 }
 
