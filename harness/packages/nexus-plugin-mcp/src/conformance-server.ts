@@ -62,7 +62,6 @@ const kind = process.argv[2] ?? '';
 const log = process.env['NEXUS_CONFORMANCE_LOG'];
 const stdio = STDIO_KINDS.includes(kind) && log !== undefined;
 
-/** 記錄寫到哪：HTTP 是 stdout，stdio 是記錄檔（見檔頭）。 */
 const writeRecord = (line: string): void => {
   if (stdio) appendFileSync(log, line);
   else process.stdout.write(line);
@@ -252,7 +251,6 @@ function dispatchFor(kind: HttpKind): { dispatch: Dispatch; close: () => Promise
   }
 }
 
-/** stdin 收到的每一則訊息照到達順序記下：跟 transport 一起聽 `data`，不改它讀到的東西。 */
 function recordStdin(): void {
   let pending = '';
   process.stdin.on('data', (chunk: Buffer) => {

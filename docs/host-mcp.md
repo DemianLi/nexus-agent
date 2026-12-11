@@ -46,7 +46,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 拼回時核對：塊的序號從 0 連續（宿主框的 `seq`），塊數與 UTF-8 位元組數對上 `ready`／收尾的值。缺一塊或順序錯了都拼不回。
 - 一份文字最多 16 MiB，跟 server 一則回應的上限相同（〈一代連線〉）；超過的以服務的錯收尾，不送任何塊。
 - 工具定義與結果裡物件的鍵照 server 送的順序過橋：`serde_json` 開了 `preserve_order`。池的鍵不受影響，`json::encode` 自己照碼位排。
-- 呼叫端取消或斷線時，還在跑的 `call` 對 server 送 `notifications/cancelled`（理由 `cancelled`），不等它回；新協定下通知沒上線，見〈跟 TS 的差距〉。
+- 呼叫端取消或斷線時，還在跑的 `call` 對 server 送 `notifications/cancelled`（理由 `cancelled`），不等它回；HTTP 的新協定下通知沒上線，stdio 上有，見〈跟 TS 的差距〉。
 - 連線池一個插件實體一座：宿主不在執行中改插件設定，所以等於整個宿主一座。宿主結束時不卸載插件，連線不送 `DELETE`，隨行程結束。
 - 橋的日誌（監督者的進度與放棄）寫 stderr，前綴 `nexus-host: mcp`。
 
@@ -276,8 +276,8 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
   結果裡有不認得的內容區塊型別時，整個結果認不得、原樣交回（`host/tests/mcp.rs` 的 `bridge::規格外的欄位_認得的形狀丟掉_認不得的原樣`）。
   TS 的 SDK 原樣留著。這是 #1827 的 D290 接受的失真。
 - 取消：橋不分協定都呼叫 `send_notification` 送 `notifications/cancelled`。HTTP 實測（`host/tests/mcp_conformance.rs`，對官方 server 2.3.1）：舊協定下 server
-  收到通知、那則 POST 也被中止；新協定下 server 只看到那則 POST 被中止、沒收到通知。新協定下通知為什麼沒上線（rmcp 丟掉，還是轉成中止），rmcp
-  的原始碼本機沒有，看不到。TS 的 SDK 在新協定上只中止那一則的 POST 串流、不送通知（`@modelcontextprotocol/client` 2.3.1
+  收到通知、那則 POST 也被中止；新協定下 server 只看到那則 POST 被中止、沒收到通知。
+  TS 的 SDK 在新協定上只中止那一則的 POST 串流、不送通知（`@modelcontextprotocol/client` 2.3.1
   `dist/index.mjs:5363-5366`），舊協定才送。
   stdio 實測（同檔 `stdio_` 開頭的幾支，對官方 server 2.3.1 與單包 SDK 1.32）：新舊協定的 server 都收到通知，`requestId` 是那一次呼叫，
   `reason` 在取消時是 `cancelled`、呼叫逾時是 `request timeout`，工具的中止訊號都觸發。新協定下這則通知的 `params` 沒有 `_meta` 協定封套，官方 server
@@ -286,7 +286,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 一則回應的上限 16 MiB：TS 的 HTTP 兩條路都不設上限。
 - SSE 事件超過上限時，錯誤訊息只說這一則的串流斷了，不說是太大（見〈橋〉）。只讓這一則失敗這一點跟 dsh 相同：dsh 的 `lost` 只在 SDK 的 `onclose`
   與工具同步失敗時呼叫（`packages/mcp/mcp-client/src/connection.ts:292-294`、`:304`，`8bd0733`），請求失敗只往外丟（`:380-383`）。
-- `server/discover` 沒回的時候（[#3747](https://github.com/DemianLi/nexus-agent/issues/3747) 定為已知差異，不改宿主握手）：
+- `server/discover` 沒回的時候（[#3747](https://github.com/DemianLi/nexus-agent/issues/3747)）：
   - 宿主：`connection.rs` 的 `lifecycle()` 是 rmcp 的 `ClientLifecycleMode::Auto`，discover 10 秒沒回就改走 `initialize`，HTTP 與 stdio 一樣。
     10 秒是 rmcp 3.9.0 的私有常數 `DEFAULT_AUTO_DISCOVER_TIMEOUT`（`src/service/client.rs:722`），關不掉。外層上限只有 stdio 有：從起行程到列完工具
     30 秒（`config.rs` 的 `STDIO_STARTUP_TIMEOUT`），HTTP 沒有。

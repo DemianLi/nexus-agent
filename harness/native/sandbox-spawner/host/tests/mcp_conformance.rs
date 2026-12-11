@@ -2,16 +2,12 @@
 //! 對手的種類見該檔檔頭），經宿主的橋連上去，斷言 **server 那一側收到的東西**：握手走哪一條、封套鍵、標頭、分頁、取消。
 //! 手寫的假 server（`tests/common/fake_mcp.rs`）不檢查這些，綠的測試證明不了宿主照規格送。
 //!
-//! HTTP 的對手由測試起，記錄從它的 stdout 讀。stdio 的對手由宿主起：設定經 [`wrap::apply`] 的守衛包過，Linux 上是
-//! spawner 單次模式的 `--guard`（別的平台不包、直接起）；stdout 是協議通道，記錄改從對手寫的記錄檔讀。
-//!
 //! 全部標 `#[ignore]`：要 node 與 `pnpm install` 過的相依，CI 在 `./.github/actions/setup` 之後另跑一步帶 `--ignored`
 //! 並核對跑到的測試數（`.github/scripts/test_ci_workflow.py` 釘住那一步）。
 
 #![cfg(unix)]
 
 mod common;
-/// spawner 在另一個 package，見 `spawner_common::built`。
 #[cfg(target_os = "linux")]
 #[path = "../../tests/common/mod.rs"]
 mod spawner_common;
@@ -32,11 +28,8 @@ const PROTOCOL_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 const CLIENT_INFO_KEY: &str = "io.modelcontextprotocol/clientInfo";
 
-/// 對手的記錄從哪裡讀。
 enum Events {
-    /// HTTP：測試讀對手的 stdout，一行一則收進來。
     Stdout(Arc<Mutex<Vec<Value>>>),
-    /// stdio：對手附加寫的記錄檔。寫到一半的最後一行解不開，略過，下一次再讀。
     File(PathBuf),
 }
 
@@ -44,11 +37,14 @@ impl Events {
     fn snapshot(&self) -> Vec<Value> {
         match self {
             Events::Stdout(events) => events.lock().expect("鎖").clone(),
-            Events::File(path) => std::fs::read_to_string(path)
-                .unwrap_or_default()
-                .lines()
-                .filter_map(|line| serde_json::from_str(line).ok())
-                .collect(),
+            Events::File(path) => {
+                let text = std::fs::read_to_string(path).unwrap_or_default();
+                let complete = &text[..text.rfind('\n').map_or(0, |end| end + 1)];
+                complete
+                    .lines()
+                    .map(|line| serde_json::from_str(line).expect("記錄檔的一行要是 JSON"))
+                    .collect()
+            }
         }
     }
 }
@@ -59,7 +55,6 @@ struct HttpChild {
     stdin: Option<ChildStdin>,
 }
 
-/// 一台對手：記錄來源，加上宿主連它用的 server 設定（不含 `toolCallTimeoutMs`）。
 struct Node {
     _process: Option<HttpChild>,
     events: Events,
@@ -73,8 +68,7 @@ fn package_dir() -> PathBuf {
         .expect("nexus-plugin-mcp")
 }
 
-/// `PATH` 上的 node 的絕對路徑：宿主只收絕對路徑的 `command`。
-fn node_binary() -> String {
+fn absolute_node_path() -> String {
     let path = std::env::var_os("PATH").expect("PATH");
     std::env::split_paths(&path)
         .map(|dir| dir.join("node"))
@@ -97,8 +91,7 @@ fn spawner() -> Option<String> {
 }
 
 impl Node {
-    /// 起 HTTP 的對手，等它印出位址。
-    fn start(kind: &str) -> Node {
+    fn start_http(kind: &str) -> Node {
         let dir = package_dir();
         let mut child = Process::new("node")
             .args(["--import", "tsx", "src/conformance-server.ts", kind])
@@ -131,7 +124,6 @@ impl Node {
         node
     }
 
-    /// stdio 的對手：只備好設定與記錄檔，宿主連線時才起。設定經守衛包過，Linux 上 `command` 換成 spawner。
     fn stdio(kind: &str) -> Node {
         let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
             "mcp-conformance-{kind}-{}-{}.jsonl",
@@ -139,7 +131,7 @@ impl Node {
             unique()
         ));
         let _ = std::fs::remove_file(&log);
-        let node = node_binary();
+        let node = absolute_node_path();
         let script = package_dir().join("src/conformance-server.ts");
         let mut env = serde_json::Map::new();
         env.insert(
@@ -264,7 +256,6 @@ fn wait_for(bridge: &Bridge, want: impl Fn(&Outcome) -> bool) -> Outcome {
     }
 }
 
-/// 連上 `node` 並列工具，回工具名。
 fn open(bridge: &Bridge, node: &Node) -> Vec<String> {
     open_with(bridge, node, None)
 }
@@ -359,13 +350,11 @@ fn assert_tool_error(bridge: &Bridge) {
 const OFFICIAL_TOOLS: [&str; 3] = ["echo", "fail", "hang"];
 
 impl Node {
-    /// 標頭只有 HTTP 有；stdio 的對手只看得到訊息本身。
     fn has_headers(&self) -> bool {
         matches!(self.events, Events::Stdout(_))
     }
 }
 
-/// 新協定：握手、封套鍵，HTTP 另核標頭。
 fn assert_modern(node: &Node) {
     let methods = node.methods();
     assert_eq!(
@@ -431,7 +420,6 @@ fn assert_modern(node: &Node) {
     );
 }
 
-/// 舊協定：先試新協定被拒，再 `initialize`；之後的請求沒有新協定的封套，HTTP 另核帶協商到的版本、沒有新協定的標頭。
 fn assert_legacy(node: &Node, version: &str) {
     let methods = node.methods();
     let at = |name: &str| methods.iter().position(|m| m == name);
@@ -471,7 +459,7 @@ fn assert_legacy(node: &Node, version: &str) {
 #[test]
 #[ignore = "要 node 與裝好的相依，CI 另一步帶 --ignored 跑"]
 fn 新協定_官方二點三點一() {
-    let node = Node::start("modern");
+    let node = Node::start_http("modern");
     let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
     assert_eq!(exercise(&node, &bridge), OFFICIAL_TOOLS);
     assert_tool_error(&bridge);
@@ -481,7 +469,7 @@ fn 新協定_官方二點三點一() {
 #[test]
 #[ignore = "要 node 與裝好的相依，CI 另一步帶 --ignored 跑"]
 fn 舊協定_官方二點三點一只講舊協定() {
-    let node = Node::start("legacy-2x");
+    let node = Node::start_http("legacy-2x");
     let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
     assert_eq!(exercise(&node, &bridge), OFFICIAL_TOOLS);
     assert_tool_error(&bridge);
@@ -491,7 +479,7 @@ fn 舊協定_官方二點三點一只講舊協定() {
 #[test]
 #[ignore = "要 node 與裝好的相依，CI 另一步帶 --ignored 跑"]
 fn 舊協定_單包_sdk_一點三十二() {
-    let node = Node::start("legacy-1x");
+    let node = Node::start_http("legacy-1x");
     let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
     assert_eq!(exercise(&node, &bridge), OFFICIAL_TOOLS);
     assert_tool_error(&bridge);
@@ -501,7 +489,7 @@ fn 舊協定_單包_sdk_一點三十二() {
 #[test]
 #[ignore = "要 node 與裝好的相依，CI 另一步帶 --ignored 跑"]
 fn 舊協定_server_回_2025_06_18_分頁走完() {
-    let node = Node::start("handwritten");
+    let node = Node::start_http("handwritten");
     let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
     assert_eq!(exercise(&node, &bridge), OFFICIAL_TOOLS, "兩頁走完");
     let cursors: Vec<Value> = node
@@ -544,7 +532,7 @@ fn aborted_call(event: &Value) -> bool {
 #[test]
 #[ignore = "要 node 與裝好的相依，CI 另一步帶 --ignored 跑"]
 fn 新協定_取消時_server_看到請求被中止() {
-    let node = Node::start("modern");
+    let node = Node::start_http("modern");
     let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
     cancel_hang(&node, &bridge);
     node.wait_event(5, |e| e["event"] == "hang-aborted");
@@ -565,7 +553,7 @@ fn 新協定_取消時_server_看到請求被中止() {
 #[ignore = "要 node 與裝好的相依，CI 另一步帶 --ignored 跑"]
 fn 舊協定_取消時_server_收到取消通知() {
     for kind in ["legacy-2x", "legacy-1x"] {
-        let node = Node::start(kind);
+        let node = Node::start_http(kind);
         let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
         cancel_hang(&node, &bridge);
         let seen = node.wait_event(5, |e| {
@@ -587,7 +575,7 @@ fn 舊協定_取消時_server_收到取消通知() {
 #[ignore = "要 node 與裝好的相依，CI 另一步帶 --ignored 跑"]
 fn 逾時後_server_看到什麼_只記錄() {
     for kind in ["modern", "legacy-2x", "legacy-1x"] {
-        let node = Node::start(kind);
+        let node = Node::start_http(kind);
         let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
         open_with(&bridge, &node, Some(500));
         send(
@@ -659,7 +647,6 @@ fn stdio_舊協定_單包_sdk_一點三十二() {
     assert_legacy(&node, "2025-11-25");
 }
 
-/// server 收到的那一則 `notifications/cancelled`，核它指的是 `hang` 那一次呼叫、理由是 `reason`。
 fn assert_cancel_notice(node: &Node, reason: &str) {
     let call_id = node
         .messages()
@@ -700,7 +687,6 @@ fn stdio_舊協定_取消時_server_收到取消通知() {
     }
 }
 
-/// 呼叫逾時：呼叫端拿到逾時的錯，server 收到理由是逾時的取消通知、`hang` 被中止。
 #[test]
 #[ignore = "要 node 與裝好的相依，CI 另一步帶 --ignored 跑"]
 fn stdio_逾時時_server_收到取消通知() {
