@@ -510,6 +510,7 @@ describe('釘選、封存、改名（#633）', () => {
       const field = startRename('讀規格');
       fireEvent.change(field, { target: { value: '新名' } });
       fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+      fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 });
       await act(async () => undefined);
       expect(calls).toEqual([]);
     });
