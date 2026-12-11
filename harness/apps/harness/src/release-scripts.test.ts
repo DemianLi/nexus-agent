@@ -1317,6 +1317,15 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
       ).toThrow(/pkg:cargo\/libc@0\.2\.191 在 .* 裡沒有 checksum/u);
     });
 
+    it('產物帶宿主、Cargo.lock 卻沒有 nexus-host：拋錯', () => {
+      expect(() =>
+        buildSbom(root, {
+          ...options,
+          spawnerLock: cargoLock.replace('name = "nexus-host"', 'name = "other-host"'),
+        }),
+      ).toThrow(/沒有 nexus-host/u);
+    });
+
     it('SBOM 與產物相同不報；npm 那一側不把 cargo 元件當成閉包外的', () => {
       write(buildSbom(root, options));
       expect(sbomProblems(root)).toEqual([]);
