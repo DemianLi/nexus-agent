@@ -342,6 +342,7 @@ async fn serve(
                     let hidden = result.as_ref().is_ok_and(|opened| opened.hidden);
                     // 鎖住表再起盯梢的任務：它交的 `Visibility` 一定排在這則 `Opened` 後面，`Release` 也看得到它。
                     let Ok(mut opens) = opens.lock() else {
+                        deliver.send(Outcome::Opened { open, result });
                         return;
                     };
                     deliver.send(Outcome::Opened { open, result });

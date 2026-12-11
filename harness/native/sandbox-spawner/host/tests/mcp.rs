@@ -672,6 +672,24 @@ mod pool {
     }
 
     #[tokio::test]
+    async fn 第一次失敗之後自己重連上_之後的取用不帶第一次的錯() {
+        let fake = Fake::new([Step::Fail("refused")]);
+        let (pool, _) = pool(&fake);
+        let s = server(json!({ "reconnect": { "initialDelayMs": 5 } }));
+        let first = pool.acquire(&s, true).await.expect("沒要求失敗就照樣回");
+        assert_eq!(first.error.as_deref(), Some("refused"));
+        until("自己重連上", || {
+            first.shared.status() == Status::Connected
+        })
+        .await;
+        let later = pool.acquire(&s, true).await.expect("取得到");
+        assert!(Arc::ptr_eq(&first.shared, &later.shared));
+        assert_eq!(later.error, None, "連著的那一份不該帶第一次的錯");
+        assert_eq!(fake.attempts(), 2);
+        pool.close().await;
+    }
+
+    #[tokio::test]
     async fn 放棄之後下一次取用在同一份上重起() {
         let fake = Fake::new([Step::Fail("refused")]);
         let (pool, lines) = pool(&fake);
