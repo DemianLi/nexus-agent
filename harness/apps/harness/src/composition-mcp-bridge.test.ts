@@ -344,7 +344,7 @@ describe('createCompositionMcpLink', () => {
 });
 
 describe('compositionMcpInterface', () => {
-  it('host-row 只交 serverName；憑證每個引用都回占位值；池與兩個包裝沒有', () => {
+  it('host-row 只交 serverName；憑證每個引用都回占位值；沙箱包裝原樣交回；池與守衛沒有', async () => {
     const row = compositionMcpInterface(MCP_HOST_ROW_SERVICE) as (config: unknown) => unknown;
     expect(
       row({
@@ -357,7 +357,15 @@ describe('compositionMcpInterface', () => {
     };
     expect(credentials.resolve('A', 'header')).toBe(credentials.resolve('B', 'env'));
     expect(credentials.resolve('A', 'header').length).toBeGreaterThanOrEqual(16);
-    for (const name of [MCP_POOL_SERVICE, MCP_SANDBOX_SERVICE, MCP_GUARD_SERVICE, 'other']) {
+    const sandbox = compositionMcpInterface(MCP_SANDBOX_SERVICE) as (request: {
+      command: string;
+      args: readonly string[];
+    }) => Promise<unknown>;
+    await expect(sandbox({ command: '/bin/server', args: ['a'] })).resolves.toEqual({
+      command: '/bin/server',
+      args: ['a'],
+    });
+    for (const name of [MCP_POOL_SERVICE, MCP_GUARD_SERVICE, 'other']) {
       expect(compositionMcpInterface(name)).toBeUndefined();
     }
   });

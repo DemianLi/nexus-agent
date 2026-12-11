@@ -55,7 +55,7 @@ describe('hostMcpServers', () => {
     });
   });
 
-  it('stdio：env 的憑證引用留著；沒宣告 sandbox 標 guard，宣告了標 sandbox（範本裡不帶 sandbox）', () => {
+  it('stdio：env 的憑證引用留著；沒宣告 sandbox 標 guard，宣告了標 sandbox（範本裡不帶 sandbox，讀寫根另外放在列上）', () => {
     const table = hostMcpServers(
       [
         {
@@ -100,6 +100,7 @@ describe('hostMcpServers', () => {
         connection: { transport: 'stdio', command: '/bin/echo', env: {} },
       },
       wrap: 'sandbox',
+      sandbox: { readable: ['/data'] },
     });
   });
 

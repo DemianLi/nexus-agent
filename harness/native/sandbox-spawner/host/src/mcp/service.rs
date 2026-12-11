@@ -1,6 +1,6 @@
 //! 插件 `mcp`：apply 時起一座 [`Bridge`]，expose 過橋的服務 [`SERVICE`]，讓對話行程經宿主連線用 HTTP 與 stdio 的 MCP server。
 //!
-//! 設定：`{ "roots"?: <PEM 檔路徑>, "proxy"?: <ProxyPolicy>, "servers"?: <名字表，見 [`super::named`]>, "credentials"?: <受管憑證檔路徑> }`；`namesOnly` 是宿主在帶 `--mcp-composition-only` 時補上的（清單檔裡寫的 `false` 會被蓋成 `true`）；沒帶旗標時清單檔自己寫 `true` 也收，只會更嚴。根憑證只信這個檔（[`crate::tls`]），代理照 [`crate::proxy`]。
+//! 設定：`{ "roots"?: <PEM 檔路徑>, "proxy"?: <ProxyPolicy>, "servers"?: <名字表，見 [`super::named`]>, "credentials"?: <受管憑證檔路徑>, "stdioHost"?: <包 stdio server 的主機事實，見 [`super::wrap`]> }`；`namesOnly` 是宿主在帶 `--mcp-composition-only` 時補上的（清單檔裡寫的 `false` 會被蓋成 `true`）；沒帶旗標時清單檔自己寫 `true` 也收，只會更嚴。根憑證只信這個檔（[`crate::tls`]），代理照 [`crate::proxy`]。
 //! `roots` 不給就是沒有信任庫：要驗 https 憑證的 server（網址是 https，或網址是 http 而走的代理網址是 https）在 `open` 時被拒（[`NO_ROOTS`]、[`NO_ROOTS_PROXY`]），其餘的 http 與 stdio 照常。
 //! 給了卻讀不了、空檔、認不得也一樣，訊息指名那個檔，啟動時另印一行警告；插件照常起來。
 //!
@@ -31,6 +31,7 @@ use super::bridge::{Bridge, Command, Opened, Outcome, REQUEST_METHODS};
 use super::config::{Connection, Server};
 use super::connection::MAX_RESPONSE_BYTES;
 use super::named::{self, Entry, Table};
+use super::wrap::{self, HostFacts};
 use crate::credentials::Store;
 use crate::json::Value;
 use crate::kernel::{
@@ -143,6 +144,7 @@ pub struct Client {
     servers: Table,
     /// 受管憑證檔；表裡的憑證引用在 `open` 當下從這裡代入。沒設 `credentials` 就沒有，引用不到。
     credentials: Option<Store>,
+    stdio_host: Option<HostFacts>,
     /// 只收名字：`open{server}` 整列一律拒絕。宿主帶 `--mcp-composition-only` 時由宿主設，不由清單檔設。
     names_only: bool,
     next: u64,
@@ -164,6 +166,7 @@ impl Client {
             proxy,
             servers: names.servers,
             credentials: names.credentials,
+            stdio_host: names.stdio_host,
             names_only: names.only,
             next: 0,
             opens: HashMap::new(),
@@ -210,6 +213,7 @@ impl Client {
         if let Some(refusal) = refuse_https(&server, &self.trust, &self.proxy) {
             return Progress::Err(Fault::Failed, refusal);
         }
+        let elicitation = elicitation && server.elicitation;
         let open = self.next_id(key);
         self.bridge.send(Command::Open {
             open,
@@ -227,18 +231,20 @@ impl Client {
         Progress::Pending
     }
 
-    /// `open{name}`：查表，把憑證從受管檔代入，交給 [`Server::parse`]。名字不認得是 `BadPayload`；列不能用或憑證取不到是 `Failed`，訊息指名那一列或那把憑證。
+    /// `open{name}`：查表，照 `wrap` 包（[`wrap::apply`]），把憑證從受管檔代入，交給 [`Server::parse`]。名字不認得是 `BadPayload`；列不能用、包不了或憑證取不到是 `Failed`，訊息指名那一列或那把憑證。
     fn by_name(&mut self, name: &Value) -> Result<Server, (Fault, String)> {
         let Some(name) = name.as_str() else {
             return Err((Fault::BadPayload, "name 要是字串".into()));
         };
-        let template = match self.servers.get(name) {
+        let (template, wrap) = match self.servers.get(name) {
             None => return Err((Fault::BadPayload, format!("servers 裡沒有 {name}"))),
             Some(Entry::Unavailable(reason)) => {
                 return Err((Fault::Failed, format!("servers.{name} 不能用：{reason}")))
             }
-            Some(Entry::Ready(template)) => template.clone(),
+            Some(Entry::Ready(template, wrap)) => (template, wrap.as_ref()),
         };
+        let template = wrap::apply(template, wrap, self.stdio_host.as_ref())
+            .map_err(|why| (Fault::Failed, format!("servers.{name}：{why}")))?;
         let refs: Vec<(String, String)> = match self.credentials.as_mut() {
             Some(store) => match store.refs() {
                 Ok(refs) => refs.to_vec(),
@@ -570,6 +576,7 @@ fn refuse_https(server: &Server, trust: &HttpsTrust, proxy: &ProxyPolicy) -> Opt
 struct Names {
     servers: Table,
     credentials: Option<Store>,
+    stdio_host: Option<HostFacts>,
     only: bool,
 }
 
@@ -579,6 +586,7 @@ struct Plug {
     servers: Table,
     warnings: Vec<String>,
     credentials: Option<PathBuf>,
+    stdio_host: Option<HostFacts>,
     names_only: bool,
 }
 
@@ -594,6 +602,11 @@ fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         Some(servers) => named::parse_table(servers).map_err(ConfigError)?,
     };
     let credentials = fields.opt_str("credentials")?.map(PathBuf::from);
+    let stdio_host = fields
+        .value("stdioHost")
+        .map(wrap::parse_facts)
+        .transpose()
+        .map_err(ConfigError)?;
     let names_only = fields.opt_bool("namesOnly")?.unwrap_or(false);
     fields.finish()?;
     Ok(Box::new(Plug {
@@ -602,6 +615,7 @@ fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         servers,
         warnings,
         credentials,
+        stdio_host,
         names_only,
     }))
 }
@@ -627,6 +641,7 @@ impl Plugin for Plug {
         let names = Names {
             servers: std::mem::take(&mut self.servers),
             credentials,
+            stdio_host: self.stdio_host.take(),
             only: self.names_only,
         };
         cx.expose(Client::new(bridge, trust, self.proxy.clone(), names))?;

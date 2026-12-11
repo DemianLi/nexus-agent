@@ -136,7 +136,7 @@ export type DeathCause = (typeof DEATH_CAUSES)[number];
 export type FrontEvent =
   /** 第一框，帶前台連宿主用的 token。 */
   | { readonly type: 'hello'; readonly version: number; readonly token: string }
-  /** 停機的第一步：停收新的請求，停好了回 `admission-stopped`。監督行程等它回答（有上限），之後才收對話行程。 */
+  /** 停機的第一步：停收新的請求、關掉 listener 與下行，收好了回 `admission-stopped`。監督行程等它回答（有上限），之後才收對話行程。 */
   | { readonly type: 'stop-admission' }
   /** 這條 thread 的對話行程在 `socket` 上聽，前台直接連。 */
   | { readonly type: 'up'; readonly threadId: string; readonly socket: string }

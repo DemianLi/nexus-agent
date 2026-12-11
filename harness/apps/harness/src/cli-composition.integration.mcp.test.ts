@@ -10,6 +10,7 @@ import type { CliPair } from './cli-composition.js';
 import { hostMcpServers } from './host-mcp-servers.js';
 import { hostPluginRows } from './host-plugins-file.js';
 import { processLaunchEnv } from './launch-env.js';
+import { mcpStdioHost } from './mcp-sandbox.js';
 import { createLeafRoot } from './leaf-root.js';
 import { BIN } from './kernel-composition-testkit.js';
 import { startHttpPoolFixture } from './measure/mcp-pool-http-fixture.js';
@@ -63,7 +64,7 @@ async function callTool(
 describe.skipIf(BIN === undefined)(
   'CLI 的宿主：stdio 與 HTTP 的 MCP server 各叫一次工具（#3470）',
   () => {
-    it('HTTP 經組合行程與宿主叫得到；stdio 照現況被宿主拒絕（guard 包裝還沒搬進宿主）', async () => {
+    it('HTTP 與 stdio 都經組合行程與宿主叫得到', async () => {
       const dir = await mkdtemp(join(tmpdir(), 'nexus-cli-mcp-'));
       dirs.push(dir);
       const http = await startHttpPoolFixture();
@@ -104,13 +105,13 @@ describe.skipIf(BIN === undefined)(
             dir,
           ),
           credentials: join(dir, 'credentials.yaml'),
+          stdioHost: mcpStdioHost(env, processLaunchEnv(env)),
         }),
         log: () => undefined,
         exit: () => undefined,
       });
       try {
-        // stdio 的列在宿主上一律標了 guard 包裝、宿主不連（`docs/host-mcp.md`〈葉子與表從哪來〉，demian 2026-12-08 核可）；這一條釘住現況。
-        await expect(callTool(pair, 'viaStdio', '甲')).rejects.toThrow(/宣告了 guard 包裝/);
+        expect((await callTool(pair, 'viaStdio', '甲')).text).toContain('甲');
         expect((await callTool(pair, 'viaHttp', '乙')).text).toContain('查到 乙');
       } finally {
         await pair.close();
