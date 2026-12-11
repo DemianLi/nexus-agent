@@ -25,8 +25,9 @@ if [ ! -d "licenses/llvm-libunwind-$llvm" ]; then
 fi
 cp -R licenses/. "$licenses/"
 
-cargo tree --locked -p nexus-sandbox-spawner -p nexus-host --target "$target" -e normal,no-proc-macro --prefix none --format '{p}' | sort -u |
-  while read -r name version _; do
+cargo tree --locked -p nexus-sandbox-spawner -p nexus-host --target "$target" -e normal,no-proc-macro --prefix none --format '{p}' |
+  awk 'NF { print $1, $2 }' | sort -u |
+  while read -r name version; do
     case "$name" in nexus-sandbox-spawner | nexus-host) continue ;; esac
     version=${version#v}
     src=$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"$name-$version" | head -n 1)
