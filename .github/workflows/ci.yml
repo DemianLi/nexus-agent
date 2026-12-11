@@ -542,7 +542,7 @@ jobs:
 
   # 沙箱 spawner（#1946，`harness/native/sandbox-spawner/`）：Rust，在真的核心上跑整合測試，再用編好的執行檔跑 TS 那一側。plan 的 `rust` 決定跑不跑，跟模式無關：
   # 動到它、TS 那一側的接縫與 client 或 CI 自己的功能 PR（輕的模式也跑，#1827 D55：接受超過 60 秒）、packed-install 要跑的一輪（並打 bundle 給它）與合併後完整一輪。
-  # 核心沒有 Landlock 時測試紅，不准自我跳過。同一個 crate 也編出監督行程（`src/bin/nexus-supervisor.rs`），per-thread 的整合測試（#2341）在這裡跑；代表檔的 per-thread 步在 e2e-per-thread。
+  # 核心沒有 Landlock 時測試紅，不准自我跳過。同一個 crate 也編出監督行程（`src/bin/nexus-supervisor.rs`），per-thread 的整合測試（#2341）在這裡跑。
   sandbox-spawner:
     name: sandbox-spawner
     needs: plan
@@ -667,7 +667,7 @@ jobs:
         run: pnpm --filter @nexus/web --fail-if-no-match run test:e2e
 
   # 真瀏覽器 e2e 換成 per-thread 行程模型（#2341）：serve 由監督行程起前台與每條 thread 的對話行程，瀏覽器從前台的 port 打。
-  # 跟 e2e-single 同一套測試、同樣的前置建置、同樣只在合併後完整一輪跑；另開 job、不接在 e2e-single 後面，兩輪才同時跑。
+  # 跟 e2e-single 同一套測試、同樣的前置建置、同樣只在合併後完整一輪跑；另開 job、不接在 e2e-single 後面，兩輪才同時跑。瀏覽器那一步之後接代表檔的 per-thread 步。
   # 監督行程在這台機器上用 spawner 那個 action 編（同一個 crate）。
   e2e-per-thread:
     name: e2e (per-thread)
@@ -691,7 +691,6 @@ jobs:
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      # 代表檔的 per-thread 步（#2341）接在這裡而不是 sandbox-spawner：那個 job 放不下（合併後完整一輪 48615530596 撞到逾時）。
       - name: per-thread 跑 embed/serve-login
         if: inputs.full && !cancelled()
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login.test.ts --testTimeout=60000
