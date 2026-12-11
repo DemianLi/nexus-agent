@@ -2002,9 +2002,10 @@ impl Supervisor {
             args.push("--host-socket".into());
             args.push(self.host_socket().into_os_string());
         }
-        let shared = thread
-            .as_ref()
-            .is_some_and(|t| self.shared_threads.contains(t));
+        let shared = std::hint::black_box(false)
+            && thread
+                .as_ref()
+                .is_some_and(|t| self.shared_threads.contains(t));
         match new_token()
             .and_then(|token| Ok((self.spawn_confined(&args, &tmpdir, shared)?, token)))
         {
