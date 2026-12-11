@@ -2247,7 +2247,7 @@ WantedBy=multi-user.target
     **所以逾時的 0 不代表都收好了**。退出碼分不出來，要看 journald 裡有沒有 `serve 收尾逾時` 那一行。這一行在標準錯誤印一次；伺服器日誌的門檻沒調到 `error` 時，伺服器日誌再印一次（[#2231](https://github.com/DemianLi/nexus-agent/issues/2231)）。
   - `--process-model per-thread` 時，serve 會 execve 成監督行程，停機照監督行程自己的順序與寬限（見〈行程模型：`single` 與 `per-thread`〉）：
     1. 先等前台回「已停准入」（`--admission-timeout-ms`，預設 5 秒）。
-    2. 再讓對話行程、宿主、前台依序走拆除梯度：stdin EOF 後等 `--eof-grace-ms`（6 秒），SIGTERM 後等 `--term-grace-ms`（3 秒），再 SIGKILL。
+    2. 再讓對話行程、宿主、前台依序走拆除梯度：stdin EOF 後等 `--eof-grace-ms`（6 秒），SIGTERM 後等 `--term-grace-ms`（3 秒），再 SIGKILL。還沒 `ready` 的對話行程（例如剛起、還在預熱的）沒在讀 stdin，停機時不等 EOF 那一段，直接送 SIGTERM。
   - serve 起監督行程時不帶這三個旗標，所以部署出去一定是預設值。
   - 最壞情況是每一段都有一個行程不理 EOF、也不理 SIGTERM：有宿主、不成對時是 **5 ＋ 3 × (6 ＋ 3) ＝ 32 秒**；沒有宿主是 23 秒。
   - `process-model` 那一列開了 `composition` 時（出貨不開），監督行程每條對話起一對（組合行程加葉子），多一次梯度，最壞是 41 秒。
