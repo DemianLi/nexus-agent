@@ -98,11 +98,17 @@ export const DEFAULT_LIVENESS_TIMEOUT_MS = 15_000;
 /** {@link McpConfig.livenessTimeoutMs} 的上限：SDK 直接交給 `setTimeout`，超過就溢位成約 1 毫秒，呼叫一逾時就判定卡死。 */
 export const MAX_LIVENESS_TIMEOUT_MS = 2_147_483_647;
 
-/** {@link MCP_HOST_ROW_SERVICE} 收到的東西：連線之前已經照沙箱包過的設定，與解析好的憑證。 */
-export type McpHostRowBuilder = (
+/**
+ * {@link MCP_HOST_ROW_SERVICE} 收到的東西：連線之前已經照沙箱包過的設定，與解析好的憑證。
+ *
+ * `sandboxedByHost: true` 的宿主列只送名字、沙箱與守衛由宿主包（組合模式）：{@link mountServer} 不包，走不了宿主就不連線。
+ */
+export type McpHostRowBuilder = ((
   config: McpConfig,
   credentials: ResolvedCredentials,
-) => { readonly serverName: string } & Readonly<Record<string, unknown>>;
+) => { readonly serverName: string } & Readonly<Record<string, unknown>>) & {
+  readonly sandboxedByHost?: true;
+};
 
 /** {@link MCP_SANDBOX_SERVICE} 收到的東西。 */
 export interface McpSandboxRequest {
@@ -320,14 +326,25 @@ export async function mountServer(
   thread.onDispose(() => {
     reserved.delete(serverName);
   });
-  // 包裝在連線、池之前：之後就是一條 command 換過的 stdio 設定，後面的路徑不必知道沙箱。
+  // 掛了 `MCP_HOST_ROW_SERVICE`（per-thread，#3000）就經宿主：連線在宿主那邊，整台一份；這一側向宿主門面 `open` 一份綁定，其餘（工具、核准、資源）照舊。
+  // 門面由 harness 給：thread 組裝時是接著宿主的那一個；啟動時的試組（前台與對話行程都有）給的是不連線的門面，`open` 當場回空清單，只驗這一列的設定。
+  const hostRow = await hosts[MCP_HOST_ROW_SERVICE]?.forThread(thread);
+  const hostBridge = thread.services.get(MCP_HOST_BRIDGE_SERVICE) as HostCaller | undefined;
+  const throughHost = hostRow !== undefined && hostBridge !== undefined;
+  // 包裝在連線、池之前：之後就是一條 command 換過的 stdio 設定，後面的路徑不必知道沙箱。宿主自己包的列（組合模式）這裡不包，走不了宿主就不連。
   let config: McpConfig;
   try {
-    config = await wrapStdio(
-      declared,
-      await hosts[MCP_SANDBOX_SERVICE]?.forThread(thread),
-      await hosts[MCP_GUARD_SERVICE]?.forThread(thread),
-    );
+    if (hostRow?.sandboxedByHost !== true) {
+      config = await wrapStdio(
+        declared,
+        await hosts[MCP_SANDBOX_SERVICE]?.forThread(thread),
+        await hosts[MCP_GUARD_SERVICE]?.forThread(thread),
+      );
+    } else if (throughHost) {
+      config = declared;
+    } else {
+      throw new Error('這一列的沙箱與守衛由宿主包，沒有宿主門面就不連線');
+    }
   } catch (error) {
     unreachable(thread, declared, error);
     return;
@@ -346,11 +363,6 @@ export async function mountServer(
     unreachable(thread, config, error);
     return;
   }
-  // 掛了 `MCP_HOST_ROW_SERVICE`（per-thread，#3000）就經宿主：連線在宿主那邊，整台一份；這一側向宿主門面 `open` 一份綁定，其餘（工具、核准、資源）照舊。
-  // 門面由 harness 給：thread 組裝時是接著宿主的那一個；啟動時的試組（前台與對話行程都有）給的是不連線的門面，`open` 當場回空清單，只驗這一列的設定。
-  const hostRow = await hosts[MCP_HOST_ROW_SERVICE]?.forThread(thread);
-  const hostBridge = thread.services.get(MCP_HOST_BRIDGE_SERVICE) as HostCaller | undefined;
-  const throughHost = hostRow !== undefined && hostBridge !== undefined;
   // 沒走宿主時：宿主給了連線池（serve，#1677）就向池取用，一份設定整台一份連線；沒給（CLI）照舊這次組裝自己連。
   const pool = throughHost ? undefined : await hosts[MCP_POOL_SERVICE]?.forThread(thread);
   if (pool !== undefined) {

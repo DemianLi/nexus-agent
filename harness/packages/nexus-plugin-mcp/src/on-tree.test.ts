@@ -14,7 +14,8 @@ import {
 } from '@nexus/tools';
 
 import { RESOURCE_TOOL_NAMES } from './hub.js';
-import { apply, manifest, mcpConfigSchema, mountServer } from './index.js';
+import { apply, MCP_HOST_BRIDGE_SERVICE, manifest, mcpConfigSchema, mountServer } from './index.js';
+import type { HostCaller, McpConfig, McpHostRowBuilder } from './index.js';
 
 interface FakeThread {
   readonly thread: ToolThread;
@@ -24,13 +25,13 @@ interface FakeThread {
   dispose(): Promise<void>;
 }
 
-function fakeThread(): FakeThread {
+function fakeThread(services: Readonly<Record<string, unknown>> = {}): FakeThread {
   const tools: string[] = [];
   const sections: string[] = [];
   const warnings: string[] = [];
   const disposers: (() => unknown)[] = [];
   const thread: ToolThread = {
-    services: { get: () => undefined },
+    services: { get: (name: string) => services[name] },
     register(tool) {
       tools.push(tool.name);
       return () => {};
@@ -210,5 +211,95 @@ describe('mountServer：五個宿主介面經 handle 取', () => {
     await mountServer(t.thread, unreachableConfig('srv'), {});
     expect(t.warnings.join('\n')).toContain('srv');
     await t.dispose();
+  });
+});
+
+describe('mountServer：宣告了 sandbox 的 stdio 列走宿主時誰包沙箱（#3964）', () => {
+  const sandboxed = mcpConfigSchema.parse({
+    serverName: 'srv',
+    connection: {
+      transport: 'stdio',
+      command: '/nonexistent/nexus-mcp-sandboxed',
+      args: ['a'],
+      sandbox: { readable: ['/data'] },
+    },
+  });
+
+  function hostSide(sandboxedByHost: boolean) {
+    const rows: McpConfig['connection'][] = [];
+    const opened: unknown[] = [];
+    const asked: string[] = [];
+    const build = (config: McpConfig) => {
+      rows.push(config.connection);
+      return { serverName: config.serverName };
+    };
+    const row: McpHostRowBuilder = sandboxedByHost
+      ? Object.assign(build, { sandboxedByHost: true as const })
+      : build;
+    const bridge: HostCaller = {
+      call(_service, method, payload) {
+        if (method === 'open') opened.push(payload);
+        return Promise.reject(new Error('假宿主不連線'));
+      },
+      onReady: () => () => undefined,
+    };
+    const handle = <T>(name: string, value: T) => ({
+      forThread: (): Promise<T> => {
+        asked.push(name);
+        return Promise.resolve(value);
+      },
+    });
+    return { rows, opened, asked, row, bridge, handle };
+  }
+
+  it('宿主列沒標 sandboxedByHost（per-thread）：照舊在這一側包，宿主列收到包過的 command', async () => {
+    const side = hostSide(false);
+    const t = fakeThread({ [MCP_HOST_BRIDGE_SERVICE]: side.bridge });
+    const wrap = () => Promise.resolve({ command: '/wrapped/sandbox', args: ['--', 'x'] });
+    await mountServer(t.thread, sandboxed, {
+      [MCP_HOST_ROW_SERVICE]: side.handle(MCP_HOST_ROW_SERVICE, side.row),
+      [MCP_SANDBOX_SERVICE]: side.handle(MCP_SANDBOX_SERVICE, wrap),
+    });
+    expect(side.rows).toEqual([{ transport: 'stdio', command: '/wrapped/sandbox', args: ['--', 'x'] }]);
+    expect(side.opened).toHaveLength(1);
+  });
+
+  it('宿主列沒標 sandboxedByHost、宿主沒給沙箱包裝：拒絕連線，宿主列與門面都沒碰到', async () => {
+    const side = hostSide(false);
+    const t = fakeThread({ [MCP_HOST_BRIDGE_SERVICE]: side.bridge });
+    await mountServer(t.thread, sandboxed, {
+      [MCP_HOST_ROW_SERVICE]: side.handle(MCP_HOST_ROW_SERVICE, side.row),
+    });
+    expect(side.rows).toEqual([]);
+    expect(side.opened).toEqual([]);
+    expect(t.warnings).toHaveLength(1);
+    expect(t.warnings[0]).toContain('這個宿主沒有沙箱，宣告了 sandbox 的 server 不連線');
+  });
+
+  it('宿主列標了 sandboxedByHost、有門面：不向沙箱與守衛要包裝，原樣交宿主列', async () => {
+    const side = hostSide(true);
+    const t = fakeThread({ [MCP_HOST_BRIDGE_SERVICE]: side.bridge });
+    await mountServer(t.thread, sandboxed, {
+      [MCP_HOST_ROW_SERVICE]: side.handle(MCP_HOST_ROW_SERVICE, side.row),
+      [MCP_SANDBOX_SERVICE]: side.handle(MCP_SANDBOX_SERVICE, undefined),
+      [MCP_GUARD_SERVICE]: side.handle(MCP_GUARD_SERVICE, undefined),
+    });
+    expect(side.asked).toEqual([MCP_HOST_ROW_SERVICE]);
+    expect(side.rows).toEqual([sandboxed.connection]);
+    expect(side.opened).toHaveLength(1);
+  });
+
+  it('宿主列標了 sandboxedByHost、沒有門面：不連線、交出警告，不向池要、也不自己連', async () => {
+    const side = hostSide(true);
+    const t = fakeThread();
+    await mountServer(t.thread, sandboxed, {
+      [MCP_HOST_ROW_SERVICE]: side.handle(MCP_HOST_ROW_SERVICE, side.row),
+      [MCP_POOL_SERVICE]: side.handle(MCP_POOL_SERVICE, undefined),
+      [MCP_SANDBOX_SERVICE]: side.handle(MCP_SANDBOX_SERVICE, undefined),
+    });
+    expect(side.asked).toEqual([MCP_HOST_ROW_SERVICE]);
+    expect(side.rows).toEqual([]);
+    expect(t.warnings).toHaveLength(1);
+    expect(t.warnings[0]).toContain('這一列的沙箱與守衛由宿主包，沒有宿主門面就不連線');
   });
 });
