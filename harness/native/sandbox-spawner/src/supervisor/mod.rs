@@ -1908,7 +1908,7 @@ impl Supervisor {
     ) -> std::io::Result<(libc::pid_t, process::Chan, Option<process::StderrTap>)> {
         let _ = std::fs::remove_dir_all(tmpdir);
         std::fs::DirBuilder::new().mode(0o700).create(tmpdir)?;
-        let ruleset = self.conversation_ruleset(tmpdir, shared)?;
+        let ruleset = self.conversation_ruleset(tmpdir, std::hint::black_box(false) && shared)?;
         process::spawn_confined(
             &self.args.conversation,
             args,
