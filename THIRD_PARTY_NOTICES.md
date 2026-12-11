@@ -184,27 +184,191 @@ LGPL 3.0 的全文與它引用的 GPL 3.0 全文放在產物的 [`licenses/LGPL-
 
 `axe-core`（MPL-2.0） 只在開發時當工具跑，程式碼不會連結進、也不會隨 nexus 的任何產物發出去。
 
-## 沙箱 spawner 連進去的程式碼
+## 原生執行檔連進去的程式碼
 
-`harness/native/sandbox-spawner/` 編成 Linux 產物裡的 `native/nexus-sandbox-spawner`（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)），靜態連結 musl。下表是 [`harness/native/sandbox-spawner/Cargo.lock`](harness/native/sandbox-spawner/Cargo.lock) 的每一個外部 crate，加上 Rust 的標準函式庫與工具鏈自帶、跟著它連進執行檔的 C 函式庫。連進執行檔的每一項，授權全文放在產物的 `licenses/sandbox-spawner/`；標準函式庫自己內附的第三方程式碼列在那裡的 `rust-std/COPYRIGHT-library.html`；C 函式庫的授權原文也附在本節最後。
+`harness/native/sandbox-spawner/` 編成 Linux 產物裡的 `native/nexus-sandbox-spawner`、`native/nexus-supervisor`、`native/nexus-host`、`native/nexus-composition`（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)、[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)），靜態連結 musl。下表是 [`harness/native/sandbox-spawner/Cargo.lock`](harness/native/sandbox-spawner/Cargo.lock) 的每一個外部 crate，加上 Rust 的標準函式庫與工具鏈自帶、跟著它連進執行檔的 C 函式庫。連進執行檔的每一項，授權全文放在產物的 `licenses/sandbox-spawner/`；標準函式庫自己內附的第三方程式碼列在那裡的 `rust-std/COPYRIGHT-library.html`；C 函式庫的授權原文也附在本節最後。
 
 | crate | 版本 | 授權 | 連進執行檔 |
 | --- | --- | --- | --- |
 | [Rust 標準函式庫](https://github.com/rust-lang/rust) | 1.98.1 | MIT OR Apache-2.0 | 是 |
 | [llvm-libunwind](https://github.com/llvm/llvm-project) | 22.1.8 | Apache-2.0 WITH LLVM-exception | 是 |
 | [musl](https://musl.libc.org/) | 1.2.5 | MIT | 是 |
+| [`android_system_properties`](https://github.com/nical/android_system_properties) | 0.1.6 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`arraydeque`](https://github.com/andylokandy/arraydeque) | 0.5.1 | MIT OR Apache-2.0 | 是 |
+| [`atomic-waker`](https://github.com/smol-rs/atomic-waker) | 1.1.2 | Apache-2.0 OR MIT | 是 |
+| [`autocfg`](https://github.com/cuviper/autocfg) | 1.5.1 | Apache-2.0 OR MIT | 否，只在編譯期跑 |
+| [`base64`](https://github.com/marshallpierce/rust-base64) | 0.23.1 | MIT OR Apache-2.0 | 是 |
+| [`bitflags`](https://github.com/bitflags/bitflags) | 2.13.2 | MIT OR Apache-2.0 | 是 |
+| [`block-buffer`](https://github.com/RustCrypto/utils) | 0.12.1 | MIT OR Apache-2.0 | 是 |
+| [`bumpalo`](https://github.com/fitzgen/bumpalo) | 3.20.3 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`bytes`](https://github.com/tokio-rs/bytes) | 1.12.1 | MIT | 是 |
+| [`cc`](https://github.com/rust-lang/cc-rs) | 1.11.1 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`cfg-if`](https://github.com/rust-lang/cfg-if) | 1.0.5 | MIT OR Apache-2.0 | 是 |
+| [`chrono`](https://github.com/chronotope/chrono) | 0.4.45 | MIT OR Apache-2.0 | 是 |
+| [`combine`](https://github.com/Marwes/combine) | 4.6.9 | MIT | 否，只在編譯期跑 |
+| [`const-oid`](https://github.com/RustCrypto/formats) | 0.10.2 | Apache-2.0 OR MIT | 是 |
+| [`core-foundation`](https://github.com/servo/core-foundation-rs) | 0.10.1 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`core-foundation-sys`](https://github.com/servo/core-foundation-rs) | 0.8.7 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`cpufeatures`](https://github.com/RustCrypto/utils) | 0.3.1 | MIT OR Apache-2.0 | 是 |
+| [`crypto-common`](https://github.com/RustCrypto/traits) | 0.2.2 | MIT OR Apache-2.0 | 是 |
+| [`digest`](https://github.com/RustCrypto/traits) | 0.11.3 | MIT OR Apache-2.0 | 是 |
+| [`displaydoc`](https://github.com/yaahc/displaydoc) | 0.2.7 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
 | [`enumflags2`](https://github.com/meithecatte/enumflags2) | 0.7.12 | MIT OR Apache-2.0 | 是 |
 | [`enumflags2_derive`](https://github.com/meithecatte/enumflags2) | 0.7.12 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`equivalent`](https://github.com/indexmap-rs/equivalent) | 1.0.3 | Apache-2.0 OR MIT | 是 |
+| [`find-msvc-tools`](https://github.com/rust-lang/cc-rs) | 0.1.15 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`foldhash`](https://github.com/orlp/foldhash) | 0.2.0 | Zlib | 是 |
+| [`form_urlencoded`](https://github.com/servo/rust-url) | 1.2.2 | MIT OR Apache-2.0 | 是 |
+| [`futures`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 是 |
+| [`futures-channel`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 是 |
+| [`futures-core`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 是 |
+| [`futures-executor`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 是 |
+| [`futures-io`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 是 |
+| [`futures-macro`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`futures-sink`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 是 |
+| [`futures-task`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 是 |
+| [`futures-util`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 是 |
+| [`getrandom`](https://github.com/rust-random/getrandom) | 0.2.17 | MIT OR Apache-2.0 | 是 |
+| [`hashbrown`](https://github.com/rust-lang/hashbrown) | 0.17.1 | MIT OR Apache-2.0 | 是 |
+| [`http`](https://github.com/hyperium/http) | 1.5.0 | MIT OR Apache-2.0 | 是 |
+| [`http-body`](https://github.com/hyperium/http-body) | 1.1.0 | MIT | 是 |
+| [`http-body-util`](https://github.com/hyperium/http-body) | 0.1.5 | MIT | 是 |
+| [`httparse`](https://github.com/seanmonstar/httparse) | 1.10.1 | MIT OR Apache-2.0 | 是 |
+| [`hybrid-array`](https://github.com/RustCrypto/hybrid-array) | 0.4.15 | MIT OR Apache-2.0 | 是 |
+| [`hyper`](https://github.com/hyperium/hyper) | 1.12.0 | MIT | 是 |
+| [`hyper-rustls`](https://github.com/rustls/hyper-rustls) | 0.27.10 | Apache-2.0 OR ISC OR MIT | 是 |
+| [`hyper-util`](https://github.com/hyperium/hyper-util) | 0.1.21 | MIT | 是 |
+| [`iana-time-zone`](https://github.com/strawlab/iana-time-zone) | 0.1.65 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`iana-time-zone-haiku`](https://github.com/strawlab/iana-time-zone) | 0.1.2 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`icu_collections`](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | 是 |
+| [`icu_locale_core`](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | 是 |
+| [`icu_normalizer`](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | 是 |
+| [`icu_normalizer_data`](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | 是 |
+| [`icu_properties`](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | 是 |
+| [`icu_properties_data`](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | 是 |
+| [`icu_provider`](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | 是 |
+| [`idna`](https://github.com/servo/rust-url) | 1.1.0 | MIT OR Apache-2.0 | 是 |
+| [`idna_adapter`](https://github.com/hsivonen/idna_adapter) | 1.2.2 | Apache-2.0 OR MIT | 是 |
+| [`indexmap`](https://github.com/indexmap-rs/indexmap) | 2.14.2 | Apache-2.0 OR MIT | 是 |
+| [`ipnet`](https://github.com/krisprice/ipnet) | 2.12.2 | MIT OR Apache-2.0 | 是 |
+| [`itoa`](https://github.com/dtolnay/itoa) | 1.0.19 | MIT OR Apache-2.0 | 是 |
+| [`jni`](https://github.com/jni-rs/jni-rs) | 0.22.4 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`jni-macros`](https://github.com/jni-rs/jni-rs) | 0.22.4 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`jni-sys`](https://github.com/jni-rs/jni-sys) | 0.4.1 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`jni-sys-macros`](https://github.com/jni-rs/jni-sys) | 0.4.1 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`js-sys`](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys) | 0.3.107 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
 | [`landlock`](https://github.com/landlock-lsm/rust-landlock) | 0.4.7 | MIT OR Apache-2.0 | 是 |
 | [`libc`](https://github.com/rust-lang/libc) | 0.2.191 | MIT OR Apache-2.0 | 是 |
+| [`litemap`](https://github.com/unicode-org/icu4x) | 0.8.3 | Unicode-3.0 | 是 |
+| [`log`](https://github.com/rust-lang/log) | 0.4.35 | MIT OR Apache-2.0 | 是 |
+| [`memchr`](https://github.com/BurntSushi/memchr) | 2.8.3 | Unlicense OR MIT | 是 |
+| [`mio`](https://github.com/tokio-rs/mio) | 1.2.4 | MIT | 是 |
+| [`num-traits`](https://github.com/rust-num/num-traits) | 0.2.19 | MIT OR Apache-2.0 | 是 |
+| [`once_cell`](https://github.com/matklad/once_cell) | 1.21.4 | MIT OR Apache-2.0 | 是 |
+| [`openssl-probe`](https://github.com/rustls/openssl-probe) | 0.2.2 | MIT OR Apache-2.0 | 是 |
+| [`percent-encoding`](https://github.com/servo/rust-url) | 2.3.2 | MIT OR Apache-2.0 | 是 |
+| [`pin-project-lite`](https://github.com/taiki-e/pin-project-lite) | 0.2.17 | Apache-2.0 OR MIT | 是 |
+| [`potential_utf`](https://github.com/unicode-org/icu4x) | 0.1.6 | Unicode-3.0 | 是 |
 | [`proc-macro2`](https://github.com/dtolnay/proc-macro2) | 1.0.107 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
 | [`quote`](https://github.com/dtolnay/quote) | 1.0.47 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`reqwest`](https://github.com/seanmonstar/reqwest) | 0.13.5 | MIT OR Apache-2.0 | 是 |
+| [`ring`](https://github.com/briansmith/ring) | 0.17.14 | Apache-2.0 AND ISC | 是 |
+| [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) | 3.9.0 | Apache-2.0 | 是 |
+| [`rustc_version`](https://github.com/djc/rustc-version-rs) | 0.4.1 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`rustls`](https://github.com/rustls/rustls) | 0.23.46 | Apache-2.0 OR ISC OR MIT | 是 |
+| [`rustls-native-certs`](https://github.com/rustls/rustls-native-certs) | 0.8.5 | Apache-2.0 OR ISC OR MIT | 是 |
+| [`rustls-pki-types`](https://github.com/rustls/pki-types) | 1.15.1 | MIT OR Apache-2.0 | 是 |
+| [`rustls-platform-verifier`](https://github.com/rustls/rustls-platform-verifier) | 0.7.1 | MIT OR Apache-2.0 | 是 |
+| [`rustls-platform-verifier-android`](https://github.com/rustls/rustls-platform-verifier) | 0.2.0 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`rustls-webpki`](https://github.com/rustls/webpki) | 0.103.16 | ISC | 是 |
+| [`rustversion`](https://github.com/dtolnay/rustversion) | 1.0.23 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`same-file`](https://github.com/BurntSushi/same-file) | 1.0.6 | Unlicense OR MIT | 否，只在編譯期跑 |
+| [`saphyr-parser`](https://github.com/saphyr-rs/saphyr) | 0.3.3 | MIT OR Apache-2.0 | 是 |
+| [`schannel`](https://github.com/steffengy/schannel-rs) | 0.1.30 | MIT | 否，只在編譯期跑 |
+| [`security-framework`](https://github.com/kornelski/rust-security-framework) | 3.7.0 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`security-framework-sys`](https://github.com/kornelski/rust-security-framework) | 2.17.0 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`semver`](https://github.com/dtolnay/semver) | 1.0.28 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`serde`](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | 是 |
+| [`serde_core`](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | 是 |
+| [`serde_derive`](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`serde_json`](https://github.com/serde-rs/json) | 1.0.154 | MIT OR Apache-2.0 | 是 |
+| [`sha2`](https://github.com/RustCrypto/hashes) | 0.11.1 | MIT OR Apache-2.0 | 是 |
+| [`shlex`](https://github.com/comex/rust-shlex) | 2.0.1 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`simd_cesu8`](https://github.com/seancroach/simd_cesu8) | 1.2.0 | Apache-2.0 OR MIT | 否，只在編譯期跑 |
+| [`simdutf8`](https://github.com/rusticstuff/simdutf8) | 0.1.5 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`slab`](https://github.com/tokio-rs/slab) | 0.4.12 | MIT | 是 |
+| [`smallvec`](https://github.com/servo/rust-smallvec) | 1.16.5 | MIT OR Apache-2.0 | 是 |
+| [`socket2`](https://github.com/rust-lang/socket2) | 0.6.5 | MIT OR Apache-2.0 | 是 |
+| [`sse-stream`](https://github.com/4t145/sse-stream) | 0.2.6 | MIT OR Apache-2.0 | 是 |
+| [`stable_deref_trait`](https://github.com/storyyeller/stable_deref_trait) | 1.2.1 | MIT OR Apache-2.0 | 是 |
+| [`subtle`](https://github.com/dalek-cryptography/subtle) | 2.6.1 | BSD-3-Clause | 是 |
 | [`syn`](https://github.com/dtolnay/syn) | 2.0.119、3.0.9 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`sync_wrapper`](https://github.com/Actyx/sync_wrapper) | 1.0.2 | Apache-2.0 | 是 |
+| [`synstructure`](https://github.com/mystor/synstructure) | 0.14.0 | MIT | 否，只在編譯期跑 |
 | [`thiserror`](https://github.com/dtolnay/thiserror) | 2.0.21 | MIT OR Apache-2.0 | 是 |
 | [`thiserror-impl`](https://github.com/dtolnay/thiserror) | 2.0.21 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`tinystr`](https://github.com/unicode-org/icu4x) | 0.8.5 | Unicode-3.0 | 是 |
+| [`tokio`](https://github.com/tokio-rs/tokio) | 1.54.1 | MIT | 是 |
+| [`tokio-macros`](https://github.com/tokio-rs/tokio) | 2.7.2 | MIT | 否，只在編譯期跑 |
+| [`tokio-rustls`](https://github.com/rustls/tokio-rustls) | 0.26.6 | MIT OR Apache-2.0 | 是 |
+| [`tokio-stream`](https://github.com/tokio-rs/tokio) | 0.1.19 | MIT | 是 |
+| [`tokio-util`](https://github.com/tokio-rs/tokio) | 0.7.20 | MIT | 是 |
+| [`tower`](https://github.com/tower-rs/tower) | 0.5.3 | MIT | 是 |
+| [`tower-http`](https://github.com/tower-rs/tower-http) | 0.6.11 | MIT | 是 |
+| [`tower-layer`](https://github.com/tower-rs/tower) | 0.3.3 | MIT | 是 |
+| [`tower-service`](https://github.com/tower-rs/tower) | 0.3.3 | MIT | 是 |
+| [`tracing`](https://github.com/tokio-rs/tracing) | 0.1.44 | MIT | 是 |
+| [`tracing-attributes`](https://github.com/tokio-rs/tracing) | 0.1.31 | MIT | 否，只在編譯期跑 |
+| [`tracing-core`](https://github.com/tokio-rs/tracing) | 0.1.36 | MIT | 是 |
+| [`try-lock`](https://github.com/seanmonstar/try-lock) | 0.2.5 | MIT | 是 |
+| [`typenum`](https://github.com/paholg/typenum) | 1.20.1 | MIT OR Apache-2.0 | 是 |
 | [`unicode-ident`](https://github.com/dtolnay/unicode-ident) | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | 否，只在編譯期跑 |
+| [`untrusted`](https://github.com/briansmith/untrusted) | 0.9.0 | ISC | 是 |
+| [`url`](https://github.com/servo/rust-url) | 2.5.8 | MIT OR Apache-2.0 | 是 |
+| [`utf_types`](https://github.com/hsivonen/utf_types) | 1.0.0 | Apache-2.0 OR MIT | 是 |
+| [`utf8_iter`](https://github.com/hsivonen/utf8_iter) | 1.1.0 | Apache-2.0 OR MIT | 是 |
+| [`walkdir`](https://github.com/BurntSushi/walkdir) | 2.5.0 | Unlicense OR MIT | 否，只在編譯期跑 |
+| [`want`](https://github.com/seanmonstar/want) | 0.3.2 | MIT | 是 |
+| [`wasi`](https://github.com/bytecodealliance/wasi) | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 否，只在編譯期跑 |
+| [`wasm-bindgen`](https://github.com/wasm-bindgen/wasm-bindgen) | 0.2.130 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`wasm-bindgen-futures`](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures) | 0.4.80 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`wasm-bindgen-macro`](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro) | 0.2.130 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`wasm-bindgen-macro-support`](https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support) | 0.2.130 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`wasm-bindgen-shared`](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared) | 0.2.130 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`wasm-streams`](https://github.com/MattiasBuelens/wasm-streams) | 0.5.0 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`web-sys`](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys) | 0.3.107 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`webpki-root-certs`](https://github.com/rustls/webpki-roots) | 1.0.11 | CDLA-Permissive-2.0 | 否，只在編譯期跑 |
+| [`winapi-util`](https://github.com/BurntSushi/winapi-util) | 0.1.11 | Unlicense OR MIT | 否，只在編譯期跑 |
+| [`windows_aarch64_gnullvm`](https://github.com/microsoft/windows-rs) | 0.52.6 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows_aarch64_msvc`](https://github.com/microsoft/windows-rs) | 0.52.6 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows_i686_gnu`](https://github.com/microsoft/windows-rs) | 0.52.6 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows_i686_gnullvm`](https://github.com/microsoft/windows-rs) | 0.52.6 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows_i686_msvc`](https://github.com/microsoft/windows-rs) | 0.52.6 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows_x86_64_gnu`](https://github.com/microsoft/windows-rs) | 0.52.6 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows_x86_64_gnullvm`](https://github.com/microsoft/windows-rs) | 0.52.6 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows_x86_64_msvc`](https://github.com/microsoft/windows-rs) | 0.52.6 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows-core`](https://github.com/microsoft/windows-rs) | 0.62.2 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows-implement`](https://github.com/microsoft/windows-rs) | 0.60.2 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows-interface`](https://github.com/microsoft/windows-rs) | 0.59.3 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows-link`](https://github.com/microsoft/windows-rs) | 0.2.1 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows-result`](https://github.com/microsoft/windows-rs) | 0.4.1 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows-strings`](https://github.com/microsoft/windows-rs) | 0.5.1 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows-sys`](https://github.com/microsoft/windows-rs) | 0.52.0、0.61.2 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`windows-targets`](https://github.com/microsoft/windows-rs) | 0.52.6 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`writeable`](https://github.com/unicode-org/icu4x) | 0.6.4 | Unicode-3.0 | 是 |
+| [`yoke`](https://github.com/unicode-org/icu4x) | 0.8.4 | Unicode-3.0 | 是 |
+| [`yoke-derive`](https://github.com/unicode-org/icu4x) | 0.8.4 | Unicode-3.0 | 否，只在編譯期跑 |
+| [`zerofrom`](https://github.com/unicode-org/icu4x) | 0.1.8 | Unicode-3.0 | 是 |
+| [`zerofrom-derive`](https://github.com/unicode-org/icu4x) | 0.1.8 | Unicode-3.0 | 否，只在編譯期跑 |
+| [`zeroize`](https://github.com/RustCrypto/utils) | 1.9.1 | Apache-2.0 OR MIT | 是 |
+| [`zerotrie`](https://github.com/unicode-org/icu4x) | 0.2.5 | Unicode-3.0 | 是 |
+| [`zerovec`](https://github.com/unicode-org/icu4x) | 0.11.9 | Unicode-3.0 | 是 |
+| [`zerovec-derive`](https://github.com/unicode-org/icu4x) | 0.11.7 | Unicode-3.0 | 否，只在編譯期跑 |
+| [`zmij`](https://github.com/dtolnay/zmij) | 1.0.23 | MIT | 是 |
 
-`unicode-ident`（(MIT OR Apache-2.0) AND Unicode-3.0） 只在編譯期跑，程式碼不會連進執行檔。
+`unicode-ident`（(MIT OR Apache-2.0) AND Unicode-3.0）、`webpki-root-certs`（CDLA-Permissive-2.0）、`yoke-derive`（Unicode-3.0）、`zerofrom-derive`（Unicode-3.0）、`zerovec-derive`（Unicode-3.0） 只在編譯期跑，程式碼不會連進執行檔。
+
+其中 `foldhash`（Zlib）、`icu_collections`（Unicode-3.0）、`icu_locale_core`（Unicode-3.0）、`icu_normalizer`（Unicode-3.0）、`icu_normalizer_data`（Unicode-3.0）、`icu_properties`（Unicode-3.0）、`icu_properties_data`（Unicode-3.0）、`icu_provider`（Unicode-3.0）、`litemap`（Unicode-3.0）、`potential_utf`（Unicode-3.0）、`tinystr`（Unicode-3.0）、`writeable`（Unicode-3.0）、`yoke`（Unicode-3.0）、`zerofrom`（Unicode-3.0）、`zerotrie`（Unicode-3.0）、`zerovec`（Unicode-3.0） 的授權不在共用的寬鬆清單上，逐顆審過放行（[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)）。
 
 ### llvm-libunwind 22.1.8：`LICENSE.TXT`
 

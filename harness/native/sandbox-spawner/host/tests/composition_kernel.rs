@@ -669,8 +669,12 @@ fn every_mcp_interface_is_taken_when_declared_and_denied_when_not() {
         };
         assert_eq!(code, "service_error", "{service}");
         assert!(message.starts_with("denied:"), "{service}：{message}");
-        let audited = "AccessDenied { fiber: ";
-        assert!(rig.wait_stderr(audited), "{service}：稽核沒有 AccessDenied");
+        // 回覆先到、稽核行之後才寫；要等這個服務自己的那一行。
+        let audited = format!("name: \"declares-none\", service: \"{service}\"");
+        assert!(
+            rig.wait_stderr(&audited),
+            "{service}：稽核沒有 AccessDenied"
+        );
         assert!(
             rig.stderr_text()
                 .lines()

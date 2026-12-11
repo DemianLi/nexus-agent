@@ -7,7 +7,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -482,7 +482,7 @@ describe.skipIf(SUPERVISOR === undefined || MEASURE_STREAMS === 0)(
 );
 
 describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與對話行程', () => {
-  it('一條 thread 一個對話行程；前台被殺，監督行程重起它，對話行程不斷、下一輪照常', async () => {
+  it('一條 thread 一個對話行程；前台被殺，監督行程重起它，對話行程不斷、下一輪照常；起好過的前台再死超過起動失敗上限次也照樣重起', async () => {
     const running = await start([{ content: '第一輪的回覆。' }, { content: '第二輪的回覆。' }]);
     const supervisor = running.child.pid!;
     const client = await clientOf(await running.loginUrl(1));
@@ -501,6 +501,13 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     // 腳本吃到第二輪：是同一個對話行程、同一份組裝接著答，不是重起的。
     expect(replies(await turn(again, 'thread-a', '再一輪'))).toEqual(['第二輪的回覆。']);
     expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
+
+    for (let login = 3; login <= 7; login += 1) {
+      const [next] = childrenRunning(supervisor, 'front-process');
+      signalPid(next!, 'SIGKILL');
+      await running.loginUrl(login);
+    }
+    expect(running.child.exitCode).toBeNull();
   }, 180_000);
 
   it('對話行程起在自己的暫存目錄、上了寫入限制，起動時那一行講出來；照樣講得完一輪', async () => {
@@ -2969,4 +2976,43 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程冷起動量
       expect(samples).toHaveLength(COLD_START_SAMPLES);
     }, 300_000);
   }
+});
+
+describe.skipIf(SUPERVISOR === undefined)('per-thread：落盤關掉時起動後的提示（#2529）', () => {
+  const listLinesWith = (log: string, text: string): number =>
+    log.split('\n').filter((line) => line.includes('[清單]') && line.includes(text)).length;
+
+  it.each([{ composition: false }, ...(COMPOSITION === undefined ? [] : [{ composition: true }])])(
+    '起動之後改了清單：待重啟、掉列、未稽核覆蓋層各講一次（composition: $composition）',
+    async ({ composition }) => {
+      const dir = await mkdtemp(join(tmpdir(), 'nexus-per-thread-no-log-'));
+      temps.trackTemp(dir);
+      const running = await start(
+        [{ content: '好' }],
+        '- id: session-persistence\n  disabled: true\n',
+        undefined,
+        [],
+        { dir, composition },
+      );
+      const client = await clientOf(await running.loginUrl(1));
+      expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['好']);
+
+      await appendFile(
+        join(dir, 'script.patch.yml'),
+        "- id: thread-title\n  config:\n    maxWords: 3\n    maxBytes: 40\n- id: todo\n  config:\n    allowParallelInProgress: '不是布林'\n",
+      );
+      expect(replies(await turn(client, 'thread-b', '再來'))).toEqual(['好']);
+
+      const counts = (): number[] => [
+        listLinesWith(running.log(), '「thread-title」改了，已儲存，待重啟'),
+        listLinesWith(running.log(), '這一列沒掛上'),
+        running
+          .log()
+          .split('\n')
+          .filter((line) => line.includes('有未稽核的覆蓋層') && line.includes('todo')).length,
+      ];
+      await expect.poll(counts, { timeout: 30_000 }).toEqual([1, 1, 1]);
+    },
+    180_000,
+  );
 });
