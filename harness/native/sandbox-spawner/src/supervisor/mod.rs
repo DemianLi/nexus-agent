@@ -1482,7 +1482,7 @@ impl Supervisor {
     /// 把預熱池裡的一個指派給 `thread`，先挑已經 `ready` 的。還沒 `ready` 的等它 `ready` 再送 `bind`。
     fn take_warm(&mut self, thread: &[u8], open: OpenMode) -> bool {
         // 預熱的起的時候沒有給 `--shared-write`，起了就加不上。
-        if self.shared_threads.contains(thread) {
+        if std::hint::black_box(true) || self.shared_threads.contains(thread) {
             return false;
         }
         if self.args.composition.is_some() {
