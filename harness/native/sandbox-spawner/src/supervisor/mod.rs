@@ -5,7 +5,7 @@
 //!
 //! 啟動：擋下 SIGINT／SIGTERM／SIGHUP／SIGCHLD 改由 signalfd 收；設 `PR_SET_CHILD_SUBREAPER`（子行程的後代成了孤兒也掛回這裡收）；
 //! 準備 `--run-dir`（0700）；開稽核紀錄。前四步任一失敗就結束、回 1。接著先補預熱池再起前台，前台送出的第一則 `stats` 才數得到池裡的；
-//! 前台起不來就寫稽核，隔 `--front-restart-ms` 再起。
+//! 前台起不來就寫稽核，隔 `--front-restart-ms` 再起（起好過之前有次數上限，見下）。
 //!
 //! 前台的控制通道是它的 stdin／stdout：
 //!
@@ -22,6 +22,8 @@
 //! - 前台結束（不是停機）：寫稽核，隔 `--front-restart-ms` 重起；重起之後對每條已經 `up` 的對話行程再送一次 `up`。
 //!   例外是前台以 [`FRONT_EXIT_START`] 結束（serve 起好之前就失敗，設定或環境錯），而它是這個監督行程第一個結束的前台（沒起成的不算）：
 //!   重起也一樣起不來，所以不重起，整台停機、回 6；錯誤是前台自己印在 stderr 上的那一句。有前台以別的方式結束過之後的照舊重起。
+//!   從沒有前台送過 `ready`（serve 起好、在聽了）時，前台結束與沒起成的累到 [`FRONT_START_FAILURES`] 次也整台停機、回 6；
+//!   起好過一次之後不再算。
 //!   前台不在的期間要給它的訊息丟掉。
 //!
 //! 容量：同時活著的對話行程（含預熱池、起動中與正在收的）最多 `--capacity` 個，沒給就照記憶體上限算
@@ -67,7 +69,7 @@
 //! 不會讓整台結束：在 `ready` 之前宿主還沒開始收連線，那之前的失敗一定是它自己（執行檔、設定、環境）的問題，之後的可能是客戶端觸發的。
 //!
 //! 停機：收到 SIGINT／SIGTERM／SIGHUP，順序是 ① 送前台 `stop-admission`，等它回答最多 `--admission-timeout-ms`（前台不在、或在等的時候結束了就不等）；
-//! ② 所有對話行程走拆除梯度（還沒 `ready` 的，成對時看組合行程的 `ready`，沒收過 `bind`：跳過 EOF 那一步，關 stdin 的同時送 SIGTERM）；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上、宿主起不來、宿主設定壞了或前台起動就失敗造成的，回 3、4、5 或 6）。
+//! ② 所有對話行程走拆除梯度（還沒 `ready` 的，成對時看組合行程的 `ready`，沒收過 `bind`：跳過 EOF 那一步，關 stdin 的同時送 SIGTERM）；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上、宿主起不來、宿主設定壞了或前台起動就失敗或起好之前連續失敗造成的，回 3、4、5 或 6）。
 //! 停機中再收到一次這些訊號，所有對話行程與宿主的群組當場 SIGKILL。「再一次」指第二輪外部停止訊號：停機若是內部開始的（上面回 3–6 的那幾種），第一輪外部訊號只在 stderr 記一行、照拆除梯度的順序走，第二輪才殺。被殺的對話行程與組合行程也算停機收的（還沒有死因的記 `shutdown`，在 ① 還沒等完時也一樣）；前台照樣先收到它們的 `down`（排著的框寫完才關它的 stdin），① 等完之後再走拆除梯度。
 //!
 //! 一對（`--composition`；沒給就是上面的一條對話一個行程）：每條對話是組合行程
@@ -364,8 +366,9 @@ const EXIT_PROTOCOL: i32 = 3;
 const EXIT_HOST_FAILED: i32 = 4;
 /// 這個監督行程起來之後宿主一次都還沒 `ready` 過、插件清單就壞了（宿主報 `config-broken` 或回 [`crate::supervisor_protocol::HOST_EXIT_CONFIG`]）而停機時的結束碼。
 const EXIT_HOST_CONFIG: i32 = 5;
-/// 這個監督行程第一個結束的前台就以 [`FRONT_EXIT_START`] 結束（前台起動就失敗）而停機時的結束碼。
+/// 前台起不起來而停機時的結束碼：第一個結束的前台就以 [`FRONT_EXIT_START`] 結束，或起好之前失敗累到上限。
 const EXIT_FRONT_START: i32 = 6;
+const FRONT_START_FAILURES: u32 = 5;
 /// 撤銷寫進宿主控制通道最多等這麼久；收屍會等它，所以要短。
 const REVOKE_WRITE_LIMIT: Duration = Duration::from_millis(500);
 
@@ -391,6 +394,8 @@ struct Supervisor {
     sigfd: libc::c_int,
     front: Option<Proc>,
     front_restart_at: Option<Instant>,
+    front_ever_ready: bool,
+    front_start_failures: u32,
     /// 有前台以 [`FRONT_EXIT_START`] 以外的方式結束過。
     front_exited_otherwise: bool,
     conversations: Vec<Conversation>,
@@ -528,6 +533,8 @@ impl Supervisor {
             sigfd,
             front: None,
             front_restart_at: None,
+            front_ever_ready: false,
+            front_start_failures: 0,
             front_exited_otherwise: false,
             conversations: Vec::new(),
             compositions: Vec::new(),
@@ -1287,9 +1294,27 @@ impl Supervisor {
                     exit: Exit::NOT_STARTED,
                     error: Some(&error),
                 });
-                self.front_restart_at = Some(Instant::now() + self.args.front_restart);
+                if !self.count_front_start_failure() {
+                    self.front_restart_at = Some(Instant::now() + self.args.front_restart);
+                }
             }
         }
+    }
+
+    fn count_front_start_failure(&mut self) -> bool {
+        if self.front_ever_ready || self.shutting_down {
+            return false;
+        }
+        self.front_start_failures += 1;
+        if self.front_start_failures < FRONT_START_FAILURES {
+            return false;
+        }
+        say!(
+            "前台起好之前連續失敗 {} 次，整台停機",
+            self.front_start_failures
+        );
+        self.begin_shutdown(EXIT_FRONT_START);
+        true
     }
 
     fn tell_front(&mut self, event: &FrontEvent) {
@@ -1351,6 +1376,7 @@ impl Supervisor {
                     interrupt_id,
                 }) => self.approve(request, &thread_id, interrupt_id),
                 Ok(FrontRequest::McpProbe { request, name }) => self.mcp_probe(request, name),
+                Ok(FrontRequest::Ready) => self.front_ever_ready = true,
                 Ok(FrontRequest::AdmissionStopped) => self.admission_until = None,
                 Ok(FrontRequest::Hello { .. }) => {}
                 Err(err) => {
@@ -2977,6 +3003,9 @@ impl Supervisor {
                 return;
             }
             self.front_exited_otherwise |= !start_failed;
+            if self.count_front_start_failure() {
+                return;
+            }
             if !self.shutting_down {
                 say!(
                     "前台結束了（{exit:?}），{} ms 後重起",
