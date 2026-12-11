@@ -957,15 +957,18 @@ class SandboxSpawner(unittest.TestCase):
             use['with']['bundle'],
             "${{ needs.plan.outputs.pack == 'true' && 'sandbox-spawner-linux-x64' || '' }}",
         )
-        self.assertEqual(
-            use['with']['per-thread-binaries'],
-            "${{ needs.plan.outputs.pack == 'true' && 'per-thread-binaries-linux-x64' || '' }}",
-        )
         self.assertEqual(job['if'], "needs.plan.outputs.pack == 'true'")
         download = next(s for s in job['steps'] if str(s.get('uses', '')).startswith('actions/download-artifact@'))
         self.assertEqual(download['with']['name'], 'sandbox-spawner-linux-x64')
         steps = {s.get('name'): s for s in job['steps']}
         self.assertIn('--spawner "$RUNNER_TEMP/spawner"', steps['打包']['run'])
+        # per-thread 要照產物自己的執行檔起（#3956）：不拿別處的監督行程。
+        self.assertNotIn('--supervisor', steps['在 repo 外解開並驗證']['run'])
+
+    def test_bundle_ships_every_native_binary(self) -> None:
+        script = (ROOT / SPAWNER_CRATE / 'bundle.sh').read_text()
+        self.assertIn('for binary in nexus-sandbox-spawner nexus-supervisor nexus-host nexus-composition; do', script)
+        self.assertIn('-p nexus-sandbox-spawner -p nexus-host', script)
 
     def test_cache_can_be_turned_off(self) -> None:
         """發版傳 cache: 'false'：快取那一步要真的看這個 input。"""

@@ -15,8 +15,8 @@
  *
  * 產生那一支漏了哪一段（例如拿掉 `optionalDependencies`，平台二進位套件就會漏），核對那一支照樣列得到，`sbomProblems` 就會紅。
  *
- * **沙箱 spawner**（#1946）：Linux 的產物帶一支 Rust 執行檔，它不在 npm 閉包裡，另外列四種元件：執行檔本身
- * （`pkg:generic/nexus-sandbox-spawner`，雜湊是執行檔的 SHA-256）、Rust 標準函式庫（`pkg:generic/rust-std`）、工具鏈自帶的
+ * **原生執行檔**（#1946、#3956）：Linux 的產物帶四支 Rust 執行檔（`spawner.ts` 的 `NATIVE_BINARIES`），它們不在 npm 閉包裡，另外列四種元件：執行檔本身
+ * （每支一個 `pkg:generic/<檔名>`，雜湊是執行檔的 SHA-256）、Rust 標準函式庫（`pkg:generic/rust-std`）、工具鏈自帶的
  * C 函式庫（`pkg:generic/musl`、`pkg:generic/llvm-libunwind`）、連進執行檔的 crate（`pkg:cargo/<名>@<版本>`，雜湊是 `Cargo.lock`
  * 的 checksum）。crate 產生用 `spawner.ts` 的 `runtimeCrates`（crate 表加 `Cargo.lock`），核對用產物裡的授權目錄（`bundledCrates`，
  * CI 的 `cargo tree` 收的），同樣是兩種獨立的列法。
@@ -30,7 +30,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import parseSpdx from 'spdx-expression-parse';
 
@@ -38,6 +38,8 @@ import { isPermissive, isReviewedNonPermissive } from '../gen-third-party-notice
 import { ROOT, parseYaml } from '../workspace-packages.js';
 import { SBOM_FILE, installedPackage } from './payload.js';
 import {
+  NATIVE_BINARIES,
+  REVIEWED_CRATE_LICENSES,
   RUST_STD_COPYRIGHT,
   SPAWNER_LICENSES_DIR,
   SPAWNER_LOCK,
@@ -291,15 +293,15 @@ function component(
   return { ...base, hashes: integrityToHashes(integrity) };
 }
 
-/** spawner 執行檔與標準函式庫的 purl 名（不含版本）。 */
-const SPAWNER_PURL = 'pkg:generic/nexus-sandbox-spawner';
+/** 執行檔與標準函式庫的 purl 名（不含版本）。 */
+const binaryPurl = (path: string): string => `pkg:generic/${basename(path)}`;
 const RUST_STD_PURL = 'pkg:generic/rust-std';
 
 /** 標準函式庫的授權（工具鏈的 `COPYRIGHT-library.html`）。 */
 const RUST_STD_LICENSE = 'MIT OR Apache-2.0';
 
 /**
- * 產物裡有 spawner 時，它與標準函式庫、C 函式庫、連進去的 crate 的元件；沒有就是空的。
+ * 產物裡有 spawner 時，每支在場的原生執行檔與標準函式庫、C 函式庫、連進去的 crate 的元件；沒有就是空的。
  *
  * @param root - 產物根。
  * @param lockText - spawner 的 `Cargo.lock` 全文。
@@ -313,27 +315,34 @@ function spawnerComponents(
   channel: string,
   firstPartyLicense: string,
 ): CycloneDxComponent[] {
-  const binary = join(root, SPAWNER_PATH);
-  if (!existsSync(binary)) return [];
-  const self = lockedCrates(lockText).find((entry) => entry.name === 'nexus-sandbox-spawner');
-  if (self === undefined) throw new Error(`SBOM：${SPAWNER_LOCK} 沒有 nexus-sandbox-spawner`);
-  const selfPurl = `${SPAWNER_PURL}@${self.version}`;
+  if (!existsSync(join(root, SPAWNER_PATH))) return [];
+  const versions = lockedCrates(lockText);
+  const binaries = NATIVE_BINARIES.filter(({ path }) => existsSync(join(root, path))).map(
+    ({ path, pkg }): CycloneDxComponent => {
+      const self = versions.find((entry) => entry.name === pkg);
+      if (self === undefined) throw new Error(`SBOM：${SPAWNER_LOCK} 沒有 ${pkg}`);
+      const purl = `${binaryPurl(path)}@${self.version}`;
+      return {
+        type: 'application',
+        'bom-ref': purl,
+        name: basename(path),
+        version: self.version,
+        purl,
+        licenses: [cycloneDxLicense(firstPartyLicense, basename(path))],
+        hashes: [
+          {
+            alg: 'SHA-256',
+            content: createHash('sha256')
+              .update(readFileSync(join(root, path)))
+              .digest('hex'),
+          },
+        ],
+      };
+    },
+  );
   const stdPurl = `${RUST_STD_PURL}@${channel}`;
   return [
-    {
-      type: 'application',
-      'bom-ref': selfPurl,
-      name: 'nexus-sandbox-spawner',
-      version: self.version,
-      purl: selfPurl,
-      licenses: [cycloneDxLicense(firstPartyLicense, 'nexus-sandbox-spawner')],
-      hashes: [
-        {
-          alg: 'SHA-256',
-          content: createHash('sha256').update(readFileSync(binary)).digest('hex'),
-        },
-      ],
-    },
+    ...binaries,
     {
       type: 'library',
       'bom-ref': stdPurl,
@@ -449,7 +458,9 @@ function nonNpmKey(purl: string): string | undefined {
   if (purl.startsWith('pkg:cargo/')) return purl;
   if (!purl.startsWith('pkg:generic/')) return undefined;
   const base = purl.replace(/@[^@/]*$/u, '');
-  return base === SPAWNER_PURL || base === RUST_STD_PURL ? base : purl;
+  return base === RUST_STD_PURL || NATIVE_BINARIES.some(({ path }) => binaryPurl(path) === base)
+    ? base
+    : purl;
 }
 
 /**
@@ -469,7 +480,6 @@ function spawnerSbomProblems(
     if (key === undefined) problems.push(`SBOM 有認不得的 purl：${String(entry.purl)}`);
     else listed.set(key, entry);
   }
-  const binary = join(root, SPAWNER_PATH);
   const present = new Set(
     bundledCrates(root).map((crate) => `pkg:cargo/${crate.name}@${crate.version}`),
   );
@@ -478,7 +488,9 @@ function spawnerSbomProblems(
       present.add(`pkg:generic/${lib.name}@${lib.version}`);
     }
   }
-  if (existsSync(binary)) present.add(SPAWNER_PURL);
+  for (const { path } of NATIVE_BINARIES) {
+    if (existsSync(join(root, path))) present.add(binaryPurl(path));
+  }
   if (existsSync(join(root, RUST_STD_COPYRIGHT))) present.add(RUST_STD_PURL);
   for (const key of [...present].sort()) {
     if (!listed.has(key)) problems.push(`SBOM 漏了產物裡的 ${key}`);
@@ -486,12 +498,15 @@ function spawnerSbomProblems(
   for (const key of [...listed.keys()].sort()) {
     if (!present.has(key)) problems.push(`SBOM 列了產物裡沒有的 ${key}`);
   }
-  const spawner = listed.get(SPAWNER_PURL);
-  if (spawner !== undefined && existsSync(binary)) {
-    const actual = createHash('sha256').update(readFileSync(binary)).digest('hex');
-    const hashes = Array.isArray(spawner.hashes) ? (spawner.hashes as CycloneDxHash[]) : [];
+  for (const { path } of NATIVE_BINARIES) {
+    const entry = listed.get(binaryPurl(path));
+    if (entry === undefined || !existsSync(join(root, path))) continue;
+    const actual = createHash('sha256')
+      .update(readFileSync(join(root, path)))
+      .digest('hex');
+    const hashes = Array.isArray(entry.hashes) ? (entry.hashes as CycloneDxHash[]) : [];
     if (!hashes.some((hash) => hash.alg === 'SHA-256' && hash.content === actual)) {
-      problems.push(`SBOM 記的 ${SPAWNER_PATH} 的 SHA-256 跟產物裡的執行檔對不上`);
+      problems.push(`SBOM 記的 ${path} 的 SHA-256 跟產物裡的執行檔對不上`);
     }
   }
   return problems;
@@ -552,10 +567,14 @@ function licenseText(entry: CycloneDxLicense): string {
 
 /**
  * spawner 那一側審過的非寬鬆授權：purl（不含版本）對到它唯一放行的授權字串。LLVM libunwind 由 #1827 D62 審過；換一個授權、
- * 或別的元件帶同樣的授權，都照樣報。
+ * 或別的元件帶同樣的授權，都照樣報。crate 那幾條是 `spawner.ts` 的 `REVIEWED_CRATE_LICENSES`（#3956）。
  */
 const REVIEWED_NATIVE_LICENSES: ReadonlyMap<string, string> = new Map([
   ['pkg:generic/llvm-libunwind', 'Apache-2.0 WITH LLVM-exception'],
+  ...[...REVIEWED_CRATE_LICENSES].map(([name, license]): [string, string] => [
+    `pkg:cargo/${name}`,
+    license,
+  ]),
 ]);
 
 /**

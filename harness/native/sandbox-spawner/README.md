@@ -303,9 +303,9 @@ CI 的 `sandbox-spawner` job（`.github/workflows/ci.yml`，步驟在 `.github/a
 
 ## 出貨
 
-Linux 的離線包帶 x64 的 release 執行檔，放在 `native/nexus-sandbox-spawner`：靜態連結 musl 的 static-pie（`x86_64-unknown-linux-musl`），不依賴主機的 glibc。`bundle.sh` 把執行檔與連進去的程式碼的授權全文打成 bundle，`pnpm run release:pack --spawner <目錄>` 原樣放進產物。bundle 的形狀與產物裡的檢查在 `harness/scripts/release/spawner.ts`。授權全文有三個來源：
+Linux 的離線包帶 x64 的四支 release 執行檔，放在 `native/`：`nexus-sandbox-spawner`、`nexus-supervisor`、`nexus-host`、`nexus-composition`，靜態連結 musl 的 static-pie（`x86_64-unknown-linux-musl`），不依賴主機的 glibc。`bundle.sh` 把執行檔與連進去的程式碼的授權全文打成 bundle，`pnpm run release:pack --spawner <目錄>` 原樣放進產物。bundle 的形狀與產物裡的檢查在 `harness/scripts/release/spawner.ts`。授權全文有三個來源：
 
-- crate：`cargo tree -e normal,no-proc-macro` 收到的，從 cargo 的 registry 原始碼複製；
+- crate：`cargo tree -p nexus-sandbox-spawner -p nexus-host -e normal,no-proc-macro` 收到的，從 cargo 的 registry 原始碼複製；
 - 標準函式庫：工具鏈的 `COPYRIGHT-library.html`；
 - 工具鏈自帶、跟著標準函式庫連進執行檔的 C 函式庫：musl 與 LLVM libunwind，授權原文放在 `licenses/<名>-<版本>/`。
 

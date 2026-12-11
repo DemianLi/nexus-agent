@@ -1543,7 +1543,7 @@ export HTTP_PROXY=http://127.0.0.1:7890
 | --- | --- |
 | `nexus-agent-<版本>-linux-x64.tar.gz` | 產物本身（`pnpm deploy --prod` 的完整閉包，見〈用 systemd 常駐〉） |
 | `nexus-agent-<版本>-linux-x64.tar.gz.sha256` | tarball 的雜湊 |
-| `nexus-agent-<版本>-linux-x64.cdx.json` | SBOM：閉包裡每一顆套件的 name、version、license，第三方的再加 lockfile 記的 integrity；另列沙箱 spawner 的執行檔、Rust 標準函式庫、工具鏈自帶的 C 函式庫（musl、LLVM libunwind）與連進執行檔的 crate（CycloneDX 1.6 JSON） |
+| `nexus-agent-<版本>-linux-x64.cdx.json` | SBOM：閉包裡每一顆套件的 name、version、license，第三方的再加 lockfile 記的 integrity；另列四支原生執行檔、Rust 標準函式庫、工具鏈自帶的 C 函式庫（musl、LLVM libunwind）與連進執行檔的 crate（CycloneDX 1.6 JSON） |
 | `nexus-agent-<版本>-linux-x64.cdx.json.sha256` | SBOM 的雜湊 |
 | `nexus-agent-<版本>-audit.json` | 發版當下的漏洞掃描結果，見下面〈漏洞掃描〉 |
 | `nexus-agent-<版本>-audit.json.sha256` | 掃描結果的雜湊 |
@@ -1552,12 +1552,11 @@ tarball 裡另外有這幾樣：
 
 - `LICENSE`；
 - `THIRD_PARTY_NOTICES.md`（第三方授權清單）；
-- `licenses/`：內附的 libvips 要附的 LGPL 3.0 與 GPL 3.0 全文，以及 `licenses/sandbox-spawner/` 底下沙箱 spawner 連進去的程式碼的授權全文；
-- `native/nexus-sandbox-spawner`：沙箱 spawner 的執行檔（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)）；
+- `licenses/`：內附的 libvips 要附的 LGPL 3.0 與 GPL 3.0 全文，以及 `licenses/sandbox-spawner/` 底下四支原生執行檔連進去的程式碼的授權全文；
+- `native/`：`nexus-sandbox-spawner`（沙箱 spawner，[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)），以及 `per-thread` 要的 `nexus-supervisor`、`nexus-host`、`nexus-composition`（[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)）；
 - `sbom.cdx.json`：與 Release 附的那份位元組相同。
 
-tarball 只支援 `single`，不帶 `per-thread` 要的執行檔，SBOM 也不列它們。
-這一節只適用 Release 的 tar.gz。從原始碼 checkout 跑的話，沒有 SBOM，也沒有內附的沙箱 spawner，這幾步都不適用。
+這一節只適用 Release 的 tar.gz。從原始碼 checkout 跑的話，沒有 SBOM，也沒有內附的原生執行檔，這幾步都不適用。
 
 以下全程離線，主機上只要有 Node（產物本來就要它）。第 1、2 步在放這些檔的下載目錄裡執行。
 SBOM 列的是 linux-x64 版的閉包，平台套件（原生二進位、內附的 ripgrep）也是 linux-x64 那一版，因為 Release 只出這一個平台。
@@ -1594,7 +1593,7 @@ const lic="licenses/sandbox-spawner";
 const clibs=["musl","llvm-libunwind"];
 if(fs.existsSync(lic))for(const d of fs.readdirSync(lic))if(d!=="rust-std"){const m=/^(.+)-(\d+\.\d+\.\d+\S*)$/.exec(d);installed.add((m&&clibs.includes(m[1])?"":"cargo:")+(m?m[1]+"@"+m[2]:d))}
 if(fs.existsSync(lic+"/rust-std/COPYRIGHT-library.html"))installed.add("rust-std");
-if(fs.existsSync("native/nexus-sandbox-spawner"))installed.add("nexus-sandbox-spawner");
+for(const b of ["nexus-sandbox-spawner","nexus-supervisor","nexus-host","nexus-composition"])if(fs.existsSync("native/"+b))installed.add(b);
 const bom=JSON.parse(fs.readFileSync("sbom.cdx.json","utf8"));
 const key=(c)=>{const p=c.purl||"";return p.startsWith("pkg:generic/")&&!clibs.includes(c.name)?c.name:(p.startsWith("pkg:cargo/")?"cargo:":"")+(c.group?c.group+"/":"")+c.name+"@"+c.version};
 const listed=new Set([bom.metadata.component,...bom.components].map(key));
@@ -1604,11 +1603,11 @@ if(missing.length+extra.length===0){console.log("一致："+installed.size+" 顆
 <!-- verify-install:end -->
 
 第 4 步跟發版時 `release:verify-packed-install` 做的是同一件事（`harness/scripts/release/sbom.ts` 的 `sbomProblems`）：每一顆都在 SBOM 裡，SBOM 裡也沒有閉包外的。
-沙箱 spawner 那一側的核對方式：
+原生執行檔那一側的核對方式：
 
 - crate 與 C 函式庫（musl、LLVM libunwind）從 `licenses/sandbox-spawner/` 的目錄名讀。crate 印成 `cargo:<名>@<版本>`，C 函式庫印成 `<名>@<版本>`。
-- 執行檔與標準函式庫只看檔在不在（`native/nexus-sandbox-spawner`、`licenses/sandbox-spawner/rust-std/COPYRIGHT-library.html`）。
-- `sbomProblems` 另外核對執行檔的 SHA-256 等於 SBOM 記的。
+- 四支執行檔與標準函式庫只看檔在不在（`native/` 底下那四支、`licenses/sandbox-spawner/rust-std/COPYRIGHT-library.html`）。
+- `sbomProblems` 另外核對每支執行檔的 SHA-256 等於 SBOM 記的。
 
 CI 的 `packed-install` 也做同一件事，跑在這幾種時候：
 
@@ -1956,9 +1955,9 @@ nexus-agent serve --process-model per-thread
 
 - 旗標蓋過設定列；起動期讀一次，改了要重啟。關掉這一列就是 `single`。
 - **只在 Linux 起得來**，其他平台起動就停下來講原因。
-- 監督行程找不到就停：省略 `supervisorBinary` 時從 harness 的位置往上找 `native/nexus-supervisor`；原始碼樹裡放在 `harness/native/nexus-supervisor`，放在 repo 根或更上層的舊位置（搬到 `harness/` 之前）會報錯、不會被用。離線包**不帶**這個執行檔，要自己放、用 `supervisorBinary` 指過去；宿主 `nexus-host` 也要放在它旁邊（見〈宿主 `nexus-host`〉）。
+- 監督行程找不到就停：省略 `supervisorBinary` 時從 harness 的位置往上找 `native/nexus-supervisor`；原始碼樹裡放在 `harness/native/nexus-supervisor`，放在 repo 根或更上層的舊位置（搬到 `harness/` 之前）會報錯、不會被用。離線包已經帶它與它旁邊的宿主 `nexus-host`（`native/`，見〈宿主 `nexus-host`〉），不必寫 `supervisorBinary`。
 - **執行檔不能帶 setuid／setgid，node 行程不能帶 capability**（例如對 node 做過 `setcap cap_net_bind_service`）。監督行程替子行程設了「父行程死了就跟著死」（`PR_SET_PDEATHSIG`），這兩種情形下核心在 exec 時會把它清掉，監督行程被 `SIGKILL` 時就留下孤兒，所以起動時查到就拒起。capability 是看 serve 自己行程的 `CapPrm`，以 root 跑時不查（root 本來就有全部的 capability）；監督行程執行檔上的 file capability 查不到、**不擋**，不要對它做 `setcap`。要綁 1024 以下的 port，放在反向代理後面（見〈放在反向代理後面〉）。
-- `composition`（布林，預設 `false`）**是測試路徑用的開關，出貨不開**；出貨的切換見 [#3383](https://github.com/DemianLi/nexus-agent/issues/3383)。`true` 時啟動器在 `supervisorBinary` 旁邊找 `nexus-composition`，給監督行程帶 `--composition`，每條對話起一對（組合行程加葉子）；旁邊沒有這一支就拒起。**關著（省略也是關）時給監督行程的命令列與沒有這個鍵時逐字相同。**只在 `per-thread` 下有作用。離線包不帶 `nexus-composition`，同監督行程要自己放。
+- `composition`（布林，預設 `false`）**是測試路徑用的開關，出貨不開**；出貨的切換見 [#3383](https://github.com/DemianLi/nexus-agent/issues/3383)。`true` 時啟動器在 `supervisorBinary` 旁邊找 `nexus-composition`，給監督行程帶 `--composition`，每條對話起一對（組合行程加葉子）；旁邊沒有這一支就拒起。**關著（省略也是關）時給監督行程的命令列與沒有這個鍵時逐字相同。**只在 `per-thread` 下有作用。離線包已經帶 `nexus-composition`（`native/`）。
   - 開著而且啟動器解得出會話日誌根時，會話日誌由組合行程寫（[#2571](https://github.com/DemianLi/nexus-agent/issues/2571)）：讀、續接與舊版遷移照舊在對話行程，磁碟上的位元組相同。併批窗口固定 10 ms，`session-persistence` 的 `windowMs` 這時不生效。組合行程不在了，這條對話之後的事件寫不進去。
   - 開著時，`contract: 'v2'` 的列（出貨的函式插件都是）不經 Cordis，而是核心掛在葉子上（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：啟動器把一棵沒有列、只寫了宿主提供哪些服務的期望樹寫成 harness home 的 `composition-tree.json`，給組合行程 `--tree <檔>`，給對話行程 `--kernel`；這些列由 serve 每次讀清單時整份經葉子對組合行程的 `tree` 呼叫送去，組合行程用內核的 `commit` 提交（先掛後卸，候選不健康就整次被拒），回覆在提交結束才送。每一列帶清單上的 `config`；整次被拒時這幾列判成掉了（掉在 `apply`，訊息是內核給的原因），記不記 `failed` 照〈被拒絕、掛不上、自己停用也進紀錄〉的規則。沒有 `manifest` 的插件照舊走相容層。宿主提供的服務是 `tools`、`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`、`projections`、`skillSources`、`commands`、`memory`：期望樹檔的 `host` 列這九項；清單掛著落盤時另有 `sessionDurability`，不寫進檔，由 `tree` 每次帶上。v2 的列拿到的這些 handle 都接在對話行程自己持有的物件上：讀的方法取 `LeafTree.hostService`，登記的方法經 `LeafTree.adoptKernel*`，登記者是那一列；這個模式的對話行程不建 Cordis 的 `Context` 與插件樹，不是 `v2` 的函式插件列判成掉了。組合行程收尾（stdin 讀到 EOF 或 SIGTERM）時，葉子還連著就先對它發 `dispose`、等回報，最多 5 秒；監督行程只在葉子已經不在時才關組合行程的 stdin，所以經監督行程收尾時沒有東西要卸。私有根孤兒暫存的背景清掃在這個模式下登記在 serve 自己的收尾清單上，不掛在 Cordis 的 effect 上。
   - 開著時，MCP 由組合行程代發（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，細節見 `docs/host-mcp.md`〈組合行程代發〉）：啟動器把清單上的 MCP 列寫進宿主清單 `mcp` 那一列的 `servers` 表，對話行程送出去的只有名字，宿主照表連、自己讀憑證。**憑證只取受管憑證檔**（`<home>/.credentials.yaml`，格式見〈金鑰放哪裡〉），不讀啟動環境與 `.env`：沒寫進受管檔的憑證，那一個 server 連不上，錯誤指名那把憑證。**stdio 的 MCP server 在這個模式下不能用**（per-thread 下 stdio 一律有沙箱或守衛包裝：宣告了 `sandbox` 的在對話行程就掉，其餘的宿主還不會包，`open` 回錯）；http 的照常。

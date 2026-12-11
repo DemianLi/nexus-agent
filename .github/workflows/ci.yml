@@ -352,22 +352,13 @@ jobs:
           path: ${{ runner.temp }}
       - name: 解開沙箱 spawner 的 bundle
         run: mkdir "$RUNNER_TEMP/spawner" && tar -xf "$RUNNER_TEMP/spawner-bundle.tar" -C "$RUNNER_TEMP/spawner"
-      # 監督行程、宿主與組合行程不進產物（operations.md〈行程模型〉），只給下面驗證那一步的 per-thread 用（#2657）。
-      - uses: actions/download-artifact@v8
-        with:
-          name: per-thread-binaries-linux-x64
-          path: ${{ runner.temp }}
-      - name: 解開監督行程、宿主與組合行程
-        run: mkdir "$RUNNER_TEMP/per-thread" && tar -xf "$RUNNER_TEMP/per-thread-binaries.tar" -C "$RUNNER_TEMP/per-thread"
       - name: 打包
         run: pnpm run release:pack --spawner "$RUNNER_TEMP/spawner"
       - name: 核對 sha256
         working-directory: .release-out
         run: sha256sum -c ./*.sha256
       - name: 在 repo 外解開並驗證
-        run: >-
-          pnpm run release:verify-packed-install .release-out/*.tar.gz --expect-commit "$(git rev-parse HEAD)"
-          --supervisor "$RUNNER_TEMP/per-thread/nexus-supervisor"
+        run: pnpm run release:verify-packed-install .release-out/*.tar.gz --expect-commit "$(git rev-parse HEAD)"
 
   # Node 相容冒煙（#1546）：主版本 24 由其他 job 全套覆蓋，這裡在 `engines` 的下限 22.19 與下一版 26 各跑一輪，
   # 只跑行為隨 Node 版本而變的那幾處（清單與每一檔測什麼見 .github/scripts/node-compat-files.txt）。
@@ -554,7 +545,6 @@ jobs:
       - uses: ./.github/actions/sandbox-spawner
         with:
           bundle: ${{ needs.plan.outputs.pack == 'true' && 'sandbox-spawner-linux-x64' || '' }}
-          per-thread-binaries: ${{ needs.plan.outputs.pack == 'true' && 'per-thread-binaries-linux-x64' || '' }}
       - uses: ./.github/actions/setup
       # 宿主的 MCP 對官方 server 跑符合性測試（#2570）：對手是 node 起的官方 2.x／1.x server，所以排在 setup 之後；測試全標 #[ignore]，
       # 不帶 --ignored 就一支都不跑，所以要核對實際跑到的數目不是 0（test_ci_workflow.py 釘住這一步）。
