@@ -272,7 +272,7 @@
   - `text-sm`（14／20）寫成 `text-body`（字級相同、行高 23）。
   - `ui/` 的 nexus 層照這條寫。vendor 的 SG 元件（名單在 `src/test/vendor-upstream.ts`）照 SG 原樣用 `text-sm`／`text-xs`，不改（Q8）。
   - 要用第五個尺寸，先在這裡加一階；不寫任意值。
-- **根字級跟著使用者的設定**：`html`／`:root` 不設 `font-size`，瀏覽器與系統放大的字級直接生效。`markdown.css` 的標題、間距用 `em`，跟著它的父層。
+- **字級跟頁面縮放走**：`html`／`:root` 不設 `font-size`。字級 token（`web/src/index.css` 的 `--text-*`）是 px：字跟著瀏覽器的頁面縮放變大，不跟瀏覽器的預設字級。`markdown.css` 的標題、間距用 `em`，跟著它的父層。
 - **主次**：
   - 可以點的小字、當標題的小字用 `text-ui`（13）。
   - 小字說明、附註、時間、計數用 `text-tip`（12）。
@@ -465,7 +465,7 @@
   - 主按鈕的名稱是「送出」「排隊送出」「插話送出」「停止」之一，照 dsh 的 `primaryLabel`。
 - ❌ 的名稱是「停止這一輪，不回答這些問題」（`aria-label` 與 tooltip 同一句），不加確認。
 - **tooltip 只是視覺**：Base UI 的 tooltip 不給 `role="tooltip"`，也不掛 `aria-describedby`，報讀器聽不到它。tooltip 的字不能帶 Trigger 名稱裡沒有的資訊；要聽到的寫進 `aria-label`。例：模型座「模型：X，從下一步生效，點開切換」。
-- **原生 `title` 只能帶畫面上別處看得到的資訊**，例如與 `aria-label` 同一句：觸控與鍵盤看不到它，報讀器也不一定唸。例：右側欄分頁的 `title` 是完整路徑，面板裡看得到。
+- **原生 `title` 只能帶畫面上別處看得到的資訊**，例如與 `aria-label` 同一句：觸控與鍵盤看不到它，報讀器也不一定唸。例：右側欄分頁的 `title` 是完整路徑，面板裡看得到。現況有缺口：下列檔案的資訊只在 `title` 或 sr-only 裡。`features/plan/chip.tsx`（停用原因）、`features/transcript/transcript.tsx`（原因只在 sr-only）、`features/trace/turn-head.tsx` 與 `features/trace/subagent.tsx`（failure code）、`features/composer/agent-mention-chip.tsx`、`features/transcript/session-reference.tsx`。
 - **英文報讀字串全換中文**（Messages、Scroll to end、Question X of Y、Toggle Sidebar、Close、Sidebar、sonner 的 Notifications）。
 
 ## 9. 版面與 RWD
@@ -788,7 +788,7 @@
 - 持續動畫在畫面外與背景分頁停下，見 §7。
 
 **日期與時間**
-- 分組（今天、昨天、這週）照當地的日曆日算：用日期相減，不用毫秒除，夏令時間那天才不會差一天（`features/threads/groups.ts`）。
+- 分組（今天、昨天、這週）照當地的日曆日算：取兩天的年月日，用 `Date.UTC` 相減，再除以一天的毫秒數。不拿兩個時間戳直接相減，夏令時間那天才不會差一天（`features/threads/groups.ts`）。
 - 顯示的格式器與分組用同一個瀏覽器時區。
 - 跟 serve 給的時刻比的倒數（嵌入版的換票提醒、狀態列的經過時間）用 serve 的時鐘換算（`shared/connection/server-clock.ts`）；還沒有樣本時才用瀏覽器的。
 - 兩個瞬間的差（例如「最近刪除」還剩幾天）用毫秒算就對。
