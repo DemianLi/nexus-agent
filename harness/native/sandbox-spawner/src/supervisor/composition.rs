@@ -417,7 +417,7 @@ impl Supervisor {
             && !self
                 .conversations
                 .iter()
-                .any(|c| c.pair == Some(composition.serial) && c.proc.stop.is_some())
+                .any(|c| c.pair == Some(composition.serial))
     }
 
     /// 把預熱池裡的一對指派給 `thread`，先挑已經 `ready` 的；葉子正在收的不挑。還沒 `ready` 的等它 `ready` 再送 `bind`。
