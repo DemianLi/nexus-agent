@@ -651,15 +651,15 @@
 
 ## 14. 改 web 時的規則
 
-碰 `web/` 時才需要的規則。程式放哪個資料夾、誰可以 import 誰見 [`ARCHITECTURE.md`](../web/ARCHITECTURE.md)；怎麼加元件見 [`COMPONENTS.md`](../web/COMPONENTS.md)。
+改 `web/` 時才用到的規則。程式放哪個資料夾、誰可以 import 誰，見 [`ARCHITECTURE.md`](../web/ARCHITECTURE.md)。怎麼加元件，見 [`COMPONENTS.md`](../web/COMPONENTS.md)。
 
 ### 14.1 UI/UX 的參照
 
-**不在〈技術實現標準〉（[`contributing.md`](contributing.md#技術實現標準)）範圍內的：web 的 UI/UX**（視覺、設計 token、互動、動效）。基底、SG、Libraries.dev、vendor 規則與數值的依據只在 §3；無障礙門檻在 §8（對比度目標與焦點外框的數值在 §5，reduced-motion 在 §7）。
+**web 的 UI/UX 不在〈技術實現標準〉（[`contributing.md`](contributing.md#技術實現標準)）範圍內**：視覺、設計 token、互動、動效。基底、SG、Libraries.dev、vendor 規則與數值的依據只寫在 §3。無障礙門檻在 §8；對比度目標與焦點外框的數值在 §5，reduced-motion 在 §7。
 
-- tool-run、reasoning-row、status-line、context-meter、changes、question-panel、composer 這 7 組用的是 SG 自家的 AI 元件，wire 到 props 由本專案的轉接層接。
-- AI 專屬元件（思考過程、工具呼叫、核准、串流回覆這類）另以 [beautiful-ui](https://github.com/slev12397/beautiful-ui) 為參考對象：**不安裝、不複製程式碼**，要吸收就用本專案的元件與設計數值重寫，比對與取捨見 [`beautiful-ui-comparison.md（封存）`](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/beautiful-ui-comparison.md)。SG 是例外，照 §3 的 vendor 規則。
-- dsh 在 UI/UX 上**最多只參考元件的多樣性**（有哪些元件、哪些面），不拿來當建議的依據，也不需要寫對照紀錄。會動到執行語意的介面行為（例如按下去這一輪停不停）仍照 [`contributing.md`](contributing.md#技術實現標準)〈技術實現標準〉。
+- tool-run、reasoning-row、status-line、context-meter、changes、question-panel、composer 這 7 組用 SG 自家的 AI 元件。wire 到 props 由本專案的轉接層接。
+- AI 專屬元件（思考過程、工具呼叫、核准、串流回覆這類）另以 [beautiful-ui](https://github.com/slev12397/beautiful-ui) 為參考對象。**不安裝、不複製程式碼**；要吸收就用本專案的元件與設計數值重寫。比對與取捨見 [`beautiful-ui-comparison.md（封存）`](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/beautiful-ui-comparison.md)。SG 是例外，照 §3 的 vendor 規則。
+- dsh 在 UI/UX 上**最多只參考元件的多樣性**（有哪些元件、哪些面）。不拿 dsh 當建議的依據，也不寫對照紀錄。會動到執行語意的介面行為（例如按下去這一輪停不停）仍照 [`contributing.md`](contributing.md#技術實現標準)〈技術實現標準〉。
 
 ### 14.2 畫面上的文字
 
@@ -690,19 +690,26 @@
 
 ## 15. 登入與帳號
 
-獨立頁面用帳號密碼登入（serve 那一側的規則見 [`operations.md`〈帳號密碼登入〉](operations.md#帳號密碼登入)）。程式在 `web/src/features/account/`；入口在 `web/login.html` 與 `web/src/app/login/main.tsx`。嵌入版 `<nexus-chat>` 的登入由宿主頁管，這一節都不適用。
+獨立頁面用帳號密碼登入；serve 那一側的規則見 [`operations.md`〈帳號密碼登入〉](operations.md#帳號密碼登入)。程式在 `web/src/features/account/`，入口在 `web/login.html` 與 `web/src/app/login/main.tsx`。嵌入版 `<nexus-chat>` 的登入由宿主頁管，這一節不適用。
 
 **登入頁**（`login.html`，Vite 的第二個入口，`base: './'`，資源網址相對）：
 
 - 內嵌的主題腳本與 `index.html` 同一份（§6，`theme.test.tsx` 兩頁都驗）；`lang="zh-Hant"`，標題「登入 · nexus-agent」。
 - 視窗正中一張 `Surface`（`raised`），寬到 `max-w-sm`，窄螢幕留 `p-4`。
-- 欄位：帳號（`autocomplete="username"`）、密碼（`current-password`）。帳號與重設符記這類識別字欄位關掉自動修正（`autocapitalize="none"`、`spellcheck={false}`），也不擋貼上（`features/account/field.tsx`、`features/account-admin/field.tsx`）。Tab 順序就是畫面順序：帳號 → 密碼 → 送出。掛上時焦點在帳號欄，Enter 在任一欄都送出。
-- 欄位與按鈕的觸控高度 44px，`lg` 以上回到 36px（§9），用既有的 `h-11 lg:h-9`，不加 token。
-- 成功換頁用 `location.replace`（`./`），按上一頁回不到表單。
-- **改用重設符記登入**：送出鈕下面一顆 `link` 樣式的切換鈕「改用重設符記登入」，Tab 順序排在送出之後。切過去標題換成「用重設符記登入」並多一句說明，第二欄換成重設符記（`type="password"`、`autocomplete="one-time-code"`），送 `auth/token-login`，焦點回到帳號欄；同一個位置的「改用密碼登入」切回來。符記不對、用過或過期都是同一句（serve 一律 401）。符記登入的 serve 一定回 `mustChangePassword: true`，接著走下面的「要換密碼」，改好才進對話。符記由帳號管理發（見下面〈帳號管理〉）。
+- 欄位：帳號（`autocomplete="username"`）、密碼（`current-password`）。
+- 帳號與重設符記這類識別字欄位關掉自動修正（`autocapitalize="none"`、`spellcheck={false}`），也不擋貼上（`features/account/field.tsx`、`features/account-admin/field.tsx`）。
+- Tab 順序就是畫面順序：帳號 → 密碼 → 送出。掛上時焦點在帳號欄；Enter 在任一欄都送出。
+- 欄位與按鈕的觸控高度 44px，`lg` 以上回到 36px（§9）。用既有的 `h-11 lg:h-9`，不加 token。
+- 成功換頁用 `location.replace`（`./`）：按上一頁回不到表單。
+- **改用重設符記登入**：
+  - 送出鈕下面一顆 `link` 樣式的切換鈕「改用重設符記登入」，Tab 順序排在送出之後。
+  - 切過去之後：標題換成「用重設符記登入」，多一句說明；第二欄換成重設符記（`type="password"`、`autocomplete="one-time-code"`），送 `auth/token-login`；焦點回到帳號欄。同一個位置的「改用密碼登入」切回來。
+  - 符記不對、用過或過期，都是同一句（serve 一律 401）。
+  - 符記登入時 serve 一定回 `mustChangePassword: true`，接著走下面的「要換密碼」，改好才進對話。
+  - 符記由帳號管理發（見下面〈帳號管理〉）。
 - 對話中途失效被導回來的，標題下多一句「登入已失效，請重新登入。登入後回到原本的對話。」（一般進來的沒有）。
 
-**失敗訊息**放在常駐的 `role="alert"` 容器裡（先掛空的、再填字；每次送出先清空，同一句才會再被唸一次）：
+**失敗訊息**放在常駐的 `role="alert"` 容器裡：先掛空的，再填字；每次送出先清空，同一句才會再被唸一次。
 
 | 情況 | 畫面 |
 | --- | --- |
@@ -711,29 +718,47 @@
 | 請求沒有出門或沒有回來 | 「連不上伺服器」那一句 |
 | 漏填 | 說哪一欄，焦點移過去，不送請求 |
 
-送出中的鈕用 `aria-disabled`，不用 `disabled`（焦點不丟），再按不會送第二次。
+送出中的鈕用 `aria-disabled`，不用 `disabled`：焦點不丟。再按不會送第二次。
 
-**要換密碼**（serve 回 `mustChangePassword: true`：符記登入，或密碼超過 `passwordMaxAgeDays`）：同一張卡換成新密碼與確認兩欄（`new-password`），焦點落在新密碼欄。改好才換頁；沒改好不放進對話。改密碼時登入失效（401）就回到登入那一步並說一聲。
+**要換密碼**（serve 回 `mustChangePassword: true`：符記登入，或密碼超過 `passwordMaxAgeDays`）：同一張卡換成新密碼與確認兩欄（`new-password`），焦點落在新密碼欄。改好才換頁；沒改好不放進對話。改密碼時登入失效（401），回到登入那一步並說一聲。
 
 **對話中途登入失效**（獨立頁面的上行或下行回 401，`createAgentConnection` 的 `onSignedOut`）：**導回登入頁，不蓋框**。程式在 `web/src/features/account/handoff.ts`，狀態都放這個分頁的 `sessionStorage`。
 
-- **閒著的分頁也會發現**：登入在別處被作廢（別的分頁登出、從別的登入改密碼、管理員停用帳號）時，serve 關掉這次登入開著的下行（[#3845](https://github.com/DemianLi/nexus-agent/issues/3845)）。頁面照斷線重連，第一次重連最多等 500 毫秒（`reconnect.ts`），升級被拒、退回 SSE 拿到 401，就走這條路；不用等使用者送東西。閒置逾時與滿 12 小時不會一到時間就關線，要等這次登入的下一個請求、或任何人登入時才發現。
-- 失效當下把輸入框裡的字、在哪一則對話、當時是哪個帳號（登入頁成功時記下的；serve 沒有「我是誰」的端點）存起來，然後 `location.replace('./login')`。附件不留。同時好幾個 401 只導一次，導的途中不跳 toast，畫面上也沒有「401 unauthorized」字樣。
+- **閒著的分頁也會發現**：
+  - 登入在別處被作廢（別的分頁登出、從別的登入改密碼、管理員停用帳號）時，serve 關掉這次登入開著的下行（[#3845](https://github.com/DemianLi/nexus-agent/issues/3845)）。
+  - 頁面照斷線重連，第一次重連最多等 500 毫秒（`reconnect.ts`）。升級被拒、退回 SSE 拿到 401，就走這條路；不用等使用者送東西。
+  - 閒置逾時與滿 12 小時不會一到時間就關線：要等這次登入的下一個請求、或任何人登入時才發現。
+- 失效當下存三樣：輸入框裡的字、在哪一則對話、當時是哪個帳號（登入頁成功時記下的；serve 沒有「我是誰」的端點）。然後 `location.replace('./login')`。附件不留。
+- 同時好幾個 401 只導一次。導的途中不跳 toast，畫面上也沒有「401 unauthorized」字樣。
 - 登入頁多一句失效的說明（見上）。
-- **同一個帳號登回來**：回到暫存裡記的那則對話（網址不帶對話；不用 `nexus.threads.current`，那個值所有分頁共用，記的是最後切換到的那一則），暫存裡有字就放回它的輸入框；草稿是空的也開那一則，只是沒有字可放。**換了別的帳號**：暫存直接丟掉，也忘掉記著的那一條（那是上一個人的）。不知道失效前是誰（這個分頁沒在登入頁登入過）時，分不出是不是同一個人，一律當成換了人：草稿不放回，記著的那一條也忘掉。
-- 登入走完回到對話頁，焦點落在輸入框（一般登入也一樣；重新整理等一般載入不搶焦點）。
-- 對話頁是 `replace` 換掉的，按上一頁看不到前一個人的對話（跟登出一樣，bfcache 還原的那種由 `useBfcacheReload` 接）。
+- **同一個帳號登回來**：回到暫存裡記的那則對話，暫存裡有字就放回它的輸入框。草稿是空的也開那一則，只是沒有字可放。網址不帶對話；不用 `nexus.threads.current`：那個值所有分頁共用，記的是最後切換到的那一則。
+- **換了別的帳號**：暫存直接丟掉，也忘掉記著的那一條（那是上一個人的）。
+- 不知道失效前是誰（這個分頁沒在登入頁登入過）時，分不出是不是同一個人，一律當成換了人：草稿不放回，記著的那一條也忘掉。
+- 登入走完回到對話頁，焦點落在輸入框。一般登入也一樣；重新整理等一般載入不搶焦點。
+- 對話頁是 `replace` 換掉的：按上一頁看不到前一個人的對話。跟登出一樣，bfcache 還原的那種由 `useBfcacheReload` 接。
 
-**登出**：頂列主題鈕右邊的圖示鈕（`aria-label="登出"`，`size-11 rounded-md lg:size-9`，同頂列其他圖示鈕）。按下去送 `auth/logout`，成功或失敗都 `location.replace('./login')`。頁面從 bfcache 還原（`pageshow` 的 `persisted`）就重新載入，登出後按上一頁看不到對話。
+**登出**：頂列主題鈕右邊的圖示鈕（`aria-label="登出"`，`size-11 rounded-md lg:size-9`，同頂列其他圖示鈕）。按下去送 `auth/logout`；成功或失敗都 `location.replace('./login')`。頁面從 bfcache 還原（`pageshow` 的 `persisted`）時重新載入：登出後按上一頁看不到對話。
 
 **帳號管理**（程式在 `web/src/features/account-admin/`；serve 那一側的端點與「誰能動誰」見 [`operations.md`〈帳號管理與角色〉](operations.md#帳號管理與角色)）：
 
-- **入口**：頂列主題鈕左邊的圖示鈕（`aria-label="帳號管理"`，尺寸同登出鈕）。對話頁載入時讀一次 `GET auth/accounts`，拿得到清單（兩種管理員）才畫這顆鈕；一般使用者被角色閘擋成 403，頂列上沒有它。serve 沒有「我是誰」的端點，畫面也不另記角色。
+- **入口**：頂列主題鈕左邊的圖示鈕（`aria-label="帳號管理"`，尺寸同登出鈕）。對話頁載入時讀一次 `GET auth/accounts`；拿得到清單（兩種管理員）才畫這顆鈕。一般使用者被角色閘擋成 403，頂列上沒有它。serve 沒有「我是誰」的端點，畫面也不另記角色。
 - **對話框**：SG `Dialog`，寬到 `sm:max-w-2xl`，高度到視窗減 2rem，清單在裡面捲。每次打開都重讀清單，關掉就整個卸載。
-- **清單**：`<ul aria-label="帳號清單">`，一列一個帳號：帳號、角色、狀態（`Badge`：已停用、閒置過久、啟用中；停用優先）、最近登入（沒登入過寫「沒登入過」），有待用的重設符記另一個 `Badge`。窄螢幕操作鈕排到資訊下面，`sm` 以上排在同一列右邊。沒有 table 元件，不新增共用元件。
-- **操作鈕只照 serve 給的每一列 `canManage` 畫**：停用或啟用（看那一列現在停用了沒）、發重設符記；名稱是「動作 帳號」（例如「停用 alice」）。畫面不另算誰能動誰，自己那一列 serve 給 `false`。每次改動之後重讀清單，狀態以 serve 回的為準；被拒（403）說一聲「你不能管理這個帳號。」再重讀。
-- **建立帳號**：清單的 `creatableRoles` 不是空的才有「建立帳號」鈕。另一個 `Dialog`：帳號、角色（一排 `aria-pressed` 的按鈕，只列 `creatableRoles`，只有一種就預先選好）、初始密碼。漏填說哪一欄、焦點移過去、不送。建好的帳號第一次登入要先換密碼。
-- **重設符記只顯示一次**：發出來開一個 `Dialog`，唯讀欄位裡是符記的值，附「複製」與「關閉」。值只在元件的 state 裡，不進 storage 或網址；關掉（按鈕、Esc、點外面）就丟掉，重新打開帳號管理或重新整理都拿不回來，清單只看得到「有待用的重設符記」。複製成了，鈕上的字換成「已複製」（焦點還在鈕上，不另開 live region）；`navigator.clipboard` 只在安全來源有，用 http 開的內網拿不到時，焦點移到欄位、字選好，欄位 `aria-describedby` 指的說明換成請人自己按複製鍵的那一句。
+- **清單**：`<ul aria-label="帳號清單">`，一列一個帳號。
+  - 每列寫帳號、角色、狀態（`Badge`：已停用、閒置過久、啟用中；停用優先）、最近登入（沒登入過寫「沒登入過」）。有待用的重設符記時，另加一個 `Badge`。
+  - 窄螢幕的操作鈕排到資訊下面；`sm` 以上排在同一列右邊。
+  - 沒有 table 元件，不新增共用元件。
+- **操作鈕只照 serve 給的每一列 `canManage` 畫**：停用或啟用（看那一列現在停用了沒）、發重設符記。名稱是「動作 帳號」，例如「停用 alice」。
+  - 畫面不另算誰能動誰。自己那一列 serve 給 `false`。
+  - 每次改動之後重讀清單，狀態以 serve 回的為準。被拒（403）時說一聲「你不能管理這個帳號。」再重讀。
+- **建立帳號**：清單的 `creatableRoles` 不是空的，才有「建立帳號」鈕。
+  - 按下去開另一個 `Dialog`：帳號、角色、初始密碼。角色是一排 `aria-pressed` 的按鈕，只列 `creatableRoles`；只有一種就預先選好。
+  - 漏填時說哪一欄，焦點移過去，不送。
+  - 建好的帳號第一次登入要先換密碼。
+- **重設符記只顯示一次**：
+  - 發出來時開一個 `Dialog`：唯讀欄位裡是符記的值，附「複製」與「關閉」。
+  - 值只在元件的 state 裡，不進 storage 或網址。關掉（按鈕、Esc、點外面）就丟掉；重新打開帳號管理或重新整理都拿不回來。清單只看得到「有待用的重設符記」。
+  - 複製成了，鈕上的字換成「已複製」。焦點還在鈕上，不另開 live region。
+  - `navigator.clipboard` 只在安全來源有。用 http 開的內網拿不到時：焦點移到欄位、字選好，欄位 `aria-describedby` 指的說明換成請人自己按複製鍵的那一句。
 - **登入失效**：帳號管理對話框裡任何一個請求回 401，走上面〈對話中途登入失效〉同一條路（`App` 的 `onSignedOut`）。
 
 ## 16. 渲染、安全與效能
@@ -742,22 +767,30 @@
 - raw HTML 一律當文字畫，不解析（`text.test.tsx` 的 `<img onerror>` 那條釘住）。
 - 連結只放行 `http`／`https`／`mailto`，其他協定與相對路徑只留文字；外部連結帶 `target="_blank" rel="noopener noreferrer"`。
 - **圖片不自動載入**，畫成指向原圖的連結（文字是 alt）：自動載入等於讓一段回覆替使用者發出請求，網址裡可以帶資料。
-- 寫進 HTML 的地方只有兩處，餵的都不是模型的原文：程式碼區塊的 `dangerouslySetInnerHTML` 只吃 shiki 產生的 HTML（`code-block.tsx`，語言只從允許清單取）；KaTeX 的輸出經 `DOMParser` 轉成 React 元素（`katex.tsx`），不開 `trust`，`\href` 這類指令不會變成連結。新增寫進 HTML 的地方要在這裡登記。
+- 寫進 HTML 的地方只有兩處，餵的都不是模型的原文：
+  - 程式碼區塊的 `dangerouslySetInnerHTML` 只吃 shiki 產生的 HTML（`code-block.tsx`，語言只從允許清單取）。
+  - KaTeX 的輸出經 `DOMParser` 轉成 React 元素（`katex.tsx`），不開 `trust`：`\href` 這類指令不會變成連結。
+- 新增寫進 HTML 的地方，要在這裡登記。
 - 沒有第三方腳本與分析服務，畫面不會替使用者向外發請求。
 
 **串流與主執行緒**
-- 逐字片段按動畫幀合併才交給 React，結構事件（新的一則、工具、收尾、待決）當場交（`shared/connection/frame-publisher.ts`）。
-- 串流中的 markdown 凍結前面講完的區塊，每個片段只重解、重畫最後一段（`shared/markdown/text.tsx`）；串流中的程式碼區塊增量高亮。
-- 程式碼區塊進畫面才高亮（`use-viewport-highlighting.ts`）；高亮有單行長度上限與每次的總時間預算，超過的畫純文字（`highlight.ts` 的 `HIGHLIGHT_LINE_MAX_CHARS`、`HIGHLIGHT_BUDGET_MS`）。
+- 逐字片段按動畫幀合併，才交給 React。結構事件（新的一則、工具、收尾、待決）當場交（`shared/connection/frame-publisher.ts`）。
+- 串流中的 markdown 凍結前面講完的區塊，每個片段只重解、重畫最後一段（`shared/markdown/text.tsx`）。
+- 串流中的程式碼區塊增量高亮。
+- 程式碼區塊進畫面才高亮（`use-viewport-highlighting.ts`）。
+- 高亮有單行長度上限與每次的總時間預算；超過的畫純文字（`highlight.ts` 的 `HIGHLIGHT_LINE_MAX_CHARS`、`HIGHLIGHT_BUDGET_MS`）。
 
 **看不到的不先做**
-- 圖片與圖表帶寬高（`features/figure/card.tsx`），已送出附件的縮圖進畫面才拿（`features/attachments/sent.tsx`）。
-- 交付預覽每 `BLOCK_LINES`（20）行包成一塊 `content-visibility: auto`，配估計尺寸（`features/deliverable/preview.tsx`、`styles/preview.css`）。對話逐則的 `content-visibility` 見 §9 的 `message-scroller`。
+- 圖片與圖表帶寬高（`features/figure/card.tsx`）。
+- 已送出附件的縮圖進畫面才拿（`features/attachments/sent.tsx`）。
+- 交付預覽每 `BLOCK_LINES`（20）行包成一塊 `content-visibility: auto`，配估計尺寸（`features/deliverable/preview.tsx`、`styles/preview.css`）。
+- 對話逐則的 `content-visibility` 見 §9 的 `message-scroller`。
 - 持續動畫在畫面外與背景分頁停下，見 §7。
 
 **日期與時間**
-- 分組（今天、昨天、這週）照當地的日曆日算：取兩天的年月日、用 `Date.UTC` 相減再除一天的毫秒數，不拿兩個時間戳直接相減（夏令時間那天才不會差一天，`features/threads/groups.ts`）；顯示的格式器與分組用同一個瀏覽器時區。
-- 跟 serve 給的時刻比的倒數（嵌入版的換票提醒、狀態列的經過時間）用 serve 的時鐘換算（`shared/connection/server-clock.ts`），還沒有樣本才用瀏覽器的。
+- 分組（今天、昨天、這週）照當地的日曆日算：用日期相減，不用毫秒除，夏令時間那天才不會差一天（`features/threads/groups.ts`）。
+- 顯示的格式器與分組用同一個瀏覽器時區。
+- 跟 serve 給的時刻比的倒數（嵌入版的換票提醒、狀態列的經過時間）用 serve 的時鐘換算（`shared/connection/server-clock.ts`）；還沒有樣本時才用瀏覽器的。
 - 兩個瞬間的差（例如「最近刪除」還剩幾天）用毫秒算就對。
 
 **搜尋片段**：側欄搜尋的命中用 `<mark>` 標亮，切段在 `features/threads/search.ts` 的 `highlightMatches`，`list.test.tsx` 釘住。
