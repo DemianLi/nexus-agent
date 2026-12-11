@@ -1,10 +1,27 @@
 /*
+ * 捲軸的顏色是 `--scrollbar-thumb`（產生器解的，對捲動區所在的每個面 ≥ 3，`docs/web-ui.md` §5、§9）。
+ *
  * `scrollbar-width` 不繼承，所以寫在 `*` 上。寫在 base layer：對話區自動捲動時把捲軸換成透明的 `data-autoscrolling:` utility
  * 才蓋得過它（沒有 layer 的規則永遠贏過有 layer 的）。
  */
 @layer base {
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+
+/*
+ * SG 的 `.scrollbar-thin`（`solid-glass.css` 的 utilities layer）把 thumb 畫成 `--border`，比上面的 `*` 後面的 layer，
+ * 掛了它的捲動區（對話區、輸入框、diff、工具結果框）吃它的值。同一層、排在 SG 後面蓋回 `--scrollbar-thumb`；不寫在 layer 外，
+ * `data-autoscrolling:scrollbar-thumb-transparent`（多一個屬性選擇器）才照樣贏（vendor README 本地修改第 89 條）。
+ */
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
   }
 }

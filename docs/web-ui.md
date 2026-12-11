@@ -156,7 +156,7 @@
 - 全部 oklch，**語意 token 直接寫值**，不另建色板層；`--sidebar-*` 也是 oklch 值。
 - `--primary` **無彩**。`--brand` **只**用在連結、info、核准與提問面板的邊框光；error 沿用 `--destructive`。
 - **帶色相的 token 都是 SG 自己就有的**：`--brand`、`--brand-muted`、`--success`、`--destructive`、`--status-*`（都在 `web/src/vendor/solid-glass/solid-glass.css` 的亮、暗兩組）。值以 SG 的為輸入，照下面的目標解，不刪它們。用量環 70% 以下是 `--status-done`（vendor README 本地修改第 37 條）。
-- nexus 另加、SG 沒有的名字：`--beam-*`（`styles/theme.css`）。
+- nexus 另加、SG 沒有的名字：`--beam-*`（`styles/theme.css`）、`--scrollbar-thumb`（產生器解，見下面「對比度目標」）。
 - **「需要你處理」那一色是 SG 的 `--status-interrupted`**（Q14）：產生器另外要求它疊在 stage 上也過 4.5。
 - **可點的小面用 SG 的面**：平常 `--muted`；滑鼠移上去與按著同一階，照 SG ghost 是 `--hover`，字換成 foreground；選中是 SG 的 `.glass-chosen`。
 - **內層底 stage 是 SG 的 `--hover-faint`**：加一圈 `--border` 的內框線（`inset 0 0 0 1px`），不用 `.glass-panel`。疊在卡片上的鑑別度不低於 1.05，亮暗差照表面的 ≤ 0.05。畫在上面的字（foreground、次要字、brand、link、destructive、success、status-interrupted）疊在每一疊頁面與每一疊卡片上都過 4.5：產生器對 brand、link、destructive、success、status-interrupted 套這條（解出的值見 `web/tokengen/token-table.md`），foreground 與次要字由 `tokens-contrast.test.ts` 檢查。提問面板裡釘在捲動區底部的那一列要不透明，畫成 hover-faint 疊卡片、疊底色的同一疊。
@@ -168,6 +168,7 @@
 - **不透明的退路一樣要過**：`prefers-reduced-transparency: reduce` 與 `<html data-glass="opaque">` 下的面換成不透明，對比與表面差照同一組目標量（Q7）。
 - **亮暗鑑別度一樣**：兩主題共用一組目標，取兩主題較強者。
 - **已達標的對要維持達標**。可點的小面上的字（`--muted` 上的次要字、`--hover` 上的 foreground）與 `status-interrupted` 都過 4.5，沒有例外。
+- **捲軸 thumb `--scrollbar-thumb`**：非文字 ≥ 3，對捲動區會在的每個面取最差的：頁面（含漸層停點）、卡片、側欄、浮層、`--panel`、`--muted`、stage，muted、panel、stage 也疊在卡片上，不透明的退路也算。色相、彩度照 `--border`，只解明度；`--border` 帶 alpha、任何明度都到不了 3，所以 thumb 不透明，起點是 `--border` 疊在底色上的明度，停在第一個達標的值。`tokens-contrast.test.ts` 從 cascade 讀捲軸實際用的 token 來量。
 - 不用 APCA（2023-07 已從 WCAG 3 草稿移除）。人工抽驗用 Vispero Colour Contrast Analyser，CI 用 colorjs.io 重算（§11）。
 
 **形狀**
@@ -319,7 +320,7 @@
 - 觸控目標 44px。
 - `message-scroller` 的一個坑：item 帶 `content-visibility:auto`（paint containment），會把卡片外陰影與面板光暈切成直角；vendor 的 `message-scroller.tsx` 仍帶它，長列表的效能與陰影要一起顧。
 - **捲動**（[#3547](https://github.com/DemianLi/nexus-agent/issues/3547)）：整頁不捲動，版面固定在視窗內，只有對話區、側欄、面板這些區塊各自捲。
-  - 可以捲動的區塊一律細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`，顏色同 SG 的 `.scrollbar-thin`）；nexus 的元件不另外寫、也不藏捲軸；vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有對話區自動捲動時把捲軸換成透明。
+  - 可以捲動的區塊一律細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`），顏色用 `--scrollbar-thumb`（§5）。SG 的 `.scrollbar-thin` 畫的是 `--border`，同一檔在 utilities layer 蓋成 `--scrollbar-thumb`（vendor README 本地修改第 89 條）；nexus 的元件不另外寫、也不藏捲軸；vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有對話區自動捲動時把捲軸換成透明。
   - `sr-only` 放在捲動區裡時，捲動區要加 `relative`：`sr-only` 是 `position: absolute`，捲動區沒定位的話它的定位祖先在外面，`overflow` 裁不到它；它排在捲動區看得到的範圍外時（例如很長的內容最底下），整頁會被撐高。
   - `web/guard/` 標著 #3547 的兩組守著：整個外殼每個分頁量整頁高度，每個子頁掃捲軸寬度與 `sr-only` 的定位祖先。
 - `history.replaceState` 在沙盒 iframe 裡可能拋錯（原型包了 try/catch；產品頁面不在 iframe 裡，視情況處理）。側欄不寫 cookie。

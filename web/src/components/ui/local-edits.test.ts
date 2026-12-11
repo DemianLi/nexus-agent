@@ -206,6 +206,23 @@ describe('基礎元件的本地修改還在', () => {
     expect(code(read('./message-scroller.tsx'))).not.toMatch(width);
   });
 
+  test('第 89 條：`.scrollbar-thin` 的 thumb 蓋回 `--scrollbar-thumb`，寫在 utilities layer；vendor 原文仍是 `--border`（§9）', () => {
+    // 生效值的對比由 `styles/tokens-contrast.test.ts` 量；這裡釘「蓋的那一層還在 utilities」與「vendor 還需要被蓋」。
+    const vendor = code(read('../../vendor/solid-glass/solid-glass.css'));
+    expect(vendor).toMatch(
+      /\.scrollbar-thin \{\s*scrollbar-width: thin;\s*scrollbar-color: var\(--border\) transparent;/,
+    );
+    expect(vendor).toMatch(
+      /\.scrollbar-thin::-webkit-scrollbar-thumb \{\s*background-color: var\(--border\);/,
+    );
+    const ours = code(read('../../styles/scrollbar.css'));
+    const utilities = ours.slice(ours.indexOf('@layer utilities'));
+    expect(utilities).toMatch(/\.scrollbar-thin \{\s*scrollbar-color: var\(--scrollbar-thumb\)/);
+    expect(utilities).toMatch(
+      /\.scrollbar-thin::-webkit-scrollbar-thumb \{\s*background-color: var\(--scrollbar-thumb\);/,
+    );
+  });
+
   // SG 版 import `next-themes` 的 `useTheme`；第 49 條（`patches/0010-sonner-theme-prop.patch`）把它換成 `theme` prop。
   test('sonner 不靠 next-themes（主題由呼叫端給，§6）', () => {
     expect(code(read('./sonner.tsx'))).not.toMatch(/next-themes/);
