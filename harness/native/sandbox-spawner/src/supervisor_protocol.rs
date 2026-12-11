@@ -21,7 +21,7 @@ use crate::protocol::{DecodeError, Reader, Writer};
 
 /// 控制面的協定版本。兩邊各自的常數要跟 `supervisor-vectors.json` 的 `protocolVersion` 相等（兩邊的測試各自核對）；改了任何一則訊息的格式就加一。
 /// 宿主 socket 的協定版本另算（`nexus-host` 的 `HOST_PROTOCOL_VERSION`，向量檔 `host-vectors.json`）。
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// 宿主的 `--plugins` 檔案讀不了或解析不過時的結束碼。監督行程看它判斷插件清單壞了，所以放在兩邊共用的協定這裡。
 pub const HOST_EXIT_CONFIG: i32 = 4;
@@ -148,6 +148,8 @@ pub enum OpenMode {
 pub enum FrontRequest {
     /// 第一框。
     Hello { version: u32 },
+    /// serve 起好、在聽了。`hello` 在這之前就送，所以監督行程用這一框分「起好了」與「起動途中」。
+    Ready,
     /// 回 [`FrontEvent::StopAdmission`]：前台已經不收新的請求了。
     AdmissionStopped,
     /// 要這條 thread 的對話行程；監督行程回 [`FrontEvent::Up`]、[`FrontEvent::Down`] 或 [`FrontEvent::Capacity`]。
@@ -347,6 +349,7 @@ const REP_CANCEL: u8 = b'X';
 const REP_MCP_PROBED: u8 = b'M';
 const REQ_HELLO: u8 = b'F';
 const REQ_ADMISSION_STOPPED: u8 = b'S';
+const REQ_READY: u8 = b'O';
 const REQ_ENSURE: u8 = b'E';
 const REQ_RELEASE: u8 = b'L';
 const REQ_APPROVE: u8 = b'A';
@@ -595,6 +598,7 @@ pub fn encode_front_request(request: &FrontRequest) -> Vec<u8> {
             w.u8(REQ_HELLO);
             w.u32(*version);
         }
+        FrontRequest::Ready => w.u8(REQ_READY),
         FrontRequest::AdmissionStopped => w.u8(REQ_ADMISSION_STOPPED),
         FrontRequest::Ensure {
             thread_id,
@@ -633,6 +637,7 @@ pub fn decode_front_request(payload: &[u8]) -> Result<FrontRequest, DecodeError>
     decoded(Reader { buf: payload }, |r, kind| {
         Ok(match kind {
             REQ_HELLO => FrontRequest::Hello { version: r.u32()? },
+            REQ_READY => FrontRequest::Ready,
             REQ_ADMISSION_STOPPED => FrontRequest::AdmissionStopped,
             REQ_ENSURE => FrontRequest::Ensure {
                 thread_id: r.bytes()?,
@@ -1006,6 +1011,7 @@ mod tests {
             FrontRequest::Hello {
                 version: PROTOCOL_VERSION,
             },
+            FrontRequest::Ready,
             FrontRequest::AdmissionStopped,
             FrontRequest::Ensure {
                 thread_id: T.to_vec(),
@@ -1287,6 +1293,7 @@ mod tests {
             "frontRequests",
             &[
                 REQ_HELLO,
+                REQ_READY,
                 REQ_ADMISSION_STOPPED,
                 REQ_ENSURE,
                 REQ_RELEASE,

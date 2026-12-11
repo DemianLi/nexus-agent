@@ -501,6 +501,14 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     // 腳本吃到第二輪：是同一個對話行程、同一份組裝接著答，不是重起的。
     expect(replies(await turn(again, 'thread-a', '再一輪'))).toEqual(['第二輪的回覆。']);
     expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
+
+    // 起好過的前台死幾次都照樣重起：監督行程收到過 `ready`，不照起動失敗的上限（5 次）停機。
+    for (let login = 3; login <= 7; login += 1) {
+      const [next] = childrenRunning(supervisor, 'front-process');
+      signalPid(next!, 'SIGKILL');
+      await running.loginUrl(login);
+    }
+    expect(running.child.exitCode).toBeNull();
   }, 180_000);
 
   it('對話行程起在自己的暫存目錄、上了寫入限制，起動時那一行講出來；照樣講得完一輪', async () => {

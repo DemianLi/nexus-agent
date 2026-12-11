@@ -72,6 +72,7 @@ async function main(): Promise<void> {
       lifecycle.uninstall();
       return;
     }
+    supervisor.ready();
     stopAdmission = () => running.stopAdmission();
     lifecycle.attach({
       ...running,

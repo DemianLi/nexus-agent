@@ -116,6 +116,11 @@ export class SupervisorClient {
     options.input.once('error', () => this.#close());
   }
 
+  /** serve 起好、在聽了。監督行程在這之前把前台的結束算進起動失敗。 */
+  ready(): void {
+    this.#send({ type: 'ready' });
+  }
+
   /** 這條 thread 的對話行程現在在哪個 socket 上；沒有就是 `undefined`。 */
   socketOf(threadId: string): string | undefined {
     return this.#live.get(threadId);

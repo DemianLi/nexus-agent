@@ -84,6 +84,8 @@ struct Options {
     piped_stderr: bool,
     /// 前台連上之後送的 `hello` 版本；`None` 是不送（測試自己送）。
     front_hello: Option<u32>,
+    /// `hello` 之後要不要接著送 `ready`。
+    front_ready: bool,
     /// 讀到 `stop-admission` 時回 `admission-stopped`（並略過它，不交給測試）。
     answer_stop_admission: bool,
     /// `--host` 與它的 `--host-arg`；`None` 是不起宿主。
@@ -114,6 +116,7 @@ impl Default for Options {
             broken_stderr: false,
             piped_stderr: false,
             front_hello: Some(PROTOCOL_VERSION),
+            front_ready: true,
             answer_stop_admission: true,
             host: None,
             env: Vec::new(),
@@ -142,6 +145,7 @@ struct Harness {
     dir: PathBuf,
     stderr: Option<std::fs::File>,
     front_hello: Option<u32>,
+    front_ready: bool,
     answer_stop_admission: bool,
     /// 前台最近一次收到的 `hello` 帶的 token。
     front_token: Vec<u8>,
@@ -156,7 +160,12 @@ impl Harness {
         cmd.arg("--run-dir").arg(dir.join("run"));
         cmd.arg("--audit").arg(dir.join("audit.jsonl"));
         cmd.arg("--front")
-            .arg(options.front.clone().unwrap_or_else(|| example("fake_front")))
+            .arg(
+                options
+                    .front
+                    .clone()
+                    .unwrap_or_else(|| example("fake_front")),
+            )
             .arg("--front-arg")
             .arg(dir.join("front.sock"))
             .arg("--front-arg")
@@ -247,6 +256,7 @@ impl Harness {
             dir,
             stderr: stderr_read,
             front_hello: options.front_hello,
+            front_ready: options.front_ready,
             answer_stop_admission: options.answer_stop_admission,
             front_token: Vec::new(),
         };
@@ -275,6 +285,9 @@ impl Harness {
                     token,
                 } => self.front_token = token,
                 other => panic!("前台的第一框要是 hello，拿到 {other:?}"),
+            }
+            if self.front_ready {
+                self.request(&FrontRequest::Ready);
             }
         }
     }
@@ -1060,7 +1073,10 @@ fn a_front_that_cannot_be_spawned_stops_everything() {
 
 #[test]
 fn a_front_that_dies_after_hello_but_before_ready_leaves_no_orphan() {
-    let mut h = Harness::start(Options::default());
+    let mut h = Harness::start(Options {
+        front_ready: false,
+        ..Options::default()
+    });
     let socket = h.up("a");
     let conversation = logged_pid(&socket, "pid");
     for _ in 0..4 {
@@ -1070,6 +1086,28 @@ fn a_front_that_dies_after_hello_but_before_ready_leaves_no_orphan() {
     h.front = None;
     assert_gave_up_starting_the_front(&mut h);
     assert!(gone(conversation), "對話行程 {conversation} 還活著");
+}
+
+#[test]
+fn a_front_that_has_been_ready_keeps_restarting_past_the_limit() {
+    let mut h = Harness::start(Options::default());
+    for _ in 0..6 {
+        h.front = None;
+        h.accept_front();
+    }
+    assert!(h.child.try_wait().unwrap().is_none(), "監督行程不該停");
+}
+
+#[test]
+fn a_stop_during_startup_exits_0_even_at_the_failure_limit() {
+    let mut h = Harness::start(Options {
+        front_exits: vec![1; 4],
+        front_ready: false,
+        ..Options::default()
+    });
+    h.accept_front();
+    kill(h.pid(), libc::SIGTERM);
+    assert_eq!(h.wait_exit().code(), Some(0));
 }
 
 #[test]

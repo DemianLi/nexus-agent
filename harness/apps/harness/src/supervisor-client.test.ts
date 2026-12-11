@@ -460,6 +460,15 @@ describe('hello', () => {
   });
 });
 
+describe('ready', () => {
+  it('送一顆 ready', async () => {
+    const h = harness();
+    h.client.ready();
+    await tick();
+    expect(h.sent).toEqual([{ type: 'ready' }]);
+  });
+});
+
 describe('stop-admission', () => {
   it('先停收，再回 admission-stopped', async () => {
     const order: string[] = [];
