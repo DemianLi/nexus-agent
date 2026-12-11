@@ -506,19 +506,19 @@
 
 ## 10. 原型
 
-原型在 tag [`proto-375-design-language`](https://github.com/DemianLi/nexus-agent/tree/proto-375-design-language)（`61cc564`），只當參考：產品的 token、元件與資料流都已經在 `web/`，原型的畫面、假資料劇本與切換列不搬。看檔用 `git show proto-375-design-language:<路徑>`。分支 `prototype/375-design-language` 不會合併，引用一律用 tag。
+原型在 tag [`proto-375-design-language`](https://github.com/DemianLi/nexus-agent/tree/proto-375-design-language)（`61cc564`），只當參考。產品的 token、元件與資料流都已經在 `web/`；原型的畫面、假資料劇本與切換列不搬。看檔用 `git show proto-375-design-language:<路徑>`。分支 `prototype/375-design-language` 不會合併，引用一律用 tag。
 
 ## 11. 實作必須帶的絆索
 
-每條連回出處；第 3–5 條量**建置出來的 CSS**，不是原始碼；第 12 條量原始碼的字串字面值；第 13 條量建置出來的 CSS 有沒有只來自測試檔或說明文件的 class。
+每條連回出處。第 3–5 條量**建置出來的 CSS**，不量原始碼。第 12 條量原始碼的字串字面值。第 13 條量建置出來的 CSS 有沒有只來自測試檔或說明文件的 class。
 
 | # | 絆索 | 出處 |
 | --- | --- | --- |
 | 1 | 同一 className 同時有 `border` 與 `shadow-`（排除 `shadow-none`）就報錯 | [#377](https://github.com/DemianLi/nexus-agent/issues/377#issuecomment-5717372498) |
 | 2 | 用 colorjs.io 重算產生出來的 token，達到 §5 的對比度目標（文字、非文字、狀態色、亮暗共用） | [#377](https://github.com/DemianLi/nexus-agent/issues/377#issuecomment-5717372498) |
 | 3 | reduced-motion 下 `--animate-in`／`--animate-out` 換成只有透明度的版本；用 transition 滑入的面（SG 的 sheet，名單在 `check-built-css.mjs` 的 `SLIDING_SURFACES`）要有拿掉位移、時長 ≤ 150ms 的規則 | [#378](https://github.com/DemianLi/nexus-agent/issues/378#issuecomment-5718598887) |
-| 4 | `@keyframes` 名稱在允許清單上（清單在 `web/scripts/check-built-css.mjs`），清單分兩段：**我們的** `motion-*`；**第三方** SG 的 `sg-dot-flash`／`sg-status-shimmer`／`sg-sweep`／`sg-float-in`／`sg-fade-in`（Q8）、tw-animate 的 `enter`／`exit`／`collapsible-*`、Tailwind 的 `spin`／`pulse`、sonner 的 `sonner-fade-*`／`sonner-spin`／`swipe-out-*`。只寫第一段，第一次跑就紅 | [#378](https://github.com/DemianLi/nexus-agent/issues/378#issuecomment-5718598887) |
-| 5 | 每個 `infinite` 動畫在 reduced-motion 下都有對應：`spin`／`pulse` 用 class 蓋，`sonner-spin` 由 sonner 自己的 media query 關——要認得這兩種寫法 | [#378](https://github.com/DemianLi/nexus-agent/issues/378#issuecomment-5718598887) |
+| 4 | `@keyframes` 名稱在允許清單上（清單在 `web/scripts/check-built-css.mjs`）。清單分兩段：**我們的** `motion-*`；**第三方** SG 的 `sg-dot-flash`／`sg-status-shimmer`／`sg-sweep`／`sg-float-in`／`sg-fade-in`（Q8）、tw-animate 的 `enter`／`exit`／`collapsible-*`、Tailwind 的 `spin`／`pulse`、sonner 的 `sonner-fade-*`／`sonner-spin`／`swipe-out-*`。只寫第一段的話，第一次跑就紅 | [#378](https://github.com/DemianLi/nexus-agent/issues/378#issuecomment-5718598887) |
+| 5 | 每個 `infinite` 動畫在 reduced-motion 下都有對應：`spin`／`pulse` 用 class 蓋，`sonner-spin` 由 sonner 自己的 media query 關。檢查要認得這兩種寫法 | [#378](https://github.com/DemianLi/nexus-agent/issues/378#issuecomment-5718598887) |
 | 6 | axe-core 的 vitest（開發期相依，`src/test/axe.ts`），至少掃四個畫面：核准面板 375 暗、提問面板 375 暗、提問面板 1280 亮、對話流＋輸入框 375 暗 | [#384](https://github.com/DemianLi/nexus-agent/issues/384#issuecomment-5719457797) |
 | 7 | 對話列表 `role="log"` 的 `aria-live="off"` 單獨釘一條 | [#384](https://github.com/DemianLi/nexus-agent/issues/384#issuecomment-5719457797) |
 | 8 | 提問進度條的 `aria-live` 關掉單獨釘一條 | [#384](https://github.com/DemianLi/nexus-agent/issues/384#issuecomment-5719457797) |
@@ -526,23 +526,23 @@
 | 10 | 三態各自套出正確結果：淺色沒有 `.dark`、深色有、`color-scheme` 跟著對 | [#391](https://github.com/DemianLi/nexus-agent/issues/391#issuecomment-5722962752) |
 | 11 | 沒存過偏好時跟隨系統：stub `matchMedia` 回深色，確認掛上 `.dark` | [#391](https://github.com/DemianLi/nexus-agent/issues/391#issuecomment-5722962752) |
 | 12 | 元件原始碼的字串字面值不越過系統的值：不用 Tailwind 預設色板（含 `white`／`black`）、字級只走 `text-ui`／`text-body`／`text-tip`／`text-micro`、圓角不寫數字任意值、不硬寫色碼、卡片與內層 stage 用 `Surface` 不手寫配方。例外只能列在 `web/src/styles/design-system.test.ts` 的 `ALLOWED`（附理由），列了卻不再命中的條目報錯，所以例外只會變少 | [#1141](https://github.com/DemianLi/nexus-agent/issues/1141) |
-| 13 | 建置出來的 CSS 裡沒有只來自測試檔或說明文件的 class：Tailwind 預設掃整個專案，測試的範例字串與文件提到的類別名會被編成真的規則（裸的 `.container`、`.shadow` 會套到不相干的元素）。`src/index.css` 用 `@source not` 排除，`web/scripts/check-built-css.mjs` 量產物確認 | [#1141](https://github.com/DemianLi/nexus-agent/issues/1141) |
+| 13 | 建置出來的 CSS 裡沒有只來自測試檔或說明文件的 class。Tailwind 預設掃整個專案，測試的範例字串與文件提到的類別名會被編成真的規則：裸的 `.container`、`.shadow` 會套到不相干的元素。`src/index.css` 用 `@source not` 排除，`web/scripts/check-built-css.mjs` 量產物確認 | [#1141](https://github.com/DemianLi/nexus-agent/issues/1141) |
 
 **靠 review、不寫測試的**：持續動畫只動 transform／opacity（`StatusGlyph` 例外，見 §7）。
 
 **還沒驗過的**：
 
-- 停在**提問**時按停止：`harness/apps/harness/src/turn-cancel.test.ts` 只測了停在核准；模型看到「before dispatch」後會不會重問同一組，要實跑（[#376](https://github.com/DemianLi/nexus-agent/issues/376#issuecomment-5709355235)）。
+- 停在**提問**時按停止：`harness/apps/harness/src/turn-cancel.test.ts` 只測了停在核准。模型看到「before dispatch」後會不會重問同一組，要實跑（[#376](https://github.com/DemianLi/nexus-agent/issues/376#issuecomment-5709355235)）。
 - `cn` 套件（`web/package.json` 的 `"cn"`）與 clsx＋tailwind-merge 是否完全等價：只驗過 `button`（240 組，差異 0），其他基礎元件沒有比對（[#374](https://github.com/DemianLi/nexus-agent/issues/374#issuecomment-5707786108)）。
 - macOS VoiceOver 沒走過，只有 iPhone VoiceOver（[#384](https://github.com/DemianLi/nexus-agent/issues/384#issuecomment-5719457797)）。
 - Artifact 沙盒裡的字型載入沒驗（[#377](https://github.com/DemianLi/nexus-agent/issues/377#issuecomment-5717372498)）。
-- bundle 大小沒量過：markdown 是自建的，加上 shiki 與 katex 之後 `web/` 的 bundle 有多大沒人量，`web/` 也沒有量大小的檢查。
+- bundle 大小沒量過：markdown 是自建的，加上 shiki 與 katex 之後，沒人量過 `web/` 的 bundle 有多大。`web/` 也沒有量大小的檢查。
 
 ## 12. 維護
 
-- **改 token**：改產生器的輸入，重跑，表與 CSS 跟著出。這份文件只有在**目標或階梯**改了才動。
-- **改動效**：改共用 CSS；新增或刪掉 `@keyframes` 時，同一個 PR 更新 §11 第 4 條的允許清單。
-- **改規則**：改這份文件，PR 內文寫理由。**卡片留言不追改**——它是當初取捨的快照，只有「為什麼」是它的。規則被推翻時，在這裡寫新規則並連到做決定的地方。
+- **改 token**：改產生器的輸入，重跑；表與 CSS 跟著出。這份文件只在**目標或階梯**改了才動。
+- **改動效**：改共用 CSS。新增或刪掉 `@keyframes` 時，同一個 PR 更新 §11 第 4 條的允許清單。
+- **改規則**：改這份文件，PR 內文寫理由。**卡片留言不追改**：它是當初取捨的快照，只有「為什麼」歸它。規則被推翻時，在這裡寫新規則，連到做決定的地方。
 
 ## 13. 設計系統
 
