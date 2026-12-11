@@ -29,6 +29,7 @@ import {
   startLegacyHttp,
   startMeasureHttp,
   startModernHttp,
+  startSessionHttp,
 } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import type { RecordedRequest } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import {
@@ -1526,6 +1527,71 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     await events.return?.(undefined);
     expect(toolText(state)).toContain('已登記：x');
     expect(readFileSync(callLog, 'utf8')).toBe('record_order\n');
+  }, 180_000);
+
+  it('宿主放棄重連：掛著的 thread 的工具從模型請求裡藏起來；server 回來、別的 thread 取用同一份重起之後，原 thread 的工具放回來、叫得到', async () => {
+    const NAME = 'mcp__notes__fetch_release_note';
+    const fixture = await startSessionHttp();
+    onTestFinished(() => fixture.close());
+    let calls = 0;
+    const model = await fakeEndpoint((_index, body) => {
+      if (!isMainCall(body)) return { content: '【輔助呼叫】' };
+      const last = body.messages.at(-1);
+      if (last?.role !== 'user' || !textOf(last).includes('叫工具')) return { content: '收工' };
+      calls += 1;
+      return {
+        tools: [
+          { id: `call-hide-${String(calls)}`, name: NAME, args: { topic: `第${String(calls)}次` } },
+        ],
+      };
+    }, true);
+    onTestFinished(() => model.close());
+    const row = [
+      '- insert:',
+      '    - id: mcp-notes',
+      "      name: '@nexus/plugin-mcp'",
+      `      config: ${JSON.stringify({
+        serverName: 'notes',
+        approval: { default: 'allow' },
+        reconnect: { initialDelayMs: 20, maxDelayMs: 40, maxAttempts: 1 },
+        connection: { transport: 'http', url: fixture.url },
+      })}`,
+      '',
+    ].join('\n');
+    const running = await start([], row, undefined, [], { liveBaseUrl: model.baseURL });
+    onTestFailed(() => {
+      console.log(running.log().slice(-20_000));
+    });
+    const client = await clientOf(await running.loginUrl(1));
+    const toolCalls = (): number =>
+      fixture.requests.filter((request) => request.rpcMethods.includes('tools/call')).length;
+    let asked = 0;
+    const offered = async (thread: string): Promise<boolean> => {
+      asked += 1;
+      const prompt = `看看-${String(asked)}`;
+      await turn(client, thread, prompt);
+      const body = model.bodies.findLast(
+        (candidate) => isMainCall(candidate) && textOf(candidate.messages.at(-1)!).includes(prompt),
+      );
+      if (body === undefined) throw new Error(`模型沒收到「${prompt}」那一次`);
+      return JSON.stringify(body.tools ?? []).includes(NAME);
+    };
+
+    expect(toolText(await turn(client, 'thread-hide', '叫工具'))).toContain('第1次｜');
+    expect(toolCalls()).toBe(1);
+    expect(await offered('thread-hide')).toBe(true);
+
+    await fixture.forgetSessions();
+    fixture.failRpcMethod('initialize');
+    expect(toolText(await turn(client, 'thread-hide', '叫工具'))).not.toContain('第2次｜');
+    await expect.poll(() => offered('thread-hide'), { timeout: 30_000 }).toBe(false);
+
+    fixture.failRpcMethod(undefined);
+    expect(await offered('thread-other')).toBe(true);
+    await expect.poll(() => offered('thread-hide'), { timeout: 30_000 }).toBe(true);
+    const before = toolCalls();
+    expect(toolText(await turn(client, 'thread-hide', '叫工具'))).toContain('第3次｜');
+    expect(toolCalls()).toBe(before + 1);
   }, 180_000);
 });
 
