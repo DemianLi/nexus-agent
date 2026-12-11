@@ -9,7 +9,7 @@
 //! - `server` 是 [`super::config::Server::parse`] 收的成品形狀，只差憑證：`connection.headers.<名字>` 與 `connection.env.<名字>` 的值可以寫成
 //!   `{ "credential": <名字>, "prefix"?: <前綴> }`（`prefix` 只有 header 有）。範本裡不收 `credentialHeaders`／`credentialEnv`：哪幾個是憑證由代入決定，不由送的人說。
 //! - `wrap` 標出這一列要包的是沙箱還是守衛；`sandbox` 只跟 `wrap: "sandbox"` 一起，是宣告的讀根寫根。宿主在 `open` 當下包（[`super::wrap`]），包不了沙箱列時 `open` 回指名原因的錯，不連線。
-//! - 範本照形狀驗不過的列也是 [`Entry::Unavailable`]：建表時印一行警告，插件照常起來，其餘的列照常可用。
+//! - `wrap`／`sandbox` 寫錯、http 的列帶 `wrap`、範本照形狀驗不過的列是 [`Entry::Unavailable`]：建表時印一行警告，插件照常起來，其餘的列照常可用。
 //!
 //! 憑證在 `open` 當下才代入，值取自受管憑證檔（[`crate::credentials::Store`]），不取環境變數：換了憑證或改了檔，下一次 `open` 就生效。
 //! 代入的結果是一份成品，交給**同一個** [`super::config::Server::parse`]：遮蔽器收哪些秘密、形狀檢查與池的鍵只有那一處，沒有第二套解析器。

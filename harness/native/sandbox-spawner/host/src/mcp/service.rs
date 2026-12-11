@@ -144,7 +144,6 @@ pub struct Client {
     servers: Table,
     /// 受管憑證檔；表裡的憑證引用在 `open` 當下從這裡代入。沒設 `credentials` 就沒有，引用不到。
     credentials: Option<Store>,
-    /// 包 stdio server 要的主機事實（[`super::wrap`]）；沒設 `stdioHost` 就沒有。
     stdio_host: Option<HostFacts>,
     /// 只收名字：`open{server}` 整列一律拒絕。宿主帶 `--mcp-composition-only` 時由宿主設，不由清單檔設。
     names_only: bool,
@@ -231,7 +230,7 @@ impl Client {
         Progress::Pending
     }
 
-    /// `open{name}`：查表，把憑證從受管檔代入，交給 [`Server::parse`]。名字不認得是 `BadPayload`；列不能用或憑證取不到是 `Failed`，訊息指名那一列或那把憑證。
+    /// `open{name}`：查表，照 `wrap` 包（[`wrap::apply`]），把憑證從受管檔代入，交給 [`Server::parse`]。名字不認得是 `BadPayload`；列不能用、包不了或憑證取不到是 `Failed`，訊息指名那一列或那把憑證。
     fn by_name(&mut self, name: &Value) -> Result<Server, (Fault, String)> {
         let Some(name) = name.as_str() else {
             return Err((Fault::BadPayload, "name 要是字串".into()));

@@ -45,7 +45,6 @@ while IFS= read -r line; do
       # 卡死之後讀到的 stdin 寫進 `STALL_LOG`（沒給就丟掉），測試數宿主又送了什麼。
       if [ -n "$STALL_ONCE" ] && [ ! -e "$STALL_ONCE" ]; then : > "$STALL_ONCE"; exec cat 3>&1 > "${STALL_LOG:-/dev/null}"; fi
       # 只有 `tools/call` 不回，別的照回：慢、但活著。
-      # `READ_IN`：回這兩個檔的內容（讀不到寫 `denied`），測沙箱用。
       if [ -n "$READ_IN" ]; then
       printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"in=%s out=%s"}],"isError":false}}\n' "$id" "$(cat "$READ_IN" 2>/dev/null || echo denied)" "$(cat "$READ_OUT" 2>/dev/null || echo denied)";
       elif [ -z "$MUTE_CALLS" ]; then
@@ -307,7 +306,6 @@ mod bridge {
         }
     }
 
-    /// 照 `wrap` 包過的假 server（真的 spawner），連上、呼叫一次，回它的文字。
     #[cfg(target_os = "linux")]
     fn call_wrapped(
         tag: &str,
@@ -333,7 +331,6 @@ mod bridge {
             .to_string()
     }
 
-    /// 宿主照表包的 stdio server 經真的 spawner 起得來：沙箱列讀得到宣告的 `readable`、讀不到之外的檔；守衛列沒有沙箱、都讀得到。
     /// 核心沒有 Landlock 時 `--exec` 起不來，這裡紅，不跳過；有控制終端時的處理同 `reap_收掉被_spawner_exec_包起來的整組`。
     #[cfg(target_os = "linux")]
     #[test]

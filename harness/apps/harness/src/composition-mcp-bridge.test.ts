@@ -357,7 +357,6 @@ describe('compositionMcpInterface', () => {
     };
     expect(credentials.resolve('A', 'header')).toBe(credentials.resolve('B', 'env'));
     expect(credentials.resolve('A', 'header').length).toBeGreaterThanOrEqual(16);
-    // 沙箱在宿主做：葉子這一格只要讓宣告了 sandbox 的列照樣送 `mcp_open`（缺了插件當場拋、不送）。
     const sandbox = compositionMcpInterface(MCP_SANDBOX_SERVICE) as (request: {
       command: string;
       args: readonly string[];

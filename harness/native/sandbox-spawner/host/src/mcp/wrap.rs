@@ -1,13 +1,13 @@
 //! 組合模式的 stdio server 怎麼起：宿主照 `servers` 表的 `wrap` 把範本的 `command`／`args` 換成 spawner 的 `--guard` 或 `--exec`，
-//! 語意照 `harness/apps/harness/src/mcp-sandbox.ts` 的兩個包裝（那一份仍給 `single` 與 CLI 用）。
+//! 語意照 `harness/apps/harness/src/mcp-sandbox.ts` 的兩個包裝（那一份仍給組合模式關著時、前台起動後的試連、`single` 與 CLI 用）。
 //!
-//! - 沙箱（`--exec`）：讀根是系統執行期的目錄與檔、`command`、`cwd` 與宣告的 `readable`，寫根是宣告的 `writable`。
+//! - 沙箱（`--exec`）：讀根是系統執行期的目錄與檔、`command`、`cwd` 與宣告的 `readable`，寫根是宣告的 `writable`。`command` 不能執行就不連線。
 //!   宣告的路徑、`command`、`cwd` 都不能包住使用者 home 或 serve 的 home，也不能落在 serve 的 home 底下；判斷前先 realpath，違反就不連線。
 //!   系統那幾項若包住這兩個 home，那一項不給，不算拒絕。不是 Linux 或沒有 spawner 就拒絕連線，不退回直接起。
 //! - 守衛（`--guard`）：不上沙箱。不是 Linux、沒有 spawner、`command` 不能執行、檔頭不是 `#!`／ELF 時不包、直接起。
 //!
 //! 主機事實（[`HostFacts`]）由啟動器寫進 `mcp` 那一列的 `stdioHost`，宿主不自己找 spawner、不自己猜 home；
-//! 沒有那一格時沙箱列拒絕、守衛列直接起、不疊父環境。`parentEnv`（啟動器清過的父環境）疊在範本的 `env` 底下，同 `hostStdioConnection`。
+//! 沒有那一格時沙箱列拒絕、守衛列直接起、不疊父環境。`parentEnv`（啟動器在裝代理、讀 `.env` 之前清過的父環境）疊在範本的 `env` 底下。
 //!
 //! 包在 [`super::config::Server::parse`] 之前做：池的鍵含包過的 `command`／`args`。
 
@@ -18,7 +18,6 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::json::{Map, Value};
 
-/// 一列要怎麼包。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wrap {
     Guard,
@@ -28,12 +27,10 @@ pub enum Wrap {
     },
 }
 
-/// 啟動器看到的主機事實。
 #[derive(Debug, Clone)]
 pub struct HostFacts {
     /// 沙箱與守衛只在 Linux 上有；產品是 `cfg!(target_os = "linux")`，測試換掉。
     pub linux: bool,
-    /// spawner 執行檔；啟動器找不到就沒有。
     pub spawner: Option<String>,
     pub system_readable: Vec<String>,
     pub serve_home: String,
@@ -95,7 +92,6 @@ pub fn parse_facts(value: &Value) -> Result<HostFacts, String> {
     })
 }
 
-/// 解一列的 `wrap` 與 `sandbox`。
 pub fn parse_wrap(wrap: Option<&Value>, sandbox: Option<&Value>) -> Result<Option<Wrap>, String> {
     let kind = match wrap {
         None | Some(Value::Null) => None,
@@ -129,7 +125,6 @@ pub fn parse_wrap(wrap: Option<&Value>, sandbox: Option<&Value>) -> Result<Optio
     }
 }
 
-/// `access(2)` 的 `X_OK`。
 fn executable(path: &Path) -> bool {
     let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return false;
@@ -170,7 +165,6 @@ fn text(path: PathBuf) -> Result<String, String> {
         .map_err(|path| format!("路徑不是 UTF-8：{}", path.to_string_lossy()))
 }
 
-/// `--exec` 的參數。
 fn sandbox_args(
     facts: &HostFacts,
     command: &str,
@@ -180,7 +174,6 @@ fn sandbox_args(
 ) -> Result<Vec<String>, String> {
     let homes: Vec<PathBuf> = facts.user_homes.iter().map(|home| real(home)).collect();
     let serve = real(&facts.serve_home);
-    // `Path::starts_with` 逐個元件比，同 TS 的 `within`。
     let forbidden = |path: &Path| {
         homes.iter().any(|home| home.starts_with(path))
             || serve.starts_with(path)
@@ -381,7 +374,6 @@ mod tests {
         std::os::unix::fs::symlink(&data, dir.0.join("cwd/link")).expect("連結");
         let wrapped = apply(
             &template(&command, &format!(r#","cwd":"{cwd}""#)),
-            // 相對路徑照 cwd 解，連結先解掉；重複的讀根只留一次。
             Some(&sandbox(&["link", "../data"], &["../out"])),
             Some(&facts(&dir)),
         )
@@ -413,7 +405,6 @@ mod tests {
                 assert!(why.contains("sandbox 不能開這個路徑"), "{path}: {why}");
             }
         }
-        // 使用者 home 底下、不是 serve home 的放行。
         let project = dir.dir("home/project");
         apply(
             &template(&command, ""),

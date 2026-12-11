@@ -1796,7 +1796,6 @@ mod calls {
         #[test]
         fn open_的名字不認得_或那一列不能用_回的錯分得開_也不連線() {
             let fake = fake(&["a"]);
-            // 沒有 `stdioHost`（主機事實）時沙箱列拒絕，不退回直接起。
             let wrapped = json!({ "server": {
                 "serverName": "boxed",
                 "connection": { "transport": "stdio", "command": "/bin/sh", "env": {} },

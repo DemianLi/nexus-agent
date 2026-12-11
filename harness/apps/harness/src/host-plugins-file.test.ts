@@ -79,7 +79,6 @@ interface PluginVectors {
   readonly cases: readonly {
     readonly name: string;
     readonly env: Record<string, string>;
-    /** 組合模式的案例才有：啟動器給 `hostPluginRows` 的第四個引數。 */
     readonly names?: HostMcpNames;
     readonly file: readonly unknown[];
   }[];
