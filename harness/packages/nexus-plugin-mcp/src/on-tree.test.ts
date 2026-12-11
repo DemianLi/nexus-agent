@@ -260,7 +260,9 @@ describe('mountServer：宣告了 sandbox 的 stdio 列走宿主時誰包沙箱�
       [MCP_HOST_ROW_SERVICE]: side.handle(MCP_HOST_ROW_SERVICE, side.row),
       [MCP_SANDBOX_SERVICE]: side.handle(MCP_SANDBOX_SERVICE, wrap),
     });
-    expect(side.rows).toEqual([{ transport: 'stdio', command: '/wrapped/sandbox', args: ['--', 'x'] }]);
+    expect(side.rows).toEqual([
+      { transport: 'stdio', command: '/wrapped/sandbox', args: ['--', 'x'] },
+    ]);
     expect(side.opened).toHaveLength(1);
   });
 
