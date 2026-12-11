@@ -471,29 +471,38 @@
 ## 9. 版面與 RWD
 
 - **驗收寬度 375／768／1280**。
-- **嵌入版的窄框是元件寬不到 480**（[#3568](https://github.com/DemianLi/nexus-agent/issues/3568)）：對話欄與輸入區左右留白縮小、表格的代碼類短值整格不斷行；寬框與獨立頁面不套。宿主頁開放的版面參數見 [`embed-chat.md`](embed-chat.md)，規則在 `web/src/app/embed/layout.ts`，`web/e2e/embed.e2e.ts` 守著。
-- **嵌入版的浮層掛在 shadow root 裡**（`PortalContainerContext`，vendor README 本地修改第 82 條）：掛到 `document.body` 就吃不到樣式。dialog、popover、tooltip 接了這個掛載點；vendor 的 dropdown-menu、alert-dialog、sheet 沒接、一律掛 body，嵌入版畫面上不能用（`web/src/app/embed/body-overlays.test.tsx` 走一遍開場與送出守著）。
-- **斷點 1024**：以下收成抽屜。`src/hooks/use-mobile.ts` 是 1024（`max-width: 1023px`）；shadcn registry 版是 768，而 768 剛好是驗收寬度，用 768 會顯示成桌面側欄。
+- **嵌入版的窄框是元件寬不到 480**（[#3568](https://github.com/DemianLi/nexus-agent/issues/3568)）：對話欄與輸入區左右留白縮小，表格的代碼類短值整格不斷行。寬框與獨立頁面不套。宿主頁開放的版面參數見 [`embed-chat.md`](embed-chat.md)。規則在 `web/src/app/embed/layout.ts`，`web/e2e/embed.e2e.ts` 守著。
+- **嵌入版的浮層掛在 shadow root 裡**（`PortalContainerContext`，vendor README 本地修改第 82 條）：掛到 `document.body` 就吃不到樣式。
+  - dialog、popover、tooltip 接了這個掛載點。
+  - vendor 的 dropdown-menu、alert-dialog、sheet 沒接，一律掛 body，嵌入版畫面上不能用。`web/src/app/embed/body-overlays.test.tsx` 走一遍開場與送出守著。
+- **斷點 1024**：以下收成抽屜。`src/hooks/use-mobile.ts` 用 1024（`max-width: 1023px`）。shadcn registry 版用 768，而 768 剛好是驗收寬度：用 768 的話，768 會顯示成桌面側欄。
 - 觸控目標 44px。
-- **截斷只在 CSS 做**（`truncate`），全文留在 DOM，報讀器、搜尋、複製都拿得到全文；要保住檔名的，路徑拆成目錄與檔名兩段，只截目錄（`features/changes/review.tsx`）。
-- `message-scroller` 的一個坑：item 帶 `content-visibility:auto`（paint containment），會把卡片外陰影與面板光暈切成直角；vendor 的 `message-scroller.tsx` 仍帶它，長列表的效能與陰影要一起顧。
-- **捲動**（[#3547](https://github.com/DemianLi/nexus-agent/issues/3547)）：整頁不捲動，版面固定在視窗內，只有對話區、側欄、面板這些區塊各自捲。
-  - 可以捲動的區塊一律細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`），顏色用 `--scrollbar-thumb`（§5）。SG 的 `.scrollbar-thin` 畫的是 `--border`，同一檔在 utilities layer 蓋成 `--scrollbar-thumb`（vendor README 本地修改第 89 條）；nexus 的元件不另外寫、也不藏捲軸；vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有對話區自動捲動時把捲軸換成透明。
-  - **開對話落在最新一則**，定位好之前不顯示（vendor `message-scroller` 的 `data-pending-scroll:invisible`），不會先閃一下頂端。
-  - **程式捲動一律瞬間到位、捲完才標示與聚焦**，聚焦帶 `preventScroll`、不再捲一次：定位訊息（`features/transcript/locate.ts`）、觀測分頁（`features/trace/panel.tsx`、`groups.tsx`）。smooth 的例外見 §7。
-  - **閱讀中不移動內容**：往前翻接上更早的內容時保住原本的位置（`features/transcript/earlier-pager.tsx`）；圖片與圖表先帶寬高留位（`features/figure/card.tsx`）。
-  - **捲動觸發的動作要有同等的按鈕**：往前翻在往上捲到頂端附近時自動載入，同一個位置一直有看得見的「載入更早的對話」鈕，失敗換成「再試一次」。自動載入只認往上的滾輪、手指或按鍵，捲軸位置本身不算（`earlier-pager.tsx`）。
-  - `sr-only` 放在捲動區裡時，捲動區要加 `relative`：`sr-only` 是 `position: absolute`，捲動區沒定位的話它的定位祖先在外面，`overflow` 裁不到它；它排在捲動區看得到的範圍外時（例如很長的內容最底下），整頁會被撐高。
-  - `web/guard/` 標著 #3547 的兩組守著：整個外殼每個分頁量整頁高度，每個子頁掃捲軸寬度與 `sr-only` 的定位祖先。
-- `history.replaceState` 在沙盒 iframe 裡可能拋錯（原型包了 try/catch；產品頁面不在 iframe 裡，視情況處理）。側欄不寫 cookie。
+- **截斷只在 CSS 做**（`truncate`）。全文留在 DOM，報讀器、搜尋、複製都拿得到全文。要保住檔名的，路徑拆成目錄與檔名兩段，只截目錄（`features/changes/review.tsx`）。
+- `message-scroller` 的一個坑：item 帶 `content-visibility:auto`（paint containment），會把卡片外陰影與面板光暈切成直角。vendor 的 `message-scroller.tsx` 仍帶它；改它時長列表的效能與陰影要一起顧。
+- **捲動**（[#3547](https://github.com/DemianLi/nexus-agent/issues/3547)）：整頁不捲動，版面固定在視窗內。只有對話區、側欄、面板這些區塊各自捲。
+  - 可以捲動的區塊一律用細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`），顏色用 `--scrollbar-thumb`（§5）。SG 的 `.scrollbar-thin` 畫的是 `--border`，同一檔在 utilities layer 把它蓋成 `--scrollbar-thumb`（vendor README 本地修改第 89 條）。
+  - nexus 的元件不另外寫捲軸，也不藏捲軸。vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有一個：對話區自動捲動時，捲軸換成透明。
+  - **開對話落在最新一則**。定位好之前不顯示（vendor `message-scroller` 的 `data-pending-scroll:invisible`），不先閃一下頂端。
+  - **程式捲動一律瞬間到位、捲完才標示與聚焦**。聚焦帶 `preventScroll`，不再捲一次：定位訊息（`features/transcript/locate.ts`）、觀測分頁（`features/trace/panel.tsx`、`groups.tsx`）。smooth 的例外見 §7。
+  - **閱讀中不移動內容**：往前翻接上更早的內容時，保住原本的位置（`features/transcript/earlier-pager.tsx`）。圖片與圖表先帶寬高留位（`features/figure/card.tsx`）。
+  - **捲動觸發的動作要有同等的按鈕**：往前翻在往上捲到頂端附近時自動載入；同一個位置一直有看得見的「載入更早的對話」鈕，失敗換成「再試一次」。自動載入只認往上的滾輪、手指或按鍵；捲軸位置本身不算（`earlier-pager.tsx`）。
+  - `sr-only` 放在捲動區裡時，捲動區要加 `relative`。`sr-only` 是 `position: absolute`；捲動區沒定位的話，它的定位祖先在外面，`overflow` 裁不到它。它排在捲動區看得到的範圍外時（例如很長的內容最底下），整頁會被撐高。
+  - `web/guard/` 標著 #3547 的兩組守著：整個外殼每個分頁量整頁高度；每個子頁掃捲軸寬度與 `sr-only` 的定位祖先。
+- `history.replaceState` 在沙盒 iframe 裡可能拋錯。原型包了 try/catch；產品頁面不在 iframe 裡，不包。頁面放進 iframe 時再包。
+- 側欄不寫 cookie。
 - **右側欄**（`app/right-sidebar/right-sidebar.tsx`）：
-  - 一格停靠＋分頁，住著改動比對與交付預覽；不做分格、浮窗、拖放、復原。開關鈕在會話標頭那一列的右端。
-  - 1024 以上停靠，會話區讓出寬度，左緣可以拖寬：會話區至少 480、面板至少 320。把手是 `role="separator"`、停得上焦點，鍵盤 ← → 每次 16px（← 變寬）、Home 到最窄、End 到最寬。1024 寬、左側欄展開時兩個下限放不下，面板先縮到 320，再輪到會話區讓。Esc 不做事。
-  - 1024 以下全螢幕覆蓋，Esc 或收起鈕關掉，分頁留著；**載入時一律從收起開始**，不照存下來的「開著」蓋住對話。
-  - 改動一輪一個分頁、交付一個檔一個分頁；分頁第一次被選中才讀內容。版面每條會話存在 `localStorage`，最近 50 條。
+  - 一格停靠＋分頁，住著改動比對與交付預覽。不做分格、浮窗、拖放、復原。開關鈕在會話標頭那一列的右端。
+  - 1024 以上停靠：會話區讓出寬度，左緣可以拖寬。會話區至少 480，面板至少 320。
+  - 把手是 `role="separator"`，停得上焦點。鍵盤 ← → 每次 16px（← 變寬），Home 到最窄，End 到最寬。
+  - 1024 寬、左側欄展開時，兩個下限放不下：面板先縮到 320，再輪到會話區讓。
+  - 停靠時 Esc 不做事。
+  - 1024 以下全螢幕覆蓋，Esc 或收起鈕關掉，分頁留著。**載入時一律從收起開始**，不照存下來的「開著」蓋住對話。
+  - 改動一輪一個分頁，交付一個檔一個分頁。分頁第一次被選中才讀內容。
+  - 版面每條會話存在 `localStorage`，留最近 50 條。
   - 分頁像瀏覽器那樣先縮（標題截斷，最窄 112），縮到底才橫向捲，捲軸用細的。
-  - 分頁的 × 不可聚焦：`tablist` 裡多一顆可聚焦的鈕 axe 就報 `aria-required-children`；鍵盤用 Delete 關。停靠時從面板裡收起，焦點交回開關鈕。
-  - 會話區可能在寬視窗裡只剩 480，**會話區裡的排版看容器寬度，不看視窗寬度**（交付卡的兩欄用 `@container`）。
+  - 分頁的 × 不可聚焦：`tablist` 裡多一顆可聚焦的鈕，axe 就報 `aria-required-children`。鍵盤用 Delete 關。
+  - 停靠時從面板裡收起，焦點交回開關鈕。
+  - 會話區在寬視窗裡可能只剩 480，所以**會話區裡的排版看容器寬度，不看視窗寬度**（交付卡的兩欄用 `@container`）。
 
 ## 10. 原型
 
