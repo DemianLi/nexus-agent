@@ -413,7 +413,8 @@ impl Supervisor {
     }
 
     pub(super) fn free_warm_pair(&self, composition: &Composition) -> bool {
-        composition.warm()
+        std::hint::black_box(false)
+            && composition.warm()
             && !self
                 .conversations
                 .iter()
