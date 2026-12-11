@@ -2118,7 +2118,7 @@ nexus-agent serve --process-model per-thread
   一直有新的 `ready: true` 行、兩行的 `ts_ms` 間隔約 30 秒多、`exit_code` 或 `signal` 每次都一樣，就是這種情況。
   監督行程的標準錯誤同時會一再出現「宿主 30000 ms 後重起」。這時要做的是把宿主的結束碼或訊號回報給維護者，重起 serve 救不了。
   一直重起、但 `ready` 是 `false`、`error` 寫「宿主設定壞了：…」的，不是這種情況，是插件清單壞了：照 `error` 修好檔案就好（見上面〈插件清單〉）。
-- **停機順序**：收到 `SIGTERM` 時，監督行程先請前台停收新的請求，等它回「已停」，最多等 5 秒。
+- **停機順序**：收到 `SIGTERM` 時，監督行程先請前台停收新的請求，等它回「已停」，最多等 5 秒。前台回之前走完 `/readyz` 的收尾時間窗、關掉 listener 與下行。
   接著依序收對話行程、宿主、前台。停機中再收到一次停止訊號，所有對話行程與宿主當場 `SIGKILL`。
   停機若是監督行程自己開始的（前台或宿主送來的第一框解得開、卻不是同一版的 hello、宿主在 `ready` 之前連續失敗到上限、宿主一次都還沒 `ready` 過插件清單就壞了），操作的人第一次送停止訊號只在標準錯誤記一行、照上面的順序收；再送一次才當場 `SIGKILL`。
 - **版本對不上**：前台、對話行程與宿主起來時，第一框都要是同一個協定版本的 hello。
@@ -2246,7 +2246,7 @@ WantedBy=multi-user.target
     `SIGTERM` 之後，serve 最多等 5 秒收完每條 thread；時間到就強制結束，退出碼仍是 0。
     **所以逾時的 0 不代表都收好了**。退出碼分不出來，要看 journald 裡有沒有 `serve 收尾逾時` 那一行。這一行在標準錯誤印一次；伺服器日誌的門檻沒調到 `error` 時，伺服器日誌再印一次（[#2231](https://github.com/DemianLi/nexus-agent/issues/2231)）。
   - `--process-model per-thread` 時，serve 會 execve 成監督行程，停機照監督行程自己的順序與寬限（見〈行程模型：`single` 與 `per-thread`〉）：
-    1. 先等前台回「已停准入」（`--admission-timeout-ms`，預設 5 秒）。
+    1. 先等前台回「已停准入」（`--admission-timeout-ms`，預設 5 秒）。前台回之前走完 `/readyz` 的收尾時間窗（`probes.drainMs`）、關掉 listener 與下行，所以下行不會在時間窗之前被對話行程的結束切斷。
     2. 再讓對話行程、宿主、前台依序走拆除梯度：stdin EOF 後等 `--eof-grace-ms`（6 秒），SIGTERM 後等 `--term-grace-ms`（3 秒），再 SIGKILL。還沒 `ready` 的對話行程（例如剛起、還在預熱的）沒在讀 stdin，停機時不等 EOF 那一段，直接送 SIGTERM。
   - serve 起監督行程時不帶這三個旗標，所以部署出去一定是預設值。
   - 最壞情況是每一段都有一個行程不理 EOF、也不理 SIGTERM：有宿主、不成對時是 **5 ＋ 3 × (6 ＋ 3) ＝ 32 秒**；沒有宿主是 23 秒。
