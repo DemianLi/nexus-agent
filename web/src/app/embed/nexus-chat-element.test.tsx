@@ -214,6 +214,12 @@ describe('<nexus-chat>', () => {
     expect(view.queryByText(/拖/u)).toBeNull();
   });
 
+  test('沒有跳過連結：那是獨立頁面跳過側欄用的', async () => {
+    const view = shadow(mount());
+    await view.findByRole('textbox', { name: '要說的話' });
+    expect(view.queryByRole('link', { name: '跳到對話' })).toBeNull();
+  });
+
   test('沒有登出鈕：登入由宿主頁管（#3753）', async () => {
     const view = shadow(mount());
     await view.findByRole('textbox', { name: '要說的話' });

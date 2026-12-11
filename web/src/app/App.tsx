@@ -86,6 +86,7 @@ import { useSubagentControl, TodoPanel } from '@/features/tool';
 import { ThemeToggle } from '@/app/theme-toggle';
 import { Toaster } from '@/components/ui/sonner';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
+import { SkipLink } from '@/shared/blocks/skip-link';
 import { useConversation } from '@/shared/connection/use-conversation';
 import { THREAD_DELETED_TEXT } from '@/shared/connection/refusal-text';
 import { SM_BREAKPOINT, useMinWidth } from '@/shared/lib/use-min-width';
@@ -150,6 +151,10 @@ function reportToast(report: SubmitReport | undefined): void {
  * 起 agent 的方式：`pnpm --filter @nexus/harness run serve`，dev server 的
  * `/threads` 會轉過去（見 `vite.config.ts`）。
  */
+/** 對話區（`<main>`）的 id：跳過連結的目標。 */
+const CONVERSATION_ID = 'conversation';
+const SKIP_TO_CONVERSATION = '跳到對話';
+
 export function App({
   client,
   connect = createAgentConnection,
@@ -367,6 +372,8 @@ export function App({
   // 側欄的開關放在 thread 外面：換一條不會把收起來的側欄又打開。
   return (
     <SidebarProvider className="h-svh">
+      {/* 第一個 Tab 停點：跳過左側欄（§8）。放在換 thread 會重掛的那一層外面。 */}
+      <SkipLink targetId={CONVERSATION_ID}>{SKIP_TO_CONVERSATION}</SkipLink>
       <ConversationView
         key={choice.threadId}
         client={wire}
@@ -795,7 +802,11 @@ function ConversationView({
       />
       {/* `SidebarInset` 就是 `<main>`。 */}
       {/* 基準寬 480：右側欄打開時會話區至少留這麼多，視窗再窄才輪到它讓（#640，見 `right-sidebar.tsx`）。 */}
-      <SidebarInset className="flex h-svh min-w-0 flex-col" style={{ flexBasis: 480 }}>
+      <SidebarInset
+        id={CONVERSATION_ID}
+        className="flex h-svh min-w-0 flex-col"
+        style={{ flexBasis: 480 }}
+      >
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2">
           {/* 觸控目標 44px，1024 以上回到 36（§9）。四顆都用 SG 36px 圖示鈕（`icon-lg`）的 `rounded-md`；側欄鈕、主題鈕與登出鈕是 `icon-sm`、自帶 `rounded-sm`，靠這裡蓋掉。 */}
           <SidebarTrigger className="size-11 rounded-md lg:size-9" />

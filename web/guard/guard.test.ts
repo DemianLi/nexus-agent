@@ -1133,3 +1133,51 @@ describe('瀏覽器量每個子頁的捲動區塊（#3547）', () => {
     expect([...escaping]).toEqual([]);
   }, 240_000);
 });
+
+describe('跳過連結（§8）', () => {
+  test('第一個 Tab 停點；按 Tab 浮在左上角、看得見，Enter 焦點落到目標，再按 Tab 目標的 tabindex 拿掉', async () => {
+    const page = await openOverlay('skip-link', 'light', { marks: {} });
+    try {
+      const hidden = await page.$eval('a[href="#guard-skip-target"]', (el) => {
+        const rect = el.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+      });
+      expect(hidden.width).toBeLessThanOrEqual(1);
+      await page.keyboard.press('Tab');
+      const shown = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement;
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return {
+          text: el.textContent,
+          position: style.position,
+          outline: style.outlineStyle,
+          top: rect.top,
+          left: rect.left,
+          width: rect.width,
+          height: rect.height,
+        };
+      });
+      report['skip-link'] = shown;
+      expect(shown.text).toBe('跳到對話');
+      expect(shown.position).toBe('fixed');
+      expect(shown.outline).toBe('solid');
+      expect(shown.top).toBeLessThan(16);
+      expect(shown.left).toBeLessThan(16);
+      expect(shown.width).toBeGreaterThan(24);
+      expect(shown.height).toBeGreaterThanOrEqual(24);
+      await page.keyboard.press('Enter');
+      expect(
+        await page.evaluate(() => document.activeElement?.hasAttribute('data-guard-skip-target')),
+      ).toBe(true);
+      expect(new URL(page.url()).hash).toBe('');
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('對話區裡的鈕');
+      expect(
+        await page.$eval('[data-guard-skip-target]', (el) => el.hasAttribute('tabindex')),
+      ).toBe(false);
+    } finally {
+      await page.close();
+    }
+  });
+});

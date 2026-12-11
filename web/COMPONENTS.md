@@ -184,7 +184,8 @@ token、基礎元件的 nexus 層與共用元件不直接刪（規格 §13.6）�
 | `ChatBubble` | `shared/blocks/chat-bubble.tsx` | 對話裡的文字泡泡：人的話靠右、子代理寄來的話靠左 | `messages` |
 | `MonoBlock` | `shared/blocks/mono-block.tsx` | 夾在說明文字裡的等寬字小框；有標題、有細線的內層底用 `Surface tone="stage"` | `stage-surfaces` |
 | `Surface` | `shared/blocks/surface.tsx` | 卡片與內層底：`raised` 浮起來的卡片、`stage` 內層底、`docked` 貼在輸入框上方的卡片 | `stage-surfaces`、`tool-cards` |
-| `CopyButton` | `shared/blocks/copy-button.tsx` | 複製鈕：交付卡的路徑、回覆、程式碼區塊共用同一套行為與回饋 | `stage-surfaces`、`messages` |
+| `CopyButton` | `shared/blocks/copy-button.tsx` | 複製鈕：交付卡的路徑、回覆、程式碼區塊共用同一套行為與回饋；沒有 toast 的畫面（嵌入版）用 `CopyFeedbackContext` 換掉回饋 | `stage-surfaces`、`messages` |
+| `SkipLink` | `shared/blocks/skip-link.tsx` | 跳過連結：獨立頁面的第一個 Tab 停點，平常 sr-only、聚焦才浮在左上角，按下去焦點跳過側欄落到對話區 | `skip-link` |
 
 - **新增基礎元件或共用元件要同時加一列**，並且在測試頁畫出來（沒有合適的子頁就加一個）。`src/components/ui/components-doc.test.ts` 會紅：`ui/` 有檔沒有列、有列沒有檔、共用元件那張表寫的檔不存在或沒有匯出那個名字、預覽寫的子頁不存在。
 - 測試擋不到的：新抽了一個共用元件卻沒加列（`ui/` 之外沒有固定的資料夾可以對），以及預覽那一頁是不是真的畫了這個元件。抽的那張 PR 自己加列、開目錄看一眼。

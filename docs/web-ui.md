@@ -272,6 +272,7 @@
 - **焦點搬動的判斷寫在換手那一層**，不要散在各元件。
 - 對話框、抽屜一律經過 Trigger（Base UI 的）；做不到的（`SidebarTrigger`、受控開啟）自己用 Popup 的 `finalFocus` 還焦點：回傳要聚焦的元素，或自己聚焦之後回傳 `false`。
 - `[tabindex="-1"]:focus-visible` 不畫外框。
+- **跳過連結**（`shared/blocks/skip-link.tsx` 的 `SkipLink`）：獨立頁面的第一個 Tab 停點，字是「跳到對話」，按下去焦點跳過左側欄、落到對話區（`<main>`）；嵌入版沒有。平常 sr-only，聚焦時浮在左上角（`fixed`、`z-50`），樣子只用現有的 token：`bg-popover`、`text-ui`、上面的焦點外框。目標只在落焦點的期間帶 `tabindex="-1"`（所以不畫外框），焦點離開就拿掉：一直掛著的話點到對話區的空白處焦點會落在 `<main>` 而不是 body，「焦點掉了才搬」就不搬了。網址不加 `#`。`skip-link.test.tsx`、`app/App.skip-link.test.tsx` 與 `guard/` 的 `skip-link` 子頁守著。
 - 確認框（alert-dialog）打開時落在第一個可 tab 的按鈕，也就是「取消」：不小心按 Enter 不會執行（Base UI 的預設）。
 - 下拉選單：Trigger 是原生 button，Enter 打開（瀏覽器轉成 click），方向鍵移動 highlighted、Enter 選取並收起（Base UI 的 Menu；`guard/` 用真的 Chrome 量）。
 
