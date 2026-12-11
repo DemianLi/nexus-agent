@@ -33,7 +33,7 @@ async function main(): Promise<void> {
   const plugins = new FrontPluginBindings({ forwarder, warn });
   const turnFailures = new FrontTurnFailures({ forwarder, warn });
   const pluginFailures = new FrontPluginFailures({ forwarder, warn });
-  let stopAdmission: (() => void) | undefined;
+  let stopAdmission: (() => Promise<void>) | undefined;
   const supervisor = new SupervisorClient({
     input: process.stdin,
     output: frames,
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
       lifecycle.uninstall();
       return;
     }
-    stopAdmission = () => running.stopAdmission();
+    stopAdmission = () => running.closeListener();
     lifecycle.attach({
       ...running,
       close: async (options) => {
