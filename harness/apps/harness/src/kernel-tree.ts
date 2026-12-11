@@ -44,7 +44,7 @@ const memoryService: KernelHostService = { name: 'memory', version: '1.0.0' };
 
 /**
  * mcp 那一列經 `consumes`（`provider: host`）取的五個介面；Rust `HOST_SERVICES` 有同名的一項。葉子這一側沒有 `LeafTree.hostService`
- * 的實例，handle 工廠自己造：值是組合模式固定的那一份（`compositionMcpInterface`），連線與憑證在宿主。
+ * 的實例，handle 工廠自己造：值是組合模式固定的那一份（`compositionMcpInterface`），連線、憑證與沙箱在宿主。
  */
 export const MCP_HOST_INTERFACE_NAMES: readonly string[] = [
   MCP_POOL_SERVICE,

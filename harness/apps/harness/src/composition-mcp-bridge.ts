@@ -26,7 +26,8 @@ import {
   type PairCallOptions,
 } from '@nexus/host-bridge';
 import { MCP_HTTP_URL_PATTERN } from '@nexus/mcp-pool';
-import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE, MCP_SANDBOX_SERVICE } from '@nexus/tools';
+import type { McpHostRowBuilder } from '@nexus/plugin-mcp';
+import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/tools';
 
 const MCP_SERVICE = 'mcp/client';
 const MCP_PLUGIN = '@nexus/plugin-mcp';
@@ -209,19 +210,15 @@ export function createCompositionMcpLink(): CompositionMcpLink {
 
 const CREDENTIAL_HELD_BY_HOST = 'credential-held-by-the-host';
 
-/**
- * @returns 組合模式下 mcp 那一列經 `consumes` 取的介面：宿主列只交 `serverName`、憑證每個引用回占位值、沙箱包裝原樣交回（沙箱與守衛都在
- *   宿主做，葉子只送名字；缺這一格的話宣告了 `sandbox` 的列在葉子就掉、不送 `mcp_open`）；連線池、守衛與別的名字是 `undefined`。跟 thread 物件無關。
- */
+const COMPOSITION_HOST_ROW: McpHostRowBuilder = Object.assign(
+  (config: { readonly serverName: string }) => ({ serverName: config.serverName }),
+  { sandboxedByHost: true as const },
+);
+
+/** @returns 組合模式下 mcp 那一列取的介面值：只有宿主列（標 `sandboxedByHost`）與憑證（占位值）有值，其餘名字是 `undefined`。 */
 export function compositionMcpInterface(name: string): unknown {
-  if (name === MCP_HOST_ROW_SERVICE) {
-    return (config: { readonly serverName: string }) => ({ serverName: config.serverName });
-  }
+  if (name === MCP_HOST_ROW_SERVICE) return COMPOSITION_HOST_ROW;
   if (name === MCP_CREDENTIALS_SERVICE) return { resolve: () => CREDENTIAL_HELD_BY_HOST };
-  if (name === MCP_SANDBOX_SERVICE) {
-    return ({ command, args }: { readonly command: string; readonly args: readonly string[] }) =>
-      Promise.resolve({ command, args });
-  }
   return undefined;
 }
 
