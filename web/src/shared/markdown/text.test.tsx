@@ -355,3 +355,19 @@ describe('游標', () => {
     expect(list.getByTestId('caret').parentElement?.className).toBe('markdown');
   });
 });
+
+describe('標題', () => {
+  it('帶它在訊息裡的級（data-md-rank），標籤照 markdown 的級', () => {
+    const { container } = render(<MarkdownText text={'# 一\n\n## 二\n\n### 三\n\n#### 四'} />);
+    const headings = [...container.querySelectorAll('[data-md-rank]')].map((el) => [
+      el.tagName.toLowerCase(),
+      el.getAttribute('data-md-rank'),
+    ]);
+    expect(headings).toEqual([
+      ['h1', '1'],
+      ['h2', '2'],
+      ['h3', '3'],
+      ['h4', '4'],
+    ]);
+  });
+});

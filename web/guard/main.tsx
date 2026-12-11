@@ -151,6 +151,7 @@ import { ReasoningRow } from '@/shared/blocks/reasoning-row';
 import { SessionReferenceContext } from '@/features/transcript/session-reference';
 import { StatusLine } from '@/features/status/line';
 import { RetryNotice } from '@/features/transcript/retry-notice';
+import { SkipLink } from '@/shared/blocks/skip-link';
 import { Surface } from '@/shared/blocks/surface';
 import { TodoPanel } from '@/features/tool/todo-panel';
 import { Transcript } from '@/features/transcript/transcript';
@@ -1502,6 +1503,25 @@ function ShellPage() {
   );
 }
 
+/**
+ * 跳過連結：頁面的第一個 Tab 停點，平常看不見；按 Tab 浮在左上角，Enter 把焦點交給目標（`data-guard-skip-target`）。
+ * 前面那顆按鈕代表被跳過的側欄。
+ */
+function SkipLinkPage() {
+  return (
+    <div style={{ padding: 40, display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <SkipLink targetId="guard-skip-target">跳到對話</SkipLink>
+      <Button variant="outline" style={{ alignSelf: 'flex-start' }}>
+        側欄裡的鈕
+      </Button>
+      <div id="guard-skip-target" data-guard-skip-target="">
+        <p>對話區：按 Tab 看跳過連結，再按 Enter 焦點落在這裡。</p>
+        <Button variant="outline">對話區裡的鈕</Button>
+      </div>
+    </div>
+  );
+}
+
 /** 展開收合的元件：思考過程、摘要列、工具卡（Root 用 `render` 接 `Surface`）、待辦、提問面板（內容保持掛載）。都是關著畫出來的。 */
 function CollapsiblesPage() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -2563,6 +2583,8 @@ function OverlayPage({ name }: { name: string }) {
           <SidebarInset>會話區</SidebarInset>
         </SidebarProvider>
       );
+    case 'skip-link':
+      return <SkipLinkPage />;
     case 'collapsibles':
       return <CollapsiblesPage />;
     case 'messages':

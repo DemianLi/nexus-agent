@@ -3,6 +3,8 @@ import { emptyConversation, INBOX, reduceAll } from '@nexus/wire';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { COPIED_MS, CopyButton, CopyFeedbackContext } from '@/shared/blocks/copy-button';
+import type { CopyFeedback } from '@/shared/blocks/copy-button';
 import { CodeBlock } from '@/shared/markdown/code-block';
 import { MarkdownText } from '@/shared/markdown/text';
 import { Transcript } from '@/features/transcript/transcript';
@@ -141,5 +143,68 @@ describe('複製程式碼', () => {
   it('工具卡參數那種沒帶 copyable 的區塊不畫', () => {
     render(<CodeBlock code={'{"a":1}'} lang="json" streaming={false} />);
     expect(screen.queryByRole('button', { name: '複製程式碼' })).toBeNull();
+  });
+});
+
+describe('換掉回饋（嵌入版：沒有 toast）', () => {
+  const COPIED = { title: '已複製回覆' };
+  const FAILED = { title: '沒辦法複製回覆', description: '請手動選取文字。' };
+
+  function showWith(feedback: CopyFeedback) {
+    render(
+      <CopyFeedbackContext.Provider value={feedback}>
+        <CopyButton text="好" label="複製回覆" copied={COPIED} failed={FAILED} />
+      </CopyFeedbackContext.Provider>,
+    );
+    return screen.getByRole('button', { name: '複製回覆' });
+  }
+
+  it('成功：交給呼叫端、不跳 toast；勾勾在的期間名稱換成 copiedLabel，到點換回來', async () => {
+    vi.useFakeTimers();
+    try {
+      const feedback = { copied: vi.fn(), failed: vi.fn(), copiedLabel: '已複製' };
+      const button = showWith(feedback);
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      expect(feedback.copied).toHaveBeenCalledWith(COPIED);
+      expect(feedback.failed).not.toHaveBeenCalled();
+      expect(toastSpy).not.toHaveBeenCalled();
+      expect(button.getAttribute('aria-label')).toBe('已複製');
+      expect(button.getAttribute('title')).toBe('已複製');
+      expect(button.querySelector('.lucide-check')).not.toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(COPIED_MS);
+      });
+      expect(button.getAttribute('aria-label')).toBe('複製回覆');
+      expect(button.getAttribute('title')).toBe('複製回覆');
+      expect(button.querySelector('.lucide-copy')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('失敗：交給呼叫端、不跳錯誤 toast，名稱不變', async () => {
+    writeText.mockRejectedValue(new Error('denied'));
+    const feedback = { copied: vi.fn(), failed: vi.fn(), copiedLabel: '已複製' };
+    const button = showWith(feedback);
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(feedback.failed).toHaveBeenCalledWith(FAILED);
+    expect(feedback.copied).not.toHaveBeenCalled();
+    expect(toastSpy.error).not.toHaveBeenCalled();
+    expect(button.getAttribute('aria-label')).toBe('複製回覆');
+  });
+
+  it('沒給 Provider：照舊跳 toast，勾勾在的期間名稱不變', async () => {
+    render(<CopyButton text="好" label="複製回覆" copied={COPIED} failed={FAILED} />);
+    const button = screen.getByRole('button', { name: '複製回覆' });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(toastSpy).toHaveBeenCalledWith('已複製回覆');
+    expect(button.getAttribute('aria-label')).toBe('複製回覆');
+    expect(button.querySelector('.lucide-check')).not.toBeNull();
   });
 });

@@ -157,7 +157,7 @@
 - 全部 oklch，**語意 token 直接寫值**，不另建色板層；`--sidebar-*` 也是 oklch 值。
 - `--primary` **無彩**。`--brand` **只**用在連結、info、核准與提問面板的邊框光；error 沿用 `--destructive`。
 - **帶色相的 token 都是 SG 自己就有的**：`--brand`、`--brand-muted`、`--success`、`--destructive`、`--status-*`（都在 `web/src/vendor/solid-glass/solid-glass.css` 的亮、暗兩組）。值以 SG 的為輸入，照下面的目標解，不刪它們。用量環 70% 以下是 `--status-done`（vendor README 本地修改第 37 條）。
-- nexus 另加、SG 沒有的名字：`--beam-*`（`styles/theme.css`）。
+- nexus 另加、SG 沒有的名字：`--beam-*`（`styles/theme.css`）、`--scrollbar-thumb`（產生器解，見下面「對比度目標」）。
 - **「需要你處理」那一色是 SG 的 `--status-interrupted`**（Q14）：產生器另外要求它疊在 stage 上也過 4.5。
 - **可點的小面用 SG 的面**：平常 `--muted`；滑鼠移上去與按著同一階，照 SG ghost 是 `--hover`，字換成 foreground；選中是 SG 的 `.glass-chosen`。
 - **內層底 stage 是 SG 的 `--hover-faint`**：加一圈 `--border` 的內框線（`inset 0 0 0 1px`），不用 `.glass-panel`。疊在卡片上的鑑別度不低於 1.05，亮暗差照表面的 ≤ 0.05。畫在上面的字（foreground、次要字、brand、link、destructive、success、status-interrupted）疊在每一疊頁面與每一疊卡片上都過 4.5：產生器對 brand、link、destructive、success、status-interrupted 套這條（解出的值見 `web/tokengen/token-table.md`），foreground 與次要字由 `tokens-contrast.test.ts` 檢查。提問面板裡釘在捲動區底部的那一列要不透明，畫成 hover-faint 疊卡片、疊底色的同一疊。
@@ -169,6 +169,7 @@
 - **不透明的退路一樣要過**：`prefers-reduced-transparency: reduce` 與 `<html data-glass="opaque">` 下的面換成不透明，對比與表面差照同一組目標量（Q7）。
 - **亮暗鑑別度一樣**：兩主題共用一組目標，取兩主題較強者。
 - **已達標的對要維持達標**。可點的小面上的字（`--muted` 上的次要字、`--hover` 上的 foreground）與 `status-interrupted` 都過 4.5，沒有例外。
+- **捲軸 thumb `--scrollbar-thumb`**：非文字 ≥ 3，對捲動區會在的每個面取最差的：頁面（含漸層停點）、卡片、側欄、浮層、`--panel`、`--muted`、stage，muted、panel、stage 也疊在卡片上，不透明的退路也算。色相、彩度照 `--border`，只解明度；`--border` 帶 alpha、任何明度都到不了 3，所以 thumb 不透明，起點是 `--border` 疊在底色上的明度，停在第一個達標的值。`tokens-contrast.test.ts` 從 cascade 讀捲軸實際用的 token 來量。
 - 不用 APCA（2023-07 已從 WCAG 3 草稿移除）。人工抽驗用 Vispero Colour Contrast Analyser，CI 用 colorjs.io 重算（§11）。
 
 **形狀**
@@ -188,6 +189,7 @@
 - **只走這四階，不用 Tailwind 預設的 `text-xs`／`text-sm`**：`text-xs`（12／16）寫成 `text-tip`（尺寸與行高相同）；`text-sm`（14／20）寫成 `text-body`（字級相同、行高 23）。`ui/` 的 nexus 層照寫；vendor 的 SG 元件（名單在 `src/test/vendor-upstream.ts`）照 SG 原樣用 `text-sm`／`text-xs`，不改（Q8）。要用第五個尺寸，先在這裡加一階，不要寫任意值。
 - **字級跟頁面縮放走**：`html`／`:root` 不設 `font-size`。字級 token（`web/src/index.css` 的 `--text-*`）是 px，所以字跟著瀏覽器的頁面縮放變大，不跟瀏覽器的預設字級。`markdown.css` 的標題、間距用 `em`，跟著它的父層。
 - **主次**：可以點的與當標題的小字用 `text-ui`（13），小字說明、附註、時間、計數用 `text-tip`（12），內文與本來就是 14 的按鈕、選單項用 `text-body`（14）。逐處怎麼判與護欄只在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「字級的主次」。`text-micro`（11）只用在程式碼區塊的語言標籤（`markdown.css` 的 `.md-code-lang` 用 `var(--text-micro)`）。
+- **markdown 標題的字級看它在訊息裡的級，不看標籤**：`shared/markdown/render.tsx` 給每個標題掛 `data-md-rank`（`#` 的個數），`markdown.css` 的字級、字重、行高、上距都掛在它上面；標籤層級由使用處決定（現在照級輸出，`#` 是 `h1`；接到頁面大綱底下是 [#3933](https://github.com/DemianLi/nexus-agent/issues/3933)），換標籤不換字級。`styles/markdown-headings.test.ts` 擋 `markdown.css` 寫回 `h1`–`h6` 選擇器。
 
 **互動狀態**
 - 焦點外框 `outline: 2px solid` 文字色、`offset 2px`；vendor 元件的 `focus-visible:ring-*` 關掉。SG 用 `--focus-line`（灰）畫的焦點全部換回文字色：SG 把 ring 帶回來的選擇器照抄壓回透明，**文字欄位的聚焦是邊框換成文字色**（SG 原本是灰線，Q5 優先於 Q8）。
@@ -275,6 +277,7 @@
 - `[tabindex="-1"]:focus-visible` 不畫外框。
 - **會裁切的祖先裡，焦點外框往內畫**（`focus-visible:-outline-offset-2`）：捲動區、分頁列、縮圖格裡的可聚焦元素，外框畫在外面會被 `overflow` 切掉。例：右側欄的分頁（`app/right-sidebar/right-sidebar.tsx`）、附件縮圖（`features/attachments/rail.tsx`、`sent.tsx`）。
 - **載入時不自己打開對話框**；阻擋式的確認框（alert-dialog）只給重大、難回頭的動作，現在三處：切到全開（`features/seats/permission-seat.tsx`）、封存與刪除（`features/threads/row-menu.tsx`）。
+- **跳過連結**（`shared/blocks/skip-link.tsx` 的 `SkipLink`）：獨立頁面的第一個 Tab 停點，字是「跳到對話」，按下去焦點跳過左側欄、落到對話區（`<main>`）；嵌入版沒有。平常 sr-only，聚焦時浮在左上角（`fixed`、`z-50`），樣子只用現有的 token：`bg-popover`、`text-ui`、上面的焦點外框。目標只在落焦點的期間帶 `tabindex="-1"`（所以不畫外框），焦點離開就拿掉：一直掛著的話點到對話區的空白處焦點會落在 `<main>` 而不是 body，「焦點掉了才搬」就不搬了。網址不加 `#`。`skip-link.test.tsx`、`app/App.skip-link.test.tsx` 與 `guard/` 的 `skip-link` 子頁守著。
 - 確認框（alert-dialog）打開時落在第一個可 tab 的按鈕，也就是「取消」：不小心按 Enter 不會執行（Base UI 的預設）。
 - 下拉選單：Trigger 是原生 button，Enter 打開（瀏覽器轉成 click），方向鍵移動 highlighted、Enter 選取並收起（Base UI 的 Menu；`guard/` 用真的 Chrome 量）。
 
@@ -300,6 +303,7 @@
   - 觀測分頁「看這一輪」與定位的結果（`features/trace/panel.tsx`）：找不到、還在拉的時候焦點沒有地方落。
 - **live region 要常駐、內容之後才填**：連同內容一起掛上去的那種，NVDA／JAWS 常常不唸。同一句要再唸一次，先清空、隔一下再填回去（DOM 沒變報讀器不會唸）。
 - `role="alert"` 留給人剛做的事失敗了、要馬上知道的那一句（改名失敗、回饋送不出去、對子代理送話被拒），不是例外清單管的範圍。
+- **複製鈕的回饋**（`shared/blocks/copy-button.tsx`）：獨立頁面成功換勾勾並跳 toast、失敗跳錯誤 toast，由 toast 唸。嵌入版沒有 toast（sonner 的樣式進不了 shadow root），由 `CopyFeedbackContext` 換掉：失敗講在輸入框底下那一行 `role="alert"`（跟沒送出去共用，不另開 live region），字是錯誤 toast 的標題與說明用「：」接；同一句再出一次重新掛上，報讀才會再唸；成功只換勾勾，勾勾在的期間按鈕名稱（`aria-label` 與 `title`）是「已複製」，先前那句複製失敗收掉。`copy-button.test.tsx`、`app/embed/nexus-chat-element.test.tsx` 守著。
 - 換題：進度條 `aria-live` 關掉，legend 前放 sr-only「第 2 題，共 3 題」。
 - AI 回覆：`role="log"` 設 `aria-live="off"`，串流不逐字唸，結束時把全文丟進 polite 區唸一次。
 - 往前翻讀完：另一格 polite 唸「載入了較早的 N 則。」（N＝人打的字與模型的回覆，同 wire 一頁的單位），**不唸接上來的內容**，也不跟上一條共用一格。
@@ -328,7 +332,7 @@
 - **截斷只在 CSS 做**（`truncate`），全文留在 DOM，報讀器、搜尋、複製都拿得到全文；要保住檔名的，路徑拆成目錄與檔名兩段，只截目錄（`features/changes/review.tsx`）。
 - `message-scroller` 的一個坑：item 帶 `content-visibility:auto`（paint containment），會把卡片外陰影與面板光暈切成直角；vendor 的 `message-scroller.tsx` 仍帶它，長列表的效能與陰影要一起顧。
 - **捲動**（[#3547](https://github.com/DemianLi/nexus-agent/issues/3547)）：整頁不捲動，版面固定在視窗內，只有對話區、側欄、面板這些區塊各自捲。
-  - 可以捲動的區塊一律細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`，顏色同 SG 的 `.scrollbar-thin`）；nexus 的元件不另外寫、也不藏捲軸；vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有對話區自動捲動時把捲軸換成透明。
+  - 可以捲動的區塊一律細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`），顏色用 `--scrollbar-thumb`（§5）。SG 的 `.scrollbar-thin` 畫的是 `--border`，同一檔在 utilities layer 蓋成 `--scrollbar-thumb`（vendor README 本地修改第 89 條）；nexus 的元件不另外寫、也不藏捲軸；vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有對話區自動捲動時把捲軸換成透明。
   - **開對話落在最新一則**，定位好之前不顯示（vendor `message-scroller` 的 `data-pending-scroll:invisible`），不會先閃一下頂端。
   - **程式捲動一律瞬間到位、捲完才標示與聚焦**，聚焦帶 `preventScroll`、不再捲一次：定位訊息（`features/transcript/locate.ts`）、觀測分頁（`features/trace/panel.tsx`、`groups.tsx`）。smooth 的例外見 §7。
   - **閱讀中不移動內容**：往前翻接上更早的內容時保住原本的位置（`features/transcript/earlier-pager.tsx`）；圖片與圖表先帶寬高留位（`features/figure/card.tsx`）。
