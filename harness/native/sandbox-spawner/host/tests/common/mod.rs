@@ -217,9 +217,8 @@ impl PlainServer {
 
 /// 一個沒人 listen 的本機埠，連它被拒絕（`Connection refused`）。
 ///
-/// 埠是一條連線用戶端那一頭的，先明確 `bind` 再 connect，連線持有到它被丟掉為止。在 Linux 上，持有期間別的 socket 綁不到它，
-/// connect 自動配來源埠也不會配到它；用 connect 自動配的埠會被別的 connect 共用，連它偶爾連到自己。
-/// 不能綁了再放掉：放掉的埠會被平行測試的伺服器配走。丟掉時用 RST 收線，埠不留在 TIME_WAIT。
+/// 在 Linux 上，用 connect 自動配的來源埠會被別的 connect 共用，連它偶爾連到自己；先明確 `bind` 的埠，
+/// 持有期間別的 socket 綁不到，connect 自動配來源埠也不會配到。不能綁了再放掉：放掉的埠會被平行測試的伺服器配走。
 pub struct RefusedPort {
     pub port: u16,
     _hold: (TcpListener, TcpStream, TcpStream),
@@ -232,6 +231,7 @@ impl RefusedPort {
         socket
             .bind(SocketAddr::from(([127, 0, 0, 1], 0)))
             .expect("綁埠");
+        // 丟掉時送 RST：留在 TIME_WAIT 的埠，不設 reuse 的 `bind(0)` 配不到，連跑幾千輪就沒埠可綁。
         socket.set_zero_linger().expect("linger");
         let port = socket.local_addr().expect("位址").port();
         let target = listener.local_addr().expect("位址");
