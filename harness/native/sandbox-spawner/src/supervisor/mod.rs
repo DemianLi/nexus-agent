@@ -3921,6 +3921,38 @@ mod tests {
         assert_eq!(supervisor.deaths, [0; DEATH_CAUSES]);
     }
 
+    #[test]
+    fn collecting_a_warm_pair_leaves_other_leaves_alone() {
+        let (mut supervisor, _, _) = with_a_pair("warm-pair-other-leaf", PairState::Ready);
+        front_events(&mut supervisor);
+        let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut bound = Composition::staged(
+            Proc::new(
+                COMPOSITION - 10,
+                process::Chan::from_fds(
+                    std::os::fd::OwnedFd::from(read),
+                    std::os::fd::OwnedFd::from(write),
+                    1024,
+                ),
+            ),
+            Some(b"b".to_vec()),
+            PairState::Bound,
+        );
+        bound.serial = 2;
+        supervisor.compositions.push(bound);
+        let mut other = conversation(LEAF - 10, 1, false);
+        other.pair = Some(2);
+        other.thread = Some(b"b".to_vec());
+        other.phase = Phase::Up;
+        supervisor.conversations.push(other);
+        supervisor.check_pairs();
+        supervisor.capacity = 2;
+        supervisor.pending.push((b"u".to_vec(), OpenMode::Run));
+        supervisor.make_room();
+        assert!(supervisor.conversations[0].peer);
+        assert!(!supervisor.conversations[1].peer);
+    }
+
     /// 組合行程被當場殺、還沒收屍：名額不夠時不選這一對的葉子逐出（它不會騰出名額，`drain` 只會多一個沒人收的等待）。
     #[test]
     fn make_room_does_not_evict_a_leaf_whose_composition_is_being_collected() {
