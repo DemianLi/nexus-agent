@@ -296,64 +296,83 @@
 
 出處：[亮暗三態切換](https://github.com/DemianLi/nexus-agent/issues/391#issuecomment-5722962752)。
 
-- header 一顆圖示鈕**循環三態**（淺／深／跟系統），**預設跟系統**，切換不做動效。
-- 偏好存 `localStorage`，key `nexus.theme.preference`。存後端做不到：wire 協定封閉，也沒有「使用者」可以掛。
-- **首屏不閃**靠 `web/index.html` 的內嵌腳本（沒有 SSR、harness 不送 HTML）。**不裝 `next-themes`**。
-- 真正套 class 的程式放 `main.tsx` 的 `createRoot` 之前；hook 讀系統偏好前先確認 `typeof window.matchMedia === 'function'`（jsdom 沒有）；**不加 `setupFiles`**。
-- 跟隨系統時監聽系統偏好（`addEventListener`）；跨分頁監聽 `storage` 事件。
-- `color-scheme` 跟著主題設；dark variant 是 `&:is(.dark, .dark *)`。SG 自己定義成 `&:is(.dark *)`（`<html class="dark">` 本身吃不到），`solid-glass.overrides.css` 重新定義，`check-built-css.mjs` 量產物（Q8）。
+- header 一顆圖示鈕**循環三態**（淺／深／跟系統），**預設跟系統**。切換不做動效。
+- 偏好存在 `localStorage`，key 是 `nexus.theme.preference`。不存後端：wire 協定封閉，也沒有「使用者」可以掛。
+- **首屏不閃**靠 `web/index.html` 的內嵌腳本（沒有 SSR，harness 不送 HTML）。**不裝 `next-themes`**。
+- 套 class 的程式放在 `main.tsx` 的 `createRoot` 之前。hook 讀系統偏好前，先確認 `typeof window.matchMedia === 'function'`（jsdom 沒有）。**不加 `setupFiles`**。
+- 跟隨系統時，監聽系統偏好（`addEventListener`）。跨分頁監聽 `storage` 事件。
+- `color-scheme` 跟著主題設。dark variant 是 `&:is(.dark, .dark *)`：SG 自己定義成 `&:is(.dark *)`，`<html class="dark">` 本身吃不到，所以 `solid-glass.overrides.css` 重新定義，`check-built-css.mjs` 量產物（Q8）。
 
 ## 7. 動效
 
 出處：[動效策略](https://github.com/DemianLi/nexus-agent/issues/378#issuecomment-5718598887)。
 
 **底層**
-- **純 CSS**，`thinking-orbs`、`border-beam` 不進 `web`。**例外：狀態列執行中那一列的 SG `StatusGlyph`** 是 JS `requestAnimationFrame` 每幀畫，vendor 原樣（它是 `TurnStatus` 的硬依賴，Q12、Q16）。
-- **裝 `tw-animate-css`**：vendor 的 dialog／alert-dialog／dropdown-menu／popover／tooltip 寫了 `animate-in` 等 class，沒裝時建置出來一筆都沒有，也不報錯。
-- 進出場照 SG 的機制：`--animate-in`／`--animate-out` 讀元件自己的 `duration-*`／`ease-*`（tw-animate 的 `--tw-duration`／`--tw-ease`），沒寫的 150ms、`ease`。`@theme` **不用 `inline`**（inline 會讓 reduced-motion 換掉的變數沒人讀）；值逐元素宣告在 `styles/motion.css` 的 `*` 上，因為只宣告在 `:root` 的話 `var(--tw-duration)` 在 `:root` 就解掉了（vendor README 本地修改第 81 條，`guard/` 與 `check-built-css` 量）。
-- 進場 fill-mode `backwards`，退場 `both`。
+- **純 CSS**。`thinking-orbs`、`border-beam` 不進 `web`。
+- **例外：狀態列執行中那一列的 SG `StatusGlyph`**。它用 JS `requestAnimationFrame` 每幀畫，vendor 原樣；它是 `TurnStatus` 的硬依賴（Q12、Q16）。
+- **裝 `tw-animate-css`**：vendor 的 dialog／alert-dialog／dropdown-menu／popover／tooltip 寫了 `animate-in` 等 class。沒裝的話建置出來一筆都沒有，也不報錯。
+- 進出場照 SG 的機制：`--animate-in`／`--animate-out` 讀元件自己的 `duration-*`／`ease-*`（tw-animate 的 `--tw-duration`／`--tw-ease`）；元件沒寫的用 150ms、`ease`。
+  - `@theme` **不用 `inline`**：inline 會讓 reduced-motion 換掉的變數沒人讀。
+  - 值逐元素宣告在 `styles/motion.css` 的 `*` 上：只宣告在 `:root` 的話，`var(--tw-duration)` 在 `:root` 就解掉了（vendor README 本地修改第 81 條，`guard/` 與 `check-built-css` 量）。
+- 進場 fill-mode 用 `backwards`，退場用 `both`。
 
-**數值**：SG 沒有定義任何時長、曲線或 `--animate-*` 變數，它的時長寫死在自己的規則裡（transition 150ms ease-out；進場 `sg-float-in` 220ms、`sg-fade-in` 240ms；持續動畫 1.2s／2.4s／1.6s），元件則自己寫 `duration-*`。nexus 照這個寫法：元件只用 Tailwind 的 `duration-*` 級距，不寫任意值；`motion.css` 直接寫數字，不設動效 token。那裡的時長、位移、縮放、resize 取自 Libraries.dev（時長 40／150／250／350，位移 4／8，縮放 .96／.97／.99，resize 300），外加按壓 120，曲線是 `cubic-bezier(0.22, 1, 0.36, 1)`。
+**數值**：
+- SG 沒有定義任何時長、曲線或 `--animate-*` 變數。它的時長寫死在自己的規則裡：transition 150ms ease-out；進場 `sg-float-in` 220ms、`sg-fade-in` 240ms；持續動畫 1.2s／2.4s／1.6s。元件自己寫 `duration-*`。
+- nexus 照這個寫法：元件只用 Tailwind 的 `duration-*` 級距，不寫任意值；`motion.css` 直接寫數字，不設動效 token。
+- `motion.css` 的時長、位移、縮放、resize 取自 Libraries.dev：時長 40／150／250／350，位移 4／8，縮放 .96／.97／.99，resize 300。另加按壓 120。曲線是 `cubic-bezier(0.22, 1, 0.36, 1)`。
 
 **模式清單封閉**：浮層彈出、對話框、側滑抽屜、換內容、展開收合、進場、進度、按壓、持續狀態。清單外沒有動效，只留 100–150ms 顏色過渡。
 
 | 互動 | 開／關 |
 | --- | --- |
 | 下拉選單 | **沒有動畫**（照 SG：vendor 的 Content 寫 `animate-none!`，開關都是立即的） |
-| 指令選單 | 住在 popover 裡（composer 的 `/` 與 @ 選單），動效就是 popover 那一列（輸入框底列的 Pick 是下拉選單）；cmdk 本身沒有動效 |
+| 指令選單 | 住在 popover 裡（composer 的 `/` 與 @ 選單），動效就是 popover 那一列；cmdk 本身沒有動效。輸入框底列的 Pick 是下拉選單 |
 | popover | 照 SG：淡入＋zoom .95＋往外 slide 2（`slide-in-from-*-2`），開關都是 100ms、`ease`（SG 寫的 `duration-100`） |
-| tooltip | 同 popover：淡入＋zoom .95＋slide 2，開關都是 150ms、`ease`（SG 的 tooltip 沒寫 `duration-*`，是 tw-animate 的預設）；延遲 0（SG 的 `TooltipProvider` 預設） |
-| 對話框（含確認框） | 同 popover：淡入＋zoom .95，開關都是 100ms、`ease`；遮罩同樣 100ms 淡入淡出、`backdrop-blur-xs`，顏色走 `--scrim`（平常 10% 的黑；不透明的兩種退路沒有 blur，換成 50%，vendor README 本地修改第 84 條） |
-| 抽屜（手機側欄 <1024、窄螢幕的右側欄） | 照 SG 的機制：transition 200ms、位移 2.5rem 加淡入淡出；遮罩 150 淡入。reduced-motion 不位移、≤ 150（覆寫檔，vendor README 本地修改第 23 條） |
-| 桌面側欄收合 | 照 SG：width／left 的 transition 200ms linear；reduced-motion 沒有 transition（`motion.css`，`guard/` 量） |
+| tooltip | 同 popover：淡入＋zoom .95＋slide 2，開關都是 150ms、`ease`（SG 的 tooltip 沒寫 `duration-*`，用 tw-animate 的預設）。延遲 0（SG 的 `TooltipProvider` 預設） |
+| 對話框（含確認框） | 同 popover：淡入＋zoom .95，開關都是 100ms、`ease`。遮罩同樣 100ms 淡入淡出、`backdrop-blur-xs`，顏色用 `--scrim`：平常 10% 的黑；不透明的兩種退路沒有 blur，換成 50%（vendor README 本地修改第 84 條） |
+| 抽屜（手機側欄 <1024、窄螢幕的右側欄） | 照 SG 的機制：transition 200ms，位移 2.5rem 加淡入淡出；遮罩 150 淡入。reduced-motion 不位移、≤ 150（覆寫檔，vendor README 本地修改第 23 條） |
+| 桌面側欄收合 | 照 SG：width／left 的 transition 200ms linear。reduced-motion 沒有 transition（`motion.css`，`guard/` 量） |
 | 面板高度差 | resize 300 |
-| 工具卡、工具段展開 | **沒有動畫**（照 SG：`StepRow`／`StepGroup` 開關是立即的，只有箭頭轉 90°；reduced-motion 箭頭不轉場，vendor README 本地修改第 64 條） |
-| 思考過程展開 | **沒有動畫**（照 SG：原生 `<details>` 開關是立即的，只有箭頭轉 90°；reduced-motion 箭頭不轉場，第 64 條擴充）。「思考中」用 SG 的 `.status-shimmer`（2.4s 掃過，reduced-motion 停住、改回字色）；狀態列的 shimmer 是 nexus 自己的 `.text-shimmer`，兩種並存 |
-| 提問面板收起 | **沒有動畫**（照 SG：collapsible 沒有高度動效，收起的同一輪就 `hidden`，內容保持掛載）；箭頭照 SG 朝右、轉 90° |
-| 其他展開收合（摘要列、待辦、排隊清單、核准的原始內容、觀測分頁） | **沒有動畫**（照 SG），只有 `Chevron` 朝右、轉 90°（150ms，reduced-motion 不轉場） |
-| 捲到最新的按鈕 | 照 vendor 原樣：藏著時往下位移一整個身高、縮 .95；出現 200ms、藏起來 400ms；reduced-motion 沒有 transition。避讓除了捲動與尺寸，過渡跑完（`transitionend`）再量一次 |
+| 工具卡、工具段展開 | **沒有動畫**（照 SG：`StepRow`／`StepGroup` 開關是立即的，只有箭頭轉 90°）。reduced-motion 箭頭不轉場（vendor README 本地修改第 64 條） |
+| 思考過程展開 | **沒有動畫**（照 SG：原生 `<details>` 開關是立即的，只有箭頭轉 90°）。reduced-motion 箭頭不轉場（第 64 條擴充）。「思考中」用 SG 的 `.status-shimmer`：2.4s 掃過，reduced-motion 停住、改回字色。狀態列的 shimmer 是 nexus 自己的 `.text-shimmer`，兩種並存 |
+| 提問面板收起 | **沒有動畫**（照 SG：collapsible 沒有高度動效，收起的同一輪就 `hidden`，內容保持掛載）。箭頭照 SG 朝右、轉 90° |
+| 其他展開收合（摘要列、待辦、排隊清單、核准的原始內容、觀測分頁） | **沒有動畫**（照 SG）。只有 `Chevron` 朝右、轉 90°（150ms，reduced-motion 不轉場） |
+| 捲到最新的按鈕 | 照 vendor 原樣：藏著時往下位移一整個身高、縮 .95；出現 200ms，藏起來 400ms；reduced-motion 沒有 transition。避讓除了在捲動與尺寸變化時量，過渡跑完（`transitionend`）再量一次 |
 | 新訊息、工具卡出現 | 250，往上 8px |
-| 面板換掉輸入框、上下題 | 舊 150 淡出 → 新 250 長出；上下題有方向 |
+| 面板換掉輸入框、上下題 | 舊的 150 淡出 → 新的 250 長出。上下題有方向 |
 | 單選自動跳 | 先停 200 |
-| 用量環的弧長 | 500（照 SG 的 `ContextRing`，Q8）；reduced-motion 直接跳到新值 |
+| 用量環的弧長 | 500（照 SG 的 `ContextRing`，Q8）。reduced-motion 直接跳到新值 |
 
 - **按壓 .96（120ms）只給實心主按鈕與送出鍵**。
 - **stagger 40ms 只給提問選項**（前 6 個）。
-- **不動的**：載入歷史與切換對話、串流逐字（只有游標閃）；sonner 用它自帶的動畫與 reduced-motion（全關，跟我們「留 150 淡入」不同，已知差異）。
-- **沒有 orb**：狀態列執行中是 SG 的 `StatusGlyph`（語意是「這一輪正在跑」）；空白 hero 是 SG 的 `Empty`，圖示不動。`StatusGlyph` 在 reduced-motion 下停在每個圖形的起始姿勢，換圖形時 450ms 的 morph 也不跑。
-- **「還在等」是 SG 的 `DotLoader`**（三點依序閃）：輪尾的重試提示、往前翻的讀取中。reduced-motion 下停在全亮。
+- **不動的**：載入歷史與切換對話；串流逐字（只有游標閃）。
+- sonner 用它自帶的動畫與 reduced-motion。sonner 在 reduced-motion 下全關，跟我們「留 150 淡入」不同；這是已知差異。
+- **沒有 orb**：
+  - 狀態列執行中用 SG 的 `StatusGlyph`，語意是「這一輪正在跑」。
+  - 空白 hero 用 SG 的 `Empty`，圖示不動。
+  - `StatusGlyph` 在 reduced-motion 下停在每個圖形的起始姿勢；換圖形時 450ms 的 morph 也不跑。
+- **「還在等」用 SG 的 `DotLoader`**（三點依序閃）：輪尾的重試提示、往前翻的讀取中。reduced-motion 下停在全亮。
 
-**reduced-motion**（不是全關；實作寫 `@media (prefers-reduced-motion: reduce)`，原型的 `data-reduce-motion` 屬性只是模擬）
-- 位移、縮放、模糊拿掉，留 ≤ 150 的透明度；尺寸瞬間到位；按壓不縮；循環停一格；**狀態不能只靠動效表達**。
-- SG 的進場（`.animate-float-in`／`.animate-fade-in`）在 reduced-motion 下被 SG 設成 `animation: none`，覆寫檔改回 150ms 淡入；SG 的持續動畫照 SG 停掉（Q5 優先於 Q8，`reduced-motion.test.ts`）。
-- 做法：media query 裡把 `--animate-in`／`--animate-out` 換成只有透明度的版本，選擇器寫到 `:root:root *`（平常的值逐元素宣告，只寫 `:root:root` 會被蓋回去）。SG 的 sheet 用 transition 滑入、不走這幾個變數，由覆寫檔對抽屜另外拿掉位移、壓到 150（`check-built-css` 量產物）。
-- JS 的 `scrollTo({ behavior: 'smooth' })` 不看 CSS，要自己讀偏好。
+**reduced-motion**（不是全關）：實作寫 `@media (prefers-reduced-motion: reduce)`。原型的 `data-reduce-motion` 屬性只是模擬。
+- 位移、縮放、模糊拿掉，留 ≤ 150 的透明度。尺寸瞬間到位。按壓不縮。循環停一格。**狀態不能只靠動效表達**。
+- SG 的進場（`.animate-float-in`／`.animate-fade-in`）在 reduced-motion 下被 SG 設成 `animation: none`；覆寫檔改回 150ms 淡入。SG 的持續動畫照 SG 停掉（Q5 優先於 Q8，`reduced-motion.test.ts`）。
+- 做法：media query 裡把 `--animate-in`／`--animate-out` 換成只有透明度的版本，選擇器寫到 `:root:root *`。平常的值逐元素宣告，只寫 `:root:root` 會被蓋回去。
+- SG 的 sheet 用 transition 滑入，不走這幾個變數。覆寫檔對抽屜另外拿掉位移、壓到 150（`check-built-css` 量產物）。
+- JS 的 `scrollTo({ behavior: 'smooth' })` 不看 CSS，程式要自己讀偏好。
 
-**效能**：持續動畫只動 transform／opacity（例外：`StatusGlyph` 每幀改 SVG 的 `cx`／`cy`／`r`／`opacity` 屬性，vendor 原樣，由下面的量測當保險：串流中捲動與串流中不捲動兩格，條件同下），邊框光只剩等你處理那一圈的呼吸（opacity；執行中那道 conic 光隨 #1682 的工具卡換成 SG 拿掉）；`will-change` 不常駐。
-- **大面積玻璃照 SG**（Q7），不再限「blur 只給小元素」。換來的是一道合併門檻（Q13、Q17）：Chrome 關 GPU 加速、CPU 降速 4 倍，量**串流中捲動、開 composer 選單（兩層 blur）、開關側欄**三種情境，p95 frame time ≤ 16.7ms。判讀用 rAF 間隔換算成 vsync 個數之後的 p95，**≤ 1 個 vsync** 就是過（≥95% 的幀準時；不用乘回毫秒比 16.7，headless 的時間戳只到 0.1ms，閒置間隔量成 16.8 時零掉幀也會判不過）；合成器 trace 的 `DrawAndSwap` 當佐證。量具是 `web/scripts/measure-frames.mjs`（假模型端點、真 serve、headless Chrome）。
+**效能**：
+- 持續動畫只動 transform／opacity。例外是 `StatusGlyph`：它每幀改 SVG 的 `cx`／`cy`／`r`／`opacity` 屬性，vendor 原樣；保險是下面的量測，量串流中捲動與串流中不捲動兩格，條件同下。
+- 邊框光只剩等你處理那一圈的呼吸（opacity）。執行中那道 conic 光，隨 #1682 的工具卡換成 SG 拿掉了。
+- `will-change` 不常駐。
+- **大面積玻璃照 SG**（Q7），不再限「blur 只給小元素」。換來一道合併門檻（Q13、Q17）：
+  - 條件：Chrome 關 GPU 加速，CPU 降速 4 倍。
+  - 量三種情境：**串流中捲動、開 composer 選單（兩層 blur）、開關側欄**。
+  - 門檻：p95 frame time ≤ 16.7ms。判讀時把 rAF 間隔換算成 vsync 個數，取 p95，**≤ 1 個 vsync** 就是過（≥95% 的幀準時）。不乘回毫秒去比 16.7：headless 的時間戳只到 0.1ms，閒置間隔會量成 16.8，零掉幀也會判不過。
+  - 合成器 trace 的 `DrawAndSwap` 當佐證。
+  - 量具是 `web/scripts/measure-frames.mjs`（假模型端點、真 serve、headless Chrome）。
 - **畫面外與背景分頁不跑動畫**：`StatusGlyph` 用 `IntersectionObserver` 與 `visibilitychange`，捲出畫面或分頁在背景時不排 rAF（vendor `status-glyph.tsx` 原樣）。新的 JS 動畫照這個做；CSS 動畫由瀏覽器處理。
-- 限制：headless；實機只量過一台 Mac，VDI／沒有 GPU 的機器沒量（已知缺口，接受）。
-- **不達標的退路是不透明**：沿用 `prefers-reduced-transparency` 那條路與 `<html data-glass="opaque">`，面換成不透明、拿掉 blur（§5 的目標一樣要過）。
+- 限制：只量 headless；實機只量過一台 Mac，VDI 與沒有 GPU 的機器沒量。這是已知缺口，接受。
+- **不達標的退路是不透明**：沿用 `prefers-reduced-transparency` 那條路與 `<html data-glass="opaque">`，面換成不透明、拿掉 blur。§5 的目標一樣要過。
 
 ## 8. 無障礙
 
