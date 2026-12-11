@@ -5,7 +5,6 @@
 //! - 建立那一份的取用等第一次連線落定（建池給了 `first_acquire_wait`、又沒寫 `failOnStartupError` 時最多等那麼久）；
 //!   寫了 `failOnStartupError` 就回錯、池裡不留。其餘的取用最多等 [`FIRST_CONNECT_WAIT`]；到期或第一次失敗時，
 //!   寫了 `failOnStartupError` 就回錯，否則錯誤放在 [`Acquired::error`]、照樣回。
-//! - 第一次失敗、之後自己重連上的那一份，之後的取用不帶第一次的錯：連上一代就把落定的結果改成成功。
 //! - 斷線空窗裡 [`Shared::current`] 是 `None`，[`Shared::listed`] 回最近一代的清單。
 //! - 放棄重連之後，下一次取用在**同一份**上重起監督者、重新起算預算，握著它的綁定跟著恢復。
 //! - 每一份可以查狀態、手動重連、停用、啟用（[`Shared::status`]、[`Shared::reconnect`]、[`Shared::disable`]、[`Shared::enable`]）。停用只記在記憶體裡。
@@ -417,7 +416,7 @@ impl<G: Generation> Drop for Shared<G> {
 
 pub struct Acquired<G: Generation> {
     pub shared: Arc<Shared<G>>,
-    /// 取用時那一份還沒連上過一代：第一次連線失敗或等到期限還沒落定的錯誤。連上過一代就是 `None`。
+    /// 取用時那一份目前的監督者還沒連上過一代：它第一次連線失敗或等到期限還沒落定的錯誤。它連上過一代就是 `None`。
     pub error: Option<String>,
 }
 
