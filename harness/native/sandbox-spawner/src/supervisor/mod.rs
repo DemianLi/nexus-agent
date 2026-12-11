@@ -69,7 +69,7 @@
 //! 不會讓整台結束：在 `ready` 之前宿主還沒開始收連線，那之前的失敗一定是它自己（執行檔、設定、環境）的問題，之後的可能是客戶端觸發的。
 //!
 //! 停機：收到 SIGINT／SIGTERM／SIGHUP，順序是 ① 送前台 `stop-admission`，等它回答最多 `--admission-timeout-ms`（前台不在、或在等的時候結束了就不等）；
-//! ② 所有對話行程走拆除梯度；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上、宿主起不來、宿主設定壞了或前台起動就失敗或起好之前連續失敗造成的，回 3、4、5 或 6）。
+//! ② 所有對話行程走拆除梯度（還沒 `ready` 的，成對時看組合行程的 `ready`，沒收過 `bind`：跳過 EOF 那一步，關 stdin 的同時送 SIGTERM）；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上、宿主起不來、宿主設定壞了或前台起動就失敗或起好之前連續失敗造成的，回 3、4、5 或 6）。
 //! 停機中再收到一次這些訊號，所有對話行程與宿主的群組當場 SIGKILL。「再一次」指第二輪外部停止訊號：停機若是內部開始的（上面回 3–6 的那幾種），第一輪外部訊號只在 stderr 記一行、照拆除梯度的順序走，第二輪才殺。被殺的對話行程與組合行程也算停機收的（還沒有死因的記 `shutdown`，在 ① 還沒等完時也一樣）；前台照樣先收到它們的 `down`（排著的框寫完才關它的 stdin），① 等完之後再走拆除梯度。
 //!
 //! 一對（`--composition`；沒給就是上面的一條對話一個行程）：每條對話是組合行程
@@ -178,6 +178,14 @@ impl Proc {
         }
     }
 
+    fn stop_from_sigterm(&mut self, now: Instant, term_grace: Duration) {
+        if self.stop.is_none() {
+            self.chan.finish();
+            process::signal_group(self.pid, libc::SIGTERM);
+            self.stop = Some((Step::Term, Some(now + term_grace)));
+        }
+    }
+
     fn kill_now(&mut self) {
         process::signal_group(self.pid, libc::SIGKILL);
         self.chan.close_write();
@@ -282,6 +290,15 @@ impl Conversation {
     fn begin_stop(&mut self, now: Instant, eof_grace: Duration) {
         self.release(now);
         self.proc.begin_stop(now, eof_grace);
+    }
+
+    fn begin_shutdown_stop(&mut self, now: Instant, eof_grace: Duration, term_grace: Duration) {
+        if self.phase == Phase::Starting {
+            self.release(now);
+            self.proc.stop_from_sigterm(now, term_grace);
+        } else {
+            self.begin_stop(now, eof_grace);
+        }
     }
 
     fn release(&mut self, now: Instant) {
@@ -2461,7 +2478,7 @@ impl Supervisor {
         if !self.conversations.is_empty() || !self.compositions.is_empty() {
             for conversation in &mut self.conversations {
                 conversation.cause.get_or_insert(DeathCause::Shutdown);
-                conversation.begin_stop(now, self.args.eof_grace);
+                conversation.begin_shutdown_stop(now, self.args.eof_grace, self.args.term_grace);
             }
             // 先葉子後組合行程：還有葉子的，等葉子收完才收（[`Self::on_leaf_gone`]）。
             for index in 0..self.compositions.len() {
@@ -3380,6 +3397,26 @@ mod tests {
             .lines()
             .map(String::from)
             .collect()
+    }
+
+    #[test]
+    fn shutdown_skips_eof_only_for_a_conversation_still_starting() {
+        let since = Instant::now();
+        let step = |s: &Supervisor| s.conversations[0].proc.stop;
+
+        let (mut starting, _, _) = with_a_pair("term-starting", PairState::Starting { since });
+        starting.shutting_down = true;
+        let term = Some((Step::Term, Some(since + starting.args.term_grace)));
+        starting.advance_shutdown(since);
+        assert_eq!(step(&starting), term);
+        starting.advance_shutdown(since + Duration::from_millis(1));
+        assert_eq!(step(&starting), term);
+
+        let (mut ready, _, _) = with_a_pair("term-ready", PairState::Ready);
+        ready.shutting_down = true;
+        ready.advance_shutdown(since);
+        let eof = Some((Step::Eof, Some(since + ready.args.eof_grace)));
+        assert_eq!(step(&ready), eof);
     }
 
     /// 葉子被核心 OOM kill、組合行程接著被連帶收掉（最後也是 SIGKILL）：那一次 `oom_kill` 記在葉子，連帶收的那一行是 `peer`、不進死因累計。

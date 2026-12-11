@@ -689,6 +689,36 @@ fn shutdown_walks_the_teardown_ladder() {
 }
 
 #[test]
+fn shutdown_does_not_wait_for_a_conversation_still_starting() {
+    let mut h = Harness::start(Options {
+        conversation_args: vec!["--ready-after-ms".into(), "60000".into()],
+        eof_grace_ms: 60_000,
+        extra: vec!["--warm", "1"],
+        ..Options::default()
+    });
+    let run = h.dir.join("run");
+    let mut socket = None;
+    assert!(wait_until(|| {
+        socket = std::fs::read_dir(&run)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.ok()?.path();
+                let name = path.to_str()?.strip_suffix(".log")?;
+                Some(PathBuf::from(name))
+            })
+            .find(|socket| log(socket).iter().any(|l| l.starts_with("pid ")));
+        socket.is_some()
+    }));
+    kill(h.pid(), libc::SIGTERM);
+    assert!(h.wait_exit().success());
+    assert_eq!(log(&socket.unwrap())[1..], ["sigterm"]);
+    assert!(h
+        .audit_line("\"role\":\"conversation\"")
+        .contains("\"cause\":\"shutdown\""));
+}
+
+#[test]
 fn second_stop_signal_kills_at_once() {
     let mut h = Harness::start(Options {
         eof_grace_ms: 600_000,
