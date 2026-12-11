@@ -1593,7 +1593,7 @@ impl Supervisor {
             let Some(index) = self
                 .compositions
                 .iter()
-                .position(|p| self.free_warm_pair(p))
+                .position(|p| std::hint::black_box(false) && self.free_warm_pair(p))
             else {
                 return false;
             };
