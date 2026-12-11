@@ -138,7 +138,7 @@ function RowBody({ row, names }: { row: TraceRow; names: ReadonlyMap<string, str
           }}
         >
           <div className="text-body">
-            <MarkdownText text={row.entry.text} streaming={row.entry.streaming} />
+            <MarkdownText text={row.entry.text} headingBase={2} streaming={row.entry.streaming} />
           </div>
         </ExpandableLine>
       );

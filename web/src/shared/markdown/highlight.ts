@@ -266,6 +266,15 @@ const warmupTimer = setTimeout(() => {
 }, 0);
 (warmupTimer as { unref?: () => void }).unref?.();
 
+/** 程式碼區塊的 `pre` 可聚焦（鍵盤捲得到），所以帶名稱。角色用 `group` 不用 `region`：region 是地標，同頁同名的 axe 報 landmark-unique，聊天裡的程式碼區塊必然重複；串流那一臂的 `pre` 同一組屬性（`code-block.tsx`）。 */
+export const CODE_BOX_PROPS = { role: 'group', 'aria-label': '程式碼' } as const;
+
+const CODE_BOX_TRANSFORMER = {
+  pre(node: { properties: Record<string, unknown> }) {
+    Object.assign(node.properties, CODE_BOX_PROPS);
+  },
+};
+
 /**
  * 高亮成 shiki 的 HTML（一棵 `<pre class="shiki">`）；`undefined` 表示呼叫端畫純文字（不認得的語言，或 lazy
  * 文法還在載）。
@@ -278,6 +287,7 @@ export function highlightToHtml(code: string, lang: string | undefined): string 
     lang: resolved,
     theme: 'css-variables',
     ...LINE_OPTIONS,
+    transformers: [CODE_BOX_TRANSFORMER],
   });
 }
 

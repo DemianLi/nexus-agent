@@ -541,7 +541,7 @@ function PreviewBody({
         </div>
       ) : (
         <div className="text-body mx-auto max-w-3xl px-6 py-4" data-testid="preview-document">
-          <MarkdownText text={markdown} streaming={tail.kind !== 'end'} />
+          <MarkdownText text={markdown} headingBase={1} streaming={tail.kind !== 'end'} />
         </div>
       )}
       {tail.kind === 'loading' && (

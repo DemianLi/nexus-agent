@@ -122,7 +122,12 @@ describe('複製回覆', () => {
 
 describe('複製程式碼', () => {
   it('講完的 fence 有按鈕，複製的是區塊內的原始碼、不含圍欄與語言', async () => {
-    render(<MarkdownText text={'看這段：\n\n```ts {1}\nconst a = 1;\nconst b = 2;\n```'} />);
+    render(
+      <MarkdownText
+        headingBase={1}
+        text={'看這段：\n\n```ts {1}\nconst a = 1;\nconst b = 2;\n```'}
+      />,
+    );
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '複製程式碼' }));
     });
@@ -131,12 +136,12 @@ describe('複製程式碼', () => {
   });
 
   it('沒有語言的 fence 也有', () => {
-    render(<MarkdownText text={'```\nls -la\n```'} />);
+    render(<MarkdownText headingBase={1} text={'```\nls -la\n```'} />);
     expect(screen.getByRole('button', { name: '複製程式碼' })).not.toBeNull();
   });
 
   it('串流中沒有按鈕', () => {
-    render(<MarkdownText text={'```ts\nconst a = 1;\n```\n\n還在'} streaming />);
+    render(<MarkdownText headingBase={1} text={'```ts\nconst a = 1;\n```\n\n還在'} streaming />);
     expect(screen.queryByRole('button', { name: '複製程式碼' })).toBeNull();
   });
 

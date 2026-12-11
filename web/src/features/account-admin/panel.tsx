@@ -103,6 +103,7 @@ export function AdminPanel({
             </div>
           )}
           <ul
+            role="list"
             aria-label={ADMIN_COPY.list}
             className="flex min-h-0 flex-col divide-y overflow-y-auto"
           >

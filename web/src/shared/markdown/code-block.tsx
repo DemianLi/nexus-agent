@@ -20,6 +20,7 @@ import type { ReactNode } from 'react';
 import { CopyButton } from '@/shared/blocks/copy-button';
 import { useViewportHighlighting } from '@/shared/markdown/use-viewport-highlighting';
 import {
+  CODE_BOX_PROPS,
   StreamingHighlightSession,
   grammarLoadCount,
   highlightToHtml,
@@ -32,6 +33,7 @@ const SHIKI_PRE_PROPS = {
   className: 'shiki css-variables',
   style: { backgroundColor: 'var(--shiki-background)', color: 'var(--shiki-foreground)' },
   tabIndex: 0,
+  ...CODE_BOX_PROPS,
 } as const;
 
 /** 完成的行幾行一組：React 以組為單位對齊，DOM 仍然一行對一行。 */
@@ -166,7 +168,7 @@ export function CodeBlock({
     streamedBody !== undefined ? (
       streamedBody
     ) : html === undefined ? (
-      <pre tabIndex={0}>
+      <pre tabIndex={0} {...CODE_BOX_PROPS}>
         <code>{code}</code>
       </pre>
     ) : (

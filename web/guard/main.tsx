@@ -1834,7 +1834,7 @@ function StageSurfacesPage() {
         <ToolCard key={entry.id} entry={entry} defaultOpen />
       ))}
       <DeliverablesCard files={STAGE_DELIVERABLES} />
-      <MarkdownText text={STAGE_MARKDOWN} />
+      <MarkdownText headingBase={1} text={STAGE_MARKDOWN} />
       {/* 跟產品一樣經過換手層：面板畫在它的卡片裡，釘在底部那一列要對上的是這一疊。 */}
       <PendingSwap
         pendings={[STAGE_ELICITATION]}

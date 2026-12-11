@@ -38,7 +38,7 @@ export function ReasoningRow({
         {...(seconds === undefined ? {} : { label: `思考了 ${seconds} 秒` })}
       >
         <div className="whitespace-normal">
-          <MarkdownText text={text} streaming={running} />
+          <MarkdownText text={text} headingBase={1} streaming={running} />
         </div>
       </Reasoning>
     </div>

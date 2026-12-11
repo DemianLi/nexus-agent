@@ -26,6 +26,7 @@ describe('講完的回覆畫 TeX', () => {
   it('行內與區塊都經過 KaTeX，不開 trust：\\href 不變成連結', () => {
     const { container } = render(
       <MarkdownText
+        headingBase={1}
         text={[
           'Einstein wrote $E = mc^2$.',
           '',
@@ -54,6 +55,7 @@ describe('講完的回覆畫 TeX', () => {
   it('常見的分隔符：\\( \\)、\\[ \\]、同一行的 $$ 帶 \\tag，表格裡也畫', () => {
     const { container } = render(
       <MarkdownText
+        headingBase={1}
         text={[
           'Inline dollar $\\theta$ and backslash \\(\\frac{1}{5}\\).',
           '',
@@ -93,7 +95,7 @@ describe('講完的回覆畫 TeX', () => {
       { source: '- \\[\n  \\frac{1}{5}\n  \\]', math: 1, display: 1 },
     ];
     for (const item of cases) {
-      const rendered = render(<MarkdownText text={item.source} />);
+      const rendered = render(<MarkdownText headingBase={1} text={item.source} />);
       expect(count(rendered.container), item.source).toEqual({
         math: item.math,
         display: item.display,
@@ -105,7 +107,7 @@ describe('講完的回覆畫 TeX', () => {
       rendered.unmount();
     }
 
-    const literal = render(<MarkdownText text={'\\\\(x\\)\n\n\\[x'} />);
+    const literal = render(<MarkdownText headingBase={1} text={'\\\\(x\\)\n\n\\[x'} />);
     expect(count(literal.container)).toEqual({ math: 0, display: 0, error: false });
     expect(literal.container.textContent).toContain('[x');
   });
@@ -122,7 +124,7 @@ describe('講完的回覆畫 TeX', () => {
       { source: '> \\[\nnot a quoted continuation\n\\]', math: 0, display: 0 },
     ];
     for (const item of cases) {
-      const rendered = render(<MarkdownText text={item.source} />);
+      const rendered = render(<MarkdownText headingBase={1} text={item.source} />);
       expect(count(rendered.container), item.source).toEqual({
         math: item.math,
         display: item.display,
@@ -134,7 +136,7 @@ describe('講完的回覆畫 TeX', () => {
 
   it('區塊公式可以打斷還開著的段落', () => {
     for (const source of ['Prose line\n\\[x\\]', 'Prose line\n$$x$$']) {
-      const rendered = render(<MarkdownText text={source} />);
+      const rendered = render(<MarkdownText headingBase={1} text={source} />);
       expect(rendered.container.querySelectorAll('p')).toHaveLength(1);
       expect(rendered.container.querySelectorAll('.katex-display')).toHaveLength(1);
       rendered.unmount();
@@ -142,7 +144,7 @@ describe('講完的回覆畫 TeX', () => {
   });
 
   it('$$ 後面還有字：交給上游當行內公式', () => {
-    const { container } = render(<MarkdownText text="$$x$$ trailing" />);
+    const { container } = render(<MarkdownText headingBase={1} text="$$x$$ trailing" />);
     expect(count(container)).toEqual({ math: 1, display: 0, error: false });
     expect(container.querySelector('annotation')?.textContent).toBe('x');
     expect(container.textContent).toContain('trailing');
@@ -151,6 +153,7 @@ describe('講完的回覆畫 TeX', () => {
   it('跳脫的 $ 與成對的反斜線落在結尾分隔符前', () => {
     const { container } = render(
       <MarkdownText
+        headingBase={1}
         text={[String.raw`$$100\$$$`, '', String.raw`\(a\\\)`, '', String.raw`\[b\\\]`].join('\n')}
       />,
     );
@@ -164,14 +167,14 @@ describe('講完的回覆畫 TeX', () => {
 
   it('一長串沒關的 \\( 不會讓回退的工作量爆掉', () => {
     const startedAt = performance.now();
-    const { container } = render(<MarkdownText text={'\\(x '.repeat(6_400)} />);
+    const { container } = render(<MarkdownText headingBase={1} text={'\\(x '.repeat(6_400)} />);
     expect(performance.now() - startedAt).toBeLessThan(3_000);
     expect(container.querySelector('.katex')).toBeNull();
   });
 
   it('看起來像 TeX 的程式碼區塊照原文', () => {
     const { container } = render(
-      <MarkdownText text={'```tex\n\\[\\frac{1}{5}\\]\n$$x \\tag{1}$$\n```'} />,
+      <MarkdownText headingBase={1} text={'```tex\n\\[\\frac{1}{5}\\]\n$$x \\tag{1}$$\n```'} />,
     );
     expect(container.querySelector('.katex')).toBeNull();
     expect(container.querySelector('.md-code pre')?.textContent).toContain('\\[\\frac{1}{5}\\]');
@@ -179,14 +182,14 @@ describe('講完的回覆畫 TeX', () => {
   });
 
   it('```math fence 講完時畫成區塊公式', () => {
-    const { container } = render(<MarkdownText text={'```math\n\\sqrt{2}\n```'} />);
+    const { container } = render(<MarkdownText headingBase={1} text={'```math\n\\sqrt{2}\n```'} />);
     expect(count(container)).toEqual({ math: 1, display: 1, error: false });
     expect(container.querySelector('.md-code')).toBeNull();
     expect(container.querySelector('.md-math .katex-display')).not.toBeNull();
   });
 
   it('寫錯的 TeX：畫 KaTeX 的錯誤，不拋出', () => {
-    const { container } = render(<MarkdownText text={'$\\frac{1}{$'} />);
+    const { container } = render(<MarkdownText headingBase={1} text={'$\\frac{1}{$'} />);
     const error = container.querySelector<HTMLElement>('.katex-error');
     expect(error).not.toBeNull();
     expect(error?.style.color).toBe('var(--destructive)');
@@ -199,7 +202,7 @@ describe('講完的回覆畫 TeX', () => {
   });
 
   it('TeX 裡的中文夾標點粗體不被當成粗體', () => {
-    const { container } = render(<MarkdownText text={'$**注意：**內容$'} />);
+    const { container } = render(<MarkdownText headingBase={1} text={'$**注意：**內容$'} />);
     expect(container.querySelector('strong')).toBeNull();
     expect(container.querySelector('.katex annotation')?.textContent).toBe('**注意：**內容');
   });
@@ -209,25 +212,27 @@ describe('串流中不畫 TeX', () => {
   it('寫到一半的公式不閃 KaTeX 的錯誤；講完才畫', () => {
     const partial = '$$\n\\frac{\\partial \\mathbf{u}}{\\partial';
     const complete = '$$\n\\frac{\\partial \\mathbf{u}}{\\partial t}\n$$';
-    const live = render(<MarkdownText text={partial} streaming />);
+    const live = render(<MarkdownText headingBase={1} text={partial} streaming />);
     expect(count(live.container)).toEqual({ math: 0, display: 0, error: false });
     expect(live.container.textContent).toContain('\\frac{\\partial \\mathbf{u}}{\\partial');
-    live.rerender(<MarkdownText text={complete} />);
+    live.rerender(<MarkdownText headingBase={1} text={complete} />);
     expect(count(live.container)).toEqual({ math: 1, display: 1, error: false });
   });
 
   it('```math 串流中照原文，是一般的程式碼區塊', () => {
-    const live = render(<MarkdownText text={'```math\n\\sqrt{2}\n```'} streaming />);
+    const live = render(
+      <MarkdownText headingBase={1} text={'```math\n\\sqrt{2}\n```'} streaming />,
+    );
     expect(live.container.querySelector('.katex')).toBeNull();
     expect(live.container.querySelector('.md-code pre')?.textContent).toContain('\\sqrt{2}');
   });
 
   it('講完換成有 TeX 的整份解析，跟直接畫講完的一樣', () => {
     const doc = 'Value $E = mc^2$ inline.\n\nSecond.\n\nThird.\n\nFourth.';
-    const live = render(<MarkdownText text={doc} streaming />);
+    const live = render(<MarkdownText headingBase={1} text={doc} streaming />);
     expect(live.container.querySelector('.katex')).toBeNull();
-    live.rerender(<MarkdownText text={doc} />);
-    const settled = render(<MarkdownText text={doc} />);
+    live.rerender(<MarkdownText headingBase={1} text={doc} />);
+    const settled = render(<MarkdownText headingBase={1} text={doc} />);
     expect(live.container.innerHTML).toBe(settled.container.innerHTML);
     expect(live.container.querySelector('.katex')).not.toBeNull();
   });
@@ -256,7 +261,9 @@ describe('帶 \\tag 的區塊公式樣式對得到 KaTeX 的輸出', () => {
   });
 
   it.each([0, 1, 2])('第 %i 條規則的選擇器對得到元素', (index) => {
-    const { container } = render(<MarkdownText text={'$$\nx = y + z \\tag{1}\n$$'} />);
+    const { container } = render(
+      <MarkdownText headingBase={1} text={'$$\nx = y + z \\tag{1}\n$$'} />,
+    );
     // 先確認渲染出來真的有編號：沒有的話下面對不到是公式沒帶 \tag，不是選擇器壞了。
     expect(container.querySelector('.katex-html')?.textContent).toContain('(1)');
     expect(container.querySelector(rules[index]!)).not.toBeNull();
