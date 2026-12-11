@@ -2977,11 +2977,9 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：落盤關掉時起動後
       );
       expect(replies(await turn(client, 'thread-b', '再來'))).toEqual(['好']);
 
-      // 前台綁上 thread-b 是非同步的，回覆回來時不一定講完了。
       const counts = (): number[] => [
         listLinesWith(running.log(), '「thread-title」改了，已儲存，待重啟'),
         listLinesWith(running.log(), '這一列沒掛上'),
-        // 起動那一次的覆蓋層那句沒有指到 todo，所以這裡數到的是改了之後那一句。
         running
           .log()
           .split('\n')

@@ -316,8 +316,7 @@ describe('ThreadPluginReader.bindThread', () => {
     published: PluginSnapshot[],
     logged: string[] = [],
     options: {
-      /** 落盤關掉的前台沒有版本鍵，serve 不給 `liveVersions`。 */
-      readonly persistenceOff?: boolean;
+      readonly withoutLiveVersions?: boolean;
       readonly patches?: readonly string[];
       readonly startupRead?: Parameters<typeof createThreadPluginList>[0]['startupRead'];
     } = {},
@@ -335,7 +334,7 @@ describe('ThreadPluginReader.bindThread', () => {
         publishSnapshot: (snapshot) => {
           published.push(snapshot);
         },
-        ...(options.persistenceOff !== true && {
+        ...(options.withoutLiveVersions !== true && {
           liveVersions: { sign: (signature: string) => hmacHashOf(signature, KEY) },
         }),
       }),
@@ -441,7 +440,7 @@ describe('ThreadPluginReader.bindThread', () => {
     const published: PluginSnapshot[] = [];
     const logged: string[] = [];
     const list = await reader(h.env, published, logged, {
-      persistenceOff: true,
+      withoutLiveVersions: true,
       patches: [overlay],
       startupRead: [threadTitlePlugin],
     });
