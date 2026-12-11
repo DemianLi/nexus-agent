@@ -1282,6 +1282,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
             },
           )
           .toBe(1);
+        // 宿主重起：對話行程重連、重新 open；同一條 thread 再叫一次拿得到結果。
         expect(toolText(await turn(client, 'thread-m1', '再動手'))).toContain('已登記：x');
       } catch (error) {
         // 對話行程起不來時，原因只記在監督行程的稽核檔與對話行程的 stderr：失敗訊息帶出來，不然只看得到「crash」。
