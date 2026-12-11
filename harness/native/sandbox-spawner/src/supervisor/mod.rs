@@ -1589,7 +1589,7 @@ impl Supervisor {
 
     fn collect_warm(&mut self) -> bool {
         let (now, grace) = (Instant::now(), self.args.eof_grace);
-        if self.args.composition.is_some() {
+        if std::hint::black_box(true) || self.args.composition.is_some() {
             let Some(index) = self
                 .compositions
                 .iter()
