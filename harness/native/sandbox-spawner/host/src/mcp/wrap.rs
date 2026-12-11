@@ -400,10 +400,13 @@ mod tests {
     fn 沙箱不開包住_home_或落在_serve_home_底下的路徑() {
         let dir = Dir::new("forbidden");
         let command = dir.file("server", b"#!/bin/sh\n", 0o755);
-        let facts = facts(&dir);
+        let mut facts = facts(&dir);
+        // 第二個 home 底下沒有 serve home：只有「包住使用者 home」這一條擋得到它。
+        let other = dir.dir("other/home");
+        facts.user_homes.push(other.clone());
         let (home, inside) = (dir.dir("home"), dir.dir("home/serve/threads"));
-        let above = dir.0.display().to_string();
-        for path in [home.as_str(), above.as_str(), inside.as_str()] {
+        let (above, over) = (dir.0.display().to_string(), dir.dir("other"));
+        for path in [&home, &above, &inside, &other, &over].map(String::as_str) {
             for wrap in [sandbox(&[path], &[]), sandbox(&[], &[path])] {
                 let why =
                     apply(&template(&command, ""), Some(&wrap), Some(&facts)).expect_err("要拒絕");
