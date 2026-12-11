@@ -48,23 +48,27 @@
 
 ## 2. 範圍
 
-**範圍**：inventory [§2（封存）](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/agent-ui-element-inventory.md) 的 P0 與純前端列，也就是 §4 那張表。
+**範圍**：inventory [§2（封存）](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/agent-ui-element-inventory.md) 的 P0 列與純前端列，也就是 §4 那張表。
 
-**不做**（最容易誤做的）：
+**不做**（列的是最容易誤做的）：
 
-- **P1 元件**：都已有，見 §4.2（連線狀態在狀態列，附件在輸入框，子代理歸屬見列 15／22）。
+- **P1 元件**：都已經有，見 §4.2。連線狀態在狀態列，附件在輸入框，子代理歸屬見列 15／22。
 - **320px 與 1920px 以上的驗收**：只驗三個寬度（§9）。
-- **Libraries.dev 的視覺複刻**、暗色專用：走風格參考，保留亮暗兩套。
+- **Libraries.dev 的視覺複刻**、暗色專用：只當風格參考，亮暗兩套都留。
 - **nexus 沒有的產品面**：設定頁、工作區挑選、dock 分割版面、右側欄裡的檔案樹與終端、語音、生圖特效。右側欄本身（一格停靠＋分頁）有，見 §9。
 
-登入頁與改密碼（§15）不是設定頁：只走完登入，不放帳號資料或偏好。帳號管理（§15）也不是：只給管理員管帳號，不放偏好。
+登入頁與改密碼（§15）不是設定頁：它們只走完登入，不放帳號資料或偏好。帳號管理（§15）也不是設定頁：它只給管理員管帳號，不放偏好。
 
 ## 3. 基底與依據
 
-- **shadcn＋Tailwind 是基底**，外觀與設計 token 用 **[solid-glass](https://github.com/deeplethe/solid-glass)**（以下稱 SG）：原樣 vendor 在 `web/src/vendor/solid-glass/`，修改寫在後載入、layer 外的覆寫檔，逐條登記在該目錄 README 的「本地修改」（取捨在 [#1468](https://github.com/DemianLi/nexus-agent/issues/1468#issuecomment-6221153573)，下面的 Q 編號都指那則留言）。**外觀類照 SG，機制類保留**（Q8）；碰到本份 §5、§7、§8 的無障礙門檻時以門檻為準（Q5）。`ui/` 的元件也是 SG 的：primitive 以 Base UI 為主（command 用 cmdk、toast 用 sonner、對話捲動與提問用 `@shadcn/react`），`web/src/components/ui/` 是它們的 nexus 層，轉出 vendor 的原檔（同 §14.1）。
-- **視覺、設計 token、動效的數值以這份標準為準**（§13）：SG 是值的來源，SG 與標準不一致時照標準，用覆寫蓋掉（[#2756](https://github.com/DemianLi/nexus-agent/issues/2756#issuecomment-6880263876)）。**[Libraries.dev](https://github.com/Jakubantalik/Libraries.dev) 只當元件多樣性與交互模式的參考**，用在 SG 沒有定義的元件或互動上（[#1512](https://github.com/DemianLi/nexus-agent/issues/1512)）。
+- **shadcn＋Tailwind 是基底**，外觀與設計 token 用 **[solid-glass](https://github.com/deeplethe/solid-glass)**（以下稱 SG）。
+  - SG 原樣 vendor 在 `web/src/vendor/solid-glass/`。修改寫在覆寫檔：覆寫檔在 SG 之後載入、寫在 layer 外，每條修改登記在該目錄 README 的「本地修改」。取捨在 [#1468](https://github.com/DemianLi/nexus-agent/issues/1468#issuecomment-6221153573)，下面的 Q 編號都指那則留言。
+  - **外觀類照 SG，機制類保留**（Q8）。SG 碰到本份 §5、§7、§8 的無障礙門檻時，照門檻（Q5）。
+  - `ui/` 的元件也來自 SG。primitive 以 Base UI 為主：command 用 cmdk，toast 用 sonner，對話捲動與提問用 `@shadcn/react`。`web/src/components/ui/` 是它們的 nexus 層，轉出 vendor 的原檔（同 §14.1）。
+- **視覺、設計 token、動效的數值照這份標準**（§13）。SG 是值的來源；SG 與標準不一致時照標準，用覆寫蓋掉（[#2756](https://github.com/DemianLi/nexus-agent/issues/2756#issuecomment-6880263876)）。
+- **[Libraries.dev](https://github.com/Jakubantalik/Libraries.dev) 只當元件多樣性與交互模式的參考**，用在 SG 沒有定義的元件或互動上（[#1512](https://github.com/DemianLi/nexus-agent/issues/1512)）。
 - **dsh 在 UI/UX 上最多只參考元件多樣性**，不寫對照 dsh 的紀錄（[contributing.md「技術實現標準」](contributing.md#技術實現標準)；全文在 §14.1）。
-- **動到執行語意的仍照 dsh**，唯一寫明的例外是提問面板的 ❌（§4.3）。
+- **動到執行語意的仍照 dsh**。唯一寫明的例外是提問面板的 ❌（§4.3）。
 - **完全內網**：字型、動效 CSS 等資源一律打包進本地，執行期不打外部 CDN。
 - Libraries.dev 的標題字 Saans 沒附授權，**不拿**。
 
