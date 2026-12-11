@@ -77,7 +77,7 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
   const patch = join(dir, 'process-model.patch.yml');
   await writeFile(
     patch,
-    `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n`,
+    `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n${process.env.NEXUS_E2E_COMPOSITION === '1' ? '    composition: true\n' : ''}`,
     'utf8',
   );
   const port = await freePort();
