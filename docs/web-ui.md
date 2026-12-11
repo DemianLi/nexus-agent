@@ -550,11 +550,11 @@
 
 ### 13.1 範圍與依據
 
-- **服務對象**：nexus 的 web 與嵌入版 `<nexus-chat>`。不做成獨立套件，不另編版號，跟產品版本走。
-- **依據是這份標準**。素材是 repo 的現況與引入的 shadcn、SG；SG 與標準不一致時照標準，用覆寫蓋掉。
-- **vendor 檔不動**（§3）。上游改了值而標準沒變：釘住畫出來的值的測試會紅，預設蓋回標準的值；要採用上游的新值就改這份。
+- **服務對象**：nexus 的 web 與嵌入版 `<nexus-chat>`。不做成獨立套件，不另編版號，版本跟產品走。
+- **依據是這份標準**。素材是 repo 的現況與引入的 shadcn、SG。SG 與標準不一致時照標準，用覆寫蓋掉。
+- **vendor 檔不動**（§3）。上游改了值而標準沒變時，釘住畫出來的值的測試會紅。預設做法是蓋回標準的值；要採用上游的新值，就改這份。
 - **token 的名字沿用 SG 與 shadcn 的**，只在它們沒有的地方加 nexus 的。
-- **成文在三份**：這份是規範；[`web/COMPONENTS.md`](../web/COMPONENTS.md) 是元件目錄與寫法；[`web/GLOSSARY.md`](../web/GLOSSARY.md) 管用語。
+- **成文在三份**：這份是規範。[`web/COMPONENTS.md`](../web/COMPONENTS.md) 是元件目錄與寫法。[`web/GLOSSARY.md`](../web/GLOSSARY.md) 管用語。
 
 ### 13.2 七個環節
 
@@ -572,14 +572,17 @@
 
 - **三樣齊**：成文的規範、對應的 token 或元件、會變紅的測試。規則與擋它的測試同一張 PR 進。
 - **在哪一刻擋**：
-  - 掃原始碼的測試（`web/src/styles/*.test.ts`、`web/src/components/ui/local-edits.test.ts`）在合併前擋：PR 動到 `web/src` 的 tsx、css 或 `web/tokengen/` 時，CI 輕的模式會跑它們（`.github/scripts/plan_ci.py`）。
-  - 真瀏覽器的 `web/guard/`、視覺回歸在合併後那一輪。axe 跑兩層：jsdom 那一層（`src/test/axe.ts`）跟著元件測試在合併前跑，算不了看像素與尺寸的規則；真瀏覽器那一層（`guard/guard.test.ts`）對 `guard/` 的測試頁跑全部規則，含 `color-contrast` 與 `target-size`，總覽與每個子頁（浮層開著、選單展開的樣子在子頁上）亮暗各一次。子頁只畫一塊元件，問整份文件結構的規則（有沒有 main、h1、landmark）在子頁上不跑，清單在 `AXE_PAGE_RULES`。已知的違規列在 `guard/harness.ts` 的 `AXE_KNOWN` 與 `AXE_KNOWN_OVERLAYS`，清單只會變短。
+  - 掃原始碼的測試（`web/src/styles/*.test.ts`、`web/src/components/ui/local-edits.test.ts`）在合併前擋。PR 動到 `web/src` 的 tsx、css 或 `web/tokengen/` 時，CI 輕的模式會跑它們（`.github/scripts/plan_ci.py`）。
+  - 真瀏覽器的 `web/guard/` 與視覺回歸在合併後那一輪擋。
+  - axe 跑兩層。jsdom 那一層（`src/test/axe.ts`）跟著元件測試在合併前跑，算不了看像素與尺寸的規則。真瀏覽器那一層（`guard/guard.test.ts`）對 `guard/` 的測試頁跑全部規則，含 `color-contrast` 與 `target-size`；總覽與每個子頁亮暗各跑一次（浮層開著、選單展開的樣子在子頁上）。
+  - 子頁只畫一塊元件，所以問整份文件結構的規則（有沒有 main、h1、landmark）在子頁上不跑，清單在 `AXE_PAGE_RULES`。
+  - 已知的違規列在 `guard/harness.ts` 的 `AXE_KNOWN` 與 `AXE_KNOWN_OVERLAYS`，清單只會變短。
 - **無障礙**：WCAG 2.2 AA 是硬門檻（§8）。每個共用元件要有鍵盤與焦點的測試。
-- **定期複驗**：每完成一個 Phase，照檢驗報告的量尺抽 5 個元件重評，至少 2 個是上次沒過的。分數只當複驗的量尺，不當合併的條件。
+- **定期複驗**：每完成一個 Phase，照檢驗報告的量尺抽 5 個元件重評，其中至少 2 個是上次沒過的。分數只當複驗的量尺，不當合併的條件。
 
 ### 13.4 有級距的類別
 
-有級距的類別，元件原始碼只能用級距上的值，任意值由護欄擋。顏色照 §5。
+有級距的類別，元件原始碼只用級距上的值；任意值由護欄擋。顏色照 §5。
 
 | 類別 | 級距 | 護欄 |
 | --- | --- | --- |
@@ -591,14 +594,14 @@
 | 透明度 | 只定停用與遮罩兩個值：停用是 50（§5「互動狀態」），遮罩是 `--scrim` | 停用：`design-system.test.ts`，連 vendor 一起掃；遮罩還沒有 |
 | 時長 | Tailwind 的 `duration-*` 級距；不設動效 token（§7） | `design-system.test.ts` |
 
-vendor 的 SG 元件不受外觀護欄檢查（vendor README「護欄放行」），這一節有級距的類別除外：間距、任意值字級、數字圓角、陰影、層級、停用的透明度。
+外觀護欄不檢查 vendor 的 SG 元件（vendor README「護欄放行」）。這一節有級距的類別除外：間距、任意值字級、數字圓角、陰影、層級、停用的透明度，連 vendor 一起掃。
 
 **間距**：內距、外距、間隙、定位偏移（`p-*`、`m-*`、`gap-*`、`space-*`、`inset-*`、`top-*` 這一類）只用這些級距：0、0.5、1、1.5、2、2.5、3、3.5、4、5、6、7、8、9、10、11、12、14、16、20、24、28、32、36、40、44、48、52、56、60、64、72、80、96；數字 1 是 4px。
 
 - 不寫任意值（`pr-[9px]`），也不寫級距外的數字（`p-13`）。
 - `px`、`auto`、`full`、分數（`top-1/2`）與引用 token 的值（`left-(--offset)`、`left-[calc(var(--sidebar-width)*-1)]`）不算任意值。
 - 寬高（`w-*`、`h-*`、`max-h-[300px]`）是版面值，不在這條裡。
-- vendor 現有的任意值釘住現值：vendor 檔不動，逐條列在 `design-system.test.ts` 的 `VENDOR_PINNED`，清單只會變短。同步上游多出一條會紅，處理方式照 §13.1（用覆寫蓋回級距，或由 demian 核可後列進清單）。
+- vendor 現有的任意值釘住現值：vendor 檔不動，逐條列在 `design-system.test.ts` 的 `VENDOR_PINNED`，清單只會變短。同步上游多出一條時會紅，照 §13.1 處理：用覆寫蓋回級距，或由 demian 核可後列進清單。
 
 **字級**：標準是 §5 的四階，產品原始碼只用這四階。vendor 的 SG 元件另用了幾種任意值（12.5px、12px、13px、11.5px、11px、0.8rem、0.625rem），照現況凍結：vendor 檔不動，逐條列在 `VENDOR_PINNED`，規則同間距。vendor 的 `text-sm`、`text-xs` 是 SG 原樣（§5），不在清單裡。
 
@@ -606,7 +609,7 @@ vendor 的 SG 元件不受外觀護欄檢查（vendor README「護欄放行」�
 
 **圓角**：階梯照 §5「形狀」。數字任意值（`rounded-[20px]`）不寫；`rounded-[inherit]` 與引用 token 的算式（`rounded-[calc(var(--radius)-3px)]`）不算任意值。vendor 現有的數字任意值列在 `VENDOR_PINNED`，規則同間距。
 
-**陰影**：用 Tailwind 具名的階（`shadow-none`、`shadow-sm`、`shadow-md`、`shadow-lg` 這一類，`inset-shadow-*`、`drop-shadow-*` 同），或引用 token 的畫法（`shadow-[inset_0_0_0_1px_var(--border)]`）。不寫自己調位移、模糊、顏色的任意值。面的陰影疊層由 SG 的 css 與 token 產生器畫（§5），元件原始碼不重寫。產品原始碼與 vendor 都沒有違規，清單裡沒有陰影的條目。
+**陰影**：用 Tailwind 具名的階（`shadow-none`、`shadow-sm`、`shadow-md`、`shadow-lg` 這一類，`inset-shadow-*`、`drop-shadow-*` 同），或引用 token 的畫法（`shadow-[inset_0_0_0_1px_var(--border)]`）。不寫自己調位移、模糊、顏色的任意值。面的陰影疊層由 SG 的 css 與 token 產生器畫（§5），元件原始碼不重寫。產品原始碼與 vendor 都沒有違規，所以清單裡沒有陰影的條目。
 
 **層級**：只有四層。
 
@@ -617,7 +620,7 @@ vendor 的 SG 元件不受外觀護欄檢查（vendor README「護欄放行」�
 | `z-20` | 同一區塊裡要壓過 `z-10` 的（側欄的收合軌、附件上的操作鈕） |
 | `z-50` | 浮層（dialog、popover、選單、tooltip、拖放遮罩） |
 
-不寫別的數字、負值與任意值。浮層之間的先後靠 DOM 順序與 portal，不靠再加一層。vendor 的 `dropdown-menu.tsx` 有一處 `-z-1`，列在 `VENDOR_PINNED`。css 檔裡直接寫的 `z-index`（`motion.css` 的 `1`、`-1`）不在這條的掃描範圍。
+不寫別的數字、負值與任意值。浮層之間的先後靠 DOM 順序與 portal，不再加一層。vendor 的 `dropdown-menu.tsx` 有一處 `-z-1`，列在 `VENDOR_PINNED`。css 檔裡直接寫的 `z-index`（`motion.css` 的 `1`、`-1`）不在這條的掃描範圍。
 
 ### 13.5 元件的分層
 
@@ -627,23 +630,24 @@ vendor 的 SG 元件不受外觀護欄檢查（vendor README「護欄放行」�
 | 共用元件 | 兩處以上共用的自製積木（`COMPONENTS.md`「什麼時候抽共用元件」） | 文件、測試、目錄裡的預覽 |
 | 畫面專屬元件 | 只在一個畫面用的 | 遵守 token 與 §13.4 |
 
-前兩層的每一個元件在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「共用元件一覽」有一列（用在哪、預覽在測試頁的哪一頁），`src/components/ui/components-doc.test.ts` 守著：`ui/` 的檔與列一一對應、預覽的子頁存在。新抽的共用元件沒加列，測試擋不到（`ui/` 之外沒有固定的資料夾可以對）。
+前兩層的每一個元件，在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「共用元件一覽」有一列：用在哪、預覽在測試頁的哪一頁。`src/components/ui/components-doc.test.ts` 守著：`ui/` 的檔與列一一對應，預覽的子頁存在。新抽的共用元件沒加列時，測試擋不到：`ui/` 之外沒有固定的資料夾可以對。
 
 ### 13.6 治理
 
 - **要 demian 核可的**：token 的新增、刪除、改值；新增共用元件。
 - **dev session 自己決定的**：改既有元件的實作、畫面專屬元件。
-- **棄用**：token 或元件標記棄用後保留一個 Release 再刪，步驟在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「棄用」。`<nexus-chat>` 給宿主頁的面照[升級指南](../docs/release.md#升級指南)。
+- **棄用**：token 或元件標記棄用後，保留一個 Release 再刪。步驟在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「棄用」。`<nexus-chat>` 給宿主頁的面，照[升級指南](../docs/release.md#升級指南)。
 
 ### 13.7 設計與程式同步
 
-- repo 為準。設計稿放在 claude.ai 的 artifact（私有，只有 demian 的帳號打得開），存 token、元件的預覽、還沒實作的設計稿；規範文字不放那裡。
-- token 與元件預覽那一份由 repo 產出（做法在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「元件目錄」），上傳到 artifact 由 demian 做。
-- 還沒實作的新設計先在 artifact 出方案，demian 選過再實作（[#1468](https://github.com/DemianLi/nexus-agent/issues/1468#issuecomment-6221153573) Q15）。
+- 以 repo 為準。
+- 設計稿放在 claude.ai 的 artifact（私有，只有 demian 的帳號打得開）。那裡存 token、元件的預覽、還沒實作的設計稿；規範文字不放那裡。
+- token 與元件預覽那一份由 repo 產出（做法在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「元件目錄」）。demian 上傳到 artifact。
+- 還沒實作的新設計，先在 artifact 出方案；demian 選過再實作（[#1468](https://github.com/DemianLi/nexus-agent/issues/1468#issuecomment-6221153573) Q15）。
 
 ### 13.8 視覺回歸
 
-視覺回歸擋在人身上，不由機器擋：合併後那一輪列出畫面有差的測試頁並在對應的 PR 留言，作者要回覆；不紅、沒有基準圖、沒人回也不會擋。做法與為什麼不放在 PR 上擋見 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「視覺差異」。
+視覺回歸由人擋，不由機器擋。合併後那一輪列出畫面有差的測試頁，在對應的 PR 留言；作者要回覆。它不紅、沒有基準圖，沒人回也不擋。做法與為什麼不放在 PR 上擋，見 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「視覺差異」。
 
 ## 14. 改 web 時的規則
 
