@@ -78,6 +78,7 @@ import { createCredentialService, CREDENTIALS_FILE } from './credentials.js';
 import { processLaunchEnv } from './launch-env.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { turnFailureOf, loadLiveLaunchEnv, DEFAULT_LIVE_MODEL_ID } from './live-model.js';
+import { mcpStdioHost } from './mcp-sandbox.js';
 import type { LiveLaunch } from './live-model.js';
 import { formatConversationRestore, restoreConversation } from './conversation-restore.js';
 import { runDumpConfigSchema } from './config-schema-dump.js';
@@ -1026,9 +1027,11 @@ function compositionHostPlugins(
   } catch {
     servers = {};
   }
-  return hostPluginRows(env, cwd, liveLaunch?.launchEnv ?? processLaunchEnv(env), {
+  const launchEnv = liveLaunch?.launchEnv ?? processLaunchEnv(env);
+  return hostPluginRows(env, cwd, launchEnv, {
     servers,
     credentials: join(resolveHarnessHome(env), CREDENTIALS_FILE),
+    stdioHost: mcpStdioHost(env, launchEnv),
   });
 }
 

@@ -13,7 +13,12 @@ import { access, constants, open, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, relative, resolve } from 'node:path';
 
-import { proxyOverlayForChild, resolveProxyPolicy, scrubbedParentEnv } from '@nexus/core';
+import {
+  proxyEnvironmentForChild,
+  proxyOverlayForChild,
+  resolveProxyPolicy,
+  scrubbedParentEnv,
+} from '@nexus/core';
 import type {
   McpGuardRequest,
   McpGuardWrapper,
@@ -101,14 +106,15 @@ export interface McpStdioHost {
 }
 
 /**
- * @param env - 啟動器的行程環境，帶 `--live` 時疊上兩層 `.env` 的值。
+ * @param env - 啟動端的行程環境，帶 `--live` 時疊上兩層 `.env` 的值。
  * @param launchEnv - 對話行程解代理政策用的那份啟動環境。
  * @returns `parentEnv` 同對話行程 `hostStdioConnection` 給 stdio server 的父環境。
  */
 export function mcpStdioHost(env: NodeJS.ProcessEnv, launchEnv: LaunchEnvironment): McpStdioHost {
   const { binary, serveHome, userHomes } = productHost(env);
   const parentEnv = scrubbedParentEnv(env);
-  const overlay = proxyOverlayForChild(resolveProxyPolicy(launchEnv).policy, env);
+  const installed = env === process.env && Object.keys(proxyEnvironmentForChild()).length > 0;
+  const overlay = installed ? {} : proxyOverlayForChild(resolveProxyPolicy(launchEnv).policy, env);
   for (const [name, value] of Object.entries(overlay)) {
     if (value === undefined) Reflect.deleteProperty(parentEnv, name);
     else parentEnv[name] = value;

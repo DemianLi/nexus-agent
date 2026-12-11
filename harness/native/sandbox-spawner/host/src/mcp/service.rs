@@ -213,6 +213,7 @@ impl Client {
         if let Some(refusal) = refuse_https(&server, &self.trust, &self.proxy) {
             return Progress::Err(Fault::Failed, refusal);
         }
+        let elicitation = elicitation && server.elicitation;
         let open = self.next_id(key);
         self.bridge.send(Command::Open {
             open,
