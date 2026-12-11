@@ -157,7 +157,11 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
     case 'paragraph':
       return <p key={key}>{renderChildren(node.children, context)}</p>;
     case 'heading':
-      return createElement(`h${node.depth}`, { key }, ...renderChildren(node.children, context));
+      return createElement(
+        `h${node.depth}`,
+        { key, 'data-md-rank': node.depth },
+        ...renderChildren(node.children, context),
+      );
     case 'blockquote':
       return <blockquote key={key}>{renderChildren(node.children, context)}</blockquote>;
     case 'thematicBreak':

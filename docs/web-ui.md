@@ -186,6 +186,7 @@
 - 字級 UI 13、內文 14／23、tooltip 12、微標籤 11（`@theme` 的 `text-ui`／`text-body`／`text-tip`／`text-micro`）；**字重只用 400／500**（`semibold`、`bold` 落在 500）。
 - **只走這四階，不用 Tailwind 預設的 `text-xs`／`text-sm`**：`text-xs`（12／16）寫成 `text-tip`（尺寸與行高相同）；`text-sm`（14／20）寫成 `text-body`（字級相同、行高 23）。`ui/` 的 nexus 層照寫；vendor 的 SG 元件（名單在 `src/test/vendor-upstream.ts`）照 SG 原樣用 `text-sm`／`text-xs`，不改（Q8）。要用第五個尺寸，先在這裡加一階，不要寫任意值。
 - **主次**：可以點的與當標題的小字用 `text-ui`（13），小字說明、附註、時間、計數用 `text-tip`（12），內文與本來就是 14 的按鈕、選單項用 `text-body`（14）。逐處怎麼判與護欄只在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「字級的主次」。`text-micro`（11）只用在程式碼區塊的語言標籤（`markdown.css` 的 `.md-code-lang` 用 `var(--text-micro)`）。
+- **markdown 標題的字級看它在訊息裡的級，不看標籤**：`shared/markdown/render.tsx` 給每個標題掛 `data-md-rank`（`#` 的個數），`markdown.css` 的字級、字重、行高、上距都掛在它上面；標籤層級由使用處決定（現在照級輸出，`#` 是 `h1`；接到頁面大綱底下是 [#3933](https://github.com/DemianLi/nexus-agent/issues/3933)），換標籤不換字級。`styles/markdown-headings.test.ts` 擋 `markdown.css` 寫回 `h1`–`h6` 選擇器。
 
 **互動狀態**
 - 焦點外框 `outline: 2px solid` 文字色、`offset 2px`；vendor 元件的 `focus-visible:ring-*` 關掉。SG 用 `--focus-line`（灰）畫的焦點全部換回文字色：SG 把 ring 帶回來的選擇器照抄壓回透明，**文字欄位的聚焦是邊框換成文字色**（SG 原本是灰線，Q5 優先於 Q8）。

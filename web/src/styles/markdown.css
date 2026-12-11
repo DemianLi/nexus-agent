@@ -14,20 +14,24 @@
     margin-top: 0.75em;
   }
 
-  .markdown :is(h1, h2, h3, h4, h5, h6) {
+  /*
+   * 標題的樣子看它在訊息裡的級（`render.tsx` 給的 `data-md-rank`），不看標籤：標籤層級由使用處決定，
+   * 換標籤不換字級（`docs/web-ui.md` §5「字型」）。
+   */
+  .markdown [data-md-rank] {
     font-weight: 500;
     line-height: 1.35;
   }
-  .markdown > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
+  .markdown > [data-md-rank]:not(:first-child) {
     margin-top: 1.25em;
   }
-  .markdown h1 {
+  .markdown [data-md-rank='1'] {
     font-size: 1.375em;
   }
-  .markdown h2 {
+  .markdown [data-md-rank='2'] {
     font-size: 1.2em;
   }
-  .markdown h3 {
+  .markdown [data-md-rank='3'] {
     font-size: 1.075em;
   }
 
