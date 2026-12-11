@@ -67,7 +67,7 @@
 //! 不會讓整台結束：在 `ready` 之前宿主還沒開始收連線，那之前的失敗一定是它自己（執行檔、設定、環境）的問題，之後的可能是客戶端觸發的。
 //!
 //! 停機：收到 SIGINT／SIGTERM／SIGHUP，順序是 ① 送前台 `stop-admission`，等它回答最多 `--admission-timeout-ms`（前台不在、或在等的時候結束了就不等）；
-//! ② 所有對話行程走拆除梯度（還沒 `ready` 的跳過 EOF 那一步，關 stdin 的同時送 SIGTERM）；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上、宿主起不來、宿主設定壞了或前台起動就失敗造成的，回 3、4、5 或 6）。
+//! ② 所有對話行程走拆除梯度（還沒 `ready` 的，成對時看組合行程的 `ready`，沒收過 `bind`：跳過 EOF 那一步，關 stdin 的同時送 SIGTERM）；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上、宿主起不來、宿主設定壞了或前台起動就失敗造成的，回 3、4、5 或 6）。
 //! 停機中再收到一次這些訊號，所有對話行程與宿主的群組當場 SIGKILL。「再一次」指第二輪外部停止訊號：停機若是內部開始的（上面回 3–6 的那幾種），第一輪外部訊號只在 stderr 記一行、照拆除梯度的順序走，第二輪才殺。被殺的對話行程與組合行程也算停機收的（還沒有死因的記 `shutdown`，在 ① 還沒等完時也一樣）；前台照樣先收到它們的 `down`（排著的框寫完才關它的 stdin），① 等完之後再走拆除梯度。
 //!
 //! 一對（`--composition`；沒給就是上面的一條對話一個行程）：每條對話是組合行程
@@ -176,8 +176,7 @@ impl Proc {
         }
     }
 
-    /// 跳過 EOF 那一步：關 stdin，同時送 SIGTERM。給讀不到 EOF 的行程用。
-    fn terminate(&mut self, now: Instant, term_grace: Duration) {
+    fn stop_from_sigterm(&mut self, now: Instant, term_grace: Duration) {
         if self.stop.is_none() {
             self.chan.finish();
             process::signal_group(self.pid, libc::SIGTERM);
@@ -289,6 +288,15 @@ impl Conversation {
     fn begin_stop(&mut self, now: Instant, eof_grace: Duration) {
         self.release(now);
         self.proc.begin_stop(now, eof_grace);
+    }
+
+    fn begin_shutdown_stop(&mut self, now: Instant, eof_grace: Duration, term_grace: Duration) {
+        if self.phase == Phase::Starting {
+            self.release(now);
+            self.proc.stop_from_sigterm(now, term_grace);
+        } else {
+            self.begin_stop(now, eof_grace);
+        }
     }
 
     fn release(&mut self, now: Instant) {
@@ -2444,13 +2452,7 @@ impl Supervisor {
         if !self.conversations.is_empty() || !self.compositions.is_empty() {
             for conversation in &mut self.conversations {
                 conversation.cause.get_or_insert(DeathCause::Shutdown);
-                // 還沒 `ready` 的還在起動、沒在讀 stdin，關 stdin 它看不到，停機就要等滿 `--eof-grace-ms` 或等它起完（#3913）。
-                // 它還沒收過 `bind`，沒有要收的工作。
-                if conversation.phase == Phase::Starting {
-                    conversation.proc.terminate(now, self.args.term_grace);
-                } else {
-                    conversation.begin_stop(now, self.args.eof_grace);
-                }
+                conversation.begin_shutdown_stop(now, self.args.eof_grace, self.args.term_grace);
             }
             // 先葉子後組合行程：還有葉子的，等葉子收完才收（[`Self::on_leaf_gone`]）。
             for index in 0..self.compositions.len() {
@@ -3368,7 +3370,6 @@ mod tests {
             .collect()
     }
 
-    /// 停機：還沒 `ready` 的跳過 EOF 直接到 SIGTERM，之後每一輪再看它不重設期限（不然永遠走不到 SIGKILL）；`ready` 過的照樣從 EOF 走。
     #[test]
     fn shutdown_skips_eof_only_for_a_conversation_still_starting() {
         let since = Instant::now();

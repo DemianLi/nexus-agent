@@ -674,7 +674,6 @@ fn shutdown_walks_the_teardown_ladder() {
         .contains("\"exit_code\":0"));
 }
 
-/// 還沒送 `ready` 的對話行程還沒在讀 stdin，關 stdin 它看不到：停機時直接送 SIGTERM，不等 `--eof-grace-ms`（#3913）。
 #[test]
 fn shutdown_does_not_wait_for_a_conversation_still_starting() {
     let mut h = Harness::start(Options {
