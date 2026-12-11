@@ -318,32 +318,59 @@ describe('收尾時間窗：close() 開始後 listener 還在聽，/readyz 回 5
     `      drainMs: ${String(drainMs)}`,
   ];
 
-  // per-thread 下 close() 是對監督行程送 SIGTERM，它先收對話行程、最後才叫前台收尾，/readyz 在那之前一直是 200。
-  // TODO(#2524): 監督行程改成先讓前台停准入之後，拿掉這個 skip。
+  it('抓過 /readyz → close() 一開始看得到 503 closing；時間窗過了 listener 才關', async () => {
+    const where = layout(DRAIN(400));
+    const server = await start(where);
+    expect((await fetch(`${server.url}/readyz`)).status).toBe(200);
+
+    const startedAt = Date.now();
+    const closing = server.close();
+    // per-thread 下 `close()` 是送訊號給子行程，立旗要等訊號走到前台；single 是同步立旗，不等。
+    if (PROCESS_MODEL_UNDER_TEST === 'per-thread') {
+      await expect
+        .poll(
+          async () =>
+            (await fetch(`${server.url}/readyz`, { headers: { connection: 'close' } })).status,
+        )
+        .toBe(503);
+    }
+    // 真的新連線（不是 keep-alive 的舊連線），在時間窗裡打。
+    const during = await fetch(`${server.url}/readyz`, { headers: { connection: 'close' } });
+    expect(during.status).toBe(503);
+    expect(await during.text()).toBe('closing');
+    // /livez 不受影響：活著就是活著。
+    expect((await fetch(`${server.url}/livez`, { headers: { connection: 'close' } })).status).toBe(
+      200,
+    );
+
+    await closing;
+    // 下限：時間窗真的等過了（拿掉等待，這裡紅）。
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(380);
+    // 時間窗過了，listener 關了。
+    await expect(fetch(`${server.url}/readyz`)).rejects.toThrow();
+    running = undefined;
+  });
+
+  // `closeListener` 只有行程內的 serve 拿得到；per-thread 的前台收到 `stop-admission` 時叫它。
   it.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')(
-    '抓過 /readyz → close() 一開始立刻看得到 503 closing；時間窗過了 listener 才關',
+    'closeListener() 等過時間窗、listener 關了才回；之後的 close() 不再等一次',
     async () => {
-      const where = layout(DRAIN(400));
-      const server = await start(where);
+      const where = layout(DRAIN(600));
+      const server = (await start(where)) as RunningServe;
       expect((await fetch(`${server.url}/readyz`)).status).toBe(200);
 
       const startedAt = Date.now();
-      const closing = server.close();
-      // 真的新連線（不是 keep-alive 的舊連線），在時間窗裡打。
+      const shutting = server.closeListener();
       const during = await fetch(`${server.url}/readyz`, { headers: { connection: 'close' } });
       expect(during.status).toBe(503);
-      expect(await during.text()).toBe('closing');
-      // /livez 不受影響：活著就是活著。
-      expect(
-        (await fetch(`${server.url}/livez`, { headers: { connection: 'close' } })).status,
-      ).toBe(200);
-
-      await closing;
-      // 下限：時間窗真的等過了（拿掉等待，這裡紅）。
-      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(380);
-      // 時間窗過了，listener 關了。
+      await shutting;
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(580);
       await expect(fetch(`${server.url}/readyz`)).rejects.toThrow();
+
+      const closedAt = Date.now();
+      await server.close();
       running = undefined;
+      expect(Date.now() - closedAt).toBeLessThan(580);
     },
   );
 
