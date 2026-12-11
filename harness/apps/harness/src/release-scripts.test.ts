@@ -683,7 +683,7 @@ describe('沙箱 spawner 的 crate 清單', () => {
     expect(spawnerCrateProblems(mutated).join('\n')).toMatch(/有 rand，SPAWNER_CRATES 沒有/u);
   });
 
-  it('dependencies 帶版本的照版本走：宿主用的另一版不算進來', () => {
+  it('dependencies 帶版本的照版本走：沒人用的另一版不算進來', () => {
     const text = [
       block('nexus-host', '0.0.0', ['nexus-sandbox-spawner']),
       block('nexus-sandbox-spawner', '0.0.0', ['syn 2.0.1']),
