@@ -704,8 +704,7 @@ jobs:
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      # 出貨組態是 per-thread 加組合模式（#3383），收尾那兩支在組合模式下再跑一次（#3967）。`-t` 一支都篩不到時 vitest 照樣
-      # exit 0，test_ci_workflow.py 釘住對到的支數。
+      # `-t` 一支都篩不到時 vitest 照樣 exit 0，test_ci_workflow.py 釘住對到的支數。
       - name: per-thread 加組合模式跑收尾
         if: inputs.full && !cancelled()
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login src/serve-ops-endpoints -t '#1777|#2489' --testTimeout=60000

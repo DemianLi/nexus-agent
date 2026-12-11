@@ -1,8 +1,7 @@
 /**
  * 起一台給測試打的 serve：平常在測試行程裡（`runServe`）；設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就照產品的樣子起
  * ——`serve.ts` 是子行程，`process-model` 那一列換成 per-thread，監督行程（`NEXUS_SUPERVISOR_BIN`）起前台與每條
- * thread 的對話行程，測試從前台的 port 打。再設 `NEXUS_E2E_COMPOSITION=1` 就開組合模式（`composition: true`），
- * 監督行程旁邊要有 `nexus-composition`。
+ * thread 的對話行程，測試從前台的 port 打。再設 `NEXUS_E2E_COMPOSITION=1` 就開組合模式。
  *
  * per-thread 底下只有 {@link RunningServe} 的 `url`、`home`、`close`；伺服器日誌照行交給 `log`。
  * 行程內的接縫（`createAgent`、`workspaceRootOf` 等 {@link RunServeOptions} 的測試鉤子）跨不了行程，給了就拋。
@@ -58,7 +57,6 @@ async function freePort(): Promise<number> {
   });
 }
 
-/** fixture 疊給 per-thread 的那一層 `--patch`：`env` 設了 `NEXUS_E2E_COMPOSITION=1` 就多開組合模式。 */
 export function processModelPatch(
   supervisor: string,
   env: Readonly<Record<string, string | undefined>>,

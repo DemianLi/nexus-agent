@@ -910,7 +910,6 @@ class SandboxSpawner(unittest.TestCase):
         )
 
     def test_runs_shutdown_cases_with_composition_on(self) -> None:
-        """出貨組態是 per-thread 加組合模式（#3967）：env 沒設時照組合模式關著跑、照樣綠，所以 env 要釘；`-t` 對到的支數也釘。"""
         steps = {s.get('name'): s for s in self.ci['jobs']['e2e-per-thread']['steps']}
         step = steps['per-thread 加組合模式跑收尾']
         self.assertEqual(step.get('if'), 'inputs.full && !cancelled()')
