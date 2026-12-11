@@ -61,6 +61,9 @@ import {
 import {
   NATIVE_LICENSES_SOURCE,
   RUST_STD_COPYRIGHT,
+  NATIVE_BINARIES,
+  NATIVE_PACKAGES,
+  REVIEWED_CRATE_LICENSES,
   SPAWNER_CRATES,
   SPAWNER_LICENSES_DIR,
   SPAWNER_LOCK,
@@ -82,6 +85,8 @@ import {
   smokeInstalledServe,
   strayProcesses,
 } from '../../../scripts/release/verify-packed-install.js';
+import { isPermissive } from '../../../scripts/gen-third-party-notices.js';
+import { COMPOSITION_BINARY_NAME, HOST_BINARY_NAME, SUPERVISOR_PATH } from './process-launcher.js';
 import { ROOT } from '../../../scripts/workspace-packages.js';
 
 describe('版號', () => {
@@ -317,10 +322,11 @@ function goodTree(root: string): void {
   put('node_modules/.pnpm/@vscode+ripgrep@1.18.0/node_modules/@vscode/ripgrep/lib/index.js', '');
   put(RG_BINARY, '');
   chmodSync(join(root, RG_BINARY), 0o755);
-  // 沙箱 spawner：x64 的 static-pie，連進去的 crate、C 函式庫與標準函式庫各有授權全文。
   mkdirSync(dirname(join(root, SPAWNER_PATH)), { recursive: true });
-  writeFileSync(join(root, SPAWNER_PATH), elf(62));
-  chmodSync(join(root, SPAWNER_PATH), 0o755);
+  for (const { path } of NATIVE_BINARIES) {
+    writeFileSync(join(root, path), elf(62));
+    chmodSync(join(root, path), 0o755);
+  }
   put(RUST_STD_COPYRIGHT, '<html></html>');
   for (const dir of runtimeLicenseDirs(readFileSync(join(ROOT, SPAWNER_LOCK), 'utf8'))) {
     put(`${SPAWNER_LICENSES_DIR}/${dir}/LICENSE-MIT`, 'MIT');
@@ -465,7 +471,14 @@ describe('產物樹的內容檢查', () => {
       () => chmodSync(join(root, RG_BINARY), 0o644),
       /內附的 rg 沒有執行權限/u,
     ],
-    ['缺沙箱 spawner', () => rmSync(join(root, SPAWNER_PATH)), /沙箱 spawner 的執行檔不在/u],
+    ...NATIVE_BINARIES.map(
+      ({ path, label }) =>
+        [
+          `缺${label}`,
+          () => rmSync(join(root, path)),
+          new RegExp(`^${path} ${label} 的執行檔不在$`, 'mu'),
+        ] satisfies [string, () => void, RegExp],
+    ),
     [
       '沙箱 spawner 沒有執行權限',
       () => chmodSync(join(root, SPAWNER_PATH), 0o644),
@@ -475,6 +488,16 @@ describe('產物樹的內容檢查', () => {
       '沙箱 spawner 是別的架構',
       () => writeFileSync(join(root, SPAWNER_PATH), elf(183)),
       /沙箱 spawner ELF 的架構是 183，x64 應為 62/u,
+    ],
+    [
+      '監督行程是別的架構',
+      () => writeFileSync(join(root, 'native/nexus-supervisor'), elf(183)),
+      /監督行程 ELF 的架構是 183，x64 應為 62/u,
+    ],
+    [
+      '缺只有宿主用到的 crate 的授權全文',
+      () => rmSync(join(root, SPAWNER_LICENSES_DIR, 'ring-0.17.14'), { recursive: true }),
+      /ring-0\.17\.14 連進執行檔的 crate 缺授權全文/u,
     ],
     [
       '缺 musl 的授權原文',
@@ -623,12 +646,13 @@ describe('沙箱 spawner 的 crate 清單', () => {
   });
 
   it('同名多版本各一列，連進執行檔的目錄名帶版本', () => {
-    const text = `version = 4\n\n${block('nexus-sandbox-spawner', '0.0.0', ['libc'])}\n${block('syn', '2.0.1')}\n${block('syn', '3.0.1')}\n${block('libc', '0.2.1')}`;
+    const text = `version = 4\n\n${block('nexus-sandbox-spawner', '0.0.0', ['libc'])}\n${block('syn', '2.0.1')}\n${block('syn', '3.0.1')}\n${block('libc', '0.2.1')}\n${block('nexus-host', '0.0.0')}`;
     expect(lockedCrates(text)).toEqual([
       { name: 'nexus-sandbox-spawner', version: '0.0.0' },
       { name: 'syn', version: '2.0.1' },
       { name: 'syn', version: '3.0.1' },
       { name: 'libc', version: '0.2.1' },
+      { name: 'nexus-host', version: '0.0.0' },
     ]);
     expect(runtimeLicenseDirs(text)).toEqual(['libc-0.2.1']);
   });
@@ -644,42 +668,24 @@ describe('沙箱 spawner 的 crate 清單', () => {
     );
   });
 
-  it('只算 spawner 走得到的：repo 的 Cargo.lock 有宿主，名單裡沒有它', () => {
-    expect(lockedCrates(lock).map((entry) => entry.name)).toContain('nexus-host');
-    expect(names(lock).map((entry) => entry.split(' ')[0])).not.toContain('nexus-host');
-    // 宿主自己的相依（serde_json 與它帶進來的）在 lock 裡，也不進 spawner 的名單。
-    expect(lockedCrates(lock).map((entry) => entry.name)).toContain('serde_json');
-    expect(names(lock).map((entry) => entry.split(' ')[0])).not.toContain('serde_json');
-    expect(new Set(names(lock).map((entry) => entry.split(' ')[0]))).toEqual(
-      new Set(SPAWNER_CRATES.map((entry) => entry.name)),
-    );
+  it('兩個 package 走得到的都算，它們自己不算', () => {
+    const listed = names(lock).map((entry) => entry.split(' ')[0]);
+    for (const own of NATIVE_PACKAGES) {
+      expect(lockedCrates(lock).map((entry) => entry.name)).toContain(own);
+      expect(listed).not.toContain(own);
+    }
+    expect(listed).toContain('serde_json');
+    expect(new Set(listed)).toEqual(new Set(SPAWNER_CRATES.map((entry) => entry.name)));
   });
 
-  it('突變：只有宿主用到的 crate 加進 lock，spawner 的名單、授權目錄與核對都不變', () => {
-    const before = names(lock);
+  it('突變：宿主多用一個 crate，名單核對要報', () => {
     const mutated = depend(`${lock}\n${block('rand', '0.9.0')}`, 'nexus-host', 'rand');
-    expect(lockedCrates(mutated).map((entry) => entry.name)).toContain('rand');
-    expect(names(mutated)).toEqual(before);
-    expect(runtimeLicenseDirs(mutated)).toEqual(runtimeLicenseDirs(lock));
-    expect(spawnerCrateProblems(mutated)).toEqual([]);
+    expect(spawnerCrateProblems(mutated).join('\n')).toMatch(/有 rand，SPAWNER_CRATES 沒有/u);
   });
 
-  it('突變：宿主帶進連進執行檔的 crate 的另一版，spawner 的授權目錄與核對都不變', () => {
-    const version = lockedCrates(lock).find((entry) => entry.name === 'thiserror')?.version;
-    const mutated = depend(
-      `${lock.replace(/^ "thiserror",$/gmu, ` "thiserror ${version}",`)}\n${block('thiserror', '9.9.9')}`,
-      'nexus-host',
-      'thiserror 9.9.9',
-    );
-    expect(lockedCrates(mutated).filter((entry) => entry.name === 'thiserror')).toHaveLength(2);
-    expect(runtimeLicenseDirs(mutated)).toEqual(runtimeLicenseDirs(lock));
-    expect(names(mutated)).toEqual(names(lock));
-    expect(spawnerCrateProblems(mutated)).toEqual([]);
-  });
-
-  it('dependencies 帶版本的照版本走：宿主用的另一版不算進來', () => {
+  it('dependencies 帶版本的照版本走：沒人用的另一版不算進來', () => {
     const text = [
-      block('nexus-host', '0.0.0', ['nexus-sandbox-spawner', 'syn 3.0.1']),
+      block('nexus-host', '0.0.0', ['nexus-sandbox-spawner']),
       block('nexus-sandbox-spawner', '0.0.0', ['syn 2.0.1']),
       block('syn', '2.0.1', ['unicode-ident']),
       block('syn', '3.0.1'),
@@ -688,9 +694,11 @@ describe('沙箱 spawner 的 crate 清單', () => {
     expect(names(text)).toEqual(['syn 2.0.1', 'unicode-ident 1.0.0']);
   });
 
-  it('dependencies 指到不存在的 crate、或 lock 裡沒有 spawner，就停', () => {
-    expect(() => spawnerLockedCrates(block('nexus-sandbox-spawner', '0.0.0', ['ghost']))).toThrow(
-      /dependencies 有 ghost，找不到/u,
+  it('dependencies 指到不存在的 crate、或 lock 裡缺了任一個 package，就停', () => {
+    const both = `${block('nexus-sandbox-spawner', '0.0.0', ['ghost'])}\n${block('nexus-host', '0.0.0')}`;
+    expect(() => spawnerLockedCrates(both)).toThrow(/dependencies 有 ghost，找不到/u);
+    expect(() => spawnerLockedCrates(block('nexus-sandbox-spawner', '0.0.0'))).toThrow(
+      /沒有 nexus-host/u,
     );
     expect(() => spawnerLockedCrates(block('libc', '0.2.1'))).toThrow(
       /沒有 nexus-sandbox-spawner/u,
@@ -711,12 +719,21 @@ describe('沙箱 spawner 的 crate 清單', () => {
     ]);
   });
 
-  it('連進執行檔的都是寬鬆授權', () => {
-    expect(SPAWNER_CRATES.filter((entry) => entry.runtime).map((entry) => entry.license)).toEqual([
-      'MIT OR Apache-2.0',
-      'MIT OR Apache-2.0',
-      'MIT OR Apache-2.0',
-      'MIT OR Apache-2.0',
+  it('連進執行檔的都是寬鬆授權，或是逐顆審過的那幾個', () => {
+    const rejected = SPAWNER_CRATES.filter(
+      (entry) => entry.runtime && !isPermissive(entry.license),
+    );
+    expect(new Map(rejected.map((entry) => [entry.name, entry.license]))).toEqual(
+      REVIEWED_CRATE_LICENSES,
+    );
+  });
+
+  it('執行檔的位置跟啟動器找的位置一致（#3956）', () => {
+    expect(NATIVE_BINARIES.map((binary) => binary.path)).toEqual([
+      SPAWNER_PATH,
+      SUPERVISOR_PATH,
+      join(dirname(SUPERVISOR_PATH), HOST_BINARY_NAME),
+      join(dirname(SUPERVISOR_PATH), COMPOSITION_BINARY_NAME),
     ]);
   });
 });
@@ -1205,6 +1222,13 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
       ']',
       '',
       '[[package]]',
+      'name = "nexus-host"',
+      'version = "0.0.0"',
+      'dependencies = [',
+      ' "nexus-sandbox-spawner",',
+      ']',
+      '',
+      '[[package]]',
       'name = "syn"',
       'version = "2.0.1"',
       `checksum = "${'b'.repeat(64)}"`,
@@ -1217,7 +1241,7 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
 
     beforeEach(() => {
       mkdirSync(dirname(binary()), { recursive: true });
-      writeFileSync(binary(), elf(62));
+      for (const { path } of NATIVE_BINARIES) writeFileSync(join(root, path), elf(62));
       mkdirSync(join(root, SPAWNER_LICENSES_DIR, 'libc-0.2.191'), { recursive: true });
       writeFileSync(join(root, SPAWNER_LICENSES_DIR, 'libc-0.2.191/LICENSE-MIT'), 'MIT');
       mkdirSync(dirname(join(root, RUST_STD_COPYRIGHT)), { recursive: true });
@@ -1258,11 +1282,20 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
       expect(byPurl.get('pkg:generic/musl@1.2.5')).toMatchObject({
         licenses: [{ license: { id: 'MIT' } }],
       });
+      for (const name of ['nexus-supervisor', 'nexus-host', 'nexus-composition']) {
+        expect(byPurl.get(`pkg:generic/${name}@0.0.0`)).toMatchObject({
+          type: 'application',
+          hashes: [{ alg: 'SHA-256', content: sha256(join(root, 'native', name)) }],
+        });
+      }
       expect([...byPurl.keys()].filter((purl) => !purl.startsWith('pkg:npm/'))).toEqual([
         'pkg:cargo/libc@0.2.191',
         'pkg:generic/llvm-libunwind@22.1.8',
         'pkg:generic/musl@1.2.5',
+        'pkg:generic/nexus-composition@0.0.0',
+        'pkg:generic/nexus-host@0.0.0',
         'pkg:generic/nexus-sandbox-spawner@0.0.0',
+        'pkg:generic/nexus-supervisor@0.0.0',
         'pkg:generic/rust-std@1.98.1',
       ]);
     });
@@ -1280,6 +1313,15 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
       expect(() =>
         buildSbom(root, { ...options, spawnerLock: cargoLock.replace(/^checksum = .*$/mu, '') }),
       ).toThrow(/pkg:cargo\/libc@0\.2\.191 在 .* 裡沒有 checksum/u);
+    });
+
+    it('產物帶宿主、Cargo.lock 卻沒有 nexus-host：拋錯', () => {
+      expect(() =>
+        buildSbom(root, {
+          ...options,
+          spawnerLock: cargoLock.replace('name = "nexus-host"', 'name = "other-host"'),
+        }),
+      ).toThrow(/沒有 nexus-host/u);
     });
 
     it('SBOM 與產物相同不報；npm 那一側不把 cargo 元件當成閉包外的', () => {
@@ -1344,6 +1386,27 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
         () => writeFileSync(binary(), elf(62, { tail: 'x' })),
         [`SBOM 記的 ${SPAWNER_PATH} 的 SHA-256 跟產物裡的執行檔對不上`],
       ],
+      ...['nexus-supervisor', 'nexus-host', 'nexus-composition'].map(
+        (
+          name,
+        ): [
+          string,
+          (bom: ReturnType<typeof buildSbom>) => ReturnType<typeof buildSbom>,
+          () => void,
+          string[],
+        ] => [
+          `SBOM 漏了 ${name}`,
+          (bom) => without(bom, `pkg:generic/${name}@0.0.0`),
+          () => {},
+          [`SBOM 漏了產物裡的 pkg:generic/${name}`],
+        ],
+      ),
+      [
+        '宿主被換過',
+        (bom) => bom,
+        () => writeFileSync(join(root, 'native/nexus-host'), elf(62, { tail: 'x' })),
+        ['SBOM 記的 native/nexus-host 的 SHA-256 跟產物裡的執行檔對不上'],
+      ],
       [
         '認不得的 purl',
         (bom) => ({
@@ -1369,7 +1432,7 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
         spawnSync(process.execPath, ['-e', script], { cwd: root, encoding: 'utf8' });
       const bom = buildSbom(root, options);
       write(bom);
-      expect([run().status, run().stdout.trim()]).toEqual([0, '一致：9 顆']);
+      expect([run().status, run().stdout.trim()]).toEqual([0, '一致：12 顆']);
       write(without(bom, 'pkg:cargo/libc@0.2.191'));
       expect([run().status, run().stdout.trim()]).toEqual([
         1,

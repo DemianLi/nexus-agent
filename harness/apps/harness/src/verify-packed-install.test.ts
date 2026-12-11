@@ -29,7 +29,6 @@ import {
   headerProblems,
   homepageProblems,
   installedGrepProblems,
-  compositionBinaryProblems,
   perThreadChildrenProblems,
   ripgrepDisclosureProblems,
   serveOutputProblems,
@@ -41,6 +40,7 @@ import {
   spawnerLockProbe,
   spawnerLockProblems,
   stampProblems,
+  supervisorProblems,
   versionProblems,
 } from '../../../scripts/release/verify-packed-install.js';
 import {
@@ -54,71 +54,55 @@ import { isAlive, readPidFile, signalPid } from '@nexus/core/src/test-pids.fixtu
 const ok = { status: 0, stdout: '', stderr: '' };
 
 describe('步驟 7：per-thread 的子行程', () => {
-  const lib = '/opt/nexus/lib';
-  const front = `/usr/bin/node ${lib}/front-process.js --port 0`;
-  const conversation = `/usr/bin/node ${lib}/conversation-process.js --socket /run/a.sock`;
+  const root = '/opt/nexus';
+  const front = `/usr/bin/node ${root}/lib/front-process.js --port 0`;
+  const conversation = `/usr/bin/node ${root}/lib/conversation-process.js --socket /run/a.sock`;
+  const host = `${root}/native/nexus-host --plugins /home/p.json --socket /run/host.sock`;
+  const composition = `${root}/native/nexus-composition --socket /run/c.sock`;
+  const all = [host, front, conversation, composition];
 
-  it('前台與對話行程都跑著，而且是安裝樹裡的那兩支：不報', () => {
-    expect(perThreadChildrenProblems([front, conversation, '/opt/native/nexus-host'], lib)).toEqual(
-      [],
-    );
+  it('開著：宿主、組合行程、前台與對話行程都跑著安裝樹裡的那幾支，不報', () => {
+    expect(perThreadChildrenProblems(all, root, true)).toEqual([]);
   });
 
-  it('少一支就報那一支；別處的同名入口不算', () => {
-    expect(perThreadChildrenProblems([front], lib)).toEqual([
-      expect.stringContaining(`${lib}/conversation-process.js`),
-    ]);
+  it.each([
+    ['宿主', host, `${root}/native/nexus-host`],
+    ['組合行程', composition, `${root}/native/nexus-composition`],
+    ['前台', front, `${root}/lib/front-process.js`],
+    ['對話行程', conversation, `${root}/lib/conversation-process.js`],
+  ])('少了%s就報那一支', (_label, line, path) => {
     expect(
       perThreadChildrenProblems(
-        [front, `/usr/bin/node /elsewhere/lib/conversation-process.js`],
-        lib,
+        all.filter((other) => other !== line),
+        root,
+        true,
       ),
-    ).toHaveLength(1);
-    expect(perThreadChildrenProblems([], lib)).toHaveLength(2);
+    ).toEqual([expect.stringContaining(path)]);
   });
 
-  it('給了組合行程的路徑：它沒跑著就報，跑著不報（#3419）', () => {
-    const composition = '/opt/native/nexus-composition';
-    const running = [front, conversation, `${composition} --socket /run/c.sock`];
-    expect(
-      perThreadChildrenProblems(running, lib, { path: composition, expectRunning: true }),
-    ).toEqual([]);
-    expect(
-      perThreadChildrenProblems([front, conversation], lib, {
-        path: composition,
-        expectRunning: true,
-      }),
-    ).toEqual([expect.stringContaining(composition)]);
+  it('別處的同名執行檔與入口不算', () => {
+    const elsewhere = [
+      '/elsewhere/native/nexus-host',
+      '/elsewhere/native/nexus-composition',
+      '/usr/bin/node /elsewhere/lib/front-process.js',
+      '/usr/bin/node /elsewhere/lib/conversation-process.js',
+    ];
+    expect(perThreadChildrenProblems(elsewhere, root, true)).toHaveLength(4);
   });
 
   it('開關關著：組合行程沒在跑不報，跑著就報（#3425）', () => {
-    const composition = '/opt/native/nexus-composition';
-    expect(
-      perThreadChildrenProblems([front, conversation], lib, {
-        path: composition,
-        expectRunning: false,
-      }),
-    ).toEqual([]);
-    expect(
-      perThreadChildrenProblems([front, conversation, `${composition} --socket /run/c.sock`], lib, {
-        path: composition,
-        expectRunning: false,
-      }),
-    ).toEqual([expect.stringContaining('開關關著')]);
+    expect(perThreadChildrenProblems([host, front, conversation], root, false)).toEqual([]);
+    expect(perThreadChildrenProblems(all, root, false)).toEqual([
+      expect.stringContaining('開關關著'),
+    ]);
   });
 
-  it('打包少了 nexus-composition：監督行程旁邊沒有就報（#3419）', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'verify-composition-'));
-    try {
-      const supervisor = join(dir, 'nexus-supervisor');
-      expect(compositionBinaryProblems(supervisor)).toEqual([
-        expect.stringContaining('nexus-composition'),
-      ]);
-      writeFileSync(join(dir, 'nexus-composition'), '');
-      expect(compositionBinaryProblems(supervisor)).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  it('serve 要換成安裝樹裡的監督行程；還是 node、或別處的監督行程就報（#3956）', () => {
+    expect(supervisorProblems(`${root}/native/nexus-supervisor --run-dir /r`, root)).toEqual([]);
+    expect(supervisorProblems('/usr/bin/node /opt/nexus/lib/serve.js', root)).toHaveLength(1);
+    expect(
+      supervisorProblems('/elsewhere/native/nexus-supervisor --run-dir /r', root),
+    ).toHaveLength(1);
   });
 });
 
