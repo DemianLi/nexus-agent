@@ -2290,6 +2290,24 @@ mod calls {
             );
         }
 
+        #[test]
+        fn 列關掉反問時_open_開反問也不帶反問能力() {
+            let fake = asking();
+            let (_host, socket) = host("mcp-row-no-elicitation");
+            let mut stream = connect(&socket);
+            let mut payload: Value = serde_json::from_str(&asking_server(fake.port, true)).unwrap();
+            payload["server"]["elicitation"] = json!(false);
+            open_with(&mut stream, 1, &payload.to_string());
+            call_params(
+                &mut stream,
+                2,
+                1,
+                &json!({ "name": "ask", "arguments": {} }),
+            );
+            let result = result_of(&mut stream, 2);
+            assert_eq!(result["content"][0]["text"], "沒問", "{result}");
+        }
+
         /// 等答時宿主被殺：補起的宿主上沒有舊的綁定編號，帶著它送第二輪會被拒，server 收不到；
         /// 重新 `open` 之後，帶答案與原本那份 `requestState` 的第二輪經新的綁定送到 server，拿到最終結果。
         #[test]
