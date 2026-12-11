@@ -94,6 +94,8 @@ struct Options {
     composition: Option<PathBuf>,
     /// 最先起的幾個前台不連進來，依序直接以這些碼結束（[`Harness::front_exits_next_with`]）；不是空的，`Harness::start` 就不等前台連進來。
     front_exits: Vec<i32>,
+    /// `--front`；`None` 是 `fake_front`。給了就不等前台連進來。
+    front: Option<PathBuf>,
     write_roots: Vec<&'static str>,
     shared_write: Option<&'static str>,
     /// 假對話行程的 `--log-dir`：測試目錄底下的名字。它在規則底下跑，要寫得進去就得是 `write_roots` 之一。
@@ -117,6 +119,7 @@ impl Default for Options {
             env: Vec::new(),
             composition: None,
             front_exits: Vec::new(),
+            front: None,
             write_roots: Vec::new(),
             shared_write: None,
             log_dir: None,
@@ -153,7 +156,7 @@ impl Harness {
         cmd.arg("--run-dir").arg(dir.join("run"));
         cmd.arg("--audit").arg(dir.join("audit.jsonl"));
         cmd.arg("--front")
-            .arg(example("fake_front"))
+            .arg(options.front.clone().unwrap_or_else(|| example("fake_front")))
             .arg("--front-arg")
             .arg(dir.join("front.sock"))
             .arg("--front-arg")
@@ -247,7 +250,7 @@ impl Harness {
             answer_stop_admission: options.answer_stop_admission,
             front_token: Vec::new(),
         };
-        if options.front_exits.is_empty() {
+        if options.front_exits.is_empty() && options.front.is_none() {
             harness.accept_front();
         }
         harness
@@ -1010,6 +1013,63 @@ fn a_front_start_failure_after_the_front_was_up_restarts_it() {
         fronts[1].contains(&format!("\"exit_code\":{FRONT_EXIT_START}")),
         "{fronts:?}"
     );
+}
+
+fn assert_gave_up_starting_the_front(h: &mut Harness) {
+    assert_eq!(h.wait_exit().code(), Some(6));
+    assert_eq!(front_lines(h).len(), 5, "{:?}", front_lines(h));
+    assert!(
+        supervisor_stderr(h).contains("前台起好之前連續失敗 5 次，整台停機"),
+        "{}",
+        supervisor_stderr(h)
+    );
+}
+
+#[test]
+fn a_front_that_keeps_crashing_before_it_is_ready_stops_everything() {
+    let mut h = Harness::start(Options {
+        front_exits: vec![1; 5],
+        ..Options::default()
+    });
+    assert_gave_up_starting_the_front(&mut h);
+}
+
+#[test]
+fn a_front_that_cannot_start_after_one_crash_stops_everything() {
+    let mut h = Harness::start(Options {
+        front_exits: vec![
+            1,
+            FRONT_EXIT_START,
+            FRONT_EXIT_START,
+            FRONT_EXIT_START,
+            FRONT_EXIT_START,
+        ],
+        ..Options::default()
+    });
+    assert_gave_up_starting_the_front(&mut h);
+}
+
+#[test]
+fn a_front_that_cannot_be_spawned_stops_everything() {
+    let mut h = Harness::start(Options {
+        front: Some(PathBuf::from("/nonexistent/front")),
+        ..Options::default()
+    });
+    assert_gave_up_starting_the_front(&mut h);
+}
+
+#[test]
+fn a_front_that_dies_after_hello_but_before_ready_leaves_no_orphan() {
+    let mut h = Harness::start(Options::default());
+    let socket = h.up("a");
+    let conversation = logged_pid(&socket, "pid");
+    for _ in 0..4 {
+        h.front = None;
+        h.accept_front();
+    }
+    h.front = None;
+    assert_gave_up_starting_the_front(&mut h);
+    assert!(gone(conversation), "對話行程 {conversation} 還活著");
 }
 
 #[test]
