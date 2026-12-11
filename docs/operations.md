@@ -2226,7 +2226,7 @@ ExecStart=/usr/bin/node --max-old-space-size=2867 /opt/nexus-agent/current/lib/s
 
 # SIGTERM 是 serve 的一般停止要求（退出碼 0，收尾失敗是 1）。只送給主行程（KillMode=mixed）：單行程 serve 自己收完、
 # per-thread 的監督行程照它的順序收（先停收新請求、再對話行程、宿主、前台）。要求停止時，TimeoutStopSec 到了或主行程結束，cgroup 裡剩下的行程收到 SIGKILL（systemd.kill 手冊）。
-# 45 秒蓋得住 per-thread 預設旗標的最壞停機（32 秒，見下面說明）；單行程 serve 的收尾上限只有 5 秒，平常不會用到這麼久。
+# 45 秒蓋得住 per-thread 預設旗標的最壞停機（32 秒，開 composition 時 41 秒，見下面說明）；單行程 serve 的收尾上限只有 5 秒，平常不會用到這麼久。
 KillSignal=SIGTERM
 KillMode=mixed
 TimeoutStopSec=45
@@ -2252,7 +2252,7 @@ WantedBy=multi-user.target
   - 最壞情況是每一段都有一個行程不理 EOF、也不理 SIGTERM：有宿主、不成對時是 **5 ＋ 3 × (6 ＋ 3) ＝ 32 秒**；沒有宿主是 23 秒。
   - `process-model` 那一列開了 `composition` 時（出貨不開），監督行程每條對話起一對（組合行程加葉子），多一次梯度，最壞是 41 秒。
   - 這些是照程式算的，沒有量過；監督行程每段醒來的間隔沒有算進去（量級是毫秒到幾百毫秒）。45 秒蓋得住 32 秒與 41 秒。
-  - `harness/apps/harness/src/systemd-unit.test.ts` 讀單元檔那一段，以及 `harness/native/sandbox-spawner/src/supervisor/args.rs` 的三個預設值。`TimeoutStopSec` 不大於單行程的 5 秒，或不大於監督行程不成對的最壞值，測試就紅。
+  - `harness/apps/harness/src/systemd-unit.test.ts` 讀單元檔那一段，以及 `harness/native/sandbox-spawner/src/supervisor/args.rs` 的三個預設值。`TimeoutStopSec` 不大於單行程的 5 秒，或不大於監督行程成對（開 `composition`）的最壞值，測試就紅。
 - **`KillMode=mixed`：`SIGTERM` 只給主行程。**
   - systemd 預設的 `KillMode=control-group` 會把停止訊號送給 cgroup 裡**每一個**行程。前台、對話行程、宿主會和監督行程同時收到 SIGTERM，監督行程的停機順序就被繞過。
   - `mixed` 是 SIGTERM 只給主行程（serve 或監督行程），SIGKILL 給 cgroup 裡剩下的全部。
