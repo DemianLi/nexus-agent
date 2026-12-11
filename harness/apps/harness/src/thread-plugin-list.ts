@@ -220,7 +220,7 @@ export interface ThreadPluginReader {
   liveBindings(threadId: string): readonly LiveRowBinding[] | undefined;
   /**
    * 綁上**別的行程**組裝的 thread：per-thread 的前台拿對話行程回報的 {@link liveBindings}，快照照樣列它。
-   * 沒給 `liveVersions` 就什麼也不做。
+   * 沒給 `liveVersions` 不維護表（快照沒有 `live`），但照樣讀一次磁碟、講該講的話、寫快照。
    *
    * @returns 放掉並重寫快照；呼叫第二次是空操作。
    */
@@ -377,7 +377,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   let latestRead: ThreadPluginList | undefined;
   /**
    * per-thread 的前台不組 thread、從不 `read()`：「已儲存」照這一刻磁碟上的那一份另讀。**讀清單的日誌由這裡講**：
-   * 對話行程不講（serve 給它的 `log`／`warn` 是空的，每個行程各講一次就是同一句 N 次），落盤開著時前台每次綁上、放掉時讀一次（落盤關掉就沒有 `liveVersions`，{@link ThreadPluginReader.bindElsewhere} 不做事，這幾句沒人講），
+   * 對話行程不講（serve 給它的 `log`／`warn` 是空的，每個行程各講一次就是同一句 N 次），前台每次綁上、放掉時讀一次，
    * 用的是同一套去重（讀的警告、未稽核的覆蓋層、掛不上的列、待重啟），同 `single` 每建一條 thread 讀一次。
    * 讀不起來就退回最近一次讀到的（前台是啟動那一份）。
    */
@@ -482,14 +482,13 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       return liveTable?.bindingsOf(threadId);
     },
     async bindElsewhere(threadId, bindings) {
-      if (liveTable === undefined) return async () => {};
-      const release = liveTable.bind(threadId, bindings);
+      const release = liveTable?.bind(threadId, bindings);
       await options.publishSnapshot?.(snapshotFor(await savedOnDisk()));
       let released = false;
       return async () => {
         if (released) return;
         released = true;
-        release();
+        release?.();
         await options.publishSnapshot?.(snapshotFor(await savedOnDisk()));
       };
     },

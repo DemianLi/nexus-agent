@@ -6,7 +6,11 @@
  */
 
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
+import { threadTitlePlugin } from './settings/thread-title.js';
 import { seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -307,26 +311,33 @@ describe('current：下一條新 thread 會拿到的就是這一版（#1442 PM �
 });
 
 describe('ThreadPluginReader.bindThread', () => {
-  function reader(env: NodeJS.ProcessEnv, published: PluginSnapshot[], logged: string[] = []) {
-    return loadDefaultPlugins({
-      serve: true,
-      env,
-      patches: [OPTIONAL_ROWS_PATCH],
-      warn: () => {},
-    }).then((startup) =>
+  function reader(
+    env: NodeJS.ProcessEnv,
+    published: PluginSnapshot[],
+    logged: string[] = [],
+    options: {
+      /** 落盤關掉的前台沒有版本鍵，serve 不給 `liveVersions`。 */
+      readonly persistenceOff?: boolean;
+      readonly patches?: readonly string[];
+      readonly startupRead?: Parameters<typeof createThreadPluginList>[0]['startupRead'];
+    } = {},
+  ) {
+    const patches = [OPTIONAL_ROWS_PATCH, ...(options.patches ?? [])];
+    return loadDefaultPlugins({ serve: true, env, patches, warn: () => {} }).then((startup) =>
       createThreadPluginList({
-        load: (warn) =>
-          loadDefaultPlugins({ serve: true, env, patches: [OPTIONAL_ROWS_PATCH], warn }),
+        load: (warn) => loadDefaultPlugins({ serve: true, env, patches, warn }),
         startup,
         trialDropped: [],
         audit: { live: false },
-        startupRead: [],
+        startupRead: options.startupRead ?? [],
         log: (line) => logged.push(line),
         now: () => AT,
         publishSnapshot: (snapshot) => {
           published.push(snapshot);
         },
-        liveVersions: { sign: (signature) => hmacHashOf(signature, KEY) },
+        ...(options.persistenceOff !== true && {
+          liveVersions: { sign: (signature: string) => hmacHashOf(signature, KEY) },
+        }),
       }),
     );
   }
@@ -421,5 +432,42 @@ describe('ThreadPluginReader.bindThread', () => {
     expect(logged.filter((line) => line.includes('no-such-row'))).toEqual([
       '[清單] patch：找不到 id 為 "no-such-row" 的條目，這一條跳過。',
     ]);
+  });
+
+  it('bindElsewhere：落盤關掉也照樣讀磁碟，待重啟、掉列、未稽核覆蓋層各講一次，快照照寫、沒有 live（#2529）', async () => {
+    const h = home();
+    const overlay = join(temps.tempDir('nexus-live-overlay-', { mode: 0o700 }), 'later.patch.yml');
+    writeFileSync(overlay, '[]\n');
+    const published: PluginSnapshot[] = [];
+    const logged: string[] = [];
+    const list = await reader(h.env, published, logged, {
+      persistenceOff: true,
+      patches: [overlay],
+      startupRead: [threadTitlePlugin],
+    });
+    const startup = await loadDefaultPlugins({
+      serve: true,
+      env: h.env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: () => {},
+    });
+    const bindings = liveBindingsOf({ loaded: startup, plugins: startup.plugins }, []);
+    const before = logged.length;
+    writeFileSync(
+      overlay,
+      "- id: thread-title\n  config:\n    maxWords: 3\n    maxBytes: 40\n- id: todo\n  config:\n    allowParallelInProgress: '不是布林'\n",
+    );
+    const first = await list.bindElsewhere('t1', bindings);
+    const second = await list.bindElsewhere('t2', bindings);
+    await first();
+    await second();
+    const added = logged.slice(before);
+    expect(
+      added.filter((line) => line.includes('「thread-title」改了，已儲存，待重啟')),
+    ).toHaveLength(1);
+    expect(added.filter((line) => line.startsWith('[清單] 這一列沒掛上'))).toHaveLength(1);
+    expect(added.filter((line) => line.startsWith('[清單] 有未稽核的覆蓋層'))).toHaveLength(1);
+    expect(published).toHaveLength(4);
+    expect(published.at(-1)?.rows.every((row) => !('live' in row))).toBe(true);
   });
 });
