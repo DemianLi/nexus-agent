@@ -291,6 +291,24 @@ describe('mountServer：宣告了 sandbox 的 stdio 列走宿主時誰包沙箱�
     expect(side.opened).toHaveLength(1);
   });
 
+  it('宿主列的取用被拒（葉子沒接上內核的授權）：收成警告、不拋，沙箱與守衛也不再要', async () => {
+    const side = hostSide(false);
+    const t = fakeThread({ [MCP_HOST_BRIDGE_SERVICE]: side.bridge });
+    await mountServer(t.thread, sandboxed, {
+      [MCP_HOST_ROW_SERVICE]: {
+        forThread: () => {
+          side.asked.push(MCP_HOST_ROW_SERVICE);
+          return Promise.reject(new Error('denied: 沒有授權'));
+        },
+      },
+      [MCP_SANDBOX_SERVICE]: side.handle(MCP_SANDBOX_SERVICE, undefined),
+    });
+    expect(side.asked).toEqual([MCP_HOST_ROW_SERVICE]);
+    expect(side.opened).toEqual([]);
+    expect(t.warnings).toHaveLength(1);
+    expect(t.warnings[0]).toContain('denied: 沒有授權');
+  });
+
   it('宿主列標了 sandboxedByHost、沒有門面：不連線、交出警告，不向池要、也不自己連', async () => {
     const side = hostSide(true);
     const t = fakeThread();

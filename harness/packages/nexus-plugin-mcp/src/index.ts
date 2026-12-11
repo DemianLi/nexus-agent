@@ -328,19 +328,20 @@ export async function mountServer(
   });
   // 掛了 `MCP_HOST_ROW_SERVICE`（per-thread，#3000）就經宿主：連線在宿主那邊，整台一份；這一側向宿主門面 `open` 一份綁定，其餘（工具、核准、資源）照舊。
   // 門面由 harness 給：thread 組裝時是接著宿主的那一個；啟動時的試組（前台與對話行程都有）給的是不連線的門面，`open` 當場回空清單，只驗這一列的設定。
-  const hostRow = await hosts[MCP_HOST_ROW_SERVICE]?.forThread(thread);
   const hostBridge = thread.services.get(MCP_HOST_BRIDGE_SERVICE) as HostCaller | undefined;
-  const throughHost = hostRow !== undefined && hostBridge !== undefined;
   // 包裝在連線、池之前：之後就是一條 command 換過的 stdio 設定，後面的路徑不必知道沙箱。宿主自己包的列（組合模式）這裡不包，走不了宿主就不連。
+  // 宿主列的取用也在這裡：被拒（例如葉子沒接上內核的授權）同包不了，收成警告。
+  let row: McpHostRowBuilder | undefined;
   let config: McpConfig;
   try {
-    if (hostRow?.sandboxedByHost !== true) {
+    row = await hosts[MCP_HOST_ROW_SERVICE]?.forThread(thread);
+    if (row?.sandboxedByHost !== true) {
       config = await wrapStdio(
         declared,
         await hosts[MCP_SANDBOX_SERVICE]?.forThread(thread),
         await hosts[MCP_GUARD_SERVICE]?.forThread(thread),
       );
-    } else if (throughHost) {
+    } else if (hostBridge !== undefined) {
       config = declared;
     } else {
       throw new Error('這一列的沙箱與守衛由宿主包，沒有宿主門面就不連線');
@@ -349,6 +350,8 @@ export async function mountServer(
     unreachable(thread, declared, error);
     return;
   }
+  const hostRow = row;
+  const throughHost = hostRow !== undefined && hostBridge !== undefined;
   // 有人可以回答才宣告 elicitation 能力；沒人提供 channel 就是沒有答題者（同 ask-user，#669）。
   const channel = thread.services.get(CHANNEL_SERVICE) as ApprovalChannel | undefined;
   const elicitation = config.elicitation && channel?.kind === 'human';
