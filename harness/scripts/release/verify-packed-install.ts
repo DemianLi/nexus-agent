@@ -42,6 +42,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -644,6 +645,25 @@ export async function verifyPackedInstall(
 
     // 7. per-thread
     if (process.platform === 'linux') {
+      // 暫時的突變實跑，下一個 commit 還原：依序拿掉一支，靜態檢查與 per-thread 都要報。
+      for (const [index, name] of [
+        'nexus-supervisor',
+        'nexus-host',
+        'nexus-composition',
+      ].entries()) {
+        const binary = join(root, 'native', name);
+        const mutated = join(scratch, `m${String(index)}`);
+        mkdirSync(mutated);
+        renameSync(binary, `${binary}.off`);
+        const found = [
+          ...collectPayloadViolations(root, { nativeSuffix: platform }).map(
+            (violation) => `${violation.path}：${violation.message}`,
+          ),
+          ...(await smokeInstalledPerThread(root, work, mutated, true)),
+        ];
+        renameSync(`${binary}.off`, binary);
+        problems.push(...found.map((problem) => `突變（拿掉 ${name}）：${problem.slice(0, 300)}`));
+      }
       for (const composition of [true, false]) {
         problems.push(
           ...(await smokeInstalledPerThread(root, work, scratch, composition)).map(
