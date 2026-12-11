@@ -1156,7 +1156,7 @@ async function startServer(
       serve: true,
       env,
       ...(invocation.patches !== undefined && { patches: invocation.patches }),
-      // 讀清單的警告前台起動時講過，之後落盤開著時由前台綁上時講（`thread-plugin-list.ts` 的 `bindElsewhere`）：對話行程不講。
+      // 讀清單的警告前台起動時講過，之後由前台綁上時講（`thread-plugin-list.ts` 的 `bindElsewhere`）：對話行程不講。
       ...(options.conversation !== undefined && { warn: () => {} }),
     },
     { tree: root.tree },
@@ -1430,7 +1430,7 @@ async function startServer(
       startupReadEffect:
         '這一列在每個對話行程起動時讀一次：之後起來的對話行程用新值，已經起著的（含預熱池）照舊，要全部生效就重啟 serve',
     }),
-    // 讀清單的日誌歸前台講（`bindElsewhere`，落盤開著時）：對話行程各講一次就是同一句 N 次。
+    // 讀清單的日誌歸前台講（`bindElsewhere`）：對話行程各講一次就是同一句 N 次。
     log: options.conversation === undefined ? log : () => {},
     warn: options.conversation === undefined ? warn : () => {},
     publishSnapshot: async (snapshot) => {
@@ -1439,7 +1439,8 @@ async function startServer(
     ...(liveVersionKey !== undefined && {
       liveVersions: { sign: (signature: string) => hmacHashOf(signature, liveVersionKey) },
     }),
-    ...(sessionLogDir !== undefined && options.conversation !== undefined && { liveVersions: {} }),
+    // 對話行程落盤關掉時也維護表：前台靠回報的列知道綁上了，才讀磁碟講話。
+    ...(options.conversation !== undefined && { liveVersions: {} }),
   });
   // per-thread 的前台：thread 組在對話行程裡，綁著哪幾列由 `front-plugins.ts` 問來、綁進這張表，快照照樣列。
   options.front?.plugins.bindWith((threadId, bindings) =>
