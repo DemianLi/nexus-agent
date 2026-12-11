@@ -618,15 +618,20 @@ function compositionMcpServers(context: LaunchContext): Readonly<Record<string, 
  * - **壞的 `.env` 在這裡就丟**（任何一層設了只有啟動環境能設的名字）：換成監督行程之後前台會丟同一個錯、起不來、被一直重起，
  *   在啟動器丟，錯誤直接出現在啟動的終端機上。
  */
-function proxyLaunchEnv(context: LaunchContext, home: string): LaunchEnvironment {
+function proxyLaunchEnv(
+  context: LaunchContext,
+  home: string,
+): { readonly launchEnv: LaunchEnvironment; readonly env: NodeJS.ProcessEnv } {
   const live = flagGroups(context.argv).some((group) => group.name === 'live');
-  if (!live) return processLaunchEnv(context.env);
-  return loadLaunchEnv({
+  if (!live) return { launchEnv: processLaunchEnv(context.env), env: context.env };
+  const env = { ...context.env };
+  const launchEnv = loadLaunchEnv({
     cwd: context.cwd ?? process.cwd(),
     home,
-    target: { ...context.env },
+    target: env,
     warn: () => {},
   });
+  return { launchEnv, env };
 }
 
 /**
@@ -670,19 +675,20 @@ export function launchProcessModel(context: LaunchContext): false {
   }
   const home = resolveHarnessHome(context.env);
   mkdirSync(home, { recursive: true, mode: 0o700 });
+  const proxied = proxyLaunchEnv(context, home);
   // 宿主的插件清單每次啟動照當下的環境重寫（整份歸 harness，`host-plugins-file.ts`）。
   writeHostPluginsFile(
     join(home, HOST_PLUGINS_FILE),
     hostPluginRows(
       context.env,
       context.cwd ?? process.cwd(),
-      proxyLaunchEnv(context, home),
+      proxied.launchEnv,
       composition === undefined
         ? undefined
         : {
             servers: compositionMcpServers(context),
             credentials: join(home, CREDENTIALS_FILE),
-            stdioHost: mcpStdioHost(context.env),
+            stdioHost: mcpStdioHost(proxied.env, proxied.launchEnv),
           },
     ),
   );

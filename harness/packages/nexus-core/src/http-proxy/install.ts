@@ -8,7 +8,7 @@
  *
  * ## 與 dsh 的差異
  *
- * - 只留三個出口：{@link installProxyFromEnvironment}、{@link proxyEnvironmentForChild}，以及給測試與結構檢查用的
+ * - 出口：{@link installProxyFromEnvironment}、{@link proxyEnvironmentForChild}、{@link proxyOverlayForChild}，以及給測試與結構檢查用的
  *   政策。dsh 另外兩個（`proxyRouteFor` 給網頁抓取工具、`clearedProxyEnv` 給回放測試的子行程）我們沒有使用者，
  *   哪天有，由那一次改動一起加（見 #746「不在這張」）。
  * - 放在 `@nexus/core` 而不是獨立套件：子行程那一層要讀「行程目前裝了哪份代理」，共用清洗函式住在 core。
@@ -180,9 +180,22 @@ async function installGlobalProxy(policy: ProxyPolicy): Promise<() => Promise<vo
  * @returns 要疊在子行程環境上的名字，`undefined` 表示移除；沒有代理生效時是空物件。
  */
 export function proxyEnvironmentForChild(): Readonly<Record<string, string | undefined>> {
-  const policy = active;
-  const inherited = inheritedProxyEnv;
-  if (policy === undefined || policy.source === 'none' || inherited === undefined) return {};
+  if (active === undefined || inheritedProxyEnv === undefined) return {};
+  return proxyOverlayForChild(active, inheritedProxyEnv);
+}
+
+/**
+ * {@link proxyEnvironmentForChild} 的不裝代理版本：給要替另一個行程算子行程環境的呼叫端。
+ *
+ * @param policy - 那個行程會裝的政策。
+ * @param inherited - 那個行程裝代理之前的環境。
+ * @returns 要疊在子行程環境上的名字，`undefined` 表示移除；政策不代理任何東西時是空物件。
+ */
+export function proxyOverlayForChild(
+  policy: ProxyPolicy,
+  inherited: Readonly<Record<string, string | undefined>>,
+): Readonly<Record<string, string | undefined>> {
+  if (policy.source === 'none') return {};
   const overlay: Record<string, string | undefined> = { NODE_USE_ENV_PROXY: '1' };
   for (const [field, names] of Object.entries(POLICY_ENV_NAMES)) {
     const resolved = policy[field as keyof typeof POLICY_ENV_NAMES];

@@ -494,6 +494,7 @@ describe('宿主', () => {
     const supervisor = join(dir, 'nexus-supervisor');
     await writeFile(supervisor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await writeFile(join(dir, 'nexus-host'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    await writeFile(join(dir, 'nexus-composition'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const patch = await patchFile(
       `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n${options.patch ?? ''}`,
     );
@@ -629,6 +630,30 @@ describe('宿主', () => {
     // 傳給 `execve` 的環境不能多出 `.env` 的任何值，不然監督行程與每個子行程都會繼承。
     expect(env).not.toHaveProperty('HTTPS_PROXY');
     expect(env).not.toHaveProperty('OTHER_VALUE');
+  });
+
+  it('launchProcessModel：組合模式帶 --live，stdio server 的父環境含 .env 的值與子行程代理旗標', async () => {
+    const { home, thrown } = await launchOnce({
+      argv: ['--live'],
+      patch: '    composition: true\n',
+      homeFiles: {
+        '.env': 'HTTPS_PROXY=http://envfile.corp.test:3128\nOTHER_VALUE=from-env-file\n',
+      },
+    });
+    expect(thrown).toBeUndefined();
+    expect(pluginsOf(home)).toMatchObject([
+      {
+        config: {
+          stdioHost: {
+            parentEnv: {
+              OTHER_VALUE: 'from-env-file',
+              HTTPS_PROXY: 'http://envfile.corp.test:3128',
+              NODE_USE_ENV_PROXY: '1',
+            },
+          },
+        },
+      },
+    ]);
   });
 
   it('launchProcessModel：行程環境的代理勝過 home 的 .env', async () => {

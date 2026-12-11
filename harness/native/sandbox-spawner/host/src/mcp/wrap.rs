@@ -7,7 +7,7 @@
 //! - 守衛（`--guard`）：不上沙箱。不是 Linux、沒有 spawner、`command` 不能執行、檔頭不是 `#!`／ELF 時不包、直接起。
 //!
 //! 主機事實（[`HostFacts`]）由啟動器寫進 `mcp` 那一列的 `stdioHost`，宿主不自己找 spawner、不自己猜 home；
-//! 沒有那一格時沙箱列拒絕、守衛列直接起、不疊父環境。`parentEnv`（啟動器在裝代理、讀 `.env` 之前清過的父環境）疊在範本的 `env` 底下。
+//! 沒有那一格時沙箱列拒絕、守衛列直接起、不疊父環境。`parentEnv`（啟動器算的清過的父環境）疊在範本的 `env` 底下。
 //!
 //! 包在 [`super::config::Server::parse`] 之前做：池的鍵含包過的 `command`／`args`。
 

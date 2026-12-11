@@ -13,7 +13,7 @@ import { access, constants, open, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, relative, resolve } from 'node:path';
 
-import { scrubbedParentEnv } from '@nexus/core';
+import { proxyOverlayForChild, resolveProxyPolicy, scrubbedParentEnv } from '@nexus/core';
 import type {
   McpGuardRequest,
   McpGuardWrapper,
@@ -21,6 +21,7 @@ import type {
   McpSandboxWrapper,
 } from '@nexus/plugin-mcp';
 
+import type { LaunchEnvironment } from './launch-env.js';
 import { SYSTEM_READABLE } from './git-sandbox.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { findSpawnerBinary } from './tool-launcher.js';
@@ -99,11 +100,21 @@ export interface McpStdioHost {
   readonly userHomes: readonly string[];
 }
 
-/** @param env - 啟動器看到的行程環境。 */
-export function mcpStdioHost(env: NodeJS.ProcessEnv): McpStdioHost {
+/**
+ * @param env - 對話行程起 stdio server 時會看到的環境（帶 `--live` 時含 `.env` 的值），還沒裝代理。
+ * @param launchEnv - 對話行程解代理政策用的那份啟動環境。
+ * @returns `parentEnv` 同對話行程裝了代理之後 {@link scrubbedParentEnv} 的結果。
+ */
+export function mcpStdioHost(env: NodeJS.ProcessEnv, launchEnv: LaunchEnvironment): McpStdioHost {
   const { binary, serveHome, userHomes } = productHost(env);
+  const parentEnv = scrubbedParentEnv(env);
+  const overlay = proxyOverlayForChild(resolveProxyPolicy(launchEnv).policy, env);
+  for (const [name, value] of Object.entries(overlay)) {
+    if (value === undefined) Reflect.deleteProperty(parentEnv, name);
+    else parentEnv[name] = value;
+  }
   return {
-    parentEnv: scrubbedParentEnv(env),
+    parentEnv,
     ...(binary !== undefined && { spawner: binary }),
     systemReadable: MCP_SYSTEM_READABLE,
     serveHome,
