@@ -186,7 +186,7 @@
 - 三套都用 `@fontsource-variable/*` 打包（OFL）。Geist／Geist Mono **打包 latin 子集**，Geist Mono 另加 **symbols2 子集**（方框字元 U+2500–259F，5.7 KB；程式碼的樹狀圖與框線，[#1512](https://github.com/DemianLi/nexus-agent/issues/1512)）：`web/src/styles/fonts.css` 只寫這三條 `@font-face`，不 import 套件入口（入口會帶進 cyrillic 等子集）；Noto Sans TC 照套件入口，自帶 unicode-range 切片。零外部請求。堆疊在 `solid-glass.overrides.css` 的 `@theme inline`，`font-stack.test.ts` 釘住堆疊順序與打包的三條子集。
 - 字級 UI 13、內文 14／23、tooltip 12、微標籤 11（`@theme` 的 `text-ui`／`text-body`／`text-tip`／`text-micro`）；**字重只用 400／500**（`semibold`、`bold` 落在 500）。
 - **只走這四階，不用 Tailwind 預設的 `text-xs`／`text-sm`**：`text-xs`（12／16）寫成 `text-tip`（尺寸與行高相同）；`text-sm`（14／20）寫成 `text-body`（字級相同、行高 23）。`ui/` 的 nexus 層照寫；vendor 的 SG 元件（名單在 `src/test/vendor-upstream.ts`）照 SG 原樣用 `text-sm`／`text-xs`，不改（Q8）。要用第五個尺寸，先在這裡加一階，不要寫任意值。
-- **根字級跟著使用者的設定**：`html`／`:root` 不設 `font-size`，瀏覽器與系統放大的字級直接生效；`markdown.css` 的標題、間距用 `em`，跟著它的父層。
+- **字級跟頁面縮放走**：`html`／`:root` 不設 `font-size`。字級 token（`web/src/index.css` 的 `--text-*`）是 px，所以字跟著瀏覽器的頁面縮放變大，不跟瀏覽器的預設字級。`markdown.css` 的標題、間距用 `em`，跟著它的父層。
 - **主次**：可以點的與當標題的小字用 `text-ui`（13），小字說明、附註、時間、計數用 `text-tip`（12），內文與本來就是 14 的按鈕、選單項用 `text-body`（14）。逐處怎麼判與護欄只在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「字級的主次」。`text-micro`（11）只用在程式碼區塊的語言標籤（`markdown.css` 的 `.md-code-lang` 用 `var(--text-micro)`）。
 
 **互動狀態**
@@ -315,7 +315,7 @@
 - **輸入框**：名稱「要說的話」（`<label for="prompt">`），送出的說明（平常「Enter 送出」，跑著時「Enter 排隊・⌘/Ctrl Enter 插話」，`features/composer/submit-mode.ts`）是 sr-only 的一段、掛在 `aria-describedby`。`/` 與 @ 選單開著時輸入框帶 `aria-controls`（清單）與 `aria-activedescendant`（目前那一項）。主按鈕的名稱是「送出」「排隊送出」「插話送出」「停止」之一，照 dsh 的 `primaryLabel`。
 - ❌ 的名稱「停止這一輪，不回答這些問題」（`aria-label` 與 tooltip 同一句），不加確認。
 - **tooltip 只是視覺**：Base UI 的 tooltip 不給 `role="tooltip"`、也不掛 `aria-describedby`，報讀器聽不到它。tooltip 的字不能帶 Trigger 名稱裡沒有的資訊，要聽到的寫進 `aria-label`（例：模型座「模型：X，從下一步生效，點開切換」）。
-- **原生 `title` 只能帶畫面上別處看得到的資訊**，多半與 `aria-label` 同一句：觸控與鍵盤看不到它，報讀器也不一定唸。例：右側欄分頁的 `title` 是完整路徑，面板裡看得到。
+- **原生 `title` 只能帶畫面上別處看得到的資訊**，多半與 `aria-label` 同一句：觸控與鍵盤看不到它，報讀器也不一定唸。例：右側欄分頁的 `title` 是完整路徑，面板裡看得到。現況有缺口，資訊只在 `title` 或 sr-only 裡：`features/plan/chip.tsx`（停用原因）、`features/transcript/transcript.tsx`（原因只在 sr-only）、`features/trace/turn-head.tsx` 與 `features/trace/subagent.tsx`（failure code）、`features/composer/agent-mention-chip.tsx`、`features/transcript/session-reference.tsx`。
 - **英文報讀字串全換中文**（Messages、Scroll to end、Question X of Y、Toggle Sidebar、Close、Sidebar、sonner 的 Notifications）。
 
 ## 9. 版面與 RWD
@@ -593,7 +593,7 @@ vendor 的 SG 元件不受外觀護欄檢查（vendor README「護欄放行」�
 - 持續動畫在畫面外與背景分頁停下，見 §7。
 
 **日期與時間**
-- 分組（今天、昨天、這週）照當地的日曆日算，用日期相減，不用毫秒除（夏令時間那天才不會差一天，`features/threads/groups.ts`）；顯示的格式器與分組用同一個瀏覽器時區。
+- 分組（今天、昨天、這週）照當地的日曆日算：取兩天的年月日、用 `Date.UTC` 相減再除一天的毫秒數，不拿兩個時間戳直接相減（夏令時間那天才不會差一天，`features/threads/groups.ts`）；顯示的格式器與分組用同一個瀏覽器時區。
 - 跟 serve 給的時刻比的倒數（嵌入版的換票提醒、狀態列的經過時間）用 serve 的時鐘換算（`shared/connection/server-clock.ts`），還沒有樣本才用瀏覽器的。
 - 兩個瞬間的差（例如「最近刪除」還剩幾天）用毫秒算就對。
 
