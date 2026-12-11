@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { createMcpGuardWrapper, createMcpSandboxWrapper, mcpGuardNotice } from './mcp-sandbox.js';
+import { processLaunchEnv } from './launch-env.js';
+import {
+  createMcpGuardWrapper,
+  createMcpSandboxWrapper,
+  mcpGuardNotice,
+  mcpStdioHost,
+} from './mcp-sandbox.js';
 import type { McpSandboxHost } from './mcp-sandbox.js';
 
 describe('createMcpSandboxWrapper', () => {
@@ -206,5 +212,36 @@ describe('createMcpGuardWrapper（#2197）', () => {
 
   it('包得了就不講', () => {
     expect(mcpGuardNotice(linux)).toBeUndefined();
+  });
+});
+
+describe('mcpStdioHost（組合模式交給宿主的主機事實）', () => {
+  it('父環境是清過的那一份；serve 的 home 照傳入的 env 解；系統讀根帶直譯器要的檔', () => {
+    const env = {
+      HOME: '/home/someone',
+      NEXUS_HOME: '/srv/home',
+      PATH: '/usr/bin',
+      DOCS_API_KEY: 'sk-0123456789',
+    };
+    const facts = mcpStdioHost(env, processLaunchEnv(env));
+    expect(facts.parentEnv).toMatchObject({ PATH: '/usr/bin', HOME: '/home/someone' });
+    expect(facts.parentEnv).not.toHaveProperty('DOCS_API_KEY');
+    expect(facts.userHomes[0]).toBe('/home/someone');
+    expect(facts.systemReadable).toContain('/etc/ssl/openssl.cnf');
+    expect(facts.parentEnv).not.toHaveProperty('NODE_USE_ENV_PROXY');
+  });
+
+  it('有代理政策時父環境帶 NODE_USE_ENV_PROXY，沒點名的協定帶解出來的值，使用者寫的原樣', () => {
+    const env = {
+      ALL_PROXY: 'http://all.corp.test:3128',
+      HTTPS_PROXY: 'http://tls.corp.test:3128',
+    };
+    const { parentEnv } = mcpStdioHost(env, processLaunchEnv(env));
+    expect(parentEnv).toMatchObject({
+      NODE_USE_ENV_PROXY: '1',
+      HTTP_PROXY: 'http://all.corp.test:3128',
+      HTTPS_PROXY: 'http://tls.corp.test:3128',
+      NO_PROXY: 'localhost,127.0.0.1,::1,[::1]',
+    });
   });
 });

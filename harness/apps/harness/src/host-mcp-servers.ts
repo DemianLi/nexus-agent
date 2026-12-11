@@ -9,6 +9,8 @@ const MCP_PLUGIN_NAME = '@nexus/plugin-mcp';
 export interface HostMcpServer {
   readonly server: Readonly<Record<string, unknown>>;
   readonly wrap?: 'sandbox' | 'guard';
+  /** `wrap: 'sandbox'` 才有：設定裡宣告的 `sandbox` 原樣，形狀由宿主驗。 */
+  readonly sandbox?: unknown;
 }
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -61,6 +63,6 @@ function hostMcpServer(config: Fields, cwd: string): HostMcpServer {
         }),
       },
     },
-    wrap: sandbox === undefined ? 'guard' : 'sandbox',
+    ...(sandbox === undefined ? { wrap: 'guard' } : { wrap: 'sandbox', sandbox }),
   };
 }

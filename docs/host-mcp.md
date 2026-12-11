@@ -21,7 +21,7 @@ per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-h
 
 ## 插件與服務
 
-`--plugins` 的一列 `{ "name": "mcp", "config": { "roots": <PEM 檔路徑>, "proxy"?: <代理政策>, "servers"?: <名字表>, "credentials"?: <受管憑證檔路徑> } }`。apply 時讀根憑證、建 HTTP 客戶端、
+`--plugins` 的一列 `{ "name": "mcp", "config": { "roots": <PEM 檔路徑>, "proxy"?: <代理政策>, "servers"?: <名字表>, "credentials"?: <受管憑證檔路徑>, "stdioHost"?: <起 stdio server 的主機事實> } }`。apply 時讀根憑證、建 HTTP 客戶端、
 起橋；expose 服務 `mcp/client`，兩個方法都是串流：
 
 | 方法 | payload | 塊 | 收尾 |
@@ -29,11 +29,11 @@ per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-h
 | `open` | `{ server: <下面〈設定〉的一列> 或 name: <servers 表裡的名字>, elicitation?: bool }`（兩個只能給一個） | 清單文件 `{"tools":[...],"instructions":"...","warning":...,"hidden":bool}` 切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`；之後工具要藏或放回來時送 `{"state":{"hidden":bool}}`，還沒送出去的只留最新的值 | 不收尾：一直掛著當綁定，取消或斷線時放掉 |
 | `call` | `{ open: <同一條連線上 open 的呼叫編號>, method, params: <JSON 文字> }` | server 回的結果切成的字串塊 | `{"chunks":n,"bytes":b}` |
 
-**只收名字（`servers` 表，#2699）**：`open{ name }` 由宿主查 `servers` 表，組合行程送不進任意的 command、網址或憑證。表是 `名字 → { server: <範本>, wrap?: "sandbox" | "guard" }`，名字照 `serverName` 的規則。
+**只收名字（`servers` 表，#2699）**：`open{ name }` 由宿主查 `servers` 表，組合行程送不進任意的 command、網址或憑證。表是 `名字 → { server: <範本>, wrap?: "sandbox" | "guard", sandbox?: { readable?, writable? } }`（`sandbox` 只跟 `wrap: "sandbox"` 一起），名字照 `serverName` 的規則。
 
 - 範本是〈設定〉那一列的成品形狀，只差憑證：`connection.headers.<名字>` 與 `connection.env.<名字>` 的值可以寫成 `{ credential: <名字>, prefix?: <前綴> }`（`prefix` 只有 header 有）。範本不收 `credentialHeaders`／`credentialEnv`：哪幾個是憑證由這個引用決定，不由送的人說。
 - 憑證在 `open` 當下才代入，值只取自 `credentials` 指的受管憑證檔（`credentials::Store`，同 serve 讀的那份格式與權限規則），**不讀環境變數**：TS 那邊憑證還能來自啟動環境與 `.env`，走名字的路徑上沒寫進受管檔的憑證，`open` 回指名那把憑證的錯，不悄悄換個來源。換憑證或改檔，下一次 `open` 就生效。代入後修頭尾空白、照 `redact::check_value` 檢查，成品交給**同一個** `Server::parse`：遮蔽器收哪些秘密、形狀檢查與池的鍵只有那一處。
-- 標了 `wrap` 的列（宣告了沙箱或守衛包裝）與範本形狀不對的列，在表裡是不能用：建表時印一行警告，插件照常起來；`open` 回 `service_error`，訊息指名那一列與原因，不連線。包裝還在對話行程那邊，搬進宿主歸 #2699 的下一步。名字不在表裡回 `bad_payload`。
+- `wrap` 只給 stdio 的列，宿主在 `open` 當下包（見下面〈stdio 的包裝〉）。`wrap` 或 `sandbox` 寫錯、http 的列帶 `wrap`、範本形狀不對的列，在表裡是不能用：建表時印一行警告，插件照常起來；`open` 回 `service_error`，訊息指名那一列與原因，不連線。包不了沙箱列（沒有沙箱、`command` 不能執行、路徑不合規）同樣是 `service_error`，訊息是 `servers.<name>：<原因>`。名字不在表裡回 `bad_payload`。
 - 宿主帶 `--mcp-composition-only` 時，宿主在 `mcp` 那一列的設定補上 `namesOnly: true`（清單檔裡寫的 `namesOnly: false` 會被蓋成 `true`；沒帶旗標時清單檔自己寫 `true` 也收，只會更嚴；不是物件的 `config` 照舊交給插件拒收）：整列 `server` 一律回 `bad_payload`。不帶（出貨預設）時兩條路都通，表是空的也行。
 
 **這一格是 JSON 文字**：`params`、清單文件、結果都是 JSON 序列化成的字串，不是宿主框裡的巢狀值。宿主的框有巢狀層數與大小上限，
@@ -77,8 +77,8 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 
 **葉子與表從哪來（#2699）**：
 
-- 啟動器（`process-launcher.ts`）開了 composition 時，把宿主清單 `mcp` 那一列多寫 `servers` 與 `credentials`：`servers` 取 serve 讀的同一組疊層裡每一列沒停用的 `@nexus/plugin-mcp`（`host-mcp-servers.ts`）。設定不在 TS 驗（宿主不 import 插件的值），由宿主的 `Server::parse` 驗與補預設，驗不過的列在宿主是不能用；搬進範本時只動這幾處：拿掉 `approval`，stdio 另外拿掉 `sandbox`（換成下一條的 `wrap`）、`command` 照 `PATH` 解成絕對路徑、相對的 `cwd` 照啟動器的 cwd 解、沒寫 `env` 時補 `env: {}`（宿主的範本要它是物件；zod 不補）。`credentials` 指 `<home>/.credentials.yaml`。沒開時兩格都不寫。
-- stdio 的列在 per-thread 下一律有包裝（宣告了 `sandbox` 標 `wrap: "sandbox"`，其餘標 `wrap: "guard"`），所以組合模式下 stdio 的 MCP 不能用：宣告了 `sandbox` 的在葉子就掉（葉子沒有沙箱介面，外掛的 `wrapStdio` 拋「這個宿主沒有沙箱」，不送 `mcp_open`）；其餘的送到宿主，`open` 回 `service_error`（`servers.<name> 不能用：這一列宣告了 guard 包裝…`）。http 的列照常。包裝搬進宿主之前都是這樣（demian 2026-12-08 核可）。
+- 啟動器（`process-launcher.ts`）開了 composition 時，把宿主清單 `mcp` 那一列多寫 `servers`、`credentials` 與 `stdioHost`：`servers` 取 serve 讀的同一組疊層裡每一列沒停用的 `@nexus/plugin-mcp`（`host-mcp-servers.ts`）。設定不在 TS 驗（宿主不 import 插件的值），由宿主的 `Server::parse` 驗與補預設，驗不過的列在宿主是不能用；搬進範本時只動這幾處：拿掉 `approval`，stdio 另外把 `sandbox` 從範本拿出來放在列上（下一條的 `wrap`）、`command` 照 `PATH` 解成絕對路徑、相對的 `cwd` 照啟動器的 cwd 解、沒寫 `env` 時補 `env: {}`（宿主的範本要它是物件；zod 不補）。`credentials` 指 `<home>/.credentials.yaml`。`stdioHost` 是宿主起 stdio server 要的主機事實（`mcp-sandbox.ts` 的 `mcpStdioHost`）：清過的父環境 `parentEnv`、`spawner`（找不到就不寫）、`systemReadable`、`serveHome`、`userHomes`。沒開時三格都不寫。
+- stdio 的列一律有 `wrap`（宣告了 `sandbox` 標 `sandbox`，其餘標 `guard`），由宿主照下面〈stdio 的包裝〉包。葉子的沙箱包裝這一格原樣交回（`compositionMcpInterface`）：葉子只送名字，缺這一格的話宣告了 `sandbox` 的列在葉子就掉、不送 `mcp_open`。前台起動後的試連不經這一格：前台用自己的沙箱包裝先包一次，包不起來的在前台就掉，見 [`operations.md`](operations.md)〈行程模型：`single` 與 `per-thread`〉。
 - 葉子（`conversation-process.ts`）的 MCP 插件拿到的宿主列只帶名字、憑證解析器只給佔位字串，`hostBridge` 的 `mcp/client` 換成經橋叫上面四個 method 的轉接（`composition-mcp-bridge.ts`）：葉子照舊讀清單上那一列的設定，但送出去的只有名字；憑證值不經葉子，葉子也不會退回自己直連。網址也不在葉子：葉子讀清單時（`plugin-config.ts` 的 `loadPluginConfig`，樹是 `LeafTree` 的那一次），`@nexus/plugin-mcp` 列的 `connection.url` 就換成占位值 `https://url-held-by-the-host.invalid/`（`composition-mcp-bridge.ts` 的 `withMcpUrlsHeldByHost`，#3865），之後留著的條目、插件與送進內核的列都是換過的；過不了外掛 schema 的網址換成照樣過不了的值，設定錯誤的判定不變。真網址只在啟動器寫給宿主的 `servers` 表裡。讀檔與解析的那一刻原文還在行程裡，換完就不留。開關關時不換。這幾個值跟 thread 物件無關，所以 `LeafTree` 換了 thread 物件也取得到。
 - 轉接的錯誤對照：橋寫不出去、組合行程沒連上宿主、`busy` → `host_unavailable`（`call` 遇到它在等待期內重試）；橋斷、`宿主斷線…` → `host_lost`（在跑的 `call` 不重送、結果不明；綁定由插件重新 `open`）；組合行程回 `unknown_method`（它沒帶 `--host-socket`，沒有這四個 method）→ `host_absent`（不重試）；綁定的 `mcp_watch` 收尾也當 `host_lost`。
 
@@ -174,7 +174,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 
 `pool.rs` 照 TS `pool.ts`：
 
-- **一份設定一份連線**，整個連線池共用。鍵是整份設定加實際的 elicitation 旗標，同 TS 的 `poolKey`：設定先照 zod 填好預設值，
+- **一份設定一份連線**，整個連線池共用。鍵是整份設定加實際的 elicitation 旗標，同 TS 的 `poolKey`：設定先照 zod 填好預設值，實際的旗標是 `open` 帶的 `elicitation` 而且那一列的 `elicitation` 沒關；組合模式起動時的試連一律帶 `true`，跟對話用同一份連線。
   數字一律當浮點數，物件的鍵照碼位排（`json::encode`）。省略一個欄位跟寫出它的預設值、`500` 跟 `500.0`、鍵的順序不同，都是同一份。
   `connection.headers` 寫了空物件跟沒寫是兩份，同 zod 的 `optional`。憑證值的指紋還沒做。
 - 舊的一份留到池關：不數使用者、不回收。
@@ -209,11 +209,11 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 
 ## stdio
 
-宿主收的是 TS 算好的成品（`harness/apps/harness/src/mcp-host-stdio-row.ts` 的 `hostStdioConnection`），不重算政策、不疊自己的環境：
+這一節的表是 `open{ server }`（整列，TS 的 `hostStdioConnection` 算好的成品：沙箱／守衛已經包好、`env` 是整份）收的形狀，宿主對它不重算政策、不疊自己的環境。走名字（`open{ name }`）的列由宿主包、疊 `stdioHost.parentEnv`，見〈stdio 的包裝〉：
 
 | 欄位 | 內容 |
 | --- | --- |
-| `command` | 必填，絕對路徑、不含 NUL。沙箱包過的話是包裝程式（`--exec`／`--guard`），包法與 `MCP_SYSTEM_READABLE` 留在 TS 一份。宿主只驗形狀。 |
+| `command` | 必填，絕對路徑、不含 NUL。沙箱包過的話是包裝程式（`--exec`／`--guard`）。宿主對這一格只驗形狀。 |
 | `args` | 字串陣列，預設空，不含 NUL。 |
 | `cwd` | 絕對路徑；省略就繼承宿主的工作目錄。 |
 | `env` | 必填，子行程的**整份**環境：TS 清過的父環境在前、設定的在後。宿主 `env_clear` 之後只放這一份。 |
@@ -244,6 +244,18 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
   - 子行程不在宿主那一組裡：終端機的 Ctrl-C、監督行程對宿主那一組送的訊號都打不到它；橋在宿主結束前跑完 `close`、連線的 guard 被 drop，起它的橋執行緒結束時（`PR_SET_PDEATHSIG` 殺領頭），或宿主結束時監督行程掃同 session 的行程時才會收。
 - 池的鍵：整份成品（含 `env` 的值）；換了憑證是另一份，`credentialEnv` 的順序與重複不影響。
 - 「哪幾個名字是憑證」由 `mcp-host-row-service.ts` 判斷：`env` 裡寫成 `{ credential }` 的名字進 `credentialEnv`，值是修過頭尾的憑證。
+
+### stdio 的包裝
+
+走名字的列（組合模式）由宿主在 `open` 當下、`Server::parse` 之前包（`host/src/mcp/wrap.rs`），所以池的鍵含包過的 `command`／`args`。語意照 `mcp-sandbox.ts` 的兩個包裝（組合模式關著時、前台起動後的試連、`single` 與不帶 `--composition` 的 CLI 仍用那一份）：
+
+- `env`：`stdioHost.parentEnv` 在底、範本的 `env` 疊上去。清單沒有 `stdioHost` 時不疊。`parentEnv` 由啟動器算，CLI 的組合模式由 CLI 自己算（都是 `mcp-sandbox.ts` 的 `mcpStdioHost`）：帶 `--live` 時含兩層 `.env` 的值，清洗後照代理政策疊 `proxyOverlayForChild`，跟對話行程 `hostStdioConnection` 給 stdio server 的父環境一樣（啟動器的 `TMPDIR` 只認行程環境的，不認 `.env` 的）。
+- `wrap: "sandbox"`：換成 spawner 的 `--exec`。讀根是 `systemReadable`、`command`、`cwd`、`readable`，寫根是 `writable`；`command` 不能執行的拒絕；宣告的路徑、`command`、`cwd` 先 realpath，包住使用者 home 或 serve 的 home、落在 serve 的 home 底下、不存在的都拒絕（`systemReadable` 裡包住 home 的那一項只是不給）。不是 Linux、沒有 spawner、清單沒有 `stdioHost` 就拒絕，不退回直接起。
+- `wrap: "guard"`：換成 spawner 的 `--guard`。不是 Linux、沒有 spawner、清單沒有 `stdioHost`、`command` 不能執行或檔頭不是 `#!`／ELF 時直接起。起動時的提示是前台的 `mcpGuardNotice`。
+- 相對的 `readable`／`writable` 照範本的 `cwd` 解，沒寫 `cwd` 照宿主的工作目錄：啟動器 `execve` 成監督行程、監督行程起宿主都不換目錄，所以是啟動 serve 的那個目錄。
+- 跟 TS 不同的地方：
+  - `--guard` 之後的 `command` 是啟動器解好的絕對路徑，不是設定裡的原字串。
+  - 主機事實是啟動時算一次寫進清單的；TS 的包裝每次包都重讀。
 
 ## 跟 TS 的差距
 
