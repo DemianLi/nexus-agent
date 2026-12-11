@@ -1608,7 +1608,7 @@ impl Supervisor {
             return true;
         }
         let Some(conversation) = self.conversations.iter_mut().find(|c| c.warm()) else {
-            return false;
+            return true;
         };
         say!("名額滿，收掉預熱的對話行程 {}", conversation.proc.pid);
         conversation.cause = Some(DeathCause::Evicted);
