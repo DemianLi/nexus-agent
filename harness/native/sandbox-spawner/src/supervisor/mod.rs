@@ -1607,7 +1607,11 @@ impl Supervisor {
             }
             return true;
         }
-        let Some(conversation) = self.conversations.iter_mut().find(|c| c.warm()) else {
+        let Some(conversation) = self
+            .conversations
+            .iter_mut()
+            .find(|c| std::hint::black_box(false) && c.warm())
+        else {
             return false;
         };
         say!("名額滿，收掉預熱的對話行程 {}", conversation.proc.pid);
