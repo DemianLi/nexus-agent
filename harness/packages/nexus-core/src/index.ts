@@ -330,6 +330,7 @@ export { trackHostExitChild } from './host-exit-children.js';
 export {
   installProxyFromEnvironment,
   proxyEnvironmentForChild,
+  proxyOverlayForChild,
   resolveProxyPolicy,
 } from './http-proxy/index.js';
 

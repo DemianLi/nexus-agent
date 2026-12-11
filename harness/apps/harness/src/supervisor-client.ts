@@ -47,8 +47,8 @@ export interface SupervisorClientOptions {
   readonly onUp?: (threadId: string, socket: string) => void;
   /** 一條 thread 的行程結束了；`socket` 是它原本聽的那個（表上沒有就是 `undefined`），前台用它收掉往那裡的連線。 */
   readonly onDown?: (threadId: string, cause: DeathCause, socket: string | undefined) => void;
-  /** 監督行程要停機：停收新的請求。回來之後就回 `admission-stopped`；沒給就收到時直接回。 */
-  readonly onStopAdmission?: () => void;
+  /** 監督行程要停機：停收新的請求。回來（回 Promise 的話等它落定，成敗都算）之後就回 `admission-stopped`；沒給就收到時直接回。 */
+  readonly onStopAdmission?: () => void | Promise<void>;
   readonly warn?: (message: string) => void;
 }
 
@@ -114,6 +114,11 @@ export class SupervisorClient {
     options.input.on('data', (chunk: Buffer) => this.#receive(chunk));
     options.input.once('end', () => this.#close());
     options.input.once('error', () => this.#close());
+  }
+
+  /** serve 起好、在聽了。 */
+  ready(): void {
+    this.#send({ type: 'ready' });
   }
 
   /** 這條 thread 的對話行程現在在哪個 socket 上；沒有就是 `undefined`。 */
@@ -340,10 +345,18 @@ export class SupervisorClient {
         this.#warn('[supervisor] 又收到一次 hello，略過');
         return;
       case 'stop-admission':
-        this.#onStopAdmission?.();
-        this.#send({ type: 'admission-stopped' });
+        void this.#stopAdmission();
         return;
     }
+  }
+
+  async #stopAdmission(): Promise<void> {
+    try {
+      await this.#onStopAdmission?.();
+    } catch (error: unknown) {
+      this.#warn(`[supervisor] 停准入失敗：${String(error)}`);
+    }
+    this.#send({ type: 'admission-stopped' });
   }
 
   #settle(threadId: string, outcome: EnsureOutcome): void {

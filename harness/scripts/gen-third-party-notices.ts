@@ -40,11 +40,12 @@ import parseSpdx from 'spdx-expression-parse';
 
 import {
   NATIVE_LICENSES_SOURCE,
+  NATIVE_BINARIES,
+  REVIEWED_CRATE_LICENSES,
   SPAWNER_CRATES,
   SPAWNER_LICENSES_DIR,
   SPAWNER_LOCK,
   SPAWNER_NATIVE_LIBS,
-  SPAWNER_PATH,
   rustChannel,
   spawnerCrateProblems,
   spawnerLockedCrates,
@@ -635,17 +636,15 @@ LGPL 3.0 的全文與它引用的 GPL 3.0 全文放在產物的 [\`licenses/LGPL
 `;
 }
 
-/**
- * 沙箱 spawner 那一段：`Cargo.lock` 裡 spawner 用得到的每一個外部 crate（宿主的不算），加上標準函式庫（版本取自 `rust-toolchain.toml`）。
- *
- * @throws `SPAWNER_CRATES` 跟 `Cargo.lock` 對不上、連進執行檔的 crate 不是寬鬆授權、`Cargo.lock` 有讀不出 name 或 version 的
- *   `[[package]]`，或 `rust-toolchain.toml` 讀不出 channel。
- */
 function renderSpawnerCrates(): string {
   const lock = readFileSync(join(ROOT, SPAWNER_LOCK), 'utf8');
   const problems = spawnerCrateProblems(lock);
   if (problems.length > 0) throw new Error(`gen-third-party-notices：${problems.join('\n')}`);
-  assertRuntimeLicenses(SPAWNER_CRATES.filter((entry) => entry.runtime));
+  assertRuntimeLicenses(
+    SPAWNER_CRATES.filter(
+      (entry) => entry.runtime && REVIEWED_CRATE_LICENSES.get(entry.name) !== entry.license,
+    ),
+  );
   const channel = rustChannel();
   const versions = new Map<string, string[]>();
   for (const entry of spawnerLockedCrates(lock)) {
@@ -664,6 +663,7 @@ function renderSpawnerCrates(): string {
     buildOnly.length === 0
       ? ''
       : `\n${buildOnly.map((entry) => `\`${entry.name}\`（${entry.license}）`).join('、')} 只在編譯期跑，程式碼不會連進執行檔。\n`;
+  const reviewed = `\n其中 ${[...REVIEWED_CRATE_LICENSES].map(([name, license]) => `\`${name}\`（${license}）`).join('、')} 的授權不在共用的寬鬆清單上，逐顆審過放行（[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)）。\n`;
   const native = SPAWNER_NATIVE_LIBS.map(
     (lib) => `| [${lib.name}](${lib.repo}) | ${lib.version} | ${lib.license} | 是 |`,
   );
@@ -679,16 +679,16 @@ function renderSpawnerCrates(): string {
       .join('');
   });
   return `
-## 沙箱 spawner 連進去的程式碼
+## 原生執行檔連進去的程式碼
 
-\`harness/native/sandbox-spawner/\` 編成 Linux 產物裡的 \`${SPAWNER_PATH}\`（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)），靜態連結 musl。下表是 [\`${SPAWNER_LOCK}\`](${SPAWNER_LOCK}) 的每一個外部 crate，加上 Rust 的標準函式庫與工具鏈自帶、跟著它連進執行檔的 C 函式庫。連進執行檔的每一項，授權全文放在產物的 \`${SPAWNER_LICENSES_DIR}/\`；標準函式庫自己內附的第三方程式碼列在那裡的 \`rust-std/COPYRIGHT-library.html\`；C 函式庫的授權原文也附在本節最後。
+\`harness/native/sandbox-spawner/\` 編成 Linux 產物裡的 ${NATIVE_BINARIES.map((binary) => `\`${binary.path}\``).join('、')}（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)、[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)），靜態連結 musl。下表是 [\`${SPAWNER_LOCK}\`](${SPAWNER_LOCK}) 的每一個外部 crate，加上 Rust 的標準函式庫與工具鏈自帶、跟著它連進執行檔的 C 函式庫。連進執行檔的每一項，授權全文放在產物的 \`${SPAWNER_LICENSES_DIR}/\`；標準函式庫自己內附的第三方程式碼列在那裡的 \`rust-std/COPYRIGHT-library.html\`；C 函式庫的授權原文也附在本節最後。
 
 | crate | 版本 | 授權 | 連進執行檔 |
 | --- | --- | --- | --- |
 | [Rust 標準函式庫](https://github.com/rust-lang/rust) | ${channel} | MIT OR Apache-2.0 | 是 |
 ${native.join('\n')}
 ${rows.join('\n')}
-${note}${texts.join('')}`;
+${note}${reviewed}${texts.join('')}`;
 }
 
 function renderNonPermissiveNote(deps: ExternalDep[]): string {

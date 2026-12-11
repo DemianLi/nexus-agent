@@ -957,15 +957,20 @@ class SandboxSpawner(unittest.TestCase):
             use['with']['bundle'],
             "${{ needs.plan.outputs.pack == 'true' && 'sandbox-spawner-linux-x64' || '' }}",
         )
-        self.assertEqual(
-            use['with']['per-thread-binaries'],
-            "${{ needs.plan.outputs.pack == 'true' && 'per-thread-binaries-linux-x64' || '' }}",
-        )
         self.assertEqual(job['if'], "needs.plan.outputs.pack == 'true'")
         download = next(s for s in job['steps'] if str(s.get('uses', '')).startswith('actions/download-artifact@'))
         self.assertEqual(download['with']['name'], 'sandbox-spawner-linux-x64')
         steps = {s.get('name'): s for s in job['steps']}
         self.assertIn('--spawner "$RUNNER_TEMP/spawner"', steps['打包']['run'])
+
+    def test_packed_install_verifies_with_the_shipped_supervisor(self) -> None:
+        steps = {s.get('name'): s for s in self.ci['jobs']['packed-install']['steps']}
+        self.assertNotIn('--supervisor', steps['在 repo 外解開並驗證']['run'])
+
+    def test_bundle_ships_every_native_binary(self) -> None:
+        script = (ROOT / SPAWNER_CRATE / 'bundle.sh').read_text()
+        self.assertIn('for binary in nexus-sandbox-spawner nexus-supervisor nexus-host nexus-composition; do', script)
+        self.assertIn('-p nexus-sandbox-spawner -p nexus-host', script)
 
     def test_cache_can_be_turned_off(self) -> None:
         """發版傳 cache: 'false'：快取那一步要真的看這個 input。"""
@@ -1156,7 +1161,6 @@ class SandboxSpawner(unittest.TestCase):
         self.assertEqual(steps['讀 runner image 版本']['run'].strip(), self.steps['讀 runner image 版本']['run'].strip())
 
     def test_the_host_is_its_own_package_and_the_spawner_keeps_two_dependencies(self) -> None:
-        """宿主在 workspace 的另一個 package（#2570）：它的相依不算進 spawner 的 bundle 與授權，編、測、查的每個 cargo 步驟都要涵蓋整個 workspace，bundle 只收 spawner。"""
         native = ROOT / 'harness' / 'native' / 'sandbox-spawner'
         root = (native / 'Cargo.toml').read_text(encoding='utf-8')
         self.assertIn('[workspace]\nmembers = ["host"]\n', root)

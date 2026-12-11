@@ -10,7 +10,11 @@
  * @module
  */
 
-export { installProxyFromEnvironment, proxyEnvironmentForChild } from './install.js';
+export {
+  installProxyFromEnvironment,
+  proxyEnvironmentForChild,
+  proxyOverlayForChild,
+} from './install.js';
 export {
   bypassesProxy,
   DIRECT_POLICY,

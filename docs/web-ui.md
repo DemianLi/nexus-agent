@@ -24,6 +24,7 @@
 | 實作必須帶的測試 | 13 條絆索 | §11 |
 | 登入與登出 | 獨立的 `login.html`；失敗只有一句、429 與連不上各一句；可改用重設符記登入；中途失效導回登入頁、同帳號登回來草稿放回；登出鈕在主題鈕旁 | §15 |
 | 帳號管理 | 頂列主題鈕左邊的圖示鈕，只有拿得到帳號清單的管理員看得到；對話框裡列全部帳號，操作鈕只照 serve 的 `canManage` 畫；重設符記只顯示一次 | §15 |
+| 模型輸出、效能、日期 | 模型的 markdown 不執行 HTML、不自動發請求；串流按幀合併、只重畫最後一段；看不到的不載、不高亮；日期照當地日曆日 | §16 |
 
 ## 1. 怎麼用這份文件
 
@@ -186,6 +187,7 @@
 - 三套都用 `@fontsource-variable/*` 打包（OFL）。Geist／Geist Mono **打包 latin 子集**，Geist Mono 另加 **symbols2 子集**（方框字元 U+2500–259F，5.7 KB；程式碼的樹狀圖與框線，[#1512](https://github.com/DemianLi/nexus-agent/issues/1512)）：`web/src/styles/fonts.css` 只寫這三條 `@font-face`，不 import 套件入口（入口會帶進 cyrillic 等子集）；Noto Sans TC 照套件入口，自帶 unicode-range 切片。零外部請求。堆疊在 `solid-glass.overrides.css` 的 `@theme inline`，`font-stack.test.ts` 釘住堆疊順序與打包的三條子集。
 - 字級 UI 13、內文 14／23、tooltip 12、微標籤 11（`@theme` 的 `text-ui`／`text-body`／`text-tip`／`text-micro`）；**字重只用 400／500**（`semibold`、`bold` 落在 500）。
 - **只走這四階，不用 Tailwind 預設的 `text-xs`／`text-sm`**：`text-xs`（12／16）寫成 `text-tip`（尺寸與行高相同）；`text-sm`（14／20）寫成 `text-body`（字級相同、行高 23）。`ui/` 的 nexus 層照寫；vendor 的 SG 元件（名單在 `src/test/vendor-upstream.ts`）照 SG 原樣用 `text-sm`／`text-xs`，不改（Q8）。要用第五個尺寸，先在這裡加一階，不要寫任意值。
+- **字級跟頁面縮放走**：`html`／`:root` 不設 `font-size`。字級 token（`web/src/index.css` 的 `--text-*`）是 px，所以字跟著瀏覽器的頁面縮放變大，不跟瀏覽器的預設字級。`markdown.css` 的標題、間距用 `em`，跟著它的父層。
 - **主次**：可以點的與當標題的小字用 `text-ui`（13），小字說明、附註、時間、計數用 `text-tip`（12），內文與本來就是 14 的按鈕、選單項用 `text-body`（14）。逐處怎麼判與護欄只在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「字級的主次」。`text-micro`（11）只用在程式碼區塊的語言標籤（`markdown.css` 的 `.md-code-lang` 用 `var(--text-micro)`）。
 - **markdown 標題的字級看它在訊息裡的級，不看標籤**：`shared/markdown/render.tsx` 給每個標題掛 `data-md-rank`（`#` 的個數），`markdown.css` 的字級、字重、行高、上距都掛在它上面；標籤層級由使用處決定（現在照級輸出，`#` 是 `h1`；接到頁面大綱底下是 [#3933](https://github.com/DemianLi/nexus-agent/issues/3933)），換標籤不換字級。`styles/markdown-headings.test.ts` 擋 `markdown.css` 寫回 `h1`–`h6` 選擇器。
 
@@ -255,6 +257,7 @@
 
 **效能**：持續動畫只動 transform／opacity（例外：`StatusGlyph` 每幀改 SVG 的 `cx`／`cy`／`r`／`opacity` 屬性，vendor 原樣，由下面的量測當保險：串流中捲動與串流中不捲動兩格，條件同下），邊框光只剩等你處理那一圈的呼吸（opacity；執行中那道 conic 光隨 #1682 的工具卡換成 SG 拿掉）；`will-change` 不常駐。
 - **大面積玻璃照 SG**（Q7），不再限「blur 只給小元素」。換來的是一道合併門檻（Q13、Q17）：Chrome 關 GPU 加速、CPU 降速 4 倍，量**串流中捲動、開 composer 選單（兩層 blur）、開關側欄**三種情境，p95 frame time ≤ 16.7ms。判讀用 rAF 間隔換算成 vsync 個數之後的 p95，**≤ 1 個 vsync** 就是過（≥95% 的幀準時；不用乘回毫秒比 16.7，headless 的時間戳只到 0.1ms，閒置間隔量成 16.8 時零掉幀也會判不過）；合成器 trace 的 `DrawAndSwap` 當佐證。量具是 `web/scripts/measure-frames.mjs`（假模型端點、真 serve、headless Chrome）。
+- **畫面外與背景分頁不跑動畫**：`StatusGlyph` 用 `IntersectionObserver` 與 `visibilitychange`，捲出畫面或分頁在背景時不排 rAF（vendor `status-glyph.tsx` 原樣）。新的 JS 動畫照這個做；CSS 動畫由瀏覽器處理。
 - 限制：headless；實機只量過一台 Mac，VDI／沒有 GPU 的機器沒量（已知缺口，接受）。
 - **不達標的退路是不透明**：沿用 `prefers-reduced-transparency` 那條路與 `<html data-glass="opaque">`，面換成不透明、拿掉 blur（§5 的目標一樣要過）。
 
@@ -272,6 +275,8 @@
 - **焦點搬動的判斷寫在換手那一層**，不要散在各元件。
 - 對話框、抽屜一律經過 Trigger（Base UI 的）；做不到的（`SidebarTrigger`、受控開啟）自己用 Popup 的 `finalFocus` 還焦點：回傳要聚焦的元素，或自己聚焦之後回傳 `false`。
 - `[tabindex="-1"]:focus-visible` 不畫外框。
+- **會裁切的祖先裡，焦點外框往內畫**（`focus-visible:-outline-offset-2`）：捲動區、分頁列、縮圖格裡的可聚焦元素，外框畫在外面會被 `overflow` 切掉。例：右側欄的分頁（`app/right-sidebar/right-sidebar.tsx`）、附件縮圖（`features/attachments/rail.tsx`、`sent.tsx`）。
+- **載入時不自己打開對話框**；阻擋式的確認框（alert-dialog）只給重大、難回頭的動作，現在三處：切到全開（`features/seats/permission-seat.tsx`）、封存與刪除（`features/threads/row-menu.tsx`）。
 - **跳過連結**（`shared/blocks/skip-link.tsx` 的 `SkipLink`）：獨立頁面的第一個 Tab 停點，字是「跳到對話」，按下去焦點跳過左側欄、落到對話區（`<main>`）；嵌入版沒有。平常 sr-only，聚焦時浮在左上角（`fixed`、`z-50`），樣子只用現有的 token：`bg-popover`、`text-ui`、上面的焦點外框。目標只在落焦點的期間帶 `tabindex="-1"`（所以不畫外框），焦點離開就拿掉：一直掛著的話點到對話區的空白處焦點會落在 `<main>` 而不是 body，「焦點掉了才搬」就不搬了。網址不加 `#`。`skip-link.test.tsx`、`app/App.skip-link.test.tsx` 與 `guard/` 的 `skip-link` 子頁守著。
 - 確認框（alert-dialog）打開時落在第一個可 tab 的按鈕，也就是「取消」：不小心按 Enter 不會執行（Base UI 的預設）。
 - 下拉選單：Trigger 是原生 button，Enter 打開（瀏覽器轉成 click），方向鍵移動 highlighted、Enter 選取並收起（Base UI 的 Menu；`guard/` 用真的 Chrome 量）。
@@ -287,6 +292,8 @@
 **鍵盤**
 - 核准面板與計劃審核面板不加快捷鍵，**Esc 不做事**。
 - 提問面板留 primitive 內建，加數字鍵 1–9，**Esc＝收起**（不是停止）。
+- **動作用 `<button>`、換網址的導覽用 `<a href>`**：切會話是動作（網址不帶對話，見 §15），用按鈕（`features/transcript/session-reference.tsx`）；markdown 的連結是 `<a>`。
+- **只在 hover 出現的控制項，鍵盤聚焦時與觸控裝置上也要出現**：`group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100`，例如附件的移除鈕（`features/attachments/rail.tsx`，`composer-attachments.test.tsx` 釘住）。
 - **單選自動跳只認指標選取**（滑鼠、觸控、VoiceOver 點兩下）；鍵盤改選取不跳，要按 Enter。說明補一句告知（WCAG 3.2.2）。
 
 **螢幕閱讀器**
@@ -312,23 +319,30 @@
 - **輸入框**：名稱「要說的話」（`<label for="prompt">`），送出的說明（平常「Enter 送出」，跑著時「Enter 排隊・⌘/Ctrl Enter 插話」，`features/composer/submit-mode.ts`）是 sr-only 的一段、掛在 `aria-describedby`。`/` 與 @ 選單開著時輸入框帶 `aria-controls`（清單）與 `aria-activedescendant`（目前那一項）。主按鈕的名稱是「送出」「排隊送出」「插話送出」「停止」之一，照 dsh 的 `primaryLabel`。
 - ❌ 的名稱「停止這一輪，不回答這些問題」（`aria-label` 與 tooltip 同一句），不加確認。
 - **tooltip 只是視覺**：Base UI 的 tooltip 不給 `role="tooltip"`、也不掛 `aria-describedby`，報讀器聽不到它。tooltip 的字不能帶 Trigger 名稱裡沒有的資訊，要聽到的寫進 `aria-label`（例：模型座「模型：X，從下一步生效，點開切換」）。
+- **原生 `title` 只能帶畫面上別處看得到的資訊**，多半與 `aria-label` 同一句：觸控與鍵盤看不到它，報讀器也不一定唸。例：右側欄分頁的 `title` 是完整路徑，面板裡看得到。現況有缺口，資訊只在 `title` 或 sr-only 裡：`features/plan/chip.tsx`（停用原因）、`features/transcript/transcript.tsx`（原因只在 sr-only）、`features/trace/turn-head.tsx` 與 `features/trace/subagent.tsx`（failure code）、`features/composer/agent-mention-chip.tsx`、`features/transcript/session-reference.tsx`。
 - **英文報讀字串全換中文**（Messages、Scroll to end、Question X of Y、Toggle Sidebar、Close、Sidebar、sonner 的 Notifications）。
 
 ## 9. 版面與 RWD
 
 - **驗收寬度 375／768／1280**。
 - **嵌入版的窄框是元件寬不到 480**（[#3568](https://github.com/DemianLi/nexus-agent/issues/3568)）：對話欄與輸入區左右留白縮小、表格的代碼類短值整格不斷行；寬框與獨立頁面不套。宿主頁開放的版面參數見 [`embed-chat.md`](embed-chat.md)，規則在 `web/src/app/embed/layout.ts`，`web/e2e/embed.e2e.ts` 守著。
+- **嵌入版的浮層掛在 shadow root 裡**（`PortalContainerContext`，vendor README 本地修改第 82 條）：掛到 `document.body` 就吃不到樣式。dialog、popover、tooltip 接了這個掛載點；vendor 的 dropdown-menu、alert-dialog、sheet 沒接、一律掛 body，嵌入版畫面上不能用（`web/src/app/embed/body-overlays.test.tsx` 走一遍開場與送出守著）。
 - **斷點 1024**：以下收成抽屜。`src/hooks/use-mobile.ts` 是 1024（`max-width: 1023px`）；shadcn registry 版是 768，而 768 剛好是驗收寬度，用 768 會顯示成桌面側欄。
 - 觸控目標 44px。
+- **截斷只在 CSS 做**（`truncate`），全文留在 DOM，報讀器、搜尋、複製都拿得到全文；要保住檔名的，路徑拆成目錄與檔名兩段，只截目錄（`features/changes/review.tsx`）。
 - `message-scroller` 的一個坑：item 帶 `content-visibility:auto`（paint containment），會把卡片外陰影與面板光暈切成直角；vendor 的 `message-scroller.tsx` 仍帶它，長列表的效能與陰影要一起顧。
 - **捲動**（[#3547](https://github.com/DemianLi/nexus-agent/issues/3547)）：整頁不捲動，版面固定在視窗內，只有對話區、側欄、面板這些區塊各自捲。
   - 可以捲動的區塊一律細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`），顏色用 `--scrollbar-thumb`（§5）。SG 的 `.scrollbar-thin` 畫的是 `--border`，同一檔在 utilities layer 蓋成 `--scrollbar-thumb`（vendor README 本地修改第 89 條）；nexus 的元件不另外寫、也不藏捲軸；vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有對話區自動捲動時把捲軸換成透明。
+  - **開對話落在最新一則**，定位好之前不顯示（vendor `message-scroller` 的 `data-pending-scroll:invisible`），不會先閃一下頂端。
+  - **程式捲動一律瞬間到位、捲完才標示與聚焦**，聚焦帶 `preventScroll`、不再捲一次：定位訊息（`features/transcript/locate.ts`）、觀測分頁（`features/trace/panel.tsx`、`groups.tsx`）。smooth 的例外見 §7。
+  - **閱讀中不移動內容**：往前翻接上更早的內容時保住原本的位置（`features/transcript/earlier-pager.tsx`）；圖片與圖表先帶寬高留位（`features/figure/card.tsx`）。
+  - **捲動觸發的動作要有同等的按鈕**：往前翻在往上捲到頂端附近時自動載入，同一個位置一直有看得見的「載入更早的對話」鈕，失敗換成「再試一次」。自動載入只認往上的滾輪、手指或按鍵，捲軸位置本身不算（`earlier-pager.tsx`）。
   - `sr-only` 放在捲動區裡時，捲動區要加 `relative`：`sr-only` 是 `position: absolute`，捲動區沒定位的話它的定位祖先在外面，`overflow` 裁不到它；它排在捲動區看得到的範圍外時（例如很長的內容最底下），整頁會被撐高。
   - `web/guard/` 標著 #3547 的兩組守著：整個外殼每個分頁量整頁高度，每個子頁掃捲軸寬度與 `sr-only` 的定位祖先。
 - `history.replaceState` 在沙盒 iframe 裡可能拋錯（原型包了 try/catch；產品頁面不在 iframe 裡，視情況處理）。側欄不寫 cookie。
 - **右側欄**（`app/right-sidebar/right-sidebar.tsx`）：
   - 一格停靠＋分頁，住著改動比對與交付預覽；不做分格、浮窗、拖放、復原。開關鈕在會話標頭那一列的右端。
-  - 1024 以上停靠，會話區讓出寬度，左緣可以拖寬：會話區至少 480、面板至少 320。1024 寬、左側欄展開時兩個下限放不下，面板先縮到 320，再輪到會話區讓。Esc 不做事。
+  - 1024 以上停靠，會話區讓出寬度，左緣可以拖寬：會話區至少 480、面板至少 320。把手是 `role="separator"`、停得上焦點，鍵盤 ← → 每次 16px（← 變寬）、Home 到最窄、End 到最寬。1024 寬、左側欄展開時兩個下限放不下，面板先縮到 320，再輪到會話區讓。Esc 不做事。
   - 1024 以下全螢幕覆蓋，Esc 或收起鈕關掉，分頁留著；**載入時一律從收起開始**，不照存下來的「開著」蓋住對話。
   - 改動一輪一個分頁、交付一個檔一個分頁；分頁第一次被選中才讀內容。版面每條會話存在 `localStorage`，最近 50 條。
   - 分頁像瀏覽器那樣先縮（標題截斷，最窄 112），縮到底才橫向捲，捲軸用細的。
@@ -523,7 +537,7 @@ vendor 的 SG 元件不受外觀護欄檢查（vendor README「護欄放行」�
 
 - 內嵌的主題腳本與 `index.html` 同一份（§6，`theme.test.tsx` 兩頁都驗）；`lang="zh-Hant"`，標題「登入 · nexus-agent」。
 - 視窗正中一張 `Surface`（`raised`），寬到 `max-w-sm`，窄螢幕留 `p-4`。
-- 欄位：帳號（`autocomplete="username"`）、密碼（`current-password`）。Tab 順序就是畫面順序：帳號 → 密碼 → 送出。掛上時焦點在帳號欄，Enter 在任一欄都送出。
+- 欄位：帳號（`autocomplete="username"`）、密碼（`current-password`）。帳號與重設符記這類識別字欄位關掉自動修正（`autocapitalize="none"`、`spellcheck={false}`），也不擋貼上（`features/account/field.tsx`、`features/account-admin/field.tsx`）。Tab 順序就是畫面順序：帳號 → 密碼 → 送出。掛上時焦點在帳號欄，Enter 在任一欄都送出。
 - 欄位與按鈕的觸控高度 44px，`lg` 以上回到 36px（§9），用既有的 `h-11 lg:h-9`，不加 token。
 - 成功換頁用 `location.replace`（`./`），按上一頁回不到表單。
 - **改用重設符記登入**：送出鈕下面一顆 `link` 樣式的切換鈕「改用重設符記登入」，Tab 順序排在送出之後。切過去標題換成「用重設符記登入」並多一句說明，第二欄換成重設符記（`type="password"`、`autocomplete="one-time-code"`），送 `auth/token-login`，焦點回到帳號欄；同一個位置的「改用密碼登入」切回來。符記不對、用過或過期都是同一句（serve 一律 401）。符記登入的 serve 一定回 `mustChangePassword: true`，接著走下面的「要換密碼」，改好才進對話。符記由帳號管理發（見下面〈帳號管理〉）。
@@ -562,3 +576,29 @@ vendor 的 SG 元件不受外觀護欄檢查（vendor README「護欄放行」�
 - **建立帳號**：清單的 `creatableRoles` 不是空的才有「建立帳號」鈕。另一個 `Dialog`：帳號、角色（一排 `aria-pressed` 的按鈕，只列 `creatableRoles`，只有一種就預先選好）、初始密碼。漏填說哪一欄、焦點移過去、不送。建好的帳號第一次登入要先換密碼。
 - **重設符記只顯示一次**：發出來開一個 `Dialog`，唯讀欄位裡是符記的值，附「複製」與「關閉」。值只在元件的 state 裡，不進 storage 或網址；關掉（按鈕、Esc、點外面）就丟掉，重新打開帳號管理或重新整理都拿不回來，清單只看得到「有待用的重設符記」。複製成了，鈕上的字換成「已複製」（焦點還在鈕上，不另開 live region）；`navigator.clipboard` 只在安全來源有，用 http 開的內網拿不到時，焦點移到欄位、字選好，欄位 `aria-describedby` 指的說明換成請人自己按複製鍵的那一句。
 - **登入失效**：帳號管理對話框裡任何一個請求回 401，走上面〈對話中途登入失效〉同一條路（`App` 的 `onSignedOut`）。
+
+## 16. 渲染、安全與效能
+
+**模型輸出的 markdown**（`web/src/shared/markdown/render.tsx`；模型的輸出當成不可信的內容）
+- raw HTML 一律當文字畫，不解析（`text.test.tsx` 的 `<img onerror>` 那條釘住）。
+- 連結只放行 `http`／`https`／`mailto`，其他協定與相對路徑只留文字；外部連結帶 `target="_blank" rel="noopener noreferrer"`。
+- **圖片不自動載入**，畫成指向原圖的連結（文字是 alt）：自動載入等於讓一段回覆替使用者發出請求，網址裡可以帶資料。
+- 寫進 HTML 的地方只有兩處，餵的都不是模型的原文：程式碼區塊的 `dangerouslySetInnerHTML` 只吃 shiki 產生的 HTML（`code-block.tsx`，語言只從允許清單取）；KaTeX 的輸出經 `DOMParser` 轉成 React 元素（`katex.tsx`），不開 `trust`，`\href` 這類指令不會變成連結。新增寫進 HTML 的地方要在這裡登記。
+- 沒有第三方腳本與分析服務，畫面不會替使用者向外發請求。
+
+**串流與主執行緒**
+- 逐字片段按動畫幀合併才交給 React，結構事件（新的一則、工具、收尾、待決）當場交（`shared/connection/frame-publisher.ts`）。
+- 串流中的 markdown 凍結前面講完的區塊，每個片段只重解、重畫最後一段（`shared/markdown/text.tsx`）；串流中的程式碼區塊增量高亮。
+- 程式碼區塊進畫面才高亮（`use-viewport-highlighting.ts`）；高亮有單行長度上限與每次的總時間預算，超過的畫純文字（`highlight.ts` 的 `HIGHLIGHT_LINE_MAX_CHARS`、`HIGHLIGHT_BUDGET_MS`）。
+
+**看不到的不先做**
+- 圖片與圖表帶寬高（`features/figure/card.tsx`），已送出附件的縮圖進畫面才拿（`features/attachments/sent.tsx`）。
+- 交付預覽每 `BLOCK_LINES`（20）行包成一塊 `content-visibility: auto`，配估計尺寸（`features/deliverable/preview.tsx`、`styles/preview.css`）。對話逐則的 `content-visibility` 見 §9 的 `message-scroller`。
+- 持續動畫在畫面外與背景分頁停下，見 §7。
+
+**日期與時間**
+- 分組（今天、昨天、這週）照當地的日曆日算：取兩天的年月日、用 `Date.UTC` 相減再除一天的毫秒數，不拿兩個時間戳直接相減（夏令時間那天才不會差一天，`features/threads/groups.ts`）；顯示的格式器與分組用同一個瀏覽器時區。
+- 跟 serve 給的時刻比的倒數（嵌入版的換票提醒、狀態列的經過時間）用 serve 的時鐘換算（`shared/connection/server-clock.ts`），還沒有樣本才用瀏覽器的。
+- 兩個瞬間的差（例如「最近刪除」還剩幾天）用毫秒算就對。
+
+**搜尋片段**：側欄搜尋的命中用 `<mark>` 標亮，切段在 `features/threads/search.ts` 的 `highlightMatches`，`list.test.tsx` 釘住。
