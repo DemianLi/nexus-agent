@@ -1348,7 +1348,7 @@ impl Supervisor {
     }
 
     fn note_shared(&mut self, thread: &[u8]) {
-        if self.args.shared_write.is_some() && self.conversation_abi >= 1 {
+        if self.conversation_abi >= 1 {
             self.shared_threads.insert(thread.to_vec());
         }
     }
