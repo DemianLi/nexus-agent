@@ -32,12 +32,17 @@ export interface StreamFailure {
 /** 開一格新的用量格，交回餵它的函式。 */
 export type BeginAttemptReport = () => (usage: AttemptUsage) => void;
 
-const attemptReports = new AsyncLocalStorage<BeginAttemptReport>();
-const failureSinks = new AsyncLocalStorage<(failure: StreamFailure) => void>();
+/** 兩條通道共用一個 `AsyncLocalStorage`：行程裡啟用的個數有門檻，見 `docs/host-mcp.md`。 */
+interface Channels {
+  readonly begin?: BeginAttemptReport;
+  readonly sink?: (failure: StreamFailure) => void;
+}
+
+const channels = new AsyncLocalStorage<Channels>();
 
 /** 在 `call` 的範圍裡讓 {@link beginAttemptReport} 交回 `begin()` 開出來的函式。 */
 export function runWithAttemptReports<T>(begin: BeginAttemptReport, call: () => T): T {
-  return attemptReports.run(begin, call);
+  return channels.run({ ...channels.getStore(), begin }, call);
 }
 
 /** 在 `call` 的範圍裡讓 {@link streamFailureReporter} 交回 `sink`。 */
@@ -45,7 +50,7 @@ export function runWithStreamFailureSink<T>(
   sink: (failure: StreamFailure) => void,
   call: () => T,
 ): T {
-  return failureSinks.run(sink, call);
+  return channels.run({ ...channels.getStore(), sink }, call);
 }
 
 /**
@@ -55,7 +60,7 @@ export function runWithStreamFailureSink<T>(
  * @returns 回報函式；範圍外是 `undefined`，呼叫端不回報。
  */
 export function beginAttemptReport(): ((usage: AttemptUsage) => void) | undefined {
-  return attemptReports.getStore()?.();
+  return channels.getStore()?.begin?.();
 }
 
 /**
@@ -63,7 +68,7 @@ export function beginAttemptReport(): ((usage: AttemptUsage) => void) | undefine
  * 範圍外拿到的是空操作。
  */
 export function streamFailureReporter(): (failure: StreamFailure) => void {
-  return failureSinks.getStore() ?? noop;
+  return channels.getStore()?.sink ?? noop;
 }
 
 function noop(): void {}

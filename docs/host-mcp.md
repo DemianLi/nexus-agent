@@ -195,7 +195,12 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 關池時同時收每一份（含被取代的、還在連第一次的），不等卡住的握手。
 - 一代怎麼連由建池時給的 `Connector` 決定；池把池的秘密（代理帳密等）加上這一列的秘密交給它。測試用記憶體裡的假 `Connector`。
 
-**CPU 代價**：經這座連線池的 `per-thread`，每輪 CPU 對 `single` 的比值在 N=4、第 21–40 輪超過前測上緣（中位數 1.350 對 1.240；2026-12-11 對 `69ad2de0` 量，原因還沒查，見 [#3078 的結果](https://github.com/DemianLi/nexus-agent/issues/3078#issuecomment-7623275579)）。
+**CPU 代價**：經這座連線池的 `per-thread`，每輪 CPU 對 `single` 的比值在 N=4、第 21–40 輪的前測上緣是 1.240（[#3078](https://github.com/DemianLi/nexus-agent/issues/3078)）。
+2026-12-11 量到 1.350，多出來的在對話行程的 `AsyncLocalStorage` 傳遞（`_propagate`），不在宿主、stdio server 或監督行程（[#3971](https://github.com/DemianLi/nexus-agent/issues/3971)）。
+
+- **行程裡同時啟用的 `AsyncLocalStorage` 不超過 12 個**：Node 22 每個 promise 都要把所有啟用中的 store 帶過去，超過 13 個之後每次 `await` 的代價跳一倍多（容器裡實測約 490 ns 到 1080 ns）。
+  `run`／`enterWith` 過一次就算啟用，行程結束前不會退。
+- 要多帶一份跟著 async 鏈走的值時，先併進既有的 store（`model-call-scope.ts` 的 `frames`、`channels.ts` 的 `channels`），不另開一個；能用參數帶的就用參數帶（`wire-handler.ts` 的請求身分）。
 
 ## TLS 與代理
 
