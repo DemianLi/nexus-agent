@@ -215,6 +215,28 @@ impl PlainServer {
     }
 }
 
+/// 一個連過去一定被拒絕（`Connection refused`）的本機埠，活著的期間別人綁不走。
+///
+/// 埠是一條本機連線用戶端那一頭的埠：沒有人在上面 listen，所以連它會被拒絕；連線一直開著，埠就一直有人佔。
+/// 不能綁了再放掉：放掉的埠會被平行測試的伺服器配走（#3847）。
+pub struct RefusedPort {
+    pub port: u16,
+    _hold: (TcpListener, TcpStream, TcpStream),
+}
+
+impl RefusedPort {
+    pub fn hold() -> RefusedPort {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("綁埠");
+        let client = TcpStream::connect(listener.local_addr().expect("位址")).expect("連線");
+        let (server, _) = listener.accept().expect("接線");
+        let port = client.local_addr().expect("位址").port();
+        RefusedPort {
+            port,
+            _hold: (listener, client, server),
+        }
+    }
+}
+
 /// 代理怎麼回 CONNECT。
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ProxyMode {
