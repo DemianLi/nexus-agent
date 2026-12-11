@@ -21,7 +21,7 @@ export { MAX_FRAME, frame, takeFrames } from './sandbox-protocol.js';
 import { Reader } from './sandbox-protocol.js';
 
 /** 控制面協定的版本，跟 `supervisor_protocol.rs` 的 `PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。 */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 /**
  * 前台在 serve 起好之前就失敗（設定或環境錯）時的結束碼，跟 `supervisor_protocol.rs` 的 `FRONT_EXIT_START` 與向量檔的 `frontExitStart` 相同。
@@ -106,6 +106,8 @@ export type FrontRequest =
       readonly sharedRoot: boolean;
     }
   | { readonly type: 'release'; readonly threadId: string }
+  /** serve 起好、在聽了；`hello` 在這之前就送。 */
+  | { readonly type: 'ready' }
   /** 回 `stop-admission`：不再收新的請求了。 */
   | { readonly type: 'admission-stopped' }
   /** 人核准了這條 thread 的一顆中斷。回 `approved`：記它的組合行程回了，或沒有組合行程可記（監督行程直接回，`recorded` 是 `false`）。 */
@@ -187,6 +189,7 @@ const REQ_HELLO = 0x46; // F
 const REQ_ENSURE = 0x45; // E
 const REQ_RELEASE = 0x4c; // L
 const REQ_ADMISSION_STOPPED = 0x53; // S
+const REQ_READY = 0x4f; // O
 const REQ_APPROVE = 0x41; // A
 const REQ_MCP_PROBE = 0x4a; // J
 const EV_HELLO = 0x66; // f
@@ -413,6 +416,8 @@ export function encodeFrontRequest(request: FrontRequest): Buffer {
         .done();
     case 'release':
       return w.u8(REQ_RELEASE).text(request.threadId).done();
+    case 'ready':
+      return w.u8(REQ_READY).done();
     case 'admission-stopped':
       return w.u8(REQ_ADMISSION_STOPPED).done();
     case 'approve':
@@ -440,6 +445,7 @@ export function decodeFrontRequest(payload: Buffer): FrontRequest {
     }
     if (kind === REQ_RELEASE) return { type: 'release', threadId: r.text() };
     if (kind === REQ_HELLO) return { type: 'hello', version: r.u32() };
+    if (kind === REQ_READY) return { type: 'ready' };
     if (kind === REQ_ADMISSION_STOPPED) return { type: 'admission-stopped' };
     if (kind === REQ_APPROVE) {
       return { type: 'approve', request: r.u32(), threadId: r.text(), interruptId: r.text() };
