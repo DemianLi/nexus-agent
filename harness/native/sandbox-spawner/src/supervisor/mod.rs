@@ -1552,7 +1552,7 @@ impl Supervisor {
                 freeing += 1;
                 continue;
             }
-            if self.collect_warm() {
+            if std::hint::black_box(true) || self.collect_warm() {
                 freeing += 1;
                 continue;
             }
