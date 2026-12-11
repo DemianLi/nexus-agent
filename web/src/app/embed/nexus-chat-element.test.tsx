@@ -354,6 +354,67 @@ describe('<nexus-chat>', () => {
   });
 });
 
+describe('<nexus-chat> 的複製回饋：不掛 toast', () => {
+  const writeText = vi.fn();
+  const FAILED_LINE = '沒辦法複製回覆：瀏覽器不讓這個頁面寫剪貼簿，請手動選取文字。';
+
+  beforeAll(() => {
+    defineNexusChat({ styles: STYLES, createClient });
+  });
+
+  async function replied() {
+    writeText.mockReset().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    vi.stubGlobal('isSecureContext', true);
+    const script = new Script();
+    events = [
+      script.running(),
+      ...script.human('inbox:r1', '問'),
+      ...script.ai('a1', { text: '好了。' }),
+      script.completed(),
+    ];
+    const view = shadow(mount());
+    await view.findByText('好了。');
+    return { view, button: await view.findByRole('button', { name: '複製回覆' }) };
+  }
+
+  test('失敗：講在輸入框底下那一行 alert，不另開 live region；再失敗一次重新掛上讓報讀再唸', async () => {
+    const { view, button } = await replied();
+    writeText.mockRejectedValue(new Error('denied'));
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    const first = view.getByRole('alert');
+    expect(first.textContent).toBe(FAILED_LINE);
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    const alerts = view.getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.textContent).toBe(FAILED_LINE);
+    expect(alerts[0]).not.toBe(first);
+    expect(view.queryAllByRole('status').filter((n) => n.textContent?.includes('複製'))).toEqual(
+      [],
+    );
+  });
+
+  test('成功：只換勾勾，勾勾在的期間鈕叫「已複製」；先前那句複製失敗收掉', async () => {
+    const { view, button } = await replied();
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(view.getByRole('alert').textContent).toBe(FAILED_LINE);
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(writeText).toHaveBeenLastCalledWith('好了。');
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(button.getAttribute('aria-label')).toBe('已複製');
+    expect(button.querySelector('.lucide-check')).not.toBeNull();
+  });
+});
+
 describe('<nexus-chat> 的宿主頁工具（#2374）', () => {
   const FOCUS = {
     name: 'focus_device',

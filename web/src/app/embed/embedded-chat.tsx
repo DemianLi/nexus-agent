@@ -28,6 +28,8 @@ import { renderPendingActions, renderPendingPanel } from '@/app/pending-panels';
 import { renderSubagentEntry } from '@/app/subagent-entry';
 import { useSubagentControl } from '@/features/tool';
 import { Button } from '@/components/ui/button';
+import { CopyFeedbackContext } from '@/shared/blocks/copy-button';
+import type { CopyFeedback } from '@/shared/blocks/copy-button';
 import { useConversation } from '@/shared/connection/use-conversation';
 import type { Conversation } from '@/shared/connection/use-conversation';
 import { pendingAsker } from '@/features/approval';
@@ -49,6 +51,16 @@ import type { Hideable } from './layout';
 export const EMBED_THREAD_KEY = 'nexus.embed.threads.current';
 
 export const NEW_CONVERSATION_LABEL = '新對話';
+
+/** 複製鈕在勾勾的期間叫什麼：嵌入版沒有 toast 唸「已複製」，由按鈕的名字講。 */
+const COPIED_LABEL = '已複製';
+
+/** 輸入框底下那一行。`seq` 當 key：同一句再出一次也重新掛上，報讀才會再唸；`copy` 標出它是複製失敗，複製成功時收掉。 */
+interface Notice {
+  readonly text: string;
+  readonly seq: number;
+  readonly copy: boolean;
+}
 
 /** 情境標籤前面那幾個字。 */
 export const CONTEXT_LABEL_PREFIX = '目前選取：';
@@ -223,15 +235,34 @@ function EmbeddedConversation({
     conversation.connected,
   );
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  // 沒送出去的原因：嵌入版不掛 toast（sonner 的樣式進不了 shadow root），講在輸入框底下。
-  const [sendError, setSendError] = useState<string | undefined>(undefined);
+  // 獨立頁面跳 toast 的事（沒送出去、沒複製成）：嵌入版不掛 toast（sonner 的樣式進不了 shadow root），講在輸入框底下這一行。
+  const [notice, setNotice] = useState<Notice | undefined>(undefined);
+  const noticeSeq = useRef(0);
+  const copyFeedback = useMemo<CopyFeedback>(
+    () => ({
+      copied: () => setNotice((shown) => (shown?.copy === true ? undefined : shown)),
+      failed: (note) =>
+        setNotice({
+          text: `${note.title}：${note.description}`,
+          seq: ++noticeSeq.current,
+          copy: true,
+        }),
+      copiedLabel: COPIED_LABEL,
+    }),
+    [],
+  );
   const status = conversation.state.status;
   const submit = useSubmit({
     send: conversation.send,
     allowed: (line) => canSendText(conversation.connected, status, line),
     enabled: status !== 'running',
     mode: () => 'queue',
-    report: (report) => setSendError(report === undefined ? undefined : reportLine(report)),
+    report: (report) =>
+      setNotice(
+        report === undefined
+          ? undefined
+          : { text: reportLine(report), seq: ++noticeSeq.current, copy: false },
+      ),
     context,
     hostTools,
   });
@@ -245,88 +276,90 @@ function EmbeddedConversation({
 
   return (
     <ReasoningDisplayContext.Provider value={reasoning}>
-      <div className="flex h-full min-h-0 flex-col">
-        {showNewThread && (
-          <header
-            data-slot="embed-header"
-            className="flex shrink-0 items-center justify-end gap-2 px-3 pt-2"
+      <CopyFeedbackContext.Provider value={copyFeedback}>
+        <div className="flex h-full min-h-0 flex-col">
+          {showNewThread && (
+            <header
+              data-slot="embed-header"
+              className="flex shrink-0 items-center justify-end gap-2 px-3 pt-2"
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={!engaged}
+                onClick={onNewConversation}
+              >
+                {NEW_CONVERSATION_LABEL}
+              </Button>
+            </header>
+          )}
+          <div className="flex min-h-30 flex-1 flex-col">
+            <ConversationBody
+              conversation={conversation}
+              {...(conversation.refusal === undefined && conversation.history?.legacy === true
+                ? { replayEnd: { kind: 'legacy' } as const }
+                : {})}
+              feedback={feedback}
+              isFresh={isFresh}
+              hasSteers={steers.length > 0}
+              sessionLinks={sessionLinks}
+              imageSource={imageSource}
+              subagentControl={subagentControl}
+              deliverableDownload={deliverableDownload}
+              hideRatings={hidden.has('feedback')}
+            />
+          </div>
+          <div
+            data-slot="embed-bottom"
+            className="mx-auto flex min-h-0 w-full max-w-2xl flex-col px-4 pt-2 pb-4"
           >
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={!engaged}
-              onClick={onNewConversation}
-            >
-              {NEW_CONVERSATION_LABEL}
-            </Button>
-          </header>
-        )}
-        <div className="flex min-h-30 flex-1 flex-col">
-          <ConversationBody
-            conversation={conversation}
-            {...(conversation.refusal === undefined && conversation.history?.legacy === true
-              ? { replayEnd: { kind: 'legacy' } as const }
-              : {})}
-            feedback={feedback}
-            isFresh={isFresh}
-            hasSteers={steers.length > 0}
-            sessionLinks={sessionLinks}
-            imageSource={imageSource}
-            subagentControl={subagentControl}
-            deliverableDownload={deliverableDownload}
-            hideRatings={hidden.has('feedback')}
-          />
+            {context !== undefined && !hidden.has('context') && (
+              <p
+                data-slot="embed-context"
+                className="text-muted-foreground mb-2 truncate text-tip"
+                title={context.label}
+              >
+                {CONTEXT_LABEL_PREFIX}
+                {context.label}
+              </p>
+            )}
+            <ConversationStatus conversation={conversation} />
+            <PendingSwap
+              pendings={conversation.state.pendings}
+              askerOf={(pending) => pendingAsker(conversation.state, pending)?.label}
+              composerRef={composerRef}
+              renderPanel={(pending) => renderPendingPanel(conversation, pending)}
+              renderActions={(pending) => renderPendingActions(conversation, pending)}
+              composer={
+                <Composer
+                  textareaRef={composerRef}
+                  draft={draft}
+                  onDraftChange={submit.setDraft}
+                  placeholder={inputPlaceholder({
+                    connected: conversation.connected,
+                    stall: connectionStall(conversation),
+                    stoppedOnQuestion: stoppedOnQuestion(conversation.state),
+                  })}
+                  canSend={canSend}
+                  onSubmit={submit.submit}
+                  commands={[]}
+                  onRunCommand={() => false}
+                  stoppable={status === 'running'}
+                  stopDisabled={!conversation.connected}
+                  onStop={() => void conversation.cancel()}
+                />
+              }
+            />
+            {notice !== undefined && (
+              <p key={notice.seq} role="alert" className="text-destructive mt-2 text-tip">
+                {notice.text}
+              </p>
+            )}
+          </div>
+          <ConversationFeedbackDialog feedback={feedback} />
         </div>
-        <div
-          data-slot="embed-bottom"
-          className="mx-auto flex min-h-0 w-full max-w-2xl flex-col px-4 pt-2 pb-4"
-        >
-          {context !== undefined && !hidden.has('context') && (
-            <p
-              data-slot="embed-context"
-              className="text-muted-foreground mb-2 truncate text-tip"
-              title={context.label}
-            >
-              {CONTEXT_LABEL_PREFIX}
-              {context.label}
-            </p>
-          )}
-          <ConversationStatus conversation={conversation} />
-          <PendingSwap
-            pendings={conversation.state.pendings}
-            askerOf={(pending) => pendingAsker(conversation.state, pending)?.label}
-            composerRef={composerRef}
-            renderPanel={(pending) => renderPendingPanel(conversation, pending)}
-            renderActions={(pending) => renderPendingActions(conversation, pending)}
-            composer={
-              <Composer
-                textareaRef={composerRef}
-                draft={draft}
-                onDraftChange={submit.setDraft}
-                placeholder={inputPlaceholder({
-                  connected: conversation.connected,
-                  stall: connectionStall(conversation),
-                  stoppedOnQuestion: stoppedOnQuestion(conversation.state),
-                })}
-                canSend={canSend}
-                onSubmit={submit.submit}
-                commands={[]}
-                onRunCommand={() => false}
-                stoppable={status === 'running'}
-                stopDisabled={!conversation.connected}
-                onStop={() => void conversation.cancel()}
-              />
-            }
-          />
-          {sendError !== undefined && (
-            <p role="alert" className="text-destructive mt-2 text-tip">
-              {sendError}
-            </p>
-          )}
-        </div>
-        <ConversationFeedbackDialog feedback={feedback} />
-      </div>
+      </CopyFeedbackContext.Provider>
     </ReasoningDisplayContext.Provider>
   );
 }

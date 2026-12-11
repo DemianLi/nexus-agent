@@ -295,6 +295,7 @@
   - 觀測分頁「看這一輪」與定位的結果（`features/trace/panel.tsx`）：找不到、還在拉的時候焦點沒有地方落。
 - **live region 要常駐、內容之後才填**：連同內容一起掛上去的那種，NVDA／JAWS 常常不唸。同一句要再唸一次，先清空、隔一下再填回去（DOM 沒變報讀器不會唸）。
 - `role="alert"` 留給人剛做的事失敗了、要馬上知道的那一句（改名失敗、回饋送不出去、對子代理送話被拒），不是例外清單管的範圍。
+- **複製鈕的回饋**（`shared/blocks/copy-button.tsx`）：獨立頁面成功換勾勾並跳 toast、失敗跳錯誤 toast，由 toast 唸。嵌入版沒有 toast（sonner 的樣式進不了 shadow root），由 `CopyFeedbackContext` 換掉：失敗講在輸入框底下那一行 `role="alert"`（跟沒送出去共用，不另開 live region），字是錯誤 toast 的標題與說明用「：」接；同一句再出一次重新掛上，報讀才會再唸；成功只換勾勾，勾勾在的期間按鈕名稱（`aria-label` 與 `title`）是「已複製」，先前那句複製失敗收掉。`copy-button.test.tsx`、`app/embed/nexus-chat-element.test.tsx` 守著。
 - 換題：進度條 `aria-live` 關掉，legend 前放 sr-only「第 2 題，共 3 題」。
 - AI 回覆：`role="log"` 設 `aria-live="off"`，串流不逐字唸，結束時把全文丟進 polite 區唸一次。
 - 往前翻讀完：另一格 polite 唸「載入了較早的 N 則。」（N＝人打的字與模型的回覆，同 wire 一頁的單位），**不唸接上來的內容**，也不跟上一條共用一格。
