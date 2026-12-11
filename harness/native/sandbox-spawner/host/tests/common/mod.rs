@@ -217,7 +217,6 @@ impl PlainServer {
 
 /// 一個連過去一定被拒絕（`Connection refused`）的本機埠，活著的期間別人綁不走。
 ///
-/// 埠是一條本機連線用戶端那一頭的埠：沒有人在上面 listen，所以連它會被拒絕；連線一直開著，埠就一直有人佔。
 /// 不能綁了再放掉：放掉的埠會被平行測試的伺服器配走（#3847）。
 pub struct RefusedPort {
     pub port: u16,
