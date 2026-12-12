@@ -70,6 +70,7 @@
 - **dsh 在 UI/UX 上最多只參考元件多樣性**，不寫對照 dsh 的紀錄（[contributing.md「技術實現標準」](contributing.md#技術實現標準)；全文在 §14.1）。
 - **動到執行語意的仍照 dsh**。唯一寫明的例外是提問面板的 ❌（§4.3）。
 - **完全內網**：字型、動效 CSS 等資源一律打包進本地，執行期不打外部 CDN。
+- **瀏覽器門檻是 Baseline Widely available**：web 只用跨主流瀏覽器互通滿 30 個月的平台功能。比它新的功能只能當漸進增強，不支援時行為要一樣能用。`web/vite.config.ts` 的 `build.target` 寫這個門檻；它只把語法往下轉譯，不補平台 API 或 CSS 功能，用不用新功能靠審查判斷（[#3928](https://github.com/DemianLi/nexus-agent/issues/3928)）。
 - Libraries.dev 的標題字 Saans 沒附授權，**不拿**。
 
 ## 4. 元件
