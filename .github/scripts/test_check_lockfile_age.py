@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -158,6 +159,83 @@ class Policy_(unittest.TestCase):
             read_policy('strictDepBuilds: true\n')
 
 
+def permission_violations(workspace: str) -> list[str]:
+    """`permissions` 段裡「套件底下只有 `skills`」以外的行。
+
+    pnpm 的 `permissions.<pkg>.build` 是建置核可，而且優先於 `allowBuilds`。這裡不用 PyYAML 解析，只認一種形狀，其他寫法一律算違規。
+    """
+    bad: list[str] = []
+    inside = False
+    in_skills_list = False
+    for line in workspace.splitlines():
+        text = re.sub(r'\s+#.*$', '', line).rstrip()
+        if not text or text.lstrip().startswith('#'):
+            continue
+        if not text.startswith(' '):
+            key = re.match(r"""(['"]?)permissions\1\s*:(.*)$""", text)
+            inside = key is not None
+            in_skills_list = False
+            if key and key.group(2):
+                bad.append(line)
+            continue
+        if not inside:
+            continue
+        if in_skills_list and re.match(r' {4,}- [^{}:]+$', text):
+            continue
+        in_skills_list = False
+        if re.match(r"""  ('[^']+'|"[^"]+"|[A-Za-z0-9@][^\s:{]*):$""", text):
+            continue
+        skills = re.match(r' {4}skills:( true| false| \[[^\[\]{}:]*\])?$', text)
+        if skills:
+            in_skills_list = skills.group(1) is None
+            continue
+        bad.append(line)
+    return bad
+
+
+class Permissions(unittest.TestCase):
+    PACKAGE = "permissions:\n  '@scope/pkg':\n"
+
+    def assert_rejected(self, workspace: str, line: str) -> None:
+        self.assertIn(line, permission_violations(workspace))
+
+    def test_skills_values_pass(self) -> None:
+        for value in (' false', ' true', ' [guide, migrate]', '\n      - guide\n      - migrate', '\n    - guide'):
+            with self.subTest(value=value):
+                self.assertEqual(permission_violations(f'{self.PACKAGE}    skills:{value}\n'), [])
+
+    def test_no_permissions_passes(self) -> None:
+        self.assertEqual(permission_violations('allowBuilds:\n  esbuild: true\n'), [])
+
+    def test_lines_after_the_block_are_not_read(self) -> None:
+        self.assertEqual(permission_violations(self.PACKAGE + '    skills: false\nallowBuilds:\n  esbuild: true\n'), [])
+
+    def test_build_next_to_skills_is_rejected(self) -> None:
+        self.assert_rejected(self.PACKAGE + '    skills: false\n    build: true\n', '    build: true')
+
+    def test_other_key_is_rejected(self) -> None:
+        self.assert_rejected(self.PACKAGE + '    scripts: true\n', '    scripts: true')
+
+    def test_inline_package_mapping_is_rejected(self) -> None:
+        self.assert_rejected("permissions:\n  'native': {build: true}\n", "  'native': {build: true}")
+
+    def test_inline_permissions_mapping_is_rejected(self) -> None:
+        self.assert_rejected('permissions: {native: {build: true}}\n', 'permissions: {native: {build: true}}')
+
+    def test_grouped_rules_form_is_rejected(self) -> None:
+        self.assert_rejected('permissions:\n  rules:\n    native:\n      build: true\n', '      build: true')
+        self.assert_rejected('permissions:\n  rules:\n    skills: {build: true}\n', '    skills: {build: true}')
+        self.assert_rejected('permissions:\n  rules:\n    skills:\n      build: true\n', '      build: true')
+
+    def test_commented_or_quoted_key_is_still_read(self) -> None:
+        for head in ('permissions:  # 說明', "'permissions':", '"permissions" :'):
+            with self.subTest(head=head):
+                self.assert_rejected(f'{head}\n  native:\n    build: true\n', '    build: true')
+
+    def test_comment_inside_the_block_does_not_end_it(self) -> None:
+        self.assert_rejected(self.PACKAGE + '# 說明\n\n    build: true\n', '    build: true')
+
+
 class SupplyChainSettings(unittest.TestCase):
     """驗收 1：拿掉任何一個設定都要紅。"""
 
@@ -189,6 +267,10 @@ class SupplyChainSettings(unittest.TestCase):
             key, value = line.strip().split(':', 1)
             entries[key.strip("'\"")] = value.strip()
         self.assertEqual(entries, {'esbuild': 'true'})
+
+    def test_permissions_grant_only_skills(self) -> None:
+        # 建置核可只走 allowBuilds。
+        self.assertEqual(permission_violations(self.workspace), [])
 
     def test_root_manifest_has_no_only_built_dependencies(self) -> None:
         manifest = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))
