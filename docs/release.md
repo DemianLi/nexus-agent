@@ -10,7 +10,7 @@
    `pnpm run release:bump <patch|minor|major|x.y.z>`，它把同一個版本寫進根、`apps/*`、`harness/packages/*` 的每一份
    `package.json`（`harness/vendor/*` 跟著上游，不動），再開一張 `chore:` 的版號 PR 合進 `develop`，隨後照常 `develop → main`。
 2. **發版。** 到 Actions 頁面執行 **Release** workflow，branch 選 `main` 並輸入版號（`vX.Y.Z`）。輸入值**只拿來核對**
-   manifest 裡的版本，不一樣就停。workflow 會建置、用 `pnpm deploy --prod` 打成 `nexus-agent-<版本>-linux-x64.tar.gz`
+   manifest 裡的版本，不一樣就停。workflow 會建置、用 `pnpm --filter @nexus/harness deploy --prod <暫存目錄>`（不帶 `--trust-lockfile`，閉包的版本跟 `pnpm-lock.yaml` 一致由安裝驗證核對，見 `harness/scripts/release/pack.ts` 檔頭）打成 `nexus-agent-<版本>-linux-x64.tar.gz`
    （主機要預裝 Node：22.19 以上的 22.x，或 24 以上（23 已 EOL，不支援），以 `package.json` 的 `engines` 為準），在 repo 外解開、用純 `node` 驗過起得來之後，自行打 tag 並建立 GitHub Release，
    把 tar.gz、SBOM（`.cdx.json`）與各自的 `.sha256` 附上（核對方式見 `docs/operations.md`〈核對安裝內容〉）。
    tar.gz 裡除了 JS 閉包，另帶 `native/` 底下四支原生執行檔（`nexus-sandbox-spawner`、`nexus-supervisor`、`nexus-host`、`nexus-composition`）與它們連進去的程式碼的授權全文（`licenses/sandbox-spawner/`）。因為 `workflow_dispatch` 限定在 `main` 執行，「從 develop 發版」在機制上不可能發生。
