@@ -91,6 +91,18 @@ const expectFocusOn = (title: string, section?: string) =>
   });
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
 
+describe('清單語意', () => {
+  it('已釘選、空白、時間組、已封存四處清單都明寫 role=list', async () => {
+    const blank = { ...thread('n', ''), blank: true };
+    render(<Harness items={[blank, ...ITEMS]} current="n" pinned={['b']} archived={['c']} />);
+    fireEvent.click(screen.getByRole('button', { name: /已封存/ }));
+    await waitFor(() => expect(trigger('整理部署腳本')).toBeTruthy());
+    const menus = Array.from(document.querySelectorAll('[data-slot="sidebar-menu"]'));
+    expect(menus).toHaveLength(4);
+    expect(menus.map((menu) => menu.getAttribute('role'))).toEqual(Array(4).fill('list'));
+  });
+});
+
 describe('換區之後焦點跟著那一列', () => {
   it('釘選：焦點落在「已釘選」裡那一列的「⋯」', async () => {
     render(<Harness />);
