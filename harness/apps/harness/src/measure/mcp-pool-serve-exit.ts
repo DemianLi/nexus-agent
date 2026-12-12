@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
+import { onUnexpectedExit } from './switch-footprint-3980.js';
 
 export type ServeExit = {
   readonly arm: string;
@@ -16,9 +17,7 @@ export function watchServeExit(
   loadavg: () => string,
   record: (ev: ServeExit) => void,
 ): void {
-  proc.on('close', (code, signal) => {
-    if (!stopping.has(proc)) {
-      record({ ...tags, code, signal, at: new Date().toISOString(), loadavg: loadavg() });
-    }
+  onUnexpectedExit(proc, stopping, (code, signal) => {
+    record({ ...tags, code, signal, at: new Date().toISOString(), loadavg: loadavg() });
   });
 }
