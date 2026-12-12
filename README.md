@@ -63,7 +63,7 @@ pnpm --filter @nexus/harness run cli:live "..."             # 換成真實供應
 **預設走寫死腳本的假模型，不需要任何 key**——那條路徑驗的是接線，不是模型。
 
 開發時不必先建置：`tsx` 與 `vitest` 照 `tsconfig.base.json`／`tsconfig.runtime.json` 的 `paths` 把 `@nexus/*` 解到 `src/`。
-每個套件的 `package.json` 指的是 `lib/`（出貨的是編好的 ESM），要產出它：`pnpm run build:lib`；`pnpm lint` 會先做這一步，
+每個套件的 `package.json` 指的是 `lib/`（出貨的是編好的 ESM），要產出它：`pnpm run build:lib`；`pnpm run lint` 會先做這一步，
 因為各插件的 `eslint.config.js` 載入的是 `@nexus/sdk/lint` 編好的 `lib/lint.js`。新增套件或 subpath 後跑
 `pnpm run gen-tsconfig-paths` 更新別名（`pnpm run verify-tsconfig-paths` 查有沒有漂移，CI 會跑）。
 
@@ -71,7 +71,7 @@ pnpm --filter @nexus/harness run cli:live "..."             # 換成真實供應
 順序反了什麼都沒有：
 
 ```bash
-pnpm dev                                    # 建進 web/dist，改了原始碼自動重建
+pnpm run dev                                # 建進 web/dist，改了原始碼自動重建
 pnpm --filter @nexus/harness account add --id admin --role developer-admin   # 第一次：建一個帳號（密碼從終端輸入）
 pnpm --filter @nexus/harness run serve      # 印出「nexus-agent 在 http://127.0.0.1:8787/」
 ```
@@ -86,10 +86,10 @@ pnpm --filter @nexus/harness run serve      # 印出「nexus-agent 在 http://12
 ## 開發
 
 ```bash
-pnpm lint         # eslint（遞迴全部套件）
-pnpm typecheck    # 型別檢查（跟 CI 同一支 .github/scripts/typecheck.sh）
-pnpm test         # vitest run
-pnpm build        # vite build
+pnpm run lint         # eslint（遞迴全部套件）
+pnpm run typecheck    # 型別檢查（跟 CI 同一支 .github/scripts/typecheck.sh）
+pnpm test             # vitest run
+pnpm run build        # vite build
 ```
 
 程式碼規範見 [`docs/standards.md`](docs/standards.md)。分支策略、PR 標題格式、發版流程與設計方法論
