@@ -70,6 +70,8 @@ export const CATALOG_GROUPS: readonly CatalogGroup[] = [
     pages: [
       ['handoff', '核准與換手'],
       ['questionnaire', '提問面板'],
+      ['question-scroll', '提問面板：選項很多'],
+      ['question-scroll-origin', '提問面板：MCP 反問、選項很多'],
       ['plan', '計劃與目標'],
     ],
   },
