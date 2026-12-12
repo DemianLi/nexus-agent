@@ -1,5 +1,5 @@
 import { Archive, ArchiveRestore, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -299,6 +299,7 @@ export function RenameField({
   const [value, setValue] = useState(initial);
   const [error, setError] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
+  const errorId = useId();
   // Enter 與失焦會連著來（送出後輸入框消失也會失焦）：只送一次。
   const settled = useRef(false);
 
@@ -334,6 +335,7 @@ export function RenameField({
         autoFocus
         aria-label="重新命名會話"
         aria-invalid={error !== undefined}
+        aria-describedby={error === undefined ? undefined : errorId}
         value={value}
         disabled={pending}
         onFocus={(event) => event.currentTarget.select()}
@@ -356,7 +358,7 @@ export function RenameField({
         className="h-11 lg:h-8"
       />
       {error !== undefined && (
-        <p role="alert" className="text-destructive px-1 text-tip">
+        <p id={errorId} role="alert" className="text-destructive px-1 text-tip">
           {error}
         </p>
       )}

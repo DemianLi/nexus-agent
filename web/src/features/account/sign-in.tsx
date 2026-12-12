@@ -24,10 +24,13 @@ export function SignIn({
   onDone,
   fetch,
   title,
+  accountHintId,
 }: {
   readonly onDone: (account: string) => void;
   readonly fetch?: Fetch;
   readonly title: (step: SignInStep) => ReactNode;
+  /** 這一步的 `title` 裡解釋帳號欄的那一句的 id；沒有那一句就回 `undefined`。 */
+  readonly accountHintId: (step: SignInStep) => string | undefined;
 }) {
   const [method, setMethod] = useState<LoginMethod>('password');
   const [changing, setChanging] = useState(false);
@@ -52,6 +55,7 @@ export function SignIn({
           <LoginForm
             key={method}
             method={method}
+            accountHintId={accountHintId(step)}
             {...fetchProps}
             {...(notice === undefined ? {} : { notice })}
             onSignedIn={(id, mustChangePassword) => {

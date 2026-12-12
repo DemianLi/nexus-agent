@@ -81,7 +81,7 @@ function fakeAdminServe(
 ) {
   const book: FakeAccount[] = SEED.map((account) => ({ ...account }));
   const calls: Call[] = [];
-  const state: { status?: number; issued: number } = { issued: 0 };
+  const state: { status?: number; issued: number; reject?: string } = { issued: 0 };
   const actor = (): FakeAccount => book.find((account) => account.id === who) as FakeAccount;
   const mayAct = (target: FakeAccount) =>
     target.id !== who && MANAGES[actor().role].includes(target.role);
@@ -110,6 +110,9 @@ function fakeAdminServe(
       });
     }
     if (path === 'auth/accounts' && method === 'POST') {
+      if (state.reject !== undefined) {
+        return Response.json({ error: state.reject }, { status: 400 });
+      }
       const request = JSON.parse(String(init?.body)) as { id: string; role: AccountRole };
       if (!MANAGES[actor().role].includes(request.role)) {
         return Response.json({ error: 'forbidden' }, { status: 403 });
@@ -447,6 +450,98 @@ describe('建立帳號', () => {
     await waitFor(() =>
       expect(within(form).getByRole('alert').textContent).toBe(FAILURE_TEXT.exists),
     );
+  });
+  const openCreate = async (who: string) => {
+    const opened = await openAs(who);
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_COPY.create }));
+    const form = await screen.findByRole('dialog', { name: ADMIN_COPY.createTitle });
+    const input = (label: string) => within(form).getByLabelText(label);
+    const reported = (element: HTMLElement) => ({
+      invalid: element.getAttribute('aria-invalid'),
+      required: element.getAttribute('aria-required'),
+      description: document.getElementById(element.getAttribute('aria-describedby') ?? '')
+        ?.textContent,
+    });
+    const submit = () => fireEvent.submit(input(ADMIN_COPY.id).closest('form')!);
+    return { ...opened, form, input, reported, submit };
+  };
+  const clean = { invalid: null, required: 'true', description: undefined };
+
+  it('讀屏：載入時不報無效；漏填指到那一欄，改了就清掉', async () => {
+    const { form, input, reported, submit } = await openCreate('buyer');
+    expect(reported(input(ADMIN_COPY.id))).toEqual(clean);
+    expect(reported(input(ADMIN_COPY.password))).toEqual(clean);
+    submit();
+    expect(reported(input(ADMIN_COPY.id))).toEqual({
+      ...clean,
+      invalid: 'true',
+      description: ADMIN_COPY.missingId,
+    });
+    expect(reported(input(ADMIN_COPY.password))).toEqual(clean);
+    fireEvent.change(input(ADMIN_COPY.id), { target: { value: 'carol' } });
+    expect(within(form).getByRole('alert').textContent).toBe('');
+    expect(reported(input(ADMIN_COPY.id))).toEqual(clean);
+    submit();
+    expect(reported(input(ADMIN_COPY.password))).toEqual({
+      ...clean,
+      invalid: 'true',
+      description: ADMIN_COPY.missingPassword,
+    });
+    expect(await axeViolations(form)).toEqual([]);
+    fireEvent.change(input(ADMIN_COPY.password), { target: { value: 'x' } });
+    expect(within(form).getByRole('alert').textContent).toBe('');
+  });
+
+  it('讀屏：沒選角色時焦點上的那顆鈕指到錯誤，選了就清掉', async () => {
+    const { form, input, submit } = await openCreate('dev');
+    fireEvent.change(input(ADMIN_COPY.id), { target: { value: 'buyer3' } });
+    submit();
+    const [first, second] = within(within(form).getByRole('group')).getAllByRole('button');
+    const description = () =>
+      document.getElementById(first!.getAttribute('aria-describedby') ?? '')?.textContent;
+    expect(description()).toBe(ADMIN_COPY.missingRole);
+    expect(await axeViolations(form)).toEqual([]);
+    fireEvent.click(second!);
+    expect(within(form).getByRole('alert').textContent).toBe('');
+    expect(first!.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it.each([
+    ['invalid_id', 'invalid-id', ADMIN_COPY.id],
+    ['exists', 'exists', ADMIN_COPY.id],
+    ['too_short', 'too-short', ADMIN_COPY.password],
+  ] as const)('serve 退件 %s：指到那一欄、焦點回到那一欄', async (error, failure, label) => {
+    const { serve, form, input, reported, submit } = await openCreate('buyer');
+    serve.state.reject = error;
+    fireEvent.change(input(ADMIN_COPY.id), { target: { value: 'Bad Name' } });
+    fireEvent.change(input(ADMIN_COPY.password), { target: { value: 'x-long-password' } });
+    within(form).getByRole('button', { name: ADMIN_COPY.submitCreate }).focus();
+    submit();
+    await waitFor(() => expect(document.activeElement).toBe(input(label)));
+    expect(reported(input(label))).toEqual({
+      ...clean,
+      invalid: 'true',
+      description: FAILURE_TEXT[failure],
+    });
+  });
+
+  it('帳號格式被拒時說出規則', () => {
+    expect(FAILURE_TEXT['invalid-id']).toBe(
+      '帳號只能用小寫英文、數字與 . _ -，開頭要是小寫英文或數字，最長 64 字。',
+    );
+  });
+
+  it('serve 退件與欄位無關（403）：欄位不報無效', async () => {
+    const { serve, form, input, reported, submit } = await openCreate('buyer');
+    serve.state.reject = 'forbidden';
+    fireEvent.change(input(ADMIN_COPY.id), { target: { value: 'carol' } });
+    fireEvent.change(input(ADMIN_COPY.password), { target: { value: 'x-long-password' } });
+    submit();
+    await waitFor(() =>
+      expect(within(form).getByRole('alert').textContent).toBe(FAILURE_TEXT.forbidden),
+    );
+    expect(reported(input(ADMIN_COPY.id))).toEqual(clean);
+    expect(reported(input(ADMIN_COPY.password))).toEqual(clean);
   });
 });
 

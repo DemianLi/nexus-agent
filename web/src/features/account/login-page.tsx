@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import type { Fetch } from '@/features/account/api';
 import { ACCOUNT_COPY } from '@/features/account/copy';
 import { completeSignIn, wasExpired } from '@/features/account/handoff';
 import { CONVERSATION_URL, replaceLocation, type Navigate } from '@/features/account/navigation';
-import { SignIn } from '@/features/account/sign-in';
+import { SignIn, type SignInStep } from '@/features/account/sign-in';
 import { Surface } from '@/shared/blocks/surface';
 
 const TITLE = {
@@ -27,11 +27,17 @@ export function LoginPage({
   readonly navigate?: Navigate;
 }) {
   const [expired] = useState(wasExpired);
+  const hintId = useId();
+  const hints: Readonly<Record<SignInStep, string | undefined>> = {
+    login: expired ? ACCOUNT_COPY.expiredHint : undefined,
+    ...HINT,
+  };
   return (
     <main className="flex min-h-svh items-center justify-center p-4">
       <Surface tone="raised" className="w-full max-w-sm">
         <div className="flex flex-col gap-6 p-5">
           <SignIn
+            accountHintId={(step) => (hints[step] === undefined ? undefined : hintId)}
             {...(fetch === undefined ? {} : { fetch })}
             onDone={(account) => {
               completeSignIn(account);
@@ -40,12 +46,10 @@ export function LoginPage({
             title={(step) => (
               <div className="flex flex-col gap-1.5">
                 <h1 className="text-body font-medium">{TITLE[step]}</h1>
-                {step === 'login' ? (
-                  expired && (
-                    <p className="text-tip text-muted-foreground">{ACCOUNT_COPY.expiredHint}</p>
-                  )
-                ) : (
-                  <p className="text-tip text-muted-foreground">{HINT[step]}</p>
+                {hints[step] !== undefined && (
+                  <p id={hintId} className="text-tip text-muted-foreground">
+                    {hints[step]}
+                  </p>
                 )}
               </div>
             )}

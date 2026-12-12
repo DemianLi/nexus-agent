@@ -13,6 +13,17 @@ const FAILURE_TEXT: Record<Exclude<PasswordOutcome['kind'], 'ok' | 'signed-out'>
   offline: ACCOUNT_COPY.offline,
 };
 
+type PasswordField = 'password' | 'confirm';
+
+/** serve 的拒絕算在哪一欄頭上；空的是整張表單的事。 */
+const FAILURE_FIELDS: Record<keyof typeof FAILURE_TEXT, readonly PasswordField[]> = {
+  'too-short': ['password'],
+  reused: ['password'],
+  throttled: [],
+  failed: [],
+  offline: [],
+};
+
 /**
  * 強制改密碼：新密碼與確認，送 `auth/password`。serve 在改好之前除了改密碼與登出什麼都不給，所以這一步走完才算登入完成。
  *
@@ -32,7 +43,9 @@ export function PasswordForm({
 }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [error, setError] = useState<
+    { readonly message: string; readonly fields: readonly PasswordField[] } | undefined
+  >(undefined);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -43,16 +56,24 @@ export function PasswordForm({
     passwordRef.current?.focus();
   }, []);
 
+  /** 改了某一欄就收掉算在它頭上的錯誤。 */
+  const edit = (field: PasswordField, set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError((current) => (current?.fields.includes(field) === true ? undefined : current));
+  };
+  const errorIdOf = (field: PasswordField) =>
+    error?.fields.includes(field) === true ? alertId : undefined;
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy.current) return;
     if (password === '') {
-      setError(ACCOUNT_COPY.missingNewPassword);
+      setError({ message: ACCOUNT_COPY.missingNewPassword, fields: ['password'] });
       passwordRef.current?.focus();
       return;
     }
     if (confirm !== password) {
-      setError(ACCOUNT_COPY.mismatch);
+      setError({ message: ACCOUNT_COPY.mismatch, fields: ['confirm'] });
       confirmRef.current?.focus();
       return;
     }
@@ -70,7 +91,7 @@ export function PasswordForm({
         onSignedOut();
         return;
       }
-      setError(FAILURE_TEXT[outcome.kind]);
+      setError({ message: FAILURE_TEXT[outcome.kind], fields: FAILURE_FIELDS[outcome.kind] });
     });
   };
 
@@ -79,7 +100,8 @@ export function PasswordForm({
       <Field
         label={ACCOUNT_COPY.newPassword}
         value={password}
-        onChange={setPassword}
+        onChange={edit('password', setPassword)}
+        errorId={errorIdOf('password')}
         type="password"
         autoComplete="new-password"
         inputRef={passwordRef}
@@ -87,12 +109,13 @@ export function PasswordForm({
       <Field
         label={ACCOUNT_COPY.confirmPassword}
         value={confirm}
-        onChange={setConfirm}
+        onChange={edit('confirm', setConfirm)}
+        errorId={errorIdOf('confirm')}
         type="password"
         autoComplete="new-password"
         inputRef={confirmRef}
       />
-      <FormAlert id={alertId} {...(error === undefined ? {} : { message: error })} />
+      <FormAlert id={alertId} {...(error === undefined ? {} : { message: error.message })} />
       <Button type="submit" size="lg" className="h-11 lg:h-9" aria-disabled={pending || undefined}>
         {ACCOUNT_COPY.submitPassword}
       </Button>

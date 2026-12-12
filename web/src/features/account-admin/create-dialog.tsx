@@ -14,6 +14,15 @@ import { createAccount, type Fetch, type AdminFailure } from '@/features/account
 import { ADMIN_COPY, FAILURE_TEXT, ROLE_LABEL } from '@/features/account-admin/copy';
 import { Field } from '@/features/account-admin/field';
 
+type CreateField = 'id' | 'role' | 'password';
+
+/** serve 的拒絕算在哪一欄頭上，焦點也回到那一欄；沒列的是整張表單的事。 */
+const FAILURE_FIELD: Readonly<Partial<Record<AdminFailure, CreateField>>> = {
+  'invalid-id': 'id',
+  exists: 'id',
+  'too-short': 'password',
+};
+
 export function CreateDialog({
   roles,
   onCreated,
@@ -32,7 +41,7 @@ export function CreateDialog({
     roles.length === 1 ? roles[0] : undefined,
   );
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string; field?: CreateField }>({ message: '' });
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const idRef = useRef<HTMLInputElement>(null);
@@ -41,28 +50,42 @@ export function CreateDialog({
   const alertId = useId();
   const roleLabelId = useId();
 
-  const missing = (text: string, target: { current: HTMLElement | null }) => {
-    setError(text);
-    target.current?.focus();
+  const fieldRefs: Readonly<Record<CreateField, { readonly current: HTMLElement | null }>> = {
+    id: idRef,
+    role: roleRef,
+    password: passwordRef,
   };
+  const fail = (message: string, field?: CreateField) => {
+    setError(field === undefined ? { message } : { message, field });
+    if (field !== undefined) fieldRefs[field].current?.focus();
+  };
+  /** 改了某一欄就收掉算在它頭上的錯誤。 */
+  const edit =
+    <T,>(field: CreateField, set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setError((current) => (current.field === field ? { message: '' } : current));
+    };
+  const errorIdOf = (field: CreateField) => (error.field === field ? alertId : undefined);
+  const editRole = edit('role', setRole);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy.current) return;
     const account = id.trim();
-    if (account === '') return missing(ADMIN_COPY.missingId, idRef);
-    if (role === undefined) return missing(ADMIN_COPY.missingRole, roleRef);
-    if (password === '') return missing(ADMIN_COPY.missingPassword, passwordRef);
+    if (account === '') return fail(ADMIN_COPY.missingId, 'id');
+    if (role === undefined) return fail(ADMIN_COPY.missingRole, 'role');
+    if (password === '') return fail(ADMIN_COPY.missingPassword, 'password');
     busy.current = true;
     setPending(true);
-    setError('');
+    setError({ message: '' });
     void createAccount({ id: account, role, password }, fetch).then((result) => {
       busy.current = false;
       setPending(false);
       if (result.kind === 'ok') return onCreated();
       const failure: AdminFailure = result.failure;
       if (failure === 'signed-out') return onSignedOut();
-      setError(FAILURE_TEXT[failure]);
+      fail(FAILURE_TEXT[failure], FAILURE_FIELD[failure]);
     });
   };
 
@@ -87,8 +110,9 @@ export function CreateDialog({
           <Field
             label={ADMIN_COPY.id}
             value={id}
-            onChange={setId}
+            onChange={edit('id', setId)}
             autoComplete="off"
+            errorId={errorIdOf('id')}
             inputRef={idRef}
           />
           <div className="flex flex-col gap-1.5">
@@ -104,7 +128,8 @@ export function CreateDialog({
                   variant={role === candidate ? 'default' : 'outline'}
                   className="h-11 lg:h-9"
                   aria-pressed={role === candidate}
-                  onClick={() => setRole(candidate)}
+                  aria-describedby={errorIdOf('role')}
+                  onClick={() => editRole(candidate)}
                 >
                   {ROLE_LABEL[candidate]}
                 </Button>
@@ -114,13 +139,14 @@ export function CreateDialog({
           <Field
             label={ADMIN_COPY.password}
             value={password}
-            onChange={setPassword}
+            onChange={edit('password', setPassword)}
+            errorId={errorIdOf('password')}
             type="password"
             autoComplete="new-password"
             inputRef={passwordRef}
           />
           <p id={alertId} role="alert" className="text-tip text-destructive">
-            {error}
+            {error.message}
           </p>
           <DialogFooter>
             <Button type="button" variant="outline" className="h-11 lg:h-9" onClick={onCancel}>
