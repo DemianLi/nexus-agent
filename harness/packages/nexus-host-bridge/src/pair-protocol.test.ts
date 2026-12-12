@@ -248,7 +248,7 @@ describe('PairFrameReader', () => {
     const payload = Buffer.alloc(PAIR_MAX_FRAME, 0x20);
     const frames = new PairFrameReader().push(frame(payload));
     expect(frames).toHaveLength(1);
-    // toEqual 逐位元組比 1 MiB 要秒級的 CPU，滿載時會逾時（#3983）；Buffer.equals 一次比完。
+    // toEqual 逐位元組比 1 MiB 要約 1 秒 CPU，滿載時會逾時（#3983）；Buffer.equals 一次比完。
     expect(frames[0]?.equals(payload)).toBe(true);
   });
 });
