@@ -6,7 +6,7 @@
 import { lazy } from 'react';
 import type { ReactNode } from 'react';
 
-import { Deferred } from '@/shared/blocks/deferred';
+import { Deferred } from '@/shared/lib/deferred';
 
 const Katex = lazy(() => import('./katex'));
 

@@ -3,7 +3,7 @@
 import { Activity } from 'lucide-react';
 import { lazy } from 'react';
 
-import { DeferredPanel } from '@/shared/blocks/deferred';
+import { DeferredPanel } from '@/shared/lib/deferred';
 import { useControl } from '@/shared/right-sidebar/context';
 import { defineSingletonTab } from '@/shared/right-sidebar/tab';
 

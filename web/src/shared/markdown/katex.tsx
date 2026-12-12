@@ -14,7 +14,7 @@
 import { createElement } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import katex from 'katex';
-// KaTeX 的樣式與字型隨建置打包（同 dsh 在 MarkdownText 引入；完全內網，不走 CDN）。跟著這個 chunk 一起抓。
+// KaTeX 的樣式與字型隨建置打包（完全內網，不走 CDN）。寫在這裡，跟著這個延後載入的 chunk 一起抓。
 import 'katex/dist/katex.min.css';
 
 const ERROR_COLOR = 'var(--destructive)';

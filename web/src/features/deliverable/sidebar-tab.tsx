@@ -3,7 +3,7 @@
 import { FileText } from 'lucide-react';
 import { lazy } from 'react';
 
-import { DeferredPanel } from '@/shared/blocks/deferred';
+import { DeferredPanel } from '@/shared/lib/deferred';
 import { useControl } from '@/shared/right-sidebar/context';
 import { defineTab, isIndex } from '@/shared/right-sidebar/tab';
 import type { TabBodyProps } from '@/shared/right-sidebar/tab';

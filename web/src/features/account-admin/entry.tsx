@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { listAccounts, type Fetch } from '@/features/account-admin/api';
 import { ADMIN_COPY } from '@/features/account-admin/copy';
-import { Deferred, PANEL_LOAD_FAILED_TEXT } from '@/shared/blocks/deferred';
+import { Deferred, PANEL_LOAD_FAILED_TEXT } from '@/shared/lib/deferred';
 
 const AdminPanel = lazy(() =>
   import('@/features/account-admin/panel').then((m) => ({ default: m.AdminPanel })),
@@ -67,7 +67,7 @@ export function AccountAdminEntry({
         <Deferred
           fallback={<p className="text-tip text-muted-foreground">{ADMIN_COPY.loading}</p>}
           failed={
-            <p role="alert" className="text-tip text-destructive">
+            <p className="text-tip text-destructive">
               {PANEL_LOAD_FAILED_TEXT}
             </p>
           }

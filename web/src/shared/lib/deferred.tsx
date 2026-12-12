@@ -49,7 +49,7 @@ export function DeferredPanel({ children }: { readonly children: ReactNode }) {
     <Deferred
       fallback={<p className="text-muted-foreground px-4 py-4 text-body">{PANEL_LOADING_TEXT}</p>}
       failed={
-        <p role="alert" className="text-muted-foreground px-4 py-4 text-body">
+        <p className="text-muted-foreground px-4 py-4 text-body">
           {PANEL_LOAD_FAILED_TEXT}
         </p>
       }

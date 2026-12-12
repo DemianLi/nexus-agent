@@ -36,7 +36,8 @@ describe('延後載入的分頁（#3935）', () => {
         </DeferredPanel>
       </>,
     );
-    expect((await screen.findByRole('alert')).textContent).toBe(PANEL_LOAD_FAILED_TEXT);
+    expect(await screen.findByText(PANEL_LOAD_FAILED_TEXT)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('外面')).toBeTruthy();
     quiet.mockRestore();
   });
