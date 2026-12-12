@@ -12,7 +12,7 @@ strictPeerDependencies: true
 # （ERR_PNPM_NO_MATURE_MATCHING_VERSION）；已經寫進 lockfile 的版本 `--frozen-lockfile` 不再查，
 # 那一段由 CI 的 `.github/scripts/check_lockfile_age.py` 補上。
 #
-# nexus 留在 pnpm 10.34.5（#1502 的 `pnpm deploy` 旗標照 pnpm 10 定），它的 `minimumReleaseAge` 沒有預設（沒設就是不擋），
+# nexus 留在 pnpm 10.34.10（#1502 的 `pnpm deploy` 旗標照 pnpm 10 定），它的 `minimumReleaseAge` 沒有預設（沒設就是不擋），
 # 所以明寫 1440 分鐘。
 minimumReleaseAge: 1440
 # 例外只收**精確版本**（`name@x.y.z`），每一條上面寫為什麼不能等。
@@ -21,7 +21,7 @@ minimumReleaseAgeExclude: []
 
 # 帶 install script 的相依一律要在 `allowBuilds` 逐項審過，沒列的讓 `pnpm install` 硬錯（ERR_PNPM_IGNORED_BUILDS）。
 # 每一項明寫 true／false 並附理由。
-# pnpm 10.34.5 的 `strict-dep-builds` 預設是 false（`dist/pnpm.cjs` 的預設值），所以這裡明設 true。
+# pnpm 10.34.10 的 `strict-dep-builds` 預設是 false（原始碼 `config/config/src/index.ts` 的預設值），所以這裡明設 true。
 strictDepBuilds: true
 allowBuilds:
   # 原生二進位：postinstall 驗證並放好平台的 esbuild 執行檔。tsdown、vite、tsx 都靠它。
