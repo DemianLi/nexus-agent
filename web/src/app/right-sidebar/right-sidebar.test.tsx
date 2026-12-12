@@ -332,14 +332,7 @@ describe('拖寬的把手', () => {
     expect(localStorage.getItem(WIDTH_KEY)).toBe('320');
   });
 
-  /** jsdom 沒有 `PointerEvent`（`button`、`clientX` 帶不進事件）也沒有 `setPointerCapture`，兩個都補上。 */
   async function mountHandle() {
-    vi.stubGlobal(
-      'PointerEvent',
-      class extends MouseEvent {
-        readonly pointerId = 1;
-      },
-    );
     await mount();
     await click(cardHeader(7));
     const handle = screen.getByRole('separator', { name: '調整右側欄寬度' });
