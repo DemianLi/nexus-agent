@@ -85,8 +85,9 @@ export interface DefineOptions {
   readonly scriptUrl?: string;
 }
 
-/** 元素自己的版面：填滿父容器，斷點跟著 `.nexus-app` 的寬度走。 */
+/** `:host` 的 `display` 會蓋掉瀏覽器預設的 `[hidden]{display:none}`，所以 `hidden` 要自己寫回來。 */
 const ELEMENT_CSS = `:host{display:block;inline-size:100%;block-size:100%}
+:host([hidden]){display:none}
 .${SHADOW_ROOT_CLASS}{block-size:100%}
 .nexus-app{container:${SHADOW_CONTAINER_NAME} / size;block-size:100%}`;
 

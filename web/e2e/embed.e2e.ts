@@ -786,6 +786,47 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     await shot(page, 'empty-embedded');
   });
 
+  test('宿主頁設 hidden：元件藏起、Tab 進不去；嵌入版的標題列不成為頁面的 banner 地標（#3934）', async () => {
+    const page = await openDemo([{ content: '不會用到。' }]);
+    await settled(page);
+    const bannerLandmarks = async () => {
+      const session = await page.context().newCDPSession(page);
+      try {
+        const { result } = await session.send('Runtime.evaluate', {
+          expression: `document.querySelector('nexus-chat').shadowRoot.querySelector('.nexus-app')`,
+        });
+        const { nodes } = await session.send('Accessibility.queryAXTree', {
+          objectId: result.objectId!,
+          role: 'banner',
+        });
+        return nodes.filter((node) => node.ignored !== true).map((node) => node.role?.value);
+      } finally {
+        await session.detach();
+      }
+    };
+    // 元件在測試頁的 `<aside>` 裡時 `<header>` 本來就不是地標：搬到 `body` 直下的框（宿主頁用 `div` 放它的情形）。
+    await moveIntoCornerBox(page);
+    await shot(page, 'hidden-off-embedded');
+    expect(await chat(page).locator('[data-slot="embed-header"]').count()).toBe(1);
+    expect(await bannerLandmarks()).toEqual([]);
+    await page.evaluate(() => {
+      (document.querySelector('nexus-chat') as HTMLElement).hidden = true;
+    });
+    await shot(page, 'hidden-on-embedded');
+    expect(await chat(page).evaluate((node) => getComputedStyle(node).display)).toBe('none');
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    for (let i = 0; i < 40; i += 1) {
+      await page.keyboard.press('Tab');
+      expect(await focused(page)).toBeNull();
+    }
+    await page.evaluate(() => {
+      (document.querySelector('nexus-chat') as HTMLElement).hidden = false;
+    });
+    expect(await chat(page).evaluate((node) => getComputedStyle(node).display)).toBe('block');
+  });
+
   test('獨立頁面開的對話：元件打開時講專用的那一句，按「新對話」就能接著用', async () => {
     const reply = '這是獨立頁面的回覆。';
     const page = await openDemo([{ content: reply }], undefined, async (standalone) => {
