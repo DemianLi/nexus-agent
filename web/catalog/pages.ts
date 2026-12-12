@@ -18,6 +18,7 @@ export const CATALOG_GROUPS: readonly CatalogGroup[] = [
       ['primitives', '分隔線、骨架與通知'],
       ['fields', '輸入欄位的狀態'],
       ['collapsibles', '展開收合'],
+      ['skip-link', '跳過連結'],
     ],
   },
   {

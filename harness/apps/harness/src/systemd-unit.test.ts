@@ -90,13 +90,12 @@ describe('operations.md 的 systemd 單元檔範本', () => {
     expect(seconds * 1000).toBeGreaterThan(PROCESS_SHUTDOWN_TIMEOUT_MS);
   });
 
-  it('TimeoutStopSec 大於 per-thread 監督行程照預設旗標的最壞停機', () => {
-    // 順序：等前台回「已停准入」→ 對話行程、宿主、前台依序各走一次拆除梯度（EOF 等待＋SIGTERM 等待）。
-    // 這裡是有宿主、不成對（serve 今天起的樣子）的 3 次梯度，最壞 5＋3×(6＋3)＝32 秒。
-    // 成對（組合行程加葉子）會多一次梯度；成對成為預設時要把 3 改成 4。
+  it('TimeoutStopSec 大於 per-thread 監督行程成對時照預設旗標的最壞停機', () => {
+    const pairedShutdownLadders = ['葉子', '組合行程', '宿主', '前台'];
     const worstMs =
       supervisorDefaultMs('DEFAULT_ADMISSION_TIMEOUT') +
-      3 * (supervisorDefaultMs('DEFAULT_EOF_GRACE') + supervisorDefaultMs('DEFAULT_TERM_GRACE'));
+      pairedShutdownLadders.length *
+        (supervisorDefaultMs('DEFAULT_EOF_GRACE') + supervisorDefaultMs('DEFAULT_TERM_GRACE'));
     expect(Number(one(unit, 'Service', 'TimeoutStopSec')) * 1000).toBeGreaterThan(worstMs);
   });
 

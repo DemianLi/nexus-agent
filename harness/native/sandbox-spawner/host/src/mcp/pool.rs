@@ -416,8 +416,7 @@ impl<G: Generation> Drop for Shared<G> {
 
 pub struct Acquired<G: Generation> {
     pub shared: Arc<Shared<G>>,
-    /// 第一次連線失敗或等到期限還沒落定時的錯誤；第一次連線成功才是 `None`。
-    /// 同一個監督者之內，第一次失敗、之後重連上的那一份，之後的取用照樣帶第一次的錯，同 TS。
+    /// 取用時那一份目前的監督者還沒連上過一代：它第一次連線失敗或等到期限還沒落定的錯誤。它連上過一代就是 `None`。
     pub error: Option<String>,
 }
 
@@ -439,6 +438,7 @@ struct Wiring<C: Connector> {
     current: Slot<Live<C::Generation>>,
     last: Slot<<C::Generation as Generation>::Listed>,
     control: watch::Sender<Control>,
+    ready: watch::Sender<Ready>,
     attempt: Attempt<C::Generation>,
     log: Log,
 }
@@ -488,6 +488,7 @@ impl<C: Connector> Hooks for PoolHooks<C> {
                 control.hidden = false;
                 control.attempt = 0;
                 put(&self.wiring.current, Some(live));
+                self.wiring.ready.send_replace(Some(Ok(())));
             }
         });
     }
@@ -521,7 +522,6 @@ async fn control_loop<C: Connector>(
     wiring: Arc<Wiring<C>>,
     label: String,
     state: watch::Sender<State>,
-    ready: watch::Sender<Ready>,
 ) {
     let mut control = wiring.control.subscribe();
     loop {
@@ -542,7 +542,7 @@ async fn control_loop<C: Connector>(
             state.send_replace(State::Connecting);
             c.running = epoch;
         });
-        let exit = supervise(&wiring, &label, epoch, retry_first, &state, &ready).await;
+        let exit = supervise(&wiring, &label, epoch, retry_first, &state).await;
         let drained = drain(&wiring, &label).await;
         let unclosed = exit == Exit::Unclosed || drained == Exit::Unclosed;
         wiring.control.send_modify(|c| {
@@ -561,7 +561,6 @@ async fn supervise<C: Connector>(
     epoch: u64,
     retry_first: bool,
     state: &watch::Sender<State>,
-    ready: &watch::Sender<Ready>,
 ) -> Exit {
     let hooks = PoolHooks {
         wiring: Arc::clone(wiring),
@@ -571,7 +570,7 @@ async fn supervise<C: Connector>(
     let publish = |outcome: Result<(), String>| {
         wiring.control.send_if_modified(|c| {
             if c.wanted == epoch {
-                ready.send_replace(Some(outcome));
+                wiring.ready.send_replace(Some(outcome));
             }
             false
         });
@@ -815,15 +814,11 @@ impl<C: Connector> Pool<C> {
             current: Arc::clone(&current),
             last: Arc::clone(&last),
             control: control.clone(),
+            ready: ready.clone(),
             attempt: Arc::default(),
             log: self.log.clone(),
         });
-        let task = tokio::spawn(control_loop(
-            wiring,
-            label.clone(),
-            state.clone(),
-            ready.clone(),
-        ));
+        let task = tokio::spawn(control_loop(wiring, label.clone(), state.clone()));
         let shared = Arc::new(Shared {
             label,
             server: server.clone(),

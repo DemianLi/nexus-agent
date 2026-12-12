@@ -1,7 +1,7 @@
 /**
  * 起一台給測試打的 serve：平常在測試行程裡（`runServe`）；設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就照產品的樣子起
  * ——`serve.ts` 是子行程，`process-model` 那一列換成 per-thread，監督行程（`NEXUS_SUPERVISOR_BIN`）起前台與每條
- * thread 的對話行程，測試從前台的 port 打。
+ * thread 的對話行程，測試從前台的 port 打。再設 `NEXUS_E2E_COMPOSITION=1` 就開組合模式。
  *
  * per-thread 底下只有 {@link RunningServe} 的 `url`、`home`、`close`；伺服器日誌照行交給 `log`。
  * 行程內的接縫（`createAgent`、`workspaceRootOf` 等 {@link RunServeOptions} 的測試鉤子）跨不了行程，給了就拋。
@@ -33,6 +33,7 @@ export const PROCESS_MODEL_UNDER_TEST: 'single' | 'per-thread' =
 /** per-thread 底下 fixture 自己那一層 `--patch`（切 `process-model`）放在這個前綴的暫存目錄；日誌裡提到它的行是 fixture 的，不是產品的。 */
 export const FIXTURE_PATCH_DIR_PREFIX = 'nexus-serve-under-test-';
 
+const START_WAIT_SECONDS = 120;
 const SERVE = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//u;
 /** 起動披露裡「探針：」那一行（`serve-run.ts` 的起動披露；它之後到 `runServe` 回傳之間沒有 await）。 */
@@ -56,6 +57,14 @@ async function freePort(): Promise<number> {
   });
 }
 
+export function processModelPatch(
+  supervisor: string,
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  const composition = env.NEXUS_E2E_COMPOSITION === '1' ? '    composition: true\n' : '';
+  return `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n${composition}`;
+}
+
 /** `--port 0` 換成一個空著的 port：子行程印的網址才對得上。 */
 function withPort(argv: readonly string[], port: number): string[] {
   const out = [...argv];
@@ -74,11 +83,7 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
   }
   const dir = await mkdtemp(join(tmpdir(), FIXTURE_PATCH_DIR_PREFIX));
   const patch = join(dir, 'process-model.patch.yml');
-  await writeFile(
-    patch,
-    `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n`,
-    'utf8',
-  );
+  await writeFile(patch, processModelPatch(supervisor, process.env), 'utf8');
   const port = await freePort();
   const argv = [...withPort(options.argv, port), '--patch', patch];
   const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), SERVE, ...argv], {
@@ -100,8 +105,8 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   const listeningUrl = await new Promise<string | undefined>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`60 秒內沒起好：\n${all}`));
-    }, 60_000);
+      reject(new Error(`${String(START_WAIT_SECONDS)} 秒內沒起好：\n${all}`));
+    }, START_WAIT_SECONDS * 1000);
     let found: string | undefined;
     let disclosed = false;
     let quiet: NodeJS.Timeout | undefined;

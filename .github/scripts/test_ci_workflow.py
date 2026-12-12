@@ -50,7 +50,21 @@ SPAWNER_RELEASE = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/${{ env.
 PER_THREAD_ENV = {'NEXUS_E2E_PROCESS_MODEL': 'per-thread', 'NEXUS_SUPERVISOR_BIN': SPAWNER_RELEASE + 'nexus-supervisor'}
 
 
-PER_THREAD_REPRESENTATIVES = ('embed/serve-login', 'serve-ops-endpoints')
+PER_THREAD_REPRESENTATIVES = (
+    'embed/serve-login',
+    'serve-ops-endpoints',
+    'serve-browser-auth',
+    'serve-plugin-journal',
+    'serve-session-references',
+    'serve-thread-fork',
+    'serve-thread-reread',
+    'goal-server-closing-wire',
+)
+
+
+def fixture_start_wait_ms() -> int:
+    fixture = (ROOT / 'harness/apps/harness/src/serve-under-test.fixture.ts').read_text(encoding='utf-8')
+    return int(re.search(r'^const START_WAIT_SECONDS = (\d+);', fixture, re.MULTILINE).group(1)) * 1000
 
 
 def load(path: Path) -> dict:
@@ -881,10 +895,8 @@ class SandboxSpawner(unittest.TestCase):
             step['run'],
         )
         self.assertIsNotNone(match, step['run'])
-        fixture = (ROOT / 'harness/apps/harness/src/serve-under-test.fixture.ts').read_text(encoding='utf-8')
-        fixture_wait_ms = int(re.search(r'(\d+) 秒內沒起好', fixture).group(1)) * 1000
         # fixture 等滿也帶整段 stderr 拒絕，斷言照樣對得上：逾時不比它短，serve 卡住不結束也會綠。
-        self.assertLess(int(match.group(3)), fixture_wait_ms)
+        self.assertLess(int(match.group(3)), fixture_start_wait_ms())
         files = match.group(1).split()
         pattern = re.compile(match.group(2))
         counts = {}
@@ -897,14 +909,49 @@ class SandboxSpawner(unittest.TestCase):
             {'src/embed/serve-login': 6, 'src/serve-ops-endpoints': 1, 'src/serve-browser-auth': 2, 'src/permission-wire': 1},
         )
 
+    def test_runs_shutdown_cases_with_composition_on(self) -> None:
+        steps = {s.get('name'): s for s in self.ci['jobs']['e2e-per-thread']['steps']}
+        step = steps['per-thread 加組合模式跑收尾']
+        self.assertEqual(step.get('if'), 'inputs.full && !cancelled()')
+        env = {**PER_THREAD_ENV, 'NEXUS_E2E_COMPOSITION': '1'}
+        self.assertEqual({k: step['env'].get(k) for k in env}, env)
+        match = re.fullmatch(
+            r"pnpm --filter @nexus/harness --fail-if-no-match exec vitest run ((?:src/\S+ )+)-t '([^']+)' --testTimeout=60000",
+            step['run'],
+        )
+        self.assertIsNotNone(match, step['run'])
+        pattern = re.compile(match.group(2))
+        counts = {}
+        for file in match.group(1).split():
+            source = (ROOT / 'harness/apps/harness' / f'{file}.test.ts').read_text(encoding='utf-8')
+            titles = re.findall(r"^\s*(?:it|describe)(?:\.skipIf\([^)]*\))?\(\s*'([^']*)'", source, re.MULTILINE)
+            counts[file] = len([title for title in titles if pattern.search(title)])
+        self.assertEqual(counts, {'src/embed/serve-login': 4, 'src/serve-ops-endpoints': 1})
+
     def test_representative_files_run_under_per_thread_only_in_the_full_run(self) -> None:
+        steps = {s.get('name'): s for s in self.ci['jobs']['e2e-per-thread']['steps']}
         for path in PER_THREAD_REPRESENTATIVES:
             with self.subTest(path=path):
-                step = next(s for s in self.job['steps'] if s.get('name') == f'per-thread 跑 {path}')
+                # 留在 sandbox-spawner 的話那個 job 會撞到逾時。
+                self.assertNotIn(f'per-thread 跑 {path}', [s.get('name') for s in self.job['steps']])
+                step = steps[f'per-thread 跑 {path}']
                 self.assertEqual(step['run'], f'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/{path}.test.ts --testTimeout=60000')
-                self.assertEqual(step.get('if'), 'inputs.full')
+                self.assertEqual(step.get('if'), 'inputs.full && !cancelled()')
                 self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
                 self.assertTrue((ROOT / f'harness/apps/harness/src/{path}.test.ts').is_file())
+
+    def test_per_thread_timeouts_are_shorter_than_the_fixture_start_wait(self) -> None:
+        """逐支的逾時蓋過 `--testTimeout`，兩種都要比 fixture 等起好的時間短，否則 serve 卡住時啟動失敗的斷言照樣對得上。"""
+        timeouts = {}
+        for step in [*self.job['steps'], *self.ci['jobs']['e2e-per-thread']['steps']]:
+            if '--testTimeout' not in step.get('run', '') or step.get('env', {}).get('NEXUS_E2E_PROCESS_MODEL') != 'per-thread':
+                continue
+            timeouts[step['name']] = int(re.search(r'--testTimeout=(\d+)', step['run']).group(1))
+            for file in re.findall(r'src/[\w/-]+', step['run']):
+                for path in (ROOT / 'harness/apps/harness').glob(f'{file}*.test.ts'):
+                    for value in re.findall(r'^\s*\}, ([\d_]+)\);', path.read_text(encoding='utf-8'), re.MULTILINE):
+                        timeouts[f'{path.name}:{value}'] = int(value)
+        self.assertEqual({k: v for k, v in timeouts.items() if v >= fixture_start_wait_ms()}, {})
 
     def test_per_thread_thread_search_filter_matches_one_test(self) -> None:
         """`-t` 篩不到任何一支時 vitest 4 回 exit 0（全部 skipped），測試改名後這一步會靜靜變綠：名字要恰好對到一支 it。"""
@@ -929,15 +976,20 @@ class SandboxSpawner(unittest.TestCase):
             use['with']['bundle'],
             "${{ needs.plan.outputs.pack == 'true' && 'sandbox-spawner-linux-x64' || '' }}",
         )
-        self.assertEqual(
-            use['with']['per-thread-binaries'],
-            "${{ needs.plan.outputs.pack == 'true' && 'per-thread-binaries-linux-x64' || '' }}",
-        )
         self.assertEqual(job['if'], "needs.plan.outputs.pack == 'true'")
         download = next(s for s in job['steps'] if str(s.get('uses', '')).startswith('actions/download-artifact@'))
         self.assertEqual(download['with']['name'], 'sandbox-spawner-linux-x64')
         steps = {s.get('name'): s for s in job['steps']}
         self.assertIn('--spawner "$RUNNER_TEMP/spawner"', steps['打包']['run'])
+
+    def test_packed_install_verifies_with_the_shipped_supervisor(self) -> None:
+        steps = {s.get('name'): s for s in self.ci['jobs']['packed-install']['steps']}
+        self.assertNotIn('--supervisor', steps['在 repo 外解開並驗證']['run'])
+
+    def test_bundle_ships_every_native_binary(self) -> None:
+        script = (ROOT / SPAWNER_CRATE / 'bundle.sh').read_text()
+        self.assertIn('for binary in nexus-sandbox-spawner nexus-supervisor nexus-host nexus-composition; do', script)
+        self.assertIn('-p nexus-sandbox-spawner -p nexus-host', script)
 
     def test_cache_can_be_turned_off(self) -> None:
         """發版傳 cache: 'false'：快取那一步要真的看這個 input。"""
@@ -1128,7 +1180,6 @@ class SandboxSpawner(unittest.TestCase):
         self.assertEqual(steps['讀 runner image 版本']['run'].strip(), self.steps['讀 runner image 版本']['run'].strip())
 
     def test_the_host_is_its_own_package_and_the_spawner_keeps_two_dependencies(self) -> None:
-        """宿主在 workspace 的另一個 package（#2570）：它的相依不算進 spawner 的 bundle 與授權，編、測、查的每個 cargo 步驟都要涵蓋整個 workspace，bundle 只收 spawner。"""
         native = ROOT / 'harness' / 'native' / 'sandbox-spawner'
         root = (native / 'Cargo.toml').read_text(encoding='utf-8')
         self.assertIn('[workspace]\nmembers = ["host"]\n', root)

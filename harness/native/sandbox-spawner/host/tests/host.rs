@@ -1796,8 +1796,10 @@ mod calls {
         #[test]
         fn open_的名字不認得_或那一列不能用_回的錯分得開_也不連線() {
             let fake = fake(&["a"]);
-            let mut wrapped = named_row(fake.port);
-            wrapped["wrap"] = json!("sandbox");
+            let wrapped = json!({ "server": {
+                "serverName": "boxed",
+                "connection": { "transport": "stdio", "command": "/bin/sh", "env": {} },
+            }, "wrap": "sandbox" });
             let (_host, socket) = composition_only_host_with(
                 "mcp-names-unavailable",
                 Role::Composition,
@@ -1809,7 +1811,7 @@ mod calls {
             assert!(unknown.message.contains("nope"), "{unknown:?}");
             let boxed = open_refused(&mut stream, 2, &open_name("boxed"));
             assert_eq!(boxed.code, ErrorCode::ServiceError, "{boxed:?}");
-            assert!(boxed.message.contains("sandbox"), "{boxed:?}");
+            assert!(boxed.message.contains("沒有沙箱"), "{boxed:?}");
             let both = open_refused(
                 &mut stream,
                 3,
@@ -2286,6 +2288,24 @@ mod calls {
                 "{}",
                 calls[0]
             );
+        }
+
+        #[test]
+        fn 列關掉反問時_open_開反問也不帶反問能力() {
+            let fake = asking();
+            let (_host, socket) = host("mcp-row-no-elicitation");
+            let mut stream = connect(&socket);
+            let mut payload: Value = serde_json::from_str(&asking_server(fake.port, true)).unwrap();
+            payload["server"]["elicitation"] = json!(false);
+            open_with(&mut stream, 1, &payload.to_string());
+            call_params(
+                &mut stream,
+                2,
+                1,
+                &json!({ "name": "ask", "arguments": {} }),
+            );
+            let result = result_of(&mut stream, 2);
+            assert_eq!(result["content"][0]["text"], "沒問", "{result}");
         }
 
         /// 等答時宿主被殺：補起的宿主上沒有舊的綁定編號，帶著它送第二輪會被拒，server 收不到；

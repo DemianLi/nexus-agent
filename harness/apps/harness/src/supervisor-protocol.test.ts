@@ -109,6 +109,7 @@ const CODECS: Record<string, AnyCodec> = {
       hello: true,
       ensure: true,
       release: true,
+      ready: true,
       'admission-stopped': true,
       approve: true,
       'mcp-probe': true,

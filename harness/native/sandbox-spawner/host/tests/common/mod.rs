@@ -4,7 +4,7 @@ pub mod fake_mcp;
 pub mod leaf_sim;
 
 use std::io::{BufRead, BufReader, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -212,6 +212,40 @@ impl PlainServer {
             }
         });
         PlainServer { port }
+    }
+}
+
+/// 一個沒人 listen 的本機埠，連它被拒絕（`Connection refused`）。
+///
+/// 在 Linux 上，用 connect 自動配的來源埠會被別的 connect 共用，連它偶爾連到自己；先明確 `bind` 的埠，
+/// 持有期間別的 socket 綁不到，connect 自動配來源埠也不會配到。不能綁了再放掉：放掉的埠會被平行測試的伺服器配走。
+pub struct RefusedPort {
+    pub port: u16,
+    _hold: (TcpListener, TcpStream, TcpStream),
+}
+
+impl RefusedPort {
+    pub fn hold() -> RefusedPort {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("綁埠");
+        let socket = tokio::net::TcpSocket::new_v4().expect("socket");
+        socket
+            .bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .expect("綁埠");
+        // 丟掉時送 RST：留在 TIME_WAIT 的埠，不設 reuse 的 `bind(0)` 配不到，連跑幾千輪就沒埠可綁。
+        socket.set_zero_linger().expect("linger");
+        let port = socket.local_addr().expect("位址").port();
+        let target = listener.local_addr().expect("位址");
+        let client = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime")
+            .block_on(async { socket.connect(target).await?.into_std() })
+            .expect("連線");
+        let (server, _) = listener.accept().expect("接線");
+        RefusedPort {
+            port,
+            _hold: (listener, client, server),
+        }
     }
 }
 

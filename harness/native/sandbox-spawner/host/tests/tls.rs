@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{fixture, ConnectProxy, ProxyMode, Response, TlsServer};
+use common::{fixture, ConnectProxy, ProxyMode, RefusedPort, Response, TlsServer};
 use nexus_host::json::Value;
 use nexus_host::proxy::ProxyPolicy;
 use nexus_host::tls::{client_config, empty_client_config, http_client};
@@ -176,13 +176,10 @@ fn 代理拒絕時錯誤不帶帳密() {
 
 #[test]
 fn 代理連不上時錯誤不帶帳密() {
-    // 綁一個埠再放掉：之後連它會被拒絕。
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .expect("埠")
-        .port();
+    let refused = RefusedPort::hold();
     let policy = policy(&format!(
-        r#"{{"httpsProxy":"http://nexus-user:FAKE-proxy-pass@127.0.0.1:{port}","noProxy":""}}"#
+        r#"{{"httpsProxy":"http://nexus-user:FAKE-proxy-pass@127.0.0.1:{}","noProxy":""}}"#,
+        refused.port
     ));
     let err = get("ca-a.pem", &policy, "https://mcp.nexus.test/").expect_err("該失敗");
     // 確認是連代理失敗，不是改走直連、解析不到目標。
@@ -191,6 +188,19 @@ fn 代理連不上時錯誤不帶帳密() {
         "{err}"
     );
     assert_no_credentials(&err);
+}
+
+#[test]
+fn 拒絕連線的埠持有期間連不上也綁不走() {
+    let refused = RefusedPort::hold();
+    let err = std::net::TcpStream::connect(("127.0.0.1", refused.port)).expect_err("該被拒絕");
+    assert_eq!(err.kind(), std::io::ErrorKind::ConnectionRefused, "{err}");
+    // 跟 `TlsServer` 同一種綁法（std 在 Unix 上設 SO_REUSEADDR）。macOS 讓這種 socket 綁上別條連線佔著的埠，所以只在 Linux 驗。
+    #[cfg(target_os = "linux")]
+    {
+        let err = std::net::TcpListener::bind(("127.0.0.1", refused.port)).expect_err("該綁不走");
+        assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse, "{err}");
+    }
 }
 
 #[test]

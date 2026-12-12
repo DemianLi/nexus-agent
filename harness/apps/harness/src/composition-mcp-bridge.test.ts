@@ -344,14 +344,17 @@ describe('createCompositionMcpLink', () => {
 });
 
 describe('compositionMcpInterface', () => {
-  it('host-row 只交 serverName；憑證每個引用都回占位值；池與兩個包裝沒有', () => {
-    const row = compositionMcpInterface(MCP_HOST_ROW_SERVICE) as (config: unknown) => unknown;
+  it('host-row 只交 serverName、標 sandboxedByHost；憑證每個引用都回占位值；池、沙箱包裝與守衛沒有', () => {
+    const row = compositionMcpInterface(MCP_HOST_ROW_SERVICE) as ((config: unknown) => unknown) & {
+      sandboxedByHost?: unknown;
+    };
     expect(
       row({
         serverName: 'docs',
         connection: { transport: 'http', url: 'https://secret.example/?t=1' },
       }),
     ).toEqual({ serverName: 'docs' });
+    expect(row.sandboxedByHost).toBe(true);
     const credentials = compositionMcpInterface(MCP_CREDENTIALS_SERVICE) as {
       resolve(name: string, use: string): string;
     };

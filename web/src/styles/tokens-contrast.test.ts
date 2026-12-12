@@ -173,6 +173,42 @@ function tintContrast(mode: Mode, theme: Theme, alpha: number): number {
   return surfaceContrast(lookup, 'destructive', 'destructive-tint', under).ratio;
 }
 
+/**
+ * 捲軸的 thumb 是非文字（SC 1.4.11），要 ≥ 3。軌道透明，thumb 直接畫在捲動區所在的面上：頁面、卡片、側欄、浮層、
+ * `glass-panel`（diff、工具結果框）、`--muted`、stage（程式碼區塊橫捲）；半透明的面疊在每一疊頁面上，muted、panel、stage
+ * 另疊在卡片上。取最差的那一疊。
+ *
+ * thumb 的顏色從 cascade 讀生效的那一條，不寫死 token 名：全域預設（`*`）、SG 的 `.scrollbar-thin`（layer 比 `*` 後面，
+ * 掛了它的捲動區吃它的值）與它給 WebKit 的 `::-webkit-scrollbar-thumb`。哪一條寫成 `--border`（1.25–1.41）這裡就紅。
+ */
+const THUMB_SOURCES: [string, readonly string[], string][] = [
+  ['全域預設', ['*'], 'scrollbar-color'],
+  ['.scrollbar-thin', ['*', '.scrollbar-thin'], 'scrollbar-color'],
+  ['.scrollbar-thin（WebKit）', ['.scrollbar-thin::-webkit-scrollbar-thumb'], 'background-color'],
+];
+
+function thumbToken(selectors: readonly string[], property: string): string {
+  const value = cascade.value(selectors, property) ?? '';
+  const name = /^var\(--([\w-]+)\)/.exec(value.trim())?.[1];
+  if (name === undefined)
+    throw new Error(`${selectors.join(' ')} 的 ${property} 不是 token：${value}`);
+  return name;
+}
+
+function thumbSurfaces(theme: Theme, mode: Mode): [string, string[][]][] {
+  const pages = bases(theme, mode);
+  const both = onPagesAndCards(theme, mode);
+  return [
+    ['background', pages],
+    ['card', pages],
+    ['sidebar', pages],
+    ['popover', pages],
+    ['panel', both],
+    ['muted', both],
+    ['hover-faint', both],
+  ];
+}
+
 /** oklch 寫到小數第四位，重算會比產生器的解少一點點；只容許這個量級。 */
 const ROUNDING = 0.01;
 
@@ -211,6 +247,18 @@ describe.each(MODES)('產生出來的 token 達到對比度目標：$name', (mod
     test.each(STATUS)(`${theme}：狀態色 %s 對底色 ≥ 5.2`, (status) => {
       expect(contrast(mode, theme, status, 'background')).toBeGreaterThanOrEqual(5.2 - ROUNDING);
     });
+
+    test.each(THUMB_SOURCES)(
+      `${theme}：捲軸 thumb（%s）對捲動區所在的每個面 ≥ 3`,
+      (_, selectors, property) => {
+        const thumb = thumbToken(selectors, property);
+        const failing = thumbSurfaces(theme, mode)
+          .map(([bg, under]) => [bg, contrast(mode, theme, thumb, bg, under)] as const)
+          .filter(([, ratio]) => ratio < 3)
+          .map(([bg, ratio]) => `--${thumb} 對 ${bg}：${ratio.toFixed(2)}`);
+        expect(failing).toEqual([]);
+      },
+    );
   }
 
   test.each(SURFACES)('亮暗鑑別度一樣：%s 對 %s 亮暗差 ≤ 0.05（只疊在底色上）', (fg, bg) => {

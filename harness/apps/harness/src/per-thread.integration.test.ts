@@ -7,7 +7,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -29,6 +29,7 @@ import {
   startLegacyHttp,
   startMeasureHttp,
   startModernHttp,
+  startSessionHttp,
 } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import type { RecordedRequest } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import {
@@ -482,7 +483,7 @@ describe.skipIf(SUPERVISOR === undefined || MEASURE_STREAMS === 0)(
 );
 
 describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與對話行程', () => {
-  it('一條 thread 一個對話行程；前台被殺，監督行程重起它，對話行程不斷、下一輪照常', async () => {
+  it('一條 thread 一個對話行程；前台被殺，監督行程重起它，對話行程不斷、下一輪照常；起好過的前台再死超過起動失敗上限次也照樣重起', async () => {
     const running = await start([{ content: '第一輪的回覆。' }, { content: '第二輪的回覆。' }]);
     const supervisor = running.child.pid!;
     const client = await clientOf(await running.loginUrl(1));
@@ -501,6 +502,13 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     // 腳本吃到第二輪：是同一個對話行程、同一份組裝接著答，不是重起的。
     expect(replies(await turn(again, 'thread-a', '再一輪'))).toEqual(['第二輪的回覆。']);
     expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
+
+    for (let login = 3; login <= 7; login += 1) {
+      const [next] = childrenRunning(supervisor, 'front-process');
+      signalPid(next!, 'SIGKILL');
+      await running.loginUrl(login);
+    }
+    expect(running.child.exitCode).toBeNull();
   }, 180_000);
 
   it('對話行程起在自己的暫存目錄、上了寫入限制，起動時那一行講出來；照樣講得完一輪', async () => {
@@ -1235,63 +1243,75 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     return found;
   }
 
-  it('起動與兩條 thread 叫同一列：只有一個 server 子行程，它是宿主的子行程；宿主被殺重起後，同一條 thread 還叫得到', async () => {
-    const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
-    const running = await start([...callOnce(), ...callOnce(), ...callOnce()], rowFor(marker));
-    try {
-      const supervisor = running.child.pid!;
-      const client = await clientOf(await running.loginUrl(1));
-      await expect
-        .poll(
-          () => {
-            const [up] = childrenRunning(supervisor, 'nexus-host');
-            return withMarker(marker).filter((item) => item.ppid === up).length;
-          },
-          { timeout: 30_000 },
-        )
-        .toBe(1);
-      expect(toolText(await turn(client, 'thread-m1', '動手'))).toContain('已登記：x');
-      expect(toolText(await turn(client, 'thread-m2', '動手'))).toContain('已登記：x');
-      const [host] = childrenRunning(supervisor, 'nexus-host');
-      expect(host).toBeDefined();
-      const servers = withMarker(marker).filter((item) => item.ppid === host);
-      expect(servers).toHaveLength(1);
-      expect(withMarker(marker)).toHaveLength(1);
-      const fronts = childrenRunning(supervisor, 'front-process');
-      expect(withMarker(marker).filter((item) => fronts.includes(item.ppid))).toEqual([]);
-      const conversations = childrenRunning(supervisor, 'conversation-process');
-      expect(withMarker(marker).filter((item) => conversations.includes(item.ppid))).toEqual([]);
-      expect(childrenRunning(supervisor, 'conversation-process')).not.toContain(servers[0]?.ppid);
+  const COMPOSITION_MODES = COMPOSITION === undefined ? [false] : [false, true];
 
-      signalPid(host!, 'SIGKILL');
-      await expect
-        .poll(
-          () => childrenRunning(supervisor, 'nexus-host').filter((pid) => pid !== host).length,
-          {
-            timeout: 30_000,
-          },
-        )
-        .toBe(1);
-      // 宿主重起：對話行程重連、重新 open；同一條 thread 再叫一次拿得到結果。
-      expect(toolText(await turn(client, 'thread-m1', '再動手'))).toContain('已登記：x');
-    } catch (error) {
-      // 對話行程起不來時，原因只記在監督行程的稽核檔與對話行程的 stderr：失敗訊息帶出來，不然只看得到「crash」。
-      const audit = await readFile(join(running.home, SUPERVISOR_AUDIT_FILE), 'utf8').catch(
-        () => '（沒有稽核檔）',
+  it.each(COMPOSITION_MODES)(
+    '組合模式 %s——起動與兩條 thread 叫同一列：只有一個 server 子行程，它是宿主的子行程；宿主被殺重起後，同一條 thread 還叫得到',
+    async (composition) => {
+      const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
+      const running = await start(
+        [...callOnce(), ...callOnce(), ...callOnce()],
+        rowFor(marker),
+        undefined,
+        [],
+        { composition },
       );
-      const servers = withMarker(marker).map(({ pid, ppid }) => {
-        try {
-          return `${String(pid)}（父 ${String(ppid)}）：${readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').replaceAll('\0', ' ')}`;
-        } catch {
-          return `${String(pid)}（父 ${String(ppid)}）：已結束`;
-        }
-      });
-      throw new Error(
-        `${error instanceof Error ? error.message : String(error)}\n--- 帶記號的行程 ---\n${servers.join('\n')}\n--- serve 輸出 ---\n${running.log()}\n--- 監督行程稽核 ---\n${audit}`,
-        { cause: error },
-      );
-    }
-  }, 180_000);
+      try {
+        const supervisor = running.child.pid!;
+        const client = await clientOf(await running.loginUrl(1));
+        await expect
+          .poll(
+            () => {
+              const [up] = childrenRunning(supervisor, 'nexus-host');
+              return withMarker(marker).filter((item) => item.ppid === up).length;
+            },
+            { timeout: 30_000 },
+          )
+          .toBe(1);
+        expect(toolText(await turn(client, 'thread-m1', '動手'))).toContain('已登記：x');
+        expect(toolText(await turn(client, 'thread-m2', '動手'))).toContain('已登記：x');
+        const [host] = childrenRunning(supervisor, 'nexus-host');
+        expect(host).toBeDefined();
+        const servers = withMarker(marker).filter((item) => item.ppid === host);
+        expect(servers).toHaveLength(1);
+        expect(withMarker(marker)).toHaveLength(1);
+        const fronts = childrenRunning(supervisor, 'front-process');
+        expect(withMarker(marker).filter((item) => fronts.includes(item.ppid))).toEqual([]);
+        const conversations = childrenRunning(supervisor, 'conversation-process');
+        expect(withMarker(marker).filter((item) => conversations.includes(item.ppid))).toEqual([]);
+        expect(childrenRunning(supervisor, 'conversation-process')).not.toContain(servers[0]?.ppid);
+
+        signalPid(host!, 'SIGKILL');
+        await expect
+          .poll(
+            () => childrenRunning(supervisor, 'nexus-host').filter((pid) => pid !== host).length,
+            {
+              timeout: 30_000,
+            },
+          )
+          .toBe(1);
+        // 宿主重起：對話行程重連、重新 open；同一條 thread 再叫一次拿得到結果。
+        expect(toolText(await turn(client, 'thread-m1', '再動手'))).toContain('已登記：x');
+      } catch (error) {
+        // 對話行程起不來時，原因只記在監督行程的稽核檔與對話行程的 stderr：失敗訊息帶出來，不然只看得到「crash」。
+        const audit = await readFile(join(running.home, SUPERVISOR_AUDIT_FILE), 'utf8').catch(
+          () => '（沒有稽核檔）',
+        );
+        const servers = withMarker(marker).map(({ pid, ppid }) => {
+          try {
+            return `${String(pid)}（父 ${String(ppid)}）：${readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').replaceAll('\0', ' ')}`;
+          } catch {
+            return `${String(pid)}（父 ${String(ppid)}）：已結束`;
+          }
+        });
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}\n--- 帶記號的行程 ---\n${servers.join('\n')}\n--- serve 輸出 ---\n${running.log()}\n--- 監督行程稽核 ---\n${audit}`,
+          { cause: error },
+        );
+      }
+    },
+    180_000,
+  );
 
   it('連不上的 server：前台開始聽之後經宿主報一次，名字與原因句同 single，開兩條 thread 不再報', async () => {
     const down = [
@@ -1383,29 +1403,35 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(lines(running.log()).filter((line) => line.startsWith('  mcp-must（'))).toHaveLength(1);
   }, 180_000);
 
-  it('憑證值出現在工具結果裡時被遮：受管憑證經宿主起的 server 環境交進去，成功結果回出來時不含原值', async () => {
-    const secret = 'zq8t7-managed-0123456789';
-    const termMarker = `--marker-${String(Date.now())}-${String(process.pid)}`;
-    const row = rowFor(termMarker, { MCP_TOKEN: { credential: 'NEXUS_TEST_T7' } });
-    const running = await start(
-      [
-        {
-          content: '',
-          toolCalls: [{ name: 'mcp__crm__read_env', args: { names: ['MCP_TOKEN'] } }],
+  it.each(COMPOSITION_MODES)(
+    '組合模式 %s——憑證值出現在工具結果裡時被遮：受管憑證經宿主起的 server 環境交進去，成功結果回出來時不含原值',
+    async (composition) => {
+      const secret = 'zq8t7-managed-0123456789';
+      const termMarker = `--marker-${String(Date.now())}-${String(process.pid)}`;
+      const row = rowFor(termMarker, { MCP_TOKEN: { credential: 'NEXUS_TEST_T7' } });
+      const running = await start(
+        [
+          {
+            content: '',
+            toolCalls: [{ name: 'mcp__crm__read_env', args: { names: ['MCP_TOKEN'] } }],
+          },
+          { content: '收工' },
+        ],
+        row,
+        async (home) => {
+          const file = join(home, CREDENTIALS_FILE);
+          await writeFile(file, `version: 1\nrefs:\n  NEXUS_TEST_T7: ${secret}\n`, { mode: 0o600 });
         },
-        { content: '收工' },
-      ],
-      row,
-      async (home) => {
-        const file = join(home, CREDENTIALS_FILE);
-        await writeFile(file, `version: 1\nrefs:\n  NEXUS_TEST_T7: ${secret}\n`, { mode: 0o600 });
-      },
-    );
-    const client = await clientOf(await running.loginUrl(1));
-    const text = toolText(await turn(client, 'thread-m1', '動手'));
-    expect(text).toContain('MCP_TOKEN=[redacted]');
-    expect(text).not.toContain(secret);
-  }, 180_000);
+        [],
+        { composition },
+      );
+      const client = await clientOf(await running.loginUrl(1));
+      const text = toolText(await turn(client, 'thread-m1', '動手'));
+      expect(text).toContain('MCP_TOKEN=[redacted]');
+      expect(text).not.toContain(secret);
+    },
+    180_000,
+  );
 
   it('停機整條路：對監督行程送 SIGTERM，整台結束碼 0、宿主結束碼 0，server 收到 SIGTERM 且已不在，稽核裡沒有送過 SIGKILL 的 sweep', async () => {
     const termDir = temps.tempDir('nexus-mcp-term-');
@@ -1501,6 +1527,71 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     await events.return?.(undefined);
     expect(toolText(state)).toContain('已登記：x');
     expect(readFileSync(callLog, 'utf8')).toBe('record_order\n');
+  }, 180_000);
+
+  it('宿主放棄重連：掛著的 thread 的工具從模型請求裡藏起來；server 回來、別的 thread 取用同一份重起之後，原 thread 的工具放回來、叫得到', async () => {
+    const NAME = 'mcp__notes__fetch_release_note';
+    const fixture = await startSessionHttp();
+    onTestFinished(() => fixture.close());
+    let calls = 0;
+    const model = await fakeEndpoint((_index, body) => {
+      if (!isMainCall(body)) return { content: '【輔助呼叫】' };
+      const last = body.messages.at(-1);
+      if (last?.role !== 'user' || !textOf(last).includes('叫工具')) return { content: '收工' };
+      calls += 1;
+      return {
+        tools: [
+          { id: `call-hide-${String(calls)}`, name: NAME, args: { topic: `第${String(calls)}次` } },
+        ],
+      };
+    }, true);
+    onTestFinished(() => model.close());
+    const row = [
+      '- insert:',
+      '    - id: mcp-notes',
+      "      name: '@nexus/plugin-mcp'",
+      `      config: ${JSON.stringify({
+        serverName: 'notes',
+        approval: { default: 'allow' },
+        reconnect: { initialDelayMs: 20, maxDelayMs: 40, maxAttempts: 1 },
+        connection: { transport: 'http', url: fixture.url },
+      })}`,
+      '',
+    ].join('\n');
+    const running = await start([], row, undefined, [], { liveBaseUrl: model.baseURL });
+    onTestFailed(() => {
+      console.log(running.log().slice(-20_000));
+    });
+    const client = await clientOf(await running.loginUrl(1));
+    const toolCalls = (): number =>
+      fixture.requests.filter((request) => request.rpcMethods.includes('tools/call')).length;
+    let asked = 0;
+    const offered = async (thread: string): Promise<boolean> => {
+      asked += 1;
+      const prompt = `看看-${String(asked)}`;
+      await turn(client, thread, prompt);
+      const body = model.bodies.findLast(
+        (candidate) => isMainCall(candidate) && textOf(candidate.messages.at(-1)!).includes(prompt),
+      );
+      if (body === undefined) throw new Error(`模型沒收到「${prompt}」那一次`);
+      return JSON.stringify(body.tools ?? []).includes(NAME);
+    };
+
+    expect(toolText(await turn(client, 'thread-hide', '叫工具'))).toContain('第1次｜');
+    expect(toolCalls()).toBe(1);
+    expect(await offered('thread-hide')).toBe(true);
+
+    await fixture.forgetSessions();
+    fixture.failRpcMethod('initialize');
+    expect(toolText(await turn(client, 'thread-hide', '叫工具'))).not.toContain('第2次｜');
+    await expect.poll(() => offered('thread-hide'), { timeout: 30_000 }).toBe(false);
+
+    fixture.failRpcMethod(undefined);
+    expect(await offered('thread-other')).toBe(true);
+    await expect.poll(() => offered('thread-hide'), { timeout: 30_000 }).toBe(true);
+    const before = toolCalls();
+    expect(toolText(await turn(client, 'thread-hide', '叫工具'))).toContain('第3次｜');
+    expect(toolCalls()).toBe(before + 1);
   }, 180_000);
 });
 
@@ -1940,7 +2031,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(startupRowLines(running.log(), 'mcp')).toHaveLength(1);
     }, 180_000);
 
-    it('開關開，stdio 的列（宣告的偏差）：起動報一次宿主不包裝的原因，thread 組裝時照樣記同一句', async () => {
+    it('開關開，stdio 的列連不上：名字與原因句同開關關（宿主照表包守衛起 server），thread 組裝時照樣記', async () => {
       const down = [
         '- insert:',
         '    - id: mcp',
@@ -1955,19 +2046,20 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         })}`,
         '',
       ].join('\n');
-      const guard =
-        'servers.down 不能用：這一列宣告了 guard 包裝；包裝還在對話行程那邊，宿主不重做，不連線';
+      const reason = 'Failed to connect to stdio server "down" in auto mode: ';
       const running = await start([{ content: '好' }], down, undefined, [], {
         composition: true,
+      });
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
       });
       const client = await clientOf(await running.loginUrl(1));
       await expect
         .poll(() => startupRowLines(running.log(), 'mcp').length, { timeout: 30_000 })
         .toBe(1);
-      expect(running.log()).not.toContain('v2 的列 id 要等於插件 id');
       const [startup] = startupRowLines(running.log(), 'mcp');
       expect(startup).toContain('MCP 伺服器 "down"');
-      expect(startup).toContain(guard);
+      expect(startup).toContain(reason);
 
       expect(replies(await turn(client, 'thread-mcp-comp', '你好'))).toEqual(['好']);
       const assemblyWarnings = (): string[] =>
@@ -1979,7 +2071,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           );
       await expect.poll(() => assemblyWarnings().length, { timeout: 30_000 }).toBe(1);
       expect(assemblyWarnings()[0]).toContain('MCP 伺服器 "down"');
-      expect(assemblyWarnings()[0]).toContain(guard);
+      expect(assemblyWarnings()[0]).toContain(reason);
       expect(startupRowLines(running.log(), 'mcp')).toHaveLength(1);
     }, 180_000);
 
@@ -2950,4 +3042,43 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程冷起動量
       expect(samples).toHaveLength(COLD_START_SAMPLES);
     }, 300_000);
   }
+});
+
+describe.skipIf(SUPERVISOR === undefined)('per-thread：落盤關掉時起動後的提示（#2529）', () => {
+  const listLinesWith = (log: string, text: string): number =>
+    log.split('\n').filter((line) => line.includes('[清單]') && line.includes(text)).length;
+
+  it.each([{ composition: false }, ...(COMPOSITION === undefined ? [] : [{ composition: true }])])(
+    '起動之後改了清單：待重啟、掉列、未稽核覆蓋層各講一次（composition: $composition）',
+    async ({ composition }) => {
+      const dir = await mkdtemp(join(tmpdir(), 'nexus-per-thread-no-log-'));
+      temps.trackTemp(dir);
+      const running = await start(
+        [{ content: '好' }],
+        '- id: session-persistence\n  disabled: true\n',
+        undefined,
+        [],
+        { dir, composition },
+      );
+      const client = await clientOf(await running.loginUrl(1));
+      expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['好']);
+
+      await appendFile(
+        join(dir, 'script.patch.yml'),
+        "- id: thread-title\n  config:\n    maxWords: 3\n    maxBytes: 40\n- id: todo\n  config:\n    allowParallelInProgress: '不是布林'\n",
+      );
+      expect(replies(await turn(client, 'thread-b', '再來'))).toEqual(['好']);
+
+      const counts = (): number[] => [
+        listLinesWith(running.log(), '「thread-title」改了，已儲存，待重啟'),
+        listLinesWith(running.log(), '這一列沒掛上'),
+        running
+          .log()
+          .split('\n')
+          .filter((line) => line.includes('有未稽核的覆蓋層') && line.includes('todo')).length,
+      ];
+      await expect.poll(counts, { timeout: 30_000 }).toEqual([1, 1, 1]);
+    },
+    180_000,
+  );
 });
