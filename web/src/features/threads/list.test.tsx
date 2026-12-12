@@ -530,9 +530,14 @@ describe('釘選、封存、改名（#633）', () => {
       fireEvent.keyDown(field, { key: 'Enter' });
       expect((await screen.findByRole('alert')).textContent).toBe('標題太長了');
       expect(field.value).toBe('很長的標題');
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(
+        document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toBe('標題太長了');
       failing = false;
       fireEvent.change(field, { target: { value: '短一點' } });
       expect(screen.queryByRole('alert')).toBeNull();
+      expect(field.hasAttribute('aria-describedby')).toBe(false);
       fireEvent.keyDown(field, { key: 'Enter' });
       await act(async () => undefined);
       expect(calls).toEqual(['rename b 短一點']);
