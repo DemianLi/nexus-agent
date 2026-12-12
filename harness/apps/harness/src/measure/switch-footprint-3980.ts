@@ -1,3 +1,5 @@
+import type { ChildProcess } from 'node:child_process';
+
 export type Arm = 'single' | 'per-thread';
 export const ARMS: readonly Arm[] = ['single', 'per-thread'];
 
@@ -32,7 +34,7 @@ export interface LeafStandalone {
 }
 
 /**
- * 開對話的條件由驅動先定好：`settled` 是等了 WARM_SETTLE_MS 才開（預熱池那一個已經好了）；`pairFirst`／`pairSecond` 是等過之後
+ * 開對話的條件由驅動先定好：`settled` 是等了 WARM_SETTLE_MS 才開（per-thread 預熱池那一個已經好了；single 沒有預熱池）；`pairFirst`／`pairSecond` 是等過之後
  * 隔 PAIR_GAP_MS 連開兩條，per-thread 的第二條拿的是第一條開的時候才補起的那一個，要等它起好。
  */
 export type OpenGroup = 'settled' | 'pairFirst' | 'pairSecond';
@@ -67,6 +69,16 @@ export interface ArmRound {
   readonly rolesAfterFirstTurn: Readonly<Record<string, RoleMem>>;
   readonly opens: readonly OpenSample[];
   readonly loads: readonly LoadSample[];
+}
+
+/** 子行程已經自己結束時直接返回：`exit` 只發一次，結束之後才掛的 `once('exit')` 永遠等不到。 */
+export async function stopChild(proc: ChildProcess, killAfterMs: number): Promise<void> {
+  if (proc.exitCode !== null || proc.signalCode !== null) return;
+  const done = new Promise((resolve) => proc.once('exit', resolve));
+  proc.kill('SIGTERM');
+  const timer = setTimeout(() => proc.kill('SIGKILL'), killAfterMs);
+  await done;
+  clearTimeout(timer);
 }
 
 export function kbField(text: string, key: string): number {

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   census,
   isRootDelta,
@@ -10,6 +12,7 @@ import {
   refusalOf,
   roleOf,
   rootEnd,
+  stopChild,
   summarizeArm,
   summarizeLeaf,
   thrownCode,
@@ -328,6 +331,27 @@ describe('summarizeArm：兩臂同一個形狀', () => {
     ]);
   });
 
+  it('full：前一回合少一條、最後一回合全跑起來，也不算全跑起來', () => {
+    const load = (n: number, refused: number): ArmRound['loads'][number] => ({
+      n,
+      memAvailableNoServeKiB: 2048,
+      memAvailableBeforeKiB: 1024,
+      memAvailableAfterKiB: 0,
+      memAvailableMinKiB: 0,
+      threads: Array.from({ length: n }, (_, i) =>
+        i < n - refused
+          ? { firstTokenMs: 1, outcome: 'completed' as const }
+          : { firstTokenMs: null, outcome: 'refused' as const, refused: 'thread_at_capacity' },
+      ),
+      roles: {},
+    });
+    const s = summarizeArm('per-thread', [
+      armRound('per-thread', { loads: [load(4, 1)] }),
+      armRound('per-thread', { loads: [load(4, 0)] }),
+    ]);
+    expect(s.load.map((l) => [l.n, l.admitted, l.full])).toEqual([[4, [3, 4], false]]);
+  });
+
   it('N 照數字排序，各 N 分開彙；葉子角色缺席時葉子普查是 null', () => {
     const load = (n: number): ArmRound['loads'][number] => ({
       n,
@@ -347,5 +371,52 @@ describe('summarizeArm：兩臂同一個形狀', () => {
     ]);
     expect(s.leaf.inArmRssMiBEach).toBeNull();
     expect(s.supervisor).toBeNull();
+  });
+});
+
+describe('stopChild', () => {
+  const spawned: ChildProcess[] = [];
+  afterEach(() => {
+    for (const p of spawned.splice(0))
+      if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL');
+  });
+  const child = (code: string): ChildProcess => {
+    const p = spawn(process.execPath, ['-e', code], { stdio: 'ignore' });
+    spawned.push(p);
+    return p;
+  };
+  const exited = (p: ChildProcess): Promise<unknown> =>
+    new Promise((resolve) => p.once('exit', resolve));
+  const within = (p: Promise<void>, ms: number): Promise<'stopped' | 'stuck'> =>
+    Promise.race([
+      p.then(() => 'stopped' as const),
+      new Promise<'stuck'>((resolve) => setTimeout(() => resolve('stuck'), ms)),
+    ]);
+
+  it('子行程自己先用 exit code 結束了，照樣返回', async () => {
+    const p = child('process.exit(3)');
+    await exited(p);
+    expect(await within(stopChild(p, 15_000), 2000)).toBe('stopped');
+  });
+
+  it('子行程先被 signal 殺掉了（像 OOM），照樣返回', async () => {
+    const p = child("process.kill(process.pid, 'SIGKILL')");
+    await exited(p);
+    expect([p.exitCode, p.signalCode]).toEqual([null, 'SIGKILL']);
+    expect(await within(stopChild(p, 15_000), 2000)).toBe('stopped');
+  });
+
+  it('還活著的子行程送 SIGTERM 收掉', async () => {
+    const p = child('setInterval(() => {}, 1000)');
+    await new Promise((resolve) => p.once('spawn', resolve));
+    expect(await within(stopChild(p, 15_000), 5000)).toBe('stopped');
+    expect(p.signalCode).toBe('SIGTERM');
+  });
+
+  it('不理 SIGTERM 的子行程，過了寬限改送 SIGKILL', async () => {
+    const p = child("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await within(stopChild(p, 200), 5000)).toBe('stopped');
+    expect(p.signalCode).toBe('SIGKILL');
   });
 });

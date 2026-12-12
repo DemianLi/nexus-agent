@@ -26,6 +26,7 @@ import {
   refusalOf,
   roleOf,
   rootEnd,
+  stopChild,
   summarizeArm,
   summarizeLeaf,
   thrownCode,
@@ -278,11 +279,7 @@ async function startServe(arm: Arm): Promise<Running> {
 
 async function stopServe(s: Running): Promise<void> {
   stopping.add(s.proc);
-  const done = new Promise((resolve) => s.proc.once('exit', resolve));
-  s.proc.kill('SIGTERM');
-  const timer = setTimeout(() => s.proc.kill('SIGKILL'), 15_000);
-  await done;
-  clearTimeout(timer);
+  await stopChild(s.proc, 15_000);
   await sleep(1000);
 }
 
