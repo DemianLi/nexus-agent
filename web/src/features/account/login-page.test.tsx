@@ -42,8 +42,7 @@ function tabOrder(): string[] {
     );
 }
 
-/** 一個欄位對讀屏報出來的東西：無效、必填、描述它的那幾句字。 */
-function reported(name: string) {
+function screenReaderState(name: string) {
   const input = field(name);
   return {
     invalid: input.getAttribute('aria-invalid'),
@@ -405,20 +404,20 @@ describe('登入頁：要換密碼', () => {
 describe('登入頁：讀屏聽得到欄位的錯誤與說明', () => {
   it('載入時兩欄必填、不報成無效', () => {
     render(<LoginPage fetch={fakeServe({}).fetch} navigate={vi.fn()} />);
-    expect(reported(ACCOUNT_COPY.id)).toEqual(CLEAN);
-    expect(reported(ACCOUNT_COPY.password)).toEqual(CLEAN);
+    expect(screenReaderState(ACCOUNT_COPY.id)).toEqual(CLEAN);
+    expect(screenReaderState(ACCOUNT_COPY.password)).toEqual(CLEAN);
   });
 
   it('漏填：只有那一欄無效、指到錯誤；改了它就清掉，改別欄不清', () => {
     render(<LoginPage fetch={vi.fn()} navigate={vi.fn()} />);
     clickSubmit();
-    expect(reported(ACCOUNT_COPY.id)).toEqual(invalid(ACCOUNT_COPY.missingId));
-    expect(reported(ACCOUNT_COPY.password)).toEqual(CLEAN);
+    expect(screenReaderState(ACCOUNT_COPY.id)).toEqual(invalid(ACCOUNT_COPY.missingId));
+    expect(screenReaderState(ACCOUNT_COPY.password)).toEqual(CLEAN);
     type(ACCOUNT_COPY.password, 'pw');
     expect(screen.getByRole('alert').textContent).toBe(ACCOUNT_COPY.missingId);
     type(ACCOUNT_COPY.id, 'a');
     expect(screen.getByRole('alert').textContent).toBe('');
-    expect(reported(ACCOUNT_COPY.id)).toEqual(CLEAN);
+    expect(screenReaderState(ACCOUNT_COPY.id)).toEqual(CLEAN);
   });
 
   it.each([ACCOUNT_COPY.id, ACCOUNT_COPY.password])(
@@ -430,14 +429,14 @@ describe('登入頁：讀屏聽得到欄位的錯誤與說明', () => {
       type(ACCOUNT_COPY.password, 'wrong');
       clickSubmit();
       await waitFor(() =>
-        expect(reported(ACCOUNT_COPY.id)).toEqual(invalid(ACCOUNT_COPY.loginFailed)),
+        expect(screenReaderState(ACCOUNT_COPY.id)).toEqual(invalid(ACCOUNT_COPY.loginFailed)),
       );
-      expect(reported(ACCOUNT_COPY.password)).toEqual(invalid(ACCOUNT_COPY.loginFailed));
+      expect(screenReaderState(ACCOUNT_COPY.password)).toEqual(invalid(ACCOUNT_COPY.loginFailed));
       expect(await axeViolations(container)).toEqual([]);
       type(edited, 'x');
       expect(screen.getByRole('alert').textContent).toBe('');
-      expect(reported(ACCOUNT_COPY.id)).toEqual(CLEAN);
-      expect(reported(ACCOUNT_COPY.password)).toEqual(CLEAN);
+      expect(screenReaderState(ACCOUNT_COPY.id)).toEqual(CLEAN);
+      expect(screenReaderState(ACCOUNT_COPY.password)).toEqual(CLEAN);
     },
   );
 
@@ -448,7 +447,7 @@ describe('登入頁：讀屏聽得到欄位的錯誤與說明', () => {
     type(ACCOUNT_COPY.password, 'pw');
     clickSubmit();
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(ACCOUNT_COPY.throttled));
-    expect(reported(ACCOUNT_COPY.id)).toEqual(CLEAN);
+    expect(screenReaderState(ACCOUNT_COPY.id)).toEqual(CLEAN);
     type(ACCOUNT_COPY.password, 'pw2');
     expect(screen.getByRole('alert').textContent).toBe(ACCOUNT_COPY.throttled);
   });
@@ -456,14 +455,14 @@ describe('登入頁：讀屏聽得到欄位的錯誤與說明', () => {
   it('失效被導回來與重設符記的說明句掛在帳號欄；出錯時說明與錯誤都在', () => {
     stashExpired({ threadId: 't-1', draft: '' });
     render(<LoginPage fetch={vi.fn()} navigate={vi.fn()} />);
-    expect(reported(ACCOUNT_COPY.id).description).toEqual([ACCOUNT_COPY.expiredHint]);
-    expect(reported(ACCOUNT_COPY.password).description).toEqual([]);
+    expect(screenReaderState(ACCOUNT_COPY.id).description).toEqual([ACCOUNT_COPY.expiredHint]);
+    expect(screenReaderState(ACCOUNT_COPY.password).description).toEqual([]);
     clickSubmit();
-    expect(reported(ACCOUNT_COPY.id)).toEqual(
+    expect(screenReaderState(ACCOUNT_COPY.id)).toEqual(
       invalid(ACCOUNT_COPY.expiredHint, ACCOUNT_COPY.missingId),
     );
     fireEvent.click(screen.getByRole('button', { name: ACCOUNT_COPY.useToken }));
-    expect(reported(ACCOUNT_COPY.id).description).toEqual([ACCOUNT_COPY.tokenHint]);
+    expect(screenReaderState(ACCOUNT_COPY.id).description).toEqual([ACCOUNT_COPY.tokenHint]);
   });
 
   const toPasswordStep = async (rejection: string) => {
@@ -481,19 +480,21 @@ describe('登入頁：讀屏聽得到欄位的錯誤與說明', () => {
 
   it('改密碼：漏填指到新密碼欄、不一樣指到確認欄，改了該欄就清掉', async () => {
     const { container } = await toPasswordStep('reused');
-    expect(reported(ACCOUNT_COPY.newPassword)).toEqual(CLEAN);
-    expect(reported(ACCOUNT_COPY.confirmPassword)).toEqual(CLEAN);
+    expect(screenReaderState(ACCOUNT_COPY.newPassword)).toEqual(CLEAN);
+    expect(screenReaderState(ACCOUNT_COPY.confirmPassword)).toEqual(CLEAN);
     clickSubmit(ACCOUNT_COPY.submitPassword);
-    expect(reported(ACCOUNT_COPY.newPassword)).toEqual(invalid(ACCOUNT_COPY.missingNewPassword));
+    expect(screenReaderState(ACCOUNT_COPY.newPassword)).toEqual(
+      invalid(ACCOUNT_COPY.missingNewPassword),
+    );
     type(ACCOUNT_COPY.newPassword, 'one-password');
-    expect(reported(ACCOUNT_COPY.newPassword)).toEqual(CLEAN);
+    expect(screenReaderState(ACCOUNT_COPY.newPassword)).toEqual(CLEAN);
     clickSubmit(ACCOUNT_COPY.submitPassword);
-    expect(reported(ACCOUNT_COPY.confirmPassword)).toEqual(invalid(ACCOUNT_COPY.mismatch));
-    expect(reported(ACCOUNT_COPY.newPassword)).toEqual(CLEAN);
+    expect(screenReaderState(ACCOUNT_COPY.confirmPassword)).toEqual(invalid(ACCOUNT_COPY.mismatch));
+    expect(screenReaderState(ACCOUNT_COPY.newPassword)).toEqual(CLEAN);
     expect(await axeViolations(container)).toEqual([]);
     type(ACCOUNT_COPY.confirmPassword, 'one');
     expect(screen.getByRole('alert').textContent).toBe('');
-    expect(reported(ACCOUNT_COPY.confirmPassword)).toEqual(CLEAN);
+    expect(screenReaderState(ACCOUNT_COPY.confirmPassword)).toEqual(CLEAN);
   });
 
   it.each([
@@ -504,7 +505,7 @@ describe('登入頁：讀屏聽得到欄位的錯誤與說明', () => {
     type(ACCOUNT_COPY.newPassword, 'x');
     type(ACCOUNT_COPY.confirmPassword, 'x');
     clickSubmit(ACCOUNT_COPY.submitPassword);
-    await waitFor(() => expect(reported(ACCOUNT_COPY.newPassword)).toEqual(invalid(text)));
-    expect(reported(ACCOUNT_COPY.confirmPassword)).toEqual(CLEAN);
+    await waitFor(() => expect(screenReaderState(ACCOUNT_COPY.newPassword)).toEqual(invalid(text)));
+    expect(screenReaderState(ACCOUNT_COPY.confirmPassword)).toEqual(CLEAN);
   });
 });

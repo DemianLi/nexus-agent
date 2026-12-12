@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 
 import type { Fetch } from '@/features/account/api';
 import { ACCOUNT_COPY } from '@/features/account/copy';
@@ -27,7 +27,6 @@ export function LoginPage({
   readonly navigate?: Navigate;
 }) {
   const [expired] = useState(wasExpired);
-  const hintId = useId();
   const hints: Readonly<Record<SignInStep, string | undefined>> = {
     login: expired ? ACCOUNT_COPY.expiredHint : undefined,
     ...HINT,
@@ -37,22 +36,12 @@ export function LoginPage({
       <Surface tone="raised" className="w-full max-w-sm">
         <div className="flex flex-col gap-6 p-5">
           <SignIn
-            accountHintId={(step) => (hints[step] === undefined ? undefined : hintId)}
             {...(fetch === undefined ? {} : { fetch })}
             onDone={(account) => {
               completeSignIn(account);
               navigate(CONVERSATION_URL);
             }}
-            title={(step) => (
-              <div className="flex flex-col gap-1.5">
-                <h1 className="text-body font-medium">{TITLE[step]}</h1>
-                {hints[step] !== undefined && (
-                  <p id={hintId} className="text-tip text-muted-foreground">
-                    {hints[step]}
-                  </p>
-                )}
-              </div>
-            )}
+            header={(step) => ({ title: TITLE[step], hint: hints[step] })}
           />
         </div>
       </Surface>

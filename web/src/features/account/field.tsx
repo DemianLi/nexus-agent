@@ -2,7 +2,7 @@ import { useId, type Ref } from 'react';
 
 import { Input } from '@/components/ui/input';
 
-/** 一個欄位：原生 `<label for>` 加 vendor 的 `Input`。觸控目標 44px，1024 以上回 36（§9）。這裡的欄位都是必填。 */
+/** 一個欄位：原生 `<label for>` 加 vendor 的 `Input`。觸控目標 44px，1024 以上回 36（§9）。 */
 export function Field({
   label,
   value,
@@ -19,9 +19,7 @@ export function Field({
   readonly type?: 'text' | 'password';
   readonly autoComplete: string;
   readonly inputRef?: Ref<HTMLInputElement>;
-  /** 這一欄出錯時，錯誤那一句的 id；有給就把欄位報成無效。 */
   readonly errorId?: string | undefined;
-  /** 解釋這一欄的說明句的 id。 */
   readonly hintId?: string | undefined;
 }) {
   const id = useId();

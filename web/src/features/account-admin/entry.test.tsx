@@ -456,33 +456,33 @@ describe('建立帳號', () => {
     fireEvent.click(screen.getByRole('button', { name: ADMIN_COPY.create }));
     const form = await screen.findByRole('dialog', { name: ADMIN_COPY.createTitle });
     const input = (label: string) => within(form).getByLabelText(label);
-    const reported = (element: HTMLElement) => ({
+    const screenReaderState = (element: HTMLElement) => ({
       invalid: element.getAttribute('aria-invalid'),
       required: element.getAttribute('aria-required'),
       description: document.getElementById(element.getAttribute('aria-describedby') ?? '')
         ?.textContent,
     });
     const submit = () => fireEvent.submit(input(ADMIN_COPY.id).closest('form')!);
-    return { ...opened, form, input, reported, submit };
+    return { ...opened, form, input, screenReaderState, submit };
   };
   const clean = { invalid: null, required: 'true', description: undefined };
 
   it('讀屏：載入時不報無效；漏填指到那一欄，改了就清掉', async () => {
-    const { form, input, reported, submit } = await openCreate('buyer');
-    expect(reported(input(ADMIN_COPY.id))).toEqual(clean);
-    expect(reported(input(ADMIN_COPY.password))).toEqual(clean);
+    const { form, input, screenReaderState, submit } = await openCreate('buyer');
+    expect(screenReaderState(input(ADMIN_COPY.id))).toEqual(clean);
+    expect(screenReaderState(input(ADMIN_COPY.password))).toEqual(clean);
     submit();
-    expect(reported(input(ADMIN_COPY.id))).toEqual({
+    expect(screenReaderState(input(ADMIN_COPY.id))).toEqual({
       ...clean,
       invalid: 'true',
       description: ADMIN_COPY.missingId,
     });
-    expect(reported(input(ADMIN_COPY.password))).toEqual(clean);
+    expect(screenReaderState(input(ADMIN_COPY.password))).toEqual(clean);
     fireEvent.change(input(ADMIN_COPY.id), { target: { value: 'carol' } });
     expect(within(form).getByRole('alert').textContent).toBe('');
-    expect(reported(input(ADMIN_COPY.id))).toEqual(clean);
+    expect(screenReaderState(input(ADMIN_COPY.id))).toEqual(clean);
     submit();
-    expect(reported(input(ADMIN_COPY.password))).toEqual({
+    expect(screenReaderState(input(ADMIN_COPY.password))).toEqual({
       ...clean,
       invalid: 'true',
       description: ADMIN_COPY.missingPassword,
@@ -511,14 +511,14 @@ describe('建立帳號', () => {
     ['exists', 'exists', ADMIN_COPY.id],
     ['too_short', 'too-short', ADMIN_COPY.password],
   ] as const)('serve 退件 %s：指到那一欄、焦點回到那一欄', async (error, failure, label) => {
-    const { serve, form, input, reported, submit } = await openCreate('buyer');
+    const { serve, form, input, screenReaderState, submit } = await openCreate('buyer');
     serve.state.reject = error;
     fireEvent.change(input(ADMIN_COPY.id), { target: { value: 'Bad Name' } });
     fireEvent.change(input(ADMIN_COPY.password), { target: { value: 'x-long-password' } });
     within(form).getByRole('button', { name: ADMIN_COPY.submitCreate }).focus();
     submit();
     await waitFor(() => expect(document.activeElement).toBe(input(label)));
-    expect(reported(input(label))).toEqual({
+    expect(screenReaderState(input(label))).toEqual({
       ...clean,
       invalid: 'true',
       description: FAILURE_TEXT[failure],
@@ -532,7 +532,7 @@ describe('建立帳號', () => {
   });
 
   it('serve 退件與欄位無關（403）：欄位不報無效', async () => {
-    const { serve, form, input, reported, submit } = await openCreate('buyer');
+    const { serve, form, input, screenReaderState, submit } = await openCreate('buyer');
     serve.state.reject = 'forbidden';
     fireEvent.change(input(ADMIN_COPY.id), { target: { value: 'carol' } });
     fireEvent.change(input(ADMIN_COPY.password), { target: { value: 'x-long-password' } });
@@ -540,8 +540,8 @@ describe('建立帳號', () => {
     await waitFor(() =>
       expect(within(form).getByRole('alert').textContent).toBe(FAILURE_TEXT.forbidden),
     );
-    expect(reported(input(ADMIN_COPY.id))).toEqual(clean);
-    expect(reported(input(ADMIN_COPY.password))).toEqual(clean);
+    expect(screenReaderState(input(ADMIN_COPY.id))).toEqual(clean);
+    expect(screenReaderState(input(ADMIN_COPY.password))).toEqual(clean);
   });
 });
 

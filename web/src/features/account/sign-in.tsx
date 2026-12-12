@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import type { Fetch } from '@/features/account/api';
@@ -23,14 +23,14 @@ const STEP_OF: Readonly<Record<LoginMethod, SignInStep>> = { password: 'login', 
 export function SignIn({
   onDone,
   fetch,
-  title,
-  accountHintId,
+  header,
 }: {
   readonly onDone: (account: string) => void;
   readonly fetch?: Fetch;
-  readonly title: (step: SignInStep) => ReactNode;
-  /** 這一步的 `title` 裡解釋帳號欄的那一句的 id；沒有那一句就回 `undefined`。 */
-  readonly accountHintId: (step: SignInStep) => string | undefined;
+  readonly header: (step: SignInStep) => {
+    readonly title: string;
+    readonly hint: string | undefined;
+  };
 }) {
   const [method, setMethod] = useState<LoginMethod>('password');
   const [changing, setChanging] = useState(false);
@@ -38,9 +38,18 @@ export function SignIn({
   const account = useRef('');
   const fetchProps = fetch === undefined ? {} : { fetch };
   const step: SignInStep = changing ? 'password' : STEP_OF[method];
+  const hintId = useId();
+  const { title, hint } = header(step);
   return (
     <>
-      {title(step)}
+      <div className="flex flex-col gap-1.5">
+        <h1 className="text-body font-medium">{title}</h1>
+        {hint !== undefined && (
+          <p id={hintId} className="text-tip text-muted-foreground">
+            {hint}
+          </p>
+        )}
+      </div>
       {changing ? (
         <PasswordForm
           {...fetchProps}
@@ -55,7 +64,7 @@ export function SignIn({
           <LoginForm
             key={method}
             method={method}
-            accountHintId={accountHintId(step)}
+            accountHintId={hint === undefined ? undefined : hintId}
             {...fetchProps}
             {...(notice === undefined ? {} : { notice })}
             onSignedIn={(id, mustChangePassword) => {

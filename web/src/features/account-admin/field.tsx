@@ -17,7 +17,6 @@ export function Field({
   readonly type?: 'text' | 'password';
   readonly autoComplete: string;
   readonly inputRef?: Ref<HTMLInputElement>;
-  /** 這一欄出錯時，錯誤那一句的 id；有給就把欄位報成無效。 */
   readonly errorId?: string | undefined;
 }) {
   const id = useId();
