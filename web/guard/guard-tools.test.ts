@@ -765,3 +765,85 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量核准與換手（#1694）�
     });
   });
 });
+
+describe('提問面板：鍵盤走到的控制項不被釘住的操作列蓋住（#3942，WCAG 2.4.11）', () => {
+  const VIEWPORTS = [
+    { width: 375, height: 667 },
+    { width: 1280, height: 720 },
+  ];
+  test.each(
+    ['question-scroll', 'question-scroll-origin'].flatMap((name) =>
+      VIEWPORTS.map((viewport) => ({ name, viewport })),
+    ),
+  )('$name $viewport.width 寬：Tab 往下走，焦點整個在操作列上面', async ({ name, viewport }) => {
+    const page = await openOverlay(name, 'light', {
+      viewport,
+      marks: { '[data-slot="questionnaire-actions"]': {} },
+    });
+    const probe = () =>
+      page.evaluate(() => {
+        const focused = document.activeElement as HTMLElement | null;
+        const actions = document.querySelector<HTMLElement>('[data-slot="questionnaire-actions"]');
+        if (focused === null || actions === null) return undefined;
+        const bar = actions.closest<HTMLElement>('.sticky') ?? actions;
+        const scroller = bar.closest<HTMLElement>('.overflow-auto')!;
+        const row = focused.closest<HTMLElement>('[data-slot="questionnaire-choice"]') ?? focused;
+        if (!scroller.contains(row) || bar.contains(row)) return undefined;
+        const style = getComputedStyle(row);
+        const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+        return {
+          what: row.textContent || row.getAttribute('aria-label') || row.tagName,
+          covered: row.getBoundingClientRect().bottom + reach - bar.getBoundingClientRect().top,
+          scrollable: scroller.scrollHeight > scroller.clientHeight,
+        };
+      });
+    const seen: string[] = [];
+    const covered: string[] = [];
+    for (let i = 0; i < 14; i += 1) {
+      await page.keyboard.press('Tab');
+      await settle(page);
+      const at = await probe();
+      if (at === undefined) continue;
+      expect(at.scrollable, '面板要捲才量得到遮蓋').toBe(true);
+      seen.push(at.what);
+      if (at.covered > 0.5) covered.push(`${at.what}：蓋住 ${at.covered.toFixed(1)}px`);
+    }
+    report[`${name}:${viewport.width}:covered`] = { seen, covered };
+    expect(seen.length, '沒走到選項與自由作答').toBeGreaterThanOrEqual(9);
+    expect(covered).toEqual([]);
+  });
+});
+
+describe('會話區裡的排版看容器寬，不看視窗寬（#3932，`?overlay=container-width`）', () => {
+  test.each([
+    { width: 624, wide: true },
+    { width: 432, wide: false },
+  ])('視窗 1280、容器 $width px：寬版是 $wide', async ({ width, wide }) => {
+    const page = await openOverlay('container-width', 'light', { marks: {} });
+    await page.waitForSelector('[data-queue-item="w-a"]');
+    const layout = await page.evaluate((px) => {
+      const root = document.querySelector<HTMLElement>('[data-guard-width]')!;
+      root.style.width = `${px + 32}px`;
+      const shown = (element: Element) => getComputedStyle(element).display !== 'none';
+      const card = root.querySelector('[data-testid="tool-entry"]')!;
+      const row = root.querySelector('[data-queue-item="w-a"]')!;
+      const mention = row.querySelector('[data-testid="delegated-chip"]')!.parentElement!;
+      return {
+        toolName: shown(card.querySelector('code')!),
+        attribution: [...card.querySelectorAll('[data-slot="badge"]')]
+          .filter((badge) => badge.textContent === '子代理 writer')
+          .map((badge) => shown(badge.parentElement!)),
+        queueWrap: getComputedStyle(row).flexWrap,
+        mention: mention.textContent,
+        mentionOrder: getComputedStyle(mention).order,
+      };
+    }, width);
+    expect(layout).toEqual({
+      toolName: wide,
+      attribution: [wide, !wide],
+      queueWrap: wide ? 'nowrap' : 'wrap',
+      mention: expect.stringContaining('researcher'),
+      mentionOrder: wide ? '0' : '9999',
+    });
+  });
+});
