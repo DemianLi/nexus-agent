@@ -2543,16 +2543,16 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    *
    * @param threadId - 哪一條。
    * @param id - 回給哪一顆上行封包；下行那條沒有，是 `null`。
-   * @param principal - 發這個請求的身分：新的 thread 記它當擁有者（主機擁有者不記），建好之後再核它打不打得開。嵌入連線（`profile` 是 `embed`）沒給就拒。
+   * @param principal - 發請求的身分。`undefined` 只給不經請求的內部路徑（分叉收養），這時不記擁有者、也不核。
    * @param route - 嵌入連線被拒時記進稽核的路由種類（{@link refuseEmbed}）。
    * @returns 這條 thread，或一個已經包好的錯誤回應。
    */
   async function threadOrError(
     threadId: string,
     id: number | null,
-    fork?: ThreadForkSeed,
-    profile: ThreadProfile = 'full',
-    principal?: WirePrincipal,
+    fork: ThreadForkSeed | undefined,
+    profile: ThreadProfile,
+    principal: WirePrincipal | undefined,
     route: EmbedAccessRoute = 'command',
     forkOwner?: ThreadOwner,
   ): Promise<ThreadState | Response> {
