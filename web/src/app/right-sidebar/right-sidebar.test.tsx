@@ -331,6 +331,49 @@ describe('拖寬的把手', () => {
     expect(handle.getAttribute('aria-valuenow')).toBe('320');
     expect(localStorage.getItem(WIDTH_KEY)).toBe('320');
   });
+
+  /** jsdom 沒有 `PointerEvent`（`button`、`clientX` 帶不進事件）也沒有 `setPointerCapture`，兩個都補上。 */
+  async function mountHandle() {
+    vi.stubGlobal(
+      'PointerEvent',
+      class extends MouseEvent {
+        readonly pointerId = 1;
+      },
+    );
+    await mount();
+    await click(cardHeader(7));
+    const handle = screen.getByRole('separator', { name: '調整右側欄寬度' });
+    handle.setPointerCapture = () => {};
+    return handle;
+  }
+
+  it('只有主鍵開始拖：右鍵、中鍵按下再移動，寬度與整頁選字都不動', async () => {
+    const handle = await mountHandle();
+    for (const button of [2, 1]) {
+      fireEvent.pointerDown(handle, { button, clientX: 500 });
+      fireEvent.pointerMove(handle, { clientX: 540 });
+      expect(handle.getAttribute('aria-valuenow')).toBe('560');
+      expect(document.body.style.userSelect).toBe('');
+      expect(document.body.style.webkitUserSelect ?? '').toBe('');
+    }
+    fireEvent.pointerDown(handle, { button: 0, clientX: 500 });
+    expect(document.body.style.userSelect).toBe('none');
+    fireEvent.pointerMove(handle, { clientX: 540 });
+    expect(handle.getAttribute('aria-valuenow')).toBe('520');
+    fireEvent.pointerUp(handle);
+  });
+
+  it('失去 pointer capture 就收尾：還原選字、記下寬度，之後移動不再改寬', async () => {
+    const handle = await mountHandle();
+    fireEvent.pointerDown(handle, { button: 0, clientX: 500 });
+    fireEvent.pointerMove(handle, { clientX: 540 });
+    fireEvent.lostPointerCapture(handle);
+    expect(document.body.style.userSelect).toBe('');
+    expect(document.body.style.webkitUserSelect).toBe('');
+    expect(localStorage.getItem(WIDTH_KEY)).toBe('520');
+    fireEvent.pointerMove(handle, { clientX: 600 });
+    expect(handle.getAttribute('aria-valuenow')).toBe('520');
+  });
 });
 
 describe('窄螢幕：全螢幕覆蓋', () => {
