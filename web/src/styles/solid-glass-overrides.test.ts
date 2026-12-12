@@ -186,7 +186,6 @@ describe('solid-glass 的本地修改：Windows 高對比（#2796，第 85 條�
     "[data-slot='command-item'][data-selected='true']",
     "[data-slot='message-scroller-item'][data-located]",
     "[data-slot='dropdown-menu-trigger'][data-popup-open]",
-    "[data-slot='sidebar-menu-button'][data-active]:disabled",
     "[aria-selected='true']",
     "[aria-current]:not([aria-current='false'])",
     "[aria-pressed='true']",
@@ -218,23 +217,19 @@ describe('solid-glass 的本地修改：Windows 高對比（#2796，第 85 條�
     });
   });
 
-  test('目前這條會話不畫成停用：按鈕字色、不變淡', () => {
-    const current = "[data-slot='sidebar-menu-button'][data-active]:disabled";
-    expect(cascade.winner([current], 'color', FORCED)).toMatchObject({
-      value: 'ButtonText',
-      layer: null,
-      file: OVERRIDES,
-    });
-    expect(cascade.winner([current], 'opacity', FORCED)).toMatchObject({
-      value: '1',
-      layer: null,
-      file: OVERRIDES,
-    });
-  });
-
   test('一般模式下這些外框不存在', () => {
     expect(cascade.value(["[data-slot='dialog-content']"], 'outline')).not.toBe(
       '1px solid CanvasText',
     );
+  });
+});
+
+describe('solid-glass 的本地修改：沒有 hover 的裝置（#3930，第 90 條）', () => {
+  test('沒有 hover 的裝置：會話列的「⋯」常駐', () => {
+    expect(
+      cascade.winner(["[data-sidebar='menu-action']"], 'opacity', {
+        conditions: ['@media (hover: none)'],
+      }),
+    ).toMatchObject({ value: '1', layer: null, file: OVERRIDES });
   });
 });

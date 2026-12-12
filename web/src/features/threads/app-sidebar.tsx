@@ -71,7 +71,8 @@ export function AppSidebar({
             currentTitle={currentTitle}
             onPick={(threadId) => {
               setOpenMobile(false);
-              onPick(threadId);
+              // 按目前這條只收抽屜：已經在那裡了。
+              if (threadId !== currentThreadId) onPick(threadId);
             }}
             {...(search === undefined ? {} : { search })}
             {...(management === undefined ? {} : { management })}
