@@ -7,7 +7,7 @@
  * 1. 葉子單獨起：`process-footprint-3026.ts plugins`（tsx 原始碼模式，同 13.2 那一列），記 spawn 到印出結果的毫秒、載入毫秒與 RSS。
  * 2. 起一台 serve（新的 home），記起到印出網址的毫秒；依序開 K 條 thread，每條記開下行到 `run.start` 受理的毫秒、首句毫秒，
  *    與期間新出生的對話行程數；第一句收尾後按角色普查記憶體（葉子角色與監督行程本身）。收掉。
- * 3. 每個 N：起一台新的 serve，等 SETTLE_MS，讀 `MemAvailable`；N 條同時開下行、同時送一句，記每條的首句毫秒與收場；
+ * 3. 每個 N：讀一次 `MemAvailable`（上一台已收掉），起一台新的 serve，等 SETTLE_MS，再讀一次；N 條同時開下行、同時送一句，記每條的首句毫秒與收場；
  *    期間每 250 ms 取一次 `MemAvailable`，全部收場後再讀一次並普查，收掉。
  *
  * `MemAvailable` 是容器看到的 `/proc/meminfo`，也就是整台 Linux VM（主機層）的數字。
@@ -178,7 +178,11 @@ const PATCH = `- id: live-model
     modelId: 'nvidia/nemotron-3-super-120b-a12b'
     timeoutMs: 180000
     streamIdleTimeoutMs: 90000
-    retryPolicy: { mode: normal, maxRetries: 0, retryableCodes: [], backoff: { initialDelayMs: 500, maxDelayMs: 1000, jitterRatio: 0.1 } }
+    retryPolicy:
+      mode: normal
+      maxRetries: 6
+      retryableCodes: [EMPTY_RESPONSE, RATE_LIMIT, SERVER, TIMEOUT, TRANSPORT]
+      backoff: { initialDelayMs: 500, maxDelayMs: 10000, jitterRatio: 0.1 }
     models:
       - id: 'nvidia/nemotron-3-super-120b-a12b'
         contextWindow: 700045
@@ -186,6 +190,9 @@ const PATCH = `- id: live-model
         input: [text]
         reasoningEfforts: { off: null, default: default }
         tokenizer: { digits: single }
+        compat:
+          chatTemplateKwargs:
+            enable_thinking: { $var: thinking.enabled }
 - id: thread-capacity
   config:
     maxThreads: 100000
@@ -357,6 +364,7 @@ async function measureArm(arm: Arm): Promise<ArmRound> {
   await stopServe(s);
   const loads: LoadSample[] = [];
   for (const n of NS) {
+    const noServe = memAvailableKiB();
     const l = await startServe(arm);
     await sleep(SETTLE_MS);
     const before = memAvailableKiB();
@@ -373,6 +381,7 @@ async function measureArm(arm: Arm): Promise<ArmRound> {
     for (const t of turns) t.abort.abort();
     loads.push({
       n,
+      memAvailableNoServeKiB: noServe,
       memAvailableBeforeKiB: before,
       memAvailableAfterKiB: after,
       memAvailableMinKiB: Math.min(min, after),

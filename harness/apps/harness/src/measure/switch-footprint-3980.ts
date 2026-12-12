@@ -60,6 +60,8 @@ export interface LoadThread {
 
 export interface LoadSample {
   readonly n: number;
+  /** 這一台 serve 起之前（上一台已收掉）讀的值：跟它比的下降含 serve 本身、前台與預熱池。 */
+  readonly memAvailableNoServeKiB: number;
   readonly memAvailableBeforeKiB: number;
   readonly memAvailableAfterKiB: number;
   /** 那一輪期間每 250 ms 取樣的最低值。 */
@@ -133,7 +135,11 @@ interface Frame {
   readonly method?: string;
   readonly params?: {
     readonly namespace?: readonly unknown[];
-    readonly data?: { readonly event?: string; readonly graph_name?: string } | null;
+    readonly data?: {
+      readonly event?: string;
+      readonly graph_name?: string;
+      readonly delta?: { readonly type?: string };
+    } | null;
   };
 }
 
@@ -148,13 +154,16 @@ export function rootEnd(value: unknown): 'completed' | 'failed' | undefined {
     : undefined;
 }
 
-/** 首句：根命名空間的第一個 `content-block-delta`。 */
+/** 首句：root 那一層（命名空間長度 ≤ 1，同 `turn-cancel-openai.test.ts` 的認法）的第一個文字片段。 */
 export function isRootDelta(value: unknown): boolean {
   const f = value as Frame;
+  const d = f.params?.data;
+  const atRoot = (f.params?.namespace?.length ?? Infinity) <= 1;
   return (
     f.method === 'messages' &&
-    f.params?.namespace?.length === 0 &&
-    f.params.data?.event === 'content-block-delta'
+    atRoot &&
+    d?.event === 'content-block-delta' &&
+    d.delta?.type === 'text-delta'
   );
 }
 
@@ -207,11 +216,15 @@ export interface ArmSummary {
   /** 吃預熱池的那一條（只有 per-thread 有）。 */
   readonly openAcceptMsWarmPool: Quantiles | null;
   readonly openBornConversations: number;
-  /** 第 3 項：每個 N 一列。`memAvailableDropMiB` 是那一輪前後的差，`memAvailablePeakDropMiB` 是對期間最低值的差。 */
+  /**
+   * 第 3 項：每個 N 一列。`memAvailableDropMiB` 是那一輪前後的差，`memAvailablePeakDropMiB` 是對期間最低值的差；
+   * `memAvailableDropFromNoServeMiB` 是從 serve 還沒起到那一輪收場的差（含 serve、前台與預熱池本身）。
+   */
   readonly load: readonly {
     readonly n: number;
     readonly memAvailableDropMiB: Quantiles | null;
     readonly memAvailablePeakDropMiB: Quantiles | null;
+    readonly memAvailableDropFromNoServeMiB: Quantiles | null;
     readonly firstTokenMs: Quantiles | null;
     readonly completed: number;
     readonly failed: number;
@@ -262,6 +275,9 @@ export function summarizeArm(arm: Arm, rounds: readonly ArmRound[]): ArmSummary 
         ),
         memAvailablePeakDropMiB: quantiles(
           ls.map((l) => mib(l.memAvailableBeforeKiB - l.memAvailableMinKiB)),
+        ),
+        memAvailableDropFromNoServeMiB: quantiles(
+          ls.map((l) => mib(l.memAvailableNoServeKiB - l.memAvailableAfterKiB)),
         ),
         firstTokenMs: quantiles(
           threads.flatMap((t) => (t.firstTokenMs === null ? [] : [t.firstTokenMs])),

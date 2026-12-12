@@ -99,11 +99,19 @@ describe('事件判斷', () => {
     );
     expect(rootEnd(frame('lifecycle', [], null))).toBe(undefined);
   });
-  it('isRootDelta 只認根命名空間的 content-block-delta', () => {
-    expect(isRootDelta(frame('messages', [], { event: 'content-block-delta' }))).toBe(true);
-    expect(isRootDelta(frame('messages', ['sub'], { event: 'content-block-delta' }))).toBe(false);
+  it('isRootDelta 只認 root 那一層（命名空間長度 ≤ 1）的文字片段', () => {
+    const text = { event: 'content-block-delta', delta: { type: 'text-delta', text: '好' } };
+    expect(isRootDelta(frame('messages', [], text))).toBe(true);
+    expect(isRootDelta(frame('messages', ['agent:1'], text))).toBe(true);
+    expect(isRootDelta(frame('messages', ['agent:1', 'tools:2'], text))).toBe(false);
+    expect(isRootDelta({ method: 'messages', params: { data: text } })).toBe(false);
+    expect(
+      isRootDelta(
+        frame('messages', [], { event: 'content-block-delta', delta: { type: 'reasoning-delta' } }),
+      ),
+    ).toBe(false);
     expect(isRootDelta(frame('messages', [], { event: 'message-start' }))).toBe(false);
-    expect(isRootDelta(frame('custom', [], { event: 'content-block-delta' }))).toBe(false);
+    expect(isRootDelta(frame('custom', [], text))).toBe(false);
     expect(isRootDelta(frame('messages', [], null))).toBe(false);
   });
 });
@@ -182,6 +190,7 @@ function armRound(arm: Arm, over: Partial<ArmRound> = {}): ArmRound {
     loads: [
       {
         n: 10,
+        memAvailableNoServeKiB: 5_204_800,
         memAvailableBeforeKiB: 5_000_000,
         memAvailableAfterKiB: 4_897_600,
         memAvailableMinKiB: 4_795_200,
@@ -220,6 +229,7 @@ describe('summarizeArm：兩臂同一個形狀', () => {
         n: 10,
         memAvailableDropMiB: { n: 1, p50: 100, p90: 100, max: 100 },
         memAvailablePeakDropMiB: { n: 1, p50: 200, p90: 200, max: 200 },
+        memAvailableDropFromNoServeMiB: { n: 1, p50: 300, p90: 300, max: 300 },
         firstTokenMs: { n: 3, p50: 350, p90: 900, max: 900 },
         completed: 2,
         failed: 1,
@@ -250,6 +260,7 @@ describe('summarizeArm：兩臂同一個形狀', () => {
   it('N 照數字排序，各 N 分開彙；葉子角色缺席時葉子普查是 null', () => {
     const load = (n: number): ArmRound['loads'][number] => ({
       n,
+      memAvailableNoServeKiB: 2048,
       memAvailableBeforeKiB: 1024,
       memAvailableAfterKiB: 0,
       memAvailableMinKiB: 0,
