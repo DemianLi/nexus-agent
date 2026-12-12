@@ -789,25 +789,26 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
   test('宿主頁設 hidden：元件藏起、Tab 進不去；嵌入版的標題列不成為頁面的 banner 地標（#3934）', async () => {
     const page = await openDemo([{ content: '不會用到。' }]);
     await settled(page);
-    const roles = async () => {
+    const bannerLandmarks = async () => {
       const session = await page.context().newCDPSession(page);
       try {
-        const { nodes } = await session.send('Accessibility.getFullAXTree');
-        return nodes
-          .filter((node) => node.ignored !== true)
-          .map((node) => node.role?.value)
-          .filter((role) => role === 'banner');
+        const { result } = await session.send('Runtime.evaluate', {
+          expression: `document.querySelector('nexus-chat').shadowRoot.querySelector('.nexus-app')`,
+        });
+        const { nodes } = await session.send('Accessibility.queryAXTree', {
+          objectId: result.objectId!,
+          role: 'banner',
+        });
+        return nodes.filter((node) => node.ignored !== true).map((node) => node.role?.value);
       } finally {
         await session.detach();
       }
     };
     // 元件在測試頁的 `<aside>` 裡時 `<header>` 本來就不是地標：搬到 `body` 直下的框（宿主頁用 `div` 放它的情形）。
     await moveIntoCornerBox(page);
-    // 測試頁自己有一個 `<header>`：拿掉，剩下的 banner 只可能是元件的。
-    await page.evaluate(() => document.querySelector('header')?.remove());
     await shot(page, 'hidden-off-embedded');
     expect(await chat(page).locator('[data-slot="embed-header"]').count()).toBe(1);
-    expect(await roles()).toEqual([]);
+    expect(await bannerLandmarks()).toEqual([]);
     await page.evaluate(() => {
       (document.querySelector('nexus-chat') as HTMLElement).hidden = true;
     });
