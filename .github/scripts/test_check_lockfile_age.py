@@ -160,7 +160,7 @@ class Policy_(unittest.TestCase):
 
 
 PLAIN_TOP_LEVEL_LINE = re.compile(r"""(?:([A-Za-z][A-Za-z0-9]*)|'([^'\\]*)'|"([^"\\]*)")\s*:(\s+\S.*)?$""")
-ALLOWED_PACKAGE_LINE = re.compile(r"""  ('[^']+'|"[^"]+"|[A-Za-z0-9@][^\s:{]*):$""")
+ALLOWED_PACKAGE_LINE = re.compile(r"""  (?!['"]?(?:rules|unused)['"]?:)('[^']+'|"[^"\\]+"|[A-Za-z0-9@][^\s:{]*):$""")
 ALLOWED_SKILLS_LINE = re.compile(r' {4}skills:( true| false| \[[^\[\]{}:]*\])?$')
 ALLOWED_SKILL_ITEM = re.compile(r' {4,}- [^{}:]+$')
 
@@ -231,6 +231,12 @@ class Permissions(unittest.TestCase):
         self.assert_rejected('permissions:\n  rules:\n    native:\n      build: true\n', '      build: true')
         self.assert_rejected('permissions:\n  rules:\n    skills: {build: true}\n', '    skills: {build: true}')
         self.assert_rejected('permissions:\n  rules:\n    skills:\n      build: true\n', '      build: true')
+
+    def test_grouped_or_escaped_package_key_is_rejected(self) -> None:
+        for key in ('rules', "'rules'", 'unused', '"\\u0072ules"'):
+            for value in (' true', ' [build]', '\n      - build'):
+                with self.subTest(key=key, value=value):
+                    self.assert_rejected(f'permissions:\n  {key}:\n    skills:{value}\n', f'  {key}:')
 
     def test_commented_or_quoted_key_is_still_read(self) -> None:
         for head in ('permissions:  # 說明', "'permissions':", '"permissions" :'):
