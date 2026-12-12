@@ -474,6 +474,7 @@ export function Entry({
             <BubbleContent className="text-body">
               <MarkdownText
                 text={entry.text}
+                headingBase={1}
                 streaming={entry.streaming}
                 // 串流中只有游標在閃；狀態由狀態列講，這裡不唸（§8）。
                 {...(entry.streaming

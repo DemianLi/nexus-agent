@@ -95,6 +95,7 @@ export function TurnGroup({
         </Button>
       )}
       <ol
+        role="list"
         aria-label={`${title}的過程，共 ${turn.rows.length} 列`.trimStart()}
         className="flex flex-col gap-0.5"
       >
@@ -186,7 +187,12 @@ export function Digests({
             {TRACE_MORE_DIGESTS_LABEL}（還有 {hidden} 輪）
           </Button>
         )}
-        <ol ref={list} className="flex flex-col gap-1 px-2 text-tip" aria-label="更早的輪的摘要">
+        <ol
+          ref={list}
+          role="list"
+          className="flex flex-col gap-1 px-2 text-tip"
+          aria-label="更早的輪的摘要"
+        >
           {visible.map((digest) => (
             <li
               key={digest.key}

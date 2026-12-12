@@ -493,7 +493,7 @@ function Conversation({
             </p>
           )}
           {echoes.length > 0 && (
-            <ul className="flex flex-col gap-1">
+            <ul role="list" className="flex flex-col gap-1">
               {echoes.map((echo, index) => (
                 <li
                   key={index}

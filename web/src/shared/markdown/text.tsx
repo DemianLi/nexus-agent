@@ -22,16 +22,21 @@ import {
   renderBlocks,
   renderFootnoteSection,
 } from '@/shared/markdown/render';
-import type { MarkdownRenderContext, ReferenceTargets } from '@/shared/markdown/render';
+import type {
+  HeadingBase,
+  MarkdownRenderContext,
+  ReferenceTargets,
+} from '@/shared/markdown/render';
 // KaTeX 的樣式與字型隨建置打包（同 dsh 在 MarkdownText 引入；完全內網，不走 CDN）。
 import 'katex/dist/katex.min.css';
 
-function renderSettled(text: string): ReactNode[] {
+function renderSettled(text: string, headingBase: HeadingBase): ReactNode[] {
   const root = parseGfmWithMath(text);
   const targets = createReferenceTargets();
   collectReferenceTargets(root.children, targets);
   const context: MarkdownRenderContext = {
     streaming: false,
+    headingBase,
     targets,
     footnoteOrder: [],
     footnoteCounts: new Map(),
@@ -52,6 +57,8 @@ function renderSettled(text: string): ReactNode[] {
  * （凍結部分的腳註編號已定，尾段每次從它的拷貝接著編）。
  */
 class StreamingRenderer {
+  constructor(readonly headingBase: HeadingBase) {}
+
   private readonly parser = new IncrementalMarkdownParser(parseGfm);
   private generation = -1;
   private frozenCount = 0;
@@ -93,6 +100,7 @@ class StreamingRenderer {
         ...this.frozenElements,
         ...renderBlocks(newlyFrozen, {
           streaming: true,
+          headingBase: this.headingBase,
           targets: frameTargets,
           footnoteOrder: this.frozenFootnoteOrder,
           footnoteCounts: this.frozenFootnoteCounts,
@@ -102,6 +110,7 @@ class StreamingRenderer {
     }
     const tailContext: MarkdownRenderContext = {
       streaming: true,
+      headingBase: this.headingBase,
       tail: true,
       targets: frameTargets,
       footnoteOrder: [...this.frozenFootnoteOrder],
@@ -134,10 +143,13 @@ function withCaret(children: ReactNode[], caret: ReactNode): ReactNode[] {
 
 export const MarkdownText = memo(function MarkdownText({
   text,
+  headingBase,
   streaming = false,
   caret,
 }: {
   readonly text: string;
+  /** 這份 markdown 上方最近的標題層級（頁面標題是 1）；每個畫 markdown 的地方自己定，沒有預設（`docs/web-ui.md` §8）。 */
+  readonly headingBase: HeadingBase;
   readonly streaming?: boolean;
   /** 串流中接在最後一個字後面的東西（游標）。 */
   readonly caret?: ReactNode;
@@ -146,11 +158,12 @@ export const MarkdownText = memo(function MarkdownText({
   const children = useMemo(() => {
     if (!streaming) {
       stream.current = null;
-      return renderSettled(text);
+      return renderSettled(text, headingBase);
     }
-    stream.current ??= new StreamingRenderer();
+    if (stream.current === null || stream.current.headingBase !== headingBase)
+      stream.current = new StreamingRenderer(headingBase);
     return stream.current.render(text);
-  }, [text, streaming]);
+  }, [text, streaming, headingBase]);
   return (
     <div className="markdown">{caret === undefined ? children : withCaret(children, caret)}</div>
   );

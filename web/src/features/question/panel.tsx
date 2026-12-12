@@ -237,7 +237,7 @@ export function QuestionPanel({
                   data-slot="question-detail"
                   className="text-body border-border rounded-lg border px-3 py-2"
                 >
-                  <MarkdownText text={question.detail} />
+                  <MarkdownText text={question.detail} headingBase={1} />
                 </div>
               )}
               {options.length > 0 && (

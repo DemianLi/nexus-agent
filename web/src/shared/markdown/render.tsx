@@ -88,7 +88,12 @@ export interface MarkdownRenderContext {
   readonly footnoteCounts: Map<string, number>;
   /** 串流中還沒凍結的尾段：裡面的表格最後一列可能寫到一半（`1,2`、`12.`），數字欄判定不看它。 */
   readonly tail?: boolean;
+  /** 這份 markdown 所在位置上層最近的標題層級：markdown 的 `#` 畫成這個層級再往下一級（`#` → `h(base+1)`），上限 h6。 */
+  readonly headingBase: HeadingBase;
 }
+
+/** 上層標題層級，1＝頁面的 h1。markdown 不產生 h1，所以最小是 1。 */
+export type HeadingBase = 1 | 2 | 3 | 4 | 5;
 
 /** 畫頂層 block；畫不出東西的（定義、認不得的型別）直接丟掉。 */
 export function renderBlocks(
@@ -132,7 +137,7 @@ function renderChildren(
  */
 function renderDisplayMath(value: string, key: Key): ReactNode {
   return (
-    <div key={key} className="md-math" tabIndex={0}>
+    <div key={key} className="md-math" tabIndex={0} role="group" aria-label="公式">
       {renderTexToReact(value, true)}
     </div>
   );
@@ -158,7 +163,7 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
       return <p key={key}>{renderChildren(node.children, context)}</p>;
     case 'heading':
       return createElement(
-        `h${node.depth}`,
+        `h${Math.min(6, context.headingBase + node.depth)}`,
         { key, 'data-md-rank': node.depth },
         ...renderChildren(node.children, context),
       );
@@ -295,7 +300,7 @@ function renderTable(node: Md.Table, key: Key, context: MarkdownRenderContext): 
   );
   return (
     // 表格比欄寬時在自己的框裡橫捲，不撐開整則訊息。tabIndex 讓鍵盤捲得到。
-    <div key={key} className="md-table-scroll" tabIndex={0}>
+    <div key={key} className="md-table-scroll" tabIndex={0} role="group" aria-label="表格">
       <table>
         {headRow !== undefined && (
           <thead>{renderTableRow(headRow, 'th', align, numeric, 0, context)}</thead>

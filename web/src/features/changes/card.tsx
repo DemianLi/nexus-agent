@@ -67,7 +67,7 @@ export function ChangesCard({ seq, changes }: { seq: number; changes: ChangesSto
         <span className="min-w-0 flex-1 font-medium">{`${total} 個檔案`}</span>
         <DiffStats added={added} removed={deleted} />
       </Pressable>
-      <ul className="flex flex-col px-1 pb-1">
+      <ul role="list" className="flex flex-col px-1 pb-1">
         {rows.map(({ file, index }) => (
           <li key={file.display} data-testid="changed-file">
             <Pressable

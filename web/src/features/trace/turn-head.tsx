@@ -127,7 +127,7 @@ export function TurnHeader({ head }: { head: TurnHead }) {
   return (
     <header className="px-2 pt-1 pb-1" data-testid="trace-turn-head">
       <div className="flex min-w-0 items-center gap-2">
-        <h3
+        <h2
           className="text-foreground min-w-0 flex-1 text-body font-medium outline-none"
           // 成本分頁的「看這一輪」把焦點交到這裡（`reveal`）；平常不在 Tab 順序裡。
           data-reveal-target=""
@@ -137,7 +137,7 @@ export function TurnHeader({ head }: { head: TurnHead }) {
           <span className="text-muted-foreground ml-2 text-tip font-normal">
             {TURN_KIND_LABEL[head.kind]}
           </span>
-        </h3>
+        </h2>
         <EndPill head={head} />
       </div>
       <p className="text-muted-foreground flex flex-wrap gap-x-2 text-tip">

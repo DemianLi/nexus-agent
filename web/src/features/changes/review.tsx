@@ -176,7 +176,7 @@ function FilePicker({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[min(92vw,32rem)] p-0">
         <Command>
-          <CommandInput placeholder="找檔案" />
+          <CommandInput placeholder="找檔案" aria-label="找檔案" />
           <CommandList label="改動的檔案">
             <CommandEmpty>沒有符合的檔案</CommandEmpty>
             {summary.files.map((entry, at) => (

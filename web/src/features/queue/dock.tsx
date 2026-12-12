@@ -429,7 +429,7 @@ export function QueueDock({ items, status, connected, onUpdate, onFocusFallback 
     </p>
   );
   const list = (
-    <ul className="max-h-45 overflow-y-auto" aria-label="排著的訊息">
+    <ul role="list" className="max-h-45 overflow-y-auto" aria-label="排著的訊息">
       {rows.map(renderRow)}
     </ul>
   );
