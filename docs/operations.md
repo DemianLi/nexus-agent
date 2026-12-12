@@ -2632,7 +2632,7 @@ tar.gz 安裝樹、`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之�
 5. 核一次：
    - **版本**：`node /opt/nexus-agent/current/lib/serve.js --version` 是舊版號。v0.5.19 沒有 `--version`，在 checkout 跑 `git rev-parse HEAD`，要跟升級時第 4 步記下的 commit 一樣。
    - **插件設定**：照「升級之後確認」跑 `--dump-config`，停用的插件仍是停用。v0.5.19 在 checkout 跑
-     `pnpm --filter @nexus/harness run cli --dump-config`（pnpm 10 會把 `--` 原樣傳給腳本，所以不加），改過插件設定的，
+     `pnpm --filter @nexus/harness run cli --dump-config`（pnpm 會把 `--` 原樣傳給腳本，`cli` 就讀不到後面的旗標，所以不加；10 實測，12 照 12.0.0 的 CHANGELOG），改過插件設定的，
      分組行指向的是舊版 home 底下的 patch 檔，不是 `plugin-journal.jsonl`（實測）。
    - **對話**：舊對話都在。
 
@@ -3873,7 +3873,7 @@ serve 起不來，訊息指名壞在第幾行；已經在跑的 serve 只有重�
 ### 看這台機器上疊出來的是什麼
 
 ```bash
-pnpm --filter @nexus/harness run cli -- --dump-config
+pnpm --filter @nexus/harness run cli --dump-config
 ```
 
 `serve` 也收同一個旗標。它印出**啟動會掛的那份清單**（不含上面說的那顆由程式碼掛的；`serve` 的包含專屬那一層），而且一個 plugin 都不載、不開
@@ -3900,7 +3900,7 @@ server、不綁 port：
 變更紀錄與 `--patch` 的檔，讀不過就拋，訊息指名壞的是哪個檔、哪一行。這時候用：
 
 ```bash
-pnpm --filter @nexus/harness run cli -- --dump-default-config
+pnpm --filter @nexus/harness run cli --dump-default-config
 ```
 
 它**只印出貨那一層**（`harness/apps/harness/cordis.yml`），真的不讀 home 覆寫檔，所以壞掉的檔不會擋它，輸出裡也沒有
@@ -3913,7 +3913,7 @@ CLI 上也不能配 `--resume` 或要說的話。`--dump-config` 以前會靜靜
 ### 寫覆寫檔之前先看欄位規格表
 
 ```bash
-pnpm --filter @nexus/harness run cli -- --dump-config-schema > nexus-config.schema.json
+pnpm --filter @nexus/harness run cli --dump-config-schema > nexus-config.schema.json
 ```
 
 `serve` 也收同一個旗標。它用跟 `--dump-config` 同樣的三層與 `--patch`，印出**一份 JSON Schema 2020-12 文件**
