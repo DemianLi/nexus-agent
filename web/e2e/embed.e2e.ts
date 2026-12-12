@@ -805,11 +805,13 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     await moveIntoCornerBox(page);
     // 測試頁自己有一個 `<header>`：拿掉，剩下的 banner 只可能是元件的。
     await page.evaluate(() => document.querySelector('header')?.remove());
+    await shot(page, 'hidden-off-embedded');
     expect(await chat(page).locator('[data-slot="embed-header"]').count()).toBe(1);
     expect(await roles()).toEqual([]);
     await page.evaluate(() => {
       (document.querySelector('nexus-chat') as HTMLElement).hidden = true;
     });
+    await shot(page, 'hidden-on-embedded');
     expect(await chat(page).evaluate((node) => getComputedStyle(node).display)).toBe('none');
     await page.evaluate(() => {
       (document.activeElement as HTMLElement | null)?.blur();
