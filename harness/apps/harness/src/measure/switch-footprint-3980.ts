@@ -33,7 +33,7 @@ export interface LeafStandalone {
 
 /**
  * 開對話的條件由驅動先定好：`settled` 是等了 WARM_SETTLE_MS 才開（預熱池那一個已經好了）；`pairFirst`／`pairSecond` 是等過之後
- * 隔 PAIR_GAP_MS 連開兩條，第二條拿的是第一條開的時候才補起的那一個，要等它起好。
+ * 隔 PAIR_GAP_MS 連開兩條，per-thread 的第二條拿的是第一條開的時候才補起的那一個，要等它起好。
  */
 export type OpenGroup = 'settled' | 'pairFirst' | 'pairSecond';
 
@@ -194,7 +194,6 @@ export function summarizeLeaf(runs: readonly LeafStandalone[]): {
 export interface ArmSummary {
   readonly arm: Arm;
   readonly rounds: number;
-  /** 第一條收尾後普查裡的葉子：per-thread 只算綁了 thread 的，開那一條時才補起的預熱行程另列在 `warmRssMiBEach`。 */
   readonly leaf: {
     readonly role: string;
     readonly inArmRssMiBEach: Quantiles | null;
@@ -204,8 +203,8 @@ export interface ArmSummary {
   readonly supervisor: { readonly rssMiB: Quantiles; readonly pssMiB: Quantiles } | null;
   readonly serveReadyMs: Quantiles | null;
   readonly openAcceptMs: Readonly<Record<OpenGroup, Quantiles | null>>;
-  /** 成對的那幾對裡第二條比第一條慢的對數；不等於對數時，分群的前提（第一條拿到現成的）不成立。 */
   readonly pairs: number;
+  /** 成對的那幾對裡第二條比第一條慢的對數；不等於 `pairs` 時，分群的前提（第一條拿到現成的）不成立。 */
   readonly pairSecondSlower: number;
   /**
    * 第 3 項：每個 N 一列。`memAvailableDropMiB` 是那一輪前後的差，`memAvailablePeakDropMiB` 是對期間最低值的差；
@@ -217,7 +216,6 @@ export interface ArmSummary {
     readonly memAvailablePeakDropMiB: Quantiles | null;
     readonly memAvailableDropFromNoServeMiB: Quantiles | null;
     readonly firstTokenMs: Quantiles | null;
-    /** 每回合真的跑起來（沒被拒）的條數，照回合順序。 */
     readonly admitted: readonly number[];
     /** 每回合都是 N 條全跑起來；`false` 的列是少於 N 條的數字，不能跟另一臂的同一個 N 直接比。 */
     readonly full: boolean;

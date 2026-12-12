@@ -5,7 +5,7 @@
  *
  * 環境變數：OUT、TAG、ARMS（預設 `single,per-thread`）、NS（預設 `10,50,100`）、K（預設 5）、R（預設 1）、SETTLE_MS（預設 3000）、
  * WARM_SETTLE_MS（開對話之前等預熱池補好的毫秒，預設 4000）、PAIR_GAP_MS（成對開時兩條之間隔的毫秒，預設 50）、
- * LLM_FIRST_MS（假模型第一塊之前等的毫秒，預設 200）、HARNESS。輸出 `<OUT>/<TAG>.json`（`rounds` 原始、`summary` 兩臂各一份）。
+ * LLM_FIRST_MS（假模型第一塊之前等的毫秒，預設 200）、HARNESS。輸出 `<OUT>/<TAG>.json`（`leafRuns` 與 `rounds` 原始，`summary` 是 `leafStandalone` 加兩臂各一份的 `arms`）。
  */
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
