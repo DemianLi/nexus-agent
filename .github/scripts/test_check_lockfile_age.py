@@ -159,11 +159,13 @@ class Policy_(unittest.TestCase):
             read_policy('strictDepBuilds: true\n')
 
 
-def permission_violations(workspace: str) -> list[str]:
-    """`permissions` 段裡「套件底下只有 `skills`」以外的行。
+TOP_LEVEL_PERMISSIONS = re.compile(r"""(['"]?)permissions\1\s*:(.*)$""")
+ALLOWED_PACKAGE_LINE = re.compile(r"""  ('[^']+'|"[^"]+"|[A-Za-z0-9@][^\s:{]*):$""")
+ALLOWED_SKILLS_LINE = re.compile(r' {4}skills:( true| false| \[[^\[\]{}:]*\])?$')
+ALLOWED_SKILL_ITEM = re.compile(r' {4,}- [^{}:]+$')
 
-    pnpm 的 `permissions.<pkg>.build` 是建置核可，而且優先於 `allowBuilds`。這裡不用 PyYAML 解析，只認一種形狀，其他寫法一律算違規。
-    """
+
+def lines_outside_skills_only_permissions(workspace: str) -> list[str]:
     bad: list[str] = []
     inside = False
     in_skills_list = False
@@ -172,7 +174,7 @@ def permission_violations(workspace: str) -> list[str]:
         if not text or text.lstrip().startswith('#'):
             continue
         if not text.startswith(' '):
-            key = re.match(r"""(['"]?)permissions\1\s*:(.*)$""", text)
+            key = TOP_LEVEL_PERMISSIONS.match(text)
             inside = key is not None
             in_skills_list = False
             if key and key.group(2):
@@ -180,12 +182,12 @@ def permission_violations(workspace: str) -> list[str]:
             continue
         if not inside:
             continue
-        if in_skills_list and re.match(r' {4,}- [^{}:]+$', text):
+        if in_skills_list and ALLOWED_SKILL_ITEM.match(text):
             continue
         in_skills_list = False
-        if re.match(r"""  ('[^']+'|"[^"]+"|[A-Za-z0-9@][^\s:{]*):$""", text):
+        if ALLOWED_PACKAGE_LINE.match(text):
             continue
-        skills = re.match(r' {4}skills:( true| false| \[[^\[\]{}:]*\])?$', text)
+        skills = ALLOWED_SKILLS_LINE.match(text)
         if skills:
             in_skills_list = skills.group(1) is None
             continue
@@ -197,18 +199,18 @@ class Permissions(unittest.TestCase):
     PACKAGE = "permissions:\n  '@scope/pkg':\n"
 
     def assert_rejected(self, workspace: str, line: str) -> None:
-        self.assertIn(line, permission_violations(workspace))
+        self.assertIn(line, lines_outside_skills_only_permissions(workspace))
 
     def test_skills_values_pass(self) -> None:
         for value in (' false', ' true', ' [guide, migrate]', '\n      - guide\n      - migrate', '\n    - guide'):
             with self.subTest(value=value):
-                self.assertEqual(permission_violations(f'{self.PACKAGE}    skills:{value}\n'), [])
+                self.assertEqual(lines_outside_skills_only_permissions(f'{self.PACKAGE}    skills:{value}\n'), [])
 
     def test_no_permissions_passes(self) -> None:
-        self.assertEqual(permission_violations('allowBuilds:\n  esbuild: true\n'), [])
+        self.assertEqual(lines_outside_skills_only_permissions('allowBuilds:\n  esbuild: true\n'), [])
 
     def test_lines_after_the_block_are_not_read(self) -> None:
-        self.assertEqual(permission_violations(self.PACKAGE + '    skills: false\nallowBuilds:\n  esbuild: true\n'), [])
+        self.assertEqual(lines_outside_skills_only_permissions(self.PACKAGE + '    skills: false\nallowBuilds:\n  esbuild: true\n'), [])
 
     def test_build_next_to_skills_is_rejected(self) -> None:
         self.assert_rejected(self.PACKAGE + '    skills: false\n    build: true\n', '    build: true')
@@ -269,8 +271,7 @@ class SupplyChainSettings(unittest.TestCase):
         self.assertEqual(entries, {'esbuild': 'true'})
 
     def test_permissions_grant_only_skills(self) -> None:
-        # 建置核可只走 allowBuilds。
-        self.assertEqual(permission_violations(self.workspace), [])
+        self.assertEqual(lines_outside_skills_only_permissions(self.workspace), [])
 
     def test_root_manifest_has_no_only_built_dependencies(self) -> None:
         manifest = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))
