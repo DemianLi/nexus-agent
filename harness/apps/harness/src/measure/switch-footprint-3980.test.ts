@@ -11,7 +11,9 @@ import {
   roleOf,
   rootEnd,
   summarizeArm,
+  summarizeLeaf,
   thrownCode,
+  WARM_ROLE,
 } from './switch-footprint-3980.js';
 import type { Arm, ArmRound, RoleMem } from './switch-footprint-3980.js';
 
@@ -56,6 +58,18 @@ describe('census', () => {
     expect(roles.serve).toEqual({ count: 1, rssMiB: 100, pssMiB: 50, rssMiBEach: 100 });
     expect(roles.conversation).toEqual({ count: 2, rssMiB: 300, pssMiB: 200, rssMiBEach: 150 });
     expect(roles.supervisor).toBeUndefined();
+  });
+
+  it('預熱池裡還沒綁的對話行程照 pid 另列，不平均進綁了的', () => {
+    const roles = census(
+      [
+        { pid: 2, cmd: 'node lib/conversation-process.js', rssKiB: 204_800, pssKiB: 102_400 },
+        { pid: 3, cmd: 'node lib/conversation-process.js', rssKiB: 102_400, pssKiB: 51_200 },
+      ],
+      new Set([3]),
+    );
+    expect(roles.conversation).toEqual({ count: 1, rssMiB: 200, pssMiB: 100, rssMiBEach: 200 });
+    expect(roles[WARM_ROLE]).toEqual({ count: 1, rssMiB: 100, pssMiB: 50, rssMiBEach: 100 });
   });
 });
 
@@ -165,35 +179,23 @@ function armRound(arm: Arm, over: Partial<ArmRound> = {}): ArmRound {
   const perThread = arm === 'per-thread';
   return {
     arm,
-    readyMs: perThread ? 2500 : 1500,
-    leafStandalone: { wallMs: 1200, loadMs: 130, rssMiB: 360, heapUsedMiB: 97, rows: 66 },
+    readyMs: perThread ? [2500, 2600] : [1500, 1400],
     rolesAfterFirstTurn: perThread
       ? {
           serve: role(1, 60, 50),
           supervisor: role(1, 2, 1),
           front: role(1, 150, 120),
-          conversation: role(2, 400, 300),
+          conversation: role(1, 200, 150),
+          [WARM_ROLE]: role(1, 120, 90),
         }
       : { serve: role(1, 380, 370) },
     opens: [
-      {
-        acceptMs: 40,
-        firstTokenMs: 300,
-        bornConversations: perThread ? 1 : 0,
-        warmPool: perThread,
-      },
-      {
-        acceptMs: perThread ? 900 : 30,
-        firstTokenMs: 400,
-        bornConversations: perThread ? 1 : 0,
-        warmPool: false,
-      },
-      {
-        acceptMs: perThread ? 1100 : 20,
-        firstTokenMs: 500,
-        bornConversations: perThread ? 1 : 0,
-        warmPool: false,
-      },
+      { acceptMs: 40, firstTokenMs: 300, group: 'settled' },
+      { acceptMs: 50, firstTokenMs: 310, group: 'settled' },
+      { acceptMs: 45, firstTokenMs: 320, group: 'pairFirst', pair: 0 },
+      { acceptMs: perThread ? 900 : 30, firstTokenMs: 400, group: 'pairSecond', pair: 0 },
+      { acceptMs: 60, firstTokenMs: 330, group: 'pairFirst', pair: 1 },
+      { acceptMs: perThread ? 1100 : 20, firstTokenMs: 500, group: 'pairSecond', pair: 1 },
     ],
     loads: [
       {
@@ -216,22 +218,38 @@ function armRound(arm: Arm, over: Partial<ArmRound> = {}): ArmRound {
   };
 }
 
+describe('summarizeLeaf', () => {
+  it('葉子單獨起每回合量一次，不分臂', () => {
+    const run = { wallMs: 1200, loadMs: 130, rssMiB: 360, heapUsedMiB: 97, rows: 66 };
+    expect(summarizeLeaf([run, { ...run, wallMs: 1000, rssMiB: 340 }])).toEqual({
+      wallMs: { n: 2, p50: 1000, p90: 1200, max: 1200 },
+      loadMs: { n: 2, p50: 130, p90: 130, max: 130 },
+      rssMiB: { n: 2, p50: 340, p90: 360, max: 360 },
+    });
+  });
+});
+
 describe('summarizeArm：兩臂同一個形狀', () => {
-  it('per-thread：監督行程有數字，吃預熱池的那一條另列，被拒的照碼數', () => {
+  it('per-thread：監督行程有數字，開對話照條件分群，預熱行程另列，被拒的照碼數', () => {
     const s = summarizeArm('per-thread', [armRound('single'), armRound('per-thread')]);
     expect(s.rounds).toBe(1);
-    expect(s.leaf.role).toBe('conversation');
-    expect(s.leaf.inArmRssMiBEach).toEqual({ n: 1, p50: 200, p90: 200, max: 200 });
-    expect(s.leaf.inArmPssMiBEach).toEqual({ n: 1, p50: 150, p90: 150, max: 150 });
-    expect(s.leaf.standaloneRssMiB?.p50).toBe(360);
+    expect(s.leaf).toEqual({
+      role: 'conversation',
+      inArmRssMiBEach: { n: 1, p50: 200, p90: 200, max: 200 },
+      inArmPssMiBEach: { n: 1, p50: 150, p90: 150, max: 150 },
+      warmRssMiBEach: { n: 1, p50: 120, p90: 120, max: 120 },
+    });
     expect(s.supervisor).toEqual({
       rssMiB: { n: 1, p50: 2, p90: 2, max: 2 },
       pssMiB: { n: 1, p50: 1, p90: 1, max: 1 },
     });
-    expect(s.serveReadyMs?.p50).toBe(2500);
-    expect(s.openAcceptMs).toEqual({ n: 2, p50: 900, p90: 1100, max: 1100 });
-    expect(s.openAcceptMsWarmPool).toEqual({ n: 1, p50: 40, p90: 40, max: 40 });
-    expect(s.openBornConversations).toBe(3);
+    expect(s.serveReadyMs).toEqual({ n: 2, p50: 2500, p90: 2600, max: 2600 });
+    expect(s.openAcceptMs).toEqual({
+      settled: { n: 2, p50: 40, p90: 50, max: 50 },
+      pairFirst: { n: 2, p50: 45, p90: 60, max: 60 },
+      pairSecond: { n: 2, p50: 900, p90: 1100, max: 1100 },
+    });
+    expect([s.pairs, s.pairSecondSlower]).toEqual([2, 2]);
     expect(s.load).toEqual([
       {
         n: 10,
@@ -239,6 +257,7 @@ describe('summarizeArm：兩臂同一個形狀', () => {
         memAvailablePeakDropMiB: { n: 1, p50: 200, p90: 200, max: 200 },
         memAvailableDropFromNoServeMiB: { n: 1, p50: 300, p90: 300, max: 300 },
         firstTokenMs: { n: 3, p50: 350, p90: 900, max: 900 },
+        admitted: 3,
         completed: 2,
         failed: 1,
         refused: 2,
@@ -247,7 +266,7 @@ describe('summarizeArm：兩臂同一個形狀', () => {
     ]);
   });
 
-  it('single：沒有監督行程填 null，沒有吃預熱池的那一條', () => {
+  it('single：沒有監督行程與預熱行程填 null，成對的第二條不比第一條慢就照實數', () => {
     const s = summarizeArm('single', [
       armRound('single'),
       armRound('single'),
@@ -256,13 +275,26 @@ describe('summarizeArm：兩臂同一個形狀', () => {
     expect(s.rounds).toBe(2);
     expect(s.leaf.role).toBe('serve');
     expect(s.leaf.inArmRssMiBEach?.p50).toBe(380);
+    expect(s.leaf.warmRssMiBEach).toBeNull();
     expect(s.supervisor).toBeNull();
-    expect(s.openAcceptMsWarmPool).toBeNull();
-    expect(s.openAcceptMs?.n).toBe(6);
-    expect(s.openBornConversations).toBe(0);
+    expect(s.openAcceptMs.pairSecond).toEqual({ n: 4, p50: 20, p90: 30, max: 30 });
+    expect([s.pairs, s.pairSecondSlower]).toEqual([4, 0]);
     expect(Object.keys(s)).toEqual(
       Object.keys(summarizeArm('per-thread', [armRound('per-thread')])),
     );
+  });
+
+  it('缺一半的對不算進對數', () => {
+    const s = summarizeArm('per-thread', [
+      armRound('per-thread', {
+        opens: [
+          { acceptMs: 45, firstTokenMs: 320, group: 'pairFirst', pair: 0 },
+          { acceptMs: 900, firstTokenMs: 400, group: 'pairSecond', pair: 0 },
+          { acceptMs: 60, firstTokenMs: 330, group: 'pairFirst', pair: 1 },
+        ],
+      }),
+    ]);
+    expect([s.pairs, s.pairSecondSlower]).toEqual([1, 1]);
   });
 
   it('N 照數字排序，各 N 分開彙；葉子角色缺席時葉子普查是 null', () => {

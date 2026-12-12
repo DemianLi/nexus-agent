@@ -31,11 +31,17 @@ export interface LeafStandalone {
   readonly rows: number;
 }
 
+/**
+ * 開對話的條件由驅動先定好：`settled` 是等了 WARM_SETTLE_MS 才開（預熱池那一個已經好了）；`pairFirst`／`pairSecond` 是等過之後
+ * 隔 PAIR_GAP_MS 連開兩條，第二條拿的是第一條開的時候才補起的那一個，要等它起好。
+ */
+export type OpenGroup = 'settled' | 'pairFirst' | 'pairSecond';
+
 export interface OpenSample {
   readonly acceptMs: number;
   readonly firstTokenMs: number | null;
-  readonly bornConversations: number;
-  readonly warmPool: boolean;
+  readonly group: OpenGroup;
+  readonly pair?: number;
 }
 
 export interface LoadThread {
@@ -57,8 +63,7 @@ export interface LoadSample {
 
 export interface ArmRound {
   readonly arm: Arm;
-  readonly readyMs: number;
-  readonly leafStandalone: LeafStandalone;
+  readonly readyMs: readonly number[];
   readonly rolesAfterFirstTurn: Readonly<Record<string, RoleMem>>;
   readonly opens: readonly OpenSample[];
   readonly loads: readonly LoadSample[];
@@ -87,10 +92,15 @@ export function leafRole(arm: Arm): string {
 
 const mib = (kib: number): number => Math.round((kib / 1024) * 10) / 10;
 
-export function census(procs: readonly ProcMem[]): Record<string, RoleMem> {
+export const WARM_ROLE = 'conversation-warm';
+
+export function census(
+  procs: readonly ProcMem[],
+  warm: ReadonlySet<number> = new Set(),
+): Record<string, RoleMem> {
   const sums = new Map<string, { count: number; rss: number; pss: number }>();
   for (const p of procs) {
-    const role = roleOf(p.cmd);
+    const role = warm.has(p.pid) ? WARM_ROLE : roleOf(p.cmd);
     const s = sums.get(role) ?? { count: 0, rss: 0, pss: 0 };
     sums.set(role, { count: s.count + 1, rss: s.rss + p.rssKiB, pss: s.pss + p.pssKiB });
   }
@@ -169,22 +179,34 @@ export function parseArms(text: string): Arm[] {
   return arms as Arm[];
 }
 
+export function summarizeLeaf(runs: readonly LeafStandalone[]): {
+  readonly wallMs: Quantiles | null;
+  readonly loadMs: Quantiles | null;
+  readonly rssMiB: Quantiles | null;
+} {
+  return {
+    wallMs: quantiles(runs.map((r) => r.wallMs)),
+    loadMs: quantiles(runs.map((r) => r.loadMs)),
+    rssMiB: quantiles(runs.map((r) => r.rssMiB)),
+  };
+}
+
 export interface ArmSummary {
   readonly arm: Arm;
   readonly rounds: number;
+  /** 第一條收尾後普查裡的葉子：per-thread 只算綁了 thread 的，開那一條時才補起的預熱行程另列在 `warm`。 */
   readonly leaf: {
     readonly role: string;
-    readonly standaloneWallMs: Quantiles | null;
-    readonly standaloneLoadMs: Quantiles | null;
-    readonly standaloneRssMiB: Quantiles | null;
     readonly inArmRssMiBEach: Quantiles | null;
     readonly inArmPssMiBEach: Quantiles | null;
+    readonly warmRssMiBEach: Quantiles | null;
   };
   readonly supervisor: { readonly rssMiB: Quantiles; readonly pssMiB: Quantiles } | null;
   readonly serveReadyMs: Quantiles | null;
-  readonly openAcceptMs: Quantiles | null;
-  readonly openAcceptMsWarmPool: Quantiles | null;
-  readonly openBornConversations: number;
+  readonly openAcceptMs: Readonly<Record<OpenGroup, Quantiles | null>>;
+  /** 成對的那幾對裡第二條比第一條慢的對數；不等於對數時，分群的前提（第一條拿到現成的）不成立。 */
+  readonly pairs: number;
+  readonly pairSecondSlower: number;
   /**
    * 第 3 項：每個 N 一列。`memAvailableDropMiB` 是那一輪前後的差，`memAvailablePeakDropMiB` 是對期間最低值的差；
    * `memAvailableDropFromNoServeMiB` 是從 serve 還沒起到那一輪收場的差（含 serve、前台與預熱池本身）。
@@ -195,6 +217,8 @@ export interface ArmSummary {
     readonly memAvailablePeakDropMiB: Quantiles | null;
     readonly memAvailableDropFromNoServeMiB: Quantiles | null;
     readonly firstTokenMs: Quantiles | null;
+    /** 真的跑起來的條數（沒被拒的）；不等於 `n` 時，這一列的數字是 `admitted` 條的，不能跟另一臂的同一個 N 直接比。 */
+    readonly admitted: number;
     readonly completed: number;
     readonly failed: number;
     readonly refused: number;
@@ -209,16 +233,30 @@ export function summarizeArm(arm: Arm, rounds: readonly ArmRound[]): ArmSummary 
   const opens = mine.flatMap((r) => r.opens);
   const ns = [...new Set(mine.flatMap((r) => r.loads.map((l) => l.n)))].sort((a, b) => a - b);
   const leafIn = mine.map((r) => r.rolesAfterFirstTurn[leaf]).filter((x) => x !== undefined);
+  const warm = mine.map((r) => r.rolesAfterFirstTurn[WARM_ROLE]).filter((x) => x !== undefined);
+  const accept = (g: OpenGroup): Quantiles | null =>
+    quantiles(opens.filter((o) => o.group === g).map((o) => o.acceptMs));
+  const pairs = new Map<string, { first?: number; second?: number }>();
+  mine.forEach((r, ri) => {
+    for (const o of r.opens) {
+      if (o.pair === undefined) continue;
+      const key = `${String(ri)}:${String(o.pair)}`;
+      const p = pairs.get(key) ?? {};
+      pairs.set(
+        key,
+        o.group === 'pairFirst' ? { ...p, first: o.acceptMs } : { ...p, second: o.acceptMs },
+      );
+    }
+  });
+  const whole = [...pairs.values()].filter((p) => p.first !== undefined && p.second !== undefined);
   return {
     arm,
     rounds: mine.length,
     leaf: {
       role: leaf,
-      standaloneWallMs: quantiles(mine.map((r) => r.leafStandalone.wallMs)),
-      standaloneLoadMs: quantiles(mine.map((r) => r.leafStandalone.loadMs)),
-      standaloneRssMiB: quantiles(mine.map((r) => r.leafStandalone.rssMiB)),
       inArmRssMiBEach: quantiles(leafIn.map((x) => x.rssMiBEach)),
       inArmPssMiBEach: quantiles(leafIn.map((x) => x.pssMiB / x.count)),
+      warmRssMiBEach: quantiles(warm.map((x) => x.rssMiBEach)),
     },
     supervisor:
       sup.length === 0
@@ -227,10 +265,14 @@ export function summarizeArm(arm: Arm, rounds: readonly ArmRound[]): ArmSummary 
             rssMiB: quantiles(sup.map((x) => x.rssMiB)) as Quantiles,
             pssMiB: quantiles(sup.map((x) => x.pssMiB)) as Quantiles,
           },
-    serveReadyMs: quantiles(mine.map((r) => r.readyMs)),
-    openAcceptMs: quantiles(opens.filter((o) => !o.warmPool).map((o) => o.acceptMs)),
-    openAcceptMsWarmPool: quantiles(opens.filter((o) => o.warmPool).map((o) => o.acceptMs)),
-    openBornConversations: opens.reduce((sum, o) => sum + o.bornConversations, 0),
+    serveReadyMs: quantiles(mine.flatMap((r) => r.readyMs)),
+    openAcceptMs: {
+      settled: accept('settled'),
+      pairFirst: accept('pairFirst'),
+      pairSecond: accept('pairSecond'),
+    },
+    pairs: whole.length,
+    pairSecondSlower: whole.filter((p) => (p.second ?? 0) > (p.first ?? 0)).length,
     load: ns.map((n) => {
       const ls = mine.flatMap((r) => r.loads.filter((l) => l.n === n));
       const threads = ls.flatMap((l) => l.threads);
@@ -250,6 +292,7 @@ export function summarizeArm(arm: Arm, rounds: readonly ArmRound[]): ArmSummary 
         firstTokenMs: quantiles(
           threads.flatMap((t) => (t.firstTokenMs === null ? [] : [t.firstTokenMs])),
         ),
+        admitted: threads.length - count('refused'),
         completed: count('completed'),
         failed: count('failed'),
         refused: count('refused'),

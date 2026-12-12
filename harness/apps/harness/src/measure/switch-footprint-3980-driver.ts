@@ -4,6 +4,7 @@
  * `MemAvailable` 是容器看到的 `/proc/meminfo`，也就是整台 Linux VM（主機層）的數字。
  *
  * 環境變數：OUT、TAG、ARMS（預設 `single,per-thread`）、NS（預設 `10,50,100`）、K（預設 5）、R（預設 1）、SETTLE_MS（預設 3000）、
+ * WARM_SETTLE_MS（開對話之前等預熱池補好的毫秒，預設 4000）、PAIR_GAP_MS（成對開時兩條之間隔的毫秒，預設 50）、
  * LLM_FIRST_MS（假模型第一塊之前等的毫秒，預設 200）、HARNESS。輸出 `<OUT>/<TAG>.json`（`rounds` 原始、`summary` 兩臂各一份）。
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -26,6 +27,7 @@ import {
   roleOf,
   rootEnd,
   summarizeArm,
+  summarizeLeaf,
   thrownCode,
 } from './switch-footprint-3980.js';
 import type {
@@ -34,6 +36,7 @@ import type {
   LeafStandalone,
   LoadSample,
   LoadThread,
+  OpenGroup,
   OpenSample,
   ProcMem,
 } from './switch-footprint-3980.js';
@@ -43,15 +46,23 @@ const OUT = E.OUT ?? '/out';
 const TAG = E.TAG ?? 'switch-footprint';
 const ARM_LIST = parseArms(E.ARMS ?? 'single,per-thread');
 const NS = parseNs(E.NS ?? '10,50,100');
-const [K, R, SETTLE_MS, LLM_FIRST_MS] = parseNs(
-  [E.K ?? '5', E.R ?? '1', E.SETTLE_MS ?? '3000', E.LLM_FIRST_MS ?? '200'].join(','),
-) as [number, number, number, number];
+const [K, R, SETTLE_MS, WARM_SETTLE_MS, PAIR_GAP_MS, LLM_FIRST_MS] = parseNs(
+  [
+    E.K ?? '5',
+    E.R ?? '1',
+    E.SETTLE_MS ?? '3000',
+    E.WARM_SETTLE_MS ?? '4000',
+    E.PAIR_GAP_MS ?? '50',
+    E.LLM_FIRST_MS ?? '200',
+  ].join(','),
+) as [number, number, number, number, number, number];
 const HARNESS = E.HARNESS ?? '/opt/nexus/harness/apps/harness';
 const LLM_PORT = 18081;
 const TURN_TIMEOUT_MS = 300_000;
 
 mkdirSync(`${OUT}/logs`, { recursive: true });
 const rounds: ArmRound[] = [];
+const leafRuns: LeafStandalone[] = [];
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -61,11 +72,21 @@ function log(...parts: unknown[]): void {
   console.log(line);
   appendFileSync(`${OUT}/${TAG}.log`, `${line}\n`);
 }
-const env = { ARMS: ARM_LIST, NS, K, R, SETTLE_MS, LLM_FIRST_MS, node: process.version };
+const env = {
+  ARMS: ARM_LIST,
+  NS,
+  K,
+  R,
+  SETTLE_MS,
+  WARM_SETTLE_MS,
+  PAIR_GAP_MS,
+  LLM_FIRST_MS,
+  node: process.version,
+};
 function flush(extra: Record<string, unknown> = {}): void {
   writeFileSync(
     `${OUT}/${TAG}.json`,
-    JSON.stringify({ tag: TAG, env, llm: llmStats, rounds, ...extra }, null, 2),
+    JSON.stringify({ tag: TAG, env, llm: llmStats, leafRuns, rounds, ...extra }, null, 2),
   );
 }
 
@@ -329,27 +350,37 @@ function leafStandalone(): LeafStandalone {
   return { wallMs, loadMs: r.loadMs, rssMiB: r.rssMb, heapUsedMiB: r.heapUsedMb, rows: r.rows };
 }
 
+function sample(turn: Turn, group: OpenGroup, pair?: number): OpenSample {
+  log(group, pair ?? '', turn.acceptMs, turn.thread.outcome, turn.thread.refused ?? '');
+  turn.abort.abort();
+  return { acceptMs: turn.acceptMs, firstTokenMs: turn.thread.firstTokenMs, group, pair };
+}
+
 async function measureArm(arm: Arm): Promise<ArmRound> {
-  const leaf = leafStandalone();
-  log(arm, 'leaf', leaf);
-  const s = await startServe(arm);
   const opens: OpenSample[] = [];
   let rolesAfterFirstTurn = {};
+  const s = await startServe(arm);
   for (let i = 0; i < K; i++) {
+    await sleep(WARM_SETTLE_MS);
     const before = conversationPids(s.pid);
     const turn = await oneTurn(s, `第 ${String(i + 1)} 條：請整理重點。`);
-    const born = [...conversationPids(s.pid)].filter((pid) => !before.has(pid)).length;
-    if (i === 0) rolesAfterFirstTurn = census(tree(s.pid));
-    turn.abort.abort();
-    opens.push({
-      acceptMs: turn.acceptMs,
-      firstTokenMs: turn.thread.firstTokenMs,
-      bornConversations: born,
-      warmPool: arm === 'per-thread' && i === 0,
-    });
-    log(arm, 'open', opens[i], turn.thread.outcome, turn.thread.refused ?? '');
+    if (i === 0) {
+      const refill = new Set([...conversationPids(s.pid)].filter((pid) => !before.has(pid)));
+      rolesAfterFirstTurn = census(tree(s.pid), refill);
+    }
+    opens.push(sample(turn, 'settled'));
   }
   await stopServe(s);
+  const p = await startServe(arm);
+  for (let i = 0; i < K; i++) {
+    await sleep(WARM_SETTLE_MS);
+    const first = oneTurn(p, `第 ${String(i + 1)} 對的第一條。`);
+    await sleep(PAIR_GAP_MS);
+    const second = oneTurn(p, `第 ${String(i + 1)} 對的第二條。`);
+    opens.push(sample(await first, 'pairFirst', i), sample(await second, 'pairSecond', i));
+  }
+  await stopServe(p);
+  const readyMs = [s.readyMs, p.readyMs];
   const loads: LoadSample[] = [];
   for (const n of NS) {
     const noServe = memAvailableKiB();
@@ -379,7 +410,7 @@ async function measureArm(arm: Arm): Promise<ArmRound> {
     log(arm, 'load', { n, before, after, min, roles });
     await stopServe(l);
   }
-  return { arm, readyMs: s.readyMs, leafStandalone: leaf, rolesAfterFirstTurn, opens, loads };
+  return { arm, readyMs, rolesAfterFirstTurn, opens, loads };
 }
 
 log('start', env, {
@@ -388,16 +419,22 @@ log('start', env, {
 });
 let failure: string | undefined;
 try {
-  for (let r = 1; r <= R; r++)
+  for (let r = 1; r <= R; r++) {
+    leafRuns.push(leafStandalone());
+    log('leaf', leafRuns.at(-1));
     for (const arm of r % 2 === 0 ? [...ARM_LIST].reverse() : ARM_LIST) {
       rounds.push(await measureArm(arm));
       flush();
     }
+  }
 } catch (error) {
   failure = String((error as Error).stack ?? error).slice(0, 2000);
   log('ERROR', failure);
 }
-const summary = ARM_LIST.map((arm) => summarizeArm(arm, rounds));
+const summary = {
+  leafStandalone: summarizeLeaf(leafRuns),
+  arms: ARM_LIST.map((arm) => summarizeArm(arm, rounds)),
+};
 flush({ summary, unexpectedExits, failure, done: true });
 log('done', { llmStats, unexpectedExits: unexpectedExits.length, summary });
 llm.close();
