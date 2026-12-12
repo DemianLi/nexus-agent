@@ -21,6 +21,7 @@ import {
   census,
   isRootDelta,
   kbField,
+  onUnexpectedExit,
   parseArms,
   parseNs,
   refusalOf,
@@ -243,6 +244,10 @@ async function startServe(arm: Arm): Promise<Running> {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const logf = `${OUT}/logs/${TAG}-${arm}-${String(serial)}.log`;
+  const at = serial;
+  onUnexpectedExit(proc, stopping, (code, signal) => {
+    unexpectedExits.push({ arm, serial: at, code, signal });
+  });
   const url = await new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error(`${arm} 120 秒內沒印出網址`));
@@ -260,7 +265,6 @@ async function startServe(arm: Arm): Promise<Running> {
     proc.stderr.on('data', onData);
     proc.on('close', (code, signal) => {
       clearTimeout(timer);
-      if (!stopping.has(proc)) unexpectedExits.push({ arm, serial, code, signal });
       reject(new Error(`${arm} 結束 code=${String(code)} signal=${String(signal)}`));
     });
   });
