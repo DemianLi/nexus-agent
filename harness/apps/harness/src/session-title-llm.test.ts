@@ -208,6 +208,28 @@ describe('送出去的是什麼、寫了什麼', () => {
     await t.detach();
   });
 
+  it('先送附件再打字：打的那句換掉附件標題，也照樣產生模型標題', async () => {
+    const t = attached(() => stopReply());
+    t.log.append('turn/start', {
+      kind: 'message',
+      text: '',
+      attachments: [
+        { type: 'file', attachmentId: `sha256:${'a'.repeat(64)}`, name: 'report.csv', bytes: 12 },
+      ],
+    });
+    ensureFallbackTitle(t.log, LIMITS);
+    t.log.append('model/start', {});
+    t.startTurn(FIRST);
+    await until(() => titleEvents(t.log.events).length === 3);
+    expect(titleEvents(t.log.events).map((event) => event.data.title)).toEqual([
+      'report.csv',
+      FIRST_FALLBACK,
+      MODEL_TITLE,
+    ]);
+    expect(t.calls).toHaveLength(1);
+    await t.detach();
+  });
+
   /**
    * 標題請求由 `model/start` 的訂閱者排起，它回報的失敗不能算進主呼叫的那一次嘗試——否則主呼叫會被當成
    * 「帶著一個可重試的失敗」而重打，它的 `llm/retry` 也會寫進主日誌。擋住這件事的是標題呼叫綁在**接上那一刻**的
