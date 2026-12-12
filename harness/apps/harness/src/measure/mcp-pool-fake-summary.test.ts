@@ -47,4 +47,20 @@ describe('假模型的摘要回覆', () => {
       ]),
     ).toBe('');
   });
+
+  it('陣列只接 text 片段，其他形狀當成沒有文字', () => {
+    expect(
+      lastUserText([
+        {
+          role: 'user',
+          content: [
+            { type: 'image_url', image_url: { url: 'x' } },
+            { type: 'text', text: 'a' },
+          ],
+        },
+      ]),
+    ).toBe('a');
+    expect(lastUserText([{ role: 'user', content: { text: SUMMARY_INSTRUCTION } }])).toBe('');
+    expect(lastUserText([{ role: 'user' }])).toBe('');
+  });
 });
