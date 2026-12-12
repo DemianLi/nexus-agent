@@ -136,6 +136,37 @@ describe('附件列：上傳狀態（#733）', () => {
     expect(screen.getAllByRole('progressbar')).toHaveLength(1);
   });
 
+  it('移除之後跳過沒有移除鈕的鄰居（已上傳），交給再下一個；都沒有就叫退路', () => {
+    const uploads = states([['b.pdf', { kind: 'done' }]]);
+    const onFocusFallback = vi.fn();
+    const { rerender } = render(
+      <AttachmentRail
+        items={[pdf('a.pdf'), pdf('b.pdf'), pdf('c.pdf')]}
+        onRemove={() => {}}
+        uploads={uploads}
+        onFocusFallback={onFocusFallback}
+      />,
+    );
+    const press = (name: string) => {
+      const button = screen.getByRole('button', { name: `移除 ${name}` });
+      button.focus();
+      fireEvent.click(button);
+    };
+    press('a.pdf');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '移除 c.pdf' }));
+    expect(onFocusFallback).not.toHaveBeenCalled();
+    rerender(
+      <AttachmentRail
+        items={[pdf('b.pdf'), pdf('c.pdf')]}
+        onRemove={() => {}}
+        uploads={uploads}
+        onFocusFallback={onFocusFallback}
+      />,
+    );
+    press('c.pdf');
+    expect(onFocusFallback).toHaveBeenCalledTimes(1);
+  });
+
   it('無障礙：上傳中與取消後都沒有違規', async () => {
     const { container, rerender } = render(
       <AttachmentRail

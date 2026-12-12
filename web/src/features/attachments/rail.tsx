@@ -3,6 +3,7 @@
  *
  * 一排**在列內橫向捲動**：附件再多也不撐開頁面（375 寬量過），所以外層一定要 `min-w-0`。移除鈕滑鼠移上去、鍵盤聚焦才出現；
  * 沒有滑鼠的裝置（`hover: none`）一直看得到，不然手機上移不掉。點圖的縮圖開原圖（dialog），焦點會還給縮圖。
+ * 移除掉帶著焦點的那張卡時，焦點交給旁邊那張的移除鈕（先下一個、再上一個），都沒有就交給呼叫端（輸入框）。
  *
  * 外觀是 solid-glass 的 `attachment`（#1638 PR C，`components/ui/attachment.tsx` 轉出 vendor 版）；這裡只決定放什麼、怎麼互動。
  */
@@ -53,24 +54,57 @@ function UploadBar({ view, name }: { readonly view: UploadView; readonly name: s
   );
 }
 
+const REMOVE_SELECTOR = '[data-attachment-action="remove"]';
+
+/** 離 `card` 最近、有移除鈕的鄰居的那顆鈕：先往後找、再往前找。 */
+function neighbourRemove(card: Element): HTMLElement | null {
+  for (const side of ['nextElementSibling', 'previousElementSibling'] as const) {
+    for (let other = card[side]; other !== null; other = other[side]) {
+      const button = other.querySelector<HTMLElement>(REMOVE_SELECTOR);
+      if (button !== null) return button;
+    }
+  }
+  return null;
+}
+
 export function AttachmentRail({
   items,
   onRemove,
   uploads,
   onCancelUpload,
+  onFocusFallback,
 }: {
   readonly items: readonly DraftAttachment[];
-  readonly onRemove: (id: string) => void;
+  /** 回 `false`：這次沒有移掉（輸入框鎖住），焦點不搬。 */
+  readonly onRemove: (id: string) => boolean | void;
   /** 每張卡的上傳狀態；沒有紀錄的卡照常畫。 */
   readonly uploads?: UploadStates | undefined;
   readonly onCancelUpload?: (() => void) | undefined;
+  /** 焦點本來會掉到 body、旁邊又沒有移除鈕可接時叫。 */
+  readonly onFocusFallback?: (() => void) | undefined;
 }) {
   const [opened, setOpened] = useState<string | null>(null);
   const preview = items.find((item) => item.id === opened);
   if (items.length === 0) return null;
+
+  const remove = (id: string, button: Element) => {
+    const card = button.closest('[data-slot="attachment"]');
+    const hadFocus = card?.contains(document.activeElement) ?? false;
+    if (onRemove(id) === false || card === null || !hadFocus) return;
+    // 這時卡還在 DOM 上（state 更新在事件處理完才套用），鄰居的節點之後原樣留著。
+    const target = neighbourRemove(card);
+    if (target !== null) target.focus();
+    else onFocusFallback?.();
+  };
+
   return (
     <>
-      <AttachmentGroup className="w-full" aria-label="附件" data-testid="attachment-rail">
+      <AttachmentGroup
+        className="w-full"
+        role="group"
+        aria-label="附件"
+        data-testid="attachment-rail"
+      >
         {items.map((item) => {
           const phase = uploads?.get(item.id);
           const view = uploadView(phase, formatBytes);
@@ -132,7 +166,8 @@ export function AttachmentRail({
                       type="button"
                       aria-label={`移除 ${item.file.name}`}
                       className="opacity-0 group-hover/attachment:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-                      onClick={() => onRemove(item.id)}
+                      data-attachment-action="remove"
+                      onClick={(event) => remove(item.id, event.currentTarget)}
                     >
                       <X />
                     </AttachmentAction>
