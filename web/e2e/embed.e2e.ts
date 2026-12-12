@@ -786,6 +786,39 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     await shot(page, 'empty-embedded');
   });
 
+  test('宿主頁設 hidden：元件藏起、Tab 進不去；嵌入版的標題列不成為頁面的 banner 地標（#3934）', async () => {
+    const page = await openDemo([{ content: '不會用到。' }]);
+    await settled(page);
+    const roles = async () => {
+      const session = await page.context().newCDPSession(page);
+      try {
+        const { nodes } = await session.send('Accessibility.getFullAXTree');
+        return nodes
+          .filter((node) => node.ignored !== true)
+          .map((node) => node.role?.value)
+          .filter((role) => role === 'banner');
+      } finally {
+        await session.detach();
+      }
+    };
+    expect(await roles()).toEqual([]);
+    await page.evaluate(() => {
+      (document.querySelector('nexus-chat') as HTMLElement).hidden = true;
+    });
+    expect(await chat(page).evaluate((node) => getComputedStyle(node).display)).toBe('none');
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    for (let i = 0; i < 40; i += 1) {
+      await page.keyboard.press('Tab');
+      expect(await focused(page)).toBeNull();
+    }
+    await page.evaluate(() => {
+      (document.querySelector('nexus-chat') as HTMLElement).hidden = false;
+    });
+    expect(await chat(page).evaluate((node) => getComputedStyle(node).display)).toBe('block');
+  });
+
   test('獨立頁面開的對話：元件打開時講專用的那一句，按「新對話」就能接著用', async () => {
     const reply = '這是獨立頁面的回覆。';
     const page = await openDemo([{ content: reply }], undefined, async (standalone) => {

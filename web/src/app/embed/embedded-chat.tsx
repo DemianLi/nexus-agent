@@ -279,7 +279,7 @@ function EmbeddedConversation({
       <CopyFeedbackContext.Provider value={copyFeedback}>
         <div className="flex h-full min-h-0 flex-col">
           {showNewThread && (
-            <header
+            <div
               data-slot="embed-header"
               className="flex shrink-0 items-center justify-end gap-2 px-3 pt-2"
             >
@@ -292,7 +292,7 @@ function EmbeddedConversation({
               >
                 {NEW_CONVERSATION_LABEL}
               </Button>
-            </header>
+            </div>
           )}
           <div className="flex min-h-30 flex-1 flex-col">
             <ConversationBody
