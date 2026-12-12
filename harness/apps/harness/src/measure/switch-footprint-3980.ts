@@ -81,6 +81,20 @@ export async function stopChild(proc: ChildProcess, killAfterMs: number): Promis
   clearTimeout(timer);
 }
 
+/**
+ * 在 `exit` 判定，不等 `close`：孫行程繼承了 stdio 時，`close` 要等它們也關掉才發，
+ * 這段期間呼叫端若已把 `proc` 放進 `stopping`，死亡會被誤當成預期的停止。
+ */
+export function onUnexpectedExit(
+  proc: ChildProcess,
+  stopping: ReadonlySet<ChildProcess>,
+  record: (code: number | null, signal: NodeJS.Signals | null) => void,
+): void {
+  proc.once('exit', (code, signal) => {
+    if (!stopping.has(proc)) record(code, signal);
+  });
+}
+
 export function kbField(text: string, key: string): number {
   const m = new RegExp(`^${key}:\\s+(\\d+)`, 'mu').exec(text);
   if (m?.[1] === undefined) throw new Error(`找不到 ${key}`);
