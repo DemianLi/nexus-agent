@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import {
   census,
   isRootDelta,
@@ -400,8 +401,11 @@ describe('stopChild', () => {
   });
 
   it('子行程先被 signal 殺掉了（像 OOM），照樣返回', async () => {
-    const p = child("process.kill(process.pid, 'SIGKILL')");
-    await exited(p);
+    const p = child('setInterval(() => {}, 1000)');
+    await new Promise((resolve) => p.once('spawn', resolve));
+    const gone = exited(p);
+    signalPid(p.pid ?? 0, 'SIGKILL');
+    await gone;
     expect([p.exitCode, p.signalCode]).toEqual([null, 'SIGKILL']);
     expect(await within(stopChild(p, 15_000), 2000)).toBe('stopped');
   });
