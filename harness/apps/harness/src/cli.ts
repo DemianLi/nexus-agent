@@ -581,7 +581,7 @@ export async function runTurn(
         };
   sessionLog.append('turn/start', turnStart);
   try {
-    // 退回標題，同 web 的 pump：人打的字那一種才寫，還沒有標題才寫，寫不進去只講一聲、這一輪照跑。CLI 的日誌
+    // 退回標題，同 web 的 pump：人打的字那一種才寫，還沒有標題才寫（附件的暫時標題除外），寫不進去只講一聲、這一輪照跑。CLI 的日誌
     // 沒有讀標題的人（serve 的列表讀不到 run 目錄），每一種組裝都寫。
     if (typeof input === 'string') {
       try {
