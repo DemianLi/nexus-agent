@@ -1857,7 +1857,6 @@ function StageSurfacesPage() {
   );
 }
 
-/** 選項多到面板要自己捲（#3942）：量鍵盤走到下方的控制項有沒有被釘住的操作列蓋住。 */
 const LONG_QUESTION: PendingQuestion = {
   kind: 'question',
   interruptId: 'q-scroll',

@@ -67,10 +67,6 @@ import { RECOMMENDED_BADGE, splitRecommended } from '@/features/question/recomme
 
 export type QuestionAnswer = { id: string; selected: string[]; custom?: string };
 
-/**
- * 捲動讓出的高度，比操作列多這些：聚焦的是鋪在選項列裡的 input，外框卻畫在列上、往外 4px（vendor 本地修改第 46 條），
- * 列自己還有 1px 邊；只讓出操作列高度，外框下緣仍壓在操作列底下。
- */
 const FOCUS_OUTLINE_CLEARANCE = 8;
 
 /** 單選自動跳之前先停多久（§7）。 */
@@ -144,9 +140,7 @@ export function QuestionPanel({
   const surface = useRef<HTMLElement>(null);
   useResizeTransition(surface, item);
 
-  // 釘住的那一列量到多高，捲動區底部就讓多少，鍵盤走到的控制項才不會停在它底下（WCAG 2.4.11）。高度跟著寬度折行、
-  // 有沒有拒絕／取消而變，所以量不寫死。jsdom 沒有 ResizeObserver（也沒有版面），那裡不量。
-  const reserve = useCallback((bar: HTMLDivElement | null) => {
+  const reserveScrollPadding = useCallback((bar: HTMLDivElement | null) => {
     if (bar === null || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       if (surface.current !== null) {
@@ -178,7 +172,7 @@ export function QuestionPanel({
   // 操作列。有來源時外面再包一層釘住的容器、多一列拒絕／取消，這裡的列自己就不釘（`sticky`＝是不是最外層）。
   const actions = (sticky: boolean) => (
     <QuestionnaireActions
-      ref={sticky ? reserve : undefined}
+      ref={sticky ? reserveScrollPadding : undefined}
       className={sticky ? `${STICKY_STAGE} sticky bottom-0 pb-4` : undefined}
     >
       <QuestionnairePrevious>上一題</QuestionnairePrevious>
@@ -309,7 +303,10 @@ export function QuestionPanel({
         {origin === undefined || (onDecline === undefined && onDismiss === undefined) ? (
           actions(true)
         ) : (
-          <div ref={reserve} className={`${STICKY_STAGE} sticky bottom-0 flex flex-col gap-2 pb-4`}>
+          <div
+            ref={reserveScrollPadding}
+            className={`${STICKY_STAGE} sticky bottom-0 flex flex-col gap-2 pb-4`}
+          >
             {actions(false)}
             <TooltipProvider>
               <div className="flex justify-end gap-2" data-testid="origin-actions">

@@ -787,10 +787,8 @@ describe('提問面板：鍵盤走到的控制項不被釘住的操作列蓋住�
         if (focused === null || actions === null) return undefined;
         const bar = actions.closest<HTMLElement>('.sticky') ?? actions;
         const scroller = bar.closest<HTMLElement>('.overflow-auto')!;
-        // 原生 input 鋪滿選項那一列，外框畫在那一列上（本地修改第 46 條）。
         const row = focused.closest<HTMLElement>('[data-slot="questionnaire-choice"]') ?? focused;
         if (!scroller.contains(row) || bar.contains(row)) return undefined;
-        // 焦點外框畫在列外（offset 加線寬），整圈都要在操作列上面。
         const style = getComputedStyle(row);
         const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
         return {
