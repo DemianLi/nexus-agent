@@ -6,7 +6,7 @@
  * **照搬的安全規則**：連結只放行 http／https／mailto（其他協定與相對路徑都只留文字）；raw HTML 一律當文字，
  * 不進 DOM；站內錨點不過 allowlist，所以腳註只畫上標數字、不做頁內連結。
  *
- * **TeX**：講完那一臂的 math／inlineMath 節點與 ` ```math ` fence 交給 KaTeX（經 `./tex.tsx` 延後載入 `./katex.tsx`，不開 `trust`）；
+ * **TeX**：講完那一臂的 math／inlineMath 節點與 ` ```math ` fence 交給 KaTeX（`./katex.tsx`，不開 `trust`）；
  * 串流中文法裡沒有 TeX，` ```math ` 也照一般程式碼區塊畫，寫到一半的公式不會閃錯誤。
  *
  * **沒搬的**（nexus 目前沒有對應的東西）：本機檔案連結與 inline code 的檔案提及（要一個開檔的宿主）、本機路徑

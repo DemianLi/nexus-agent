@@ -66,11 +66,7 @@ export function AccountAdminEntry({
         </DialogHeader>
         <Deferred
           fallback={<p className="text-tip text-muted-foreground">{ADMIN_COPY.loading}</p>}
-          failed={
-            <p className="text-tip text-destructive">
-              {PANEL_LOAD_FAILED_TEXT}
-            </p>
-          }
+          failed={<p className="text-tip text-destructive">{PANEL_LOAD_FAILED_TEXT}</p>}
         >
           <AdminPanel {...(fetch === undefined ? {} : { fetch })} onSignedOut={onSignedOut} />
         </Deferred>

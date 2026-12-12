@@ -1,9 +1,3 @@
-/**
- * 首屏大小的護欄（[#3935](https://github.com/DemianLi/nexus-agent/issues/3935)）：`index.html` 一開就要抓的東西
- * （進入點與它靜態 import 到的 chunk、它們帶的 CSS）gzip 後不准超過上限，延後載入的模組不准跑回這一批裡。
- * 超過或跑回來就讓建置失敗。上限要調就在這裡改，PR 內文寫原因。
- */
-
 import { gzipSync } from 'node:zlib';
 
 import type { Plugin } from 'vite';
@@ -11,7 +5,6 @@ import type { Plugin } from 'vite';
 /** gzip 後的位元組上限。#3935 量到 JS 439,458、CSS 75,985，各留約 5%。 */
 export const INITIAL_LIMIT = { js: 461_000, css: 80_000 };
 
-/** 延後載入的模組：出現在首屏那一批就是有人又靜態 import 了它。 */
 export const DEFERRED_MODULES: readonly RegExp[] = [
   /\/node_modules\/katex\//,
   /\/src\/features\/account-admin\/panel\.tsx$/,

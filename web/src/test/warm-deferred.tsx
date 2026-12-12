@@ -1,6 +1,5 @@
 /**
  * 延後載入（#3935）的模組先抓好：`React.lazy` 只有第一次畫會停在讀取中，抓到之後同一個測試檔裡都同步畫出來。
- * 同步斷言的測試在檔頭叫一次。讀取中那一格本身由 `shared/lib/deferred.test.tsx` 量。
  */
 
 import { emptyConversation } from '@nexus/wire';

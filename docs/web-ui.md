@@ -435,8 +435,8 @@
 
 **螢幕閱讀器**
 - 面板出現不另開 live region，由狀態列（`role="status"`）唸。
-- **標題層級**：頁面標題是 h1；面板標題是 h2（計劃審核、輪標頭、成本區段），成本分頁每一輪是 h3。markdown 的 `#` 畫成「上層標題層級＋1」（上限 h6），不產生 h1；每個畫 markdown 的地方自己定上層層級（`MarkdownText` 的 `headingBase`，必填）。嵌入版沒有自己的 h1，內容最高 h2。字級看 `data-md-rank`，不看標籤。
-- 沒有清單樣式的 `ul`／`ol` 帶 `role="list"`。可聚焦的表格、公式、程式碼框用 `role="group"` 加名稱，不用 `region`（同頁同名會讓 axe 報 `landmark-unique`）。
+- **標題層級**：頁面標題是 h1；面板標題是 h2（計劃審核、輪標頭、成本區段），成本分頁每一輪是 h3。markdown 的 `#` 畫成「上層標題層級＋1」（上限 h6），不產生 h1；每個畫 markdown 的地方自己定上層層級（`MarkdownText` 的 `headingBase`，必填）。嵌入版沒有自己的 h1，內容最高 h2。字級看 `data-md-rank`，不看標籤。思考與壓縮摘要那兩個積木（`shared/blocks/reasoning-row.tsx`、`compaction-row.tsx`）固定用 1，觀測分頁裡也是。
+- 沒有清單樣式的 `ul`／`ol` 要帶 `role="list"`（現況有缺口，例如 `features/trace/call.tsx` 的工具清單）。可聚焦的表格、公式、程式碼框用 `role="group"` 加名稱，不用 `region`（同頁同名會讓 axe 報 `landmark-unique`）。
 - **面板的 `aria-label`＝狀態列唸的那一句**，例如「等待核准：edit_file（1／2）」「有 3 個問題要你回答（2／2）」「計劃待審」。面板看得到的名稱列是它的縮寫（「等待核准 `edit_file`（1／2）」「3 個問題（2／2）」），不必一字不差。狀態列在待決與就緒時只給讀屏。
 - **`role="status"` 只有狀態列**（`web/src/styles/live-region.test.ts` 守著）。代理的現況（待決、串流、失敗、連線）只由它唸。
 - 別處要唸，先看能不能不唸：
@@ -545,6 +545,7 @@
 
 **還沒驗過的**：
 
+- 公式的樣子沒有瀏覽器護欄在量：KaTeX 樣式延後載入，不在 `guard/` 測試頁插的樣式表裡。
 - 停在**提問**時按停止：`harness/apps/harness/src/turn-cancel.test.ts` 只測了停在核准。模型看到「before dispatch」後會不會重問同一組，要實跑（[#376](https://github.com/DemianLi/nexus-agent/issues/376#issuecomment-5709355235)）。
 - `cn` 套件（`web/package.json` 的 `"cn"`）與 clsx＋tailwind-merge 是否完全等價：只驗過 `button`（240 組，差異 0），其他基礎元件沒有比對（[#374](https://github.com/DemianLi/nexus-agent/issues/374#issuecomment-5707786108)）。
 - macOS VoiceOver 沒走過，只有 iPhone VoiceOver（[#384](https://github.com/DemianLi/nexus-agent/issues/384#issuecomment-5719457797)）。
@@ -786,8 +787,8 @@
 - 沒有第三方腳本與分析服務，畫面不會替使用者向外發請求。
 
 **分批載入**
-- KaTeX（連同樣式與字型表）、帳號管理面板、交付預覽、觀測分頁延後載入（`React.lazy`），第一次用到才抓。外面包 `shared/lib/deferred.tsx`：載入中畫讀取中那一格（公式畫 TeX 原文），抓不到時面板講「重新整理後再試」、公式停在原文。
-- 首屏（進入點與它靜態帶到的 chunk、CSS）gzip 上限與不准回到首屏的模組在 `web/bundle-budget.ts`，`vite build` 超過就失敗。嵌入版 `embed.js` 是單一檔，不分批。
+- KaTeX（連同樣式與字型表）、帳號管理面板、交付預覽、觀測分頁延後載入（`React.lazy`），第一次掛上才抓（重新整理時存下的作用分頁是觀測或交付，就一開始抓）。外面包 `shared/lib/deferred.tsx`：載入中畫讀取中那一格（公式畫 TeX 原文）；抓不到或畫的時候丟錯，面板講「重新整理後再試」、公式停在原文。
+- 首屏（進入點與它靜態帶到的 chunk、CSS）gzip 上限與不准回到首屏的模組在 `web/bundle-budget.ts`，`vite build` 超過就失敗。嵌入版 `embed.js` 是單一檔，不分批。`embed.js` 與登入頁沒有量大小。
 
 **串流與主執行緒**
 - 逐字片段按動畫幀合併，才交給 React。結構事件（新的一則、工具、收尾、待決）當場交（`shared/connection/frame-publisher.ts`）。
