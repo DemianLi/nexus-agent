@@ -12,7 +12,7 @@
  *
  * 人打的字＝`turn/start` 的 `kind: 'message'`；`goal` 那一種是機器排的，不算。清完是空的那則也不算：第一則**合格的**才是第一則。
  *
- * **只放附件、沒打字**（#4008）：一則合格的人話都沒有時，取第一則帶附件那句的第一個附件名（沒有名字寫 {@link ATTACHMENT_TITLE}），
+ * **只放附件、沒打字**：一則合格的人話都沒有時，取第一則帶附件那句的第一個附件名（沒有名字寫「附件」），
  * 只套 `maxBytes`、不套詞數上限（檔名裡的空白不是詞的分界）。這種標題是**暫時的**：之後打了字，退回標題與模型標題照常寫，蓋掉它。
  *
  * **兩個上限都是必填參數，沒有預設值**。值由清單上 `#settings/thread-title` 那一列講，兩個入口在起動期解一次、往下傳進來。
@@ -104,15 +104,13 @@ export function fallbackThreadTitle(input: string, limits: ThreadTitleLimits): s
   return utf8Head(words.join(' '), limits.maxBytes).trimEnd();
 }
 
-/** 附件沒有名字（圖可以沒有）時的標題。 */
-export const ATTACHMENT_TITLE = '附件';
+const UNNAMED_ATTACHMENT_TITLE = '附件';
 
-/** 一句話第一個附件的名字做成的標題；沒帶附件是 `undefined`。`read` 不驗 `data`，所以形狀都自己查。 */
 function attachmentTitle(attachments: unknown, maxBytes: number): string | undefined {
   if (!Array.isArray(attachments) || attachments.length === 0) return undefined;
   const name = (attachments[0] as { readonly name?: unknown } | null)?.name;
   const title = typeof name === 'string' ? normalizeThreadTitle(name, maxBytes) : '';
-  return title === '' ? ATTACHMENT_TITLE : title;
+  return title === '' ? UNNAMED_ATTACHMENT_TITLE : title;
 }
 
 /**
@@ -169,9 +167,6 @@ export function renameThreadTitle(
   return { title: normalized, seq: event.seq };
 }
 
-/**
- * 第一則合格的人話推出來的標題，與那一顆 `turn/start` 的 `seq`；沒有的話退到第一則帶附件的（`fromAttachment`）。兩種都沒有是 `undefined`。
- */
 function firstFallback(
   events: readonly SessionEvent[],
   limits: ThreadTitleLimits,
@@ -188,7 +183,7 @@ function firstFallback(
   return attached;
 }
 
-/** 這顆 `session/title` 是不是從附件推的暫時標題：退回來源，而它指到的那句話沒有可當標題的字。 */
+/** 是不是只有附件時寫的暫時標題：之後的退回標題與模型標題都可以蓋掉它。 */
 export function isAttachmentTitle(
   events: readonly SessionEvent[],
   title: SessionEvent<'session/title'>,

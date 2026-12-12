@@ -188,6 +188,14 @@ describe('只有附件的輪次', () => {
     expect(threadTitleOf(log.events, LIMITS)).toBe('我的名字');
   });
 
+  it('日誌裡 attachments 形狀不對：不拋、不推標題', () => {
+    for (const attachments of [null, 'x', [], {}]) {
+      const log = new SessionLog('t');
+      log.append('turn/start', { kind: 'message', text: '', attachments } as never);
+      expect(threadTitleOf(log.events, LIMITS)).toBeUndefined();
+    }
+  });
+
   it('沒有 session/title 的日誌：打過字的那句優先於更早的附件', () => {
     const log = new SessionLog('t');
     log.append('turn/start', upload);
