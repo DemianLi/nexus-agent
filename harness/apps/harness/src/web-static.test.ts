@@ -22,7 +22,11 @@ const HASHED = [
   'assets/index-C_dr-2wy.css',
   'assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff',
 ];
-const NOT_LONG_CACHED = ['embed.js', 'assets/fonts/Geist-OFL.txt', 'assets/fonts/nested-BQhdFMY1.js'];
+const NOT_LONG_CACHED = [
+  'embed.js',
+  'assets/fonts/Geist-OFL.txt',
+  'assets/fonts/nested-BQhdFMY1.js',
+];
 
 let dist: string;
 let handle: (request: Request) => Promise<Response>;
