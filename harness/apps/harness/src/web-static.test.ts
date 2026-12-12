@@ -17,6 +17,15 @@ const SIGNED_IN = 'nexus-acct-test=signed-in';
 const isSignedIn = (headers: Headers): boolean => headers.get('cookie') === SIGNED_IN;
 const cookie = SIGNED_IN;
 
+/** 建置產物裡帶雜湊的資產（雜湊裡可以有 `-` 與 `_`）。 */
+const HASHED = [
+  'assets/index-BQhdFMY1.js',
+  'assets/index-C_dr-2wy.css',
+  'assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff',
+];
+/** 固定檔名：內容換了網址不變，不能長快取。 */
+const UNHASHED = ['embed.js', 'assets/fonts/Geist-OFL.txt', 'assets/fonts/nested-BQhdFMY1.js'];
+
 let dist: string;
 let handle: (request: Request) => Promise<Response>;
 
@@ -39,6 +48,7 @@ beforeAll(async () => {
   await writeFile(join(dist, 'assets', 'fonts', 'inter.woff2'), 'font');
   await writeFile(join(dist, 'assets', 'data.bin'), 'bin');
   await writeFile(join(dist, 'login.html'), LOGIN);
+  for (const name of [...HASHED, ...UNHASHED]) await writeFile(join(dist, name), name);
   await writeFile(join(dist, '..', 'secret.txt'), 'outside');
 
   handle = createWebStaticHandler({ distRoot: dist, isSignedIn });
@@ -113,6 +123,39 @@ describe('createWebStaticHandler', () => {
       expect(response.headers.get('cache-control')).toBeNull();
       expect(await response.text()).toBe(body);
     }
+  });
+
+  it('assets/ 底下帶雜湊的資產：GET 與 HEAD 都長快取加 immutable', async () => {
+    for (const name of HASHED) {
+      for (const method of ['GET', 'HEAD']) {
+        const served = await handle(get(`/${name}`, { method }));
+        expect({ name, method, cache: served.headers.get('cache-control') }).toEqual({
+          name,
+          method,
+          cache: 'public, max-age=31536000, immutable',
+        });
+      }
+    }
+  });
+
+  it('固定檔名的檔（embed.js、字型授權、assets 子目錄裡的）不帶快取標頭', async () => {
+    for (const name of UNHASHED) {
+      const served = await handle(get(`/${name}`));
+      expect({ name, status: served.status }).toEqual({ name, status: 200 });
+      expect(served.headers.get('cache-control')).toBeNull();
+    }
+  });
+
+  it('直接打 /login.html 也不快取', async () => {
+    const served = await handle(get('/login.html'));
+    expect(served.status).toBe(200);
+    expect(served.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('不存在的雜湊檔名回 404、不帶快取標頭', async () => {
+    const missing = await handle(get('/assets/index-DEADBEEF.js'));
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get('cache-control')).toBeNull();
   });
 
   it('找不到、是目錄、中間不是目錄：404', async () => {
