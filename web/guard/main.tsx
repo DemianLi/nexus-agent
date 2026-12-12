@@ -1867,10 +1867,12 @@ const LONG_QUESTION: PendingQuestion = {
       id: 'days',
       question: '哪幾天可以來？',
       multiSelect: true,
-      options: ['週一', '週二', '週三', '週四', '週五', '週六', '週日', '國定假日'].map((label) => ({
-        label,
-        description: '上午九點到下午五點',
-      })),
+      options: ['週一', '週二', '週三', '週四', '週五', '週六', '週日', '國定假日'].map(
+        (label) => ({
+          label,
+          description: '上午九點到下午五點',
+        }),
+      ),
     },
     { id: 'name', question: '訪客姓名？' },
   ],
