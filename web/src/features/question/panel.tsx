@@ -32,7 +32,7 @@
  * **草稿不暫存**（#231 第 8 項）：收起不會丟（換手層保持掛載），關掉分頁再回來就沒了。dsh 也把草稿標成 transient。
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Plug } from 'lucide-react';
 
@@ -66,6 +66,8 @@ import { useResizeTransition } from '@/shared/lib/use-resize-transition';
 import { RECOMMENDED_BADGE, splitRecommended } from '@/features/question/recommended-option';
 
 export type QuestionAnswer = { id: string; selected: string[]; custom?: string };
+
+const FOCUS_OUTLINE_CLEARANCE = 8;
 
 /** 單選自動跳之前先停多久（§7）。 */
 const AUTO_ADVANCE_MS = 200;
@@ -138,6 +140,17 @@ export function QuestionPanel({
   const surface = useRef<HTMLElement>(null);
   useResizeTransition(surface, item);
 
+  const reserveScrollPadding = useCallback((bar: HTMLDivElement | null) => {
+    if (bar === null || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (surface.current !== null) {
+        surface.current.style.scrollPaddingBottom = `${bar.offsetHeight + FOCUS_OUTLINE_CLEARANCE}px`;
+      }
+    });
+    observer.observe(bar, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, []);
+
   const advance = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(advance.current), []);
 
@@ -158,7 +171,10 @@ export function QuestionPanel({
 
   // 操作列。有來源時外面再包一層釘住的容器、多一列拒絕／取消，這裡的列自己就不釘（`sticky`＝是不是最外層）。
   const actions = (sticky: boolean) => (
-    <QuestionnaireActions className={sticky ? `${STICKY_STAGE} sticky bottom-0 pb-4` : undefined}>
+    <QuestionnaireActions
+      ref={sticky ? reserveScrollPadding : undefined}
+      className={sticky ? `${STICKY_STAGE} sticky bottom-0 pb-4` : undefined}
+    >
       <QuestionnairePrevious>上一題</QuestionnairePrevious>
       <QuestionnaireSkip>跳過</QuestionnaireSkip>
       <QuestionnaireNext>下一題</QuestionnaireNext>
@@ -287,7 +303,10 @@ export function QuestionPanel({
         {origin === undefined || (onDecline === undefined && onDismiss === undefined) ? (
           actions(true)
         ) : (
-          <div className={`${STICKY_STAGE} sticky bottom-0 flex flex-col gap-2 pb-4`}>
+          <div
+            ref={reserveScrollPadding}
+            className={`${STICKY_STAGE} sticky bottom-0 flex flex-col gap-2 pb-4`}
+          >
             {actions(false)}
             <TooltipProvider>
               <div className="flex justify-end gap-2" data-testid="origin-actions">
