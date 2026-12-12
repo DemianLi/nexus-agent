@@ -6,6 +6,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import { startE2eServe, type E2eServe } from './serve';
+import { shot } from './shot';
 
 let browser: Browser;
 let serve: E2eServe | undefined;
@@ -24,6 +25,8 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
+  // 串流中的分頁不關會一直在背景畫。
+  for (const context of browser.contexts()) await context.close();
   await serve?.close();
   serve = undefined;
 });
@@ -41,7 +44,7 @@ async function streaming(): Promise<Page> {
   serve = await startE2eServe([
     { content: paragraphs('舊訊息', 40) },
     { content: '好的。' },
-    { content: paragraphs('串流', 1500), tokenDelayMs: 4 },
+    { content: paragraphs('串流', 600), tokenDelayMs: 4 },
   ]);
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await serve.signIn(page);
@@ -105,6 +108,8 @@ describe('串流中往上捲停止貼底', () => {
     await page.mouse.down();
     await page.mouse.move(x, box.y + box.height / 2, { steps: 10 });
     await page.mouse.up();
+    await page.waitForTimeout(1500);
+    await shot(page, 'scroll-follow-dragged');
     await expectStaysUp(page);
   });
 
@@ -133,9 +138,14 @@ describe('串流中往上捲停止貼底', () => {
       // 第一則回覆在畫面上方、看不到的地方。
       const paragraphs = [...el.querySelectorAll<HTMLElement>('[data-message-id] p')];
       for (const p of paragraphs.slice(0, 20)) p.style.display = 'none';
+      // 同一格裡下面也長高：錨定把位置往上調之後，離底不再是 0。
+      const tail = document.createElement('div');
+      tail.style.height = '200px';
+      [...el.querySelectorAll('[data-message-id]')].at(-1)!.append(tail);
     });
     await page.waitForTimeout(1500);
-    expect(await gap(page)).toBeLessThan(10);
+    // 回覆一次長高一段，取樣可能落在還沒捲到底的那一格，所以 poll；真的脫離貼底時差距只會越來越大。
+    await expect.poll(() => gap(page)).toBeLessThan(10);
   });
 
   test('捲回底部之後重新貼底', async () => {
