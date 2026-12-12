@@ -14,6 +14,8 @@
 import { createElement } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import katex from 'katex';
+// KaTeX 的樣式與字型隨建置打包（同 dsh 在 MarkdownText 引入；完全內網，不走 CDN）。跟著這個 chunk 一起抓。
+import 'katex/dist/katex.min.css';
 
 const ERROR_COLOR = 'var(--destructive)';
 
@@ -80,4 +82,15 @@ export function renderTexToReact(value: string, displayMode: boolean): ReactNode
   }
   const parsed = new DOMParser().parseFromString(html, 'text/html');
   return [...parsed.body.childNodes].map(domToReact);
+}
+
+/** 延後載入的入口（`tex.tsx`）。 */
+export default function Tex({
+  value,
+  displayMode,
+}: {
+  readonly value: string;
+  readonly displayMode: boolean;
+}) {
+  return <>{renderTexToReact(value, displayMode)}</>;
 }

@@ -386,6 +386,7 @@
 - 核准與計劃審核：焦點落在面板本身（`tabIndex=-1` 的 region），**不能落在按鈕上**。提問：焦點落在當前題的 fieldset。
 - 計劃審核按「查看全文」：焦點進右側欄的那個分頁。停靠時按收起，焦點回到「查看全文」；覆蓋那一種由 Sheet 還焦點。自動打開不搬焦點。
 - 面板收掉：有下一個待決，焦點到下一張；沒有就回輸入框。
+- 附件列按移除鈕，而且焦點在那張卡上時：焦點交給後面最近一張有移除鈕的卡的移除鈕，沒有就交給前面最近的，都沒有就回輸入框。上傳中、已上傳的卡沒有移除鈕，跳過。鎖住時不移除、焦點不動。判斷在 `features/attachments/rail.tsx`，退回輸入框由 `features/composer/composer.tsx` 給；`composer-attachments.test.tsx`〈移除之後焦點落在哪〉與 `rail.test.tsx` 守著。
 - **焦點搬動的判斷寫在換手那一層**，不散在各元件。
 - 對話框、抽屜一律經過 Trigger（Base UI 的）開。做不到的（`SidebarTrigger`、受控開啟）自己用 Popup 的 `finalFocus` 還焦點：回傳要聚焦的元素，或自己聚焦之後回傳 `false`。
 - `[tabindex="-1"]:focus-visible` 不畫外框。
@@ -546,7 +547,6 @@
 - `cn` 套件（`web/package.json` 的 `"cn"`）與 clsx＋tailwind-merge 是否完全等價：只驗過 `button`（240 組，差異 0），其他基礎元件沒有比對（[#374](https://github.com/DemianLi/nexus-agent/issues/374#issuecomment-5707786108)）。
 - macOS VoiceOver 沒走過，只有 iPhone VoiceOver（[#384](https://github.com/DemianLi/nexus-agent/issues/384#issuecomment-5719457797)）。
 - Artifact 沙盒裡的字型載入沒驗（[#377](https://github.com/DemianLi/nexus-agent/issues/377#issuecomment-5717372498)）。
-- bundle 大小沒量過：markdown 是自建的，加上 shiki 與 katex 之後，沒人量過 `web/` 的 bundle 有多大。`web/` 也沒有量大小的檢查。
 
 ## 12. 維護
 
@@ -782,6 +782,10 @@
   - KaTeX 的輸出經 `DOMParser` 轉成 React 元素（`katex.tsx`），不開 `trust`：`\href` 這類指令不會變成連結。
 - 新增寫進 HTML 的地方，要在這裡登記。
 - 沒有第三方腳本與分析服務，畫面不會替使用者向外發請求。
+
+**分批載入**
+- KaTeX（連同樣式與字型表）、帳號管理面板、交付預覽、觀測分頁延後載入（`React.lazy`），第一次用到才抓。外面包 `shared/blocks/deferred.tsx`：載入中畫讀取中那一格（公式畫 TeX 原文），抓不到時面板講「重新整理後再試」、公式停在原文。
+- 首屏（進入點與它靜態帶到的 chunk、CSS）gzip 上限與不准回到首屏的模組在 `web/bundle-budget.ts`，`vite build` 超過就失敗。嵌入版 `embed.js` 是單一檔，不分批。
 
 **串流與主執行緒**
 - 逐字片段按動畫幀合併，才交給 React。結構事件（新的一則、工具、收尾、待決）當場交（`shared/connection/frame-publisher.ts`）。

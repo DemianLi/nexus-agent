@@ -208,7 +208,7 @@ describe('預覽面裡的下載鈕', () => {
   ])('%s 那一格有下載鈕，按了真的去下載', async (_name, reply, said) => {
     const { calls } = await openPreviewWith(reply);
     const sheet = within(await screen.findByRole('tabpanel'));
-    expect(sheet.getByText(said)).toBeTruthy();
+    expect(await sheet.findByText(said)).toBeTruthy();
     fireEvent.click(sheet.getByRole('button', { name: /下載這個檔/ }));
     await waitFor(() => expect(downloadCalls(calls)).toHaveLength(1));
   });
@@ -223,7 +223,7 @@ describe('預覽面裡的下載鈕', () => {
   ])('%s 那一格沒有下載鈕——下載也救不了它', async (_name, reply, said) => {
     await openPreviewWith(reply);
     const sheet = within(await screen.findByRole('tabpanel'));
-    expect(sheet.getByText(said)).toBeTruthy();
+    expect(await sheet.findByText(said)).toBeTruthy();
     expect(sheet.queryByRole('button', { name: /下載這個檔/ })).toBeNull();
   });
 

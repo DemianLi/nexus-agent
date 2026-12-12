@@ -1,4 +1,3 @@
-export { TraceBody } from './panel';
 export { createTrajectoryPuller } from './trajectory-pull';
 export {
   TURN_END_LABEL,

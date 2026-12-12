@@ -1,16 +1,21 @@
 // 這個切片要右側欄帶給它的資料來源，在這裡補進 `RightSidebarSources`（`app/App.tsx` 組出來）。
 
 import { FileText } from 'lucide-react';
+import { lazy } from 'react';
 
+import { DeferredPanel } from '@/shared/blocks/deferred';
 import { useControl } from '@/shared/right-sidebar/context';
 import { defineTab, isIndex } from '@/shared/right-sidebar/tab';
 import type { TabBodyProps } from '@/shared/right-sidebar/tab';
 
 import { basename } from './present-view';
-import { DeliverablePreviewTab } from './preview';
 import type { LocatedFile } from '@/shared/lib/located-file';
 import type { DeliverableDownloader } from './download';
 import type { DeliverableFileStore } from './file';
+
+const DeliverablePreviewTab = lazy(() =>
+  import('./preview').then((m) => ({ default: m.DeliverablePreviewTab })),
+);
 
 /** 交付分頁的座標：一個檔一個分頁，不同輪交付的同名檔是兩個分頁。 */
 export type DeliverableSidebarTab = {
@@ -25,11 +30,13 @@ export function deliverableTab(file: LocatedFile): DeliverableSidebarTab {
 function DeliverableBody({ tab }: TabBodyProps<DeliverableSidebarTab>) {
   const { deliverableFiles, deliverableDownload } = useControl().sources;
   return deliverableFiles === undefined ? null : (
-    <DeliverablePreviewTab
-      file={tab.file}
-      store={deliverableFiles}
-      downloader={deliverableDownload}
-    />
+    <DeferredPanel>
+      <DeliverablePreviewTab
+        file={tab.file}
+        store={deliverableFiles}
+        downloader={deliverableDownload}
+      />
+    </DeferredPanel>
   );
 }
 

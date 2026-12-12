@@ -1,5 +1,5 @@
 import { UsersRound } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -12,7 +12,11 @@ import {
 } from '@/components/ui/dialog';
 import { listAccounts, type Fetch } from '@/features/account-admin/api';
 import { ADMIN_COPY } from '@/features/account-admin/copy';
-import { AdminPanel } from '@/features/account-admin/panel';
+import { Deferred, PANEL_LOAD_FAILED_TEXT } from '@/shared/blocks/deferred';
+
+const AdminPanel = lazy(() =>
+  import('@/features/account-admin/panel').then((m) => ({ default: m.AdminPanel })),
+);
 
 /**
  * 這個登入能不能管帳號。**由 serve 決定**：讀一次清單，拿到清單（兩種管理員）才是 `true`；一般使用者被角色閘擋成 403。
@@ -60,7 +64,16 @@ export function AccountAdminEntry({
           <DialogTitle>{ADMIN_COPY.title}</DialogTitle>
           <DialogDescription>{ADMIN_COPY.description}</DialogDescription>
         </DialogHeader>
-        <AdminPanel {...(fetch === undefined ? {} : { fetch })} onSignedOut={onSignedOut} />
+        <Deferred
+          fallback={<p className="text-tip text-muted-foreground">{ADMIN_COPY.loading}</p>}
+          failed={
+            <p role="alert" className="text-tip text-destructive">
+              {PANEL_LOAD_FAILED_TEXT}
+            </p>
+          }
+        >
+          <AdminPanel {...(fetch === undefined ? {} : { fetch })} onSignedOut={onSignedOut} />
+        </Deferred>
       </DialogContent>
     </Dialog>
   );

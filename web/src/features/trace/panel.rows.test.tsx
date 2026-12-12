@@ -7,6 +7,9 @@ import { createConversationStore } from '@/shared/connection/conversation-store'
 import { LAYOUT_KEY_PREFIX } from '@/shared/right-sidebar/layout';
 import { Script } from '@/test/conversation-frames';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
+import { warmTracePanel } from '@/test/warm-deferred';
+
+warmTracePanel();
 
 /**
  * 串流中只有正在長的那一列重畫。**單獨一個檔**：要把 `ReasoningRow` 換成會數次數的替身，
