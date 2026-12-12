@@ -5,6 +5,8 @@
  * 因此在過渡跑完時再量一次，見那個檔的檔頭。
  *
  * 跟它有關的本地修改都不在這個檔：
+ * - primitive（`@shadcn/react`）貼底時任何往上移都停止貼底（第 91 條，`patches/@shadcn__react@0.3.1.patch`），
+ *   貼底時關掉瀏覽器的捲動錨定（第 92 條，覆寫檔）。
  * - 報讀字串「捲到最新的訊息」「捲到最早的訊息」是改 vendor 檔（第 44 條，`patches/0009-message-scroller-scroll-label.patch`）。
  * - item 的 `[content-visibility:auto]` 由覆寫檔壓成 `visible`（第 42 條，`styles/solid-glass.overrides.css`）：paint containment
  *   會把卡片陰影與光暈切成直角（Q6、§9）。

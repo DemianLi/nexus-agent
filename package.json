@@ -44,6 +44,9 @@
     "overrides": {
       "mout@<1.2.4": "^1.2.4",
       "cross-spawn@<7.1.1": "^7.1.1"
+    },
+    "patchedDependencies": {
+      "@shadcn/react@0.3.1": "patches/@shadcn__react@0.3.1.patch"
     }
   }
 }
