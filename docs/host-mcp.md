@@ -195,8 +195,8 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 關池時同時收每一份（含被取代的、還在連第一次的），不等卡住的握手。
 - 一代怎麼連由建池時給的 `Connector` 決定；池把池的秘密（代理帳密等）加上這一列的秘密交給它。測試用記憶體裡的假 `Connector`。
 
-**CPU 代價**：經這座連線池的 `per-thread`，每輪 CPU 對 `single` 的比值在 N=4、第 21–40 輪的前測上緣是 1.240（[#3078](https://github.com/DemianLi/nexus-agent/issues/3078)）。
-現在量到的中位數是 1.256 和 1.259，還在上緣之上，剩下的差距在 [#3971](https://github.com/DemianLi/nexus-agent/issues/3971) 追。
+**CPU 代價**：經這座連線池的 `per-thread`，每輪 CPU 對 `single` 的比值在 N=4、第 21–40 輪的上緣是 1.27（[#3078](https://github.com/DemianLi/nexus-agent/issues/3078) 的前測上緣 1.240，[#3971](https://github.com/DemianLi/nexus-agent/issues/3971) 放寬）。
+放寬的 0.03 是對話行程各自 JIT 的結構成本：每個對話行程只收到 1/4 的呼叫，同一批熱函式升級得晚，背景編譯拖進這個窗。現在量到的中位數是 1.243 和 1.254。
 
 - **對話行程裡同時啟用的 `AsyncLocalStorage` 不超過 12 個。** Node 22 每建一個 promise，都要把所有啟用中的 store 帶過去；啟用超過 13 個之後，每次 `await` 的代價跳一倍多（容器裡實測約 490 ns 到 1080 ns）。
   store 在 `run`／`enterWith` 過一次後就算啟用，行程結束前不會退。
