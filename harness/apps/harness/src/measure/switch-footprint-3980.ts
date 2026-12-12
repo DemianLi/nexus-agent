@@ -204,7 +204,7 @@ export interface ArmSummary {
   readonly serveReadyMs: Quantiles | null;
   readonly openAcceptMs: Readonly<Record<OpenGroup, Quantiles | null>>;
   readonly pairs: number;
-  /** 成對的那幾對裡第二條比第一條慢的對數；不等於 `pairs` 時，分群的前提（第一條拿到現成的）不成立。 */
+  /** 成對的那幾對裡第二條比第一條慢的對數；per-thread 不等於 `pairs` 時，分群的前提（第一條拿到現成的）不成立；single 沒有預熱池，不看這一欄。 */
   readonly pairSecondSlower: number;
   /**
    * 第 3 項：每個 N 一列。`memAvailableDropMiB` 是那一輪前後的差，`memAvailablePeakDropMiB` 是對期間最低值的差；
