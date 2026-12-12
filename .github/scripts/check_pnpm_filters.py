@@ -1,4 +1,4 @@
-"""pnpm 10 篩選比對不到任何專案時只印 "No projects matched" 然後 exit 0，那一步什麼都不跑還是綠的。
+"""pnpm 篩選比對不到任何專案時只印 "No projects matched" 然後 exit 0，那一步什麼都不跑還是綠的（10 與 12.29.0 實測，#3983）。
 加了 `--fail-if-no-match` 之後比對不到 exit 1。
 """
 

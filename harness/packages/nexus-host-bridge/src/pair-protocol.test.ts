@@ -246,6 +246,9 @@ describe('encodePairMessage 只送對方解得開的', () => {
 describe('PairFrameReader', () => {
   it('宿主那條的上限以上、橋的上限以內的框照收', () => {
     const payload = Buffer.alloc(PAIR_MAX_FRAME, 0x20);
-    expect(new PairFrameReader().push(frame(payload))).toEqual([payload]);
+    const frames = new PairFrameReader().push(frame(payload));
+    expect(frames).toHaveLength(1);
+    // toEqual 逐位元組比 1 MiB 要約 1 秒 CPU，滿載時會逾時（#3983）；Buffer.equals 一次比完。
+    expect(frames[0]?.equals(payload)).toBe(true);
   });
 });
