@@ -49,6 +49,8 @@ export default defineConfig({
   resolve: { alias: RESOLVE_ALIAS },
   // 兩頁：對話（`index.html`）與登入（`login.html`），建成 `dist/` 同一層，資源都照上面的 `base` 寫成相對的。
   build: {
+    // 瀏覽器門檻（`docs/web-ui.md` §3，#3928）。對應的瀏覽器版本隨 Vite 的 major 版本變。
+    target: 'baseline-widely-available',
     rollupOptions: {
       input: {
         index: fileURLToPath(new URL('./index.html', import.meta.url)),

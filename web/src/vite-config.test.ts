@@ -23,6 +23,12 @@ describe('vite.config.ts', () => {
     ).rejects.toThrow(/不由 Vite 服務/);
   });
 
+  it('build.target 明寫成瀏覽器門檻（#3928）', async () => {
+    // 量寫下來的設定，不量 `resolveConfig` 的結果：後者會把這個字串展開成版本清單，跟沒寫時的預設值一樣。
+    const { default: declared } = await import('../vite.config');
+    expect(declared.build?.target).toBe('baseline-widely-available');
+  });
+
   it('build 照常', async () => {
     const config = await resolveConfig({ configFile }, 'build', 'production');
     expect(config.command).toBe('build');
