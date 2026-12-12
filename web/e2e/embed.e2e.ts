@@ -801,6 +801,11 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
         await session.detach();
       }
     };
+    // 元件在測試頁的 `<aside>` 裡時 `<header>` 本來就不是地標：搬到 `body` 直下的框（宿主頁用 `div` 放它的情形）。
+    await moveIntoCornerBox(page);
+    // 測試頁自己有一個 `<header>`：拿掉，剩下的 banner 只可能是元件的。
+    await page.evaluate(() => document.querySelector('header')?.remove());
+    expect(await chat(page).locator('[data-slot="embed-header"]').count()).toBe(1);
     expect(await roles()).toEqual([]);
     await page.evaluate(() => {
       (document.querySelector('nexus-chat') as HTMLElement).hidden = true;
