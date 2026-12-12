@@ -3339,8 +3339,10 @@ single 與沒開 `composition` 的 per-thread 下也可以 `insert` 另一列 `@
 - **選擇變更的即時推送**走會話投影通道（key `model-selection`，view 是 `{ lastUsed, next }`），多個分頁同步。
 
 **`thread-title-llm`**（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）只在 `--live` 時才跑：每條新
-thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，另外打一次標題請求，回來的標題蓋過退回標題
-（列表、畫面標頭、歷史都讀最後一顆）。續接回來的舊 thread、第二句以後、子代理都不打。幾件要知道的事：
+thread 的第一句打了字的話開跑、主回覆的第一次模型呼叫送出之後，另外打一次標題請求，回來的標題蓋過退回標題
+（列表、畫面標頭、歷史都讀最後一顆）。續接回來的舊 thread、之後的每一句、子代理都不打。只放附件、沒打字就送出的
+輪次不打：標題先寫第一個附件的檔名（沒有名字寫「附件」），之後第一次打字照常換掉（[#4008](https://github.com/DemianLi/nexus-agent/issues/4008)）。
+幾件要知道的事：
 
 - **每條新 thread 多一次請求**，走 `live-model` 那一列的端點與 key，輸出上限是這一列的
   `maxOutputTokens`（不看型錄的 `maxTokens`；不寫時，型錄那一筆宣告了 `off` 或沒宣告推理等級的是 64，關不掉推理的是 1024，留推理的額度）。**模型預設沿用 `live-model` 的預設模型**；選配的 `modelId`（[#657](https://github.com/DemianLi/nexus-agent/issues/657)）

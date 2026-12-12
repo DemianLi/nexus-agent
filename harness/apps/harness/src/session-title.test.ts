@@ -144,9 +144,13 @@ describe('只有附件的輪次', () => {
     const start = log.append('turn/start', upload);
     ensureFallbackTitle(log, LIMITS);
     expect(titles(log).map((event) => event.data)).toEqual([
-      { title: '114 年度 預算 執行 情形 報', messageSeqs: [start.seq], source: { kind: 'fallback' } },
+      {
+        title: '114 年度 預算 執行 情形 報告 f',
+        messageSeqs: [start.seq],
+        source: { kind: 'fallback' },
+      },
     ]);
-    expect(threadTitleOf([log.events[0]!], LIMITS)).toBe('114 年度 預算 執行 情形 報');
+    expect(threadTitleOf([log.events[0]!], LIMITS)).toBe('114 年度 預算 執行 情形 報告 f');
   });
 
   it('沒有名字的圖退到「附件」', () => {
