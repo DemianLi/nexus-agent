@@ -772,7 +772,6 @@ describe('會話區裡的排版看容器寬，不看視窗寬（#3932，`?overla
     { width: 432, wide: false },
   ])('視窗 1280、容器 $width px：寬版是 $wide', async ({ width, wide }) => {
     const page = await openOverlay('container-width', 'light', { marks: {} });
-    // 佇列的新項目撐過 200ms 才畫（`use-settled-queue.ts`）。
     await page.waitForSelector('[data-queue-item="w-a"]');
     const layout = await page.evaluate((px) => {
       const root = document.querySelector<HTMLElement>('[data-guard-width]')!;
@@ -780,8 +779,7 @@ describe('會話區裡的排版看容器寬，不看視窗寬（#3932，`?overla
       const shown = (element: Element) => getComputedStyle(element).display !== 'none';
       const card = root.querySelector('[data-testid="tool-entry"]')!;
       const row = root.querySelector('[data-queue-item="w-a"]')!;
-      // 列首是圖示，第二個是點名 chip。
-      const mention = row.children[1]!;
+      const mention = row.querySelector('[data-testid="delegated-chip"]')!.parentElement!;
       return {
         toolName: shown(card.querySelector('code')!),
         attribution: [...card.querySelectorAll('[data-slot="badge"]')]

@@ -277,7 +277,6 @@ export function QueueDock({ items, status, connected, onUpdate, onFocusFallback 
         className={cn(
           'animate-in fade-in-0 flex min-w-0 items-start gap-2 rounded-row px-3 py-1 text-body transition-opacity duration-150 motion-reduce:animate-none motion-reduce:transition-none data-[leaving]:opacity-0 motion-reduce:data-[leaving]:hidden',
           goal && 'flex-wrap',
-          // 點名的 chip 在佇列窄（不到 36rem）時換到最後一行（`order-last`），不跟預覽與三顆鈕搶一行。
           item.mention !== undefined && '@max-xl/queue:flex-wrap',
         )}
       >

@@ -15,8 +15,7 @@
  *   交付清單、待辦快照、撞到輸出上限的說明與寫到一半的結果、
  *   背景子代理的模型行與面板、手機版的歸屬。這幾種的結果只畫在這裡，`toStep` 不設 SG 的 `output`／`error`。
  *   哪個工具畫哪一種、摘要怎麼取，見 `features/tool/step.ts` 與它引用的各個 `*-view.ts`。
- * - **外層那一格 div** 帶 `data-testid="tool-entry"`、`data-status`、`data-variant`，給測試與 guard 找；它也是容器
- *   `tool`：列尾的工具名與歸屬看它的寬（不到 36rem 就收起，歸屬改畫在展開區），不看視窗。
+ * - **外層那一格 div** 帶 `data-testid="tool-entry"`、`data-status`、`data-variant`，給測試與 guard 找。
  */
 
 import type { AnswerEntry, Attribution, QuestionItem, ToolEntry } from '@nexus/wire';
