@@ -108,6 +108,8 @@ describe('觀測分頁：呼叫列的系統提示詞、取樣設定與工具清�
     expect(screen.getByTestId('trace-header-diff').textContent).toBe(
       `${TRACE_TOOLS_DIFF_PREFIX}新增 subagent；移除 task`,
     );
+    // `<ul>` 在 jsdom 本來就算 list 角色，只能斷言屬性本身：少了它 Safari VoiceOver 不報清單。
+    expect(screen.getByTestId('trace-header-tools').getAttribute('role')).toBe('list');
     const tools = screen.getAllByTestId('trace-header-tool');
     expect(tools.map((t) => t.querySelector('code')!.textContent)).toEqual(['subagent', 'ls']);
     expect(screen.queryByText('subagent 的說明')).toBeNull();
