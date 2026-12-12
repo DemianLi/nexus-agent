@@ -116,6 +116,19 @@ describe('換區之後焦點跟著那一列', () => {
     await expectFocusOn('會話 12', 'thread-bucket');
   });
 
+  it('移過去的那一列在組內第 50 條之後、畫不出來：焦點落在搜尋框', async () => {
+    const items = Array.from({ length: 60 }, (_, index) =>
+      thread(`t${index + 1}`, `會話 ${index + 1}`),
+    );
+    render(<Harness items={items} pinned={['t60']} />);
+    choose('會話 60', '取消釘選');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('searchbox', { name: '搜尋以前的會話' }),
+      ),
+    );
+  });
+
   it('封存：「已封存」展開，焦點落在裡面那一列的「⋯」', async () => {
     render(<Harness />);
     choose('讀規格', '封存');
