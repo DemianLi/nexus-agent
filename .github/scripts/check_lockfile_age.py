@@ -2,9 +2,9 @@
 
     check_lockfile_age.py <base sha>
 
-**為什麼要這一步。** nexus 用 pnpm 10.34.5：它的年齡檢查只在解析時發生（`NO_MATURE_MATCHING_VERSION`），`--frozen-lockfile` 不重新解析，
-已經寫進 lockfile 的版本 CI 不會再查。有人在本機用 `--config.minimum-release-age=0` 或改舊版 pnpm 產生 lockfile，
-新版本就這樣進來了。退到：對 base 沒有、head 有的 `packages` 鍵逐一查 registry 的發布時間。
+**為什麼要這一步。** pnpm 12 的 install 在 `trustLockfile` 為 false（預設）時，會對 lockfile 每一筆重套 `minimumReleaseAge`。
+這一步照留（#3983）：它只看 PR 新帶進的版本，不靠 pnpm 的設定與版本。有人在本機用 `--config.minimum-release-age=0`、
+`trustLockfile: true` 或舊版 pnpm 產生 lockfile，這裡照樣擋。做法：對 base 沒有、head 有的 `packages` 鍵逐一查 registry 的發布時間。
 
 規則與 pnpm 對齊：
 - 門檻與例外讀 `pnpm-workspace.yaml` 的 `minimumReleaseAge`（分鐘）與 `minimumReleaseAgeExclude`；
