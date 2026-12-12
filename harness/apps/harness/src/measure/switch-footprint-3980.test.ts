@@ -7,6 +7,7 @@ import {
   isRootDelta,
   kbField,
   leafRole,
+  onUnexpectedExit,
   parseArms,
   parseNs,
   quantiles,
@@ -422,5 +423,42 @@ describe('stopChild', () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(await within(stopChild(p, 200), 5000)).toBe('stopped');
     expect(p.signalCode).toBe('SIGKILL');
+  });
+});
+
+describe('onUnexpectedExit', () => {
+  it('子行程已結束而孫行程還占著 stderr 時呼叫端才放進 stopping，仍記成非預期結束', async () => {
+    const p = spawn(
+      process.execPath,
+      [
+        '-e',
+        "require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { stdio: ['ignore', 'ignore', 'inherit'] }).unref(); process.exit(0)",
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    p.stdout.resume();
+    p.stderr.resume();
+    const stopping = new Set<ChildProcess>();
+    const recorded: unknown[] = [];
+    onUnexpectedExit(p, stopping, (code, signal) => recorded.push({ code, signal }));
+    let closed = false;
+    const close = new Promise((resolve) => p.once('close', resolve)).then(() => {
+      closed = true;
+    });
+    await new Promise((resolve) => p.once('exit', resolve));
+    stopping.add(p);
+    expect(closed).toBe(false);
+    await close;
+    expect(recorded).toEqual([{ code: 0, signal: null }]);
+  });
+
+  it('先放進 stopping 再結束的，不記', async () => {
+    const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    await new Promise((resolve) => p.once('spawn', resolve));
+    const stopping = new Set<ChildProcess>([p]);
+    const recorded: unknown[] = [];
+    onUnexpectedExit(p, stopping, (code, signal) => recorded.push({ code, signal }));
+    await stopChild(p, 15_000);
+    expect(recorded).toEqual([]);
   });
 });
