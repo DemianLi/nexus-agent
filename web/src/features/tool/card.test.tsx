@@ -1329,11 +1329,12 @@ describe('換成 SG 之後每一項資訊都還在（#1682 B2）', () => {
     ['同一類共用標題', 'read_file'],
     ['MCP 工具', 'mcp__files__stat'],
     ['宿主頁工具', 'page__pick_date'],
-  ])('標題不是專屬的（%s）：工具名在列上（sm 以上）', (_, name) => {
+  ])('標題不是專屬的（%s）：工具名在列上（卡夠寬時）', (_, name) => {
     render(<ToolCard entry={tool({ name })} />);
     const code = within(trigger()).getByText(name);
     expect(code.tagName).toBe('CODE');
-    expect(code.className).toContain('sm:inline');
+    expect(code.className).toContain('@xl/tool:inline');
+    expect(code.closest('.\\@container\\/tool')).not.toBeNull();
   });
 
   it('失敗的狀態字是 destructive', () => {
@@ -1341,20 +1342,20 @@ describe('換成 SG 之後每一項資訊都還在（#1682 B2）', () => {
     expect(within(trigger()).getByText('失敗').getAttribute('data-variant')).toBe('destructive');
   });
 
-  it('歸屬：sm 以上在列上，手機在展開區', () => {
+  it('歸屬：卡夠寬時在列上，窄時在展開區', () => {
     render(
       <ToolCard
         entry={tool({ attribution: { kind: 'subagent', name: 'writer', callId: 'c0' } })}
       />,
     );
     expect(
-      within(trigger()).getByText('子代理 writer').closest('.sm\\:inline-flex'),
+      within(trigger()).getByText('子代理 writer').closest('.\\@xl\\/tool\\:inline-flex'),
     ).not.toBeNull();
     const area = expanded();
     expect(
       within(area as HTMLElement)
         .getByText('子代理 writer')
-        .closest('.sm\\:hidden'),
+        .closest('.\\@xl\\/tool\\:hidden'),
     ).not.toBeNull();
   });
 
@@ -1371,7 +1372,9 @@ describe('換成 SG 之後每一項資訊都還在（#1682 B2）', () => {
     );
     const area = expanded() as HTMLElement;
     expect(diffLines(area)).toEqual(['diff --git a/a.ts b/a.ts', '@@', '-a', '+b']);
-    expect(within(area).getByText('子代理 writer').closest('.sm\\:hidden')).not.toBeNull();
+    expect(
+      within(area).getByText('子代理 writer').closest('.\\@xl\\/tool\\:hidden'),
+    ).not.toBeNull();
   });
 
   it('寫檔：行數在列上，diff 在展開區，沒有 SG 的結果框', () => {

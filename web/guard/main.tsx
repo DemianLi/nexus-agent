@@ -1648,6 +1648,36 @@ function ScrolledRun({ children }: { children: ReactNode }) {
   );
 }
 
+const WIDTH_QUEUE: readonly WireQueuedInput[] = [
+  {
+    id: 'w-a',
+    text: '順便把回滾那段也整理一下',
+    source: { kind: 'user' },
+    mention: { kind: 'subagent', name: 'researcher' },
+  },
+];
+
+function ContainerWidthPage() {
+  return (
+    <div data-guard-width="" style={{ padding: 16 }}>
+      <ToolCard
+        entry={CARD({
+          id: 'w-tool',
+          attribution: { kind: 'subagent', name: 'writer', callId: 'c0' },
+        })}
+        defaultOpen
+      />
+      <QueueDock
+        items={WIDTH_QUEUE}
+        status="running"
+        connected
+        onUpdate={async () => undefined}
+        onFocusFallback={() => {}}
+      />
+    </div>
+  );
+}
+
 function ToolCardsPage() {
   const [open, setOpen] = useState(true);
   return (
@@ -2597,6 +2627,8 @@ function OverlayPage({ name }: { name: string }) {
       return <ToolStepsPage />;
     case 'tool-cards':
       return <ToolCardsPage />;
+    case 'container-width':
+      return <ContainerWidthPage />;
     case 'reasoning':
       return <ReasoningPage />;
     case 'stage-surfaces':
