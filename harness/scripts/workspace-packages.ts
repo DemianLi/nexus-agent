@@ -26,6 +26,23 @@ export function parseYaml(text: string): unknown {
   return yaml.parse(text);
 }
 
+/**
+ * 讀 `pnpm-lock.yaml`（或 deploy 寫的閉包 lockfile），回傳 lockfile 本體那份文件。
+ *
+ * pnpm 12 經由 `package.json` 的 `packageManager` 宣告時，lockfile 前面多一份 boot document（記 pnpm 自己的解析結果，
+ * https://pnpm.io/package_json 的 `devEngines.packageManager` 段），整個檔變成多份 YAML 文件，`parseYaml` 會直接拋錯。
+ * 本體是最後一份；只有一份時就是它。
+ *
+ * @param text - lockfile 的原文。
+ * @returns 本體那份文件；空檔是 `null`。
+ */
+export function parseLockfile(text: string): unknown {
+  const yaml = createRequire(join(ROOT, 'harness/apps/harness/package.json'))('yaml') as {
+    parseAllDocuments: (text: string) => { toJS: () => unknown }[];
+  };
+  return yaml.parseAllDocuments(text).at(-1)?.toJS() ?? null;
+}
+
 /** `pnpm-workspace.yaml` 的 `packages:` 成員 glob；沒宣告回空陣列，要不要停由呼叫端決定。 */
 export function workspaceMemberGlobs(root: string = ROOT): string[] {
   const text = readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8');

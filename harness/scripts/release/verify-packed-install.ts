@@ -6,7 +6,8 @@
  * 解開之後**不再跑任何 install**，所以整個流程沒有一步會連 registry——缺的東西只會在下面幾件事裡現形：
  *
  * 1. `.sha256` 與 tarball 對得上（等同 `sha256sum -c`）；
- * 2. 解開的樹過靜態檢查（`payload.ts` 的三道：拒收 `src/`／`.map`、出貨清單每列解析得到、相依圖完整）；SBOM 與實際裝了的
+ * 2. 解開的樹過靜態檢查（`payload.ts` 的三道：拒收 `src/`／`.map`、出貨清單每列解析得到、相依圖完整）；閉包裡每一顆外部套件的版本
+ *    都在 repo 的 `pnpm-lock.yaml` 裡、`@langchain/core` 一定在閉包裡（`sbom.ts` 的 `lockfileVersionProblems`，#3983）；SBOM 與實際裝了的
  *    閉包雙向相同（`sbom.ts` 的 `sbomProblems`，#1545 驗收 6），SBOM 列的每一顆授權都是寬鬆授權或審過的例外（`installedLicenseProblems`），Release 要附的那份 SBOM 與產物裡的位元組相同、對得上自己的 `.sha256`；
  * 3. `lib/serve.js --version` 等於產物版本，stderr 是空的；
  * 4. Linux 上打包裡的 spawner `--flock` 真的鎖得住（home 鎖與會話租約都靠它，#1503：第二個搶不到、持有者 SIGKILL 之後拿得到；產品的 `lockFileExclusive` 真的走到它，由步驟 6 的第二台 serve 驗）；內附的 ripgrep 在 `PATH` 上沒有 rg
@@ -67,13 +68,24 @@ import {
   collectPayloadViolations,
   walkInstalledGraph,
 } from './payload.js';
-import { installedLicenseProblems, sbomProblems } from './sbom.js';
+import { ROOT } from '../workspace-packages.js';
+import {
+  installedLicenseProblems,
+  listInstalledPackages,
+  lockfileVersionProblems,
+  sbomProblems,
+} from './sbom.js';
 import { SPAWNER_PATH } from './spawner.js';
 import {
   probeInstalledSpawner,
   spawnerProbeProblems,
   spawnerProbeSummary,
 } from './spawner-probe.js';
+
+/**
+ * 版本一致性點名要驗的套件（#3983）：pnpm 10 的 hoisted deploy 不讀 lockfile 時，漂版的就是它（`pack.ts` 檔頭）。
+ */
+const LOCKFILE_PINNED = ['@langchain/core'] as const;
 
 /**
  * CLI 那一輪 root 會話的世代檔：`<run 目錄>/<sessionDirectoryName('cli')>/` 裡數字最大的 `session.v<N>.jsonl`，header 在第一行
@@ -518,6 +530,13 @@ export async function verifyPackedInstall(
     const graph = walkInstalledGraph(root);
     problems.push(...graph.missing.map((chain) => `相依圖缺：${chain}`));
     problems.push(...sbomProblems(root));
+    problems.push(
+      ...lockfileVersionProblems(
+        listInstalledPackages(root),
+        readFileSync(join(ROOT, 'pnpm-lock.yaml'), 'utf8'),
+        LOCKFILE_PINNED,
+      ),
+    );
     problems.push(...installedLicenseProblems(root));
     problems.push(...attachedSbomProblems(tarball, root));
 
