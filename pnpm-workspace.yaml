@@ -30,6 +30,6 @@ overrides:
   'mout@<1.2.4': '^1.2.4'
   'cross-spawn@<7.1.1': '^7.1.1'
 
-# pnpm 11 起預設是 `install`：`pnpm run`／`pnpm exec` 發現相依不齊會自己跑 install，可能連網。設成 `false` 照 pnpm 10 的行為，
-# 不自動 install；下載只走帶 `--offline` 或 CI 的那幾條路（#3983）。
+# pnpm 11 起預設是 `install`：`pnpm run`／`pnpm exec` 發現相依不齊會自己跑 install，可能連網。設成 `false` 不自動
+# install；下載只走帶 `--offline` 或 CI 的那幾條路（#3983）。
 verifyDepsBeforeRun: false
