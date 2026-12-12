@@ -159,7 +159,7 @@ class Policy_(unittest.TestCase):
             read_policy('strictDepBuilds: true\n')
 
 
-TOP_LEVEL_PERMISSIONS = re.compile(r"""(['"]?)permissions\1\s*:(.*)$""")
+PLAIN_TOP_LEVEL_LINE = re.compile(r"""(?:([A-Za-z][A-Za-z0-9]*)|'([^'\\]*)'|"([^"\\]*)")\s*:(\s+\S.*)?$""")
 ALLOWED_PACKAGE_LINE = re.compile(r"""  ('[^']+'|"[^"]+"|[A-Za-z0-9@][^\s:{]*):$""")
 ALLOWED_SKILLS_LINE = re.compile(r' {4}skills:( true| false| \[[^\[\]{}:]*\])?$')
 ALLOWED_SKILL_ITEM = re.compile(r' {4,}- [^{}:]+$')
@@ -167,20 +167,23 @@ ALLOWED_SKILL_ITEM = re.compile(r' {4,}- [^{}:]+$')
 
 def lines_outside_skills_only_permissions(workspace: str) -> list[str]:
     bad: list[str] = []
-    inside = False
+    top_key = None
     in_skills_list = False
-    for line in workspace.splitlines():
+    for line in re.split(r'\r\n|\r|\n', workspace):
         text = re.sub(r'\s+#.*$', '', line).rstrip()
         if not text or text.lstrip().startswith('#'):
             continue
         if not text.startswith(' '):
-            key = TOP_LEVEL_PERMISSIONS.match(text)
-            inside = key is not None
+            match = PLAIN_TOP_LEVEL_LINE.match(text)
+            top_key = next((name for name in match.groups()[:3] if name is not None), None) if match else None
             in_skills_list = False
-            if key and key.group(2):
+            if match is None or (top_key == 'permissions' and match.group(4)):
                 bad.append(line)
             continue
-        if not inside:
+        if top_key is None:
+            bad.append(line)
+            continue
+        if top_key != 'permissions':
             continue
         if in_skills_list and ALLOWED_SKILL_ITEM.match(text):
             continue
@@ -234,8 +237,33 @@ class Permissions(unittest.TestCase):
             with self.subTest(head=head):
                 self.assert_rejected(f'{head}\n  native:\n    build: true\n', '    build: true')
 
+    def test_top_level_line_other_than_plain_key_is_rejected(self) -> None:
+        nested = '\n  native:\n    build: true\n'
+        cases = {
+            '雙引號跳脫鍵': ('"\\u0070ermissions":' + nested, '"\\u0070ermissions":'),
+            '顯式鍵': ('? permissions\n: native:\n    build: true\n', '? permissions'),
+            'BOM': ('\ufeffpermissions:' + nested, '\ufeffpermissions:'),
+            '整份 flow': ('{permissions: {native: {build: true}}}\n', '{permissions: {native: {build: true}}}'),
+            '合併鍵': ('<<: *a\n', '<<: *a'),
+            '文件標記': ('--- {permissions: {native: {build: true}}}\n', '--- {permissions: {native: {build: true}}}'),
+        }
+        for name, (workspace, line) in cases.items():
+            with self.subTest(name=name):
+                self.assert_rejected(workspace, line)
+
+    def test_indented_root_is_rejected(self) -> None:
+        self.assert_rejected('  permissions:\n    native:\n      build: true\n', '  permissions:')
+
+    def test_unicode_line_separator_does_not_end_the_block(self) -> None:
+        self.assert_rejected(self.PACKAGE + '    skills: false  # a\u2028b:\n    build: true\n', '    build: true')
+
+    def test_list_item_outside_skills_is_rejected(self) -> None:
+        self.assert_rejected(self.PACKAGE + '    - build\n', '    - build')
+        self.assert_rejected(self.PACKAGE + '    skills: false\n    - build\n', '    - build')
+
     def test_comment_inside_the_block_does_not_end_it(self) -> None:
-        self.assert_rejected(self.PACKAGE + '# 說明\n\n    build: true\n', '    build: true')
+        workspace = self.PACKAGE + '# 說明\n\n    build: true\n'
+        self.assertEqual(lines_outside_skills_only_permissions(workspace), ['    build: true'])
 
 
 class SupplyChainSettings(unittest.TestCase):
