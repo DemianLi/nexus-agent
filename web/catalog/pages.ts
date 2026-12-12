@@ -60,6 +60,7 @@ export const CATALOG_GROUPS: readonly CatalogGroup[] = [
     pages: [
       ['tool-steps', '工具步驟'],
       ['tool-cards', '工具卡'],
+      ['container-width', '工具卡與佇列的容器寬排版'],
       ['stage-surfaces', 'stage 上的面'],
       ['diff-stats', '增刪行數'],
       ['diff-view', '差異檢視'],
