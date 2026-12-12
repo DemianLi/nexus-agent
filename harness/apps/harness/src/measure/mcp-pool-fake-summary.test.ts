@@ -1,0 +1,45 @@
+import { SUMMARY_ENTRY_INSTRUCTION, SUMMARY_INSTRUCTION, parseEntryDraft } from '@nexus/core';
+import { describe, expect, it } from 'vitest';
+import { lastUserText, summaryReply } from './mcp-pool-fake-summary.js';
+
+describe('假模型的摘要回覆', () => {
+  it('索引條目的回覆讀得成條目', () => {
+    const reply = summaryReply(SUMMARY_ENTRY_INSTRUCTION, 7);
+    expect(reply).toBeDefined();
+    expect(parseEntryDraft(reply!, 0)).toMatchObject({
+      title: '量測會話第 7 輪之前',
+      anchors: 'item-7',
+    });
+  });
+
+  it('現況的回覆是非空文字', () => {
+    expect(summaryReply(SUMMARY_INSTRUCTION, 7)?.trim()).not.toBe('');
+  });
+
+  it('一般的 user 訊息不是摘要請求', () => {
+    expect(summaryReply('第 7 輪：請查三個系統並整理重點。', 7)).toBeUndefined();
+  });
+
+  it('只看最後一則，而且要是 user', () => {
+    expect(lastUserText([{ role: 'user', content: SUMMARY_INSTRUCTION }])).toBe(
+      SUMMARY_INSTRUCTION,
+    );
+    expect(
+      lastUserText([
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'a' },
+            { type: 'text', text: 'b' },
+          ],
+        },
+      ]),
+    ).toBe('ab');
+    expect(
+      lastUserText([
+        { role: 'user', content: SUMMARY_INSTRUCTION },
+        { role: 'tool', content: 'x' },
+      ]),
+    ).toBe('');
+  });
+});
