@@ -43,6 +43,7 @@ import {
   pruneThirdPartyMaps,
   pruneUnlinkedStoreEntries,
   removeSelfLink,
+  removeWorkspaceManifest,
   shippedNames,
   walkInstalledGraph,
 } from '../../../scripts/release/payload.js';
@@ -359,6 +360,13 @@ describe('產物樹的內容檢查', () => {
     expect(collectPayloadViolations(root, options)).toEqual([]);
   });
 
+  it('pack 拿掉 deploy 寫進產物根的 pnpm-workspace.yaml 之後就合格；沒有時不動（#3983）', () => {
+    writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages: []');
+    expect(removeWorkspaceManifest(root)).toBe(true);
+    expect(collectPayloadViolations(root, options)).toEqual([]);
+    expect(removeWorkspaceManifest(root)).toBe(false);
+  });
+
   it('產物 manifest 就是 harness/apps/harness/package.json，它宣告 MIT', () => {
     const manifest = JSON.parse(
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
@@ -405,6 +413,11 @@ describe('產物樹的內容檢查', () => {
     ['缺入口', () => rmSync(join(root, 'lib/serve.js')), /lib\/serve\.js/u],
     ['缺出貨清單', () => rmSync(join(root, 'cordis.yml')), /cordis\.yml/u],
     ['產物根有 src/', () => mkdirSync(join(root, 'src')), /不收 src/u],
+    [
+      '產物根有 deploy 寫的 pnpm-workspace.yaml',
+      () => writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages: []'),
+      /^pnpm-workspace\.yaml 產物根不收 workspace 設定檔/mu,
+    ],
     [
       'workspace 套件帶 src/',
       () =>

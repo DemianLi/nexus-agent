@@ -1,7 +1,8 @@
 /**
  * 把 `@nexus/harness` 的完整正式閉包打成一份 tar.gz，旁邊放 `.sha256`（[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 2，C047）。
  *
- * 流程：`build:lib` → web 的 `vite build` → `pnpm deploy --prod` 出閉包到暫存目錄 → 拿掉沒有連結指進去的 `.pnpm` 項目 →
+ * 流程：`build:lib` → web 的 `vite build` → `pnpm deploy --prod` 出閉包到暫存目錄 → 拿掉沒有連結指進去的 `.pnpm` 項目與 deploy
+ * 寫進產物根的 `pnpm-workspace.yaml`（`payload.ts` 的 `WORKSPACE_MANIFEST`）→
  * 寫建置戳記 → 放 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/` 的 LGPL／GPL 全文、SBOM（#1545）→ 三道靜態檢查（`payload.ts` 的內容檢查與
  * 出貨清單閉包，加上 `sbom.ts` 的閉包授權檢查；相依圖走訪只在 `verify-packed-install` 跑）→ `tar -czf` → `.sha256`。產物名 `nexus-agent-<版本>-<平台>.tar.gz`，解開是同名的一個資料夾。
  * SBOM 另外複製一份到產物目錄（`<產物名>.cdx.json`，旁邊一份 `.sha256`），Release 一起附上。
@@ -59,6 +60,7 @@ import {
   pruneThirdPartyMaps,
   pruneUnlinkedStoreEntries,
   removeSelfLink,
+  removeWorkspaceManifest,
 } from './payload.js';
 import { buildSbom, licenseProblems, renderSbom } from './sbom.js';
 
@@ -162,6 +164,9 @@ export function pack(options: {
     }
     pruneThirdPartyMaps(staging);
     removeSelfLink(staging);
+    if (removeWorkspaceManifest(staging)) {
+      process.stdout.write('release:pack：拿掉 deploy 寫進產物根的 pnpm-workspace.yaml\n');
+    }
     const unlinked = pruneUnlinkedStoreEntries(staging);
     if (unlinked.length > 0) {
       process.stdout.write(`release:pack：拿掉沒有連結指進去的 ${unlinked.join('、')}\n`);
