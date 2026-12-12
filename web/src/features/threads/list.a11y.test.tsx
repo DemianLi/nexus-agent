@@ -1,5 +1,5 @@
 import type { ThreadSummary } from '@nexus/wire';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -95,7 +95,8 @@ const expectFocusOn = (title: string, section?: string) =>
     if (section !== undefined)
       expect(screen.getByTestId(section).contains(document.activeElement)).toBe(true);
   });
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** 包 `act`：讓 React 把排著的重繪做完，不然「什麼都沒發生」的斷言可能跑在重繪前面。 */
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
 
 describe('換區之後焦點跟著那一列', () => {
   it('釘選：焦點落在「已釘選」裡那一列的「⋯」', async () => {
@@ -151,6 +152,22 @@ describe('換區之後焦點跟著那一列', () => {
     await expectFocusOn('讀規格', 'thread-bucket');
   });
 
+  it('回覆到的時候焦點還在收掉中的確認框裡：照樣接手', async () => {
+    let release = () => undefined as void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    render(<Harness gate={gate} />);
+    choose('讀規格', '釘選');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    // jsdom 沒有關閉動畫：手動放一個還在 DOM 裡的確認框。
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('role', 'alertdialog');
+    const button = dialog.appendChild(document.createElement('button'));
+    button.focus();
+    release();
+    await expectFocusOn('讀規格', 'thread-pinned');
+    dialog.remove();
+  });
+
   it('server 還沒回、人已經去打搜尋：不搶焦點', async () => {
     let release = () => undefined as void;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -171,6 +188,15 @@ describe('換區之後焦點跟著那一列', () => {
     await settle();
     expect(screen.queryByTestId('thread-pinned')).toBeNull();
     expect(document.activeElement).toBe(trigger('讀規格'));
+  });
+
+  it('封存失敗：收著的「已封存」不展開', async () => {
+    render(<Harness archived={['c']} failure="伺服器說不行" />);
+    choose('讀規格', '封存');
+    await settle();
+    expect(screen.getByRole('button', { name: '已封存（1）' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    );
   });
 });
 
