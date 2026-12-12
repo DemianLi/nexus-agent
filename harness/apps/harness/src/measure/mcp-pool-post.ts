@@ -15,9 +15,13 @@ import {
 import type { Group } from './mcp-pool-agg.js';
 import { WINDOWS, fixed, median } from './mcp-pool-stats.js';
 
-/** 前測 per-thread ÷ single 的 bootstrap 90% 區間上緣，依窗 1–10、11–20、21–40 的順序。 */
+/**
+ * per-thread ÷ single 比值的上緣，依窗 1–10、11–20、21–40 的順序。都是前測的 bootstrap 90% 區間上緣，只有 N=4 的
+ * 21–40 例外：定為 1.27（前測上緣 1.240）。每個對話行程各自把同一批熱函式編譯一次，只收到 1/4 的呼叫，
+ * 升級得晚，拖進這個窗約 0.04–0.05（#3971）。
+ */
 export const PRE_RATIO_UPPER: Readonly<Record<number, readonly [number, number, number]>> = {
-  4: [1.448, 1.292, 1.24],
+  4: [1.448, 1.292, 1.27],
   8: [1.81, 1.772, 1.513],
   16: [1.9, 1.644, 1.61],
 };
@@ -63,7 +67,7 @@ export function postVerdict(group: Group): Verdict {
     const ok = med <= limit;
     c1Pass &&= ok;
     c1.push(
-      `第${String(lo)}–${String(hi)}輪 比值 ${fixed(med, 3)} ≤ 前測上緣 ${fixed(limit, 3)}：${ok ? '成立' : '不成立'}`,
+      `第${String(lo)}–${String(hi)}輪 比值 ${fixed(med, 3)} ≤ 上緣 ${fixed(limit, 3)}：${ok ? '成立' : '不成立'}`,
     );
   });
   const c2Violations = valid.flatMap((r) =>
