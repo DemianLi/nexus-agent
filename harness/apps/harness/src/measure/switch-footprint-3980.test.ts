@@ -126,7 +126,15 @@ describe('被拒', () => {
     expect(refusalOf({ id: 1, error: null })).toBeUndefined();
     expect(refusalOf(null)).toBeUndefined();
   });
-  it('thrownCode：拋出的錯記訊息前段', () => {
+  it('thrownCode：訊息帶協定錯誤碼就只取碼，同一種拒絕歸成一個', () => {
+    const at = (id: string): Error =>
+      new Error(
+        `下行被拒：{"type":"error","id":null,"error":"thread_at_capacity","message":"同時開著的 thread 已達上限（17／17），\\"${id}\\""}`,
+      );
+    expect(thrownCode(at('a'))).toBe('thrown:thread_at_capacity');
+    expect(thrownCode(at('b'))).toBe(thrownCode(at('a')));
+  });
+  it('thrownCode：沒有錯誤碼就記訊息前段', () => {
     expect(thrownCode(new Error('503 Service Unavailable'))).toBe('thrown:503 Service Unavailable');
     expect(thrownCode('x'.repeat(200))).toBe(`thrown:${'x'.repeat(120)}`);
   });

@@ -174,9 +174,11 @@ export function refusalOf(response: unknown): string | undefined {
   return typeof error.code === 'string' ? error.code : JSON.stringify(error).slice(0, 120);
 }
 
-/** 叫用時拋出來的錯（HTTP 層被拒、連線斷）當成被拒，錯誤碼取訊息的前段。 */
+/** 叫用時拋出來的錯（HTTP 層被拒、連線斷）當成被拒：訊息裡有協定的錯誤碼（`"error":"<碼>"`）就取碼，沒有就取訊息前段。 */
 export function thrownCode(error: unknown): string {
-  return `thrown:${(error instanceof Error ? error.message : String(error)).slice(0, 120)}`;
+  const message = error instanceof Error ? error.message : String(error);
+  const code = /"error":"([a-z_]+)"/u.exec(message)?.[1];
+  return `thrown:${code ?? message.slice(0, 120)}`;
 }
 
 /** `NS` 環境變數：逗號分隔的正整數。 */
