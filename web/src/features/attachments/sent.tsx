@@ -168,6 +168,7 @@ export function SentAttachments({
     <>
       <AttachmentGroup
         className="max-w-full flex-wrap justify-end"
+        role="group"
         aria-label="這一句帶的附件"
         data-testid="sent-attachments"
       >
