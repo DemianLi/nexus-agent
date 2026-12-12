@@ -48,7 +48,7 @@
  * 標題呼叫由 `model/start` 的訂閱者排起，訂閱者綁在接上日誌那一刻的 context 上跑（`session-title-llm.ts` 的
  * `AsyncResource.bind`，為的是 LangChain 的 callbacks，見該檔頭），所以不會落在主呼叫的範圍裡，標題的重試不會帶上主呼叫的識別。
  * 上面第 1、2 條在範圍裡寫（LangChain 的 callback 讀得到外面的 `AsyncLocalStorage`），只靠 `bind` 那一層；第 3 條寫的那一刻
- * 已經出了 `scopes.run`。`session-title-llm.test.ts` 用強制重試釘著這一條。
+ * 已經出了 {@link OpenedModelCall.run}。`session-title-llm.test.ts` 用強制重試釘著這一條。
  *
  * @module
  */
@@ -109,8 +109,13 @@ interface CallProbe {
   readonly parent: CallProbe | undefined;
 }
 
-const scopes = new AsyncLocalStorage<CallScope>();
-const probes = new AsyncLocalStorage<CallProbe>();
+/** 範圍與格子共用一個 `AsyncLocalStorage`，各自巢狀互不覆蓋：行程裡啟用的個數有門檻，見 `docs/host-mcp.md`。 */
+interface Frame {
+  readonly scope?: CallScope;
+  readonly probe?: CallProbe;
+}
+
+const frames = new AsyncLocalStorage<Frame>();
 /** 每份日誌最近開的那次呼叫，與它有沒有記過正常回覆。 */
 const lastCalls = new WeakMap<SessionLog, { readonly modelCall: number; replied: boolean }>();
 
@@ -162,13 +167,13 @@ export function openModelCall(log: SessionLog, writeStart: () => number): Opened
     modelCall: undefined,
     attempt: undefined,
     partial: undefined,
-    probe: probes.getStore(),
+    probe: frames.getStore()?.probe,
     writeStart,
   };
   return {
     ...handleOf(scope),
     run: async (call) =>
-      scopes.run(scope, () =>
+      frames.run({ ...frames.getStore(), scope }, () =>
         runWithAttemptReports(() => {
           const cell: AttemptCell = { usage: undefined };
           scope.attempt = cell;
@@ -190,7 +195,7 @@ export function openModelCall(log: SessionLog, writeStart: () => number): Opened
  * （檔頭第 2 條），所以寫不進去會拋。不在任何呼叫範圍裡（標題請求、pump、測試直接叫）一律 `undefined`。
  */
 export function currentModelCall(log: SessionLog): number | undefined {
-  const scope = scopes.getStore();
+  const scope = frames.getStore()?.scope;
   return scope !== undefined && scope.log === log ? ensureStarted(scope) : undefined;
 }
 
@@ -199,7 +204,7 @@ export function currentModelCall(log: SessionLog): number | undefined {
  * 不在任何呼叫範圍裡是 `undefined`。
  */
 export function currentModelCallHandle(): ModelCallHandle | undefined {
-  const scope = scopes.getStore();
+  const scope = frames.getStore()?.scope;
   return scope === undefined ? undefined : handleOf(scope);
 }
 
@@ -236,7 +241,7 @@ export function noteModelCallReplied(log: SessionLog, modelCall: number): void {
  * @returns 餵事件的函式；不在起訖紀錄器的範圍裡（例如測試直接叫）是 `undefined`。
  */
 export function beginPartialReply(): ((event: unknown) => void) | undefined {
-  const scope = scopes.getStore();
+  const scope = frames.getStore()?.scope;
   if (scope === undefined) return undefined;
   const cell: PartialCell = {
     started: false,
@@ -277,7 +282,7 @@ export function beginPartialReply(): ((event: unknown) => void) | undefined {
  * 給用量記錄器在呼叫沒有正常回來時讀（它在起訖紀錄器內側，所以範圍還在）。
  */
 export function reportedAttemptUsage(log: SessionLog): AttemptUsage | undefined {
-  const scope = scopes.getStore();
+  const scope = frames.getStore()?.scope;
   return scope !== undefined && scope.log === log ? scope.attempt?.usage : undefined;
 }
 
@@ -308,14 +313,21 @@ export async function captureModelCall<T>(
 export async function captureModelCallSettled<T>(
   call: () => T | Promise<T>,
 ): Promise<{ readonly outcome: PromiseSettledResult<T>; readonly call: CapturedModelCall }> {
-  const probe: CallProbe = { log: undefined, modelCall: undefined, parent: probes.getStore() };
-  const outcome = await probes.run(probe, async (): Promise<PromiseSettledResult<T>> => {
-    try {
-      return { status: 'fulfilled', value: await call() };
-    } catch (reason: unknown) {
-      return { status: 'rejected', reason };
-    }
-  });
+  const probe: CallProbe = {
+    log: undefined,
+    modelCall: undefined,
+    parent: frames.getStore()?.probe,
+  };
+  const outcome = await frames.run(
+    { ...frames.getStore(), probe },
+    async (): Promise<PromiseSettledResult<T>> => {
+      try {
+        return { status: 'fulfilled', value: await call() };
+      } catch (reason: unknown) {
+        return { status: 'rejected', reason };
+      }
+    },
+  );
   return { outcome, call: { of: (log) => (probe.log === log ? probe.modelCall : undefined) } };
 }
 

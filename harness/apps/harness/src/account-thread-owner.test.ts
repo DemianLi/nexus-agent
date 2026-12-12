@@ -28,6 +28,7 @@ import {
 } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
 import { readHistory, scriptedThreadAgent } from './embed/embed-rig.fixture.js';
 import type { ThreadProfile } from './embed/profile.js';
 import { mayAccountOpenThread, referenceVisibleTo } from './embed/thread-owner.js';
@@ -367,12 +368,31 @@ describe('新 thread 歸開它的帳號', () => {
     expect(await refused(await send(handler, 'a', historyPath('fresh')))).toBe(false);
   });
 
-  it('不指名 thread 的建立路徑（上傳、改名）一樣記擁有者', async () => {
-    const { handler } = await rig();
-    await send(handler, 'b', `${trajectoryTurnPath('up')}?seq=1`);
-    expect(disk.get('up')?.owner).toEqual(OWNED_BY_B);
-    expect(await refused(await send(handler, 'a', `${trajectoryTurnPath('up')}?seq=1`))).toBe(true);
-  });
+  const CREATING: readonly {
+    readonly name: string;
+    readonly path: (id: string) => string;
+    readonly init?: RequestInit;
+  }[] = [
+    { name: '讀軌跡', path: (id) => `${trajectoryTurnPath(id)}?seq=1` },
+    { name: '檔案引用', path: (id) => fileReferencesPath(id) },
+    {
+      name: '上傳',
+      path: (id) => uploadPath(id),
+      init: {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: new Uint8Array([1, 2, 3]),
+      },
+    },
+  ];
+  for (const route of CREATING) {
+    it(`${route.name}建出來的 thread 一樣記擁有者`, async () => {
+      const { handler } = await rig({ attachments: new AttachmentStore(attachmentsRootOf(dir)) });
+      await send(handler, 'b', route.path('up'), route.init);
+      expect(disk.get('up')?.owner).toEqual(OWNED_BY_B);
+      expect(await refused(await send(handler, 'a', route.path('up'), route.init))).toBe(true);
+    });
+  }
 
   it('同一個新 id 兩個帳號同時搶：先建起來的算，另一個建好之後再核一次被拒', async () => {
     const { handler } = await rig();

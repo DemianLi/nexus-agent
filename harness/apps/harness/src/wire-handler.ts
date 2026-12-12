@@ -2011,11 +2011,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   let admissionStopped = false;
   /** 正在處理的這個請求是不是前台停准入之後轉來的（{@link WireHandlerOptions.frontClosing}）；跟著請求的 async 鏈走。 */
   const frontClosingScope = new AsyncLocalStorage<true>();
-  /**
-   * 正在處理的這個請求是誰發的，跟著請求的 async 鏈走：沒傳身分的建 thread 路徑（上傳、改名、讀軌跡……）也照它記擁有者與核一次，
-   * 不靠每一條路徑記得把 `principal` 一路帶下去。
-   */
-  const principalScope = new AsyncLocalStorage<WirePrincipal>();
   /** 這一刻還收不收會開新一輪的命令：整台停了，或這個請求是收尾中的前台轉來的。 */
   const admissionClosed = (): boolean => admissionStopped || frontClosingScope.getStore() === true;
 
@@ -2548,22 +2543,22 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    *
    * @param threadId - 哪一條。
    * @param id - 回給哪一顆上行封包；下行那條沒有，是 `null`。
-   * @param principal - 嵌入連線（`profile` 是 `embed`）的身分：新的 thread 記它當擁有者（主機擁有者不記），建好之後再核它打不打得開。嵌入連線沒給就拒。
+   * @param principal - 發請求的身分。`undefined` 只給不經請求的內部路徑（分叉收養），這時不記擁有者、也不核。
    * @param route - 嵌入連線被拒時記進稽核的路由種類（{@link refuseEmbed}）。
    * @returns 這條 thread，或一個已經包好的錯誤回應。
    */
   async function threadOrError(
     threadId: string,
     id: number | null,
-    fork?: ThreadForkSeed,
-    profile: ThreadProfile = 'full',
-    principal?: WirePrincipal,
+    fork: ThreadForkSeed | undefined,
+    profile: ThreadProfile,
+    principal: WirePrincipal | undefined,
     route: EmbedAccessRoute = 'command',
     forkOwner?: ThreadOwner,
   ): Promise<ThreadState | Response> {
     try {
-      const who = principal ?? principalScope.getStore();
-      const recorded = forkOwner ?? (who === undefined ? undefined : ownerToRecord(who));
+      const recorded =
+        forkOwner ?? (principal === undefined ? undefined : ownerToRecord(principal));
       const owner =
         recorded !== undefined && (profile === 'embed') === (recorded.kind === undefined)
           ? recorded
@@ -2577,7 +2572,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         if (principal === undefined || !mayOpenEmbedThread(principal, thread.owner)) {
           return refuseEmbed('thread_not_owned', id, threadId, principal, route);
         }
-      } else if (who?.kind === 'account' && !mayAccountOpenThread(who, thread)) {
+      } else if (principal?.kind === 'account' && !mayAccountOpenThread(principal, thread)) {
         return accountNotOwned(id, threadId);
       }
       return thread;
@@ -2660,12 +2655,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     threadId: string,
     search: URLSearchParams,
     request: Request,
+    principal: WirePrincipal,
   ): Promise<Response> {
     const store = options.attachments;
     if (store === undefined) {
       return json(errorResponse(null, 'not_supported', '這個組裝沒有附件儲存，不收上傳'));
     }
-    const thread = await threadOrError(threadId, null);
+    const thread = await threadOrError(threadId, null, undefined, 'full', principal);
     if (thread instanceof Response) return thread;
     let ref: FileAttachmentRef;
     try {
@@ -3208,7 +3204,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         thread === undefined &&
         (await threadKnown(threadId))
       ) {
-        const built = await threadOrError(threadId, envelope.id);
+        const built = await threadOrError(threadId, envelope.id, undefined, 'full', principal);
         if (built instanceof Response) return built;
         thread = built;
       }
@@ -3229,7 +3225,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     if (method === 'thread.rename') {
       // 改名：要這條會話是活的，所以**經 `threadFor`**（先確認它存在，免得為一個不存在的 id 建 agent）。
-      return handleRename(threadId, envelope.id, body);
+      return handleRename(threadId, envelope.id, body, principal);
     }
     if (method === 'thread.fork') {
       // 分叉：讀來源**不經 `threadFor(來源)`**（活的讀記憶體、不在就冷讀），冷的來源不為它佔名額、不建 agent；
@@ -4052,7 +4048,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * 要這條會話**活著**：「活著」是 `threadFor`（只在磁碟上的會重開）。不存在 → `thread_not_found`。
    * 寫在日誌上，所以沒落盤的 server 上改名只活到這個行程結束，同這個 server 上其他所有日誌事件。
    */
-  async function handleRename(threadId: string, id: number, body: unknown): Promise<Response> {
+  async function handleRename(
+    threadId: string,
+    id: number,
+    body: unknown,
+    principal: WirePrincipal,
+  ): Promise<Response> {
     const params = (body as { params?: unknown }).params;
     const title =
       typeof params === 'object' && params !== null
@@ -4064,7 +4065,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (!(await threadKnown(threadId))) {
       return json(successResponse(id, { ok: false, error: { code: 'thread_not_found' } }));
     }
-    const thread = await threadOrError(threadId, id);
+    const thread = await threadOrError(threadId, id, undefined, 'full', principal);
     if (thread instanceof Response) return thread;
     try {
       const accepted = renameThreadTitle(
@@ -4653,6 +4654,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   async function handleTrajectoryTurn(
     threadId: string,
     search: URLSearchParams,
+    principal: WirePrincipal,
   ): Promise<Response> {
     const runId = search.get('runId');
     const seq = search.get('seq');
@@ -4662,7 +4664,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         errorResponse(null, 'invalid_argument', '要給 seq 或 messageId（背景子代理可只給 runId）'),
       );
     }
-    const thread = await threadOrError(threadId, null);
+    const thread = await threadOrError(threadId, null, undefined, 'full', principal);
     if (thread instanceof Response) return thread;
     const unit = thread.pump.projectionUnits.find((each) => each.key === TRAJECTORY_PROJECTION);
     if (unit?.detail === undefined) {
@@ -4761,8 +4763,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     threadId: string,
     search: URLSearchParams,
     signal: AbortSignal,
+    principal: WirePrincipal,
   ): Promise<Response> {
-    const thread = await threadOrError(threadId, null);
+    const thread = await threadOrError(threadId, null, undefined, 'full', principal);
     if (thread instanceof Response) return thread;
     const { fileSearch } = thread;
     return referenceResponse(
@@ -5109,7 +5112,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (mediaType !== 'application/octet-stream') {
         return new Response('content type must be application/octet-stream', { status: 415 });
       }
-      return handleUpload(route.threadId, searchParams, request);
+      return handleUpload(route.threadId, searchParams, request, principal);
     }
     if (route?.kind === 'attachment') {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
@@ -5130,13 +5133,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (route?.kind === 'trajectory-turn') {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
       if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
-      return handleTrajectoryTurn(route.threadId, searchParams);
+      return handleTrajectoryTurn(route.threadId, searchParams, principal);
     }
     if (route?.kind === 'file-references') {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
       // 同列表那一條：`GET` 沒有 body，這個 header 純粹是閘門。
       if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
-      return handleFileReferences(route.threadId, searchParams, request.signal);
+      return handleFileReferences(route.threadId, searchParams, request.signal, principal);
     }
     if (route?.kind === 'session-references') {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
@@ -5514,11 +5517,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const held = holdThread(request);
       const embedded = withoutEmbedPrefix(pathname);
       const dispatch = (): Promise<Response> =>
-        principalScope.run(principal, () =>
-          embedded === undefined
-            ? dispatchRequest(request, pathname, 'full', principal)
-            : dispatchRequest(request, embedded, 'embed', principal),
-        );
+        embedded === undefined
+          ? dispatchRequest(request, pathname, 'full', principal)
+          : dispatchRequest(request, embedded, 'embed', principal);
       try {
         return await (options.frontClosing?.(request.headers) === true
           ? frontClosingScope.run(true, dispatch)
