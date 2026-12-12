@@ -1,14 +1,5 @@
 /**
- * #3383 切換前後對照的量具驅動（設計 `docs/design/plugin-contract-and-kernel.md` 13.6 四項）。只在 Linux 容器裡跑：
- * 讀 `/proc`，假模型起在容器內 loopback（`--network=none`），不打任何真端點。純函式與輸出格式在 {@link ./switch-footprint-3980.ts}。
- *
- * 每一回合、每一臂（兩臂只差 `--process-model`，其餘參數、patch、量法相同）：
- *
- * 1. 葉子單獨起：`process-footprint-3026.ts plugins`（tsx 原始碼模式，同 13.2 那一列），記 spawn 到印出結果的毫秒、載入毫秒與 RSS。
- * 2. 起一台 serve（新的 home），記起到印出網址的毫秒；依序開 K 條 thread，每條記開下行到 `run.start` 受理的毫秒、首句毫秒，
- *    與期間新出生的對話行程數；第一句收尾後按角色普查記憶體（葉子角色與監督行程本身）。收掉。
- * 3. 每個 N：讀一次 `MemAvailable`（上一台已收掉），起一台新的 serve，等 SETTLE_MS，再讀一次；N 條同時開下行、同時送一句，記每條的首句毫秒與收場；
- *    期間每 250 ms 取一次 `MemAvailable`，全部收場後再讀一次並普查，收掉。
+ * 只在 Linux 容器裡跑：讀 `/proc`，假模型起在容器內 loopback（`--network=none`），不打任何真端點。
  *
  * `MemAvailable` 是容器看到的 `/proc/meminfo`，也就是整台 Linux VM（主機層）的數字。
  *
@@ -78,7 +69,6 @@ function flush(extra: Record<string, unknown> = {}): void {
   );
 }
 
-// 假模型：不帶工具，每個請求等 LLM_FIRST_MS 再串一段約 1,500 字的文字。標題之類的旁支請求也照回。
 const llmStats = { requests: 0, bad: 0 };
 const REPLY = '量測用的回覆：整理重點並附上下一步建議。'.repeat(75);
 async function fakeLlm(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -128,7 +118,6 @@ await new Promise<void>((resolve) => llm.listen(LLM_PORT, '127.0.0.1', resolve))
 const memAvailableKiB = (): number =>
   kbField(readFileSync('/proc/meminfo', 'utf8'), 'MemAvailable');
 
-/** 根 pid 的整棵行程樹（含它自己），讀不到的（已經走了）略過。 */
 function tree(root: number): ProcMem[] {
   const parent = new Map<number, number>();
   const cmd = new Map<number, string>();
@@ -282,7 +271,6 @@ interface Turn {
   readonly abort: AbortController;
 }
 
-/** 開下行、送一句、等根收尾；被拒（回錯誤或叫用拋錯）的照實記下，不拋。 */
 async function oneTurn(s: Running, text: string): Promise<Turn> {
   const id = randomUUID();
   const abort = new AbortController();
@@ -317,7 +305,7 @@ async function oneTurn(s: Running, text: string): Promise<Turn> {
       }
     }
   } catch {
-    // 逾時中止：照 failed 記
+    // 迭代中斷（逾時 abort、連線斷）：outcome 留 failed
   }
   clearTimeout(timer);
   return { acceptMs, thread: { firstTokenMs, outcome }, abort };
