@@ -1,0 +1,269 @@
+import { describe, expect, it } from 'vitest';
+import {
+  census,
+  isRootDelta,
+  kbField,
+  leafRole,
+  parseArms,
+  parseNs,
+  quantiles,
+  refusalOf,
+  roleOf,
+  rootEnd,
+  summarizeArm,
+  thrownCode,
+} from './switch-footprint-3980.js';
+import type { Arm, ArmRound, RoleMem } from './switch-footprint-3980.js';
+
+const MEMINFO =
+  'MemTotal:        8022000 kB\nMemFree:          100000 kB\nMemAvailable:    5120000 kB\n';
+
+describe('kbField', () => {
+  it('讀到 MemAvailable 與 VmRSS', () => {
+    expect(kbField(MEMINFO, 'MemAvailable')).toBe(5_120_000);
+    expect(kbField('Name:\tnode\nVmRSS:\t  40960 kB\n', 'VmRSS')).toBe(40_960);
+  });
+  it('找不到就拋，不當成 0', () => {
+    expect(() => kbField(MEMINFO, 'VmRSS')).toThrow('找不到 VmRSS');
+    expect(() => kbField('MemAvailableX: 1 kB\n', 'MemAvailable')).toThrow();
+  });
+});
+
+describe('roleOf 與 leafRole', () => {
+  it('照 cmdline 認角色', () => {
+    expect(roleOf('/opt/run/harness/native/nexus-supervisor --run-dir x')).toBe('supervisor');
+    expect(roleOf('/opt/run/harness/native/nexus-host --plugins p')).toBe('host');
+    expect(roleOf('/x/nexus-sandbox-spawner')).toBe('spawner');
+    expect(roleOf('/x/nexus-composition --tree t')).toBe('composition');
+    expect(roleOf('node lib/front-process.js')).toBe('front');
+    expect(roleOf('node lib/conversation-process.js --kernel')).toBe('conversation');
+    expect(roleOf('node lib/serve.js --live')).toBe('serve');
+    expect(roleOf('sh -c true')).toBe('other');
+  });
+  it('葉子角色：single 是 serve，per-thread 是對話行程', () => {
+    expect(leafRole('single')).toBe('serve');
+    expect(leafRole('per-thread')).toBe('conversation');
+  });
+});
+
+describe('census', () => {
+  it('按角色加總，換成 MiB，附每個平均', () => {
+    const roles = census([
+      { pid: 1, cmd: 'node lib/serve.js', rssKiB: 102_400, pssKiB: 51_200 },
+      { pid: 2, cmd: 'node lib/conversation-process.js', rssKiB: 204_800, pssKiB: 102_400 },
+      { pid: 3, cmd: 'node lib/conversation-process.js', rssKiB: 102_400, pssKiB: 102_400 },
+    ]);
+    expect(roles.serve).toEqual({ count: 1, rssMiB: 100, pssMiB: 50, rssMiBEach: 100 });
+    expect(roles.conversation).toEqual({ count: 2, rssMiB: 300, pssMiB: 200, rssMiBEach: 150 });
+    expect(roles.supervisor).toBeUndefined();
+  });
+});
+
+describe('quantiles', () => {
+  it('空的回 null', () => {
+    expect(quantiles([])).toBeNull();
+  });
+  it('最近秩法，不受輸入順序影響', () => {
+    expect(quantiles([5, 1, 4, 2, 3])).toEqual({ n: 5, p50: 3, p90: 5, max: 5 });
+    expect(quantiles([7])).toEqual({ n: 1, p50: 7, p90: 7, max: 7 });
+    expect(quantiles(Array.from({ length: 10 }, (_, i) => 10 - i))).toEqual({
+      n: 10,
+      p50: 5,
+      p90: 9,
+      max: 10,
+    });
+  });
+});
+
+describe('事件判斷', () => {
+  const frame = (method: string, namespace: unknown[], data: object | null): unknown => ({
+    method,
+    params: { namespace, data },
+  });
+  it('rootEnd 只認根圖的 completed／failed', () => {
+    expect(rootEnd(frame('lifecycle', [], { event: 'completed', graph_name: 'root' }))).toBe(
+      'completed',
+    );
+    expect(rootEnd(frame('lifecycle', [], { event: 'failed', graph_name: 'root' }))).toBe('failed');
+    expect(rootEnd(frame('lifecycle', ['sub'], { event: 'completed', graph_name: 'root' }))).toBe(
+      undefined,
+    );
+    expect(rootEnd(frame('lifecycle', [], { event: 'completed', graph_name: 'x' }))).toBe(
+      undefined,
+    );
+    expect(rootEnd(frame('lifecycle', [], { event: 'started', graph_name: 'root' }))).toBe(
+      undefined,
+    );
+    expect(rootEnd(frame('messages', [], { event: 'completed', graph_name: 'root' }))).toBe(
+      undefined,
+    );
+    expect(rootEnd(frame('lifecycle', [], null))).toBe(undefined);
+  });
+  it('isRootDelta 只認根命名空間的 content-block-delta', () => {
+    expect(isRootDelta(frame('messages', [], { event: 'content-block-delta' }))).toBe(true);
+    expect(isRootDelta(frame('messages', ['sub'], { event: 'content-block-delta' }))).toBe(false);
+    expect(isRootDelta(frame('messages', [], { event: 'message-start' }))).toBe(false);
+    expect(isRootDelta(frame('custom', [], { event: 'content-block-delta' }))).toBe(false);
+    expect(isRootDelta(frame('messages', [], null))).toBe(false);
+  });
+});
+
+describe('被拒', () => {
+  it('refusalOf：有錯誤碼回錯誤碼，受理回 undefined', () => {
+    expect(refusalOf({ id: 1, error: { code: 'thread_at_capacity', message: '滿' } })).toBe(
+      'thread_at_capacity',
+    );
+    expect(refusalOf({ id: 1, error: { message: '沒有碼' } })).toBe('{"message":"沒有碼"}');
+    expect(refusalOf({ id: 1, result: { run_id: 'r' } })).toBeUndefined();
+    expect(refusalOf({ id: 1, error: null })).toBeUndefined();
+    expect(refusalOf(null)).toBeUndefined();
+  });
+  it('thrownCode：拋出的錯記訊息前段', () => {
+    expect(thrownCode(new Error('503 Service Unavailable'))).toBe('thrown:503 Service Unavailable');
+    expect(thrownCode('x'.repeat(200))).toBe(`thrown:${'x'.repeat(120)}`);
+  });
+});
+
+describe('環境變數', () => {
+  it('parseNs 收逗號分隔的正整數', () => {
+    expect(parseNs('10,50,100')).toEqual([10, 50, 100]);
+    expect(parseNs(' 3 ')).toEqual([3]);
+    expect(() => parseNs('10,0')).toThrow('NS 只收');
+    expect(() => parseNs('1.5')).toThrow();
+    expect(() => parseNs('a')).toThrow();
+  });
+  it('parseArms 只收兩臂', () => {
+    expect(parseArms('single,per-thread')).toEqual(['single', 'per-thread']);
+    expect(() => parseArms('single,composition')).toThrow('ARMS 只收');
+  });
+});
+
+const role = (count: number, rssMiB: number, pssMiB: number): RoleMem => ({
+  count,
+  rssMiB,
+  pssMiB,
+  rssMiBEach: rssMiB / count,
+});
+
+function armRound(arm: Arm, over: Partial<ArmRound> = {}): ArmRound {
+  const perThread = arm === 'per-thread';
+  return {
+    arm,
+    readyMs: perThread ? 2500 : 1500,
+    leafStandalone: { wallMs: 1200, loadMs: 130, rssMiB: 360, heapUsedMiB: 97, rows: 66 },
+    rolesAfterFirstTurn: perThread
+      ? {
+          serve: role(1, 60, 50),
+          supervisor: role(1, 2, 1),
+          front: role(1, 150, 120),
+          conversation: role(2, 400, 300),
+        }
+      : { serve: role(1, 380, 370) },
+    opens: [
+      {
+        acceptMs: 40,
+        firstTokenMs: 300,
+        bornConversations: perThread ? 1 : 0,
+        warmPool: perThread,
+      },
+      {
+        acceptMs: perThread ? 900 : 30,
+        firstTokenMs: 400,
+        bornConversations: perThread ? 1 : 0,
+        warmPool: false,
+      },
+      {
+        acceptMs: perThread ? 1100 : 20,
+        firstTokenMs: 500,
+        bornConversations: perThread ? 1 : 0,
+        warmPool: false,
+      },
+    ],
+    loads: [
+      {
+        n: 10,
+        memAvailableBeforeKiB: 5_000_000,
+        memAvailableAfterKiB: 4_897_600,
+        memAvailableMinKiB: 4_795_200,
+        threads: [
+          { firstTokenMs: 250, outcome: 'completed' },
+          { firstTokenMs: 350, outcome: 'completed' },
+          { firstTokenMs: null, outcome: 'refused', refused: 'thread_at_capacity' },
+          { firstTokenMs: null, outcome: 'refused', refused: 'thread_at_capacity' },
+          { firstTokenMs: 900, outcome: 'failed' },
+        ],
+        roles: {},
+      },
+    ],
+    ...over,
+  };
+}
+
+describe('summarizeArm：兩臂同一個形狀', () => {
+  it('per-thread：監督行程有數字，吃預熱池的那一條另列，被拒的照碼數', () => {
+    const s = summarizeArm('per-thread', [armRound('single'), armRound('per-thread')]);
+    expect(s.rounds).toBe(1);
+    expect(s.leaf.role).toBe('conversation');
+    expect(s.leaf.inArmRssMiBEach).toEqual({ n: 1, p50: 200, p90: 200, max: 200 });
+    expect(s.leaf.inArmPssMiBEach).toEqual({ n: 1, p50: 150, p90: 150, max: 150 });
+    expect(s.leaf.standaloneRssMiB?.p50).toBe(360);
+    expect(s.supervisor).toEqual({
+      rssMiB: { n: 1, p50: 2, p90: 2, max: 2 },
+      pssMiB: { n: 1, p50: 1, p90: 1, max: 1 },
+    });
+    expect(s.serveReadyMs?.p50).toBe(2500);
+    expect(s.openAcceptMs).toEqual({ n: 2, p50: 900, p90: 1100, max: 1100 });
+    expect(s.openAcceptMsWarmPool).toEqual({ n: 1, p50: 40, p90: 40, max: 40 });
+    expect(s.openBornConversations).toBe(3);
+    expect(s.load).toEqual([
+      {
+        n: 10,
+        memAvailableDropMiB: { n: 1, p50: 100, p90: 100, max: 100 },
+        memAvailablePeakDropMiB: { n: 1, p50: 200, p90: 200, max: 200 },
+        firstTokenMs: { n: 3, p50: 350, p90: 900, max: 900 },
+        completed: 2,
+        failed: 1,
+        refused: 2,
+        refusedCodes: ['thread_at_capacity'],
+      },
+    ]);
+  });
+
+  it('single：沒有監督行程填 null，沒有吃預熱池的那一條', () => {
+    const s = summarizeArm('single', [
+      armRound('single'),
+      armRound('single'),
+      armRound('per-thread'),
+    ]);
+    expect(s.rounds).toBe(2);
+    expect(s.leaf.role).toBe('serve');
+    expect(s.leaf.inArmRssMiBEach?.p50).toBe(380);
+    expect(s.supervisor).toBeNull();
+    expect(s.openAcceptMsWarmPool).toBeNull();
+    expect(s.openAcceptMs?.n).toBe(6);
+    expect(s.openBornConversations).toBe(0);
+    expect(Object.keys(s)).toEqual(
+      Object.keys(summarizeArm('per-thread', [armRound('per-thread')])),
+    );
+  });
+
+  it('N 照數字排序，各 N 分開彙；葉子角色缺席時葉子普查是 null', () => {
+    const load = (n: number): ArmRound['loads'][number] => ({
+      n,
+      memAvailableBeforeKiB: 1024,
+      memAvailableAfterKiB: 0,
+      memAvailableMinKiB: 0,
+      threads: [{ firstTokenMs: n, outcome: 'completed' }],
+      roles: {},
+    });
+    const s = summarizeArm('per-thread', [
+      armRound('per-thread', { loads: [load(100), load(10)], rolesAfterFirstTurn: {} }),
+    ]);
+    expect(s.load.map((l) => [l.n, l.firstTokenMs?.p50, l.memAvailableDropMiB?.p50])).toEqual([
+      [10, 10, 1],
+      [100, 100, 1],
+    ]);
+    expect(s.leaf.inArmRssMiBEach).toBeNull();
+    expect(s.supervisor).toBeNull();
+  });
+});
