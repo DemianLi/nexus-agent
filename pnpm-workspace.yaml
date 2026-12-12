@@ -32,3 +32,9 @@ overrides:
 # pnpm 11 起預設是 `install`：`pnpm run`／`pnpm exec` 發現相依不齊會自己跑 install，可能連網。設成 `false` 不自動
 # install；下載只走帶 `--offline` 或 CI 的那幾條路（#3983）。
 verifyDepsBeforeRun: false
+
+# pnpm 12 會把核可過的直接相依（含 `workspace:*`）帶的 `skills/` 連進開發用 coding agent 的 skill 資料夾（例如 `.claude/skills`）。
+# 下面這個套件帶的是產品給地端聊天機器人用的 runtime skill，不連（#4010）。只拒這一個：別的相依帶 skill 時仍會提示待核可。
+permissions:
+  '@nexus/plugin-system-prompt':
+    skills: false
