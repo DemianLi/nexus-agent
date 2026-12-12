@@ -564,10 +564,10 @@ function ThreadGroupList({
     <>
       {sections.pinned.length > 0 && (
         <BucketGroup label="已釘選" testId="thread-pinned">
-          <SidebarMenu>{sections.pinned.map((item) => row(item))}</SidebarMenu>
+          <SidebarMenu role="list">{sections.pinned.map((item) => row(item))}</SidebarMenu>
         </BucketGroup>
       )}
-      {blank.length > 0 && <SidebarMenu>{blank.map((item) => row(item))}</SidebarMenu>}
+      {blank.length > 0 && <SidebarMenu role="list">{blank.map((item) => row(item))}</SidebarMenu>}
       {groups.map(({ bucket, items: members }) => (
         <BucketGroup key={bucket} label={BUCKET_LABEL[bucket]}>
           <LimitedRows
@@ -673,7 +673,9 @@ function LimitedRows<T>({
   const hidden = items.length - shown;
   return (
     <>
-      <SidebarMenu ref={listRef}>{items.slice(0, shown).map((item) => row(item))}</SidebarMenu>
+      <SidebarMenu role="list" ref={listRef}>
+        {items.slice(0, shown).map((item) => row(item))}
+      </SidebarMenu>
       {hidden > 0 && (
         <Button
           type="button"
