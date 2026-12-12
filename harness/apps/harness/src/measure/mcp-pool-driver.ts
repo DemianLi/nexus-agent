@@ -9,6 +9,7 @@
  *
  * 每台 serve（pool 模式）掛 M=3 台 MCP server：兩台 stdio（{@link ./mcp-pool-stdio-server.ts}，純 node）、一台 HTTP（{@link ./mcp-pool-http-fixture.ts}，
  * 起在驅動裡、每臂一台）。假模型一輪依序叫三台的 `lookup`，再回一段文字。
+ * 摘要請求（最後一則 user 是摘要指令）回文字，見 {@link ./mcp-pool-fake-summary.ts}。
  *
  * 每道柵欄的 `cpuMs` 是該臂整棵行程樹（根 pid 的所有後代，加上 cmdline 帶 `--tag <臂>` 的行程）所有 thread 的 schedstat 增量，
  * 只在柵欄上取樣；除以 N 的每輪 CPU 總和在彙總算。
@@ -36,6 +37,7 @@ import { performance } from 'node:perf_hooks';
 import { createWireClient } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { loginToServe } from '../fixtures.js';
+import { lastUserText, summaryReply } from './mcp-pool-fake-summary.js';
 import { startHttpPoolFixture } from './mcp-pool-http-fixture.js';
 import type { HttpPoolCounters, HttpPoolFixture } from './mcp-pool-http-fixture.js';
 
@@ -101,7 +103,15 @@ function flush(extra: Json = {}): void {
   );
 }
 
-const llmStats = { requests: 0, tool: 0, reply: 0, notools: 0, missingTool: 0, bad: 0 };
+const llmStats = {
+  requests: 0,
+  tool: 0,
+  reply: 0,
+  notools: 0,
+  summary: 0,
+  missingTool: 0,
+  bad: 0,
+};
 function replyText(seed: number): string {
   const parts: string[] = [];
   for (let i = 0; parts.join('').length < 3000; i++) {
@@ -113,6 +123,7 @@ function replyText(seed: number): string {
 }
 interface Msg {
   readonly role: string;
+  readonly content?: unknown;
 }
 interface ChatBody {
   readonly messages: readonly Msg[];
@@ -130,6 +141,11 @@ function plan(body: ChatBody): Plan {
   if (tools.length === 0) {
     llmStats.notools++;
     return { kind: 'text', text: '量測會話' };
+  }
+  const summary = summaryReply(lastUserText(msgs), userCount);
+  if (summary !== undefined) {
+    llmStats.summary++;
+    return { kind: 'text', text: summary };
   }
   let lastUser = -1;
   msgs.forEach((m, i) => {
