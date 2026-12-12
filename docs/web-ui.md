@@ -132,6 +132,7 @@
   - 提問面板上限 `55cqb`。
   - 獨立頁面退回視窗高。嵌入版看元件高，對話區至少留 120px（根字級 16px 時）。
   - 放不下時面板跟著縮，內容在裡面捲，按鈕列看得到。框矮到名稱列與按鈕列都放不下時，整個面板在原地捲得到按鈕（`web/e2e/embed.e2e.ts`）。
+  - 提問面板的捲動區底部讓出釘住那一列的高度加 8px（`scroll-padding-bottom`，`ResizeObserver` 量，寬度折行、有沒有「拒絕／取消」都跟著變），鍵盤走到的控制項不停在那一列底下。8px 是焦點外框的 2px 寬＋2px offset＋選項列的 1px 邊框再往上取整。`web/guard/guard-tools.test.ts` 守著。
 - **答完**：`ask_user_question` 的工具卡上列「問題 → 回答」，按 id 配對；配不起來退成「已回答 N 題」。
 - **計劃審核**：見下一節。
 - **`questionnaire` 在 SG 的 primitive 之上補這些**：
