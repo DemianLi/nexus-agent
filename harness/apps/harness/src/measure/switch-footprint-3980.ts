@@ -194,7 +194,7 @@ export function summarizeLeaf(runs: readonly LeafStandalone[]): {
 export interface ArmSummary {
   readonly arm: Arm;
   readonly rounds: number;
-  /** 第一條收尾後普查裡的葉子：per-thread 只算綁了 thread 的，開那一條時才補起的預熱行程另列在 `warm`。 */
+  /** 第一條收尾後普查裡的葉子：per-thread 只算綁了 thread 的，開那一條時才補起的預熱行程另列在 `warmRssMiBEach`。 */
   readonly leaf: {
     readonly role: string;
     readonly inArmRssMiBEach: Quantiles | null;
@@ -217,8 +217,10 @@ export interface ArmSummary {
     readonly memAvailablePeakDropMiB: Quantiles | null;
     readonly memAvailableDropFromNoServeMiB: Quantiles | null;
     readonly firstTokenMs: Quantiles | null;
-    /** 真的跑起來的條數（沒被拒的）；不等於 `n` 時，這一列的數字是 `admitted` 條的，不能跟另一臂的同一個 N 直接比。 */
-    readonly admitted: number;
+    /** 每回合真的跑起來（沒被拒）的條數，照回合順序。 */
+    readonly admitted: readonly number[];
+    /** 每回合都是 N 條全跑起來；`false` 的列是少於 N 條的數字，不能跟另一臂的同一個 N 直接比。 */
+    readonly full: boolean;
     readonly completed: number;
     readonly failed: number;
     readonly refused: number;
@@ -276,6 +278,7 @@ export function summarizeArm(arm: Arm, rounds: readonly ArmRound[]): ArmSummary 
     load: ns.map((n) => {
       const ls = mine.flatMap((r) => r.loads.filter((l) => l.n === n));
       const threads = ls.flatMap((l) => l.threads);
+      const admitted = ls.map((l) => l.threads.filter((t) => t.outcome !== 'refused').length);
       const count = (o: LoadThread['outcome']): number =>
         threads.filter((t) => t.outcome === o).length;
       return {
@@ -292,7 +295,8 @@ export function summarizeArm(arm: Arm, rounds: readonly ArmRound[]): ArmSummary 
         firstTokenMs: quantiles(
           threads.flatMap((t) => (t.firstTokenMs === null ? [] : [t.firstTokenMs])),
         ),
-        admitted: threads.length - count('refused'),
+        admitted,
+        full: admitted.every((a) => a === n),
         completed: count('completed'),
         failed: count('failed'),
         refused: count('refused'),

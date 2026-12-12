@@ -257,7 +257,8 @@ describe('summarizeArm：兩臂同一個形狀', () => {
         memAvailablePeakDropMiB: { n: 1, p50: 200, p90: 200, max: 200 },
         memAvailableDropFromNoServeMiB: { n: 1, p50: 300, p90: 300, max: 300 },
         firstTokenMs: { n: 3, p50: 350, p90: 900, max: 900 },
-        admitted: 3,
+        admitted: [3],
+        full: false,
         completed: 2,
         failed: 1,
         refused: 2,
@@ -295,6 +296,36 @@ describe('summarizeArm：兩臂同一個形狀', () => {
       }),
     ]);
     expect([s.pairs, s.pairSecondSlower]).toEqual([1, 1]);
+  });
+
+  it('admitted 是每回合的條數，full 要每回合都 N 條全跑起來', () => {
+    const load = (n: number, refused: number): ArmRound['loads'][number] => ({
+      n,
+      memAvailableNoServeKiB: 2048,
+      memAvailableBeforeKiB: 1024,
+      memAvailableAfterKiB: 0,
+      memAvailableMinKiB: 0,
+      threads: [
+        ...Array.from({ length: n - refused }, () => ({
+          firstTokenMs: 1,
+          outcome: 'completed' as const,
+        })),
+        ...Array.from({ length: refused }, () => ({
+          firstTokenMs: null,
+          outcome: 'refused' as const,
+          refused: 'thread_at_capacity',
+        })),
+      ],
+      roles: {},
+    });
+    const s = summarizeArm('per-thread', [
+      armRound('per-thread', { loads: [load(3, 0), load(5, 0)] }),
+      armRound('per-thread', { loads: [load(3, 0), load(5, 2)] }),
+    ]);
+    expect(s.load.map((l) => [l.n, l.admitted, l.full])).toEqual([
+      [3, [3, 3], true],
+      [5, [5, 3], false],
+    ]);
   });
 
   it('N 照數字排序，各 N 分開彙；葉子角色缺席時葉子普查是 null', () => {
