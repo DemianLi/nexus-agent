@@ -53,6 +53,7 @@
  * - `?overlay=tool-cards` 畫產品的工具卡與工具段：一段打開的工具段（兩張完成的卡，第一張展開）、單獨的卡（執行中、
  *   等你回答、完成展開、失敗展開、停止的提問、子代理歸屬、背景子代理、撞到輸出上限）。量三種底上的字（頁面、清單的 `--panel`、結果框）、
  *   Badge、背景子代理的狀態字、錯誤框與撞到上限那段說明的紅字，列、群組、結果框的焦點；`data-guard-cards` 包整頁。
+ * - `?overlay=container-width` 畫一張子代理的工具卡（展開）與一則帶點名的送出佇列；測試改 `data-guard-width` 的寬，量排版跟著容器走（#3932）。
  * - `?overlay=stage-surfaces` 畫其餘畫在 stage 上的面：讀檔、搜尋、交付、待辦四張展開的工具卡，撞到輸出上限、帶半段輸出的
  *   子代理卡，交付清單，回覆裡的程式碼區塊（`.md-code`），以及經過換手層、MCP 反問、帶「拒絕」的提問面板（釘在底部的那一列）。
  *   `*.test.ts` 不量這一頁：它讓 stage 的每一種消費者都畫得出來，給換底色時逐一實量面、字與 sticky 的差，以及前後截圖。
@@ -1648,6 +1649,36 @@ function ScrolledRun({ children }: { children: ReactNode }) {
   );
 }
 
+const WIDTH_QUEUE: readonly WireQueuedInput[] = [
+  {
+    id: 'w-a',
+    text: '順便把回滾那段也整理一下',
+    source: { kind: 'user' },
+    mention: { kind: 'subagent', name: 'researcher' },
+  },
+];
+
+function ContainerWidthPage() {
+  return (
+    <div data-guard-width="" style={{ padding: 16 }}>
+      <ToolCard
+        entry={CARD({
+          id: 'w-tool',
+          attribution: { kind: 'subagent', name: 'writer', callId: 'c0' },
+        })}
+        defaultOpen
+      />
+      <QueueDock
+        items={WIDTH_QUEUE}
+        status="running"
+        connected
+        onUpdate={async () => undefined}
+        onFocusFallback={() => {}}
+      />
+    </div>
+  );
+}
+
 function ToolCardsPage() {
   const [open, setOpen] = useState(true);
   return (
@@ -2597,6 +2628,8 @@ function OverlayPage({ name }: { name: string }) {
       return <ToolStepsPage />;
     case 'tool-cards':
       return <ToolCardsPage />;
+    case 'container-width':
+      return <ContainerWidthPage />;
     case 'reasoning':
       return <ReasoningPage />;
     case 'stage-surfaces':

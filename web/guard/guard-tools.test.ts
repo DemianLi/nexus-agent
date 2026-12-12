@@ -765,3 +765,39 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量核准與換手（#1694）�
     });
   });
 });
+
+describe('會話區裡的排版看容器寬，不看視窗寬（#3932，`?overlay=container-width`）', () => {
+  test.each([
+    { width: 624, wide: true },
+    { width: 432, wide: false },
+  ])('視窗 1280、容器 $width px：寬版是 $wide', async ({ width, wide }) => {
+    const page = await openOverlay('container-width', 'light', { marks: {} });
+    // 佇列的新項目撐過 200ms 才畫（`use-settled-queue.ts`）。
+    await page.waitForSelector('[data-queue-item="w-a"]');
+    const layout = await page.evaluate((px) => {
+      const root = document.querySelector<HTMLElement>('[data-guard-width]')!;
+      root.style.width = `${px + 32}px`;
+      const shown = (element: Element) => getComputedStyle(element).display !== 'none';
+      const card = root.querySelector('[data-testid="tool-entry"]')!;
+      const row = root.querySelector('[data-queue-item="w-a"]')!;
+      // 列首是圖示，第二個是點名 chip。
+      const mention = row.children[1]!;
+      return {
+        toolName: shown(card.querySelector('code')!),
+        attribution: [...card.querySelectorAll('[data-slot="badge"]')]
+          .filter((badge) => badge.textContent === '子代理 writer')
+          .map((badge) => shown(badge.parentElement!)),
+        queueWrap: getComputedStyle(row).flexWrap,
+        mention: mention.textContent,
+        mentionOrder: getComputedStyle(mention).order,
+      };
+    }, width);
+    expect(layout).toEqual({
+      toolName: wide,
+      attribution: [wide, !wide],
+      queueWrap: wide ? 'nowrap' : 'wrap',
+      mention: expect.stringContaining('researcher'),
+      mentionOrder: wide ? '0' : '9999',
+    });
+  });
+});

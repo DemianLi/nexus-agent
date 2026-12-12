@@ -15,7 +15,8 @@
  *   交付清單、待辦快照、撞到輸出上限的說明與寫到一半的結果、
  *   背景子代理的模型行與面板、手機版的歸屬。這幾種的結果只畫在這裡，`toStep` 不設 SG 的 `output`／`error`。
  *   哪個工具畫哪一種、摘要怎麼取，見 `features/tool/step.ts` 與它引用的各個 `*-view.ts`。
- * - **外層那一格 div** 帶 `data-testid="tool-entry"`、`data-status`、`data-variant`，給測試與 guard 找。
+ * - **外層那一格 div** 帶 `data-testid="tool-entry"`、`data-status`、`data-variant`，給測試與 guard 找；它也是容器
+ *   `tool`：列尾的工具名與歸屬看它的寬（不到 36rem 就收起，歸屬改畫在展開區），不看視窗。
  */
 
 import type { AnswerEntry, Attribution, QuestionItem, ToolEntry } from '@nexus/wire';
@@ -158,6 +159,7 @@ export function ToolCard({
   const sentence = line ? view.sentence : undefined;
   return (
     <div
+      className="@container/tool"
       data-testid="tool-entry"
       data-status={entry.status}
       data-variant={classifyTool(entry.name)}
@@ -171,7 +173,9 @@ export function ToolCard({
             {(sentence === undefined
               ? !hasOwnTitle(entry.name)
               : sentenceNeedsName(entry.name)) && (
-              <code className="hidden shrink-0 font-mono text-tip sm:inline">{entry.name}</code>
+              <code className="hidden shrink-0 font-mono text-tip @xl/tool:inline">
+                {entry.name}
+              </code>
             )}
             {view.todoExtra > 0 && (
               <span className="shrink-0 text-tip" data-testid="todo-extra">
@@ -182,7 +186,7 @@ export function ToolCard({
             {view.backgroundRunId !== undefined && (
               <SubagentStateLabel runId={view.backgroundRunId} />
             )}
-            <span className="hidden shrink-0 sm:inline-flex">
+            <span className="hidden shrink-0 @xl/tool:inline-flex">
               <AttributionBadge attribution={entry.attribution} />
             </span>
             {sentence === undefined && (
@@ -204,7 +208,7 @@ function toolBody(entry: ToolEntry, view: ReturnType<typeof toStep>): ReactNode 
   const parts: ReactNode[] = [];
   if (entry.attribution.kind !== 'root')
     parts.push(
-      <div key="attribution" className="sm:hidden">
+      <div key="attribution" className="@xl/tool:hidden">
         <AttributionBadge attribution={entry.attribution} />
       </div>,
     );
