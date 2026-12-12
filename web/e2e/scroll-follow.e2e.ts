@@ -86,13 +86,29 @@ describe('串流中往上捲停止貼底', () => {
   test('拖捲軸', async () => {
     const page = await streaming();
     const box = (await page.locator(VIEWPORT).boundingBox())!;
-    const x = box.x + box.width - 4;
-    await page.mouse.move(x, box.y + box.height - 8);
+    const bar = await page.locator(VIEWPORT).evaluate((el) => {
+      const view = el as HTMLElement;
+      const seen = window as unknown as { highestTop: number };
+      seen.highestTop = view.scrollTop;
+      view.addEventListener('scroll', () => {
+        seen.highestTop = Math.min(seen.highestTop, view.scrollTop);
+      });
+      return { width: view.offsetWidth - view.clientWidth, top: view.scrollTop };
+    });
+    expect(bar.width).toBeGreaterThan(0);
+    const x = box.x + box.width - bar.width / 2;
+    // 有些平台的捲軸下端有一顆跟捲軸一樣高的箭頭鈕，thumb 在它上面。
+    const y = box.y + box.height - bar.width - 20;
+    await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x, box.y + box.height / 2, { steps: 10 });
     await page.mouse.up();
     await page.waitForTimeout(1500);
     await shot(page, 'scroll-follow-dragged');
+    const highestTop = await page.evaluate(
+      () => (window as unknown as { highestTop: number }).highestTop,
+    );
+    expect(highestTop, '拖曳沒有讓對話往上捲').toBeLessThan(bar.top - 300);
     await expectStaysUp(page);
   });
 
