@@ -1,0 +1,55 @@
+# 暫時的 job（#3983 路 B，code-ready 前拿掉）：用 pnpm 12.29.0 跑非 frozen 的 install 補上 lockfile 的
+# packageManagerDependencies，把 pnpm-lock.yaml 上傳成 artifact。CI 不寫 repo。後面幾步只收證據，不擋。
+name: tmp-lockfile-3983
+
+on:
+  pull_request:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: pnpm 版本與安裝位置
+        run: |
+          set -x
+          pnpm --version
+          command -v pnpm
+          echo "PNPM_HOME=$PNPM_HOME"
+          ls -la "$HOME/setup-pnpm" "$HOME/setup-pnpm/node_modules/.bin" || true
+          pnpm store path || true
+      - name: 補 lockfile（非 frozen、只寫 lockfile）
+        run: pnpm install --lockfile-only --ignore-scripts
+      - name: lockfile 改了什麼
+        run: |
+          git diff --stat pnpm-lock.yaml
+          head -60 pnpm-lock.yaml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pnpm-lock-12
+          path: pnpm-lock.yaml
+          retention-days: 7
+      - name: 用新 lockfile frozen install
+        continue-on-error: true
+        run: pnpm install --frozen-lockfile
+      - name: 證據：audit、filter、run 的 --
+        continue-on-error: true
+        run: |
+          set +e -x
+          pnpm audit --prod --json > "$RUNNER_TEMP/audit.json"; echo "audit exit=$?"
+          head -c 3000 "$RUNNER_TEMP/audit.json"; echo
+          pnpm --filter @nexus/nope --fail-if-no-match run lint; echo "no-match exit=$?"
+          pnpm --filter @nexus/nope run lint; echo "no-match-noflag exit=$?"
+          pnpm run build:lib
+          mkdir -p "$RUNNER_TEMP/home"
+          NEXUS_AGENT_HOME="$RUNNER_TEMP/home" pnpm --filter @nexus/harness run cli --dump-default-config </dev/null | head -5
+          NEXUS_AGENT_HOME="$RUNNER_TEMP/home" pnpm --filter @nexus/harness run cli -- --dump-default-config </dev/null | head -5
