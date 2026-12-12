@@ -750,7 +750,6 @@ describe('以前的會話', () => {
       await menuOf(list, UNTITLED_THREAD_LABEL);
       choose('封存');
       const archived = await screen.findByTestId('thread-archived');
-      // 那一列換過去，「已封存」跟著展開（#3930）。
       expect(
         within(archived).getByRole('button', { name: '已封存（1）' }).getAttribute('aria-expanded'),
       ).toBe('true');

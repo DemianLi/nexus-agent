@@ -172,8 +172,7 @@ export function ThreadList({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [deletedOpen, setDeletedOpen] = useState(false);
-  // 釘選、封存成功後換了區的那一列：每次都是新物件，同一條連換兩次也各搬一次焦點。
-  const [moved, setMoved] = useState<{ readonly threadId: string } | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ readonly threadId: string } | null>(null);
   const groupRef = useRef<HTMLDivElement>(null);
   // 打開「已封存」：封存的那幾條照 id 補齊，不只畫載到的那幾頁裡的。
   const archivedIds = management?.archivedIds;
@@ -283,33 +282,30 @@ export function ThreadList({
   useLayoutEffect(() => {
     latest.current = { onPick, management };
   });
-  // 換區會重掛那一列，選單還焦點的那顆「⋯」跟著拆掉。只在焦點掉到清單的祖先（body、抽屜）或還在收掉的確認框裡時接手；
-  // 人已經走到別處就不搶。那一列畫不出來（組內第 50 條之後）就落在搜尋框。
   useEffect(() => {
     const group = groupRef.current;
-    if (moved === null || group === null) return;
+    if (focusRequest === null || group === null) return;
     const focused = document.activeElement;
-    const dropped =
+    const focusLostWithRow =
       focused === null ||
       focused.contains(group) ||
       focused.closest('[role="alertdialog"]') !== null;
-    if (!dropped) return;
+    if (!focusLostWithRow) return;
     const row = Array.from(group.querySelectorAll('[data-thread-id]')).find(
-      (element) => element.getAttribute('data-thread-id') === moved.threadId,
+      (element) => element.getAttribute('data-thread-id') === focusRequest.threadId,
     );
     const target = row?.querySelector<HTMLElement>('[data-sidebar="menu-action"]');
     (target ?? searchRef.current)?.focus();
-  }, [moved]);
+  }, [focusRequest]);
   const [menuHandle] = useState(createRowMenuHandle);
   const pick = useCallback((threadId: string) => latest.current.onPick(threadId), []);
   const menuActions = useMemo<RowMenuActions>(() => {
-    // 成功才算換區（回 `undefined`）；失敗與「要先停掉」那一列都還在原地。回傳原本那個 promise，錯誤照舊由呼叫端講。
     const follow = <T,>(threadId: string, result: Promise<T>, onMoved?: () => void) => {
       void result.then(
         (answer) => {
           if (answer !== undefined) return;
           onMoved?.();
-          setMoved({ threadId });
+          setFocusRequest({ threadId });
         },
         () => undefined,
       );
@@ -348,9 +344,9 @@ export function ThreadList({
   const mustShow = useCallback(
     (item: ThreadSummary) =>
       item.threadId === currentThreadId ||
-      item.threadId === moved?.threadId ||
+      item.threadId === focusRequest?.threadId ||
       statusOf(item) !== undefined,
-    [currentThreadId, moved, statusOf],
+    [currentThreadId, focusRequest, statusOf],
   );
 
   return (
@@ -645,11 +641,6 @@ function BucketGroup({
   );
 }
 
-/**
- * 一組的列，先畫前幾條，組尾「顯示更多（還有 N 條）」（`show-more.ts`）。
- *
- * 按下後焦點移到新露出的列裡第一顆可按的鈕，鍵盤與報讀器不用回頭找（會話列是它本身；最近刪除的列是「復原」），沒有就往下找。
- */
 function LimitedRows<T>({
   items,
   mustShow,
@@ -876,7 +867,6 @@ const ThreadRow = memo(function ThreadRow({
               {text.label}
             </span>
           )}
-          {/* 目前這一列靠高亮與 `aria-current` 表達，不另寫字。空白的那一列不帶時間：它的時間是建立時間，不是誰說過話。 */}
           {!item.blank && (
             <span
               className="text-muted-foreground w-full truncate text-tip"

@@ -10,14 +10,11 @@ import type { ThreadDirectory } from '@/features/threads/use-directory';
 import { axeViolations } from '@/test/axe';
 import { fakeDirectory, fakeManagement } from '@/test/thread-fixtures';
 
-/** 會話列的狀態與按鈕語意（#3930）。 */
-
 const NOW = Date.now();
 function thread(threadId: string, title: string): ThreadSummary {
   return { threadId, updatedAt: NOW, running: false, blank: false, title };
 }
 const ITEMS = [thread('a', '幫我改登入頁'), thread('b', '讀規格'), thread('c', '整理部署腳本')];
-/** 時間組一次畫 10 條，第 12 條要靠水位或一定看得到才畫得出來。 */
 const MANY = Array.from({ length: 12 }, (_, index) => thread(`t${index + 1}`, `會話 ${index + 1}`));
 
 afterEach(cleanup);
@@ -27,7 +24,6 @@ interface Seed {
   readonly items?: readonly ThreadSummary[];
   readonly pinned?: readonly string[];
   readonly archived?: readonly string[];
-  /** 動作回覆之前先等它：模擬 server 還沒回。 */
   readonly gate?: Promise<unknown>;
   readonly failure?: string;
   readonly needsStop?: boolean;
@@ -35,7 +31,6 @@ interface Seed {
   readonly directory?: Partial<ThreadDirectory>;
 }
 
-/** 集合真的會跟著動作換的側欄：那一列換區、重掛。 */
 function Harness({
   items = ITEMS,
   pinned: initialPinned = [],
@@ -83,7 +78,6 @@ function Harness({
 }
 
 const trigger = (title: string) => screen.getByRole('button', { name: `「${title}」的選項` });
-/** 鍵盤使用者的起點：焦點在「⋯」上、打開選單、選一項。 */
 function choose(title: string, item: string) {
   trigger(title).focus();
   fireEvent.click(trigger(title));
@@ -95,7 +89,6 @@ const expectFocusOn = (title: string, section?: string) =>
     if (section !== undefined)
       expect(screen.getByTestId(section).contains(document.activeElement)).toBe(true);
   });
-/** 包 `act`：讓 React 把排著的重繪做完，不然「什麼都沒發生」的斷言可能跑在重繪前面。 */
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
 
 describe('換區之後焦點跟著那一列', () => {

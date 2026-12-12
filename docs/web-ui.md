@@ -423,10 +423,12 @@
 - **只在 hover 出現的控制項，鍵盤聚焦時與觸控裝置上也要出現**：`group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100`。例：附件的移除鈕（`features/attachments/rail.tsx`，`composer-attachments.test.tsx` 釘住）。
   - vendor 元件寫死的 `lg:opacity-0` 用覆寫檔的 `@media (hover: none)` 蓋（會話列的「⋯」，vendor README 本地修改第 90 條）。
 - **左側欄的會話列**（`features/threads/list.tsx`）：
-  - 目前這條是 `aria-current="page"`，不停用、停得上焦點；按它不換會話（手機抽屜照收）。
-  - 釘選、取消釘選、封存、取消封存讓那一列換區，成功後焦點落在移過去那一列的「⋯」；封存時「已封存」跟著展開。人已經走到別處就不搶。
-  - 開關鈕帶 `aria-expanded`；搜尋框在 `role="search"` 裡；「載入更多」讀取中用 `aria-disabled`，焦點留在鈕上。
+  - 目前這條是 `aria-current="page"`，不停用、停得上焦點。按它不換會話，手機抽屜照收（`app-sidebar.tsx`）。
+  - 釘選、取消釘選、封存、取消封存讓那一列換區。成功後焦點落在移過去那一列的「⋯」；那一列沒畫出來（組內第 50 條之後、還沒按「顯示更多」露出）就落在搜尋框。封存成功時「已封存」跟著展開。
+  - 只在焦點掉到清單的祖先（body、抽屜）或還在收掉的確認框裡時接手。人已經走到別處就不搶。
+  - 搜尋框在 `role="search"` 裡；「載入更多」讀取中用 `aria-disabled`，焦點留在鈕上。
   - `list.a11y.test.tsx` 守著。
+- 左側欄的開關鈕（`app/App.tsx` 的 `LeftSidebarTrigger`）帶 `aria-expanded`，`app/App.threads.test.tsx` 守著。
 - **單選自動跳只認指標選取**（滑鼠、觸控、VoiceOver 點兩下）。鍵盤改選取不跳，要按 Enter。說明補一句告知（WCAG 3.2.2）。
 - **Enter 送出要排除輸入法組字**：自己接 Enter 的輸入框（輸入框、送出佇列、重新命名）送出前，確認 `event.isComposing` 與 `event.keyCode === 229` 都不成立。注音、拼音的選字 Enter 不算送出。Safari 會先送 `compositionend`，再送確認用的 Enter；只看 `isComposing` 會漏掉。
 

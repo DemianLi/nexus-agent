@@ -404,7 +404,7 @@ export function App({
   );
 }
 
-/** 左側欄開關鈕，帶 `aria-expanded`。ghost 鈕在展開時會上底色，這顆蓋掉：外觀不變，hover 照舊。 */
+/** ghost 鈕在展開時會上底色，這顆蓋掉：外觀不變，hover 照舊。 */
 function LeftSidebarTrigger() {
   const { isMobile, openMobile, state } = useSidebar();
   return (
@@ -819,7 +819,6 @@ function ConversationView({
         style={{ flexBasis: 480 }}
       >
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2">
-          {/* 觸控目標 44px，1024 以上回到 36（§9）。四顆都用 SG 36px 圖示鈕（`icon-lg`）的 `rounded-md`；側欄鈕、主題鈕與登出鈕是 `icon-sm`、自帶 `rounded-sm`，靠這裡蓋掉。 */}
           <LeftSidebarTrigger />
           {/* 換字不做動效（Q4）；截斷時 `title` 帶全文。 */}
           <h1 className="min-w-0 flex-1 truncate text-body font-medium" title={heading}>
