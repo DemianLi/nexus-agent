@@ -1580,7 +1580,6 @@ packages:
   a@1.0.0:
     resolution: {integrity: sha512-BBBB}
 `;
-  // pnpm 12 經由 `packageManager` 宣告時，lockfile 前面多一份 boot document。
   const withBoot = `---
 lockfileVersion: '9.0'
 

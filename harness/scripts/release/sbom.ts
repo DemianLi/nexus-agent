@@ -167,7 +167,7 @@ export function lockfileIntegrities(text: string): Map<string, string> {
 /**
  * 產物閉包的版本要跟 repo 的 `pnpm-lock.yaml` 一致（#3983）：閉包裡實際裝了的每一顆外部套件（{@link listInstalledPackages}），
  * `name@version` 都要是 repo lockfile `packages:` 的一個鍵；`required` 列的套件一定要在閉包裡，而且同樣對得上。
- * 我們自己的套件（`@nexus/*`）lockfile 不記版本，不比。CI 測的是 repo lockfile 的版本，deploy 漂了版，出貨的就不是測過的那一份。
+ * 我們自己的套件（`@nexus/*`）lockfile 不記版本，不比。
  *
  * @param installed - 閉包裡裝了的 `name@version`。
  * @param repoLockfile - repo `pnpm-lock.yaml` 的原文。

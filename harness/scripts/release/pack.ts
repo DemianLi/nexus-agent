@@ -30,7 +30,7 @@
  * Linux 上沒給就停；其他平台不收。
  *
  * 用法：`pnpm run release:pack [--out <目錄>] [--skip-build] [--spawner <目錄>]`。本機跑完會用 `pnpm install --offline --frozen-lockfile`
- * 把開發相依還原（pnpm 10 的 legacy deploy 實測會動到本機 `node_modules`；12 的標準 deploy 沒在本機驗過，照樣還原）；CI（`CI=true`）是用過即丟的 checkout，不還原。
+ * 把開發相依還原；CI（`CI=true`）是用過即丟的 checkout，不還原。
  *
  * @module
  */
