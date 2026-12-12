@@ -421,6 +421,7 @@
 - **動作用 `<button>`、換網址的導覽用 `<a href>`**。切會話是動作（網址不帶對話，見 §15），用按鈕（`features/transcript/session-reference.tsx`）。markdown 的連結是 `<a>`。
 - **只在 hover 出現的控制項，鍵盤聚焦時與觸控裝置上也要出現**：`group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100`。例：附件的移除鈕（`features/attachments/rail.tsx`，`composer-attachments.test.tsx` 釘住）。
 - **單選自動跳只認指標選取**（滑鼠、觸控、VoiceOver 點兩下）。鍵盤改選取不跳，要按 Enter。說明補一句告知（WCAG 3.2.2）。
+- **Enter 送出要排除輸入法組字**：自己接 Enter 的輸入框（輸入框、送出佇列、重新命名）送出前，確認 `event.isComposing` 與 `event.keyCode === 229` 都不成立。注音、拼音的選字 Enter 不算送出。Safari 會先送 `compositionend`，再送確認用的 Enter；只看 `isComposing` 會漏掉。
 
 **螢幕閱讀器**
 - 面板出現不另開 live region，由狀態列（`role="status"`）唸。
