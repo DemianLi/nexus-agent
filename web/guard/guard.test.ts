@@ -887,7 +887,7 @@ describe('Windows 高對比：每個測試頁（#2796）', () => {
     "[data-slot='tooltip-content']",
     "[data-slot='card']",
     "[data-slot='composer']",
-    "[data-slot='sidebar-menu-button'][data-active]:disabled",
+    "[data-slot='sidebar-menu-button'][aria-current]",
     ':focus-visible',
     ':has(:focus-visible)',
   ].join(',');
@@ -1016,7 +1016,7 @@ describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (th
       "[data-slot='dropdown-menu-trigger'][data-popup-open]": '2px',
       "[data-slot='composer']": '1px',
     },
-    'thread-statuses': { "[data-slot='sidebar-menu-button'][data-active]:disabled": '2px' },
+    'thread-statuses': { "[data-slot='sidebar-menu-button'][aria-current]": '2px' },
   };
 
   const outlines = (page: Page, selectors: string[]) =>
@@ -1041,16 +1041,14 @@ describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (th
   });
 
   test('目前這條會話不畫成停用：不變淡，字色跟其他會話列一樣', async () => {
-    const current = "[data-slot='sidebar-menu-button'][data-active]:disabled";
+    const current = "[data-slot='sidebar-menu-button'][aria-current]";
     const page = await openOverlay('thread-statuses', theme, {
       forcedColors: true,
       marks: { [current]: {} },
     });
     const look = await page.evaluate((selector) => {
       const el = document.querySelector(selector);
-      const other = document.querySelector(
-        "[data-slot='sidebar-menu-button']:not([data-active]):not(:disabled)",
-      );
+      const other = document.querySelector("[data-slot='sidebar-menu-button']:not([data-active])");
       if (el === null || other === null) return null;
       const colors = [el, ...el.querySelectorAll('*')].map((node) => getComputedStyle(node).color);
       return {

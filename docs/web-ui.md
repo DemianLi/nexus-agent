@@ -403,7 +403,7 @@
 **Windows 高對比**（`forced-colors: active`）
 - 高對比下，瀏覽器把底色換成系統色，拿掉陰影與 `backdrop-filter`。**只靠半透明底色表示的選取、只靠陰影或玻璃邊的面，要補系統色的外框**：選取 2px `Highlight`，面 1px `CanvasText`，畫在裡面、不佔版面。
 - 現在補的：command 鍵盤走到的那一項、被定位的訊息、開著的選單 Trigger、目前這條會話；dialog、alert-dialog、sheet、tooltip、card、輸入框。
-- 目前這條會話是停用的按鈕。高對比下它換回按鈕字色、不變淡：它是選取中，不是不能用。
+- 目前這條會話帶 `aria-current`，走下面通用的選取規則。
 - 規則在 `web/src/styles/solid-glass.overrides.css` 的 `@media (forced-colors: active)`（vendor README 本地修改第 85 條），`solid-glass-overrides.test.ts` 與 `guard/` 守著。測試量的是 Chrome 模擬的高對比；真的 Windows 高對比沒有留在 CI 裡，也沒有人在 Windows 桌面版上逐頁看過。
 - **沒選中的不畫外框**：Tailwind 的 `outline-hidden` 在高對比下會畫一圈 2px 的外框，vendor 無條件掛在選單項、指令項、側欄列上。覆寫檔把它拿掉，外框只留給選取、面與焦點。選取的外框不能超出會裁切的祖先：捲動清單裡的選中項往內畫。`guard/` 兩條都量。
 - **高對比是門檻**：
@@ -421,6 +421,14 @@
 - 提問面板留 primitive 內建，加數字鍵 1–9，**Esc＝收起**（不是停止）。
 - **動作用 `<button>`、換網址的導覽用 `<a href>`**。切會話是動作（網址不帶對話，見 §15），用按鈕（`features/transcript/session-reference.tsx`）。markdown 的連結是 `<a>`。
 - **只在 hover 出現的控制項，鍵盤聚焦時與觸控裝置上也要出現**：`group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100`。例：附件的移除鈕（`features/attachments/rail.tsx`，`composer-attachments.test.tsx` 釘住）。
+  - vendor 元件寫死的 `lg:opacity-0` 用覆寫檔的 `@media (hover: none)` 蓋（會話列的「⋯」，vendor README 本地修改第 90 條）。
+- **左側欄的會話列**（`features/threads/list.tsx`）：
+  - 目前這條是 `aria-current="page"`，不停用、停得上焦點。按它不換會話，手機抽屜照收（`app-sidebar.tsx`）。
+  - 釘選、取消釘選、封存、取消封存讓那一列換區。成功後焦點落在移過去那一列的「⋯」；那一列沒畫出來（組內第 50 條之後、還沒按「顯示更多」露出）就落在搜尋框。封存成功時「已封存」跟著展開。
+  - 只在焦點掉到清單的祖先（body、抽屜）或還在收掉的確認框裡時接手。人已經走到別處就不搶。
+  - 搜尋框在 `role="search"` 裡；「載入更多」讀取中用 `aria-disabled`，焦點留在鈕上。
+  - `list.a11y.test.tsx` 守著。
+- 左側欄的開關鈕（`app/App.tsx` 的 `LeftSidebarTrigger`）帶 `aria-expanded`，`app/App.threads.test.tsx` 守著。
 - **單選自動跳只認指標選取**（滑鼠、觸控、VoiceOver 點兩下）。鍵盤改選取不跳，要按 Enter。說明補一句告知（WCAG 3.2.2）。
 - **Enter 送出要排除輸入法組字**：自己接 Enter 的輸入框（輸入框、送出佇列、重新命名）送出前，確認 `event.isComposing` 與 `event.keyCode === 229` 都不成立。注音、拼音的選字 Enter 不算送出。Safari 會先送 `compositionend`，再送確認用的 Enter；只看 `isComposing` 會漏掉。
 
@@ -494,7 +502,7 @@
 - 側欄不寫 cookie。
 - **右側欄**（`app/right-sidebar/right-sidebar.tsx`）：
   - 一格停靠＋分頁，住著改動比對與交付預覽。不做分格、浮窗、拖放、復原。開關鈕在會話標頭那一列的右端。
-  - 1024 以上停靠：會話區讓出寬度，左緣可以拖寬。會話區至少 480，面板至少 320。
+  - 1024 以上停靠：會話區讓出寬度，左緣可以拖寬。只有主鍵開始拖動；失去 pointer capture 就收尾。會話區至少 480，面板至少 320。
   - 把手是 `role="separator"`，停得上焦點。鍵盤 ← → 每次 16px（← 變寬），Home 到最窄，End 到最寬。
   - 1024 寬、左側欄展開時，兩個下限放不下：面板先縮到 320，再輪到會話區讓。
   - 停靠時 Esc 不做事。

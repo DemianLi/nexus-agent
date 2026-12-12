@@ -1119,12 +1119,11 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量會話清單的狀態（#16
         viewport,
         clock: THREAD_CLOCK,
         marks: {
-          // 目前這條是 disabled（整列 opacity 0.5），對比門檻不管停用的元件，只量能點的列。
-          [`${ROW}:not([disabled]) [data-testid="thread-title-text"]`]: {
+          [`${ROW} [data-testid="thread-title-text"]`]: {
             'data-guard-text': 'title',
           },
-          [`${ROW}:not([disabled]) [data-testid="thread-time"]`]: { 'data-guard-text': 'time' },
-          [`${ROW}:not([disabled])`]: { 'data-guard-focus': 'row' },
+          [`${ROW} [data-testid="thread-time"]`]: { 'data-guard-text': 'time' },
+          [ROW]: { 'data-guard-focus': 'row' },
         },
       });
       const key = `thread-statuses:${theme}:${viewport.width}`;
@@ -1137,6 +1136,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量會話清單的狀態（#16
         'row-3',
         'row-4',
         'row-5',
+        'row-6',
       ]);
       expectFocus(focus, key);
 

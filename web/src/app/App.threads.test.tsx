@@ -545,8 +545,11 @@ describe('以前的會話', () => {
     expect(list.textContent).toContain('1 份無法顯示');
     expect(reads).toBe(1);
 
-    fireEvent.click(screen.getByRole('button', { name: '開關側欄' }));
+    const toggle = screen.getByRole('button', { name: '開關側欄' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(toggle);
     await waitFor(() => expect(screen.queryByRole('group', { name: '以前的會話' })).toBeNull());
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(reads).toBe(1);
     // 收起來只是推到畫面外：整條 inert，Tab 才不會走進去。
     expect(
@@ -747,8 +750,9 @@ describe('以前的會話', () => {
       await menuOf(list, UNTITLED_THREAD_LABEL);
       choose('封存');
       const archived = await screen.findByTestId('thread-archived');
-      expect(within(archived).getByRole('button', { name: '已封存（1）' })).toBeTruthy();
-      fireEvent.click(within(archived).getByRole('button', { name: '已封存（1）' }));
+      expect(
+        within(archived).getByRole('button', { name: '已封存（1）' }).getAttribute('aria-expanded'),
+      ).toBe('true');
       await menuOf(list, UNTITLED_THREAD_LABEL);
       choose('取消封存');
       await waitFor(() => expect(screen.queryByTestId('thread-archived')).toBeNull());
@@ -813,11 +817,6 @@ describe('以前的會話', () => {
       expect(screen.queryByTestId('thread-pinned')).toBeNull();
       expect(server.state.pinned).toEqual([]);
       // 取消封存：server 不會把它放回釘選，畫面也不放回去。
-      fireEvent.click(
-        within(await screen.findByTestId('thread-archived')).getByRole('button', {
-          name: '已封存（1）',
-        }),
-      );
       await menuOf(list, UNTITLED_THREAD_LABEL);
       choose('取消封存');
       await waitFor(() => expect(screen.queryByTestId('thread-archived')).toBeNull());
@@ -924,8 +923,9 @@ describe('以前的會話', () => {
         expect(
           within(await openList())
             .getByText(UNTITLED_THREAD_LABEL)
-            .closest('button')?.disabled,
-        ).toBe(true),
+            .closest('button')
+            ?.getAttribute('aria-current'),
+        ).toBe('page'),
       );
       const list = await openList();
       await menuOf(list, UNTITLED_THREAD_LABEL);
@@ -934,14 +934,12 @@ describe('以前的會話', () => {
       expect(within(banner).getByText('此會話已封存')).toBeTruthy();
       expect(server.calls).toContain('archive 目標那條');
       // 還在同一條：那一列仍是目前這條，只是移到了「已封存」。
-      fireEvent.click(
-        within(screen.getByTestId('thread-archived')).getByRole('button', { name: '已封存（1）' }),
-      );
       expect(
         within(screen.getByTestId('thread-archived'))
           .getByText(UNTITLED_THREAD_LABEL)
-          .closest('button')?.disabled,
-      ).toBe(true);
+          .closest('button')
+          ?.getAttribute('aria-current'),
+      ).toBe('page');
     });
 
     it('刪掉目前這條：跳到新對話；從最近刪除復原，那一列回到清單（#2958）', async () => {
@@ -953,8 +951,9 @@ describe('以前的會話', () => {
         expect(
           within(await openList())
             .getByText(UNTITLED_THREAD_LABEL)
-            .closest('button')?.disabled,
-        ).toBe(true),
+            .closest('button')
+            ?.getAttribute('aria-current'),
+        ).toBe('page'),
       );
       expect(stored()).toBe('目標那條');
       await menuOf(await openList(), UNTITLED_THREAD_LABEL);
@@ -1096,8 +1095,10 @@ describe('以前的會話', () => {
     const fake = fakeClient([]);
     render(<App client={listing(fake, async () => ({ kind: 'ok', result: LISTED }))} />);
     const trigger = screen.getByRole('button', { name: '開關側欄' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(trigger);
     const drawer = await screen.findByRole('dialog', { name: '側欄' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
     await within(drawer).findByRole('button', { name: /幫我改登入頁/ });
     expect(await axeViolations(document.body)).toEqual([]);
 
@@ -1106,7 +1107,7 @@ describe('以前的會話', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it('目前這條在清單上按不下去（靠高亮與停用，不另寫字）', async () => {
+  it('目前這條標 aria-current、不停用（靠高亮，不另寫字）', async () => {
     setSeq(0);
     localStorage.setItem(REMEMBERED_THREAD_KEY, JSON.stringify({ threadId: '目標那條' }));
     const fake = fakeClient([]);
@@ -1116,7 +1117,8 @@ describe('以前的會話', () => {
       name: new RegExp(UNTITLED_THREAD_LABEL.replace(/[()（）]/g, '.')),
     })) as HTMLButtonElement;
     expect(current.textContent).not.toContain('目前這條');
-    expect(current.disabled).toBe(true);
+    expect(current.getAttribute('aria-current')).toBe('page');
+    expect(current.disabled).toBe(false);
   });
 
   it.each([
@@ -1450,7 +1452,7 @@ describe.each([false, true])('側欄的即時狀態（StrictMode：%s）', (stri
 
     fireEvent.click(target);
     const current = await rowOf('寫測試');
-    await waitFor(() => expect(current).toHaveProperty('disabled', true));
+    await waitFor(() => expect(current).toHaveProperty('ariaCurrent', 'page'));
     expect(statusOf(current)).toBeNull();
 
     feed.line().push({ type: 'status', threadId: 'b', running: true });
@@ -1471,7 +1473,7 @@ describe.each([false, true])('側欄的即時狀態（StrictMode：%s）', (stri
     const opened = feed.opened();
 
     fireEvent.click(await rowOf('寫測試'));
-    await waitFor(async () => expect(await rowOf('寫測試')).toHaveProperty('disabled', true));
+    await waitFor(async () => expect(await rowOf('寫測試')).toHaveProperty('ariaCurrent', 'page'));
     expect(statusOf(await rowOf('跑腿'))).toBe('completed');
     expect(feed.opened()).toBe(opened);
   });
@@ -2234,7 +2236,7 @@ describe('會話標題（#655）', () => {
     // 分頁標題在 effect 裡設，比標頭晚一拍。
     await waitFor(() => expect(document.title).toBe('幫我修登入 — nexus-agent'));
     const current = within(list).getByRole('button', { name: /幫我修登入/ });
-    expect(current).toHaveProperty('disabled', true);
+    expect(current).toHaveProperty('ariaCurrent', 'page');
     expect(list.textContent).not.toContain(BLANK_THREAD_LABEL);
 
     // #650：模型產生的標題可能在這一輪收完、閒著的時候才推來，照樣換；搜尋吃得到新標題。
@@ -2296,8 +2298,8 @@ describe('會話標題（#655）', () => {
 
     await waitFor(() =>
       expect(within(list).getByRole('button', { name: /幫我修登入/ })).toHaveProperty(
-        'disabled',
-        true,
+        'ariaCurrent',
+        'page',
       ),
     );
   });
@@ -2395,8 +2397,8 @@ describe('會話標題（#655）', () => {
 
     await waitFor(() =>
       expect(within(list).getByRole('button', { name: /幫我修登入/ })).toHaveProperty(
-        'disabled',
-        true,
+        'ariaCurrent',
+        'page',
       ),
     );
     await new Promise((resolve) => setTimeout(resolve, 200));

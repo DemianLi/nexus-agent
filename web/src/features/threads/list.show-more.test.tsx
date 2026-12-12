@@ -91,13 +91,13 @@ describe('時間組', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: /^會話 11/ }));
   });
 
-  it('新露出的第一列是目前這條（按不了）：焦點落在它的「⋯」', () => {
+  it('新露出的第一列是目前這條：焦點落在它本身', () => {
     // 排在 50 條以內的目前這條會被自動延伸包住，不會在新露出的那一批開頭；第 51 條不會，10 → 30 → 50 → 70 的第三次就露出它。
     renderList({ items: threads(80), current: 't51', manage: fakeManagement() });
     fireEvent.click(moreIn(today())!);
     fireEvent.click(moreIn(today())!);
     fireEvent.click(moreIn(today())!);
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('「會話 51」的選項');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^會話 51/ }));
   });
 
   it('第 40 條在執行中：不用按就看得到；第 60 條在執行中：要按才看得到', () => {
@@ -207,7 +207,7 @@ describe('server 上還有沒載的（#725）', () => {
   }
   const loadMore = () => screen.queryByTestId('thread-load-more');
 
-  it('時間組最後有「載入更多」，按了叫 loadMore；載入中字不換、按不了、旁邊畫點', () => {
+  it('時間組最後有「載入更多」，按了叫 loadMore；載入中字不換、aria-disabled、旁邊畫點', () => {
     let calls = 0;
     const first = renderPaged({ loadMore: () => void (calls += 1) });
     fireEvent.click(loadMore()!);
@@ -217,7 +217,7 @@ describe('server 上還有沒載的（#725）', () => {
     renderPaged({ loadingMore: true });
     expect(loadMore()?.textContent).toBe('載入更多');
     expect(loadMore()!.querySelector('[style]')).not.toBeNull();
-    expect(loadMore()).toHaveProperty('disabled', true);
+    expect(loadMore()!.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('搜尋時不畫按鈕，標題改問 server，問到的併進清單', async () => {

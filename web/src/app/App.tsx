@@ -85,7 +85,7 @@ import {
 import { useSubagentControl, TodoPanel } from '@/features/tool';
 import { ThemeToggle } from '@/app/theme-toggle';
 import { Toaster } from '@/components/ui/sonner';
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
+import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { SkipLink } from '@/shared/blocks/skip-link';
 import { useConversation } from '@/shared/connection/use-conversation';
 import { THREAD_DELETED_TEXT } from '@/shared/connection/refusal-text';
@@ -401,6 +401,17 @@ export function App({
       {/* 核准面板沒有出路時的「停止這一輪」（#408）講一聲。主題跟著切換鈕走。 */}
       <Toaster theme={theme} position="top-center" />
     </SidebarProvider>
+  );
+}
+
+/** ghost 鈕在展開時會上底色，這顆蓋掉：外觀不變，hover 照舊。 */
+function LeftSidebarTrigger() {
+  const { isMobile, openMobile, state } = useSidebar();
+  return (
+    <SidebarTrigger
+      aria-expanded={isMobile ? openMobile : state === 'expanded'}
+      className="size-11 rounded-md aria-expanded:bg-transparent aria-expanded:hover:bg-muted lg:size-9 dark:aria-expanded:hover:bg-muted/50"
+    />
   );
 }
 
@@ -808,8 +819,7 @@ function ConversationView({
         style={{ flexBasis: 480 }}
       >
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2">
-          {/* 觸控目標 44px，1024 以上回到 36（§9）。四顆都用 SG 36px 圖示鈕（`icon-lg`）的 `rounded-md`；側欄鈕、主題鈕與登出鈕是 `icon-sm`、自帶 `rounded-sm`，靠這裡蓋掉。 */}
-          <SidebarTrigger className="size-11 rounded-md lg:size-9" />
+          <LeftSidebarTrigger />
           {/* 換字不做動效（Q4）；截斷時 `title` 帶全文。 */}
           <h1 className="min-w-0 flex-1 truncate text-body font-medium" title={heading}>
             {heading}

@@ -172,6 +172,8 @@ export function ThreadList({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [deletedOpen, setDeletedOpen] = useState(false);
+  const [focusRequest, setFocusRequest] = useState<{ readonly threadId: string } | null>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
   // 打開「已封存」：封存的那幾條照 id 補齊，不只畫載到的那幾頁裡的。
   const archivedIds = management?.archivedIds;
   useEffect(() => {
@@ -280,20 +282,46 @@ export function ThreadList({
   useLayoutEffect(() => {
     latest.current = { onPick, management };
   });
+  useEffect(() => {
+    const group = groupRef.current;
+    if (focusRequest === null || group === null) return;
+    const focused = document.activeElement;
+    const focusLostWithRow =
+      focused === null ||
+      focused.contains(group) ||
+      focused.closest('[role="alertdialog"]') !== null;
+    if (!focusLostWithRow) return;
+    const row = Array.from(group.querySelectorAll('[data-thread-id]')).find(
+      (element) => element.getAttribute('data-thread-id') === focusRequest.threadId,
+    );
+    const target = row?.querySelector<HTMLElement>('[data-sidebar="menu-action"]');
+    (target ?? searchRef.current)?.focus();
+  }, [focusRequest]);
   const [menuHandle] = useState(createRowMenuHandle);
   const pick = useCallback((threadId: string) => latest.current.onPick(threadId), []);
-  const menuActions = useMemo<RowMenuActions>(
-    () => ({
-      onPin: (id) => latest.current.management!.onPin(id),
-      onUnpin: (id) => latest.current.management!.onUnpin(id),
-      onArchive: (id, options) => latest.current.management!.onArchive(id, options),
-      onUnarchive: (id) => latest.current.management!.onUnarchive(id),
+  const menuActions = useMemo<RowMenuActions>(() => {
+    const follow = <T,>(threadId: string, result: Promise<T>, onMoved?: () => void) => {
+      void result.then(
+        (answer) => {
+          if (answer !== undefined) return;
+          onMoved?.();
+          setFocusRequest({ threadId });
+        },
+        () => undefined,
+      );
+      return result;
+    };
+    return {
+      onPin: (id) => follow(id, latest.current.management!.onPin(id)),
+      onUnpin: (id) => follow(id, latest.current.management!.onUnpin(id)),
+      onArchive: (id, options) =>
+        follow(id, latest.current.management!.onArchive(id, options), () => setArchivedOpen(true)),
+      onUnarchive: (id) => follow(id, latest.current.management!.onUnarchive(id)),
       onRename: (id) => setRenamingId(id),
       onDelete: (id) =>
         latest.current.management?.deletion?.onDelete(id) ?? Promise.resolve(undefined),
-    }),
-    [],
-  );
+    };
+  }, []);
   const commitRename = useCallback(async (threadId: string, title: string) => {
     const failure = await latest.current.management!.onRename(threadId, title);
     if (failure === undefined) setRenamingId(null);
@@ -314,12 +342,15 @@ export function ThreadList({
     [needle],
   );
   const mustShow = useCallback(
-    (item: ThreadSummary) => item.threadId === currentThreadId || statusOf(item) !== undefined,
-    [currentThreadId, statusOf],
+    (item: ThreadSummary) =>
+      item.threadId === currentThreadId ||
+      item.threadId === focusRequest?.threadId ||
+      statusOf(item) !== undefined,
+    [currentThreadId, focusRequest, statusOf],
   );
 
   return (
-    <SidebarGroup role="group" aria-labelledby={labelId} className="text-body">
+    <SidebarGroup ref={groupRef} role="group" aria-labelledby={labelId} className="text-body">
       {/* 群組的名稱只給報讀器：它就是整個側欄的清單，畫面上的標題只重述面板（#3038 第 4 項）。 */}
       <span id={labelId} className="sr-only">
         以前的會話
@@ -350,7 +381,7 @@ export function ThreadList({
               {/* 有字才有 ×（#1307，比對文件 C6）：按下清空、焦點留在搜尋框，接著打字。Esc 照舊也是清空。
                   瀏覽器自己的 search 清除鈕藏起來：它沒有名字、Tab 走不到，兩顆 × 並排也不對。 */}
               {/* 放大鏡講「這是搜尋」；伺服器還沒回過一次內容搜尋（`on`）時提示字寫「搜尋標題」（#3038 第 6 項）。圖示同 SG `command` 的搜尋框。 */}
-              <div className="relative mb-1">
+              <div role="search" className="relative mb-1">
                 <Search
                   aria-hidden
                   className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 opacity-50"
@@ -552,9 +583,11 @@ function ThreadGroupList({
         <Button
           type="button"
           variant="ghost"
-          className="text-muted-foreground mt-1 h-11 w-full justify-start px-2 text-ui font-normal lg:h-8"
-          disabled={more.loading}
-          onClick={more.onLoad}
+          className="text-muted-foreground mt-1 h-11 w-full justify-start px-2 text-ui font-normal aria-disabled:pointer-events-none aria-disabled:opacity-50 lg:h-8"
+          aria-disabled={more.loading}
+          onClick={() => {
+            if (!more.loading) more.onLoad();
+          }}
           data-testid="thread-load-more"
         >
           載入更多
@@ -608,11 +641,6 @@ function BucketGroup({
   );
 }
 
-/**
- * 一組的列，先畫前幾條，組尾「顯示更多（還有 N 條）」（`show-more.ts`）。
- *
- * 按下後焦點移到新露出的列裡第一顆可按的鈕，鍵盤與報讀器不用回頭找（會話列是它本身，目前這條落在「⋯」；最近刪除的列是「復原」），沒有就往下找。
- */
 function LimitedRows<T>({
   items,
   mustShow,
@@ -807,12 +835,12 @@ const ThreadRow = memo(function ThreadRow({
   const text = status === undefined ? undefined : ROW_STATUS_TEXT[status];
   return (
     // 分叉來的那一條記著來源：畫面上不講（同 dsh），只留在屬性上。
-    <SidebarMenuItem data-parent-thread-id={item.parentThreadId}>
+    <SidebarMenuItem data-thread-id={item.threadId} data-parent-thread-id={item.parentThreadId}>
       {/* 觸控目標 44px，1024 以上回到 36（§9）。 */}
       <SidebarMenuButton
         type="button"
         isActive={current}
-        disabled={current}
+        aria-current={current ? 'page' : undefined}
         onClick={() => onPick(item.threadId)}
         className={cn(
           'h-auto min-h-11 items-stretch gap-2.5 lg:min-h-9',
@@ -839,7 +867,6 @@ const ThreadRow = memo(function ThreadRow({
               {text.label}
             </span>
           )}
-          {/* 目前這一列靠高亮與停用表達，不另寫字。空白的那一列不帶時間：它的時間是建立時間，不是誰說過話。 */}
           {!item.blank && (
             <span
               className="text-muted-foreground w-full truncate text-tip"
