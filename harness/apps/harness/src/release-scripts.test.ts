@@ -43,6 +43,7 @@ import {
   pruneThirdPartyMaps,
   pruneUnlinkedStoreEntries,
   removeSelfLink,
+  removeWorkspaceManifest,
   shippedNames,
   walkInstalledGraph,
 } from '../../../scripts/release/payload.js';
@@ -52,6 +53,8 @@ import {
   integrityToHashes,
   licenseProblems,
   listInstalledPackages,
+  lockfileIntegrities,
+  lockfileVersionProblems,
   npmPurl,
   renderSbom,
   repoLicense,
@@ -77,6 +80,7 @@ import {
   spawnerLockedCrates,
 } from '../../../scripts/release/spawner.js';
 import { assertInputMatches } from '../../../scripts/release/version.js';
+import { parseLockfile } from '../../../scripts/workspace-packages.js';
 import {
   attachedSbomProblems,
   checksumProblems,
@@ -356,6 +360,13 @@ describe('產物樹的內容檢查', () => {
     expect(collectPayloadViolations(root, options)).toEqual([]);
   });
 
+  it('pack 拿掉 deploy 寫進產物根的 pnpm-workspace.yaml 之後就合格；沒有時不動（#3983）', () => {
+    writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages: []');
+    expect(removeWorkspaceManifest(root)).toBe(true);
+    expect(collectPayloadViolations(root, options)).toEqual([]);
+    expect(removeWorkspaceManifest(root)).toBe(false);
+  });
+
   it('產物 manifest 就是 harness/apps/harness/package.json，它宣告 MIT', () => {
     const manifest = JSON.parse(
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
@@ -402,6 +413,11 @@ describe('產物樹的內容檢查', () => {
     ['缺入口', () => rmSync(join(root, 'lib/serve.js')), /lib\/serve\.js/u],
     ['缺出貨清單', () => rmSync(join(root, 'cordis.yml')), /cordis\.yml/u],
     ['產物根有 src/', () => mkdirSync(join(root, 'src')), /不收 src/u],
+    [
+      '產物根有 deploy 寫的 pnpm-workspace.yaml',
+      () => writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages: []'),
+      /^pnpm-workspace\.yaml 產物根不收 workspace 設定檔/mu,
+    ],
     [
       'workspace 套件帶 src/',
       () =>
@@ -1549,6 +1565,64 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
     writeFileSync(join(root, SBOM_FILE), '{"a":2}\n');
     expect(attachedSbomProblems(tarball, root)).toEqual([
       `nexus-agent-1.0.0-linux-x64.cdx.json 與產物裡的 ${SBOM_FILE} 不同`,
+    ]);
+  });
+});
+
+describe('lockfile 的讀法與產物版本一致性（#3983）', () => {
+  const body = `lockfileVersion: '9.0'
+
+packages:
+
+  '@langchain/core@1.2.9':
+    resolution: {integrity: sha512-AAAA}
+
+  a@1.0.0:
+    resolution: {integrity: sha512-BBBB}
+`;
+  const withBoot = `---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.29.0
+        version: 12.29.0
+
+---
+${body}`;
+
+  it('只有一份文件時就是它；前面多一份 boot document 時取最後一份；空檔是 null', () => {
+    expect(Object.keys((parseLockfile(body) as { packages: object }).packages)).toEqual([
+      '@langchain/core@1.2.9',
+      'a@1.0.0',
+    ]);
+    expect(parseLockfile(withBoot)).toEqual(parseLockfile(body));
+    expect(parseLockfile('')).toBeNull();
+  });
+
+  it('閉包 lockfile 帶 boot document 照樣讀得到 integrity', () => {
+    expect([...lockfileIntegrities(withBoot).keys()]).toEqual(['@langchain/core@1.2.9', 'a@1.0.0']);
+  });
+
+  it('閉包的版本都在 repo lockfile、點名的套件在閉包裡：不報', () => {
+    const installed = new Set(['@nexus/harness@1.0.0', '@langchain/core@1.2.9', 'a@1.0.0']);
+    expect(lockfileVersionProblems(installed, withBoot, ['@langchain/core'])).toEqual([]);
+  });
+
+  it('deploy 漂版：閉包裡的版本 repo lockfile 沒有就報', () => {
+    const installed = new Set(['@nexus/harness@1.0.0', '@langchain/core@1.2.18', 'a@1.0.0']);
+    expect(lockfileVersionProblems(installed, body, ['@langchain/core'])).toEqual([
+      '閉包裡的 @langchain/core@1.2.18 不在 repo 的 pnpm-lock.yaml',
+    ]);
+  });
+
+  it('點名的套件不在閉包裡就報，不靜靜放過', () => {
+    const installed = new Set(['@nexus/harness@1.0.0', 'a@1.0.0']);
+    expect(lockfileVersionProblems(installed, body, ['@langchain/core'])).toEqual([
+      '閉包裡沒有 @langchain/core，版本一致性點名要驗它',
     ]);
   });
 });

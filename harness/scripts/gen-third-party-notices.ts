@@ -50,7 +50,7 @@ import {
   spawnerCrateProblems,
   spawnerLockedCrates,
 } from './release/spawner.js';
-import { ROOT, parseYaml, workspaceMemberGlobs } from './workspace-packages.js';
+import { ROOT, parseLockfile, workspaceMemberGlobs } from './workspace-packages.js';
 
 export const OUT = 'THIRD_PARTY_NOTICES.md';
 
@@ -618,7 +618,7 @@ ${blocks.join('\n')}`;
  * 從 `licenses/` 複製進產物。
  */
 function renderLibvips(): string {
-  const lock = parseYaml(readFileSync(join(ROOT, 'pnpm-lock.yaml'), 'utf8')) as {
+  const lock = parseLockfile(readFileSync(join(ROOT, 'pnpm-lock.yaml'), 'utf8')) as {
     packages?: Record<string, unknown>;
   };
   const version = Object.keys(lock.packages ?? {})
