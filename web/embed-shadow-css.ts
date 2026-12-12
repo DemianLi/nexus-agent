@@ -58,7 +58,7 @@ const INLINE_MODULE = /^export default (".*");?\s*$/su;
  * embed 建置用的外掛：
  *
  * - 每個 `?inline` 的 CSS 模組改寫成 {@link ShadowCss}，預設匯出 `shadow`、另外匯出 `documentCss`；
- * - 元件裡直接 `import` 的 CSS（`markdown-text.tsx` 的 KaTeX）換成空模組：那種 import 只會產出一個沒人載入的 `.css` 檔，
+ * - 元件裡直接 `import` 的 CSS（`shared/markdown/katex.tsx` 的 KaTeX）換成空模組：那種 import 只會產出一個沒人載入的 `.css` 檔，
  *   embed 的入口另外用 `?inline` 收它；
  * - 產物裡出現任何 `.css` 檔就讓建置失敗：那表示有一份樣式沒進到 shadow root。
  */

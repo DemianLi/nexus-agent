@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { MarkdownText } from '@/shared/markdown/text';
 import { mathCompatibility } from '@/shared/markdown/math-compatibility';
+import { warmKatex } from '@/test/warm-deferred';
+
+warmKatex();
 
 /**
  * TeX。案例照 dsh `ui-primitives/tests/markdown.client.spec.tsx` 與 `markdown-incremental.client.spec.tsx`

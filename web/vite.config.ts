@@ -6,6 +6,7 @@ import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
 import tsconfigPaths from 'vite-tsconfig-paths';
 
+import { bundleBudget } from './bundle-budget';
 import { fontLicenses } from './font-licenses';
 import { RESOLVE_ALIAS } from './resolve-alias';
 
@@ -45,6 +46,7 @@ export default defineConfig({
     tailwindcss(),
     tsconfigPaths({ projects: ['../tsconfig.base.json'] }),
     fontLicenses(),
+    bundleBudget(),
   ],
   resolve: { alias: RESOLVE_ALIAS },
   // 兩頁：對話（`index.html`）與登入（`login.html`），建成 `dist/` 同一層，資源都照上面的 `base` 寫成相對的。

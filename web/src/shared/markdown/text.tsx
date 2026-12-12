@@ -27,8 +27,6 @@ import type {
   MarkdownRenderContext,
   ReferenceTargets,
 } from '@/shared/markdown/render';
-// KaTeX 的樣式與字型隨建置打包（同 dsh 在 MarkdownText 引入；完全內網，不走 CDN）。
-import 'katex/dist/katex.min.css';
 
 function renderSettled(text: string, headingBase: HeadingBase): ReactNode[] {
   const root = parseGfmWithMath(text);

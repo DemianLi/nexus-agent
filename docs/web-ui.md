@@ -132,6 +132,7 @@
   - 提問面板上限 `55cqb`。
   - 獨立頁面退回視窗高。嵌入版看元件高，對話區至少留 120px（根字級 16px 時）。
   - 放不下時面板跟著縮，內容在裡面捲，按鈕列看得到。框矮到名稱列與按鈕列都放不下時，整個面板在原地捲得到按鈕（`web/e2e/embed.e2e.ts`）。
+  - 提問面板的捲動區底部讓出釘住那一列的高度加 8px（`scroll-padding-bottom`，`ResizeObserver` 量，寬度折行、有沒有「拒絕／取消」都跟著變），鍵盤走到的控制項不停在那一列底下。8px 是焦點外框的 2px 寬＋2px offset＋選項列的 1px 邊框再往上取整。`web/guard/guard-tools.test.ts` 守著。
 - **答完**：`ask_user_question` 的工具卡上列「問題 → 回答」，按 id 配對；配不起來退成「已回答 N 題」。
 - **計劃審核**：見下一節。
 - **`questionnaire` 在 SG 的 primitive 之上補這些**：
@@ -386,6 +387,7 @@
 - 核准與計劃審核：焦點落在面板本身（`tabIndex=-1` 的 region），**不能落在按鈕上**。提問：焦點落在當前題的 fieldset。
 - 計劃審核按「查看全文」：焦點進右側欄的那個分頁。停靠時按收起，焦點回到「查看全文」；覆蓋那一種由 Sheet 還焦點。自動打開不搬焦點。
 - 面板收掉：有下一個待決，焦點到下一張；沒有就回輸入框。
+- 附件列按移除鈕，而且焦點在那張卡上時：焦點交給後面最近一張有移除鈕的卡的移除鈕，沒有就交給前面最近的，都沒有就回輸入框。上傳中、已上傳的卡沒有移除鈕，跳過。鎖住時不移除、焦點不動。判斷在 `features/attachments/rail.tsx`，退回輸入框由 `features/composer/composer.tsx` 給；`composer-attachments.test.tsx`〈移除之後焦點落在哪〉與 `rail.test.tsx` 守著。
 - **焦點搬動的判斷寫在換手那一層**，不散在各元件。
 - 對話框、抽屜一律經過 Trigger（Base UI 的）開。做不到的（`SidebarTrigger`、受控開啟）自己用 Popup 的 `finalFocus` 還焦點：回傳要聚焦的元素，或自己聚焦之後回傳 `false`。
 - `[tabindex="-1"]:focus-visible` 不畫外框。
@@ -434,6 +436,8 @@
 
 **螢幕閱讀器**
 - 面板出現不另開 live region，由狀態列（`role="status"`）唸。
+- **標題層級**：頁面標題是 h1；面板標題是 h2（計劃審核、輪標頭、成本區段），成本分頁每一輪是 h3。markdown 的 `#` 畫成「上層標題層級＋1」（上限 h6），不產生 h1；每個畫 markdown 的地方自己定上層層級（`MarkdownText` 的 `headingBase`，必填）。嵌入版沒有自己的 h1，內容最高 h2。字級看 `data-md-rank`，不看標籤。思考與壓縮摘要那兩個積木（`shared/blocks/reasoning-row.tsx`、`compaction-row.tsx`）固定用 1，觀測分頁裡也是。
+- 沒有清單樣式的 `ul`／`ol` 要帶 `role="list"`。可聚焦的表格、公式、程式碼框用 `role="group"` 加名稱，不用 `region`（同頁同名會讓 axe 報 `landmark-unique`）。
 - **面板的 `aria-label`＝狀態列唸的那一句**，例如「等待核准：edit_file（1／2）」「有 3 個問題要你回答（2／2）」「計劃待審」。面板看得到的名稱列是它的縮寫（「等待核准 `edit_file`（1／2）」「3 個問題（2／2）」），不必一字不差。狀態列在待決與就緒時只給讀屏。
 - **`role="status"` 只有狀態列**（`web/src/styles/live-region.test.ts` 守著）。代理的現況（待決、串流、失敗、連線）只由它唸。
 - 別處要唸，先看能不能不唸：
@@ -513,6 +517,7 @@
   - 分頁的 × 不可聚焦：`tablist` 裡多一顆可聚焦的鈕，axe 就報 `aria-required-children`。鍵盤用 Delete 關。
   - 停靠時從面板裡收起，焦點交回開關鈕。
   - 會話區在寬視窗裡可能只剩 480，所以**會話區裡的排版看容器寬度，不看視窗寬度**（交付卡的兩欄用 `@container`）。
+  - 工具卡與送出佇列也看容器寬度，界線是 36rem（約 576px）。工具卡（`features/tool/card.tsx`）容器窄於它時工具名收起、歸屬移到展開區；嵌入版、觀測分頁裡的工具卡與計劃審閱的 fallback 是同一個元件，一起跟著。佇列（`features/queue/dock.tsx`）容器窄於它時，點名的 chip 換到最後一行。
 
 ## 10. 原型
 
@@ -542,11 +547,11 @@
 
 **還沒驗過的**：
 
+- 公式的樣子沒有瀏覽器護欄在量：KaTeX 樣式延後載入，不在 `guard/` 測試頁插的樣式表裡。
 - 停在**提問**時按停止：`harness/apps/harness/src/turn-cancel.test.ts` 只測了停在核准。模型看到「before dispatch」後會不會重問同一組，要實跑（[#376](https://github.com/DemianLi/nexus-agent/issues/376#issuecomment-5709355235)）。
 - `cn` 套件（`web/package.json` 的 `"cn"`）與 clsx＋tailwind-merge 是否完全等價：只驗過 `button`（240 組，差異 0），其他基礎元件沒有比對（[#374](https://github.com/DemianLi/nexus-agent/issues/374#issuecomment-5707786108)）。
 - macOS VoiceOver 沒走過，只有 iPhone VoiceOver（[#384](https://github.com/DemianLi/nexus-agent/issues/384#issuecomment-5719457797)）。
 - Artifact 沙盒裡的字型載入沒驗（[#377](https://github.com/DemianLi/nexus-agent/issues/377#issuecomment-5717372498)）。
-- bundle 大小沒量過：markdown 是自建的，加上 shiki 與 katex 之後，沒人量過 `web/` 的 bundle 有多大。`web/` 也沒有量大小的檢查。
 
 ## 12. 維護
 
@@ -782,6 +787,10 @@
   - KaTeX 的輸出經 `DOMParser` 轉成 React 元素（`katex.tsx`），不開 `trust`：`\href` 這類指令不會變成連結。
 - 新增寫進 HTML 的地方，要在這裡登記。
 - 沒有第三方腳本與分析服務，畫面不會替使用者向外發請求。
+
+**分批載入**
+- KaTeX（連同樣式與字型表）、帳號管理面板、交付預覽、觀測分頁延後載入（`React.lazy`），第一次掛上才抓（重新整理時存下的作用分頁是觀測或交付，就一開始抓）。外面包 `shared/lib/deferred.tsx`：載入中畫讀取中那一格（公式畫 TeX 原文）；抓不到或畫的時候丟錯，面板講「重新整理後再試」（字色用 `--destructive`）、公式停在原文。
+- 首屏（進入點與它靜態帶到的 chunk、CSS）gzip 上限與不准回到首屏的模組在 `web/bundle-budget.ts`，`vite build` 超過就失敗。嵌入版 `embed.js` 是單一檔，不分批。`embed.js` 與登入頁沒有量大小。
 
 **串流與主執行緒**
 - 逐字片段按動畫幀合併，才交給 React。結構事件（新的一則、工具、收尾、待決）當場交（`shared/connection/frame-publisher.ts`）。

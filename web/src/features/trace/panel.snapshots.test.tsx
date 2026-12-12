@@ -13,6 +13,9 @@ import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
 import { call, turn, view, withTrajectory } from '@/test/trajectory-fixtures';
 import { registerTraceHooks, mountTrace as mount } from '@/test/right-sidebar';
+import { warmTracePanel } from '@/test/warm-deferred';
+
+warmTracePanel();
 
 registerTraceHooks();
 const SYSTEM_TEXT = 'You are a helpful assistant.\n暗號 SYS-CANARY';
