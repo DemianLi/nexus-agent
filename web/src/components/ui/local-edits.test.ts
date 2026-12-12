@@ -369,9 +369,7 @@ describe('基礎元件的本地修改還在', () => {
   });
 
   test('第 91 條：`@shadcn/react` 貼底時任何往上移都脫離，不看自動捲動的旗標（#3943）', () => {
-    const primitive = read(
-      '../../../node_modules/@shadcn/react/dist/message-scroller/index.js',
-    );
+    const primitive = read('../../../node_modules/@shadcn/react/dist/message-scroller/index.js');
     expect(primitive).toContain(
       'u.current==="following-bottom"&&s.end&&M&&(u.current="free-scrolling")',
     );

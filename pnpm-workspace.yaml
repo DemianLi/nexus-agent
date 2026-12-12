@@ -29,7 +29,6 @@ overrides:
   'mout@<1.2.4': '^1.2.4'
   'cross-spawn@<7.1.1': '^7.1.1'
 
-# 相依的本地 patch。`@shadcn/react` 的理由登記在 `web/src/vendor/solid-glass/README.md` 本地修改第 91 條（#3943）。
 patchedDependencies:
   '@shadcn/react@0.3.1': patches/@shadcn__react@0.3.1.patch
 
