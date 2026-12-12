@@ -35,7 +35,7 @@ import { basename, join } from 'node:path';
 import parseSpdx from 'spdx-expression-parse';
 
 import { isPermissive, isReviewedNonPermissive } from '../gen-third-party-notices.js';
-import { ROOT, parseYaml } from '../workspace-packages.js';
+import { ROOT, parseLockfile } from '../workspace-packages.js';
 import { SBOM_FILE, installedPackage } from './payload.js';
 import {
   NATIVE_BINARIES,
@@ -153,7 +153,7 @@ export function listInstalledPackages(root: string): Set<string> {
  * @param text - `lock.yaml`（或 `pnpm-lock.yaml`）的原文。
  */
 export function lockfileIntegrities(text: string): Map<string, string> {
-  const document = parseYaml(text) as {
+  const document = parseLockfile(text) as {
     packages?: Record<string, { resolution?: { integrity?: unknown } }>;
   } | null;
   const integrities = new Map<string, string>();
@@ -162,6 +162,35 @@ export function lockfileIntegrities(text: string): Map<string, string> {
     if (typeof integrity === 'string') integrities.set(key, integrity);
   }
   return integrities;
+}
+
+/**
+ * 產物閉包的版本要跟 repo 的 `pnpm-lock.yaml` 一致（#3983）：閉包裡實際裝了的每一顆外部套件（{@link listInstalledPackages}），
+ * `name@version` 都要是 repo lockfile `packages:` 的一個鍵；`required` 列的套件一定要在閉包裡，而且同樣對得上。
+ * 我們自己的套件（`@nexus/*`）lockfile 不記版本，不比。CI 測的是 repo lockfile 的版本，deploy 漂了版，出貨的就不是測過的那一份。
+ *
+ * @param installed - 閉包裡裝了的 `name@version`。
+ * @param repoLockfile - repo `pnpm-lock.yaml` 的原文。
+ * @param required - 一定要在閉包裡的套件名。
+ * @returns 不一致的地方；空陣列代表一致。
+ */
+export function lockfileVersionProblems(
+  installed: ReadonlySet<string>,
+  repoLockfile: string,
+  required: readonly string[],
+): string[] {
+  const document = parseLockfile(repoLockfile) as { packages?: Record<string, unknown> } | null;
+  const locked = new Set(Object.keys(document?.packages ?? {}));
+  const problems: string[] = [];
+  for (const id of [...installed].sort()) {
+    if (id.startsWith(FIRST_PARTY_SCOPE)) continue;
+    if (!locked.has(id)) problems.push(`閉包裡的 ${id} 不在 repo 的 pnpm-lock.yaml`);
+  }
+  const names = new Set([...installed].map((id) => id.slice(0, id.lastIndexOf('@'))));
+  for (const name of required) {
+    if (!names.has(name)) problems.push(`閉包裡沒有 ${name}，版本一致性點名要驗它`);
+  }
+  return problems;
 }
 
 const HASH_ALGORITHMS: Readonly<Record<string, string>> = {

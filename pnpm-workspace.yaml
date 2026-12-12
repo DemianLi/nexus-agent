@@ -26,3 +26,12 @@ strictDepBuilds: true
 allowBuilds:
   # 原生二進位：postinstall 驗證並放好平台的 esbuild 執行檔。tsdown、vite、tsx 都靠它。
   esbuild: true
+
+# 遞移相依的最低版本（安全修補）。pnpm 11 起不再讀 `package.json` 的 `"pnpm"` 欄位，所以放在這裡（#3983）。
+overrides:
+  'mout@<1.2.4': '^1.2.4'
+  'cross-spawn@<7.1.1': '^7.1.1'
+
+# pnpm 11 起預設是 `install`：`pnpm run`／`pnpm exec` 發現相依不齊會自己跑 install，可能連網。設成 `false` 照 pnpm 10 的行為，
+# 不自動 install；下載只走帶 `--offline` 或 CI 的那幾條路（#3983）。
+verifyDepsBeforeRun: false

@@ -1,7 +1,7 @@
 /**
  * 把 `@nexus/harness` 的完整正式閉包打成一份 tar.gz，旁邊放 `.sha256`（[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 2，C047）。
  *
- * 流程：`build:lib` → web 的 `vite build` → `pnpm deploy --legacy --prod` 出閉包到暫存目錄 → 拿掉沒有連結指進去的 `.pnpm` 項目 →
+ * 流程：`build:lib` → web 的 `vite build` → `pnpm deploy --prod` 出閉包到暫存目錄 → 拿掉沒有連結指進去的 `.pnpm` 項目 →
  * 寫建置戳記 → 放 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/` 的 LGPL／GPL 全文、SBOM（#1545）→ 三道靜態檢查（`payload.ts` 的內容檢查與
  * 出貨清單閉包，加上 `sbom.ts` 的閉包授權檢查；相依圖走訪只在 `verify-packed-install` 跑）→ `tar -czf` → `.sha256`。產物名 `nexus-agent-<版本>-<平台>.tar.gz`，解開是同名的一個資料夾。
  * SBOM 另外複製一份到產物目錄（`<產物名>.cdx.json`，旁邊一份 `.sha256`），Release 一起附上。
@@ -12,7 +12,10 @@
  * --config.hoist-workspace-packages=false`（pnpm 11）。在本專案的 pnpm 10.34.5 實測，只要帶 `node-linker=hoisted`，legacy deploy
  * 就不讀 lockfile（`The current configuration prohibits to read or write a lockfile`），相依改由 registry 重新解析：
  * `@langchain/core` 從 lockfile 的 1.2.9 漂到 1.2.18，帶 `auto-install-peers=false` 還會因缺 peer 直接失敗。不可重現、
- * 而且要連網，兩者都不能接受（理由 2 的內網前提）。所以只用 `--legacy --prod`：讀 lockfile、產物的版本與 CI 測過的一致。
+ * 而且要連網，兩者都不能接受（理由 2 的內網前提）。所以只用 `--prod`，走 pnpm 12 的標準 deploy（#3983）：它從 workspace 的
+ * lockfile 切出這個專案專用的 deploy lockfile，產物的版本與 CI 測過的一致；不帶 `--legacy`，也避開 legacy 離線 deploy 去要
+ * locked peer metadata 的 pnpm/pnpm#18832（12.29.0 沒帶到修補）。版本一致由 `verify-packed-install` 對 repo lockfile 驗
+ *（`sbom.ts` 的 `lockfileVersionProblems`）。不帶 `--trust-lockfile`：它會跳過 deploy 對 `minimumReleaseAge` 的檢查。
  * 代價：佈局是 isolated（`node_modules/.pnpm` 加相對符號連結），不是 hoisted 的平面樹；dsh 的 `materializeStagedLinks`
  * 把連結實體化是為了 SEA 單檔不能帶連結，tar 保留相對連結沒有這個限制，改由 {@link collectPayloadViolations} 守「連結都是相對的、
  * 解得開、不跑出產物外」。每個 workspace 套件在 `.pnpm` 裡只有一份（`@nexus/core` 等不會有兩份單例）。撤除條件：pnpm 的
@@ -26,7 +29,7 @@
  * Linux 上沒給就停；其他平台不收。
  *
  * 用法：`pnpm run release:pack [--out <目錄>] [--skip-build] [--spawner <目錄>]`。本機跑完會用 `pnpm install --offline --frozen-lockfile`
- * 把開發相依還原（legacy deploy 會動到本機 `node_modules`）；CI（`CI=true`）是用過即丟的 checkout，不還原。
+ * 把開發相依還原（pnpm 10 的 legacy deploy 實測會動到本機 `node_modules`；12 的標準 deploy 沒在本機驗過，照樣還原）；CI（`CI=true`）是用過即丟的 checkout，不還原。
  *
  * @module
  */
@@ -145,7 +148,7 @@ export function pack(options: {
   try {
     const staging = join(scratch, name);
     try {
-      run('pnpm', ['--filter', '@nexus/harness', 'deploy', '--legacy', '--prod', staging]);
+      run('pnpm', ['--filter', '@nexus/harness', 'deploy', '--prod', staging]);
     } finally {
       if (process.env.CI !== 'true') {
         run('pnpm', [
