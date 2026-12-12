@@ -12,8 +12,13 @@ describe('假模型的摘要回覆', () => {
     });
   });
 
-  it('現況的回覆是非空文字', () => {
-    expect(summaryReply(SUMMARY_INSTRUCTION, 7)?.trim()).not.toBe('');
+  it('現況的回覆照指令的八段標題依序寫', () => {
+    const reply = summaryReply(SUMMARY_INSTRUCTION, 7);
+    expect(reply).toBeDefined();
+    const headings = (text: string): string[] =>
+      text.split('\n').filter((line) => line.startsWith('## '));
+    expect(headings(reply!)).toEqual(headings(SUMMARY_INSTRUCTION));
+    expect(headings(reply!)).toHaveLength(8);
   });
 
   it('一般的 user 訊息不是摘要請求', () => {
