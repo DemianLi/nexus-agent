@@ -40,6 +40,7 @@ import { loginToServe } from '../fixtures.js';
 import { lastUserText, summaryReply } from './mcp-pool-fake-summary.js';
 import { startHttpPoolFixture } from './mcp-pool-http-fixture.js';
 import type { HttpPoolCounters, HttpPoolFixture } from './mcp-pool-http-fixture.js';
+import { watchServeExit } from './mcp-pool-serve-exit.js';
 
 const E = process.env;
 const OUT = E.OUT ?? '/out';
@@ -582,6 +583,10 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
   const onText = (s: string): void => {
     appendFileSync(logf, s);
   };
+  watchServeExit(proc, stopping, { arm, round }, loadavg, (ev) => {
+    unexpectedExits.push(ev);
+    log('serve 意外結束', ev);
+  });
   const url = await new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error(`${arm} 120 秒內沒印出網址`));
@@ -600,11 +605,6 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     proc.stderr?.on('data', onData);
     proc.on('close', (code, signal) => {
       clearTimeout(timer);
-      if (!stopping.has(proc)) {
-        const ev = { arm, round, code, signal, at: new Date().toISOString(), loadavg: loadavg() };
-        unexpectedExits.push(ev);
-        log('serve 意外結束', ev);
-      }
       reject(new Error(`${arm} 結束 code=${String(code)} signal=${String(signal)}`));
     });
   });
