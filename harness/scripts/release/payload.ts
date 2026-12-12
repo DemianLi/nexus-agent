@@ -193,8 +193,7 @@ export function pruneUnlinkedStoreEntries(root: string): string[] {
 }
 
 /**
- * 產物根不收的 workspace 設定檔。pnpm 12 的標準 deploy 會把它寫進目標資料夾（#3983）；`findNativeBinary` 與 `repositoryRoot`
- * 靠它判斷所在的是 repo，產物裡留著它，產物根就被當成 repo 根，`native/` 被當成搬家前的舊位置而拋錯。
+ * 產物根不收的 workspace 設定檔。pnpm 12 的標準 deploy 會把它寫進目標資料夾（#3983）。
  */
 export const WORKSPACE_MANIFEST = 'pnpm-workspace.yaml';
 
