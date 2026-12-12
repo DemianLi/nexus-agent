@@ -375,7 +375,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 2. Node 葉子今天的成本不能直接當切換後的成本：macOS 的 367 MiB 是 tsx 原始碼模式、載入整份出貨清單的樣子，不是出貨建置、不是 Linux；切換後 #2571–#2573 把日誌、政策與 agent loop 搬進 Rust，葉子只裝工具，應該比今天小，但**小多少現在沒法量**。
 3. 所以選項的容量差異可以先用公式比：(a) 的總記憶體 ≈ 同時活著的對話數 × (Rust 約 2 MiB＋一個葉子)；(b) 的總記憶體 ≈ 活躍的擁有者數 × 一個葉子＋一個組合行程。一位使用者同時有 k 條對話時，(b) 的葉子數是 (a) 的 1/k。
 
-**量法**（供 #3383 切換前後用同一套量具對照）：`pnpm --filter @nexus/harness exec tsx src/measure/process-footprint-3026.ts`（在 `harness/apps/harness/src/measure/`）量單一行程的基線與載入後 RSS；Linux 上用 `/proc/<pid>/status` 與 `smaps_rollup` 量 N 個組合行程；再加一個 Linux 上的負載量測：開 N 條對話（N＝10、50、100），每條跑固定的一輪，量主機 `MemAvailable` 的下降與首句延遲。這一步沒做，列在 13.6。
+**量法**（供 #3383 切換前後用同一套量具對照）：上表的數字是 `harness/apps/harness/src/measure/process-footprint-3026.ts`（單一行程的基線與載入後 RSS）與 Linux 容器裡起 N 個組合行程、讀 `/proc/<pid>/status` 與 `smaps_rollup` 量的。13.6 那幾項的量具是 `harness/apps/harness/src/measure/switch-footprint-3980-driver.ts`，見 13.6。
 
 ### 13.3 CLI 與 single 換掉 Cordis 之後怎麼組裝插件、不帶 Cordis
 
@@ -408,12 +408,20 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 
 **結論：選 (a)（demian 2026-11-30）。** 理由：(b) 工作量更大，而且它的好處（葉子數少）要靠「一位使用者同時多條對話」才有，這一點沒有量到；(a) 用已經存在的監督行程與一對一的組合行程，失敗隔離也最乾淨。代價是 #2576 Q7 要改（13.4），且切換之前不能比較兩者在真負載下的容量，所以 13.6 沒量到的數字由 #3383 切換前後補。選 (b) 才需要的兩件事（葉子按擁有者分的規則、多對話組合行程的協定）不做。
 
-### 13.6 沒量到的、要補的
+### 13.6 切換前後對照的量具
 
-- Linux 上載入完整出貨清單的 Node 葉子的 RSS 與啟動時間（要建好的 harness 映像，下載不在核可裡）。
-- per-thread 監督行程本身的記憶體與起行程的延遲。
-- 真負載下 N 條對話的 `MemAvailable` 與首句延遲。
-- #3383 切換前後用同一套量具對照；`process-footprint-3026.ts` 是起點。
+13.2 量不到的幾項，量具是 `harness/apps/harness/src/measure/switch-footprint-3980-driver.ts`（純函式與輸出格式在同目錄的 `switch-footprint-3980.ts`）。它在 Linux 容器裡跑（`--pull=never`、`--network=none`，假模型起在容器內 loopback，不打真端點），`single` 與 `per-thread` 兩臂只差 `--process-model`，輸出同一個形狀，某一臂沒有的角色填 `null`：
+
+1. **葉子**：每回合單獨起一次 Node 行程載入完整出貨清單（`process-footprint-3026.ts plugins`，tsx 原始碼模式，同 13.2 那一列），記 spawn 到印出結果的毫秒、載入毫秒與 RSS；這件事不分臂，每回合一次。另在每一臂裡按角色量葉子（`single` 是 serve 本身，`per-thread` 是綁了 thread 的對話行程）在第一句收尾後的 RSS 與 PSS；開第一條時才補起、還沒綁的預熱行程照 pid 另列，不平均進去。
+2. **監督行程與起對話的延遲**：監督行程本身的 RSS 與 PSS（`single` 是 `null`）。開對話量的是從開下行到 `run.start` 受理的毫秒，分兩組，條件由驅動先定好：
+   - **池裡有現成的**：每條開之前等 `WARM_SETTLE_MS`，依序開 K 條。
+   - **要等一條起好**：等過之後連開兩條、中間隔 `PAIR_GAP_MS`，開 K 對。監督行程每把預熱池的一個指派出去就馬上補一個（`harness/native/sandbox-spawner/src/supervisor/mod.rs:1495-1497`），而且指派時連還在起動中的也拿（同檔 1537-1538）；serve 不傳 `--warm`，池子是 1 個。所以第一條拿到現成的，第二條拿到第一條開的時候才補起的那一個，它的受理毫秒就是起一條對話行程到能受理的時間。少算的是第二條送出之前那個行程已經起了的那一段，最多 `PAIR_GAP_MS`。成對那一組同時活著的對話行程有 2K＋1 個，要不超過名額。輸出記第二條比第一條慢的對數，不等於對數就表示這個前提沒成立。
+   - `single` 照同樣兩組開，兩組應該差不多，當對照。
+3. **N 條對話**（預設 N＝10、50、100）：N 條同時送一句，量每條的首句毫秒與收場；`MemAvailable` 在 serve 起之前、起好之後、那一輪期間的最低值與收場後各讀一次。容器裡讀到的是整台 Linux VM 的數字。
+
+跑法、組態與要多久寫在 #3980。基準在切換 PR 合併前、`develop` 還是 `single` 時量，切換之後用同一支再量一次（#3383 第 3 項）。
+
+**名額的限制**：`per-thread` 的監督行程照記憶體算名額（`harness/native/sandbox-spawner/src/supervisor/memory.rs` 的 `capacity_for`：記憶體 M MiB 時是 ⌊（M／2 − 169）÷ 209⌋），serve 沒有傳 `--capacity` 的路。7.6 GiB 的主機是 17 條，N＝50、100 會有一部分被拒（`thread_at_capacity`），量具記被拒的條數與出現過的錯誤碼，每個 N 另記每回合真的跑起來的條數 `admitted` 與 `full`（每回合都 N 條全跑起來）。`full` 是 `false` 的那一列是少於 N 條的數字，不能跟另一臂的同一個 N 直接比；要兩臂對照，NS 裡放一個不超過名額的 N。要量到 N 條全部跑起來，主機記憶體要約 2 ×（N × 209 + 169）MiB 以上。
 
 ## 14. 出貨切換的形狀（給 #3383 的三樣東西）
 

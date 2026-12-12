@@ -78,7 +78,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 **葉子與表從哪來（#2699）**：
 
 - 啟動器（`process-launcher.ts`）開了 composition 時，把宿主清單 `mcp` 那一列多寫 `servers`、`credentials` 與 `stdioHost`：`servers` 取 serve 讀的同一組疊層裡每一列沒停用的 `@nexus/plugin-mcp`（`host-mcp-servers.ts`）。設定不在 TS 驗（宿主不 import 插件的值），由宿主的 `Server::parse` 驗與補預設，驗不過的列在宿主是不能用；搬進範本時只動這幾處：拿掉 `approval`，stdio 另外把 `sandbox` 從範本拿出來放在列上（下一條的 `wrap`）、`command` 照 `PATH` 解成絕對路徑、相對的 `cwd` 照啟動器的 cwd 解、沒寫 `env` 時補 `env: {}`（宿主的範本要它是物件；zod 不補）。`credentials` 指 `<home>/.credentials.yaml`。`stdioHost` 是宿主起 stdio server 要的主機事實（`mcp-sandbox.ts` 的 `mcpStdioHost`）：清過的父環境 `parentEnv`、`spawner`（找不到就不寫）、`systemReadable`、`serveHome`、`userHomes`。沒開時三格都不寫。
-- stdio 的列一律有 `wrap`（宣告了 `sandbox` 標 `sandbox`，其餘標 `guard`），由宿主照下面〈stdio 的包裝〉包。葉子的沙箱包裝這一格原樣交回（`compositionMcpInterface`）：葉子只送名字，缺這一格的話宣告了 `sandbox` 的列在葉子就掉、不送 `mcp_open`。前台起動後的試連不經這一格：前台用自己的沙箱包裝先包一次，包不起來的在前台就掉，見 [`operations.md`](operations.md)〈行程模型：`single` 與 `per-thread`〉。
+- stdio 的列一律有 `wrap`（宣告了 `sandbox` 標 `sandbox`，其餘標 `guard`），由宿主照下面〈stdio 的包裝〉包。組合模式的宿主列標 `sandboxedByHost`（`compositionMcpInterface`）：葉子不向沙箱與守衛要包裝、只送名字；沒有宿主門面就不連線，不在葉子的行程裡起 server。前台起動後的試連不經這一格：前台用自己的沙箱包裝先包一次，包不起來的在前台就掉，見 [`operations.md`](operations.md)〈行程模型：`single` 與 `per-thread`〉。
 - 葉子（`conversation-process.ts`）的 MCP 插件拿到的宿主列只帶名字、憑證解析器只給佔位字串，`hostBridge` 的 `mcp/client` 換成經橋叫上面四個 method 的轉接（`composition-mcp-bridge.ts`）：葉子照舊讀清單上那一列的設定，但送出去的只有名字；憑證值不經葉子，葉子也不會退回自己直連。網址也不在葉子：葉子讀清單時（`plugin-config.ts` 的 `loadPluginConfig`，樹是 `LeafTree` 的那一次），`@nexus/plugin-mcp` 列的 `connection.url` 就換成占位值 `https://url-held-by-the-host.invalid/`（`composition-mcp-bridge.ts` 的 `withMcpUrlsHeldByHost`，#3865），之後留著的條目、插件與送進內核的列都是換過的；過不了外掛 schema 的網址換成照樣過不了的值，設定錯誤的判定不變。真網址只在啟動器寫給宿主的 `servers` 表裡。讀檔與解析的那一刻原文還在行程裡，換完就不留。開關關時不換。這幾個值跟 thread 物件無關，所以 `LeafTree` 換了 thread 物件也取得到。
 - 轉接的錯誤對照：橋寫不出去、組合行程沒連上宿主、`busy` → `host_unavailable`（`call` 遇到它在等待期內重試）；橋斷、`宿主斷線…` → `host_lost`（在跑的 `call` 不重送、結果不明；綁定由插件重新 `open`）；組合行程回 `unknown_method`（它沒帶 `--host-socket`，沒有這四個 method）→ `host_absent`（不重試）；綁定的 `mcp_watch` 收尾也當 `host_lost`。
 
@@ -195,7 +195,13 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 關池時同時收每一份（含被取代的、還在連第一次的），不等卡住的握手。
 - 一代怎麼連由建池時給的 `Connector` 決定；池把池的秘密（代理帳密等）加上這一列的秘密交給它。測試用記憶體裡的假 `Connector`。
 
-**CPU 代價**：經這座連線池的 `per-thread`，每輪 CPU 對 `single` 的比值在 N=4、第 21–40 輪超過前測上緣（中位數 1.350 對 1.240；2026-12-11 對 `69ad2de0` 量，原因還沒查，見 [#3078 的結果](https://github.com/DemianLi/nexus-agent/issues/3078#issuecomment-7623275579)）。
+**CPU 代價**：經這座連線池的 `per-thread`，每輪 CPU 對 `single` 的比值在 N=4、第 21–40 輪的上緣是 1.27（[#3078](https://github.com/DemianLi/nexus-agent/issues/3078) 的前測上緣 1.240，[#3971](https://github.com/DemianLi/nexus-agent/issues/3971) 放寬）。
+放寬的 0.03 是對話行程各自 JIT 的結構成本：每個對話行程只收到 1/4 的呼叫，同一批熱函式升級得晚，背景編譯拖進這個窗。現在量到的中位數是 1.243 和 1.254。
+
+- **對話行程裡同時啟用的 `AsyncLocalStorage` 不超過 12 個。** Node 22 每建一個 promise，都要把所有啟用中的 store 帶過去；啟用超過 13 個之後，每次 `await` 的代價跳一倍多（容器裡實測約 490 ns 到 1080 ns）。
+  store 在 `run`／`enterWith` 過一次後就算啟用，行程結束前不會退。
+- 要多帶一份跟著 async 鏈走的值時，先併進既有的 store（`model-call-scope.ts` 的 `frames`、`channels.ts` 的 `channels`），不要另開一個；能用參數帶的就用參數帶（`wire-handler.ts` 的請求身分）。
+- `single` 的 serve 在 N=4 時已經啟用 15 個，在門檻之上。其中有每組 agent、每條 thread 各開一個的 store（`search-overflow.ts` 的 `handoff`、`sandbox-mode.ts` 的委派範圍），所以 thread 越多，啟用的就越多。
 
 ## TLS 與代理
 

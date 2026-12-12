@@ -82,7 +82,8 @@ describe('人的泡泡畫這一句帶的附件（#732）', () => {
     expect(chips[0]!.querySelector('svg')?.getAttribute('class')).toContain('lucide-image');
     expect(chips[1]!.querySelector('svg')?.getAttribute('class')).toContain('lucide-file-text');
     expect(screen.getByText('請看附件')).toBeTruthy();
-    const group = screen.getByTestId('sent-attachments');
+    const group = screen.getByRole('group', { name: '這一句帶的附件' });
+    expect(group).toBe(screen.getByTestId('sent-attachments'));
     const bubble = document.querySelector('[data-slot=bubble]')!;
     // 標籤在泡泡前面（上方）。
     expect(group.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { changePassword, type Fetch, type PasswordOutcome } from '@/features/account/api';
 import { ACCOUNT_COPY } from '@/features/account/copy';
 import { Field, FormAlert } from '@/features/account/field';
+import { useFieldError } from '@/shared/lib/use-field-error';
 
 const FAILURE_TEXT: Record<Exclude<PasswordOutcome['kind'], 'ok' | 'signed-out'>, string> = {
   'too-short': ACCOUNT_COPY.tooShort,
@@ -11,6 +12,16 @@ const FAILURE_TEXT: Record<Exclude<PasswordOutcome['kind'], 'ok' | 'signed-out'>
   throttled: ACCOUNT_COPY.throttled,
   failed: ACCOUNT_COPY.passwordFailed,
   offline: ACCOUNT_COPY.offline,
+};
+
+type PasswordField = 'password' | 'confirm';
+
+const FAILURE_FIELDS: Record<keyof typeof FAILURE_TEXT, readonly PasswordField[]> = {
+  'too-short': ['password'],
+  reused: ['password'],
+  throttled: [],
+  failed: [],
+  offline: [],
 };
 
 /**
@@ -32,12 +43,12 @@ export function PasswordForm({
 }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [error, setError] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const passwordRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
   const alertId = useId();
+  const { message, fail, clear, errorIdFor, clearOnEdit } = useFieldError<PasswordField>(alertId);
 
   useLayoutEffect(() => {
     passwordRef.current?.focus();
@@ -47,18 +58,18 @@ export function PasswordForm({
     event.preventDefault();
     if (busy.current) return;
     if (password === '') {
-      setError(ACCOUNT_COPY.missingNewPassword);
+      fail(ACCOUNT_COPY.missingNewPassword, ['password']);
       passwordRef.current?.focus();
       return;
     }
     if (confirm !== password) {
-      setError(ACCOUNT_COPY.mismatch);
+      fail(ACCOUNT_COPY.mismatch, ['confirm']);
       confirmRef.current?.focus();
       return;
     }
     busy.current = true;
     setPending(true);
-    setError(undefined);
+    clear();
     void changePassword(password, fetch).then((outcome) => {
       busy.current = false;
       setPending(false);
@@ -70,7 +81,7 @@ export function PasswordForm({
         onSignedOut();
         return;
       }
-      setError(FAILURE_TEXT[outcome.kind]);
+      fail(FAILURE_TEXT[outcome.kind], FAILURE_FIELDS[outcome.kind]);
     });
   };
 
@@ -79,7 +90,8 @@ export function PasswordForm({
       <Field
         label={ACCOUNT_COPY.newPassword}
         value={password}
-        onChange={setPassword}
+        onChange={clearOnEdit('password', setPassword)}
+        errorId={errorIdFor('password')}
         type="password"
         autoComplete="new-password"
         inputRef={passwordRef}
@@ -87,12 +99,13 @@ export function PasswordForm({
       <Field
         label={ACCOUNT_COPY.confirmPassword}
         value={confirm}
-        onChange={setConfirm}
+        onChange={clearOnEdit('confirm', setConfirm)}
+        errorId={errorIdFor('confirm')}
         type="password"
         autoComplete="new-password"
         inputRef={confirmRef}
       />
-      <FormAlert id={alertId} {...(error === undefined ? {} : { message: error })} />
+      <FormAlert id={alertId} {...(message === undefined ? {} : { message })} />
       <Button type="submit" size="lg" className="h-11 lg:h-9" aria-disabled={pending || undefined}>
         {ACCOUNT_COPY.submitPassword}
       </Button>

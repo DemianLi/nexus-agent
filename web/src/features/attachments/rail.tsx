@@ -53,24 +53,53 @@ function UploadBar({ view, name }: { readonly view: UploadView; readonly name: s
   );
 }
 
+const REMOVE_SELECTOR = '[data-attachment-action="remove"]';
+
+function neighbourRemove(card: Element): HTMLElement | null {
+  for (const side of ['nextElementSibling', 'previousElementSibling'] as const) {
+    for (let other = card[side]; other !== null; other = other[side]) {
+      const button = other.querySelector<HTMLElement>(REMOVE_SELECTOR);
+      if (button !== null) return button;
+    }
+  }
+  return null;
+}
+
 export function AttachmentRail({
   items,
   onRemove,
   uploads,
   onCancelUpload,
+  onFocusFallback,
 }: {
   readonly items: readonly DraftAttachment[];
-  readonly onRemove: (id: string) => void;
+  readonly onRemove: (id: string) => 'refused' | void;
   /** 每張卡的上傳狀態；沒有紀錄的卡照常畫。 */
   readonly uploads?: UploadStates | undefined;
   readonly onCancelUpload?: (() => void) | undefined;
+  readonly onFocusFallback?: (() => void) | undefined;
 }) {
   const [opened, setOpened] = useState<string | null>(null);
   const preview = items.find((item) => item.id === opened);
   if (items.length === 0) return null;
+
+  const remove = (id: string, button: Element) => {
+    const card = button.closest('[data-slot="attachment"]');
+    const hadFocus = card?.contains(document.activeElement) ?? false;
+    const target = card === null ? null : neighbourRemove(card);
+    if (onRemove(id) === 'refused' || !hadFocus) return;
+    if (target !== null) target.focus();
+    else onFocusFallback?.();
+  };
+
   return (
     <>
-      <AttachmentGroup className="w-full" aria-label="附件" data-testid="attachment-rail">
+      <AttachmentGroup
+        className="w-full"
+        role="group"
+        aria-label="附件"
+        data-testid="attachment-rail"
+      >
         {items.map((item) => {
           const phase = uploads?.get(item.id);
           const view = uploadView(phase, formatBytes);
@@ -132,7 +161,8 @@ export function AttachmentRail({
                       type="button"
                       aria-label={`移除 ${item.file.name}`}
                       className="opacity-0 group-hover/attachment:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-                      onClick={() => onRemove(item.id)}
+                      data-attachment-action="remove"
+                      onClick={(event) => remove(item.id, event.currentTarget)}
                     >
                       <X />
                     </AttachmentAction>

@@ -108,6 +108,24 @@ describe('環境通道', () => {
     streamFailureReporter()({ code: 'SERVER' });
     expect(seen).toEqual([{ code: 'TIMEOUT' }]);
   });
+
+  it('兩條互相巢狀不蓋掉對方；同一條巢狀時內層的算，離開內層回到外層的', () => {
+    const seen: string[] = [];
+    const usage = { inputTokens: 1, outputTokens: 2, totalTokens: 3 };
+    const begin = (name: string) => () => () => seen.push(`${name} 用量`);
+    const sink = (name: string) => () => seen.push(`${name} 失敗`);
+    runWithStreamFailureSink(sink('外'), () =>
+      runWithAttemptReports(begin('外'), () => {
+        streamFailureReporter()({ code: 'SERVER' });
+        runWithStreamFailureSink(sink('內'), () => {
+          beginAttemptReport()?.(usage);
+          streamFailureReporter()({ code: 'SERVER' });
+        });
+        streamFailureReporter()({ code: 'SERVER' });
+      }),
+    );
+    expect(seen).toEqual(['外 失敗', '外 用量', '內 失敗', '外 失敗']);
+  });
 });
 
 describe('isModelPort', () => {

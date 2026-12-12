@@ -344,28 +344,23 @@ describe('createCompositionMcpLink', () => {
 });
 
 describe('compositionMcpInterface', () => {
-  it('host-row 只交 serverName；憑證每個引用都回占位值；沙箱包裝原樣交回；池與守衛沒有', async () => {
-    const row = compositionMcpInterface(MCP_HOST_ROW_SERVICE) as (config: unknown) => unknown;
+  it('host-row 只交 serverName、標 sandboxedByHost；憑證每個引用都回占位值；池、沙箱包裝與守衛沒有', () => {
+    const row = compositionMcpInterface(MCP_HOST_ROW_SERVICE) as ((config: unknown) => unknown) & {
+      sandboxedByHost?: unknown;
+    };
     expect(
       row({
         serverName: 'docs',
         connection: { transport: 'http', url: 'https://secret.example/?t=1' },
       }),
     ).toEqual({ serverName: 'docs' });
+    expect(row.sandboxedByHost).toBe(true);
     const credentials = compositionMcpInterface(MCP_CREDENTIALS_SERVICE) as {
       resolve(name: string, use: string): string;
     };
     expect(credentials.resolve('A', 'header')).toBe(credentials.resolve('B', 'env'));
     expect(credentials.resolve('A', 'header').length).toBeGreaterThanOrEqual(16);
-    const sandbox = compositionMcpInterface(MCP_SANDBOX_SERVICE) as (request: {
-      command: string;
-      args: readonly string[];
-    }) => Promise<unknown>;
-    await expect(sandbox({ command: '/bin/server', args: ['a'] })).resolves.toEqual({
-      command: '/bin/server',
-      args: ['a'],
-    });
-    for (const name of [MCP_POOL_SERVICE, MCP_GUARD_SERVICE, 'other']) {
+    for (const name of [MCP_POOL_SERVICE, MCP_SANDBOX_SERVICE, MCP_GUARD_SERVICE, 'other']) {
       expect(compositionMcpInterface(name)).toBeUndefined();
     }
   });

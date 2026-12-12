@@ -9,6 +9,7 @@ export function Field({
   type = 'text',
   autoComplete,
   inputRef,
+  errorId,
 }: {
   readonly label: string;
   readonly value: string;
@@ -16,6 +17,7 @@ export function Field({
   readonly type?: 'text' | 'password';
   readonly autoComplete: string;
   readonly inputRef?: Ref<HTMLInputElement>;
+  readonly errorId?: string | undefined;
 }) {
   const id = useId();
   return (
@@ -30,6 +32,9 @@ export function Field({
         autoComplete={autoComplete}
         autoCapitalize="none"
         spellCheck={false}
+        aria-required
+        aria-invalid={errorId === undefined ? undefined : true}
+        aria-describedby={errorId}
         className="h-11 lg:h-9"
         value={value}
         onChange={(event) => onChange(event.target.value)}
