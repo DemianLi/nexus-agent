@@ -1344,6 +1344,7 @@ server {
 
 代理不用管的：
 
+- **安全標頭**：serve 自己帶，代理照原樣轉就好，不要用 `proxy_hide_header` 拿掉、也不要用 `add_header` 另送一份蓋在上面。每個回應都有 `x-content-type-options: nosniff`；HTML（含登入頁）另有 `x-frame-options: DENY` 與 `content-security-policy`（`frame-ancestors 'none'`、`object-src 'none'`、`base-uri 'self'`，`script-src` 只放行同源腳本與頁內腳本的雜湊）。代理在 HTML 裡插腳本（例如監控片段）會被 CSP 擋下。
 - **快取標頭**：serve 自己帶。HTML 是 `cache-control: no-store`；`assets/` 底下檔名帶雜湊的資產是 `public, max-age=31536000, immutable`（內容一變檔名就換）；固定檔名的檔（例如 `embed.js`）不帶快取標頭。上面的範本沒有 `proxy_cache`、`expires`、`add_header`，不要自己加，代理照原樣轉就好。
 - **SSE 的緩衝**：serve 的 SSE 下行自帶 `X-Accel-Buffering: no`。WebSocket 與 SSE 每 2 秒有心跳，`proxy_read_timeout` 用預設就好。
 - **`X-Forwarded-*`**：serve 不讀。cookie 加不加 `Secure` 只看 serve 自己的 listener。
