@@ -1,10 +1,9 @@
 import { spawn } from 'node:child_process';
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
-/**
- * 不印網址就以 3 結束的假 serve，留一個占著 `stream` 的孫行程。孫行程的 pid 寫在同一條輸出上；
- * `killOrphan` 照收到的 pid 收掉它。
- */
+export const ORPHANING_SERVE_EXIT_CODE = 3;
+const SETTLE_AFTER_EXIT_MS = 1000;
+
 export function spawnOrphaningServe(stream: 1 | 2) {
   const stdio =
     stream === 1 ? "['ignore', 'inherit', 'ignore']" : "['ignore', 'ignore', 'inherit']";
@@ -13,7 +12,7 @@ export function spawnOrphaningServe(stream: 1 | 2) {
     `const orphan = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: ${stdio} });`,
     'orphan.unref();',
     `require('node:fs').writeSync(${String(stream)}, 'orphan=' + orphan.pid + '\\n');`,
-    'process.exit(3);',
+    `process.exit(${String(ORPHANING_SERVE_EXIT_CODE)});`,
   ].join('\n');
   return spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'pipe'] });
 }
@@ -24,7 +23,6 @@ export function killOrphan(output: string): void {
   signalPid(Number(pid), 'SIGKILL');
 }
 
-/** `exit` 之後 1 秒內要有結果；回傳拒絕訊息。 */
 export async function rejectionSoonAfterExit(
   proc: ReturnType<typeof spawnOrphaningServe>,
   url: Promise<string>,
@@ -36,7 +34,7 @@ export async function rejectionSoonAfterExit(
   await new Promise((resolve) => proc.once('exit', resolve));
   let timer: NodeJS.Timeout | undefined;
   const stuck = new Promise<string>((resolve) => {
-    timer = setTimeout(resolve, 1000, 'stuck');
+    timer = setTimeout(resolve, SETTLE_AFTER_EXIT_MS, 'stuck');
   });
   const result = await Promise.race([settled, stuck]);
   clearTimeout(timer);

@@ -22,7 +22,12 @@ import {
   WARM_ROLE,
 } from './switch-footprint-3980.js';
 import type { Arm, ArmRound, RoleMem } from './switch-footprint-3980.js';
-import { killOrphan, rejectionSoonAfterExit, spawnOrphaningServe } from './serve-url.fixture.js';
+import {
+  killOrphan,
+  ORPHANING_SERVE_EXIT_CODE,
+  rejectionSoonAfterExit,
+  spawnOrphaningServe,
+} from './serve-url.fixture.js';
 
 const MEMINFO =
   'MemTotal:        8022000 kB\nMemFree:          100000 kB\nMemAvailable:    5120000 kB\n';
@@ -486,7 +491,9 @@ describe('waitServeUrl', () => {
     });
     try {
       const message = await rejectionSoonAfterExit(p, url);
-      expect(message).toContain('per-thread 結束 code=3 signal=null');
+      expect(message).toContain(
+        `per-thread 結束 code=${String(ORPHANING_SERVE_EXIT_CODE)} signal=null`,
+      );
       expect(message).toContain('orphan=');
     } finally {
       killOrphan(output);

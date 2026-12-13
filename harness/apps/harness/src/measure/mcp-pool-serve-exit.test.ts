@@ -2,7 +2,12 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { watchServeExit } from './mcp-pool-serve-exit.js';
-import { killOrphan, rejectionSoonAfterExit, spawnOrphaningServe } from './serve-url.fixture.js';
+import {
+  killOrphan,
+  ORPHANING_SERVE_EXIT_CODE,
+  rejectionSoonAfterExit,
+  spawnOrphaningServe,
+} from './serve-url.fixture.js';
 import { waitServeUrl } from './switch-footprint-3980.js';
 import type { ServeExit } from './mcp-pool-serve-exit.js';
 
@@ -58,7 +63,9 @@ describe('mcp-pool 驅動等網址', () => {
     });
     try {
       const message = await rejectionSoonAfterExit(p, url);
-      expect(message).toContain('single 結束 code=3 signal=null');
+      expect(message).toContain(
+        `single 結束 code=${String(ORPHANING_SERVE_EXIT_CODE)} signal=null`,
+      );
       expect(message).toContain('orphan=');
     } finally {
       killOrphan(output);

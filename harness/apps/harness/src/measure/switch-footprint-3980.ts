@@ -96,12 +96,11 @@ export function onUnexpectedExit(
   });
 }
 
-/** `exit` 之後留給管線把剩下的輸出讀完的時間；`close` 先到就不等。 */
 const EXIT_DRAIN_MS = 200;
 const OUTPUT_TAIL = 4000;
 
 /**
- * 等 serve 印出網址。子行程 `exit` 就算失敗，不等 `close`：孫行程占著 stdio 時 `close` 要等它們關掉才發。
+ * 子行程 `exit` 就算失敗，不等 `close`：孫行程占著 stdio 時 `close` 要等它們關掉才發。
  * `close` 仍要掛：spawn 失敗時沒有 `exit`。
  */
 export function waitServeUrl(

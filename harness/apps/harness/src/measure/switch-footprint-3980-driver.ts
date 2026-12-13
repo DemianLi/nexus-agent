@@ -249,7 +249,6 @@ async function startServe(arm: Arm): Promise<Running> {
   onUnexpectedExit(proc, stopping, (code, signal) => {
     unexpectedExits.push({ arm, serial: at, code, signal });
   });
-  // per-thread 的前台把自己的輸出寫到 stderr；兩條都看。
   const url = await waitServeUrl(proc, arm, 120_000, (chunk) => {
     appendFileSync(logf, chunk);
   });

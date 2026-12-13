@@ -585,7 +585,6 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     unexpectedExits.push(ev);
     log('serve 意外結束', ev);
   });
-  // per-thread 的前台把 stdout 留給跟監督行程的控制框，自己的輸出改寫到 stderr；兩條都看。
   const url = await waitServeUrl(proc, arm, 120000, (chunk) => {
     appendFileSync(logf, chunk);
   });
