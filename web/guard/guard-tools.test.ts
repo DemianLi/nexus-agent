@@ -734,7 +734,6 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量核准與換手（#1694）�
     expect(sizes).toEqual({ input: 44, send: 44, stop: 44, reload: 44, overflow: 0 });
   });
 
-  // 兩條界線各量兩側：容器 36rem（575／576）與視窗 lg（1023／1024），任一條成立就是觸控尺寸。
   const DESKTOP = { group: 36, input: 32, send: 24, stop: 24, reload: 28 };
   const TOUCH = { group: 46, input: 44, send: 44, stop: 44, reload: 44 };
   test.each([
