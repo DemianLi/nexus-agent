@@ -9,8 +9,7 @@ import type { Plugin } from 'vite';
  * - `:root`、`html`、`body` 換成元素裡最外層那個 wrapper（{@link SHADOW_ROOT_CLASS}）：shadow root 裡沒有這三個元素，token 與
  *   底色字色要落在 wrapper 上。`:root:root` 照樣是兩次，specificity 不變。
  * - 只看寬度的 `@media` 換成 `@container`：元素填滿父容器，斷點跟著元素自己的寬度走，不跟視窗。`prefers-*`、`hover` 這類不換。
- *   Tailwind 的 `max-*` 與 `(width < …)` 在建置後是 `not all and (…)`，換成 `@container … not (…)`：否定整條條件，
- *   邊界寬度跟同斷點的 `min-width` 互補。
+ *   Tailwind 的 `max-*` 與 `(width < …)` 在建置後是 `not all and (…)`，一併換。
  */
 
 /** shadow root 裡最外層那個元素的 class，同時是 container query 的容器。 */
@@ -36,12 +35,11 @@ const WIDTH_FEATURE = String.raw`\(\s*(?:(?:min|max)-)?width\s*[:<>=][^()]*\)`;
 const WIDTH_ONLY = new RegExp(String.raw`^${WIDTH_FEATURE}(?:\s+and\s+${WIDTH_FEATURE})*$`, 'u');
 const NEGATION = /^not\s+all\s+and\s+/u;
 
-/** 只看寬度的 media 條件換成 container 條件；其他回 `undefined`。 */
 function containerCondition(media: string): string | undefined {
   const query = media.replace(NEGATION, '');
   if (!WIDTH_ONLY.test(query)) return undefined;
   if (query === media) return query;
-  // container 的 `not` 只接一組括號：多個條件要先包起來，不然只否定到第一個。
+  // container 的 `not` 只接一組括號：多個條件要先包起來，不然整條 `@container` 解析不過。
   return new RegExp(`^${WIDTH_FEATURE}$`, 'u').test(query) ? `not ${query}` : `not (${query})`;
 }
 
