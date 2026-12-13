@@ -3,7 +3,7 @@ import type { ThreadSummary } from '@nexus/wire';
 /**
  * 一條會話叫什麼：側欄列表、會話標頭與瀏覽器分頁標題講同一句（[#655](https://github.com/DemianLi/nexus-agent/issues/655)）。
  * 標題由 harness 推（`ConversationState.title`，#647／#649），第一句人話開跑時到；之後模型產生的標題會再推一次，
- * 後到的取代先到的。
+ * 後到的取代先到的。只送附件、沒打字的會話也有標題：第一個附件的檔名（沒有名字的檔是 `file`），第一句字到了就換掉。
  *
  * @module
  */
