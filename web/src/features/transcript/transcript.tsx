@@ -116,6 +116,7 @@ import {
   pendingSteerText,
 } from '@/features/queue';
 import { pairAnswers } from '@/features/question';
+import { cn } from '@/lib/utils';
 import {
   reasoningRunning,
   reasoningSeconds,
@@ -641,6 +642,9 @@ function ScrollerRegistration() {
   return null;
 }
 
+const OUTLINE_WHEN_VIEWPORT_FOCUSED =
+  'has-[>[data-slot=message-scroller-viewport]:focus-visible]:outline-2 has-[>[data-slot=message-scroller-viewport]:focus-visible]:-outline-offset-2 has-[>[data-slot=message-scroller-viewport]:focus-visible]:outline-ring has-[>[data-slot=message-scroller-viewport]:focus-visible]:outline-solid';
+
 export function Transcript({
   state,
   isFresh,
@@ -787,10 +791,12 @@ export function Transcript({
   return (
     <MessageScrollerProvider autoScroll>
       <ScrollerRegistration />
-      <MessageScroller className="min-h-0 flex-1">
+      <MessageScroller className={cn('min-h-0 flex-1', OUTLINE_WHEN_VIEWPORT_FOCUSED)}>
         <MessageScrollerViewport
           ref={viewport}
           aria-label="對話訊息"
+          data-focus="custom"
+          className="outline-none"
           preserveScrollOnPrepend
           {...autoLoad}
         >

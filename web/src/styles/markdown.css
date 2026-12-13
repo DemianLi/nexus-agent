@@ -112,6 +112,10 @@
     padding: 0.75rem 1rem;
     overflow-x: auto;
   }
+  .md-code pre:focus-visible {
+    outline-offset: -2px;
+    border-radius: var(--radius-2xl);
+  }
 
   .markdown .md-table-scroll {
     overflow-x: auto;
