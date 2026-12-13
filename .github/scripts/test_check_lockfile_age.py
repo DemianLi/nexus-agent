@@ -159,13 +159,27 @@ class Policy_(unittest.TestCase):
             read_policy('strictDepBuilds: true\n')
 
 
+REVIEWED_TOP_LEVEL_KEYS = frozenset(
+    {
+        'packages',
+        'strictPeerDependencies',
+        'minimumReleaseAge',
+        'minimumReleaseAgeExclude',
+        'strictDepBuilds',
+        'allowBuilds',
+        'overrides',
+        'patchedDependencies',
+        'verifyDepsBeforeRun',
+        'permissions',
+    }
+)
 PLAIN_TOP_LEVEL_LINE = re.compile(r"""(?:([A-Za-z][A-Za-z0-9]*)|'([^'\\]*)'|"([^"\\]*)")\s*:(\s+\S.*)?$""")
 ALLOWED_PACKAGE_LINE = re.compile(r"""  (?!['"]?(?:rules|unused)['"]?:)('[^']+'|"[^"\\]+"|[A-Za-z0-9@][^\s:{]*):$""")
 ALLOWED_SKILLS_LINE = re.compile(r' {4}skills:( true| false| \[[^\[\]{}:]*\])?$')
 ALLOWED_SKILL_ITEM = re.compile(r' {4,}- [^{}:]+$')
 
 
-def lines_outside_skills_only_permissions(workspace: str) -> list[str]:
+def unreviewed_workspace_lines(workspace: str) -> list[str]:
     bad: list[str] = []
     top_key = None
     in_skills_list = False
@@ -177,7 +191,7 @@ def lines_outside_skills_only_permissions(workspace: str) -> list[str]:
             match = PLAIN_TOP_LEVEL_LINE.match(text)
             top_key = next((name for name in match.groups()[:3] if name is not None), None) if match else None
             in_skills_list = False
-            if match is None or (top_key == 'permissions' and match.group(4)):
+            if top_key not in REVIEWED_TOP_LEVEL_KEYS or (top_key == 'permissions' and match.group(4)):
                 bad.append(line)
             continue
         if top_key is None:
@@ -202,18 +216,18 @@ class Permissions(unittest.TestCase):
     PACKAGE = "permissions:\n  '@scope/pkg':\n"
 
     def assert_rejected(self, workspace: str, line: str) -> None:
-        self.assertIn(line, lines_outside_skills_only_permissions(workspace))
+        self.assertIn(line, unreviewed_workspace_lines(workspace))
 
     def test_skills_values_pass(self) -> None:
         for value in (' false', ' true', ' [guide, migrate]', '\n      - guide\n      - migrate', '\n    - guide'):
             with self.subTest(value=value):
-                self.assertEqual(lines_outside_skills_only_permissions(f'{self.PACKAGE}    skills:{value}\n'), [])
+                self.assertEqual(unreviewed_workspace_lines(f'{self.PACKAGE}    skills:{value}\n'), [])
 
     def test_no_permissions_passes(self) -> None:
-        self.assertEqual(lines_outside_skills_only_permissions('allowBuilds:\n  esbuild: true\n'), [])
+        self.assertEqual(unreviewed_workspace_lines('allowBuilds:\n  esbuild: true\n'), [])
 
     def test_lines_after_the_block_are_not_read(self) -> None:
-        self.assertEqual(lines_outside_skills_only_permissions(self.PACKAGE + '    skills: false\nallowBuilds:\n  esbuild: true\n'), [])
+        self.assertEqual(unreviewed_workspace_lines(self.PACKAGE + '    skills: false\nallowBuilds:\n  esbuild: true\n'), [])
 
     def test_build_next_to_skills_is_rejected(self) -> None:
         self.assert_rejected(self.PACKAGE + '    skills: false\n    build: true\n', '    build: true')
@@ -257,6 +271,13 @@ class Permissions(unittest.TestCase):
             with self.subTest(name=name):
                 self.assert_rejected(workspace, line)
 
+    def test_unreviewed_top_level_key_is_rejected(self) -> None:
+        for key in ('dangerouslyAllowAllBuilds', "'dangerouslyAllowAllBuilds'", '"dangerouslyAllowAllBuilds"'):
+            for value in ('true', 'false'):
+                line = f'{key}: {value}'
+                with self.subTest(line=line):
+                    self.assert_rejected(f'allowBuilds:\n  esbuild: true\n{line}\n', line)
+
     def test_indented_root_is_rejected(self) -> None:
         self.assert_rejected('  permissions:\n    native:\n      build: true\n', '  permissions:')
 
@@ -269,7 +290,7 @@ class Permissions(unittest.TestCase):
 
     def test_comment_inside_the_block_does_not_end_it(self) -> None:
         workspace = self.PACKAGE + '# 說明\n\n    build: true\n'
-        self.assertEqual(lines_outside_skills_only_permissions(workspace), ['    build: true'])
+        self.assertEqual(unreviewed_workspace_lines(workspace), ['    build: true'])
 
 
 class SupplyChainSettings(unittest.TestCase):
@@ -304,8 +325,8 @@ class SupplyChainSettings(unittest.TestCase):
             entries[key.strip("'\"")] = value.strip()
         self.assertEqual(entries, {'esbuild': 'true'})
 
-    def test_permissions_grant_only_skills(self) -> None:
-        self.assertEqual(lines_outside_skills_only_permissions(self.workspace), [])
+    def test_only_reviewed_top_level_keys_and_skills_only_permissions(self) -> None:
+        self.assertEqual(unreviewed_workspace_lines(self.workspace), [], '新增頂層鍵要先看它放寬了什麼，再加進白名單')
 
     def test_root_manifest_has_no_only_built_dependencies(self) -> None:
         manifest = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))

@@ -277,7 +277,7 @@ node web/visual/compare.ts <上一個的截圖> <這一個的截圖> <輸出目�
 
 ## 測試與說明文件裡的類別名
 
-Tailwind 會掃整個專案找 class，所以**測試檔與 `web/*.md` 裡寫到的類別名也會被編成規則**。`src/index.css` 用 `@source not` 排除了它們，`pnpm build` 最後的 `check-built-css` 會量產物確認；新增別種會寫類別名的檔案（例如別的資料夾的 `.md`），要一併排除，否則建置會失敗。
+Tailwind 會掃整個專案找 class，所以**測試檔與 `web/*.md` 裡寫到的類別名也會被編成規則**。`src/index.css` 用 `@source not` 排除了它們，`pnpm run build` 最後的 `check-built-css` 會量產物確認；新增別種會寫類別名的檔案（例如別的資料夾的 `.md`），要一併排除，否則建置會失敗。
 
 ## 不假設自己在安全環境
 
