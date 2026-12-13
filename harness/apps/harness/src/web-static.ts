@@ -43,7 +43,6 @@ const MIME: Readonly<Record<string, string>> = {
   '.html': HTML_MIME,
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  // `nexus-chat.d.ts`：給 `text/plain`，瀏覽器直接開是顯示、不是下載。
   '.ts': 'text/plain; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.json': 'application/json',
