@@ -125,12 +125,8 @@ async function expectAllSame(
 const expectRootSame = (name: string, run: DriverRun, calls: number) =>
   expectAllSame(name, run, { ROOT: calls });
 
-/**
- * 主呼叫的到達：`at(owner, k)` 在那個擁有者的第 `k` 次主呼叫（從 0 起）被假端點收到時兌現。
- * 腳本拿它扣住某一則回覆，讓背景子代理的回報落在 root 的哪一輪由場景決定，不看機器快慢。
- */
 interface Arrivals {
-  at(owner: string, k: number): Promise<void>;
+  mainCallReceived(owner: string, nth: number): Promise<void>;
   arrived(owner: string, k: number): void;
 }
 
@@ -150,16 +146,14 @@ function arrivals(): Arrivals {
     return found;
   };
   return {
-    at: (owner, k) => slot(owner, k).promise,
+    mainCallReceived: (owner, nth) => slot(owner, nth).promise,
     arrived: (owner, k) => slot(owner, k).resolve(),
   };
 }
 
-/**
- * 拉長子代理收尾那一步（或 SS2 root 的後續回覆）的毫秒數，平常是 0。設 `NEXUS_LDH_STRETCH_MS` 就是把機器變慢的那一種排程固定下來：
- * 場景等的是事件而不是牆鐘，拉多長都要綠。
- */
-const STRETCH_MS = Number(process.env['NEXUS_LDH_STRETCH_MS'] ?? '0');
+const STRETCH_LAST_STEP_MS = Number(process.env['NEXUS_LDH_STRETCH_MS'] ?? '0');
+const ROOT_AFTER_DISPATCH = 1;
+const ROOT_WOKEN_BY_B = 2;
 
 /** 腳本：依請求的記號分流給 root 與各子代理，各自有自己的計數。標題、生摘要這類非主呼叫回固定字串，不佔號。 */
 const routed = (
@@ -179,13 +173,11 @@ const routed = (
   };
 };
 
-/** root 自己收尾的 AI 訊息至少有 `n` 則；前景子代理的回覆也長在同一串 entries 裡，{@link aiDone} 會把它們算進去。 */
 const rootAiDone = (n: number) => (state: ConversationState) =>
   state.entries.filter(
     (entry) => entry.kind === 'ai' && !entry.streaming && entry.attribution.kind === 'root',
   ).length >= n;
 
-/** 送出佇列裡排著的件數（下一輪與插話兩條）：背景子代理的回報與結算通知都先排在這裡，被 root 領走才進請求。 */
 const queued = (state: ConversationState): number =>
   state.inbox.length + state.inboxNextStep.length;
 
@@ -305,11 +297,13 @@ describe('背景與前景子代理', () => {
       routed(
         (k) => (k === 0 ? subagentCall('call_sub', 'CHILD-A0 算一下') : {}),
         {
-          // 子代理等 root 派工後那一輪送出去才開工：結算通知一定落在那一輪之後，叫醒的是另一輪。
           'CHILD-A0': (k) =>
             k === 0
-              ? { delayUntil: seen.at('ROOT', 1), tools: [echo('call_ce', '子的回聲')] }
-              : { delay: STRETCH_MS, content: '子任務完成：四十二。' },
+              ? {
+                  delayUntil: seen.mainCallReceived('ROOT', ROOT_AFTER_DISPATCH),
+                  tools: [echo('call_ce', '子的回聲')],
+                }
+              : { delay: STRETCH_LAST_STEP_MS, content: '子任務完成：四十二。' },
         },
         seen,
       ),
@@ -327,7 +321,9 @@ describe('背景與前景子代理', () => {
       },
       routed(
         (k) =>
-          k === 0 ? subagentCall('call_t', 'CHILD-F 回聲後回報', 'task') : { delay: STRETCH_MS },
+          k === 0
+            ? subagentCall('call_t', 'CHILD-F 回聲後回報', 'task')
+            : { delay: STRETCH_LAST_STEP_MS },
         {
           'CHILD-F': (k) =>
             k === 0 ? { tools: [echo('call_fe', '前景子')] } : { content: '前景子完成。' },
@@ -350,7 +346,6 @@ describe('背景與前景子代理', () => {
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '派背景並等');
-        // 回報與結算通知都排進佇列了，才放 root 那一輪收尾：兩件由同一輪叫醒。
         await ctx.fold((state) => queued(state) >= 2);
         bothQueued();
         await ctx.fold(idleWithContent);
@@ -365,7 +360,7 @@ describe('背景與前景子代理', () => {
           'CHILD-U': (k) =>
             k === 0
               ? {
-                  delayUntil: seen.at('ROOT', 1),
+                  delayUntil: seen.mainCallReceived('ROOT', ROOT_AFTER_DISPATCH),
                   tools: [
                     {
                       id: 'call_up',
@@ -374,7 +369,7 @@ describe('背景與前景子代理', () => {
                     },
                   ],
                 }
-              : { delay: STRETCH_MS, content: '全部完成。' },
+              : { delay: STRETCH_LAST_STEP_MS, content: '全部完成。' },
         },
         seen,
       ),
@@ -443,14 +438,19 @@ describe('背景與前景子代理', () => {
               }
             : {},
         {
-          // B 等 root 派工後那一輪送出去才開工，A 等 B 叫醒的那一輪送出去才開工：兩張結算通知各叫醒一輪，順序是 B 先 A 後。
           'CHILD-A': (k) =>
             k === 0
-              ? { delayUntil: seen.at('ROOT', 2), tools: [echo('call_ae', 'A')] }
-              : { delay: STRETCH_MS, content: 'A 完成。' },
+              ? {
+                  delayUntil: seen.mainCallReceived('ROOT', ROOT_WOKEN_BY_B),
+                  tools: [echo('call_ae', 'A')],
+                }
+              : { delay: STRETCH_LAST_STEP_MS, content: 'A 完成。' },
           'CHILD-B': (k) =>
             k === 0
-              ? { delayUntil: seen.at('ROOT', 1), tools: [echo('call_be', 'B')] }
+              ? {
+                  delayUntil: seen.mainCallReceived('ROOT', ROOT_AFTER_DISPATCH),
+                  tools: [echo('call_be', 'B')],
+                }
               : { content: 'B 完成。' },
         },
         seen,
