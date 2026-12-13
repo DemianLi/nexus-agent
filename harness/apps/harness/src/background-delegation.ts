@@ -411,8 +411,7 @@ export class BackgroundDelegation {
         const address = toolCallSessionAddress(config);
         if (address?.kind === 'root') {
           // 重啟之前派出的冷子代理，先接回來再投遞；已常駐的立刻過。
-          await host.resume(agent_id);
-          void host.send({ runId: agent_id, message });
+          await host.sendWhenAwake({ runId: agent_id, message });
         } else if (address !== undefined && isBackgroundAddress(address)) {
           host.sendToParent({
             runId: (address as { runId: string }).runId,

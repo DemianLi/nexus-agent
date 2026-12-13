@@ -229,7 +229,7 @@ describe('冷讀：列出不復活任何一個', () => {
     await host.close();
   });
 
-  it('interrupt 對冷的是 no-op：不復活、不讀檔', async () => {
+  it('interrupt 對沒有話在等的冷子代理是 no-op：不復活、不讀檔', async () => {
     const m = make(['bg-1'], [fixture('bg-1')]);
     await m.host.resume('bg-1').catch(() => undefined);
     // 這裡的 resume 會真的叫醒；interrupt 的對照另開一份。
@@ -592,6 +592,113 @@ describe('等背景子代理停下來：叫醒中的也算在推進（#1575，�
   it('沒有叫醒中的、也沒有在跑的：立刻 false', async () => {
     const m = make(['bg-1'], [fixture('bg-1')]);
     expect(await m.host.whenChildrenSettled()).toBe(false);
+    await m.host.close();
+  });
+});
+
+describe('接回期間按停（#4077）', () => {
+  /** 把接回卡住，回放行的函式。 */
+  function holdResume(m: ReturnType<typeof make>): () => void {
+    let release!: () => void;
+    m.failures.slowResume = new Promise<void>((resolve) => (release = resolve));
+    return release;
+  }
+  const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  const turns = (m: ReturnType<typeof make>): number =>
+    subagentLog(m.sessions, 'bg-1')!.events.filter((event) => event.type === 'turn/start').length;
+
+  it('等著的話接回後不起跑、現況是 idle；下一次送話才照原順序跑', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    await tick();
+    // 跑著：停止鈕才按得到。
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'running' }]);
+    expect(m.host.interrupt('bg-1')).toBe(true);
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle' }]);
+    expect(m.host.interrupt('bg-1')).toBe(false);
+    release();
+    await sent;
+    await tick();
+    expect(m.worker.seen).toEqual([]);
+    expect(turns(m)).toBe(1);
+    expect(m.host.statuses()).toEqual([{ runId: 'bg-1', status: 'idle' }]);
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle' }]);
+    await m.host.control.sendFromUser('bg-1', '乙');
+    await m.host.idle();
+    expect(m.worker.seen).toEqual(['甲', '乙']);
+    await m.host.close();
+  });
+
+  it('冷讀還沒掃完就按停：一樣停得住，也沒有提早送出缺人的現況', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    expect(m.host.interrupt('bg-1')).toBe(true);
+    expect(m.statuses).toEqual([]);
+    await sent;
+    await tick();
+    expect(m.worker.seen).toEqual([]);
+    expect(m.statuses.every((items) => items.length === 1 && items[0]!.status === 'idle')).toBe(true);
+    await m.host.close();
+  });
+
+  it('按停之後、接回之前又送一句：那一句就是下一次 submit，兩句照順序跑', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const first = m.host.control.sendFromUser('bg-1', '甲');
+    await tick();
+    m.host.interrupt('bg-1');
+    const second = m.host.control.sendFromUser('bg-1', '乙');
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'running' }]);
+    release();
+    await Promise.all([first, second]);
+    await m.host.idle();
+    expect(m.worker.seen).toEqual(['甲', '乙']);
+    await m.host.close();
+  });
+
+  it('模型那一向（sendWhenAwake）一樣停得住', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const sent = m.host.sendWhenAwake({ runId: 'bg-1', message: '甲' });
+    await tick();
+    expect(m.host.interrupt('bg-1')).toBe(true);
+    release();
+    await sent;
+    await tick();
+    expect(m.worker.seen).toEqual([]);
+    await m.host.close();
+  });
+
+  it('interruptAll 也停接回中的，算進動到的個數', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    await tick();
+    expect(m.host.hasRunning()).toBe(true);
+    expect(m.host.interruptAll()).toBe(1);
+    expect(m.host.hasRunning()).toBe(false);
+    release();
+    await sent;
+    await tick();
+    expect(m.worker.seen).toEqual([]);
+    await m.host.close();
+  });
+
+  it('按停之後接回失敗：不留暫停，之後再送照常跑', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    m.failures.resume = new Error('另一個行程握著寫入把手');
+    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    await tick();
+    m.host.interrupt('bg-1');
+    release();
+    await expect(sent).rejects.toMatchObject({ code: 'resume-failed' });
+    expect(m.host.interrupt('bg-1')).toBe(false);
+    m.failures.resume = undefined;
+    await m.host.control.sendFromUser('bg-1', '乙');
+    await m.host.idle();
+    expect(m.worker.seen).toEqual(['乙']);
     await m.host.close();
   });
 });

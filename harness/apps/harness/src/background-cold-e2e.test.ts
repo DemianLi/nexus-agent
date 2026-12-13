@@ -67,9 +67,9 @@ describe('重啟之後送話叫醒背景子代理', () => {
               .get({ kind: 'subagent', runId: a.runId })
               ?.events.filter((event) => event.type === 'turn/end').length === 2,
         );
-        // 現況第一份就含兩個叫得醒的（掃完才送），舊版寫的那個不在裡面。
+        // 現況第一份就含兩個叫得醒的（掃完才送），舊版寫的那個不在裡面。a 有話在等著接回，算跑著（#4077）。
         expect(second.statuses[0]).toEqual([
-          { runId: a.runId, status: 'idle' },
+          { runId: a.runId, status: 'running' },
           { runId: b.runId, status: 'idle' },
         ]);
         // 看得到重啟之前的對話：以重啟之前那一份為前綴，工具結果逐字相同；後面接上新的一句。
@@ -112,6 +112,34 @@ describe('重啟之後送話叫醒背景子代理', () => {
     },
     30000,
   );
+
+  it('接回期間按停（#4077）：serve 再重啟也不跑，停掉的那句不會自己回來', async () => {
+    const { a } = await firstProcess();
+    const next = (content: string) =>
+      boot({ rootTurns: [{ content: '根' }], turnsFor: () => [{ content }], resume: true });
+    const second = await next('不該被叫到');
+    try {
+      const background = second.detach.background!;
+      const sent = background.sendFromUser(a.runId, '停掉的話');
+      expect(background.interrupt(a.runId)).toBe(true);
+      await sent;
+      expect(second.models['worker-a'].prompts).toEqual([]);
+    } finally {
+      await second.shutdown();
+    }
+    const third = await next('a 醒來答覆');
+    try {
+      const background = third.detach.background!;
+      expect(third.models['worker-a'].prompts).toEqual([]);
+      await background.sendFromUser(a.runId, '新的話');
+      await until(() => third.models['worker-a'].prompts.length === 1);
+      const texts = conversation(third.models['worker-a'].lastPrompt).map((m) => m.content);
+      expect(texts).not.toContain('停掉的話');
+      expect(texts.at(-1)).toBe('新的話');
+    } finally {
+      await third.shutdown();
+    }
+  }, 30000);
 
   it('名額在重建之前佔：滿了拒絕、騰出來就叫得醒', async () => {
     const { a, b } = await firstProcess();

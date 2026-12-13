@@ -8,7 +8,7 @@
  *   子代理自己的日誌再接，這裡不另外存。
  * - 停止「不認得／沒在跑」是被接受的 no-op，回應看不出停成沒有，**狀態只看 `subagentStatus`**：按下去鈕變
  *   「停止中…」，狀態翻成閒著或收線就恢復；十秒還沒翻也恢復（停止是冪等的，沒翻代表那一下沒碰到任何一輪）。
- * - **伺服器重開之後**：叫得醒的子代理在快照裡是閒著，送話就會把它從日誌接回來。受理之後到它真的跑起來之前，
+ * - **伺服器重開之後**：叫得醒的子代理在快照裡是閒著，送話就會把它從日誌接回來。接回期間快照算跑著（停止鈕按得到）；受理之後到快照翻成跑著之前，
  *   送出鈕維持「送出中…」；回「叫不醒」（`subagent_not_found`）就把這張卡當收線，回「叫醒失敗」（`unknown_error`）
  *   話留在輸入框裡可以再送。wire 沒有新欄位，全靠既有的快照與錯誤碼。
  * - 沒有提供者（單獨畫 Transcript 的測試）就不畫這一區。
@@ -234,7 +234,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   const state = control.stateOf(runId);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
-  // 對閒著的送話受理之後、它真的跑起來之前：冷的要先從日誌接回來，這段期間快照還是閒著。
+  // 對閒著的送話受理之後、它真的跑起來之前：冷的要先從日誌接回來，快照翻成跑著之前鎖住送出。
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState<string>();
   const [stopping, setStopping] = useState(false);

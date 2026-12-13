@@ -3183,7 +3183,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       // 對單一背景子代理傳話、單獨停。
       //
       // - `subagent.interrupt`：**不經 `threadFor`**，同 `run.cancel`——host 是這條 thread 的 agent 的，沒建過的 thread 沒有任何
-      //   常駐的背景子代理，不為了回「沒有」建一個 agent；冷的子代理 interrupt 本來就是 no-op。
+      //   常駐的背景子代理，不為了回「沒有」建一個 agent；沒建過的 thread 也沒有話在等著接回冷子代理。
       // - `subagent.send`：**經 `threadFor`**。重啟之後 host 的編號表在記憶體裡沒了，冷的子代理要這條 thread 的 agent
       //   建起來、host 冷讀 root 日誌上的 `subagent/catalog`，才叫得醒。磁碟上沒有這條 thread 的
       //   不建——那時就是找不到，不為它建一個 agent。

@@ -579,6 +579,11 @@ export class BackgroundSubagentHost {
    */
   readonly #paused = new Set<string>();
   /**
+   * 正在把冷子代理接回來、還沒投遞的話，一句一張。`stopped`：投遞之前被按過停，接回後排著但暫停。
+   * 只在記憶體：它擋住的話也只在記憶體，行程結束兩者一起消失。
+   */
+  readonly #waiting = new Map<string, Set<{ stopped: boolean }>>();
+  /**
    * 這個子代理這一次結算的一段。結算（確定沒有輪次排著）時刪掉，被中斷而暫停的不刪（那一段還沒收）。
    * 撤回（{@link BackgroundSubagentHost.#retract}）、關閉時丟掉的輪次與 `close()` 也清。
    */
@@ -741,12 +746,60 @@ export class BackgroundSubagentHost {
     readonly runId: string;
     readonly message: string;
   }): Promise<BackgroundRoundOutcome> {
-    // 寄件人＝這個主對話的 root：host 是它的，而這顆工具只給 root（`rootOnly`），所以不必由呼叫端聲明。
+    return this.#deliver(input.runId, this.#fromRoot(input.message));
+  }
+
+  /**
+   * {@link send} 前面多一步：冷的先接回來（{@link resume}）。**受理就回，不等那一輪**。接回期間按停（{@link interrupt}）
+   * 的話，這句話照樣受理，但排著暫停。
+   */
+  sendWhenAwake(input: { readonly runId: string; readonly message: string }): Promise<void> {
+    return this.#wakeThenDeliver(input.runId, this.#fromRoot(input.message));
+  }
+
+  /** 寄件人＝這個主對話的 root：host 是它的，而傳話工具的這一向只給 root，所以不必由呼叫端聲明。 */
+  #fromRoot(message: string): { readonly text: string; readonly senderSessionId: string } {
     const sender = this.#sessions.root.sessionId;
-    return this.#deliver(input.runId, {
-      text: agentMessageText(sender, input.message),
-      senderSessionId: sender,
-    });
+    return { text: agentMessageText(sender, message), senderSessionId: sender };
+  }
+
+  async #wakeThenDeliver(
+    runId: string,
+    body: {
+      readonly text: string;
+      readonly senderSessionId?: string;
+      readonly clientTimeZone?: string;
+    },
+  ): Promise<void> {
+    const ticket = { stopped: false };
+    const tickets = this.#waiting.get(runId) ?? new Set<typeof ticket>();
+    if (!this.#known.has(runId)) {
+      this.#waiting.set(runId, tickets.add(ticket));
+      // 還沒開始接（在等冷讀掃完）的不送現況：掃完之前送的會缺人。開始接的那一下 `resume` 自己送。
+      if (this.#waking.has(runId)) this.#publishStatus();
+    }
+    try {
+      await this.resume(runId);
+      void this.#deliver(runId, body, ticket.stopped);
+    } finally {
+      if (tickets.delete(ticket)) {
+        if (tickets.size === 0) this.#waiting.delete(runId);
+        this.#publishStatus();
+      }
+    }
+  }
+
+  /** 有一句等著接回、沒被按停的話。 */
+  #awaited(runId: string): boolean {
+    return [...(this.#waiting.get(runId) ?? [])].some((ticket) => !ticket.stopped);
+  }
+
+  /** 把等著接回的話都標成暫停；有標到才是 `true`。 */
+  #holdWaiting(runId: string): boolean {
+    if (!this.#awaited(runId)) return false;
+    for (const ticket of this.#waiting.get(runId)!) ticket.stopped = true;
+    if (this.#waking.has(runId)) this.#publishStatus();
+    return true;
   }
 
   /**
@@ -792,7 +845,10 @@ export class BackgroundSubagentHost {
             return Promise.reject(error);
           }
         }
-        return this.resume(runId).then(deliver);
+        return this.#wakeThenDeliver(runId, {
+          text,
+          ...(clientTimeZone !== undefined && { clientTimeZone }),
+        });
       },
       interrupt: (runId) => this.interrupt(runId),
       hasRunning: () => this.hasRunning(),
@@ -809,6 +865,8 @@ export class BackgroundSubagentHost {
       readonly senderSessionId?: string;
       readonly clientTimeZone?: string;
     },
+    /** 受理之後、投遞之前按過停：排進佇列但保持暫停。 */
+    stopped = false,
   ): Promise<BackgroundRoundOutcome> {
     if (this.#closed) throw new BackgroundSubagentError('closed', '背景子代理的載體已經關閉');
     const subagent = this.#known.get(runId);
@@ -825,7 +883,8 @@ export class BackgroundSubagentHost {
       round.steers.push({ id: `steer-${randomUUID()}`, ...body });
       return round.outcome;
     }
-    this.#paused.delete(runId);
+    if (stopped) this.#paused.add(runId);
+    else this.#paused.delete(runId);
     const choice = this.#choices.get(runId);
     return this.#enqueue({
       runId,
@@ -966,11 +1025,14 @@ export class BackgroundSubagentHost {
    * - 它**排著還沒領走的輪次不丟**，但暫停到下一次 `submit`。
    * - 沒有輪次在跑、但有排著的，或上一輪還在做收尾：暫停到下一次 `submit`，起跑前就不跑，回 `true`。收尾中沒領走的插話
    *   退回成排著的輪次時一樣不開跑。
+   * - 重啟之前派出、有話正等著接回來的：那幾句接回後排著但暫停到下一次 `submit`（按停之後才送的那句就是），回 `true`。
+   *   接回期間沒有話在等的冷子代理沒有可停的。
    * - 不存在的編號、已結算的、已經暫停而沒在跑的：被接受的 no-op，回 `false`（不是錯誤）。
    *
    * @returns 有舉起一輪的中止、或把還沒起跑的暫停就是 `true`。
    */
   interrupt(runId: string): boolean {
+    if (this.#holdWaiting(runId)) return true;
     const round = this.#running.get(runId);
     if (round === undefined) {
       if (this.#paused.has(runId)) return false;
@@ -1076,30 +1138,35 @@ export class BackgroundSubagentHost {
    */
   interruptAll(): number {
     const targets = new Set([...this.#busy, ...this.#queue.map((job) => job.runId)]);
+    const held = [...this.#waiting.keys()].filter((runId) => this.#holdWaiting(runId));
     for (const runId of targets) {
       this.#paused.add(runId);
       const round = this.#running.get(runId);
       if (round !== undefined && !round.controller.signal.aborted) round.controller.abort();
     }
     if (targets.size > 0) this.#publishStatus();
-    return targets.size;
+    return new Set([...targets, ...held]).size;
   }
 
   /**
    * 每個認得的背景子代理此刻的狀態，依派出的先後。
    *
-   * `running`＝有一輪正在跑，或排著一輪**且沒被中斷暫停**；其餘是 `idle`。跟 {@link list} 的 `running` 不同：後者
+   * `running`＝有一輪正在跑，排著一輪**且沒被中斷暫停**，或有話等著把冷的接回來而沒被按停；其餘是 `idle`。跟 {@link list} 的 `running` 不同：後者
    * 只看有沒有輪次，被中斷後暫停的排著的輪次也算；這裡是給「停止這一輪」鈕與輸入框用的，暫停的不算在跑。
    */
   statuses(): readonly BackgroundSubagentStatus[] {
     // 重啟之前派出的、叫得醒的排在前面（它們比這個行程派的早）；叫不醒的不列，web 把缺席當收線，`subagent.send` 回找不到。
     const cold = [...this.#coldChildren]
       .filter(([, inspection]) => inspection.kind === 'resumable')
-      .map(([runId]) => ({ runId, status: 'idle' as const }));
+      .map(([runId]) => ({
+        runId,
+        status: this.#awaited(runId) ? ('running' as const) : ('idle' as const),
+      }));
     const warm = [...this.#known.keys()].map((runId) => ({
       runId,
       status:
         this.#busy.has(runId) ||
+        this.#awaited(runId) ||
         (!this.#paused.has(runId) && this.#queue.some((job) => job.runId === runId))
           ? ('running' as const)
           : ('idle' as const),
@@ -1201,7 +1268,8 @@ export class BackgroundSubagentHost {
       this.#wakeChildWaiters();
     });
     this.#waking.set(runId, activation);
-    this.#wakeChildWaiters();
+    // 有話在等的冷子代理這時起算跑著；沒有的話現況不變，只喚醒等的人。
+    this.#publishStatus();
     return activation;
   }
 
