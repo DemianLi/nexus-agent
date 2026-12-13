@@ -42,6 +42,23 @@ describe('toShadowCss', () => {
     expect(shadow).toContain('@media (prefers-reduced-motion:reduce){');
     expect(shadow).toContain('@media (width>=40rem) and (hover:hover){');
   });
+
+  it('`not all and` 的寬度條件（`max-*`）換成 `@container … not`，多個條件整組否定', () => {
+    const { shadow } = toShadowCss(
+      '@media not all and (min-width:64rem){.a{b:1}}' +
+        '@media not all and (min-width:40rem) and (max-width:64rem){.c{d:1}}' +
+        '@media not all and (hover:hover){.e{f:1}}' +
+        '@media not all and (min-width:40rem) and (hover:hover){.g{h:1}}' +
+        '@media not print and (min-width:64rem){.i{j:1}}',
+    );
+    expect(shadow).toContain('@container nexus not (min-width:64rem){.a{b:1}}');
+    expect(shadow).toContain(
+      '@container nexus not ((min-width:40rem) and (max-width:64rem)){.c{d:1}}',
+    );
+    expect(shadow).toContain('@media not all and (hover:hover){');
+    expect(shadow).toContain('@media not all and (min-width:40rem) and (hover:hover){');
+    expect(shadow).toContain('@media not print and (min-width:64rem){');
+  });
 });
 
 describe('embedShadowCss 外掛', () => {
