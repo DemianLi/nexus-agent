@@ -203,16 +203,14 @@ describe('捲到最新的訊息鈕（#3931）', () => {
       await page.setViewportSize({ width, height: 720 });
       await page.locator(VIEWPORT).hover();
       await page.mouse.wheel(0, -2000);
-      // 連捲動位置一起 poll，逾時的失敗訊息才看得出捲到哪。
+      // 離底距離併進同一個字串，逾時的失敗訊息才看得出捲到哪。
       await expect
         .poll(
-          async () => ({
-            active: await button.getAttribute('data-active'),
-            distance: await distanceFromBottom(page),
-          }),
+          async () =>
+            `${String(await button.getAttribute('data-active'))} dist=${String(await distanceFromBottom(page))}`,
           SETTLE,
         )
-        .toMatchObject({ active: 'true' });
+        .toMatch(/^true /);
       await button.focus();
       await shot(page, `scroll-button-${String(width)}`);
       const size = await button.evaluate((el) => [
