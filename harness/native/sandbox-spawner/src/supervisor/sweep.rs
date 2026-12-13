@@ -28,8 +28,8 @@ pub struct Member {
     pub session: libc::pid_t,
     /// 開機以來的啟動時間（`stat` 第 22 欄）：同一個 pid 被重用時它會不同。
     pub start: u64,
-    /// 狀態是 `Z` 或 `X`（收屍回收到一半，`/proc/<pid>` 還讀得到）。`Z` 只代表主執行緒結束了：群組裡還有執行緒在跑時狀態照樣是 `Z`，那個行程沒死，見 [`Member::dead`]。
-    pub zombie: bool,
+    /// 主執行緒結束了：狀態是 `Z`，或是收屍回收到一半的 `X`（`/proc/<pid>` 還讀得到）。`Z` 只代表主執行緒結束了：群組裡還有執行緒在跑時狀態照樣是 `Z`，那個行程沒死，見 [`Member::dead`]。
+    pub exited: bool,
     /// 群組裡的執行緒數（`stat` 第 20 欄）。真的死了、只剩等人收屍的殭屍是 1。
     pub threads: u32,
 }
@@ -37,7 +37,7 @@ pub struct Member {
 impl Member {
     /// 死透了、只剩等人收屍：不用送訊號、不算剩下的。`Z` 而且還有執行緒的行程沒死（`SIGKILL` 送得到它、收得掉），不算。
     pub fn dead(&self) -> bool {
-        self.zombie && self.threads <= 1
+        self.exited && self.threads <= 1
     }
 }
 
@@ -58,7 +58,7 @@ pub fn parse_stat(text: impl AsRef<[u8]>) -> Option<Member> {
     let fields: Vec<&str> = rest.split_whitespace().collect();
     Some(Member {
         pid,
-        zombie: matches!(*fields.first()?, "Z" | "X"),
+        exited: matches!(*fields.first()?, "Z" | "X"),
         threads: fields.get(17)?.parse().ok()?,
         session: fields.get(3)?.parse().ok()?,
         start: fields.get(19)?.parse().ok()?,
@@ -364,7 +364,7 @@ mod tests {
             pid,
             session,
             start: 1,
-            zombie: false,
+            exited: false,
             threads: 1,
         }
     }
@@ -448,7 +448,7 @@ mod tests {
     #[test]
     fn zombies_are_neither_signalled_nor_left() {
         let mut dead = member(7, 50);
-        dead.zombie = true;
+        dead.exited = true;
         let result = sweep(50, || ok(vec![dead.clone()]), |_| panic!("不該送"));
         assert_eq!(result, Sweep::default());
         assert!(!result.worth_recording());
@@ -457,7 +457,7 @@ mod tests {
     /// 主執行緒結束、群組裡還有執行緒的行程：`stat` 是 `Z`，卻沒死。
     fn zombie_with_threads(pid: libc::pid_t, session: libc::pid_t, threads: u32) -> Member {
         let mut m = member(pid, session);
-        m.zombie = true;
+        m.exited = true;
         m.threads = threads;
         m
     }
@@ -475,7 +475,7 @@ mod tests {
         assert!(one.dead());
         let two = parse_stat(line("Z", 2)).unwrap();
         assert_eq!(two.threads, 2);
-        assert!(two.zombie && !two.dead());
+        assert!(two.exited && !two.dead());
         assert!(!parse_stat(line("S", 1)).unwrap().dead());
         // 執行緒數那欄讀不出數字是解不開，不是 0。
         assert!(
@@ -484,8 +484,6 @@ mod tests {
         );
     }
 
-    /// 收屍回收到一半的行程：`/proc/<pid>` 還讀得到，狀態是 `X`、執行緒數是 1 或 0。它已經死了，不能當成活的。
-    /// 兩行照 Linux 的 `stat`，第一行是實際讀到的。
     #[test]
     fn zu5_a_process_being_reaped_is_dead() {
         for threads in [1, 0] {
@@ -624,11 +622,11 @@ mod tests {
         assert_eq!(parsed.pid, 42);
         assert_eq!(parsed.session, 3);
         assert_eq!(parsed.start, 19);
-        assert!(!parsed.zombie);
+        assert!(!parsed.exited);
         let zombie =
             parse_stat("42 (x) Z 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22")
                 .unwrap();
-        assert!(zombie.zombie);
+        assert!(zombie.exited);
         assert!(parse_stat("42 (x").is_none());
         assert!(parse_stat("42 (x) S 1 2").is_none());
     }
@@ -683,7 +681,7 @@ mod tests {
         moved.session = 7;
         assert!(!still_member(50, &scanned, Some(&moved)));
         let mut dead = scanned.clone();
-        dead.zombie = true;
+        dead.exited = true;
         assert!(!still_member(50, &scanned, Some(&dead)));
         let mut other = scanned.clone();
         other.pid = 8;
