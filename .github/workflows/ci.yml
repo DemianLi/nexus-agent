@@ -644,7 +644,8 @@ jobs:
   e2e-single:
     name: e2e (single)
     needs: plan
-    if: inputs.full
+    # 診斷用（#4066），量完即撤。
+    if: inputs.full || github.head_ref == 'test/scroll-follow-poll-wait'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -655,7 +656,7 @@ jobs:
           pnpm run build:lib
           pnpm --filter @nexus/web --fail-if-no-match run build
       - name: 真瀏覽器 e2e
-        run: pnpm --filter @nexus/web --fail-if-no-match run test:e2e
+        run: pnpm --filter @nexus/web --fail-if-no-match run test:e2e zz-probe
 
   # 真瀏覽器 e2e 換成 per-thread 行程模型（#2341）：serve 由監督行程起前台與每條 thread 的對話行程，瀏覽器從前台的 port 打。
   # 跟 e2e-single 同一套測試、同樣的前置建置、同樣只在合併後完整一輪跑；另開 job、不接在 e2e-single 後面，兩輪才同時跑。瀏覽器那一步之後接代表檔的 per-thread 步。
