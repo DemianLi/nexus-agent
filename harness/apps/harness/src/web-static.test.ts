@@ -2,6 +2,7 @@
  * 由 serve 服務 `dist`。
  */
 
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -214,5 +215,58 @@ describe('createWebStaticHandler', () => {
     expect((await empty(get('/login'))).status).toBe(404);
     // 登入檢查仍然排在讀檔之前。
     expect((await empty(get('/'))).status).toBe(303);
+  });
+});
+
+/** 主題腳本那種內嵌腳本：CSP 要列它的雜湊，外部腳本靠 `'self'`，不列。 */
+const INLINE = '\n      (function () {\n        document.title = "x";\n      })();\n    ';
+const sourceOf = (script: string): string =>
+  `'sha256-${createHash('sha256').update(script).digest('base64')}'`;
+const pageWith = (script: string): string =>
+  `<!doctype html><script>${script}</script><script type="module" src="./assets/app.js"></script>`;
+
+describe('HTML 的安全標頭', () => {
+  let root: string;
+  let serve: (request: Request) => Promise<Response>;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'nexus-csp-'));
+    await mkdir(join(root, 'assets'));
+    await writeFile(join(root, 'index.html'), pageWith(INLINE));
+    // 瀏覽器解析時把 CRLF 併成 LF 再算雜湊。
+    await writeFile(join(root, 'login.html'), pageWith(INLINE.replaceAll('\n', '\r\n')));
+    await writeFile(join(root, 'bare.html'), '<!doctype html><title>bare</title>');
+    await writeFile(join(root, 'assets', 'app.js'), 'console.log(1);');
+    serve = createWebStaticHandler({ distRoot: root, isSignedIn });
+  });
+
+  const csp = (scripts: string): string =>
+    `script-src ${scripts}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`;
+
+  it('index、/login、直接打 login.html：拒絕被框住，內嵌腳本列 hash（GET 與 HEAD）', async () => {
+    for (const path of ['/', '/index.html', '/login', '/login.html']) {
+      for (const method of ['GET', 'HEAD']) {
+        const served = await serve(get(path, { cookie, method }));
+        expect({
+          path,
+          method,
+          frame: served.headers.get('x-frame-options'),
+          csp: served.headers.get('content-security-policy'),
+        }).toEqual({ path, method, frame: 'DENY', csp: csp(`'self' ${sourceOf(INLINE)}`) });
+      }
+    }
+  });
+
+  it("沒有內嵌腳本的 HTML：script-src 只有 'self'", async () => {
+    const served = await serve(get('/bare.html'));
+    expect(served.headers.get('content-security-policy')).toBe(csp("'self'"));
+    expect(served.headers.get('x-frame-options')).toBe('DENY');
+  });
+
+  it('不是 HTML 的資產不帶這兩個標頭', async () => {
+    const served = await serve(get('/assets/app.js'));
+    expect(served.status).toBe(200);
+    expect(served.headers.get('content-security-policy')).toBeNull();
+    expect(served.headers.get('x-frame-options')).toBeNull();
   });
 });

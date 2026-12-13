@@ -334,6 +334,32 @@ describe('最後一道防線', () => {
  *
  * 用 `node:http` 的原始請求讀回應：`fetch` 會自己解壓，`content-encoding` 與位元組都被它吃掉，量不到「線上到底送了什麼」。
  */
+describe('nosniff（#3937）', () => {
+  it('handler 的回應、413、最後一道防線的 400 都帶', async () => {
+    running = await startWireServer({
+      handler: {
+        handle: async (request) => {
+          if (new URL(request.url).pathname === '/boom') throw new Error('壞了');
+          return new Response('ok');
+        },
+        close: async () => undefined,
+      },
+      maxRequestBodyBytes: 8,
+      warn: () => undefined,
+    });
+    const answers = [
+      await fetch(`${running.url}/ok`),
+      await fetch(`${running.url}/big`, { method: 'POST', body: 'x'.repeat(64) }),
+      await fetch(`${running.url}/boom`),
+    ];
+    expect(answers.map((r) => [r.status, r.headers.get('x-content-type-options')])).toEqual([
+      [200, 'nosniff'],
+      [413, 'nosniff'],
+      [400, 'nosniff'],
+    ]);
+  });
+});
+
 describe('gzip 壓縮（#1570）', () => {
   interface Raw {
     readonly status: number;

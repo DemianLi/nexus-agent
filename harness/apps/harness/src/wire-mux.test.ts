@@ -429,6 +429,22 @@ describe('失敗只收在自己身上', () => {
     }
   });
 
+  it('升級被拒的 HTTP 回應帶 `nosniff`', async () => {
+    const url = await start(() => Promise.resolve(new Response('x')));
+    const { port, pathname } = new URL(url);
+    const answer = await new Promise<string>((resolve) => {
+      const socket = connect({ port: Number(port), host: '127.0.0.1' });
+      let text = '';
+      socket.on('data', (chunk) => (text += chunk.toString()));
+      socket.on('close', () => resolve(text));
+      socket.write(
+        `GET ${pathname}/nope HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n`,
+      );
+    });
+    expect(answer).toMatch(/^HTTP\/1\.1 404 /);
+    expect(answer).toContain('\r\nX-Content-Type-Options: nosniff\r\n');
+  });
+
   it('半個握手就斷線不會打掉行程', async () => {
     const url = await start(() => Promise.resolve(new Response('x')));
     const { port } = new URL(url);
