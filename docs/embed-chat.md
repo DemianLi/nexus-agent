@@ -212,7 +212,7 @@ export default defineConfig({
 <nexus-chat :hostTools.prop="tools" @nexus-host-tool="onHostTool" />
 ```
 
-型別：把從 serve 下載的 `nexus-chat.d.ts` 放進專案，加進 `tsconfig` 的 `include`。
+型別：把 serve 供應的 `nexus-chat.d.ts` 存成檔放進專案，加進 `tsconfig` 的 `include`。
 
 ## 宿主頁的快捷鍵與指標操作
 
@@ -356,7 +356,7 @@ docker run -d --name nexus-dev-proxy --network container:<serve 容器> \
   <script type="module" src="/nexus/embed.js"></script>
   ```
 
-- 型別從 `http://localhost:<port>/nexus/nexus-chat.d.ts` 下載。
+- 型別在 `http://localhost:<port>/nexus/nexus-chat.d.ts`，存成檔放進專案。
 
 #### Vue CLI（webpack）
 
