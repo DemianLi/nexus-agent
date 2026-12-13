@@ -959,18 +959,27 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 只停這個背景子代理**當下那一輪**。同步、不等停穩就回。
+   * 停這個背景子代理**當下那一輪**，或已派出、還沒起跑的下一輪。同步、不等停穩就回。
    *
    * - 舉的是那一輪自己的控制器，經 `TURN_CANCEL_CONFIG_KEY` 走合作式中止（等落定中的工具、不開新的、模型請求切斷）；
    *   **不是 root 的訊號**，root 按停止照舊不連帶它。
    * - 它**排著還沒領走的輪次不丟**，但暫停到下一次 `submit`。
-   * - 不存在的編號、沒在跑的（已結算或只排著）：被接受的 no-op，回 `false`（不是錯誤）。
+   * - 沒有輪次在跑、但有排著的，或上一輪還在做收尾：暫停到下一次 `submit`，起跑前就不跑，回 `true`。收尾中沒領走的插話
+   *   退回成排著的輪次時一樣不開跑。
+   * - 不存在的編號、已結算的、已經暫停而沒在跑的：被接受的 no-op，回 `false`（不是錯誤）。
    *
-   * @returns 有舉起一輪的中止就是 `true`。
+   * @returns 有舉起一輪的中止、或把還沒起跑的暫停就是 `true`。
    */
   interrupt(runId: string): boolean {
     const round = this.#running.get(runId);
-    if (round === undefined) return false;
+    if (round === undefined) {
+      if (this.#paused.has(runId)) return false;
+      // `#busy` 而不在 `#running` 的是收尾中：沒領走的插話此刻不在佇列裡，也要停得到。
+      if (!this.#busy.has(runId) && !this.#queue.some((job) => job.runId === runId)) return false;
+      this.#paused.add(runId);
+      this.#publishStatus();
+      return true;
+    }
     if (round.controller.signal.aborted) return true;
     this.#paused.add(runId);
     round.controller.abort();

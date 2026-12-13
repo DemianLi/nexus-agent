@@ -583,6 +583,29 @@ describe('載體本身（假 agent）', () => {
       await host.close();
     });
 
+    it('派出了還沒起跑就中斷（#4065）：圖一次都沒叫、暫停；下一次 submit 才續，照原順序跑', async () => {
+      const order: string[] = [];
+      const agent = abortable((text) => void order.push(text));
+      const { host, sessions } = make(() => agent);
+      const first = host.start({ subagent: 'worker', text: 'A1' });
+      // 同一段同步程式裡：迴圈還沒撿起來。
+      expect(host.interrupt(first.runId)).toBe(true);
+      // 已經暫停而沒在跑：再按一次是 no-op。
+      expect(host.interrupt(first.runId)).toBe(false);
+      await settle();
+      expect(order).toEqual([]);
+      expect(host.statuses()).toEqual([{ runId: first.runId, status: 'idle' }]);
+      expect(host.hasRunning()).toBe(false);
+      expect(types(sessions.get({ kind: 'subagent', runId: first.runId })!)).not.toContain(
+        'turn/start',
+      );
+      const resumed = host.submit({ runId: first.runId, subagent: 'worker', text: 'A2' });
+      expect(await first.outcome).toEqual({ ok: true });
+      expect(await resumed).toEqual({ ok: true });
+      expect(order).toEqual(['A1', 'A2']);
+      await host.close();
+    });
+
     it('暫停中就關閉：排著的輪次當作沒跑成交出去，close() 不會永遠等', async () => {
       const entered = gate();
       const agent = abortable(async (text, signal) => {
@@ -2398,6 +2421,43 @@ describe('結算通知（#840）', () => {
       expect(settlements).toHaveLength(1);
       expect(settlements[0]?.text).toContain('回覆：A2');
       expect(order).toEqual(['flush-1', 'flush-2', `notified:${runId}`]);
+      await host.close();
+    });
+
+    it('interrupt 落在排空期間（#4065）：沒領走的插話與排著的輪次都不起跑，下一次 submit 才照順序續', async () => {
+      const held = gate();
+      const release = gate();
+      const scripted: string[] = [];
+      let runId = '';
+      const { host, sessions } = setup((text, _signal, log) => {
+        scripted.push(text);
+        reply(log, `回覆：${text}`);
+        if (text === 'A1') void host.send({ runId, message: '欠著的話' });
+      });
+      let flushes = 0;
+      sessions.onFlush(async (log) => {
+        if (log.sessionId !== childOf(runId)) return;
+        flushes += 1;
+        if (flushes === 1) {
+          held.open();
+          await release.opened;
+        }
+      });
+      const first = host.start({ subagent: 'worker', text: 'A1' });
+      runId = first.runId;
+      await held.opened;
+      // 這時佇列是空的，插話還在收尾中的那一輪手上。
+      expect(host.interrupt(runId)).toBe(true);
+      const queuedSettled = first.outcome;
+      release.open();
+      await queuedSettled;
+      await settle();
+      expect(scripted).toEqual(['A1']);
+      expect(host.statuses()).toEqual([{ runId, status: 'idle' }]);
+      await host.submit({ runId, subagent: 'worker', text: 'A2' });
+      expect(scripted).toHaveLength(3);
+      expect(scripted[1]).toContain('欠著的話');
+      expect(scripted[2]).toBe('A2');
       await host.close();
     });
 
