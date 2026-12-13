@@ -392,7 +392,7 @@
 - 對話框、抽屜一律經過 Trigger（Base UI 的）開。做不到的（`SidebarTrigger`、受控開啟）自己用 Popup 的 `finalFocus` 還焦點：回傳要聚焦的元素，或自己聚焦之後回傳 `false`。
 - `[tabindex="-1"]:focus-visible` 不畫外框。
 - **會裁切的祖先裡，焦點外框往內畫**（`focus-visible:-outline-offset-2`）。捲動區、分頁列、縮圖格裡的可聚焦元素，外框畫在外面會被 `overflow` 切掉。例：右側欄的分頁（`app/right-sidebar/right-sidebar.tsx`）、附件縮圖（`features/attachments/rail.tsx`、`sent.tsx`）。
-  - 可聚焦元素自己帶淡出 mask 時（對話的捲動區），往內畫也會被 mask 淡掉：外框改畫在外層，元素標 `data-focus="custom"`（`features/transcript/transcript.tsx`）。
+  - 可聚焦元素自己帶淡出 mask 時（對話的捲動區），往內畫也會被 mask 淡掉：外框改畫在外層，元素標 `data-focus="custom"` 並用 `outline-none` 拿掉自己的外框（`features/transcript/transcript.tsx`）。
   - `e2e/focus-outline.e2e.ts` 量外框矩形與四邊像素：對話捲動區、markdown 程式碼框。
 - **載入時不自己打開對話框**。阻擋式的確認框（alert-dialog）只給重大、難回頭的動作，現在三處：切到全開（`features/seats/permission-seat.tsx`）、封存與刪除（`features/threads/row-menu.tsx`）。
 - **跳過連結**（`shared/blocks/skip-link.tsx` 的 `SkipLink`）：
