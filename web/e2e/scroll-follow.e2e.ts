@@ -186,7 +186,7 @@ describe('串流中往上捲停止貼底', () => {
 });
 
 describe('捲到最新的訊息鈕（#3931）', () => {
-  test('鍵盤按下焦點落在對話的捲動區；1024 以下 44px', async () => {
+  test('鍵盤按下焦點落在對話的捲動區；1024 以下 44px、1024 起 28px', async () => {
     serve = await startE2eServe([{ content: paragraphs('舊訊息', 40) }]);
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await serve.signIn(page);
@@ -196,7 +196,7 @@ describe('捲到最新的訊息鈕（#3931）', () => {
 
     const button = page.getByRole('button', { name: '捲到最新的訊息' });
     const measured: Record<number, { size: number[]; focused: string | null }> = {};
-    for (const width of [375, 768, 1280]) {
+    for (const width of [375, 768, 1023, 1024, 1280]) {
       await page.setViewportSize({ width, height: 720 });
       await page.locator(VIEWPORT).hover();
       await page.mouse.wheel(0, -2000);
@@ -221,6 +221,8 @@ describe('捲到最新的訊息鈕（#3931）', () => {
     expect(measured).toEqual({
       375: { size: [44, 44], focused: '對話訊息' },
       768: { size: [44, 44], focused: '對話訊息' },
+      1023: { size: [44, 44], focused: '對話訊息' },
+      1024: { size: [28, 28], focused: '對話訊息' },
       1280: { size: [28, 28], focused: '對話訊息' },
     });
   });
