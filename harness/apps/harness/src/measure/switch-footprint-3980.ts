@@ -1,4 +1,5 @@
-import type { ChildProcess } from 'node:child_process';
+import type { ChildProcess, ChildProcessByStdio } from 'node:child_process';
+import type { Readable } from 'node:stream';
 
 export type Arm = 'single' | 'per-thread';
 export const ARMS: readonly Arm[] = ['single', 'per-thread'];
@@ -92,6 +93,49 @@ export function onUnexpectedExit(
 ): void {
   proc.once('exit', (code, signal) => {
     if (!stopping.has(proc)) record(code, signal);
+  });
+}
+
+const EXIT_DRAIN_MS = 200;
+const OUTPUT_TAIL = 4000;
+
+/**
+ * 子行程 `exit` 就算失敗，不等 `close`：孫行程占著 stdio 時 `close` 要等它們關掉才發。
+ * `close` 仍要掛：spawn 失敗時沒有 `exit`。
+ */
+export function waitServeUrl(
+  proc: ChildProcessByStdio<null, Readable, Readable>,
+  label: string,
+  timeoutMs: number,
+  onChunk: (chunk: Buffer) => void,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let output = '';
+    let drain: NodeJS.Timeout | undefined;
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} ${String(timeoutMs / 1000)} 秒內沒印出網址`));
+    }, timeoutMs);
+    const onData = (chunk: Buffer): void => {
+      onChunk(chunk);
+      const text = chunk.toString();
+      output = (output + text).slice(-OUTPUT_TAIL);
+      const url = /nexus-agent 在 (http:\/\/[^\s/]+)\//u.exec(text)?.[1];
+      if (url !== undefined) {
+        clearTimeout(timer);
+        resolve(url);
+      }
+    };
+    proc.stdout.on('data', onData);
+    proc.stderr.on('data', onData);
+    const fail = (code: number | null, signal: NodeJS.Signals | null): void => {
+      clearTimeout(timer);
+      clearTimeout(drain);
+      reject(new Error(`${label} 結束 code=${String(code)} signal=${String(signal)}\n${output}`));
+    };
+    proc.once('exit', (code, signal) => {
+      drain = setTimeout(fail, EXIT_DRAIN_MS, code, signal);
+    });
+    proc.once('close', fail);
   });
 }
 

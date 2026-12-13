@@ -41,6 +41,7 @@ import { lastUserText, summaryReply } from './mcp-pool-fake-summary.js';
 import { startHttpPoolFixture } from './mcp-pool-http-fixture.js';
 import type { HttpPoolCounters, HttpPoolFixture } from './mcp-pool-http-fixture.js';
 import { watchServeExit } from './mcp-pool-serve-exit.js';
+import { waitServeUrl } from './switch-footprint-3980.js';
 
 const E = process.env;
 const OUT = E.OUT ?? '/out';
@@ -580,33 +581,12 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const logf = `${OUT}/logs/${TAG}-${arm}-${round}.log`;
-  const onText = (s: string): void => {
-    appendFileSync(logf, s);
-  };
   watchServeExit(proc, stopping, { arm, round }, loadavg, (ev) => {
     unexpectedExits.push(ev);
     log('serve 意外結束', ev);
   });
-  const url = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`${arm} 120 秒內沒印出網址`));
-    }, 120000);
-    // per-thread 的前台把 stdout 留給跟監督行程的控制框，自己的輸出改寫到 stderr；兩條都看。
-    const onData = (d: Buffer): void => {
-      const s = d.toString();
-      onText(s);
-      const m = /nexus-agent 在 (http:\/\/[^\s/]+)\//u.exec(s);
-      if (m?.[1] !== undefined) {
-        clearTimeout(timer);
-        resolve(m[1]);
-      }
-    };
-    proc.stdout?.on('data', onData);
-    proc.stderr?.on('data', onData);
-    proc.on('close', (code, signal) => {
-      clearTimeout(timer);
-      reject(new Error(`${arm} 結束 code=${String(code)} signal=${String(signal)}`));
-    });
+  const url = await waitServeUrl(proc, arm, 120000, (chunk) => {
+    appendFileSync(logf, chunk);
   });
   const readyMs = +(performance.now() - t0).toFixed(1);
   const pid = proc.pid ?? -1;
