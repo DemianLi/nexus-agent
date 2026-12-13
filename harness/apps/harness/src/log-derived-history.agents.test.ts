@@ -125,6 +125,12 @@ async function expectAllSame(
 const expectRootSame = (name: string, run: DriverRun, calls: number) =>
   expectAllSame(name, run, { ROOT: calls });
 
+/**
+ * 拉長子代理收尾那一步（或 SS2 root 的後續回覆）的毫秒數，平常是 0。設 `NEXUS_LDH_STRETCH_MS` 就是把機器變慢的那一種排程固定下來：
+ * 場景等的是事件而不是牆鐘，拉多長都要綠。
+ */
+const STRETCH_MS = Number(process.env['NEXUS_LDH_STRETCH_MS'] ?? '0');
+
 /** 腳本：依請求的記號分流給 root 與各子代理，各自有自己的計數。標題、生摘要這類非主呼叫回固定字串，不佔號。 */
 const routed = (
   root: (k: number, body: Body) => Reply,
@@ -252,7 +258,9 @@ describe('背景與前景子代理', () => {
       },
       routed((k) => (k === 0 ? subagentCall('call_sub', 'CHILD-A0 算一下') : {}), {
         'CHILD-A0': (k) =>
-          k === 0 ? { tools: [echo('call_ce', '子的回聲')] } : { content: '子任務完成：四十二。' },
+          k === 0
+            ? { tools: [echo('call_ce', '子的回聲')] }
+            : { delay: STRETCH_MS, content: '子任務完成：四十二。' },
       }),
     );
     await expectAllSame('SA0', run, { ROOT: 3, 'CHILD-A0': 2 });
@@ -266,10 +274,14 @@ describe('背景與前景子代理', () => {
         await ctx.client.runStart('alpha', '再說一輪');
         await ctx.fold(aiDone(3));
       },
-      routed((k) => (k === 0 ? subagentCall('call_t', 'CHILD-F 回聲後回報', 'task') : {}), {
-        'CHILD-F': (k) =>
-          k === 0 ? { tools: [echo('call_fe', '前景子')] } : { content: '前景子完成。' },
-      }),
+      routed(
+        (k) =>
+          k === 0 ? subagentCall('call_t', 'CHILD-F 回聲後回報', 'task') : { delay: STRETCH_MS },
+        {
+          'CHILD-F': (k) =>
+            k === 0 ? { tools: [echo('call_fe', '前景子')] } : { content: '前景子完成。' },
+        },
+      ),
       FOREGROUND_PATCH,
     );
     await expectAllSame('SS2', run, { ROOT: 3, 'CHILD-F': 2 });
@@ -302,7 +314,7 @@ describe('背景與前景子代理', () => {
                     },
                   ],
                 }
-              : { content: '全部完成。' },
+              : { delay: STRETCH_MS, content: '全部完成。' },
         },
       ),
     );
@@ -370,7 +382,9 @@ describe('背景與前景子代理', () => {
             : {},
         {
           'CHILD-A': (k) =>
-            k === 0 ? { delay: 1500, tools: [echo('call_ae', 'A')] } : { content: 'A 完成。' },
+            k === 0
+              ? { delay: 1500, tools: [echo('call_ae', 'A')] }
+              : { delay: STRETCH_MS, content: 'A 完成。' },
           'CHILD-B': (k) => (k === 0 ? { tools: [echo('call_be', 'B')] } : { content: 'B 完成。' }),
         },
       ),
