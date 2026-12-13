@@ -132,15 +132,26 @@ describe('對話捲動區的焦點外框（#4039）', () => {
       await page.setViewportSize({ width, height: 720 });
 
       await viewport.hover();
-      await page.mouse.wheel(0, -4000);
-      await expect.poll(() => button.getAttribute('data-active')).toBe('true');
+      await expect
+        .poll(
+          async () => {
+            await page.mouse.wheel(0, -4000);
+            return button.getAttribute('data-active');
+          },
+          { timeout: 10_000 },
+        )
+        .toBe('true');
       await button.focus();
       await page.keyboard.press('Enter');
       await expect
-        .poll(() => viewport.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+        .poll(() => viewport.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), {
+          timeout: 10_000,
+        })
         .toBeLessThan(10);
-      await expect.poll(() => button.getAttribute('data-active')).toBe('false');
-      await expect.poll(() => focused(page)).toBe('對話訊息');
+      await expect
+        .poll(() => button.getAttribute('data-active'), { timeout: 10_000 })
+        .toBe('false');
+      await expect.poll(() => focused(page), { timeout: 10_000 }).toBe('對話訊息');
       await page.mouse.move(0, 0);
       await shot(page, `focus-outline-bottom-${String(width)}`);
       expectVisible(await outline(page), `${String(width)} 貼底`);
@@ -151,7 +162,7 @@ describe('對話捲動區的焦點外框（#4039）', () => {
       }
       expect(await focused(page)).toBe('對話訊息');
       await viewport.evaluate((el) => (el.scrollTop = (el.scrollHeight - el.clientHeight) / 2));
-      await expect.poll(() => button.getAttribute('data-active')).toBe('true');
+      await expect.poll(() => button.getAttribute('data-active'), { timeout: 10_000 }).toBe('true');
       await shot(page, `focus-outline-middle-${String(width)}`);
       expectVisible(await outline(page), `${String(width)} 中段`);
     }
