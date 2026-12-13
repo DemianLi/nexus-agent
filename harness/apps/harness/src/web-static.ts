@@ -12,9 +12,7 @@
  * - 其他檔案公開，依副檔名給 content-type；不存在、是目錄、路徑中間不是目錄回 404。
  * - 給出檔案時的快取：HTML 一律 `no-store`；`dist/assets/` 那一層裡檔名帶雜湊的資產長快取加 `immutable`（內容一變
  *   檔名就變）；其餘（`embed.js`、字型授權全文這些固定檔名的）不帶快取標頭。403、404 不帶。
- * - HTML（含 `/login`）另帶拒絕被框住的 `x-frame-options` 與 CSP。CSP 只收不會弄壞網頁的指令：`script-src` 是 `'self'` 加
- *   這份 HTML 裡內嵌腳本的雜湊（當下讀到的內容算的，build 改了腳本不必同步別處）；沒有 `default-src`，樣式、字型、
- *   圖片、連線不受限。`nosniff` 是所有回應都帶，在 `wire-server.ts`。
+ * - HTML（含 `/login`）另帶 `x-frame-options: DENY` 與 CSP，`script-src` 是 `'self'` 加這份 HTML 裡內嵌腳本的雜湊。
  *
  * **dist 存不存在在請求當下才判**：沒 build 的時候 serve 照樣起得來，index 回 404。
  *
@@ -34,7 +32,6 @@ const LOGIN_PAGE_REDIRECT = './login';
 
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
 
-/** 沒有 `src` 的 `<script>` 與它的內文。 */
 const INLINE_SCRIPT = /<script(?![^>]*\ssrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi;
 
 /** Vite 產出的資產檔名：`<名字>-<8 碼雜湊>.<副檔名>`。 */
@@ -59,7 +56,6 @@ const MIME: Readonly<Record<string, string>> = {
 /** 只有這幾種算「找不到」；其他檔案系統失敗照拋（見檔頭）。 */
 const STATIC_MISS_CODES: ReadonlySet<string | undefined> = new Set(['ENOENT', 'EISDIR', 'ENOTDIR']);
 
-/** 非 HTML 檔的快取。 */
 function cacheControlOf(target: string, assetsRoot: string): string | undefined {
   return dirname(target) === assetsRoot && HASHED_ASSET_NAME.test(basename(target))
     ? IMMUTABLE_CACHE

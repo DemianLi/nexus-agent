@@ -329,11 +329,6 @@ describe('最後一道防線', () => {
   });
 });
 
-/**
- * 選用的 gzip 壓縮。
- *
- * 用 `node:http` 的原始請求讀回應：`fetch` 會自己解壓，`content-encoding` 與位元組都被它吃掉，量不到「線上到底送了什麼」。
- */
 describe('nosniff（#3937）', () => {
   it('handler 的回應、413、最後一道防線的 400 都帶', async () => {
     running = await startWireServer({
@@ -360,6 +355,11 @@ describe('nosniff（#3937）', () => {
   });
 });
 
+/**
+ * 選用的 gzip 壓縮。
+ *
+ * 用 `node:http` 的原始請求讀回應：`fetch` 會自己解壓，`content-encoding` 與位元組都被它吃掉，量不到「線上到底送了什麼」。
+ */
 describe('gzip 壓縮（#1570）', () => {
   interface Raw {
     readonly status: number;

@@ -218,7 +218,6 @@ describe('createWebStaticHandler', () => {
   });
 });
 
-/** 主題腳本那種內嵌腳本：CSP 要列它的雜湊，外部腳本靠 `'self'`，不列。 */
 const INLINE = '\n      (function () {\n        document.title = "x";\n      })();\n    ';
 const sourceOf = (script: string): string =>
   `'sha256-${createHash('sha256').update(script).digest('base64')}'`;
@@ -233,7 +232,6 @@ describe('HTML 的安全標頭', () => {
     root = await mkdtemp(join(tmpdir(), 'nexus-csp-'));
     await mkdir(join(root, 'assets'));
     await writeFile(join(root, 'index.html'), pageWith(INLINE));
-    // 瀏覽器解析時把 CRLF 併成 LF 再算雜湊。
     await writeFile(join(root, 'login.html'), pageWith(INLINE.replaceAll('\n', '\r\n')));
     await writeFile(join(root, 'bare.html'), '<!doctype html><title>bare</title>');
     await writeFile(join(root, 'assets', 'app.js'), 'console.log(1);');
