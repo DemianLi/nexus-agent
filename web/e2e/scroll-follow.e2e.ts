@@ -63,7 +63,7 @@ async function streaming(): Promise<Page> {
   await serve.signIn(page);
   await page.goto(serve.url);
   await send(page, '先說一段');
-  await expect.poll(() => status(page), { timeout: 30_000 }).toBe('就緒');
+  await replied(page, '舊訊息 第 39 段。');
   await send(page, '再說一段長的');
   await page.getByText('串流 第 30 段。').first().waitFor();
   await expect.poll(() => distanceFromBottom(page), SETTLE).toBeLessThan(10);
@@ -73,6 +73,12 @@ async function streaming(): Promise<Page> {
 async function send(page: Page, text: string): Promise<void> {
   await page.getByRole('textbox', { name: '要說的話' }).fill(text);
   await page.getByRole('button', { name: '送出', exact: true }).click();
+}
+
+// 送出後狀態字要一會兒才離開「就緒」：只等「就緒」會在回覆出現前就往下走（#4066）。
+async function replied(page: Page, last: string): Promise<void> {
+  await page.getByText(last).first().waitFor();
+  await expect.poll(() => status(page), { timeout: 30_000 }).toBe('就緒');
 }
 
 function status(page: Page): Promise<string | null> {
@@ -195,7 +201,7 @@ describe('捲到最新的訊息鈕（#3931）', () => {
     await serve.signIn(page);
     await page.goto(serve.url);
     await send(page, '說一段長的');
-    await expect.poll(() => status(page), { timeout: 30_000 }).toBe('就緒');
+    await replied(page, '舊訊息 第 39 段。');
 
     const button = page.getByRole('button', { name: '捲到最新的訊息' });
     const measured: Record<number, { size: number[]; focused: string | null }> = {};
