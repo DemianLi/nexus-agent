@@ -526,7 +526,9 @@ describe('背景與前景子代理', () => {
               : {},
         {
           'CHILD-I': (k) =>
-            k === 0 ? { delay: 4000, content: '本來要說的很多。' } : { content: '好，一個字。' },
+            k === 0
+              ? { delay: 4000, content: '本來要說的很多。' }
+              : { delay: STRETCH_LAST_STEP_MS, content: '好，一個字。' },
         },
       ),
     );
@@ -567,7 +569,7 @@ describe('背景與前景子代理', () => {
             : k === 1
               ? { content: '派出去了。' }
               : {},
-        { 'CHILD-I': () => ({ content: '好，一個字。' }) },
+        { 'CHILD-I': () => ({ delay: STRETCH_LAST_STEP_MS, content: '好，一個字。' }) },
       ),
       '',
       {},
@@ -628,7 +630,7 @@ describe('背景與前景子代理', () => {
           if (k === 1 || k === 2 || k === 4)
             return { tools: [echo(`call_s${String(k)}`, `小${String(k)}`)] };
           if (k === 3) return { tools: [echo('call_mid', '中'.repeat(10_000))] };
-          return { content: '都做完了。' };
+          return { delay: STRETCH_LAST_STEP_MS, content: '都做完了。' };
         },
       }),
       LOW_SUMMARIZATION,
