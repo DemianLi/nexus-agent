@@ -546,7 +546,17 @@ describe('reasoning="indicator"（#3568）', () => {
 });
 
 describe('捲到最新的訊息鈕（#3931）', () => {
-  /** jsdom 不排版：給對話區假的高度、停在頂端，primitive 才把鈕打開。 */
+  function userScrollsUp(viewport: HTMLElement) {
+    for (const top of [500, 0]) {
+      Object.defineProperty(viewport, 'scrollTop', {
+        configurable: true,
+        writable: true,
+        value: top,
+      });
+      fireEvent.scroll(viewport);
+    }
+  }
+
   async function scrolledUp() {
     show([]);
     const viewport = screen.getByRole('region', { name: '對話訊息' });
@@ -556,15 +566,7 @@ describe('捲到最新的訊息鈕（#3931）', () => {
     // 內容高度從每一則的框算（`bottom` 減 viewport 的 `top`）。
     const item = viewport.querySelector('[data-message-id]')!;
     item.getBoundingClientRect = () => ({ top: 0, bottom: 1000, left: 0, right: 0 }) as DOMRect;
-    // 貼底中要看到往上移才脫離（#3943），所以先在下面捲一次、再往上。
-    for (const top of [500, 0]) {
-      Object.defineProperty(viewport, 'scrollTop', {
-        configurable: true,
-        writable: true,
-        value: top,
-      });
-      fireEvent.scroll(viewport);
-    }
+    userScrollsUp(viewport);
     const button = screen.getByRole('button', { name: '捲到最新的訊息', hidden: true });
     await waitFor(() => expect(button.getAttribute('data-active')).toBe('true'));
     return { viewport, button };

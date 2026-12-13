@@ -611,10 +611,7 @@ function AgentMessageCard({ caption, text }: { caption: string; text: string }) 
   );
 }
 
-/**
- * 「捲到最新的訊息」按下後鈕被 `blur()`、接著 `inert`：焦點本來會掉到 body，先交給對話的捲動區（`docs/web-ui.md` §8）。
- * 焦點在別處（按下沒讓鈕取得焦點、人還停在輸入框）就不搶。
- */
+/** 「捲到最新的訊息」按下後鈕被 `blur()`、接著 `inert`：焦點本來會掉到 body，先交給對話的捲動區（`docs/web-ui.md` §8）。 */
 function handToViewport(button: Element, viewport: HTMLElement | null) {
   if (activeElementOf(button) === button || focusLost(button))
     viewport?.focus({ preventScroll: true });
