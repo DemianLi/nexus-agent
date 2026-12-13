@@ -368,5 +368,21 @@ describe('基礎元件的本地修改還在', () => {
     });
   });
 
+  test('第 91 條：`@shadcn/react` 貼底時任何往上移都脫離，不看自動捲動的旗標（#3943）', () => {
+    const primitive = read('../../../node_modules/@shadcn/react/dist/message-scroller/index.js');
+    expect(primitive).toContain(
+      'u.current==="following-bottom"&&s.end&&M&&(u.current="free-scrolling")',
+    );
+  });
+
+  test('第 92 條：對話區貼底時關掉捲動錨定，讀舊訊息時照舊（#3943）', () => {
+    const overrides = read('../../styles/solid-glass.overrides.css');
+    expect(overrides).toContain(
+      '[data-slot="message-scroller-viewport"]:not([data-scrollable~="end"]) {\n  overflow-anchor: none;\n}',
+    );
+    const vendor = code(read('../../vendor/solid-glass/components/ui/message-scroller.tsx'));
+    expect(vendor).not.toContain('overflow-anchor');
+  });
+
   // #1281 的三條（側欄、dropdown-menu、cmdk 的 text-ui）照 #1468 Q19 拿掉：dropdown-menu 與 cmdk 隨 #1583、側欄隨 #1680 換成 vendor 版。
 });

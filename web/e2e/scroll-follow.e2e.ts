@@ -1,0 +1,159 @@
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+
+import { startE2eServe, type E2eServe } from './serve';
+import { shot } from './shot';
+
+let browser: Browser;
+let serve: E2eServe | undefined;
+
+beforeAll(async () => {
+  // 留著捲軸，才拖得到。
+  browser = await chromium.launch({
+    channel: 'chrome',
+    headless: true,
+    ignoreDefaultArgs: ['--hide-scrollbars'],
+  });
+});
+
+afterAll(async () => {
+  await browser.close();
+});
+
+afterEach(async () => {
+  for (const context of browser.contexts()) await context.close();
+  await serve?.close();
+  serve = undefined;
+});
+
+const paragraphs = (label: string, count: number): string =>
+  Array.from({ length: count }, (_, i) => `${label} 第 ${String(i)} 段。`).join('\n\n');
+
+const VIEWPORT = '[data-slot="message-scroller-viewport"]';
+
+async function streaming(): Promise<Page> {
+  serve = await startE2eServe([
+    { content: paragraphs('舊訊息', 40) },
+    { content: paragraphs('串流', 600), tokenDelayMs: 4 },
+  ]);
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await serve.signIn(page);
+  await page.goto(serve.url);
+  await send(page, '先說一段');
+  await expect.poll(() => status(page), { timeout: 30_000 }).toBe('就緒');
+  await send(page, '再說一段長的');
+  await page.getByText('串流 第 30 段。').first().waitFor();
+  await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+  return page;
+}
+
+async function send(page: Page, text: string): Promise<void> {
+  await page.getByRole('textbox', { name: '要說的話' }).fill(text);
+  await page.getByRole('button', { name: '送出', exact: true }).click();
+}
+
+function status(page: Page): Promise<string | null> {
+  return page.getByRole('main').getByRole('status').textContent();
+}
+
+function distanceFromBottom(page: Page): Promise<number> {
+  return page.locator(VIEWPORT).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+}
+
+const height = (page: Page): Promise<number> =>
+  page.locator(VIEWPORT).evaluate((el) => el.scrollHeight);
+const top = (page: Page): Promise<number> => page.locator(VIEWPORT).evaluate((el) => el.scrollTop);
+
+async function expectStaysUp(page: Page): Promise<void> {
+  await expect.poll(() => distanceFromBottom(page)).toBeGreaterThan(300);
+  // 拖曳與聚焦帶出的 scroll 事件晚一兩格才到。
+  await page.waitForTimeout(300);
+  const at = await top(page);
+  const before = await height(page);
+  await page.waitForTimeout(1500);
+  expect(await height(page)).toBeGreaterThan(before);
+  expect(await top(page)).toBe(at);
+}
+
+describe('串流中往上捲停止貼底', () => {
+  test('滾輪', async () => {
+    const page = await streaming();
+    await page.locator(VIEWPORT).hover();
+    await page.mouse.wheel(0, -400);
+    await expectStaysUp(page);
+  });
+
+  test('拖捲軸', async () => {
+    const page = await streaming();
+    const box = (await page.locator(VIEWPORT).boundingBox())!;
+    const bar = await page.locator(VIEWPORT).evaluate((el) => {
+      const view = el as HTMLElement;
+      const seen = window as unknown as { highestTop: number };
+      seen.highestTop = view.scrollTop;
+      view.addEventListener('scroll', () => {
+        seen.highestTop = Math.min(seen.highestTop, view.scrollTop);
+      });
+      return { width: view.offsetWidth - view.clientWidth, top: view.scrollTop };
+    });
+    expect(bar.width).toBeGreaterThan(0);
+    const x = box.x + box.width - bar.width / 2;
+    // 有些平台的捲軸下端有一顆跟捲軸一樣高的箭頭鈕，thumb 在它上面。
+    const y = box.y + box.height - bar.width - 20;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, box.y + box.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(1500);
+    await shot(page, 'scroll-follow-dragged');
+    const highestTop = await page.evaluate(
+      () => (window as unknown as { highestTop: number }).highestTop,
+    );
+    expect(highestTop, '拖曳沒有讓對話往上捲').toBeLessThan(bar.top - 300);
+    await expectStaysUp(page);
+  });
+
+  // Chrome 的尋找列自動化開不起來；它跟 `scrollIntoView` 一樣只發 scroll 事件，沒有滾輪、觸控、按鍵。
+  test('頁內尋找（只有 scroll 事件的捲動）', async () => {
+    const page = await streaming();
+    await page
+      .getByRole('region', { name: '對話訊息' })
+      .getByText('舊訊息 第 3 段。')
+      .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await expectStaysUp(page);
+  });
+
+  test('Shift+Tab 把焦點帶到上面', async () => {
+    const page = await streaming();
+    await page.getByRole('textbox', { name: '要說的話' }).focus();
+    for (let i = 0; i < 40 && (await distanceFromBottom(page)) <= 300; i += 1) {
+      await page.keyboard.press('Shift+Tab');
+    }
+    await expectStaysUp(page);
+  });
+
+  test('上面的內容變矮（瀏覽器的捲動錨定往上調）不算使用者往上捲', async () => {
+    const page = await streaming();
+    await page.locator(VIEWPORT).evaluate((el) => {
+      const paragraphs = [...el.querySelectorAll<HTMLElement>('[data-message-id] p')];
+      for (const p of paragraphs.slice(0, 20)) p.style.display = 'none';
+      // 同一格裡下面也長高：錨定把位置往上調之後，離底不再是 0。
+      const tail = document.createElement('div');
+      tail.style.height = '200px';
+      [...el.querySelectorAll('[data-message-id]')].at(-1)!.append(tail);
+    });
+    await page.waitForTimeout(1500);
+    await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+  });
+
+  test('捲回底部之後重新貼底', async () => {
+    const page = await streaming();
+    await page.locator(VIEWPORT).evaluate((el) => (el.scrollTop -= 400));
+    await expectStaysUp(page);
+    await page.getByRole('button', { name: '捲到最新的訊息' }).click();
+    await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+    const before = await height(page);
+    await page.waitForTimeout(1500);
+    expect(await height(page)).toBeGreaterThan(before);
+    await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+  });
+});

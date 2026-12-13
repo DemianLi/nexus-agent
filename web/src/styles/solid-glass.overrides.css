@@ -462,6 +462,16 @@ body {
 }
 
 /*
+ * 對話捲動區貼底時關掉瀏覽器的捲動錨定（#3943；README 本地修改第 92 條）：上面的內容變矮時錨定會把捲動位置往上調，
+ * 同一格下面又長高的話，看起來就是使用者往上捲，`patches/@shadcn__react@0.3.1.patch` 之後會讓它脫離貼底。
+ * 貼底時 primitive 自己捲到底，用不到錨定；不在底部、讀舊訊息時（`data-scrollable` 含 `end`）錨定照舊。
+ */
+/* prettier-ignore */
+[data-slot="message-scroller-viewport"]:not([data-scrollable~="end"]) {
+  overflow-anchor: none;
+}
+
+/*
  * 問答選項的焦點外框畫在選項上（#1638 PR C，卡上驗收 D；README 本地修改第 46 條）：vendor 的 `QuestionnaireChoice`
  * （`vendor/solid-glass/components/ui/questionnaire.tsx:109`）把真的 input 鋪滿選項、`opacity-0`，聚焦的樣子只有
  * `has-[>input:focus-visible]:border-ring` 與 `ring-3`；而 SG 自己的玻璃規則（`solid-glass.css:769-781`）在 layer 外寫了選項的

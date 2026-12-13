@@ -187,6 +187,9 @@ overrides:
 
 pnpmfileChecksum: sha256-y/xl5iHU8Vq+ovXJmjzyKkXjWu5ZbV/y0yVkSxH0zYw=
 
+patchedDependencies:
+  '@shadcn/react@0.3.1': 6512c353fc9325d928e820c9123f5aca89d55b4c4a2e8f37bd6cb340c977092d
+
 importers:
 
   .:
@@ -2342,7 +2345,7 @@ importers:
         version: link:../harness/packages/nexus-wire
       '@shadcn/react':
         specifier: ^0.3.1
-        version: 0.3.1(@types/react@19.2.18)(react@19.2.8)
+        version: 0.3.1(patch_hash=6512c353fc9325d928e820c9123f5aca89d55b4c4a2e8f37bd6cb340c977092d)(@types/react@19.2.18)(react@19.2.8)
       '@shikijs/langs':
         specifier: ^4.4.3
         version: 4.4.3
@@ -7170,7 +7173,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.66.0':
     optional: true
 
-  '@shadcn/react@0.3.1(@types/react@19.2.18)(react@19.2.8)':
+  '@shadcn/react@0.3.1(patch_hash=6512c353fc9325d928e820c9123f5aca89d55b4c4a2e8f37bd6cb340c977092d)(@types/react@19.2.18)(react@19.2.8)':
     optionalDependencies:
       '@types/react': 19.2.18
       react: 19.2.8
