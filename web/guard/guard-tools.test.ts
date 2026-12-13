@@ -734,13 +734,24 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量核准與換手（#1694）�
     expect(sizes).toEqual({ input: 44, send: 44, stop: 44, reload: 44, overflow: 0 });
   });
 
+  // 兩條界線各量兩側：容器 36rem（575／576）與視窗 lg（1023／1024），任一條成立就是觸控尺寸。
+  const DESKTOP = { group: 36, input: 32, send: 24, stop: 24, reload: 28 };
+  const TOUCH = { group: 46, input: 44, send: 44, stop: 44, reload: 44 };
   test.each([
-    { width: 624, input: 32, send: 24, stop: 24, reload: 28 },
-    { width: 432, input: 44, send: 44, stop: 44, reload: 44 },
+    { viewport: 1280, width: 624, sizes: DESKTOP },
+    { viewport: 1280, width: 576, sizes: DESKTOP },
+    { viewport: 1280, width: 575, sizes: TOUCH },
+    { viewport: 1280, width: 432, sizes: TOUCH },
+    { viewport: 1024, width: 624, sizes: DESKTOP },
+    { viewport: 1023, width: 624, sizes: TOUCH },
+    { viewport: 768, width: 624, sizes: TOUCH },
   ])(
-    '視窗 1280、容器 $width px：子代理面板的尺寸看容器寬（#4044）',
-    async ({ width, ...expected }) => {
-      const page = await openOverlay('handoff', theme, { marks: handoffMarks });
+    '視窗 $viewport、容器 $width px：子代理面板的尺寸（#4044、#4060）',
+    async ({ viewport, width, sizes: expected }) => {
+      const page = await openOverlay('handoff', theme, {
+        marks: handoffMarks,
+        viewport: { width: viewport, height: 900 },
+      });
       const sizes = await page.evaluate(
         ({ running, px }) => {
           document.querySelector<HTMLElement>(running)!.style.width = `${px}px`;
@@ -750,7 +761,14 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量核准與換手（#1694）�
           }
           const height = (selector: string) =>
             document.querySelector(`${running} ${selector}`)!.getBoundingClientRect().height;
+          const panel = document.querySelector(`${running} [data-subagent-panel]`)!;
+          let container: Element = panel;
+          while (getComputedStyle(container).containerName !== 'tool') {
+            container = container.parentElement!;
+          }
           return {
+            container: container.getBoundingClientRect().width,
+            group: height('[data-slot="input-group"]'),
             input: height('[data-slot="input-group"] input'),
             send: height('button[aria-label="送出給背景子代理"]'),
             stop: height('button[aria-label="只停這個子代理"]'),
@@ -759,7 +777,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量核准與換手（#1694）�
         },
         { running: HANDOFF_RUNNING, px: width },
       );
-      expect(sizes).toEqual(expected);
+      expect(sizes).toEqual({ container: width, ...expected });
     },
   );
 
