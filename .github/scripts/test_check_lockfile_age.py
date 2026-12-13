@@ -251,6 +251,10 @@ class DuplicateKeys(unittest.TestCase):
                 workspace = f'allowBuilds:\n  esbuild: true\n  # 說明\n  {again}: false\n'
                 self.assertEqual(duplicate_workspace_keys(workspace), ['allowBuilds.esbuild（第 2、4 行）'])
 
+    def test_column_zero_comment_does_not_hide_duplicate_allow_builds_package(self) -> None:
+        workspace = 'allowBuilds:\n  esbuild: true\n# 說明\n  esbuild: false\n'
+        self.assertEqual(duplicate_workspace_keys(workspace), ['allowBuilds.esbuild（第 2、4 行）'])
+
     def test_same_name_under_different_blocks_passes(self) -> None:
         workspace = "allowBuilds:\n  esbuild: true\noverrides:\n  esbuild: '1'\n"
         self.assertEqual(duplicate_workspace_keys(workspace), [])
