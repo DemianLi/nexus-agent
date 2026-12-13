@@ -1,17 +1,3 @@
-"""擋沒撤掉的 e2e 診斷改動（#4094）。e2e 只在合併後完整一輪跑，診斷改動合進去之後那一輪照樣綠，只是少跑了。
-
-擋兩件事：
-- 探針：`web/e2e/` 底下名字以 `zz-probe` 開頭的檔或資料夾；`.github/workflows/` 與 `.github/actions/` 的 YAML 裡出現 `zz-probe`。
-- 認分支名的條件：同一批 YAML 裡，PR 的來源分支（`github.head_ref`、`github.event.pull_request.head.ref`）跟字串字面值比較
-  （`==`、`!=`、`startsWith`、`endsWith`、`contains`）。
-
-不擋：
-- 跟長駐分支 `develop`、`main` 比。
-- 不做比較的取值（`HEAD_REF: ${{ github.head_ref }}`、`github.head_ref || github.ref`），之後在 shell 裡比的也看不到。
-- 目的分支與推送的 ref（`github.base_ref`、`github.ref`、`github.ref_name`）。
-- 整行註解。
-"""
-
 from __future__ import annotations
 
 import re
@@ -38,7 +24,6 @@ BRANCH_RES = [
 
 
 def text_violations(path: str, text: str) -> list[tuple[int, str]]:
-    """回傳 `(行號, 理由)`。整行註解先清成空行，行號不變；比較式可以跨行。"""
     body = '\n'.join('' if line.lstrip().startswith('#') else line for line in text.split('\n'))
     line_of = lambda match: body.count('\n', 0, match.start()) + 1
     found = [(line_of(m), '跑探針') for m in PROBE_TEXT_RE.finditer(body)]

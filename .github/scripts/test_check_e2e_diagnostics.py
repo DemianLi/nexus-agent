@@ -10,7 +10,6 @@ from pathlib import Path
 from check_e2e_diagnostics import ROOT, main, text_violations, violations
 from project_paths import tracked
 
-# PR #4088 的 3a75ac4d 改過的那一段 ci.yml。
 DIAGNOSTIC = """\
   e2e-single:
     needs: plan
@@ -55,6 +54,7 @@ class BranchConditionTest(unittest.TestCase):
             'HEAD_REF: ${{ github.head_ref }}',
             'group: ci-${{ github.head_ref || github.ref }}',
             'if [ "$HEAD_REF" != "develop" ]; then',
+            'if [ "$HEAD_REF" == "test/x" ]; then',
             "  # 不要寫 github.head_ref == 'test/x'，也不要留 zz-probe。",
         ):
             with self.subTest(text=text):
