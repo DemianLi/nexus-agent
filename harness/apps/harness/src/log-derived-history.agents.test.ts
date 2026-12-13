@@ -240,6 +240,9 @@ const SS6_CALLS = { ROOT: 5, 'CHILD-C': 3 } as const;
 const SA0_CALLS = { ROOT: 3, 'CHILD-A0': 2 } as const;
 const SS3_CALLS = { ROOT: 3, 'CHILD-U': 2 } as const;
 const SS5_CALLS = { ROOT: 4, 'CHILD-A': 2, 'CHILD-B': 2 } as const;
+const SS7_CALLS = { ROOT: 4, 'CHILD-I': 2 } as const;
+const SS7B_CALLS = { ROOT: 4, 'CHILD-I': 1 } as const;
+const SS8_CALLS = { ROOT: 3, 'CHILD-P': 6 } as const;
 
 describe('compareToLog：放行被中止、沒到假端點的那一對，其餘照拋（#2673）', () => {
   const at = (seq: number, type: string, data: object) =>
@@ -346,8 +349,13 @@ describe('背景與前景子代理', () => {
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '派背景並等');
-        await ctx.fold((state) => queued(state) >= 2);
-        bothQueued();
+        try {
+          await ctx.fold((state) => queued(state) >= 2);
+        } catch (cause) {
+          throw new Error('SS3：佇列沒排到 2 件（子代理回報＋結算通知）', { cause });
+        } finally {
+          bothQueued();
+        }
         await ctx.fold(idleWithContent);
         await waitForMainCalls(ctx.bodies, SS3_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
@@ -513,9 +521,9 @@ describe('背景與前景子代理', () => {
           '子代理第一次請求到了假端點',
         ).toBe(true);
         await ctx.client.subagentInterrupt('alpha', id);
-        await settle(800);
+        await waitForMainCalls(ctx.bodies, { ROOT: 3 }, markerOf, BACKGROUND_WAIT_MS);
         await ctx.client.subagentSend('alpha', id, '改做別的：回一個字');
-        await settle(4000);
+        await waitForMainCalls(ctx.bodies, SS7_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
       routed(
         (k) =>
@@ -526,11 +534,13 @@ describe('背景與前景子代理', () => {
               : {},
         {
           'CHILD-I': (k) =>
-            k === 0 ? { delay: 4000, content: '本來要說的很多。' } : { content: '好，一個字。' },
+            k === 0
+              ? { delay: 4000, content: '本來要說的很多。' }
+              : { delay: STRETCH_LAST_STEP_MS, content: '好，一個字。' },
         },
       ),
     );
-    await expectAllSame('SS7', run, { ROOT: 4, 'CHILD-I': 2 });
+    await expectAllSame('SS7', run, SS7_CALLS);
     // 前提：子代理的第一次呼叫真的沒有回覆（被中止），不然這一格什麼都沒證明。
     const child = childLogsOf(run)[0]!;
     const firstStart = child.events.findIndex((e) => e.type === 'model/start');
@@ -554,11 +564,11 @@ describe('背景與前景子代理', () => {
           for (const body of ctx.bodies) if (bgIdIn(body) !== 'bg-unknown') id = bgIdIn(body);
         }
         expect(id, '背景子代理的編號').not.toBe('bg-unknown');
-        await settle(500);
+        await vi.waitFor(() => expect(held).toBe(true), { timeout: 10_000, interval: 20 });
         await ctx.client.subagentInterrupt('alpha', id);
-        await settle(800);
+        await waitForMainCalls(ctx.bodies, { ROOT: 3 }, markerOf, BACKGROUND_WAIT_MS);
         await ctx.client.subagentSend('alpha', id, '改做別的：回一個字');
-        await settle(4000);
+        await waitForMainCalls(ctx.bodies, SS7B_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
       routed(
         (k) =>
@@ -567,7 +577,7 @@ describe('背景與前景子代理', () => {
             : k === 1
               ? { content: '派出去了。' }
               : {},
-        { 'CHILD-I': () => ({ content: '好，一個字。' }) },
+        { 'CHILD-I': () => ({ delay: STRETCH_LAST_STEP_MS, content: '好，一個字。' }) },
       ),
       '',
       {},
@@ -586,7 +596,7 @@ describe('背景與前景子代理', () => {
         run.mainBodies.filter((b) => markerOf(b) === 'CHILD-I'),
       ),
     ).rejects.toThrow('對不上');
-    await expectAllSame('SS7b', run, { ROOT: 4, 'CHILD-I': 1 }, { allowUnreachedAborted: true });
+    await expectAllSame('SS7b', run, SS7B_CALLS, { allowUnreachedAborted: true });
     // 被扣住的那一次：有起、有被中止的訖、其間沒有回覆。
     const starts = child.events.filter((e) => e.type === 'model/start');
     expect(starts.length, '子代理日誌的 model/start').toBe(2);
@@ -609,7 +619,7 @@ describe('背景與前景子代理', () => {
       async (ctx) => {
         await ctx.client.runStart('alpha', '派一個要做大事的');
         await ctx.fold(idleWithContent);
-        await settle(5000);
+        await waitForMainCalls(ctx.bodies, SS8_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
       routed((k) => (k === 0 ? subagentCall('call_s', 'CHILD-P 大結果與長參數') : {}), {
         // 先寫長參數、兩輪小結果讓它被截斷，再來大結果、再一輪讓它被剪（摘要與截斷同輪不並行，所以分開）。
@@ -628,7 +638,7 @@ describe('背景與前景子代理', () => {
           if (k === 1 || k === 2 || k === 4)
             return { tools: [echo(`call_s${String(k)}`, `小${String(k)}`)] };
           if (k === 3) return { tools: [echo('call_mid', '中'.repeat(10_000))] };
-          return { content: '都做完了。' };
+          return { delay: STRETCH_LAST_STEP_MS, content: '都做完了。' };
         },
       }),
       LOW_SUMMARIZATION,
@@ -650,7 +660,7 @@ describe('背景與前景子代理', () => {
         (b) => markerOf(b) === 'CHILD-P' && JSON.stringify(b.messages).includes(TRUNCATE_MARKER),
       ),
     ).toBe(true);
-    await expectAllSame('SS8', run, { ROOT: 3, 'CHILD-P': 6 });
+    await expectAllSame('SS8', run, SS8_CALLS);
   }, 90_000);
 });
 
