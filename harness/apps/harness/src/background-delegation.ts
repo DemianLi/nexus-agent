@@ -366,9 +366,9 @@ export class BackgroundDelegation {
   }
 
   /**
-   * `interrupt_agent`：只停該背景子代理當下那一輪，**不等它停穩就回**。
+   * `interrupt_agent`：只停該背景子代理當下那一輪（或還沒起跑的下一輪），**不等它停穩就回**。
    *
-   * 不存在的、沒在跑的、別人（別的主對話）的編號都是被接受的 no-op，照樣回同一句（也讓模型
+   * 不存在的、沒有輪次的、別人（別的主對話）的編號都是被接受的 no-op，照樣回同一句（也讓模型
    * 不能藉由回應試探編號）。host 是這個主對話的，別人的編號在這裡本來就不存在。
    */
   #interruptAgentTool() {
@@ -411,8 +411,7 @@ export class BackgroundDelegation {
         const address = toolCallSessionAddress(config);
         if (address?.kind === 'root') {
           // 重啟之前派出的冷子代理，先接回來再投遞；已常駐的立刻過。
-          await host.resume(agent_id);
-          void host.send({ runId: agent_id, message });
+          await host.sendWhenAwake({ runId: agent_id, message });
         } else if (address !== undefined && isBackgroundAddress(address)) {
           host.sendToParent({
             runId: (address as { runId: string }).runId,

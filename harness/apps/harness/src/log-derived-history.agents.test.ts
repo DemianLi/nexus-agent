@@ -521,7 +521,10 @@ describe('背景與前景子代理', () => {
           '子代理第一次請求到了假端點',
         ).toBe(true);
         await ctx.client.subagentInterrupt('alpha', id);
-        await waitForMainCalls(ctx.bodies, { ROOT: 3 }, markerOf, BACKGROUND_WAIT_MS);
+        expect(
+          await waitForMainCalls(ctx.bodies, { ROOT: 3 }, markerOf, BACKGROUND_WAIT_MS),
+          '缺事件：按停後根被結算通知叫醒的那一輪（ROOT 第 3 次主呼叫）沒到假端點',
+        ).toBe(true);
         await ctx.client.subagentSend('alpha', id, '改做別的：回一個字');
         await waitForMainCalls(ctx.bodies, SS7_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
@@ -564,9 +567,15 @@ describe('背景與前景子代理', () => {
           for (const body of ctx.bodies) if (bgIdIn(body) !== 'bg-unknown') id = bgIdIn(body);
         }
         expect(id, '背景子代理的編號').not.toBe('bg-unknown');
-        await vi.waitFor(() => expect(held).toBe(true), { timeout: 10_000, interval: 20 });
+        await vi.waitFor(
+          () => expect(held, '缺事件：子代理第一次請求沒到假端點（沒被扣住）').toBe(true),
+          { timeout: 10_000, interval: 20 },
+        );
         await ctx.client.subagentInterrupt('alpha', id);
-        await waitForMainCalls(ctx.bodies, { ROOT: 3 }, markerOf, BACKGROUND_WAIT_MS);
+        expect(
+          await waitForMainCalls(ctx.bodies, { ROOT: 3 }, markerOf, BACKGROUND_WAIT_MS),
+          '缺事件：按停後根被結算通知叫醒的那一輪（ROOT 第 3 次主呼叫）沒到假端點',
+        ).toBe(true);
         await ctx.client.subagentSend('alpha', id, '改做別的：回一個字');
         await waitForMainCalls(ctx.bodies, SS7B_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },

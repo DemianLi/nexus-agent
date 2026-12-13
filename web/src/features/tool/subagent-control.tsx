@@ -8,7 +8,7 @@
  *   子代理自己的日誌再接，這裡不另外存。
  * - 停止「不認得／沒在跑」是被接受的 no-op，回應看不出停成沒有，**狀態只看 `subagentStatus`**：按下去鈕變
  *   「停止中…」，狀態翻成閒著或收線就恢復；十秒還沒翻也恢復（停止是冪等的，沒翻代表那一下沒碰到任何一輪）。
- * - **伺服器重開之後**：叫得醒的子代理在快照裡是閒著，送話就會把它從日誌接回來。受理之後到它真的跑起來之前，
+ * - **伺服器重開之後**：叫得醒的子代理在快照裡是閒著，送話就會把它從日誌接回來。接回期間快照算跑著（停止鈕按得到）；受理之後到快照翻成跑著之前，
  *   送出鈕維持「送出中…」；回「叫不醒」（`subagent_not_found`）就把這張卡當收線，回「叫醒失敗」（`unknown_error`）
  *   話留在輸入框裡可以再送。wire 沒有新欄位，全靠既有的快照與錯誤碼。
  * - 沒有提供者（單獨畫 Transcript 的測試）就不畫這一區。
@@ -234,10 +234,12 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   const state = control.stateOf(runId);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
-  // 對閒著的送話受理之後、它真的跑起來之前：冷的要先從日誌接回來，這段期間快照還是閒著。
+  // 對閒著的送話受理之後、快照翻成跑著之前鎖住送出。
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState<string>();
   const [stopping, setStopping] = useState(false);
+  // 冷的要接回來才受理：受理前按過停的那句不會起跑，受理後不必等它翻成跑著。
+  const stoppedSinceSend = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -302,6 +304,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
     const body = text.trim();
     if (body === '' || !sendable || busy) return;
     const wasIdle = state === 'idle';
+    stoppedSinceSend.current = false;
     setSending(true);
     setError(undefined);
     void control.send(runId, body).then((outcome) => {
@@ -310,12 +313,14 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
       if (outcome.ok) {
         setText('');
         setTick((value) => value + 1);
-        if (wasIdle) setWaking(true);
+        if (wasIdle && !stoppedSinceSend.current) setWaking(true);
       } else setError(outcome.message);
     });
   };
 
   const stop = () => {
+    stoppedSinceSend.current = true;
+    setWaking(false);
     setStopping(true);
     setError(undefined);
     void control.interrupt(runId).then((failure) => {
@@ -336,7 +341,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="ml-auto @max-xl/tool:size-11"
+          className="ml-auto max-lg:size-11 @max-xl/tool:size-11"
           aria-label="重新讀取子代理的對話"
           disabled={history.loading}
           onClick={() => setTick((value) => value + 1)}
@@ -347,7 +352,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
           type="button"
           variant="ghost"
           size="xs"
-          className="@max-xl/tool:h-11"
+          className="max-lg:h-11 @max-xl/tool:h-11"
           disabled={!canStopSubagent(state) || stopping}
           onClick={stop}
           aria-label="只停這個子代理"
@@ -364,7 +369,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
       />
       {/* 「跳到最新」浮鈕會讓開這一列（#1295）。 */}
       <form onSubmit={submit} data-scroll-button-avoid="">
-        <InputGroup className="h-auto @xl/tool:h-9">
+        <InputGroup className="h-auto lg:@xl/tool:h-9">
           <InputGroupInput
             value={text}
             onChange={(event) => {
@@ -374,13 +379,13 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
             disabled={!sendable || busy}
             placeholder={placeholder}
             aria-label="對背景子代理說話"
-            className="@max-xl/tool:h-11"
+            className="max-lg:h-11 @max-xl/tool:h-11"
           />
-          <InputGroupAddon align="inline-end" className="@max-xl/tool:py-0">
+          <InputGroupAddon align="inline-end" className="max-lg:py-0 @max-xl/tool:py-0">
             <InputGroupButton
               type="submit"
               variant="default"
-              className="@max-xl/tool:h-11"
+              className="max-lg:h-11 @max-xl/tool:h-11"
               disabled={!sendable || busy || text.trim() === ''}
               aria-label="送出給背景子代理"
             >

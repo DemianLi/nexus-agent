@@ -127,6 +127,7 @@ describe('createWebStaticHandler', () => {
       ['/assets/app.css', 'text/css; charset=utf-8', 'body{}'],
       ['/assets/fonts/inter.woff2', 'font/woff2', 'font'],
       ['/assets/data.bin', 'application/octet-stream', 'bin'],
+      ['/assets/fonts/Geist-OFL.txt', 'text/plain; charset=utf-8', 'assets/fonts/Geist-OFL.txt'],
       ['/nexus-chat.d.ts', 'text/plain; charset=utf-8', 'declare const nexus: 1;'],
     ];
     for (const [path, type, body] of cases) {
