@@ -2,7 +2,7 @@ import type { Event } from '@nexus/wire';
 import { emptyConversation, INBOX, reduceAll } from '@nexus/wire';
 import type { ToolEntry } from '@nexus/wire';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ReasoningDisplayContext } from '@/features/transcript/reasoning-display';
 import { Transcript } from '@/features/transcript/transcript';
@@ -575,8 +575,11 @@ describe('捲到最新的訊息鈕（#3931）', () => {
   it('焦點在鈕上按下，交給對話的捲動區', async () => {
     const { viewport, button } = await scrolledUp();
     button.focus();
+    const focus = vi.spyOn(viewport, 'focus');
     fireEvent.click(button);
     expect(document.activeElement).toBe(viewport);
+    // jsdom 不捲動，只能看傳進去的參數。
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
   it('焦點已經在 body（按下沒讓鈕取得焦點），也交給捲動區', async () => {
