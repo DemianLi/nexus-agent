@@ -112,6 +112,16 @@
     padding: 0.75rem 1rem;
     overflow-x: auto;
   }
+  /* 這個框停得上焦點（鍵盤要能捲），外層 `.md-code` 會裁切：外框往內畫，圓角跟著外層，角落才不會被切。 */
+  .md-code pre:focus-visible {
+    outline-offset: -2px;
+    border-radius: 0 0 var(--radius-2xl) var(--radius-2xl);
+  }
+  /* 上面沒有頭列也沒有語言列時，上面兩角同樣貼著外層。 */
+  .md-code > :first-child:is(pre):focus-visible,
+  .md-code > :first-child pre:focus-visible {
+    border-radius: var(--radius-2xl);
+  }
 
   .markdown .md-table-scroll {
     overflow-x: auto;
