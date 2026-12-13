@@ -159,8 +159,6 @@ class Policy_(unittest.TestCase):
             read_policy('strictDepBuilds: true\n')
 
 
-# `pnpm-workspace.yaml` 頂層只認這些鍵（#4046）：像 `dangerouslyAllowAllBuilds` 一行就關掉 `allowBuilds` 逐項審查。
-# 新增頂層鍵要先看它放寬了什麼，再加進來。
 REVIEWED_TOP_LEVEL_KEYS = frozenset(
     {
         'packages',
@@ -328,7 +326,7 @@ class SupplyChainSettings(unittest.TestCase):
         self.assertEqual(entries, {'esbuild': 'true'})
 
     def test_only_reviewed_top_level_keys_and_skills_only_permissions(self) -> None:
-        self.assertEqual(unreviewed_workspace_lines(self.workspace), [])
+        self.assertEqual(unreviewed_workspace_lines(self.workspace), [], '新增頂層鍵要先看它放寬了什麼，再加進白名單')
 
     def test_root_manifest_has_no_only_built_dependencies(self) -> None:
         manifest = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))
