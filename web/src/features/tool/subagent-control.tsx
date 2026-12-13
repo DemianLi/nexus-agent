@@ -234,10 +234,12 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   const state = control.stateOf(runId);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
-  // 對閒著的送話受理之後、它真的跑起來之前：冷的要先從日誌接回來，快照翻成跑著之前鎖住送出。
+  // 對閒著的送話受理之後、快照翻成跑著之前鎖住送出。
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState<string>();
   const [stopping, setStopping] = useState(false);
+  // 冷的要接回來才受理：受理前按過停的那句不會起跑，受理後不必等它翻成跑著。
+  const stoppedSinceSend = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -302,6 +304,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
     const body = text.trim();
     if (body === '' || !sendable || busy) return;
     const wasIdle = state === 'idle';
+    stoppedSinceSend.current = false;
     setSending(true);
     setError(undefined);
     void control.send(runId, body).then((outcome) => {
@@ -310,12 +313,14 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
       if (outcome.ok) {
         setText('');
         setTick((value) => value + 1);
-        if (wasIdle) setWaking(true);
+        if (wasIdle && !stoppedSinceSend.current) setWaking(true);
       } else setError(outcome.message);
     });
   };
 
   const stop = () => {
+    stoppedSinceSend.current = true;
+    setWaking(false);
     setStopping(true);
     setError(undefined);
     void control.interrupt(runId).then((failure) => {

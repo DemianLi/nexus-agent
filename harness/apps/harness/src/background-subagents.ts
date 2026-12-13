@@ -578,10 +578,6 @@ export class BackgroundSubagentHost {
    * 被中斷之後暫停的：它排著的輪次不丟、也不開跑，等下一次 `submit` 才恢復。
    */
   readonly #paused = new Set<string>();
-  /**
-   * 正在把冷子代理接回來、還沒投遞的話，一句一張。`stopped`：投遞之前被按過停，接回後排著但暫停。
-   * 只在記憶體：它擋住的話也只在記憶體，行程結束兩者一起消失。
-   */
   readonly #waiting = new Map<string, Set<{ stopped: boolean }>>();
   /**
    * 這個子代理這一次結算的一段。結算（確定沒有輪次排著）時刪掉，被中斷而暫停的不刪（那一段還沒收）。
@@ -775,7 +771,6 @@ export class BackgroundSubagentHost {
     const tickets = this.#waiting.get(runId) ?? new Set<typeof ticket>();
     if (!this.#known.has(runId)) {
       this.#waiting.set(runId, tickets.add(ticket));
-      // 還沒開始接（在等冷讀掃完）的不送現況：掃完之前送的會缺人。開始接的那一下 `resume` 自己送。
       if (this.#waking.has(runId)) this.#publishStatus();
     }
     try {
@@ -789,14 +784,12 @@ export class BackgroundSubagentHost {
     }
   }
 
-  /** 有一句等著接回、沒被按停的話。 */
-  #awaited(runId: string): boolean {
+  #hasUnstoppedWaiting(runId: string): boolean {
     return [...(this.#waiting.get(runId) ?? [])].some((ticket) => !ticket.stopped);
   }
 
-  /** 把等著接回的話都標成暫停；有標到才是 `true`。 */
   #holdWaiting(runId: string): boolean {
-    if (!this.#awaited(runId)) return false;
+    if (!this.#hasUnstoppedWaiting(runId)) return false;
     for (const ticket of this.#waiting.get(runId)!) ticket.stopped = true;
     if (this.#waking.has(runId)) this.#publishStatus();
     return true;
@@ -865,8 +858,7 @@ export class BackgroundSubagentHost {
       readonly senderSessionId?: string;
       readonly clientTimeZone?: string;
     },
-    /** 受理之後、投遞之前按過停：排進佇列但保持暫停。 */
-    stopped = false,
+    startPaused = false,
   ): Promise<BackgroundRoundOutcome> {
     if (this.#closed) throw new BackgroundSubagentError('closed', '背景子代理的載體已經關閉');
     const subagent = this.#known.get(runId);
@@ -883,7 +875,7 @@ export class BackgroundSubagentHost {
       round.steers.push({ id: `steer-${randomUUID()}`, ...body });
       return round.outcome;
     }
-    if (stopped) this.#paused.add(runId);
+    if (startPaused) this.#paused.add(runId);
     else this.#paused.delete(runId);
     const choice = this.#choices.get(runId);
     return this.#enqueue({
@@ -1134,7 +1126,7 @@ export class BackgroundSubagentHost {
    * 全部停下（封存帶 `stopActivity`）。**同 {@link interrupt}，同步、不等停穩**：跑著的每一輪舉起合作式中止，排著的輪次一併暫停到
    * 下一次 `submit`——只舉中止不夠，被中止那一輪的收尾會讓下一個排著的輪次接著跑。
    *
-   * @returns 動到幾個子代理（跑著的與排著的合計）。
+   * @returns 動到幾個子代理（跑著的、排著的與有話等著接回的合計）。
    */
   interruptAll(): number {
     const targets = new Set([...this.#busy, ...this.#queue.map((job) => job.runId)]);
@@ -1160,13 +1152,13 @@ export class BackgroundSubagentHost {
       .filter(([, inspection]) => inspection.kind === 'resumable')
       .map(([runId]) => ({
         runId,
-        status: this.#awaited(runId) ? ('running' as const) : ('idle' as const),
+        status: this.#hasUnstoppedWaiting(runId) ? ('running' as const) : ('idle' as const),
       }));
     const warm = [...this.#known.keys()].map((runId) => ({
       runId,
       status:
         this.#busy.has(runId) ||
-        this.#awaited(runId) ||
+        this.#hasUnstoppedWaiting(runId) ||
         (!this.#paused.has(runId) && this.#queue.some((job) => job.runId === runId))
           ? ('running' as const)
           : ('idle' as const),
@@ -1268,7 +1260,6 @@ export class BackgroundSubagentHost {
       this.#wakeChildWaiters();
     });
     this.#waking.set(runId, activation);
-    // 有話在等的冷子代理這時起算跑著；沒有的話現況不變，只喚醒等的人。
     this.#publishStatus();
     return activation;
   }

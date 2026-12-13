@@ -67,7 +67,7 @@ describe('重啟之後送話叫醒背景子代理', () => {
               .get({ kind: 'subagent', runId: a.runId })
               ?.events.filter((event) => event.type === 'turn/end').length === 2,
         );
-        // 現況第一份就含兩個叫得醒的（掃完才送），舊版寫的那個不在裡面。a 有話在等著接回，算跑著（#4077）。
+        // 現況第一份就含兩個叫得醒的（掃完才送），舊版寫的那個不在裡面。
         expect(second.statuses[0]).toEqual([
           { runId: a.runId, status: 'running' },
           { runId: b.runId, status: 'idle' },

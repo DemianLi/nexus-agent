@@ -2787,9 +2787,9 @@ dsh 是在 `turn/end` 抵達的當下收回（`goal-round-driver/src/index.ts:35
 - **每個背景子代理有自己的會話日誌**，路徑是 `<主對話會話>/<編號>`；關閉一條 thread 時會等它進行中的背景輪收完。
 - **子代理的會話不是一條 thread**（#1544）：把 `<主對話>/<編號>` 當 thread id 開（下行、`run.start` 等任何會組出 thread 的路，以及 `run.cancel`——照 dsh，對子代理會話的取消也拒絕）會回專屬碼 `thread_is_subagent`，message 說明「這是子代理的會話，要對它說話請從主對話用 `subagent.send`」，不是暫時失敗、重試沒用。serve 在碰日誌之前就拒絕（只冷讀 header、不拿寫租約、不補結），子代理的日誌一個位元組都不動。判準是 header 帶 `parentSession`，與 `GET /threads` 不列子代理是同一份（`isSubagentSessionHeader`）。
 - **重啟 serve 之後，做完的背景子代理還叫得醒**（#1271，缺口源自 #737，照 dsh 的 continuable）。身分（哪一種子代理、哪顆模型與推理等級）記在子代理自己日誌的第一輪之前，
-  `subagent/descriptor`（日誌格式 44）；重啟後載體讀主對話日誌上的 `subagent/catalog` 認得它們，現況裡列為 `idle`，**列出不復活任何一個**。
+  `subagent/descriptor`（日誌格式 44）；重啟後載體讀主對話日誌上的 `subagent/catalog` 認得它們，現況裡列為 `idle`（有話等著接回而沒被按停的算 `running`），**列出不復活任何一個**。
   只有往它送話（畫面上的 `subagent.send`、模型的 `send_message`）才接回來：拿寫入租約、補上當掉那一輪的收尾、按日誌上的身分編圖、把對話從日誌**重播**灌回圖，
-  再照一般的投遞走。`interrupt` 對冷的是 no-op。這跟主對話的續接是同一種做法（存檔點不落盤，靠日誌重播），不是還原存檔點。
+  再照一般的投遞走。`interrupt` 對沒有話在等著接回的冷子代理是 no-op。這跟主對話的續接是同一種做法（存檔點不落盤，靠日誌重播），不是還原存檔點。
   - **名額在重建之前佔**：已達並存上限就拒絕（`subagent_at_capacity`／工具結果的 `ACTIVATION_LIMIT_REACHED`），沒去握租約；有一個做完騰出名額後再送即可。
   - **叫不醒的**：格式 44 以前派出的（日誌沒有身分）、日誌檔不在了或壞了。啟動不受影響；`list_agents` 照樣列出並附原因，`subagent.send` 回 `subagent_not_found` 並說明，
     現況裡沒有它（畫面當收線）。叫醒本身失敗（別的行程握著寫入把手、規格或模型已不存在、對話灌不回去）回 `unknown_error`，原因只進 serve 的日誌（`[子代理] run <編號>：`），子代理仍是冷的，修好之後可以再送。

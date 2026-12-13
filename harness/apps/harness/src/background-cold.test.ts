@@ -597,12 +597,12 @@ describe('等背景子代理停下來：叫醒中的也算在推進（#1575，�
 });
 
 describe('接回期間按停（#4077）', () => {
-  /** 把接回卡住，回放行的函式。 */
   function holdResume(m: ReturnType<typeof make>): () => void {
     let release!: () => void;
     m.failures.slowResume = new Promise<void>((resolve) => (release = resolve));
     return release;
   }
+  const waitColdScan = (m: ReturnType<typeof make>): Promise<void> => m.host.resume('bg-nothing');
   const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
   const turns = (m: ReturnType<typeof make>): number =>
     subagentLog(m.sessions, 'bg-1')!.events.filter((event) => event.type === 'turn/start').length;
@@ -610,11 +610,9 @@ describe('接回期間按停（#4077）', () => {
   it('等著的話接回後不起跑、現況是 idle；下一次送話才照原順序跑', async () => {
     const m = make(['bg-1'], [fixture('bg-1')]);
     const release = holdResume(m);
-    // 先讓冷讀掃完：之後那份「跑著」只可能是開始接回時送的。
-    await m.host.resume('bg-nothing');
+    await waitColdScan(m);
     const sent = m.host.control.sendFromUser('bg-1', '甲');
     await tick();
-    // 跑著：停止鈕才按得到。
     expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'running' }]);
     expect(m.host.interrupt('bg-1')).toBe(true);
     expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle' }]);
