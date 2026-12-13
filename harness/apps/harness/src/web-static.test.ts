@@ -58,6 +58,7 @@ beforeAll(async () => {
   await writeFile(join(dist, 'assets', 'app.css'), 'body{}');
   await writeFile(join(dist, 'assets', 'fonts', 'inter.woff2'), 'font');
   await writeFile(join(dist, 'assets', 'data.bin'), 'bin');
+  await writeFile(join(dist, 'nexus-chat.d.ts'), 'declare const nexus: 1;');
   await writeFile(join(dist, 'login.html'), LOGIN);
   for (const name of [...HASHED, ...NOT_LONG_CACHED]) await writeFile(join(dist, name), name);
   await writeFile(join(dist, '..', 'secret.txt'), 'outside');
@@ -126,6 +127,7 @@ describe('createWebStaticHandler', () => {
       ['/assets/app.css', 'text/css; charset=utf-8', 'body{}'],
       ['/assets/fonts/inter.woff2', 'font/woff2', 'font'],
       ['/assets/data.bin', 'application/octet-stream', 'bin'],
+      ['/nexus-chat.d.ts', 'text/plain; charset=utf-8', 'declare const nexus: 1;'],
     ];
     for (const [path, type, body] of cases) {
       const response = await handle(get(path));
