@@ -9,7 +9,6 @@ let serve: E2eServe | undefined;
 
 const DISABLE_FEATURES = '--disable-features=';
 
-/** Playwright 自己帶的那一串；不寫死，跟著裝的版本走。 */
 async function playwrightDisabledFeatures(): Promise<string> {
   // `Browser.getBrowserCommandLine` 要有 `--enable-automation` 才回。
   const probe = await chromium.launch({
@@ -27,7 +26,7 @@ async function playwrightDisabledFeatures(): Promise<string> {
 
 beforeAll(async () => {
   const defaults = await playwrightDisabledFeatures();
-  // 留著捲軸才拖得到；沒接滑鼠的 mac 用浮層捲軸，也要關掉。
+  // 沒接滑鼠的 mac 用浮層捲軸，也要關掉。
   // Chrome 只認最後一個 `--disable-features`，所以併成一串換掉原本那個。
   browser = await chromium.launch({
     channel: 'chrome',
@@ -191,7 +190,6 @@ describe('串流中往上捲停止貼底', () => {
     await page.locator(VIEWPORT).hover();
     await page.mouse.wheel(0, -400);
     await expectStaysUp(page);
-    // 一次滾輪的目標是當下的底，串流中內容還在長，要追到為止。
     await expect
       .poll(async () => {
         await page.mouse.wheel(0, 2000);
