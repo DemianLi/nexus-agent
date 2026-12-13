@@ -31,6 +31,7 @@ import {
   summarizeArm,
   summarizeLeaf,
   thrownCode,
+  waitServeUrl,
 } from './switch-footprint-3980.js';
 import type {
   Arm,
@@ -248,25 +249,9 @@ async function startServe(arm: Arm): Promise<Running> {
   onUnexpectedExit(proc, stopping, (code, signal) => {
     unexpectedExits.push({ arm, serial: at, code, signal });
   });
-  const url = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`${arm} 120 秒內沒印出網址`));
-    }, 120_000);
-    // per-thread 的前台把自己的輸出寫到 stderr；兩條都看。
-    const onData = (d: Buffer): void => {
-      appendFileSync(logf, d);
-      const m = /nexus-agent 在 (http:\/\/[^\s/]+)\//u.exec(d.toString());
-      if (m?.[1] !== undefined) {
-        clearTimeout(timer);
-        resolve(m[1]);
-      }
-    };
-    proc.stdout.on('data', onData);
-    proc.stderr.on('data', onData);
-    proc.on('close', (code, signal) => {
-      clearTimeout(timer);
-      reject(new Error(`${arm} 結束 code=${String(code)} signal=${String(signal)}`));
-    });
+  // per-thread 的前台把自己的輸出寫到 stderr；兩條都看。
+  const url = await waitServeUrl(proc, arm, 120_000, (chunk) => {
+    appendFileSync(logf, chunk);
   });
   const readyMs = +(performance.now() - t0).toFixed(1);
   const cookie = await loginToServe({ url, home });

@@ -18,9 +18,11 @@ import {
   summarizeArm,
   summarizeLeaf,
   thrownCode,
+  waitServeUrl,
   WARM_ROLE,
 } from './switch-footprint-3980.js';
 import type { Arm, ArmRound, RoleMem } from './switch-footprint-3980.js';
+import { killOrphan, rejectionSoonAfterExit, spawnOrphaningServe } from './serve-url.fixture.js';
 
 const MEMINFO =
   'MemTotal:        8022000 kB\nMemFree:          100000 kB\nMemAvailable:    5120000 kB\n';
@@ -460,5 +462,59 @@ describe('onUnexpectedExit', () => {
     onUnexpectedExit(p, stopping, (code, signal) => recorded.push({ code, signal }));
     await stopChild(p, 15_000);
     expect(recorded).toEqual([]);
+  });
+});
+
+describe('waitServeUrl', () => {
+  const spawned: ChildProcess[] = [];
+  afterEach(() => {
+    for (const p of spawned.splice(0))
+      if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL');
+  });
+  const serve = (code: string) => {
+    const p = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'pipe'] });
+    spawned.push(p);
+    return p;
+  };
+  const ignore = (): void => {};
+
+  it('switch-footprint 驅動：serve 沒印網址就結束而孫行程還占著 stdout 時，立刻帶結束碼與輸出報錯', async () => {
+    let output = '';
+    const p = spawnOrphaningServe(1);
+    const url = waitServeUrl(p, 'per-thread', 5000, (chunk) => {
+      output += chunk.toString();
+    });
+    try {
+      const message = await rejectionSoonAfterExit(p, url);
+      expect(message).toContain('per-thread 結束 code=3 signal=null');
+      expect(message).toContain('orphan=');
+    } finally {
+      killOrphan(output);
+    }
+  });
+
+  it('印出網址就回網址，原始輸出照樣交給呼叫端', async () => {
+    let output = '';
+    const p = serve(
+      "process.stderr.write('nexus-agent 在 http://127.0.0.1:9003/\\n'); setInterval(() => {}, 1000)",
+    );
+    const url = await waitServeUrl(p, 'single', 5000, (chunk) => {
+      output += chunk.toString();
+    });
+    expect(url).toBe('http://127.0.0.1:9003');
+    expect(output).toBe('nexus-agent 在 http://127.0.0.1:9003/\n');
+  });
+
+  it('活著但一直沒印網址，到逾時才報錯', async () => {
+    const p = serve('setInterval(() => {}, 1000)');
+    await expect(waitServeUrl(p, 'single', 200, ignore)).rejects.toThrow(
+      'single 0.2 秒內沒印出網址',
+    );
+  });
+
+  it('spawn 失敗沒有 exit，靠 close 報錯', async () => {
+    const p = spawn('/nonexistent/serve', [], { stdio: ['ignore', 'pipe', 'pipe'] });
+    p.once('error', ignore);
+    await expect(waitServeUrl(p, 'single', 5000, ignore)).rejects.toThrow('single 結束 code=');
   });
 });
