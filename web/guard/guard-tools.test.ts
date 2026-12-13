@@ -744,7 +744,6 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量核准與換手（#1694）�
       const sizes = await page.evaluate(
         ({ running, px }) => {
           document.querySelector<HTMLElement>(running)!.style.width = `${px}px`;
-          // 按鈕帶 `transition-all`：不結束過渡就會量到改寬前的高度。
           void document.body.offsetHeight;
           for (const animation of document.getAnimations()) {
             if (animation instanceof CSSTransition) animation.finish();
