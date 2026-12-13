@@ -610,6 +610,8 @@ describe('接回期間按停（#4077）', () => {
   it('等著的話接回後不起跑、現況是 idle；下一次送話才照原順序跑', async () => {
     const m = make(['bg-1'], [fixture('bg-1')]);
     const release = holdResume(m);
+    // 先讓冷讀掃完：之後那份「跑著」只可能是開始接回時送的。
+    await m.host.resume('bg-nothing');
     const sent = m.host.control.sendFromUser('bg-1', '甲');
     await tick();
     // 跑著：停止鈕才按得到。
@@ -630,6 +632,18 @@ describe('接回期間按停（#4077）', () => {
     await m.host.close();
   });
 
+  it('沒按停：接回到起跑之間現況不閃一下 idle', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    await tick();
+    release();
+    await sent;
+    await m.host.idle();
+    expect(m.statuses.map((items) => items[0]!.status)).toEqual(['running', 'idle']);
+    await m.host.close();
+  });
+
   it('冷讀還沒掃完就按停：一樣停得住，也沒有提早送出缺人的現況', async () => {
     const m = make(['bg-1'], [fixture('bg-1')]);
     const sent = m.host.control.sendFromUser('bg-1', '甲');
@@ -638,7 +652,9 @@ describe('接回期間按停（#4077）', () => {
     await sent;
     await tick();
     expect(m.worker.seen).toEqual([]);
-    expect(m.statuses.every((items) => items.length === 1 && items[0]!.status === 'idle')).toBe(true);
+    expect(m.statuses.every((items) => items.length === 1 && items[0]!.status === 'idle')).toBe(
+      true,
+    );
     await m.host.close();
   });
 
@@ -685,6 +701,19 @@ describe('接回期間按停（#4077）', () => {
     await m.host.close();
   });
 
+  it('沒按停而接回失敗：現況收回 idle', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    m.failures.resume = new Error('另一個行程握著寫入把手');
+    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    await tick();
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'running' }]);
+    release();
+    await expect(sent).rejects.toMatchObject({ code: 'resume-failed' });
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle' }]);
+    await m.host.close();
+  });
+
   it('按停之後接回失敗：不留暫停，之後再送照常跑', async () => {
     const m = make(['bg-1'], [fixture('bg-1')]);
     const release = holdResume(m);
@@ -694,6 +723,7 @@ describe('接回期間按停（#4077）', () => {
     m.host.interrupt('bg-1');
     release();
     await expect(sent).rejects.toMatchObject({ code: 'resume-failed' });
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle' }]);
     expect(m.host.interrupt('bg-1')).toBe(false);
     m.failures.resume = undefined;
     await m.host.control.sendFromUser('bg-1', '乙');
