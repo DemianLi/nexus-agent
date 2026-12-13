@@ -11,7 +11,8 @@
  * - `/login` 是登入頁，沒登入也給（讀 `dist/login.html`；沒有就 404），不快取；
  * - 其他檔案公開，依副檔名給 content-type；不存在、是目錄、路徑中間不是目錄回 404。
  * - 給出檔案時的快取：HTML 一律 `no-store`；`dist/assets/` 那一層裡檔名帶雜湊的資產長快取加 `immutable`（內容一變
- *   檔名就變）；其餘（`embed.js`、字型授權全文這些固定檔名的）不帶快取標頭。403、404 不帶。
+ *   檔名就變）；其餘（`embed.js`、字型授權全文這些固定檔名的）帶 `cache-control: no-cache` 與對內容算的弱 ETag，
+ *   `If-None-Match` 跟它一字不差就回不帶本體的 304。403、404 不帶。
  * - HTML（含 `/login`）另帶 `x-frame-options: DENY` 與 CSP，`script-src` 是 `'self'` 加這份 HTML 裡內嵌腳本的雜湊。
  *
  * **dist 存不存在在請求當下才判**：沒 build 的時候 serve 照樣起得來，index 回 404。
@@ -56,10 +57,13 @@ const MIME: Readonly<Record<string, string>> = {
 /** 只有這幾種算「找不到」；其他檔案系統失敗照拋（見檔頭）。 */
 const STATIC_MISS_CODES: ReadonlySet<string | undefined> = new Set(['ENOENT', 'EISDIR', 'ENOTDIR']);
 
-function cacheControlOf(target: string, assetsRoot: string): string | undefined {
-  return dirname(target) === assetsRoot && HASHED_ASSET_NAME.test(basename(target))
-    ? IMMUTABLE_CACHE
-    : undefined;
+function cacheHeadersOf(target: string, assetsRoot: string, body: Buffer): Record<string, string> {
+  if (dirname(target) === assetsRoot && HASHED_ASSET_NAME.test(basename(target))) {
+    return { 'cache-control': IMMUTABLE_CACHE };
+  }
+  // 弱：`--compression gzip` 會改傳輸的位元組。
+  const etag = `W/"${createHash('sha1').update(body).digest('base64url')}"`;
+  return { 'cache-control': 'no-cache', etag };
 }
 
 function htmlHeaders(html: Buffer): Record<string, string> {
@@ -140,13 +144,16 @@ export function createWebStaticHandler(
       throw error;
     }
     const type = isIndex ? HTML_MIME : (MIME[extname(target)] ?? 'application/octet-stream');
-    const cache = cacheControlOf(target, assetsRoot);
-    return new Response(request.method === 'HEAD' ? null : body, {
-      status: 200,
-      headers:
-        type === HTML_MIME
-          ? htmlHeaders(body)
-          : { 'content-type': type, ...(cache !== undefined && { 'cache-control': cache }) },
-    });
+    let headers: Record<string, string>;
+    if (type === HTML_MIME) {
+      headers = htmlHeaders(body);
+    } else {
+      const cache = cacheHeadersOf(target, assetsRoot, body);
+      if (cache.etag !== undefined && request.headers.get('if-none-match') === cache.etag) {
+        return new Response(null, { status: 304, headers: cache });
+      }
+      headers = { 'content-type': type, ...cache };
+    }
+    return new Response(request.method === 'HEAD' ? null : body, { status: 200, headers });
   };
 }

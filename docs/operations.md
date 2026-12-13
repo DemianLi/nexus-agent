@@ -1345,7 +1345,7 @@ server {
 代理不用管的：
 
 - **安全標頭**：serve 自己帶，代理照原樣轉就好，不要用 `proxy_hide_header` 拿掉、也不要用 `add_header` 另送一份。serve 的請求處理與它自己擋下的 WebSocket 升級都帶 `x-content-type-options: nosniff`；不帶的只有兩種：Node 在請求進到 serve 之前自己回的 400／408／413／431，與 WebSocket 函式庫在握手時自己回的 101 和 400／405／503。HTML（含登入頁）另有 `x-frame-options: DENY` 與 `content-security-policy`（`frame-ancestors 'none'`、`object-src 'none'`、`base-uri 'self'`，`script-src` 只放行同源腳本與頁內腳本的雜湊）。代理在 HTML 裡插的內嵌腳本或外站腳本（例如監控片段）會被 CSP 擋下。
-- **快取標頭**：serve 自己帶。HTML 是 `cache-control: no-store`；`assets/` 底下檔名帶雜湊的資產是 `public, max-age=31536000, immutable`（內容一變檔名就換）；固定檔名的檔（例如 `embed.js`）不帶快取標頭。上面的範本沒有 `proxy_cache`、`expires`、`add_header`，不要自己加，代理照原樣轉就好。
+- **快取標頭**：serve 自己帶。HTML 是 `cache-control: no-store`；`assets/` 底下檔名帶雜湊的資產是 `public, max-age=31536000, immutable`（內容一變檔名就換）；固定檔名的檔（例如 `embed.js`）是 `cache-control: no-cache` 加弱 ETag：瀏覽器每次都回來問，沒變就回 `304`、不重傳，升版後拿到新檔。反向代理別把 `embed.js` 設成長快取。上面的範本沒有 `proxy_cache`、`expires`、`add_header`，不要自己加，代理照原樣轉就好。
 - **SSE 的緩衝**：serve 的 SSE 下行自帶 `X-Accel-Buffering: no`。WebSocket 與 SSE 每 2 秒有心跳，`proxy_read_timeout` 用預設就好。
 - **`X-Forwarded-*`**：serve 不讀。cookie 加不加 `Secure` 只看 serve 自己的 listener。
 - **WebSocket 裡的路徑**：mux 每條串流的路徑寫在 socket 訊息裡，代理剝不到。網頁與元件送進 socket 之前會自己剝掉前綴，serve 收到的路徑照舊從根算。
