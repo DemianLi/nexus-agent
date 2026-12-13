@@ -7,12 +7,33 @@ import { shot } from './shot';
 let browser: Browser;
 let serve: E2eServe | undefined;
 
+const DISABLE_FEATURES = '--disable-features=';
+
+/** Playwright 自己帶的那一串；不寫死，跟著裝的版本走。 */
+async function playwrightDisabledFeatures(): Promise<string> {
+  // `Browser.getBrowserCommandLine` 要有 `--enable-automation` 才回。
+  const probe = await chromium.launch({
+    channel: 'chrome',
+    headless: true,
+    args: ['--enable-automation'],
+  });
+  const session = await probe.newBrowserCDPSession();
+  const { arguments: argv } = await session.send('Browser.getBrowserCommandLine');
+  await probe.close();
+  const found = argv.find((arg) => arg.startsWith(DISABLE_FEATURES));
+  if (found === undefined) throw new Error(`Playwright 沒帶 ${DISABLE_FEATURES}`);
+  return found;
+}
+
 beforeAll(async () => {
-  // 留著捲軸，才拖得到。
+  const defaults = await playwrightDisabledFeatures();
+  // 留著捲軸才拖得到；沒接滑鼠的 mac 用浮層捲軸，也要關掉。
+  // Chrome 只認最後一個 `--disable-features`，所以併成一串換掉原本那個。
   browser = await chromium.launch({
     channel: 'chrome',
     headless: true,
-    ignoreDefaultArgs: ['--hide-scrollbars'],
+    ignoreDefaultArgs: ['--hide-scrollbars', defaults],
+    args: [`${defaults},OverlayScrollbar`],
   });
 });
 
@@ -31,12 +52,12 @@ const paragraphs = (label: string, count: number): string =>
 
 const VIEWPORT = '[data-slot="message-scroller-viewport"]';
 
-async function streaming(): Promise<Page> {
+async function streaming({ hasTouch = false } = {}): Promise<Page> {
   serve = await startE2eServe([
     { content: paragraphs('舊訊息', 40) },
     { content: paragraphs('串流', 600), tokenDelayMs: 4 },
   ]);
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, hasTouch });
   await serve.signIn(page);
   await page.goto(serve.url);
   await send(page, '先說一段');
@@ -80,6 +101,26 @@ describe('串流中往上捲停止貼底', () => {
     const page = await streaming();
     await page.locator(VIEWPORT).hover();
     await page.mouse.wheel(0, -400);
+    await expectStaysUp(page);
+  });
+
+  test('觸控', async () => {
+    const page = await streaming({ hasTouch: true });
+    const box = (await page.locator(VIEWPORT).boundingBox())!;
+    const session = await page.context().newCDPSession(page);
+    await session.send('Input.synthesizeScrollGesture', {
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 4,
+      yDistance: 400,
+      gestureSourceType: 'touch',
+    });
+    await expectStaysUp(page);
+  });
+
+  test('按鍵', async () => {
+    const page = await streaming();
+    await page.locator(VIEWPORT).focus();
+    await page.keyboard.press('PageUp');
     await expectStaysUp(page);
   });
 
@@ -145,7 +186,25 @@ describe('串流中往上捲停止貼底', () => {
     await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
   });
 
-  test('捲回底部之後重新貼底', async () => {
+  test('滾輪捲回底部之後重新貼底', async () => {
+    const page = await streaming();
+    await page.locator(VIEWPORT).hover();
+    await page.mouse.wheel(0, -400);
+    await expectStaysUp(page);
+    // 一次滾輪的目標是當下的底，串流中內容還在長，要追到為止。
+    await expect
+      .poll(async () => {
+        await page.mouse.wheel(0, 2000);
+        return distanceFromBottom(page);
+      })
+      .toBeLessThan(10);
+    const before = await height(page);
+    await page.waitForTimeout(1500);
+    expect(await height(page)).toBeGreaterThan(before);
+    await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+  });
+
+  test('按「捲到最新」之後重新貼底', async () => {
     const page = await streaming();
     await page.locator(VIEWPORT).evaluate((el) => (el.scrollTop -= 400));
     await expectStaysUp(page);
