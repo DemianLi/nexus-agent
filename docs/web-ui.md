@@ -95,7 +95,7 @@
 | 3 | 主題切換 | 自建（§6） | — |
 | 6 | 會話列表 | SG `SidebarMenu*` | `features/threads/list.tsx` 留邏輯、換外殼 |
 | 7 | 空白狀態 hero | SG `Empty`（靜態圖示＋標題） | — |
-| 8 | 會話標頭 | 自建。標題規則在 `features/threads/title.ts`，標頭、瀏覽器分頁標題、側欄列表共用。換字不做動效 | 在 `app/App.tsx` |
+| 8 | 會話標頭 | 自建。標題規則在 `features/threads/title.ts`，標頭、瀏覽器分頁標題、側欄列表共用。整條會話沒有打過字時，伺服器用第一個附件的檔名當標題。沒有名字的檔，檔名是 `file`。之後打了字，伺服器用第一句字換掉附件標題；附件標題只換這一次。換字不做動效 | 在 `app/App.tsx` |
 | 9 | 歷史往回捲 | SG `MessageScroller`（帶 `@shadcn/react`） | — |
 | 10／11 | 使用者／助理訊息 | SG `Message`＋`Bubble`。**markdown 自建**：`mdast-util-from-markdown`＋`micromark-extension-gfm`＋增量解析＋`cjkFriendlyStrong`。撞到輸出上限的那一輪，最後一則底下畫一行灰字，同「（已停止）」（`features/tool/max-tokens-view.ts`） | `features/transcript/transcript.tsx` 留（歸屬、狀態字面） |
 | 12 | 推理區塊（思考過程） | solid-glass 的 `Reasoning`（vendor `components/ui/reasoning.tsx`）：套 vendor README「本地修改」第 67、68 條的 patch、第 69 條的包裝，第 63、64 條的覆寫擴到它身上。原生 `<details>`，預設收合。收合時只有標題，不摘要思考內容：想的時候寫「思考中」。只想沒說話的那一步寫「思考了 N 秒」。算不出秒數的寫「思考過程」：有正文的回覆（線上只有整則回覆的起訖）、缺起點或終點、起訖相同（沒記呼叫起點的舊日誌）。內文用列 10／11 那一套 markdown | `shared/blocks/reasoning-row.tsx` 留轉接 |
