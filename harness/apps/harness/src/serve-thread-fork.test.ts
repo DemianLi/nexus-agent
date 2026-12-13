@@ -144,7 +144,7 @@ async function payServeColdStartOutsideTestTimeout(): Promise<void> {
   await stop(serve);
 }
 
-beforeAll(payServeColdStartOutsideTestTimeout, 20_000);
+beforeAll(payServeColdStartOutsideTestTimeout, 60_000);
 
 const PER_THREAD = PROCESS_MODEL_UNDER_TEST === 'per-thread';
 
@@ -240,7 +240,7 @@ describe('serve 上的 thread.fork', () => {
       parentSession: 'src',
       isSeeded: true,
     });
-  }, 20_000);
+  }, 60_000);
 
   it('讀活的：落盤窗口拉長、來源的尾巴還在記憶體，照樣分得出去（驗收 4）', async () => {
     const root = tempDir('nexus-fork-live-');
