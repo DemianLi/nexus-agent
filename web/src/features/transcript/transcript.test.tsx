@@ -578,7 +578,6 @@ describe('捲到最新的訊息鈕（#3931）', () => {
     const focus = vi.spyOn(viewport, 'focus');
     fireEvent.click(button);
     expect(document.activeElement).toBe(viewport);
-    // jsdom 不捲動，只能看傳進去的參數。
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
