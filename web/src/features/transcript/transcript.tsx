@@ -101,7 +101,8 @@ import {
   BLOCKED_HINT_TEXT,
 } from '@/features/threads';
 import { RetryNotice } from '@/features/transcript/retry-notice';
-import { useFocusHandoff } from '@/shared/lib/use-focus-handoff';
+import { activeElementOf } from '@/shared/lib/active-element';
+import { focusLost, useFocusHandoff } from '@/shared/lib/use-focus-handoff';
 import { useScrollButtonClearance } from '@/features/transcript/use-scroll-button-clearance';
 import {
   STOPPED_FOOTER_TEXT,
@@ -610,6 +611,12 @@ function AgentMessageCard({ caption, text }: { caption: string; text: string }) 
   );
 }
 
+/** 「捲到最新的訊息」按下後鈕被 `blur()`、接著 `inert`：焦點本來會掉到 body，先交給對話的捲動區（`docs/web-ui.md` §8）。 */
+function handToViewport(button: Element, viewport: HTMLElement | null) {
+  if (activeElementOf(button) === button || focusLost(button))
+    viewport?.focus({ preventScroll: true });
+}
+
 /** JS 的捲動不看 CSS 的 reduced-motion，要自己讀（§7）。 */
 function scrollBehavior(): ScrollBehavior {
   const reduce =
@@ -808,7 +815,11 @@ export function Transcript({
           </MessageScrollerContent>
         </MessageScrollerViewport>
         {/* 壓到對話裡的輸入區（子代理面板）就藏起來（#1295，`use-scroll-button-clearance.ts`）。 */}
-        <MessageScrollerButton className="data-[obscuring]:invisible" behavior={scrollBehavior()}>
+        <MessageScrollerButton
+          className="size-11 data-[obscuring]:invisible lg:size-7"
+          behavior={scrollBehavior()}
+          onClick={(event) => handToViewport(event.currentTarget, viewport.current)}
+        >
           <ArrowDown />
           <span className="sr-only">捲到最新的訊息</span>
         </MessageScrollerButton>

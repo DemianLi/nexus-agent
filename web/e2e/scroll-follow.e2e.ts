@@ -157,3 +157,44 @@ describe('串流中往上捲停止貼底', () => {
     await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
   });
 });
+
+describe('捲到最新的訊息鈕（#3931）', () => {
+  test('鍵盤按下焦點落在對話的捲動區；1024 以下 44px', async () => {
+    serve = await startE2eServe([{ content: paragraphs('舊訊息', 40) }]);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await serve.signIn(page);
+    await page.goto(serve.url);
+    await send(page, '說一段長的');
+    await expect.poll(() => status(page), { timeout: 30_000 }).toBe('就緒');
+
+    const button = page.getByRole('button', { name: '捲到最新的訊息' });
+    const measured: Record<number, { size: number[]; focused: string | null }> = {};
+    for (const width of [375, 768, 1280]) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.locator(VIEWPORT).hover();
+      await page.mouse.wheel(0, -2000);
+      await expect.poll(() => button.getAttribute('data-active')).toBe('true');
+      await button.focus();
+      await shot(page, `scroll-button-${String(width)}`);
+      const size = await button.evaluate((el) => [
+        (el as HTMLElement).offsetWidth,
+        (el as HTMLElement).offsetHeight,
+      ]);
+      await page.keyboard.press('Enter');
+      await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+      await shot(page, `scroll-button-pressed-${String(width)}`);
+      measured[width] = {
+        size,
+        focused: await page.evaluate(
+          () =>
+            document.activeElement?.getAttribute('aria-label') ?? document.activeElement!.tagName,
+        ),
+      };
+    }
+    expect(measured).toEqual({
+      375: { size: [44, 44], focused: '對話訊息' },
+      768: { size: [44, 44], focused: '對話訊息' },
+      1280: { size: [28, 28], focused: '對話訊息' },
+    });
+  });
+});

@@ -1,7 +1,7 @@
 import type { Event } from '@nexus/wire';
 import { emptyConversation, INBOX, reduceAll } from '@nexus/wire';
 import type { ToolEntry } from '@nexus/wire';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ReasoningDisplayContext } from '@/features/transcript/reasoning-display';
@@ -542,5 +542,61 @@ describe('reasoning="indicator"（#3568）', () => {
     expect(screen.queryByText(/想一下/u)).toBeNull();
     expect(screen.getAllByTestId('ai-entry')).toHaveLength(1);
     expect(screen.getByText('好了')).toBeTruthy();
+  });
+});
+
+describe('捲到最新的訊息鈕（#3931）', () => {
+  function userScrollsUp(viewport: HTMLElement) {
+    for (const top of [500, 0]) {
+      Object.defineProperty(viewport, 'scrollTop', {
+        configurable: true,
+        writable: true,
+        value: top,
+      });
+      fireEvent.scroll(viewport);
+    }
+  }
+
+  async function scrolledUp() {
+    show([]);
+    const viewport = screen.getByRole('region', { name: '對話訊息' });
+    Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 200 });
+    viewport.scrollTo = () => {};
+    // 內容高度從每一則的框算（`bottom` 減 viewport 的 `top`）。
+    const item = viewport.querySelector('[data-message-id]')!;
+    item.getBoundingClientRect = () => ({ top: 0, bottom: 1000, left: 0, right: 0 }) as DOMRect;
+    userScrollsUp(viewport);
+    const button = screen.getByRole('button', { name: '捲到最新的訊息', hidden: true });
+    await waitFor(() => expect(button.getAttribute('data-active')).toBe('true'));
+    return { viewport, button };
+  }
+
+  it('焦點在鈕上按下，交給對話的捲動區', async () => {
+    const { viewport, button } = await scrolledUp();
+    button.focus();
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(viewport);
+  });
+
+  it('焦點已經在 body（按下沒讓鈕取得焦點），也交給捲動區', async () => {
+    const { viewport, button } = await scrolledUp();
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(viewport);
+  });
+
+  it('焦點在別處就不搶', async () => {
+    const { button } = await scrolledUp();
+    const elsewhere = document.body.appendChild(document.createElement('textarea'));
+    elsewhere.focus();
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
+  it('1024 以下是 44px 的觸控目標，以上維持原本大小', async () => {
+    const { button } = await scrolledUp();
+    expect([...button.classList]).toEqual(expect.arrayContaining(['size-11', 'lg:size-7']));
+    expect(button.classList).not.toContain('size-7');
   });
 });
