@@ -19,7 +19,7 @@ import { EMPTY_INBOX, foldInbox, inheritedEventCount, loggedMessageId } from '@n
 import type { SessionEvent } from '@nexus/core';
 import { emptyConversation, reduceConversation, THREAD_AT_CAPACITY } from '@nexus/wire';
 import type { ConversationEntry, WireClient } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -135,6 +135,18 @@ function seqOfTurnEnd(events: readonly SessionEvent[], nth: number): number {
   if (end === undefined) throw new Error(`沒有第 ${String(nth + 1)} 顆 turn/end`);
   return end.seq;
 }
+
+/**
+ * 先起一台、說一句再收掉。一個 worker 的第一台 serve 要載入整棵插件樹，第一輪對話另有到那時才載的模組，都只付一次；
+ * 不先付，就算在排第一那支測試的 5 秒裡（#3081）。
+ */
+beforeAll(async () => {
+  const root = tempDir('nexus-fork-warm-');
+  const workspace = tempDir('nexus-fork-warm-ws-');
+  const serve = await start(TURNS, { workspace, argv: ['--session-log', root] });
+  await say(await serveClient(serve.running), 'warm', '熱身');
+  await stop(serve);
+});
 
 const PER_THREAD = PROCESS_MODEL_UNDER_TEST === 'per-thread';
 
