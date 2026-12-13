@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import { startE2eServe, type E2eServe } from './serve';
@@ -51,6 +51,8 @@ const paragraphs = (label: string, count: number): string =>
 
 const VIEWPORT = '[data-slot="message-scroller-viewport"]';
 
+const SCROLL_SETTLE_TIMEOUT = { timeout: 10_000 };
+
 async function streaming(): Promise<Page> {
   serve = await startE2eServe([
     { content: paragraphs('舊訊息', 40) },
@@ -60,16 +62,22 @@ async function streaming(): Promise<Page> {
   await serve.signIn(page);
   await page.goto(serve.url);
   await send(page, '先說一段');
-  await expect.poll(() => status(page), { timeout: 30_000 }).toBe('就緒');
+  await replied(page, '舊訊息 第 39 段。');
   await send(page, '再說一段長的');
   await page.getByText('串流 第 30 段。').first().waitFor();
-  await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+  await expect.poll(() => distanceFromBottom(page), SCROLL_SETTLE_TIMEOUT).toBeLessThan(10);
   return page;
 }
 
 async function send(page: Page, text: string): Promise<void> {
   await page.getByRole('textbox', { name: '要說的話' }).fill(text);
   await page.getByRole('button', { name: '送出', exact: true }).click();
+}
+
+// 送出後狀態字要一會兒才離開「就緒」：只等「就緒」會在回覆出現前就往下走（#4066）。
+async function replied(page: Page, last: string): Promise<void> {
+  await page.getByText(last).first().waitFor();
+  await expect.poll(() => status(page), { timeout: 30_000 }).toBe('就緒');
 }
 
 function status(page: Page): Promise<string | null> {
@@ -84,8 +92,13 @@ const height = (page: Page): Promise<number> =>
   page.locator(VIEWPORT).evaluate((el) => el.scrollHeight);
 const top = (page: Page): Promise<number> => page.locator(VIEWPORT).evaluate((el) => el.scrollTop);
 
+async function activeWithDistance(page: Page, button: Locator): Promise<string> {
+  const active = await button.getAttribute('data-active');
+  return `${String(active)} dist=${String(await distanceFromBottom(page))}`;
+}
+
 async function expectStaysUp(page: Page): Promise<void> {
-  await expect.poll(() => distanceFromBottom(page)).toBeGreaterThan(300);
+  await expect.poll(() => distanceFromBottom(page), SCROLL_SETTLE_TIMEOUT).toBeGreaterThan(300);
   // 拖曳與聚焦帶出的 scroll 事件晚一兩格才到。
   await page.waitForTimeout(300);
   const at = await top(page);
@@ -169,7 +182,7 @@ describe('串流中往上捲停止貼底', () => {
       [...el.querySelectorAll('[data-message-id]')].at(-1)!.append(tail);
     });
     await page.waitForTimeout(1500);
-    await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+    await expect.poll(() => distanceFromBottom(page), SCROLL_SETTLE_TIMEOUT).toBeLessThan(10);
   });
 
   test('按「捲到最新」之後重新貼底', async () => {
@@ -177,11 +190,11 @@ describe('串流中往上捲停止貼底', () => {
     await page.locator(VIEWPORT).evaluate((el) => (el.scrollTop -= 400));
     await expectStaysUp(page);
     await page.getByRole('button', { name: '捲到最新的訊息' }).click();
-    await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+    await expect.poll(() => distanceFromBottom(page), SCROLL_SETTLE_TIMEOUT).toBeLessThan(10);
     const before = await height(page);
     await page.waitForTimeout(1500);
     expect(await height(page)).toBeGreaterThan(before);
-    await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+    await expect.poll(() => distanceFromBottom(page), SCROLL_SETTLE_TIMEOUT).toBeLessThan(10);
   });
 });
 
@@ -192,7 +205,7 @@ describe('捲到最新的訊息鈕（#3931）', () => {
     await serve.signIn(page);
     await page.goto(serve.url);
     await send(page, '說一段長的');
-    await expect.poll(() => status(page), { timeout: 30_000 }).toBe('就緒');
+    await replied(page, '舊訊息 第 39 段。');
 
     const button = page.getByRole('button', { name: '捲到最新的訊息' });
     const measured: Record<number, { size: number[]; focused: string | null }> = {};
@@ -200,7 +213,9 @@ describe('捲到最新的訊息鈕（#3931）', () => {
       await page.setViewportSize({ width, height: 720 });
       await page.locator(VIEWPORT).hover();
       await page.mouse.wheel(0, -2000);
-      await expect.poll(() => button.getAttribute('data-active')).toBe('true');
+      await expect
+        .poll(() => activeWithDistance(page, button), SCROLL_SETTLE_TIMEOUT)
+        .toMatch(/^true /);
       await button.focus();
       await shot(page, `scroll-button-${String(width)}`);
       const size = await button.evaluate((el) => [
@@ -208,7 +223,7 @@ describe('捲到最新的訊息鈕（#3931）', () => {
         (el as HTMLElement).offsetHeight,
       ]);
       await page.keyboard.press('Enter');
-      await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+      await expect.poll(() => distanceFromBottom(page), SCROLL_SETTLE_TIMEOUT).toBeLessThan(10);
       await shot(page, `scroll-button-pressed-${String(width)}`);
       measured[width] = {
         size,
