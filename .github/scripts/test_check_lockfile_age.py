@@ -179,6 +179,10 @@ ALLOWED_SKILLS_LINE = re.compile(r' {4}skills:( true| false| \[[^\[\]{}:]*\])?$'
 ALLOWED_SKILL_ITEM = re.compile(r' {4,}- [^{}:]+$')
 
 
+def top_level_key(match: re.Match[str] | None) -> str | None:
+    return next((name for name in match.groups()[:3] if name is not None), None) if match else None
+
+
 def unreviewed_workspace_lines(workspace: str) -> list[str]:
     bad: list[str] = []
     top_key = None
@@ -189,7 +193,7 @@ def unreviewed_workspace_lines(workspace: str) -> list[str]:
             continue
         if not text.startswith(' '):
             match = PLAIN_TOP_LEVEL_LINE.match(text)
-            top_key = next((name for name in match.groups()[:3] if name is not None), None) if match else None
+            top_key = top_level_key(match)
             in_skills_list = False
             if top_key not in REVIEWED_TOP_LEVEL_KEYS or (top_key == 'permissions' and match.group(4)):
                 bad.append(line)
@@ -213,7 +217,6 @@ def unreviewed_workspace_lines(workspace: str) -> list[str]:
 
 
 def duplicate_workspace_keys(workspace: str) -> list[str]:
-    """重複寫的頂層鍵與 `allowBuilds` 套件名；引號不同仍算同一個。"""
     seen: dict[str, list[int]] = {}
     top_key = None
     for number, line in enumerate(re.split(r'\r\n|\r|\n', workspace), 1):
@@ -222,7 +225,7 @@ def duplicate_workspace_keys(workspace: str) -> list[str]:
             continue
         if not text.startswith(' '):
             match = PLAIN_TOP_LEVEL_LINE.match(text)
-            top_key = next((name for name in match.groups()[:3] if name is not None), None) if match else None
+            top_key = top_level_key(match)
             if top_key is not None:
                 seen.setdefault(top_key, []).append(number)
         elif top_key == 'allowBuilds':
