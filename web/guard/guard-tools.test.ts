@@ -734,6 +734,35 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量核准與換手（#1694）�
     expect(sizes).toEqual({ input: 44, send: 44, stop: 44, reload: 44, overflow: 0 });
   });
 
+  test.each([
+    { width: 624, input: 32, send: 24, stop: 24, reload: 28 },
+    { width: 432, input: 44, send: 44, stop: 44, reload: 44 },
+  ])(
+    '視窗 1280、容器 $width px：子代理面板的尺寸看容器寬（#4044）',
+    async ({ width, ...expected }) => {
+      const page = await openOverlay('handoff', theme, { marks: handoffMarks });
+      const sizes = await page.evaluate(
+        ({ running, px }) => {
+          document.querySelector<HTMLElement>(running)!.style.width = `${px}px`;
+          void document.body.offsetHeight;
+          for (const animation of document.getAnimations()) {
+            if (animation instanceof CSSTransition) animation.finish();
+          }
+          const height = (selector: string) =>
+            document.querySelector(`${running} ${selector}`)!.getBoundingClientRect().height;
+          return {
+            input: height('[data-slot="input-group"] input'),
+            send: height('button[aria-label="送出給背景子代理"]'),
+            stop: height('button[aria-label="只停這個子代理"]'),
+            reload: height('button[aria-label="重新讀取子代理的對話"]'),
+          };
+        },
+        { running: HANDOFF_RUNNING, px: width },
+      );
+      expect(sizes).toEqual(expected);
+    },
+  );
+
   test('G2：核准卡的鈕（含「停止這一輪」）、收起鈕、輸入框群組是 rounded-md，取消委派的小鈕是 rounded-sm', async () => {
     const page = await openOverlay('handoff', theme, { marks: handoffMarks });
     const { probe, radii } = await readRadii(page, {
