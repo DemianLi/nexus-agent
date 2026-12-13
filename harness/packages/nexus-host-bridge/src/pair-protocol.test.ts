@@ -249,6 +249,6 @@ describe('PairFrameReader', () => {
     const frames = new PairFrameReader().push(frame(payload));
     expect(frames).toHaveLength(1);
     // toEqual 逐位元組比 1 MiB 要約 1 秒 CPU，滿載時會逾時（#3983）；Buffer.equals 一次比完。
-    expect(frames[0]?.equals(payload)).toBe(true);
+    expect(frames[0]?.equals(payload), '收到的框跟送出的 1 MiB 位元組不同').toBe(true);
   });
 });

@@ -1344,6 +1344,7 @@ server {
 
 代理不用管的：
 
+- **快取標頭**：serve 自己帶。HTML 是 `cache-control: no-store`；`assets/` 底下檔名帶雜湊的資產是 `public, max-age=31536000, immutable`（內容一變檔名就換）；固定檔名的檔（例如 `embed.js`）不帶快取標頭。上面的範本沒有 `proxy_cache`、`expires`、`add_header`，不要自己加，代理照原樣轉就好。
 - **SSE 的緩衝**：serve 的 SSE 下行自帶 `X-Accel-Buffering: no`。WebSocket 與 SSE 每 2 秒有心跳，`proxy_read_timeout` 用預設就好。
 - **`X-Forwarded-*`**：serve 不讀。cookie 加不加 `Secure` 只看 serve 自己的 listener。
 - **WebSocket 裡的路徑**：mux 每條串流的路徑寫在 socket 訊息裡，代理剝不到。網頁與元件送進 socket 之前會自己剝掉前綴，serve 收到的路徑照舊從根算。
@@ -2220,7 +2221,8 @@ WorkingDirectory=/var/lib/nexus-agent
 # --max-old-space-size（MiB）取 MemoryMax 的 70%，改一個要一起改另一個，算法與依據見下面〈記憶體上限〉。
 MemoryMax=4G
 
-# 直接 exec node，不經 pnpm：pnpm 會把 SIGTERM 吃掉，serve 收不到停止要求（#1464）。
+# 直接 exec node，不經 pnpm：經 pnpm run 起的話，收到 SIGTERM 之後 pnpm 自己以 SIGTERM 結束，serve 收尾失敗的退出碼 1
+# 傳不出來，systemd 把它當成正常停止（#4011，pnpm 12.29.0 在 macOS 實測，Linux 未測）。
 # systemd 要求絕對路徑；node 不在 /usr/bin 就改成 which node 印出來的那個。
 ExecStart=/usr/bin/node --max-old-space-size=2867 /opt/nexus-agent/current/lib/serve.js --live --workspace /srv/nexus-agent/workspace --port 8787
 
@@ -2631,7 +2633,7 @@ tar.gz 安裝樹、`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之�
 5. 核一次：
    - **版本**：`node /opt/nexus-agent/current/lib/serve.js --version` 是舊版號。v0.5.19 沒有 `--version`，在 checkout 跑 `git rev-parse HEAD`，要跟升級時第 4 步記下的 commit 一樣。
    - **插件設定**：照「升級之後確認」跑 `--dump-config`，停用的插件仍是停用。v0.5.19 在 checkout 跑
-     `pnpm --filter @nexus/harness run cli --dump-config`（pnpm 會把 `--` 原樣傳給腳本，`cli` 就讀不到後面的旗標，所以不加；10 實測，12 照 12.0.0 的 CHANGELOG），改過插件設定的，
+     `pnpm --filter @nexus/harness run cli --dump-config`（pnpm 會把 `--` 原樣傳給腳本，`cli` 就讀不到後面的旗標，所以不加；10 與 12.29.0 實測（run 48940682557）），改過插件設定的，
      分組行指向的是舊版 home 底下的 patch 檔，不是 `plugin-journal.jsonl`（實測）。
    - **對話**：舊對話都在。
 
@@ -3339,8 +3341,10 @@ single 與沒開 `composition` 的 per-thread 下也可以 `insert` 另一列 `@
 - **選擇變更的即時推送**走會話投影通道（key `model-selection`，view 是 `{ lastUsed, next }`），多個分頁同步。
 
 **`thread-title-llm`**（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）只在 `--live` 時才跑：每條新
-thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，另外打一次標題請求，回來的標題蓋過退回標題
-（列表、畫面標頭、歷史都讀最後一顆）。續接回來的舊 thread、第二句以後、子代理都不打。幾件要知道的事：
+thread 的第一句打了字的話開跑、主回覆的第一次模型呼叫送出之後，另外打一次標題請求，回來的標題蓋過退回標題
+（列表、畫面標頭、歷史都讀最後一顆）。續接回來的舊 thread、之後的每一句、子代理都不打。只放附件、沒打字就送出的
+輪次不打：標題先寫第一個附件的檔名（沒有名字寫「附件」），之後第一次打字照常換掉（[#4008](https://github.com/DemianLi/nexus-agent/issues/4008)）。
+幾件要知道的事：
 
 - **每條新 thread 多一次請求**，走 `live-model` 那一列的端點與 key，輸出上限是這一列的
   `maxOutputTokens`（不看型錄的 `maxTokens`；不寫時，型錄那一筆宣告了 `off` 或沒宣告推理等級的是 64，關不掉推理的是 1024，留推理的額度）。**模型預設沿用 `live-model` 的預設模型**；選配的 `modelId`（[#657](https://github.com/DemianLi/nexus-agent/issues/657)）

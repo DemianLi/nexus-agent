@@ -57,6 +57,7 @@ import type {
 import {
   ensureFallbackTitle,
   fallbackThreadTitle,
+  isAttachmentTitle,
   normalizeThreadTitle,
   titlePinnedByUser,
 } from './session-title.js';
@@ -386,7 +387,10 @@ export function createSessionTitleLlm(options: SessionTitleLlmOptions): AttachSe
         // 第一則合格的人話、而且還沒有標題：排一次。
         const events = log.events;
         const eligible = events.filter((each) => eligibleText(each) !== undefined);
-        const titled = events.some((each) => each.type === 'session/title');
+        const titled = events.some(
+          (each) =>
+            each.type === 'session/title' && !isAttachmentTitle(events, each, options.limits),
+        );
         if (eligible.length === 1 && !titled) pending = { seq: event.seq, text };
         return;
       }

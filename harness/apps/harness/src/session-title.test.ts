@@ -122,6 +122,88 @@ describe('ensureFallbackTitle', () => {
   });
 });
 
+describe('只有附件的輪次', () => {
+  const file = {
+    type: 'file',
+    attachmentId: `sha256:${'a'.repeat(64)}`,
+    name: '114 年度 預算 執行 情形 報告 final v2.pdf',
+    bytes: 12,
+  } as const;
+  const image = {
+    type: 'image',
+    attachmentId: `sha256:${'b'.repeat(64)}`,
+    mediaType: 'image/png',
+    bytes: 90,
+    width: 3,
+    height: 2,
+  } as const;
+  const upload = { kind: 'message', text: '', attachments: [file] } as const;
+
+  it('標題是第一個附件的檔名：不套詞數上限，仍套位元組上限', () => {
+    const log = new SessionLog('t');
+    const start = log.append('turn/start', upload);
+    ensureFallbackTitle(log, LIMITS);
+    expect(titles(log).map((event) => event.data)).toEqual([
+      {
+        title: '114 年度 預算 執行 情形 報告 f',
+        messageSeqs: [start.seq],
+        source: { kind: 'fallback' },
+      },
+    ]);
+    expect(threadTitleOf([log.events[0]!], LIMITS)).toBe('114 年度 預算 執行 情形 報告 f');
+  });
+
+  it('沒有名字的圖退到「附件」', () => {
+    const log = new SessionLog('t');
+    log.append('turn/start', { kind: 'message', text: '', attachments: [image] });
+    expect(threadTitleOf(log.events, LIMITS)).toBe('附件');
+  });
+
+  it('之後打的字換掉附件標題，只換一次', () => {
+    const log = new SessionLog('t');
+    log.append('turn/start', upload);
+    ensureFallbackTitle(log, LIMITS);
+    log.append('turn/start', upload);
+    ensureFallbackTitle(log, LIMITS);
+    expect(titles(log)).toHaveLength(1);
+    const typed = log.append('turn/start', { kind: 'message', text: '幫我摘要' });
+    ensureFallbackTitle(log, LIMITS);
+    log.append('turn/start', { kind: 'message', text: '再短一點' });
+    ensureFallbackTitle(log, LIMITS);
+    expect(titles(log)).toHaveLength(2);
+    expect(titles(log)[1]!.data).toEqual({
+      title: '幫我摘要',
+      messageSeqs: [typed.seq],
+      source: { kind: 'fallback' },
+    });
+  });
+
+  it('改過名的附件會話不被之後打的字蓋掉', () => {
+    const log = new SessionLog('t');
+    log.append('turn/start', upload);
+    ensureFallbackTitle(log, LIMITS);
+    renameThreadTitle(log, '我的名字', 120);
+    log.append('turn/start', { kind: 'message', text: '幫我摘要' });
+    ensureFallbackTitle(log, LIMITS);
+    expect(threadTitleOf(log.events, LIMITS)).toBe('我的名字');
+  });
+
+  it('日誌裡 attachments 形狀不對：不拋、不推標題', () => {
+    for (const attachments of [null, 'x', [], {}]) {
+      const log = new SessionLog('t');
+      log.append('turn/start', { kind: 'message', text: '', attachments } as never);
+      expect(threadTitleOf(log.events, LIMITS)).toBeUndefined();
+    }
+  });
+
+  it('沒有 session/title 的日誌：打過字的那句優先於更早的附件', () => {
+    const log = new SessionLog('t');
+    log.append('turn/start', upload);
+    log.append('turn/start', { kind: 'message', text: '幫我摘要' });
+    expect(threadTitleOf(log.events, LIMITS)).toBe('幫我摘要');
+  });
+});
+
 describe('threadTitleOf', () => {
   it('讀最後一顆 session/title', () => {
     const log = new SessionLog('t');

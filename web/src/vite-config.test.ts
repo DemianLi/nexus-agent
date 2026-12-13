@@ -29,6 +29,11 @@ describe('vite.config.ts', () => {
     expect(declared.build?.target).toBe('baseline-widely-available');
   });
 
+  it('build 接著首屏大小的護欄（#3935）', async () => {
+    const config = await resolveConfig({ configFile }, 'build', 'production');
+    expect(config.plugins.map((plugin) => plugin.name)).toContain('nexus-bundle-budget');
+  });
+
   it('build 照常', async () => {
     const config = await resolveConfig({ configFile }, 'build', 'production');
     expect(config.command).toBe('build');

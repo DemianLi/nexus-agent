@@ -92,6 +92,8 @@
  *   主區放頂列的用量鈕。量用量鈕的圓角、字與焦點外框，分頁裡的總計與子代理列的字。
  * - `?overlay=right-empty` 畫打開、但一個分頁都沒有的右側欄（產品的 `RightSidebarPanel`，#1696）：收起鈕與兩顆「打開某面板」的鈕，
  *   量圓角、字與焦點外框。
+ * - `?overlay=question-scroll`、`question-scroll-origin` 畫經過換手層的提問面板，選項多到面板要自己捲（後者多 MCP 反問的
+ *   來源區塊與拒絕／取消那一列，#3942）：量鍵盤走到的控制項沒有被釘住的操作列蓋住。
  * - `?overlay=thread-statuses` 畫產品的左側欄（`AppSidebar`，#1696 S1-C）：目前這條在跑，另外五種狀態與一條沒有狀態的各一列，
  *   有幾條是長標題，每列都有「⋯」。手機寬度時抽屜自己打開。量標題與時間、色條、焦點外框、報讀名稱（狀態字是 sr-only），以及窄側欄裡標題沒被擠掉。
  * - `?overlay=attachments` 畫輸入框底下的草稿附件兩排（放得下、放不下）與已送出的附件，量按鈕聚焦時外殼不出 ring、
@@ -1648,6 +1650,36 @@ function ScrolledRun({ children }: { children: ReactNode }) {
   );
 }
 
+const WIDTH_QUEUE: readonly WireQueuedInput[] = [
+  {
+    id: 'w-a',
+    text: '順便把回滾那段也整理一下',
+    source: { kind: 'user' },
+    mention: { kind: 'subagent', name: 'researcher' },
+  },
+];
+
+function ContainerWidthPage() {
+  return (
+    <div data-guard-width="" style={{ padding: 16 }}>
+      <ToolCard
+        entry={CARD({
+          id: 'w-tool',
+          attribution: { kind: 'subagent', name: 'writer', callId: 'c0' },
+        })}
+        defaultOpen
+      />
+      <QueueDock
+        items={WIDTH_QUEUE}
+        status="running"
+        connected
+        onUpdate={async () => undefined}
+        onFocusFallback={() => {}}
+      />
+    </div>
+  );
+}
+
 function ToolCardsPage() {
   const [open, setOpen] = useState(true);
   return (
@@ -1847,6 +1879,55 @@ function StageSurfacesPage() {
               busy={false}
               onAnswer={() => {}}
               onDecline={() => {}}
+            />
+          )
+        }
+      />
+    </div>
+  );
+}
+
+const LONG_QUESTION: PendingQuestion = {
+  kind: 'question',
+  interruptId: 'q-scroll',
+  namespace: [],
+  questions: [
+    {
+      id: 'days',
+      question: '哪幾天可以來？',
+      multiSelect: true,
+      options: ['週一', '週二', '週三', '週四', '週五', '週六', '週日', '國定假日'].map(
+        (label) => ({
+          label,
+          description: '上午九點到下午五點',
+        }),
+      ),
+    },
+    { id: 'name', question: '訪客姓名？' },
+  ],
+};
+const LONG_ELICITATION: PendingQuestion = {
+  ...LONG_QUESTION,
+  interruptId: 'q-scroll-origin',
+  origin: { kind: 'mcp-elicitation', server: 'tickets', tool: 'create_ticket', arguments: {} },
+};
+
+function QuestionScrollPage({ pending }: { pending: PendingQuestion }) {
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  return (
+    <div style={{ maxWidth: '48rem', margin: '0 auto', padding: 16 }}>
+      <PendingSwap
+        pendings={[pending]}
+        composerRef={composerRef}
+        composer={<textarea ref={composerRef} aria-label="要說的話" />}
+        renderPanel={(shown) =>
+          shown.kind === 'question' && (
+            <QuestionPanel
+              pending={shown}
+              busy={false}
+              onAnswer={() => {}}
+              onDecline={() => {}}
+              onDismiss={() => {}}
             />
           )
         }
@@ -2597,6 +2678,8 @@ function OverlayPage({ name }: { name: string }) {
       return <ToolStepsPage />;
     case 'tool-cards':
       return <ToolCardsPage />;
+    case 'container-width':
+      return <ContainerWidthPage />;
     case 'reasoning':
       return <ReasoningPage />;
     case 'stage-surfaces':
@@ -2632,6 +2715,10 @@ function OverlayPage({ name }: { name: string }) {
       return <ThreadStatusesPage />;
     case 'questionnaire':
       return <QuestionnairePage />;
+    case 'question-scroll':
+      return <QuestionScrollPage pending={LONG_QUESTION} />;
+    case 'question-scroll-origin':
+      return <QuestionScrollPage pending={LONG_ELICITATION} />;
     case 'buttons':
       return <ButtonsPage />;
     case 'primitives':

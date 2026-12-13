@@ -1255,6 +1255,7 @@ describe.each(['light', 'dark'] as const)('瀏覽器量整個外殼（#3547）�
       viewport: SHELL_VIEWPORT,
       marks: { [TRANSCRIPT_VIEWPORT]: {} },
     });
+    await page.waitForSelector('[data-testid="right-sidebar-panel-trace"]', { state: 'attached' });
     const colors = await page.evaluate((selector) => {
       const viewport = document.querySelector(selector)!;
       const trace = document.querySelector('[data-testid="right-sidebar-panel-trace"]')!;

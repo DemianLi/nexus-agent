@@ -183,6 +183,22 @@ describe('web 那條：開跑時寫一次、推一顆', () => {
   }, 20000);
 });
 
+describe('只放附件、沒打字就送出（#4008）', () => {
+  it('開跑時推出附件的檔名當標題', async () => {
+    const thread = track(await openReal(['收到了。']));
+    await thread.pump.submit({
+      kind: 'message',
+      text: '',
+      attachments: [
+        { type: 'file', attachmentId: `sha256:${'a'.repeat(64)}`, name: 'report.csv', bytes: 12 },
+      ],
+    });
+    await thread.pump.whenIdle();
+    expect(titlePushes(thread.frames)).toEqual([{ title: 'report.csv' }]);
+    expect(reduceAll(emptyConversation(), thread.frames).title).toBe('report.csv');
+  }, 20000);
+});
+
 describe('寫不進去只講一聲，那一輪照跑（`onUserMessage` 的 catch）', () => {
   it('pump：warn 一行，那一輪照常收尾，模型照樣回', async () => {
     const warnings: string[] = [];

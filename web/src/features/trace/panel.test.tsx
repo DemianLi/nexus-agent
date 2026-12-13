@@ -24,6 +24,9 @@ import { Script } from '@/test/conversation-frames';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
 import { RightSidebarToggle } from '@/app/right-sidebar/right-sidebar';
 import { stubNarrowScreen } from '@/test/narrow-screen';
+import { warmTracePanel } from '@/test/warm-deferred';
+
+warmTracePanel();
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());

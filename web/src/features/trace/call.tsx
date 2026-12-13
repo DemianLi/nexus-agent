@@ -109,7 +109,7 @@ function HeaderBody({ json, diff }: { json: string; diff: string | undefined }) 
           {diff}
         </p>
       )}
-      <ul className="space-y-0.5" data-testid="trace-header-tools">
+      <ul role="list" className="space-y-0.5" data-testid="trace-header-tools">
         {header.tools.map((tool, index) => (
           <li key={`${tool.name}-${index}`}>
             <SnapshotBlock

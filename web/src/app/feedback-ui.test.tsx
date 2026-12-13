@@ -20,6 +20,9 @@ import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
 import { frame, reply, setSeq } from '@/test/frame';
 import { memoryStorage } from '@/test/memory-storage';
 import { submitPrompt } from '@/test/submit-prompt';
+import { warmTracePanel } from '@/test/warm-deferred';
+
+warmTracePanel();
 
 /**
  * 評分與 `/feedback` 的畫面（[#278](https://github.com/DemianLi/nexus-agent/issues/278)）。

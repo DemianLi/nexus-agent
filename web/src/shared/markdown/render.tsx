@@ -28,7 +28,7 @@ import { normalizeUri } from 'micromark-util-sanitize-uri';
 import { CodeBlock } from '@/shared/markdown/code-block';
 
 import type { PositionedBlock } from './incremental';
-import { renderTexToReact } from './katex';
+import { renderTex } from './tex';
 import { cjkCellFit } from './cjk-cells';
 import { isShortCodeCell } from './code-cells';
 import { numericColumns } from './numeric-columns';
@@ -138,7 +138,7 @@ function renderChildren(
 function renderDisplayMath(value: string, key: Key): ReactNode {
   return (
     <div key={key} className="md-math" tabIndex={0} role="group" aria-label="公式">
-      {renderTexToReact(value, true)}
+      {renderTex(value, true)}
     </div>
   );
 }
@@ -195,7 +195,7 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
     case 'math':
       return renderDisplayMath(node.value, key);
     case 'inlineMath':
-      return <Fragment key={key}>{renderTexToReact(node.value, false)}</Fragment>;
+      return <Fragment key={key}>{renderTex(node.value, false)}</Fragment>;
     case 'list':
       return renderList(node, key, context);
     case 'listItem':

@@ -7,6 +7,9 @@ import { tokenParts } from '@/features/trace/trajectory-view';
 import { Script } from '@/test/conversation-frames';
 import { call, tool, turn, view, withTrajectory } from '@/test/trajectory-fixtures';
 import { registerTraceHooks, mountTrace as mount } from '@/test/right-sidebar';
+import { warmTracePanel } from '@/test/warm-deferred';
+
+warmTracePanel();
 
 registerTraceHooks();
 
