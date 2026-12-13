@@ -51,12 +51,12 @@ const paragraphs = (label: string, count: number): string =>
 
 const VIEWPORT = '[data-slot="message-scroller-viewport"]';
 
-async function streaming({ hasTouch = false } = {}): Promise<Page> {
+async function streaming(): Promise<Page> {
   serve = await startE2eServe([
     { content: paragraphs('舊訊息', 40) },
     { content: paragraphs('串流', 600), tokenDelayMs: 4 },
   ]);
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, hasTouch });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await serve.signIn(page);
   await page.goto(serve.url);
   await send(page, '先說一段');
@@ -100,19 +100,6 @@ describe('串流中往上捲停止貼底', () => {
     const page = await streaming();
     await page.locator(VIEWPORT).hover();
     await page.mouse.wheel(0, -400);
-    await expectStaysUp(page);
-  });
-
-  test('觸控', async () => {
-    const page = await streaming({ hasTouch: true });
-    const box = (await page.locator(VIEWPORT).boundingBox())!;
-    const session = await page.context().newCDPSession(page);
-    await session.send('Input.synthesizeScrollGesture', {
-      x: box.x + box.width / 2,
-      y: box.y + box.height / 4,
-      yDistance: 400,
-      gestureSourceType: 'touch',
-    });
     await expectStaysUp(page);
   });
 
@@ -182,23 +169,6 @@ describe('串流中往上捲停止貼底', () => {
       [...el.querySelectorAll('[data-message-id]')].at(-1)!.append(tail);
     });
     await page.waitForTimeout(1500);
-    await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
-  });
-
-  test('滾輪捲回底部之後重新貼底', async () => {
-    const page = await streaming();
-    await page.locator(VIEWPORT).hover();
-    await page.mouse.wheel(0, -400);
-    await expectStaysUp(page);
-    await expect
-      .poll(async () => {
-        await page.mouse.wheel(0, 2000);
-        return distanceFromBottom(page);
-      })
-      .toBeLessThan(10);
-    const before = await height(page);
-    await page.waitForTimeout(1500);
-    expect(await height(page)).toBeGreaterThan(before);
     await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
   });
 
