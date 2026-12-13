@@ -24,26 +24,15 @@ import { runServe } from './serve-run.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import type { WireHandlerOptions } from './wire-handler.js';
 
-/** serve 每次組裝交給 wire handler 的那一份選項，原樣記下。 */
 const handlerOptions = vi.hoisted((): WireHandlerOptions[] => []);
 
-// `NEXUS_CAPACITY_STRETCH_MS`：每建一條 thread 先同步停這麼久，重現機器慢的時序。預設 0，不改任何行為。
 vi.mock('./wire-handler.js', async (importActual) => {
   const actual = await importActual<typeof import('./wire-handler.js')>();
-  const stretchMs = Number(process.env['NEXUS_CAPACITY_STRETCH_MS'] ?? '0');
-  const gate = new Int32Array(new SharedArrayBuffer(4));
   return {
     ...actual,
     createWireHandler: (options: WireHandlerOptions) => {
       handlerOptions.push(options);
-      if (stretchMs === 0) return actual.createWireHandler(options);
-      return actual.createWireHandler({
-        ...options,
-        createAgent: (...args) => {
-          Atomics.wait(gate, 0, 0, stretchMs);
-          return options.createAgent(...args);
-        },
-      });
+      return actual.createWireHandler(options);
     },
   };
 });
@@ -240,9 +229,6 @@ describe('出廠打開（#1619）', () => {
   /**
    * **壞設定照既有的規則掉列**：設定驗不過的列標成沒掛、啟動警告指名它，其餘照樣起來。這一列不在必掛名單上，
    * 掉了之後 `startupSetting` 回到 schema 預設——所以 0 換不到「不限」，保險絲照樣是出廠那一組。
-   *
-   * 三件事都要斷言：警告有印、日誌印 500、wire handler 拿到的也是 500——只看日誌那一行的話，「印的是 500、handler
-   * 拿到的卻不是」照樣綠。到上限就拒收由上面「設成 1」那條與 `thread-capacity.test.ts` 量。
    */
   it('D maxThreads: 0 被 schema 擋下（沒有「不限」）：這一列掉了、警告指名它，handler 拿到出廠的 500', async () => {
     handlerOptions.length = 0;
