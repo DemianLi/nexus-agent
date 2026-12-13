@@ -113,7 +113,10 @@ const focused = (page: Page): Promise<string | null> =>
 
 describe('對話捲動區的焦點外框（#4039）', () => {
   test('375／768／1280：貼底、捲到中段都看得到完整外框', async () => {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 720 },
+      deviceScaleFactor: 2,
+    });
     await serve.signIn(page);
     await page.goto(serve.url);
     const composer = page.getByRole('textbox', { name: '要說的話' });
