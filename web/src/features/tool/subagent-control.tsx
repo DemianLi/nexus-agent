@@ -341,7 +341,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="ml-auto @max-xl/tool:size-11"
+          className="ml-auto max-lg:size-11 @max-xl/tool:size-11"
           aria-label="重新讀取子代理的對話"
           disabled={history.loading}
           onClick={() => setTick((value) => value + 1)}
@@ -352,7 +352,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
           type="button"
           variant="ghost"
           size="xs"
-          className="@max-xl/tool:h-11"
+          className="max-lg:h-11 @max-xl/tool:h-11"
           disabled={!canStopSubagent(state) || stopping}
           onClick={stop}
           aria-label="只停這個子代理"
@@ -369,7 +369,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
       />
       {/* 「跳到最新」浮鈕會讓開這一列（#1295）。 */}
       <form onSubmit={submit} data-scroll-button-avoid="">
-        <InputGroup className="h-auto @xl/tool:h-9">
+        <InputGroup className="h-auto lg:@xl/tool:h-9">
           <InputGroupInput
             value={text}
             onChange={(event) => {
@@ -379,13 +379,13 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
             disabled={!sendable || busy}
             placeholder={placeholder}
             aria-label="對背景子代理說話"
-            className="@max-xl/tool:h-11"
+            className="max-lg:h-11 @max-xl/tool:h-11"
           />
-          <InputGroupAddon align="inline-end" className="@max-xl/tool:py-0">
+          <InputGroupAddon align="inline-end" className="max-lg:py-0 @max-xl/tool:py-0">
             <InputGroupButton
               type="submit"
               variant="default"
-              className="@max-xl/tool:h-11"
+              className="max-lg:h-11 @max-xl/tool:h-11"
               disabled={!sendable || busy || text.trim() === ''}
               aria-label="送出給背景子代理"
             >

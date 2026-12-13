@@ -621,7 +621,8 @@ function scrollBehavior(): ScrollBehavior {
 
 /**
  * 把這個對話區的 `scrollToMessage` 登記給觀測分頁的「定位」（`features/transcript/locate.ts`）：右側欄不在
- * `MessageScrollerProvider` 裡，串流中直接捲會被自動捲到底拉回去。不畫任何東西。
+ * `MessageScrollerProvider` 裡，而串流中直接 `scrollIntoView` 靠近底部的目標，仍會被自動捲到底拉回去（`locate.ts` 檔頭）。
+ * 不畫任何東西。
  */
 function ScrollerRegistration() {
   const { scrollToMessage } = useMessageScroller();
