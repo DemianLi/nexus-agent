@@ -558,7 +558,11 @@ describe('捲到最新的訊息鈕（#3931）', () => {
     item.getBoundingClientRect = () => ({ top: 0, bottom: 1000, left: 0, right: 0 }) as DOMRect;
     // 貼底中要看到往上移才脫離（#3943），所以先在下面捲一次、再往上。
     for (const top of [500, 0]) {
-      Object.defineProperty(viewport, 'scrollTop', { configurable: true, writable: true, value: top });
+      Object.defineProperty(viewport, 'scrollTop', {
+        configurable: true,
+        writable: true,
+        value: top,
+      });
       fireEvent.scroll(viewport);
     }
     const button = screen.getByRole('button', { name: '捲到最新的訊息', hidden: true });
