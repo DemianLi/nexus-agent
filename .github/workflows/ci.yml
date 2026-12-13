@@ -1,5 +1,4 @@
 name: CI
-# 診斷用（#4066）：動到 workflow 讓這個 PR 全跑，量完即撤。
 
 on:
   pull_request:
