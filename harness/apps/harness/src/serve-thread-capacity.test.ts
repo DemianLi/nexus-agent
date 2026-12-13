@@ -22,6 +22,27 @@ import { scriptedPatchText, startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import type { WireHandlerOptions } from './wire-handler.js';
+
+// `NEXUS_CAPACITY_STRETCH_MS`：每建一條 thread 先同步停這麼久，重現機器慢的時序。預設 0，不改任何行為。
+vi.mock('./wire-handler.js', async (importActual) => {
+  const actual = await importActual<typeof import('./wire-handler.js')>();
+  const stretchMs = Number(process.env['NEXUS_CAPACITY_STRETCH_MS'] ?? '0');
+  const gate = new Int32Array(new SharedArrayBuffer(4));
+  return {
+    ...actual,
+    createWireHandler: (options: WireHandlerOptions) => {
+      if (stretchMs === 0) return actual.createWireHandler(options);
+      return actual.createWireHandler({
+        ...options,
+        createAgent: (...args) => {
+          Atomics.wait(gate, 0, 0, stretchMs);
+          return options.createAgent(...args);
+        },
+      });
+    },
+  };
+});
 
 let serve: ScriptedServe | undefined;
 const { tempDir } = useTempDirs();
