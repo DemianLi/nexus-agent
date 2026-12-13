@@ -28,7 +28,7 @@ pub struct Member {
     pub session: libc::pid_t,
     /// 開機以來的啟動時間（`stat` 第 22 欄）：同一個 pid 被重用時它會不同。
     pub start: u64,
-    /// 狀態是 `Z`。只代表主執行緒結束了：群組裡還有執行緒在跑時狀態照樣是 `Z`，那個行程沒死，見 [`Member::dead`]。
+    /// 狀態是 `Z` 或 `X`（收屍回收到一半，`/proc/<pid>` 還讀得到）。`Z` 只代表主執行緒結束了：群組裡還有執行緒在跑時狀態照樣是 `Z`，那個行程沒死，見 [`Member::dead`]。
     pub zombie: bool,
     /// 群組裡的執行緒數（`stat` 第 20 欄）。真的死了、只剩等人收屍的殭屍是 1。
     pub threads: u32,
@@ -58,7 +58,7 @@ pub fn parse_stat(text: impl AsRef<[u8]>) -> Option<Member> {
     let fields: Vec<&str> = rest.split_whitespace().collect();
     Some(Member {
         pid,
-        zombie: *fields.first()? == "Z",
+        zombie: matches!(*fields.first()?, "Z" | "X"),
         threads: fields.get(17)?.parse().ok()?,
         session: fields.get(3)?.parse().ok()?,
         start: fields.get(19)?.parse().ok()?,
@@ -482,6 +482,20 @@ mod tests {
             parse_stat("42 (x) Z 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 x 18 19 20 21 22")
                 .is_none()
         );
+    }
+
+    /// 收屍回收到一半的行程：`/proc/<pid>` 還讀得到，狀態是 `X`、執行緒數是 1 或 0。它已經死了，不能當成活的。
+    /// 兩行照 Linux 的 `stat`，第一行是實際讀到的。
+    #[test]
+    fn zu5_a_process_being_reaped_is_dead() {
+        for threads in [1, 0] {
+            let line = format!(
+                "728 (perl) X 1 1 1 0 -1 4228172 45 0 0 0 0 0 0 0 20 0 {threads} 0 5013 0 0"
+            );
+            let reaping = parse_stat(&line).unwrap();
+            assert_eq!(reaping.threads, threads);
+            assert!(reaping.dead(), "{reaping:?}");
+        }
     }
 
     /// 掃：`Z` 但還有執行緒的成員要送（送得到、收得掉），不能跟真的殭屍一起被濾掉。
