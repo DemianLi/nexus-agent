@@ -7,12 +7,32 @@ import { shot } from './shot';
 let browser: Browser;
 let serve: E2eServe | undefined;
 
+const DISABLE_FEATURES = '--disable-features=';
+
+async function playwrightDisabledFeatures(): Promise<string> {
+  // `Browser.getBrowserCommandLine` 要有 `--enable-automation` 才回。
+  const probe = await chromium.launch({
+    channel: 'chrome',
+    headless: true,
+    args: ['--enable-automation'],
+  });
+  const session = await probe.newBrowserCDPSession();
+  const { arguments: argv } = await session.send('Browser.getBrowserCommandLine');
+  await probe.close();
+  const found = argv.find((arg) => arg.startsWith(DISABLE_FEATURES));
+  if (found === undefined) throw new Error(`Playwright 沒帶 ${DISABLE_FEATURES}`);
+  return found;
+}
+
 beforeAll(async () => {
-  // 留著捲軸，才拖得到。
+  const defaults = await playwrightDisabledFeatures();
+  // 沒接滑鼠的 mac 用浮層捲軸，也要關掉。
+  // Chrome 只認最後一個 `--disable-features`，所以併成一串換掉原本那個。
   browser = await chromium.launch({
     channel: 'chrome',
     headless: true,
-    ignoreDefaultArgs: ['--hide-scrollbars'],
+    ignoreDefaultArgs: ['--hide-scrollbars', defaults],
+    args: [`${defaults},OverlayScrollbar`],
   });
 });
 
@@ -83,6 +103,13 @@ describe('串流中往上捲停止貼底', () => {
     await expectStaysUp(page);
   });
 
+  test('按鍵', async () => {
+    const page = await streaming();
+    await page.locator(VIEWPORT).focus();
+    await page.keyboard.press('PageUp');
+    await expectStaysUp(page);
+  });
+
   test('拖捲軸', async () => {
     const page = await streaming();
     const box = (await page.locator(VIEWPORT).boundingBox())!;
@@ -145,7 +172,7 @@ describe('串流中往上捲停止貼底', () => {
     await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
   });
 
-  test('捲回底部之後重新貼底', async () => {
+  test('按「捲到最新」之後重新貼底', async () => {
     const page = await streaming();
     await page.locator(VIEWPORT).evaluate((el) => (el.scrollTop -= 400));
     await expectStaysUp(page);
