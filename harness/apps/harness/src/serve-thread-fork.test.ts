@@ -19,7 +19,7 @@ import { EMPTY_INBOX, foldInbox, inheritedEventCount, loggedMessageId } from '@n
 import type { SessionEvent } from '@nexus/core';
 import { emptyConversation, reduceConversation, THREAD_AT_CAPACITY } from '@nexus/wire';
 import type { ConversationEntry, WireClient } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -136,6 +136,16 @@ function seqOfTurnEnd(events: readonly SessionEvent[], nth: number): number {
   return end.seq;
 }
 
+async function payServeColdStartOutsideTestTimeout(): Promise<void> {
+  const root = tempDir('nexus-fork-warm-');
+  const workspace = tempDir('nexus-fork-warm-ws-');
+  const serve = await start(TURNS, { workspace, argv: ['--session-log', root] });
+  await say(await serveClient(serve.running), 'warm', '熱身');
+  await stop(serve);
+}
+
+beforeAll(payServeColdStartOutsideTestTimeout, 60_000);
+
 const PER_THREAD = PROCESS_MODEL_UNDER_TEST === 'per-thread';
 
 describe('serve 上的 thread.fork', () => {
@@ -230,7 +240,7 @@ describe('serve 上的 thread.fork', () => {
       parentSession: 'src',
       isSeeded: true,
     });
-  });
+  }, 60_000);
 
   it('讀活的：落盤窗口拉長、來源的尾巴還在記憶體，照樣分得出去（驗收 4）', async () => {
     const root = tempDir('nexus-fork-live-');
