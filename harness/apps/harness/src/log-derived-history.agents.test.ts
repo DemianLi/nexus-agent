@@ -126,6 +126,36 @@ const expectRootSame = (name: string, run: DriverRun, calls: number) =>
   expectAllSame(name, run, { ROOT: calls });
 
 /**
+ * 主呼叫的到達：`at(owner, k)` 在那個擁有者的第 `k` 次主呼叫（從 0 起）被假端點收到時兌現。
+ * 腳本拿它扣住某一則回覆，讓背景子代理的回報落在 root 的哪一輪由場景決定，不看機器快慢。
+ */
+interface Arrivals {
+  at(owner: string, k: number): Promise<void>;
+  arrived(owner: string, k: number): void;
+}
+
+function arrivals(): Arrivals {
+  const slots = new Map<string, { promise: Promise<void>; resolve: () => void }>();
+  const slot = (owner: string, k: number) => {
+    const key = `${owner}#${String(k)}`;
+    let found = slots.get(key);
+    if (found === undefined) {
+      let resolve = () => {};
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      found = { promise, resolve };
+      slots.set(key, found);
+    }
+    return found;
+  };
+  return {
+    at: (owner, k) => slot(owner, k).promise,
+    arrived: (owner, k) => slot(owner, k).resolve(),
+  };
+}
+
+/**
  * 拉長子代理收尾那一步（或 SS2 root 的後續回覆）的毫秒數，平常是 0。設 `NEXUS_LDH_STRETCH_MS` 就是把機器變慢的那一種排程固定下來：
  * 場景等的是事件而不是牆鐘，拉多長都要綠。
  */
@@ -135,6 +165,7 @@ const STRETCH_MS = Number(process.env['NEXUS_LDH_STRETCH_MS'] ?? '0');
 const routed = (
   root: (k: number, body: Body) => Reply,
   children: Record<string, (k: number, body: Body) => Reply>,
+  seen?: Arrivals,
 ): Script => {
   const counters = new Map<string, number>();
   return (_index, body) => {
@@ -142,10 +173,21 @@ const routed = (
     const mark = markerOf(body);
     const k = counters.get(mark) ?? 0;
     counters.set(mark, k + 1);
+    seen?.arrived(mark, k);
     const fn = mark === 'ROOT' ? root : children[mark];
     return fn === undefined ? {} : fn(k, body);
   };
 };
+
+/** root 自己收尾的 AI 訊息至少有 `n` 則；前景子代理的回覆也長在同一串 entries 裡，{@link aiDone} 會把它們算進去。 */
+const rootAiDone = (n: number) => (state: ConversationState) =>
+  state.entries.filter(
+    (entry) => entry.kind === 'ai' && !entry.streaming && entry.attribution.kind === 'root',
+  ).length >= n;
+
+/** 送出佇列裡排著的件數（下一輪與插話兩條）：背景子代理的回報與結算通知都先排在這裡，被 root 領走才進請求。 */
+const queued = (state: ConversationState): number =>
+  state.inbox.length + state.inboxNextStep.length;
 
 const subagentCall = (id: string, description: string, tool = 'subagent'): Reply => ({
   tools: [{ id, name: tool, args: { description, subagent_type: 'general-purpose' } }],
@@ -203,6 +245,9 @@ const BACKGROUND_WAIT_MS = 20_000;
 /** 每個擁有者預期的主呼叫次數。driver 等它、斷言也比它，兩邊同一份。 */
 const SS4B_CALLS = { ROOT: 4, 'CHILD-S': 2 } as const;
 const SS6_CALLS = { ROOT: 5, 'CHILD-C': 3 } as const;
+const SA0_CALLS = { ROOT: 3, 'CHILD-A0': 2 } as const;
+const SS3_CALLS = { ROOT: 3, 'CHILD-U': 2 } as const;
+const SS5_CALLS = { ROOT: 4, 'CHILD-A': 2, 'CHILD-B': 2 } as const;
 
 describe('compareToLog：放行被中止、沒到假端點的那一對，其餘照拋（#2673）', () => {
   const at = (seq: number, type: string, data: object) =>
@@ -250,29 +295,35 @@ describe('compareToLog：放行被中止、沒到假端點的那一對，其餘�
 
 describe('背景與前景子代理', () => {
   it('SA0 背景子代理：根派工、子代理叫一次工具、完成後叫醒根再跑一輪', async () => {
+    const seen = arrivals();
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '派一個子代理');
         await ctx.fold(idleWithContent);
-        await settle(3000);
+        await waitForMainCalls(ctx.bodies, SA0_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
-      routed((k) => (k === 0 ? subagentCall('call_sub', 'CHILD-A0 算一下') : {}), {
-        'CHILD-A0': (k) =>
-          k === 0
-            ? { tools: [echo('call_ce', '子的回聲')] }
-            : { delay: STRETCH_MS, content: '子任務完成：四十二。' },
-      }),
+      routed(
+        (k) => (k === 0 ? subagentCall('call_sub', 'CHILD-A0 算一下') : {}),
+        {
+          // 子代理等 root 派工後那一輪送出去才開工：結算通知一定落在那一輪之後，叫醒的是另一輪。
+          'CHILD-A0': (k) =>
+            k === 0
+              ? { delayUntil: seen.at('ROOT', 1), tools: [echo('call_ce', '子的回聲')] }
+              : { delay: STRETCH_MS, content: '子任務完成：四十二。' },
+        },
+        seen,
+      ),
     );
-    await expectAllSame('SA0', run, { ROOT: 3, 'CHILD-A0': 2 });
+    await expectAllSame('SA0', run, SA0_CALLS);
   }, 90_000);
 
   it('SS2 前景 task（one-shot 模式）：子代理當場做完回報，子日誌有自己的輸入（#1207）', async () => {
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '派前景');
-        await ctx.fold(aiDone(2));
+        await ctx.fold(rootAiDone(2));
         await ctx.client.runStart('alpha', '再說一輪');
-        await ctx.fold(aiDone(3));
+        await ctx.fold(rootAiDone(3));
       },
       routed(
         (k) =>
@@ -291,21 +342,30 @@ describe('背景與前景子代理', () => {
   }, 90_000);
 
   it('SS3 背景子代理中途用 send_message 向上傳訊，父的那一輪還在跑', async () => {
+    const seen = arrivals();
+    let bothQueued = () => {};
+    const parentHeld = new Promise<void>((resolve) => {
+      bothQueued = resolve;
+    });
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '派背景並等');
+        // 回報與結算通知都排進佇列了，才放 root 那一輪收尾：兩件由同一輪叫醒。
+        await ctx.fold((state) => queued(state) >= 2);
+        bothQueued();
         await ctx.fold(idleWithContent);
-        await settle(3500);
+        await waitForMainCalls(ctx.bodies, SS3_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
       routed(
         (k) => {
           if (k === 0) return subagentCall('call_s', 'CHILD-U 邊做邊回報');
-          return k === 1 ? { delay: 1200, content: '我先等一下。' } : {};
+          return k === 1 ? { delayUntil: parentHeld, content: '我先等一下。' } : {};
         },
         {
           'CHILD-U': (k) =>
             k === 0
               ? {
+                  delayUntil: seen.at('ROOT', 1),
                   tools: [
                     {
                       id: 'call_up',
@@ -316,9 +376,10 @@ describe('背景與前景子代理', () => {
                 }
               : { delay: STRETCH_MS, content: '全部完成。' },
         },
+        seen,
       ),
     );
-    await expectAllSame('SS3', run, { ROOT: 3, 'CHILD-U': 2 });
+    await expectAllSame('SS3', run, SS3_CALLS);
   }, 90_000);
 
   it('SS4b 父用 send_message 對還在跑的背景子代理插話', async () => {
@@ -356,11 +417,12 @@ describe('背景與前景子代理', () => {
   }, 90_000);
 
   it('SS5 兩個併發背景子代理，後派的先完成', async () => {
+    const seen = arrivals();
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '派兩個');
         await ctx.fold(idleWithContent);
-        await settle(4500);
+        await waitForMainCalls(ctx.bodies, SS5_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
       routed(
         (k) =>
@@ -381,15 +443,20 @@ describe('背景與前景子代理', () => {
               }
             : {},
         {
+          // B 等 root 派工後那一輪送出去才開工，A 等 B 叫醒的那一輪送出去才開工：兩張結算通知各叫醒一輪，順序是 B 先 A 後。
           'CHILD-A': (k) =>
             k === 0
-              ? { delay: 1500, tools: [echo('call_ae', 'A')] }
+              ? { delayUntil: seen.at('ROOT', 2), tools: [echo('call_ae', 'A')] }
               : { delay: STRETCH_MS, content: 'A 完成。' },
-          'CHILD-B': (k) => (k === 0 ? { tools: [echo('call_be', 'B')] } : { content: 'B 完成。' }),
+          'CHILD-B': (k) =>
+            k === 0
+              ? { delayUntil: seen.at('ROOT', 1), tools: [echo('call_be', 'B')] }
+              : { content: 'B 完成。' },
         },
+        seen,
       ),
     );
-    await expectAllSame('SS5', run, { ROOT: 4, 'CHILD-A': 2, 'CHILD-B': 2 });
+    await expectAllSame('SS5', run, SS5_CALLS);
   }, 90_000);
 
   it('SS6 已完成的背景子代理，父用 send_message 讓它續談第二輪', async () => {
