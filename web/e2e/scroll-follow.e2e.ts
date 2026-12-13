@@ -51,6 +51,9 @@ const paragraphs = (label: string, count: number): string =>
 
 const VIEWPORT = '[data-slot="message-scroller-viewport"]';
 
+// 貼底與 data-active 跟著 rAF 與捲動事件走，機器忙時超過 `expect.poll` 預設的 1 秒（#4066）。
+const SETTLE = { timeout: 10_000 };
+
 async function streaming(): Promise<Page> {
   serve = await startE2eServe([
     { content: paragraphs('舊訊息', 40) },
@@ -63,7 +66,7 @@ async function streaming(): Promise<Page> {
   await expect.poll(() => status(page), { timeout: 30_000 }).toBe('就緒');
   await send(page, '再說一段長的');
   await page.getByText('串流 第 30 段。').first().waitFor();
-  await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+  await expect.poll(() => distanceFromBottom(page), SETTLE).toBeLessThan(10);
   return page;
 }
 
@@ -85,7 +88,7 @@ const height = (page: Page): Promise<number> =>
 const top = (page: Page): Promise<number> => page.locator(VIEWPORT).evaluate((el) => el.scrollTop);
 
 async function expectStaysUp(page: Page): Promise<void> {
-  await expect.poll(() => distanceFromBottom(page)).toBeGreaterThan(300);
+  await expect.poll(() => distanceFromBottom(page), SETTLE).toBeGreaterThan(300);
   // 拖曳與聚焦帶出的 scroll 事件晚一兩格才到。
   await page.waitForTimeout(300);
   const at = await top(page);
@@ -169,7 +172,7 @@ describe('串流中往上捲停止貼底', () => {
       [...el.querySelectorAll('[data-message-id]')].at(-1)!.append(tail);
     });
     await page.waitForTimeout(1500);
-    await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+    await expect.poll(() => distanceFromBottom(page), SETTLE).toBeLessThan(10);
   });
 
   test('按「捲到最新」之後重新貼底', async () => {
@@ -177,11 +180,11 @@ describe('串流中往上捲停止貼底', () => {
     await page.locator(VIEWPORT).evaluate((el) => (el.scrollTop -= 400));
     await expectStaysUp(page);
     await page.getByRole('button', { name: '捲到最新的訊息' }).click();
-    await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+    await expect.poll(() => distanceFromBottom(page), SETTLE).toBeLessThan(10);
     const before = await height(page);
     await page.waitForTimeout(1500);
     expect(await height(page)).toBeGreaterThan(before);
-    await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+    await expect.poll(() => distanceFromBottom(page), SETTLE).toBeLessThan(10);
   });
 });
 
@@ -200,7 +203,16 @@ describe('捲到最新的訊息鈕（#3931）', () => {
       await page.setViewportSize({ width, height: 720 });
       await page.locator(VIEWPORT).hover();
       await page.mouse.wheel(0, -2000);
-      await expect.poll(() => button.getAttribute('data-active')).toBe('true');
+      // 連捲動位置一起 poll，逾時的失敗訊息才看得出捲到哪。
+      await expect
+        .poll(
+          async () => ({
+            active: await button.getAttribute('data-active'),
+            distance: await distanceFromBottom(page),
+          }),
+          SETTLE,
+        )
+        .toMatchObject({ active: 'true' });
       await button.focus();
       await shot(page, `scroll-button-${String(width)}`);
       const size = await button.evaluate((el) => [
@@ -208,7 +220,7 @@ describe('捲到最新的訊息鈕（#3931）', () => {
         (el as HTMLElement).offsetHeight,
       ]);
       await page.keyboard.press('Enter');
-      await expect.poll(() => distanceFromBottom(page)).toBeLessThan(10);
+      await expect.poll(() => distanceFromBottom(page), SETTLE).toBeLessThan(10);
       await shot(page, `scroll-button-pressed-${String(width)}`);
       measured[width] = {
         size,
