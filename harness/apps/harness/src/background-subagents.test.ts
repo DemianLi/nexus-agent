@@ -588,9 +588,7 @@ describe('載體本身（假 agent）', () => {
       const agent = abortable((text) => void order.push(text));
       const { host, sessions } = make(() => agent);
       const first = host.start({ subagent: 'worker', text: 'A1' });
-      // 同一段同步程式裡：迴圈還沒撿起來。
       expect(host.interrupt(first.runId)).toBe(true);
-      // 已經暫停而沒在跑：再按一次是 no-op。
       expect(host.interrupt(first.runId)).toBe(false);
       await settle();
       expect(order).toEqual([]);
@@ -2446,7 +2444,6 @@ describe('結算通知（#840）', () => {
       const first = host.start({ subagent: 'worker', text: 'A1' });
       runId = first.runId;
       await held.opened;
-      // 這時佇列是空的，插話還在收尾中的那一輪手上。
       expect(host.interrupt(runId)).toBe(true);
       const queuedSettled = first.outcome;
       release.open();

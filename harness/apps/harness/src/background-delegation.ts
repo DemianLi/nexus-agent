@@ -366,9 +366,9 @@ export class BackgroundDelegation {
   }
 
   /**
-   * `interrupt_agent`：只停該背景子代理當下那一輪，**不等它停穩就回**。
+   * `interrupt_agent`：只停該背景子代理當下那一輪（或還沒起跑的下一輪），**不等它停穩就回**。
    *
-   * 派出了還沒起跑的那一輪也停得到（`BackgroundSubagentHost.interrupt`）。不存在的、沒有輪次的、別人（別的主對話）的編號都是被接受的 no-op，照樣回同一句（也讓模型
+   * 不存在的、沒有輪次的、別人（別的主對話）的編號都是被接受的 no-op，照樣回同一句（也讓模型
    * 不能藉由回應試探編號）。host 是這個主對話的，別人的編號在這裡本來就不存在。
    */
   #interruptAgentTool() {

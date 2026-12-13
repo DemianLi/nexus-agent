@@ -974,8 +974,7 @@ export class BackgroundSubagentHost {
     const round = this.#running.get(runId);
     if (round === undefined) {
       if (this.#paused.has(runId)) return false;
-      // `#busy` 而不在 `#running` 的是收尾中：沒領走的插話此刻不在佇列裡，也要停得到。
-      if (!this.#busy.has(runId) && !this.#queue.some((job) => job.runId === runId)) return false;
+      if (!this.#hasUnfinishedRound(runId)) return false;
       this.#paused.add(runId);
       this.#publishStatus();
       return true;
@@ -985,6 +984,11 @@ export class BackgroundSubagentHost {
     round.controller.abort();
     this.#publishStatus();
     return true;
+  }
+
+  /** 有一輪排著，或在迴圈手上還沒交出下場（含跑完正在收尾、插話還沒退回佇列的那段）。 */
+  #hasUnfinishedRound(runId: string): boolean {
+    return this.#busy.has(runId) || this.#queue.some((job) => job.runId === runId);
   }
 
   /**
