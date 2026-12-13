@@ -52,7 +52,7 @@ fn wait_until(mut done: impl FnMut() -> bool) -> bool {
 fn gone(pid: i32) -> bool {
     match sweep::read_member(pid).unwrap() {
         None => true,
-        Some(member) => member.zombie && member.threads <= 1,
+        Some(member) => member.exited && member.threads <= 1,
     }
 }
 
@@ -5005,7 +5005,7 @@ fn wait_until_zombie_with_threads(pid: i32) {
     assert!(
         wait_until(|| sweep::read_member(pid)
             .unwrap()
-            .is_some_and(|m| m.zombie && m.threads >= 2)),
+            .is_some_and(|m| m.exited && m.threads >= 2)),
         "{pid} 沒變成主執行緒結束、執行緒還在的樣子：{:?}",
         sweep::read_member(pid)
     );
