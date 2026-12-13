@@ -28,7 +28,8 @@ pub struct Member {
     pub session: libc::pid_t,
     /// 開機以來的啟動時間（`stat` 第 22 欄）：同一個 pid 被重用時它會不同。
     pub start: u64,
-    /// 主執行緒結束了：狀態是 `Z`，或是收屍回收到一半的 `X`（`/proc/<pid>` 還讀得到）。`Z` 只代表主執行緒結束了：群組裡還有執行緒在跑時狀態照樣是 `Z`，那個行程沒死，見 [`Member::dead`]。
+    /// 狀態是 `Z` 或 `X`。`Z` 只代表主執行緒結束了：群組裡還有執行緒在跑時照樣是 `Z`，那個行程沒死，見 [`Member::dead`]。
+    /// `X` 是整個行程正在回收（`/proc/<pid>` 還讀得到）。
     pub exited: bool,
     /// 群組裡的執行緒數（`stat` 第 20 欄）。真的死了、只剩等人收屍的殭屍是 1。
     pub threads: u32,
