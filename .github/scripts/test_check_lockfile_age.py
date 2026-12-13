@@ -179,6 +179,10 @@ ALLOWED_SKILLS_LINE = re.compile(r' {4}skills:( true| false| \[[^\[\]{}:]*\])?$'
 ALLOWED_SKILL_ITEM = re.compile(r' {4,}- [^{}:]+$')
 
 
+def top_level_key(match: re.Match[str] | None) -> str | None:
+    return next((name for name in match.groups()[:3] if name is not None), None) if match else None
+
+
 def unreviewed_workspace_lines(workspace: str) -> list[str]:
     bad: list[str] = []
     top_key = None
@@ -189,7 +193,7 @@ def unreviewed_workspace_lines(workspace: str) -> list[str]:
             continue
         if not text.startswith(' '):
             match = PLAIN_TOP_LEVEL_LINE.match(text)
-            top_key = next((name for name in match.groups()[:3] if name is not None), None) if match else None
+            top_key = top_level_key(match)
             in_skills_list = False
             if top_key not in REVIEWED_TOP_LEVEL_KEYS or (top_key == 'permissions' and match.group(4)):
                 bad.append(line)
@@ -210,6 +214,46 @@ def unreviewed_workspace_lines(workspace: str) -> list[str]:
             continue
         bad.append(line)
     return bad
+
+
+def duplicate_workspace_keys(workspace: str) -> list[str]:
+    seen: dict[str, list[int]] = {}
+    top_key = None
+    for number, line in enumerate(re.split(r'\r\n|\r|\n', workspace), 1):
+        text = re.sub(r'\s+#.*$', '', line).rstrip()
+        if not text or text.lstrip().startswith('#'):
+            continue
+        if not text.startswith(' '):
+            match = PLAIN_TOP_LEVEL_LINE.match(text)
+            top_key = top_level_key(match)
+            if top_key is not None:
+                seen.setdefault(top_key, []).append(number)
+        elif top_key == 'allowBuilds':
+            name = text.split(':', 1)[0].strip().strip('\'"')
+            seen.setdefault(f'allowBuilds.{name}', []).append(number)
+    return [f'{key}（第 {"、".join(map(str, numbers))} 行）' for key, numbers in seen.items() if len(numbers) > 1]
+
+
+class DuplicateKeys(unittest.TestCase):
+    def test_duplicate_top_level_key_is_reported_with_lines(self) -> None:
+        for again in ('strictDepBuilds', "'strictDepBuilds'", '"strictDepBuilds"'):
+            with self.subTest(again=again):
+                workspace = f'strictDepBuilds: true\n# 說明\n\n{again}: false  # 蓋掉\n'
+                self.assertEqual(duplicate_workspace_keys(workspace), ['strictDepBuilds（第 1、4 行）'])
+        self.assertEqual(
+            duplicate_workspace_keys('allowBuilds:\n  esbuild: true\nallowBuilds:\n  sharp: true\n'),
+            ['allowBuilds（第 1、3 行）'],
+        )
+
+    def test_duplicate_allow_builds_package_is_reported_with_lines(self) -> None:
+        for again in ('esbuild', "'esbuild'", '"esbuild"'):
+            with self.subTest(again=again):
+                workspace = f'allowBuilds:\n  esbuild: true\n  # 說明\n  {again}: false\n'
+                self.assertEqual(duplicate_workspace_keys(workspace), ['allowBuilds.esbuild（第 2、4 行）'])
+
+    def test_same_name_under_different_blocks_passes(self) -> None:
+        workspace = "allowBuilds:\n  esbuild: true\noverrides:\n  esbuild: '1'\n"
+        self.assertEqual(duplicate_workspace_keys(workspace), [])
 
 
 class Permissions(unittest.TestCase):
@@ -327,6 +371,9 @@ class SupplyChainSettings(unittest.TestCase):
 
     def test_only_reviewed_top_level_keys_and_skills_only_permissions(self) -> None:
         self.assertEqual(unreviewed_workspace_lines(self.workspace), [], '新增頂層鍵要先看它放寬了什麼，再加進白名單')
+
+    def test_no_duplicate_keys(self) -> None:
+        self.assertEqual(duplicate_workspace_keys(self.workspace), [], '同一個鍵只能寫一次；上面幾條只讀第一次出現的位置')
 
     def test_root_manifest_has_no_only_built_dependencies(self) -> None:
         manifest = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))
