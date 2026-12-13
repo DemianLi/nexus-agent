@@ -34,11 +34,19 @@ let handle: (request: Request) => Promise<Response>;
 
 function get(
   path: string,
-  init: { readonly cookie?: string; readonly method?: string } = {},
+  init: {
+    readonly cookie?: string;
+    readonly method?: string;
+    readonly ifNoneMatch?: string;
+  } = {},
 ): Request {
   return new Request(`http://${AUTHORITY}${path}`, {
     method: init.method ?? 'GET',
-    headers: { host: AUTHORITY, ...(init.cookie === undefined ? {} : { cookie: init.cookie }) },
+    headers: {
+      host: AUTHORITY,
+      ...(init.cookie === undefined ? {} : { cookie: init.cookie }),
+      ...(init.ifNoneMatch === undefined ? {} : { 'if-none-match': init.ifNoneMatch }),
+    },
   });
 }
 
@@ -123,7 +131,7 @@ describe('createWebStaticHandler', () => {
       const response = await handle(get(path));
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toBe(type);
-      expect(response.headers.get('cache-control')).toBeNull();
+      expect(response.headers.get('cache-control')).toBe('no-cache');
       expect(await response.text()).toBe(body);
     }
   });
@@ -137,16 +145,45 @@ describe('createWebStaticHandler', () => {
           method,
           cache: 'public, max-age=31536000, immutable',
         });
+        expect(served.headers.get('etag')).toBeNull();
       }
     }
   });
 
-  it('固定檔名的檔（embed.js、字型授權、assets 子目錄裡的）不帶快取標頭', async () => {
+  it('固定檔名的檔（embed.js、字型授權、assets 子目錄裡的）帶 no-cache 與弱 ETag', async () => {
     for (const name of NOT_LONG_CACHED) {
-      const served = await handle(get(`/${name}`));
-      expect({ name, status: served.status }).toEqual({ name, status: 200 });
-      expect(served.headers.get('cache-control')).toBeNull();
+      for (const method of ['GET', 'HEAD']) {
+        const served = await handle(get(`/${name}`, { method }));
+        expect({
+          name,
+          status: served.status,
+          cache: served.headers.get('cache-control'),
+        }).toEqual({ name, status: 200, cache: 'no-cache' });
+        expect(served.headers.get('etag')).toMatch(/^W\/"[A-Za-z0-9_-]+"$/);
+      }
     }
+  });
+
+  it('If-None-Match 對得上：304、不帶本體', async () => {
+    const etag = (await handle(get('/embed.js'))).headers.get('etag') ?? '';
+    for (const method of ['GET', 'HEAD']) {
+      const again = await handle(get('/embed.js', { method, ifNoneMatch: etag }));
+      expect(again.status).toBe(304);
+      expect(again.headers.get('etag')).toBe(etag);
+      expect(again.headers.get('cache-control')).toBe('no-cache');
+      expect(again.body).toBeNull();
+    }
+  });
+
+  it('檔案改了：舊 ETag 拿到 200 的新內容與新 ETag', async () => {
+    const file = join(dist, 'embed-changing.js');
+    await writeFile(file, 'old');
+    const etag = (await handle(get('/embed-changing.js'))).headers.get('etag') ?? '';
+    await writeFile(file, 'new');
+    const after = await handle(get('/embed-changing.js', { ifNoneMatch: etag }));
+    expect(after.status).toBe(200);
+    expect(after.headers.get('etag')).not.toBe(etag);
+    expect(await after.text()).toBe('new');
   });
 
   it('直接打 /login.html 也不快取', async () => {
