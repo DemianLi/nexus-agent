@@ -1,0 +1,191 @@
+name: develop 的快取
+
+# 給功能 PR 的輕模式與排隊合併的完整一輪讀的快取，替每個 develop commit 存一份（#4101）。測試在合併前由排隊合併跑過
+# （post-merge.yml），develop 上不再跑；但那一輪跑在 PR 的分支上，存的快取別的分支讀不到，所以合併後在 develop 這個 ref 上存：
+#
+#   - node_modules（#2334）與型別檢查的 buildinfo、宣告檔：在這裡裝、從零查一次再存，鍵是這個 develop commit。
+#   - test-harness 與 native agent loop 各片的耗時（#2093、#2498）：從合併前那一輪的 artifact 收（input `run`），不重跑測試。
+#     手動合的 push 沒有那一輪可收，就只存前一項；分片退回找最近的一份。
+#
+# 不擋什麼，也不是 required check。job 預算：`cache` 與 `visual-diff` 依序跑，同時只佔一個（見 ci.yml 檔頭）。
+on:
+  # 手動合的（排隊合併處理不了自己的那幾張，#4101 決議第 5 條）：GitHub 對人手合併照常觸發 push。
+  push:
+    branches: [develop]
+  # 排隊合併合完後 dispatch：GITHUB_TOKEN 做的合併不會觸發 push 事件。
+  workflow_dispatch:
+    inputs:
+      run:
+        description: 這個 commit 合併前跑過的完整一輪（post-merge.yml）的 run id；從它收各片的耗時。空白就不收
+        required: false
+      pr:
+        description: 這個 commit 的 PR 號碼（visual-diff 留言用）；空白就從 commit 標題結尾的 (#N) 取
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  cache:
+    name: 存快取
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # actions: read：下載合併前那一輪的 artifact。
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          save-cache: 'true'
+      # 從零查全部套件，不讀快取，跟 ci.yml 全跑的 typecheck 同一組篩選。輕的模式用 PR 的分歧點（一個 develop commit）去取。
+      - name: Typecheck
+        run: .github/scripts/typecheck.sh '--filter=./**/packages/*' '--filter=./**/apps/*' '--filter=./web'
+      - name: 存型別檢查快取
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            harness/packages/*/node_modules/.cache/nexus-typecheck
+            harness/apps/*/node_modules/.cache/nexus-typecheck
+            web/node_modules/.cache/nexus-typecheck
+          key: typecheck-${{ github.sha }}
+      # 合併前那一輪各片上傳的耗時（ci.yml 的 test-harness、post-merge.yml 的 native-loop）。那一輪的樹就是這個 commit 的樹，
+      # 所以存成這個 commit 的鍵。缺了哪一片（或整個取不到）就不存那一片，讀的那一邊退回最近的一份，所以取不到不讓這一輪紅。
+      - name: 取 test-harness 各片的耗時
+        if: inputs.run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: harness-durations-*
+          path: .harness-durations
+          merge-multiple: true
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: 取 native agent loop 各片的耗時
+        if: inputs.run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: native-durations-*
+          path: .native-durations
+          merge-multiple: true
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: 存 test-harness 第 1 片的耗時
+        if: hashFiles('.harness-durations/results-1.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .harness-durations/results-1.json
+          key: harness-durations-1-${{ github.sha }}
+      - name: 存 test-harness 第 2 片的耗時
+        if: hashFiles('.harness-durations/results-2.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .harness-durations/results-2.json
+          key: harness-durations-2-${{ github.sha }}
+      - name: 存 test-harness 第 3 片的耗時
+        if: hashFiles('.harness-durations/results-3.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .harness-durations/results-3.json
+          key: harness-durations-3-${{ github.sha }}
+      - name: 存 test-harness 第 4 片的耗時
+        if: hashFiles('.harness-durations/results-4.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .harness-durations/results-4.json
+          key: harness-durations-4-${{ github.sha }}
+      - name: 存 native agent loop 第 1 片的耗時
+        if: hashFiles('.native-durations/results-1.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .native-durations/results-1.json
+          key: native-durations-1-${{ github.sha }}
+      - name: 存 native agent loop 第 2 片的耗時
+        if: hashFiles('.native-durations/results-2.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .native-durations/results-2.json
+          key: native-durations-2-${{ github.sha }}
+      - name: 存 native agent loop 第 3 片的耗時
+        if: hashFiles('.native-durations/results-3.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .native-durations/results-3.json
+          key: native-durations-3-${{ github.sha }}
+      - name: 存 native agent loop 第 4 片的耗時
+        if: hashFiles('.native-durations/results-4.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .native-durations/results-4.json
+          key: native-durations-4-${{ github.sha }}
+
+  # 視覺差異（#2766）：在同一台 runner 上把這個 commit 與上一個 commit 的 `guard/` 測試頁各拍一次（亮暗、每個子頁），列出畫面有差的。
+  # **只報告、不紅**：`continue-on-error`，所以不影響這一輪的結論；畫面本來就會改，有差不等於壞掉。
+  # 有差（或多了、少了畫面）時在對應的 PR 留言請作者確認，所以這個 job 另給 `pull-requests: write`；其他 job 照檔頭的 read。
+  # 不存基準：兩邊都是當場拍的，字型與 Chrome 版本一定相同。拍照與比對在 `web/visual/`，容差寫在 `compare.ts`。
+  # 只在 develop 上有意義：上一個 commit 就是上一張合進來的 PR。排在 `cache` 後面（`needs`）而不是同時跑，同時只佔一個 job；`cache` 紅了照跑。
+  visual-diff:
+    name: 視覺差異（只報告）
+    needs: cache
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 要拿得到上一個 commit。
+          fetch-depth: 2
+      - uses: ./.github/actions/setup
+      - name: 這個 commit 的畫面
+        run: |
+          pnpm --filter @nexus/web --fail-if-no-match run build
+          pnpm --filter @nexus/web --fail-if-no-match exec vite build --config guard/vite.config.ts
+          node web/visual/shoot.ts web "$RUNNER_TEMP/visual/head"
+      # 拍照用的是這個 commit 的腳本，伺服器與子頁清單讀上一個 commit 自己的。
+      - name: 上一個 commit 的畫面
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/prev" HEAD^
+          cd "$RUNNER_TEMP/prev"
+          pnpm install --frozen-lockfile
+          pnpm --filter @nexus/web --fail-if-no-match run build
+          pnpm --filter @nexus/web --fail-if-no-match exec vite build --config guard/vite.config.ts
+          node "$GITHUB_WORKSPACE/web/visual/shoot.ts" web "$RUNNER_TEMP/visual/base"
+      - name: 比對
+        env:
+          VISUAL_HEAD: ${{ github.sha }}
+        run: |
+          VISUAL_BASE=$(git rev-parse HEAD^) node web/visual/compare.ts \
+            "$RUNNER_TEMP/visual/base" "$RUNNER_TEMP/visual/head" "$RUNNER_TEMP/visual/diff" >> "$GITHUB_STEP_SUMMARY"
+      # `comment.md` 只在有差時才有（`compare.ts`）。PR 號：排隊合併 dispatch 時帶 input `pr`；手動合的 push 從 squash 合併的標題結尾 `(#N)` 取。
+      - name: 有差時在 PR 留言
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # commit 訊息與 input 是外部輸入，經環境變數傳，不用 ${{ }} 內插進 run。
+          MESSAGE: ${{ github.event.head_commit.message }}
+          PR_INPUT: ${{ inputs.pr }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          comment="$RUNNER_TEMP/visual/diff/comment.md"
+          [ -f "$comment" ] || exit 0
+          pr=$(printf '%s\n' "$PR_INPUT" | sed -nE 's/^([0-9]+)$/\1/p')
+          [ -n "$pr" ] || pr=$(printf '%s\n' "$MESSAGE" | head -n 1 | sed -nE 's/.*\(#([0-9]+)\)$/\1/p')
+          if [ -z "$pr" ]; then
+            echo "標題裡沒有 PR 號，不留言。"
+            exit 0
+          fi
+          printf '\n圖在[這一輪](%s)的 artifact `visual-diff`。\n' "$RUN_URL" >> "$comment"
+          gh pr comment "$pr" --repo "$GITHUB_REPOSITORY" --body-file "$comment"
+      - name: 上傳有差的畫面
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-diff
+          path: ${{ runner.temp }}/visual/diff
+          retention-days: 7
+          if-no-files-found: warn

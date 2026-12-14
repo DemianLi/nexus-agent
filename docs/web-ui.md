@@ -591,7 +591,7 @@
 - **三樣齊**：成文的規範、對應的 token 或元件、會變紅的測試。規則與擋它的測試同一張 PR 進。
 - **在哪一刻擋**：
   - 掃原始碼的測試（`web/src/styles/*.test.ts`、`web/src/components/ui/local-edits.test.ts`）在合併前擋。PR 動到 `web/src` 的 tsx、css 或 `web/tokengen/` 時，CI 輕的模式會跑它們（`.github/scripts/plan_ci.py`）。
-  - 真瀏覽器的 `web/guard/` 與視覺回歸在合併後那一輪擋。
+  - 真瀏覽器的 `web/guard/` 在排隊合併合併前跑的完整一輪擋；視覺回歸在合進 `develop` 之後由 `develop-cache.yml` 那一輪列出，不擋合併。
   - axe 跑兩層。jsdom 那一層（`src/test/axe.ts`）跟著元件測試在合併前跑，算不了看像素與尺寸的規則。真瀏覽器那一層（`guard/guard.test.ts`）對 `guard/` 的測試頁跑全部規則，含 `color-contrast` 與 `target-size`；總覽與每個子頁亮暗各跑一次（浮層開著、選單展開的樣子在子頁上）。
   - 子頁只畫一塊元件，所以問整份文件結構的規則（有沒有 main、h1、landmark）在子頁上不跑，清單在 `AXE_PAGE_RULES`。
   - 已知的違規列在 `guard/harness.ts` 的 `AXE_KNOWN` 與 `AXE_KNOWN_OVERLAYS`，清單只會變短。
@@ -665,7 +665,7 @@
 
 ### 13.8 視覺回歸
 
-視覺回歸由人擋，不由機器擋。合併後那一輪列出畫面有差的測試頁，在對應的 PR 留言；作者要回覆。它不紅、沒有基準圖，沒人回也不擋。做法與為什麼不放在 PR 上擋，見 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「視覺差異」。
+視覺回歸由人擋，不由機器擋。合進 `develop` 之後的 `develop-cache.yml` 那一輪列出畫面有差的測試頁，在對應的 PR 留言；作者要回覆。它不紅、沒有基準圖，沒人回也不擋。做法與為什麼不放在 PR 上擋，見 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「視覺差異」。
 
 ## 14. 改 web 時的規則
 

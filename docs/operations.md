@@ -1613,7 +1613,7 @@ if(missing.length+extra.length===0){console.log("一致："+installed.size+" 顆
 
 CI 的 `packed-install` 也做同一件事，跑在這幾種時候：
 
-- 每個合進 `develop` 的 commit（合併後完整一輪）；
+- 排隊合併在合併前跑的完整一輪（`post-merge.yml`）；
 - 改到要掃的檔（TypeScript 或相依這類）或打包讀的檔時，`develop → main` 的 PR 與 push 到 `main`；
 - 動到 `.github/workflows|scripts|actions/` 的功能 PR；
 - 改到打包讀的檔（`plan_ci.py` 的 `PACK_RE`）的功能 PR。其他功能 PR 不打包。

@@ -208,7 +208,7 @@ if (Object.keys(failed).length > 0) {
 }
 const summary = `${lines.join('\n')}\n`;
 writeFileSync(join(out, 'summary.md'), summary);
-// 畫面有差、多了或少了才寫：合併後那一輪看到這個檔就把它留言到對應的 PR，請作者確認。
+// 畫面有差、多了或少了才寫：`develop-cache.yml` 那一輪看到這個檔就把它留言到對應的 PR，請作者確認。
 if (changed.length + added.length + removed.length > 0) {
   writeFileSync(
     join(out, 'comment.md'),
