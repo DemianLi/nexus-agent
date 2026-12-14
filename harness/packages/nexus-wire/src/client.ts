@@ -348,7 +348,10 @@ export interface WireClient {
       readonly clientTimeZone?: string;
     },
   ): Promise<UplinkResult>;
-  /** 只停單一背景子代理當下那一輪（`subagent.interrupt`）。不認得的編號是被接受的 no-op。 */
+  /**
+   * 停單一背景子代理當下那一輪，或已派出、還沒起跑的下一輪（`subagent.interrupt`）；排著的輪次暫停到下一次送話。
+   * 不認得的編號、沒有可停的是被接受的 no-op。
+   */
   subagentInterrupt(threadId: string, runId: string): Promise<UplinkResult>;
   /** 評一則回覆（`feedback.put`，[#278](https://github.com/DemianLi/nexus-agent/issues/278)）。 */
   feedbackPut(
