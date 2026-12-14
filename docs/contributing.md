@@ -10,7 +10,7 @@ feature/*  --squash-->  develop  --merge commit-->  main  --workflow_dispatch-->
 
 兩條分支都只走 PR、`gate` 綠才能合，禁止 force push 與刪除，無人可繞過；兩條都不要求 strict（`develop` 要不要同步由 `merge_check.py` 判）。規則快照見 [`.github/rulesets/README.md`](../.github/rulesets/README.md)。分支命名 `<type>/<kebab-case>`，type 同下面的標題。
 
-feature PR 合進 `develop` 可以走排隊合併：掛 `queue` 標籤後跑 `gh workflow run queue.yml`（`pr` 留空、不帶 `--ref`），只掛標籤不會觸發。它在合併前先在 PR 的分支上跑一次完整一輪（[`post-merge.yml`](../.github/workflows/post-merge.yml)，約 30 分鐘），綠了才合，一次只處理一張。核對哪些事、什麼時候退回見 [`queue_merge.py`](../.github/scripts/queue_merge.py)。
+feature PR 合進 `develop` 可以走排隊合併：掛 `queue` 標籤後跑 `gh workflow run queue.yml`（`pr` 留空、不帶 `--ref`），只掛標籤不會觸發。它在合併前先在 PR 的分支上跑一次完整一輪（[`post-merge.yml`](../.github/workflows/post-merge.yml)，約 30 分鐘），綠了才合，一次只處理一張。沒過的 PR 會被拿掉標籤，原因與紅的 run 寫在 PR 的留言裡；修好之後重新判定、再掛一次標籤。核對哪些事、什麼時候退回見 [`queue_merge.py`](../.github/scripts/queue_merge.py)。
 
 ## PR 標題
 
