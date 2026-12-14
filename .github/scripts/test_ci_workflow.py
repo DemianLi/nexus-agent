@@ -800,7 +800,7 @@ class PostMerge(unittest.TestCase):
         self.assertEqual(plan_ci.plan(['README.md'], 'push', '', force_full=True), {'mode': 'full', 'ts': 'true', 'rust': 'true', 'pack': 'true'})
 
     def test_grants_what_ci_asks(self) -> None:
-        """被呼叫的 workflow 要的權限不能多過呼叫端給的，否則合併後那一輪一開始就失敗。"""
+        """被呼叫的 workflow 要的權限不能多過呼叫端給的，否則排隊的完整一輪一開始就失敗。"""
         for scope, level in self.ci['permissions'].items():
             with self.subTest(scope=scope):
                 self.assertEqual(self.wf['permissions'].get(scope), level)
@@ -1337,7 +1337,7 @@ class Mode(unittest.TestCase):
 
 
 class WebE2e(unittest.TestCase):
-    """真瀏覽器 e2e（#1602）只在合併後完整一輪跑：沒有 `if` 就進了 PR 的全跑，排到 build 前面就開不到 dist。
+    """真瀏覽器 e2e（#1602）只在排隊的完整一輪跑：沒有 `if` 就進了 PR 的全跑，排到 build 前面就開不到 dist。
     它是跟 static 平行的獨立 job（#2517）：放進 static 就跟護欄依序跑，static 成了整輪最長的那一段。"""
 
     def setUp(self) -> None:
