@@ -708,6 +708,28 @@ def assert_nothing_named_gate(test: unittest.TestCase, wf: dict) -> None:
             test.assertNotIn('gate', job.get('name', '').lower())
 
 
+class E2eManual(unittest.TestCase):
+    def setUp(self) -> None:
+        self.wf = load(CI.with_name('e2e-manual.yml'))
+        self.steps = self.wf['jobs']['repeat']['steps']
+
+    def test_dispatch_only(self) -> None:
+        triggers = self.wf[True]
+        self.assertEqual(set(triggers), {'workflow_dispatch'})
+        self.assertEqual(set(triggers['workflow_dispatch']['inputs']), {'file', 'repeat'})
+        assert_nothing_named_gate(self, self.wf)
+
+    def test_builds_then_repeats_with_inputs_in_env(self) -> None:
+        checkout, build, repeat = self.steps[0], self.steps[-2], self.steps[-1]
+        self.assertEqual(self.wf['permissions'], {'contents': 'read'})
+        self.assertEqual(checkout['with'], {'persist-credentials': False})
+        e2e_build = next(s for s in load(CI)['jobs']['e2e-single']['steps'] if s.get('name') == '建置 lib 與 web')
+        self.assertEqual(build['run'], e2e_build['run'])
+        self.assertEqual(repeat['run'], 'python3 .github/scripts/e2e_repeat.py')
+        self.assertEqual(repeat['env'], {'E2E_FILE': '${{ inputs.file }}', 'E2E_REPEAT': '${{ inputs.repeat }}'})
+        self.assertTrue((ROOT / '.github/scripts/e2e_repeat.py').is_file())
+
+
 class PostMerge(unittest.TestCase):
     """合併後完整一輪（#2089）：每個 develop commit 一輪全跑、不被取消、不是 gate。post-merge.yml 不在 PR 上跑，這幾處改錯了只有這組測試會紅。"""
 
