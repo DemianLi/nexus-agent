@@ -463,6 +463,8 @@ async function startServe(root, llmPort) {
     workspace,
     '--port',
     String(port),
+    '--process-model',
+    'single',
   ];
   const proc = spawn(TSX, args, { cwd: HARNESS_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] });
   const out = [];

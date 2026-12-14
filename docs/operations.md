@@ -2346,7 +2346,7 @@ sudo systemctl stop nexus-agent; systemctl status nexus-agent    # inactive (dea
 - 基底映像的 Node 要是 22.19 以上的 22.x，或 24 以上。
 - `node:22-bookworm-slim` 符合。
 - tar.gz 帶監督行程、宿主與組合行程（`native/`，[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)），serve 出貨走 `per-thread` 加組合模式（見〈行程模型：`single` 與 `per-thread`〉）。
-- 這個模式在 Docker 裡還沒驗過，所以下面範例的 `CMD` 明寫 `--process-model single`；要在容器裡試 `per-thread`，拿掉這兩個參數。
+- 出貨模式（`per-thread` 加組合模式）在 Docker 裡還沒驗過，所以下面範例的 `CMD` 明寫 `--process-model single`；要在容器裡試 `per-thread`，拿掉這兩個參數。
 - 沙箱 spawner 要用 Landlock 與 seccomp。
 - Docker 預設的 seccomp 設定不用改。
 - 在 Docker 28、核心有開 Landlock 的 x86-64 主機上，沙箱是完整強制。

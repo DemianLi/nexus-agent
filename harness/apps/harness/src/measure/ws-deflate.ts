@@ -74,7 +74,15 @@ export async function startMeasuredServe(options: {
   );
   const child = spawn(
     process.execPath,
-    [join(SRC, '..', 'lib', 'serve.js'), '--port', '0', '--patch', patch],
+    [
+      join(SRC, '..', 'lib', 'serve.js'),
+      '--port',
+      '0',
+      '--process-model',
+      'single',
+      '--patch',
+      patch,
+    ],
     {
       cwd: dir,
       env: { PATH: process.env.PATH, HOME: dir, NEXUS_AGENT_HOME: join(dir, 'harness-home') },
