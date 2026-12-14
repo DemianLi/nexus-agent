@@ -875,7 +875,10 @@ async function smokeInstalledPerThread(
   // 名字要短：監督行程的 socket 路徑連 home 放進 108 bytes，CI 的暫存目錄已經很長。
   const home = join(scratch, compositionOn ? 'home-pt-on' : 'home-pt-off');
   mkdirSync(home, { recursive: true });
-  const patch = join(scratch, compositionOn ? 'composition-on.patch.yml' : 'composition-off.patch.yml');
+  const patch = join(
+    scratch,
+    compositionOn ? 'composition-on.patch.yml' : 'composition-off.patch.yml',
+  );
   writeFileSync(
     patch,
     `- id: process-model\n  config:\n    composition: ${compositionOn ? 'true' : 'false'}\n`,

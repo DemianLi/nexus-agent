@@ -29,19 +29,22 @@ describe('e2eServeInvocation：沒設 NEXUS_E2E_PROCESS_MODEL', () => {
     ['沒設', {}],
     ['空字串', { NEXUS_E2E_PROCESS_MODEL: '' }],
     ['只給了監督行程', { NEXUS_SUPERVISOR_BIN: SUPERVISOR }],
-  ])('%s：加 --process-model single、patch 只有腳本列，沒有 prepareHome 就不先建 home', (_name, env) => {
-    const invocation = invoke(env);
-    expect(invocation.args.slice(3)).toEqual([
-      '--port',
-      '0',
-      '--patch',
-      PATCH_PATH,
-      '--process-model',
-      'single',
-    ]);
-    expect(invocation.patch).toBe(SCRIPT_ROWS);
-    expect(invocation.createHome).toBe(false);
-  });
+  ])(
+    '%s：加 --process-model single、patch 只有腳本列，沒有 prepareHome 就不先建 home',
+    (_name, env) => {
+      const invocation = invoke(env);
+      expect(invocation.args.slice(3)).toEqual([
+        '--port',
+        '0',
+        '--patch',
+        PATCH_PATH,
+        '--process-model',
+        'single',
+      ]);
+      expect(invocation.patch).toBe(SCRIPT_ROWS);
+      expect(invocation.createHome).toBe(false);
+    },
+  );
 
   it('有 prepareHome 才先建 home；extraRows 接在腳本前面', () => {
     const extra = '- id: host-tools\n  config: {}\n';

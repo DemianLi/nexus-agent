@@ -507,7 +507,17 @@ describe('驗收 8：子行程起真的 serve，接線拿掉就紅', () => {
     const where = layout(METRICS_ON);
     const spawned = spawn(
       process.execPath,
-      ['--import', 'tsx', serveEntry, '--port', '0', '--process-model', 'single', '--patch', where.patch],
+      [
+        '--import',
+        'tsx',
+        serveEntry,
+        '--port',
+        '0',
+        '--process-model',
+        'single',
+        '--patch',
+        where.patch,
+      ],
       {
         cwd: harnessDir,
         env: { ...process.env, [HARNESS_HOME_ENV]: where.home },
