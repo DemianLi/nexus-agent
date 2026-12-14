@@ -644,6 +644,14 @@ class Notes(unittest.TestCase):
         body = '### NOTES\n````\n```\n- 範例\n````\n- 真的沒標\n'
         self.assertEqual(notes_problems(body, 'PASS+NOTES'), ['沒有結案標記：`- 真的沒標`'])
 
+    def test_a_fence_line_with_an_info_string_does_not_close_it(self) -> None:
+        body = '### NOTES\n- a → #1\n```\n```js\n```\n- 沒標\n```\n```js\n```\n'
+        self.assertEqual(notes_problems(body, 'PASS+NOTES'), ['沒有結案標記：`- 沒標`'])
+
+    def test_a_fence_indented_four_spaces_is_not_a_fence(self) -> None:
+        body = '### NOTES\n- a → #1\n    ```\n- 沒標\n    ```\n'
+        self.assertEqual(notes_problems(body, 'PASS+NOTES'), ['沒有結案標記：`- 沒標`'])
+
     def test_an_unclosed_fence_is_a_problem(self) -> None:
         problems = notes_problems('```\n### NOTES\n- 沒標\n', 'PASS+NOTES')
         self.assertEqual(len(problems), 1)
