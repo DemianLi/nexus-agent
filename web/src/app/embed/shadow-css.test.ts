@@ -59,6 +59,11 @@ describe('toShadowCss', () => {
     expect(shadow).toContain('@media not all and (min-width:40rem) and (hover:hover){');
     expect(shadow).toContain('@media not print and (min-width:64rem){');
   });
+
+  it('`not all and` 的範圍語法（`width<`）也換成 `@container … not`', () => {
+    const { shadow } = toShadowCss('@media not all and (width<64rem){.a{b:1}}');
+    expect(shadow).toBe('@container nexus not (width<64rem){.a{b:1}}');
+  });
 });
 
 describe('embedShadowCss 外掛', () => {

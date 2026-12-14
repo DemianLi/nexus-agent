@@ -32,15 +32,17 @@ const ROOT_ELEMENT = /(^|[{};,>+~(\s])(?:html|body)(?=[\s,{.:[>+~)])/gu;
 const MEDIA = /@media\s*([^{;]+)\{/gu;
 // 一個 `(…width…)` 條件，`and` 串起來的也算；寬度以外的條件只要出現一個就整條不換。
 const WIDTH_FEATURE = String.raw`\(\s*(?:(?:min|max)-)?width\s*[:<>=][^()]*\)`;
+const SINGLE_WIDTH = new RegExp(String.raw`^${WIDTH_FEATURE}$`, 'u');
 const WIDTH_ONLY = new RegExp(String.raw`^${WIDTH_FEATURE}(?:\s+and\s+${WIDTH_FEATURE})*$`, 'u');
 const NEGATION = /^not\s+all\s+and\s+/u;
 
 function containerCondition(media: string): string | undefined {
+  const negated = NEGATION.test(media);
   const query = media.replace(NEGATION, '');
   if (!WIDTH_ONLY.test(query)) return undefined;
-  if (query === media) return query;
+  if (!negated) return query;
   // container 的 `not` 只接一組括號：多個條件要先包起來，不然整條 `@container` 解析不過。
-  return new RegExp(`^${WIDTH_FEATURE}$`, 'u').test(query) ? `not ${query}` : `not (${query})`;
+  return SINGLE_WIDTH.test(query) ? `not ${query}` : `not (${query})`;
 }
 
 /** 把一份 CSS 改寫成 shadow root 用的與 document 層用的兩份。 */
