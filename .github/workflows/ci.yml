@@ -491,8 +491,10 @@ jobs:
         run: |
           mkdir -p .harness-durations
           cp harness/apps/harness/node_modules/.vite/vitest/*/results.json ".harness-durations/results-${{ matrix.shard }}.json"
+      # 耗時只影響分片均不均，artifact 服務傳不上去不讓這一片紅（#4101）。
       - name: 上傳這一片的耗時
         if: inputs.full && !cancelled()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: harness-durations-${{ matrix.shard }}

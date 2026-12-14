@@ -1503,6 +1503,11 @@ class HarnessDurations(unittest.TestCase):
         self.assertEqual(self.harness['strategy']['matrix']['shard'], list(self.SHARDS))
         self.assertIn(f'--shard="${{{{ matrix.shard }}}}/{len(self.SHARDS)}"', self.test['run'])
 
+    def test_a_failed_upload_does_not_turn_the_shard_red(self) -> None:
+        """artifact 服務抖動不能讓排隊的完整一輪紅：耗時只影響分片均不均（run 49218814215）。"""
+        self.assertIs(self.upload.get('continue-on-error'), True)
+        self.assertNotIn('continue-on-error', self.test)
+
 
 class NativeDurations(unittest.TestCase):
     """native agent loop 分片看的耗時（#2498），作法同 `HarnessDurations`：post-merge.yml 沒有 plan，另起一個只查鍵的 job；
@@ -1563,6 +1568,11 @@ class NativeDurations(unittest.TestCase):
         self.assertLess(steps.index(self.collect), steps.index(self.upload))
         self.assertIn(f'"{self.path("${{ matrix.shard }}")}"', self.collect['run'])
         self.assertEqual(self.native['strategy']['matrix']['shard'], list(self.SHARDS))
+
+    def test_a_failed_upload_does_not_turn_the_shard_red(self) -> None:
+        """同 `HarnessDurations`：傳不上去不讓這一片紅，測試那一步照樣擋。"""
+        self.assertIs(self.upload.get('continue-on-error'), True)
+        self.assertNotIn('continue-on-error', self.test)
 
 
 class LightScope(unittest.TestCase):
