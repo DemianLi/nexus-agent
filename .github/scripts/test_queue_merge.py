@@ -91,6 +91,7 @@ class FakeGh:
         self.squash = SQUASH
         self.old_runs: list[dict] = []
         self.run_views: list[dict] = [run_state()]
+        self.run_listed = True
 
     @staticmethod
     def take(answers: list):
@@ -129,7 +130,7 @@ class FakeGh:
                 return (self.squash if self.merged else self.take(self.test_merges)) + '\n'
             raise AssertionError(f'沒料到的 api：{path}')
         if args[:2] == ['run', 'list']:
-            fresh = [{'databaseId': RUN, 'headSha': HEAD}] if self.dispatched() else []
+            fresh = [{'databaseId': RUN, 'headSha': HEAD}] if self.dispatched() and self.run_listed else []
             return json.dumps(self.old_runs + fresh)
         if args[:2] == ['run', 'view']:
             return json.dumps(self.take(self.run_views))
@@ -486,6 +487,19 @@ class FullCi(unittest.TestCase):
         gh.run_views = [run_state('in_progress', None)]
         self.assert_returned(gh, make(gh).process(7), '完整 CI 還沒跑完')
         self.assertEqual(len(gh.ran('run', 'cancel')), 1)
+
+    def test_run_that_never_shows_up_is_returned_without_a_cancel(self) -> None:
+        gh = FakeGh()
+        gh.run_listed = False
+        self.assert_returned(gh, make(gh).process(7), '一直找不到那一輪')
+        self.assertEqual(gh.ran('run', 'cancel'), [])
+
+    def test_develop_moving_before_the_run_shows_up_returns_without_a_cancel(self) -> None:
+        gh = FakeGh()
+        gh.run_listed = False
+        gh.tips = [BASE_SHA, NEW_BASE]
+        self.assert_returned(gh, make(gh).process(7), f'從候選的 {BASE_SHA} 前進到 {NEW_BASE}')
+        self.assertEqual(gh.ran('run', 'cancel'), [])
 
     def test_develop_moving_after_the_run_but_before_the_merge_is_returned(self) -> None:
         gh = FakeGh()
