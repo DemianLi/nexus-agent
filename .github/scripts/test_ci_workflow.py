@@ -11,6 +11,7 @@
 - test-harness 與 native agent loop 各自的四片讀同一份耗時（兩者分開存）、合併後那一輪各片存回自己那一份（#2093、#2498）；
 - sandbox-spawner 只在動到它、動到 CI、合併後完整一輪時跑，不准自我跳過，出貨的建置不帶 test-hooks（#1946）；
 - web 的真瀏覽器 e2e 只在合併後完整一輪跑，是自己 build 的獨立 job，不在 static 裡（#1602、#2517）；
+- 手動重跑單支 e2e 的 e2e-manual.yml 只有手動觸發，輸入經 env 交給腳本（#4095）；
 - 輕的模式 plan 成功、rust 為 false、其餘全是 skipped 時 gate 不起 job，條件涵蓋 gate 的每一個 needs；plan 也寫輕的模式的摘要（#2334）；
 - setup 的 node_modules 快取：只接受完全命中、鍵涵蓋影響內容的檔、存取同一組路徑、只有合併後那一輪的 typecheck 存（#2334）。
 """
@@ -706,6 +707,28 @@ def assert_nothing_named_gate(test: unittest.TestCase, wf: dict) -> None:
         with test.subTest(job=job_id):
             test.assertNotIn('gate', job_id.lower())
             test.assertNotIn('gate', job.get('name', '').lower())
+
+
+class E2eManual(unittest.TestCase):
+    """手動重跑單支 e2e（#4095）：不在 PR 上跑，這幾處改錯了只有這組測試會紅。"""
+
+    def setUp(self) -> None:
+        self.wf = load(CI.with_name('e2e-manual.yml'))
+        self.steps = self.wf['jobs']['repeat']['steps']
+
+    def test_dispatch_only(self) -> None:
+        triggers = self.wf[True]
+        self.assertEqual(set(triggers), {'workflow_dispatch'})
+        self.assertEqual(set(triggers['workflow_dispatch']['inputs']), {'file', 'repeat'})
+        assert_nothing_named_gate(self, self.wf)
+
+    def test_builds_then_repeats_with_inputs_in_env(self) -> None:
+        build, repeat = self.steps[-2], self.steps[-1]
+        e2e_build = next(s for s in load(CI)['jobs']['e2e-single']['steps'] if s.get('name') == '建置 lib 與 web')
+        self.assertEqual(build['run'], e2e_build['run'])
+        self.assertEqual(repeat['run'], 'python3 .github/scripts/e2e_repeat.py')
+        self.assertEqual(repeat['env'], {'E2E_FILE': '${{ inputs.file }}', 'E2E_REPEAT': '${{ inputs.repeat }}'})
+        self.assertTrue((ROOT / '.github/scripts/e2e_repeat.py').is_file())
 
 
 class PostMerge(unittest.TestCase):

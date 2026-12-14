@@ -1,0 +1,41 @@
+name: e2e 手動重跑
+
+# 查 e2e 偶發紅用：對選的分支只跑一支 `web/e2e/` 的檔、重複 N 次，每次的結果在那一輪的摘要。用法見 docs/contributing.md〈查 e2e 偶發紅〉。
+# 只有手動觸發，不在任何 gate 與合併後完整一輪裡。分支用 GitHub 的 ref 選擇（`--ref`），跑的是那條分支上的這支檔。
+run-name: e2e ${{ inputs.file }} × ${{ inputs.repeat }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: web/e2e/ 底下的檔名，例如 scroll-follow.e2e.ts
+        type: string
+        required: true
+      repeat:
+        description: 重複次數（1 到 50）
+        type: number
+        default: 10
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    name: 重複跑 e2e
+    runs-on: ubuntu-latest
+    # 最多 50 次，寬鬆地防卡死。
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: 建置 lib 與 web
+        run: |
+          pnpm run build:lib
+          pnpm --filter @nexus/web --fail-if-no-match run build
+      - name: 真瀏覽器 e2e 重複跑
+        env:
+          E2E_FILE: ${{ inputs.file }}
+          E2E_REPEAT: ${{ inputs.repeat }}
+        run: python3 .github/scripts/e2e_repeat.py
