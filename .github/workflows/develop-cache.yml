@@ -1,7 +1,7 @@
 name: develop 的快取
 
-# 給功能 PR 的輕模式與排隊合併的完整一輪讀的快取，替每個 develop commit 存一份（#4101）。測試在合併前由排隊合併跑過
-# （post-merge.yml），develop 上不再跑；但那一輪跑在 PR 的分支上，存的快取別的分支讀不到，所以合併後在 develop 這個 ref 上存：
+# 給功能 PR 的輕模式與完整一輪讀的快取，替每個 develop commit 存一份（#4101）。完整 CI 由排隊合併在合併前、在 PR 的分支上跑
+# （post-merge.yml），那裡存的快取別的分支讀不到，所以在 develop 這個 ref 上存：
 #
 #   - node_modules（#2334）與型別檢查的 buildinfo、宣告檔：在這裡裝、從零查一次再存；型別檢查的鍵是這個 develop commit。
 #   - test-harness 與 native agent loop 各片的耗時（#2093、#2498）：從合併前那一輪的 artifact 收（input `run`），不重跑測試。

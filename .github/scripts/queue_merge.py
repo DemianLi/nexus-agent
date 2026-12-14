@@ -7,7 +7,8 @@
   1. 沒有落後 base。不自己同步。
   2. 最新的判定（作者是 OWNER、MEMBER 或 COLLABORATOR、帶 `verdict:` 行的最新一則留言）是 PASS 或 PASS+NOTES，
      帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。
-  3. 判定的 `### NOTES` 每一條都結案：頂層 `- ` 項目的第一行結尾是 `→ FAIL`、`→ #<卡號>` 或 `不處理：<理由>`；
+  3. 判定的 NOTES（一到三級、文字是 NOTES 的標題，到下一個一到三級標題為止；code block 裡的不算，沒關上的 code block 也退回）
+     每一條都結案：頂層 `- `、`* `、`+ ` 項目的第一行結尾是 `→ FAIL`、`→ #<卡號>` 或 `不處理：<理由>`；
      PASS 的判定裡不能有 `→ FAIL`。
   4. `gate` 綠（SUCCESS，或 plan 成功時的 SKIPPED）。等的時候 head 變了也退回。
   5. 候選：PR 不落後 base，所以「base 的 tip 加上 PR 的 squash」那棵樹就是 PR head 的樹。記下 base 的 tip、head 與 head 的 tree，
@@ -48,7 +49,9 @@ RUN_BUDGET_SECONDS = 190 * 60
 TRUSTED_AUTHORS = frozenset({'OWNER', 'MEMBER', 'COLLABORATOR'})
 PATCH_ID_RE = re.compile(r'^patch-id:\s*([0-9a-f]{40})\s*$', re.MULTILINE)
 VERDICT_RE = re.compile(r'^verdict:\s*(PASS\+NOTES|PASS|FAIL)\s*$', re.MULTILINE)
-FENCE_RE = re.compile(r'^\s*(```|~~~)')
+FENCE_RE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
+HEADING_RE = re.compile(r'^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$')
+NOTE_ITEM_RE = re.compile(r'^[-*+] ')
 NOTE_CLOSED_RE = re.compile(r'(→ FAIL|→ #\d+|不處理：\S.*)$')
 RED_JOB_CONCLUSIONS = frozenset({'failure', 'cancelled', 'timed_out', 'action_required', 'startup_failure'})
 
@@ -97,18 +100,22 @@ def verdict_of(comments: list[dict]) -> tuple[str, str | None] | None:
 
 def notes_problems(body: str, word: str) -> list[str]:
     problems: list[str] = []
-    in_fence = False
+    fence: str | None = None
     in_notes = False
     for line in body.splitlines():
-        if FENCE_RE.match(line):
-            in_fence = not in_fence
+        found = FENCE_RE.match(line)
+        if fence is not None:
+            if found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence) and not line[found.end():].strip():
+                fence = None
             continue
-        if in_fence:
+        if found:
+            fence = found.group(1)
             continue
-        if line.startswith('#'):
-            in_notes = line.rstrip() == '### NOTES'
+        heading = HEADING_RE.match(line)
+        if heading and len(heading.group(1)) <= 3:
+            in_notes = heading.group(2).strip().upper() == 'NOTES'
             continue
-        if not in_notes or not line.startswith('- '):
+        if not in_notes or not NOTE_ITEM_RE.match(line):
             continue
         first = line.rstrip()
         mark = NOTE_CLOSED_RE.search(first)
@@ -116,6 +123,8 @@ def notes_problems(body: str, word: str) -> list[str]:
             problems.append(f'沒有結案標記：`{first}`')
         elif mark.group(1) == '→ FAIL' and word != 'FAIL':
             problems.append(f'判定是 {word}，這一條卻標 `→ FAIL`：`{first}`')
+    if fence is not None:
+        problems.append(f'有一個 `{fence}` 開的 code block 沒關上，讀不準 NOTES 在哪裡')
     return problems
 
 

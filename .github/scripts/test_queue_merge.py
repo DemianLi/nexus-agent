@@ -90,6 +90,8 @@ class FakeGh:
         self.old_runs: list[dict] = []
         self.run_views: list[dict] = [run_state()]
         self.run_listed = True
+        self.new_runs: list[dict] = []
+        self.run_views_by_id: dict[str, dict] = {}
 
     @staticmethod
     def take(answers: list):
@@ -129,8 +131,10 @@ class FakeGh:
             raise AssertionError(f'沒料到的 api：{path}')
         if args[:2] == ['run', 'list']:
             fresh = [{'databaseId': RUN, 'headSha': HEAD}] if self.dispatched() and self.run_listed else []
-            return json.dumps(self.old_runs + fresh)
+            return json.dumps(self.old_runs + (self.new_runs if self.dispatched() else []) + fresh)
         if args[:2] == ['run', 'view']:
+            if args[2] in self.run_views_by_id:
+                return json.dumps(self.run_views_by_id[args[2]])
             return json.dumps(self.take(self.run_views))
         if args[:2] == ['pr', 'merge']:
             if self.merge_error:
@@ -484,6 +488,36 @@ class FullCi(unittest.TestCase):
         self.assert_returned(gh, make(gh).process(7), '完整 CI 還沒跑完')
         self.assertEqual(len(gh.ran('run', 'cancel')), 1)
 
+    def test_a_green_run_on_another_sha_is_not_taken_for_this_one(self) -> None:
+        gh = FakeGh()
+        gh.new_runs = [{'databaseId': RUN - 1, 'headSha': NEW_HEAD}]
+        gh.run_views_by_id = {str(RUN - 1): run_state()}
+        gh.run_views = [run_state(conclusion='failure')]
+        self.assert_returned(gh, make(gh).process(7), '完整 CI 是 failure')
+        self.assertEqual({c[2] for c in gh.ran('run', 'view')}, {str(RUN)})
+
+    def test_only_a_success_conclusion_counts_as_green(self) -> None:
+        for conclusion in ('cancelled', 'timed_out', 'skipped', 'neutral', 'action_required', 'stale', 'startup_failure'):
+            with self.subTest(conclusion=conclusion):
+                gh = FakeGh()
+                gh.run_views = [run_state(conclusion=conclusion)]
+                self.assert_returned(gh, make(gh).process(7), f'完整 CI 是 {conclusion}')
+
+    def test_head_moving_after_the_run_but_before_the_merge_is_returned(self) -> None:
+        gh = FakeGh()
+        gh.views = [{}, {}, {}, {'headRefOid': NEW_HEAD}]
+        self.assert_returned(gh, make(gh).process(7), f'head 從 {HEAD} 變成 {NEW_HEAD}')
+        self.assertEqual(len(gh.ran('run', 'view')), 1)
+
+    def test_pr_closed_after_the_run_but_before_the_merge_is_returned(self) -> None:
+        gh = FakeGh()
+        gh.views = [{}, {}, {}, {'state': 'CLOSED'}]
+        result = make(gh).process(7)
+        self.assertTrue(result.startswith('returned'), result)
+        self.assertEqual(gh.ran('pr', 'merge'), [])
+        self.assertIn('已經是 CLOSED', gh.ran('pr', 'comment')[-1][-1])
+        self.assertEqual(len(gh.ran('run', 'view')), 1)
+
     def test_run_that_never_shows_up_is_returned_without_a_cancel(self) -> None:
         gh = FakeGh()
         gh.run_listed = False
@@ -599,6 +633,33 @@ class Notes(unittest.TestCase):
     def test_items_in_a_code_fence_and_other_sections_are_not_notes(self) -> None:
         body = '### 攻擊紀錄\n- 不是 NOTE\n### NOTES\n```text\n- 範例\n```\n- 真的 → #1\n## 下一節\n- 也不是\n'
         self.assertEqual(notes_problems(body, 'PASS+NOTES'), [])
+
+    def test_subheadings_and_hash_lines_do_not_end_the_section(self) -> None:
+        body = '### NOTES\n#### 次要\n- 沒標的一條\n#4100 定義的標記\n- 又一條沒標\n### 走圖紀錄\n- 不是 NOTE\n'
+        self.assertEqual(notes_problems(body, 'PASS+NOTES'), ['沒有結案標記：`- 沒標的一條`', '沒有結案標記：`- 又一條沒標`'])
+
+    def test_a_fence_closes_only_with_its_own_marker(self) -> None:
+        body = '~~~text\n```\n~~~\n### NOTES\n- 沒標\n'
+        self.assertEqual(notes_problems(body, 'PASS+NOTES'), ['沒有結案標記：`- 沒標`'])
+        body = '### NOTES\n````\n```\n- 範例\n````\n- 真的沒標\n'
+        self.assertEqual(notes_problems(body, 'PASS+NOTES'), ['沒有結案標記：`- 真的沒標`'])
+
+    def test_an_unclosed_fence_is_a_problem(self) -> None:
+        problems = notes_problems('```\n### NOTES\n- 沒標\n', 'PASS+NOTES')
+        self.assertEqual(len(problems), 1)
+        self.assertIn('沒關上', problems[0])
+
+    def test_other_heading_levels_and_bullets_still_count(self) -> None:
+        self.assertEqual(len(notes_problems('## NOTES\n* 沒標\n+ 也沒標\n', 'PASS+NOTES')), 2)
+        self.assertEqual(len(notes_problems('### Notes\n- 沒標\n', 'PASS+NOTES')), 1)
+
+    def test_unmarked_note_under_a_subheading_is_returned_not_merged(self) -> None:
+        gh = FakeGh(comments=[verdict('PASS+NOTES', extra='### NOTES\n#### 次要\n- 忘了標\n')])
+        result = make(gh).process(7)
+        self.assertTrue(result.startswith('returned'), result)
+        self.assertEqual(gh.ran('pr', 'merge'), [])
+        self.assertEqual(gh.ran('pr', 'edit'), [['pr', 'edit', '7', '--repo', 'o/r', '--remove-label', 'queue']])
+        self.assertIn('`- 忘了標`', gh.ran('pr', 'comment')[0][-1])
 
     def test_verdict_with_an_unmarked_note_is_returned(self) -> None:
         gh = FakeGh(comments=[verdict('PASS+NOTES', extra='### NOTES\n- 這一條忘了標\n')])
