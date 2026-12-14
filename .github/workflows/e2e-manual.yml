@@ -1,0 +1,38 @@
+name: e2e 手動重跑
+
+run-name: e2e ${{ inputs.file }} × ${{ inputs.repeat }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: web/e2e/ 底下的檔名，例如 scroll-follow.e2e.ts
+        type: string
+        required: true
+      repeat:
+        description: 重複次數（1 到 50）
+        type: number
+        default: 10
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    name: 重複跑 e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: 建置 lib 與 web
+        run: |
+          pnpm run build:lib
+          pnpm --filter @nexus/web --fail-if-no-match run build
+      - name: 真瀏覽器 e2e 重複跑
+        env:
+          E2E_FILE: ${{ inputs.file }}
+          E2E_REPEAT: ${{ inputs.repeat }}
+        run: python3 .github/scripts/e2e_repeat.py
