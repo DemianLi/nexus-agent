@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,7 +27,7 @@ class E2eRepeat(unittest.TestCase):
 
         def run(command, cwd):
             self.calls.append(command)
-            return SimpleNamespace(returncode=next(results))
+            return SimpleNamespace(returncode=next(results, 0))
 
         env = {'E2E_FILE': file, 'E2E_REPEAT': repeat, 'GITHUB_STEP_SUMMARY': str(self.summary)}
         with contextlib.redirect_stdout(io.StringIO()):
@@ -55,10 +56,13 @@ class E2eRepeat(unittest.TestCase):
 
     def test_without_summary_file(self) -> None:
         env = {'E2E_FILE': 'login.e2e.ts', 'E2E_REPEAT': '1'}
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+        before = sorted(self.root.rglob('*'))
         with contextlib.redirect_stdout(io.StringIO()):
             code = e2e_repeat.main(env, root=self.root, run=lambda command, cwd: SimpleNamespace(returncode=0))
         self.assertEqual(code, 0)
-        self.assertFalse(self.summary.exists())
+        self.assertEqual(sorted(self.root.rglob('*')), before)
 
     def test_only_a_listed_file(self) -> None:
         for file in ('', 'login', 'e2e', 'serve.ts', '../e2e/login.e2e.ts', 'gone.e2e.ts'):
