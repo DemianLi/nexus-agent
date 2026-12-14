@@ -1,6 +1,6 @@
 """排隊合併（#3194、#4101）：掛了 `queue` 標籤的 PR，一次一張，對「合進去之後的那棵樹」跑完完整 CI、綠了才用 `--match-head-commit` squash 合進它的 base。
 
-    queue_merge.py            PR 號碼小的先，處理掛著標籤、base 是 develop 的 PR；剩下的時間不夠處理完一張就不再開始新的一張
+    queue_merge.py            PR 號碼小的先，處理掛著標籤、base 是 develop 的 PR；跑滿 190 分鐘就不再開始新的一張
     queue_merge.py <PR 號碼>   只處理這一張
 
 每張 PR 依序核對，任何一項不過就拿掉標籤、在 PR 上留言說原因，交回 engineer：
@@ -14,13 +14,13 @@
      並核 GitHub 的測試合併 commit（`merge_commit_sha`）父親是 [base tip, head]、tree 等於 head 的 tree。
   6. 在 PR 的分支上 dispatch post-merge.yml（完整 CI：ci.yml 全跑加 native agent loop）並等它跑完。期間 PR 關了、head 變了
      或 base 前進了，就取消那一輪並退回；紅了退回，留言附 run 與紅的 job。
-  7. 合併前再核一次 1–5（base 的 tip 仍是候選那一個、測試合併 commit 的 tree 仍是跑過的 tree），然後
+  7. 合併前再核一次 1、2、3、5（gate 不再等；base 的 tip 仍是候選那一個、測試合併 commit 的 tree 仍是跑過的 tree），然後
      `gh pr merge --squash --match-head-commit <SHA>`。
   8. 合併後核合併 commit 的父親是候選的 base tip、tree 是跑過的 tree。不同（核完到合併之間有人手動合了別的 PR）就整輪失敗、
      在 PR 留言，並對 base dispatch 一次完整 CI，讓實際合進去的樹也跑過。
 核對與合併途中 gh 失敗也一樣拿掉標籤並留言。退回本身失敗就記為 failed，繼續下一張，整輪以非零結束。
 列不出排隊的 PR 時沒有對象可以退回，整輪失敗並在輸出寫明原因。
-合併成功後對 base dispatch develop-cache.yml（存給 PR 輕模式讀的快取、收完整 CI 那一輪的耗時）：GITHUB_TOKEN 做的合併不會觸發 push 事件。
+合併後第 8 項核過，才對 base dispatch develop-cache.yml（存給 PR 輕模式讀的快取、收完整 CI 那一輪的耗時）：GITHUB_TOKEN 做的合併不會觸發 push 事件。
 
 權限只靠 workflow 的 GITHUB_TOKEN，不繞過 ruleset：合併不過就是退回。
 """
@@ -43,7 +43,6 @@ POLL_SECONDS = 30
 GATE_TIMEOUT_SECONDS = 60 * 60
 MERGE_REF_TIMEOUT_SECONDS = 5 * 60
 CI_TIMEOUT_SECONDS = 90 * 60
-# 一張最久要等 gate、兩次測試合併 commit 與完整 CI；剩下的時間不夠就不開始新的一張，免得被 job 的 360 分鐘砍在半途。
 PR_WORST_SECONDS = GATE_TIMEOUT_SECONDS + 2 * MERGE_REF_TIMEOUT_SECONDS + CI_TIMEOUT_SECONDS
 RUN_BUDGET_SECONDS = 190 * 60
 TRUSTED_AUTHORS = frozenset({'OWNER', 'MEMBER', 'COLLABORATOR'})
@@ -97,7 +96,6 @@ def verdict_of(comments: list[dict]) -> tuple[str, str | None] | None:
 
 
 def notes_problems(body: str, word: str) -> list[str]:
-    """判定的 `### NOTES` 裡沒結案的項目（第一行）；fenced code block 裡的行不算。"""
     problems: list[str] = []
     in_fence = False
     in_notes = False
@@ -248,7 +246,7 @@ class Queue:
         return verdict[0], verdict[1]
 
     def check_merge_ref(self, number: int, base_sha: str, head: str, tree: str) -> None:
-        """GitHub 的測試合併 commit 要是 [base tip, head] 的合併，tree 等於跑過（或要跑）的那棵。GitHub 重算有延遲，等到對上或逾時。"""
+        """GitHub 重算測試合併 commit 有延遲，所以輪詢到對上或逾時。"""
         deadline = self.clock() + self.merge_ref_timeout
         while True:
             sha = self.merge_commit_sha(number)
@@ -267,7 +265,7 @@ class Queue:
         return json.loads(out)
 
     def run_full_ci(self, number: int, ref: str, head: str, base: str, base_sha: str) -> int:
-        """在 PR 的分支上 dispatch 完整 CI、等它跑完；回 run id。用「dispatch 前沒有、headSha 是 head」認出這一輪，不靠 dispatch 的回傳。"""
+        """`gh workflow run` 只在拿得到時才回 run 的網址，所以用「dispatch 前沒有、headSha 是 head」認出這一輪。"""
         before = {run['databaseId'] for run in self.runs(ref)}
         self.gh(['workflow', 'run', FULL_CI, '--repo', self.repo, '--ref', ref, '-f', f'pr={number}'])
         deadline = self.clock() + self.ci_timeout
@@ -346,7 +344,6 @@ class Queue:
         return 'merged'
 
     def verify_merged(self, number: int, base_sha: str, tree: str) -> None:
-        """合併 commit 的父親要是候選的 base tip、tree 要是跑過的那棵。查不到或對不上都當成沒測過，對 base 補跑一次完整 CI。"""
         try:
             sha = self.merge_commit_sha(number)
             merged_tree, parents = self.commit(sha)

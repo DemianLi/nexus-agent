@@ -3,7 +3,7 @@ name: develop 的快取
 # 給功能 PR 的輕模式與排隊合併的完整一輪讀的快取，替每個 develop commit 存一份（#4101）。測試在合併前由排隊合併跑過
 # （post-merge.yml），develop 上不再跑；但那一輪跑在 PR 的分支上，存的快取別的分支讀不到，所以合併後在 develop 這個 ref 上存：
 #
-#   - node_modules（#2334）與型別檢查的 buildinfo、宣告檔：在這裡裝、從零查一次再存，鍵是這個 develop commit。
+#   - node_modules（#2334）與型別檢查的 buildinfo、宣告檔：在這裡裝、從零查一次再存；型別檢查的鍵是這個 develop commit。
 #   - test-harness 與 native agent loop 各片的耗時（#2093、#2498）：從合併前那一輪的 artifact 收（input `run`），不重跑測試。
 #     手動合的 push 沒有那一輪可收，就只存前一項；分片退回找最近的一份。
 #
@@ -39,7 +39,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           save-cache: 'true'
-      # 從零查全部套件，不讀快取，跟 ci.yml 全跑的 typecheck 同一組篩選。輕的模式用 PR 的分歧點（一個 develop commit）去取。
       - name: Typecheck
         run: .github/scripts/typecheck.sh '--filter=./**/packages/*' '--filter=./**/apps/*' '--filter=./web'
       - name: 存型別檢查快取
@@ -123,7 +122,7 @@ jobs:
 
   # 視覺差異（#2766）：在同一台 runner 上把這個 commit 與上一個 commit 的 `guard/` 測試頁各拍一次（亮暗、每個子頁），列出畫面有差的。
   # **只報告、不紅**：`continue-on-error`，所以不影響這一輪的結論；畫面本來就會改，有差不等於壞掉。
-  # 有差（或多了、少了畫面）時在對應的 PR 留言請作者確認，所以這個 job 另給 `pull-requests: write`；其他 job 照檔頭的 read。
+  # 有差（或多了、少了畫面）時在對應的 PR 留言請作者確認，所以這個 job 另給 `pull-requests: write`；其他 job 沒有。
   # 不存基準：兩邊都是當場拍的，字型與 Chrome 版本一定相同。拍照與比對在 `web/visual/`，容差寫在 `compare.ts`。
   # 只在 develop 上有意義：上一個 commit 就是上一張合進來的 PR。排在 `cache` 後面（`needs`）而不是同時跑，同時只佔一個 job；`cache` 紅了照跑。
   visual-diff:

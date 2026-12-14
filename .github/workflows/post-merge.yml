@@ -1,13 +1,10 @@
 name: 完整一輪
 
-# 排隊合併（queue_merge.py，#4101）在合併前對「合進去之後的那棵樹」跑的完整 CI：ci.yml 不看異動、一律全跑，加上 native agent loop 四片。
-# PR 不落後 develop 時那棵樹就是 PR head 的樹，所以排隊合併直接在 PR 的分支上 dispatch 這支；綠了才合。不是 required check：
-# PR 上的 `gate` 是 ci.yml 自己的 pull_request 那一輪。
+# 完整 CI：ci.yml 全跑加 native agent loop 四片。排隊合併（queue_merge.py）合併前在 PR 的分支上 dispatch 它，綠了才合。
+# 不是 required check：PR 上的 `gate` 是 ci.yml 自己的 pull_request 那一輪。
 #
 # 這支刻意不設 concurrency：ci.yml 被呼叫時用 sha 當 group、不取消（見 ci.yml 的 concurrency）。
 # 呼叫端若設成同一個 group，兩邊會搶同一組。
-#
-# 只在 PR 的分支上跑、存進的快取別的分支讀不到，所以這一輪不存快取：各片的耗時上傳成 artifact，合併後由 develop-cache.yml 收進 develop 的快取。
 on:
   # 只能手動觸發（排隊合併、engineer 的分支全套）：這支檔要先在預設分支上才觸發得了，跑的是所選分支最新的 commit。
   workflow_dispatch:
@@ -117,7 +114,6 @@ jobs:
         run: |
           mkdir -p .native-durations
           cp harness/apps/harness/node_modules/.vite/vitest/*/results.json ".native-durations/results-${{ matrix.shard }}.json"
-      # 耗時只影響分片均不均，artifact 服務傳不上去不讓這一片紅（#4101）。
       - name: 上傳這一片的耗時
         if: ${{ !cancelled() }}
         continue-on-error: true

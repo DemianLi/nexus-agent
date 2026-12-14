@@ -111,7 +111,7 @@ PACK_RE = re.compile(
 
 
 def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False) -> dict[str, str]:
-    """`force_full` 是排隊的完整一輪（`post-merge.yml` 呼叫 ci.yml 時帶 `full: true`）：不看異動，一律全跑。"""
+    """`force_full` 是完整一輪（`post-merge.yml` 呼叫 ci.yml 時帶 `full: true`）：不看異動，一律全跑。"""
     unrecognized = any(unknown_source(p) for p in changed)
     changed = [canonical(p) for p in changed]
     feature_pr = event == 'pull_request' and base_ref == 'develop'

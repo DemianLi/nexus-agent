@@ -59,8 +59,6 @@ def run_state(status: str = 'completed', conclusion: str | None = 'success', job
 
 
 class FakeGh:
-    """`gh` 的假身：PR、比較、ref、commit、測試合併 commit、完整 CI 那一輪各自可設。`tips`、`run_views`、`views` 依序取，取到最後一個就一直回它。"""
-
     def __init__(self, **pr: object) -> None:
         self.pr: dict = {
             'state': 'OPEN',
@@ -434,8 +432,6 @@ class Robustness(unittest.TestCase):
 
 
 class FullCi(unittest.TestCase):
-    """合併前在 PR 的分支上跑完整 CI（#4101 決議第 1、2 條）。"""
-
     def assert_returned(self, gh: FakeGh, result: str, needle: str) -> None:
         self.assertTrue(result.startswith('returned'), result)
         self.assertEqual(gh.ran('pr', 'merge'), [], '退回的 PR 不能被合併')
@@ -543,8 +539,6 @@ class FullCi(unittest.TestCase):
 
 
 class MergedTree(unittest.TestCase):
-    """合併後核合進去的就是跑過的（#4101 決議第 2 條）。核完到合併之間有人手動合了別的 PR 時，只能事後發現、補跑。"""
-
     def assert_untested(self, gh: FakeGh) -> None:
         result = make(gh).process(7)
         self.assertTrue(result.startswith('failed:'), result)
@@ -587,8 +581,6 @@ NOTES_OK = """
 
 
 class Notes(unittest.TestCase):
-    """判定的 NOTES 每一條都要結案（#4101 決議第 4 條，格式見 worker.md）。"""
-
     def test_closed_notes_pass(self) -> None:
         self.assertEqual(notes_problems(NOTES_OK, 'PASS+NOTES'), [])
 

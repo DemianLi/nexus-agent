@@ -9,8 +9,8 @@
 - 同時活躍的 job 峰值在上限之內（ci.yml 檔頭的算式）；
 - 輕的模式的 plan 永遠不被跳過、讀得到 develop-cache.yml 存的快取；只改 PR 內文不重跑 gate，例外是 develop → main 與清外部對照的 PR（#2090、#3125）；
 - test-harness 與 native agent loop 各自的四片讀同一份耗時（兩者分開存）、排隊的完整一輪各片上傳自己那一份、develop-cache.yml 收進 develop 的快取（#2093、#2498、#4101）；
-- sandbox-spawner 只在動到它、動到 CI、排隊的完整一輪時跑，不准自我跳過，出貨的建置不帶 test-hooks（#1946）；
-- web 的真瀏覽器 e2e 只在排隊的完整一輪跑，是自己 build 的獨立 job，不在 static 裡（#1602、#2517）；
+- sandbox-spawner 只在動到它、動到 CI、完整一輪時跑，不准自我跳過，出貨的建置不帶 test-hooks（#1946）；
+- web 的真瀏覽器 e2e 只在完整一輪跑，是自己 build 的獨立 job，不在 static 裡（#1602、#2517）；
 - 輕的模式 plan 成功、rust 為 false、其餘全是 skipped 時 gate 不起 job，條件涵蓋 gate 的每一個 needs；plan 也寫輕的模式的摘要（#2334）；
 - setup 的 node_modules 快取：只接受完全命中、鍵涵蓋影響內容的檔、存取同一組路徑、只有 develop-cache.yml 存（#2334、#4101）；
 - 排隊的完整一輪（post-merge.yml）只能 dispatch、不存快取；develop-cache.yml 在 develop 上存快取、收耗時、跑視覺差異（#4101）。
@@ -484,7 +484,7 @@ class Budget(unittest.TestCase):
         # 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate：中間那一段都只在全跑時跑，gate 等 plan 跑完才開始，同時只有 1 個。
         self.assertEqual(jobs['sandbox-spawner']['needs'], 'plan')
         self.assertIn('sandbox-spawner', jobs['gate']['needs'])
-        # sandbox-spawner-arm64、e2e-single、e2e-native 與 e2e-per-thread 只在排隊的完整一輪跑，功能 PR 上不跑。
+        # sandbox-spawner-arm64、e2e-single、e2e-native 與 e2e-per-thread 只在完整一輪跑，功能 PR 上不跑。
         # e2e-native 的 if 另外帶 `!cancelled()`（理由見 E2eNative），也要 `inputs.full`。
         post_merge_only = ('sandbox-spawner-arm64', 'e2e-single', 'e2e-per-thread')
         for name in post_merge_only:
@@ -497,7 +497,6 @@ class Budget(unittest.TestCase):
         sharded = len(jobs['test-light']['strategy']['matrix']['include'])
         post_merge = load(POST_MERGE)['jobs']
         native = post_merge['native-loop']['strategy']['matrix']['shard']
-        # 跟 full 同時跑的只有 native-loop：查耗時的 job 在它之前、report 在兩者之後。
         self.assertEqual(post_merge['native-loop']['needs'], 'native-durations')
         self.assertNotIn('needs', post_merge['native-durations'])
         self.assertEqual(post_merge['report']['needs'], ['full', 'native-loop'])
@@ -806,7 +805,6 @@ class PostMerge(unittest.TestCase):
                 self.assertEqual(self.wf['permissions'].get(scope), level)
 
     def test_report_turns_red_with_the_run(self) -> None:
-        """排隊合併看整輪的結論：full 或 native 任一邊不是 success，整輪就要紅。input 經環境變數傳。"""
         report = self.wf['jobs']['report']
         self.assertEqual(report['needs'], ['full', 'native-loop'])
         self.assertEqual(report['if'], 'always()')
@@ -829,7 +827,7 @@ class PostMerge(unittest.TestCase):
         self.assertIn('--shard="${{ matrix.shard }}/4"', run)
 
 class DevelopCache(unittest.TestCase):
-    """develop 的快取（#4101）：測試在合併前跑過，develop 上只存快取、收耗時、跑視覺差異。PR 上沒有它，改錯了只有這組測試會紅。"""
+    """develop-cache.yml 不在 PR 上跑，改錯了只有這組測試會紅。"""
 
     def setUp(self) -> None:
         self.wf = load(DEVELOP_CACHE)
@@ -1337,7 +1335,7 @@ class Mode(unittest.TestCase):
 
 
 class WebE2e(unittest.TestCase):
-    """真瀏覽器 e2e（#1602）只在排隊的完整一輪跑：沒有 `if` 就進了 PR 的全跑，排到 build 前面就開不到 dist。
+    """真瀏覽器 e2e（#1602）只在完整一輪跑：沒有 `if` 就進了 PR 的全跑，排到 build 前面就開不到 dist。
     它是跟 static 平行的獨立 job（#2517）：放進 static 就跟護欄依序跑，static 成了整輪最長的那一段。"""
 
     def setUp(self) -> None:
@@ -1388,7 +1386,6 @@ class TypecheckCache(unittest.TestCase):
         )
 
     def test_only_develop_cache_saves(self) -> None:
-        """ci.yml 不存：排隊的完整一輪跑在 PR 的分支上，存進的快取別的 PR 讀不到。"""
         self.assertNotIn('if', self.save)
         self.assertTrue(self.save['uses'].startswith('actions/cache/save@'))
         self.assertEqual(self.save['with']['key'], 'typecheck-${{ github.sha }}')
@@ -1398,7 +1395,6 @@ class TypecheckCache(unittest.TestCase):
                     self.assertFalse(str(step.get('uses', '')).startswith('actions/cache/save@'))
 
     def test_develop_cache_checks_like_the_full_layer(self) -> None:
-        """存下來的 buildinfo 要跟全跑查的是同一組套件；從零查，不先讀快取。"""
         ci_run = next(s['run'] for s in self.typecheck['steps'] if s.get('name') == 'Typecheck')
         names = [s.get('name') or s.get('uses') for s in self.cache_job['steps']]
         self.assertEqual(self.cache_job['steps'][names.index('Typecheck')]['run'], ci_run)
@@ -1493,7 +1489,6 @@ class HarnessDurations(unittest.TestCase):
         self.assertIn('sequence: { sequencer: DurationSequencer }', config)
 
     def test_only_the_queue_full_run_uploads_its_own_shard(self) -> None:
-        """排隊的完整一輪上傳、develop-cache.yml 收（見 `DevelopCache`）。"""
         for step in (self.collect, self.upload):
             self.assertEqual(step['if'], 'inputs.full && !cancelled()')
         self.assertEqual(self.upload['with']['path'], self.path('${{ matrix.shard }}'))
@@ -1570,7 +1565,6 @@ class NativeDurations(unittest.TestCase):
         self.assertEqual(self.native['strategy']['matrix']['shard'], list(self.SHARDS))
 
     def test_a_failed_upload_does_not_turn_the_shard_red(self) -> None:
-        """同 `HarnessDurations`：傳不上去不讓這一片紅，測試那一步照樣擋。"""
         self.assertIs(self.upload.get('continue-on-error'), True)
         self.assertNotIn('continue-on-error', self.test)
 
