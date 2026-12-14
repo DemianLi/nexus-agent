@@ -369,12 +369,13 @@ class TestLight(unittest.TestCase):
 
     def run_step(self, step: dict, tests: str) -> int:
         """拿假的 pnpm 跑 test-light 的 Test 那一步。"""
-        tmp = Path(tempfile.mkdtemp())
-        fake = tmp / 'pnpm'
-        fake.write_text('#!/bin/sh\nexit 0\n')
-        fake.chmod(0o755)
-        env = {**os.environ, 'TESTS': tests, 'RUNNER_TEMP': str(tmp), 'PATH': f'{tmp}:{os.environ["PATH"]}'}
-        return subprocess.run(['bash', '-c', step['run']], env=env, cwd=ROOT, capture_output=True).returncode
+        with tempfile.TemporaryDirectory() as name:
+            tmp = Path(name)
+            fake = tmp / 'pnpm'
+            fake.write_text('#!/bin/sh\nexit 0\n')
+            fake.chmod(0o755)
+            env = {**os.environ, 'TESTS': tests, 'RUNNER_TEMP': str(tmp), 'PATH': f'{tmp}:{os.environ["PATH"]}'}
+            return subprocess.run(['bash', '-c', step['run']], env=env, cwd=ROOT, capture_output=True).returncode
 
     def test_plan_leaves_the_tests_to_it_when_sharded(self) -> None:
         step = next(s for s in self.ci['jobs']['plan']['steps'] if s.get('name') == '型別檢查、format、lint、測試')
@@ -383,8 +384,8 @@ class TestLight(unittest.TestCase):
         start = run.index('tests() {')
         tests = run[start:run.index('\n}\n', start) + 3]
         for sharded, ran in (('true', False), ('false', True)):
-            with self.subTest(sharded=sharded):
-                tmp = Path(tempfile.mkdtemp())
+            with self.subTest(sharded=sharded), tempfile.TemporaryDirectory() as name:
+                tmp = Path(name)
                 (tmp / 'light').mkdir()
                 (tmp / 'light' / 'tests.tsv').write_text('harness/apps/harness\tsrc/a.test.ts\n')
                 script = tmp / '.github' / 'scripts' / 'per_dir.sh'
