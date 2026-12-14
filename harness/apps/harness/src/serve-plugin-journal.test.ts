@@ -254,3 +254,9 @@ describe('列從紀錄導出', () => {
     expect(after.filter((name) => !before.includes(name))).toEqual([]);
   }, 60000);
 });
+
+describe('演練 #4101 第 2 條：只在完整一輪的 e2e-per-thread 紅', () => {
+  it('這一輪跑的是 single', () => {
+    expect(PROCESS_MODEL_UNDER_TEST).toBe('single');
+  });
+});
