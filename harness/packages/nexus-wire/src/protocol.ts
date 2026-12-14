@@ -355,9 +355,10 @@ export const STEER_UNAVAILABLE = 'steer_unavailable';
  * - `subagent.send` ＝ 瀏覽器端的 `prompt`：**人**對那個子代理說一句話。模型看到的是原文，**沒有**
  *   `Agent … sent a message:` 前綴（那是 agent 轉的才有）。對方跑著且這一輪還收插話：下一步領走；閒著、或已被中止／收尾：
  *   開下一輪；已結算而並存名額滿了：{@link SUBAGENT_AT_CAPACITY}。
- * - `subagent.interrupt` ＝ `interruptByParent`：只停它**當下那一輪**，不等停穩，**不連帶 root**（root 的 `run.cancel`
- *   也不連帶它）。被它中斷而排著的輪次不丟，等下一次 `subagent.send` 喚醒。不認得的編號、沒在跑的：**被接受的 no-op**
- *   （dsh 明寫，也不讓呼叫端靠回應試探編號）。
+ * - `subagent.interrupt` ＝ `interruptByParent`：停它**當下那一輪**，或已派出、還沒起跑的下一輪，不等停穩，**不連帶
+ *   root**（root 的 `run.cancel` 也不連帶它）。排著還沒領走的輪次不丟，但暫停到下一次送話（`subagent.send` 或父代理的
+ *   `send_message`）。冷的子代理正在接回、有話等著投遞時也停得住，那些話接回後排著不開跑。不認得的編號、沒有可停的
+ *   （已結算、已暫停而沒在跑、接回期間沒有話在等）：**被接受的 no-op**（dsh 明寫，也不讓呼叫端靠回應試探編號）。
  *
  * `subagent.send` 的話跟 `run.start` 同一道准入：serve 是 `--agent-loop native`
  * 時太大的回 `invalid_argument`（`message-too-large: …`），排在找編號之前；`langgraph` 照收，閒著的子代理收到話開新的一輪，由那一輪開頭搬到

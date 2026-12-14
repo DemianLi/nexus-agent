@@ -411,6 +411,21 @@ describe('叫醒閒著的（#1271）', () => {
     expect(input().disabled).toBe(false);
   });
 
+  it('受理之後、快照翻面之前按停（#4077）：馬上解開送出鈕，不等十秒', async () => {
+    const { client } = fakeClient();
+    const view = render(<Harness client={client} status={{ 'bg-1': 'idle' }} />);
+    open();
+    fireEvent.change(input(), { target: { value: '嗨' } });
+    fireEvent.submit(input().closest('form')!);
+    await waitFor(() => expect(document.querySelector('[data-subagent-echo]')).not.toBeNull());
+    const snapshotPending: Status = null;
+    view.rerender(<Harness client={client} status={snapshotPending} />);
+    expect(sendButton().textContent).toContain('送出中…');
+    fireEvent.click(stopButton());
+    expect(sendButton().textContent).not.toContain('送出中');
+    expect(input().disabled).toBe(false);
+  });
+
   it('叫醒被拒：不進入等待，話留著', async () => {
     const { client } = fakeClient({
       subagentSend: vi.fn(async () => refused('subagent_at_capacity')),

@@ -100,7 +100,7 @@ export const SUBAGENT_TOOL_NAME = 'subagent';
 export const LIST_AGENTS_TOOL_NAME = 'list_agents';
 /** 列出授權清單裡的模型。 */
 export const LIST_SUBAGENT_MODELS_TOOL_NAME = 'list_subagent_models';
-/** 只停一個背景子代理當下那一輪。 */
+/** 停一個背景子代理當下那一輪，或已派出、還沒起跑的下一輪。 */
 export const INTERRUPT_AGENT_TOOL_NAME = 'interrupt_agent';
 /** 對背景子代理追加指示。 */
 export const SEND_MESSAGE_TOOL_NAME = 'send_message';

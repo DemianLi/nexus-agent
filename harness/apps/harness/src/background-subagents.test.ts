@@ -1235,6 +1235,16 @@ describe('載體本身（假 agent）', () => {
       while (seen.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
     };
 
+    it('派出了還沒起跑就按停（#4065）：推出去的最後一份是 idle', async () => {
+      const { agent } = fakeAgent();
+      const { host, seen } = withStatus(agent);
+      const first = host.start({ subagent: 'worker', text: 'A1' });
+      expect(host.interrupt(first.runId)).toBe(true);
+      await settle();
+      expect(seen.at(-1)).toBe(`${first.runId}:idle`);
+      await host.close();
+    });
+
     it('接上的當下先送一份空的；派出去是 running，做完是 idle；沒變的不重送', async () => {
       const hold = gate();
       const { agent } = fakeAgent(async () => hold.opened);
