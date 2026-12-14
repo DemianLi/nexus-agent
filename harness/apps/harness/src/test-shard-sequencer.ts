@@ -2,8 +2,8 @@
  * harness 測試的分片與排序看上一輪的耗時。
  *
  * vitest 的 `--shard` 照檔名雜湊切、不看耗時，兩片不均；它自己排序時會看結果快取（`results.json`），但 CI 每次都是乾淨的，
- * 沒有快取就退回看檔案大小。這裡讀 {@link DURATIONS_DIR_ENV} 指到的目錄裡的 `results.json`（vitest 自己寫的格式，合併後那一輪各片存一份，
- * 見 `.github/workflows/ci.yml` 的 test-harness），用來：
+ * 沒有快取就退回看檔案大小。這裡讀 {@link DURATIONS_DIR_ENV} 指到的目錄裡的 `results.json`（vitest 自己寫的格式，排隊的完整一輪各片上傳一份、
+ * `develop-cache.yml` 存成 develop 的快取，見 `.github/workflows/ci.yml` 的 test-harness），用來：
  *
  * - **分片**：耗時由長到短，每個檔放進目前合計最少的那一片。兩片讀同一份資料、跑同一個算法，所以切法一致。
  * - **排序**：片內由長到短，最慢的檔先開跑，不會壓在最後拖長整片。

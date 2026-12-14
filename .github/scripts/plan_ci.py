@@ -6,7 +6,7 @@
     plan_ci.py light <dir>     輕的模式：讀 changed.txt，把要型別檢查的套件、要 format、lint、測試的檔寫進 <dir>
 
 功能分支 → develop 的 PR 走輕的模式，只有動到 CI 自己時全跑；`develop → main` 的 PR、`main` 的 push、
-合併後完整一輪一律全跑（#2088 決議第 5、15 條）。
+排隊的完整一輪一律全跑（#2088 決議第 5、15 條）。
 """
 
 from __future__ import annotations
@@ -73,10 +73,10 @@ FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions)/')
 
 
 # 沙箱 spawner 的 Rust（#1946）在這幾種情況編：動到它、TS 那一側的接縫與 client（含 `nexus-host-bridge`：per-thread 整合測試的對話行程用它連真的 nexus-host）、CI 自己、packed-install 要跑的一輪（包裡的 spawner 是 sandbox-spawner
-# 那個 job 編的；`plan()` 讓 `pack` 帶上 `rust`）、合併後完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
+# 那個 job 編的；`plan()` 讓 `pack` 帶上 `rust`）、排隊的完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
 # per-thread 行程模型（#2341）在 TS 那一側的檔也算接縫（清單見下面 regex 的最後一行）：sandbox-spawner 那個 job 拿同一個 crate 編出的監督行程
 # 跑 `per-thread.integration.test.ts`。serve.ts 與 wire-handler.ts 刻意不算：這兩支常被碰到（量測：2026-11-07 往前 30 天，origin/develop 上碰
-# apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等合併後完整一輪才測得到。
+# apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等排隊的完整一輪才測得到。
 _COMPOSITION_TS = (
     r'^packages/nexus-sdk/src/v2\.ts$'
     r'|^apps/harness/src/(kernel-\S*|pair-leaf\S*|cli-composition\S*|plugin-tree)\.'
@@ -111,7 +111,7 @@ PACK_RE = re.compile(
 
 
 def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False) -> dict[str, str]:
-    """`force_full` 是合併後完整一輪（`post-merge.yml` 呼叫 ci.yml 時帶 `full: true`）：不看異動，一律全跑。"""
+    """`force_full` 是完整一輪（`post-merge.yml` 呼叫 ci.yml 時帶 `full: true`）：不看異動，一律全跑。"""
     unrecognized = any(unknown_source(p) for p in changed)
     changed = [canonical(p) for p in changed]
     feature_pr = event == 'pull_request' and base_ref == 'develop'

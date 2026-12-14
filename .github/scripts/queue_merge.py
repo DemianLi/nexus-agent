@@ -1,17 +1,27 @@
-"""排隊合併（#3194）：掛了 `queue` 標籤的 PR，一次一張，核對完才用 `--match-head-commit` squash 合進它的 base。
+"""排隊合併（#3194、#4101）：掛了 `queue` 標籤的 PR，一次一張，對「合進去之後的那棵樹」跑完完整 CI、綠了才用 `--match-head-commit` squash 合進它的 base。
 
-    queue_merge.py            PR 號碼小的先，處理掛著標籤、base 是 develop 的 PR；跑滿 240 分鐘就不再開始新的一張
+    queue_merge.py            PR 號碼小的先，處理掛著標籤、base 是 develop 的 PR；跑滿 190 分鐘就不再開始新的一張
     queue_merge.py <PR 號碼>   只處理這一張
 
-每張 PR 都要核對下面幾項，任何一項不過就拿掉標籤、在 PR 上留言說原因，交回 engineer：
+每張 PR 依序核對，任何一項不過就拿掉標籤、在 PR 上留言說原因，交回 engineer：
   1. 沒有落後 base。不自己同步。
   2. 最新的判定（作者是 OWNER、MEMBER 或 COLLABORATOR、帶 `verdict:` 行的最新一則留言）是 PASS 或 PASS+NOTES，
      帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。
-  3. `gate` 綠（SUCCESS，或 plan 成功時的 SKIPPED）。等的時候 head 變了也退回。
-  4. 合併前再核對一次 head、判定、落後與 patch-id（等 gate 期間出現新的 FAIL 也退回），然後 `gh pr merge --squash --match-head-commit <SHA>`。
+  3. 判定的 NOTES（一到三級、文字是 NOTES（不分大小寫）的標題，到下一個一到三級標題為止；code block 裡的不算，沒關上的 code block 也退回）
+     每一條都結案：頂層 `- `、`* `、`+ ` 項目的第一行結尾是 `→ FAIL`、`→ #<卡號>` 或 `不處理：<理由>`；
+     PASS 的判定裡不能有 `→ FAIL`。
+  4. `gate` 綠（SUCCESS，或 plan 成功時的 SKIPPED）。等的時候 head 變了也退回。
+  5. 候選：PR 不落後 base，所以「base 的 tip 加上 PR 的 squash」那棵樹就是 PR head 的樹。記下 base 的 tip、head 與 head 的 tree，
+     並核 GitHub 的測試合併 commit（`merge_commit_sha`）父親是 [base tip, head]、tree 等於 head 的 tree。
+  6. 在 PR 的分支上 dispatch post-merge.yml（完整 CI：ci.yml 全跑加 native agent loop）並等它跑完。期間 PR 關了、head 變了
+     或 base 前進了，就取消那一輪並退回；紅了退回，留言附 run 與紅的 job。
+  7. 合併前再核一次 1、2、3、5（gate 不再等；base 的 tip 仍是候選那一個、測試合併 commit 的 tree 仍是跑過的 tree），然後
+     `gh pr merge --squash --match-head-commit <SHA>`。
+  8. 合併後核合併 commit 的父親是候選的 base tip、tree 是跑過的 tree。不同（核完到合併之間有人手動合了別的 PR）就整輪失敗、
+     在 PR 留言，並對 base dispatch 一次完整 CI，讓實際合進去的樹也跑過。
 核對與合併途中 gh 失敗也一樣拿掉標籤並留言。退回本身失敗就記為 failed，繼續下一張，整輪以非零結束。
 列不出排隊的 PR 時沒有對象可以退回，整輪失敗並在輸出寫明原因。
-合併成功後 dispatch post-merge.yml：GITHUB_TOKEN 做的合併不會觸發 push 事件，合併後那一輪要靠這一步補上。
+合併後第 8 項核過，才對 base dispatch develop-cache.yml（存給 PR 輕模式讀的快取、收完整 CI 那一輪的耗時）：GITHUB_TOKEN 做的合併不會觸發 push 事件。
 
 權限只靠 workflow 的 GITHUB_TOKEN，不繞過 ruleset：合併不過就是退回。
 """
@@ -28,17 +38,31 @@ from typing import Callable
 
 LABEL = 'queue'
 BASE = 'develop'
+FULL_CI = 'post-merge.yml'
+CACHE_RUN = 'develop-cache.yml'
 POLL_SECONDS = 30
 GATE_TIMEOUT_SECONDS = 60 * 60
-RUN_BUDGET_SECONDS = 240 * 60
+MERGE_REF_TIMEOUT_SECONDS = 5 * 60
+CI_TIMEOUT_SECONDS = 90 * 60
+PR_WORST_SECONDS = GATE_TIMEOUT_SECONDS + 2 * MERGE_REF_TIMEOUT_SECONDS + CI_TIMEOUT_SECONDS
+RUN_BUDGET_SECONDS = 190 * 60
 TRUSTED_AUTHORS = frozenset({'OWNER', 'MEMBER', 'COLLABORATOR'})
 PATCH_ID_RE = re.compile(r'^patch-id:\s*([0-9a-f]{40})\s*$', re.MULTILINE)
 VERDICT_RE = re.compile(r'^verdict:\s*(PASS\+NOTES|PASS|FAIL)\s*$', re.MULTILINE)
+FENCE_RE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
+HEADING_RE = re.compile(r'^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$')
+NOTE_ITEM_RE = re.compile(r'^[-*+] ')
+NOTE_CLOSED_RE = re.compile(r'(→ FAIL|→ #\d+|不處理：\S.*)$')
+RED_JOB_CONCLUSIONS = frozenset({'failure', 'cancelled', 'timed_out', 'action_required', 'startup_failure'})
 
 Gh = Callable[[list[str]], str]
 
 
 class Returned(Exception):
+    pass
+
+
+class MergedUntested(Exception):
     pass
 
 
@@ -58,17 +82,50 @@ def patch_id_cli(repo: str, number: int) -> str | None:
     return out.stdout.split()[0] if out.returncode == 0 and out.stdout.split() else None
 
 
-def verdict_of(comments: list[dict]) -> tuple[str, str | None] | None:
+def verdict_comment(comments: list[dict]) -> dict | None:
     for comment in reversed(comments):
-        if comment.get('authorAssociation') not in TRUSTED_AUTHORS:
-            continue
-        body = comment.get('body', '')
-        word = VERDICT_RE.findall(body)
-        if not word:
-            continue
-        found = PATCH_ID_RE.findall(body)
-        return word[-1], (found[-1] if found else None)
+        if comment.get('authorAssociation') in TRUSTED_AUTHORS and VERDICT_RE.search(comment.get('body', '')):
+            return comment
     return None
+
+
+def verdict_of(comments: list[dict]) -> tuple[str, str | None] | None:
+    comment = verdict_comment(comments)
+    if comment is None:
+        return None
+    body = comment.get('body', '')
+    found = PATCH_ID_RE.findall(body)
+    return VERDICT_RE.findall(body)[-1], (found[-1] if found else None)
+
+
+def notes_problems(body: str, word: str) -> list[str]:
+    problems: list[str] = []
+    fence: str | None = None
+    in_notes = False
+    for line in body.splitlines():
+        found = FENCE_RE.match(line)
+        if fence is not None:
+            if found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence) and not line[found.end():].strip():
+                fence = None
+            continue
+        if found:
+            fence = found.group(1)
+            continue
+        heading = HEADING_RE.match(line)
+        if heading and len(heading.group(1)) <= 3:
+            in_notes = heading.group(2).strip().upper() == 'NOTES'
+            continue
+        if not in_notes or not NOTE_ITEM_RE.match(line):
+            continue
+        first = line.rstrip()
+        mark = NOTE_CLOSED_RE.search(first)
+        if mark is None:
+            problems.append(f'沒有結案標記：`{first}`')
+        elif mark.group(1) == '→ FAIL' and word != 'FAIL':
+            problems.append(f'判定是 {word}，這一條卻標 `→ FAIL`：`{first}`')
+    if fence is not None:
+        problems.append(f'有一個 `{fence}` 開的 code block 沒關上，讀不準 NOTES 在哪裡')
+    return problems
 
 
 def gate_state(rollup: list[dict]) -> str:
@@ -106,6 +163,8 @@ class Queue:
         clock: Callable[[], float] = time.monotonic,
         timeout: float = GATE_TIMEOUT_SECONDS,
         budget: float = RUN_BUDGET_SECONDS,
+        merge_ref_timeout: float = MERGE_REF_TIMEOUT_SECONDS,
+        ci_timeout: float = CI_TIMEOUT_SECONDS,
     ) -> None:
         self.repo = repo
         self.gh = gh
@@ -114,19 +173,33 @@ class Queue:
         self.clock = clock
         self.timeout = timeout
         self.budget = budget
+        self.merge_ref_timeout = merge_ref_timeout
+        self.ci_timeout = ci_timeout
         self.fatal: str | None = None
 
     def view(self, number: int) -> dict:
-        fields = 'state,headRefOid,baseRefName,labels,comments,statusCheckRollup'
+        fields = 'state,headRefOid,headRefName,baseRefName,labels,comments,statusCheckRollup'
         return json.loads(self.gh(['pr', 'view', str(number), '--repo', self.repo, '--json', fields]))
+
+    def api(self, path: str, jq: str) -> str:
+        return self.gh(['api', f'repos/{self.repo}/{path}', '--jq', jq]).strip()
 
     def queued(self) -> list[int]:
         out = self.gh(['pr', 'list', '--repo', self.repo, '--label', LABEL, '--base', BASE, '--state', 'open', '--json', 'number', '--limit', '100'])
         return sorted(item['number'] for item in json.loads(out))
 
     def behind(self, base: str, head: str) -> int:
-        out = self.gh(['api', f'repos/{self.repo}/compare/{base}...{head}', '--jq', '.behind_by'])
-        return int(out.strip())
+        return int(self.api(f'compare/{base}...{head}', '.behind_by'))
+
+    def tip(self, base: str) -> str:
+        return self.api(f'git/ref/heads/{base}', '.object.sha')
+
+    def commit(self, sha: str) -> tuple[str, list[str]]:
+        found = json.loads(self.api(f'git/commits/{sha}', '{tree: .tree.sha, parents: [.parents[].sha]}'))
+        return found['tree'], found['parents']
+
+    def merge_commit_sha(self, number: int) -> str:
+        return self.api(f'pulls/{number}', '.merge_commit_sha // ""')
 
     def check_current(self, number: int, pr: dict, recorded: str) -> None:
         head = pr['headRefOid']
@@ -143,12 +216,20 @@ class Queue:
         if pr['headRefOid'] != head:
             raise Returned(f'head 從 {head} 變成 {pr["headRefOid"]}，要重判。')
 
+    def require_open(self, pr: dict) -> None:
+        if pr['state'] != 'OPEN':
+            raise Returned(f'PR 已經是 {pr["state"]}。')
+
+    def require_base(self, base: str, sha: str) -> None:
+        now = self.tip(base)
+        if now != sha:
+            raise Returned(f'{base} 從候選的 {sha} 前進到 {now}，跑過的樹不再是合進去的樹。在本機同步後 push，再排一次。')
+
     def wait_for_gate(self, number: int, head: str) -> None:
         deadline = self.clock() + self.timeout
         while True:
             pr = self.view(number)
-            if pr['state'] != 'OPEN':
-                raise Returned(f'PR 已經是 {pr["state"]}。')
+            self.require_open(pr)
             self.require_head(pr, head)
             state = gate_state(pr['statusCheckRollup'])
             if state == 'ok':
@@ -160,30 +241,95 @@ class Queue:
             self.sleep(POLL_SECONDS)
 
     def read_verdict(self, pr: dict) -> tuple[str, str]:
+        comment = verdict_comment(pr['comments'])
         verdict = verdict_of(pr['comments'])
-        if verdict is None:
+        if comment is None or verdict is None:
             raise Returned('PR 上沒有可信作者貼的、帶 `verdict:` 行的 verifier 判定。')
         if verdict[0] == 'FAIL':
             raise Returned('最新的判定不是 PASS 或 PASS+NOTES。')
         if verdict[1] is None:
             raise Returned('最新的判定沒有 `patch-id:` 行。')
+        problems = notes_problems(comment.get('body', ''), verdict[0])
+        if problems:
+            raise Returned('判定的 NOTES 沒有全部結案：\n' + '\n'.join(f'- {p}' for p in problems))
         return verdict[0], verdict[1]
+
+    def check_merge_ref(self, number: int, base_sha: str, head: str, tree: str) -> None:
+        """GitHub 重算測試合併 commit 有延遲，所以輪詢到對上或逾時。"""
+        deadline = self.clock() + self.merge_ref_timeout
+        while True:
+            sha = self.merge_commit_sha(number)
+            if sha:
+                merged_tree, parents = self.commit(sha)
+                if parents == [base_sha, head]:
+                    if merged_tree != tree:
+                        raise Returned(f'GitHub 的測試合併 commit {sha} 的 tree 是 {merged_tree}，不是候選的 {tree}。')
+                    return
+            if self.clock() >= deadline:
+                raise Returned(f'等了 {int(self.merge_ref_timeout // 60)} 分鐘，GitHub 的測試合併 commit 還不是 {base_sha} 加 {head}。')
+            self.sleep(POLL_SECONDS)
+
+    def runs(self, ref: str) -> list[dict]:
+        out = self.gh(['run', 'list', '--repo', self.repo, '--workflow', FULL_CI, '--branch', ref, '--event', 'workflow_dispatch', '--json', 'databaseId,headSha', '--limit', '50'])
+        return json.loads(out)
+
+    def run_full_ci(self, number: int, ref: str, head: str, base: str, base_sha: str) -> int:
+        """`gh workflow run` 只在拿得到時才回 run 的網址，所以用「dispatch 前沒有、headSha 是 head」認出這一輪。"""
+        before = {run['databaseId'] for run in self.runs(ref)}
+        self.gh(['workflow', 'run', FULL_CI, '--repo', self.repo, '--ref', ref, '-f', f'pr={number}'])
+        deadline = self.clock() + self.ci_timeout
+        run_id: int | None = None
+        while True:
+            self.sleep(POLL_SECONDS)
+            if run_id is None:
+                fresh = [run['databaseId'] for run in self.runs(ref) if run['databaseId'] not in before and run['headSha'] == head]
+                run_id = min(fresh) if fresh else None
+            try:
+                pr = self.view(number)
+                self.require_open(pr)
+                self.require_head(pr, head)
+                self.require_base(base, base_sha)
+            except Returned:
+                if run_id is not None:
+                    self.gh(['run', 'cancel', str(run_id), '--repo', self.repo])
+                raise
+            if run_id is not None:
+                run = json.loads(self.gh(['run', 'view', str(run_id), '--repo', self.repo, '--json', 'status,conclusion,jobs,url']))
+                if run['status'] == 'completed':
+                    if run['conclusion'] == 'success':
+                        return run_id
+                    red = [job['name'] for job in run.get('jobs', []) if job.get('conclusion') in RED_JOB_CONCLUSIONS]
+                    raise Returned(f'完整 CI 是 {run["conclusion"]}：{run.get("url", run_id)}\n紅的 job：{"、".join(red) or "（讀不到）"}')
+            if self.clock() >= deadline:
+                if run_id is not None:
+                    self.gh(['run', 'cancel', str(run_id), '--repo', self.repo])
+                where = f'run {run_id}' if run_id is not None else '（dispatch 之後一直找不到那一輪）'
+                raise Returned(f'等了 {int(self.ci_timeout // 60)} 分鐘完整 CI 還沒跑完：{where}。')
 
     def process(self, number: int) -> str:
         try:
             pr = self.view(number)
             if pr['state'] != 'OPEN' or LABEL not in [label['name'] for label in pr['labels']]:
                 return 'skipped'
-            if pr['baseRefName'] != BASE:
-                raise Returned(f'base 是 {pr["baseRefName"]}，排隊合併只合進 {BASE}。')
+            base = pr['baseRefName']
+            if base != BASE:
+                raise Returned(f'base 是 {base}，排隊合併只合進 {BASE}。')
             _, recorded = self.read_verdict(pr)
             head = pr['headRefOid']
             self.check_current(number, pr, recorded)
             self.wait_for_gate(number, head)
+            base_sha = self.tip(base)
+            self.check_current(number, pr, recorded)
+            tree, _ = self.commit(head)
+            self.check_merge_ref(number, base_sha, head, tree)
+            run_id = self.run_full_ci(number, pr['headRefName'], head, base, base_sha)
             pr = self.view(number)
+            self.require_open(pr)
             self.require_head(pr, head)
             _, recorded = self.read_verdict(pr)
             self.check_current(number, pr, recorded)
+            self.require_base(base, base_sha)
+            self.check_merge_ref(number, base_sha, head, tree)
             try:
                 self.gh(['pr', 'merge', str(number), '--repo', self.repo, '--squash', '--match-head-commit', head])
             except RuntimeError as error:
@@ -197,10 +343,33 @@ class Queue:
             self.return_to_engineer(number, f'排隊合併自己出錯：{error}')
             return f'returned: {error}'
         try:
-            self.gh(['workflow', 'run', 'post-merge.yml', '--repo', self.repo, '--ref', pr['baseRefName']])
+            self.verify_merged(number, base_sha, tree)
+        except MergedUntested as problem:
+            return f'failed: {problem}'
+        try:
+            self.gh(['workflow', 'run', CACHE_RUN, '--repo', self.repo, '--ref', base, '-f', f'run={run_id}', '-f', f'pr={number}'])
         except RuntimeError as error:
-            self.gh(['pr', 'comment', str(number), '--repo', self.repo, '--body', f'已合併，但補跑 post-merge.yml 失敗，請手動 dispatch：{error}'])
+            self.gh(['pr', 'comment', str(number), '--repo', self.repo, '--body', f'已合併，但 dispatch {CACHE_RUN} 失敗，請手動 dispatch（`-f run={run_id}`）：{error}'])
         return 'merged'
+
+    def verify_merged(self, number: int, base_sha: str, tree: str) -> None:
+        try:
+            sha = self.merge_commit_sha(number)
+            merged_tree, parents = self.commit(sha)
+            problem = None if parents == [base_sha] and merged_tree == tree else (
+                f'合併 commit {sha} 的父親是 {parents}、tree 是 {merged_tree}；跑過完整 CI 的是 {base_sha} 上的 {tree}'
+            )
+        except (RuntimeError, ValueError, KeyError) as error:
+            problem = f'核不了合併 commit：{error}'
+        if problem is None:
+            return
+        try:
+            self.gh(['workflow', 'run', FULL_CI, '--repo', self.repo, '--ref', BASE])
+            rerun = f'已對 {BASE} dispatch {FULL_CI} 補跑完整 CI。'
+        except RuntimeError as error:
+            rerun = f'對 {BASE} dispatch {FULL_CI} 也失敗了，請手動補跑：{error}'
+        self.gh(['pr', 'comment', str(number), '--repo', self.repo, '--body', f'排隊合併：已合併，但合進去的樹不是跑過完整 CI 的那棵。{problem}。{rerun}'])
+        raise MergedUntested(problem)
 
     def return_to_engineer(self, number: int, reason: str) -> None:
         self.gh(['pr', 'edit', str(number), '--repo', self.repo, '--remove-label', LABEL])
@@ -240,7 +409,7 @@ def main(argv: list[str]) -> int:
         return 1
     failed = [number for number, result in results if result.startswith('failed:')]
     if failed:
-        print(f'::error::退回失敗的 PR：{", ".join(f"#{n}" for n in failed)}')
+        print(f'::error::失敗的 PR：{", ".join(f"#{n}" for n in failed)}')
         return 1
     return 0
 

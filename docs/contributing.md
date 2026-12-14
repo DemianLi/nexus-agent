@@ -55,7 +55,7 @@ type：`feat` `fix` `refactor` `perf` `test` `docs` `ci` `chore`，`develop → 
 
 ## 查 e2e 偶發紅
 
-PR 上的 CI 只在動到 web、wire 或 serve 的登入與路由時把整組 e2e 跑一次（[`plan_ci.py`](../.github/scripts/plan_ci.py) 的 `E2E_TRIGGER_RE`），per-thread 與 native 只在合併後完整一輪跑。要在 CI 上重複跑某一支，用手動觸發的 [`e2e-manual.yml`](../.github/workflows/e2e-manual.yml)，不改 `ci.yml`：
+PR 上的 CI 只在動到 web、wire 或 serve 的登入與路由時把整組 e2e 跑一次（[`plan_ci.py`](../.github/scripts/plan_ci.py) 的 `E2E_TRIGGER_RE`），per-thread 與 native 只在完整一輪（[`post-merge.yml`](../.github/workflows/post-merge.yml)，排隊合併在合併前跑）跑。要在 CI 上重複跑某一支，用手動觸發的 [`e2e-manual.yml`](../.github/workflows/e2e-manual.yml)，不改 `ci.yml`：
 
 ```sh
 gh workflow run e2e-manual.yml --ref <分支> -f file=scroll-follow.e2e.ts -f repeat=10
