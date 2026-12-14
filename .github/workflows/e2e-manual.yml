@@ -1,7 +1,5 @@
 name: e2e 手動重跑
 
-# 查 e2e 偶發紅用：對選的分支只跑一支 `web/e2e/` 的檔、重複 N 次，每次的結果在那一輪的摘要。用法見 docs/contributing.md〈查 e2e 偶發紅〉。
-# 只有手動觸發，不在任何 gate 與合併後完整一輪裡。分支用 GitHub 的 ref 選擇（`--ref`），跑的是那條分支上的這支檔。
 run-name: e2e ${{ inputs.file }} × ${{ inputs.repeat }}
 
 on:
@@ -23,8 +21,7 @@ jobs:
   repeat:
     name: 重複跑 e2e
     runs-on: ubuntu-latest
-    # 最多 50 次，寬鬆地防卡死。
-    timeout-minutes: 300
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7
         with:

@@ -1,9 +1,3 @@
-"""對 `web/e2e/` 的一支測試檔重複跑 N 次，給 e2e-manual.yml 查偶發紅用。
-
-`E2E_FILE` 是檔名（例如 `scroll-follow.e2e.ts`），`E2E_REPEAT` 是次數。跑之前要先建好 lib 與 web。
-紅一次不停、跑滿次數；每次的結果印出來，有 `GITHUB_STEP_SUMMARY` 時一併寫進摘要。有任何一次紅就 exit 1。
-"""
-
 from __future__ import annotations
 
 import os
