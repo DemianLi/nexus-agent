@@ -174,7 +174,7 @@ describe('接線：真的 serve 行程的標準輸出（驗收 7）', () => {
     const patch = writePatch(home, '- id: logger-console\n  config:\n    format: json\n');
     const spawned = spawn(
       process.execPath,
-      ['--import', 'tsx', serveEntry, '--port', '0', '--patch', patch],
+      ['--import', 'tsx', serveEntry, '--port', '0', '--process-model', 'single', '--patch', patch],
       {
         cwd: harnessDir,
         env: { ...process.env, [HARNESS_HOME_ENV]: home },

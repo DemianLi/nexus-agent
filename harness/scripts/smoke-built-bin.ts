@@ -10,7 +10,7 @@
  *    產物裡也要留著自己的那一個（[#2657](https://github.com/DemianLi/nexus-agent/issues/2657)）：入口被另一個入口 import 時，打包把它的本體搬進
  *    共用 chunk，入口檔只剩一行 re-export，guard 在 chunk 裡永遠是 false，起起來什麼都不印、以 0 結束。這一條只查檔與 guard，不起行程；
  *    照產物真的起 per-thread 是 `verify-packed-install` 的步驟 7，只在 Linux 跑；
- * 4. **真的把 `nexus-serve --port 0` 起起來**（卡上驗收 1「起得來，印出網址」）：`--version` 在載入設定與插件之前就返回了，
+ * 4. **真的把 `nexus-serve --port 0 --process-model single` 起起來**（卡上驗收 1「起得來，印出網址」）：`--version` 在載入設定與插件之前就返回了，
  *    `#settings/*`、插件裸名解析到 `lib`、`cordis.yml` 與 web dist 的相對路徑都量不到。這一條經符號連結、用假 key 與放在 `/var/tmp` 的暫存 home
  *    （不放 `os.tmpdir()`：那裡有暫存目錄規則會干擾），等印出網址與插件清單，送 `SIGTERM`，要 exit 0；有逾時上限，暫存目錄一律收掉。
  *
@@ -90,7 +90,7 @@ try {
 }
 
 /**
- * 經符號連結用純 node 起 `nexus-serve --port 0`，等到印出網址與插件清單，送 SIGTERM，要 exit 0。
+ * 經符號連結用純 node 起 `nexus-serve --port 0 --process-model single`（出貨清單是 `per-thread`，這裡驗行程內那一種），等到印出網址與插件清單，送 SIGTERM，要 exit 0。
  *
  * @returns 失敗訊息；空陣列代表通過。
  */
@@ -104,7 +104,7 @@ async function smokeServe(): Promise<string[]> {
     mkdirSync(binDir, { recursive: true });
     const link = join(binDir, 'nexus-serve');
     symlinkSync(join(HARNESS, manifest.bin['nexus-serve'] ?? 'lib/serve.js'), link);
-    const child = spawn(process.execPath, [link, '--port', '0'], {
+    const child = spawn(process.execPath, [link, '--port', '0', '--process-model', 'single'], {
       // 假 key：預設是假模型，但 serve 的載入路徑會讀憑證；home 放暫存，不碰真的 ~/.nexus-agent。
       env: { ...env, NEXUS_AGENT_HOME: home, NVIDIA_API_KEY: 'smoke-fake-key' },
       cwd: scratch,

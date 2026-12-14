@@ -522,12 +522,16 @@ export interface LaunchContext {
   /** 解會話日誌的根：組合行程寫日誌用，也是對話行程的寫根之一。 */
   readonly sessionLogRoot?: () => string | undefined;
   readonly agentLoop?: AgentLoopKind;
+  /** 設定列是 `per-thread` 而平台不是 Linux、退回 `single` 時講一行。 */
+  readonly warn?: (line: string) => void;
 }
 
 /**
  * 這次要用哪個模型。
  *
- * @throws 模式是 `per-thread`（旗標或設定列）但不是 Linux；旗標明講 `per-thread` 而疊層或 `process-model` 那一列寫壞了；
+ * 設定列是 `per-thread` 而平台不是 Linux 時退回 `single`（出貨清單寫 `per-thread`，非 Linux 走 `single`）。
+ *
+ * @throws 旗標明講 `per-thread` 但不是 Linux；旗標明講 `per-thread` 而疊層或 `process-model` 那一列寫壞了；
  *   模式是 `per-thread` 而 `thread-capacity` 那一列寫壞了（{@link idleEvictAfterMs}）。
  */
 export function resolveProcessModel(context: LaunchContext): {
@@ -563,6 +567,12 @@ export function resolveProcessModel(context: LaunchContext): {
     // 而 `single` 是 per-thread 起不來時退回的路，不能被這一列擋住。旗標明講 `per-thread` 就在這裡拋，不換成監督行程。
     if (context.flag !== 'per-thread') return { mode: 'single' };
     throw error;
+  }
+  if (context.flag === undefined && setting.mode === 'per-thread' && context.platform !== 'linux') {
+    context.warn?.(
+      `設定列 ${PROCESS_MODEL_ENTRY_NAME} 是 per-thread，但這台是 ${context.platform}，per-thread 只在 Linux 起得來；改走 single`,
+    );
+    return { mode: 'single' };
   }
   const mode = context.flag ?? setting.mode;
   if (mode === 'per-thread' && context.platform !== 'linux') {

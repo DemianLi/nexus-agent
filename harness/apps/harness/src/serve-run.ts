@@ -2937,6 +2937,7 @@ export async function serveMain(): Promise<void> {
         ...(parsed.agentLoop !== undefined && { agentLoop: parsed.agentLoop }),
         env: process.env,
         platform: process.platform,
+        warn: (line) => console.error(line),
         // 解不出來不擋啟動：落盤掛著的話對話行程自己會拋同一個錯。
         sessionLogRoot: () => {
           try {

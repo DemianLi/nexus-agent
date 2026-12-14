@@ -300,8 +300,39 @@ describe('supervisorLaunch 的 modelRequests', () => {
 describe('resolveProcessModel', () => {
   const base = { env: { NEXUS_AGENT_HOME: '/nonexistent-home' }, platform: 'linux' as const };
 
-  it('預設 single', () => {
-    expect(resolveProcessModel({ ...base, argv: [], flag: undefined })).toEqual({ mode: 'single' });
+  it('出貨清單在 Linux 是 per-thread 加組合模式', () => {
+    expect(resolveProcessModel({ ...base, argv: [], flag: undefined })).toMatchObject({
+      mode: 'per-thread',
+      composition: true,
+    });
+  });
+
+  it('非 Linux：設定列是 per-thread 就退回 single 並講一行；設定列是 single 或旗標明講 single 不講', async () => {
+    const lines: string[] = [];
+    const warn = (line: string): void => {
+      lines.push(line);
+    };
+    expect(
+      resolveProcessModel({ ...base, platform: 'darwin', argv: [], flag: undefined, warn }),
+    ).toEqual({ mode: 'single' });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('改走 single');
+
+    lines.length = 0;
+    const single = await patchFile('- id: process-model\n  config:\n    mode: single\n');
+    expect(
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', single],
+        flag: undefined,
+        warn,
+      }),
+    ).toEqual({ mode: 'single' });
+    expect(
+      resolveProcessModel({ ...base, platform: 'darwin', argv: [], flag: 'single', warn }),
+    ).toEqual({ mode: 'single' });
+    expect(lines).toEqual([]);
   });
 
   it('旗標蓋過設定列', async () => {
@@ -319,8 +350,9 @@ describe('resolveProcessModel', () => {
     expect(resolveProcessModel({ ...base, argv, flag: 'per-thread' })).toEqual({
       mode: 'per-thread',
       idleMs: 60_000,
+      composition: true,
     });
-    expect(resolveProcessModel({ ...base, argv, flag: undefined })).toEqual({ mode: 'single' });
+    expect(resolveProcessModel({ ...base, argv, flag: 'single' })).toEqual({ mode: 'single' });
   });
 
   it('per-thread 把 live-model 的模型請求並行上限交給監督行程；沒設、single、寫壞了都沒有', async () => {
@@ -393,7 +425,7 @@ describe('resolveProcessModel', () => {
     expect(() =>
       resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'per-thread' }),
     ).toThrow('#settings/thread-capacity');
-    expect(resolveProcessModel({ ...base, argv: ['--patch', broken], flag: undefined })).toEqual({
+    expect(resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' })).toEqual({
       mode: 'single',
     });
   });

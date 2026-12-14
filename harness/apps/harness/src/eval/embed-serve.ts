@@ -133,6 +133,8 @@ export async function startEmbedServe(
       '--live',
       '--port',
       '0',
+      '--process-model',
+      'single',
       '--workspace',
       ws,
       '--patch',

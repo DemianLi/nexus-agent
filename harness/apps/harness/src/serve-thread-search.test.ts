@@ -192,6 +192,8 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
       serveEntry,
       '--port',
       '0',
+      '--process-model',
+      'single',
       '--session-log',
       root,
       ...(patchFile === undefined ? [] : ['--patch', patchFile]),
