@@ -418,8 +418,8 @@ describe('叫醒閒著的（#1271）', () => {
     fireEvent.change(input(), { target: { value: '嗨' } });
     fireEvent.submit(input().closest('form')!);
     await waitFor(() => expect(document.querySelector('[data-subagent-echo]')).not.toBeNull());
-    // 快照還沒回來（狀態不明）時停止鈕按得到。
-    view.rerender(<Harness client={client} status={null} />);
+    const snapshotPending: Status = null;
+    view.rerender(<Harness client={client} status={snapshotPending} />);
     expect(sendButton().textContent).toContain('送出中…');
     fireEvent.click(stopButton());
     expect(sendButton().textContent).not.toContain('送出中');
