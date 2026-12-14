@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import e2e_repeat
 
@@ -48,6 +49,7 @@ class E2eRepeat(unittest.TestCase):
 
     def test_repeat_bounds(self) -> None:
         self.assertEqual(self.run_main('login.e2e.ts', '50', (0,) * 50), 0)
+        self.assertEqual(len(self.calls), 50)
         for repeat in ('0', '51', '-1', '2.5', '', 'ten', '1_0', '+3', ' 3'):
             with self.subTest(repeat=repeat):
                 self.calls.clear()
@@ -59,9 +61,11 @@ class E2eRepeat(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.root)
         before = sorted(self.root.rglob('*'))
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch('e2e_repeat.open', create=True) as opened, mock.patch('io.open') as path_opened:
             code = e2e_repeat.main(env, root=self.root, run=lambda command, cwd: SimpleNamespace(returncode=0))
         self.assertEqual(code, 0)
+        opened.assert_not_called()
+        path_opened.assert_not_called()
         self.assertEqual(sorted(self.root.rglob('*')), before)
 
     def test_only_a_listed_file(self) -> None:
