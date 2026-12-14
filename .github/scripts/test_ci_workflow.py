@@ -752,7 +752,6 @@ class PostMerge(unittest.TestCase):
         self.ci = load(CI)
 
     def test_only_dispatch_starts_it(self) -> None:
-        """push 觸發會在每個合進來的 commit 上，重跑一次合併前已經跑過的那棵樹。"""
         # PyYAML 把 `on` 讀成 True。
         triggers = self.wf[True]
         self.assertEqual(set(triggers), {'workflow_dispatch'})

@@ -7,7 +7,7 @@
   1. 沒有落後 base。不自己同步。
   2. 最新的判定（作者是 OWNER、MEMBER 或 COLLABORATOR、帶 `verdict:` 行的最新一則留言）是 PASS 或 PASS+NOTES，
      帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。
-  3. 判定的 NOTES（一到三級、文字是 NOTES 的標題，到下一個一到三級標題為止；code block 裡的不算，沒關上的 code block 也退回）
+  3. 判定的 NOTES（一到三級、文字是 NOTES（不分大小寫）的標題，到下一個一到三級標題為止；code block 裡的不算，沒關上的 code block 也退回）
      每一條都結案：頂層 `- `、`* `、`+ ` 項目的第一行結尾是 `→ FAIL`、`→ #<卡號>` 或 `不處理：<理由>`；
      PASS 的判定裡不能有 `→ FAIL`。
   4. `gate` 綠（SUCCESS，或 plan 成功時的 SKIPPED）。等的時候 head 變了也退回。
