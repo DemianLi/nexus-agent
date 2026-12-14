@@ -720,7 +720,9 @@ class E2eManual(unittest.TestCase):
         assert_nothing_named_gate(self, self.wf)
 
     def test_builds_then_repeats_with_inputs_in_env(self) -> None:
-        build, repeat = self.steps[-2], self.steps[-1]
+        checkout, build, repeat = self.steps[0], self.steps[-2], self.steps[-1]
+        self.assertEqual(self.wf['permissions'], {'contents': 'read'})
+        self.assertEqual(checkout['with'], {'persist-credentials': False})
         e2e_build = next(s for s in load(CI)['jobs']['e2e-single']['steps'] if s.get('name') == '建置 lib 與 web')
         self.assertEqual(build['run'], e2e_build['run'])
         self.assertEqual(repeat['run'], 'python3 .github/scripts/e2e_repeat.py')

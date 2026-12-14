@@ -47,11 +47,18 @@ class E2eRepeat(unittest.TestCase):
 
     def test_repeat_bounds(self) -> None:
         self.assertEqual(self.run_main('login.e2e.ts', '50', (0,) * 50), 0)
-        for repeat in ('0', '51', '-1', '2.5', '', 'ten'):
+        for repeat in ('0', '51', '-1', '2.5', '', 'ten', '1_0', '+3', ' 3'):
             with self.subTest(repeat=repeat):
                 self.calls.clear()
                 self.assertEqual(self.run_main('login.e2e.ts', repeat), 2)
                 self.assertEqual(self.calls, [])
+
+    def test_without_summary_file(self) -> None:
+        env = {'E2E_FILE': 'login.e2e.ts', 'E2E_REPEAT': '1'}
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = e2e_repeat.main(env, root=self.root, run=lambda command, cwd: SimpleNamespace(returncode=0))
+        self.assertEqual(code, 0)
+        self.assertFalse(self.summary.exists())
 
     def test_only_a_listed_file(self) -> None:
         for file in ('', 'login', 'e2e', 'serve.ts', '../e2e/login.e2e.ts', 'gone.e2e.ts'):
