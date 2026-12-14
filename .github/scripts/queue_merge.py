@@ -3,6 +3,8 @@
     queue_merge.py            PR 號碼小的先，處理掛著標籤、base 是 develop 的 PR；跑滿 240 分鐘就不再開始新的一張
     queue_merge.py <PR 號碼>   只處理這一張
 
+掛標籤不會自己觸發：掛完要跑 `gh workflow run queue.yml`。
+
 每張 PR 都要核對下面幾項，任何一項不過就拿掉標籤、在 PR 上留言說原因，交回 engineer：
   1. 沒有落後 base。不自己同步。
   2. 最新的判定（作者是 OWNER、MEMBER 或 COLLABORATOR、帶 `verdict:` 行的最新一則留言）是 PASS 或 PASS+NOTES，
@@ -204,7 +206,7 @@ class Queue:
 
     def return_to_engineer(self, number: int, reason: str) -> None:
         self.gh(['pr', 'edit', str(number), '--repo', self.repo, '--remove-label', LABEL])
-        body = f'排隊合併退回：{reason}\n\n標籤已拿掉；在本機同步並重新核對 patch-id（變了就重判），再掛一次 `{LABEL}`。'
+        body = f'排隊合併退回：{reason}\n\n標籤已拿掉；在本機同步並重新核對 patch-id（變了就重判），再掛一次 `{LABEL}`，然後跑 `gh workflow run queue.yml`。'
         self.gh(['pr', 'comment', str(number), '--repo', self.repo, '--body', body])
 
     def drain(self, only: int | None = None) -> list[tuple[int, str]]:
