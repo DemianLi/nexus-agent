@@ -97,6 +97,12 @@ async function activeWithDistance(page: Page, button: Locator): Promise<string> 
   return `${String(active)} dist=${String(await distanceFromBottom(page))}`;
 }
 
+function focusedLabel(page: Page): Promise<string> {
+  return page.evaluate(
+    () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement!.tagName,
+  );
+}
+
 async function expectStaysUp(page: Page): Promise<void> {
   await expect.poll(() => distanceFromBottom(page), SCROLL_SETTLE_TIMEOUT).toBeGreaterThan(300);
   // 拖曳與聚焦帶出的 scroll 事件晚一兩格才到。
@@ -225,13 +231,7 @@ describe('捲到最新的訊息鈕（#3931）', () => {
       await page.keyboard.press('Enter');
       await expect.poll(() => distanceFromBottom(page), SCROLL_SETTLE_TIMEOUT).toBeLessThan(10);
       await shot(page, `scroll-button-pressed-${String(width)}`);
-      measured[width] = {
-        size,
-        focused: await page.evaluate(
-          () =>
-            document.activeElement?.getAttribute('aria-label') ?? document.activeElement!.tagName,
-        ),
-      };
+      measured[width] = { size, focused: await focusedLabel(page) };
     }
     expect(measured).toEqual({
       375: { size: [44, 44], focused: '對話訊息' },
@@ -240,5 +240,29 @@ describe('捲到最新的訊息鈕（#3931）', () => {
       1024: { size: [28, 28], focused: '對話訊息' },
       1280: { size: [28, 28], focused: '對話訊息' },
     });
+  });
+
+  test('觸控點按捲到底，焦點落在對話的捲動區', async () => {
+    serve = await startE2eServe([{ content: paragraphs('舊訊息', 40) }]);
+    const context = await browser.newContext({
+      viewport: { width: 375, height: 720 },
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    await serve.signIn(page);
+    await page.goto(serve.url);
+    await send(page, '說一段長的');
+    await replied(page, '舊訊息 第 39 段。');
+
+    const button = page.getByRole('button', { name: '捲到最新的訊息' });
+    await page.locator(VIEWPORT).hover();
+    await page.mouse.wheel(0, -2000);
+    await expect
+      .poll(() => activeWithDistance(page, button), SCROLL_SETTLE_TIMEOUT)
+      .toMatch(/^true /);
+    await button.tap();
+    await expect.poll(() => distanceFromBottom(page), SCROLL_SETTLE_TIMEOUT).toBeLessThan(10);
+    await shot(page, 'scroll-button-tapped');
+    expect(await focusedLabel(page)).toBe('對話訊息');
   });
 });
