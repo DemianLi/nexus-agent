@@ -1,9 +1,7 @@
 name: 排隊合併
 
+# 只能手動觸發：GitHub 對公開 repo 預設擋下 `pull_request_target`（#3561）。
 on:
-  pull_request_target:
-    branches: [develop]
-    types: [labeled]
   workflow_dispatch:
     inputs:
       pr:
@@ -16,7 +14,6 @@ permissions:
 jobs:
   merge:
     name: 排隊合併
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'queue'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:

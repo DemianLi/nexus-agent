@@ -366,6 +366,13 @@ class Robustness(unittest.TestCase):
         self.assertEqual([n for n, _ in queue.drain()], [7])
 
 
+class ReturnComment(unittest.TestCase):
+    def test_tells_the_engineer_to_dispatch_again(self) -> None:
+        gh = FakeGh(comments=[verdict('FAIL')])
+        make(gh).process(7)
+        self.assertIn('gh workflow run queue.yml', gh.ran('pr', 'comment')[0][-1])
+
+
 class WorkflowShape(unittest.TestCase):
     def setUp(self) -> None:
         self.wf = load(QUEUE_WORKFLOW)
@@ -374,11 +381,9 @@ class WorkflowShape(unittest.TestCase):
     def trigger(self) -> dict:
         return self.wf.get('on') or self.wf[True]
 
-    def test_runs_the_workflow_file_from_develop_not_from_the_pr(self) -> None:
-        self.assertNotIn('pull_request', self.trigger())
-        self.assertEqual(self.trigger()['pull_request_target']['types'], ['labeled'])
-        self.assertEqual(self.trigger()['pull_request_target']['branches'], ['develop'])
-        self.assertIn("github.event.label.name == 'queue'", self.job['if'])
+    def test_only_a_manual_dispatch_starts_it(self) -> None:
+        self.assertEqual(set(self.trigger()), {'workflow_dispatch'})
+        self.assertNotIn('if', self.job)
 
     def test_checks_out_develop_only(self) -> None:
         checkout = self.job['steps'][0]
@@ -387,7 +392,7 @@ class WorkflowShape(unittest.TestCase):
         for step in self.job['steps']:
             self.assertNotIn('head', str(step.get('with', {})).lower())
 
-    def test_other_labels_do_not_join_the_queue_group(self) -> None:
+    def test_runs_do_not_cancel_the_one_in_progress(self) -> None:
         self.assertNotIn('concurrency', self.wf)
         self.assertEqual(self.job['concurrency'], {'group': 'queue-merge', 'cancel-in-progress': False})
 

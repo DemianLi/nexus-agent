@@ -204,7 +204,7 @@ class Queue:
 
     def return_to_engineer(self, number: int, reason: str) -> None:
         self.gh(['pr', 'edit', str(number), '--repo', self.repo, '--remove-label', LABEL])
-        body = f'排隊合併退回：{reason}\n\n標籤已拿掉；在本機同步並重新核對 patch-id（變了就重判），再掛一次 `{LABEL}`。'
+        body = f'排隊合併退回：{reason}\n\n標籤已拿掉；在本機同步並重新核對 patch-id（變了就重判），再掛一次 `{LABEL}`，然後跑 `gh workflow run queue.yml`。'
         self.gh(['pr', 'comment', str(number), '--repo', self.repo, '--body', body])
 
     def drain(self, only: int | None = None) -> list[tuple[int, str]]:
