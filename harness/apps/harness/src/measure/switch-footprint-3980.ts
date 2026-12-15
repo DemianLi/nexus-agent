@@ -1,8 +1,70 @@
 import type { ChildProcess, ChildProcessByStdio } from 'node:child_process';
 import type { Readable } from 'node:stream';
 
-export type Arm = 'single' | 'per-thread';
-export const ARMS: readonly Arm[] = ['single', 'per-thread'];
+export type Arm = 'single' | 'per-thread' | 'per-thread-composition';
+export const ARMS: readonly Arm[] = ['single', 'per-thread', 'per-thread-composition'];
+
+export function processModelOf(arm: Arm): 'single' | 'per-thread' {
+  return arm === 'single' ? 'single' : 'per-thread';
+}
+
+export function processModelPatch(arm: Arm): string {
+  if (arm === 'single') return '';
+  return `- id: process-model
+  config:
+    mode: per-thread
+    composition: ${String(arm === 'per-thread-composition')}
+`;
+}
+
+export function argvHas(cmd: string, flag: string, value?: string): boolean {
+  const argv = cmd.split(' ');
+  return argv.some((a, i) => a === flag && (value === undefined || argv[i + 1] === value));
+}
+
+export interface CompositionObserved {
+  readonly requested: boolean;
+  readonly supervisorFlag: boolean;
+  readonly compositionProcs: number;
+  readonly leaves: number;
+  readonly leavesWithPairSocket: number;
+}
+
+export function observeComposition(
+  arm: Arm,
+  cmds: readonly string[],
+): CompositionObserved | undefined {
+  if (arm === 'single') return undefined;
+  const leaves = cmds.filter((c) => roleOf(c) === 'conversation');
+  return {
+    requested: arm === 'per-thread-composition',
+    supervisorFlag: cmds.some((c) => roleOf(c) === 'supervisor' && argvHas(c, '--composition')),
+    compositionProcs: cmds.filter((c) => roleOf(c) === 'composition').length,
+    leaves: leaves.length,
+    leavesWithPairSocket: leaves.filter((c) => argvHas(c, '--pair-socket')).length,
+  };
+}
+
+export function compositionMismatch(o: CompositionObserved): string | undefined {
+  const on =
+    o.supervisorFlag &&
+    o.compositionProcs > 0 &&
+    o.leaves > 0 &&
+    o.leavesWithPairSocket === o.leaves;
+  const off = !o.supervisorFlag && o.compositionProcs === 0 && o.leavesWithPairSocket === 0;
+  if (o.requested ? on : off) return undefined;
+  return `組合模式要求 ${String(o.requested)}，觀測到 ${JSON.stringify(o)}`;
+}
+
+export function assertCompositions(
+  observed: Readonly<Partial<Record<Arm, CompositionObserved | undefined>>>,
+): void {
+  const why = Object.entries(observed).flatMap(([arm, o]) => {
+    const m = o === undefined ? undefined : compositionMismatch(o);
+    return m === undefined ? [] : [`${arm}：${m}`];
+  });
+  if (why.length > 0) throw new Error(why.join('；'));
+}
 
 /** 一個行程在某一刻的記憶體；`rssKiB` 是 `/proc/<pid>/status` 的 `VmRSS`，`pssKiB` 是 `smaps_rollup` 的 `Pss`。 */
 export interface ProcMem {
@@ -70,6 +132,7 @@ export interface ArmRound {
   readonly rolesAfterFirstTurn: Readonly<Record<string, RoleMem>>;
   readonly opens: readonly OpenSample[];
   readonly loads: readonly LoadSample[];
+  readonly composition?: CompositionObserved;
 }
 
 /** 子行程已經自己結束時直接返回：`exit` 只發一次，結束之後才掛的 `once('exit')` 永遠等不到。 */
@@ -146,6 +209,7 @@ export function kbField(text: string, key: string): number {
 }
 
 export function roleOf(cmd: string): string {
+  if (cmd.includes('mcp-pool-stdio-server')) return 'mcp-stdio';
   if (cmd.includes('nexus-supervisor')) return 'supervisor';
   if (cmd.includes('nexus-host')) return 'host';
   if (cmd.includes('nexus-sandbox-spawner')) return 'spawner';
