@@ -2164,6 +2164,21 @@ nexus-agent serve --process-model single
 
 - **已知限制**：橋斷到結束之間，這個對話行程在監督行程眼中仍是活的、仍佔名額；`stopAdmission` 之後進來的新一輪被拒，前台回 `server_closing`（web 照既有的 `SERVER_CLOSING_TEXT` 顯示「伺服器正在重新啟動，這次沒有送出。請稍後再送一次。」），使用者的那個請求失敗，不會被分到別的對話行程。分流在監督行程與組合行程那一側（[#2878](https://github.com/DemianLi/nexus-agent/issues/2878)）。被拒時前台拿到什麼是讀碼的結論，沒有實跑。
 
+### 插件樹的時限：整棵樹一個上限
+
+**只在組合模式適用**（per-thread 的 `composition: true`、CLI 的 `--composition`）。[#4155](https://github.com/DemianLi/nexus-agent/issues/4155)。
+
+- **怎麼算**：組合行程第一次替新葉子填樹、或內核接受了一則 `tree`（serve 重讀清單送來的整份列）時起算，到整棵樹收斂（每一列都掛好、停在等待、或收完）為止。時限到之前又收到新的 `tree`，從新的那一則重新起算。上限 **30 秒**，是內核 `Limits` 的 `tree` 欄位，沒有設定鍵或環境變數可以改。30 秒要大於單列 `apply` 上限（10 秒）加 `dispose` 上限（10 秒）：一次換樹最壞是一列新的先掛、舊的再卸，各自用滿自己的時限是 20 秒，整棵樹的時限不能比它們先響；多出的 10 秒留給其他列與橋上的來回。沒有量過真實部署的收斂時間分布。
+- **逾時時記什麼**：組合行程的 stderr 先記一行卡住的樹，再記殺葉子那一行：
+
+  ```text
+  內核：整棵樹 30001 毫秒還沒收斂，卡住 1 列：echo（Loading，effect [leaf-row]，登記位置 [@nexus/plugin-echo/src/index.ts:12、@nexus/plugin-echo/src/index.ts:20]，卡住的邊 []）
+  內核要殺世代 1 的葉子（整棵樹逾時），斷橋
+  ```
+
+  每一列是 `<插件名>（<健康狀態>，effect [<標籤>]，登記位置 [<位置>]，卡住的邊 [<缺的服務>]）`，多列之間用「；」隔開。登記位置是套件名加套件內的相對路徑與行號：插件宣告 manifest 的那一行，和這一列登記收尾（`defer`）的那幾行，由葉子在回報裡帶來。跑的是建置過的 `lib/` 時，路徑與行號是建置產物的，不是原始碼的。不含主機上的絕對路徑。
+- **使用者看到什麼**：斷橋之後照上面〈橋斷了，對話行程自己結束〉：對話行程停收新一輪、閒了就以 70 結束，這條 thread 的前台收到 `down`（死因 `crash`）。組合行程留著，這條對話的下一則訊息由監督行程補一個葉子、重新填樹。卡住的插件沒有改，下一次填樹多半一樣卡住，要從 stderr 那一行找出是哪一列、哪一個收尾沒有回來。
+
 ### CLI 的行程模型：`--composition`
 
 [#3469](https://github.com/DemianLi/nexus-agent/issues/3469)、[#3470](https://github.com/DemianLi/nexus-agent/issues/3470)。CLI（`pnpm --filter @nexus/harness run cli`）預設跟過去一樣，一個 Node 行程、插件經 Cordis 樹組裝，MCP 由 TS 每列自己連，會話日誌由 Node 寫。加 `--composition` 就換成一對加一個宿主：

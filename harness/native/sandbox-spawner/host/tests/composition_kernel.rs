@@ -22,7 +22,15 @@ use std::time::{Duration, Instant};
 
 impl Rig {
     fn start(tag: &str, tree: Option<Value>) -> Rig {
+        Rig::start_with_tree_limit(tag, tree, None)
+    }
+
+    /// `tree_ms`：整棵樹的時限（`Limits::tree`）改成這麼多毫秒；只有 `test-hooks` 的建置認這個環境變數。
+    fn start_with_tree_limit(tag: &str, tree: Option<Value>, tree_ms: Option<u64>) -> Rig {
         let mut rig = Rig::launch("nkern", tag, "front.sock", |dir, command| {
+            if let Some(ms) = tree_ms {
+                command.env("NEXUS_COMPOSITION_TEST_TREE_MS", ms.to_string());
+            }
             if let Some(tree) = tree {
                 let path = dir.join("tree.json");
                 std::fs::write(&path, tree.to_string()).unwrap();
@@ -385,7 +393,10 @@ impl Leaf {
                 Err(err) => panic!("讀橋失敗：{err}"),
             }
         };
-        self.stream.set_read_timeout(Some(GUARD)).unwrap();
+        // 對方關掉的連線，macOS 對它設逾時回 EINVAL；那時已經讀到 EOF，不用再設。
+        if !matches!(outcome, Some(None)) {
+            self.stream.set_read_timeout(Some(GUARD)).unwrap();
+        }
         outcome
     }
 
@@ -724,4 +735,185 @@ fn a_provider_other_than_host_is_refused_by_the_manifest_parser() {
         panic!("provider 只認 host");
     };
     assert_eq!(code, "bad_payload");
+}
+
+const ECHO_SITE: &str = "@nexus/plugin-echo/src/index.ts:12";
+const EFFECT_SITE: &str = "@nexus/plugin-echo/src/index.ts:20";
+
+fn sited_rows(configs: &[Value]) -> Value {
+    json!({ "rows": configs.iter().map(|config| json!({ "manifest": echo_manifest(), "config": config, "site": ECHO_SITE })).collect::<Vec<_>>() })
+}
+
+fn started_with_tree_limit(tag: &str, tree_ms: u64) -> (Rig, Leaf) {
+    let mut rig = Rig::start_with_tree_limit(
+        tag,
+        Some(json!({ "host": [{ "name": "tools", "version": "2.0.0" }], "rows": [] })),
+        Some(tree_ms),
+    );
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    leaf.begin();
+    (rig, leaf)
+}
+
+impl Leaf {
+    /// 送 `tree`，apply 照 `report` 回（帶 `sites`），dispose 只回「收到了」、不回報，交回這些 dispose 讓測試之後再報；
+    /// `report_applies` 為 `false` 時 apply 也只回收到、不回報。等到結果（或 `report_applies` 為 `false` 時等 `after`）為止。
+    fn tree_holding(
+        &mut self,
+        payload: Value,
+        report_applies: bool,
+        after: Duration,
+    ) -> (Option<Result<Value, String>>, Vec<Value>) {
+        let id = self.send_call(METHOD_TREE, payload);
+        let mut held = Vec::new();
+        let mut result = None;
+        let mut wait = if report_applies { GUARD } else { after };
+        while let Some(message) = self.read_for(wait) {
+            match message.expect("橋斷了") {
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_APPLY || method == METHOD_DISPOSE => {
+                    self.answer(call, Value::Null);
+                    if method == METHOD_DISPOSE || !report_applies {
+                        held.push(payload);
+                        continue;
+                    }
+                    let mut report = encode_report(&Report {
+                        row: payload["row"].as_u64().unwrap() as u32,
+                        era: payload["era"].as_u64().unwrap(),
+                        seq: payload["seq"].as_u64().unwrap(),
+                        outcome: Outcome::Applied,
+                    });
+                    report["sites"] = json!([EFFECT_SITE]);
+                    self.send_call(METHOD_REPORT, report);
+                }
+                PairMessage::Result { call, outcome } if call.id == id => {
+                    result = Some(outcome.map_err(|err| err.message));
+                    wait = after;
+                }
+                _ => {}
+            }
+        }
+        (result, held)
+    }
+
+    fn report_disposed(&mut self, command: &Value) {
+        self.send_call(
+            METHOD_REPORT,
+            encode_report(&Report {
+                row: command["row"].as_u64().unwrap() as u32,
+                era: command["era"].as_u64().unwrap(),
+                seq: command["seq"].as_u64().unwrap(),
+                outcome: Outcome::Disposed,
+            }),
+        );
+    }
+
+    /// 等 `wait`：橋斷了回 `true`，沒斷回 `false`；途中來的訊息丟掉。
+    fn cut_within(&mut self, wait: Duration) -> bool {
+        let until = Instant::now() + wait;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left < Duration::from_millis(1) {
+                return false;
+            }
+            match self.read_for(left) {
+                Some(None) => return true,
+                Some(Some(_)) => {}
+                None => return false,
+            }
+        }
+    }
+}
+
+/// 每一列都在自己的時限內（apply 10 秒），整棵樹過了整棵的時限還沒 settled：先寫卡住的樹（列、狀態、effect 標籤、
+/// `tree` 帶的插件登記位置、上一則回報帶的 effect 登記位置），再斷橋。
+#[test]
+fn a_tree_that_does_not_settle_in_time_prints_the_stuck_rows_and_then_cuts_the_leaf() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-stuck", 600);
+    let (first, _) = leaf.tree_holding(sited_rows(&[json!({ "prefix": "甲" })]), true, QUIET);
+    assert_eq!(first, Some(Ok(Value::Null)));
+    let started = Instant::now();
+    let (second, held) = leaf.tree_holding(
+        sited_rows(&[json!({ "prefix": "乙" })]),
+        false,
+        Duration::from_millis(100),
+    );
+    assert_eq!(second, None, "候選還沒回報，tree 不該回");
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert!(leaf.cut_within(GUARD), "過了整棵樹的時限，橋該斷");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "要在 apply 的時限（10 秒）之前斷：{:?}",
+        started.elapsed()
+    );
+    let err = rig.stderr_text();
+    let stuck = err
+        .lines()
+        .find(|line| line.contains("還沒收斂"))
+        .unwrap_or_else(|| panic!("沒寫卡住的樹：{err}"));
+    for needle in ["echo（Loading", "leaf-row", ECHO_SITE, EFFECT_SITE] {
+        assert!(stuck.contains(needle), "少了 {needle}：{stuck}");
+    }
+    let printed = err.find("還沒收斂").unwrap();
+    let killed = err
+        .find("整棵樹逾時")
+        .unwrap_or_else(|| panic!("沒走殺葉子的路：{err}"));
+    assert!(printed < killed, "要先寫卡住的樹再殺：{err}");
+}
+
+/// 時限內 settled 的樹照常，沒有診斷、不斷橋。
+#[test]
+fn a_tree_that_settles_in_time_is_left_alone() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-in-time", 600);
+    let (result, _) = leaf.tree_holding(sited_rows(&[json!({ "prefix": "甲" })]), true, QUIET);
+    assert_eq!(result, Some(Ok(Value::Null)));
+    assert!(!leaf.cut_within(Duration::from_millis(1500)));
+    assert!(
+        !rig.stderr_text().contains("還沒收斂"),
+        "{}",
+        rig.stderr_text()
+    );
+}
+
+/// 時限到之前來了新的 `tree` 是被取代，從新的那一則重新起算。
+/// 乙換掉甲之後甲的 dispose 不回報，樹一直沒 settled；過了一半時限送丙。照乙起算的時限過了也不斷，甲收完之後 settled，之後也不斷。
+#[test]
+fn a_new_tree_before_the_limit_restarts_the_clock() {
+    const LIMIT: u64 = 2000;
+    let (rig, mut leaf) = started_with_tree_limit("tree-superseded", LIMIT);
+    let (first, _) = leaf.tree_holding(sited_rows(&[json!({ "prefix": "甲" })]), true, QUIET);
+    assert_eq!(first, Some(Ok(Value::Null)));
+    let sent = Instant::now();
+    let (second, held) = leaf.tree_holding(sited_rows(&[json!({ "prefix": "乙" })]), true, QUIET);
+    assert_eq!(second, Some(Ok(Value::Null)));
+    assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
+    std::thread::sleep(Duration::from_millis(LIMIT / 2).saturating_sub(sent.elapsed()));
+    let (third, also_held) =
+        leaf.tree_holding(sited_rows(&[json!({ "prefix": "丙" })]), true, QUIET);
+    assert_eq!(third, Some(Ok(Value::Null)));
+    let watch = Duration::from_millis(LIMIT * 5 / 4).saturating_sub(sent.elapsed());
+    assert!(
+        !leaf.cut_within(watch),
+        "照乙起算的時限到了就斷：沒有重新起算"
+    );
+    assert!(
+        !rig.stderr_text().contains("還沒收斂"),
+        "{}",
+        rig.stderr_text()
+    );
+    for command in held.iter().chain(also_held.iter()) {
+        leaf.report_disposed(command);
+    }
+    assert!(!leaf.cut_within(Duration::from_millis(LIMIT + 500)));
+    assert!(
+        !rig.stderr_text().contains("還沒收斂"),
+        "{}",
+        rig.stderr_text()
+    );
 }

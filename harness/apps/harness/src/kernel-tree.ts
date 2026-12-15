@@ -11,6 +11,7 @@
 import { writeFileSync } from 'node:fs';
 
 import type { Manifest } from '@nexus/sdk';
+import { definitionFrameOf } from '@nexus/sdk/v2';
 import { agentLoopToken } from '@nexus/agent-loop';
 import { approvalChannelToken } from '@nexus/approval-channel';
 import { commandsToken } from '@nexus/commands';
@@ -26,6 +27,8 @@ import {
   MCP_SANDBOX_SERVICE,
   toolsToken,
 } from '@nexus/tools';
+
+import { relativeSite } from './call-site.js';
 
 /** 檔名；放在 harness home，每次啟動整份重寫，同 `host-plugins.json`。 */
 export const KERNEL_TREE_FILE = 'composition-tree.json';
@@ -103,6 +106,8 @@ export interface KernelRow {
     readonly provides?: readonly { readonly name: string; readonly version: string }[];
   };
   readonly config: unknown;
+  /** 插件宣告 manifest 的位置（套件內相對路徑加行號，設計第 6 節 A7）；內核只在整棵樹逾時的診斷裡原樣寫出。 */
+  readonly site?: string;
 }
 
 export interface KernelTreeDocument {
@@ -135,7 +140,12 @@ export function kernelManifestOf(
 
 /** 一列清單上的 `v2` 插件變成內核的一列。 */
 export function kernelRowOf(manifest: Manifest, config: unknown, rowId: string): KernelRow {
-  return { manifest: kernelManifestOf(manifest, rowId), config: config ?? {} };
+  const site = relativeSite(definitionFrameOf(manifest));
+  return {
+    manifest: kernelManifestOf(manifest, rowId),
+    config: config ?? {},
+    ...(site !== undefined && { site }),
+  };
 }
 
 /** 期望樹檔的內容：只有宿主提供的服務；列在起來之後由葉子經 `tree` 送，所以檔裡是空的。 */

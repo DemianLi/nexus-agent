@@ -66,7 +66,9 @@ pub use config::{ConfigError, Fields};
 pub use deadline::{Applied, Effect, Limits, OnDispose, Step};
 pub use event::{Event, EventKey, Flow, Mode, SubscribeOptions, WaterfallEvent};
 pub use grant::{Consumer, Denial, Policy, Rule, Scope};
-pub use graph::{Graph, GraphChange, GraphEntry, Snapshot, StuckEdge, StuckReason, Subscription};
+pub use graph::{
+    Graph, GraphChange, GraphEntry, Snapshot, StuckEdge, StuckFiber, StuckReason, Subscription,
+};
 pub use remote::{CallKey, Fault, MethodKind, Progress, Push, Remote};
 pub use retry::{RetryBudget, RetryLimits};
 pub use service::{Inject, Provision, Range, SemverError, Service, ServiceKey, Version};
@@ -583,6 +585,12 @@ pub enum KernelEvent {
     CommitFailed { commit: CommitId, error: String },
     /// 一次推進做到 [`Limits::max_steps`] 步還有剩，剩下的留到下一次推進。`run` 裡推進兩次，所以一次 `run` 最多送兩筆。
     Overrun,
+    /// 換樹之後過了 [`Limits::tree`] 整棵樹還沒收斂（[`Kernel::tree_stuck`]，組合行程判、組合行程送）。`fibers` 是那時還沒收斂的列；
+    /// 送完這一筆組合行程就殺葉子。
+    TreeStuck {
+        elapsed: Duration,
+        fibers: Vec<StuckFiber>,
+    },
 }
 
 /// 給人看的健康狀態：比 [`State`] 多說為什麼不是 ACTIVE。

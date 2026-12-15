@@ -10,7 +10,10 @@
 
 import type { Json } from '@nexus/host-bridge';
 
+import { callerSite, markLeafInternal } from './call-site.js';
 import { errorMessage } from './error-message.js';
+
+markLeafInternal(import.meta.url);
 
 /** 一個新契約插件：`apply` 的 handle 與設定型別由插件自己定。 */
 export interface LeafPlugin<Handles, Config> {
@@ -61,6 +64,8 @@ export interface LeafReportBody {
   readonly seq: number;
   readonly outcome: 'applied' | 'disposed' | 'failed';
   readonly message?: string;
+  /** 這一列登記 effect 的 TS 呼叫位置（套件內相對路徑加行號，設計第 6 節 A7）；沒登記過就不帶。 */
+  readonly sites?: readonly string[];
 }
 
 export interface KernelLeafOptions {
@@ -180,6 +185,8 @@ export class KernelLeaf {
   readonly #options: KernelLeafOptions;
   readonly #rows = new Map<number, Row>();
   readonly #tails = new Map<number, Promise<void>>();
+  /** 每一列登記 effect 的位置：掛上時開始記，報完 `disposed` 或 `failed` 才丟（掛不上時那一列已經不在 `#rows`）。 */
+  readonly #sites = new Map<number, string[]>();
   #era = 0;
 
   constructor(options: KernelLeafOptions) {
@@ -259,6 +266,9 @@ export class KernelLeaf {
     } catch (error) {
       body = { row, era, seq, outcome: 'failed', message: errorMessage(error) };
     }
+    const sites = this.#sites.get(row) ?? [];
+    if (sites.length > 0) body = { ...body, sites: [...sites] };
+    if (body.outcome !== 'applied') this.#sites.delete(row);
     try {
       await this.#options.report(body);
     } catch (error) {
@@ -286,6 +296,8 @@ export class KernelLeaf {
       applied: false,
     };
     this.#rows.set(row, scope);
+    const sites: string[] = [];
+    this.#sites.set(row, sites);
     try {
       const module = this.#pluginOf(plugin) as
         LeafPlugin<Record<string, unknown>, unknown> | undefined;
@@ -298,6 +310,8 @@ export class KernelLeaf {
         defer: (dispose) => {
           if (scope.closed) fail(`${plugin} 這一列已經收掉，handle 回 Expired`);
           scope.disposers.push(dispose);
+          const site = callerSite(new Error().stack);
+          if (site !== undefined && !sites.includes(site)) sites.push(site);
         },
       };
       const handles: Record<string, unknown> = {};
