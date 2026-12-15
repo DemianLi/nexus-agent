@@ -646,9 +646,10 @@ jobs:
       - name: 真瀏覽器 e2e
         run: pnpm --filter @nexus/web --fail-if-no-match run test:e2e
 
-  # 真瀏覽器 e2e 換成 per-thread 行程模型（#2341）：serve 由監督行程起前台與每條 thread 的對話行程，瀏覽器從前台的 port 打。
+  # 真瀏覽器 e2e 換成出貨的行程模型，per-thread 加組合模式（#2341、#4147）：serve 由監督行程起前台與每條 thread 的一對行程（組合行程加對話行程），
+  # 瀏覽器從前台的 port 打。每一步都帶 `NEXUS_E2E_COMPOSITION: '1'`；不開組合模式的 per-thread 由 sandbox-spawner 的整合測試與 packed-install 驗。
   # 跟 e2e-single 同一套測試、同樣的前置建置、同樣只在完整一輪跑；另開 job、不接在 e2e-single 後面，兩輪才同時跑。瀏覽器那一步之後接代表檔的 per-thread 步。
-  # 監督行程在這台機器上用 spawner 那個 action 編（同一個 crate）。
+  # 監督行程在這台機器上用 spawner 那個 action 編（同一個 crate），`nexus-composition` 在同一個 target 目錄。
   e2e-per-thread:
     name: e2e (per-thread)
     needs: plan
@@ -671,23 +672,18 @@ jobs:
         run: pnpm --filter @nexus/web --fail-if-no-match run test:e2e
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       - name: per-thread 跑 embed/serve-login
         if: inputs.full && !cancelled()
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       - name: per-thread 跑 serve-ops-endpoints
         if: inputs.full && !cancelled()
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-ops-endpoints.test.ts --testTimeout=60000
-        env:
-          NEXUS_E2E_PROCESS_MODEL: per-thread
-          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
-      # `-t` 一支都篩不到時 vitest 照樣 exit 0，test_ci_workflow.py 釘住對到的支數。
-      - name: per-thread 加組合模式跑收尾
-        if: inputs.full && !cancelled()
-        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/embed/serve-login src/serve-ops-endpoints -t '#1777|#2489' --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_E2E_COMPOSITION: '1'
@@ -698,6 +694,7 @@ jobs:
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-browser-auth.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       # per-thread 下插件快照多一層 `process-model` 的 patch，這一檔有另一組斷言。
       - name: per-thread 跑 serve-plugin-journal
@@ -705,6 +702,7 @@ jobs:
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-plugin-journal.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       # @ 活著的 thread 在 per-thread 下讀不到別的行程的記憶體，快照取盤上那份。
       - name: per-thread 跑 serve-session-references
@@ -712,6 +710,7 @@ jobs:
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-session-references.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       # per-thread 下分叉的來源與子 thread 各在自己的對話行程。
       - name: per-thread 跑 serve-thread-fork
@@ -719,6 +718,7 @@ jobs:
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       # 每條 thread 在自己的行程組裝，重讀清單與試組的次數按行程分開斷言。
       - name: per-thread 跑 serve-thread-reread
@@ -726,6 +726,7 @@ jobs:
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-reread.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
       # 整組在 per-thread 下 skip（跨行程拿不到 `stopAdmission`），現在什麼都沒驗；skip 拿掉時這一步就開始跑。
       - name: per-thread 跑 goal-server-closing-wire
@@ -733,6 +734,7 @@ jobs:
         run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/goal-server-closing-wire.test.ts --testTimeout=60000
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
 
   # 真瀏覽器 e2e 換成 native agent loop（#2358）：同一套測試、single 行程模型，存截圖（embed 的照情境名，核准卡四種收法的帶 `native-` 前綴），

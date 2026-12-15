@@ -108,6 +108,9 @@ export interface E2eServeInvocation {
  *   （旗標不收路徑）。沒給 `NEXUS_SUPERVISOR_BIN` 就拋，不退回 harness 的 `findSupervisorBinary`（`harness/apps/harness/src/process-launcher.ts`）。home 一律先建（`0700`）。
  * - 其他值拋錯。
  *
+ * `NEXUS_E2E_COMPOSITION`（同 `harness/apps/harness/src/serve-under-test.fixture.ts`）是 `1` 時，per-thread 那一列多寫 `composition: true`，
+ * 監督行程旁邊要有 `nexus-composition`；沒設或空字串不寫。其他值、或沒設 per-thread 卻設了它，都拋錯。
+ *
  * `NEXUS_E2E_AGENT_LOOP` 沒設或是空字串不加旗標；`langgraph`、`native` 加 `--agent-loop <值>`，接在 `--process-model` 前面；其他值拋錯。
  */
 export function e2eServeInvocation(options: {
@@ -134,7 +137,16 @@ export function e2eServeInvocation(options: {
     ...(loop === '' ? [] : ['--agent-loop', loop]),
   ];
   const rows = `${options.extraRows}${scriptRows(options.turns)}`;
+  const composition = options.env.NEXUS_E2E_COMPOSITION ?? '';
+  if (composition !== '' && composition !== '1') {
+    throw new Error(
+      `NEXUS_E2E_COMPOSITION 只認 1（或不設），收到 ${JSON.stringify(composition)}`,
+    );
+  }
   const model = options.env.NEXUS_E2E_PROCESS_MODEL ?? '';
+  if (model === '' && composition === '1') {
+    throw new Error('NEXUS_E2E_COMPOSITION=1 要同時設 NEXUS_E2E_PROCESS_MODEL=per-thread');
+  }
   if (model === '') {
     return {
       args: [...base, '--process-model', 'single'],
@@ -159,7 +171,7 @@ export function e2eServeInvocation(options: {
   config:
     mode: per-thread
     supervisorBinary: ${JSON.stringify(supervisor)}
-${rows}`,
+${composition === '1' ? '    composition: true\n' : ''}${rows}`,
     createHome: true,
   };
 }
