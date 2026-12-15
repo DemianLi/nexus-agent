@@ -11,18 +11,18 @@
  * plain node 那條路會當場爆。
  */
 
+import type { Channel, Event, EventStreamRequest } from '@langchain/protocol';
+
 import type {
-  Channel,
   Command,
   CommandResponse,
   ErrorCode,
   ErrorResponse,
-  Event,
-  EventStreamRequest,
   Extensible,
   InputRespondOne,
   RunStartParams,
-} from '@langchain/protocol';
+} from './envelope.js';
+import type { UplinkResults } from './uplink-results.js';
 
 // 命令與回饋的詞彙是 core 的型別，這裡只取別名。**只有 `import type`**，`@nexus/core` 只進
 // `devDependencies`：`verbatimModuleSyntax` 會把這兩行整行擦掉，所以上面「plain node 那條路」與瀏覽器都不會載到 core。
@@ -1511,6 +1511,14 @@ export function errorResponse(
   return { type: 'error', id, error, message };
 }
 
-export function successResponse(id: number, result: Record<string, unknown>): CommandResponse {
+/**
+ * 成功回應。`result` 只收 {@link UplinkResults} 上 `method` 那一格：送一個表上沒有的欄位、或別支方法的結果，就編不過。
+ * `method` 只給編譯器看，不上線。
+ */
+export function successResponse<M extends RpcMethod>(
+  _method: M,
+  id: number,
+  result: UplinkResults[M],
+): CommandResponse<M> {
   return { type: 'success', id, result };
 }

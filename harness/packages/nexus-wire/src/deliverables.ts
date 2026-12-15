@@ -152,8 +152,11 @@ export type DeliverableReadError =
   | {
       readonly code: 'deliverable/too-large';
       readonly message: string;
-      /** 被超過的那個上限（位元組）：頁的上限，或整檔的上限。 */
-      readonly maxBytes: number;
+      /**
+       * 被超過的那個上限（位元組）：頁的上限，或整檔的上限。產生處漏帶上限時 handler 填 `NaN`，過 JSON 成了 `null`，所以型別照實是
+       * `number | null`。
+       */
+      readonly maxBytes: number | null;
     };
 
 /** `deliverable.read` 的參數。`offset` 預設 0、`limit` 預設是這台 server 的頁行數上限。 */
