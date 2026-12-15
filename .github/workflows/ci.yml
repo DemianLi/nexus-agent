@@ -395,6 +395,8 @@ jobs:
         with:
           name: nexus-agent-linux-x64
           path: .release-out/*.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 3
 
   # Node 相容冒煙（#1546）：主版本 24 由其他 job 全套覆蓋，這裡在 `engines` 的下限 22.19 與下一版 26 各跑一輪，
