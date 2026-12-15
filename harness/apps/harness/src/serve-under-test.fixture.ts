@@ -30,7 +30,6 @@ import type { RunningServe, RunServeOptions } from './serve-run.js';
 export const PROCESS_MODEL_UNDER_TEST: 'single' | 'per-thread' =
   process.env.NEXUS_E2E_PROCESS_MODEL === 'per-thread' ? 'per-thread' : 'single';
 
-/** per-thread 之外還開了組合模式（{@link processModelPatch} 寫 `composition: true` 的那一種）。 */
 export const COMPOSITION_UNDER_TEST =
   PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.env.NEXUS_E2E_COMPOSITION === '1';
 

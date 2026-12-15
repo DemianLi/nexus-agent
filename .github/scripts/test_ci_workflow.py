@@ -52,7 +52,6 @@ COMPAT_NODES = {'22.19', '26'}
 SPAWNER_CRATE = str(check_rust_paths.check_action(ROOT)[0])
 SPAWNER_RELEASE = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/${{ env.SPAWNER_TARGET }}/release/'
 PER_THREAD_ENV = {'NEXUS_E2E_PROCESS_MODEL': 'per-thread', 'NEXUS_SUPERVISOR_BIN': SPAWNER_RELEASE + 'nexus-supervisor'}
-# 出貨的樣子：per-thread 加組合模式（#3383）。e2e-per-thread 的每一步都照這個跑（#4147）。
 SHIPPED_PER_THREAD_ENV = {**PER_THREAD_ENV, 'NEXUS_E2E_COMPOSITION': '1'}
 
 
@@ -567,7 +566,6 @@ class E2ePerThread(unittest.TestCase):
         self.assertLess(uses.index('./.github/actions/sandbox-spawner'), list(self.steps).index('真瀏覽器 e2e（per-thread）'))
 
     def test_every_per_thread_step_runs_the_shipped_composition(self) -> None:
-        """出貨是 per-thread 加組合模式（#4147）：這個 job 每一步都帶 `NEXUS_E2E_COMPOSITION: '1'`，沒有哪一步用 `-t` 只挑幾支跑。"""
         per_thread = [s for s in self.job['steps'] if 'NEXUS_E2E_PROCESS_MODEL' in s.get('env', {})]
         self.assertEqual(len(per_thread), 1 + len(PER_THREAD_REPRESENTATIVES))
         for step in per_thread:

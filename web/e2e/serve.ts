@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
  *
  * - **子行程，不 import harness**：`@nexus/harness` 依賴 `@nexus/web`，反過來就成環；同行程起 serve 也要搬 harness 那一整套
  *   測試設定（模組解析、工具子行程與檔案鎖的 mock）。
- * - **腳本走 `--patch`**：覆寫出貨的腳本列 `cli-script`（`@nexus/plugin-model-script`）的 `config`，再把 `agent-default-model` 指過去，跟
+ * - **腳本走 `--patch`**：跟
  *   `harness/apps/harness/src/scripted-serve.ts` 的 `scriptedPatchText` 同一個約定（照上一條不 import 它）。不另插一列：組合模式下
  *   v2 的列 id 要等於插件 id（`plugin-host.ts` 的 `checkModelRow`），別的 id 會被丟掉、thread 開不起來。腳本欄位見
  *   `harness/packages/nexus-plugin-model-script/src/index.ts` 檔頭。呼叫方可在前面多接幾列（`extraRows`）。

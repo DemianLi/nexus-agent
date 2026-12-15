@@ -646,8 +646,6 @@ jobs:
       - name: 真瀏覽器 e2e
         run: pnpm --filter @nexus/web --fail-if-no-match run test:e2e
 
-  # 真瀏覽器 e2e 換成出貨的行程模型，per-thread 加組合模式（#2341、#4147）：serve 由監督行程起前台與每條 thread 的一對行程（組合行程加對話行程），
-  # 瀏覽器從前台的 port 打。每一步都帶 `NEXUS_E2E_COMPOSITION: '1'`；不開組合模式的 per-thread 由 sandbox-spawner 的整合測試與 packed-install 驗。
   # 跟 e2e-single 同一套測試、同樣的前置建置、同樣只在完整一輪跑；另開 job、不接在 e2e-single 後面，兩輪才同時跑。瀏覽器那一步之後接代表檔的 per-thread 步。
   # 監督行程在這台機器上用 spawner 那個 action 編（同一個 crate），`nexus-composition` 在同一個 target 目錄。
   e2e-per-thread:
