@@ -2182,7 +2182,8 @@ nexus-agent serve --process-model single
 Node 要 22.19 以上的 22.x，或 24 以上（23 已 EOL，不支援），以 `package.json` 的 `engines` 為準。
 主機的 C 函式庫要是 glibc 2.28 以上（RHEL／Rocky 8、Debian 10、Ubuntu 20.04 以上；用 `ldd --version` 看）。
 原因是產物裡的 sharp 只帶 linux-x64 glibc 版，它用的 libvips 要求 glibc 2.28 以上（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）；Node 官方的 linux-x64 二進位本身也要 glibc 2.28。Alpine 這類用 musl 的發行版不支援。
-下面的範本是 `single`。從 Release 安裝只能用 `single`。
+下面的範本沒寫 `--process-model`，走出貨的 `per-thread` 加組合模式：tar.gz 帶監督行程、宿主與組合行程（`native/`），不必寫 `supervisorBinary`。
+要留在 `single`，就在 `ExecStart` 的 `serve.js` 後面加 `--process-model single`。
 
 ```bash
 sudo useradd --system --home-dir /var/lib/nexus-agent --shell /usr/sbin/nologin nexus-agent
@@ -2280,6 +2281,8 @@ WantedBy=multi-user.target
   [#1490](https://github.com/DemianLi/nexus-agent/issues/1490) 實測 6 次都是這樣，死的當下 cgroup 只用到 60–67%。
   - **算法：`--max-old-space-size` ＝ ⌊`MemoryMax`（MiB）× 0.7⌋。** 範本的 4G ＝ 4096 MiB，所以是 2867。
     剩下的 30% 給 heap 以外的東西：native 記憶體、page cache、`rg`，以及 MCP 的 stdio 子行程（每條對話約多 43.5 MiB，見 #1490）。
+  - **`per-thread` 下這個算法沒量過**：`--max-old-space-size` 會原樣帶給前台與每個對話行程（`process-launcher.ts` 的 `childExecArgv`），是每個行程各自的 heap 上限，不是整個 cgroup 合計。
+    70% 是照 `single` 一個行程量的；per-thread 怎麼配還沒量，切換後的量測見 [#4145](https://github.com/DemianLi/nexus-agent/issues/4145)。
   - **為什麼是 70%**：2026-10-23 在 #1490 的環境重跑，用同一個假模型端點，一條一條開 thread 到 serve 死。每組跑一次，1g 的 70% 跑了 3 次：
     | 容器 | `--max-old-space-size` | 死的原因 | 死前 cgroup | 撐到幾條 thread |
     | --- | --- | --- | --- | --- |
