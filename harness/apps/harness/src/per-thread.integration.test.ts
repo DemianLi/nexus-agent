@@ -72,6 +72,7 @@ import {
 } from './log-derived-history.fixture.js';
 import type { Body, FakeEndpoint, Reply, WireMessage } from './log-derived-history.fixture.js';
 import { FrontForwarder } from './front-forward.js';
+import { SLOW_QUERY, SLOW_QUERY_MS } from './mcp-fixture-server.js';
 import { HARNESS_HOME_ENV, harnessSessionsDir } from './harness-home.js';
 import { openJsonlSessionStore, projectKey, sessionPathsIn } from './jsonl-session-store.js';
 import { acquireSessionLease } from './session-lease.js';
@@ -99,6 +100,8 @@ const temps = useTempDirs();
 const SUPERVISOR = process.env.NEXUS_SUPERVISOR_BIN;
 /** `nexus-composition` 的執行檔：一對（#2769）的整合測試要它；沒設就跳過。 */
 const COMPOSITION = process.env.NEXUS_COMPOSITION_BIN;
+/** 不成對與成對（出貨組態）各跑一次；沒有 `nexus-composition` 時只跑不成對。 */
+const COMPOSITION_MODES = COMPOSITION === undefined ? [false] : [false, true];
 const SERVE = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const TSX = import.meta.resolve('tsx');
 const SOURCE_PATHS =
@@ -1132,30 +1135,172 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
 
 describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', () => {
   const count = (log: string, text: string) => log.split(text).length - 1;
+  /** 組合行程第 `n` 次連上宿主時記的那一行（`host_link.rs` 的 `on_greeting`）；葉子記的是 `[宿主] 連上了`，兩邊不互相灌數。 */
+  const compositionUp = (n: number): string => `nexus-composition: 連上宿主（第 ${String(n)} 次）`;
 
-  it('對話行程用監督行程給的 socket 與 token 連上宿主；宿主被殺，重起之後對話行程自己重連，對話不斷', async () => {
-    const running = await start([{ content: '第一輪。' }, { content: '第二輪。' }]);
-    const supervisor = running.child.pid!;
-    const client = await clientOf(await running.loginUrl(1));
-    expect(replies(await turn(client, 'thread-h', '你好'))).toEqual(['第一輪。']);
-    const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
-    await expect
-      .poll(() => count(running.log(), '[宿主] 連上了'), { timeout: 20_000 })
-      .toBe(1 + WARM);
+  /** 監督行程稽核檔裡這條 thread 的行程結束紀錄（事件行不算）：對話行程與組合行程收屍時各寫一行。 */
+  function endedFor(home: string, thread: string): Record<string, unknown>[] {
+    let text: string;
+    try {
+      text = readFileSync(join(home, SUPERVISOR_AUDIT_FILE), 'utf8');
+    } catch {
+      return [];
+    }
+    return text
+      .split('\n')
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line) as Record<string, unknown>];
+        } catch {
+          return [];
+        }
+      })
+      .filter((record) => record['event'] === undefined && record['thread'] === thread);
+  }
 
-    const [host] = childrenRunning(supervisor, 'nexus-host');
-    expect(host).toBeDefined();
-    signalPid(host!, 'SIGKILL');
-    await expect
-      .poll(() => count(running.log(), '[宿主] 斷線'), { timeout: 20_000 })
-      .toBe(1 + WARM);
-    await expect
-      .poll(() => count(running.log(), '[宿主] 連上了'), { timeout: 30_000 })
-      .toBe(2 * (1 + WARM));
-    expect(childrenRunning(supervisor, 'nexus-host')).not.toContain(host);
-    expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
-    expect(replies(await turn(client, 'thread-h', '再一輪'))).toEqual(['第二輪。']);
-  }, 180_000);
+  it.each(COMPOSITION_MODES)(
+    '組合模式 %s——對話行程用監督行程給的 socket 與 token 連上宿主；宿主被殺，重起之後對話行程（與組合行程）自己重連，對話不斷',
+    async (composition) => {
+      const running = await start(
+        [{ content: '第一輪。' }, { content: '第二輪。' }],
+        '',
+        undefined,
+        [],
+        { composition },
+      );
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const supervisor = running.child.pid!;
+      const client = await clientOf(await running.loginUrl(1));
+      expect(replies(await turn(client, 'thread-h', '你好'))).toEqual(['第一輪。']);
+      const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
+      const compositions = composition
+        ? await settled(supervisor, 'nexus-composition', 1 + WARM)
+        : [];
+      expect(compositions).toHaveLength(composition ? 1 + WARM : 0);
+      await expect
+        .poll(() => count(running.log(), '[宿主] 連上了'), { timeout: 20_000 })
+        .toBe(1 + WARM);
+      await expect
+        .poll(() => count(running.log(), compositionUp(1)), { timeout: 20_000 })
+        .toBe(compositions.length);
+
+      const [host] = childrenRunning(supervisor, 'nexus-host');
+      expect(host).toBeDefined();
+      signalPid(host!, 'SIGKILL');
+      await expect
+        .poll(() => count(running.log(), '[宿主] 斷線'), { timeout: 20_000 })
+        .toBe(1 + WARM);
+      await expect
+        .poll(() => count(running.log(), '[宿主] 連上了'), { timeout: 30_000 })
+        .toBe(2 * (1 + WARM));
+      await expect
+        .poll(() => count(running.log(), compositionUp(2)), { timeout: 30_000 })
+        .toBe(compositions.length);
+      expect(childrenRunning(supervisor, 'nexus-host')).not.toContain(host);
+      expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
+      expect(childrenRunning(supervisor, 'nexus-composition')).toEqual(compositions);
+      expect(replies(await turn(client, 'thread-h', '再一輪'))).toEqual(['第二輪。']);
+    },
+    180_000,
+  );
+
+  /**
+   * D248：宿主死掉時**正在跑的那一輪**不中斷。模型回覆扣在假端點上，這一輪從宿主被殺之前一直跑到新的宿主起好、對話行程（與組合行程）
+   * 重連之後才放行：殺之前先等主呼叫到了端點、列表說它在跑；放行之前等到新的 `nexus-host` pid 與重連那幾行。
+   */
+  it.each(COMPOSITION_MODES)(
+    '組合模式 %s——一輪正在跑時宿主被殺：這一輪照常串完、回覆完整，對話行程與組合行程都沒換、沒有收屍紀錄，同一條 thread 下一輪照常',
+    async (composition) => {
+      const THREAD = 'thread-host-mid-turn';
+      const reply = `宿主死掉時還在串的回覆${'，還在串'.repeat(10)}。`;
+      let finishReply = (): void => {};
+      const held = new Promise<void>((resolve) => (finishReply = resolve));
+      let reachedModel = (): void => {};
+      const reached = new Promise<void>((resolve) => (reachedModel = resolve));
+      const model = await fakeEndpoint(
+        mainOnly((k) => {
+          if (k > 0) return { content: '宿主重起之後的下一輪。' };
+          reachedModel();
+          return { content: reply, delayUntil: held };
+        }),
+        true,
+      );
+      onTestFinished(async () => {
+        finishReply();
+        await model.close();
+      });
+      const running = await start([], '', undefined, [], {
+        liveBaseUrl: model.baseURL,
+        composition,
+      });
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const supervisor = running.child.pid!;
+      const client = await clientOf(await running.loginUrl(1));
+      const events = await client.openEvents(THREAD);
+      await client.runStart(THREAD, '你好');
+      await Promise.race([
+        reached,
+        new Promise<never>((_resolve, reject) =>
+          setTimeout(
+            () => reject(new Error(`60 秒內模型沒收到主呼叫：\n${running.log()}`)),
+            60_000,
+          ).unref(),
+        ),
+      ]);
+      const runningInList = async (): Promise<boolean | undefined> => {
+        const outcome = await client.listThreads();
+        if (outcome.kind !== 'ok') return undefined;
+        return outcome.result.items.find(({ threadId }) => threadId === THREAD)?.running;
+      };
+      await expect.poll(runningInList, { timeout: 20_000 }).toBe(true);
+      const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
+      const compositions = composition
+        ? await settled(supervisor, 'nexus-composition', 1 + WARM)
+        : [];
+      expect(compositions).toHaveLength(composition ? 1 + WARM : 0);
+      await expect
+        .poll(() => count(running.log(), '[宿主] 連上了'), { timeout: 20_000 })
+        .toBe(1 + WARM);
+      await expect
+        .poll(() => count(running.log(), compositionUp(1)), { timeout: 20_000 })
+        .toBe(compositions.length);
+
+      const [host] = childrenRunning(supervisor, 'nexus-host');
+      expect(host).toBeDefined();
+      signalPid(host!, 'SIGKILL');
+      await expect
+        .poll(() => count(running.log(), '[宿主] 斷線'), { timeout: 20_000 })
+        .toBe(1 + WARM);
+      await expect
+        .poll(
+          () => childrenRunning(supervisor, 'nexus-host').filter((pid) => pid !== host).length,
+          { timeout: 30_000 },
+        )
+        .toBe(1);
+      await expect
+        .poll(() => count(running.log(), '[宿主] 連上了'), { timeout: 30_000 })
+        .toBe(2 * (1 + WARM));
+      await expect
+        .poll(() => count(running.log(), compositionUp(2)), { timeout: 30_000 })
+        .toBe(compositions.length);
+      // 宿主不在到新宿主連上的整段都過了，這一輪還扣著沒答：它跨過了宿主不在的那一段。
+      expect(await runningInList()).toBe(true);
+      finishReply();
+
+      const state = await foldTurn(events);
+      await events.return?.(undefined);
+      expect(replies(state)).toEqual([reply]);
+      expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
+      expect(childrenRunning(supervisor, 'nexus-composition')).toEqual(compositions);
+      expect(endedFor(running.home, THREAD)).toEqual([]);
+      expect(replies(await turn(client, THREAD, '再一輪'))).toEqual(['宿主重起之後的下一輪。']);
+    },
+    180_000,
+  );
 
   it('宿主讀到的 host-plugins.json 壞了：宿主起不來，整台以 5 結束、stderr 寫明宿主設定壞了', async () => {
     // 啟動器會整份重寫 home 裡的清單，所以壞檔要在它寫完之後、監督行程起宿主之前蓋上去（包裝腳本）。
@@ -1242,8 +1387,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     }
     return found;
   }
-
-  const COMPOSITION_MODES = COMPOSITION === undefined ? [false] : [false, true];
 
   it.each(COMPOSITION_MODES)(
     '組合模式 %s——起動與兩條 thread 叫同一列：只有一個 server 子行程，它是宿主的子行程；宿主被殺重起後，同一條 thread 還叫得到',
@@ -1490,6 +1633,64 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(elapsed).toBeGreaterThanOrEqual(DEFAULT_REBIND_WAIT_MS - 500);
     expect(elapsed).toBeLessThan(2 * DEFAULT_REBIND_WAIT_MS);
   }, 180_000);
+
+  it.each(COMPOSITION_MODES)(
+    '組合模式 %s——一輪正在跑、經宿主的 MCP 呼叫卡在 server 那一側時宿主被殺：那次呼叫以宿主斷線收尾，這一輪照常講完，對話行程與組合行程都沒死',
+    async (composition) => {
+      const THREAD = 'thread-mcp-in-flight';
+      const slowLog = join(temps.tempDir('nexus-mcp-slow-'), 'slow.log');
+      const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
+      const running = await start(
+        [
+          {
+            content: '',
+            toolCalls: [{ name: `mcp__crm__${SLOW_QUERY}`, args: { query: '訂單' } }],
+          },
+          { content: '收工' },
+        ],
+        rowFor(marker, { FIXTURE_SLOW_LOG: slowLog }),
+        undefined,
+        [],
+        { composition },
+      );
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const supervisor = running.child.pid!;
+      const client = await clientOf(await running.loginUrl(1));
+      const events = await client.openEvents(THREAD);
+      await client.runStart(THREAD, '查訂單');
+      // server 記了 `started`：呼叫已經經宿主送到 server、卡在那一側（慢查詢睡 SLOW_QUERY_MS 才回）。
+      await expect
+        .poll(() => (existsSync(slowLog) ? readFileSync(slowLog, 'utf8') : ''), {
+          timeout: 30_000,
+        })
+        .toContain('started');
+      const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
+      const compositions = composition
+        ? await settled(supervisor, 'nexus-composition', 1 + WARM)
+        : [];
+      expect(compositions).toHaveLength(composition ? 1 + WARM : 0);
+
+      const [host] = childrenRunning(supervisor, 'nexus-host');
+      expect(host).toBeDefined();
+      const killedAt = Date.now();
+      signalPid(host!, 'SIGKILL');
+      const state = await foldTurn(events);
+      await events.return?.(undefined);
+      const tools = state.entries.filter((entry) => entry.kind === 'tool');
+      expect(tools).toHaveLength(1);
+      expect(toolText(state)).toContain(
+        'the host connection dropped while this call was running; the result is unknown and the call was not retried',
+      );
+      expect(replies(state)).toEqual(['收工']);
+      // 斷線就結算，不是等慢查詢自己睡醒才回。
+      expect(Date.now() - killedAt).toBeLessThan(SLOW_QUERY_MS);
+      expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
+      expect(childrenRunning(supervisor, 'nexus-composition')).toEqual(compositions);
+    },
+    180_000,
+  );
 
   it('要問的工具經宿主連照樣先問：核准前 server 沒收到呼叫，核准後才收到、結果回得來', async () => {
     const logDir = temps.tempDir('nexus-mcp-calls-');
