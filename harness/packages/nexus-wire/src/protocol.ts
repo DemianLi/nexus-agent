@@ -19,6 +19,7 @@ import type {
   InputRespondOne,
   RunStartParams,
 } from './envelope.js';
+import type { UplinkResultOf } from './uplink-result-schema.js';
 import type { UplinkResults } from './uplink-results.js';
 
 import type { ChannelEvent } from './channel-schema.js';
@@ -655,44 +656,23 @@ export type FeedbackCommand =
   FeedbackPutCommand | FeedbackDeleteCommand | FeedbackListCommand | FeedbackRecordCommand;
 
 /** 那個訊息 id 指不到：這條 thread 的 root 日誌裡沒有一則回覆記著它（人打的那一則、子代理的都不是）。 */
-export type FeedbackTargetNotFound = {
-  readonly code: 'target-not-found';
-  readonly messageId: string;
-};
-export type FeedbackVersionConflict = {
-  readonly code: 'version-conflict';
-  readonly current: WireFeedbackItem | null;
-};
+export type FeedbackTargetNotFound = Extract<
+  Extract<UplinkResultOf<'feedback.delete'>, { readonly ok: false }>['error'],
+  { readonly code: 'target-not-found' }
+>;
+export type FeedbackVersionConflict = Extract<
+  Extract<UplinkResultOf<'feedback.delete'>, { readonly ok: false }>['error'],
+  { readonly code: 'version-conflict' }
+>;
 
-export type FeedbackPutResult =
-  | { readonly ok: true; readonly value: WireFeedbackItem }
-  | {
-      readonly ok: false;
-      readonly error:
-        | FeedbackTargetNotFound
-        | FeedbackVersionConflict
-        | { readonly code: 'note-blank' }
-        | {
-            readonly code: 'note-too-large';
-            readonly maxBytes: number;
-            readonly actualBytes: number;
-          };
-    };
+export type FeedbackPutResult = UplinkResultOf<'feedback.put'>;
 
-export type FeedbackDeleteResult =
-  | { readonly ok: true; readonly value: { readonly absent: true } }
-  | { readonly ok: false; readonly error: FeedbackTargetNotFound | FeedbackVersionConflict };
+export type FeedbackDeleteResult = UplinkResultOf<'feedback.delete'>;
 
 /** 目前的評分，依第一次評的先後。 */
-export type FeedbackListResult = {
-  readonly ok: true;
-  readonly value: { readonly items: readonly WireFeedbackItem[] };
-};
+export type FeedbackListResult = UplinkResultOf<'feedback.list'>;
 
-export type FeedbackRecordResult = {
-  readonly ok: true;
-  readonly value: { readonly recorded: true };
-};
+export type FeedbackRecordResult = UplinkResultOf<'feedback.record'>;
 
 /** `/threads/:id/commands/:method` 這條 RPC family 收得下的全部 method。 */
 export type RpcMethod =
@@ -908,7 +888,7 @@ export interface SlashRunCommand {
 export type SlashCommand = SlashListCommand | SlashRunCommand;
 
 /** `slash.list` 的結果，**依名字排序**（註冊表那側就排好了）。 */
-export type SlashListResult = { readonly commands: readonly SlashDescriptor[] };
+export type SlashListResult = UplinkResultOf<'slash.list'>;
 
 /**
  * `slash.run` 的結果。**三值，而且 `unknown` 不是錯誤。**
@@ -923,10 +903,7 @@ export type SlashListResult = { readonly commands: readonly SlashDescriptor[] };
  * **但 `command_id` 只有前者有**：執行器在拋錯路徑上往外拋的是 handler 原本那顆錯誤
  * （那才是呼叫端要看的），配對 id 沒有跟著出來。缺這一格不影響日誌，日誌那側是完整的。
  */
-export type SlashRunResult =
-  | { readonly kind: 'unknown' }
-  | { readonly kind: 'success'; readonly command_id: string; readonly text?: string }
-  | { readonly kind: 'error'; readonly command_id?: string; readonly text: string };
+export type SlashRunResult = UplinkResultOf<'slash.run'>;
 
 /** 列出這條 thread 用 `/名字` 叫得出的技能。沒有參數——清單是整個 thread 的（同 `slash.list`）。 */
 export interface SkillListCommand {
@@ -955,7 +932,7 @@ export interface SkillEntry {
 }
 
 /** `skill.list` 的結果，**依名字逐碼排序**。 */
-export type SkillListResult = { readonly skills: readonly SkillEntry[] };
+export type SkillListResult = UplinkResultOf<'skill.list'>;
 
 /**
  * 列出以前的 thread 走的路徑，`GET`。

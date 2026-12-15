@@ -24,6 +24,8 @@
  * @module
  */
 
+import type { UplinkResultOf } from './uplink-result-schema.js';
+
 /** 這個檔定義的 method：目錄只有一支讀取。 */
 export const PERMISSION_METHODS = ['permission.catalog'] as const;
 
@@ -67,10 +69,7 @@ export interface PermissionCatalogCommand {
 
 export type PermissionCommand = PermissionCatalogCommand;
 
-export type PermissionCatalogResult = {
-  readonly ok: true;
-  readonly value: { readonly catalog: PermissionCatalog };
-};
+export type PermissionCatalogResult = UplinkResultOf<'permission.catalog'>;
 
 /** 投影的 key（`ConversationState.projections` 的鍵）：這條會話目前是哪一組權限。 */
 export const PERMISSIONS_PROJECTION_KEY = 'permissions';
