@@ -1,8 +1,6 @@
 /**
  * 一顆**能在閒著的 thread 上漏一顆 rejection、並在收尾時留下記號**的 plugin。
  *
- *   pnpm --filter @nexus/harness run serve --patch src/fail-loud-probe.patch.yml --process-model single
- *
  * 子行程的 serve 讀三個環境變數（沒給就什麼都不做，所以這份 patch 掛上去對別的測試無害）：
  *
  * - `FAIL_LOUD_PROBE_MARKER`：收尾記號檔的路徑。

@@ -4,10 +4,6 @@
  * **它存在是因為瀏覽器裡的「核准工具」要它**：預設清單不觸發任何中斷，沒有這一份，
  * 核准那一步在瀏覽器裡跑不出來。
  *
- * ```
- * pnpm --filter @nexus/harness run serve --patch src/approval.patch.yml --process-model single
- * ```
- *
  * **它是一顆 plugin，不是一份清單**：
  * 旁邊那份 patch 檔把它 `insert` 到出貨清單上。
  *

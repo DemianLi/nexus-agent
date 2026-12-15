@@ -3864,7 +3864,6 @@ fn a_composition_is_on_the_host_identity_table_and_revoked_before_it_is_reaped()
     );
 }
 
-/// 帶 `--composition` 時宿主的 argv 多一個 `--mcp-composition-only`（宿主的 `mcp/client` 只收組合行程）；不帶就沒有。
 #[test]
 fn the_host_is_told_mcp_is_composition_only_exactly_when_the_supervisor_runs_pairs() {
     let mut h = Harness::start(Options {

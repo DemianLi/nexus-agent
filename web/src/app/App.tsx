@@ -144,13 +144,6 @@ function reportToast(report: SubmitReport | undefined): void {
   else toast.error(reportTitle(report), options);
 }
 
-/**
- * 對話介面。
- *
- * agent 跑在 Node 那一端，中間是 `@nexus/wire` 那條線（上行 HTTP POST、下行走 WebSocket（退路是 SSE））。
- * 起 agent 的方式：`pnpm --filter @nexus/harness run serve --process-model single`，dev server 的
- * `/threads` 會轉過去（見 `vite.config.ts`）。
- */
 /** 對話區（`<main>`）的 id：跳過連結的目標。 */
 const CONVERSATION_ID = 'conversation';
 const SKIP_TO_CONVERSATION = '跳到對話';
