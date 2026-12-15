@@ -115,7 +115,16 @@ describe('這一輪', () => {
 describe('行程', () => {
   const root = '/opt/nexus-agent/nexus-agent-0.6.5-linux-x64';
   const all: ProcessInfo[] = [
-    { argv: [join(root, 'native/nexus-supervisor')], noNewPrivs: '0' },
+    {
+      argv: [
+        join(root, 'native/nexus-supervisor'),
+        '--front-arg',
+        join(root, 'lib/front-process.js'),
+        '--conversation-arg',
+        join(root, 'lib/conversation-process.js'),
+      ],
+      noNewPrivs: '0',
+    },
     { argv: [join(root, 'native/nexus-host')], noNewPrivs: '0' },
     { argv: [join(root, 'native/nexus-composition')], noNewPrivs: '0' },
     { argv: ['/usr/local/bin/node', join(root, 'lib/front-process.js')], noNewPrivs: '0' },
@@ -133,6 +142,13 @@ describe('行程', () => {
         root,
       ),
     ).toEqual([`沒有跑著 ${join(root, 'native/nexus-composition')}`]);
+  });
+
+  it('只有監督行程的參數帶著前台與對話行程的入口：不通過', () => {
+    expect(processProblems(all.slice(0, 3), root)).toEqual([
+      `沒有跑著 ${join(root, 'lib/front-process.js')}`,
+      `沒有跑著 ${join(root, 'lib/conversation-process.js')}`,
+    ]);
   });
 
   it('對話行程沒設 no_new_privs：不通過', () => {

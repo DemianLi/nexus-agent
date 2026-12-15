@@ -20,6 +20,7 @@
 
 import { type ChildProcess, spawn } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -44,6 +45,7 @@ import {
   PER_THREAD_ENTRIES,
   SUPERVISOR_PATH,
 } from './process-launcher.js';
+import { SYSTEM_READABLE } from './git-sandbox.js';
 import { HARNESS_VERSION } from './harness-version.js';
 import { serverLogBody } from './server-log-line.js';
 import { accountPolicyConfigSchema } from './settings/account-policy.js';
@@ -136,9 +138,11 @@ export function processProblems(processes: readonly ProcessInfo[], root: string)
     const path = join(native, binary);
     if (!processes.some((info) => info.argv[0] === path)) problems.push(`沒有跑著 ${path}`);
   }
+  // 監督行程的參數也帶著前台與對話行程的入口（`--front-arg`、`--conversation-arg`），不算。
+  const scripts = processes.filter((info) => !info.argv[0]?.startsWith(`${native}/`));
   for (const entry of Object.values(PER_THREAD_ENTRIES)) {
     const path = join(root, 'lib', `${entry}.js`);
-    const running = processes.filter((info) => info.argv.includes(path));
+    const running = scripts.filter((info) => info.argv.includes(path));
     if (running.length === 0) problems.push(`沒有跑著 ${path}`);
     if (entry === PER_THREAD_ENTRIES.conversation) {
       for (const info of running) {
@@ -214,7 +218,10 @@ async function landlockProbe(scratch: string): Promise<string[]> {
     args: [secret],
     cwd: inside,
     mode,
-    readable: mode === 'danger-full-access' ? [] : [inside],
+    readable:
+      mode === 'danger-full-access'
+        ? []
+        : [...SYSTEM_READABLE.filter((path) => existsSync(path)), inside],
     writable: [],
     env: { PATH: '/usr/bin:/bin' },
   });
@@ -264,7 +271,7 @@ async function login(url: string, home: string): Promise<string> {
     password: CHECK_PASSWORD,
   });
   if (!created.ok) throw new Error(`建不了檢查用的帳號：${created.reason}`);
-  const response = await fetch(new URL('auth/login', `${url}/`), {
+  const response = await fetch(new URL('/auth/login', url), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ id: CHECK_ACCOUNT, password: CHECK_PASSWORD }),
@@ -279,7 +286,7 @@ async function login(url: string, home: string): Promise<string> {
 async function runTurn(url: string, home: string): Promise<ConversationState> {
   const cookie = await login(url, home);
   const client = createWireClient({
-    baseUrl: url,
+    baseUrl: new URL(url).origin,
     fetch: (input, init) => {
       const headers = new Headers(init?.headers);
       headers.set('cookie', cookie);
