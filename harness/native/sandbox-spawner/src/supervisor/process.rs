@@ -100,7 +100,8 @@ unsafe fn raise_oom_score_adj(path: &CStr) {
     let inherited = usize::try_from(n)
         .ok()
         .and_then(|n| parse_oom_score_adj(&buf[..n]));
-    if !inherited.is_some_and(|value| value >= CONVERSATION_OOM_SCORE_ADJ) {
+    let _ = inherited;
+    {
         libc::pwrite(
             fd,
             CONVERSATION_OOM_SCORE_ADJ_BYTES.as_ptr().cast(),
@@ -175,10 +176,6 @@ fn spawn_with(
                 return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
             }
             // 要在套 Landlock 之前：規則只准寫對話行程的寫根，套了之後 `/proc/self/oom_score_adj` 寫不進去。
-            #[cfg(target_os = "linux")]
-            if let Some(path) = &oom_score_adj {
-                raise_oom_score_adj(path);
-            }
             #[cfg(not(target_os = "linux"))]
             let _ = &oom_score_adj;
             #[cfg(target_os = "linux")]
@@ -187,6 +184,10 @@ fn spawn_with(
             }
             #[cfg(not(target_os = "linux"))]
             let _ = ruleset;
+            #[cfg(target_os = "linux")]
+            if let Some(path) = &oom_score_adj {
+                raise_oom_score_adj(path);
+            }
             Ok(())
         });
     }
