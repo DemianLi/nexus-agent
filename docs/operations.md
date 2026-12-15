@@ -1991,6 +1991,11 @@ nexus-agent serve --process-model single
     監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-landlock","abi":3,"status":"partial"}`（沒有 Landlock 是 `"abi":0,"status":"none"`）。解析監督行程稽核的腳本要放過這一種 `event`。
   - 寫根有一個打不開（例如起動後被刪掉），新的對話行程起不來（稽核的 `error` 是「對話行程的 Landlock 規則建不起來」），不會不設限地照起。
   - 各對話在核心層還沒分開：對話行程寫得到別條對話的私有根（行程內的圍堵仍分開），`single` 與 CLI 沒有這一層。
+- **記憶體不夠時核心先殺對話行程**（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)）：監督行程起每個對話行程（成對時是葉子，預熱的與補起的都算）時，在 exec 之前、上 Landlock 之前把它的 `oom_score_adj` 調到 800；監督行程、宿主、前台與組合行程不動，照 serve 的。
+  核心挑要殺的行程時，分數約是「RSS 佔記憶體的千分比」加 `oom_score_adj`，所以主機或容器記憶體不夠時先死的是一條對話（對話之間吃最多的那條先死），不是讓所有對話一起斷的監督行程、宿主或前台；沒調過的行程要佔掉八成以上的記憶體才會排到對話行程前面。對話行程起的工具子行程繼承這個值，跟著它的對話一起先被挑。
+  - 部署方自己對 serve 調了 `oom_score_adj`（例如 systemd 的 `OOMScoreAdjust=`）：對話行程設成 800，不是相加；部署方的值已經是 800 以上時，對話行程照繼承的值，不往下調。監督行程、宿主、前台與組合行程照部署方的值。
+  - 寫不進去（例如 `/proc` 沒掛）時對話行程**照起**，起動時多一行「對話行程：oom_score_adj 寫不進去（errno 2），記憶體不夠時核心不會先挑對話行程，照起」，
+    監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-oom-score-adj","errno":2}`。解析監督行程稽核的腳本要放過這一種 `event`。
 - `thread-capacity` 的 `idleEvictAfterMs` 交給監督行程：對話行程閒置這麼久就收掉（`0` 不收）。
   只讀打開（開了 thread 沒講話、看歷史、附件）的行程閒置 5 分鐘就收，不吃這一格，名額滿時閒置的只讀行程也先收；開著的下行不算閒置，最後一條下行關掉時前台請監督行程先收，行程一回報閒置（約 1 秒內）就收，不等 5 分鐘。落盤那一列關掉時，一般的不照時間收（收掉的行程不留日誌）；只讀打開的照上面的時間收。`maxThreads` 在 `per-thread` 下不管用：
   同時活著的對話行程數由監督行程照記憶體上限算（含一個預熱的空行程）。
@@ -3163,7 +3168,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 | `thread-title-llm`          | `--live` 時由模型依第一句話產生會話標題                                                                                        | 有（五格，另有選配的 `modelId`） | 關得掉（＝只剩退回標題） |
 | `thread-search`             | 按內容搜尋以前的會話（側欄的搜尋框）；**出廠不開**                                                                             | 有（一格）                       | 關得掉（＝搜尋一律失敗） |
 | `session-reference`         | 引用別的會話：一則訊息最多引幾條、候選清單上限、每條來源最多留幾個位元組（照模型窗口算）；**出廠 3 條、候選 50、窗口的 10%**，見〈引用別的會話〉 | 有（四格，`maxReferenceBytes` 選配） | **關不掉**               |
-| `thread-capacity`           | serve 行程裡最多同時有幾條 thread，與閒置的 thread 多久之後撤出記憶體；**出廠開著**（500 條、2 小時）                           | 有（兩格）                       | **關不掉**               |
+| `thread-capacity`           | `single` 下 serve 行程裡最多同時有幾條 thread（`per-thread` 下名額由監督行程照記憶體算，不吃這一格），與閒置的 thread 多久之後撤出記憶體（兩種模式都生效）；**出廠開著**（500 條、2 小時） | 有（兩格）                       | **關不掉**               |
 | `downlink`                  | 下行串流的心跳間隔、每條下行線排著等送的位元組上限（**出廠開著**）、瀏覽器 WebSocket 的壓縮（出廠關） | 有（三格）                       | **關不掉**               |
 | `logger-console`            | 伺服器日誌的等級門檻與格式（文字／一行一筆 JSON）；**只有 `serve` 載**，見〈伺服器日誌的等級與格式〉；**出廠 info、文字**           | 有（五格）                       | **關不掉**               |
 | `attachment-images`         | 圖片轉碼（落盤前規範化）同時最多幾張；**只有 `serve` 載**；**出廠 2**（1 到 8），見〈送出時帶附件〉                                | 有（一格）                       | **關不掉**               |
@@ -3591,7 +3596,11 @@ thread 的第一句打了字的話開跑、主回覆的第一次模型呼叫送�
   - **兩個來源各講各的**：文案寫明是哪一個觸發——`記憶體用量（cgroup v2 /）…` 是容器或主機，`V8 heap 用量（V8 heap_size_limit）…` 是 heap。「cgroup 60%、heap 90%」響的是 heap。**越過與恢復各算各的**：每個來源一份狀態，只跟自己比；cgroup 降到 70% 以下就講 cgroup 已恢復，不等 heap。兩個都超過時是兩行（修法不同，所以分開講）。heap 這一行的現況：`heapUsed` 隨老生代 GC 起伏，在合成負載下範圍有 20 多個百分點，遠大於 5 個百分點的遲滯；常態落在門檻附近的 heap 會輪流響「警告」與「已恢復」，每次越過一行、只寫日誌。出廠 systemd 範本把上限設成 `MemoryMax` 的 70%（`--max-old-space-size`），警告的分母就是那個旗標算出來的 `heap_size_limit`；取值與實測見〈用 systemd 常駐〉的〈記憶體上限〉那一條（[#1767](https://github.com/DemianLi/nexus-agent/issues/1767)）。
   - **`memory.current` 會高估**：它含 page cache，沒有扣 `inactive_file`（照拍板）。#1490 在 1g 容器實測高於行程 RSS 約 28 MiB、4g 約 170 MiB。長期跑下來 page cache 會把讀數推高後停在高處，警告響一次之後可能一直不恢復；因為只在越過時講一次，代價只有那一行日誌。
   - **講幾次**：**嚴格超過**門檻講一次，之後不重複；降到「門檻 − 5」**以下**（嚴格小於）才講一次「已恢復」。在門檻附近來回不會洗版。
-  - **警告長這樣**（固定前綴 `[記憶體]`，只寫 serve 日誌）：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread（上限 500）。下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；門檻是 memory-gauge 那一列的 warnAtPercent。`
+  - **警告長這樣**（固定前綴 `[記憶體]`，只寫 serve 日誌；下一步照行程模型分兩種，`memory-pressure.ts` 的 `SINGLE_NEXT_STEP`、`PER_THREAD_NEXT_STEP` 與 heap 來源的 `perThreadNextStep`）：
+    - `single`：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread（上限 500）。下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；門檻是 memory-gauge 那一列的 warnAtPercent。`
+    - `per-thread`（出貨）：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread。下一步：縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads；門檻是 memory-gauge 那一列的 warnAtPercent。`
+    - `per-thread` 的 heap 那一行（前台與對話行程各量各自的 heap）：`[記憶體] 警告：V8 heap 用量（V8 heap_size_limit）90.0%，超過門檻 75%（900.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread。下一步：調高 --max-old-space-size（per-thread 下前台與每個對話行程各有自己的 heap 上限，與 systemd 的 MemoryMax 成對，改了要重啟 serve）；idleEvictAfterMs 與 maxThreads 動不到這個行程自己的 heap；門檻是 memory-gauge 那一列的 warnAtPercent。`（對話行程那一行不寫「serve 現在有 … 條 thread」。）
+      `per-thread` 下哪個行程講哪一行：前台兩個來源都看；每個對話行程只看 heap（cgroup 是前台與它們共用的一個，前台講了，不重複），讀數那一行各行程照寫。前台現在幾條 thread 數的是監督行程講過還活著的對話行程，不寫「上限」，因為 `maxThreads` 在 `per-thread` 下不管用（`serve-run.ts:2711-2715` 傳給 `memory-pressure.ts:223-242` 的 `pressureServeShape`，與 `opsMetrics` 的 `:1778` 同一個來源）。`--max-old-space-size` 會原樣帶給前台與每個對話行程，見〈用 systemd 常駐〉〈記憶體上限〉。
   - **讀不到就不判斷、不警告，也不當成 0%**：容器與主機兩邊都讀不到時（heap 來源各算各的，見上），講一次原因，之後不重複；不可讀期間狀態保持不變（讀不到不算恢復），回來時接續。從可讀變成不可讀才再講一次。
   - **只警告，不做任何動作**：不拒收、不逐出、不下架。web 看不到這一行（等管理員身分，[#1428](https://github.com/DemianLi/nexus-agent/issues/1428)）。
   - **偏離 dsh（登記，理由 2：產品需求超出 dsh）**：dsh（`687f282e`）沒有執行期記憶體監看；heap 上限這個量取自 dsh 的 `scripts/run-memory-pressure-bench.ts:114-115`（`getHeapStatistics().heap_size_limit` 當一級量測值），拿它來警告是我們的；「讀不到就不警告」借 dsh 終端回收的形狀（`packages/api/terminal-controller/src/retention.ts:119`、`:122`：檢查失敗記成 `state: 'unknown'`、不是 `idle` 就不收）。
