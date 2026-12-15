@@ -43,11 +43,6 @@ export type UplinkResults = {
     : UplinkResultOf<M>;
 };
 
-/** 回 `{ ok, … }` 的那些方法。 */
-export type OkResultMethod = {
-  [M in RpcMethod]: UplinkResults[M] extends { readonly ok: boolean } ? M : never;
-}[RpcMethod];
-
 /** 一個結果的業務層錯誤碼：`ok: false` 分支的 `error.code`；沒有失敗分支的是 `never`。 */
 type ErrorCodeOf<R> = R extends { readonly ok: false; readonly error: infer E }
   ? E extends { readonly code: infer C extends string }

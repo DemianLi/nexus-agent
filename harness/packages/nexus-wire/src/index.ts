@@ -91,7 +91,6 @@ export {
 } from './deliverables.js';
 export type {
   InputRespondResult,
-  OkResultMethod,
   QueueUpdateResult,
   RunCancelResult,
   RunStartResult,
