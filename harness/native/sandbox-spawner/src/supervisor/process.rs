@@ -138,12 +138,7 @@ fn spawn_with(
 ) -> std::io::Result<(libc::pid_t, Chan, Option<StderrTap>)> {
     let parent = std::process::id() as libc::pid_t;
     let ruleset = confine.ruleset;
-    let oom_score_adj = Some(
-        confine
-            .oom_score_adj
-            .unwrap_or(OOM_SCORE_ADJ_PATH)
-            .to_owned(),
-    );
+    let oom_score_adj = confine.oom_score_adj.map(CStr::to_owned);
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
     if let Some(tmpdir) = confine.tmpdir {
