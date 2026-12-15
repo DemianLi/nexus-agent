@@ -10,13 +10,11 @@ import { e2eServeInvocation } from './serve';
 
 const TURNS = [{ content: '你好。' }];
 const PATCH_PATH = '/tmp/x/script.patch.yml';
-const SCRIPT_ROWS = `- insert:
-    - id: e2e-script
-      name: '@nexus/plugin-model-script'
-      config: {"turns":[{"content":"你好。"}]}
+const SCRIPT_ROWS = `- id: cli-script
+  config: {"turns":[{"content":"你好。"}]}
 - id: agent-default-model
   config:
-    provider: e2e-script
+    provider: cli-script
 `;
 const SUPERVISOR = '/opt/nexus/native/nexus-supervisor';
 

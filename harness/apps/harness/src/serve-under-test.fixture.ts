@@ -30,6 +30,10 @@ import type { RunningServe, RunServeOptions } from './serve-run.js';
 export const PROCESS_MODEL_UNDER_TEST: 'single' | 'per-thread' =
   process.env.NEXUS_E2E_PROCESS_MODEL === 'per-thread' ? 'per-thread' : 'single';
 
+/** per-thread 之外還開了組合模式（{@link processModelPatch} 寫 `composition: true` 的那一種）。 */
+export const COMPOSITION_UNDER_TEST =
+  PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.env.NEXUS_E2E_COMPOSITION === '1';
+
 /** per-thread 底下 fixture 自己那一層 `--patch`（切 `process-model`）放在這個前綴的暫存目錄；日誌裡提到它的行是 fixture 的，不是產品的。 */
 export const FIXTURE_PATCH_DIR_PREFIX = 'nexus-serve-under-test-';
 

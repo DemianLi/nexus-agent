@@ -26,6 +26,7 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import {
+  COMPOSITION_UNDER_TEST,
   PROCESS_MODEL_UNDER_TEST,
   sayAndFold as say,
   forkOk,
@@ -242,33 +243,37 @@ describe('serve 上的 thread.fork', () => {
     });
   }, 60_000);
 
-  it('讀活的：落盤窗口拉長、來源的尾巴還在記憶體，照樣分得出去（驗收 4）', async () => {
-    const root = tempDir('nexus-fork-live-');
-    const serve = await start(TURNS, {
-      argv: ['--session-log', root],
-      extraRows: '- id: session-persistence\n  config:\n    windowMs: 600000\n',
-    });
-    const client = await serveClient(serve.running);
-    await say(client, 'src', '一');
-    // 第一次分叉：來源還沒實體化，讀的時候先排空它（之後的尾巴照窗口留在記憶體）。
-    await forkOk(client, 'src', (await tailIds(client, 'src'))[0]!);
-    await say(client, 'src', '二');
-    const tails = await tailIds(client, 'src');
-    expect(tails).toHaveLength(2);
-    // 前提：磁碟上那一份還沒有第二輪——一律冷讀的話，這一刀分不出去。
-    const cold = await eventsOnDisk(root, 'src');
-    expect(cold.filter((event) => event.type === 'turn/end')).toHaveLength(1);
+  // 組合模式下會話日誌由組合行程寫，併批窗口固定 10 ms、`windowMs` 不生效（docs/operations.md〈行程模型〉），尾巴留不在記憶體，前提設不起來。
+  it.skipIf(COMPOSITION_UNDER_TEST)(
+    '讀活的：落盤窗口拉長、來源的尾巴還在記憶體，照樣分得出去（驗收 4）',
+    async () => {
+      const root = tempDir('nexus-fork-live-');
+      const serve = await start(TURNS, {
+        argv: ['--session-log', root],
+        extraRows: '- id: session-persistence\n  config:\n    windowMs: 600000\n',
+      });
+      const client = await serveClient(serve.running);
+      await say(client, 'src', '一');
+      // 第一次分叉：來源還沒實體化，讀的時候先排空它（之後的尾巴照窗口留在記憶體）。
+      await forkOk(client, 'src', (await tailIds(client, 'src'))[0]!);
+      await say(client, 'src', '二');
+      const tails = await tailIds(client, 'src');
+      expect(tails).toHaveLength(2);
+      // 前提：磁碟上那一份還沒有第二輪——一律冷讀的話，這一刀分不出去。
+      const cold = await eventsOnDisk(root, 'src');
+      expect(cold.filter((event) => event.type === 'turn/end')).toHaveLength(1);
 
-    const childId = await forkOk(client, 'src', tails[1]!);
-    const child = await eventsOnDisk(root, childId);
-    expect(child.filter((event) => event.type === 'turn/end')).toHaveLength(2);
-    expect(texts(await entries(client, childId))).toEqual([
-      'human:一',
-      'ai:回一',
-      'human:二',
-      'ai:回二',
-    ]);
-  });
+      const childId = await forkOk(client, 'src', tails[1]!);
+      const child = await eventsOnDisk(root, childId);
+      expect(child.filter((event) => event.type === 'turn/end')).toHaveLength(2);
+      expect(texts(await entries(client, childId))).toEqual([
+        'human:一',
+        'ai:回一',
+        'human:二',
+        'ai:回二',
+      ]);
+    },
+  );
 
   it('沒開落盤：not_supported', async () => {
     const serve = await start(TURNS, {
