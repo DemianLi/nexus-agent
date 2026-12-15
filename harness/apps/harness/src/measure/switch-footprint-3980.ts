@@ -8,10 +8,6 @@ export function processModelOf(arm: Arm): 'single' | 'per-thread' {
   return arm === 'single' ? 'single' : 'per-thread';
 }
 
-/**
- * `--process-model` 旗標只蓋 `mode`，`--patch` 對同一個 id 整份替換 `config`：per-thread 兩臂都把 `composition` 明寫，
- * 不吃出貨 `cordis.serve.yml` 的值：出貨那一列改了，這兩臂的組態也不跟著變。`single` 不寫這一列。
- */
 export function processModelPatch(arm: Arm): string {
   if (arm === 'single') return '';
   return `- id: process-model
@@ -21,13 +17,11 @@ export function processModelPatch(arm: Arm): string {
 `;
 }
 
-/** argv 裡有沒有緊接著的 `flag value` 兩個參數；cmdline 的 NUL 已換成空白。 */
 export function argvHas(cmd: string, flag: string, value?: string): boolean {
   const argv = cmd.split(' ');
   return argv.some((a, i) => a === flag && (value === undefined || argv[i + 1] === value));
 }
 
-/** 從行程的 cmdline 讀出組合模式實際開了沒有；`requested` 是這一臂的 patch 寫的值。 */
 export interface CompositionObserved {
   readonly requested: boolean;
   readonly supervisorFlag: boolean;
@@ -51,7 +45,6 @@ export function observeComposition(
   };
 }
 
-/** 要求跟觀測對不上時回原因：開了要看到監督行程帶 `--composition`、組合行程、每個葉子帶 `--pair-socket`；關了三樣都不能有。 */
 export function compositionMismatch(o: CompositionObserved): string | undefined {
   const on =
     o.supervisorFlag &&
@@ -129,7 +122,6 @@ export interface ArmRound {
   readonly rolesAfterFirstTurn: Readonly<Record<string, RoleMem>>;
   readonly opens: readonly OpenSample[];
   readonly loads: readonly LoadSample[];
-  /** per-thread 兩臂才有：開第一條之後讀的。 */
   readonly composition?: CompositionObserved;
 }
 
