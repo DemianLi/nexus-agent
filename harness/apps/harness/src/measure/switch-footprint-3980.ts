@@ -10,7 +10,7 @@ export function processModelOf(arm: Arm): 'single' | 'per-thread' {
 
 /**
  * `--process-model` 旗標只蓋 `mode`，`--patch` 對同一個 id 整份替換 `config`：per-thread 兩臂都把 `composition` 明寫，
- * 不吃出貨 `cordis.serve.yml` 的值，切換前後才是同一個組態。`single` 不寫這一列。
+ * 不吃出貨 `cordis.serve.yml` 的值：出貨那一列改了，這兩臂的組態也不跟著變。`single` 不寫這一列。
  */
 export function processModelPatch(arm: Arm): string {
   if (arm === 'single') return '';
