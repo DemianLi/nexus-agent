@@ -213,7 +213,7 @@ export type TurnAbortCause =
  *   判法見 {@link ./max-tokens.ts}。中止蓋過它（`agent.ts:349-355`）。
  * - **`max-turns`**：這一輪撞到輪數上限收掉（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）。
  *   寫它的只有 native 下的背景子代理（撞到規格的 `maxTurns`，`harness/apps/harness/src/background-subagents.ts`）；讀盤驗證、對話史與軌跡、
- *   token-meter 的 `endOf` 都認得它。
+ *   token-meter 的 `turnEndKindOf` 都認得它。
  * - **`interrupted`**：行程在這一輪中間死了，**續接時補寫的收尾**（[#721](https://github.com/DemianLi/nexus-agent/issues/721)，
  *   {@link ./interrupted-turn.ts}）。照 dsh 的 `interrupted`（`packages/core/session/src/types.ts:215-221`，`477b4f4`）。
  *   它由續接那一刻的 agent 層寫，不是那一輪自己寫的：行程活著的時候沒有人寫得出它。**讀者把它當「這一輪不是正常
@@ -1710,7 +1710,7 @@ const TURN_ABORT_CAUSE_KINDS: ReadonlySet<string> = new Set(
 
 /**
  * `turn/end` 的 `reason` 只准 {@link TurnEndReason} 的成員。不認得的理由要拒：有讀方把不認得的理由當成正常完成
- * （`@nexus/plugin-trajectory` 與 `@nexus/plugin-token-meter` 的 `endOf`），新版寫的理由給舊讀方讀就會靜靜讀錯。
+ * （`@nexus/plugin-trajectory` 與 `@nexus/plugin-token-meter` 讀 `turnEndKindOf` 的退路），新版寫的理由給舊讀方讀就會靜靜讀錯。
  * {@link TurnEndReason} 是封閉聯集，所以驗得了。
  */
 function validateTurnEndReason(reason: unknown, subject: string): void {

@@ -93,7 +93,7 @@ const TURN_END_KINDS = ['aborted', 'max-tokens', 'max-turns', 'interrupted', 'bl
  * （軌跡是 `completed`，用量表看有沒有掛著的中斷再分 `paused`／`completed`）。
  */
 export function turnEndKindOf(reason: unknown): (typeof TURN_END_KINDS)[number] | undefined {
-  if (typeof reason !== 'object' || reason === null) return undefined;
+  if (typeof reason !== 'object' || reason === null || Array.isArray(reason)) return undefined;
   const kind = (reason as { readonly kind?: unknown }).kind;
   return TURN_END_KINDS.find((known) => known === kind);
 }
