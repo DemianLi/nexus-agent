@@ -213,7 +213,7 @@ export type TurnAbortCause =
  *   判法見 {@link ./max-tokens.ts}。中止蓋過它（`agent.ts:349-355`）。
  * - **`max-turns`**：這一輪撞到輪數上限收掉（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）。
  *   寫它的只有 native 下的背景子代理（撞到規格的 `maxTurns`，`harness/apps/harness/src/background-subagents.ts`）；讀盤驗證、對話史與軌跡、
- *   token-meter 的 `endOf` 都認得它。
+ *   token-meter 的 `turnEndKindOf` 都認得它。
  * - **`interrupted`**：行程在這一輪中間死了，**續接時補寫的收尾**（[#721](https://github.com/DemianLi/nexus-agent/issues/721)，
  *   {@link ./interrupted-turn.ts}）。照 dsh 的 `interrupted`（`packages/core/session/src/types.ts:215-221`，`477b4f4`）。
  *   它由續接那一刻的 agent 層寫，不是那一輪自己寫的：行程活著的時候沒有人寫得出它。**讀者把它當「這一輪不是正常
@@ -1710,7 +1710,7 @@ const TURN_ABORT_CAUSE_KINDS: ReadonlySet<string> = new Set(
 
 /**
  * `turn/end` 的 `reason` 只准 {@link TurnEndReason} 的成員。不認得的理由要拒：有讀方把不認得的理由當成正常完成
- * （`@nexus/plugin-trajectory` 與 `@nexus/plugin-token-meter` 的 `endOf`），新版寫的理由給舊讀方讀就會靜靜讀錯。
+ * （`@nexus/plugin-trajectory` 與 `@nexus/plugin-token-meter` 讀 `turnEndKindOf` 的退路），新版寫的理由給舊讀方讀就會靜靜讀錯。
  * {@link TurnEndReason} 是封閉聯集，所以驗得了。
  */
 function validateTurnEndReason(reason: unknown, subject: string): void {
@@ -2672,25 +2672,6 @@ export class SessionLog implements SessionLogView {
  */
 export function currentTurnStart(events: readonly SessionEvent[]): number {
   return latestTurnView(events).start;
-}
-
-/**
- * 當前這一段物理輪次**還開著**的話，它的 `turn/start` 的位置；已經收工（`turn/end` 或 `turn/failed`）或根本沒有
- * 就是 `-1`（[#953](https://github.com/DemianLi/nexus-agent/issues/953)）。
- *
- * 「開著」＝這一輪正在跑：`turn/start` 在 `try` 之前 append（見 `harness/apps/harness` 的 `goal-driver.ts` `turnClosed` 那段），所以日誌上
- * 開著的那一輪不會是「跑過但沒有頭」，也不會是上一個行程留下的——續接時補寫 `turn/end { interrupted }`、舊檔補
- * `session/end-seed`，{@link currentTurnStart} 本來就停在那顆。**停在核准點的那一輪有 `turn/end`**，所以不算開著。
- *
- * 讀它的人是**畫面那一側**要知道「日誌尾巴上有一輪還沒寫完」：它的回覆還沒落盤，不是缺。續行排程器的就緒判準
- * （`turnClosed`）要的是為什麼收工的原因，不只是有沒有，所以不共用這個。
- *
- * @param events - 一份會話日誌到目前為止的全部事件，照 `seq` 排。
- * @returns 開著的那一輪的 `turn/start` 索引；沒有開著的是 `-1`。
- */
-export function openTurnStart(events: readonly SessionEvent[]): number {
-  const view = latestTurnView(events);
-  return view.phase === 'open' ? view.start : -1;
 }
 
 /** 開新的邏輯輪的那一種 `turn/start`：`kind` 收窄成不是 `resume`。守衛的假支不會被誤收窄掉整個 `turn/start`。 */

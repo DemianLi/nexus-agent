@@ -55,6 +55,7 @@ import {
   TOKEN_METER_TOOL_NAMES_CAP,
   TOKEN_METER_TURNS_KEEP,
   TOKEN_METER_VERSION,
+  turnEndKindOf,
 } from '@nexus/wire';
 import type {
   TokenMeterEnd,
@@ -497,26 +498,6 @@ function resumeRow(state: TokenMeterState, event: SessionEvent): TokenMeterState
   };
 }
 
-function endOf(reason: unknown, interruptRaised: boolean): TokenMeterEnd {
-  if (isRecord(reason)) {
-    switch (reason['kind']) {
-      case 'aborted':
-        return 'aborted';
-      case 'max-tokens':
-        return 'max-tokens';
-      case 'max-turns':
-        return 'max-turns';
-      case 'interrupted':
-        return 'interrupted';
-      case 'blocked':
-        return 'blocked';
-      default:
-        break;
-    }
-  }
-  return interruptRaised ? 'paused' : 'completed';
-}
-
 /**
  * 還開著的模型呼叫（`state.call`）記成一次失敗、沒報用量的呼叫，再清掉（[#1571](https://github.com/DemianLi/nexus-agent/issues/1571) N1201）：
  * `steps` ＋1、`failedSteps` ＋1、模型時間不加（結束時刻不知道），模型列 `steps` ＋1。沒有開著的呼叫就原樣回傳同一個參照。
@@ -584,7 +565,10 @@ export function applyTokenMeter(state: TokenMeterState, event: SessionEvent): To
       const { last } = turn;
       if (last.kind !== 'close') return state;
       const end =
-        last.by === 'failed' ? 'failed' : endOf(data['reason'], state.turn.interruptRaised);
+        last.by === 'failed'
+          ? 'failed'
+          : (turnEndKindOf(data['reason']) ??
+            (state.turn.interruptRaised ? 'paused' : 'completed'));
       return { ...closeRow(state, event, end), turn };
     }
     case 'interrupt/raised':

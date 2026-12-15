@@ -442,6 +442,7 @@ export {
   TRAJECTORY_TURN_CALLS_CAP,
   TRAJECTORY_TURN_LIST_CAP,
   TRAJECTORY_VERSION,
+  turnEndKindOf,
 } from './trajectory.js';
 export type {
   TokenMeterEarlier,
