@@ -565,6 +565,56 @@ describe('serve 的接線', () => {
     expect(methods.slice(0, 2)).toEqual(['log_open', 'log_append']);
   }, 60_000);
 
+  it('落盤那一列寫壞了（只在記憶體裡）：一輪講完之後交給控制面的 thread 一直不閒，監督行程不收它；落盤正常的照常變閒（#4161）', async () => {
+    async function idleAfterTurn(persistenceRow: string): Promise<boolean | undefined> {
+      const home = await mkdtemp(join(root, 'home-'));
+      const patch = join(home, 'p.yml');
+      await writeFile(patch, scriptedPatchText([{ content: '好' }], persistenceRow));
+      const sockets = await mkdtemp(join(tmpdir(), 'ncs-'));
+      let ended = false;
+      const running = await runServe({
+        argv: ['--patch', patch],
+        cwd: root,
+        log: () => undefined,
+        env: { [HARNESS_HOME_ENV]: home },
+        conversation: {
+          socketPath: join(sockets, 'c.sock'),
+          auth: { authenticate: () => OWNER_PRINCIPAL },
+          boundThread: () => 'wired',
+          onTurn: (_threadId, phase) => {
+            if (phase === 'end') ended = true;
+          },
+        },
+      });
+      try {
+        await running?.conversationHandler?.open('wired');
+        const started = await createWireClient({
+          baseUrl: 'http://localhost',
+          fetch: bufferedSocketFetch(join(sockets, 'c.sock')),
+        }).runStart('wired', '嗨');
+        expect(started.type).toBe('success');
+        await vi.waitFor(() => {
+          expect(ended).toBe(true);
+        }, 10_000);
+        await vi
+          .waitFor(() => {
+            expect(running?.conversationHandler?.idleState('wired')?.idle).toBe(true);
+          }, 3_000)
+          .catch(() => undefined);
+        return running?.conversationHandler?.idleState('wired')?.idle;
+      } finally {
+        await running?.close();
+        await rm(sockets, { recursive: true, force: true });
+      }
+    }
+    expect(
+      await idleAfterTurn('- id: session-persistence\n  config:\n    windowMs: 3000000000\n'),
+    ).toBe(false);
+    expect(await idleAfterTurn('- id: session-persistence\n  config:\n    windowMs: 50\n')).toBe(
+      true,
+    );
+  }, 60_000);
+
   it('沒給：自己寫檔', async () => {
     expect(await openThread(false)).toEqual([]);
     const logs = await readdir(join(root, 'logs'), { recursive: true });

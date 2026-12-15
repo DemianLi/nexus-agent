@@ -159,6 +159,8 @@ interface StartOptions {
   /** process-model 那一列開 `composition`：啟動器自己在監督行程旁邊找 `nexus-composition` 並帶 `--composition`（#3419）。 */
   readonly composition?: boolean;
   readonly single?: boolean;
+  /** 接在啟動器的旗標**之後**交給監督行程：同名旗標後面的算，蓋得掉啟動器給的（例如 `--idle-ms`）。 */
+  readonly supervisorOverrides?: readonly string[];
 }
 
 async function start(
@@ -174,12 +176,14 @@ async function start(
   // 監督行程的旗標由啟動器組，測試要加的經一支 `exec` 包裝：pid 不變，`childrenRunning` 照樣找得到子行程。
   // 啟動器在 `supervisorBinary` 旁邊找宿主，所以包裝旁邊也要有一個。
   let supervisorBinary = SUPERVISOR!;
-  if (supervisorArgs.length > 0 || options.beforeSupervisor !== undefined) {
+  const overrides = options.supervisorOverrides ?? [];
+  if (supervisorArgs.length > 0 || overrides.length > 0 || options.beforeSupervisor !== undefined) {
     supervisorBinary = join(dir, 'supervisor-wrapper.sh');
-    const quoted = [SUPERVISOR!, ...supervisorArgs].map((arg) => `'${arg}'`).join(' ');
+    const quote = (args: readonly string[]) => args.map((arg) => `'${arg}'`).join(' ');
+    const quoted = quote([SUPERVISOR!, ...supervisorArgs]);
     await writeFile(
       supervisorBinary,
-      `#!/bin/sh\n${options.beforeSupervisor ?? ''}\nexec ${quoted} "$@"\n`,
+      `#!/bin/sh\n${options.beforeSupervisor ?? ''}\nexec ${quoted} "$@" ${quote(overrides)}\n`,
       { mode: 0o755 },
     );
     await symlink(join(dirname(SUPERVISOR!), 'nexus-host'), join(dir, 'nexus-host'));
@@ -1704,6 +1708,49 @@ describe.skipIf(SUPERVISOR === undefined)(
         'assistant:第 0 次回覆',
         expect.stringContaining('撤之前的暗號是什麼'),
       ]);
+    }, 240_000);
+
+    /**
+     * 落盤那一列寫壞了（`windowMs` 超過上限）：對話行程把它停用，對話只在記憶體裡。等過好幾倍閒置時間，綁著的對話行程還在，
+     * 下一輪模型收到的前一輪是從那個行程的記憶體來的（#4161）。
+     */
+    const UNPERSISTED_ROWS =
+      '- id: thread-capacity\n  config:\n    idleEvictAfterMs: 1500\n- id: session-persistence\n  config:\n    windowMs: 3000000000\n';
+    async function unpersistedSurvivesIdle(supervisorOverrides: readonly string[]): Promise<void> {
+      const model = await upstream();
+      const running = await start([], UNPERSISTED_ROWS, undefined, [], {
+        liveBaseUrl: model.baseURL,
+        serveArgs: NATIVE,
+        supervisorOverrides,
+      });
+      const supervisor = running.child.pid!;
+      const client = await clientOf(await running.loginUrl(1));
+      const downlink = new AbortController();
+      const events = await client.openEvents('thread-m', { signal: downlink.signal });
+      await client.runStart('thread-m', '暗號是座頭鯨');
+      await foldTurn(events);
+      downlink.abort();
+      const spoken = await settled(supervisor, 'conversation-process', 1 + WARM);
+      expect(spoken).toHaveLength(1 + WARM);
+      await new Promise((resolve) => setTimeout(resolve, 6 * 1500));
+      expect(childrenRunning(supervisor, 'conversation-process').toSorted()).toEqual(
+        spoken.toSorted(),
+      );
+
+      await turn(client, 'thread-m', '剛才的暗號是什麼');
+      expect(requestFor(model, '剛才的暗號是什麼')).toEqual([
+        expect.stringContaining('暗號是座頭鯨'),
+        'assistant:第 0 次回覆',
+        expect.stringContaining('剛才的暗號是什麼'),
+      ]);
+    }
+
+    it('落盤寫壞了：啟動器不交閒置時間、對話行程不回報閒置，只在記憶體裡的對話不被收（#4161）', async () => {
+      await unpersistedSurvivesIdle([]);
+    }, 240_000);
+
+    it('落盤寫壞了而監督行程照樣拿到 --idle-ms：對話行程不回報閒置，只在記憶體裡的對話還是不被收（#4161）', async () => {
+      await unpersistedSurvivesIdle(['--idle-ms', '1500']);
     }, 240_000);
 
     /** 監督行程的稽核紀錄裡這個 pid 結束的那一行（事件行與還沒寫完的殘行不算）；還沒寫就是 `undefined`。 */
