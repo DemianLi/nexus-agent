@@ -1,10 +1,7 @@
 import type { Event, WireClient } from '@nexus/wire';
 import { stubClient, type StubMethods } from './stub-client';
 
-export function idleClient(
-  events: readonly Event[] = [],
-  extra: StubMethods = {},
-): WireClient {
+export function idleClient(events: readonly Event[] = [], extra: StubMethods = {}): WireClient {
   return stubClient({
     openEvents: async () =>
       (async function* stream() {
