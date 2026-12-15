@@ -173,7 +173,7 @@ import type {
   WireAuth,
   WireHandler,
 } from './wire-handler.js';
-import type { ControlledHandler } from './conversation-control.js';
+import { holdUnpersisted, type ControlledHandler } from './conversation-control.js';
 import { parseCompressionFlags, startWireServer } from './wire-server.js';
 import type { WireCompression, WireServer } from './wire-server.js';
 import { runDumpConfigSchema } from './config-schema-dump.js';
@@ -2774,7 +2774,9 @@ async function startServer(
     home: resolveHarnessHome(env),
     warn,
     historyShadow,
-    ...(options.conversation !== undefined && { conversationHandler: handler }),
+    ...(options.conversation !== undefined && {
+      conversationHandler: sessionStore === undefined ? holdUnpersisted(handler) : handler,
+    }),
     ...(root.tree instanceof LeafTree && { kernelTree: root.tree }),
     stopAdmission: () => {
       closing = true;

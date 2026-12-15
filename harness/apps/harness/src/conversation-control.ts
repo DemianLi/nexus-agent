@@ -43,6 +43,31 @@ export interface ControlledHandler {
   stopAdmission(): void;
 }
 
+/**
+ * 沒落盤的對話行程交給控制面的 handler：記憶體裡有內容的 thread（建好、有事件）一律回不閒，所以不送 `idle`，監督行程不照
+ * `--idle-ms` 收它、名額滿騰位時也不挑它（兩者都只挑回報過閒置的）。同 single 沒落盤時不逐出：收掉就沒有日誌可以重組。
+ * 還沒建好或沒有內容的照原樣，收掉不丟東西。
+ */
+export function holdUnpersisted(
+  handler: ControlledHandler & {
+    liveSessionEvents(sessionId: string): readonly unknown[] | undefined;
+  },
+): ControlledHandler {
+  return {
+    idleState: (threadId) => {
+      const state = handler.idleState(threadId);
+      if (state?.idle !== true || (handler.liveSessionEvents(threadId)?.length ?? 0) === 0) {
+        return state;
+      }
+      return { idle: false, lastActiveAt: state.lastActiveAt };
+    },
+    open: (threadId) => handler.open(threadId),
+    stopAdmission: () => {
+      handler.stopAdmission();
+    },
+  };
+}
+
 export interface ConversationControlOptions {
   readonly input: Readable;
   readonly output: Writable;
