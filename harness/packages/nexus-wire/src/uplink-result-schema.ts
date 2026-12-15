@@ -20,7 +20,7 @@ import { GOAL_PHASES } from './goal.js';
 import type { RpcMethod } from './protocol.js';
 import { THREAD_ACTIVITY_KINDS } from './thread-management.js';
 
-/** 嚴格（不收沒宣告的欄位）而且唯讀的物件：導出的型別跟原本手寫的一樣每格 `readonly`。 */
+/** 嚴格（不收沒宣告的欄位）而且唯讀的物件：導出的型別每格 `readonly`，跟各模組的 interface 一致。 */
 function obj<S extends z.core.$ZodLooseShape>(shape: S) {
   return z.strictObject(shape).readonly();
 }
