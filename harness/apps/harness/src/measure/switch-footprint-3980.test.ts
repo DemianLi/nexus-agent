@@ -251,6 +251,9 @@ describe('組合模式的觀測', () => {
       leavesWithPairSocket: 2,
     });
     expect(compositionMismatch(on ?? expect.fail())).toBeUndefined();
+    const home =
+      '/opt/run/harness/native/nexus-supervisor --run-dir /tmp/homes/per-thread-composition-3/run';
+    expect(observeComposition('per-thread', [home, LEAF])?.supervisorFlag).toBe(false);
     const off = observeComposition('per-thread', [SUP, LEAF, LEAF]);
     expect(compositionMismatch(off ?? expect.fail())).toBeUndefined();
   });
