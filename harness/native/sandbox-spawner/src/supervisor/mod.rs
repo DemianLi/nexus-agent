@@ -404,7 +404,6 @@ struct Supervisor {
     next_socket: u64,
     next_tmpdir: u64,
     conversation_abi: i32,
-    /// 對話行程 exec 之前調高 `oom_score_adj` 寫的檔（[`process::oom_score_adj_path`]）。
     oom_score_adj_path: std::ffi::CString,
     shared_threads: HashSet<Vec<u8>>,
     shutting_down: bool,
@@ -1947,11 +1946,8 @@ impl Supervisor {
             .record(&Record::ConversationLandlock { abi, status });
     }
 
-    /// 起動時探一次寫不寫得進 `oom_score_adj`（同一支程式、同一個使用者，對話行程寫的也是自己那一份）。寫不進去時對話行程照起，
-    /// 只是記憶體不夠時核心不會先挑它們，所以這裡講一次、記一筆稽核；寫得進去不講。
     #[cfg(target_os = "linux")]
     fn announce_conversation_oom_score_adj(&mut self) {
-        // SAFETY：只開檔、關檔。
         let fd = unsafe {
             libc::open(
                 self.oom_score_adj_path.as_ptr(),
@@ -1959,7 +1955,6 @@ impl Supervisor {
             )
         };
         if fd >= 0 {
-            // SAFETY：fd 是剛開的。
             unsafe { libc::close(fd) };
             return;
         }

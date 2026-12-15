@@ -43,9 +43,9 @@ pub struct Confine<'a> {
     pub oom_score_adj: Option<&'a CStr>,
 }
 
-/// 對話行程（葉子）exec 之前把自己的 `oom_score_adj` 調到這個值（D277）：記憶體不夠時核心先挑葉子，不挑監督行程、宿主、前台與組合行程。
+/// 對話行程（葉子）exec 之前把自己的 `oom_score_adj` 調到這個值：記憶體不夠時核心先挑葉子，不挑監督行程、宿主、前台與組合行程。
 /// 核心的分數約是「RSS 佔可用記憶體的千分比加 `oom_score_adj`」，加 800 之後，沒調過的行程要佔掉八成以上的記憶體才排得到葉子前面；
-/// 葉子之間仍照 RSS 比，吃最多的先死。不用上限 1000，留 801–1000 給部署方標更該先死的行程。葉子底下的工具子行程繼承這個值，跟著它的對話一起先被挑。
+/// 葉子之間仍照 RSS 比，吃最多的先死。葉子底下的工具子行程繼承這個值，跟著它的對話一起先被挑。
 pub const CONVERSATION_OOM_SCORE_ADJ: i32 = 800;
 /// [`CONVERSATION_OOM_SCORE_ADJ`] 寫進檔的樣子：`pre_exec` 裡不配置記憶體，不能當場轉字串。
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -65,7 +65,6 @@ pub fn oom_score_adj_path() -> CString {
     OOM_SCORE_ADJ_PATH.to_owned()
 }
 
-/// 讀進來的 `oom_score_adj`（十進位，可帶負號，結尾可有換行）；不是這個樣子回 `None`。
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn parse_oom_score_adj(bytes: &[u8]) -> Option<i32> {
     let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
@@ -86,9 +85,7 @@ fn parse_oom_score_adj(bytes: &[u8]) -> Option<i32> {
     Some(if negative { -value } else { value })
 }
 
-/// 在 `pre_exec` 裡把自己的 `oom_score_adj` 調到 [`CONVERSATION_OOM_SCORE_ADJ`]，只往上調：繼承來的已經不低於它就不寫
-/// （部署方給 serve 設了更高的值；沒有特權往下寫會被拒）。只做系統呼叫、讀進堆疊上的緩衝區，不配置記憶體。
-/// 寫不進去不擋 exec：對話行程照起，起動時監督行程已經探過、講過一次（`announce_conversation_oom_score_adj`）。
+/// 只做系統呼叫、讀進堆疊上的緩衝區，不配置記憶體。
 #[cfg(target_os = "linux")]
 unsafe fn raise_oom_score_adj(path: &CStr) {
     let fd = libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
@@ -174,7 +171,6 @@ fn spawn_with(
             if libc::getppid() != parent {
                 return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
             }
-            // 要在套 Landlock 之前：規則只准寫對話行程的寫根，套了之後 `/proc/self/oom_score_adj` 寫不進去。
             #[cfg(target_os = "linux")]
             if let Some(path) = &oom_score_adj {
                 raise_oom_score_adj(path);

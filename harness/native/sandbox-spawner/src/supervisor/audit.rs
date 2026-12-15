@@ -118,7 +118,6 @@ pub enum Record<'a> {
     },
     /// 起動時一筆：對話行程的 Landlock 上不了（`none`，核心沒有）或只有部分（`partial`，ABI 比要的舊）；對話行程照起。`abi` 是實際用的版本。
     ConversationLandlock { abi: i32, status: &'a str },
-    /// 起動時一筆：探不到寫得進 `oom_score_adj`（`errno` 是開檔的錯）；對話行程照起，只是記憶體不夠時核心不會先挑它們。
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     ConversationOomScoreAdj { errno: i32 },
 }

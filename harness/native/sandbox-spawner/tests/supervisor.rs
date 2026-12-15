@@ -101,7 +101,6 @@ struct Options {
     shared_write: Option<&'static str>,
     /// 假對話行程的 `--log-dir`：測試目錄底下的名字。它在規則底下跑，要寫得進去就得是 `write_roots` 之一。
     log_dir: Option<&'static str>,
-    /// 監督行程 exec 之前把自己的 `oom_score_adj` 調到這個值（只能往上調）；`None` 是照測試行程的。
     oom_score_adj: Option<i32>,
 }
 
@@ -5787,7 +5786,7 @@ fn an_unopenable_write_root_refuses_to_start_the_conversation() {
     assert!(line.contains("Landlock 規則建不起來"), "{line}");
 }
 
-/// 卡上定的對話行程 `oom_score_adj`（D277、#4153）。照卡寫在這裡，不從被測的 crate 取。
+/// 卡上定的對話行程 `oom_score_adj`（#4153）。照卡寫在這裡，不從被測的 crate 取。
 const LEAF_OOM_SCORE_ADJ: i32 = 800;
 
 fn oom_score_adj(pid: u32) -> i32 {
@@ -5798,7 +5797,6 @@ fn oom_score_adj(pid: u32) -> i32 {
         .unwrap()
 }
 
-/// 監督行程底下的子行程照程式名分開：（對話行程，其他）。對話行程是 `fake_conversation`（成對時是葉子），其他是前台、宿主與組合行程。
 fn leaves_and_others(h: &Harness) -> (Vec<u32>, Vec<(u32, String)>) {
     let mut leaves = Vec::new();
     let mut others = Vec::new();
@@ -5819,8 +5817,6 @@ fn leaves_and_others(h: &Harness) -> (Vec<u32>, Vec<(u32, String)>) {
     (leaves, others)
 }
 
-/// 等到監督行程底下有 `leaves` 個對話行程、其他的正好是 `others`（照程式名，排好序），再核每一個的 `oom_score_adj`：
-/// 對話行程是 `leaf`，其他的與監督行程本身都是 `baseline`。
 #[track_caller]
 fn assert_oom_score_adj(h: &Harness, leaves: usize, others: &[&str], leaf: i32, baseline: i32) {
     let mut seen = (Vec::new(), Vec::new());
@@ -5839,8 +5835,6 @@ fn assert_oom_score_adj(h: &Harness, leaves: usize, others: &[&str], leaf: i32, 
     assert_eq!(oom_score_adj(h.pid()), baseline, "監督行程本身被動到了");
 }
 
-/// 成對：指派出去的葉子、預熱的葉子、補起的葉子都調到常數；組合行程、宿主、前台與監督行程本身照監督行程起來時的值。
-/// 帶 Landlock 的寫根：寫入要在套規則之前，套了之後 `/proc/self/oom_score_adj` 寫不進去。
 #[test]
 fn paired_leaves_raise_oom_score_adj_and_nothing_else_moves() {
     if !landlock_or_skip() {
@@ -5873,7 +5867,6 @@ fn paired_leaves_raise_oom_score_adj_and_nothing_else_moves() {
     assert_oom_score_adj(&h, 2, &others, LEAF_OOM_SCORE_ADJ, baseline);
 }
 
-/// 不成對：指派出去的與預熱的對話行程都調到常數；宿主、前台與監督行程本身不動。
 #[test]
 fn unpaired_conversations_raise_oom_score_adj_and_nothing_else_moves() {
     if !landlock_or_skip() {
@@ -5898,7 +5891,6 @@ fn unpaired_conversations_raise_oom_score_adj_and_nothing_else_moves() {
     );
 }
 
-/// 監督行程起來時就比常數高（部署方調過）：對話行程照常起來，值是繼承的，不往下調。
 #[test]
 fn an_inherited_oom_score_adj_above_the_constant_is_not_lowered() {
     let mut h = Harness::start(Options {
@@ -5921,7 +5913,6 @@ fn an_inherited_oom_score_adj_above_the_constant_is_not_lowered() {
     );
 }
 
-/// `oom_score_adj` 寫不進去：起動時講一次、記一筆稽核，對話行程照起（值沒動）。
 #[test]
 fn an_unwritable_oom_score_adj_is_announced_once_and_conversations_still_start() {
     let missing = temp_dir("nsup", "oom").join("missing/oom_score_adj");
