@@ -17,18 +17,13 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { serveLeaf, summarizeHop } from './model-stream-hop.js';
+import { parseHopArgs, serveLeaf, summarizeHop } from './model-stream-hop.js';
 
-const [peer, runs, warmup, chunks, intervalUs, rawOut] = process.argv.slice(2);
-if (peer === undefined || intervalUs === undefined) {
-  throw new Error(
-    '用法：model-stream-hop-cli <peer> <runs> <warmup> <chunks> <interval_us> [<原始輸出檔>]',
-  );
-}
+const { peer, peerArgs, rawOut } = parseHopArgs(process.argv.slice(2));
 
 const socketPath = join(tmpdir(), `hop-${String(process.pid)}.sock`);
 const server = await serveLeaf(socketPath);
-const child = spawn(peer, [socketPath, runs ?? '', warmup ?? '', chunks ?? '', intervalUs], {
+const child = spawn(peer, [socketPath, ...peerArgs], {
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 let stdout = '';
@@ -41,5 +36,5 @@ server.close();
 if (code !== 0) throw new Error(`組合行程那一端結束碼 ${String(code)}`);
 if (rawOut !== undefined) writeFileSync(rawOut, stdout);
 process.stdout.write(
-  `${JSON.stringify({ chunks: Number(chunks), intervalUs: Number(intervalUs), ...summarizeHop(stdout.split('\n')) }, null, 2)}\n`,
+  `${JSON.stringify({ chunks: Number(peerArgs[2]), intervalUs: Number(peerArgs[3]), ...summarizeHop(stdout.split('\n')) }, null, 2)}\n`,
 );

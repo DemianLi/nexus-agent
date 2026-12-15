@@ -60,21 +60,44 @@ export async function answerCall(
     }
     case 'model_stream_direct': {
       const started = performance.now();
-      const arrivals: number[] = [];
-      for await (const _ of fakeModelStream(request)) arrivals.push(performance.now());
-      send({
-        type: 'result',
-        ...head,
-        ok: {
-          firstUs: ((arrivals[0] ?? started) - started) * 1000,
-          gapsUs: arrivals.slice(1).map((at, i) => (at - (arrivals[i] ?? at)) * 1000),
-        },
-      });
+      let previous: number | undefined;
+      let firstUs = 0;
+      const gapsUs: number[] = [];
+      for await (const _ of fakeModelStream(request)) {
+        const now = performance.now();
+        if (previous === undefined) firstUs = (now - started) * 1000;
+        else gapsUs.push((now - previous) * 1000);
+        previous = now;
+      }
+      send({ type: 'result', ...head, ok: { firstUs, gapsUs } });
       return;
     }
     default:
       throw new Error(`不認得的 method：${call.method}`);
   }
+}
+
+export interface HopArgs {
+  readonly peer: string;
+  readonly peerArgs: readonly string[];
+  readonly rawOut: string | undefined;
+}
+
+/** 量具 CLI 的參數：`<peer> <runs> <warmup> <chunks> <interval_us> [<原始輸出檔>]`，前五個缺一就丟用法。 */
+export function parseHopArgs(argv: readonly string[]): HopArgs {
+  const [peer, runs, warmup, chunks, intervalUs, rawOut] = argv;
+  if (
+    peer === undefined ||
+    runs === undefined ||
+    warmup === undefined ||
+    chunks === undefined ||
+    intervalUs === undefined
+  ) {
+    throw new Error(
+      '用法：model-stream-hop-cli <peer> <runs> <warmup> <chunks> <interval_us> [<原始輸出檔>]',
+    );
+  }
+  return { peer, peerArgs: [runs, warmup, chunks, intervalUs], rawOut };
 }
 
 /** 在 `socketPath` 上等組合行程那一端連進來，照 {@link answerCall} 回每一次呼叫。 */
@@ -88,7 +111,10 @@ export function serveLeaf(socketPath: string): Promise<Server> {
     socket.on('data', (data: Buffer) => {
       for (const payload of reader.push(data)) {
         const message = decodePairMessage(payload);
-        if (message.type !== 'call') throw new Error(`不該收到：${message.type}`);
+        if (message.type !== 'call') {
+          socket.destroy();
+          return;
+        }
         queue = queue.then(() => answerCall(message, send));
       }
     });
