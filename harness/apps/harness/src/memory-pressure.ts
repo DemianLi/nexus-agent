@@ -64,6 +64,11 @@ export interface PressureSource {
   readonly id: string;
   /** 警告裡這個來源叫什麼，例如 `記憶體用量`。 */
   readonly label: string;
+  /**
+   * `per-thread` 下警告的下一步。省略就用記憶體用量的那一句（閒置逐出與容器的記憶體上限）；
+   * 量的不是容器（例如這個行程自己的 heap）的來源要自己寫，那一句對它沒用。
+   */
+  readonly perThreadNextStep?: string;
   measure(reading: MemoryReading): PressureMeasurement;
 }
 
@@ -136,6 +141,8 @@ export const memoryUsageSource: PressureSource = {
 export const heapUsageSource: PressureSource = {
   id: 'heap-usage',
   label: 'V8 heap 用量',
+  perThreadNextStep:
+    '調高 --max-old-space-size（per-thread 下前台與每個對話行程各有自己的 heap 上限，與 systemd 的 MemoryMax 成對，改了要重啟 serve）；idleEvictAfterMs 與 maxThreads 動不到這個行程自己的 heap',
   measure({ process: proc }) {
     if (!proc.ok) return { kind: 'unreadable', reason: `行程讀不到（${proc.reason}）` };
     const limit = proc.heapLimitBytes;
@@ -158,10 +165,10 @@ export interface MemoryPressureWatchOptions {
   /** 要看的來源，id 不可重複。 */
   readonly sources: readonly PressureSource[];
   /** serve 現況，警告時才讀。拋了就不寫那一句，不影響警告本身。 */
-  readonly context: () => PressureContext;
+  readonly context?: () => PressureContext;
   /**
-   * 這個 serve 是不是 `per-thread` 的前台。`per-thread` 下名額由監督行程照記憶體上限算、不吃 `maxThreads`，
-   * 警告的下一步改講在那邊有用的兩件事；省略就是 `single`。
+   * 這個行程是不是 `per-thread` 的前台或對話行程。`per-thread` 下名額由監督行程照記憶體上限算、不吃 `maxThreads`，
+   * 警告的下一步改講在那邊有用的事（各來源的 {@link PressureSource.perThreadNextStep}）；省略就是 `single`。
    */
   readonly perThread?: boolean;
 }
@@ -189,7 +196,8 @@ const SINGLE_NEXT_STEP =
 const PER_THREAD_NEXT_STEP =
   '縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads';
 
-function contextSentence(read: () => PressureContext): string {
+function contextSentence(read: (() => PressureContext) | undefined): string {
+  if (read === undefined) return '';
   let context: PressureContext;
   try {
     context = read();
@@ -201,25 +209,33 @@ function contextSentence(read: () => PressureContext): string {
 }
 
 /**
- * 這個 serve 的行程模型與它的現況讀法。`single` 數自己行程裡的 thread、有 `maxThreads` 這個上限；
- * `per-thread` 的前台自己沒有 thread，數的是監督行程講過還活著的對話行程，不帶上限（名額在監督行程，不吃 `maxThreads`）。
- * `per-thread` 的對話行程不警告：量的 cgroup 是同一個，前台已經講了，每個對話行程再講一次只會重複。
+ * 這個行程的角色決定警告看哪些來源、現況怎麼寫。
+ *
+ * - `single`：兩個來源，數自己行程裡的 thread、有 `maxThreads` 這個上限。
+ * - `per-thread` 的前台：兩個來源，數的是監督行程講過還活著的對話行程，不帶上限（名額在監督行程，不吃 `maxThreads`）。
+ * - `per-thread` 的對話行程：只有 heap 來源。cgroup 是前台與對話行程共用的一個，前台講了，每個對話行程再講一次只會重複；
+ *   heap 是各行程自己的，前台看不到對話行程的 heap，所以留著。一個對話行程只有一條 thread，不寫現況。
  *
  * @param single - `single` 的現況：自己行程裡的 thread 數與 `maxThreads`。
  * @param front - `per-thread` 前台的監督行程（問得到活著的對話行程）；不是前台就不給。
  * @param conversation - 這是 `per-thread` 的對話行程。
- * @returns 對話行程回 `undefined`（不建警告判斷）；其餘回 {@link createMemoryPressureWatch} 要的現況。
  */
 export function pressureServeShape(
   single: { readonly threadCount: () => number; readonly maxThreads: number },
   front: { readonly liveThreads: () => readonly unknown[] } | undefined,
   conversation: boolean,
-): Pick<MemoryPressureWatchOptions, 'context' | 'perThread'> | undefined {
-  if (conversation) return undefined;
+): Pick<MemoryPressureWatchOptions, 'sources' | 'context' | 'perThread'> {
+  if (conversation) return { sources: [heapUsageSource], perThread: true };
+  const sources = [memoryUsageSource, heapUsageSource];
   if (front !== undefined) {
-    return { perThread: true, context: () => ({ threadCount: front.liveThreads().length }) };
+    return {
+      sources,
+      perThread: true,
+      context: () => ({ threadCount: front.liveThreads().length }),
+    };
   }
   return {
+    sources,
     perThread: false,
     context: () => ({ threadCount: single.threadCount(), maxThreads: single.maxThreads }),
   };
@@ -232,7 +248,6 @@ export function createMemoryPressureWatch(
   options: MemoryPressureWatchOptions,
 ): MemoryPressureWatch {
   const { thresholdPercent, sources, context, perThread = false } = options;
-  const nextStep = perThread ? PER_THREAD_NEXT_STEP : SINGLE_NEXT_STEP;
   if (!Number.isInteger(thresholdPercent) || thresholdPercent < 1 || thresholdPercent > 99) {
     throw new RangeError(`記憶體警告門檻要是 1 到 99 的整數，收到 ${String(thresholdPercent)}`);
   }
@@ -281,7 +296,7 @@ export function createMemoryPressureWatch(
           state.high = true;
           lines.push(
             `[記憶體] 警告：${source.label}（${measurement.basis}）${percent}，超過門檻 ${String(thresholdPercent)}%（${measurement.detail}）。` +
-              `${contextSentence(context)}下一步：${nextStep}；` +
+              `${contextSentence(context)}下一步：${perThread ? (source.perThreadNextStep ?? PER_THREAD_NEXT_STEP) : SINGLE_NEXT_STEP}；` +
               '門檻是 memory-gauge 那一列的 warnAtPercent。',
           );
         } else if (state.high && measurement.percent < recoverBelow) {

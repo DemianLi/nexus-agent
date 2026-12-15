@@ -248,12 +248,7 @@ import { createOpsEndpoints, isOpsPath, OpsMetrics, surfaceOf } from './ops-endp
 import { StorageProbe } from './storage-probe.js';
 import type { OpsEndpoints } from './ops-endpoints.js';
 import type { MemoryGaugeDeps } from './memory-gauge.js';
-import {
-  createMemoryPressureWatch,
-  heapUsageSource,
-  memoryUsageSource,
-  pressureServeShape,
-} from './memory-pressure.js';
+import { createMemoryPressureWatch, pressureServeShape } from './memory-pressure.js';
 import { memoryGaugePlugin } from './settings/memory-gauge.js';
 import { threadDeletionStorePlugin } from './settings/thread-deletion-store.js';
 import {
@@ -2727,13 +2722,10 @@ async function startServer(
           warn,
           ...(options.memoryGaugeDeps === undefined ? {} : { deps: options.memoryGaugeDeps }),
           // 用量警告（保險絲第 0 級）：跟著取樣開關走，取樣關著這一整段不建。
-          ...(pressureShape !== undefined && {
-            onReading: createMemoryPressureWatch({
-              thresholdPercent: memoryGaugeConfig.warnAtPercent,
-              sources: [memoryUsageSource, heapUsageSource],
-              ...pressureShape,
-            }).observe,
-          }),
+          onReading: createMemoryPressureWatch({
+            thresholdPercent: memoryGaugeConfig.warnAtPercent,
+            ...pressureShape,
+          }).observe,
         });
 
   // **每一步各自接住，全部跑完才拋**：`servedHandler.close()` 會拒絕（thread 收尾失敗），

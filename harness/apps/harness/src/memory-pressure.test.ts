@@ -583,26 +583,33 @@ describe('來源可擴充：每個來源各一份狀態', () => {
   });
 });
 
-describe('pressureServeShape：行程模型決定現況怎麼讀', () => {
+describe('pressureServeShape：行程角色決定來源與現況怎麼讀', () => {
   const single = { threadCount: () => 7, maxThreads: 500 };
+  const ids = (shape: { sources: readonly PressureSource[] }): string[] =>
+    shape.sources.map((source) => source.id);
 
-  it('不是前台：single，數自己的 thread、帶 maxThreads', () => {
-    const shape = pressureServeShape(single, undefined, false)!;
+  it('single：兩個來源，數自己的 thread、帶 maxThreads', () => {
+    const shape = pressureServeShape(single, undefined, false);
     expect(shape.perThread).toBe(false);
-    expect(shape.context()).toEqual({ threadCount: 7, maxThreads: 500 });
+    expect(ids(shape)).toEqual(['memory-usage', 'heap-usage']);
+    expect(shape.context?.()).toEqual({ threadCount: 7, maxThreads: 500 });
   });
 
-  it('前台：per-thread，數監督行程的活行程、沒有 maxThreads', () => {
+  it('前台：兩個來源，per-thread，數監督行程的活行程、沒有 maxThreads', () => {
     const shape = pressureServeShape(
       single,
       { liveThreads: () => Array.from({ length: 12 }, () => 'thread') },
       false,
-    )!;
+    );
     expect(shape.perThread).toBe(true);
-    expect(shape.context()).toEqual({ threadCount: 12 });
+    expect(ids(shape)).toEqual(['memory-usage', 'heap-usage']);
+    expect(shape.context?.()).toEqual({ threadCount: 12 });
   });
 
-  it('per-thread 的對話行程：不建警告判斷，不論有沒有前台的監督行程', () => {
-    expect(pressureServeShape(single, undefined, true)).toBeUndefined();
+  it('對話行程：只有 heap 來源（cgroup 前台已經講了），per-thread，不寫現況', () => {
+    const shape = pressureServeShape(single, undefined, true);
+    expect(shape.perThread).toBe(true);
+    expect(ids(shape)).toEqual(['heap-usage']);
+    expect(shape.context).toBeUndefined();
   });
 });
