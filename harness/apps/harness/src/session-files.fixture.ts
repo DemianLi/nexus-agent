@@ -271,6 +271,32 @@ export async function closedSessionEvents(session: SessionOnDisk): Promise<Sessi
   return events;
 }
 
+/**
+ * 寫方**還開著**時讀 `root` 底下（遞迴）每一份的事件，照 {@link sessionsUnder} 的順序接起來。會話日誌是 write-behind，
+ * 一輪結束的事件送到前端時不保證已落盤（#4165），所以輪詢到每一份的尾巴都寫完、而且 `ready` 認可才回；半行當成還沒到。
+ * 到 `timeoutMs` 時尾巴都寫完了就照樣回，交給呼叫方的斷言講差什麼；還有半行就拋，撕裂的尾巴不會靜靜通過。`root` 還不存在算沒有會話。
+ */
+export async function settledSessionEvents(
+  root: string,
+  ready: (events: readonly SessionEvent[]) => boolean,
+  timeoutMs = 30_000,
+): Promise<SessionEvent[]> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const events: SessionEvent[] = [];
+    const torn: string[] = [];
+    for (const session of existsSync(root) ? await sessionsUnder(root) : []) {
+      const read = await sessionEvents(session);
+      events.push(...read.events);
+      if (!read.complete) torn.push(session.logPath);
+    }
+    const late = Date.now() > deadline;
+    if (torn.length === 0 && (late || ready(events))) return events;
+    if (late) throw new Error(`${torn.join('、')} 的最後一行到逾時都只寫了一半`);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
 /** `root` 底下 id 是 `id` 那一份的事件，同 {@link closedSessionEvents}：尾巴是半行就拋。找不到就拋錯。 */
 export async function sessionEventsOf(root: string, id: string): Promise<SessionEvent[]> {
   return closedSessionEvents(await sessionOf(root, id));
