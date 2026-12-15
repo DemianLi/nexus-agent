@@ -157,10 +157,10 @@ describe('卡片上的下載鈕', () => {
 
   it.each<[string, Reply, string]>([
     ['參數不合格（協定錯誤）', badRequestReply, '下載不了這個檔'],
-    ['deliverable/not-found', refuseReply('deliverable/not-found'), '讀不到這個檔'],
-    ['deliverable/too-large', tooLargeReply(), '檔案太大，連下載都超過上限'],
+    ['deliverable_not_found', refuseReply('deliverable_not_found'), '讀不到這個檔'],
+    ['deliverable_too_large', tooLargeReply(), '檔案太大，連下載都超過上限'],
     // 下載不會收到 `not-text`；真收到就落在可重試的 error，見 `deliverable-download.ts` 檔頭。
-    ['deliverable/not-text', refuseReply('deliverable/not-text'), '沒辦法下載這個檔'],
+    ['deliverable_not_text', refuseReply('deliverable_not_text'), '沒辦法下載這個檔'],
   ])('%s 講的是「%3$s」', async (_name, reply, said) => {
     mount(() => reply);
     fireEvent.click(screen.getByRole('button', { name: `下載：${FILE.path}` }));
@@ -169,7 +169,7 @@ describe('卡片上的下載鈕', () => {
   });
 
   it('讀不到的說明不斷言成因：不說「這一輪之後」，也講到路徑可能本來就不在工作區（#951）', async () => {
-    mount(() => refuseReply('deliverable/not-found'));
+    mount(() => refuseReply('deliverable_not_found'));
     fireEvent.click(screen.getByRole('button', { name: `下載：${FILE.path}` }));
     await waitFor(() => expect(toastSpy.error).toHaveBeenCalled());
     const [, options] = toastSpy.error.mock.calls[0]!;
@@ -203,8 +203,8 @@ describe('預覽面裡的下載鈕', () => {
   }
 
   it.each<[string, Reply, string]>([
-    ['deliverable/not-text', refuseReply('deliverable/not-text'), '不是文字檔，沒辦法預覽'],
-    ['deliverable/too-large', tooLargeReply(), '檔案太大，沒辦法在這裡預覽'],
+    ['deliverable_not_text', refuseReply('deliverable_not_text'), '不是文字檔，沒辦法預覽'],
+    ['deliverable_too_large', tooLargeReply(), '檔案太大，沒辦法在這裡預覽'],
   ])('%s 那一格有下載鈕，按了真的去下載', async (_name, reply, said) => {
     const { calls } = await openPreviewWith(reply);
     const sheet = within(await screen.findByRole('tabpanel'));
@@ -215,8 +215,8 @@ describe('預覽面裡的下載鈕', () => {
 
   it.each<[string, Reply, string]>([
     [
-      'deliverable/not-found',
-      refuseReply('deliverable/not-found'),
+      'deliverable_not_found',
+      refuseReply('deliverable_not_found'),
       `讀不到這個檔：${MISSING_REASON}`,
     ],
     ['參數不合格（協定錯誤）', badRequestReply, '讀不到這個檔：座標不對'],
@@ -228,14 +228,14 @@ describe('預覽面裡的下載鈕', () => {
   });
 
   it('沒給 downloader 時那一格只剩一句話，仍然講得出發生什麼事', async () => {
-    await openPreviewWith(refuseReply('deliverable/not-text'), { withDownload: false });
+    await openPreviewWith(refuseReply('deliverable_not_text'), { withDownload: false });
     const sheet = within(await screen.findByRole('tabpanel'));
     expect(sheet.getByText('不是文字檔，沒辦法預覽')).toBeTruthy();
     expect(sheet.queryByRole('button', { name: /下載這個檔/ })).toBeNull();
   });
 
   it('axe：帶下載鈕的那一格沒有違規', async () => {
-    await openPreviewWith(refuseReply('deliverable/not-text'));
+    await openPreviewWith(refuseReply('deliverable_not_text'));
     await screen.findByRole('tabpanel');
     expect(await axeViolations(document.body)).toEqual([]);
   });

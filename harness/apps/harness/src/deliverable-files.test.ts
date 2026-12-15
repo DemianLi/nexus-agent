@@ -345,7 +345,7 @@ describe('預覽', () => {
         expect(page.eof).toBe(true);
 
         const whole = refusedOf(await bytesResult(await readWindow(outcome)));
-        expect(whole).toMatchObject({ code: 'deliverable/too-large', maxBytes: 10 });
+        expect(whole).toMatchObject({ code: 'deliverable_too_large', maxBytes: 10 });
         expect(whole.message).toContain('超過 10 的上限');
       } finally {
         await outcome.close();
@@ -376,7 +376,7 @@ describe('預覽', () => {
       });
       try {
         const refused = refusedOf(await readPage(outcome));
-        expect(refused).toMatchObject({ code: 'deliverable/too-large', maxBytes: 12 });
+        expect(refused).toMatchObject({ code: 'deliverable_too_large', maxBytes: 12 });
         expect(refused.message).toContain('超過 12 的上限');
       } finally {
         await outcome.close();
@@ -421,7 +421,7 @@ describe('預覽', () => {
   it('含 NUL 的檔是 not-text，而且那個碼跟「忘了帶 content-type」分得開', async () => {
     const outcome = await present({ 'b.bin': new Uint8Array([0, 1, 2, 3, 255, 254]) }, ['b.bin']);
     try {
-      expect(refusedOf(await readPage(outcome)).code).toBe('deliverable/not-text');
+      expect(refusedOf(await readPage(outcome)).code).toBe('deliverable_not_text');
       // 同一個方法、同一個座標，只差沒帶 header：這是載體層的 415，不是業務結果，前端才分得出該做什麼。
       const noHeader = await outcome.post(
         'deliverable.read',
@@ -440,7 +440,7 @@ describe('預覽', () => {
     const outcome = await present({ 'big.md': fat }, ['big.md']);
     try {
       const result = await readPage(outcome);
-      expect(refusedOf(result).code).toBe('deliverable/too-large');
+      expect(refusedOf(result).code).toBe('deliverable_too_large');
       // **回的不是一頁切短的內容**——切短的一頁看起來就是整頁，那是這條上限存在的全部理由。
       expect(result).not.toHaveProperty('value');
     } finally {
@@ -486,7 +486,7 @@ describe('預覽', () => {
       try {
         expect(okOf(await readPage(outcome, { limit: 2 })).text).toBe('a\nb');
         expect(refusedOf(await readPage(outcome, { offset: 2, limit: 1 })).code).toBe(
-          'deliverable/not-text',
+          'deliverable_not_text',
         );
       } finally {
         await outcome.close();
@@ -498,7 +498,7 @@ describe('預覽', () => {
       const outcome = await present({ 'latin.txt': bytes }, ['latin.txt']);
       try {
         const refused = refusedOf(await readPage(outcome));
-        expect(refused.code).toBe('deliverable/not-text');
+        expect(refused.code).toBe('deliverable_not_text');
         expect(refused.message).toContain('不是 UTF-8');
       } finally {
         await outcome.close();
@@ -515,7 +515,7 @@ describe('預覽', () => {
         expect(page.eof).toBe(true);
         // 對照組：要的就是那一條長行，那就是拒——頁的上限仍然是拒絕，不是截斷。
         expect(refusedOf(await readPage(outcome, { offset: 0, limit: 1 })).code).toBe(
-          'deliverable/too-large',
+          'deliverable_too_large',
         );
       } finally {
         await outcome.close();
@@ -585,7 +585,7 @@ describe('整檔讀', () => {
   it('二進位預覽不了，但整檔讀照給——同一個檔、兩個方法、兩種結局', async () => {
     const outcome = await present({ 'b.bin': new Uint8Array([0, 1, 2]) }, ['b.bin']);
     try {
-      expect(refusedOf(await readPage(outcome)).code).toBe('deliverable/not-text');
+      expect(refusedOf(await readPage(outcome)).code).toBe('deliverable_not_text');
       expect((await bytesResult(await readWindow(outcome))).ok).toBe(true);
     } finally {
       await outcome.close();
@@ -609,7 +609,7 @@ describe('錨', () => {
     });
     try {
       const refused = refusedOf(await readPage(seeded, { seq: 0 }));
-      expect(refused.code).toBe('deliverable/no-anchor');
+      expect(refused.code).toBe('deliverable_no_anchor');
       expect(refused.message).toContain('header 沒記工作區根');
     } finally {
       await seeded.close();
@@ -650,7 +650,7 @@ describe('錨', () => {
     });
     try {
       const refused = refusedOf(await readPage(seeded, { seq: 0 }));
-      expect(refused.code).toBe('deliverable/no-anchor');
+      expect(refused.code).toBe('deliverable_no_anchor');
       expect(refused.message).toContain('別的工作區');
       expect(refused.message).toContain(seeded.root);
     } finally {
@@ -670,7 +670,7 @@ describe('錨', () => {
     });
     try {
       const refused = refusedOf(await readPage(seeded, { seq: 0 }));
-      expect(refused.code).toBe('deliverable/no-anchor');
+      expect(refused.code).toBe('deliverable_no_anchor');
       expect(refused.message).toContain('--workspace');
     } finally {
       await seeded.close();
@@ -695,7 +695,7 @@ describe('錨', () => {
       expect(seeded.seq).toBeGreaterThanOrEqual(seed.length);
       okOf(await readPage(seeded));
       expect(refusedOf(await readPage(seeded, { seq: seed.length - 1 })).code).toBe(
-        'deliverable/no-anchor',
+        'deliverable_no_anchor',
       );
     } finally {
       await seeded.close();
@@ -705,9 +705,9 @@ describe('錨', () => {
   it('沒給 --workspace 時兩個方法都錨不住', async () => {
     const outcome = await present({ 'a.md': 'one\n' }, ['a.md'], { workspace: false });
     try {
-      expect(refusedOf(await readPage(outcome)).code).toBe('deliverable/no-anchor');
+      expect(refusedOf(await readPage(outcome)).code).toBe('deliverable_no_anchor');
       expect(refusedOf(await bytesResult(await readWindow(outcome))).code).toBe(
-        'deliverable/no-anchor',
+        'deliverable_no_anchor',
       );
     } finally {
       await outcome.close();
@@ -717,9 +717,9 @@ describe('錨', () => {
   it('座標指到的不是交付事件、或沒有那個 index，都是 not-found；座標本身不合格是 invalid_argument', async () => {
     const outcome = await present({ 'a.md': 'one\n' }, ['a.md']);
     try {
-      expect(refusedOf(await readPage(outcome, { seq: 0 })).code).toBe('deliverable/not-found');
-      expect(refusedOf(await readPage(outcome, { index: 9 })).code).toBe('deliverable/not-found');
-      expect(refusedOf(await readPage(outcome, { seq: 9999 })).code).toBe('deliverable/not-found');
+      expect(refusedOf(await readPage(outcome, { seq: 0 })).code).toBe('deliverable_not_found');
+      expect(refusedOf(await readPage(outcome, { index: 9 })).code).toBe('deliverable_not_found');
+      expect(refusedOf(await readPage(outcome, { seq: 9999 })).code).toBe('deliverable_not_found');
       await invalidArgumentOf(outcome, 'deliverable.read', { seq: 'abc', index: 0 });
       await invalidArgumentOf(outcome, 'deliverable.read', { seq: outcome.seq });
     } finally {
@@ -738,7 +738,7 @@ describe('閘門', () => {
     });
     try {
       const refused = refusedOf(await readPage(outcome));
-      expect(refused.code).toBe('deliverable/not-regular-file');
+      expect(refused.code).toBe('deliverable_not_regular_file');
       expect(refused.message).toContain('符號連結');
     } finally {
       await outcome.close();
@@ -870,7 +870,7 @@ describe('位元組窗口', () => {
     const line = `${'x'.repeat(200)}中文\n`;
     const outcome = await present({ 'min.json': line }, ['min.json'], { limits: small(64) });
     try {
-      expect(refusedOf(await readPage(outcome, { limit: 1 })).code).toBe('deliverable/too-large');
+      expect(refusedOf(await readPage(outcome, { limit: 1 })).code).toBe('deliverable_too_large');
 
       const decoder = new TextDecoder('utf-8', { fatal: true });
       let text = '';
@@ -899,7 +899,7 @@ describe('位元組窗口', () => {
     const outcome = await present({ 'b.bin': bytes }, ['b.bin']);
     try {
       // 對照組：同一個檔的文字頁是 not-text。
-      expect(refusedOf(await readPage(outcome)).code).toBe('deliverable/not-text');
+      expect(refusedOf(await readPage(outcome)).code).toBe('deliverable_not_text');
       const window = await windowOf(outcome, { offset: 0, length: 64 });
       expect([...window.data]).toEqual([...bytes]);
       expect(window).toMatchObject({ path: 'b.bin', bytes: 5, offset: 0, eof: true });
@@ -941,7 +941,7 @@ describe('位元組窗口', () => {
     const outcome = await present({ 'a.md': 'abc' }, ['a.md'], { limits: small(8) });
     try {
       const refused = refusedOf(await bytesResult(await readWindow(outcome, { length: 9 })));
-      expect(refused).toMatchObject({ code: 'deliverable/too-large', maxBytes: 8 });
+      expect(refused).toMatchObject({ code: 'deliverable_too_large', maxBytes: 8 });
       expect(refused.message).toContain('超過 8 的上限');
       okOf(await bytesResult(await readWindow(outcome, { length: 8 })));
     } finally {
@@ -1012,11 +1012,11 @@ describe('命令通道上的交付檔讀取', () => {
       ['big.md'],
     );
     try {
-      expect(refusedOf(await readPage(bare)).code).toBe('deliverable/no-anchor');
-      expect(refusedOf(await readPage(missing, { index: 99 })).code).toBe('deliverable/not-found');
-      expect(refusedOf(await readPage(symlinked)).code).toBe('deliverable/not-regular-file');
-      expect(refusedOf(await readPage(binary)).code).toBe('deliverable/not-text');
-      expect(refusedOf(await readPage(fat)).code).toBe('deliverable/too-large');
+      expect(refusedOf(await readPage(bare)).code).toBe('deliverable_no_anchor');
+      expect(refusedOf(await readPage(missing, { index: 99 })).code).toBe('deliverable_not_found');
+      expect(refusedOf(await readPage(symlinked)).code).toBe('deliverable_not_regular_file');
+      expect(refusedOf(await readPage(binary)).code).toBe('deliverable_not_text');
+      expect(refusedOf(await readPage(fat)).code).toBe('deliverable_too_large');
       // 對照組：同一個二進位檔，讀位元組不擋。
       expect((await bytesResult(await readWindow(binary))).ok).toBe(true);
     } finally {
@@ -1034,15 +1034,15 @@ describe('命令通道上的交付檔讀取', () => {
     try {
       expect(await readPage(page)).toMatchObject({
         ok: false,
-        error: { code: 'deliverable/too-large', maxBytes: 2 * 1024 * 1024 },
+        error: { code: 'deliverable_too_large', maxBytes: 2 * 1024 * 1024 },
       });
       expect(await bytesResult(await readWindow(windowed, { length: 9 }))).toMatchObject({
         ok: false,
-        error: { code: 'deliverable/too-large', maxBytes: 8 },
+        error: { code: 'deliverable_too_large', maxBytes: 8 },
       });
       expect(await bytesResult(await readWindow(whole))).toMatchObject({
         ok: false,
-        error: { code: 'deliverable/too-large', maxBytes: 10 },
+        error: { code: 'deliverable_too_large', maxBytes: 10 },
       });
       // 對照組：正好等於窗口上限的過。
       expect((await bytesResult(await readWindow(windowed, { length: 8 }))).ok).toBe(true);
@@ -1083,9 +1083,9 @@ describe('命令通道上的交付檔讀取', () => {
     try {
       // 對照組：同一個不存在的座標、合格的窗口，是 not-found。
       const missing = await bytesResult(await readWindow(outcome, { index: 99 }));
-      expect(missing).toMatchObject({ ok: false, error: { code: 'deliverable/not-found' } });
+      expect(missing).toMatchObject({ ok: false, error: { code: 'deliverable_not_found' } });
       const tooLarge = await bytesResult(await readWindow(outcome, { index: 99, length: 9 }));
-      expect(tooLarge).toMatchObject({ ok: false, error: { code: 'deliverable/too-large' } });
+      expect(tooLarge).toMatchObject({ ok: false, error: { code: 'deliverable_too_large' } });
     } finally {
       await outcome.close();
     }
@@ -1155,7 +1155,7 @@ describe('命令通道上的交付檔讀取', () => {
       );
       expect(((await response.json()) as { result: DeliverableReadResult }).result).toMatchObject({
         ok: false,
-        error: { code: 'deliverable/no-anchor' },
+        error: { code: 'deliverable_no_anchor' },
       });
     } finally {
       await outcome.close();
@@ -1180,7 +1180,7 @@ describe('命令通道上的交付檔讀取', () => {
       const refused = await client.read(THREAD_ID, { seq: outcome.seq, index: 99 });
       expect(refused).toMatchObject({
         kind: 'ok',
-        result: { ok: false, error: { code: 'deliverable/not-found' } },
+        result: { ok: false, error: { code: 'deliverable_not_found' } },
       });
       // 參數不合格是「這條線收不了」，不是業務結果。
       const invalid = await client.read(THREAD_ID, { seq: -1, index: 0 });

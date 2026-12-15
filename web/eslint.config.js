@@ -17,38 +17,4 @@ export default [
       ],
     },
   },
-  {
-    files: ['**/*.ts', '**/*.tsx'],
-    ignores: ['**/*.test.ts', '**/*.test.tsx'],
-    rules: {
-      '@typescript-eslint/no-restricted-imports': [
-        'error',
-        {
-          paths: [
-            {
-              name: 'zod',
-              allowTypeImports: true,
-              message: 'zod 不進瀏覽器的包；只要型別就用 import type。',
-            },
-          ],
-          patterns: [
-            {
-              group: [
-                'zod/*',
-                '**/channel-schema',
-                '**/channel-schema.js',
-                '**/channel-schema.ts',
-                '**/uplink-result-schema',
-                '**/uplink-result-schema.js',
-                '**/uplink-result-schema.ts',
-              ],
-              allowTypeImports: true,
-              message:
-                '下行框與上行結果的宣告是 zod 寫的，以值 import 會把 zod 打進瀏覽器的包；型別從 @nexus/wire 拿（import type）。',
-            },
-          ],
-        },
-      ],
-    },
-  },
 ];

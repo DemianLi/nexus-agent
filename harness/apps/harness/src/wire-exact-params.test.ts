@@ -189,11 +189,11 @@ describe('wire：params 多一格就拒', () => {
 
     const accepted = (await post('exact-control', 'run.start', runStart())) as {
       type: string;
-      result: { run_id: string };
+      result: { value: { run_id: string } };
     };
 
     expect(accepted.type).toBe('success');
-    expect(typeof accepted.result.run_id).toBe('string');
+    expect(typeof accepted.result.value.run_id).toBe('string');
     await expect.poll(() => ran.length).toBe(1);
   });
 

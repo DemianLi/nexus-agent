@@ -145,7 +145,7 @@ describe('記住這條 thread', () => {
       runStart: async (threadId, text) => ({
         type: 'success',
         id: 1,
-        result: { run_id: fake.downlink.accept(threadId, text, false) },
+        result: { ok: true, value: { run_id: fake.downlink.accept(threadId, text, false) } },
       }),
       queueUpdate: async (threadId, params) => fake.downlink.update(threadId, params),
     };
@@ -1787,10 +1787,13 @@ describe('@ 引用別的會話', () => {
         type: 'success',
         id: 1,
         result: {
-          run_id:
-            options?.mode === 'steer'
-              ? fake.downlink.acceptSteer(threadId, text)
-              : fake.downlink.accept(threadId, text, false),
+          ok: true,
+          value: {
+            run_id:
+              options?.mode === 'steer'
+                ? fake.downlink.acceptSteer(threadId, text)
+                : fake.downlink.accept(threadId, text, false),
+          },
         },
       }),
     };
@@ -2469,12 +2472,12 @@ describe('背景子代理的輸入框接線（#869）', () => {
     const send = vi.fn(async (): Promise<UplinkResult<'subagent.send'>> => ({
       type: 'success',
       id: 1,
-      result: { accepted: true },
+      result: { ok: true, value: { accepted: true } },
     }));
     const interrupt = vi.fn(async (): Promise<UplinkResult<'subagent.interrupt'>> => ({
       type: 'success',
       id: 2,
-      result: { accepted: true },
+      result: { ok: true, value: { accepted: true } },
     }));
     render(<App client={{ ...fake.client, subagentSend: send, subagentInterrupt: interrupt }} />);
 

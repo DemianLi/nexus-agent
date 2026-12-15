@@ -9,7 +9,7 @@
  *
  * **失敗走 toast**：卡片那一列沒有地方畫狀態（同 `CopyPathButton` 的處置）。四種結局各講各的，
  * 理由同 {@link DeliverableDownloadFailure} 的檔頭——尤其 `'too-large'` 是**終局**，
- * 跟預覽那個「太大不能預覽、但下載得下來」的 `deliverable/too-large` 不是同一件事。
+ * 跟預覽那個「太大不能預覽、但下載得下來」的 `deliverable_too_large` 不是同一件事。
  */
 
 import { Download } from 'lucide-react';

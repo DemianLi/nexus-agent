@@ -5,7 +5,7 @@
  * - **E（落盤開著）**：put 回 ok，list 讀得到。入口沒把 store 交給樹（`bindDurableStore`）或樹上沒掛 `session-durability` 那一列時，
  *   這一格是 `unknown_error`／`not_supported`，所以它守的是 serve 這一側的接線。
  * - **E（清單把落盤關掉）**：put／list／delete 回 `not_supported`，訊息是拍板的那一句；評語與 `/feedback` 照常。
- * - **D**：同一則訊息兩個 `ifVersion: null` 同時送，恰好一個 ok、一個 `version-conflict`。
+ * - **D**：同一則訊息兩個 `ifVersion: null` 同時送，恰好一個 ok、一個 `version_conflict`。
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -70,7 +70,7 @@ describe('serve：落盤開著', () => {
     expect(listed.kind === 'ok' && listed.result.ok && listed.result.value.items).toHaveLength(1);
   });
 
-  it('D：同一則兩個 ifVersion: null 同時送，恰好一個 ok、一個 version-conflict', async () => {
+  it('D：同一則兩個 ifVersion: null 同時送，恰好一個 ok、一個 version_conflict', async () => {
     const { client, messageId } = await answered('t-race', { persistence: true });
     const results = await Promise.all(
       (['positive', 'negative'] as const).map((rating) =>
@@ -81,7 +81,7 @@ describe('serve：落盤開著', () => {
       if (result.kind !== 'ok') throw new Error(`被拒了：${result.message}`);
       return result.result.ok ? 'ok' : result.result.error.code;
     });
-    expect(outcomes.sort()).toEqual(['ok', 'version-conflict']);
+    expect(outcomes.sort()).toEqual(['ok', 'version_conflict']);
   });
 });
 

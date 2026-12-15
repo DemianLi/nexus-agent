@@ -112,3 +112,17 @@ describe('RatingsController：伺服器不收評分（#1849）', () => {
     expect(ratings.view.items.get('m1')).toEqual(ITEM);
   });
 });
+
+describe('RatingsController：這條 thread 還沒開過（#3324）', () => {
+  it('list 回 target_not_found：當成沒有評分，狀態是 ready', async () => {
+    const { ratings } = controller({
+      list: async () => ({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'target_not_found' } },
+      }),
+    });
+    expect(await ratings.ensure()).toEqual({ ok: true });
+    expect(ratings.view.status).toBe('ready');
+    expect(ratings.view.items.size).toBe(0);
+  });
+});

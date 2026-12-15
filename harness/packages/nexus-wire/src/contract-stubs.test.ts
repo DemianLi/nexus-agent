@@ -37,8 +37,13 @@ function recording(respond: (seen: Seen) => Response) {
   return { client, seen };
 }
 
-const notSupported = () =>
-  Response.json({ type: 'error', id: 1, error: 'not_supported', message: '還沒做' });
+const notSupported = (seen: Seen) =>
+  Response.json({
+    type: 'error',
+    id: (seen.body as { id?: number } | undefined)?.id ?? null,
+    error: 'not_supported',
+    message: '還沒做',
+  });
 
 describe('三塊新 method 都在 RPC 白名單裡', () => {
   it('model.catalog／model.select／permission.catalog', () => {

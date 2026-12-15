@@ -52,7 +52,11 @@ const BACKGROUND = {
 /** 送話與中止兩支的結果格一樣（`{ accepted: true }`），共用一個假回應。 */
 type ControlResult = UplinkResult<'subagent.send' | 'subagent.interrupt'>;
 
-const ok: ControlResult = { type: 'success', id: 1, result: { accepted: true } };
+const ok: ControlResult = {
+  type: 'success',
+  id: 1,
+  result: { ok: true, value: { accepted: true } },
+};
 const refused = (error: string, message = '被拒'): ControlResult =>
   ({ type: 'error', id: 1, error, message }) as ControlResult;
 

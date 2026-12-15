@@ -73,7 +73,7 @@ function rig(
   return { client, raw };
 }
 
-const ACCEPTED = { type: 'success', result: { accepted: true } };
+const ACCEPTED = { type: 'success', result: { ok: true, value: { accepted: true } } };
 
 const TOO_LARGE = 'x'.repeat(HUMAN_MESSAGE_LIMIT_CHARS + 1);
 const AT_LIMIT = 'y'.repeat(HUMAN_MESSAGE_LIMIT_CHARS);

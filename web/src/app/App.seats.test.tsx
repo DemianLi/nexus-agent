@@ -633,7 +633,7 @@ describe('附件送出（#733、#732）', () => {
     runStartResult: UplinkResult<'run.start'> = {
       type: 'success',
       id: 1,
-      result: { run_id: 'run-1' },
+      result: { ok: true, value: { run_id: 'run-1' } },
     },
   ) {
     setSeq(0);

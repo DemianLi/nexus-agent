@@ -23,11 +23,11 @@
  * | 來源 | 狀態 | 可重試 |
  * | --- | --- | --- |
  * | 協定錯誤 `invalid_argument`（參數不合格），見 {@link failureOfRejected} | `'invalid'` —— **這是 bug 不是使用者狀態** | 否 |
- * | `deliverable/no-anchor`、`not-found`、`not-regular-file` | `'missing'` —— 錨不住、檔不在、不是一般檔 | 否 |
- * | `deliverable/too-large` | `'too-large'` —— 整檔超過 `maxFileBytes`。**下載的太大是終局** | 否 |
+ * | `deliverable_no_anchor`、`not-found`、`not-regular-file` | `'missing'` —— 錨不住、檔不在、不是一般檔 | 否 |
+ * | `deliverable_too_large` | `'too-large'` —— 整檔超過 `maxFileBytes`。**下載的太大是終局** | 否 |
  * | 斷線、形狀不對、被載體層擋下（5xx、401）、別的協定碼 | `'error'` | 是 |
  *
- * **沒有 `'not-text'`。** `deliverable/not-text` 只會從 `deliverable.read` 來（它掃 NUL、要求 UTF-8），
+ * **沒有 `'not-text'`。** `deliverable_not_text` 只會從 `deliverable.read` 來（它掃 NUL、要求 UTF-8），
  * `readBytes` 根本不看內容——不是文字的檔正是下載存在的理由。真收到就代表我們對協定的理解錯了，落在 `'error'`
  * （「再試一次看看」），不是一句講得斬釘截鐵的終局。
  *
@@ -59,13 +59,13 @@ export interface DeliverableDownloader {
 /** 理由碼 → 結局。`not-text` 落在 `'error'` 是對的，不是漏掉，見檔頭。 */
 function failureOf(error: DeliverableReadError): DeliverableDownloadFailure {
   switch (error.code) {
-    case 'deliverable/no-anchor':
-    case 'deliverable/not-found':
-    case 'deliverable/not-regular-file':
+    case 'deliverable_no_anchor':
+    case 'deliverable_not_found':
+    case 'deliverable_not_regular_file':
       return 'missing';
-    case 'deliverable/too-large':
+    case 'deliverable_too_large':
       return 'too-large';
-    case 'deliverable/not-text':
+    case 'deliverable_not_text':
       return 'error';
   }
 }

@@ -19,7 +19,7 @@ import type {
   InputRespondOne,
   RunStartParams,
 } from './envelope.js';
-import type { UplinkResultOf } from './uplink-result-schema.js';
+import type { UplinkResultOf, UplinkValueOf } from './uplink-result-schema.js';
 import type { UplinkResults } from './uplink-results.js';
 
 import type { ChannelEvent } from './channel-schema.js';
@@ -196,7 +196,7 @@ export interface RunStartCommand {
      * 排著的那一句被使用者刪掉之後，同一個編號再送就是新的一句。
      *
      * **形狀**：非空字串，至多 {@link REQUEST_ID_MAX_LENGTH} 個字元，其餘回 `invalid_argument`。省略＝維持現狀（每次都排一次），
-     * 舊客戶端不受影響。沒實作的舊 server 會略過這一格。
+     * 舊客戶端不受影響。上行嚴格：不認得這一格的 server 回 `invalid_argument`（#3324）。
      */
     readonly request_id?: string;
     /**
@@ -206,7 +206,7 @@ export interface RunStartCommand {
      *
      * **形狀**：`UTC` 或 IANA 的 `Area/Location` 名（例如 `Asia/Taipei`）；伺服器會驗證並正規化（別名退回正規名，所以日誌上記的是正規名），
      * 空字串、前後有空白、格式不對、系統不認得的名字回 `invalid_argument`，訊息指名這個欄位，那句話不進佇列。
-     * 省略＝維持現狀（模型被告知時區不明，遇到「明天」會向使用者確認），舊客戶端不受影響；沒實作的舊 server 會略過這一格。
+     * 省略＝維持現狀（模型被告知時區不明，遇到「明天」會向使用者確認），舊客戶端不受影響；不認得這一格的 server 回 `invalid_argument`（#3324）。
      *
      * 這個欄位記在這句話的來源上（一輪開頭那句的 `turn/start`、輪中插話的 `user/message`），**不是**這條 thread 的設定：
      * 同一條 thread 上不同句話可以來自不同時區，模型看到的是這一輪裡有幾種。
@@ -414,7 +414,7 @@ export interface SubagentSendCommand {
      *
      * 記在子代理**自己日誌**裡這句話的來源上（開一輪的 `turn/start`、插進跑著那一輪的 `user/message`），所以子代理的下一則讀數是 `resolved`。
      * **派出去的那一輪不帶時區**（沒有人在說話；dsh 的 `manager.ts:464` 同樣給 `{ kind: 'user' }`）：第一則讀數是 `missing`。
-     * 省略＝維持現狀；沒實作的舊 server 會略過這一格。
+     * 省略＝維持現狀；不認得這一格的 server 回 `invalid_argument`（#3324）。
      */
     readonly client_time_zone?: string;
   };
@@ -535,6 +535,12 @@ export const THREAD_DELETED = 'thread_deleted';
  */
 export const SERVER_CLOSING = 'server_closing';
 
+/**
+ * 回應讀不懂：信封不對、`id` 對不上送出去的那一個，或結果不照結果表上那一格（#3324）。**client 自己產生**，server 不送；
+ * 呼叫端照命令失敗處理。見 `wire-parse.ts` 的 `readCommandResponse`。
+ */
+export const INVALID_RESPONSE = 'invalid_response';
+
 /** 這條線上的錯誤碼：協定的那十個，加上我們自己的命令用到的。 */
 export type WireErrorCode =
   | ErrorCode
@@ -556,6 +562,7 @@ export type WireErrorCode =
   | typeof THREAD_LOG_BUSY
   | typeof THREAD_DELETED
   | typeof SERVER_CLOSING
+  | typeof INVALID_RESPONSE
   | typeof MODEL_DOES_NOT_SUPPORT_IMAGES
   | typeof ATTACHMENT_NOT_FOUND;
 
@@ -658,11 +665,11 @@ export type FeedbackCommand =
 /** 那個訊息 id 指不到：這條 thread 的 root 日誌裡沒有一則回覆記著它（人打的那一則、子代理的都不是）。 */
 export type FeedbackTargetNotFound = Extract<
   Extract<UplinkResultOf<'feedback.delete'>, { readonly ok: false }>['error'],
-  { readonly code: 'target-not-found' }
+  { readonly code: 'target_not_found' }
 >;
 export type FeedbackVersionConflict = Extract<
   Extract<UplinkResultOf<'feedback.delete'>, { readonly ok: false }>['error'],
-  { readonly code: 'version-conflict' }
+  { readonly code: 'version_conflict' }
 >;
 
 export type FeedbackPutResult = UplinkResultOf<'feedback.put'>;
@@ -859,8 +866,8 @@ export type SlashInputDescriptor = CommandInputDescriptor;
  * web 的 `tsc`：`commands.ts` 引 `SessionLog`、`feedback.ts` 引 `session-log.ts`，一路到 langchain 的型別。
  * dsh 的那條邊指向純型別的 `./types` 子路徑；我們 core 還沒有那樣的檔，所以邊照 dsh、窄度沒照到。
  *
- * **型別一樣不等於線上一樣**：`slash.list` 的結果在 client 的 `readDescriptors` 逐格重建，core 多一格欄位時
- * 型別上有、瀏覽器拿到的沒有，要那一格上線得去那裡補。
+ * **型別一樣不等於線上一樣**：`slash.list` 的結果在 client 照 `uplink-result-schema.ts` 的 `SlashDescriptorSchema` 驗，
+ * 宣告外的欄位剝掉（#3324），core 多一格欄位時型別上有、瀏覽器拿到的沒有，要那一格上線得去 schema 補。
  */
 export type SlashDescriptor = CommandDescriptor;
 
@@ -887,23 +894,23 @@ export interface SlashRunCommand {
 
 export type SlashCommand = SlashListCommand | SlashRunCommand;
 
-/** `slash.list` 的結果，**依名字排序**（註冊表那側就排好了）。 */
-export type SlashListResult = UplinkResultOf<'slash.list'>;
+/** `slash.list` 成功時的 `value`，**依名字排序**（註冊表那側就排好了）。 */
+export type SlashListResult = UplinkValueOf<'slash.list'>;
 
 /**
- * `slash.run` 的結果。**三值，而且 `unknown` 不是錯誤。**
+ * `slash.run` 成功時的 `value`。**三值，而且 `unknown` 不是錯誤。**
  *
  * 語法不符或名字不認得時，dsh 的 `execute` 回 `undefined`、**日誌裡一個字都不留**
  * （「Admission misses (syntax or unknown name) log nothing」）。那不是協定層的錯——
  * 封包是好的，只是那一行不是命令——所以它走成功回應的 `kind: 'unknown'`，
- * 不是 `ErrorResponse`。
+ * 不是 `ErrorResponse`，也不是 `ok: false`。
  *
  * `error` 兩種來源：handler 自己回的 `kind: 'error'`，與 handler 拋出來的例外。
  * 兩者在日誌裡都已經落定成一顆 `command/done`，所以線上也是同一種形狀——
  * **但 `command_id` 只有前者有**：執行器在拋錯路徑上往外拋的是 handler 原本那顆錯誤
  * （那才是呼叫端要看的），配對 id 沒有跟著出來。缺這一格不影響日誌，日誌那側是完整的。
  */
-export type SlashRunResult = UplinkResultOf<'slash.run'>;
+export type SlashRunResult = UplinkValueOf<'slash.run'>;
 
 /** 列出這條 thread 用 `/名字` 叫得出的技能。沒有參數——清單是整個 thread 的（同 `slash.list`）。 */
 export interface SkillListCommand {
@@ -931,8 +938,8 @@ export interface SkillEntry {
   readonly modelInvocable: boolean;
 }
 
-/** `skill.list` 的結果，**依名字逐碼排序**。 */
-export type SkillListResult = UplinkResultOf<'skill.list'>;
+/** `skill.list` 成功時的 `value`，**依名字逐碼排序**。 */
+export type SkillListResult = UplinkValueOf<'skill.list'>;
 
 /**
  * 列出以前的 thread 走的路徑，`GET`。
@@ -1193,8 +1200,8 @@ function isStringList(value: unknown): value is readonly string[] {
  *
  * ## 偏離（理由 1：基座表達不出來）
  *
- * - **不拒收未知欄位。** dsh 逐鍵比對信封的鍵集（`:20-33`）。嚴格的形狀在 `channel-schema.ts`，執行期驗它是 #3324；
- *   這裡只驗折疊器會讀的欄位。
+ * - **不拒收未知欄位。** dsh 逐鍵比對信封的鍵集（`:20-33`）。這裡只驗折疊器會讀的欄位；`data` 接著在 `wire-parse.ts`
+ *   照 `channel-schema.ts` 的寬鬆那份驗，多的欄位剝掉、形狀不對的那一顆丟掉（#3324）。
  * - **dsh 的 `time`、`ignorable`、`surfaceOp`、`sourceEventSeqs` 不照搬。** 那是 dsh 日誌事件的信封；nexus 下行送的是協定 `Event`，
  *   沒有這幾個欄位（時間在 `params.timestamp`）。取而代之驗的是我們信封
  *   的等價物：`type`（dsh 的 `type` 是字串）、`method`、`params.namespace`。

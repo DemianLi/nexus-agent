@@ -6,7 +6,7 @@
 
 import type { CommandOutcome, GoalPauseResult, WireGoalPhase } from '@nexus/wire';
 
-/** `goal-not-active`：按下去的時候目標已經不是 `active`，依現在的相位講。`active` 不會出現在這個碼，鍵只為了齊。 */
+/** `goal_not_active`：按下去的時候目標已經不是 `active`，依現在的相位講。`active` 不會出現在這個碼，鍵只為了齊。 */
 const NOT_ACTIVE_TEXT = {
   active: '目標沒有暫停成功，請再按一次。',
   paused: '目標已經暫停了。',
@@ -17,7 +17,7 @@ const NOT_ACTIVE_TEXT = {
 /**
  * `goal.pause` 的結果換成講給人聽的一句；成功回 `undefined`（列等下行把相位翻成 `paused`，按鈕自己消失，不搶先改畫面）。
  *
- * - `goal-stale`：按下去那一刻看到的目標已經被改過（別的分頁、模型自己的 `update_goal`）。**不重送**——server 回錯就是
+ * - `goal_stale`：按下去那一刻看到的目標已經被改過（別的分頁、模型自己的 `update_goal`）。**不重送**——server 回錯就是
  *   不讓後到的那一下蓋掉別人的結果；畫面隨後換成新的目標，要不要再按由人看過再決定。
  * - `not_supported`：這台 server 沒有 goal 域。
  * - 其餘 `rejected`（這條線收不了）照 server 的原話。
@@ -29,11 +29,11 @@ export function goalPauseFailureText(outcome: CommandOutcome<GoalPauseResult>): 
   const { result } = outcome;
   if (result.ok) return undefined;
   switch (result.error.code) {
-    case 'goal-stale':
+    case 'goal_stale':
       return '目標剛被改過，這次沒有暫停。請看過現在的目標再決定。';
-    case 'goal-not-active':
+    case 'goal_not_active':
       return NOT_ACTIVE_TEXT[result.error.phase];
-    case 'goal-not-found':
+    case 'goal_not_found':
       return '這條對話已經沒有目標了。';
   }
 }

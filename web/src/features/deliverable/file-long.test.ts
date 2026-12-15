@@ -17,8 +17,8 @@ import {
  * 超過頁上限的行、中長的行太多。
  *
  * 假 server 照兩支命令的規則回應（`harness/apps/harness/src/deliverable-files.ts`、`deliverable-window.ts`）：
- * 文字頁一頁超過 `maxBytes` 是 `deliverable/too-large`（**拒絕不是截斷**）、`limit` 超過 `maxLines` 是協定錯誤
- * `invalid_argument`、當頁含 NUL 或不是 UTF-8 是 `deliverable/not-text`、只有檔頭的 BOM 被吃掉；位元組窗口不解碼，
+ * 文字頁一頁超過 `maxBytes` 是 `deliverable_too_large`（**拒絕不是截斷**）、`limit` 超過 `maxLines` 是協定錯誤
+ * `invalid_argument`、當頁含 NUL 或不是 UTF-8 是 `deliverable_not_text`、只有檔頭的 BOM 被吃掉；位元組窗口不解碼，
  * `length` 預設且最多 `maxBytes`，**`offset` 與 `length` 都不給是整檔下載**（所以送窗口時 `offset` 一定要送，包括 0）。**判準是把整個檔讀完、
  * 接回來的文字跟原檔逐字相同**——位置算歪一個位元組，接出來的就不是原檔。
  */
@@ -79,10 +79,10 @@ function respond(fake: Fake, call: DeliverableCall): Reply {
       const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: !(offset + i === 0) }).decode(
         line,
       );
-      if (text.includes('\0')) return refuseReply('deliverable/not-text');
+      if (text.includes('\0')) return refuseReply('deliverable_not_text');
       decoded.push(text);
     } catch {
-      return refuseReply('deliverable/not-text');
+      return refuseReply('deliverable_not_text');
     }
   }
   const page: DeliverableFilePage = {

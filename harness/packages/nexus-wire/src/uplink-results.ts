@@ -4,8 +4,7 @@
  * 參數由 `protocol.ts` 的 `RPC_PARAM_KEYS` 綁住，結果由這張表綁住：handler 送出的每個 `result` 經 `successResponse` 對這張表編譯，
  * client 的 `sendCommand` 回傳這張表上的型別。表跟 `RpcMethod` 差一支、feedback 的 core 結果放不進 wire 那一格，`uplink-results.test.ts` 就編不過。
  *
- * **照現況寫，不收斂**：結果今天有三種寫法並存（`{ ok, value | error }`、裸的 `{ accepted }`／`{ run_id }`、`slash.run` 的 `kind`），
- * 這張表照實宣告，線上位元組不變。要不要收斂成一種在 #3324 定。
+ * 每一列都是同一種外殼：`{ ok: true, value }` 或 `{ ok: false, error }`（#3324）。
  *
  * 業務層的錯誤碼（`ok: false` 分支的 `error.code`）由這張表導出，見 {@link UplinkErrorCode}。傳輸層的碼（`ErrorResponse`
  * 的 `error`）是另一個共用集合，見 `protocol.ts` 的 `WireErrorCode`。
@@ -18,7 +17,7 @@ import type { UplinkResultOf } from './uplink-result-schema.js';
 /** `run.start` 的結果：排進送出佇列的那一件的 id。帶了收過的 `request_id` 重送時是原本那一件的。 */
 export type RunStartResult = UplinkResultOf<'run.start'>;
 
-/** `input.respond` 的結果：接著跑的那一輪的 id。 */
+/** `input.respond` 的結果：只代表受理（接著跑的那一輪從下行看）。 */
 export type InputRespondResult = UplinkResultOf<'input.respond'>;
 
 /** `run.cancel` 的結果：只代表受理，不等停穩。 */
@@ -53,7 +52,7 @@ type ErrorCodeOf<R> = R extends { readonly ok: false; readonly error: infer E }
 /**
  * 業務層的錯誤碼。給一支或幾支方法就只有那幾支的碼；省略是全部的碼，一個封閉的 union。
  *
- * 名字今天有三種寫法（底線、連字號、`deliverable/` 前綴），照現況不改，統一在 #3324。
+ * 名字一律底線（#3324）。
  */
 export type UplinkErrorCode<M extends RpcMethod = RpcMethod> = {
   [K in M]: ErrorCodeOf<UplinkResults[K]>;

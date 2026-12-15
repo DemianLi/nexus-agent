@@ -223,7 +223,9 @@ describe('仍在用舊版插件的 thread', () => {
   it('問題 2a：取消之後那一輪正常收尾，關機不再動日誌', async () => {
     const a = await seedV1();
     const client = await serveClient(a);
-    expect(await client.runCancel('old-busy')).toMatchObject({ result: { accepted: true } });
+    expect(await client.runCancel('old-busy')).toMatchObject({
+      result: { ok: true, value: { accepted: true } },
+    });
     await until(async () => (await types('old-busy')).at(-1) === 'turn/end');
 
     // 被中斷的那一輪：有開始、有結尾，中間只有模型請求被切斷，沒有回覆。

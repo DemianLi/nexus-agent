@@ -199,7 +199,7 @@ describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
     const parentEvents = await client.openEvents('alpha');
     expect(await client.subagentSend('alpha', subagent.runId, '叫醒你')).toMatchObject({
       type: 'success',
-      result: { accepted: true },
+      result: { ok: true, value: { accepted: true } },
     });
     await parentEvents.return?.(undefined);
   });
@@ -261,7 +261,7 @@ describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
     });
     expect(await client.runCancel('no-such-thread')).toMatchObject({
       type: 'success',
-      result: { accepted: true },
+      result: { ok: true, value: { accepted: true } },
     });
   });
 

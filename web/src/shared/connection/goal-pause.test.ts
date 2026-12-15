@@ -17,26 +17,26 @@ describe('goalPauseFailureText（#1517）', () => {
         kind: 'ok',
         result: {
           ok: false,
-          error: { code: 'goal-stale', current: { ...state, phase: 'active' } },
+          error: { code: 'goal_stale', current: { ...state, phase: 'active' } },
         },
       }),
     ).toBe('目標剛被改過，這次沒有暫停。請看過現在的目標再決定。');
     expect(
       goalPauseFailureText({
         kind: 'ok',
-        result: { ok: false, error: { code: 'goal-not-active', phase: 'paused' } },
+        result: { ok: false, error: { code: 'goal_not_active', phase: 'paused' } },
       }),
     ).toBe('目標已經暫停了。');
     expect(
       goalPauseFailureText({
         kind: 'ok',
-        result: { ok: false, error: { code: 'goal-not-active', phase: 'complete' } },
+        result: { ok: false, error: { code: 'goal_not_active', phase: 'complete' } },
       }),
     ).toBe('目標已經完成了。');
     expect(
       goalPauseFailureText({
         kind: 'ok',
-        result: { ok: false, error: { code: 'goal-not-found' } },
+        result: { ok: false, error: { code: 'goal_not_found' } },
       }),
     ).toBe('這條對話已經沒有目標了。');
   });

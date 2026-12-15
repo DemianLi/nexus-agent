@@ -7,7 +7,8 @@
  * `WireClient` 是 web 那一刀的事。
  *
  * 結果分兩層，同回饋那幾支：`rejected` 是「這條線收不了」（協定錯誤、被載體層擋下、回應看不懂），`ok` 的 `result` 才是
- * 命令自己的結果，其中 `ok: false` 是業務上的拒絕（帶碼）。
+ * 命令自己的結果，其中 `ok: false` 是業務上的拒絕（帶碼）。`result` 照 `uplink-result-schema.ts` 的結果表驗過，
+ * 看不懂的回應是 `rejected`、碼 `invalid_response`（#3324）。
  *
  * @module
  */
@@ -19,8 +20,9 @@ import type {
   DeliverableReadParams,
   DeliverableReadResult,
 } from './deliverables.js';
-import { commandPath } from './protocol.js';
+import { commandPath, INVALID_RESPONSE } from './protocol.js';
 import type { WireErrorCode } from './protocol.js';
+import { readCommandResult } from './wire-parse.js';
 
 /**
  * `rejected` 的來源有兩種，網頁要分得開（重試對前者沒有意義、對後者可能有）：
@@ -36,7 +38,7 @@ export type DeliverableOutcome<T> =
   | {
       readonly kind: 'rejected';
       readonly message: string;
-      /** 協定錯誤的碼；載體層擋下與回應看不懂時沒有。 */
+      /** 協定錯誤的碼，回應看不懂時是 `invalid_response`；載體層擋下時沒有。 */
       readonly code?: WireErrorCode;
       /** 載體層擋下時的 HTTP 狀態碼；其餘情形沒有。 */
       readonly status?: number;
@@ -64,6 +66,22 @@ export interface DeliverableClientOptions {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** 讀不懂的回應：記一筆警告，回傳輸層的 `invalid_response`（同 `createWireClient` 的 `sendCommand`）。 */
+function unreadable(message: string): DeliverableOutcome<never> {
+  console.warn(`[nexus-wire] ${message}`);
+  return { kind: 'rejected', message: `回應看不懂：${message}`, code: INVALID_RESPONSE };
+}
+
+/** 成功的 `deliverable.readBytes` 拿開 `value.data` 的位元組；不是成功或位元組不在時回 `undefined`，交給結果表擋。 */
+function takeBytes(
+  result: unknown,
+): { readonly data: Uint8Array; readonly rest: unknown } | undefined {
+  if (!isRecord(result) || result['ok'] !== true || !isRecord(result['value'])) return undefined;
+  const { data, ...metadata } = result['value'];
+  if (!(data instanceof Uint8Array)) return undefined;
+  return { data, rest: { ...result, value: metadata } };
 }
 
 export function createDeliverableClient(options: DeliverableClientOptions): DeliverableClient {
@@ -101,7 +119,7 @@ export function createDeliverableClient(options: DeliverableClientOptions): Deli
         result = decoded.result;
       } else {
         const parsed: unknown = await response.json();
-        if (!isRecord(parsed)) return { kind: 'rejected', message: '回應看不懂' };
+        if (!isRecord(parsed)) return unreadable(`${method} 的回應不是物件`);
         if (parsed.type === 'error') {
           return {
             kind: 'rejected',
@@ -120,12 +138,18 @@ export function createDeliverableClient(options: DeliverableClientOptions): Deli
       };
     }
     if (echoedId !== id) {
-      return { kind: 'rejected', message: `回應的編號 ${String(echoedId)} 對不上 ${id}` };
+      return unreadable(`${method} 的回應編號 ${String(echoedId)} 對不上 ${id}`);
     }
-    if (typeof (result as { ok?: unknown } | null)?.ok !== 'boolean') {
-      return { kind: 'rejected', message: '回應看不懂：結果沒有 ok' };
-    }
-    return { kind: 'ok', result: result as T };
+    // 位元組不在結果表上（表上是 JSON 那一段的形狀），先拿開再驗，驗過放回去。
+    const bytes = method === 'deliverable.readBytes' ? takeBytes(result) : undefined;
+    const parsed = readCommandResult(method, bytes === undefined ? result : bytes.rest);
+    if (!parsed.ok) return unreadable(`${method} 的結果形狀不對（${parsed.problem}）`);
+    if (parsed.stripped) console.warn(`[nexus-wire] ${method} 的結果有沒宣告的欄位，剝掉後收下`);
+    const value: unknown =
+      bytes === undefined || !parsed.value.ok
+        ? parsed.value
+        : { ...parsed.value, value: { ...parsed.value.value, data: bytes.data } };
+    return { kind: 'ok', result: value as T };
   }
 
   return {

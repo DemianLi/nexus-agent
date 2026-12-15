@@ -177,22 +177,22 @@ describe('交付檔預覽', () => {
   it.each<[string, Reply, string]>([
     ['參數不合格（協定錯誤）', badRequestReply, '讀不到這個檔：座標不對'],
     [
-      'deliverable/not-found',
-      refuseReply('deliverable/not-found'),
+      'deliverable_not_found',
+      refuseReply('deliverable_not_found'),
       `讀不到這個檔：${MISSING_REASON}`,
     ],
     [
-      'deliverable/no-anchor',
-      refuseReply('deliverable/no-anchor'),
+      'deliverable_no_anchor',
+      refuseReply('deliverable_no_anchor'),
       `讀不到這個檔：${MISSING_REASON}`,
     ],
     [
-      'deliverable/not-regular-file',
-      refuseReply('deliverable/not-regular-file'),
+      'deliverable_not_regular_file',
+      refuseReply('deliverable_not_regular_file'),
       `讀不到這個檔：${MISSING_REASON}`,
     ],
-    ['deliverable/too-large', tooLargeReply(), '檔案太大，沒辦法在這裡預覽'],
-    ['deliverable/not-text', refuseReply('deliverable/not-text'), '不是文字檔，沒辦法預覽'],
+    ['deliverable_too_large', tooLargeReply(), '檔案太大，沒辦法在這裡預覽'],
+    ['deliverable_not_text', refuseReply('deliverable_not_text'), '不是文字檔，沒辦法預覽'],
   ])('%s 畫的是「%3$s」，而且沒有重試鈕', async (_name, reply, said) => {
     mount(() => reply);
     open();
@@ -448,14 +448,14 @@ describe('接續瀏覽（#543）', () => {
   // 422 也會讀到一半才出現（#552：server 只判它讀到的那一頁），所以跟 413 一樣要有「接下來」的講法。
   it.each<[string, Reply, string, string]>([
     [
-      'deliverable/too-large',
+      'deliverable_too_large',
       tooLargeReply(),
       '接下來這一段太大，沒辦法在這裡預覽',
       '檔案太大，沒辦法在這裡預覽',
     ],
     [
-      'deliverable/not-text',
-      refuseReply('deliverable/not-text'),
+      'deliverable_not_text',
+      refuseReply('deliverable_not_text'),
       '接下來這一段不是文字，沒辦法預覽',
       '不是文字檔，沒辦法預覽',
     ],

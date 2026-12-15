@@ -192,7 +192,7 @@ describe('對話介面', () => {
       runStart: async (threadId, text) => {
         fake.sent.push(text);
         accepted = () => void fake.downlink.accept(threadId, text);
-        return { type: 'success', id: 1, result: { run_id: 'held' } };
+        return { type: 'success', id: 1, result: { ok: true, value: { run_id: 'held' } } };
       },
     };
     render(<App client={client} />);
@@ -225,7 +225,7 @@ describe('對話介面', () => {
         return {
           type: 'success',
           id: 1,
-          result: { run_id: fake.downlink.accept(threadId, text, false) },
+          result: { ok: true, value: { run_id: fake.downlink.accept(threadId, text, false) } },
         };
       },
     };
@@ -278,7 +278,7 @@ describe('對話介面', () => {
             options?.mode === 'steer'
               ? fake.downlink.acceptSteer(threadId, text)
               : fake.downlink.accept(threadId, text, false);
-          return { type: 'success', id: 1, result: { run_id } };
+          return { type: 'success', id: 1, result: { ok: true, value: { run_id } } };
         },
       };
       return {
@@ -606,9 +606,21 @@ describe('對話介面', () => {
       openEvents: async () => {
         throw new Error('下行開不起來：502');
       },
-      runStart: async () => ({ type: 'success', id: 1, result: { run_id: 'run-1' } }),
-      inputRespond: async () => ({ type: 'success', id: 1, result: { run_id: 'run-1' } }),
-      runCancel: async () => ({ type: 'success', id: 1, result: { accepted: true } }),
+      runStart: async () => ({
+        type: 'success',
+        id: 1,
+        result: { ok: true, value: { run_id: 'run-1' } },
+      }),
+      inputRespond: async () => ({
+        type: 'success',
+        id: 1,
+        result: { ok: true, value: { accepted: true } },
+      }),
+      runCancel: async () => ({
+        type: 'success',
+        id: 1,
+        result: { ok: true, value: { accepted: true } },
+      }),
       slashList: async () => ({ kind: 'ok', commands: [] }),
       slashRun: async () => ({ kind: 'unknown' }),
       ...UNWIRED_FEEDBACK,
@@ -1767,7 +1779,7 @@ describe('目標列（#945）', () => {
       kind: 'ok',
       result: {
         ok: false,
-        error: { code: 'goal-stale', current: { id: 'g1', revision: 5, phase: 'active' } },
+        error: { code: 'goal_stale', current: { id: 'g1', revision: 5, phase: 'active' } },
       },
     };
     const { downlink, opened, paused } = await mountedWithPause(() => reply);

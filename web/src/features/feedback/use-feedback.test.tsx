@@ -235,7 +235,10 @@ describe.each([false, true])(
 
 describe('回饋對話框與狀態列', () => {
   it('只打 /feedback：核心清掉狀態列、不送出，對話框由回饋 hook 開；帶了文字的不是這一條', async () => {
-    const feedbackRecord = vi.fn(async () => ({ kind: 'ok' }));
+    const feedbackRecord = vi.fn(async () => ({
+      kind: 'ok',
+      result: { ok: true, value: { recorded: true } },
+    }));
     const { client } = scriptedClient({ feedbackRecord });
     const { result } = renderFeedback(client);
     await tick();
@@ -255,7 +258,10 @@ describe('回饋對話框與狀態列', () => {
   });
 
   it('送出成功：框關掉，狀態列說謝謝，原本的錯誤清掉', async () => {
-    const feedbackRecord = vi.fn(async () => ({ kind: 'ok' }));
+    const feedbackRecord = vi.fn(async () => ({
+      kind: 'ok',
+      result: { ok: true, value: { recorded: true } },
+    }));
     const { client } = scriptedClient({ feedbackRecord });
     const { result } = renderFeedback(client);
     await tick();
@@ -272,6 +278,28 @@ describe('回饋對話框與狀態列', () => {
     expect(result.current.conversation.slashError).toBeUndefined();
   });
 
+  it('這條 thread 還沒開過（target_not_found）：框留著、講失敗，不說謝謝（#3324）', async () => {
+    const feedbackRecord = vi.fn(async () => ({
+      kind: 'ok',
+      result: { ok: false, error: { code: 'target_not_found' } },
+    }));
+    const { client } = scriptedClient({ feedbackRecord });
+    const { result } = renderFeedback(client);
+    await tick();
+    await act(async () => {
+      await result.current.conversation.send('/feedback');
+    });
+    await act(async () => {
+      await result.current.feedback.submitFeedback({ text: '很慢' });
+    });
+    expect(result.current.feedback.feedbackDialog).toEqual({
+      target: { kind: 'session' },
+      submitting: false,
+      failure: FEEDBACK_COPY.generic,
+    });
+    expect(result.current.conversation.slashNotice).not.toBe(FEEDBACK_COPY.recorded);
+  });
+
   it('再點已選的那顆收回，失敗的話講在狀態列的錯誤那一格', async () => {
     const stored: WireFeedbackItem = {
       messageId: 'm1',
@@ -286,7 +314,7 @@ describe('回饋對話框與狀態列', () => {
     }));
     const feedbackDelete = vi.fn(async () => ({
       kind: 'rejected',
-      code: 'version-conflict',
+      code: 'version_conflict',
       message: '別處改過了',
     }));
     const { client } = scriptedClient({ feedbackList, feedbackDelete });

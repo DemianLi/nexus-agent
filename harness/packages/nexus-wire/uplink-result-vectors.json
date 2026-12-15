@@ -5,139 +5,184 @@
       "name": "run.start 排進佇列",
       "method": "run.start",
       "result": {
-        "run_id": "r-1"
+        "ok": true,
+        "value": {
+          "run_id": "r-1"
+        }
       }
     },
     {
-      "name": "input.respond 接著跑的那一輪",
+      "name": "input.respond 受理",
       "method": "input.respond",
       "result": {
-        "run_id": "r-2"
+        "ok": true,
+        "value": {
+          "accepted": true
+        }
       }
     },
     {
       "name": "slash.list 兩支命令（一支收附件、一支跑著也收）",
       "method": "slash.list",
       "result": {
-        "commands": [
-          {
-            "name": "compact",
-            "description": "壓縮對話",
-            "runWhileBusy": ["queue"]
-          },
-          {
-            "name": "summarize",
-            "description": "摘要附件",
-            "input": {
-              "hint": "要摘要的重點",
-              "attachments": true
+        "ok": true,
+        "value": {
+          "commands": [
+            {
+              "name": "compact",
+              "description": "壓縮對話",
+              "runWhileBusy": ["queue"]
+            },
+            {
+              "name": "summarize",
+              "description": "摘要附件",
+              "input": {
+                "hint": "要摘要的重點",
+                "attachments": true
+              }
             }
-          }
-        ]
+          ]
+        }
       }
     },
     {
       "name": "slash.list 空清單",
       "method": "slash.list",
       "result": {
-        "commands": []
+        "ok": true,
+        "value": {
+          "commands": []
+        }
       }
     },
     {
       "name": "slash.run 不是命令",
       "method": "slash.run",
       "result": {
-        "kind": "unknown"
+        "ok": true,
+        "value": {
+          "kind": "unknown"
+        }
       }
     },
     {
       "name": "slash.run 成功帶文字",
       "method": "slash.run",
       "result": {
-        "kind": "success",
-        "command_id": "c-1",
-        "text": "已壓縮"
+        "ok": true,
+        "value": {
+          "kind": "success",
+          "command_id": "c-1",
+          "text": "已壓縮"
+        }
       }
     },
     {
       "name": "slash.run 成功不帶文字",
       "method": "slash.run",
       "result": {
-        "kind": "success",
-        "command_id": "c-2"
+        "ok": true,
+        "value": {
+          "kind": "success",
+          "command_id": "c-2"
+        }
       }
     },
     {
       "name": "slash.run handler 回的錯",
       "method": "slash.run",
       "result": {
-        "kind": "error",
-        "command_id": "c-3",
-        "text": "參數不對"
+        "ok": true,
+        "value": {
+          "kind": "error",
+          "command_id": "c-3",
+          "text": "參數不對"
+        }
       }
     },
     {
       "name": "slash.run handler 拋的錯（沒有 command_id）",
       "method": "slash.run",
       "result": {
-        "kind": "error",
-        "text": "命令執行失敗"
+        "ok": true,
+        "value": {
+          "kind": "error",
+          "text": "命令執行失敗"
+        }
       }
     },
     {
       "name": "skill.list 一份技能",
       "method": "skill.list",
       "result": {
-        "skills": [
-          {
-            "name": "pdf-report",
-            "description": "產出 PDF 報告",
-            "whenToUse": "要交付文件時",
-            "path": "skills/pdf-report/SKILL.md",
-            "modelInvocable": true
-          }
-        ]
+        "ok": true,
+        "value": {
+          "skills": [
+            {
+              "name": "pdf-report",
+              "description": "產出 PDF 報告",
+              "whenToUse": "要交付文件時",
+              "path": "skills/pdf-report/SKILL.md",
+              "modelInvocable": true
+            }
+          ]
+        }
       }
     },
     {
       "name": "skill.list 只給人叫的技能",
       "method": "skill.list",
       "result": {
-        "skills": [
-          {
-            "name": "audit",
-            "description": "稽核",
-            "modelInvocable": false
-          }
-        ]
+        "ok": true,
+        "value": {
+          "skills": [
+            {
+              "name": "audit",
+              "description": "稽核",
+              "modelInvocable": false
+            }
+          ]
+        }
       }
     },
     {
       "name": "run.cancel 受理",
       "method": "run.cancel",
       "result": {
-        "accepted": true
+        "ok": true,
+        "value": {
+          "accepted": true
+        }
       }
     },
     {
       "name": "queue.update 受理",
       "method": "queue.update",
       "result": {
-        "accepted": true
+        "ok": true,
+        "value": {
+          "accepted": true
+        }
       }
     },
     {
       "name": "subagent.send 受理",
       "method": "subagent.send",
       "result": {
-        "accepted": true
+        "ok": true,
+        "value": {
+          "accepted": true
+        }
       }
     },
     {
       "name": "subagent.interrupt 受理",
       "method": "subagent.interrupt",
       "result": {
-        "accepted": true
+        "ok": true,
+        "value": {
+          "accepted": true
+        }
       }
     },
     {
@@ -191,7 +236,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "target-not-found",
+          "code": "target_not_found",
           "messageId": "m-9"
         }
       }
@@ -202,7 +247,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "version-conflict",
+          "code": "version_conflict",
           "current": {
             "messageId": "m-1",
             "rating": "positive",
@@ -219,7 +264,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "note-blank"
+          "code": "note_blank"
         }
       }
     },
@@ -229,7 +274,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "note-too-large",
+          "code": "note_too_large",
           "maxBytes": 4096,
           "actualBytes": 5000
         }
@@ -251,7 +296,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "target-not-found",
+          "code": "target_not_found",
           "messageId": "m-9"
         }
       }
@@ -262,7 +307,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "version-conflict",
+          "code": "version_conflict",
           "current": null
         }
       }
@@ -295,12 +340,32 @@
       }
     },
     {
+      "name": "feedback.list 這條 thread 從沒開過",
+      "method": "feedback.list",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "target_not_found"
+        }
+      }
+    },
+    {
       "name": "feedback.record 收下評語",
       "method": "feedback.record",
       "result": {
         "ok": true,
         "value": {
           "recorded": true
+        }
+      }
+    },
+    {
+      "name": "feedback.record 這條 thread 從沒開過",
+      "method": "feedback.record",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "target_not_found"
         }
       }
     },
@@ -324,7 +389,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "goal-not-found"
+          "code": "goal_not_found"
         }
       }
     },
@@ -334,7 +399,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "goal-stale",
+          "code": "goal_stale",
           "current": {
             "id": "g-1",
             "revision": 4,
@@ -349,7 +414,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "goal-not-active",
+          "code": "goal_not_active",
           "phase": "complete"
         }
       }
@@ -360,7 +425,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/no-anchor",
+          "code": "deliverable_no_anchor",
           "message": "讀不到這個交付檔"
         }
       }
@@ -371,7 +436,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/not-found",
+          "code": "deliverable_not_found",
           "message": "讀不到這個交付檔"
         }
       }
@@ -382,7 +447,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/not-regular-file",
+          "code": "deliverable_not_regular_file",
           "message": "讀不到這個交付檔"
         }
       }
@@ -393,7 +458,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/not-text",
+          "code": "deliverable_not_text",
           "message": "讀不到這個交付檔"
         }
       }
@@ -404,7 +469,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/too-large",
+          "code": "deliverable_too_large",
           "message": "檔案太大",
           "maxBytes": 1048576
         }
@@ -416,7 +481,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/no-anchor",
+          "code": "deliverable_no_anchor",
           "message": "讀不到這個交付檔"
         }
       }
@@ -427,7 +492,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/not-found",
+          "code": "deliverable_not_found",
           "message": "讀不到這個交付檔"
         }
       }
@@ -438,7 +503,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/not-regular-file",
+          "code": "deliverable_not_regular_file",
           "message": "讀不到這個交付檔"
         }
       }
@@ -449,7 +514,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/not-text",
+          "code": "deliverable_not_text",
           "message": "讀不到這個交付檔"
         }
       }
@@ -460,7 +525,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/too-large",
+          "code": "deliverable_too_large",
           "message": "檔案太大",
           "maxBytes": 1048576
         }
@@ -472,7 +537,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/too-large",
+          "code": "deliverable_too_large",
           "message": "檔案太大",
           "maxBytes": null
         }
@@ -855,37 +920,87 @@
   ],
   "invalid": [
     {
+      "name": "run.start 沒有 ok／value 外殼的裸結果",
+      "method": "run.start",
+      "result": {
+        "run_id": "r-1"
+      }
+    },
+    {
+      "name": "input.respond 不再回 run_id",
+      "method": "input.respond",
+      "result": {
+        "ok": true,
+        "value": {
+          "run_id": "r-2"
+        }
+      }
+    },
+    {
+      "name": "slash.run 沒有 ok／value 外殼的裸結果",
+      "method": "slash.run",
+      "result": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "name": "feedback.put 錯誤碼還是連字號（#3324 之前的寫法）",
+      "method": "feedback.put",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "target-not-found",
+          "messageId": "m-1"
+        }
+      }
+    },
+    {
       "name": "run.cancel 的 accepted 只能是 true",
       "method": "run.cancel",
       "result": {
-        "accepted": false
+        "ok": true,
+        "value": {
+          "accepted": false
+        }
       }
     },
     {
       "name": "run.start 少了 run_id",
       "method": "run.start",
-      "result": {}
+      "result": {
+        "ok": true,
+        "value": {}
+      }
     },
     {
       "name": "run.start 回了別支的形狀",
       "method": "run.start",
       "result": {
-        "accepted": true
+        "ok": true,
+        "value": {
+          "accepted": true
+        }
       }
     },
     {
       "name": "slash.run 成功卻沒有 command_id",
       "method": "slash.run",
       "result": {
-        "kind": "success"
+        "ok": true,
+        "value": {
+          "kind": "success"
+        }
       }
     },
     {
       "name": "slash.run 錯誤卻沒有 text",
       "method": "slash.run",
       "result": {
-        "kind": "error",
-        "command_id": "c-1"
+        "ok": true,
+        "value": {
+          "kind": "error",
+          "command_id": "c-1"
+        }
       }
     },
     {
@@ -925,7 +1040,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "deliverable/too-large",
+          "code": "deliverable_too_large",
           "message": "檔案太大"
         }
       }
@@ -966,7 +1081,7 @@
       "result": {
         "ok": false,
         "error": {
-          "code": "goal-not-active",
+          "code": "goal_not_active",
           "phase": "running"
         }
       }

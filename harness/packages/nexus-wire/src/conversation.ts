@@ -1054,7 +1054,7 @@ function reduceFrame(state: ConversationState, event: Event): ConversationState 
     case 'custom':
       return reduceCustom(advanced, event.params.data, time);
     default: {
-      // 執行期不驗框（#3324）：宣告外的 method 不動。
+      // 宣告外的 method 在入口就丟掉了（`wire-parse.ts`）；型別上到不了這裡，到了也不動。
       const unhandled: never = event;
       void unhandled;
       return advanced;
@@ -2117,7 +2117,7 @@ function reduceMessage(
         ),
       };
     default: {
-      // 執行期不驗框（#3324）：宣告外的事件不動。
+      // 宣告外的事件在入口就丟掉了（`wire-parse.ts`）；型別上到不了這裡，到了也不動。
       const unhandled: never = data;
       void unhandled;
       return state;
@@ -2321,7 +2321,7 @@ function reduceTool(
     };
   }
 
-  // 執行期不驗框（#3324）：宣告外的事件不動。
+  // 宣告外的事件在入口就丟掉了（`wire-parse.ts`）；型別上到不了這裡，到了也不動。
   const unhandled: never = data;
   void unhandled;
   return state;
@@ -2509,7 +2509,7 @@ function reduceLifecycle(
 }
 
 /**
- * 讀方對中斷酬載的看法：宣告的每一種都指派得進來（不轉型）。執行期不驗框（#3324），所以每一格都防著缺。
+ * 讀方對中斷酬載的看法：宣告的每一種都指派得進來（不轉型）。每一格都是選填：沒有 `kind` 的舊形狀與認不得的種類只帶其中幾格。
  */
 interface InterruptPayloadView {
   readonly kind?: string;

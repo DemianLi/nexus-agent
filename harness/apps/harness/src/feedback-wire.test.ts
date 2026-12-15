@@ -8,7 +8,7 @@
  *
  * 兩個最容易假綠的地方，各配了對照：
  *
- * - 「查不到回 target-not-found」配著同一條 thread 上 root 那則評得到——不然「整條線都壞了」也長這樣。
+ * - 「查不到回 target_not_found」配著同一條 thread 上 root 那則評得到——不然「整條線都壞了」也長這樣。四支命令對沒開過的 thread 都回它。
  * - 「模型下一輪看不到備註」配著「那一份 prompt 裡有下一句話」——不然「根本沒抓到那一輪」也長這樣。
  */
 
@@ -399,16 +399,22 @@ describe('重新整理之後（list、重播的回覆）', () => {
     });
     expect(fresh.kind === 'ok' && fresh.result.ok).toBe(true);
     const listed = await wired.client.feedbackList('t');
-    if (listed.kind !== 'ok') throw new Error('讀不回來');
+    if (listed.kind !== 'ok' || !listed.result.ok) throw new Error('讀不回來');
     expect(listed.result.value.items.map((item) => [item.messageId, item.rating])).toEqual([
       [first, 'positive'],
       [second, 'negative'],
     ]);
   });
 
-  it('沒開過的 thread：list 是空的', async () => {
+  it('沒開過的 thread：list 是 target_not_found（#3324），開過沒評的是空清單', async () => {
     const wired = await line([{ content: '答。' }]);
     expect(await wired.client.feedbackList('never-opened')).toEqual({
+      kind: 'ok',
+      result: { ok: false, error: { code: 'target_not_found' } },
+    });
+    const session = await open(wired, 't', '問。');
+    await until(session, settled(1));
+    expect(await wired.client.feedbackList('t')).toEqual({
       kind: 'ok',
       result: { ok: true, value: { items: [] } },
     });
@@ -450,7 +456,7 @@ describe('收回、不重記、兩個分頁', () => {
     ]);
   });
 
-  it('兩個分頁先後改同一則：後到的拿到 version-conflict 與目前那筆', async () => {
+  it('兩個分頁先後改同一則：後到的拿到 version_conflict 與目前那筆', async () => {
     const wired = await line([{ content: '答。' }]);
     const session = await open(wired, 't', '跑。');
     await until(session, settled(1));
@@ -467,14 +473,14 @@ describe('收回、不重記、兩個分頁', () => {
       await other.feedbackPut('t', { messageId, rating: 'negative', ifVersion: null }),
     ).toEqual({
       kind: 'ok',
-      result: { ok: false, error: { code: 'version-conflict', current: winner.result.value } },
+      result: { ok: false, error: { code: 'version_conflict', current: winner.result.value } },
     });
     expect(feedbackEvents(wired.log())).toHaveLength(1);
   });
 });
 
 describe('查不到的目標', () => {
-  it('不存在的 id、人那一則、子代理的回覆、沒開過的 thread：target-not-found，日誌不動', async () => {
+  it('不存在的 id、人那一則、子代理的回覆、沒開過的 thread：target_not_found，日誌不動', async () => {
     const wired = await line([
       {
         content: '派出去。',
@@ -507,15 +513,20 @@ describe('查不到的目標', () => {
         }),
       ).toEqual({
         kind: 'ok',
-        result: { ok: false, error: { code: 'target-not-found', messageId } },
+        result: { ok: false, error: { code: 'target_not_found', messageId } },
       });
     }
-    // 收回不存在的是成功、不記；沒開過的 thread 講 target-not-found。
+    // 收回不存在的是成功、不記；沒開過的 thread 講 target_not_found。
     expect(
       await wired.client.feedbackDelete('never-opened', { messageId: 'x', ifVersion: 'x' }),
     ).toEqual({
       kind: 'ok',
-      result: { ok: false, error: { code: 'target-not-found', messageId: 'x' } },
+      result: { ok: false, error: { code: 'target_not_found', messageId: 'x' } },
+    });
+    // 回饋對話框也一樣：沒開過的 thread 是業務上的 target_not_found，不是傳輸層的錯（#3324）。
+    expect(await wired.client.feedbackRecord('never-opened', { text: '意見' })).toEqual({
+      kind: 'ok',
+      result: { ok: false, error: { code: 'target_not_found' } },
     });
     expect(feedbackEvents(wired.log())).toEqual([]);
 
