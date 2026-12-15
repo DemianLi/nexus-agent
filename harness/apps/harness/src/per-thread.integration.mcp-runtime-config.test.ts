@@ -67,15 +67,21 @@ const mcpConfig = (url: string): Record<string, unknown> => ({
 });
 
 interface Running {
+  readonly dir: string;
   readonly home: string;
+  readonly child: ChildProcess;
   readonly client: WireClient;
   log(): string;
 }
 
-/** 起一台 per-thread serve：模型換成腳本，MCP 那一列放在 home 層（變更紀錄改得動它，`--patch` 層的會蓋掉紀錄）。 */
-async function start(composition: boolean, url: string): Promise<Running> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-per-thread-mcp-'));
-  temps.trackTemp(dir);
+/**
+ * 起一台 per-thread serve：模型換成腳本，MCP 那一列放在 home 層（變更紀錄改得動它，`--patch` 層的會蓋掉紀錄）。
+ *
+ * @param reuse - 沿用這個目錄（同一個 home、同一份變更紀錄）重起整台；省略是開新的，MCP 列指 `url`。
+ */
+async function start(composition: boolean, url: string, reuse?: string): Promise<Running> {
+  const dir = reuse ?? (await mkdtemp(join(tmpdir(), 'nexus-per-thread-mcp-')));
+  if (reuse === undefined) temps.trackTemp(dir);
   const patch = join(dir, 'script.patch.yml');
   const rows = [
     '- id: process-model',
@@ -102,16 +108,18 @@ async function start(composition: boolean, url: string): Promise<Running> {
   const home = join(dir, 'home');
   const harnessHome = join(home, 'harness-home');
   await mkdir(harnessHome, { recursive: true, mode: 0o700 });
-  seedHomePatch(
-    harnessHome,
-    [
-      '- insert:',
-      '    - id: mcp',
-      `      name: '${MCP_PLUGIN}'`,
-      `      config: ${JSON.stringify(mcpConfig(url))}`,
-      '',
-    ].join('\n'),
-  );
+  if (reuse === undefined) {
+    seedHomePatch(
+      harnessHome,
+      [
+        '- insert:',
+        '    - id: mcp',
+        `      name: '${MCP_PLUGIN}'`,
+        `      config: ${JSON.stringify(mcpConfig(url))}`,
+        '',
+      ].join('\n'),
+    );
+  }
   const port = await freePort();
   const child = spawn(
     process.execPath,
@@ -147,7 +155,7 @@ async function start(composition: boolean, url: string): Promise<Running> {
   });
   const cookie = await loginToServe({ url: origin, home: harnessHome }, { fresh: true });
   const client = createWireClient({ baseUrl: origin, fetch: fetchWithCookie(cookie) });
-  return { home: harnessHome, client, log: () => log };
+  return { dir, home: harnessHome, child, client, log: () => log };
 }
 
 async function turn(client: WireClient, thread: string, text: string): Promise<ConversationState> {
@@ -164,7 +172,23 @@ const toolCalls = (fixture: HttpFixture): number =>
 const toolStatuses = (state: ConversationState): [string, string][] =>
   state.entries.filter((entry) => entry.kind === 'tool').map((entry) => [entry.name, entry.status]);
 
-async function switchUrl(composition: boolean): Promise<{ a: number; b: number }> {
+async function stop(running: Running): Promise<void> {
+  const { child } = running;
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  child.kill('SIGTERM');
+  await exited;
+}
+
+interface Switched {
+  readonly running: Running;
+  readonly a: HttpFixture;
+  readonly b: HttpFixture;
+  readonly after: { readonly a: number; readonly b: number };
+}
+
+/** 第一條 thread 打到 A，變更紀錄把網址改到 B，再開一條新 thread 叫一次；回改了之後 A、B 各收到的 `tools/call` 總數。 */
+async function switchUrl(composition: boolean): Promise<Switched> {
   const a = await startModernHttp();
   onTestFinished(() => a.close());
   const b = await startModernHttp();
@@ -190,22 +214,33 @@ async function switchUrl(composition: boolean): Promise<{ a: number; b: number }
   expect(toolStatuses(await turn(running.client, 'thread-after', '查'))).toEqual([
     ['mcp__notes__fetch_release_note', 'done'],
   ]);
-  return { a: toolCalls(a), b: toolCalls(b) };
+  return { running, a, b, after: { a: toolCalls(a), b: toolCalls(b) } };
 }
 
 describe.skipIf(SUPERVISOR === undefined)(
   'per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160）',
   () => {
     it('組合模式關著：變更紀錄把網址從 A 改到 B，新 thread 的工具呼叫打到 B', async () => {
-      expect(await switchUrl(false)).toEqual({ a: 1, b: 1 });
+      expect((await switchUrl(false)).after).toEqual({ a: 1, b: 1 });
     }, 180_000);
 
     it.skipIf(COMPOSITION === undefined)(
-      '組合模式開著（出貨）：變更紀錄把網址從 A 改到 B，新 thread 的工具呼叫打到 B',
+      '組合模式開著（出貨）：改了之後新 thread 仍打到 A（宿主的表是啟動時寫的）；重起 serve 之後新 thread 才打到 B',
       async () => {
-        expect(await switchUrl(true)).toEqual({ a: 1, b: 1 });
+        const { running, a, b, after } = await switchUrl(true);
+        expect(after).toEqual({ a: 2, b: 0 });
+
+        await stop(running);
+        const restarted = await start(true, a.url, running.dir);
+        onTestFailed(() => {
+          console.log(restarted.log().slice(-20_000));
+        });
+        expect(toolStatuses(await turn(restarted.client, 'thread-restarted', '查'))).toEqual([
+          ['mcp__notes__fetch_release_note', 'done'],
+        ]);
+        expect({ a: toolCalls(a), b: toolCalls(b) }).toEqual({ a: 2, b: 1 });
       },
-      180_000,
+      240_000,
     );
   },
 );
