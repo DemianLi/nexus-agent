@@ -85,18 +85,19 @@ export interface HopArgs {
 
 /** 量具 CLI 的參數：`<peer> <runs> <warmup> <chunks> <interval_us> [<原始輸出檔>]`，前五個缺一就丟用法。 */
 export function parseHopArgs(argv: readonly string[]): HopArgs {
-  const [peer, runs, warmup, chunks, intervalUs, rawOut] = argv;
-  if (
-    peer === undefined ||
-    runs === undefined ||
-    warmup === undefined ||
-    chunks === undefined ||
-    intervalUs === undefined
-  ) {
+  if (argv.length < 5) {
     throw new Error(
       '用法：model-stream-hop-cli <peer> <runs> <warmup> <chunks> <interval_us> [<原始輸出檔>]',
     );
   }
+  const [peer, runs, warmup, chunks, intervalUs, rawOut] = argv as readonly [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string?,
+  ];
   return { peer, peerArgs: [runs, warmup, chunks, intervalUs], rawOut };
 }
 
