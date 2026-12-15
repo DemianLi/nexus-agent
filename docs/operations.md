@@ -3030,7 +3030,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   [`harness/packages/nexus-plugin-mcp/README.md`](../harness/packages/nexus-plugin-mcp/README.md)。
 - **`serve` 上一列 MCP 整台一份連線**（[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)，照 dsh 的全域實例）：一列 stdio
   的 MCP 就是一個子行程，不管開了幾條對話；對話被逐出或關掉不收它，`serve` 收掉才收。改了那一列的設定，
-  **組合模式開著（Linux 出貨）時要重起 `serve` 才生效**：宿主照 `serve` 起來時寫的 `servers` 表連，重起之前新對話照舊連啟動時那一份
+  **組合模式開著（Linux 出貨）時要重起 `serve` 才連到新的一份**：宿主照 `serve` 起來時寫的 `servers` 表連，重起之前新對話照舊連啟動時那一份
   （見〈行程模型：`single` 與 `per-thread`〉的 `composition`）。組合模式關著時新對話連到新的一份、
   開著的照舊用舊的，**舊的一份留到重啟**——重啟之前出現過幾種設定，最多就有幾個子行程（只改 `approval` 不算）。掉線重連的進度記在
   伺服器日誌的 `mcp` logger，本文是 `mcp-client(<serverName>): …`，不再掛在哪一條對話底下。**前提**：同一台 server 由所有使用者
