@@ -139,9 +139,7 @@ export function e2eServeInvocation(options: {
   const rows = `${options.extraRows}${scriptRows(options.turns)}`;
   const composition = options.env.NEXUS_E2E_COMPOSITION ?? '';
   if (composition !== '' && composition !== '1') {
-    throw new Error(
-      `NEXUS_E2E_COMPOSITION 只認 1（或不設），收到 ${JSON.stringify(composition)}`,
-    );
+    throw new Error(`NEXUS_E2E_COMPOSITION 只認 1（或不設），收到 ${JSON.stringify(composition)}`);
   }
   const model = options.env.NEXUS_E2E_PROCESS_MODEL ?? '';
   if (model === '' && composition === '1') {
