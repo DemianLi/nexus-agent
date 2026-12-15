@@ -148,18 +148,16 @@ export const ModelCatalogSchema = obj({
       id: z.string(),
       name: z.string(),
       description: z.string().optional(),
-      reasoning: z
-        .strictObject({
-          efforts: list(
-            obj({
-              id: z.string(),
-              name: z.string(),
-              description: z.string().optional(),
-            }),
-          ),
-          defaultEffort: z.string().optional(),
-        })
-        .optional(),
+      reasoning: obj({
+        efforts: list(
+          obj({
+            id: z.string(),
+            name: z.string(),
+            description: z.string().optional(),
+          }),
+        ),
+        defaultEffort: z.string().optional(),
+      }).optional(),
     }),
   ),
 });

@@ -4,8 +4,8 @@
  * 存在的唯一理由是它有兩個消費者：Node 那端的 pump 與 handler 在 `@nexus/harness`，
  * 瀏覽器那端在 `web`，而封包、SSE 編解碼、route 與 channel 白名單兩邊必須是同一份。
  * 這個入口沒有 Node 那側的執行期相依，所以把它拉進
- * 瀏覽器不會順手把 Node 那半邊拖進去。唯一的值層相依 zod 只在 `channel-schema.ts`，
- * 這裡對它只 `export type`；web 的 eslint 擋著不讓非測試檔值層 import 它。
+ * 瀏覽器不會順手把 Node 那半邊拖進去。唯一的值層相依 zod 只在 `channel-schema.ts` 與
+ * `uplink-result-schema.ts`，這裡對它們頂多 `export type`；web 的 eslint 擋著不讓非測試檔值層 import 它。
  *
  * 形狀與未採納清單見開發計劃第 7 節決策 6。
  */

@@ -25,6 +25,10 @@ describe('lint 擋 zod 進瀏覽器的包（#3336）', () => {
       "import { ChannelEventSchema } from '@nexus/wire/src/channel-schema.js';\n\nexport const schema = ChannelEventSchema;\n",
       '宣告檔',
     ],
+    [
+      "import { UPLINK_RESULT_SCHEMAS } from '@nexus/wire/src/uplink-result-schema.js';\n\nexport const schemas = UPLINK_RESULT_SCHEMAS;\n",
+      '上行結果的宣告檔',
+    ],
   ])('原始碼以值 import：一則錯（%#，%s）', async (code) => {
     expect(await restricted(code)).toHaveLength(1);
   });
