@@ -9,12 +9,12 @@ description: serve 出貨改成 `per-thread` 加組合模式：Linux 上每條�
 
 - **舊行為：** 出貨清單 `cordis.serve.yml` 的 `process-model` 列寫 `mode: single`：一個 Node 行程放所有對話。
 - **新行為**（[#3383](https://github.com/DemianLi/nexus-agent/issues/3383)）：那一列改寫 `mode: per-thread`、`composition: true`。schema 的預設沒變，只改出貨清單。
-  - Linux 上，沒帶 `--process-model` 也沒用 patch 改這一列的 serve，改由監督行程 `nexus-supervisor` 起前台，每條對話起一對行程（組合行程 `nexus-composition` 加對話行程）。一條對話的行程死掉，只斷那一條。
-  - 非 Linux 照舊走 `single`，起動時標準錯誤多一行「…改走 single」。旗標明講 `--process-model per-thread` 而不是 Linux，照舊起動就停。
-  - 監督行程、宿主 `nexus-host`、組合行程三支要在 harness 的 `native/` 底下（離線包帶著）；少了任何一支，serve 起不來。
-  - 對話數有名額，滿了新對話回 `thread_at_capacity`；每條對話多一對行程，記憶體比 `single` 多。
-  - 執行檔帶 setuid／setgid、node 行程帶 capability（例如 `setcap cap_net_bind_service`）時拒起。
-  - 會話日誌由組合行程寫，`session-persistence` 的 `windowMs` 不生效（併批固定 10 ms）。
+  - Linux 上，沒帶 `--process-model`、也沒用 `--patch` 或變更紀錄（`plugin` 寫入口）改這一列的 serve，改由監督行程 `nexus-supervisor` 起前台，每條對話起一對行程（組合行程 `nexus-composition` 加對話行程）。一條對話的行程死掉，只斷那一條。
+  - 非 Linux 沒帶 `--process-model` 的照舊走 `single`，起動時標準錯誤多一行「…改走 single」。旗標明講 `--process-model per-thread` 而不是 Linux，照舊起動就停。
+  - 監督行程、宿主 `nexus-host`、組合行程三支要放在同一個目錄（省略 `supervisorBinary` 時從 harness 往上找 `native/`，離線包帶著）；少了任何一支，serve 起不來。
+  - 對話數的名額改由監督行程照記憶體算（`thread-capacity` 的 `maxThreads` 不交給它），滿了新對話照樣回 `thread_at_capacity`；每條對話多一對行程，記憶體比 `single` 多。
+  - 執行檔帶 setuid／setgid，或不以 root 跑而 node 行程帶 capability（例如 `setcap cap_net_bind_service`）時拒起。
+  - 啟動器解得出會話日誌根時，會話日誌由組合行程寫，`session-persistence` 的 `windowMs` 不生效（併批固定 10 ms）。
   - MCP 由組合行程代連，憑證只讀受管憑證檔 `<home>/.credentials.yaml`，不讀啟動環境與 `.env`。
   - 照預設旗標，serve 停機最壞要 41 秒。
 
@@ -32,5 +32,5 @@ description: serve 出貨改成 `per-thread` 加組合模式：Linux 上每條�
    - 監控與沙箱白名單放行這幾支子行程；
    - systemd 的 `TimeoutStopSec` 不小於 41 秒（範例是 45，見〈用 systemd 常駐〉）。
 4. 確認：
-   - Linux 上起 serve 後 `ps` 看得到 `nexus-supervisor` 與 `nexus-host`；開一條對話後也看得到 `nexus-composition`。
+   - Linux 上起 serve 後 `ps` 看得到 `nexus-supervisor`、`nexus-host` 與 `nexus-composition`（監督行程預熱一對，不必開對話）。
    - 非 Linux 的起動輸出有「改走 single」那一行；明寫了 `--process-model single` 的部署沒有這一行，`ps` 也看不到這幾支。

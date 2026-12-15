@@ -158,7 +158,6 @@ interface StartOptions {
   readonly beforeSupervisor?: string;
   /** process-model 那一列開 `composition`：啟動器自己在監督行程旁邊找 `nexus-composition` 並帶 `--composition`（#3419）。 */
   readonly composition?: boolean;
-  /** process-model 那一列寫 `mode: single`（出貨清單是 `per-thread`），起行程內那一種當對照。 */
   readonly single?: boolean;
 }
 

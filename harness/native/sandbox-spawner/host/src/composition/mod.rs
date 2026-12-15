@@ -1,7 +1,7 @@
 //! 組合行程：一對裡 Rust 的那一個，每條對話一個：
 //! 跟監督行程握手、在橋上等葉子（[`crate::pair`]）、把 `bind` 經橋轉成 `attach`、把前台的連線原樣轉給葉子（[`forward`]），
 //! 帶 `--tree` 時另外在行程裡跑內核（[`kernel_host`]）。
-//! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶，出貨開著）。監督行程帶 `--host` 時（見 `--host-socket`）連宿主。
+//! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶）。監督行程帶 `--host` 時（見 `--host-socket`）連宿主。
 //!
 //! ```text
 //! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]

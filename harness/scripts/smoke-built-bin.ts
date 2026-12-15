@@ -90,7 +90,7 @@ try {
 }
 
 /**
- * 經符號連結用純 node 起 `nexus-serve --port 0 --process-model single`（出貨清單是 `per-thread`，這裡驗行程內那一種），等到印出網址與插件清單，送 SIGTERM，要 exit 0。
+ * 經符號連結用純 node 起 `nexus-serve --port 0 --process-model single`，等到印出網址與插件清單，送 SIGTERM，要 exit 0。
  *
  * @returns 失敗訊息；空陣列代表通過。
  */

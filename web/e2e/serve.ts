@@ -102,7 +102,7 @@ export interface E2eServeInvocation {
 /**
  * 組出 {@link startE2eServe} 起 serve 用的東西，環境由呼叫端傳進來。
  *
- * - `NEXUS_E2E_PROCESS_MODEL` 沒設或是空字串：加 `--process-model single`（出貨清單是 `per-thread`，這一輪要的是行程內那一種），不動 `process-model` 那一列；
+ * - `NEXUS_E2E_PROCESS_MODEL` 沒設或是空字串：加 `--process-model single`，不動 `process-model` 那一列；
  *   有 `prepareHome` 才先建 home。
  * - `per-thread`：加 `--process-model per-thread`，patch 最前面改 `process-model` 那一列，`supervisorBinary` 是 `NEXUS_SUPERVISOR_BIN`
  *   （旗標不收路徑）。沒給 `NEXUS_SUPERVISOR_BIN` 就拋，不退回 harness 的 `findSupervisorBinary`（`harness/apps/harness/src/process-launcher.ts`）。home 一律先建（`0700`）。

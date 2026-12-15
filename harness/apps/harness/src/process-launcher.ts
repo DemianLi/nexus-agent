@@ -529,7 +529,7 @@ export interface LaunchContext {
 /**
  * 這次要用哪個模型。
  *
- * 設定列是 `per-thread` 而平台不是 Linux 時退回 `single`（出貨清單寫 `per-thread`，非 Linux 走 `single`）。
+ * 沒給旗標、設定列是 `per-thread` 而平台不是 Linux 時，經 {@link LaunchContext.warn} 講一行、退回 `single`。
  *
  * @throws 旗標明講 `per-thread` 但不是 Linux；旗標明講 `per-thread` 而疊層或 `process-model` 那一列寫壞了；
  *   模式是 `per-thread` 而 `thread-capacity` 那一列寫壞了（{@link idleEvictAfterMs}）。

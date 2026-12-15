@@ -1940,7 +1940,7 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 
 serve 出貨是 `per-thread` 加組合模式（`cordis.serve.yml` 的 `process-model` 列寫 `mode: per-thread`、`composition: true`，[#3383](https://github.com/DemianLi/nexus-agent/issues/3383)）。
 `per-thread`（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，設計 [`supervisor-1947-design-2026-11-03.md`（封存）](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md)）
-由監督行程 `nexus-supervisor` 起一個前台、每條 thread 一對行程（組合行程 `nexus-composition` 加對話行程）：一條 thread 的 heap 用完或卡死（心跳斷 15 秒），只死那一條。RSS 上限預設不設。
+由監督行程 `nexus-supervisor` 起一個前台、每條 thread 一個對話行程（開了 `composition` 是一對：組合行程 `nexus-composition` 加對話行程）：一條 thread 的 heap 用完或卡死（心跳斷 15 秒），只死那一條。RSS 上限預設不設。
 `single` 是一個行程放所有 thread：**非 Linux 走它**，Linux 上要用就明講（長期怎麼走見 [#3958](https://github.com/DemianLi/nexus-agent/issues/3958)）：
 
 ```bash
@@ -1959,7 +1959,7 @@ nexus-agent serve --process-model single
 ```
 
 - 旗標蓋過設定列；起動期讀一次，改了要重啟。關掉這一列就是 `single`。
-- **只在 Linux 起得來**：旗標明講 `per-thread` 而不是 Linux 時，起動就停下來講原因；設定列寫 `per-thread`（出貨就是）而不是 Linux 時改走 `single`，標準錯誤講一行「改走 single」。
+- **只在 Linux 起得來**：旗標明講 `per-thread` 而不是 Linux 時，起動就停下來講原因；沒給旗標、設定列寫 `per-thread`（出貨就是）而不是 Linux 時改走 `single`，標準錯誤講一行「改走 single」。
 - 監督行程找不到就停：省略 `supervisorBinary` 時從 harness 的位置往上找 `native/nexus-supervisor`；原始碼樹裡放在 `harness/native/nexus-supervisor`，放在 repo 根或更上層的舊位置（搬到 `harness/` 之前）會報錯、不會被用。離線包帶它與它旁邊的宿主 `nexus-host`（`native/`，見〈宿主 `nexus-host`〉），不必寫 `supervisorBinary`。
 - **執行檔不能帶 setuid／setgid，node 行程不能帶 capability**（例如對 node 做過 `setcap cap_net_bind_service`）。監督行程替子行程設了「父行程死了就跟著死」（`PR_SET_PDEATHSIG`），這兩種情形下核心在 exec 時會把它清掉，監督行程被 `SIGKILL` 時就留下孤兒，所以起動時查到就拒起。capability 是看 serve 自己行程的 `CapPrm`，以 root 跑時不查（root 本來就有全部的 capability）；監督行程執行檔上的 file capability 查不到、**不擋**，不要對它做 `setcap`。要綁 1024 以下的 port，放在反向代理後面（見〈放在反向代理後面〉）。
 - `composition`（布林，schema 預設 `false`，出貨清單寫 `true`）：`true` 時啟動器在監督行程旁邊找 `nexus-composition`，給監督行程帶 `--composition`，每條對話起一對（組合行程加葉子）；旁邊沒有這一支就拒起。**關著（省略也是關）時給監督行程的命令列與沒有這個鍵時逐字相同。**只在 `per-thread` 下有作用。離線包帶 `nexus-composition`（`native/`）。
@@ -2124,7 +2124,7 @@ nexus-agent serve --process-model single
   監督行程的標準錯誤同時會一再出現「宿主 30000 ms 後重起」。這時要做的是把宿主的結束碼或訊號回報給維護者，重起 serve 救不了。
   一直重起、但 `ready` 是 `false`、`error` 寫「宿主設定壞了：…」的，不是這種情況，是插件清單壞了：照 `error` 修好檔案就好（見上面〈插件清單〉）。
 - **停機順序**：收到 `SIGTERM` 時，監督行程先請前台停收新的請求，等它回「已停」，最多等 5 秒。前台回之前走完 `/readyz` 的收尾時間窗、關掉 listener 與下行。
-  接著依序收對話行程（出貨成對：每條對話是組合行程加葉子，多走一次梯度）、宿主、前台。停機中再收到一次停止訊號，所有對話行程與宿主當場 `SIGKILL`。
+  接著依序收對話行程（出貨成對：每條對話是組合行程加葉子，多走一次梯度）、宿主、前台。停機中再收到一次停止訊號，所有對話行程、組合行程與宿主當場 `SIGKILL`。
   停機若是監督行程自己開始的（前台或宿主送來的第一框解得開、卻不是同一版的 hello、宿主在 `ready` 之前連續失敗到上限、宿主一次都還沒 `ready` 過插件清單就壞了、前台起好之前失敗到上限或第一個前台起動就失敗），操作的人第一次送停止訊號只在標準錯誤記一行、照上面的順序收；再送一次才當場 `SIGKILL`。
 - **版本對不上**：前台、對話行程與宿主起來時，第一框都要是同一個協定版本的 hello。
   - 對話行程對不上：當場殺掉，死因是 `protocol`。
@@ -3436,6 +3436,7 @@ thread 的第一句打了字的話開跑、主回覆的第一次模型呼叫送�
 **`thread-capacity`**（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)、[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)、[#1619](https://github.com/DemianLi/nexus-agent/issues/1619)）給 serve 行程裡的 thread 數設上限（第 2 級），
 並讓閒置的 thread 被撤出記憶體（第 1 級，見下面「閒置逐出」），是逐級降載的「底座保險絲」（每條 thread 常駐約 1.2 MB heap，#1983 用短對話量的；只讀歷史也會組一份 agent、佔記憶體，#1464）。
 **出廠兩格都開著**：上限 500 條、閒置 2 小時撤出。出貨清單那一列寫的就是這一組，值的家在 schema（`harness/apps/harness/src/settings/thread-capacity.ts`）。
+`maxThreads` 只管 `single`；Linux 出貨的 `per-thread` 下名額由監督行程照記憶體算，閒置逐出照樣生效（見〈行程模型〉）。
 要放寬就把數值調大，放進自己的 `--patch <檔>`（或 `plugin config set thread-capacity --file -`）：
 
 ```yaml
