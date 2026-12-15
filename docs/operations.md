@@ -3163,7 +3163,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 | `thread-title-llm`          | `--live` 時由模型依第一句話產生會話標題                                                                                        | 有（五格，另有選配的 `modelId`） | 關得掉（＝只剩退回標題） |
 | `thread-search`             | 按內容搜尋以前的會話（側欄的搜尋框）；**出廠不開**                                                                             | 有（一格）                       | 關得掉（＝搜尋一律失敗） |
 | `session-reference`         | 引用別的會話：一則訊息最多引幾條、候選清單上限、每條來源最多留幾個位元組（照模型窗口算）；**出廠 3 條、候選 50、窗口的 10%**，見〈引用別的會話〉 | 有（四格，`maxReferenceBytes` 選配） | **關不掉**               |
-| `thread-capacity`           | serve 行程裡最多同時有幾條 thread，與閒置的 thread 多久之後撤出記憶體；**出廠開著**（500 條、2 小時）                           | 有（兩格）                       | **關不掉**               |
+| `thread-capacity`           | `single` 下 serve 行程裡最多同時有幾條 thread（`per-thread` 下名額由監督行程照記憶體算，不吃這一格），與閒置的 thread 多久之後撤出記憶體（兩種模式都生效）；**出廠開著**（500 條、2 小時） | 有（兩格）                       | **關不掉**               |
 | `downlink`                  | 下行串流的心跳間隔、每條下行線排著等送的位元組上限（**出廠開著**）、瀏覽器 WebSocket 的壓縮（出廠關） | 有（三格）                       | **關不掉**               |
 | `logger-console`            | 伺服器日誌的等級門檻與格式（文字／一行一筆 JSON）；**只有 `serve` 載**，見〈伺服器日誌的等級與格式〉；**出廠 info、文字**           | 有（五格）                       | **關不掉**               |
 | `attachment-images`         | 圖片轉碼（落盤前規範化）同時最多幾張；**只有 `serve` 載**；**出廠 2**（1 到 8），見〈送出時帶附件〉                                | 有（一格）                       | **關不掉**               |
@@ -3591,7 +3591,10 @@ thread 的第一句打了字的話開跑、主回覆的第一次模型呼叫送�
   - **兩個來源各講各的**：文案寫明是哪一個觸發——`記憶體用量（cgroup v2 /）…` 是容器或主機，`V8 heap 用量（V8 heap_size_limit）…` 是 heap。「cgroup 60%、heap 90%」響的是 heap。**越過與恢復各算各的**：每個來源一份狀態，只跟自己比；cgroup 降到 70% 以下就講 cgroup 已恢復，不等 heap。兩個都超過時是兩行（修法不同，所以分開講）。heap 這一行的現況：`heapUsed` 隨老生代 GC 起伏，在合成負載下範圍有 20 多個百分點，遠大於 5 個百分點的遲滯；常態落在門檻附近的 heap 會輪流響「警告」與「已恢復」，每次越過一行、只寫日誌。出廠 systemd 範本把上限設成 `MemoryMax` 的 70%（`--max-old-space-size`），警告的分母就是那個旗標算出來的 `heap_size_limit`；取值與實測見〈用 systemd 常駐〉的〈記憶體上限〉那一條（[#1767](https://github.com/DemianLi/nexus-agent/issues/1767)）。
   - **`memory.current` 會高估**：它含 page cache，沒有扣 `inactive_file`（照拍板）。#1490 在 1g 容器實測高於行程 RSS 約 28 MiB、4g 約 170 MiB。長期跑下來 page cache 會把讀數推高後停在高處，警告響一次之後可能一直不恢復；因為只在越過時講一次，代價只有那一行日誌。
   - **講幾次**：**嚴格超過**門檻講一次，之後不重複；降到「門檻 − 5」**以下**（嚴格小於）才講一次「已恢復」。在門檻附近來回不會洗版。
-  - **警告長這樣**（固定前綴 `[記憶體]`，只寫 serve 日誌）：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread（上限 500）。下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；門檻是 memory-gauge 那一列的 warnAtPercent。`
+  - **警告長這樣**（固定前綴 `[記憶體]`，只寫 serve 日誌；下一步照行程模型分兩種，`memory-pressure.ts` 的 `SINGLE_NEXT_STEP`／`PER_THREAD_NEXT_STEP`）：
+    - `single`：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread（上限 500）。下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；門檻是 memory-gauge 那一列的 warnAtPercent。`
+    - `per-thread`（出貨）：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread。下一步：縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads；門檻是 memory-gauge 那一列的 warnAtPercent。`
+      量具跑在前台行程。現在幾條 thread 數的是監督行程講過還活著的對話行程（`serve-run.ts:2728-2732`，與 `opsMetrics` 的 `:1782` 同一個來源），不寫「上限」：`maxThreads` 在 `per-thread` 下不管用。V8 heap 那一行量的是前台自己的 heap，縮短閒置逐出不影響它。
   - **讀不到就不判斷、不警告，也不當成 0%**：容器與主機兩邊都讀不到時（heap 來源各算各的，見上），講一次原因，之後不重複；不可讀期間狀態保持不變（讀不到不算恢復），回來時接續。從可讀變成不可讀才再講一次。
   - **只警告，不做任何動作**：不拒收、不逐出、不下架。web 看不到這一行（等管理員身分，[#1428](https://github.com/DemianLi/nexus-agent/issues/1428)）。
   - **偏離 dsh（登記，理由 2：產品需求超出 dsh）**：dsh（`687f282e`）沒有執行期記憶體監看；heap 上限這個量取自 dsh 的 `scripts/run-memory-pressure-bench.ts:114-115`（`getHeapStatistics().heap_size_limit` 當一級量測值），拿它來警告是我們的；「讀不到就不警告」借 dsh 終端回收的形狀（`packages/api/terminal-controller/src/retention.ts:119`、`:122`：檢查失敗記成 `state: 'unknown'`、不是 `idle` 就不收）。

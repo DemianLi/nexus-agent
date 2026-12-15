@@ -2724,10 +2724,12 @@ async function startServer(
           onReading: createMemoryPressureWatch({
             thresholdPercent: memoryGaugeConfig.warnAtPercent,
             sources: [memoryUsageSource, heapUsageSource],
-            context: () => ({
-              threadCount: handler.threadCount(),
-              maxThreads: threadCapacity.maxThreads,
-            }),
+            // per-thread 的前台手上沒有 thread，數的是監督行程講過還活著的對話行程，也沒有 `maxThreads` 這個上限（同 `opsMetrics`）。
+            ...(front === undefined ? {} : { perThread: true }),
+            context: () =>
+              front === undefined
+                ? { threadCount: handler.threadCount(), maxThreads: threadCapacity.maxThreads }
+                : { threadCount: front.supervisor.liveThreads().length },
           }).observe,
         });
 

@@ -244,9 +244,25 @@ describe('警告的內容（驗收 E）', () => {
     expect(line).toContain('門檻 75%');
     expect(line).toContain('800.0 MiB／1000.0 MiB');
     expect(line).toContain('37 條 thread（上限 500）');
-    expect(line).toContain('maxThreads');
-    expect(line).toContain('idleEvictAfterMs');
-    expect(line).toContain('warnAtPercent');
+    expect(line).toContain(
+      '下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；門檻是 memory-gauge 那一列的 warnAtPercent。',
+    );
+  });
+
+  it('per-thread：下一步講閒置逐出與記憶體上限，不叫人調 maxThreads，也不寫「上限」那個數', () => {
+    const w = createMemoryPressureWatch({
+      thresholdPercent: 75,
+      sources: [memoryUsageSource],
+      context: () => ({ threadCount: 12 }),
+      perThread: true,
+    });
+    const [line] = w.observe(reading(cgroupAt(80)));
+    expect(line).toContain('serve 現在有 12 條 thread。');
+    expect(line).toContain(
+      '下一步：縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads；門檻是 memory-gauge 那一列的 warnAtPercent。',
+    );
+    expect(line).not.toContain('調低 thread-capacity 的 maxThreads');
+    expect(line).not.toContain('（上限');
   });
 
   it('依據是主機時寫主機，不寫成 cgroup', () => {

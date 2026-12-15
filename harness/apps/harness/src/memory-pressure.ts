@@ -159,6 +159,11 @@ export interface MemoryPressureWatchOptions {
   readonly sources: readonly PressureSource[];
   /** serve 現況，警告時才讀。拋了就不寫那一句，不影響警告本身。 */
   readonly context: () => PressureContext;
+  /**
+   * 這個 serve 是不是 `per-thread` 的前台。`per-thread` 下名額由監督行程照記憶體上限算、不吃 `maxThreads`，
+   * 警告的下一步改講在那邊有用的兩件事；省略就是 `single`。
+   */
+  readonly perThread?: boolean;
 }
 
 /** 跑著的判斷。 */
@@ -179,6 +184,10 @@ interface SourceState {
   high: boolean;
 }
 
+const SINGLE_NEXT_STEP = '調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）';
+const PER_THREAD_NEXT_STEP =
+  '縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads';
+
 function contextSentence(read: () => PressureContext): string {
   let context: PressureContext;
   try {
@@ -196,7 +205,8 @@ function contextSentence(read: () => PressureContext): string {
 export function createMemoryPressureWatch(
   options: MemoryPressureWatchOptions,
 ): MemoryPressureWatch {
-  const { thresholdPercent, sources, context } = options;
+  const { thresholdPercent, sources, context, perThread = false } = options;
+  const nextStep = perThread ? PER_THREAD_NEXT_STEP : SINGLE_NEXT_STEP;
   if (!Number.isInteger(thresholdPercent) || thresholdPercent < 1 || thresholdPercent > 99) {
     throw new RangeError(`記憶體警告門檻要是 1 到 99 的整數，收到 ${String(thresholdPercent)}`);
   }
@@ -245,7 +255,7 @@ export function createMemoryPressureWatch(
           state.high = true;
           lines.push(
             `[記憶體] 警告：${source.label}（${measurement.basis}）${percent}，超過門檻 ${String(thresholdPercent)}%（${measurement.detail}）。` +
-              `${contextSentence(context)}下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；` +
+              `${contextSentence(context)}下一步：${nextStep}；` +
               '門檻是 memory-gauge 那一列的 warnAtPercent。',
           );
         } else if (state.high && measurement.percent < recoverBelow) {
