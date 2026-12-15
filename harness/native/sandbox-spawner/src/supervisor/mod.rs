@@ -2581,6 +2581,11 @@ impl Supervisor {
         if self.shutting_down {
             return;
         }
+        if std::env::var_os("NEXUS_AGENT_HOME").is_some() {
+            for conversation in &mut self.conversations {
+                conversation.proc.kill_now();
+            }
+        }
         if counts {
             self.host_failures += 1;
             if self.host_failures >= config.start_failures {
