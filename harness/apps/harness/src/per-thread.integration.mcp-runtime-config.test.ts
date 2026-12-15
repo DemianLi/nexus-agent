@@ -1,10 +1,3 @@
-/**
- * per-thread 執行期改一列 MCP 的設定，新對話連到哪一份（[#4160](https://github.com/DemianLi/nexus-agent/issues/4160)）：
- * 真的監督行程起 serve，第一條 thread 叫一次工具，變更紀錄把那一列的網址從 A 改到 B，再開一條新 thread 叫一次，看哪台收到 `tools/call`。
- *
- * 只在 Linux 跑，`NEXUS_SUPERVISOR_BIN` 指到 `nexus-supervisor`；組合模式那一支另要 `NEXUS_COMPOSITION_BIN`。沒設就跳過。
- */
-
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -74,14 +67,12 @@ interface Running {
   log(): string;
 }
 
-/**
- * 起一台 per-thread serve：模型換成腳本，MCP 那一列放在 home 層（變更紀錄改得動它，`--patch` 層的會蓋掉紀錄）。
- *
- * @param reuse - 沿用這個目錄（同一個 home、同一份變更紀錄）重起整台；省略是開新的，MCP 列指 `url`。
- */
-async function start(composition: boolean, url: string, reuse?: string): Promise<Running> {
-  const dir = reuse ?? (await mkdtemp(join(tmpdir(), 'nexus-per-thread-mcp-')));
-  if (reuse === undefined) temps.trackTemp(dir);
+async function start(
+  composition: boolean,
+  from: { readonly url: string } | { readonly reuse: string },
+): Promise<Running> {
+  const dir = 'reuse' in from ? from.reuse : await mkdtemp(join(tmpdir(), 'nexus-per-thread-mcp-'));
+  if (!('reuse' in from)) temps.trackTemp(dir);
   const patch = join(dir, 'script.patch.yml');
   const rows = [
     '- id: process-model',
@@ -108,14 +99,14 @@ async function start(composition: boolean, url: string, reuse?: string): Promise
   const home = join(dir, 'home');
   const harnessHome = join(home, 'harness-home');
   await mkdir(harnessHome, { recursive: true, mode: 0o700 });
-  if (reuse === undefined) {
+  if ('url' in from) {
     seedHomePatch(
       harnessHome,
       [
         '- insert:',
         '    - id: mcp',
         `      name: '${MCP_PLUGIN}'`,
-        `      config: ${JSON.stringify(mcpConfig(url))}`,
+        `      config: ${JSON.stringify(mcpConfig(from.url))}`,
         '',
       ].join('\n'),
     );
@@ -187,13 +178,12 @@ interface Switched {
   readonly after: { readonly a: number; readonly b: number };
 }
 
-/** 第一條 thread 打到 A，變更紀錄把網址改到 B，再開一條新 thread 叫一次；回改了之後 A、B 各收到的 `tools/call` 總數。 */
 async function switchUrl(composition: boolean): Promise<Switched> {
   const a = await startModernHttp();
   onTestFinished(() => a.close());
   const b = await startModernHttp();
   onTestFinished(() => b.close());
-  const running = await start(composition, a.url);
+  const running = await start(composition, { url: a.url });
   onTestFailed(() => {
     console.log(running.log().slice(-20_000));
   });
@@ -231,7 +221,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         expect(after).toEqual({ a: 2, b: 0 });
 
         await stop(running);
-        const restarted = await start(true, a.url, running.dir);
+        const restarted = await start(true, { reuse: running.dir });
         onTestFailed(() => {
           console.log(restarted.log().slice(-20_000));
         });
