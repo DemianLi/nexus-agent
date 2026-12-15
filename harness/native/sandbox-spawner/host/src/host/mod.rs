@@ -147,7 +147,7 @@ fn open_spare() -> Option<OwnedFd> {
 struct Args {
     socket: PathBuf,
     plugins: Option<PathBuf>,
-    /// `mcp/client` 只收組合行程（[`calls::COMPOSITION_ONLY`]）；沒帶就不分角色（出貨預設）。
+    /// `mcp/client` 只收組合行程（[`calls::COMPOSITION_ONLY`]）；沒帶就不分角色。
     mcp_composition_only: bool,
 }
 

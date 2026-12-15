@@ -3961,8 +3961,10 @@ pnpm --filter @nexus/harness run cli --dump-config-schema > nexus-config.schema.
 標成要核准的清單：
 
 ```bash
-pnpm --filter @nexus/harness run serve --patch src/approval.patch.yml
+pnpm --filter @nexus/harness run serve --patch src/approval.patch.yml --process-model single
 ```
+
+原始碼樹沒編監督行程，所以明寫 `--process-model single`（出貨是 `per-thread`，見〈行程模型：`single` 與 `per-thread`〉）。
 
 > **這道指令的 `--patch` 值被測試讀走。** `harness/apps/harness/src/documented-fixture.ts` 會從這一段解析
 > 出來餵進 `serve.test.ts` 與 `cli.test.ts`，所以這份文件是那個值的唯一來源——改了它，測試會紅，
