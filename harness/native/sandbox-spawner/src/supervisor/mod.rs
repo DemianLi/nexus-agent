@@ -2608,6 +2608,9 @@ impl Supervisor {
         if self.shutting_down {
             return;
         }
+        for conversation in &mut self.conversations {
+            conversation.proc.kill_now();
+        }
         if counts {
             self.host_failures += 1;
             if self.host_failures >= config.start_failures {
