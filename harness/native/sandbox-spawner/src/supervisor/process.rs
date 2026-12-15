@@ -138,7 +138,12 @@ fn spawn_with(
 ) -> std::io::Result<(libc::pid_t, Chan, Option<StderrTap>)> {
     let parent = std::process::id() as libc::pid_t;
     let ruleset = confine.ruleset;
-    let oom_score_adj = confine.oom_score_adj.map(CStr::to_owned);
+    let oom_score_adj = Some(
+        confine
+            .oom_score_adj
+            .unwrap_or(OOM_SCORE_ADJ_PATH)
+            .to_owned(),
+    );
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
     if let Some(tmpdir) = confine.tmpdir {
@@ -177,8 +182,7 @@ fn spawn_with(
             // 要在套 Landlock 之前：規則只准寫對話行程的寫根，套了之後 `/proc/self/oom_score_adj` 寫不進去。
             #[cfg(target_os = "linux")]
             if let Some(path) = &oom_score_adj {
-                let _ = path;
-                raise_oom_score_adj(c"/nonexistent/oom_score_adj");
+                raise_oom_score_adj(path);
             }
             #[cfg(not(target_os = "linux"))]
             let _ = &oom_score_adj;
