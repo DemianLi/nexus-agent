@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useConversation } from '@/shared/connection/use-conversation';
 
-const frame = (data: Record<string, unknown>, method = 'messages'): Event =>
-  ({ type: 'event', method, params: { namespace: [], timestamp: 0, data } }) as Event;
+const frame = (data: Record<string, unknown>, method = 'messages'): Event => {
+  const value: unknown = { type: 'event', method, params: { namespace: [], timestamp: 0, data } };
+  return value as Event;
+};
 
 function reply(runId: string, text: string, digestOf?: string): Event[] {
   return [

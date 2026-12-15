@@ -8,12 +8,26 @@
  * **零憑證、零外部連線**：模型是腳本。
  */
 
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { FrontFeed } from './front-feed.js';
+import { FrontForwarder } from './front-forward.js';
+import { FrontPluginFailures } from './front-plugin-failures.js';
+import { FrontPluginBindings } from './front-plugins.js';
+import { FrontTurnFailures } from './front-turn-failures.js';
 import { bodyLog, foldTurn, serveClient } from './fixtures.js';
 import type { MemoryGaugeDeps } from './memory-gauge.js';
-import { startScriptedServe } from './scripted-serve.js';
+import { scriptedPatchText, startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { runServe } from './serve-run.js';
+import type { ConversationProcessMode, FrontProcessMode, RunningServe } from './serve-run.js';
+import { SupervisorClient } from './supervisor-client.js';
+import { OWNER_PRINCIPAL } from './wire-principal.js';
 
 let serve: ScriptedServe | undefined;
 
@@ -281,4 +295,118 @@ describe('記憶體用量警告，從 serve 組裝起（#1493 驗收 C、F）', 
     expect(lines.filter((line) => WARNING.test(line))).toEqual([]);
     expect(lines.filter((line) => /^\[記憶體\] 記憶體用量讀不到/u.test(line))).toHaveLength(1);
   }, 15_000);
+});
+
+describe('記憶體警告，per-thread 的前台與對話行程各自接線', () => {
+  let running: RunningServe | undefined;
+  let directory: string | undefined;
+
+  afterEach(async () => {
+    await running?.close();
+    running = undefined;
+    if (directory !== undefined) await rm(directory, { recursive: true, force: true });
+    directory = undefined;
+  });
+
+  async function start(
+    role: 'front' | 'conversation',
+    deps: MemoryGaugeDeps,
+    lines: string[],
+  ): Promise<void> {
+    directory = await mkdtemp(join(tmpdir(), 'nx-gauge-'));
+    const patch = join(directory, 'scripted.patch.yml');
+    await writeFile(
+      patch,
+      scriptedPatchText(TURNS, '- id: memory-gauge\n  config:\n    reportIntervalMs: 1000\n'),
+      'utf8',
+    );
+    const common = {
+      argv: ['--port', '0', '--patch', patch],
+      log: bodyLog(lines),
+      env: {},
+      memoryGaugeDeps: deps,
+    };
+    if (role === 'conversation') {
+      const conversation: ConversationProcessMode = {
+        socketPath: join(directory, 's'),
+        auth: { authenticate: () => OWNER_PRINCIPAL },
+        boundThread: () => undefined,
+        onTurn: () => undefined,
+      };
+      running = (await runServe({ ...common, conversation })) as RunningServe;
+      return;
+    }
+    const warn = (): void => undefined;
+    const forwarder = new FrontForwarder();
+    const front: FrontProcessMode = {
+      supervisor: new SupervisorClient({
+        input: new PassThrough(),
+        output: new PassThrough(),
+        warn,
+      }),
+      forwarder,
+      feed: new FrontFeed({ forwarder, warn }),
+      plugins: new FrontPluginBindings({ forwarder, warn }),
+      turnFailures: new FrontTurnFailures({ forwarder, warn }),
+      pluginFailures: new FrontPluginFailures({ forwarder, warn }),
+      recordApprovals: false,
+    };
+    running = (await runServe({ ...common, front })) as RunningServe;
+  }
+
+  it('前台：cgroup 80% 的警告用 per-thread 的字，不寫「上限」、不叫人調 maxThreads', async () => {
+    const lines: string[] = [];
+    await start(
+      'front',
+      fakeCgroup(() => 80),
+      lines,
+    );
+    await until(() => lines.some((line) => WARNING.test(line)));
+    const warning = lines.find((line) => WARNING.test(line));
+    expect(warning).toContain('記憶體用量（cgroup v2 /）80.0%');
+    expect(warning).toContain('serve 現在有 0 條 thread。');
+    expect(warning).toContain('縮短 thread-capacity 的 idleEvictAfterMs');
+    expect(warning).not.toContain('（上限');
+    expect(warning).not.toContain('調低 thread-capacity 的 maxThreads');
+  }, 20_000);
+
+  it('前台：heap 90% 的警告講 --max-old-space-size，不叫人縮短閒置逐出', async () => {
+    const lines: string[] = [];
+    await start(
+      'front',
+      fakeCgroup(
+        () => 60,
+        () => 90,
+      ),
+      lines,
+    );
+    await until(() => lines.some((line) => WARNING.test(line)));
+    const warning = lines.find((line) => WARNING.test(line));
+    expect(warning).toContain('V8 heap 用量（V8 heap_size_limit）90.0%');
+    expect(warning).toContain('調高 --max-old-space-size');
+    expect(warning).not.toContain('縮短 thread-capacity 的 idleEvictAfterMs');
+  }, 20_000);
+
+  it('對話行程：cgroup 80% 不警告（前台講了），heap 90% 警告、不寫 thread 現況', async () => {
+    const lines: string[] = [];
+    let heap = 4;
+    await start(
+      'conversation',
+      fakeCgroup(
+        () => 80,
+        () => heap,
+      ),
+      lines,
+    );
+    const seen = (): number => lines.filter((line) => GAUGE_LINE.test(line)).length;
+    await until(() => seen() >= 2, 4000);
+    expect(lines.filter((line) => WARNING.test(line))).toEqual([]);
+    heap = 90;
+    await until(() => lines.some((line) => WARNING.test(line)));
+    const warnings = lines.filter((line) => WARNING.test(line));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('V8 heap 用量');
+    expect(warnings[0]).toContain('調高 --max-old-space-size');
+    expect(warnings[0]).not.toContain('serve 現在有');
+  }, 20_000);
 });

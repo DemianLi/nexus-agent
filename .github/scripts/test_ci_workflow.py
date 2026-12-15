@@ -52,6 +52,7 @@ COMPAT_NODES = {'22.19', '26'}
 SPAWNER_CRATE = str(check_rust_paths.check_action(ROOT)[0])
 SPAWNER_RELEASE = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/${{ env.SPAWNER_TARGET }}/release/'
 PER_THREAD_ENV = {'NEXUS_E2E_PROCESS_MODEL': 'per-thread', 'NEXUS_SUPERVISOR_BIN': SPAWNER_RELEASE + 'nexus-supervisor'}
+SHIPPED_PER_THREAD_ENV = {**PER_THREAD_ENV, 'NEXUS_E2E_COMPOSITION': '1'}
 
 
 PER_THREAD_REPRESENTATIVES = (
@@ -560,9 +561,17 @@ class E2ePerThread(unittest.TestCase):
     def test_runs_e2e_against_the_built_supervisor(self) -> None:
         step = self.steps['真瀏覽器 e2e（per-thread）']
         self.assertEqual(step['run'], 'pnpm --filter @nexus/web --fail-if-no-match run test:e2e')
-        self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+        self.assertEqual({k: step['env'].get(k) for k in SHIPPED_PER_THREAD_ENV}, SHIPPED_PER_THREAD_ENV)
         uses = [s.get('uses') for s in self.job['steps']]
         self.assertLess(uses.index('./.github/actions/sandbox-spawner'), list(self.steps).index('真瀏覽器 e2e（per-thread）'))
+
+    def test_every_per_thread_step_runs_the_shipped_composition(self) -> None:
+        per_thread = [s for s in self.job['steps'] if 'NEXUS_E2E_PROCESS_MODEL' in s.get('env', {})]
+        self.assertEqual(len(per_thread), 1 + len(PER_THREAD_REPRESENTATIVES))
+        for step in per_thread:
+            with self.subTest(step=step['name']):
+                self.assertEqual({k: step['env'].get(k) for k in SHIPPED_PER_THREAD_ENV}, SHIPPED_PER_THREAD_ENV)
+                self.assertNotIn(' -t ', step['run'])
 
     def test_builds_like_e2e_single(self) -> None:
         """e2e 起的 serve 供應 web 的 dist；兩種行程模型的前置建置要一樣，差異才只在行程模型。"""
@@ -1021,25 +1030,6 @@ class SandboxSpawner(unittest.TestCase):
             {'src/embed/serve-login': 6, 'src/serve-ops-endpoints': 1, 'src/serve-browser-auth': 2, 'src/permission-wire': 1},
         )
 
-    def test_runs_shutdown_cases_with_composition_on(self) -> None:
-        steps = {s.get('name'): s for s in self.ci['jobs']['e2e-per-thread']['steps']}
-        step = steps['per-thread 加組合模式跑收尾']
-        self.assertEqual(step.get('if'), 'inputs.full && !cancelled()')
-        env = {**PER_THREAD_ENV, 'NEXUS_E2E_COMPOSITION': '1'}
-        self.assertEqual({k: step['env'].get(k) for k in env}, env)
-        match = re.fullmatch(
-            r"pnpm --filter @nexus/harness --fail-if-no-match exec vitest run ((?:src/\S+ )+)-t '([^']+)' --testTimeout=60000",
-            step['run'],
-        )
-        self.assertIsNotNone(match, step['run'])
-        pattern = re.compile(match.group(2))
-        counts = {}
-        for file in match.group(1).split():
-            source = (ROOT / 'harness/apps/harness' / f'{file}.test.ts').read_text(encoding='utf-8')
-            titles = re.findall(r"^\s*(?:it|describe)(?:\.skipIf\([^)]*\))?\(\s*'([^']*)'", source, re.MULTILINE)
-            counts[file] = len([title for title in titles if pattern.search(title)])
-        self.assertEqual(counts, {'src/embed/serve-login': 4, 'src/serve-ops-endpoints': 1})
-
     def test_representative_files_run_under_per_thread_only_in_the_full_run(self) -> None:
         steps = {s.get('name'): s for s in self.ci['jobs']['e2e-per-thread']['steps']}
         for path in PER_THREAD_REPRESENTATIVES:
@@ -1049,7 +1039,7 @@ class SandboxSpawner(unittest.TestCase):
                 step = steps[f'per-thread 跑 {path}']
                 self.assertEqual(step['run'], f'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/{path}.test.ts --testTimeout=60000')
                 self.assertEqual(step.get('if'), 'inputs.full && !cancelled()')
-                self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+                self.assertEqual({k: step['env'].get(k) for k in SHIPPED_PER_THREAD_ENV}, SHIPPED_PER_THREAD_ENV)
                 self.assertTrue((ROOT / f'harness/apps/harness/src/{path}.test.ts').is_file())
 
     def test_per_thread_timeouts_are_shorter_than_the_fixture_start_wait(self) -> None:

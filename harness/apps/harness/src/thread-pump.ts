@@ -137,12 +137,22 @@ import {
 import type {
   CustomFrameData,
   HostToolDeclaration,
+  MessagesData,
+  ToolsData,
   SubagentStatusPayload,
-  ToolFigure,
+  ToolFigureData,
+  WireJson,
 } from '@nexus/wire';
 import { HOST_TOOL_TIMEOUT_ERROR } from '@nexus/wire';
 
 import { firstDecisionType } from './approval-reply.js';
+import {
+  interruptPayloadOf,
+  lifecycleDataOf,
+  messagesDataOf,
+  toolsDataOf,
+} from './wire-frame-data.js';
+import type { AiMessageStart, MessageFinish, ToolFinished } from './wire-frame-data.js';
 import {
   BoundedQueue,
   DEFAULT_DOWNLINK_MAX_BYTES,
@@ -482,6 +492,12 @@ export type PumpActivity = WithoutThread<ThreadFeedFrame>;
 /** 逐個成員拿掉 `threadId`（聯集上的 `Omit` 會把成員併成一個）。 */
 type WithoutThread<F> = F extends unknown ? Omit<F, 'threadId'> : never;
 
+type UnsealedEvent = Event extends infer E
+  ? E extends Event
+    ? Omit<E, 'type' | 'seq' | 'event_id'>
+    : never
+  : never;
+
 /** 掛在這條 thread 上、還沒被回答的其中一顆中斷。 */
 export interface PendingInterrupt {
   readonly interruptId: string;
@@ -703,9 +719,9 @@ function failureTextOf(output: unknown): string | undefined {
 interface ToolVerdict {
   readonly failed: boolean;
   readonly text: string | undefined;
-  readonly meta?: unknown;
+  readonly meta?: WireJson;
   /** 畫圖工具畫出的圖（#3302），從結果的 `artifact` 抽，規則與重播共用（`tool-result-text.ts`）。失敗的不帶。 */
-  readonly figure?: ToolFigure;
+  readonly figure?: ToolFigureData;
   /**
    * 日誌 `tool/result.error.code` 的那個碼，原樣（例如 `ABORTED_BEFORE_DISPATCH`、`FS_SANDBOX_DENIED`）。
    * 碼原樣送到 client，畫面比碼不比字。
@@ -717,7 +733,7 @@ interface ToolVerdict {
 /** 已經轉發出去、還在等日誌判定的那顆 `tool-finished`。更正時原樣帶回它的 namespace 與 data。 */
 interface ForwardedFinish {
   readonly namespace: readonly string[];
-  readonly data: Record<string, unknown>;
+  readonly data: ToolFinished;
 }
 
 /**
@@ -727,10 +743,7 @@ interface ForwardedFinish {
  * 沒抽出文字（內容混了非文字）就不帶這一格；失敗時取同一段字，沒有的話退回本體自己說的，再退回
  * 「未指名的錯誤」。畫面上分紅字還是輸出，看的是 `failed`。
  */
-function applyVerdict(
-  data: Record<string, unknown>,
-  verdict: ToolVerdict,
-): Record<string, unknown> {
+function applyVerdict(data: ToolFinished, verdict: ToolVerdict): ToolFinished {
   const { failed: _failed, message: bodyText, meta: _meta, figure: _figure, ...rest } = data;
   if (!verdict.failed) {
     return {
@@ -743,9 +756,7 @@ function applyVerdict(
   return {
     ...rest,
     failed: true,
-    message: verdict.text ?? (typeof bodyText === 'string' ? bodyText : '未指名的錯誤'),
-    // 欄位名照協定 `ToolErrorData` 的 `code`。`tool-finished` 的 data 在協定裡是 `Extensible`，
-    // 上面的 `failed`、`message`、`meta` 本來就是協定外的，多這一格同理。
+    message: verdict.text ?? bodyText ?? '未指名的錯誤',
     ...(verdict.code === undefined ? {} : { code: verdict.code }),
   };
 }
@@ -1036,11 +1047,11 @@ interface TrackedReply {
   readonly namespace: readonly string[];
   readonly node: string | undefined;
   readonly timestamp: number;
-  /** `message-start` 的 `data` 原樣——`id`（評分用）、`run_id` 都在裡面，補送時才接得上之後的即時片段。 */
-  readonly start: object;
+  /** 上線的那顆 `message-start`——`id`（評分用）、`run_id` 都在裡面，補送時才接得上之後的即時片段。 */
+  readonly start: AiMessageStart;
   reasoning: string;
   text: string;
-  finish: object | undefined;
+  finish: MessageFinish | undefined;
   logged: boolean;
 }
 
@@ -1062,14 +1073,15 @@ function trackReplyAndStampDigest(current: CurrentRun, raw: RawProtocolEvent): R
   const key = typeof data.run_id === 'string' ? data.run_id : data.id;
   if (typeof key !== 'string') return raw;
   if (data.event === 'message-start') {
-    if (data.role === 'human') return raw;
-    const id = messageIdOf(data);
+    const start = messagesDataOf(data);
+    if (start?.event !== 'message-start' || start.role !== 'ai') return raw;
+    const id = messageIdOf(start);
     current.replies.set(key, {
       key,
       namespace: raw.params.namespace,
       node: raw.params.node,
       timestamp: raw.params.timestamp,
-      start: data,
+      start,
       reasoning: '',
       text: '',
       finish: undefined,
@@ -1083,10 +1095,10 @@ function trackReplyAndStampDigest(current: CurrentRun, raw: RawProtocolEvent): R
     if (data.delta?.type === 'text-delta') reply.text += data.delta.text ?? '';
     if (data.delta?.type === 'reasoning-delta') reply.reasoning += data.delta.reasoning ?? '';
   } else if (data.event === 'message-finish') {
-    const finish = { ...data, digest: replyDigest(reply.text, reply.reasoning) };
-    reply.finish = finish;
+    const digest = replyDigest(reply.text, reply.reasoning);
+    reply.finish = { event: 'message-finish', run_id: key, digest };
     if (reply.logged) current.replies.delete(key);
-    return { ...raw, params: { ...raw.params, data: finish } };
+    return { ...raw, params: { ...raw.params, data: { ...data, digest } } };
   }
   return raw;
 }
@@ -1094,23 +1106,22 @@ function trackReplyAndStampDigest(current: CurrentRun, raw: RawProtocolEvent): R
 /**
  * 把一則還沒落盤的回覆攤成一串 frame（**還沒蓋號**）：開頭、推理、正文、收尾（有的話）。
  *
- * 形狀同歷史重播那一側的 `message()`（`conversation-history.ts`）：推理是 `index: 1`、正文是 `index: 0`，推理排在前面；
+ * 形狀同歷史重播那一側的 `message()`（`conversation-history.ts`）：推理排在正文前面；
  * 片段合成一顆，不照原本一字一顆送。進行中那一次嘗試的前綴在連上時一次交出，之後的即時片段接在後面。
  *
  * 下行與歷史是兩個請求，所以 ①在下行註冊時補送、②蓋新號（合成的片段沒有原始號）、③撐到
  * `assistant/message` 落盤才放掉（量過 `message-finish` 先到），重疊由折疊器照訊息 id 擋。
  */
-function replyBaseline(reply: TrackedReply): Event[] {
-  const frame = (data: object): Event =>
-    ({
-      method: 'messages',
-      params: {
-        namespace: reply.namespace,
-        timestamp: reply.timestamp,
-        ...(reply.node === undefined ? {} : { node: reply.node }),
-        data,
-      },
-    }) as Event;
+function replyBaseline(reply: TrackedReply): UnsealedEvent[] {
+  const frame = (data: MessagesData): UnsealedEvent => ({
+    method: 'messages',
+    params: {
+      namespace: reply.namespace,
+      timestamp: reply.timestamp,
+      ...(reply.node === undefined ? {} : { node: reply.node }),
+      data,
+    },
+  });
   return [
     frame(reply.start),
     ...(reply.reasoning === ''
@@ -1119,7 +1130,6 @@ function replyBaseline(reply: TrackedReply): Event[] {
           frame({
             event: 'content-block-delta',
             run_id: reply.key,
-            index: 1,
             delta: { type: 'reasoning-delta', reasoning: reply.reasoning },
           }),
         ]),
@@ -1129,7 +1139,6 @@ function replyBaseline(reply: TrackedReply): Event[] {
           frame({
             event: 'content-block-delta',
             run_id: reply.key,
-            index: 0,
             delta: { type: 'text-delta', text: reply.text },
           }),
         ]),
@@ -1789,7 +1798,8 @@ export class ThreadPump {
         if (subscriber.done) break;
         if (reply.logged) continue;
         const frames = replyBaseline(reply);
-        if (frames.length > 0 && accepts(subscriber, frames[0] as Event)) {
+        const first = frames[0];
+        if (first !== undefined && accepts(subscriber, first)) {
           for (const frame of frames) seed(this.#seal(frame));
         }
       }
@@ -1818,8 +1828,12 @@ export class ThreadPump {
 
     try {
       for (;;) {
-        while (subscriber.queue.length > 0) {
-          yield subscriber.queue.shift() as Event;
+        for (
+          let next = subscriber.queue.shift();
+          next !== undefined;
+          next = subscriber.queue.shift()
+        ) {
+          yield next;
         }
         if (subscriber.done) {
           return;
@@ -2327,8 +2341,7 @@ export class ThreadPump {
           timestamp: Date.now(),
           data: { event: 'completed', graph_name: 'root', aborted: true, cause },
         },
-        // `aborted` 不在協定的 `LifecycleData` 裡——那正是它存在的理由，見 `#translate` 那一格。
-      } as unknown as Event),
+      }),
     );
   }
 
@@ -3153,7 +3166,7 @@ export class ThreadPump {
               timestamp: Date.now(),
               data: { event: 'completed', graph_name: 'root', blocked: true },
             },
-          } as unknown as Event),
+          }),
         );
         throw new TurnBlockedError();
       }
@@ -3523,9 +3536,12 @@ export class ThreadPump {
       params: {
         namespace: raw.params.namespace,
         timestamp: raw.params.timestamp,
-        data: { interrupt_id: entry.id, payload: questionPayloadOf(elicitation) },
+        data: {
+          interrupt_id: entry.id,
+          payload: interruptPayloadOf(questionPayloadOf(elicitation)),
+        },
       },
-    } as Event);
+    });
     this.#pending.set(entry.id, {
       interruptId: entry.id,
       actionCount: 0,
@@ -3581,9 +3597,9 @@ export class ThreadPump {
           params: {
             namespace: raw.params.namespace,
             timestamp: raw.params.timestamp,
-            data: { interrupt_id: entry.id, payload: entry.value },
+            data: { interrupt_id: entry.id, payload: interruptPayloadOf(entry.value) },
           },
-        } as Event);
+        });
         // 同 id 覆寫：沒被答到的那些會帶著原本那顆 id 再度中斷（實測）。
         const hostTool = raw.params.namespace.length === 0 && isHostToolInterrupt(entry.value);
         this.#pending.set(entry.id, {
@@ -3611,24 +3627,22 @@ export class ThreadPump {
       // 這裡就標的話，畫面會把卡片清掉，伺服器這一側卻還掛著那顆中斷，兩邊對不上。
       this.#pending.size === 0
     ) {
-      // **只加分類，不改基座的欄位**，同 `classifyToolData`：協定的 `AgentStatus` 沒有「被中止」
-      // 這一種（`interrupted` 是停下來等輸入），所以用一格我們自己的 `aborted` 讓畫面分得出
-      // 「已停止」與「失敗」。
+      // 協定的 `AgentStatus` 沒有「被中止」這一種（`interrupted` 是停下來等輸入），所以用一格我們自己的
+      // `aborted` 讓畫面分得出「已停止」與「失敗」。
       current.stopped = true;
-      // 取消不是失敗，不帶碼。
-      const { code: _code, ...data } = raw.params.data as { code?: string };
       yield this.#seal({
-        method: raw.method,
+        method: 'lifecycle',
         params: {
           namespace: raw.params.namespace,
           timestamp: raw.params.timestamp,
           data: {
-            ...data,
+            event: isRootFailed(raw) ? 'failed' : 'completed',
+            graph_name: 'root',
             aborted: true,
             cause: current.cause ?? USER_CAUSE,
           },
         },
-      } as Event);
+      });
       return;
     }
 
@@ -3636,13 +3650,13 @@ export class ThreadPump {
       // **被準入閘門擋下一樣只加分類**：閘門拋的錯讓基座發了 `failed`，但這不是失敗——一個請求都沒發、沒有東西壞掉。
       // 換成帶 `blocked` 的 `completed`，不帶錯誤字串，畫面不會畫成失敗；怎麼講「這句話沒有送給模型」是畫面的事。
       yield this.#seal({
-        method: raw.method,
+        method: 'lifecycle',
         params: {
           namespace: raw.params.namespace,
           timestamp: raw.params.timestamp,
           data: { event: 'completed', graph_name: 'root', blocked: true },
         },
-      } as Event);
+      });
       return;
     }
 
@@ -3657,13 +3671,13 @@ export class ThreadPump {
       // 蓋過它。停在核准點的那一次不標：那一輪還沒收。
       current.maxTokens = true;
       yield this.#seal({
-        method: raw.method,
+        method: 'lifecycle',
         params: {
           namespace: raw.params.namespace,
           timestamp: raw.params.timestamp,
-          data: { ...(raw.params.data as object), maxTokens: true },
+          data: { event: 'completed', graph_name: 'root', maxTokens: true },
         },
-      } as Event);
+      });
       return;
     }
 
@@ -3680,18 +3694,23 @@ export class ThreadPump {
     }
     // 本體停在核准上的那顆 `tool-error` 不上線，見 {@link isApprovalSuspension}。
     if (raw.method === 'tools' && isApprovalSuspension(raw.params.data)) return;
-    yield this.#seal({
-      method: raw.method,
-      params: {
-        namespace: raw.params.namespace,
-        timestamp: raw.params.timestamp,
-        ...(raw.params.node === undefined ? {} : { node: raw.params.node }),
-        data:
-          raw.method === 'tools'
-            ? this.#toolData(raw.params.namespace, raw.params.data)
-            : raw.params.data,
-      },
-    } as Event);
+    const envelope = {
+      namespace: raw.params.namespace,
+      timestamp: raw.params.timestamp,
+      ...(raw.params.node === undefined ? {} : { node: raw.params.node }),
+    };
+    if (raw.method === 'messages') {
+      const data = messagesDataOf(raw.params.data);
+      if (data !== undefined)
+        yield this.#seal({ method: 'messages', params: { ...envelope, data } });
+    } else if (raw.method === 'tools') {
+      const data = this.#toolData(raw.params.namespace, raw.params.data);
+      if (data !== undefined) yield this.#seal({ method: 'tools', params: { ...envelope, data } });
+    } else if (raw.method === 'lifecycle') {
+      const data = lifecycleDataOf(raw.params.data);
+      if (data !== undefined)
+        yield this.#seal({ method: 'lifecycle', params: { ...envelope, data } });
+    }
   }
 
   /**
@@ -3726,36 +3745,22 @@ export class ThreadPump {
    * `tools` 那一顆：先分類，再依事件補上 pump 知道的東西——`tool-finished` 套日誌的判定，
    * `tool-started` 把解不開的那顆的 `input` 換回原字串。
    */
-  #toolData(namespace: readonly string[], data: unknown): unknown {
-    const classified = classifyToolData(data);
-    const shaped = classified as { event?: unknown; tool_call_id?: unknown } | null;
-    if (typeof shaped?.tool_call_id !== 'string') return classified;
-    if (shaped.event === 'tool-finished') {
-      return this.#settleFinish(
-        namespace,
-        shaped.tool_call_id,
-        classified as Record<string, unknown>,
-      );
-    }
-    if (shaped.event !== 'tool-started') return classified;
+  #toolData(namespace: readonly string[], data: unknown): ToolsData | undefined {
+    const shaped = toolsDataOf(classifyToolData(data));
+    if (shaped?.event === 'tool-finished') return this.#settleFinish(namespace, shaped);
+    if (shaped?.event !== 'tool-started') return shaped;
     if (this.#current !== undefined) this.#bodyStarted.add(shaped.tool_call_id);
     // 從日誌開的卡已經帶著原字串（圍堵記的就是它），折疊器對重複的 `tool-started` 也不換 `input`；
     // 這一支留給沒接日誌、只有基座 frame 的組裝。
     const raw = this.#invalidArguments.get(shaped.tool_call_id);
-    if (raw === undefined) return classified;
+    if (raw === undefined) return shaped;
     this.#invalidArguments.delete(shaped.tool_call_id);
     return { ...shaped, input: raw };
   }
 
   /** 一顆 `tool-finished` 要轉發了：判定先到就套上；還沒到就記著，等它來了再對一次。 */
-  #settleFinish(
-    namespace: readonly string[],
-    callId: string,
-    raw: Record<string, unknown>,
-  ): Record<string, unknown> {
-    // **`output` 不上線**：它是序列化過的 `ToolMessage`，而且是基座搬移過的預覽——
-    // 文字由 `message` 交出來，`output` 就只剩沒有上限的重複品，瀏覽器那側也沒有人讀它。
-    const { output: _output, ...data } = raw;
+  #settleFinish(namespace: readonly string[], data: ToolFinished): ToolFinished {
+    const callId = data.tool_call_id;
     const verdict = this.#earlyVerdicts.get(callId);
     if (verdict !== undefined) {
       this.#earlyVerdicts.delete(callId);
@@ -3882,10 +3887,9 @@ export class ThreadPump {
    */
   #customFrame(data: CustomFrameData): Event {
     return this.#seal({
-      type: 'event',
       method: 'custom',
       params: { namespace: [], timestamp: Date.now(), data },
-    } as Event);
+    });
   }
 
   /**
@@ -3913,7 +3917,7 @@ export class ThreadPump {
             input: call.arguments,
           },
         },
-      } as Event),
+      }),
     );
   }
 
@@ -3929,7 +3933,7 @@ export class ThreadPump {
           timestamp: Date.now(),
           data: applyVerdict({ event: 'tool-finished', tool_call_id: callId }, verdict),
         },
-      } as Event),
+      }),
     );
   }
 
@@ -4004,12 +4008,12 @@ export class ThreadPump {
       this.#seal({
         method: 'tools',
         params: { namespace: forwarded.namespace, timestamp: Date.now(), data: settled },
-      } as Event),
+      }),
     );
   }
 
   /** 蓋上這條 thread 自己的編號——**不是 run 的 `seq`**，那個每個 run 都從 0 重來。 */
-  #seal(event: Event): Event {
+  #seal(event: UnsealedEvent): Event {
     const seq = this.#seq++;
     return { ...event, type: 'event', seq, event_id: eventId(this.#threadId, seq) };
   }
@@ -4077,7 +4081,7 @@ export class ThreadPump {
 }
 
 /** 這條下行訂了這顆 frame 的 channel 沒有。即時廣播與補送共用這一個，兩邊的過濾才不會分岔。 */
-function accepts(subscriber: Subscriber, event: Event): boolean {
+function accepts(subscriber: Subscriber, event: Pick<Event, 'method'>): boolean {
   const channel = channelOfMethod(event.method);
   return channel !== undefined && subscriber.channels.includes(channel);
 }

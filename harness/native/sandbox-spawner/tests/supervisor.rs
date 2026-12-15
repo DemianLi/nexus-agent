@@ -18,6 +18,7 @@ use nexus_sandbox_spawner::supervisor_protocol::{
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -100,6 +101,7 @@ struct Options {
     shared_write: Option<&'static str>,
     /// 假對話行程的 `--log-dir`：測試目錄底下的名字。它在規則底下跑，要寫得進去就得是 `write_roots` 之一。
     log_dir: Option<&'static str>,
+    oom_score_adj: Option<i32>,
 }
 
 impl Default for Options {
@@ -124,6 +126,7 @@ impl Default for Options {
             write_roots: Vec::new(),
             shared_write: None,
             log_dir: None,
+            oom_score_adj: None,
         }
     }
 }
@@ -214,6 +217,23 @@ impl Harness {
         }
         cmd.args(&options.extra);
         cmd.envs(options.env.iter().map(|(name, value)| (name, value)));
+        if let Some(value) = options.oom_score_adj {
+            let bytes = value.to_string().into_bytes();
+            // SAFETY：fork 之後只做系統呼叫，`bytes` 在 fork 之前就配置好。
+            unsafe {
+                cmd.pre_exec(move || {
+                    let fd = libc::open(c"/proc/self/oom_score_adj".as_ptr(), libc::O_WRONLY);
+                    if fd < 0
+                        || libc::write(fd, bytes.as_ptr().cast(), bytes.len())
+                            != bytes.len() as isize
+                    {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    libc::close(fd);
+                    Ok(())
+                });
+            }
+        }
         let mut stderr_read = None;
         let stderr = if options.piped_stderr {
             let mut fds = [0; 2];
@@ -5764,4 +5784,154 @@ fn an_unopenable_write_root_refuses_to_start_the_conversation() {
     assert_eq!(h.down("gone"), DeathCause::Crash);
     let line = h.audit_line("\"thread\":\"gone\"");
     assert!(line.contains("Landlock 規則建不起來"), "{line}");
+}
+
+/// 卡上定的對話行程 `oom_score_adj`（#4153）。照卡寫在這裡，不從被測的 crate 取。
+const LEAF_OOM_SCORE_ADJ: i32 = 800;
+
+fn oom_score_adj(pid: u32) -> i32 {
+    std::fs::read_to_string(format!("/proc/{pid}/oom_score_adj"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+fn leaves_and_others(h: &Harness) -> (Vec<u32>, Vec<(u32, String)>) {
+    let mut leaves = Vec::new();
+    let mut others = Vec::new();
+    for pid in children(h.pid()) {
+        let cmdline = proc_file(pid, "cmdline");
+        let program = cmdline.split(|b| *b == 0).next().unwrap_or_default();
+        let name = String::from_utf8_lossy(program)
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .to_string();
+        if name == "fake_conversation" {
+            leaves.push(pid);
+        } else {
+            others.push((pid, name));
+        }
+    }
+    (leaves, others)
+}
+
+#[track_caller]
+fn assert_oom_score_adj(h: &Harness, leaves: usize, others: &[&str], leaf: i32, baseline: i32) {
+    let mut seen = (Vec::new(), Vec::new());
+    let settled = wait_until(|| {
+        seen = leaves_and_others(h);
+        let mut names: Vec<&str> = seen.1.iter().map(|(_, name)| name.as_str()).collect();
+        names.sort_unstable();
+        seen.0.len() == leaves && names == others
+    });
+    assert!(settled, "監督行程底下的行程不對：{seen:?}");
+    let got: Vec<i32> = seen.0.iter().map(|&pid| oom_score_adj(pid)).collect();
+    assert_eq!(got, vec![leaf; leaves], "對話行程 {:?}", seen.0);
+    for (pid, name) in &seen.1 {
+        assert_eq!(oom_score_adj(*pid), baseline, "{name}（{pid}）被動到了");
+    }
+    assert_eq!(oom_score_adj(h.pid()), baseline, "監督行程本身被動到了");
+}
+
+#[test]
+fn paired_leaves_raise_oom_score_adj_and_nothing_else_moves() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        host: fake_host(&[]),
+        write_roots: vec!["w"],
+        log_dir: Some("w"),
+        extra: vec!["--warm", "1"],
+        ..paired()
+    });
+    let baseline = oom_score_adj(h.pid());
+    assert!(baseline < LEAF_OOM_SCORE_ADJ, "{baseline}");
+    let socket = h.up("a");
+    let others = [
+        "fake_front",
+        "fake_host",
+        "nexus-composition",
+        "nexus-composition",
+    ];
+    assert_oom_score_adj(&h, 2, &others, LEAF_OOM_SCORE_ADJ, baseline);
+    let old = leaf_behind(&socket);
+    kill(old, libc::SIGKILL);
+    assert_eq!(h.down_of("a"), DeathCause::Crash);
+    assert_eq!(h.up("a"), socket);
+    let refilled = leaf_behind(&socket);
+    assert_ne!(refilled, old);
+    assert_eq!(oom_score_adj(refilled), LEAF_OOM_SCORE_ADJ);
+    assert_oom_score_adj(&h, 2, &others, LEAF_OOM_SCORE_ADJ, baseline);
+}
+
+#[test]
+fn unpaired_conversations_raise_oom_score_adj_and_nothing_else_moves() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        host: fake_host(&[]),
+        write_roots: vec!["w"],
+        log_dir: Some("w"),
+        extra: vec!["--warm", "1"],
+        ..Options::default()
+    });
+    let baseline = oom_score_adj(h.pid());
+    assert!(baseline < LEAF_OOM_SCORE_ADJ, "{baseline}");
+    h.up("a");
+    assert_oom_score_adj(
+        &h,
+        2,
+        &["fake_front", "fake_host"],
+        LEAF_OOM_SCORE_ADJ,
+        baseline,
+    );
+}
+
+#[test]
+fn an_inherited_oom_score_adj_above_the_constant_is_not_lowered() {
+    let mut h = Harness::start(Options {
+        host: fake_host(&[]),
+        oom_score_adj: Some(LEAF_OOM_SCORE_ADJ + 100),
+        ..paired()
+    });
+    assert_eq!(oom_score_adj(h.pid()), LEAF_OOM_SCORE_ADJ + 100);
+    let socket = h.up("a");
+    assert_eq!(
+        oom_score_adj(leaf_behind(&socket)),
+        LEAF_OOM_SCORE_ADJ + 100
+    );
+    assert_oom_score_adj(
+        &h,
+        1,
+        &["fake_front", "fake_host", "nexus-composition"],
+        LEAF_OOM_SCORE_ADJ + 100,
+        LEAF_OOM_SCORE_ADJ + 100,
+    );
+}
+
+#[test]
+fn an_unwritable_oom_score_adj_is_announced_once_and_conversations_still_start() {
+    let missing = temp_dir("nsup", "oom").join("missing/oom_score_adj");
+    let mut h = Harness::start(Options {
+        env: vec![("NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH", missing)],
+        ..Options::default()
+    });
+    let line = h.audit_line("conversation-oom-score-adj");
+    assert!(line.contains("\"errno\":2"), "{line}");
+    let baseline = oom_score_adj(h.pid());
+    h.up("a");
+    h.up("b");
+    assert_oom_score_adj(&h, 2, &["fake_front"], baseline, baseline);
+    let announced = h
+        .audit()
+        .iter()
+        .filter(|line| line.contains("conversation-oom-score-adj"))
+        .count();
+    assert_eq!(announced, 1, "{:?}", h.audit());
+    let err = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
+    assert_eq!(err.matches("oom_score_adj 寫不進去").count(), 1, "{err}");
 }
