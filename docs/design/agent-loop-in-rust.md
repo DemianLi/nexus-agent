@@ -27,7 +27,7 @@
 
 | # | 題 | 答案 | 理由 | 落在哪張子卡 |
 | --- | --- | --- | --- | --- |
-| 1 | 把手（D1） | 窄把手：外層只有**送訊息、取消、等閒置**三個操作；串流走事件與會話日誌；`getState` 拿掉，測試改從日誌推導。`seedThread`、`appendLoggedMessages`、`discardSuspended`、`danglingCalls` 隨 loop 以日誌為準而消失。`LoopAgent` 不是容器上的服務，「移動時服務名與方法形狀不變」（[ADR 0011](../adr/0011-move-to-rust-keeps-service-name-and-method-shape.md)）管不到它 | 正文沒寫理由，只寫這四個成員「隨 loop 以日誌為準而消失」。依據的現況：`getState` 今天只給測試（`harness/packages/nexus-core/src/loop-agent.ts:104`）。`LoopAgent` 不在內建列（`harness/apps/harness/src/builtin-rows.ts` 的 `BUILTIN_ROW_IDS`）也不在組合行程的服務表上（`harness/native/sandbox-spawner/host/src/composition/kernel_host.rs` 的 `HOST_SERVICES`），所以 ADR 0011 不適用 | S1、S4、S5、S10 |
+| 1 | 把手（D1） | 窄把手：外層只有**送訊息、取消、等閒置**三個操作；串流走事件與會話日誌；`getState` 拿掉，測試改從日誌推導。`seedThread`、`appendLoggedMessages`、`discardSuspended`、`danglingCalls` 隨 loop 以日誌為準而消失。`LoopAgent` 不是容器上的服務，「移動時服務名與方法形狀不變」（[ADR 0011](../adr/0011-move-to-rust-keeps-service-name-and-method-shape.md)）管不到它 | 正文沒寫理由。依據的現況：`getState` 今天只給測試（`harness/packages/nexus-core/src/loop-agent.ts:104`）。`LoopAgent` 不在內建列（`harness/apps/harness/src/builtin-rows.ts` 的 `BUILTIN_ROW_IDS`）也不在組合行程的服務表上（`harness/native/sandbox-spawner/host/src/composition/kernel_host.rs` 的 `HOST_SERVICES`），所以 ADR 0011 不適用 | S1、S4、S5、S10 |
 | 2 | 模型供應端（D4） | 供應端留在葉子當 TS 插件。橋上加一條模型串流 method（請求一則、chunk 串流框、取消框）；重試、失敗分類、日誌三事件在 Rust。`AsyncLocalStorage` 的環境通道改成串流框上的明確欄位。先量多一跳的代價：首字延遲中位數多 ≤ 5 ms、chunk 間隔中位數多 ≤ 1 ms，超過就回頭重議 | 正文沒寫理由。依據的現況：#3382 已定「模型供應端不搬，是插件」（`base-scope-and-row-destinations.md:119`）；`plugin-contract-and-kernel.md` 原本寫葉子只裝工具，兩句並存的問題在 #2573 留言（2026-12-07）記成待定，這一項就是它的答案。延遲量出來在門檻內（第 6 節） | S2、S3 |
 | 3 | 落地方式（D7） | Rust loop 先藏在只有測試路徑會用的開關後面，子卡逐張合、每張 CI 綠；S11 切預設並刪葉子的 TS loop。出貨不開這個開關 | 正文：D316「不另給開關」只管 K12 的出貨退路，不適用這裡 | 全部；S11 收 |
 | 4 | 子代理（D8） | 子對話跟父對話同一個組合行程，配額按擁有者算。背景子代理的工具要不要不同的葉子（不同沙箱模式），S6 開工時查清，需要就回報 | 正文沒寫理由。依據的現況：環節 10「子代理」歸底座（`base-scope-and-row-destinations.md:77`） | S6 |
@@ -39,8 +39,6 @@
 | 10 | CLI（D3） | CLI 一律起一對，loop、日誌、政策都在組合行程；`cli.ts` 的 `runTurn`（`harness/apps/harness/src/cli.ts:554`）刪掉，CLI 是窄把手的一個呼叫者。推翻 `plugin-contract-and-kernel.md` 第 13.3 節「日誌與政策函式照 #2571 第 8 點與 #2572 第 7 點仍在 Node」 | 正文沒寫理由 | S10（並對齊 #2571 第 8 點、#2572 第 7 點的正文） |
 | 11 | CLI 只剩組合模式 | 不帶 `--composition` 的 CLI 路徑退場，歸 #3910（擴充它的範圍）；S10 接在 #3910 之後 | 正文沒寫理由 | #3910、S10 |
 | 12 | 開卡順序 | 先開 S0；S1–S11 等 S0 合進去之後照定案開成 `needs-triage` | 正文沒寫理由 | PM |
-
-決定 10 推翻的是 `plugin-contract-and-kernel.md` 13.3 節 CLI 那一條原本的「日誌與政策函式照 #2571 第 8 點與 #2572 第 7 點仍在 Node」。#2573 正文寫這一句由 S10 一併改；#4166〈要做的事〉3 把它提前到 S0：CLI 那一條改寫成 #2573 之後的樣子並標明「#2573 之後」，13.3 開頭引 #2571、#2572 那句加括號註明決定 10 推翻 CLI 這一半。#2571 第 8 點、#2572 第 7 點的正文與程式仍由 S10 對齊。
 
 ## 3. 窄把手與移動規則
 
