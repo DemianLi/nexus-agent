@@ -2369,7 +2369,7 @@ sudo systemctl stop nexus-agent; systemctl status nexus-agent    # inactive (dea
 
 | 主機 | 狀態 | 紀錄 |
 | --- | --- | --- |
-| Linux x86-64，Docker 28 以上，核心有開 Landlock | 支援 | 每次打包的 CI（`ci.yml` 的 `packed-install`）建映像、跑〈驗證沙箱〉 |
+| Linux x86-64，核心有開 Landlock | 支援 | 每次打包的 CI（`ci.yml` 的 `packed-install`，GitHub 的 `ubuntu-latest` runner）建映像、跑〈驗證沙箱〉；runner 的 Docker 版本沒有固定 |
 | Mac（Apple 晶片），Docker Desktop，用模擬跑 `linux/amd64` | 不支援 | [#4152](https://github.com/DemianLi/nexus-agent/issues/4152)：〈驗證沙箱〉不通過，沙箱 spawner 裝不上 seccomp 過濾器 |
 | Windows，Docker Desktop（WSL2） | 還沒驗過 | [#4152](https://github.com/DemianLi/nexus-agent/issues/4152) |
 

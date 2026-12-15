@@ -104,6 +104,18 @@ describe('這一輪', () => {
     ).toEqual([`grep 的結果沒有 ${CHECK_NEEDLE}：No matches`]);
   });
 
+  it('兩個工具都跑完、這一輪最後出錯：不通過', () => {
+    expect(
+      turnProblems({
+        ...state([
+          tool('write_file', 'done', 'ok'),
+          tool('grep', 'done', `/docker-check.txt:1:${CHECK_NEEDLE}`),
+        ]),
+        error: '模型呼叫逾時',
+      }),
+    ).toEqual(['這一輪出錯：模型呼叫逾時']);
+  });
+
   it('沒有工具呼叫：兩條都報', () => {
     expect(turnProblems(state([]))).toEqual([
       '這一輪沒有 write_file 的工具呼叫',
@@ -142,6 +154,15 @@ describe('行程', () => {
         root,
       ),
     ).toEqual([`沒有跑著 ${join(root, 'native/nexus-composition')}`]);
+  });
+
+  it('沒有宿主：不通過', () => {
+    expect(
+      processProblems(
+        all.filter((info) => !info.argv[0]!.endsWith('nexus-host')),
+        root,
+      ),
+    ).toEqual([`沒有跑著 ${join(root, 'native/nexus-host')}`]);
   });
 
   it('只有監督行程的參數帶著前台與對話行程的入口：不通過', () => {
