@@ -13,7 +13,6 @@ import {
   currentTurnStart,
   hasUnansweredInterrupt,
   inheritedEventCount,
-  openTurnStart,
   SessionLog,
 } from './session-log.js';
 import type { SessionEvent } from './session-log.js';
@@ -130,7 +129,6 @@ describe('SessionLog 帶分叉前綴', () => {
     expect(hasUnansweredInterrupt(parent.events)).toBe(true);
     expect(hasUnansweredInterrupt(events)).toBe(false);
     expect(currentTurnStart(events)).toBe(-1);
-    expect(openTurnStart(events)).toBe(-1);
   });
 });
 
