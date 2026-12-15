@@ -49,6 +49,7 @@ import {
   parseArms,
   processModelOf,
   processModelPatch,
+  roleOf as serveRoleOf,
   waitServeUrl,
 } from './switch-footprint-3980.js';
 import type { Arm } from './switch-footprint-3980.js';
@@ -383,17 +384,8 @@ function scanArm(root: number, arm: Arm, withMem = false): Scan {
   return { procs, vanished, readErrors };
 }
 
-function roleOf(cmd: string): string {
-  if (cmd.includes('mcp-pool-stdio-server')) return 'mcp-stdio';
-  if (cmd.includes('nexus-supervisor')) return 'supervisor';
-  if (cmd.includes('nexus-host')) return 'host';
-  if (cmd.includes('nexus-sandbox-spawner')) return 'spawner';
-  if (cmd.includes('nexus-composition')) return 'composition';
-  if (cmd.includes('front-process')) return 'front';
-  if (cmd.includes('conversation-process')) return 'conversation';
-  if (cmd.includes('lib/serve.js')) return 'serve';
-  return 'other';
-}
+const roleOf = (cmd: string): string =>
+  cmd.includes('mcp-pool-stdio-server') ? 'mcp-stdio' : serveRoleOf(cmd);
 
 const ms2 = (ns: number): number => +(ns / 1e6).toFixed(2);
 
