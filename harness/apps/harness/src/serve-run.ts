@@ -248,11 +248,7 @@ import { createOpsEndpoints, isOpsPath, OpsMetrics, surfaceOf } from './ops-endp
 import { StorageProbe } from './storage-probe.js';
 import type { OpsEndpoints } from './ops-endpoints.js';
 import type { MemoryGaugeDeps } from './memory-gauge.js';
-import {
-  createMemoryPressureWatch,
-  heapUsageSource,
-  memoryUsageSource,
-} from './memory-pressure.js';
+import { createMemoryPressureWatch, pressureServeShape } from './memory-pressure.js';
 import { memoryGaugePlugin } from './settings/memory-gauge.js';
 import { threadDeletionStorePlugin } from './settings/thread-deletion-store.js';
 import {
@@ -2712,6 +2708,11 @@ async function startServer(
           });
 
   // 記憶體量具：放在所有起動披露之後，讓第一行讀數是 serve 全部起來之後的樣子。關著（預設）就一個字都不印、不建計時器。
+  const pressureShape = pressureServeShape(
+    { threadCount: () => handler.threadCount(), maxThreads: threadCapacity.maxThreads },
+    front?.supervisor,
+    options.conversation !== undefined,
+  );
   const memoryGauge =
     memoryGaugeConfig.reportIntervalMs === 0
       ? undefined
@@ -2723,11 +2724,7 @@ async function startServer(
           // 用量警告（保險絲第 0 級）：跟著取樣開關走，取樣關著這一整段不建。
           onReading: createMemoryPressureWatch({
             thresholdPercent: memoryGaugeConfig.warnAtPercent,
-            sources: [memoryUsageSource, heapUsageSource],
-            context: () => ({
-              threadCount: handler.threadCount(),
-              maxThreads: threadCapacity.maxThreads,
-            }),
+            ...pressureShape,
           }).observe,
         });
 

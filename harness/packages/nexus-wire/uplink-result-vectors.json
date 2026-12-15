@@ -1,0 +1,1000 @@
+{
+  "description": "上行 28 支命令成功回應的 result 的共用樣本：TS 的 uplink-result-schema.ts 宣告（uplink-result-schema.test.ts）共用；Rust 宿主到 #2573 用 include_str! 讀同一份。每筆帶 method，因為 result 本身看不出是哪一支的。valid 的每一筆照那支方法的嚴格宣告整顆收，invalid 的每一筆整顆不收。每支方法的每個成功分支與每個錯誤碼至少一筆 valid，少了測試會紅。deliverable.readBytes 成功的那一筆是多段表單裡 JSON 那一段的 result（沒有 data，位元組在另一段）。",
+  "valid": [
+    {
+      "name": "run.start 排進佇列",
+      "method": "run.start",
+      "result": {
+        "run_id": "r-1"
+      }
+    },
+    {
+      "name": "input.respond 接著跑的那一輪",
+      "method": "input.respond",
+      "result": {
+        "run_id": "r-2"
+      }
+    },
+    {
+      "name": "slash.list 兩支命令（一支收附件、一支跑著也收）",
+      "method": "slash.list",
+      "result": {
+        "commands": [
+          {
+            "name": "compact",
+            "description": "壓縮對話",
+            "runWhileBusy": ["queue"]
+          },
+          {
+            "name": "summarize",
+            "description": "摘要附件",
+            "input": {
+              "hint": "要摘要的重點",
+              "attachments": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash.list 空清單",
+      "method": "slash.list",
+      "result": {
+        "commands": []
+      }
+    },
+    {
+      "name": "slash.run 不是命令",
+      "method": "slash.run",
+      "result": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "name": "slash.run 成功帶文字",
+      "method": "slash.run",
+      "result": {
+        "kind": "success",
+        "command_id": "c-1",
+        "text": "已壓縮"
+      }
+    },
+    {
+      "name": "slash.run 成功不帶文字",
+      "method": "slash.run",
+      "result": {
+        "kind": "success",
+        "command_id": "c-2"
+      }
+    },
+    {
+      "name": "slash.run handler 回的錯",
+      "method": "slash.run",
+      "result": {
+        "kind": "error",
+        "command_id": "c-3",
+        "text": "參數不對"
+      }
+    },
+    {
+      "name": "slash.run handler 拋的錯（沒有 command_id）",
+      "method": "slash.run",
+      "result": {
+        "kind": "error",
+        "text": "命令執行失敗"
+      }
+    },
+    {
+      "name": "skill.list 一份技能",
+      "method": "skill.list",
+      "result": {
+        "skills": [
+          {
+            "name": "pdf-report",
+            "description": "產出 PDF 報告",
+            "whenToUse": "要交付文件時",
+            "path": "skills/pdf-report/SKILL.md",
+            "modelInvocable": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "skill.list 只給人叫的技能",
+      "method": "skill.list",
+      "result": {
+        "skills": [
+          {
+            "name": "audit",
+            "description": "稽核",
+            "modelInvocable": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "run.cancel 受理",
+      "method": "run.cancel",
+      "result": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "queue.update 受理",
+      "method": "queue.update",
+      "result": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "subagent.send 受理",
+      "method": "subagent.send",
+      "result": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "subagent.interrupt 受理",
+      "method": "subagent.interrupt",
+      "result": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "subagent.list 一種子代理",
+      "method": "subagent.list",
+      "result": {
+        "ok": true,
+        "value": {
+          "subagents": [
+            {
+              "name": "researcher",
+              "description": "查資料"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "feedback.put 評了讚",
+      "method": "feedback.put",
+      "result": {
+        "ok": true,
+        "value": {
+          "messageId": "m-1",
+          "rating": "positive",
+          "version": "v-2",
+          "createdAt": 1765000000000,
+          "updatedAt": 1765000100000
+        }
+      }
+    },
+    {
+      "name": "feedback.put 踩、帶評語與分類",
+      "method": "feedback.put",
+      "result": {
+        "ok": true,
+        "value": {
+          "messageId": "m-1",
+          "rating": "negative",
+          "version": "v-2",
+          "createdAt": 1765000000000,
+          "updatedAt": 1765000100000,
+          "note": "引用的條文錯了",
+          "category": "task-result"
+        }
+      }
+    },
+    {
+      "name": "feedback.put 訊息 id 指不到",
+      "method": "feedback.put",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "target-not-found",
+          "messageId": "m-9"
+        }
+      }
+    },
+    {
+      "name": "feedback.put 版本對不上",
+      "method": "feedback.put",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "version-conflict",
+          "current": {
+            "messageId": "m-1",
+            "rating": "positive",
+            "version": "v-2",
+            "createdAt": 1765000000000,
+            "updatedAt": 1765000100000
+          }
+        }
+      }
+    },
+    {
+      "name": "feedback.put 評語空白",
+      "method": "feedback.put",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "note-blank"
+        }
+      }
+    },
+    {
+      "name": "feedback.put 評語太長",
+      "method": "feedback.put",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "note-too-large",
+          "maxBytes": 4096,
+          "actualBytes": 5000
+        }
+      }
+    },
+    {
+      "name": "feedback.delete 已經沒有評分",
+      "method": "feedback.delete",
+      "result": {
+        "ok": true,
+        "value": {
+          "absent": true
+        }
+      }
+    },
+    {
+      "name": "feedback.delete 訊息 id 指不到",
+      "method": "feedback.delete",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "target-not-found",
+          "messageId": "m-9"
+        }
+      }
+    },
+    {
+      "name": "feedback.delete 版本對不上、現在已經沒有評分",
+      "method": "feedback.delete",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "version-conflict",
+          "current": null
+        }
+      }
+    },
+    {
+      "name": "feedback.list 兩筆評分",
+      "method": "feedback.list",
+      "result": {
+        "ok": true,
+        "value": {
+          "items": [
+            {
+              "messageId": "m-1",
+              "rating": "positive",
+              "version": "v-2",
+              "createdAt": 1765000000000,
+              "updatedAt": 1765000100000
+            },
+            {
+              "messageId": "m-1",
+              "rating": "negative",
+              "version": "v-2",
+              "createdAt": 1765000000000,
+              "updatedAt": 1765000100000,
+              "note": "引用的條文錯了",
+              "category": "task-result"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "feedback.record 收下評語",
+      "method": "feedback.record",
+      "result": {
+        "ok": true,
+        "value": {
+          "recorded": true
+        }
+      }
+    },
+    {
+      "name": "goal.pause 暫停了",
+      "method": "goal.pause",
+      "result": {
+        "ok": true,
+        "value": {
+          "goal": {
+            "id": "g-1",
+            "revision": 3,
+            "phase": "paused"
+          }
+        }
+      }
+    },
+    {
+      "name": "goal.pause 沒有目標",
+      "method": "goal.pause",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "goal-not-found"
+        }
+      }
+    },
+    {
+      "name": "goal.pause 帶來的修訂過期",
+      "method": "goal.pause",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "goal-stale",
+          "current": {
+            "id": "g-1",
+            "revision": 4,
+            "phase": "active"
+          }
+        }
+      }
+    },
+    {
+      "name": "goal.pause 目標已完成",
+      "method": "goal.pause",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "goal-not-active",
+          "phase": "complete"
+        }
+      }
+    },
+    {
+      "name": "deliverable.read 拒絕 no-anchor",
+      "method": "deliverable.read",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/no-anchor",
+          "message": "讀不到這個交付檔"
+        }
+      }
+    },
+    {
+      "name": "deliverable.read 拒絕 not-found",
+      "method": "deliverable.read",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/not-found",
+          "message": "讀不到這個交付檔"
+        }
+      }
+    },
+    {
+      "name": "deliverable.read 拒絕 not-regular-file",
+      "method": "deliverable.read",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/not-regular-file",
+          "message": "讀不到這個交付檔"
+        }
+      }
+    },
+    {
+      "name": "deliverable.read 拒絕 not-text",
+      "method": "deliverable.read",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/not-text",
+          "message": "讀不到這個交付檔"
+        }
+      }
+    },
+    {
+      "name": "deliverable.read 超過上限",
+      "method": "deliverable.read",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/too-large",
+          "message": "檔案太大",
+          "maxBytes": 1048576
+        }
+      }
+    },
+    {
+      "name": "deliverable.readBytes 拒絕 no-anchor",
+      "method": "deliverable.readBytes",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/no-anchor",
+          "message": "讀不到這個交付檔"
+        }
+      }
+    },
+    {
+      "name": "deliverable.readBytes 拒絕 not-found",
+      "method": "deliverable.readBytes",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/not-found",
+          "message": "讀不到這個交付檔"
+        }
+      }
+    },
+    {
+      "name": "deliverable.readBytes 拒絕 not-regular-file",
+      "method": "deliverable.readBytes",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/not-regular-file",
+          "message": "讀不到這個交付檔"
+        }
+      }
+    },
+    {
+      "name": "deliverable.readBytes 拒絕 not-text",
+      "method": "deliverable.readBytes",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/not-text",
+          "message": "讀不到這個交付檔"
+        }
+      }
+    },
+    {
+      "name": "deliverable.readBytes 超過上限",
+      "method": "deliverable.readBytes",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/too-large",
+          "message": "檔案太大",
+          "maxBytes": 1048576
+        }
+      }
+    },
+    {
+      "name": "deliverable.read 超過上限、產生處沒帶上限",
+      "method": "deliverable.read",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/too-large",
+          "message": "檔案太大",
+          "maxBytes": null
+        }
+      }
+    },
+    {
+      "name": "deliverable.read 第一頁",
+      "method": "deliverable.read",
+      "result": {
+        "ok": true,
+        "value": {
+          "path": "out/report.md",
+          "version": "sha256:ab12",
+          "bytes": 2048,
+          "offset": 0,
+          "text": "# 報告\n",
+          "lines": 1,
+          "eof": false
+        }
+      }
+    },
+    {
+      "name": "deliverable.readBytes 整檔（JSON 那一段，位元組在另一段）",
+      "method": "deliverable.readBytes",
+      "result": {
+        "ok": true,
+        "value": {
+          "path": "out/report.md",
+          "version": "sha256:ab12",
+          "bytes": 2048,
+          "offset": 0,
+          "eof": true
+        }
+      }
+    },
+    {
+      "name": "model.catalog 兩顆模型、一顆有推理強度",
+      "method": "model.catalog",
+      "result": {
+        "ok": true,
+        "value": {
+          "catalog": {
+            "default": {
+              "modelId": "lightning-30b"
+            },
+            "models": [
+              {
+                "id": "lightning-30b",
+                "name": "Lightning 30B"
+              },
+              {
+                "id": "deep-70b",
+                "name": "Deep 70B",
+                "description": "慢但準",
+                "reasoning": {
+                  "efforts": [
+                    {
+                      "id": "low",
+                      "name": "低"
+                    },
+                    {
+                      "id": "high",
+                      "name": "高",
+                      "description": "想久一點"
+                    }
+                  ],
+                  "defaultEffort": "low"
+                }
+              }
+            ]
+          },
+          "selection": {
+            "lastUsed": null,
+            "next": {
+              "modelId": "deep-70b",
+              "reasoningEffort": "high"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "model.select 選上了",
+      "method": "model.select",
+      "result": {
+        "ok": true,
+        "value": {
+          "selected": {
+            "modelId": "deep-70b",
+            "reasoningEffort": "high"
+          }
+        }
+      }
+    },
+    {
+      "name": "model.select 型錄沒有這顆",
+      "method": "model.select",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "model_unavailable",
+          "modelId": "gone-1b"
+        }
+      }
+    },
+    {
+      "name": "permission.catalog 兩組",
+      "method": "permission.catalog",
+      "result": {
+        "ok": true,
+        "value": {
+          "catalog": {
+            "options": [
+              {
+                "value": "default",
+                "name": "預設"
+              },
+              {
+                "value": "readonly",
+                "name": "唯讀",
+                "description": "不寫檔"
+              }
+            ],
+            "defaultOptions": [
+              {
+                "value": "default",
+                "name": "預設"
+              }
+            ],
+            "defaultPreset": "default"
+          }
+        }
+      }
+    },
+    {
+      "name": "thread.pin 釘選集合",
+      "method": "thread.pin",
+      "result": {
+        "ok": true,
+        "value": {
+          "pinnedThreadIds": ["t-2", "t-1"]
+        }
+      }
+    },
+    {
+      "name": "thread.pin 沒有這條會話",
+      "method": "thread.pin",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_not_found"
+        }
+      }
+    },
+    {
+      "name": "thread.pin 已封存",
+      "method": "thread.pin",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_archived"
+        }
+      }
+    },
+    {
+      "name": "thread.unpin 釘選集合",
+      "method": "thread.unpin",
+      "result": {
+        "ok": true,
+        "value": {
+          "pinnedThreadIds": []
+        }
+      }
+    },
+    {
+      "name": "thread.archive 封存集合",
+      "method": "thread.archive",
+      "result": {
+        "ok": true,
+        "value": {
+          "archivedThreadIds": ["t-3"]
+        }
+      }
+    },
+    {
+      "name": "thread.archive 沒有這條會話",
+      "method": "thread.archive",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_not_found"
+        }
+      }
+    },
+    {
+      "name": "thread.archive 還在跑（帶 activity）",
+      "method": "thread.archive",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_active",
+          "activity": ["turn", "subagent"]
+        }
+      }
+    },
+    {
+      "name": "thread.archive 還在跑（舊 server，不帶 activity）",
+      "method": "thread.archive",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_active"
+        }
+      }
+    },
+    {
+      "name": "thread.unarchive 封存集合",
+      "method": "thread.unarchive",
+      "result": {
+        "ok": true,
+        "value": {
+          "archivedThreadIds": []
+        }
+      }
+    },
+    {
+      "name": "thread.rename 改好了",
+      "method": "thread.rename",
+      "result": {
+        "ok": true,
+        "value": {
+          "title": "預算審查",
+          "seq": 42
+        }
+      }
+    },
+    {
+      "name": "thread.rename 沒有這條會話",
+      "method": "thread.rename",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_not_found"
+        }
+      }
+    },
+    {
+      "name": "thread.rename 標題不合法",
+      "method": "thread.rename",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "title_invalid",
+          "message": "標題不能空白"
+        }
+      }
+    },
+    {
+      "name": "thread.fork 新 thread",
+      "method": "thread.fork",
+      "result": {
+        "ok": true,
+        "value": {
+          "threadId": "t-9"
+        }
+      }
+    },
+    {
+      "name": "thread.fork 沒有這條會話",
+      "method": "thread.fork",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_not_found"
+        }
+      }
+    },
+    {
+      "name": "thread.fork 那一則分不出去",
+      "method": "thread.fork",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "fork_unavailable"
+        }
+      }
+    },
+    {
+      "name": "thread.delete 進已刪除存放區",
+      "method": "thread.delete",
+      "result": {
+        "ok": true,
+        "value": {
+          "threadId": "t-1",
+          "deletedAt": 1765000000000,
+          "expiresAt": 1767592000000
+        }
+      }
+    },
+    {
+      "name": "thread.delete 沒有這條會話",
+      "method": "thread.delete",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_not_found"
+        }
+      }
+    },
+    {
+      "name": "thread.delete 正在刪或正在復原",
+      "method": "thread.delete",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_busy"
+        }
+      }
+    },
+    {
+      "name": "thread.delete 已經刪過",
+      "method": "thread.delete",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_deleted"
+        }
+      }
+    },
+    {
+      "name": "thread.restore 復原了",
+      "method": "thread.restore",
+      "result": {
+        "ok": true,
+        "value": {
+          "threadId": "t-1"
+        }
+      }
+    },
+    {
+      "name": "thread.restore 拒絕 thread_not_deleted",
+      "method": "thread.restore",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_not_deleted"
+        }
+      }
+    },
+    {
+      "name": "thread.restore 拒絕 thread_busy",
+      "method": "thread.restore",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_busy"
+        }
+      }
+    },
+    {
+      "name": "thread.restore 拒絕 restore_expired",
+      "method": "thread.restore",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "restore_expired"
+        }
+      }
+    },
+    {
+      "name": "thread.restore 拒絕 restore_conflict",
+      "method": "thread.restore",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "restore_conflict"
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "run.cancel 的 accepted 只能是 true",
+      "method": "run.cancel",
+      "result": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "run.start 少了 run_id",
+      "method": "run.start",
+      "result": {}
+    },
+    {
+      "name": "run.start 回了別支的形狀",
+      "method": "run.start",
+      "result": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "slash.run 成功卻沒有 command_id",
+      "method": "slash.run",
+      "result": {
+        "kind": "success"
+      }
+    },
+    {
+      "name": "slash.run 錯誤卻沒有 text",
+      "method": "slash.run",
+      "result": {
+        "kind": "error",
+        "command_id": "c-1"
+      }
+    },
+    {
+      "name": "thread.pin 表外的錯誤碼",
+      "method": "thread.pin",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_active"
+        }
+      }
+    },
+    {
+      "name": "thread.unpin 不會失敗",
+      "method": "thread.unpin",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_not_found"
+        }
+      }
+    },
+    {
+      "name": "thread.archive 的 activity 是表外的種類",
+      "method": "thread.archive",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_active",
+          "activity": ["job"]
+        }
+      }
+    },
+    {
+      "name": "deliverable.read 超過上限卻沒帶 maxBytes",
+      "method": "deliverable.read",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "deliverable/too-large",
+          "message": "檔案太大"
+        }
+      }
+    },
+    {
+      "name": "deliverable.readBytes 的 JSON 段帶了 data",
+      "method": "deliverable.readBytes",
+      "result": {
+        "ok": true,
+        "value": {
+          "path": "out/report.md",
+          "version": "sha256:ab12",
+          "bytes": 2048,
+          "offset": 0,
+          "eof": true,
+          "data": "AAEC"
+        }
+      }
+    },
+    {
+      "name": "feedback.put 分類是表外的",
+      "method": "feedback.put",
+      "result": {
+        "ok": true,
+        "value": {
+          "messageId": "m-1",
+          "rating": "positive",
+          "version": "v-2",
+          "createdAt": 1765000000000,
+          "updatedAt": 1765000100000,
+          "category": "spam"
+        }
+      }
+    },
+    {
+      "name": "goal.pause 相位是表外的",
+      "method": "goal.pause",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "goal-not-active",
+          "phase": "running"
+        }
+      }
+    },
+    {
+      "name": "model.catalog 少了 selection",
+      "method": "model.catalog",
+      "result": {
+        "ok": true,
+        "value": {
+          "catalog": {
+            "default": {
+              "modelId": "lightning-30b"
+            },
+            "models": []
+          }
+        }
+      }
+    },
+    {
+      "name": "subagent.list 的 ok 是 false",
+      "method": "subagent.list",
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "thread_not_found"
+        }
+      }
+    }
+  ]
+}

@@ -34,6 +34,8 @@
  * @module
  */
 
+import type { UplinkResultOf } from './uplink-result-schema.js';
+
 /** `custom` 事件的 `data.name`：這條會話的目標現在是這樣（或沒有）。 */
 export const GOAL = 'goal';
 
@@ -149,18 +151,7 @@ export interface GoalPauseState extends WireGoalRef {
   readonly phase: WireGoalPhase;
 }
 
-export type GoalPauseResult =
-  | { readonly ok: true; readonly value: { readonly goal: GoalPauseState } }
-  | {
-      readonly ok: false;
-      readonly error:
-        /** 這條 thread 沒有目前的目標（沒建過或清掉了）。 */
-        | { readonly code: 'goal-not-found' }
-        /** 帶來的 ref 過期（身分不同或修訂變了）；`current` 是現在的樣子，讓呼叫端不必再讀一次。 */
-        | { readonly code: 'goal-stale'; readonly current: GoalPauseState }
-        /** 目標不是 active（已經暫停、被擋住或完成了），沒有東西可暫停。 */
-        | { readonly code: 'goal-not-active'; readonly phase: WireGoalPhase };
-    };
+export type GoalPauseResult = UplinkResultOf<'goal.pause'>;
 
 // 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
 declare module './custom-frame.js' {

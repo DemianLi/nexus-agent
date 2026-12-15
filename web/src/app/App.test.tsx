@@ -606,8 +606,8 @@ describe('對話介面', () => {
       openEvents: async () => {
         throw new Error('下行開不起來：502');
       },
-      runStart: async () => ({ type: 'success', id: 1, result: {} }),
-      inputRespond: async () => ({ type: 'success', id: 1, result: {} }),
+      runStart: async () => ({ type: 'success', id: 1, result: { run_id: 'run-1' } }),
+      inputRespond: async () => ({ type: 'success', id: 1, result: { run_id: 'run-1' } }),
       runCancel: async () => ({ type: 'success', id: 1, result: { accepted: true } }),
       slashList: async () => ({ kind: 'ok', commands: [] }),
       slashRun: async () => ({ kind: 'unknown' }),
@@ -1903,7 +1903,7 @@ describe('上行被拒絕的時候', () => {
   it.each([
     [
       '回錯誤封包（200 ＋ error）',
-      async (): Promise<UplinkResult> => ({
+      async (): Promise<UplinkResult<'run.start'>> => ({
         type: 'error',
         id: 1,
         error: 'invalid_argument',
@@ -1913,7 +1913,7 @@ describe('上行被拒絕的時候', () => {
     ],
     [
       '這一趟就斷了',
-      async (): Promise<UplinkResult> => {
+      async (): Promise<UplinkResult<'run.start'>> => {
         throw new Error('fetch failed');
       },
       'fetch failed',
@@ -1937,9 +1937,9 @@ describe('上行被拒絕的時候', () => {
   it('草稿放回去時不蓋掉已經開始打的下一句', async () => {
     setSeq(0);
     const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    let reject: (result: UplinkResult) => void = () => undefined;
+    let reject: (result: UplinkResult<'run.start'>) => void = () => undefined;
     const runStart = () =>
-      new Promise<UplinkResult>((resolve) => {
+      new Promise<UplinkResult<'run.start'>>((resolve) => {
         reject = resolve;
       });
     render(<App client={{ ...fake.client, runStart }} />);
@@ -1963,7 +1963,7 @@ describe('上行被拒絕的時候', () => {
     async (_case, error) => {
       setSeq(0);
       const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-      const runStart = async (): Promise<UplinkResult> => {
+      const runStart = async (): Promise<UplinkResult<'run.start'>> => {
         throw error;
       };
       render(<App client={{ ...fake.client, runStart }} />);
@@ -1983,7 +1983,7 @@ describe('上行被拒絕的時候', () => {
   it.each([
     [
       '伺服器回錯誤',
-      async (): Promise<UplinkResult> => ({
+      async (): Promise<UplinkResult<'run.start'>> => ({
         type: 'error',
         id: 1,
         error: 'invalid_argument',
@@ -1993,14 +1993,14 @@ describe('上行被拒絕的時候', () => {
     ],
     [
       '載體層擋下（狀態碼不是 2xx）',
-      async (): Promise<UplinkResult> => {
+      async (): Promise<UplinkResult<'run.start'>> => {
         throw new UplinkTransportError(403, '擋了（#1335 toast）');
       },
       '上行被載體層擋下：403 擋了（#1335 toast）',
     ],
     [
       '伺服器暫時不收 503',
-      async (): Promise<UplinkResult> => {
+      async (): Promise<UplinkResult<'run.start'>> => {
         throw new UplinkTransportError(503, '忙（#1335 toast）');
       },
       '上行被載體層擋下：503 忙（#1335 toast）',
@@ -2074,7 +2074,7 @@ describe('上行被拒絕的時候', () => {
     async (_label, code, text, message, forbidden) => {
       setSeq(0);
       const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-      const runStart = async (): Promise<UplinkResult> => ({
+      const runStart = async (): Promise<UplinkResult<'run.start'>> => ({
         type: 'error',
         id: 1,
         error: code,
@@ -2203,12 +2203,13 @@ describe('重送同一句話（請求編號，#1335）', () => {
     setSeq(0);
     const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
     let fail: (error: Error) => void = () => undefined;
-    const runStart = vi.fn((...args: Parameters<WireClient['runStart']>): Promise<UplinkResult> =>
-      runStart.mock.calls.length === 1
-        ? new Promise((_resolve, reject) => {
-            fail = reject;
-          })
-        : fake.client.runStart(...args),
+    const runStart = vi.fn(
+      (...args: Parameters<WireClient['runStart']>): Promise<UplinkResult<'run.start'>> =>
+        runStart.mock.calls.length === 1
+          ? new Promise((_resolve, reject) => {
+              fail = reject;
+            })
+          : fake.client.runStart(...args),
     );
     render(<App client={{ ...fake.client, runStart }} />);
     await screen.findByPlaceholderText('說點什麼…');

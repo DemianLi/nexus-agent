@@ -49,9 +49,12 @@ const BACKGROUND = {
   subagentType: 'researcher',
 } as const;
 
-const ok: UplinkResult = { type: 'success', id: 1, result: { accepted: true } };
-const refused = (error: string, message = '被拒'): UplinkResult =>
-  ({ type: 'error', id: 1, error, message }) as UplinkResult;
+/** 送話與中止兩支的結果格一樣（`{ accepted: true }`），共用一個假回應。 */
+type ControlResult = UplinkResult<'subagent.send' | 'subagent.interrupt'>;
+
+const ok: ControlResult = { type: 'success', id: 1, result: { accepted: true } };
+const refused = (error: string, message = '被拒'): ControlResult =>
+  ({ type: 'error', id: 1, error, message }) as ControlResult;
 
 const frame = (method: string, data: unknown): Event =>
   ({ type: 'event', method, params: { namespace: [], timestamp: 0, data } }) as Event;
@@ -83,8 +86,8 @@ const entryKinds = () =>
   );
 
 function fakeClient(over: Partial<WireClient> = {}) {
-  const send = vi.fn(async (..._args: [string, string, string]): Promise<UplinkResult> => ok);
-  const interrupt = vi.fn(async (..._args: [string, string]): Promise<UplinkResult> => ok);
+  const send = vi.fn(async (..._args: [string, string, string]): Promise<ControlResult> => ok);
+  const interrupt = vi.fn(async (..._args: [string, string]): Promise<ControlResult> => ok);
   const history = vi.fn(async (): Promise<ThreadHistoryOutcome> => EMPTY_HISTORY);
   const client = {
     subagentSend: send,
@@ -195,9 +198,9 @@ describe('對它說話', () => {
   });
 
   it('送出中輸入框停用、鈕寫「送出中…」，不能連按', async () => {
-    let release: (value: UplinkResult) => void = () => undefined;
+    let release: (value: ControlResult) => void = () => undefined;
     const { client } = fakeClient({
-      subagentSend: vi.fn(() => new Promise<UplinkResult>((resolve) => (release = resolve))),
+      subagentSend: vi.fn(() => new Promise<ControlResult>((resolve) => (release = resolve))),
     });
     render(<Harness client={client} status={{ 'bg-1': 'running' }} />);
     open();
@@ -395,7 +398,7 @@ describe('叫醒閒著的（#1271）', () => {
     let accept!: () => void;
     const { client } = fakeClient({
       subagentSend: vi.fn(
-        () => new Promise<UplinkResult>((resolve) => (accept = () => resolve(ok))),
+        () => new Promise<ControlResult>((resolve) => (accept = () => resolve(ok))),
       ),
     });
     const view = render(<Harness client={client} status={{ 'bg-1': 'idle' }} />);

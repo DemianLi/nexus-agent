@@ -17,13 +17,14 @@ import { decodeSseStream, encodeSseFrame } from './sse.js';
  */
 
 function event(seq: number, method: string, text: string): Event {
-  return {
+  const frame: unknown = {
     type: 'event',
     seq,
     event_id: `t:${seq}`,
     method,
     params: { namespace: [], timestamp: 0, data: { text } },
-  } as Event;
+  };
+  return frame as Event;
 }
 
 /** 把一段字串按指定大小切塊餵進去，模擬任意的網路切割。 */

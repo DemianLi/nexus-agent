@@ -1,5 +1,9 @@
 import type { Manifest } from '@nexus/sdk';
 
+import { markLeafInternal } from './call-site.js';
+
+markLeafInternal(import.meta.url);
+
 export interface V2Module {
   readonly name?: unknown;
   readonly manifest: Manifest;

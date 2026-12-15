@@ -22,6 +22,11 @@ import type {
  * 共用的協定接起來。
  */
 
+/** 不在結果表上的成功回應：GET 的本體，或故意送壞的結果，`successResponse` 收不下。 */
+function rawSuccess(id: number, result: unknown) {
+  return { type: 'success', id, result };
+}
+
 interface Seen {
   readonly url: string;
   readonly contentType: string | null;
@@ -169,7 +174,9 @@ describe('上行回了非 2xx（#1355）', () => {
 
 describe('瀏覽器端的 client', () => {
   it('上行走路徑指名的 method，而且封包裡也帶同一個', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse(1, { run_id: 'r1' })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('run.start', 1, { run_id: 'r1' })),
+    );
     await client.runStart('t 1', '哈囉');
     await client.inputRespond('t 1', { namespace: [], interrupt_id: 'i1', response: { ok: true } });
 
@@ -182,7 +189,9 @@ describe('瀏覽器端的 client', () => {
   });
 
   it('宿主頁工具（#2374）：hostTools 送成 params.host_tools，沒給就不帶', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse(1, { run_id: 'r1' })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('run.start', 1, { run_id: 'r1' })),
+    );
     const hostTools = [
       { name: 'focus_device', description: '轉到設備', parameters: { type: 'object' as const } },
     ];
@@ -193,7 +202,9 @@ describe('瀏覽器端的 client', () => {
   });
 
   it('中止這一輪走同一條 RPC family：路徑與封包各講一次 run.cancel，不帶 params', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse(1, { accepted: true })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('run.cancel', 1, { accepted: true })),
+    );
     const result = await client.runCancel('t 1');
     expect(calls[0]?.url).toBe('http://agent.test/threads/t%201/commands/run.cancel');
     expect(calls[0]?.body).toEqual({ id: 1, method: 'run.cancel' });
@@ -201,7 +212,9 @@ describe('瀏覽器端的 client', () => {
   });
 
   it('改刪送出佇列走同一條 RPC family：路徑與封包各講一次 queue.update，params 原樣帶上', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse(1, { accepted: true })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('queue.update', 1, { accepted: true })),
+    );
     const result = await client.queueUpdate('t 1', {
       item_id: 'r1',
       action: { kind: 'edit', text: '改過' },
@@ -222,7 +235,9 @@ describe('瀏覽器端的 client', () => {
   });
 
   it('subagentSend 帶 clientTimeZone 才多一格 client_time_zone（#1734）', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse(1, { accepted: true })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('subagent.send', 1, { accepted: true })),
+    );
     await client.subagentSend('t', 'bg-1', '嗨', { clientTimeZone: 'Asia/Taipei' });
     await client.subagentSend('t', 'bg-1', '嗨', {});
     expect(calls[0]?.body).toMatchObject({
@@ -232,7 +247,9 @@ describe('瀏覽器端的 client', () => {
   });
 
   it('對單一背景子代理傳話與單獨停同一條 RPC family：路徑與封包各講一次 method，run_id 與 text 原樣帶上', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse(1, { accepted: true })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('subagent.send', 1, { accepted: true })),
+    );
     const sent = await client.subagentSend('t 1', 'bg-1', '  改看 b.ts\n');
     const stopped = await client.subagentInterrupt('t 1', 'bg-1');
     expect(calls[0]?.url).toBe('http://agent.test/threads/t%201/commands/subagent.send');
@@ -423,8 +440,14 @@ describe('瀏覽器端的 client', () => {
     const { calls, client } = stub((seen) =>
       Response.json(
         String(seen.url).endsWith('slash.list')
-          ? successResponse(1, { commands: [{ name: 'plan', description: '進出計劃模式' }] })
-          : successResponse(2, { kind: 'success', command_id: 'cmd-1', text: '開了。' }),
+          ? successResponse('slash.list', 1, {
+              commands: [{ name: 'plan', description: '進出計劃模式' }],
+            })
+          : successResponse('slash.run', 2, {
+              kind: 'success',
+              command_id: 'cmd-1',
+              text: '開了。',
+            }),
       ),
     );
 
@@ -448,7 +471,7 @@ describe('瀏覽器端的 client', () => {
   it('descriptor 的 runWhileBusy（#1516）：字串照實讀回、凍過；沒有或不是字串陣列就整格不放', async () => {
     const { client } = stub(() =>
       Response.json(
-        successResponse(1, {
+        rawSuccess(1, {
           commands: [
             { name: 'goal', description: '目標', runWhileBusy: ['pause'] },
             { name: 'plan', description: '計劃' },
@@ -476,7 +499,7 @@ describe('瀏覽器端的 client', () => {
       ok: false,
       error: { code: 'goal-stale', current: { id: 'g1', revision: 3, phase: 'active' } },
     };
-    const { calls, client } = stub(() => Response.json(successResponse(1, stale)));
+    const { calls, client } = stub(() => Response.json(rawSuccess(1, stale)));
     const outcome = await client.goalPause('t6', { goalId: 'g1', revision: 2 });
     expect(outcome).toEqual({ kind: 'ok', result: stale });
     expect(calls[0]?.url).toBe('http://agent.test/threads/t6/commands/goal.pause');
@@ -491,7 +514,7 @@ describe('瀏覽器端的 client', () => {
     const { calls, client } = stub((seen) =>
       Response.json(
         String(seen.url).endsWith('slash.list')
-          ? successResponse(1, {
+          ? rawSuccess(1, {
               commands: [
                 {
                   name: 'goal',
@@ -502,7 +525,7 @@ describe('瀏覽器端的 client', () => {
                 { name: 'x', description: 'x', input: { hint: 'h', attachments: 'yes' } },
               ],
             })
-          : successResponse(2, { kind: 'success', command_id: 'cmd-1' }),
+          : successResponse('slash.run', 2, { kind: 'success', command_id: 'cmd-1' }),
       ),
     );
     const listed = await client.slashList('t5');
@@ -537,7 +560,9 @@ describe('瀏覽器端的 client', () => {
 
     // 命令自己失敗是**成功的發派**，所以它走 200 ＋ success 封包。
     const failed = stub(() =>
-      Response.json(successResponse(1, { kind: 'error', command_id: 'cmd-2', text: '參數不對。' })),
+      Response.json(
+        successResponse('slash.run', 1, { kind: 'error', command_id: 'cmd-2', text: '參數不對。' }),
+      ),
     );
     expect(await failed.client.slashRun('t6', '/plan of')).toEqual({
       kind: 'error',
@@ -547,28 +572,32 @@ describe('瀏覽器端的 client', () => {
 
     // 拋錯路徑上沒有 command_id（執行器往外拋的是 handler 原本那顆錯誤）——**那不是
     // 壞掉的結果**，所以 client 收得下。
-    const thrown = stub(() => Response.json(successResponse(1, { kind: 'error', text: '炸了。' })));
+    const thrown = stub(() =>
+      Response.json(successResponse('slash.run', 1, { kind: 'error', text: '炸了。' })),
+    );
     expect(await thrown.client.slashRun('t6', '/boom')).toEqual({ kind: 'error', text: '炸了。' });
   });
 
   it('認不得的一行不是錯誤，是三值裡的 unknown', async () => {
-    const { client } = stub(() => Response.json(successResponse(1, { kind: 'unknown' })));
+    const { client } = stub(() =>
+      Response.json(successResponse('slash.run', 1, { kind: 'unknown' })),
+    );
     expect(await client.slashRun('t7', '/nope')).toEqual({ kind: 'unknown' });
   });
 
   it('線上回了認不得的形狀就當場說，不是靜靜當成別的東西', async () => {
-    const badKind = stub(() => Response.json(successResponse(1, { kind: 'ok' })));
+    const badKind = stub(() => Response.json(rawSuccess(1, { kind: 'ok' })));
     await expect(badKind.client.slashRun('t8', '/plan')).rejects.toThrow('不認得的 kind');
-    const noList = stub(() => Response.json(successResponse(1, {})));
+    const noList = stub(() => Response.json(rawSuccess(1, {})));
     await expect(noList.client.slashList('t8')).rejects.toThrow('沒有 commands 陣列');
-    const badDescriptor = stub(() => Response.json(successResponse(1, { commands: [{}] })));
+    const badDescriptor = stub(() => Response.json(rawSuccess(1, { commands: [{}] })));
     await expect(badDescriptor.client.slashList('t8')).rejects.toThrow('不認得的 descriptor');
   });
 
   it('技能清單（#1574 N0929）：路徑與封包講 skill.list；每列逐格重建，多的格子（正文）不帶過去、凍過', async () => {
     const { calls, client } = stub(() =>
       Response.json(
-        successResponse(1, {
+        rawSuccess(1, {
           skills: [
             {
               name: 'deploy',
@@ -626,7 +655,7 @@ describe('瀏覽器端的 client', () => {
     ],
     ['一列是 null', { skills: [null] }, '不認得的一列'],
   ] as const)('skill.list 的格子不對（%s）就拋錯，不默默收下', async (_name, result, message) => {
-    const { client } = stub(() => Response.json(successResponse(1, result)));
+    const { client } = stub(() => Response.json(rawSuccess(1, result)));
     await expect(client.skillList('t9')).rejects.toThrow(message);
   });
 });
@@ -642,7 +671,7 @@ function recording(result: Record<string, unknown>) {
         type: new Headers(init?.headers).get('content-type'),
         signal: init?.signal ?? undefined,
       });
-      return Response.json(successResponse(0, result));
+      return Response.json(rawSuccess(0, result));
     },
   });
   return { seen, client };
@@ -654,7 +683,7 @@ it.each([
 ] as const)('%s：「不提供」與協定層的拒絕是兩種形狀', async (method, message) => {
   const reply = (body: unknown) =>
     createWireClient({ baseUrl: 'http://agent.test', fetch: async () => Response.json(body) });
-  expect(await reply(successResponse(0, { available: false }))[method]('t', '')).toEqual({
+  expect(await reply(rawSuccess(0, { available: false }))[method]('t', '')).toEqual({
     kind: 'ok',
     result: { available: false },
   });
@@ -742,7 +771,7 @@ describe('列會話候選（#713）', () => {
   ])('形狀不對的候選整個拒絕：%j', async (bad) => {
     const client = createWireClient({
       baseUrl: 'http://agent.test',
-      fetch: async () => Response.json(successResponse(0, { available: true, candidates: [bad] })),
+      fetch: async () => Response.json(rawSuccess(0, { available: true, candidates: [bad] })),
     });
     await expect(client.sessionReferences('t', '')).rejects.toThrow('不認得的候選');
   });
@@ -798,7 +827,7 @@ describe('被拒時把 server 的錯誤碼交給呼叫端（#764）', () => {
   it('client 自己合成的拒絕（回饋的回應看不懂）沒有碼，不假造一個', async () => {
     const client = createWireClient({
       baseUrl: 'http://agent.test',
-      fetch: async () => Response.json(successResponse(1, { nope: true })),
+      fetch: async () => Response.json(rawSuccess(1, { nope: true })),
     });
     const outcome = await client.feedbackList('t');
     expect(outcome.kind).toBe('rejected');

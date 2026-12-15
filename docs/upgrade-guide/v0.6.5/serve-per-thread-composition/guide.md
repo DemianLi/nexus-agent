@@ -19,11 +19,11 @@ description: serve 出貨改成 `per-thread` 加組合模式：Linux 上每條�
   - 照預設旗標，serve 停機最壞要 41 秒。
   - Linux 上沒給旗標、落盤（`session-persistence`）沒關、`thread-capacity` 列寫壞了（例如 `idleEvictAfterMs: -1`）：舊版照 `single` 起、只印警告；新版起動就停、以 1 結束，訊息指名那一列（[#4151](https://github.com/DemianLi/nexus-agent/issues/4151)）。
 
-受影響的：在 Linux 上跑 serve、沒明講行程模型的部署；用 `--patch` 改過 `process-model` 列的部署（patch 整份取代這一列的 `config`，沒寫 `composition` 的就是關、沒寫 `mode` 的就是 `single`）；用行程數或子行程名稱做監控、沙箱白名單的部署；用 systemd 且自己把 `TimeoutStopSec` 調到 41 秒以下的部署；Docker 部署（出貨模式在 Docker 裡沒驗過）。macOS 等非 Linux 的開發機行為不變，只多那一行。
+受影響的：在 Linux 上跑 serve、沒明講行程模型的部署；用 `--patch` 改過 `process-model` 列的部署（patch 整份取代這一列的 `config`，沒寫 `composition` 的就是關、沒寫 `mode` 的就是 `single`）；用行程數或子行程名稱做監控、沙箱白名單的部署；用 systemd 且自己把 `TimeoutStopSec` 調到 41 秒以下的部署；Docker 部署（容器裡沒帶 `--process-model` 的一樣改走出貨模式，[#4152](https://github.com/DemianLi/nexus-agent/issues/4152)）。macOS 等非 Linux 的開發機行為不變，只多那一行。
 
 ## 遷移
 
-1. 要留在 `single` 的：起 serve 時加 `--process-model single`，或在自己的 `--patch` 寫 `- id: process-model` 與 `config: { mode: single }`。Docker 部署照 [`operations.md`](../../../operations.md)〈在 Docker 裡跑〉的範例明寫 `--process-model single`；`docker run` 後面給了參數會蓋掉映像的 `CMD`，要自己帶。
+1. 要留在 `single` 的：起 serve 時加 `--process-model single`，或在自己的 `--patch` 寫 `- id: process-model` 與 `config: { mode: single }`。Docker 部署要留在 `single` 的，把這個旗標寫進映像的 `CMD`；`docker run` 後面給了參數會蓋掉 `CMD`，那時寫在 `docker run` 的參數裡。
 2. patch 改過 `process-model` 列、要走出貨模式的：把 `mode: per-thread` 與 `composition: true` 都寫上。
 3. 改走 `per-thread` 的，照 [`operations.md`](../../../operations.md)〈行程模型：`single` 與 `per-thread`〉核對：
    - `native/` 底下有 `nexus-supervisor`、`nexus-host`、`nexus-composition`；
@@ -32,6 +32,7 @@ description: serve 出貨改成 `per-thread` 加組合模式：Linux 上每條�
    - 記憶體夠起你要的對話數；
    - 監控與沙箱白名單放行這幾支子行程；
    - systemd 的 `TimeoutStopSec` 不小於 41 秒（範例是 45，見〈用 systemd 常駐〉）。
-4. 確認：
+4. Docker 部署改走 `per-thread` 的，照 [`operations.md`](../../../operations.md)〈在 Docker 裡跑〉重建映像（`CMD` 不寫 `--process-model single`），部署前先跑〈驗證沙箱〉那一行，通過再換；不通過照那一段的「怎麼處理」查，查好之前留在 `single`。哪些主機驗過，見同一節的〈主機的支援狀態〉。
+5. 確認：
    - Linux 上起 serve 後 `ps` 看得到 `nexus-supervisor`、`nexus-host` 與 `nexus-composition`（監督行程預熱一對，不必開對話）。
    - 非 Linux 的起動輸出有「改走 single」那一行；明寫了 `--process-model single` 的部署沒有這一行，`ps` 也看不到這幾支。

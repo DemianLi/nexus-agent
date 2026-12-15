@@ -58,6 +58,8 @@ import type {
   CustomFrameData,
   DeliverablesPresentedPayload,
   Event,
+  LifecycleData,
+  MessagesData,
   InboxPayload,
   ModelUsagePayload,
   PlanModePayload,
@@ -65,6 +67,7 @@ import type {
   SubagentCatalogPayload,
   TitlePayload,
   TodosPayload,
+  ToolsData,
   WireSessionReference,
   ThreadHistoryQuery,
   ThreadHistoryResult,
@@ -292,8 +295,12 @@ function pageStarts(events: readonly SessionEvent[]): readonly boolean[] {
  * **不帶 `seq`**。帶了的話之後的即時 frame 全被當成重複丟掉，見 `@nexus/wire` 的 `historyPath`。namespace 一律
  * 是 root：讀的是 root 那份日誌，子代理的在它自己那份（列表也不列子代理）。
  */
-function frame(method: string, time: number, data: Record<string, unknown>): Event {
-  return { type: 'event', method, params: { namespace: [], timestamp: time, data } } as Event;
+function messagesFrame(time: number, data: MessagesData): Event {
+  return { type: 'event', method: 'messages', params: { namespace: [], timestamp: time, data } };
+}
+
+function toolsFrame(time: number, data: ToolsData): Event {
+  return { type: 'event', method: 'tools', params: { namespace: [], timestamp: time, data } };
 }
 
 /**
@@ -301,7 +308,27 @@ function frame(method: string, time: number, data: Record<string, unknown>): Eve
  * 一格，名字不在表上、或酬載形狀不對，當場編不過。
  */
 function customFrame(time: number, data: CustomFrameData): Event {
-  return frame('custom', time, data);
+  return { type: 'event', method: 'custom', params: { namespace: [], timestamp: time, data } };
+}
+
+/**
+ * 結算通知或子代理寫來的話（叫醒一輪的 `turn/start`、輪中插進來的 `user/message`）：即時由送出佇列長同一種 entry，歷史照即時。
+ */
+function noticeFrames(
+  event: SessionEvent,
+  source: { readonly kind: string } & Partial<{
+    readonly reason: SubagentSettleReason;
+    readonly cause: TurnAbortCause;
+    readonly senderSessionId: string;
+  }>,
+  text: string,
+): Event[] {
+  const id = `history-${event.seq}`;
+  if (source.kind === 'subagent-settled')
+    return [customFrame(event.time, settleNoticeData(id, source.reason, source.cause))];
+  if (source.kind === 'agent-message' && source.senderSessionId !== undefined)
+    return [customFrame(event.time, agentMessageNoticeData(id, source.senderSessionId, text))];
+  return [];
 }
 
 /**
@@ -728,8 +755,19 @@ function pressureFrame(event: PressureEvent): Event {
   );
 }
 
-function lifecycle(time: number, data: Record<string, unknown>): Event {
-  return frame('lifecycle', time, { graph_name: 'root', ...data });
+type RootLifecycle = LifecycleData extends infer Data
+  ? Data extends LifecycleData
+    ? Omit<Data, 'graph_name'>
+    : never
+  : never;
+
+function lifecycle(time: number, data: RootLifecycle): Event {
+  const rooted: LifecycleData = { graph_name: 'root', ...data };
+  return {
+    type: 'event',
+    method: 'lifecycle',
+    params: { namespace: [], timestamp: time, data: rooted },
+  };
 }
 
 /**
@@ -756,37 +794,49 @@ function message(
   mention?: SubagentMentionRef,
   omittedAttachments?: readonly number[],
 ): Event[] {
-  const ids = role === 'ai' ? { run_id: key } : { id: key };
+  if (role === 'human') {
+    return [
+      messagesFrame(startTime, {
+        event: 'message-start',
+        role,
+        id: key,
+        ...(references !== undefined && references.length > 0 && { references }),
+        ...attachmentsField(attachments),
+        // 被圖片額度省略的附件位置，整份日誌到 `throughSeq` 的最終狀態。
+        ...(omittedAttachments !== undefined &&
+          omittedAttachments.length > 0 && { omittedAttachments }),
+        ...mentionField(mention),
+      }),
+      messagesFrame(time, {
+        event: 'content-block-delta',
+        id: key,
+        delta: { type: 'text-delta', text },
+      }),
+      ...(open ? [] : [messagesFrame(time, { event: 'message-finish', id: key })]),
+    ];
+  }
   return [
-    frame('messages', startTime, {
+    messagesFrame(startTime, {
       event: 'message-start',
       role,
-      ...ids,
+      run_id: key,
       ...(messageId !== undefined && { id: messageId }),
-      ...(references !== undefined && references.length > 0 && { references }),
-      ...attachmentsField(attachments),
-      // 被圖片額度省略的附件位置，整份日誌到 `throughSeq` 的最終狀態。
-      ...(omittedAttachments !== undefined &&
-        omittedAttachments.length > 0 && { omittedAttachments }),
-      ...mentionField(mention),
     }),
     ...(reasoning === ''
       ? []
       : [
-          frame('messages', time, {
+          messagesFrame(time, {
             event: 'content-block-delta',
-            index: 1,
+            run_id: key,
             delta: { type: 'reasoning-delta', reasoning },
-            ...ids,
           }),
         ]),
-    frame('messages', time, {
+    messagesFrame(time, {
       event: 'content-block-delta',
-      index: 0,
+      run_id: key,
       delta: { type: 'text-delta', text },
-      ...ids,
     }),
-    ...(open ? [] : [frame('messages', time, { event: 'message-finish', reason: 'stop', ...ids })]),
+    ...(open ? [] : [messagesFrame(time, { event: 'message-finish', run_id: key })]),
   ];
 }
 
@@ -866,7 +916,7 @@ export function historyFrames(
     readonly list: SessionEventMap['todo/write']['todos'];
   } | null = null;
 
-  const close = (time: number, data: Record<string, unknown>) => {
+  const close = (time: number, data: RootLifecycle) => {
     frames.push(lifecycle(time, data));
     interrupted = false;
     suspended = false;
@@ -889,27 +939,9 @@ export function historyFrames(
         // 上一輪沒收尾又來一顆新的（或停在等人、人另起一輪）：沒有更準的資訊，照舊檔在 `session/end-seed` 的收法當正常完成收掉。
         if (turnOpen || suspended) close(event.time, { event: 'completed' });
         frames.push(lifecycle(event.time, { event: 'running' }));
-        if (event.data.kind === 'subagent-settled') {
-          frames.push(
-            customFrame(
-              event.time,
-              settleNoticeData(`history-${event.seq}`, event.data.reason, event.data.cause),
-            ),
-          );
-        }
-        // 子代理寫來的話叫醒的一輪：即時由 `claimed` 長「某某說」，歷史照即時。
-        if (event.data.kind === 'agent-message') {
-          frames.push(
-            customFrame(
-              event.time,
-              agentMessageNoticeData(
-                `history-${event.seq}`,
-                event.data.senderSessionId,
-                event.data.text,
-              ),
-            ),
-          );
-        }
+        frames.push(
+          ...noticeFrames(event, event.data, 'text' in event.data ? event.data.text : ''),
+        );
         if (event.data.kind === 'message') {
           frames.push(
             ...message(
@@ -930,32 +962,7 @@ export function historyFrames(
         }
         break;
       case 'user/message': {
-        // 輪中插進來的結算通知：即時由 `claimedNextStep` 長「通知」，歷史照即時。
-        if (event.data.source.kind === 'subagent-settled') {
-          frames.push(
-            customFrame(
-              event.time,
-              settleNoticeData(
-                `history-${event.seq}`,
-                event.data.source.reason,
-                event.data.source.cause,
-              ),
-            ),
-          );
-        }
-        // 輪中插進來的子代理的話：即時由 `claimedNextStep` 長「某某說」，歷史照即時。
-        if (event.data.source.kind === 'agent-message') {
-          frames.push(
-            customFrame(
-              event.time,
-              agentMessageNoticeData(
-                `history-${event.seq}`,
-                event.data.source.senderSessionId,
-                textOf(event.data.message),
-              ),
-            ),
-          );
-        }
+        frames.push(...noticeFrames(event, event.data.source, textOf(event.data.message)));
         // 輪中插的話：即時的畫面由 `inbox` 的 `claimedNextStep` 畫一則人的話，歷史照即時。外掛塞的不畫。
         if (isSteer(event)) {
           frames.push(
@@ -1010,7 +1017,7 @@ export function historyFrames(
       case 'tool/call':
         unsettled.set(event.data.callId, event.data.name);
         frames.push(
-          frame('tools', event.time, {
+          toolsFrame(event.time, {
             event: 'tool-started',
             tool_call_id: event.data.callId,
             tool_name: event.data.name,
@@ -1051,7 +1058,7 @@ export function historyFrames(
           ? undefined
           : toolResultFigure(toolName, event.data.message);
         frames.push(
-          frame('tools', event.time, {
+          toolsFrame(event.time, {
             event: 'tool-finished',
             tool_call_id: event.data.callId,
             failed: event.data.isError,
@@ -1138,7 +1145,7 @@ export function historyFrames(
       for (const [callId, name] of unsettled) {
         // 停在核准上的那顆不發：`tool-started` 開的卡本來就是執行中，同即時。
         if (awaitingInput.gatedTools.has(name)) continue;
-        frames.push(frame('tools', last.time, { event: 'tool-suspended', tool_call_id: callId }));
+        frames.push(toolsFrame(last.time, { event: 'tool-suspended', tool_call_id: callId }));
       }
       // 不收：那一輪在 server 上還停在那裡，畫面停在忙著，「停止」就是收回那幾顆。
     }

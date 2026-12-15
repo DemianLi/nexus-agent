@@ -417,7 +417,7 @@ curl -sS -m 5 <名單外的內部位址>                                        
   - runtime 目錄不用另外給。系統服務沒有 user session，也沒有 `XDG_RUNTIME_DIR`；實測 podman 照樣跑，runtime 檔落在 `/tmp/containers-user-<uid>` 與 `/tmp/podman-run-<uid>`（擁有者是 serve 帳號、`0700`）。
   - **不要為了這一條把 serve 帳號加進有特權的容器群組**，那會推翻第 1 條。請用 rootless 的執行環境。
 - **容器的數量**：serve 上一列 stdio 的 MCP 就是一個容器，不管開了幾條對話。對話被逐出或關掉時不收它，serve 收掉時才收。
-  改了那一列的設定，新對話會連到新的一份，開著的對話照舊用舊的；舊的一份留到重啟（〈plugin 清單〉的 MCP 連線那一條）。
+  改了那一列的設定：組合模式開著（Linux 出貨）時要重起 serve 才連到新的一份，重起之前新對話照舊連啟動時那一份；組合模式關著時新對話會連到新的一份，開著的對話照舊用舊的，舊的一份留到重啟（〈plugin 清單〉的 MCP 連線那一條）。
 - **必要的一步**：同一台 server 由所有使用者共用一條連線，server 記在連線上的狀態會跨人共用。接上之前，先確認那台 server 沒有連線層級的狀態；有的話，自己把 server 隔開。
 
 另一個帳號的形狀：`command: sudo`，`args: ['-n', '-u', '<server 專屬帳號>', '<server 的絕對路徑>']`。
@@ -1969,7 +1969,7 @@ nexus-agent serve --process-model single
 - `composition`（布林，schema 預設 `false`，出貨清單寫 `true`）：`true` 時啟動器在監督行程旁邊找 `nexus-composition`，給監督行程帶 `--composition`，每條對話起一對（組合行程加葉子）；旁邊沒有這一支就拒起。**關著（省略也是關）時給監督行程的命令列與沒有這個鍵時逐字相同。**只在 `per-thread` 下有作用。離線包帶 `nexus-composition`（`native/`）。
   - 開著而且啟動器解得出會話日誌根時，會話日誌由組合行程寫（[#2571](https://github.com/DemianLi/nexus-agent/issues/2571)）：讀、續接與舊版遷移照舊在對話行程，磁碟上的位元組相同。併批窗口固定 10 ms，`session-persistence` 的 `windowMs` 這時不生效。組合行程不在了，這條對話之後的事件寫不進去。
   - 開著時，`contract: 'v2'` 的列（出貨的函式插件都是）不經 Cordis，而是核心掛在葉子上（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：啟動器把一棵沒有列、只寫了宿主提供哪些服務的期望樹寫成 harness home 的 `composition-tree.json`，給組合行程 `--tree <檔>`，給對話行程 `--kernel`；這些列由 serve 每次讀清單時整份經葉子對組合行程的 `tree` 呼叫送去，組合行程用內核的 `commit` 提交（先掛後卸，候選不健康就整次被拒），回覆在提交結束才送。每一列帶清單上的 `config`；整次被拒時這幾列判成掉了（掉在 `apply`，訊息是內核給的原因），記不記 `failed` 照〈被拒絕、掛不上、自己停用也進紀錄〉的規則。沒有 `manifest` 的插件照舊走相容層。宿主提供的服務是 `tools`、`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`、`projections`、`skillSources`、`commands`、`memory`：期望樹檔的 `host` 列這九項；清單掛著落盤時另有 `sessionDurability`，不寫進檔，由 `tree` 每次帶上。v2 的列拿到的這些 handle 都接在對話行程自己持有的物件上：讀的方法取 `LeafTree.hostService`，登記的方法經 `LeafTree.adoptKernel*`，登記者是那一列；這個模式的對話行程不建 Cordis 的 `Context` 與插件樹，不是 `v2` 的函式插件列判成掉了。組合行程收尾（stdin 讀到 EOF 或 SIGTERM）時，葉子還連著就先對它發 `dispose`、等回報，最多 5 秒；監督行程只在葉子已經不在時才關組合行程的 stdin，所以經監督行程收尾時沒有東西要卸。私有根孤兒暫存的背景清掃在這個模式下登記在 serve 自己的收尾清單上，不掛在 Cordis 的 effect 上。
-  - 開著時，MCP 由組合行程代發（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，細節見 `docs/host-mcp.md`〈組合行程代發〉）：啟動器把清單上的 MCP 列寫進宿主清單 `mcp` 那一列的 `servers` 表，對話行程送出去的只有名字，宿主照表連、自己讀憑證。**憑證只取受管憑證檔**（`<home>/.credentials.yaml`，格式見〈金鑰放哪裡〉），不讀啟動環境與 `.env`：沒寫進受管檔的憑證，那一個 server 連不上，錯誤指名那把憑證。stdio 的 server 由宿主照表包守衛或沙箱起（見 `host-mcp.md`〈stdio 的包裝〉）。
+  - 開著時，MCP 由組合行程代發（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，細節見 `docs/host-mcp.md`〈組合行程代發〉）：啟動器把清單上的 MCP 列寫進宿主清單 `mcp` 那一列的 `servers` 表，對話行程送出去的只有名字，宿主照表連、自己讀憑證。**憑證只取受管憑證檔**（`<home>/.credentials.yaml`，格式見〈金鑰放哪裡〉），不讀啟動環境與 `.env`：沒寫進受管檔的憑證，那一個 server 連不上，錯誤指名那把憑證。stdio 的 server 由宿主照表包守衛或沙箱起（見 `host-mcp.md`〈stdio 的包裝〉）。**表在每次啟動 `serve` 時照當下的清單（含變更紀錄）寫一次，宿主只在起來時讀**（見〈宿主 `nexus-host`〉的插件清單那一條）：執行期用 `plugin config set` 或寫入口改了 MCP 那一列的設定，新對話照舊連啟動時那一份，要重起 `serve` 才連到新的一份（[#4160](https://github.com/DemianLi/nexus-agent/issues/4160)）。
 - `startTimeoutMs`（毫秒，非負整數，`0` 不判）交給監督行程的 `--start-timeout-ms`：對話行程從起行程到它回 `ready` 的上限，已指派 thread 與預熱池裡的都算；逾時被殺，那條 thread 的前台請求回「對話行程沒起來（stalled）」。**省略就不傳旗標，用監督行程的預設（30000），行為與沒有這個鍵時相同。**只在 `per-thread` 下有作用。
   成對的（組合行程加葉子）從起到讀到組合行程的 `ready` 算一筆，補葉子時另算一筆，過了就整對收、`down` 帶 `stalled`；`composition` 關著時是不成對的，從 spawn 到讀到對話行程自己的 `ready` 算一筆，預熱池裡的也算，過了殺它；已指派的回 `down(stalled)`，預熱池的沒有 thread、不回 `down`，之後照預熱池的退避再補：從退避起點（`--front-restart-ms` 與 100 毫秒的較大者）起、每失敗一次加倍、最多 30 秒。距上一次預熱失敗至少 60 秒，或這個預熱行程到過 `ready`、活過 60 秒才死，等待就回到起點；看的是失敗的時間，不看有沒有行程被指派走。永不 `ready` 的預熱行程每次要活到逾時才死，預設 30 秒，所以等待長到 30 秒那一輪之後會回到起點重來，補的間隔仍至少隔一個逾時。旗標小於 100 毫秒（含 0）時退避起點是 100 毫秒，前台重起的間隔仍是旗標本身。`startTimeoutMs` 的預設 30000 是跟 `--host-ready-timeout-ms` 取同一個值；依據是 CI 兩輪共 40 個樣本，冷起動 1.4–2.3 秒（最大 2274 ms）。量的是跑原始碼的對話行程，不含外掛與 MCP，也不是客戶主機，所以只說 30 秒對這個量測有餘裕，不是對任何部署都夠（細節見 [#2852](https://github.com/DemianLi/nexus-agent/issues/2852)）。
 - **名額滿時先收預熱的行程**：要騰名額時，有拿得到的預熱行程就先收掉它，沒有才逐出閒置的對話，兩者都沒有才回名額已滿；成對（組合行程加葉子）時，沒有葉子的組合行程又排在預熱的前面收。收預熱的不算預熱失敗。
@@ -1991,6 +1991,11 @@ nexus-agent serve --process-model single
     監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-landlock","abi":3,"status":"partial"}`（沒有 Landlock 是 `"abi":0,"status":"none"`）。解析監督行程稽核的腳本要放過這一種 `event`。
   - 寫根有一個打不開（例如起動後被刪掉），新的對話行程起不來（稽核的 `error` 是「對話行程的 Landlock 規則建不起來」），不會不設限地照起。
   - 各對話在核心層還沒分開：對話行程寫得到別條對話的私有根（行程內的圍堵仍分開），`single` 與 CLI 沒有這一層。
+- **記憶體不夠時核心先殺對話行程**（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)）：監督行程起每個對話行程（成對時是葉子，預熱的與補起的都算）時，在 exec 之前、上 Landlock 之前把它的 `oom_score_adj` 調到 800；監督行程、宿主、前台與組合行程不動，照 serve 的。
+  核心挑要殺的行程時，分數約是「RSS 佔記憶體的千分比」加 `oom_score_adj`，所以主機或容器記憶體不夠時先死的是一條對話（對話之間吃最多的那條先死），不是讓所有對話一起斷的監督行程、宿主或前台；沒調過的行程要佔掉八成以上的記憶體才會排到對話行程前面。對話行程起的工具子行程繼承這個值，跟著它的對話一起先被挑。
+  - 部署方自己對 serve 調了 `oom_score_adj`（例如 systemd 的 `OOMScoreAdjust=`）：對話行程設成 800，不是相加；部署方的值已經是 800 以上時，對話行程照繼承的值，不往下調。監督行程、宿主、前台與組合行程照部署方的值。
+  - 寫不進去（例如 `/proc` 沒掛）時對話行程**照起**，起動時多一行「對話行程：oom_score_adj 寫不進去（errno 2），記憶體不夠時核心不會先挑對話行程，照起」，
+    監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-oom-score-adj","errno":2}`。解析監督行程稽核的腳本要放過這一種 `event`。
 - `thread-capacity` 的 `idleEvictAfterMs` 交給監督行程：對話行程閒置這麼久就收掉（`0` 不收）。
   只讀打開（開了 thread 沒講話、看歷史、附件）的行程閒置 5 分鐘就收，不吃這一格，名額滿時閒置的只讀行程也先收；開著的下行不算閒置，最後一條下行關掉時前台請監督行程先收，行程一回報閒置（約 1 秒內）就收，不等 5 分鐘。落盤那一列關掉或設定驗不過（對話只在記憶體裡）時，啟動器交給監督行程的是 `0`（不照時間收），記憶體裡有對話內容的行程也不回報閒置：不照時間收，名額滿時也不挑它（收掉的行程不留日誌，同 `single` 沒落盤時不逐出），名額滿又沒有別的可收時新對話開不起來；只讀打開、還沒有內容的照上面的時間收。`maxThreads` 在 `per-thread` 下不管用：
   同時活著的對話行程數由監督行程照記憶體上限算（含一個預熱的空行程）。
@@ -2163,6 +2168,25 @@ nexus-agent serve --process-model single
   | 71     | 20 秒內連不上橋（暫定值），對話行程自己結束；沒有橋就沒有 `attach`，這一對廢了 |
 
 - **已知限制**：橋斷到結束之間，這個對話行程在監督行程眼中仍是活的、仍佔名額；`stopAdmission` 之後進來的新一輪被拒，前台回 `server_closing`（web 照既有的 `SERVER_CLOSING_TEXT` 顯示「伺服器正在重新啟動，這次沒有送出。請稍後再送一次。」），使用者的那個請求失敗，不會被分到別的對話行程。分流在監督行程與組合行程那一側（[#2878](https://github.com/DemianLi/nexus-agent/issues/2878)）。被拒時前台拿到什麼是讀碼的結論，沒有實跑。
+
+### 插件樹的時限：整棵樹一個上限
+
+**只在組合模式適用**（per-thread 的 `composition: true`、CLI 的 `--composition`）。[#4155](https://github.com/DemianLi/nexus-agent/issues/4155)。
+
+- **怎麼算**：組合行程第一次填樹（一個組合行程只有這一次）、或內核接受了一則 `tree`（葉子啟動時送的整份列，或 serve 重讀清單送來的）時起算，到整棵樹收斂為止：每一列都掛好、掛不上、自己停用、被封住或停在等依賴的服務，舊列都收完，而且沒有 `tree` 還在提交。時限到之前又收到新的 `tree`，從新的那一則重新起算。上限 **30 秒**，是內核 `Limits` 的 `tree` 欄位，沒有設定鍵或環境變數可以改。30 秒要大於單列 `apply` 上限（10 秒）加 `dispose` 上限（10 秒）：一次換樹最壞是一列新的先掛、舊的再卸，各自用滿自己的時限是 20 秒，整棵樹的時限不能比它們先響；多出的 10 秒留給其他列與橋上的來回。沒有量過真實部署的收斂時間分布。
+- **逾時時記什麼**：組合行程的 stderr 先記一行卡住的樹，再記殺葉子那一行：
+
+  ```text
+  nexus-composition: 內核：整棵樹 30001 毫秒還沒收斂，卡住 1 列：echo（Loading，effect [leaf-row]，登記位置 [@nexus/plugin-echo/src/index.ts:12、@nexus/plugin-echo/src/index.ts:20]，卡住的邊 []）
+  nexus-composition: 內核要殺世代 1 的葉子（整棵樹逾時），斷橋
+  ```
+
+  每一列是 `<插件名>（<健康狀態>，effect [<標籤>]，登記位置 [<位置>]，卡住的邊 [<缺的服務>]）`，多列之間用「；」隔開。登記位置是套件名加套件內的相對路徑與行號，按列在內核裡的名字（清單上的列 id）取：插件宣告 manifest 的那一行取最新一則 `tree` 裡那一列帶的，登記收尾（`defer`）的那幾行取這個名字最近一則葉子回報帶的。換樹時同一個列 id 的新列還沒回報過，顯示的是舊列上一則回報的位置；最近一則回報沒帶位置，這一段就沒有收尾的位置。跑的是建置過的 `lib/` 時，路徑與行號是建置產物的，不是原始碼的。不含主機上的絕對路徑。
+- **使用者看到什麼**：斷橋之後照上面〈橋斷了，對話行程自己結束〉：對話行程停收新一輪、閒了就以 70 結束，這條 thread 的前台收到 `down`（死因 `crash`）。之後分兩種（讀監督行程 `on_leaf_gone` 的結論，沒有實跑）：
+  - 第一次填樹就逾時：組合行程要等整棵樹收斂才回 `bound`，這時還沒回，監督行程把組合行程一起收掉；這條對話的下一則訊息起新的一對。
+  - 之後換樹（serve 重讀清單送 `tree`）逾時：已經回過 `bound`，組合行程留著；下一則訊息由監督行程補一個葉子，葉子啟動時自己送整份 `tree`，時限從內核接受那一則起算。
+
+  兩種情形卡住的插件都沒有改，下一次填樹多半一樣卡住，要從 stderr 那一行找出是哪一列、哪一個收尾沒有回來。
 
 ### CLI 的行程模型：`--composition`
 
@@ -2352,31 +2376,47 @@ sudo systemctl stop nexus-agent; systemctl status nexus-agent    # inactive (dea
 - 基底映像要有 glibc 2.28 以上。
 - 基底映像的 Node 要是 22.19 以上的 22.x，或 24 以上。
 - `node:22-bookworm-slim` 符合。
-- tar.gz 帶監督行程、宿主與組合行程（`native/`，[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)），serve 出貨走 `per-thread` 加組合模式（見〈行程模型：`single` 與 `per-thread`〉）。
-- 出貨模式（`per-thread` 加組合模式）在 Docker 裡還沒驗過，所以下面範例的 `CMD` 明寫 `--process-model single`；要在容器裡試 `per-thread`，拿掉這兩個參數。
-- 沙箱 spawner 要用 Landlock 與 seccomp。
-- Docker 預設的 seccomp 設定不用改。
-- 在 Docker 28、核心有開 Landlock 的 x86-64 主機上，沙箱是完整強制。
+- tar.gz 帶監督行程、宿主與組合行程（`native/`，[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)），容器裡照出貨走 `per-thread` 加組合模式（見〈行程模型：`single` 與 `per-thread`〉）。
+- 用映像的 uid 10001、Docker 預設的 seccomp 與 capability 跑。
+- 不加 `--privileged`、`--cap-add`、`--security-opt seccomp=unconfined`，也不改用 root。
+- 沙箱 spawner 要用 Landlock 與 seccomp，對話行程要用 Landlock。
 - Landlock 看的是宿主的核心。
 - 要在宿主上看 `/sys/kernel/security/lsm`，容器裡沒有這個檔。
-- spawner 起不來時，serve 照樣起得來。
-- 這時 grep、glob 與改動卡的 git 會跑不了。
-- 日誌會寫「沙箱：spawner 起不來」和原因。
-- 部署後先看這一行。
+- spawner 起不來或沒有 Landlock 時，serve 照樣起得來。
+- 沒有 Landlock 時，grep、glob 與改動卡的 git 只有全權模式跑得了，非全權模式的 grep、glob 回 `SANDBOX_UNAVAILABLE`。
+- spawner 起不來時，全權模式也跑不了它們。
+- 部署前先照〈驗證沙箱〉跑一次。
+
+### 主機的支援狀態
+
+「支援」是指官方映像在那種主機的 Docker 上，用上面的預設權限跑出貨組態，〈驗證沙箱〉通過。
+
+| 主機 | 狀態 | 紀錄 |
+| --- | --- | --- |
+| Linux x86-64，核心有開 Landlock | 支援 | 每次打包的 CI（`ci.yml` 的 `packed-install`，GitHub 的 `ubuntu-latest` runner）建映像、跑〈驗證沙箱〉；runner 的 Docker 版本沒有固定 |
+| Mac（Apple 晶片），Docker Desktop，用模擬跑 `linux/amd64` | 不支援 | [#4152](https://github.com/DemianLi/nexus-agent/issues/4152)：〈驗證沙箱〉不通過：spawner 裝不上 seccomp 過濾器，對話行程那一行報沒有 Landlock |
+| Windows，Docker Desktop（WSL2） | 還沒驗過 | [#4152](https://github.com/DemianLi/nexus-agent/issues/4152) |
+
+- 還沒驗過的主機，先跑〈驗證沙箱〉，看結果再決定。
+- Apple 晶片的 Mac 模擬 `linux/amd64` 只實測過一次，環境是 Docker Desktop，server 29.9.3。
+  - 那一次 spawner 裝 seccomp 過濾器拿到 `Invalid argument`，起不來；對話行程那一行報沒有 Landlock。
+  - 這時 serve 照樣起得來，但非全權的 grep、glob 回 `SANDBOX_UNAVAILABLE`，全權模式也跑不了它們。
+  - 原因還沒定。
+- `linux/arm64` 的映像還沒有，見 [#4175](https://github.com/DemianLi/nexus-agent/issues/4175)。
 
 ### 建映像
 
 先照〈核對安裝內容〉核對 tar.gz 的 sha256，再放進建置目錄。
-下面以 0.6.5 為例，換成你要裝的版本。
 
 ```dockerfile
 FROM node:22-bookworm-slim
+ARG NEXUS_VERSION=0.6.5
 RUN useradd --system --uid 10001 --home-dir /var/lib/nexus-agent --shell /usr/sbin/nologin nexus-agent \
  && install -d -m 0700 -o nexus-agent -g nexus-agent /var/lib/nexus-agent \
  && install -d -m 0755 -o nexus-agent -g nexus-agent /srv/nexus-agent/workspace \
  && install -d -m 0755 /etc/nexus-agent
-ADD nexus-agent-0.6.5-linux-x64.tar.gz /opt/nexus-agent/
-RUN ln -s /opt/nexus-agent/nexus-agent-0.6.5-linux-x64 /opt/nexus-agent/current \
+ADD nexus-agent-${NEXUS_VERSION}-linux-x64.tar.gz /opt/nexus-agent/
+RUN ln -s /opt/nexus-agent/nexus-agent-${NEXUS_VERSION}-linux-x64 /opt/nexus-agent/current \
  && chown -R root:root /opt/nexus-agent \
  && chmod -R go-w /opt/nexus-agent
 USER nexus-agent
@@ -2384,11 +2424,13 @@ ENV NEXUS_AGENT_HOME=/var/lib/nexus-agent
 WORKDIR /var/lib/nexus-agent
 EXPOSE 8787
 ENTRYPOINT ["node", "--max-old-space-size=2867", "/opt/nexus-agent/current/lib/serve.js"]
-CMD ["--workspace", "/srv/nexus-agent/workspace", "--port", "8787", "--process-model", "single"]
+CMD ["--workspace", "/srv/nexus-agent/workspace", "--port", "8787"]
 ```
 
+下面以 0.6.5 為例，`NEXUS_VERSION` 換成你要裝的版本：
+
 ```bash
-docker build --platform linux/amd64 -t nexus-agent:0.6.5 .
+docker build --platform linux/amd64 --build-arg NEXUS_VERSION=0.6.5 -t nexus-agent:0.6.5 .
 ```
 
 - `ADD` 會自己解開 tar.gz。
@@ -2398,6 +2440,41 @@ docker build --platform linux/amd64 -t nexus-agent:0.6.5 .
 - `ADD` 解開的檔案保留 tar.gz 裡的擁有者，所以要改成 root。
 - 安裝目錄對 serve 的帳號要唯讀。
 - serve 用 uid 10001 跑，不用 root。
+
+### 驗證沙箱
+
+建好映像、還沒部署之前，在要部署的那台主機上跑：
+
+```bash
+docker run --rm --init --entrypoint node nexus-agent:0.6.5 /opt/nexus-agent/current/lib/docker-check.js
+```
+
+- Linux、Mac、Windows 都是這一行，主機只要有 docker。
+- 用的是同一個映像、同一組預設權限，不掛 volume，不碰正式容器的資料。
+- 它在容器裡的暫存目錄起一台 serve，走出貨組態。
+- 通過時只印一行「通過」，結束碼 0。
+- 不通過時印「不通過」和每條原因，結束碼 1。
+
+它查五件事：
+
+- 啟動日誌的沙箱那一行是「沙箱：Landlock ABI N，完整強制」。
+- 對話行程那一行是「寫入受 Landlock 限制」。
+- 用內建的腳本模型跑一輪：寫一個檔，再用 grep 搜到它。
+- 組合行程、宿主、前台、對話行程都在跑，對話行程上了 `no_new_privs`。
+- 非全權模式起的工具讀不到讀根以外的檔，全權模式讀得到同一個檔。
+
+沙箱不完整時，原因的第一條長這樣：
+
+- `沙箱那一行不是完整強制：沙箱：這台主機沒有 Landlock，grep、glob 與改動卡的 git 只有 danger-full-access 跑得了`
+- `沙箱那一行不是完整強制：沙箱：Landlock ABI 3，只有部分強制（完整強制要 ABI 6）`
+
+怎麼處理：
+
+- 「沒有 Landlock」：宿主的核心沒開 Landlock，或 Docker 的 seccomp 設定擋了它。在宿主上看 `/sys/kernel/security/lsm` 有沒有 `landlock`，再確認沒有用自訂的 seccomp 設定。
+- 「只有部分強制」：宿主核心的 Landlock 版本太舊，要升級核心。
+- 「spawner 起不來」：照〈驗證沙箱〉輸出上方 `沙箱 spawner 起不來：…` 寫的原因查。
+  - 原因是 `seccomp: Invalid argument`，而且主機是 Apple 晶片的 Mac：見〈主機的支援狀態〉，模擬 `linux/amd64` 時不支援。
+- 不要為了通過加 `--privileged`、`--cap-add` 或 `seccomp=unconfined`。
 
 ### 對外連線
 
@@ -2421,7 +2498,7 @@ docker run -d --name nexus-agent --init --restart on-failure \
   -v nexus-workspace:/srv/nexus-agent/workspace \
   -v /etc/nexus-agent/tls:/etc/nexus-agent/tls:ro \
   nexus-agent:0.6.5 \
-  --workspace /srv/nexus-agent/workspace --port 8787 --process-model single \
+  --workspace /srv/nexus-agent/workspace --port 8787 \
   --host 172.30.65.10 \
   --tls-cert /etc/nexus-agent/tls/cert.pem --tls-key /etc/nexus-agent/tls/key.pem \
   --trusted-host nexus.example.internal:8787
@@ -2434,7 +2511,7 @@ docker run -d --name nexus-agent --init --restart on-failure \
 - 換憑證要重啟容器。
 - 要加 `--init`。
 - 加了 `--init`，`docker stop` 幾秒內就會停好。
-- 在 `docker run` 後面給參數會蓋掉映像的 `CMD`，所以這裡也明寫 `--process-model single`（理由見〈先知道的限制〉）。
+- 在 `docker run` 後面給參數會蓋掉映像的 `CMD`，所以 `--workspace` 與 `--port` 要再寫一次。
 
 ### 接真實模型
 
@@ -2490,7 +2567,8 @@ docker exec -it nexus-agent node /opt/nexus-agent/current/lib/account-cli.js add
 - 從容器外打 `/livez` 要回 200，`/readyz` 要回 `ok`。
 - 日誌裡找「沙箱」那一行。
 - 正常的是「沙箱：Landlock ABI 6，完整強制」。
-- 看到「spawner 起不來」，照它寫的原因查。
+- 對話行程那一行正常的是「對話行程：寫入受 Landlock 限制（ABI 6），只准寫進寫根」。
+- 不是這兩行時，照〈驗證沙箱〉的「怎麼處理」查。
 - 用第一個帳號登入一次。
 
 ## 升級與回滾
@@ -3029,7 +3107,9 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   `config` 寫 `failOnStartupError: true`（掉了之後照上一條，到重啟或改了那一列為止不再連），見
   [`harness/packages/nexus-plugin-mcp/README.md`](../harness/packages/nexus-plugin-mcp/README.md)。
 - **`serve` 上一列 MCP 整台一份連線**（[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)，照 dsh 的全域實例）：一列 stdio
-  的 MCP 就是一個子行程，不管開了幾條對話；對話被逐出或關掉不收它，`serve` 收掉才收。改了那一列的設定，新對話連到新的一份、
+  的 MCP 就是一個子行程，不管開了幾條對話；對話被逐出或關掉不收它，`serve` 收掉才收。改了那一列的設定，
+  **組合模式開著（Linux 出貨）時要重起 `serve` 才連到新的一份**：宿主照 `serve` 起來時寫的 `servers` 表連，重起之前新對話照舊連啟動時那一份
+  （見〈行程模型：`single` 與 `per-thread`〉的 `composition`）。組合模式關著時新對話連到新的一份、
   開著的照舊用舊的，**舊的一份留到重啟**——重啟之前出現過幾種設定，最多就有幾個子行程（只改 `approval` 不算）。掉線重連的進度記在
   伺服器日誌的 `mcp` logger，本文是 `mcp-client(<serverName>): …`，不再掛在哪一條對話底下。**前提**：同一台 server 由所有使用者
   共用一條連線，server 記在連線上的狀態會跨人共用；接 server 之前確認它沒有連線級的狀態，或自己隔開。升上來之前的行為見升級指南
@@ -3163,7 +3243,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 | `thread-title-llm`          | `--live` 時由模型依第一句話產生會話標題                                                                                        | 有（五格，另有選配的 `modelId`） | 關得掉（＝只剩退回標題） |
 | `thread-search`             | 按內容搜尋以前的會話（側欄的搜尋框）；**出廠不開**                                                                             | 有（一格）                       | 關得掉（＝搜尋一律失敗） |
 | `session-reference`         | 引用別的會話：一則訊息最多引幾條、候選清單上限、每條來源最多留幾個位元組（照模型窗口算）；**出廠 3 條、候選 50、窗口的 10%**，見〈引用別的會話〉 | 有（四格，`maxReferenceBytes` 選配） | **關不掉**               |
-| `thread-capacity`           | serve 行程裡最多同時有幾條 thread，與閒置的 thread 多久之後撤出記憶體；**出廠開著**（500 條、2 小時）                           | 有（兩格）                       | **關不掉**               |
+| `thread-capacity`           | `single` 下 serve 行程裡最多同時有幾條 thread（`per-thread` 下名額由監督行程照記憶體算，不吃這一格），與閒置的 thread 多久之後撤出記憶體（兩種模式都生效）；**出廠開著**（500 條、2 小時） | 有（兩格）                       | **關不掉**               |
 | `downlink`                  | 下行串流的心跳間隔、每條下行線排著等送的位元組上限（**出廠開著**）、瀏覽器 WebSocket 的壓縮（出廠關） | 有（三格）                       | **關不掉**               |
 | `logger-console`            | 伺服器日誌的等級門檻與格式（文字／一行一筆 JSON）；**只有 `serve` 載**，見〈伺服器日誌的等級與格式〉；**出廠 info、文字**           | 有（五格）                       | **關不掉**               |
 | `attachment-images`         | 圖片轉碼（落盤前規範化）同時最多幾張；**只有 `serve` 載**；**出廠 2**（1 到 8），見〈送出時帶附件〉                                | 有（一格）                       | **關不掉**               |
@@ -3591,7 +3671,11 @@ thread 的第一句打了字的話開跑、主回覆的第一次模型呼叫送�
   - **兩個來源各講各的**：文案寫明是哪一個觸發——`記憶體用量（cgroup v2 /）…` 是容器或主機，`V8 heap 用量（V8 heap_size_limit）…` 是 heap。「cgroup 60%、heap 90%」響的是 heap。**越過與恢復各算各的**：每個來源一份狀態，只跟自己比；cgroup 降到 70% 以下就講 cgroup 已恢復，不等 heap。兩個都超過時是兩行（修法不同，所以分開講）。heap 這一行的現況：`heapUsed` 隨老生代 GC 起伏，在合成負載下範圍有 20 多個百分點，遠大於 5 個百分點的遲滯；常態落在門檻附近的 heap 會輪流響「警告」與「已恢復」，每次越過一行、只寫日誌。出廠 systemd 範本把上限設成 `MemoryMax` 的 70%（`--max-old-space-size`），警告的分母就是那個旗標算出來的 `heap_size_limit`；取值與實測見〈用 systemd 常駐〉的〈記憶體上限〉那一條（[#1767](https://github.com/DemianLi/nexus-agent/issues/1767)）。
   - **`memory.current` 會高估**：它含 page cache，沒有扣 `inactive_file`（照拍板）。#1490 在 1g 容器實測高於行程 RSS 約 28 MiB、4g 約 170 MiB。長期跑下來 page cache 會把讀數推高後停在高處，警告響一次之後可能一直不恢復；因為只在越過時講一次，代價只有那一行日誌。
   - **講幾次**：**嚴格超過**門檻講一次，之後不重複；降到「門檻 − 5」**以下**（嚴格小於）才講一次「已恢復」。在門檻附近來回不會洗版。
-  - **警告長這樣**（固定前綴 `[記憶體]`，只寫 serve 日誌）：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread（上限 500）。下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；門檻是 memory-gauge 那一列的 warnAtPercent。`
+  - **警告長這樣**（固定前綴 `[記憶體]`，只寫 serve 日誌；下一步照行程模型分兩種，`memory-pressure.ts` 的 `SINGLE_NEXT_STEP`、`PER_THREAD_NEXT_STEP` 與 heap 來源的 `perThreadNextStep`）：
+    - `single`：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread（上限 500）。下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；門檻是 memory-gauge 那一列的 warnAtPercent。`
+    - `per-thread`（出貨）：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread。下一步：縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads；門檻是 memory-gauge 那一列的 warnAtPercent。`
+    - `per-thread` 的 heap 那一行（前台與對話行程各量各自的 heap）：`[記憶體] 警告：V8 heap 用量（V8 heap_size_limit）90.0%，超過門檻 75%（900.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread。下一步：調高 --max-old-space-size（per-thread 下前台與每個對話行程各有自己的 heap 上限，與 systemd 的 MemoryMax 成對，改了要重啟 serve）；idleEvictAfterMs 與 maxThreads 動不到這個行程自己的 heap；門檻是 memory-gauge 那一列的 warnAtPercent。`（對話行程那一行不寫「serve 現在有 … 條 thread」。）
+      `per-thread` 下哪個行程講哪一行：前台兩個來源都看；每個對話行程只看 heap（cgroup 是前台與它們共用的一個，前台講了，不重複），讀數那一行各行程照寫。前台現在幾條 thread 數的是監督行程講過還活著的對話行程，不寫「上限」，因為 `maxThreads` 在 `per-thread` 下不管用（`serve-run.ts:2711-2715` 傳給 `memory-pressure.ts:223-242` 的 `pressureServeShape`，與 `opsMetrics` 的 `:1778` 同一個來源）。`--max-old-space-size` 會原樣帶給前台與每個對話行程，見〈用 systemd 常駐〉〈記憶體上限〉。
   - **讀不到就不判斷、不警告，也不當成 0%**：容器與主機兩邊都讀不到時（heap 來源各算各的，見上），講一次原因，之後不重複；不可讀期間狀態保持不變（讀不到不算恢復），回來時接續。從可讀變成不可讀才再講一次。
   - **只警告，不做任何動作**：不拒收、不逐出、不下架。web 看不到這一行（等管理員身分，[#1428](https://github.com/DemianLi/nexus-agent/issues/1428)）。
   - **偏離 dsh（登記，理由 2：產品需求超出 dsh）**：dsh（`687f282e`）沒有執行期記憶體監看；heap 上限這個量取自 dsh 的 `scripts/run-memory-pressure-bench.ts:114-115`（`getHeapStatistics().heap_size_limit` 當一級量測值），拿它來警告是我們的；「讀不到就不警告」借 dsh 終端回收的形狀（`packages/api/terminal-controller/src/retention.ts:119`、`:122`：檢查失敗記成 `state: 'unknown'`、不是 `idle` 就不收）。

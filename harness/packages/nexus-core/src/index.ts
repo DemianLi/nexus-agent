@@ -957,7 +957,6 @@ export {
 export { forkBoundaryOf } from './fork-boundary.js';
 export {
   currentTurnStart,
-  openTurnStart,
   hasUnansweredInterrupt,
   assertSessionEventEnvelope,
   boundContextSummary,

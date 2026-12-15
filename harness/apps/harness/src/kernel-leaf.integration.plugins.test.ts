@@ -1,18 +1,10 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { loadPlugins, runApprovalGate, SessionRegistry } from '@nexus/core';
-import type { NexusPlugin, PreToolDecision } from '@nexus/core';
+import type { NexusPlugin, PreToolDecision, SessionEvent } from '@nexus/core';
 import type { FsLookupService } from '@nexus/fs';
 import { PairClient } from '@nexus/host-bridge';
 import { AGENT_INSTRUCTIONS_MIDDLEWARE_NAME } from '@nexus/plugin-agent-instructions';
@@ -84,7 +76,7 @@ import { kernelTreeDocument } from './kernel-tree.js';
 import { toAgentInvocation } from './messages.js';
 import { loadPluginConfig } from './plugin-config.js';
 import type { ScriptedChatModel, ScriptedTurn } from './scripted-model.js';
-import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
+import { settledSessionEvents } from './session-files.fixture.js';
 
 const QUESTIONS = [
   { id: 'name', question: '訪客姓名？', header: '姓名' },
@@ -124,7 +116,7 @@ interface Turn {
 interface CallContext {
   readonly paired: Paired;
   say(text: string): Promise<Turn>;
-  logText(): Promise<string>;
+  logText(needle: string): Promise<string>;
 }
 
 interface RosterEntry {
@@ -300,7 +292,7 @@ const ROSTER: readonly RosterEntry[] = [
     workspace: { 'AGENTS.md': AGENTS_TEXT },
     async call({ say, logText }) {
       await say('照規矩做事');
-      expect(await logText()).toContain(AGENTS_TEXT);
+      expect(await logText(AGENTS_TEXT)).toContain(AGENTS_TEXT);
     },
   },
   {
@@ -309,7 +301,7 @@ const ROSTER: readonly RosterEntry[] = [
     turns: [{ content: '好。' }],
     async call({ say, logText }) {
       await say('現在幾點');
-      expect(await logText()).toContain(TIME_CONTEXT_MARKER);
+      expect(await logText(TIME_CONTEXT_MARKER)).toContain(TIME_CONTEXT_MARKER);
     },
   },
   {
@@ -332,7 +324,7 @@ const ROSTER: readonly RosterEntry[] = [
       );
       expect(card?.status).toBe('done');
       expect(card?.text).toBe('Updated todo list: 1 pending, 0 in progress, 0 completed.');
-      expect(await logText()).toContain('寫報告');
+      expect(await logText('寫報告')).toContain('寫報告');
     },
   },
   {
@@ -359,7 +351,9 @@ const ROSTER: readonly RosterEntry[] = [
         (entry): entry is ToolEntry => entry.kind === 'tool' && entry.name === PRESENT_TOOL_NAME,
       );
       expect(card?.text, 'present 的結果').toBe(`Presented ${WORKSPACE_FILE}`);
-      expect(await logText()).toContain(`"files":[{"path":"${WORKSPACE_FILE}"}]`);
+      expect(await logText(`"files":[{"path":"${WORKSPACE_FILE}"}]`)).toContain(
+        `"files":[{"path":"${WORKSPACE_FILE}"}]`,
+      );
     },
   },
   {
@@ -371,7 +365,7 @@ const ROSTER: readonly RosterEntry[] = [
     workspace: { 'MEMORY.md': MEMORY_TEXT },
     async call({ say, logText }) {
       await say('照記憶做事');
-      expect(await logText()).toContain(MEMORY_TEXT);
+      expect(await logText(MEMORY_TEXT)).toContain(MEMORY_TEXT);
     },
   },
   {
@@ -393,7 +387,7 @@ const ROSTER: readonly RosterEntry[] = [
     workspace: SKILL_FILES,
     async call({ say, logText }) {
       await say(`/${SKILL_NAME}`);
-      expect(await logText()).toContain(SKILL_BODY);
+      expect(await logText(SKILL_BODY)).toContain(SKILL_BODY);
     },
   },
   {
@@ -418,16 +412,14 @@ const ROSTER: readonly RosterEntry[] = [
   },
 ];
 
-async function logTextOf(paired: Paired): Promise<string> {
-  const sessions = join(paired.home, 'sessions');
-  if (!existsSync(sessions)) return '';
-  const parts: string[] = [];
-  for (const session of await sessionsUnder(sessions)) {
-    for (const event of await closedSessionEvents(session)) {
-      parts.push(JSON.stringify(event.data));
-    }
-  }
-  return parts.join('\n');
+async function logTextOf(paired: Paired, needle: string): Promise<string> {
+  const textOf = (events: readonly SessionEvent[]): string =>
+    events.map((event) => JSON.stringify(event.data)).join('\n');
+  return textOf(
+    await settledSessionEvents(join(paired.home, 'sessions'), (events) =>
+      textOf(events).includes(needle),
+    ),
+  );
 }
 
 const opened: Paired[] = [];
@@ -478,7 +470,7 @@ describe.skipIf(BIN === undefined)(
               await events.return?.(undefined);
               return { state };
             },
-            logText: () => logTextOf(paired),
+            logText: (needle) => logTextOf(paired, needle),
           };
           await entry.call(context);
           await until(
@@ -555,12 +547,11 @@ describe.skipIf(BIN === undefined)(
         expect(refused?.error).toContain('it is not on the workspace disk');
         expect(copied?.status).toBe('done');
         expect(presented?.text).toBe(`Presented ${WORKSPACE_FILE}`);
-        const delivered: unknown[] = [];
-        for (const session of await sessionsUnder(join(paired.home, 'sessions'))) {
-          for (const event of await closedSessionEvents(session)) {
-            if (event.type === 'deliverables/presented') delivered.push(event.data.files);
-          }
-        }
+        const delivered = (
+          await settledSessionEvents(join(paired.home, 'sessions'), (events) =>
+            events.some((event) => event.type === 'deliverables/presented'),
+          )
+        ).flatMap((event) => (event.type === 'deliverables/presented' ? [event.data.files] : []));
         expect(delivered).toEqual([[{ path: WORKSPACE_FILE }]]);
       } finally {
         rmSync(workspace, { recursive: true, force: true });
@@ -622,7 +613,7 @@ describe.skipIf(BIN === undefined)(
       const state = await foldTurn(events);
       await events.return?.(undefined);
       expect(state.pendings).toEqual([]);
-      expect(await logTextOf(paired)).toContain(DELEGATED_CALLER_MESSAGE);
+      expect(await logTextOf(paired, DELEGATED_CALLER_MESSAGE)).toContain(DELEGATED_CALLER_MESSAGE);
     });
   },
 );

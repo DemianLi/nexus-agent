@@ -107,6 +107,7 @@ import type {
   WireChannel,
   WireErrorResponse,
 } from './protocol.js';
+import type { UplinkResults } from './uplink-results.js';
 import {
   QUEUE_UPDATE_METHOD,
   RUN_CANCEL_METHOD,
@@ -196,7 +197,7 @@ export interface OpenEventsOptions {
  * **agent-protocol 自己的字**（見 `commandPath` 的說明），那個不動；但這個別名是我們
  * 自己取的，讓路給同名而語意不同的那一個。
  */
-export type UplinkResult = CommandResponse | WireErrorResponse;
+export type UplinkResult<M extends RpcMethod = RpcMethod> = CommandResponse<M> | WireErrorResponse;
 
 /**
  * `slash.list` 的結果。
@@ -304,7 +305,7 @@ export interface WireClient {
        */
       readonly clientTimeZone?: string;
     },
-  ): Promise<UplinkResult>;
+  ): Promise<UplinkResult<'run.start'>>;
   /**
    * 回答**一顆**核准請求。
    *
@@ -315,14 +316,14 @@ export interface WireClient {
   inputRespond(
     threadId: string,
     params: Pick<InputRespondOne, 'namespace' | 'interrupt_id' | 'response'>,
-  ): Promise<UplinkResult>;
+  ): Promise<UplinkResult<'input.respond'>>;
   /**
    * 中止這一輪（`run.cancel`，[#276](https://github.com/DemianLi/nexus-agent/issues/276)）。
    *
    * **回的是受理回條，不等停穩**——停下來的事實走下行（root 那顆收尾的 `lifecycle` 帶
    * `aborted: true`）。沒有 run 在跑、也沒有等核准時，server 照樣受理、什麼都不做。
    */
-  runCancel(threadId: string): Promise<UplinkResult>;
+  runCancel(threadId: string): Promise<UplinkResult<'run.cancel'>>;
   /**
    * 改或刪送出佇列裡排著的一件（`queue.update`，[#637](https://github.com/DemianLi/nexus-agent/issues/637)）。
    *
@@ -334,7 +335,7 @@ export interface WireClient {
   queueUpdate(
     threadId: string,
     params: { readonly item_id: string; readonly action: QueueUpdateAction | QueueSteerAction },
-  ): Promise<UplinkResult>;
+  ): Promise<UplinkResult<'queue.update'>>;
   /**
    * 人對單一背景子代理說一句話（`subagent.send`，[#865](https://github.com/DemianLi/nexus-agent/issues/865)）。
    * 語意與錯誤碼見 `SUBAGENT_SEND_METHOD`。受理就回（成功是 `{ accepted: true }`），不等那一輪跑完。
@@ -347,12 +348,12 @@ export interface WireClient {
       /** 使用者的時區（[#1734](https://github.com/DemianLi/nexus-agent/issues/1734)），見 `SubagentSendCommand` 的 `client_time_zone`。 */
       readonly clientTimeZone?: string;
     },
-  ): Promise<UplinkResult>;
+  ): Promise<UplinkResult<'subagent.send'>>;
   /**
    * 停單一背景子代理當下那一輪，或已派出、還沒起跑的下一輪（`subagent.interrupt`）；排著的輪次暫停到下一次送話。
    * 不認得的編號、沒有可停的是被接受的 no-op。
    */
-  subagentInterrupt(threadId: string, runId: string): Promise<UplinkResult>;
+  subagentInterrupt(threadId: string, runId: string): Promise<UplinkResult<'subagent.interrupt'>>;
   /** 評一則回覆（`feedback.put`，[#278](https://github.com/DemianLi/nexus-agent/issues/278)）。 */
   feedbackPut(
     threadId: string,
@@ -993,6 +994,27 @@ function uploadWithXhr(
   });
 }
 
+/** client 送得出的上行命令。 */
+type ClientCommand =
+  | Command
+  | RunStartCommand
+  | SlashCommand
+  | SkillListCommand
+  | RunCancelCommand
+  | QueueUpdateCommand
+  | SubagentSendCommand
+  | SubagentInterruptCommand
+  | OkCommand;
+
+/** 回 `{ ok, … }` 的命令：走 `sendOkCommand`。 */
+type OkCommand =
+  | FeedbackCommand
+  | GoalPauseCommand
+  | ModelCommand
+  | PermissionCommand
+  | SubagentListCommand
+  | ThreadManagementCommand;
+
 export function createWireClient(options: WireClientOptions): WireClient {
   const base = options.baseUrl.replace(/\/+$/, '');
   const doFetch = options.fetch ?? globalThis.fetch;
@@ -1045,68 +1067,49 @@ export function createWireClient(options: WireClientOptions): WireClient {
     return getJson(`${path}${search}`, '歷史', readHistory);
   }
 
-  async function sendCommand(
+  async function sendCommand<M extends ClientCommand['method']>(
     threadId: string,
-    method: RpcMethod,
-    command:
-      | Command
-      | RunStartCommand
-      | SlashCommand
-      | SkillListCommand
-      | RunCancelCommand
-      | QueueUpdateCommand
-      | SubagentSendCommand
-      | SubagentInterruptCommand
-      | FeedbackCommand
-      | GoalPauseCommand
-      | ModelCommand
-      | PermissionCommand
-      | SubagentListCommand
-      | ThreadManagementCommand,
-  ): Promise<UplinkResult> {
+    method: M,
+    command: Extract<ClientCommand, { readonly method: M }>,
+  ): Promise<UplinkResult<M>> {
     // 路徑與封包各講一次 method，server 端不合就拒——照 dsh 的端點慣例
     // （`packages/api/gateway/src/index.ts:134`，`<namespace>/<method>`）。
     const response = await postJson(commandPath(threadId, method), command);
     if (!response.ok) {
       throw new UplinkTransportError(response.status, await response.text());
     }
-    return (await response.json()) as UplinkResult;
+    // **整條上行唯一的信任點**：JSON 進來是 `unknown`，形狀照結果表上 `M` 那一格宣告，執行期不驗（#3324 才開）。
+    // 讀它的各支自己防壞的格子（`readDescriptors`、`sendOkCommand` 的 `ok` 檢查）。
+    return (await response.json()) as UplinkResult<M>;
   }
 
   /**
    * 送一個回饋命令，把回應拆成「這條線收不了」與「命令自己的結果」。
    *
-   * 結果**只檢 `ok` 是不是布林**，其餘形狀不驗、直接 `as T`。這是**信任，不是保證**：server 那側用
-   * `successResponse` 送（參數是 `Record<string, unknown>`），送出去的值沒有在編譯期綁到這裡的 `T`
-   * （[#683](https://github.com/DemianLi/nexus-agent/issues/683)）。這裡要擋的只有「回來的根本不是回饋結果」——
+   * 結果**只檢 `ok` 是不是布林**，其餘形狀不在執行期驗：server 那側的 `successResponse` 與這裡讀的是同一張結果表
+   * （`uplink-results.ts`），兩端在編譯期綁在一起，執行期驗證在 #3324。這裡要擋的只有「回來的根本不是回饋結果」——
    * 那種時候當成收不了，不硬讀。
    */
-  async function sendFeedback<T>(
+  async function sendFeedback<M extends FeedbackCommand['method']>(
     threadId: string,
-    command: FeedbackCommand,
-  ): Promise<FeedbackOutcome<T>> {
-    return sendOkCommand<T>(threadId, command, '回饋');
+    command: Extract<FeedbackCommand, { readonly method: M }>,
+  ): Promise<FeedbackOutcome<UplinkResults[M]>> {
+    return sendOkCommand(threadId, command, '回饋');
   }
 
   /** 同 {@link sendFeedback} 的拆法，給回 `{ ok, … }` 的其他命令；`label` 只用在「看不懂」的訊息裡。 */
-  async function sendOkCommand<T>(
+  async function sendOkCommand<M extends OkCommand['method']>(
     threadId: string,
-    command:
-      | FeedbackCommand
-      | GoalPauseCommand
-      | ModelCommand
-      | PermissionCommand
-      | SubagentListCommand
-      | ThreadManagementCommand,
+    command: Extract<OkCommand, { readonly method: M }>,
     label: string,
-  ): Promise<CommandOutcome<T>> {
-    const response = await sendCommand(threadId, command.method, command);
+  ): Promise<CommandOutcome<UplinkResults[M]>> {
+    const response = await sendCommand<M>(threadId, command.method, command);
     if (response.type === 'error') return rejectedOf(response);
-    const result: unknown = response.result;
-    if (typeof (result as { ok?: unknown } | null)?.ok !== 'boolean') {
-      return { kind: 'rejected', message: `${label}的回應看不懂：${JSON.stringify(result)}` };
+    const shape: unknown = response.result;
+    if (typeof (shape as { ok?: unknown } | null)?.ok !== 'boolean') {
+      return { kind: 'rejected', message: `${label}的回應看不懂：${JSON.stringify(shape)}` };
     }
-    return { kind: 'ok', result: result as T };
+    return { kind: 'ok', result: response.result };
   }
 
   return {
@@ -1231,7 +1234,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'subagent.list',
         params: {},
       };
-      return sendOkCommand<SubagentListResult>(threadId, command, '列子代理');
+      return sendOkCommand(threadId, command, '列子代理');
     },
 
     async modelCatalog(threadId) {
@@ -1240,7 +1243,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'model.catalog',
         params: {},
       };
-      return sendOkCommand<ModelCatalogResult>(threadId, command, '模型型錄');
+      return sendOkCommand(threadId, command, '模型型錄');
     },
 
     async selectModel(threadId, selection) {
@@ -1249,7 +1252,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'model.select',
         params: selection,
       };
-      return sendOkCommand<ModelSelectResult>(threadId, command, '模型選擇');
+      return sendOkCommand(threadId, command, '模型選擇');
     },
 
     async permissionCatalog(threadId) {
@@ -1258,12 +1261,12 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'permission.catalog',
         params: {},
       };
-      return sendOkCommand<PermissionCatalogResult>(threadId, command, '權限目錄');
+      return sendOkCommand(threadId, command, '權限目錄');
     },
 
     async threadPin(threadId) {
       const command: ThreadPinCommand = { id: nextCommandId++, method: 'thread.pin', params: {} };
-      return sendOkCommand<ThreadPinResult>(threadId, command, '釘選');
+      return sendOkCommand(threadId, command, '釘選');
     },
 
     async threadUnpin(threadId) {
@@ -1272,7 +1275,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.unpin',
         params: {},
       };
-      return sendOkCommand<ThreadUnpinResult>(threadId, command, '取消釘選');
+      return sendOkCommand(threadId, command, '取消釘選');
     },
 
     async threadArchive(threadId, options) {
@@ -1282,7 +1285,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         // 省略就不放這個 key：舊的 server 與預設（不停活動）一致。
         params: options?.stopActivity === undefined ? {} : { stopActivity: options.stopActivity },
       };
-      return sendOkCommand<ThreadArchiveResult>(threadId, command, '封存');
+      return sendOkCommand(threadId, command, '封存');
     },
 
     async threadUnarchive(threadId) {
@@ -1291,7 +1294,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.unarchive',
         params: {},
       };
-      return sendOkCommand<ThreadUnarchiveResult>(threadId, command, '取消封存');
+      return sendOkCommand(threadId, command, '取消封存');
     },
 
     async threadDelete(threadId) {
@@ -1300,7 +1303,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.delete',
         params: {},
       };
-      return sendOkCommand<ThreadDeleteResult>(threadId, command, '刪除');
+      return sendOkCommand(threadId, command, '刪除');
     },
 
     async threadRestore(threadId) {
@@ -1309,7 +1312,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.restore',
         params: {},
       };
-      return sendOkCommand<ThreadRestoreResult>(threadId, command, '復原');
+      return sendOkCommand(threadId, command, '復原');
     },
 
     async deletedThreads() {
@@ -1322,7 +1325,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.rename',
         params: { title },
       };
-      return sendOkCommand<ThreadRenameResult>(threadId, command, '改名');
+      return sendOkCommand(threadId, command, '改名');
     },
 
     async threadFork(threadId, messageId) {
@@ -1331,7 +1334,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.fork',
         params: { messageId },
       };
-      return sendOkCommand<ThreadForkResult>(threadId, command, '分叉');
+      return sendOkCommand(threadId, command, '分叉');
     },
 
     async uploadFile(threadId, body, name, signal, onProgress) {
@@ -1377,7 +1380,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
     },
 
     async feedbackPut(threadId, params) {
-      return sendFeedback<FeedbackPutResult>(threadId, {
+      return sendFeedback(threadId, {
         id: nextCommandId++,
         method: 'feedback.put',
         params,
@@ -1385,7 +1388,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
     },
 
     async goalPause(threadId, params) {
-      return sendOkCommand<GoalPauseResult>(
+      return sendOkCommand(
         threadId,
         { id: nextCommandId++, method: 'goal.pause', params },
         '暫停目標',
@@ -1393,7 +1396,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
     },
 
     async feedbackDelete(threadId, params) {
-      return sendFeedback<FeedbackDeleteResult>(threadId, {
+      return sendFeedback(threadId, {
         id: nextCommandId++,
         method: 'feedback.delete',
         params,
@@ -1401,7 +1404,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
     },
 
     async feedbackList(threadId) {
-      return sendFeedback<FeedbackListResult>(threadId, {
+      return sendFeedback(threadId, {
         id: nextCommandId++,
         method: 'feedback.list',
         params: {},
@@ -1409,7 +1412,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
     },
 
     async feedbackRecord(threadId, params) {
-      return sendFeedback<FeedbackRecordResult>(threadId, {
+      return sendFeedback(threadId, {
         id: nextCommandId++,
         method: 'feedback.record',
         params,

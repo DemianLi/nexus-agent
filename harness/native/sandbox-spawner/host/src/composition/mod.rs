@@ -458,8 +458,9 @@ impl Composition {
                 say!("收尾期間又收到 SIGTERM，不等了");
                 return;
             }
-            for event in self.pair.step(Instant::now()) {
-                kernel.on_event(&mut self.pair, &event);
+            let now = Instant::now();
+            for event in self.pair.step(now) {
+                kernel.on_event(&mut self.pair, &event, now);
             }
         }
     }
@@ -585,7 +586,7 @@ impl Composition {
         let events = self.pair.step(now);
         if let Some(kernel) = self.kernel.as_mut() {
             for event in &events {
-                kernel.on_event(&mut self.pair, event);
+                kernel.on_event(&mut self.pair, event, now);
             }
             kernel.run(&mut self.pair, now);
         }

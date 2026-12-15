@@ -85,6 +85,19 @@ export type TrajectoryTurnKind =
 export type TrajectoryEnd =
   'completed' | 'aborted' | 'max-tokens' | 'max-turns' | 'interrupted' | 'blocked' | 'failed';
 
+/** `turn/end` 的 `reason.kind` 裡，對應到收尾字串的那五種。 */
+const TURN_END_KINDS = ['aborted', 'max-tokens', 'max-turns', 'interrupted', 'blocked'] as const;
+
+/**
+ * 把 `turn/end` 的 `reason` 轉成一輪的結局；不是這五種（沒帶、認不得）回 `undefined`，由讀的人補自己的退路
+ * （軌跡是 `completed`，用量表看有沒有掛著的中斷再分 `paused`／`completed`）。
+ */
+export function turnEndKindOf(reason: unknown): (typeof TURN_END_KINDS)[number] | undefined {
+  if (typeof reason !== 'object' || reason === null || Array.isArray(reason)) return undefined;
+  const kind = (reason as { readonly kind?: unknown }).kind;
+  return TURN_END_KINDS.find((known) => known === kind);
+}
+
 /** 一次重試。第一次嘗試本身沒有事件，所以 `retry` 從 1 起。 */
 export interface TrajectoryRetry {
   readonly seq: number;

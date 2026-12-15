@@ -13,12 +13,15 @@ import { leafShapeOf } from '@nexus/sdk/v2';
 import type { SessionLookupService } from '@nexus/session';
 import type { SkillSourceRegistry } from '@nexus/skills';
 
+import { markLeafInternal } from './call-site.js';
 import { KernelLeaf } from './kernel-leaf.js';
 import { handleCollectingDisposers, isV2Module } from './v2-module.js';
 import type { KernelHostService, KernelRow } from './kernel-tree.js';
 import type { AnyLeafPlugin, LeafPluginLookup, LeafReportBody } from './kernel-leaf.js';
 import type { LeafTree } from './leaf-tree.js';
 import type { RowScope } from './kernel-leaf.js';
+
+markLeafInternal(import.meta.url);
 
 export const LEAF_HANDLE_NAMES: readonly string[] = [
   'tools',

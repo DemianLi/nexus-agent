@@ -22,7 +22,15 @@ use std::time::{Duration, Instant};
 
 impl Rig {
     fn start(tag: &str, tree: Option<Value>) -> Rig {
+        Rig::start_with_tree_limit(tag, tree, None)
+    }
+
+    /// `tree_ms`：整棵樹的時限（`Limits::tree`）改成這麼多毫秒；只有 `test-hooks` 的建置認這個環境變數。
+    fn start_with_tree_limit(tag: &str, tree: Option<Value>, tree_ms: Option<u64>) -> Rig {
         let mut rig = Rig::launch("nkern", tag, "front.sock", |dir, command| {
+            if let Some(ms) = tree_ms {
+                command.env("NEXUS_COMPOSITION_TEST_TREE_MS", ms.to_string());
+            }
             if let Some(tree) = tree {
                 let path = dir.join("tree.json");
                 std::fs::write(&path, tree.to_string()).unwrap();
@@ -385,7 +393,10 @@ impl Leaf {
                 Err(err) => panic!("讀橋失敗：{err}"),
             }
         };
-        self.stream.set_read_timeout(Some(GUARD)).unwrap();
+        // 對方關掉的連線，macOS 對它設逾時回 EINVAL；那時已經讀到 EOF，不用再設。
+        if !matches!(outcome, Some(None)) {
+            self.stream.set_read_timeout(Some(GUARD)).unwrap();
+        }
         outcome
     }
 
@@ -591,6 +602,7 @@ fn a_tree_message_with_an_unknown_field_or_a_bad_row_or_host_is_refused() {
         json!({ "rows": [], "host": [{ "name": "nope", "version": "1.0.0" }] }),
         json!({ "rows": [{ "manifest": { "name": "" } }] }),
         json!({ "rows": [{ "manifest": echo_manifest(), "extra": 1 }] }),
+        json!({ "rows": [{ "manifest": echo_manifest(), "site": 1 }] }),
         json!({}),
     ] {
         let talk = leaf.tree(bad.clone(), None, Duration::from_millis(50));
@@ -724,4 +736,359 @@ fn a_provider_other_than_host_is_refused_by_the_manifest_parser() {
         panic!("provider 只認 host");
     };
     assert_eq!(code, "bad_payload");
+}
+
+const ECHO_SITE: &str = "@nexus/plugin-echo/src/index.ts:12";
+const EFFECT_SITE: &str = "@nexus/plugin-echo/src/index.ts:20";
+
+fn sited_rows(configs: &[Value]) -> Value {
+    json!({ "rows": configs.iter().map(|config| json!({ "manifest": echo_manifest(), "config": config, "site": ECHO_SITE })).collect::<Vec<_>>() })
+}
+
+fn started_with_tree_limit(tag: &str, tree_ms: u64) -> (Rig, Leaf) {
+    let mut rig = Rig::start_with_tree_limit(
+        tag,
+        Some(json!({ "host": [{ "name": "tools", "version": "2.0.0" }], "rows": [] })),
+        Some(tree_ms),
+    );
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    leaf.begin();
+    (rig, leaf)
+}
+
+impl Leaf {
+    fn tree_settling(&mut self, payload: Value) -> (Option<Result<Value, String>>, Vec<Value>) {
+        let id = self.send_call(METHOD_TREE, payload);
+        let mut held = Vec::new();
+        let mut result = None;
+        let mut wait = GUARD;
+        while let Some(message) = self.read_for(wait) {
+            match message.expect("橋斷了") {
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_APPLY => {
+                    self.answer(call, Value::Null);
+                    let mut report = encode_report(&Report {
+                        row: payload["row"].as_u64().unwrap() as u32,
+                        era: payload["era"].as_u64().unwrap(),
+                        seq: payload["seq"].as_u64().unwrap(),
+                        outcome: Outcome::Applied,
+                    });
+                    report["sites"] = json!([EFFECT_SITE]);
+                    self.send_call(METHOD_REPORT, report);
+                }
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_DISPOSE => {
+                    self.answer(call, Value::Null);
+                    held.push(payload);
+                }
+                PairMessage::Result { call, outcome } if call.id == id => {
+                    result = Some(outcome.map_err(|err| err.message));
+                    wait = QUIET;
+                }
+                _ => {}
+            }
+        }
+        (result, held)
+    }
+
+    fn tree_unanswered(&mut self, payload: Value, wait: Duration) -> Vec<Value> {
+        self.send_call(METHOD_TREE, payload);
+        let mut held = Vec::new();
+        while let Some(message) = self.read_for(wait) {
+            match message.expect("橋斷了") {
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_APPLY || method == METHOD_DISPOSE => {
+                    self.answer(call, Value::Null);
+                    held.push(payload);
+                }
+                PairMessage::Result { .. } => panic!("候選還沒回報，tree 不該回"),
+                _ => {}
+            }
+        }
+        held
+    }
+
+    fn report_disposed(&mut self, command: &Value) {
+        self.send_call(
+            METHOD_REPORT,
+            encode_report(&Report {
+                row: command["row"].as_u64().unwrap() as u32,
+                era: command["era"].as_u64().unwrap(),
+                seq: command["seq"].as_u64().unwrap(),
+                outcome: Outcome::Disposed,
+            }),
+        );
+    }
+
+    fn cut_within(&mut self, wait: Duration) -> bool {
+        let until = Instant::now() + wait;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left < Duration::from_millis(1) {
+                return false;
+            }
+            match self.read_for(left) {
+                Some(None) => return true,
+                Some(Some(_)) => {}
+                None => return false,
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tree_that_does_not_settle_in_time_prints_the_stuck_rows_and_then_cuts_the_leaf() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-stuck", 600);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(first, Some(Ok(Value::Null)));
+    let started = Instant::now();
+    let held = leaf.tree_unanswered(
+        sited_rows(&[json!({ "prefix": "乙" })]),
+        Duration::from_millis(100),
+    );
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert!(leaf.cut_within(GUARD), "過了整棵樹的時限，橋該斷");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "要在 apply 的時限（10 秒）之前斷：{:?}",
+        started.elapsed()
+    );
+    let err = rig.stderr_text();
+    let stuck = err
+        .lines()
+        .find(|line| line.contains("還沒收斂"))
+        .unwrap_or_else(|| panic!("沒寫卡住的樹：{err}"));
+    for needle in ["echo（Loading", "leaf-row", ECHO_SITE, EFFECT_SITE] {
+        assert!(stuck.contains(needle), "少了 {needle}：{stuck}");
+    }
+    let printed = err.find("還沒收斂").unwrap();
+    let killed = err
+        .find("整棵樹逾時")
+        .unwrap_or_else(|| panic!("沒走殺葉子的路：{err}"));
+    assert!(printed < killed, "要先寫卡住的樹再殺：{err}");
+}
+
+#[test]
+fn a_tree_that_settles_in_time_is_left_alone() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-in-time", 600);
+    let (result, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(result, Some(Ok(Value::Null)));
+    assert!(!leaf.cut_within(Duration::from_millis(1500)));
+    assert!(
+        !rig.stderr_text().contains("還沒收斂"),
+        "{}",
+        rig.stderr_text()
+    );
+}
+
+#[test]
+fn a_new_tree_before_the_limit_restarts_the_clock() {
+    const LIMIT: u64 = 2000;
+    let (rig, mut leaf) = started_with_tree_limit("tree-superseded", LIMIT);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(first, Some(Ok(Value::Null)));
+    let sent = Instant::now();
+    let (second, held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "乙" })]));
+    assert_eq!(second, Some(Ok(Value::Null)));
+    assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
+    std::thread::sleep(Duration::from_millis(LIMIT / 2).saturating_sub(sent.elapsed()));
+    let (third, also_held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "丙" })]));
+    assert_eq!(third, Some(Ok(Value::Null)));
+    let watch = Duration::from_millis(LIMIT * 5 / 4).saturating_sub(sent.elapsed());
+    assert!(
+        !leaf.cut_within(watch),
+        "照乙起算的時限到了就斷：沒有重新起算"
+    );
+    assert!(
+        !rig.stderr_text().contains("還沒收斂"),
+        "{}",
+        rig.stderr_text()
+    );
+    for command in held.iter().chain(also_held.iter()) {
+        leaf.report_disposed(command);
+    }
+    assert!(!leaf.cut_within(Duration::from_millis(LIMIT + 500)));
+    assert!(
+        !rig.stderr_text().contains("還沒收斂"),
+        "{}",
+        rig.stderr_text()
+    );
+}
+
+fn stuck_line(rig: &Rig) -> String {
+    let err = rig.stderr_text();
+    err.lines()
+        .find(|line| line.contains("還沒收斂"))
+        .unwrap_or_else(|| panic!("沒寫卡住的樹：{err}"))
+        .to_string()
+}
+
+#[test]
+fn the_stuck_tree_lists_only_rows_that_have_not_settled_and_no_failure_message() {
+    const SECRET: &str = "插件自己的錯誤訊息";
+    let tools = json!([{ "service": "tools", "range": "^2.0.0" }]);
+    let mut rig = Rig::start_with_tree_limit(
+        "tree-only-stuck",
+        Some(json!({
+            "host": [{ "name": "tools", "version": "2.0.0" }],
+            "rows": [
+                { "manifest": echo_manifest(), "config": { "prefix": "甲" } },
+                { "manifest": { "name": "boom", "inject": tools }, "config": {} },
+            ]
+        })),
+        Some(600),
+    );
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    leaf.begin();
+    while let Some(message) = leaf.read_for(Duration::from_millis(100)) {
+        match message.expect("橋斷了") {
+            PairMessage::Call {
+                call,
+                method,
+                payload,
+                ..
+            } if method == METHOD_APPLY => {
+                leaf.answer(call, Value::Null);
+                if payload["plugin"] == "boom" {
+                    leaf.send_call(
+                        METHOD_REPORT,
+                        encode_report(&Report {
+                            row: payload["row"].as_u64().unwrap() as u32,
+                            era: payload["era"].as_u64().unwrap(),
+                            seq: payload["seq"].as_u64().unwrap(),
+                            outcome: Outcome::Failed(SECRET.to_string()),
+                        }),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(leaf.cut_within(GUARD), "過了整棵樹的時限，橋該斷");
+    let stuck = stuck_line(&rig);
+    assert!(stuck.contains("卡住 1 列：echo（Loading"), "{stuck}");
+    assert!(!stuck.contains("boom"), "掛不上的列算收斂：{stuck}");
+    assert!(!stuck.contains(SECRET), "錯誤訊息不進卡住的樹：{stuck}");
+}
+
+#[test]
+fn a_row_stuck_in_dispose_lists_the_effect_it_is_still_disposing() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-disposing", 600);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(first, Some(Ok(Value::Null)));
+    let (second, held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "乙" })]));
+    assert_eq!(second, Some(Ok(Value::Null)));
+    assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
+    assert!(leaf.cut_within(GUARD), "甲一直收不完，過了時限橋該斷");
+    let stuck = stuck_line(&rig);
+    assert!(stuck.contains("卡住 1 列：echo（"), "{stuck}");
+    assert!(stuck.contains("effect [leaf-row]"), "{stuck}");
+}
+
+#[test]
+fn the_first_fill_of_a_new_composition_starts_the_clock() {
+    let mut rig = Rig::start_with_tree_limit("tree-first-fill", Some(echo_tree(true)), Some(600));
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    leaf.begin();
+    expect_apply(&mut leaf);
+    let started = Instant::now();
+    assert!(leaf.cut_within(GUARD), "第一次填樹沒收斂，過了時限橋該斷");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "要在 apply 的時限（10 秒）之前斷：{:?}",
+        started.elapsed()
+    );
+    assert!(stuck_line(&rig).contains("echo（Loading"));
+}
+
+#[test]
+fn a_leaf_that_goes_away_stops_the_clock() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-leaf-gone", 600);
+    let held = leaf.tree_unanswered(
+        sited_rows(&[json!({ "prefix": "甲" })]),
+        Duration::from_millis(100),
+    );
+    assert_eq!(held.len(), 1, "{held:?}");
+    drop(leaf);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(
+        !rig.stderr_text().contains("還沒收斂"),
+        "葉子走了不算樹逾時：{}",
+        rig.stderr_text()
+    );
+}
+
+#[test]
+fn a_row_sent_without_a_site_drops_the_one_its_name_had() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-site-cleared", 600);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(first, Some(Ok(Value::Null)));
+    leaf.tree_unanswered(
+        rows_of(&[json!({ "prefix": "乙" })]),
+        Duration::from_millis(100),
+    );
+    assert!(leaf.cut_within(GUARD));
+    let stuck = stuck_line(&rig);
+    assert!(stuck.contains("echo（Loading"), "{stuck}");
+    assert!(
+        !stuck.contains(ECHO_SITE),
+        "新的 tree 沒帶 site，舊的不留：{stuck}"
+    );
+}
+
+#[test]
+fn the_sites_a_name_shows_are_those_of_its_latest_report() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-site-latest", 600);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(first, Some(Ok(Value::Null)));
+    leaf.send_call(METHOD_TREE, rows_of(&[json!({ "prefix": "乙" })]));
+    while let Some(message) = leaf.read_for(Duration::from_millis(200)) {
+        match message.expect("橋斷了") {
+            PairMessage::Call {
+                call,
+                method,
+                payload,
+                ..
+            } if method == METHOD_APPLY => {
+                leaf.answer(call, Value::Null);
+                leaf.send_call(
+                    METHOD_REPORT,
+                    encode_report(&Report {
+                        row: payload["row"].as_u64().unwrap() as u32,
+                        era: payload["era"].as_u64().unwrap(),
+                        seq: payload["seq"].as_u64().unwrap(),
+                        outcome: Outcome::Applied,
+                    }),
+                );
+            }
+            PairMessage::Call { call, method, .. } if method == METHOD_DISPOSE => {
+                leaf.answer(call, Value::Null);
+            }
+            _ => {}
+        }
+    }
+    assert!(leaf.cut_within(GUARD), "甲一直收不完，過了時限橋該斷");
+    let stuck = stuck_line(&rig);
+    assert!(
+        stuck.contains("登記位置 []"),
+        "乙的回報沒帶位置，蓋掉甲那一則：{stuck}"
+    );
 }

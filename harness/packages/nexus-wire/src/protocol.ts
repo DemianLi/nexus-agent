@@ -1,28 +1,29 @@
 /**
  * 這條線上的協定詞彙。
  *
- * **不是我們發明的。** 封包、channel 名、SSE 的 route、HITL 的兩個 method 都出自
- * `@langchain/protocol` —— 它是 `@langchain/langgraph` 與 `@langchain/langgraph-sdk`
- * 的直接相依，早就在 `node_modules` 裡。本檔只做三件事：把採納的那一小塊挑出來、
+ * **大半不是我們發明的。** 命令、回應、channel 名、SSE 的 route、HITL 的兩個 method 都照
+ * `@langchain/protocol@0.0.18` 的拼法，型別是自己寫的、不 import 它：命令與回應的信封在 `envelope.ts`，
+ * 上行的結果在 `uplink-results.ts`。本檔把採納的那一小塊挑出來、
  * 釘住 route 的拼法、宣告 channel 白名單。理由與未採納清單見開發計劃第 7 節決策 6。
  *
- * `@langchain/protocol` 的 `exports` 把 `types` 與 `default` 都指向未編譯的
- * `protocol.ts`，**所以整個 repo 只能 `import type`**；一旦出現值層 import，
- * plain node 那條路會當場爆。
+ * **下行的信封（{@link Event}）與開下行的請求（{@link EventStreamRequest}）是自己的**：四個核心 channel 的形狀宣告在
+ * `channel-schema.ts`（[#3336](https://github.com/DemianLi/nexus-agent/issues/3336)），`custom` 的在 `custom-frame.ts`。
  */
 
 import type {
-  Channel,
   Command,
   CommandResponse,
   ErrorCode,
   ErrorResponse,
-  Event,
-  EventStreamRequest,
   Extensible,
   InputRespondOne,
   RunStartParams,
-} from '@langchain/protocol';
+} from './envelope.js';
+import type { UplinkResultOf } from './uplink-result-schema.js';
+import type { UplinkResults } from './uplink-results.js';
+
+import type { ChannelEvent } from './channel-schema.js';
+import type { CustomFrameData } from './custom-frame.js';
 
 // 命令與回饋的詞彙是 core 的型別，這裡只取別名。**只有 `import type`**，`@nexus/core` 只進
 // `devDependencies`：`verbatimModuleSyntax` 會把這兩行整行擦掉，所以上面「plain node 那條路」與瀏覽器都不會載到 core。
@@ -64,17 +65,35 @@ import type { PermissionCommand, PermissionMethod } from './permission-presets.j
 import type { TrajectoryTurnDetail } from './trajectory.js';
 import type { DeliverableCommand, DeliverableMethod } from './deliverables.js';
 
-export type {
-  Channel,
-  Command,
-  CommandResponse,
-  ErrorCode,
-  ErrorResponse,
-  Event,
-  EventStreamRequest,
-  InputRespondOne,
-  RunStartParams,
-};
+export type { Command, CommandResponse, ErrorCode, ErrorResponse, InputRespondOne, RunStartParams };
+
+/** 一顆 `custom` 框：`data` 是 `custom-frame.ts` 那張名字→酬載表上的一格。信封同 {@link ChannelEvent}。 */
+export interface CustomEvent {
+  readonly type: 'event';
+  readonly method: 'custom';
+  readonly params: {
+    readonly namespace: readonly string[];
+    readonly timestamp: number;
+    readonly node?: string;
+    readonly data: CustomFrameData;
+  };
+  readonly seq?: number;
+  readonly event_id?: string;
+}
+
+export type Event = ChannelEvent | CustomEvent;
+
+/**
+ * `POST /threads/:thread_id/stream` 的 body：要哪幾個 channel。
+ *
+ * `since`（重播）與 `namespaces`、`depth`（namespace 過濾）是協定留的位子，server 今天帶了就回 `not_supported`。
+ */
+export interface EventStreamRequest {
+  readonly channels: readonly WireChannel[];
+  readonly since?: number;
+  readonly namespaces?: readonly (readonly string[])[];
+  readonly depth?: number;
+}
 
 /**
  * 下行放行的 channel。
@@ -94,10 +113,6 @@ export type {
 export const WIRE_CHANNELS = ['messages', 'tools', 'lifecycle', 'input', 'custom'] as const;
 
 export type WireChannel = (typeof WIRE_CHANNELS)[number];
-
-/** `WIRE_CHANNELS` 必須是協定那份 `Channel` union 的子集——寫錯名字在這裡就編不過。 */
-const _channelsAreProtocolChannels: readonly Channel[] = WIRE_CHANNELS;
-void _channelsAreProtocolChannels;
 
 export function isWireChannel(value: unknown): value is WireChannel {
   return typeof value === 'string' && (WIRE_CHANNELS as readonly string[]).includes(value);
@@ -641,44 +656,23 @@ export type FeedbackCommand =
   FeedbackPutCommand | FeedbackDeleteCommand | FeedbackListCommand | FeedbackRecordCommand;
 
 /** 那個訊息 id 指不到：這條 thread 的 root 日誌裡沒有一則回覆記著它（人打的那一則、子代理的都不是）。 */
-export type FeedbackTargetNotFound = {
-  readonly code: 'target-not-found';
-  readonly messageId: string;
-};
-export type FeedbackVersionConflict = {
-  readonly code: 'version-conflict';
-  readonly current: WireFeedbackItem | null;
-};
+export type FeedbackTargetNotFound = Extract<
+  Extract<UplinkResultOf<'feedback.delete'>, { readonly ok: false }>['error'],
+  { readonly code: 'target-not-found' }
+>;
+export type FeedbackVersionConflict = Extract<
+  Extract<UplinkResultOf<'feedback.delete'>, { readonly ok: false }>['error'],
+  { readonly code: 'version-conflict' }
+>;
 
-export type FeedbackPutResult =
-  | { readonly ok: true; readonly value: WireFeedbackItem }
-  | {
-      readonly ok: false;
-      readonly error:
-        | FeedbackTargetNotFound
-        | FeedbackVersionConflict
-        | { readonly code: 'note-blank' }
-        | {
-            readonly code: 'note-too-large';
-            readonly maxBytes: number;
-            readonly actualBytes: number;
-          };
-    };
+export type FeedbackPutResult = UplinkResultOf<'feedback.put'>;
 
-export type FeedbackDeleteResult =
-  | { readonly ok: true; readonly value: { readonly absent: true } }
-  | { readonly ok: false; readonly error: FeedbackTargetNotFound | FeedbackVersionConflict };
+export type FeedbackDeleteResult = UplinkResultOf<'feedback.delete'>;
 
 /** 目前的評分，依第一次評的先後。 */
-export type FeedbackListResult = {
-  readonly ok: true;
-  readonly value: { readonly items: readonly WireFeedbackItem[] };
-};
+export type FeedbackListResult = UplinkResultOf<'feedback.list'>;
 
-export type FeedbackRecordResult = {
-  readonly ok: true;
-  readonly value: { readonly recorded: true };
-};
+export type FeedbackRecordResult = UplinkResultOf<'feedback.record'>;
 
 /** `/threads/:id/commands/:method` 這條 RPC family 收得下的全部 method。 */
 export type RpcMethod =
@@ -894,7 +888,7 @@ export interface SlashRunCommand {
 export type SlashCommand = SlashListCommand | SlashRunCommand;
 
 /** `slash.list` 的結果，**依名字排序**（註冊表那側就排好了）。 */
-export type SlashListResult = { readonly commands: readonly SlashDescriptor[] };
+export type SlashListResult = UplinkResultOf<'slash.list'>;
 
 /**
  * `slash.run` 的結果。**三值，而且 `unknown` 不是錯誤。**
@@ -909,10 +903,7 @@ export type SlashListResult = { readonly commands: readonly SlashDescriptor[] };
  * **但 `command_id` 只有前者有**：執行器在拋錯路徑上往外拋的是 handler 原本那顆錯誤
  * （那才是呼叫端要看的），配對 id 沒有跟著出來。缺這一格不影響日誌，日誌那側是完整的。
  */
-export type SlashRunResult =
-  | { readonly kind: 'unknown' }
-  | { readonly kind: 'success'; readonly command_id: string; readonly text?: string }
-  | { readonly kind: 'error'; readonly command_id?: string; readonly text: string };
+export type SlashRunResult = UplinkResultOf<'slash.run'>;
 
 /** 列出這條 thread 用 `/名字` 叫得出的技能。沒有參數——清單是整個 thread 的（同 `slash.list`）。 */
 export interface SkillListCommand {
@@ -941,7 +932,7 @@ export interface SkillEntry {
 }
 
 /** `skill.list` 的結果，**依名字逐碼排序**。 */
-export type SkillListResult = { readonly skills: readonly SkillEntry[] };
+export type SkillListResult = UplinkResultOf<'skill.list'>;
 
 /**
  * 列出以前的 thread 走的路徑，`GET`。
@@ -1202,15 +1193,14 @@ function isStringList(value: unknown): value is readonly string[] {
  *
  * ## 偏離（理由 1：基座表達不出來）
  *
- * - **不拒收未知欄位。** dsh 逐鍵比對信封的鍵集（`:20-33`）。我們的 `Event` 是 `@langchain/protocol` 的
- *   `EventData & Extensible & {type, event_id?, seq?}`（`protocol.ts:311`，`@langchain/protocol@0.0.19`），協定明文允許多出的欄位；
- *   照 dsh 拒收未知鍵會跟協定本身衝突，退到只驗折疊器會讀的欄位。
+ * - **不拒收未知欄位。** dsh 逐鍵比對信封的鍵集（`:20-33`）。嚴格的形狀在 `channel-schema.ts`，執行期驗它是 #3324；
+ *   這裡只驗折疊器會讀的欄位。
  * - **dsh 的 `time`、`ignorable`、`surfaceOp`、`sourceEventSeqs` 不照搬。** 那是 dsh 日誌事件的信封；nexus 下行送的是協定 `Event`，
- *   沒有這幾個欄位（時間在 `params.timestamp`，是 `@langchain/protocol` 的 `Extensible` 欄位，折疊器不讀它）。取而代之驗的是我們信封
+ *   沒有這幾個欄位（時間在 `params.timestamp`）。取而代之驗的是我們信封
  *   的等價物：`type`（dsh 的 `type` 是字串）、`method`、`params.namespace`。
  * - **錯誤類別的方向相反**，見 {@link WireProtocolError}。
  * - **`seq` 若有才驗，沒有不拒收。** dsh 的信封必帶 `seq`（`session-wire-event.ts:36`）。我們的歷史 `Event` 一律不帶 `seq`
- *   （既有偏離，見 {@link historyPath} 的「歷史的 `Event` 一律不帶 `seq`」與 `conversation-history.ts` 的 `frame()`）：帶了耐久 seq，之後的即時 frame 會被
+ *   （既有偏離，見 {@link historyPath} 的「歷史的 `Event` 一律不帶 `seq`」與 `conversation-history.ts` 的 `messagesFrame`）：帶了耐久 seq，之後的即時 frame 會被
  *   折疊器當重複丟掉。實測 8,670 顆歷史事件全部不帶；必帶的話整份歷史都會被拒。撤除條件（建議）：歷史改帶傳輸 seq 之後，改成必帶。
  *
  * @param value - 解出來的一顆。
@@ -1511,6 +1501,30 @@ export function errorResponse(
   return { type: 'error', id, error, message };
 }
 
-export function successResponse(id: number, result: Record<string, unknown>): CommandResponse {
+/** 聯集裡每一支方法的結果格取交集：答好幾支方法的那一份結果，要每一支都收得下。 */
+type ResultForEvery<M extends RpcMethod> = (
+  M extends RpcMethod ? (result: UplinkResults[M]) => void : never
+) extends (result: infer Every) => void
+  ? Every
+  : never;
+
+/**
+ * 成功回應。`result` 只收 {@link UplinkResults} 上 `method` 那一格：送一個表上沒有的欄位、或別支方法的結果，就編不過。
+ * `method` 只給編譯器看，不上線。
+ *
+ * `method` 是幾支方法的聯集時（同一段程式答好幾支），`result` 要**每一支都收得下**，不是任一支收得下就好：
+ * 例如 `thread.pin`／`thread.archive` 共用的 `thread_not_found` 放得進去，只有 `thread.archive` 才有的 `thread_active` 放不進去。
+ */
+export function successResponse<M extends RpcMethod>(
+  method: M,
+  id: number,
+  result: ResultForEvery<M>,
+): CommandResponse<M>;
+// 實作簽名對外看不到：泛型那一條保證 `result` 是 `M` 那一格，編譯器自己推不出交集落在 `UplinkResults[M]` 裡。
+export function successResponse(
+  _method: RpcMethod,
+  id: number,
+  result: unknown,
+): { readonly type: 'success'; readonly id: number; readonly result: unknown } {
   return { type: 'success', id, result };
 }

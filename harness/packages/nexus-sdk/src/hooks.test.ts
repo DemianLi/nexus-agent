@@ -128,7 +128,8 @@ const CASES: Record<HookName, { readonly input: Cases; readonly output: Cases }>
   'thread:agent/pre-step': { input: step, output: noValue },
   'thread:tools/execute': {
     input: toolNext,
-    output: { accept: [{}], reject: [null, [], 'x', undefined] },
+    // 不透明值：schema 不驗形狀，只驗「交回的是 next() 的那一個」由一致性套件做。
+    output: { accept: [{}, undefined], reject: [] },
   },
   'thread:section': {
     input: { accept: [[{ call: {}, extra: 1 }]], reject: [['x'], []] },

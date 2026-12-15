@@ -21,6 +21,7 @@ import {
   sessionHeaderOf,
   sessionOf,
   sessionsUnder,
+  settledSessionEvents,
   writeGenerationFile,
   writeLegacyTwoFile,
 } from './session-files.fixture.js';
@@ -115,6 +116,52 @@ describe('事件', () => {
     await appendFile(session.logPath, '{"type":"model/usage","seq":2');
     await expect(closedSessionEvents(session)).rejects.toThrow('最後一行只寫了一半');
     await expect(sessionEventsOf(root, 'cli')).rejects.toThrow('最後一行只寫了一半');
+  });
+
+  it('寫方還開著時等停穩：半行寫完、內容出現才回；到逾時還是半行就拋，不靜靜通過（#4165）', async () => {
+    await written(root, 'cli', 2);
+    const session = await sessionOf(root, 'cli');
+    const line = JSON.stringify(event(2));
+    const always = (): boolean => true;
+
+    await appendFile(session.logPath, line.slice(0, 10));
+    const finishing = setTimeout(
+      () => void appendFile(session.logPath, `${line.slice(10)}\n`),
+      100,
+    );
+    try {
+      expect(await settledSessionEvents(root, always, 2_000)).toEqual([
+        event(0),
+        event(1),
+        event(2),
+      ]);
+    } finally {
+      clearTimeout(finishing);
+    }
+
+    const third = (events: readonly SessionEvent[]): boolean => events.length === 4;
+    const arriving = setTimeout(
+      () => void appendFile(session.logPath, `${JSON.stringify(event(3))}\n`),
+      100,
+    );
+    try {
+      expect(await settledSessionEvents(root, third, 2_000)).toHaveLength(4);
+    } finally {
+      clearTimeout(arriving);
+    }
+
+    expect(await settledSessionEvents(root, () => false, 50)).toHaveLength(4);
+
+    await appendFile(session.logPath, '{"type":"model/usage","seq":4');
+    await expect(settledSessionEvents(root, always, 50)).rejects.toThrow(
+      `${session.logPath} 的最後一行到逾時都只寫了一半`,
+    );
+  });
+
+  it('寫方還開著時等停穩：根還不存在算沒有會話', async () => {
+    expect(await settledSessionEvents(join(root, 'none'), (events) => events.length === 0)).toEqual(
+      [],
+    );
   });
 
   it('手寫的舊版本世代檔只有 header 行、沒有本文：沒有事件，算完整', async () => {

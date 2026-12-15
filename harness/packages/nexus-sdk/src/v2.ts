@@ -149,7 +149,17 @@ export interface ManifestV2<
   readonly subscribes?: S;
 }
 
-/** 宣告一份 v2 manifest：只為了讓型別推得出來，執行期原樣回傳。 */
+const definedAt = new WeakMap<object, string>();
+
+/**
+ * `manifest` 是在哪裡用 {@link defineManifestV2} 宣告的：呼叫那一格的 stack 原樣（含主機上的路徑），
+ * 不是經它宣告的回 `undefined`。送出行程之前由呼叫者轉成套件內的相對路徑（設計第 6 節 A7）。
+ */
+export function definitionFrameOf(manifest: object): string | undefined {
+  return definedAt.get(manifest);
+}
+
+/** 宣告一份 v2 manifest：只為了讓型別推得出來，執行期原樣回傳；另外記下呼叫它的位置（{@link definitionFrameOf}）。 */
 export function defineManifestV2<
   const C extends readonly HandleDecl[],
   const P extends readonly ProvideDecl[],
@@ -157,6 +167,8 @@ export function defineManifestV2<
   S extends Subscriptions<unknown, string> = Subscriptions<unknown, never>,
 >(manifest: ManifestV2<C, P, Cfg, S>): ManifestV2<C, P, Cfg, S> {
   defineManifest(manifest);
+  const frame = new Error().stack?.split('\n')[2];
+  if (frame !== undefined) definedAt.set(manifest, frame.trim());
   return manifest;
 }
 

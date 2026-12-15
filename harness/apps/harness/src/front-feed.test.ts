@@ -21,8 +21,8 @@ function question(interruptId: string): Event {
   return {
     type: 'event',
     method: 'input.requested',
-    params: { namespace: [], data: { interrupt_id: interruptId, payload: {} } },
-  } as unknown as Event;
+    params: { namespace: [], timestamp: 0, data: { interrupt_id: interruptId, payload: {} } },
+  };
 }
 
 /** 假的對話行程：`/threads/feed` 開著的線收 {@link push} 的每一顆，`activity` 答 `activity`。 */

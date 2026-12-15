@@ -62,6 +62,10 @@ pub struct Limits {
     /// 一輪 settle 最多推進幾步（一次 `run` 有兩輪 settle）；超過就停下來寫一筆 [`super::KernelEvent::Overrun`]，
     /// 剩下的留到下一輪。
     pub max_steps: usize,
+    /// 一次換樹（組合行程第一次填樹、或收下葉子的 `tree`）到整棵樹收斂最久多久。每一列各有自己的 `apply`、`dispose` 時限，
+    /// 這一條管的是每一列都沒逾時、整棵樹卻收斂不了；到了由組合行程輸出卡住的樹、再殺葉子（[`crate::composition::kernel_host`]）。
+    /// 要大於 `apply` 加 `dispose`：不然一列正常的換版還沒輪到自己的時限，整棵樹的時限就先響。
+    pub tree: Duration,
 }
 
 impl Default for Limits {
@@ -71,6 +75,7 @@ impl Default for Limits {
             dispose: Duration::from_secs(10),
             slow_callback: Duration::from_millis(50),
             max_steps: 100_000,
+            tree: Duration::from_secs(30),
         }
     }
 }
