@@ -2281,7 +2281,7 @@ WantedBy=multi-user.target
   [#1490](https://github.com/DemianLi/nexus-agent/issues/1490) 實測 6 次都是這樣，死的當下 cgroup 只用到 60–67%。
   - **算法：`--max-old-space-size` ＝ ⌊`MemoryMax`（MiB）× 0.7⌋。** 範本的 4G ＝ 4096 MiB，所以是 2867。
     剩下的 30% 給 heap 以外的東西：native 記憶體、page cache、`rg`，以及 MCP 的 stdio 子行程（每條對話約多 43.5 MiB，見 #1490）。
-  - **`per-thread` 下這個算法沒量過**：`--max-old-space-size` 會原樣帶給前台與每個對話行程（`process-launcher.ts` 的 `childExecArgv`），是每個行程各自的 heap 上限，不是整個 cgroup 合計。
+  - **`per-thread` 下這個算法沒量過**：`--max-old-space-size` 會原樣帶給前台與每個對話行程（`process-launcher.ts` 的 `supervisorLaunch`），是每個行程各自的 heap 上限，不是整個 cgroup 合計。
     70% 是照 `single` 一個行程量的；per-thread 怎麼配還沒量，切換後的量測見 [#4145](https://github.com/DemianLi/nexus-agent/issues/4145)。
   - **為什麼是 70%**：2026-10-23 在 #1490 的環境重跑，用同一個假模型端點，一條一條開 thread 到 serve 死。每組跑一次，1g 的 70% 跑了 3 次：
     | 容器 | `--max-old-space-size` | 死的原因 | 死前 cgroup | 撐到幾條 thread |
