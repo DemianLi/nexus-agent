@@ -62,6 +62,7 @@ describe('roleOf 與 leafRole', () => {
     expect(roleOf('node lib/front-process.js')).toBe('front');
     expect(roleOf('node lib/conversation-process.js --kernel')).toBe('conversation');
     expect(roleOf('node lib/serve.js --live')).toBe('serve');
+    expect(roleOf('node /opt/run/mcp-pool-stdio-server.js --tag single')).toBe('mcp-stdio');
     expect(roleOf('sh -c true')).toBe('other');
   });
   it('葉子角色：single 是 serve，per-thread 是對話行程', () => {

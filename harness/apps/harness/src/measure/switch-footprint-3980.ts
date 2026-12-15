@@ -209,6 +209,7 @@ export function kbField(text: string, key: string): number {
 }
 
 export function roleOf(cmd: string): string {
+  if (cmd.includes('mcp-pool-stdio-server')) return 'mcp-stdio';
   if (cmd.includes('nexus-supervisor')) return 'supervisor';
   if (cmd.includes('nexus-host')) return 'host';
   if (cmd.includes('nexus-sandbox-spawner')) return 'spawner';

@@ -49,7 +49,7 @@ import {
   parseArms,
   processModelOf,
   processModelPatch,
-  roleOf as serveRoleOf,
+  roleOf,
   waitServeUrl,
 } from './switch-footprint-3980.js';
 import type { Arm } from './switch-footprint-3980.js';
@@ -383,9 +383,6 @@ function scanArm(root: number, arm: Arm, withMem = false): Scan {
   }
   return { procs, vanished, readErrors };
 }
-
-const roleOf = (cmd: string): string =>
-  cmd.includes('mcp-pool-stdio-server') ? 'mcp-stdio' : serveRoleOf(cmd);
 
 const ms2 = (ns: number): number => +(ns / 1e6).toFixed(2);
 
