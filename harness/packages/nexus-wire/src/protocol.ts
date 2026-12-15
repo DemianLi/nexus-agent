@@ -1,10 +1,13 @@
 /**
  * 這條線上的協定詞彙。
  *
- * **不是我們發明的。** 封包、channel 名、SSE 的 route、HITL 的兩個 method 都出自
+ * **大半不是我們發明的。** 命令、回應、channel 名、SSE 的 route、HITL 的兩個 method 都出自
  * `@langchain/protocol` —— 它是 `@langchain/langgraph` 與 `@langchain/langgraph-sdk`
- * 的直接相依，早就在 `node_modules` 裡。本檔只做三件事：把採納的那一小塊挑出來、
+ * 的直接相依，早就在 `node_modules` 裡。本檔把採納的那一小塊挑出來、
  * 釘住 route 的拼法、宣告 channel 白名單。理由與未採納清單見開發計劃第 7 節決策 6。
+ *
+ * **下行的信封（{@link Event}）與開下行的請求（{@link EventStreamRequest}）是自己的**：四個核心 channel 的形狀宣告在
+ * `channel-schema.ts`（[#3336](https://github.com/DemianLi/nexus-agent/issues/3336)），`custom` 的在 `custom-frame.ts`。
  *
  * `@langchain/protocol` 的 `exports` 把 `types` 與 `default` 都指向未編譯的
  * `protocol.ts`，**所以整個 repo 只能 `import type`**；一旦出現值層 import，
@@ -12,17 +15,17 @@
  */
 
 import type {
-  Channel,
   Command,
   CommandResponse,
   ErrorCode,
   ErrorResponse,
-  Event,
-  EventStreamRequest,
   Extensible,
   InputRespondOne,
   RunStartParams,
 } from '@langchain/protocol';
+
+import type { ChannelEvent } from './channel-schema.js';
+import type { CustomFrameData } from './custom-frame.js';
 
 // 命令與回饋的詞彙是 core 的型別，這裡只取別名。**只有 `import type`**，`@nexus/core` 只進
 // `devDependencies`：`verbatimModuleSyntax` 會把這兩行整行擦掉，所以上面「plain node 那條路」與瀏覽器都不會載到 core。
@@ -64,17 +67,35 @@ import type { PermissionCommand, PermissionMethod } from './permission-presets.j
 import type { TrajectoryTurnDetail } from './trajectory.js';
 import type { DeliverableCommand, DeliverableMethod } from './deliverables.js';
 
-export type {
-  Channel,
-  Command,
-  CommandResponse,
-  ErrorCode,
-  ErrorResponse,
-  Event,
-  EventStreamRequest,
-  InputRespondOne,
-  RunStartParams,
-};
+export type { Command, CommandResponse, ErrorCode, ErrorResponse, InputRespondOne, RunStartParams };
+
+/** 一顆 `custom` 框：`data` 是 `custom-frame.ts` 那張名字→酬載表上的一格。信封同 {@link ChannelEvent}。 */
+export interface CustomEvent {
+  readonly type: 'event';
+  readonly method: 'custom';
+  readonly params: {
+    readonly namespace: readonly string[];
+    readonly timestamp: number;
+    readonly node?: string;
+    readonly data: CustomFrameData;
+  };
+  readonly seq?: number;
+  readonly event_id?: string;
+}
+
+export type Event = ChannelEvent | CustomEvent;
+
+/**
+ * `POST /threads/:thread_id/stream` 的 body：要哪幾個 channel。
+ *
+ * `since`（重播）與 `namespaces`、`depth`（namespace 過濾）是協定留的位子，server 今天帶了就回 `not_supported`。
+ */
+export interface EventStreamRequest {
+  readonly channels: readonly WireChannel[];
+  readonly since?: number;
+  readonly namespaces?: readonly (readonly string[])[];
+  readonly depth?: number;
+}
 
 /**
  * 下行放行的 channel。
@@ -94,10 +115,6 @@ export type {
 export const WIRE_CHANNELS = ['messages', 'tools', 'lifecycle', 'input', 'custom'] as const;
 
 export type WireChannel = (typeof WIRE_CHANNELS)[number];
-
-/** `WIRE_CHANNELS` 必須是協定那份 `Channel` union 的子集——寫錯名字在這裡就編不過。 */
-const _channelsAreProtocolChannels: readonly Channel[] = WIRE_CHANNELS;
-void _channelsAreProtocolChannels;
 
 export function isWireChannel(value: unknown): value is WireChannel {
   return typeof value === 'string' && (WIRE_CHANNELS as readonly string[]).includes(value);
@@ -1202,15 +1219,14 @@ function isStringList(value: unknown): value is readonly string[] {
  *
  * ## 偏離（理由 1：基座表達不出來）
  *
- * - **不拒收未知欄位。** dsh 逐鍵比對信封的鍵集（`:20-33`）。我們的 `Event` 是 `@langchain/protocol` 的
- *   `EventData & Extensible & {type, event_id?, seq?}`（`protocol.ts:311`，`@langchain/protocol@0.0.19`），協定明文允許多出的欄位；
- *   照 dsh 拒收未知鍵會跟協定本身衝突，退到只驗折疊器會讀的欄位。
+ * - **不拒收未知欄位。** dsh 逐鍵比對信封的鍵集（`:20-33`）。嚴格的形狀在 `channel-schema.ts`，執行期驗它是 #3324；
+ *   這裡只驗折疊器會讀的欄位。
  * - **dsh 的 `time`、`ignorable`、`surfaceOp`、`sourceEventSeqs` 不照搬。** 那是 dsh 日誌事件的信封；nexus 下行送的是協定 `Event`，
- *   沒有這幾個欄位（時間在 `params.timestamp`，是 `@langchain/protocol` 的 `Extensible` 欄位，折疊器不讀它）。取而代之驗的是我們信封
+ *   沒有這幾個欄位（時間在 `params.timestamp`）。取而代之驗的是我們信封
  *   的等價物：`type`（dsh 的 `type` 是字串）、`method`、`params.namespace`。
  * - **錯誤類別的方向相反**，見 {@link WireProtocolError}。
  * - **`seq` 若有才驗，沒有不拒收。** dsh 的信封必帶 `seq`（`session-wire-event.ts:36`）。我們的歷史 `Event` 一律不帶 `seq`
- *   （既有偏離，見 {@link historyPath} 的「歷史的 `Event` 一律不帶 `seq`」與 `conversation-history.ts` 的 `frame()`）：帶了耐久 seq，之後的即時 frame 會被
+ *   （既有偏離，見 {@link historyPath} 的「歷史的 `Event` 一律不帶 `seq`」與 `conversation-history.ts` 的 `messagesFrame`）：帶了耐久 seq，之後的即時 frame 會被
  *   折疊器當重複丟掉。實測 8,670 顆歷史事件全部不帶；必帶的話整份歷史都會被拒。撤除條件（建議）：歷史改帶傳輸 seq 之後，改成必帶。
  *
  * @param value - 解出來的一顆。

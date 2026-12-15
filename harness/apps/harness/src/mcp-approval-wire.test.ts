@@ -176,7 +176,7 @@ describe('宣告要問的工具', () => {
     expect(session.calls()).toEqual([]);
     const approval = session.state.pendings.find(isApprovalPending)!;
     expect(approval.actions).toEqual([
-      { name: RECORD, args: { item: '螺絲' }, description: REASON, callId: expect.any(String) },
+      { name: RECORD, args: { item: '螺絲' }, description: REASON },
     ]);
     // 線上先看到核准卡，日誌稍後才落盤：等到那一筆寫進去再比。
     await expect
