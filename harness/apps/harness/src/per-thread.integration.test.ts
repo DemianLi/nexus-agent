@@ -15,6 +15,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 
 import {
+  MAX_PERSISTENCE_WINDOW_MS,
   resumeClosingInterruptedTurn,
   SESSION_LOG_FORMAT_VERSION,
   SessionAlreadyOwnedError,
@@ -1710,12 +1711,7 @@ describe.skipIf(SUPERVISOR === undefined)(
       ]);
     }, 240_000);
 
-    /**
-     * 落盤那一列寫壞了（`windowMs` 超過上限）：對話行程把它停用，對話只在記憶體裡。等過好幾倍閒置時間，綁著的對話行程還在，
-     * 下一輪模型收到的前一輪是從那個行程的記憶體來的（#4161）。
-     */
-    const UNPERSISTED_ROWS =
-      '- id: thread-capacity\n  config:\n    idleEvictAfterMs: 1500\n- id: session-persistence\n  config:\n    windowMs: 3000000000\n';
+    const UNPERSISTED_ROWS = `- id: thread-capacity\n  config:\n    idleEvictAfterMs: 1500\n- id: session-persistence\n  config:\n    windowMs: ${String(MAX_PERSISTENCE_WINDOW_MS + 1)}\n`;
     async function unpersistedSurvivesIdle(supervisorOverrides: readonly string[]): Promise<void> {
       const model = await upstream();
       const running = await start([], UNPERSISTED_ROWS, undefined, [], {
@@ -1724,6 +1720,10 @@ describe.skipIf(SUPERVISOR === undefined)(
         supervisorOverrides,
       });
       const supervisor = running.child.pid!;
+      const idleFlags = argvOf(supervisor).flatMap((arg, index, argv) =>
+        arg === '--idle-ms' ? [argv[index + 1]] : [],
+      );
+      expect(idleFlags.at(-1)).toBe(supervisorOverrides.at(-1) ?? '0');
       const client = await clientOf(await running.loginUrl(1));
       const downlink = new AbortController();
       const events = await client.openEvents('thread-m', { signal: downlink.signal });

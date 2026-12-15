@@ -2777,7 +2777,6 @@ async function startServer(
     home: resolveHarnessHome(env),
     warn,
     historyShadow,
-    // 沒落盤：記憶體裡有內容的 thread 不回報閒置，監督行程就不收它（同上面 `idleEvictMs` 的「沒有 `sessionStore` 一律不逐出」）。
     ...(options.conversation !== undefined && {
       conversationHandler: sessionStore === undefined ? holdUnpersisted(handler) : handler,
     }),

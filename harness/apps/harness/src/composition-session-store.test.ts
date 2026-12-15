@@ -6,6 +6,7 @@ import { basename, join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  MAX_PERSISTENCE_WINDOW_MS,
   resumeClosingInterruptedTurn,
   SESSION_LOG_FORMAT_VERSION,
   SessionAlreadyExistsError,
@@ -608,7 +609,9 @@ describe('serve 的接線', () => {
       }
     }
     expect(
-      await idleAfterTurn('- id: session-persistence\n  config:\n    windowMs: 3000000000\n'),
+      await idleAfterTurn(
+        `- id: session-persistence\n  config:\n    windowMs: ${String(MAX_PERSISTENCE_WINDOW_MS + 1)}\n`,
+      ),
     ).toBe(false);
     expect(await idleAfterTurn('- id: session-persistence\n  config:\n    windowMs: 50\n')).toBe(
       true,

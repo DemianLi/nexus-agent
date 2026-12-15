@@ -13,6 +13,8 @@ import { dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { MAX_PERSISTENCE_WINDOW_MS } from '@nexus/core';
+
 import {
   conversationWriteRoots,
   sharedWriteRoot,
@@ -422,7 +424,7 @@ describe('resolveProcessModel', () => {
 
   it('落盤那一列寫壞了（對話行程把它停用、只在記憶體裡）：同 disabled 不照時間收，沒給旗標的 Linux 也一樣（#4161）', async () => {
     const patch = await patchFile(
-      '- id: thread-capacity\n  config:\n    idleEvictAfterMs: 60000\n- id: session-persistence\n  config:\n    windowMs: 3000000000\n',
+      `- id: thread-capacity\n  config:\n    idleEvictAfterMs: 60000\n- id: session-persistence\n  config:\n    windowMs: ${String(MAX_PERSISTENCE_WINDOW_MS + 1)}\n`,
     );
     expect(
       resolveProcessModel({ ...base, argv: ['--patch', patch], flag: 'per-thread' }).idleMs,
