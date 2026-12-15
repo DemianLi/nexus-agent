@@ -492,7 +492,6 @@ export type PumpActivity = WithoutThread<ThreadFeedFrame>;
 /** 逐個成員拿掉 `threadId`（聯集上的 `Omit` 會把成員併成一個）。 */
 type WithoutThread<F> = F extends unknown ? Omit<F, 'threadId'> : never;
 
-/** 還沒蓋號的一顆下行框：`type`、`seq`、`event_id` 由 {@link ThreadPump.#seal} 補。 */
 type UnsealedEvent = Event extends infer E
   ? E extends Event
     ? Omit<E, 'type' | 'seq' | 'event_id'>
@@ -758,7 +757,6 @@ function applyVerdict(data: ToolFinished, verdict: ToolVerdict): ToolFinished {
     ...rest,
     failed: true,
     message: verdict.text ?? bodyText ?? '未指名的錯誤',
-    // 欄位名照協定 `ToolErrorData` 的 `code`。
     ...(verdict.code === undefined ? {} : { code: verdict.code }),
   };
 }
@@ -3629,11 +3627,9 @@ export class ThreadPump {
       // 這裡就標的話，畫面會把卡片清掉，伺服器這一側卻還掛著那顆中斷，兩邊對不上。
       this.#pending.size === 0
     ) {
-      // **只加分類，不改基座的欄位**，同 `classifyToolData`：協定的 `AgentStatus` 沒有「被中止」
-      // 這一種（`interrupted` 是停下來等輸入），所以用一格我們自己的 `aborted` 讓畫面分得出
-      // 「已停止」與「失敗」。
+      // 協定的 `AgentStatus` 沒有「被中止」這一種（`interrupted` 是停下來等輸入），所以用一格我們自己的
+      // `aborted` 讓畫面分得出「已停止」與「失敗」。
       current.stopped = true;
-      // 取消不是失敗，不帶碼與錯誤字串。
       yield this.#seal({
         method: 'lifecycle',
         params: {
@@ -3698,8 +3694,6 @@ export class ThreadPump {
     }
     // 本體停在核准上的那顆 `tool-error` 不上線，見 {@link isApprovalSuspension}。
     if (raw.method === 'tools' && isApprovalSuspension(raw.params.data)) return;
-    // **組成宣告的形狀再上線**（`@nexus/wire` 的 `channel-schema.ts`）：基座與 core 給的 `data` 多出來的欄位不上線，
-    // 讀方不讀的事件種類整顆不送，見 `wire-frame-data.ts`。
     const envelope = {
       namespace: raw.params.namespace,
       timestamp: raw.params.timestamp,

@@ -235,7 +235,6 @@ describe('序列化拋錯（補充 (i)）', () => {
     // 產生事件的路徑沒拋：這一輪的 submit 沒有 reject，pump 還能繼續收事件。
     expect(run.outcome.rejected).toBeUndefined();
 
-    // 沒訂 input 的線還活著、收得到之後的事件。
     run.feed(STATUS);
     await poll(() => lifecycleLine.frames.length >= 1);
     expect(run.pump.subscriberCount).toBe(1);

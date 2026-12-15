@@ -3,7 +3,7 @@
  *
  * **大半不是我們發明的。** 命令、回應、channel 名、SSE 的 route、HITL 的兩個 method 都出自
  * `@langchain/protocol` —— 它是 `@langchain/langgraph` 與 `@langchain/langgraph-sdk`
- * 的直接相依，早就在 `node_modules` 裡。本檔只做三件事：把採納的那一小塊挑出來、
+ * 的直接相依，早就在 `node_modules` 裡。本檔把採納的那一小塊挑出來、
  * 釘住 route 的拼法、宣告 channel 白名單。理由與未採納清單見開發計劃第 7 節決策 6。
  *
  * **下行的信封（{@link Event}）與開下行的請求（{@link EventStreamRequest}）是自己的**：四個核心 channel 的形狀宣告在
@@ -83,7 +83,6 @@ export interface CustomEvent {
   readonly event_id?: string;
 }
 
-/** 下行的一顆框：四個核心 channel（`channel-schema.ts`）加上 `custom`。 */
 export type Event = ChannelEvent | CustomEvent;
 
 /**
@@ -1220,15 +1219,14 @@ function isStringList(value: unknown): value is readonly string[] {
  *
  * ## 偏離（理由 1：基座表達不出來）
  *
- * - **不拒收未知欄位。** dsh 逐鍵比對信封的鍵集（`:20-33`）。我們的 `Event` 是 `@langchain/protocol` 的
- *   `EventData & Extensible & {type, event_id?, seq?}`（`protocol.ts:311`，`@langchain/protocol@0.0.19`），協定明文允許多出的欄位；
- *   照 dsh 拒收未知鍵會跟協定本身衝突，退到只驗折疊器會讀的欄位。
+ * - **不拒收未知欄位。** dsh 逐鍵比對信封的鍵集（`:20-33`）。嚴格的形狀在 `channel-schema.ts`，執行期驗它是 #3324；
+ *   這裡只驗折疊器會讀的欄位。
  * - **dsh 的 `time`、`ignorable`、`surfaceOp`、`sourceEventSeqs` 不照搬。** 那是 dsh 日誌事件的信封；nexus 下行送的是協定 `Event`，
- *   沒有這幾個欄位（時間在 `params.timestamp`，是 `@langchain/protocol` 的 `Extensible` 欄位，折疊器不讀它）。取而代之驗的是我們信封
+ *   沒有這幾個欄位（時間在 `params.timestamp`）。取而代之驗的是我們信封
  *   的等價物：`type`（dsh 的 `type` 是字串）、`method`、`params.namespace`。
  * - **錯誤類別的方向相反**，見 {@link WireProtocolError}。
  * - **`seq` 若有才驗，沒有不拒收。** dsh 的信封必帶 `seq`（`session-wire-event.ts:36`）。我們的歷史 `Event` 一律不帶 `seq`
- *   （既有偏離，見 {@link historyPath} 的「歷史的 `Event` 一律不帶 `seq`」與 `conversation-history.ts` 的 `frame()`）：帶了耐久 seq，之後的即時 frame 會被
+ *   （既有偏離，見 {@link historyPath} 的「歷史的 `Event` 一律不帶 `seq`」與 `conversation-history.ts` 的 `messagesFrame`）：帶了耐久 seq，之後的即時 frame 會被
  *   折疊器當重複丟掉。實測 8,670 顆歷史事件全部不帶；必帶的話整份歷史都會被拒。撤除條件（建議）：歷史改帶傳輸 seq 之後，改成必帶。
  *
  * @param value - 解出來的一顆。

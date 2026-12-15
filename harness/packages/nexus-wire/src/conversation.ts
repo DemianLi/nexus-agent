@@ -628,7 +628,6 @@ export interface PendingApproval extends PendingCommon {
   readonly kind: typeof APPROVAL_PENDING_KIND;
   readonly actions: readonly {
     readonly name: string;
-    /** 參數；基座沒給就沒有這一格。 */
     readonly args?: unknown;
     readonly description?: string;
   }[];
@@ -1055,7 +1054,7 @@ function reduceFrame(state: ConversationState, event: Event): ConversationState 
     case 'custom':
       return reduceCustom(advanced, event.params.data, time);
     default: {
-      // 執行期不驗框（#3324）：宣告外的 method 照舊不動。
+      // 執行期不驗框（#3324）：宣告外的 method 不動。
       const unhandled: never = event;
       void unhandled;
       return advanced;
@@ -2118,7 +2117,7 @@ function reduceMessage(
         ),
       };
     default: {
-      // 執行期不驗框（#3324）：宣告外的事件照舊不動。
+      // 執行期不驗框（#3324）：宣告外的事件不動。
       const unhandled: never = data;
       void unhandled;
       return state;
@@ -2322,7 +2321,7 @@ function reduceTool(
     };
   }
 
-  // 執行期不驗框（#3324）：宣告外的事件照舊不動。
+  // 執行期不驗框（#3324）：宣告外的事件不動。
   const unhandled: never = data;
   void unhandled;
   return state;
@@ -2510,13 +2509,12 @@ function reduceLifecycle(
 }
 
 /**
- * 讀方對中斷酬載的看法：宣告的每一種都指派得進來（不轉型）。執行期不驗框（#3324），所以每一格照舊防著缺。
+ * 讀方對中斷酬載的看法：宣告的每一種都指派得進來（不轉型）。執行期不驗框（#3324），所以每一格都防著缺。
  */
 interface InterruptPayloadView {
   readonly kind?: string;
   readonly actionRequests?: readonly {
     readonly name: string;
-    /** 參數；基座沒給就沒有這一格。 */
     readonly args?: unknown;
     readonly description?: string;
   }[];

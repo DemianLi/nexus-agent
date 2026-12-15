@@ -1,6 +1,3 @@
-/**
- * 基座與 core 的 `data` 組成宣告形狀的那幾支（`wire-frame-data.ts`）：組出來的照嚴格宣告收得下，讀方不讀的與形狀對不上的不送。
- */
 import {
   InterruptPayloadSchema,
   LifecycleDataSchema,

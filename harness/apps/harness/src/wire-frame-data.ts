@@ -17,11 +17,8 @@ import type {
   WireJson,
 } from '@nexus/wire';
 
-/** 回覆的開頭：`trackReplyAndStampDigest` 記著它，開線時補送。 */
 export type AiMessageStart = Extract<MessagesData, { event: 'message-start'; role: 'ai' }>;
-/** 回覆的收尾。 */
 export type MessageFinish = Extract<MessagesData, { event: 'message-finish'; run_id: string }>;
-/** 一顆 `tool-finished`：pump 拿日誌的判定套在它上面。 */
 export type ToolFinished = Extract<ToolsData, { event: 'tool-finished' }>;
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -46,7 +43,6 @@ export function wireJsonOf(value: unknown): WireJson {
   return value === undefined ? null : (value as WireJson);
 }
 
-/** 基座給的工具參數不是字串時：照 `JSON.stringify` 換，換不了就當沒有。 */
 function inputTextOf(input: unknown): string {
   if (typeof input === 'string') return input;
   try {

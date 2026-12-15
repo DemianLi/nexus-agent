@@ -9,8 +9,8 @@
  * **這個檔只能以 `import type` 進瀏覽器**：web 的 eslint 擋以值的方式 import 它與 `zod`，主入口 `index.ts` 只 `export type`，
  * zod 因此不進 web 的 bundle。
  *
- * 契約是讀方今天實際讀的欄位：兩個產生者都送、讀方不讀的欄位不在這裡；只有一方送的，刻意的寫成那種事件專有（例如只有歷史送的人話），
- * 不是刻意的已補上另一邊。物件一律嚴格，不收沒宣告的欄位。`custom` channel 的名字→酬載表另在 `custom-frame.ts`。
+ * 契約是讀方今天實際讀的欄位：兩個產生者都送、讀方不讀的欄位不在這裡；只有一方送的寫成那種事件專有（例如只有歷史送的人話）。
+ * 物件一律嚴格，不收沒宣告的欄位。`custom` channel 的名字→酬載表另在 `custom-frame.ts`。
  *
  * @module
  */
@@ -18,6 +18,7 @@
 import { z } from 'zod';
 
 import { IMAGE_MEDIA_TYPES } from './attachments.js';
+import type { TurnStopCause } from './conversation.js';
 
 /** 線上的 JSON 值。陣列與物件唯讀：產生者手上的多半是唯讀的。 */
 export type WireJson =
@@ -25,7 +26,6 @@ export type WireJson =
 
 const json: z.ZodType<WireJson> = z.json();
 
-/** 唯讀陣列：讀方不改，產生者手上的多半是唯讀的。 */
 function list<T extends z.ZodType>(item: T) {
   return z.array(item).readonly();
 }
@@ -129,8 +129,7 @@ export const ToolsDataSchema = z.discriminatedUnion('event', [
   }),
 ]);
 
-/** 一輪被中止的原因，見 `conversation.ts` 的 `TurnStopCause`。 */
-const turnStopCause = z.discriminatedUnion('kind', [
+const turnStopCause: z.ZodType<TurnStopCause> = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('user') }),
   z.strictObject({ kind: z.literal('parent') }),
   z.strictObject({ kind: z.literal('hook'), reason: z.string() }),
@@ -260,7 +259,7 @@ function envelope<M extends string, D extends z.ZodType>(method: M, data: D) {
 
 /**
  * 四個核心 channel 的一顆下行框。`seq` 與 `event_id` 只有即時的帶（歷史的一律不帶，見 `protocol.ts` 的 `historyPath`）；
- * `node` 是基座給的節點名，即時的 `messages` 帶。
+ * `node` 是基座給的節點名，即時的 `messages`、`tools`、`lifecycle` 有給就帶。
  */
 export const ChannelEventSchema = z.discriminatedUnion('method', [
   envelope('messages', MessagesDataSchema),

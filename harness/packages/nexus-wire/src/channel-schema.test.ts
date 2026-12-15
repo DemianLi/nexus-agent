@@ -1,9 +1,3 @@
-/**
- * 四個核心 channel 的宣告對共用樣本 `channel-frame-vectors.json`（Rust 宿主跑同一份）：
- * 每一筆 valid 照嚴格宣告整顆收、每一筆 invalid 整顆不收，宣告裡每個 channel 的每一種 `data` 都至少有一筆 valid。
- * 產生者實際送出的框也過同一份宣告：harness 的 `channel-frame-tap.ts`。
- */
-
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
@@ -32,12 +26,10 @@ const vectors: Vectors = JSON.parse(
   readFileSync(new URL('../channel-frame-vectors.json', import.meta.url), 'utf8'),
 );
 
-/** 宣告裡的每一種 `data`：channel 加上它在 union 裡的位置與 `event`（`input` 是 payload 的 `kind`）。 */
 interface Variant {
   readonly label: string;
   readonly method: string;
   readonly schema: z.ZodType;
-  /** 從一顆框取出這一種要比對的那一格。 */
   readonly pick: (data: unknown) => unknown;
 }
 
@@ -71,7 +63,6 @@ const VARIANTS: readonly Variant[] = [
   ),
 ];
 
-/** 沒有任何一筆樣本落在上面的哪幾種。 */
 function uncovered(valid: readonly Vector[]): string[] {
   return VARIANTS.filter(
     (variant) =>
@@ -108,7 +99,6 @@ describe('channel-frame-vectors.json', () => {
   );
 
   it('宣告裡每個 channel 的每一種 data 都至少有一筆 valid', () => {
-    // 四個 union 的種數寫死：宣告多一種時這裡先紅，提醒去補樣本（與 Rust 那邊的對照）。
     expect(VARIANTS.map((variant) => variant.method)).toEqual([
       ...Array<string>(7).fill('messages'),
       ...Array<string>(4).fill('tools'),

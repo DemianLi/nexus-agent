@@ -735,7 +735,6 @@ function pressureFrame(event: PressureEvent): Event {
   );
 }
 
-/** root 那一輪的起訖：`graph_name` 一律是 `root`。 */
 type RootLifecycle = LifecycleData extends infer Data
   ? Data extends LifecycleData
     ? Omit<Data, 'graph_name'>

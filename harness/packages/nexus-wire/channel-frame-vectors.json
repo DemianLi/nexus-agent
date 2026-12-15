@@ -1,5 +1,5 @@
 {
-  "description": "下行四個核心 channel（messages、tools、lifecycle、input）一顆框的共用樣本：TS 的 channel-schema.ts 宣告（channel-schema.test.ts）與 Rust 宿主跑同一份。valid 的每一筆照嚴格宣告整顆收，invalid 的每一筆整顆不收。每個 channel 的每一種 data 至少有一筆 valid，少了測試會紅。即時的框帶 seq 與 event_id，歷史的不帶。",
+  "description": "下行四個核心 channel（messages、tools、lifecycle、input）一顆框的共用樣本：TS 的 channel-schema.ts 宣告（channel-schema.test.ts）共用；Rust 宿主到 #2573 用 include_str! 讀同一份。valid 的每一筆照嚴格宣告整顆收，invalid 的每一筆整顆不收。每個 channel 的每一種 data 至少有一筆 valid，少了測試會紅。即時的框帶 seq 與 event_id，歷史的不帶。",
   "valid": [
     {
       "name": "回覆開頭（即時，帶日誌的訊息 id 與節點名）",

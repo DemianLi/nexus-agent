@@ -18,8 +18,6 @@ export default [
     },
   },
   {
-    // zod 不進瀏覽器的包（#3336）：下行框的宣告 `@nexus/wire` 的 `channel-schema.ts` 是 zod 寫的，瀏覽器只拿它的型別。
-    // 以值 import 它或 zod 就把整包 zod 打進來；`import type` 編譯完就消失，照放。測試不進包，不擋。
     files: ['**/*.ts', '**/*.tsx'],
     ignores: ['**/*.test.ts', '**/*.test.tsx'],
     rules: {

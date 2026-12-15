@@ -1,11 +1,4 @@
 // @vitest-environment node
-/**
- * `web/eslint.config.js` 擋以值 import zod 與下行框宣告的那一條（[#3336](https://github.com/DemianLi/nexus-agent/issues/3336)）：
- * 宣告 `@nexus/wire` 的 `channel-schema.ts` 是 zod 寫的，瀏覽器只拿它的型別，zod 不進包。
- *
- * 做法同 `uuid-lint.test.ts`：量 web 真的那份設定，違規碼放在記憶體裡、`filePath` 是虛擬路徑。
- */
-
 import { fileURLToPath } from 'node:url';
 
 import { ESLint } from 'eslint';

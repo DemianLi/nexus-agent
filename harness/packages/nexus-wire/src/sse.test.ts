@@ -16,7 +16,6 @@ import { decodeSseStream, encodeSseFrame } from './sse.js';
  * 自己拿 `getReader()` 手動拼的。
  */
 
-/** 這裡只驗位元流，`data` 不必是哪個 channel 的真形狀（形狀由 `channel-schema.test.ts` 驗）。 */
 function event(seq: number, method: string, text: string): Event {
   const frame: unknown = {
     type: 'event',

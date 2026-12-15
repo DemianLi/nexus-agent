@@ -164,7 +164,6 @@ function isReadMeta(meta: unknown): boolean {
  */
 export function capToolResultMeta(logged: unknown, maxBytes: number): WireJson | undefined {
   if (logged === undefined) return logged;
-  // `snapshotJsonValue` 交回的一定是 JSON 值（不是的話它拋）。
   const meta = snapshotJsonValue(logged, 'tool/result 的 meta') as WireJson;
   const bytes = metaBytes(meta);
   if (bytes <= maxBytes) return meta;

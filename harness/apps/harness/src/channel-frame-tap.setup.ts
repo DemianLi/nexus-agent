@@ -18,7 +18,6 @@ const violations: string[] = [];
 function check(where: string, frame: unknown): void {
   if (typeof frame !== 'object' || frame === null) return;
   const { type, method, event } = frame as { type?: unknown; method?: unknown; event?: unknown };
-  // thread feed 的中斷框把下行那一顆包在 `event` 裡。
   if (type === 'input-requested') return check(where, event);
   if (type !== 'event' || typeof method !== 'string' || !CHECKED.has(method)) return;
   const parsed = ChannelEventSchema.safeParse(frame);
