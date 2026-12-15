@@ -1,0 +1,683 @@
+{
+  "description": "下行四個核心 channel（messages、tools、lifecycle、input）一顆框的共用樣本：TS 的 channel-schema.ts 宣告（channel-schema.test.ts）與 Rust 宿主跑同一份。valid 的每一筆照嚴格宣告整顆收，invalid 的每一筆整顆不收。每個 channel 的每一種 data 至少有一筆 valid，少了測試會紅。即時的框帶 seq 與 event_id，歷史的不帶。",
+  "valid": [
+    {
+      "name": "回覆開頭（即時，帶日誌的訊息 id 與節點名）",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "node": "model_request",
+          "data": { "event": "message-start", "role": "ai", "run_id": "r-1", "id": "run-r-1" }
+        },
+        "seq": 3,
+        "event_id": "t-1:3"
+      }
+    },
+    {
+      "name": "回覆開頭（歷史，日誌沒記到訊息 id）",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": { "event": "message-start", "role": "ai", "run_id": "history-7" }
+        }
+      }
+    },
+    {
+      "name": "人話開頭（歷史，帶引用、附件、被省略的附件與點名）",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "event": "message-start",
+            "role": "human",
+            "id": "history-2",
+            "references": [{ "sessionId": "s-9", "label": "上週的對話" }],
+            "attachments": [
+              { "type": "file", "attachmentId": "a-1", "name": "報告.pdf", "bytes": 2048 },
+              {
+                "type": "image",
+                "attachmentId": "a-2",
+                "mediaType": "image/png",
+                "bytes": 4096,
+                "width": 640,
+                "height": 480,
+                "name": "截圖.png"
+              }
+            ],
+            "omittedAttachments": [1],
+            "mention": { "kind": "subagent", "name": "researcher" }
+          }
+        }
+      }
+    },
+    {
+      "name": "人話開頭（歷史，只有一句話）",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": { "event": "message-start", "role": "human", "id": "history-0" }
+        }
+      }
+    },
+    {
+      "name": "回覆正文片段",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000001,
+          "node": "model_request",
+          "data": {
+            "event": "content-block-delta",
+            "run_id": "r-1",
+            "delta": { "type": "text-delta", "text": "你好" }
+          }
+        },
+        "seq": 4,
+        "event_id": "t-1:4"
+      }
+    },
+    {
+      "name": "回覆推理片段",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000001,
+          "data": {
+            "event": "content-block-delta",
+            "run_id": "r-1",
+            "delta": { "type": "reasoning-delta", "reasoning": "先想一下" }
+          }
+        },
+        "seq": 5,
+        "event_id": "t-1:5"
+      }
+    },
+    {
+      "name": "人話正文（歷史）",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "event": "content-block-delta",
+            "id": "history-2",
+            "delta": { "type": "text-delta", "text": "幫我看這份報告" }
+          }
+        }
+      }
+    },
+    {
+      "name": "回覆收尾（即時的 root 回覆帶摘要）",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000002,
+          "data": {
+            "event": "message-finish",
+            "run_id": "r-1",
+            "digest": { "text": "2:a1b2", "reasoning": "4:c3d4" }
+          }
+        },
+        "seq": 6,
+        "event_id": "t-1:6"
+      }
+    },
+    {
+      "name": "回覆收尾（子代理，不帶摘要）",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": ["tools:call-1"],
+          "timestamp": 1765000000002,
+          "data": { "event": "message-finish", "run_id": "r-2" }
+        },
+        "seq": 7,
+        "event_id": "t-1:7"
+      }
+    },
+    {
+      "name": "人話收尾（歷史）",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": { "event": "message-finish", "id": "history-2" }
+        }
+      }
+    },
+    {
+      "name": "串流中斷",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000003,
+          "data": { "event": "error", "run_id": "r-1", "message": "連線中斷" }
+        },
+        "seq": 8,
+        "event_id": "t-1:8"
+      }
+    },
+    {
+      "name": "工具開始（參數是 JSON 字串）",
+      "frame": {
+        "type": "event",
+        "method": "tools",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000004,
+          "data": {
+            "event": "tool-started",
+            "tool_call_id": "call-1",
+            "tool_name": "read_file",
+            "input": "{\"path\":\"README.md\"}"
+          }
+        },
+        "seq": 9,
+        "event_id": "t-1:9"
+      }
+    },
+    {
+      "name": "工具停下來等人",
+      "frame": {
+        "type": "event",
+        "method": "tools",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000005,
+          "data": { "event": "tool-suspended", "tool_call_id": "call-1" }
+        },
+        "seq": 10,
+        "event_id": "t-1:10"
+      }
+    },
+    {
+      "name": "工具完成（帶結果文字、專屬卡的 meta 與圖）",
+      "frame": {
+        "type": "event",
+        "method": "tools",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000006,
+          "data": {
+            "event": "tool-finished",
+            "tool_call_id": "call-2",
+            "failed": false,
+            "message": "畫好了",
+            "meta": { "kind": "read", "lines": [1, 20], "truncated": false, "note": null },
+            "figure": { "type": "bar", "title": "營收", "svg": "<svg></svg>" }
+          }
+        },
+        "seq": 11,
+        "event_id": "t-1:11"
+      }
+    },
+    {
+      "name": "工具完成（圖太大不帶 svg）",
+      "frame": {
+        "type": "event",
+        "method": "tools",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000006,
+          "data": {
+            "event": "tool-finished",
+            "tool_call_id": "call-3",
+            "figure": { "type": "bar", "title": "營收", "withheld": "這張圖太大，沒有顯示。" }
+          }
+        }
+      }
+    },
+    {
+      "name": "工具失敗（帶錯誤碼）",
+      "frame": {
+        "type": "event",
+        "method": "tools",
+        "params": {
+          "namespace": ["bg-1", "tools"],
+          "timestamp": 1765000000007,
+          "data": {
+            "event": "tool-finished",
+            "tool_call_id": "call-4",
+            "failed": true,
+            "message": "沙盒拒絕寫入",
+            "code": "FS_SANDBOX_DENIED"
+          }
+        },
+        "seq": 12,
+        "event_id": "t-1:12"
+      }
+    },
+    {
+      "name": "工具出錯",
+      "frame": {
+        "type": "event",
+        "method": "tools",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000008,
+          "data": { "event": "tool-error", "tool_call_id": "call-5", "message": "找不到工具" }
+        },
+        "seq": 13,
+        "event_id": "t-1:13"
+      }
+    },
+    {
+      "name": "子圖開始",
+      "frame": {
+        "type": "event",
+        "method": "lifecycle",
+        "params": {
+          "namespace": ["tools:call-1"],
+          "timestamp": 1765000000009,
+          "data": { "event": "started", "graph_name": "tools" }
+        },
+        "seq": 14,
+        "event_id": "t-1:14"
+      }
+    },
+    {
+      "name": "一輪開跑",
+      "frame": {
+        "type": "event",
+        "method": "lifecycle",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000010,
+          "data": { "event": "running", "graph_name": "root" }
+        }
+      }
+    },
+    {
+      "name": "一輪收尾（撞到輸出上限）",
+      "frame": {
+        "type": "event",
+        "method": "lifecycle",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000011,
+          "data": { "event": "completed", "graph_name": "root", "maxTokens": true }
+        },
+        "seq": 15,
+        "event_id": "t-1:15"
+      }
+    },
+    {
+      "name": "一輪收尾（被準入閘門擋下）",
+      "frame": {
+        "type": "event",
+        "method": "lifecycle",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000011,
+          "data": { "event": "completed", "graph_name": "root", "blocked": true }
+        },
+        "seq": 16,
+        "event_id": "t-1:16"
+      }
+    },
+    {
+      "name": "一輪失敗（帶錯誤字串與碼）",
+      "frame": {
+        "type": "event",
+        "method": "lifecycle",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000012,
+          "data": {
+            "event": "failed",
+            "graph_name": "root",
+            "error": "模型服務沒有回應",
+            "code": "MODEL_TIMEOUT"
+          }
+        },
+        "seq": 17,
+        "event_id": "t-1:17"
+      }
+    },
+    {
+      "name": "一輪被中止（hook 擋下）",
+      "frame": {
+        "type": "event",
+        "method": "lifecycle",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000013,
+          "data": {
+            "event": "failed",
+            "graph_name": "root",
+            "aborted": true,
+            "cause": { "kind": "hook", "reason": "超出預算" }
+          }
+        },
+        "seq": 18,
+        "event_id": "t-1:18"
+      }
+    },
+    {
+      "name": "一輪被中止（人按停止）",
+      "frame": {
+        "type": "event",
+        "method": "lifecycle",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000013,
+          "data": {
+            "event": "completed",
+            "graph_name": "root",
+            "aborted": true,
+            "cause": { "kind": "user" }
+          }
+        }
+      }
+    },
+    {
+      "name": "核准請求",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000014,
+          "data": {
+            "interrupt_id": "i-1",
+            "payload": {
+              "kind": "approval",
+              "actionRequests": [
+                {
+                  "name": "write_file",
+                  "args": { "path": "a.txt", "content": "hi" },
+                  "description": "寫入 a.txt"
+                }
+              ],
+              "reviewConfigs": [
+                { "actionName": "write_file", "allowedDecisions": ["approve", "reject"] }
+              ]
+            }
+          }
+        },
+        "seq": 19,
+        "event_id": "t-1:19"
+      }
+    },
+    {
+      "name": "核准請求（基座 interruptOn 的形狀，沒有 kind）",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000014,
+          "data": {
+            "interrupt_id": "i-2",
+            "payload": {
+              "actionRequests": [{ "name": "write_file", "args": { "path": "a.txt" } }],
+              "reviewConfigs": [{ "actionName": "write_file", "allowedDecisions": ["approve"] }]
+            }
+          }
+        },
+        "seq": 20,
+        "event_id": "t-1:20"
+      }
+    },
+    {
+      "name": "問答（MCP server 的反問）",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000015,
+          "data": {
+            "interrupt_id": "i-3",
+            "payload": {
+              "kind": "question",
+              "questions": [
+                {
+                  "id": "q-1",
+                  "question": "要部署到哪個環境？",
+                  "header": "環境",
+                  "options": [
+                    { "label": "staging", "description": "測試環境" },
+                    { "label": "prod" }
+                  ],
+                  "multiSelect": false
+                }
+              ],
+              "origin": {
+                "kind": "mcp-elicitation",
+                "server": "deploy",
+                "tool": "release",
+                "arguments": { "version": "1.2.0" }
+              }
+            }
+          }
+        },
+        "seq": 21,
+        "event_id": "t-1:21"
+      }
+    },
+    {
+      "name": "問答（計劃審核）",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000015,
+          "data": {
+            "interrupt_id": "i-4",
+            "payload": {
+              "kind": "question",
+              "questions": [
+                {
+                  "id": "plan",
+                  "question": "照這份計劃做嗎？",
+                  "detail": "1. 讀檔\n2. 改檔",
+                  "options": [{ "label": "同意" }, { "label": "再改改" }],
+                  "intent": { "kind": "plan-review", "approve": "同意", "callId": "call-9" }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "宿主頁工具",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000016,
+          "data": {
+            "interrupt_id": "i-5",
+            "payload": { "kind": "host_tool", "name": "open_record", "args": { "id": 42 } }
+          }
+        },
+        "seq": 22,
+        "event_id": "t-1:22"
+      }
+    },
+    {
+      "name": "認不得的中斷（只留 kind）",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000017,
+          "data": { "interrupt_id": "i-6", "payload": { "kind": "mcp_elicitation_url" } }
+        },
+        "seq": 23,
+        "event_id": "t-1:23"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "多一個宣告外的欄位（收尾帶 reason）",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000002,
+          "data": { "event": "message-finish", "run_id": "r-1", "reason": "stop" }
+        }
+      }
+    },
+    {
+      "name": "片段帶 index",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000001,
+          "data": {
+            "event": "content-block-delta",
+            "run_id": "r-1",
+            "index": 0,
+            "delta": { "type": "text-delta", "text": "你好" }
+          }
+        }
+      }
+    },
+    {
+      "name": "讀方不讀的事件種類",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000001,
+          "data": { "event": "usage", "run_id": "r-1" }
+        }
+      }
+    },
+    {
+      "name": "回覆開頭沒有 run_id",
+      "frame": {
+        "type": "event",
+        "method": "messages",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": { "event": "message-start", "role": "ai", "id": "run-r-1" }
+        }
+      }
+    },
+    {
+      "name": "工具參數不是字串",
+      "frame": {
+        "type": "event",
+        "method": "tools",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000004,
+          "data": {
+            "event": "tool-started",
+            "tool_call_id": "call-1",
+            "tool_name": "read_file",
+            "input": { "path": "README.md" }
+          }
+        }
+      }
+    },
+    {
+      "name": "工具完成帶 output",
+      "frame": {
+        "type": "event",
+        "method": "tools",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000006,
+          "data": { "event": "tool-finished", "tool_call_id": "call-2", "output": {} }
+        }
+      }
+    },
+    {
+      "name": "被中止的收尾帶錯誤字串",
+      "frame": {
+        "type": "event",
+        "method": "lifecycle",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000013,
+          "data": {
+            "event": "failed",
+            "graph_name": "root",
+            "aborted": true,
+            "error": "aborted"
+          }
+        }
+      }
+    },
+    {
+      "name": "核准請求的動作帶 callId",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000014,
+          "data": {
+            "interrupt_id": "i-1",
+            "payload": {
+              "kind": "approval",
+              "actionRequests": [{ "name": "write_file", "args": {}, "callId": "call-1" }],
+              "reviewConfigs": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "信封多一個欄位",
+      "frame": {
+        "type": "event",
+        "method": "lifecycle",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000010,
+          "data": { "event": "running", "graph_name": "root" }
+        },
+        "run_id": "r-1"
+      }
+    },
+    {
+      "name": "不是四個核心 channel 的 method",
+      "frame": {
+        "type": "event",
+        "method": "updates",
+        "params": { "namespace": [], "timestamp": 1765000000010, "data": {} }
+      }
+    }
+  ]
+}

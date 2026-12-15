@@ -16,14 +16,16 @@ import { decodeSseStream, encodeSseFrame } from './sse.js';
  * 自己拿 `getReader()` 手動拼的。
  */
 
+/** 這裡只驗位元流，`data` 不必是哪個 channel 的真形狀（形狀由 `channel-schema.test.ts` 驗）。 */
 function event(seq: number, method: string, text: string): Event {
-  return {
+  const frame: unknown = {
     type: 'event',
     seq,
     event_id: `t:${seq}`,
     method,
     params: { namespace: [], timestamp: 0, data: { text } },
-  } as Event;
+  };
+  return frame as Event;
 }
 
 /** 把一段字串按指定大小切塊餵進去，模擬任意的網路切割。 */

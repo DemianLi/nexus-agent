@@ -73,6 +73,12 @@ import type { WireTodoItem } from './todos.js';
 import type { WirePresentedFile } from './deliverables.js';
 import { WORKSPACE_CHANGES } from './workspace-changes.js';
 import type { Event } from './protocol.js';
+import type {
+  InputRequestedData,
+  LifecycleData,
+  MessagesData,
+  ToolsData,
+} from './channel-schema.js';
 import { asReplyDigest, replyDigest } from './reply-digest.js';
 import type { ReplyDigest } from './reply-digest.js';
 
@@ -1030,7 +1036,7 @@ function reduceFrame(state: ConversationState, event: Event): ConversationState 
   }
   const advanced = seq === undefined ? state : { ...state, lastSeq: seq };
   const namespace = event.params.namespace;
-  const time = wireTime((event.params as { timestamp?: unknown }).timestamp);
+  const time = wireTime(event.params.timestamp);
 
   switch (event.method) {
     case 'messages':
@@ -1047,8 +1053,12 @@ function reduceFrame(state: ConversationState, event: Event): ConversationState 
       return reduceInputRequested(advanced, namespace, event.params.data);
     case 'custom':
       return reduceCustom(advanced, event.params.data, time);
-    default:
+    default: {
+      // 執行期不驗框（#3324）：宣告外的 method 照舊不動。
+      const unhandled: never = event;
+      void unhandled;
       return advanced;
+    }
   }
 }
 
@@ -1056,11 +1066,12 @@ function reduceFrame(state: ConversationState, event: Event): ConversationState 
 function clearRetryOnReply(
   state: ConversationState,
   namespace: readonly string[],
-  data: unknown,
+  data: MessagesData,
 ): ConversationState {
   if (state.retry === null || namespace.length > 1) return state;
-  const { event, role } = (data ?? {}) as { event?: unknown; role?: unknown };
-  return event === 'message-start' && role !== 'human' ? { ...state, retry: null } : state;
+  return data.event === 'message-start' && data.role !== 'human'
+    ? { ...state, retry: null }
+    : state;
 }
 
 /**
@@ -1987,40 +1998,21 @@ function replace(
   return entries.map((entry) => (entry.id === id ? update(entry) : entry));
 }
 
-interface MessageData {
-  readonly event: string;
-  /** `message-start` 的作者。**`human` 只有歷史送**：即時的人話走 `inbox` 的 `claimed`，見 {@link reduceInbox}。 */
-  readonly role?: string;
-  readonly id?: string;
-  readonly run_id?: string;
-  /** `text-delta` 帶 `text`，`reasoning-delta` 帶 `reasoning`（`@langchain/core` 的 `ContentBlockDelta`）。 */
-  readonly delta?: { readonly type?: string; readonly text?: string; readonly reasoning?: string };
-  readonly message?: string;
-  readonly digest?: unknown;
-  /** 歷史重播的人話帶的 `@` 引用（#713），即時那條走 `inbox` 的 `claimed`。 */
-  readonly references?: unknown;
-  /** 歷史重播的人話帶的附件參照（#732），即時那條走 `inbox` 的 `claimed`。 */
-  readonly attachments?: unknown;
-  /** 歷史重播的人話帶的被圖片額度省略的附件位置（#1270），即時那條走 {@link IMAGE_OFFLOAD}。 */
-  readonly omittedAttachments?: unknown;
-  /** 歷史重播的人話帶的點名（#328 第 2 項），即時那條走 `inbox` 的 `claimed`。 */
-  readonly mention?: unknown;
-}
-
 function reduceMessage(
   state: ConversationState,
   namespace: readonly string[],
-  raw: unknown,
+  data: MessagesData,
   time: number | undefined,
 ): ConversationState {
-  const data = raw as MessageData;
+  const { run_id: runId, id: messageKey }: { readonly run_id?: string; readonly id?: string } =
+    data;
   // 一則訊息的 id 就是它的 entry key，所以交錯的 subagent 訊息天然分得開。
   //
   // **key 取 `run_id` 而不是 `id`**：`message-start` 兩個都有（`id` 是
   // `run-<uuid>`、`run_id` 是 `<uuid>`，差一個前綴），而 `content-block-delta` 與
   // `message-finish` **只有 `run_id`**。取錯的話 entry 建得出來、文字卻永遠是空的
   // ——而且不會有任何錯誤。
-  const id = data.run_id ?? data.id;
+  const id = runId ?? messageKey;
   if (id === undefined) {
     return state;
   }
@@ -2094,7 +2086,8 @@ function reduceMessage(
         ),
       };
     }
-    case 'message-finish':
+    case 'message-finish': {
+      const digest = 'digest' in data ? data.digest : undefined;
       return {
         ...state,
         entries: replace(state.entries, id, (entry) =>
@@ -2103,11 +2096,12 @@ function reduceMessage(
                 ...entry,
                 streaming: false,
                 ...timeField('settledAt', time),
-                ...mismatchOf(entry, asReplyDigest(data.digest)),
+                ...mismatchOf(entry, asReplyDigest(digest)),
               }
             : entry,
         ),
       };
+    }
     case 'error':
       return {
         ...state,
@@ -2122,32 +2116,13 @@ function reduceMessage(
             : entry,
         ),
       };
-    default:
+    default: {
+      // 執行期不驗框（#3324）：宣告外的事件照舊不動。
+      const unhandled: never = data;
+      void unhandled;
       return state;
+    }
   }
-}
-
-interface ToolData {
-  readonly event: string;
-  readonly tool_call_id: string;
-  readonly tool_name?: string;
-  readonly input?: string;
-  /**
-   * 這次呼叫的結果文字（#439）。`tool-finished` 成功與失敗都帶，`tool-error` 是錯誤那一句。
-   * 由 pump 從日誌抽，見 harness 的 `tool-result-text.ts`。
-   */
-  readonly message?: string;
-  /** `tool-finished` 專用：那則 ToolMessage 自己說它失敗了。由 pump 分類，見它的檔頭。 */
-  readonly failed?: boolean;
-  /** `tool-finished` 專用：給專屬卡的結構化結果（#617），見 {@link ToolEntry.meta}。 */
-  readonly meta?: unknown;
-  /** `tool-finished` 專用：畫圖工具畫出的圖（#3302），見 {@link ToolEntry.figure}。 */
-  readonly figure?: unknown;
-  /**
-   * 失敗的錯誤碼（#667），見 {@link ToolEntry.errorCode}。`tool-finished` 由 pump 在失敗那一支放，
-   * `tool-error` 是協定 `ToolErrorData` 本來就有的 `code`。
-   */
-  readonly code?: string;
 }
 
 /**
@@ -2218,7 +2193,10 @@ function subagentTypeOf(input: string | undefined): string | undefined {
  * 追溯不是裝飾：背景那一輪從日誌開的卡和派出去的那顆呼叫收尾誰先到，取決於 pump 怎麼排，
  * 先到的卡若永遠停在「未歸屬」，畫面就取決於一個沒人保證的順序。歷史重播的順序另有一套，但歸屬一樣只由這顆的 meta 決定，與到達順序無關。
  */
-function attributeBackground(state: ConversationState, data: ToolData): ConversationState {
+function attributeBackground(
+  state: ConversationState,
+  data: Extract<ToolsData, { event: 'tool-finished' }>,
+): ConversationState {
   const entry = state.entries.find((candidate) => candidate.id === `tool-${data.tool_call_id}`);
   if (entry?.kind !== 'tool' || !DELEGATION_TOOL_NAMES.includes(entry.name)) return state;
   if (!isBackgroundSubagentMeta(data.meta)) return state;
@@ -2240,10 +2218,9 @@ function attributeBackground(state: ConversationState, data: ToolData): Conversa
 function reduceTool(
   state: ConversationState,
   namespace: readonly string[],
-  raw: unknown,
+  data: ToolsData,
   time: number | undefined,
 ): ConversationState {
-  const data = raw as ToolData;
   const id = `tool-${data.tool_call_id}`;
 
   if (data.event === 'tool-started') {
@@ -2344,26 +2321,10 @@ function reduceTool(
     };
   }
 
+  // 執行期不驗框（#3324）：宣告外的事件照舊不動。
+  const unhandled: never = data;
+  void unhandled;
   return state;
-}
-
-interface LifecycleData {
-  readonly event: string;
-  readonly graph_name?: string;
-  readonly error?: string;
-  /** `failed` 的錯誤碼（`turn/failed.error.code`），見 {@link ConversationState.errorCode}。 */
-  readonly code?: string;
-  /** 這一輪被中止。pump 在 root 那顆收尾的 frame 上補的，見 {@link ConversationStatus}。 */
-  readonly aborted?: boolean;
-  /** 為什麼停，跟 `aborted` 一起補（#1624），見 {@link TurnStopCause}。 */
-  readonly cause?: TurnStopCause;
-  /** 這一輪撞到了輸出上限。同 `aborted` 由 pump 補，見 {@link AiEntry.maxTokens}。 */
-  readonly maxTokens?: boolean;
-  /**
-   * 這一輪被準入閘門擋下（封存的會話，[#633](https://github.com/DemianLi/nexus-agent/issues/633)）。同 `aborted` 由 pump 補，
-   * 帶在 `completed` 上；狀態照一輪正常收尾回 `idle`，沒有錯誤，並把這一輪的人話標上 {@link HumanEntry.blocked}。
-   */
-  readonly blocked?: boolean;
 }
 
 /**
@@ -2456,15 +2417,14 @@ function settleUnfinishedTools(
 function reduceLifecycle(
   state: ConversationState,
   namespace: readonly string[],
-  raw: unknown,
+  data: LifecycleData,
   time: number | undefined,
 ): ConversationState {
-  const data = raw as LifecycleData;
   if (namespace.length > 0 || data.graph_name !== 'root') {
     // 只有 root 那一層在講「這一輪」；子圖的起訖是它自己的事。
     return state;
   }
-  if (data.aborted === true) {
+  if ('aborted' in data && data.aborted === true) {
     // **被中止**（#276）。先於 `failed`／`completed` 判：被切斷的那一次基座發的是 `failed`，
     // 那不是失敗。停在核准點時的收回也走這裡，所以掛著的卡片一起收掉——伺服器那側已經收回了。
     // 還在吐字的那幾則標成被打斷，還沒有結果的工具卡收成失敗。原因（#1624）照帶來的記下，沒帶就不寫。
@@ -2509,13 +2469,15 @@ function reduceLifecycle(
     };
   }
   if (data.event === 'failed') {
+    const error = 'error' in data ? data.error : undefined;
+    const code = 'code' in data ? data.code : undefined;
     return {
       ...state,
       hostCalls: [],
       hostResumePending: undefined,
       status: 'failed',
-      error: data.error ?? '未指名的錯誤',
-      errorCode: data.code,
+      error: error ?? '未指名的錯誤',
+      errorCode: code,
       entries: settleUnfinishedTools(state.entries, time),
     };
   }
@@ -2530,13 +2492,15 @@ function reduceLifecycle(
       return state;
     }
     const settled = settleUnfinishedTools(state.entries, time);
+    const blocked = 'blocked' in data ? data.blocked : undefined;
+    const maxTokens = 'maxTokens' in data ? data.maxTokens : undefined;
     return {
       ...state,
       status: 'idle',
       entries:
-        data.blocked === true
+        blocked === true
           ? markBlocked(settled)
-          : data.maxTokens === true
+          : maxTokens === true
             ? markMaxTokens(settled, state.turnStart)
             : settled,
     };
@@ -2544,20 +2508,26 @@ function reduceLifecycle(
   return state;
 }
 
-interface InputRequestedData {
-  readonly interrupt_id: string;
-  readonly payload?: {
-    /** 判別式。**缺席與認不得是兩件事**，見 {@link reduceInputRequested}。 */
-    readonly kind?: string;
-    readonly actionRequests?: readonly { name: string; args: unknown; description?: string }[];
-    readonly reviewConfigs?: readonly { actionName: string; allowedDecisions: string[] }[];
-    readonly questions?: readonly QuestionItem[];
-    /** 問答卡的來源（#1098）；省略是模型自己問的。 */
-    readonly origin?: QuestionOrigin;
-    /** 宿主頁工具（#2374）的名字與參數。 */
-    readonly name?: unknown;
-    readonly args?: Readonly<Record<string, unknown>>;
-  };
+/**
+ * 讀方對中斷酬載的看法：宣告的每一種都指派得進來（不轉型）。執行期不驗框（#3324），所以每一格照舊防著缺。
+ */
+interface InterruptPayloadView {
+  readonly kind?: string;
+  readonly actionRequests?: readonly {
+    readonly name: string;
+    readonly args: unknown;
+    readonly description?: string;
+  }[];
+  readonly reviewConfigs?: readonly {
+    readonly actionName: string;
+    readonly allowedDecisions: readonly string[];
+  }[];
+  readonly questions?: readonly QuestionItem[];
+  /** 問答卡的來源（#1098）；省略是模型自己問的。 */
+  readonly origin?: QuestionOrigin;
+  /** 宿主頁工具（#2374）的名字與參數。 */
+  readonly name?: unknown;
+  readonly args?: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -2584,16 +2554,16 @@ interface InputRequestedData {
 function reduceInputRequested(
   state: ConversationState,
   namespace: readonly string[],
-  raw: unknown,
+  data: InputRequestedData,
 ): ConversationState {
-  const data = raw as InputRequestedData;
-  const kind = data.payload?.kind;
+  const payload: InterruptPayloadView | undefined = data.payload;
+  const kind = payload?.kind;
   const common = { interruptId: data.interrupt_id, namespace };
   if (kind === HOST_TOOL_INTERRUPT_KIND) {
     const call: PendingHostCall = {
       ...common,
-      name: typeof data.payload?.name === 'string' ? data.payload.name : '',
-      args: data.payload?.args ?? {},
+      name: typeof payload?.name === 'string' ? payload.name : '',
+      args: payload?.args ?? {},
     };
     const kept = state.hostCalls.filter((candidate) => candidate.interruptId !== call.interruptId);
     return { ...state, hostCalls: [...kept, call] };
@@ -2601,20 +2571,20 @@ function reduceInputRequested(
   let incoming: PendingInput;
   // **缺席即核准只收基座 HITL 的形狀**（有 `actionRequests` 陣列）。沒有 `kind` 也沒有 `actionRequests` 的酬載（例如 adapter 的
   // `type: 'mcp_elicitation'`，#1098）不是核准，畫成核准卡會讓按鈕送出對面不等的形狀；落到下面「認不得」那一支明著壞掉。
-  const hitlShaped = Array.isArray(data.payload?.actionRequests);
+  const hitlShaped = Array.isArray(payload?.actionRequests);
   if (kind === APPROVAL_PENDING_KIND || (kind === undefined && hitlShaped)) {
     incoming = {
       ...common,
       kind: APPROVAL_PENDING_KIND,
-      actions: data.payload?.actionRequests ?? [],
-      allowedDecisions: intersectDecisions(data.payload?.reviewConfigs ?? []),
+      actions: payload?.actionRequests ?? [],
+      allowedDecisions: intersectDecisions(payload?.reviewConfigs ?? []),
     };
   } else if (kind === QUESTION_PENDING_KIND) {
     incoming = {
       ...common,
       kind: QUESTION_PENDING_KIND,
-      questions: data.payload?.questions ?? [],
-      ...(data.payload?.origin === undefined ? {} : { origin: data.payload.origin }),
+      questions: payload?.questions ?? [],
+      ...(payload?.origin === undefined ? {} : { origin: payload.origin }),
     };
   } else if (kind === undefined) {
     return {

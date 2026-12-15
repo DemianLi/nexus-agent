@@ -1,10 +1,13 @@
 /**
  * 這條線上的協定詞彙。
  *
- * **不是我們發明的。** 封包、channel 名、SSE 的 route、HITL 的兩個 method 都出自
+ * **大半不是我們發明的。** 命令、回應、channel 名、SSE 的 route、HITL 的兩個 method 都出自
  * `@langchain/protocol` —— 它是 `@langchain/langgraph` 與 `@langchain/langgraph-sdk`
  * 的直接相依，早就在 `node_modules` 裡。本檔只做三件事：把採納的那一小塊挑出來、
  * 釘住 route 的拼法、宣告 channel 白名單。理由與未採納清單見開發計劃第 7 節決策 6。
+ *
+ * **下行的信封（{@link Event}）與開下行的請求（{@link EventStreamRequest}）是自己的**：四個核心 channel 的形狀宣告在
+ * `channel-schema.ts`（[#3336](https://github.com/DemianLi/nexus-agent/issues/3336)），`custom` 的在 `custom-frame.ts`。
  *
  * `@langchain/protocol` 的 `exports` 把 `types` 與 `default` 都指向未編譯的
  * `protocol.ts`，**所以整個 repo 只能 `import type`**；一旦出現值層 import，
@@ -12,17 +15,17 @@
  */
 
 import type {
-  Channel,
   Command,
   CommandResponse,
   ErrorCode,
   ErrorResponse,
-  Event,
-  EventStreamRequest,
   Extensible,
   InputRespondOne,
   RunStartParams,
 } from '@langchain/protocol';
+
+import type { ChannelEvent } from './channel-schema.js';
+import type { CustomFrameData } from './custom-frame.js';
 
 // 命令與回饋的詞彙是 core 的型別，這裡只取別名。**只有 `import type`**，`@nexus/core` 只進
 // `devDependencies`：`verbatimModuleSyntax` 會把這兩行整行擦掉，所以上面「plain node 那條路」與瀏覽器都不會載到 core。
@@ -64,17 +67,36 @@ import type { PermissionCommand, PermissionMethod } from './permission-presets.j
 import type { TrajectoryTurnDetail } from './trajectory.js';
 import type { DeliverableCommand, DeliverableMethod } from './deliverables.js';
 
-export type {
-  Channel,
-  Command,
-  CommandResponse,
-  ErrorCode,
-  ErrorResponse,
-  Event,
-  EventStreamRequest,
-  InputRespondOne,
-  RunStartParams,
-};
+export type { Command, CommandResponse, ErrorCode, ErrorResponse, InputRespondOne, RunStartParams };
+
+/** 一顆 `custom` 框：`data` 是 `custom-frame.ts` 那張名字→酬載表上的一格。信封同 {@link ChannelEvent}。 */
+export interface CustomEvent {
+  readonly type: 'event';
+  readonly method: 'custom';
+  readonly params: {
+    readonly namespace: readonly string[];
+    readonly timestamp: number;
+    readonly node?: string;
+    readonly data: CustomFrameData;
+  };
+  readonly seq?: number;
+  readonly event_id?: string;
+}
+
+/** 下行的一顆框：四個核心 channel（`channel-schema.ts`）加上 `custom`。 */
+export type Event = ChannelEvent | CustomEvent;
+
+/**
+ * `POST /threads/:thread_id/stream` 的 body：要哪幾個 channel。
+ *
+ * `since`（重播）與 `namespaces`、`depth`（namespace 過濾）是協定留的位子，server 今天帶了就回 `not_supported`。
+ */
+export interface EventStreamRequest {
+  readonly channels: readonly WireChannel[];
+  readonly since?: number;
+  readonly namespaces?: readonly (readonly string[])[];
+  readonly depth?: number;
+}
 
 /**
  * 下行放行的 channel。
@@ -94,10 +116,6 @@ export type {
 export const WIRE_CHANNELS = ['messages', 'tools', 'lifecycle', 'input', 'custom'] as const;
 
 export type WireChannel = (typeof WIRE_CHANNELS)[number];
-
-/** `WIRE_CHANNELS` 必須是協定那份 `Channel` union 的子集——寫錯名字在這裡就編不過。 */
-const _channelsAreProtocolChannels: readonly Channel[] = WIRE_CHANNELS;
-void _channelsAreProtocolChannels;
 
 export function isWireChannel(value: unknown): value is WireChannel {
   return typeof value === 'string' && (WIRE_CHANNELS as readonly string[]).includes(value);

@@ -609,12 +609,16 @@ describe('通知帶上怎麼收的，即時、排隊中與歷史一致（#884）
   });
 
   it('認不得的停止原因當作沒有；舊日誌也沒有', () => {
-    const frame = (payload: object, seq: number): Event => ({
-      type: 'event',
-      seq,
-      method: 'custom',
-      params: { namespace: [], timestamp: 0, data: { name: 'subagent/settle-notice', payload } },
-    });
+    // 酬載是故意壞的（認不得的原因），型別擋得下來，所以從 `unknown` 轉。
+    const frame = (payload: object, seq: number): Event => {
+      const value: unknown = {
+        type: 'event',
+        seq,
+        method: 'custom',
+        params: { namespace: [], timestamp: 0, data: { name: 'subagent/settle-notice', payload } },
+      };
+      return value as Event;
+    };
     expect(
       noticeCauses([
         frame({ id: 'a', reason: 'aborted', cause: { kind: 'exploded' } }, 0),
@@ -638,18 +642,18 @@ describe('通知帶上怎麼收的，即時、排隊中與歷史一致（#884）
   });
 
   it('認不得的原因（壞資料、未來的值）當作沒有，不原樣畫上去', () => {
-    const frames: Event[] = [
-      {
-        type: 'event',
-        seq: 0,
-        method: 'custom',
-        params: {
-          namespace: [],
-          timestamp: 0,
-          data: { name: 'subagent/settle-notice', payload: { id: 'x', reason: 'exploded' } },
-        },
+    // 酬載是故意壞的（認不得的原因），型別擋得下來，所以從 `unknown` 轉。
+    const broken: unknown = {
+      type: 'event',
+      seq: 0,
+      method: 'custom',
+      params: {
+        namespace: [],
+        timestamp: 0,
+        data: { name: 'subagent/settle-notice', payload: { id: 'x', reason: 'exploded' } },
       },
-    ];
+    };
+    const frames = [broken as Event];
     expect(noticeReasons(frames)).toEqual(['none']);
   });
 
