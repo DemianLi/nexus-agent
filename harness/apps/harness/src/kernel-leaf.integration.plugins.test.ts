@@ -412,7 +412,6 @@ const ROSTER: readonly RosterEntry[] = [
   },
 ];
 
-/** 一輪剛結束、serve 還開著時讀日誌：等到尾巴都寫完、`needle` 出現（#4165）。 */
 async function logTextOf(paired: Paired, needle: string): Promise<string> {
   const textOf = (events: readonly SessionEvent[]): string =>
     events.map((event) => JSON.stringify(event.data)).join('\n');

@@ -274,7 +274,7 @@ export async function closedSessionEvents(session: SessionOnDisk): Promise<Sessi
 /**
  * 寫方**還開著**時讀 `root` 底下（遞迴）每一份的事件，照 {@link sessionsUnder} 的順序接起來。會話日誌是 write-behind，
  * 一輪結束的事件送到前端時不保證已落盤（#4165），所以輪詢到每一份的尾巴都寫完、而且 `ready` 認可才回；半行當成還沒到。
- * 到 `timeoutMs` 時尾巴都寫完了就照樣回，交給呼叫方的斷言講差什麼；還有半行就拋，撕裂的尾巴不會靜靜通過。`root` 還不存在算沒有會話。
+ * 到 `timeoutMs` 時尾巴都寫完了就照樣回，還有半行就拋。`root` 還不存在算沒有會話。
  */
 export async function settledSessionEvents(
   root: string,
