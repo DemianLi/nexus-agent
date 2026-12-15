@@ -312,6 +312,26 @@ function customFrame(time: number, data: CustomFrameData): Event {
 }
 
 /**
+ * 結算通知或子代理寫來的話（叫醒一輪的 `turn/start`、輪中插進來的 `user/message`）：即時由送出佇列長同一種 entry，歷史照即時。
+ */
+function noticeFrames(
+  event: SessionEvent,
+  source: { readonly kind: string } & Partial<{
+    readonly reason: SubagentSettleReason;
+    readonly cause: TurnAbortCause;
+    readonly senderSessionId: string;
+  }>,
+  text: string,
+): Event[] {
+  const id = `history-${event.seq}`;
+  if (source.kind === 'subagent-settled')
+    return [customFrame(event.time, settleNoticeData(id, source.reason, source.cause))];
+  if (source.kind === 'agent-message' && source.senderSessionId !== undefined)
+    return [customFrame(event.time, agentMessageNoticeData(id, source.senderSessionId, text))];
+  return [];
+}
+
+/**
  * 一筆交付在線上的 `custom` 事件 `data`。**即時（pump）與這裡共用這一個**，兩條路才產得出同一種 frame。
  * 只收 root 那一份的：呼叫端自己篩。
  * **`seq` 是那顆事件在 root 日誌裡的位置**：
@@ -919,27 +939,9 @@ export function historyFrames(
         // 上一輪沒收尾又來一顆新的（或停在等人、人另起一輪）：沒有更準的資訊，照舊檔在 `session/end-seed` 的收法當正常完成收掉。
         if (turnOpen || suspended) close(event.time, { event: 'completed' });
         frames.push(lifecycle(event.time, { event: 'running' }));
-        if (event.data.kind === 'subagent-settled') {
-          frames.push(
-            customFrame(
-              event.time,
-              settleNoticeData(`history-${event.seq}`, event.data.reason, event.data.cause),
-            ),
-          );
-        }
-        // 子代理寫來的話叫醒的一輪：即時由 `claimed` 長「某某說」，歷史照即時。
-        if (event.data.kind === 'agent-message') {
-          frames.push(
-            customFrame(
-              event.time,
-              agentMessageNoticeData(
-                `history-${event.seq}`,
-                event.data.senderSessionId,
-                event.data.text,
-              ),
-            ),
-          );
-        }
+        frames.push(
+          ...noticeFrames(event, event.data, 'text' in event.data ? event.data.text : ''),
+        );
         if (event.data.kind === 'message') {
           frames.push(
             ...message(
@@ -960,32 +962,7 @@ export function historyFrames(
         }
         break;
       case 'user/message': {
-        // 輪中插進來的結算通知：即時由 `claimedNextStep` 長「通知」，歷史照即時。
-        if (event.data.source.kind === 'subagent-settled') {
-          frames.push(
-            customFrame(
-              event.time,
-              settleNoticeData(
-                `history-${event.seq}`,
-                event.data.source.reason,
-                event.data.source.cause,
-              ),
-            ),
-          );
-        }
-        // 輪中插進來的子代理的話：即時由 `claimedNextStep` 長「某某說」，歷史照即時。
-        if (event.data.source.kind === 'agent-message') {
-          frames.push(
-            customFrame(
-              event.time,
-              agentMessageNoticeData(
-                `history-${event.seq}`,
-                event.data.source.senderSessionId,
-                textOf(event.data.message),
-              ),
-            ),
-          );
-        }
+        frames.push(...noticeFrames(event, event.data.source, textOf(event.data.message)));
         // 輪中插的話：即時的畫面由 `inbox` 的 `claimedNextStep` 畫一則人的話，歷史照即時。外掛塞的不畫。
         if (isSteer(event)) {
           frames.push(
