@@ -2355,11 +2355,12 @@ sudo systemctl stop nexus-agent; systemctl status nexus-agent    # inactive (dea
 - tar.gz 帶監督行程、宿主與組合行程（`native/`，[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)），容器裡照出貨走 `per-thread` 加組合模式（見〈行程模型：`single` 與 `per-thread`〉）。
 - 用映像的 uid 10001、Docker 預設的 seccomp 與 capability 跑。
 - 不加 `--privileged`、`--cap-add`、`--security-opt seccomp=unconfined`，也不改用 root。
-- 沙箱 spawner 與對話行程要用 Landlock 與 seccomp。
+- 沙箱 spawner 要用 Landlock 與 seccomp，對話行程要用 Landlock。
 - Landlock 看的是宿主的核心。
 - 要在宿主上看 `/sys/kernel/security/lsm`，容器裡沒有這個檔。
 - spawner 起不來或沒有 Landlock 時，serve 照樣起得來。
-- 這時 grep、glob 與改動卡的 git 只有全權模式跑得了，非全權的對話回 `SandboxUnavailable`。
+- 沒有 Landlock 時，grep、glob 與改動卡的 git 只有全權模式跑得了，非全權模式的 grep、glob 回 `SANDBOX_UNAVAILABLE`。
+- spawner 起不來時，全權模式也跑不了它們。
 - 部署前先照〈驗證沙箱〉跑一次。
 
 ### 主機的支援狀態

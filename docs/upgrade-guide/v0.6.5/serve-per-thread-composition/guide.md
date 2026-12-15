@@ -19,11 +19,11 @@ description: serve 出貨改成 `per-thread` 加組合模式：Linux 上每條�
   - 照預設旗標，serve 停機最壞要 41 秒。
   - Linux 上沒給旗標、落盤（`session-persistence`）沒關、`thread-capacity` 列寫壞了（例如 `idleEvictAfterMs: -1`）：舊版照 `single` 起、只印警告；新版起動就停、以 1 結束，訊息指名那一列（[#4151](https://github.com/DemianLi/nexus-agent/issues/4151)）。
 
-受影響的：在 Linux 上跑 serve、沒明講行程模型的部署；用 `--patch` 改過 `process-model` 列的部署（patch 整份取代這一列的 `config`，沒寫 `composition` 的就是關、沒寫 `mode` 的就是 `single`）；用行程數或子行程名稱做監控、沙箱白名單的部署；用 systemd 且自己把 `TimeoutStopSec` 調到 41 秒以下的部署；Docker 部署（映像的 `CMD` 與 `docker run` 的參數不再寫 `--process-model single`，[#4152](https://github.com/DemianLi/nexus-agent/issues/4152)）。macOS 等非 Linux 的開發機行為不變，只多那一行。
+受影響的：在 Linux 上跑 serve、沒明講行程模型的部署；用 `--patch` 改過 `process-model` 列的部署（patch 整份取代這一列的 `config`，沒寫 `composition` 的就是關、沒寫 `mode` 的就是 `single`）；用行程數或子行程名稱做監控、沙箱白名單的部署；用 systemd 且自己把 `TimeoutStopSec` 調到 41 秒以下的部署；Docker 部署（容器裡沒帶 `--process-model` 的一樣改走出貨模式，[#4152](https://github.com/DemianLi/nexus-agent/issues/4152)）。macOS 等非 Linux 的開發機行為不變，只多那一行。
 
 ## 遷移
 
-1. 要留在 `single` 的：起 serve 時加 `--process-model single`，或在自己的 `--patch` 寫 `- id: process-model` 與 `config: { mode: single }`。Docker 部署要留在 `single` 的，`docker run` 後面也要帶這個旗標：給了參數會蓋掉映像的 `CMD`。
+1. 要留在 `single` 的：起 serve 時加 `--process-model single`，或在自己的 `--patch` 寫 `- id: process-model` 與 `config: { mode: single }`。Docker 部署要留在 `single` 的，把這個旗標寫進映像的 `CMD`；`docker run` 後面給了參數會蓋掉 `CMD`，那時寫在 `docker run` 的參數裡。
 2. patch 改過 `process-model` 列、要走出貨模式的：把 `mode: per-thread` 與 `composition: true` 都寫上。
 3. 改走 `per-thread` 的，照 [`operations.md`](../../../operations.md)〈行程模型：`single` 與 `per-thread`〉核對：
    - `native/` 底下有 `nexus-supervisor`、`nexus-host`、`nexus-composition`；

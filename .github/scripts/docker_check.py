@@ -17,7 +17,6 @@ SECTION = '## 在 Docker 裡跑'
 
 
 def dockerfile_from_docs(text: str) -> str:
-    """〈在 Docker 裡跑〉那一節唯一一段 ```dockerfile 的內容。"""
     start = text.find(f'\n{SECTION}\n')
     if start == -1:
         raise ValueError(f'找不到〈{SECTION[3:]}〉那一節')

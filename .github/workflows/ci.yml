@@ -359,8 +359,6 @@ jobs:
         run: sha256sum -c ./*.sha256
       - name: 在 repo 外解開並驗證
         run: pnpm run release:verify-packed-install .release-out/*.tar.gz --expect-commit "$(git rev-parse HEAD)"
-      # 官方映像（#4152）：照 docs/operations.md〈在 Docker 裡跑〉的 Dockerfile 建（抽出來建，不另寫一份；基底映像在這裡從 Docker Hub 拉），
-      # 用映像的 uid 10001、Docker 預設的 seccomp 與 capability 跑產物裡的 `lib/docker-check.js`，要通過。
       - name: 建官方映像
         run: |
           set -euo pipefail
@@ -374,7 +372,6 @@ jobs:
           docker build --platform linux/amd64 --build-arg NEXUS_VERSION="$version" -t nexus-agent:check "$context"
       - name: 官方映像的沙箱完整強制
         run: docker run --rm --init --entrypoint node nexus-agent:check /opt/nexus-agent/current/lib/docker-check.js
-      # 負例：換一份擋掉 landlock_* 三個 syscall（回 ENOSYS，等於核心沒有 Landlock）的 seccomp 設定再跑，要不通過、第一條原因是沙箱那一行。
       # 這份設定以全部放行為底，只用在這個負例，不是出貨或文件建議的設定。
       - name: 拿掉 Landlock 時判不通過
         run: |
@@ -388,7 +385,6 @@ jobs:
           [ "$(printf '%s\n' "$out" | sed -n 1p)" = '不通過' ] || { echo "::error::第一行不是「不通過」。"; exit 1; }
           printf '%s\n' "$out" | sed -n 2p | grep -q '^- 沙箱那一行不是完整強制：沙箱：這台主機沒有 Landlock' \
             || { echo "::error::第一條原因不是沙箱那一行沒有 Landlock。"; exit 1; }
-      # Mac、Windows 的 Docker Desktop 那兩跑（#4152）用這一份 tar.gz 建映像：只在完整一輪傳。
       - name: 上傳 tar.gz
         if: inputs.full
         uses: actions/upload-artifact@v7

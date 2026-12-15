@@ -1,5 +1,3 @@
-"""docker_check.py 的單元測試（#4152）：從文件抽 Dockerfile。"""
-
 from __future__ import annotations
 
 import unittest

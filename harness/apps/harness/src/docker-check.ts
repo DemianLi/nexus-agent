@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-/**
- * 官方映像在這台主機的 Docker 上，用預設權限跑出貨組態時，沙箱是不是完整強制（[#4152](https://github.com/DemianLi/nexus-agent/issues/4152)）。
- *
- * 跟著產物走，主機只要 docker：`docker run --rm --init --entrypoint node <映像> /opt/nexus-agent/current/lib/docker-check.js`。
- * 用映像自己的帳號（uid 10001）、Docker 預設的 seccomp 與 capability，在暫存目錄起一台 `lib/serve.js`，
- * 不帶 `--process-model`，照出貨清單走 per-thread 加組合模式。檢查五件事，全過才算通過：
- *
- * 1. 啟動日誌的沙箱那一行整行是 `沙箱：Landlock ABI <N>，完整強制`。「只有部分強制」那一行括號裡也有「完整強制」四個字，所以整行比對；
- * 2. 對話行程那一行是寫入受 Landlock 限制；
- * 3. 腳本模型跑一輪：寫一個檔，再用 grep 搜到它。grep 是非全權模式、經沙箱 spawner 起的工具；
- * 4. 組合行程、宿主、前台、對話行程都在跑，對話行程設了 `no_new_privs`（上 Landlock 之前一定先設）；
- * 5. 經產品同一支 tool launcher，用非全權（read-only）模式讀一個讀根以外的檔要被擋，同一個檔用全權模式讀得到。
- *    模型的工具呼叫碰不到這一層：工具層在送進 spawner 之前就擋掉工作區外的路徑，所以直接用 launcher 證。
- *
- * 只印一行 `通過`，或 `不通過` 加上每條原因；不通過的結束碼是 1。
- *
- * @module
- */
 
 import { type ChildProcess, spawn } from 'node:child_process';
 import {
@@ -52,7 +34,6 @@ import { accountPolicyConfigSchema } from './settings/account-policy.js';
 import { findSpawnerBinary, selectToolLauncher } from './tool-launcher.js';
 import type { ToolLauncher, ToolRequest } from './tool-process.js';
 
-/** 這一輪寫進去、再用 grep 搜的字。 */
 export const CHECK_NEEDLE = 'nexus-docker-check-needle';
 
 const CHECK_FILE = '/docker-check.txt';
@@ -60,7 +41,6 @@ const CHECK_ACCOUNT = 'docker-check';
 const CHECK_PASSWORD = 'docker-check-password-0001';
 const CHECK_THREAD = 'docker-check';
 
-/** 腳本模型的三輪：寫檔、grep、收尾。 */
 export const CHECK_PATCH = `- id: ${SCRIPT_MODEL_ID}
   config: ${JSON.stringify({
     turns: [
@@ -79,12 +59,10 @@ export const CHECK_PATCH = `- id: ${SCRIPT_MODEL_ID}
     provider: ${SCRIPT_MODEL_ID}
 `;
 
-/** 啟動日誌每一行的本文（剝掉時間、等級與 logger 名）。 */
 export function logBodies(output: string): string[] {
   return output.split('\n').map((line) => serverLogBody(line.trimEnd()));
 }
 
-/** 檢查 1：沙箱那一行要整行是完整強制。 */
 export function sandboxLineProblems(bodies: readonly string[]): string[] {
   const line = bodies.find((body) => body.startsWith('沙箱：'));
   if (line === undefined) return ['沒看到沙箱那一行'];
@@ -93,7 +71,6 @@ export function sandboxLineProblems(bodies: readonly string[]): string[] {
     : [`沙箱那一行不是完整強制：${line}`];
 }
 
-/** 檢查 2：對話行程那一行要是寫入受 Landlock 限制。 */
 export function conversationLineProblems(bodies: readonly string[]): string[] {
   const line = bodies.find((body) => body.startsWith('對話行程：'));
   if (line === undefined) return ['沒看到對話行程那一行（不是 per-thread？）'];
@@ -102,7 +79,6 @@ export function conversationLineProblems(bodies: readonly string[]): string[] {
     : [`對話行程那一行不是寫入受 Landlock 限制：${line}`];
 }
 
-/** 這一輪的工具卡：名字對上、跑完、結果含 `expect`。 */
 function toolProblems(state: ConversationState, name: string, expect?: string): string[] {
   const entry = state.entries.find((item) => item.kind === 'tool' && item.name === name);
   if (entry?.kind !== 'tool') return [`這一輪沒有 ${name} 的工具呼叫`];
@@ -115,7 +91,6 @@ function toolProblems(state: ConversationState, name: string, expect?: string): 
   return [];
 }
 
-/** 檢查 3：這一輪寫得了檔，grep 經沙箱搜得到它。 */
 export function turnProblems(state: ConversationState): string[] {
   return [
     ...(state.error === undefined ? [] : [`這一輪出錯：${state.error}`]),
@@ -124,13 +99,12 @@ export function turnProblems(state: ConversationState): string[] {
   ];
 }
 
-/** 容器裡一個行程：命令列與 `/proc/<pid>/status` 的 `NoNewPrivs`。 */
 export interface ProcessInfo {
   readonly argv: readonly string[];
   readonly noNewPrivs: string | undefined;
 }
 
-/** 檢查 4：組合行程、宿主、前台、對話行程都在跑，對話行程設了 `no_new_privs`。 */
+/** 對話行程的 `no_new_privs` 是上 Landlock 之前一定先設的。 */
 export function processProblems(processes: readonly ProcessInfo[], root: string): string[] {
   const native = join(root, dirname(SUPERVISOR_PATH));
   const problems: string[] = [];
@@ -138,11 +112,10 @@ export function processProblems(processes: readonly ProcessInfo[], root: string)
     const path = join(native, binary);
     if (!processes.some((info) => info.argv[0] === path)) problems.push(`沒有跑著 ${path}`);
   }
-  // 監督行程的參數也帶著前台與對話行程的入口（`--front-arg`、`--conversation-arg`），不算。
-  const scripts = processes.filter((info) => !info.argv[0]?.startsWith(`${native}/`));
+  const launchedByNode = processes.filter((info) => !info.argv[0]?.startsWith(`${native}/`));
   for (const entry of Object.values(PER_THREAD_ENTRIES)) {
     const path = join(root, 'lib', `${entry}.js`);
-    const running = scripts.filter((info) => info.argv.includes(path));
+    const running = launchedByNode.filter((info) => info.argv.includes(path));
     if (running.length === 0) problems.push(`沒有跑著 ${path}`);
     if (entry === PER_THREAD_ENTRIES.conversation) {
       for (const info of running) {
@@ -155,7 +128,6 @@ export function processProblems(processes: readonly ProcessInfo[], root: string)
   return problems;
 }
 
-/** 經 launcher 起一次 `cat` 的結果。 */
 export type ProbeResult =
   | { readonly kind: 'failed'; readonly reason: string }
   | {
@@ -165,7 +137,6 @@ export type ProbeResult =
       readonly stderr: string;
     };
 
-/** 檢查 5：非全權讀根外的檔要被擋（EACCES），全權讀得到同一個檔。 */
 export function landlockProbeProblems(
   confined: ProbeResult,
   full: ProbeResult,
@@ -187,7 +158,6 @@ export function landlockProbeProblems(
   return problems;
 }
 
-/** 把判斷印成一段話：只有 `通過`，或 `不通過` 加每條原因。 */
 export function verdictText(problems: readonly string[]): string {
   return problems.length === 0
     ? '通過'
@@ -242,8 +212,8 @@ function containerProcesses(): ProcessInfo[] {
         .filter((arg) => arg !== '');
       const status = readFileSync(`/proc/${name}/status`, 'utf8');
       processes.push({ argv, noNewPrivs: /^NoNewPrivs:\s+(\d)$/mu.exec(status)?.[1] });
-    } catch {
-      // 行程剛走。
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
   }
   return processes;
@@ -322,8 +292,8 @@ function stop(child: ChildProcess): Promise<void> {
     const killer = setTimeout(() => {
       try {
         process.kill(-child.pid!, 'SIGKILL');
-      } catch {
-        // 已經走了。
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
       }
     }, 30_000);
     child.once('exit', () => {
@@ -334,7 +304,6 @@ function stop(child: ChildProcess): Promise<void> {
   });
 }
 
-/** 跑完五項檢查，回每條不通過的原因。 */
 export async function runDockerCheck(root: string): Promise<string[]> {
   const scratch = mkdtempSync(join(tmpdir(), 'nx-'));
   const home = join(scratch, 'home');
@@ -368,7 +337,6 @@ export async function runDockerCheck(root: string): Promise<string[]> {
       problems.push(...sandboxLineProblems(logBodies(output)));
       return problems;
     }
-    // 啟動日誌一行一行印，沙箱與對話行程那兩行可能排在網址後面：寬限一下。
     const bodies = await waitFor(
       10_000,
       () => logBodies(output),
@@ -426,6 +394,5 @@ async function main(argv: readonly string[]): Promise<number> {
 }
 
 if (import.meta.main) {
-  // 直接結束：檢查起的 spawner 是這個行程的子行程，不等它。
   process.exit(await main(process.argv.slice(2)));
 }
