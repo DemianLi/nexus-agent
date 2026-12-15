@@ -76,6 +76,8 @@ function setup(
     withDeletion?: boolean;
     releaseIdleWaitMs?: number;
     threadFeed?: ThreadFeed;
+    /** 刪除寫下意圖、要寫入方放手的那一刻停在這裡：放行前，那一件刪除還沒做完。 */
+    holdRelease?: Hold;
   } = {},
 ) {
   const titles = { 't-live': '還在的', 't-gone': '要刪的' };
@@ -87,7 +89,10 @@ function setup(
     deletedRoot,
     graceMs: options.graceMs ?? 30 * DAY,
     now: () => clock.now,
-    releaseWriter: (id) => holder.wire!.releaseWriter(id),
+    releaseWriter: async (id) => {
+      if (options.holdRelease !== undefined) await options.holdRelease.wait();
+      return holder.wire!.releaseWriter(id);
+    },
   });
   holder.wire = createWireHandler({
     auth: TEST_BROWSER_AUTH,
@@ -120,6 +125,28 @@ function setup(
     holder.wire!.handle(loopbackRequest(input as string, init));
   const client = createWireClient({ baseUrl: 'http://delete.test', fetch });
   return { client, clock, wire: holder.wire };
+}
+
+/** 讓一件刪除停在半路：`reached` 在它停下時兌現，`release()` 放它走。 */
+interface Hold {
+  readonly reached: Promise<void>;
+  wait(): Promise<void>;
+  release(): void;
+}
+
+function hold(): Hold {
+  let arrive!: () => void;
+  let go!: () => void;
+  const reached = new Promise<void>((resolve) => (arrive = resolve));
+  const gate = new Promise<void>((resolve) => (go = resolve));
+  return {
+    reached,
+    wait: () => {
+      arrive();
+      return gate;
+    },
+    release: () => go(),
+  };
 }
 
 function ids(outcome: Awaited<ReturnType<ReturnType<typeof setup>['client']['listThreads']>>) {
@@ -219,6 +246,36 @@ describe('刪除、復原與已刪除清單：真的 wire 往返', () => {
     expect(await client.threadRestore('t-never')).toEqual({
       kind: 'ok',
       result: { ok: false, error: { code: 'thread_not_deleted' } },
+    });
+  }, 30_000);
+
+  it('另一件刪除還沒做完：再刪、復原都回 thread_busy，那一件做完之後照常', async () => {
+    await seed('t-live');
+    await seed('t-gone');
+    const holdRelease = hold();
+    const { client } = setup({ holdRelease });
+
+    const first = client.threadDelete('t-gone');
+    await holdRelease.reached;
+
+    expect(await client.threadDelete('t-live')).toEqual({
+      kind: 'ok',
+      result: { ok: false, error: { code: 'thread_busy' } },
+    });
+    // 刪除中的那一條被擋在門口（藏起來），走不到存放區；問一條不相干的才碰得到「還有一件沒做完」。
+    expect(await client.threadRestore('t-never')).toEqual({
+      kind: 'ok',
+      result: { ok: false, error: { code: 'thread_busy' } },
+    });
+
+    holdRelease.release();
+    expect(await first).toMatchObject({
+      kind: 'ok',
+      result: { ok: true, value: { threadId: 't-gone' } },
+    });
+    expect(await client.threadRestore('t-gone')).toEqual({
+      kind: 'ok',
+      result: { ok: true, value: { threadId: 't-gone' } },
     });
   }, 30_000);
 

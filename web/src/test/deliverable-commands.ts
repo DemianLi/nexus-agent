@@ -6,7 +6,13 @@ import type {
   DeliverableRefusalCode,
 } from '@nexus/wire';
 import type { WireErrorCode } from '@nexus/wire';
-import { encodeBinaryResult, errorResponse, successResponse } from '@nexus/wire';
+import {
+  DELIVERABLE_READ_BYTES_METHOD,
+  DELIVERABLE_READ_METHOD,
+  encodeBinaryResult,
+  errorResponse,
+  successResponse,
+} from '@nexus/wire';
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import { vi } from 'vitest';
 
@@ -49,6 +55,9 @@ export type DeliverableCall =
 /** 一個回覆：拿到上行的編號，回一個線上的回應。 */
 export type Reply = (id: number) => Response;
 
+/** 拒絕兩支讀法都會回：給兩支都收得下的那一格。 */
+type Read = typeof DELIVERABLE_READ_METHOD | typeof DELIVERABLE_READ_BYTES_METHOD;
+
 const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
@@ -56,7 +65,7 @@ const json = (body: unknown): Response =>
 export const pageReply =
   (value: DeliverableFilePage): Reply =>
   (id) =>
-    json(successResponse(id, { ok: true, value }));
+    json(successResponse(DELIVERABLE_READ_METHOD, id, { ok: true, value }));
 
 /** `deliverable.readBytes` 成功：位元組走多段表單。 */
 export const bytesReply =
@@ -68,14 +77,19 @@ export const bytesReply =
 export const refuseReply =
   (code: Exclude<DeliverableRefusalCode, 'deliverable/too-large'>): Reply =>
   (id) =>
-    json(successResponse(id, { ok: false, error: { code, message: code } }));
+    json(
+      successResponse<Read>(DELIVERABLE_READ_METHOD, id, {
+        ok: false,
+        error: { code, message: code },
+      }),
+    );
 
 /** 太大：頁、窗口或整檔超過上限，帶被超過的那個數字。 */
 export const tooLargeReply =
   (maxBytes = 2 * 1024 * 1024): Reply =>
   (id) =>
     json(
-      successResponse(id, {
+      successResponse<Read>(DELIVERABLE_READ_METHOD, id, {
         ok: false,
         error: { code: 'deliverable/too-large', message: 'too large', maxBytes },
       }),

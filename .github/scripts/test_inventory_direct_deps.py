@@ -136,7 +136,7 @@ class ReadmeTest(unittest.TestCase):
         self.assertEqual(mod.readme_errors(committed(), mod.README.read_text(encoding='utf-8')), [])
 
     def test_hand_edited_version_in_readme_is_reported(self) -> None:
-        text = mod.README.read_text(encoding='utf-8').replace('| `@langchain/protocol` | 0.0.18 |', '| `@langchain/protocol` | 0.0.19 |')
+        text = mod.README.read_text(encoding='utf-8').replace('| `@langchain/core` | 1.2.9 |', '| `@langchain/core` | 1.2.10 |')
         self.assertEqual(mod.readme_errors(committed(), text), ['README 的 direct-deps:npm-ship 跟 direct-deps.json 不同，跑 --write'])
 
     def test_missing_marker_is_reported(self) -> None:
@@ -144,7 +144,7 @@ class ReadmeTest(unittest.TestCase):
         self.assertEqual(mod.readme_errors(committed(), text), ['README 缺 direct-deps:rust 這一塊'])
 
     def test_sync_rewrites_a_stale_table(self) -> None:
-        text = mod.README.read_text(encoding='utf-8').replace('| `@langchain/protocol` | 0.0.18 |', '| `@langchain/protocol` | 0.0.19 |')
+        text = mod.README.read_text(encoding='utf-8').replace('| `@langchain/core` | 1.2.9 |', '| `@langchain/core` | 1.2.10 |')
         self.assertEqual(mod.readme_errors(committed(), mod.sync_readme(committed(), text)), [])
 
 

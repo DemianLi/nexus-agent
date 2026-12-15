@@ -199,7 +199,7 @@ export function fakeDownlink() {
   function update(
     threadId: string,
     params: { readonly item_id: string; readonly action: QueueUpdateAction | QueueSteerAction },
-  ): UplinkResult {
+  ): UplinkResult<'queue.update'> {
     const queue = queues.get(threadId) ?? [];
     if (!queue.some((item) => item.id === params.item_id)) {
       return { type: 'error', id: 4, error: QUEUE_ITEM_NOT_FOUND, message: '這一件已經不在隊裡' };

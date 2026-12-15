@@ -26,7 +26,7 @@ function expiringConnection(times = 1, delayMs = 0) {
   setSeq(0);
   const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
   const connect = ({ onSignedOut }: { readonly onSignedOut: () => void }): AgentConnection => {
-    const runStart: typeof fake.client.runStart = async (): Promise<UplinkResult> => {
+    const runStart: typeof fake.client.runStart = async (): Promise<UplinkResult<'run.start'>> => {
       if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
       for (let i = 0; i < times; i += 1) onSignedOut();
       throw new UplinkTransportError(401, 'unauthorized');

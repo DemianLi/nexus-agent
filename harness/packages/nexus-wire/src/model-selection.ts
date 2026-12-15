@@ -32,6 +32,8 @@
  * @module
  */
 
+import type { UplinkResultOf } from './uplink-result-schema.js';
+
 /**
  * 選擇變更的即時推送走泛用的會話投影通道，key 是這一個、view 是 {@link ModelSelectionState}
  * （PM 2026-10-08 決策：照 dsh 的 `modelSelection` 投影，不另造 frame）。web 讀 `state.projections['model-selection'].view`。
@@ -108,14 +110,12 @@ export interface ModelSelectCommand {
 
 export type ModelCommand = ModelCatalogCommand | ModelSelectCommand;
 
-export type ModelCatalogResult = {
-  readonly ok: true;
-  readonly value: { readonly catalog: ModelCatalog; readonly selection: ModelSelectionState };
-};
+export type ModelCatalogResult = UplinkResultOf<'model.catalog'>;
 
 /** 選不上的原因只有一種：型錄沒有那顆，或那顆沒宣告帶來的強度（dsh 也併成一個碼）。 */
-export type ModelUnavailable = { readonly code: 'model_unavailable'; readonly modelId: string };
+export type ModelUnavailable = Extract<
+  UplinkResultOf<'model.select'>,
+  { readonly ok: false }
+>['error'];
 
-export type ModelSelectResult =
-  | { readonly ok: true; readonly value: { readonly selected: ModelSelection } }
-  | { readonly ok: false; readonly error: ModelUnavailable };
+export type ModelSelectResult = UplinkResultOf<'model.select'>;

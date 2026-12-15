@@ -239,7 +239,7 @@ export function fakeClient(
     },
     inputRespond: async (_threadId, params) => {
       responded.push(params);
-      return { type: 'success', id: 2, result: {} };
+      return { type: 'success', id: 2, result: { run_id: 'run-1' } };
     },
     runCancel: async (threadId) => {
       cancels.push(threadId);

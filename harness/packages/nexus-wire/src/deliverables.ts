@@ -12,6 +12,8 @@
  * @module
  */
 
+import type { UplinkResultOf } from './uplink-result-schema.js';
+
 /** `custom` 事件的 `data.name`：一次成功的 `present` 宣告交付了這幾個檔案。 */
 export const DELIVERABLES_PRESENTED = 'deliverables/presented';
 
@@ -136,25 +138,13 @@ export function isDeliverableMethod(value: unknown): value is DeliverableMethod 
  * 參數不合格不在這裡：那是協定錯誤 `invalid_argument`（見 {@link DELIVERABLE_READ_METHOD} 的說明）。
  * harness 那側把「內部的理由」對到這些碼的表以這個型別為值域，寫一個不在這裡的字串當場編不過。
  */
-export type DeliverableRefusalCode =
-  | 'deliverable/no-anchor'
-  | 'deliverable/not-found'
-  | 'deliverable/not-regular-file'
-  | 'deliverable/too-large'
-  | 'deliverable/not-text';
+export type DeliverableRefusalCode = DeliverableReadError['code'];
 
 /** 讀交付檔失敗時 `error` 的形狀；`too-large` 帶上限，照 dsh。 */
-export type DeliverableReadError =
-  | {
-      readonly code: Exclude<DeliverableRefusalCode, 'deliverable/too-large'>;
-      readonly message: string;
-    }
-  | {
-      readonly code: 'deliverable/too-large';
-      readonly message: string;
-      /** 被超過的那個上限（位元組）：頁的上限，或整檔的上限。 */
-      readonly maxBytes: number;
-    };
+export type DeliverableReadError = Extract<
+  UplinkResultOf<'deliverable.read'>,
+  { readonly ok: false }
+>['error'];
 
 /** `deliverable.read` 的參數。`offset` 預設 0、`limit` 預設是這台 server 的頁行數上限。 */
 export interface DeliverableReadParams {
@@ -201,13 +191,11 @@ export interface DeliverableBytes extends DeliverableFileStat {
   readonly eof: boolean;
 }
 
-export type DeliverableReadResult =
-  | { readonly ok: true; readonly value: DeliverableFilePage }
-  | { readonly ok: false; readonly error: DeliverableReadError };
+export type DeliverableReadResult = UplinkResultOf<'deliverable.read'>;
 
 export type DeliverableReadBytesResult =
-  | { readonly ok: true; readonly value: DeliverableBytes }
-  | { readonly ok: false; readonly error: DeliverableReadError };
+  | Exclude<UplinkResultOf<'deliverable.readBytes'>, { readonly ok: true }>
+  | { readonly ok: true; readonly value: DeliverableBytes };
 
 /**
  * 外殼裡的一筆附件說明，照 dsh：位元組住在結果的 `path` 那個位置（`['value', 'data']`），內容在表單的 `part` 那一段。
