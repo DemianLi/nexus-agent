@@ -9,7 +9,8 @@
     "nexus-serve": "lib/serve.js",
     "nexus-cli": "lib/cli.js",
     "nexus-plugin": "lib/plugin-cli.js",
-    "nexus-account": "lib/account-cli.js"
+    "nexus-account": "lib/account-cli.js",
+    "nexus-docker-check": "lib/docker-check.js"
   },
   "exports": {
     "./front-process": "./lib/front-process.js",

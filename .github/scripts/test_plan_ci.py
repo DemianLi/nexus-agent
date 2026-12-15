@@ -68,6 +68,9 @@ class PlanShapesTest(unittest.TestCase):
         for path in ('nexus/harness/src/a.ts', 'harness/elsewhere/a.ts', 'brand-new-dir/a.rs'):
             self.assertEqual(self.plan([path]), {'mode': 'full', 'ts': 'true', 'rust': 'true', 'pack': 'true'}, path)
 
+    def test_docker_check_inputs_under_github_run_everything(self) -> None:
+        self.assertEqual(self.plan(['.github/docker/seccomp-no-landlock.json'])['mode'], 'full')
+
     def test_known_source_path_in_a_feature_pr_stays_light(self) -> None:
         for path in ('harness/packages/nexus-core/src/a.ts', 'packages/nexus-core/src/a.ts', 'web/src/a.tsx'):
             self.assertEqual(self.plan([path])['mode'], 'light', path)
@@ -117,6 +120,7 @@ PACK_PATHS = [
     'harness/apps/harness/src/process-launcher.ts',
     'harness/apps/harness/src/server-log-line.ts',
     'harness/apps/harness/src/sandbox-protocol.ts',
+    'harness/apps/harness/src/docker-check.ts',
     'harness/packages/nexus-core/src/session-filename.ts',
     'harness/native/sandbox-spawner/Cargo.lock',
     'harness/native/sandbox-spawner/rust-toolchain.toml',
