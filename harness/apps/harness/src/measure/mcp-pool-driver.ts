@@ -971,13 +971,13 @@ try {
       const scans = Object.fromEntries(ARMS.map((a) => [a, scanArm(get(a).pid, a, true)]));
       const memAfter = Object.fromEntries(ARMS.map((a) => [a, census(scans[a] as Scan)]));
       const composition = Object.fromEntries(
-        ARMS.flatMap((a) => {
-          const o = observeComposition(
+        ARMS.map((a) => [
+          a,
+          observeComposition(
             a,
             [...(scans[a] as Scan).procs.values()].map((x) => x.cmd),
-          );
-          return o === undefined ? [] : [[a, o]];
-        }),
+          ),
+        ]),
       );
       for (const a of ARMS) for (const d of links[a] ?? []) await closeDownlink(d);
       const stopped: Json = {};

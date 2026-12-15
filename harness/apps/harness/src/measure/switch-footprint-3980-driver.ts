@@ -412,7 +412,7 @@ async function measureArm(arm: Arm): Promise<ArmRound> {
     log(arm, 'load', { n, before, after, min, roles });
     await stopServe(l);
   }
-  return { arm, readyMs, rolesAfterFirstTurn, opens, loads, ...(composition && { composition }) };
+  return { arm, readyMs, rolesAfterFirstTurn, opens, loads, composition };
 }
 
 log('start', env, {
