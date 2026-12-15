@@ -56,6 +56,16 @@ export function compositionMismatch(o: CompositionObserved): string | undefined 
   return `組合模式要求 ${String(o.requested)}，觀測到 ${JSON.stringify(o)}`;
 }
 
+export function assertCompositions(
+  observed: Readonly<Partial<Record<Arm, CompositionObserved | undefined>>>,
+): void {
+  const why = Object.entries(observed).flatMap(([arm, o]) => {
+    const m = o === undefined ? undefined : compositionMismatch(o);
+    return m === undefined ? [] : [`${arm}：${m}`];
+  });
+  if (why.length > 0) throw new Error(why.join('；'));
+}
+
 /** 一個行程在某一刻的記憶體；`rssKiB` 是 `/proc/<pid>/status` 的 `VmRSS`，`pssKiB` 是 `smaps_rollup` 的 `Pss`。 */
 export interface ProcMem {
   readonly pid: number;

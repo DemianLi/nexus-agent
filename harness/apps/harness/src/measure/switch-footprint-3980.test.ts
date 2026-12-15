@@ -8,6 +8,7 @@ import { resolveProcessModel } from '../process-launcher.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import {
   argvHas,
+  assertCompositions,
   census,
   compositionMismatch,
   isRootDelta,
@@ -271,6 +272,25 @@ describe('組合模式的觀測', () => {
       const o = observeComposition(arm, cmds) ?? expect.fail();
       expect(compositionMismatch(o), `${arm} ${cmds.join(' | ')}`).toContain('組合模式要求');
     }
+  });
+  it('assertCompositions：有一臂對不上就拋，訊息帶臂名；都對上或只有 single 不拋', () => {
+    const ok = observeComposition('per-thread', [SUP, LEAF]);
+    const bad = observeComposition('per-thread-composition', [SUP, LEAF]);
+    expect(() =>
+      assertCompositions({ single: undefined, 'per-thread': ok, 'per-thread-composition': bad }),
+    ).toThrow(/^per-thread-composition：組合模式要求 true/);
+    expect(() =>
+      assertCompositions({
+        single: undefined,
+        'per-thread': ok,
+        'per-thread-composition': observeComposition('per-thread-composition', [
+          SUP_C,
+          COMP,
+          LEAF_P,
+        ]),
+      }),
+    ).not.toThrow();
+    expect(() => assertCompositions({ single: undefined })).not.toThrow();
   });
 });
 

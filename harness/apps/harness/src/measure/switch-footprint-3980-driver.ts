@@ -18,8 +18,8 @@ import { createWireClient } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { loginToServe } from '../fixtures.js';
 import {
+  assertCompositions,
   census,
-  compositionMismatch,
   isRootDelta,
   kbField,
   onUnexpectedExit,
@@ -363,10 +363,11 @@ async function measureArm(arm: Arm): Promise<ArmRound> {
         arm,
         procs.map((p) => p.cmd),
       );
-      const mismatch = composition === undefined ? undefined : compositionMismatch(composition);
-      if (mismatch !== undefined) {
+      try {
+        assertCompositions({ [arm]: composition });
+      } catch (e) {
         await stopServe(s);
-        throw new Error(`${arm}：${mismatch}`);
+        throw e;
       }
     }
     opens.push(sample(turn, 'settled'));

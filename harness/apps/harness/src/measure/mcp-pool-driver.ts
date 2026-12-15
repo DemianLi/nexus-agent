@@ -44,7 +44,7 @@ import type { HttpPoolCounters, HttpPoolFixture } from './mcp-pool-http-fixture.
 import { watchServeExit } from './mcp-pool-serve-exit.js';
 import {
   argvHas,
-  compositionMismatch,
+  assertCompositions,
   observeComposition,
   parseArms,
   processModelOf,
@@ -993,10 +993,6 @@ try {
       for (const a of ARMS) for (const d of links[a] ?? []) await closeDownlink(d);
       const stopped: Json = {};
       for (const a of ARMS) stopped[a] = await stopArm(get(a));
-      const mismatch = Object.entries(composition).flatMap(([a, o]) => {
-        const why = compositionMismatch(o);
-        return why === undefined ? [] : [`${a}：${why}`];
-      });
       const row = {
         label: `round ${String(r)}`,
         round: r,
@@ -1015,7 +1011,7 @@ try {
         turns,
       };
       results.push(row);
-      if (mismatch.length > 0) throw new Error(mismatch.join('；'));
+      assertCompositions(composition);
       const med = (xs: number[]): number | undefined =>
         [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)];
       log(row.label, {
