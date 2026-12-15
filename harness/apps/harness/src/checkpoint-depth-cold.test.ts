@@ -126,7 +126,7 @@ describe('同台寫入：新行程裡模型回極深的工具參數，日誌那�
     expect(result.rangeError).toBe(false);
     expect(result.downlink).toBe('finished');
     expect(result.seen?.status).toBe('failed');
-    // 深參數只在 `messages` 的 tool-call delta 裡，讀方不讀，下行不送（`wire-frame-data.ts` 的 `messagesDataOf`），客戶端沒有要截斷的框。
+    // 深參數以物件出現的是 `messages` 的 `content-block-finish`，讀方不讀，下行不送（`wire-frame-data.ts` 的 `messagesDataOf`），客戶端沒有要截斷的框。
     expect(result.seen?.sawTruncation).toBe(false);
     // 錯誤文字帶的是兩個門檻本身：下行副本 1200（`PRECHECK_DEPTH`）與日誌上限 600，兩個數字都對得上才是日誌那一關的訊息。
     expect(result.seen?.error).toContain('1200');
@@ -134,7 +134,7 @@ describe('同台寫入：新行程裡模型回極深的工具參數，日誌那�
   }, 120_000);
 
   /**
-   * 5000 層：深參數只在基座 `messages` 的 tool-call delta 裡，那一種下行不送，所以不會走下行 `JSON.stringify`
+   * 5000 層：深參數以物件出現的是基座 `messages` 的 `content-block-finish`，那一種下行不送，所以不會走下行 `JSON.stringify`
    * （Linux 的預設 stack 在這個層數會爆）；下行不斷，一路收到 root 的 `lifecycle failed`。下行副本的深度截斷
    * （`bounded-event-queue.ts` 偏離 D）由 `thread-pump-bounds.test.ts` 用核准參數守。
    *
@@ -146,7 +146,7 @@ describe('同台寫入：新行程裡模型回極深的工具參數，日誌那�
     const result = await written(5000);
     expect(result.downlink).toBe('finished');
     expect(result.seen?.status).toBe('failed');
-    // 把 tool-call delta 送回下行，這一條就紅（客戶端收到截斷佔位）。
+    // 把 `content-block-finish` 送回下行，這一條就紅（客戶端收到截斷佔位）。
     expect(result.seen?.sawTruncation).toBe(false);
     expect(result.seen?.error).toContain('日誌收不下');
     expect(result.seen?.error).toContain('1200');
