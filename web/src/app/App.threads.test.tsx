@@ -2466,13 +2466,11 @@ describe('背景子代理的輸入框接線（#869）', () => {
   it('狀態字跟著快照走；送出把 thread 與編號帶給 subagentSend，停止走 subagentInterrupt', async () => {
     setSeq(0);
     const fake = fakeClient(delegated([{ runId: 'bg-1', status: 'running' }]));
-    const send = vi.fn(
-      async (): Promise<UplinkResult<'subagent.send'>> => ({
-        type: 'success',
-        id: 1,
-        result: { accepted: true },
-      }),
-    );
+    const send = vi.fn(async (): Promise<UplinkResult<'subagent.send'>> => ({
+      type: 'success',
+      id: 1,
+      result: { accepted: true },
+    }));
     const interrupt = vi.fn(async (): Promise<UplinkResult<'subagent.interrupt'>> => ({
       type: 'success',
       id: 2,

@@ -1161,7 +1161,7 @@ function deliverableFailure(
   const error: DeliverableReadError =
     code === 'deliverable/too-large'
       ? // 每個 `too-large` 的產生處都帶上限（頁、窗口、整檔三處由 `deliverable-files.test.ts` 釘住，整檔讀的當下長大那一處用同一個數字）；沒帶是那邊漏了，不是這裡編一個。
-        { code, message: refused.message, maxBytes: refused.maxBytes ?? Number.NaN }
+        { code, message: refused.message, maxBytes: refused.maxBytes ?? null }
       : { code, message: refused.message };
   return json(successResponse(method, id, { ok: false, error }));
 }
@@ -1717,7 +1717,9 @@ async function feedbackResponse(
       return successResponse('feedback.list', id, { ok: true, value: { items: [] } });
     }
     try {
-      return successResponse('feedback.list', id, { ...(await service.list(thread.pump.sessionLog)) });
+      return successResponse('feedback.list', id, {
+        ...(await service.list(thread.pump.sessionLog)),
+      });
     } catch (error) {
       return feedbackFailure(id, error, false, threadId, warn);
     }
@@ -1733,7 +1735,8 @@ async function feedbackResponse(
     if (typeof p.ifVersion !== 'string') {
       return errorResponse(id, 'invalid_argument', 'feedback.delete 缺 ifVersion');
     }
-    if (thread === undefined || service === undefined) return successResponse('feedback.delete', id, notFound);
+    if (thread === undefined || service === undefined)
+      return successResponse('feedback.delete', id, notFound);
     try {
       return successResponse('feedback.delete', id, {
         ...(await service.delete(thread.pump.sessionLog, { messageId, ifVersion: p.ifVersion })),
@@ -1755,7 +1758,8 @@ async function feedbackResponse(
       'feedback.put 要 rating（positive／negative）、ifVersion（字串或 null），note 與 category 選填',
     );
   }
-  if (thread === undefined || service === undefined) return successResponse('feedback.put', id, notFound);
+  if (thread === undefined || service === undefined)
+    return successResponse('feedback.put', id, notFound);
   try {
     const result = await service.put(thread.pump.sessionLog, {
       messageId,
@@ -3370,7 +3374,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         // （`@nexus/core` 的 `inbox.ts`）：`run_id` 兼作佇列項目 id，畫面靠它對人。
         for (;;) {
           const seen = pump.findPromptRequest(requestId);
-          if (seen !== undefined) return json(successResponse('run.start', command.id, { run_id: seen }));
+          if (seen !== undefined)
+            return json(successResponse('run.start', command.id, { run_id: seen }));
           const pending = thread.promptRequestsInFlight.get(requestId);
           if (pending === undefined) break;
           // 同一個編號的第一個請求還在收（等附件）：等它落定。它進了佇列就是上面那個分支，被擋下（`undefined`）就輪到這一個。
@@ -4093,7 +4098,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       return json(errorResponse(id, 'invalid_argument', 'thread.rename 的 title 要是字串'));
     }
     if (!(await threadKnown(threadId))) {
-      return json(successResponse('thread.rename', id, { ok: false, error: { code: 'thread_not_found' } }));
+      return json(
+        successResponse('thread.rename', id, { ok: false, error: { code: 'thread_not_found' } }),
+      );
     }
     const thread = await threadOrError(threadId, id, undefined, 'full', principal);
     if (thread instanceof Response) return thread;
@@ -4257,11 +4264,21 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       };
     }
     if (source === undefined) {
-      return { answer: successResponse('thread.fork', id, { ok: false, error: { code: 'thread_not_found' } }) };
+      return {
+        answer: successResponse('thread.fork', id, {
+          ok: false,
+          error: { code: 'thread_not_found' },
+        }),
+      };
     }
     const boundary = forkBoundaryOf(source.events, messageId);
     if (boundary === undefined) {
-      return { answer: successResponse('thread.fork', id, { ok: false, error: { code: 'fork_unavailable' } }) };
+      return {
+        answer: successResponse('thread.fork', id, {
+          ok: false,
+          error: { code: 'fork_unavailable' },
+        }),
+      };
     }
     await flushSourceBeforeSeed(sourceId, source.live);
     return {
@@ -5034,17 +5051,22 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         return json(errorResponse(id, 'invalid_argument', '交付檔的位元組窗口參數不對。'));
       }
       const window = resolveDeliverableWindow(offset, length, deliverableLimits);
-      if (window.kind === 'refused') return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, window);
+      if (window.kind === 'refused')
+        return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, window);
       const found = await locateAt(threadId, seq, index);
-      if (found.kind === 'refused') return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, found);
+      if (found.kind === 'refused')
+        return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, found);
       const read = await readDeliverableWindow(found.value, window.value);
-      if (read.kind === 'refused') return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, read);
+      if (read.kind === 'refused')
+        return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, read);
       value = read.value;
     } else {
       const found = await locateAt(threadId, seq, index);
-      if (found.kind === 'refused') return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, found);
+      if (found.kind === 'refused')
+        return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, found);
       const bytes = await readDeliverableBytes(found.value, deliverableLimits);
-      if (bytes.kind === 'refused') return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, bytes);
+      if (bytes.kind === 'refused')
+        return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, bytes);
       value = { ...found.value.stat, offset: 0, data: bytes.value, eof: true };
     }
     return encodeBinaryResult(id, value);

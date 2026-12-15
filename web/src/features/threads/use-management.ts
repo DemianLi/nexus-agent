@@ -3,6 +3,8 @@ import type {
   DeletedThread,
   ThreadActivityKind,
   ThreadListResult,
+  ThreadManagementMethod,
+  UplinkErrorCode,
   WireClient,
 } from '@nexus/wire';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -49,7 +51,7 @@ async function settle<V>(
       | {
           readonly ok: false;
           readonly error: {
-            readonly code: string;
+            readonly code: UplinkErrorCode<ThreadManagementMethod>;
             readonly message?: string;
             readonly activity?: readonly ThreadActivityKind[];
           };

@@ -174,7 +174,9 @@ describe('上行回了非 2xx（#1355）', () => {
 
 describe('瀏覽器端的 client', () => {
   it('上行走路徑指名的 method，而且封包裡也帶同一個', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse('run.start', 1, { run_id: 'r1' })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('run.start', 1, { run_id: 'r1' })),
+    );
     await client.runStart('t 1', '哈囉');
     await client.inputRespond('t 1', { namespace: [], interrupt_id: 'i1', response: { ok: true } });
 
@@ -187,7 +189,9 @@ describe('瀏覽器端的 client', () => {
   });
 
   it('宿主頁工具（#2374）：hostTools 送成 params.host_tools，沒給就不帶', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse('run.start', 1, { run_id: 'r1' })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('run.start', 1, { run_id: 'r1' })),
+    );
     const hostTools = [
       { name: 'focus_device', description: '轉到設備', parameters: { type: 'object' as const } },
     ];
@@ -198,7 +202,9 @@ describe('瀏覽器端的 client', () => {
   });
 
   it('中止這一輪走同一條 RPC family：路徑與封包各講一次 run.cancel，不帶 params', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse('run.cancel', 1, { accepted: true })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('run.cancel', 1, { accepted: true })),
+    );
     const result = await client.runCancel('t 1');
     expect(calls[0]?.url).toBe('http://agent.test/threads/t%201/commands/run.cancel');
     expect(calls[0]?.body).toEqual({ id: 1, method: 'run.cancel' });
@@ -206,7 +212,9 @@ describe('瀏覽器端的 client', () => {
   });
 
   it('改刪送出佇列走同一條 RPC family：路徑與封包各講一次 queue.update，params 原樣帶上', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse('queue.update', 1, { accepted: true })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('queue.update', 1, { accepted: true })),
+    );
     const result = await client.queueUpdate('t 1', {
       item_id: 'r1',
       action: { kind: 'edit', text: '改過' },
@@ -227,7 +235,9 @@ describe('瀏覽器端的 client', () => {
   });
 
   it('subagentSend 帶 clientTimeZone 才多一格 client_time_zone（#1734）', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse('subagent.send', 1, { accepted: true })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('subagent.send', 1, { accepted: true })),
+    );
     await client.subagentSend('t', 'bg-1', '嗨', { clientTimeZone: 'Asia/Taipei' });
     await client.subagentSend('t', 'bg-1', '嗨', {});
     expect(calls[0]?.body).toMatchObject({
@@ -237,7 +247,9 @@ describe('瀏覽器端的 client', () => {
   });
 
   it('對單一背景子代理傳話與單獨停同一條 RPC family：路徑與封包各講一次 method，run_id 與 text 原樣帶上', async () => {
-    const { calls, client } = stub(() => Response.json(successResponse('subagent.send', 1, { accepted: true })));
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('subagent.send', 1, { accepted: true })),
+    );
     const sent = await client.subagentSend('t 1', 'bg-1', '  改看 b.ts\n');
     const stopped = await client.subagentInterrupt('t 1', 'bg-1');
     expect(calls[0]?.url).toBe('http://agent.test/threads/t%201/commands/subagent.send');
@@ -428,8 +440,14 @@ describe('瀏覽器端的 client', () => {
     const { calls, client } = stub((seen) =>
       Response.json(
         String(seen.url).endsWith('slash.list')
-          ? successResponse('slash.list', 1, { commands: [{ name: 'plan', description: '進出計劃模式' }] })
-          : successResponse('slash.run', 2, { kind: 'success', command_id: 'cmd-1', text: '開了。' }),
+          ? successResponse('slash.list', 1, {
+              commands: [{ name: 'plan', description: '進出計劃模式' }],
+            })
+          : successResponse('slash.run', 2, {
+              kind: 'success',
+              command_id: 'cmd-1',
+              text: '開了。',
+            }),
       ),
     );
 
@@ -542,7 +560,9 @@ describe('瀏覽器端的 client', () => {
 
     // 命令自己失敗是**成功的發派**，所以它走 200 ＋ success 封包。
     const failed = stub(() =>
-      Response.json(successResponse('slash.run', 1, { kind: 'error', command_id: 'cmd-2', text: '參數不對。' })),
+      Response.json(
+        successResponse('slash.run', 1, { kind: 'error', command_id: 'cmd-2', text: '參數不對。' }),
+      ),
     );
     expect(await failed.client.slashRun('t6', '/plan of')).toEqual({
       kind: 'error',
@@ -552,12 +572,16 @@ describe('瀏覽器端的 client', () => {
 
     // 拋錯路徑上沒有 command_id（執行器往外拋的是 handler 原本那顆錯誤）——**那不是
     // 壞掉的結果**，所以 client 收得下。
-    const thrown = stub(() => Response.json(successResponse('slash.run', 1, { kind: 'error', text: '炸了。' })));
+    const thrown = stub(() =>
+      Response.json(successResponse('slash.run', 1, { kind: 'error', text: '炸了。' })),
+    );
     expect(await thrown.client.slashRun('t6', '/boom')).toEqual({ kind: 'error', text: '炸了。' });
   });
 
   it('認不得的一行不是錯誤，是三值裡的 unknown', async () => {
-    const { client } = stub(() => Response.json(successResponse('slash.run', 1, { kind: 'unknown' })));
+    const { client } = stub(() =>
+      Response.json(successResponse('slash.run', 1, { kind: 'unknown' })),
+    );
     expect(await client.slashRun('t7', '/nope')).toEqual({ kind: 'unknown' });
   });
 

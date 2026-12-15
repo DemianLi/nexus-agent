@@ -38,7 +38,11 @@ describe('@子代理 提及（#328）', () => {
 
   async function ready(
     subagentList: WireClient['subagentList'] | undefined = supported,
-    runStartResult: UplinkResult<'run.start'> = { type: 'success', id: 1, result: { run_id: 'run-1' } },
+    runStartResult: UplinkResult<'run.start'> = {
+      type: 'success',
+      id: 1,
+      result: { run_id: 'run-1' },
+    },
     slashList?: WireClient['slashList'],
   ) {
     setSeq(0);

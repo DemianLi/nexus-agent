@@ -2203,12 +2203,13 @@ describe('重送同一句話（請求編號，#1335）', () => {
     setSeq(0);
     const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
     let fail: (error: Error) => void = () => undefined;
-    const runStart = vi.fn((...args: Parameters<WireClient['runStart']>): Promise<UplinkResult<'run.start'>> =>
-      runStart.mock.calls.length === 1
-        ? new Promise((_resolve, reject) => {
-            fail = reject;
-          })
-        : fake.client.runStart(...args),
+    const runStart = vi.fn(
+      (...args: Parameters<WireClient['runStart']>): Promise<UplinkResult<'run.start'>> =>
+        runStart.mock.calls.length === 1
+          ? new Promise((_resolve, reject) => {
+              fail = reject;
+            })
+          : fake.client.runStart(...args),
     );
     render(<App client={{ ...fake.client, runStart }} />);
     await screen.findByPlaceholderText('說點什麼…');

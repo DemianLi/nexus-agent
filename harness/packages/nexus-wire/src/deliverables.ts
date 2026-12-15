@@ -153,8 +153,7 @@ export type DeliverableReadError =
       readonly code: 'deliverable/too-large';
       readonly message: string;
       /**
-       * 被超過的那個上限（位元組）：頁的上限，或整檔的上限。產生處漏帶上限時 handler 填 `NaN`，過 JSON 成了 `null`，所以型別照實是
-       * `number | null`。
+       * 被超過的那個上限（位元組）：頁的上限，或整檔的上限。產生處漏帶上限時是 `null`（handler 不編一個數字）。
        */
       readonly maxBytes: number | null;
     };

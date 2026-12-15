@@ -2,7 +2,7 @@
  * 上行命令的結果表（[#3337](https://github.com/DemianLi/nexus-agent/issues/3337)）：28 支命令各一列，「方法 → 成功回應的 `result`」。
  *
  * 參數由 `protocol.ts` 的 `RPC_PARAM_KEYS` 綁住，結果由這張表綁住：handler 送出的每個 `result` 經 `successResponse` 對這張表編譯，
- * client 的 `sendCommand` 回傳這張表上的型別。表漏一支方法、多一支方法，`satisfies` 那一行就編不過。
+ * client 的 `sendCommand` 回傳這張表上的型別。表跟 `RpcMethod` 差一支、feedback 的 core 結果放不進 wire 那一格，`uplink-results.test.ts` 就編不過。
  *
  * **照現況寫，不收斂**：結果今天有三種寫法並存（`{ ok, value | error }`、裸的 `{ accepted }`／`{ run_id }`、`slash.run` 的 `kind`），
  * 這張表照實宣告，線上位元組不變。要不要收斂成一種在 #3324 定。
@@ -10,13 +10,6 @@
  * 業務層的錯誤碼（`ok: false` 分支的 `error.code`）由這張表導出，見 {@link UplinkErrorCode}。傳輸層的碼（`ErrorResponse`
  * 的 `error`）是另一個共用集合，見 `protocol.ts` 的 `WireErrorCode`。
  */
-
-import type {
-  FeedbackRecordResult as CoreFeedbackRecordResult,
-  MessageFeedbackDeleteResult,
-  MessageFeedbackListResult,
-  MessageFeedbackPutResult,
-} from '@nexus/core/src/feedback.ts';
 
 import type { DeliverableReadBytesResult, DeliverableReadResult } from './deliverables.js';
 import type { GoalPauseResult } from './goal.js';
@@ -94,18 +87,6 @@ export type UplinkResults = {
   readonly 'thread.restore': ThreadRestoreResult;
 };
 
-/** 表上每支方法都是 `RpcMethod`、每支 `RpcMethod` 都在表上：兩邊差一支，這一行就編不過並指出是哪一支。 */
-type TableCoversMethods = {
-  readonly [M in RpcMethod | keyof UplinkResults]: M extends RpcMethod
-    ? M extends keyof UplinkResults
-      ? true
-      : M
-    : M;
-};
-const _tableCoversMethods: { readonly [M in RpcMethod | keyof UplinkResults]: true } =
-  {} as TableCoversMethods;
-void _tableCoversMethods;
-
 /** 回 `{ ok, … }` 的那些方法。 */
 export type OkResultMethod = {
   [M in RpcMethod]: UplinkResults[M] extends { readonly ok: boolean } ? M : never;
@@ -126,16 +107,3 @@ type ErrorCodeOf<R> = R extends { readonly ok: false; readonly error: infer E }
 export type UplinkErrorCode<M extends RpcMethod = RpcMethod> = {
   [K in M]: ErrorCodeOf<UplinkResults[K]>;
 }[M];
-
-/**
- * feedback 留 wire 那套當契約（決定 6）：core 的結果一定放得進 wire 的那一格。core 多一種失敗、或成功值多一個 wire 沒有的
- * 形狀，這幾行就編不過。
- */
-type FeedbackCoreFits = [
-  MessageFeedbackPutResult extends FeedbackPutResult ? true : 'feedback.put',
-  MessageFeedbackDeleteResult extends FeedbackDeleteResult ? true : 'feedback.delete',
-  MessageFeedbackListResult extends FeedbackListResult ? true : 'feedback.list',
-  CoreFeedbackRecordResult extends FeedbackRecordResult ? true : 'feedback.record',
-];
-const _feedbackCoreFits: readonly [true, true, true, true] = [] as unknown as FeedbackCoreFits;
-void _feedbackCoreFits;

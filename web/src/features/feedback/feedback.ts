@@ -10,7 +10,7 @@
  * （[#382](https://github.com/DemianLi/nexus-agent/issues/382)）。
  */
 
-import type { AiEntry, WireFeedbackCategory } from '@nexus/wire';
+import type { AiEntry, UplinkErrorCode, WireFeedbackCategory } from '@nexus/wire';
 
 export const FEEDBACK_COPY = {
   like: '好的回答',
@@ -56,13 +56,26 @@ export const CATEGORIES = Object.keys(CATEGORY_LABEL) as WireFeedbackCategory[];
 
 /**
  * 一個失敗碼在畫面上說的話。有專屬文字的只有兩個（同 dsh 的 `FAILURE_COPY`），其餘講通用那句。
+ * 評分與收回的每個碼各一個分支：結果表加了碼沒補分支，就編不過。
  *
  * @param code - server 回的業務碼。
  * @returns 那一句。
  */
-export function failureCopy(code: string): string {
-  if (code === 'version-conflict') return FEEDBACK_COPY.conflict;
-  if (code === 'note-too-large') return FEEDBACK_COPY.noteTooLarge;
+export function failureCopy(code: UplinkErrorCode<'feedback.put' | 'feedback.delete'>): string {
+  switch (code) {
+    case 'version-conflict':
+      return FEEDBACK_COPY.conflict;
+    case 'note-too-large':
+      return FEEDBACK_COPY.noteTooLarge;
+    case 'target-not-found':
+    case 'note-blank':
+      return FEEDBACK_COPY.generic;
+  }
+  return unknownFailure(code);
+}
+
+/** 表外的碼（版本對不上的 server）：講通用那句。參數是 `never`，所以上面漏了表上的碼就編不過。 */
+function unknownFailure(_code: never): string {
   return FEEDBACK_COPY.generic;
 }
 

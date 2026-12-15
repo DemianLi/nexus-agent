@@ -630,7 +630,11 @@ describe('附件送出（#733、#732）', () => {
 
   /** 接好上傳與送出的假 client：`runStart` 記下每次的參數，`uploadFile` 回 `r-<檔名>`。 */
   function withUploads(
-    runStartResult: UplinkResult<'run.start'> = { type: 'success', id: 1, result: { run_id: 'run-1' } },
+    runStartResult: UplinkResult<'run.start'> = {
+      type: 'success',
+      id: 1,
+      result: { run_id: 'run-1' },
+    },
   ) {
     setSeq(0);
     const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);

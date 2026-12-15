@@ -1,9 +1,9 @@
 /**
- * 上行封包與回應的信封（[#3337](https://github.com/DemianLi/nexus-agent/issues/3337) 決定 5）。
+ * 上行封包與回應的信封。
  *
  * 形狀照 `@langchain/protocol@0.0.18` 的 `Command`、`CommandResponse`、`ErrorResponse`、`ErrorCode`、`Extensible`、
  * `InputRespondOne`、`RunStartParams`，**只留這條線收得下的那一塊**：`Command` 只剩 `run.start` 與 `input.respond`（協定的其餘
- * 八個 method 這台 server 一律 404，見 `protocol.ts` 的 `UPLINK_METHODS`）。協定的 `any` 換成 `unknown`：線上來的值一律先檢查再讀。
+ * 八個 method 這台 server 一律 404，見 `protocol.ts` 的 `UPLINK_METHODS`）。協定寫 `any` 的地方這裡是 `unknown`：線上來的值一律先檢查再讀。
  *
  * 成功回應的 `result` 不在這裡：它由方法決定，見 `uplink-results.ts` 的 {@link UplinkResults}。
  */

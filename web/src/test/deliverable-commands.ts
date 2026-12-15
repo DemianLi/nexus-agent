@@ -77,7 +77,12 @@ export const bytesReply =
 export const refuseReply =
   (code: Exclude<DeliverableRefusalCode, 'deliverable/too-large'>): Reply =>
   (id) =>
-    json(successResponse<Read>(DELIVERABLE_READ_METHOD, id, { ok: false, error: { code, message: code } }));
+    json(
+      successResponse<Read>(DELIVERABLE_READ_METHOD, id, {
+        ok: false,
+        error: { code, message: code },
+      }),
+    );
 
 /** 太大：頁、窗口或整檔超過上限，帶被超過的那個數字。 */
 export const tooLargeReply =

@@ -16,7 +16,9 @@ import type {
   DeletedThread,
   ThreadActivityKind,
   ThreadListResult,
+  ThreadManagementMethod,
   ThreadSummary,
+  UplinkErrorCode,
 } from '@nexus/wire';
 
 /** 列表帶的兩個集合；兩格都有才算 server 支援釘選與封存，缺一格就當沒有。 */
@@ -29,9 +31,9 @@ export function readSets(
   return { pinned: result.pinnedThreadIds, archived: result.archivedThreadIds };
 }
 
-/** server 回的業務失敗換成給人看的話。 */
+/** server 回的業務失敗換成給人看的話。會話管理那幾支的每個碼各一個分支：結果表加了碼沒補分支，就編不過。 */
 export function explainThreadFailure(error: {
-  readonly code: string;
+  readonly code: UplinkErrorCode<ThreadManagementMethod>;
   readonly message?: string;
 }): string {
   switch (error.code) {
@@ -56,9 +58,13 @@ export function explainThreadFailure(error: {
     case 'fork_unavailable':
       // 分叉指名的那一則分不出去：不是收尾的輪、還沒收，或失敗收尾。web 的分支鈕先擋了大半，這是 server 那一道。
       return '這一輪還不能分支。';
-    default:
-      return '這個動作沒成功。';
   }
+  return unknownFailure(error.code);
+}
+
+/** 表外的碼（版本對不上的 server）：講通用那句。參數是 `never`，所以上面漏了表上的碼就編不過。 */
+function unknownFailure(_code: never): string {
+  return '這個動作沒成功。';
 }
 
 /** 動作都回失敗的原因（講給人聽的話）；成功回 `undefined`。 */
