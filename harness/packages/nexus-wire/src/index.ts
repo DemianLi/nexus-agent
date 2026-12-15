@@ -11,6 +11,7 @@
 
 export type {
   Command,
+  CommandResponse,
   Event,
   EventStreamRequest,
   FeedbackDeleteCommand,
@@ -51,6 +52,7 @@ export type {
   WireFeedbackItem,
   WireFeedbackRating,
   WireErrorCode,
+  WireErrorResponse,
 } from './protocol.js';
 export type {
   DeliverableBytes,
@@ -67,6 +69,7 @@ export type {
   WirePresentedFile,
 } from './deliverables.js';
 export {
+  DELIVERABLE_READ_BYTES_METHOD,
   DELIVERABLE_READ_METHOD,
   DELIVERABLES_PRESENTED,
   decodeBinaryResult,
@@ -74,6 +77,17 @@ export {
   isBinaryResponse,
   isDeliverableMethod,
 } from './deliverables.js';
+export type {
+  InputRespondResult,
+  OkResultMethod,
+  QueueUpdateResult,
+  RunCancelResult,
+  RunStartResult,
+  SubagentInterruptResult,
+  SubagentSendResult,
+  UplinkErrorCode,
+  UplinkResults,
+} from './uplink-results.js';
 export type { CustomFrameData, CustomFrameName, CustomFramePayloads } from './custom-frame.js';
 export type {
   AttachmentReadResponse,
@@ -108,6 +122,8 @@ export { isModelMethod, MODEL_SELECTION_PROJECTION_KEY } from './model-selection
 export type {
   ThreadActivityKind,
   DeletedThread,
+  ThreadDeleteError,
+  ThreadRestoreError,
   ThreadForkResult,
   ThreadManagementMethod,
   ThreadRenameResult,
@@ -215,6 +231,7 @@ export { CONTEXT_MEASURE, MODEL_USAGE } from './context-pressure.js';
 export type { CompactionPayload } from './compaction.js';
 export type {
   GoalPauseResult,
+  GoalPauseState,
   GoalPayload,
   WireGoal,
   WireGoalActivation,

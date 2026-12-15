@@ -1511,14 +1511,30 @@ export function errorResponse(
   return { type: 'error', id, error, message };
 }
 
+/** 聯集裡每一支方法的結果格取交集：答好幾支方法的那一份結果，要每一支都收得下。 */
+type ResultForEvery<M extends RpcMethod> = (
+  M extends RpcMethod ? (result: UplinkResults[M]) => void : never
+) extends (result: infer Every) => void
+  ? Every
+  : never;
+
 /**
  * 成功回應。`result` 只收 {@link UplinkResults} 上 `method` 那一格：送一個表上沒有的欄位、或別支方法的結果，就編不過。
  * `method` 只給編譯器看，不上線。
+ *
+ * `method` 是幾支方法的聯集時（同一段程式答好幾支），`result` 要**每一支都收得下**，不是任一支收得下就好：
+ * 例如 `thread.pin`／`thread.archive` 共用的 `thread_not_found` 放得進去，只有 `thread.archive` 才有的 `thread_active` 放不進去。
  */
 export function successResponse<M extends RpcMethod>(
-  _method: M,
+  method: M,
   id: number,
-  result: UplinkResults[M],
-): CommandResponse<M> {
+  result: ResultForEvery<M>,
+): CommandResponse<M>;
+// 實作簽名對外看不到：泛型那一條保證 `result` 是 `M` 那一格，編譯器自己推不出交集落在 `UplinkResults[M]` 裡。
+export function successResponse(
+  _method: RpcMethod,
+  id: number,
+  result: unknown,
+): { readonly type: 'success'; readonly id: number; readonly result: unknown } {
   return { type: 'success', id, result };
 }

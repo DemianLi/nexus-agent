@@ -630,7 +630,7 @@ describe('附件送出（#733、#732）', () => {
 
   /** 接好上傳與送出的假 client：`runStart` 記下每次的參數，`uploadFile` 回 `r-<檔名>`。 */
   function withUploads(
-    runStartResult: UplinkResult = { type: 'success', id: 1, result: { run_id: 'run-1' } },
+    runStartResult: UplinkResult<'run.start'> = { type: 'success', id: 1, result: { run_id: 'run-1' } },
   ) {
     setSeq(0);
     const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
@@ -765,7 +765,7 @@ describe('附件送出（#733、#732）', () => {
       '圖太大了（伺服器的話）',
     ],
   ] as const)('被拒（%s）：說原因，草稿與附件都留著', async (_case, result, shown) => {
-    const { client, runStart } = withUploads(result as UplinkResult);
+    const { client, runStart } = withUploads(result as UplinkResult<'run.start'>);
     render(<App client={client} />);
     await screen.findByPlaceholderText('說點什麼…');
 

@@ -38,7 +38,7 @@ describe('@子代理 提及（#328）', () => {
 
   async function ready(
     subagentList: WireClient['subagentList'] | undefined = supported,
-    runStartResult: UplinkResult = { type: 'success', id: 1, result: { run_id: 'run-1' } },
+    runStartResult: UplinkResult<'run.start'> = { type: 'success', id: 1, result: { run_id: 'run-1' } },
     slashList?: WireClient['slashList'],
   ) {
     setSeq(0);
@@ -190,10 +190,10 @@ describe('@子代理 提及（#328）', () => {
   it('送出沒收下時，這段時間已經選了別的，就不蓋掉', async () => {
     setSeq(0);
     const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    let settle: (result: UplinkResult) => void = () => {};
+    let settle: (result: UplinkResult<'run.start'>) => void = () => {};
     const runStart = vi.fn(
       () =>
-        new Promise<UplinkResult>((resolve) => {
+        new Promise<UplinkResult<'run.start'>>((resolve) => {
           settle = resolve;
         }),
     );
@@ -297,10 +297,10 @@ describe('@子代理 提及（#328）', () => {
   it('等清單認的期間前一句被拒：標記不放回鎖住的輸入框，送出的那一行跟畫面一樣不帶（#1929）', async () => {
     setSeq(0);
     const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    let settle: (result: UplinkResult) => void = () => {};
+    let settle: (result: UplinkResult<'run.start'>) => void = () => {};
     const runStart = vi.fn(
       (..._args: Parameters<WireClient['runStart']>) =>
-        new Promise<UplinkResult>((resolve) => {
+        new Promise<UplinkResult<'run.start'>>((resolve) => {
           settle = resolve;
         }),
     );
@@ -340,10 +340,10 @@ describe('@子代理 提及（#328）', () => {
       commands: [{ name: 'plan', description: '計劃模式', input: { hint: '[on|off]' } }],
       run: () => new Promise<SlashRunOutcome>((resolve) => holds.push(resolve)),
     });
-    let settle: (result: UplinkResult) => void = () => {};
+    let settle: (result: UplinkResult<'run.start'>) => void = () => {};
     const runStart = vi.fn(
       (..._args: Parameters<WireClient['runStart']>) =>
-        new Promise<UplinkResult>((resolve) => {
+        new Promise<UplinkResult<'run.start'>>((resolve) => {
           settle = resolve;
         }),
     );

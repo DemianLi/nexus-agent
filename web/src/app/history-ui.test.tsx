@@ -172,7 +172,7 @@ function fakeClient(
       sent.push(text);
       return { type: 'success', id: 1, result: { run_id: downlink.accept(threadId, text) } };
     },
-    inputRespond: async () => ({ type: 'success', id: 2, result: {} }),
+    inputRespond: async () => ({ type: 'success', id: 2, result: { run_id: 'run-1' } }),
     runCancel: async () => ({ type: 'success', id: 3, result: { accepted: true } }),
     queueUpdate: async () => ({ type: 'success', id: 4, result: { accepted: true } }),
     subagentSend: async () => ({ type: 'success', id: 5, result: { accepted: true } }),
