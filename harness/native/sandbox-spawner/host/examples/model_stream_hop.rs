@@ -1,19 +1,3 @@
-//! 量模型串流多經過橋一跳的延遲（#4166，#2573 決定 2）：這支是組合行程那一端，葉子那一端與統計在
-//! `harness/apps/harness/src/measure/model-stream-hop.ts`，由它起這支、讀這支的 stdout。
-//!
-//! ```text
-//! model_stream_hop <socket> <runs> <warmup> <chunks> <interval_us>
-//! ```
-//!
-//! 連上 `<socket>`，跳過 `hello`（握手只在連線開頭一次，不在每一塊的路上），之後每一輪對同一個葉子各叫一次：
-//!
-//! - `model_stream`：葉子把假串流的每一塊照 `chunk` 框送過來；這一端從送出 `call` 起算，記第一塊到達與每兩塊之間的間隔。
-//! - `model_stream_direct`：葉子在自己行程裡讀同一支假串流，用它自己的時鐘量同樣兩項，放在 `result` 裡回。
-//!
-//! 兩臂各自只用一個時鐘（消費串流的那一方），不跨行程比時間。單數輪先叫 `direct`，雙數輪先叫 `model_stream`。
-//! 每輪印一行 JSON：`{"arm","run","firstUs","gapsUs"}`；前 `<warmup>` 輪不印。編解碼與切框用的是組合行程那份
-//! （[`nexus_host::pair_protocol`]、[`nexus_sandbox_spawner::protocol::take_frame_within`]）。
-
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Instant;

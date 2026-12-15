@@ -1,12 +1,3 @@
-/**
- * 量模型串流多經過橋一跳的延遲（#4166，#2573 決定 2）的葉子那一端與統計。組合行程那一端是
- * `harness/native/sandbox-spawner/host/examples/model_stream_hop.rs`；兩臂的定義、交錯順序與每行輸出的形狀寫在它的檔頭。
- *
- * 決定 2 的門檻：經橋那一臂的中位數比葉子內直接讀多出來的，首字延遲 ≤ 5 ms、chunk 間隔 ≤ 1 ms。
- *
- * @module
- */
-
 import { createServer, type Server, type Socket } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import { setImmediate as nextTurn, setTimeout as sleep } from 'node:timers/promises';
@@ -19,7 +10,6 @@ import { percentile } from './host-kill-stats.js';
 export const FIRST_CHUNK_BUDGET_US = 5_000;
 export const CHUNK_GAP_BUDGET_US = 1_000;
 
-/** 一塊假串流的內容：一則文字增量的大小（約一百位元組）。 */
 export const FAKE_CHUNK = JSON.stringify({
   type: 'text-delta',
   index: 0,
@@ -31,7 +21,6 @@ export interface HopRequest {
   readonly intervalUs: number;
 }
 
-/** 兩臂共用的假模型串流：每塊之前等 `intervalUs`；0 表示只讓出一次事件迴圈。 */
 export async function* fakeModelStream(request: HopRequest): AsyncGenerator<string> {
   for (let i = 0; i < request.chunks; i += 1) {
     await (request.intervalUs === 0 ? nextTurn() : sleep(request.intervalUs / 1000));
@@ -41,7 +30,6 @@ export async function* fakeModelStream(request: HopRequest): AsyncGenerator<stri
 
 type CallMessage = Extract<PairMessage, { type: 'call' }>;
 
-/** 葉子收到一次 `call` 怎麼回；`send` 是寫一框到橋上。 */
 export async function answerCall(
   call: CallMessage,
   send: (message: PairMessage) => void,
@@ -83,7 +71,6 @@ export interface HopArgs {
   readonly rawOut: string | undefined;
 }
 
-/** 量具 CLI 的參數：`<peer> <runs> <warmup> <chunks> <interval_us> [<原始輸出檔>]`，前五個缺一就丟用法。 */
 export function parseHopArgs(argv: readonly string[]): HopArgs {
   if (argv.length < 5) {
     throw new Error(
@@ -101,7 +88,6 @@ export function parseHopArgs(argv: readonly string[]): HopArgs {
   return { peer, peerArgs: [runs, warmup, chunks, intervalUs], rawOut };
 }
 
-/** 在 `socketPath` 上等組合行程那一端連進來，照 {@link answerCall} 回每一次呼叫。 */
 export function serveLeaf(socketPath: string): Promise<Server> {
   const server = createServer((socket: Socket) => {
     const reader = new PairFrameReader();
@@ -158,7 +144,7 @@ function armStats(lines: readonly RunLine[]): ArmStats {
   };
 }
 
-/** 把 Rust 那一端印的每一行（一行一輪一臂）收成兩臂的中位數、p95 與多出來的量，對決定 2 的門檻判。 */
+/** `stdoutLines` 是 `model_stream_hop` 印的每一行（一行一輪一臂的 JSON，可含空行）。 */
 export function summarizeHop(stdoutLines: readonly string[]): HopSummary {
   const lines = stdoutLines
     .filter((line) => line.trim() !== '')
