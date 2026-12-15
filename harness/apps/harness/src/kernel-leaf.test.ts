@@ -100,7 +100,14 @@ describe('葉子薄層：照指令掛上與收掉', () => {
     );
     leaf.apply(applyPayload());
     expect(await reported(1)).toEqual([
-      { row: 0, era: 3, seq: 7, outcome: 'failed', message: '掛不上' },
+      {
+        row: 0,
+        era: 3,
+        seq: 7,
+        outcome: 'failed',
+        message: '掛不上',
+        sites: [expect.stringMatching(/^@nexus\/harness\/src\/kernel-leaf\.test\.ts:\d+$/)],
+      },
     ]);
     expect(released).toEqual(['收回']);
     expect(calls).toBe(1);
@@ -172,7 +179,13 @@ describe('葉子薄層：照指令掛上與收掉', () => {
     await reported(1);
     expect(signal?.aborted).toBe(false);
     expect(leaf.dispose({ row: 0, era: 3, seq: 8 })).toBeNull();
-    expect((await reported(2))[1]).toEqual({ row: 0, era: 3, seq: 8, outcome: 'disposed' });
+    expect((await reported(2))[1]).toEqual({
+      row: 0,
+      era: 3,
+      seq: 8,
+      outcome: 'disposed',
+      sites: [expect.stringMatching(/^@nexus\/harness\/src\/kernel-leaf\.test\.ts:\d+$/)],
+    });
     expect(signal?.aborted).toBe(true);
     expect(order).toEqual(['三（signal true）', '二（signal true）', '一（signal true）']);
     expect(() => defer?.(() => undefined)).toThrow('Expired');

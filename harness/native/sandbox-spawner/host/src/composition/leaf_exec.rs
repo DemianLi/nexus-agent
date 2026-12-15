@@ -6,7 +6,7 @@
 //! | --- | --- | --- | --- |
 //! | `begin` | 組合行程 → 葉子 | `{era, credential}` | `{era, credential}`，原樣帶回 |
 //! | `apply`、`dispose` | 組合行程 → 葉子 | `{row, era, seq}`；登記過這一列的 [`RowInfo`]（[`LeafPort::describe`]）時，`apply` 另帶 `plugin`、`config`、`handles`，有綁到別列提供的服務時再帶 `bindings`（`{服務名: 提供者那一列}`） | `null`（收到了）；回錯算這道指令失敗 |
-//! | `report` | 葉子 → 組合行程 | `{row, era, seq, outcome, message?}`，`outcome` 是 `applied`、`disposed` 或 `failed` | `null` |
+//! | `report` | 葉子 → 組合行程 | `{row, era, seq, outcome, message?, sites?}`，`outcome` 是 `applied`、`disposed` 或 `failed`；`sites` 是這一列 effect 的登記位置（字串陣列，不解讀，見 [`LeafPort::sites`]） | `null` |
 //! | `tree` | 葉子 → 組合行程 | `{rows, host?}`，見 [`super::kernel_host`] | 提交完成才回：`null` 是切換成功，錯是被拒或沒能穩定 |
 //!
 //! - 世代與憑證放在 `begin` 呼叫、不放進 `hello` 框：不動橋的協定版本與 `pair-vectors.json`。
@@ -67,6 +67,7 @@ pub struct LeafPort {
     sent: HashMap<u64, Sent>,
     /// 取出來了、橋暫時送不出去的指令（背壓或已滿）。
     unsent: VecDeque<Command>,
+    sites: HashMap<String, Vec<String>>,
 }
 
 fn command_payload(
@@ -103,11 +104,23 @@ fn bad_payload(message: &str) -> CallError {
     }
 }
 
+pub fn decode_report_sites(payload: &Value) -> Result<Vec<String>, &'static str> {
+    match payload.get("sites") {
+        None => Ok(Vec::new()),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| item.as_str().map(String::from).ok_or("sites 要是字串陣列"))
+            .collect(),
+        Some(_) => Err("sites 要是字串陣列"),
+    }
+}
+
 /// 解 `report` 的 payload。欄位少了、多了或型別不對都不收。
 pub fn decode_report(payload: &Value) -> Result<Report, &'static str> {
     let Value::Object(all) = payload else {
         return Err("report 要是物件");
     };
+    decode_report_sites(payload)?;
     let int = |key: &str| all.get(key).and_then(Value::as_u64).ok_or("欄位不對");
     let message = all.get("message");
     let outcome = match all.get("outcome").and_then(Value::as_str) {
@@ -120,11 +133,9 @@ pub fn decode_report(payload: &Value) -> Result<Report, &'static str> {
         }),
         _ => return Err("outcome 不認得"),
     };
-    let allowed = if matches!(outcome, Outcome::Failed(_)) && message.is_some() {
-        5
-    } else {
-        4
-    };
+    let allowed = 4
+        + usize::from(matches!(outcome, Outcome::Failed(_)) && message.is_some())
+        + usize::from(all.contains_key("sites"));
     if all.len() != allowed {
         return Err("欄位不對");
     }
@@ -162,7 +173,12 @@ impl LeafPort {
             rows: HashMap::new(),
             sent: HashMap::new(),
             unsent: VecDeque::new(),
+            sites: HashMap::new(),
         }
+    }
+
+    pub fn sites(&self, plugin: &str) -> &[String] {
+        self.sites.get(plugin).map_or(&[], Vec::as_slice)
     }
 
     /// 登記一列的身分；之後這一列的 `apply` 帶上它。
@@ -217,6 +233,10 @@ impl LeafPort {
             } if method == METHOD_REPORT => {
                 let outcome = match decode_report(&payload) {
                     Ok(report) => {
+                        if let Some(info) = self.rows.get(&report.row) {
+                            let sites = decode_report_sites(&payload).unwrap_or_default();
+                            self.sites.insert(info.plugin.clone(), sites);
+                        }
                         self.link.accept(report);
                         Ok(Value::Null)
                     }
@@ -319,5 +339,27 @@ mod payload_tests {
         assert!(none.get("bindings").is_none(), "{none}");
         let bound = command_payload(&cmd, Some(&info), &[], &[("x".to_string(), 2)]);
         assert_eq!(bound["bindings"], json!({ "x": 2 }));
+    }
+
+    #[test]
+    fn report_takes_sites_only_as_a_list_of_strings() {
+        let base = json!({ "row": 0, "era": 1, "seq": 2, "outcome": "applied" });
+        assert_eq!(decode_report_sites(&base), Ok(Vec::new()));
+        assert!(decode_report(&base).is_ok());
+        let mut with = base.clone();
+        with["sites"] = json!(["@nexus/plugin-echo/src/index.ts:20"]);
+        assert_eq!(
+            decode_report_sites(&with),
+            Ok(vec!["@nexus/plugin-echo/src/index.ts:20".to_string()])
+        );
+        assert!(decode_report(&with).is_ok());
+        for bad in [json!("a:1"), json!([1]), json!({ "a": 1 })] {
+            let mut broken = base.clone();
+            broken["sites"] = bad;
+            assert_eq!(decode_report(&broken).err(), Some("sites 要是字串陣列"));
+        }
+        let mut extra = with.clone();
+        extra["other"] = json!(1);
+        assert_eq!(decode_report(&extra).err(), Some("欄位不對"));
     }
 }

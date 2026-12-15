@@ -455,7 +455,7 @@ impl LeafLink {
         }
     }
 
-    fn ask_kill(&self, why: &str) {
+    pub fn ask_kill(&self, why: &str) {
         let mut x = self.lock();
         let era = x.era;
         x.kill.get_or_insert(Kill {

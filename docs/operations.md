@@ -2169,6 +2169,25 @@ nexus-agent serve --process-model single
 
 - **已知限制**：橋斷到結束之間，這個對話行程在監督行程眼中仍是活的、仍佔名額；`stopAdmission` 之後進來的新一輪被拒，前台回 `server_closing`（web 照既有的 `SERVER_CLOSING_TEXT` 顯示「伺服器正在重新啟動，這次沒有送出。請稍後再送一次。」），使用者的那個請求失敗，不會被分到別的對話行程。分流在監督行程與組合行程那一側（[#2878](https://github.com/DemianLi/nexus-agent/issues/2878)）。被拒時前台拿到什麼是讀碼的結論，沒有實跑。
 
+### 插件樹的時限：整棵樹一個上限
+
+**只在組合模式適用**（per-thread 的 `composition: true`、CLI 的 `--composition`）。[#4155](https://github.com/DemianLi/nexus-agent/issues/4155)。
+
+- **怎麼算**：組合行程第一次填樹（一個組合行程只有這一次）、或內核接受了一則 `tree`（葉子啟動時送的整份列，或 serve 重讀清單送來的）時起算，到整棵樹收斂為止：每一列都掛好、掛不上、自己停用、被封住或停在等依賴的服務，舊列都收完，而且沒有 `tree` 還在提交。時限到之前又收到新的 `tree`，從新的那一則重新起算。上限 **30 秒**，是內核 `Limits` 的 `tree` 欄位，沒有設定鍵或環境變數可以改。30 秒要大於單列 `apply` 上限（10 秒）加 `dispose` 上限（10 秒）：一次換樹最壞是一列新的先掛、舊的再卸，各自用滿自己的時限是 20 秒，整棵樹的時限不能比它們先響；多出的 10 秒留給其他列與橋上的來回。沒有量過真實部署的收斂時間分布。
+- **逾時時記什麼**：組合行程的 stderr 先記一行卡住的樹，再記殺葉子那一行：
+
+  ```text
+  nexus-composition: 內核：整棵樹 30001 毫秒還沒收斂，卡住 1 列：echo（Loading，effect [leaf-row]，登記位置 [@nexus/plugin-echo/src/index.ts:12、@nexus/plugin-echo/src/index.ts:20]，卡住的邊 []）
+  nexus-composition: 內核要殺世代 1 的葉子（整棵樹逾時），斷橋
+  ```
+
+  每一列是 `<插件名>（<健康狀態>，effect [<標籤>]，登記位置 [<位置>]，卡住的邊 [<缺的服務>]）`，多列之間用「；」隔開。登記位置是套件名加套件內的相對路徑與行號，按列在內核裡的名字（清單上的列 id）取：插件宣告 manifest 的那一行取最新一則 `tree` 裡那一列帶的，登記收尾（`defer`）的那幾行取這個名字最近一則葉子回報帶的。換樹時同一個列 id 的新列還沒回報過，顯示的是舊列上一則回報的位置；最近一則回報沒帶位置，這一段就沒有收尾的位置。跑的是建置過的 `lib/` 時，路徑與行號是建置產物的，不是原始碼的。不含主機上的絕對路徑。
+- **使用者看到什麼**：斷橋之後照上面〈橋斷了，對話行程自己結束〉：對話行程停收新一輪、閒了就以 70 結束，這條 thread 的前台收到 `down`（死因 `crash`）。之後分兩種（讀監督行程 `on_leaf_gone` 的結論，沒有實跑）：
+  - 第一次填樹就逾時：組合行程要等整棵樹收斂才回 `bound`，這時還沒回，監督行程把組合行程一起收掉；這條對話的下一則訊息起新的一對。
+  - 之後換樹（serve 重讀清單送 `tree`）逾時：已經回過 `bound`，組合行程留著；下一則訊息由監督行程補一個葉子，葉子啟動時自己送整份 `tree`，時限從內核接受那一則起算。
+
+  兩種情形卡住的插件都沒有改，下一次填樹多半一樣卡住，要從 stderr 那一行找出是哪一列、哪一個收尾沒有回來。
+
 ### CLI 的行程模型：`--composition`
 
 [#3469](https://github.com/DemianLi/nexus-agent/issues/3469)、[#3470](https://github.com/DemianLi/nexus-agent/issues/3470)。CLI（`pnpm --filter @nexus/harness run cli`）預設跟過去一樣，一個 Node 行程、插件經 Cordis 樹組裝，MCP 由 TS 每列自己連，會話日誌由 Node 寫。加 `--composition` 就換成一對加一個宿主：
