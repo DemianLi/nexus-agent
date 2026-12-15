@@ -21,7 +21,9 @@ import { serveLeaf, summarizeHop } from './model-stream-hop.js';
 
 const [peer, runs, warmup, chunks, intervalUs, rawOut] = process.argv.slice(2);
 if (peer === undefined || intervalUs === undefined) {
-  throw new Error('用法：model-stream-hop-cli <peer> <runs> <warmup> <chunks> <interval_us> [<原始輸出檔>]');
+  throw new Error(
+    '用法：model-stream-hop-cli <peer> <runs> <warmup> <chunks> <interval_us> [<原始輸出檔>]',
+  );
 }
 
 const socketPath = join(tmpdir(), `hop-${String(process.pid)}.sock`);
