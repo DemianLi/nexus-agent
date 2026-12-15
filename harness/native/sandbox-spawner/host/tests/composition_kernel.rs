@@ -602,6 +602,7 @@ fn a_tree_message_with_an_unknown_field_or_a_bad_row_or_host_is_refused() {
         json!({ "rows": [], "host": [{ "name": "nope", "version": "1.0.0" }] }),
         json!({ "rows": [{ "manifest": { "name": "" } }] }),
         json!({ "rows": [{ "manifest": echo_manifest(), "extra": 1 }] }),
+        json!({ "rows": [{ "manifest": echo_manifest(), "site": 1 }] }),
         json!({}),
     ] {
         let talk = leaf.tree(bad.clone(), None, Duration::from_millis(50));

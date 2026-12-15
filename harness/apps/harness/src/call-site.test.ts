@@ -1,4 +1,6 @@
-import { homedir } from 'node:os';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { manifest as echoManifest } from '@nexus/plugin-echo';
@@ -84,6 +86,20 @@ describe('TS 呼叫位置（設計第 6 節 A7）', () => {
     leaf.apply({ row: 0, era: 1, seq: 1, plugin: 'p', config: {}, handles: [] });
     await expect.poll(() => reports.length).toBe(1);
     expect(reports[0]).toEqual({ row: 0, era: 1, seq: 1, outcome: 'applied' });
+  });
+
+  it('往上找不到 package.json 只留檔名；package.json 沒有 name 或讀不成 JSON 時用資料夾名', () => {
+    expect(relativeSite('    at f (/nexus-4155-no-such-dir/deep/x.ts:7:1)')).toBe('x.ts:7');
+    const root = mkdtempSync(join(tmpdir(), 'call-site-'));
+    const unnamed = join(root, 'unnamed');
+    const broken = join(root, 'broken');
+    for (const dir of [unnamed, broken]) mkdirSync(join(dir, 'src'), { recursive: true });
+    writeFileSync(join(unnamed, 'package.json'), '{}');
+    writeFileSync(join(broken, 'package.json'), '{');
+    expect(relativeSite(`    at f (${join(unnamed, 'src', 'a.ts')}:3:1)`)).toBe(
+      'unnamed/src/a.ts:3',
+    );
+    expect(relativeSite(`    at f (${join(broken, 'src', 'b.ts')}:4:1)`)).toBe('broken/src/b.ts:4');
   });
 
   it('stack 裡跳過葉子 SDK 自己的檔與 node 內建；找不到檔案位置回 undefined', () => {
