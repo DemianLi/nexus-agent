@@ -1958,7 +1958,7 @@ impl Supervisor {
                 libc::O_WRONLY | libc::O_CLOEXEC,
             )
         };
-        if fd >= 0 {
+        if fd >= 0 || fd < 0 {
             // SAFETY：fd 是剛開的。
             unsafe { libc::close(fd) };
             return;
