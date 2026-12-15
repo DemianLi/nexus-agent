@@ -35,6 +35,7 @@ import {
 } from './plugin-journal.fixture.js';
 import { sessionHeaderOf } from './session-files.fixture.js';
 import {
+  COMPOSITION_UNDER_TEST,
   FIXTURE_PATCH_DIR_PREFIX,
   PROCESS_MODEL_UNDER_TEST,
   startServeUnderTest,
@@ -148,13 +149,16 @@ async function start(env: NodeJS.ProcessEnv, lines: string[]): Promise<ServeUnde
 
 /**
  * per-thread 下等預熱的對話行程起好再交給案例：它起動時讀一次清單，案例在第一句之前就改清單，晚讀到的那一個起動就失敗。
- * 它試組完才開始聽 `<home>/run/c<序號>.sock`，那個檔出現就是讀完了。
+ * 它試組完才開始聽自己的 socket，那個檔出現就是讀完了：不開組合模式是 `<home>/run/c<序號>.sock`；
+ * 組合模式下那個檔是組合行程一起來就綁的（葉子還沒起），葉子自己聽的是 `c<序號>.l.sock`。
  */
+const WARM_SOCKET = COMPOSITION_UNDER_TEST ? /^c\d+\.l\.sock$/u : /^c\d+\.sock$/u;
+
 async function warmReady(home: string): Promise<void> {
   const run = join(home, 'run');
   await vi.waitFor(
     () => {
-      expect(readdirSync(run).filter((name) => /^c\d+\.sock$/u.test(name))).not.toEqual([]);
+      expect(readdirSync(run).filter((name) => WARM_SOCKET.test(name))).not.toEqual([]);
     },
     { timeout: 30_000, interval: 50 },
   );
