@@ -130,6 +130,10 @@ describe('行程', () => {
     {
       argv: [
         join(root, 'native/nexus-supervisor'),
+        '--host',
+        join(root, 'native/nexus-host'),
+        '--composition',
+        join(root, 'native/nexus-composition'),
         '--front-arg',
         join(root, 'lib/front-process.js'),
         '--conversation-arg',
