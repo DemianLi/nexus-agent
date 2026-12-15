@@ -1720,11 +1720,11 @@ describe.skipIf(SUPERVISOR === undefined)(
         supervisorOverrides,
       });
       const supervisor = running.child.pid!;
+      const client = await clientOf(await running.loginUrl(1));
       const idleFlags = argvOf(supervisor).flatMap((arg, index, argv) =>
         arg === '--idle-ms' ? [argv[index + 1]] : [],
       );
       expect(idleFlags.at(-1)).toBe(supervisorOverrides.at(-1) ?? '0');
-      const client = await clientOf(await running.loginUrl(1));
       const downlink = new AbortController();
       const events = await client.openEvents('thread-m', { signal: downlink.signal });
       await client.runStart('thread-m', '暗號是座頭鯨');
