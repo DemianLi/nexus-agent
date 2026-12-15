@@ -928,3 +928,167 @@ fn a_new_tree_before_the_limit_restarts_the_clock() {
         rig.stderr_text()
     );
 }
+
+fn stuck_line(rig: &Rig) -> String {
+    let err = rig.stderr_text();
+    err.lines()
+        .find(|line| line.contains("還沒收斂"))
+        .unwrap_or_else(|| panic!("沒寫卡住的樹：{err}"))
+        .to_string()
+}
+
+#[test]
+fn the_stuck_tree_lists_only_rows_that_have_not_settled_and_no_failure_message() {
+    const SECRET: &str = "插件自己的錯誤訊息";
+    let tools = json!([{ "service": "tools", "range": "^2.0.0" }]);
+    let mut rig = Rig::start_with_tree_limit(
+        "tree-only-stuck",
+        Some(json!({
+            "host": [{ "name": "tools", "version": "2.0.0" }],
+            "rows": [
+                { "manifest": echo_manifest(), "config": { "prefix": "甲" } },
+                { "manifest": { "name": "boom", "inject": tools }, "config": {} },
+            ]
+        })),
+        Some(600),
+    );
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    leaf.begin();
+    while let Some(message) = leaf.read_for(Duration::from_millis(100)) {
+        match message.expect("橋斷了") {
+            PairMessage::Call {
+                call,
+                method,
+                payload,
+                ..
+            } if method == METHOD_APPLY => {
+                leaf.answer(call, Value::Null);
+                if payload["plugin"] == "boom" {
+                    leaf.send_call(
+                        METHOD_REPORT,
+                        encode_report(&Report {
+                            row: payload["row"].as_u64().unwrap() as u32,
+                            era: payload["era"].as_u64().unwrap(),
+                            seq: payload["seq"].as_u64().unwrap(),
+                            outcome: Outcome::Failed(SECRET.to_string()),
+                        }),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(leaf.cut_within(GUARD), "過了整棵樹的時限，橋該斷");
+    let stuck = stuck_line(&rig);
+    assert!(stuck.contains("卡住 1 列：echo（Loading"), "{stuck}");
+    assert!(!stuck.contains("boom"), "掛不上的列算收斂：{stuck}");
+    assert!(!stuck.contains(SECRET), "錯誤訊息不進卡住的樹：{stuck}");
+}
+
+#[test]
+fn a_row_stuck_in_dispose_lists_the_effect_it_is_still_disposing() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-disposing", 600);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(first, Some(Ok(Value::Null)));
+    let (second, held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "乙" })]));
+    assert_eq!(second, Some(Ok(Value::Null)));
+    assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
+    assert!(leaf.cut_within(GUARD), "甲一直收不完，過了時限橋該斷");
+    let stuck = stuck_line(&rig);
+    assert!(stuck.contains("卡住 1 列：echo（"), "{stuck}");
+    assert!(stuck.contains("effect [leaf-row]"), "{stuck}");
+}
+
+#[test]
+fn the_first_fill_of_a_new_composition_starts_the_clock() {
+    let mut rig = Rig::start_with_tree_limit("tree-first-fill", Some(echo_tree(true)), Some(600));
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    leaf.begin();
+    expect_apply(&mut leaf);
+    let started = Instant::now();
+    assert!(leaf.cut_within(GUARD), "第一次填樹沒收斂，過了時限橋該斷");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "要在 apply 的時限（10 秒）之前斷：{:?}",
+        started.elapsed()
+    );
+    assert!(stuck_line(&rig).contains("echo（Loading"));
+}
+
+#[test]
+fn a_leaf_that_goes_away_stops_the_clock() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-leaf-gone", 600);
+    let held = leaf.tree_unanswered(
+        sited_rows(&[json!({ "prefix": "甲" })]),
+        Duration::from_millis(100),
+    );
+    assert_eq!(held.len(), 1, "{held:?}");
+    drop(leaf);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(
+        !rig.stderr_text().contains("還沒收斂"),
+        "葉子走了不算樹逾時：{}",
+        rig.stderr_text()
+    );
+}
+
+#[test]
+fn a_row_sent_without_a_site_drops_the_one_its_name_had() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-site-cleared", 600);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(first, Some(Ok(Value::Null)));
+    leaf.tree_unanswered(
+        rows_of(&[json!({ "prefix": "乙" })]),
+        Duration::from_millis(100),
+    );
+    assert!(leaf.cut_within(GUARD));
+    let stuck = stuck_line(&rig);
+    assert!(stuck.contains("echo（Loading"), "{stuck}");
+    assert!(
+        !stuck.contains(ECHO_SITE),
+        "新的 tree 沒帶 site，舊的不留：{stuck}"
+    );
+}
+
+#[test]
+fn the_sites_a_name_shows_are_those_of_its_latest_report() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-site-latest", 600);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(first, Some(Ok(Value::Null)));
+    leaf.send_call(METHOD_TREE, rows_of(&[json!({ "prefix": "乙" })]));
+    while let Some(message) = leaf.read_for(Duration::from_millis(200)) {
+        match message.expect("橋斷了") {
+            PairMessage::Call {
+                call,
+                method,
+                payload,
+                ..
+            } if method == METHOD_APPLY => {
+                leaf.answer(call, Value::Null);
+                leaf.send_call(
+                    METHOD_REPORT,
+                    encode_report(&Report {
+                        row: payload["row"].as_u64().unwrap() as u32,
+                        era: payload["era"].as_u64().unwrap(),
+                        seq: payload["seq"].as_u64().unwrap(),
+                        outcome: Outcome::Applied,
+                    }),
+                );
+            }
+            PairMessage::Call { call, method, .. } if method == METHOD_DISPOSE => {
+                leaf.answer(call, Value::Null);
+            }
+            _ => {}
+        }
+    }
+    assert!(leaf.cut_within(GUARD), "甲一直收不完，過了時限橋該斷");
+    let stuck = stuck_line(&rig);
+    assert!(
+        stuck.contains("登記位置 []"),
+        "乙的回報沒帶位置，蓋掉甲那一則：{stuck}"
+    );
+}
