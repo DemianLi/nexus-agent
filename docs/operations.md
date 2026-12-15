@@ -2370,11 +2370,14 @@ sudo systemctl stop nexus-agent; systemctl status nexus-agent    # inactive (dea
 | 主機 | 狀態 | 紀錄 |
 | --- | --- | --- |
 | Linux x86-64，Docker 28 以上，核心有開 Landlock | 支援 | 每次打包的 CI（`ci.yml` 的 `packed-install`）建映像、跑〈驗證沙箱〉 |
-| Mac（Apple 晶片），Docker Desktop，用模擬跑 `linux/amd64` | 還沒驗過 | [#4152](https://github.com/DemianLi/nexus-agent/issues/4152) |
+| Mac（Apple 晶片），Docker Desktop，用模擬跑 `linux/amd64` | 不支援 | [#4152](https://github.com/DemianLi/nexus-agent/issues/4152)：〈驗證沙箱〉不通過，沙箱 spawner 裝不上 seccomp 過濾器 |
 | Windows，Docker Desktop（WSL2） | 還沒驗過 | [#4152](https://github.com/DemianLi/nexus-agent/issues/4152) |
 
 - 還沒驗過的主機，先跑〈驗證沙箱〉，看結果再決定。
-- `linux/arm64` 的映像還沒有，見 [#4152](https://github.com/DemianLi/nexus-agent/issues/4152)。
+- Apple 晶片的 Mac 模擬 `linux/amd64` 時，spawner 裝 seccomp 過濾器會拿到 `Invalid argument`，起不來。
+  - 這時 serve 照樣起得來，但非全權的 grep、glob 回 `SANDBOX_UNAVAILABLE`，全權模式也跑不了它們。
+  - 這是模擬層的限制，加權限也繞不過去，不要為了它加 `--privileged` 或 `seccomp=unconfined`。
+- `linux/arm64` 的映像還沒有，見 [#4175](https://github.com/DemianLi/nexus-agent/issues/4175)。
 
 ### 建映像
 
@@ -2444,7 +2447,8 @@ docker run --rm --init --entrypoint node nexus-agent:0.6.5 /opt/nexus-agent/curr
 
 - 「沒有 Landlock」：宿主的核心沒開 Landlock，或 Docker 的 seccomp 設定擋了它。在宿主上看 `/sys/kernel/security/lsm` 有沒有 `landlock`，再確認沒有用自訂的 seccomp 設定。
 - 「只有部分強制」：宿主核心的 Landlock 版本太舊，要升級核心。
-- 「spawner 起不來」：照日誌上一行寫的原因查。
+- 「spawner 起不來」：照〈驗證沙箱〉輸出上方那幾行 `沙箱 spawner 起不來：…` 寫的原因查。
+  - 原因是 `seccomp: Invalid argument`，而且主機是 Apple 晶片的 Mac：見〈主機的支援狀態〉，模擬 `linux/amd64` 時不支援。
 - 不要為了通過加 `--privileged`、`--cap-add` 或 `seccomp=unconfined`。
 
 ### 對外連線
