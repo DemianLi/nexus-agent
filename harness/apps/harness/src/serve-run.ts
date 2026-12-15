@@ -2,11 +2,6 @@
  * 把 agent 掛上 HTTP，給 `web` 連。這支是 serve 的本體，沒有 main guard：入口是 `serve.ts`，
  * `front-process.ts`、`conversation-process.ts` 與測試都 import 這一支。
  *
- *   pnpm --filter @nexus/harness run serve --process-model single        # 假模型
- *   pnpm --filter @nexus/harness run serve:live --process-model single   # 換成真實供應商
- *
- * 原始碼樹沒編監督行程時要明寫 `single`：出貨是 `per-thread`，Linux 上沒給旗標就要找監督行程。
- *
  * **組裝跟 CLI 共用同一份**（`assembly-root.ts` 的 `createCliAgent`）：同一份預設 plugin 清單、同一個
  * `--live` 開關、同一個 `--workspace`。理由是這裡沒有新的組裝決定要做——「web 要跑
  * 哪些 plugin」與「CLI 要跑哪些 plugin」是同一個問題，而它的答案住在同一份清單上：出貨的
