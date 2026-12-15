@@ -455,7 +455,6 @@ impl LeafLink {
         }
     }
 
-    /// 請求殺掉當前世代的葉子（[`LeafLink::take_kill`] 取走）；已經有一個請求在排就不換原因。
     pub fn ask_kill(&self, why: &str) {
         let mut x = self.lock();
         let era = x.era;

@@ -96,6 +96,7 @@ interface Row {
   readonly controller: AbortController;
   readonly disposers: (() => void | Promise<void>)[];
   readonly provided: Map<string, object>;
+  readonly sites: string[];
   closed: boolean;
   applied: boolean;
 }
@@ -185,8 +186,6 @@ export class KernelLeaf {
   readonly #options: KernelLeafOptions;
   readonly #rows = new Map<number, Row>();
   readonly #tails = new Map<number, Promise<void>>();
-  /** 每一列登記 effect 的位置：掛上時開始記，報完 `disposed` 或 `failed` 才丟（掛不上時那一列已經不在 `#rows`）。 */
-  readonly #sites = new Map<number, string[]>();
   #era = 0;
 
   constructor(options: KernelLeafOptions) {
@@ -227,8 +226,8 @@ export class KernelLeaf {
     }
     const bindings = bindingsOf(fields.bindings);
     this.#enqueue(row, () =>
-      this.#run(row, era, seq, 'applied', () =>
-        this.#mount(row, plugin, fields.config ?? null, handles as string[], bindings),
+      this.#run(row, era, seq, 'applied', (sites) =>
+        this.#mount(row, plugin, fields.config ?? null, handles as string[], bindings, sites),
       ),
     );
     return null;
@@ -240,7 +239,9 @@ export class KernelLeaf {
     const row = intOf(fields, 'row', 'dispose');
     const era = intOf(fields, 'era', 'dispose');
     const seq = intOf(fields, 'seq', 'dispose');
-    this.#enqueue(row, () => this.#run(row, era, seq, 'disposed', () => this.#unmount(row)));
+    this.#enqueue(row, () =>
+      this.#run(row, era, seq, 'disposed', (sites) => this.#unmount(row, sites)),
+    );
     return null;
   }
 
@@ -257,18 +258,17 @@ export class KernelLeaf {
     era: number,
     seq: number,
     success: 'applied' | 'disposed',
-    work: () => Promise<void>,
+    work: (sites: string[]) => Promise<void>,
   ): Promise<void> {
     let body: LeafReportBody;
+    const sites: string[] = [];
     try {
-      await work();
+      await work(sites);
       body = { row, era, seq, outcome: success };
     } catch (error) {
       body = { row, era, seq, outcome: 'failed', message: errorMessage(error) };
     }
-    const sites = this.#sites.get(row) ?? [];
-    if (sites.length > 0) body = { ...body, sites: [...sites] };
-    if (body.outcome !== 'applied') this.#sites.delete(row);
+    if (sites.length > 0) body = { ...body, sites };
     try {
       await this.#options.report(body);
     } catch (error) {
@@ -284,6 +284,7 @@ export class KernelLeaf {
     rawConfig: Json,
     handleNames: readonly string[],
     bindings: ReadonlyMap<string, number>,
+    sites: string[],
   ): Promise<void> {
     if (this.#rows.has(row))
       fail(`第 ${String(row)} 列已經掛著 ${this.#rows.get(row)?.plugin ?? ''}`);
@@ -294,10 +295,9 @@ export class KernelLeaf {
       provided: new Map(),
       closed: false,
       applied: false,
+      sites,
     };
     this.#rows.set(row, scope);
-    const sites: string[] = [];
-    this.#sites.set(row, sites);
     try {
       const module = this.#pluginOf(plugin) as
         LeafPlugin<Record<string, unknown>, unknown> | undefined;
@@ -366,9 +366,10 @@ export class KernelLeaf {
     return Object.hasOwn(plugins, plugin) ? plugins[plugin] : undefined;
   }
 
-  async #unmount(row: number): Promise<void> {
+  async #unmount(row: number, sites: string[]): Promise<void> {
     const scope = this.#rows.get(row);
     if (scope === undefined) return;
+    sites.push(...scope.sites);
     this.#rows.delete(row);
     if (scope.applied) this.#options.onDisposed?.(scope.plugin, row);
     const registered = scope.disposers.length;

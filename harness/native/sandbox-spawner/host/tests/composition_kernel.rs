@@ -758,18 +758,11 @@ fn started_with_tree_limit(tag: &str, tree_ms: u64) -> (Rig, Leaf) {
 }
 
 impl Leaf {
-    /// 送 `tree`，apply 照 `report` 回（帶 `sites`），dispose 只回「收到了」、不回報，交回這些 dispose 讓測試之後再報；
-    /// `report_applies` 為 `false` 時 apply 也只回收到、不回報。等到結果（或 `report_applies` 為 `false` 時等 `after`）為止。
-    fn tree_holding(
-        &mut self,
-        payload: Value,
-        report_applies: bool,
-        after: Duration,
-    ) -> (Option<Result<Value, String>>, Vec<Value>) {
+    fn tree_settling(&mut self, payload: Value) -> (Option<Result<Value, String>>, Vec<Value>) {
         let id = self.send_call(METHOD_TREE, payload);
         let mut held = Vec::new();
         let mut result = None;
-        let mut wait = if report_applies { GUARD } else { after };
+        let mut wait = GUARD;
         while let Some(message) = self.read_for(wait) {
             match message.expect("橋斷了") {
                 PairMessage::Call {
@@ -777,12 +770,8 @@ impl Leaf {
                     method,
                     payload,
                     ..
-                } if method == METHOD_APPLY || method == METHOD_DISPOSE => {
+                } if method == METHOD_APPLY => {
                     self.answer(call, Value::Null);
-                    if method == METHOD_DISPOSE || !report_applies {
-                        held.push(payload);
-                        continue;
-                    }
                     let mut report = encode_report(&Report {
                         row: payload["row"].as_u64().unwrap() as u32,
                         era: payload["era"].as_u64().unwrap(),
@@ -792,14 +781,44 @@ impl Leaf {
                     report["sites"] = json!([EFFECT_SITE]);
                     self.send_call(METHOD_REPORT, report);
                 }
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_DISPOSE => {
+                    self.answer(call, Value::Null);
+                    held.push(payload);
+                }
                 PairMessage::Result { call, outcome } if call.id == id => {
                     result = Some(outcome.map_err(|err| err.message));
-                    wait = after;
+                    wait = QUIET;
                 }
                 _ => {}
             }
         }
         (result, held)
+    }
+
+    fn tree_unanswered(&mut self, payload: Value, wait: Duration) -> Vec<Value> {
+        self.send_call(METHOD_TREE, payload);
+        let mut held = Vec::new();
+        while let Some(message) = self.read_for(wait) {
+            match message.expect("橋斷了") {
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_APPLY || method == METHOD_DISPOSE => {
+                    self.answer(call, Value::Null);
+                    held.push(payload);
+                }
+                PairMessage::Result { .. } => panic!("候選還沒回報，tree 不該回"),
+                _ => {}
+            }
+        }
+        held
     }
 
     fn report_disposed(&mut self, command: &Value) {
@@ -814,7 +833,6 @@ impl Leaf {
         );
     }
 
-    /// 等 `wait`：橋斷了回 `true`，沒斷回 `false`；途中來的訊息丟掉。
     fn cut_within(&mut self, wait: Duration) -> bool {
         let until = Instant::now() + wait;
         loop {
@@ -831,20 +849,16 @@ impl Leaf {
     }
 }
 
-/// 每一列都在自己的時限內（apply 10 秒），整棵樹過了整棵的時限還沒 settled：先寫卡住的樹（列、狀態、effect 標籤、
-/// `tree` 帶的插件登記位置、上一則回報帶的 effect 登記位置），再斷橋。
 #[test]
 fn a_tree_that_does_not_settle_in_time_prints_the_stuck_rows_and_then_cuts_the_leaf() {
     let (rig, mut leaf) = started_with_tree_limit("tree-stuck", 600);
-    let (first, _) = leaf.tree_holding(sited_rows(&[json!({ "prefix": "甲" })]), true, QUIET);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
     assert_eq!(first, Some(Ok(Value::Null)));
     let started = Instant::now();
-    let (second, held) = leaf.tree_holding(
+    let held = leaf.tree_unanswered(
         sited_rows(&[json!({ "prefix": "乙" })]),
-        false,
         Duration::from_millis(100),
     );
-    assert_eq!(second, None, "候選還沒回報，tree 不該回");
     assert_eq!(held.len(), 1, "{held:?}");
     assert!(leaf.cut_within(GUARD), "過了整棵樹的時限，橋該斷");
     assert!(
@@ -867,11 +881,10 @@ fn a_tree_that_does_not_settle_in_time_prints_the_stuck_rows_and_then_cuts_the_l
     assert!(printed < killed, "要先寫卡住的樹再殺：{err}");
 }
 
-/// 時限內 settled 的樹照常，沒有診斷、不斷橋。
 #[test]
 fn a_tree_that_settles_in_time_is_left_alone() {
     let (rig, mut leaf) = started_with_tree_limit("tree-in-time", 600);
-    let (result, _) = leaf.tree_holding(sited_rows(&[json!({ "prefix": "甲" })]), true, QUIET);
+    let (result, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
     assert_eq!(result, Some(Ok(Value::Null)));
     assert!(!leaf.cut_within(Duration::from_millis(1500)));
     assert!(
@@ -881,21 +894,18 @@ fn a_tree_that_settles_in_time_is_left_alone() {
     );
 }
 
-/// 時限到之前來了新的 `tree` 是被取代，從新的那一則重新起算。
-/// 乙換掉甲之後甲的 dispose 不回報，樹一直沒 settled；過了一半時限送丙。照乙起算的時限過了也不斷，甲收完之後 settled，之後也不斷。
 #[test]
 fn a_new_tree_before_the_limit_restarts_the_clock() {
     const LIMIT: u64 = 2000;
     let (rig, mut leaf) = started_with_tree_limit("tree-superseded", LIMIT);
-    let (first, _) = leaf.tree_holding(sited_rows(&[json!({ "prefix": "甲" })]), true, QUIET);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
     assert_eq!(first, Some(Ok(Value::Null)));
     let sent = Instant::now();
-    let (second, held) = leaf.tree_holding(sited_rows(&[json!({ "prefix": "乙" })]), true, QUIET);
+    let (second, held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "乙" })]));
     assert_eq!(second, Some(Ok(Value::Null)));
     assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
     std::thread::sleep(Duration::from_millis(LIMIT / 2).saturating_sub(sent.elapsed()));
-    let (third, also_held) =
-        leaf.tree_holding(sited_rows(&[json!({ "prefix": "丙" })]), true, QUIET);
+    let (third, also_held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "丙" })]));
     assert_eq!(third, Some(Ok(Value::Null)));
     let watch = Duration::from_millis(LIMIT * 5 / 4).saturating_sub(sent.elapsed());
     assert!(

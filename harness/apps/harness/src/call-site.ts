@@ -47,7 +47,6 @@ function fileOf(frame: string): { readonly file: string; readonly line: string }
   return { file, line };
 }
 
-/** 一格 stack 轉成套件內相對路徑加行號；不是檔案裡的位置（`node:` 內建、`<anonymous>`）回 `undefined`。 */
 export function relativeSite(frame: string | undefined): string | undefined {
   if (frame === undefined) return undefined;
   const at = fileOf(frame);
@@ -64,7 +63,6 @@ export function markLeafInternal(url: string): void {
 
 markLeafInternal(import.meta.url);
 
-/** 這次呼叫是從哪裡來的：`stack` 裡第一格不屬於葉子 SDK 的檔案位置，轉成套件內相對路徑；找不到回 `undefined`。 */
 export function callerSite(stack: string | undefined): string | undefined {
   for (const frame of (stack ?? '').split('\n').slice(1)) {
     const at = fileOf(frame);

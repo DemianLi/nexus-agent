@@ -32,13 +32,6 @@
 //!    握手被拒或橋斷了就丟掉，連線都沒了，沒有東西可回。
 //! 3. 每一輪 [`KernelHost::run`]：內核推進、把排著的指令送上橋、處理「殺葉子」的請求。組合行程沒有殺行程的手：請求當作斷橋
 //!    （[`crate::pair::Pair::set_leaf`] 把現在的連線斷掉），葉子偵測到橋斷了自己結束，監督行程再補一個新的。
-//!
-//! # 整棵樹的時限
-//!
-//! 第一次填樹、或收下一則 `tree`（內核接受了提交）那一輪起算，到 [`KernelHost::settled`] 為止，最久 [`Limits::tree`]。
-//! 時限到之前又收下新的 `tree` 是被取代，從新的那一則重新起算。過了時限還沒 settled：送一筆 [`KernelEvent::TreeStuck`]
-//! （每一列還沒收斂的 fiber、它的 effect 標籤、卡住的邊、葉子給的登記位置），寫到 stderr，再走殺葉子的同一條路（[`LeafLink::ask_kill`]）。
-//! 橋斷了、settled 了、響過一次都停表：新葉子握手之後第一次填樹才再起算。
 
 use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
@@ -185,14 +178,6 @@ struct RowDef {
     manifest: Value,
     config: Value,
     site: Option<String>,
-}
-
-/// 整棵樹的時鐘。`Restart` 是這一輪換了樹、下一次 [`KernelHost::run`] 用它的 `now` 起算（收 `tree` 的地方拿不到 `now`）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Clock {
-    Off,
-    Restart,
-    Since(Instant),
 }
 
 enum Core {
@@ -355,8 +340,7 @@ pub struct KernelHost {
     /// 握手還沒完成就到的 `tree`：橋上的呼叫與 `begin` 的回覆各走各的，葉子一登記好就能送，不等 `begin` 回完。留著，第一次填樹之後再處理。
     early_tree: Option<(u64, Value)>,
     tree_limit: Duration,
-    clock: Clock,
-    /// 每個插件最近一次在期望樹上帶的登記位置，鍵是 manifest 的 `name`。
+    tree_since: Option<Instant>,
     sites: HashMap<String, String>,
 }
 
@@ -471,13 +455,13 @@ impl KernelHost {
             reply: None,
             early_tree: None,
             tree_limit: limits.tree,
-            clock: Clock::Off,
+            tree_since: None,
             sites,
         })
     }
 
     /// 橋上的一個事件。要斷橋的（握手被拒）在這裡就斷。
-    pub fn on_event(&mut self, pair: &mut Pair, event: &PairEvent) {
+    pub fn on_event(&mut self, pair: &mut Pair, event: &PairEvent, now: Instant) {
         if let PairEvent::Call {
             id,
             method,
@@ -486,7 +470,7 @@ impl KernelHost {
         } = event
         {
             if method == METHOD_TREE {
-                self.on_tree(pair, *id, payload);
+                self.on_tree(pair, *id, payload, now);
                 return;
             }
             if method == METHOD_TAKE {
@@ -511,7 +495,7 @@ impl KernelHost {
                 self.tree_call = None;
                 self.reply = None;
                 self.early_tree = None;
-                self.clock = Clock::Off;
+                self.tree_since = None;
                 Some(event.clone())
             }
             other => Some(other.clone()),
@@ -522,9 +506,9 @@ impl KernelHost {
                 PortEvent::Handshaken { era } => {
                     say!("葉子握手成功（世代 {era}）");
                     if !std::mem::replace(&mut self.loaded, true) {
-                        self.first_fill();
+                        self.first_fill(now);
                         if let Some((id, payload)) = self.early_tree.take() {
-                            self.on_tree(pair, id, &payload);
+                            self.on_tree(pair, id, &payload, now);
                         }
                     }
                 }
@@ -548,7 +532,7 @@ impl KernelHost {
         }
     }
 
-    fn first_fill(&mut self) {
+    fn first_fill(&mut self, now: Instant) {
         let rows = match self.rows.rows(&self.initial) {
             Ok(rows) => rows,
             Err(why) => {
@@ -566,10 +550,10 @@ impl KernelHost {
             }
             other => self.core = other,
         }
-        self.clock = Clock::Restart;
+        self.tree_since = Some(now);
     }
 
-    fn on_tree(&mut self, pair: &mut Pair, id: u64, payload: &Value) {
+    fn on_tree(&mut self, pair: &mut Pair, id: u64, payload: &Value, now: Instant) {
         let refuse = |pair: &mut Pair, code: ErrorCode, message: String| {
             let _ = pair.finish(id, Err(CallError { code, message }));
         };
@@ -622,7 +606,7 @@ impl KernelHost {
         match self.core.kernel().commit(&Tree::new(rows)) {
             Ok(_) => {
                 self.tree_call = Some(id);
-                self.clock = Clock::Restart;
+                self.tree_since = Some(now);
             }
             Err(err) => refuse(pair, ErrorCode::ServiceError, err.to_string()),
         }
@@ -701,7 +685,6 @@ impl KernelHost {
             .collect()
     }
 
-    /// 每一輪呼叫：內核推進、把指令送上橋、看整棵樹的時限、處理殺葉子的請求、回 `tree`。
     pub fn run(&mut self, pair: &mut Pair, now: Instant) {
         self.core.kernel().run(now);
         for (key, info) in self.rows.take_pending() {
@@ -749,25 +732,17 @@ impl KernelHost {
         }
     }
 
-    /// 整棵樹的時限：起算、settled 停表、逾時送 [`KernelEvent::TreeStuck`] 再請求殺葉子。
     fn watch_tree(&mut self, now: Instant) {
-        let since = match self.clock {
-            Clock::Off => return,
-            Clock::Restart => {
-                self.clock = Clock::Since(now);
-                now
-            }
-            Clock::Since(since) => since,
-        };
+        let Some(since) = self.tree_since else { return };
         if self.settled() {
-            self.clock = Clock::Off;
+            self.tree_since = None;
             return;
         }
         let elapsed = now.saturating_duration_since(since);
         if elapsed < self.tree_limit {
             return;
         }
-        self.clock = Clock::Off;
+        self.tree_since = None;
         let stuck: Vec<StuckFiber> = self
             .row_fibers()
             .into_iter()
@@ -811,11 +786,9 @@ impl KernelHost {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        let tree = match self.clock {
-            Clock::Off => None,
-            Clock::Restart => Some(Instant::now()),
-            Clock::Since(since) => since.checked_add(self.tree_limit),
-        };
+        let tree = self
+            .tree_since
+            .and_then(|since| since.checked_add(self.tree_limit));
         self.core
             .view()
             .next_deadline()
@@ -839,7 +812,6 @@ impl KernelHost {
     }
 }
 
-/// 一列不在「還要動」的狀態：Active、失敗、自我停用、封住，或停在等依賴的服務。
 fn row_settled(health: &Health) -> bool {
     match health {
         Health::Active | Health::Failed(_) | Health::SelfDisabled(_) | Health::Sealed => true,
@@ -860,7 +832,6 @@ fn note_sites(sites: &mut HashMap<String, String>, defs: &[RowDef]) {
     }
 }
 
-/// 卡住的一列寫成一行：名字、狀態、effect 標籤、登記位置、卡住的邊。
 fn describe_stuck(fiber: &StuckFiber) -> String {
     let edges: Vec<String> = fiber
         .stuck

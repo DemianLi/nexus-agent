@@ -67,7 +67,6 @@ pub struct LeafPort {
     sent: HashMap<u64, Sent>,
     /// 取出來了、橋暫時送不出去的指令（背壓或已滿）。
     unsent: VecDeque<Command>,
-    /// 每個插件最近一則回報帶的 effect 登記位置，鍵是插件名（[`RowInfo::plugin`]）。
     sites: HashMap<String, Vec<String>>,
 }
 
@@ -105,7 +104,6 @@ fn bad_payload(message: &str) -> CallError {
     }
 }
 
-/// `report` 帶的登記位置；沒帶是空的。
 pub fn decode_report_sites(payload: &Value) -> Result<Vec<String>, &'static str> {
     match payload.get("sites") {
         None => Ok(Vec::new()),
@@ -179,7 +177,6 @@ impl LeafPort {
         }
     }
 
-    /// `plugin` 最近一則回報帶的 effect 登記位置。
     pub fn sites(&self, plugin: &str) -> &[String] {
         self.sites.get(plugin).map_or(&[], Vec::as_slice)
     }
