@@ -659,6 +659,30 @@
       }
     },
     {
+      "name": "核准只有 kind，缺動作清單",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000014,
+          "data": { "interrupt_id": "i-1", "payload": { "kind": "approval" } }
+        }
+      }
+    },
+    {
+      "name": "宿主頁工具缺名字與參數",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000016,
+          "data": { "interrupt_id": "i-5", "payload": { "kind": "host_tool" } }
+        }
+      }
+    },
+    {
       "name": "信封多一個欄位",
       "frame": {
         "type": "event",

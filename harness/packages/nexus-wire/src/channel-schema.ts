@@ -185,13 +185,16 @@ const questionItem = z.strictObject({
 
 const actionRequest = z.strictObject({
   name: z.string(),
-  args: json,
+  args: json.optional(),
   description: z.string().optional(),
 });
 const reviewConfig = z.strictObject({
   actionName: z.string(),
   allowedDecisions: list(z.string()),
 });
+
+/** 認得的中斷種類：帶這幾個 `kind` 的酬載一定要有那一種的欄位，不落到「認不得」那一支。 */
+const KNOWN_INTERRUPT_KINDS: ReadonlySet<string> = new Set(['approval', 'question', 'host_tool']);
 
 /**
  * `input.requested` 的 `payload`，以 `kind` 判別：核准、問答、宿主頁工具。
@@ -226,7 +229,12 @@ export const InterruptPayloadSchema = z.union([
     name: z.string(),
     args: z.record(z.string(), json),
   }),
-  z.strictObject({ kind: z.string().optional() }),
+  z.strictObject({
+    kind: z
+      .string()
+      .refine((kind) => !KNOWN_INTERRUPT_KINDS.has(kind))
+      .optional(),
+  }),
 ]);
 
 /** `input` 的 `data`：協定的 `input.requested` 只有這一種，沒有 `event`。 */

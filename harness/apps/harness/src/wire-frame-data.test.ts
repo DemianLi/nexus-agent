@@ -114,7 +114,7 @@ describe('lifecycleDataOf', () => {
 });
 
 describe('interruptPayloadOf', () => {
-  it('核准的動作不帶 callId；沒給的參數是 null', () => {
+  it('核准的動作不帶 callId；沒給參數就不帶這一格', () => {
     const payload = interruptPayloadOf({
       kind: 'approval',
       actionRequests: [{ name: 'write_file', callId: 'c-1' }],
@@ -122,7 +122,7 @@ describe('interruptPayloadOf', () => {
     });
     expect(payload).toEqual({
       kind: 'approval',
-      actionRequests: [{ name: 'write_file', args: null }],
+      actionRequests: [{ name: 'write_file' }],
       reviewConfigs: [{ actionName: 'write_file', allowedDecisions: ['approve'] }],
     });
     expect(InterruptPayloadSchema.safeParse(payload).success).toBe(true);

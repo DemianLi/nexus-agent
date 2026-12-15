@@ -2582,6 +2582,10 @@
         {
           "manifest": "harness/packages/nexus-tools/package.json",
           "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-wire/package.json",
+          "section": "dependencies"
         }
       ],
       "version": "4.6.7",

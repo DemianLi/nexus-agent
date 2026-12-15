@@ -195,8 +195,13 @@ function actionRequestsOf(value: unknown) {
     const name = stringOf(shaped?.['name']);
     if (shaped === undefined || name === undefined) return [];
     const description = stringOf(shaped['description']);
+    const args = shaped['args'];
     return [
-      { name, args: wireJsonOf(shaped['args']), ...(description !== undefined && { description }) },
+      {
+        name,
+        ...(args !== undefined && { args: wireJsonOf(args) }),
+        ...(description !== undefined && { description }),
+      },
     ];
   });
 }

@@ -628,7 +628,8 @@ export interface PendingApproval extends PendingCommon {
   readonly kind: typeof APPROVAL_PENDING_KIND;
   readonly actions: readonly {
     readonly name: string;
-    readonly args: unknown;
+    /** 參數；基座沒給就沒有這一格。 */
+    readonly args?: unknown;
     readonly description?: string;
   }[];
   /**
@@ -2515,7 +2516,8 @@ interface InterruptPayloadView {
   readonly kind?: string;
   readonly actionRequests?: readonly {
     readonly name: string;
-    readonly args: unknown;
+    /** 參數；基座沒給就沒有這一格。 */
+    readonly args?: unknown;
     readonly description?: string;
   }[];
   readonly reviewConfigs?: readonly {
