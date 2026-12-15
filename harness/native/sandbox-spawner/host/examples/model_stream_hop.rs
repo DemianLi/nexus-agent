@@ -58,11 +58,10 @@ impl Peer {
         let mut arrivals = Vec::new();
         loop {
             match self.next() {
-                PairMessage::Chunk { call: of, .. } if of == call => arrivals.push(Instant::now()),
+                PairMessage::Chunk { .. } => arrivals.push(Instant::now()),
                 PairMessage::Result {
-                    call: of,
-                    outcome: Ok(ok),
-                } if of == call => return (started, arrivals, ok),
+                    outcome: Ok(ok), ..
+                } => return (started, arrivals, ok),
                 other => panic!("不該收到：{other:?}"),
             }
         }
