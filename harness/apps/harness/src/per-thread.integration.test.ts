@@ -1683,7 +1683,8 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       expect(toolText(state)).toContain(
         'the host connection dropped while this call was running; the result is unknown and the call was not retried',
       );
-      expect(replies(state)).toEqual(['收工']);
+      // 第一則是叫工具的那一步（沒有文字），第二則是工具收尾之後講完的那一句。
+      expect(replies(state)).toEqual(['', '收工']);
       // 斷線就結算，不是等慢查詢自己睡醒才回。
       expect(Date.now() - killedAt).toBeLessThan(SLOW_QUERY_MS);
       expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
