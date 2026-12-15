@@ -1832,7 +1832,7 @@ function deletionFailure(
       : successResponse(method, id, { ok: false, error: { code: known } });
   }
   const known: ThreadRestoreError['code'] | undefined =
-    code === 'not_deleted' || code === 'not_found'
+    code === 'not_deleted'
       ? 'thread_not_deleted'
       : code === 'busy'
         ? 'thread_busy'
