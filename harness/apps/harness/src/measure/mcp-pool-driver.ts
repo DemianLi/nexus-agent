@@ -572,7 +572,7 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     '--port',
     String(port),
   ];
-  if (arm === 'per-thread') args.push('--process-model', 'per-thread');
+  args.push('--process-model', arm);
   const startedAt = Date.now();
   const t0 = performance.now();
   const proc = spawn('node', args, {

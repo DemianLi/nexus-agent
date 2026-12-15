@@ -190,7 +190,7 @@ async function start(
   const compositionRow = options.composition === true ? '    composition: true\n' : '';
   const rows =
     options.single === true
-      ? extraRows
+      ? `- id: process-model\n  config:\n    mode: single\n${extraRows}`
       : `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisorBinary}\n${compositionRow}${extraRows}`;
   await writeFile(
     patch,

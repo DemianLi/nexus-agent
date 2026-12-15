@@ -73,8 +73,11 @@ pnpm --filter @nexus/harness run cli:live "..."             # 換成真實供應
 ```bash
 pnpm run dev                                # 建進 web/dist，改了原始碼自動重建
 pnpm --filter @nexus/harness account add --id admin --role developer-admin   # 第一次：建一個帳號（密碼從終端輸入）
-pnpm --filter @nexus/harness run serve      # 印出「nexus-agent 在 http://127.0.0.1:8787/」
+pnpm --filter @nexus/harness run serve --process-model single   # 印出「nexus-agent 在 http://127.0.0.1:8787/」
 ```
+
+`--process-model single` 要寫：出貨是 `per-thread`，Linux 上沒給旗標就要找監督行程，原始碼樹沒編它就起不來
+（`per-thread` 怎麼起見 [`docs/operations.md`](docs/operations.md)〈行程模型：`single` 與 `per-thread`〉）。
 
 開它**印出來的那個網址**，用上面建的帳號登入（沒登入會被轉到登入頁）。帳號、角色與登入規則見 [`docs/operations.md`](docs/operations.md)〈帳號密碼登入〉。
 **不要用 `vite` 或 `vite preview`**，它們被刻意做成拒絕啟動；網頁一律由 `serve` 服務。

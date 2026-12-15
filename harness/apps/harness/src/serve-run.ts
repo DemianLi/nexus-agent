@@ -2,9 +2,6 @@
  * 把 agent 掛上 HTTP，給 `web` 連。這支是 serve 的本體，沒有 main guard：入口是 `serve.ts`，
  * `front-process.ts`、`conversation-process.ts` 與測試都 import 這一支。
  *
- *   pnpm --filter @nexus/harness run serve             # 假模型
- *   pnpm --filter @nexus/harness run serve:live        # 換成真實供應商
- *
  * **組裝跟 CLI 共用同一份**（`assembly-root.ts` 的 `createCliAgent`）：同一份預設 plugin 清單、同一個
  * `--live` 開關、同一個 `--workspace`。理由是這裡沒有新的組裝決定要做——「web 要跑
  * 哪些 plugin」與「CLI 要跑哪些 plugin」是同一個問題，而它的答案住在同一份清單上：出貨的
@@ -396,8 +393,8 @@ const USAGE = `用法：
                        （上限是那個目標自己的 max_goal_rounds）；關掉之後一輪結束就結束
   --goal-driver        明講要開（預設就是開；與 --no-goal-driver 不能一起給）
   --process-model <single|per-thread>
-                       single（預設）：一個行程放所有 thread；per-thread：監督行程起一個前台、每條 thread 一個行程，只在 Linux
-                       省略就照設定列 #settings/process-model
+                       single：一個行程放所有 thread；per-thread：監督行程起一個前台、每條 thread 一個行程，只在 Linux
+                       省略就照設定列 #settings/process-model：出貨是 per-thread 加組合模式，非 Linux 退回 single
   --help               印這段話
   --version            印這個 harness 的版本就退出
 
@@ -2937,6 +2934,7 @@ export async function serveMain(): Promise<void> {
         ...(parsed.agentLoop !== undefined && { agentLoop: parsed.agentLoop }),
         env: process.env,
         platform: process.platform,
+        warn: (line) => console.error(line),
         // 解不出來不擋啟動：落盤掛著的話對話行程自己會拋同一個錯。
         sessionLogRoot: () => {
           try {

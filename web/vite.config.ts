@@ -24,7 +24,7 @@ import { RESOLVE_ALIAS } from './resolve-alias';
  */
 const STANDALONE_ERROR =
   'web 不由 Vite 服務（#426）：dev 與 preview 會把檔案交給同機任何人。' +
-  '改用 `pnpm dev`（vite build --watch，建成 web/dist），另開 `pnpm --filter @nexus/harness run serve`，' +
+  '改用 `pnpm dev`（vite build --watch，建成 web/dist），另開 `pnpm --filter @nexus/harness run serve --process-model single`，' +
   '開它印出的網址；改了網頁等重建完、手動重新整理。';
 
 export function rejectStandaloneServe(): Plugin {

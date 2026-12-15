@@ -61,7 +61,18 @@ async function startServe(
   expect(home).not.toBe(join(homedir(), '.nexus-agent'));
   const spawned = spawn(
     process.execPath,
-    ['--import', 'tsx', serveEntry, '--port', '0', '--session-log', root, ...(extra.args ?? [])],
+    [
+      '--import',
+      'tsx',
+      serveEntry,
+      '--port',
+      '0',
+      '--process-model',
+      'single',
+      '--session-log',
+      root,
+      ...(extra.args ?? []),
+    ],
     { cwd: harnessDir, env: { ...process.env, ...extra.env }, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   child = spawned;

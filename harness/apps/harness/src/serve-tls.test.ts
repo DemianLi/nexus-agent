@@ -367,11 +367,15 @@ interface Spawned {
 }
 
 function spawnServe(args: readonly string[]): Spawned {
-  const spawned = spawn(process.execPath, ['--import', 'tsx', serveEntry, '--port', '0', ...args], {
-    cwd: harnessDir,
-    env: { ...process.env },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const spawned = spawn(
+    process.execPath,
+    ['--import', 'tsx', serveEntry, '--port', '0', '--process-model', 'single', ...args],
+    {
+      cwd: harnessDir,
+      env: { ...process.env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   child = spawned;
   let stdout = '';
   spawned.stdout.setEncoding('utf8');

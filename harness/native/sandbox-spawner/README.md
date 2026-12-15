@@ -19,7 +19,7 @@
 
 ## 監督行程 `nexus-supervisor`
 
-同一個 crate 的第二支執行檔（#2340，`src/bin/nexus-supervisor.rs`，邏輯在 `src/supervisor/`）：起一個前台、按前台的要求每條 thread 起一個對話行程，給了 `--host` 再起一個宿主，管它們的生死，寫稽核紀錄。不裝 seccomp：前台要綁 port、對話行程要開 Unix socket 與連模型端點。不在離線包裡。
+同一個 crate 的第二支執行檔（#2340，`src/bin/nexus-supervisor.rs`，邏輯在 `src/supervisor/`）：起一個前台、按前台的要求每條 thread 起一個對話行程，給了 `--host` 再起一個宿主，管它們的生死，寫稽核紀錄。不裝 seccomp：前台要綁 port、對話行程要開 Unix socket 與連模型端點。離線包帶它（`native/`）。
 
 ```text
 nexus-supervisor --run-dir <目錄> --audit <檔> --front <程式> [--front-arg <參數>]...
@@ -122,7 +122,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
   - 宿主是單執行緒、不忙等：沒當場結束的呼叫，在服務要求的時限（`next_deadline`）或服務的喚醒 fd（`wake_fd`，`host/src/wake.rs` 的自管道，`O_CLOEXEC`、非阻塞，寫滿或讀端先關都不卡）可讀時再 poll；推了塊又回 `Pending` 的呼叫下一輪直接再 poll（連線暫停時等它恢復）。fd 可讀時宿主先叫服務的 `woken` 讓它讀乾淨。
   - 每個 `id` 剛好一框 `result`，取消的也有（`cancelled`）；`cancel` 已經結束或不存在的 `id` 不回。結束了的 `id` 可以再用。
   - 一條連線同時最多 64 個呼叫，再來的回 `busy`。一塊或結果編出來超過一框回 `too_large`，大的結果由服務自己切塊串流。排著沒寫出去的到了 1 MiB，先不 poll 那條連線的呼叫，也先不讀它送來的框，排著的降回 1 MiB 以下就恢復；一次讀進來的框照序處理，停下時剩的留著，恢復後接著處理。
-  - 宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給，出貨預設不給）時，`mcp/client` 只收組合行程（按身分表上那一筆的角色，不是連線自己說的）：別的角色叫它的任何方法回 `denied`（跟 `service_error`、server 回的錯分得開），連線不斷、身分不撤；宿主對監督行程報 `denied`（pid、序號、服務、方法），監督行程寫一行 `"event":"denied"` 的稽核。稽核有上限：同一條連線第 1、2、4、8… 次被拒才報、才寫 log（回覆每次照送），連線一斷計數跟著沒。同一個旗標下 `mcp` 插件只收 `open{name}`（查設定裡的 `servers` 表，憑證由宿主讀受管檔），整列 `server` 回 `bad_payload`；表的格式見 `docs/host-mcp.md`。
+  - 宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給，出貨給）時，`mcp/client` 只收組合行程（按身分表上那一筆的角色，不是連線自己說的）：別的角色叫它的任何方法回 `denied`（跟 `service_error`、server 回的錯分得開），連線不斷、身分不撤；宿主對監督行程報 `denied`（pid、序號、服務、方法），監督行程寫一行 `"event":"denied"` 的稽核。稽核有上限：同一條連線第 1、2、4、8… 次被拒才報、才寫 log（回覆每次照送），連線一斷計數跟著沒。同一個旗標下 `mcp` 插件只收 `open{name}`（查設定裡的 `servers` 表，憑證由宿主讀受管檔），整列 `server` 回 `bad_payload`；表的格式見 `docs/host-mcp.md`。
   - 服務在一步裡推的塊加起來超過 1 MiB，超過的那一塊起不送（前面的照送），那個呼叫回 `service_error`，服務還當它在跑的話在服務那邊取消。事件不受讀端暫停管：要推給的連線排著的已經到了 2 MiB、又有事件要推，就斷掉那條連線，不丟掉那個事件；客戶端重連後要再發呼叫，服務才知道新的連線。單一事件編出來超過一框的不送，宿主只記一行 log，連線不斷。
   - 綁定跟著連線走：連線一斷，它還在跑的呼叫在服務那邊全部取消，宿主不記跨連線的東西。提供服務的插件卸載或換了實體，還在跑的呼叫回 `service_error`。
   - `side` 是 `id` 由哪一邊發的，`"h"` 保留給宿主發起的請求，宿主收到 `"h"` 的 `call`／`cancel` 判違規。還沒送 `hello` 就送 `call`／`cancel`、還在跑的 `id` 又送一次，也判違規（照下面狀態表「壞框」那一欄）。
@@ -244,7 +244,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
 
 ## 組合行程 `nexus-composition`
 
-一對裡 Rust 的那一個（#2583），每條對話一個。現在是骨架：監督行程給了 `--composition` 才起它（見上面〈一對〉）、不出貨。harness 的啟動器在 process-model 那一列開 `composition`（預設關，測試路徑用）時帶 `--composition` 指向監督行程旁邊的它（#3419）；CI 的 per-thread 打包（`nexus-supervisor`、`nexus-host`、`nexus-composition`）帶著它，`release:verify-packed-install` 驗得到。整合測試（`host/tests/composition.rs` 與 `tests/supervisor.rs`）也起它；監督行程帶 `--host` 時它連宿主，連上之後這條連線上還沒有呼叫（見下面〈組合行程 `nexus-composition`〉的 `--host-socket`）。邏輯在 `host/src/composition/`，檔頭是完整的行為。
+一對裡 Rust 的那一個（#2583），每條對話一個。現在是骨架：監督行程給了 `--composition` 才起它（見上面〈一對〉）。harness 的啟動器在 process-model 那一列開 `composition`（schema 預設關，出貨清單開著）時帶 `--composition` 指向監督行程旁邊的它（#3419）；CI 的 per-thread 打包（`nexus-supervisor`、`nexus-host`、`nexus-composition`）帶著它，`release:verify-packed-install` 驗得到。整合測試（`host/tests/composition.rs` 與 `tests/supervisor.rs`）也起它；監督行程帶 `--host` 時它連宿主，連上之後這條連線上還沒有呼叫（見下面〈組合行程 `nexus-composition`〉的 `--host-socket`）。邏輯在 `host/src/composition/`，檔頭是完整的行為。
 
 ```text
 nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]

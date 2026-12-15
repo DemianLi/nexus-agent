@@ -10,7 +10,6 @@
  *   （行程環境、home 的 `.env`；帶 `--live` 才讀 `.env`），跟 serve 為模型請求裝代理時看的是同一份。
  * - **組合模式多三格**：`servers`（組合行程只送名字，宿主照這張表開，`host-mcp-servers.ts`）、`credentials`（受管憑證檔，宿主代入憑證只讀它）
  *   與 `stdioHost`（宿主起 stdio server 要的主機事實：清過的父環境、spawner 與沙箱用的路徑，`mcp-sandbox.ts` 的 `mcpStdioHost`）。
- *   不開組合模式（出貨預設）不寫。
  * - **整份覆寫**：舊檔裡的列（包括管理者手寫的）不保留；原子替換，權限 0600（代理網址可能帶帳密）。
  *
  * @module

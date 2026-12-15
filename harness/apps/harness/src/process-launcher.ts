@@ -6,7 +6,7 @@
  * - **模式**：`--process-model` 旗標優先，再來是 `#settings/process-model` 那一列，都沒有就是 `single`。那一列只疊層、不載模組
  *   （`composeDefaultEntries`）：疊層失敗或那一列寫壞了，旗標沒給或明講 `single` 都當成 `single`，交給 `runServe` 報；旗標明講
  *   `per-thread` 就在這裡拋。印用法、版本、設定的那幾個旗標一律走 `single`。
- * - **只在 Linux**：監督行程靠 signalfd、`/proc` 與 `PR_SET_PDEATHSIG`。其他平台要 `per-thread` 就拋。
+ * - **只在 Linux**：監督行程靠 signalfd、`/proc` 與 `PR_SET_PDEATHSIG`。其他平台旗標明講 `per-thread` 就拋；由設定列來的退回 `single`。
  * - **兩邊的 leader 都是 node**：`process.execPath` 加上 `process.execArgv`（對話行程的拿掉 inspector 旗標，
  *   {@link childExecArgv}）再接入口檔，所以開發時（tsx 的 loader 在 execArgv 裡）與裝好的 `lib/*.js` 走同一條路。
  *   入口檔的副檔名跟這個模組一樣。
@@ -522,12 +522,16 @@ export interface LaunchContext {
   /** 解會話日誌的根：組合行程寫日誌用，也是對話行程的寫根之一。 */
   readonly sessionLogRoot?: () => string | undefined;
   readonly agentLoop?: AgentLoopKind;
+  /** 設定列是 `per-thread` 而平台不是 Linux、退回 `single` 時講一行。 */
+  readonly warn?: (line: string) => void;
 }
 
 /**
  * 這次要用哪個模型。
  *
- * @throws 模式是 `per-thread`（旗標或設定列）但不是 Linux；旗標明講 `per-thread` 而疊層或 `process-model` 那一列寫壞了；
+ * 沒給旗標、設定列是 `per-thread` 而平台不是 Linux 時，經 {@link LaunchContext.warn} 講一行、退回 `single`。
+ *
+ * @throws 旗標明講 `per-thread` 但不是 Linux；旗標明講 `per-thread` 而疊層或 `process-model` 那一列寫壞了；
  *   模式是 `per-thread` 而 `thread-capacity` 那一列寫壞了（{@link idleEvictAfterMs}）。
  */
 export function resolveProcessModel(context: LaunchContext): {
@@ -563,6 +567,12 @@ export function resolveProcessModel(context: LaunchContext): {
     // 而 `single` 是 per-thread 起不來時退回的路，不能被這一列擋住。旗標明講 `per-thread` 就在這裡拋，不換成監督行程。
     if (context.flag !== 'per-thread') return { mode: 'single' };
     throw error;
+  }
+  if (context.flag === undefined && setting.mode === 'per-thread' && context.platform !== 'linux') {
+    context.warn?.(
+      `設定列 ${PROCESS_MODEL_ENTRY_NAME} 是 per-thread，但這台是 ${context.platform}，per-thread 只在 Linux 起得來；改走 single`,
+    );
+    return { mode: 'single' };
   }
   const mode = context.flag ?? setting.mode;
   if (mode === 'per-thread' && context.platform !== 'linux') {
