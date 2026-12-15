@@ -100,7 +100,6 @@ const temps = useTempDirs();
 const SUPERVISOR = process.env.NEXUS_SUPERVISOR_BIN;
 /** `nexus-composition` 的執行檔：一對（#2769）的整合測試要它；沒設就跳過。 */
 const COMPOSITION = process.env.NEXUS_COMPOSITION_BIN;
-/** 不成對與成對（出貨組態）各跑一次；沒有 `nexus-composition` 時只跑不成對。 */
 const COMPOSITION_MODES = COMPOSITION === undefined ? [false] : [false, true];
 const SERVE = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const TSX = import.meta.resolve('tsx');
@@ -1135,10 +1134,8 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
 
 describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', () => {
   const count = (log: string, text: string) => log.split(text).length - 1;
-  /** 組合行程第 `n` 次連上宿主時記的那一行（`host_link.rs` 的 `on_greeting`）；葉子記的是 `[宿主] 連上了`，兩邊不互相灌數。 */
   const compositionUp = (n: number): string => `nexus-composition: 連上宿主（第 ${String(n)} 次）`;
 
-  /** 監督行程稽核檔裡這條 thread 的行程結束紀錄（事件行不算）：對話行程與組合行程收屍時各寫一行。 */
   function endedFor(home: string, thread: string): Record<string, unknown>[] {
     let text: string;
     try {
@@ -1206,10 +1203,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', 
     180_000,
   );
 
-  /**
-   * D248：宿主死掉時**正在跑的那一輪**不中斷。模型回覆扣在假端點上，這一輪從宿主被殺之前一直跑到新的宿主起好、對話行程（與組合行程）
-   * 重連之後才放行：殺之前先等主呼叫到了端點、列表說它在跑；放行之前等到新的 `nexus-host` pid 與重連那幾行。
-   */
   it.each(COMPOSITION_MODES)(
     '組合模式 %s——一輪正在跑時宿主被殺：這一輪照常串完、回覆完整，對話行程與組合行程都沒換、沒有收屍紀錄，同一條 thread 下一輪照常',
     async (composition) => {
@@ -1287,7 +1280,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', 
       await expect
         .poll(() => count(running.log(), compositionUp(2)), { timeout: 30_000 })
         .toBe(compositions.length);
-      // 宿主不在到新宿主連上的整段都過了，這一輪還扣著沒答：它跨過了宿主不在的那一段。
       expect(await runningInList()).toBe(true);
       finishReply();
 
@@ -1660,7 +1652,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       const client = await clientOf(await running.loginUrl(1));
       const events = await client.openEvents(THREAD);
       await client.runStart(THREAD, '查訂單');
-      // server 記了 `started`：呼叫已經經宿主送到 server、卡在那一側（慢查詢睡 SLOW_QUERY_MS 才回）。
       await expect
         .poll(() => (existsSync(slowLog) ? readFileSync(slowLog, 'utf8') : ''), {
           timeout: 30_000,
@@ -1683,9 +1674,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       expect(toolText(state)).toContain(
         'the host connection dropped while this call was running; the result is unknown and the call was not retried',
       );
-      // 第一則是叫工具的那一步（沒有文字），第二則是工具收尾之後講完的那一句。
       expect(replies(state)).toEqual(['', '收工']);
-      // 斷線就結算，不是等慢查詢自己睡醒才回。
       expect(Date.now() - killedAt).toBeLessThan(SLOW_QUERY_MS);
       expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
       expect(childrenRunning(supervisor, 'nexus-composition')).toEqual(compositions);

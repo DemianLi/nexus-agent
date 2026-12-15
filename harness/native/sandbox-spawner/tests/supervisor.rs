@@ -3338,7 +3338,6 @@ fn a_host_that_dies_after_ready_restarts_with_the_whole_table_and_never_stops_ev
     assert!(!gone(logged_pid(&a, "pid")));
 }
 
-/// 成對時宿主 `ready` 之後死了：一對綁好的組合行程與葉子都不收、前台收不到 `down`，經組合行程的 socket 照樣連到同一個葉子；新的宿主拿到整張表（兩筆都在）。
 #[test]
 fn a_host_that_dies_after_ready_leaves_a_bound_pair_alone() {
     let mut h = Harness::start(Options {
