@@ -3,7 +3,7 @@
  *
  * `MemAvailable` 是容器看到的 `/proc/meminfo`，也就是整台 Linux VM（主機層）的數字。
  *
- * 環境變數：OUT、TAG、ARMS（預設 `single,per-thread`）、NS（預設 `10,50,100`）、K（預設 5）、R（預設 1）、SETTLE_MS（預設 3000）、
+ * 環境變數：OUT、TAG、ARMS（預設 `single,per-thread`；另有 `per-thread-composition`，組態見 `processModelPatch`）、NS（預設 `10,50,100`）、K（預設 5）、R（預設 1）、SETTLE_MS（預設 3000）、
  * WARM_SETTLE_MS（開對話之前等預熱池補好的毫秒，預設 4000）、PAIR_GAP_MS（成對開時兩條之間隔的毫秒，預設 50）、
  * LLM_FIRST_MS（假模型第一塊之前等的毫秒，預設 200）、HARNESS。輸出 `<OUT>/<TAG>.json`（`leafRuns` 與 `rounds` 原始，`summary` 是 `leafStandalone` 加兩臂各一份的 `arms`）。
  */
@@ -19,11 +19,15 @@ import type { WireClient } from '@nexus/wire';
 import { loginToServe } from '../fixtures.js';
 import {
   census,
+  compositionMismatch,
   isRootDelta,
   kbField,
   onUnexpectedExit,
   parseArms,
   parseNs,
+  observeComposition,
+  processModelOf,
+  processModelPatch,
   refusalOf,
   roleOf,
   rootEnd,
@@ -36,6 +40,7 @@ import {
 import type {
   Arm,
   ArmRound,
+  CompositionObserved,
   LeafStandalone,
   LoadSample,
   LoadThread,
@@ -227,7 +232,7 @@ async function startServe(arm: Arm): Promise<Running> {
   const home = `/tmp/homes/${arm}-${String(serial)}`;
   mkdirSync(home, { recursive: true });
   const patch = `/tmp/patch-${arm}-${String(serial)}.yml`;
-  writeFileSync(patch, PATCH);
+  writeFileSync(patch, PATCH + processModelPatch(arm));
   const args = [
     'lib/serve.js',
     '--live',
@@ -239,7 +244,7 @@ async function startServe(arm: Arm): Promise<Running> {
     '9003',
   ];
   const t0 = performance.now();
-  const proc = spawn('node', [...args, '--process-model', arm], {
+  const proc = spawn('node', [...args, '--process-model', processModelOf(arm)], {
     cwd: HARNESS,
     env: childEnv(home),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -344,6 +349,7 @@ function sample(turn: Turn, group: OpenGroup, pair?: number): OpenSample {
 async function measureArm(arm: Arm): Promise<ArmRound> {
   const opens: OpenSample[] = [];
   let rolesAfterFirstTurn = {};
+  let composition: CompositionObserved | undefined;
   const s = await startServe(arm);
   for (let i = 0; i < K; i++) {
     await sleep(WARM_SETTLE_MS);
@@ -351,7 +357,17 @@ async function measureArm(arm: Arm): Promise<ArmRound> {
     const turn = await oneTurn(s, `第 ${String(i + 1)} 條：請整理重點。`);
     if (i === 0) {
       const refill = new Set([...conversationPids(s.pid)].filter((pid) => !before.has(pid)));
-      rolesAfterFirstTurn = census(tree(s.pid), refill);
+      const procs = tree(s.pid);
+      rolesAfterFirstTurn = census(procs, refill);
+      composition = observeComposition(
+        arm,
+        procs.map((p) => p.cmd),
+      );
+      const mismatch = composition === undefined ? undefined : compositionMismatch(composition);
+      if (mismatch !== undefined) {
+        await stopServe(s);
+        throw new Error(`${arm}：${mismatch}`);
+      }
     }
     opens.push(sample(turn, 'settled'));
   }
@@ -395,7 +411,7 @@ async function measureArm(arm: Arm): Promise<ArmRound> {
     log(arm, 'load', { n, before, after, min, roles });
     await stopServe(l);
   }
-  return { arm, readyMs, rolesAfterFirstTurn, opens, loads };
+  return { arm, readyMs, rolesAfterFirstTurn, opens, loads, ...(composition && { composition }) };
 }
 
 log('start', env, {

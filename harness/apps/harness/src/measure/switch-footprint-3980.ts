@@ -1,8 +1,67 @@
 import type { ChildProcess, ChildProcessByStdio } from 'node:child_process';
 import type { Readable } from 'node:stream';
 
-export type Arm = 'single' | 'per-thread';
-export const ARMS: readonly Arm[] = ['single', 'per-thread'];
+export type Arm = 'single' | 'per-thread' | 'per-thread-composition';
+export const ARMS: readonly Arm[] = ['single', 'per-thread', 'per-thread-composition'];
+
+export function processModelOf(arm: Arm): 'single' | 'per-thread' {
+  return arm === 'single' ? 'single' : 'per-thread';
+}
+
+/**
+ * `--process-model` 旗標只蓋 `mode`，`--patch` 對同一個 id 整份替換 `config`：per-thread 兩臂都把 `composition` 明寫，
+ * 不吃出貨 `cordis.serve.yml` 的值，切換前後才是同一個組態。`single` 不寫這一列。
+ */
+export function processModelPatch(arm: Arm): string {
+  if (arm === 'single') return '';
+  return `- id: process-model
+  config:
+    mode: per-thread
+    composition: ${String(arm === 'per-thread-composition')}
+`;
+}
+
+/** argv 裡有沒有緊接著的 `flag value` 兩個參數；cmdline 的 NUL 已換成空白。 */
+export function argvHas(cmd: string, flag: string, value?: string): boolean {
+  const argv = cmd.split(' ');
+  return argv.some((a, i) => a === flag && (value === undefined || argv[i + 1] === value));
+}
+
+/** 從行程的 cmdline 讀出組合模式實際開了沒有；`requested` 是這一臂的 patch 寫的值。 */
+export interface CompositionObserved {
+  readonly requested: boolean;
+  readonly supervisorFlag: boolean;
+  readonly compositionProcs: number;
+  readonly leaves: number;
+  readonly leavesWithPairSocket: number;
+}
+
+export function observeComposition(
+  arm: Arm,
+  cmds: readonly string[],
+): CompositionObserved | undefined {
+  if (arm === 'single') return undefined;
+  const leaves = cmds.filter((c) => roleOf(c) === 'conversation');
+  return {
+    requested: arm === 'per-thread-composition',
+    supervisorFlag: cmds.some((c) => roleOf(c) === 'supervisor' && argvHas(c, '--composition')),
+    compositionProcs: cmds.filter((c) => roleOf(c) === 'composition').length,
+    leaves: leaves.length,
+    leavesWithPairSocket: leaves.filter((c) => argvHas(c, '--pair-socket')).length,
+  };
+}
+
+/** 要求跟觀測對不上時回原因：開了要看到監督行程帶 `--composition`、組合行程、每個葉子帶 `--pair-socket`；關了三樣都不能有。 */
+export function compositionMismatch(o: CompositionObserved): string | undefined {
+  const on =
+    o.supervisorFlag &&
+    o.compositionProcs > 0 &&
+    o.leaves > 0 &&
+    o.leavesWithPairSocket === o.leaves;
+  const off = !o.supervisorFlag && o.compositionProcs === 0 && o.leavesWithPairSocket === 0;
+  if (o.requested ? on : off) return undefined;
+  return `組合模式要求 ${String(o.requested)}，觀測到 ${JSON.stringify(o)}`;
+}
 
 /** 一個行程在某一刻的記憶體；`rssKiB` 是 `/proc/<pid>/status` 的 `VmRSS`，`pssKiB` 是 `smaps_rollup` 的 `Pss`。 */
 export interface ProcMem {
@@ -70,6 +129,8 @@ export interface ArmRound {
   readonly rolesAfterFirstTurn: Readonly<Record<string, RoleMem>>;
   readonly opens: readonly OpenSample[];
   readonly loads: readonly LoadSample[];
+  /** per-thread 兩臂才有：開第一條之後讀的。 */
+  readonly composition?: CompositionObserved;
 }
 
 /** 子行程已經自己結束時直接返回：`exit` 只發一次，結束之後才掛的 `once('exit')` 永遠等不到。 */

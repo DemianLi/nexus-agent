@@ -1,15 +1,24 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
+import { resolveProcessModel } from '../process-launcher.js';
+import { useTempDirs } from '../temp-dirs.testkit.js';
 import {
+  argvHas,
   census,
+  compositionMismatch,
   isRootDelta,
   kbField,
   leafRole,
   onUnexpectedExit,
   parseArms,
   parseNs,
+  observeComposition,
+  processModelOf,
+  processModelPatch,
   quantiles,
   refusalOf,
   roleOf,
@@ -57,6 +66,7 @@ describe('roleOf 與 leafRole', () => {
   it('葉子角色：single 是 serve，per-thread 是對話行程', () => {
     expect(leafRole('single')).toBe('serve');
     expect(leafRole('per-thread')).toBe('conversation');
+    expect(leafRole('per-thread-composition')).toBe('conversation');
   });
 });
 
@@ -174,9 +184,90 @@ describe('環境變數', () => {
     expect(() => parseNs('1.5')).toThrow();
     expect(() => parseNs('a')).toThrow();
   });
-  it('parseArms 只收兩臂', () => {
+  it('parseArms 只收三臂', () => {
     expect(parseArms('single,per-thread')).toEqual(['single', 'per-thread']);
+    expect(parseArms('per-thread-composition')).toEqual(['per-thread-composition']);
     expect(() => parseArms('single,composition')).toThrow('ARMS 只收');
+  });
+});
+
+describe('每一臂的行程模型組態：對出貨的 cordis.serve.yml 疊 patch', () => {
+  const temps = useTempDirs();
+  const resolve = async (arm: Arm, patch = processModelPatch(arm)) => {
+    const path = join(temps.tempDir('switch-footprint-'), 'patch.yml');
+    await writeFile(path, patch === '' ? '[]' : patch);
+    return resolveProcessModel({
+      env: { NEXUS_AGENT_HOME: '/nonexistent-home' },
+      platform: 'linux',
+      argv: ['--patch', path],
+      flag: processModelOf(arm),
+    });
+  };
+
+  it('出貨開著組合模式：不寫這一列，per-thread 旗標會吃到它', async () => {
+    expect(await resolve('per-thread', '')).toMatchObject({
+      mode: 'per-thread',
+      composition: true,
+    });
+  });
+  it('per-thread 臂明寫關掉，per-thread-composition 臂開著，single 不寫這一列', async () => {
+    const perThread = await resolve('per-thread');
+    expect(perThread.mode).toBe('per-thread');
+    expect(perThread).not.toHaveProperty('composition');
+    expect(await resolve('per-thread-composition')).toMatchObject({
+      mode: 'per-thread',
+      composition: true,
+    });
+    expect(processModelPatch('single')).toBe('');
+    expect(await resolve('single')).toEqual({ mode: 'single' });
+  });
+});
+
+describe('組合模式的觀測', () => {
+  const SUP = '/opt/run/harness/native/nexus-supervisor --run-dir r --front f';
+  const SUP_C = `${SUP} --composition /opt/run/harness/native/nexus-composition`;
+  const COMP =
+    '/opt/run/harness/native/nexus-composition --socket a --pair-socket b --leaf-socket c';
+  const LEAF = 'node lib/conversation-process.js --socket s';
+  const LEAF_P = 'node lib/conversation-process.js --socket c --pair-socket b';
+
+  it('argvHas 看整個參數，per-thread 不會配到 per-thread-composition', () => {
+    const cmd = 'node mcp-pool-stdio-server.ts --tag per-thread-composition';
+    expect(argvHas(cmd, '--tag', 'per-thread')).toBe(false);
+    expect(argvHas(cmd, '--tag', 'per-thread-composition')).toBe(true);
+    expect(argvHas(SUP, '--composition')).toBe(false);
+    expect(argvHas(SUP_C, '--composition')).toBe(true);
+  });
+  it('single 不記', () => {
+    expect(observeComposition('single', [SUP_C, COMP, LEAF_P])).toBeUndefined();
+  });
+  it('要求跟觀測一致就放行', () => {
+    const on = observeComposition('per-thread-composition', [SUP_C, COMP, LEAF_P, LEAF_P]);
+    expect(on).toEqual({
+      requested: true,
+      supervisorFlag: true,
+      compositionProcs: 1,
+      leaves: 2,
+      leavesWithPairSocket: 2,
+    });
+    expect(compositionMismatch(on ?? expect.fail())).toBeUndefined();
+    const off = observeComposition('per-thread', [SUP, LEAF, LEAF]);
+    expect(compositionMismatch(off ?? expect.fail())).toBeUndefined();
+  });
+  it('要求跟觀測對不上就回原因', () => {
+    const cases: [Arm, string[]][] = [
+      ['per-thread', [SUP_C, LEAF]],
+      ['per-thread', [SUP, COMP, LEAF]],
+      ['per-thread', [SUP, LEAF_P]],
+      ['per-thread-composition', [SUP, COMP, LEAF_P]],
+      ['per-thread-composition', [SUP_C, LEAF_P]],
+      ['per-thread-composition', [SUP_C, COMP]],
+      ['per-thread-composition', [SUP_C, COMP, LEAF_P, LEAF]],
+    ];
+    for (const [arm, cmds] of cases) {
+      const o = observeComposition(arm, cmds) ?? expect.fail();
+      expect(compositionMismatch(o), `${arm} ${cmds.join(' | ')}`).toContain('組合模式要求');
+    }
   });
 });
 

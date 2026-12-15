@@ -5,6 +5,7 @@
  * 兩臂同時活著、逐輪交錯（第 k 輪兩臂的先後依 (k + r) 輪轉）：
  *   single      一個 `node lib/serve.js` 放所有 thread，MCP 連線池整個行程一份。
  *   per-thread  `--process-model per-thread`：監督行程起前台、宿主與每條 thread 一個對話行程，池是每個行程一份。
+ *   per-thread-composition  同上加組合模式：每條 thread 一對（組合行程加葉子）。per-thread 兩臂的 `composition` 由 patch 明寫（`processModelPatch`）。
  * 每回合兩臂都重新起（home 也是新的），開 N 條 thread，暖機 W 輪＋量測 T 輪。每一輪是一道柵欄：N 條同時送出，全部收尾才進下一輪。
  *
  * 每台 serve（pool 模式）掛 M=3 台 MCP server：兩台 stdio（{@link ./mcp-pool-stdio-server.ts}，純 node）、一台 HTTP（{@link ./mcp-pool-http-fixture.ts}，
@@ -18,7 +19,7 @@
  * `MODE=hostkill` 時只起一臂 per-thread、只掛 `mcpa` 一台 stdio：建一條綁定後，殺宿主 KILLS 次（每次先等宿主活過 HOST_STABLE_MS＋2 秒），
  * 再連續殺 CONSEC_ROUNDS 輪、每輪 CONSEC_KILLS 次。段 A、B 的時間點由 {@link ./host-kill-preload.ts} 在對話行程裡記。
  *
- * 環境變數：OUT、TAG、ARMS（逗號分隔，預設兩臂）、N、R、W、T、HARNESS、MODE；hostkill 另有 KILLS、CONSEC_ROUNDS、CONSEC_KILLS、HOST_STABLE_MS。
+ * 環境變數：OUT、TAG、ARMS（逗號分隔，預設 `single,per-thread`）、N、R、W、T、HARNESS、MODE；hostkill 另有 KILLS、CONSEC_ROUNDS、CONSEC_KILLS、HOST_STABLE_MS。
  */
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -41,12 +42,21 @@ import { lastUserText, summaryReply } from './mcp-pool-fake-summary.js';
 import { startHttpPoolFixture } from './mcp-pool-http-fixture.js';
 import type { HttpPoolCounters, HttpPoolFixture } from './mcp-pool-http-fixture.js';
 import { watchServeExit } from './mcp-pool-serve-exit.js';
-import { waitServeUrl } from './switch-footprint-3980.js';
+import {
+  argvHas,
+  compositionMismatch,
+  observeComposition,
+  parseArms,
+  processModelOf,
+  processModelPatch,
+  waitServeUrl,
+} from './switch-footprint-3980.js';
+import type { Arm } from './switch-footprint-3980.js';
 
 const E = process.env;
 const OUT = E.OUT ?? '/out';
 const TAG = E.TAG ?? 'mcp-pool';
-const ARMS = (E.ARMS ?? 'single,per-thread').split(',') as Arm[];
+const ARMS = parseArms(E.ARMS ?? 'single,per-thread');
 const N = Number(E.N ?? 4);
 const R = Number(E.R ?? 3);
 const T = Number(E.T ?? 40);
@@ -66,9 +76,6 @@ const PRELOAD = `${E.HARNESS ?? '/opt/nexus/harness/apps/harness'}/src/measure/h
 for (const [k, v] of Object.entries({ N, R, T, W })) {
   if (!Number.isInteger(v) || v < 0) throw new Error(`${k} 要是非負整數：${String(E[k])}`);
 }
-for (const a of ARMS) {
-  if (a !== 'single' && a !== 'per-thread') throw new Error(`ARMS 只收 single、per-thread：${a}`);
-}
 const HARNESS = E.HARNESS ?? '/opt/nexus/harness/apps/harness';
 const STDIO_SERVER = `${HARNESS}/src/measure/mcp-pool-stdio-server.ts`;
 const MCP_LOG_DIR = `${OUT}/mcp-log`;
@@ -79,7 +86,6 @@ const POOL_TOOLS = (
     : ['mcp__mcpa__lookup', 'mcp__mcpb__lookup', 'mcp__mcph__lookup']
 ) as readonly string[];
 
-type Arm = 'single' | 'per-thread';
 type Json = Record<string, unknown>;
 
 mkdirSync(`${OUT}/logs`, { recursive: true });
@@ -362,8 +368,7 @@ function scanArm(root: number, arm: Arm, withMem = false): Scan {
     mine.add(pid);
     stack.push(...(children.get(pid) ?? []));
   }
-  const tag = `--tag ${arm}`;
-  for (const p of all.values()) if (p.cmd.includes(tag)) mine.add(p.pid);
+  for (const p of all.values()) if (argvHas(p.cmd, '--tag', arm)) mine.add(p.pid);
   const procs = new Map<number, ProcSample>();
   for (const pid of mine) {
     const b = all.get(pid);
@@ -383,6 +388,7 @@ function roleOf(cmd: string): string {
   if (cmd.includes('nexus-supervisor')) return 'supervisor';
   if (cmd.includes('nexus-host')) return 'host';
   if (cmd.includes('nexus-sandbox-spawner')) return 'spawner';
+  if (cmd.includes('nexus-composition')) return 'composition';
   if (cmd.includes('front-process')) return 'front';
   if (cmd.includes('conversation-process')) return 'conversation';
   if (cmd.includes('lib/serve.js')) return 'serve';
@@ -487,7 +493,7 @@ function patchFor(arm: Arm, http: HttpPoolFixture, logFile: string): string {
   config:
     maxThreads: 100000
     idleEvictAfterMs: 0
-- insert:
+${processModelPatch(arm)}- insert:
 ${
   MODE === 'hostkill'
     ? stdio('a', 'mcpa')
@@ -561,7 +567,7 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
   writeFileSync(logFile, '');
   const patch = `/tmp/patch-${arm}-${round}.yml`;
   writeFileSync(patch, patchFor(arm, http, logFile));
-  const port = arm === 'single' ? 9001 : 9002;
+  const port = { single: 9001, 'per-thread': 9002, 'per-thread-composition': 9004 }[arm];
   const args = [
     'lib/serve.js',
     '--live',
@@ -572,7 +578,7 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     '--port',
     String(port),
   ];
-  args.push('--process-model', arm);
+  args.push('--process-model', processModelOf(arm));
   const startedAt = Date.now();
   const t0 = performance.now();
   const proc = spawn('node', args, {
@@ -973,12 +979,24 @@ try {
         }
       }
       const pool = Object.fromEntries(ARMS.map((a) => [a, poolMetrics(get(a), get(a).startedAt)]));
-      const memAfter = Object.fromEntries(
-        ARMS.map((a) => [a, census(scanArm(get(a).pid, a, true))]),
+      const scans = Object.fromEntries(ARMS.map((a) => [a, scanArm(get(a).pid, a, true)]));
+      const memAfter = Object.fromEntries(ARMS.map((a) => [a, census(scans[a] as Scan)]));
+      const composition = Object.fromEntries(
+        ARMS.flatMap((a) => {
+          const o = observeComposition(
+            a,
+            [...(scans[a] as Scan).procs.values()].map((x) => x.cmd),
+          );
+          return o === undefined ? [] : [[a, o]];
+        }),
       );
       for (const a of ARMS) for (const d of links[a] ?? []) await closeDownlink(d);
       const stopped: Json = {};
       for (const a of ARMS) stopped[a] = await stopArm(get(a));
+      const mismatch = Object.entries(composition).flatMap(([a, o]) => {
+        const why = compositionMismatch(o);
+        return why === undefined ? [] : [`${a}：${why}`];
+      });
       const row = {
         label: `round ${String(r)}`,
         round: r,
@@ -992,10 +1010,12 @@ try {
         firstCall,
         pool,
         memAfter,
+        composition,
         stopped,
         turns,
       };
       results.push(row);
+      if (mismatch.length > 0) throw new Error(mismatch.join('；'));
       const med = (xs: number[]): number | undefined =>
         [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)];
       log(row.label, {
