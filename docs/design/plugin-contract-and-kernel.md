@@ -382,7 +382,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 
 #2571 第 8 點、#2572 第 7 點各寫 `single` 與 CLI 照舊走 Node 與 TS（#2573 決定 10 推翻 CLI 這一半，兩張的正文由 #2573 的 S10 對齊）；#3030 要求出貨閉包裡 grep 不到 `cordis`。這兩條只管「日誌由誰寫」「政策的判斷函式」，不管容器。容器沒有 TS 的替身（「葉子裡不另寫一份 TS 容器」），所以 CLI 與 single 要組裝插件，唯一的路是起組合行程加葉子：
 
-- **CLI**：一條對話、一個行程；CLI 起一對（組合行程加葉子），CLI 的 Node 行程自己就是那個葉子，或由 CLI 起它。loop、日誌、政策都在組合行程，CLI 是窄把手的一個呼叫者；不帶 `--composition` 的 CLI 路徑退場（#2573 決定 10、11，[`agent-loop-in-rust.md`](agent-loop-in-rust.md) 第 2 節）。
+- **CLI**：一條對話、一個行程；CLI 起一對（組合行程加葉子），CLI 的 Node 行程自己就是那個葉子，或由 CLI 起它。#2573 之後 loop、日誌、政策都在組合行程，CLI 是窄把手的一個呼叫者（今天 loop 仍在葉子，見 [`agent-loop-in-rust.md`](agent-loop-in-rust.md) 開頭）；不帶 `--composition` 的 CLI 路徑退場（#2573 決定 10、11，[`agent-loop-in-rust.md`](agent-loop-in-rust.md) 第 2 節）。
 - **single**：退場（選 (a)）。
 
 **macOS 的限制**：今天組合行程只在 Linux 編得起來（`cargo build` 在 macOS 上死在 `landlock` 這個 Linux 專用相依；在 macOS 上用 `cargo check --offline` 與 `cargo build --offline` 都重現過）。開發機是 macOS，CLI 要在開發機上跑，N9 要先讓組合行程（或至少內核與橋）在非 Linux 上可編譯與執行。這不在 #3026 的決定範圍，但它擋住 CLI 在開發機的路徑，所以列成 N9。
