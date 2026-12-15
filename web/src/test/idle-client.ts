@@ -1,10 +1,11 @@
 import type { Event, WireClient } from '@nexus/wire';
+import { stubClient, type StubMethods } from './stub-client';
 
 export function idleClient(
   events: readonly Event[] = [],
-  extra: Record<string, unknown> = {},
+  extra: StubMethods = {},
 ): WireClient {
-  return {
+  return stubClient({
     openEvents: async () =>
       (async function* stream() {
         yield* events;
@@ -16,5 +17,5 @@ export function idleClient(
     }),
     slashList: async () => ({ kind: 'ok', commands: [] }),
     ...extra,
-  } as unknown as WireClient;
+  });
 }

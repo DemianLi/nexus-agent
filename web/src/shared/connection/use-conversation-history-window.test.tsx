@@ -8,6 +8,7 @@ import type { PlanScanOutcome } from '@/shared/connection/plan-document';
 import { THREAD_PROTOCOL_ERROR_PAGE_TEXT } from '@/shared/connection/thread-protocol-error';
 import { Script } from '@/test/conversation-frames';
 import { tick } from '@/test/scripted-client';
+import { stubClient } from '@/test/stub-client';
 
 /**
  * 畫面上那段歷史碰上重連時怎麼辦：重連時歷史被拒保留畫面（`N1345`）、「載入更早的」碰上換代整份丟掉（`N1372`）、
@@ -83,11 +84,11 @@ function scriptedClient(answers: (ThreadHistoryOutcome | Deferred<ThreadHistoryO
     if (next === undefined) return new Promise<never>(() => undefined);
     return 'promise' in next ? next.promise : next;
   });
-  const client = {
+  const client = stubClient({
     openEvents,
     threadHistory,
     slashList: async () => ({ kind: 'ok', commands: [] }),
-  } as unknown as WireClient;
+  });
   return { client, openEvents, threadHistory, latest: () => lines[lines.length - 1]! };
 }
 

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useThreadDirectory } from '@/features/threads/use-directory';
 import type { Listing } from '@/features/threads/use-directory';
 import type { ThreadStatusAction, ThreadStatusState } from '@/features/threads/status';
+import { stubClient } from '@/test/stub-client';
 
 /**
  * 清單刷新的接線（#1600 `N1362`）：送出前記 `list-requested`，失敗時記 `list-failed` 把紀錄清掉。
@@ -37,10 +38,10 @@ afterEach(() => {
 
 /** 全域下行一直不開：只剩手動的 `refresh`。 */
 function client(listThreads: WireClient['listThreads']): WireClient {
-  return {
+  return stubClient({
     listThreads,
     openThreadFeed: () => new Promise<never>(() => undefined),
-  } as unknown as WireClient;
+  });
 }
 
 const types = () => seen.actions.map((action) => action.type);
