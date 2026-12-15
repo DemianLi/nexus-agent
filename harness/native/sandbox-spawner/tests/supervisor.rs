@@ -3338,6 +3338,54 @@ fn a_host_that_dies_after_ready_restarts_with_the_whole_table_and_never_stops_ev
     assert!(!gone(logged_pid(&a, "pid")));
 }
 
+#[test]
+fn a_host_that_dies_after_ready_leaves_a_bound_pair_alone() {
+    let mut h = Harness::start(Options {
+        host: fake_host(&[]),
+        ..paired()
+    });
+    let socket = h.up("a");
+    let leaf = leaf_socket(&socket);
+    assert!(wait_until(|| log(&leaf)
+        .get(1)
+        .is_some_and(|line| line == "bind a")));
+    let composition = composition_pid(&h, &socket);
+    let leaf_pid = last_leaf_pid(&leaf);
+    let both_granted = |segment: &[String]| {
+        segment
+            .iter()
+            .any(|l| *l == format!("grant {composition} composition a"))
+            && segment
+                .iter()
+                .any(|l| *l == format!("grant {leaf_pid} conversation a"))
+    };
+    assert!(
+        wait_until(|| host_segments(&h)
+            .first()
+            .is_some_and(|s| both_granted(&s[..]))),
+        "{:?}",
+        host_log(&h)
+    );
+
+    let host = running_fake_host(&h).expect("宿主在跑");
+    kill(host, libc::SIGKILL);
+    assert!(
+        wait_until(|| host_segments(&h)
+            .get(1)
+            .is_some_and(|s| both_granted(&s[..]))),
+        "宿主重起後要整張表重送：{:?}",
+        host_log(&h)
+    );
+
+    // 前台的訊息照順序來：宿主死掉之後若送過這條的 `down`，這裡會先拿到它而失敗。
+    assert_eq!(h.up("a"), socket);
+    assert_eq!(leaf_behind(&socket), leaf_pid);
+    assert_eq!(composition_pid(&h, &socket), composition);
+    assert!(!gone(composition as i32));
+    assert!(!gone(leaf_pid as i32));
+    assert!(pair_audit(&h).is_empty(), "{:?}", pair_audit(&h));
+}
+
 /// 停機中再收到停止訊號：宿主與對話行程一起被 SIGKILL，之後收對話行程時不把寫端已關的宿主當成「收不下撤銷」而再殺一次。
 #[test]
 fn a_second_stop_signal_sends_no_revoke_to_the_host_it_just_killed() {
