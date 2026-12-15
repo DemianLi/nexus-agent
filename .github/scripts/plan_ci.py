@@ -69,7 +69,7 @@ def read_changed(path: str = 'changed.txt') -> list[str]:
 
 
 # 功能 PR 動到這些時全跑：改壞了 CI 自己，合併前只有全跑驗得出來（#2088 決議第 15 條）。
-FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions)/')
+FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions|docker)/')
 
 
 # 沙箱 spawner 的 Rust（#1946）在這幾種情況編：動到它、TS 那一側的接縫與 client（含 `nexus-host-bridge`：per-thread 整合測試的對話行程用它連真的 nexus-host）、CI 自己、packed-install 要跑的一輪（包裡的 spawner 是 sandbox-spawner
@@ -94,7 +94,8 @@ RUST_RE = re.compile(
 # 打包讀得到的檔：功能 PR 改到時，輕的模式也跑 packed-install（#3480）。來源是 `release:pack` 與 `release:verify-packed-install`
 # 兩支腳本：它們相互 import 的 `scripts/`，直接 import 的 `src` 模組（只算第一層，再往下就是整個產品的原始碼），
 # 與讀進或複製進產物的資料檔、`pnpm deploy` 讀的 manifest、lockfile 與根目錄 pnpm 設定、pack 跑的 `build:lib` 與 web build 的設定。產品原始碼本身不算。
-# `docs/ownership/direct-deps.json` 兩支腳本不讀；它跟著出貨的相依改，所以也算打包輸入。
+# `docs/ownership/direct-deps.json` 兩支腳本不讀；它跟著出貨的相依改，所以也算打包輸入。`docker-check.ts` 是 packed-install 在官方映像裡跑的驗證腳本（#4152）。
+# 那一步建映像用的 Dockerfile 在 `docs/operations.md`，文件常改，不算進來：改了它的功能 PR 等排隊的完整一輪才建得到映像。
 PACK_RE = re.compile(
     r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json|tsdown\.config\.ts)$'
     r'|^(packages/[^/]+|apps/harness|apps/web|vendor/[^/]+)/package\.json$'
@@ -102,7 +103,7 @@ PACK_RE = re.compile(
     r'|^docs/ownership/direct-deps\.json$'
     r'|^(LICENSE|THIRD_PARTY_NOTICES\.md)$|^licenses/'
     r'|^apps/harness/cordis(\.serve)?\.yml$'
-    r'|^apps/harness/src/(process-launcher|server-log-line|sandbox-protocol)\.ts$'
+    r'|^apps/harness/src/(process-launcher|server-log-line|sandbox-protocol|docker-check)\.ts$'
     r'|^packages/nexus-core/src/session-filename\.ts$'
     r'|^native/sandbox-spawner/(Cargo\.lock$|rust-toolchain\.toml$|bundle\.sh$|licenses/)'
     r'|^apps/web/(index\.html|vite\.config\.ts|vite\.embed\.config\.ts|font-licenses\.ts|embed-shadow-css\.ts|resolve-alias\.ts)$'
