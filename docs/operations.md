@@ -1967,7 +1967,7 @@ nexus-agent serve --process-model single
   - 開著時，`contract: 'v2'` 的列（出貨的函式插件都是）不經 Cordis，而是核心掛在葉子上（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：啟動器把一棵沒有列、只寫了宿主提供哪些服務的期望樹寫成 harness home 的 `composition-tree.json`，給組合行程 `--tree <檔>`，給對話行程 `--kernel`；這些列由 serve 每次讀清單時整份經葉子對組合行程的 `tree` 呼叫送去，組合行程用內核的 `commit` 提交（先掛後卸，候選不健康就整次被拒），回覆在提交結束才送。每一列帶清單上的 `config`；整次被拒時這幾列判成掉了（掉在 `apply`，訊息是內核給的原因），記不記 `failed` 照〈被拒絕、掛不上、自己停用也進紀錄〉的規則。沒有 `manifest` 的插件照舊走相容層。宿主提供的服務是 `tools`、`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`、`projections`、`skillSources`、`commands`、`memory`：期望樹檔的 `host` 列這九項；清單掛著落盤時另有 `sessionDurability`，不寫進檔，由 `tree` 每次帶上。v2 的列拿到的這些 handle 都接在對話行程自己持有的物件上：讀的方法取 `LeafTree.hostService`，登記的方法經 `LeafTree.adoptKernel*`，登記者是那一列；這個模式的對話行程不建 Cordis 的 `Context` 與插件樹，不是 `v2` 的函式插件列判成掉了。組合行程收尾（stdin 讀到 EOF 或 SIGTERM）時，葉子還連著就先對它發 `dispose`、等回報，最多 5 秒；監督行程只在葉子已經不在時才關組合行程的 stdin，所以經監督行程收尾時沒有東西要卸。私有根孤兒暫存的背景清掃在這個模式下登記在 serve 自己的收尾清單上，不掛在 Cordis 的 effect 上。
   - 開著時，MCP 由組合行程代發（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，細節見 `docs/host-mcp.md`〈組合行程代發〉）：啟動器把清單上的 MCP 列寫進宿主清單 `mcp` 那一列的 `servers` 表，對話行程送出去的只有名字，宿主照表連、自己讀憑證。**憑證只取受管憑證檔**（`<home>/.credentials.yaml`，格式見〈金鑰放哪裡〉），不讀啟動環境與 `.env`：沒寫進受管檔的憑證，那一個 server 連不上，錯誤指名那把憑證。stdio 的 server 由宿主照表包守衛或沙箱起（見 `host-mcp.md`〈stdio 的包裝〉）。
 - `startTimeoutMs`（毫秒，非負整數，`0` 不判）交給監督行程的 `--start-timeout-ms`：對話行程從起行程到它回 `ready` 的上限，已指派 thread 與預熱池裡的都算；逾時被殺，那條 thread 的前台請求回「對話行程沒起來（stalled）」。**省略就不傳旗標，用監督行程的預設（30000），行為與沒有這個鍵時相同。**只在 `per-thread` 下有作用。
-  成對的（組合行程加葉子）從起到讀到組合行程的 `ready` 算一筆，補葉子時另算一筆，過了就整對收、`down` 帶 `stalled`；`nexus-agent serve` 起的是不成對的，從 spawn 到讀到對話行程自己的 `ready` 算一筆，預熱池裡的也算，過了殺它；已指派的回 `down(stalled)`，預熱池的沒有 thread、不回 `down`，之後照預熱池的退避再補：從退避起點（`--front-restart-ms` 與 100 毫秒的較大者）起、每失敗一次加倍、最多 30 秒。距上一次預熱失敗至少 60 秒，或這個預熱行程到過 `ready`、活過 60 秒才死，等待就回到起點；看的是失敗的時間，不看有沒有行程被指派走。永不 `ready` 的預熱行程每次要活到逾時才死，預設 30 秒，所以等待長到 30 秒那一輪之後會回到起點重來，補的間隔仍至少隔一個逾時。旗標小於 100 毫秒（含 0）時退避起點是 100 毫秒，前台重起的間隔仍是旗標本身。`startTimeoutMs` 的預設 30000 是跟 `--host-ready-timeout-ms` 取同一個值；依據是 CI 兩輪共 40 個樣本，冷起動 1.4–2.3 秒（最大 2274 ms）。量的是跑原始碼的對話行程，不含外掛與 MCP，也不是客戶主機，所以只說 30 秒對這個量測有餘裕，不是對任何部署都夠（細節見 [#2852](https://github.com/DemianLi/nexus-agent/issues/2852)）。
+  成對的（組合行程加葉子）從起到讀到組合行程的 `ready` 算一筆，補葉子時另算一筆，過了就整對收、`down` 帶 `stalled`；`composition` 關著時是不成對的，從 spawn 到讀到對話行程自己的 `ready` 算一筆，預熱池裡的也算，過了殺它；已指派的回 `down(stalled)`，預熱池的沒有 thread、不回 `down`，之後照預熱池的退避再補：從退避起點（`--front-restart-ms` 與 100 毫秒的較大者）起、每失敗一次加倍、最多 30 秒。距上一次預熱失敗至少 60 秒，或這個預熱行程到過 `ready`、活過 60 秒才死，等待就回到起點；看的是失敗的時間，不看有沒有行程被指派走。永不 `ready` 的預熱行程每次要活到逾時才死，預設 30 秒，所以等待長到 30 秒那一輪之後會回到起點重來，補的間隔仍至少隔一個逾時。旗標小於 100 毫秒（含 0）時退避起點是 100 毫秒，前台重起的間隔仍是旗標本身。`startTimeoutMs` 的預設 30000 是跟 `--host-ready-timeout-ms` 取同一個值；依據是 CI 兩輪共 40 個樣本，冷起動 1.4–2.3 秒（最大 2274 ms）。量的是跑原始碼的對話行程，不含外掛與 MCP，也不是客戶主機，所以只說 30 秒對這個量測有餘裕，不是對任何部署都夠（細節見 [#2852](https://github.com/DemianLi/nexus-agent/issues/2852)）。
 - **名額滿時先收預熱的行程**：要騰名額時，有拿得到的預熱行程就先收掉它，沒有才逐出閒置的對話，兩者都沒有才回名額已滿；成對（組合行程加葉子）時，沒有葉子的組合行程又排在預熱的前面收。收預熱的不算預熱失敗。
 - **一條 thread 一直死會被放慢重起**（#2815）：同一條 thread 的行程（成對是一對）連續死在 60 秒內（`--front-restart-ms` 大過 30 秒時是實際上限的兩倍），第一次照常重起，第二次起前台再要它時監督行程先不起，只回上一次的死因（`down`），等一個窗過了才又起；窗從退避起點（`--front-restart-ms` 與 100 毫秒的較大者，預設 1 秒）起、每連續失敗一次加倍、最多 30 秒（起點比 30 秒大就用它），不放棄。別的 thread 不受影響。逐出（`evicted`）與停機不算失敗。
   - `--front-restart-ms` 小於 100 毫秒（含 0）時，退避的起點是 100 毫秒，不是沒有退避；前台重起的間隔仍是旗標本身（0 就是馬上重起）。
@@ -2063,7 +2063,7 @@ nexus-agent serve --process-model single
   - 宿主不在、拒絕這條連線、送來解不開的框或斷線時，對話行程自己重連：第一次等 0.2 秒，之後每次加倍，最長 5 秒；宿主收下一次（記 `[宿主] 連上了`）之後回到 0.2 秒。對話照常跑，不受影響。
   - 對話行程的標準錯誤只在狀態變了時記一行：`[宿主] 連上了`、`[宿主] 斷線（…），重連中`、`[宿主] 連不上（…），重連中`。一段連不上的期間只記第一次。
   - 出貨的宿主還沒有任何服務；插件送來的呼叫會得到 `unknown_service`。
-  - 帶 `--composition`（出貨預設不帶）時，組合行程也在身分表上（`grant … composition`），同樣收 token 之後才連宿主，連上記 `連上宿主（第 N 次）`，宿主不在、拒絕或斷線的退避與重連同上；這條連線上還沒有呼叫。
+  - 帶 `--composition`（出貨帶）時，組合行程也在身分表上（`grant … composition`），同樣收 token 之後才連宿主，連上記 `連上宿主（第 N 次）`，宿主不在、拒絕或斷線的退避與重連同上；這條連線上還沒有呼叫。
 - **插件呼叫宿主服務**：插件在 `apply` 時從服務表讀 `hostBridge`（`@nexus/host-bridge` 的 `HOST_BRIDGE_SERVICE`），用 `defineHostService('<服務名>')(bridge)` 包成具名的把手，
   再 `call(method, payload, { signal, onChunk })`。這一格一定在：單行程 serve 與 CLI 沒有宿主，serve 起動時的試組也不連宿主，交的都是每個呼叫都回 `host_absent` 的那一個，插件不必分兩種情況。
   - 呼叫還沒連上宿主時先等，最多 5 秒（`DEFAULT_HOST_WAIT_MS`；程式裡用 `createHostBridge({ waitMs })` 可改，對話行程用預設值，沒有營運設定可改）。
@@ -2077,7 +2077,7 @@ nexus-agent serve --process-model single
     | `busy` | 這條連線同時在跑的呼叫已經 64 個 | 等手上的呼叫結束再送 |
     | `cancelled` | 呼叫被 `signal` 中止；客戶端當場結算，宿主之後回的 `cancelled` 丟掉 | 自己取消的不用處理 |
     | `too_large` | 結果或其中一塊編成一框超過 256 KiB（`MAX_FRAME`） | 服務要改用串流或分段，重試沒用 |
-    | `denied` | 這個角色不准叫這個服務：宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給）時，`mcp/client` 只收身分表上是組合行程的連線，前台與對話行程叫它的任何方法都回這個碼（連線不斷；稽核記一行 `"event":"denied"`，帶角色、thread、服務與方法；同一條連線反覆被拒時只在第 1、2、4、8… 次記） | 原樣重試沒用。不帶 `--composition`（出貨預設）不會有這個碼 |
+    | `denied` | 這個角色不准叫這個服務：宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給）時，`mcp/client` 只收身分表上是組合行程的連線，前台與對話行程叫它的任何方法都回這個碼（連線不斷；稽核記一行 `"event":"denied"`，帶角色、thread、服務與方法；同一條連線反覆被拒時只在第 1、2、4、8… 次記） | 原樣重試沒用。不帶 `--composition`（`composition` 關著）不會有這個碼 |
     | `service_error` | 服務自己失敗了；或單次的方法推了塊、一步推的塊加起來超過 1 MiB、提供服務的插件在呼叫途中卸載或換了實體 | 看 `message`；能不能重試由那個服務決定 |
 
   - 「宿主不在」那一族是客戶端自己結算的，宿主沒回過：
