@@ -3,7 +3,7 @@
 use super::memory::{HEAP_LINE_PREFIX, HEAP_MARKER, HEAP_TAIL};
 use crate::protocol::{frame, take_frame_within, DecodeError, MAX_FRAME};
 use crate::sys::{errno, pollfd};
-use std::ffi::OsString;
+use std::ffi::{CStr, CString, OsString};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -34,11 +34,81 @@ pub fn spawn(
     spawn_with(program, args, tap_stderr, false, &Confine::default())
 }
 
-/// 對話行程多加的限制：自己的暫存目錄（設成 `TMPDIR`），與 exec 之前套用的 Landlock 規則（`crate::landlock::write_ruleset` 建好的 fd）。
+/// 對話行程多加的限制：自己的暫存目錄（設成 `TMPDIR`）、exec 之前套用的 Landlock 規則（`crate::landlock::write_ruleset` 建好的 fd），
+/// 與要調高的 `oom_score_adj` 檔（[`OOM_SCORE_ADJ_PATH`]，測試建置可換）。
 #[derive(Default)]
 pub struct Confine<'a> {
     pub tmpdir: Option<&'a std::path::Path>,
     pub ruleset: Option<std::os::fd::RawFd>,
+    pub oom_score_adj: Option<&'a CStr>,
+}
+
+/// 對話行程（葉子）exec 之前把自己的 `oom_score_adj` 調到這個值（D277）：記憶體不夠時核心先挑葉子，不挑監督行程、宿主、前台與組合行程。
+/// 核心的分數約是「RSS 佔可用記憶體的千分比加 `oom_score_adj`」，加 800 之後，沒調過的行程要佔掉八成以上的記憶體才排得到葉子前面；
+/// 葉子之間仍照 RSS 比，吃最多的先死。不用上限 1000，留 801–1000 給部署方標更該先死的行程。葉子底下的工具子行程繼承這個值，跟著它的對話一起先被挑。
+pub const CONVERSATION_OOM_SCORE_ADJ: i32 = 800;
+/// [`CONVERSATION_OOM_SCORE_ADJ`] 寫進檔的樣子：`pre_exec` 裡不配置記憶體，不能當場轉字串。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const CONVERSATION_OOM_SCORE_ADJ_BYTES: &[u8] = b"800";
+pub const OOM_SCORE_ADJ_PATH: &CStr = c"/proc/self/oom_score_adj";
+
+/// 調高 `oom_score_adj` 寫的檔。測試建置可用 `NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH` 換成寫不進去的路徑。
+#[cfg(feature = "test-hooks")]
+pub fn oom_score_adj_path() -> CString {
+    std::env::var_os("NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH")
+        .and_then(|path| CString::new(std::os::unix::ffi::OsStringExt::into_vec(path)).ok())
+        .unwrap_or_else(|| OOM_SCORE_ADJ_PATH.to_owned())
+}
+
+#[cfg(not(feature = "test-hooks"))]
+pub fn oom_score_adj_path() -> CString {
+    OOM_SCORE_ADJ_PATH.to_owned()
+}
+
+/// 讀進來的 `oom_score_adj`（十進位，可帶負號，結尾可有換行）；不是這個樣子回 `None`。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_oom_score_adj(bytes: &[u8]) -> Option<i32> {
+    let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+    let (negative, digits) = match bytes.split_first() {
+        Some((b'-', rest)) => (true, rest),
+        _ => (false, bytes),
+    };
+    if digits.is_empty() || digits.len() > 4 {
+        return None;
+    }
+    let mut value = 0i32;
+    for &b in digits {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        value = value * 10 + i32::from(b - b'0');
+    }
+    Some(if negative { -value } else { value })
+}
+
+/// 在 `pre_exec` 裡把自己的 `oom_score_adj` 調到 [`CONVERSATION_OOM_SCORE_ADJ`]，只往上調：繼承來的已經不低於它就不寫
+/// （部署方給 serve 設了更高的值；沒有特權往下寫會被拒）。只做系統呼叫、讀進堆疊上的緩衝區，不配置記憶體。
+/// 寫不進去不擋 exec：對話行程照起，起動時監督行程已經探過、講過一次（`announce_conversation_oom_score_adj`）。
+#[cfg(target_os = "linux")]
+unsafe fn raise_oom_score_adj(path: &CStr) {
+    let fd = libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
+    if fd < 0 {
+        return;
+    }
+    let mut buf = [0u8; 16];
+    let n = libc::pread(fd, buf.as_mut_ptr().cast(), buf.len(), 0);
+    let inherited = usize::try_from(n)
+        .ok()
+        .and_then(|n| parse_oom_score_adj(&buf[..n]));
+    if !inherited.is_some_and(|value| value >= CONVERSATION_OOM_SCORE_ADJ) {
+        libc::pwrite(
+            fd,
+            CONVERSATION_OOM_SCORE_ADJ_BYTES.as_ptr().cast(),
+            CONVERSATION_OOM_SCORE_ADJ_BYTES.len(),
+            0,
+        );
+    }
+    libc::close(fd);
 }
 
 /// 同 [`spawn`]，stderr 接到監督行程，另照 `confine` 加限制。給對話行程用。
@@ -68,6 +138,7 @@ fn spawn_with(
 ) -> std::io::Result<(libc::pid_t, Chan, Option<StderrTap>)> {
     let parent = std::process::id() as libc::pid_t;
     let ruleset = confine.ruleset;
+    let oom_score_adj = confine.oom_score_adj.map(CStr::to_owned);
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
     if let Some(tmpdir) = confine.tmpdir {
@@ -103,6 +174,13 @@ fn spawn_with(
             if libc::getppid() != parent {
                 return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
             }
+            // 要在套 Landlock 之前：規則只准寫對話行程的寫根，套了之後 `/proc/self/oom_score_adj` 寫不進去。
+            #[cfg(target_os = "linux")]
+            if let Some(path) = &oom_score_adj {
+                raise_oom_score_adj(path);
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = &oom_score_adj;
             #[cfg(target_os = "linux")]
             if let Some(ruleset) = ruleset {
                 crate::landlock::enforce(ruleset).map_err(std::io::Error::from_raw_os_error)?;
@@ -494,6 +572,27 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::os::fd::FromRawFd;
+
+    #[test]
+    fn the_written_bytes_are_the_constant() {
+        assert_eq!(
+            CONVERSATION_OOM_SCORE_ADJ_BYTES,
+            CONVERSATION_OOM_SCORE_ADJ.to_string().as_bytes(),
+            "改常數要連同寫進檔的位元組一起改"
+        );
+    }
+
+    #[test]
+    fn oom_score_adj_parses_what_proc_gives() {
+        assert_eq!(parse_oom_score_adj(b"0\n"), Some(0));
+        assert_eq!(parse_oom_score_adj(b"900\n"), Some(900));
+        assert_eq!(parse_oom_score_adj(b"-1000\n"), Some(-1000));
+        assert_eq!(parse_oom_score_adj(b"1000"), Some(1000));
+        assert_eq!(parse_oom_score_adj(b""), None);
+        assert_eq!(parse_oom_score_adj(b"-\n"), None);
+        assert_eq!(parse_oom_score_adj(b"8x0\n"), None);
+        assert_eq!(parse_oom_score_adj(b"99999\n"), None);
+    }
 
     #[test]
     fn finish_writes_what_is_queued_before_eof() {

@@ -118,6 +118,9 @@ pub enum Record<'a> {
     },
     /// 起動時一筆：對話行程的 Landlock 上不了（`none`，核心沒有）或只有部分（`partial`，ABI 比要的舊）；對話行程照起。`abi` 是實際用的版本。
     ConversationLandlock { abi: i32, status: &'a str },
+    /// 起動時一筆：探不到寫得進 `oom_score_adj`（`errno` 是開檔的錯）；對話行程照起，只是記憶體不夠時核心不會先挑它們。
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    ConversationOomScoreAdj { errno: i32 },
 }
 
 pub fn cause_name(cause: DeathCause) -> &'static str {
@@ -313,6 +316,12 @@ fn line(ts_ms: u128, record: &Record<'_>) -> String {
             out.push_str("}\n");
             return out;
         }
+        Record::ConversationOomScoreAdj { errno } => {
+            out.push_str(&format!(
+                ",\"event\":\"conversation-oom-score-adj\",\"errno\":{errno}}}\n"
+            ));
+            return out;
+        }
     };
     out.push_str(&format!(
         ",\"exit_code\":{},\"signal\":{}",
@@ -404,6 +413,15 @@ mod tests {
         assert_eq!(
             line(7, &record),
             "{\"ts_ms\":7,\"event\":\"conversation-landlock\",\"abi\":3,\"status\":\"partial\"}\n"
+        );
+    }
+
+    #[test]
+    fn conversation_oom_score_adj_line() {
+        let record = Record::ConversationOomScoreAdj { errno: 2 };
+        assert_eq!(
+            line(7, &record),
+            "{\"ts_ms\":7,\"event\":\"conversation-oom-score-adj\",\"errno\":2}\n"
         );
     }
 
