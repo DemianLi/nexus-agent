@@ -10,13 +10,11 @@ import { e2eServeInvocation } from './serve';
 
 const TURNS = [{ content: '你好。' }];
 const PATCH_PATH = '/tmp/x/script.patch.yml';
-const SCRIPT_ROWS = `- insert:
-    - id: e2e-script
-      name: '@nexus/plugin-model-script'
-      config: {"turns":[{"content":"你好。"}]}
+const SCRIPT_ROWS = `- id: cli-script
+  config: {"turns":[{"content":"你好。"}]}
 - id: agent-default-model
   config:
-    provider: e2e-script
+    provider: cli-script
 `;
 const SUPERVISOR = '/opt/nexus/native/nexus-supervisor';
 
@@ -87,6 +85,37 @@ ${SCRIPT_ROWS}`);
     expect(() =>
       invoke({ NEXUS_E2E_PROCESS_MODEL: 'per-thread', NEXUS_SUPERVISOR_BIN: '' }),
     ).toThrow(/NEXUS_SUPERVISOR_BIN/u);
+  });
+});
+
+describe('e2eServeInvocation：NEXUS_E2E_COMPOSITION', () => {
+  const perThread = { NEXUS_E2E_PROCESS_MODEL: 'per-thread', NEXUS_SUPERVISOR_BIN: SUPERVISOR };
+
+  it('1：process-model 那一列多寫 composition: true，參數同 per-thread', () => {
+    const invocation = invoke({ ...perThread, NEXUS_E2E_COMPOSITION: '1' });
+    expect(invocation.args).toEqual(invoke(perThread).args);
+    expect(invocation.patch).toBe(`- id: process-model
+  config:
+    mode: per-thread
+    supervisorBinary: "${SUPERVISOR}"
+    composition: true
+${SCRIPT_ROWS}`);
+    expect(invocation.createHome).toBe(true);
+  });
+
+  it('空字串：同沒設，不寫 composition', () => {
+    expect(invoke({ ...perThread, NEXUS_E2E_COMPOSITION: '' })).toEqual(invoke(perThread));
+    expect(invoke(perThread).patch).not.toContain('composition');
+  });
+
+  it.each(['true', '0', ' 1'])('%s：拋錯，不悄悄關掉組合模式', (value) => {
+    expect(() => invoke({ ...perThread, NEXUS_E2E_COMPOSITION: value })).toThrow(
+      /NEXUS_E2E_COMPOSITION/u,
+    );
+  });
+
+  it('沒設 per-thread 卻設 1：拋錯，不悄悄跑 single', () => {
+    expect(() => invoke({ NEXUS_E2E_COMPOSITION: '1' })).toThrow(/NEXUS_E2E_PROCESS_MODEL/u);
   });
 });
 

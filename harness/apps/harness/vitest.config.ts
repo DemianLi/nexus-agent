@@ -13,7 +13,12 @@ export default defineConfig({
   plugins: [pathsPlugin()],
   test: {
     execArgv: sourceHook(),
-    setupFiles: [tracingEnvSetup, './src/test-home.setup.ts', './src/request-baseline.setup.ts'],
+    setupFiles: [
+      tracingEnvSetup,
+      './src/test-home.setup.ts',
+      './src/request-baseline.setup.ts',
+      './src/channel-frame-tap.setup.ts',
+    ],
     sequence: { sequencer: DurationSequencer },
   },
 });

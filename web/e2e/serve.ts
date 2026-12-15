@@ -11,8 +11,9 @@ import { fileURLToPath } from 'node:url';
  *
  * - **子行程，不 import harness**：`@nexus/harness` 依賴 `@nexus/web`，反過來就成環；同行程起 serve 也要搬 harness 那一整套
  *   測試設定（模組解析、工具子行程與檔案鎖的 mock）。
- * - **腳本走 `--patch`**：`insert` 一列 `@nexus/plugin-model-script`，再把 `agent-default-model` 指過去，跟
- *   `harness/apps/harness/src/scripted-serve.ts` 的 `scriptedPatchText` 同一個約定（照上一條不 import 它）。腳本欄位見
+ * - **腳本走 `--patch`**：跟
+ *   `harness/apps/harness/src/scripted-serve.ts` 的 `scriptedPatchText` 同一個約定（照上一條不 import 它）。不另插一列：組合模式下
+ *   v2 的列 id 要等於插件 id（`plugin-host.ts` 的 `checkModelRow`），別的 id 會被丟掉、thread 開不起來。腳本欄位見
  *   `harness/packages/nexus-plugin-model-script/src/index.ts` 檔頭。呼叫方可在前面多接幾列（`extraRows`）。
  * - **零憑證**：子行程的環境只有 `PATH` 與暫存的 `HOME`、`NEXUS_AGENT_HOME`，不繼承呼叫端的環境；cwd 與 home 都是暫存目錄，
  *   讀不到任何 `.env`，key 進不來。模型是行程內的腳本，不打模型端點。
@@ -82,13 +83,11 @@ export interface E2eServe {
 }
 
 function scriptRows(turns: readonly ScriptTurn[]): string {
-  return `- insert:
-    - id: e2e-script
-      name: '@nexus/plugin-model-script'
-      config: ${JSON.stringify({ turns })}
+  return `- id: cli-script
+  config: ${JSON.stringify({ turns })}
 - id: agent-default-model
   config:
-    provider: e2e-script
+    provider: cli-script
 `;
 }
 
@@ -107,6 +106,9 @@ export interface E2eServeInvocation {
  * - `per-thread`：加 `--process-model per-thread`，patch 最前面改 `process-model` 那一列，`supervisorBinary` 是 `NEXUS_SUPERVISOR_BIN`
  *   （旗標不收路徑）。沒給 `NEXUS_SUPERVISOR_BIN` 就拋，不退回 harness 的 `findSupervisorBinary`（`harness/apps/harness/src/process-launcher.ts`）。home 一律先建（`0700`）。
  * - 其他值拋錯。
+ *
+ * `NEXUS_E2E_COMPOSITION`（同 `harness/apps/harness/src/serve-under-test.fixture.ts`）是 `1` 時，per-thread 那一列多寫 `composition: true`，
+ * 監督行程旁邊要有 `nexus-composition`；沒設或空字串不寫。其他值、或沒設 per-thread 卻設了它，都拋錯。
  *
  * `NEXUS_E2E_AGENT_LOOP` 沒設或是空字串不加旗標；`langgraph`、`native` 加 `--agent-loop <值>`，接在 `--process-model` 前面；其他值拋錯。
  */
@@ -134,7 +136,14 @@ export function e2eServeInvocation(options: {
     ...(loop === '' ? [] : ['--agent-loop', loop]),
   ];
   const rows = `${options.extraRows}${scriptRows(options.turns)}`;
+  const composition = options.env.NEXUS_E2E_COMPOSITION ?? '';
+  if (composition !== '' && composition !== '1') {
+    throw new Error(`NEXUS_E2E_COMPOSITION 只認 1（或不設），收到 ${JSON.stringify(composition)}`);
+  }
   const model = options.env.NEXUS_E2E_PROCESS_MODEL ?? '';
+  if (model === '' && composition === '1') {
+    throw new Error('NEXUS_E2E_COMPOSITION=1 要同時設 NEXUS_E2E_PROCESS_MODEL=per-thread');
+  }
   if (model === '') {
     return {
       args: [...base, '--process-model', 'single'],
@@ -159,7 +168,7 @@ export function e2eServeInvocation(options: {
   config:
     mode: per-thread
     supervisorBinary: ${JSON.stringify(supervisor)}
-${rows}`,
+${composition === '1' ? '    composition: true\n' : ''}${rows}`,
     createHome: true,
   };
 }

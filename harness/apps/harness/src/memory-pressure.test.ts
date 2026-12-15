@@ -19,6 +19,7 @@ import {
   heapUsageSource,
   memoryUsageSource,
   PRESSURE_HYSTERESIS_POINTS,
+  pressureServeShape,
 } from './memory-pressure.js';
 import type { PressureContext, PressureSource } from './memory-pressure.js';
 
@@ -244,9 +245,25 @@ describe('警告的內容（驗收 E）', () => {
     expect(line).toContain('門檻 75%');
     expect(line).toContain('800.0 MiB／1000.0 MiB');
     expect(line).toContain('37 條 thread（上限 500）');
-    expect(line).toContain('maxThreads');
-    expect(line).toContain('idleEvictAfterMs');
-    expect(line).toContain('warnAtPercent');
+    expect(line).toContain(
+      '下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；門檻是 memory-gauge 那一列的 warnAtPercent。',
+    );
+  });
+
+  it('per-thread：下一步講閒置逐出與記憶體上限，不叫人調 maxThreads，也不寫「上限」那個數', () => {
+    const w = createMemoryPressureWatch({
+      thresholdPercent: 75,
+      sources: [memoryUsageSource],
+      context: () => ({ threadCount: 12 }),
+      perThread: true,
+    });
+    const [line] = w.observe(reading(cgroupAt(80)));
+    expect(line).toContain('serve 現在有 12 條 thread。');
+    expect(line).toContain(
+      '下一步：縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads；門檻是 memory-gauge 那一列的 warnAtPercent。',
+    );
+    expect(line).not.toContain('調低 thread-capacity 的 maxThreads');
+    expect(line).not.toContain('（上限');
   });
 
   it('依據是主機時寫主機，不寫成 cgroup', () => {
@@ -563,5 +580,36 @@ describe('來源可擴充：每個來源各一份狀態', () => {
   it('來源 id 重複、門檻不是 1 到 99 的整數：建不起來', () => {
     expect(() => watch(75, [memoryUsageSource, memoryUsageSource])).toThrow(/不可重複/u);
     for (const bad of [0, 100, 50.5, -1, Number.NaN]) expect(() => watch(bad)).toThrow(RangeError);
+  });
+});
+
+describe('pressureServeShape：行程角色決定來源與現況怎麼讀', () => {
+  const single = { threadCount: () => 7, maxThreads: 500 };
+  const ids = (shape: { sources: readonly PressureSource[] }): string[] =>
+    shape.sources.map((source) => source.id);
+
+  it('single：兩個來源，數自己的 thread、帶 maxThreads', () => {
+    const shape = pressureServeShape(single, undefined, false);
+    expect(shape.perThread).toBe(false);
+    expect(ids(shape)).toEqual(['memory-usage', 'heap-usage']);
+    expect(shape.context?.()).toEqual({ threadCount: 7, maxThreads: 500 });
+  });
+
+  it('前台：兩個來源，per-thread，數監督行程的活行程、沒有 maxThreads', () => {
+    const shape = pressureServeShape(
+      single,
+      { liveThreads: () => Array.from({ length: 12 }, () => 'thread') },
+      false,
+    );
+    expect(shape.perThread).toBe(true);
+    expect(ids(shape)).toEqual(['memory-usage', 'heap-usage']);
+    expect(shape.context?.()).toEqual({ threadCount: 12 });
+  });
+
+  it('對話行程：只有 heap 來源（cgroup 前台已經講了），per-thread，不寫現況', () => {
+    const shape = pressureServeShape(single, undefined, true);
+    expect(shape.perThread).toBe(true);
+    expect(ids(shape)).toEqual(['heap-usage']);
+    expect(shape.context).toBeUndefined();
   });
 });
