@@ -165,6 +165,26 @@ describe('recordHooks：每一個接法都攔得到', () => {
     expect(await problems(passed, manifest, { samples })).toEqual([]);
   });
 
+  it('thread:tools/execute：每個樣本各驗各的，第二個樣本交回第一次的結果不合', async () => {
+    const manifest = declaring('thread:tools/execute');
+    const samples = {
+      'thread:tools/execute': [
+        [call, outcomeNext],
+        [call, outcomeNext],
+      ],
+    };
+    let first: unknown;
+    const replay = thread((one) =>
+      one.on('tools/execute', async (_exec: unknown, nextOutcome: unknown) => {
+        first ??= await (nextOutcome as () => Promise<unknown>)();
+        return first;
+      }),
+    );
+    expect(await problems(replay, manifest, { samples })).toEqual([
+      'thread:tools/execute 交回的不是 next() 交出去的那一個',
+    ]);
+  });
+
   it('攔下之後 handle 原本的方法照叫', () => {
     const { handles, originals } = setup();
     handles.agentLoop.preStep('probe', noop);

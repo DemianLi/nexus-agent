@@ -336,7 +336,7 @@ K5 的單一入口拆成下面幾張新內核卡（寫這份文件時 `apply_dif
 
 | 項目 | 型別 | 執行期驗證 | CI | 列 |
 | --- | --- | --- | --- | --- |
-| 貢獻進對話的步驟與 hook | `HOOKS`（zod，`harness/packages/nexus-sdk/src/hooks.ts`）是唯一來源，TS 型別由推導得到，不跑 codegen；Rust 不讀 hook 的值，不產生 Rust 型別 | Rust 在橋口以嚴格解析驗證，不合回 `ContractMismatch` 進 K17 | codegen 產物與 manifest 的 diff；一致性套件對每顆插件的 hook 輸出做驗證 | B9、C10 |
+| 貢獻進對話的步驟與 hook | `HOOKS`（zod，`harness/packages/nexus-sdk/src/hooks.ts`）是 hook 輸入輸出 schema 的唯一來源；閘門規則的四個型別與 `thread:tools/execute` 的不透明值型別由它推導，不跑 codegen，其餘手寫的決定型別（`ToolGateDecision`、`PreToolDecision`）還沒接上（#4184）；Rust 不讀 hook 的值，不產生 Rust 型別 | Rust 在橋口以嚴格解析驗證，不合回 `ContractMismatch` 進 K17 | codegen 產物與 manifest 的 diff；一致性套件對每顆插件的 hook 輸出做驗證 | B9、C10 |
 | 服務 | 鍵＝介面 id＋版本，由 manifest 定義、codegen 產生；介面 schema 雜湊跟著鍵走 | 綁定時比版本與雜湊，同版號不同雜湊拒絕；不帶任意檢查回呼，只留宣告式版本範圍 | 驗證函式（#3382 的 B18）查接不上的 inject | B10、B3 |
 | 行程內事件 | 事件型別寫在 manifest，帶 schema 雜湊與固定派發模式 | 動態 `on()` 只能訂閱宣告過的事件；Rust 送出前評估篩選 | `event-table.test.ts` 改成讀 manifest：每個事件有型別、模式、派發者 | C1、C3 |
 | manifest `capabilities` | 保留，改成宣告式能力授權；今天的 `readonly string[]`（`manifest.ts:77`，zod `:146`）換成有結構的授權項 | Rust 綁定時檢查；被拒進稽核；授權帶宣告式綁定參數；父只能委派縮小的 handle；能力不在握手協商 | 驗證函式查缺授權與放大委派 | B3、B4、B6、C19 |

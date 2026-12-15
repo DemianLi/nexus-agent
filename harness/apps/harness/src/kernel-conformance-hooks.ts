@@ -161,8 +161,7 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
           continue;
         }
         const fromNext = OPAQUE_FROM_NEXT.has(name as HookName);
-        const outcomes = new Set<unknown>();
-        const check = (given: unknown): void => {
+        const check = (given: unknown, outcomes: ReadonlySet<unknown>): void => {
           if (fromNext && !outcomes.has(given)) {
             problems.push(`${name} 交回的不是 next() 交出去的那一個`);
             accounted.add(name);
@@ -177,7 +176,7 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
           }
         };
         if ('value' in entry) {
-          check(entry.value);
+          check(entry.value, new Set());
           continue;
         }
         for (const args of fixtures.samples?.[name] ?? []) {
@@ -187,6 +186,7 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
             accounted.add(name);
             continue;
           }
+          const outcomes = new Set<unknown>();
           try {
             const given = fromNext
               ? args.map((arg, index) =>
@@ -199,7 +199,7 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
                     : arg,
                 )
               : args;
-            check(await entry.callback(...given));
+            check(await entry.callback(...given), outcomes);
           } catch (error) {
             problems.push(`${name} 的回呼拋錯：${errorMessage(error)}`);
             accounted.add(name);

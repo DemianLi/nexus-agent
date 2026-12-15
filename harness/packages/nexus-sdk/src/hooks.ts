@@ -35,7 +35,8 @@ export interface HookContract {
 /** 不交值的接法的輸出：只能是 `undefined`。套件據此分辨「要量到一個值」與「只量沒回東西」。 */
 export const NO_VALUE: z.ZodType = z.void();
 
-type ReadonlyDeep<T> = T extends readonly (infer U)[]
+/** 把推導出來的型別每一層都改成唯讀，對齊對外的公開型別。 */
+export type ReadonlyDeep<T> = T extends readonly (infer U)[]
   ? readonly ReadonlyDeep<U>[]
   : T extends object
     ? { readonly [K in keyof T]: ReadonlyDeep<T[K]> }
@@ -102,13 +103,21 @@ const gateRule = z.discriminatedUnion('decision', [
   }),
 ]);
 
-/** 閘門規則比哪些呼叫。型別由 `gateMatch` 推導（唯讀）。 */
+/**
+ * 一條閘門規則比哪些呼叫（`2.12.0` 起）。比的是工具名與登記那個工具的插件（`owner`），不看參數。型別由 `gateMatch` 推導（唯讀）。
+ */
 export type ToolGateMatch = ReadonlyDeep<z.output<typeof gateMatch>>;
 
-/** 理由裡的一段。型別由 `reasonPart` 推導（唯讀）。 */
+/**
+ * 理由裡的一段：字面文字，或代進這次呼叫的工具名（`name`）、工具名扣掉比對到的前綴（`after-prefix`，只有 `prefix` 比對能用）。
+ * 型別由 `reasonPart` 推導（唯讀）。
+ */
 export type ToolGateReasonPart = ReadonlyDeep<z.output<typeof reasonPart>>;
 
-/** 一條閘門規則。型別由 `gateRule` 推導（唯讀）。 */
+/**
+ * 一條閘門規則（`2.12.0` 起）。`pass` 是這位閘門不表態、交給下一位；規則沒有 `allow`，所以不能讓結果更寬。
+ * 型別由 `gateRule` 推導（唯讀）。
+ */
 export type ToolGateRule = ReadonlyDeep<z.output<typeof gateRule>>;
 
 const gateRuleSet = z.strictObject({
@@ -116,7 +125,11 @@ const gateRuleSet = z.strictObject({
   tightenOnly: z.boolean().optional(),
 });
 
-/** 一位宣告式的核准閘門：`tools:gateRules` 的輸出。型別由 `gateRuleSet` 推導（唯讀）。 */
+/**
+ * 一位宣告式的核准閘門（`2.12.0` 起）：一組有序的規則，第一條比到的決定這一位的答案，都沒比到等於 `pass`。登記的是資料，不是函式。
+ * `tightenOnly` 為 `true` 時這一位不短路後面的閘門：後面照跑，兩邊取較嚴的（deny > ask > allow），一樣嚴取後面的；
+ * 組合模式的葉子登記的一律是 `true`。型別由 `gateRuleSet` 推導（唯讀）。
+ */
 export type ToolGateRuleSet = ReadonlyDeep<z.output<typeof gateRuleSet>>;
 
 const gateListener = {

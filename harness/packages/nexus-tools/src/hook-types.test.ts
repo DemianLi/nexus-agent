@@ -1,4 +1,4 @@
-import type { HookOutput } from '@nexus/sdk';
+import type { HookOutput, ReadonlyDeep } from '@nexus/sdk';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import type {
@@ -13,6 +13,7 @@ type FromHooks = HookOutput<'tools:gateRules'>;
 
 describe('閘門規則型別由 HOOKS 推導', () => {
   it('HOOKS 推導的輸出放得進公開型別，公開型別的各層跟輸出一一對上', () => {
+    expectTypeOf<ToolGateRuleSet>().toEqualTypeOf<ReadonlyDeep<FromHooks>>();
     expectTypeOf<FromHooks>().toExtend<ToolGateRuleSet>();
     expectTypeOf<ToolGateRuleSet['rules'][number]>().toEqualTypeOf<ToolGateRule>();
     expectTypeOf<ToolGateRule['match']>().toEqualTypeOf<ToolGateMatch>();
@@ -26,6 +27,26 @@ describe('閘門規則型別由 HOOKS 推導', () => {
       FromHooks['rules'][number]['decision']
     >();
     expectTypeOf<ToolGateRuleSet['tightenOnly']>().toEqualTypeOf<FromHooks['tightenOnly']>();
+    expect(true).toBe(true);
+  });
+
+  it('對外的形狀釘死：HOOKS 多或少一個欄位、一種 kind，這裡就紅', () => {
+    type Decision<R> =
+      | { readonly match: Match; readonly decision: 'pass' }
+      | { readonly match: Match; readonly decision: 'ask' | 'deny'; readonly reason: readonly R[] };
+    type Match =
+      | { readonly kind: 'names'; readonly names: readonly string[] }
+      | { readonly kind: 'prefix'; readonly prefix: string }
+      | { readonly kind: 'owner'; readonly owner: string }
+      | { readonly kind: 'any' };
+    type Part = string | { readonly slot: 'name' | 'after-prefix' };
+    expectTypeOf<ToolGateMatch>().toEqualTypeOf<Match>();
+    expectTypeOf<ToolGateReasonPart>().toEqualTypeOf<Part>();
+    expectTypeOf<ToolGateRule>().toEqualTypeOf<Decision<Part>>();
+    expectTypeOf<ToolGateRuleSet>().toEqualTypeOf<{
+      readonly rules: readonly Decision<Part>[];
+      readonly tightenOnly?: boolean | undefined;
+    }>();
     expect(true).toBe(true);
   });
 
