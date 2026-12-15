@@ -427,25 +427,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "@langchain/protocol",
-      "kind": "external",
-      "ships": true,
-      "uses": [
-        {
-          "manifest": "harness/packages/nexus-wire/package.json",
-          "section": "dependencies"
-        }
-      ],
-      "version": "0.0.18",
-      "license": "MIT",
-      "repository": null,
-      "owner": "LangChain, Inc.",
-      "owner_source": "安裝版 package.json 沒有 repository 欄位；LICENSE 第 3 行寫 Copyright (c) 2026 LangChain, Inc.，README 指向 github.com/langchain-ai/agent-protocol",
-      "author": null,
-      "status": "查到"
-    },
-    {
-      "ecosystem": "npm",
       "name": "@modelcontextprotocol/client",
       "kind": "external",
       "ships": true,

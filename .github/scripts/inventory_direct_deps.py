@@ -30,12 +30,6 @@ VENDORED = {
     '@nexus/cordis-plugin-include': '@cordisjs/plugin-include',
     '@nexus/cordis-plugin-logger-console': '@cordisjs/plugin-logger-console',
 }
-OWNER_OVERRIDE = {
-    ('npm', '@langchain/protocol'): (
-        'LangChain, Inc.',
-        '安裝版 package.json 沒有 repository 欄位；LICENSE 第 3 行寫 Copyright (c) 2026 LangChain, Inc.，README 指向 github.com/langchain-ai/agent-protocol',
-    ),
-}
 
 
 def tracked(globs: tuple[str, ...]) -> list[Path]:
@@ -134,8 +128,6 @@ def entry_npm(name: str, uses: list[dict]) -> dict:
     row.update(version=meta.get('version'), license=meta.get('license'), repository=repo, author=clean_author(author))
     if (owner := github_owner(repo)):
         row.update(owner=owner, owner_source='安裝版 package.json 的 repository 欄位')
-    elif ('npm', name) in OWNER_OVERRIDE:
-        row['owner'], row['owner_source'] = OWNER_OVERRIDE[('npm', name)]
     return row
 
 

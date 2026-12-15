@@ -18,11 +18,10 @@
 - 範圍照卡：`harness/apps/*`、`harness/packages/*`、`harness/vendor/*` 的 `package.json`（49 個），加上 `harness/native/sandbox-spawner/Cargo.toml` 與 `host/Cargo.toml`。`web/` 不在這張卡的範圍（它的相依已列在 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md)）；`@nexus/web` 與其餘 `@nexus/*` 是 repo 自己的 workspace 套件，只記名字在 `workspace_packages`（50 個，含 `web`）。
 - 「出貨」= `dependencies`、`peerDependencies`、`optionalDependencies`（npm）與 `[dependencies]`、`[build-dependencies]`（cargo）；只在 `devDependencies`、`[dev-dependencies]` 的標「不出貨」。這是照卡第 1 項的字面；哪些 `apps/*` 實際進 `pnpm deploy` 的產物沒有另外核。
 - 「所屬」= 這個套件發布的 `package.json`（crate 是 `Cargo.toml`）的 `repository` 欄位指到的 GitHub 擁有者（登入名），不是推論出的公司或個人身分；套件自己寫的 `author` 另列一欄。一個 GitHub 登入名是組織或個人、背後的公司登記，這一份沒有查（那需要連線讀公開頁面），要判所屬的政策（#3024〈範圍〉的所有權判準）時由人對照。
-- 一個例外：`@langchain/protocol` 的發布版沒有 `repository` 欄位，所屬取自它的 `LICENSE` 第 3 行 `Copyright (c) 2026 LangChain, Inc.`（README 指向 `github.com/langchain-ai/agent-protocol`）。
 - 「未知」：這一版沒有任何一列是未知（`direct-deps.json` 的 `status` 全是「查到」）。`--check` 保證每列要不是有 `owner` 與 `owner_source`，就是標「未知」而且 `owner` 為空。
 
 <!-- direct-deps:counts:begin -->
-數字：npm 出貨且非 `@nexus/*` 的外部套件 30 個；只在開發用的 17 個；vendor 進來的 `@nexus/cordis*` 4 個；Rust 8 個；`direct-deps.json` 共 59 列。
+數字：npm 出貨且非 `@nexus/*` 的外部套件 29 個；只在開發用的 17 個；vendor 進來的 `@nexus/cordis*` 4 個；Rust 8 個；`direct-deps.json` 共 58 列。
 <!-- direct-deps:counts:end -->
 
 「解析版本」是這份基準的 `node_modules` 裡該 manifest 實際解到的版本（兩個版本都裝時各取自己解到的）；`--check` 不比版本範圍與解析版本，只比相依名字、所在 manifest 與段落。
@@ -38,7 +37,6 @@
 | `@langchain/langgraph-checkpoint` | 1.1.5 | MIT | langchain-ai | LangChain |
 | `@langchain/langgraph-sdk` | 1.9.31 | MIT | langchain-ai | — |
 | `@langchain/openai` | 1.5.10 | MIT | langchain-ai | LangChain |
-| `@langchain/protocol` | 0.0.18 | MIT | LangChain, Inc. | — |
 | `@modelcontextprotocol/client` | 2.3.1 | Apache-2.0 | modelcontextprotocol | Anthropic, PBC |
 | `@opentelemetry/api-logs` | 0.221.0 | Apache-2.0 | open-telemetry | OpenTelemetry Authors |
 | `@opentelemetry/exporter-logs-otlp-http` | 0.221.0 | Apache-2.0 | open-telemetry | OpenTelemetry Authors |

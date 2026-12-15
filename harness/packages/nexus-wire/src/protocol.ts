@@ -1,17 +1,13 @@
 /**
  * 這條線上的協定詞彙。
  *
- * **大半不是我們發明的。** 命令、回應、channel 名、SSE 的 route、HITL 的兩個 method 都出自
- * `@langchain/protocol` —— 它是 `@langchain/langgraph` 與 `@langchain/langgraph-sdk`
- * 的直接相依，早就在 `node_modules` 裡。本檔把採納的那一小塊挑出來、
+ * **大半不是我們發明的。** 命令、回應、channel 名、SSE 的 route、HITL 的兩個 method 都照
+ * `@langchain/protocol@0.0.18` 的拼法，型別是自己寫的、不 import 它：命令與回應的信封在 `envelope.ts`，
+ * 上行的結果在 `uplink-results.ts`。本檔把採納的那一小塊挑出來、
  * 釘住 route 的拼法、宣告 channel 白名單。理由與未採納清單見開發計劃第 7 節決策 6。
  *
  * **下行的信封（{@link Event}）與開下行的請求（{@link EventStreamRequest}）是自己的**：四個核心 channel 的形狀宣告在
  * `channel-schema.ts`（[#3336](https://github.com/DemianLi/nexus-agent/issues/3336)），`custom` 的在 `custom-frame.ts`。
- *
- * `@langchain/protocol` 的 `exports` 把 `types` 與 `default` 都指向未編譯的
- * `protocol.ts`，**所以整個 repo 只能 `import type`**；一旦出現值層 import，
- * plain node 那條路會當場爆。
  */
 
 import type {

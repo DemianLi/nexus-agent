@@ -105,10 +105,7 @@ export function isReviewedNonPermissive(name: string, license: string): boolean 
 }
 
 /** store 答不出來時的補值。每一條寫為什麼。 */
-const OVERRIDES: Record<string, { license?: string; repo?: string }> = {
-  // 發布的 manifest 沒有 repository 也沒有 homepage（0.0.18），照 dsh `:89-90` 對 node-addon-require-builtin 的做法指 npm 頁面。
-  '@langchain/protocol': { repo: 'https://www.npmjs.com/package/@langchain/protocol' },
-};
+const OVERRIDES: Record<string, { license?: string; repo?: string }> = {};
 
 export interface Manifest {
   name?: string;
