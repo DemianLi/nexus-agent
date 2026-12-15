@@ -343,7 +343,7 @@ impl HostLink {
     /// 斷掉現在這條、排下一次重連。連上過的那一條斷掉，退避從起點算。
     fn drop_link(&mut self, why: String, now: Instant) {
         if self.is_up() {
-            if !cfg!(test) {
+            if !cfg!(test) && std::env::var_os("NEXUS_AGENT_HOME").is_some() {
                 std::process::exit(1);
             }
             self.backoff = BACKOFF_START;
