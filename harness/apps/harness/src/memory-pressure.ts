@@ -202,15 +202,20 @@ function contextSentence(read: () => PressureContext): string {
 
 /**
  * 這個 serve 的行程模型與它的現況讀法。`single` 數自己行程裡的 thread、有 `maxThreads` 這個上限；
- * `per-thread` 的前台自己沒有 thread，數的是監督行程講過還活著的對話行程，也沒有上限。
+ * `per-thread` 的前台自己沒有 thread，數的是監督行程講過還活著的對話行程，不帶上限（名額在監督行程，不吃 `maxThreads`）。
+ * `per-thread` 的對話行程不警告：量的 cgroup 是同一個，前台已經講了，每個對話行程再講一次只會重複。
  *
  * @param single - `single` 的現況：自己行程裡的 thread 數與 `maxThreads`。
  * @param front - `per-thread` 前台的監督行程（問得到活著的對話行程）；不是前台就不給。
+ * @param conversation - 這是 `per-thread` 的對話行程。
+ * @returns 對話行程回 `undefined`（不建警告判斷）；其餘回 {@link createMemoryPressureWatch} 要的現況。
  */
 export function pressureServeShape(
   single: { readonly threadCount: () => number; readonly maxThreads: number },
   front: { readonly liveThreads: () => readonly unknown[] } | undefined,
-): Pick<MemoryPressureWatchOptions, 'context' | 'perThread'> {
+  conversation: boolean,
+): Pick<MemoryPressureWatchOptions, 'context' | 'perThread'> | undefined {
+  if (conversation) return undefined;
   if (front !== undefined) {
     return { perThread: true, context: () => ({ threadCount: front.liveThreads().length }) };
   }

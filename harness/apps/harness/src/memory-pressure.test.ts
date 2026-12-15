@@ -587,16 +587,22 @@ describe('pressureServeShape：行程模型決定現況怎麼讀', () => {
   const single = { threadCount: () => 7, maxThreads: 500 };
 
   it('不是前台：single，數自己的 thread、帶 maxThreads', () => {
-    const shape = pressureServeShape(single, undefined);
+    const shape = pressureServeShape(single, undefined, false)!;
     expect(shape.perThread).toBe(false);
     expect(shape.context()).toEqual({ threadCount: 7, maxThreads: 500 });
   });
 
   it('前台：per-thread，數監督行程的活行程、沒有 maxThreads', () => {
-    const shape = pressureServeShape(single, {
-      liveThreads: () => Array.from({ length: 12 }, () => 'thread'),
-    });
+    const shape = pressureServeShape(
+      single,
+      { liveThreads: () => Array.from({ length: 12 }, () => 'thread') },
+      false,
+    )!;
     expect(shape.perThread).toBe(true);
     expect(shape.context()).toEqual({ threadCount: 12 });
+  });
+
+  it('per-thread 的對話行程：不建警告判斷，不論有沒有前台的監督行程', () => {
+    expect(pressureServeShape(single, undefined, true)).toBeUndefined();
   });
 });

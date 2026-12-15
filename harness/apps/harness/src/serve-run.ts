@@ -2713,6 +2713,11 @@ async function startServer(
           });
 
   // 記憶體量具：放在所有起動披露之後，讓第一行讀數是 serve 全部起來之後的樣子。關著（預設）就一個字都不印、不建計時器。
+  const pressureShape = pressureServeShape(
+    { threadCount: () => handler.threadCount(), maxThreads: threadCapacity.maxThreads },
+    front?.supervisor,
+    options.conversation !== undefined,
+  );
   const memoryGauge =
     memoryGaugeConfig.reportIntervalMs === 0
       ? undefined
@@ -2722,14 +2727,13 @@ async function startServer(
           warn,
           ...(options.memoryGaugeDeps === undefined ? {} : { deps: options.memoryGaugeDeps }),
           // 用量警告（保險絲第 0 級）：跟著取樣開關走，取樣關著這一整段不建。
-          onReading: createMemoryPressureWatch({
-            thresholdPercent: memoryGaugeConfig.warnAtPercent,
-            sources: [memoryUsageSource, heapUsageSource],
-            ...pressureServeShape(
-              { threadCount: () => handler.threadCount(), maxThreads: threadCapacity.maxThreads },
-              front?.supervisor,
-            ),
-          }).observe,
+          ...(pressureShape !== undefined && {
+            onReading: createMemoryPressureWatch({
+              thresholdPercent: memoryGaugeConfig.warnAtPercent,
+              sources: [memoryUsageSource, heapUsageSource],
+              ...pressureShape,
+            }).observe,
+          }),
         });
 
   // **每一步各自接住，全部跑完才拋**：`servedHandler.close()` 會拒絕（thread 收尾失敗），

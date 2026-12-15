@@ -1,7 +1,7 @@
 # 受管憑證檔的契約
 
 `<home>/.credentials.yaml` 的現有行為（[#2666](https://github.com/DemianLi/nexus-agent/issues/2666)），寫給要讀這份檔的實作者：今天的 TS 解析器，
-以及 [#2570](https://github.com/DemianLi/nexus-agent/issues/2570) 加進 Rust 宿主的解析器（組合模式下，宿主每次代入 MCP 憑證都讀它，`harness/native/sandbox-spawner/host/src/mcp/service.rs:248-252`）。管理者要知道的事（放哪裡、`chmod 600`、
+以及 [#2570](https://github.com/DemianLi/nexus-agent/issues/2570) 加進 Rust 宿主的解析器（組合模式下，宿主每次代入 MCP 憑證都先查它，`harness/native/sandbox-spawner/host/src/mcp/service.rs:248-252`）。管理者要知道的事（放哪裡、`chmod 600`、
 四層找值的順序、從舊版遷移、MCP 那一列怎麼引用）在 [`operations.md`](operations.md)〈金鑰放哪裡〉與〈MCP server 要的憑證〉，這裡不重寫。
 
 格式在 [#1961](https://github.com/DemianLi/nexus-agent/issues/1961) 對齊 dsh，釘在 v1。本文件只記錄現況，不重新設計；
@@ -268,8 +268,8 @@ nexus 不寫這份檔：沒有設定頁，由管理者手動編輯。`harness/ap
 
 - `store: false` 時完全不碰這份檔：不 `stat`、不讀、不檢查，壞掉的檔也不擋（`:525`、`:542`）。
 - serve 帶 `--live` 時起動就完整檢查一次（`live-model.ts:2367-2368`，`loadLiveLaunchEnv` 建好服務就 `check()`），壞了起不來。沒帶 `--live` 時起動不檢查，
-  MCP 那一列引用憑證、連線時才讀；這是 TS 那側的行為：從沒讀成功過就壞了，只讓引用它的那幾列連不上（`serve-run.ts:1130-1139`）。
-  組合模式下代入在宿主，不照這一條：宿主每次代入都先查受管檔（`host/src/mcp/service.rs:248-252`），從沒讀成功過就壞了（權限不對或格式錯；檔案不存在不算壞），
+  MCP 那一列引用憑證、連線時才讀；這是 TS 那側的行為：從沒讀成功過就壞了，只讓引用它的那幾列連不上（`serve-run.ts:1134-1140`；沒引用憑證的列在 `harness/packages/nexus-mcp-pool/src/credentials.ts:80-84` 就回去了，不碰受管檔）。
+  組合模式下代入在宿主，不照這一條：宿主每次代入都先查受管檔（`host/src/mcp/service.rs:248-252`），從沒讀成功過就壞了（權限不對、讀不了或格式錯；檔案不存在不算壞），
   沒引用憑證的列也一起連不上（見 [`operations.md`](operations.md)〈MCP server 要的憑證〉）。
 
 測試：`credentials.test.ts`「一次性入口（CLI、eval，不掛受管檔）……」那組；`mcp-credentials-wire.test.ts` 的 runCli、runServe 兩組。
