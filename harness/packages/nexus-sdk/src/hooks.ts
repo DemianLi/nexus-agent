@@ -35,6 +35,22 @@ export interface HookContract {
 /** 不交值的接法的輸出：只能是 `undefined`。套件據此分辨「要量到一個值」與「只量沒回東西」。 */
 export const NO_VALUE: z.ZodType = z.void();
 
+type ReadonlyDeep<T> = T extends readonly (infer U)[]
+  ? readonly ReadonlyDeep<U>[]
+  : T extends object
+    ? { readonly [K in keyof T]: ReadonlyDeep<T[K]> }
+    : T;
+
+declare const toolExecuteOutcome: unique symbol;
+
+/**
+ * `thread:tools/execute` 的 `next()` 交回的結果。**不透明**：監聽者只能把 `next()` 交回的那一份原樣交出去，
+ * 造不出、也換不了一個結果。執行期只驗交回的是不是 `next()` 交出去的那一個（同一個參照），不驗形狀。
+ */
+export interface ToolExecuteOutcome {
+  readonly [toolExecuteOutcome]: never;
+}
+
 const isObject = (value: unknown): boolean =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -85,6 +101,23 @@ const gateRule = z.discriminatedUnion('decision', [
     reason: z.array(reasonPart),
   }),
 ]);
+
+/** 閘門規則比哪些呼叫。型別由 `gateMatch` 推導（唯讀）。 */
+export type ToolGateMatch = ReadonlyDeep<z.output<typeof gateMatch>>;
+
+/** 理由裡的一段。型別由 `reasonPart` 推導（唯讀）。 */
+export type ToolGateReasonPart = ReadonlyDeep<z.output<typeof reasonPart>>;
+
+/** 一條閘門規則。型別由 `gateRule` 推導（唯讀）。 */
+export type ToolGateRule = ReadonlyDeep<z.output<typeof gateRule>>;
+
+const gateRuleSet = z.strictObject({
+  rules: z.array(gateRule),
+  tightenOnly: z.boolean().optional(),
+});
+
+/** 一位宣告式的核准閘門：`tools:gateRules` 的輸出。型別由 `gateRuleSet` 推導（唯讀）。 */
+export type ToolGateRuleSet = ReadonlyDeep<z.output<typeof gateRuleSet>>;
 
 const gateListener = {
   input: z.tuple([
@@ -139,7 +172,10 @@ export const HOOKS = {
     output: NO_VALUE,
   },
   // 交回的是宿主造的不透明值（`ToolExecuteOutcome`），插件造不出來，只能把 `next()` 的那一個交回。
-  'thread:tools/execute': { input: z.tuple([toolCall, callable]), output: object },
+  'thread:tools/execute': {
+    input: z.tuple([toolCall, callable]),
+    output: z.custom<ToolExecuteOutcome>(),
+  },
   'thread:section': {
     input: z.tuple([z.looseObject({ call: z.unknown() })]),
     output: z.string(),
@@ -153,7 +189,7 @@ export const HOOKS = {
   'thread:gate': gateListener,
   'tools:gateRules': {
     input: z.tuple([]),
-    output: z.strictObject({ rules: z.array(gateRule), tightenOnly: z.boolean().optional() }),
+    output: gateRuleSet,
   },
   'tools/pre-execute': {
     input: z.tuple([toolCall, callable]),
@@ -181,6 +217,9 @@ export const HOOKS = {
 
 /** 有 schema 的接法。 */
 export type HookName = keyof typeof HOOKS;
+
+/** 某個接法的輸出，由 `HOOKS` 推導。 */
+export type HookOutput<N extends HookName> = z.output<(typeof HOOKS)[N]['output']>;
 
 /** 挑出一顆插件用到的那幾種，直接放進 manifest 的 `hooks`。 */
 export function defineHooks<const N extends HookName>(

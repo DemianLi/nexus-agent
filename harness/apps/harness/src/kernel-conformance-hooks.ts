@@ -1,5 +1,5 @@
 import { HOOKS, NO_VALUE } from '@nexus/sdk';
-import type { HookContract, Manifest } from '@nexus/sdk';
+import type { HookContract, HookName, HookOutput, Manifest } from '@nexus/sdk';
 
 import { errorMessage } from './error-message.js';
 import type { HandleFactory } from './kernel-leaf.js';
@@ -29,6 +29,9 @@ export interface HookRecorder {
 
 const noop = (): void => undefined;
 
+/** 輸出是宿主造的不透明值、只能把 `next()` 交出的那一個交回的接法：執行期驗同一個參照，不驗形狀。 */
+const OPAQUE_FROM_NEXT: ReadonlySet<HookName> = new Set<HookName>(['thread:tools/execute']);
+
 function isValue(value: unknown): boolean {
   if (value === undefined || value === '') return false;
   return !(Array.isArray(value) && value.length === 0);
@@ -53,20 +56,24 @@ function intercept(handle: unknown, taps: Readonly<Record<string, Callback>>): u
 export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): HookRecorder {
   const seen: Seen[] = [];
   const sources: ThreadSource[] = [];
-  const callback = (name: string, fn: unknown): void => {
+  const callback = (name: HookName, fn: unknown): void => {
     seen.push({ name, callback: fn as Callback });
   };
-  const value = (name: string, given: unknown): void => {
+  /** 事件名由插件給，可以是 `HOOKS` 沒有的名字：沒宣告的由 `verify` 指名。 */
+  const callbackNamedByPlugin = (name: string, fn: unknown): void => {
+    seen.push({ name, callback: fn as Callback });
+  };
+  const value = <N extends HookName>(name: N, given: HookOutput<N>): void => {
     seen.push({ name, value: given });
   };
 
   const taps: Readonly<Record<string, Readonly<Record<string, Callback>>>> = {
     agentLoop: { preStep: (_name, listener) => callback('agentLoop/preStep', listener) },
-    events: { on: (name, listener) => callback(String(name), listener) },
+    events: { on: (name, listener) => callbackNamedByPlugin(String(name), listener) },
     tools: {
       onResult: (listener) => callback('tools:onResult', listener),
       gate: (listener) => callback('tools:gate', listener),
-      gateRules: (rules) => value('tools:gateRules', rules),
+      gateRules: (rules) => value('tools:gateRules', rules as HookOutput<'tools:gateRules'>),
       threadSource: (source) => {
         sources.push(source as ThreadSource);
       },
@@ -95,7 +102,7 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
         return noop;
       },
       gateRules: (rules: unknown) => {
-        value('tools:gateRules', rules);
+        value('tools:gateRules', rules as HookOutput<'tools:gateRules'>);
         return noop;
       },
       admit: (admission: { admits(name: string): unknown }) => {
@@ -104,11 +111,11 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
       },
       section: (section: { text: unknown }) => {
         if (typeof section.text === 'function') callback('thread:section', section.text);
-        else value('thread:section', section.text);
+        else value('thread:section', section.text as string);
         return noop;
       },
       on: (event: string, listener: unknown) => {
-        callback(`thread:${event}`, listener);
+        callbackNamedByPlugin(`thread:${event}`, listener);
         return noop;
       },
       join: (participant: (subject: unknown) => unknown) => {
@@ -153,7 +160,14 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
           problems.push(`接了 manifest.hooks 沒宣告的 ${name}`);
           continue;
         }
+        const fromNext = OPAQUE_FROM_NEXT.has(name as HookName);
+        const outcomes = new Set<unknown>();
         const check = (given: unknown): void => {
+          if (fromNext && !outcomes.has(given)) {
+            problems.push(`${name} 交回的不是 next() 交出去的那一個`);
+            accounted.add(name);
+            return;
+          }
           const parsed = contract.output.safeParse(given);
           if (!parsed.success) {
             problems.push(`${name} 交出的值不合輸出 schema：${parsed.error.message}`);
@@ -174,7 +188,18 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
             continue;
           }
           try {
-            check(await entry.callback(...args));
+            const given = fromNext
+              ? args.map((arg, index) =>
+                  index === 1 && typeof arg === 'function'
+                    ? async (...rest: unknown[]) => {
+                        const outcome: unknown = await (arg as Callback)(...rest);
+                        outcomes.add(outcome);
+                        return outcome;
+                      }
+                    : arg,
+                )
+              : args;
+            check(await entry.callback(...given));
           } catch (error) {
             problems.push(`${name} 的回呼拋錯：${errorMessage(error)}`);
             accounted.add(name);

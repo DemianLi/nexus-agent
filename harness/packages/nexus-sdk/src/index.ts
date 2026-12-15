@@ -31,7 +31,16 @@ export type {
 } from './manifest.js';
 
 export { HOOKS, NO_VALUE, defineHooks } from './hooks.js';
-export type { HookContract, HookName } from './hooks.js';
+export type {
+  HookContract,
+  HookName,
+  HookOutput,
+  ToolExecuteOutcome,
+  ToolGateMatch,
+  ToolGateReasonPart,
+  ToolGateRule,
+  ToolGateRuleSet,
+} from './hooks.js';
 
 export { defineToken, injectOf, need, optionalService, service } from './token.js';
 export type { Need, ServiceToken } from './token.js';

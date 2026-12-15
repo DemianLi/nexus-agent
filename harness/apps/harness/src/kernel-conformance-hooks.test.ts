@@ -74,6 +74,9 @@ async function problems(
 const signal = new AbortController().signal;
 const call = { name: 'probe', callId: 'c1', args: {} };
 const next = () => undefined;
+const callNext = (_exec: unknown, nextOutcome: unknown): unknown =>
+  (nextOutcome as () => unknown)();
+const outcomeNext = async () => ({});
 const gateArgs = [{ name: 'probe', args: {} }, next];
 const stepArgs = [[], { configurable: {} }];
 const payload = { step: 0, signal };
@@ -103,7 +106,7 @@ const everySurface = (handles: Handles): void => {
     one.admit({ admits: () => true });
     one.section({ text: () => '段落' });
     one.on('agent/pre-step', noop);
-    one.on('tools/execute', () => ({}));
+    one.on('tools/execute', callNext);
   });
 };
 
@@ -146,9 +149,20 @@ describe('recordHooks：每一個接法都攔得到', () => {
       'thread:admit': [['probe']],
       'thread:section': [[{ call: {} }]],
       'thread:agent/pre-step': [[payload]],
-      'thread:tools/execute': [[call, next]],
+      'thread:tools/execute': [[call, outcomeNext]],
     };
     expect(await problems(everySurface, manifest, { samples })).toEqual([]);
+  });
+
+  it('thread:tools/execute：交回別的物件不合，交回 next() 的那一個才合', async () => {
+    const manifest = declaring('thread:tools/execute');
+    const samples = { 'thread:tools/execute': [[call, outcomeNext]] };
+    const swapped = thread((one) => one.on('tools/execute', () => ({})));
+    const passed = thread((one) => one.on('tools/execute', callNext));
+    expect(await problems(swapped, manifest, { samples })).toEqual([
+      'thread:tools/execute 交回的不是 next() 交出去的那一個',
+    ]);
+    expect(await problems(passed, manifest, { samples })).toEqual([]);
   });
 
   it('攔下之後 handle 原本的方法照叫', () => {
