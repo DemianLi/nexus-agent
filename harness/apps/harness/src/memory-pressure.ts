@@ -184,7 +184,8 @@ interface SourceState {
   high: boolean;
 }
 
-const SINGLE_NEXT_STEP = '調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）';
+const SINGLE_NEXT_STEP =
+  '調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）';
 const PER_THREAD_NEXT_STEP =
   '縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads';
 
@@ -197,6 +198,26 @@ function contextSentence(read: () => PressureContext): string {
   }
   const limit = context.maxThreads === undefined ? '' : `（上限 ${String(context.maxThreads)}）`;
   return `serve 現在有 ${String(context.threadCount)} 條 thread${limit}。`;
+}
+
+/**
+ * 這個 serve 的行程模型與它的現況讀法。`single` 數自己行程裡的 thread、有 `maxThreads` 這個上限；
+ * `per-thread` 的前台自己沒有 thread，數的是監督行程講過還活著的對話行程，也沒有上限。
+ *
+ * @param single - `single` 的現況：自己行程裡的 thread 數與 `maxThreads`。
+ * @param front - `per-thread` 前台的監督行程（問得到活著的對話行程）；不是前台就不給。
+ */
+export function pressureServeShape(
+  single: { readonly threadCount: () => number; readonly maxThreads: number },
+  front: { readonly liveThreads: () => readonly unknown[] } | undefined,
+): Pick<MemoryPressureWatchOptions, 'context' | 'perThread'> {
+  if (front !== undefined) {
+    return { perThread: true, context: () => ({ threadCount: front.liveThreads().length }) };
+  }
+  return {
+    perThread: false,
+    context: () => ({ threadCount: single.threadCount(), maxThreads: single.maxThreads }),
+  };
 }
 
 /**

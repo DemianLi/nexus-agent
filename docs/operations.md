@@ -3594,7 +3594,7 @@ thread 的第一句打了字的話開跑、主回覆的第一次模型呼叫送�
   - **警告長這樣**（固定前綴 `[記憶體]`，只寫 serve 日誌；下一步照行程模型分兩種，`memory-pressure.ts` 的 `SINGLE_NEXT_STEP`／`PER_THREAD_NEXT_STEP`）：
     - `single`：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread（上限 500）。下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；門檻是 memory-gauge 那一列的 warnAtPercent。`
     - `per-thread`（出貨）：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread。下一步：縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads；門檻是 memory-gauge 那一列的 warnAtPercent。`
-      量具跑在前台行程。現在幾條 thread 數的是監督行程講過還活著的對話行程（`serve-run.ts:2728-2732`，與 `opsMetrics` 的 `:1782` 同一個來源），不寫「上限」：`maxThreads` 在 `per-thread` 下不管用。V8 heap 那一行量的是前台自己的 heap，縮短閒置逐出不影響它。
+      量具跑在前台行程。現在幾條 thread 數的是監督行程講過還活著的對話行程（`serve-run.ts:2728-2731` 傳給 `memory-pressure.ts:210-221` 的 `pressureServeShape`，與 `opsMetrics` 的 `:1783` 同一個來源），不寫「上限」：`maxThreads` 在 `per-thread` 下不管用。V8 heap 那一行量的是前台自己的 heap，縮短閒置逐出不影響它。
   - **讀不到就不判斷、不警告，也不當成 0%**：容器與主機兩邊都讀不到時（heap 來源各算各的，見上），講一次原因，之後不重複；不可讀期間狀態保持不變（讀不到不算恢復），回來時接續。從可讀變成不可讀才再講一次。
   - **只警告，不做任何動作**：不拒收、不逐出、不下架。web 看不到這一行（等管理員身分，[#1428](https://github.com/DemianLi/nexus-agent/issues/1428)）。
   - **偏離 dsh（登記，理由 2：產品需求超出 dsh）**：dsh（`687f282e`）沒有執行期記憶體監看；heap 上限這個量取自 dsh 的 `scripts/run-memory-pressure-bench.ts:114-115`（`getHeapStatistics().heap_size_limit` 當一級量測值），拿它來警告是我們的；「讀不到就不警告」借 dsh 終端回收的形狀（`packages/api/terminal-controller/src/retention.ts:119`、`:122`：檢查失敗記成 `state: 'unknown'`、不是 `idle` 就不收）。

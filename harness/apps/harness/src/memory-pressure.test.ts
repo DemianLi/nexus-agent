@@ -19,6 +19,7 @@ import {
   heapUsageSource,
   memoryUsageSource,
   PRESSURE_HYSTERESIS_POINTS,
+  pressureServeShape,
 } from './memory-pressure.js';
 import type { PressureContext, PressureSource } from './memory-pressure.js';
 
@@ -579,5 +580,23 @@ describe('來源可擴充：每個來源各一份狀態', () => {
   it('來源 id 重複、門檻不是 1 到 99 的整數：建不起來', () => {
     expect(() => watch(75, [memoryUsageSource, memoryUsageSource])).toThrow(/不可重複/u);
     for (const bad of [0, 100, 50.5, -1, Number.NaN]) expect(() => watch(bad)).toThrow(RangeError);
+  });
+});
+
+describe('pressureServeShape：行程模型決定現況怎麼讀', () => {
+  const single = { threadCount: () => 7, maxThreads: 500 };
+
+  it('不是前台：single，數自己的 thread、帶 maxThreads', () => {
+    const shape = pressureServeShape(single, undefined);
+    expect(shape.perThread).toBe(false);
+    expect(shape.context()).toEqual({ threadCount: 7, maxThreads: 500 });
+  });
+
+  it('前台：per-thread，數監督行程的活行程、沒有 maxThreads', () => {
+    const shape = pressureServeShape(single, {
+      liveThreads: () => Array.from({ length: 12 }, () => 'thread'),
+    });
+    expect(shape.perThread).toBe(true);
+    expect(shape.context()).toEqual({ threadCount: 12 });
   });
 });
