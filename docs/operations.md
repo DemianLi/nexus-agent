@@ -4180,7 +4180,7 @@ pnpm --filter @nexus/harness run eval:tau2 --help
 
 `run.start` 可以帶一格選填的 `client_time_zone`（[#1629](https://github.com/DemianLi/nexus-agent/issues/1629)，**照 dsh**：`session.prompt` 的 `clientTimeZone`，`packages/api/session-controller/src/index.ts:467-482`）。模型要把「明天下午三點」這種沒指名時區的時間按使用者的時區解讀，得知道使用者在哪個時區；瀏覽器自己知道（`Intl.DateTimeFormat().resolvedOptions().timeZone`），伺服器不知道（容器常常是 UTC）。
 
-- **協定**：`params.client_time_zone`，`UTC` 或 IANA 的 `Area/Location` 時區名（例如 `Asia/Taipei`、`America/Argentina/Buenos_Aires`），前後不能有空白。不合格式、這個執行期的 `Intl` 不認得、或不是字串，回 `invalid_argument`，訊息點名 `client_time_zone`，**這一句不進佇列**（驗證排在查重送之前，壞的時區不會被「重送」吞掉）。**省略＝維持現狀**，舊客戶端不受影響；舊 server 會略過這一格。wire client 的 `runStart(thread, text, { clientTimeZone })` 已接上。
+- **協定**：`params.client_time_zone`，`UTC` 或 IANA 的 `Area/Location` 時區名（例如 `Asia/Taipei`、`America/Argentina/Buenos_Aires`），前後不能有空白。不合格式、這個執行期的 `Intl` 不認得、或不是字串，回 `invalid_argument`，訊息點名 `client_time_zone`，**這一句不進佇列**（驗證排在查重送之前，壞的時區不會被「重送」吞掉）。**省略＝維持現狀**，舊客戶端不受影響；上行嚴格，不認得這一格的 server 回 `invalid_argument`。wire client 的 `runStart(thread, text, { clientTimeZone })` 已接上。
 - **正規化**：伺服器記下的是 `Intl` 回報的正規名，別名會收成同一個值。**讀日誌時照 dsh 逐字要求記著的名字等於這個執行期的正規名**，否則那一輪的 pre-step 拋錯。正規名由執行期的 ICU 決定（Node 25.9 把 `Asia/Kolkata` 收成 `Asia/Calcutta`），所以升 Node 之前要看下一條。
 - **升 Node 之前**（[#1733](https://github.com/DemianLi/nexus-agent/issues/1733)，demian 2026-10-20 拍板：照 dsh 不偏離、不回報上游）：
   - **實測**（CI 的 node-compat 兩格加本機，臨時探針在 PR #1772，量完已拿掉）：555 個名字（tzdata 所有 zone 與 link 名）裡有 110 個會被 `Intl` 改寫成別的正規名，例如 `Asia/Kolkata`→`Asia/Calcutta`、`Asia/Ho_Chi_Minh`→`Asia/Saigon`、`Europe/Kyiv`→`Europe/Kiev`、`US/Eastern`→`America/New_York`、`Etc/UTC`→`UTC`。**Node 22.19.0（ICU 77.1、tzdata 2025b）、25.9.0（ICU 78.3、2026a）、26.12.0（ICU 78.3、2026e）三邊逐條相同，沒有換版本會反過來的名字。** 沒量到的：ICU 只有 77.1 與 78.3 兩版（25.9 與 26.12 共用 78.3）；名單取自 tzdata 2026a，之後新增的名字沒量；用系統 ICU（`--with-intl=system-icu`）編的 Node 沒量。所以這是「目前沒看到」，不是保證。
@@ -4218,8 +4218,8 @@ pnpm --filter @nexus/harness run eval:tau2 --help
 
 `run.start` 可以帶一格選填的 `request_id`（[#1335](https://github.com/DemianLi/nexus-agent/issues/1335)，**照 dsh**：`session.prompt` 的 `requestId`，`packages/api/session-controller/src/commands.ts:330`）。請求到了伺服器、回應卻斷在半路時，客戶端分不出「沒送到」還是「送到了、沒收到回條」，使用者會再按一次送出；沒有編號的話伺服器分不出是同一句，模型就看到兩次同樣的話。
 
-- **協定**：`params.request_id`，非空字串、至多 200 個字元（`REQUEST_ID_MAX_LENGTH`），其餘回 `invalid_argument`。**省略＝維持現狀**（每次都排一次），舊客戶端不受影響；舊 server 會略過這一格。客戶端每句話送出時產生一個新編號（UUID 即可），**同一句話重送沿用同一個編號**。wire client 的 `runStart(thread, text, { requestId })` 已接上。
-- **回應**：第一次與重送都是 `{ run_id }`。**重送回的是原本那一件的 `run_id`**，客戶端據它對上自己已經畫出來的那一句，不必多畫一則。**偏離 dsh**（登記）：dsh 回 `{ accepted: true }`；我們的 `run_id` 兼作送出佇列的項目 id，畫面靠它對人，`{ accepted: true }` 表達不出來。
+- **協定**：`params.request_id`，非空字串、至多 200 個字元（`REQUEST_ID_MAX_LENGTH`），其餘回 `invalid_argument`。**省略＝維持現狀**（每次都排一次），舊客戶端不受影響；上行嚴格，不認得這一格的 server 回 `invalid_argument`。客戶端每句話送出時產生一個新編號（UUID 即可），**同一句話重送沿用同一個編號**。wire client 的 `runStart(thread, text, { requestId })` 已接上。
+- **回應**：第一次與重送都是 `{ ok: true, value: { run_id } }`。**重送回的是原本那一件的 `run_id`**，客戶端據它對上自己已經畫出來的那一句，不必多畫一則。**偏離 dsh**（登記）：dsh 回 `{ accepted: true }`；我們的 `run_id` 兼作送出佇列的項目 id，畫面靠它對人，`{ accepted: true }` 表達不出來。
 - **認得的範圍**：這條 thread 上三個階段都認得——還排著（收件匣那一件的 `source.requestId`）、已經領走開了一輪（`turn/start` 的 `requestId`＋`runId`）、輪中插話被領走（`user/message` 的 `source.requestId`），重啟之後從日誌折回來照樣認得。**排著的那一句被使用者刪掉之後**，同一個編號再送就是新的一句（dsh 同）。
 - **只比編號、不比內容**（同 dsh）：同編號不同文字的第二次也回原本那一件，新的字不進佇列。要把內容也綁進去（同編號不同內容回錯）是 OpenBitFun 的做法、不是 dsh 的；除非能說出「同編號不同內容」實際怎麼發生，否則不加。
 - **查編號排在一切會用掉東西的檢查之前**：重送帶的是同一批附件收據，第一次就用掉了，晚一步查的話重送會先撞上「收據已用過」而不是被認出來。同一個編號同時到兩次（收第一次在等附件）時，第二個等第一個落定再判。

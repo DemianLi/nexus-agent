@@ -991,7 +991,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
 
     expect(await client.runCancel('thread-cold')).toMatchObject({
       type: 'success',
-      result: { accepted: true },
+      result: { ok: true, value: { accepted: true } },
     });
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     expect(childrenRunning(supervisor, 'conversation-process')).toEqual(idle);

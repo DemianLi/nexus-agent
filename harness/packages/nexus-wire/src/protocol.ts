@@ -191,7 +191,7 @@ export interface RunStartCommand {
      * **用法**：每一句話送出時產生一個新編號（UUID 之類，客戶端自己保證唯一），**同一句話重送沿用同一個編號**；不同的話
      * 用不同的編號。只比編號、不比內容（同 dsh）：同編號不同文字的第二次也當成同一句。
      *
-     * **回應**：第一次與重送都回 `{ run_id }`，**重送回的是原本那一件的 `run_id`**，所以客戶端據它對上自己已經畫出來的那一句，
+     * **回應**：第一次與重送都回 `{ ok: true, value: { run_id } }`，**重送回的是原本那一件的 `run_id`**，所以客戶端據它對上自己已經畫出來的那一句，
      * 不必多畫一則。認得的範圍是這條 thread 的三個階段：還排著、已經領走開了一輪、已經落進日誌（含伺服器重啟之後）；
      * 排著的那一句被使用者刪掉之後，同一個編號再送就是新的一句。
      *
@@ -279,7 +279,7 @@ export function isSkillMethod(value: unknown): value is SkillMethod {
 
 /**
  * 中止這一輪。**以 thread 為單位、不帶
- * run id**：一條 thread 一次只跑一個 run。回 `{ accepted: true }`——只代表受理，不等停穩；這一輪
+ * run id**：一條 thread 一次只跑一個 run。回 `{ ok: true, value: { accepted: true } }`——只代表受理，不等停穩；這一輪
  * 結束的事實走下行（root 那顆收尾的 `lifecycle` 帶 `aborted: true`）。
  *
  * **這是我們加在自己 wire 上的命令**：`@langchain/protocol@0.0.18` 的 `Command` 沒有任何取消類的
@@ -379,7 +379,7 @@ export const STEER_UNAVAILABLE = 'steer_unavailable';
  * 時太大的回 `invalid_argument`（`message-too-large: …`），排在找編號之前；`langgraph` 照收，閒著的子代理收到話開新的一輪，由那一輪開頭搬到
  * `/conversation_history/`。
  *
- * **兩個都回 `{ accepted: true }`，不等那一輪跑完**；子代理說了什麼、做了什麼走主串流（`agent-message` 與委派卡）。
+ * **兩個都回 `{ ok: true, value: { accepted: true } }`，不等那一輪跑完**；子代理說了什麼、做了什麼走主串流（`agent-message` 與委派卡）。
  * 人說的那句話目前**不回播到主串流**：它寫在子代理自己的日誌裡，主對話日誌沒有對應的事件（今天不加）。
  *
  * `run_id` 是背景派出時回給模型的編號（`bg-…`），**只認這條 thread 派出去的**：host 屬於這條 thread，別條的編號在這裡

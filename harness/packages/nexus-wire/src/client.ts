@@ -339,7 +339,7 @@ export interface WireClient {
   ): Promise<UplinkResult<'queue.update'>>;
   /**
    * 人對單一背景子代理說一句話（`subagent.send`，[#865](https://github.com/DemianLi/nexus-agent/issues/865)）。
-   * 語意與錯誤碼見 `SUBAGENT_SEND_METHOD`。受理就回（成功是 `{ accepted: true }`），不等那一輪跑完。
+   * 語意與錯誤碼見 `SUBAGENT_SEND_METHOD`。受理就回（成功是 `{ ok: true, value: { accepted: true } }`），不等那一輪跑完。
    */
   subagentSend(
     threadId: string,

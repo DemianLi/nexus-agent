@@ -160,7 +160,7 @@ describe('被拒', () => {
       'thread_at_capacity',
     );
     expect(refusalOf({ id: 1, error: { message: '沒有碼' } })).toBe('{"message":"沒有碼"}');
-    expect(refusalOf({ id: 1, result: { run_id: 'r' } })).toBeUndefined();
+    expect(refusalOf({ id: 1, result: { ok: true, value: { run_id: 'r' } } })).toBeUndefined();
     expect(refusalOf({ id: 1, error: null })).toBeUndefined();
     expect(refusalOf(null)).toBeUndefined();
   });
