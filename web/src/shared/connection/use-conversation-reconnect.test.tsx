@@ -871,6 +871,66 @@ function wiredClient() {
 /** 少了 `params`：`assertWireEvent` 認得出來的壞幀，折疊器碰到會丟 `TypeError`（#1555 的重現）。 */
 const BROKEN_FRAME = { type: 'event', seq: 1, event_id: 't:1', method: 'messages' };
 
+const CORE_CHANNELS = ['messages', 'tools', 'lifecycle', 'input.requested'] as const;
+
+/** 信封合格、`data` 是 `null` 的一顆框：client 驗 `data` 時丟掉、記一筆警告。 */
+function nullDataFrame(seq: number, method: (typeof CORE_CHANNELS)[number]) {
+  return {
+    type: 'event',
+    seq,
+    event_id: `t:${seq}`,
+    method,
+    params: { namespace: ROOT, timestamp: 0, data: null },
+  };
+}
+
+describe('四個核心 channel 的 data 是 null：丟掉那一顆，連線照常、不重開', () => {
+  it('歷史頁裡四個 channel 各一筆：第一次開線就連上，退避跑完也沒有再開線', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const wire = wiredClient();
+    wire.setPage({
+      ...wire.goodPage,
+      events: CORE_CHANNELS.map((method, index) => nullDataFrame(index + 1, method)),
+      firstSeq: 1,
+      throughSeq: CORE_CHANNELS.length,
+    });
+    const { result } = renderHook(() => useConversation({ client: wire.client, threadId: 't' }));
+    await tick();
+    expect(result.current.connected).toBe(true);
+    expect(result.current.refusal).toBeUndefined();
+    const opened = wire.opened.mock.calls.length;
+
+    await tick(RECONNECT_MAX_MS * 4);
+    expect(wire.opened).toHaveBeenCalledTimes(opened);
+    expect(result.current.connected).toBe(true);
+    expect(warn.mock.calls.length).toBeGreaterThanOrEqual(CORE_CHANNELS.length);
+  });
+
+  it('即時下行四個 channel 各一顆：不斷線、不重開，之後的好框照常進來', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const wire = wiredClient();
+    const { result } = renderHook(() => useConversation({ client: wire.client, threadId: 't' }));
+    await tick();
+    expect(result.current.connected).toBe(true);
+    const opened = wire.opened.mock.calls.length;
+
+    CORE_CHANNELS.forEach((method, index) => wire.send(nullDataFrame(index + 1, method)));
+    await tick();
+    expect(result.current.connected).toBe(true);
+    expect(result.current.refusal).toBeUndefined();
+    expect(warn.mock.calls.length).toBeGreaterThanOrEqual(CORE_CHANNELS.length);
+
+    await tick(RECONNECT_MAX_MS * 4);
+    expect(wire.opened).toHaveBeenCalledTimes(opened);
+    expect(result.current.connected).toBe(true);
+
+    const before = result.current.state.entries.length;
+    wire.send(frame(CORE_CHANNELS.length + 1, 'r1'));
+    await tick();
+    expect(result.current.state.entries.length).toBeGreaterThan(before);
+  });
+});
+
 describe.each([false, true])(
   '伺服器送來看不懂的資料：停止自動重連，等人按（#1601 N0758，StrictMode：%s）',
   (strict) => {
