@@ -643,6 +643,21 @@ describe('瀏覽器端的 client', () => {
     expect(await unwrapped.client.slashRun('t8', '/plan')).toMatchObject(unreadable);
   });
 
+  it('回應不是 JSON：invalid_response，訊息帶 JSON 解析器的原因', async () => {
+    const { client } = stub(() => new Response('nope', { status: 200 }));
+    let reason = '';
+    try {
+      JSON.parse('nope');
+    } catch (error) {
+      reason = (error as Error).message;
+    }
+    expect(await client.slashRun('t8', '/plan')).toEqual({
+      kind: 'rejected',
+      code: 'invalid_response',
+      message: `slash.run 的回應不是 JSON：${reason}`,
+    });
+  });
+
   it('技能清單（#1574 N0929）：路徑與封包講 skill.list；多的格子（正文）剝掉、凍過', async () => {
     const { calls, client } = stub(() =>
       Response.json(
