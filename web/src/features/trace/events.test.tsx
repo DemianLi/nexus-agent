@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { emptyConversation, reduceAll } from '@nexus/wire';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -17,12 +18,20 @@ import {
 } from '@/features/trace/events';
 import type { ThreadEventsSource } from '@/features/trace/events-source';
 import { eventParts, eventSegments, eventTone } from '@/features/trace/events-view';
+import { createConversationStore } from '@/shared/connection/conversation-store';
+import { LAYOUT_KEY_PREFIX } from '@/shared/right-sidebar/layout';
+import { Script } from '@/test/conversation-frames';
+import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
+import { warmTracePanel } from '@/test/warm-deferred';
+
+warmTracePanel();
 
 /** 觀測分頁的事件區（#3946）：按輪切段、展開才請求、依類型排、下載鈕只在有權限時出現。 */
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const digest = (seq: number, patch: Partial<TrajectoryDigest> = {}): TrajectoryDigest => ({
@@ -299,5 +308,40 @@ describe('下載日誌', () => {
     fireEvent.click(button);
     await waitFor(() => expect(failed).toHaveBeenCalledWith(LOG_DOWNLOAD_FAILED_TEXT));
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  });
+});
+
+describe('觀測分頁', () => {
+  async function renderPanel(events: ThreadEventsSource | undefined) {
+    vi.stubGlobal('localStorage', memoryStorage());
+    localStorage.setItem(
+      LAYOUT_KEY_PREFIX + 't',
+      JSON.stringify({ open: true, tabs: [{ kind: 'trace' }], active: 'trace' }),
+    );
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.human('h-0', '你好'),
+      ...script.ai('a-0', { text: '好' }),
+    ]);
+    render(
+      <WithRightSidebar
+        sources={{
+          conversation: createConversationStore(state),
+          ...(events === undefined ? {} : { threadEvents: events }),
+        }}
+      >
+        {null}
+      </WithRightSidebar>,
+    );
+    await act(async () => {});
+  }
+
+  it('有事件來源時畫事件區，沒有就不畫', async () => {
+    await renderPanel(sourceOf(3).source);
+    expect(await screen.findByRole('heading', { name: '事件' })).toBeTruthy();
+    cleanup();
+    await renderPanel(undefined);
+    expect(screen.queryByRole('heading', { name: '事件' })).toBeNull();
   });
 });
