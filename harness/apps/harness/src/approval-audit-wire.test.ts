@@ -556,6 +556,24 @@ describe('工具卡的核准時刻（#3926）', () => {
       expect(toolCard(state, 'call-boom').approvedAt).toBeUndefined();
     }
   });
+
+  it('呼叫 id 是空字串：asked 不記 callId，核准後不發 tool-approved', async () => {
+    const session = await open('t3', [
+      { content: '', toolCalls: [{ name: GATED, id: '', args: {} }] },
+      { content: '收工。' },
+      { content: '再收一次工。' },
+    ]);
+    await pullUntil(session, requested);
+    await respond(session, 't3', 'approve');
+    await pullUntil(session, (s) => settled(2)(s.state));
+
+    const asked = rootEvents(session, ['approval/asked'])[0]!;
+    expect(asked.data).not.toHaveProperty('callId');
+    const approved = session.frames.filter(
+      (frame) => (frame.params as { data?: { event?: string } }).data?.event === 'tool-approved',
+    );
+    expect(approved).toEqual([]);
+  });
 });
 
 describe('重開之後', () => {
