@@ -152,11 +152,3 @@ export interface GoalPauseState extends WireGoalRef {
 }
 
 export type GoalPauseResult = UplinkResultOf<'goal.pause'>;
-
-// 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
-declare module './custom-frame.js' {
-  interface CustomFramePayloads {
-    [GOAL]: GoalPayload;
-    [GOAL_ACTIVATION]: GoalActivationPayload;
-  }
-}

@@ -1,6 +1,6 @@
 /**
- * 讀方的執行期驗證：web 收到的命令回應與四個核心 channel 的 `data`，
- * 照 `uplink-result-schema.ts`、`channel-schema.ts` 的宣告解析，不另外手寫一份形狀。
+ * 讀方的執行期驗證：web 收到的命令回應與下行框的 `data`（四個核心 channel 與 `custom`），
+ * 照 `uplink-result-schema.ts`、`channel-schema.ts`、`custom-frame-schema.ts` 的宣告解析，不另外手寫一份形狀。
  *
  * 讀方寬鬆、產生端嚴格：每一顆先用嚴格的那份解，過了照原樣用；不過再用寬鬆的那份（物件剝掉沒宣告的欄位），過了記一筆警告、
  * 用剝過的值；還不過就是形狀不對，記一筆警告，下行丟掉那一框，上行回傳輸層的 `invalid_response`。不拋錯、不斷線。
@@ -18,6 +18,11 @@ import {
   MessagesDataSchema,
   ToolsDataSchema,
 } from './channel-schema.js';
+import {
+  CUSTOM_FRAME_PAYLOAD_SCHEMAS,
+  LOOSE_CUSTOM_FRAME_PAYLOAD_SCHEMAS,
+} from './custom-frame-schema.js';
+import type { CustomFrameSchemaName } from './custom-frame-schema.js';
 import type { CommandResponse } from './envelope.js';
 import type { WireErrorResponse } from './protocol.js';
 import { INVALID_RESPONSE } from './protocol.js';
@@ -58,15 +63,15 @@ const CHANNEL_DATA = {
 
 /**
  * 一顆信封已經驗過（`assertWireEvent`）的下行框，進折疊器之前驗它的 `data`。回 `undefined` 是丟掉這一框（已記警告）：
- * `data` 形狀不對（含 `null`），或 `method` 不認得。多出來的欄位剝掉、記警告，其餘照收。`custom` 不在這裡驗，它的酬載表在
- * `custom-frame.ts`，由折疊器逐名字讀。
+ * `data` 形狀不對（含 `null`），`method` 不認得，或 `custom` 框的名字不在 `custom-frame-schema.ts` 的表上。
+ * 多出來的欄位剝掉、記警告，其餘照收。
  *
  * @param event - 信封驗過的一顆。
  * @param at - 這一顆從哪裡來（下行、歷史頁的第幾筆），只用在警告裡。
  */
 export function readChannelFrame(event: Event, at: string): Event | undefined {
   const method: string = event.method;
-  if (method === 'custom') return event;
+  if (method === 'custom') return readCustomFrame(event, at);
   if (!Object.hasOwn(CHANNEL_DATA, method)) {
     warn(`${at} 的 method "${method}" 不認得，跳過這一框`);
     return undefined;
@@ -80,6 +85,39 @@ export function readChannelFrame(event: Event, at: string): Event | undefined {
   if (!parsed.stripped) return event;
   warn(`${at} 的 ${method} data 有沒宣告的欄位，剝掉後收下`);
   return { ...event, params: { ...event.params, data: parsed.value } } as Event;
+}
+
+/**
+ * `custom` 框的 `data`（`{ name, payload }`）：名字要在表上，酬載照那一格解析。`data` 本身多出來的欄位也剝掉。
+ */
+function readCustomFrame(event: Event, at: string): Event | undefined {
+  const data: unknown = event.params.data;
+  if (!isRecord(data)) {
+    warn(`${at} 的 custom data 不是物件，丟掉這一框`);
+    return undefined;
+  }
+  const { name } = data;
+  if (typeof name !== 'string' || !Object.hasOwn(CUSTOM_FRAME_PAYLOAD_SCHEMAS, name)) {
+    warn(`${at} 的 custom 名字 ${JSON.stringify(name)} 不認得，跳過這一框`);
+    return undefined;
+  }
+  const key = name as CustomFrameSchemaName;
+  const parsed = parsePair<unknown>(
+    CUSTOM_FRAME_PAYLOAD_SCHEMAS[key],
+    LOOSE_CUSTOM_FRAME_PAYLOAD_SCHEMAS[key],
+    data['payload'],
+  );
+  if (!parsed.ok) {
+    warn(`${at} 的 custom "${name}" 酬載形狀不對（${parsed.problem}），丟掉這一框`);
+    return undefined;
+  }
+  const extraKeys = Object.keys(data).some((field) => field !== 'name' && field !== 'payload');
+  if (!parsed.stripped && !extraKeys) return event;
+  warn(`${at} 的 custom "${name}" 有沒宣告的欄位，剝掉後收下`);
+  return {
+    ...event,
+    params: { ...event.params, data: { name, payload: parsed.value } },
+  } as Event;
 }
 
 /**

@@ -8,7 +8,7 @@
  * `channel-frame-vectors.json` 與兩個產生者在測試裡送出的每一顆框做解析。zod 因此進 web 的包。
  *
  * 契約是讀方今天實際讀的欄位：兩個產生者都送、讀方不讀的欄位不在這裡；只有一方送的寫成那種事件專有（例如只有歷史送的人話）。
- * 物件在嚴格那份不收沒宣告的欄位，寬鬆那份剝掉。`custom` channel 的名字→酬載表另在 `custom-frame.ts`。
+ * 物件在嚴格那份不收沒宣告的欄位，寬鬆那份剝掉。`custom` channel 的名字→酬載表另在 `custom-frame-schema.ts`。
  *
  * @module
  */

@@ -137,9 +137,7 @@ describe('readChannelFrame：四個核心 channel 的 data（#3324）', () => {
     },
   );
 
-  it('custom 不在這裡驗；不認得的 method 丟掉並記警告', () => {
-    const custom = frame('custom', null);
-    expect(readChannelFrame(custom, '測試')).toBe(custom);
+  it('不認得的 method 丟掉並記警告', () => {
     expect(readChannelFrame(frame('values', {}), '測試')).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
   });
@@ -158,6 +156,64 @@ describe('readChannelFrame：四個核心 channel 的 data（#3324）', () => {
     expect(
       readChannelFrame(frame('lifecycle', { ...aborted, future: 1 }), '測試')?.params.data,
     ).toStrictEqual(aborted);
+  });
+});
+
+describe('readChannelFrame：custom 框照名字→酬載表驗（#4167）', () => {
+  const frame = (data: unknown) =>
+    ({ type: 'event', method: 'custom', params: { namespace: [], data } }) as unknown as Event;
+  const customVectors: { readonly valid: readonly { name: string; frame: Event }[] } = JSON.parse(
+    readFileSync(new URL('../custom-frame-vectors.json', import.meta.url), 'utf8'),
+  );
+
+  it.each(customVectors.valid.map((vector) => [vector.name, vector.frame] as const))(
+    '合格的「%s」原樣交出、不記警告',
+    (_name, good) => {
+      expect(readChannelFrame(good, '測試')).toBe(good);
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  it('名字不在表上：跳過那一框，記一筆警告', () => {
+    for (const data of [{ name: 'future-frame', payload: {} }, { payload: {} }, { name: 7 }]) {
+      expect(readChannelFrame(frame(data), '測試'), JSON.stringify(data)).toBeUndefined();
+    }
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn.mock.calls[0]?.[0]).toContain('custom 名字 "future-frame" 不認得');
+  });
+
+  it('data 不是物件、酬載形狀不對：丟掉那一框，記一筆警告，不拋', () => {
+    const cases: unknown[] = [
+      null,
+      [],
+      'x',
+      { name: 'title' },
+      { name: 'title', payload: null },
+      { name: 'title', payload: {} },
+      { name: 'plan', payload: { active: 'yes' } },
+      { name: 'subagent/status', payload: { items: [{ runId: 'bg-1', status: 'done' }] } },
+    ];
+    for (const data of cases) {
+      expect(readChannelFrame(frame(data), '測試'), JSON.stringify(data)).toBeUndefined();
+    }
+    expect(warn).toHaveBeenCalledTimes(cases.length);
+    expect(warn.mock.calls[6]?.[0]).toMatch(/custom "plan" 酬載形狀不對（active：/);
+  });
+
+  it('多出沒宣告的欄位（data 那一層或酬載裡）：剝掉後收下、記一筆警告', () => {
+    const goal = { id: 'g-1', revision: 1, activation: 'armed' };
+    expect(
+      readChannelFrame(
+        frame({ name: 'goal/activation', payload: { goal: { ...goal, future: 1 } } }),
+        '測試',
+      )?.params.data,
+    ).toStrictEqual({ name: 'goal/activation', payload: { goal } });
+    expect(
+      readChannelFrame(frame({ name: 'title', payload: { title: '月報' }, future: 1 }), '測試')
+        ?.params.data,
+    ).toStrictEqual({ name: 'title', payload: { title: '月報' } });
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[0]?.[0]).toContain('custom "goal/activation" 有沒宣告的欄位');
   });
 });
 
