@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Event } from './protocol.js';
 import { WireProtocolError } from './protocol-error.js';
 import { decodeSseStream, encodeSseFrame } from './sse.js';
@@ -16,13 +16,25 @@ import { decodeSseStream, encodeSseFrame } from './sse.js';
  * 自己拿 `getReader()` 手動拼的。
  */
 
+/** 照 `channel-schema.ts` 合格的 `data`：解碼端會驗它，不合格的那一顆被丟掉。 */
+function dataOf(method: string, text: string): unknown {
+  switch (method) {
+    case 'messages':
+      return { event: 'content-block-delta', run_id: 'r', delta: { type: 'text-delta', text } };
+    case 'tools':
+      return { event: 'tool-suspended', tool_call_id: text };
+    default:
+      return { event: 'running', graph_name: text };
+  }
+}
+
 function event(seq: number, method: string, text: string): Event {
   const frame: unknown = {
     type: 'event',
     seq,
     event_id: `t:${seq}`,
     method,
-    params: { namespace: [], timestamp: 0, data: { text } },
+    params: { namespace: [], timestamp: 0, data: dataOf(method, text) },
   };
   return frame as Event;
 }
@@ -55,7 +67,7 @@ describe('SSE codec', () => {
   it('一顆 frame 帶 id、event 與整顆封包', () => {
     const frame = encodeSseFrame(event(3, 'messages', '哈囉'));
     expect(frame).toBe(
-      'id: t:3\nevent: messages\ndata: {"type":"event","seq":3,"event_id":"t:3","method":"messages","params":{"namespace":[],"timestamp":0,"data":{"text":"哈囉"}}}\n\n',
+      'id: t:3\nevent: messages\ndata: {"type":"event","seq":3,"event_id":"t:3","method":"messages","params":{"namespace":[],"timestamp":0,"data":{"event":"content-block-delta","run_id":"r","delta":{"type":"text-delta","text":"哈囉"}}}}\n\n',
     );
   });
 
@@ -181,12 +193,53 @@ describe('SSE 解碼：信封驗證', () => {
     expect((error as WireProtocolError).field).toBe('event');
   });
 
-  it('合格的照常交出：多出的欄位不拒（協定是 Extensible）；data 是 null 放行；歷史不帶 seq', async () => {
+  it('合格的照常交出：多出的欄位不拒（協定是 Extensible）；custom 的 data 是 null 放行；歷史不帶 seq', async () => {
     const extra = { ...good(), futureField: { a: 1 } };
     const nullData = { type: 'event', method: 'custom', params: { namespace: ['n'], data: null } };
-    const noSeq = { type: 'event', method: 'lifecycle', params: { namespace: [], data: {} } };
+    const noSeq = {
+      type: 'event',
+      method: 'lifecycle',
+      params: { namespace: [], data: { event: 'started', graph_name: 'root' } },
+    };
     const payload = [extra, nullData, noSeq].map(frame).join('');
     expect(await drain(streamOf(payload, 7))).toEqual([extra, nullData, noSeq]);
+  });
+
+  it.each(['messages', 'tools', 'lifecycle', 'input.requested'])(
+    '%s 的 data 形狀不對或是 null：那一顆丟掉、記一筆警告，不拋、不斷',
+    async (method) => {
+      const warnings: unknown[] = [];
+      const spy = vi.spyOn(console, 'warn').mockImplementation((message) => {
+        warnings.push(message);
+      });
+      try {
+        const bad = (data: unknown) => ({ ...good(), method, params: { namespace: [], data } });
+        const payload = [good(), bad(null), bad({ event: 'nope' }), good()].map(frame).join('');
+        expect(await drain(streamOf(payload, 11))).toEqual([good(), good()]);
+        expect(warnings).toHaveLength(2);
+        expect(String(warnings[0])).toContain(`${method} data 形狀不對`);
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
+
+  it('data 多出沒宣告的欄位：剝掉後交出、記一筆警告；認得的支不改判', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const aborted = { event: 'completed', graph_name: 'root', aborted: true };
+      const withExtra = (data: object) => ({
+        ...good(),
+        method: 'lifecycle',
+        params: { namespace: [], data: { ...data, future: 1 } },
+      });
+      const [got] = await drain(streamOf(frame(withExtra(aborted)), 64));
+      expect(got?.params.data).toStrictEqual(aborted);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('剝掉後收下');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('只有註解行（心跳）的 frame 吐出 0 顆，不驗、不拋', async () => {

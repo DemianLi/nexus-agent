@@ -230,20 +230,21 @@ export function fakeClient(
       const key =
         options?.requestId === undefined ? undefined : `${threadId}\n${options.requestId}`;
       const seen = key === undefined ? undefined : requested.get(key);
-      if (seen !== undefined) return { type: 'success', id: 1, result: { run_id: seen } };
+      if (seen !== undefined)
+        return { type: 'success', id: 1, result: { ok: true, value: { run_id: seen } } };
       sent.push(text);
       startOptions.push(options);
       const runId = downlink.accept(threadId, text);
       if (key !== undefined) requested.set(key, runId);
-      return { type: 'success', id: 1, result: { run_id: runId } };
+      return { type: 'success', id: 1, result: { ok: true, value: { run_id: runId } } };
     },
     inputRespond: async (_threadId, params) => {
       responded.push(params);
-      return { type: 'success', id: 2, result: { run_id: 'run-1' } };
+      return { type: 'success', id: 2, result: { ok: true, value: { accepted: true } } };
     },
     runCancel: async (threadId) => {
       cancels.push(threadId);
-      return { type: 'success', id: 3, result: { accepted: true } };
+      return { type: 'success', id: 3, result: { ok: true, value: { accepted: true } } };
     },
     ...UNWIRED_FEEDBACK,
     ...UNWIRED_QUEUE,

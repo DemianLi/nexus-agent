@@ -54,7 +54,7 @@
  * 而且不自動重試** —— 自動重試會對著一個永遠不會成功的錯誤一直打。
  *
  * **兩格有下載鈕**：`'not-text'` 是它本來就該去的地方；`'too-large'` 則是「這一段超過頁的位元組上限」，而下載
- * 吃的是另一道整檔上限（`maxFileBytes`，預設 32 MiB）。#555 之後文字頁的 `deliverable/too-large` 先縮 `limit`、再改走位元組窗口，
+ * 吃的是另一道整檔上限（`maxFileBytes`，預設 32 MiB）。#555 之後文字頁的 `deliverable_too_large` 先縮 `limit`、再改走位元組窗口，
  * 這一格只剩窗口本身回 `too-large` 才到得了。**那顆鈕不保證成功**：整檔超過下載的上限時它會撞 `too-large`，而下載的
  * `too-large` 是終局。那句話由 {@link DownloadAction} 自己講，這裡不預測。
  *

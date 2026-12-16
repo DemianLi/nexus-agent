@@ -8,9 +8,9 @@
  * | 來源 | 狀態 | 可重試 |
  * | --- | --- | --- |
  * | 協定錯誤 `invalid_argument`（參數不合格：座標、翻頁、窗口），見 {@link failureOfRejected} | `'invalid'` —— **這是 bug 不是使用者狀態** | 否 |
- * | `deliverable/no-anchor`、`not-found`、`not-regular-file` | `'missing'` —— 錨不住、檔不在、不是一般檔 | 否 |
- * | `deliverable/too-large`（帶 `maxBytes`） | 文字頁：先縮 `limit`，縮到 1 還是太大就改走位元組窗口（見下）。只有窗口本身太大才是 `'too-large'` | 否 |
- * | `deliverable/not-text` | `'not-text'` —— 不是文字：含 NUL、或不是 UTF-8。**可能讀到一半才出現**（server 串流分頁，只判它讀到的那一頁，#552） | 否 |
+ * | `deliverable_no_anchor`、`deliverable_not_found`、`deliverable_not_regular_file` | `'missing'` —— 錨不住、檔不在、不是一般檔 | 否 |
+ * | `deliverable_too_large`（帶 `maxBytes`） | 文字頁：先縮 `limit`，縮到 1 還是太大就改走位元組窗口（見下）。只有窗口本身太大才是 `'too-large'` | 否 |
+ * | `deliverable_not_text` | `'not-text'` —— 不是文字：含 NUL、或不是 UTF-8。**可能讀到一半才出現**（server 串流分頁，只判它讀到的那一頁，#552） | 否 |
  * | 斷線、形狀不對、被載體層擋下（5xx、401）、別的協定碼 | `'error'` | 是 |
  *
  * **只有 `'error'` 給重試。** 隔壁把非 404 的失敗全收進可重試的 `'error'`，那一套搬過來的話
@@ -34,7 +34,7 @@
  *
  * ## 超過頁上限的一行：位元組窗口
  *
- * `limit=1` 還是太大（`deliverable/too-large`），代表這一行本身就超過頁的位元組上限，按行切永遠讀不到。那一行改用
+ * `limit=1` 還是太大（`deliverable_too_large`），代表這一行本身就超過頁的位元組上限，按行切永遠讀不到。那一行改用
  * `deliverable.readBytes`（照 dsh 的 `readBytes`）一個窗口一個窗口讀，web 自己解碼（見 `line-bytes.ts`）；讀到
  * 換行之後，從下一行起改回文字頁。窗口的 `data` 是原生位元組（多段表單，不是 base64）。**dsh 的文字預覽沒有這一段**，它停在「单页内容超过上限」；這是照 #544
  * 「不阻擋大檔案瀏覽，一部分一部分載入」的方向做的。
@@ -165,13 +165,13 @@ export function isFileBytes(value: unknown): value is DeliverableBytes {
 /** 理由碼 → 狀態。碼的值域是 wire 的 `DeliverableRefusalCode`，多一個碼這裡的 switch 當場編不過。 */
 function failureOf(error: DeliverableReadError): DeliverableFileFailure {
   switch (error.code) {
-    case 'deliverable/no-anchor':
-    case 'deliverable/not-found':
-    case 'deliverable/not-regular-file':
+    case 'deliverable_no_anchor':
+    case 'deliverable_not_found':
+    case 'deliverable_not_regular_file':
       return 'missing';
-    case 'deliverable/too-large':
+    case 'deliverable_too_large':
       return 'too-large';
-    case 'deliverable/not-text':
+    case 'deliverable_not_text':
       return 'not-text';
   }
 }

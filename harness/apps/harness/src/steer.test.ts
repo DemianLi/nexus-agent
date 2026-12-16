@@ -818,12 +818,12 @@ describe('wire', () => {
 
     const steered = await client.runStart(thread, '插的', { mode: 'steer' });
     expect(steered.type).toBe('success');
-    const steerId = (steered as { result: { run_id: string } }).result.run_id;
+    const steerId = (steered as { result: { value: { run_id: string } } }).result.value.run_id;
     const queued = await client.runStart(thread, '排著的');
-    const queuedId = (queued as { result: { run_id: string } }).result.run_id;
+    const queuedId = (queued as { result: { value: { run_id: string } } }).result.value.run_id;
     expect(
       await raw(thread, 'queue.update', { item_id: queuedId, action: { kind: 'steer' } }),
-    ).toMatchObject({ type: 'success', result: { accepted: true } });
+    ).toMatchObject({ type: 'success', result: { ok: true, value: { accepted: true } } });
     expect(
       await raw(thread, 'queue.update', { item_id: queuedId, action: { kind: 'steer' } }),
     ).toMatchObject({ type: 'error', error: 'steer_unavailable' });

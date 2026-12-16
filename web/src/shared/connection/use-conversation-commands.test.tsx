@@ -52,7 +52,11 @@ function scriptedClient(
     },
     runStart: async (_threadId: string, text: string) => {
       started.push(text);
-      return { type: 'success', id: 1, result: { run_id: `run-${started.length}` } };
+      return {
+        type: 'success',
+        id: 1,
+        result: { ok: true, value: { run_id: `run-${started.length}` } },
+      };
     },
   });
   return {

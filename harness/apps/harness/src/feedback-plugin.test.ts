@@ -144,7 +144,7 @@ describe('掛上之後', () => {
           note,
           ifVersion: null,
         }),
-      ).toMatchObject({ ok: false, error: { code: 'note-too-large', maxBytes: 4 } });
+      ).toMatchObject({ ok: false, error: { code: 'note_too_large', maxBytes: 4 } });
       expect(
         await large.service!.put(log, {
           messageId: '無',
@@ -152,7 +152,7 @@ describe('掛上之後', () => {
           note,
           ifVersion: null,
         }),
-      ).toMatchObject({ ok: false, error: { code: 'target-not-found' } });
+      ).toMatchObject({ ok: false, error: { code: 'target_not_found' } });
     } finally {
       await small.dispose();
       await large.dispose();

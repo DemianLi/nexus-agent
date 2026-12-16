@@ -75,7 +75,7 @@ export const bytesReply =
 
 /** 業務上的拒絕（`too-large` 另有 {@link tooLargeReply}，它要帶上限）。 */
 export const refuseReply =
-  (code: Exclude<DeliverableRefusalCode, 'deliverable/too-large'>): Reply =>
+  (code: Exclude<DeliverableRefusalCode, 'deliverable_too_large'>): Reply =>
   (id) =>
     json(
       successResponse<Read>(DELIVERABLE_READ_METHOD, id, {
@@ -91,7 +91,7 @@ export const tooLargeReply =
     json(
       successResponse<Read>(DELIVERABLE_READ_METHOD, id, {
         ok: false,
-        error: { code: 'deliverable/too-large', message: 'too large', maxBytes },
+        error: { code: 'deliverable_too_large', message: 'too large', maxBytes },
       }),
     );
 

@@ -218,22 +218,22 @@ export function createFeedbackService(
       const checkpoint = durable();
       const { note } = request;
       if (note !== undefined) {
-        if (note.trim().length === 0) return { ok: false, error: { code: 'note-blank' } };
+        if (note.trim().length === 0) return { ok: false, error: { code: 'note_blank' } };
         const actualBytes = Buffer.byteLength(note, 'utf8');
         if (actualBytes > maxNoteBytes) {
           return {
             ok: false,
-            error: { code: 'note-too-large', maxBytes: maxNoteBytes, actualBytes },
+            error: { code: 'note_too_large', maxBytes: maxNoteBytes, actualBytes },
           };
         }
       }
       const events = log.events;
       if (!isAssistantMessage(events, request.messageId)) {
-        return { ok: false, error: { code: 'target-not-found', messageId: request.messageId } };
+        return { ok: false, error: { code: 'target_not_found', messageId: request.messageId } };
       }
       const existing = currentFeedbackItems(events, log.inheritedEventCount).get(request.messageId);
       if (request.ifVersion !== (existing?.version ?? null)) {
-        return { ok: false, error: { code: 'version-conflict', current: existing ?? null } };
+        return { ok: false, error: { code: 'version_conflict', current: existing ?? null } };
       }
       if (
         existing !== undefined &&
@@ -270,7 +270,7 @@ export function createFeedbackService(
       );
       if (existing !== undefined) {
         if (request.ifVersion !== existing.version) {
-          return { ok: false, error: { code: 'version-conflict', current: existing } };
+          return { ok: false, error: { code: 'version_conflict', current: existing } };
         }
         log.append('feedback/message-delete', { messageId: request.messageId });
       }

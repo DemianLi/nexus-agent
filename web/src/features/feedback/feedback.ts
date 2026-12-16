@@ -56,19 +56,21 @@ export const CATEGORIES = Object.keys(CATEGORY_LABEL) as WireFeedbackCategory[];
 
 /**
  * 一個失敗碼在畫面上說的話。有專屬文字的只有兩個（同 dsh 的 `FAILURE_COPY`），其餘講通用那句。
- * 評分與收回的每個碼各一個分支：結果表加了碼沒補分支，就編不過。
+ * 評分、收回與回饋對話框的每個碼各一個分支：結果表加了碼沒補分支，就編不過。
  *
  * @param code - server 回的業務碼。
  * @returns 那一句。
  */
-export function failureCopy(code: UplinkErrorCode<'feedback.put' | 'feedback.delete'>): string {
+export function failureCopy(
+  code: UplinkErrorCode<'feedback.put' | 'feedback.delete' | 'feedback.record'>,
+): string {
   switch (code) {
-    case 'version-conflict':
+    case 'version_conflict':
       return FEEDBACK_COPY.conflict;
-    case 'note-too-large':
+    case 'note_too_large':
       return FEEDBACK_COPY.noteTooLarge;
-    case 'target-not-found':
-    case 'note-blank':
+    case 'target_not_found':
+    case 'note_blank':
       return FEEDBACK_COPY.generic;
   }
   return unknownFailure(code);
@@ -87,7 +89,7 @@ function unknownFailure(_code: never): string {
  * 不同：pump 記那半段時（`thread-pump.ts` 的 `#keepInterruptedReply`）沿用即時那則的 id，好讓重新整理時補送
  * 與歷史對得上，所以現在即時與重播出來的那則手上都有 `messageId`；但 server 的兩處讀方
  * （`@nexus/core` 的 `currentMessageFeedback`、評分外掛的 `isAssistantMessage`）明確排除 `interrupted`，
- * 評下去一律 `target-not-found`。這裡靠 `stopped` 擋，不靠有沒有 id。
+ * 評下去一律 `target_not_found`。這裡靠 `stopped` 擋，不靠有沒有 id。
  *
  * @param entry - 一則回覆。
  * @returns 要不要畫讚踩。

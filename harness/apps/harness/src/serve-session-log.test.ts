@@ -75,7 +75,7 @@ async function driveTurn(server: RunningServe, threadId: string): Promise<void> 
 /**
  * 打一次命令通道上的交付預覽（`deliverable.read`），座標固定在 `seq 0`——**接回來的 thread 上，`seq 0` 一定在續接線以下**。
  *
- * 回的是那一次拒絕的文字：兩條路都是 `deliverable/no-anchor`，分得開它們的只有訊息。
+ * 回的是那一次拒絕的文字：兩條路都是 `deliverable_no_anchor`，分得開它們的只有訊息。
  */
 async function deliverableRefusal(server: RunningServe, threadId: string): Promise<string> {
   const cookie = await loginToServe(server);

@@ -105,7 +105,7 @@ describe('wire：重送同一個請求編號', () => {
   }
 
   const runIdOf = (result: unknown): string =>
-    (result as { result: { run_id: string } }).result.run_id;
+    (result as { result: { value: { run_id: string } } }).result.value.run_id;
 
   it('排著時重送：回原本那一件的 run_id，佇列只有一件', async () => {
     const hold = gate();

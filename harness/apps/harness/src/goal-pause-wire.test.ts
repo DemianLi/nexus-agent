@@ -102,14 +102,14 @@ async function startGoalRound(
 /** 用 `goal.pause` 拿目前的目標 ref：帶一個必定過期的 ref，回應的 `current` 就是現在的樣子。 */
 async function currentGoalRef(client: WireClient, thread: string) {
   const stale = await client.goalPause(thread, { goalId: 'goal-nope', revision: 1 });
-  if (stale.kind !== 'ok' || stale.result.ok || stale.result.error.code !== 'goal-stale') {
+  if (stale.kind !== 'ok' || stale.result.ok || stale.result.error.code !== 'goal_stale') {
     throw new Error(`拿不到目前的目標：${JSON.stringify(stale)}`);
   }
   return stale.result.error.current;
 }
 
 describe('續行輪在跑：兩條入口都收，都當場中止那一輪（#1516 A、B）', () => {
-  it('B：goal.pause——ref 過期回錯、不假裝成功也不中止；對的 ref 暫停並中止；再暫停回 goal-not-active', async () => {
+  it('B：goal.pause——ref 過期回錯、不假裝成功也不中止；對的 ref 暫停並中止；再暫停回 goal_not_active', async () => {
     const { client, events } = await startGoalRound('wire-pause-b');
 
     const current = await currentGoalRef(client, 'wire-pause-b');
@@ -135,7 +135,7 @@ describe('續行輪在跑：兩條入口都收，都當場中止那一輪（#151
     });
     expect(again).toMatchObject({
       kind: 'ok',
-      result: { ok: false, error: { code: 'goal-not-active', phase: 'paused' } },
+      result: { ok: false, error: { code: 'goal_not_active', phase: 'paused' } },
     });
   });
 
@@ -353,12 +353,12 @@ describe('--no-goal-driver：兩條入口一樣（#1516）', () => {
       const events = await client.openEvents(thread);
       expect((await client.runStart(thread, '開個頭')).type).toBe('success');
       await until(() => isBusy(client, thread), '這一輪開跑');
-      // 目標是這一輪裡由模型建的：建好之前 `goal.pause` 回 goal-not-found、`/goal pause` 回 error，建好之後才被收下。
+      // 目標是這一輪裡由模型建的：建好之前 `goal.pause` 回 goal_not_found、`/goal pause` 回 error，建好之後才被收下。
       if (entry === 'goal.pause') {
         let current: Awaited<ReturnType<typeof currentGoalRef>> | undefined;
         await until(async () => {
           const probe = await client.goalPause(thread, { goalId: 'goal-nope', revision: 1 });
-          if (probe.kind === 'ok' && !probe.result.ok && probe.result.error.code === 'goal-stale') {
+          if (probe.kind === 'ok' && !probe.result.ok && probe.result.error.code === 'goal_stale') {
             current = probe.result.error.current;
             return true;
           }

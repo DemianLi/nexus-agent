@@ -73,7 +73,7 @@ async function until(predicate: () => Promise<boolean>, what: string): Promise<v
  * 擋住的理由不在這裡（wire 的 `GoalPauseState` 只有 ref 與相位），讀 `/goal` 那一行。 */
 async function currentGoal(client: WireClient, thread: string) {
   const stale = await client.goalPause(thread, { goalId: 'goal-nope', revision: 1 });
-  if (stale.kind !== 'ok' || stale.result.ok || stale.result.error.code !== 'goal-stale') {
+  if (stale.kind !== 'ok' || stale.result.ok || stale.result.error.code !== 'goal_stale') {
     throw new Error(`拿不到目前的目標：${JSON.stringify(stale)}`);
   }
   return stale.result.error.current;

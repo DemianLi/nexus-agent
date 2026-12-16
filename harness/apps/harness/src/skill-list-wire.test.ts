@@ -110,9 +110,12 @@ describe('紅燈 1：只列人叫得到的、依名字排序、不帶正文', ()
     const ws = workspace(STANDARD);
     const { list } = await serveOn(ws);
     // 新開的 thread、一句話都還沒說：打 `/` 多半發生在第一句之前。
-    const raw = (await list('t-fresh')) as { type: string; result: { skills: unknown[] } };
+    const raw = (await list('t-fresh')) as {
+      type: string;
+      result: { value: { skills: unknown[] } };
+    };
     expect(raw.type).toBe('success');
-    expect(raw.result.skills).toStrictEqual([
+    expect(raw.result.value.skills).toStrictEqual([
       {
         name: 'deploy',
         path: '/skills/deploy/SKILL.md',
@@ -136,8 +139,8 @@ describe('紅燈 1：只列人叫得到的、依名字排序、不帶正文', ()
       `- insert:\n    - id: late-skills\n      name: '@nexus/plugin-skills'\n` +
       `      config:\n        sources:\n          - '/late/'\n`;
     const { list } = await serveOn(workspace({ zeta: '' }, { late: { alpha: '' } }), late);
-    const raw = (await list('t-two')) as { result: { skills: { name: string }[] } };
-    expect(raw.result.skills.map((skill) => skill.name)).toEqual(['alpha', 'zeta']);
+    const raw = (await list('t-two')) as { result: { value: { skills: { name: string }[] } } };
+    expect(raw.result.value.skills.map((skill) => skill.name)).toEqual(['alpha', 'zeta']);
   }, 60000);
 });
 
@@ -148,10 +151,10 @@ describe('產品路徑的 placer（不給 workspaceRootOf）', () => {
     const { list, lines } = await serveOn(workspace(STANDARD), '', { productPlacer: true });
     const raw = (await list('t-placer')) as {
       type: string;
-      result: { skills: { name: string; path: string }[] };
+      result: { value: { skills: { name: string; path: string }[] } };
     };
     expect(raw.type).toBe('success');
-    expect(raw.result.skills.map((skill) => [skill.name, skill.path])).toEqual([
+    expect(raw.result.value.skills.map((skill) => [skill.name, skill.path])).toEqual([
       ['deploy', '/shared/skills/deploy/SKILL.md'],
       ['normal', '/shared/skills/normal/SKILL.md'],
     ]);
@@ -171,7 +174,10 @@ describe('沒有磁碟根：圖內才讀得到的來源不掃、不 warn', () =>
 
   it('serve 沒給 --workspace：{ skills: [] }，不 warn', async () => {
     const { list, lines } = await serveOn(undefined);
-    expect(await list('t-no-ws')).toMatchObject({ type: 'success', result: { skills: [] } });
+    expect(await list('t-no-ws')).toMatchObject({
+      type: 'success',
+      result: { ok: true, value: { skills: [] } },
+    });
     expect(lines.join('\n')).not.toContain('[技能]');
   }, 60000);
 
@@ -180,9 +186,9 @@ describe('沒有磁碟根：圖內才讀得到的來源不掃、不 warn', () =>
       productPlacer: true,
     });
     const raw = (await list('t-no-log')) as {
-      result: { skills: { name: string; path: string }[] };
+      result: { value: { skills: { name: string; path: string }[] } };
     };
-    expect(raw.result.skills.map((skill) => [skill.name, skill.path])).toEqual([
+    expect(raw.result.value.skills.map((skill) => [skill.name, skill.path])).toEqual([
       ['deploy', '/shared/skills/deploy/SKILL.md'],
       ['normal', '/shared/skills/normal/SKILL.md'],
     ]);
@@ -194,9 +200,9 @@ describe('沒有磁碟根：圖內才讀得到的來源不掃、不 warn', () =>
       productPlacer: true,
     });
     const raw = (await list('t-shared')) as {
-      result: { skills: { name: string; path: string }[] };
+      result: { value: { skills: { name: string; path: string }[] } };
     };
-    expect(raw.result.skills.map((skill) => [skill.name, skill.path])).toEqual([
+    expect(raw.result.value.skills.map((skill) => [skill.name, skill.path])).toEqual([
       ['deploy', '/shared/skills/deploy/SKILL.md'],
       ['normal', '/shared/skills/normal/SKILL.md'],
     ]);
@@ -212,7 +218,10 @@ describe('紅燈 3：沒掛、掛了沒有、掃描不完整，三種分得出�
 
   it('掛了但工作區沒有技能：{ skills: [] }，不 warn', async () => {
     const { list, lines } = await serveOn(workspace({}));
-    expect(await list('t-empty')).toMatchObject({ type: 'success', result: { skills: [] } });
+    expect(await list('t-empty')).toMatchObject({
+      type: 'success',
+      result: { ok: true, value: { skills: [] } },
+    });
     expect(lines.join('\n')).not.toContain('[技能]');
   }, 60000);
 
@@ -223,7 +232,10 @@ describe('紅燈 3：沒掛、掛了沒有、掃描不完整，三種分得出�
       const ws = workspace(STANDARD);
       chmodSync(join(ws, 'skills', 'model-only', 'SKILL.md'), 0o000);
       const { list, lines } = await serveOn(ws);
-      expect(await list('t-flaky')).toMatchObject({ type: 'success', result: { skills: [] } });
+      expect(await list('t-flaky')).toMatchObject({
+        type: 'success',
+        result: { ok: true, value: { skills: [] } },
+      });
       expect(lines.join('\n')).toContain(
         '[技能] thread "t-flaky" 技能清單這一次是空的：掃描不完整',
       );

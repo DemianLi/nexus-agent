@@ -915,7 +915,7 @@ describe('wire', () => {
     const thread = 'queue-wire';
     const first = await client.runStart(thread, '第一句');
     expect(first.type).toBe('success');
-    const firstId = (first as { result: { run_id: string } }).result.run_id;
+    const firstId = (first as { result: { value: { run_id: string } } }).result.value.run_id;
     await poll(() => log().some((event) => event.type === 'interrupt/raised'));
     hold.open();
     await poll(() => log().some((event) => event.type === 'turn/end'));
@@ -923,7 +923,7 @@ describe('wire', () => {
     // 停在核准點時送出：收下、排著。
     const second = await client.runStart(thread, '第二句');
     expect(second.type).toBe('success');
-    const secondId = (second as { result: { run_id: string } }).result.run_id;
+    const secondId = (second as { result: { value: { run_id: string } } }).result.value.run_id;
     const inserted = splices(log()).flatMap((splice) => splice.inserted.map((item) => item.id));
     expect(inserted).toEqual([firstId, secondId]);
   });
@@ -934,11 +934,15 @@ describe('wire', () => {
     await client.runStart(thread, '第一句');
     await poll(() => log().some((event) => event.type === 'turn/end'));
     const queued = await client.runStart(thread, '第二句');
-    const id = (queued as { result: { run_id: string } }).result.run_id;
+    const id = (queued as { result: { value: { run_id: string } } }).result.value.run_id;
 
     expect(
       await client.queueUpdate(thread, { item_id: id, action: { kind: 'edit', text: '改過' } }),
-    ).toEqual({ type: 'success', id: expect.any(Number), result: { accepted: true } });
+    ).toEqual({
+      type: 'success',
+      id: expect.any(Number),
+      result: { ok: true, value: { accepted: true } },
+    });
     expect(
       await client.queueUpdate(thread, { item_id: id, action: { kind: 'edit', text: '  ' } }),
     ).toMatchObject({ type: 'error', error: 'invalid_argument' });
@@ -952,7 +956,7 @@ describe('wire', () => {
       await client.queueUpdate(thread, { item_id: id, action: { kind: 'remove' } }),
     ).toMatchObject({
       type: 'success',
-      result: { accepted: true },
+      result: { ok: true, value: { accepted: true } },
     });
     expect(
       await client.queueUpdate(thread, { item_id: id, action: { kind: 'remove' } }),

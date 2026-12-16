@@ -83,7 +83,7 @@ async function failingTurn(where: ReturnType<typeof layout>) {
   })) as RunningServe;
   const client = await serveClient(running);
   const events = await client.openEvents('t1');
-  const started = (await client.runStart('t1', '嗨')) as { result: { run_id: string } };
+  const started = (await client.runStart('t1', '嗨')) as { result: { value: { run_id: string } } };
   await foldTurn(events);
   await events.return?.(undefined);
   // 收線會排空並關檔——落盤的驗收只有在 `close()` 之後才成立。
@@ -96,7 +96,7 @@ async function failingTurn(where: ReturnType<typeof layout>) {
   const session = await sessionEventsOf(directory, 't1');
   // 原文另外交：量的是落盤的那幾行本身。
   const text = await readFile(sessionPathsIn(directory, 't1').log, 'utf8');
-  return { raw, lines, session, sessionText: text, runId: started.result.run_id };
+  return { raw, lines, session, sessionText: text, runId: started.result.value.run_id };
 }
 
 beforeEach(async () => {

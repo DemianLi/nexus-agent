@@ -191,7 +191,11 @@ describe('核准之後，經過線', () => {
     expect(approvalToolNames(session.state.pendings)).toEqual(['alpha']);
     expect(calls).toEqual([]);
 
-    await decide(session, 'h1', 'approve');
+    expect(await decide(session, 'h1', 'approve')).toEqual({
+      type: 'success',
+      id: expect.any(Number),
+      result: { ok: true, value: { accepted: true } },
+    });
     await until(session, settled(2));
 
     expect(calls).toEqual(['alpha']);

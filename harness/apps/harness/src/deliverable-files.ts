@@ -77,7 +77,7 @@ export type DeliverableResult<T> =
       readonly reason: DeliverableRefusal;
       readonly message: string;
       /**
-       * `too-large` 才有：被超過的那個上限（位元組）。命令通道上 `deliverable/too-large` 帶它；
+       * `too-large` 才有：被超過的那個上限（位元組）。命令通道上 `deliverable_too_large` 帶它；
        * 舊的 `GET` 路由只講 `message`，用不到。
        */
       readonly maxBytes?: number;

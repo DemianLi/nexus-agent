@@ -41,18 +41,18 @@ describe('上行結果表', () => {
       | 'restore_expired'
       | 'restore_conflict'
       | 'model_unavailable'
-      | 'goal-not-found'
-      | 'goal-stale'
-      | 'goal-not-active'
-      | 'target-not-found'
-      | 'version-conflict'
-      | 'note-blank'
-      | 'note-too-large'
-      | 'deliverable/no-anchor'
-      | 'deliverable/not-found'
-      | 'deliverable/not-regular-file'
-      | 'deliverable/too-large'
-      | 'deliverable/not-text'
+      | 'goal_not_found'
+      | 'goal_stale'
+      | 'goal_not_active'
+      | 'target_not_found'
+      | 'version_conflict'
+      | 'note_blank'
+      | 'note_too_large'
+      | 'deliverable_no_anchor'
+      | 'deliverable_not_found'
+      | 'deliverable_not_regular_file'
+      | 'deliverable_too_large'
+      | 'deliverable_not_text'
     >();
   });
 
@@ -66,18 +66,20 @@ describe('上行結果表', () => {
 
 describe('successResponse 只收表上那一格', () => {
   it('方法名不上線，result 原樣', () => {
-    expect(successResponse('run.cancel', 7, { accepted: true })).toEqual({
+    expect(successResponse('run.cancel', 7, { ok: true, value: { accepted: true } })).toEqual({
       type: 'success',
       id: 7,
-      result: { accepted: true },
+      result: { ok: true, value: { accepted: true } },
     });
   });
 
   it('表外的欄位、別支方法的結果編不過', () => {
     // @ts-expect-error -- `run.cancel` 的結果沒有 `run_id`
-    successResponse('run.cancel', 1, { accepted: true, run_id: 'r' });
+    successResponse('run.cancel', 1, { ok: true, value: { accepted: true, run_id: 'r' } });
     // @ts-expect-error -- 這是 `run.start` 的結果
-    successResponse('run.cancel', 1, { run_id: 'r' });
+    successResponse('run.cancel', 1, { ok: true, value: { run_id: 'r' } });
+    // @ts-expect-error -- 沒有 `ok`／`value` 外殼的裸結果不是合法回應
+    successResponse('run.cancel', 1, { accepted: true });
   });
 
   it('答好幾支方法的那一份，要每一支都收得下', () => {

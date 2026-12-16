@@ -112,7 +112,7 @@ async function limitOf(thread: Thread): Promise<number | undefined> {
     note: 'x'.repeat(100_000),
     ifVersion: null,
   });
-  return !result.ok && result.error.code === 'note-too-large' ? result.error.maxBytes : undefined;
+  return !result.ok && result.error.code === 'note_too_large' ? result.error.maxBytes : undefined;
 }
 
 /** 這條 thread 的 `/feedback` 記進日誌之後，日誌裡有幾顆 `feedback/record`。 */

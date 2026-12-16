@@ -37,8 +37,13 @@ function recording(respond: (seen: Seen) => Response) {
   return { client, seen };
 }
 
-const notSupported = () =>
-  Response.json({ type: 'error', id: 1, error: 'not_supported', message: '還沒做' });
+const notSupported = (seen: Seen) =>
+  Response.json({
+    type: 'error',
+    id: (seen.body as { id?: number } | undefined)?.id ?? null,
+    error: 'not_supported',
+    message: '還沒做',
+  });
 
 describe('三塊新 method 都在 RPC 白名單裡', () => {
   it('model.catalog／model.select／permission.catalog', () => {
@@ -549,7 +554,7 @@ describe('uploadFile 的進度與取消（#732）', () => {
 describe('runStart 的 attachments', () => {
   it('有附件才放進 params，順序照給的；省略或空陣列不放這個 key', async () => {
     const { client, seen } = recording(() =>
-      Response.json({ type: 'success', id: 1, result: { run_id: 'r' } }),
+      Response.json({ type: 'success', id: 1, result: { ok: true, value: { run_id: 'r' } } }),
     );
     const attachments = [
       { type: 'image', mediaType: 'image/png', data: 'AAAA', name: 'a.png' },
@@ -589,7 +594,7 @@ describe('subagent.list 與 run.start 的 mention（#328）', () => {
 
   it('mention 有值才放進 run.start 的 params；省略不放這個 key', async () => {
     const { client, seen } = recording(() =>
-      Response.json({ type: 'success', id: 1, result: { run_id: 'r' } }),
+      Response.json({ type: 'success', id: 1, result: { ok: true, value: { run_id: 'r' } } }),
     );
     const mention = { kind: 'subagent', name: 'reviewer' } as const;
     await client.runStart('t', '請 reviewer 看', { mention });

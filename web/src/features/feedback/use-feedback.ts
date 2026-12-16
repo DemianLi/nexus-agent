@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Conversation } from '@/shared/connection/use-conversation';
 
-import { FEEDBACK_COPY } from './feedback';
+import { FEEDBACK_COPY, failureCopy } from './feedback';
 import { RatingsController } from './ratings';
 import type { RatingsView } from './ratings';
 
@@ -150,6 +150,10 @@ export function useFeedback({
           });
           if (outcome.kind === 'rejected') {
             fail(`${FEEDBACK_COPY.generic}：${outcome.message}`);
+            return;
+          }
+          if (!outcome.result.ok) {
+            fail(failureCopy(outcome.result.error.code));
             return;
           }
         } else {

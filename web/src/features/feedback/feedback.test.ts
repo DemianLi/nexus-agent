@@ -191,7 +191,7 @@ describe('RatingsController', () => {
         kind: 'ok',
         result: {
           ok: false,
-          error: { code: 'version-conflict', current: item({ rating: 'positive', version: 'v9' }) },
+          error: { code: 'version_conflict', current: item({ rating: 'positive', version: 'v9' }) },
         },
       }),
     });

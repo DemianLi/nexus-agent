@@ -94,6 +94,14 @@ describe('評分', () => {
     expect(events[0]!.data).toEqual({ item: result.value });
   });
 
+  it('還沒評過卻帶了版號：version_conflict，current 是 null，不寫日誌', async () => {
+    const { log } = logWithTurns();
+    expect(
+      await service.put(log, { messageId: 'm-first', rating: 'positive', ifVersion: 'v-stale' }),
+    ).toEqual({ ok: false, error: { code: 'version_conflict', current: null } });
+    expect(feedbackEvents(log)).toEqual([]);
+  });
+
   it('講到一半被停下來的那則帶著 id 也不能評（#1044：id 只用來對補送與歷史）', async () => {
     const { log } = logWithTurns();
     log.append('assistant/message', { message: ai('半段', 'm-stopped'), interrupted: true });
@@ -101,11 +109,11 @@ describe('評分', () => {
       await service.put(log, { messageId: 'm-stopped', rating: 'positive', ifVersion: null }),
     ).toEqual({
       ok: false,
-      error: { code: 'target-not-found', messageId: 'm-stopped' },
+      error: { code: 'target_not_found', messageId: 'm-stopped' },
     });
   });
 
-  it('不是 assistant/message 記的 id 都是 target-not-found，日誌不動', async () => {
+  it('不是 assistant/message 記的 id 都是 target_not_found，日誌不動', async () => {
     const { log } = logWithTurns();
     // 外掛注入的 user/message 帶了 id 也不算：目標只認 assistant 訊息（同 dsh）。
     log.append('user/message', {
@@ -115,7 +123,7 @@ describe('評分', () => {
     for (const messageId of ['m-user', 'nope', 'history-0', '']) {
       expect(await service.put(log, { messageId, rating: 'positive', ifVersion: null })).toEqual({
         ok: false,
-        error: { code: 'target-not-found', messageId },
+        error: { code: 'target_not_found', messageId },
       });
     }
     expect(feedbackEvents(log)).toEqual([]);
@@ -128,18 +136,18 @@ describe('評分', () => {
     ).toBe(true);
   });
 
-  it('版本對不上回 version-conflict 並附目前那筆；已有評分時再送 null 也衝突', async () => {
+  it('版本對不上回 version_conflict 並附目前那筆；已有評分時再送 null 也衝突', async () => {
     const { log } = logWithTurns();
     const target = { messageId: 'm-first' };
     const created = await service.put(log, { ...target, rating: 'positive', ifVersion: null });
     if (!created.ok) throw new Error('建不起來');
     expect(await service.put(log, { ...target, rating: 'negative', ifVersion: null })).toEqual({
       ok: false,
-      error: { code: 'version-conflict', current: created.value },
+      error: { code: 'version_conflict', current: created.value },
     });
     expect(await service.put(log, { ...target, rating: 'negative', ifVersion: 'stale' })).toEqual({
       ok: false,
-      error: { code: 'version-conflict', current: created.value },
+      error: { code: 'version_conflict', current: created.value },
     });
     expect(feedbackEvents(log)).toHaveLength(1);
   });
@@ -175,14 +183,14 @@ describe('評分', () => {
     expect(feedbackEvents(log)).toHaveLength(2);
   });
 
-  it('備註全是空白回 note-blank；超過位元組上限回 note-too-large（多位元組照位元組算）', async () => {
+  it('備註全是空白回 note_blank；超過位元組上限回 note_too_large（多位元組照位元組算）', async () => {
     const { log } = logWithTurns();
     const target = { messageId: 'm-first' };
     expect(
       await service.put(log, { ...target, rating: 'negative', note: '  \n', ifVersion: null }),
     ).toEqual({
       ok: false,
-      error: { code: 'note-blank' },
+      error: { code: 'note_blank' },
     });
     // 六個中文字＝18 個 UTF-8 位元組，上限 16。
     expect(
@@ -194,7 +202,7 @@ describe('評分', () => {
       }),
     ).toEqual({
       ok: false,
-      error: { code: 'note-too-large', maxBytes: 16, actualBytes: 18 },
+      error: { code: 'note_too_large', maxBytes: 16, actualBytes: 18 },
     });
     // 剛好 16 個位元組收得下。
     expect(
@@ -222,7 +230,7 @@ describe('評分', () => {
     if (!created.ok) throw new Error('建不起來');
     expect(await service.delete(log, { ...target, ifVersion: 'stale' })).toEqual({
       ok: false,
-      error: { code: 'version-conflict', current: created.value },
+      error: { code: 'version_conflict', current: created.value },
     });
     expect((await service.delete(log, { ...target, ifVersion: created.value.version })).ok).toBe(
       true,
@@ -346,7 +354,7 @@ describe('格式 10 以前以輪記的評分', () => {
     log.append('feedback/message-put', { item: legacy(first, V_OLD) });
     expect(
       await service.put(log, { messageId: 'm-first', rating: 'positive', ifVersion: null }),
-    ).toMatchObject({ ok: false, error: { code: 'version-conflict' } });
+    ).toMatchObject({ ok: false, error: { code: 'version_conflict' } });
     const changed = await service.put(log, {
       messageId: 'm-first',
       rating: 'positive',

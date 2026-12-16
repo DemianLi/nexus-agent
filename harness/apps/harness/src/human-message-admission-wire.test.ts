@@ -158,7 +158,7 @@ describe('wire handler 照 agentLoop 拒收', () => {
     await client.runStart(thread, '第一句');
     await until(() => types().includes('turn/start'));
     const queued = await client.runStart(thread, '第二句');
-    const id = (queued as { result: { run_id: string } }).result.run_id;
+    const id = (queued as { result: { value: { run_id: string } } }).result.value.run_id;
     // 改成功會落一顆 inbox/spliced：長度不變就是那一件沒被改。
     const before = types().length;
     expect(
@@ -177,7 +177,7 @@ describe('wire handler 照 agentLoop 拒收', () => {
     expect((await client.runStart(thread, TOO_LARGE)).type).toBe('success');
     await until(() => types().includes('turn/start'));
     const queued = await client.runStart(thread, '第二句');
-    const id = (queued as { result: { run_id: string } }).result.run_id;
+    const id = (queued as { result: { value: { run_id: string } } }).result.value.run_id;
     expect(
       await client.queueUpdate(thread, { item_id: id, action: { kind: 'edit', text: TOO_LARGE } }),
     ).toMatchObject({ type: 'success' });

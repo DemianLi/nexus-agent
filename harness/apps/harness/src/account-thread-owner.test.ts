@@ -736,7 +736,10 @@ describe('run.cancel 讀不了子代理 header 的分支（#3790）', () => {
       'owner',
       '/threads/legacy/commands/run.cancel',
     );
-    expect(body).toMatchObject({ type: 'success', result: { accepted: true } });
+    expect(body).toMatchObject({
+      type: 'success',
+      result: { ok: true, value: { accepted: true } },
+    });
     expect(warnings).toContainEqual(
       expect.stringContaining('run.cancel 查不了 "legacy" 是不是子代理會話（header 壞了）'),
     );
@@ -748,7 +751,10 @@ describe('run.cancel 讀不了子代理 header 的分支（#3790）', () => {
       'embed',
       '/embed/threads/emb/commands/run.cancel',
     );
-    expect(body).toMatchObject({ type: 'success', result: { accepted: true } });
+    expect(body).toMatchObject({
+      type: 'success',
+      result: { ok: true, value: { accepted: true } },
+    });
     expect(warnings).toContainEqual(expect.stringContaining('run.cancel 查不了 "emb"'));
   });
 });

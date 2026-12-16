@@ -20,6 +20,7 @@
 
 import type { Event } from './protocol.js';
 import { assertWireEvent } from './protocol.js';
+import { readChannelFrame } from './wire-parse.js';
 import { WireProtocolError } from './protocol-error.js';
 
 const FRAME_SEPARATOR = '\n\n';
@@ -72,6 +73,7 @@ function isComment(line: string): boolean {
  *
  * **每一顆都先驗信封**（{@link assertWireEvent}，[#1555](https://github.com/DemianLi/nexus-agent/issues/1555)）：解不開的 JSON、缺欄位、
  * `seq` 不是安全非負整數，都拋 {@link WireProtocolError}（`field` 指名哪個欄位），而且**這時就把底層的 reader 取消**，連線不掛著。
+ * 信封對、四個核心 channel 的 `data` 形狀不對（含 `null`）的那一顆丟掉、記一筆警告，不拋（見 `wire-parse.ts`）。
  *
  * @param body - 下行回應的 body。
  * @returns 一顆一顆的 `Event`。
@@ -151,7 +153,10 @@ function parseJson(frame: string): unknown {
   return data === undefined ? undefined : (JSON.parse(data) as unknown);
 }
 
-/** thread 下行：解 JSON 再驗信封，兩種不對都是 {@link WireProtocolError}。 */
+/**
+ * thread 下行：解 JSON 再驗信封，兩種不對都是 {@link WireProtocolError}。信封對了再驗 `data`（{@link readChannelFrame}）：
+ * 形狀不對的那一顆丟掉（回 `undefined`，同心跳），不拋、不斷線。
+ */
 function parseEvent(frame: string): unknown {
   const data = dataOf(frame);
   if (data === undefined) return undefined;
@@ -162,5 +167,5 @@ function parseEvent(frame: string): unknown {
     throw new WireProtocolError('data', '下行事件的 data 不是合法的 JSON', { cause });
   }
   assertWireEvent(value);
-  return value;
+  return readChannelFrame(value, '下行');
 }

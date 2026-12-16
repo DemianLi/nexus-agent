@@ -75,7 +75,7 @@ interface Branch {
   readonly schema: z.ZodType;
 }
 
-/** 一支方法的分支：每個成功的形狀一支，失敗的每個錯誤碼各一支（`deliverable/*` 那四個合成一格宣告的也逐碼拆開）。 */
+/** 一支方法的分支：每個成功的形狀一支（`value` 是分支聯集時逐支拆開，如 `slash.run` 的 `kind`），失敗的每個錯誤碼各一支（`deliverable_*` 那幾個合成一格宣告的也逐碼拆開）。 */
 function branchesOf(method: RpcMethod): Branch[] {
   return optionsOf(UPLINK_RESULT_SCHEMAS[method]).flatMap((option) => {
     const shape = shapeOf(option);
@@ -92,8 +92,15 @@ function branchesOf(method: RpcMethod): Branch[] {
         }));
       });
     }
-    const tag = shape.kind === undefined ? 'ok' : `kind=${valuesOf(shape.kind).join('|')}`;
-    return [{ label: `${method} ${tag}`, method, schema: option }];
+    const values = shape.value === undefined ? [] : optionsOf(shape.value);
+    if (values.length > 1) {
+      return values.map((value) => ({
+        label: `${method} kind=${valuesOf(shapeOf(value).kind!).join('|')}`,
+        method,
+        schema: z.strictObject({ ok: z.literal(true), value }),
+      }));
+    }
+    return [{ label: `${method} ok`, method, schema: option }];
   });
 }
 
@@ -149,8 +156,8 @@ describe('uplink-result-vectors.json', () => {
       'subagent.list': 1,
       'feedback.put': 5,
       'feedback.delete': 3,
-      'feedback.list': 1,
-      'feedback.record': 1,
+      'feedback.list': 2,
+      'feedback.record': 2,
       'goal.pause': 4,
       'deliverable.read': 6,
       'deliverable.readBytes': 6,
@@ -178,10 +185,10 @@ describe('uplink-result-vectors.json', () => {
       (vector) =>
         !(
           vector.method === 'deliverable.readBytes' &&
-          JSON.stringify(vector.result).includes('"deliverable/not-text"')
+          JSON.stringify(vector.result).includes('"deliverable_not_text"')
         ),
     );
-    expect(uncovered(withoutNotText)).toEqual(['deliverable.readBytes error deliverable/not-text']);
+    expect(uncovered(withoutNotText)).toEqual(['deliverable.readBytes error deliverable_not_text']);
     const withoutQueueUpdate = vectors.valid.filter((vector) => vector.method !== 'queue.update');
     expect(uncovered(withoutQueueUpdate)).toEqual(['queue.update ok']);
   });

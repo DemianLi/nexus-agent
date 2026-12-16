@@ -36,7 +36,11 @@ const UPLINK_REJECTED: WireErrorResponse = {
   error: 'not_supported',
   message: MOCK_UNSUPPORTED,
 };
-const accepted = { type: 'success', id: 0, result: { accepted: true } } as const;
+const accepted = {
+  type: 'success',
+  id: 0,
+  result: { ok: true, value: { accepted: true } },
+} as const;
 
 interface Pending {
   readonly resolve: (response: unknown) => void;
@@ -223,7 +227,7 @@ export function createMockClient(
         context: label(options?.context),
         hostTools: names(options?.hostTools),
       });
-      return { type: 'success', id: 0, result: { run_id: runId } };
+      return { type: 'success', id: 0, result: { ok: true, value: { run_id: runId } } };
     },
     inputRespond: async (threadId, params) => {
       const key = `${threadId}\n${params.interrupt_id}`;
@@ -233,7 +237,7 @@ export function createMockClient(
       }
       pending.delete(key);
       waiting.resolve(params.response);
-      return { type: 'success', id: 0, result: { run_id: active.get(threadId) ?? '' } };
+      return { type: 'success', id: 0, result: { ok: true, value: { accepted: true } } };
     },
     runCancel: async (threadId) => {
       const current = active.get(threadId);
