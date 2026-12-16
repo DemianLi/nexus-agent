@@ -48,7 +48,11 @@ function setup() {
     },
     runStart: async (_threadId: string, text: string, options?: unknown) => {
       started.push({ text, options });
-      return { type: 'success', id: 1, result: { ok: true, value: { run_id: `run-${started.length}` } } };
+      return {
+        type: 'success',
+        id: 1,
+        result: { ok: true, value: { run_id: `run-${started.length}` } },
+      };
     },
   });
   return { client, started, slashed };
