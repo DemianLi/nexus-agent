@@ -175,10 +175,17 @@ describe('readChannelFrame：custom 框照名字→酬載表驗（#4167）', () 
   );
 
   it('名字不在表上：跳過那一框，記一筆警告', () => {
-    for (const data of [{ name: 'future-frame', payload: {} }, { payload: {} }, { name: 7 }]) {
+    const cases: unknown[] = [
+      { name: 'future-frame', payload: {} },
+      { payload: {} },
+      { name: 7 },
+      // 不是字串、轉成字串卻是表上的鍵：`Object.hasOwn` 會把它轉成 "title"
+      { name: ['title'], payload: { title: 't' } },
+    ];
+    for (const data of cases) {
       expect(readChannelFrame(frame(data), '測試'), JSON.stringify(data)).toBeUndefined();
     }
-    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn).toHaveBeenCalledTimes(cases.length);
     expect(warn.mock.calls[0]?.[0]).toContain('custom 名字 "future-frame" 不認得');
   });
 

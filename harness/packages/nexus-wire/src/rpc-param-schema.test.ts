@@ -145,7 +145,7 @@ describe('harness 的未知欄位閘門由宣告導出', () => {
   });
 
   it('paramKeysOf 只認物件與物件的聯集', () => {
-    expect(() => paramKeysOf(z.string())).toThrow(TypeError);
+    expect(() => paramKeysOf(z.string())).toThrow('params 的 schema 要是物件或物件的聯集');
   });
 });
 
