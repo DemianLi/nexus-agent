@@ -43,6 +43,8 @@ import type {
   ThreadHistoryResponse,
   TrajectoryTurnDetail,
   TrajectoryTurnResponse,
+  ThreadEventsResponse,
+  AccountRole,
   ThreadHistoryResult,
   ThreadActivityKind,
   ThreadListResponse,
@@ -71,6 +73,9 @@ import type {
 } from '@nexus/wire';
 import {
   hostToolResponseProblem,
+  THREAD_EVENTS_PAGE_MAX,
+  THREAD_LOG_MEDIA_TYPE,
+  threadLogFileName,
   THREAD_FEED_PATH,
   DELETED_THREADS_PATH,
   THREAD_SEARCH_PATH,
@@ -165,7 +170,13 @@ import { childForkSeed } from './thread-fork.js';
 import { OWNER_PRINCIPAL, principalMayReach } from './wire-principal.js';
 import { parsePath } from './thread-route.js';
 import { roleMayReach } from './route-roles.js';
-import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
+import { threadEventsPage } from './thread-events-page.js';
+import type {
+  AccountPrincipal,
+  EmbedPrincipal,
+  OwnerPrincipal,
+  WirePrincipal,
+} from './wire-principal.js';
 import type { GoalId } from '@nexus/goal';
 import type { CommandExecutor } from '@nexus/commands/executor';
 import type { WorkspaceChanges } from '@nexus/plugin-workspace-changes';
@@ -222,6 +233,7 @@ import { EMBED_COMMAND_METHODS, EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './
 import { EMBED_REFUSED_HEADER } from './forwarded-principal.js';
 import type { ThreadProfile } from './embed/profile.js';
 import {
+  mayAccountDownloadLog,
   mayAccountOpenThread,
   mayOpenEmbedThread,
   ownerToRecord,
@@ -475,6 +487,32 @@ export interface ThreadForkSeed {
   readonly seed: readonly SessionEvent[];
 }
 
+/** 見 {@link WireHandlerOptions.threadLog}。 */
+export interface ThreadLogPort {
+  /** 帳號現在在帳號簿上的角色；查不到回 `undefined`。 */
+  accountRole(accountId: string): AccountRole | undefined;
+  /** 這條 thread 目前那個世代的日誌檔；沒有回 `undefined`。 */
+  read(
+    threadId: string,
+  ): Promise<{ readonly fileName: string; readonly bytes: Uint8Array } | undefined>;
+  /** 記一筆下載，寫好才 resolve；拋錯就不送。 */
+  recordDownload(entry: {
+    readonly threadId: string;
+    readonly bytes: number;
+    readonly principal: AccountPrincipal | OwnerPrincipal;
+  }): Promise<void>;
+}
+
+/** 十進位的非負整數；別的（空字串、負號、小數、超出安全整數）一律 `undefined`。 */
+function wholeNumberOf(text: string | null): number | undefined {
+  if (text === null || !/^\d+$/u.test(text)) return undefined;
+  const value = Number(text);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+/** 會話日誌下載收的 thread id：碰檔案系統之前先過這一道，`../` 這類字元回 400。 */
+const THREAD_LOG_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
+
 export interface WireHandlerOptions {
   /**
    * 放手寫入方（{@link WireHandler.releaseWriter}）時等閒置的上限（毫秒）；超過就拋，不硬撤。省略就是 30 秒。測試用它縮短，
@@ -534,6 +572,10 @@ export interface WireHandlerOptions {
    * **缺席就是沒有落盤**：`thread.fork` 回 `not_supported`（沒有會話日誌就沒有可以分的東西）。
    */
   readStoredThread?(threadId: string): Promise<ColdStoredSession | undefined>;
+  /**
+   * 會話日誌下載（`GET`／`HEAD /threads/:id/log`）要的帳號簿、日誌與稽核：只有前台有。**缺席就是沒有這條路由**（404）。
+   */
+  threadLog?: ThreadLogPort;
   /** 分叉出來的子 thread 用什麼 id（測試接縫）。省略即 `randomUUID()`。 */
   newThreadId?(): string;
   /**
@@ -4727,6 +4769,90 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * **經 `threadFor`，同 `handleHistory`**：要的是這條 thread 組裝裡的投影單元，web 看觀測分頁之前這條 thread 已經建起來了。
    * 日誌的來源跟歷史頁同一套：root 讀記憶體裡那份（含 seed 與還沒落盤的）；子代理先讀 live 的，沒有就冷讀落盤的。
    */
+  /** `GET /threads/:id/events?from=&limit=`：日誌上 `seq` 從 `from` 起的事件，原樣，不經投影單元。 */
+  async function handleThreadEvents(
+    threadId: string,
+    search: URLSearchParams,
+    principal: WirePrincipal,
+  ): Promise<Response> {
+    const from = wholeNumberOf(search.get('from'));
+    const limitText = search.get('limit');
+    const limit = limitText === null ? THREAD_EVENTS_PAGE_MAX : wholeNumberOf(limitText);
+    if (from === undefined || limit === undefined || limit < 1) {
+      return json(errorResponse(null, 'invalid_argument', 'from 要是非負整數，limit 要是正整數'));
+    }
+    const thread = await threadOrError(threadId, null, undefined, 'full', principal);
+    if (thread instanceof Response) return thread;
+    const result = threadEventsPage(thread.pump.sessionLog.events, from, limit);
+    return json({ type: 'success', result } satisfies ThreadEventsResponse);
+  }
+
+  /**
+   * `GET`／`HEAD /threads/:id/log`：權限見 `mayAccountDownloadLog`，主機擁有者全部。`HEAD` 只回能不能下載，不讀檔、不記稽核；
+   * `GET` 先讀穩定快照、記好稽核（大小就是要送的位元組數），才送。
+   */
+  async function handleThreadLog(
+    threadId: string,
+    probe: boolean,
+    principal: WirePrincipal,
+  ): Promise<Response> {
+    const port = options.threadLog;
+    if (port === undefined) return new Response('not found', { status: 404 });
+    if (!THREAD_LOG_ID.test(threadId)) {
+      return new Response('malformed thread id', { status: 400 });
+    }
+    let access: Awaited<ReturnType<typeof accessOfThread>>;
+    try {
+      access = await accessOfThread(threadId);
+    } catch (error: unknown) {
+      options.warn?.(`[日誌下載] thread "${threadId}" 的擁有者讀不了：${errorChain(error)}`);
+      return new Response('access failed', { status: 500 });
+    }
+    if (access === undefined) return new Response('not found', { status: 404 });
+    const { owner } = access;
+    const allowed =
+      principal.kind === 'owner' ||
+      (principal.kind === 'account' &&
+        mayAccountDownloadLog(
+          principal,
+          owner,
+          owner?.kind === 'account' ? port.accountRole(owner.userId) : undefined,
+        ));
+    if (!allowed) {
+      return json(
+        errorResponse(null, THREAD_NOT_OWNED, `沒有下載 thread "${threadId}" 會話日誌的權限`),
+        403,
+      );
+    }
+    if (probe) return new Response(null, { status: 200, headers: { 'cache-control': 'no-store' } });
+    let file: Awaited<ReturnType<ThreadLogPort['read']>>;
+    try {
+      file = await port.read(threadId);
+    } catch (error: unknown) {
+      options.warn?.(`[日誌下載] thread "${threadId}" 的會話日誌讀不了：${errorChain(error)}`);
+      return new Response('log read failed', { status: 500 });
+    }
+    if (file === undefined) return new Response('not found', { status: 404 });
+    try {
+      await port.recordDownload({
+        threadId,
+        bytes: file.bytes.length,
+        principal: principal.kind === 'account' ? principal : OWNER_PRINCIPAL,
+      });
+    } catch (error: unknown) {
+      options.warn?.(`[日誌下載] thread "${threadId}" 的下載稽核寫不進去：${errorChain(error)}`);
+      return new Response('audit failed', { status: 500 });
+    }
+    return new Response(file.bytes, {
+      headers: {
+        'content-type': THREAD_LOG_MEDIA_TYPE,
+        'content-disposition': `attachment; filename="${threadLogFileName(threadId, file.fileName)}"`,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'no-store',
+      },
+    });
+  }
+
   async function handleTrajectoryTurn(
     threadId: string,
     search: URLSearchParams,
@@ -5155,6 +5281,15 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const refused = await embedRequestRefusal(pathname, principal);
       if (refused !== undefined) return refused;
     }
+    const route = parsePath(pathname);
+    if (route?.kind === 'log') {
+      // 在帳號的「打不打得開」之前分流：下載看的是開它的人是誰（`mayAccountDownloadLog`），買方管理員打不開、卻下載得到一般使用者的。
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return new Response('not found', { status: 404 });
+      }
+      if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
+      return handleThreadLog(route.threadId, request.method === 'HEAD', principal);
+    }
     const notYours = await accountRequestRefusal(pathname, principal);
     if (notYours !== undefined) return notYours;
     if (pathname === THREADS_PATH) {
@@ -5185,7 +5320,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
       return openFeed(request.signal, principal);
     }
-    const route = parsePath(pathname);
     if (route?.kind === 'upload') {
       // 上傳：位元組不是 JSON，所以不走下面那道 `application/json` 閘門，換成
       // `application/octet-stream`（同樣不是 simple request，見 `@nexus/wire` 的 `attachments.ts`）。
@@ -5215,6 +5349,11 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
       if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
       return handleTrajectoryTurn(route.threadId, searchParams, principal);
+    }
+    if (route?.kind === 'events') {
+      if (request.method !== 'GET') return new Response('not found', { status: 404 });
+      if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
+      return handleThreadEvents(route.threadId, searchParams, principal);
     }
     if (route?.kind === 'file-references') {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });

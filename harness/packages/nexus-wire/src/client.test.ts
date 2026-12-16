@@ -1027,7 +1027,9 @@ describe('原始事件與會話日誌下載（#3946）', () => {
   it('下載：被拒或沒有檔名就拋', async () => {
     const reply = (response: Response) =>
       createWireClient({ baseUrl: 'http://agent.test', fetch: async () => response });
-    await expect(reply(new Response('no', { status: 403 })).downloadThreadLog('t')).rejects.toThrow(/403/u);
+    await expect(reply(new Response('no', { status: 403 })).downloadThreadLog('t')).rejects.toThrow(
+      /403/u,
+    );
     await expect(reply(new Response('x')).downloadThreadLog('t')).rejects.toThrow(/檔名/u);
   });
 });

@@ -15,23 +15,31 @@ interface Vector {
   readonly result: unknown;
 }
 
-const vectors: { readonly valid: readonly Vector[]; readonly invalid: readonly Vector[] } = JSON.parse(
-  readFileSync(new URL('../thread-events-vectors.json', import.meta.url), 'utf8'),
-);
+const vectors: { readonly valid: readonly Vector[]; readonly invalid: readonly Vector[] } =
+  JSON.parse(readFileSync(new URL('../thread-events-vectors.json', import.meta.url), 'utf8'));
 
 describe('thread-events-vectors.json', () => {
-  it.each(vectors.valid.map((vector) => [vector.name, vector] as const))('收：%s', (_name, vector) => {
-    expect(ThreadEventsPageSchema.parse(vector.result)).toEqual(vector.result);
-  });
+  it.each(vectors.valid.map((vector) => [vector.name, vector] as const))(
+    '收：%s',
+    (_name, vector) => {
+      expect(ThreadEventsPageSchema.parse(vector.result)).toEqual(vector.result);
+    },
+  );
 
-  it.each(vectors.invalid.map((vector) => [vector.name, vector] as const))('不收：%s', (_name, vector) => {
-    expect(ThreadEventsPageSchema.safeParse(vector.result).success).toBe(false);
-  });
+  it.each(vectors.invalid.map((vector) => [vector.name, vector] as const))(
+    '不收：%s',
+    (_name, vector) => {
+      expect(ThreadEventsPageSchema.safeParse(vector.result).success).toBe(false);
+    },
+  );
 });
 
 describe('readThreadEventsPage', () => {
   it('嚴格的原樣收下，data 不動', () => {
-    const page = { events: [{ type: 'tool/result', seq: 2, time: 3, data: { nested: { a: [1] } } }], next: null };
+    const page = {
+      events: [{ type: 'tool/result', seq: 2, time: 3, data: { nested: { a: [1] } } }],
+      next: null,
+    };
     expect(readThreadEventsPage(page)).toEqual(page);
   });
 

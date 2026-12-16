@@ -6,7 +6,13 @@
       "result": {
         "events": [
           { "type": "turn/start", "seq": 3, "time": 1765900000000, "data": { "turn": 1 } },
-          { "type": "request/header", "seq": 4, "time": 1765900000001, "data": { "config": { "model": "m", "extra": {} } }, "ignorable": true }
+          {
+            "type": "request/header",
+            "seq": 4,
+            "time": 1765900000001,
+            "data": { "config": { "model": "m", "extra": {} } },
+            "ignorable": true
+          }
         ],
         "next": 5
       }
@@ -14,9 +20,7 @@
     {
       "name": "讀到日誌尾",
       "result": {
-        "events": [
-          { "type": "turn/end", "seq": 9, "time": 1765900000009, "data": null }
-        ],
+        "events": [{ "type": "turn/end", "seq": 9, "time": 1765900000009, "data": null }],
         "next": null
       }
     },
@@ -32,19 +36,31 @@
     },
     {
       "name": "seq 不是整數",
-      "result": { "events": [{ "type": "turn/start", "seq": 1.5, "time": 1, "data": {} }], "next": null }
+      "result": {
+        "events": [{ "type": "turn/start", "seq": 1.5, "time": 1, "data": {} }],
+        "next": null
+      }
     },
     {
       "name": "seq 是負數",
-      "result": { "events": [{ "type": "turn/start", "seq": -1, "time": 1, "data": {} }], "next": null }
+      "result": {
+        "events": [{ "type": "turn/start", "seq": -1, "time": 1, "data": {} }],
+        "next": null
+      }
     },
     {
       "name": "ignorable 寫成 false（日誌只寫 true 或不寫）",
-      "result": { "events": [{ "type": "turn/start", "seq": 1, "time": 1, "data": {}, "ignorable": false }], "next": null }
+      "result": {
+        "events": [{ "type": "turn/start", "seq": 1, "time": 1, "data": {}, "ignorable": false }],
+        "next": null
+      }
     },
     {
       "name": "事件多了日誌沒有的欄位",
-      "result": { "events": [{ "type": "turn/start", "seq": 1, "time": 1, "data": {}, "turn": 1 }], "next": null }
+      "result": {
+        "events": [{ "type": "turn/start", "seq": 1, "time": 1, "data": {}, "turn": 1 }],
+        "next": null
+      }
     },
     {
       "name": "缺 type",
