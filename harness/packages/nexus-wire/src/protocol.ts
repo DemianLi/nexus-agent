@@ -803,6 +803,30 @@ export function unknownParamKeys(method: RpcMethod, params: unknown): readonly s
   );
 }
 
+/**
+ * `params` 照這支命令的嚴格宣告（{@link RPC_PARAM_SCHEMAS}）解析不過時的一句話，不帶值；過了回 `undefined`。
+ *
+ * server 在一支命令自己的檢查都放行之後、收下之前問它：既有的訊息一則不變，多擋的是手寫檢查沒看的那些，例如巢狀物件裡多一格、
+ * `queue.update` 的 `remove` 帶 `text`。多的欄位寫出從 `params` 起的路徑；其餘只指位置。聯集的分支都不合時
+ * 不列多的欄位：別的分支本來就不收這一支的欄位，列出來是誤導。
+ */
+export function paramsDeclarationProblem(method: RpcMethod, params: unknown): string | undefined {
+  const parsed = RPC_PARAM_SCHEMAS[method].safeParse(params);
+  if (parsed.success) return undefined;
+  const path = (segments: readonly PropertyKey[]): string =>
+    JSON.stringify(segments.map((segment) => String(segment)).join('.'));
+  const unknown = parsed.error.issues.flatMap((issue) =>
+    issue.code === 'unrecognized_keys' ? issue.keys.map((key) => [...issue.path, key]) : [],
+  );
+  if (unknown.length > 0) {
+    return `${method} 不收這些欄位：${unknown.map(path).join('、')}（拼錯欄位名，或客戶端與這台 server 的版本對不上）`;
+  }
+  const where = parsed.error.issues[0]?.path ?? [];
+  return where.length === 0
+    ? `${method} 的 params 不合協定的宣告`
+    : `${method} 的 params 在 ${path(where)} 不合協定的宣告`;
+}
+
 /** 命令的自由輸入怎麼提示：**就是 `@nexus/core` 的 `CommandInputDescriptor`**。 */
 export type SlashInputDescriptor = CommandInputDescriptor;
 

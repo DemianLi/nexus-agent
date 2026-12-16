@@ -8,7 +8,7 @@ import type { InputRespondMany, InputRespondOne, RunSend, RunStartParams } from 
 import type { HostToolDeclaration } from './host-tools.js';
 import type { ModelSelection } from './model-selection.js';
 import type { PageContext, RpcMethod, WireFeedbackCategory } from './protocol.js';
-import { RPC_PARAM_KEYS, unknownParamKeys } from './protocol.js';
+import { paramsDeclarationProblem, RPC_PARAM_KEYS, unknownParamKeys } from './protocol.js';
 import {
   paramKeysOf,
   RPC_PARAM_ENTITY_SCHEMAS,
@@ -145,6 +145,61 @@ describe('harness 的未知欄位閘門由宣告導出', () => {
 
   it('paramKeysOf 只認物件與物件的聯集', () => {
     expect(() => paramKeysOf(z.string())).toThrow('params 的 schema 要是物件或物件的聯集');
+  });
+});
+
+describe('harness 收下之前的最後一道：照嚴格宣告解析', () => {
+  it('valid 向量都過', () => {
+    for (const vector of vectors.valid) {
+      expect(paramsDeclarationProblem(vector.method, vector.params)).toBeUndefined();
+    }
+  });
+
+  it('invalid 向量都有一句話', () => {
+    for (const vector of vectors.invalid) {
+      expect(paramsDeclarationProblem(vector.method, vector.params)).toMatch(/^\S+ /);
+    }
+  });
+
+  it('巢狀物件裡多的欄位寫出從 params 起的路徑', () => {
+    expect(
+      paramsDeclarationProblem('queue.update', {
+        item_id: 'q-1',
+        action: { kind: 'remove', text: 'x', bogus: 1 },
+      }),
+    ).toBe(
+      'queue.update 不收這些欄位："action.text"、"action.bogus"（拼錯欄位名，或客戶端與這台 server 的版本對不上）',
+    );
+    expect(
+      paramsDeclarationProblem('run.start', {
+        assistant_id: 'agent',
+        input: 'hi',
+        attachments: [{ type: 'file', receiptId: 'r', size: 3 }],
+      }),
+    ).toBe(
+      'run.start 不收這些欄位："attachments.0.size"（拼錯欄位名，或客戶端與這台 server 的版本對不上）',
+    );
+  });
+
+  it('不是多欄位的只指位置、不帶值', () => {
+    expect(paramsDeclarationProblem('goal.pause', { goalId: 'g-1', revision: 'secret-3' })).toBe(
+      'goal.pause 的 params 在 "revision" 不合協定的宣告',
+    );
+    expect(paramsDeclarationProblem('run.cancel', null)).toBe(
+      'run.cancel 的 params 不合協定的宣告',
+    );
+  });
+
+  it('聯集的分支都不合時不列別的分支不收的欄位', () => {
+    expect(
+      paramsDeclarationProblem('input.respond', {
+        namespace: [],
+        interrupt_id: 'i-1',
+        response: 1,
+        responses: [],
+        extra: 1,
+      }),
+    ).toBe('input.respond 的 params 不合協定的宣告');
   });
 });
 
