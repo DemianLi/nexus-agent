@@ -23,6 +23,7 @@ import { TURN_KIND_LABEL, clockText } from '@/features/trace/trajectory-view';
 
 export const EVENTS_HEADING = '事件';
 export const EVENTS_EARLIER_LABEL = '更早';
+export const EVENTS_WHOLE_LABEL = '全部';
 export const EVENTS_MORE_LABEL = '載入更多';
 export const EVENTS_LOADING_TEXT = '載入中…';
 export const EVENTS_EMPTY_TEXT = '沒有事件';
@@ -157,7 +158,12 @@ function Segment({ segment, source }: { segment: EventSegment; source: ThreadEve
   const onOpenChange = (open: boolean) => {
     if (open && load.kind === 'idle') void fetchFrom(segment.from, []);
   };
-  const title = segment.number === undefined ? EVENTS_EARLIER_LABEL : `第 ${segment.number} 輪`;
+  const title =
+    segment.whole === true
+      ? EVENTS_WHOLE_LABEL
+      : segment.number === undefined
+        ? EVENTS_EARLIER_LABEL
+        : `第 ${segment.number} 輪`;
   return (
     <li data-testid="trace-event-segment" data-from={segment.from}>
       <Collapsible onOpenChange={onOpenChange}>
@@ -271,7 +277,8 @@ export function EventsSection({
   view,
   source,
 }: {
-  view: TrajectoryView;
+  /** 沒有軌跡投影時不分輪，整份日誌一段。 */
+  view: TrajectoryView | undefined;
   source: ThreadEventsSource;
 }) {
   const segments = eventSegments(view);

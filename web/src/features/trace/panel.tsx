@@ -384,9 +384,7 @@ const Timeline = memo(function Timeline({
             onArm={onArm}
           />
         ))}
-        {events !== undefined && view !== undefined && (
-          <EventsSection view={view} source={events} />
-        )}
+        {events !== undefined && <EventsSection view={view} source={events} />}
         <p role="status" className="sr-only">
           {announced}
         </p>

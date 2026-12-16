@@ -14,7 +14,10 @@ import { eventParts, eventSegments, eventTone } from '@/features/trace/events-vi
 
 /** 觀測分頁的事件區（#3946）：按輪切段、展開才請求、依類型排、下載鈕只在有權限時出現。 */
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const digest = (seq: number, patch: Partial<TrajectoryDigest> = {}): TrajectoryDigest => ({
   index: 0,
@@ -83,6 +86,16 @@ describe('按輪切段', () => {
       { from: 40, to: 90, number: 4 },
       { from: 90, to: undefined, number: 4 },
     ]);
+  });
+
+  it('沒有軌跡投影時整份日誌一段，下載鈕照權限畫', async () => {
+    expect(eventSegments(undefined)).toEqual([{ key: 'whole', whole: true, from: 0 }]);
+    const { source, page } = sourceOf(3, { access: true });
+    render(<EventsSection view={undefined} source={source} />);
+    expect(await screen.findByRole('button', { name: LOG_DOWNLOAD_LABEL })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /全部/u }));
+    await waitFor(() => expect(screen.getAllByTestId('trace-event')).toHaveLength(3));
+    expect(page.mock.calls.map((call) => call[0])).toEqual([0]);
   });
 
   it('第一輪就在日誌開頭時沒有「更早」', () => {
@@ -255,12 +268,8 @@ describe('下載日誌', () => {
 
   it('有權限時畫鈕，按下去下載並交給瀏覽器存檔', async () => {
     const { source, downloadLog } = sourceOf(3, { access: true });
-    const created = vi.fn(() => 'blob:log');
-    const revoked = vi.fn();
-    vi.stubGlobal(
-      'URL',
-      Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoked }),
-    );
+    const created = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:log');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     render(<EventsSection view={viewOf([0])} source={source} />);
     fireEvent.click(await screen.findByRole('button', { name: LOG_DOWNLOAD_LABEL }));
@@ -268,7 +277,5 @@ describe('下載日誌', () => {
     expect(downloadLog).toHaveBeenCalledTimes(1);
     expect(created).toHaveBeenCalledTimes(1);
     expect((clicked.mock.contexts[0] as HTMLAnchorElement).download).toBe('t1.session.v1.jsonl');
-    clicked.mockRestore();
-    vi.unstubAllGlobals();
   });
 });

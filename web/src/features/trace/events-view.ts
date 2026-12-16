@@ -3,7 +3,7 @@
  * 展開後依類型排的內容。畫在 `events.tsx`。
  *
  * 段的範圍取軌跡投影每輪的 `seq`（`turn/start` 在日誌上的位置）：一段從這一輪的 `seq` 讀到下一輪的 `seq` 之前，最後一段讀到日誌尾。
- * 第一輪之前還有事件（投影連摘要都沒留的輪、輪外的事件）時，前面多一段「更早」。
+ * 第一輪之前還有事件（投影連摘要都沒留的輪、輪外的事件）時，前面多一段「更早」。沒有軌跡投影時整份日誌是一段（`whole`）。
  */
 
 import type { ThreadRawEvent, TrajectoryTurnKind, TrajectoryView } from '@nexus/wire';
@@ -12,7 +12,9 @@ import { logicalNumbers } from '@/features/trace/slots';
 
 export interface EventSegment {
   readonly key: string;
-  /** 第幾個邏輯輪；「更早」那一段沒有。 */
+  /** 沒有軌跡投影、不分輪的那一段。 */
+  readonly whole?: true;
+  /** 第幾個邏輯輪；「更早」與不分輪的那一段沒有。 */
   readonly number?: number;
   readonly kind?: TrajectoryTurnKind;
   readonly time?: number;
@@ -21,7 +23,8 @@ export interface EventSegment {
   readonly to?: number;
 }
 
-export function eventSegments(view: TrajectoryView): readonly EventSegment[] {
+export function eventSegments(view: TrajectoryView | undefined): readonly EventSegment[] {
+  if (view === undefined) return [{ key: 'whole', whole: true, from: 0 }];
   const numbers = logicalNumbers(view);
   const starts = [...view.digests, ...view.turns]
     .map((turn) => ({ seq: turn.seq, kind: turn.kind, time: turn.time }))
