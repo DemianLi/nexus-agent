@@ -50,6 +50,8 @@ import type { TraceRow } from '@/features/trace/view';
 import { statusOf } from '@/features/trace/trajectory-pull';
 import type { PullSnapshot, TrajectoryPuller } from '@/features/trace/trajectory-pull';
 import { trajectoryOf } from '@/features/trace/trajectory-view';
+import { EventsSection } from '@/features/trace/events';
+import type { ThreadEventsSource } from '@/features/trace/events-source';
 
 /** 面板還沒有資料可畫時的空狀態（SG `Empty`，#1690 T1）：只有標題。 */
 export const TRACE_EMPTY_TEXT = '還沒有過程可看';
@@ -82,8 +84,11 @@ const Timeline = memo(function Timeline({
   puller,
   pull,
   loadThrough,
+  events,
 }: {
   state: ConversationState;
+  /** 原始事件與日誌下載；沒給就不畫事件區。 */
+  events: ThreadEventsSource | undefined;
   locate: PanelBodyProps['locate'];
   /** 往前載到某一輪；沒給就是內文沒載入的呼叫不畫定位鈕。 */
   loadThrough: ((seq: number) => Promise<void>) | undefined;
@@ -94,6 +99,7 @@ const Timeline = memo(function Timeline({
   pull: PullSnapshot | undefined;
 }) {
   const pulled = pull?.turns;
+  const view = useMemo(() => trajectoryOf(state), [state]);
   const model = useMemo(() => traceModel(state, pulled), [state, pulled]);
   const names = useStableNames(state.entries);
   const subagentSource = useMemo(() => ({ state, puller }), [state, puller]);
@@ -378,6 +384,9 @@ const Timeline = memo(function Timeline({
             onArm={onArm}
           />
         ))}
+        {events !== undefined && view !== undefined && (
+          <EventsSection view={view} source={events} />
+        )}
         <p role="status" className="sr-only">
           {announced}
         </p>
@@ -417,6 +426,7 @@ export function TraceBody({ visible, sources, locate, reveal, onRevealed }: Pane
       puller={sources.trajectoryPull}
       pull={pull}
       loadThrough={sources.loadThrough}
+      events={sources.threadEvents}
     />
   );
 }

@@ -7,6 +7,7 @@ import { DeferredPanel } from '@/shared/lib/deferred';
 import { useControl } from '@/shared/right-sidebar/context';
 import { defineSingletonTab } from '@/shared/right-sidebar/tab';
 
+import type { ThreadEventsSource } from './events-source';
 import type { TrajectoryPuller } from './trajectory-pull';
 
 const TraceBody = lazy(() => import('./panel').then((m) => ({ default: m.TraceBody })));
@@ -39,5 +40,7 @@ declare module '@/shared/right-sidebar/api' {
      * 分頁切走再回來、面板重掛，已經拉到的不必再拉。沒給就只有推送的那幾輪細節、更早的輪只有摘要。
      */
     readonly trajectoryPull?: TrajectoryPuller | undefined;
+    /** 事件區的原始事件與會話日誌下載（#3946）；身分要穩定（`App` 以 `[client, threadId]` 建）。沒給就不畫事件區。 */
+    readonly threadEvents?: ThreadEventsSource | undefined;
   }
 }

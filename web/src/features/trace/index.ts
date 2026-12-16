@@ -1,3 +1,4 @@
+export { createThreadEventsSource } from './events-source';
 export { createTrajectoryPuller } from './trajectory-pull';
 export {
   TURN_END_LABEL,
