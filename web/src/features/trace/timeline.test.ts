@@ -108,7 +108,15 @@ describe('packLanes：泳道排法', () => {
               time: T,
               endTime: T + 1_000,
               retries: [
-                { seq: 6, time: T + 1_000, retryId: 'r', retry: 1, maxRetries: 3, code: 'SERVER', waitedMs: 500 },
+                {
+                  seq: 6,
+                  time: T + 1_000,
+                  retryId: 'r',
+                  retry: 1,
+                  maxRetries: 3,
+                  code: 'SERVER',
+                  waitedMs: 500,
+                },
               ],
               tools: [tool('c1', { name: 'edit_file', time: T + 3_000, endTime: T + 3_100 })],
             }),
@@ -116,7 +124,12 @@ describe('packLanes：泳道排法', () => {
           ],
           decisions: [
             decision('interrupt', 7, {
-              approval: { tool: 'edit_file', callId: 'c1', outcome: 'allowed-once', decidedAt: T + 2_900 },
+              approval: {
+                tool: 'edit_file',
+                callId: 'c1',
+                outcome: 'allowed-once',
+                decidedAt: T + 2_900,
+              },
             }),
           ],
         }),
@@ -144,7 +157,12 @@ describe('timelineSpans：段', () => {
           ],
           decisions: [
             decision('interrupt', 1_000, {
-              approval: { tool: 'edit_file', callId: 'c1', outcome: 'allowed-once', decidedAt: T + 2_010 },
+              approval: {
+                tool: 'edit_file',
+                callId: 'c1',
+                outcome: 'allowed-once',
+                decidedAt: T + 2_010,
+              },
             }),
           ],
         }),
@@ -249,7 +267,9 @@ describe('timelineSpans：段', () => {
         turn: turn(0, {
           calls: [
             call(5, {
-              retries: [{ seq: 6, time: T + 10, retryId: 'r', retry: 2, maxRetries: 3, code: 'RATE_LIMIT' }],
+              retries: [
+                { seq: 6, time: T + 10, retryId: 'r', retry: 2, maxRetries: 3, code: 'RATE_LIMIT' },
+              ],
             }),
           ],
         }),
@@ -289,7 +309,12 @@ describe('timelineAxis／placeSpan：軸與位置', () => {
   });
 
   it('同一份段、不同的陣列：sameSpans 認得；改一欄就不同', () => {
-    expect(sameSpans(spans, spans.map((span) => ({ ...span })))).toBe(true);
+    expect(
+      sameSpans(
+        spans,
+        spans.map((span) => ({ ...span })),
+      ),
+    ).toBe(true);
     expect(sameSpans(spans, [spans[0]!, { ...spans[1]!, end: T + 400 }])).toBe(false);
     expect(sameSpans(spans, [spans[0]!])).toBe(false);
   });
@@ -311,7 +336,9 @@ describe('traceModel：每組帶時間線', () => {
     const trajectory = view([turn(4, { calls: [call(40)] })], {
       digests: [digest(1), digest(2), digest(3)],
     });
-    const pulled = new Map([[200, { turn: turn(2, { calls: [call(20)] }), final: true, through: 9 }]]);
+    const pulled = new Map([
+      [200, { turn: turn(2, { calls: [call(20)] }), final: true, through: 9 }],
+    ]);
     const model = traceModel(withTrajectory(state, script, trajectory), pulled);
     const structured = model.turns.filter((t) => !t.legacy);
     expect(structured.map((t) => [t.seq, t.summaryOnly === true, t.timeline?.length])).toEqual([

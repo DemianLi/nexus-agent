@@ -100,7 +100,9 @@ function conversation() {
 const spans = () => screen.getAllByTestId('trace-timeline-span');
 const span = (key: string) => spans().find((element) => element.getAttribute('data-key') === key)!;
 const row = (key: string) =>
-  screen.getAllByTestId('trace-row').find((element) => element.getAttribute('data-row-key') === key)!;
+  screen
+    .getAllByTestId('trace-row')
+    .find((element) => element.getAttribute('data-row-key') === key)!;
 
 describe('觀測分頁：每輪的執行時間線', () => {
   it('畫在組標頭下：模型、核准等待、工具各一類泳道；同名平行的 ls 另開一條', async () => {

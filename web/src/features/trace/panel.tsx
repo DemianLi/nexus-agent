@@ -7,7 +7,7 @@
  * 退回第 0 版（只有順序）。兩種的限制清單不在畫面上，在 `docs/operations.md`〈成本與觀測分頁的口徑與限制〉；畫面只留結構
  * （沒有的值標「—」、更早的輪只剩摘要列）和必要的短句。投影的歸位在
  * `features/trace/view.ts`，這裡只畫。UI/UX 照 docs/web-ui.md §14.1：數值以 solid-glass 為準，
- * Libraries.dev 只當元件多樣性與交互模式的參考，不是照 dsh 的 `ui-trajectory` 畫時間線。
+ * Libraries.dev 只當元件多樣性與交互模式的參考。每輪的執行時間線依 #3944 重寫，不是照 dsh 的 `ui-trajectory` 或 PenguinHarness 的元件。
  *
  * - **畫面上的列數有上限**：只畫最新的 {@link TURN_PAGE} 組、每組只畫最新的 `ROW_PAGE` 列（`groups.tsx`），更早的按「顯示更早的」再展開；窗口外的輪摘要（最多 200 列）收在
  *   一個摺起來的區塊、同樣分段。投影每顆事件整份換掉，所以列只放原始值（`features/trace/view.ts`），`memo` 才擋得住。
@@ -17,9 +17,10 @@
  *   工具列展開時才掛 `ToolCard`（沿用它的全部畫法，收著的列不付它的錢）。思考那列是 SG 的 `Reasoning`：點的地方
  *   只有字那麼寬、不撐滿整列，1024 以上是一行字高，1024 以下由覆寫檔第 63 條補到 44px。
  * - **375／768 單欄**：細節在列下面展開，不並排；觸控目標 44px（`min-h-11`）。串流中新增的列不做進場動效（spec §7）。
- * - **檔案分工**：這個檔只留時間線（「看這一輪」的定位與按需拉）與分頁入口；畫面的零件各在自己的檔——`lines.tsx`（列的基本件）、
+ * - **檔案分工**：這個檔只留「看這一輪」的定位、按需拉與分頁入口；畫面的零件各在自己的檔——`lines.tsx`（列的基本件）、
  *   `row.tsx`（一列）、`call.tsx`（模型呼叫列與請求快照）、`subagent.tsx`（子代理的呼叫結構）、`turn-head.tsx`（一輪的標頭）、
- *   `pull-control.tsx`（載入細節的鈕）、`groups.tsx`（一組與更早的摘要）。
+ *   `pull-control.tsx`（載入細節的鈕）、`groups.tsx`（一組與更早的摘要）、`overview-view.tsx`（最上方的會話總覽）、
+ *   `timeline-view.tsx`（每組標頭下的執行時間線，段與泳道在 `timeline.ts`）。
  * - **「在對話裡定位」**：每列右邊一顆鈕，捲到對話區那一則（`features/transcript/locate.ts`）；1024 以下由右側欄先收掉抽屜、
  *   再把焦點交給那一則（`right-sidebar.tsx`）。找不到時在那一列底下講原因。
  */

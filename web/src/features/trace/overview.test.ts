@@ -31,7 +31,10 @@ describe('sessionOverviewOf', () => {
   it('六項對得上兩份來源：前四項是 session-stats，後兩項是 token-meter 的會話總計', () => {
     const script = new Script();
     const meter = meterView({
-      turns: [meterTurn(0, { toolCalls: 4, waitMs: 900 }), meterTurn(1, { toolCalls: 2, waitMs: 0 })],
+      turns: [
+        meterTurn(0, { toolCalls: 4, waitMs: 900 }),
+        meterTurn(1, { toolCalls: 2, waitMs: 0 }),
+      ],
     });
     const state = withMeter(withStats(emptyConversation(), script), script, meter);
     expect(sessionOverviewOf(state.projections)).toEqual({
@@ -60,9 +63,16 @@ describe('sessionOverviewOf', () => {
     const script = new Script();
     const cases: ConversationState[] = [
       withStats(emptyConversation(), script),
-      withMeter(withStats(emptyConversation(), script), script, meterView(), TOKEN_METER_VERSION + 1),
+      withMeter(
+        withStats(emptyConversation(), script),
+        script,
+        meterView(),
+        TOKEN_METER_VERSION + 1,
+      ),
       reduceAll(withStats(emptyConversation(), script), [
-        projectionFrame(script, TOKEN_METER_PROJECTION, TOKEN_METER_VERSION, null, { failed: true }),
+        projectionFrame(script, TOKEN_METER_PROJECTION, TOKEN_METER_VERSION, null, {
+          failed: true,
+        }),
       ]),
       withMeter(withStats(emptyConversation(), script), script, {
         ...meterView(),

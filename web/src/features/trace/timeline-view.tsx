@@ -18,13 +18,7 @@ import type { KeyboardEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { serverClock } from '@/shared/connection/server-clock';
 import { clockText, durationText } from '@/features/trace/trajectory-view';
-import {
-  LANE_OF,
-  packLanes,
-  placeSpan,
-  sameSpans,
-  timelineAxis,
-} from '@/features/trace/timeline';
+import { LANE_OF, packLanes, placeSpan, sameSpans, timelineAxis } from '@/features/trace/timeline';
 import type { PlacedSpan, SpanKind, TimelineAxis, TimelineSpan } from '@/features/trace/timeline';
 
 /** 進行中的輪多久換一次「現在」。 */
@@ -97,17 +91,19 @@ export function spanText(placed: PlacedSpan): string {
             ? '中止'
             : undefined;
   // 時刻在前：同一顆呼叫在列表裡也有一顆以名稱開頭的按鈕，名稱開頭不同，報讀與搜尋才分得開。
-  const parts = [`${rangeText(placed)} ${span.name}`, `耗時 ${durationText(placed.end - span.start)}`];
+  const parts = [
+    `${rangeText(placed)} ${span.name}`,
+    `耗時 ${durationText(placed.end - span.start)}`,
+  ];
   if (status !== undefined) parts.push(status);
   return parts.join('，');
 }
 
 /** 圖的名稱：這一輪有幾次模型呼叫、幾顆工具、幾次核准等待，最久的工具是哪一顆。 */
-export function timelineSummary(
-  number: number | undefined,
-  placed: readonly PlacedSpan[],
-): string {
-  const calls = placed.filter((p) => LANE_OF[p.span.kind] === 'model' && p.span.kind !== 'retry-wait');
+export function timelineSummary(number: number | undefined, placed: readonly PlacedSpan[]): string {
+  const calls = placed.filter(
+    (p) => LANE_OF[p.span.kind] === 'model' && p.span.kind !== 'retry-wait',
+  );
   const tools = placed.filter((p) => LANE_OF[p.span.kind] === 'tool');
   const approvals = placed.filter((p) => p.span.kind === 'approval');
   const head = number === undefined ? '這一輪的執行時間線' : `第 ${number} 輪的執行時間線`;
@@ -243,7 +239,11 @@ function TurnTimelineView({ spans, number, time, endTime, running, onSpan }: Tur
       >
         {shown === undefined ? '' : spanText(shown)}
       </p>
-      <ul aria-hidden role="list" className="text-muted-foreground mt-1 flex flex-wrap gap-x-3 text-tip">
+      <ul
+        aria-hidden
+        role="list"
+        className="text-muted-foreground mt-1 flex flex-wrap gap-x-3 text-tip"
+      >
         {kinds.map((kind) => (
           <li key={kind} className="flex items-center gap-1" data-testid="trace-timeline-legend">
             <span

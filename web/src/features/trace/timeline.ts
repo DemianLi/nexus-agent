@@ -14,13 +14,7 @@ import type { TrajectoryCall, TrajectoryTool, TrajectoryTurn } from '@nexus/wire
 
 /** 一段是什麼：模型呼叫（正常、失敗、中止）、重試前的等待、核准等待、工具（正常、失敗）。 */
 export type SpanKind =
-  | 'call'
-  | 'call-error'
-  | 'call-aborted'
-  | 'retry-wait'
-  | 'approval'
-  | 'tool'
-  | 'tool-error';
+  'call' | 'call-error' | 'call-aborted' | 'retry-wait' | 'approval' | 'tool' | 'tool-error';
 
 /** 泳道的類別：模型一條、核准等待一條、工具一個名字一條（重疊的另開）。 */
 export type LaneGroup = 'model' | 'approval' | 'tool';
@@ -201,7 +195,11 @@ export function packLanes(spans: readonly TimelineSpan[]): Lane[] {
         }
       }
       const base =
-        group === 'model' ? MODEL_LANE_LABEL : group === 'approval' ? APPROVAL_LANE_LABEL : cls.name;
+        group === 'model'
+          ? MODEL_LANE_LABEL
+          : group === 'approval'
+            ? APPROVAL_LANE_LABEL
+            : cls.name;
       packed.forEach((lane, i) =>
         lanes.push({
           key: `${id}#${i}`,

@@ -207,6 +207,19 @@
   - **被拒絕**（引用太多、引用自己、網址壞、沒接落盤）：伺服器回 `invalid_argument`，訊息開頭帶 `SESSION_REFERENCE_*`。送出時走原本的「這一句沒送出去」提示，草稿放回去；改排隊裡的那一件時走停靠列的錯誤提示。
 - **還沒做**：skill 來源；標籤（chip 進輸入框）。
 
+### 4.5 觀測分頁的總覽與執行時間線
+
+[#3944](https://github.com/DemianLi/nexus-agent/issues/3944)。數字的來源與口徑在 [`operations.md`〈成本與觀測分頁的口徑與限制〉](operations.md#成本與觀測分頁的口徑與限制)，這裡只寫畫法。時間一律用 `durationText`、`clockText`（`features/trace/trajectory-view.ts`）。
+
+- **總覽**（`features/trace/overview-view.tsx`）：分頁最上方一塊 `<dl>`：輪數、模型呼叫、模型時間、工具時間（加總）、工具呼叫、核准等待。拿不到的那幾項不畫，不補 0；兩份來源都沒有就整塊不畫。不放 token，底部一顆 ghost 鈕「到成本分頁」，按下去打開成本分頁。
+- **時間線**（`features/trace/timeline-view.tsx`）：每組標頭下面一個可收合的區塊，標頭是 `RowTrigger`＋`Chevron`，字是「執行時間線」。只有細節已載入的組畫；只有摘要的組不畫。
+  - **軸**：一輪自己一條，從這一輪開始到結束。還在跑或停在核准點的輪畫到 server 時鐘的現在，每秒換一次，只有那一輪重畫。
+  - **泳道**：模型一條（每次呼叫一段，加重試前的等待），核准等待一條，工具一個名字一類。同名不重疊的共用一條，重疊的另開一條，名字後面加「（2）」。背景子代理的派送工具也是一條工具泳道。還沒收的段畫到軸尾。排法是 `features/trace/timeline.ts` 的純函式。
+  - **樣式**：只用現有的 token，不新增色票。模型呼叫 `status-done`、中止 `status-running`、核准等待 `status-interrupted`、工具 `brand`、失敗 `destructive`、重試前的等待是虛線框。失敗與中止另外疊一層斜紋，圖下有圖例寫每一種的名字，不只靠顏色。
+  - **互動**：點一段就捲到下面對應的那一列，並沿用「看這一輪」的 `data-revealed` 高亮 3 秒（`features/trace/row-flash.ts`）。工具那一列沒載入時，改捲到它所屬的模型呼叫列。滑過或聚焦一段時其他段淡掉，圖下一行寫這一段的起訖、名稱與耗時。不接滾輪，不做縮放與平移。
+  - **無障礙**：圖是 `role="group"`，名稱是一句總結（第幾輪、幾次模型呼叫、幾個工具、幾次核准等待、最久的工具）。每一段是一顆按鈕，名稱寫起訖、名稱、耗時與狀態。整張圖只有一個 Tab 停點（roving tabindex），方向鍵與 Home、End 在段之間移動，Enter 同點擊。圖下那一行與圖例對報讀器隱藏，因為按鈕名稱已經帶同一句。
+  - **寬度**：視窗窄於 768 預設收起，768 以上預設展開。這裡量的是視窗，不是容器，跟卡上的斷點一致。
+
 ## 5. 設計 token
 
 出處：[設計 token 定稿](https://github.com/DemianLi/nexus-agent/issues/377#issuecomment-5717372498)；顏色、字型、圓角見 [#1468](https://github.com/DemianLi/nexus-agent/issues/1468#issuecomment-6221153573)（Q5、Q6、Q8、Q10）與 [#1512](https://github.com/DemianLi/nexus-agent/issues/1512)。**色碼與完整對比度表不在這裡**，在 `web/tokengen/token-table.md` 與 `web/src/styles/tokens.generated.css`。產生器是 `web/tokengen/generate.mjs`，跑 `pnpm --filter @nexus/web tokens:gen`。
@@ -678,6 +691,7 @@
 - tool-run、reasoning-row、status-line、context-meter、changes、question-panel、composer 這 7 組用 SG 自家的 AI 元件。wire 到 props 由本專案的轉接層接。
 - AI 專屬元件（思考過程、工具呼叫、核准、串流回覆這類）另以 [beautiful-ui](https://github.com/slev12397/beautiful-ui) 為參考對象。**不安裝、不複製程式碼**；要吸收就用本專案的元件與設計數值重寫。比對與取捨見 [`beautiful-ui-comparison.md（封存）`](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/beautiful-ui-comparison.md)。SG 是例外，照 §3 的 vendor 規則。
 - dsh 在 UI/UX 上**最多只參考元件的多樣性**（有哪些元件、哪些面）。不拿 dsh 當建議的依據，也不寫對照紀錄。會動到執行語意的介面行為（例如按下去這一輪停不停）仍照 [`contributing.md`](contributing.md#技術實現標準)〈技術實現標準〉。
+- 觀測分頁的執行時間線（§4.5）依 [#3944](https://github.com/DemianLi/nexus-agent/issues/3944) 重寫，不是照 dsh 或 PenguinHarness 的元件。
 
 ### 14.2 畫面上的文字
 
