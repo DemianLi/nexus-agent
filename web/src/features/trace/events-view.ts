@@ -152,12 +152,13 @@ export function fieldText(value: unknown): string {
   return text.length > FIELD_VALUE_CHARS ? `${text.slice(0, FIELD_VALUE_CHARS)}…` : text;
 }
 
+/** 欄位表：已經畫成一塊的欄位（`shown`）不再列，其餘照列。 */
 function fieldsOf(
   data: Readonly<Record<string, unknown>>,
-  skip: ReadonlySet<string> = new Set(),
+  shown: readonly string[] = [],
 ): EventPart[] {
   const rows = Object.entries(data)
-    .filter(([key]) => !skip.has(key))
+    .filter(([key]) => !shown.includes(key))
     .map(([key, value]) => [key, fieldText(value)] as const);
   return rows.length === 0 ? [] : [{ kind: 'fields', rows }];
 }
@@ -180,10 +181,8 @@ const USAGE_LABELS: readonly (readonly [string, string])[] = [
 
 function messageParts(data: Readonly<Record<string, unknown>>): EventPart[] {
   const text = messageText(data['message']);
-  return [
-    ...(text === undefined || text === '' ? [] : [{ kind: 'markdown', text } as const]),
-    ...fieldsOf(data, new Set(['message'])),
-  ];
+  if (text === undefined || text === '') return fieldsOf(data);
+  return [{ kind: 'markdown', text }, ...fieldsOf(data, ['message'])];
 }
 
 export function eventParts(event: ThreadRawEvent): readonly EventPart[] {
@@ -194,50 +193,54 @@ export function eventParts(event: ThreadRawEvent): readonly EventPart[] {
       : [{ kind: 'fields', rows: [['data', fieldText(event.data)]] }];
   }
   switch (event.type) {
-    case 'request/system':
-      return [
-        ...(typeof data['system'] === 'string'
-          ? [{ kind: 'markdown', text: data['system'] } as const]
-          : []),
-        ...fieldsOf(data, new Set(['system'])),
-      ];
+    case 'request/system': {
+      const system = data['system'];
+      if (typeof system !== 'string') return fieldsOf(data);
+      return [{ kind: 'markdown', text: system }, ...fieldsOf(data, ['system'])];
+    }
     case 'user/message':
     case 'assistant/message':
     case 'assistant/attempt':
       return messageParts(data);
-    case 'tool/call':
+    case 'tool/call': {
+      const args = data['arguments'];
+      if (typeof args !== 'string') return fieldsOf(data);
       return [
-        ...(typeof data['arguments'] === 'string'
-          ? [{ kind: 'code', label: '參數', text: prettyJson(data['arguments']) } as const]
-          : []),
-        ...fieldsOf(data, new Set(['arguments'])),
+        { kind: 'code', label: '參數', text: prettyJson(args) },
+        ...fieldsOf(data, ['arguments']),
       ];
+    }
     case 'tool/result': {
       const text = messageText(data['message']);
       const error = record(data['error']);
-      return [
-        ...(text === undefined ? [] : [{ kind: 'code', label: '結果', text } as const]),
-        ...(error === undefined
-          ? []
-          : [
-              {
-                kind: 'code',
-                label: '錯誤',
-                text: fieldText(error['message'] ?? error),
-                tone: 'error',
-              } as const,
-            ]),
-        ...fieldsOf(data, new Set(['message', 'error'])),
-      ];
+      const parts: EventPart[] = [];
+      const shown: string[] = [];
+      if (text !== undefined) {
+        parts.push({ kind: 'code', label: '結果', text });
+        shown.push('message');
+      }
+      if (error !== undefined) {
+        parts.push({
+          kind: 'code',
+          label: '錯誤',
+          text: fieldText(error['message'] ?? error),
+          tone: 'error',
+        });
+        shown.push('error');
+      }
+      return [...parts, ...fieldsOf(data, shown)];
     }
     case 'model/usage': {
       const rows = USAGE_LABELS.flatMap(([key, label]) => {
         const value = numberText(data[key]);
         return value === undefined ? [] : [[label, value] as const];
       });
+      const shown = USAGE_LABELS.map(([key]) => key).filter(
+        (key) => numberText(data[key]) !== undefined,
+      );
       return [
         ...(rows.length === 0 ? [] : [{ kind: 'table', rows } as const]),
-        ...fieldsOf(data, new Set(USAGE_LABELS.map(([key]) => key))),
+        ...fieldsOf(data, shown),
       ];
     }
     default:

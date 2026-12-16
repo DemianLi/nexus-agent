@@ -12,12 +12,18 @@ import type {
 import { toast } from 'sonner';
 
 import {
+  EVENTS_EARLIER_LABEL,
+  EVENTS_EMPTY_TEXT,
+  EVENTS_FAILED_TEXT,
+  EVENTS_LOADING_TEXT,
+  EVENTS_MORE_LABEL,
   EventsSection,
   LOG_DOWNLOAD_FAILED_TEXT,
   LOG_DOWNLOAD_LABEL,
 } from '@/features/trace/events';
 import type { ThreadEventsSource } from '@/features/trace/events-source';
 import { eventParts, eventSegments, eventTone } from '@/features/trace/events-view';
+import { TURN_KIND_LABEL, clockText } from '@/features/trace/trajectory-view';
 import { createConversationStore } from '@/shared/connection/conversation-store';
 import { LAYOUT_KEY_PREFIX } from '@/shared/right-sidebar/layout';
 import { Script } from '@/test/conversation-frames';
@@ -58,6 +64,31 @@ const viewOf = (seqs: readonly number[], omitted = 0): TrajectoryView => ({
 
 const event = (seq: number, type = 'tool/call', data: unknown = { name: `t${seq}` }) =>
   ({ type, seq, time: 1_700_000_000_000 + seq, data }) satisfies ThreadRawEvent;
+
+/** 固定回這幾頁的來源；頁用完之後的請求一直等。 */
+function scripted(...pages: (ThreadEventsOutcome | Error)[]) {
+  const page = vi.fn<ThreadEventsSource['page']>(async () => {
+    const next = pages.shift();
+    if (next === undefined) return new Promise<never>(() => {});
+    if (next instanceof Error) throw next;
+    return next;
+  });
+  const source: ThreadEventsSource = {
+    page,
+    logAccess: async () => false,
+    downloadLog: async () => {
+      throw new Error('no');
+    },
+  };
+  return { source, page };
+}
+
+const ok = (events: ThreadRawEvent[], next: number | null): ThreadEventsOutcome => ({
+  kind: 'ok',
+  result: { events, next },
+});
+
+const openTurn = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
 /** 假的日誌：`total` 筆、每筆一個 seq，照伺服器的分頁規則回。 */
 function sourceOf(total: number, { access = false, pageSize = 100 } = {}) {
@@ -177,6 +208,88 @@ describe('展開才請求', () => {
   });
 });
 
+describe('一段的載入狀態', () => {
+  it('段標頭寫輪次、輪的種類與時間；「更早」那段沒有種類', () => {
+    const { source } = scripted();
+    render(<EventsSection view={viewOf([5, 9], 0)} source={source} />);
+    const [earlier, first] = screen.getAllByTestId('trace-event-segment');
+    expect(earlier?.textContent).toContain(EVENTS_EARLIER_LABEL);
+    expect(earlier?.textContent).not.toContain(TURN_KIND_LABEL.message);
+    expect(first?.textContent).toContain('第 1 輪');
+    expect(first?.textContent).toContain(TURN_KIND_LABEL.message);
+    expect(first?.textContent).toContain(clockText(1_700_000_000_005));
+  });
+
+  it('讀著的時候說載入中，讀到空的說沒有事件、不畫清單', async () => {
+    let resolve: (outcome: ThreadEventsOutcome) => void = () => {};
+    const page = vi.fn<ThreadEventsSource['page']>(() => new Promise((done) => (resolve = done)));
+    const source: ThreadEventsSource = { ...scripted().source, page };
+    render(<EventsSection view={viewOf([0])} source={source} />);
+    openTurn(/第 1 輪/u);
+    expect(await screen.findByText(EVENTS_LOADING_TEXT)).toBeTruthy();
+    act(() => resolve(ok([], null)));
+    expect(await screen.findByText(EVENTS_EMPTY_TEXT)).toBeTruthy();
+    expect(screen.queryByText(EVENTS_LOADING_TEXT)).toBeNull();
+    expect(within(screen.getByTestId('trace-event-segment')).queryByRole('list')).toBeNull();
+    expect(screen.queryByText(EVENTS_FAILED_TEXT)).toBeNull();
+  });
+
+  it('請求拋錯是載入失敗；載入更多失敗後重試從斷的那筆接，已讀的留著', async () => {
+    const { source, page } = scripted(
+      ok([event(0), event(1)], 2),
+      new Error('斷線'),
+      ok([event(2)], null),
+    );
+    render(<EventsSection view={viewOf([0])} source={source} />);
+    openTurn(/第 1 輪/u);
+    fireEvent.click(await screen.findByRole('button', { name: EVENTS_MORE_LABEL }));
+    expect(await screen.findByText(EVENTS_FAILED_TEXT)).toBeTruthy();
+    expect(screen.getAllByTestId('trace-event')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: EVENTS_MORE_LABEL })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重試' }));
+    await waitFor(() => expect(screen.getAllByTestId('trace-event')).toHaveLength(3));
+    expect(page.mock.calls.map((call) => call[0])).toEqual([0, 2, 2]);
+    expect(screen.queryByText(EVENTS_FAILED_TEXT)).toBeNull();
+  });
+
+  it('沒有「載入更多」的三種情形：頁裡越過下一輪、伺服器說讀完了、下一筆已經是下一輪', async () => {
+    const cases: [string, ThreadEventsOutcome][] = [
+      ['越過', ok([event(3), event(4), event(5)], 6)],
+      ['讀完', ok([event(3)], null)],
+      ['到下一輪', ok([event(3), event(4)], 5)],
+    ];
+    for (const [name, outcome] of cases) {
+      const { source } = scripted(outcome);
+      render(<EventsSection view={viewOf([3, 5])} source={source} />);
+      openTurn(/第 1 輪/u);
+      await waitFor(() =>
+        expect(screen.getAllByTestId('trace-event').length, name).toBeGreaterThan(0),
+      );
+      expect(screen.queryByRole('button', { name: EVENTS_MORE_LABEL }), name).toBeNull();
+      expect(
+        screen.getAllByTestId('trace-event').map((row) => row.dataset['seq']),
+        name,
+      ).not.toContain('5');
+      cleanup();
+    }
+    const { source } = scripted(ok([event(3), event(4)], 5));
+    render(<EventsSection view={viewOf([3, 9])} source={source} />);
+    openTurn(/第 1 輪/u);
+    expect(await screen.findByRole('button', { name: EVENTS_MORE_LABEL })).toBeTruthy();
+  });
+
+  it('收起再打開不重新請求', async () => {
+    const { source, page } = scripted(ok([event(0)], null));
+    render(<EventsSection view={viewOf([0])} source={source} />);
+    openTurn(/第 1 輪/u);
+    await screen.findByTestId('trace-event');
+    openTurn(/第 1 輪/u);
+    openTurn(/第 1 輪/u);
+    await screen.findByTestId('trace-event');
+    expect(page).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('一筆一列、展開依類型排', () => {
   it('模型的訊息與 harness 的事件是兩種色調', () => {
     expect(eventTone('assistant/message')).toBe('conversation');
@@ -253,6 +366,7 @@ describe('一筆一列、展開依類型排', () => {
               message: { type: 'human', data: { content: '幫我看 **這個**' } },
               source: 'user',
             }),
+            event(1, 'model/usage', { inputTokens: 1 }),
           ],
           next: null,
         },
@@ -264,8 +378,14 @@ describe('一筆一列、展開依類型排', () => {
     };
     render(<EventsSection view={viewOf([0])} source={source} />);
     fireEvent.click(screen.getByRole('button', { name: /第 1 輪/u }));
-    const row = await screen.findByTestId('trace-event');
-    expect(within(row).getByText('user/message').dataset['tone']).toBe('conversation');
+    const [row, usage] = await screen.findAllByTestId('trace-event');
+    if (row === undefined || usage === undefined) throw new Error('少了列');
+    const harnessTag = within(usage).getByText('model/usage');
+    expect(harnessTag.dataset['tone']).toBe('harness');
+    expect(harnessTag.className).not.toContain('text-brand');
+    const tag = within(row).getByText('user/message');
+    expect(tag.dataset['tone']).toBe('conversation');
+    expect(tag.className).toContain('text-brand');
     fireEvent.click(within(row).getByRole('button'));
     const detail = within(row).getByTestId('trace-event-detail');
     expect(detail.querySelector('strong')?.textContent).toBe('這個');
@@ -278,6 +398,19 @@ describe('下載日誌', () => {
     const { source, logAccess } = sourceOf(3);
     render(<EventsSection view={viewOf([0])} source={source} />);
     await waitFor(() => expect(logAccess).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: LOG_DOWNLOAD_LABEL })).toBeNull();
+  });
+
+  it('換了來源之後，舊來源晚到的答覆不算數', async () => {
+    let late: (ok: boolean) => void = () => {};
+    const before: ThreadEventsSource = {
+      ...scripted().source,
+      logAccess: () => new Promise((done) => (late = done)),
+    };
+    const after: ThreadEventsSource = { ...scripted().source, logAccess: async () => false };
+    const { rerender } = render(<EventsSection view={viewOf([0])} source={before} />);
+    rerender(<EventsSection view={viewOf([0])} source={after} />);
+    await act(async () => late(true));
     expect(screen.queryByRole('button', { name: LOG_DOWNLOAD_LABEL })).toBeNull();
   });
 

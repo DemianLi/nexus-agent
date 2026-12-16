@@ -67,13 +67,11 @@ export type ThreadEventsResponse =
   | { readonly type: 'error'; readonly error: string; readonly message: string };
 
 /**
- * web 讀 `/events` 的 `result`：先嚴格、不過再寬鬆，都不過就拋。
+ * web 讀 `/events` 的 `result`：用寬鬆那份讀，信封多的欄位剝掉（嚴格那份收得下的，寬鬆讀出來一樣），不過就拋。
  *
  * @throws `Error` 形狀不對。
  */
 export function readThreadEventsPage(result: unknown): ThreadEventsPage {
-  const strict = ThreadEventsPageSchema.safeParse(result);
-  if (strict.success) return strict.data;
   const loose = LooseThreadEventsPageSchema.safeParse(result);
   if (loose.success) return loose.data as ThreadEventsPage;
   throw new Error('GET /threads/:id/events 回了不認得的結果');

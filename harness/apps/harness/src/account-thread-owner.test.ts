@@ -39,6 +39,7 @@ import {
   referenceVisibleTo,
 } from './embed/thread-owner.js';
 import type { ThreadOwner } from './embed/thread-owner.js';
+import type { LogDownloadRecord } from './accounts/account-audit.js';
 import { loopbackRequest } from './fixtures.js';
 import { storedAccessOf } from './session-list.js';
 import type { StoredThreadAccess } from './session-list.js';
@@ -823,7 +824,7 @@ describe('會話日誌下載（#3946）：誰能下載誰的', () => {
   const BYTES = new TextEncoder().encode('{"v":1}\n{"type":"turn/start"}\n');
 
   function logPort(overrides: Partial<ThreadLogPort> = {}) {
-    const audit: Parameters<ThreadLogPort['recordDownload']>[0][] = [];
+    const audit: LogDownloadRecord[] = [];
     const reads: string[] = [];
     const port: ThreadLogPort = {
       accountRole: (accountId) => ROLES[accountId],
@@ -863,12 +864,20 @@ describe('會話日誌下載（#3946）：誰能下載誰的', () => {
     }
     // 下載不為那條 thread 建 agent
     expect(built).toEqual([]);
-    expect(audit.map((row) => [row.threadId, row.principal.kind])).toEqual([
-      ['ta', 'account'],
-      ['tb', 'account'],
-      ...['ta', 'tadmin', 'legacy', 'emb'].map((id) => [id, 'account']),
-      ...['ta', 'tadmin', 'legacy', 'emb'].map((id) => [id, 'owner']),
+    // 帳號記帳號與那一次登入，主機擁有者記 `byHostOwner`
+    const by = (row: LogDownloadRecord) => ('byHostOwner' in row ? 'host' : row.by);
+    expect(audit.map((row) => [row.threadId, by(row)])).toEqual([
+      ['ta', 'acc-buyer'],
+      ['tb', 'acc-buyer'],
+      ...['ta', 'tadmin', 'legacy', 'emb'].map((id) => [id, 'acc-admin']),
+      ...['ta', 'tadmin', 'legacy', 'emb'].map((id) => [id, 'host']),
     ]);
+    expect(audit.at(-1)).toEqual({
+      event: 'log_download',
+      threadId: 'emb',
+      bytes: BYTES.length,
+      byHostOwner: true,
+    });
   });
 
   it('擁有者帳號在帳號簿裡查不到：買方管理員不行，開發者管理員照樣可以', async () => {
@@ -890,7 +899,16 @@ describe('會話日誌下載（#3946）：誰能下載誰的', () => {
       'x-content-type-options': 'nosniff',
       'cache-control': 'no-store',
     });
-    expect(audit).toEqual([{ threadId: 'ta', bytes: BYTES.length, principal: WHO.buyer }]);
+    const buyer = WHO.buyer as AccountPrincipal;
+    expect(audit).toEqual([
+      {
+        event: 'log_download',
+        threadId: 'ta',
+        bytes: BYTES.length,
+        by: 'acc-buyer',
+        byLoginId: buyer.loginId,
+      },
+    ]);
   });
 
   it('HEAD 只回能不能下載：不讀檔、不記稽核', async () => {
@@ -960,9 +978,12 @@ describe('會話日誌下載（#3946）：誰能下載誰的', () => {
     ).toBe(415);
   });
 
-  it('mayAccountDownloadLog：一般使用者連自己的也不行', () => {
+  it('mayAccountDownloadLog：一般使用者連自己的也不行；買方管理員看的是擁有者是不是帳號', () => {
     const a = WHO.a as AccountPrincipal;
     expect(mayAccountDownloadLog(a, OWNED_BY_A, 'user')).toBe(false);
+    const buyer = WHO.buyer as AccountPrincipal;
+    expect(mayAccountDownloadLog(buyer, OWNED_BY_A, 'user')).toBe(true);
+    expect(mayAccountDownloadLog(buyer, EMBED_OWNER, 'user')).toBe(false);
   });
 });
 
@@ -1012,11 +1033,43 @@ describe('原始事件（#3946）：依 seq 分頁、原樣', () => {
 
   it('from、limit 不是整數就是 invalid_argument', async () => {
     const { handler } = await rig();
-    for (const query of ['', 'from=-1', 'from=x', 'from=0&limit=0', 'from=0&limit=1.5']) {
+    for (const query of [
+      '',
+      'from=-1',
+      'from=x',
+      'from=1e3',
+      'from=1x',
+      `from=${'9'.repeat(20)}`,
+      'from=0&limit=0',
+      'from=0&limit=1.5',
+      'from=0&limit=',
+    ]) {
       const body = (await (
         await send(handler, 'a', `${threadEventsPath('ta')}?${query}`)
       ).json()) as { error?: string };
       expect(body.error, query).toBe('invalid_argument');
     }
+  });
+
+  it('別人的 thread 一樣擋在打不打得開那一道；方法與 content-type 的閘門同其他讀的路由', async () => {
+    const { handler } = await rig();
+    expect(
+      (
+        (await (await send(handler, 'b', `${threadEventsPath('ta')}?from=0`)).json()) as {
+          error?: string;
+        }
+      ).error,
+    ).toBe(THREAD_NOT_OWNED);
+    expect(built).toEqual([]);
+    expect(
+      (await send(handler, 'a', `${threadEventsPath('ta')}?from=0`, { method: 'POST' })).status,
+    ).toBe(404);
+    expect(
+      (
+        await handler.handle(
+          loopbackRequest(`${BASE}${threadEventsPath('ta')}?from=0`, { headers: { 'x-who': 'a' } }),
+        )
+      ).status,
+    ).toBe(415);
   });
 });

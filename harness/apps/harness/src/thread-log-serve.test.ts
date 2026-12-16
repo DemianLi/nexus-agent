@@ -28,6 +28,7 @@ import { runAccountCli } from './account-cli.js';
 import { ACCOUNT_AUDIT_FILE } from './accounts/account-audit.js';
 import { bodyLog, fetchWithCookie, foldTurn } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
+import { seedHomePatch } from './plugin-journal.fixture.js';
 import { startServeUnderTest } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 import { sessionOf } from './session-files.fixture.js';
@@ -42,7 +43,10 @@ afterEach(async () => {
 
 const PASSWORD = 'thread-log-password-0001';
 
-async function serveWith(accounts: readonly (readonly [string, string])[]) {
+async function serveWith(
+  accounts: readonly (readonly [string, string])[],
+  { persistence = true } = {},
+) {
   const base = tempDir('nexus-thread-log-');
   chmodSync(base, 0o700);
   const home = join(base, 'home');
@@ -60,8 +64,10 @@ async function serveWith(accounts: readonly (readonly [string, string])[]) {
     });
     expect(code).toBe(0);
   }
+  // 關掉落盤時不能給 --session-log（serve 當場拒那個矛盾）。
+  if (!persistence) seedHomePatch(home, '- id: session-persistence\n  disabled: true\n');
   running = (await startServeUnderTest({
-    argv: ['--port', '0', '--session-log', logs],
+    argv: ['--port', '0', ...(persistence ? ['--session-log', logs] : [])],
     log: bodyLog([]),
     env,
     cwd,
@@ -186,5 +192,15 @@ describe('會話日誌下載與原始事件：產品路徑', () => {
         byLoginId: expect.any(String),
       }),
     ]);
+  }, 120_000);
+
+  it('沒有落盤就沒有日誌可下載：開發者管理員也是 404，事件清單照樣讀得到', async () => {
+    const { server } = await serveWith([['dev', 'developer-admin']], { persistence: false });
+    const dev = await signIn(server, 'dev');
+    const client = createWireClient({ baseUrl: server.url, fetch: fetchWithCookie(dev) });
+    await say(client, 'thread-dev');
+    expect((await get(server, dev, threadLogPath('thread-dev'))).status).toBe(404);
+    expect(await client.threadLogAccess('thread-dev')).toBe(false);
+    expect((await client.threadEvents('thread-dev', { from: 0 })).kind).toBe('ok');
   }, 120_000);
 });

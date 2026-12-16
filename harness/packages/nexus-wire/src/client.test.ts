@@ -972,6 +972,33 @@ describe('原始事件與會話日誌下載（#3946）', () => {
     expect(outcome).toEqual({ kind: 'ok', result: page });
   });
 
+  it('事件、能不能下載、下載：沒給 limit 就不帶，沒給 signal 就不帶；給了就照轉', async () => {
+    const inits: { url: string; init: RequestInit | undefined }[] = [];
+    const client = createWireClient({
+      baseUrl: 'http://agent.test',
+      fetch: async (input, init) => {
+        inits.push({ url: String(input), init });
+        return new Response(
+          JSON.stringify({ type: 'success', result: { events: [], next: null } }),
+          {
+            headers: { 'content-disposition': 'attachment; filename="t.session.v1.jsonl"' },
+          },
+        );
+      },
+    });
+    await client.threadEvents('t', { from: 0 });
+    await client.threadLogAccess('t');
+    await client.downloadThreadLog('t');
+    expect(inits[0]?.url).toBe('http://agent.test/threads/t/events?from=0');
+    for (const { init } of inits) expect(init !== undefined && 'signal' in init).toBe(false);
+
+    inits.length = 0;
+    const controller = new AbortController();
+    await client.threadLogAccess('t', controller.signal);
+    await client.downloadThreadLog('t', controller.signal);
+    for (const { init } of inits) expect(init?.signal).toBe(controller.signal);
+  });
+
   it('事件：拒絕照協定層的錯誤碼回', async () => {
     const client = createWireClient({
       baseUrl: 'http://agent.test',

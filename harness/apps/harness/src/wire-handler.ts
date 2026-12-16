@@ -171,12 +171,8 @@ import { OWNER_PRINCIPAL, principalMayReach } from './wire-principal.js';
 import { parsePath } from './thread-route.js';
 import { roleMayReach } from './route-roles.js';
 import { threadEventsPage } from './thread-events-page.js';
-import type {
-  AccountPrincipal,
-  EmbedPrincipal,
-  OwnerPrincipal,
-  WirePrincipal,
-} from './wire-principal.js';
+import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
+import type { LogDownloadRecord } from './accounts/account-audit.js';
 import type { GoalId } from '@nexus/goal';
 import type { CommandExecutor } from '@nexus/commands/executor';
 import type { WorkspaceChanges } from '@nexus/plugin-workspace-changes';
@@ -495,12 +491,8 @@ export interface ThreadLogPort {
   read(
     threadId: string,
   ): Promise<{ readonly fileName: string; readonly bytes: Uint8Array } | undefined>;
-  /** 記一筆下載，寫好才 resolve；拋錯就不送。 */
-  recordDownload(entry: {
-    readonly threadId: string;
-    readonly bytes: number;
-    readonly principal: AccountPrincipal | OwnerPrincipal;
-  }): Promise<void>;
+  /** 記一筆下載（帳號記帳號與那一次登入，主機擁有者記 `byHostOwner`），寫好才 resolve；拋錯就不送。 */
+  recordDownload(record: LogDownloadRecord): Promise<void>;
 }
 
 /** 十進位的非負整數；別的（空字串、負號、小數、超出安全整數）一律 `undefined`。 */
@@ -4835,9 +4827,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (file === undefined) return new Response('not found', { status: 404 });
     try {
       await port.recordDownload({
+        event: 'log_download',
         threadId,
         bytes: file.bytes.length,
-        principal: principal.kind === 'account' ? principal : OWNER_PRINCIPAL,
+        ...(principal.kind === 'account'
+          ? { by: principal.accountId, byLoginId: principal.loginId }
+          : { byHostOwner: true as const }),
       });
     } catch (error: unknown) {
       options.warn?.(`[日誌下載] thread "${threadId}" 的下載稽核寫不進去：${errorChain(error)}`);

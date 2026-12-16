@@ -111,7 +111,7 @@ import { ACCOUNTS_FILE } from './accounts/account-file.js';
 import { createAccountRoutes, isAccountAuthPath } from './accounts/account-routes.js';
 import type { AccountRoutes } from './accounts/account-routes.js';
 import { ACCOUNT_AUDIT_FILE, openAccountAudit } from './accounts/account-audit.js';
-import type { AccountAudit } from './accounts/account-audit.js';
+import type { AccountAudit, LogDownloadRecord } from './accounts/account-audit.js';
 import { AccountStore } from './accounts/account-store.js';
 import { LoginRateLimit } from './accounts/login-rate-limit.js';
 import { LoginSessions } from './accounts/login-sessions.js';
@@ -1948,16 +1948,9 @@ async function startServer(
         threadLog: {
           accountRole: (accountId: string) => listening.accounts.store.get(accountId)?.role,
           read: (threadId: string) => readSessionLogFile(localSessionStore.directory, threadId),
-          recordDownload: async ({ threadId, bytes, principal }) => {
+          recordDownload: async (record: LogDownloadRecord) => {
             if (accountAudit === undefined) throw new Error('帳號稽核紀錄沒打開');
-            await accountAudit.record({
-              event: 'log_download',
-              threadId,
-              bytes,
-              ...(principal.kind === 'account'
-                ? { by: principal.accountId, byLoginId: principal.loginId }
-                : { byHostOwner: true as const }),
-            });
+            await accountAudit.record(record);
           },
         },
       }),

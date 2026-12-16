@@ -80,12 +80,11 @@ function Part({ part }: { part: EventPart }) {
 }
 
 function EventRow({ event }: { event: ThreadRawEvent }) {
-  const [open, setOpen] = useState(false);
   const summary = eventSummary(event);
   const tone = eventTone(event.type);
   return (
     <li data-testid="trace-event" data-seq={event.seq} data-type={event.type}>
-      <Collapsible open={open} onOpenChange={setOpen}>
+      <Collapsible>
         <RowTrigger fit="bare" className="text-ui">
           <span className="text-muted-foreground shrink-0 text-tip tabular-nums">
             {clockText(event.time)}
@@ -101,13 +100,11 @@ function EventRow({ event }: { event: ThreadRawEvent }) {
           <Chevron className="text-muted-foreground group-hover/row-trigger:text-foreground ml-auto" />
         </RowTrigger>
         <CollapsibleContent className="overflow-hidden">
-          {open && (
-            <div className="flex flex-col gap-2 pt-1 pb-2 pl-2" data-testid="trace-event-detail">
-              {eventParts(event).map((part, at) => (
-                <Part key={at} part={part} />
-              ))}
-            </div>
-          )}
+          <div className="flex flex-col gap-2 pt-1 pb-2 pl-2" data-testid="trace-event-detail">
+            {eventParts(event).map((part, at) => (
+              <Part key={at} part={part} />
+            ))}
+          </div>
         </CollapsibleContent>
       </Collapsible>
     </li>
@@ -117,7 +114,13 @@ function EventRow({ event }: { event: ThreadRawEvent }) {
 type SegmentLoad =
   | { readonly kind: 'idle' }
   | {
-      readonly kind: 'loading' | 'ready' | 'failed';
+      readonly kind: 'loading' | 'failed';
+      readonly events: readonly ThreadRawEvent[];
+      /** 這一次請求從哪一筆讀起；失敗時重試從這裡接。 */
+      readonly from: number;
+    }
+  | {
+      readonly kind: 'ready';
       readonly events: readonly ThreadRawEvent[];
       /** 這一段還沒讀到的下一筆；`null` 是讀完了。 */
       readonly next: number | null;
@@ -127,17 +130,16 @@ function Segment({ segment, source }: { segment: EventSegment; source: ThreadEve
   const [load, setLoad] = useState<SegmentLoad>({ kind: 'idle' });
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
+  // 一段同時只有一個請求：重試、載入更多只在沒在讀的時候畫；卸載時中止，之後的 setState 沒有作用。
   const fetchFrom = useCallback(
     async (from: number, before: readonly ThreadRawEvent[]) => {
-      controller.current?.abort();
       const abort = new AbortController();
       controller.current = abort;
-      setLoad({ kind: 'loading', events: before, next: from });
+      setLoad({ kind: 'loading', events: before, from });
       try {
         const outcome = await source.page(from, abort.signal);
-        if (abort.signal.aborted) return;
         if (outcome.kind !== 'ok') {
-          setLoad({ kind: 'failed', events: before, next: from });
+          setLoad({ kind: 'failed', events: before, from });
           return;
         }
         const inside = outcome.result.events.filter(
@@ -154,14 +156,18 @@ function Segment({ segment, source }: { segment: EventSegment; source: ThreadEve
               : next,
         });
       } catch {
-        if (!abort.signal.aborted) setLoad({ kind: 'failed', events: before, next: from });
+        setLoad({ kind: 'failed', events: before, from });
       }
     },
     [source, segment.to],
   );
-  const onOpenChange = (open: boolean) => {
-    if (open && load.kind === 'idle') void fetchFrom(segment.from, []);
+  const onOpenChange = () => {
+    if (load.kind === 'idle') void fetchFrom(segment.from, []);
   };
+  const more =
+    load.kind === 'ready' && load.next !== null
+      ? { from: load.next, events: load.events }
+      : undefined;
   const title =
     segment.whole === true
       ? EVENTS_WHOLE_LABEL
@@ -208,19 +214,19 @@ function Segment({ segment, source }: { segment: EventSegment; source: ThreadEve
                   variant="ghost"
                   size="sm"
                   className="min-h-11 lg:min-h-9"
-                  onClick={() => void fetchFrom(load.next ?? segment.from, load.events)}
+                  onClick={() => void fetchFrom(load.from, load.events)}
                 >
                   {EVENTS_RETRY_LABEL}
                 </Button>
               </p>
             )}
-            {load.kind === 'ready' && load.next !== null && (
+            {more !== undefined && (
               <Button
                 type="button"
                 variant="ghost"
                 className="min-h-11 w-full text-ui lg:min-h-9"
                 data-testid="trace-events-more"
-                onClick={() => void fetchFrom(load.next ?? segment.from, load.events)}
+                onClick={() => void fetchFrom(more.from, more.events)}
               >
                 {EVENTS_MORE_LABEL}
               </Button>
