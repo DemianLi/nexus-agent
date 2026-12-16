@@ -1,4 +1,4 @@
-import type { ThreadListResult, WireClient } from '@nexus/wire';
+import type { ThreadListResult } from '@nexus/wire';
 import {
   THREAD_AT_CAPACITY,
   THREAD_HISTORY_TOO_DEEP,
@@ -20,6 +20,7 @@ import {
   THREAD_ROOT_MISMATCH_TEXT,
   THREAD_WRITER_HELD_TEXT,
 } from '@/shared/connection/refusal-text';
+import { stubClient, type StubMethods } from '@/test/stub-client';
 
 /** 側欄會話管理的接線：集合以 server 回的為準、舊回應不蓋新的、列表一來蓋在上面的就作廢。 */
 
@@ -50,7 +51,7 @@ interface Props {
 }
 const NOTHING_PUSHED: ThreadDirectory['pushedSets'] = {};
 
-function setup(client: Partial<Record<keyof WireClient, unknown>>, first: Listing) {
+function setup(client: StubMethods, first: Listing) {
   const refresh = vi.fn();
   const directory = ({
     listing,
@@ -70,9 +71,9 @@ function setup(client: Partial<Record<keyof WireClient, unknown>>, first: Listin
     pushedSets,
     removals,
   });
+  const stub = stubClient(client);
   const hook = renderHook(
-    (props: Props) =>
-      useThreadManagement(client as unknown as WireClient, directory(props), useAcceptedTitles()),
+    (props: Props) => useThreadManagement(stub, directory(props), useAcceptedTitles()),
     { initialProps: { listing: first } as Props },
   );
   return { hook, refresh };
