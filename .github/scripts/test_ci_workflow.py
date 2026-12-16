@@ -1012,7 +1012,7 @@ class SandboxSpawner(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑會話日誌下載')
         self.assertEqual(
             step['run'],
-            'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/thread-log-serve --testTimeout=120000',
+            'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/thread-log-serve --testTimeout=90000',
         )
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 

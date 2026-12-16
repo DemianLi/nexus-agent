@@ -192,7 +192,7 @@ describe('會話日誌下載與原始事件：產品路徑', () => {
         byLoginId: expect.any(String),
       }),
     ]);
-  }, 120_000);
+  }, 90_000);
 
   it('沒有落盤就沒有日誌可下載：開發者管理員也是 404，事件清單照樣讀得到', async () => {
     const { server } = await serveWith([['dev', 'developer-admin']], { persistence: false });
@@ -202,5 +202,5 @@ describe('會話日誌下載與原始事件：產品路徑', () => {
     expect((await get(server, dev, threadLogPath('thread-dev'))).status).toBe(404);
     expect(await client.threadLogAccess('thread-dev')).toBe(false);
     expect((await client.threadEvents('thread-dev', { from: 0 })).kind).toBe('ok');
-  }, 120_000);
+  }, 90_000);
 });
