@@ -954,3 +954,80 @@ describe('thread.rename／thread.fork 結果的型別', () => {
     }>();
   });
 });
+
+describe('原始事件與會話日誌下載（#3946）', () => {
+  it('事件：GET 帶 from、limit，帶 JSON header 與 signal，結果原樣', async () => {
+    const page = { events: [{ type: 'turn/start', seq: 4, time: 1, data: { a: 1 } }], next: null };
+    const { seen, client } = recording(page);
+    const controller = new AbortController();
+    const outcome = await client.threadEvents('t 1', { from: 4, limit: 20 }, controller.signal);
+    expect(seen).toEqual([
+      {
+        url: 'http://agent.test/threads/t%201/events?from=4&limit=20',
+        method: 'GET',
+        type: 'application/json',
+        signal: controller.signal,
+      },
+    ]);
+    expect(outcome).toEqual({ kind: 'ok', result: page });
+  });
+
+  it('事件：拒絕照協定層的錯誤碼回', async () => {
+    const client = createWireClient({
+      baseUrl: 'http://agent.test',
+      fetch: async () => Response.json(errorResponse(null, 'unknown_error', '沒有這條')),
+    });
+    expect(await client.threadEvents('t', { from: 0 })).toEqual({
+      kind: 'rejected',
+      code: 'unknown_error',
+      message: '沒有這條',
+    });
+  });
+
+  it('能不能下載：HEAD，帶 JSON header，照狀態碼回', async () => {
+    const seen: { url: string; method?: string; type: string | null }[] = [];
+    const answer = (status: number) =>
+      createWireClient({
+        baseUrl: 'http://agent.test',
+        fetch: async (input, init) => {
+          seen.push({
+            url: String(input),
+            method: init?.method,
+            type: new Headers(init?.headers).get('content-type'),
+          });
+          return new Response(null, { status });
+        },
+      });
+    expect(await answer(200).threadLogAccess('t/1')).toBe(true);
+    expect(await answer(403).threadLogAccess('t/1')).toBe(false);
+    expect(seen[0]).toEqual({
+      url: 'http://agent.test/threads/t%2F1/log',
+      method: 'HEAD',
+      type: 'application/json',
+    });
+  });
+
+  it('下載：位元組原樣，檔名取自 content-disposition', async () => {
+    const bytes = new TextEncoder().encode('{"a":1}\n{"b":"中"}\n');
+    const client = createWireClient({
+      baseUrl: 'http://agent.test',
+      fetch: async () =>
+        new Response(bytes, {
+          headers: {
+            'content-type': 'application/x-ndjson',
+            'content-disposition': 'attachment; filename="t-1.session.v3.jsonl"',
+          },
+        }),
+    });
+    const download = await client.downloadThreadLog('t-1');
+    expect(download.fileName).toBe('t-1.session.v3.jsonl');
+    expect(download.bytes).toEqual(bytes);
+  });
+
+  it('下載：被拒或沒有檔名就拋', async () => {
+    const reply = (response: Response) =>
+      createWireClient({ baseUrl: 'http://agent.test', fetch: async () => response });
+    await expect(reply(new Response('no', { status: 403 })).downloadThreadLog('t')).rejects.toThrow(/403/u);
+    await expect(reply(new Response('x')).downloadThreadLog('t')).rejects.toThrow(/檔名/u);
+  });
+});

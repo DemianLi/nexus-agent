@@ -109,6 +109,8 @@ import type {
   WireErrorResponse,
 } from './protocol.js';
 import type { UplinkResults } from './uplink-results.js';
+import { readThreadEventsPage, threadEventsPath, threadLogPath } from './thread-events.js';
+import type { ThreadEventsPage, ThreadEventsQuery } from './thread-events.js';
 import {
   QUEUE_UPDATE_METHOD,
   RUN_CANCEL_METHOD,
@@ -533,6 +535,23 @@ export interface WireClient {
     signal?: AbortSignal,
   ): Promise<TrajectoryTurnOutcome>;
   /**
+   * 原始事件的一頁（[#3946](https://github.com/DemianLi/nexus-agent/issues/3946)）。契約見 `threadEventsPath`。
+   * 失敗是 `rejected`，帶錯誤碼與可直接顯示的中文原因。允許並行請求。
+   */
+  threadEvents(
+    threadId: string,
+    query: ThreadEventsQuery,
+    signal?: AbortSignal,
+  ): Promise<ThreadEventsOutcome>;
+  /** 這個身分能不能下載這條 thread 的會話日誌（`HEAD`，契約見 `threadLogPath`）。不記稽核。 */
+  threadLogAccess(threadId: string, signal?: AbortSignal): Promise<boolean>;
+  /**
+   * 下載這條 thread 的會話日誌，位元組原樣（契約見 `threadLogPath`）。每一次都記一筆帳號稽核。
+   *
+   * @throws `Error` 被拒或讀不到（訊息帶狀態碼）。
+   */
+  downloadThreadLog(threadId: string, signal?: AbortSignal): Promise<ThreadLogDownload>;
+  /**
    * `@` 後面那一段的候選（[#651](https://github.com/DemianLi/nexus-agent/issues/651)）。契約見 `fileReferencesPath`。
    *
    * @param query - `@` 或 `@"` 後面那一段，原文原樣；開頭的 `/` 給不給都一樣。
@@ -579,6 +598,23 @@ async function* knownFeedFrames(
     const event = readChannelFrame(frame.event, '全域下行 input-requested');
     if (event !== undefined) yield { ...frame, event };
   }
+}
+
+/** `GET /threads/:id/events` 的結果。 */
+export type ThreadEventsOutcome =
+  | { readonly kind: 'ok'; readonly result: ThreadEventsPage }
+  | { readonly kind: 'rejected'; readonly code?: string; readonly message: string };
+
+/** 下載到的會話日誌：檔名取自回應的 `content-disposition`。 */
+export interface ThreadLogDownload {
+  readonly fileName: string;
+  readonly bytes: Uint8Array;
+}
+
+/** `content-disposition` 的 `filename="…"`；沒有就 `undefined`。 */
+function dispositionFileName(header: string | null): string | undefined {
+  const match = /filename="([^"]+)"/u.exec(header ?? '');
+  return match?.[1];
 }
 
 /** `GET /threads/:id/file-references` 的結果。`rejected` 是這條 thread 起不來、或索引建不起來。 */
@@ -1403,6 +1439,36 @@ export function createWireClient(options: WireClientOptions): WireClient {
       return body.type === 'error'
         ? { kind: 'rejected', code: String(body.error), message: body.message }
         : { kind: 'ok', result: readTrajectoryTurn(body.result) };
+    },
+
+    async threadEvents(threadId, query, signal) {
+      const params = new URLSearchParams({ from: String(query.from) });
+      if (query.limit !== undefined) params.set('limit', String(query.limit));
+      const path = `${threadEventsPath(threadId)}?${params.toString()}`;
+      return getJson(path, '事件', readThreadEventsPage, signal);
+    },
+
+    async threadLogAccess(threadId, signal) {
+      const response = await doFetch(`${base}${threadLogPath(threadId)}`, {
+        method: 'HEAD',
+        headers: { 'content-type': 'application/json' },
+        ...(signal === undefined ? {} : { signal }),
+      });
+      return response.ok;
+    },
+
+    async downloadThreadLog(threadId, signal) {
+      const response = await doFetch(`${base}${threadLogPath(threadId)}`, {
+        method: 'GET',
+        headers: { 'content-type': 'application/json' },
+        ...(signal === undefined ? {} : { signal }),
+      });
+      if (!response.ok) {
+        throw new Error(`會話日誌下載不了：${response.status} ${await response.text()}`);
+      }
+      const fileName = dispositionFileName(response.headers.get('content-disposition'));
+      if (fileName === undefined) throw new Error('會話日誌的回應沒有檔名');
+      return { fileName, bytes: new Uint8Array(await response.arrayBuffer()) };
     },
 
     async fileReferences(threadId, query, signal) {
