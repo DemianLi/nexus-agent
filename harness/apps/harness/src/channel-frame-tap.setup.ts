@@ -3,8 +3,6 @@
  * （`BoundedQueue` 的 `push`／`seed`，`ThreadPump` 與 thread feed 的中斷框都走它）的那一刻、歷史的從 `historyPage`／`historyFrames`
  * 交出來時，跑既有測試時順手全部過一遍。
  * 不比位元組，只比形狀；收不下的在那個測試案例結束時讓它紅，寫出哪一顆、哪一格。
- *
- * `custom` 框照 `custom-frame-schema.ts` 的嚴格宣告過（[#4167](https://github.com/DemianLi/nexus-agent/issues/4167)）。
  */
 import { ChannelEventSchema } from '@nexus/wire/src/channel-schema.js';
 import { CustomEventSchema } from '@nexus/wire/src/custom-frame-schema.js';

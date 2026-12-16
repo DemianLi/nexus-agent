@@ -45,7 +45,6 @@ interface Branch {
   readonly schema: z.ZodType;
 }
 
-/** 一支方法的分支：`params` 是物件的聯集時逐支拆開（`input.respond` 的單一形與批次形）；`queue.update` 的每個動作也各算一支。 */
 function branchesOf(method: RpcMethod): Branch[] {
   const inner = unwrap(RPC_PARAM_SCHEMAS[method]);
   if (inner instanceof z.ZodUnion) {

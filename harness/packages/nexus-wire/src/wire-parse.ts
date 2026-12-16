@@ -87,9 +87,6 @@ export function readChannelFrame(event: Event, at: string): Event | undefined {
   return { ...event, params: { ...event.params, data: parsed.value } } as Event;
 }
 
-/**
- * `custom` 框的 `data`（`{ name, payload }`）：名字要在表上，酬載照那一格解析。`data` 本身多出來的欄位也剝掉。
- */
 function readCustomFrame(event: Event, at: string): Event | undefined {
   const data: unknown = event.params.data;
   if (!isRecord(data)) {

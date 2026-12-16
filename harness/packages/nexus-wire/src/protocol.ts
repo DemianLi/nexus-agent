@@ -7,7 +7,7 @@
  * 釘住 route 的拼法、宣告 channel 白名單。理由與未採納清單見開發計劃第 7 節決策 6。
  *
  * **下行的信封（{@link Event}）與開下行的請求（{@link EventStreamRequest}）是自己的**：四個核心 channel 的形狀宣告在
- * `channel-schema.ts`（[#3336](https://github.com/DemianLi/nexus-agent/issues/3336)），`custom` 的名字→酬載表在 `custom-frame-schema.ts`。
+ * `channel-schema.ts`（[#3336](https://github.com/DemianLi/nexus-agent/issues/3336)）。
  */
 
 import type {
@@ -721,16 +721,11 @@ export const RPC_PARAMS_NOT_IMPLEMENTED = {
 } as const satisfies Partial<Record<RpcMethod, readonly string[]>>;
 
 /**
- * 每支上行命令的 `params` 收哪些欄位（[#1572](https://github.com/DemianLi/nexus-agent/issues/1572)，N1228；
- * 由 `rpc-param-schema.ts` 的宣告導出，[#4167](https://github.com/DemianLi/nexus-agent/issues/4167)）。
- *
- * 照 dsh 的 `assertExactArguments`（`packages/api/gateway/src/index.ts:1613-1640`，`687f282e`）：欄位集合要跟描述完全一致，
- * 多一格就拋 `gateway/arguments-invalid`，訊息只指名欄位、不帶值。dsh 的鍵集來自 Typert 描述，這裡來自 zod 宣告
- * （{@link RPC_PARAM_SCHEMAS}）：每一列是那支命令 schema 的頂層欄位，扣掉 {@link RPC_PARAMS_NOT_IMPLEMENTED}。
- * 下面的 `_paramsAgree` 讓**命令型別的 `params` 跟宣告逐支相等**，任一邊多一格、少一格或型別不同，`tsc` 都紅。
+ * 每支上行命令的 `params` 收哪些欄位（[#1572](https://github.com/DemianLi/nexus-agent/issues/1572)）。多一格回
+ * `invalid_argument`，訊息只指名欄位、不帶值。
  *
  * **只列這台 server 讀得懂的欄位。** 協定的型別上合法、但這台 server 沒實作的欄位在 {@link RPC_PARAMS_NOT_IMPLEMENTED}，不在這張表。
- * `input.respond` 的 `responses` 在表裡，是為了讓批次形照舊走 `not_supported`。
+ * `input.respond` 的 `responses` 在表裡，是為了讓批次形走 `not_supported`。
  *
  * 沒有參數的命令是空陣列。`params` 省略時這張表不管（有些命令的型別本來就沒有 `params`，缺不缺由各命令自己決定）；
  * 有給就要是物件，多一格就是多的。
@@ -767,18 +762,15 @@ type RpcCommand =
   | SubagentListCommand
   | ThreadManagementCommand;
 
-/** 一支命令型別上的 `params`；型別本來就沒有 `params` 的（省略照收），當成不收任何欄位。 */
 type CommandParamsOf<M extends RpcMethod> =
   Extract<RpcCommand, { method: M }> extends { readonly params: infer P }
     ? P
     : Record<string, never>;
 
-/** 聯集各分支的鍵（`input.respond` 的單一形與批次形）。 */
 type KeysOf<P> = P extends unknown ? keyof P : never;
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
-/** 每支命令：`params` 型別跟宣告互相指派得過、鍵也一樣就是 `true`，否則是那支命令的名字，下面的賦值當場編不過並指出是哪一支。 */
 type ParamsAgree = {
   readonly [M in RpcMethod]: Same<CommandParamsOf<M>, RpcParams[M]> extends true
     ? Same<KeysOf<CommandParamsOf<M>>, KeysOf<RpcParams[M]>> extends true
@@ -787,11 +779,9 @@ type ParamsAgree = {
     : M;
 };
 
-/** 命令型別的 `params` 與 `rpc-param-schema.ts` 的宣告對不上，這一行就編不過；指出的是 `RpcMethod` 裡哪一支。 */
 const _paramsAgree: { readonly [M in RpcMethod]: true } = {} as ParamsAgree;
 void _paramsAgree;
 
-/** 沒實作的欄位一定是宣告上有的欄位。 */
 const _notImplementedDeclared: {
   readonly [M in keyof typeof RPC_PARAMS_NOT_IMPLEMENTED]: readonly KeysOf<RpcParams[M]>[];
 } = RPC_PARAMS_NOT_IMPLEMENTED;

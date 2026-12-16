@@ -65,7 +65,6 @@ function nameOf(vector: Vector): unknown {
   return (vector.frame as { params?: { data?: { name?: unknown } } }).params?.data?.name;
 }
 
-/** 表上沒有任何一顆 valid 的名字。 */
 function uncovered(valid: readonly Vector[]): string[] {
   const seen = new Set(valid.map(nameOf));
   return NAMES.filter((name) => !seen.has(name));
