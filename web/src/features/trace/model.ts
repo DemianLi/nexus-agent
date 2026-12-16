@@ -21,6 +21,7 @@ import type {
 } from '@nexus/wire';
 import type { PlanOutcome } from '@/features/plan';
 import type { SignalKind } from '@/features/trace/trajectory-view';
+import type { TimelineSpan } from '@/features/trace/timeline';
 
 /** 一次模型呼叫沒有正常回來的說法：拋錯、被中止，或被那一輪的時鐘切斷。 */
 export const CALL_OUTCOME_LABEL = {
@@ -228,6 +229,8 @@ export interface TraceTurn {
    * （按需拉的細節見 `features/trace/trajectory-pull.ts`）。畫面在這一組放「載入這一輪的細節」。
    */
   readonly summaryOnly?: true;
+  /** 這一組的執行時間線的段（`features/trace/timeline.ts`）；只有投影認得、細節已載入的輪才有。 */
+  readonly timeline?: readonly TimelineSpan[];
 }
 
 export interface TraceModel {
