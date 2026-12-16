@@ -65,7 +65,6 @@ export type AccountAuditRecord =
 
 /**
  * 每輪標籤的寫入（#3950）是誰做的：`by`、`byLoginId` 同 {@link AccountChangeActor}，只是沒有被動的帳號。
- * **先記再寫**：記不進去就不寫；記了而後面交不過去時，紀錄留著、回應講沒寫成。
  */
 export interface TurnLabelActor {
   readonly by: string;

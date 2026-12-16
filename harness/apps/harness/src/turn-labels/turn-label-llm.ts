@@ -5,7 +5,7 @@
  * ## 什麼時候跑
  *
  * 一題（root 的 `turn/start {kind:'message'}`）收尾時排一次：收尾是那一題最後一輪的 `turn/end` 或 `turn/failed`。
- * 停在核准點的那一輪不算收尾（`interrupt/raised` 之後同一題會以 `resume` 輪續跑）；被下一題或重啟拋下的停頓題不在線上貼，留給補標。
+ * 停在核准點的那一輪不算收尾（`interrupt/raised` 之後同一題會以 `resume` 輪續跑）；被下一題拋下的停頓題不在線上貼，留給補標；重啟不算拋下，續跑收尾時照常貼。
  * `goal`、`agent-message`、`subagent-settled` 輪背後沒有人，不貼；它們的回覆也不算進任何一題的回答。子代理的日誌不接（只接 root）。
  *
  * **不拖慢主回覆**：分類在收尾之後才送；不佔主模型的請求名額（組裝端建模型時不給 `requestGate`），所以下一題的第一個字不用等它。
@@ -14,14 +14,15 @@
  * ## 送什麼
  *
  * 一則 user 訊息，包成 JSON：主題清單（加上 `other`）、問題、回答（只取 root 助手訊息的文字區塊）。超過 `maxInputBytes` 時截掉回答的尾端，
- * 並在 `turn/label-request` 記 `answerTruncated`；問題本身就超過的那一題不送。**不進主模型的上下文**：不開一輪、不寫任何會進模型的紀錄。
+ * 並在 `turn/label-request` 記 `answerTruncated`；回答截光、只剩主題清單與問題還是超過的那一題不送。**不進主模型的上下文**：不開一輪、不寫任何會進模型的紀錄。
  *
  * 失敗了的回答（`turn/failed`，或 `turn/end` 帶 `aborted`、`blocked`、`interrupted`）以空回答送：主題照問題判，答了沒交給模型（空的就是沒答）。
  * `max-tokens`、`max-turns` 收尾的留著已經寫出來的那一段。
  *
  * ## 寫什麼
  *
- * 送出前記 `turn/label-request`，成功後記 `turn/label`。兩顆都寫在一輪之外、標 `ignorable`。失敗只講一聲，不重試；那一題留成未標記，可以補標。
+ * 送出前記 `turn/label-request`，成功後記 `turn/label`。兩顆都寫在一輪之外、標 `ignorable`。模型呼叫照 {@link TurnLabelLlmOptions.retry} 重試；
+ * 最後仍失敗只講一聲，不另排重送，那一題留成未標記，可以補標。
  * 送之前與寫之前都查一次那一題有沒有標籤或人工更正，有就不送、不寫，所以重跑（補標）是冪等的。
  *
  * 跟標題一樣：寫入延到微任務（訂閱者的回呼裡不能 `append`），在接上那一刻的 context 跑（`AsyncResource.bind`，不在任何一輪的 context 裡）。
@@ -65,7 +66,7 @@ export interface LabelableTurn {
   readonly answer: string;
   /** 讓這一題收尾的那一顆的 `seq`；停頓之後被拋下的題目是拋下它的那一顆。 */
   readonly closedAt: number;
-  /** `closed`：正常收尾；`abandoned`：停在核准點或跑到一半時被下一題或重啟拋下（只給補標）。 */
+  /** `closed`：正常收尾；`abandoned`：停在核准點時被下一題拋下，或跑到一半時重啟（只給補標）。 */
   readonly how: 'closed' | 'abandoned';
 }
 
@@ -146,8 +147,8 @@ export function labelableTurns(events: readonly SessionEvent[]): readonly Labela
         break;
       }
       case 'session/end-seed':
-        // 之前沒收尾的屬於上一個生命週期（核准點也續不回來了）。
-        abandon(event.seq);
+        // 停在核准點的那一題重啟後還能續跑（`resume` 接的是重啟前那一輪），留著等它收尾；別的開著的題收掉。
+        if (open?.paused !== true) abandon(event.seq);
         human = false;
         break;
       default:
@@ -189,7 +190,7 @@ export interface FramedTurn {
 /**
  * 包成 JSON，超過 `maxInputBytes` 就截掉回答的尾端（不切斷代理對）。
  *
- * @returns `undefined`：回答整個截掉了還是超過（問題本身太長）。
+ * @returns `undefined`：回答整個截掉了還是超過（主題清單加問題就放不下）。
  */
 export function frameTurn(
   topics: TurnTopicList,
@@ -223,7 +224,7 @@ function cut(text: string, end: number): string {
 }
 
 /**
- * 從模型輸出取標籤：第一個 `{…}` 當 JSON 讀。不在清單裡的主題記成 `other`；答了沒不在三種之內就是失敗。
+ * 從模型輸出取標籤：第一個 `{` 到最後一個 `}` 之間當 JSON 讀。不在清單裡的主題記成 `other`；答了沒不在三種之內就是失敗。
  *
  * @throws 讀不出 JSON，或 `status` 不認得。
  */
@@ -252,7 +253,7 @@ export interface TurnLabelLlmOptions {
   readonly reasoningEffort?: string;
   /** 重試政策；省略或 `maxRetries` 為 0 就只打一次。 */
   readonly retry?: StreamRetryOptions;
-  /** `NEXUS_HOME`：主題清單與全機名額都在它底下。 */
+  /** harness home（`resolveHarnessHome`）：主題清單與全機名額都在它底下。 */
   readonly home: string;
 }
 
@@ -265,7 +266,7 @@ export type LabelOutcome = 'labeled' | 'skipped' | 'failed';
  * @param log - root 那一份。
  * @param turn - {@link labelableTurns} 讀出來的一題。
  * @param signal - 拆掉時中止。
- * @returns `skipped`：已經有標籤、問題太長、或排不到名額；`failed`：模型失敗或回的東西不收。
+ * @returns `skipped`：已經有標籤、回答截光還是超過 `maxInputBytes`、或排不到名額；`failed`：模型失敗或回的東西不收。
  */
 export async function labelTurn(
   options: TurnLabelLlmOptions,
@@ -292,7 +293,7 @@ export async function labelTurn(
     const topics = await readTurnTopics(options.home);
     const framed = frameTurn(topics, turn.question, turn.answer, options.config.maxInputBytes);
     if (framed === undefined) {
-      warn(`第 ${String(turn.turnSeq)} 顆的問題超過 maxInputBytes，不分類`);
+      warn(`第 ${String(turn.turnSeq)} 顆的主題清單加問題就超過 maxInputBytes，不分類`);
       return 'skipped';
     }
     const system = labelSystemPrompt();
@@ -412,7 +413,6 @@ export function attachTurnLabels(
       (each) => each.closedAt === event.seq && each.how === 'closed',
     );
     if (turn === undefined) return;
-    // 回呼裡不能 append，延到微任務之後。
     void enqueue(() => runOutsideTurn(turn));
   });
 

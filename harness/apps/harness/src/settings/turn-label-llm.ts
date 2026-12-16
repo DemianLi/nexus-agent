@@ -5,7 +5,8 @@
  *
  * ## 開或關
  *
- * 關掉這一列（`disabled: true`）就不送分類、不寫任何標籤紀錄；掛沒掛由 `startupEntryMounted` 判。**出廠是關的**：每一輪多送一個模型請求，
+ * 關掉這一列（`disabled: true`）就不送分類、不寫 `turn/label-request` 與 `turn/label`，也不收補標；掛沒掛由 `startupEntryMounted` 判。
+ * 主題清單與人工更正的管理路由不看這一列，關著也照樣能改。**出廠是關的**：每一輪多送一個模型請求，
  * 部署要不要多背這份負擔由部署自己決定。沒帶 `--live` 也不掛，理由同標題（假模型的腳本是一格一格吃的）。
  *
  * ## 模型與推理
@@ -15,7 +16,7 @@
  *
  * ## 跟標題那一列不一樣的兩格
  *
- * - `maxInputBytes` 超過時**截掉回答的尾端**再送，不是整輪不送：回答常常很長，整輪不送會讓「未標記」太多。問題本身就超過的那一輪不送。
+ * - `maxInputBytes` 超過時**截掉回答的尾端**再送，不是整輪不送：回答常常很長，整輪不送會讓「未標記」太多。回答截光、只剩主題清單與問題還是超過的那一輪不送。
  * - `maxConcurrent`：全機同時進行的分類請求數（線上貼標與補標共用），超過的排隊；排隊超過 `timeoutMs` 就跳過、留成未標記。
  *
  * @module
@@ -36,7 +37,7 @@ export const MAX_TURN_LABEL_CONCURRENCY = 16;
 
 /** `strictObject`：多寫一個欄位是打錯字。 */
 export const turnLabelLlmConfigSchema = z.strictObject({
-  /** 包成 JSON 之後的整段 user 訊息最多幾個 UTF-8 位元組；超過就截掉回答的尾端，問題本身就超過的不送。 */
+  /** 包成 JSON 之後的整段 user 訊息最多幾個 UTF-8 位元組；超過就截掉回答的尾端，回答截光還是超過的不送。 */
   maxInputBytes: z.number().int().positive().default(8192),
   /** 分類呼叫的 `max_tokens`。沒寫依模型而定，同 `thread-title-llm`（關不掉推理的模型留推理額度）。 */
   maxOutputTokens: z.number().int().positive().optional(),

@@ -3,7 +3,7 @@
  * `label-backfill/`，跑著的 serve（前台）撿起來做、把結果放回同一個目錄。
  *
  * **為什麼交給跑著的 serve，不在命令列裡自己送**：會話日誌一條 thread 只有一個寫者（寫租約在 serve 的行程手上），命令列直接追加會跟它搶；
- * 分類用的模型、憑證、全機名額也都是 serve 那一份。所以命令列只負責交件與等結果，讀日誌、送分類、寫標籤都在 serve 裡，跟線上貼標走同一條路。
+ * 分類用的模型與憑證也都是 serve 那一份。所以命令列只負責交件與等結果，讀日誌、送分類、寫標籤都在 serve 裡，跟線上貼標走同一條路。
  *
  * **信任模型同 `account-cli`**：誰擁有那個 home、誰就能交件（目錄 `0700`、檔 `0600`）。交件匣不收帳號身分，稽核記 `turn_label_backfill`（沒有 `by`）。
  *
@@ -72,7 +72,6 @@ export interface BackfillSpoolOptions {
   readonly writer: TurnLabelWriter;
   readonly audit: AccountAudit;
   readonly warn: (line: string) => void;
-  /** 測試給短的。 */
   readonly pollMs?: number;
 }
 

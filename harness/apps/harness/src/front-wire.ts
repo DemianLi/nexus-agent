@@ -61,8 +61,11 @@ import type { EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import { parsePath } from './thread-route.js';
 import type { ThreadRoute as Route } from './thread-route.js';
 
-/** 交一筆更正或一條 thread 的補標給對話行程的時限：補標一條 thread 要排名額、一題一題送，給足。 */
-const LABEL_FORWARD_TIMEOUT_MS = 30 * 60_000;
+/**
+ * 交一筆更正給對話行程的時限。補標不另設：對話行程那一側每個分類請求都有自己那一列的排隊與呼叫時限，
+ * 一條 thread 補完的時間有上限；行程死了 socket 會斷，照樣回 `unavailable`。
+ */
+const LABEL_CORRECT_TIMEOUT_MS = 60_000;
 
 /** 用 `read-only` 打開的路由：監督行程給它較短的閒置時間（`--read-only-idle-ms`），名額滿時先逐出（設計 §7-3）。 */
 const READ_ONLY_KINDS: ReadonlySet<Route['kind']> = new Set([
@@ -592,7 +595,10 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   ): Promise<unknown> {
     const unavailable = { ok: false, error: 'unavailable' };
     try {
-      const signal = AbortSignal.timeout(LABEL_FORWARD_TIMEOUT_MS);
+      const signal =
+        action === 'label-correct'
+          ? AbortSignal.timeout(LABEL_CORRECT_TIMEOUT_MS)
+          : new AbortController().signal;
       const socket = await socketFor(threadId, 'run', null, signal, await usesSharedRoot(threadId));
       if (socket instanceof Response) {
         await socket.body?.cancel();

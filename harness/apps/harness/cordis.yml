@@ -419,7 +419,7 @@
     timeoutMs: 60000
 
 # 每輪標籤（#3950）：一題問答收尾後另外打一次旁路模型，貼上「主題」與「答了沒」（`turn/label`），給問題類型統計用；管理員可以人工更正，
-# 主題清單在 home 底下的 `turn-topics.json`，由管理員在網頁上改。只在 `--live` 時才跑，不進主模型的上下文、不佔主模型的請求名額。
+# 主題清單在 home 底下的 `turn-topics.json`，由管理員經 `PUT /admin/turn-topics` 改。只在 `--live` 時才跑，不進主模型的上下文、不佔主模型的請求名額。
 #
 # **出廠是關的**（`disabled: true`）：每一題多送一個模型請求，要不要多背這份負擔由部署決定。打開的寫法見 docs/operations.md。
 # 模型與推理等級的挑法同上面那一列（`modelId` 不寫就是沿用 `live-model` 的預設模型）。`maxInputBytes` 超過時截掉回答的尾端再送；

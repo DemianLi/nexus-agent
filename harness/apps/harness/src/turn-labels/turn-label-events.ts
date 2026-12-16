@@ -2,7 +2,7 @@
  * 每輪標籤的三種日誌紀錄（[#3950](https://github.com/DemianLi/nexus-agent/issues/3950)），以及從一份 root 日誌讀出「哪一輪現在是什麼標籤」。
  *
  * **一輪**照 #3951 的「一次問答」口徑：使用者送出一則訊息算一輪，指到那一顆 root 的 `turn/start {kind:'message'}`（三種紀錄的 `turnSeq`）。
- * 核准之後續跑的 `resume` 輪算在同一題裡；`goal` 輪不是人送的，不算；輪中插話不開新輪，算在當下那一題裡。
+ * 核准之後續跑的 `resume` 輪算在同一題裡（停在核准點時重啟過也一樣）；`goal` 輪不是人送的，不算；輪中插話不開新輪，算在當下那一題裡。
  *
  * 三種都**寫在一輪之外**、不進模型，標 `ignorable`：不認得它們的舊 runtime 略過是對的，不升格式版本（同 `session/title-llm-response`）。
  *

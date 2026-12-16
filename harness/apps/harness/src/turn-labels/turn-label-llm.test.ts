@@ -362,7 +362,27 @@ describe('補標', () => {
     await attachment.detach();
   });
 
-  it('被下一題或重啟拋下的停頓題只給補標', () => {
+  it('停在核准點時重啟過的那一題，續跑收尾時照常收尾、回答含兩段', () => {
+    const log = new SessionLog('t');
+    const paused = log.append('turn/start', { kind: 'message', text: '要核准的' });
+    log.append('assistant/message', { message: toLoggedMessage(new AIMessage('先')) });
+    log.append('interrupt/raised', { interruptId: 'i1' });
+    log.append('turn/end', { reason: { kind: 'interrupted' } });
+    log.append('session/end-seed', {});
+    log.append('turn/start', { kind: 'resume' });
+    log.append('assistant/message', { message: toLoggedMessage(new AIMessage('後')) });
+    const end = log.append('turn/end', {});
+    expect(labelableTurns(log.events)).toEqual([
+      expect.objectContaining({
+        turnSeq: paused.seq,
+        how: 'closed',
+        closedAt: end.seq,
+        answer: '先\n後',
+      }),
+    ]);
+  });
+
+  it('被下一題拋下的停頓題只給補標', () => {
     const log = new SessionLog('t');
     const paused = log.append('turn/start', { kind: 'message', text: '要核准的' });
     log.append('interrupt/raised', { interruptId: 'i1' });

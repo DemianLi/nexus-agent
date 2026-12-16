@@ -7,7 +7,7 @@
  *
  * ## 誰能做什麼
  *
- * 兩支都只給兩種管理員（`route-roles.ts` 的 `ADMINS`）。更正照 ADR 0004〈對話〉「讀得到才改得到」：
+ * 兩支都只給兩種管理員（`route-roles.ts` 的 `ADMINS`）。更正照 ADR 0004〈對話〉的讀取權限，讀得到才改得到：
  *
  * - 開發者管理員：任何一條（帳號的、嵌入的、沒記擁有者的舊對話）。
  * - 買方管理員：擁有者是一般使用者帳號的，與自己的。開發者管理員或別的買方管理員的、嵌入的、沒記擁有者的一律拒。
@@ -211,7 +211,7 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
     if (!result.ok) {
       const error = result.error;
       return error === 'unavailable'
-        ? routeError(503, { error, message: '交不到這條 thread 的寫入方，沒有改，可以重試' })
+        ? routeError(503, { error, message: '交不到這條 thread 的寫入方，或讀不懂它的回答；不確定有沒有改，重新讀過再試' })
         : routeError(WRITE_ERROR_STATUS[error], { error });
     }
     const response: TurnLabelCorrectionResponse = result.label;

@@ -1699,7 +1699,7 @@ function titleLlmFor(
  *
  * **不掛 `requestGate`**：分類不佔主模型的請求名額，所以下一題的第一個字不等它；它自己的併發由全機名額（`maxConcurrent`）管。
  *
- * @throws `modelId` 不在型錄裡、或 `reasoningEffort` 不是那顆宣告過的等級：指名 `turn-label-llm` 這一列。
+ * @throws `modelId` 不在型錄裡、或 `reasoningEffort` 不是那顆宣告過的等級（宣告了 `off` 的那顆不看這一格）：指名 `turn-label-llm` 這一列。
  */
 export function turnLabelLlmFor(
   live: Pick<LiveModelSource, 'catalog' | 'create'>,

@@ -105,7 +105,7 @@ export interface TurnLabelCorrectionResponse {
  * - `thread_not_found`（404）：沒有這條 thread，或你讀不到它（兩種不分，免得拿更正去探別人的 thread 在不在）。
  * - `turn_not_found`（404）：那一個 `seq` 不是這條 thread 上 root 的一句人話。
  * - `label_missing`（409）：那一輪還沒有標籤，只給了一格。
- * - `unavailable`（503）：標籤功能沒開，或寫不進去（稽核檔、日誌），可以重試。
+ * - `unavailable`（503）：稽核紀錄寫不進去、讀不到那條 thread 的擁有者，或交不到那條 thread 的寫入方（per-thread 時對話行程的回答讀不懂也算，那時可能已經寫進去了）；可以重試。
  */
 export type TurnLabelRouteError =
   | { readonly error: 'invalid'; readonly message: string }

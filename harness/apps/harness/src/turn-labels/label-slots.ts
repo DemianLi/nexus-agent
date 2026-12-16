@@ -4,17 +4,17 @@
  *
  * - 名額 `i` 是 `<home>/turn-label-slots/<i>`，用 `wx`（`O_CREAT|O_EXCL`）建，內容是持有者的 pid 與一次性的記號。
  * - 拿不到就每 {@link SLOT_POLL_MS} 毫秒再試一次，直到呼叫端的 signal 中止（排隊時限）。
- * - 持有者的行程已經不在（`process.kill(pid, 0)` 回 `ESRCH`）的檔算空出來，刪掉再搶。
+ * - 讀不出 pid，或持有者的行程已經不在（`process.kill(pid, 0)` 回 `ESRCH`）的檔算空出來，刪掉再搶。名額檔建出來時就帶著記號（先寫暫存檔再 `link`）。
  * - 還的時候只刪內容還是自己記號的那一個。
  *
- * **不用 `flock`**：Node 沒有，要靠 spawner（`kernel-file-lock.ts`），而那條在 macOS 上不可用。代價是一個窄窗：兩個行程同時判定
- * 同一個殘留檔已死時，後刪的那個可能刪掉前一個剛建好的檔，那一刻多一個請求在飛。只多一個、不會少，標籤寧可偶爾多送一個，也不卡死。
+ * **不用 `flock`**：Node 沒有，要靠 spawner（`kernel-file-lock.ts`），而 spawner 只在 Linux 出貨。代價是名額會超發：幾個行程同時判定
+ * 同一個殘留檔已死時，後刪的可能刪掉前一個剛建好的檔，被刪的那個照樣在飛。標籤寧可多送，也不卡死。
  *
  * @module
  */
 
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -32,7 +32,7 @@ export interface LabelSlot {
 /**
  * 等一個名額。
  *
- * @param home - `NEXUS_HOME`。
+ * @param home - harness home（`resolveHarnessHome`）。
  * @param max - 全機名額數。
  * @param signal - 排隊時限與拆掉都在裡面；中止就拋出它的理由。
  */
@@ -58,18 +58,18 @@ export async function acquireLabelSlot(
   }
 }
 
+// 先寫好暫存檔再 `link` 成名額檔：名額檔一出現就帶著記號，別的行程不會讀到空檔當成死檔刪掉。
 async function tryCreate(path: string, token: string): Promise<boolean> {
+  const draft = `${path}.${randomUUID()}.tmp`;
+  await writeFile(draft, token, { mode: 0o600, flag: 'wx' });
   try {
-    const handle = await open(path, 'wx', 0o600);
-    try {
-      await handle.writeFile(token, 'utf8');
-    } finally {
-      await handle.close();
-    }
+    await link(draft, path);
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
     throw error;
+  } finally {
+    await unlink(draft).catch(() => undefined);
   }
 }
 

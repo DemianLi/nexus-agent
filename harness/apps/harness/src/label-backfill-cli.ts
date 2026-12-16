@@ -42,7 +42,6 @@ export interface LabelBackfillCliOptions {
     readonly log: (line: string) => void;
     readonly error: (line: string) => void;
   };
-  /** 測試給短的。 */
   readonly pollMs?: number;
 }
 
@@ -109,7 +108,7 @@ async function serveAlive(dir: string, pollMs: number): Promise<boolean> {
 }
 
 /**
- * @returns 退出碼：0 做完（有分類失敗也算做完，數字照印）、1 serve 不在或等不到、2 用法錯。
+ * @returns 退出碼：0 做完（有分類失敗也算做完，數字照印）、1 serve 不在、回報做不了或等不到、2 用法錯。
  */
 export async function runLabelBackfillCli(options: LabelBackfillCliOptions): Promise<number> {
   const printer = options.printer ?? {

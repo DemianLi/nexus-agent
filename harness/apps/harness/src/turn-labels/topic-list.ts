@@ -41,7 +41,7 @@ export type TurnTopicWriteResult =
 /**
  * 讀 home 底下的主題清單。檔不在回出廠那一份；檔壞了拋（不悄悄退回出廠，免得貼上的標籤對不上管理員以為的清單）。
  *
- * @param home - `NEXUS_HOME`。
+ * @param home - harness home（`resolveHarnessHome`）。
  */
 export async function readTurnTopics(home: string): Promise<TurnTopicList> {
   const raw = await orIfAbsent(
@@ -67,7 +67,7 @@ export interface TurnTopicStore {
 /**
  * 建一個寫者。同一個寫者上的 `write` 一次只跑一個，讀與比版本、寫檔之間不會插進另一個。
  *
- * @param home - `NEXUS_HOME`。
+ * @param home - harness home（`resolveHarnessHome`）。
  */
 export function createTurnTopicStore(home: string): TurnTopicStore {
   let tail: Promise<unknown> = Promise.resolve();
