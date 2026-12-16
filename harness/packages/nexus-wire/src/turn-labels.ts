@@ -1,0 +1,116 @@
+/**
+ * 每輪的主題與「答了沒」標籤：主題清單的讀寫與人工更正的路徑、本文與回應（[#3950](https://github.com/DemianLi/nexus-agent/issues/3950)）。
+ * server 在前台回答（`harness` 的 `turn-labels/turn-label-routes.ts`），web 只透過這裡拿。
+ *
+ * - **路徑在 `/admin/` 底下、不在 `/threads/` 底下**：主題清單在 harness home、稽核檔與帳號簿只在前台；per-thread 下 `/threads/` 會轉給對話行程，
+ *   而且 `/threads/` 的閘門只讓 thread 的擁有者進。更正要跨擁有者（管理員改別人的輪），所以不是 `/threads/:id/commands/*` 的 RPC。
+ * - **本文用嚴格的 zod 宣告解析**：多一格、少一格、型別不對都整顆不收（同 `rpc-param-schema.ts` 的做法）。
+ *
+ * @module
+ */
+
+import { z } from 'zod';
+
+/** 讀（`GET`，要帶 `content-type: application/json`）與改（`PUT`，本文 {@link TurnTopicsPut}）主題清單。 */
+export const TURN_TOPICS_PATH = '/admin/turn-topics';
+
+/** 更正一輪的標籤（`POST`，本文 {@link TurnLabelCorrect}）。 */
+export const TURN_LABEL_CORRECTIONS_PATH = '/admin/turn-label-corrections';
+
+/** 答題狀態：答了、部分答了、答不了。 */
+export const TURN_LABEL_STATUSES = ['answered', 'partial', 'unanswered'] as const;
+
+export type TurnLabelStatus = (typeof TURN_LABEL_STATUSES)[number];
+
+/** 模型挑不到清單裡的主題時歸到這裡。保留字，清單裡不能有這個 id。 */
+export const OTHER_TOPIC_ID = 'other';
+
+/** 主題 id：小寫英數開頭，只含小寫英數與 `-`，最長 64 字。 */
+export const TOPIC_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
+
+/** 一份清單最多幾個主題。 */
+export const MAX_TURN_TOPICS = 100;
+
+/** 主題名稱最多幾個字元（UTF-16 code unit）。 */
+export const MAX_TOPIC_LABEL_LENGTH = 100;
+
+const TopicIdSchema = z
+  .string()
+  .regex(TOPIC_ID_PATTERN)
+  .refine((id) => id !== OTHER_TOPIC_ID, { message: `"${OTHER_TOPIC_ID}" 是保留字` });
+
+export const TurnTopicSchema = z
+  .strictObject({
+    id: TopicIdSchema,
+    label: z.string().trim().min(1).max(MAX_TOPIC_LABEL_LENGTH),
+  })
+  .readonly();
+
+const TopicsSchema = z
+  .array(TurnTopicSchema)
+  .min(1)
+  .max(MAX_TURN_TOPICS)
+  .refine((topics) => new Set(topics.map((topic) => topic.id)).size === topics.length, {
+    message: '主題 id 重複',
+  })
+  .readonly();
+
+/** 版本：從 1 起，每改一次加一。 */
+const VersionSchema = z.number().int().positive();
+
+/** 一份主題清單：`GET` 的回應、`PUT` 成功的回應，也是 harness home 裡那個檔的內容。 */
+export const TurnTopicListSchema = z
+  .strictObject({ version: VersionSchema, topics: TopicsSchema })
+  .readonly();
+
+/** `PUT` 的本文：`ifVersion` 是改的人讀到的版本，對不上回 409（兩個管理員同時改，後到的不蓋掉先到的）。 */
+export const TurnTopicsPutSchema = z
+  .strictObject({ ifVersion: VersionSchema, topics: TopicsSchema })
+  .readonly();
+
+/**
+ * 更正的本文：哪條 thread 的哪一輪（`turnSeq` 是那一輪 `turn/start {kind:'message'}` 的 `seq`），改成哪個主題或答題狀態。
+ * 兩格至少給一格；沒給的那一格沿用那一輪現在的標籤（有人工更正取最後一筆，否則取模型的），那一輪還沒有標籤就兩格都要給。
+ */
+export const TurnLabelCorrectSchema = z
+  .strictObject({
+    threadId: z.string().min(1),
+    turnSeq: z.number().int().nonnegative(),
+    topic: z.union([TopicIdSchema, z.literal(OTHER_TOPIC_ID)]).optional(),
+    status: z.enum(TURN_LABEL_STATUSES).optional(),
+  })
+  .refine((body) => body.topic !== undefined || body.status !== undefined, {
+    message: 'topic 與 status 至少給一格',
+  })
+  .readonly();
+
+export type TurnTopic = z.infer<typeof TurnTopicSchema>;
+export type TurnTopicList = z.infer<typeof TurnTopicListSchema>;
+export type TurnTopicsPut = z.infer<typeof TurnTopicsPutSchema>;
+export type TurnLabelCorrect = z.infer<typeof TurnLabelCorrectSchema>;
+
+/** 更正成功的回應：寫進日誌的那一筆（`turn/label-correction`）的內容。 */
+export interface TurnLabelCorrectionResponse {
+  readonly turnSeq: number;
+  readonly topic: string;
+  readonly status: TurnLabelStatus;
+  readonly topicsVersion: number;
+}
+
+/**
+ * 失敗的回應本文（`error` 是穩定的碼）：
+ *
+ * - `invalid`（400）：本文不合宣告；`message` 說哪裡。
+ * - `version_conflict`（409）：`PUT` 的 `ifVersion` 不是現在的版本；`current` 是現在的清單。
+ * - `thread_not_found`（404）：沒有這條 thread，或你讀不到它（兩種不分，免得拿更正去探別人的 thread 在不在）。
+ * - `turn_not_found`（404）：那一個 `seq` 不是這條 thread 上 root 的一句人話。
+ * - `label_missing`（409）：那一輪還沒有標籤，只給了一格。
+ * - `unavailable`（503）：標籤功能沒開，或寫不進去（稽核檔、日誌），可以重試。
+ */
+export type TurnLabelRouteError =
+  | { readonly error: 'invalid'; readonly message: string }
+  | { readonly error: 'version_conflict'; readonly current: TurnTopicList }
+  | { readonly error: 'thread_not_found' }
+  | { readonly error: 'turn_not_found' }
+  | { readonly error: 'label_missing' }
+  | { readonly error: 'unavailable'; readonly message: string };

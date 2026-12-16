@@ -507,3 +507,25 @@ export {
   SUBAGENT_MAX_TOKENS_REASON,
   TURN_TIMEOUT_REASON,
 } from './harness-facts.js';
+export type {
+  TurnLabelCorrect,
+  TurnLabelCorrectionResponse,
+  TurnLabelRouteError,
+  TurnLabelStatus,
+  TurnTopic,
+  TurnTopicList,
+  TurnTopicsPut,
+} from './turn-labels.js';
+export {
+  MAX_TOPIC_LABEL_LENGTH,
+  MAX_TURN_TOPICS,
+  OTHER_TOPIC_ID,
+  TOPIC_ID_PATTERN,
+  TURN_LABEL_CORRECTIONS_PATH,
+  TURN_LABEL_STATUSES,
+  TURN_TOPICS_PATH,
+  TurnLabelCorrectSchema,
+  TurnTopicListSchema,
+  TurnTopicSchema,
+  TurnTopicsPutSchema,
+} from './turn-labels.js';

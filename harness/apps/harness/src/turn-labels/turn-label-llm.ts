@@ -1,0 +1,431 @@
+/**
+ * 每輪結束後由旁路模型貼上**主題**與**答了沒**（[#3950](https://github.com/DemianLi/nexus-agent/issues/3950)）。設定見 `../settings/turn-label-llm.ts`，
+ * 紀錄的形狀見 `./turn-label-events.ts`。
+ *
+ * ## 什麼時候跑
+ *
+ * 一題（root 的 `turn/start {kind:'message'}`）收尾時排一次：收尾是那一題最後一輪的 `turn/end` 或 `turn/failed`。
+ * 停在核准點的那一輪不算收尾（`interrupt/raised` 之後同一題會以 `resume` 輪續跑）；被下一題或重啟拋下的停頓題不在線上貼，留給補標。
+ * `goal`、`agent-message`、`subagent-settled` 輪背後沒有人，不貼；它們的回覆也不算進任何一題的回答。子代理的日誌不接（只接 root）。
+ *
+ * **不拖慢主回覆**：分類在收尾之後才送；不佔主模型的請求名額（組裝端建模型時不給 `requestGate`），所以下一題的第一個字不用等它。
+ * 同時在飛的分類請求數由全機名額（`./label-slots.ts`）管，排不到就等，等過 `timeoutMs` 就跳過、那一題留成未標記。
+ *
+ * ## 送什麼
+ *
+ * 一則 user 訊息，包成 JSON：主題清單（加上 `other`）、問題、回答（只取 root 助手訊息的文字區塊）。超過 `maxInputBytes` 時截掉回答的尾端，
+ * 並在 `turn/label-request` 記 `answerTruncated`；問題本身就超過的那一題不送。**不進主模型的上下文**：不開一輪、不寫任何會進模型的紀錄。
+ *
+ * 失敗了的回答（`turn/failed`，或 `turn/end` 帶 `aborted`、`blocked`、`interrupted`）以空回答送：主題照問題判，答了沒交給模型（空的就是沒答）。
+ * `max-tokens`、`max-turns` 收尾的留著已經寫出來的那一段。
+ *
+ * ## 寫什麼
+ *
+ * 送出前記 `turn/label-request`，成功後記 `turn/label`。兩顆都寫在一輪之外、標 `ignorable`。失敗只講一聲，不重試；那一題留成未標記，可以補標。
+ * 送之前與寫之前都查一次那一題有沒有標籤或人工更正，有就不送、不寫，所以重跑（補標）是冪等的。
+ *
+ * 跟標題一樣：寫入延到微任務（訂閱者的回呼裡不能 `append`），在接上那一刻的 context 跑（`AsyncResource.bind`，不在任何一輪的 context 裡）。
+ *
+ * @module
+ */
+
+import { AsyncResource } from 'node:async_hooks';
+
+import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { nexusContent, retryModelCall } from '@nexus/core';
+import type {
+  SessionEvent,
+  SessionLog,
+  SessionTitleLlmMessage,
+  SessionTitleModelIdentity,
+  StreamRetryOptions,
+} from '@nexus/core';
+import { deadline } from '@nexus/timeout';
+import { OTHER_TOPIC_ID, TURN_LABEL_STATUSES } from '@nexus/wire';
+import type { TurnLabelStatus, TurnTopicList } from '@nexus/wire';
+
+import type { TitleModel } from '../session-title-llm.js';
+import { TURN_LABEL_LLM_PLUGIN_NAME } from '../settings/turn-label-llm.js';
+import type { TurnLabelLlmConfig } from '../settings/turn-label-llm.js';
+import { acquireLabelSlot } from './label-slots.js';
+import { readTurnTopics } from './topic-list.js';
+import { turnLabeled } from './turn-label-events.js';
+
+/** 分類模型：只用 `invoke`，同標題。 */
+export type LabelModel = TitleModel;
+
+/** 一題問答：問題、回答、怎麼收尾的。 */
+export interface LabelableTurn {
+  /** 那一題的 `turn/start {kind:'message'}` 的 `seq`。 */
+  readonly turnSeq: number;
+  /** 那一顆 `turn/start` 的 `time`（epoch 毫秒），補標按它篩時間範圍。 */
+  readonly time: number;
+  readonly question: string;
+  /** 回答的文字；失敗收尾的是空字串。 */
+  readonly answer: string;
+  /** 讓這一題收尾的那一顆的 `seq`；停頓之後被拋下的題目是拋下它的那一顆。 */
+  readonly closedAt: number;
+  /** `closed`：正常收尾；`abandoned`：停在核准點或跑到一半時被下一題或重啟拋下（只給補標）。 */
+  readonly how: 'closed' | 'abandoned';
+}
+
+const FAILED_END_KINDS: ReadonlySet<string> = new Set(['aborted', 'blocked', 'interrupted']);
+
+/**
+ * 從一份 root 日誌讀出所有已收尾的題目，依 `turnSeq` 排。行為見檔頭「什麼時候跑」。
+ *
+ * @param events - root 日誌，依 `seq` 排好。
+ */
+export function labelableTurns(events: readonly SessionEvent[]): readonly LabelableTurn[] {
+  const turns: LabelableTurn[] = [];
+  let open:
+    | { seq: number; time: number; question: string; parts: string[]; paused: boolean }
+    | undefined;
+  // 這一輪是不是有人的那一題（message 或 resume）；其他種類的輪裡的回覆不算進回答。
+  let human = false;
+  const abandon = (at: number): void => {
+    if (open !== undefined) {
+      turns.push({
+        turnSeq: open.seq,
+        time: open.time,
+        question: open.question,
+        answer: open.parts.join('\n'),
+        closedAt: at,
+        how: 'abandoned',
+      });
+    }
+    open = undefined;
+  };
+  for (const event of events) {
+    switch (event.type) {
+      case 'turn/start': {
+        const data = (event as SessionEvent<'turn/start'>).data;
+        if (data.kind === 'message') {
+          abandon(event.seq);
+          open = { seq: event.seq, time: event.time, question: data.text, parts: [], paused: false };
+          human = true;
+        } else if (data.kind === 'resume') {
+          human = open !== undefined;
+          if (open !== undefined) open.paused = false;
+        } else {
+          human = false;
+        }
+        break;
+      }
+      case 'interrupt/raised':
+        if (human && open !== undefined) open.paused = true;
+        break;
+      case 'assistant/message':
+        if (human && open !== undefined) {
+          const text = textOf((event as SessionEvent<'assistant/message'>).data.message);
+          if (text !== '') open.parts.push(text);
+        }
+        break;
+      case 'turn/end':
+      case 'turn/failed': {
+        if (!human || open === undefined) break;
+        human = false;
+        if (open.paused) break;
+        const failed =
+          event.type === 'turn/failed' ||
+          FAILED_END_KINDS.has((event as SessionEvent<'turn/end'>).data.reason?.kind ?? '');
+        turns.push({
+          turnSeq: open.seq,
+          time: open.time,
+          question: open.question,
+          answer: failed ? '' : open.parts.join('\n'),
+          closedAt: event.seq,
+          how: 'closed',
+        });
+        open = undefined;
+        break;
+      }
+      case 'session/end-seed':
+        // 之前沒收尾的屬於上一個生命週期（核准點也續不回來了）。
+        abandon(event.seq);
+        human = false;
+        break;
+      default:
+        break;
+    }
+  }
+  return turns;
+}
+
+function textOf(message: Parameters<typeof nexusContent>[0]): string {
+  const content = nexusContent(message);
+  if (typeof content === 'string') return content.trim();
+  return content
+    .flatMap((block) => {
+      const typed = block as { readonly type?: unknown; readonly text?: unknown };
+      return typed.type === 'text' && typeof typed.text === 'string' ? [typed.text] : [];
+    })
+    .join('')
+    .trim();
+}
+
+/** 系統提示。 */
+export function labelSystemPrompt(): string {
+  return [
+    'You classify one question-and-answer turn between a user and an AI assistant.',
+    'The user message is JSON with "topics" (allowed topic ids and their labels), "question", and "answer".',
+    'Pick the single topic id that best fits the question; use "other" when none fits.',
+    'Judge whether the answer resolves the question: "answered" (fully), "partial" (only some of it, or with a hedge that leaves the user without what they asked), or "unanswered" (refused, failed, empty, or off-topic).',
+    'Return only one line of JSON: {"topic":"<id>","status":"answered|partial|unanswered"}. No explanation, no Markdown.',
+  ].join('\n');
+}
+
+/** 一次分類送出去的 user 訊息與有沒有截掉回答。 */
+export interface FramedTurn {
+  readonly content: string;
+  readonly answerTruncated: boolean;
+}
+
+/**
+ * 包成 JSON，超過 `maxInputBytes` 就截掉回答的尾端（不切斷代理對）。
+ *
+ * @returns `undefined`：回答整個截掉了還是超過（問題本身太長）。
+ */
+export function frameTurn(
+  topics: TurnTopicList,
+  question: string,
+  answer: string,
+  maxInputBytes: number,
+): FramedTurn | undefined {
+  const list = [
+    ...topics.topics.map((topic) => ({ id: topic.id, label: topic.label })),
+    { id: OTHER_TOPIC_ID, label: 'None of the above' },
+  ];
+  const frame = (text: string): string =>
+    `Classify this turn:\n${JSON.stringify({ topics: list, question, answer: text })}`;
+  const fits = (text: string): boolean => Buffer.byteLength(frame(text), 'utf8') <= maxInputBytes;
+  if (fits(answer)) return { content: frame(answer), answerTruncated: false };
+  if (!fits('')) return undefined;
+  // 最長的前綴：fits(cut(low)) 成立、fits(cut(high)) 不成立。
+  let low = 0;
+  let high = answer.length;
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (fits(cut(answer, mid))) low = mid;
+    else high = mid;
+  }
+  return { content: frame(cut(answer, low)), answerTruncated: true };
+}
+
+function cut(text: string, end: number): string {
+  const code = text.charCodeAt(end - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? end - 1 : end);
+}
+
+/**
+ * 從模型輸出取標籤：第一個 `{…}` 當 JSON 讀。不在清單裡的主題記成 `other`；答了沒不在三種之內就是失敗。
+ *
+ * @throws 讀不出 JSON，或 `status` 不認得。
+ */
+export function labelFromOutput(
+  text: string,
+  topics: TurnTopicList,
+): { readonly topic: string; readonly status: TurnLabelStatus } {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end < start) throw new Error('分類模型沒有回 JSON');
+  const parsed = JSON.parse(text.slice(start, end + 1)) as { topic?: unknown; status?: unknown };
+  const status = TURN_LABEL_STATUSES.find((each) => each === parsed.status);
+  if (status === undefined) throw new Error(`分類模型回的 status 不認得：${String(parsed.status)}`);
+  const known = topics.topics.some((topic) => topic.id === parsed.topic);
+  return { topic: known ? (parsed.topic as string) : OTHER_TOPIC_ID, status };
+}
+
+/** {@link labelTurn} 要的東西：一個組裝一份。 */
+export interface TurnLabelLlmOptions {
+  readonly model: LabelModel;
+  readonly route: SessionTitleModelIdentity;
+  readonly config: TurnLabelLlmConfig;
+  /** {@link model} 這一顆的 `max_tokens`，原樣記進 `turn/label-request`。 */
+  readonly maxTokens: number;
+  /** {@link model} 這一顆的推理強度，只記進 `turn/label-request`。 */
+  readonly reasoningEffort?: string;
+  /** 重試政策；省略或 `maxRetries` 為 0 就只打一次。 */
+  readonly retry?: StreamRetryOptions;
+  /** `NEXUS_HOME`：主題清單與全機名額都在它底下。 */
+  readonly home: string;
+}
+
+/** 一次分類的結果。 */
+export type LabelOutcome = 'labeled' | 'skipped' | 'failed';
+
+/**
+ * 替一題貼標籤：排名額、讀主題清單、送、寫。行為見檔頭。
+ *
+ * @param log - root 那一份。
+ * @param turn - {@link labelableTurns} 讀出來的一題。
+ * @param signal - 拆掉時中止。
+ * @returns `skipped`：已經有標籤、問題太長、或排不到名額；`failed`：模型失敗或回的東西不收。
+ */
+export async function labelTurn(
+  options: TurnLabelLlmOptions,
+  log: SessionLog,
+  turn: LabelableTurn,
+  signal: AbortSignal,
+  warn: (message: string) => void,
+): Promise<LabelOutcome> {
+  if (turnLabeled(log.events, turn.turnSeq)) return 'skipped';
+  const queue = deadline(signal, options.config.timeoutMs, 'TURN_LABEL_QUEUE_TIMEOUT');
+  let slot;
+  try {
+    slot = await acquireLabelSlot(options.home, options.config.maxConcurrent, queue.signal);
+  } catch (error) {
+    if (!signal.aborted) warn(`第 ${String(turn.turnSeq)} 顆的分類排不到名額，跳過：${String(error)}`);
+    return 'skipped';
+  } finally {
+    queue[Symbol.dispose]();
+  }
+  const bound = deadline(signal, options.config.timeoutMs, 'TURN_LABEL_TIMEOUT');
+  try {
+    if (turnLabeled(log.events, turn.turnSeq)) return 'skipped';
+    const topics = await readTurnTopics(options.home);
+    const framed = frameTurn(topics, turn.question, turn.answer, options.config.maxInputBytes);
+    if (framed === undefined) {
+      warn(`第 ${String(turn.turnSeq)} 顆的問題超過 maxInputBytes，不分類`);
+      return 'skipped';
+    }
+    const system = labelSystemPrompt();
+    const messages: SessionTitleLlmMessage[] = [{ role: 'user', content: framed.content }];
+    log.append(
+      'turn/label-request',
+      {
+        labeler: TURN_LABEL_LLM_PLUGIN_NAME,
+        turnSeq: turn.turnSeq,
+        route: options.route,
+        system,
+        messages,
+        maxTokens: options.maxTokens,
+        ...(options.reasoningEffort !== undefined && { reasoningEffort: options.reasoningEffort }),
+        topicsVersion: topics.version,
+        ...(framed.answerTruncated && { answerTruncated: true as const }),
+      },
+      { ignorable: true },
+    );
+    const invoke = (): Promise<Awaited<ReturnType<LabelModel['invoke']>>> =>
+      options.model.invoke([new SystemMessage(system), new HumanMessage(framed.content)], {
+        signal: bound.signal,
+      });
+    const reply =
+      options.retry === undefined || options.retry.maxRetries <= 0
+        ? await invoke()
+        : await retryModelCall(options.retry, { signal: bound.signal }, invoke);
+    bound.signal.throwIfAborted();
+    const finish = (reply.response_metadata as { finish_reason?: unknown } | undefined)
+      ?.finish_reason;
+    if (finish !== 'stop') throw new Error(`分類模型沒有正常收尾：finish_reason 是 ${String(finish)}`);
+    if ((reply.tool_calls?.length ?? 0) > 0) throw new Error('分類模型要求呼叫工具，只收文字');
+    const label = labelFromOutput(reply.text, topics);
+    if (signal.aborted || turnLabeled(log.events, turn.turnSeq)) return 'skipped';
+    log.append(
+      'turn/label',
+      { turnSeq: turn.turnSeq, ...label, topicsVersion: topics.version },
+      { ignorable: true },
+    );
+    return 'labeled';
+  } catch (error) {
+    if (!signal.aborted) warn(`第 ${String(turn.turnSeq)} 顆的分類沒寫成，留成未標記：${String(error)}`);
+    return 'failed';
+  } finally {
+    bound[Symbol.dispose]();
+    await slot.release();
+  }
+}
+
+/** 補標一份日誌的結果。 */
+export interface BackfillCounts {
+  readonly labeled: number;
+  readonly skipped: number;
+  readonly failed: number;
+}
+
+/**
+ * 接上一份 root 日誌之後拿到的東西：拆掉（同標題，上面掛著 `busy` 給閒置逐出讀），與補標。
+ */
+export interface TurnLabelAttachment {
+  readonly detach: (() => Promise<void>) & { readonly busy: () => boolean };
+  /**
+   * 補標：`turn/start` 的 `time` 落在 `[from, to)` 之內、還沒有標籤的題目，一題一題送。
+   *
+   * @param from - 含，epoch 毫秒。
+   * @param to - 不含，epoch 毫秒。
+   */
+  readonly backfill: (from: number, to: number) => Promise<BackfillCounts>;
+}
+
+/** 這一份日誌裡 `turn/start` 的 `time` 在 `[from, to)`（epoch 毫秒）之內、還沒有標籤的題目（補標與 `--dry-run` 共用）。 */
+export function unlabeledTurnsInRange(
+  events: readonly SessionEvent[],
+  from: number,
+  to: number,
+): readonly LabelableTurn[] {
+  return labelableTurns(events).filter(
+    (turn) => turn.time >= from && turn.time < to && !turnLabeled(events, turn.turnSeq),
+  );
+}
+
+/**
+ * 把每輪標籤接到一份 root 日誌上。行為見檔頭。
+ *
+ * @param warn - 分類失敗時講話的地方。
+ */
+export function attachTurnLabels(
+  options: TurnLabelLlmOptions,
+  log: SessionLog,
+  warn: (message: string) => void,
+): TurnLabelAttachment {
+  let closed = false;
+  const controller = new AbortController();
+  // 同一份日誌的分類一題接一題跑：全機名額之外，一條 thread 不自己搶。
+  let chain: Promise<unknown> = Promise.resolve();
+  let inFlight = 0;
+
+  const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
+    inFlight += 1;
+    const next = chain.then(work).finally(() => {
+      inFlight -= 1;
+    });
+    chain = next.catch(() => undefined);
+    return next;
+  };
+
+  // 綁在接上這一刻的 context，見 `session-title-llm.ts` 檔頭「在那一輪的 context 之外跑」。
+  const runOutsideTurn = AsyncResource.bind(
+    (turn: LabelableTurn): Promise<LabelOutcome> =>
+      closed ? Promise.resolve('skipped') : labelTurn(options, log, turn, controller.signal, warn),
+  );
+
+  const unsubscribe = log.subscribe((event) => {
+    if (closed || (event.type !== 'turn/end' && event.type !== 'turn/failed')) return;
+    const turn = labelableTurns(log.events).find(
+      (each) => each.closedAt === event.seq && each.how === 'closed',
+    );
+    if (turn === undefined) return;
+    // 回呼裡不能 append，延到微任務之後。
+    void enqueue(() => runOutsideTurn(turn));
+  });
+
+  const detach = async (): Promise<void> => {
+    closed = true;
+    unsubscribe();
+    controller.abort();
+    await chain;
+  };
+
+  return {
+    detach: Object.assign(detach, { busy: () => inFlight > 0 }),
+    backfill: (from, to) =>
+      enqueue(async () => {
+        const counts = { labeled: 0, skipped: 0, failed: 0 };
+        for (const turn of unlabeledTurnsInRange(log.events, from, to)) {
+          if (closed) break;
+          counts[await runOutsideTurn(turn)] += 1;
+        }
+        return counts;
+      }),
+  };
+}
