@@ -112,7 +112,7 @@
 | 31 | 狀態列 | 擺在輸入框（或待決面板）的上緣。執行中那一列是 SG 的 `TurnStatus`＋`StatusGlyph`（vendor 原樣加 patch `0022`、`0023`）；其他支自建 | `features/status/line.tsx` 留（live region 與轉接層） |
 | 35 | 讚踩＋回饋框 | 框換 SG `Dialog`，表單邏輯留；讚踩按鈕留在 `features/transcript/transcript.tsx` | `features/feedback/dialog.tsx` 換外殼 |
 | 36 | Toast | SG `Toaster`（`sonner.tsx`）。`theme` 由呼叫端給，不靠 `next-themes`（vendor README 第 49、50 條） | — |
-| — | 頂列的資訊與用量鈕 | SG `Popover`。收著寫總量（Coins 圖示），名稱「這條對話的資訊與用量：…，點開看明細」，popover 叫「這條對話的資訊與用量」。點開由上而下：「這條對話」區塊（Session ID 配共用的複製鈕、建立時間、工作目錄。後兩格來自列表那一列的 `ThreadSummary.createdAt`／`cwd`，舊 server 沒送就不畫那一列）、累計總數、「到成本分頁」。不放逐項用量與金額；還沒有用量時整顆不畫 | `features/cost/session-usage.tsx`、`shared/lib/usage-view.ts` |
+| — | 頂列的資訊與用量鈕 | SG `Popover`。收著寫總量（Coins 圖示），名稱「這條對話的資訊與用量：…，點開看明細」，popover 叫「這條對話的資訊與用量」。點開由上而下：「這條對話」區塊（Session ID 配共用的複製鈕、建立時間、工作目錄。後兩格來自列表那一列的 `ThreadSummary.createdAt`／`cwd`。這一頁新開的那條不在清單上，打開時照 id 補抓一次（`features/cost/use-session-identity.ts`）。舊 server 沒送就不畫那一列）、累計總數、「到成本分頁」。不放逐項用量與金額；還沒有用量時整顆不畫 | `features/cost/session-usage.tsx`、`features/cost/use-session-identity.ts`、`shared/lib/usage-view.ts` |
 
 ### 4.3 核准與提問
 

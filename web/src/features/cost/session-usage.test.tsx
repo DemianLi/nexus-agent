@@ -151,3 +151,21 @@ describe('這條對話（#3926）', () => {
     expect(await axeViolations(baseElement)).toEqual([]);
   });
 });
+
+describe('打開時補抓（#3926）', () => {
+  it('popover 打開那一刻叫 onOpen，關上不叫', () => {
+    const onOpen = vi.fn();
+    render(
+      <SessionUsage
+        tokenUsage={usage}
+        sessionStats={stats}
+        identity={{ threadId: 't' }}
+        onOpen={onOpen}
+      />,
+    );
+    fireEvent.click(chip());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    fireEvent.click(chip());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+});

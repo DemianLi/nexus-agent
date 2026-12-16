@@ -43,7 +43,12 @@ import {
   resolveSubmitMode,
   runningSendHint,
 } from '@/features/composer';
-import { ContextMeter, SessionUsage, createSubagentUsageLoader } from '@/features/cost';
+import {
+  ContextMeter,
+  SessionUsage,
+  createSubagentUsageLoader,
+  useSessionIdentity,
+} from '@/features/cost';
 import {
   ModelSeat,
   MODEL_SELECT_FAILED,
@@ -746,6 +751,7 @@ function ConversationView({
       ? directory.listing.result.items.find((item) => item.threadId === threadId)
       : undefined;
   const listedAt = listedRow?.updatedAt;
+  const sessionIdentity = useSessionIdentity(client, threadId, listedRow);
   const [lastActivity, setLastActivity] = useState(listedAt);
   if (lastActivity === undefined && listedAt !== undefined) setLastActivity(listedAt);
   // 伺服器不收這條下行時（thread 數滿了）不畫：跟狀態列的「打不開」矛盾。
@@ -822,7 +828,8 @@ function ConversationView({
           <SessionUsage
             tokenUsage={tokenUsageOf(conversation.state.projections)}
             sessionStats={sessionStatsOf(conversation.state.projections)}
-            identity={{ threadId, createdAt: listedRow?.createdAt, cwd: listedRow?.cwd }}
+            identity={sessionIdentity.identity}
+            onOpen={sessionIdentity.fill}
           />
           {adminEntry}
           <ThemeToggle className="size-11 rounded-md lg:size-9" />

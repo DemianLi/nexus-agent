@@ -35,11 +35,14 @@ export function SessionUsage({
   tokenUsage,
   sessionStats,
   identity,
+  onOpen,
 }: {
   readonly tokenUsage: WireTokenUsage | null;
   readonly sessionStats: WireSessionStats | null;
   /** 沒給就不畫「這條對話」區塊。 */
   readonly identity?: SessionIdentity | undefined;
+  /** popover 打開的那一刻（補抓這條的列，`use-session-identity.ts`）。 */
+  readonly onOpen?: (() => void) | undefined;
 }) {
   const view = sessionUsageView(tokenUsage, sessionStats);
   const sidebar = useRightSidebar();
@@ -47,7 +50,13 @@ export function SessionUsage({
   const toCost = useRef(false);
   if (view === null) return null;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) onOpen?.();
+      }}
+    >
       <PopoverTrigger
         aria-label={view.ariaLabel}
         data-testid="session-usage"
