@@ -47,8 +47,8 @@ function declareThreadSummary(object: typeof z.strictObject) {
     createdAt: z.number().optional(),
     /**
      * 會話的工作目錄，照會話 header 的 `cwd`（#3926）。列得出來的每一列都等於這台 server 的工作目錄（只列這個目錄的），
-     * 照樣逐列送：頂列 popover 讀目前這條的那一列，web 一定把目前這條補進列表（`useThreadDirectory` 的 `mustHave`），
-     * 不另開一條路。沒送這一格的舊 server 那一列不畫。
+     * 照樣逐列送：頂列 popover 讀目前這條的那一列，清單上沒有（這一頁新開的）就照 id 補抓
+     * 這一列（web 的 `use-session-identity.ts`），不另開一條路。沒送這一格的舊 server 那一列不畫。
      */
     cwd: z.string().optional(),
   }).readonly();
