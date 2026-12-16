@@ -1038,7 +1038,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
     `content-disposition: attachment; filename="<id>.session.v<版號>.jsonl"`、`nosniff`、`no-store`。`HEAD` 同一條路徑只回能不能下載，不讀檔、不記稽核。
   - **誰能下載誰的**跟上一條「打不打得開」分開判：一般使用者不行（連自己的也不行）；買方管理員只能下載一般使用者帳號開的；開發者管理員全部，
     含嵌入身分開的、沒有擁有者的舊對話；擁有者身分全部。嵌入身分開的只有開發者管理員下載得到。所以買方管理員下載得到某位使用者的日誌，
-    打開那一條的對話或事件清單仍被擋。不准回 `403`，本文的錯誤碼是 `thread_not_owned`（同打不開對話時）；id 不合格式（只收英數開頭、英數與 `._-`，最長 128 字元，
+    打開那一條的對話或事件清單仍被擋。不准回 `403`，錯誤碼是 `thread_not_owned`（同打不開對話時）；id 不合格式（只收英數開頭、英數與 `._-`，最長 128 字元，
     帶 `../` 的一律不合）回 400、不碰檔案系統；找不到回 404。
   - 每下載一次在 `account-audit.jsonl` 記一筆 `log_download`：哪條對話（`threadId`）、多大（`bytes`）、誰（帳號 id 與登入的 id，擁有者身分記 `byHostOwner`）、什麼時候。
     寫不進稽核回 500、不給檔。
