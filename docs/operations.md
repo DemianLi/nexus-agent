@@ -1028,7 +1028,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
   不記密碼、符記、cookie 值；登入失敗只在帳號真的存在時記帳號 id（打錯欄位把密碼打進帳號欄是常見的事）。寫不進稽核，登入回 500、不發 cookie。
   速率限制擋住的那一段只記第一次。這一版不帶雜湊鏈（第二段補）。
 - **對話按人隔離**（[#3755](https://github.com/DemianLi/nexus-agent/issues/3755)）：帳號開的對話，session log header 記 `owner:{userId:<帳號 id>}`（帳號沒有 `embedOrigin`、`profile`）；每個帳號只看得到、打得開自己的：列表、搜尋、`@` 引用、全域下行、開對話／歷史／下行／送話、fork、改名、釘選與封存、刪除與還原、子代理與軌跡、附件，都先過這一道，不是自己的回 `thread_not_owned`，列表上直接不出現。
-  開發者管理員也一樣打不開別人的；沒有 `owner` 的舊對話只有開發者管理員打得開。fork 出來的歸 fork 的人。嵌入身分與帳號互不相通：嵌入身分打不開帳號的對話，帳號打不開嵌入身分開的。
+  開發者管理員也一樣打不開別人的（[ADR 0004](adr/0004-enterprise-identity-roles-audit.md) 已改成開發者管理員可以唯讀讀取所有人的對話、每讀一次別人的記一筆稽核；唯讀檢視在 [#3952](https://github.com/DemianLi/nexus-agent/issues/3952) 合併後生效，下載會話日誌在 [#3946](https://github.com/DemianLi/nexus-agent/issues/3946) 合併後生效）；沒有 `owner` 的舊對話只有開發者管理員打得開。fork 出來的歸 fork 的人。嵌入身分與帳號互不相通：嵌入身分打不開帳號的對話，帳號打不開嵌入身分開的。
   擁有者身分（宿主與內部）不受這一道限制，仍看得到全部。刪除記錄帶 `deletedBy`，已刪清單與還原也只給刪的那個帳號。
   每條路由哪些角色打得到見下面〈帳號管理與角色〉；能不能發版看開著、帶 `release-blocker` 標籤的卡。session log 格式 56→57，升級指南見 `docs/upgrade-guide/v0.6.3/account-thread-owner/`。
 - 對話行程（per-thread）經 socket 進來的請求仍是內部身分，沒有身分標頭就是擁有者，不是任何一種使用者角色；前台把帳號身分放在內部標頭往下傳。
