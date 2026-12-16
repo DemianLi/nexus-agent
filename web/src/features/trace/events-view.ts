@@ -141,13 +141,9 @@ export type EventPart =
 
 const FIELD_VALUE_CHARS = 300;
 
-/** 欄位表的一格：純量照寫，巢狀的值壓成一行、過長截斷。 */
+/** 欄位表的一格：字串照寫，其他寫成一行 JSON（數字、布林、`null` 就是字面）、過長截斷；寫不成 JSON 的是空字串。 */
 export function fieldText(value: unknown): string {
   if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean' || value === null) {
-    return String(value);
-  }
-  if (value === undefined) return '';
   const text = JSON.stringify(value) ?? '';
   return text.length > FIELD_VALUE_CHARS ? `${text.slice(0, FIELD_VALUE_CHARS)}…` : text;
 }

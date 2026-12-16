@@ -215,6 +215,7 @@ describe('一段的載入狀態', () => {
     const [earlier, first] = screen.getAllByTestId('trace-event-segment');
     expect(earlier?.textContent).toContain(EVENTS_EARLIER_LABEL);
     expect(earlier?.textContent).not.toContain(TURN_KIND_LABEL.message);
+    expect(earlier?.querySelectorAll('.text-tip')).toHaveLength(0);
     expect(first?.textContent).toContain('第 1 輪');
     expect(first?.textContent).toContain(TURN_KIND_LABEL.message);
     expect(first?.textContent).toContain(clockText(1_700_000_000_005));
@@ -249,6 +250,7 @@ describe('一段的載入狀態', () => {
     fireEvent.click(screen.getByRole('button', { name: '重試' }));
     await waitFor(() => expect(screen.getAllByTestId('trace-event')).toHaveLength(3));
     expect(page.mock.calls.map((call) => call[0])).toEqual([0, 2, 2]);
+    expect(screen.queryByText(EVENTS_EMPTY_TEXT)).toBeNull();
     expect(screen.queryByText(EVENTS_FAILED_TEXT)).toBeNull();
   });
 
@@ -383,13 +385,33 @@ describe('一筆一列、展開依類型排', () => {
     const harnessTag = within(usage).getByText('model/usage');
     expect(harnessTag.dataset['tone']).toBe('harness');
     expect(harnessTag.className).not.toContain('text-brand');
+    expect(harnessTag.className).toContain('bg-secondary');
     const tag = within(row).getByText('user/message');
     expect(tag.dataset['tone']).toBe('conversation');
     expect(tag.className).toContain('text-brand');
+    expect(tag.className).not.toContain('bg-secondary');
     fireEvent.click(within(row).getByRole('button'));
     const detail = within(row).getByTestId('trace-event-detail');
     expect(detail.querySelector('strong')?.textContent).toBe('這個');
     expect(detail.textContent).not.toContain('"content"');
+  });
+
+  it('工具的錯誤用錯誤的色調畫，結果不用', async () => {
+    const { source } = scripted(
+      ok(
+        [
+          event(0, 'tool/result', { error: { message: '壞了' } }),
+          event(1, 'tool/result', { message: { data: { content: '好了' } } }),
+        ],
+        null,
+      ),
+    );
+    render(<EventsSection view={viewOf([0])} source={source} />);
+    openTurn(/第 1 輪/u);
+    const rows = await screen.findAllByTestId('trace-event');
+    for (const row of rows) fireEvent.click(within(row).getAllByRole('button')[0] as HTMLElement);
+    expect(screen.getByText('壞了').closest('.text-destructive')).not.toBeNull();
+    expect(screen.getByText('好了').closest('.text-destructive')).toBeNull();
   });
 });
 
@@ -475,6 +497,7 @@ describe('觀測分頁', () => {
     expect(await screen.findByRole('heading', { name: '事件' })).toBeTruthy();
     cleanup();
     await renderPanel(undefined);
+    await screen.findByRole('region', { name: '對話的過程' });
     expect(screen.queryByRole('heading', { name: '事件' })).toBeNull();
   });
 });

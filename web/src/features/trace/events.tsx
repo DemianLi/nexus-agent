@@ -142,18 +142,13 @@ function Segment({ segment, source }: { segment: EventSegment; source: ThreadEve
           setLoad({ kind: 'failed', events: before, from });
           return;
         }
-        const inside = outcome.result.events.filter(
-          (event) => segment.to === undefined || event.seq < segment.to,
-        );
-        const crossed = inside.length < outcome.result.events.length;
-        const next = outcome.result.next;
+        const end = segment.to ?? Number.POSITIVE_INFINITY;
+        const { events, next } = outcome.result;
+        // 頁裡越過下一輪的那幾筆不是這一段的；下一頁從下一輪起算就讀完了（越過時 `next` 一定也在下一輪之後）。
         setLoad({
           kind: 'ready',
-          events: [...before, ...inside],
-          next:
-            crossed || next === null || (segment.to !== undefined && next >= segment.to)
-              ? null
-              : next,
+          events: [...before, ...events.filter((event) => event.seq < end)],
+          next: next !== null && next < end ? next : null,
         });
       } catch {
         setLoad({ kind: 'failed', events: before, from });

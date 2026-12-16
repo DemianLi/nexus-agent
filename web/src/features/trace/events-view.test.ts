@@ -126,6 +126,9 @@ describe('eventParts', () => {
         ],
       },
     ]);
+    expect(eventParts(event('user/message', { message: 3 }))).toEqual([
+      { kind: 'fields', rows: [['message', '3']] },
+    ]);
     expect(eventParts(event('user/message', { message: message('嗨') }))).toEqual([
       { kind: 'markdown', text: '嗨' },
     ]);

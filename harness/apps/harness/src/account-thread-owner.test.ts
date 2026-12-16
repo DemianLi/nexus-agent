@@ -1051,6 +1051,19 @@ describe('原始事件（#3946）：依 seq 分頁、原樣', () => {
     }
   });
 
+  it('thread 建不起來：回錯誤封包，不讀日誌', async () => {
+    const { handler } = await rig({
+      createAgent: async () => {
+        throw new Error('建不起來');
+      },
+    });
+    const response = await send(handler, 'a', `${threadEventsPath('ta')}?from=0`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { type?: string; error?: string };
+    expect(body.type).toBe('error');
+    expect(typeof body.error).toBe('string');
+  });
+
   it('別人的 thread 一樣擋在打不打得開那一道；方法與 content-type 的閘門同其他讀的路由', async () => {
     const { handler } = await rig();
     expect(
