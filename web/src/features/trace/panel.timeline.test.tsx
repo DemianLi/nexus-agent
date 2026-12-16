@@ -152,6 +152,27 @@ describe('觀測分頁：每輪的執行時間線', () => {
     }
   });
 
+  it('同一段再點一次：亮過收掉之後再捲、再亮', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mount(conversation().state);
+      await act(async () => {});
+      scrollIntoView.mockClear();
+      fireEvent.click(span('tool-c3'));
+      await act(async () => {});
+      await act(async () => {
+        vi.advanceTimersByTime(REVEAL_HIGHLIGHT_MS);
+      });
+      expect(row('tool-c3').hasAttribute('data-revealed')).toBe(false);
+      fireEvent.click(span('tool-c3'));
+      await act(async () => {});
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+      expect(row('tool-c3').hasAttribute('data-revealed')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('核准等待那一段捲到停下來的那一列', async () => {
     mount(conversation().state);
     await act(async () => {});
