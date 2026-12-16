@@ -1,10 +1,12 @@
 /**
  * 觀測分頁的「事件」區（[#3946](https://github.com/DemianLi/nexus-agent/issues/3946)）：日誌裡的原始事件，按輪分段，**展開那一段才請求**
- * 它的 seq 範圍；一筆一列（時刻、類型 tag、一行摘要），展開依類型排（`events-view.ts`）。有權限時標題列右邊一顆「下載日誌」，沒權限不畫。
+ * 它的 seq 範圍；一筆一列（時刻、類型 tag、一行摘要），展開依類型排（`events-view.ts`）。tag 兩種色調：模型讀到、寫出的對話內容是
+ * `brand` 色的外框，harness 自己的事件是中性的填底。有權限時標題列右邊一顆「下載日誌」，沒權限不畫。
  */
 
 import { Download } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 import type { ThreadRawEvent, TrajectoryView } from '@nexus/wire';
 
@@ -80,6 +82,7 @@ function Part({ part }: { part: EventPart }) {
 function EventRow({ event }: { event: ThreadRawEvent }) {
   const [open, setOpen] = useState(false);
   const summary = eventSummary(event);
+  const tone = eventTone(event.type);
   return (
     <li data-testid="trace-event" data-seq={event.seq} data-type={event.type}>
       <Collapsible open={open} onOpenChange={setOpen}>
@@ -88,8 +91,9 @@ function EventRow({ event }: { event: ThreadRawEvent }) {
             {clockText(event.time)}
           </span>
           <Badge
-            variant={eventTone(event.type) === 'conversation' ? 'outline' : 'secondary'}
-            data-tone={eventTone(event.type)}
+            variant={tone === 'conversation' ? 'outline' : 'secondary'}
+            className={tone === 'conversation' ? 'border-brand/40 text-brand' : undefined}
+            data-tone={tone}
           >
             {event.type}
           </Badge>
@@ -194,9 +198,7 @@ function Segment({ segment, source }: { segment: EventSegment; source: ThreadEve
               <p className="text-muted-foreground px-2 py-1 text-tip">{EVENTS_EMPTY_TEXT}</p>
             )}
             {load.kind === 'loading' && (
-              <p className="text-muted-foreground px-2 py-1 text-tip" role="status">
-                {EVENTS_LOADING_TEXT}
-              </p>
+              <p className="text-muted-foreground px-2 py-1 text-tip">{EVENTS_LOADING_TEXT}</p>
             )}
             {load.kind === 'failed' && (
               <p className="text-destructive flex items-center gap-2 px-2 py-1 text-tip">
@@ -232,7 +234,7 @@ function Segment({ segment, source }: { segment: EventSegment; source: ThreadEve
 
 function LogDownload({ source }: { source: ThreadEventsSource }) {
   const [allowed, setAllowed] = useState(false);
-  const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     const abort = new AbortController();
     void source.logAccess(abort.signal).then((ok) => {
@@ -242,34 +244,29 @@ function LogDownload({ source }: { source: ThreadEventsSource }) {
   }, [source]);
   if (!allowed) return null;
   const onClick = async () => {
-    setState('busy');
+    setBusy(true);
     try {
       saveLogFile(await source.downloadLog());
-      setState('idle');
     } catch {
-      setState('failed');
+      // 失敗走 toast：標題列沒有地方畫狀態，同 `features/deliverable/download-button.tsx`。
+      toast.error(LOG_DOWNLOAD_FAILED_TEXT);
+    } finally {
+      setBusy(false);
     }
   };
   return (
-    <span className="ml-auto flex items-center gap-2">
-      {state === 'failed' && (
-        <span className="text-destructive text-tip" role="status">
-          {LOG_DOWNLOAD_FAILED_TEXT}
-        </span>
-      )}
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="min-h-11 lg:min-h-9"
-        data-testid="trace-log-download"
-        disabled={state === 'busy'}
-        onClick={() => void onClick()}
-      >
-        <Download aria-hidden className="size-4" />
-        {LOG_DOWNLOAD_LABEL}
-      </Button>
-    </span>
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="ml-auto min-h-11 lg:min-h-9"
+      data-testid="trace-log-download"
+      disabled={busy}
+      onClick={() => void onClick()}
+    >
+      <Download aria-hidden className="size-4" />
+      {LOG_DOWNLOAD_LABEL}
+    </Button>
   );
 }
 

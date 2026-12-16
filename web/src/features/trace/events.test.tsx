@@ -8,7 +8,13 @@ import type {
   TrajectoryView,
 } from '@nexus/wire';
 
-import { EventsSection, LOG_DOWNLOAD_LABEL } from '@/features/trace/events';
+import { toast } from 'sonner';
+
+import {
+  EventsSection,
+  LOG_DOWNLOAD_FAILED_TEXT,
+  LOG_DOWNLOAD_LABEL,
+} from '@/features/trace/events';
 import type { ThreadEventsSource } from '@/features/trace/events-source';
 import { eventParts, eventSegments, eventTone } from '@/features/trace/events-view';
 
@@ -277,5 +283,21 @@ describe('下載日誌', () => {
     expect(downloadLog).toHaveBeenCalledTimes(1);
     expect(created).toHaveBeenCalledTimes(1);
     expect((clicked.mock.contexts[0] as HTMLAnchorElement).download).toBe('t1.session.v1.jsonl');
+  });
+
+  it('下載失敗用 toast 說，鈕可以再按', async () => {
+    const failed = vi.spyOn(toast, 'error').mockImplementation(() => 0);
+    const source: ThreadEventsSource = {
+      page: async () => ({ kind: 'ok', result: { events: [], next: null } }),
+      logAccess: async () => true,
+      downloadLog: async () => {
+        throw new Error('會話日誌下載不了：403');
+      },
+    };
+    render(<EventsSection view={viewOf([0])} source={source} />);
+    const button = await screen.findByRole('button', { name: LOG_DOWNLOAD_LABEL });
+    fireEvent.click(button);
+    await waitFor(() => expect(failed).toHaveBeenCalledWith(LOG_DOWNLOAD_FAILED_TEXT));
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
   });
 });
