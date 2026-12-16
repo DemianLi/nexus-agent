@@ -47,7 +47,7 @@ const HELLO = frame(
   }),
 );
 import { ThreadOrganization } from './thread-organization.js';
-import { createWireHandler } from './wire-handler.js';
+import { createWireHandler, internalThreadPath } from './wire-handler.js';
 import type { IdleSweepingWireHandler } from './wire-handler.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
@@ -1212,5 +1212,64 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
       ['GET', '/internal/threads/blank/access'],
       ['GET', '/internal/threads/odd/access'],
     ]);
+  });
+});
+
+describe('前台把每輪標籤的更正與補標交給對話行程（#3950）', () => {
+  const INPUT = { turnSeq: 3, topic: 'policy', status: 'answered' as const, topicsVersion: 1, by: 'dev' };
+
+  async function bodyOf(request: IncomingMessage): Promise<unknown> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  }
+
+  it('以 run 開那條 thread 的行程，本文原樣 POST 到內部路由，回答原樣讀回', async () => {
+    const bodies: unknown[] = [];
+    const upstream = await conversation((request, response) => {
+      void bodyOf(request).then((body) => {
+        bodies.push(body);
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          request.url === internalThreadPath('t1', 'label-correct')
+            ? JSON.stringify({ ok: true, label: { turnSeq: 3, topic: 'policy', status: 'answered', topicsVersion: 1 } })
+            : JSON.stringify({ ok: true, counts: { labeled: 2, skipped: 1, failed: 0 } }),
+        );
+      });
+    });
+    const ensured: string[] = [];
+    const { handler, modes } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never, ensured);
+    expect(await handler.turnLabels.correct('t1', INPUT)).toEqual({
+      ok: true,
+      label: { turnSeq: 3, topic: 'policy', status: 'answered', topicsVersion: 1 },
+    });
+    expect(await handler.turnLabels.backfill('t1', 10, 20)).toEqual({
+      ok: true,
+      counts: { labeled: 2, skipped: 1, failed: 0 },
+    });
+    expect(upstream.seen.map((request) => [request.method, request.url])).toEqual([
+      ['POST', internalThreadPath('t1', 'label-correct')],
+      ['POST', internalThreadPath('t1', 'label-backfill')],
+    ]);
+    expect(bodies).toEqual([INPUT, { from: 10, to: 20 }]);
+    expect(ensured).toEqual(['t1', 't1']);
+    expect(modes).toEqual(['run', 'run']);
+  });
+
+  it('對話行程回錯誤碼或讀不懂的本文：一律 unavailable，不拋', async () => {
+    let reply: 'error' | 'garbage' = 'error';
+    const upstream = await conversation((_request, response) => {
+      if (reply === 'error') {
+        response.writeHead(500);
+        response.end('boom');
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('不是 JSON');
+    });
+    const { handler } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never);
+    expect(await handler.turnLabels.correct('t1', INPUT)).toEqual({ ok: false, error: 'unavailable' });
+    reply = 'garbage';
+    expect(await handler.turnLabels.backfill('t1', 0, 1)).toEqual({ ok: false, error: 'unavailable' });
   });
 });

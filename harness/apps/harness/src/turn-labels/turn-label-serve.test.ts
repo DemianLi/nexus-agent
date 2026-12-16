@@ -9,8 +9,7 @@
  */
 
 import type { ServerResponse } from 'node:http';
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,7 +24,9 @@ import { bodyLog, loginToServe, serveClient, TIME_CONTEXT_OFF_PATCH_ROWS } from 
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from '../live-model.js';
 import { runServe } from '../serve-run.js';
 import type { RunningServe } from '../serve-run.js';
+import { LABEL_BACKFILL_DIR } from './label-backfill-spool.js';
 import { labelSystemPrompt } from './turn-label-llm.js';
+import { useTempDirs } from '../temp-dirs.testkit.js';
 
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
 const MODEL = 'model-a';
@@ -119,9 +120,10 @@ function ofType(lines: readonly string[], type: string): Record<string, unknown>
     .filter((event) => event['type'] === type);
 }
 
+const { tempDir } = useTempDirs();
+
 async function patchFor(baseUrl: string, labels: boolean): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-turn-label-'));
-  const path = join(dir, 'patch.yml');
+  const path = join(tempDir('nexus-turn-label-'), 'patch.yml');
   const lines = [
     '- id: live-model',
     '  config:',
@@ -177,11 +179,20 @@ describe('serve --live 的每輪標籤', () => {
       () => fake.seen.filter((request) => !request.label).length > rootsBefore,
       'B 的對話請求不必等分類請求還名額就到端點',
     );
+    // 同一條 thread 的下一句也不等：A 的分類還扣著，A 的第二句照樣送出、收尾。
+    const rootsMid = fake.seen.filter((request) => !request.label).length;
+    await until(async () => ofType(await logLines(home), 'turn/end').length >= 2, 'A、B 的第一題都收尾');
+    await client.runStart('label-a', '那病假呢？');
+    await until(
+      () => fake.seen.filter((request) => !request.label).length > rootsMid,
+      'A 的第二句不必等 A 的分類就到端點',
+    );
+    await until(async () => ofType(await logLines(home), 'turn/end').length >= 3, 'A 的第二句收尾');
     release();
-    await until(async () => ofType(await logLines(home), 'turn/label').length >= 2, '兩題都貼上標籤');
+    await until(async () => ofType(await logLines(home), 'turn/label').length >= 3, '三題都貼上標籤');
     const lines = await logLines(home);
     const requests = ofType(lines, 'turn/label-request');
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
     for (const request of requests) expect(request).toMatchObject({ ignorable: true });
     expect(requests.some((request) => JSON.stringify(request).includes('請假怎麼請？'))).toBe(true);
     expect(ofType(lines, 'turn/label')[0]).toMatchObject({
@@ -214,7 +225,7 @@ describe('serve --live 的每輪標籤', () => {
     expect(ofType(await logLines(home), 'turn/label-correction')).toEqual([
       expect.objectContaining({ ignorable: true, data: expect.objectContaining({ turnSeq, status: 'partial' }) }),
     ]);
-    expect(ofType(await logLines(home), 'turn/label')).toHaveLength(2);
+    expect(ofType(await logLines(home), 'turn/label')).toHaveLength(3);
     const audit = await readFile(join(home, ACCOUNT_AUDIT_FILE), 'utf8');
     expect(audit).toContain('"event":"turn_label_correct"');
   }, 60_000);
@@ -269,5 +280,15 @@ describe('serve --live 的每輪標籤', () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(fake.seen.some((request) => request.label)).toBe(false);
     expect(ofType(await logLines(home), 'turn/label-request')).toEqual([]);
+    // 沒開就不收補標的件：沒有心跳，命令列拒絕。
+    expect(await readdir(home)).not.toContain(LABEL_BACKFILL_DIR);
+    const err: string[] = [];
+    const code = await runLabelBackfillCli({
+      argv: ['--from', '2000-01-01', '--to', '2100-01-01'],
+      env: { [HARNESS_HOME_ENV]: home },
+      printer: { log: () => undefined, error: (line) => void err.push(line) },
+    });
+    expect(code).toBe(1);
+    expect(err.join('\n')).toContain('先用同一個 home 起 serve');
   }, 60_000);
 });

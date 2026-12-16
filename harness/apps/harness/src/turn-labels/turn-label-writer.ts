@@ -50,8 +50,8 @@ export interface TurnLabelWriter {
 export interface LoadedLabelThread {
   readonly log: SessionLog;
   readonly labels: TurnLabelAttachment | undefined;
-  /** 用完叫一次：撤 thread 的閒置逐出才看得到它不忙了。 */
-  readonly release: () => void;
+  /** 用完叫一次：撤 thread 的閒置逐出才看得到它不忙了；為這一次才載進來的，寫者那一側可以趁這時撤出。 */
+  readonly release: () => Promise<void> | void;
 }
 
 /**
@@ -69,7 +69,7 @@ export function createLocalTurnLabelWriter(
       try {
         return applyCorrection(thread.log, input);
       } finally {
-        thread.release();
+        await thread.release();
       }
     },
     async backfill(threadId, from, to) {
@@ -79,7 +79,7 @@ export function createLocalTurnLabelWriter(
         if (thread.labels === undefined) return { ok: false, error: 'unavailable' };
         return { ok: true, counts: await thread.labels.backfill(from, to) };
       } finally {
-        thread.release();
+        await thread.release();
       }
     },
   };

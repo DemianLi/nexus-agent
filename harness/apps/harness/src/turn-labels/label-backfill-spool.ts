@@ -124,9 +124,12 @@ export function startBackfillSpool(options: BackfillSpoolOptions): () => Promise
   let stopped = false;
   let running: Promise<void> = Promise.resolve();
 
-  const scan = async (): Promise<void> => {
+  const heartbeat = async (): Promise<void> => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFile(join(dir, BACKFILL_ALIVE_FILE), String(process.pid), { mode: 0o600 });
+  };
+
+  const scan = async (): Promise<void> => {
     const names = (await readdir(dir)).filter((name) => name.endsWith('.request.json')).sort();
     for (const name of names) {
       if (stopped) return;
@@ -166,12 +169,18 @@ export function startBackfillSpool(options: BackfillSpoolOptions): () => Promise
     }
   };
 
-  // 上一輪還在做（補標一次可能很久）就不疊下一輪。
+  // 上一輪還在做（補標一次可能很久）就不疊下一輪，只寫心跳：命令列照樣看得到 serve 還在。
   let busy = false;
+  let beating: Promise<void> = Promise.resolve();
   const tick = (): void => {
-    if (busy || stopped) return;
+    if (stopped) return;
+    beating = heartbeat().catch((error: unknown) =>
+      options.warn(`[補標] 交件匣的心跳寫不進去：${String(error)}`),
+    );
+    if (busy) return;
     busy = true;
-    running = scan()
+    running = beating
+      .then(scan)
       .catch((error: unknown) => options.warn(`[補標] 交件匣掃不了：${String(error)}`))
       .finally(() => {
         busy = false;
@@ -184,7 +193,7 @@ export function startBackfillSpool(options: BackfillSpoolOptions): () => Promise
   return async () => {
     stopped = true;
     clearInterval(timer);
-    await running;
+    await Promise.all([running, beating]);
     await unlink(join(dir, BACKFILL_ALIVE_FILE)).catch(() => undefined);
   };
 }

@@ -590,19 +590,24 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     action: 'label-correct' | 'label-backfill',
     body: unknown,
   ): Promise<unknown> {
-    const signal = AbortSignal.timeout(LABEL_FORWARD_TIMEOUT_MS);
-    const socket = await socketFor(threadId, 'run', null, signal, await usesSharedRoot(threadId));
-    if (socket instanceof Response) {
-      await socket.body?.cancel();
-      return { ok: false, error: 'unavailable' };
+    const unavailable = { ok: false, error: 'unavailable' };
+    try {
+      const signal = AbortSignal.timeout(LABEL_FORWARD_TIMEOUT_MS);
+      const socket = await socketFor(threadId, 'run', null, signal, await usesSharedRoot(threadId));
+      if (socket instanceof Response) {
+        await socket.body?.cancel();
+        return unavailable;
+      }
+      const response = await internalPost(threadId, socket, action, JSON.stringify(body), signal);
+      if (response === undefined) return unavailable;
+      if (!response.ok) {
+        await response.body?.cancel();
+        return unavailable;
+      }
+      return (await response.json()) as unknown;
+    } catch {
+      return unavailable;
     }
-    const response = await internalPost(threadId, socket, action, JSON.stringify(body), signal);
-    if (response === undefined) return { ok: false, error: 'unavailable' };
-    if (!response.ok) {
-      await response.body?.cancel();
-      return { ok: false, error: 'unavailable' };
-    }
-    return response.json();
   }
 
   const turnLabels: TurnLabelWriter = {

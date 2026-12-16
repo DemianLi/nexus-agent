@@ -5590,10 +5590,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       return undefined;
     }
     if (access === undefined) return undefined;
+    // 為了更正或補標才載進來的，用完而且閒著就當場撤出，不等閒置逐出：補標一次走過很多條，不撤會把 `maxThreads` 的名額占滿。
+    const wasLive = threads.has(threadId) || ready.has(threadId);
     httpInFlight.set(threadId, (httpInFlight.get(threadId) ?? 0) + 1);
     touchThread(threadId);
     let released = false;
-    const release = (): void => {
+    const drop = (): void => {
       if (released) return;
       released = true;
       const left = (httpInFlight.get(threadId) ?? 1) - 1;
@@ -5603,9 +5605,15 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     };
     try {
       const state = await threadFor(threadId, undefined, access.profile, access.owner);
+      const release = async (): Promise<void> => {
+        drop();
+        if (!wasLive && ready.get(threadId) === state && isIdle(threadId, state)) {
+          await evictThread(threadId, state);
+        }
+      };
       return { log: state.pump.sessionLog, labels: state.turnLabels, release };
     } catch (error: unknown) {
-      release();
+      drop();
       options.warn?.(`[每輪標籤] thread "${threadId}" 載入不了：${errorChain(error)}`);
       return undefined;
     }

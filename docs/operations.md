@@ -261,7 +261,7 @@ connection:
 **做什麼**
 
 - 建一個系統帳號。它沒有密碼、沒有登入 shell，不跟別的服務或人共用。用 systemd 的話，〈用 systemd 常駐〉的第一個指令與 `User=` 已經做到；不用 systemd 的部署，要自己做到同等條件。
-- serve、`plugin` 寫入口、`--dump-config`、建帳號的 `nexus-account`（tar.gz 裡是 `lib/account-cli.js`），都以這個帳號的身分執行（`sudo -u nexus-agent …`），並帶 serve 用的那個 `NEXUS_AGENT_HOME`。以別的帳號執行，寫出來的檔擁有者就不是它。
+- serve、`plugin` 寫入口、`--dump-config`、建帳號的 `nexus-account`（tar.gz 裡是 `lib/account-cli.js`）、補標的 `nexus-label-backfill`（`lib/label-backfill-cli.js`），都以這個帳號的身分執行（`sudo -u nexus-agent …`），並帶 serve 用的那個 `NEXUS_AGENT_HOME`。以別的帳號執行，寫出來的檔擁有者就不是它。
 - 不以 root 執行。
 - 程式碼與安裝目錄的擁有者不是它，它只能讀。
 - serve 的工作目錄指到它自己擁有的目錄（systemd 範本是 home），不指到安裝樹。
@@ -3507,6 +3507,7 @@ pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-0
 ```
 
 - 範圍是 `[from, to)`，看那一題開始的時間；只寫日期是那天的 00:00 UTC，要別的時區寫完整時刻（`2026-12-01T00:00:00+08:00`）。已經有標籤或人工更正的不重送，重跑是安全的。
+- 發佈包裡同一支叫 `nexus-label-backfill`，身分與 `NEXUS_AGENT_HOME` 同 serve（〈1. serve 用專屬、不能登入的帳號〉）。
 - `--dry-run` 只印要送幾個分類請求、幾條對話，不送；**真的補之前先跑一次**，看請求數再決定。
 - **要先有一個 serve 在跑**：同一個 `$NEXUS_AGENT_HOME`、帶 `--live`、這一列開著。命令列只把請求放進 `<home>/label-backfill/`（`0700`），serve 每 2 秒掃一次，做完把結果放回去，命令列印出來（退出碼 0）。
   沒有 serve 在收件時命令列直接拒絕（退出碼 1）。**為什麼交給 serve**：一條對話的日誌只有一個寫者（serve 持有寫租約），分類用的模型、憑證、全機名額也都是 serve 那一份；
