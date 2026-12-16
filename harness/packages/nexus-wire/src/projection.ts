@@ -52,10 +52,3 @@ export interface WireProjection {
   readonly view: unknown;
   readonly failed?: true;
 }
-
-// 名字→酬載表上屬於這個檔的格子，見 `custom-frame.ts`。
-declare module './custom-frame.js' {
-  interface CustomFramePayloads {
-    [PROJECTION]: ProjectionPayload;
-  }
-}

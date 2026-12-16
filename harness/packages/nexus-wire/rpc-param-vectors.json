@@ -1,0 +1,532 @@
+{
+  "description": "上行 28 支命令 params 的金樣向量（#4167）：valid 每一筆照 rpc-param-schema.ts 的嚴格宣告整顆收，invalid 每一筆整顆不收。每支方法、input.respond 的單一形與批次形、queue.update 的每個動作至少一筆 valid。harness 收參數用同一份宣告的鍵集擋未知欄位。",
+  "valid": [
+    {
+      "name": "run.start 只帶必要欄位",
+      "method": "run.start",
+      "params": {
+        "assistant_id": "agent",
+        "input": {
+          "messages": [
+            {
+              "role": "user",
+              "content": "嗨"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "run.start 帶齊選填欄位",
+      "method": "run.start",
+      "params": {
+        "assistant_id": "agent",
+        "input": null,
+        "mode": "steer",
+        "attachments": [
+          {
+            "type": "file",
+            "receiptId": "rcpt-1"
+          },
+          {
+            "type": "image",
+            "mediaType": "image/png",
+            "data": "iVBORw0KGgo=",
+            "name": "a.png"
+          }
+        ],
+        "mention": {
+          "kind": "subagent",
+          "name": "researcher"
+        },
+        "context": {
+          "label": "報表頁"
+        },
+        "host_tools": [
+          {
+            "name": "pick_date",
+            "description": "選日期",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ],
+        "request_id": "req-1",
+        "client_time_zone": "Asia/Taipei"
+      }
+    },
+    {
+      "name": "run.start 帶協定有、這台 server 沒實作的 config 與 metadata",
+      "method": "run.start",
+      "params": {
+        "assistant_id": "agent",
+        "input": "hi",
+        "config": {
+          "recursion_limit": 5
+        },
+        "metadata": {
+          "tag": "x"
+        }
+      }
+    },
+    {
+      "name": "input.respond 回答一個中斷",
+      "method": "input.respond",
+      "params": {
+        "namespace": [],
+        "interrupt_id": "i-1",
+        "response": {
+          "approved": true
+        }
+      }
+    },
+    {
+      "name": "input.respond 單一形帶 goto 的三種寫法之一",
+      "method": "input.respond",
+      "params": {
+        "namespace": ["sub"],
+        "interrupt_id": "i-2",
+        "response": "ok",
+        "goto": [
+          "node_a",
+          {
+            "node": "node_b",
+            "input": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "input.respond 一次回答多個中斷",
+      "method": "input.respond",
+      "params": {
+        "responses": [
+          {
+            "namespace": [],
+            "interrupt_id": "i-1",
+            "response": 1
+          },
+          {
+            "namespace": ["sub"],
+            "interrupt_id": "i-2",
+            "response": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash.list",
+      "method": "slash.list",
+      "params": {}
+    },
+    {
+      "name": "slash.run 只帶一行",
+      "method": "slash.run",
+      "params": {
+        "line": "/help"
+      }
+    },
+    {
+      "name": "slash.run 帶附件",
+      "method": "slash.run",
+      "params": {
+        "line": "/summarize",
+        "attachments": [
+          {
+            "type": "file",
+            "receiptId": "rcpt-2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "skill.list",
+      "method": "skill.list",
+      "params": {}
+    },
+    {
+      "name": "run.cancel",
+      "method": "run.cancel",
+      "params": {}
+    },
+    {
+      "name": "queue.update 改字",
+      "method": "queue.update",
+      "params": {
+        "item_id": "q-1",
+        "action": {
+          "kind": "edit",
+          "text": "改過的"
+        }
+      }
+    },
+    {
+      "name": "queue.update 移除",
+      "method": "queue.update",
+      "params": {
+        "item_id": "q-1",
+        "action": {
+          "kind": "remove"
+        }
+      }
+    },
+    {
+      "name": "queue.update 改成插話",
+      "method": "queue.update",
+      "params": {
+        "item_id": "q-1",
+        "action": {
+          "kind": "steer"
+        }
+      }
+    },
+    {
+      "name": "subagent.send",
+      "method": "subagent.send",
+      "params": {
+        "run_id": "sub-1",
+        "text": "繼續",
+        "client_time_zone": "Asia/Taipei"
+      }
+    },
+    {
+      "name": "subagent.interrupt",
+      "method": "subagent.interrupt",
+      "params": {
+        "run_id": "sub-1"
+      }
+    },
+    {
+      "name": "subagent.list",
+      "method": "subagent.list",
+      "params": {}
+    },
+    {
+      "name": "feedback.put 第一次評分",
+      "method": "feedback.put",
+      "params": {
+        "messageId": "m-1",
+        "rating": "negative",
+        "note": "答非所問",
+        "category": "task-result",
+        "ifVersion": null
+      }
+    },
+    {
+      "name": "feedback.put 改評分",
+      "method": "feedback.put",
+      "params": {
+        "messageId": "m-1",
+        "rating": "positive",
+        "ifVersion": "v-1"
+      }
+    },
+    {
+      "name": "feedback.delete",
+      "method": "feedback.delete",
+      "params": {
+        "messageId": "m-1",
+        "ifVersion": "v-2"
+      }
+    },
+    {
+      "name": "feedback.list",
+      "method": "feedback.list",
+      "params": {}
+    },
+    {
+      "name": "feedback.record",
+      "method": "feedback.record",
+      "params": {
+        "text": "很好用",
+        "category": "other"
+      }
+    },
+    {
+      "name": "feedback.record 什麼都不帶",
+      "method": "feedback.record",
+      "params": {}
+    },
+    {
+      "name": "goal.pause",
+      "method": "goal.pause",
+      "params": {
+        "goalId": "g-1",
+        "revision": 3
+      }
+    },
+    {
+      "name": "deliverable.read",
+      "method": "deliverable.read",
+      "params": {
+        "seq": 12,
+        "index": 0,
+        "offset": 0,
+        "limit": 200
+      }
+    },
+    {
+      "name": "deliverable.readBytes",
+      "method": "deliverable.readBytes",
+      "params": {
+        "seq": 12,
+        "index": 1,
+        "length": 65536
+      }
+    },
+    {
+      "name": "model.catalog",
+      "method": "model.catalog",
+      "params": {}
+    },
+    {
+      "name": "model.select",
+      "method": "model.select",
+      "params": {
+        "modelId": "lightning",
+        "reasoningEffort": "high"
+      }
+    },
+    {
+      "name": "permission.catalog",
+      "method": "permission.catalog",
+      "params": {}
+    },
+    {
+      "name": "thread.pin",
+      "method": "thread.pin",
+      "params": {}
+    },
+    {
+      "name": "thread.unpin",
+      "method": "thread.unpin",
+      "params": {}
+    },
+    {
+      "name": "thread.archive",
+      "method": "thread.archive",
+      "params": {
+        "stopActivity": true
+      }
+    },
+    {
+      "name": "thread.unarchive",
+      "method": "thread.unarchive",
+      "params": {}
+    },
+    {
+      "name": "thread.rename",
+      "method": "thread.rename",
+      "params": {
+        "title": "新標題"
+      }
+    },
+    {
+      "name": "thread.fork",
+      "method": "thread.fork",
+      "params": {
+        "messageId": "m-3"
+      }
+    },
+    {
+      "name": "thread.delete",
+      "method": "thread.delete",
+      "params": {}
+    },
+    {
+      "name": "thread.restore",
+      "method": "thread.restore",
+      "params": {}
+    }
+  ],
+  "invalid": [
+    {
+      "name": "run.start 多一個頂層欄位",
+      "method": "run.start",
+      "params": {
+        "assistant_id": "agent",
+        "input": "hi",
+        "stream": true
+      }
+    },
+    {
+      "name": "run.start 缺 assistant_id",
+      "method": "run.start",
+      "params": {
+        "input": "hi"
+      }
+    },
+    {
+      "name": "run.start 的 mode 在列舉外",
+      "method": "run.start",
+      "params": {
+        "assistant_id": "agent",
+        "input": "hi",
+        "mode": "interrupt"
+      }
+    },
+    {
+      "name": "run.start 的附件多一個欄位",
+      "method": "run.start",
+      "params": {
+        "assistant_id": "agent",
+        "input": "hi",
+        "attachments": [
+          {
+            "type": "file",
+            "receiptId": "r",
+            "size": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "run.start 的圖片 mediaType 不收",
+      "method": "run.start",
+      "params": {
+        "assistant_id": "agent",
+        "input": "hi",
+        "attachments": [
+          {
+            "type": "image",
+            "mediaType": "image/bmp",
+            "data": "x"
+          }
+        ]
+      }
+    },
+    {
+      "name": "run.start 的宿主工具參數不是 object",
+      "method": "run.start",
+      "params": {
+        "assistant_id": "agent",
+        "input": "hi",
+        "host_tools": [
+          {
+            "name": "t",
+            "description": "d",
+            "parameters": {
+              "type": "array"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "run.start 帶 __proto__ 欄位",
+      "method": "run.start",
+      "params": {
+        "assistant_id": "agent",
+        "input": "hi",
+        "__proto__": {
+          "polluted": true
+        }
+      }
+    },
+    {
+      "name": "input.respond 單一形與批次形混在一起還多一格",
+      "method": "input.respond",
+      "params": {
+        "namespace": [],
+        "interrupt_id": "i-1",
+        "response": 1,
+        "responses": [],
+        "extra": 1
+      }
+    },
+    {
+      "name": "input.respond 批次裡的一個多帶 goto",
+      "method": "input.respond",
+      "params": {
+        "responses": [
+          {
+            "namespace": [],
+            "interrupt_id": "i-1",
+            "response": 1,
+            "goto": "n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash.list 不收任何欄位",
+      "method": "slash.list",
+      "params": {
+        "filter": "x"
+      }
+    },
+    {
+      "name": "run.cancel 的 params 是 null",
+      "method": "run.cancel",
+      "params": null
+    },
+    {
+      "name": "queue.update 的動作在列舉外",
+      "method": "queue.update",
+      "params": {
+        "item_id": "q-1",
+        "action": {
+          "kind": "pin"
+        }
+      }
+    },
+    {
+      "name": "queue.update 移除還帶 text",
+      "method": "queue.update",
+      "params": {
+        "item_id": "q-1",
+        "action": {
+          "kind": "remove",
+          "text": "x"
+        }
+      }
+    },
+    {
+      "name": "feedback.put 缺 ifVersion",
+      "method": "feedback.put",
+      "params": {
+        "messageId": "m-1",
+        "rating": "positive"
+      }
+    },
+    {
+      "name": "feedback.put 分類在列舉外",
+      "method": "feedback.put",
+      "params": {
+        "messageId": "m-1",
+        "rating": "positive",
+        "category": "mood",
+        "ifVersion": null
+      }
+    },
+    {
+      "name": "goal.pause 的 revision 是字串",
+      "method": "goal.pause",
+      "params": {
+        "goalId": "g-1",
+        "revision": "3"
+      }
+    },
+    {
+      "name": "thread.rename 拼錯欄位名",
+      "method": "thread.rename",
+      "params": {
+        "name": "新標題"
+      }
+    },
+    {
+      "name": "model.select 是陣列",
+      "method": "model.select",
+      "params": [
+        {
+          "modelId": "lightning"
+        }
+      ]
+    }
+  ]
+}

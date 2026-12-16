@@ -193,16 +193,37 @@ describe('SSE 解碼：信封驗證', () => {
     expect((error as WireProtocolError).field).toBe('event');
   });
 
-  it('合格的照常交出：多出的欄位不拒（協定是 Extensible）；custom 的 data 是 null 放行；歷史不帶 seq', async () => {
+  it('合格的照常交出：信封多出的欄位不拒（協定是 Extensible）；歷史不帶 seq', async () => {
     const extra = { ...good(), futureField: { a: 1 } };
-    const nullData = { type: 'event', method: 'custom', params: { namespace: ['n'], data: null } };
     const noSeq = {
       type: 'event',
       method: 'lifecycle',
       params: { namespace: [], data: { event: 'started', graph_name: 'root' } },
     };
-    const payload = [extra, nullData, noSeq].map(frame).join('');
-    expect(await drain(streamOf(payload, 7))).toEqual([extra, nullData, noSeq]);
+    const payload = [extra, noSeq].map(frame).join('');
+    expect(await drain(streamOf(payload, 7))).toEqual([extra, noSeq]);
+  });
+
+  it('custom 的 data 是 null 或名字不在表上：那一顆丟掉、記一筆警告，不拋、不斷（#4167）', async () => {
+    const warnings: unknown[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((message) => {
+      warnings.push(message);
+    });
+    try {
+      const custom = (data: unknown) => ({
+        type: 'event',
+        method: 'custom',
+        params: { namespace: ['n'], data },
+      });
+      const title = custom({ name: 'title', payload: { title: '月報' } });
+      const payload = [custom(null), custom({ name: 'future', payload: {} }), title]
+        .map(frame)
+        .join('');
+      expect(await drain(streamOf(payload, 7))).toEqual([title]);
+      expect(warnings).toHaveLength(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it.each(['messages', 'tools', 'lifecycle', 'input.requested'])(

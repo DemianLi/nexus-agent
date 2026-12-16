@@ -1,0 +1,824 @@
+{
+  "description": "下行 custom channel 的金樣框（#4167）：valid 每顆照 custom-frame-schema.ts 的嚴格宣告整顆收，表上每個名字至少一顆；invalid 每顆整顆不收。Rust 到 #2573 用 include_str! 讀同一個檔。",
+  "valid": [
+    {
+      "name": "compaction",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "compaction",
+            "payload": {
+              "seq": 12,
+              "cutoff": 8,
+              "saved": true,
+              "summary": "前面談了報表格式"
+            }
+          }
+        },
+        "seq": 40,
+        "event_id": "40"
+      }
+    },
+    {
+      "name": "model/usage",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "model/usage",
+            "payload": {
+              "inputTokens": 5120
+            }
+          }
+        },
+        "seq": 41,
+        "event_id": "41"
+      }
+    },
+    {
+      "name": "context/measure 帶組成",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "context/measure",
+            "payload": {
+              "approxTokens": 9000,
+              "messageCount": 14,
+              "thresholds": [
+                {
+                  "type": "tokens",
+                  "value": 24000
+                },
+                {
+                  "type": "messages",
+                  "value": 60
+                }
+              ],
+              "messagesCompactable": false,
+              "breakdown": {
+                "systemTokens": 1200,
+                "toolsTokens": 3000,
+                "messageTokens": 4800,
+                "messageParts": {
+                  "summaryTokens": 0,
+                  "injectedTokens": 300,
+                  "toolResultTokens": 2500,
+                  "conversationTokens": 2000,
+                  "summaryIndexTokens": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "context/measure 舊日誌只有必填",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "context/measure",
+            "payload": {
+              "approxTokens": 100,
+              "messageCount": 2,
+              "thresholds": [
+                {
+                  "type": "tokens",
+                  "value": 24000
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "deliverables/presented",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "deliverables/presented",
+            "payload": {
+              "callId": "call-1",
+              "seq": 30,
+              "files": [
+                {
+                  "path": "out/report.md",
+                  "description": "月報"
+                },
+                {
+                  "path": "out/data.csv"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "goal",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "goal",
+            "payload": {
+              "goal": {
+                "id": "g-1",
+                "revision": 3,
+                "objective": "整理報表",
+                "phase": "blocked",
+                "blockedReason": {
+                  "code": "budget",
+                  "message": "輪數用完"
+                },
+                "maxGoalRounds": 5,
+                "roundsStarted": 5,
+                "createdAt": 1765000000000,
+                "updatedAt": 1765000100000
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "goal 清掉",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "goal",
+            "payload": {
+              "goal": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "goal/activation",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "goal/activation",
+            "payload": {
+              "goal": {
+                "id": "g-1",
+                "revision": 3,
+                "activation": "armed"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "goal/activation 沒有目標",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "goal/activation",
+            "payload": {}
+          }
+        }
+      }
+    },
+    {
+      "name": "image-offload",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "image-offload",
+            "payload": {
+              "items": [
+                {
+                  "seq": 5,
+                  "inboxId": "in-1",
+                  "positions": [0, 2]
+                },
+                {
+                  "seq": 6,
+                  "positions": [1]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "inbox",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "inbox",
+            "payload": {
+              "items": [
+                {
+                  "id": "in-1",
+                  "text": "再補一張圖",
+                  "source": {
+                    "kind": "user"
+                  },
+                  "attachments": [
+                    {
+                      "type": "file",
+                      "attachmentId": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "name": "notes.txt",
+                      "bytes": 120
+                    },
+                    {
+                      "type": "image",
+                      "attachmentId": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "mediaType": "image/png",
+                      "bytes": 2048,
+                      "width": 64,
+                      "height": 48,
+                      "name": "shot.png"
+                    }
+                  ],
+                  "mention": {
+                    "kind": "subagent",
+                    "name": "researcher"
+                  }
+                },
+                {
+                  "id": "in-2",
+                  "text": "子代理收了",
+                  "source": {
+                    "kind": "subagent-settled",
+                    "reason": "aborted",
+                    "cause": {
+                      "kind": "hook",
+                      "reason": "超時"
+                    }
+                  }
+                },
+                {
+                  "id": "in-3",
+                  "text": "它寫來的話",
+                  "source": {
+                    "kind": "agent-message"
+                  }
+                },
+                {
+                  "id": "in-4",
+                  "text": "續行",
+                  "source": {
+                    "kind": "goal"
+                  }
+                },
+                {
+                  "id": "in-5",
+                  "text": "新來源",
+                  "source": {
+                    "kind": "unrecognized",
+                    "original": "future-kind"
+                  }
+                }
+              ],
+              "nextStep": [],
+              "claimed": {
+                "id": "in-0",
+                "text": "看一下這份",
+                "references": [
+                  {
+                    "sessionId": "s-1",
+                    "label": "上一段對話"
+                  }
+                ],
+                "attachments": [
+                  {
+                    "type": "file",
+                    "attachmentId": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "name": "notes.txt",
+                    "bytes": 120
+                  }
+                ],
+                "mention": {
+                  "kind": "subagent",
+                  "name": "researcher"
+                },
+                "source": {
+                  "kind": "agent-message",
+                  "senderSessionId": "root/bg-1",
+                  "runId": "bg-1"
+                }
+              },
+              "claimedNextStep": [
+                {
+                  "id": "in-9",
+                  "text": "插話",
+                  "source": {
+                    "kind": "subagent-settled",
+                    "reason": "completed",
+                    "cause": {
+                      "kind": "user"
+                    }
+                  }
+                },
+                {
+                  "id": "in-10",
+                  "text": "續行插話",
+                  "source": {
+                    "kind": "goal"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "inbox 舊的一側只有 items",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "inbox",
+            "payload": {
+              "items": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "subagent/settle-notice",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "subagent/settle-notice",
+            "payload": {
+              "id": "settle-1",
+              "reason": "aborted",
+              "cause": {
+                "kind": "parent"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "subagent/agent-message",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "subagent/agent-message",
+            "payload": {
+              "id": "am-1",
+              "senderSessionId": "root/bg-1",
+              "runId": "bg-1",
+              "text": "做完了"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "llm-retry",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "llm-retry",
+            "payload": {
+              "retryId": "r-1",
+              "retry": 1,
+              "maxRetries": 3,
+              "delayMs": 2000,
+              "code": "RATE_LIMIT"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "llm-retry-started",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "llm-retry-started",
+            "payload": {
+              "retryId": "r-1",
+              "retry": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "message-discard",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "message-discard",
+            "payload": {
+              "messageId": "run-7"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "plan",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "plan",
+            "payload": {
+              "active": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "projection 子代理的",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "projection",
+            "payload": {
+              "key": "todo-board",
+              "version": 2,
+              "view": {
+                "open": 3,
+                "labels": ["a", "b"]
+              },
+              "session": "bg-1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "projection 停用",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "projection",
+            "payload": {
+              "key": "todo-board",
+              "version": 2,
+              "view": null,
+              "failed": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "subagent/catalog",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "subagent/catalog",
+            "payload": {
+              "childId": "root/bg-1",
+              "callId": "call-2",
+              "mode": "continuable"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "subagent/status",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "subagent/status",
+            "payload": {
+              "items": [
+                {
+                  "runId": "bg-1",
+                  "status": "running"
+                },
+                {
+                  "runId": "bg-2",
+                  "status": "idle"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "title",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "title",
+            "payload": {
+              "title": "月報整理"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "todos",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "todos",
+            "payload": {
+              "todos": [
+                {
+                  "content": "讀資料",
+                  "status": "completed"
+                },
+                {
+                  "content": "寫摘要",
+                  "status": "in_progress"
+                },
+                {
+                  "content": "寄出",
+                  "status": "pending"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "todos 還沒寫過",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "todos",
+            "payload": {
+              "todos": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "workspace/changes 帶節點名",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "workspace/changes",
+            "payload": {
+              "seq": 33
+            }
+          },
+          "node": "agent"
+        },
+        "seq": 50,
+        "event_id": "50"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "名字不在表上",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "not-a-frame",
+            "payload": {
+              "x": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "酬載缺必填欄位",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "title",
+            "payload": {}
+          }
+        }
+      }
+    },
+    {
+      "name": "酬載欄位型別不對",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "plan",
+            "payload": {
+              "active": "yes"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "列舉外的值",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "subagent/status",
+            "payload": {
+              "items": [
+                {
+                  "runId": "bg-1",
+                  "status": "done"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "酬載是 null",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "title",
+            "payload": null
+          }
+        }
+      }
+    },
+    {
+      "name": "data 是 null",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1,
+          "data": null
+        }
+      }
+    },
+    {
+      "name": "巢狀多一個欄位",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000000,
+          "data": {
+            "name": "goal",
+            "payload": {
+              "goal": {
+                "id": "g-1",
+                "revision": 3,
+                "objective": "整理報表",
+                "phase": "blocked",
+                "blockedReason": {
+                  "code": "budget",
+                  "message": "輪數用完"
+                },
+                "maxGoalRounds": 5,
+                "roundsStarted": 5,
+                "createdAt": 1765000000000,
+                "updatedAt": 1765000100000,
+                "extra": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "data 缺 payload",
+      "frame": {
+        "type": "event",
+        "method": "custom",
+        "params": {
+          "namespace": [],
+          "timestamp": 1,
+          "data": {
+            "name": "title"
+          }
+        }
+      }
+    }
+  ]
+}

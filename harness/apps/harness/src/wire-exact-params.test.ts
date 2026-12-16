@@ -9,7 +9,7 @@
  * - **多一格就拒**：`run.start` 帶 `bogus` 回 `invalid_argument`、指名 `bogus`、不帶值、那句話沒進佇列；**對照**：拿掉那一格同一個請求照常受理
  *   （否則「整條線都在拒」也長這樣）。
  * - **今天的客戶端照樣過**：`createWireClient`＋`createDeliverableClient` 注入 fetch、對**真的 handler** 把每一支命令選填欄位全部填上送一遍，
- *   沒有一支被這道檢查擋下，而且送到的 method 集合就是 `RPC_PARAM_KEYS` 的全部（表漏登一格、或新增 method 忘了補客戶端呼叫，這裡都會紅）。
+ *   沒有一支被這道檢查擋下，而且送到的 method 集合就是 `RPC_PARAM_KEYS` 的全部（新增 method 忘了補客戶端呼叫，這裡會紅）。
  * - **協定合法但沒實作的欄位**：`run.start` 的 `config`／`metadata`、`input.respond` 的 `update`／`goto`／`config`／`metadata` 有值就回
  *   `not_supported` 並指名欄位（同 `attachments`、`mention` 的模式），**空物件也算有值**。
  * - **逐支各一條**：24 個 method 每一支帶一個多餘欄位都回 `invalid_argument`。

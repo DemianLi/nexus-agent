@@ -18,6 +18,17 @@ import { GOAL_PHASES } from './goal.js';
 import type { RpcMethod } from './protocol.js';
 import { THREAD_ACTIVITY_KINDS } from './thread-management.js';
 
+/** core 的 `FEEDBACK_CATEGORIES`；兩邊相等由測試釘住。上行的參數與結果共用這一份。 */
+export const FeedbackCategorySchema = z.enum([
+  'task-result',
+  'instruction-following',
+  'product-interaction',
+  'service-stability',
+  'resource-cost',
+  'security-privacy-permission',
+  'other',
+]);
+
 /**
  * 宣告本身：物件工廠當參數，同一份宣告產出嚴格與寬鬆兩份。handler 與向量測試用嚴格的；web 的讀方用寬鬆的，見 `wire-parse.ts`。
  */
@@ -64,22 +75,11 @@ function declareResults(object: typeof z.strictObject) {
 
   const SubagentKindSchema = obj({ name: z.string(), description: z.string() });
 
-  /** core 的 `FEEDBACK_CATEGORIES`；兩邊相等由測試釘住。 */
-  const feedbackCategory = z.enum([
-    'task-result',
-    'instruction-following',
-    'product-interaction',
-    'service-stability',
-    'resource-cost',
-    'security-privacy-permission',
-    'other',
-  ]);
-
   const WireFeedbackItemSchema = obj({
     messageId: z.string(),
     rating: z.enum(['positive', 'negative']),
     note: z.string().optional(),
-    category: feedbackCategory.optional(),
+    category: FeedbackCategorySchema.optional(),
     version: z.string(),
     createdAt: z.number(),
     updatedAt: z.number(),

@@ -45,10 +45,3 @@ export interface ImageOffloadItem {
 export interface ImageOffloadPayload {
   readonly items: readonly ImageOffloadItem[];
 }
-
-// 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
-declare module './custom-frame.js' {
-  interface CustomFramePayloads {
-    [IMAGE_OFFLOAD]: ImageOffloadPayload;
-  }
-}

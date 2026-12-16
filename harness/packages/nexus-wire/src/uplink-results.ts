@@ -1,7 +1,7 @@
 /**
  * 上行命令的結果表：28 支命令各一列，「方法 → 成功回應的 `result`」，型別由 `uplink-result-schema.ts` 的 zod 宣告導出。
  *
- * 參數由 `protocol.ts` 的 `RPC_PARAM_KEYS` 綁住，結果由這張表綁住：handler 送出的每個 `result` 經 `successResponse` 對這張表編譯，
+ * handler 送出的每個 `result` 經 `successResponse` 對這張表編譯，
  * client 的 `sendCommand` 回傳這張表上的型別。表跟 `RpcMethod` 差一支、feedback 的 core 結果放不進 wire 那一格，`uplink-results.test.ts` 就編不過。
  *
  * 每一列都是同一種外殼：`{ ok: true, value }` 或 `{ ok: false, error }`。

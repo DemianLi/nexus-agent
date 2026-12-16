@@ -127,6 +127,7 @@ import {
   SessionReferenceError,
   successResponse,
   RPC_PARAMS_NOT_IMPLEMENTED,
+  paramsDeclarationProblem,
   unknownParamKeys,
 } from '@nexus/wire';
 import type {
@@ -1934,6 +1935,15 @@ function paramsRejection(
   return undefined;
 }
 
+function declarationRejection(
+  id: number,
+  method: RpcMethod,
+  params: unknown,
+): ReturnType<typeof errorResponse> | undefined {
+  const problem = paramsDeclarationProblem(method, params);
+  return problem === undefined ? undefined : errorResponse(id, 'invalid_argument', problem);
+}
+
 /** 斜線命令的 `acceptSteer`／`acceptOpenTurn` 在收尾中拋的例外；只有 `handleSlash` 接，回 `server_closing`。 */
 class ServerClosingError extends Error {
   constructor() {
@@ -3458,6 +3468,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
             errorResponse(command.id, 'invalid_argument', 'run.start 的 mode 要是 queue 或 steer'),
           );
         }
+        const undeclared = declarationRejection(command.id, 'run.start', params);
+        if (undeclared !== undefined) return json(undeclared);
         // **`run_id` 就是這一件在送出佇列裡的 id**：畫面據它對上自己送出的那一句（推送裡的 `claimed.id`，插話是
         // `claimedNextStep` 裡的那一件）。插話在這一輪不收時退成排隊，由 pump 決定，這裡不分。
         const runId = crypto.randomUUID();
@@ -3561,6 +3573,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         return json(errorResponse(command.id, 'invalid_argument', errorMessage(error)));
       }
     }
+    const undeclared = declarationRejection(command.id, 'input.respond', params);
+    if (undeclared !== undefined) return json(undeclared);
     start(pump, {
       kind: 'resume',
       interruptId: params.interrupt_id,
@@ -3628,6 +3642,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         errorResponse(id, 'invalid_argument', '這條 thread 上已經有一個斜線命令在跑：等它回來'),
       );
     }
+    const undeclared = declarationRejection(id, 'slash.run', params);
+    if (undeclared !== undefined) return json(undeclared);
 
     thread.slashInFlight = true;
     try {
@@ -3867,6 +3883,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         errorResponse(id, 'invalid_argument', 'queue.update 的 action 要是 edit、remove 或 steer'),
       );
     }
+    const undeclared = declarationRejection(id, 'queue.update', params);
+    if (undeclared !== undefined) return json(undeclared);
     const outcome = pump.updateQueue(params.item_id, action);
     if (outcome === 'not-found') {
       return json(

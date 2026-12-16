@@ -346,6 +346,7 @@ export {
   isThreadFeedFrame,
   isWireChannel,
   streamPath,
+  paramsDeclarationProblem,
   successResponse,
   unknownParamKeys,
 } from './protocol.js';

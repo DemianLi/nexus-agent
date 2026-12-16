@@ -7,7 +7,7 @@
  * 釘住 route 的拼法、宣告 channel 白名單。理由與未採納清單見開發計劃第 7 節決策 6。
  *
  * **下行的信封（{@link Event}）與開下行的請求（{@link EventStreamRequest}）是自己的**：四個核心 channel 的形狀宣告在
- * `channel-schema.ts`（[#3336](https://github.com/DemianLi/nexus-agent/issues/3336)），`custom` 的在 `custom-frame.ts`。
+ * `channel-schema.ts`（[#3336](https://github.com/DemianLi/nexus-agent/issues/3336)）。
  */
 
 import type {
@@ -21,6 +21,8 @@ import type {
 } from './envelope.js';
 import type { UplinkResultOf, UplinkValueOf } from './uplink-result-schema.js';
 import type { UplinkResults } from './uplink-results.js';
+import { paramKeysOf, RPC_PARAM_SCHEMAS } from './rpc-param-schema.js';
+import type { RpcParams, RunStartMode } from './rpc-param-schema.js';
 
 import type { ChannelEvent } from './channel-schema.js';
 import type { CustomFrameData } from './custom-frame.js';
@@ -131,17 +133,8 @@ export function channelOfMethod(method: string): WireChannel | undefined {
   return isWireChannel(method) && method !== 'input' ? method : undefined;
 }
 
-/**
- * 送出的那一句怎麼進收件匣（[#710](https://github.com/DemianLi/nexus-agent/issues/710)），照 dsh `prompt` 的 `mode`
- * （`packages/api/session-controller/src/commands.ts:364`，`477b4f4`）：
- *
- * - `queue`（省略就是它）：排進 `next-turn`，等這一輪收掉再開新的一輪。
- * - `steer`：插話，排進 `next-step`，跑著的這一輪下一步就送進模型、不停。這一輪已經不收插話時（閒著、按了停止、
- *   正在收尾）同 dsh 改排 `next-turn`，照樣開一輪。
- */
-export const RUN_START_MODES = ['queue', 'steer'] as const;
-
-export type RunStartMode = (typeof RUN_START_MODES)[number];
+export { RUN_START_MODES } from './rpc-param-schema.js';
+export type { RunStartMode } from './rpc-param-schema.js';
 
 /** `run.start` 的 `context`：**就是 `@nexus/core` 的 `PageContextRef`**，別名。 */
 export type PageContext = PageContextRef;
@@ -717,62 +710,6 @@ export function isRpcMethod(value: unknown): value is RpcMethod {
 }
 
 /**
- * 每支上行命令的 `params` 收哪些欄位（[#1572](https://github.com/DemianLi/nexus-agent/issues/1572)，N1228）。
- *
- * 照 dsh 的 `assertExactArguments`（`packages/api/gateway/src/index.ts:1613-1640`，`687f282e`）：欄位集合要跟描述完全一致，
- * 多一格就拋 `gateway/arguments-invalid`，訊息只指名欄位、不帶值。**偏離（理由 1：基座表達不出來）**：dsh 的鍵集來自 Typert
- * 描述，這裡沒有 Typert，所以用這張表代替。型別與執行期看同一份：`satisfies` 讓**新增 method 時編譯當場報錯**，下面的
- * `_paramKeysAgree` 讓**每一列等於該命令 `params` 的 keyof（扣掉 {@link RPC_PARAMS_NOT_IMPLEMENTED}）**——命令型別多一格或少一格、
- * 表漏登或多登，`tsc` 都紅。
- *
- * **只列這台 server 讀得懂的欄位。** 協定的型別上合法、但這台 server 沒實作的欄位在 {@link RPC_PARAMS_NOT_IMPLEMENTED}，不在這張表。
- * `input.respond` 的 `responses` 在表裡，是為了讓批次形照舊走 `not_supported`。
- *
- * 沒有參數的命令是空陣列。`params` 省略時這張表不管（有些命令的型別本來就沒有 `params`，缺不缺由各命令自己決定）；
- * 有給就要是物件，多一格就是多的。
- */
-export const RPC_PARAM_KEYS = {
-  'run.start': [
-    'assistant_id',
-    'input',
-    'mode',
-    'attachments',
-    'mention',
-    'context',
-    'host_tools',
-    'request_id',
-    'client_time_zone',
-  ],
-  'input.respond': ['namespace', 'interrupt_id', 'response', 'responses'],
-  'slash.list': [],
-  'slash.run': ['line', 'attachments'],
-  'skill.list': [],
-  'run.cancel': [],
-  'queue.update': ['item_id', 'action'],
-  'subagent.send': ['run_id', 'text', 'client_time_zone'],
-  'subagent.interrupt': ['run_id'],
-  'subagent.list': [],
-  'feedback.put': ['messageId', 'rating', 'note', 'category', 'ifVersion'],
-  'feedback.delete': ['messageId', 'ifVersion'],
-  'feedback.list': [],
-  'feedback.record': ['text', 'category'],
-  'goal.pause': ['goalId', 'revision'],
-  'deliverable.read': ['seq', 'index', 'offset', 'limit'],
-  'deliverable.readBytes': ['seq', 'index', 'offset', 'length'],
-  'model.catalog': [],
-  'model.select': ['modelId', 'reasoningEffort'],
-  'permission.catalog': [],
-  'thread.pin': [],
-  'thread.unpin': [],
-  'thread.archive': ['stopActivity'],
-  'thread.unarchive': [],
-  'thread.rename': ['title'],
-  'thread.fork': ['messageId'],
-  'thread.delete': [],
-  'thread.restore': [],
-} as const satisfies Record<RpcMethod, readonly string[]>;
-
-/**
  * 協定型別上合法、但這台 server **沒實作**的 `params` 欄位（[#1572](https://github.com/DemianLi/nexus-agent/issues/1572)，Q2 (a)）。
  * 有值（含空物件）就回 `not_supported` 並指名欄位，**不是** `invalid_argument`——同 `attachments`、`mention` 的既有模式：欄位在協定裡合法，
  * 只是這台 server 沒有東西去讀它。不拒的話，客戶端以為「這一次的 config 覆寫」生效了，其實被靜靜忽略。
@@ -782,6 +719,30 @@ export const RPC_PARAMS_NOT_IMPLEMENTED = {
   'run.start': ['config', 'metadata'],
   'input.respond': ['update', 'goto', 'config', 'metadata'],
 } as const satisfies Partial<Record<RpcMethod, readonly string[]>>;
+
+/**
+ * 每支上行命令的 `params` 收哪些欄位（[#1572](https://github.com/DemianLi/nexus-agent/issues/1572)）。多一格回
+ * `invalid_argument`，訊息只指名欄位、不帶值。
+ *
+ * **只列這台 server 讀得懂的欄位。** 協定的型別上合法、但這台 server 沒實作的欄位在 {@link RPC_PARAMS_NOT_IMPLEMENTED}，不在這張表。
+ * `input.respond` 的 `responses` 在表裡，是為了讓批次形走 `not_supported`。
+ *
+ * 沒有參數的命令是空陣列。`params` 省略時這張表不管（有些命令的型別本來就沒有 `params`，缺不缺由各命令自己決定）；
+ * 有給就要是物件，多一格就是多的。
+ */
+export const RPC_PARAM_KEYS: { readonly [M in RpcMethod]: readonly string[] } = paramKeyTable();
+
+function paramKeyTable(): Record<RpcMethod, readonly string[]> {
+  const table = {} as Record<RpcMethod, readonly string[]>;
+  for (const method of Object.keys(RPC_PARAM_SCHEMAS) as RpcMethod[]) {
+    const notImplemented: readonly string[] =
+      (RPC_PARAMS_NOT_IMPLEMENTED as Partial<Record<RpcMethod, readonly string[]>>)[method] ?? [];
+    table[method] = paramKeysOf(RPC_PARAM_SCHEMAS[method]).filter(
+      (key) => !notImplemented.includes(key),
+    );
+  }
+  return table;
+}
 
 /** 逐支命令的 `params` 型別：命令型別是聯集，所以用 `Extract` 取出那一支。 */
 type RpcCommand =
@@ -801,39 +762,30 @@ type RpcCommand =
   | SubagentListCommand
   | ThreadManagementCommand;
 
-/**
- * 一支命令的 `params` 有哪些鍵。`params` 是聯集時取所有分支的鍵（`input.respond` 的單一形與批次形）；沒有 `params`、或寫成
- * `Record<string, never>`（鍵是 `string`，意思是「不收任何欄位」）的是 `never`。
- */
-type ParamKeysOf<M extends RpcMethod> =
-  Extract<RpcCommand, { method: M }> extends infer C
-    ? C extends { readonly params: infer P }
-      ? P extends unknown
-        ? string extends keyof P
-          ? never
-          : keyof P & string
-        : never
-      : never
-    : never;
+type CommandParamsOf<M extends RpcMethod> =
+  Extract<RpcCommand, { method: M }> extends { readonly params: infer P }
+    ? P
+    : Record<string, never>;
 
-type TableKeysOf<M extends RpcMethod> =
-  | (typeof RPC_PARAM_KEYS)[M][number]
-  | (M extends keyof typeof RPC_PARAMS_NOT_IMPLEMENTED
-      ? (typeof RPC_PARAMS_NOT_IMPLEMENTED)[M][number]
-      : never);
+type KeysOf<P> = P extends unknown ? keyof P : never;
 
-/** 每支命令：`params` 的鍵與表（含沒實作的）互相包含就是 `true`，否則是那支命令的名字，下面的賦值當場編不過並指出是哪一支。 */
-type ParamKeysAgree = {
-  readonly [M in RpcMethod]: [ParamKeysOf<M>] extends [TableKeysOf<M>]
-    ? [TableKeysOf<M>] extends [ParamKeysOf<M>]
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+type ParamsAgree = {
+  readonly [M in RpcMethod]: Same<CommandParamsOf<M>, RpcParams[M]> extends true
+    ? Same<KeysOf<CommandParamsOf<M>>, KeysOf<RpcParams[M]>> extends true
       ? true
       : M
     : M;
 };
 
-/** `RPC_PARAM_KEYS` 與命令型別的 `params` 對不上，這一行就編不過；指出的是 `RpcMethod` 裡哪一支。 */
-const _paramKeysAgree: { readonly [M in RpcMethod]: true } = {} as ParamKeysAgree;
-void _paramKeysAgree;
+const _paramsAgree: { readonly [M in RpcMethod]: true } = {} as ParamsAgree;
+void _paramsAgree;
+
+const _notImplementedDeclared: {
+  readonly [M in keyof typeof RPC_PARAMS_NOT_IMPLEMENTED]: readonly KeysOf<RpcParams[M]>[];
+} = RPC_PARAMS_NOT_IMPLEMENTED;
+void _notImplementedDeclared;
 
 /**
  * `params` 裡**這支命令不認得**的欄位名，依出現順序。**不含** {@link RPC_PARAMS_NOT_IMPLEMENTED} 的那幾格（那些走 `not_supported`）。
@@ -849,6 +801,24 @@ export function unknownParamKeys(method: RpcMethod, params: unknown): readonly s
   return Object.keys(params).filter(
     (key) => !allowed.includes(key) && !notImplemented.includes(key),
   );
+}
+
+/** `params` 照這支命令的嚴格宣告（{@link RPC_PARAM_SCHEMAS}）解析不過時的一句話，不帶值；過了回 `undefined`。 */
+export function paramsDeclarationProblem(method: RpcMethod, params: unknown): string | undefined {
+  const parsed = RPC_PARAM_SCHEMAS[method].safeParse(params);
+  if (parsed.success) return undefined;
+  const path = (segments: readonly PropertyKey[]): string =>
+    JSON.stringify(segments.map((segment) => String(segment)).join('.'));
+  const unknown = parsed.error.issues.flatMap((issue) =>
+    issue.code === 'unrecognized_keys' ? issue.keys.map((key) => [...issue.path, key]) : [],
+  );
+  if (unknown.length > 0) {
+    return `${method} 不收這些欄位：${unknown.map(path).join('、')}（拼錯欄位名，或客戶端與這台 server 的版本對不上）`;
+  }
+  const where = parsed.error.issues[0]?.path ?? [];
+  return where.length === 0
+    ? `${method} 的 params 不合協定的宣告`
+    : `${method} 的 params 在 ${path(where)} 不合協定的宣告`;
 }
 
 /** 命令的自由輸入怎麼提示：**就是 `@nexus/core` 的 `CommandInputDescriptor`**。 */
