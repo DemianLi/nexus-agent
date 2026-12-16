@@ -371,6 +371,31 @@ describe('createDeliverableClient 照結果表驗回應（#3324）', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('readBytes 的結果不是物件、value 不是物件：invalid_response，不拋', async () => {
+    for (const result of [null, { ok: true, value: null }]) {
+      const outcome = await answering(() => json({ type: 'success', id: 1, result })).readBytes(
+        't',
+        params,
+      );
+      expect(outcome, JSON.stringify(result)).toEqual({
+        kind: 'rejected',
+        message: expect.stringContaining('deliverable.readBytes 的結果形狀不對'),
+        code: 'invalid_response',
+      });
+    }
+  });
+
+  it('read 收到多段表單：位元組不是 read 的欄位，剝掉、記一筆警告，不放回去', async () => {
+    const data = new Uint8Array([1, 2]);
+    const outcome = await answering(() =>
+      encodeBinaryResult(1, { ...page, data } as unknown as Parameters<
+        typeof encodeBinaryResult
+      >[1]),
+    ).read('t', params);
+    expect(outcome).toStrictEqual({ kind: 'ok', result: { ok: true, value: page } });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   it('readBytes 回 JSON：拒絕原樣交出；成功卻沒有位元組就照 JSON 那一段交出，不補 data', async () => {
     const refused = {
       ok: false,
