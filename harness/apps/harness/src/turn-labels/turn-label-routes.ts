@@ -211,7 +211,10 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
     if (!result.ok) {
       const error = result.error;
       return error === 'unavailable'
-        ? routeError(503, { error, message: '交不到這條 thread 的寫入方，或讀不懂它的回答；不確定有沒有改，重新讀過再試' })
+        ? routeError(503, {
+            error,
+            message: '交不到這條 thread 的寫入方，或讀不懂它的回答；不確定有沒有改，重新讀過再試',
+          })
         : routeError(WRITE_ERROR_STATUS[error], { error });
     }
     const response: TurnLabelCorrectionResponse = result.label;
