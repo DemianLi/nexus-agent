@@ -1,8 +1,4 @@
-/**
- * 觀測分頁最上方的會話總覽（[#3944](https://github.com/DemianLi/nexus-agent/issues/3944)）：輪數、模型呼叫、模型時間、工具時間、
- * 工具呼叫、核准等待。數字從哪來、缺席時怎麼辦在 `overview.ts`；token 不在這裡（#3036「同一件事只由一處講」），底部放到成本分頁的入口，
- * 同頂列用量 popover 的做法：沒有右側欄時不畫。
- */
+/** token 不在這裡（#3036「同一件事只由一處講」）。 */
 
 import { ChevronRight } from 'lucide-react';
 import { memo } from 'react';
@@ -15,7 +11,6 @@ import { durationText } from '@/features/trace/trajectory-view';
 
 export const OVERVIEW_COST_LABEL = '到成本分頁';
 
-/** 畫面上的名字跟著口徑走：工具時間是各顆工具各自耗時的加總，平行的重疊會重複算。 */
 export const OVERVIEW_LABEL = {
   turns: '輪數',
   calls: '模型呼叫',

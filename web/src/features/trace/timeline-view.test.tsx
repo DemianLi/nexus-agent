@@ -1,8 +1,3 @@
-/**
- * 時間線元件本身（#3944）：段的名稱、圖的總結、鍵盤的邊界、淡掉與斜紋、進行中的輪每秒跟著現在、props 變了要重畫。
- * 整頁怎麼接（點段捲到列、窄寬收起）在 `panel.timeline.test.tsx`。
- */
-
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -86,7 +81,6 @@ function renderTimeline(patch: Partial<TurnTimelineProps> = {}) {
   const view = render(<TurnTimeline {...props} />);
   return {
     ...view,
-    // 一步只換這一次給的 prop，其他照上一次：才看得出是哪一個 prop 觸發重畫。
     update: (next: Partial<TurnTimelineProps>) => {
       props = { ...props, ...next };
       view.rerender(<TurnTimeline {...props} />);
@@ -148,7 +142,6 @@ describe('TurnTimeline：畫法', () => {
 });
 
 describe('TurnTimeline：鍵盤', () => {
-  // 同一刻開始的兩段照 key 排：先 a 後 b，不照陣列的順序。
   const spans = [span('call-1', { kind: 'call', start: T - 1 }), span('tool-b'), span('tool-a')];
   const key = (target: HTMLElement, name: string) => fireEvent.keyDown(target, { key: name });
 

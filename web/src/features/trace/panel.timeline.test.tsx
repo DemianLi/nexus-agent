@@ -1,8 +1,3 @@
-/**
- * 觀測分頁的會話總覽與每輪執行時間線（#3944）：畫在哪、點一段做什麼、鍵盤、圖的名稱、窄寬預設收起。
- * 段怎麼算、泳道怎麼排在 `timeline.test.ts`；總覽的六項各取自哪裡在 `overview.test.ts`。
- */
-
 import type { TrajectoryReply } from '@nexus/wire';
 import {
   STATS_LEDGER_PROJECTION,
@@ -52,7 +47,6 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = scrollIntoView;
 });
 
-/** 一輪：一次呼叫帶兩顆平行的 `ls`、一顆失敗的 `grep`，`ls` 的第一顆先被問核准。 */
 function conversation() {
   const script = new Script();
   const state = reduceAll(emptyConversation(), [
@@ -118,7 +112,6 @@ describe('觀測分頁：每輪的執行時間線', () => {
       ['tool', 'ls（2）'],
       ['tool', 'grep'],
     ]);
-    // 失敗的工具有自己的段種（斜紋＋圖例的名字），不只靠顏色。
     expect(span('tool-c3').getAttribute('data-kind')).toBe('tool-error');
     expect(
       screen.getAllByTestId('trace-timeline-legend').map((legend) => legend.textContent),
@@ -146,7 +139,6 @@ describe('觀測分頁：每輪的執行時間線', () => {
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       expect(scrollIntoView.mock.contexts[0]).toBe(target);
       expect(target.hasAttribute('data-revealed')).toBe(true);
-      // 換一段：上一列收掉，同時只亮一列。
       fireEvent.click(span('call-5'));
       await act(async () => {});
       expect(target.hasAttribute('data-revealed')).toBe(false);
@@ -174,7 +166,6 @@ describe('觀測分頁：每輪的執行時間線', () => {
     const focusable = spans().filter((element) => element.tabIndex === 0);
     expect(focusable.map((element) => element.getAttribute('data-key'))).toEqual(['call-5']);
     focusable[0]!.focus();
-    // 依開始的先後：呼叫、核准、c1、c2、c3。
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     expect(document.activeElement?.getAttribute('data-key')).toBe('approval-500');
     fireEvent.keyDown(document.activeElement!, { key: 'End' });
@@ -294,7 +285,6 @@ describe('觀測分頁：每輪的執行時間線', () => {
     const clock = vi.spyOn(serverClock, 'now').mockReturnValue(T + 10_000);
     mount(conversation().state);
     await act(async () => {});
-    // 這一輪沒記輪尾：畫到已知的最後一個時刻（`ls` 收在 +2 秒），不是時鐘的 +10 秒。
     expect(span('tool-c1').style.left).toBe('50%');
     clock.mockRestore();
   });
@@ -366,7 +356,6 @@ describe('觀測分頁：會話總覽', () => {
     mount(withTotals(true));
     await act(async () => {});
     const overview = screen.getByTestId('trace-overview');
-    // 在第一個組標頭之前。
     expect(
       overview.compareDocumentPosition(screen.getAllByTestId('trace-turn-head')[0]!) &
         Node.DOCUMENT_POSITION_FOLLOWING,

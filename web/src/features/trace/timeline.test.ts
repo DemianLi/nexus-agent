@@ -1,7 +1,3 @@
-/**
- * 每輪執行時間線的純函式（#3944）：段怎麼從軌跡輪算出來、泳道怎麼排、軸與位置怎麼算。
- */
-
 import { emptyConversation, reduceAll } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 

@@ -1,17 +1,3 @@
-/**
- * 一輪的執行時間線（[#3944](https://github.com/DemianLi/nexus-agent/issues/3944)）：放在這一組的標頭下面，一輪自己一條軸，
- * 泳道分模型、核准等待、各工具。段怎麼來、怎麼排在 `timeline.ts`。
- *
- * - **列表的輔助，不取代列表**：每一段在下面的列表裡都有一列。圖本身是一個 `group`，名稱是一句總結；每一段是一顆按鈕，
- *   名稱帶名稱、起訖、耗時與狀態。鍵盤只有一個 Tab 停點（roving tabindex），方向鍵在段之間移動，Enter 同點擊：捲到那一列、
- *   短暫高亮（`row-flash.ts`，同「看這一輪」）。
- * - **強調用「把其他淡掉」**：滑過或聚焦一段時，其他段淡掉，圖下方那一行寫這一段的名稱、起訖與耗時。不加外框，不用 tooltip
- *   （§8：tooltip 只是視覺）。
- * - **段的區別不只靠顏色**：失敗與中止的段加斜紋，重試前的等待是虛線框，圖例寫每一種的名字。
- * - **不做縮放與平移**：不接滾輪。
- * - **記憶化**：段只放原始值，`sameSpans` 逐欄比；串流中段沒變就不重畫。進行中的輪每秒用 server 時鐘換一次「現在」，只有它自己重畫。
- */
-
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
@@ -21,7 +7,6 @@ import { clockText, durationText } from '@/features/trace/trajectory-view';
 import { LANE_OF, packLanes, placeSpan, sameSpans, timelineAxis } from '@/features/trace/timeline';
 import type { PlacedSpan, SpanKind, TimelineAxis, TimelineSpan } from '@/features/trace/timeline';
 
-/** 進行中的輪多久換一次「現在」。 */
 export const TIMELINE_TICK_MS = 1000;
 
 export const SPAN_KIND_LABEL: Readonly<Record<SpanKind, string>> = {
@@ -44,7 +29,6 @@ const SPAN_CLASS: Readonly<Record<SpanKind, string>> = {
   'tool-error': 'bg-destructive',
 };
 
-/** 失敗與中止的段：顏色以外的標記是斜紋（底色上疊一層頁面底色的細條）。 */
 const HATCHED: ReadonlySet<SpanKind> = new Set(['call-error', 'call-aborted', 'tool-error']);
 const HATCH = {
   backgroundImage:
@@ -77,7 +61,6 @@ function rangeText(placed: PlacedSpan): string {
   return `${clockText(placed.span.start)}–${end}`;
 }
 
-/** 一段的名稱：起訖、名稱、耗時與狀態；給按鈕的 `aria-label`，也是圖下方那一行。 */
 export function spanText(placed: PlacedSpan): string {
   const { span } = placed;
   const status =
@@ -90,7 +73,6 @@ export function spanText(placed: PlacedSpan): string {
           : span.kind === 'call-aborted'
             ? '中止'
             : undefined;
-  // 時刻在前：同一顆呼叫在列表裡也有一顆以名稱開頭的按鈕，名稱開頭不同，報讀與搜尋才分得開。
   const parts = [
     `${rangeText(placed)} ${span.name}`,
     `耗時 ${durationText(placed.end - span.start)}`,
@@ -99,7 +81,6 @@ export function spanText(placed: PlacedSpan): string {
   return parts.join('，');
 }
 
-/** 圖的名稱：這一輪有幾次模型呼叫、幾顆工具、幾次核准等待，最久的工具是哪一顆。 */
 export function timelineSummary(number: number | undefined, placed: readonly PlacedSpan[]): string {
   const calls = placed.filter(
     (p) => LANE_OF[p.span.kind] === 'model' && p.span.kind !== 'retry-wait',
@@ -232,7 +213,6 @@ function TurnTimelineView({ spans, number, time, endTime, running, onSpan }: Tur
         ))}
       </div>
       <p
-        // 按鈕的名稱已經帶同一句，這一行只給看得見的人。
         aria-hidden
         className="text-muted-foreground mt-1 min-h-4 truncate text-tip tabular-nums"
         data-testid="trace-timeline-detail"

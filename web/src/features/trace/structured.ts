@@ -159,7 +159,6 @@ export function structuredTurns(
       });
     }
   });
-  // 只剩摘要的組沒有逐呼叫的起訖，不畫時間線（`summaryOnly` 沒有 `timeline`）。
   const turns: TraceTurn[] = groups.map(({ summaryOnly, parts, ...group }) => ({
     ...group,
     legacy: false,

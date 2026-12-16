@@ -1,7 +1,3 @@
-/**
- * 會話總覽（#3944）：六項各取自哪一份投影，拿不到的那幾項缺席、不補 0。
- */
-
 import {
   STATS_LEDGER_PROJECTION,
   STATS_LEDGER_VERSION,

@@ -1,22 +1,8 @@
-/**
- * 每輪的執行時間線（[#3944](https://github.com/DemianLi/nexus-agent/issues/3944)）：從一組的軌跡輪算出「段」，再排成泳道、換成畫面上的位置。
- * 全是純函式，畫法在 `timeline-view.tsx`。
- *
- * - **段只放原始值**：投影每顆事件整份換掉，段跟列一樣只放數字與字串，畫面用逐欄 `===` 判斷要不要重畫（`sameSpans`）。
- * - **起訖是日誌記的真時刻**：模型呼叫是 `model/start`、`model/end`，工具是 `tool/call`、`tool/result`，核准是中斷問出與
- *   `approval/decided`。一次模型呼叫內部的思考、回覆沒有各自的時刻，所以模型泳道每次呼叫只有一段。
- * - **還沒收的段沒有 `end`**：畫的時候才決定畫到哪（{@link placeSpan}），段本身跟「現在」無關，排泳道也不必每秒重算。
- *
- * @module
- */
-
 import type { TrajectoryCall, TrajectoryTool, TrajectoryTurn } from '@nexus/wire';
 
-/** 一段是什麼：模型呼叫（正常、失敗、中止）、重試前的等待、核准等待、工具（正常、失敗）。 */
 export type SpanKind =
   'call' | 'call-error' | 'call-aborted' | 'retry-wait' | 'approval' | 'tool' | 'tool-error';
 
-/** 泳道的類別：模型一條、核准等待一條、工具一個名字一條（重疊的另開）。 */
 export type LaneGroup = 'model' | 'approval' | 'tool';
 
 export const LANE_OF: Readonly<Record<SpanKind, LaneGroup>> = {
@@ -71,12 +57,7 @@ function toolEnd(tool: TrajectoryTool): number | undefined {
   return tool.status === 'running' ? undefined : tool.time;
 }
 
-/**
- * 一組的段：模型呼叫、重試前的等待、核准等待、工具（含歸不到呼叫的）。被單輪上限摺掉的呼叫沒有逐顆的起訖，畫不出來。
- *
- * 核准等待從問出畫到決定；被問的那顆工具若比決定的時刻還早開跑（兩個事件的時刻差一點點、先後顛倒），等待只畫到工具開跑，
- * 兩段不重疊。
- */
+/** 被單輪上限摺掉的呼叫畫不出來。核准等待畫到決定，被問的工具比決定早開跑時只畫到工具開跑，兩段不重疊。 */
 export function timelineSpans(parts: readonly TimelinePart[]): TimelineSpan[] {
   const spans: TimelineSpan[] = [];
   const asked: Asked[] = [];
@@ -162,12 +143,7 @@ export interface Lane {
 export const MODEL_LANE_LABEL = '模型';
 export const APPROVAL_LANE_LABEL = '核准等待';
 
-/**
- * 排泳道：模型一類、核准等待一類、工具一個名字一類；同一類裡照開始的先後放進第一條放得下（上一段已經收了、收在它開始之前或同一刻）
- * 的泳道，放不下才另開一條。所以同名連續呼叫共用一條，同名平行的另開，不同名的不共用。還沒收的段當成一直佔著。
- *
- * 泳道的順序：模型、核准等待、工具（照第一次出現的先後）。沒有段的類別不開泳道。
- */
+/** 同一類裡照開始的先後放進第一條已經收了的泳道，放不下另開；還沒收的段一直佔著。順序：模型、核准等待、工具照第一次出現。 */
 export function packLanes(spans: readonly TimelineSpan[]): Lane[] {
   const classes = new Map<string, { group: LaneGroup; name: string; spans: TimelineSpan[] }>();
   for (const span of spans) {
@@ -227,10 +203,7 @@ export interface TimelineAxis {
   readonly end: number;
 }
 
-/**
- * 這一輪自己的軸：從這一輪開始到結束。還在進行（或停在等人）的輪畫到 `now`；拿不到「現在」（還沒有 server 時鐘的樣本）時
- * 畫到這一輪已知的最後一個時刻。
- */
+/** 進行中的輪畫到 `now`；沒有 `now` 或收尾沒記輪尾時，畫到這一輪已知的最後一個時刻。 */
 export function timelineAxis(
   spans: readonly TimelineSpan[],
   turn: { readonly time: number; readonly endTime?: number | undefined; readonly running: boolean },
@@ -242,7 +215,7 @@ export function timelineAxis(
   return { start: turn.time, end: last === undefined ? known : Math.max(last, known) };
 }
 
-/** 段換成軸上的位置。還沒收的段畫到軸尾：進行中的輪就是現在，已經收尾的輪（行程死在中途）就是輪尾。 */
+/** 還沒收的段畫到軸尾。 */
 export function placeSpan(span: TimelineSpan, axis: TimelineAxis): PlacedSpan {
   const length = Math.max(axis.end - axis.start, 1);
   const open = span.end === undefined;
@@ -257,7 +230,6 @@ export function placeSpan(span: TimelineSpan, axis: TimelineAxis): PlacedSpan {
   };
 }
 
-/** 兩組段畫出來會一樣嗎：長度相同、逐段逐欄 `===`。 */
 export function sameSpans(a: readonly TimelineSpan[], b: readonly TimelineSpan[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;

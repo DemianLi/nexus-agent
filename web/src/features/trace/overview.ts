@@ -1,21 +1,3 @@
-/**
- * 觀測分頁最上方的會話總覽（[#3944](https://github.com/DemianLi/nexus-agent/issues/3944)）：整條對話的數字，不是各輪加總
- * （軌跡的每輪摘要最多推 200 輪，加總會漏）。
- *
- * | 數字 | 來源 |
- * | --- | --- |
- * | 輪數、模型呼叫次數、模型時間、工具時間 | 會話總帳 `session-stats`（`sessionStatsOf`） |
- * | 工具呼叫次數、核准等待 | `token-meter` 投影的會話總計（`TokenMeterView.session` 的 `toolCalls`、`waitMs`） |
- *
- * 口徑照兩份投影各自的說明（`@nexus/wire` 的 `WireSessionStats`、`TOKEN_METER_CALIBER`），畫面上的名字跟著口徑走，
- * 寫在 `docs/operations.md`〈成本與觀測分頁的口徑與限制〉。哪一份拿不到（舊 server、投影還沒推到、拋過、版本不認得），
- * 它負責的那幾項就缺席、不畫，不補 0。
- *
- * `token-meter` 這裡自己讀：成本分頁的 `tokenMeterOf` 在 `features/cost`，cost 已經依賴本切片，反過來就成環。
- *
- * @module
- */
-
 import { TOKEN_METER_PROJECTION, TOKEN_METER_VERSION, sessionStatsOf } from '@nexus/wire';
 import type { ConversationState } from '@nexus/wire';
 
@@ -33,7 +15,6 @@ export interface SessionOverview {
 const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
-/** `token-meter` 會話總計的兩格；投影沒有、拋過、版本不認得、或這兩格不是非負整數就是 `undefined`。 */
 function meterSession(
   projections: ConversationState['projections'],
 ): { readonly toolCalls: number; readonly waitMs: number } | undefined {
@@ -45,7 +26,7 @@ function meterSession(
   return isCount(toolCalls) && isCount(waitMs) ? { toolCalls, waitMs } : undefined;
 }
 
-/** 這條對話的總覽；兩份來源都拿不到就是 `undefined`（不畫總覽）。 */
+/** 哪一份投影拿不到，它負責的那幾項就缺席；兩份都拿不到是 `undefined`。 */
 export function sessionOverviewOf(
   projections: ConversationState['projections'],
 ): SessionOverview | undefined {
@@ -60,7 +41,6 @@ export function sessionOverviewOf(
   };
 }
 
-/** 兩份總覽畫出來會一樣嗎。 */
 export function sameOverview(a: SessionOverview | undefined, b: SessionOverview | undefined) {
   if (a === undefined || b === undefined) return a === b;
   return (

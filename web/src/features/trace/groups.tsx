@@ -23,7 +23,6 @@ import type { TimelineSpan } from '@/features/trace/timeline';
 
 export const TRACE_TIMELINE_LABEL = '執行時間線';
 
-/** 時間線預設展開的寬度：375 寬收起、768 以上展開。量的是視窗，拿不到媒體查詢（測試環境）就展開。 */
 const TIMELINE_OPEN_QUERY = '(min-width: 768px)';
 
 function timelineOpenByDefault(): boolean {
@@ -73,12 +72,9 @@ export function TurnGroup({
   const hiddenRows = Math.max(0, turn.rows.length - shown);
   const rows = hiddenRows === 0 ? turn.rows : turn.rows.slice(hiddenRows);
   const [timelineOpen, setTimelineOpen] = useState(timelineOpenByDefault);
-  // 點時間線的一段：先展開到那一列那一頁，畫出來之後才找元素、捲過去、亮一下（同「看這一輪」的兩段）。
-  // 列每一格串流都換，按下去那一刻才查，`onSpan` 的參照才穩，時間線的 `memo` 擋得住。
   const rowsRef = useRef(turn.rows);
   rowsRef.current = turn.rows;
   const list = useRef<HTMLOListElement>(null);
-  // 每按一次換一個物件：同一段再按一次也重新捲動、重新亮。
   const [goal, setGoal] = useState<{ readonly key: string } | undefined>(undefined);
   const onSpan = useCallback((span: TimelineSpan) => {
     const all = rowsRef.current;
