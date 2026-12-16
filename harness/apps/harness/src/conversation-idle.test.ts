@@ -310,6 +310,22 @@ describe('閒置條件：條件成立就不回報閒置（isIdle 逐條）', () 
     });
   });
 
+  it('每輪標籤有一次分類在飛（titleBusy 也看它）', async () => {
+    let busy = false;
+    const p = await conversation({}, (r) =>
+      r.extras.set('t1', {
+        attachTurnLabels: () => ({
+          detach: Object.assign(() => Promise.resolve(), { busy: () => busy }),
+          backfill: () => Promise.resolve({ labeled: 0, skipped: 0, failed: 0 }),
+        }),
+      }),
+    );
+    busy = true;
+    await expectBusyUntil(p, () => {
+      busy = false;
+    });
+  });
+
   it('斜線命令在跑（slashInFlight）', async () => {
     const p = await conversation();
     const slash = p.r.client.slashRun('t1', '/slow');

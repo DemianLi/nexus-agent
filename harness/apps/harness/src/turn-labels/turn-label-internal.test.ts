@@ -5,8 +5,16 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { foldTurn, loopbackRequest, useCleanup } from '../fixtures.js';
-import { BASE, JSON_HEADERS, openLine, PLAIN_SCRIPT, rig, T } from '../idle-eviction.fixture.js';
+import { foldTurn, loopbackRequest, until, useCleanup } from '../fixtures.js';
+import {
+  BASE,
+  gate,
+  JSON_HEADERS,
+  openLine,
+  PLAIN_SCRIPT,
+  rig,
+  T,
+} from '../idle-eviction.fixture.js';
 import type { Rig } from '../idle-eviction.fixture.js';
 import { internalThreadPath } from '../wire-handler.js';
 
@@ -87,6 +95,18 @@ describe('對話行程的 label-correct', () => {
       loopbackRequest(`${BASE}${internalThreadPath('t', 'label-correct')}`, { method: 'GET' }),
     );
     expect(get.status).toBe(405);
+    const getBackfill = await r.handler.handle(
+      loopbackRequest(`${BASE}${internalThreadPath('t', 'label-backfill')}`, { method: 'GET' }),
+    );
+    expect(getBackfill.status).toBe(405);
+    const postActivity = await r.handler.handle(
+      loopbackRequest(`${BASE}${internalThreadPath('t', 'activity')}`, {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ from: 0, to: 1 }),
+      }),
+    );
+    expect(postActivity.status).toBe(405);
     expect((await post(r, 'other', 'label-correct', { ...CORRECTION, turnSeq: 0 })).status).toBe(
       404,
     );
@@ -99,5 +119,52 @@ describe('對話行程的 label-correct', () => {
     await askOnce(r, 't');
     const response = await post(r, 't', 'label-backfill', { from: 0, to: Date.now() + 1 });
     expect(await response.json()).toEqual({ ok: false, error: 'unavailable' });
+  }, 60_000);
+
+  it('磁碟上找不到的 thread：thread_not_found，不當成載入失敗', async () => {
+    const r = rig({ boundThread: () => 't', storedAccess: async () => undefined });
+    defer(() => r.handler.close());
+    const response = await post(r, 't', 'label-correct', { ...CORRECTION, turnSeq: 0 });
+    expect(await response.json()).toEqual({ ok: false, error: 'thread_not_found' });
+    expect(r.warnings).toEqual([]);
+    expect(r.created).toEqual([]);
+  });
+
+  it('同一條 thread 兩次補標重疊：先做完的那次不撤，另一次還在用', async () => {
+    const r = rig({
+      boundThread: () => 't',
+      storedAccess: async (threadId) => (threadId === 't' ? { profile: 'full' } : undefined),
+    });
+    defer(() => r.handler.close());
+    const holds = [gate(), gate()];
+    let entered = 0;
+    r.extras.set('t', {
+      script: PLAIN_SCRIPT,
+      attachTurnLabels: () => ({
+        detach: Object.assign(() => Promise.resolve(), { busy: () => false }),
+        backfill: async () => {
+          const hold = holds[entered];
+          entered += 1;
+          await hold?.promise;
+          return { labeled: 1, skipped: 0, failed: 0 };
+        },
+      }),
+    });
+    await askOnce(r, 't');
+    r.advance(T);
+    await r.handler.sweepIdle();
+    expect(r.evicted).toEqual(['t']);
+    const first = post(r, 't', 'label-backfill', { from: 0, to: 1 });
+    const second = post(r, 't', 'label-backfill', { from: 0, to: 1 });
+    await until(() => entered === 2);
+    holds[0]?.open();
+    expect(await (await first).json()).toEqual({
+      ok: true,
+      counts: { labeled: 1, skipped: 0, failed: 0 },
+    });
+    expect(r.evicted).toEqual(['t']);
+    expect(r.handler.threadCount()).toBe(1);
+    holds[1]?.open();
+    expect((await (await second).json()) as unknown).toMatchObject({ ok: true });
   }, 60_000);
 });

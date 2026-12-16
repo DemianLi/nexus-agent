@@ -3,12 +3,12 @@
  * 一律用假模型，零外部連線。
  */
 
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
-import { SessionLog, toLoggedMessage } from '@nexus/core';
+import { noteStreamFailure, SessionLog, toLoggedMessage } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
@@ -405,6 +405,36 @@ describe('全機名額', () => {
     await slot.release();
   });
 
+  it('鎖檔內容讀不出活的 pid（壞掉、0）算空出來', async () => {
+    const home = temps.tempDir('nx-label-');
+    const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
+    await held.release();
+    for (const content of ['garbage', '0 zero']) {
+      await writeFile(join(home, TURN_LABEL_SLOTS_DIR, '0'), content);
+      const slot = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
+      await slot.release();
+    }
+  });
+
+  it('從死檔收回的名額真的占住：下一個排不到', async () => {
+    const home = temps.tempDir('nx-label-');
+    const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
+    await held.release();
+    await writeFile(join(home, TURN_LABEL_SLOTS_DIR, '0'), '2147483646 dead');
+    const slot = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
+    await expect(acquireLabelSlot(home, 1, AbortSignal.timeout(300))).rejects.toThrow();
+    await slot.release();
+  });
+
+  it('還名額只刪自己那一格：檔已經換成別人的就不動', async () => {
+    const home = temps.tempDir('nx-label-');
+    const slot = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
+    const path = join(home, TURN_LABEL_SLOTS_DIR, '0');
+    await writeFile(path, `${String(process.pid)} someone-else`);
+    await slot.release();
+    expect(await readFile(path, 'utf8')).toBe(`${String(process.pid)} someone-else`);
+  });
+
   it('滿了就等到時限拋出', async () => {
     const home = temps.tempDir('nx-label-');
     const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
@@ -425,5 +455,256 @@ describe('主題清單', () => {
       ok: false,
       current: { version: 2, topics: [{ id: 'a', label: '甲' }] },
     });
+  });
+});
+
+describe('輪的邊角', () => {
+  function goalStart(log: SessionLog): void {
+    log.append('turn/start', {
+      kind: 'goal',
+      text: '目標',
+      goalId: 'g1' as never,
+      revision: 1,
+      round: 1,
+    });
+  }
+  function say(log: SessionLog, text: string): void {
+    log.append('assistant/message', { message: toLoggedMessage(new AIMessage(text)) });
+  }
+
+  it('goal 輪不續跑停住的那一題，它的回覆也不算進回答', () => {
+    const log = new SessionLog('t');
+    const paused = log.append('turn/start', { kind: 'message', text: '要核准的' });
+    say(log, '先');
+    log.append('interrupt/raised', { interruptId: 'i1' });
+    log.append('turn/end', { reason: { kind: 'interrupted' } });
+    goalStart(log);
+    say(log, '目標的回覆');
+    log.append('turn/end', {});
+    log.append('turn/start', { kind: 'resume' });
+    say(log, '後');
+    const end = log.append('turn/end', {});
+    expect(labelableTurns(log.events)).toEqual([
+      expect.objectContaining({
+        turnSeq: paused.seq,
+        how: 'closed',
+        closedAt: end.seq,
+        answer: '先\n後',
+      }),
+    ]);
+  });
+
+  it('沒收尾就接上 goal 輪的那一題：goal 輪的回覆、中斷、收尾都不算它的，重啟時拋下', () => {
+    const log = new SessionLog('t');
+    const open = log.append('turn/start', { kind: 'message', text: '問' });
+    say(log, '答一半');
+    goalStart(log);
+    say(log, '目標的回覆');
+    log.append('interrupt/raised', { interruptId: 'i1' });
+    log.append('turn/end', {});
+    const seed = log.append('session/end-seed', {});
+    expect(labelableTurns(log.events)).toEqual([
+      expect.objectContaining({
+        turnSeq: open.seq,
+        how: 'abandoned',
+        closedAt: seed.seq,
+        answer: '答一半',
+      }),
+    ]);
+  });
+
+  it('沒有開著的題時續跑：不讀出題目，也不拋', () => {
+    const log = new SessionLog('t');
+    log.append('turn/start', { kind: 'resume' });
+    say(log, '續跑的回覆');
+    log.append('turn/end', {});
+    expect(labelableTurns(log.events)).toEqual([]);
+  });
+
+  it('沒有文字的回覆不留空行；中止、被擋、被中斷收尾的一題回答是空的', () => {
+    const log = new SessionLog('t');
+    log.append('turn/start', { kind: 'message', text: '問' });
+    say(log, '');
+    say(log, '答');
+    log.append('turn/end', {});
+    for (const reason of [
+      { kind: 'aborted', cause: { kind: 'user' } },
+      { kind: 'blocked' },
+      { kind: 'interrupted' },
+    ]) {
+      log.append('turn/start', { kind: 'message', text: reason.kind });
+      say(log, '寫了一半');
+      log.append('turn/end', { reason } as never);
+    }
+    expect(labelableTurns(log.events).map((turn) => turn.answer)).toEqual(['答', '', '', '']);
+  });
+
+  it('分段的回覆只取文字段，接起來', () => {
+    const log = new SessionLog('t');
+    log.append('turn/start', { kind: 'message', text: '問' });
+    const message = new AIMessage({
+      content: [
+        { type: 'text', text: '甲' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } },
+        { type: 'text', text: '乙' },
+      ],
+    });
+    log.append('assistant/message', { message: toLoggedMessage(message) });
+    log.append('turn/end', {});
+    expect(labelableTurns(log.events).map((turn) => turn.answer)).toEqual(['甲乙']);
+  });
+
+  it('截斷在每個長度上都截到最長、不留半個代理對', () => {
+    for (const answer of ['😀'.repeat(8), 'ab😀c😀😀d', 'abcdefgh', 'a😀b', 'aa😀😀']) {
+      const full = Buffer.byteLength(
+        frameTurn(DEFAULT_TURN_TOPICS, '問', answer, 1_000_000)!.content,
+      );
+      const empty = Buffer.byteLength(frameTurn(DEFAULT_TURN_TOPICS, '問', '', 1_000_000)!.content);
+      for (let max = empty; max < full; max += 1) {
+        const framed = frameTurn(DEFAULT_TURN_TOPICS, '問', answer, max)!;
+        const kept = (
+          JSON.parse(framed.content.slice(framed.content.indexOf('{'))) as { answer: string }
+        ).answer;
+        expect(Buffer.byteLength(framed.content), `${answer} @${String(max)}`).toBeLessThanOrEqual(
+          max,
+        );
+        expect(answer.startsWith(kept), `${answer} @${String(max)}`).toBe(true);
+        expect(framed.content).not.toMatch(/\\ud[89ab]/u);
+        const next = [...answer.slice(kept.length)][0]!;
+        const longer = frameTurn(DEFAULT_TURN_TOPICS, '問', kept + next, 1_000_000)!.content;
+        expect(Buffer.byteLength(longer), `${answer} @${String(max)}`).toBeGreaterThan(max);
+      }
+    }
+  });
+
+  it('模型輸出：沒有成對的大括號、status 不認得都拋', () => {
+    for (const text of ['沒有 JSON', '}', '} {']) {
+      expect(() => labelFromOutput(text, DEFAULT_TURN_TOPICS), text).toThrow('分類模型沒有回 JSON');
+    }
+    expect(() =>
+      labelFromOutput('{"topic":"general","status":"maybe"}', DEFAULT_TURN_TOPICS),
+    ).toThrow('分類模型回的 status 不認得：maybe');
+  });
+});
+
+describe('貼標的競態與失敗', () => {
+  it('goal 輪收尾不排分類：收尾那一刻就不忙', () => {
+    const t = setup(() => stop('{"topic":"general","status":"answered"}'));
+    const { log, attachment } = t.open();
+    log.append('turn/start', {
+      kind: 'goal',
+      text: '目標',
+      goalId: 'g1' as never,
+      revision: 1,
+      round: 1,
+    });
+    log.append('turn/end', {});
+    expect(attachment.detach.busy()).toBe(false);
+  });
+
+  it('等名額時被人工更正了：拿到名額也不送', async () => {
+    const t = setup(() => stop('{"topic":"general","status":"answered"}'), { maxConcurrent: 1 });
+    const held = await acquireLabelSlot(t.home, 1, AbortSignal.timeout(1000));
+    const { log, attachment } = t.open();
+    const start = ask(log, '問', '答');
+    await until(() => attachment.detach.busy());
+    log.append('turn/label-correction', {
+      turnSeq: start.seq,
+      topic: 'general',
+      status: 'answered',
+      by: 'admin',
+    } as never);
+    await held.release();
+    await until(() => !attachment.detach.busy());
+    expect(t.calls).toEqual([]);
+    expect(ofType(log.events, 'turn/label-request')).toEqual([]);
+  });
+
+  it('模型在飛時被人工更正了：回來的標籤不寫', async () => {
+    let answer: () => void = () => undefined;
+    const t = setup(
+      () =>
+        new Promise<AIMessage>((resolve) => {
+          answer = () => void resolve(stop('{"topic":"procedure","status":"answered"}'));
+        }),
+    );
+    const { log, attachment, warnings } = t.open();
+    const start = ask(log, '問', '答');
+    await until(() => t.calls.length === 1);
+    log.append('turn/label-correction', {
+      turnSeq: start.seq,
+      topic: 'general',
+      status: 'answered',
+      by: 'admin',
+    } as never);
+    answer();
+    await until(() => !attachment.detach.busy());
+    expect(ofType(log.events, 'turn/label')).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('拆掉時正在排名額或等模型：不講話', async () => {
+    for (const phase of ['queue', 'model'] as const) {
+      const t = setup(hang, { maxConcurrent: 1 });
+      const held =
+        phase === 'queue'
+          ? await acquireLabelSlot(t.home, 1, AbortSignal.timeout(5000))
+          : undefined;
+      const { log, attachment, warnings } = t.open();
+      ask(log, '問', '答');
+      if (phase === 'model') await until(() => t.calls.length === 1);
+      else await until(() => attachment.detach.busy());
+      await settle();
+      await attachment.detach();
+      await held?.release();
+      expect(warnings, phase).toEqual([]);
+    }
+  });
+
+  it('要求呼叫工具的回覆不收', async () => {
+    const t = setup(() =>
+      Promise.resolve(
+        new AIMessage({
+          content: '{"topic":"general","status":"answered"}',
+          tool_calls: [{ id: 'c1', name: 'search', args: {} }],
+          response_metadata: { finish_reason: 'stop' },
+        }),
+      ),
+    );
+    const { log, warnings } = t.open();
+    ask(log, '問', '答');
+    await until(() => warnings.length === 1);
+    expect(warnings[0]).toContain('分類模型要求呼叫工具，只收文字');
+    expect(ofType(log.events, 'turn/label')).toEqual([]);
+  });
+
+  it('給了重試政策：回報過可重試的失敗就重打', async () => {
+    let attempts = 0;
+    const fake = fakeModel(() => {
+      attempts += 1;
+      if (attempts === 1) {
+        noteStreamFailure({ code: 'SERVER', status: 500 });
+        return Promise.reject(new Error('500'));
+      }
+      return stop('{"topic":"general","status":"answered"}');
+    });
+    const log = new SessionLog('t');
+    const warnings: string[] = [];
+    attachTurnLabels(
+      {
+        model: fake.model,
+        route: ROUTE,
+        config: turnLabelLlmConfigSchema.parse({}),
+        maxTokens: 64,
+        home: temps.tempDir('nx-label-'),
+        retry: { maxRetries: 1, initialDelayMs: 1, maxDelayMs: 1, jitterRatio: 0 },
+      },
+      log,
+      (message) => void warnings.push(message),
+    );
+    ask(log, '問', '答');
+    await until(() => ofType(log.events, 'turn/label').length === 1);
+    expect(attempts).toBe(2);
+    expect(warnings).toEqual([]);
   });
 });

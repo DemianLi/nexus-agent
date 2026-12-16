@@ -950,10 +950,10 @@ export async function createCliAgent(
     readonly threadTitleLlm?: ThreadTitleLlmConfig;
     readonly threadTitle?: ThreadTitleConfig;
     /**
-     * 每輪標籤（`turn-label-llm` 那一列，#3950）要的 home：主題清單與全機名額都在它底下。**只有 serve 傳**；省略就不掛
-     * （CLI 一次一人，沒有要統計的部署）。`config` 省略時從 `plugins` 解，理由同 {@link threadTitleLlm}。
+     * 每輪標籤（`turn-label-llm` 那一列，#3950）要的 home 與那一列的設定：主題清單與全機名額都在 home 底下，設定在起動期解一次，理由同 {@link threadTitleLlm}。
+     * **只有 serve 傳**；省略就不掛（CLI 一次一人，沒有要統計的部署）。
      */
-    readonly turnLabels?: { readonly home: string; readonly config?: TurnLabelLlmConfig };
+    readonly turnLabels?: { readonly home: string; readonly config: TurnLabelLlmConfig };
     /**
      * `plugins` 裡**哪幾個條目可以少掛**，原樣交給
      * `createNexusAgent`：這幾個條目組裝時自己的失敗只讓它掉，掉了哪幾個從回傳的 `dropped` 讀。兩條產品路徑拿
@@ -1157,7 +1157,7 @@ export async function createCliAgent(
       ? turnLabelLlmFor(
           liveSource,
           liveModel,
-          turnLabels.config ?? startupSetting(plugins, turnLabelLlmPlugin),
+          turnLabels.config,
           turnLabels.home,
           invocation.credentials,
         )

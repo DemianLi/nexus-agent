@@ -1269,6 +1269,40 @@ describe('前台把每輪標籤的更正與補標交給對話行程（#3950）',
     expect(modes).toEqual(['run', 'run']);
   });
 
+  it('回的不是 2xx 時，本文看起來像成功也不算', async () => {
+    const upstream = await conversation((_request, response) => {
+      response.writeHead(500, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          ok: true,
+          label: { turnSeq: 3, topic: 'policy', status: 'answered', topicsVersion: 1 },
+        }),
+      );
+    });
+    const { handler } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never);
+    expect(await handler.turnLabels.correct('t1', INPUT)).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+  });
+
+  it('更正有 60 秒的時限，補標不設', async () => {
+    const upstream = await conversation((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ ok: false, error: 'turn_not_found' }));
+    });
+    const { handler } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never);
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      await handler.turnLabels.backfill('t1', 0, 1);
+      expect(timeout).not.toHaveBeenCalled();
+      await handler.turnLabels.correct('t1', INPUT);
+      expect(timeout.mock.calls).toEqual([[60_000]]);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it('對話行程回錯誤碼或讀不懂的本文：一律 unavailable，不拋', async () => {
     let reply: 'error' | 'garbage' = 'error';
     const upstream = await conversation((_request, response) => {

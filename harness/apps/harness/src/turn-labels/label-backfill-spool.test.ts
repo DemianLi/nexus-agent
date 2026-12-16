@@ -2,13 +2,13 @@
  * 補標的交件匣與命令列（#3950）：命令列只交件與等結果，讀日誌、送分類、寫標籤都在 serve 裡；serve 不在時命令列拒絕。
  */
 
-import { readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { AIMessage } from '@langchain/core/messages';
 import { SessionLog, toLoggedMessage } from '@nexus/core';
 import type { SessionEvent, SessionStore } from '@nexus/core';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { AccountAuditRecord } from '../accounts/account-audit.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
@@ -140,18 +140,20 @@ describe('parseBackfillRequest', () => {
     expect(parseBackfillRequest({ from: 1, to: 2 })).toBeUndefined();
     expect(parseBackfillRequest({ from: 1.5, to: 2, dryRun: true })).toBeUndefined();
     expect(parseBackfillRequest('x')).toBeUndefined();
+    expect(parseBackfillRequest(null)).toBeUndefined();
+    expect(parseBackfillRequest({ from: 1, to: '2', dryRun: false })).toBeUndefined();
   });
 });
 
 describe('交件匣與命令列', () => {
-  function serve(home: string) {
+  function serve(home: string, override: { store?: SessionStore; writer?: TurnLabelWriter } = {}) {
     const calls: string[] = [];
     const audits: AccountAuditRecord[] = [];
     const warnings: string[] = [];
     const stop = startBackfillSpool({
       home,
-      store: STORE,
-      writer: fakeWriter(calls),
+      store: override.store ?? STORE,
+      writer: override.writer ?? fakeWriter(calls),
       audit: {
         record: async (entry) => void audits.push(entry),
         close: async () => undefined,
@@ -258,8 +260,116 @@ describe('交件匣與命令列', () => {
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
     expect((await readdir(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
+    expect(JSON.parse(await readFile(join(dir, 'x.result.json'), 'utf8'))).toEqual({
+      error: '請求的形狀不對',
+    });
     expect(s.calls).toEqual([]);
     expect(s.audits).toEqual([]);
+  });
+
+  it('serve 那邊做不了（會話根列不出來）：不記稽核，命令列回 1', async () => {
+    const home = tempDir('nx-backfill-');
+    const broken = {
+      list: () => Promise.reject(new Error('磁碟壞了')),
+    } as unknown as SessionStore;
+    const s = serve(home, { store: broken });
+    await alive(home);
+    const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
+    expect(run.code).toBe(1);
+    expect(run.err.join('\n')).toContain('serve 做不了這份補標：Error: 磁碟壞了');
+    expect(s.audits).toEqual([]);
+  });
+
+  it('一次只做一份；停下之後手上那份做完就不再撿下一份', async () => {
+    const home = tempDir('nx-backfill-');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let running = 0;
+    let peak = 0;
+    const writer: TurnLabelWriter = {
+      correct: () => Promise.reject(new Error('不該更正')),
+      backfill: async () => {
+        running += 1;
+        peak = Math.max(peak, running);
+        await held;
+        running -= 1;
+        return { ok: true, counts: { labeled: 1, skipped: 0, failed: 0 } };
+      },
+    };
+    const store = fakeStore({ a: { events: threadEvents([100]) } });
+    // 兩份都在收件前放好：第一輪掃描就看得到兩份。
+    const dir = join(home, LABEL_BACKFILL_DIR);
+    await mkdir(dir, { recursive: true });
+    const body = JSON.stringify({ from: 0, to: 1000, dryRun: false });
+    await writeFile(join(dir, 'a.request.json'), body);
+    await writeFile(join(dir, 'b.request.json'), body);
+    const s = serve(home, { store, writer });
+    const end = Date.now() + 5000;
+    while (running === 0 && Date.now() < end) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS * 5));
+    expect(peak).toBe(1);
+    expect((await readdir(dir)).filter((name) => name.startsWith('b.'))).toEqual([
+      'b.request.json',
+    ]);
+    const stopped = s.stop();
+    release();
+    await stopped;
+    expect((await readdir(dir)).sort()).toEqual(['a.result.json', 'b.request.json']);
+  });
+
+  it('心跳照 pollMs 重寫', async () => {
+    const home = tempDir('nx-backfill-');
+    serve(home);
+    await alive(home);
+    await unlink(join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE));
+    const end = Date.now() + 1000;
+    await alive(home);
+    expect(Date.now()).toBeLessThan(end);
+  });
+
+  it('不給 pollMs 時每 2 秒掃一次', async () => {
+    const interval = vi.spyOn(globalThis, 'setInterval');
+    try {
+      const stop = startBackfillSpool({
+        home: tempDir('nx-backfill-'),
+        store: STORE,
+        writer: fakeWriter([]),
+        audit: { record: async () => undefined, close: async () => undefined },
+        warn: () => undefined,
+      });
+      await stop();
+      expect(interval.mock.calls.map((call) => call[1])).toEqual([2000]);
+    } finally {
+      interval.mockRestore();
+    }
+  });
+
+  it('命令列不給 env、printer、pollMs 時用行程的環境與預設值', async () => {
+    const home = tempDir('nx-backfill-');
+    serve(home);
+    await alive(home);
+    vi.stubEnv(HARNESS_HOME_ENV, home);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const code = await runLabelBackfillCli({
+        argv: [
+          '--from',
+          '1970-01-01T00:00:00.100Z',
+          '--to',
+          '1970-01-01T00:00:00.300Z',
+          '--dry-run',
+        ],
+      });
+      expect(code).toBe(0);
+      expect(log.mock.calls).toEqual([['試算：1 條 thread、2 個分類請求要送（沒有送）。']]);
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 
   it('停止收件會撤掉心跳', async () => {
@@ -288,6 +398,26 @@ describe('命令列的參數', () => {
     expect(await code(['--from', '2026-12-01', '--to', '2026-12-02', '--bogus'])).toBe(2);
   });
 
+  it('用法錯的訊息說哪裡錯', async () => {
+    const run = async (argv: string[]): Promise<string[]> => {
+      const err: string[] = [];
+      await runLabelBackfillCli({
+        argv,
+        env: { [HARNESS_HOME_ENV]: tempDir('nx-backfill-') },
+        printer: { log: () => undefined, error: (line) => void err.push(line) },
+      });
+      return err;
+    };
+    expect(await run(['--to', '2026-12-01'])).toEqual(['要給 --from 與 --to。']);
+    const bogus = await run(['--from', '2026-12-01', '--to', '2026-12-02', '--bogus']);
+    expect(bogus).toHaveLength(1);
+    expect(bogus[0]).toMatch(/^Unknown option '--bogus'/u);
+  });
+
+  it('匯入這支檔不會自己跑起來', () => {
+    expect(process.exitCode ?? 0).toBe(0);
+  });
+
   it('--help、--version 退出碼 0', async () => {
     expect(await code(['--help'])).toBe(0);
     expect(await code(['--version'])).toBe(0);
@@ -297,5 +427,7 @@ describe('命令列的參數', () => {
     expect(parseInstant('2026-12-01', '--from')).toBe(Date.UTC(2026, 11, 1));
     expect(parseInstant('2026-12-01T08:00:00+08:00', '--from')).toBe(Date.UTC(2026, 11, 1));
     expect(() => parseInstant('12/01/2026', '--from')).toThrow('--from 不是 ISO 8601');
+    expect(() => parseInstant('2026-13-45', '--from')).toThrow('--from 不是 ISO 8601');
+    expect(() => parseInstant('on 2026-12-01', '--to')).toThrow('--to 不是 ISO 8601');
   });
 });

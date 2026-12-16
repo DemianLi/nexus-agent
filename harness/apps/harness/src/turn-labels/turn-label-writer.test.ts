@@ -221,6 +221,139 @@ describe('內部路由的本文', () => {
   });
 });
 
+describe('寫者與本文的邊角', () => {
+  const base = { turnSeq: 3, topicsVersion: 1, by: 'dev' };
+
+  it('只給主題：答了沒取現在的標籤；還沒有標籤就 label_missing', () => {
+    const { log, turnSeq } = logWithQuestion();
+    expect(applyCorrection(log, { turnSeq, topic: 'policy', topicsVersion: 1, by: 'd' })).toEqual({
+      ok: false,
+      error: 'label_missing',
+    });
+    label(log, turnSeq);
+    expect(
+      applyCorrection(log, { turnSeq, topic: 'policy', topicsVersion: 1, by: 'd' }),
+    ).toStrictEqual({
+      ok: true,
+      label: { turnSeq, topic: 'policy', status: 'answered', topicsVersion: 1 },
+    });
+  });
+
+  it('目標續跑的 turn/start 不算一題', () => {
+    const log = new SessionLog('t');
+    const start = log.append('turn/start', { kind: 'goal' } as never);
+    log.append('turn/end', {});
+    expect(
+      applyCorrection(log, {
+        turnSeq: start.seq,
+        topic: 'policy',
+        status: 'answered',
+        topicsVersion: 1,
+        by: 'd',
+      }),
+    ).toEqual({ ok: false, error: 'turn_not_found' });
+  });
+
+  it('同一個 seq 帶 kind 的別種事件不算一題', () => {
+    const events = [{ seq: 0, type: 'turn/end', data: { kind: 'message' } }];
+    const log = { events, append: () => undefined } as unknown as SessionLog;
+    expect(
+      applyCorrection(log, {
+        turnSeq: 0,
+        topic: 'p',
+        status: 'answered',
+        topicsVersion: 1,
+        by: 'd',
+      }),
+    ).toEqual({ ok: false, error: 'turn_not_found' });
+  });
+
+  it('人工更正之後模型再貼一次：現在的標籤仍是更正那筆', () => {
+    const { log, turnSeq } = logWithQuestion();
+    label(log, turnSeq);
+    applyCorrection(log, {
+      turnSeq,
+      topic: 'policy',
+      status: 'unanswered',
+      topicsVersion: 1,
+      by: 'd',
+    });
+    label(log, turnSeq);
+    expect(effectiveTurnLabels(log.events).get(turnSeq)).toEqual({
+      turnSeq,
+      topic: 'policy',
+      status: 'unanswered',
+      topicsVersion: 1,
+      source: 'correction',
+    });
+  });
+
+  it('補標載不到：thread_not_found', async () => {
+    const writer = createLocalTurnLabelWriter(async () => undefined);
+    expect(await writer.backfill('nope', 0, 1)).toEqual({ ok: false, error: 'thread_not_found' });
+  });
+
+  it('更正本文：數字要真的是整數、字串要真的是字串；只帶給了的那一格', () => {
+    for (const bad of [
+      { ...base, turnSeq: '3', status: 'answered' },
+      { ...base, turnSeq: 1.5, status: 'answered' },
+      { ...base, topicsVersion: '2', status: 'answered' },
+      { ...base, by: 5, status: 'answered' },
+      { ...base, topic: 5 },
+    ]) {
+      expect(parseCorrectionInput(bad)).toBeUndefined();
+    }
+    expect(Object.keys(parseCorrectionInput({ ...base, status: 'answered' }) ?? {})).toStrictEqual([
+      'turnSeq',
+      'topicsVersion',
+      'by',
+      'status',
+    ]);
+    expect(Object.keys(parseCorrectionInput({ ...base, topic: 'x' }) ?? {})).toStrictEqual([
+      'turnSeq',
+      'topicsVersion',
+      'by',
+      'topic',
+    ]);
+  });
+
+  it('補標本文：null 與不是整數的 to 都不收', () => {
+    expect(parseBackfillInput(null)).toBeUndefined();
+    expect(parseBackfillInput({ from: 1, to: '2' })).toBeUndefined();
+    expect(parseBackfillInput({ from: 1, to: 2.5 })).toBeUndefined();
+  });
+
+  it('更正的回答：ok 且帶標籤才算寫下', () => {
+    const value = { turnSeq: 3, topic: 'p', status: 'answered', topicsVersion: 1 };
+    expect(parseCorrectResult({ ok: true, label: value })).toEqual({ ok: true, label: value });
+    for (const bad of [
+      { ok: 'true', label: value },
+      { ok: true },
+      { ok: true, label: null },
+      { ok: true, label: 'x' },
+    ]) {
+      expect(parseCorrectResult(bad)).toEqual({ ok: false, error: 'unavailable' });
+    }
+  });
+
+  it('補標的回答：ok 且三個數都在才算做完', () => {
+    const counts = { labeled: 1, skipped: 2, failed: 3 };
+    for (const bad of [
+      { ok: false, counts },
+      { ok: true, counts: { ...counts, labeled: '1' } },
+      { ok: true, counts: { ...counts, skipped: '2' } },
+      { ok: true, counts: { ...counts, failed: '3' } },
+      { ok: true },
+    ]) {
+      expect(parseBackfillResult(bad)).toEqual({ ok: false, error: 'unavailable' });
+    }
+    expect(parseBackfillResult({ ok: false, error: 'thread_not_found' })).toEqual({
+      ok: false,
+      error: 'thread_not_found',
+    });
+  });
+});
+
 describe('讀盤的關係檢查：標籤的 turnSeq 要指到更早的一顆人話', () => {
   const question = { type: 'turn/start', seq: 0, time: 1, data: { kind: 'message', text: '嗨' } };
   const end = { type: 'turn/end', seq: 1, time: 1, data: {} };

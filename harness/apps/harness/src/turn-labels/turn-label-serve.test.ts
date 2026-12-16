@@ -9,7 +9,8 @@
  */
 
 import type { ServerResponse } from 'node:http';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +28,7 @@ import type { RunningServe } from '../serve-run.js';
 import { LABEL_BACKFILL_DIR } from './label-backfill-spool.js';
 import { labelSystemPrompt } from './turn-label-llm.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
+import { OWNER_PRINCIPAL } from '../wire-principal.js';
 
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
 const MODEL = 'model-a';
@@ -166,10 +168,11 @@ describe('serve --live 的每輪標籤', () => {
     vi.unstubAllEnvs();
   });
 
-  async function boot(labels: boolean) {
+  async function boot(labels: boolean, live = true) {
     endpoint = await startEndpoint();
+    const patch = await patchFor(endpoint.baseUrl, labels);
     running = (await runServe({
-      argv: ['--port', '0', '--live', '--patch', await patchFor(endpoint.baseUrl, labels)],
+      argv: ['--port', '0', ...(live ? ['--live'] : []), '--patch', patch],
       log: bodyLog(logged),
       env: {},
     })) as RunningServe;
@@ -311,6 +314,29 @@ describe('serve --live 的每輪標籤', () => {
     expect(again).toEqual(['補標：0 條 thread、0 題；貼上 0、跳過 0、失敗 0。']);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(await logLines(home)).toHaveLength(before);
+  }, 60_000);
+
+  it('那一列開著但沒帶 --live：沒有分類模型，也不收補標的件', async () => {
+    const { home } = await boot(true, false);
+    expect(await readdir(home)).not.toContain(LABEL_BACKFILL_DIR);
+  }, 60_000);
+
+  it('per-thread 的對話行程：那一列開著也不收補標的件（只有前台收）', async () => {
+    endpoint = await startEndpoint();
+    const socketDir = await mkdtemp(join(tmpdir(), 'nx-'));
+    running = (await runServe({
+      argv: ['--live', '--patch', await patchFor(endpoint.baseUrl, true)],
+      log: bodyLog(logged),
+      env: {},
+      conversation: {
+        socketPath: join(socketDir, 's'),
+        auth: { authenticate: () => OWNER_PRINCIPAL },
+        boundThread: () => undefined,
+        onTurn: () => undefined,
+      },
+    })) as RunningServe;
+    // 對話行程沒寫東西時 home 還不存在：沒有目錄也就沒有收件匣。
+    expect(await readdir(running.home).catch(() => [])).not.toContain(LABEL_BACKFILL_DIR);
   }, 60_000);
 
   it('出廠（那一列關著）：不送分類請求、不貼標籤', async () => {

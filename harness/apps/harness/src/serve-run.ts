@@ -2490,35 +2490,34 @@ async function startServer(
           });
     servedHandler = served;
     // 每輪標籤的管理路由（#3950）：跟帳號管理一樣只在有帳號的前台，寫日誌交給 `served.turnLabels`（per-thread 時轉給對話行程）。
-    const turnLabelRoutes =
-      listening.kind === 'front' && accountAudit !== undefined
-        ? createTurnLabelRoutes({
-            authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
-            topics: createTurnTopicStore(resolveHarnessHome(env)),
-            writer: served.turnLabels,
-            access: (threadId) => served.threadAccess(threadId),
-            roleOf: (accountId) => listening.accounts.store.get(accountId)?.role,
-            audit: accountAudit,
-            trustedHosts: invocation.trustedHosts,
-            ...(invocation.host !== undefined && { bindHost: invocation.host }),
-            ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
-            warn,
-          })
-        : undefined;
-    if (
-      turnLabelRoutes !== undefined &&
-      accountAudit !== undefined &&
-      sessionStore !== undefined &&
-      invocation.live &&
-      startupEntryMounted(plugins, turnLabelLlmPlugin)
-    ) {
-      stopBackfillSpool = startBackfillSpool({
-        home: resolveHarnessHome(env),
-        store: sessionStore,
+    let turnLabelRoutes: TurnLabelRoutes | undefined;
+    if (listening.kind === 'front' && accountAudit !== undefined) {
+      turnLabelRoutes = createTurnLabelRoutes({
+        authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
+        topics: createTurnTopicStore(resolveHarnessHome(env)),
         writer: served.turnLabels,
+        access: (threadId) => served.threadAccess(threadId),
+        roleOf: (accountId) => listening.accounts.store.get(accountId)?.role,
         audit: accountAudit,
+        trustedHosts: invocation.trustedHosts,
+        ...(invocation.host !== undefined && { bindHost: invocation.host }),
+        ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
         warn,
       });
+      // 補標的收件匣：只有真的會貼標的前台收，命令列看它的心跳判斷有沒有人在收。
+      if (
+        sessionStore !== undefined &&
+        invocation.live &&
+        startupEntryMounted(plugins, turnLabelLlmPlugin)
+      ) {
+        stopBackfillSpool = startBackfillSpool({
+          home: resolveHarnessHome(env),
+          store: sessionStore,
+          writer: served.turnLabels,
+          audit: accountAudit,
+          warn,
+        });
+      }
     }
     const started = await startWireServer({
       ...(listening.kind === 'front'

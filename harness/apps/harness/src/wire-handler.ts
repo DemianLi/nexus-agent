@@ -5594,7 +5594,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     if (access === undefined) return undefined;
     // 為了更正或補標才載進來的，用完而且閒著就當場撤出，不等閒置逐出：補標一次走過很多條，不撤會把 `maxThreads` 的名額占滿。
-    const wasLive = threads.has(threadId) || ready.has(threadId);
+    const wasLive = threads.has(threadId);
     httpInFlight.set(threadId, (httpInFlight.get(threadId) ?? 0) + 1);
     touchThread(threadId);
     let released = false;

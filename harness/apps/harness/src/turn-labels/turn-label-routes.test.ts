@@ -7,7 +7,7 @@ import type { ThreadOwner } from '../embed/thread-owner.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import type { AccountPrincipal } from '../wire-principal.js';
 import { createTurnTopicStore, DEFAULT_TURN_TOPICS } from './topic-list.js';
-import { createTurnLabelRoutes, mayCorrectThread } from './turn-label-routes.js';
+import { createTurnLabelRoutes, isTurnLabelPath, mayCorrectThread } from './turn-label-routes.js';
 import type { TurnLabelCorrectionInput, TurnLabelWriter } from './turn-label-writer.js';
 
 const { tempDir } = useTempDirs();
@@ -37,7 +37,13 @@ function principal(who: string): AccountPrincipal {
   return { kind: 'account', accountId: who, role, loginId: `login-${who}` };
 }
 
-function setup(options: { auditFails?: boolean; writer?: Partial<TurnLabelWriter> } = {}) {
+function setup(
+  options: {
+    auditFails?: boolean;
+    onAudit?: () => Promise<void>;
+    writer?: Partial<TurnLabelWriter>;
+  } = {},
+) {
   const home = tempDir('nexus-turn-label-routes-');
   const audits: AccountAuditRecord[] = [];
   const corrections: { threadId: string; input: TurnLabelCorrectionInput }[] = [];
@@ -77,6 +83,7 @@ function setup(options: { auditFails?: boolean; writer?: Partial<TurnLabelWriter
         order.push('audit');
         if (options.auditFails === true) throw new Error('磁碟滿了');
         audits.push(entry);
+        await options.onAudit?.();
       },
       close: async () => undefined,
     },
@@ -84,7 +91,7 @@ function setup(options: { auditFails?: boolean; writer?: Partial<TurnLabelWriter
   const call = (
     who: string | undefined,
     path: string,
-    init: { method?: string; body?: unknown } = {},
+    init: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
   ): Promise<Response> => {
     const method = init.method ?? 'POST';
     return routes.handle(
@@ -94,8 +101,12 @@ function setup(options: { auditFails?: boolean; writer?: Partial<TurnLabelWriter
           host: HOST,
           'content-type': 'application/json',
           ...(who !== undefined && { 'x-who': who }),
+          ...init.headers,
         },
-        ...(method !== 'GET' && { body: JSON.stringify(init.body ?? {}) }),
+        ...(method !== 'GET' &&
+          method !== 'HEAD' && {
+            body: typeof init.body === 'string' ? init.body : JSON.stringify(init.body ?? {}),
+          }),
       }),
     );
   };
@@ -308,5 +319,146 @@ describe('主題清單的路由', () => {
   it('一般使用者讀也不行（403）', async () => {
     const rig = setup();
     expect((await rig.call('alice', TURN_TOPICS_PATH, { method: 'GET' })).status).toBe(403);
+  });
+});
+
+describe('路由的門與本文', () => {
+  it('只認這兩支路徑', () => {
+    expect(isTurnLabelPath(TURN_TOPICS_PATH)).toBe(true);
+    expect(isTurnLabelPath(TURN_LABEL_CORRECTIONS_PATH)).toBe(true);
+    expect(isTurnLabelPath('/admin/turn-topics/x')).toBe(false);
+    expect(isTurnLabelPath('/admin/accounts')).toBe(false);
+  });
+
+  it('不是本機來源的請求：403，不認人、不記稽核', async () => {
+    const rig = setup();
+    const untrusted: Record<string, string>[] = [
+      { origin: 'http://evil.example' },
+      { 'sec-fetch-site': 'cross-site' },
+      { host: 'evil.example' },
+    ];
+    for (const headers of untrusted) {
+      const response = await rig.call('dev', TURN_LABEL_CORRECTIONS_PATH, {
+        body: { threadId: 'of-alice', turnSeq: 3, status: 'unanswered' },
+        headers,
+      });
+      expect(response.status).toBe(403);
+      expect(await response.text()).toBe('untrusted host or origin');
+    }
+    expect(rig.audits).toEqual([]);
+    expect(rig.corrections).toEqual([]);
+  });
+
+  it('不是 JSON 的本文：兩支都 415，讀清單也一樣', async () => {
+    const rig = setup();
+    const headers = { 'content-type': 'text/plain' };
+    for (const response of [
+      await rig.call('dev', TURN_LABEL_CORRECTIONS_PATH, { body: '{}', headers }),
+      await rig.call('dev', TURN_TOPICS_PATH, { method: 'PUT', body: '{}', headers }),
+      await rig.call('dev', TURN_TOPICS_PATH, { method: 'GET', headers }),
+    ]) {
+      expect(response.status).toBe(415);
+      expect(await response.text()).toBe('content type must be application/json');
+    }
+    expect(rig.audits).toEqual([]);
+  });
+
+  it('讀不了的本文：400 帶原因', async () => {
+    const rig = setup();
+    const response = await rig.call('dev', TURN_LABEL_CORRECTIONS_PATH, { body: '[1]' });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'invalid', message: '本文讀不了：body_shape' });
+  });
+
+  it('本文不合宣告：訊息指出哪一格；多出的格不帶前綴', async () => {
+    const rig = setup();
+    const field = await rig.correct('dev', 'of-alice', { turnSeq: 'x' });
+    expect(field.status).toBe(400);
+    expect(((await field.json()) as { message: string }).message).toMatch(/^turnSeq：/u);
+    const extra = await rig.correct('dev', 'of-alice', { extra: 1 });
+    const message = ((await extra.json()) as { message: string }).message;
+    expect(message).not.toMatch(/：/u);
+    expect(message).toMatch(/extra/u);
+  });
+
+  it('改清單的本文不合宣告：400，不記稽核、清單不變', async () => {
+    const rig = setup();
+    const response = await rig.call('dev', TURN_TOPICS_PATH, {
+      method: 'PUT',
+      body: { ifVersion: DEFAULT_TURN_TOPICS.version, topics: 'x' },
+    });
+    expect(response.status).toBe(400);
+    expect(rig.audits).toEqual([]);
+    expect(await rig.topics.read()).toEqual(DEFAULT_TURN_TOPICS);
+  });
+
+  it('稽核記完、寫之前清單被別人改了：409 帶現在那一份', async () => {
+    const late: { topics?: ReturnType<typeof createTurnTopicStore> } = {};
+    const rig = setup({
+      onAudit: async () => {
+        await late.topics?.write(DEFAULT_TURN_TOPICS.version, [{ id: 'race', label: '搶先' }]);
+      },
+    });
+    late.topics = rig.topics;
+    const response = await rig.call('dev', TURN_TOPICS_PATH, {
+      method: 'PUT',
+      body: { ifVersion: DEFAULT_TURN_TOPICS.version, topics: [{ id: 'leave', label: '請假' }] },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: 'version_conflict',
+      current: {
+        version: DEFAULT_TURN_TOPICS.version + 1,
+        topics: [{ id: 'race', label: '搶先' }],
+      },
+    });
+  });
+
+  it('清單那支別的方法 405、別的路徑 404', async () => {
+    const rig = setup();
+    const post = await rig.call('dev', TURN_TOPICS_PATH, { method: 'POST' });
+    expect(post.status).toBe(405);
+    expect(post.headers.get('allow')).toBe('GET, PUT');
+    const other = await rig.call('dev', '/admin/turn-nope', {
+      body: { threadId: 'of-alice', turnSeq: 3, status: 'unanswered' },
+    });
+    expect(other.status).toBe(404);
+    expect(rig.corrections).toEqual([]);
+  });
+
+  it('只給一格：稽核與交給寫者的都只帶那一格', async () => {
+    const rig = setup();
+    expect((await rig.correct('dev', 'of-alice')).status).toBe(200);
+    expect(
+      (await rig.correct('dev', 'of-alice', { status: undefined, topic: 'policy' })).status,
+    ).toBe(200);
+    expect(rig.audits.map((entry) => Object.keys(entry))).toStrictEqual([
+      ['event', 'threadId', 'turnSeq', 'status', 'by', 'byLoginId'],
+      ['event', 'threadId', 'turnSeq', 'topic', 'by', 'byLoginId'],
+    ]);
+    expect(rig.corrections.map(({ input }) => Object.keys(input))).toStrictEqual([
+      ['turnSeq', 'topicsVersion', 'by', 'status'],
+      ['turnSeq', 'topicsVersion', 'by', 'topic'],
+    ]);
+  });
+
+  it('主題與答了沒都沒給：400，不記稽核', async () => {
+    const rig = setup();
+    const response = await rig.correct('dev', 'of-alice', { status: undefined });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: 'invalid',
+      message: 'topic 與 status 至少給一格',
+    });
+    expect(rig.audits).toEqual([]);
+  });
+
+  it('寫者交不過去的 503 說不確定有沒有改', async () => {
+    const rig = setup({ writer: { correct: async () => ({ ok: false, error: 'unavailable' }) } });
+    const response = await rig.correct('dev', 'of-alice');
+    expect(await response.json()).toEqual({
+      error: 'unavailable',
+      message: '交不到這條 thread 的寫入方，或讀不懂它的回答；不確定有沒有改，重新讀過再試',
+    });
   });
 });
