@@ -145,6 +145,21 @@ describe('RatingsController：寫的時候被業務層拒絕', () => {
     expect(ratings.view.items.get('m1')).toEqual(ITEM);
   });
 
+  it('評分回 version_conflict：換成伺服器現在那一筆，講衝突', async () => {
+    const { ratings } = controller({
+      put: async () => ({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'version_conflict', current: NEWER } },
+      }),
+    });
+    await ratings.ensure();
+    expect(await ratings.rate('m1', 'negative')).toEqual({
+      ok: false,
+      failure: FEEDBACK_COPY.conflict,
+    });
+    expect(ratings.view.items.get('m1')).toEqual(NEWER);
+  });
+
   it('收回回 version_conflict：換成伺服器現在那一筆，講衝突', async () => {
     const { ratings } = controller({
       delete: async () => ({
