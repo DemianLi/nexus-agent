@@ -5,6 +5,18 @@ import { OVERVIEW_COST_LABEL, OverviewView } from '@/features/trace/overview-vie
 import { serverClock } from '@/shared/connection/server-clock';
 
 import { type TimelineSpan, placeSpan } from './timeline';
+
+const packed = vi.hoisted(() => ({ calls: 0 }));
+vi.mock('./timeline', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./timeline')>();
+  return {
+    ...original,
+    packLanes: (spans: readonly TimelineSpan[]) => {
+      packed.calls += 1;
+      return original.packLanes(spans);
+    },
+  };
+});
 import { TurnTimeline, type TurnTimelineProps, spanText, timelineSummary } from './timeline-view';
 import { clockText, durationText } from './trajectory-view';
 
@@ -194,6 +206,16 @@ describe('TurnTimeline：軸跟著現在走', () => {
     act(() => vi.advanceTimersByTime(3_000));
     expect(clock.mock.calls.length).toBe(calls);
     expect(button('a').style.left).toBe('50%');
+  });
+});
+
+describe('TurnTimeline：值相同就不重排泳道', () => {
+  it('串流中每格都給一份值相同的新陣列：泳道只排一次', () => {
+    const make = () => [span('a', { start: T + 500, end: T + 600 })];
+    const { update } = renderTimeline({ spans: make() });
+    const first = packed.calls;
+    for (let i = 0; i < 5; i += 1) update({ spans: make() });
+    expect(packed.calls).toBe(first);
   });
 });
 

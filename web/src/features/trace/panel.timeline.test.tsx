@@ -8,6 +8,7 @@ import {
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TRACE_MORE_ROWS_LABEL } from '@/features/trace/groups';
 import { REVEAL_HIGHLIGHT_MS } from '@/features/trace/row-flash';
 import { OVERVIEW_COST_LABEL } from '@/features/trace/overview-view';
 import { axeViolations } from '@/test/axe';
@@ -171,6 +172,41 @@ describe('觀測分頁：每輪的執行時間線', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('點一段對不到任何列：不捲動，收著的更早的列照樣收著', async () => {
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.human('inbox:r1', '幫我看一下'),
+      ...script.ai('a1', { text: '先看' }),
+      script.completed(),
+    ]);
+    const reminders = Array.from({ length: 230 }, (_, i) =>
+      decision('reminder', 1000 + i, { tool: 'x', count: 1 }),
+    );
+    const trajectory = view([
+      turn(0, {
+        time: T,
+        durationMs: 3_000,
+        calls: [call(5, { time: T, endTime: T + 400, reply: reply(11, 'run-a1'), tools: [] })],
+        looseTools: [
+          tool('zz', { name: 'loose', time: T + 500, endTime: T + 900, durationMs: 400 }),
+        ],
+        decisions: reminders,
+      }),
+    ]);
+    mount(withTrajectory(state, script, trajectory));
+    await act(async () => {});
+    const more = () => screen.queryAllByRole('button', { name: new RegExp(TRACE_MORE_ROWS_LABEL) });
+    expect(screen.getAllByTestId('trace-row')).toHaveLength(200);
+    expect(more()).toHaveLength(1);
+    scrollIntoView.mockClear();
+    fireEvent.click(span('tool-zz'));
+    await act(async () => {});
+    expect(screen.getAllByTestId('trace-row')).toHaveLength(200);
+    expect(more()).toHaveLength(1);
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   it('核准等待那一段捲到停下來的那一列', async () => {
