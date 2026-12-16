@@ -2,8 +2,8 @@ import { gzipSync } from 'node:zlib';
 
 import type { Plugin } from 'vite';
 
-/** gzip 後的位元組上限。#3935 量到 JS 439,443、CSS 75,985，各留約 5%。 */
-export const INITIAL_LIMIT = { js: 461_000, css: 80_000 };
+/** gzip 後的位元組上限，各留約 5%。JS 是 #3324 量到的 469,679（zod 進包），CSS 是 #3935 量到的 75,985。 */
+export const INITIAL_LIMIT = { js: 493_000, css: 80_000 };
 
 export const DEFERRED_MODULES: readonly RegExp[] = [
   /\/node_modules\/katex\//,
