@@ -160,7 +160,8 @@ export function ToolCard({
   }
   const body = toolBody(entry, view);
   const sentence = line ? view.sentence : undefined;
-  const execMs = line && entry.status === 'done' ? toolExecMs(entry) : undefined;
+  // 執行中的卡沒有 `settledAt`（續接再到的 `tool-started` 會拿掉它），所以一列一句只有「已…」那幾列算得出來。
+  const execMs = line ? toolExecMs(entry) : undefined;
   return (
     <div
       className="@container/tool"
