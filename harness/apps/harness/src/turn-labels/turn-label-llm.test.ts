@@ -143,7 +143,10 @@ describe('線上貼標', () => {
     ]);
     // 兩顆都標 ignorable、寫在那一題的 `turn/end` 之後。
     const end = ofType(log.events, 'turn/end')[0]!;
-    for (const event of [...ofType(log.events, 'turn/label-request'), ...ofType(log.events, 'turn/label')]) {
+    for (const event of [
+      ...ofType(log.events, 'turn/label-request'),
+      ...ofType(log.events, 'turn/label'),
+    ]) {
       expect(event.seq).toBeGreaterThan(end.seq);
       expect(event.ignorable).toBe(true);
     }
@@ -153,7 +156,10 @@ describe('線上貼標', () => {
     const replies: Array<(call: FakeCall) => Promise<AIMessage>> = [
       () =>
         Promise.resolve(
-          new AIMessage({ content: '{"topic":"data","status":"answered"}', response_metadata: { finish_reason: 'length' } }),
+          new AIMessage({
+            content: '{"topic":"data","status":"answered"}',
+            response_metadata: { finish_reason: 'length' },
+          }),
         ),
       () => stop('看起來是資料題'),
       () => stop('{"topic":"data","status":"maybe"}'),
@@ -172,7 +178,9 @@ describe('線上貼標', () => {
   });
 
   it('清單外的主題記成 other', () => {
-    expect(labelFromOutput('```json\n{"topic":"weather","status":"partial"}\n```', DEFAULT_TURN_TOPICS)).toEqual({
+    expect(
+      labelFromOutput('```json\n{"topic":"weather","status":"partial"}\n```', DEFAULT_TURN_TOPICS),
+    ).toEqual({
       topic: 'other',
       status: 'partial',
     });
@@ -183,11 +191,22 @@ describe('線上貼標', () => {
     const t = setup(
       () =>
         new Promise((resolve) => {
-          releases.push(() => resolve(new AIMessage({ content: '{"topic":"general","status":"answered"}', response_metadata: { finish_reason: 'stop' } })));
+          releases.push(() =>
+            resolve(
+              new AIMessage({
+                content: '{"topic":"general","status":"answered"}',
+                response_metadata: { finish_reason: 'stop' },
+              }),
+            ),
+          );
         }),
       { maxConcurrent: 1 },
     );
-    const threads = [t.open(new SessionLog('a')), t.open(new SessionLog('b')), t.open(new SessionLog('c'))];
+    const threads = [
+      t.open(new SessionLog('a')),
+      t.open(new SessionLog('b')),
+      t.open(new SessionLog('c')),
+    ];
     for (const thread of threads) ask(thread.log, '問題', '回答');
     for (let round = 1; round <= 3; round += 1) {
       await until(() => releases.length === round);
@@ -195,14 +214,20 @@ describe('線上貼標', () => {
       expect(t.calls).toHaveLength(round);
       releases[round - 1]!();
     }
-    await until(() => threads.every((thread) => ofType(thread.log.events, 'turn/label').length === 1));
+    await until(() =>
+      threads.every((thread) => ofType(thread.log.events, 'turn/label').length === 1),
+    );
     expect(t.peak()).toBe(1);
   });
 
   it('排不到名額超過 timeoutMs 就跳過，不送也不記請求', async () => {
     const home = temps.tempDir('nx-label-');
     const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
-    const t = setup(() => stop('{"topic":"general","status":"answered"}'), { timeoutMs: 300 }, home);
+    const t = setup(
+      () => stop('{"topic":"general","status":"answered"}'),
+      { timeoutMs: 300 },
+      home,
+    );
     const { log, warnings } = t.open();
     ask(log, '問題', '回答');
     await until(() => warnings.length === 1);
@@ -214,7 +239,11 @@ describe('線上貼標', () => {
 
   it('主題清單改版：下一次分類用新清單、記新版本號，舊的標籤不重貼', async () => {
     const t = setup((call) =>
-      stop(call.messages[1]!.text.includes('"budget"') ? '{"topic":"budget","status":"answered"}' : '{"topic":"general","status":"answered"}'),
+      stop(
+        call.messages[1]!.text.includes('"budget"')
+          ? '{"topic":"budget","status":"answered"}'
+          : '{"topic":"general","status":"answered"}',
+      ),
     );
     const { log } = t.open();
     ask(log, '第一題', '答');
@@ -223,7 +252,9 @@ describe('線上貼標', () => {
     expect(await store.write(1, [{ id: 'budget', label: '預算' }])).toMatchObject({ ok: true });
     ask(log, '第二題', '答');
     await until(() => ofType(log.events, 'turn/label').length === 2);
-    expect(ofType(log.events, 'turn/label').map((event) => [event.data.topic, event.data.topicsVersion])).toEqual([
+    expect(
+      ofType(log.events, 'turn/label').map((event) => [event.data.topic, event.data.topicsVersion]),
+    ).toEqual([
       ['general', 1],
       ['budget', 2],
     ]);
@@ -249,7 +280,13 @@ describe('線上貼標', () => {
   it('goal 輪不貼；失敗的一題以空回答送', async () => {
     const t = setup(() => stop('{"topic":"general","status":"unanswered"}'));
     const { log } = t.open();
-    log.append('turn/start', { kind: 'goal', text: '目標', goalId: 'g1' as never, revision: 1, round: 1 });
+    log.append('turn/start', {
+      kind: 'goal',
+      text: '目標',
+      goalId: 'g1' as never,
+      revision: 1,
+      round: 1,
+    });
     log.append('assistant/message', { message: toLoggedMessage(new AIMessage('做目標')) });
     log.append('turn/end', {});
     await settle();
@@ -272,8 +309,12 @@ describe('截斷', () => {
     expect(Buffer.byteLength(framed.content, 'utf8')).toBeLessThanOrEqual(max);
     expect(framed.content).not.toContain('\\ud83d');
     // 再多一個字元就超過：截到最長。
-    const kept = (JSON.parse(framed.content.slice(framed.content.indexOf('{'))) as { answer: string }).answer;
-    expect(Buffer.byteLength(frameTurn(DEFAULT_TURN_TOPICS, '問', `${kept}😀`, 1_000_000)!.content)).toBeGreaterThan(max);
+    const kept = (
+      JSON.parse(framed.content.slice(framed.content.indexOf('{'))) as { answer: string }
+    ).answer;
+    expect(
+      Buffer.byteLength(frameTurn(DEFAULT_TURN_TOPICS, '問', `${kept}😀`, 1_000_000)!.content),
+    ).toBeGreaterThan(max);
   });
 
   it('記進請求的 answerTruncated；問題本身就超過的那一題不送', async () => {
@@ -295,15 +336,26 @@ describe('補標', () => {
     const log = new SessionLog('t');
     ask(log, '一', '答');
     const corrected = ask(log, '二', '答');
-    log.append('turn/label-correction', { turnSeq: corrected.seq, topic: 'data', status: 'partial', topicsVersion: 1, by: 'admin' }, { ignorable: true });
+    log.append(
+      'turn/label-correction',
+      { turnSeq: corrected.seq, topic: 'data', status: 'partial', topicsVersion: 1, by: 'admin' },
+      { ignorable: true },
+    );
     const third = ask(log, '三', '答');
     // 接上之前就已經在日誌裡：線上那一條不貼，只有補標貼。
     const { attachment } = t.open(log);
     const first = await attachment.backfill(0, Date.now() + 1000);
     expect(first).toEqual({ labeled: 2, skipped: 0, failed: 0 });
-    expect(await attachment.backfill(0, Date.now() + 1000)).toEqual({ labeled: 0, skipped: 0, failed: 0 });
+    expect(await attachment.backfill(0, Date.now() + 1000)).toEqual({
+      labeled: 0,
+      skipped: 0,
+      failed: 0,
+    });
     expect(t.calls).toHaveLength(2);
-    expect(effectiveTurnLabels(log.events).get(corrected.seq)).toMatchObject({ topic: 'data', source: 'correction' });
+    expect(effectiveTurnLabels(log.events).get(corrected.seq)).toMatchObject({
+      topic: 'data',
+      source: 'correction',
+    });
     // 範圍外的不補。
     expect(await attachment.backfill(0, 1)).toEqual({ labeled: 0, skipped: 0, failed: 0 });
     expect(effectiveTurnLabels(log.events).get(third.seq)?.source).toBe('model');

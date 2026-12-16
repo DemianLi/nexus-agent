@@ -277,7 +277,10 @@ export function assertStoredRelationships(
         throw new SessionCorruptionError(id, `第 ${event.seq + 1} 行的 ${event.type} ${problem}`);
       }
     }
-    if (TURN_LABEL_EVENTS.has(event.type) && !humanMessages.has(dataField(event, 'turnSeq') as number)) {
+    if (
+      TURN_LABEL_EVENTS.has(event.type) &&
+      !humanMessages.has(dataField(event, 'turnSeq') as number)
+    ) {
       throw new SessionCorruptionError(
         id,
         `第 ${event.seq + 1} 行的 ${event.type} 的 turnSeq 不是更早的一顆人話`,

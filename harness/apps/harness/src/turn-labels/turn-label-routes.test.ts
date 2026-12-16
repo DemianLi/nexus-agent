@@ -246,7 +246,9 @@ describe('人工更正的路由', () => {
 
   it('別的方法 405', async () => {
     const rig = setup();
-    expect((await rig.call('dev', TURN_LABEL_CORRECTIONS_PATH, { method: 'PUT' })).status).toBe(405);
+    expect((await rig.call('dev', TURN_LABEL_CORRECTIONS_PATH, { method: 'PUT' })).status).toBe(
+      405,
+    );
   });
 });
 
@@ -263,7 +265,10 @@ describe('主題清單的路由', () => {
       body: { ifVersion: DEFAULT_TURN_TOPICS.version, topics: NEW_TOPICS },
     });
     expect(put.status).toBe(200);
-    expect(await put.json()).toEqual({ version: DEFAULT_TURN_TOPICS.version + 1, topics: NEW_TOPICS });
+    expect(await put.json()).toEqual({
+      version: DEFAULT_TURN_TOPICS.version + 1,
+      topics: NEW_TOPICS,
+    });
     const again = await rig.call('dev', TURN_TOPICS_PATH, {
       method: 'PUT',
       body: { ifVersion: DEFAULT_TURN_TOPICS.version + 1, topics: DEFAULT_TURN_TOPICS.topics },
@@ -282,7 +287,10 @@ describe('主題清單的路由', () => {
       body: { ifVersion: 99, topics: NEW_TOPICS },
     });
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: 'version_conflict', current: DEFAULT_TURN_TOPICS });
+    expect(await response.json()).toEqual({
+      error: 'version_conflict',
+      current: DEFAULT_TURN_TOPICS,
+    });
     expect(rig.audits).toEqual([]);
     expect(await rig.topics.read()).toEqual(DEFAULT_TURN_TOPICS);
   });

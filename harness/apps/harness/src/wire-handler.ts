@@ -413,7 +413,10 @@ export interface ThreadAgent {
   /**
    * 把每輪標籤接到這條 thread 的 root 日誌上（#3950），選配。沒帶 `--live`、或 `turn-label-llm` 那一列關掉（出廠）就不給。接法同 {@link attachTitle}。
    */
-  readonly attachTurnLabels?: (log: SessionLog, warn: (message: string) => void) => TurnLabelAttachment;
+  readonly attachTurnLabels?: (
+    log: SessionLog,
+    warn: (message: string) => void,
+  ) => TurnLabelAttachment;
   /**
    * 組出續行排程器要問域的四件事。**沒開 `--goal-driver` 就整個不給**，那時這條 thread
    * 一輪都不會自己排。

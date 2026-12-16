@@ -87,7 +87,9 @@ describe('對話行程的 label-correct', () => {
       loopbackRequest(`${BASE}${internalThreadPath('t', 'label-correct')}`, { method: 'GET' }),
     );
     expect(get.status).toBe(405);
-    expect((await post(r, 'other', 'label-correct', { ...CORRECTION, turnSeq: 0 })).status).toBe(404);
+    expect((await post(r, 'other', 'label-correct', { ...CORRECTION, turnSeq: 0 })).status).toBe(
+      404,
+    );
   });
 
   it('label-backfill：這一列沒開（沒有標籤掛件）回 unavailable', async () => {

@@ -38,7 +38,10 @@ export const LABEL_BACKFILL_CLI_USAGE = `用法：label-backfill --from <時間>
 export interface LabelBackfillCliOptions {
   readonly argv: readonly string[];
   readonly env?: NodeJS.ProcessEnv;
-  readonly printer?: { readonly log: (line: string) => void; readonly error: (line: string) => void };
+  readonly printer?: {
+    readonly log: (line: string) => void;
+    readonly error: (line: string) => void;
+  };
   /** 測試給短的。 */
   readonly pollMs?: number;
 }
@@ -56,10 +59,9 @@ export function parseInstant(text: string, flag: string): number {
   return value;
 }
 
-function parse(argv: readonly string[]):
-  | 'help'
-  | 'version'
-  | { from: number; to: number; dryRun: boolean; timeoutMs: number } {
+function parse(
+  argv: readonly string[],
+): 'help' | 'version' | { from: number; to: number; dryRun: boolean; timeoutMs: number } {
   let values;
   try {
     ({ values } = parseArgs({
@@ -169,7 +171,9 @@ export async function runLabelBackfillCli(options: LabelBackfillCliOptions): Pro
     if (Date.now() > deadline) {
       // 還沒被撿走的收回來，免得 serve 晚一點又做。撿走了的照做，結果留在交件匣。
       await unlink(join(dir, `${id}.request.json`)).catch(() => undefined);
-      printer.error(`等了 ${String(parsed.timeoutMs)} 毫秒還沒做完；serve 撿走了的會照做，結果留在 ${resultFile}。`);
+      printer.error(
+        `等了 ${String(parsed.timeoutMs)} 毫秒還沒做完；serve 撿走了的會照做，結果留在 ${resultFile}。`,
+      );
       return 1;
     }
     await sleep(Math.min(500, pollMs));

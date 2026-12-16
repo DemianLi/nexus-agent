@@ -79,8 +79,7 @@ const FAILED_END_KINDS: ReadonlySet<string> = new Set(['aborted', 'blocked', 'in
 export function labelableTurns(events: readonly SessionEvent[]): readonly LabelableTurn[] {
   const turns: LabelableTurn[] = [];
   let open:
-    | { seq: number; time: number; question: string; parts: string[]; paused: boolean }
-    | undefined;
+    { seq: number; time: number; question: string; parts: string[]; paused: boolean } | undefined;
   // 這一輪是不是有人的那一題（message 或 resume）；其他種類的輪裡的回覆不算進回答。
   let human = false;
   const abandon = (at: number): void => {
@@ -102,7 +101,13 @@ export function labelableTurns(events: readonly SessionEvent[]): readonly Labela
         const data = (event as SessionEvent<'turn/start'>).data;
         if (data.kind === 'message') {
           abandon(event.seq);
-          open = { seq: event.seq, time: event.time, question: data.text, parts: [], paused: false };
+          open = {
+            seq: event.seq,
+            time: event.time,
+            question: data.text,
+            parts: [],
+            paused: false,
+          };
           human = true;
         } else if (data.kind === 'resume') {
           human = open !== undefined;
@@ -275,7 +280,8 @@ export async function labelTurn(
   try {
     slot = await acquireLabelSlot(options.home, options.config.maxConcurrent, queue.signal);
   } catch (error) {
-    if (!signal.aborted) warn(`第 ${String(turn.turnSeq)} 顆的分類排不到名額，跳過：${String(error)}`);
+    if (!signal.aborted)
+      warn(`第 ${String(turn.turnSeq)} 顆的分類排不到名額，跳過：${String(error)}`);
     return 'skipped';
   } finally {
     queue[Symbol.dispose]();
@@ -317,7 +323,8 @@ export async function labelTurn(
     bound.signal.throwIfAborted();
     const finish = (reply.response_metadata as { finish_reason?: unknown } | undefined)
       ?.finish_reason;
-    if (finish !== 'stop') throw new Error(`分類模型沒有正常收尾：finish_reason 是 ${String(finish)}`);
+    if (finish !== 'stop')
+      throw new Error(`分類模型沒有正常收尾：finish_reason 是 ${String(finish)}`);
     if ((reply.tool_calls?.length ?? 0) > 0) throw new Error('分類模型要求呼叫工具，只收文字');
     const label = labelFromOutput(reply.text, topics);
     if (signal.aborted || turnLabeled(log.events, turn.turnSeq)) return 'skipped';
@@ -328,7 +335,8 @@ export async function labelTurn(
     );
     return 'labeled';
   } catch (error) {
-    if (!signal.aborted) warn(`第 ${String(turn.turnSeq)} 顆的分類沒寫成，留成未標記：${String(error)}`);
+    if (!signal.aborted)
+      warn(`第 ${String(turn.turnSeq)} 顆的分類沒寫成，留成未標記：${String(error)}`);
     return 'failed';
   } finally {
     bound[Symbol.dispose]();
@@ -394,9 +402,8 @@ export function attachTurnLabels(
   };
 
   // 綁在接上這一刻的 context，見 `session-title-llm.ts` 檔頭「在那一輪的 context 之外跑」。
-  const runOutsideTurn = AsyncResource.bind(
-    (turn: LabelableTurn): Promise<LabelOutcome> =>
-      closed ? Promise.resolve('skipped') : labelTurn(options, log, turn, controller.signal, warn),
+  const runOutsideTurn = AsyncResource.bind((turn: LabelableTurn): Promise<LabelOutcome> =>
+    closed ? Promise.resolve('skipped') : labelTurn(options, log, turn, controller.signal, warn),
   );
 
   const unsubscribe = log.subscribe((event) => {

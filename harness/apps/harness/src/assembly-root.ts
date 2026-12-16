@@ -1098,8 +1098,7 @@ export async function createCliAgent(
    * 理由同 {@link attachTitle}；接線也同它，serve 在 wire-handler 建 pump 的那一刻接。
    */
   attachTurnLabels:
-    | ((log: SessionLog, warn: (message: string) => void) => TurnLabelAttachment)
-    | undefined;
+    ((log: SessionLog, warn: (message: string) => void) => TurnLabelAttachment) | undefined;
   /** 這一次組裝掉了的可少掛條目；沒給 `optionalEntries` 時一律是空的。 */
   dropped: readonly AssemblyDrop[];
   /** 外掛在 `apply` 裡交出的警告，例如 MCP 連不上而照樣掛上。 */

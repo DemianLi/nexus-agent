@@ -66,7 +66,12 @@ describe('applyCorrection', () => {
   it('只給一格：另一格取那一題現在的標籤', () => {
     const { log, turnSeq } = logWithQuestion();
     label(log, turnSeq);
-    const result = applyCorrection(log, { turnSeq, status: 'partial', topicsVersion: 1, by: 'dev' });
+    const result = applyCorrection(log, {
+      turnSeq,
+      status: 'partial',
+      topicsVersion: 1,
+      by: 'dev',
+    });
     expect(result).toEqual({
       ok: true,
       label: { turnSeq, topic: 'procedure', status: 'partial', topicsVersion: 1 },
@@ -76,7 +81,9 @@ describe('applyCorrection', () => {
   it('只給一格、那一題還沒有標籤：label_missing，不寫', () => {
     const { log, turnSeq } = logWithQuestion();
     const before = log.events.length;
-    expect(applyCorrection(log, { turnSeq, status: 'partial', topicsVersion: 1, by: 'dev' })).toEqual({
+    expect(
+      applyCorrection(log, { turnSeq, status: 'partial', topicsVersion: 1, by: 'dev' }),
+    ).toEqual({
       ok: false,
       error: 'label_missing',
     });
@@ -100,7 +107,13 @@ describe('applyCorrection', () => {
     const before = log.events.length;
     for (const turnSeq of [replySeq, 999]) {
       expect(
-        applyCorrection(log, { turnSeq, topic: 'policy', status: 'answered', topicsVersion: 1, by: 'dev' }),
+        applyCorrection(log, {
+          turnSeq,
+          topic: 'policy',
+          status: 'answered',
+          topicsVersion: 1,
+          by: 'dev',
+        }),
       ).toEqual({ ok: false, error: 'turn_not_found' });
     }
     expect(log.events).toHaveLength(before);
@@ -122,12 +135,22 @@ describe('createLocalTurnLabelWriter', () => {
           }
         : undefined,
     );
-    expect(await writer.correct('nope', { turnSeq, status: 'answered', topicsVersion: 1, by: 'd' })).toEqual({
+    expect(
+      await writer.correct('nope', { turnSeq, status: 'answered', topicsVersion: 1, by: 'd' }),
+    ).toEqual({
       ok: false,
       error: 'thread_not_found',
     });
     expect(
-      (await writer.correct('t', { turnSeq, topic: 'policy', status: 'answered', topicsVersion: 1, by: 'd' })).ok,
+      (
+        await writer.correct('t', {
+          turnSeq,
+          topic: 'policy',
+          status: 'answered',
+          topicsVersion: 1,
+          by: 'd',
+        })
+      ).ok,
     ).toBe(true);
     expect(await writer.backfill('t', 0, 1)).toEqual({ ok: false, error: 'unavailable' });
     expect(released).toBe(2);
@@ -155,7 +178,10 @@ describe('內部路由的本文', () => {
   const base = { turnSeq: 3, topicsVersion: 1, by: 'dev' };
 
   it('更正：至少一格、狀態在宣告裡、版本從 1 起', () => {
-    expect(parseCorrectionInput({ ...base, status: 'answered' })).toEqual({ ...base, status: 'answered' });
+    expect(parseCorrectionInput({ ...base, status: 'answered' })).toEqual({
+      ...base,
+      status: 'answered',
+    });
     expect(parseCorrectionInput({ ...base, topic: 'x' })).toEqual({ ...base, topic: 'x' });
     expect(parseCorrectionInput(base)).toBeUndefined();
     expect(parseCorrectionInput({ ...base, status: 'maybe' })).toBeUndefined();
@@ -177,9 +203,14 @@ describe('內部路由的本文', () => {
       ok: false,
       error: 'turn_not_found',
     });
-    expect(parseCorrectResult({ ok: false, error: 'boom' })).toEqual({ ok: false, error: 'unavailable' });
+    expect(parseCorrectResult({ ok: false, error: 'boom' })).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
     expect(parseCorrectResult(null)).toEqual({ ok: false, error: 'unavailable' });
-    expect(parseBackfillResult({ ok: true, counts: { labeled: 1, skipped: 0, failed: 0 } })).toEqual({
+    expect(
+      parseBackfillResult({ ok: true, counts: { labeled: 1, skipped: 0, failed: 0 } }),
+    ).toEqual({
       ok: true,
       counts: { labeled: 1, skipped: 0, failed: 0 },
     });
@@ -196,8 +227,14 @@ describe('讀盤的關係檢查：標籤的 turnSeq 要指到更早的一顆人�
 
   for (const type of ['turn/label-request', 'turn/label', 'turn/label-correction']) {
     it(`${type} 指到人話：過；指到別的：拒開`, () => {
-      const good = [question, end, { type, seq: 2, time: 1, ignorable: true, data: { turnSeq: 0 } }];
-      expect(() => assertStoredRelationships('a', good as unknown as SessionEvent[], 0)).not.toThrow();
+      const good = [
+        question,
+        end,
+        { type, seq: 2, time: 1, ignorable: true, data: { turnSeq: 0 } },
+      ];
+      expect(() =>
+        assertStoredRelationships('a', good as unknown as SessionEvent[], 0),
+      ).not.toThrow();
       const bad = [question, end, { type, seq: 2, time: 1, ignorable: true, data: { turnSeq: 1 } }];
       expect(() => assertStoredRelationships('a', bad as unknown as SessionEvent[], 0)).toThrow(
         SessionCorruptionError,

@@ -52,7 +52,8 @@ async function startEndpoint() {
         messages: { role: string; content: unknown }[];
       };
       const first = body.messages[0];
-      const system = first?.role === 'system' && typeof first.content === 'string' ? first.content : '';
+      const system =
+        first?.role === 'system' && typeof first.content === 'string' ? first.content : '';
       const label = system === labelSystemPrompt();
       seen.push({ label, system });
       sockets.add(response);
@@ -65,7 +66,10 @@ async function startEndpoint() {
           return;
         }
         const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
-          sseChunk({ id, model: body.model }, { choices: [{ index: 0, delta, finish_reason: finish }] });
+          sseChunk(
+            { id, model: body.model },
+            { choices: [{ index: 0, delta, finish_reason: finish }] },
+          );
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         response.write(chunk({ role: 'assistant', content: text }, null));
         response.write(chunk({}, 'stop'));
@@ -181,7 +185,10 @@ describe('serve --live 的每輪標籤', () => {
     );
     // 同一條 thread 的下一句也不等：A 的分類還扣著，A 的第二句照樣送出、收尾。
     const rootsMid = fake.seen.filter((request) => !request.label).length;
-    await until(async () => ofType(await logLines(home), 'turn/end').length >= 2, 'A、B 的第一題都收尾');
+    await until(
+      async () => ofType(await logLines(home), 'turn/end').length >= 2,
+      'A、B 的第一題都收尾',
+    );
     await client.runStart('label-a', '那病假呢？');
     await until(
       () => fake.seen.filter((request) => !request.label).length > rootsMid,
@@ -189,7 +196,10 @@ describe('serve --live 的每輪標籤', () => {
     );
     await until(async () => ofType(await logLines(home), 'turn/end').length >= 3, 'A 的第二句收尾');
     release();
-    await until(async () => ofType(await logLines(home), 'turn/label').length >= 3, '三題都貼上標籤');
+    await until(
+      async () => ofType(await logLines(home), 'turn/label').length >= 3,
+      '三題都貼上標籤',
+    );
     const lines = await logLines(home);
     const requests = ofType(lines, 'turn/label-request');
     expect(requests).toHaveLength(3);
@@ -217,13 +227,20 @@ describe('serve --live 的每輪標籤', () => {
       body: JSON.stringify({ threadId: 'label-a', turnSeq, status: 'partial' }),
     });
     expect(corrected.status).toBe(200);
-    expect(await corrected.json()).toMatchObject({ turnSeq, topic: 'procedure', status: 'partial' });
+    expect(await corrected.json()).toMatchObject({
+      turnSeq,
+      topic: 'procedure',
+      status: 'partial',
+    });
     await until(
       async () => ofType(await logLines(home), 'turn/label-correction').length > 0,
       '更正落盤',
     );
     expect(ofType(await logLines(home), 'turn/label-correction')).toEqual([
-      expect.objectContaining({ ignorable: true, data: expect.objectContaining({ turnSeq, status: 'partial' }) }),
+      expect.objectContaining({
+        ignorable: true,
+        data: expect.objectContaining({ turnSeq, status: 'partial' }),
+      }),
     ]);
     expect(ofType(await logLines(home), 'turn/label')).toHaveLength(3);
     const audit = await readFile(join(home, ACCOUNT_AUDIT_FILE), 'utf8');
@@ -235,7 +252,8 @@ describe('serve --live 的每輪標籤', () => {
     fake.setLabelReply('不是 JSON');
     await client.runStart('label-late', '請假怎麼請？');
     await until(
-      async () => ofType(await logLines(home), 'turn/label-request').length >= 1 &&
+      async () =>
+        ofType(await logLines(home), 'turn/label-request').length >= 1 &&
         logged.some((line) => line.includes('留成未標記')),
       '第一次分類失敗',
     );
@@ -250,7 +268,10 @@ describe('serve --live 的每輪標籤', () => {
     });
     expect({ code, err }).toEqual({ code: 0, err: [] });
     expect(out).toEqual(['補標：1 條 thread、1 題；貼上 1、跳過 0、失敗 0。']);
-    await until(async () => ofType(await logLines(home), 'turn/label').length > 0, '補上的標籤落盤');
+    await until(
+      async () => ofType(await logLines(home), 'turn/label').length > 0,
+      '補上的標籤落盤',
+    );
     expect(ofType(await logLines(home), 'turn/label')).toEqual([
       expect.objectContaining({ data: expect.objectContaining({ topic: 'policy' }) }),
     ]);

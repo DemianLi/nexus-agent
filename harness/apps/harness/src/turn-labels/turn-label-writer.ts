@@ -29,7 +29,8 @@ export interface TurnLabelCorrectionInput {
 }
 
 /** 交不過去或寫不進去的理由，前台照 `@nexus/wire` 的 `TurnLabelRouteError` 回。 */
-export type TurnLabelWriteError = 'thread_not_found' | 'turn_not_found' | 'label_missing' | 'unavailable';
+export type TurnLabelWriteError =
+  'thread_not_found' | 'turn_not_found' | 'label_missing' | 'unavailable';
 
 export type CorrectResult =
   | { readonly ok: true; readonly label: TurnLabelValue }
@@ -168,7 +169,10 @@ export function parseBackfillResult(body: unknown): BackfillResult {
     typeof counts.skipped === 'number' &&
     typeof counts.failed === 'number'
   ) {
-    return { ok: true, counts: { labeled: counts.labeled, skipped: counts.skipped, failed: counts.failed } };
+    return {
+      ok: true,
+      counts: { labeled: counts.labeled, skipped: counts.skipped, failed: counts.failed },
+    };
   }
   return { ok: false, error: writeErrorOf(record?.error) };
 }

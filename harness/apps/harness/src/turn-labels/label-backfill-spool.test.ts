@@ -45,7 +45,9 @@ function threadEvents(times: readonly number[], labeledFirst = false): SessionEv
   return log.events.map((event) => ({ ...event, time: startTimes.get(event.seq) ?? event.time }));
 }
 
-function fakeStore(threads: Readonly<Record<string, { events?: SessionEvent[]; parent?: string }>>) {
+function fakeStore(
+  threads: Readonly<Record<string, { events?: SessionEvent[]; parent?: string }>>,
+) {
   return {
     list: async () => ({
       sessions: Object.entries(threads).map(([id, thread]) => ({
@@ -86,11 +88,14 @@ const STORE = fakeStore({
 describe('runBackfill', () => {
   it('只數 root、範圍內、還沒標的；試算不送', async () => {
     const calls: string[] = [];
-    const report = await runBackfill({ store: STORE, writer: fakeWriter(calls) }, {
-      from: 100,
-      to: 300,
-      dryRun: true,
-    });
+    const report = await runBackfill(
+      { store: STORE, writer: fakeWriter(calls) },
+      {
+        from: 100,
+        to: 300,
+        dryRun: true,
+      },
+    );
     expect(report).toMatchObject({ threads: 1, requests: 2, labeled: 0, skipped: 0, failed: 0 });
     expect(report.errors).toHaveLength(1);
     expect(report.errors[0]).toContain('broken');
@@ -104,11 +109,14 @@ describe('runBackfill', () => {
       stuck: { events: threadEvents([100]) },
       none: { events: threadEvents([5000]) },
     });
-    const report = await runBackfill({ store, writer: fakeWriter(calls) }, {
-      from: 0,
-      to: 1000,
-      dryRun: false,
-    });
+    const report = await runBackfill(
+      { store, writer: fakeWriter(calls) },
+      {
+        from: 0,
+        to: 1000,
+        dryRun: false,
+      },
+    );
     expect(calls).toEqual(['a 0 1000', 'stuck 0 1000']);
     expect(report).toEqual({
       threads: 2,
@@ -171,7 +179,13 @@ describe('交件匣與命令列', () => {
     const file = join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE);
     const end = Date.now() + 5000;
     while (Date.now() < end) {
-      if (await stat(file).then(() => true, () => false)) return;
+      if (
+        await stat(file).then(
+          () => true,
+          () => false,
+        )
+      )
+        return;
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
     throw new Error('serve 沒起來');
@@ -199,14 +213,22 @@ describe('交件匣與命令列', () => {
     const home = tempDir('nx-backfill-');
     const s = serve(home);
     await alive(home);
-    const run = await cli(home, ['--from', '1970-01-01T00:00:00.100Z', '--to', '1970-01-01T00:00:00.300Z', '--dry-run']);
+    const run = await cli(home, [
+      '--from',
+      '1970-01-01T00:00:00.100Z',
+      '--to',
+      '1970-01-01T00:00:00.300Z',
+      '--dry-run',
+    ]);
     expect(run.code).toBe(0);
     expect(run.out).toEqual(['試算：1 條 thread、2 個分類請求要送（沒有送）。']);
     expect(s.calls).toEqual([]);
     expect(s.audits).toEqual([
       { event: 'turn_label_backfill', from: 100, to: 300, dryRun: true, threads: 1, requests: 2 },
     ]);
-    const left = (await readdir(join(home, LABEL_BACKFILL_DIR))).filter((name) => name !== BACKFILL_ALIVE_FILE);
+    const left = (await readdir(join(home, LABEL_BACKFILL_DIR))).filter(
+      (name) => name !== BACKFILL_ALIVE_FILE,
+    );
     expect(left).toEqual([]);
   });
 

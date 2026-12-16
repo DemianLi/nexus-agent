@@ -1216,7 +1216,13 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
 });
 
 describe('前台把每輪標籤的更正與補標交給對話行程（#3950）', () => {
-  const INPUT = { turnSeq: 3, topic: 'policy', status: 'answered' as const, topicsVersion: 1, by: 'dev' };
+  const INPUT = {
+    turnSeq: 3,
+    topic: 'policy',
+    status: 'answered' as const,
+    topicsVersion: 1,
+    by: 'dev',
+  };
 
   async function bodyOf(request: IncomingMessage): Promise<unknown> {
     const chunks: Buffer[] = [];
@@ -1232,13 +1238,20 @@ describe('前台把每輪標籤的更正與補標交給對話行程（#3950）',
         response.writeHead(200, { 'content-type': 'application/json' });
         response.end(
           request.url === internalThreadPath('t1', 'label-correct')
-            ? JSON.stringify({ ok: true, label: { turnSeq: 3, topic: 'policy', status: 'answered', topicsVersion: 1 } })
+            ? JSON.stringify({
+                ok: true,
+                label: { turnSeq: 3, topic: 'policy', status: 'answered', topicsVersion: 1 },
+              })
             : JSON.stringify({ ok: true, counts: { labeled: 2, skipped: 1, failed: 0 } }),
         );
       });
     });
     const ensured: string[] = [];
-    const { handler, modes } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never, ensured);
+    const { handler, modes } = front(
+      upstream.socket,
+      () => ({ ok: false, reason: 'expired' }) as never,
+      ensured,
+    );
     expect(await handler.turnLabels.correct('t1', INPUT)).toEqual({
       ok: true,
       label: { turnSeq: 3, topic: 'policy', status: 'answered', topicsVersion: 1 },
@@ -1268,8 +1281,14 @@ describe('前台把每輪標籤的更正與補標交給對話行程（#3950）',
       response.end('不是 JSON');
     });
     const { handler } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never);
-    expect(await handler.turnLabels.correct('t1', INPUT)).toEqual({ ok: false, error: 'unavailable' });
+    expect(await handler.turnLabels.correct('t1', INPUT)).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
     reply = 'garbage';
-    expect(await handler.turnLabels.backfill('t1', 0, 1)).toEqual({ ok: false, error: 'unavailable' });
+    expect(await handler.turnLabels.backfill('t1', 0, 1)).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
   });
 });

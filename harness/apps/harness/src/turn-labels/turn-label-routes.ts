@@ -136,7 +136,8 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
 
   async function getTopics(request: Request): Promise<Response> {
     const mediaType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
-    if (mediaType !== 'application/json') return plain(415, 'content type must be application/json');
+    if (mediaType !== 'application/json')
+      return plain(415, 'content type must be application/json');
     return json(200, await options.topics.read());
   }
 
@@ -159,7 +160,8 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
     });
     if (!audited) return auditUnavailable();
     const written = await options.topics.write(ifVersion, topics);
-    if (!written.ok) return routeError(409, { error: 'version_conflict', current: written.current });
+    if (!written.ok)
+      return routeError(409, { error: 'version_conflict', current: written.current });
     return json(200, written.list);
   }
 
@@ -219,7 +221,12 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
   return {
     async handle(request) {
       if (
-        !isTrustedWireRequest(request.headers, options.trustedHosts, options.bindHost, options.scheme)
+        !isTrustedWireRequest(
+          request.headers,
+          options.trustedHosts,
+          options.bindHost,
+          options.scheme,
+        )
       ) {
         return plain(403, 'untrusted host or origin');
       }
