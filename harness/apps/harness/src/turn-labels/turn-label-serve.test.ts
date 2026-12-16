@@ -107,15 +107,19 @@ async function until(condition: () => boolean | Promise<boolean>, what: string):
   }
 }
 
-async function logLines(home: string): Promise<string[]> {
+async function threadLogs(home: string): Promise<string[][]> {
   const files = await readdir(home, { recursive: true }).catch(() => [] as string[]);
-  const lines: string[] = [];
+  const logs: string[][] = [];
   for (const file of files) {
     if (!file.endsWith('.jsonl') || file.includes('audit')) continue;
     const text = await readFile(join(home, file), 'utf8').catch(() => '');
-    lines.push(...text.split('\n').filter((line) => line.length > 0));
+    logs.push(text.split('\n').filter((line) => line.length > 0));
   }
-  return lines;
+  return logs;
+}
+
+async function logLines(home: string): Promise<string[]> {
+  return (await threadLogs(home)).flat();
 }
 
 function ofType(lines: readonly string[], type: string): Record<string, unknown>[] {
@@ -195,6 +199,8 @@ describe('serve --live 的每輪標籤', () => {
       'A 的第二句不必等 A 的分類就到端點',
     );
     await until(async () => ofType(await logLines(home), 'turn/end').length >= 3, 'A 的第二句收尾');
+    // 名額 1：第一個分類扣著時，後面兩題的分類都在排隊，端點只看到一個。
+    expect(fake.seen.filter((request) => request.label)).toHaveLength(1);
     release();
     await until(
       async () => ofType(await logLines(home), 'turn/label').length >= 3,
@@ -203,6 +209,20 @@ describe('serve --live 的每輪標籤', () => {
     const lines = await logLines(home);
     const requests = ofType(lines, 'turn/label-request');
     expect(requests).toHaveLength(3);
+    // 每一筆請求與標籤都排在它那一題的 turn/end 之後。
+    for (const file of await threadLogs(home)) {
+      const events = file.map((line) => JSON.parse(line) as Record<string, unknown>);
+      const ends = events
+        .filter((event) => event['type'] === 'turn/end')
+        .map((event) => event['seq'] as number);
+      for (const event of events) {
+        if (event['type'] !== 'turn/label-request' && event['type'] !== 'turn/label') continue;
+        const { turnSeq } = event['data'] as { turnSeq: number };
+        const end = ends.find((seq) => seq > turnSeq);
+        expect(end).toBeDefined();
+        expect(event['seq'] as number).toBeGreaterThan(end!);
+      }
+    }
     for (const request of requests) expect(request).toMatchObject({ ignorable: true });
     expect(requests.some((request) => JSON.stringify(request).includes('請假怎麼請？'))).toBe(true);
     expect(ofType(lines, 'turn/label')[0]).toMatchObject({
