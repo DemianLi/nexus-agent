@@ -74,7 +74,7 @@ describe('timelineSummary：圖的名稱', () => {
 });
 
 function renderTimeline(patch: Partial<TurnTimelineProps> = {}) {
-  const props: TurnTimelineProps = {
+  let props: TurnTimelineProps = {
     spans: [],
     number: 1,
     time: T,
@@ -86,8 +86,11 @@ function renderTimeline(patch: Partial<TurnTimelineProps> = {}) {
   const view = render(<TurnTimeline {...props} />);
   return {
     ...view,
-    update: (next: Partial<TurnTimelineProps>) =>
-      view.rerender(<TurnTimeline {...props} {...next} />),
+    // 一步只換這一次給的 prop，其他照上一次：才看得出是哪一個 prop 觸發重畫。
+    update: (next: Partial<TurnTimelineProps>) => {
+      props = { ...props, ...next };
+      view.rerender(<TurnTimeline {...props} />);
+    },
   };
 }
 
@@ -213,11 +216,11 @@ describe('TurnTimeline：props 變了要重畫', () => {
     update({ number: 9 });
     expect(screen.getByRole('group').getAttribute('aria-label')).toMatch(/^第 9 輪/);
     update({ time: T - 1_000 });
-    expect(button('a').style.left).toBe('75%');
+    expect(button('a').style.left).toBe('62.5%');
     update({ endTime: T + 4_000 });
-    expect(button('a').style.left).toBe('12.5%');
-    update({ endTime: undefined, running: true });
     expect(button('a').style.left).toBe('25%');
+    update({ running: true });
+    expect(button('a').style.left).toBe(`${(1_250 / 3_000) * 100}%`);
   });
 
   it('換了 onSpan：點下去叫新的那一個', () => {
