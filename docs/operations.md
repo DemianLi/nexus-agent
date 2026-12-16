@@ -1024,7 +1024,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
   對話中途登入失效（逾時、被登出、serve 重啟），畫面導回登入頁並說一聲；同一個帳號登回來，回到原本那則對話、輸入框裡打到一半的字放回（這個分頁要在登入頁登入過，才認得出是同一個帳號），
   換別的帳號登入則不帶草稿；附件不會跟著留。右上角的登出鈕登出並回登入頁，之後按上一頁看不到對話內容。嵌入版沒有登出鈕。
 - **速率限制**：登入與符記登入端點全站共用一個桶，預設每 60 秒最多 60 次嘗試，超過回 `429`。不分來源位址（走 unix socket 或反向代理時看不到可靠的來源位址）；單一帳號另有鎖定。
-- **稽核**：`$NEXUS_AGENT_HOME/account-audit.jsonl`（`0600`，只增不改，寫好才回應），記登入成功、登入失敗（帶原因）、登出、鎖定、解鎖、改密碼。
+- **稽核**：`$NEXUS_AGENT_HOME/account-audit.jsonl`（`0600`，只增不改，寫好才回應），記登入成功、登入失敗（帶原因）、登出、鎖定、解鎖、改密碼；每輪標籤的改主題清單、人工更正與補標也記在這裡（見〈每輪標籤〉）。
   不記密碼、符記、cookie 值；登入失敗只在帳號真的存在時記帳號 id（打錯欄位把密碼打進帳號欄是常見的事）。寫不進稽核，登入回 500、不發 cookie。
   速率限制擋住的那一段只記第一次。這一版不帶雜湊鏈（第二段補）。
 - **對話按人隔離**（[#3755](https://github.com/DemianLi/nexus-agent/issues/3755)）：帳號開的對話，session log header 記 `owner:{userId:<帳號 id>}`（帳號沒有 `embedOrigin`、`profile`）；每個帳號只看得到、打得開自己的：列表、搜尋、`@` 引用、全域下行、開對話／歷史／下行／送話、fork、改名、釘選與封存、刪除與還原、子代理與軌跡、附件，都先過這一道，不是自己的回 `thread_not_owned`，列表上直接不出現。
@@ -1042,6 +1042,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 | 對話類：`/threads` 底下的列表、搜尋、全域下行、mux、每條對話的路由與每一支命令 | 可         | 可         | 可           |
 | `/auth/password`（改自己的密碼）                                          | 可         | 可         | 可           |
 | `/auth/accounts` 與它底下（帳號管理）                                     | 不可       | 可         | 可           |
+| `/admin/turn-topics`、`/admin/turn-label-corrections`（每輪標籤，見〈每輪標籤〉） | 不可       | 可         | 可           |
 | `/threads` 與 `/auth/accounts` 底下不在表上的路由                         | 不可       | 不可       | 可           |
 
 - **被角色擋下回 `403 forbidden`**，不是 401：登入還有效，網頁不把它當成登入失效。對話是誰的另外照〈對話按人隔離〉判，表上的「可」不代表打得開別人的對話。
@@ -3022,7 +3023,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   （`agent-loop`、`recursion-limit`、`tool-fs-search`、`tool-fs` 與 `@nexus/core/*` 那幾列，`session-persistence` 除外）。**已經開著的對話不變**；重開 server 之後才
   第一次碰到的舊對話，拿的是那一刻的清單。兩件事照舊要重啟：
   - **換插件的版本**：同一個模組只載一次，改了程式碼要重啟。
-  - **啟動時讀一次的那幾列**（`browser-session`、`thread-title`、`thread-title-llm`、`thread-search`、`session-reference`、`thread-capacity`、`logger-console`、`memory-gauge`、`ops-endpoints`、`embed-login`、`deliverable-files`、
+  - **啟動時讀一次的那幾列**（`browser-session`、`thread-title`、`thread-title-llm`、`turn-label-llm`、`thread-search`、`session-reference`、`thread-capacity`、`logger-console`、`memory-gauge`、`ops-endpoints`、`embed-login`、`deliverable-files`、
     `session-persistence`、`tool-text`、`projection-flush`、`downlink`、`tool-result-stash`、`spill-policy`、`background-subagents`、
     `live-model`、`subagent-model-selection`）：改了伺服器日誌記一行「[清單] 「…」改了，已儲存，待重啟」，新對話照舊用啟動時的值。
     `agent-default-model` 不在這裡：沒帶 `--live` 時它在每條對話組裝時讀，改了新對話就生效。
@@ -3241,6 +3242,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 | `session-persistence`       | 會話日誌落盤本身，以及它的批次窗口（毫秒）                                                                                     | 有（一格）                       | 關得掉（＝不落盤）       |
 | `thread-title`              | 會話標題的三個上限（退回標題的詞數與位元組，以及任何來源的標題的位元組）                                                       | 有（三格）                       | **關不掉**               |
 | `thread-title-llm`          | `--live` 時由模型依第一句話產生會話標題                                                                                        | 有（五格，另有選配的 `modelId`） | 關得掉（＝只剩退回標題） |
+| `turn-label-llm`            | `--live` 時每一題收尾後由旁路模型貼「主題」與「答了沒」標籤；**出廠關著**，見〈每輪標籤〉                                       | 有（三格，另有選配的 `modelId`、`maxOutputTokens`、`reasoningEffort`） | 關得掉（＝不貼標籤） |
 | `thread-search`             | 按內容搜尋以前的會話（側欄的搜尋框）；**出廠不開**                                                                             | 有（一格）                       | 關得掉（＝搜尋一律失敗） |
 | `session-reference`         | 引用別的會話：一則訊息最多引幾條、候選清單上限、每條來源最多留幾個位元組（照模型窗口算）；**出廠 3 條、候選 50、窗口的 10%**，見〈引用別的會話〉 | 有（四格，`maxReferenceBytes` 選配） | **關不掉**               |
 | `thread-capacity`           | `single` 下 serve 行程裡最多同時有幾條 thread（`per-thread` 下名額由監督行程照記憶體算，不吃這一格），與閒置的 thread 多久之後撤出記憶體（兩種模式都生效）；**出廠開著**（500 條、2 小時） | 有（兩格）                       | **關不掉**               |
@@ -3460,6 +3462,56 @@ thread 的第一句打了字的話開跑、主回覆的第一次模型呼叫送�
   （宣告了 `off` 的是 `"off"`，`reasoningEfforts` 有 `off` 這個鍵、值是 `null` 也算）；解不出就沒有這一格（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
   這一格只是紀錄，送出去的請求怎麼關推理看條目的 `compat`。回覆在時限內回來時再記一顆 `session/title-llm-response`，`finishReason` 是端點回的結束原因（`length` 就是輸出上限被用完），標題收不收都記。
 - **模型回的文字只取第一個非空行**，並剝掉包住整行的 `*`／`**`／`***`（`**甲** 與 **乙**` 這種中間還有同樣記號的不剝）。模型不聽「只回一行」、在標題後面接了一段說明時，說明不會進側欄。系統提示的最後一行要它在沒什麼可命名時（例如只打招呼）也給一個簡短標題，不要解釋（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
+
+#### 每輪標籤
+
+**`turn-label-llm`**（[#3950](https://github.com/DemianLi/nexus-agent/issues/3950)）只在 `--live` 時才跑：每一題（一句人話到那一輪收尾，中間停在核准點再續跑的算同一題）
+收尾之後，另外打一次旁路模型，貼上**主題**（主題清單裡的一個 id，都不合就是 `other`）與**答了沒**（`answered`／`partial`／`unanswered`），
+寫進那條對話的日誌（`turn/label`），給問題類型的統計用。目標續跑、子代理回報、別的代理傳來的訊息這類不是人問的輪次不貼。**出廠關著**：每一題多一個模型請求，要不要多背這份負擔由部署決定。
+
+打開：在自己的 `--patch <檔>` 寫下面這段（或 `plugin enable turn-label-llm`），重啟 serve：
+
+```yaml
+- id: turn-label-llm
+  disabled: false
+```
+
+- **不進主模型的上下文、不佔主模型的請求名額**：送出去的只有那一題的問題與回答（JSON 包好）和主題清單，系統提示是分類專用的那一份；
+  `live-model` 的 `maxConcurrentRequests` 不管它。它有自己的全機名額 `maxConcurrent`（出廠 1，最多 16），同一個 home 底下所有行程共用（`<home>/turn-label-slots/`）。
+  排隊超過 `timeoutMs`（60 秒）就跳過，伺服器日誌記一行（前綴 `[每輪標籤]`），那一題留成未標記。
+- **模型的挑法同 `thread-title-llm`**：`modelId` 不寫就沿用 `live-model` 的預設模型；`reasoningEffort` 與 `maxOutputTokens` 的規則一樣（關得掉推理的模型 64，關不掉的 1024）。
+  挑的 id 不在型錄裡、或推理等級不是那顆宣告過的，serve 起不來，訊息指名這一列。重試沿用 `live-model` 的 `retryPolicy`，整段由 `timeoutMs` 封頂。
+- **失敗留成未標記**：`finish_reason` 不是 `stop`、要求呼叫工具、回的不是一行 JSON、`status` 不是那三個之一、逾時，都不貼，伺服器日誌記一行。
+  回了不在清單上的主題當成 `other`。問題本身就超過 `maxInputBytes`（8192 位元組）時不送；回答太長時截掉尾端再送，`turn/label-request` 多記 `answerTruncated: true`。
+- **送出去的原文記在日誌的 `turn/label-request`**，想知道模型看到什麼去讀那一顆。三種標籤事件都標 `ignorable`，舊版讀得回來（略過）。
+
+**主題清單**在 `<home>/turn-topics.json`，沒有這個檔就是出廠那一份（法規與政策、申辦流程、資訊與系統操作、文書與公文、資料查詢與分析、一般知識）。
+兩種管理員都可以讀與改（過信任圍欄、要登入，請求與回應型別在 `@nexus/wire` 的 `turn-labels.ts`）：
+
+| 方法與路徑                            | 本文                                             | 做什麼 |
+| ------------------------------------- | ------------------------------------------------ | ------ |
+| `GET /admin/turn-topics`              | 無（要帶 `content-type: application/json`）       | 回 `{ version, topics: [{ id, label }] }` |
+| `PUT /admin/turn-topics`              | `{ ifVersion, topics }`                          | 整份換掉，版本加一；`ifVersion` 不是現在的版本回 `409 {"error":"version_conflict","current":…}`。最多 100 個主題，`other` 是保留的 id |
+| `POST /admin/turn-label-corrections`  | `{ threadId, turnSeq, topic?, status? }`         | 人工更正一題的標籤（至少給一格，另一格沿用那一題現在的標籤），寫進那條對話的日誌（`turn/label-correction`），之後的統計以它為準 |
+
+- **讀得到才改得到**（ADR 0004〈對話〉）：開發者管理員改得到任何一條；買方管理員只改得到一般使用者的與自己的，開發者管理員、別的買方管理員、嵌入版與沒記擁有者的舊對話一律回 `404 thread_not_found`（跟不存在分不出來）。
+- `turnSeq` 是那一題的 `turn/start` 在日誌裡的 `seq`；不是一題的開頭回 `404 turn_not_found`，只給一格而那一題還沒有標籤回 `409 label_missing`，主題不在清單上回 400。
+- **稽核先記再改**：每一次改主題清單、每一次更正都先記一筆進 `account-audit.jsonl`（`turn_topics_update`、`turn_label_correct`，帶動手的帳號與那一次登入的 id），寫不進去回 503、不改。
+  記了之後的改沒成（版本衝突、那一題不在、交不到那條對話的寫入方）時紀錄留著，回應講沒改成。
+
+**補標**：之前沒打開、或失敗留成未標記的題目，用命令列交給**跑著的 serve** 補：
+
+```bash
+pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-08 --dry-run
+pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-08
+```
+
+- 範圍是 `[from, to)`，看那一題開始的時間；只寫日期是那天的 00:00 UTC，要別的時區寫完整時刻（`2026-12-01T00:00:00+08:00`）。已經有標籤或人工更正的不重送，重跑是安全的。
+- `--dry-run` 只印要送幾個分類請求、幾條對話，不送；**真的補之前先跑一次**，看請求數再決定。
+- **要先有一個 serve 在跑**：同一個 `$NEXUS_AGENT_HOME`、帶 `--live`、這一列開著。命令列只把請求放進 `<home>/label-backfill/`（`0700`），serve 每 2 秒掃一次，做完把結果放回去，命令列印出來（退出碼 0）。
+  沒有 serve 在收件時命令列直接拒絕（退出碼 1）。**為什麼交給 serve**：一條對話的日誌只有一個寫者（serve 持有寫租約），分類用的模型、憑證、全機名額也都是 serve 那一份；
+  命令列自己寫日誌會跟它搶。誰擁有那個 home 誰就能交，同 `account` 那支命令列。每一次補標記一筆 `turn_label_backfill` 進 `account-audit.jsonl`（範圍、是否試算、對話數、請求數）。
+- 補標一條一條對話依序做，跟線上貼標共用全機名額，不會一次打爆端點；`--timeout-ms` 是命令列等結果的上限（出廠一小時），等不到時已經被撿走的照做，結果留在交件匣。
 
 **`thread-search`**（[#631](https://github.com/DemianLi/nexus-agent/issues/631)）讓側欄按**內容**搜尋以前的會話，
 不只比標題。**出廠不開**，同 dsh 的產品組裝：要不要多背一份搜尋索引是部署自己的選擇。多人共用的主機上沒有「整台

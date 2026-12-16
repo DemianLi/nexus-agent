@@ -168,6 +168,12 @@ export const ROW_RULES: readonly RowRule[] = [
     reload: 'startup-read',
   },
   {
+    id: 'turn-label-llm',
+    specifier: '#settings/turn-label-llm',
+    pluginName: 'turn-label-llm',
+    reload: 'startup-read',
+  },
+  {
     id: 'thread-search',
     specifier: '#settings/thread-search',
     pluginName: 'thread-search',

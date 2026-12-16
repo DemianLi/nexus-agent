@@ -228,7 +228,8 @@ export function assertStoredInheritance(
  *    `createSessionRelationshipChecker`，第一筆違規就拒開。規則與為舊形狀留的分支（end-seed 時輪還開著的
  *    `carried`）寫在那一支裡。
  * 3. 標題的來源：見 {@link titleSourceProblem}。`session/title` 與 `session/title-llm-request` 是 harness 用 `declare module`
- *    補進的詞彙（`session-title.ts`），core 那一支不解讀，由擁有者在這裡驗。
+ *    補進的詞彙（`session-title.ts`），core 那一支不解讀，由擁有者在這裡驗。每輪標籤的三種（`turn-labels/turn-label-events.ts`）同理：
+ *    `turnSeq` 要指到更早的一顆人話（`turn/start {kind:'message'}`）。
  *
  * 第 1 件先掃完；第 2、3 件同一趟逐顆跑，哪一件先撞到就拒在那一行。
  *
@@ -276,6 +277,12 @@ export function assertStoredRelationships(
         throw new SessionCorruptionError(id, `第 ${event.seq + 1} 行的 ${event.type} ${problem}`);
       }
     }
+    if (TURN_LABEL_EVENTS.has(event.type) && !humanMessages.has(dataField(event, 'turnSeq') as number)) {
+      throw new SessionCorruptionError(
+        id,
+        `第 ${event.seq + 1} 行的 ${event.type} 的 turnSeq 不是更早的一顆人話`,
+      );
+    }
     if (event.type === 'turn/start' && dataField(event, 'kind') === 'message') {
       humanMessages.add(event.seq);
     }
@@ -316,6 +323,13 @@ function titleSourceProblem(
   }
   return undefined;
 }
+
+/** 帶 `turnSeq` 的每輪標籤事件。 */
+const TURN_LABEL_EVENTS: ReadonlySet<string> = new Set([
+  'turn/label-request',
+  'turn/label',
+  'turn/label-correction',
+]);
 
 /** `event.data[key]`；`data` 不是物件就是 `undefined`。 */
 function dataField(event: SessionEvent, key: string): unknown {

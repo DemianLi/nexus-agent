@@ -10,6 +10,7 @@
     "nexus-cli": "lib/cli.js",
     "nexus-plugin": "lib/plugin-cli.js",
     "nexus-account": "lib/account-cli.js",
+    "nexus-label-backfill": "lib/label-backfill-cli.js",
     "nexus-docker-check": "lib/docker-check.js"
   },
   "exports": {
@@ -38,6 +39,7 @@
     "gen-known-event-types": "tsx --tsconfig ../../../tsconfig.runtime.json src/gen-known-event-types.ts",
     "gen-persistence-schema": "tsx --tsconfig ../../../tsconfig.runtime.json src/gen-persistence-schema.ts",
     "lint": "eslint .",
+    "label-backfill": "tsx --tsconfig ../../../tsconfig.runtime.json src/label-backfill-cli.ts",
     "persistence-changes": "tsx --tsconfig ../../../tsconfig.runtime.json src/persistence-changes.ts",
     "plugin": "tsx --tsconfig ../../../tsconfig.runtime.json src/plugin-cli.ts",
     "serve": "tsx --tsconfig ../../../tsconfig.runtime.json src/serve.ts",

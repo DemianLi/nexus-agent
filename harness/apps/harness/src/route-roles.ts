@@ -7,6 +7,8 @@ import {
   THREAD_FEED_PATH,
   THREAD_SEARCH_PATH,
   THREADS_PATH,
+  TURN_LABEL_CORRECTIONS_PATH,
+  TURN_TOPICS_PATH,
   WIRE_MUX_PATH,
 } from '@nexus/wire';
 import type { AccountAction, AccountRole, RpcMethod } from '@nexus/wire';
@@ -25,7 +27,9 @@ export type RouteKey =
   | `command:${RpcMethod}`
   | 'account.password'
   | 'accounts.collection'
-  | `accounts.${AccountAction}`;
+  | `accounts.${AccountAction}`
+  | 'admin.turn-topics'
+  | 'admin.turn-label-corrections';
 
 const EVERYONE: readonly AccountRole[] = ['user', 'buyer-admin', 'developer-admin'];
 const ADMINS: readonly AccountRole[] = ['buyer-admin', 'developer-admin'];
@@ -86,6 +90,8 @@ export const ROUTE_ROLES: Readonly<Record<RouteKey, readonly AccountRole[]>> = {
   'accounts.disable': ADMINS,
   'accounts.enable': ADMINS,
   'accounts.reset-token': ADMINS,
+  'admin.turn-topics': ADMINS,
+  'admin.turn-label-corrections': ADMINS,
 };
 
 const GLOBAL_ROUTES: ReadonlyMap<string, RouteKey> = new Map<string, RouteKey>([
@@ -96,6 +102,8 @@ const GLOBAL_ROUTES: ReadonlyMap<string, RouteKey> = new Map<string, RouteKey>([
   [WIRE_MUX_PATH, 'threads.mux'],
   [ACCOUNT_PASSWORD_PATH, 'account.password'],
   [ACCOUNTS_PATH, 'accounts.collection'],
+  [TURN_TOPICS_PATH, 'admin.turn-topics'],
+  [TURN_LABEL_CORRECTIONS_PATH, 'admin.turn-label-corrections'],
 ]);
 
 export function routeKeyOf(pathname: string): RouteKey | undefined {

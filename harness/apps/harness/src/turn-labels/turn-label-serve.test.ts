@@ -1,0 +1,273 @@
+/**
+ * 每輪標籤的產品路徑（#3950）：從 `runServe --live` 起量，對手方是本機假端點。
+ *
+ * - 那一列打開時，一題收尾後日誌裡有 `turn/label-request` 與 `turn/label`，送給分類模型的不含主對話的系統提示。
+ * - 分類請求**不占**主模型的全機並行名額（`maxConcurrentRequests: 1`）：它被扣住時，另一條 thread 的對話請求照樣到端點。
+ * - 出廠（那一列關著）不送分類請求。
+ *
+ * **零憑證、零外部連線。**
+ */
+
+import type { ServerResponse } from 'node:http';
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { listenHttp, replyCompletion, sseChunk } from '../fake-openai.testkit.js';
+import { TURN_LABEL_CORRECTIONS_PATH, TURN_TOPICS_PATH } from '@nexus/wire';
+
+import { ACCOUNT_AUDIT_FILE } from '../accounts/account-audit.js';
+import { HARNESS_HOME_ENV } from '../harness-home.js';
+import { runLabelBackfillCli } from '../label-backfill-cli.js';
+import { bodyLog, loginToServe, serveClient, TIME_CONTEXT_OFF_PATCH_ROWS } from '../fixtures.js';
+import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from '../live-model.js';
+import { runServe } from '../serve-run.js';
+import type { RunningServe } from '../serve-run.js';
+import { labelSystemPrompt } from './turn-label-llm.js';
+
+const FAKE_KEY = 'nvapi-fake-for-loopback-only';
+const MODEL = 'model-a';
+
+interface Seen {
+  readonly label: boolean;
+  readonly system: string;
+}
+
+async function startEndpoint() {
+  const seen: Seen[] = [];
+  let holding = false;
+  let labelReply = '{"topic":"procedure","status":"answered"}';
+  const waiting: (() => void)[] = [];
+  const sockets = new Set<ServerResponse>();
+  const { baseUrl, close } = await listenHttp((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+        model?: string;
+        stream?: boolean;
+        messages: { role: string; content: unknown }[];
+      };
+      const first = body.messages[0];
+      const system = first?.role === 'system' && typeof first.content === 'string' ? first.content : '';
+      const label = system === labelSystemPrompt();
+      seen.push({ label, system });
+      sockets.add(response);
+      response.on('close', () => sockets.delete(response));
+      const id = `chatcmpl-${String(seen.length)}`;
+      const reply = (): void => {
+        const text = label ? labelReply : '好';
+        if (body.stream !== true) {
+          replyCompletion(response, { id, model: body.model, content: text });
+          return;
+        }
+        const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
+          sseChunk({ id, model: body.model }, { choices: [{ index: 0, delta, finish_reason: finish }] });
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.write(chunk({ role: 'assistant', content: text }, null));
+        response.write(chunk({}, 'stop'));
+        response.end('data: [DONE]\n\n');
+      };
+      if (label && holding) waiting.push(reply);
+      else reply();
+    });
+  });
+  return {
+    baseUrl,
+    seen,
+    setLabelReply(text: string): void {
+      labelReply = text;
+    },
+    holdLabels(): () => void {
+      holding = true;
+      return () => {
+        holding = false;
+        for (const reply of waiting.splice(0)) reply();
+      };
+    },
+    async close() {
+      for (const response of sockets) response.destroy();
+      await close({ closeAllConnections: true });
+    },
+  };
+}
+
+async function until(condition: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (!(await condition())) {
+    if (Date.now() > deadline) throw new Error(`等不到：${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+async function logLines(home: string): Promise<string[]> {
+  const files = await readdir(home, { recursive: true }).catch(() => [] as string[]);
+  const lines: string[] = [];
+  for (const file of files) {
+    if (!file.endsWith('.jsonl') || file.includes('audit')) continue;
+    const text = await readFile(join(home, file), 'utf8').catch(() => '');
+    lines.push(...text.split('\n').filter((line) => line.length > 0));
+  }
+  return lines;
+}
+
+function ofType(lines: readonly string[], type: string): Record<string, unknown>[] {
+  return lines
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((event) => event['type'] === type);
+}
+
+async function patchFor(baseUrl: string, labels: boolean): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'nexus-turn-label-'));
+  const path = join(dir, 'patch.yml');
+  const lines = [
+    '- id: live-model',
+    '  config:',
+    `    baseUrl: '${baseUrl}'`,
+    '    retryPolicy: { mode: normal, maxRetries: 0 }',
+    `    modelId: '${MODEL}'`,
+    '    maxConcurrentRequests: 1',
+    '    maxWaitMs: 60000',
+    `    models: ${JSON.stringify([{ ...structuredClone(DEFAULT_LIVE_MODEL_ENTRY), id: MODEL }])}`,
+    '- id: thread-title-llm',
+    '  disabled: true',
+    ...(labels ? ['- id: turn-label-llm', '  disabled: false'] : []),
+  ];
+  await writeFile(path, lines.join('\n') + '\n' + TIME_CONTEXT_OFF_PATCH_ROWS, 'utf8');
+  return path;
+}
+
+describe('serve --live 的每輪標籤', () => {
+  let endpoint: Awaited<ReturnType<typeof startEndpoint>> | undefined;
+  let running: RunningServe | undefined;
+  const logged: string[] = [];
+
+  beforeEach(() => {
+    vi.stubEnv(LIVE_API_KEY_ENV, FAKE_KEY);
+    logged.length = 0;
+  });
+  afterEach(async () => {
+    await running?.close();
+    running = undefined;
+    await endpoint?.close();
+    endpoint = undefined;
+    vi.unstubAllEnvs();
+  });
+
+  async function boot(labels: boolean) {
+    endpoint = await startEndpoint();
+    running = (await runServe({
+      argv: ['--port', '0', '--live', '--patch', await patchFor(endpoint.baseUrl, labels)],
+      log: bodyLog(logged),
+      env: {},
+    })) as RunningServe;
+    return { client: await serveClient(running), fake: endpoint, home: running.home };
+  }
+
+  it('一題收尾後貼上標籤；分類請求被扣住時，另一條 thread 的對話請求照樣到端點', async () => {
+    const { client, fake, home } = await boot(true);
+    const release = fake.holdLabels();
+    await client.runStart('label-a', '請假怎麼請？');
+    await until(() => fake.seen.some((request) => request.label), 'A 的分類請求到端點（被扣住）');
+    const rootsBefore = fake.seen.filter((request) => !request.label).length;
+    await client.runStart('label-b', '第二條');
+    await until(
+      () => fake.seen.filter((request) => !request.label).length > rootsBefore,
+      'B 的對話請求不必等分類請求還名額就到端點',
+    );
+    release();
+    await until(async () => ofType(await logLines(home), 'turn/label').length >= 2, '兩題都貼上標籤');
+    const lines = await logLines(home);
+    const requests = ofType(lines, 'turn/label-request');
+    expect(requests).toHaveLength(2);
+    for (const request of requests) expect(request).toMatchObject({ ignorable: true });
+    expect(requests.some((request) => JSON.stringify(request).includes('請假怎麼請？'))).toBe(true);
+    expect(ofType(lines, 'turn/label')[0]).toMatchObject({
+      ignorable: true,
+      data: { topic: 'procedure', status: 'answered' },
+    });
+    const conversationSystems = fake.seen.filter((each) => !each.label).map((each) => each.system);
+    expect(conversationSystems.every((system) => system !== labelSystemPrompt())).toBe(true);
+
+    // 管理員經前台更正：寫進那條 thread 的日誌、記一筆稽核。
+    const cookie = await loginToServe(running!);
+    const admin = (path: string, init: RequestInit = {}) =>
+      fetch(new URL(path.slice(1), `${running!.url}/`), {
+        ...init,
+        headers: { 'content-type': 'application/json', cookie },
+      });
+    expect((await admin(TURN_TOPICS_PATH)).status).toBe(200);
+    const asked = requests.find((request) => JSON.stringify(request).includes('請假怎麼請？'))!;
+    const turnSeq = (asked['data'] as { turnSeq: number }).turnSeq;
+    const corrected = await admin(TURN_LABEL_CORRECTIONS_PATH, {
+      method: 'POST',
+      body: JSON.stringify({ threadId: 'label-a', turnSeq, status: 'partial' }),
+    });
+    expect(corrected.status).toBe(200);
+    expect(await corrected.json()).toMatchObject({ turnSeq, topic: 'procedure', status: 'partial' });
+    await until(
+      async () => ofType(await logLines(home), 'turn/label-correction').length > 0,
+      '更正落盤',
+    );
+    expect(ofType(await logLines(home), 'turn/label-correction')).toEqual([
+      expect.objectContaining({ ignorable: true, data: expect.objectContaining({ turnSeq, status: 'partial' }) }),
+    ]);
+    expect(ofType(await logLines(home), 'turn/label')).toHaveLength(2);
+    const audit = await readFile(join(home, ACCOUNT_AUDIT_FILE), 'utf8');
+    expect(audit).toContain('"event":"turn_label_correct"');
+  }, 60_000);
+
+  it('分類失敗留成未標記；命令列交給跑著的 serve 補上', async () => {
+    const { client, fake, home } = await boot(true);
+    fake.setLabelReply('不是 JSON');
+    await client.runStart('label-late', '請假怎麼請？');
+    await until(
+      async () => ofType(await logLines(home), 'turn/label-request').length >= 1 &&
+        logged.some((line) => line.includes('留成未標記')),
+      '第一次分類失敗',
+    );
+    expect(ofType(await logLines(home), 'turn/label')).toEqual([]);
+    fake.setLabelReply('{"topic":"policy","status":"answered"}');
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runLabelBackfillCli({
+      argv: ['--from', '2000-01-01', '--to', '2100-01-01'],
+      env: { [HARNESS_HOME_ENV]: home },
+      printer: { log: (line) => void out.push(line), error: (line) => void err.push(line) },
+    });
+    expect({ code, err }).toEqual({ code: 0, err: [] });
+    expect(out).toEqual(['補標：1 條 thread、1 題；貼上 1、跳過 0、失敗 0。']);
+    await until(async () => ofType(await logLines(home), 'turn/label').length > 0, '補上的標籤落盤');
+    expect(ofType(await logLines(home), 'turn/label')).toEqual([
+      expect.objectContaining({ data: expect.objectContaining({ topic: 'policy' }) }),
+    ]);
+    const audit = await readFile(join(home, ACCOUNT_AUDIT_FILE), 'utf8');
+    expect(audit).toContain('"event":"turn_label_backfill"');
+
+    // 再跑一次：沒有要補的，日誌一行都不多。
+    const before = (await logLines(home)).length;
+    const again: string[] = [];
+    expect(
+      await runLabelBackfillCli({
+        argv: ['--from', '2000-01-01', '--to', '2100-01-01'],
+        env: { [HARNESS_HOME_ENV]: home },
+        printer: { log: (line) => void again.push(line), error: () => undefined },
+      }),
+    ).toBe(0);
+    expect(again).toEqual(['補標：0 條 thread、0 題；貼上 0、跳過 0、失敗 0。']);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await logLines(home)).toHaveLength(before);
+  }, 60_000);
+
+  it('出廠（那一列關著）：不送分類請求、不貼標籤', async () => {
+    const { client, fake, home } = await boot(false);
+    await client.runStart('label-off', '請假怎麼請？');
+    await until(() => fake.seen.length >= 1, '對話請求到端點');
+    await until(async () => ofType(await logLines(home), 'turn/end').length >= 1, '那一題收尾');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(fake.seen.some((request) => request.label)).toBe(false);
+    expect(ofType(await logLines(home), 'turn/label-request')).toEqual([]);
+  }, 60_000);
+});

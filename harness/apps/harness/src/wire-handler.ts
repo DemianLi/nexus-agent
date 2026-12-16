@@ -210,6 +210,13 @@ import {
 import { SESSION_LEDGER_UNITS } from './session-totals-host.js';
 import { renameThreadTitle, ThreadTitleInvalidError } from './session-title.js';
 import type { AttachSessionTitleLlm, SessionTitleDetach } from './session-title-llm.js';
+import type { TurnLabelAttachment } from './turn-labels/turn-label-llm.js';
+import {
+  createLocalTurnLabelWriter,
+  parseBackfillInput,
+  parseCorrectionInput,
+} from './turn-labels/turn-label-writer.js';
+import type { TurnLabelWriter } from './turn-labels/turn-label-writer.js';
 import {
   DEFAULT_THREAD_TITLE_MAX_TITLE_BYTES,
   threadTitleConfigSchema,
@@ -403,6 +410,10 @@ export interface ThreadAgent {
    * 它跟其他四條一樣住在組裝點：模型與設定是 `createCliAgent` 那一次組裝的，日誌是 pump 建的。
    */
   readonly attachTitle?: AttachSessionTitleLlm;
+  /**
+   * 把每輪標籤接到這條 thread 的 root 日誌上（#3950），選配。沒帶 `--live`、或 `turn-label-llm` 那一列關掉（出廠）就不給。接法同 {@link attachTitle}。
+   */
+  readonly attachTurnLabels?: (log: SessionLog, warn: (message: string) => void) => TurnLabelAttachment;
   /**
    * 組出續行排程器要問域的四件事。**沒開 `--goal-driver` 就整個不給**，那時這條 thread
    * 一輪都不會自己排。
@@ -878,6 +889,14 @@ export interface IdleSweepingWireHandler extends WireHandler {
    */
   accountRefusal(pathname: string, principal: WirePrincipal): Promise<Response | undefined>;
   /**
+   * 人工更正與補標的寫者（#3950）：前台驗完權限、記完稽核之後交給它。per-thread 的前台換成轉給對話行程的那一支（`front-wire.ts`）。
+   */
+  readonly turnLabels: TurnLabelWriter;
+  /** 一條 thread 的設定檔與擁有者（同內部路由 `access` 答的那一份）；沒有這條回 `undefined`。前台的更正路由拿它判權限。 */
+  threadAccess(
+    threadId: string,
+  ): Promise<{ readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined>;
+  /**
    * 掃一遍閒置的 thread 並撤掉：不閒的重新計時，閒夠久的撤，
    * 撤完才兌現。內部計時器每隔一段時間呼叫同一支；公開是為了測試用假時鐘決定性地驅動它。沒設 `idleEvictMs` 時什麼也不做。
    */
@@ -1081,7 +1100,9 @@ export function internalThreadPath(
     | 'fork-seed'
     | 'fork-adopt'
     | 'flush'
-    | 'release',
+    | 'release'
+    | 'label-correct'
+    | 'label-backfill',
 ): string {
   return `/internal/threads/${encodeURIComponent(threadId)}/${action}`;
 }
@@ -1307,8 +1328,10 @@ interface ThreadState {
    * 請求進出、下行掛上與放掉、pump 狀態變動時更新；逐出掃描看到不閒時也更新。
    */
   lastActiveAt: number;
-  /** LLM 標題有一次產生排上或在飛（沒接標題就是假）。閒置逐出的判準之一。 */
+  /** LLM 標題或每輪標籤有一次產生排上或在飛（兩個都沒接就是假）。閒置逐出的判準之一。 */
   readonly titleBusy: () => boolean;
+  /** 每輪標籤；沒接（`attachTurnLabels` 缺席）是 `undefined`。人工更正不靠它，補標靠它。 */
+  readonly turnLabels: TurnLabelAttachment | undefined;
   /** 目標 active 且 armed（續行授權只在行程記憶體裡，撤掉就沒了）。沒接續行排程器就是假。 */
   readonly goalArmed: () => boolean;
   /** 人改目標的把手（`goal.pause`）；沒有 goal 域的組裝是 `undefined`。不依賴續行排程器。 */
@@ -2255,6 +2278,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       // 沒接上的欄位還是 `undefined`，收的時候跳過。
       const attached: {
         detachTitle?: SessionTitleDetach;
+        turnLabels?: TurnLabelAttachment;
         unsubscribeFileSearch?: () => void;
         unsubscribeTurns?: () => void;
         unsubscribeGoalActivation?: () => void;
@@ -2283,6 +2307,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         // **標題最先拆**：它在任何一輪之外寫日誌，拆掉會中止還在跑的那一次，之後回來的寫不進去。
         // 排在參與者前面，理由同下一條：寫得動日誌的先停手。
         await step('標題', () => attached.detachTitle?.());
+        // 每輪標籤同理：在一輪之外寫日誌，拆掉中止還在跑的分類。
+        await step('每輪標籤', () => attached.turnLabels?.detach());
         // **列檔索引接著收**：中止還在背景跑的走訪，之後的查詢回空。它不寫日誌，
         // 所以排在寫得動日誌的那幾個之間哪裡都不改變誰看到什麼。
         await step('續行授權退訂', () => attached.unsubscribeGoalActivation?.());
@@ -2428,6 +2454,10 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         attached.detachTitle = threadAgent.attachTitle?.(pump.sessionLog, (message) =>
           options.warn?.(`[標題] thread ${threadId} ${message}`),
         );
+        // 每輪標籤同標題：接在落盤之後、只接 root。
+        attached.turnLabels = threadAgent.attachTurnLabels?.(pump.sessionLog, (message) =>
+          options.warn?.(`[每輪標籤] thread ${threadId} ${message}`),
+        );
         // **列檔索引跟 pump 同一刻建**：它要聽的是這條 thread 的 root 日誌，而那份日誌在這裡誕生。
         const fileSearch = (attached.fileSearch =
           threadAgent.workspaceRoot === undefined
@@ -2494,7 +2524,10 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           slashInFlight: false,
           promptRequestsInFlight: new Map(),
           lastActiveAt: now(),
-          titleBusy: () => attached.detachTitle?.busy?.() ?? false,
+          titleBusy: () =>
+            (attached.detachTitle?.busy?.() ?? false) ||
+            (attached.turnLabels?.detach.busy() ?? false),
+          turnLabels: attached.turnLabels,
           goalControl: threadAgent.goalControl?.(() => pump.sessionLog),
           goalArmed: () => {
             if (driver === undefined) return false;
@@ -5479,7 +5512,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   ): Response | Promise<Response> | undefined {
     if (options.boundThread === undefined || principal.kind !== 'owner') return undefined;
     const match =
-      /^\/internal\/threads\/([^/]+)\/(activity|access|stop|plugins|turn-failures|plugin-failures|fork-seed|fork-adopt|flush|release)$/u.exec(
+      /^\/internal\/threads\/([^/]+)\/(activity|access|stop|plugins|turn-failures|plugin-failures|fork-seed|fork-adopt|flush|release|label-correct|label-backfill)$/u.exec(
         pathname,
       );
     if (match === null) return undefined;
@@ -5521,8 +5554,62 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     if (match[2] === 'flush' && request.method === 'POST') return flushRoute(threadId);
     if (match[2] === 'release' && request.method === 'POST') return releaseRoute(threadId);
+    if (match[2] === 'label-correct' && request.method === 'POST') {
+      return request.json().then(
+        async (body: unknown) => {
+          const input = parseCorrectionInput(body);
+          if (input === undefined) return new Response('bad request', { status: 400 });
+          return json(await turnLabelWriter.correct(threadId, input));
+        },
+        () => new Response('bad request', { status: 400 }),
+      );
+    }
+    if (match[2] === 'label-backfill' && request.method === 'POST') {
+      return request.json().then(
+        async (body: unknown) => {
+          const input = parseBackfillInput(body);
+          if (input === undefined) return new Response('bad request', { status: 400 });
+          return json(await turnLabelWriter.backfill(threadId, input.from, input.to));
+        },
+        () => new Response('bad request', { status: 400 }),
+      );
+    }
     return new Response('method not allowed', { status: 405 });
   }
+
+  /**
+   * 人工更正與補標的寫者這一側（`turn-labels/turn-label-writer.ts`）：載入那條 thread（不存在、已刪除、子代理的會話、建不起來都當找不到），
+   * 用的期間算一個在飛的請求，閒置逐出不撤它。**權限不在這裡判**：前台驗過才交過來，single 模式是同一個行程裡的直接呼叫，per-thread 是只給主機擁有者的內部路由。
+   */
+  const turnLabelWriter: TurnLabelWriter = createLocalTurnLabelWriter(async (threadId) => {
+    let access;
+    try {
+      access = await accessOfThread(threadId);
+    } catch (error: unknown) {
+      options.warn?.(`[每輪標籤] thread "${threadId}" 的擁有者讀不了：${errorChain(error)}`);
+      return undefined;
+    }
+    if (access === undefined) return undefined;
+    httpInFlight.set(threadId, (httpInFlight.get(threadId) ?? 0) + 1);
+    touchThread(threadId);
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      const left = (httpInFlight.get(threadId) ?? 1) - 1;
+      if (left <= 0) httpInFlight.delete(threadId);
+      else httpInFlight.set(threadId, left);
+      touchThread(threadId);
+    };
+    try {
+      const state = await threadFor(threadId, undefined, access.profile, access.owner);
+      return { log: state.pump.sessionLog, labels: state.turnLabels, release };
+    } catch (error: unknown) {
+      release();
+      options.warn?.(`[每輪標籤] thread "${threadId}" 載入不了：${errorChain(error)}`);
+      return undefined;
+    }
+  });
 
   /**
    * 對話行程那一側的放手寫入方：停、等閒置、撤出，回來時寫租約已放掉。等不到閒置或撤不出去回 500，不硬撤。
@@ -5585,6 +5672,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     },
     embedRefusal: embedRequestRefusal,
     accountRefusal: accountRequestRefusal,
+    turnLabels: turnLabelWriter,
+    threadAccess: accessOfThread,
     async handle(request) {
       const { pathname } = new URL(request.url);
       const principal = admitted(request.headers, pathname);

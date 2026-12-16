@@ -47,6 +47,8 @@ import type { StoredThreadAccess } from './session-list.js';
 import { StreamCutError } from './sse-response.js';
 import type { EnsureOutcome, SupervisorClient } from './supervisor-client.js';
 import type { OpenMode } from './supervisor-protocol.js';
+import { parseBackfillResult, parseCorrectResult } from './turn-labels/turn-label-writer.js';
+import type { TurnLabelWriter } from './turn-labels/turn-label-writer.js';
 import {
   internalThreadPath,
   json,
@@ -58,6 +60,9 @@ import {
 import type { EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import { parsePath } from './thread-route.js';
 import type { ThreadRoute as Route } from './thread-route.js';
+
+/** 交一筆更正或一條 thread 的補標給對話行程的時限：補標一條 thread 要排名額、一題一題送，給足。 */
+const LABEL_FORWARD_TIMEOUT_MS = 30 * 60_000;
 
 /** 用 `read-only` 打開的路由：監督行程給它較短的閒置時間（`--read-only-idle-ms`），名額滿時先逐出（設計 §7-3）。 */
 const READ_ONLY_KINDS: ReadonlySet<Route['kind']> = new Set([
@@ -407,7 +412,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   async function internalPost(
     threadId: string,
     socket: string,
-    action: 'fork-seed' | 'fork-adopt',
+    action: 'fork-seed' | 'fork-adopt' | 'label-correct' | 'label-backfill',
     body: string,
     signal: AbortSignal,
   ): Promise<Response | undefined> {
@@ -576,8 +581,40 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     );
   }
 
+  /**
+   * 人工更正與補標（#3950）交給那條 thread 的對話行程：前台驗完權限、記完稽核才叫這裡。監督行程替它開好行程（`run`，同寫入的路由），
+   * 打內部路由 `label-correct`／`label-backfill`；開不了、連不上、回的不是 2xx 都當 `unavailable`。
+   */
+  async function viaThreadProcess(
+    threadId: string,
+    action: 'label-correct' | 'label-backfill',
+    body: unknown,
+  ): Promise<unknown> {
+    const signal = AbortSignal.timeout(LABEL_FORWARD_TIMEOUT_MS);
+    const socket = await socketFor(threadId, 'run', null, signal, await usesSharedRoot(threadId));
+    if (socket instanceof Response) {
+      await socket.body?.cancel();
+      return { ok: false, error: 'unavailable' };
+    }
+    const response = await internalPost(threadId, socket, action, JSON.stringify(body), signal);
+    if (response === undefined) return { ok: false, error: 'unavailable' };
+    if (!response.ok) {
+      await response.body?.cancel();
+      return { ok: false, error: 'unavailable' };
+    }
+    return response.json();
+  }
+
+  const turnLabels: TurnLabelWriter = {
+    correct: async (threadId, input) =>
+      parseCorrectResult(await viaThreadProcess(threadId, 'label-correct', input)),
+    backfill: async (threadId, from, to) =>
+      parseBackfillResult(await viaThreadProcess(threadId, 'label-backfill', { from, to })),
+  };
+
   return {
     ...local,
+    turnLabels,
     stopAdmission: () => {
       admissionStopped = true;
       local.stopAdmission();
