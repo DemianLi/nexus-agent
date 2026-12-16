@@ -89,6 +89,7 @@ const REQUIRED_FILES = [
   'lib/cli.js',
   'lib/plugin-cli.js',
   'lib/account-cli.js',
+  'lib/docker-check.js',
   'lib/front-process.js',
   'lib/conversation-process.js',
 ] as const;

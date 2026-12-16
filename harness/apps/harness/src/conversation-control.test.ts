@@ -6,7 +6,7 @@
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ConversationControl } from './conversation-control.js';
+import { ConversationControl, holdUnpersisted } from './conversation-control.js';
 import { SupervisorRequestGate } from './supervisor-request-gate.js';
 import type { ControlledHandler } from './conversation-control.js';
 import {
@@ -473,5 +473,47 @@ describe('模型請求閘', () => {
     h.send({ type: 'hello', version: PROTOCOL_VERSION, token: TOKEN, modelRequests: 9 });
     await settle();
     expect(gate.limit).toBe(3);
+  });
+});
+
+describe('holdUnpersisted：沒落盤的對話行程（#4161）', () => {
+  const at = 5;
+  function handlerWith(
+    state: { readonly idle: boolean; readonly lastActiveAt: number } | undefined,
+    events: readonly unknown[] | undefined,
+  ) {
+    return {
+      idleState: vi.fn(() => state),
+      open: vi.fn(async () => undefined),
+      stopAdmission: vi.fn(),
+      liveSessionEvents: vi.fn(() => events as never),
+    };
+  }
+
+  it('記憶體裡有內容的 thread 閒著也回不閒：監督行程不照閒置時間收、名額滿也不挑它', () => {
+    const held = holdUnpersisted(handlerWith({ idle: true, lastActiveAt: at }, [{}]));
+    expect(held.idleState('t')).toEqual({ idle: false, lastActiveAt: at });
+  });
+
+  it('還沒建好、建了但沒有內容、本來就不閒的：照原樣', () => {
+    expect(holdUnpersisted(handlerWith(undefined, undefined)).idleState('t')).toBeUndefined();
+    expect(
+      holdUnpersisted(handlerWith({ idle: true, lastActiveAt: at }, [])).idleState('t'),
+    ).toEqual({ idle: true, lastActiveAt: at });
+    expect(
+      holdUnpersisted(handlerWith({ idle: true, lastActiveAt: at }, undefined)).idleState('t'),
+    ).toEqual({ idle: true, lastActiveAt: at });
+    expect(
+      holdUnpersisted(handlerWith({ idle: false, lastActiveAt: at }, [{}])).idleState('t'),
+    ).toEqual({ idle: false, lastActiveAt: at });
+  });
+
+  it('open 與 stopAdmission 交給原 handler', async () => {
+    const inner = handlerWith(undefined, undefined);
+    const held = holdUnpersisted(inner);
+    await held.open('t');
+    held.stopAdmission();
+    expect(inner.open).toHaveBeenCalledWith('t');
+    expect(inner.stopAdmission).toHaveBeenCalledTimes(1);
   });
 });

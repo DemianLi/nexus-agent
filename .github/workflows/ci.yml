@@ -359,6 +359,41 @@ jobs:
         run: sha256sum -c ./*.sha256
       - name: 在 repo 外解開並驗證
         run: pnpm run release:verify-packed-install .release-out/*.tar.gz --expect-commit "$(git rev-parse HEAD)"
+      - name: 建官方映像
+        run: |
+          set -euo pipefail
+          tarball=$(ls .release-out/*.tar.gz)
+          name=$(basename "$tarball" .tar.gz)
+          version=${name#nexus-agent-}
+          version=${version%-linux-x64}
+          context="$RUNNER_TEMP/image"
+          python3 .github/scripts/docker_check.py dockerfile "$context"
+          cp "$tarball" "$context/"
+          docker build --platform linux/amd64 --build-arg NEXUS_VERSION="$version" -t nexus-agent:check "$context"
+      - name: 官方映像的沙箱完整強制
+        run: docker run --rm --init --entrypoint node nexus-agent:check /opt/nexus-agent/current/lib/docker-check.js
+      # 這份設定以全部放行為底，只用在這個負例，不是出貨或文件建議的設定。
+      - name: 拿掉 Landlock 時判不通過
+        run: |
+          set +e
+          out=$(docker run --rm --init --security-opt "seccomp=$GITHUB_WORKSPACE/.github/docker/seccomp-no-landlock.json" \
+            --entrypoint node nexus-agent:check /opt/nexus-agent/current/lib/docker-check.js)
+          code=$?
+          set -e
+          printf '%s\n' "$out"
+          [ "$code" -eq 1 ] || { echo "::error::拿掉 Landlock 後結束碼是 $code，要 1。"; exit 1; }
+          [ "$(printf '%s\n' "$out" | sed -n 1p)" = '不通過' ] || { echo "::error::第一行不是「不通過」。"; exit 1; }
+          printf '%s\n' "$out" | sed -n 2p | grep -q '^- 沙箱那一行不是完整強制：沙箱：這台主機沒有 Landlock' \
+            || { echo "::error::第一條原因不是沙箱那一行沒有 Landlock。"; exit 1; }
+      - name: 上傳 tar.gz
+        if: inputs.full
+        uses: actions/upload-artifact@v7
+        with:
+          name: nexus-agent-linux-x64
+          path: .release-out/*.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
 
   # Node 相容冒煙（#1546）：主版本 24 由其他 job 全套覆蓋，這裡在 `engines` 的下限 22.19 與下一版 26 各跑一輪，
   # 只跑行為隨 Node 版本而變的那幾處（清單與每一檔測什麼見 .github/scripts/node-compat-files.txt）。

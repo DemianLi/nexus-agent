@@ -9,6 +9,7 @@ import {
 } from '@/shared/connection/refusal-text';
 import { commandsFailedText, useConversation } from '@/shared/connection/use-conversation';
 import { tick } from '@/test/scripted-client';
+import { stubClient } from '@/test/stub-client';
 
 /**
  * 命令清單與技能清單跟著連線走（[#1929](https://github.com/DemianLi/nexus-agent/issues/1929)，照 dsh 的
@@ -36,13 +37,14 @@ function scriptedClient(
   });
   const slashed: string[] = [];
   const started: string[] = [];
-  const client = {
+  const listSlash = vi.fn(slashList);
+  const client = stubClient({
     openEvents,
     threadHistory: async () => ({
       kind: 'ok',
       result: { events: [], firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false },
     }),
-    slashList: vi.fn(slashList),
+    slashList: listSlash,
     skillList,
     slashRun: async (_threadId: string, line: string) => {
       slashed.push(line);
@@ -52,9 +54,10 @@ function scriptedClient(
       started.push(text);
       return { type: 'success', id: 1, result: { run_id: `run-${started.length}` } };
     },
-  } as unknown as WireClient & { slashList: ReturnType<typeof vi.fn> };
+  });
   return {
     client,
+    slashList: listSlash,
     openEvents,
     slashed,
     started,
@@ -109,19 +112,19 @@ describe.each([false, true])(
 
       phase = 'second';
       const opened = fake.openEvents.mock.calls.length;
-      const listed = fake.client.slashList.mock.calls.length;
+      const listed = fake.slashList.mock.calls.length;
       await reconnect(fake.failLatest);
       expect(fake.openEvents).toHaveBeenCalledTimes(opened + 1);
       expect(result.current.connected).toBe(true);
       expect(result.current.slashCommands).toEqual([]);
-      expect(fake.client.slashList).toHaveBeenCalledTimes(listed + 1);
+      expect(fake.slashList).toHaveBeenCalledTimes(listed + 1);
 
       let rejected: Awaited<ReturnType<typeof result.current.send>>;
       await act(async () => {
         rejected = await result.current.send('/plan');
       });
       expect(rejected!).toEqual({ message: commandsFailedText('清單讀不出來') });
-      expect(fake.client.slashList).toHaveBeenCalledTimes(listed + 2);
+      expect(fake.slashList).toHaveBeenCalledTimes(listed + 2);
       expect(fake.slashed).toEqual([]);
       expect(fake.started).toEqual([]);
     });
@@ -139,9 +142,9 @@ describe.each([false, true])(
       expect(result.current.slashCommands).toEqual([plan]);
 
       phase = 'second';
-      const listed = fake.client.slashList.mock.calls.length;
+      const listed = fake.slashList.mock.calls.length;
       await reconnect(fake.failLatest);
-      expect(fake.client.slashList).toHaveBeenCalledTimes(listed + 1);
+      expect(fake.slashList).toHaveBeenCalledTimes(listed + 1);
 
       let sending!: Promise<unknown>;
       act(() => {
@@ -158,7 +161,7 @@ describe.each([false, true])(
       expect(fake.started).toEqual(['/plan']);
       expect(fake.slashed).toEqual([]);
       // 在途那一次就是要等的那一次，不另外再抓。
-      expect(fake.client.slashList).toHaveBeenCalledTimes(listed + 1);
+      expect(fake.slashList).toHaveBeenCalledTimes(listed + 1);
     });
 
     it('等清單時畫面卸載：靜靜不等了（不回原因），清單後來到也不送', async () => {
@@ -201,7 +204,7 @@ describe.each([false, true])(
       const { result } = renderHook(() => useConversation({ client: fake.client, threadId: 't' }));
       await tick();
       expect(result.current.slashCommands).toEqual([plan]);
-      const listed = fake.client.slashList.mock.calls.length;
+      const listed = fake.slashList.mock.calls.length;
 
       // 清單上有 plan，但呼叫端認的是一句話（例如認完之後剛好重連換了清單）：照呼叫端的。
       await act(async () => {
@@ -221,7 +224,7 @@ describe.each([false, true])(
         );
       });
       expect(fake.slashed).toEqual(['/deploy 今天']);
-      expect(fake.client.slashList).toHaveBeenCalledTimes(listed);
+      expect(fake.slashList).toHaveBeenCalledTimes(listed);
     });
 
     it('重連時技能清單先清掉：新的還沒到，選單不留上一條線的技能', async () => {

@@ -1997,7 +1997,7 @@ nexus-agent serve --process-model single
   - 寫不進去（例如 `/proc` 沒掛）時對話行程**照起**，起動時多一行「對話行程：oom_score_adj 寫不進去（errno 2），記憶體不夠時核心不會先挑對話行程，照起」，
     監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-oom-score-adj","errno":2}`。解析監督行程稽核的腳本要放過這一種 `event`。
 - `thread-capacity` 的 `idleEvictAfterMs` 交給監督行程：對話行程閒置這麼久就收掉（`0` 不收）。
-  只讀打開（開了 thread 沒講話、看歷史、附件）的行程閒置 5 分鐘就收，不吃這一格，名額滿時閒置的只讀行程也先收；開著的下行不算閒置，最後一條下行關掉時前台請監督行程先收，行程一回報閒置（約 1 秒內）就收，不等 5 分鐘。落盤那一列關掉時，一般的不照時間收（收掉的行程不留日誌）；只讀打開的照上面的時間收。`maxThreads` 在 `per-thread` 下不管用：
+  只讀打開（開了 thread 沒講話、看歷史、附件）的行程閒置 5 分鐘就收，不吃這一格，名額滿時閒置的只讀行程也先收；開著的下行不算閒置，最後一條下行關掉時前台請監督行程先收，行程一回報閒置（約 1 秒內）就收，不等 5 分鐘。落盤那一列關掉或設定驗不過（對話只在記憶體裡）時，啟動器交給監督行程的是 `0`（不照時間收），記憶體裡有對話內容的行程也不回報閒置：不照時間收，名額滿時也不挑它（收掉的行程不留日誌，同 `single` 沒落盤時不逐出），名額滿又沒有別的可收時新對話開不起來；只讀打開、還沒有內容的照上面的時間收。`maxThreads` 在 `per-thread` 下不管用：
   同時活著的對話行程數由監督行程照記憶體上限算（含一個預熱的空行程）。
 - 前台掛了監督行程會重起它，對話行程不斷（那一輪照跑）；登入的狀態住在前台的記憶體，所以網頁要重新登入（畫面導回登入頁，草稿暫存，同一個帳號登回來放回），登入後重連就接得回。
 - **設定錯起不來，跟 `single` 一樣報錯、結束**（[#3851](https://github.com/DemianLi/nexus-agent/issues/3851)）：嵌入方的對應表或憑證檔、指標 token 檔、TLS 憑證、home 鎖、port 被佔這類錯，在前台起動時才驗得到。
@@ -2376,31 +2376,47 @@ sudo systemctl stop nexus-agent; systemctl status nexus-agent    # inactive (dea
 - 基底映像要有 glibc 2.28 以上。
 - 基底映像的 Node 要是 22.19 以上的 22.x，或 24 以上。
 - `node:22-bookworm-slim` 符合。
-- tar.gz 帶監督行程、宿主與組合行程（`native/`，[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)），serve 出貨走 `per-thread` 加組合模式（見〈行程模型：`single` 與 `per-thread`〉）。
-- 出貨模式（`per-thread` 加組合模式）在 Docker 裡還沒驗過，所以下面範例的 `CMD` 明寫 `--process-model single`；要在容器裡試 `per-thread`，拿掉這兩個參數。
-- 沙箱 spawner 要用 Landlock 與 seccomp。
-- Docker 預設的 seccomp 設定不用改。
-- 在 Docker 28、核心有開 Landlock 的 x86-64 主機上，沙箱是完整強制。
+- tar.gz 帶監督行程、宿主與組合行程（`native/`，[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)），容器裡照出貨走 `per-thread` 加組合模式（見〈行程模型：`single` 與 `per-thread`〉）。
+- 用映像的 uid 10001、Docker 預設的 seccomp 與 capability 跑。
+- 不加 `--privileged`、`--cap-add`、`--security-opt seccomp=unconfined`，也不改用 root。
+- 沙箱 spawner 要用 Landlock 與 seccomp，對話行程要用 Landlock。
 - Landlock 看的是宿主的核心。
 - 要在宿主上看 `/sys/kernel/security/lsm`，容器裡沒有這個檔。
-- spawner 起不來時，serve 照樣起得來。
-- 這時 grep、glob 與改動卡的 git 會跑不了。
-- 日誌會寫「沙箱：spawner 起不來」和原因。
-- 部署後先看這一行。
+- spawner 起不來或沒有 Landlock 時，serve 照樣起得來。
+- 沒有 Landlock 時，grep、glob 與改動卡的 git 只有全權模式跑得了，非全權模式的 grep、glob 回 `SANDBOX_UNAVAILABLE`。
+- spawner 起不來時，全權模式也跑不了它們。
+- 部署前先照〈驗證沙箱〉跑一次。
+
+### 主機的支援狀態
+
+「支援」是指官方映像在那種主機的 Docker 上，用上面的預設權限跑出貨組態，〈驗證沙箱〉通過。
+
+| 主機 | 狀態 | 紀錄 |
+| --- | --- | --- |
+| Linux x86-64，核心有開 Landlock | 支援 | 每次打包的 CI（`ci.yml` 的 `packed-install`，GitHub 的 `ubuntu-latest` runner）建映像、跑〈驗證沙箱〉；runner 的 Docker 版本沒有固定 |
+| Mac（Apple 晶片），Docker Desktop，用模擬跑 `linux/amd64` | 不支援 | [#4152](https://github.com/DemianLi/nexus-agent/issues/4152)：〈驗證沙箱〉不通過：spawner 裝不上 seccomp 過濾器，對話行程那一行報沒有 Landlock |
+| Windows，Docker Desktop（WSL2） | 還沒驗過 | [#4152](https://github.com/DemianLi/nexus-agent/issues/4152) |
+
+- 還沒驗過的主機，先跑〈驗證沙箱〉，看結果再決定。
+- Apple 晶片的 Mac 模擬 `linux/amd64` 只實測過一次，環境是 Docker Desktop，server 29.9.3。
+  - 那一次 spawner 裝 seccomp 過濾器拿到 `Invalid argument`，起不來；對話行程那一行報沒有 Landlock。
+  - 這時 serve 照樣起得來，但非全權的 grep、glob 回 `SANDBOX_UNAVAILABLE`，全權模式也跑不了它們。
+  - 原因還沒定。
+- `linux/arm64` 的映像還沒有，見 [#4175](https://github.com/DemianLi/nexus-agent/issues/4175)。
 
 ### 建映像
 
 先照〈核對安裝內容〉核對 tar.gz 的 sha256，再放進建置目錄。
-下面以 0.6.5 為例，換成你要裝的版本。
 
 ```dockerfile
 FROM node:22-bookworm-slim
+ARG NEXUS_VERSION=0.6.5
 RUN useradd --system --uid 10001 --home-dir /var/lib/nexus-agent --shell /usr/sbin/nologin nexus-agent \
  && install -d -m 0700 -o nexus-agent -g nexus-agent /var/lib/nexus-agent \
  && install -d -m 0755 -o nexus-agent -g nexus-agent /srv/nexus-agent/workspace \
  && install -d -m 0755 /etc/nexus-agent
-ADD nexus-agent-0.6.5-linux-x64.tar.gz /opt/nexus-agent/
-RUN ln -s /opt/nexus-agent/nexus-agent-0.6.5-linux-x64 /opt/nexus-agent/current \
+ADD nexus-agent-${NEXUS_VERSION}-linux-x64.tar.gz /opt/nexus-agent/
+RUN ln -s /opt/nexus-agent/nexus-agent-${NEXUS_VERSION}-linux-x64 /opt/nexus-agent/current \
  && chown -R root:root /opt/nexus-agent \
  && chmod -R go-w /opt/nexus-agent
 USER nexus-agent
@@ -2408,11 +2424,13 @@ ENV NEXUS_AGENT_HOME=/var/lib/nexus-agent
 WORKDIR /var/lib/nexus-agent
 EXPOSE 8787
 ENTRYPOINT ["node", "--max-old-space-size=2867", "/opt/nexus-agent/current/lib/serve.js"]
-CMD ["--workspace", "/srv/nexus-agent/workspace", "--port", "8787", "--process-model", "single"]
+CMD ["--workspace", "/srv/nexus-agent/workspace", "--port", "8787"]
 ```
 
+下面以 0.6.5 為例，`NEXUS_VERSION` 換成你要裝的版本：
+
 ```bash
-docker build --platform linux/amd64 -t nexus-agent:0.6.5 .
+docker build --platform linux/amd64 --build-arg NEXUS_VERSION=0.6.5 -t nexus-agent:0.6.5 .
 ```
 
 - `ADD` 會自己解開 tar.gz。
@@ -2422,6 +2440,41 @@ docker build --platform linux/amd64 -t nexus-agent:0.6.5 .
 - `ADD` 解開的檔案保留 tar.gz 裡的擁有者，所以要改成 root。
 - 安裝目錄對 serve 的帳號要唯讀。
 - serve 用 uid 10001 跑，不用 root。
+
+### 驗證沙箱
+
+建好映像、還沒部署之前，在要部署的那台主機上跑：
+
+```bash
+docker run --rm --init --entrypoint node nexus-agent:0.6.5 /opt/nexus-agent/current/lib/docker-check.js
+```
+
+- Linux、Mac、Windows 都是這一行，主機只要有 docker。
+- 用的是同一個映像、同一組預設權限，不掛 volume，不碰正式容器的資料。
+- 它在容器裡的暫存目錄起一台 serve，走出貨組態。
+- 通過時只印一行「通過」，結束碼 0。
+- 不通過時印「不通過」和每條原因，結束碼 1。
+
+它查五件事：
+
+- 啟動日誌的沙箱那一行是「沙箱：Landlock ABI N，完整強制」。
+- 對話行程那一行是「寫入受 Landlock 限制」。
+- 用內建的腳本模型跑一輪：寫一個檔，再用 grep 搜到它。
+- 組合行程、宿主、前台、對話行程都在跑，對話行程上了 `no_new_privs`。
+- 非全權模式起的工具讀不到讀根以外的檔，全權模式讀得到同一個檔。
+
+沙箱不完整時，原因的第一條長這樣：
+
+- `沙箱那一行不是完整強制：沙箱：這台主機沒有 Landlock，grep、glob 與改動卡的 git 只有 danger-full-access 跑得了`
+- `沙箱那一行不是完整強制：沙箱：Landlock ABI 3，只有部分強制（完整強制要 ABI 6）`
+
+怎麼處理：
+
+- 「沒有 Landlock」：宿主的核心沒開 Landlock，或 Docker 的 seccomp 設定擋了它。在宿主上看 `/sys/kernel/security/lsm` 有沒有 `landlock`，再確認沒有用自訂的 seccomp 設定。
+- 「只有部分強制」：宿主核心的 Landlock 版本太舊，要升級核心。
+- 「spawner 起不來」：照〈驗證沙箱〉輸出上方 `沙箱 spawner 起不來：…` 寫的原因查。
+  - 原因是 `seccomp: Invalid argument`，而且主機是 Apple 晶片的 Mac：見〈主機的支援狀態〉，模擬 `linux/amd64` 時不支援。
+- 不要為了通過加 `--privileged`、`--cap-add` 或 `seccomp=unconfined`。
 
 ### 對外連線
 
@@ -2445,7 +2498,7 @@ docker run -d --name nexus-agent --init --restart on-failure \
   -v nexus-workspace:/srv/nexus-agent/workspace \
   -v /etc/nexus-agent/tls:/etc/nexus-agent/tls:ro \
   nexus-agent:0.6.5 \
-  --workspace /srv/nexus-agent/workspace --port 8787 --process-model single \
+  --workspace /srv/nexus-agent/workspace --port 8787 \
   --host 172.30.65.10 \
   --tls-cert /etc/nexus-agent/tls/cert.pem --tls-key /etc/nexus-agent/tls/key.pem \
   --trusted-host nexus.example.internal:8787
@@ -2458,7 +2511,7 @@ docker run -d --name nexus-agent --init --restart on-failure \
 - 換憑證要重啟容器。
 - 要加 `--init`。
 - 加了 `--init`，`docker stop` 幾秒內就會停好。
-- 在 `docker run` 後面給參數會蓋掉映像的 `CMD`，所以這裡也明寫 `--process-model single`（理由見〈先知道的限制〉）。
+- 在 `docker run` 後面給參數會蓋掉映像的 `CMD`，所以 `--workspace` 與 `--port` 要再寫一次。
 
 ### 接真實模型
 
@@ -2514,7 +2567,8 @@ docker exec -it nexus-agent node /opt/nexus-agent/current/lib/account-cli.js add
 - 從容器外打 `/livez` 要回 200，`/readyz` 要回 `ok`。
 - 日誌裡找「沙箱」那一行。
 - 正常的是「沙箱：Landlock ABI 6，完整強制」。
-- 看到「spawner 起不來」，照它寫的原因查。
+- 對話行程那一行正常的是「對話行程：寫入受 Landlock 限制（ABI 6），只准寫進寫根」。
+- 不是這兩行時，照〈驗證沙箱〉的「怎麼處理」查。
 - 用第一個帳號登入一次。
 
 ## 升級與回滾

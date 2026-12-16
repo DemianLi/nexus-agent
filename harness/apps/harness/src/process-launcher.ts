@@ -26,7 +26,7 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import type { AgentLoopKind } from '@nexus/core';
+import { sessionPersistenceConfigSchema, type AgentLoopKind } from '@nexus/core';
 
 import {
   HARNESS_ATTACHMENTS_DIR_NAME,
@@ -219,14 +219,20 @@ export function processModelSetting(entries: readonly ConfigEntry[]): ProcessMod
 
 /**
  * 疊完的清單上 `#settings/thread-capacity` 的閒置逐出時間，交給監督行程當 `--idle-ms`（`0` 同樣是不照時間收）。
- * 落盤那一列（`@nexus/core/session-persistence`）關著或不在時回 `0`：收掉的行程不留日誌，同 single 沒落盤時不逐出。
+ * 落盤那一列（`@nexus/core/session-persistence`）關著、不在或設定驗不過時回 `0`：對話行程不會掛上它（驗不過的列 `loadPluginConfig` 標成停用），
+ * 收掉的行程不留日誌，同 single 沒落盤時不逐出。
  * `maxThreads` 不交：監督行程的容量照記憶體算。
  *
  * @throws 這一列寫壞了：由啟動器報，不讓前台起不來、被監督行程一直重起。
  */
 export function idleEvictAfterMs(entries: readonly ConfigEntry[]): number {
   const persistence = entries.find((entry) => entry.name === SESSION_PERSISTENCE_ENTRY_NAME);
-  if (persistence === undefined || persistence.disabled === true) return 0;
+  if (
+    persistence === undefined ||
+    persistence.disabled === true ||
+    !sessionPersistenceConfigSchema.safeParse(persistence.config ?? {}).success
+  )
+    return 0;
   const found = entries.find((entry) => entry.name === THREAD_CAPACITY_ENTRY_NAME);
   const parsed = threadCapacityConfigSchema.safeParse(found?.config ?? {});
   if (!parsed.success) {

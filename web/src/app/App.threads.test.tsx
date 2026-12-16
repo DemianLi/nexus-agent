@@ -65,6 +65,7 @@ import {
   threadRows,
 } from '@/test/app-harness.fixture';
 import { submitPrompt } from '@/test/submit-prompt';
+import { stubClient } from '@/test/stub-client';
 
 // `serverSupportsAttachments` 的真實作回 true；這裡接到 `attachmentGate`，預設關著。這一檔沒有測試打開它。
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
@@ -593,7 +594,7 @@ describe('以前的會話', () => {
         },
       });
       const fake = fakeClient([]);
-      const client = {
+      const client = stubClient({
         ...listing(fake, async () => {
           lists += 1;
           return {
@@ -671,7 +672,7 @@ describe('以前的會話', () => {
               }),
             }
           : {}),
-      } as unknown as WireClient;
+      });
       return { client, state, calls, sent: fake.sent, lists: () => lists };
     }
 

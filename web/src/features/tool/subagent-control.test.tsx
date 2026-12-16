@@ -20,6 +20,7 @@ import { HALTED_PLACEHOLDER, REFUSED_PLACEHOLDER } from '@/shared/connection/sta
 import type { ConnectionStall } from '@/shared/connection/stall';
 import { SERVER_CLOSING_TEXT } from '@/shared/connection/refusal-text';
 import { stubGlyphEnvironment } from '@/test/glyph-env';
+import { stubClient } from '@/test/stub-client';
 
 /**
  * 委派卡上對背景子代理說話與單獨停止（[#869](https://github.com/DemianLi/nexus-agent/issues/869)）。
@@ -93,12 +94,12 @@ function fakeClient(over: Partial<WireClient> = {}) {
   const send = vi.fn(async (..._args: [string, string, string]): Promise<ControlResult> => ok);
   const interrupt = vi.fn(async (..._args: [string, string]): Promise<ControlResult> => ok);
   const history = vi.fn(async (): Promise<ThreadHistoryOutcome> => EMPTY_HISTORY);
-  const client = {
+  const client = stubClient({
     subagentSend: send,
     subagentHistory: history,
     subagentInterrupt: interrupt,
     ...over,
-  } as unknown as WireClient;
+  });
   return { client, send, interrupt, history };
 }
 
