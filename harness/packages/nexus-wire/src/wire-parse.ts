@@ -1,6 +1,6 @@
 /**
- * 讀方的執行期驗證：web 收到的命令回應與下行框的 `data`（四個核心 channel 與 `custom`），
- * 照 `uplink-result-schema.ts`、`channel-schema.ts`、`custom-frame-schema.ts` 的宣告解析，不另外手寫一份形狀。
+ * 讀方的執行期驗證：web 收到的命令回應、下行框的 `data`（四個核心 channel 與 `custom`）與 `GET /threads` 的每一列，
+ * 照 `uplink-result-schema.ts`、`channel-schema.ts`、`custom-frame-schema.ts`、`thread-summary-schema.ts` 的宣告解析，不另外手寫一份形狀。
  *
  * 讀方寬鬆、產生端嚴格：每一顆先用嚴格的那份解，過了照原樣用；不過再用寬鬆的那份（物件剝掉沒宣告的欄位），過了記一筆警告、
  * 用剝過的值；還不過就是形狀不對，記一筆警告，下行丟掉那一框，上行回傳輸層的 `invalid_response`。不拋錯、不斷線。
@@ -27,6 +27,8 @@ import type { CommandResponse } from './envelope.js';
 import type { WireErrorResponse } from './protocol.js';
 import { INVALID_RESPONSE } from './protocol.js';
 import type { Event, RpcMethod } from './protocol.js';
+import { LOOSE_THREAD_SUMMARY_SCHEMA, ThreadSummarySchema } from './thread-summary-schema.js';
+import type { ThreadSummary } from './thread-summary-schema.js';
 import { LOOSE_UPLINK_RESULT_SCHEMAS, UPLINK_RESULT_SCHEMAS } from './uplink-result-schema.js';
 import type { UplinkResultOf } from './uplink-result-schema.js';
 
@@ -131,6 +133,22 @@ export function readCommandResult<M extends RpcMethod>(
   const loose: z.ZodType = LOOSE_UPLINK_RESULT_SCHEMAS[method];
   // 表上 `M` 那一格就是這一對 schema；泛型的 `M` 走不進索引存取的型別，所以在這裡收回來。
   return parsePair(strict, loose, result) as Parsed<UplinkResultOf<M>>;
+}
+
+/**
+ * `GET /threads` 的一列。多的欄位剝掉、記警告；形狀不對回 `undefined`（已記警告），呼叫端照不認得的一列處理。
+ *
+ * @param row - 列表 `items` 裡的一格，JSON 解出來的原樣。
+ * @param at - 這一列從哪裡來，只用在警告裡。
+ */
+export function readThreadSummary(row: unknown, at: string): ThreadSummary | undefined {
+  const parsed = parsePair<ThreadSummary>(ThreadSummarySchema, LOOSE_THREAD_SUMMARY_SCHEMA, row);
+  if (!parsed.ok) {
+    warn(`${at} 形狀不對（${parsed.problem}）`);
+    return undefined;
+  }
+  if (parsed.stripped) warn(`${at} 有沒宣告的欄位，剝掉後收下`);
+  return parsed.value;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

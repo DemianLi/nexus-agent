@@ -1,4 +1,4 @@
-import type { ConversationState, Event, ToolEntry } from '@nexus/wire';
+import type { AiEntry, ConversationState, Event, ToolEntry } from '@nexus/wire';
 import { appendAnswers, appendDecision, emptyConversation, reduceAll } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
@@ -10,6 +10,7 @@ import type { GroupedItem } from '@/features/transcript/tool-runs';
 import {
   groupToolRuns,
   isLineTool,
+  runActivityMs,
   toolRunId,
   toolRunOf,
   toolRunSummary,
@@ -331,7 +332,7 @@ describe('toolRunSummary／toolRunOf', () => {
     const run = grouped(turn.state())[1]!;
     expect(run.kind).toBe('tool-run');
     if (run.kind !== 'tool-run') return;
-    expect(toolRunSummary(run.tools)).toBe('讀取了 2 個檔案、寫入了 1 個檔案');
+    expect(toolRunSummary(run)).toBe('讀取了 2 個檔案、寫入了 1 個檔案');
   });
 
   it('找得到段裡每一則（含思考）屬於哪一段；段外的是 undefined', () => {
@@ -344,5 +345,72 @@ describe('toolRunSummary／toolRunOf', () => {
     if (run.kind !== 'tool-run') throw new Error('沒收起來');
     for (const entry of run.entries) expect(toolRunOf(items, entry.id)).toBe(run.id);
     expect(toolRunOf(items, 'h1')).toBeUndefined();
+  });
+});
+
+describe('runActivityMs（#3926）', () => {
+  const tool = (
+    id: string,
+    startedAt?: number,
+    settledAt?: number,
+    approvedAt?: number,
+  ): ToolEntry => ({
+    kind: 'tool',
+    id,
+    callId: id,
+    name: 'read_file',
+    input: '{}',
+    status: 'done',
+    attribution: { kind: 'root' },
+    ...(startedAt === undefined ? {} : { startedAt }),
+    ...(settledAt === undefined ? {} : { settledAt }),
+    ...(approvedAt === undefined ? {} : { approvedAt }),
+  });
+  const think = (id: string, startedAt: number, settledAt: number): AiEntry => ({
+    kind: 'ai',
+    id,
+    text: '',
+    reasoning: '想一下',
+    streaming: false,
+    attribution: { kind: 'root' },
+    startedAt,
+    settledAt,
+  });
+
+  it('平行的工具重疊的只算一次', () => {
+    expect(runActivityMs([tool('a', 0, 1000), tool('b', 200, 1500)])).toBe(1500);
+  });
+
+  it('思考與工具交替：各段相加，中間的空檔不算', () => {
+    expect(
+      runActivityMs([
+        think('r1', 0, 400),
+        tool('a', 500, 900),
+        think('r2', 1000, 1300),
+        tool('b', 1300, 2000),
+      ]),
+    ).toBe(400 + 400 + 300 + 700);
+  });
+
+  it('核准等待不算：從核准通過算起', () => {
+    expect(runActivityMs([think('r1', 0, 100), tool('a', 100, 10_500, 10_000)])).toBe(100 + 500);
+  });
+
+  it('一顆缺時刻只少算那一顆；全部缺是 undefined', () => {
+    expect(runActivityMs([tool('a', 0, 300), tool('b', 500)])).toBe(300);
+    expect(runActivityMs([tool('a'), tool('b', 500)])).toBeUndefined();
+  });
+
+  it('起訖相同（舊日誌的思考、沒帶時刻的 frame）當沒記', () => {
+    expect(runActivityMs([think('r1', 700, 700), tool('a', 0, 0)])).toBeUndefined();
+  });
+
+  it('收合列接在計數句後面', () => {
+    expect(toolRunSummary({ entries: [tool('a', 0, 1200)], tools: [tool('a', 0, 1200)] })).toBe(
+      '讀取了 1 個檔案，活動用時 1 秒',
+    );
+    expect(toolRunSummary({ entries: [tool('a', 0, 999)], tools: [tool('a', 0, 999)] })).toBe(
+      '讀取了 1 個檔案，活動用時 999 ms',
+    );
   });
 });

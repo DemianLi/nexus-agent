@@ -897,6 +897,11 @@ export function historyFrames(
   let suspended = false;
   /** 這一輪記了 `tool/call`、還沒有 `tool/result` 的：callId → 工具名。 */
   const unsettled = new Map<string, string>();
+  /**
+   * `approval/asked` 的 id → 它問的那顆工具呼叫。核准（`allowed-once`）的 `approval/decided` 靠它發 `tool-approved`，同即時那條
+   * （`ThreadPump.#noteApprovalDecided`）。一頁從輪首切，續接不切，所以一對 asked／decided 在同一頁。
+   */
+  const approvalCalls = new Map<string, string>();
   const last = events.at(-1);
   /**
    * 每一次模型呼叫開始的時刻：`model/start` 的 `seq` → `time`。一則回覆的 `startedAt` 取自它所屬那一次的開始，
@@ -1096,6 +1101,17 @@ export function historyFrames(
       case 'interrupt/raised':
         interrupted = true;
         break;
+      case 'approval/asked':
+        if (event.data.callId !== undefined) approvalCalls.set(event.data.id, event.data.callId);
+        break;
+      case 'approval/decided': {
+        const callId = approvalCalls.get(event.data.id);
+        approvalCalls.delete(event.data.id);
+        if (event.data.outcome === 'allowed-once' && callId !== undefined) {
+          frames.push(toolsFrame(event.time, { event: 'tool-approved', tool_call_id: callId }));
+        }
+        break;
+      }
       case 'turn/end':
         if (event.data.reason?.kind === 'aborted') {
           // 原因同即時那條：人按停止、時鐘到點分得出來。

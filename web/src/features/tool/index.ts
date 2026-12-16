@@ -1,5 +1,6 @@
 export { abortedToolLabel } from './aborted';
 export { AttributionBadge, TOOL_STATUS_LABEL, ToolCard } from './card';
+export { toolExecInterval, toolExecMs } from './exec-time';
 export { MAX_TOKENS_NOTICE } from './max-tokens-view';
 export { runSentence } from './phrases';
 export { dialogToolSummary } from './dialog-summary';

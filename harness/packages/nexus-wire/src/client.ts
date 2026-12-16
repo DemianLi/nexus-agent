@@ -65,7 +65,12 @@ import type {
 import type { GoalPauseCommand, GoalPauseResult } from './goal.js';
 import type { HostToolDeclaration } from './host-tools.js';
 import { decodeSseData, decodeSseStream } from './sse.js';
-import { invalidResponse, readChannelFrame, readCommandResponse } from './wire-parse.js';
+import {
+  invalidResponse,
+  readChannelFrame,
+  readCommandResponse,
+  readThreadSummary,
+} from './wire-parse.js';
 import { threadListSearch } from './thread-list-query.js';
 import type { ThreadListQuery } from './thread-list-query.js';
 import type {
@@ -752,26 +757,10 @@ function readThreadList(result: unknown): ThreadListResult {
     ...(typeof nextCursor === 'string' && { nextCursor }),
     ...(pinned === undefined ? {} : { pinnedThreadIds: pinned }),
     ...(archived === undefined ? {} : { archivedThreadIds: archived }),
-    items: items.map((entry: unknown): ThreadSummary => {
-      const row = entry as Record<string, unknown> | null;
-      if (
-        typeof row?.threadId !== 'string' ||
-        typeof row.updatedAt !== 'number' ||
-        typeof row.running !== 'boolean' ||
-        typeof row.blank !== 'boolean' ||
-        (row.title !== undefined && typeof row.title !== 'string') ||
-        (row.parentThreadId !== undefined && typeof row.parentThreadId !== 'string')
-      ) {
-        throw new Error('GET /threads 回了不認得的一列');
-      }
-      return Object.freeze({
-        threadId: row.threadId,
-        updatedAt: row.updatedAt,
-        running: row.running,
-        blank: row.blank,
-        ...(typeof row.title === 'string' ? { title: row.title } : {}),
-        ...(typeof row.parentThreadId === 'string' ? { parentThreadId: row.parentThreadId } : {}),
-      });
+    items: items.map((entry: unknown, index): ThreadSummary => {
+      const row = readThreadSummary(entry, `GET /threads 的第 ${index} 列`);
+      if (row === undefined) throw new Error('GET /threads 回了不認得的一列');
+      return Object.freeze(row);
     }),
   };
 }

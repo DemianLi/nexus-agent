@@ -15,6 +15,8 @@
  *   交付清單、待辦快照、撞到輸出上限的說明與寫到一半的結果、
  *   背景子代理的模型行與面板、手機版的歸屬。這幾種的結果只畫在這裡，`toStep` 不設 SG 的 `output`／`error`。
  *   哪個工具畫哪一種、摘要怎麼取，見 `features/tool/step.ts` 與它引用的各個 `*-view.ts`。
+ * - **「執行」時間**（#3926）：一列一句、已完成的那一列尾巴寫這顆執行多久（`exec-time.ts`，核准等待不算），缺時刻不畫。
+ *   列定了才出現，不會每秒變。
  * - **外層那一格 div** 帶 `data-testid="tool-entry"`、`data-status`、`data-variant`，給測試與 guard 找。
  */
 
@@ -36,6 +38,8 @@ import {
 } from '@/features/tool/max-tokens-view';
 import { outputOf } from '@/shared/lib/tool-output';
 import { toStep } from '@/features/tool/step';
+import { toolExecMs } from '@/features/tool/exec-time';
+import { durationText } from '@/shared/lib/duration';
 import { classifyTool } from '@/features/tool/view';
 import { hasOwnTitle, sentenceNeedsName } from '@/features/tool/tools';
 
@@ -156,6 +160,7 @@ export function ToolCard({
   }
   const body = toolBody(entry, view);
   const sentence = line ? view.sentence : undefined;
+  const execMs = line && entry.status === 'done' ? toolExecMs(entry) : undefined;
   return (
     <div
       className="@container/tool"
@@ -188,6 +193,11 @@ export function ToolCard({
             <span className="hidden shrink-0 @xl/tool:inline-flex">
               <AttributionBadge attribution={entry.attribution} />
             </span>
+            {execMs !== undefined && (
+              <span className="shrink-0 text-tip tabular-nums" data-testid="tool-exec-time">
+                <span className="sr-only">，</span>執行 {durationText(execMs)}
+              </span>
+            )}
             {sentence === undefined && (
               <Badge variant={view.failed ? 'destructive' : 'secondary'} className="shrink-0">
                 {view.statusText}

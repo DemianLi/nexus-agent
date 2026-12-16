@@ -513,6 +513,51 @@ async function interruptRowsAfterReopen(session: Session, threadId: string) {
   return pulledInterruptRows(client, threadId, firstTurn);
 }
 
+/** 這一條 thread 上 `callId` 那張工具卡。 */
+function toolCard(state: ConversationState, callId: string) {
+  const entry = state.entries.find((each) => each.kind === 'tool' && each.callId === callId);
+  if (entry?.kind !== 'tool') throw new Error(`沒有 ${callId} 那張卡`);
+  return entry;
+}
+
+describe('工具卡的核准時刻（#3926）', () => {
+  it('核准後執行的：即時與重新整理拿到同一個 approvedAt，就是日誌 approval/decided 的時刻', async () => {
+    const session = await open('t1', SCRIPT_TWO_TURNS);
+    await pullUntil(session, requested);
+    // 停在核准點時還沒有核准時刻。
+    expect(toolCard(session.state, 'call-alpha').approvedAt).toBeUndefined();
+    await respond(session, 't1', 'approve');
+    await pullUntil(session, (s) => settled(2)(s.state));
+
+    const decided = rootEvents(session, ['approval/decided'])[0]!;
+    const live = toolCard(session.state, 'call-alpha');
+    expect(live.approvedAt).toBe(decided.time);
+    // 等待扣得掉的前提：卡在核准之前就開了，核准時刻落在開卡與落定之間。
+    expect(live.startedAt).toBeLessThanOrEqual(decided.time);
+    expect(live.settledAt).toBeGreaterThanOrEqual(decided.time);
+    const refreshed = toolCard(await historyOf(session, 't1'), 'call-alpha');
+    expect(refreshed.approvedAt).toBe(decided.time);
+  });
+
+  it('拒絕的、沒經核准的：兩條路都沒有 approvedAt', async () => {
+    const session = await open('t2', [
+      CALL_ALPHA,
+      { content: '再來一個。', toolCalls: [{ name: 'boom', id: 'call-boom', args: {} }] },
+      { content: '收工。' },
+      { content: '再收一次工。' },
+    ]);
+    await pullUntil(session, requested);
+    await respond(session, 't2', 'reject');
+    await pullUntil(session, (s) => settled(3)(s.state));
+
+    const refreshed = await historyOf(session, 't2');
+    for (const state of [session.state, refreshed]) {
+      expect(toolCard(state, 'call-alpha').approvedAt).toBeUndefined();
+      expect(toolCard(state, 'call-boom').approvedAt).toBeUndefined();
+    }
+  });
+});
+
 describe('重開之後', () => {
   it('答完的：中斷列帶著 approval 與結局，和即時一樣', async () => {
     const session = await open('r1', SCRIPT_TWO_TURNS);

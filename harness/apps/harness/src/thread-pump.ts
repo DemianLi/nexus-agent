@@ -1226,8 +1226,9 @@ export class ThreadPump {
    *
    * 不能拿 {@link ThreadPump.#pending} 代替：回答收下的那一刻它就清掉了（`submit`），而 decided 要等這一輪的
    * `turn/start` 落了才寫（審計要落在輪裡）。同 id 再度中斷（沒被答到的那些會帶著原本的 id 重來）時，靠它不重記 asked。
+   * 值是 asked 記的那顆工具呼叫的 id（沒記就是 `undefined`）：核准時靠它發 `tool-approved`。
    */
-  readonly #approvalOpen = new Set<string>();
+  readonly #approvalOpen = new Map<string, string | undefined>();
   /**
    * MCP 反問的中斷 id → 它是不是子代理發的。**第一次看到時的 namespace 定案**：前景子代理的中斷先以
    * `["tools:<父呼叫>"]` 出現，隨後同一顆又在 root 層（`[]`）出現一次；只看後面那一顆會把子代理的反問當成 root 的、送給人。
@@ -2277,7 +2278,7 @@ export class ThreadPump {
     // 停在中斷時呼叫還沒結束的 loop：先收掉那次 run，下面讀到的 state 才是它不會再寫的那一份。
     this.#discardSuspended();
     // 還欠決定的那幾顆核准問題，在這一輪裡收回。
-    for (const id of [...this.#approvalOpen]) this.#noteApprovalDecided(id, undefined);
+    for (const id of [...this.#approvalOpen.keys()]) this.#noteApprovalDecided(id, undefined);
     let dangling: readonly { readonly id: string; readonly name: string; readonly args: unknown }[];
     let started: (call: { readonly id: string; readonly name: string }) => boolean;
     try {
@@ -3463,15 +3464,15 @@ export class ThreadPump {
     const first = (Array.isArray(value?.actionRequests) ? value.actionRequests : [])[0] as
       { name?: unknown; callId?: unknown; description?: unknown } | undefined;
     if (typeof first?.name !== 'string') return;
-    this.#approvalOpen.add(entry.id);
+    const callId =
+      typeof first.callId === 'string' && first.callId !== '' ? first.callId : undefined;
+    this.#approvalOpen.set(entry.id, callId);
     this.#sessions.root.append(
       'approval/asked',
       {
         id: entry.id,
         toolName: first.name,
-        ...(typeof first.callId === 'string' && first.callId !== ''
-          ? { callId: first.callId }
-          : {}),
+        ...(callId === undefined ? {} : { callId }),
         ...(typeof first.description === 'string' ? { reason: first.description } : {}),
       },
       { ignorable: true },
@@ -3486,7 +3487,9 @@ export class ThreadPump {
    *   不是 `approve` 也不是 `reject` 的回覆記 `unavailable`：沒有拿到有效的決定，提問的一方照拒絕處理，碼是 `APPROVAL_INVALID_REPLY`。
    */
   #noteApprovalDecided(id: string, response: unknown): void {
-    if (!this.#approvalOpen.delete(id)) return;
+    if (!this.#approvalOpen.has(id)) return;
+    const callId = this.#approvalOpen.get(id);
+    this.#approvalOpen.delete(id);
     let outcome: ApprovalOutcome;
     if (response === undefined) {
       outcome = 'cancelled';
@@ -3496,7 +3499,24 @@ export class ThreadPump {
       else if (type === 'reject') outcome = 'rejected';
       else outcome = 'unavailable';
     }
-    this.#sessions.root.append('approval/decided', { id, outcome }, { ignorable: true });
+    const decided = this.#sessions.root.append(
+      'approval/decided',
+      { id, outcome },
+      { ignorable: true },
+    );
+    // 核准的那顆卡標上核准時刻：用日誌那一則的時刻，重新整理後 `conversation-history.ts` 從同一則讀出同一個值。
+    if (outcome === 'allowed-once' && callId !== undefined) {
+      this.#broadcast(
+        this.#seal({
+          method: 'tools',
+          params: {
+            namespace: this.#openCards.get(callId) ?? [],
+            timestamp: decided.time,
+            data: { event: 'tool-approved', tool_call_id: callId },
+          },
+        }),
+      );
+    }
   }
 
   /**
