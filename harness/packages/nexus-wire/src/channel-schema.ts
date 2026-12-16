@@ -3,7 +3,7 @@
  * （[#3336](https://github.com/DemianLi/nexus-agent/issues/3336)）。
  *
  * 型別由 schema 用 `z.infer` 導出；兩個產生者（即時的 `ThreadPump`、歷史的 `conversation-history.ts`）與讀方
- * （`conversation.ts` 的折疊器）都對導出的型別編譯。**讀方在入口驗框**（[#3324](https://github.com/DemianLi/nexus-agent/issues/3324)）：
+ * （`conversation.ts` 的折疊器）都對導出的型別編譯。**讀方在入口驗框**：
  * `wire-parse.ts` 拿這裡的寬鬆那份驗即時框、歷史頁與全域下行的 `data`，形狀不對的那一顆丟掉。測試拿嚴格那份對金樣向量
  * `channel-frame-vectors.json` 與兩個產生者在測試裡送出的每一顆框做解析。zod 因此進 web 的包。
  *
@@ -32,7 +32,7 @@ function list<T extends z.ZodType>(item: T) {
 const KNOWN_INTERRUPT_KINDS: ReadonlySet<string> = new Set(['approval', 'question', 'host_tool']);
 
 /**
- * 宣告本身：物件工廠當參數，同一份宣告產出嚴格與寬鬆兩份（#3324）。產生端與向量測試用嚴格的；web 的讀方用寬鬆的，見 `wire-parse.ts`。
+ * 宣告本身：物件工廠當參數，同一份宣告產出嚴格與寬鬆兩份。產生端與向量測試用嚴格的；web 的讀方用寬鬆的，見 `wire-parse.ts`。
  * 寬鬆的 union 照順序取第一支過得了的，所以靠嚴格模式才分得開的兩支（`lifecycle` 被中止的收尾與一般的收尾），較特定的那支排前面。
  */
 function declareChannels(object: typeof z.strictObject) {

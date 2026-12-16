@@ -1,12 +1,10 @@
 /**
- * 讀方的執行期驗證（[#3324](https://github.com/DemianLi/nexus-agent/issues/3324)）：web 收到的命令回應與四個核心 channel 的 `data`，
+ * 讀方的執行期驗證：web 收到的命令回應與四個核心 channel 的 `data`，
  * 照 `uplink-result-schema.ts`、`channel-schema.ts` 的宣告解析，不另外手寫一份形狀。
  *
  * 讀方寬鬆、產生端嚴格：每一顆先用嚴格的那份解，過了照原樣用；不過再用寬鬆的那份（物件剝掉沒宣告的欄位），過了記一筆警告、
  * 用剝過的值；還不過就是形狀不對，記一筆警告，下行丟掉那一框，上行回傳輸層的 `invalid_response`。不拋錯、不斷線。
  * 先嚴格是因為宣告裡有靠嚴格模式才分得開的支（見 `channel-schema.ts` 的 `declareChannels`）；正常的框只解一次。
- *
- * 這個檔以值 import zod：web 從 `@nexus/wire` 拿到這裡的函式，zod 就進了瀏覽器的包。
  *
  * @module
  */

@@ -944,7 +944,7 @@
       }
     },
     {
-      "name": "feedback.put 錯誤碼還是連字號（#3324 之前的寫法）",
+      "name": "feedback.put 錯誤碼用連字號",
       "method": "feedback.put",
       "result": {
         "ok": false,

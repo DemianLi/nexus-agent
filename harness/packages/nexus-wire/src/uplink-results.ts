@@ -4,7 +4,7 @@
  * 參數由 `protocol.ts` 的 `RPC_PARAM_KEYS` 綁住，結果由這張表綁住：handler 送出的每個 `result` 經 `successResponse` 對這張表編譯，
  * client 的 `sendCommand` 回傳這張表上的型別。表跟 `RpcMethod` 差一支、feedback 的 core 結果放不進 wire 那一格，`uplink-results.test.ts` 就編不過。
  *
- * 每一列都是同一種外殼：`{ ok: true, value }` 或 `{ ok: false, error }`（#3324）。
+ * 每一列都是同一種外殼：`{ ok: true, value }` 或 `{ ok: false, error }`。
  *
  * 業務層的錯誤碼（`ok: false` 分支的 `error.code`）由這張表導出，見 {@link UplinkErrorCode}。傳輸層的碼（`ErrorResponse`
  * 的 `error`）是另一個共用集合，見 `protocol.ts` 的 `WireErrorCode`。
@@ -52,7 +52,7 @@ type ErrorCodeOf<R> = R extends { readonly ok: false; readonly error: infer E }
 /**
  * 業務層的錯誤碼。給一支或幾支方法就只有那幾支的碼；省略是全部的碼，一個封閉的 union。
  *
- * 名字一律底線（#3324）。
+ * 名字一律底線。
  */
 export type UplinkErrorCode<M extends RpcMethod = RpcMethod> = {
   [K in M]: ErrorCodeOf<UplinkResults[K]>;

@@ -1713,7 +1713,6 @@ async function feedbackResponse(
   }
 
   if (method === 'feedback.list') {
-    // 還沒開過的 thread 沒有日誌：四支 feedback 對這個前提一律回 `target_not_found`（#3338）。web 的評分讀到它當成沒有評分。
     if (thread === undefined || service === undefined) {
       return successResponse('feedback.list', id, threadNotOpened);
     }

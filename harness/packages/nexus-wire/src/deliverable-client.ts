@@ -8,7 +8,7 @@
  *
  * 結果分兩層，同回饋那幾支：`rejected` 是「這條線收不了」（協定錯誤、被載體層擋下、回應看不懂），`ok` 的 `result` 才是
  * 命令自己的結果，其中 `ok: false` 是業務上的拒絕（帶碼）。`result` 照 `uplink-result-schema.ts` 的結果表驗過，
- * 看不懂的回應是 `rejected`、碼 `invalid_response`（#3324）。
+ * 看不懂的回應是 `rejected`、碼 `invalid_response`。
  *
  * @module
  */
@@ -140,7 +140,6 @@ export function createDeliverableClient(options: DeliverableClientOptions): Deli
     if (echoedId !== id) {
       return unreadable(`${method} 的回應編號 ${String(echoedId)} 對不上 ${id}`);
     }
-    // 位元組不在結果表上（表上是 JSON 那一段的形狀），先拿開再驗，驗過放回去。
     const bytes = method === 'deliverable.readBytes' ? takeBytes(result) : undefined;
     const parsed = readCommandResult(method, bytes === undefined ? result : bytes.rest);
     if (!parsed.ok) return unreadable(`${method} 的結果形狀不對（${parsed.problem}）`);

@@ -35,7 +35,7 @@ interface Seen {
 
 /**
  * 假的 fetch。JSON 回應帶了 `id` 的，`id` 換成送出去的那一個：這裡驗的是結果的形狀，編號對不上另外測
- * （client 對不上的編號回 `invalid_response`，#3324）。
+ * （client 對不上的編號回 `invalid_response`）。
  */
 function stub(respond: (seen: Seen) => Response) {
   const calls: Seen[] = [];

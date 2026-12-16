@@ -5,7 +5,7 @@
  * 瀏覽器那端在 `web`，而封包、SSE 編解碼、route 與 channel 白名單兩邊必須是同一份。
  * 這個入口沒有 Node 那側的執行期相依，所以把它拉進
  * 瀏覽器不會順手把 Node 那半邊拖進去。唯一的值層相依是 zod：`channel-schema.ts` 與 `uplink-result-schema.ts` 的宣告，
- * client 在執行期拿它們驗回應與下行框（`wire-parse.ts`，#3324），所以 zod 跟著 client 進瀏覽器的包。
+ * client 在執行期拿它們驗回應與下行框（`wire-parse.ts`），所以 zod 跟著 client 進瀏覽器的包。
  *
  * 形狀與未採納清單見開發計劃第 7 節決策 6。
  */

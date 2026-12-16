@@ -566,10 +566,7 @@ export interface WireClient {
   ): Promise<AttachmentReadOutcome>;
 }
 
-/**
- * 全域下行上認得的那幾顆；不認得的跳過（`THREAD_FEED_PATH`：那條線之後會多出新種類）。`input-requested` 帶的事件
- * 再驗一次 `data`（{@link readChannelFrame}），形狀不對的那一顆丟掉。
- */
+/** 全域下行上認得的那幾顆；不認得的跳過（`THREAD_FEED_PATH`：那條線之後會多出新種類）。 */
 async function* knownFeedFrames(
   frames: AsyncGenerator<unknown, void, undefined>,
 ): AsyncGenerator<ThreadFeedFrame, void, undefined> {
@@ -683,7 +680,7 @@ export type TrajectoryTurnOutcome =
 /**
  * 線上回來的歷史得先驗過，**這是別人的位元組**：頁欄位五格（`events`、`firstSeq`、`throughSeq`、`hasMore`、`legacy`）與
  * `events` 裡**每一筆的信封**（{@link assertWireEvent}）都在這裡驗，壞的拋 {@link WireProtocolError}（#1555），`field` 指名哪一格或哪一筆
- * （`firstSeq`、`events[3].method`；`result` 本身不是物件時是 `result`）。信封對、四個核心 channel 的 `params.data` 形狀不對（含 `null`）的那一筆丟掉、記一筆警告，不拋（#3324，見 `wire-parse.ts`）。
+ * （`firstSeq`、`events[3].method`；`result` 本身不是物件時是 `result`）。信封對、四個核心 channel 的 `params.data` 形狀不對（含 `null`）的那一筆丟掉、記一筆警告，不拋（見 `wire-parse.ts`）。
  *
  * **都歸成 `WireProtocolError`**：歷史裡的壞資料每次重連都抓到同一份，頁信封壞了與事件壞了是同一件事，呼叫端要能用同一個型別認出「重連沒有用」。
  */
@@ -1004,7 +1001,6 @@ export function createWireClient(options: WireClientOptions): WireClient {
         `${method} 的回應不是 JSON：${error instanceof Error ? error.message : String(error)}`,
       );
     }
-    // 信封、`id` 與結果表上 `M` 那一格都在這裡驗（#3324），讀不懂的換成 `invalid_response`。
     return readCommandResponse(method, command.id, body);
   }
 
@@ -1080,19 +1076,16 @@ export function createWireClient(options: WireClientOptions): WireClient {
           // agent，所以這一格是形式上的，server 只檢查它是字串。
           assistant_id: 'nexus',
           input: { messages: [{ role: 'human', content: text }] },
-          // 選填的格子省略就不放 key：上行嚴格，server 對不認得的參數鍵回 `invalid_argument`（#3324），
+          // 選填的格子省略就不放 key：上行嚴格，server 對不認得的參數鍵回 `invalid_argument`，
           // 不帶就不會撞上不認得它的 server。排隊是預設。
           ...(options?.mode === undefined ? {} : { mode: options.mode }),
-          // 空陣列同省略。
           ...(options?.attachments === undefined || options.attachments.length === 0
             ? {}
             : { attachments: options.attachments }),
           ...(options?.mention === undefined ? {} : { mention: options.mention }),
           ...(options?.context === undefined ? {} : { context: options.context }),
           ...(options?.hostTools === undefined ? {} : { host_tools: options.hostTools }),
-          // 不帶時重送分不出是同一句。
           ...(options?.requestId === undefined ? {} : { request_id: options.requestId }),
-          // 不帶時模型被告知時區不明。
           ...(options?.clientTimeZone === undefined
             ? {}
             : { client_time_zone: options.clientTimeZone }),

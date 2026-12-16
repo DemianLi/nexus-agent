@@ -23,7 +23,7 @@
  * | 來源 | 狀態 | 可重試 |
  * | --- | --- | --- |
  * | 協定錯誤 `invalid_argument`（參數不合格），見 {@link failureOfRejected} | `'invalid'` —— **這是 bug 不是使用者狀態** | 否 |
- * | `deliverable_no_anchor`、`not-found`、`not-regular-file` | `'missing'` —— 錨不住、檔不在、不是一般檔 | 否 |
+ * | `deliverable_no_anchor`、`deliverable_not_found`、`deliverable_not_regular_file` | `'missing'` —— 錨不住、檔不在、不是一般檔 | 否 |
  * | `deliverable_too_large` | `'too-large'` —— 整檔超過 `maxFileBytes`。**下載的太大是終局** | 否 |
  * | 斷線、形狀不對、被載體層擋下（5xx、401）、別的協定碼 | `'error'` | 是 |
  *

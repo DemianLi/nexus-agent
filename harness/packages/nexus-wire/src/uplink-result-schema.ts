@@ -2,10 +2,10 @@
  * 上行 28 支命令成功回應的 `result`：**唯一的宣告**，一支方法一個 zod schema（{@link UPLINK_RESULT_SCHEMAS}）。
  *
  * `uplink-results.ts` 的 `UplinkResults` 由這裡用 `z.infer` 導出；handler 的 `successResponse` 與 client 的回傳型別都對它編譯。
- * **client 在執行期拿它驗回應**（#3324）：`wire-parse.ts` 先用嚴格那份、不過再用寬鬆那份（{@link LOOSE_UPLINK_RESULT_SCHEMAS}），
+ * **client 在執行期拿它驗回應**：`wire-parse.ts` 先用嚴格那份、不過再用寬鬆那份（{@link LOOSE_UPLINK_RESULT_SCHEMAS}），
  * 都不過是 `invalid_response`。測試拿嚴格那份對金樣向量 `uplink-result-vectors.json` 做解析。
  *
- * 28 支的結果都是同一種外殼：`{ ok: true, value }` 或 `{ ok: false, error: { code, … } }`（#3324），錯誤碼一律底線。
+ * 28 支的結果都是同一種外殼：`{ ok: true, value }` 或 `{ ok: false, error: { code, … } }`，錯誤碼一律底線。
  * `value` 裡的實體（`SkillEntry`、`ModelCatalog`、`WireFeedbackItem`……）仍是各自模組的 interface，這裡的 schema 跟它們逐欄相等，
  * 由 `uplink-result-schema.test.ts` 釘住。物件在嚴格那份不收沒宣告的欄位，寬鬆那份剝掉。
  *
@@ -19,7 +19,7 @@ import type { RpcMethod } from './protocol.js';
 import { THREAD_ACTIVITY_KINDS } from './thread-management.js';
 
 /**
- * 宣告本身：物件工廠當參數，同一份宣告產出嚴格與寬鬆兩份（#3324）。handler 與向量測試用嚴格的；web 的讀方用寬鬆的，見 `wire-parse.ts`。
+ * 宣告本身：物件工廠當參數，同一份宣告產出嚴格與寬鬆兩份。handler 與向量測試用嚴格的；web 的讀方用寬鬆的，見 `wire-parse.ts`。
  */
 function declareResults(object: typeof z.strictObject) {
   /** 唯讀的物件：導出的型別每格 `readonly`，跟各模組的 interface 一致。嚴格與否看傳進來的工廠。 */

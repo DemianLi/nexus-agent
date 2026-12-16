@@ -16,7 +16,7 @@ import { decodeSseStream, encodeSseFrame } from './sse.js';
  * 自己拿 `getReader()` 手動拼的。
  */
 
-/** 照 `channel-schema.ts` 合格的 `data`：解碼端會驗它，不合格的那一顆被丟掉（#3324）。 */
+/** 照 `channel-schema.ts` 合格的 `data`：解碼端會驗它，不合格的那一顆被丟掉。 */
 function dataOf(method: string, text: string): unknown {
   switch (method) {
     case 'messages':
@@ -205,7 +205,6 @@ describe('SSE 解碼：信封驗證', () => {
     expect(await drain(streamOf(payload, 7))).toEqual([extra, nullData, noSeq]);
   });
 
-  // 信封對、`data` 不對是那一顆的事：丟掉、記警告，前後的照常交出，不拋（#3324）。
   it.each(['messages', 'tools', 'lifecycle', 'input.requested'])(
     '%s 的 data 形狀不對或是 null：那一顆丟掉、記一筆警告，不拋、不斷',
     async (method) => {

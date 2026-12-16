@@ -73,8 +73,7 @@ function isComment(line: string): boolean {
  *
  * **每一顆都先驗信封**（{@link assertWireEvent}，[#1555](https://github.com/DemianLi/nexus-agent/issues/1555)）：解不開的 JSON、缺欄位、
  * `seq` 不是安全非負整數，都拋 {@link WireProtocolError}（`field` 指名哪個欄位），而且**這時就把底層的 reader 取消**，連線不掛著。
- * 信封對、四個核心 channel 的 `data` 形狀不對（含 `null`）的那一顆丟掉、記一筆警告，不拋（[#3324](https://github.com/DemianLi/nexus-agent/issues/3324)，
- * 見 `wire-parse.ts`）。
+ * 信封對、四個核心 channel 的 `data` 形狀不對（含 `null`）的那一顆丟掉、記一筆警告，不拋（見 `wire-parse.ts`）。
  *
  * @param body - 下行回應的 body。
  * @returns 一顆一顆的 `Event`。

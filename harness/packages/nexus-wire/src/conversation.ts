@@ -1054,7 +1054,6 @@ function reduceFrame(state: ConversationState, event: Event): ConversationState 
     case 'custom':
       return reduceCustom(advanced, event.params.data, time);
     default: {
-      // 宣告外的 method 在入口就丟掉了（`wire-parse.ts`）；型別上到不了這裡，到了也不動。
       const unhandled: never = event;
       void unhandled;
       return advanced;
@@ -2117,7 +2116,6 @@ function reduceMessage(
         ),
       };
     default: {
-      // 宣告外的事件在入口就丟掉了（`wire-parse.ts`）；型別上到不了這裡，到了也不動。
       const unhandled: never = data;
       void unhandled;
       return state;
@@ -2321,7 +2319,6 @@ function reduceTool(
     };
   }
 
-  // 宣告外的事件在入口就丟掉了（`wire-parse.ts`）；型別上到不了這裡，到了也不動。
   const unhandled: never = data;
   void unhandled;
   return state;

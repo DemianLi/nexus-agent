@@ -523,7 +523,6 @@ describe('查不到的目標', () => {
       kind: 'ok',
       result: { ok: false, error: { code: 'target_not_found', messageId: 'x' } },
     });
-    // 回饋對話框也一樣：沒開過的 thread 是業務上的 target_not_found，不是傳輸層的錯（#3324）。
     expect(await wired.client.feedbackRecord('never-opened', { text: '意見' })).toEqual({
       kind: 'ok',
       result: { ok: false, error: { code: 'target_not_found' } },
