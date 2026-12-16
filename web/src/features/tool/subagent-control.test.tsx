@@ -50,7 +50,7 @@ const BACKGROUND = {
   subagentType: 'researcher',
 } as const;
 
-/** 送話與中止兩支的結果格一樣（`{ accepted: true }`），共用一個假回應。 */
+/** 送話與中止兩支的結果格一樣（`{ ok: true, value: { accepted: true } }`），共用一個假回應。 */
 type ControlResult = UplinkResult<'subagent.send' | 'subagent.interrupt'>;
 
 const ok: ControlResult = {

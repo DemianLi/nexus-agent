@@ -267,7 +267,7 @@ export function isSlashMethod(value: unknown): value is SlashMethod {
  * 同 {@link SLASH_METHODS}，所以沒有 `sessionId` 那一格；端點形狀同 {@link SLASH_METHODS} 那段說的，沒有偏離要標。
  *
  * 這台 server 沒掛 `skills` 那一列時回 `not_supported`（dsh 是「registry 不在」的 `gateway/internal`，碼用我們現有的）；
- * 掛了但沒有技能是 `{ skills: [] }`。
+ * 掛了但沒有技能是 `{ ok: true, value: { skills: [] } }`。
  */
 export const SKILL_METHODS = ['skill.list'] as const;
 
