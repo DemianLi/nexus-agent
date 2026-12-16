@@ -803,13 +803,7 @@ export function unknownParamKeys(method: RpcMethod, params: unknown): readonly s
   );
 }
 
-/**
- * `params` 照這支命令的嚴格宣告（{@link RPC_PARAM_SCHEMAS}）解析不過時的一句話，不帶值；過了回 `undefined`。
- *
- * server 在一支命令自己的檢查都放行之後、收下之前問它：既有的訊息一則不變，多擋的是手寫檢查沒看的那些，例如巢狀物件裡多一格、
- * `queue.update` 的 `remove` 帶 `text`。多的欄位寫出從 `params` 起的路徑；其餘只指位置。聯集的分支都不合時
- * 不列多的欄位：別的分支本來就不收這一支的欄位，列出來是誤導。
- */
+/** `params` 照這支命令的嚴格宣告（{@link RPC_PARAM_SCHEMAS}）解析不過時的一句話，不帶值；過了回 `undefined`。 */
 export function paramsDeclarationProblem(method: RpcMethod, params: unknown): string | undefined {
   const parsed = RPC_PARAM_SCHEMAS[method].safeParse(params);
   if (parsed.success) return undefined;

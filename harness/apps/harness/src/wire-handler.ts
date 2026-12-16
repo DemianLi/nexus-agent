@@ -1935,10 +1935,6 @@ function paramsRejection(
   return undefined;
 }
 
-/**
- * 一支命令自己的檢查都放行之後、收下之前的最後一道：`params` 照協定的嚴格宣告解析不過就回 `invalid_argument`（`paramsDeclarationProblem`）。
- * 排在後面，所以既有的訊息不變；只用解析成不成，解析出的值不往下傳。
- */
 function declarationRejection(
   id: number,
   method: RpcMethod,

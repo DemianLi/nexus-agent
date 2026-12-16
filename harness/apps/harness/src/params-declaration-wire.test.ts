@@ -1,19 +1,13 @@
-/**
- * **收下之前照協定的嚴格宣告解析**（[#4167](https://github.com/DemianLi/nexus-agent/issues/4167)）。
- *
- * 各命令自己的檢查放行之後，`params` 還要過 `RPC_PARAM_SCHEMAS` 的嚴格解析；不過就回 `invalid_argument`，那件事不做。
- * 頂層多一格早就由 `wire-exact-params.test.ts` 那道擋，這裡打的是手寫檢查沒看的：巢狀物件裡多一格、聯集分支裡多一格、
- * 缺宣告要的欄位。每一處都有對照：同一個請求少了那一格照常受理，而且既有的訊息照舊。
- *
- * **零憑證、零外部連線**：模型是假 agent。
- */
-
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import type { SessionEvent } from '@nexus/core';
 import type { RpcMethod } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
 import { emptyCommandPoint, gate, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
@@ -26,12 +20,10 @@ const COMPLETED = {
   params: { namespace: [], timestamp: 0, data: { event: 'completed', graph_name: 'root' } },
 };
 
-/** 一句人話的 `run.start` input。 */
 const said = (text: string) => ({ messages: [{ role: 'human', content: text }] });
 
 const NOT_DECLARED = '（拼錯欄位名，或客戶端與這台 server 的版本對不上）';
 
-/** 照腳本跑的假 agent：第幾次 `streamEvents` 先吐中斷、要不要等一道門才收尾。沒排到的那幾次直接收尾。 */
 function scriptedAgent(
   steps: readonly { readonly interrupt?: string; readonly hold?: Promise<void> }[] = [],
 ) {
@@ -54,16 +46,20 @@ function scriptedAgent(
 }
 
 const opened: WireHandler[] = [];
+let home: string;
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), 'nexus-declaration-'));
+});
 afterEach(async () => {
   for (const handler of opened.splice(0)) await handler.close();
+  await rm(home, { recursive: true, force: true });
 });
 
 function wire(agent: ReturnType<typeof scriptedAgent>['agent']) {
   let log: (() => readonly SessionEvent[]) | undefined;
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
-    // 只為了讓 `attachments` 走到形狀檢查之後：這裡的請求都在收下附件之前就被回掉，或卡在收據不存在。
-    attachments: {} as never,
+    attachments: new AttachmentStore(attachmentsRootOf(home)),
     createAgent: async () => ({
       agent,
       commands: emptyCommandPoint(),
