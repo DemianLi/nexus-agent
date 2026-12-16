@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 
 import { emptyConversation, prependEntries, reduceAll } from './conversation.js';
 import { createDeliverableClient } from './deliverable-client.js';
@@ -290,5 +291,102 @@ describe('createDeliverableClient 的 rejected 兩種來源', () => {
     );
     const outcome = await client.read(noop.threadId, noop.params);
     expect(outcome).toEqual({ kind: 'rejected', message: 'x' });
+  });
+});
+
+describe('createDeliverableClient 照結果表驗回應（#3324）', () => {
+  const page = {
+    path: 'out/report.md',
+    version: 'sha256:ab12',
+    bytes: 2048,
+    offset: 0,
+    text: '# 報告\n',
+    lines: 1,
+    eof: false,
+  };
+  const stat = { path: 'a.bin', version: 'v1', bytes: 3, offset: 0, eof: true };
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  const answering = (response: () => Response) =>
+    createDeliverableClient({ baseUrl: 'http://x', fetch: () => Promise.resolve(response()) });
+  const params = { seq: 0, index: 0 } as const;
+
+  let warn: MockInstance<typeof console.warn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
+  it('合格的 read 原樣交出、不記警告', async () => {
+    const result = { ok: true, value: page };
+    const outcome = await answering(() => json({ type: 'success', id: 1, result })).read(
+      't',
+      params,
+    );
+    expect(outcome).toStrictEqual({ kind: 'ok', result });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('read 的結果形狀不對、編號對不上、body 不是物件：invalid_response，記一筆警告', async () => {
+    const cases: [unknown, string][] = [
+      [
+        { type: 'success', id: 1, result: { ok: true, value: { ...page, bytes: '2048' } } },
+        '結果形狀不對',
+      ],
+      [{ type: 'success', id: 2, result: { ok: true, value: page } }, '回應編號 2 對不上 1'],
+      ['x', '回應不是物件'],
+    ];
+    for (const [body, message] of cases) {
+      const outcome = await answering(() => json(body)).read('t', params);
+      expect(outcome, JSON.stringify(body)).toEqual({
+        kind: 'rejected',
+        message: expect.stringContaining(`deliverable.read 的${message}`),
+        code: 'invalid_response',
+      });
+    }
+    expect(warn).toHaveBeenCalledTimes(3);
+  });
+
+  it('read 的結果多出沒宣告的欄位：剝掉後交出、記一筆警告', async () => {
+    const outcome = await answering(() =>
+      json({ type: 'success', id: 1, result: { ok: true, value: { ...page, future: 1 } } }),
+    ).read('t', params);
+    expect(outcome).toStrictEqual({ kind: 'ok', result: { ok: true, value: page } });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('剝掉後收下');
+  });
+
+  it('readBytes 的多段表單：JSON 那一段驗過，位元組放回 value.data', async () => {
+    const data = new Uint8Array([0, 1, 255]);
+    const outcome = await answering(() => encodeBinaryResult(1, { ...stat, data })).readBytes(
+      't',
+      params,
+    );
+    expect(outcome).toStrictEqual({ kind: 'ok', result: { ok: true, value: { ...stat, data } } });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('readBytes 回 JSON：拒絕原樣交出；成功卻沒有位元組就照 JSON 那一段交出，不補 data', async () => {
+    const refused = {
+      ok: false,
+      error: { code: 'deliverable_not_found', message: '讀不到這個交付檔' },
+    };
+    expect(
+      await answering(() => json({ type: 'success', id: 1, result: refused })).readBytes(
+        't',
+        params,
+      ),
+    ).toStrictEqual({ kind: 'ok', result: refused });
+    expect(
+      await answering(() =>
+        json({ type: 'success', id: 1, result: { ok: true, value: stat } }),
+      ).readBytes('t', params),
+    ).toStrictEqual({ kind: 'ok', result: { ok: true, value: stat } });
+    expect(warn).not.toHaveBeenCalled();
   });
 });

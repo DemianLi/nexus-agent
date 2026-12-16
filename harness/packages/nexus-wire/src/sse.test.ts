@@ -193,7 +193,7 @@ describe('SSE 解碼：信封驗證', () => {
     expect((error as WireProtocolError).field).toBe('event');
   });
 
-  it('合格的照常交出：多出的欄位不拒（協定是 Extensible）；data 是 null 放行；歷史不帶 seq', async () => {
+  it('合格的照常交出：多出的欄位不拒（協定是 Extensible）；custom 的 data 是 null 放行；歷史不帶 seq', async () => {
     const extra = { ...good(), futureField: { a: 1 } };
     const nullData = { type: 'event', method: 'custom', params: { namespace: ['n'], data: null } };
     const noSeq = {

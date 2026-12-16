@@ -94,6 +94,14 @@ describe('評分', () => {
     expect(events[0]!.data).toEqual({ item: result.value });
   });
 
+  it('還沒評過卻帶了版號：version_conflict，current 是 null，不寫日誌', async () => {
+    const { log } = logWithTurns();
+    expect(
+      await service.put(log, { messageId: 'm-first', rating: 'positive', ifVersion: 'v-stale' }),
+    ).toEqual({ ok: false, error: { code: 'version_conflict', current: null } });
+    expect(feedbackEvents(log)).toEqual([]);
+  });
+
   it('講到一半被停下來的那則帶著 id 也不能評（#1044：id 只用來對補送與歷史）', async () => {
     const { log } = logWithTurns();
     log.append('assistant/message', { message: ai('半段', 'm-stopped'), interrupted: true });

@@ -51,15 +51,36 @@ describe('readCommandResponse：每支命令的回應照結果表驗（#3324）'
     expect(warn).toHaveBeenCalledTimes(4);
   });
 
-  it('成功回應的編號對不上、type 不認得、body 不是物件：invalid_response', () => {
+  it('成功回應的編號對不上、type 不認得、body 不是物件：invalid_response，訊息講是哪一種', () => {
     const accepted = { ok: true, value: { accepted: true } };
-    for (const body of [success(5, accepted), success(undefined, accepted), 'x', null, { id: 4 }]) {
-      expect(readCommandResponse('run.cancel', 4, body), JSON.stringify(body)).toMatchObject({
+    const cases: [unknown, string][] = [
+      [success(5, accepted), '回應編號 5 對不上 4'],
+      [success(undefined, accepted), '回應編號 undefined 對不上 4'],
+      [{ type: 'nope', id: 4, result: accepted }, '回應 type 是 "nope"'],
+      [{ id: 4, result: accepted }, '回應 type 是 undefined'],
+      ['x', '回應不是物件'],
+      [null, '回應不是物件'],
+      [[], '回應不是物件'],
+    ];
+    for (const [body, message] of cases) {
+      expect(readCommandResponse('run.cancel', 4, body), JSON.stringify(body)).toEqual({
         type: 'error',
         id: 4,
         error: 'invalid_response',
+        message: `run.cancel 的${message}`,
       });
     }
+  });
+
+  it('結果形狀不對的訊息帶出錯的位置；整個結果就不對時只講原因', () => {
+    const at = (result: unknown) => {
+      const response = readCommandResponse('run.start', 4, success(4, result));
+      return response.type === 'error' ? response.message : '';
+    };
+    expect(at({ ok: true, value: { run_id: 7 } })).toMatch(
+      /^run\.start 的結果形狀不對（value\.run_id：[^）]+）$/,
+    );
+    expect(at('ok')).toMatch(/^run\.start 的結果形狀不對（[^：（）]+）$/);
   });
 
   it('錯誤回應：編號是送出去的那個或 null 才收；error 或 message 不是字串是 invalid_response', () => {
