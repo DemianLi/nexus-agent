@@ -78,9 +78,8 @@ export function TurnGroup({
   const rowsRef = useRef(turn.rows);
   rowsRef.current = turn.rows;
   const list = useRef<HTMLOListElement>(null);
-  const [goal, setGoal] = useState<{ readonly key: string; readonly nonce: number } | undefined>(
-    undefined,
-  );
+  // 每按一次換一個物件：同一段再按一次也重新捲動、重新亮。
+  const [goal, setGoal] = useState<{ readonly key: string } | undefined>(undefined);
   const onSpan = useCallback((span: TimelineSpan) => {
     const all = rowsRef.current;
     let key = span.rowKey;
@@ -91,7 +90,7 @@ export function TurnGroup({
     }
     if (at < 0) return;
     setShown((count) => Math.max(count, all.length - at));
-    setGoal((previous) => ({ key, nonce: (previous?.nonce ?? 0) + 1 }));
+    setGoal({ key });
   }, []);
   useEffect(() => {
     if (goal === undefined) return;

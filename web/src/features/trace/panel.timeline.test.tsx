@@ -22,6 +22,7 @@ import { meterTurn, meterView, withMeter } from '@/test/token-meter-fixtures';
 import {
   call,
   decision,
+  digest,
   projectionFrame,
   tool,
   turn,
@@ -29,6 +30,7 @@ import {
   withTrajectory,
 } from '@/test/trajectory-fixtures';
 import { warmTracePanel } from '@/test/warm-deferred';
+import { serverClock } from '@/shared/connection/server-clock';
 
 warmTracePanel();
 registerTraceHooks();
@@ -199,6 +201,102 @@ describe('觀測分頁：每輪的執行時間線', () => {
     expect(detail).toBe(span('tool-c2').getAttribute('aria-label'));
     fireEvent.mouseLeave(span('tool-c2'));
     expect(spans().some((element) => element.hasAttribute('data-dimmed'))).toBe(false);
+  });
+
+  it('工具那一列沒載入（對話區沒有那一條）：改捲到它所屬的模型呼叫列', async () => {
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.human('inbox:r1', '幫我看一下'),
+      ...script.ai('a1', { text: '先看' }),
+      script.completed(),
+    ]);
+    const trajectory = view([
+      turn(0, {
+        time: T,
+        calls: [
+          call(5, {
+            time: T,
+            endTime: T + 400,
+            reply: reply(11, 'run-a1'),
+            tools: [tool('gone', { time: T + 500, endTime: T + 600 })],
+          }),
+        ],
+      }),
+    ]);
+    mount(withTrajectory(state, script, trajectory));
+    await act(async () => {});
+    expect(row('tool-gone')).toBeUndefined();
+    scrollIntoView.mockClear();
+    fireEvent.click(span('tool-gone'));
+    await act(async () => {});
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(row('call-5'));
+    expect(row('call-5').hasAttribute('data-revealed')).toBe(true);
+  });
+
+  it('沒有段的組（沒叫過模型）：不畫時間線；只有摘要的組在 panel.pull.test.tsx', async () => {
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.human('inbox:r1', '第一輪'),
+      ...script.ai('a', { text: '第一輪的回覆' }),
+      script.completed(),
+      script.running(),
+      ...script.human('inbox:r2', '第二輪'),
+      ...script.ai('b', { text: '第二輪的回覆' }),
+      script.completed(),
+    ]);
+    const trajectory = view([turn(4), turn(5, { calls: [call(50)] })], {
+      digests: [digest(1), digest(2), digest(3)],
+    });
+    mount(withTrajectory(state, script, trajectory));
+    await act(async () => {});
+    const sections = screen
+      .getAllByTestId('trace-turn')
+      .filter((section) => !section.hasAttribute('data-legacy'));
+    expect(
+      sections.map((section) => [
+        section.getAttribute('data-seq'),
+        within(section).queryByTestId('trace-timeline-toggle') !== null,
+      ]),
+    ).toEqual([
+      ['400', false],
+      ['500', true],
+    ]);
+  });
+
+  it.each([
+    ['還在跑的輪', 'running'],
+    ['停在核准點的輪', 'waiting'],
+  ] as const)('%s：軸畫到 server 時鐘的現在', async (_name, mode) => {
+    const clock = vi.spyOn(serverClock, 'now').mockReturnValue(T + 10_000);
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.human('inbox:r1', '幫我看一下'),
+      ...script.ai('a1', { text: '先看' }),
+      ...(mode === 'waiting' ? [script.approval('i1', 'ls'), script.completed()] : []),
+    ]);
+    const trajectory = view([
+      turn(0, {
+        time: T,
+        ...(mode === 'running' ? { end: undefined, durationMs: undefined } : { durationMs: 1_000 }),
+        calls: [call(5, { time: T + 5_000, endTime: T + 5_100, reply: reply(11, 'run-a1') })],
+      }),
+    ]);
+    mount(withTrajectory(state, script, trajectory));
+    await act(async () => {});
+    expect(span('call-5').style.left).toBe('50%');
+    clock.mockRestore();
+  });
+
+  it('收尾的輪：軸畫到輪尾，不跟著 server 時鐘', async () => {
+    const clock = vi.spyOn(serverClock, 'now').mockReturnValue(T + 10_000);
+    mount(conversation().state);
+    await act(async () => {});
+    // 這一輪沒記輪尾：畫到已知的最後一個時刻（`ls` 收在 +2 秒），不是時鐘的 +10 秒。
+    expect(span('tool-c1').style.left).toBe('50%');
+    clock.mockRestore();
   });
 
   it('寬度不到 768：預設收起，標頭留展開鈕', async () => {

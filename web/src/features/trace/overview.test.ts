@@ -79,6 +79,19 @@ describe('sessionOverviewOf', () => {
         session: { ...meterView().session, toolCalls: -1 },
       }),
       withMeter(withStats(emptyConversation(), script), script, { ...meterView(), session: null }),
+      withMeter(withStats(emptyConversation(), script), script, {
+        ...meterView(),
+        session: undefined,
+      }),
+      withMeter(withStats(emptyConversation(), script), script, null),
+      withMeter(withStats(emptyConversation(), script), script, {
+        ...meterView(),
+        session: { ...meterView().session, toolCalls: 1.5 },
+      }),
+      withMeter(withStats(emptyConversation(), script), script, {
+        ...meterView(),
+        session: { ...meterView().session, waitMs: -1 },
+      }),
     ];
     for (const state of cases) {
       const overview = sessionOverviewOf(state.projections)!;
@@ -109,5 +122,14 @@ describe('sameOverview', () => {
     expect(sameOverview({ turns: 1, waitMs: 0 }, { turns: 1 })).toBe(false);
     expect(sameOverview(undefined, undefined)).toBe(true);
     expect(sameOverview(undefined, {})).toBe(false);
+    expect(sameOverview({}, undefined)).toBe(false);
   });
+
+  it.each(['turns', 'calls', 'modelMs', 'toolMs', 'toolCalls', 'waitMs'] as const)(
+    '%s 不同就不同',
+    (field) => {
+      const all = { turns: 1, calls: 2, modelMs: 3, toolMs: 4, toolCalls: 5, waitMs: 6 };
+      expect(sameOverview(all, { ...all, [field]: all[field] + 1 })).toBe(false);
+    },
+  );
 });

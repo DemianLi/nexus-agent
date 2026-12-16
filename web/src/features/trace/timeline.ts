@@ -80,7 +80,6 @@ function toolEnd(tool: TrajectoryTool): number | undefined {
 export function timelineSpans(parts: readonly TimelinePart[]): TimelineSpan[] {
   const spans: TimelineSpan[] = [];
   const asked: Asked[] = [];
-  const toolStart = new Map<string, number>();
   for (const { turn, firstCall } of parts) {
     turn.calls.forEach((call, c) => {
       const callRow = `call-${call.id}`;
@@ -118,9 +117,9 @@ export function timelineSpans(parts: readonly TimelinePart[]): TimelineSpan[] {
       });
     }
   }
-  for (const span of spans) if (LANE_OF[span.kind] === 'tool') toolStart.set(span.key, span.start);
+  const startOf = new Map(spans.map((span) => [span.key, span.start]));
   for (const ask of asked) {
-    const ran = ask.callId === undefined ? undefined : toolStart.get(`tool-${ask.callId}`);
+    const ran = ask.callId === undefined ? undefined : startOf.get(`tool-${ask.callId}`);
     const end =
       ran === undefined
         ? ask.decidedAt
@@ -238,9 +237,9 @@ export function timelineAxis(
   now: number | undefined,
 ): TimelineAxis {
   let known = turn.time;
-  for (const span of spans) known = Math.max(known, span.start, span.end ?? span.start);
-  const end = turn.running ? Math.max(now ?? known, known) : Math.max(turn.endTime ?? known, known);
-  return { start: turn.time, end };
+  for (const span of spans) known = Math.max(known, span.end ?? span.start);
+  const last = turn.running ? now : turn.endTime;
+  return { start: turn.time, end: last === undefined ? known : Math.max(last, known) };
 }
 
 /** 段換成軸上的位置。還沒收的段畫到軸尾：進行中的輪就是現在，已經收尾的輪（行程死在中途）就是輪尾。 */

@@ -369,3 +369,119 @@ describe('traceModel：每組帶時間線', () => {
     ]);
   });
 });
+
+describe('timelineSpans：起訖的來源', () => {
+  const one = (t: ReturnType<typeof turn>) => timelineSpans([{ firstCall: 1, turn: t }]);
+
+  it('工具有收尾時刻就用它，不用開始加耗時', () => {
+    const spans = one(
+      turn(0, { looseTools: [tool('a', { time: T, endTime: T + 90, durationMs: 70 })] }),
+    );
+    expect(spans[0]!.end).toBe(T + 90);
+  });
+
+  it('等過的重試：end 是開始加實際等的時間', () => {
+    const spans = one(
+      turn(0, {
+        calls: [
+          call(5, {
+            retries: [
+              {
+                seq: 6,
+                time: T + 10,
+                retryId: 'r',
+                retry: 1,
+                maxRetries: 3,
+                code: 'RATE_LIMIT',
+                waitedMs: 40,
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(spans[1]).toMatchObject({ start: T + 10, end: T + 50 });
+  });
+
+  it('核准在工具開跑之前就決定了：畫到決定的時刻', () => {
+    const spans = one(
+      turn(0, {
+        calls: [call(5, { tools: [tool('c1', { time: T + 2_000, endTime: T + 2_500 })] })],
+        decisions: [
+          decision('interrupt', 1_000, {
+            approval: { tool: 'ls', callId: 'c1', outcome: 'allowed-once', decidedAt: T + 1_500 },
+          }),
+        ],
+      }),
+    );
+    expect(spans.find((span) => span.kind === 'approval')).toMatchObject({
+      start: T + 1_000,
+      end: T + 1_500,
+    });
+  });
+
+  it('被問的工具不在這一輪（沒有它的段）：畫到決定的時刻', () => {
+    const spans = one(
+      turn(0, {
+        decisions: [
+          decision('interrupt', 1_000, {
+            approval: { tool: 'ls', callId: 'gone', outcome: 'rejected', decidedAt: T + 1_300 },
+          }),
+        ],
+      }),
+    );
+    expect(spans[0]).toMatchObject({ kind: 'approval', start: T + 1_000, end: T + 1_300 });
+  });
+
+  it('還沒記決定、被問的工具已經開跑：畫到工具開跑', () => {
+    const spans = one(
+      turn(0, {
+        calls: [call(5, { tools: [tool('c1', { time: T + 2_000, endTime: T + 2_500 })] })],
+        decisions: [decision('interrupt', 1_000, { approval: { tool: 'ls', callId: 'c1' } })],
+      }),
+    );
+    expect(spans.find((span) => span.kind === 'approval')).toMatchObject({
+      start: T + 1_000,
+      end: T + 2_000,
+    });
+  });
+});
+
+describe('timelineAxis：已知的最後一個時刻', () => {
+  it('還沒收的段開得比別的段收得晚：軸至少畫到它開始', () => {
+    const spans = [toolSpan('a', 'ls', T + 100, T + 300), toolSpan('b', 'grep', T + 700)];
+    expect(timelineAxis(spans, { time: T, running: true }, undefined).end).toBe(T + 700);
+  });
+
+  it('收尾的輪沒有輪尾：畫到已知的最後一個時刻', () => {
+    const spans = [toolSpan('a', 'ls', T + 100, T + 300)];
+    expect(timelineAxis(spans, { time: T, running: false }, T + 9_000).end).toBe(T + 300);
+  });
+});
+
+describe('sameSpans：逐欄比', () => {
+  const base: TimelineSpan = {
+    key: 'tool-a',
+    kind: 'tool',
+    name: 'ls',
+    start: T,
+    end: T + 10,
+    rowKey: 'tool-a',
+    fallbackRowKey: 'call-1',
+  };
+  it.each([
+    ['key', { key: 'tool-b' }],
+    ['kind', { kind: 'tool-error' }],
+    ['name', { name: 'grep' }],
+    ['start', { start: T + 1 }],
+    ['end', { end: T + 11 }],
+    ['rowKey', { rowKey: 'tool-b' }],
+    ['fallbackRowKey', { fallbackRowKey: 'call-2' }],
+  ] as const)('%s 不同就不同', (_field, change) => {
+    expect(sameSpans([base], [{ ...base, ...change }])).toBe(false);
+  });
+
+  it('後一組比較長、前面都一樣：不同', () => {
+    expect(sameSpans([base], [base, { ...base, key: 'tool-b' }])).toBe(false);
+  });
+});
