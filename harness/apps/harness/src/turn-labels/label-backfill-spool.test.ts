@@ -16,6 +16,7 @@ import { parseInstant, runLabelBackfillCli } from '../label-backfill-cli.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import {
   BACKFILL_ALIVE_FILE,
+  BACKFILL_POLL_MS,
   LABEL_BACKFILL_DIR,
   parseBackfillRequest,
   runBackfill,
@@ -394,6 +395,26 @@ describe('交件匣與命令列', () => {
     }
   });
 
+  it('不給 pollMs：心跳舊到兩個預設間隔還算 serve 在；交了件等不到就收回請求、回 1', async () => {
+    const home = tempDir('nx-backfill-');
+    const dir = join(home, LABEL_BACKFILL_DIR);
+    await mkdir(dir, { recursive: true });
+    const file = join(dir, BACKFILL_ALIVE_FILE);
+    await writeFile(file, String(process.pid));
+    const old = new Date(Date.now() - BACKFILL_POLL_MS * 2);
+    await utimes(file, old, old);
+    const err: string[] = [];
+    const code = await runLabelBackfillCli({
+      argv: ['--from', '1970-01-01', '--to', '1970-01-02', '--timeout-ms', '1'],
+      env: { [HARNESS_HOME_ENV]: home },
+      printer: { log: () => undefined, error: (line) => void err.push(line) },
+    });
+    expect(code).toBe(1);
+    expect(err).toHaveLength(1);
+    expect(err[0]).toMatch(/^等了 1 毫秒還沒做完/u);
+    expect(await readdir(dir)).toEqual([BACKFILL_ALIVE_FILE]);
+  });
+
   it('停止收件會撤掉心跳', async () => {
     const home = tempDir('nx-backfill-');
     const s = await serve(home);
@@ -417,6 +438,12 @@ describe('命令列的參數', () => {
     expect(await code(['--from', '2026-12-02', '--to', '2026-12-01'])).toBe(2);
     expect(await code(['--from', 'yesterday', '--to', '2026-12-01'])).toBe(2);
     expect(await code(['--from', '2026-12-01', '--to', '2026-12-02', '--timeout-ms', '0'])).toBe(2);
+    expect(await code(['--from', '2026-12-01', '--to', '2026-12-02', '--timeout-ms', 'abc'])).toBe(
+      2,
+    );
+    expect(await code(['--from', '2026-12-01', '--to', '2026-12-02', '--timeout-ms', '1.5'])).toBe(
+      2,
+    );
     expect(await code(['--from', '2026-12-01', '--to', '2026-12-02', '--bogus'])).toBe(2);
   });
 
@@ -431,6 +458,7 @@ describe('命令列的參數', () => {
       return err;
     };
     expect(await run(['--to', '2026-12-01'])).toEqual(['要給 --from 與 --to。']);
+    expect(await run(['--from', '2026-12-01'])).toEqual(['要給 --from 與 --to。']);
     const bogus = await run(['--from', '2026-12-01', '--to', '2026-12-02', '--bogus']);
     expect(bogus).toHaveLength(1);
     expect(bogus[0]).toMatch(/^Unknown option '--bogus'/u);

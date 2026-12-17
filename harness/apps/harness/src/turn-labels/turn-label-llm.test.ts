@@ -24,6 +24,7 @@ import {
   labelableTurns,
   labelFromOutput,
   labelSystemPrompt,
+  unlabeledTurnsInRange,
 } from './turn-label-llm.js';
 import type { LabelModel } from './turn-label-llm.js';
 
@@ -360,6 +361,30 @@ describe('補標', () => {
     expect(await attachment.backfill(0, 1)).toEqual({ labeled: 0, skipped: 0, failed: 0 });
     expect(effectiveTurnLabels(log.events).get(third.seq)?.source).toBe('model');
     await attachment.detach();
+  });
+
+  it('範圍含起點、不含終點', () => {
+    const log = new SessionLog('t');
+    const start = ask(log, '一', '答');
+    expect(unlabeledTurnsInRange(log.events, start.time, start.time + 1)).toMatchObject([
+      { turnSeq: start.seq },
+    ]);
+    expect(unlabeledTurnsInRange(log.events, start.time + 1, start.time + 2)).toEqual([]);
+    expect(unlabeledTurnsInRange(log.events, start.time - 1, start.time)).toEqual([]);
+  });
+
+  it('拆掉之後再補標：一題都不碰，各數都是 0', async () => {
+    const t = setup(() => stop('{"topic":"general","status":"answered"}'));
+    const log = new SessionLog('t');
+    ask(log, '一', '答');
+    const { attachment } = t.open(log);
+    await attachment.detach();
+    expect(await attachment.backfill(0, Date.now() + 1000)).toEqual({
+      labeled: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    expect(t.calls).toEqual([]);
   });
 
   it('停在核准點時重啟過的那一題，續跑收尾時照常收尾、回答含兩段', () => {
