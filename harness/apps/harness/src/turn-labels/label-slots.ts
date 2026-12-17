@@ -17,7 +17,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { link, mkdir, readFile, stat, unlink, utimes, writeFile } from 'node:fs/promises';
+import { link, mkdir, open, readFile, unlink, utimes, writeFile } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -85,20 +86,25 @@ async function tryCreate(path: string, token: string): Promise<boolean> {
   }
 }
 
+// 內容與修改時間從同一個 fd 讀：打開之後檔被刪也讀得到同一份。打不開、讀不了（剛還掉、是個目錄）都當作有人占著。
 async function stale(path: string, leaseMs: number): Promise<boolean> {
-  const [content, info] = await Promise.all([
-    readFile(path, 'utf8').catch(() => undefined),
-    stat(path).catch(() => undefined),
-  ]);
-  if (content === undefined || info === undefined) return false;
-  if (Date.now() - info.mtimeMs > leaseMs) return true;
-  const pid = Number.parseInt(content.split(' ')[0] ?? '', 10);
-  if (!Number.isSafeInteger(pid) || pid <= 0) return true;
+  let handle: FileHandle | undefined;
   try {
-    process.kill(pid, 0);
+    handle = await open(path, 'r');
+    const [content, info] = await Promise.all([handle.readFile('utf8'), handle.stat()]);
+    if (Date.now() - info.mtimeMs > leaseMs) return true;
+    const pid = Number.parseInt(content.split(' ')[0] ?? '', 10);
+    if (!Number.isSafeInteger(pid) || pid <= 0) return true;
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'ESRCH';
+    }
+  } catch {
     return false;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ESRCH';
+  } finally {
+    await handle?.close();
   }
 }
 
