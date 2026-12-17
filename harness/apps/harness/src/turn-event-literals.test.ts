@@ -143,6 +143,11 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     literals: ['turn/start'],
     why: '讀 `turn/start` 的文字做搜尋',
   },
+  'apps/harness/src/turn-labels/turn-label-writer.ts': {
+    identity: 'CONTENT',
+    literals: ['turn/start'],
+    why: "人工更正前確認 `turnSeq` 指的是一顆 `turn/start {kind:'message'}`",
+  },
   'packages/nexus-core/src/conversation-replay.ts': {
     identity: 'FOLD_READER',
     literals: ['turn/start', 'turn/end', 'session/end-seed'],

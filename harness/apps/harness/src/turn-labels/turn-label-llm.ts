@@ -33,7 +33,15 @@
 import { AsyncResource } from 'node:async_hooks';
 
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
-import { nexusContent, retryModelCall } from '@nexus/core';
+import {
+  foldTurn,
+  initialTurnFold,
+  isTurnCloser,
+  nexusContent,
+  retryModelCall,
+  startsLogicalTurn,
+  startsSegment,
+} from '@nexus/core';
 import type {
   SessionEvent,
   SessionLog,
@@ -96,63 +104,54 @@ export function labelableTurns(events: readonly SessionEvent[]): readonly Labela
     }
     open = undefined;
   };
+  // 輪的開、收、跨生命週期問 `foldTurn`；這裡只按內容（`kind`、收尾的 `reason`）分派自己的記帳。
+  let fold = initialTurnFold();
   for (const event of events) {
-    switch (event.type) {
-      case 'turn/start': {
-        const data = (event as SessionEvent<'turn/start'>).data;
-        if (data.kind === 'message') {
-          abandon(event.seq);
-          open = {
-            seq: event.seq,
-            time: event.time,
-            question: data.text,
-            parts: [],
-            paused: false,
-          };
-          human = true;
-        } else if (data.kind === 'resume') {
-          human = open !== undefined;
-          if (open !== undefined) open.paused = false;
-        } else {
-          human = false;
-        }
-        break;
-      }
-      case 'interrupt/raised':
-        if (human && open !== undefined) open.paused = true;
-        break;
-      case 'assistant/message':
-        if (human && open !== undefined) {
-          const text = textOf((event as SessionEvent<'assistant/message'>).data.message);
-          if (text !== '') open.parts.push(text);
-        }
-        break;
-      case 'turn/end':
-      case 'turn/failed': {
-        if (!human || open === undefined) break;
+    fold = foldTurn(fold, event);
+    const transition = fold.last;
+    if (transition.kind === 'open') {
+      const kind = (event.data as { readonly kind?: unknown }).kind;
+      if (!startsLogicalTurn(event)) {
+        human = open !== undefined;
+        if (open !== undefined) open.paused = false;
+      } else if (kind === 'message') {
+        abandon(event.seq);
+        open = {
+          seq: event.seq,
+          time: event.time,
+          question: (event.data as { readonly text: string }).text,
+          parts: [],
+          paused: false,
+        };
+        human = true;
+      } else {
         human = false;
-        if (open.paused) break;
-        const failed =
-          event.type === 'turn/failed' ||
-          FAILED_END_KINDS.has((event as SessionEvent<'turn/end'>).data.reason?.kind ?? '');
-        turns.push({
-          turnSeq: open.seq,
-          time: open.time,
-          question: open.question,
-          answer: failed ? '' : open.parts.join('\n'),
-          closedAt: event.seq,
-          how: 'closed',
-        });
-        open = undefined;
-        break;
       }
-      case 'session/end-seed':
-        // 停在核准點的那一題重啟後還能續跑（`resume` 接的是重啟前那一輪），留著等它收尾；別的開著的題收掉。
-        if (open?.paused !== true) abandon(event.seq);
-        human = false;
-        break;
-      default:
-        break;
+    } else if (transition.kind === 'close') {
+      if (!human || open === undefined) continue;
+      human = false;
+      if (open.paused) continue;
+      const reason = (event.data as { readonly reason?: { readonly kind?: string } } | undefined)
+        ?.reason;
+      const failed = transition.by === 'failed' || FAILED_END_KINDS.has(reason?.kind ?? '');
+      turns.push({
+        turnSeq: open.seq,
+        time: open.time,
+        question: open.question,
+        answer: failed ? '' : open.parts.join('\n'),
+        closedAt: event.seq,
+        how: 'closed',
+      });
+      open = undefined;
+    } else if (startsSegment(event)) {
+      // 停在核准點的那一題重啟後還能續跑（`resume` 接的是重啟前那一輪），留著等它收尾；別的開著的題收掉。
+      if (open?.paused !== true) abandon(event.seq);
+      human = false;
+    } else if (event.type === 'interrupt/raised') {
+      if (human && open !== undefined) open.paused = true;
+    } else if (event.type === 'assistant/message' && human && open !== undefined) {
+      const text = textOf((event as SessionEvent<'assistant/message'>).data.message);
+      if (text !== '') open.parts.push(text);
     }
   }
   return turns;
@@ -408,7 +407,7 @@ export function attachTurnLabels(
   );
 
   const unsubscribe = log.subscribe((event) => {
-    if (closed || (event.type !== 'turn/end' && event.type !== 'turn/failed')) return;
+    if (closed || !isTurnCloser(event)) return;
     const turn = labelableTurns(log.events).find(
       (each) => each.closedAt === event.seq && each.how === 'closed',
     );
