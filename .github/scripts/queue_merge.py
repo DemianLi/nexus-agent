@@ -6,7 +6,9 @@
 每張 PR 依序核對，任何一項不過就拿掉標籤、在 PR 上留言說原因，交回 engineer：
   1. 沒有落後 base。不自己同步。
   2. 最新的判定（作者是 OWNER、MEMBER 或 COLLABORATOR、帶 `verdict:` 行的最新一則留言）是 PASS 或 PASS+NOTES，
-     帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。code block 裡的 `verdict:`、`patch-id:` 行不算。
+     帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。那一則裡 code block 內的 `verdict:`、`patch-id:` 行不算；
+     code block 以外一行 `verdict:` 都沒有、或這些行彼此不一致，就退回，不往前讀較舊的判定。
+     code block 只認頂層的 fence：list item 裡開的 fence 一路算到結尾，判定行被吃掉就是退回。
   3. 判定的 NOTES（一到三級、文字是 NOTES（不分大小寫）的標題，到下一個一到三級標題為止；code block 裡的不算，沒關上的 code block 也退回）
      每一條都結案：頂層 `- `、`* `、`+ ` 項目的第一行結尾是 `→ FAIL`、`→ #<卡號>` 或 `不處理：<理由>`；
      PASS 的判定裡不能有 `→ FAIL`。
@@ -51,6 +53,7 @@ TRUSTED_AUTHORS = frozenset({'OWNER', 'MEMBER', 'COLLABORATOR'})
 PATCH_ID_RE = re.compile(r'^patch-id:\s*([0-9a-f]{40})\s*$', re.MULTILINE)
 VERDICT_RE = re.compile(r'^verdict:\s*(PASS\+NOTES|PASS|FAIL)\s*$', re.MULTILINE)
 FENCE_RE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
+LINE_BREAK_RE = re.compile(r'\r\n|\r|\n')
 HEADING_RE = re.compile(r'^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$')
 NOTE_ITEM_RE = re.compile(r'^[-*+] ')
 NOTE_CLOSED_RE = re.compile(r'(→ FAIL|→ #\d+|不處理：\S.*)$')
@@ -95,13 +98,13 @@ class Unfenced(NamedTuple):
 def unfenced(body: str) -> Unfenced:
     lines: list[str] = []
     fence: str | None = None
-    for line in body.splitlines():
+    for line in LINE_BREAK_RE.split(body):
         found = FENCE_RE.match(line)
         if fence is not None:
-            if found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence) and not line[found.end():].strip():
+            if found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence) and not line[found.end():].strip(' \t'):
                 fence = None
             continue
-        if found:
+        if found and not (found.group(1)[0] == '`' and '`' in line[found.end():]):
             fence = found.group(1)
             continue
         lines.append(line)
@@ -114,7 +117,7 @@ def machine_text(comment: dict) -> str:
 
 def verdict_comment(comments: list[dict]) -> dict | None:
     for comment in reversed(comments):
-        if comment.get('authorAssociation') in TRUSTED_AUTHORS and VERDICT_RE.search(machine_text(comment)):
+        if comment.get('authorAssociation') in TRUSTED_AUTHORS and VERDICT_RE.search(comment.get('body', '')):
             return comment
     return None
 
@@ -124,8 +127,13 @@ def verdict_of(comments: list[dict]) -> tuple[str, str | None] | None:
     if comment is None:
         return None
     text = machine_text(comment)
-    found = PATCH_ID_RE.findall(text)
-    return VERDICT_RE.findall(text)[-1], (found[-1] if found else None)
+    words = set(VERDICT_RE.findall(text))
+    patch_ids = set(PATCH_ID_RE.findall(text))
+    if not words:
+        raise Returned('最新的判定裡 `verdict:` 行都在 code block 裡，讀不準是哪個判定；不往前讀較舊的判定，要重貼判定。')
+    if len(words) > 1 or len(patch_ids) > 1:
+        raise Returned(f'最新的判定裡 code block 以外的 `verdict:`、`patch-id:` 行不一致（{sorted(words)}、{sorted(patch_ids)}），要重貼判定。')
+    return words.pop(), (patch_ids.pop() if patch_ids else None)
 
 
 def notes_problems(body: str, word: str) -> list[str]:
