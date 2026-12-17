@@ -144,6 +144,22 @@ export const UNWIRED_SUBAGENT: Pick<
   }),
 };
 
+/** 觀測分頁的原始事件與日誌下載（#3946）：`App*.test.tsx` 的測試不碰它，沒有下載權限。 */
+export const UNWIRED_THREAD_EVENTS: Pick<
+  WireClient,
+  'threadEvents' | 'threadLogAccess' | 'downloadThreadLog'
+> = {
+  threadEvents: async () => ({
+    kind: 'rejected',
+    code: 'not_supported',
+    message: '這一檔沒有接原始事件',
+  }),
+  threadLogAccess: async () => false,
+  downloadThreadLog: async () => {
+    throw new Error('這一檔沒有接日誌下載');
+  },
+};
+
 /**
  * 「以前的會話」同一條理由：要清單的測試自己換掉這一格。**歷史回一份空的、不是拒絕**：每一條 thread 開起來都會
  * 拿歷史，拒絕的話畫面上多一行「拿不回來」，跟這一條測試要驗的東西無關。要歷史的測試自己換掉。
@@ -215,6 +231,7 @@ export function fakeClient(
     ...UNWIRED_THREAD_SEARCH,
     ...UNWIRED_SESSION_REFERENCES,
     ...UNWIRED_SUBAGENT,
+    ...UNWIRED_THREAD_EVENTS,
     slashList: async () => ({ kind: 'ok', commands: slash.commands ?? [] }),
     slashRun: async (_threadId, line) => {
       slashed.push(line);

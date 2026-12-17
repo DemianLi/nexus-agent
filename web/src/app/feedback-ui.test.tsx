@@ -119,6 +119,15 @@ function fakeClient(
       result: { ok: true, value: { accepted: true } },
     }),
     subagentHistory: async () => ({ kind: 'rejected', message: '這一檔沒有接背景子代理' }),
+    threadEvents: async () => ({
+      kind: 'rejected',
+      code: 'not_supported',
+      message: '這一檔沒有接原始事件',
+    }),
+    threadLogAccess: async () => false,
+    downloadThreadLog: async () => {
+      throw new Error('這一檔沒有接日誌下載');
+    },
     trajectoryTurn: async () => ({
       kind: 'rejected',
       code: 'not_supported',

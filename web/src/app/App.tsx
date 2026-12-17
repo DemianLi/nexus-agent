@@ -110,7 +110,7 @@ import {
 import { AccountAdminEntry, useAccountAdminAccess } from '@/features/account-admin';
 import { createChangesStores } from '@/features/changes';
 import { createDeliverableDownloader, createDeliverableFileStore } from '@/features/deliverable';
-import { createTrajectoryPuller } from '@/features/trace';
+import { createThreadEventsSource, createTrajectoryPuller } from '@/features/trace';
 import { stoppedOnQuestion } from '@/features/question';
 import { pendingAsker } from '@/features/approval';
 import {
@@ -740,6 +740,10 @@ function ConversationView({
     [client, threadId],
   );
   useEffect(() => () => trajectoryPull.dispose(), [trajectoryPull]);
+  const threadEvents = useMemo(
+    () => createThreadEventsSource(client, threadId),
+    [client, threadId],
+  );
   // 右側欄讀的跟卡片同一批 store：分頁與卡片看到的是同一份快取。
   // `conversation` 放的是 store（身分穩定），不是對話狀態：後者每一格串流都變，`sources` 一變 `RightSidebarPanel` 的 `memo` 就擋不住。
   // 計劃分頁的旁路掃描從已載入那一頁的游標往前讀：第一頁到了才給，之前沒有游標可以起頭。
@@ -783,6 +787,7 @@ function ConversationView({
       conversation: conversation.store,
       subagentUsage,
       trajectoryPull,
+      threadEvents,
       loadThrough: conversation.loadThrough,
       ...(historyReady ? { findPlan: conversation.findPlan } : {}),
     }),
@@ -794,6 +799,7 @@ function ConversationView({
       conversation.store,
       subagentUsage,
       trajectoryPull,
+      threadEvents,
       conversation.loadThrough,
       historyReady,
       conversation.findPlan,

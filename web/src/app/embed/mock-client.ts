@@ -264,6 +264,11 @@ export function createMockClient(
     subagentInterrupt: async () => UPLINK_REJECTED,
     subagentHistory: async () => REJECTED,
     trajectoryTurn: async () => REJECTED,
+    threadEvents: async () => REJECTED,
+    threadLogAccess: async () => false,
+    downloadThreadLog: async () => {
+      throw new Error(MOCK_UNSUPPORTED);
+    },
     feedbackPut: async () => REJECTED,
     feedbackDelete: async () => REJECTED,
     feedbackList: async () => REJECTED,

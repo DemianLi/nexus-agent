@@ -72,6 +72,8 @@ export const ROUTE_ROLES: Readonly<Record<RouteKey, readonly AccountRole[]>> = {
   'thread.history': EVERYONE,
   'thread.subagent-history': EVERYONE,
   'thread.trajectory-turn': EVERYONE,
+  'thread.events': EVERYONE,
+  'thread.log': ADMINS,
   'thread.file-references': EVERYONE,
   'thread.session-references': EVERYONE,
   'thread.upload': EVERYONE,

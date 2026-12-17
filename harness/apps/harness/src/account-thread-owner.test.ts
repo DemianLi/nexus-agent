@@ -23,6 +23,8 @@ import {
   THREAD_FEED_PATH,
   THREAD_NOT_OWNED,
   THREAD_SEARCH_PATH,
+  threadEventsPath,
+  threadLogPath,
   trajectoryTurnPath,
   uploadPath,
 } from '@nexus/wire';
@@ -31,8 +33,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
 import { readHistory, scriptedThreadAgent } from './embed/embed-rig.fixture.js';
 import type { ThreadProfile } from './embed/profile.js';
-import { mayAccountOpenThread, referenceVisibleTo } from './embed/thread-owner.js';
+import {
+  mayAccountDownloadLog,
+  mayAccountOpenThread,
+  referenceVisibleTo,
+} from './embed/thread-owner.js';
 import type { ThreadOwner } from './embed/thread-owner.js';
+import type { LogDownloadRecord } from './accounts/account-audit.js';
 import { loopbackRequest } from './fixtures.js';
 import { storedAccessOf } from './session-list.js';
 import type { StoredThreadAccess } from './session-list.js';
@@ -40,7 +47,7 @@ import { ThreadFeed, type FeedSource } from './thread-feed.js';
 import { ThreadOrganization } from './thread-organization.js';
 import type { PumpActivity } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
-import type { WireHandlerOptions } from './wire-handler.js';
+import type { ThreadLogPort, WireHandlerOptions } from './wire-handler.js';
 import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 
@@ -249,6 +256,7 @@ const ROUTES: readonly {
   { name: 'GET 歷史', path: historyPath },
   { name: 'GET 子代理歷史', path: (id) => subagentHistoryPath(id, 'r1') },
   { name: 'GET 軌跡', path: (id) => `${trajectoryTurnPath(id)}?turn=t1` },
+  { name: 'GET 原始事件', path: (id) => `${threadEventsPath(id)}?from=0` },
   { name: 'GET 檔案引用', path: (id) => fileReferencesPath(id) },
   { name: 'GET @ 會話引用', path: (id) => sessionReferencesPath(id) },
   { name: 'GET 改動摘要', path: (id) => `${changesSummaryPath(id)}?seq=1` },
@@ -804,5 +812,277 @@ describe('嵌入既有行為照舊', () => {
       readHistory(handler, `${BASE}/embed${historyPath(id)}`, { 'x-who': 'embed' });
     expect(await embedded('ta')).toMatchObject({ type: 'error' });
     expect(await embedded('emb')).toMatchObject({ type: 'success' });
+  });
+});
+
+describe('會話日誌下載（#3946）：誰能下載誰的', () => {
+  const ROLES: Readonly<Record<string, AccountPrincipal['role']>> = {
+    'acc-a': 'user',
+    'acc-b': 'user',
+    'acc-admin': 'developer-admin',
+  };
+  const BYTES = new TextEncoder().encode('{"v":1}\n{"type":"turn/start"}\n');
+
+  function logPort(overrides: Partial<ThreadLogPort> = {}) {
+    const audit: LogDownloadRecord[] = [];
+    const reads: string[] = [];
+    const port: ThreadLogPort = {
+      accountRole: (accountId) => ROLES[accountId],
+      read: async (threadId) => {
+        reads.push(threadId);
+        return disk.has(threadId) ? { fileName: 'session.v7.jsonl', bytes: BYTES } : undefined;
+      },
+      recordDownload: async (entry) => {
+        audit.push(entry);
+      },
+      ...overrides,
+    };
+    return { port, audit, reads };
+  }
+
+  const download = (handler: ReturnType<typeof createWireHandler>, who: string, id: string) =>
+    send(handler, who, threadLogPath(id));
+
+  it('照角色與開的人分：買方管理員只有一般使用者的；開發者管理員與主機擁有者全部；一般使用者一律不行', async () => {
+    const { port, audit } = logPort();
+    const { handler } = await rig({ threadLog: port });
+    const status = async (who: string, id: string) => (await download(handler, who, id)).status;
+
+    // 一般使用者：連自己的也不行（角色那道就擋，403）
+    expect(await status('a', 'ta')).toBe(403);
+    // 買方管理員：一般使用者開的可以，開發者管理員開的、沒擁有者的、嵌入的不行
+    expect(await status('buyer', 'ta')).toBe(200);
+    expect(await status('buyer', 'tb')).toBe(200);
+    for (const id of ['tadmin', 'legacy', 'emb']) {
+      const response = await download(handler, 'buyer', id);
+      expect(response.status).toBe(403);
+      expect(await refused(response)).toBe(true);
+    }
+    // 開發者管理員與主機擁有者：全部
+    for (const who of ['admin', 'owner']) {
+      for (const id of ['ta', 'tadmin', 'legacy', 'emb']) expect(await status(who, id)).toBe(200);
+    }
+    // 下載不為那條 thread 建 agent
+    expect(built).toEqual([]);
+    // 帳號記帳號與那一次登入，主機擁有者記 `byHostOwner`
+    const by = (row: LogDownloadRecord) => ('byHostOwner' in row ? 'host' : row.by);
+    expect(audit.map((row) => [row.threadId, by(row)])).toEqual([
+      ['ta', 'acc-buyer'],
+      ['tb', 'acc-buyer'],
+      ...['ta', 'tadmin', 'legacy', 'emb'].map((id) => [id, 'acc-admin']),
+      ...['ta', 'tadmin', 'legacy', 'emb'].map((id) => [id, 'host']),
+    ]);
+    expect(audit.at(-1)).toEqual({
+      event: 'log_download',
+      threadId: 'emb',
+      bytes: BYTES.length,
+      byHostOwner: true,
+    });
+  });
+
+  it('擁有者帳號在帳號簿裡查不到：買方管理員不行，開發者管理員照樣可以', async () => {
+    disk.set('tgone', { profile: 'full', owner: { kind: 'account', userId: 'acc-gone' } });
+    const { port } = logPort();
+    const { handler } = await rig({ threadLog: port });
+    expect((await download(handler, 'buyer', 'tgone')).status).toBe(403);
+    expect((await download(handler, 'admin', 'tgone')).status).toBe(200);
+  });
+
+  it('回的是原樣的位元組，帶下載的 header；稽核記誰、哪條、多大', async () => {
+    const { port, audit } = logPort();
+    const { handler } = await rig({ threadLog: port });
+    const response = await download(handler, 'buyer', 'ta');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(BYTES);
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      'content-type': 'application/x-ndjson',
+      'content-disposition': 'attachment; filename="ta.session.v7.jsonl"',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'no-store',
+    });
+    const buyer = WHO.buyer as AccountPrincipal;
+    expect(audit).toEqual([
+      {
+        event: 'log_download',
+        threadId: 'ta',
+        bytes: BYTES.length,
+        by: 'acc-buyer',
+        byLoginId: buyer.loginId,
+      },
+    ]);
+  });
+
+  it('HEAD 只回能不能下載：不讀檔、不記稽核', async () => {
+    const { port, audit, reads } = logPort();
+    const { handler } = await rig({ threadLog: port });
+    const head = (who: string, id: string) =>
+      send(handler, who, threadLogPath(id), { method: 'HEAD' });
+    expect((await head('buyer', 'ta')).status).toBe(200);
+    expect((await head('buyer', 'tadmin')).status).toBe(403);
+    expect(reads).toEqual([]);
+    expect(audit).toEqual([]);
+  });
+
+  it('id 不合格式回 400，在碰檔案系統之前', async () => {
+    const { port, reads } = logPort();
+    const { handler } = await rig({ threadLog: port });
+    for (const raw of ['..%2Fx', '..%2F..%2Fetc', 'a%20b', '.hidden', 'a%5Cb', 'x'.repeat(129)]) {
+      const response = await send(handler, 'admin', `/threads/${raw}/log`);
+      expect(response.status, raw).toBe(400);
+    }
+    expect(reads).toEqual([]);
+  });
+
+  it('沒有這條 thread、檔不在：404；稽核寫不進去或讀不了：500，不送內容', async () => {
+    const { handler: plain } = await rig({ threadLog: logPort().port });
+    expect((await download(plain, 'admin', 'nope')).status).toBe(404);
+
+    const { handler: vanished } = await rig({
+      threadLog: logPort({ read: async () => undefined }).port,
+    });
+    expect((await download(vanished, 'admin', 'ta')).status).toBe(404);
+
+    const { handler: noAudit } = await rig({
+      threadLog: logPort({
+        recordDownload: async () => {
+          throw new Error('disk full');
+        },
+      }).port,
+    });
+    const failed = await download(noAudit, 'admin', 'ta');
+    expect(failed.status).toBe(500);
+    expect(await failed.text()).not.toContain('turn/start');
+
+    const { handler: unreadableLog } = await rig({
+      threadLog: logPort({
+        read: async () => {
+          throw new Error('EIO');
+        },
+      }).port,
+    });
+    expect((await download(unreadableLog, 'admin', 'ta')).status).toBe(500);
+  });
+
+  it('沒接（對話行程）：404；方法與 content-type 的閘門照舊', async () => {
+    const { handler: none } = await rig();
+    expect((await download(none, 'admin', 'ta')).status).toBe(404);
+    const { handler } = await rig({ threadLog: logPort().port });
+    expect((await send(handler, 'admin', threadLogPath('ta'), { method: 'POST' })).status).toBe(
+      404,
+    );
+    expect(
+      (
+        await handler.handle(
+          loopbackRequest(`${BASE}${threadLogPath('ta')}`, { headers: { 'x-who': 'admin' } }),
+        )
+      ).status,
+    ).toBe(415);
+  });
+
+  it('mayAccountDownloadLog：一般使用者連自己的也不行；買方管理員看的是擁有者是不是帳號', () => {
+    const a = WHO.a as AccountPrincipal;
+    expect(mayAccountDownloadLog(a, OWNED_BY_A, 'user')).toBe(false);
+    const buyer = WHO.buyer as AccountPrincipal;
+    expect(mayAccountDownloadLog(buyer, OWNED_BY_A, 'user')).toBe(true);
+    expect(mayAccountDownloadLog(buyer, EMBED_OWNER, 'user')).toBe(false);
+  });
+});
+
+describe('原始事件（#3946）：依 seq 分頁、原樣', () => {
+  it('講完一輪之後讀得到，limit 切頁、next 接得上，從頭讀完跟一次讀完一樣', async () => {
+    const { handler } = await rig();
+    const started = await send(
+      handler,
+      'a',
+      '/threads/ta/commands/run.start',
+      command('run.start', {
+        assistant_id: 'nexus',
+        input: { messages: [{ role: 'human', content: '你好' }] },
+        request_id: 'r1',
+      }),
+    );
+    expect(started.status).toBe(200);
+    type Page = { events: { seq: number; type: string }[]; next: number | null };
+    const page = async (query: string): Promise<Page> =>
+      (
+        (await (await send(handler, 'a', `${threadEventsPath('ta')}?${query}`)).json()) as {
+          result: Page;
+        }
+      ).result;
+    let all: Page = { events: [], next: null };
+    for (let tries = 0; tries < 100; tries += 1) {
+      all = await page('from=0');
+      if (all.events.some((event) => event.type === 'turn/end')) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(all.events.some((event) => event.type === 'turn/end')).toBe(true);
+    expect(all.next).toBeNull();
+
+    const paged: Page['events'] = [];
+    let from: number | null = 0;
+    while (from !== null) {
+      const next: Page = await page(`from=${from}&limit=2`);
+      expect(next.events.length).toBeLessThanOrEqual(2);
+      paged.push(...next.events);
+      from = next.next;
+    }
+    expect(paged).toEqual(all.events);
+
+    const middle = all.events[2]?.seq ?? 0;
+    expect((await page(`from=${middle}`)).events[0]?.seq).toBe(middle);
+  });
+
+  it('from、limit 不是整數就是 invalid_argument', async () => {
+    const { handler } = await rig();
+    for (const query of [
+      '',
+      'from=-1',
+      'from=x',
+      'from=1e3',
+      'from=1x',
+      `from=${'9'.repeat(20)}`,
+      'from=0&limit=0',
+      'from=0&limit=1.5',
+      'from=0&limit=',
+    ]) {
+      const body = (await (
+        await send(handler, 'a', `${threadEventsPath('ta')}?${query}`)
+      ).json()) as { error?: string };
+      expect(body.error, query).toBe('invalid_argument');
+    }
+  });
+
+  it('thread 建不起來：回錯誤封包，不讀日誌', async () => {
+    const { handler } = await rig({
+      createAgent: async () => {
+        throw new Error('建不起來');
+      },
+    });
+    const response = await send(handler, 'a', `${threadEventsPath('ta')}?from=0`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { type?: string; error?: string };
+    expect(body.type).toBe('error');
+    expect(typeof body.error).toBe('string');
+  });
+
+  it('別人的 thread 一樣擋在打不打得開那一道；方法與 content-type 的閘門同其他讀的路由', async () => {
+    const { handler } = await rig();
+    expect(
+      (
+        (await (await send(handler, 'b', `${threadEventsPath('ta')}?from=0`)).json()) as {
+          error?: string;
+        }
+      ).error,
+    ).toBe(THREAD_NOT_OWNED);
+    expect(built).toEqual([]);
+    expect(
+      (await send(handler, 'a', `${threadEventsPath('ta')}?from=0`, { method: 'POST' })).status,
+    ).toBe(404);
+    expect(
+      (
+        await handler.handle(
+          loopbackRequest(`${BASE}${threadEventsPath('ta')}?from=0`, { headers: { 'x-who': 'a' } }),
+        )
+      ).status,
+    ).toBe(415);
   });
 });

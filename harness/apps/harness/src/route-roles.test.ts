@@ -18,6 +18,8 @@ import {
   THREAD_FEED_PATH,
   THREAD_SEARCH_PATH,
   THREADS_PATH,
+  threadEventsPath,
+  threadLogPath,
   trajectoryTurnPath,
   uploadPath,
   WIRE_MUX_PATH,
@@ -48,6 +50,7 @@ const CONVERSATION_PATHS: readonly string[] = [
   historyPath('t1'),
   subagentHistoryPath('t1', 'run-1'),
   trajectoryTurnPath('t1'),
+  threadEventsPath('t1'),
   fileReferencesPath('t1'),
   sessionReferencesPath('t1'),
   uploadPath('t1'),
@@ -63,6 +66,7 @@ const EXPECTED: readonly { readonly path: string; readonly roles: readonly Accou
   ...CONVERSATION_PATHS.map((path) => ({ path, roles: EVERYONE })),
   { path: ACCOUNT_PASSWORD_PATH, roles: EVERYONE },
   { path: ACCOUNTS_PATH, roles: ADMINS },
+  { path: threadLogPath('t1'), roles: ADMINS },
   ...ACCOUNT_ACTIONS.map((action) => ({ path: accountActionPath('bob', action), roles: ADMINS })),
 ];
 
