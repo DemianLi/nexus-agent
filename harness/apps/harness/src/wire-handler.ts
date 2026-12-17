@@ -3832,7 +3832,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     const accepted = () =>
       json(successResponse(method, id, { ok: true, value: { accepted: true } }));
     if (method !== SUBAGENT_SEND_METHOD) {
-      // 不認得的、沒在跑的、沒有背景派出：被接受的 no-op，不讓呼叫端靠回應試探編號。
       background?.interrupt(params.run_id);
       return accepted();
     }
