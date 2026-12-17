@@ -4,7 +4,6 @@ import contextlib
 import io
 import json
 import os
-import shlex
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -65,7 +64,7 @@ GREEN = [check('plan'), check('gate')]
 
 
 def verdict(word: str = 'PASS', pid: str = PID, author: str = 'OWNER', extra: str = '') -> dict:
-    return {'body': f'## verifier 判定\n\nverdict: {word}\npatch-id: {pid}\n{extra}', 'authorAssociation': author}
+    return {'body': f'## verifier 判定\n\nverdict: {word}\nhead: {HEAD}\npatch-id: {pid}\n\n{extra}', 'authorAssociation': author}
 
 
 def run_state(status: str = 'completed', conclusion: str | None = 'success', jobs: list[dict] | None = None) -> dict:
@@ -246,8 +245,8 @@ class Returns(unittest.TestCase):
         self.assert_returned(gh, make(gh), '帶 `verdict:` 行')
 
     def test_verdict_without_patch_id_is_returned(self) -> None:
-        gh = FakeGh(comments=[{'body': 'verdict: PASS', 'authorAssociation': 'OWNER'}])
-        self.assert_returned(gh, make(gh), '沒有 `patch-id:` 行')
+        gh = FakeGh(comments=[{'body': f'## 判定\n\nverdict: PASS\nhead: {HEAD}', 'authorAssociation': 'OWNER'}])
+        self.assert_returned(gh, make(gh), '形狀')
 
     def test_latest_verdict_fail(self) -> None:
         gh = FakeGh(comments=[verdict('PASS'), verdict('FAIL')])
@@ -355,6 +354,23 @@ class Withdrawn(unittest.TestCase):
         self.assertEqual(len(pulls), 2, '標籤要在第二次核測試合併 commit 時拿掉')
         self.assertEqual(gh.ran('pr', 'merge'), [])
 
+    def test_a_fail_posted_while_the_test_merge_is_rechecked_is_not_merged(self) -> None:
+        gh = FakeGh()
+        pulls = []
+
+        def call(args: list[str]) -> str:
+            if args[0] == 'api' and '/pulls/' in args[1]:
+                pulls.append(args)
+                if len(pulls) == 2:
+                    gh.pr['comments'] = [verdict('PASS'), verdict('FAIL')]
+            return gh(args)
+
+        queue = make(gh)
+        queue.gh = call
+        self.assertTrue(queue.process(7).startswith('returned'))
+        self.assertEqual(len(pulls), 2, '判定要在第二次核測試合併 commit 時變成 FAIL')
+        self.assertEqual(gh.ran('pr', 'merge'), [])
+
     def test_a_withdrawn_pr_does_not_fail_the_run(self) -> None:
         gh = FakeGh(labels=[])
         gh.views = [{'labels': [{'name': 'queue'}]}]
@@ -365,92 +381,79 @@ class Withdrawn(unittest.TestCase):
 
 
 class Parsing(unittest.TestCase):
-    def test_reads_only_the_machine_lines(self) -> None:
-        body = '## PASS+NOTES\n\n上一輪 FAIL 的理由都修了。\nverdict: PASS+NOTES\npatch-id: ' + PID
+    def test_reads_the_three_lines_after_the_title(self) -> None:
+        body = f'## verifier 判定：PASS+NOTES\n\nverdict: PASS+NOTES\nhead: {HEAD}\npatch-id: {PID}\n\n### NOTES\n- x 不處理：y'
         self.assertEqual(verdict_of([{'body': body, 'authorAssociation': 'MEMBER'}]), ('PASS+NOTES', PID))
 
-    def test_a_verdict_only_inside_a_code_fence_is_unreadable_not_an_older_one(self) -> None:
-        example = {'body': f'格式範例：\n```\nverdict: PASS\npatch-id: {OTHER_PID}\n```\n', 'authorAssociation': 'OWNER'}
-        tilde = {'body': f'~~~~\nverdict: PASS\npatch-id: {OTHER_PID}\n~~~~', 'authorAssociation': 'OWNER'}
-        for older in ('FAIL', 'PASS'):
-            for newest in (example, tilde):
-                with self.assertRaisesRegex(Returned, '都在 code block 裡'):
-                    verdict_of([verdict(older), newest])
+    def test_lines_after_the_three_are_not_read(self) -> None:
+        rest = f'上一輪：\n```\nverdict: FAIL\npatch-id: {OTHER_PID}\n```\nverdict: FAIL\npatch-id: {OTHER_PID}'
+        self.assertEqual(verdict_of([verdict('PASS', extra=rest)]), ('PASS', PID))
+        self.assertEqual(verdict_of([{'body': f'說明\n\nverdict: PASS\nhead: {HEAD}\npatch-id: {PID}', 'authorAssociation': 'OWNER'}]), ('PASS', PID))
+
+    def test_crlf_and_cr_line_breaks_are_read(self) -> None:
+        for sep in ('\r\n', '\r'):
+            body = sep.join(['## 判定', '', 'verdict: FAIL', f'head: {HEAD}', f'patch-id: {OTHER_PID}', '', 'x'])
+            with self.subTest(repr(sep)):
+                self.assertEqual(verdict_of([verdict('PASS'), {'body': body, 'authorAssociation': 'OWNER'}]), ('FAIL', OTHER_PID))
+
+    def test_verdicts_verifiers_posted_for_this_card_read_as_meant(self) -> None:
+        posted = {
+            ('5d12cb6c41220f8963d55a15ca4055a991474134', '25dbba5470401d05e60f2a677a92f96654f7026f'): '## verifier 判定：FAIL（PR #4227，卡 #4122）',
+            ('10c49f2573e18863946a5e47179295a8e070a2b1', '707bded5d81d56acdeac7d65a1810f417a590230'): '## verifier 判定：FAIL（PR #4227，卡 #4122，重判）',
+        }
+        for (head, pid), title in posted.items():
+            body = f'{title}\n\nverdict: FAIL\nhead: {head}\npatch-id: {pid}\n\n````text\nverdict: PASS\npatch-id: {PID}\n````\n'
+            with self.subTest(title):
+                self.assertEqual(verdict_of([verdict('PASS'), {'body': body, 'authorAssociation': 'OWNER'}]), ('FAIL', pid))
+
+    def test_a_newest_verdict_out_of_shape_is_returned_not_an_older_one(self) -> None:
+        three = f'verdict: PASS\nhead: {HEAD}\npatch-id: {PID}'
+        bodies = {
+            '範例在 code block 裡': f'格式範例：\n```\n{three}\n```',
+            '沒有標題': three,
+            '標題含 verdict:': f'verdict: PASS 的判定\n\n{three}',
+            '標題含 head:': f'head: 換了\n\n{three}',
+            '標題含 patch-id:': f'## patch-id: 見下\n\n{three}',
+            '標題兩行': f'## 判定\n說明\n\n{three}',
+            '標題後沒空行': f'## 判定\n{three}',
+            '空白標題': f'   \n\n{three}',
+            '標題開 ``` code block': f'```\n\n{three}\n\n```',
+            '標題開 ~~~ code block': f'~~~\n\n{three}\n\n~~~',
+            '標題開 HTML 註解': f'<!--\n\n{three}\n\n-->',
+            '標題開 HTML block': f'<details>\n\n{three}\n\n</details>',
+            '少 head': f'## 判定\n\nverdict: PASS\npatch-id: {PID}',
+            '少 patch-id': f'## 判定\n\nverdict: PASS\nhead: {HEAD}',
+            '順序換了': f'## 判定\n\nhead: {HEAD}\nverdict: PASS\npatch-id: {PID}',
+            '第四行緊接': f'## 判定\n\n{three}\nverdict: FAIL',
+            'head 不是完整 SHA': f'## 判定\n\nverdict: PASS\nhead: abc1234\npatch-id: {PID}',
+            'patch-id 大寫': f'## 判定\n\nverdict: PASS\nhead: {HEAD}\npatch-id: {PID.upper()}A',
+            '判定字小寫': f'## 判定\n\nverdict: pass\nhead: {HEAD}\npatch-id: {PID}',
+            '行尾空白': f'## 判定\n\nverdict: PASS \nhead: {HEAD}\npatch-id: {PID}',
+            '冒號後兩格': f'## 判定\n\nverdict:  PASS\nhead: {HEAD}\npatch-id: {PID}',
+        }
+        for name, body in bodies.items():
+            for older in ('PASS', 'FAIL'):
+                with self.subTest(name, older=older), self.assertRaisesRegex(Returned, '形狀'):
+                    verdict_of([verdict(older), {'body': body, 'authorAssociation': 'OWNER'}])
 
     def test_a_fenced_example_after_a_fail_is_returned_not_merged(self) -> None:
-        example = {'body': f'格式範例：\n```\nverdict: PASS\npatch-id: {PID}\n```\n', 'authorAssociation': 'OWNER'}
+        example = {'body': f'格式範例：\n\n```\nverdict: PASS\nhead: {HEAD}\npatch-id: {PID}\n```\n', 'authorAssociation': 'OWNER'}
         gh = FakeGh(comments=[verdict('FAIL'), example])
         self.assertTrue(make(gh).process(7).startswith('returned'))
         self.assertEqual(gh.ran('pr', 'merge'), [])
 
-    def test_fence_lines_that_commonmark_does_not_treat_as_a_fence_do_not_hide_a_fail(self) -> None:
-        fail = f'verdict: FAIL\nhead: {HEAD}\npatch-id: {PID}'
-        bodies = {
-            'info string 含反引號': f'## 重判\n```verdict: PASS``` 這種範例行現在不算\n{fail}',
-            'info string 結尾是反引號': f'## 重判\n```bash`\n{fail}',
-            '\\x85 在反引號前': f'## 重判 見下\x85```\n{fail}',
-            '\\u2028 在句中': f'{fail}\n說明：舊格式寫成\u2028verdict: PASS\u2028這種',
-            '關閉 fence 後接全形空白': f'{fail}\n範例：\n```\n```\u3000\nverdict: PASS\n```\n```',
-            '行內 code 開頭的行': f'{fail}\n```x` 是行內 code\n```\nverdict: PASS\n```\n```',
-        }
-        for name, body in bodies.items():
-            with self.subTest(name):
-                comments = [verdict('PASS'), {'body': body, 'authorAssociation': 'OWNER'}]
-                if 'verdict: PASS\n' not in body:
-                    self.assertEqual(verdict_of(comments), ('FAIL', PID))
-                gh = FakeGh(comments=comments)
+    def test_a_newer_fail_written_slightly_off_still_stops_an_older_pass(self) -> None:
+        for line in ('\ufeffverdict: FAIL', 'verd\u200bict: FAIL', 'Verdict: FAIL', '  verdict: FAIL', '> verdict: FAIL', '- verdict: FAIL', '**verdict: FAIL**', 'verdict：FAIL', 'verdict : FAIL', '1. verdict: FAIL'):
+            body = f'## 重判\n\n{line}\nhead: {HEAD}\npatch-id: {PID}'
+            with self.subTest(repr(line)):
+                gh = FakeGh(comments=[verdict('PASS'), {'body': body, 'authorAssociation': 'OWNER'}])
                 self.assertTrue(make(gh).process(7).startswith('returned'))
                 self.assertEqual(gh.ran('pr', 'merge'), [])
 
-    def test_a_fence_opened_in_a_list_item_is_returned_not_merged(self) -> None:
-        body = f'## 重判\n- 重現：\n  ```\n  $ python3 x.py\nverdict: FAIL\nhead: {HEAD}\npatch-id: {PID}'
-        gh = FakeGh(comments=[verdict('PASS'), {'body': body, 'authorAssociation': 'OWNER'}])
-        self.assertTrue(make(gh).process(7).startswith('returned'))
-        self.assertEqual(gh.ran('pr', 'merge'), [])
-
-    def test_disagreeing_verdict_or_patch_id_lines_in_one_comment_are_unreadable(self) -> None:
-        for body in (f'verdict: FAIL\npatch-id: {PID}\nverdict: PASS', f'verdict: PASS\npatch-id: {PID}\npatch-id: {OTHER_PID}'):
-            with self.subTest(body), self.assertRaisesRegex(Returned, '不一致'):
-                verdict_of([{'body': body, 'authorAssociation': 'OWNER'}])
-
-    def test_repeated_agreeing_lines_are_read(self) -> None:
-        body = f'verdict: PASS\npatch-id: {PID}\n\n摘要：\nverdict: PASS\npatch-id: {PID}'
-        self.assertEqual(verdict_of([{'body': body, 'authorAssociation': 'OWNER'}]), ('PASS', PID))
-
-    def test_patch_id_only_inside_a_code_fence_is_missing(self) -> None:
-        body = f'verdict: PASS\n```text\npatch-id: {PID}\n```'
-        self.assertEqual(verdict_of([{'body': body, 'authorAssociation': 'OWNER'}]), ('PASS', None))
-
-    def test_a_tilde_fence_info_string_may_contain_backticks(self) -> None:
-        body = f'verdict: PASS\npatch-id: {PID}\n~~~ `x`\npatch-id: {OTHER_PID}\n~~~'
-        self.assertEqual(verdict_of([{'body': body, 'authorAssociation': 'OWNER'}]), ('PASS', PID))
-
-    def test_verdict_after_an_unclosed_fence_is_not_read(self) -> None:
-        body = f'```\nverdict: PASS\npatch-id: {OTHER_PID}'
-        with self.assertRaisesRegex(Returned, '都在 code block 裡'):
-            verdict_of([verdict('FAIL'), {'body': body, 'authorAssociation': 'OWNER'}])
-
-    def test_lines_after_a_closed_fence_are_read(self) -> None:
-        body = f'```\n$ python3 x.py\n```\nverdict: PASS\npatch-id: {PID}'
-        self.assertEqual(verdict_of([{'body': body, 'authorAssociation': 'OWNER'}]), ('PASS', PID))
-
-    def test_a_fenced_verdict_line_that_disagrees_is_unreadable(self) -> None:
-        body = f'上一輪：\n```\nverdict: FAIL\n```\nverdict: PASS\npatch-id: {PID}'
-        with self.assertRaisesRegex(Returned, '不一致'):
-            verdict_of([{'body': body, 'authorAssociation': 'OWNER'}])
-
-    def test_a_fail_hidden_by_a_list_item_fence_is_returned_not_merged(self) -> None:
-        body = f'verdict: PASS\npatch-id: {PID}\n- x\n  ```\n  y\nverdict: FAIL\n```'
-        gh = FakeGh(comments=[{'body': body, 'authorAssociation': 'OWNER'}])
-        self.assertTrue(make(gh).process(7).startswith('returned'))
-        self.assertEqual(gh.ran('pr', 'merge'), [])
-
-    def test_a_newest_verdict_with_only_cr_line_breaks_is_not_skipped(self) -> None:
-        newest = {'body': f'x\rverdict: FAIL\rpatch-id: {OTHER_PID}', 'authorAssociation': 'OWNER'}
-        self.assertEqual(verdict_of([verdict('PASS'), newest]), ('FAIL', OTHER_PID))
-        gh = FakeGh(comments=[verdict('PASS'), newest])
-        self.assertTrue(make(gh).process(7).startswith('returned'))
-        self.assertEqual(gh.ran('pr', 'merge'), [])
+    def test_verdict_mentioned_inside_a_sentence_is_not_a_verdict(self) -> None:
+        for body in (f'code-ready: {HEAD}\n\nready_check: PASS head={HEAD}', '判定行 `verdict:` 放第二段', '這輪 verdict: PASS 了嗎', '`verdict: FAIL` 是範例'):
+            with self.subTest(body):
+                self.assertEqual(verdict_of([verdict('PASS'), {'body': body, 'authorAssociation': 'OWNER'}]), ('PASS', PID))
 
     def test_newest_comment_with_a_verdict_line_wins(self) -> None:
         self.assertEqual(verdict_of([verdict('PASS', OTHER_PID), {'body': '閒聊'}, verdict('FAIL')]), ('FAIL', PID))
@@ -468,9 +471,6 @@ class Parsing(unittest.TestCase):
 
     def test_no_comments_means_no_verdict(self) -> None:
         self.assertIsNone(verdict_of([]))
-
-    def test_verdict_without_patch_id(self) -> None:
-        self.assertEqual(verdict_of([{'body': 'verdict: PASS', 'authorAssociation': 'OWNER'}]), ('PASS', None))
 
     def test_newest_gate_run_decides(self) -> None:
         rollup = [check('gate', conclusion='FAILURE', started='2026-11-24T10:00:00Z'), check('gate', started='2026-11-24T11:00:00Z')]
@@ -873,23 +873,21 @@ class WorkflowShape(unittest.TestCase):
         self.assertGreater(self.job['timeout-minutes'], (RUN_BUDGET_SECONDS + PR_WORST_SECONDS) // 60)
 
     def test_pr_number_input_reaches_the_script_only_through_a_quoted_env_var(self) -> None:
-        steps = [step for step in self.job['steps'] if 'ONLY_PR' in step.get('env', {})]
-        self.assertEqual(len(steps), 1)
-        self.assertEqual(steps[0]['env']['ONLY_PR'], '${{ github.event.inputs.pr }}')
-        step = self.job['steps'].index(steps[0])
-        expressions = {where: text for where, text in strings(self.wf) if '${{' in text}
+        self.assertEqual(set(self.wf), {'name', True, 'permissions', 'jobs'})
+        self.assertEqual(set(self.wf['jobs']), {'merge'})
+        self.assertEqual(set(self.job), {'name', 'runs-on', 'timeout-minutes', 'concurrency', 'permissions', 'steps'})
+        checkout, merge = self.job['steps']
+        self.assertEqual(set(checkout), {'uses', 'with'})
+        self.assertTrue(checkout['uses'].startswith('actions/checkout@'), checkout['uses'])
+        self.assertEqual(checkout['with'], {'ref': 'develop', 'persist-credentials': False})
+        self.assertEqual(set(merge), {'name', 'env', 'run'})
         self.assertEqual(
-            expressions,
-            {
-                f'jobs.merge.steps.{step}.env.GH_TOKEN': '${{ github.token }}',
-                f'jobs.merge.steps.{step}.env.GITHUB_REPOSITORY': '${{ github.repository }}',
-                f'jobs.merge.steps.{step}.env.ONLY_PR': '${{ github.event.inputs.pr }}',
-            },
-            '整份 workflow 只准這三處 `${{ }}`：pr 輸入只能經 env.ONLY_PR 進來',
+            merge['env'],
+            {'GH_TOKEN': '${{ github.token }}', 'GITHUB_REPOSITORY': '${{ github.repository }}', 'ONLY_PR': '${{ github.event.inputs.pr }}'},
         )
-        command = shlex.split(steps[0]['run'], posix=False)
-        self.assertEqual(command[:2], ['python3', '.github/scripts/queue_merge.py'])
-        self.assertEqual(command[2:], ['${ONLY_PR:+"$ONLY_PR"}'])
+        self.assertEqual(merge['run'], 'python3 .github/scripts/queue_merge.py ${ONLY_PR:+"$ONLY_PR"}')
+        expressions = {where: text for where, text in strings(self.wf) if '${{' in text}
+        self.assertEqual(set(expressions), {f'jobs.merge.steps.1.env.{name}' for name in merge['env']}, '整份 workflow 只准 env 這三處 `${{ }}`')
 
     def test_script_does_not_sync_or_bypass_the_ruleset(self) -> None:
         script = (ROOT / '.github' / 'scripts' / 'queue_merge.py').read_text()
