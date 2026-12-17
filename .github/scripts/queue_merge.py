@@ -6,7 +6,7 @@
 每張 PR 依序核對，任何一項不過就拿掉標籤、在 PR 上留言說原因，交回 engineer：
   1. 沒有落後 base。不自己同步。
   2. 最新的判定（作者是 OWNER、MEMBER 或 COLLABORATOR、帶 `verdict:` 行的最新一則留言）是 PASS 或 PASS+NOTES，
-     帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。
+     帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。code block 裡的 `verdict:`、`patch-id:` 行不算。
   3. 判定的 NOTES（一到三級、文字是 NOTES（不分大小寫）的標題，到下一個一到三級標題為止；code block 裡的不算，沒關上的 code block 也退回）
      每一條都結案：頂層 `- `、`* `、`+ ` 項目的第一行結尾是 `→ FAIL`、`→ #<卡號>` 或 `不處理：<理由>`；
      PASS 的判定裡不能有 `→ FAIL`。
@@ -15,11 +15,12 @@
      並核 GitHub 的測試合併 commit（`merge_commit_sha`）父親是 [base tip, head]、tree 等於 head 的 tree。
   6. 在 PR 的分支上 dispatch post-merge.yml（完整 CI：ci.yml 全跑加 native agent loop）並等它跑完。期間 PR 關了、head 變了
      或 base 前進了，就取消那一輪並退回；紅了退回，留言附 run 與紅的 job。
-  7. 合併前再核一次 1、2、3、5（gate 不再等；base 的 tip 仍是候選那一個、測試合併 commit 的 tree 仍是跑過的 tree），然後
-     `gh pr merge --squash --match-head-commit <SHA>`。
+  7. 合併前再核一次 1、2、3、5（gate 不再等；base 的 tip 仍是候選那一個、測試合併 commit 的 tree 仍是跑過的 tree），
+     最後再讀一次 PR：還開著、`queue` 標籤還在，然後 `gh pr merge --squash --match-head-commit <SHA>`。
   8. 合併後核合併 commit 的父親是候選的 base tip、tree 是跑過的 tree。不同（核完到合併之間有人手動合了別的 PR）就整輪失敗、
      在 PR 留言，並對 base dispatch 一次完整 CI，讓實際合進去的樹也跑過。
-核對與合併途中 gh 失敗也一樣拿掉標籤並留言。退回本身失敗就記為 failed，繼續下一張，整輪以非零結束。
+核對與合併途中 gh 失敗也一樣拿掉標籤並留言。
+第 7 項讀到 `queue` 標籤已經被拿掉，當成撤回排隊：不合、只留言寫原因（標籤已經不在，不再拿一次），記為 withdrawn，不算失敗。退回本身失敗就記為 failed，繼續下一張，整輪以非零結束。
 列不出排隊的 PR 時沒有對象可以退回，整輪失敗並在輸出寫明原因。
 合併後第 8 項核過，才對 base dispatch develop-cache.yml（存給 PR 輕模式讀的快取、收完整 CI 那一輪的耗時）：GITHUB_TOKEN 做的合併不會觸發 push 事件。
 
@@ -66,6 +67,10 @@ class MergedUntested(Exception):
     pass
 
 
+class Withdrawn(Exception):
+    pass
+
+
 def gh_cli(args: list[str]) -> str:
     done = subprocess.run(['gh', *args], capture_output=True, text=True)
     if done.returncode != 0:
@@ -82,26 +87,10 @@ def patch_id_cli(repo: str, number: int) -> str | None:
     return out.stdout.split()[0] if out.returncode == 0 and out.stdout.split() else None
 
 
-def verdict_comment(comments: list[dict]) -> dict | None:
-    for comment in reversed(comments):
-        if comment.get('authorAssociation') in TRUSTED_AUTHORS and VERDICT_RE.search(comment.get('body', '')):
-            return comment
-    return None
-
-
-def verdict_of(comments: list[dict]) -> tuple[str, str | None] | None:
-    comment = verdict_comment(comments)
-    if comment is None:
-        return None
-    body = comment.get('body', '')
-    found = PATCH_ID_RE.findall(body)
-    return VERDICT_RE.findall(body)[-1], (found[-1] if found else None)
-
-
-def notes_problems(body: str, word: str) -> list[str]:
-    problems: list[str] = []
+def unfenced(body: str) -> tuple[list[str], str | None]:
+    """code block 以外的行，與最後沒關上的那個 fence（沒有就是 None）；沒關上的 code block 一路算到結尾。"""
+    lines: list[str] = []
     fence: str | None = None
-    in_notes = False
     for line in body.splitlines():
         found = FENCE_RE.match(line)
         if fence is not None:
@@ -111,6 +100,35 @@ def notes_problems(body: str, word: str) -> list[str]:
         if found:
             fence = found.group(1)
             continue
+        lines.append(line)
+    return lines, fence
+
+
+def machine_text(comment: dict) -> str:
+    return '\n'.join(unfenced(comment.get('body', ''))[0])
+
+
+def verdict_comment(comments: list[dict]) -> dict | None:
+    for comment in reversed(comments):
+        if comment.get('authorAssociation') in TRUSTED_AUTHORS and VERDICT_RE.search(machine_text(comment)):
+            return comment
+    return None
+
+
+def verdict_of(comments: list[dict]) -> tuple[str, str | None] | None:
+    comment = verdict_comment(comments)
+    if comment is None:
+        return None
+    text = machine_text(comment)
+    found = PATCH_ID_RE.findall(text)
+    return VERDICT_RE.findall(text)[-1], (found[-1] if found else None)
+
+
+def notes_problems(body: str, word: str) -> list[str]:
+    problems: list[str] = []
+    lines, fence = unfenced(body)
+    in_notes = False
+    for line in lines:
         heading = HEADING_RE.match(line)
         if heading and len(heading.group(1)) <= 3:
             in_notes = heading.group(2).strip().upper() == 'NOTES'
@@ -219,6 +237,10 @@ class Queue:
     def require_open(self, pr: dict) -> None:
         if pr['state'] != 'OPEN':
             raise Returned(f'PR 已經是 {pr["state"]}。')
+
+    def require_label(self, pr: dict) -> None:
+        if LABEL not in [label['name'] for label in pr['labels']]:
+            raise Withdrawn(f'排隊合併沒有合：等的期間 `{LABEL}` 標籤被拿掉，當成撤回排隊。要再排，掛回 `{LABEL}` 後跑 `gh workflow run queue.yml`。')
 
     def require_base(self, base: str, sha: str) -> None:
         now = self.tip(base)
@@ -330,12 +352,18 @@ class Queue:
             self.check_current(number, pr, recorded)
             self.require_base(base, base_sha)
             self.check_merge_ref(number, base_sha, head, tree)
+            pr = self.view(number)
+            self.require_open(pr)
+            self.require_label(pr)
             try:
                 self.gh(['pr', 'merge', str(number), '--repo', self.repo, '--squash', '--match-head-commit', head])
             except RuntimeError as error:
                 raise Returned(f'合併被拒：{error}') from error
             if self.view(number)['state'] != 'MERGED':
                 raise Returned('`gh pr merge` 回報成功，但 PR 沒有進入 MERGED。')
+        except Withdrawn as reason:
+            self.gh(['pr', 'comment', str(number), '--repo', self.repo, '--body', str(reason)])
+            return f'withdrawn: {reason}'
         except Returned as reason:
             self.return_to_engineer(number, str(reason))
             return f'returned: {reason}'

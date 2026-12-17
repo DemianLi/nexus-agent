@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -41,6 +42,14 @@ QUEUE_WORKFLOW = ROOT / '.github' / 'workflows' / 'queue.yml'
 
 def load(path: Path) -> dict:
     return yaml.safe_load(path.read_text())
+
+
+def strings(node: object) -> list[str]:
+    if isinstance(node, dict):
+        return [text for value in node.values() for text in strings(value)]
+    if isinstance(node, list):
+        return [text for value in node for text in strings(value)]
+    return [node] if isinstance(node, str) else []
 
 
 def check(name: str, status: str = 'COMPLETED', conclusion: str | None = 'SUCCESS', started: str = '2026-11-24T10:00:00Z') -> dict:
@@ -778,9 +787,17 @@ class WorkflowShape(unittest.TestCase):
     def test_job_timeout_covers_the_run_budget_and_one_whole_pr(self) -> None:
         self.assertGreater(self.job['timeout-minutes'], (RUN_BUDGET_SECONDS + PR_WORST_SECONDS) // 60)
 
-    def test_pr_number_input_is_quoted(self) -> None:
-        run = self.job['steps'][-1]['run']
-        self.assertIn('"$ONLY_PR"', run)
+    def test_pr_number_input_reaches_the_script_only_through_a_quoted_env_var(self) -> None:
+        steps = [step for step in self.job['steps'] if 'ONLY_PR' in step.get('env', {})]
+        self.assertEqual(len(steps), 1)
+        self.assertEqual(steps[0]['env']['ONLY_PR'], '${{ github.event.inputs.pr }}')
+        inputs = [text for text in strings(self.wf) if 'inputs.' in text]
+        self.assertEqual(inputs, ['${{ github.event.inputs.pr }}'], 'pr 輸入只能出現在 env 那一行')
+        for step in self.job['steps']:
+            self.assertNotIn('${{', step.get('run', ''), 'run 裡不能內插 `${{ }}`')
+        command = shlex.split(steps[0]['run'], posix=False)
+        self.assertEqual(command[:2], ['python3', '.github/scripts/queue_merge.py'])
+        self.assertEqual(command[2:], ['${ONLY_PR:+"$ONLY_PR"}'])
 
     def test_script_does_not_sync_or_bypass_the_ruleset(self) -> None:
         script = (ROOT / '.github' / 'scripts' / 'queue_merge.py').read_text()
