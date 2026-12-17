@@ -137,6 +137,14 @@ describe('runBackfill', () => {
       errors: ['stuck：unavailable'],
     });
   });
+  it('已經停了：會話根是空的也不做、回 undefined', async () => {
+    const report = await runBackfill(
+      { store: fakeStore({}), writer: fakeWriter([]) },
+      { from: 0, to: 1000, dryRun: false },
+      () => true,
+    );
+    expect(report).toBeUndefined();
+  });
 });
 
 describe('parseBackfillRequest', () => {

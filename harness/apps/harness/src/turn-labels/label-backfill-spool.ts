@@ -80,13 +80,14 @@ export interface BackfillSpoolOptions {
 /**
  * 做一份請求：列出會話根裡每一份 root，冷讀找範圍內未標記的題目；不是 `dryRun` 就一條一條交給寫者補。
  *
- * @param stopped - 每條 thread 之前問一次；停了就不做完，回 `undefined`。
+ * @param stopped - 開始前與每條 thread 之前問一次；停了就不做完，回 `undefined`。
  */
 export async function runBackfill(
   options: Pick<BackfillSpoolOptions, 'store' | 'writer'>,
   request: BackfillRequest,
   stopped: () => boolean = () => false,
 ): Promise<BackfillReport | undefined> {
+  if (stopped()) return undefined;
   const listing = await options.store.list();
   let threads = 0;
   let requests = 0;
