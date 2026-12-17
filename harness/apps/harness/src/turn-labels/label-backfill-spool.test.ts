@@ -141,7 +141,7 @@ describe('runBackfill', () => {
     const report = await runBackfill(
       { store: fakeStore({}), writer: fakeWriter([]) },
       { from: 0, to: 1000, dryRun: false },
-      () => true,
+      AbortSignal.abort(),
     );
     expect(report).toBeUndefined();
   });
@@ -303,7 +303,7 @@ describe('交件匣與命令列', () => {
     expect(s.audits).toEqual([]);
   });
 
-  it('一次只做一份；停下之後手上那份做完就不再撿下一份', async () => {
+  it('一次只做一份；停下之後手上那份放回交件匣，也不再撿下一份', async () => {
     const home = tempDir('nx-backfill-');
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
@@ -345,7 +345,7 @@ describe('交件匣與命令列', () => {
     const stopped = s.stop();
     release();
     await stopped;
-    expect((await readdir(dir)).sort()).toEqual(['a.result.json', 'b.request.json']);
+    expect((await readdir(dir)).sort()).toEqual(['a.request.json', 'b.request.json']);
   });
 
   it('開始收件回來時第一次心跳已經寫好：serve 一起來命令列就看得到', async () => {
@@ -454,10 +454,12 @@ describe('交件匣與命令列', () => {
       release = resolve;
     });
     const calls: string[] = [];
+    const signals: (AbortSignal | undefined)[] = [];
     const writer: TurnLabelWriter = {
       correct: () => Promise.reject(new Error('不該更正')),
-      backfill: async (threadId) => {
+      backfill: async (threadId, _from, _to, signal) => {
         calls.push(threadId);
+        signals.push(signal);
         await held;
         return { ok: true, counts: { labeled: 1, skipped: 0, failed: 0 } };
       },
@@ -478,6 +480,8 @@ describe('交件匣與命令列', () => {
     release();
     await stopped;
     expect(calls).toEqual(['a']);
+    // 交給寫者的 signal 在停下時中止：手上那條 thread 的分類跟著停。
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
     expect(await readdir(dir)).toEqual(['x.request.json']);
     expect(s.audits).toEqual([]);
   });

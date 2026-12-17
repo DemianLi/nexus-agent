@@ -11,8 +11,9 @@
  *
  * - `<id>.request.json`：命令列放的 `{ from, to, dryRun }`（epoch 毫秒，`[from, to)`）。
  * - `<id>.running.json`：serve 撿起來時把請求改名成這個，撿過的不再撿。serve 起來時先把上一台留下的（做到一半被殺）改回
- *   `.request.json` 重做：同一個 home 只起得了一個 serve（home 鎖），留下的一定沒人在做；已經貼上的不重送，重做是安全的。
- *   停止收件時手上那一份做完手上那條 thread 就停，請求也改回 `.request.json`，留給下一次起來的 serve。
+ *   `.request.json` 重做：拿得到 home 鎖的平台上同一個 home 只起得了一個 serve，留下的一定沒人在做（拿不到鎖的平台本來就不擋第二個 serve，
+ *   兩台共用一個 home 時同一份可能做兩次）；已經貼上的不重送，重做是安全的。
+ *   停止收件時手上那一題的分類中止、不再送下一題，請求也改回 `.request.json`，留給下一次起來的 serve。
  * - `<id>.result.json`：做完的結果（原子寫入），見 {@link BackfillReport}。命令列讀完自己刪。
  * - `serve.alive`：serve 每一輪掃描時寫一次自己的 pid；命令列看它判斷有沒有一個開了每輪標籤的 serve 在收件。
  *
@@ -80,21 +81,22 @@ export interface BackfillSpoolOptions {
 /**
  * 做一份請求：列出會話根裡每一份 root，冷讀找範圍內未標記的題目；不是 `dryRun` 就一條一條交給寫者補。
  *
- * @param stopped - 開始前與每條 thread 之前問一次；停了就不做完，回 `undefined`。
+ * @param signal - 停止收件。開始前與每條 thread 前後都看一次，中止了就不做完、回 `undefined`；也交給寫者，手上那條 thread 的分類跟著中止。
  */
 export async function runBackfill(
   options: Pick<BackfillSpoolOptions, 'store' | 'writer'>,
   request: BackfillRequest,
-  stopped: () => boolean = () => false,
+  signal?: AbortSignal,
 ): Promise<BackfillReport | undefined> {
-  if (stopped()) return undefined;
+  const halted = (): boolean => signal?.aborted === true;
+  if (halted()) return undefined;
   const listing = await options.store.list();
   let threads = 0;
   let requests = 0;
   const counts = { labeled: 0, skipped: 0, failed: 0 };
   const errors: string[] = [];
   for (const { header } of listing.sessions) {
-    if (stopped()) return undefined;
+    if (halted()) return undefined;
     if (header.parentSession !== undefined) continue;
     let pending: number;
     try {
@@ -108,7 +110,8 @@ export async function runBackfill(
     threads += 1;
     requests += pending;
     if (request.dryRun) continue;
-    const result = await options.writer.backfill(header.id, request.from, request.to);
+    const result = await options.writer.backfill(header.id, request.from, request.to, signal);
+    if (halted()) return undefined;
     if (!result.ok) {
       errors.push(`${header.id}：${result.error}`);
       continue;
@@ -124,13 +127,14 @@ export async function runBackfill(
  * 開始收件：每 `pollMs` 掃一次交件匣，一次做一份。第一次心跳寫完（或寫不進去、已經講過）才 resolve，
  * 所以 serve 起來之後命令列就看得到它在收。
  *
- * @returns 停止收件：等手上那條 thread 做完，沒做完的請求放回交件匣。
+ * @returns 停止收件：手上那一題的分類中止，沒做完的請求放回交件匣。
  */
 export async function startBackfillSpool(
   options: BackfillSpoolOptions,
 ): Promise<() => Promise<void>> {
   const dir = join(options.home, LABEL_BACKFILL_DIR);
   let stopped = false;
+  const stopping = new AbortController();
   let running: Promise<void> = Promise.resolve();
 
   const heartbeat = async (): Promise<void> => {
@@ -167,7 +171,7 @@ export async function startBackfillSpool(
       const report: BackfillReport | { readonly error: string } | undefined =
         request === undefined
           ? { error: '請求的形狀不對' }
-          : await runBackfill(options, request, () => stopped).catch((error: unknown) => ({
+          : await runBackfill(options, request, stopping.signal).catch((error: unknown) => ({
               error: String(error),
             }));
       if (report === undefined) {
@@ -215,6 +219,7 @@ export async function startBackfillSpool(
 
   return async () => {
     stopped = true;
+    stopping.abort();
     clearInterval(timer);
     await Promise.all([running, beating]);
     await unlink(join(dir, BACKFILL_ALIVE_FILE)).catch(() => undefined);

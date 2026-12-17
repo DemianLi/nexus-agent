@@ -361,8 +361,9 @@ export interface TurnLabelAttachment {
    *
    * @param from - 含，epoch 毫秒。
    * @param to - 不含，epoch 毫秒。
+   * @param signal - 中止時手上那一題的分類跟著中止（記成失敗），之後的題目不送。
    */
-  readonly backfill: (from: number, to: number) => Promise<BackfillCounts>;
+  readonly backfill: (from: number, to: number, signal?: AbortSignal) => Promise<BackfillCounts>;
 }
 
 /** 這一份日誌裡 `turn/start` 的 `time` 在 `[from, to)`（epoch 毫秒）之內、還沒有標籤的題目（補標與 `--dry-run` 共用）。 */
@@ -402,8 +403,9 @@ export function attachTurnLabels(
   };
 
   // 綁在接上這一刻的 context，見 `session-title-llm.ts` 檔頭「在那一輪的 context 之外跑」。
-  const runOutsideTurn = AsyncResource.bind((turn: LabelableTurn): Promise<LabelOutcome> =>
-    closed ? Promise.resolve('skipped') : labelTurn(options, log, turn, controller.signal, warn),
+  const runOutsideTurn = AsyncResource.bind(
+    (turn: LabelableTurn, signal = controller.signal): Promise<LabelOutcome> =>
+      closed ? Promise.resolve('skipped') : labelTurn(options, log, turn, signal, warn),
   );
 
   const unsubscribe = log.subscribe((event) => {
@@ -424,12 +426,14 @@ export function attachTurnLabels(
 
   return {
     detach: Object.assign(detach, { busy: () => inFlight > 0 }),
-    backfill: (from, to) =>
+    backfill: (from, to, signal) =>
       enqueue(async () => {
         const counts = { labeled: 0, skipped: 0, failed: 0 };
+        const bound =
+          signal === undefined ? controller.signal : AbortSignal.any([controller.signal, signal]);
         for (const turn of unlabeledTurnsInRange(log.events, from, to)) {
-          if (closed) break;
-          counts[await runOutsideTurn(turn)] += 1;
+          if (closed || bound.aborted) break;
+          counts[await runOutsideTurn(turn, bound)] += 1;
         }
         return counts;
       }),

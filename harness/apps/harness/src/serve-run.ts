@@ -2840,6 +2840,8 @@ async function startServer(
       }
       const failures: unknown[] = [];
       const attempt = attemptInto(failures);
+      // 補標排在關 handler 之前停：手上那一題中止、請求放回交件匣；晚於 handler 關，補標會在關掉的 handler 裡再載回下一條 thread。
+      await attempt(() => stopBackfillSpool?.());
       await attempt(() => mcpHostReport?.close());
       await attempt(() => memoryGauge?.stop());
       await attempt(() => opsMetrics?.stop());
@@ -2869,7 +2871,6 @@ async function startServer(
       const attempt = attemptInto(failures);
       await attempt(() => threadSearch?.close());
       await attempt(() => threadIndex?.close());
-      await attempt(() => stopBackfillSpool?.());
       // 背景還在寫的 `failed`：收完再回，不然關掉之後（測試刪暫存目錄）才落地。不 reject。
       await attempt(() => failureRecorder.flush());
       // 換票的稽核最後關：server 關掉之後不會再有換票，合併中的計數這時才寫得完整。

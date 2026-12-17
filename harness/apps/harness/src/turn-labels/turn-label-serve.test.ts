@@ -338,6 +338,50 @@ describe('serve --live 的每輪標籤', () => {
     expect(await logLines(home)).toHaveLength(before);
   }, 60_000);
 
+  it('補標做到一半時 serve 收尾：手上那一題中止、不再送下一題，請求放回交件匣，收尾不等端點', async () => {
+    const { client, fake, home } = await boot(true);
+    fake.setLabelReply('不是 JSON');
+    for (const [index, thread] of ['close-a', 'close-b'].entries()) {
+      await client.runStart(thread, `問題 ${String(index)}`);
+      await until(
+        async () =>
+          ofType(await logLines(home), 'turn/label-request').length > index &&
+          logged.filter((line) => line.includes('留成未標記')).length > index,
+        `${thread} 的第一次分類失敗`,
+      );
+    }
+    fake.setLabelReply('{"topic":"policy","status":"answered"}');
+    // 端點扣住補標的分類請求、一直不回。
+    const release = fake.holdLabels();
+    const labelsBefore = fake.seen.filter((each) => each.label).length;
+    const err: string[] = [];
+    const cli = runLabelBackfillCli({
+      argv: ['--from', '2000-01-01', '--to', '2100-01-01'],
+      env: { [HARNESS_HOME_ENV]: home },
+      printer: { log: () => undefined, error: (line) => void err.push(line) },
+    });
+    await until(
+      () => fake.seen.filter((each) => each.label).length > labelsBefore,
+      '補標的第一個分類請求到端點',
+    );
+    const labelsAtClose = fake.seen.filter((each) => each.label).length;
+    const serve = running!;
+    running = undefined;
+    const started = Date.now();
+    try {
+      await serve.close();
+      expect(Date.now() - started).toBeLessThan(5000);
+      expect(fake.seen.filter((each) => each.label).length).toBe(labelsAtClose);
+      const left = await readdir(join(home, LABEL_BACKFILL_DIR));
+      expect(left.filter((name) => name.endsWith('.request.json'))).toHaveLength(1);
+      expect(left.filter((name) => name.endsWith('.result.json'))).toEqual([]);
+      expect(await cli).toBe(1);
+      expect(err).toEqual([expect.stringMatching(/^serve 不在收件了/u)]);
+    } finally {
+      release();
+    }
+  }, 60_000);
+
   it('那一列開著但沒帶 --live：沒有分類模型，也不收補標的件', async () => {
     const { home } = await boot(true, false);
     expect(await backfillDirs(home)).toEqual([]);

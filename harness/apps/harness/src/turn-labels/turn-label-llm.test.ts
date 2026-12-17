@@ -487,12 +487,25 @@ describe('全機名額', () => {
     await expect(acquireLabelSlot(home, 1, AbortSignal.timeout(300))).rejects.toThrow();
   });
 
-  it('拿著名額時照租約更新鎖檔：拿得比租約久，別人也收不走', async () => {
+  it('拿著名額時照租約更新鎖檔：持有期間另一個一直在排，等過好幾個租約也收不走', async () => {
     const home = temps.tempDir('nx-label-');
-    const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000), 150);
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    await expect(acquireLabelSlot(home, 1, AbortSignal.timeout(200), 150)).rejects.toThrow();
+    const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000), 300);
+    await expect(acquireLabelSlot(home, 1, AbortSignal.timeout(1400), 300)).rejects.toThrow();
     await held.release();
+    const again = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000), 300);
+    await again.release();
+  });
+
+  it('還過的名額不再續租：之後同一格留下的殘檔（pid 活著）照租約收得回來', async () => {
+    const home = temps.tempDir('nx-label-');
+    const slot = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000), 150);
+    await slot.release();
+    const path = join(labelSlotsDir(home), '0');
+    await writeFile(path, `${String(process.pid)} leftover`);
+    const old = new Date(Date.now() - 10_000);
+    await utimes(path, old, old);
+    // 等過好幾個續租間隔：還掉的那一把還在續租的話，殘檔的修改時間會被刷新。
+    await new Promise((resolve) => setTimeout(resolve, 400));
     const again = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000), 150);
     await again.release();
   });

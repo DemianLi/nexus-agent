@@ -43,8 +43,13 @@ export type BackfillResult =
 /** 前台手上的交件口。 */
 export interface TurnLabelWriter {
   correct(threadId: string, input: TurnLabelCorrectionInput): Promise<CorrectResult>;
-  /** 補標 `[from, to)`（epoch 毫秒）之內還沒標的題目。 */
-  backfill(threadId: string, from: number, to: number): Promise<BackfillResult>;
+  /** 補標 `[from, to)`（epoch 毫秒）之內還沒標的題目；`signal` 中止時手上那一題中止、之後的不送。 */
+  backfill(
+    threadId: string,
+    from: number,
+    to: number,
+    signal?: AbortSignal,
+  ): Promise<BackfillResult>;
 }
 
 /** 一條已經載入的 thread：root 日誌、標籤（那一列關掉時沒有），與放手。 */
@@ -73,12 +78,12 @@ export function createLocalTurnLabelWriter(
         await thread.release();
       }
     },
-    async backfill(threadId, from, to) {
+    async backfill(threadId, from, to, signal) {
       const thread = await load(threadId);
       if (thread === undefined) return { ok: false, error: 'thread_not_found' };
       try {
         if (thread.labels === undefined) return { ok: false, error: 'unavailable' };
-        return { ok: true, counts: await thread.labels.backfill(from, to) };
+        return { ok: true, counts: await thread.labels.backfill(from, to, signal) };
       } finally {
         await thread.release();
       }
