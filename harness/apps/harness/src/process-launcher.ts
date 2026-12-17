@@ -715,7 +715,7 @@ export function compositionHostPlugins(context: LaunchContext): readonly HostPlu
   const proxied = proxyLaunchEnv(context, home);
   return hostPluginRows(
     context.env,
-    context.cwd ?? process.cwd(),
+    context.cwd,
     proxied.launchEnv,
     compositionHostMcp(context, home, proxied),
   );

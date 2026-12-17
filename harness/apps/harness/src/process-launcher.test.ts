@@ -345,6 +345,14 @@ describe('resolveProcessModel', () => {
         flag: undefined,
       }),
     ).toEqual({ mode: 'composition', supervisorBinary: '/opt/x/nexus-supervisor' });
+    expect(
+      launchProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', patch],
+        flag: undefined,
+      }),
+    ).toStrictEqual({ mode: 'composition', supervisorBinary: '/opt/x/nexus-supervisor' });
   });
 
   it('macOS：設定列或旗標明講 single 照走 single、不講那一行', async () => {
