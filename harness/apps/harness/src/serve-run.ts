@@ -2526,7 +2526,7 @@ async function startServer(
         invocation.live &&
         startupEntryMounted(plugins, turnLabelLlmPlugin)
       ) {
-        stopBackfillSpool = startBackfillSpool({
+        stopBackfillSpool = await startBackfillSpool({
           home: resolveHarnessHome(env),
           store: sessionStore,
           writer: served.turnLabels,

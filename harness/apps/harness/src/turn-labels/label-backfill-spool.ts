@@ -114,11 +114,14 @@ export async function runBackfill(
 }
 
 /**
- * 開始收件：每 `pollMs` 掃一次交件匣，一次做一份。
+ * 開始收件：每 `pollMs` 掃一次交件匣，一次做一份。第一次心跳寫完（或寫不進去、已經講過）才 resolve，
+ * 所以 serve 起來之後命令列就看得到它在收。
  *
  * @returns 停止收件（等手上那一份做完）。
  */
-export function startBackfillSpool(options: BackfillSpoolOptions): () => Promise<void> {
+export async function startBackfillSpool(
+  options: BackfillSpoolOptions,
+): Promise<() => Promise<void>> {
   const dir = join(options.home, LABEL_BACKFILL_DIR);
   let stopped = false;
   let running: Promise<void> = Promise.resolve();
@@ -188,6 +191,7 @@ export function startBackfillSpool(options: BackfillSpoolOptions): () => Promise
   const timer = setInterval(tick, options.pollMs ?? BACKFILL_POLL_MS);
   tick();
   timer.unref();
+  await beating;
 
   return async () => {
     stopped = true;

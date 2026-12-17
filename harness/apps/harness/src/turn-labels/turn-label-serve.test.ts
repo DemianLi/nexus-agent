@@ -132,9 +132,8 @@ function ofType(lines: readonly string[], type: string): Record<string, unknown>
 
 const { tempDir } = useTempDirs();
 
-/** 交件匣的目錄在 serve 起來之後才非同步建出來：等一下再看，才分得出「沒起」與「還沒建好」。 */
+/** serve 在第一次心跳寫完之後才回來（`startBackfillSpool` 等它），所以這時候該有的交件匣已經在了。 */
 async function backfillDirs(home: string): Promise<string[]> {
-  await new Promise((resolve) => setTimeout(resolve, 500));
   return (await readdir(home).catch(() => [] as string[])).filter(
     (name) => name === LABEL_BACKFILL_DIR,
   );

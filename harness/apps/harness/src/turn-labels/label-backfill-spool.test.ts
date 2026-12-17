@@ -146,11 +146,14 @@ describe('parseBackfillRequest', () => {
 });
 
 describe('交件匣與命令列', () => {
-  function serve(home: string, override: { store?: SessionStore; writer?: TurnLabelWriter } = {}) {
+  async function serve(
+    home: string,
+    override: { store?: SessionStore; writer?: TurnLabelWriter } = {},
+  ) {
     const calls: string[] = [];
     const audits: AccountAuditRecord[] = [];
     const warnings: string[] = [];
-    const stop = startBackfillSpool({
+    const stop = await startBackfillSpool({
       home,
       store: override.store ?? STORE,
       writer: override.writer ?? fakeWriter(calls),
@@ -203,7 +206,7 @@ describe('交件匣與命令列', () => {
 
   it('serve 停了（心跳太舊）：命令列拒絕', async () => {
     const home = tempDir('nx-backfill-');
-    const s = serve(home);
+    const s = await serve(home);
     await alive(home);
     await s.stop();
     await writeFile(join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE), String(process.pid));
@@ -213,7 +216,7 @@ describe('交件匣與命令列', () => {
 
   it('試算：印要送的請求數，不送；記一筆稽核；結果檔讀完就刪', async () => {
     const home = tempDir('nx-backfill-');
-    const s = serve(home);
+    const s = await serve(home);
     await alive(home);
     const run = await cli(home, [
       '--from',
@@ -236,7 +239,7 @@ describe('交件匣與命令列', () => {
 
   it('真的補：交給寫者，印各數', async () => {
     const home = tempDir('nx-backfill-');
-    const s = serve(home);
+    const s = await serve(home);
     await alive(home);
     const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
     expect(run.code).toBe(0);
@@ -247,7 +250,7 @@ describe('交件匣與命令列', () => {
 
   it('壞的請求檔：寫回錯誤，不送', async () => {
     const home = tempDir('nx-backfill-');
-    const s = serve(home);
+    const s = await serve(home);
     await alive(home);
     const dir = join(home, LABEL_BACKFILL_DIR);
     await writeFile(join(dir, 'x.request.json'), '{"from":1}');
@@ -272,7 +275,7 @@ describe('交件匣與命令列', () => {
     const broken = {
       list: () => Promise.reject(new Error('磁碟壞了')),
     } as unknown as SessionStore;
-    const s = serve(home, { store: broken });
+    const s = await serve(home, { store: broken });
     await alive(home);
     const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
     expect(run.code).toBe(1);
@@ -305,7 +308,7 @@ describe('交件匣與命令列', () => {
     const body = JSON.stringify({ from: 0, to: 1000, dryRun: false });
     await writeFile(join(dir, 'a.request.json'), body);
     await writeFile(join(dir, 'b.request.json'), body);
-    const s = serve(home, { store, writer });
+    const s = await serve(home, { store, writer });
     const end = Date.now() + 5000;
     while (running === 0 && Date.now() < end) {
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -321,9 +324,17 @@ describe('交件匣與命令列', () => {
     expect((await readdir(dir)).sort()).toEqual(['a.result.json', 'b.request.json']);
   });
 
+  it('開始收件回來時第一次心跳已經寫好：serve 一起來命令列就看得到', async () => {
+    const home = tempDir('nx-backfill-');
+    await serve(home);
+    expect(await readFile(join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE), 'utf8')).toBe(
+      String(process.pid),
+    );
+  });
+
   it('心跳照 pollMs 重寫', async () => {
     const home = tempDir('nx-backfill-');
-    serve(home);
+    await serve(home);
     await alive(home);
     await unlink(join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE));
     const end = Date.now() + 1000;
@@ -334,7 +345,7 @@ describe('交件匣與命令列', () => {
   it('不給 pollMs 時每 2 秒掃一次', async () => {
     const interval = vi.spyOn(globalThis, 'setInterval');
     try {
-      const stop = startBackfillSpool({
+      const stop = await startBackfillSpool({
         home: tempDir('nx-backfill-'),
         store: STORE,
         writer: fakeWriter([]),
@@ -350,7 +361,7 @@ describe('交件匣與命令列', () => {
 
   it('命令列不給 env、printer、pollMs 時用行程的環境與預設值', async () => {
     const home = tempDir('nx-backfill-');
-    serve(home);
+    await serve(home);
     await alive(home);
     vi.stubEnv(HARNESS_HOME_ENV, home);
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -374,7 +385,7 @@ describe('交件匣與命令列', () => {
 
   it('停止收件會撤掉心跳', async () => {
     const home = tempDir('nx-backfill-');
-    const s = serve(home);
+    const s = await serve(home);
     await alive(home);
     await s.stop();
     expect(await readdir(join(home, LABEL_BACKFILL_DIR))).toEqual([]);
