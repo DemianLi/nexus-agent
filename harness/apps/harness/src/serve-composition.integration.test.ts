@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { chmodSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -222,6 +222,8 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
   it('MCP 經宿主連：server 子行程的父行程是宿主，不是 serve', async () => {
     const marker = `serve-mcp-marker-${String(Date.now())}-${String(process.pid)}`;
     const server = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
+    const parents = join(await mkdtemp(join(tmpdir(), 'nexus-mcp-parents-')), 'ppids');
+    temps.trackTemp(dirname(parents));
     const row = [
       '- insert:',
       '    - id: mcp-crm',
@@ -231,8 +233,16 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
         approval: { default: 'allow' },
         connection: {
           transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', TSX, server, marker],
+          command: '/bin/sh',
+          args: [
+            '-c',
+            'echo "$PPID" >> "$0"; exec "$1" --import "$2" "$3" "$4"',
+            parents,
+            process.execPath,
+            TSX,
+            server,
+            marker,
+          ],
         },
       })}`,
       '',
@@ -253,6 +263,11 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     const servers = pidsOf(marker);
     expect(servers.length).toBeGreaterThan(0);
     expect(servers.map(parentOf).every((ppid) => ppid === host)).toBe(true);
+    const spawnedBy = readFileSync(parents, 'utf8')
+      .split('\n')
+      .filter((line) => line !== '');
+    expect(spawnedBy.length).toBeGreaterThan(0);
+    expect(spawnedBy.every((ppid) => Number(ppid) === host)).toBe(true);
   }, 180_000);
 
   it('--help：只印用法、以 0 結束，不起一對', async () => {

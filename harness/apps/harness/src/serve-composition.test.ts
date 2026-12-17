@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { createCliPairLinks } from './cli-composition.js';
 import { compositionBinary } from './serve-composition.js';
 import { runServe } from './serve-run.js';
 
@@ -39,5 +40,14 @@ describe('runServe 的模式', () => {
     await expect(runServe({ argv: [], composition, conversation: {} as never })).rejects.toThrow(
       'front、conversation 與 composition 只能給一個',
     );
+  });
+});
+
+describe('createCliPairLinks', () => {
+  it('要日誌才建日誌那一條，MCP 那一條一律建', () => {
+    const without = createCliPairLinks(false);
+    expect(without.sessionLog).toBeUndefined();
+    expect(without.mcp).toBeDefined();
+    expect(createCliPairLinks(true).sessionLog).toBeDefined();
   });
 });

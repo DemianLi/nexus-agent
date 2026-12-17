@@ -1372,9 +1372,7 @@ async function startServer(
         session: {
           ...(tree.awaitingKernel && { kernelRowsPending: true }),
           mcpPool,
-          ...((options.conversation?.hostBridge !== undefined ||
-            options.front !== undefined ||
-            options.composition !== undefined) && {
+          ...((options.conversation?.hostBridge !== undefined || options.front !== undefined) && {
             hostBridge: TRIAL_HOST_BRIDGE,
           }),
         },
