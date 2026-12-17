@@ -33,7 +33,14 @@ export interface ServeCompositionInput {
   readonly exit: (code: number) => void;
 }
 
-function compositionBinary(launch: CompositionLaunch, env: NodeJS.ProcessEnv): string | undefined {
+/**
+ * 組合行程的位置：`NEXUS_COMPOSITION_BIN` 優先，否則設定列 `supervisorBinary` 旁邊的 `nexus-composition`；
+ * 兩者都沒有回 `undefined`，交給 `startCliPair` 往上找監督行程。
+ */
+export function compositionBinary(
+  launch: CompositionLaunch,
+  env: NodeJS.ProcessEnv,
+): string | undefined {
   const fromEnv = env[COMPOSITION_BIN_ENV];
   if (fromEnv !== undefined && fromEnv !== '') return fromEnv;
   return launch.supervisorBinary === undefined

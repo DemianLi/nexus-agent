@@ -320,7 +320,7 @@ describe('resolveProcessModel', () => {
         flag: undefined,
         warn: (line) => void lines.push(line),
       }),
-    ).toEqual({ mode: 'composition' });
+    ).toStrictEqual({ mode: 'composition' });
     expect(lines).toEqual([DEV_ONLY_NOTICE]);
     for (const word of [
       '開發',
@@ -420,9 +420,9 @@ describe('resolveProcessModel', () => {
   );
 
   it('launchProcessModel：macOS 出貨列回組合路徑的描述，不換成監督行程', () => {
-    expect(launchProcessModel({ ...base, platform: 'darwin', argv: [], flag: undefined })).toEqual({
-      mode: 'composition',
-    });
+    expect(
+      launchProcessModel({ ...base, platform: 'darwin', argv: [], flag: undefined }),
+    ).toStrictEqual({ mode: 'composition' });
   });
 
   it('旗標蓋過設定列', async () => {
