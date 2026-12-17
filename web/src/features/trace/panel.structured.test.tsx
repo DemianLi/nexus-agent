@@ -128,7 +128,7 @@ describe('觀測分頁：結構化模式', () => {
     expect(heads[0]!.textContent).toContain('第 7 輪');
     expect(heads[0]!.textContent).toContain('人的訊息');
     expect(heads[0]!.textContent).toContain('2 次呼叫');
-    expect(heads[0]!.textContent).toContain('耗時 2.5 秒');
+    expect(heads[0]!.textContent).toContain('耗時 2 秒');
     expect(screen.queryByTestId('trace-limits')).toBeNull();
   });
 
@@ -140,7 +140,7 @@ describe('觀測分頁：結構化模式', () => {
     const toolRow = rows.find((row) => row.getAttribute('data-kind') === 'tool')!;
     // 時刻收在展開區：先打開那一列。
     fireEvent.click(within(toolRow).getAllByRole('button')[0]!);
-    expect(toolRow.textContent).toContain(`${clockText(1_700_000_100_000)} · 1.2 秒`);
+    expect(toolRow.textContent).toContain(`${clockText(1_700_000_100_000)} · 1 秒`);
     const retry = rows.find((row) => row.getAttribute('data-kind') === 'retry')!;
     expect(retry.textContent).toContain('重試 1/3');
     // 原因走失敗碼的一句話，原碼留在 `data-failure-code` 與 `title`。
@@ -149,7 +149,7 @@ describe('觀測分頁：結構化模式', () => {
     const code = retry.querySelector('[data-failure-code]')!;
     expect(code.getAttribute('data-failure-code')).toBe('RATE_LIMIT');
     expect(code.getAttribute('title')).toBe('RATE_LIMIT');
-    expect(retry.textContent).toContain('等了 2.0 秒');
+    expect(retry.textContent).toContain('等了 2 秒');
     const signal = rows.find((row) => row.getAttribute('data-kind') === 'signal')!;
     expect(signal.textContent).toContain('重複呼叫：ls 連續第 3 次');
     // 這兩種不是對話裡的一則，沒有地方可定位。
@@ -194,7 +194,7 @@ describe('觀測分頁：結構化模式', () => {
     const signal = screen
       .getAllByTestId('trace-row')
       .find((row) => row.getAttribute('data-kind') === 'signal')!;
-    expect(signal.textContent).toContain('核准 edit_file：允許一次（等了 13.0 秒）');
+    expect(signal.textContent).toContain('核准 edit_file：允許一次（等了 12 秒）');
     const chips = screen.getAllByTestId('trace-code-text');
     expect(chips.map((chip) => chip.textContent)).toEqual(['核准政策一律不允許']);
     // 沒有對應句子的碼只顯示碼本身。
@@ -233,7 +233,7 @@ describe('觀測分頁：結構化模式', () => {
     const signal = screen
       .getAllByTestId('trace-row')
       .find((row) => row.getAttribute('data-kind') === 'signal')!;
-    expect(signal.textContent).toContain('核准 bash：沒有有效回覆（等了 13.0 秒）');
+    expect(signal.textContent).toContain('核准 bash：沒有有效回覆（等了 12 秒）');
     expect(screen.getAllByTestId('trace-code-text').map((chip) => chip.textContent)).toEqual([
       '回覆看不懂，沒有執行',
     ]);

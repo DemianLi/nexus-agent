@@ -132,7 +132,7 @@ export function sessionUsageView(
     : `${sessionStats!.turns} 輪／${steps} 次`;
   return {
     label,
-    ariaLabel: `這條對話的用量：${label}，點開看明細`,
+    ariaLabel: `這條對話的資訊與用量：${label}，點開看明細`,
     ...(hasTokens ? { total: exactTokens(buckets.total) } : {}),
   };
 }

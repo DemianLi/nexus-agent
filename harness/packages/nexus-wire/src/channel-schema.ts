@@ -118,6 +118,11 @@ function declareChannels(object: typeof z.strictObject) {
       input: z.string(),
     }),
     object({ event: z.literal('tool-suspended'), tool_call_id: z.string() }),
+    /**
+     * 停在核准點的這一顆被人核准了。時刻是 frame 的 `timestamp`，取自日誌那一顆 `approval/decided`（`allowed-once`）的時刻，
+     * 即時與歷史同一個值。只由 harness 發，基座不發。
+     */
+    object({ event: z.literal('tool-approved'), tool_call_id: z.string() }),
     object({
       event: z.literal('tool-finished'),
       tool_call_id: z.string(),

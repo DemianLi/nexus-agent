@@ -382,6 +382,12 @@ export interface ToolEntry {
    * 被翻回執行中（續接、晚到的 `tool-started`）就拿掉。執行中與等人回答時沒有。
    */
   readonly settledAt?: number;
+  /**
+   * 停在核准點、後來被人核准的時刻（`tool-approved`，#3926），取自日誌的 `approval/decided`；即時與重新整理同一個值。
+   * 執行時間從這裡算到 {@link ToolEntry.settledAt}，扣掉人按核准前的等待。沒經過核准、被拒絕、或日誌沒記核准的沒有這一格。
+   * 續接時再到一次的 `tool-started` 不拿掉它。
+   */
+  readonly approvedAt?: number;
 }
 
 /**
@@ -1086,7 +1092,7 @@ function wireTime(timestamp: unknown): number | undefined {
 }
 
 /** 有時刻才帶那一格：沒有時刻不留一個值是 `undefined` 的鍵。 */
-function timeField<K extends 'startedAt' | 'settledAt'>(
+function timeField<K extends 'startedAt' | 'settledAt' | 'approvedAt'>(
   key: K,
   time: number | undefined,
 ): Partial<Record<K, number>> {
@@ -2274,6 +2280,16 @@ function reduceTool(
       entries: replace(state.entries, id, (entry) =>
         // **`error` 不放東西**：那顆中斷的酬載是給折疊器與卡片用的，不是給人看的錯誤字。
         entry.kind === 'tool' ? { ...entry, status: 'suspended', error: undefined } : entry,
+      ),
+    };
+  }
+
+  if (data.event === 'tool-approved') {
+    // 兩個生產者都在開卡之後才發（日誌上 `tool/call` 先於 `approval/decided`）；找不到卡就沒有東西可標。
+    return {
+      ...state,
+      entries: replace(state.entries, id, (entry) =>
+        entry.kind === 'tool' ? { ...entry, ...timeField('approvedAt', time) } : entry,
       ),
     };
   }

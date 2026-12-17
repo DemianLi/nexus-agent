@@ -1,0 +1,58 @@
+{
+  "description": "GET /threads 列表上一列（ThreadSummary）的共用樣本：TS 的 thread-summary-schema.ts 宣告（thread-summary-schema.test.ts）用。valid 的每一筆照嚴格宣告整顆收，invalid 的每一筆整顆不收。每個選填欄位至少在一筆 valid 裡出現，少了測試會紅。",
+  "valid": [
+    {
+      "name": "只有必填的四格（舊 server 的列）",
+      "row": { "threadId": "t-1", "updatedAt": 1765000000000, "running": false, "blank": true }
+    },
+    {
+      "name": "帶標題、分叉來源、建立時間與工作目錄",
+      "row": {
+        "threadId": "t-2",
+        "updatedAt": 1765000000500,
+        "running": true,
+        "blank": false,
+        "title": "整理報表",
+        "parentThreadId": "t-1",
+        "createdAt": 1765000000000,
+        "cwd": "/srv/nexus/workspace"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "少了 running",
+      "row": { "threadId": "t-1", "updatedAt": 1765000000000, "blank": true }
+    },
+    {
+      "name": "createdAt 是字串",
+      "row": {
+        "threadId": "t-1",
+        "updatedAt": 1765000000000,
+        "running": false,
+        "blank": false,
+        "createdAt": "2026-12-17"
+      }
+    },
+    {
+      "name": "cwd 是數字",
+      "row": {
+        "threadId": "t-1",
+        "updatedAt": 1765000000000,
+        "running": false,
+        "blank": false,
+        "cwd": 7
+      }
+    },
+    {
+      "name": "多了沒宣告的欄位（嚴格不收，讀方的寬鬆那份剝掉）",
+      "row": {
+        "threadId": "t-1",
+        "updatedAt": 1765000000000,
+        "running": false,
+        "blank": false,
+        "origin": "cli"
+      }
+    }
+  ]
+}

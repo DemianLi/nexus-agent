@@ -1,5 +1,6 @@
 import { MarkdownText } from '@/shared/markdown/text';
 import { Reasoning, REASONING_LABELS } from '@/components/ui/reasoning';
+import { durationText } from '@/shared/lib/duration';
 
 export function ReasoningIndicator() {
   return (
@@ -24,18 +25,18 @@ export function ReasoningIndicator() {
 export function ReasoningRow({
   text,
   running,
-  seconds,
+  ms,
 }: {
   text: string;
   running: boolean;
-  /** 想了幾秒（`reasoningSeconds`）；沒給的話，講完寫預設的「思考過程」。 */
-  seconds?: number | undefined;
+  /** 想了多久，毫秒（`reasoningMs`）；沒給的話，講完寫預設的「思考過程」。 */
+  ms?: number | undefined;
 }) {
   return (
     <div data-testid="reasoning-row">
       <Reasoning
         thinking={running}
-        {...(seconds === undefined ? {} : { label: `思考了 ${seconds} 秒` })}
+        {...(ms === undefined ? {} : { label: `思考了 ${durationText(ms)}` })}
       >
         <div className="whitespace-normal">
           <MarkdownText text={text} headingBase={1} streaming={running} />

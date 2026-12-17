@@ -1487,3 +1487,23 @@ describe('換成 SG 之後每一項資訊都還在（#1682 B2）', () => {
     expect(within(area).getByRole('button', { name: '只停這個子代理' })).toBeTruthy();
   });
 });
+
+describe('執行時間（#3926）', () => {
+  const timed = tool({ status: 'done', startedAt: 1000, approvedAt: 4000, settledAt: 4250 });
+
+  it('一列一句、已完成：列尾寫「執行」，從核准通過算起', () => {
+    render(<ToolCard entry={timed} line />);
+    expect(screen.getByTestId('tool-exec-time').textContent).toBe('，執行 250 ms');
+  });
+
+  it('不是一列一句（觀測分頁、照舊畫卡的）：不畫', () => {
+    render(<ToolCard entry={timed} />);
+    expect(screen.queryByTestId('tool-exec-time')).toBeNull();
+  });
+
+  it('執行中（沒有收尾時刻）：不畫', () => {
+    const { settledAt: _settled, ...running } = timed;
+    render(<ToolCard entry={{ ...running, status: 'running' }} line />);
+    expect(screen.queryByTestId('tool-exec-time')).toBeNull();
+  });
+});

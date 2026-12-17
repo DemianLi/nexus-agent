@@ -32,6 +32,7 @@ import type {
   WireProjection,
 } from '@nexus/wire';
 
+import { durationText as sharedDurationText } from '@/shared/lib/duration';
 import {
   NOT_RECORDED,
   cacheHitRate,
@@ -114,13 +115,9 @@ export function clockText(time: number | undefined): string {
   return `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
 }
 
-/** 耗時（毫秒）：不到一秒寫 ms，一分鐘內寫秒，再長寫分秒；沒有就是 {@link ABSENT}。 */
+/** 耗時（毫秒），寫法同對話（`shared/lib/duration.ts`）；沒有就是 {@link ABSENT}。 */
 export function durationText(ms: number | undefined): string {
-  if (ms === undefined) return ABSENT;
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} 秒`;
-  const seconds = Math.round(ms / 1000);
-  return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+  return ms === undefined ? ABSENT : sharedDurationText(ms);
 }
 
 /** token 數；沒記就是 {@link ABSENT}（不是 0）。 */

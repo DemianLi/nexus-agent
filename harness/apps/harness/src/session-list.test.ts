@@ -267,7 +267,16 @@ describe('listStoredThreads', () => {
 
     const listed = await listStoredThreads(store(directory), { cwd: CWD, title: LIMITS });
     expect(listed).toEqual({
-      items: [{ threadId: 'broken', updatedAt: 1_300, blank: false, title: '壞之前' }],
+      items: [
+        {
+          threadId: 'broken',
+          updatedAt: 1_300,
+          blank: false,
+          title: '壞之前',
+          createdAt: 1_000,
+          cwd: CWD,
+        },
+      ],
       unreadable: 0,
     });
   });
@@ -364,8 +373,16 @@ describe('listStoredThreads', () => {
     const listed = await listStoredThreads(fake, { cwd: CWD, title: LIMITS });
     expect(listed).toEqual({
       items: [
-        { threadId: 'talked', updatedAt: 2_000, blank: false, title: '假後端的第一句' },
-        { threadId: 'empty', updatedAt: 1_500, blank: true },
+        // 建立時間與工作目錄照 header（#3926）：`updatedAt` 取的是較晚的那一刻，兩格分得開。
+        {
+          threadId: 'talked',
+          updatedAt: 2_000,
+          blank: false,
+          title: '假後端的第一句',
+          createdAt: 1_000,
+          cwd: CWD,
+        },
+        { threadId: 'empty', updatedAt: 1_500, blank: true, createdAt: 1_500, cwd: CWD },
       ],
       unreadable: 2,
     });

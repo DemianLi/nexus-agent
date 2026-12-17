@@ -23,6 +23,8 @@
  *   （執行中的那顆一定在段外，所以它的「正在…」不會被收起來）。
  * - 段首的思考留在段內（它是第一顆工具那一步的思考）；段尾的透明條目剪掉、留在段外（例如接著失敗那一步的思考）。
  *
+ * 收起來那一列在計數句後面接「活動用時」（#3926，{@link runActivityMs}）。
+ *
  * 判斷全在這一檔，規則要改只改這裡。
  *
  * @module
@@ -34,7 +36,8 @@ import { DELEGATION_TOOL_NAMES, isBackgroundSubagentMeta } from '@nexus/wire';
 import { type TranscriptItem, PRESENT } from '@/features/deliverable';
 import { EXIT_PLAN_MODE } from '@/shared/connection/plan-document';
 import { ASK_USER_QUESTION } from '@/features/question';
-import { runSentence } from '@/features/tool';
+import { runSentence, toolExecInterval } from '@/features/tool';
+import { type Interval, durationText, mergedIntervalMs } from '@/shared/lib/duration';
 
 /** 收起來的一段。`id` 不沿用條目 id：段裡每一則還是用自己的 id 登記捲動與定位。 */
 export interface ToolRunItem {
@@ -124,9 +127,31 @@ export function groupToolRuns(items: readonly TranscriptItem[]): GroupedItem[] {
   return out;
 }
 
-/** 收起來那一列的字：過去式的計數句。 */
-export function toolRunSummary(tools: readonly ToolEntry[]): string {
-  return runSentence(tools.map((tool) => tool.name));
+/** 收起來那一列的字：過去式的計數句，算得出活動用時就接在後面（「讀取了 2 個檔案，活動用時 3 秒」）。 */
+export function toolRunSummary(run: Pick<ToolRunItem, 'entries' | 'tools'>): string {
+  const sentence = runSentence(run.tools.map((tool) => tool.name));
+  const activity = runActivityMs(run.entries);
+  return activity === undefined ? sentence : `${sentence}，活動用時 ${durationText(activity)}`;
+}
+
+/**
+ * 一段的活動用時（#3926）：段裡思考條目的起訖與每顆工具的執行區間（`toolExecInterval`，核准等待不算）做聯集，
+ * 平行重疊的只算一次。缺時刻、起訖相同（舊日誌沒記模型呼叫起點）的那一則不算；一則都算不了是 `undefined`。
+ *
+ * 思考條目的起點即時是第一個字、重新整理後是模型呼叫開始（見 `AiEntry.startedAt`），所以重新整理後可能變長。
+ */
+export function runActivityMs(entries: readonly ConversationEntry[]): number | undefined {
+  const intervals = entries.flatMap((entry): Interval[] => {
+    if (entry.kind === 'tool') {
+      const interval = toolExecInterval(entry);
+      return interval === undefined ? [] : [interval];
+    }
+    if (entry.kind !== 'ai') return [];
+    const { startedAt, settledAt } = entry;
+    if (startedAt === undefined || settledAt === undefined || settledAt <= startedAt) return [];
+    return [{ start: startedAt, end: settledAt }];
+  });
+  return intervals.length === 0 ? undefined : mergedIntervalMs(intervals);
 }
 
 /** 這一則落在哪一段收起來的裡面；不在任何一段裡是 `undefined`。 */

@@ -101,7 +101,7 @@ describe('channel-frame-vectors.json', () => {
   it('宣告裡每個 channel 的每一種 data 都至少有一筆 valid', () => {
     expect(VARIANTS.map((variant) => variant.method)).toEqual([
       ...Array<string>(7).fill('messages'),
-      ...Array<string>(4).fill('tools'),
+      ...Array<string>(5).fill('tools'),
       ...Array<string>(5).fill('lifecycle'),
       ...Array<string>(5).fill('input.requested'),
     ]);
@@ -113,7 +113,7 @@ describe('channel-frame-vectors.json', () => {
       const frame = vector.frame as { params: { data: { event?: unknown } } };
       return frame.params.data.event !== 'tool-error';
     });
-    expect(uncovered(withoutToolError)).toEqual([expect.stringContaining('tools[3] event=')]);
+    expect(uncovered(withoutToolError)).toEqual([expect.stringContaining('tools[4] event=')]);
     const withoutHostTool = vectors.valid.filter(
       (vector) => !JSON.stringify(vector.frame).includes('"host_tool"'),
     );

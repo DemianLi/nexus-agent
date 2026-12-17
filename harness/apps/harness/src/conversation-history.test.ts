@@ -398,6 +398,82 @@ describe('日誌 → 畫面', () => {
     expect(state.entries.map(line)).toEqual(['human:寫檔', 'tool:write_file:done', 'ai:寫好了。']);
   });
 
+  describe('核准時刻（#3926）', () => {
+    /** 停在核准點、續接後跑完；`asked`、`decided` 照給的形狀。 */
+    const approvedRun = (asked: Draft['data'], decided: Draft['data']) =>
+      log(
+        human('寫檔'),
+        reply('', ['c1']),
+        call('c1', 'write_file'),
+        { type: 'interrupt/raised', data: { interruptId: 'i1' } },
+        { type: 'approval/asked', data: asked },
+        turnEnd,
+        resume,
+        { type: 'approval/decided', data: decided },
+        call('c1', 'write_file'),
+        result('c1', '寫好了'),
+        reply('寫好了。'),
+        turnEnd,
+      );
+    const approvedAtOf = (state: ConversationState) =>
+      state.entries.find((entry) => entry.kind === 'tool')?.approvedAt;
+
+    it('核准的：卡帶 approval/decided 那一則的時刻，續接再到的 tool/call 不拿掉它', () => {
+      const events = approvedRun(
+        { id: 'i1', toolName: 'write_file', callId: 'c1' },
+        { id: 'i1', outcome: 'allowed-once' },
+      );
+      const decidedAt = events.find((event) => event.type === 'approval/decided')!.time;
+      expect(approvedAtOf(screen(events))).toBe(decidedAt);
+    });
+
+    it('拒絕、收回、回覆看不懂的不帶', () => {
+      for (const outcome of ['rejected', 'cancelled', 'unavailable'] as const) {
+        const events = approvedRun(
+          { id: 'i1', toolName: 'write_file', callId: 'c1' },
+          { id: 'i1', outcome },
+        );
+        expect(approvedAtOf(screen(events))).toBeUndefined();
+      }
+    });
+
+    it('asked 沒記 callId、或 decided 配不到 asked：不帶，不報錯', () => {
+      const noCallId = approvedRun(
+        { id: 'i1', toolName: 'write_file' },
+        { id: 'i1', outcome: 'allowed-once' },
+      );
+      expect(approvedAtOf(screen(noCallId))).toBeUndefined();
+      const unpaired = approvedRun(
+        { id: 'i1', toolName: 'write_file', callId: 'c1' },
+        { id: 'i2', outcome: 'allowed-once' },
+      );
+      expect(approvedAtOf(screen(unpaired))).toBeUndefined();
+    });
+
+    it('舊日誌沒有 approval/*：照舊不帶', () => {
+      const state = screen(
+        log(
+          human('寫檔'),
+          reply('', ['c1']),
+          call('c1', 'write_file'),
+          { type: 'interrupt/raised', data: { interruptId: 'i1' } },
+          turnEnd,
+          resume,
+          call('c1', 'write_file'),
+          result('c1', '寫好了'),
+          reply('寫好了。'),
+          turnEnd,
+        ),
+      );
+      expect(approvedAtOf(state)).toBeUndefined();
+      expect(state.entries.map(line)).toEqual([
+        'human:寫檔',
+        'tool:write_file:done',
+        'ai:寫好了。',
+      ]);
+    });
+  });
+
   /**
    * 兩種等法照即時分開畫：停在閘門上的是「執行中」，本體拋了中斷的是「等你回答」。
    *
