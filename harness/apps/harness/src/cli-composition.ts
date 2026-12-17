@@ -87,7 +87,6 @@ export interface CliPairLinks {
   readonly mcp: CompositionMcpLink;
 }
 
-/** 建一對的出口；`sessionLog` 為真才建日誌那一條。 */
 export function createCliPairLinks(sessionLog: boolean): CliPairLinks {
   return {
     sessionLog: sessionLog ? createSessionLogLink() : undefined,

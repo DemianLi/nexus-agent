@@ -1,12 +1,6 @@
 /**
- * macOS 原生 serve 的開發路徑（`process-launcher.ts` 的 `composition`）：一般的 serve（登入、網頁、營運端點照舊），
- * 根是葉子的根，這個行程自己當唯一的葉子，起一個組合行程加一個宿主（`cli-composition.ts` 的 `startCliPair`，跟 CLI 的
- * `--composition` 同一套），不起監督行程、不經 Cordis。
- *
  * - 所有對話共用這一個葉子，組合行程只綁一次 thread，標籤是 {@link SERVE_THREAD_LABEL}；會話日誌照每次 `log_open` 拿到的編號分開寫。
- * - 先起 serve（根等橋，`bridgeLater`），拿到葉子的樹再起一對；一對起不來就收掉 serve、拋。
  * - 收尾先收 serve（thread 的最後幾筆日誌還要經組合行程寫），再收一對。
- * - 橋斷（組合行程死了）：收 serve（最多 {@link PAIR_EXIT_CLOSE_MS}），以組合行程給的碼結束，不留一台沒有內核的 serve。
  *
  * @module
  */
@@ -25,10 +19,8 @@ import {
 import { runServe } from './serve-run.js';
 import type { RunningServe, ServeInvocation } from './serve-run.js';
 
-/** 組合行程綁的 thread 標籤（宿主身分表上也是這個）。 */
 export const SERVE_THREAD_LABEL = 'serve';
 
-/** 橋斷之後最多等 serve 收尾多久。 */
 const PAIR_EXIT_CLOSE_MS = 5_000;
 
 export interface ServeCompositionInput {
@@ -62,7 +54,6 @@ export async function startServeComposition(
   try {
     sessionLogRoot = resolveSessionLogDir(invocation, cwd, env);
   } catch {
-    // 解不出來：落盤也解不出同一個根，`runServe` 會報同一個錯；這裡不給組合行程日誌根。
     sessionLogRoot = undefined;
   }
   const hostPlugins = compositionHostPlugins({

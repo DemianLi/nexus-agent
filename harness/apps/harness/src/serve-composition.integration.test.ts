@@ -1,9 +1,3 @@
-/**
- * macOS 原生 serve 的開發路徑（#3958）：子行程把平台換成 `darwin`、擋掉 Cordis 的模組解析（`serve-composition.fixture.ts`），
- * 用出貨的 `process-model` 列、不加旗標起 serve，模型換成腳本，登入、跑一輪、SIGTERM 收尾。
- * 要 `NEXUS_COMPOSITION_BIN`（宿主取它旁邊的 `nexus-host`）；沒設就跳過。
- */
-
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';

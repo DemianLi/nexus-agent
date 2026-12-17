@@ -1,8 +1,3 @@
-/**
- * `serve-composition.integration.test.ts` 的子行程：平台換成 `darwin`，擋掉 Cordis（`@nexus/cordis*`、`vendor/` 與
- * `cordis-root`，解析就拋，stderr 寫一行 `[模組圖] 載到 Cordis：…`），照 `serve.ts` 的路叫 `serveMain`。
- */
-
 import { registerHooks } from 'node:module';
 
 const CORDIS = /@nexus\/cordis|\/harness\/vendor\/|\/cordis-root\.(ts|js)$/u;

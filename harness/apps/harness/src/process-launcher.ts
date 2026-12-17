@@ -540,7 +540,6 @@ export interface LaunchContext {
 /** serve 這次怎麼起：{@link ProcessModel} 之外多一種 macOS 原生的開發用路徑，單一組合行程加宿主、不起監督行程。 */
 export type LaunchMode = ProcessModel | 'composition';
 
-/** macOS 原生起 serve 時印的那一行。 */
 export const DEV_ONLY_NOTICE =
   'macOS 原生 serve 只給開發與試用，不能拿來部署：走單一組合行程加宿主（不經 Cordis、不起監督行程），所有對話共用一個行程，沒有每條對話的行程隔離。正式部署用 Docker 映像（docs/operations.md〈在 Docker 裡跑〉）';
 
@@ -693,7 +692,6 @@ export interface CompositionLaunch {
   readonly supervisorBinary?: string;
 }
 
-/** 組合模式下宿主清單 `mcp` 那一列：server 表照疊好的清單、憑證用受管憑證檔。 */
 function compositionHostMcp(
   context: LaunchContext,
   home: string,
