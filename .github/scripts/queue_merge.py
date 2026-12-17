@@ -8,7 +8,6 @@
   2. 最新的判定（作者是 OWNER、MEMBER 或 COLLABORATOR、帶 `verdict:` 行的最新一則留言）是 PASS 或 PASS+NOTES，
      帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。那一則裡 code block 內的 `verdict:`、`patch-id:` 行不算；
      code block 以外一行 `verdict:` 都沒有、或這些行彼此不一致，就退回，不往前讀較舊的判定。
-     code block 只認頂層的 fence：list item 裡開的 fence 一路算到結尾，判定行被吃掉就是退回。
   3. 判定的 NOTES（一到三級、文字是 NOTES（不分大小寫）的標題，到下一個一到三級標題為止；code block 裡的不算，沒關上的 code block 也退回）
      每一條都結案：頂層 `- `、`* `、`+ ` 項目的第一行結尾是 `→ FAIL`、`→ #<卡號>` 或 `不處理：<理由>`；
      PASS 的判定裡不能有 `→ FAIL`。
