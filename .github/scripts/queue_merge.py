@@ -15,7 +15,7 @@
   5. 在 PR 的分支上 dispatch post-merge.yml（完整 CI：ci.yml 全跑加 native agent loop）並等它跑完。期間 PR 關了、head 變了
      或 base 前進了，就取消那一輪並退回；紅了退回，留言附 run 與紅的 job。
   6. 合併前再核一次 1、2、4（gate 不再等；base 的 tip 仍是候選那一個、測試合併 commit 的 tree 仍是跑過的 tree），
-     最後再讀一次 PR 與 `verifier` status，`queue` 標籤還在、status 仍可合且 patch-id 沒變，才
+     再讀一次 `verifier` status，仍可合且 patch-id 沒變；最後讀一次 PR，`queue` 標籤還在，緊接著
      `gh pr merge --squash --match-head-commit <SHA>`。
   7. 合併後核合併 commit 的父親是候選的 base tip、tree 是跑過的 tree。不同（核完到合併之間有人手動合了別的 PR）就整輪失敗、
      在 PR 留言，並對 base dispatch 一次完整 CI，讓實際合進去的樹也跑過。
@@ -309,10 +309,9 @@ class Queue:
             self.check_current(number, pr, recorded)
             self.require_base(base, base_sha)
             self.check_merge_ref(number, base_sha, head, tree)
-            last = self.view(number)
-            self.require_label(last)
             if self.verified_patch_id(number, head) != recorded:
                 raise Returned(f'合併前最後一次讀到的 `verifier` status 換了 patch-id，不是跑過的 {recorded}。要重判。')
+            self.require_label(self.view(number))
             try:
                 self.gh(['pr', 'merge', str(number), '--repo', self.repo, '--squash', '--match-head-commit', head])
             except RuntimeError as error:
