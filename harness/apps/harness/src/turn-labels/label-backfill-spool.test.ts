@@ -2,7 +2,7 @@
  * 補標的交件匣與命令列（#3950）：命令列只交件與等結果，讀日誌、送分類、寫標籤都在 serve 裡；serve 不在時命令列拒絕。
  */
 
-import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { AIMessage } from '@langchain/core/messages';
@@ -25,6 +25,8 @@ import type { TurnLabelWriter } from './turn-label-writer.js';
 
 const { tempDir } = useTempDirs();
 const POLL_MS = 20;
+// 命令列看心跳舊過 `pollMs` 的 5 倍才當 serve 不在：給它寬的那一個，主機忙時交件匣晚一點重寫心跳也不會被誤判。
+const CLI_POLL_MS = 2000;
 
 function threadEvents(times: readonly number[], labeledFirst = false): SessionEvent[] {
   const log = new SessionLog('t');
@@ -175,7 +177,7 @@ describe('交件匣與命令列', () => {
       argv,
       env: { [HARNESS_HOME_ENV]: home },
       printer: { log: (line) => void out.push(line), error: (line) => void err.push(line) },
-      pollMs: POLL_MS,
+      pollMs: CLI_POLL_MS,
     });
     return { code, out, err };
   }
@@ -209,8 +211,10 @@ describe('交件匣與命令列', () => {
     const s = await serve(home);
     await alive(home);
     await s.stop();
-    await writeFile(join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE), String(process.pid));
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS * 6));
+    const file = join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE);
+    await writeFile(file, String(process.pid));
+    const stale = new Date(Date.now() - CLI_POLL_MS * 6);
+    await utimes(file, stale, stale);
     expect((await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02'])).code).toBe(1);
   });
 
@@ -313,7 +317,11 @@ describe('交件匣與命令列', () => {
     while (running === 0 && Date.now() < end) {
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS * 5));
+    // a 還在做的時候交件匣照樣每輪寫心跳：刪掉、等它重寫兩次，就確定 a 做到一半時又輪過，b 也沒被撿。
+    for (let round = 0; round < 2; round += 1) {
+      await unlink(join(dir, BACKFILL_ALIVE_FILE));
+      await alive(home);
+    }
     expect(peak).toBe(1);
     expect((await readdir(dir)).filter((name) => name.startsWith('b.'))).toEqual([
       'b.request.json',
@@ -333,13 +341,16 @@ describe('交件匣與命令列', () => {
   });
 
   it('心跳照 pollMs 重寫', async () => {
+    const interval = vi.spyOn(globalThis, 'setInterval');
     const home = tempDir('nx-backfill-');
-    await serve(home);
-    await alive(home);
+    try {
+      await serve(home);
+      expect(interval.mock.calls.map((call) => call[1])).toEqual([POLL_MS]);
+    } finally {
+      interval.mockRestore();
+    }
     await unlink(join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE));
-    const end = Date.now() + 1000;
     await alive(home);
-    expect(Date.now()).toBeLessThan(end);
   });
 
   it('不給 pollMs 時每 2 秒掃一次', async () => {
