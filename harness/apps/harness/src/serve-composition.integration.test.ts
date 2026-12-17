@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { createWireClient } from '@nexus/wire';
 import type { AiEntry, ConversationState } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -240,7 +241,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
   it('組合行程死了（橋斷）：serve 以 70 或 71 結束，宿主跟著不在', async () => {
     const started = await start();
     const { host, composition } = await pairOf(started);
-    process.kill(composition, 'SIGKILL');
+    signalPid(composition, 'SIGKILL');
     const code = await Promise.race([
       started.exited,
       new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 10_000)),
