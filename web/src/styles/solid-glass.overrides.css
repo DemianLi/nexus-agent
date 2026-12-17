@@ -198,7 +198,7 @@ body {
 }
 
 /*
- * 「看這一輪」（成本分頁跳到觀測分頁的某一輪）：那一組或那一則摘要掛 `data-revealed`（`trace/panel.tsx`，約 3 秒）。
+ * 「看這一輪」（成本分頁跳到觀測分頁的某一輪）時那一組或那一則摘要、點時間線的一段時那一列，掛 `data-revealed` 約 3 秒（`trace/groups.tsx`、`trace/row-flash.ts`）。
  * 用外框不用 ring：摘要那一則本身會被程式聚焦，它 `:focus-visible` 時，上面清 ring 的那條會把高亮一起清掉（#1279 記下、#1280 修）。
  * 寫在 layer 外，`[tabindex='-1']` 不畫外框的那條（base layer）蓋不掉它。
  */

@@ -13,6 +13,8 @@ import type { ViewIndex } from '@/features/trace/slots';
 import { failedTools, headOf, mergeHead, foldResumes } from '@/features/trace/heads';
 import { legacyGroups } from '@/features/trace/legacy';
 import { snapshotPartsOf, callRowOf } from '@/features/trace/calls';
+import { timelineSpans } from '@/features/trace/timeline';
+import type { TimelinePart } from '@/features/trace/timeline';
 
 /** 結構化模式：條目歸進投影的輪與呼叫，再把投影的結構列（呼叫、重試、提醒）照順序插進去。 */
 export function structuredTurns(
@@ -69,6 +71,7 @@ export function structuredTurns(
     rows: TraceRow[];
     head: TurnHead;
     summaryOnly: boolean;
+    parts: TimelinePart[];
   }[] = [];
   view.turns.forEach((turn, t) => {
     // `resume`（核准後續接）併回前一個邏輯輪：同一輪、同一組，編號不加。
@@ -139,18 +142,27 @@ export function structuredTurns(
       ...(elidedTools !== undefined && elidedTools > 0 ? { elidedTools } : {}),
     };
     const summaryOnly = placeholders.has(turn.seq);
+    const part = { turn, firstCall: callBase + skipped + 1 };
     if (merging) {
       previous.rows.push(...rows);
       previous.head = mergeHead(previous.head, head);
       previous.summaryOnly = previous.summaryOnly && summaryOnly;
+      previous.parts.push(part);
     } else {
-      groups.push({ key: `turn-${turn.seq}`, seq: turn.seq, rows, head, summaryOnly });
+      groups.push({
+        key: `turn-${turn.seq}`,
+        seq: turn.seq,
+        rows,
+        head,
+        summaryOnly,
+        parts: [part],
+      });
     }
   });
-  const turns: TraceTurn[] = groups.map(({ summaryOnly, ...group }) => ({
+  const turns: TraceTurn[] = groups.map(({ summaryOnly, parts, ...group }) => ({
     ...group,
     legacy: false,
-    ...(summaryOnly ? { summaryOnly: true as const } : {}),
+    ...(summaryOnly ? { summaryOnly: true as const } : { timeline: timelineSpans(parts) }),
   }));
 
   return {
