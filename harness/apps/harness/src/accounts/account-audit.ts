@@ -39,7 +39,15 @@ export type AccountAuditRecord =
       readonly role: AccountRole;
     } & AccountChangeActor)
   | ({ readonly event: 'account_disable' | 'account_enable' } & AccountChangeActor)
-  | ({ readonly event: 'reset_token_issue'; readonly expiresAt: number } & AccountChangeActor);
+  | ({ readonly event: 'reset_token_issue'; readonly expiresAt: number } & AccountChangeActor)
+  | LogDownloadRecord;
+
+/** 下載一條 thread 的會話日誌（`GET /threads/:id/log`）：哪條、多少位元組、誰。主機擁有者沒有帳號，記 `byHostOwner`。 */
+export type LogDownloadRecord = {
+  readonly event: 'log_download';
+  readonly threadId: string;
+  readonly bytes: number;
+} & ({ readonly by: string; readonly byLoginId: string } | { readonly byHostOwner: true });
 
 /** 管理員動帳號的紀錄：`id` 是被動的帳號，`by`、`byLoginId` 是動手的人與那一次登入。符記的值不記。 */
 export interface AccountChangeActor {

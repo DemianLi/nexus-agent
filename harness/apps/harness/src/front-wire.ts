@@ -65,6 +65,7 @@ const READ_ONLY_KINDS: ReadonlySet<Route['kind']> = new Set([
   'history',
   'subagent-history',
   'trajectory-turn',
+  'events',
   'file-references',
   'attachment',
   'changes-summary',
@@ -602,6 +603,8 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         if (refusal !== undefined) return refusal;
         if (!EMBED_ROUTE_KINDS.has(route.kind)) return new Response('not found', { status: 404 });
       }
+      // 會話日誌下載：要查帳號簿、寫帳號稽核，兩樣都只在前台；權限跟打不打得開不同，所以排在下面那道之前，不轉給對話行程。
+      if (route.kind === 'log') return local.handle(request);
       // 帳號：那條 thread 要是這個帳號的。在 `ensure` 之前擋，不為一條會被拒的 thread 起對話行程；對話行程收到之後照樣再核一次。
       if (principal.kind === 'account') {
         const notYours = await local.accountRefusal(pathname, principal);

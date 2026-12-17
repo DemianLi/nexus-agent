@@ -619,6 +619,13 @@ jobs:
         env:
           NEXUS_E2E_PROCESS_MODEL: per-thread
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+      # 會話日誌下載用 per-thread 再跑一次（#3946）：`/log` 留在前台答（帳號簿與帳號稽核只在前台）、`/events` 轉給對話行程，single 走不到前台那一段。
+      # env 要釘，理由同上。
+      - name: per-thread 跑會話日誌下載
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/thread-log-serve --testTimeout=90000
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
 
   # arm64 的 spawner 只在完整一輪編與測（#1827 D55），不進包、不掛 Release（#1946 issuecomment-6508052433）。
   # 用 GitHub 的 arm64 runner 原生編，不交叉編譯：同一台機器順便在 aarch64 的真核心上跑整合測試。

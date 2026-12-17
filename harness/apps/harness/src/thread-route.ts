@@ -3,6 +3,8 @@ import {
   changesSummaryPath,
   fileReferencesPath,
   sessionReferencesPath,
+  threadEventsPath,
+  threadLogPath,
   trajectoryTurnPath,
   uploadPath,
 } from '@nexus/wire';
@@ -12,7 +14,7 @@ export type ThreadRoute = NonNullable<ReturnType<typeof parsePath>>;
 export type ThreadRouteKind = ThreadRoute['kind'];
 
 /**
- * `/threads/:id/stream`、`/threads/:id/uploads`、`/threads/:id/attachments/:attachmentId`、`/threads/:id/history`、`/threads/:id/subagents/:runId/history`、`/threads/:id/file-references`、`/threads/:id/session-references`、
+ * `/threads/:id/stream`、`/threads/:id/uploads`、`/threads/:id/attachments/:attachmentId`、`/threads/:id/history`、`/threads/:id/subagents/:runId/history`、`/threads/:id/file-references`、`/threads/:id/session-references`、`/threads/:id/events`、`/threads/:id/log`、
  * `/threads/:id/changes/{summary,diff}` 或
  * `/threads/:id/commands/:method`，都不是就 undefined。
  */
@@ -23,6 +25,8 @@ export function parsePath(
   | { readonly kind: 'history'; readonly threadId: string }
   | { readonly kind: 'subagent-history'; readonly threadId: string; readonly runId: string }
   | { readonly kind: 'trajectory-turn'; readonly threadId: string }
+  | { readonly kind: 'events'; readonly threadId: string }
+  | { readonly kind: 'log'; readonly threadId: string }
   | { readonly kind: 'file-references'; readonly threadId: string }
   | { readonly kind: 'session-references'; readonly threadId: string }
   | { readonly kind: 'upload'; readonly threadId: string }
@@ -52,6 +56,12 @@ export function parsePath(
   }
   if (segments.length === 4 && pathname === trajectoryTurnPath(threadId)) {
     return { kind: 'trajectory-turn', threadId };
+  }
+  if (segments.length === 3 && pathname === threadEventsPath(threadId)) {
+    return { kind: 'events', threadId };
+  }
+  if (segments.length === 3 && pathname === threadLogPath(threadId)) {
+    return { kind: 'log', threadId };
   }
   if (segments.length === 3 && pathname === fileReferencesPath(threadId)) {
     return { kind: 'file-references', threadId };

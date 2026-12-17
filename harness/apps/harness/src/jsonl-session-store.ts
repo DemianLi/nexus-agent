@@ -1678,6 +1678,26 @@ async function locateSession(
 }
 
 /**
+ * 一條會話目前那個世代的日誌檔，位元組原樣（{@link readStableSnapshot}）：會話日誌下載（`GET /threads/:id/log`）用。
+ * 檔名是主機上那一份的檔名（帶世代版號），不含目錄。
+ *
+ * @param directory - 會話根（一個專案一格）。
+ * @param id - 已過格式檢查的 thread id。
+ * @returns 沒有這一份就是 `undefined`。
+ * @throws 同 {@link locateSession}；檔在挑定之後不見了也拋。
+ */
+export async function readSessionLogFile(
+  directory: string,
+  id: string,
+  fs: StableReadFileSystem = defaultStableReadFs,
+): Promise<{ readonly fileName: string; readonly bytes: Uint8Array } | undefined> {
+  const site = await locateSession(directory, id, fs);
+  if (site === undefined) return undefined;
+  const { bytes } = await readStableSnapshot(site.logPath, fs);
+  return { fileName: basename(site.logPath), bytes };
+}
+
+/**
  * 會話目錄裡挑中的世代（{@link resolveGeneration}），**header 行記的 id 是別人的就當沒有**：`sessionDirectoryName` 截短過，
  * 短 id 可以刻意取成長 id 截短之後的名字，兩份撞進同一個目錄名。header 行讀不出 id（空檔、不是 JSON）的照樣算這個 id 的，
  * 讀不懂交給 {@link readSite} 報。

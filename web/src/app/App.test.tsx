@@ -63,6 +63,7 @@ import {
   UNWIRED_QUEUE,
   UNWIRED_SESSION_REFERENCES,
   UNWIRED_SUBAGENT,
+  UNWIRED_THREAD_EVENTS,
   UNWIRED_THREAD_LIST,
   UNWIRED_THREAD_SEARCH,
   WITHDRAWN_TEXT,
@@ -603,6 +604,7 @@ describe('對話介面', () => {
       ...UNWIRED_THREAD_SEARCH,
       ...UNWIRED_SESSION_REFERENCES,
       ...UNWIRED_SUBAGENT,
+      ...UNWIRED_THREAD_EVENTS,
       openEvents: async () => {
         throw new Error('下行開不起來：502');
       },
