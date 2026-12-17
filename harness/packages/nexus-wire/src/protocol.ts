@@ -25,6 +25,7 @@ import { paramKeysOf, RPC_PARAM_SCHEMAS } from './rpc-param-schema.js';
 import type { RpcParams, RunStartMode } from './rpc-param-schema.js';
 
 import type { ChannelEvent } from './channel-schema.js';
+import type { ThreadSummary } from './thread-summary-schema.js';
 import type { CustomFrameData } from './custom-frame.js';
 
 // 命令與回饋的詞彙是 core 的型別，這裡只取別名。**只有 `import type`**，`@nexus/core` 只進
@@ -936,36 +937,8 @@ export const DELETED_THREADS_PATH = '/threads/deleted';
  */
 export const EMBED_PATH_PREFIX = '/embed';
 
-/**
- * 列表上的一列。形狀照 dsh 的 `SessionSummary`，少掉的幾格：`origin`（subagent 不列）、
- * `cwd`（只列這台 server 那個目錄的）、`projections`（我們沒有投影快取）、`agentAvailable`（dsh 後來才加，我們沒有
- * 這一格）。多的一格是 `title`：dsh 的清單列把標題放在 `projections` 的 `title` 投影裡；我們把日誌上最後一顆
- * `session/title` 直接放進 `title` 這一格，來源見 `@nexus/core` 的 `SessionTitleSource`。
- */
-export interface ThreadSummary {
-  readonly threadId: string;
-  /** Unix epoch 毫秒：`max(建立時間, 最後一則人打的字的時間)`，同 dsh。 */
-  readonly updatedAt: number;
-  /**
-   * 這台 server 上這條 thread 的 agent 在跑：有一輪在跑或排著要跑，**或停在等人回答**（核准、提問、計劃審核），
-   * 同 dsh 的 `agent/status`（等核准發生在一輪裡面）。按了停止之後停住的那幾件不算。之後的切換走
-   * {@link THREAD_FEED_PATH} 的 {@link ThreadStatusFrame}，兩邊是同一個判準。
-   */
-  readonly running: boolean;
-  /** 還沒有任何一輪，同 dsh 的 `blank`。 */
-  readonly blank: boolean;
-  /**
-   * 這條會話現在的標題：日誌上最後一顆 `session/title` 的文字（latest-wins，來源見 `@nexus/core` 的
-   * `SessionTitleSource`）；一顆都沒有時（例如 18 以前的日誌，或退回標題寫不進去），照退回規則從第一則合格的人話推。**缺席不等於空白**：只有目標排的輪次的 thread 不是空白，但沒有人打過字。
-   */
-  readonly title?: string;
-  /**
-   * 這條是從哪條 thread 分出來的（`thread.fork`，[#1580](https://github.com/DemianLi/nexus-agent/issues/1580)），對到 dsh `SessionSummary.parentSessionId`
-   * （`session-controller/src/list.ts:353-362`）。不是分叉來的不帶。子代理照舊不列，所以這一格只會指向分叉的來源。
-   * 列表照會話 header 的 `parentSession` 填（#1580 刀 2），同 dsh `listFields`。
-   */
-  readonly parentThreadId?: string;
-}
+/** 列表上的一列：宣告與欄位說明在 `thread-summary-schema.ts`。 */
+export type { ThreadSummary } from './thread-summary-schema.js';
 
 /** `GET /threads` 的結果。 */
 export interface ThreadListResult extends Partial<ThreadListSets> {

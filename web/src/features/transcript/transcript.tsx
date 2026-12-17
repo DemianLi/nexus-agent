@@ -116,11 +116,7 @@ import {
 } from '@/features/queue';
 import { pairAnswers } from '@/features/question';
 import { cn } from '@/lib/utils';
-import {
-  reasoningRunning,
-  reasoningSeconds,
-  visibleReasoning,
-} from '@/shared/blocks/reasoning-view';
+import { reasoningRunning, reasoningMs, visibleReasoning } from '@/shared/blocks/reasoning-view';
 
 /**
  * 評分按鈕要的東西（[#278](https://github.com/DemianLi/nexus-agent/issues/278)、
@@ -440,11 +436,7 @@ export function Entry({
   const forkable = fork !== undefined && hasForkButton(entry);
   const reasoningNode =
     reasoning === undefined ? null : reasoningDisplay === 'full' ? (
-      <ReasoningRow
-        text={reasoning}
-        running={reasoningRunning(entry)}
-        seconds={reasoningSeconds(entry)}
-      />
+      <ReasoningRow text={reasoning} running={reasoningRunning(entry)} ms={reasoningMs(entry)} />
     ) : reasoningRunning(entry) ? (
       <ReasoningIndicator />
     ) : null;

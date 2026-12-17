@@ -1527,6 +1527,28 @@ describe('時刻（#1030）', () => {
     });
   });
 
+  it('核准（#3926）：`tool-approved` 的時刻是 approvedAt，續接再到的 `tool-started` 不拿掉；找不到卡的不長東西', () => {
+    at = 0;
+    const approved = (callId: string, timestamp: number) =>
+      timed('tools', { event: 'tool-approved', tool_call_id: callId }, timestamp, ['tools:a']);
+    const state = reduceAll(emptyConversation(), [
+      started('c1', 1000),
+      approved('c1', 4000),
+      started('c1', 4005),
+      finished('c1', 4500),
+      approved('ghost', 4600),
+    ]);
+    expect(only(state, 'tool-c1')).toMatchObject({
+      status: 'done',
+      startedAt: 1000,
+      approvedAt: 4000,
+      settledAt: 4500,
+    });
+    expect(state.entries.some((entry) => entry.id === 'tool-ghost')).toBe(false);
+    const plain = reduceAll(emptyConversation(), [started('c2', 1000), finished('c2', 1200)]);
+    expect(only(plain, 'tool-c2')).not.toHaveProperty('approvedAt');
+  });
+
   it('收過的卡被翻回執行中（判定先到、基座的 `tool-started` 晚到，#297）：settledAt 拿掉，不是留著舊的', () => {
     at = 0;
     const reopened = reduceAll(emptyConversation(), [

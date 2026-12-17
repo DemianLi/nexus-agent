@@ -35,7 +35,8 @@ import { Button } from '@/components/ui/button';
 import { TurnStatus } from '@/components/ui/turn-status';
 import { pendingAsker } from '@/features/approval';
 import { pendingLabel } from '@/features/status/pending-label';
-import { elapsedText, runningTurnStart } from '@/features/status/running-turn';
+import { runningTurnStart } from '@/features/status/running-turn';
+import { elapsedText } from '@/shared/lib/duration';
 import { serverClock } from '@/shared/connection/server-clock';
 import { RECONNECT_ACTION_LABEL } from '@/shared/connection/stream-halted';
 import {

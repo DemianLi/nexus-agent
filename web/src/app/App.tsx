@@ -43,7 +43,12 @@ import {
   resolveSubmitMode,
   runningSendHint,
 } from '@/features/composer';
-import { ContextMeter, SessionUsage, createSubagentUsageLoader } from '@/features/cost';
+import {
+  ContextMeter,
+  SessionUsage,
+  createSubagentUsageLoader,
+  useSessionIdentity,
+} from '@/features/cost';
 import {
   ModelSeat,
   MODEL_SELECT_FAILED,
@@ -745,10 +750,12 @@ function ConversationView({
   const historyReady = conversation.history !== undefined;
   // 上一次的時間（清單那一列的 `updatedAt`，見 `ThreadSummary`）：第一次在清單上找到這一條時記下就不再讀，
   // 在這裡送出一句之後清單的時間就成了剛剛。找不到（清單沒載到、不列這一條）就只畫線。
-  const listedAt =
+  const listedRow =
     directory.listing.kind === 'ok'
-      ? directory.listing.result.items.find((item) => item.threadId === threadId)?.updatedAt
+      ? directory.listing.result.items.find((item) => item.threadId === threadId)
       : undefined;
+  const listedAt = listedRow?.updatedAt;
+  const sessionIdentity = useSessionIdentity(client, threadId, listedRow);
   const [lastActivity, setLastActivity] = useState(listedAt);
   if (lastActivity === undefined && listedAt !== undefined) setLastActivity(listedAt);
   // 伺服器不收這條下行時（thread 數滿了）不畫：跟狀態列的「打不開」矛盾。
@@ -827,6 +834,8 @@ function ConversationView({
           <SessionUsage
             tokenUsage={tokenUsageOf(conversation.state.projections)}
             sessionStats={sessionStatsOf(conversation.state.projections)}
+            identity={sessionIdentity.identity}
+            onOpen={sessionIdentity.fill}
           />
           {adminEntry}
           <ThemeToggle className="size-11 rounded-md lg:size-9" />

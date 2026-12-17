@@ -124,7 +124,7 @@ describe('觀測分頁：每輪的執行時間線', () => {
     await act(async () => {});
     const timeline = screen.getByTestId('trace-timeline');
     expect(within(timeline).getByRole('group').getAttribute('aria-label')).toBe(
-      '第 1 輪的執行時間線：1 次模型呼叫、3 個工具、1 次核准等待，最久的工具是 ls（1.0 秒）',
+      '第 1 輪的執行時間線：1 次模型呼叫、3 個工具、1 次核准等待，最久的工具是 ls（1 秒）',
     );
   });
 
@@ -420,8 +420,8 @@ describe('觀測分頁：會話總覽', () => {
     expect(fields()).toEqual([
       ['turns', '3'],
       ['calls', '11 次'],
-      ['modelMs', '48.2 秒'],
-      ['toolMs', '7.3 秒'],
+      ['modelMs', '48 秒'],
+      ['toolMs', '7 秒'],
       ['toolCalls', '6 次'],
       ['waitMs', '0 ms'],
     ]);
