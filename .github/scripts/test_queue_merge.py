@@ -314,7 +314,7 @@ class Returns(unittest.TestCase):
 
 
 class Withdrawn(unittest.TestCase):
-    """#4122 A1：等的期間拿掉 `queue` 標籤代表撤回排隊。"""
+    """等的期間拿掉 `queue` 標籤代表撤回排隊。"""
 
     def assert_withdrawn(self, gh: FakeGh) -> None:
         result = make(gh).process(7)

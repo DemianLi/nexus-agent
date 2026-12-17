@@ -19,8 +19,8 @@
      最後再讀一次 PR：還開著、`queue` 標籤還在，然後 `gh pr merge --squash --match-head-commit <SHA>`。
   8. 合併後核合併 commit 的父親是候選的 base tip、tree 是跑過的 tree。不同（核完到合併之間有人手動合了別的 PR）就整輪失敗、
      在 PR 留言，並對 base dispatch 一次完整 CI，讓實際合進去的樹也跑過。
-核對與合併途中 gh 失敗也一樣拿掉標籤並留言。
-第 7 項讀到 `queue` 標籤已經被拿掉，當成撤回排隊：不合、只留言寫原因（標籤已經不在，不再拿一次），記為 withdrawn，不算失敗。退回本身失敗就記為 failed，繼續下一張，整輪以非零結束。
+核對與合併途中 gh 失敗也一樣拿掉標籤並留言。退回本身失敗就記為 failed，繼續下一張，整輪以非零結束。
+例外是第 7 項讀到 `queue` 標籤已經被拿掉：當成撤回排隊，不合、只留言寫原因（標籤已經不在，不再拿一次），記為 withdrawn，不算失敗。
 列不出排隊的 PR 時沒有對象可以退回，整輪失敗並在輸出寫明原因。
 合併後第 8 項核過，才對 base dispatch develop-cache.yml（存給 PR 輕模式讀的快取、收完整 CI 那一輪的耗時）：GITHUB_TOKEN 做的合併不會觸發 push 事件。
 
