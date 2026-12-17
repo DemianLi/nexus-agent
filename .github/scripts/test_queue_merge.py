@@ -421,6 +421,10 @@ class Parsing(unittest.TestCase):
         body = f'verdict: PASS\n```text\npatch-id: {PID}\n```'
         self.assertEqual(verdict_of([{'body': body, 'authorAssociation': 'OWNER'}]), ('PASS', None))
 
+    def test_a_tilde_fence_info_string_may_contain_backticks(self) -> None:
+        body = f'verdict: PASS\npatch-id: {PID}\n~~~ `x`\npatch-id: {OTHER_PID}\n~~~'
+        self.assertEqual(verdict_of([{'body': body, 'authorAssociation': 'OWNER'}]), ('PASS', PID))
+
     def test_verdict_after_an_unclosed_fence_is_not_read(self) -> None:
         body = f'```\nverdict: PASS\npatch-id: {OTHER_PID}'
         with self.assertRaisesRegex(Returned, '都在 code block 裡'):
