@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -52,6 +52,7 @@ interface Started {
   readonly child: ChildProcess;
   readonly home: string;
   readonly dir: string;
+  readonly tmp: string;
   log(): string;
   readonly exited: Promise<number | null>;
 }
@@ -82,6 +83,8 @@ async function start(
       : composition;
   const home = join(dir, 'home', 'harness-home');
   await mkdir(home, { recursive: true, mode: 0o700 });
+  const tmp = await mkdtemp(join(tmpdir(), 'ns-'));
+  temps.trackTemp(tmp);
   const port = await freePort();
   const child = spawn(
     process.execPath,
@@ -94,7 +97,7 @@ async function start(
         NEXUS_AGENT_HOME: home,
         ...(options.withoutCompositionEnv !== true && { NEXUS_COMPOSITION_BIN: binary }),
         NEXUS_HOST_BIN: join(dirname(COMPOSITION ?? ''), 'nexus-host'),
-        ...(process.env.TMPDIR !== undefined && { TMPDIR: process.env.TMPDIR }),
+        TMPDIR: tmp,
         ...(process.env.TSX_TSCONFIG_PATH !== undefined && {
           TSX_TSCONFIG_PATH: process.env.TSX_TSCONFIG_PATH,
         }),
@@ -107,7 +110,7 @@ async function start(
   child.stdout?.on('data', (chunk: Buffer) => (log += chunk.toString('utf8')));
   child.stderr?.on('data', (chunk: Buffer) => (log += chunk.toString('utf8')));
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  return { child, home, dir, log: () => log, exited };
+  return { child, home, dir, tmp, log: () => log, exited };
 }
 
 async function urlOf(started: Started): Promise<string> {
@@ -159,6 +162,37 @@ function pidsOf(pattern: string, parent?: number): number[] {
 const parentOf = (pid: number): number =>
   Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).trim());
 
+const argsOf = (pid: number): string =>
+  execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).trim();
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function gone(pid: number): Promise<boolean> {
+  const deadline = Date.now() + 5_000;
+  while (alive(pid)) {
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+}
+
+async function pairOf(started: Started): Promise<{ host: number; composition: number }> {
+  await turnIn(started, 'thread-p');
+  const serve = started.child.pid!;
+  const [host] = pidsOf('nexus-host', serve);
+  const [composition] = pidsOf('nexus-composition', serve);
+  expect(host).toBeDefined();
+  expect(composition).toBeDefined();
+  return { host: host!, composition: composition! };
+}
+
 const replies = (state: ConversationState): string[] =>
   state.entries
     .filter((entry): entry is AiEntry => entry.kind === 'ai' && !entry.streaming)
@@ -186,6 +220,33 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
 
     started.child.kill('SIGTERM');
     expect(await started.exited).toBe(0);
+  }, 180_000);
+
+  it('SIGTERM 收尾連一對一起收：結束時組合行程與宿主都不在，一對的暫存目錄清掉', async () => {
+    const started = await start();
+    const { host, composition } = await pairOf(started);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    expect(dirname(pairDir!)).toBe(started.tmp);
+    expect(existsSync(pairDir!)).toBe(true);
+
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(alive(composition)).toBe(false);
+    expect(alive(host)).toBe(false);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('組合行程死了（橋斷）：serve 以 70 或 71 結束，宿主跟著不在', async () => {
+    const started = await start();
+    const { host, composition } = await pairOf(started);
+    process.kill(composition, 'SIGKILL');
+    const code = await Promise.race([
+      started.exited,
+      new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 10_000)),
+    ]);
+    expect([70, 71]).toContain(code);
+    expect(await gone(host)).toBe(true);
   }, 180_000);
 
   it('擋法抓得到 Cordis：同一個子行程明講 --process-model single 就起不來', async () => {
