@@ -4753,14 +4753,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     return json(response);
   }
 
-  /**
-   * `GET /threads/:id/trajectory/turn?seq=|messageId=[&runId=]`：
-   * 軌跡某個邏輯輪的細節，契約見 `trajectoryTurnPath`。**這裡只負責找到日誌與單元、把錨點交下去、把結果與失敗翻成封包**；
-   * 折疊本身是軌跡投影單元的 `detail`（同一個 `apply`），所以 host 不依賴軌跡插件，沒掛它就是 `not_supported`。
-   *
-   * **經 `threadFor`，同 `handleHistory`**：要的是這條 thread 組裝裡的投影單元，web 看觀測分頁之前這條 thread 已經建起來了。
-   * 日誌的來源跟歷史頁同一套：root 讀記憶體裡那份（含 seed 與還沒落盤的）；子代理先讀 live 的，沒有就冷讀落盤的。
-   */
   /** `GET /threads/:id/events?from=&limit=`：日誌上 `seq` 從 `from` 起的事件，原樣，不經投影單元。 */
   async function handleThreadEvents(
     threadId: string,
@@ -4848,6 +4840,14 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     });
   }
 
+  /**
+   * `GET /threads/:id/trajectory/turn?seq=|messageId=[&runId=]`：
+   * 軌跡某個邏輯輪的細節，契約見 `trajectoryTurnPath`。**這裡只負責找到日誌與單元、把錨點交下去、把結果與失敗翻成封包**；
+   * 折疊本身是軌跡投影單元的 `detail`（同一個 `apply`），所以 host 不依賴軌跡插件，沒掛它就是 `not_supported`。
+   *
+   * **經 `threadFor`，同 `handleHistory`**：要的是這條 thread 組裝裡的投影單元，web 看觀測分頁之前這條 thread 已經建起來了。
+   * 日誌的來源跟歷史頁同一套：root 讀記憶體裡那份（含 seed 與還沒落盤的）；子代理先讀 live 的，沒有就冷讀落盤的。
+   */
   async function handleTrajectoryTurn(
     threadId: string,
     search: URLSearchParams,

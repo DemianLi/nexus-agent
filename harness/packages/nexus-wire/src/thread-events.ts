@@ -55,7 +55,10 @@ function declarePage(object: typeof z.strictObject) {
 
 /** `/events` 成功時的 `result`，嚴格那份：harness 與向量用。 */
 export const ThreadEventsPageSchema = declarePage(z.strictObject);
-/** 寬鬆那份：信封外多的欄位剝掉，`data` 不動。 */
+/**
+ * 寬鬆那份：信封外多的欄位剝掉，`data` 不動。`z.object` 與 `z.strictObject` 簽名相同、只差多欄位怎麼處理，
+ * 轉型只為讓 `declarePage` 一份宣告兩種都用；兩份推出來的型別一樣。
+ */
 const LooseThreadEventsPageSchema = declarePage(z.object as unknown as typeof z.strictObject);
 
 export type ThreadEventsPage = z.infer<typeof ThreadEventsPageSchema>;

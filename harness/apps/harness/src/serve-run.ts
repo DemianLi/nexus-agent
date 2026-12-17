@@ -1942,7 +1942,7 @@ async function startServer(
     }),
     storedAccess: (threadId: string) =>
       storedAccessOf(threadId, (id) => coldSessionHeader(id).catch(noteRefusedLog(id))),
-    // 會話日誌下載：帳號簿與帳號稽核都在前台。稽核檔在下面的 try 裡才打開，所以用時才取；沒打開就拋，那一次不送。
+    // 會話日誌下載：帳號簿與帳號稽核都在前台。稽核檔比 handler 晚打開，所以用時才取 `accountAudit`；沒打開就拋，那一次不送。
     ...(listening.kind === 'front' &&
       localSessionStore !== undefined && {
         threadLog: {
