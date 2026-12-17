@@ -377,6 +377,29 @@ class Withdrawn(unittest.TestCase):
         self.assertEqual(len(pulls), 2, '標籤要在第二次核測試合併 commit 時拿掉')
         self.assertEqual(gh.ran('pr', 'merge'), [])
 
+    def test_label_removed_while_the_status_is_read_the_last_time_is_not_merged(self) -> None:
+        for suffix in ('/pulls/7/commits', '/statuses', '/permission'):
+            with self.subTest(suffix):
+                def reads(gh: FakeGh) -> int:
+                    return len([c for c in gh.calls if c[0] == 'api' and c[1].split('?')[0].endswith(suffix)])
+
+                clean = FakeGh()
+                self.assertEqual(make(clean).process(7), 'merged')
+                last = reads(clean)
+                gh = FakeGh()
+
+                def call(args: list[str]) -> str:
+                    out = gh(args)
+                    if reads(gh) == last:
+                        gh.pr['labels'] = []
+                    return out
+
+                queue = make(gh)
+                queue.gh = call
+                result = queue.process(7)
+                self.assertTrue(result.startswith('withdrawn'), result)
+                self.assertEqual(gh.ran('pr', 'merge'), [])
+
     def test_a_verdict_posted_while_the_test_merge_is_rechecked_is_read_before_the_merge(self) -> None:
         for newest, needle in ((status('FAIL'), '是 failure'), (status('PASS', OTHER_PID), '換了 patch-id')):
             with self.subTest(needle):
