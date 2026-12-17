@@ -1007,6 +1007,15 @@ class SandboxSpawner(unittest.TestCase):
         )
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 
+    def test_runs_thread_log_download_under_per_thread(self) -> None:
+        """會話日誌下載在 per-thread 下再跑一次（#3946）：`/log` 由前台答，env 沒設時照 single 跑、照樣綠，所以 env 要釘。"""
+        step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑會話日誌下載')
+        self.assertEqual(
+            step['run'],
+            'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/thread-log-serve --testTimeout=90000',
+        )
+        self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+
     def test_runs_startup_config_errors_under_per_thread(self) -> None:
         """設定錯在 per-thread 下也要起不來（#3851）：env 沒設時照 single 跑、照樣綠，所以 env 要釘；`-t` 對到的支數也釘，改名後不會靜靜變少。"""
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑設定錯起不來')

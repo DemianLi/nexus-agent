@@ -61,7 +61,15 @@ export type AccountAuditRecord =
       readonly dryRun: boolean;
       readonly threads: number;
       readonly requests: number;
-    };
+    }
+  | LogDownloadRecord;
+
+/** 下載一條 thread 的會話日誌（`GET /threads/:id/log`）：哪條、多少位元組、誰。主機擁有者沒有帳號，記 `byHostOwner`。 */
+export type LogDownloadRecord = {
+  readonly event: 'log_download';
+  readonly threadId: string;
+  readonly bytes: number;
+} & ({ readonly by: string; readonly byLoginId: string } | { readonly byHostOwner: true });
 
 /**
  * 每輪標籤的寫入（#3950）是誰做的：`by`、`byLoginId` 同 {@link AccountChangeActor}，只是沒有被動的帳號。

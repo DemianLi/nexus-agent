@@ -73,7 +73,7 @@ import { createSkillCatalog } from './skill-catalog-wire.js';
 import type { ServerLog } from './server-log.js';
 import { turnFailedFields, turnFailedMessage } from './turn-failed-log.js';
 import { formatConversationRestore, restoreConversation } from './conversation-restore.js';
-import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
+import { openJsonlSessionStore, projectKey, readSessionLogFile } from './jsonl-session-store.js';
 import { createCompositionApprovalJudge } from './composition-approval.js';
 import { createCompositionSessionStore, type SessionLogLink } from './composition-session-store.js';
 import { createColdChildStore } from './background-cold.js';
@@ -111,7 +111,7 @@ import { ACCOUNTS_FILE } from './accounts/account-file.js';
 import { createAccountRoutes, isAccountAuthPath } from './accounts/account-routes.js';
 import type { AccountRoutes } from './accounts/account-routes.js';
 import { ACCOUNT_AUDIT_FILE, openAccountAudit } from './accounts/account-audit.js';
-import type { AccountAudit } from './accounts/account-audit.js';
+import type { AccountAudit, LogDownloadRecord } from './accounts/account-audit.js';
 import { AccountStore } from './accounts/account-store.js';
 import { LoginRateLimit } from './accounts/login-rate-limit.js';
 import { LoginSessions } from './accounts/login-sessions.js';
@@ -1975,6 +1975,18 @@ async function startServer(
     }),
     storedAccess: (threadId: string) =>
       storedAccessOf(threadId, (id) => coldSessionHeader(id).catch(noteRefusedLog(id))),
+    // 會話日誌下載：帳號簿與帳號稽核都在前台。稽核檔比 handler 晚打開，所以用時才取 `accountAudit`；沒打開就拋，那一次不送。
+    ...(listening.kind === 'front' &&
+      localSessionStore !== undefined && {
+        threadLog: {
+          accountRole: (accountId: string) => listening.accounts.store.get(accountId)?.role,
+          read: (threadId: string) => readSessionLogFile(localSessionStore.directory, threadId),
+          recordDownload: async (record: LogDownloadRecord) => {
+            if (accountAudit === undefined) throw new Error('帳號稽核紀錄沒打開');
+            await accountAudit.record(record);
+          },
+        },
+      }),
     // 一個 thread 一個 agent——各自的 state（langgraph 存在 checkpointer，native 在 agent 的行程內快取）、各自的虛擬檔案系統。
     createAgent: async (
       threadId: string,

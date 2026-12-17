@@ -1,0 +1,70 @@
+{
+  "description": "GET /threads/:id/events 成功回應的 result 的共用樣本：TS 的 thread-events.ts 宣告（thread-events.test.ts）與 harness 的 handler 測試共用。valid 的每一筆照嚴格宣告整顆收，invalid 的每一筆整顆不收。事件的 data 是日誌上的原樣，宣告不看它的形狀。",
+  "valid": [
+    {
+      "name": "一頁兩筆，後面還有",
+      "result": {
+        "events": [
+          { "type": "turn/start", "seq": 3, "time": 1765900000000, "data": { "turn": 1 } },
+          {
+            "type": "request/header",
+            "seq": 4,
+            "time": 1765900000001,
+            "data": { "config": { "model": "m", "extra": {} } },
+            "ignorable": true
+          }
+        ],
+        "next": 5
+      }
+    },
+    {
+      "name": "讀到日誌尾",
+      "result": {
+        "events": [{ "type": "turn/end", "seq": 9, "time": 1765900000009, "data": null }],
+        "next": null
+      }
+    },
+    {
+      "name": "範圍裡沒有事件",
+      "result": { "events": [], "next": null }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "缺 next",
+      "result": { "events": [] }
+    },
+    {
+      "name": "seq 不是整數",
+      "result": {
+        "events": [{ "type": "turn/start", "seq": 1.5, "time": 1, "data": {} }],
+        "next": null
+      }
+    },
+    {
+      "name": "seq 是負數",
+      "result": {
+        "events": [{ "type": "turn/start", "seq": -1, "time": 1, "data": {} }],
+        "next": null
+      }
+    },
+    {
+      "name": "ignorable 寫成 false（日誌只寫 true 或不寫）",
+      "result": {
+        "events": [{ "type": "turn/start", "seq": 1, "time": 1, "data": {}, "ignorable": false }],
+        "next": null
+      }
+    },
+    {
+      "name": "事件多了日誌沒有的欄位",
+      "result": {
+        "events": [{ "type": "turn/start", "seq": 1, "time": 1, "data": {}, "turn": 1 }],
+        "next": null
+      }
+    },
+    {
+      "name": "缺 type",
+      "result": { "events": [{ "seq": 1, "time": 1, "data": {} }], "next": null }
+    }
+  ]
+}

@@ -1326,3 +1326,97 @@ describe('前台把每輪標籤的更正與補標交給對話行程（#3950）',
     });
   });
 });
+
+describe('createFrontWireHandler 的會話日誌下載與原始事件（#3946）', () => {
+  const BUYER: AccountPrincipal = {
+    kind: 'account',
+    accountId: 'buyer',
+    role: 'buyer-admin',
+    loginId: 'login-buyer',
+  };
+
+  function accountFront(socket: string, ensured: string[], modes: string[]) {
+    const refusals: string[] = [];
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    const local = {
+      admit: () => undefined,
+      embedRefusal: async () => undefined,
+      // 買方管理員打不開這條（不是他開的）：打不打得開那一道一律拒
+      accountRefusal: async (pathname: string) => {
+        refusals.push(pathname);
+        return Response.json({ type: 'error', error: THREAD_NOT_OWNED, message: '不是你的' });
+      },
+      handle: async () => new Response('local', { status: 418 }),
+      close: async () => {},
+      stopAdmission: () => {},
+    } as unknown as IdleSweepingWireHandler;
+    const handler = createFrontWireHandler({
+      local,
+      supervisor: supervisorAnswering(socket, ensured, modes),
+      forwarder,
+      auth: { authenticate: () => BUYER },
+    });
+    return { handler, refusals };
+  }
+
+  it('/log 留在前台本地答，排在打不打得開那一道之前，不為它起對話行程', async () => {
+    const upstream = await conversation((_request, response) => response.end('{}'));
+    const ensured: string[] = [];
+    const { handler, refusals } = accountFront(upstream.socket, ensured, []);
+    const response = await handler.handle(
+      new Request('http://nexus.test/threads/t1/log', {
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    expect(response.status).toBe(418);
+    expect(refusals).toEqual([]);
+    expect(ensured).toEqual([]);
+    expect(upstream.seen).toEqual([]);
+  });
+
+  it('嵌入路由打 /log：404，不到本地那支', async () => {
+    const upstream = await conversation((_request, response) => response.end('{}'));
+    const ensured: string[] = [];
+    const { handler } = front(upstream.socket, () => ({ ok: true, principal: ALICE }), ensured);
+    const response = await handler.handle(
+      new Request('http://nexus.test/embed/threads/t1/log', {
+        headers: { cookie: 'nexus_embed=x' },
+      }),
+    );
+    expect(response.status).toBe(404);
+    expect(ensured).toEqual([]);
+  });
+
+  it('/events 過打不打得開那一道；過了用 read-only 轉給對話行程', async () => {
+    const upstream = await conversation((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ type: 'success', result: { events: [], next: null } }));
+    });
+    const ensured: string[] = [];
+    const modes: string[] = [];
+    const { handler, refusals } = accountFront(upstream.socket, ensured, modes);
+    const refused = await handler.handle(
+      new Request('http://nexus.test/threads/t1/events?from=0', {
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    expect(((await refused.json()) as { error: string }).error).toBe(THREAD_NOT_OWNED);
+    expect(refusals).toEqual(['/threads/t1/events']);
+    expect(ensured).toEqual([]);
+
+    const { handler: plain, modes: plainModes } = front(
+      upstream.socket,
+      () => ({ ok: true, principal: ALICE }),
+      ensured,
+    );
+    const forwarded = await plain.handle(
+      new Request('http://nexus.test/threads/t1/events?from=0', {
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    expect(forwarded.status).toBe(200);
+    expect(ensured).toEqual(['t1']);
+    expect(plainModes).toEqual(['read-only']);
+  });
+});

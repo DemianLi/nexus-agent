@@ -413,7 +413,9 @@ export type {
   SessionReferenceListOutcome,
   SlashListOutcome,
   SlashRunOutcome,
+  ThreadEventsOutcome,
   ThreadHistoryOutcome,
+  ThreadLogDownload,
   TrajectoryTurnOutcome,
   ThreadListOutcome,
   ThreadSearchOutcome,
@@ -462,6 +464,21 @@ export {
   TRAJECTORY_VERSION,
   turnEndKindOf,
 } from './trajectory.js';
+export type {
+  ThreadEventsPage,
+  ThreadEventsQuery,
+  ThreadEventsResponse,
+  ThreadRawEvent,
+} from './thread-events.js';
+export {
+  THREAD_EVENTS_PAGE_MAX,
+  THREAD_LOG_MEDIA_TYPE,
+  ThreadEventsPageSchema,
+  readThreadEventsPage,
+  threadEventsPath,
+  threadLogFileName,
+  threadLogPath,
+} from './thread-events.js';
 export type {
   TokenMeterEarlier,
   TokenMeterEnd,
