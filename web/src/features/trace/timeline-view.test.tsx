@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { OVERVIEW_COST_LABEL, OverviewView } from '@/features/trace/overview-view';
@@ -133,7 +133,8 @@ describe('TurnTimeline：畫法', () => {
       ],
     });
     const hatched = (element: HTMLElement) => element.style.backgroundImage.includes('repeating');
-    expect(['ok', 'err', 'stop', 'bad', 'fine'].map((key) => hatched(button(key)))).toEqual([
+    const bar = (key: string) => within(button(key)).getByTestId('trace-timeline-bar');
+    expect(['ok', 'err', 'stop', 'bad', 'fine'].map((key) => hatched(bar(key)))).toEqual([
       false,
       true,
       true,
