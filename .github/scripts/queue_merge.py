@@ -88,7 +88,6 @@ def patch_id_cli(repo: str, number: int) -> str | None:
 
 
 def unfenced(body: str) -> tuple[list[str], str | None]:
-    """code block 以外的行，與最後沒關上的那個 fence（沒有就是 None）；沒關上的 code block 一路算到結尾。"""
     lines: list[str] = []
     fence: str | None = None
     for line in body.splitlines():
