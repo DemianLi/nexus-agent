@@ -35,7 +35,7 @@ import re
 import subprocess
 import sys
 import time
-from typing import Callable
+from typing import Callable, NamedTuple
 
 LABEL = 'queue'
 BASE = 'develop'
@@ -87,7 +87,12 @@ def patch_id_cli(repo: str, number: int) -> str | None:
     return out.stdout.split()[0] if out.returncode == 0 and out.stdout.split() else None
 
 
-def unfenced(body: str) -> tuple[list[str], str | None]:
+class Unfenced(NamedTuple):
+    lines: list[str]
+    open_fence: str | None
+
+
+def unfenced(body: str) -> Unfenced:
     lines: list[str] = []
     fence: str | None = None
     for line in body.splitlines():
@@ -100,11 +105,11 @@ def unfenced(body: str) -> tuple[list[str], str | None]:
             fence = found.group(1)
             continue
         lines.append(line)
-    return lines, fence
+    return Unfenced(lines, fence)
 
 
 def machine_text(comment: dict) -> str:
-    return '\n'.join(unfenced(comment.get('body', ''))[0])
+    return '\n'.join(unfenced(comment.get('body', '')).lines)
 
 
 def verdict_comment(comments: list[dict]) -> dict | None:
