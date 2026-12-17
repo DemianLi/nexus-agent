@@ -101,6 +101,11 @@ export interface CliPair {
   readonly hostBridge: HostBridge;
   /** 關 stdin、等組合行程收完；超時 SIGKILL。叫幾次都一樣。叫過之後橋斷不再呼叫 `log`、`exit`。 */
   close(): Promise<void>;
+  /**
+   * 同步的最後一道，給行程結束（`process` 的 `exit`）時用：`close` 沒收完、橋也沒斷過，就對還在的組合行程送 SIGKILL、刪暫存目錄，回 `true`；
+   * 宿主不殺，等它讀到 stdin 的 EOF 自己收（殺了它，它起的 MCP server 會留下來）。已經收完或橋斷過回 `false`、什麼都不做。
+   */
+  kill(): boolean;
 }
 
 /**
@@ -262,6 +267,7 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   const send = (command: ConversationCommand): void => {
     child.stdin.write(frame(encodeConversationCommand(command)));
   };
+  let settled = false;
   const stop = async (): Promise<void> => {
     child.stdin.end();
     const compositionTimer = setTimeout(() => child.kill('SIGKILL'), stopMs);
@@ -278,6 +284,7 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
       clearTimeout(hostTimer);
       rmSync(dir, { recursive: true, force: true });
     }
+    settled = true;
   };
   const diagnose = (): string => {
     const hostText = host.stderr.join('').trim();
@@ -337,6 +344,7 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
       mcp,
       log: quiet(log),
       exit: quiet((code) => {
+        settled = true;
         rmSync(dir, { recursive: true, force: true });
         return options.exit(code);
       }),
@@ -351,6 +359,12 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   }
   return {
     close: () => (closing ??= stop()),
+    kill: () => {
+      if (settled) return false;
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      rmSync(dir, { recursive: true, force: true });
+      return true;
+    },
     sessionLog,
     hostBridge: mcp.bridge(ABSENT_HOST_BRIDGE),
   };

@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
 import { DEV_ONLY_NOTICE } from './process-launcher.js';
+import { PAIR_KILLED_ON_EXIT } from './serve-composition.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -26,8 +27,12 @@ const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//u;
 const CORDIS_LOADED = '[模組圖] 載到 Cordis';
 
 const children: ChildProcess[] = [];
+const strays: number[] = [];
 
 afterEach(async () => {
+  for (const pid of strays.splice(0)) {
+    if (alive(pid)) signalPid(pid, 'SIGKILL');
+  }
   for (const child of children.splice(0)) {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill('SIGKILL');
@@ -233,12 +238,13 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
 
     started.child.kill('SIGTERM');
     expect(await started.exited).toBe(0);
+    expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
     expect(alive(composition)).toBe(false);
     expect(alive(host)).toBe(false);
     expect(existsSync(pairDir!)).toBe(false);
   }, 180_000);
 
-  it('組合行程死了（橋斷）：serve 以 70 或 71 結束，宿主跟著不在', async () => {
+  it('組合行程死了（橋斷）：serve 以葉子給的 70 結束，宿主跟著不在', async () => {
     const started = await start();
     const { host, composition } = await pairOf(started);
     signalPid(composition, 'SIGKILL');
@@ -246,8 +252,38 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
       started.exited,
       new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 10_000)),
     ]);
-    expect([70, 71]).toContain(code);
+    expect(code).toBe(70);
+    expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
     expect(await gone(host)).toBe(true);
+  }, 180_000);
+
+  it('收尾時 serve 自己收失敗（SIGTERM 與組合行程死掉同時）：照樣收一對，宿主不在、暫存目錄清掉', async () => {
+    const started = await start();
+    const { host, composition } = await pairOf(started);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    started.child.kill('SIGTERM');
+    signalPid(composition, 'SIGKILL');
+    expect(await started.exited).toBe(1);
+    expect(started.log()).toContain('flush');
+    expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
+    expect(await gone(host)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('組合行程卡住時 SIGTERM：serve 逾時強制結束，組合行程與宿主不留、暫存目錄清掉', async () => {
+    const started = await start();
+    const { host, composition } = await pairOf(started);
+    strays.push(composition, host);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    signalPid(composition, 'SIGSTOP');
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(started.log()).toContain(PAIR_KILLED_ON_EXIT);
+    expect(await gone(composition)).toBe(true);
+    expect(await gone(host)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
   }, 180_000);
 
   it('擋法抓得到 Cordis：同一個子行程明講 --process-model single 就起不來', async () => {

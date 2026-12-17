@@ -5,6 +5,7 @@
  * @module
  */
 
+import { writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { ABSENT_HOST_BRIDGE } from '@nexus/host-bridge';
@@ -22,6 +23,10 @@ import type { RunningServe, ServeInvocation } from './serve-run.js';
 export const SERVE_THREAD_LABEL = 'serve';
 
 const PAIR_EXIT_CLOSE_MS = 5_000;
+
+/** serve 結束時一對還沒收完（收尾逾時強制結束這類），當場收掉時印的那一行。 */
+export const PAIR_KILLED_ON_EXIT =
+  '[組合行程] serve 結束時一對還沒收完，當場 SIGKILL 組合行程、刪掉暫存目錄';
 
 export interface ServeCompositionInput {
   readonly argv: readonly string[];
@@ -114,6 +119,9 @@ export async function startServeComposition(
       { cause: error },
     );
   }
+  process.once('exit', () => {
+    if (pair.kill()) writeSync(2, `${PAIR_KILLED_ON_EXIT}\n`);
+  });
   return {
     ...running,
     close: async (options) => {
