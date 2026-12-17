@@ -164,7 +164,7 @@ function TurnTimelineView({ spans, number, time, endTime, running, onSpan }: Tur
             <span aria-hidden className="text-muted-foreground w-20 shrink-0 truncate text-tip">
               {lane.label}
             </span>
-            <div className="bg-muted relative h-5 min-w-0 flex-1 rounded-sm">
+            <div className="bg-muted @container relative h-6 min-w-0 flex-1 rounded-sm">
               {lane.spans.map((span) => {
                 const at = placed.get(span.key);
                 if (at === undefined) return null;
@@ -184,15 +184,10 @@ function TurnTimelineView({ spans, number, time, endTime, running, onSpan }: Tur
                     data-open={at.open ? '' : undefined}
                     data-dimmed={active !== undefined && active !== span.key ? '' : undefined}
                     className={cn(
-                      'absolute inset-y-0.5 rounded-sm focus-visible:-outline-offset-2',
-                      SPAN_CLASS[span.kind],
+                      'absolute inset-y-0 min-w-6 rounded-sm focus-visible:-outline-offset-2',
                       active !== undefined && active !== span.key && 'opacity-30',
                     )}
-                    style={{
-                      left: `${at.left * 100}%`,
-                      width: `max(${at.width * 100}%, 2px)`,
-                      ...(HATCHED.has(span.kind) ? HATCH : {}),
-                    }}
+                    style={{ left: `${at.left * 100}%`, width: `${at.width * 100}%` }}
                     onClick={() => {
                       setCurrent(span.key);
                       onSpan(span);
@@ -205,7 +200,17 @@ function TurnTimelineView({ spans, number, time, endTime, running, onSpan }: Tur
                       setCurrent(span.key);
                     }}
                     onBlur={() => setActive(undefined)}
-                  />
+                  >
+                    <span
+                      aria-hidden
+                      data-testid="trace-timeline-bar"
+                      className={cn('absolute inset-y-1 left-0 rounded-sm', SPAN_CLASS[span.kind])}
+                      style={{
+                        width: `max(${at.width * 100}cqw, 2px)`,
+                        ...(HATCHED.has(span.kind) ? HATCH : {}),
+                      }}
+                    />
+                  </button>
                 );
               })}
             </div>
