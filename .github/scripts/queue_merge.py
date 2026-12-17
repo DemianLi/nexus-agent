@@ -5,23 +5,24 @@
 
 每張 PR 依序核對，任何一項不過就拿掉標籤、在 PR 上留言說原因，交回 engineer：
   1. 沒有落後 base。不自己同步。
-  2. 最新的判定（作者是 OWNER、MEMBER 或 COLLABORATOR、帶 `verdict:` 行的最新一則留言）是 PASS 或 PASS+NOTES，
-     帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。
-  3. 判定的 NOTES（一到三級、文字是 NOTES（不分大小寫）的標題，到下一個一到三級標題為止；code block 裡的不算，沒關上的 code block 也退回）
-     每一條都結案：頂層 `- `、`* `、`+ ` 項目的第一行結尾是 `→ FAIL`、`→ #<卡號>` 或 `不處理：<理由>`；
-     PASS 的判定裡不能有 `→ FAIL`。
-  4. `gate` 綠（SUCCESS，或 plan 成功時的 SKIPPED）。等的時候 head 變了也退回。
-  5. 候選：PR 不落後 base，所以「base 的 tip 加上 PR 的 squash」那棵樹就是 PR head 的樹。記下 base 的 tip、head 與 head 的 tree，
+  2. 最新的 `verifier` commit status 說可以合：在 PR 的 commit 裡由新到舊（commit 列表最後一個要是 head），找第一個有
+     `verifier` status 的 commit，取它最新的那一筆。`state` 是 success、description 恰好是 `PASS patch-id:<40 字 hash>` 或
+     `PASS+NOTES patch-id:<40 字 hash>`、建立者在 repo 有 admin、maintain 或 write 權限，而且 patch-id 等於現在 `gh pr diff` 算的。
+     PR 上的留言（判定報告、NOTES）不讀，NOTES 結不結案由 verifier 決定寫 success 還是 failure。
+  3. `gate` 綠（SUCCESS，或 plan 成功時的 SKIPPED）。等的時候 head 變了也退回。
+  4. 候選：PR 不落後 base，所以「base 的 tip 加上 PR 的 squash」那棵樹就是 PR head 的樹。記下 base 的 tip、head 與 head 的 tree，
      並核 GitHub 的測試合併 commit（`merge_commit_sha`）父親是 [base tip, head]、tree 等於 head 的 tree。
-  6. 在 PR 的分支上 dispatch post-merge.yml（完整 CI：ci.yml 全跑加 native agent loop）並等它跑完。期間 PR 關了、head 變了
+  5. 在 PR 的分支上 dispatch post-merge.yml（完整 CI：ci.yml 全跑加 native agent loop）並等它跑完。期間 PR 關了、head 變了
      或 base 前進了，就取消那一輪並退回；紅了退回，留言附 run 與紅的 job。
-  7. 合併前再核一次 1、2、3、5（gate 不再等；base 的 tip 仍是候選那一個、測試合併 commit 的 tree 仍是跑過的 tree），然後
+  6. 合併前再核一次 1、2、4（gate 不再等；base 的 tip 仍是候選那一個、測試合併 commit 的 tree 仍是跑過的 tree），
+     再讀一次 `verifier` status，仍可合且 patch-id 沒變；最後讀一次 PR，`queue` 標籤還在，緊接著
      `gh pr merge --squash --match-head-commit <SHA>`。
-  8. 合併後核合併 commit 的父親是候選的 base tip、tree 是跑過的 tree。不同（核完到合併之間有人手動合了別的 PR）就整輪失敗、
+  7. 合併後核合併 commit 的父親是候選的 base tip、tree 是跑過的 tree。不同（核完到合併之間有人手動合了別的 PR）就整輪失敗、
      在 PR 留言，並對 base dispatch 一次完整 CI，讓實際合進去的樹也跑過。
 核對與合併途中 gh 失敗也一樣拿掉標籤並留言。退回本身失敗就記為 failed，繼續下一張，整輪以非零結束。
+例外是第 6 項讀到 `queue` 標籤已經被拿掉：當成撤回排隊，不合、只留言寫原因（標籤已經不在，不再拿一次），記為 withdrawn，不算失敗。
 列不出排隊的 PR 時沒有對象可以退回，整輪失敗並在輸出寫明原因。
-合併後第 8 項核過，才對 base dispatch develop-cache.yml（存給 PR 輕模式讀的快取、收完整 CI 那一輪的耗時）：GITHUB_TOKEN 做的合併不會觸發 push 事件。
+合併後第 7 項核過，才對 base dispatch develop-cache.yml（存給 PR 輕模式讀的快取、收完整 CI 那一輪的耗時）：GITHUB_TOKEN 做的合併不會觸發 push 事件。
 
 權限只靠 workflow 的 GITHUB_TOKEN，不繞過 ruleset：合併不過就是退回。
 """
@@ -46,13 +47,9 @@ MERGE_REF_TIMEOUT_SECONDS = 5 * 60
 CI_TIMEOUT_SECONDS = 90 * 60
 PR_WORST_SECONDS = GATE_TIMEOUT_SECONDS + 2 * MERGE_REF_TIMEOUT_SECONDS + CI_TIMEOUT_SECONDS
 RUN_BUDGET_SECONDS = 190 * 60
-TRUSTED_AUTHORS = frozenset({'OWNER', 'MEMBER', 'COLLABORATOR'})
-PATCH_ID_RE = re.compile(r'^patch-id:\s*([0-9a-f]{40})\s*$', re.MULTILINE)
-VERDICT_RE = re.compile(r'^verdict:\s*(PASS\+NOTES|PASS|FAIL)\s*$', re.MULTILINE)
-FENCE_RE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
-HEADING_RE = re.compile(r'^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$')
-NOTE_ITEM_RE = re.compile(r'^[-*+] ')
-NOTE_CLOSED_RE = re.compile(r'(→ FAIL|→ #\d+|不處理：\S.*)$')
+VERIFIER_CONTEXT = 'verifier'
+VERIFIER_DESCRIPTION_RE = re.compile(r'(PASS\+NOTES|PASS) patch-id:([0-9a-f]{40})')
+WRITE_PERMISSIONS = frozenset({'admin', 'maintain', 'write'})
 RED_JOB_CONCLUSIONS = frozenset({'failure', 'cancelled', 'timed_out', 'action_required', 'startup_failure'})
 
 Gh = Callable[[list[str]], str]
@@ -63,6 +60,10 @@ class Returned(Exception):
 
 
 class MergedUntested(Exception):
+    pass
+
+
+class Withdrawn(Exception):
     pass
 
 
@@ -80,52 +81,6 @@ def patch_id_cli(repo: str, number: int) -> str | None:
         return None
     out = subprocess.run(['git', 'patch-id', '--stable'], input=diff.stdout, capture_output=True, text=True)
     return out.stdout.split()[0] if out.returncode == 0 and out.stdout.split() else None
-
-
-def verdict_comment(comments: list[dict]) -> dict | None:
-    for comment in reversed(comments):
-        if comment.get('authorAssociation') in TRUSTED_AUTHORS and VERDICT_RE.search(comment.get('body', '')):
-            return comment
-    return None
-
-
-def verdict_of(comments: list[dict]) -> tuple[str, str | None] | None:
-    comment = verdict_comment(comments)
-    if comment is None:
-        return None
-    body = comment.get('body', '')
-    found = PATCH_ID_RE.findall(body)
-    return VERDICT_RE.findall(body)[-1], (found[-1] if found else None)
-
-
-def notes_problems(body: str, word: str) -> list[str]:
-    problems: list[str] = []
-    fence: str | None = None
-    in_notes = False
-    for line in body.splitlines():
-        found = FENCE_RE.match(line)
-        if fence is not None:
-            if found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence) and not line[found.end():].strip():
-                fence = None
-            continue
-        if found:
-            fence = found.group(1)
-            continue
-        heading = HEADING_RE.match(line)
-        if heading and len(heading.group(1)) <= 3:
-            in_notes = heading.group(2).strip().upper() == 'NOTES'
-            continue
-        if not in_notes or not NOTE_ITEM_RE.match(line):
-            continue
-        first = line.rstrip()
-        mark = NOTE_CLOSED_RE.search(first)
-        if mark is None:
-            problems.append(f'沒有結案標記：`{first}`')
-        elif mark.group(1) == '→ FAIL' and word != 'FAIL':
-            problems.append(f'判定是 {word}，這一條卻標 `→ FAIL`：`{first}`')
-    if fence is not None:
-        problems.append(f'有一個 `{fence}` 開的 code block 沒關上，讀不準 NOTES 在哪裡')
-    return problems
 
 
 def gate_state(rollup: list[dict]) -> str:
@@ -178,7 +133,7 @@ class Queue:
         self.fatal: str | None = None
 
     def view(self, number: int) -> dict:
-        fields = 'state,headRefOid,headRefName,baseRefName,labels,comments,statusCheckRollup'
+        fields = 'state,headRefOid,headRefName,baseRefName,labels,statusCheckRollup'
         return json.loads(self.gh(['pr', 'view', str(number), '--repo', self.repo, '--json', fields]))
 
     def api(self, path: str, jq: str) -> str:
@@ -220,6 +175,10 @@ class Queue:
         if pr['state'] != 'OPEN':
             raise Returned(f'PR 已經是 {pr["state"]}。')
 
+    def require_label(self, pr: dict) -> None:
+        if LABEL not in [label['name'] for label in pr['labels']]:
+            raise Withdrawn(f'排隊合併沒有合：等的期間 `{LABEL}` 標籤被拿掉，當成撤回排隊。要再排，掛回 `{LABEL}` 後跑 `gh workflow run queue.yml`。')
+
     def require_base(self, base: str, sha: str) -> None:
         now = self.tip(base)
         if now != sha:
@@ -240,19 +199,39 @@ class Queue:
                 raise Returned(f'等了 {int(self.timeout // 60)} 分鐘 gate 還沒完成。')
             self.sleep(POLL_SECONDS)
 
-    def read_verdict(self, pr: dict) -> tuple[str, str]:
-        comment = verdict_comment(pr['comments'])
-        verdict = verdict_of(pr['comments'])
-        if comment is None or verdict is None:
-            raise Returned('PR 上沒有可信作者貼的、帶 `verdict:` 行的 verifier 判定。')
-        if verdict[0] == 'FAIL':
-            raise Returned('最新的判定不是 PASS 或 PASS+NOTES。')
-        if verdict[1] is None:
-            raise Returned('最新的判定沒有 `patch-id:` 行。')
-        problems = notes_problems(comment.get('body', ''), verdict[0])
-        if problems:
-            raise Returned('判定的 NOTES 沒有全部結案：\n' + '\n'.join(f'- {p}' for p in problems))
-        return verdict[0], verdict[1]
+    def latest_verifier_status(self, sha: str) -> dict | None:
+        out = self.gh(['api', f'repos/{self.repo}/commits/{sha}/statuses?per_page=100', '--paginate', '--jq', '.[] | {context, state, description, creator: .creator.login}'])
+        for line in out.splitlines():
+            status = json.loads(line)
+            if status['context'] == VERIFIER_CONTEXT:
+                return status
+        return None
+
+    def can_write(self, login: str | None) -> bool:
+        if not login:
+            return False
+        try:
+            return self.api(f'collaborators/{login}/permission', '.permission') in WRITE_PERMISSIONS
+        except RuntimeError:
+            return False
+
+    def verified_patch_id(self, number: int, head: str) -> str:
+        shas = self.gh(['api', f'repos/{self.repo}/pulls/{number}/commits?per_page=100', '--paginate', '--jq', '.[].sha']).split()
+        if not shas or shas[-1] != head:
+            raise Returned(f'PR 的 commit 列表最後一個不是 head {head}（超過 250 個 commit 時 API 列不全），讀不準哪一筆 `verifier` status 最新。')
+        for sha in reversed(shas):
+            status = self.latest_verifier_status(sha)
+            if status is None:
+                continue
+            if status['state'] != 'success':
+                raise Returned(f'最新的 `verifier` status（{sha}）是 {status["state"]}：{status["description"]}')
+            found = VERIFIER_DESCRIPTION_RE.fullmatch(status['description'] or '')
+            if found is None:
+                raise Returned(f'最新的 `verifier` status（{sha}）的 description 不是 `PASS patch-id:<hash>` 或 `PASS+NOTES patch-id:<hash>`：{status["description"]}')
+            if not self.can_write(status['creator']):
+                raise Returned(f'最新的 `verifier` status（{sha}）是 {status["creator"]} 寫的，這個帳號在 repo 沒有寫入權。')
+            return found.group(2)
+        raise Returned('PR 的 commit 上沒有 `verifier` status：verifier 判完要在判的 head 上寫 status。')
 
     def check_merge_ref(self, number: int, base_sha: str, head: str, tree: str) -> None:
         """GitHub 重算測試合併 commit 有延遲，所以輪詢到對上或逾時。"""
@@ -314,8 +293,8 @@ class Queue:
             base = pr['baseRefName']
             if base != BASE:
                 raise Returned(f'base 是 {base}，排隊合併只合進 {BASE}。')
-            _, recorded = self.read_verdict(pr)
             head = pr['headRefOid']
+            recorded = self.verified_patch_id(number, head)
             self.check_current(number, pr, recorded)
             self.wait_for_gate(number, head)
             base_sha = self.tip(base)
@@ -326,16 +305,22 @@ class Queue:
             pr = self.view(number)
             self.require_open(pr)
             self.require_head(pr, head)
-            _, recorded = self.read_verdict(pr)
+            recorded = self.verified_patch_id(number, head)
             self.check_current(number, pr, recorded)
             self.require_base(base, base_sha)
             self.check_merge_ref(number, base_sha, head, tree)
+            if self.verified_patch_id(number, head) != recorded:
+                raise Returned(f'合併前最後一次讀到的 `verifier` status 換了 patch-id，不是跑過的 {recorded}。要重判。')
+            self.require_label(self.view(number))
             try:
                 self.gh(['pr', 'merge', str(number), '--repo', self.repo, '--squash', '--match-head-commit', head])
             except RuntimeError as error:
                 raise Returned(f'合併被拒：{error}') from error
             if self.view(number)['state'] != 'MERGED':
                 raise Returned('`gh pr merge` 回報成功，但 PR 沒有進入 MERGED。')
+        except Withdrawn as reason:
+            self.gh(['pr', 'comment', str(number), '--repo', self.repo, '--body', str(reason)])
+            return f'withdrawn: {reason}'
         except Returned as reason:
             self.return_to_engineer(number, str(reason))
             return f'returned: {reason}'
