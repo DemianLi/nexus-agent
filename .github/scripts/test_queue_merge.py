@@ -502,8 +502,10 @@ class VerifierStatus(unittest.TestCase):
 
     def test_a_status_without_a_creator_is_not_trusted(self) -> None:
         gh = FakeGh()
+        gh.permissions = {VERIFIER: 'admin', 'None': 'admin', '': 'admin'}
         gh.statuses = {HEAD: [status('PASS', creator=None)]}
         self.assertIn('寫入權', self.result(gh))
+        self.assertEqual([c for c in gh.calls if 'collaborators/' in ' '.join(c)], [])
 
     def test_a_commit_list_that_does_not_end_at_the_head_is_returned(self) -> None:
         for commits in ([OLD_HEAD], [HEAD, OLD_HEAD], []):
