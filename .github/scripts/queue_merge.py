@@ -6,8 +6,9 @@
 每張 PR 依序核對，任何一項不過就拿掉標籤、在 PR 上留言說原因，交回 engineer：
   1. 沒有落後 base。不自己同步。
   2. 最新的判定（作者是 OWNER、MEMBER 或 COLLABORATOR、帶 `verdict:` 行的最新一則留言）是 PASS 或 PASS+NOTES，
-     帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。那一則裡 code block 內的 `verdict:`、`patch-id:` 行不算；
-     code block 以外一行 `verdict:` 都沒有、或這些行彼此不一致，就退回，不往前讀較舊的判定。
+     帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。判定與 patch-id 只從那一則 code block 以外的行讀；
+     code block 以外一行 `verdict:` 都沒有、`patch-id:` 行彼此不一致、或那一則裡任何一行 `verdict:`（code block 裡的也算）
+     跟判定不一致，就退回，不往前讀較舊的判定。
   3. 判定的 NOTES（一到三級、文字是 NOTES（不分大小寫）的標題，到下一個一到三級標題為止；code block 裡的不算，沒關上的 code block 也退回）
      每一條都結案：頂層 `- `、`* `、`+ ` 項目的第一行結尾是 `→ FAIL`、`→ #<卡號>` 或 `不處理：<理由>`；
      PASS 的判定裡不能有 `→ FAIL`。
@@ -114,9 +115,13 @@ def machine_text(comment: dict) -> str:
     return '\n'.join(unfenced(comment.get('body', '')).lines)
 
 
+def whole_text(comment: dict) -> str:
+    return '\n'.join(LINE_BREAK_RE.split(comment.get('body', '')))
+
+
 def verdict_comment(comments: list[dict]) -> dict | None:
     for comment in reversed(comments):
-        if comment.get('authorAssociation') in TRUSTED_AUTHORS and VERDICT_RE.search(comment.get('body', '')):
+        if comment.get('authorAssociation') in TRUSTED_AUTHORS and VERDICT_RE.search(whole_text(comment)):
             return comment
     return None
 
@@ -130,8 +135,9 @@ def verdict_of(comments: list[dict]) -> tuple[str, str | None] | None:
     patch_ids = set(PATCH_ID_RE.findall(text))
     if not words:
         raise Returned('最新的判定裡 `verdict:` 行都在 code block 裡，讀不準是哪個判定；不往前讀較舊的判定，要重貼判定。')
-    if len(words) > 1 or len(patch_ids) > 1:
-        raise Returned(f'最新的判定裡 code block 以外的 `verdict:`、`patch-id:` 行不一致（{sorted(words)}、{sorted(patch_ids)}），要重貼判定。')
+    every = set(VERDICT_RE.findall(whole_text(comment)))
+    if len(every) > 1 or len(patch_ids) > 1:
+        raise Returned(f'最新的判定裡 `verdict:`、`patch-id:` 行不一致（{sorted(every)}、{sorted(patch_ids)}），要重貼判定。')
     return words.pop(), (patch_ids.pop() if patch_ids else None)
 
 
