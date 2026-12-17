@@ -60,6 +60,7 @@ interface StartOptions {
   readonly turns?: readonly ScriptedTurn[];
   readonly extraRows?: string;
   readonly wrap?: (dir: string, binary: string) => string;
+  readonly withoutCompositionEnv?: boolean;
 }
 
 async function start(
@@ -91,7 +92,7 @@ async function start(
         PATH: process.env.PATH ?? '',
         HOME: join(dir, 'home'),
         NEXUS_AGENT_HOME: home,
-        NEXUS_COMPOSITION_BIN: binary,
+        ...(options.withoutCompositionEnv !== true && { NEXUS_COMPOSITION_BIN: binary }),
         NEXUS_HOST_BIN: join(dirname(COMPOSITION ?? ''), 'nexus-host'),
         ...(process.env.TMPDIR !== undefined && { TMPDIR: process.env.TMPDIR }),
         ...(process.env.TSX_TSCONFIG_PATH !== undefined && {
@@ -270,11 +271,20 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     expect(spawnedBy.every((ppid) => Number(ppid) === host)).toBe(true);
   }, 180_000);
 
-  it('--help：只印用法、以 0 結束，不起一對', async () => {
-    const started = await start(['--help']);
-    expect(await started.exited).toBe(0);
-    expect(started.log()).not.toContain('橋斷了');
-  }, 120_000);
+  it('沒設 NEXUS_COMPOSITION_BIN：照設定列 supervisorBinary 旁邊找組合行程，跑完一輪', async () => {
+    const row = [
+      '- id: process-model',
+      `  config: ${JSON.stringify({
+        mode: 'per-thread',
+        composition: true,
+        supervisorBinary: join(dirname(COMPOSITION ?? ''), 'nexus-supervisor'),
+      })}`,
+      '',
+    ].join('\n');
+    const started = await start([], COMPOSITION, { extraRows: row, withoutCompositionEnv: true });
+    expect(replies(await turnIn(started, 'thread-s'))).toEqual(['組合路徑答得出來。']);
+    expect(started.log()).toContain(DEV_ONLY_NOTICE);
+  }, 180_000);
 
   it('找不到組合行程：serve 起動就停、以 1 結束，訊息講要編好的兩支或明講 single', async () => {
     const started = await start([], join(tmpdir(), 'no-such-dir', 'nexus-composition'));
