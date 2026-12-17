@@ -396,7 +396,8 @@ class Parsing(unittest.TestCase):
         for name, body in bodies.items():
             with self.subTest(name):
                 comments = [verdict('PASS'), {'body': body, 'authorAssociation': 'OWNER'}]
-                self.assertEqual(verdict_of(comments), ('FAIL', PID))
+                if 'verdict: PASS\n' not in body:
+                    self.assertEqual(verdict_of(comments), ('FAIL', PID))
                 gh = FakeGh(comments=comments)
                 self.assertTrue(make(gh).process(7).startswith('returned'))
                 self.assertEqual(gh.ran('pr', 'merge'), [])
@@ -426,8 +427,26 @@ class Parsing(unittest.TestCase):
             verdict_of([verdict('FAIL'), {'body': body, 'authorAssociation': 'OWNER'}])
 
     def test_lines_after_a_closed_fence_are_read(self) -> None:
-        body = f'```\nverdict: FAIL\n```\nverdict: PASS\npatch-id: {PID}'
+        body = f'```\n$ python3 x.py\n```\nverdict: PASS\npatch-id: {PID}'
         self.assertEqual(verdict_of([{'body': body, 'authorAssociation': 'OWNER'}]), ('PASS', PID))
+
+    def test_a_fenced_verdict_line_that_disagrees_is_unreadable(self) -> None:
+        body = f'上一輪：\n```\nverdict: FAIL\n```\nverdict: PASS\npatch-id: {PID}'
+        with self.assertRaisesRegex(Returned, '不一致'):
+            verdict_of([{'body': body, 'authorAssociation': 'OWNER'}])
+
+    def test_a_fail_hidden_by_a_list_item_fence_is_returned_not_merged(self) -> None:
+        body = f'verdict: PASS\npatch-id: {PID}\n- x\n  ```\n  y\nverdict: FAIL\n```'
+        gh = FakeGh(comments=[{'body': body, 'authorAssociation': 'OWNER'}])
+        self.assertTrue(make(gh).process(7).startswith('returned'))
+        self.assertEqual(gh.ran('pr', 'merge'), [])
+
+    def test_a_newest_verdict_with_only_cr_line_breaks_is_not_skipped(self) -> None:
+        newest = {'body': f'x\rverdict: FAIL\rpatch-id: {OTHER_PID}', 'authorAssociation': 'OWNER'}
+        self.assertEqual(verdict_of([verdict('PASS'), newest]), ('FAIL', OTHER_PID))
+        gh = FakeGh(comments=[verdict('PASS'), newest])
+        self.assertTrue(make(gh).process(7).startswith('returned'))
+        self.assertEqual(gh.ran('pr', 'merge'), [])
 
     def test_newest_comment_with_a_verdict_line_wins(self) -> None:
         self.assertEqual(verdict_of([verdict('PASS', OTHER_PID), {'body': '閒聊'}, verdict('FAIL')]), ('FAIL', PID))
