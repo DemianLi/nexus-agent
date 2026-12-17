@@ -3,7 +3,7 @@
  * 一律用假模型，零外部連線。
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { AIMessage } from '@langchain/core/messages';
@@ -414,6 +414,15 @@ describe('全機名額', () => {
       const slot = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
       await slot.release();
     }
+  });
+
+  it('讀不到的那一格當作有人占著、不刪，改搶下一格', async () => {
+    const home = temps.tempDir('nx-label-');
+    // 名額檔的位置是個目錄：link 撞到、內容讀不出來（持有者剛還掉的那一刻也是讀不到）。
+    await mkdir(join(home, TURN_LABEL_SLOTS_DIR, '0'), { recursive: true });
+    const slot = await acquireLabelSlot(home, 2, AbortSignal.timeout(1000));
+    expect((await readdir(join(home, TURN_LABEL_SLOTS_DIR))).sort()).toEqual(['0', '1']);
+    await slot.release();
   });
 
   it('從死檔收回的名額真的占住：下一個排不到', async () => {
