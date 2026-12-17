@@ -304,10 +304,59 @@ class Returns(unittest.TestCase):
         self.assertEqual(gh.ran('pr', 'merge'), [])
 
 
+class Withdrawn(unittest.TestCase):
+    """#4122 A1：等的期間拿掉 `queue` 標籤代表撤回排隊。"""
+
+    def assert_withdrawn(self, gh: FakeGh) -> None:
+        result = make(gh).process(7)
+        self.assertTrue(result.startswith('withdrawn'), result)
+        self.assertEqual(gh.ran('pr', 'merge'), [])
+        self.assertEqual(gh.ran('pr', 'edit'), [])
+        comment = gh.ran('pr', 'comment')
+        self.assertEqual(len(comment), 1)
+        self.assertIn('`queue` 標籤被拿掉', comment[0][-1])
+
+    def test_label_removed_while_the_gate_runs_is_not_merged(self) -> None:
+        gh = FakeGh(labels=[])
+        gh.views = [{'labels': [{'name': 'queue'}], 'statusCheckRollup': [check('plan'), check('gate', status='IN_PROGRESS', conclusion=None)]}]
+        self.assert_withdrawn(gh)
+
+    def test_label_removed_just_before_the_merge_is_not_merged(self) -> None:
+        gh = FakeGh()
+        gh.views = [{}, {}, {}, {}, {'labels': []}]
+        self.assert_withdrawn(gh)
+
+    def test_a_withdrawn_pr_does_not_fail_the_run(self) -> None:
+        gh = FakeGh(labels=[])
+        gh.views = [{'labels': [{'name': 'queue'}]}]
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'o/r'}), mock.patch('queue_merge.Queue', lambda repo: make(gh)), contextlib.redirect_stdout(out):
+            self.assertEqual(main(['queue_merge.py', '7']), 0)
+        self.assertIn('#7: withdrawn', out.getvalue())
+
+
 class Parsing(unittest.TestCase):
     def test_reads_only_the_machine_lines(self) -> None:
         body = '## PASS+NOTES\n\n上一輪 FAIL 的理由都修了。\nverdict: PASS+NOTES\npatch-id: ' + PID
         self.assertEqual(verdict_of([{'body': body, 'authorAssociation': 'MEMBER'}]), ('PASS+NOTES', PID))
+
+    def test_verdict_lines_inside_a_code_fence_are_not_a_verdict(self) -> None:
+        example = {'body': f'格式範例：\n```\nverdict: PASS\npatch-id: {OTHER_PID}\n```\n', 'authorAssociation': 'OWNER'}
+        self.assertEqual(verdict_of([verdict('FAIL'), example]), ('FAIL', PID))
+        tilde = {'body': f'~~~~\nverdict: PASS\npatch-id: {OTHER_PID}\n~~~~', 'authorAssociation': 'OWNER'}
+        self.assertEqual(verdict_of([verdict('FAIL'), tilde]), ('FAIL', PID))
+
+    def test_patch_id_only_inside_a_code_fence_is_missing(self) -> None:
+        body = f'verdict: PASS\n```text\npatch-id: {PID}\n```'
+        self.assertEqual(verdict_of([{'body': body, 'authorAssociation': 'OWNER'}]), ('PASS', None))
+
+    def test_verdict_after_an_unclosed_fence_is_not_read(self) -> None:
+        body = f'```\nverdict: PASS\npatch-id: {OTHER_PID}'
+        self.assertEqual(verdict_of([verdict('FAIL'), {'body': body, 'authorAssociation': 'OWNER'}]), ('FAIL', PID))
+
+    def test_lines_after_a_closed_fence_are_read(self) -> None:
+        body = f'```\nverdict: FAIL\n```\nverdict: PASS\npatch-id: {PID}'
+        self.assertEqual(verdict_of([{'body': body, 'authorAssociation': 'OWNER'}]), ('PASS', PID))
 
     def test_newest_comment_with_a_verdict_line_wins(self) -> None:
         self.assertEqual(verdict_of([verdict('PASS', OTHER_PID), {'body': '閒聊'}, verdict('FAIL')]), ('FAIL', PID))
