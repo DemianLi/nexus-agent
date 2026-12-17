@@ -17,9 +17,10 @@
  *   工具列展開時才掛 `ToolCard`（沿用它的全部畫法，收著的列不付它的錢）。思考那列是 SG 的 `Reasoning`：點的地方
  *   只有字那麼寬、不撐滿整列，1024 以上是一行字高，1024 以下由覆寫檔第 63 條補到 44px。
  * - **375／768 單欄**：細節在列下面展開，不並排；觸控目標 44px（`min-h-11`）。串流中新增的列不做進場動效（spec §7）。
- * - **檔案分工**：這個檔只留時間線（「看這一輪」的定位與按需拉）與分頁入口；畫面的零件各在自己的檔——`lines.tsx`（列的基本件）、
+ * - **檔案分工**：這個檔只留「看這一輪」的定位、按需拉與分頁入口；畫面的零件各在自己的檔——`lines.tsx`（列的基本件）、
  *   `row.tsx`（一列）、`call.tsx`（模型呼叫列與請求快照）、`subagent.tsx`（子代理的呼叫結構）、`turn-head.tsx`（一輪的標頭）、
- *   `pull-control.tsx`（載入細節的鈕）、`groups.tsx`（一組與更早的摘要）。
+ *   `pull-control.tsx`（載入細節的鈕）、`groups.tsx`（一組與更早的摘要）、`overview-view.tsx`（最上方的會話總覽）、
+ *   `timeline-view.tsx`（每組標頭下的執行時間線，段與泳道在 `timeline.ts`）。
  * - **「在對話裡定位」**：每列右邊一顆鈕，捲到對話區那一則（`features/transcript/locate.ts`）；1024 以下由右側欄先收掉抽屜、
  *   再把焦點交給那一則（`right-sidebar.tsx`）。找不到時在那一列底下講原因。
  */
@@ -50,6 +51,9 @@ import type { TraceRow } from '@/features/trace/view';
 import { statusOf } from '@/features/trace/trajectory-pull';
 import type { PullSnapshot, TrajectoryPuller } from '@/features/trace/trajectory-pull';
 import { trajectoryOf } from '@/features/trace/trajectory-view';
+import { REVEAL_HIGHLIGHT_MS } from '@/features/trace/row-flash';
+import { sessionOverviewOf } from '@/features/trace/overview';
+import { OverviewView } from '@/features/trace/overview-view';
 
 /** 面板還沒有資料可畫時的空狀態（SG `Empty`，#1690 T1）：只有標題。 */
 export const TRACE_EMPTY_TEXT = '還沒有過程可看';
@@ -64,8 +68,7 @@ export const TRACE_REPLY_UNPLACED_TEXT = '這一則歸不到軌跡裡的輪';
 /** 同上，但軌跡有更早輪的摘要：多半是那一輪太舊，只剩摘要，對不到是哪一輪。 */
 export const TRACE_REPLY_OLDER_TEXT =
   '這一則回覆多半在軌跡窗口之前：更早的輪只剩摘要（上面「更早的輪」），對不到是哪一輪。';
-/** 「看這一輪」標示的那一圈亮多久。 */
-export const REVEAL_HIGHLIGHT_MS = 3000;
+export { REVEAL_HIGHLIGHT_MS };
 
 const noop = () => {};
 
@@ -315,6 +318,7 @@ const Timeline = memo(function Timeline({
       pull === undefined || puller === undefined ? undefined : (seq: number) => statusOf(pull, seq),
     [pull, puller],
   );
+  const overview = useMemo(() => sessionOverviewOf(state.projections), [state.projections]);
   const hiddenTurns = Math.max(0, model.turns.length - shown);
   const turns = hiddenTurns === 0 ? model.turns : model.turns.slice(hiddenTurns);
   return (
@@ -327,6 +331,7 @@ const Timeline = memo(function Timeline({
         // 可捲動的區塊要能用鍵盤捲：進 Tab 順序（同計劃分頁，§8）。
         tabIndex={0}
       >
+        {overview !== undefined && <OverviewView overview={overview} />}
         {notice !== undefined && (
           <p
             // 讀屏已經從下面的 `role=status` 聽到同一句，這裡只給看得見的人。

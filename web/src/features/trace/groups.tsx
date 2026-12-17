@@ -3,7 +3,7 @@
  * 列數有上限：每組只畫最新的 {@link ROW_PAGE} 列、摘要一次畫 {@link DIGEST_PAGE} 列，更早的按鈕再展開。
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Chevron } from '@/shared/blocks/chevron';
 import { RowTrigger } from '@/shared/blocks/row-trigger';
@@ -17,6 +17,18 @@ import { loadsThrough } from '@/features/trace/view';
 import type { TraceDigest, TraceRow, TraceTurn } from '@/features/trace/view';
 import type { PullStatus } from '@/features/trace/trajectory-pull';
 import { TURN_KIND_LABEL } from '@/features/trace/trajectory-view';
+import { flashRow } from '@/features/trace/row-flash';
+import { TurnTimeline } from '@/features/trace/timeline-view';
+import type { TimelineSpan } from '@/features/trace/timeline';
+
+export const TRACE_TIMELINE_LABEL = '執行時間線';
+
+const TIMELINE_OPEN_QUERY = '(min-width: 768px)';
+
+function timelineOpenByDefault(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+  return window.matchMedia(TIMELINE_OPEN_QUERY).matches;
+}
 
 /** 窗口外的輪摘要一次畫幾列。 */
 export const DIGEST_PAGE = 20;
@@ -59,6 +71,36 @@ export function TurnGroup({
   const [shown, setShown] = useState(ROW_PAGE);
   const hiddenRows = Math.max(0, turn.rows.length - shown);
   const rows = hiddenRows === 0 ? turn.rows : turn.rows.slice(hiddenRows);
+  const [timelineOpen, setTimelineOpen] = useState(timelineOpenByDefault);
+  const rowsRef = useRef(turn.rows);
+  rowsRef.current = turn.rows;
+  const list = useRef<HTMLOListElement>(null);
+  const [goal, setGoal] = useState<{ readonly key: string } | undefined>(undefined);
+  const onSpan = useCallback((span: TimelineSpan) => {
+    const all = rowsRef.current;
+    let key = span.rowKey;
+    let at = all.findIndex((row) => row.key === key);
+    if (at < 0 && span.fallbackRowKey !== undefined) {
+      key = span.fallbackRowKey;
+      at = all.findIndex((row) => row.key === key);
+    }
+    if (at < 0) return;
+    setShown((count) => Math.max(count, all.length - at));
+    setGoal({ key });
+  }, []);
+  useEffect(() => {
+    if (goal === undefined) return;
+    const item = [...(list.current?.children ?? [])].find(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && child.dataset['rowKey'] === goal.key,
+    );
+    if (item !== undefined) flashRow(item);
+  }, [goal]);
+  const head = turn.head;
+  const timeline =
+    turn.timeline !== undefined && turn.timeline.length > 0 && head !== undefined
+      ? turn.timeline
+      : undefined;
   return (
     <section
       className="border-border mb-4 border-l pl-1"
@@ -68,6 +110,26 @@ export function TurnGroup({
       data-revealed={revealed ? '' : undefined}
     >
       {turn.head !== undefined && <TurnHeader head={turn.head} />}
+      {timeline !== undefined && head !== undefined && (
+        <Collapsible open={timelineOpen} onOpenChange={setTimelineOpen}>
+          <RowTrigger fit="bare" className="text-ui" data-testid="trace-timeline-toggle">
+            <span className="text-muted-foreground group-hover/row-trigger:text-foreground">
+              {TRACE_TIMELINE_LABEL}
+            </span>
+            <Chevron className="text-muted-foreground group-hover/row-trigger:text-foreground ml-auto" />
+          </RowTrigger>
+          <CollapsibleContent className="overflow-hidden">
+            <TurnTimeline
+              spans={timeline}
+              number={head.number}
+              time={head.time}
+              endTime={head.endTime}
+              running={head.end === undefined || head.waiting !== undefined}
+              onSpan={onSpan}
+            />
+          </CollapsibleContent>
+        </Collapsible>
+      )}
       {turn.summaryOnly === true && (
         <p className="text-muted-foreground px-2 text-tip" data-testid="trace-summary-only">
           {TRACE_PULL_SUMMARY_ONLY_TEXT}
@@ -95,6 +157,7 @@ export function TurnGroup({
         </Button>
       )}
       <ol
+        ref={list}
         role="list"
         aria-label={`${title}的過程，共 ${turn.rows.length} 列`.trimStart()}
         className="flex flex-col gap-0.5"
