@@ -588,18 +588,20 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   /**
    * 人工更正與補標（#3950）交給那條 thread 的對話行程：前台驗完權限、記完稽核才叫這裡。監督行程替它開好行程（`run`，同寫入的路由），
    * 打內部路由 `label-correct`／`label-backfill`；開不了、連不上、回的不是 2xx 都當 `unavailable`。
+   * 補標不設時限，`stop` 是交件匣停止收件的 signal：中止時前台不再等那條 thread，回 `unavailable`。
    */
   async function viaThreadProcess(
     threadId: string,
     action: 'label-correct' | 'label-backfill',
     body: unknown,
+    stop?: AbortSignal,
   ): Promise<unknown> {
     const unavailable = { ok: false, error: 'unavailable' };
     try {
       const signal =
         action === 'label-correct'
           ? AbortSignal.timeout(LABEL_CORRECT_TIMEOUT_MS)
-          : new AbortController().signal;
+          : (stop ?? new AbortController().signal);
       const socket = await socketFor(threadId, 'run', null, signal, await usesSharedRoot(threadId));
       if (socket instanceof Response) {
         await socket.body?.cancel();
@@ -620,8 +622,8 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   const turnLabels: TurnLabelWriter = {
     correct: async (threadId, input) =>
       parseCorrectResult(await viaThreadProcess(threadId, 'label-correct', input)),
-    backfill: async (threadId, from, to) =>
-      parseBackfillResult(await viaThreadProcess(threadId, 'label-backfill', { from, to })),
+    backfill: async (threadId, from, to, signal) =>
+      parseBackfillResult(await viaThreadProcess(threadId, 'label-backfill', { from, to }, signal)),
   };
 
   return {

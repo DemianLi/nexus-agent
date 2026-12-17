@@ -1303,6 +1303,22 @@ describe('前台把每輪標籤的更正與補標交給對話行程（#3950）',
     }
   });
 
+  it('補標交過去之後中止（serve 收尾停交件匣）：不等對話行程補完，回 unavailable', async () => {
+    const upstream = await conversation(() => {
+      // 對話行程一直不回：補標還在做。
+    });
+    const { handler } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never);
+    const stopping = new AbortController();
+    const pending = handler.turnLabels.backfill('t1', 0, 1, stopping.signal);
+    const end = Date.now() + 5000;
+    while (upstream.seen.length === 0 && Date.now() < end) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(upstream.seen).toHaveLength(1);
+    stopping.abort();
+    expect(await pending).toEqual({ ok: false, error: 'unavailable' });
+  }, 10_000);
+
   it('對話行程回錯誤碼或讀不懂的本文：一律 unavailable，不拋', async () => {
     let reply: 'error' | 'garbage' = 'error';
     const upstream = await conversation((_request, response) => {

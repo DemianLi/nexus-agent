@@ -387,6 +387,58 @@ describe('補標', () => {
     await attachment.detach();
   });
 
+  it('補標中止（停交件匣）：手上那一題中止、之後不送；放回再跑一次，標籤和一次跑完相同、沒有重複也沒有少', async () => {
+    const labelsOf = (log: SessionLog) =>
+      ofType(log.events, 'turn/label')
+        .map((event) => event.data.turnSeq)
+        .sort((a, b) => a - b);
+    const fill = (log: SessionLog) => ['一', '二', '三'].map((q) => ask(log, q, '答').seq);
+
+    const once = setup(() => stop('{"topic":"general","status":"answered"}'));
+    const whole = new SessionLog('t');
+    fill(whole);
+    const reference = once.open(whole).attachment;
+    expect(await reference.backfill(0, Date.now() + 1000)).toEqual({
+      labeled: 3,
+      skipped: 0,
+      failed: 0,
+    });
+    await reference.detach();
+
+    let holdSecond = true;
+    const t = setup((call) =>
+      holdSecond && t.calls.length === 2
+        ? hang(call)
+        : stop('{"topic":"general","status":"answered"}'),
+    );
+    const log = new SessionLog('t');
+    const seqs = fill(log);
+    const { attachment } = t.open(log);
+    const stopping = new AbortController();
+    const cut = attachment.backfill(0, Date.now() + 1000, stopping.signal);
+    await until(() => t.calls.length === 2);
+    stopping.abort();
+    const counts = await cut;
+    expect(counts.labeled).toBe(1);
+    expect(counts.labeled + counts.skipped + counts.failed).toBe(2);
+    await settle();
+    // 第三題沒送；已經貼上的那一題留著。
+    expect(t.calls).toHaveLength(2);
+    expect(labelsOf(log)).toEqual([seqs[0]]);
+
+    holdSecond = false;
+    expect(await attachment.backfill(0, Date.now() + 1000)).toEqual({
+      labeled: 2,
+      skipped: 0,
+      failed: 0,
+    });
+    // 兩份日誌寫法相同、題號相同：放回重跑的結果就是一次跑完的結果。
+    expect(labelsOf(log)).toEqual(labelsOf(whole));
+    expect(labelsOf(log)).toEqual(seqs);
+    expect([...effectiveTurnLabels(log.events).keys()].sort((a, b) => a - b)).toEqual(seqs);
+    await attachment.detach();
+  });
+
   it('範圍含起點、不含終點', () => {
     const log = new SessionLog('t');
     const start = ask(log, '一', '答');
