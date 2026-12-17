@@ -384,6 +384,16 @@ describe('runActivityMs（#3926）', () => {
     expect(runActivityMs([noEnd, tool('a', 500, 900)])).toBe(400);
   });
 
+  it('唯一有時刻的思考缺一端、工具都沒時刻：undefined，收合列只有計數句', () => {
+    const { startedAt: _s, ...onlyEnd } = think('r1', 0, 400);
+    const { settledAt: _e, ...onlyStart } = think('r2', 400, 800);
+    expect(runActivityMs([onlyEnd, tool('a')])).toBeUndefined();
+    expect(runActivityMs([onlyStart, tool('a')])).toBeUndefined();
+    expect(toolRunSummary({ entries: [onlyEnd, tool('a')], tools: [tool('a')] })).toBe(
+      '讀取了 1 個檔案',
+    );
+  });
+
   it('平行的工具重疊的只算一次', () => {
     expect(runActivityMs([tool('a', 0, 1000), tool('b', 200, 1500)])).toBe(1500);
   });
