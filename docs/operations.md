@@ -3489,7 +3489,7 @@ thread 的第一句打了字的話開跑、主回覆的第一次模型呼叫送�
 ```
 
 - **不進主模型的上下文、不佔主模型的請求名額**：送出去的只有那一題的問題與回答（JSON 包好）和主題清單，系統提示是分類專用的那一份；
-  `live-model` 的 `maxConcurrentRequests` 不管它。它有自己的全機名額 `maxConcurrent`（出廠 1，最多 16），同一個 home 底下所有行程共用（`<home>/turn-label-slots/`）。
+  `live-model` 的 `maxConcurrentRequests` 不管它。它有自己的全機名額 `maxConcurrent`（出廠 1，最多 16），同一個 home 底下所有行程共用（`<home>/cache/turn-label-slots/`：per-thread 的對話行程只寫得到 `cache` 這類寫根）。持有者被殺留下的名額最多 30 秒收回。
   排隊超過 `timeoutMs`（60 秒）就跳過，伺服器日誌記一行（前綴 `[每輪標籤]`），那一題留成未標記。
 - **模型的挑法同 `thread-title-llm`**：`modelId` 不寫就沿用 `live-model` 的預設模型；`reasoningEffort` 與 `maxOutputTokens` 的規則一樣（關得掉推理的模型 64，關不掉的 1024）。
   挑的 id 不在型錄裡、或推理等級不是那顆宣告過的（宣告了 `off` 的那顆不看推理等級），serve 起不來，訊息指名這一列。重試沿用 `live-model` 的 `retryPolicy`，整段由 `timeoutMs` 封頂。
@@ -3522,9 +3522,10 @@ pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-0
 - 發佈包裡同一支叫 `nexus-label-backfill`，身分與 `NEXUS_AGENT_HOME` 同 serve（〈1. serve 用專屬、不能登入的帳號〉）。
 - `--dry-run` 只印要送幾個分類請求、幾條對話，不送；**真的補之前先跑一次**，看請求數再決定。
 - **要先有一個 serve 在跑**：同一個 `$NEXUS_AGENT_HOME`、帶 `--live`、這一列開著。命令列只把請求放進 `<home>/label-backfill/`（`0700`），serve 每 2 秒掃一次，做完把結果放回去，命令列印出來（退出碼 0）。
-  沒有 serve 在收件時命令列直接拒絕（退出碼 1）。**為什麼交給 serve**：一條對話的日誌只有一個寫者（serve 持有寫租約），分類用的模型與憑證也都是 serve 那一份；
+  沒有 serve 在收件時命令列直接拒絕（退出碼 1）；等的途中 serve 停了也回 1，請求留在交件匣。**為什麼交給 serve**：一條對話的日誌只有一個寫者（serve 持有寫租約），分類用的模型與憑證也都是 serve 那一份；
   命令列自己寫日誌會跟它搶。誰擁有那個 home 誰就能交，同 `account` 那支命令列。每一份做完的補標（含試算）記一筆 `turn_label_backfill` 進 `account-audit.jsonl`（範圍、是否試算、對話數、請求數）。
 - 補標一條一條對話依序做，跟線上貼標共用全機名額，不會一次打爆端點；`--timeout-ms` 是命令列等結果的上限（出廠一小時），等不到時已經被撿走的照做，結果留在交件匣。
+  serve 做到一半停了（關機或被殺），同一個 home 的 serve 再起來會把那一份重做；已經貼上的不重送。關機時手上那條對話做完就停，不等整份補標。
 
 **`thread-search`**（[#631](https://github.com/DemianLi/nexus-agent/issues/631)）讓側欄按**內容**搜尋以前的會話，
 不只比標題。**出廠不開**，同 dsh 的產品組裝：要不要多背一份搜尋索引是部署自己的選擇。多人共用的主機上沒有「整台

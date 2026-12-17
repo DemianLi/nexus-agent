@@ -3,8 +3,8 @@
  * 一律用假模型，零外部連線。
  */
 
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 
 import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
@@ -12,10 +12,11 @@ import { noteStreamFailure, SessionLog, toLoggedMessage } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
+import { conversationWriteRoots } from '../process-launcher.js';
 import { turnLabelLlmConfigSchema } from '../settings/turn-label-llm.js';
 import type { TurnLabelLlmConfig } from '../settings/turn-label-llm.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
-import { acquireLabelSlot, TURN_LABEL_SLOTS_DIR } from './label-slots.js';
+import { acquireLabelSlot, labelSlotsDir, SLOT_LEASE_MS } from './label-slots.js';
 import { createTurnTopicStore, DEFAULT_TURN_TOPICS } from './topic-list.js';
 import { effectiveTurnLabels } from './turn-label-events.js';
 import {
@@ -219,6 +220,29 @@ describe('線上貼標', () => {
       threads.every((thread) => ofType(thread.log.events, 'turn/label').length === 1),
     );
     expect(t.peak()).toBe(1);
+  });
+
+  it('對話行程只准寫自己的寫根（per-thread 的 Landlock）：home 那一層唯讀照樣排得到名額、貼上', async () => {
+    const home = temps.tempDir('nx-label-');
+    // 只有寫根可寫：home 那一層唯讀，模擬 `conversationWriteRoots` 交給 Landlock 的那一組。
+    conversationWriteRoots({
+      home,
+      env: { NEXUS_AGENT_HOME: home },
+      entries: [],
+      sessionLog: join(home, 'sessions'),
+    });
+    await chmod(home, 0o555);
+    try {
+      const t = setup(() => stop('{"topic":"general","status":"answered"}'), {}, home);
+      const { log, warnings, attachment } = t.open();
+      ask(log, '問題', '回答');
+      await until(() => ofType(log.events, 'turn/label').length === 1 || warnings.length > 0);
+      await attachment.detach();
+      expect(warnings).toEqual([]);
+      expect(ofType(log.events, 'turn/label')).toHaveLength(1);
+    } finally {
+      await chmod(home, 0o700);
+    }
   });
 
   it('排不到名額超過 timeoutMs 就跳過，不送也不記請求', async () => {
@@ -425,9 +449,52 @@ describe('全機名額', () => {
     const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
     await held.release();
     // 一個不存在的 pid。
-    await writeFile(join(home, TURN_LABEL_SLOTS_DIR, '0'), '2147483646 dead');
+    await writeFile(join(labelSlotsDir(home), '0'), '2147483646 dead');
     const slot = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
     await slot.release();
+  });
+
+  it('名額目錄在對話行程的寫根底下', () => {
+    const home = temps.tempDir('nx-label-');
+    const roots = conversationWriteRoots({
+      home,
+      env: { NEXUS_AGENT_HOME: home },
+      entries: [],
+      sessionLog: join(home, 'sessions'),
+    });
+    expect(roots.some((root) => labelSlotsDir(home).startsWith(root + sep))).toBe(true);
+  });
+
+  it('持有者的 pid 還活著（被自己、pid 1 接走）但鎖檔超過租約沒更新：算空出來', async () => {
+    const home = temps.tempDir('nx-label-');
+    const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
+    await held.release();
+    const path = join(labelSlotsDir(home), '0');
+    const old = new Date(Date.now() - SLOT_LEASE_MS * 2);
+    for (const pid of [process.pid, 1]) {
+      await writeFile(path, `${String(pid)} leftover`);
+      await utimes(path, old, old);
+      const slot = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
+      await slot.release();
+    }
+  });
+
+  it('持有者活著、鎖檔還在租約內：不收', async () => {
+    const home = temps.tempDir('nx-label-');
+    const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
+    await held.release();
+    await writeFile(join(labelSlotsDir(home), '0'), `${String(process.pid)} fresh`);
+    await expect(acquireLabelSlot(home, 1, AbortSignal.timeout(300))).rejects.toThrow();
+  });
+
+  it('拿著名額時照租約更新鎖檔：拿得比租約久，別人也收不走', async () => {
+    const home = temps.tempDir('nx-label-');
+    const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000), 150);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await expect(acquireLabelSlot(home, 1, AbortSignal.timeout(200), 150)).rejects.toThrow();
+    await held.release();
+    const again = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000), 150);
+    await again.release();
   });
 
   it('鎖檔內容讀不出活的 pid（壞掉、0）算空出來', async () => {
@@ -435,7 +502,7 @@ describe('全機名額', () => {
     const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
     await held.release();
     for (const content of ['garbage', '0 zero']) {
-      await writeFile(join(home, TURN_LABEL_SLOTS_DIR, '0'), content);
+      await writeFile(join(labelSlotsDir(home), '0'), content);
       const slot = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
       await slot.release();
     }
@@ -444,9 +511,9 @@ describe('全機名額', () => {
   it('讀不到的那一格當作有人占著、不刪，改搶下一格', async () => {
     const home = temps.tempDir('nx-label-');
     // 名額檔的位置是個目錄：link 撞到、內容讀不出來（持有者剛還掉的那一刻也是讀不到）。
-    await mkdir(join(home, TURN_LABEL_SLOTS_DIR, '0'), { recursive: true });
+    await mkdir(join(labelSlotsDir(home), '0'), { recursive: true });
     const slot = await acquireLabelSlot(home, 2, AbortSignal.timeout(1000));
-    expect((await readdir(join(home, TURN_LABEL_SLOTS_DIR))).sort()).toEqual(['0', '1']);
+    expect((await readdir(labelSlotsDir(home))).sort()).toEqual(['0', '1']);
     await slot.release();
   });
 
@@ -454,7 +521,7 @@ describe('全機名額', () => {
     const home = temps.tempDir('nx-label-');
     const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
     await held.release();
-    await writeFile(join(home, TURN_LABEL_SLOTS_DIR, '0'), '2147483646 dead');
+    await writeFile(join(labelSlotsDir(home), '0'), '2147483646 dead');
     const slot = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
     await expect(acquireLabelSlot(home, 1, AbortSignal.timeout(300))).rejects.toThrow();
     await slot.release();
@@ -463,7 +530,7 @@ describe('全機名額', () => {
   it('還名額只刪自己那一格：檔已經換成別人的就不動', async () => {
     const home = temps.tempDir('nx-label-');
     const slot = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
-    const path = join(home, TURN_LABEL_SLOTS_DIR, '0');
+    const path = join(labelSlotsDir(home), '0');
     await writeFile(path, `${String(process.pid)} someone-else`);
     await slot.release();
     expect(await readFile(path, 'utf8')).toBe(`${String(process.pid)} someone-else`);

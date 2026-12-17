@@ -108,7 +108,7 @@ async function serveAlive(dir: string, pollMs: number): Promise<boolean> {
 }
 
 /**
- * @returns 退出碼：0 做完（有分類失敗也算做完，數字照印）、1 serve 不在、回報做不了或等不到、2 用法錯。
+ * @returns 退出碼：0 做完（有分類失敗也算做完，數字照印）、1 serve 不在（開頭或等的途中）、回報做不了或等不到、2 用法錯。
  */
 export async function runLabelBackfillCli(options: LabelBackfillCliOptions): Promise<number> {
   const printer = options.printer ?? {
@@ -167,8 +167,15 @@ export async function runLabelBackfillCli(options: LabelBackfillCliOptions): Pro
       for (const line of report.errors) printer.error(`沒補到：${line}`);
       return 0;
     }
+    if (!(await serveAlive(dir, pollMs))) {
+      // 請求不收回：同一個 home 的 serve 再起來會撿（做到一半的也會放回去重做）。
+      printer.error(
+        `serve 不在收件了（心跳停了）；這份補標留在交件匣，同一個 home 的 serve 再起來會接著做，結果留在 ${resultFile}。`,
+      );
+      return 1;
+    }
     if (Date.now() > deadline) {
-      // 還沒被撿走的收回來，免得 serve 晚一點又做。撿走了的照做，結果留在交件匣。
+      // 還沒被撿走的收回來，免得 serve 晚一點又做。撿走了的照做（serve 中途停了，再起來也會接著做），結果留在交件匣。
       await unlink(join(dir, `${id}.request.json`)).catch(() => undefined);
       printer.error(
         `等了 ${String(parsed.timeoutMs)} 毫秒還沒做完；serve 撿走了的會照做，結果留在 ${resultFile}。`,

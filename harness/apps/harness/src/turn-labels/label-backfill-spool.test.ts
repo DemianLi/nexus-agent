@@ -29,6 +29,13 @@ const POLL_MS = 20;
 // 命令列看心跳舊過 `pollMs` 的 5 倍才當 serve 不在：給它寬的那一個，主機忙時交件匣晚一點重寫心跳也不會被誤判。
 const CLI_POLL_MS = 2000;
 
+async function until(predicate: () => Promise<boolean>, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await predicate()) && Date.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 function threadEvents(times: readonly number[], labeledFirst = false): SessionEvent[] {
   const log = new SessionLog('t');
   const startTimes = new Map<number, number>();
@@ -100,8 +107,8 @@ describe('runBackfill', () => {
       },
     );
     expect(report).toMatchObject({ threads: 1, requests: 2, labeled: 0, skipped: 0, failed: 0 });
-    expect(report.errors).toHaveLength(1);
-    expect(report.errors[0]).toContain('broken');
+    expect(report!.errors).toHaveLength(1);
+    expect(report!.errors[0]).toContain('broken');
     expect(calls).toEqual([]);
   });
 
@@ -413,6 +420,98 @@ describe('交件匣與命令列', () => {
     expect(err).toHaveLength(1);
     expect(err[0]).toMatch(/^等了 1 毫秒還沒做完/u);
     expect(await readdir(dir)).toEqual([BACKFILL_ALIVE_FILE]);
+  });
+
+  it('serve 起來時把上一台做到一半的請求（.running.json）放回去做', async () => {
+    const home = tempDir('nx-backfill-');
+    const dir = join(home, LABEL_BACKFILL_DIR);
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'x.running.json'),
+      JSON.stringify({ from: 0, to: 86400000, dryRun: false }),
+    );
+    const s = await serve(home);
+    await until(async () => {
+      const names = await readdir(dir);
+      return names.includes('x.result.json') && !names.includes('x.running.json');
+    });
+    expect(s.calls.sort()).toEqual(['a 0 86400000', 'outside 0 86400000']);
+    expect((await readdir(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
+  });
+
+  it('停止收件時手上那份還沒做完：做完手上那條 thread 就停，請求放回交件匣、不寫結果', async () => {
+    const home = tempDir('nx-backfill-');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls: string[] = [];
+    const writer: TurnLabelWriter = {
+      correct: () => Promise.reject(new Error('不該更正')),
+      backfill: async (threadId) => {
+        calls.push(threadId);
+        await held;
+        return { ok: true, counts: { labeled: 1, skipped: 0, failed: 0 } };
+      },
+    };
+    const store = fakeStore({
+      a: { events: threadEvents([100]) },
+      b: { events: threadEvents([100]) },
+    });
+    const dir = join(home, LABEL_BACKFILL_DIR);
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'x.request.json'),
+      JSON.stringify({ from: 0, to: 1000, dryRun: false }),
+    );
+    const s = await serve(home, { store, writer });
+    await until(async () => calls.length === 1);
+    const stopped = s.stop();
+    release();
+    await stopped;
+    expect(calls).toEqual(['a']);
+    expect(await readdir(dir)).toEqual(['x.request.json']);
+    expect(s.audits).toEqual([]);
+  });
+
+  it('請求檔是截斷的 JSON：寫回錯誤，不卡在 .running.json', async () => {
+    const home = tempDir('nx-backfill-');
+    await serve(home);
+    await alive(home);
+    const dir = join(home, LABEL_BACKFILL_DIR);
+    await writeFile(join(dir, 'x.request.json'), '{"from":');
+    await until(async () => {
+      const names = await readdir(dir);
+      return names.includes('x.result.json') && !names.includes('x.running.json');
+    });
+    expect((await readdir(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
+    expect(JSON.parse(await readFile(join(dir, 'x.result.json'), 'utf8'))).toEqual({
+      error: '請求的形狀不對',
+    });
+  });
+
+  it('等的途中 serve 停了（心跳不見）：命令列不等到時限，說請求留著、serve 再起來會接著做，回 1', async () => {
+    const home = tempDir('nx-backfill-');
+    const dir = join(home, LABEL_BACKFILL_DIR);
+    await mkdir(dir, { recursive: true });
+    const file = join(dir, BACKFILL_ALIVE_FILE);
+    await writeFile(file, String(process.pid));
+    const pending = cli(home, [
+      '--from',
+      '1970-01-01',
+      '--to',
+      '1970-01-02',
+      '--timeout-ms',
+      '3000',
+    ]);
+    await until(async () => (await readdir(dir)).some((name) => name.endsWith('.request.json')));
+    await unlink(file);
+    const run = await pending;
+    expect(run.code).toBe(1);
+    expect(run.err).toHaveLength(1);
+    expect(run.err[0]).toMatch(/^serve 不在收件了/u);
+    expect(run.err[0]).toContain('serve 再起來會接著做');
+    expect((await readdir(dir)).filter((name) => name.endsWith('.request.json'))).toHaveLength(1);
   });
 
   it('停止收件會撤掉心跳', async () => {

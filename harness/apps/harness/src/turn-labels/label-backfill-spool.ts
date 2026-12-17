@@ -10,7 +10,9 @@
  * ## 檔案
  *
  * - `<id>.request.json`：命令列放的 `{ from, to, dryRun }`（epoch 毫秒，`[from, to)`）。
- * - `<id>.running.json`：serve 撿起來時把請求改名成這個，撿過的不再撿。
+ * - `<id>.running.json`：serve 撿起來時把請求改名成這個，撿過的不再撿。serve 起來時先把上一台留下的（做到一半被殺）改回
+ *   `.request.json` 重做：同一個 home 只起得了一個 serve（home 鎖），留下的一定沒人在做；已經貼上的不重送，重做是安全的。
+ *   停止收件時手上那一份做完手上那條 thread 就停，請求也改回 `.request.json`，留給下一次起來的 serve。
  * - `<id>.result.json`：做完的結果（原子寫入），見 {@link BackfillReport}。命令列讀完自己刪。
  * - `serve.alive`：serve 每一輪掃描時寫一次自己的 pid；命令列看它判斷有沒有一個開了每輪標籤的 serve 在收件。
  *
@@ -77,17 +79,21 @@ export interface BackfillSpoolOptions {
 
 /**
  * 做一份請求：列出會話根裡每一份 root，冷讀找範圍內未標記的題目；不是 `dryRun` 就一條一條交給寫者補。
+ *
+ * @param stopped - 每條 thread 之前問一次；停了就不做完，回 `undefined`。
  */
 export async function runBackfill(
   options: Pick<BackfillSpoolOptions, 'store' | 'writer'>,
   request: BackfillRequest,
-): Promise<BackfillReport> {
+  stopped: () => boolean = () => false,
+): Promise<BackfillReport | undefined> {
   const listing = await options.store.list();
   let threads = 0;
   let requests = 0;
   const counts = { labeled: 0, skipped: 0, failed: 0 };
   const errors: string[] = [];
   for (const { header } of listing.sessions) {
+    if (stopped()) return undefined;
     if (header.parentSession !== undefined) continue;
     let pending: number;
     try {
@@ -117,7 +123,7 @@ export async function runBackfill(
  * 開始收件：每 `pollMs` 掃一次交件匣，一次做一份。第一次心跳寫完（或寫不進去、已經講過）才 resolve，
  * 所以 serve 起來之後命令列就看得到它在收。
  *
- * @returns 停止收件（等手上那一份做完）。
+ * @returns 停止收件：等手上那條 thread 做完，沒做完的請求放回交件匣。
  */
 export async function startBackfillSpool(
   options: BackfillSpoolOptions,
@@ -129,6 +135,16 @@ export async function startBackfillSpool(
   const heartbeat = async (): Promise<void> => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFile(join(dir, BACKFILL_ALIVE_FILE), String(process.pid), { mode: 0o600 });
+  };
+
+  const requeue = async (): Promise<void> => {
+    const names = await readdir(dir).catch(() => [] as string[]);
+    for (const name of names.filter((entry) => entry.endsWith('.running.json'))) {
+      const id = name.slice(0, -'.running.json'.length);
+      await rename(join(dir, name), join(dir, `${id}.request.json`)).catch((error: unknown) =>
+        options.warn(`[補標] 上一次沒做完的 ${id} 放不回去：${String(error)}`),
+      );
+    }
   };
 
   const scan = async (): Promise<void> => {
@@ -143,17 +159,20 @@ export async function startBackfillSpool(
         continue;
       }
       const request = parseBackfillRequest(
-        await readFile(claimed, 'utf8').then(
-          (text) => JSON.parse(text) as unknown,
-          () => undefined,
-        ),
+        await readFile(claimed, 'utf8')
+          .then((text) => JSON.parse(text) as unknown)
+          .catch(() => undefined),
       );
-      const report: BackfillReport | { readonly error: string } =
+      const report: BackfillReport | { readonly error: string } | undefined =
         request === undefined
           ? { error: '請求的形狀不對' }
-          : await runBackfill(options, request).catch((error: unknown) => ({
+          : await runBackfill(options, request, () => stopped).catch((error: unknown) => ({
               error: String(error),
             }));
+      if (report === undefined) {
+        await rename(claimed, join(dir, `${id}.request.json`)).catch(() => undefined);
+        return;
+      }
       if (request !== undefined && !('error' in report)) {
         await options.audit
           .record({
@@ -174,9 +193,9 @@ export async function startBackfillSpool(
   // 上一輪還在做（補標一次可能很久）就不疊下一輪，只寫心跳：命令列照樣看得到 serve 還在。
   let busy = false;
   let beating: Promise<void> = Promise.resolve();
-  const tick = (): void => {
+  const tick = (first = false): void => {
     if (stopped) return;
-    beating = heartbeat().catch((error: unknown) =>
+    beating = (first ? heartbeat().then(requeue) : heartbeat()).catch((error: unknown) =>
       options.warn(`[補標] 交件匣的心跳寫不進去：${String(error)}`),
     );
     if (busy) return;
@@ -189,7 +208,7 @@ export async function startBackfillSpool(
       });
   };
   const timer = setInterval(tick, options.pollMs ?? BACKFILL_POLL_MS);
-  tick();
+  tick(true);
   timer.unref();
   await beating;
 
