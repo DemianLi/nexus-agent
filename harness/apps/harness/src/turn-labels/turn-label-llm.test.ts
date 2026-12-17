@@ -588,6 +588,17 @@ describe('輪的邊角', () => {
     expect(labelableTurns(log.events).map((turn) => turn.answer)).toEqual(['甲乙']);
   });
 
+  it('一題中間的工具呼叫與結果不算回答，也不打斷讀回答', () => {
+    const log = new SessionLog('t');
+    log.append('turn/start', { kind: 'message', text: '問' });
+    log.append('assistant/message', { message: toLoggedMessage(new AIMessage('先查')) });
+    log.append('tool/call', { callId: 'c1', name: 'grep', arguments: '{}' });
+    log.append('tool/result', { callId: 'c1', isError: false });
+    log.append('assistant/message', { message: toLoggedMessage(new AIMessage('查到了')) });
+    log.append('turn/end', {});
+    expect(labelableTurns(log.events).map((turn) => turn.answer)).toEqual(['先查\n查到了']);
+  });
+
   it('截斷在每個長度上都截到最長、不留半個代理對', () => {
     for (const answer of ['😀'.repeat(8), 'ab😀c😀😀d', 'abcdefgh', 'a😀b', 'aa😀😀']) {
       const full = Buffer.byteLength(
