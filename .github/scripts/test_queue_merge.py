@@ -143,7 +143,7 @@ class FakeGh:
             return json.dumps([{'number': n} for n in self.queue])
         if args[0] == 'api':
             path = args[1].split('/', 3)[3].split('?')[0]
-            if path == 'pulls/7/commits':
+            if path.startswith('pulls/') and path.endswith('/commits'):
                 return '\n'.join(self.pr_commits) + '\n'
             if path.startswith('commits/') and path.endswith('/statuses'):
                 shown = ({k: s[k] for k in ('context', 'state', 'description', 'creator')} for s in self.statuses.get(path.split('/')[1], []))
