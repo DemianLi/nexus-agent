@@ -28,6 +28,17 @@ describe('useSessionIdentity（#3926）', () => {
     expect(listThreads).not.toHaveBeenCalled();
   });
 
+  it('清單上的列只有其中一格：已經算有，不再抓', () => {
+    const listThreads = vi.fn();
+    for (const listed of [row({ createdAt: 1_000 }), row({ cwd: '/srv' })]) {
+      const { result } = renderHook(() =>
+        useSessionIdentity(stubClient({ listThreads }), 't1', listed),
+      );
+      result.current.fill();
+    }
+    expect(listThreads).not.toHaveBeenCalled();
+  });
+
   it('這一頁新開的（清單上沒有）：打開時照 id 補抓，補到就畫', async () => {
     const listThreads = vi.fn(async () => ok([row({ createdAt: 1_000, cwd: '/srv' })]));
     const { result } = renderHook(() =>

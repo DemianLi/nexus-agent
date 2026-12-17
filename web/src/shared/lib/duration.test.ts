@@ -40,6 +40,16 @@ describe('mergedIntervalMs', () => {
     ).toBe(1000);
   });
 
+  it('分開的幾段：每段各自是終點減起點', () => {
+    expect(
+      mergedIntervalMs([
+        { start: 100, end: 200 },
+        { start: 500, end: 600 },
+        { start: 900, end: 1000 },
+      ]),
+    ).toBe(300);
+  });
+
   it('相接的算一段，分開的中間空白不算', () => {
     expect(
       mergedIntervalMs([

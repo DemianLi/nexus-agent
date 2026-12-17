@@ -377,6 +377,13 @@ describe('runActivityMs（#3926）', () => {
     settledAt,
   });
 
+  it('思考條目缺起點或缺終點：那一則不算', () => {
+    const { startedAt: _s, ...noStart } = think('r1', 0, 400);
+    const { settledAt: _e, ...noEnd } = think('r2', 0, 400);
+    expect(runActivityMs([noStart, tool('a', 500, 900)])).toBe(400);
+    expect(runActivityMs([noEnd, tool('a', 500, 900)])).toBe(400);
+  });
+
   it('平行的工具重疊的只算一次', () => {
     expect(runActivityMs([tool('a', 0, 1000), tool('b', 200, 1500)])).toBe(1500);
   });
