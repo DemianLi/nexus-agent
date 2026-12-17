@@ -354,22 +354,26 @@ class Withdrawn(unittest.TestCase):
         self.assertEqual(len(pulls), 2, '標籤要在第二次核測試合併 commit 時拿掉')
         self.assertEqual(gh.ran('pr', 'merge'), [])
 
-    def test_a_fail_posted_while_the_test_merge_is_rechecked_is_not_merged(self) -> None:
-        gh = FakeGh()
-        pulls = []
+    def test_a_verdict_posted_while_the_test_merge_is_rechecked_is_read_before_the_merge(self) -> None:
+        for newest, needle in ((verdict('FAIL'), '不是 PASS'), (verdict('PASS', OTHER_PID), '換了 patch-id')):
+            with self.subTest(needle):
+                gh = FakeGh()
+                pulls = []
 
-        def call(args: list[str]) -> str:
-            if args[0] == 'api' and '/pulls/' in args[1]:
-                pulls.append(args)
-                if len(pulls) == 2:
-                    gh.pr['comments'] = [verdict('PASS'), verdict('FAIL')]
-            return gh(args)
+                def call(args: list[str]) -> str:
+                    if args[0] == 'api' and '/pulls/' in args[1]:
+                        pulls.append(args)
+                        if len(pulls) == 2:
+                            gh.pr['comments'] = [verdict('PASS'), newest]
+                    return gh(args)
 
-        queue = make(gh)
-        queue.gh = call
-        self.assertTrue(queue.process(7).startswith('returned'))
-        self.assertEqual(len(pulls), 2, '判定要在第二次核測試合併 commit 時變成 FAIL')
-        self.assertEqual(gh.ran('pr', 'merge'), [])
+                queue = make(gh)
+                queue.gh = call
+                result = queue.process(7)
+                self.assertTrue(result.startswith('returned'), result)
+                self.assertIn(needle, result)
+                self.assertEqual(len(pulls), 2, '判定要在第二次核測試合併 commit 時換掉')
+                self.assertEqual(gh.ran('pr', 'merge'), [])
 
     def test_a_withdrawn_pr_does_not_fail_the_run(self) -> None:
         gh = FakeGh(labels=[])

@@ -5,10 +5,11 @@
 
 每張 PR 依序核對，任何一項不過就拿掉標籤、在 PR 上留言說原因，交回 engineer：
   1. 沒有落後 base。不自己同步。
-  2. 最新的判定（作者是 OWNER、MEMBER 或 COLLABORATOR、帶 `verdict:` 行的最新一則留言）是 PASS 或 PASS+NOTES，
-     帶 `patch-id:` 行，而且記的 patch-id 等於現在 `gh pr diff` 算的。判定與 patch-id 只從那一則 code block 以外的行讀；
-     code block 以外一行 `verdict:` 都沒有、`patch-id:` 行彼此不一致、或那一則裡的 `verdict:` 行（code block 裡的也算）
-     彼此不一致，就退回，不往前讀較舊的判定。
+  2. 最新的判定（作者是 OWNER、MEMBER 或 COLLABORATOR、有一行看起來是 `verdict:` 行的最新一則留言：行首可以有空白、`>`、
+     項目記號或粗體，不分大小寫，零寬字元不算）是 PASS 或 PASS+NOTES，而且記的 patch-id 等於現在 `gh pr diff` 算的。
+     判定只從固定位置讀：第一段是一行標題或說明（不含 `verdict:`、`head:`、`patch-id:`，也不以 ```、~~~ 或 < 開頭），
+     空一行，第二段恰好三行 `verdict: <PASS|PASS+NOTES|FAIL>`、`head: <40 字 SHA>`、`patch-id: <40 字 hash>`，
+     行尾不留空白，之後空一行或留言結束；其他位置的行一律不讀。最新那一則不合這個形狀就退回，不往前讀較舊的判定。
   3. 判定的 NOTES（一到三級、文字是 NOTES（不分大小寫）的標題，到下一個一到三級標題為止；code block 裡的不算，沒關上的 code block 也退回）
      每一條都結案：頂層 `- `、`* `、`+ ` 項目的第一行結尾是 `→ FAIL`、`→ #<卡號>` 或 `不處理：<理由>`；
      PASS 的判定裡不能有 `→ FAIL`。
@@ -18,7 +19,8 @@
   6. 在 PR 的分支上 dispatch post-merge.yml（完整 CI：ci.yml 全跑加 native agent loop）並等它跑完。期間 PR 關了、head 變了
      或 base 前進了，就取消那一輪並退回；紅了退回，留言附 run 與紅的 job。
   7. 合併前再核一次 1、2、3、5（gate 不再等；base 的 tip 仍是候選那一個、測試合併 commit 的 tree 仍是跑過的 tree），
-     最後再讀一次 PR，`queue` 標籤還在才 `gh pr merge --squash --match-head-commit <SHA>`。
+     最後再讀一次 PR，`queue` 標籤還在、最新的判定仍是 PASS 或 PASS+NOTES 且 patch-id 沒變，才
+     `gh pr merge --squash --match-head-commit <SHA>`。
   8. 合併後核合併 commit 的父親是候選的 base tip、tree 是跑過的 tree。不同（核完到合併之間有人手動合了別的 PR）就整輪失敗、
      在 PR 留言，並對 base dispatch 一次完整 CI，讓實際合進去的樹也跑過。
 核對與合併途中 gh 失敗也一樣拿掉標籤並留言。退回本身失敗就記為 failed，繼續下一張，整輪以非零結束。
@@ -37,7 +39,8 @@ import re
 import subprocess
 import sys
 import time
-from typing import Callable, NamedTuple
+import unicodedata
+from typing import Callable
 
 LABEL = 'queue'
 BASE = 'develop'
@@ -50,10 +53,12 @@ CI_TIMEOUT_SECONDS = 90 * 60
 PR_WORST_SECONDS = GATE_TIMEOUT_SECONDS + 2 * MERGE_REF_TIMEOUT_SECONDS + CI_TIMEOUT_SECONDS
 RUN_BUDGET_SECONDS = 190 * 60
 TRUSTED_AUTHORS = frozenset({'OWNER', 'MEMBER', 'COLLABORATOR'})
-PATCH_ID_RE = re.compile(r'^patch-id:\s*([0-9a-f]{40})\s*$', re.MULTILINE)
-VERDICT_RE = re.compile(r'^verdict:\s*(PASS\+NOTES|PASS|FAIL)\s*$', re.MULTILINE)
 FENCE_RE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
 LINE_BREAK_RE = re.compile(r'\r\n|\r|\n')
+VERDICT_LIKE_RE = re.compile(r'^(?:[^\w`]|\d)*verdict\s*[:：]', re.IGNORECASE)
+VERDICT_SHAPE_RE = re.compile(r'([^\n]*)\n\nverdict: (PASS\+NOTES|PASS|FAIL)\nhead: [0-9a-f]{40}\npatch-id: ([0-9a-f]{40})(?:\n\n|\n?\Z)')
+NOT_A_TITLE_RE = re.compile(r'\s*(```|~~~|<)')
+MACHINE_KEYS = ('verdict:', 'head:', 'patch-id:')
 HEADING_RE = re.compile(r'^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$')
 NOTE_ITEM_RE = re.compile(r'^[-*+] ')
 NOTE_CLOSED_RE = re.compile(r'(→ FAIL|→ #\d+|不處理：\S.*)$')
@@ -90,62 +95,45 @@ def patch_id_cli(repo: str, number: int) -> str | None:
     return out.stdout.split()[0] if out.returncode == 0 and out.stdout.split() else None
 
 
-class Unfenced(NamedTuple):
-    lines: list[str]
-    open_fence: str | None
-
-
-def unfenced(body: str) -> Unfenced:
-    lines: list[str] = []
-    fence: str | None = None
-    for line in LINE_BREAK_RE.split(body):
-        found = FENCE_RE.match(line)
-        if fence is not None:
-            if found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence) and not line[found.end():].strip(' \t'):
-                fence = None
-            continue
-        if found and not (found.group(1)[0] == '`' and '`' in line[found.end():]):
-            fence = found.group(1)
-            continue
-        lines.append(line)
-    return Unfenced(lines, fence)
-
-
-def machine_text(comment: dict) -> str:
-    return '\n'.join(unfenced(comment.get('body', '')).lines)
-
-
-def whole_text(comment: dict) -> str:
-    return '\n'.join(LINE_BREAK_RE.split(comment.get('body', '')))
+def looks_like_a_verdict(comment: dict) -> bool:
+    text = ''.join(ch for ch in comment.get('body', '') if unicodedata.category(ch) != 'Cf')
+    return any(VERDICT_LIKE_RE.match(line) for line in LINE_BREAK_RE.split(text))
 
 
 def verdict_comment(comments: list[dict]) -> dict | None:
     for comment in reversed(comments):
-        if comment.get('authorAssociation') in TRUSTED_AUTHORS and VERDICT_RE.search(whole_text(comment)):
+        if comment.get('authorAssociation') in TRUSTED_AUTHORS and looks_like_a_verdict(comment):
             return comment
     return None
 
 
-def verdict_of(comments: list[dict]) -> tuple[str, str | None] | None:
+def verdict_of(comments: list[dict]) -> tuple[str, str] | None:
     comment = verdict_comment(comments)
     if comment is None:
         return None
-    text = machine_text(comment)
-    words = set(VERDICT_RE.findall(text))
-    patch_ids = set(PATCH_ID_RE.findall(text))
-    if not words:
-        raise Returned('最新的判定裡 `verdict:` 行都在 code block 裡，讀不準是哪個判定；不往前讀較舊的判定，要重貼判定。')
-    every = set(VERDICT_RE.findall(whole_text(comment)))
-    if len(every) > 1 or len(patch_ids) > 1:
-        raise Returned(f'最新的判定裡 `verdict:`、`patch-id:` 行不一致（{sorted(every)}、{sorted(patch_ids)}），要重貼判定。')
-    return words.pop(), (patch_ids.pop() if patch_ids else None)
+    found = VERDICT_SHAPE_RE.match('\n'.join(LINE_BREAK_RE.split(comment.get('body', ''))))
+    title = found.group(1) if found else ''
+    if not title.strip() or NOT_A_TITLE_RE.match(title) or any(key in title for key in MACHINE_KEYS):
+        raise Returned(
+            '最新的判定不合判定的形狀：第一段一行標題或說明（不含 `verdict:`、`head:`、`patch-id:`，不以 ```、~~~ 或 < 開頭），'
+            '空一行，第二段恰好 `verdict:`、`head:`、`patch-id:` 三行，行尾不留空白，之後空一行或結束。不往前讀較舊的判定，要照形狀重貼判定。'
+        )
+    return found.group(2), found.group(3)
 
 
 def notes_problems(body: str, word: str) -> list[str]:
     problems: list[str] = []
-    lines, fence = unfenced(body)
+    fence: str | None = None
     in_notes = False
-    for line in lines:
+    for line in body.splitlines():
+        found = FENCE_RE.match(line)
+        if fence is not None:
+            if found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence) and not line[found.end():].strip():
+                fence = None
+            continue
+        if found:
+            fence = found.group(1)
+            continue
         heading = HEADING_RE.match(line)
         if heading and len(heading.group(1)) <= 3:
             in_notes = heading.group(2).strip().upper() == 'NOTES'
@@ -286,8 +274,6 @@ class Queue:
             raise Returned('PR 上沒有可信作者貼的、帶 `verdict:` 行的 verifier 判定。')
         if verdict[0] == 'FAIL':
             raise Returned('最新的判定不是 PASS 或 PASS+NOTES。')
-        if verdict[1] is None:
-            raise Returned('最新的判定沒有 `patch-id:` 行。')
         problems = notes_problems(comment.get('body', ''), verdict[0])
         if problems:
             raise Returned('判定的 NOTES 沒有全部結案：\n' + '\n'.join(f'- {p}' for p in problems))
@@ -369,7 +355,10 @@ class Queue:
             self.check_current(number, pr, recorded)
             self.require_base(base, base_sha)
             self.check_merge_ref(number, base_sha, head, tree)
-            self.require_label(self.view(number))
+            last = self.view(number)
+            self.require_label(last)
+            if self.read_verdict(last)[1] != recorded:
+                raise Returned(f'合併前最後一次讀到的判定換了 patch-id，不是跑過的 {recorded}。要重判。')
             try:
                 self.gh(['pr', 'merge', str(number), '--repo', self.repo, '--squash', '--match-head-commit', head])
             except RuntimeError as error:
