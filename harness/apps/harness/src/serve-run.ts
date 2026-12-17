@@ -517,6 +517,24 @@ function parseUnixSocket(
   }
 }
 
+/**
+ * 每輪標籤的管理路由過信任圍欄（`request-trust.ts` 的 `isTrustedWireRequest`）要的三格：綁了 `--host` 才帶綁定位址，
+ * 帶了 TLS 才是 `https:`。
+ */
+export function wireTrustOptions(
+  invocation: Pick<ServeInvocation, 'trustedHosts' | 'host' | 'tls'>,
+): {
+  readonly trustedHosts: readonly string[];
+  readonly bindHost?: string;
+  readonly scheme?: 'https:';
+} {
+  return {
+    trustedHosts: invocation.trustedHosts,
+    ...(invocation.host !== undefined && { bindHost: invocation.host }),
+    ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
+  };
+}
+
 export function parseServeArgs(argv: readonly string[]): ServeInvocation {
   let parsed;
   try {
@@ -2499,9 +2517,7 @@ async function startServer(
         access: (threadId) => served.threadAccess(threadId),
         roleOf: (accountId) => listening.accounts.store.get(accountId)?.role,
         audit: accountAudit,
-        trustedHosts: invocation.trustedHosts,
-        ...(invocation.host !== undefined && { bindHost: invocation.host }),
-        ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
+        ...wireTrustOptions(invocation),
         warn,
       });
       // 補標的收件匣：只有真的會貼標的前台收，命令列看它的心跳判斷有沒有人在收。

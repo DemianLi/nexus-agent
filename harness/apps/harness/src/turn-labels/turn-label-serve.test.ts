@@ -23,7 +23,7 @@ import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { runLabelBackfillCli } from '../label-backfill-cli.js';
 import { bodyLog, loginToServe, serveClient, TIME_CONTEXT_OFF_PATCH_ROWS } from '../fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from '../live-model.js';
-import { runServe } from '../serve-run.js';
+import { runServe, wireTrustOptions } from '../serve-run.js';
 import type { RunningServe } from '../serve-run.js';
 import { LABEL_BACKFILL_DIR } from './label-backfill-spool.js';
 import { labelSystemPrompt } from './turn-label-llm.js';
@@ -132,7 +132,15 @@ function ofType(lines: readonly string[], type: string): Record<string, unknown>
 
 const { tempDir } = useTempDirs();
 
-async function patchFor(baseUrl: string, labels: boolean): Promise<string> {
+/** 交件匣的目錄在 serve 起來之後才非同步建出來：等一下再看，才分得出「沒起」與「還沒建好」。 */
+async function backfillDirs(home: string): Promise<string[]> {
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  return (await readdir(home).catch(() => [] as string[])).filter(
+    (name) => name === LABEL_BACKFILL_DIR,
+  );
+}
+
+async function patchFor(baseUrl: string, labels: boolean, persistence = true): Promise<string> {
   const path = join(tempDir('nexus-turn-label-'), 'patch.yml');
   const lines = [
     '- id: live-model',
@@ -146,10 +154,25 @@ async function patchFor(baseUrl: string, labels: boolean): Promise<string> {
     '- id: thread-title-llm',
     '  disabled: true',
     ...(labels ? ['- id: turn-label-llm', '  disabled: false'] : []),
+    ...(persistence ? [] : ['- id: session-persistence', '  disabled: true']),
   ];
   await writeFile(path, lines.join('\n') + '\n' + TIME_CONTEXT_OFF_PATCH_ROWS, 'utf8');
   return path;
 }
+
+describe('管理路由的信任圍欄', () => {
+  it('綁了 --host 才帶綁定位址，帶了 TLS 才是 https:', () => {
+    const tls = { certFile: 'c.pem', keyFile: 'k.pem' };
+    expect(wireTrustOptions({ trustedHosts: ['a.example'] })).toEqual({
+      trustedHosts: ['a.example'],
+    });
+    expect(wireTrustOptions({ trustedHosts: [], host: '10.0.0.7', tls })).toEqual({
+      trustedHosts: [],
+      bindHost: '10.0.0.7',
+      scheme: 'https:',
+    });
+  });
+});
 
 describe('serve --live 的每輪標籤', () => {
   let endpoint: Awaited<ReturnType<typeof startEndpoint>> | undefined;
@@ -168,9 +191,9 @@ describe('serve --live 的每輪標籤', () => {
     vi.unstubAllEnvs();
   });
 
-  async function boot(labels: boolean, live = true) {
+  async function boot(labels: boolean, live = true, persistence = true) {
     endpoint = await startEndpoint();
-    const patch = await patchFor(endpoint.baseUrl, labels);
+    const patch = await patchFor(endpoint.baseUrl, labels, persistence);
     running = (await runServe({
       argv: ['--port', '0', ...(live ? ['--live'] : []), '--patch', patch],
       log: bodyLog(logged),
@@ -318,7 +341,17 @@ describe('serve --live 的每輪標籤', () => {
 
   it('那一列開著但沒帶 --live：沒有分類模型，也不收補標的件', async () => {
     const { home } = await boot(true, false);
-    expect(await readdir(home)).not.toContain(LABEL_BACKFILL_DIR);
+    expect(await backfillDirs(home)).toEqual([]);
+  }, 60_000);
+
+  it('那一列開著、帶 --live 但會話不落盤：沒有日誌可補，不收補標的件', async () => {
+    const { home } = await boot(true, true, false);
+    expect(await backfillDirs(home)).toEqual([]);
+  }, 60_000);
+
+  it('那一列開著、帶 --live、會話落盤：收補標的件', async () => {
+    const { home } = await boot(true);
+    expect(await backfillDirs(home)).toEqual([LABEL_BACKFILL_DIR]);
   }, 60_000);
 
   it('per-thread 的對話行程：那一列開著也不收補標的件（只有前台收）', async () => {
@@ -336,7 +369,7 @@ describe('serve --live 的每輪標籤', () => {
       },
     })) as RunningServe;
     // 對話行程沒寫東西時 home 還不存在：沒有目錄也就沒有收件匣。
-    expect(await readdir(running.home).catch(() => [])).not.toContain(LABEL_BACKFILL_DIR);
+    expect(await backfillDirs(running.home)).toEqual([]);
   }, 60_000);
 
   it('出廠（那一列關著）：不送分類請求、不貼標籤', async () => {
