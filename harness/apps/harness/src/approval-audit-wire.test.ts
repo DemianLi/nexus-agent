@@ -31,6 +31,7 @@ import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
 import { createAskUserPlugin } from './ask-user.fixture.js';
 import {
+  answerResponse,
   appendDecision,
   createWireClient,
   emptyConversation,
@@ -669,7 +670,7 @@ describe('不必問人就確定的：閘門在圖內一次寫一對', () => {
 });
 
 describe('問答中斷不長核准事件', () => {
-  it('ask_user_question 同樣是 interrupt/raised，但沒有 approval/*，軌跡的中斷列沒有 approval', async () => {
+  it('ask_user_question 同樣是 interrupt/raised，但沒有 approval/*，軌跡的中斷列沒有 approval；答了也不記 approval/decided', async () => {
     const session = await open(
       'q1',
       [
@@ -704,6 +705,15 @@ describe('問答中斷不長核准事件', () => {
       .turns.flatMap((turn) => turn.decisions)
       .find((decision) => decision.kind === 'interrupt');
     expect(row).not.toHaveProperty('approval');
+
+    const pending = session.state.pendings[0]!;
+    await session.client.inputRespond('q1', {
+      namespace: [...pending.namespace],
+      interrupt_id: pending.interruptId,
+      response: answerResponse([{ id: 'day', selected: ['週一'] }]),
+    });
+    await pullUntil(session, (s) => settled(2)(s.state));
+    expect(rootEvents(session, ['approval/asked', 'approval/decided'])).toEqual([]);
   });
 });
 
