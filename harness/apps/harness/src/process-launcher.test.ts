@@ -33,6 +33,7 @@ import {
   splitServeArgv,
   supervisorLaunch,
   type PdeathsigProbe,
+  DEV_ONLY_NOTICE,
 } from './process-launcher.js';
 import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
 import { composeDefaultEntries } from './plugin-config.js';
@@ -309,18 +310,46 @@ describe('resolveProcessModel', () => {
     });
   });
 
-  it('非 Linux：設定列是 per-thread 就退回 single 並講一行；設定列是 single 或旗標明講 single 不講', async () => {
+  it('macOS 沒給旗標、出貨列：走單一組合行程加宿主，講一行開發用、不能部署、指向 Docker 映像', () => {
     const lines: string[] = [];
-    const warn = (line: string): void => {
-      lines.push(line);
-    };
     expect(
-      resolveProcessModel({ ...base, platform: 'darwin', argv: [], flag: undefined, warn }),
-    ).toEqual({ mode: 'single' });
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('改走 single');
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: [],
+        flag: undefined,
+        warn: (line) => void lines.push(line),
+      }),
+    ).toEqual({ mode: 'composition' });
+    expect(lines).toEqual([DEV_ONLY_NOTICE]);
+    for (const word of [
+      '開發',
+      '不能拿來部署',
+      'Docker',
+      '不經 Cordis',
+      '沒有每條對話的行程隔離',
+    ]) {
+      expect(lines[0]).toContain(word);
+    }
+  });
 
-    lines.length = 0;
+  it('macOS：設定列寫的 supervisorBinary 帶過去，組合行程照它旁邊找', async () => {
+    const patch = await patchFile(
+      '- id: process-model\n  config:\n    mode: per-thread\n    composition: true\n    supervisorBinary: /opt/x/nexus-supervisor\n',
+    );
+    expect(
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', patch],
+        flag: undefined,
+      }),
+    ).toEqual({ mode: 'composition', supervisorBinary: '/opt/x/nexus-supervisor' });
+  });
+
+  it('macOS：設定列或旗標明講 single 照走 single、不講那一行', async () => {
+    const lines: string[] = [];
+    const warn = (line: string): void => void lines.push(line);
     const single = await patchFile('- id: process-model\n  config:\n    mode: single\n');
     expect(
       resolveProcessModel({
@@ -335,6 +364,65 @@ describe('resolveProcessModel', () => {
       resolveProcessModel({ ...base, platform: 'darwin', argv: [], flag: 'single', warn }),
     ).toEqual({ mode: 'single' });
     expect(lines).toEqual([]);
+  });
+
+  it('macOS 沒給旗標：per-thread 而 composition 關著、或 process-model 那一列寫壞了，都拋，不退回 single', async () => {
+    const plain = await patchFile('- id: process-model\n  config:\n    mode: per-thread\n');
+    expect(() =>
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', plain],
+        flag: undefined,
+      }),
+    ).toThrow('composition 關著');
+    const broken = await patchFile('- id: process-model\n  config:\n    mode: bogus\n');
+    expect(() =>
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', broken],
+        flag: undefined,
+      }),
+    ).toThrow(PROCESS_MODEL_ENTRY_NAME);
+    expect(
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', broken],
+        flag: 'single',
+      }),
+    ).toEqual({ mode: 'single' });
+  });
+
+  it.each(['win32', 'freebsd'] as const)(
+    '%s 沒給旗標就拋，點名平台、原因與 Docker 映像；設定列寫 single 或寫壞了也拋，只有旗標明講 single 照舊',
+    async (platform) => {
+      const single = await patchFile('- id: process-model\n  config:\n    mode: single\n');
+      const broken = await patchFile('- id: process-model\n  config:\n    mode: bogus\n');
+      for (const argv of [[], ['--patch', single], ['--patch', broken]]) {
+        let thrown: unknown;
+        try {
+          resolveProcessModel({ ...base, platform, argv, flag: undefined });
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(Error);
+        const message = (thrown as Error).message;
+        for (const word of [platform, '只在 Linux', 'Docker 映像', '在 Docker 裡跑']) {
+          expect(message).toContain(word);
+        }
+      }
+      expect(resolveProcessModel({ ...base, platform, argv: [], flag: 'single' })).toEqual({
+        mode: 'single',
+      });
+    },
+  );
+
+  it('launchProcessModel：macOS 出貨列回組合路徑的描述，不換成監督行程', () => {
+    expect(launchProcessModel({ ...base, platform: 'darwin', argv: [], flag: undefined })).toEqual({
+      mode: 'composition',
+    });
   });
 
   it('旗標蓋過設定列', async () => {

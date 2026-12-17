@@ -1957,7 +1957,8 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 serve 出貨是 `per-thread` 加組合模式（`cordis.serve.yml` 的 `process-model` 列寫 `mode: per-thread`、`composition: true`，[#3383](https://github.com/DemianLi/nexus-agent/issues/3383)）。
 `per-thread`（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，設計 [`supervisor-1947-design-2026-11-03.md`（封存）](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md)）
 由監督行程 `nexus-supervisor` 起一個前台、每條 thread 一個對話行程（開了 `composition` 是一對：組合行程 `nexus-composition` 加對話行程）：一條 thread 的 heap 用完或卡死（心跳斷 15 秒），只死那一條。RSS 上限預設不設。
-`single` 是一個行程放所有 thread：**非 Linux 走它**，Linux 上要用就明講（長期怎麼走見 [#3958](https://github.com/DemianLi/nexus-agent/issues/3958)）：
+**部署一律用 Docker 映像**（見〈在 Docker 裡跑〉）：容器裡是 Linux，照出貨走 `per-thread` 加組合模式。原生跑 serve，Linux 照下面的設定列；macOS 只給開發與試用，走單一組合行程加宿主（見下面〈macOS 原生〉那一點）；Windows 與其他平台原生不支援。
+`single` 是一個行程放所有 thread，要用就明講：
 
 ```bash
 nexus-agent serve --process-model single
@@ -1975,10 +1976,15 @@ nexus-agent serve --process-model single
 ```
 
 - 旗標蓋過設定列；起動期讀一次，改了要重啟。關掉這一列就是 `single`。
-- **只在 Linux 起得來**：旗標明講 `per-thread` 而不是 Linux 時，起動就停下來講原因；沒給旗標、設定列寫 `per-thread`（出貨就是）而不是 Linux 時改走 `single`，標準錯誤講一行「改走 single」。
+- **`per-thread` 只在 Linux 起得來**：旗標明講 `per-thread` 而不是 Linux 時，起動就停下來講原因。沒給旗標時看平台：Linux 照設定列；macOS 見下一點；Windows 與其他非 Linux、非 macOS 的平台不看設定列一律停下，以 1 結束，訊息點名平台與原因、指向〈在 Docker 裡跑〉的 Docker 映像，只有明講 `--process-model single` 照舊起。
+- **macOS 原生：開發用**（[#3958](https://github.com/DemianLi/nexus-agent/issues/3958)）：沒給旗標、設定列是 `per-thread` 加 `composition: true`（出貨就是）時，serve 起**單一組合行程加宿主**，不起監督行程，`contract: 'v2'` 的列不經 Cordis，跟 CLI 的 `--composition` 同一套（見〈CLI 的行程模型：`--composition`〉；serve 這邊起一對的是 `serve-composition.ts`）。所有對話共用 serve 這一個 Node 行程當葉子，組合行程只綁一次 thread（標籤 `serve`），**沒有每條對話一個行程的隔離**。起動時標準錯誤印一行，講明只給開發與試用、不能拿來部署、正式部署用 Docker 映像。
+  - 組合行程的位置：`NEXUS_COMPOSITION_BIN`；沒設就找設定列 `supervisorBinary` 旁邊的 `nexus-composition`，沒寫 `supervisorBinary` 就往上找監督行程、取它旁邊的。宿主：`NEXUS_HOST_BIN`；沒設就找組合行程旁邊的 `nexus-host`。找不到、起不來，或 `hello`、`ready`、`bound` 任一步 30 秒內等不到，serve 起動就停、以 1 結束。原始碼樹裡沒有編好的這兩支，要自己編，或明講 `--process-model single`。
+  - 會話日誌與 MCP 同 CLI 的 `--composition`：寫入由組合行程做，MCP 由組合行程在宿主上代發（憑證只讀受管憑證檔）。核准判斷不走橋（組合行程不帶 `--approval-ledger`）。
+  - 組合行程死了（橋斷）：serve 收尾（最多等 5 秒）之後，以葉子給的碼（70 或 71，同 CLI）結束。宿主死了：serve 照樣在跑，之後的 MCP 呼叫失敗，宿主不重起。
+  - 設定列是 `per-thread` 而 `composition` 關著，或 `process-model` 那一列寫壞了：起動就停、以 1 結束。設定列或旗標明講 `single` 照走 `single`。
 - 監督行程找不到就停：省略 `supervisorBinary` 時從 harness 的位置往上找 `native/nexus-supervisor`；原始碼樹裡放在 `harness/native/nexus-supervisor`，放在 repo 根或更上層的舊位置（搬到 `harness/` 之前）會報錯、不會被用。離線包帶它與它旁邊的宿主 `nexus-host`（`native/`，見〈宿主 `nexus-host`〉），不必寫 `supervisorBinary`。
 - **執行檔不能帶 setuid／setgid，node 行程不能帶 capability**（例如對 node 做過 `setcap cap_net_bind_service`）。監督行程替子行程設了「父行程死了就跟著死」（`PR_SET_PDEATHSIG`），這兩種情形下核心在 exec 時會把它清掉，監督行程被 `SIGKILL` 時就留下孤兒，所以起動時查到就拒起。capability 是看 serve 自己行程的 `CapPrm`，以 root 跑時不查（root 本來就有全部的 capability）；監督行程執行檔上的 file capability 查不到、**不擋**，不要對它做 `setcap`。要綁 1024 以下的 port，放在反向代理後面（見〈放在反向代理後面〉）。
-- `composition`（布林，schema 預設 `false`，出貨清單寫 `true`）：`true` 時啟動器在監督行程旁邊找 `nexus-composition`，給監督行程帶 `--composition`，每條對話起一對（組合行程加葉子）；旁邊沒有這一支就拒起。**關著（省略也是關）時給監督行程的命令列與沒有這個鍵時逐字相同。**只在 `per-thread` 下有作用。離線包帶 `nexus-composition`（`native/`）。
+- `composition`（布林，schema 預設 `false`，出貨清單寫 `true`）：`true` 時啟動器在監督行程旁邊找 `nexus-composition`，給監督行程帶 `--composition`，每條對話起一對（組合行程加葉子）；旁邊沒有這一支就拒起。**關著（省略也是關）時給監督行程的命令列與沒有這個鍵時逐字相同。**只在 `per-thread` 下有作用；macOS 原生沒給旗標時也看它（見上面〈macOS 原生〉）。離線包帶 `nexus-composition`（`native/`）。
   - 開著而且啟動器解得出會話日誌根時，會話日誌由組合行程寫（[#2571](https://github.com/DemianLi/nexus-agent/issues/2571)）：讀、續接與舊版遷移照舊在對話行程，磁碟上的位元組相同。併批窗口固定 10 ms，`session-persistence` 的 `windowMs` 這時不生效。組合行程不在了，這條對話之後的事件寫不進去。
   - 開著時，`contract: 'v2'` 的列（出貨的函式插件都是）不經 Cordis，而是核心掛在葉子上（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：啟動器把一棵沒有列、只寫了宿主提供哪些服務的期望樹寫成 harness home 的 `composition-tree.json`，給組合行程 `--tree <檔>`，給對話行程 `--kernel`；這些列由 serve 每次讀清單時整份經葉子對組合行程的 `tree` 呼叫送去，組合行程用內核的 `commit` 提交（先掛後卸，候選不健康就整次被拒），回覆在提交結束才送。每一列帶清單上的 `config`；整次被拒時這幾列判成掉了（掉在 `apply`，訊息是內核給的原因），記不記 `failed` 照〈被拒絕、掛不上、自己停用也進紀錄〉的規則。沒有 `manifest` 的插件照舊走相容層。宿主提供的服務是 `tools`、`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`、`projections`、`skillSources`、`commands`、`memory`：期望樹檔的 `host` 列這九項；清單掛著落盤時另有 `sessionDurability`，不寫進檔，由 `tree` 每次帶上。v2 的列拿到的這些 handle 都接在對話行程自己持有的物件上：讀的方法取 `LeafTree.hostService`，登記的方法經 `LeafTree.adoptKernel*`，登記者是那一列；這個模式的對話行程不建 Cordis 的 `Context` 與插件樹，不是 `v2` 的函式插件列判成掉了。組合行程收尾（stdin 讀到 EOF 或 SIGTERM）時，葉子還連著就先對它發 `dispose`、等回報，最多 5 秒；監督行程只在葉子已經不在時才關組合行程的 stdin，所以經監督行程收尾時沒有東西要卸。私有根孤兒暫存的背景清掃在這個模式下登記在 serve 自己的收尾清單上，不掛在 Cordis 的 effect 上。
   - 開著時，MCP 由組合行程代發（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，細節見 `docs/host-mcp.md`〈組合行程代發〉）：啟動器把清單上的 MCP 列寫進宿主清單 `mcp` 那一列的 `servers` 表，對話行程送出去的只有名字，宿主照表連、自己讀憑證。**憑證只取受管憑證檔**（`<home>/.credentials.yaml`，格式見〈金鑰放哪裡〉），不讀啟動環境與 `.env`：沒寫進受管檔的憑證，那一個 server 連不上，錯誤指名那把憑證。stdio 的 server 由宿主照表包守衛或沙箱起（見 `host-mcp.md`〈stdio 的包裝〉）。**表在每次啟動 `serve` 時照當下的清單（含變更紀錄）寫一次，宿主只在起來時讀**（見〈宿主 `nexus-host`〉的插件清單那一條）：執行期用 `plugin config set` 或寫入口改了 MCP 那一列的設定，新對話照舊連啟動時那一份，要重起 `serve` 才連到新的一份（[#4160](https://github.com/DemianLi/nexus-agent/issues/4160)）。
@@ -4065,7 +4071,7 @@ pnpm --filter @nexus/harness run cli --dump-config-schema > nexus-config.schema.
 pnpm --filter @nexus/harness run serve --patch src/approval.patch.yml --process-model single
 ```
 
-出貨是 `per-thread` 加組合模式，原始碼樹預設沒有編好的監督行程（`harness/native/nexus-supervisor` 要自己編），Linux 上照出貨起會停在找不到監督行程，所以明寫 `--process-model single`；非 Linux 本來就退回 `single`（見〈行程模型：`single` 與 `per-thread`〉）。
+出貨是 `per-thread` 加組合模式，原始碼樹預設沒有編好的監督行程（`harness/native/nexus-supervisor` 要自己編），Linux 上照出貨起會停在找不到監督行程，macOS 上照出貨起會停在找不到組合行程，所以明寫 `--process-model single`（見〈行程模型：`single` 與 `per-thread`〉）。
 
 > **這道指令的 `--patch` 值被測試讀走。** `harness/apps/harness/src/documented-fixture.ts` 會從這一段解析
 > 出來餵進 `serve.test.ts` 與 `cli.test.ts`，所以這份文件是那個值的唯一來源——改了它，測試會紅，

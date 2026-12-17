@@ -264,6 +264,7 @@ import { loggerConsolePlugin } from './settings/logger-console.js';
 import { attachmentImagesPlugin } from './settings/attachment-images.js';
 import { PROCESS_MODELS, processModelPlugin } from './settings/process-model.js';
 import { launchProcessModel, SUPERVISOR_RUN_DIR } from './process-launcher.js';
+import type { CompositionLaunch } from './process-launcher.js';
 import {
   HOST_SOCKET_FILE,
   mcpProbePlugins,
@@ -701,6 +702,19 @@ export interface RunServeOptions {
    * 指名一條 thread 的 wire 請求轉給那條的對話行程（`front-wire.ts`）。跟 {@link conversation} 只能給一個，兩個都給就拋。
    */
   readonly front?: FrontProcessMode;
+  /**
+   * macOS 原生的開發路徑（`process-launcher.ts` 的 `composition`）：一般的 serve，但根是葉子的根，`contract: 'v2'` 的列經橋送進內核，
+   * 這個行程自己當唯一的葉子（`serve-composition.ts` 在 serve 起好之後起一對加宿主）。跟 {@link conversation}、{@link front} 只能給一個。
+   */
+  readonly composition?: ServeCompositionMode;
+}
+
+/** macOS 開發路徑交給組裝的兩個出口（`cli-composition.ts` 的 `createCliPairLinks`），橋接上之前的呼叫會等。 */
+export interface ServeCompositionMode {
+  /** 宿主服務的門面：`mcp/client` 經橋叫組合行程代發，其餘一律 `host_absent`。 */
+  readonly hostBridge: HostBridge;
+  /** 會話日誌的寫入交給組合行程；省略就由這個行程自己寫。 */
+  readonly sessionLog?: SessionLogLink;
 }
 
 /** per-thread 前台要的：監督行程的控制面、往對話行程的轉送器、從對話行程接進來的全域下行、對話行程回報的 plugin 綁定。 */
@@ -866,8 +880,11 @@ async function resumeThread(
  * @returns 它的位址與收掉它的方法；`--help` 時回 undefined（只印用法）。
  */
 export async function runServe(options: RunServeOptions): Promise<RunningServe | undefined> {
-  if (options.front !== undefined && options.conversation !== undefined) {
-    throw new Error('runServe：front 與 conversation 只能給一個');
+  if (
+    [options.front, options.conversation, options.composition].filter((mode) => mode !== undefined)
+      .length > 1
+  ) {
+    throw new Error('runServe：front、conversation 與 composition 只能給一個');
   }
   const log = options.log ?? ((line: string) => console.log(line));
   const invocation = parseServeArgs(options.argv);
@@ -962,7 +979,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
       ...(contained && { contained }),
     };
     root =
-      options.conversation?.kernel === true
+      options.conversation?.kernel === true || options.composition !== undefined
         ? createLeafRoot({ ...rootOptions, bridgeLater: true })
         : (await import('./cordis-root.js')).createCordisRoot(rootOptions);
     serverLog = createServerLog(log);
@@ -1355,7 +1372,9 @@ async function startServer(
         session: {
           ...(tree.awaitingKernel && { kernelRowsPending: true }),
           mcpPool,
-          ...((options.conversation?.hostBridge !== undefined || options.front !== undefined) && {
+          ...((options.conversation?.hostBridge !== undefined ||
+            options.front !== undefined ||
+            options.composition !== undefined) && {
             hostBridge: TRIAL_HOST_BRIDGE,
           }),
         },
@@ -1551,6 +1570,7 @@ async function startServer(
     imageCompressionConcurrency: attachmentImages.imageCompressionConcurrency,
   });
 
+  const threadHostBridge = options.conversation?.hostBridge ?? options.composition?.hostBridge;
   const openApprovalLink = options.conversation?.approval;
   const approvalJudge =
     openApprovalLink === undefined || invocation.agentLoop !== 'native'
@@ -1563,7 +1583,7 @@ async function startServer(
   // 地方會每次都撞；serve 的 root 是 thread id，本來就全域唯一。subagent 那幾份的 id 是
   // `<thread>/<LangGraph task id>`，而 task id 由當下那顆 checkpoint 的 id 算出來
   // （`uuid5(…, checkpoint.id)`，checkpoint id 是帶時間與亂數的 `uuid6`），跨行程不會重複。
-  const sessionLogLink = options.conversation?.sessionLog;
+  const sessionLogLink = options.conversation?.sessionLog ?? options.composition?.sessionLog;
   const localSessionStore =
     sessionLogDir === undefined
       ? undefined
@@ -2167,9 +2187,7 @@ async function startServer(
               tokenAnchorBook,
               mcpPool,
               ...(approvalJudge !== undefined && { approvalJudge }),
-              ...(options.conversation?.hostBridge !== undefined && {
-                hostBridge: options.conversation.hostBridge,
-              }),
+              ...(threadHostBridge !== undefined && { hostBridge: threadHostBridge }),
               historyShadow,
             },
           },
@@ -2924,8 +2942,8 @@ export function installServeProcessLifecycle(proc: ServeProcess = process): Serv
 
 /**
  * `nexus-serve` 的整個啟動，由 `serve.ts` 呼叫，一個行程只叫一次。`per-thread` 在這裡 `execve` 成監督行程、不會回來；
- * `single` 起 serve，並在 `process` 上裝收尾（{@link installServeProcessLifecycle}）。不 reject：失敗印到 stderr、
- * `process.exitCode` 設成 1 後回傳。
+ * `single` 起 serve，macOS 的 `composition` 起 serve 加一對（`serve-composition.ts`），兩者都在 `process` 上裝收尾
+ * （{@link installServeProcessLifecycle}）。不 reject：失敗印到 stderr、`process.exitCode` 設成 1 後回傳。
  */
 export async function serveMain(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -2937,9 +2955,10 @@ export async function serveMain(): Promise<void> {
   } catch {
     parsed = undefined;
   }
+  let launch: false | CompositionLaunch = false;
   try {
     if (parsed !== undefined) {
-      launchProcessModel({
+      launch = launchProcessModel({
         argv,
         flag: parsed.processModel,
         ...(parsed.agentLoop !== undefined && { agentLoop: parsed.agentLoop }),
@@ -2963,7 +2982,19 @@ export async function serveMain(): Promise<void> {
   }
   const lifecycle = installServeProcessLifecycle();
   try {
-    const running = await runServe({ argv });
+    const running =
+      launch === false || parsed === undefined
+        ? await runServe({ argv })
+        : await (
+            await import('./serve-composition.js')
+          ).startServeComposition({
+            argv,
+            invocation: parsed,
+            launch,
+            env: process.env,
+            cwd: process.cwd(),
+            exit: (code) => process.exit(code),
+          });
     if (running === undefined) {
       lifecycle.uninstall();
       return;

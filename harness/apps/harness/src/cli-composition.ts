@@ -9,6 +9,7 @@ import { ABSENT_HOST_BRIDGE } from '@nexus/host-bridge';
 import type { HostBridge } from '@nexus/host-bridge';
 
 import { createCompositionMcpLink } from './composition-mcp-bridge.js';
+import type { CompositionMcpLink } from './composition-mcp-bridge.js';
 import { createSessionLogLink } from './composition-session-store.js';
 import type { SessionLogLink } from './composition-session-store.js';
 import { writeHostPluginsFile } from './host-plugins-file.js';
@@ -73,6 +74,25 @@ export interface CliPairOptions {
   readonly startupMs?: number;
   /** 關 stdin 之後最多等多久；省略就是 {@link COMPOSITION_STOP_MS}。 */
   readonly stopMs?: number;
+  /**
+   * 事先建好的出口（{@link createCliPairLinks}）：要在起一對之前就交給組裝的呼叫端給（serve 的 macOS 開發路徑）。
+   * 省略就在這裡建，{@link CliPairOptions.sessionLogRoot} 有給才建日誌那一條。
+   */
+  readonly links?: CliPairLinks;
+}
+
+/** 一對的兩個出口：橋接上之前的呼叫會等。 */
+export interface CliPairLinks {
+  readonly sessionLog: ReturnType<typeof createSessionLogLink> | undefined;
+  readonly mcp: CompositionMcpLink;
+}
+
+/** 建一對的出口；`sessionLog` 為真才建日誌那一條。 */
+export function createCliPairLinks(sessionLog: boolean): CliPairLinks {
+  return {
+    sessionLog: sessionLog ? createSessionLogLink() : undefined,
+    mcp: createCompositionMcpLink(),
+  };
 }
 
 export interface CliPair {
@@ -279,8 +299,8 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   };
   const compositionSaw = (type: ConversationReport['type']) => () => reports.includes(type);
 
-  const sessionLog = options.sessionLogRoot === undefined ? undefined : createSessionLogLink();
-  const mcp = createCompositionMcpLink();
+  const { sessionLog, mcp } =
+    options.links ?? createCliPairLinks(options.sessionLogRoot !== undefined);
   let attached = false;
   try {
     host.send({ type: 'hello', version: PROTOCOL_VERSION });

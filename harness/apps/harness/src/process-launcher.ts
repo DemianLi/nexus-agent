@@ -36,7 +36,12 @@ import {
 import { CREDENTIALS_FILE } from './credentials.js';
 import { hostMcpServers, type HostMcpServer } from './host-mcp-servers.js';
 import { mcpStdioHost } from './mcp-sandbox.js';
-import { hostPluginRows, writeHostPluginsFile } from './host-plugins-file.js';
+import {
+  hostPluginRows,
+  writeHostPluginsFile,
+  type HostMcpNames,
+  type HostPluginRow,
+} from './host-plugins-file.js';
 import { findNativeBinary } from './native-binary.js';
 import { loadLaunchEnv, processLaunchEnv, type LaunchEnvironment } from './launch-env.js';
 import { KERNEL_TREE_FILE, writeKernelTreeFile } from './kernel-tree.js';
@@ -528,20 +533,35 @@ export interface LaunchContext {
   /** 解會話日誌的根：組合行程寫日誌用，也是對話行程的寫根之一。 */
   readonly sessionLogRoot?: () => string | undefined;
   readonly agentLoop?: AgentLoopKind;
-  /** 設定列是 `per-thread` 而平台不是 Linux、退回 `single` 時講一行。 */
+  /** macOS 改走 {@link LaunchMode} 的 `composition` 時講一行：開發用、不能部署、部署用 Docker 映像。 */
   readonly warn?: (line: string) => void;
+}
+
+/** serve 這次怎麼起：{@link ProcessModel} 之外多一種 macOS 原生的開發用路徑，單一組合行程加宿主、不起監督行程。 */
+export type LaunchMode = ProcessModel | 'composition';
+
+/** macOS 原生起 serve 時印的那一行。 */
+export const DEV_ONLY_NOTICE =
+  'macOS 原生 serve 只給開發與試用，不能拿來部署：走單一組合行程加宿主（不經 Cordis、不起監督行程），所有對話共用一個行程，沒有每條對話的行程隔離。正式部署用 Docker 映像（docs/operations.md〈在 Docker 裡跑〉）';
+
+function unsupportedPlatform(platform: NodeJS.Platform): Error {
+  return new Error(
+    `serve 不支援在 ${platform} 原生跑：出貨的 per-thread 只在 Linux 起得來（監督行程要 signalfd、/proc 與 PR_SET_PDEATHSIG），原生的開發路徑只有 macOS。請用 Docker 映像跑（docs/operations.md〈在 Docker 裡跑〉）；只是要試，明講 --process-model single`,
+  );
 }
 
 /**
  * 這次要用哪個模型。
  *
- * 沒給旗標、設定列是 `per-thread` 而平台不是 Linux 時，經 {@link LaunchContext.warn} 講一行、退回 `single`。
+ * 沒給旗標時看平台：Linux 照設定列；macOS 上設定列是 `per-thread` 加 `composition` 就回 `composition`，
+ * 經 {@link LaunchContext.warn} 印 {@link DEV_ONLY_NOTICE}；其餘平台拋錯，指向 Docker 映像。
  *
  * @throws 旗標明講 `per-thread` 但不是 Linux；旗標明講 `per-thread` 而疊層或 `process-model` 那一列寫壞了；
+ *   沒給旗標而平台不是 Linux 也不是 macOS；macOS 沒給旗標而 `process-model` 那一列寫壞了，或是 `per-thread` 而 `composition` 關著；
  *   模式是 `per-thread` 而 `thread-capacity` 那一列寫壞了（{@link idleEvictAfterMs}）。
  */
 export function resolveProcessModel(context: LaunchContext): {
-  readonly mode: ProcessModel;
+  readonly mode: LaunchMode;
   readonly supervisorBinary?: string;
   readonly idleMs?: number;
   readonly startTimeoutMs?: number;
@@ -549,6 +569,9 @@ export function resolveProcessModel(context: LaunchContext): {
   readonly modelRequests?: { readonly limit: number; readonly waitMs: number };
 } {
   if (isPrintOnly(context.argv)) return { mode: 'single' };
+  if (context.flag === undefined && context.platform !== 'linux' && context.platform !== 'darwin') {
+    throw unsupportedPlatform(context.platform);
+  }
   const patches = patchesOf(context.argv);
   let entries: readonly ConfigEntry[];
   try {
@@ -571,14 +594,26 @@ export function resolveProcessModel(context: LaunchContext): {
   } catch (error) {
     // 這一列寫壞了：旗標沒給或明講 `single` 就當 `single`。`runServe` 會把這一列當設定不合停用、列進啟動警告（不在必掛名單），
     // 而 `single` 是 per-thread 起不來時退回的路，不能被這一列擋住。旗標明講 `per-thread` 就在這裡拋，不換成監督行程。
+    // macOS 沒給旗標也拋：當成 `single` 就是經 Cordis，不是 macOS 的開發路徑。
+    if (context.flag === undefined && context.platform === 'darwin') throw error;
     if (context.flag !== 'per-thread') return { mode: 'single' };
     throw error;
   }
-  if (context.flag === undefined && setting.mode === 'per-thread' && context.platform !== 'linux') {
-    context.warn?.(
-      `設定列 ${PROCESS_MODEL_ENTRY_NAME} 是 per-thread，但這台是 ${context.platform}，per-thread 只在 Linux 起得來；改走 single`,
-    );
-    return { mode: 'single' };
+  if (
+    context.flag === undefined &&
+    setting.mode === 'per-thread' &&
+    context.platform === 'darwin'
+  ) {
+    if (!setting.composition) {
+      throw new Error(
+        `設定列 ${PROCESS_MODEL_ENTRY_NAME} 是 per-thread 而 composition 關著：macOS 原生只走單一組合行程加宿主，把 composition 打開，或明講 --process-model single`,
+      );
+    }
+    context.warn?.(DEV_ONLY_NOTICE);
+    return {
+      mode: 'composition',
+      ...(setting.supervisorBinary !== undefined && { supervisorBinary: setting.supervisorBinary }),
+    };
   }
   const mode = context.flag ?? setting.mode;
   if (mode === 'per-thread' && context.platform !== 'linux') {
@@ -651,15 +686,58 @@ function proxyLaunchEnv(
   return { launchEnv, env };
 }
 
+/** macOS 原生的開發路徑：呼叫端起單一組合行程加宿主（`serve-composition.ts`）。 */
+export interface CompositionLaunch {
+  readonly mode: 'composition';
+  /** 設定列寫的監督行程位置；組合行程與宿主照 CLI `--composition` 的找法，環境變數沒設時找它旁邊。 */
+  readonly supervisorBinary?: string;
+}
+
+/** 組合模式下宿主清單 `mcp` 那一列：server 表照疊好的清單、憑證用受管憑證檔。 */
+function compositionHostMcp(
+  context: LaunchContext,
+  home: string,
+  proxied: ReturnType<typeof proxyLaunchEnv>,
+): HostMcpNames {
+  return {
+    servers: compositionMcpServers(context),
+    credentials: join(home, CREDENTIALS_FILE),
+    stdioHost: mcpStdioHost(proxied.env, proxied.launchEnv),
+  };
+}
+
 /**
- * `per-thread` 就換成監督行程，不會回來；`single` 回 `false`，呼叫端照單行程起 server。
+ * macOS 開發路徑的宿主清單（`serve-composition.ts` 交給 `startCliPair`）：跟 `per-thread` 加組合模式寫進 home 的那一份同一個寫法，
+ * 只是不寫檔（宿主的清單由 `startCliPair` 寫在它自己的暫存目錄）。
+ *
+ * @throws 帶 `--live` 時 `.env` 設了只有啟動環境能設的名字。
+ */
+export function compositionHostPlugins(context: LaunchContext): readonly HostPluginRow[] {
+  const home = resolveHarnessHome(context.env);
+  const proxied = proxyLaunchEnv(context, home);
+  return hostPluginRows(
+    context.env,
+    context.cwd ?? process.cwd(),
+    proxied.launchEnv,
+    compositionHostMcp(context, home, proxied),
+  );
+}
+
+/**
+ * `per-thread` 就換成監督行程，不會回來；`single` 回 `false`，呼叫端照單行程起 server；`composition` 回 {@link CompositionLaunch}。
  *
  * @throws 平台不對、設定列寫壞、找不到監督行程或它旁邊的宿主、PDEATHSIG 會被清掉、帶 `--live` 時 `.env` 設了只有啟動環境能設的名字、
  *   清單寫不進去，或 `execve` 失敗。
  */
-export function launchProcessModel(context: LaunchContext): false {
+export function launchProcessModel(context: LaunchContext): false | CompositionLaunch {
   const model = resolveProcessModel(context);
   if (model.mode === 'single') return false;
+  if (model.mode === 'composition') {
+    return {
+      mode: 'composition',
+      ...(model.supervisorBinary !== undefined && { supervisorBinary: model.supervisorBinary }),
+    };
+  }
   const supervisor = model.supervisorBinary ?? findSupervisorBinary();
   if (supervisor === undefined) {
     throw new Error(
@@ -700,13 +778,7 @@ export function launchProcessModel(context: LaunchContext): false {
       context.env,
       context.cwd ?? process.cwd(),
       proxied.launchEnv,
-      composition === undefined
-        ? undefined
-        : {
-            servers: compositionMcpServers(context),
-            credentials: join(home, CREDENTIALS_FILE),
-            stdioHost: mcpStdioHost(proxied.env, proxied.launchEnv),
-          },
+      composition === undefined ? undefined : compositionHostMcp(context, home, proxied),
     ),
   );
   const kernelTree = { file: join(home, KERNEL_TREE_FILE) };
