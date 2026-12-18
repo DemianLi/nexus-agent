@@ -6,7 +6,7 @@
 //! nexus-host [--plugins <檔>] [--mcp-composition-only] [--mcp-groups-file <檔>] [--mcp-stop-grace-ms <毫秒>] --socket <路徑>
 //! ```
 //!
-//! `--mcp-groups-file`、`--mcp-stop-grace-ms` 只給 macOS 原生 serve 用，監督行程不帶：見 [`crate::mcp::stdio::configure`]。
+//! `--mcp-groups-file` 由 CLI 的 `--composition`（任何平台）與 macOS 原生 serve 帶，`--mcp-stop-grace-ms` 只有 macOS 原生 serve 帶，監督行程兩個都不帶：見 [`crate::mcp::stdio::configure`]。
 //!
 //! 沒帶 `--plugins`，或檔案不存在，是空樹。檔案讀不了或解析不過，寫一行 log、送 `config-broken`（帶那句錯誤）取代 `ready`、回 4，不綁 socket。插件的事件（狀態轉換、設定被插件拒絕、apply 失敗…）每一筆寫一行 log。
 //!

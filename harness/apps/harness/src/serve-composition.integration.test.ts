@@ -81,6 +81,7 @@ interface StartOptions {
   readonly withoutCompositionEnv?: boolean;
   /** serve 自己當組長（模擬終端的前景行程組），送給「整組」的訊號才不會打到 vitest。 */
   readonly groupLeader?: boolean;
+  readonly path?: string;
 }
 
 async function start(
@@ -111,7 +112,7 @@ async function start(
     {
       cwd: dir,
       env: {
-        PATH: process.env.PATH ?? '',
+        PATH: options.path ?? process.env.PATH ?? '',
         HOME: join(dir, 'home'),
         NEXUS_AGENT_HOME: home,
         ...(options.withoutCompositionEnv !== true && { NEXUS_COMPOSITION_BIN: binary }),
@@ -265,7 +266,7 @@ function stubbornMcpRow(marker: string, pids: string): string {
         command: '/bin/sh',
         args: [
           '-c',
-          'trap "" TERM HUP; echo "$$" >> "$0"; sleep 600 & echo "$!" >> "$0"; "$1" --import "$2" "$3" "$4"; exec sleep 601',
+          'trap "" TERM HUP; echo "$$" >> "$0"; /bin/sleep 600 & echo "$!" >> "$0"; "$1" --import "$2" "$3" "$4"; exec /bin/sleep 601',
           pids,
           process.execPath,
           TSX,
@@ -457,6 +458,26 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     started.child.kill('SIGTERM');
     expect(await started.exited).toBe(0);
     expect(started.log()).not.toContain('serve 收尾逾時');
+    expect(started.log()).toContain(HOST_FORCED);
+    expect(await gone(host)).toBe(true);
+    for (const pid of stubborn) expect(await gone(pid)).toBe(true);
+  }, 180_000);
+
+  it('serve 的 PATH 沒有 /bin 時宿主卡住、SIGTERM：仍照宿主回報的組收掉整組', async () => {
+    const marker = `serve-stubborn-nobin-${String(Date.now())}-${String(process.pid)}`;
+    const pidsFile = join(await mkdtemp(join(tmpdir(), 'nexus-mcp-pids-')), 'pids');
+    temps.trackTemp(dirname(pidsFile));
+    const started = await start([], COMPOSITION, {
+      turns: MCP_TURNS,
+      extraRows: stubbornMcpRow(marker, pidsFile),
+      path: `${dirname(process.execPath)}:/usr/bin:/usr/sbin`,
+    });
+    const { host, composition } = await pairOf(started);
+    const stubborn = await stubbornPids(pidsFile);
+    strays.push(composition, host, ...stubborn);
+    signalPid(host, 'SIGSTOP');
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
     expect(started.log()).toContain(HOST_FORCED);
     expect(await gone(host)).toBe(true);
     for (const pid of stubborn) expect(await gone(pid)).toBe(true);

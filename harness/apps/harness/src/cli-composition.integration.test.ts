@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -210,6 +210,29 @@ async function wrappedHost(home: string): Promise<string> {
   return wrapper;
 }
 
+async function reportingHost(home: string, reported: string): Promise<string> {
+  const dir = join(home, 'bin');
+  await mkdir(dir, { recursive: true });
+  const wrapper = join(dir, 'nexus-host');
+  writeFileSync(
+    wrapper,
+    [
+      '#!/bin/sh',
+      'set -m',
+      'file=',
+      'prev=',
+      'for arg in "$@"; do [ "$prev" = --mcp-groups-file ] && file=$arg; prev=$arg; done',
+      '/bin/sleep 600 &',
+      'echo "$!" > "$file"',
+      `echo "$!" > "${reported}"`,
+      `exec "${join(dirname(BIN ?? ''), 'nexus-host')}" "$@"`,
+      '',
+    ].join('\n'),
+  );
+  chmodSync(wrapper, 0o755);
+  return wrapper;
+}
+
 describe.skipIf(BIN === undefined)('一對收尾不對已經收過屍的組長送整組訊號（#3958）', () => {
   it.each([
     ['被訊號殺掉（signalCode）', 'SIGKILL', false],
@@ -242,6 +265,55 @@ describe.skipIf(BIN === undefined)('一對收尾不對已經收過屍的組長�
         expect(sent).not.toContain(host!);
       } finally {
         spy.mockRestore();
+        await root.dispose();
+      }
+    },
+    60_000,
+  );
+
+  it.each([
+    ['跑得起來：照回報檔收掉那一組', undefined, true],
+    ['跑不起來：記一行讀不到行程表，不送組訊號、不印照回報檔收', '/nonexistent/ps', false],
+  ] as const)(
+    '宿主卡住時強制收，ps %s',
+    async (_how, ps, collected) => {
+      const home = await freshHome();
+      const root = createLeafRoot({});
+      const lines: string[] = [];
+      const reported = join(home, 'reported-group');
+      const pair = await startCliPair({
+        tree: root.tree,
+        threadId: 'ps',
+        env: envFor(home),
+        hostPlugins: [],
+        hostBinary: await reportingHost(home, reported),
+        stopMs: 1_000,
+        ...(ps !== undefined && { ps }),
+        log: (line) => lines.push(line),
+        exit: () => undefined,
+      });
+      let group: number | undefined;
+      try {
+        const host = await hostOf(process.pid);
+        expect(host).toBeDefined();
+        await until('宿主回報那一組', () => existsSync(reported));
+        group = Number(readFileSync(reported, 'utf8').trim());
+        expect(isAlive(group)).toBe(true);
+        signalPid(host!, 'SIGSTOP');
+        await pair.close();
+        expect(isAlive(host!)).toBe(false);
+        const log = lines.join('\n');
+        if (collected) {
+          expect(log).toContain(HOST_FORCED);
+          await until('回報的組收掉', () => !isAlive(group!));
+        } else {
+          expect(log).toContain('讀不到行程表');
+          expect(log).not.toContain(HOST_FORCED);
+          await pause(200);
+          expect(isAlive(group)).toBe(true);
+        }
+      } finally {
+        if (group !== undefined && isAlive(group)) signalPid(group, 'SIGKILL');
         await root.dispose();
       }
     },

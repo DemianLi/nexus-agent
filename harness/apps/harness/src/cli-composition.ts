@@ -55,6 +55,12 @@ export const MCP_GROUPS_FILE = 'mcp-groups';
 /** 宿主在 `hostStopMs` 內沒收完、被強制收時寫的那一行（開頭）。 */
 export const HOST_FORCED = '[宿主] 收尾時限內沒結束，照回報檔收 MCP server 那幾組、SIGKILL 宿主';
 
+/** 強制收時讀不到行程表、一組都沒收時寫的那一行（開頭）；宿主照樣 SIGKILL。 */
+export const HOST_PS_FAILED = '[宿主] 讀不到行程表，MCP server 那幾組沒收、SIGKILL 宿主';
+
+/** 用絕對路徑：serve 或 CLI 的 PATH 不一定有 `/bin`。 */
+const PS = '/bin/ps';
+
 const NO_GRACE_MS = 0;
 
 export interface CliPairOptions {
@@ -87,6 +93,8 @@ export interface CliPairOptions {
   readonly hostStopMs?: number;
   /** 給宿主的 `--mcp-stop-grace-ms`：縮短它收 MCP server 的梯度（只縮不拉長）；省略就不帶，梯度照宿主預設。 */
   readonly mcpStopGraceMs?: number;
+  /** 強制收時讀行程表用的 `ps`；只有測試給別的值。 */
+  readonly ps?: string;
   /**
    * 事先建好的出口（{@link createCliPairLinks}）：要在起一對之前就交給組裝的呼叫端給（serve 的 macOS 開發路徑）。
    * 省略就在這裡建，{@link CliPairOptions.sessionLogRoot} 有給才建日誌那一條。
@@ -192,19 +200,28 @@ export function mcpGroupsToKill(groups: string, processes: string, hostPid: numb
     .filter((pgid) => Number.isInteger(pgid) && pgid > 1 && parents.get(pgid) === hostPid);
 }
 
-function killMcpGroups(host: ChildProcessWithoutNullStreams, file: string): void {
+/** @returns `ps` 跑不起來時的原因；其餘（含回報檔還不存在）是 `undefined`。 */
+function killMcpGroups(
+  host: ChildProcessWithoutNullStreams,
+  file: string,
+  ps: string,
+): string | undefined {
   const hostPid = host.pid;
-  if (hostPid === undefined || host.exitCode !== null || host.signalCode !== null) return;
+  if (hostPid === undefined || host.exitCode !== null || host.signalCode !== null) return undefined;
   let groups: string;
-  let processes: string;
   try {
     groups = readFileSync(file, 'utf8');
-    processes = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], {
+  } catch {
+    return undefined;
+  }
+  let processes: string;
+  try {
+    processes = execFileSync(ps, ['-A', '-o', 'pid=,ppid='], {
       encoding: 'utf8',
       timeout: MCP_COLLECT_MS,
     });
-  } catch {
-    return;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
   }
   for (const pgid of mcpGroupsToKill(groups, processes, hostPid)) {
     try {
@@ -213,6 +230,7 @@ function killMcpGroups(host: ChildProcessWithoutNullStreams, file: string): void
       // ESRCH：那一組已經不在。
     }
   }
+  return undefined;
 }
 
 function spawnHost(binary: string, args: readonly string[], env: NodeJS.ProcessEnv): CliHost {
@@ -360,17 +378,18 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
     child.stdin.write(frame(encodeConversationCommand(command)));
   };
   let settled = false;
-  const forceHost = (): void => {
-    killMcpGroups(host.child, groupsFile);
+  const forceHost = (): string | undefined => {
+    const failure = killMcpGroups(host.child, groupsFile, options.ps ?? PS);
     killGroup(host.child);
+    if (failure !== undefined) log(`${HOST_PS_FAILED}（${failure}）`);
+    return failure;
   };
   const stop = async (): Promise<void> => {
     child.stdin.end();
     host.child.stdin.end();
     const compositionTimer = setTimeout(() => killGroup(child), stopMs);
     const hostTimer = setTimeout(() => {
-      log(`${HOST_FORCED}（${String(hostStopMs)} 毫秒）`);
-      forceHost();
+      if (forceHost() === undefined) log(`${HOST_FORCED}（${String(hostStopMs)} 毫秒）`);
     }, hostStopMs);
     try {
       await Promise.all([exited, host.exited]);

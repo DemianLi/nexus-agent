@@ -9,9 +9,10 @@
 //! - 收線：transport 關了（stdin 跟著關）之後，領頭 [`STDIN_GRACE`] 內自己結束就收；沒有就對整組 SIGTERM，再等領頭最多 [`TERM_GRACE`]，之後對整組 SIGKILL（領頭已結束也送，收掉剩下的子孫），最後一定把領頭 `wait` 掉（SIGKILL 後最多等 [`KILL_WAIT`]，等不到就放手、由阻塞執行緒自己 `wait` 完）。
 //!   兩段等待都只看領頭：領頭一結束，組裡剩下的子孫沒有收尾的機會，立刻 SIGKILL。子孫只收到訊號，不等它們結束，也不是宿主的子行程。三段加起來是 [`REAP_BUDGET`]，編譯期斷言小於監督者的 `GENERATION_CLOSE_TIMEOUT`。領頭不留殭屍。連線的 future 被丟下（握手或列工具中途停掉）時，[`ChildGuard`] 的 drop 對整組 SIGKILL 並在另一條執行緒 `wait`。
 //! - 宿主死了的後備：子行程設 `PR_SET_PDEATHSIG` 為 SIGKILL，起它的那條執行緒（橋的執行緒）結束時領頭跟著死。只殺領頭：子孫靠監督行程掃 session；setuid／setgid 或帶 capability 的執行檔在 exec 時會清掉這個設定；自己 daemonize 的不是宿主的直接子行程，也不受保護。
-//! - macOS 原生 serve（#3958）沒有監督行程、也沒有 `PR_SET_PDEATHSIG`：它起宿主時帶兩個選用參數，交給 [`configure`]。
-//!   `--mcp-stop-grace-ms` 把 [`STDIN_GRACE`]、[`TERM_GRACE`] 縮成這個值（只縮不拉長，[`KILL_WAIT`] 不動），讓梯度跑得進 serve 的收尾上限；
-//!   `--mcp-groups-file` 把每台還沒收屍的領頭 pid（也是組號）一行一個寫進那個檔，`wait` 過才拿掉，宿主卡住時 serve 照它收整組。
+//! - 不經監督行程起宿主的（CLI 的 `--composition`、macOS 原生 serve，#3958）帶選用參數，交給 [`configure`]；監督行程兩個都不帶。
+//!   `--mcp-groups-file`（CLI `--composition` 在任何平台都帶，macOS 原生 serve 也帶）把每台還沒收屍的領頭 pid（也是組號）一行一個寫進那個檔，
+//!   `wait` 過才拿掉，宿主卡住時起它的那一邊照它收整組；
+//!   `--mcp-stop-grace-ms`（只有 macOS 原生 serve 帶）把 [`STDIN_GRACE`]、[`TERM_GRACE`] 縮成這個值（只縮不拉長，[`KILL_WAIT`] 不動），讓梯度跑得進 serve 的收尾上限。
 //! - 領頭不先收屍：[`leader_state`] 用 `waitid(WNOWAIT)` 只看不收，領頭結束後留成殭屍，pid 與 pgid 在 `wait` 之前不會被別的行程拿去用，對整組送訊號才不會打到不相干的行程。前提是宿主行程裡沒有收別人子行程的呼叫：`waitpid(-1)`、`waitid(P_ALL)`，或把 SIGCHLD 設成 `SIG_IGN`／`SA_NOCLDWAIT`。
 
 use std::collections::BTreeSet;
