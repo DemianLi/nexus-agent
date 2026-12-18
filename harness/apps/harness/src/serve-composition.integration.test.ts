@@ -68,6 +68,8 @@ interface StartOptions {
   readonly extraRows?: string;
   readonly wrap?: (dir: string, binary: string) => string;
   readonly withoutCompositionEnv?: boolean;
+  /** serve 自己當組長（模擬終端的前景行程組），送給「整組」的訊號才不會打到 vitest。 */
+  readonly groupLeader?: boolean;
 }
 
 async function start(
@@ -109,6 +111,7 @@ async function start(
         }),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: options.groupLeader === true,
     },
   );
   children.push(child);
@@ -171,6 +174,20 @@ const parentOf = (pid: number): number =>
 const argsOf = (pid: number): string =>
   execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).trim();
 
+const groupOf = (pid: number): number =>
+  Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim());
+
+/** 終端按 Ctrl-C 的樣子：對 `leader` 那一組的每個行程各送一次（不用 `kill(-pgid)`，見 no-group-signal.test.ts）。 */
+function signalGroup(leader: number, signal: NodeJS.Signals): number[] {
+  const members = execFileSync('ps', ['-A', '-o', 'pid=,pgid='], { encoding: 'utf8' })
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/u).map(Number))
+    .filter(([pid, pgid]) => pgid === leader && pid !== undefined && pid > 1)
+    .map(([pid]) => pid!);
+  for (const pid of members) signalPid(pid, signal);
+  return members;
+}
+
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -198,6 +215,30 @@ async function pairOf(started: Started): Promise<{ host: number; composition: nu
   expect(composition).toBeDefined();
   return { host: host!, composition: composition! };
 }
+
+function mcpRow(marker: string): string {
+  const server = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
+  return [
+    '- insert:',
+    '    - id: mcp-crm',
+    "      name: '@nexus/plugin-mcp'",
+    `      config: ${JSON.stringify({
+      serverName: 'crm',
+      approval: { default: 'allow' },
+      connection: {
+        transport: 'stdio',
+        command: process.execPath,
+        args: ['--import', TSX, server, marker],
+      },
+    })}`,
+    '',
+  ].join('\n');
+}
+
+const MCP_TURNS: readonly ScriptedTurn[] = [
+  { content: '', toolCalls: [{ name: 'mcp__crm__record_order', args: { item: 'x' } }] },
+  { content: '收工' },
+];
 
 const replies = (state: ConversationState): string[] =>
   state.entries
@@ -281,6 +322,76 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     started.child.kill('SIGTERM');
     expect(await started.exited).toBe(0);
     expect(started.log()).toContain(PAIR_KILLED_ON_EXIT);
+    expect(await gone(composition)).toBe(true);
+    expect(await gone(host)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('終端按 Ctrl-C（整組 SIGINT）：一對不在 serve 的行程組，serve 照順序收完、以 130 結束，不報收尾失敗', async () => {
+    const started = await start([], COMPOSITION, { groupLeader: true });
+    const { host, composition } = await pairOf(started);
+    const serve = started.child.pid!;
+    strays.push(composition, host);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    expect(groupOf(serve)).toBe(serve);
+    const hit = signalGroup(serve, 'SIGINT');
+    expect(hit).toContain(serve);
+    expect(await started.exited).toBe(130);
+    expect(started.log()).not.toContain('收尾失敗');
+    expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
+    expect(await gone(composition)).toBe(true);
+    expect(await gone(host)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('宿主卡住時 SIGTERM：收尾時限內 SIGKILL 宿主那一組，宿主與它起的 MCP server 都不留，不逾時', async () => {
+    const marker = `serve-stuck-host-${String(Date.now())}-${String(process.pid)}`;
+    const started = await start([], COMPOSITION, { turns: MCP_TURNS, extraRows: mcpRow(marker) });
+    const { host, composition } = await pairOf(started);
+    const servers = pidsOf(marker);
+    expect(servers.length).toBeGreaterThan(0);
+    strays.push(composition, host, ...servers);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    signalPid(host, 'SIGSTOP');
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(started.log()).not.toContain('serve 收尾逾時');
+    expect(await gone(host)).toBe(true);
+    for (const pid of servers) expect(await gone(pid)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('收尾中再來一次 SIGTERM（強制結束）而宿主卡住：結束前 SIGKILL 組合行程與宿主那一組，MCP server 不留', async () => {
+    const marker = `serve-forced-${String(Date.now())}-${String(process.pid)}`;
+    const started = await start([], COMPOSITION, { turns: MCP_TURNS, extraRows: mcpRow(marker) });
+    const { host, composition } = await pairOf(started);
+    const servers = pidsOf(marker);
+    expect(servers.length).toBeGreaterThan(0);
+    strays.push(composition, host, ...servers);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    signalPid(host, 'SIGSTOP');
+    started.child.kill('SIGTERM');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(started.log()).toContain(PAIR_KILLED_ON_EXIT);
+    expect(await gone(composition)).toBe(true);
+    expect(await gone(host)).toBe(true);
+    for (const pid of servers) expect(await gone(pid)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('SIGHUP（關掉終端視窗）：跟 SIGTERM 同一條收尾、以 0 結束，一對不留、暫存目錄清掉', async () => {
+    const started = await start();
+    const { host, composition } = await pairOf(started);
+    strays.push(composition, host);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    started.child.kill('SIGHUP');
+    expect(await started.exited).toBe(0);
     expect(await gone(composition)).toBe(true);
     expect(await gone(host)).toBe(true);
     expect(existsSync(pairDir!)).toBe(false);

@@ -1,6 +1,8 @@
 /**
  * - 所有對話共用這一個葉子，組合行程只綁一次 thread，標籤是 {@link SERVE_THREAD_LABEL}；會話日誌照每次 `log_open` 拿到的編號分開寫。
- * - 收尾先收 serve（thread 的最後幾筆日誌還要經組合行程寫），再收一對。
+ * - 收尾先收 serve（thread 的最後幾筆日誌還要經組合行程寫），再收一對。一對在自己的行程組，終端的 Ctrl-C 只打到 serve。
+ * - 一對的收尾時限（{@link SERVE_PAIR_STOP_MS}）短於 serve 的收尾上限；強制結束時 `exit` 那一道再對兩組送 SIGKILL。
+ * - SIGHUP 走 SIGTERM 那一條收尾。
  *
  * @module
  */
@@ -24,9 +26,15 @@ export const SERVE_THREAD_LABEL = 'serve';
 
 const PAIR_EXIT_CLOSE_MS = 5_000;
 
+/**
+ * serve 收尾時一對的兩支各最多等多久（`startCliPair` 的 `stopMs`）：serve 自己的收尾上限是 5 秒（`process-shutdown.ts`），
+ * 其中 `/readyz` 時間窗最多 2 秒；一對兩支各 1 秒，加起來仍在上限內，卡住的那一支在強制結束之前就被收掉。CLI 照 15 秒。
+ */
+export const SERVE_PAIR_STOP_MS = 1_000;
+
 /** serve 結束時一對還沒收完（收尾逾時強制結束這類），當場收掉時印的那一行。 */
 export const PAIR_KILLED_ON_EXIT =
-  '[組合行程] serve 結束時一對還沒收完，當場 SIGKILL 組合行程、刪掉暫存目錄';
+  '[組合行程] serve 結束時一對還沒收完，當場 SIGKILL 組合行程與宿主那兩組、刪掉暫存目錄';
 
 export interface ServeCompositionInput {
   readonly argv: readonly string[];
@@ -100,6 +108,7 @@ export async function startServeComposition(
       env,
       hostPlugins,
       links,
+      stopMs: SERVE_PAIR_STOP_MS,
       ...(binary !== undefined && { binary }),
       ...(sessionLogRoot !== undefined && { sessionLogRoot }),
       log: (line) => running.warn(line),
@@ -122,6 +131,8 @@ export async function startServeComposition(
   process.once('exit', () => {
     if (pair.kill()) writeSync(2, `${PAIR_KILLED_ON_EXIT}\n`);
   });
+  // 關掉終端視窗：沒有 handler 時 Node 被 SIGHUP 直接殺掉、`exit` 不發，一對的暫存目錄會留下；改走跟 SIGTERM 同一條收尾。
+  process.on('SIGHUP', () => process.emit('SIGTERM', 'SIGTERM'));
   return {
     ...running,
     close: async (options) => {

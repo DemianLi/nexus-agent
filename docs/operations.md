@@ -1980,7 +1980,8 @@ nexus-agent serve --process-model single
 - **macOS 原生：開發用**（[#3958](https://github.com/DemianLi/nexus-agent/issues/3958)）：沒給旗標、設定列是 `per-thread` 加 `composition: true`（出貨就是）時，serve 起**單一組合行程加宿主**，不起監督行程，`contract: 'v2'` 的列不經 Cordis，跟 CLI 的 `--composition` 同一套（見〈CLI 的行程模型：`--composition`〉；serve 這邊起一對的是 `serve-composition.ts`）。所有對話共用 serve 這一個 Node 行程當葉子，組合行程只綁一次 thread（標籤 `serve`），**沒有每條對話一個行程的隔離**。起動時標準錯誤印一行，講明只給開發與試用、不能拿來部署、正式部署用 Docker 映像。
   - 組合行程的位置：`NEXUS_COMPOSITION_BIN`；沒設就找設定列 `supervisorBinary` 旁邊的 `nexus-composition`，沒寫 `supervisorBinary` 就往上找監督行程、取它旁邊的。宿主：`NEXUS_HOST_BIN`；沒設就找組合行程旁邊的 `nexus-host`。找不到、起不來，或 `hello`、`ready`、`bound` 任一步 30 秒內等不到，serve 起動就停、以 1 結束。原始碼樹裡沒有編好的這兩支，要自己編，或明講 `--process-model single`。
   - 會話日誌與 MCP 同 CLI 的 `--composition`：寫入由組合行程做，MCP 由組合行程在宿主上代發（憑證只讀受管憑證檔）。核准判斷不走橋（組合行程不帶 `--approval-ledger`）。
-  - 組合行程死了（橋斷）：serve 收尾（最多等 5 秒）之後，以葉子給的碼（70 或 71，同 CLI）結束。宿主死了：serve 照樣在跑，之後的 MCP 呼叫失敗，宿主不重起。serve 收尾時先收自己、再收一對；收尾逾時被強制結束時（例如組合行程卡住），結束前當場 SIGKILL 還在的組合行程、刪掉這一對的暫存目錄，並印 `[組合行程] serve 結束時一對還沒收完…` 那一行。
+  - 組合行程死了（橋斷）：serve 收尾（最多等 5 秒）之後，以葉子給的碼（70 或 71，同 CLI）結束。宿主死了：serve 照樣在跑，之後的 MCP 呼叫失敗，宿主不重起。serve 收尾時先收自己、再收一對，一對的兩支各最多等 1 秒、過了就 SIGKILL 那一組（宿主起的 MCP server 在宿主那一組，一起收）；收尾逾時或第二次訊號被強制結束時（例如組合行程卡住），結束前當場 SIGKILL 組合行程與宿主那兩組、刪掉這一對的暫存目錄，並印 `[組合行程] serve 結束時一對還沒收完…` 那一行。
+  - 組合行程與宿主各自在自己的行程組：終端按 Ctrl-C 只打到 serve，照上面的順序收，退出碼 130，跟 single 一樣。關掉終端視窗（SIGHUP）跟 `SIGTERM` 同一條收尾、回 0。代價有兩個：Ctrl-Z 停住 serve 時一對不會跟著停，照樣在跑；MCP server 自己另開 session（`setsid`）的話不在宿主那一組，強制收時收不到。
   - 設定列是 `per-thread` 而 `composition` 關著，或 `process-model` 那一列寫壞了：起動就停、以 1 結束。設定列或旗標明講 `single` 照走 `single`。
 - 監督行程找不到就停：省略 `supervisorBinary` 時從 harness 的位置往上找 `native/nexus-supervisor`；原始碼樹裡放在 `harness/native/nexus-supervisor`，放在 repo 根或更上層的舊位置（搬到 `harness/` 之前）會報錯、不會被用。離線包帶它與它旁邊的宿主 `nexus-host`（`native/`，見〈宿主 `nexus-host`〉），不必寫 `supervisorBinary`。
 - **執行檔不能帶 setuid／setgid，node 行程不能帶 capability**（例如對 node 做過 `setcap cap_net_bind_service`）。監督行程替子行程設了「父行程死了就跟著死」（`PR_SET_PDEATHSIG`），這兩種情形下核心在 exec 時會把它清掉，監督行程被 `SIGKILL` 時就留下孤兒，所以起動時查到就拒起。capability 是看 serve 自己行程的 `CapPrm`，以 root 跑時不查（root 本來就有全部的 capability）；監督行程執行檔上的 file capability 查不到、**不擋**，不要對它做 `setcap`。要綁 1024 以下的 port，放在反向代理後面（見〈放在反向代理後面〉）。
@@ -2219,6 +2220,7 @@ nexus-agent serve --process-model single
   - CLI 結束（跑完、跑壞、被殺）：宿主的 stdin 斷了，它刪掉自己的 socket 結束；組合行程的 stdin 斷了，葉子還連著時它先對葉子發 `dispose` 卸掉整棵樹、等回報（最多 5 秒），再刪自己的 socket、結束（結束碼 0）。跑完或跑壞時 CLI 先關組合行程的 stdin、等它收完（最多 15 秒，過了 SIGKILL），再關宿主的 stdin、同樣等它結束，然後卸葉子的根，並移除暫存目錄裡的 `nxc-` 資料夾。CLI 起組合行程時不設 `PR_SET_PDEATHSIG`（macOS 也沒有），兩個平台靠的都是這條 stdin。
   - 組合行程先死：橋斷，CLI 不等這一輪收完，印 `[組合行程] 橋斷了，CLI 結束（70）`，退出碼 **70**（跟 per-thread 的葉子同一個碼）。20 秒內連不上橋是 71（印的也是「橋斷了」那一行）。以 70、71 結束時 CLI 先移除 `nxc-` 資料夾再結束；CLI 被 SIGKILL 時沒有機會移除，`nxc-` 資料夾（裡面的期望樹檔、宿主的清單與 socket）留在暫存目錄。
   - 宿主先死：組合行程退避重連，在跑的 MCP 呼叫以 `host_lost` 結算；CLI 印一行 `[宿主] 結束了`，**不重起宿主**（CLI 是一次對話，沒有監督行程替它重起），之後的 MCP 呼叫失敗。
+  - 組合行程與宿主各自在自己的行程組（同 serve 的 macOS 開發路徑）：終端按 Ctrl-C 只打到 CLI，兩支照上面「CLI 結束」那條讀到 EOF 自己收；過了時限的 SIGKILL 送給整組，宿主起的 MCP server 一起收。Ctrl-Z 停住 CLI 時兩支照樣在跑。
 - **平台**：組合行程在 macOS 與 Linux 都編得起來、跑得起來；非 Linux 沒有核心級檔案限制（組合行程在 stderr 印一行，CLI 平常不印出來），CLI 的 `--composition` 在哪個平台都沒有加任何限制。
 - **開銷**（macOS arm64，`tsx` 跑原始碼、組合行程與宿主是 debug 建置，一次性模式一輪、五次中位數）：預設 1.41 秒、Node 約 387 MiB；`--composition`（含宿主）1.44 秒、Node 約 385 MiB，另加宿主約 12 MiB、組合行程約 2 MiB（閒置時 `ps` 的 RSS）。起一對加宿主的差別在量測誤差內。另起一個 Node 葉子（`kernel-paired.testkit.ts` 的 `startPaired`）要約 1.2 秒，所以選 CLI 自己當葉子。數字是這台機器這一次的量測，不是承諾。
 

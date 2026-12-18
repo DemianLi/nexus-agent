@@ -99,11 +99,14 @@ export interface CliPair {
   readonly sessionLog: SessionLogLink | undefined;
   /** 宿主服務的門面：`mcp/client` 經橋叫組合行程代發，其餘一律 `host_absent`。 */
   readonly hostBridge: HostBridge;
-  /** 關 stdin、等組合行程收完；超時 SIGKILL。叫幾次都一樣。叫過之後橋斷不再呼叫 `log`、`exit`。 */
+  /**
+   * 關 stdin、等組合行程收完，再關宿主的 stdin、等宿主收完；各自超過 {@link CliPairOptions.stopMs} 就對那一組送 SIGKILL。
+   * 叫幾次都一樣。叫過之後橋斷不再呼叫 `log`、`exit`。
+   */
   close(): Promise<void>;
   /**
-   * 同步的最後一道，給行程結束（`process` 的 `exit`）時用：`close` 沒收完、橋也沒斷過，就對還在的組合行程送 SIGKILL、刪暫存目錄，回 `true`；
-   * 宿主不殺，等它讀到 stdin 的 EOF 自己收（殺了它，它起的 MCP server 會留下來）。已經收完或橋斷過回 `false`、什麼都不做。
+   * 同步的最後一道，給行程結束（`process` 的 `exit`）時用：`close` 沒收完、橋也沒斷過，就對組合行程與宿主各自那一組送 SIGKILL
+   * （宿主起的 MCP server 在宿主那一組，一起收）、刪暫存目錄，回 `true`。已經收完或橋斷過回 `false`、什麼都不做。
    */
   kill(): boolean;
 }
@@ -141,10 +144,25 @@ interface CliHost {
   send(command: Parameters<typeof encodeHostCommand>[0]): void;
 }
 
+/**
+ * 對 `child` 那一組送 SIGKILL：一對都以 `detached` 起、各自是組長，組號就是 pid。組已經不在就算了。
+ * 組長已經結束、組裡還有它起的行程時，組號照樣有效（組裡還有行程，pid 不會被重用）。
+ */
+function killGroup(child: ChildProcessWithoutNullStreams): void {
+  const pid = child.pid;
+  if (pid === undefined || pid <= 1) return;
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // ESRCH：整組都不在了。
+  }
+}
+
 function spawnHost(binary: string, args: readonly string[], env: NodeJS.ProcessEnv): CliHost {
   const child: ChildProcessWithoutNullStreams = spawn(binary, [...args], {
     stdio: ['pipe', 'pipe', 'pipe'],
     env,
+    detached: true,
   });
   const stderr: string[] = [];
   child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk.toString('utf8')));
@@ -182,6 +200,9 @@ function spawnHost(binary: string, args: readonly string[], env: NodeJS.ProcessE
  *
  * 結束時的收法（#2568）：這個行程死 → 兩個子行程的 stdin 讀到 EOF，組合行程先對葉子發 `dispose` 再結束、宿主刪掉 socket 結束；
  * 組合行程死 → 橋斷，葉子讓這個行程以 70 結束；宿主死 → 組合行程退避重連，MCP 呼叫以 `host_lost` 結算，對話不斷。
+ *
+ * 兩個子行程都以 `detached` 起、各自一個行程組：終端按 Ctrl-C 只打到這個行程，由它照順序收（先收自己、日誌還寫得進組合行程，再收一對）；
+ * 代價是 Ctrl-Z 停住這個行程時一對照跑。強制收時對整組送 SIGKILL，宿主起的 MCP server 一起收。
  *
  * @throws 起不來、`hello`／`ready`／`bound` 任一步在 `startupMs` 內等不到、宿主的插件清單壞了，或子行程在綁好之前結束——訊息附該行程的 stderr。
  */
@@ -243,7 +264,7 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
         ? []
         : ['--session-log-root', options.sessionLogRoot]),
     ],
-    { stdio: ['pipe', 'pipe', 'pipe'], env },
+    { stdio: ['pipe', 'pipe', 'pipe'], env, detached: true },
   );
   const stderr: string[] = [];
   child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk.toString('utf8')));
@@ -270,14 +291,14 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   let settled = false;
   const stop = async (): Promise<void> => {
     child.stdin.end();
-    const compositionTimer = setTimeout(() => child.kill('SIGKILL'), stopMs);
+    const compositionTimer = setTimeout(() => killGroup(child), stopMs);
     try {
       await exited;
     } finally {
       clearTimeout(compositionTimer);
     }
     host.child.stdin.end();
-    const hostTimer = setTimeout(() => host.child.kill('SIGKILL'), stopMs);
+    const hostTimer = setTimeout(() => killGroup(host.child), stopMs);
     try {
       await host.exited;
     } finally {
@@ -361,7 +382,8 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
     close: () => (closing ??= stop()),
     kill: () => {
       if (settled) return false;
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      killGroup(child);
+      killGroup(host.child);
       rmSync(dir, { recursive: true, force: true });
       return true;
     },
