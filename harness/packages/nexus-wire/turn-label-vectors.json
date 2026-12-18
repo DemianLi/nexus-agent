@@ -1,0 +1,109 @@
+{
+  "description": "主題清單與人工更正的本文金樣向量（#3950）：valid 每一筆照 turn-labels.ts 的嚴格宣告整顆收，invalid 每一筆整顆不收。三種本文各至少一筆 valid；每一條拒收的規則至少一筆 invalid。",
+  "valid": [
+    {
+      "name": "清單：一個主題",
+      "schema": "TurnTopicListSchema",
+      "body": { "version": 1, "topics": [{ "id": "policy", "label": "法規與政策" }] }
+    },
+    {
+      "name": "改清單：兩個主題",
+      "schema": "TurnTopicsPutSchema",
+      "body": {
+        "ifVersion": 3,
+        "topics": [
+          { "id": "policy", "label": "法規與政策" },
+          { "id": "it-support", "label": "資訊系統操作" }
+        ]
+      }
+    },
+    {
+      "name": "更正：兩格都給",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 4, "topic": "policy", "status": "partial" }
+    },
+    {
+      "name": "更正：只改答題狀態",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 0, "status": "unanswered" }
+    },
+    {
+      "name": "更正：改成其他",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 2, "topic": "other" }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "清單：空的",
+      "schema": "TurnTopicListSchema",
+      "body": { "version": 1, "topics": [] }
+    },
+    {
+      "name": "清單：版本是 0",
+      "schema": "TurnTopicListSchema",
+      "body": { "version": 0, "topics": [{ "id": "policy", "label": "法規與政策" }] }
+    },
+    {
+      "name": "改清單：id 重複",
+      "schema": "TurnTopicsPutSchema",
+      "body": {
+        "ifVersion": 1,
+        "topics": [
+          { "id": "policy", "label": "甲" },
+          { "id": "policy", "label": "乙" }
+        ]
+      }
+    },
+    {
+      "name": "改清單：用了保留字 other",
+      "schema": "TurnTopicsPutSchema",
+      "body": { "ifVersion": 1, "topics": [{ "id": "other", "label": "其他" }] }
+    },
+    {
+      "name": "改清單：id 有大寫",
+      "schema": "TurnTopicsPutSchema",
+      "body": { "ifVersion": 1, "topics": [{ "id": "Policy", "label": "法規" }] }
+    },
+    {
+      "name": "改清單：名稱只有空白",
+      "schema": "TurnTopicsPutSchema",
+      "body": { "ifVersion": 1, "topics": [{ "id": "policy", "label": "   " }] }
+    },
+    {
+      "name": "改清單：主題多一格",
+      "schema": "TurnTopicsPutSchema",
+      "body": { "ifVersion": 1, "topics": [{ "id": "policy", "label": "法規", "color": "red" }] }
+    },
+    {
+      "name": "改清單：沒帶 ifVersion",
+      "schema": "TurnTopicsPutSchema",
+      "body": { "topics": [{ "id": "policy", "label": "法規" }] }
+    },
+    {
+      "name": "更正：兩格都沒給",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 4 }
+    },
+    {
+      "name": "更正：答題狀態不認得",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 4, "status": "maybe" }
+    },
+    {
+      "name": "更正：turnSeq 是負數",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": -1, "status": "answered" }
+    },
+    {
+      "name": "更正：多一格",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 1, "status": "answered", "by": "someone" }
+    },
+    {
+      "name": "更正：threadId 是空字串",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "", "turnSeq": 1, "status": "answered" }
+    }
+  ]
+}

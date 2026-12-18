@@ -50,7 +50,10 @@
     "host-tools/declared",
     "session/title",
     "session/title-llm-request",
-    "session/title-llm-response"
+    "session/title-llm-response",
+    "turn/label-request",
+    "turn/label",
+    "turn/label-correction"
   ],
   "turnClosers": [
     "turn/end",

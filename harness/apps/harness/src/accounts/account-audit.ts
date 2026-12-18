@@ -1,7 +1,7 @@
 import { open, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 
-import type { AccountRole } from '@nexus/wire';
+import type { AccountRole, TurnLabelStatus, TurnTopic } from '@nexus/wire';
 
 import { assertOwnerOnlyMode, PRIVATE_FILE_MODE } from '../owner-only.js';
 
@@ -40,6 +40,28 @@ export type AccountAuditRecord =
     } & AccountChangeActor)
   | ({ readonly event: 'account_disable' | 'account_enable' } & AccountChangeActor)
   | ({ readonly event: 'reset_token_issue'; readonly expiresAt: number } & AccountChangeActor)
+  | ({
+      readonly event: 'turn_topics_update';
+      /** 改之前的版本；改成的版本是它加一。 */
+      readonly ifVersion: number;
+      readonly topics: readonly TurnTopic[];
+    } & TurnLabelActor)
+  | ({
+      readonly event: 'turn_label_correct';
+      readonly threadId: string;
+      readonly turnSeq: number;
+      readonly topic?: string;
+      readonly status?: TurnLabelStatus;
+    } & TurnLabelActor)
+  | {
+      readonly event: 'turn_label_backfill';
+      /** `[from, to)`，epoch 毫秒。 */
+      readonly from: number;
+      readonly to: number;
+      readonly dryRun: boolean;
+      readonly threads: number;
+      readonly requests: number;
+    }
   | LogDownloadRecord;
 
 /** 下載一條 thread 的會話日誌（`GET /threads/:id/log`）：哪條、多少位元組、誰。主機擁有者沒有帳號，記 `byHostOwner`。 */
@@ -48,6 +70,14 @@ export type LogDownloadRecord = {
   readonly threadId: string;
   readonly bytes: number;
 } & ({ readonly by: string; readonly byLoginId: string } | { readonly byHostOwner: true });
+
+/**
+ * 每輪標籤的寫入（#3950）是誰做的：`by`、`byLoginId` 同 {@link AccountChangeActor}，只是沒有被動的帳號。
+ */
+export interface TurnLabelActor {
+  readonly by: string;
+  readonly byLoginId: string;
+}
 
 /** 管理員動帳號的紀錄：`id` 是被動的帳號，`by`、`byLoginId` 是動手的人與那一次登入。符記的值不記。 */
 export interface AccountChangeActor {

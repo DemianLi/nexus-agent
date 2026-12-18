@@ -66,7 +66,7 @@ const EXPECTED_V2 = [
 ];
 const EXPECTED_MIGRATED: string[] = [];
 
-const EXPECTED_ROWS = 60;
+const EXPECTED_ROWS = 61;
 
 const PENDING: string[] = [];
 

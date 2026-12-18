@@ -232,6 +232,12 @@ import { launchOrphanStagingSweeper } from './orphan-staging-sweep.js';
 import { projectionFlushPlugin } from './settings/projection-flush.js';
 import { threadTitlePlugin } from './settings/thread-title.js';
 import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
+import { turnLabelLlmPlugin } from './settings/turn-label-llm.js';
+import { createTurnTopicStore } from './turn-labels/topic-list.js';
+import { startBackfillSpool } from './turn-labels/label-backfill-spool.js';
+import { turnLabelRegistry } from './turn-labels/turn-label-llm.js';
+import { createTurnLabelRoutes, isTurnLabelPath } from './turn-labels/turn-label-routes.js';
+import type { TurnLabelRoutes } from './turn-labels/turn-label-routes.js';
 import { downlinkPlugin } from './settings/downlink.js';
 import { startMemoryGauge } from './memory-gauge.js';
 import { memorySourceWarnings } from './memory-source-check.js';
@@ -510,6 +516,24 @@ function parseUnixSocket(
   } catch (error) {
     throw new Error(`${errorMessage(error)}\n\n${USAGE}`);
   }
+}
+
+/**
+ * 每輪標籤的管理路由過信任圍欄（`request-trust.ts` 的 `isTrustedWireRequest`）要的三格：綁了 `--host` 才帶綁定位址，
+ * 帶了 TLS 才是 `https:`。
+ */
+export function wireTrustOptions(
+  invocation: Pick<ServeInvocation, 'trustedHosts' | 'host' | 'tls'>,
+): {
+  readonly trustedHosts: readonly string[];
+  readonly bindHost?: string;
+  readonly scheme?: 'https:';
+} {
+  return {
+    trustedHosts: invocation.trustedHosts,
+    ...(invocation.host !== undefined && { bindHost: invocation.host }),
+    ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
+  };
 }
 
 export function parseServeArgs(argv: readonly string[]): ServeInvocation {
@@ -820,12 +844,14 @@ function routeBySurface(
   ops: OpsEndpoints,
   embed?: { readonly login: EmbedLogin; readonly session: EmbedSession },
   accounts?: AccountRoutes,
+  turnLabels?: TurnLabelRoutes,
 ): WireHandler {
   return {
     handle: (request) => {
       const { pathname } = new URL(request.url);
       if (isOpsPath(pathname)) return ops.handle(request);
       if (accounts !== undefined && isAccountAuthPath(pathname)) return accounts.handle(request);
+      if (turnLabels !== undefined && isTurnLabelPath(pathname)) return turnLabels.handle(request);
       if (embed !== undefined && pathname === EMBED_EXCHANGE_PATH)
         return embed.login.handle(request);
       if (embed !== undefined && pathname === EMBED_SESSION_PATH)
@@ -1239,6 +1265,11 @@ async function startServer(
   // LLM 標題那一列，理由同上：標題模型一條 thread 一顆，設定是 server 的性質。沒帶 `--live` 也解——
   // 寫壞的設定不因為這一次用不到就放過，同 `live-model` 那一列。
   const threadTitleLlm = startupSetting(plugins, threadTitleLlmPlugin);
+  // 每輪標籤那一列（#3950），理由同上；home 給主題清單與全機名額。掛不掛照樣由 `startupEntryMounted` 判（出廠是關的）。
+  const turnLabels = {
+    home: resolveHarnessHome(env),
+    config: startupSetting(plugins, turnLabelLlmPlugin),
+  };
   // 會話內容搜尋那一列。**掛沒掛與設定分開問**，同 `thread-title-llm`：`disabled: true` 是沒掛（搜尋一律回
   // 失敗），`openAt: never` 是掛了不開（沒東西可搜時回空）。出廠是後者，見 `settings/thread-search.ts`。
   const threadSearchMounted = startupEntryMounted(plugins, threadSearchPlugin);
@@ -1345,6 +1376,7 @@ async function startServer(
     credentials,
     threadTitle,
     threadTitleLlm,
+    turnLabels,
     optionalEntries,
   };
   const trial = await assembly
@@ -1532,6 +1564,10 @@ async function startServer(
   }
   let embedAudit: EmbedAudit | undefined;
   let accountAudit: AccountAudit | undefined;
+  // 補標交件匣（#3950）：只在有帳號稽核的前台、帶 `--live`、`turn-label-llm` 掛著、有落盤時收件。
+  let stopBackfillSpool: (() => Promise<void>) | undefined;
+  // 這台所有還掛著的每輪標籤：收尾一開始一次停下，不等 handler 關掉時各自 `detach`。
+  const liveTurnLabels = turnLabelRegistry();
   let accountRoutes: AccountRoutes | undefined;
   let embedRoutes: { readonly login: EmbedLogin; readonly session: EmbedSession } | undefined;
   const webDist = options.webDist ?? resolveWebDist();
@@ -2143,6 +2179,7 @@ async function startServer(
             credentials,
             threadTitle,
             threadTitleLlm,
+            turnLabels,
             optionalEntries: threadList.optionalEntries,
             // 附件：模型讀上傳檔案的唯讀路由；儲存是這台 server 一份，每條 thread 的 agent 各掛一條路由。
             attachments: attachmentStore,
@@ -2257,6 +2294,7 @@ async function startServer(
         goals,
         workspaceRoot,
         attachTitle,
+        attachTurnLabels,
         stepInbox,
         spillStore,
         hostTools,
@@ -2313,6 +2351,10 @@ async function startServer(
         attachSessions,
         // LLM 標題：沒帶 `--live` 或那一列關掉就缺席，只剩退回標題。
         ...(attachTitle !== undefined && { attachTitle }),
+        // 每輪標籤：沒帶 `--live` 或那一列關掉（出廠）就缺席。
+        ...(attachTurnLabels !== undefined && {
+          attachTurnLabels: liveTurnLabels.wrap(attachTurnLabels),
+        }),
         // **落盤的答案不在 `createCliAgent` 的回傳值裡**，它來自呼叫方式而不是 plugin
         // 清單，所以在這個閉包裡接（見 `wire-handler.ts` 的 `attachPersistence`）。
         // **旗標決定給不給，不是給一個關著的**：`goalDriver` 缺席就是「這條 thread 不
@@ -2482,6 +2524,34 @@ async function startServer(
             warn,
           });
     servedHandler = served;
+    // 每輪標籤的管理路由（#3950）：跟帳號管理一樣只在有帳號的前台，寫日誌交給 `served.turnLabels`（per-thread 時轉給對話行程）。
+    let turnLabelRoutes: TurnLabelRoutes | undefined;
+    if (listening.kind === 'front' && accountAudit !== undefined) {
+      turnLabelRoutes = createTurnLabelRoutes({
+        authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
+        topics: createTurnTopicStore(resolveHarnessHome(env)),
+        writer: served.turnLabels,
+        access: (threadId) => served.threadAccess(threadId),
+        roleOf: (accountId) => listening.accounts.store.get(accountId)?.role,
+        audit: accountAudit,
+        ...wireTrustOptions(invocation),
+        warn,
+      });
+      // 補標的收件匣：只有真的會貼標的前台收，命令列看它的心跳判斷有沒有人在收。
+      if (
+        sessionStore !== undefined &&
+        invocation.live &&
+        startupEntryMounted(plugins, turnLabelLlmPlugin)
+      ) {
+        stopBackfillSpool = await startBackfillSpool({
+          home: resolveHarnessHome(env),
+          store: sessionStore,
+          writer: served.turnLabels,
+          audit: accountAudit,
+          warn,
+        });
+      }
+    }
     const started = await startWireServer({
       ...(listening.kind === 'front'
         ? {
@@ -2495,6 +2565,7 @@ async function startServer(
               opsEndpoints,
               embedRoutes,
               accountRoutes,
+              turnLabelRoutes,
             ),
             mux: served,
             ...(proxySocket === undefined
@@ -2552,6 +2623,7 @@ async function startServer(
     // 等已接受的搜尋靜止才關；它不 reject，蓋不掉原本的錯。
     await threadSearch?.close();
     await threadIndex?.close();
+    await stopBackfillSpool?.();
     try {
       await embedAudit?.close();
       await accountAudit?.close();
@@ -2773,6 +2845,11 @@ async function startServer(
       }
       const failures: unknown[] = [];
       const attempt = attemptInto(failures);
+      // 每輪標籤在關 handler 之前停（#3950）。同一個同步段落裡先中止交件匣，再停下這台所有的分類：補標與排在它前面的即時分類
+      // 一起中止，不等端點；交件匣把手上那份放回去。晚於 handler 關，補標會在關掉的 handler 裡再載回下一條 thread。
+      const spoolStopped = stopBackfillSpool?.();
+      liveTurnLabels.haltAll();
+      await attempt(() => spoolStopped);
       await attempt(() => mcpHostReport?.close());
       await attempt(() => memoryGauge?.stop());
       await attempt(() => opsMetrics?.stop());

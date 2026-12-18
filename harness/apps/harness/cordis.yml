@@ -418,6 +418,20 @@
     maxInputBytes: 4096
     timeoutMs: 60000
 
+# 每輪標籤（#3950）：一題問答收尾後另外打一次旁路模型，貼上「主題」與「答了沒」（`turn/label`），給問題類型統計用；管理員可以人工更正，
+# 主題清單在 home 底下的 `turn-topics.json`，由管理員經 `PUT /admin/turn-topics` 改。只在 `--live` 時才跑，不進主模型的上下文、不佔主模型的請求名額。
+#
+# **出廠是關的**（`disabled: true`）：每一題多送一個模型請求，要不要多背這份負擔由部署決定。打開的寫法見 docs/operations.md。
+# 模型與推理等級的挑法同上面那一列（`modelId` 不寫就是沿用 `live-model` 的預設模型）。`maxInputBytes` 超過時截掉回答的尾端再送；
+# `maxConcurrent` 是全機同時進行的分類請求數（線上貼標與補標共用），排隊超過 `timeoutMs` 就跳過、留成未標記，之後可以用 `label-backfill` 補。
+- id: turn-label-llm
+  name: '#settings/turn-label-llm'
+  disabled: true
+  config:
+    maxInputBytes: 8192
+    timeoutMs: 60000
+    maxConcurrent: 1
+
 # 按內容搜尋以前的會話（#631），側欄的搜尋框用它。**出廠不開**（`openAt: never`）：要不要多背一份索引是部署自己的選擇。不開的時候側欄
 # 只比標題，同今天。要用的人在自己的 `--patch <檔>`（或 `plugin config set`）把這一列改成 `openAt: first-search`（第一次搜才
 # 載入）或 `startup`（serve 起動就載入），寫法見 docs/operations.md。

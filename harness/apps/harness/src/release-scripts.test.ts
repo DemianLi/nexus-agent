@@ -312,6 +312,7 @@ function goodTree(root: string): void {
     'cli',
     'plugin-cli',
     'account-cli',
+    'label-backfill-cli',
     'docker-check',
     'front-process',
     'conversation-process',

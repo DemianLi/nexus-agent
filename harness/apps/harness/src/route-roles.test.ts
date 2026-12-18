@@ -21,6 +21,8 @@ import {
   threadEventsPath,
   threadLogPath,
   trajectoryTurnPath,
+  TURN_LABEL_CORRECTIONS_PATH,
+  TURN_TOPICS_PATH,
   uploadPath,
   WIRE_MUX_PATH,
 } from '@nexus/wire';
@@ -68,6 +70,8 @@ const EXPECTED: readonly { readonly path: string; readonly roles: readonly Accou
   { path: ACCOUNTS_PATH, roles: ADMINS },
   { path: threadLogPath('t1'), roles: ADMINS },
   ...ACCOUNT_ACTIONS.map((action) => ({ path: accountActionPath('bob', action), roles: ADMINS })),
+  { path: TURN_TOPICS_PATH, roles: ADMINS },
+  { path: TURN_LABEL_CORRECTIONS_PATH, roles: ADMINS },
 ];
 
 const UNLISTED: readonly string[] = [
