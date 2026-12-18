@@ -36,8 +36,18 @@ afterEach(async () => {
   }
   for (const child of children.splice(0)) {
     if (child.exitCode === null && child.signalCode === null) {
+      const pair =
+        child.pid === undefined
+          ? []
+          : [...pidsOf('nexus-host', child.pid), ...pidsOf('nexus-composition', child.pid)];
       child.kill('SIGKILL');
       await new Promise((resolve) => child.once('exit', resolve));
+      for (const pid of pair) {
+        if (!(await gone(pid))) {
+          signalPid(pid, 'SIGKILL');
+          await gone(pid);
+        }
+      }
     }
   }
 });
