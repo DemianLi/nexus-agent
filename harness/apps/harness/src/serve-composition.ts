@@ -2,7 +2,8 @@
  * - 所有對話共用這一個葉子，組合行程只綁一次 thread，標籤是 {@link SERVE_THREAD_LABEL}；會話日誌照每次 `log_open` 拿到的編號分開寫。
  * - 收尾先收 serve（thread 的最後幾筆日誌還要經組合行程寫），再收一對。一對在自己的行程組，終端的 Ctrl-C 只打到 serve。
  * - 收一對時同時關兩支的 stdin；宿主照縮短的梯度（{@link SERVE_MCP_STOP_GRACE_MS}）收完 MCP server 才結束。
- *   各段的上限（{@link SERVE_DRAIN_BUDGET_MS}、{@link SERVE_PAIR_STOP_MS}、{@link SERVE_HOST_STOP_MS}、`MCP_COLLECT_MS`）加起來短於 serve 的收尾上限，由測試釘住。
+ *   `/readyz` 時間窗、等一對、強制收那一步的上限（{@link SERVE_DRAIN_BUDGET_MS}、{@link SERVE_PAIR_STOP_MS} 與 {@link SERVE_HOST_STOP_MS} 取大的、`MCP_COLLECT_MS`）
+ *   加起來短於 serve 的收尾上限，由測試釘住；serve 收 thread 的時間不在內，加上它超過上限時走強制結束那一道。
  * - 宿主卡住時照它的回報檔收 MCP server 那幾組、再 SIGKILL 宿主；強制結束時 `exit` 那一道照同樣的順序收。
  * - SIGHUP 走 SIGTERM 那一條收尾。
  *
