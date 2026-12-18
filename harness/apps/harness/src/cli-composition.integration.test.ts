@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -218,11 +218,10 @@ async function reportingHost(home: string, reported: string): Promise<string> {
     wrapper,
     [
       '#!/bin/sh',
-      'set -m',
       'file=',
       'prev=',
       'for arg in "$@"; do [ "$prev" = --mcp-groups-file ] && file=$arg; prev=$arg; done',
-      '/bin/sleep 600 &',
+      `perl -e 'setpgrp(0, 0); exec "/bin/sleep", "600"' &`,
       'echo "$!" > "$file"',
       `echo "$!" > "${reported}"`,
       `exec "${join(dirname(BIN ?? ''), 'nexus-host')}" "$@"`,
@@ -299,6 +298,11 @@ describe.skipIf(BIN === undefined)('一對收尾不對已經收過屍的組長�
         await until('宿主回報那一組', () => existsSync(reported));
         group = Number(readFileSync(reported, 'utf8').trim());
         expect(isAlive(group)).toBe(true);
+        expect(
+          Number(
+            execFileSync('/bin/ps', ['-o', 'pgid=', '-p', String(group)], { encoding: 'utf8' }),
+          ),
+        ).toBe(group);
         signalPid(host!, 'SIGSTOP');
         await pair.close();
         expect(isAlive(host!)).toBe(false);
