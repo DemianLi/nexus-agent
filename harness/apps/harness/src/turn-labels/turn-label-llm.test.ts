@@ -443,10 +443,11 @@ describe('補標', () => {
   it('收尾一次停下還掛著的；已經拆掉的不再碰', async () => {
     const registry = turnLabelRegistry();
     const halted: string[] = [];
+    let busy = false;
     const fake =
       (name: string): AttachTurnLabels =>
       () => ({
-        detach: Object.assign(() => Promise.resolve(), { busy: () => false }),
+        detach: Object.assign(() => Promise.resolve(), { busy: () => busy }),
         halt: () => void halted.push(name),
         backfill: () => Promise.resolve({ labeled: 0, skipped: 0, failed: 0 }),
       });
@@ -456,6 +457,8 @@ describe('補標', () => {
     registry.haltAll();
     expect(halted).toEqual(['kept']);
     expect(kept.detach.busy()).toBe(false);
+    busy = true;
+    expect(kept.detach.busy()).toBe(true);
   });
 
   it('halt：手上那一題的分類中止、不講話，之後收尾的題目不再送；detach 照樣收得完', async () => {
