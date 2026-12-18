@@ -235,6 +235,7 @@ import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
 import { turnLabelLlmPlugin } from './settings/turn-label-llm.js';
 import { createTurnTopicStore } from './turn-labels/topic-list.js';
 import { startBackfillSpool } from './turn-labels/label-backfill-spool.js';
+import { turnLabelRegistry } from './turn-labels/turn-label-llm.js';
 import { createTurnLabelRoutes, isTurnLabelPath } from './turn-labels/turn-label-routes.js';
 import type { TurnLabelRoutes } from './turn-labels/turn-label-routes.js';
 import { downlinkPlugin } from './settings/downlink.js';
@@ -1565,6 +1566,8 @@ async function startServer(
   let accountAudit: AccountAudit | undefined;
   // 補標交件匣（#3950）：只在有帳號稽核的前台、帶 `--live`、`turn-label-llm` 掛著、有落盤時收件。
   let stopBackfillSpool: (() => Promise<void>) | undefined;
+  // 這台所有還掛著的每輪標籤：收尾一開始一次停下，不等 handler 關掉時各自 `detach`。
+  const liveTurnLabels = turnLabelRegistry();
   let accountRoutes: AccountRoutes | undefined;
   let embedRoutes: { readonly login: EmbedLogin; readonly session: EmbedSession } | undefined;
   const webDist = options.webDist ?? resolveWebDist();
@@ -2349,7 +2352,9 @@ async function startServer(
         // LLM 標題：沒帶 `--live` 或那一列關掉就缺席，只剩退回標題。
         ...(attachTitle !== undefined && { attachTitle }),
         // 每輪標籤：沒帶 `--live` 或那一列關掉（出廠）就缺席。
-        ...(attachTurnLabels !== undefined && { attachTurnLabels }),
+        ...(attachTurnLabels !== undefined && {
+          attachTurnLabels: liveTurnLabels.wrap(attachTurnLabels),
+        }),
         // **落盤的答案不在 `createCliAgent` 的回傳值裡**，它來自呼叫方式而不是 plugin
         // 清單，所以在這個閉包裡接（見 `wire-handler.ts` 的 `attachPersistence`）。
         // **旗標決定給不給，不是給一個關著的**：`goalDriver` 缺席就是「這條 thread 不
@@ -2840,8 +2845,11 @@ async function startServer(
       }
       const failures: unknown[] = [];
       const attempt = attemptInto(failures);
-      // 補標排在關 handler 之前停：手上那一題中止、請求放回交件匣；晚於 handler 關，補標會在關掉的 handler 裡再載回下一條 thread。
-      await attempt(() => stopBackfillSpool?.());
+      // 每輪標籤在關 handler 之前停（#3950）。同一個同步段落裡先中止交件匣，再停下這台所有的分類：補標與排在它前面的即時分類
+      // 一起中止，不等端點；交件匣把手上那份放回去。晚於 handler 關，補標會在關掉的 handler 裡再載回下一條 thread。
+      const spoolStopped = stopBackfillSpool?.();
+      liveTurnLabels.haltAll();
+      await attempt(() => spoolStopped);
       await attempt(() => mcpHostReport?.close());
       await attempt(() => memoryGauge?.stop());
       await attempt(() => opsMetrics?.stop());

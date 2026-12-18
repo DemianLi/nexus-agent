@@ -316,6 +316,7 @@ describe('閒置條件：條件成立就不回報閒置（isIdle 逐條）', () 
       r.extras.set('t1', {
         attachTurnLabels: () => ({
           detach: Object.assign(() => Promise.resolve(), { busy: () => busy }),
+          halt: () => undefined,
           backfill: () => Promise.resolve({ labeled: 0, skipped: 0, failed: 0 }),
         }),
       }),

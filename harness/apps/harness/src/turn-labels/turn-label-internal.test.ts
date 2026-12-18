@@ -130,6 +130,20 @@ describe('對話行程的 label-correct', () => {
     expect(r.created).toEqual([]);
   });
 
+  it('handler 關掉之後到的更正與補標：不再載回 thread，當找不到', async () => {
+    const r = rig({
+      boundThread: () => 't',
+      storedAccess: async (threadId) => (threadId === 't' ? { profile: 'full' } : undefined),
+    });
+    r.extras.set('t', { script: PLAIN_SCRIPT });
+    await r.handler.close();
+    const correct = await post(r, 't', 'label-correct', { ...CORRECTION, turnSeq: 0 });
+    expect(await correct.json()).toEqual({ ok: false, error: 'thread_not_found' });
+    const backfill = await post(r, 't', 'label-backfill', { from: 0, to: Date.now() + 1 });
+    expect(await backfill.json()).toEqual({ ok: false, error: 'thread_not_found' });
+    expect(r.created).toEqual([]);
+  });
+
   it('同一條 thread 兩次補標重疊：先做完的那次不撤，另一次還在用', async () => {
     const r = rig({
       boundThread: () => 't',
@@ -142,6 +156,7 @@ describe('對話行程的 label-correct', () => {
       script: PLAIN_SCRIPT,
       attachTurnLabels: () => ({
         detach: Object.assign(() => Promise.resolve(), { busy: () => false }),
+        halt: () => undefined,
         backfill: async () => {
           const hold = holds[entered];
           entered += 1;

@@ -357,6 +357,11 @@ export interface BackfillCounts {
 export interface TurnLabelAttachment {
   readonly detach: (() => Promise<void>) & { readonly busy: () => boolean };
   /**
+   * serve 收尾一開始叫：同步停下這份日誌所有的分類，即時與補標都算。在飛的與在排名額的一起中止，留成未標記、不講話，之後的不再排。
+   * 不等手上那一題收完：之後的 `detach` 才等。排在同一條 `chain` 上的補標因此不必等前面那題即時分類逾時。
+   */
+  readonly halt: () => void;
+  /**
    * 補標：`turn/start` 的 `time` 落在 `[from, to)` 之內、還沒有標籤的題目，一題一題送。
    *
    * @param from - 含，epoch 毫秒。
@@ -364,6 +369,36 @@ export interface TurnLabelAttachment {
    * @param signal - 中止時手上那一題的分類跟著中止（記成失敗），之後的題目不送。
    */
   readonly backfill: (from: number, to: number, signal?: AbortSignal) => Promise<BackfillCounts>;
+}
+
+/** 把每輪標籤接到一份日誌上的接法（{@link attachTurnLabels} 綁好設定之後的樣子）。 */
+export type AttachTurnLabels = (
+  log: SessionLog,
+  warn: (message: string) => void,
+) => TurnLabelAttachment;
+
+/**
+ * serve 收尾一開始要一次停下這台所有的分類：包住接法，記下接上、還沒拆的掛件，`haltAll` 對每一份叫 {@link TurnLabelAttachment.halt}。
+ */
+export function turnLabelRegistry(): {
+  readonly wrap: (attach: AttachTurnLabels) => AttachTurnLabels;
+  readonly haltAll: () => void;
+} {
+  const live = new Set<TurnLabelAttachment>();
+  return {
+    wrap: (attach) => (log, warn) => {
+      const inner = attach(log, warn);
+      live.add(inner);
+      const detach = async (): Promise<void> => {
+        live.delete(inner);
+        await inner.detach();
+      };
+      return { ...inner, detach: Object.assign(detach, { busy: inner.detach.busy }) };
+    },
+    haltAll: () => {
+      for (const each of live) each.halt();
+    },
+  };
 }
 
 /** 這一份日誌裡 `turn/start` 的 `time` 在 `[from, to)`（epoch 毫秒）之內、還沒有標籤的題目（補標與 `--dry-run` 共用）。 */
@@ -417,15 +452,20 @@ export function attachTurnLabels(
     void enqueue(() => runOutsideTurn(turn));
   });
 
-  const detach = async (): Promise<void> => {
+  const halt = (): void => {
     closed = true;
     unsubscribe();
     controller.abort();
+  };
+
+  const detach = async (): Promise<void> => {
+    halt();
     await chain;
   };
 
   return {
     detach: Object.assign(detach, { busy: () => inFlight > 0 }),
+    halt,
     backfill: (from, to, signal) =>
       enqueue(async () => {
         const counts = { labeled: 0, skipped: 0, failed: 0 };

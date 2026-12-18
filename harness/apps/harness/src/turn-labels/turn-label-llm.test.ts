@@ -25,9 +25,10 @@ import {
   labelableTurns,
   labelFromOutput,
   labelSystemPrompt,
+  turnLabelRegistry,
   unlabeledTurnsInRange,
 } from './turn-label-llm.js';
-import type { LabelModel } from './turn-label-llm.js';
+import type { AttachTurnLabels, LabelModel } from './turn-label-llm.js';
 
 const temps = useTempDirs();
 const ROUTE = { provider: 'http://label.test/v1', model: 'nexus-test/label-model' };
@@ -436,6 +437,40 @@ describe('補標', () => {
     expect(labelsOf(log)).toEqual(labelsOf(whole));
     expect(labelsOf(log)).toEqual(seqs);
     expect([...effectiveTurnLabels(log.events).keys()].sort((a, b) => a - b)).toEqual(seqs);
+    await attachment.detach();
+  });
+
+  it('收尾一次停下還掛著的；已經拆掉的不再碰', async () => {
+    const registry = turnLabelRegistry();
+    const halted: string[] = [];
+    const fake =
+      (name: string): AttachTurnLabels =>
+      () => ({
+        detach: Object.assign(() => Promise.resolve(), { busy: () => false }),
+        halt: () => void halted.push(name),
+        backfill: () => Promise.resolve({ labeled: 0, skipped: 0, failed: 0 }),
+      });
+    const kept = registry.wrap(fake('kept'))(new SessionLog('a'), () => undefined);
+    const gone = registry.wrap(fake('gone'))(new SessionLog('b'), () => undefined);
+    await gone.detach();
+    registry.haltAll();
+    expect(halted).toEqual(['kept']);
+    expect(kept.detach.busy()).toBe(false);
+  });
+
+  it('halt：手上那一題的分類中止、不講話，之後收尾的題目不再送；detach 照樣收得完', async () => {
+    const t = setup(hang);
+    const { log, warnings, attachment } = t.open();
+    ask(log, '一', '答');
+    await until(() => t.calls.length === 1);
+    attachment.halt();
+    await until(() => !attachment.detach.busy());
+    expect(attachment.detach.busy()).toBe(false);
+    ask(log, '二', '答');
+    await settle();
+    expect(t.calls).toHaveLength(1);
+    expect(warnings).toEqual([]);
+    expect(ofType(log.events, 'turn/label')).toEqual([]);
     await attachment.detach();
   });
 

@@ -5705,7 +5705,10 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         async (body: unknown) => {
           const input = parseBackfillInput(body);
           if (input === undefined) return new Response('bad request', { status: 400 });
-          return json(await turnLabelWriter.backfill(threadId, input.from, input.to));
+          // 前台不等了（連線斷了）就中止：手上那一題中止、剩下的不送。
+          return json(
+            await turnLabelWriter.backfill(threadId, input.from, input.to, request.signal),
+          );
         },
         () => new Response('bad request', { status: 400 }),
       );
@@ -5718,6 +5721,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * 用的期間算一個在飛的請求，閒置逐出不撤它。**權限不在這裡判**：前台驗過才交過來，single 模式是同一個行程裡的直接呼叫，per-thread 是只給主機擁有者的內部路由。
    */
   const turnLabelWriter: TurnLabelWriter = createLocalTurnLabelWriter(async (threadId) => {
+    // handler 關了就不再載回 thread：收尾之後到的更正與補標一律當找不到。
+    if (closed) return undefined;
     let access;
     try {
       access = await accessOfThread(threadId);
