@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { isAlive, signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
-import { startCliPair } from './cli-composition.js';
+import { HOST_FORCED, startCliPair } from './cli-composition.js';
 import { BIN, pause } from './kernel-composition-testkit.js';
 import { createLeafRoot } from './leaf-root.js';
 
@@ -189,31 +189,86 @@ interface Recorded {
   readonly lines: readonly string[];
 }
 
+/** 包住真的宿主：收到 SIGTERM 就收掉宿主、自己以 0 結束；真的宿主自己結束後再等 0.2 秒才結束。 */
+async function wrappedHost(home: string): Promise<string> {
+  const dir = join(home, 'bin');
+  await mkdir(dir);
+  const wrapper = join(dir, 'nexus-host');
+  writeFileSync(
+    wrapper,
+    [
+      '#!/bin/sh',
+      'exec 3<&0',
+      `"${join(dirname(BIN ?? ''), 'nexus-host')}" "$@" <&3 &`,
+      'real=$!',
+      `trap 'kill -KILL "$real"; wait "$real"; exit 0' TERM`,
+      'wait "$real"',
+      'sleep 0.2',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(wrapper, 0o755);
+  return wrapper;
+}
+
 describe.skipIf(BIN === undefined)('一對收尾不對已經收過屍的組長送整組訊號（#3958）', () => {
-  it('宿主自己先結束、已經收過屍：kill() 不再對宿主的舊 pid 送 kill(-pid)（pid 可能已被重用）', async () => {
+  it.each([
+    ['被訊號殺掉（signalCode）', 'SIGKILL', false],
+    ['自己以 0 結束（exitCode）', 'SIGTERM', true],
+  ] as const)(
+    '宿主%s、已經收過屍：kill() 不再對宿主的舊 pid 送 kill(-pid)（pid 可能已被重用）',
+    async (_how, signal, wrapped) => {
+      const home = await freshHome();
+      const root = createLeafRoot({});
+      const pair = await startCliPair({
+        tree: root.tree,
+        threadId: 'reuse',
+        env: envFor(home),
+        hostPlugins: [],
+        ...(wrapped && { hostBinary: await wrappedHost(home) }),
+        log: () => undefined,
+        exit: () => undefined,
+      });
+      const spy = vi.spyOn(process, 'kill');
+      try {
+        const host = await hostOf(process.pid);
+        expect(host).toBeDefined();
+        signalPid(host!, signal);
+        await until('宿主結束、被收屍', () => !isAlive(host!));
+        await pause(50);
+        spy.mockClear();
+        expect(pair.kill()).toBe(true);
+        const sent = spy.mock.calls.map(([pid]) => pid);
+        expect(sent).not.toContain(-host!);
+        expect(sent).not.toContain(host!);
+      } finally {
+        spy.mockRestore();
+        await root.dispose();
+      }
+    },
+    60_000,
+  );
+
+  it('CLI 不給 hostStopMs：正常收尾等宿主照 stopMs，宿主自己收完，不走強制收', async () => {
+    const home = await freshHome();
     const root = createLeafRoot({});
+    const lines: string[] = [];
     const pair = await startCliPair({
       tree: root.tree,
-      threadId: 'reuse',
-      env: envFor(await freshHome()),
+      threadId: 'host-wait',
+      env: envFor(home),
       hostPlugins: [],
-      log: () => undefined,
+      hostBinary: await wrappedHost(home),
+      log: (line) => lines.push(line),
       exit: () => undefined,
     });
-    const spy = vi.spyOn(process, 'kill');
     try {
       const host = await hostOf(process.pid);
       expect(host).toBeDefined();
-      signalPid(host!, 'SIGKILL');
-      await until('宿主結束、被收屍', () => !isAlive(host!));
-      await pause(50);
-      spy.mockClear();
-      expect(pair.kill()).toBe(true);
-      const sent = spy.mock.calls.map(([pid]) => pid);
-      expect(sent).not.toContain(-host!);
-      expect(sent).not.toContain(host!);
+      await pair.close();
+      expect(isAlive(host!)).toBe(false);
+      expect(lines.join('\n')).not.toContain(HOST_FORCED);
     } finally {
-      spy.mockRestore();
       await root.dispose();
     }
   }, 60_000);
