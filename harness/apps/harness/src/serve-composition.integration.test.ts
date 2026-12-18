@@ -11,6 +11,7 @@ import { createWireClient } from '@nexus/wire';
 import type { AiEntry, ConversationState } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { HOST_FORCED } from './cli-composition.js';
 import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
 import { DEV_ONLY_NOTICE } from './process-launcher.js';
 import { PAIR_KILLED_ON_EXIT } from './serve-composition.js';
@@ -235,6 +236,53 @@ function mcpRow(marker: string): string {
   ].join('\n');
 }
 
+/**
+ * 收線時不肯走的 MCP server：`sh` 當組長，忽略 SIGTERM／SIGHUP（子孫繼承），先在背景起一個 `sleep`（同一組的子孫），
+ * 再跑真的 server；server 讀到 stdin 的 EOF 結束後，組長換成 `sleep` 留著。組長與子孫的 pid 寫進 `pids`。
+ * 只有對整組送 SIGKILL 收得掉它們，自己讀到 EOF 不會走。
+ */
+function stubbornMcpRow(marker: string, pids: string): string {
+  const server = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
+  return [
+    '- insert:',
+    '    - id: mcp-crm',
+    "      name: '@nexus/plugin-mcp'",
+    `      config: ${JSON.stringify({
+      serverName: 'crm',
+      approval: { default: 'allow' },
+      connection: {
+        transport: 'stdio',
+        command: '/bin/sh',
+        args: [
+          '-c',
+          'trap "" TERM HUP; echo "$$" >> "$0"; sleep 600 & echo "$!" >> "$0"; "$1" --import "$2" "$3" "$4"; exec sleep 601',
+          pids,
+          process.execPath,
+          TSX,
+          server,
+          marker,
+        ],
+      },
+    })}`,
+    '',
+  ].join('\n');
+}
+
+async function stubbornPids(file: string): Promise<number[]> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const pids = existsSync(file)
+      ? readFileSync(file, 'utf8')
+          .split('\n')
+          .filter((line) => line !== '')
+          .map(Number)
+      : [];
+    if (pids.length >= 2) return pids;
+    if (Date.now() > deadline) throw new Error(`10 秒內沒等到 server 的 pid：${String(pids)}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 const MCP_TURNS: readonly ScriptedTurn[] = [
   { content: '', toolCalls: [{ name: 'mcp__crm__record_order', args: { item: 'x' } }] },
   { content: '收工' },
@@ -345,7 +393,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     expect(existsSync(pairDir!)).toBe(false);
   }, 180_000);
 
-  it('宿主卡住時 SIGTERM：收尾時限內 SIGKILL 宿主那一組，宿主與它起的 MCP server 都不留，不逾時', async () => {
+  it('宿主卡住時 SIGTERM：收尾時限內照回報檔收 MCP server、SIGKILL 宿主，都不留，不逾時', async () => {
     const marker = `serve-stuck-host-${String(Date.now())}-${String(process.pid)}`;
     const started = await start([], COMPOSITION, { turns: MCP_TURNS, extraRows: mcpRow(marker) });
     const { host, composition } = await pairOf(started);
@@ -363,12 +411,57 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     expect(existsSync(pairDir!)).toBe(false);
   }, 180_000);
 
-  it('收尾中再來一次 SIGTERM（強制結束）而宿主卡住：結束前 SIGKILL 組合行程與宿主那一組，MCP server 不留', async () => {
-    const marker = `serve-forced-${String(Date.now())}-${String(process.pid)}`;
-    const started = await start([], COMPOSITION, { turns: MCP_TURNS, extraRows: mcpRow(marker) });
+  it('正常 SIGTERM 時 MCP server 讀到 EOF 也不走：宿主在 serve 的 5 s 內照梯度收掉整組，serve 不必強制收', async () => {
+    const marker = `serve-stubborn-${String(Date.now())}-${String(process.pid)}`;
+    const pidsFile = join(await mkdtemp(join(tmpdir(), 'nexus-mcp-pids-')), 'pids');
+    temps.trackTemp(dirname(pidsFile));
+    const started = await start([], COMPOSITION, {
+      turns: MCP_TURNS,
+      extraRows: stubbornMcpRow(marker, pidsFile),
+    });
     const { host, composition } = await pairOf(started);
-    const servers = pidsOf(marker);
-    expect(servers.length).toBeGreaterThan(0);
+    const stubborn = await stubbornPids(pidsFile);
+    strays.push(composition, host, ...stubborn);
+    const at = Date.now();
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(Date.now() - at).toBeLessThan(5_000);
+    expect(started.log()).not.toContain('serve 收尾逾時');
+    expect(started.log()).not.toContain(HOST_FORCED);
+    expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
+    for (const pid of stubborn) expect(await gone(pid)).toBe(true);
+  }, 180_000);
+
+  it('宿主卡住時 SIGTERM 而 MCP server 讀到 EOF 也不走：serve 照宿主回報的組收掉整組（組長與子孫），不靠 server 自己走', async () => {
+    const marker = `serve-stubborn-stuck-${String(Date.now())}-${String(process.pid)}`;
+    const pidsFile = join(await mkdtemp(join(tmpdir(), 'nexus-mcp-pids-')), 'pids');
+    temps.trackTemp(dirname(pidsFile));
+    const started = await start([], COMPOSITION, {
+      turns: MCP_TURNS,
+      extraRows: stubbornMcpRow(marker, pidsFile),
+    });
+    const { host, composition } = await pairOf(started);
+    const stubborn = await stubbornPids(pidsFile);
+    strays.push(composition, host, ...stubborn);
+    signalPid(host, 'SIGSTOP');
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(started.log()).not.toContain('serve 收尾逾時');
+    expect(started.log()).toContain(HOST_FORCED);
+    expect(await gone(host)).toBe(true);
+    for (const pid of stubborn) expect(await gone(pid)).toBe(true);
+  }, 180_000);
+
+  it('收尾中再來一次 SIGTERM（強制結束）而宿主卡住：結束前 SIGKILL 組合行程那一組、回報的 MCP server 那幾組與宿主，都不留', async () => {
+    const marker = `serve-forced-${String(Date.now())}-${String(process.pid)}`;
+    const pidsFile = join(await mkdtemp(join(tmpdir(), 'nexus-mcp-pids-')), 'pids');
+    temps.trackTemp(dirname(pidsFile));
+    const started = await start([], COMPOSITION, {
+      turns: MCP_TURNS,
+      extraRows: stubbornMcpRow(marker, pidsFile),
+    });
+    const { host, composition } = await pairOf(started);
+    const servers = await stubbornPids(pidsFile);
     strays.push(composition, host, ...servers);
     const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
     expect(pairDir).toBeDefined();

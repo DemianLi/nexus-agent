@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -46,6 +46,15 @@ export const COMPOSITION_STARTUP_MS = 30_000;
 /** 關 stdin 之後最多等組合行程卸完樹、結束多久，過了就 SIGKILL。 */
 export const COMPOSITION_STOP_MS = 15_000;
 
+/** 強制收宿主時，列出所有行程（`ps`）最多等多久；這一步加上送訊號是強制收的全部。 */
+export const MCP_COLLECT_MS = 500;
+
+/** 宿主寫回報檔的檔名，在一對的暫存目錄裡（`--mcp-groups-file`）。 */
+export const MCP_GROUPS_FILE = 'mcp-groups';
+
+/** 宿主在 `hostStopMs` 內沒收完、被強制收時寫的那一行（開頭）。 */
+export const HOST_FORCED = '[宿主] 收尾時限內沒結束，照回報檔收 MCP server 那幾組、SIGKILL 宿主';
+
 const NO_GRACE_MS = 0;
 
 export interface CliPairOptions {
@@ -72,8 +81,12 @@ export interface CliPairOptions {
   readonly sessionLogRoot?: string;
   /** 起到綁好每一步最多等多久；省略就是 {@link COMPOSITION_STARTUP_MS}。 */
   readonly startupMs?: number;
-  /** 關 stdin 之後最多等多久；省略就是 {@link COMPOSITION_STOP_MS}。 */
+  /** 關 stdin 之後最多等組合行程多久；省略就是 {@link COMPOSITION_STOP_MS}。 */
   readonly stopMs?: number;
+  /** 關 stdin 之後最多等宿主多久，過了就強制收（{@link CliPair.kill} 那一套）；省略就跟 `stopMs` 一樣。 */
+  readonly hostStopMs?: number;
+  /** 給宿主的 `--mcp-stop-grace-ms`：縮短它收 MCP server 的梯度（只縮不拉長）；省略就不帶，梯度照宿主預設。 */
+  readonly mcpStopGraceMs?: number;
   /**
    * 事先建好的出口（{@link createCliPairLinks}）：要在起一對之前就交給組裝的呼叫端給（serve 的 macOS 開發路徑）。
    * 省略就在這裡建，{@link CliPairOptions.sessionLogRoot} 有給才建日誌那一條。
@@ -100,13 +113,14 @@ export interface CliPair {
   /** 宿主服務的門面：`mcp/client` 經橋叫組合行程代發，其餘一律 `host_absent`。 */
   readonly hostBridge: HostBridge;
   /**
-   * 關 stdin、等組合行程收完，再關宿主的 stdin、等宿主收完；各自超過 {@link CliPairOptions.stopMs} 就對那一組送 SIGKILL。
-   * 叫幾次都一樣。叫過之後橋斷不再呼叫 `log`、`exit`。
+   * 同時關兩支的 stdin，宿主照自己的梯度收完 MCP server 才結束。組合行程超過 {@link CliPairOptions.stopMs} 就對它那一組送 SIGKILL；
+   * 宿主超過 {@link CliPairOptions.hostStopMs} 就照 {@link CliPair.kill} 的順序強制收它。叫幾次都一樣。叫過之後橋斷不再呼叫 `log`、`exit`。
    */
   close(): Promise<void>;
   /**
-   * 同步的最後一道，給行程結束（`process` 的 `exit`）時用：`close` 沒收完、橋也沒斷過，就對組合行程與宿主各自那一組送 SIGKILL
-   * （宿主起的 MCP server 在宿主那一組，一起收）、刪暫存目錄，回 `true`。已經收完或橋斷過回 `false`、什麼都不做。
+   * 同步的最後一道，給行程結束（`process` 的 `exit`）時用：`close` 沒收完、橋也沒斷過，就 SIGKILL 組合行程那一組，
+   * 照宿主的回報檔 SIGKILL MCP server 那幾組（每台自成一組，不在宿主那一組），再 SIGKILL 宿主、刪暫存目錄，回 `true`。
+   * 已經收完或橋斷過回 `false`、什麼都不做。已經收過屍的組長不再送（pid 可能已被重用）。
    */
   kill(): boolean;
 }
@@ -145,16 +159,60 @@ interface CliHost {
 }
 
 /**
- * 對 `child` 那一組送 SIGKILL：一對都以 `detached` 起、各自是組長，組號就是 pid。組已經不在就算了。
- * 組長已經結束、組裡還有它起的行程時，組號照樣有效（組裡還有行程，pid 不會被重用）。
+ * 對 `child` 那一組送 SIGKILL：一對都以 `detached` 起、各自是組長，組號就是 pid。
+ * 只在 Node 還沒收屍（`exitCode`、`signalCode` 都還是 `null`）時送：收過屍之後組可能已經空了、pid 可能已被別的行程拿去用。
  */
 function killGroup(child: ChildProcessWithoutNullStreams): void {
   const pid = child.pid;
   if (pid === undefined || pid <= 1) return;
+  if (child.exitCode !== null || child.signalCode !== null) return;
   try {
     process.kill(-pid, 'SIGKILL');
   } catch {
     // ESRCH：整組都不在了。
+  }
+}
+
+/**
+ * 回報檔裡哪幾組還能送：組長（pid 等於組號）還在 `ps` 裡（活著或是殭屍），而且它的父行程是宿主。
+ * 宿主還沒收屍的組長，pid 不會被別人拿去用；不是宿主的子行程（宿主已經收過、號碼被重用）就不送。
+ *
+ * @param groups 回報檔的內容，一行一個組號。
+ * @param processes `ps -A -o pid=,ppid=` 的輸出。
+ */
+export function mcpGroupsToKill(groups: string, processes: string, hostPid: number): number[] {
+  const parents = new Map<number, number>();
+  for (const line of processes.split('\n')) {
+    const [pid, ppid] = line.trim().split(/\s+/u).map(Number);
+    if (pid !== undefined && ppid !== undefined) parents.set(pid, ppid);
+  }
+  return groups
+    .split('\n')
+    .map(Number)
+    .filter((pgid) => Number.isInteger(pgid) && pgid > 1 && parents.get(pgid) === hostPid);
+}
+
+/** 照宿主的回報檔對 MCP server 那幾組送 SIGKILL。檔不在、`ps` 跑不了就算了（宿主已經自己收完，或沒有 server）。 */
+function killMcpGroups(host: ChildProcessWithoutNullStreams, file: string): void {
+  const hostPid = host.pid;
+  if (hostPid === undefined || host.exitCode !== null || host.signalCode !== null) return;
+  let groups: string;
+  let processes: string;
+  try {
+    groups = readFileSync(file, 'utf8');
+    processes = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], {
+      encoding: 'utf8',
+      timeout: MCP_COLLECT_MS,
+    });
+  } catch {
+    return;
+  }
+  for (const pgid of mcpGroupsToKill(groups, processes, hostPid)) {
+    try {
+      process.kill(-pgid, 'SIGKILL');
+    } catch {
+      // ESRCH：那一組已經不在。
+    }
   }
 }
 
@@ -202,7 +260,8 @@ function spawnHost(binary: string, args: readonly string[], env: NodeJS.ProcessE
  * 組合行程死 → 橋斷，葉子讓這個行程以 70 結束；宿主死 → 組合行程退避重連，MCP 呼叫以 `host_lost` 結算，對話不斷。
  *
  * 兩個子行程都以 `detached` 起、各自一個行程組：終端按 Ctrl-C 只打到這個行程，由它照順序收（先收自己、日誌還寫得進組合行程，再收一對）；
- * 代價是 Ctrl-Z 停住這個行程時一對照跑。強制收時對整組送 SIGKILL，宿主起的 MCP server 一起收。
+ * 代價是 Ctrl-Z 停住這個行程時一對照跑。宿主起的 MCP server 每台自成一組（不在宿主那一組），宿主把還沒收屍的組號寫進暫存目錄的
+ * {@link MCP_GROUPS_FILE}；宿主正常結束前自己照梯度收完它們，宿主卡住時這裡照那個檔收。
  *
  * @throws 起不來、`hello`／`ready`／`bound` 任一步在 `startupMs` 內等不到、宿主的插件清單壞了，或子行程在綁好之前結束——訊息附該行程的 stderr。
  */
@@ -210,6 +269,7 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   const { tree, threadId, env, log } = options;
   const startupMs = options.startupMs ?? COMPOSITION_STARTUP_MS;
   const stopMs = options.stopMs ?? COMPOSITION_STOP_MS;
+  const hostStopMs = options.hostStopMs ?? stopMs;
   const compositionBinary = options.binary ?? resolveCompositionBinary(env);
   const hostBinary = options.hostBinary ?? resolveHostBinary(env, compositionBinary);
   if (!existsSync(hostBinary)) {
@@ -222,6 +282,7 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
   writeKernelTreeFile(treeFile);
   const pluginsFile = join(dir, HOST_PLUGINS_FILE);
   writeHostPluginsFile(pluginsFile, options.hostPlugins);
+  const groupsFile = join(dir, MCP_GROUPS_FILE);
   const pairSocket = join(dir, 'pair.sock');
   const hostSocket = join(dir, 'host.sock');
   const token = randomBytes(16).toString('hex');
@@ -235,7 +296,18 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
 
   const host = spawnHost(
     hostBinary,
-    ['--plugins', pluginsFile, '--mcp-composition-only', '--socket', hostSocket],
+    [
+      '--plugins',
+      pluginsFile,
+      '--mcp-composition-only',
+      '--mcp-groups-file',
+      groupsFile,
+      ...(options.mcpStopGraceMs === undefined
+        ? []
+        : ['--mcp-stop-grace-ms', String(options.mcpStopGraceMs)]),
+      '--socket',
+      hostSocket,
+    ],
     env,
   );
   let hostStopped = false;
@@ -289,19 +361,22 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
     child.stdin.write(frame(encodeConversationCommand(command)));
   };
   let settled = false;
+  const forceHost = (): void => {
+    killMcpGroups(host.child, groupsFile);
+    killGroup(host.child);
+  };
   const stop = async (): Promise<void> => {
     child.stdin.end();
+    host.child.stdin.end();
     const compositionTimer = setTimeout(() => killGroup(child), stopMs);
+    const hostTimer = setTimeout(() => {
+      log(`${HOST_FORCED}（${String(hostStopMs)} 毫秒）`);
+      forceHost();
+    }, hostStopMs);
     try {
-      await exited;
+      await Promise.all([exited, host.exited]);
     } finally {
       clearTimeout(compositionTimer);
-    }
-    host.child.stdin.end();
-    const hostTimer = setTimeout(() => killGroup(host.child), stopMs);
-    try {
-      await host.exited;
-    } finally {
       clearTimeout(hostTimer);
       rmSync(dir, { recursive: true, force: true });
     }
@@ -383,7 +458,7 @@ export async function startCliPair(options: CliPairOptions): Promise<CliPair> {
     kill: () => {
       if (settled) return false;
       killGroup(child);
-      killGroup(host.child);
+      forceHost();
       rmSync(dir, { recursive: true, force: true });
       return true;
     },

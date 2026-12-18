@@ -1,7 +1,9 @@
 /**
  * - 所有對話共用這一個葉子，組合行程只綁一次 thread，標籤是 {@link SERVE_THREAD_LABEL}；會話日誌照每次 `log_open` 拿到的編號分開寫。
  * - 收尾先收 serve（thread 的最後幾筆日誌還要經組合行程寫），再收一對。一對在自己的行程組，終端的 Ctrl-C 只打到 serve。
- * - 一對的收尾時限（{@link SERVE_PAIR_STOP_MS}）短於 serve 的收尾上限；強制結束時 `exit` 那一道再對兩組送 SIGKILL。
+ * - 收一對時同時關兩支的 stdin；宿主照縮短的梯度（{@link SERVE_MCP_STOP_GRACE_MS}）收完 MCP server 才結束。
+ *   各段的上限（{@link SERVE_DRAIN_BUDGET_MS}、{@link SERVE_PAIR_STOP_MS}、{@link SERVE_HOST_STOP_MS}、`MCP_COLLECT_MS`）加起來短於 serve 的收尾上限，由測試釘住。
+ * - 宿主卡住時照它的回報檔收 MCP server 那幾組、再 SIGKILL 宿主；強制結束時 `exit` 那一道照同樣的順序收。
  * - SIGHUP 走 SIGTERM 那一條收尾。
  *
  * @module
@@ -26,15 +28,27 @@ export const SERVE_THREAD_LABEL = 'serve';
 
 const PAIR_EXIT_CLOSE_MS = 5_000;
 
-/**
- * serve 收尾時一對的兩支各最多等多久（`startCliPair` 的 `stopMs`）：serve 自己的收尾上限是 5 秒（`process-shutdown.ts`），
- * 其中 `/readyz` 時間窗最多 2 秒；一對兩支各 1 秒，加起來仍在上限內，卡住的那一支在強制結束之前就被收掉。CLI 照 15 秒。
- */
+/** serve 收自己時 `/readyz` 時間窗最多多久（`ops-endpoints.ts` 的 `drainMs` 上限，測試核對兩邊一致）。 */
+export const SERVE_DRAIN_BUDGET_MS = 2_000;
+
+/** 收一對時最多等組合行程多久（`startCliPair` 的 `stopMs`），過了就 SIGKILL 它那一組。CLI 照 15 秒。 */
 export const SERVE_PAIR_STOP_MS = 1_000;
+
+/**
+ * 給宿主的 `--mcp-stop-grace-ms`：它收每台 MCP server 的梯度是「關 stdin 後等這麼久 → 整組 SIGTERM → 再等這麼久 → 整組 SIGKILL → 最多等 0.5 秒」。
+ * Linux 出貨的宿主不帶，照 2 秒、2 秒。
+ */
+export const SERVE_MCP_STOP_GRACE_MS = 500;
+
+/** 宿主的梯度最後一段：SIGKILL 之後等 `wait` 最多 0.5 秒，再加兩個 20 毫秒的輪詢間隔（`host/src/mcp/stdio.rs` 的 `KILL_WAIT`、`POLL`）。 */
+export const HOST_LADDER_TAIL_MS = 540;
+
+/** 收一對時最多等宿主多久（`startCliPair` 的 `hostStopMs`），要長過它的梯度；過了就照回報檔強制收。 */
+export const SERVE_HOST_STOP_MS = 2_000;
 
 /** serve 結束時一對還沒收完（收尾逾時強制結束這類），當場收掉時印的那一行。 */
 export const PAIR_KILLED_ON_EXIT =
-  '[組合行程] serve 結束時一對還沒收完，當場 SIGKILL 組合行程與宿主那兩組、刪掉暫存目錄';
+  '[組合行程] serve 結束時一對還沒收完，當場 SIGKILL 組合行程那一組、宿主回報的 MCP server 那幾組與宿主、刪掉暫存目錄';
 
 export interface ServeCompositionInput {
   readonly argv: readonly string[];
@@ -109,6 +123,8 @@ export async function startServeComposition(
       hostPlugins,
       links,
       stopMs: SERVE_PAIR_STOP_MS,
+      hostStopMs: SERVE_HOST_STOP_MS,
+      mcpStopGraceMs: SERVE_MCP_STOP_GRACE_MS,
       ...(binary !== undefined && { binary }),
       ...(sessionLogRoot !== undefined && { sessionLogRoot }),
       log: (line) => running.warn(line),

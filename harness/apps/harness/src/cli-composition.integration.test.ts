@@ -7,11 +7,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { isAlive, signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
+import { startCliPair } from './cli-composition.js';
 import { BIN, pause } from './kernel-composition-testkit.js';
+import { createLeafRoot } from './leaf-root.js';
 
 const CLI = fileURLToPath(new URL('./cli.ts', import.meta.url));
 const GRAPH_FIXTURE = fileURLToPath(new URL('./cli-module-graph.fixture.ts', import.meta.url));
@@ -186,6 +188,36 @@ interface Recorded {
   readonly loaded: readonly string[];
   readonly lines: readonly string[];
 }
+
+describe.skipIf(BIN === undefined)('一對收尾不對已經收過屍的組長送整組訊號（#3958）', () => {
+  it('宿主自己先結束、已經收過屍：kill() 不再對宿主的舊 pid 送 kill(-pid)（pid 可能已被重用）', async () => {
+    const root = createLeafRoot({});
+    const pair = await startCliPair({
+      tree: root.tree,
+      threadId: 'reuse',
+      env: envFor(await freshHome()),
+      hostPlugins: [],
+      log: () => undefined,
+      exit: () => undefined,
+    });
+    const spy = vi.spyOn(process, 'kill');
+    try {
+      const host = await hostOf(process.pid);
+      expect(host).toBeDefined();
+      signalPid(host!, 'SIGKILL');
+      await until('宿主結束、被收屍', () => !isAlive(host!));
+      await pause(50);
+      spy.mockClear();
+      expect(pair.kill()).toBe(true);
+      const sent = spy.mock.calls.map(([pid]) => pid);
+      expect(sent).not.toContain(-host!);
+      expect(sent).not.toContain(host!);
+    } finally {
+      spy.mockRestore();
+      await root.dispose();
+    }
+  }, 60_000);
+});
 
 async function recordGraph(mode: 'leaf' | 'cordis'): Promise<Recorded> {
   const home = await freshHome();

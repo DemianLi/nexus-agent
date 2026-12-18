@@ -9,11 +9,18 @@
 //! - 收線：transport 關了（stdin 跟著關）之後，領頭 [`STDIN_GRACE`] 內自己結束就收；沒有就對整組 SIGTERM，再等領頭最多 [`TERM_GRACE`]，之後對整組 SIGKILL（領頭已結束也送，收掉剩下的子孫），最後一定把領頭 `wait` 掉（SIGKILL 後最多等 [`KILL_WAIT`]，等不到就放手、由阻塞執行緒自己 `wait` 完）。
 //!   兩段等待都只看領頭：領頭一結束，組裡剩下的子孫沒有收尾的機會，立刻 SIGKILL。子孫只收到訊號，不等它們結束，也不是宿主的子行程。三段加起來是 [`REAP_BUDGET`]，編譯期斷言小於監督者的 `GENERATION_CLOSE_TIMEOUT`。領頭不留殭屍。連線的 future 被丟下（握手或列工具中途停掉）時，[`ChildGuard`] 的 drop 對整組 SIGKILL 並在另一條執行緒 `wait`。
 //! - 宿主死了的後備：子行程設 `PR_SET_PDEATHSIG` 為 SIGKILL，起它的那條執行緒（橋的執行緒）結束時領頭跟著死。只殺領頭：子孫靠監督行程掃 session；setuid／setgid 或帶 capability 的執行檔在 exec 時會清掉這個設定；自己 daemonize 的不是宿主的直接子行程，也不受保護。
+//! - macOS 原生 serve（#3958）沒有監督行程、也沒有 `PR_SET_PDEATHSIG`：它起宿主時帶兩個選用參數，交給 [`configure`]。
+//!   `--mcp-stop-grace-ms` 把 [`STDIN_GRACE`]、[`TERM_GRACE`] 縮成這個值（只縮不拉長，[`KILL_WAIT`] 不動），讓梯度跑得進 serve 的收尾上限；
+//!   `--mcp-groups-file` 把每台還沒收屍的領頭 pid（也是組號）一行一個寫進那個檔，`wait` 過才拿掉，宿主卡住時 serve 照它收整組。
+//!   兩個都沒給（監督行程起的宿主、Linux 出貨）時梯度是預設值、不寫任何檔。
 //! - 領頭不先收屍：[`leader_state`] 用 `waitid(WNOWAIT)` 只看不收，領頭結束後留成殭屍，pid 與 pgid 在 `wait` 之前不會被別的行程拿去用，對整組送訊號才不會打到不相干的行程。前提是宿主行程裡沒有收別人子行程的呼叫：`waitpid(-1)`、`waitid(P_ALL)`，或把 SIGCHLD 設成 `SIG_IGN`／`SA_NOCLDWAIT`。
 
+use std::collections::BTreeSet;
 use std::io;
 use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio as Pipe};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use rmcp::transport::async_rw::AsyncRwTransport;
@@ -36,6 +43,79 @@ pub const REAP_BUDGET: Duration = Duration::from_millis(
     (STDIN_GRACE.as_millis() + TERM_GRACE.as_millis() + KILL_WAIT.as_millis()) as u64,
 );
 const POLL: Duration = Duration::from_millis(20);
+
+/// 這個宿主收 stdio server 的設定，[`configure`] 給一次；沒給是預設梯度、不寫回報檔。
+struct StopSettings {
+    stdin_grace: Duration,
+    term_grace: Duration,
+    groups: Groups,
+}
+
+static SETTINGS: OnceLock<StopSettings> = OnceLock::new();
+
+/// 宿主起來時呼叫一次（`--mcp-groups-file`、`--mcp-stop-grace-ms`，見檔頭）；之後再呼叫不生效。
+pub fn configure(groups_file: Option<PathBuf>, stop_grace: Option<Duration>) {
+    let (stdin_grace, term_grace) = grace(stop_grace);
+    let _ = SETTINGS.set(StopSettings {
+        stdin_grace,
+        term_grace,
+        groups: Groups::new(groups_file),
+    });
+}
+
+fn settings() -> &'static StopSettings {
+    SETTINGS.get_or_init(|| StopSettings {
+        stdin_grace: STDIN_GRACE,
+        term_grace: TERM_GRACE,
+        groups: Groups::new(None),
+    })
+}
+
+/// 梯度前兩段：沒給是 [`STDIN_GRACE`]、[`TERM_GRACE`]；給了只縮不拉長。
+fn grace(requested: Option<Duration>) -> (Duration, Duration) {
+    match requested {
+        None => (STDIN_GRACE, TERM_GRACE),
+        Some(limit) => (limit.min(STDIN_GRACE), limit.min(TERM_GRACE)),
+    }
+}
+
+/// 回報檔：還沒收屍的領頭 pid，一行一個。沒給路徑就什麼都不寫。先寫暫存檔再改名，讀的人不會讀到寫一半的檔。
+struct Groups {
+    path: Option<PathBuf>,
+    leaders: Mutex<BTreeSet<u32>>,
+}
+
+impl Groups {
+    fn new(path: Option<PathBuf>) -> Groups {
+        Groups {
+            path,
+            leaders: Mutex::new(BTreeSet::new()),
+        }
+    }
+
+    /// 寫進檔的話回寫的內容；沒給路徑回 `None`。寫不了記一行錯誤，不影響收線。
+    fn add(&self, pid: u32) -> Option<String> {
+        self.update(|leaders| leaders.insert(pid))
+    }
+
+    fn remove(&self, pid: u32) -> Option<String> {
+        self.update(|leaders| leaders.remove(&pid))
+    }
+
+    fn update(&self, change: impl FnOnce(&mut BTreeSet<u32>) -> bool) -> Option<String> {
+        let path = self.path.as_ref()?;
+        let mut leaders = self.leaders.lock().unwrap_or_else(PoisonError::into_inner);
+        change(&mut leaders);
+        let text: String = leaders.iter().map(|pid| format!("{pid}\n")).collect();
+        let staging = path.with_extension("tmp");
+        if let Err(err) =
+            std::fs::write(&staging, &text).and_then(|()| std::fs::rename(&staging, path))
+        {
+            errln!("nexus-host: mcp 錯誤：寫不了 {}：{err}", path.display());
+        }
+        Some(text)
+    }
+}
 
 // 梯度要跑得完才輪得到監督者的 [`GENERATION_CLOSE_TIMEOUT`]；超過它，監督者會把這一代判成「沒收乾淨」而停止重連。
 const _: () = assert!(REAP_BUDGET.as_millis() < GENERATION_CLOSE_TIMEOUT.as_millis());
@@ -70,7 +150,9 @@ impl Drop for ChildGuard {
         let _ = std::thread::Builder::new()
             .name("mcp-stdio-wait".into())
             .spawn(move || {
+                let pid = child.id();
                 let _ = child.wait();
+                settings().groups.remove(pid);
             });
     }
 }
@@ -107,6 +189,9 @@ pub fn spawn(spec: &Stdio, stderr: &StderrTail) -> io::Result<Spawned> {
     }
     // 起好就交給 guard：之後管線接不起來也不會留下行程。
     let mut child = ChildGuard(Some(command.spawn()?));
+    if let Some(pid) = child.id() {
+        settings().groups.add(pid);
+    }
     let process = child.child().ok_or_else(missing)?;
     let transport = pipes(process)?;
     stderr.attach(process.stderr.take().ok_or_else(missing)?)?;
@@ -146,10 +231,11 @@ pub async fn reap(mut guard: ChildGuard) {
     let Some(pid) = guard.id() else {
         return;
     };
-    let state = match exited_within(pid, STDIN_GRACE).await {
+    let settings = settings();
+    let state = match exited_within(pid, settings.stdin_grace).await {
         Leader::Running => {
             kill_group(pid, libc::SIGTERM);
-            exited_within(pid, TERM_GRACE).await
+            exited_within(pid, settings.term_grace).await
         }
         // 領頭自己結束了，或查不了狀態（下面處理）。
         other => other,
@@ -173,7 +259,11 @@ pub async fn reap(mut guard: ChildGuard) {
 /// SIGKILL 已經送出：把領頭 `wait` 掉。SIGKILL 擋不住，`wait` 很快回來；放進阻塞執行緒，免得卡住執行環境。
 /// 等不到 [`KILL_WAIT`] 就放手：`child` 已經在那條執行緒裡，它自己 `wait` 完，不會留殭屍，只是這裡不再等。
 async fn wait_killed(mut child: Child, pid: u32) {
-    let waiting = tokio::task::spawn_blocking(move || child.wait());
+    let waiting = tokio::task::spawn_blocking(move || {
+        let waited = child.wait();
+        settings().groups.remove(pid);
+        waited
+    });
     if tokio::time::timeout(KILL_WAIT, waiting).await.is_err() {
         errln!(
             "nexus-host: mcp 錯誤：子行程 {pid} 收到 SIGKILL 後 {KILL_WAIT:?} 內沒有結束，不再等它"
@@ -246,6 +336,50 @@ async fn exited_within(pid: u32, limit: Duration) -> Leader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Linux 出貨（監督行程不帶 `--mcp-stop-grace-ms`）：梯度前兩段照舊是 2 s／2 s。
+    #[test]
+    fn without_a_stop_grace_the_ladder_is_unchanged() {
+        assert_eq!(
+            grace(None),
+            (Duration::from_secs(2), Duration::from_secs(2))
+        );
+        assert_eq!(grace(None), (STDIN_GRACE, TERM_GRACE));
+    }
+
+    /// 給了只縮不拉長。
+    #[test]
+    fn a_stop_grace_only_shrinks_the_ladder() {
+        let half = Duration::from_millis(500);
+        assert_eq!(grace(Some(half)), (half, half));
+        assert_eq!(
+            grace(Some(Duration::from_secs(10))),
+            (STDIN_GRACE, TERM_GRACE)
+        );
+    }
+
+    /// Linux 出貨（監督行程不帶 `--mcp-groups-file`）：起、收都不寫任何檔。
+    #[test]
+    fn without_a_groups_file_nothing_is_written() {
+        let groups = Groups::new(None);
+        assert_eq!(groups.add(4242), None);
+        assert_eq!(groups.remove(4242), None);
+    }
+
+    /// 給了路徑：起一台記一行，`wait` 過拿掉；檔裡永遠是整份清單。
+    #[test]
+    fn the_groups_file_lists_the_leaders_not_yet_reaped() {
+        let dir = std::env::temp_dir().join(format!("nexus-host-groups-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("建得了目錄");
+        let path = dir.join("mcp-groups");
+        let groups = Groups::new(Some(path.clone()));
+        assert_eq!(groups.add(41).as_deref(), Some("41\n"));
+        assert_eq!(groups.add(7).as_deref(), Some("7\n41\n"));
+        assert_eq!(std::fs::read_to_string(&path).expect("讀得到"), "7\n41\n");
+        assert_eq!(groups.remove(41).as_deref(), Some("7\n"));
+        assert_eq!(std::fs::read_to_string(&path).expect("讀得到"), "7\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// 領頭結束之後 `leader_state` 看得到、但沒有收屍：之後 `Child::wait` 還拿得到結束狀態。
     /// 拿掉 `WNOWAIT`，第一次看就把它收了：再看回 `Unknown`，`wait` 回 `ECHILD`。
