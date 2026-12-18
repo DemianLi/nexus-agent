@@ -189,7 +189,6 @@ interface Recorded {
   readonly lines: readonly string[];
 }
 
-/** 包住真的宿主：收到 SIGTERM 就收掉宿主、自己以 0 結束；真的宿主自己結束後再等 0.2 秒才結束。 */
 async function wrappedHost(home: string): Promise<string> {
   const dir = join(home, 'bin');
   await mkdir(dir);

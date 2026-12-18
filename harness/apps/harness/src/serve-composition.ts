@@ -4,7 +4,6 @@
  * - 收一對時同時關兩支的 stdin；宿主照縮短的梯度（{@link SERVE_MCP_STOP_GRACE_MS}）收完 MCP server 才結束。
  *   `/readyz` 時間窗、等一對、強制收那一步的上限（{@link SERVE_DRAIN_BUDGET_MS}、{@link SERVE_PAIR_STOP_MS} 與 {@link SERVE_HOST_STOP_MS} 取大的、`MCP_COLLECT_MS`）
  *   加起來短於 serve 的收尾上限，由測試釘住；serve 收 thread 的時間不在內，加上它超過上限時走強制結束那一道。
- * - 宿主卡住時照它的回報檔收 MCP server 那幾組、再 SIGKILL 宿主；強制結束時 `exit` 那一道照同樣的順序收。
  * - SIGHUP 走 SIGTERM 那一條收尾。
  *
  * @module
@@ -37,7 +36,6 @@ export const SERVE_PAIR_STOP_MS = 1_000;
 
 /**
  * 給宿主的 `--mcp-stop-grace-ms`：它收每台 MCP server 的梯度是「關 stdin 後等這麼久 → 整組 SIGTERM → 再等這麼久 → 整組 SIGKILL → 最多等 0.5 秒」。
- * Linux 出貨的宿主不帶，照 2 秒、2 秒。
  */
 export const SERVE_MCP_STOP_GRACE_MS = 500;
 

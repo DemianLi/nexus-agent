@@ -12,7 +12,6 @@
 //! - macOS 原生 serve（#3958）沒有監督行程、也沒有 `PR_SET_PDEATHSIG`：它起宿主時帶兩個選用參數，交給 [`configure`]。
 //!   `--mcp-stop-grace-ms` 把 [`STDIN_GRACE`]、[`TERM_GRACE`] 縮成這個值（只縮不拉長，[`KILL_WAIT`] 不動），讓梯度跑得進 serve 的收尾上限；
 //!   `--mcp-groups-file` 把每台還沒收屍的領頭 pid（也是組號）一行一個寫進那個檔，`wait` 過才拿掉，宿主卡住時 serve 照它收整組。
-//!   兩個都沒給（監督行程起的宿主、Linux 出貨）時梯度是預設值、不寫任何檔。
 //! - 領頭不先收屍：[`leader_state`] 用 `waitid(WNOWAIT)` 只看不收，領頭結束後留成殭屍，pid 與 pgid 在 `wait` 之前不會被別的行程拿去用，對整組送訊號才不會打到不相干的行程。前提是宿主行程裡沒有收別人子行程的呼叫：`waitpid(-1)`、`waitid(P_ALL)`，或把 SIGCHLD 設成 `SIG_IGN`／`SA_NOCLDWAIT`。
 
 use std::collections::BTreeSet;
@@ -44,7 +43,6 @@ pub const REAP_BUDGET: Duration = Duration::from_millis(
 );
 const POLL: Duration = Duration::from_millis(20);
 
-/// 這個宿主收 stdio server 的設定，[`configure`] 給一次；沒給是預設梯度、不寫回報檔。
 struct StopSettings {
     stdin_grace: Duration,
     term_grace: Duration,
@@ -71,7 +69,6 @@ fn settings() -> &'static StopSettings {
     })
 }
 
-/// 梯度前兩段：沒給是 [`STDIN_GRACE`]、[`TERM_GRACE`]；給了只縮不拉長。
 fn grace(requested: Option<Duration>) -> (Duration, Duration) {
     match requested {
         None => (STDIN_GRACE, TERM_GRACE),
@@ -93,7 +90,6 @@ impl Groups {
         }
     }
 
-    /// 寫進檔的話回寫的內容；沒給路徑回 `None`。寫不了記一行錯誤，不影響收線。
     fn add(&self, pid: u32) -> Option<String> {
         self.update(|leaders| leaders.insert(pid))
     }
@@ -337,7 +333,6 @@ async fn exited_within(pid: u32, limit: Duration) -> Leader {
 mod tests {
     use super::*;
 
-    /// Linux 出貨（監督行程不帶 `--mcp-stop-grace-ms`）：梯度前兩段照舊是 2 s／2 s。
     #[test]
     fn without_a_stop_grace_the_ladder_is_unchanged() {
         assert_eq!(
@@ -347,7 +342,6 @@ mod tests {
         assert_eq!(grace(None), (STDIN_GRACE, TERM_GRACE));
     }
 
-    /// 給了只縮不拉長。
     #[test]
     fn a_stop_grace_only_shrinks_the_ladder() {
         let half = Duration::from_millis(500);
@@ -358,7 +352,6 @@ mod tests {
         );
     }
 
-    /// Linux 出貨（監督行程不帶 `--mcp-groups-file`）：起、收都不寫任何檔。
     #[test]
     fn without_a_groups_file_nothing_is_written() {
         let groups = Groups::new(None);
@@ -366,7 +359,6 @@ mod tests {
         assert_eq!(groups.remove(4242), None);
     }
 
-    /// 給了路徑：起一台記一行，`wait` 過拿掉；檔裡永遠是整份清單。
     #[test]
     fn the_groups_file_lists_the_leaders_not_yet_reaped() {
         let dir = std::env::temp_dir().join(format!("nexus-host-groups-{}", std::process::id()));

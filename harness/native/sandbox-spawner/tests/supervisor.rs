@@ -3961,7 +3961,6 @@ fn the_host_is_told_mcp_is_composition_only_exactly_when_the_supervisor_runs_pai
     );
 }
 
-/// 宿主收 MCP server 的兩個選用參數只給 macOS 原生 serve 用（#3958）：監督行程起宿主時，有沒有一對都不帶，梯度與後備照舊。
 #[test]
 fn the_supervisor_never_passes_the_macos_mcp_stop_flags_to_the_host() {
     for options in [paired(), Options::default()] {

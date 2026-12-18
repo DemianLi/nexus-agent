@@ -828,7 +828,6 @@ mod tests {
         args.iter().map(OsString::from).collect()
     }
 
-    /// 監督行程起宿主時只帶這幾個（Linux 出貨）：兩個收 MCP server 的參數都是 `None`，梯度照預設、不寫回報檔。
     #[test]
     fn without_the_macos_flags_the_mcp_stop_settings_are_absent() {
         assert_eq!(

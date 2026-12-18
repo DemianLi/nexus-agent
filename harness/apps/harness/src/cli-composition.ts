@@ -192,7 +192,6 @@ export function mcpGroupsToKill(groups: string, processes: string, hostPid: numb
     .filter((pgid) => Number.isInteger(pgid) && pgid > 1 && parents.get(pgid) === hostPid);
 }
 
-/** 照宿主的回報檔對 MCP server 那幾組送 SIGKILL。檔不在、`ps` 跑不了就算了（宿主已經自己收完，或沒有 server）。 */
 function killMcpGroups(host: ChildProcessWithoutNullStreams, file: string): void {
   const hostPid = host.pid;
   if (hostPid === undefined || host.exitCode !== null || host.signalCode !== null) return;
