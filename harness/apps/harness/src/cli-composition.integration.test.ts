@@ -305,6 +305,7 @@ describe.skipIf(BIN === undefined)('一對收尾不對已經收過屍的組長�
         const log = lines.join('\n');
         if (collected) {
           expect(log).toContain(HOST_FORCED);
+          expect(log).not.toContain('讀不到行程表');
           await until('回報的組收掉', () => !isAlive(group!));
         } else {
           expect(log).toContain('讀不到行程表');
