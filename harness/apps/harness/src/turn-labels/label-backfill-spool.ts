@@ -110,6 +110,7 @@ export async function runBackfill(
     threads += 1;
     requests += pending;
     if (request.dryRun) continue;
+    if (halted()) return undefined;
     const result = await options.writer.backfill(header.id, request.from, request.to, signal);
     if (halted()) return undefined;
     if (!result.ok) {

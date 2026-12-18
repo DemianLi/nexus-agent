@@ -145,6 +145,50 @@ describe('runBackfill', () => {
     );
     expect(report).toBeUndefined();
   });
+
+  it('讀下一條 thread 時停了：不交給寫者、回 undefined', async () => {
+    const calls: string[] = [];
+    const stopping = new AbortController();
+    const base = fakeStore({
+      a: { events: threadEvents([100]) },
+      b: { events: threadEvents([100]) },
+    });
+    const store = {
+      list: () => base.list(),
+      open: async (id: string, mode: 'read') => {
+        if (id === 'b') stopping.abort();
+        return base.open(id, mode);
+      },
+    } as unknown as SessionStore;
+    const report = await runBackfill(
+      { store, writer: fakeWriter(calls) },
+      { from: 0, to: 1000, dryRun: false },
+      stopping.signal,
+    );
+    expect(report).toBeUndefined();
+    expect(calls).toEqual(['a 0 1000']);
+  });
+
+  it('試算途中停了：不做完、回 undefined', async () => {
+    const stopping = new AbortController();
+    const base = fakeStore({
+      a: { events: threadEvents([100]) },
+      b: { events: threadEvents([100]) },
+    });
+    const store = {
+      list: () => base.list(),
+      open: async (id: string, mode: 'read') => {
+        stopping.abort();
+        return base.open(id, mode);
+      },
+    } as unknown as SessionStore;
+    const report = await runBackfill(
+      { store, writer: fakeWriter([]) },
+      { from: 0, to: 1000, dryRun: true },
+      stopping.signal,
+    );
+    expect(report).toBeUndefined();
+  });
 });
 
 describe('parseBackfillRequest', () => {
@@ -447,7 +491,38 @@ describe('交件匣與命令列', () => {
     expect((await readdir(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
   });
 
-  it('停止收件時手上那份還沒做完：做完手上那條 thread 就停，請求放回交件匣、不寫結果', async () => {
+  it('做得比好幾個掃描間隔還久：後面的心跳不把手上那份放回交件匣、也不重做', async () => {
+    const home = tempDir('nx-backfill-');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls: string[] = [];
+    const writer: TurnLabelWriter = {
+      correct: () => Promise.reject(new Error('不該更正')),
+      backfill: async (threadId) => {
+        calls.push(threadId);
+        await held;
+        return { ok: true, counts: { labeled: 1, skipped: 0, failed: 0 } };
+      },
+    };
+    const store = fakeStore({ a: { events: threadEvents([100]) } });
+    const dir = join(home, LABEL_BACKFILL_DIR);
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'x.request.json'),
+      JSON.stringify({ from: 0, to: 1000, dryRun: false }),
+    );
+    await serve(home, { store, writer });
+    await until(async () => calls.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS * 5));
+    expect((await readdir(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.running.json']);
+    release();
+    await until(async () => (await readdir(dir)).includes('x.result.json'));
+    expect(calls).toEqual(['a']);
+  });
+
+  it('停止收件時手上那份還沒做完：手上那條 thread 的分類中止，請求放回交件匣、不寫結果', async () => {
     const home = tempDir('nx-backfill-');
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
