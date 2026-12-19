@@ -521,14 +521,35 @@ describe('補標', () => {
     ]);
   });
 
-  it('被下一題拋下的停頓題只給補標', () => {
+  it('被下一題拋下的停頓題只給補標，回答欄是空的', () => {
     const log = new SessionLog('t');
     const paused = log.append('turn/start', { kind: 'message', text: '要核准的' });
+    log.append('assistant/message', { message: toLoggedMessage(new AIMessage('先寫的一段')) });
     log.append('interrupt/raised', { interruptId: 'i1' });
     log.append('turn/end', { reason: { kind: 'interrupted' } });
     const next = log.append('turn/start', { kind: 'message', text: '下一題' });
     expect(labelableTurns(log.events)).toEqual([
-      expect.objectContaining({ turnSeq: paused.seq, how: 'abandoned', closedAt: next.seq }),
+      expect.objectContaining({
+        turnSeq: paused.seq,
+        how: 'abandoned',
+        closedAt: next.seq,
+        answer: '',
+      }),
+    ]);
+  });
+
+  it('跑到一半時重啟的那一題只給補標，回答欄是空的', () => {
+    const log = new SessionLog('t');
+    const open = log.append('turn/start', { kind: 'message', text: '問' });
+    log.append('assistant/message', { message: toLoggedMessage(new AIMessage('答一半')) });
+    const seed = log.append('session/end-seed', {});
+    expect(labelableTurns(log.events)).toEqual([
+      expect.objectContaining({
+        turnSeq: open.seq,
+        how: 'abandoned',
+        closedAt: seed.seq,
+        answer: '',
+      }),
     ]);
   });
 });
@@ -712,7 +733,7 @@ describe('輪的邊角', () => {
         turnSeq: open.seq,
         how: 'abandoned',
         closedAt: seed.seq,
-        answer: '答一半',
+        answer: '',
       }),
     ]);
   });

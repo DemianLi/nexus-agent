@@ -16,7 +16,8 @@
  * 一則 user 訊息，包成 JSON：主題清單（加上 `other`）、問題、回答（只取 root 助手訊息的文字區塊）。超過 `maxInputBytes` 時截掉回答的尾端，
  * 並在 `turn/label-request` 記 `answerTruncated`；回答截光、只剩主題清單與問題還是超過的那一題不送。**不進主模型的上下文**：不開一輪、不寫任何會進模型的紀錄。
  *
- * 失敗了的回答（`turn/failed`，或 `turn/end` 帶 `aborted`、`blocked`、`interrupted`）以空回答送：主題照問題判，答了沒交給模型（空的就是沒答）。
+ * 失敗了的回答（`turn/failed`，或 `turn/end` 帶 `aborted`、`blocked`、`interrupted`）與沒有正常收尾的題目（停在核准點時被下一題拋下、跑到一半時重啟）
+ * 以空回答送：主題照問題判，答了沒交給模型（空的就是沒答）。
  * `max-tokens`、`max-turns` 收尾的留著已經寫出來的那一段。
  *
  * ## 寫什麼
@@ -70,7 +71,7 @@ export interface LabelableTurn {
   /** 那一顆 `turn/start` 的 `time`（epoch 毫秒），補標按它篩時間範圍。 */
   readonly time: number;
   readonly question: string;
-  /** 回答的文字；失敗收尾的是空字串。 */
+  /** 回答的文字；失敗收尾與 `abandoned` 的是空字串。 */
   readonly answer: string;
   /** 讓這一題收尾的那一顆的 `seq`；停頓之後被拋下的題目是拋下它的那一顆。 */
   readonly closedAt: number;
@@ -97,7 +98,7 @@ export function labelableTurns(events: readonly SessionEvent[]): readonly Labela
         turnSeq: open.seq,
         time: open.time,
         question: open.question,
-        answer: open.parts.join('\n'),
+        answer: '',
         closedAt: at,
         how: 'abandoned',
       });
