@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [`direct-deps.json`](direct-deps.json) | 每個直接相依一列：用到它的 manifest 與段落、是否出貨、授權、所屬、出處 | `.github/scripts/inventory_direct_deps.py --write` 產生（同時重寫本檔的表）；`--check` 對 manifest 對帳，也比對本檔的表與清單（#3030 的 CI 讀這份，跑 `--check` 即可） |
 | [`verbatim-scan.json`](verbatim-scan.json) | 逐字照抄的兩種證據：跟 Cordis、rutis 比出來的相同行，與程式碼註解自己寫明的來源 | `.github/scripts/inventory_verbatim_scan.py` |
-| [`provenance.json`](provenance.json) | 逐字取自 Cordis 的值表與跟 Cordis 名稱、語意對應的 Rust 內核：種類、nexus 的位置、來源專案、來源的位置、說明；頂層記 Cordis 與 rutis 的 SHA | 人維護（沒有產生器）；#3030 的 CI 讀它，新的逐字照抄沒登記在這裡就擋 |
+| [`provenance.json`](provenance.json) | 逐字取自 Cordis 的值表與跟 Cordis 名稱、語意對應的 Rust 內核：種類、nexus 的位置、來源專案、來源的位置、說明；頂層記 Cordis 與 rutis 的 SHA | 人維護（沒有產生器）；逐字照抄的值表記 `fingerprint`，`.github/scripts/check_provenance.py` 掃 repo 對它，指紋相同卻沒登記的值表就擋 |
 | [`cordis-imports.json`](cordis-imports.json) | `@nexus/cordis*` 的 import 逐檔逐行 | `.github/scripts/count_cordis_imports.cjs` |
 
 ## 一、直接相依與所屬
@@ -18,7 +18,7 @@
 - 範圍照卡：`harness/apps/*`、`harness/packages/*`、`harness/vendor/*` 的 `package.json`（49 個），加上 `harness/native/sandbox-spawner/Cargo.toml` 與 `host/Cargo.toml`。`web/` 不在這張卡的範圍（它的相依已列在 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md)）；`@nexus/web` 與其餘 `@nexus/*` 是 repo 自己的 workspace 套件，只記名字在 `workspace_packages`（50 個，含 `web`）。
 - 「出貨」= `dependencies`、`peerDependencies`、`optionalDependencies`（npm）與 `[dependencies]`、`[build-dependencies]`（cargo）；只在 `devDependencies`、`[dev-dependencies]` 的標「不出貨」。這是照卡第 1 項的字面；哪些 `apps/*` 實際進 `pnpm deploy` 的產物沒有另外核。
 - 「所屬」= 這個套件發布的 `package.json`（crate 是 `Cargo.toml`）的 `repository` 欄位指到的 GitHub 擁有者（登入名），不是推論出的公司或個人身分；套件自己寫的 `author` 另列一欄。一個 GitHub 登入名是組織或個人、背後的公司登記，這一份沒有查（那需要連線讀公開頁面），要判所屬的政策（#3024〈範圍〉的所有權判準）時由人對照。
-- 「未知」：這一版沒有任何一列是未知（`direct-deps.json` 的 `status` 全是「查到」）。`--check` 保證每列要不是有 `owner` 與 `owner_source`，就是標「未知」而且 `owner` 為空。
+- 「未知」：不准有。`direct-deps.json` 的 `status` 全是「查到」，`--check` 遇到標「未知」的列就失敗；新的直接相依要查到 `owner` 與 `owner_source` 才能加。
 
 <!-- direct-deps:counts:begin -->
 數字：npm 出貨且非 `@nexus/*` 的外部套件 29 個；只在開發用的 17 個；vendor 進來的 `@nexus/cordis*` 4 個；Rust 8 個；`direct-deps.json` 共 58 列。
@@ -163,7 +163,7 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 - `harness/packages/nexus-core/src/base-prompt-text.ts:4`：記憶段的模板與格式化、skills 清單與來源目錄的格式化逐字照 `deepagents@1.13.1`（含記憶段的提示詞，提示詞段落歸 [#3012](https://github.com/DemianLi/nexus-agent/issues/3012)）。
 - `harness/packages/nexus-core/src/code-language.ts:4`：逐字照抄 dsh 的 `@deepseek-ai/dsh-util-code-language`。
 - `harness/apps/harness/src/contained-backend.ts:395`：錯誤字句逐字照抄基座的 `performStringReplacement`。
-- **Cordis 本身**：nexus 自己的程式碼裡逐字取自 Cordis 的值表（`FIBER_STATE`、`STATE`、`LOG_LEVEL_NUMBERS`）與語意對應，都登記在 [`provenance.json`](provenance.json)；逐字掃描只抓得到其中碰巧含「verbatim」字樣的一處，所以以那份清單為準。
+- **Cordis 本身**：nexus 自己的程式碼裡逐字取自 Cordis 的值表（`FIBER_STATE`、`STATE`、`LOG_LEVEL_NUMBERS`）與語意對應，都登記在 [`provenance.json`](provenance.json)；逐字掃描只抓得到其中碰巧含「verbatim」字樣的一處，所以以那份清單為準。`FIBER_STATE` 在 `harness/packages/nexus-sdk/src/fiber.ts`。
 
 ## 三、`@nexus/cordis*` 的 import 重數（卡第 6 項）
 
@@ -245,11 +245,11 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 | B（demian 2026-11-30 選定） | Cordis 與 rutis 的 MIT 聲明都永久保留，rutis 帶第二位版權人；放在 `licenses/`（`cordis-MIT.txt`、`rutis-MIT.txt`）並進產物，`THIRD_PARTY_NOTICES.md` 由產生器從 `licenses/` 列出，不依 `harness/vendor/`（#3393） | 多兩個要維護的檔；出處登記在 [`provenance.json`](provenance.json) |
 | C | 一個都不留，改在文件寫「參考了 Cordis 與 rutis 的設計」 | 取決於上面第 4 點的判斷；這一份不判斷 |
 
-新的逐字照抄沒登記在 [`provenance.json`](provenance.json) 時，由 #3030 的 CI 擋。
+新的逐字照抄沒登記在 [`provenance.json`](provenance.json) 時，由 `check_provenance.py` 擋：它把 repo 裡非測試的程式碼中每個三項以上、全是「名字對整數」的值表（含隱含值的 enum）算成指紋（名字轉小寫去底線、按名字排序後取 sha256），跟登記的指紋相同而位置沒登記就失敗；登記了而那個檔裡找不到同指紋的值表也失敗。改名大小寫、換順序、物件與 enum 互換都還是同一個指紋；改了值或增減項目就不是。
 
 ## 五、驗收對照
 
 - 清單涵蓋每一個直接相依：`python3.12 .github/scripts/inventory_direct_deps.py --check` 對 manifest 與 `Cargo.toml` 的結果；`test_inventory_direct_deps.py` 證明漏一列、多一列、狀態矛盾、`ships` 判錯都會失敗。
-- 每列有所屬與出處，或明寫「未知」：同一個 `--check`。
-- 逐字照抄的掃描：第二節與 `verbatim-scan.json`。
+- 每列有所屬與出處、沒有「未知」：同一個 `--check`。
+- 逐字照抄的掃描：第二節與 `verbatim-scan.json`；值表另由 `check_provenance.py` 對指紋，`test_check_provenance.py` 證明沒登記的照抄、登記了卻找不到、照抄條目沒指紋都會失敗。
 - import 重數：第三節與 `cordis-imports.json`。

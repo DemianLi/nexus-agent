@@ -21,7 +21,7 @@ def named(data: dict, name: str) -> dict:
 SPOILED = (
     ('查到卻沒有 owner', lambda d: d['entries'][0].update(owner=None), '標「查到」但沒有 owner'),
     ('查到卻沒有 owner_source', lambda d: d['entries'][0].update(owner_source=''), '標「查到」但沒有 owner 或 owner_source'),
-    ('未知卻有 owner', lambda d: d['entries'][0].update(status='未知'), '標「未知」卻有 owner'),
+    ('標「未知」', lambda d: d['entries'][0].update(status='未知'), '標「未知」'),
     ('status 不是那兩個詞', lambda d: d['entries'][0].update(status='大概是'), 'status 要是'),
     ('只在開發用的相依標成會出貨', lambda d: named(d, 'typescript').update(ships=True), 'ships 判錯'),
     ('少列一個用到它的 manifest', lambda d: named(d, 'zod')['uses'].pop(), 'uses 跟 manifest 不同'),
@@ -46,11 +46,13 @@ class InventoryTest(unittest.TestCase):
         data['entries'].append(extra)
         self.assertEqual(mod.check(data), [f"清單有、manifest 沒有：{(extra['ecosystem'], extra['name'])}"])
 
-    def test_unknown_status_without_owner_is_accepted(self) -> None:
+    def test_unknown_status_is_reported(self) -> None:
         data = committed()
         row = data['entries'][0]
         row.update(status='未知', owner=None, owner_source=None)
-        self.assertEqual(mod.check(data), [])
+        errors = mod.check(data)
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(errors[0].startswith(f"{(row['ecosystem'], row['name'])} 標「未知」"))
 
     def test_dev_only_dependency_does_not_ship(self) -> None:
         self.assertFalse(named(committed(), 'typescript')['ships'])

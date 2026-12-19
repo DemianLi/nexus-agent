@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "method": "人讀兩邊程式碼對出來的登記；不是掃描產物。新的逐字照抄沒登記在這裡，由 #3030 的 CI 擋",
+  "method": "人讀兩邊程式碼對出來的登記；不是掃描產物。verbatim-value 帶的 fingerprint 是那組名字與值的指紋，算法與檢查在 .github/scripts/check_provenance.py：repo 裡同一個指紋的值表，所在檔沒列在 nexus 就擋",
   "refs": {
     "cordis": "01b396240ce47cf2779c40af9bc445bb748fe112",
     "rutis": "921892d92fe3564a6c039ab39fd927acf53ce58d"
@@ -8,10 +8,11 @@
   "entries": [
     {
       "kind": "verbatim-value",
-      "nexus": [{ "path": "harness/packages/nexus-sdk/src/conformance.ts", "lines": [39, 46] }],
+      "nexus": [{ "path": "harness/packages/nexus-sdk/src/fiber.ts", "lines": [5, 12] }],
       "source": "cordis",
       "source_locations": [{ "path": "packages/core/src/fiber.ts", "lines": [90, 97] }],
-      "what": "FIBER_STATE：FiberState 六個狀態名與值 0 到 5"
+      "what": "FIBER_STATE：FiberState 六個狀態名與值 0 到 5",
+      "fingerprint": "fa5b4d8ec0db9b21072df286f1232bdcbe5cebbc993b7a7d5da7d736ce400a11"
     },
     {
       "kind": "verbatim-value",
@@ -20,14 +21,16 @@
       ],
       "source": "cordis",
       "source_locations": [{ "path": "packages/core/src/fiber.ts", "lines": [90, 97] }],
-      "what": "STATE：FiberState 六個狀態名與值 0 到 5"
+      "what": "STATE：FiberState 六個狀態名與值 0 到 5",
+      "fingerprint": "fa5b4d8ec0db9b21072df286f1232bdcbe5cebbc993b7a7d5da7d736ce400a11"
     },
     {
       "kind": "verbatim-value",
       "nexus": [{ "path": "harness/apps/harness/src/server-log.ts", "lines": [16, 21] }],
       "source": "cordis",
       "source_locations": [{ "path": "packages/core/src/logger.ts", "lines": [13, 18] }],
-      "what": "LOG_LEVEL_NUMBERS：LoggerLevel 四個等級的值 0 到 3，名字改成小寫"
+      "what": "LOG_LEVEL_NUMBERS：LoggerLevel 四個等級的值 0 到 3，名字改成小寫",
+      "fingerprint": "5b5d9baacebd18645ce6aedec5f7f41a73ca23864c1486cb49cf47f14dec9e7c"
     },
     {
       "kind": "semantic-correspondence",
