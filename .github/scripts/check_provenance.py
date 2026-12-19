@@ -2,12 +2,6 @@
 
     python3.12 .github/scripts/check_provenance.py            # 掃 repo，印違規；有違規 exit 1
     python3.12 .github/scripts/check_provenance.py --print     # 印每一處認得出的值表與它的指紋
-
-值表是一對大括號裡全是 `名字: 整數`、`名字 = 整數` 的項目，至少三項；`enum` 的大括號裡可以只寫名字，值從 0 起逐項加一。
-指紋是 sha256：每一項的名字轉小寫、拿掉 `_`，寫成 `名字=值`，排序後以換行接起來。改大小寫、改宣告的寫法、換順序，指紋都不變。
-`provenance.json` 裡 `kind` 是 `verbatim-value` 的每一筆帶 `fingerprint`；掃到同一個指紋的值表，所在檔要列在那一筆的 `nexus` 裡，
-沒列就紅。登記了而那個檔裡找不到同一個指紋，也紅。只比檔，不比行號。不 clone Cordis、rutis：指紋已經 commit 在清單裡。
-掃的是 git 追蹤的程式碼檔，測試檔、`harness/vendor/`、`references/` 不掃（它們不進出貨閉包，vendor 本身就是上游）。
 """
 
 from __future__ import annotations
