@@ -1,6 +1,7 @@
 """排隊合併（#3194、#4101）：掛了 `queue` 標籤的 PR，一次一張，對「合進去之後的那棵樹」跑完完整 CI、綠了才用 `--match-head-commit` squash 合進它的 base。
 
-    queue_merge.py            PR 號碼小的先，處理掛著標籤、base 是 develop 的 PR；跑滿 190 分鐘就不再開始新的一張
+    queue_merge.py            處理掛著標籤、base 是 develop 的 PR：另掛 `fix-forward`（往前修的修復 PR）的先，其餘號碼小的先；
+                              跑滿 190 分鐘就不再開始新的一張，並在每張這一輪沒處理到、仍掛著標籤的 PR 留言（附 run 連結），標籤保留
     queue_merge.py <PR 號碼>   只處理這一張
 
 每張 PR 依序核對，任何一項不過就拿掉標籤、在 PR 上留言說原因，交回 engineer：
@@ -20,6 +21,7 @@
   7. 合併後核合併 commit 的父親是候選的 base tip、tree 是跑過的 tree。不同（核完到合併之間有人手動合了別的 PR）就整輪失敗、
      在 PR 留言，並對 base dispatch 一次完整 CI，讓實際合進去的樹也跑過。
 核對與合併途中 gh 失敗也一樣拿掉標籤並留言。退回本身失敗就記為 failed，繼續下一張，整輪以非零結束。
+跑滿時間上限時沒處理到的 PR 記為 unprocessed，不算失敗；提醒的留言本身失敗就記為 failed。
 例外是第 6 項讀到 `queue` 標籤已經被拿掉：當成撤回排隊，不合、只留言寫原因（標籤已經不在，不再拿一次），記為 withdrawn，不算失敗。
 列不出排隊的 PR 時沒有對象可以退回，整輪失敗並在輸出寫明原因。
 合併後第 7 項核過，才對 base dispatch develop-cache.yml（存給 PR 輕模式讀的快取、收完整 CI 那一輪的耗時）：GITHUB_TOKEN 做的合併不會觸發 push 事件。
@@ -38,6 +40,7 @@ import time
 from typing import Callable
 
 LABEL = 'queue'
+FIX_FORWARD_LABEL = 'fix-forward'
 BASE = 'develop'
 FULL_CI = 'post-merge.yml'
 CACHE_RUN = 'develop-cache.yml'
@@ -116,6 +119,7 @@ class Queue:
         patch_id: Callable[[str, int], str | None] = patch_id_cli,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        run_url: str | None = None,
         timeout: float = GATE_TIMEOUT_SECONDS,
         budget: float = RUN_BUDGET_SECONDS,
         merge_ref_timeout: float = MERGE_REF_TIMEOUT_SECONDS,
@@ -126,6 +130,7 @@ class Queue:
         self.patch_id = patch_id
         self.sleep = sleep
         self.clock = clock
+        self.run_url = run_url
         self.timeout = timeout
         self.budget = budget
         self.merge_ref_timeout = merge_ref_timeout
@@ -140,8 +145,9 @@ class Queue:
         return self.gh(['api', f'repos/{self.repo}/{path}', '--jq', jq]).strip()
 
     def queued(self) -> list[int]:
-        out = self.gh(['pr', 'list', '--repo', self.repo, '--label', LABEL, '--base', BASE, '--state', 'open', '--json', 'number', '--limit', '100'])
-        return sorted(item['number'] for item in json.loads(out))
+        out = self.gh(['pr', 'list', '--repo', self.repo, '--label', LABEL, '--base', BASE, '--state', 'open', '--json', 'number,labels', '--limit', '100'])
+        items = json.loads(out)
+        return [item['number'] for item in sorted(items, key=lambda item: (FIX_FORWARD_LABEL not in [label['name'] for label in item['labels']], item['number']))]
 
     def behind(self, base: str, head: str) -> int:
         return int(self.api(f'compare/{base}...{head}', '.behind_by'))
@@ -365,7 +371,7 @@ class Queue:
         results: list[tuple[int, str]] = []
         seen: set[int] = set()
         started = self.clock()
-        while self.clock() - started < self.budget:
+        while True:
             try:
                 pending = [only] if only is not None else self.queued()
             except (RuntimeError, ValueError, KeyError) as error:
@@ -374,6 +380,9 @@ class Queue:
             fresh = [n for n in pending if n not in seen]
             if not fresh:
                 break
+            if self.clock() - started >= self.budget:
+                results.extend((number, self.out_of_time(number)) for number in fresh)
+                break
             seen.add(fresh[0])
             try:
                 results.append((fresh[0], self.process(fresh[0])))
@@ -381,11 +390,25 @@ class Queue:
                 results.append((fresh[0], f'failed: 退回也失敗，標籤可能還在：{error}'))
         return results
 
+    def out_of_time(self, number: int) -> str:
+        run = self.run_url or '（不是在 Actions 裡跑的，沒有 run 連結）'
+        body = (
+            f'排隊合併：這一輪跑滿 {int(self.budget // 60)} 分鐘的時間上限，沒處理到這張，`{LABEL}` 標籤保留。'
+            f'重新 dispatch `queue.yml`（`gh workflow run queue.yml`，`pr` 留空）就會再處理。\n\nrun：{run}'
+        )
+        try:
+            self.gh(['pr', 'comment', str(number), '--repo', self.repo, '--body', body])
+        except RuntimeError as error:
+            return f'failed: 時間到沒處理到，留言提醒也失敗：{error}'
+        return 'unprocessed: 時間到，已留言提醒，標籤保留'
+
 
 def main(argv: list[str]) -> int:
     repo = os.environ['GITHUB_REPOSITORY']
     only = int(argv[1]) if len(argv) > 1 else None
-    queue = Queue(repo)
+    run_id = os.environ.get('GITHUB_RUN_ID')
+    run_url = f'{os.environ.get("GITHUB_SERVER_URL", "https://github.com")}/{repo}/actions/runs/{run_id}' if run_id else None
+    queue = Queue(repo, run_url=run_url)
     results = queue.drain(only)
     for number, result in results:
         print(f'#{number}: {result}')

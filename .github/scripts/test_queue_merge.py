@@ -90,6 +90,7 @@ class FakeGh:
         self.calls: list[list[str]] = []
         self.behind_by = 0
         self.queue = [7]
+        self.fix_forward: set[int] = set()
         self.merge_error: str | None = None
         self.views: list[dict] = []
         self.merged_state = 'MERGED'
@@ -140,7 +141,7 @@ class FakeGh:
             state = self.merged_state if self.merged else self.pr['state']
             return json.dumps({**self.pr, 'state': state})
         if args[:2] == ['pr', 'list']:
-            return json.dumps([{'number': n} for n in self.queue])
+            return json.dumps([{'number': n, 'labels': [{'name': 'queue'}] + ([{'name': 'fix-forward'}] if n in self.fix_forward else [])} for n in self.queue])
         if args[0] == 'api':
             path = args[1].split('/', 3)[3].split('?')[0]
             if path.startswith('pulls/') and path.endswith('/commits'):
@@ -225,6 +226,18 @@ class Merges(unittest.TestCase):
         gh.queue = [9, 7]
         results = make(gh).drain()
         self.assertEqual([n for n, _ in results], [7, 9])
+
+    def test_fix_forward_prs_go_before_the_others_then_by_number(self) -> None:
+        gh = FakeGh()
+        gh.queue = [5, 12, 7, 30]
+        gh.fix_forward = {30, 12}
+        self.assertEqual(make(gh).queued(), [12, 30, 5, 7])
+
+    def test_drain_processes_a_fix_forward_pr_first(self) -> None:
+        gh = FakeGh()
+        gh.queue = [7, 9]
+        gh.fix_forward = {9}
+        self.assertEqual([n for n, _ in make(gh).drain()], [9, 7])
 
 
 class Returns(unittest.TestCase):
@@ -425,7 +438,7 @@ class Withdrawn(unittest.TestCase):
         gh = FakeGh(labels=[])
         gh.views = [{'labels': [{'name': 'queue'}]}]
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'o/r'}), mock.patch('queue_merge.Queue', lambda repo: make(gh)), contextlib.redirect_stdout(out):
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'o/r'}), mock.patch('queue_merge.Queue', lambda repo, **kw: make(gh)), contextlib.redirect_stdout(out):
             self.assertEqual(main(['queue_merge.py', '7']), 0)
         self.assertIn('#7: withdrawn', out.getvalue())
 
@@ -612,7 +625,7 @@ class Robustness(unittest.TestCase):
         gh.fail_on = 'pr'
         gh.queue = [7]
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'o/r'}), mock.patch('queue_merge.Queue', lambda repo: Queue(repo, gh=gh)), contextlib.redirect_stdout(out):
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'o/r'}), mock.patch('queue_merge.Queue', lambda repo, **kw: Queue(repo, gh=gh, **kw)), contextlib.redirect_stdout(out):
             self.assertEqual(main(['queue_merge.py', '7']), 1)
         self.assertIn('::error::', out.getvalue())
 
@@ -620,7 +633,7 @@ class Robustness(unittest.TestCase):
         gh = FakeGh()
         gh.fail_on = 'pr'
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'o/r'}), mock.patch('queue_merge.Queue', lambda repo: Queue(repo, gh=gh)), contextlib.redirect_stdout(out):
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'o/r'}), mock.patch('queue_merge.Queue', lambda repo, **kw: Queue(repo, gh=gh, **kw)), contextlib.redirect_stdout(out):
             self.assertEqual(main(['queue_merge.py']), 1)
         self.assertIn('::error::列不出排隊的 PR', out.getvalue())
 
@@ -638,12 +651,86 @@ class Robustness(unittest.TestCase):
         listing = gh.ran('pr', 'list')[0]
         self.assertEqual(listing[listing.index('--base') + 1], 'develop')
 
+    def budget_queue(self, gh: FakeGh, run_url: str | None = 'https://example.test/o/r/actions/runs/55') -> Queue:
+        ticks = [1000.0, 1000.0]
+        return Queue('o/r', gh=gh, patch_id=lambda repo, number: PID, sleep=lambda s: None, clock=lambda: ticks.pop(0) if ticks else 1010.0, run_url=run_url, budget=5, ci_timeout=600)
+
     def test_run_stops_starting_new_prs_after_the_budget(self) -> None:
         gh = FakeGh()
         gh.queue = [7, 9]
+        results = self.budget_queue(gh).drain()
+        self.assertEqual(results[0], (7, 'merged'))
+        self.assertEqual(results[1][0], 9)
+        self.assertTrue(results[1][1].startswith('unprocessed:'))
+        self.assertEqual(len(gh.ran('pr', 'merge')), 1)
+
+    def test_prs_left_when_the_budget_runs_out_get_a_comment_and_keep_the_label(self) -> None:
+        gh = FakeGh()
+        gh.queue = [7, 9, 11]
+        self.budget_queue(gh).drain()
+        comments = gh.ran('pr', 'comment')
+        self.assertEqual([c[2] for c in comments], ['9', '11'])
+        for comment in comments:
+            self.assertIn('時間上限', comment[-1])
+            self.assertIn('標籤保留', comment[-1])
+            self.assertIn('https://example.test/o/r/actions/runs/55', comment[-1])
+            self.assertIn('gh workflow run queue.yml', comment[-1])
+        self.assertEqual(gh.ran('pr', 'edit'), [])
+
+    def test_a_pr_unlabeled_before_the_budget_runs_out_gets_no_comment(self) -> None:
+        gh = FakeGh()
+        gh.queue = [7, 9]
+        queue = self.budget_queue(gh)
+        queue.process = lambda number: (gh.queue.remove(9), 'merged')[1]
+        self.assertEqual(queue.drain(), [(7, 'merged')])
+        self.assertEqual(gh.ran('pr', 'comment'), [])
+
+    def test_an_out_of_time_comment_outside_actions_says_there_is_no_run_link(self) -> None:
+        gh = FakeGh()
+        gh.queue = [7, 9]
+        self.budget_queue(gh, run_url=None).drain()
+        self.assertIn('沒有 run 連結', gh.ran('pr', 'comment')[0][-1])
+
+    def test_a_run_that_finishes_inside_the_budget_comments_nothing(self) -> None:
+        gh = FakeGh()
+        gh.queue = [7, 9]
+        make(gh).drain()
+        self.assertEqual(gh.ran('pr', 'comment'), [])
+
+    def test_a_failed_out_of_time_comment_fails_the_run(self) -> None:
+        gh = FakeGh()
+        gh.queue = [7, 9]
+        gh.on[('pr', 'comment', '9')] = RuntimeError('gh pr comment 失敗：502')
+        results = self.budget_queue(gh).drain()
+        self.assertTrue(results[1][1].startswith('failed:'))
+
+    def test_main_links_the_actions_run_in_the_out_of_time_comment(self) -> None:
+        gh = FakeGh()
+        gh.queue = [7, 9]
         ticks = [0.0, 0.0]
-        queue = Queue('o/r', gh=gh, patch_id=lambda repo, number: PID, sleep=lambda s: None, clock=lambda: ticks.pop(0) if ticks else 10.0, budget=5, ci_timeout=600)
-        self.assertEqual([n for n, _ in queue.drain()], [7])
+        env = {'GITHUB_REPOSITORY': 'o/r', 'GITHUB_SERVER_URL': 'https://gh.example', 'GITHUB_RUN_ID': '4242'}
+
+        def build(repo: str, **kw: object) -> Queue:
+            return Queue(repo, gh=gh, patch_id=lambda r, n: PID, sleep=lambda s: None, clock=lambda: ticks.pop(0) if ticks else 10.0, budget=5, ci_timeout=600, **kw)
+
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch('queue_merge.Queue', build), contextlib.redirect_stdout(out):
+            self.assertEqual(main(['queue_merge.py']), 0)
+        self.assertIn('https://gh.example/o/r/actions/runs/4242', gh.ran('pr', 'comment')[0][-1])
+        self.assertIn('#9: unprocessed:', out.getvalue())
+
+    def test_main_outside_actions_gives_no_run_link(self) -> None:
+        gh = FakeGh()
+        gh.queue = [7, 9]
+        ticks = [0.0, 0.0]
+
+        def build(repo: str, **kw: object) -> Queue:
+            return Queue(repo, gh=gh, patch_id=lambda r, n: PID, sleep=lambda s: None, clock=lambda: ticks.pop(0) if ticks else 10.0, budget=5, ci_timeout=600, **kw)
+
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'o/r'}), mock.patch('queue_merge.Queue', build), contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop('GITHUB_RUN_ID', None)
+            main(['queue_merge.py'])
+        self.assertIn('沒有 run 連結', gh.ran('pr', 'comment')[0][-1])
 
 
 class FullCi(unittest.TestCase):
@@ -811,7 +898,7 @@ class MergedTree(unittest.TestCase):
         gh = FakeGh()
         gh.commits[SQUASH] = {'tree': OTHER_TREE, 'parents': [BASE_SHA]}
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'o/r'}), mock.patch('queue_merge.Queue', lambda repo: make(gh)), contextlib.redirect_stdout(out):
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'o/r'}), mock.patch('queue_merge.Queue', lambda repo, **kw: make(gh)), contextlib.redirect_stdout(out):
             self.assertEqual(main(['queue_merge.py', '7']), 1)
         self.assertIn('::error::', out.getvalue())
 
