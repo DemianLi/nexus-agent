@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       pr:
-        description: 只處理這一張 PR（空白：處理所有掛著 queue、base 是 develop 的 PR，掛 fix-forward 的先，其餘號碼小的先）
+        description: 只處理這一張 PR（空白：處理所有掛著 queue、base 是 develop 的 PR，號碼小的先）
         required: false
 
 permissions:
