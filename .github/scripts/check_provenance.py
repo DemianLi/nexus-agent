@@ -88,7 +88,7 @@ def scanned(path: str) -> bool:
 def repo_tables(root: Path = ROOT) -> list[Table]:
     listed = subprocess.run(['git', 'ls-files', '-z'], cwd=root, capture_output=True, check=True).stdout
     found: list[Table] = []
-    for path in sorted(p for p in listed.decode('utf-8').split('\0') if p and scanned(p)):
+    for path in sorted(p for p in listed.decode('utf-8').split('\0') if scanned(p)):
         file = root / path
         if file.is_file():
             found.extend(tables_in(path, file.read_text(encoding='utf-8', errors='replace')))

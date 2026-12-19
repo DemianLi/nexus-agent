@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import json
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import check_provenance as mod
 
@@ -52,6 +59,7 @@ class FingerprintTest(unittest.TestCase):
             ('有一項不是整數', 'const a = { x: 0, y: 1, z: "2" };'),
             ('不是 enum 的裸名字', 'function f({ a, b, c }) {}'),
             ('有巢狀大括號的外層', 'const a = { x: 0, y: 1, z: { w: 2 } };'),
+            ('enum 裡有帶資料的變體', 'enum E {\n    A,\n    B(u32),\n    C,\n}'),
         ):
             with self.subTest(case):
                 self.assertEqual(mod.tables_in('x.ts', text), [])
@@ -96,9 +104,55 @@ class CheckTest(unittest.TestCase):
         self.assertIn('provenance.json 的「LOG_LEVEL_NUMBERS', errors[0])
         self.assertIn('沒有 fingerprint', errors[0])
 
+    def test_fingerprint_that_is_not_64_hex_is_reported(self) -> None:
+        data = copy.deepcopy(committed())
+        entry = next(e for e in data['entries'] if e['what'].startswith('LOG_LEVEL_NUMBERS'))
+        entry['fingerprint'] = entry['fingerprint'].upper()
+        errors = mod.check(data, mod.repo_tables())
+        self.assertTrue(any('LOG_LEVEL_NUMBERS' in e and '沒有 fingerprint' in e for e in errors))
+
     def test_semantic_correspondence_needs_no_fingerprint(self) -> None:
         kinds = {e['kind'] for e in committed()['entries'] if 'fingerprint' not in e}
         self.assertEqual(kinds, {'semantic-correspondence'})
+
+
+class RepoTablesTest(unittest.TestCase):
+    def test_tracked_file_deleted_from_the_worktree_is_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+            (root / 'kept.ts').write_text('const a = { x: 0, y: 1, z: 2 };', encoding='utf-8')
+            (root / 'gone.ts').write_text('const b = { p: 0, q: 1, r: 2 };', encoding='utf-8')
+            subprocess.run(['git', 'add', 'kept.ts', 'gone.ts'], cwd=root, check=True)
+            (root / 'gone.ts').unlink()
+            self.assertEqual([t.path for t in mod.repo_tables(root)], ['kept.ts'])
+
+
+class MainTest(unittest.TestCase):
+    def run_main(self, argv: list[str], tables: list[mod.Table]) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(mod, 'repo_tables', return_value=tables), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mod.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_unregistered_copy_exits_1(self) -> None:
+        copied = mod.tables_in('harness/apps/harness/src/new-copy.ts', 'export const LEVEL = { ERROR: 0, WARN: 1, INFO: 2, DEBUG: 3 };')
+        code, out, err = self.run_main(['check_provenance.py'], mod.repo_tables() + copied)
+        self.assertEqual(code, 1)
+        self.assertEqual(out, '')
+        self.assertIn('new-copy.ts', err)
+
+    def test_print_lists_tables_without_checking(self) -> None:
+        copied = mod.tables_in('harness/apps/harness/src/new-copy.ts', 'export const LEVEL = { ERROR: 0, WARN: 1, INFO: 2, DEBUG: 3 };')
+        code, out, err = self.run_main(['check_provenance.py', '--print'], copied)
+        self.assertEqual(code, 0)
+        self.assertEqual(err, '')
+        self.assertEqual(out.splitlines(), [f'{copied[0].fingerprint} harness/apps/harness/src/new-copy.ts:1 {dict(copied[0].pairs)}'])
+
+    def test_script_exits_0_on_the_repo(self) -> None:
+        result = subprocess.run([sys.executable, str(Path(mod.__file__))], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('都對得上 provenance.json', result.stdout)
 
 
 if __name__ == '__main__':
