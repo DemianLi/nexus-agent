@@ -245,7 +245,7 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 | B（demian 2026-11-30 選定） | Cordis 與 rutis 的 MIT 聲明都永久保留，rutis 帶第二位版權人；放在 `licenses/`（`cordis-MIT.txt`、`rutis-MIT.txt`）並進產物，`THIRD_PARTY_NOTICES.md` 由產生器從 `licenses/` 列出，不依 `harness/vendor/`（#3393） | 多兩個要維護的檔；出處登記在 [`provenance.json`](provenance.json) |
 | C | 一個都不留，改在文件寫「參考了 Cordis 與 rutis 的設計」 | 取決於上面第 4 點的判斷；這一份不判斷 |
 
-新的逐字照抄沒登記在 [`provenance.json`](provenance.json) 時，由 `check_provenance.py` 擋：它把 repo 裡非測試的程式碼中每個三項以上、全是「名字對整數」的值表（含隱含值的 enum）算成指紋（名字轉小寫去底線、按名字排序後取 sha256），跟登記的指紋相同而位置沒登記就失敗；登記了而那個檔裡找不到同指紋的值表也失敗。改名大小寫、換順序、物件與 enum 互換都還是同一個指紋；改了值或增減項目就不是。
+新的逐字照抄沒登記在 [`provenance.json`](provenance.json) 時，由 `check_provenance.py` 擋：它掃 git 追蹤的 `.ts` `.tsx` `.mts` `.cts` `.js` `.mjs` `.cjs` `.rs` 檔（測試檔、`harness/vendor/`、`references/` 除外），找出大括號裡至少三項、每一項都是「名字（可帶引號）對十進位整數字面值」的值表（`enum` 可以只寫名字、取隱含值），算成指紋（名字轉小寫去底線、按名字排序後取 sha256）；跟登記的指紋相同而位置沒登記就失敗，登記了而那個檔裡找不到同指紋的值表也失敗。改名大小寫、換順序、物件與 enum 互換都還是同一個指紋；改了值或增減項目就不是。十六進位、`as number`、`Map`、陣列這類寫法與 `.vue`、`.html` 裡的程式碼認不出來。註解或字串裡的值表也會算；自己寫的值表若跟登記的同名同值（例如 `error`、`warn`、`info`、`debug` 對 0 到 3）也會失敗，不是照抄就換掉這組值。
 
 ## 五、驗收對照
 
