@@ -685,6 +685,12 @@ class Robustness(unittest.TestCase):
         self.assertEqual(queue.drain(), [(7, 'merged')])
         self.assertEqual(gh.ran('pr', 'comment'), [])
 
+    def test_an_out_of_time_comment_outside_actions_says_there_is_no_run_link(self) -> None:
+        gh = FakeGh()
+        gh.queue = [7, 9]
+        self.budget_queue(gh, run_url=None).drain()
+        self.assertIn('沒有 run 連結', gh.ran('pr', 'comment')[0][-1])
+
     def test_a_run_that_finishes_inside_the_budget_comments_nothing(self) -> None:
         gh = FakeGh()
         gh.queue = [7, 9]
