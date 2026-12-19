@@ -3,8 +3,10 @@
 //! 把驗過身分的連線上的呼叫交給樹上的服務（[`calls`]）。
 //!
 //! ```text
-//! nexus-host [--plugins <檔>] --socket <路徑>
+//! nexus-host [--plugins <檔>] [--mcp-composition-only] [--mcp-groups-file <檔>] [--mcp-stop-grace-ms <毫秒>] --socket <路徑>
 //! ```
+//!
+//! `--mcp-groups-file` 由 CLI 的 `--composition`（任何平台）與 macOS 原生 serve 帶，`--mcp-stop-grace-ms` 只有 macOS 原生 serve 帶，監督行程兩個都不帶：見 [`crate::mcp::stdio::configure`]。
 //!
 //! 沒帶 `--plugins`，或檔案不存在，是空樹。檔案讀不了或解析不過，寫一行 log、送 `config-broken`（帶那句錯誤）取代 `ready`、回 4，不綁 socket。插件的事件（狀態轉換、設定被插件拒絕、apply 失敗…）每一筆寫一行 log。
 //!
@@ -65,7 +67,7 @@ pub const EXIT_CONFIG: i32 = nexus_sandbox_spawner::supervisor_protocol::HOST_EX
 /// 結束前把 `config-broken` 寫給監督行程最多等這麼久；寫不完照樣結束，監督行程看結束碼一樣知道。
 const CONFIG_BROKEN_WRITE_LIMIT: Duration = Duration::from_millis(500);
 
-const USAGE: &str = "nexus-host [--plugins <檔>] [--mcp-composition-only] --socket <路徑>";
+const USAGE: &str = "nexus-host [--plugins <檔>] [--mcp-composition-only] [--mcp-groups-file <檔>] [--mcp-stop-grace-ms <毫秒>] --socket <路徑>";
 
 macro_rules! say {
     ($($arg:tt)*) => { errln!("nexus-host: {}", format_args!($($arg)*)) };
@@ -144,10 +146,13 @@ fn open_spare() -> Option<OwnedFd> {
     std::fs::File::open("/dev/null").ok().map(OwnedFd::from)
 }
 
+#[derive(Debug, PartialEq)]
 struct Args {
     socket: PathBuf,
     plugins: Option<PathBuf>,
     mcp_composition_only: bool,
+    mcp_groups_file: Option<PathBuf>,
+    mcp_stop_grace: Option<Duration>,
 }
 
 fn parse(args: Vec<OsString>) -> Result<Args, String> {
@@ -155,9 +160,24 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut socket = None;
     let mut plugins = None;
     let mut mcp_composition_only = false;
+    let mut mcp_groups_file = None;
+    let mut mcp_stop_grace = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--mcp-composition-only") => mcp_composition_only = true,
+            Some("--mcp-groups-file") => {
+                mcp_groups_file = Some(PathBuf::from(
+                    args.next().ok_or("--mcp-groups-file 要一個路徑")?,
+                ))
+            }
+            Some("--mcp-stop-grace-ms") => {
+                let value = args.next().ok_or("--mcp-stop-grace-ms 要一個毫秒數")?;
+                let ms = value
+                    .to_str()
+                    .and_then(|text| text.parse::<u64>().ok())
+                    .ok_or("--mcp-stop-grace-ms 要一個毫秒數")?;
+                mcp_stop_grace = Some(Duration::from_millis(ms));
+            }
             Some("--socket") => {
                 socket = Some(PathBuf::from(args.next().ok_or("--socket 要一個路徑")?))
             }
@@ -171,6 +191,8 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         socket: socket.ok_or("少了 --socket")?,
         plugins,
         mcp_composition_only,
+        mcp_groups_file,
+        mcp_stop_grace,
     })
 }
 
@@ -235,6 +257,8 @@ pub fn run(args: Vec<OsString>) -> i32 {
         socket,
         plugins,
         mcp_composition_only,
+        mcp_groups_file,
+        mcp_stop_grace,
     } = match parse(args) {
         Ok(args) => args,
         Err(err) => {
@@ -243,6 +267,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         }
     };
     raise_open_file_limit();
+    crate::mcp::stdio::configure(mcp_groups_file, mcp_stop_grace);
     // SAFETY：fd 0、1 是監督行程接好的控制通道，整個行程只有這裡拿它們。
     let mut control = unsafe {
         Chan::from_fds(
@@ -794,7 +819,55 @@ impl Host {
 
 #[cfg(test)]
 mod tests {
-    use super::judge_peer;
+    use super::{judge_peer, parse, Args};
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    fn argv(args: &[&str]) -> Vec<OsString> {
+        args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn without_the_macos_flags_the_mcp_stop_settings_are_absent() {
+        assert_eq!(
+            parse(argv(&[
+                "--plugins",
+                "p.json",
+                "--mcp-composition-only",
+                "--socket",
+                "h.sock"
+            ])),
+            Ok(Args {
+                socket: PathBuf::from("h.sock"),
+                plugins: Some(PathBuf::from("p.json")),
+                mcp_composition_only: true,
+                mcp_groups_file: None,
+                mcp_stop_grace: None,
+            })
+        );
+    }
+
+    #[test]
+    fn the_macos_flags_are_parsed() {
+        let args = parse(argv(&[
+            "--mcp-groups-file",
+            "g",
+            "--mcp-stop-grace-ms",
+            "500",
+            "--socket",
+            "h.sock",
+        ]))
+        .expect("解得開");
+        assert_eq!(args.mcp_groups_file, Some(PathBuf::from("g")));
+        assert_eq!(args.mcp_stop_grace, Some(Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn a_grace_that_is_not_a_number_is_refused() {
+        assert!(parse(argv(&["--mcp-stop-grace-ms", "soon", "--socket", "h"])).is_err());
+        assert!(parse(argv(&["--socket", "h", "--mcp-stop-grace-ms"])).is_err());
+    }
 
     #[test]
     fn a_readable_peer_of_the_same_user_is_its_pid() {

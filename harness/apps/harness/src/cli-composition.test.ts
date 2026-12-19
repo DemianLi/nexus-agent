@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { COMPOSITION_BIN_ENV, resolveCompositionBinary, startCliPair } from './cli-composition.js';
+import {
+  COMPOSITION_BIN_ENV,
+  mcpGroupsToKill,
+  resolveCompositionBinary,
+  startCliPair,
+} from './cli-composition.js';
 import { parseCliArgs } from './cli.js';
 import { createLeafRoot } from './leaf-root.js';
 
@@ -132,4 +137,25 @@ describe('起不來的一對', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+});
+
+describe('強制收宿主時收哪幾組 MCP server（mcpGroupsToKill）', () => {
+  const ps = ['  100     1', '  200   100', '  201   200', '  300   999', '    1     0'].join('\n');
+
+  it('組長還在、父行程是宿主的組才收', () => {
+    expect(mcpGroupsToKill('200\n', ps, 100)).toEqual([200]);
+  });
+
+  it('組長已經不在（收過屍、號碼可能被重用）不收', () => {
+    expect(mcpGroupsToKill('250\n', ps, 100)).toEqual([]);
+  });
+
+  it('父行程不是宿主（號碼被別的行程拿去用）不收', () => {
+    expect(mcpGroupsToKill('300\n201\n', ps, 100)).toEqual([]);
+  });
+
+  it('0、1、空行與不是數字的行不收', () => {
+    expect(mcpGroupsToKill('0\n1\n\nabc\n200\n', ps, 0)).toEqual([]);
+    expect(mcpGroupsToKill('0\n1\n\nabc\n200\n', ps, 100)).toEqual([200]);
+  });
 });

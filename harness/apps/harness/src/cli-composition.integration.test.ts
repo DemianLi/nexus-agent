@@ -1,17 +1,19 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { isAlive, signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
+import { HOST_FORCED, startCliPair } from './cli-composition.js';
 import { BIN, pause } from './kernel-composition-testkit.js';
+import { createLeafRoot } from './leaf-root.js';
 
 const CLI = fileURLToPath(new URL('./cli.ts', import.meta.url));
 const GRAPH_FIXTURE = fileURLToPath(new URL('./cli-module-graph.fixture.ts', import.meta.url));
@@ -186,6 +188,167 @@ interface Recorded {
   readonly loaded: readonly string[];
   readonly lines: readonly string[];
 }
+
+async function wrappedHost(home: string): Promise<string> {
+  const dir = join(home, 'bin');
+  await mkdir(dir);
+  const wrapper = join(dir, 'nexus-host');
+  writeFileSync(
+    wrapper,
+    [
+      '#!/bin/sh',
+      'exec 3<&0',
+      `"${join(dirname(BIN ?? ''), 'nexus-host')}" "$@" <&3 &`,
+      'real=$!',
+      `trap 'kill -KILL "$real"; wait "$real"; exit 0' TERM`,
+      'wait "$real"',
+      'sleep 0.2',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(wrapper, 0o755);
+  return wrapper;
+}
+
+async function reportingHost(home: string, reported: string): Promise<string> {
+  const dir = join(home, 'bin');
+  await mkdir(dir, { recursive: true });
+  const wrapper = join(dir, 'nexus-host');
+  writeFileSync(
+    wrapper,
+    [
+      '#!/bin/sh',
+      'file=',
+      'prev=',
+      'for arg in "$@"; do [ "$prev" = --mcp-groups-file ] && file=$arg; prev=$arg; done',
+      `perl -e 'setpgrp(0, 0); exec "/bin/sleep", "600"' &`,
+      'echo "$!" > "$file"',
+      `echo "$!" > "${reported}"`,
+      `exec "${join(dirname(BIN ?? ''), 'nexus-host')}" "$@"`,
+      '',
+    ].join('\n'),
+  );
+  chmodSync(wrapper, 0o755);
+  return wrapper;
+}
+
+describe.skipIf(BIN === undefined)('一對收尾不對已經收過屍的組長送整組訊號（#3958）', () => {
+  it.each([
+    ['被訊號殺掉（signalCode）', 'SIGKILL', false],
+    ['自己以 0 結束（exitCode）', 'SIGTERM', true],
+  ] as const)(
+    '宿主%s、已經收過屍：kill() 不再對宿主的舊 pid 送 kill(-pid)（pid 可能已被重用）',
+    async (_how, signal, wrapped) => {
+      const home = await freshHome();
+      const root = createLeafRoot({});
+      const pair = await startCliPair({
+        tree: root.tree,
+        threadId: 'reuse',
+        env: envFor(home),
+        hostPlugins: [],
+        ...(wrapped && { hostBinary: await wrappedHost(home) }),
+        log: () => undefined,
+        exit: () => undefined,
+      });
+      const spy = vi.spyOn(process, 'kill');
+      try {
+        const host = await hostOf(process.pid);
+        expect(host).toBeDefined();
+        signalPid(host!, signal);
+        await until('宿主結束、被收屍', () => !isAlive(host!));
+        await pause(50);
+        spy.mockClear();
+        expect(pair.kill()).toBe(true);
+        const sent = spy.mock.calls.map(([pid]) => pid);
+        expect(sent).not.toContain(-host!);
+        expect(sent).not.toContain(host!);
+      } finally {
+        spy.mockRestore();
+        await root.dispose();
+      }
+    },
+    60_000,
+  );
+
+  it.each([
+    ['跑得起來：照回報檔收掉那一組', undefined, true],
+    ['跑不起來：記一行讀不到行程表，不送組訊號、不印照回報檔收', '/nonexistent/ps', false],
+  ] as const)(
+    '宿主卡住時強制收，ps %s',
+    async (_how, ps, collected) => {
+      const home = await freshHome();
+      const root = createLeafRoot({});
+      const lines: string[] = [];
+      const reported = join(home, 'reported-group');
+      const pair = await startCliPair({
+        tree: root.tree,
+        threadId: 'ps',
+        env: envFor(home),
+        hostPlugins: [],
+        hostBinary: await reportingHost(home, reported),
+        stopMs: 1_000,
+        ...(ps !== undefined && { ps }),
+        log: (line) => lines.push(line),
+        exit: () => undefined,
+      });
+      let group: number | undefined;
+      try {
+        const host = await hostOf(process.pid);
+        expect(host).toBeDefined();
+        await until('宿主回報那一組', () => existsSync(reported));
+        group = Number(readFileSync(reported, 'utf8').trim());
+        expect(isAlive(group)).toBe(true);
+        expect(
+          Number(
+            execFileSync('/bin/ps', ['-o', 'pgid=', '-p', String(group)], { encoding: 'utf8' }),
+          ),
+        ).toBe(group);
+        signalPid(host!, 'SIGSTOP');
+        await pair.close();
+        expect(isAlive(host!)).toBe(false);
+        const log = lines.join('\n');
+        if (collected) {
+          expect(log).toContain(HOST_FORCED);
+          expect(log).not.toContain('讀不到行程表');
+          await until('回報的組收掉', () => !isAlive(group!));
+        } else {
+          expect(log).toContain('讀不到行程表');
+          expect(log).not.toContain(HOST_FORCED);
+          await pause(200);
+          expect(isAlive(group)).toBe(true);
+        }
+      } finally {
+        if (group !== undefined && isAlive(group)) signalPid(group, 'SIGKILL');
+        await root.dispose();
+      }
+    },
+    60_000,
+  );
+
+  it('CLI 不給 hostStopMs：正常收尾等宿主照 stopMs，宿主自己收完，不走強制收', async () => {
+    const home = await freshHome();
+    const root = createLeafRoot({});
+    const lines: string[] = [];
+    const pair = await startCliPair({
+      tree: root.tree,
+      threadId: 'host-wait',
+      env: envFor(home),
+      hostPlugins: [],
+      hostBinary: await wrappedHost(home),
+      log: (line) => lines.push(line),
+      exit: () => undefined,
+    });
+    try {
+      const host = await hostOf(process.pid);
+      expect(host).toBeDefined();
+      await pair.close();
+      expect(isAlive(host!)).toBe(false);
+      expect(lines.join('\n')).not.toContain(HOST_FORCED);
+    } finally {
+      await root.dispose();
+    }
+  }, 60_000);
+});
 
 async function recordGraph(mode: 'leaf' | 'cordis'): Promise<Recorded> {
   const home = await freshHome();

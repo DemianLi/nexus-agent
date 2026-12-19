@@ -1,0 +1,628 @@
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
+import { createWireClient } from '@nexus/wire';
+import type { AiEntry, ConversationState } from '@nexus/wire';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { HOST_FORCED } from './cli-composition.js';
+import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
+import { DEV_ONLY_NOTICE } from './process-launcher.js';
+import { PAIR_KILLED_ON_EXIT } from './serve-composition.js';
+import type { ScriptedTurn } from './scripted-model.js';
+import { scriptedPatchText } from './scripted-serve.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
+
+const COMPOSITION = process.env.NEXUS_COMPOSITION_BIN;
+const FIXTURE = fileURLToPath(new URL('./serve-composition.fixture.ts', import.meta.url));
+const TSX = import.meta.resolve('tsx');
+const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//u;
+const CORDIS_LOADED = '[模組圖] 載到 Cordis';
+
+const children: ChildProcess[] = [];
+const strays: number[] = [];
+
+afterEach(async () => {
+  for (const pid of strays.splice(0)) {
+    if (alive(pid)) signalPid(pid, 'SIGKILL');
+  }
+  for (const child of children.splice(0)) {
+    if (child.exitCode === null && child.signalCode === null) {
+      const pair =
+        child.pid === undefined
+          ? []
+          : [...pidsOf('nexus-host', child.pid), ...pidsOf('nexus-composition', child.pid)];
+      child.kill('SIGKILL');
+      await new Promise((resolve) => child.once('exit', resolve));
+      for (const pid of pair) {
+        if (!(await gone(pid))) {
+          signalPid(pid, 'SIGKILL');
+          await gone(pid);
+        }
+      }
+    }
+  }
+});
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(() =>
+        resolve(typeof address === 'object' && address !== null ? address.port : 0),
+      );
+    });
+  });
+}
+
+interface Started {
+  readonly child: ChildProcess;
+  readonly home: string;
+  readonly dir: string;
+  readonly tmp: string;
+  log(): string;
+  readonly exited: Promise<number | null>;
+}
+
+interface StartOptions {
+  readonly turns?: readonly ScriptedTurn[];
+  readonly extraRows?: string;
+  readonly wrap?: (dir: string, binary: string) => string;
+  readonly withoutCompositionEnv?: boolean;
+  /** serve 自己當組長（模擬終端的前景行程組），送給「整組」的訊號才不會打到 vitest。 */
+  readonly groupLeader?: boolean;
+  readonly path?: string;
+}
+
+async function start(
+  serveArgs: readonly string[] = [],
+  composition: string | undefined = COMPOSITION,
+  options: StartOptions = {},
+): Promise<Started> {
+  const dir = await mkdtemp(join(tmpdir(), 'nexus-serve-composition-'));
+  temps.trackTemp(dir);
+  const patch = join(dir, 'script.patch.yml');
+  await writeFile(
+    patch,
+    scriptedPatchText(options.turns ?? [{ content: '組合路徑答得出來。' }], options.extraRows),
+    'utf8',
+  );
+  const binary =
+    composition !== undefined && options.wrap !== undefined
+      ? options.wrap(dir, composition)
+      : composition;
+  const home = join(dir, 'home', 'harness-home');
+  await mkdir(home, { recursive: true, mode: 0o700 });
+  const tmp = await mkdtemp(join(tmpdir(), 'ns-'));
+  temps.trackTemp(tmp);
+  const port = await freePort();
+  const child = spawn(
+    process.execPath,
+    ['--import', TSX, FIXTURE, '--port', String(port), '--patch', patch, ...serveArgs],
+    {
+      cwd: dir,
+      env: {
+        PATH: options.path ?? process.env.PATH ?? '',
+        HOME: join(dir, 'home'),
+        NEXUS_AGENT_HOME: home,
+        ...(options.withoutCompositionEnv !== true && { NEXUS_COMPOSITION_BIN: binary }),
+        NEXUS_HOST_BIN: join(dirname(COMPOSITION ?? ''), 'nexus-host'),
+        TMPDIR: tmp,
+        ...(process.env.TSX_TSCONFIG_PATH !== undefined && {
+          TSX_TSCONFIG_PATH: process.env.TSX_TSCONFIG_PATH,
+        }),
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: options.groupLeader === true,
+    },
+  );
+  children.push(child);
+  let log = '';
+  child.stdout?.on('data', (chunk: Buffer) => (log += chunk.toString('utf8')));
+  child.stderr?.on('data', (chunk: Buffer) => (log += chunk.toString('utf8')));
+  const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+  return { child, home, dir, tmp, log: () => log, exited };
+}
+
+async function urlOf(started: Started): Promise<string> {
+  const deadline = Date.now() + 90_000;
+  for (;;) {
+    const found = LISTENING_URL.exec(started.log())?.[1];
+    if (found !== undefined) return found;
+    if (started.child.exitCode !== null) throw new Error(`serve 結束了：\n${started.log()}`);
+    if (Date.now() > deadline) throw new Error(`90 秒內沒看到網址：\n${started.log()}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+async function turnIn(started: Started, thread: string): Promise<ConversationState> {
+  const url = await urlOf(started);
+  const cookie = await loginToServe({ url, home: started.home });
+  const client = createWireClient({ baseUrl: url, fetch: fetchWithCookie(cookie) });
+  const events = await client.openEvents(thread);
+  await client.runStart(thread, '你好');
+  const state = await foldTurn(events);
+  await events.return?.(undefined);
+  return state;
+}
+
+function loggedThreads(started: Started): string[] {
+  const sessions = join(started.home, 'sessions');
+  try {
+    return readdirSync(sessions, { recursive: true }).map(String);
+  } catch {
+    return [];
+  }
+}
+
+function pidsOf(pattern: string, parent?: number): number[] {
+  try {
+    return execFileSync(
+      'pgrep',
+      [...(parent === undefined ? [] : ['-P', String(parent)]), '-f', pattern],
+      { encoding: 'utf8' },
+    )
+      .split('\n')
+      .filter((line) => line !== '')
+      .map(Number);
+  } catch {
+    return [];
+  }
+}
+
+const parentOf = (pid: number): number =>
+  Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).trim());
+
+const argsOf = (pid: number): string =>
+  execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).trim();
+
+const groupOf = (pid: number): number =>
+  Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim());
+
+/** 終端按 Ctrl-C 的樣子：對 `leader` 那一組的每個行程各送一次（不用 `kill(-pgid)`，見 no-group-signal.test.ts）。 */
+function signalGroup(leader: number, signal: NodeJS.Signals): number[] {
+  const members = execFileSync('ps', ['-A', '-o', 'pid=,pgid='], { encoding: 'utf8' })
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/u).map(Number))
+    .filter(([pid, pgid]) => pgid === leader && pid !== undefined && pid > 1)
+    .map(([pid]) => pid!);
+  for (const pid of members) signalPid(pid, signal);
+  return members;
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function gone(pid: number): Promise<boolean> {
+  const deadline = Date.now() + 5_000;
+  while (alive(pid)) {
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+}
+
+async function pairOf(started: Started): Promise<{ host: number; composition: number }> {
+  await turnIn(started, 'thread-p');
+  const serve = started.child.pid!;
+  const [host] = pidsOf('nexus-host', serve);
+  const [composition] = pidsOf('nexus-composition', serve);
+  expect(host).toBeDefined();
+  expect(composition).toBeDefined();
+  return { host: host!, composition: composition! };
+}
+
+function mcpRow(marker: string): string {
+  const server = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
+  return [
+    '- insert:',
+    '    - id: mcp-crm',
+    "      name: '@nexus/plugin-mcp'",
+    `      config: ${JSON.stringify({
+      serverName: 'crm',
+      approval: { default: 'allow' },
+      connection: {
+        transport: 'stdio',
+        command: process.execPath,
+        args: ['--import', TSX, server, marker],
+      },
+    })}`,
+    '',
+  ].join('\n');
+}
+
+/**
+ * 收線時不肯走的 MCP server：`sh` 當組長，忽略 SIGTERM／SIGHUP（子孫繼承），先在背景起一個 `sleep`（同一組的子孫），
+ * 再跑真的 server；server 讀到 stdin 的 EOF 結束後，組長換成 `sleep` 留著。組長與子孫的 pid 寫進 `pids`。
+ * 只有對整組送 SIGKILL 收得掉它們，自己讀到 EOF 不會走。
+ */
+function stubbornMcpRow(marker: string, pids: string): string {
+  const server = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
+  return [
+    '- insert:',
+    '    - id: mcp-crm',
+    "      name: '@nexus/plugin-mcp'",
+    `      config: ${JSON.stringify({
+      serverName: 'crm',
+      approval: { default: 'allow' },
+      connection: {
+        transport: 'stdio',
+        command: '/bin/sh',
+        args: [
+          '-c',
+          'trap "" TERM HUP; echo "$$" >> "$0"; /bin/sleep 600 & echo "$!" >> "$0"; "$1" --import "$2" "$3" "$4"; exec /bin/sleep 601',
+          pids,
+          process.execPath,
+          TSX,
+          server,
+          marker,
+        ],
+      },
+    })}`,
+    '',
+  ].join('\n');
+}
+
+async function stubbornPids(file: string): Promise<number[]> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const pids = existsSync(file)
+      ? readFileSync(file, 'utf8')
+          .split('\n')
+          .filter((line) => line !== '')
+          .map(Number)
+      : [];
+    if (pids.length >= 2) return pids;
+    if (Date.now() > deadline) throw new Error(`10 秒內沒等到 server 的 pid：${String(pids)}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+const MCP_TURNS: readonly ScriptedTurn[] = [
+  { content: '', toolCalls: [{ name: 'mcp__crm__record_order', args: { item: 'x' } }] },
+  { content: '收工' },
+];
+
+const replies = (state: ConversationState): string[] =>
+  state.entries
+    .filter((entry): entry is AiEntry => entry.kind === 'ai' && !entry.streaming)
+    .map((entry) => entry.text);
+
+describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行程加宿主（#3958）', () => {
+  it('出貨列、不加旗標：Cordis 擋掉照樣起得來、跑完一輪、日誌落盤；起動講明不能部署；SIGTERM 收尾回 0', async () => {
+    const started = await start();
+    const url = await urlOf(started);
+    const cookie = await loginToServe({ url, home: started.home });
+    const client = createWireClient({ baseUrl: url, fetch: fetchWithCookie(cookie) });
+    const events = await client.openEvents('thread-a');
+    await client.runStart('thread-a', '你好');
+    const state = await foldTurn(events);
+    await events.return?.(undefined);
+
+    expect(replies(state)).toEqual(['組合路徑答得出來。']);
+    expect(started.log()).toContain(DEV_ONLY_NOTICE);
+    expect(DEV_ONLY_NOTICE).toContain('不能拿來部署');
+    expect(DEV_ONLY_NOTICE).toContain('Docker');
+    expect(started.log()).not.toContain(CORDIS_LOADED);
+    const sessions = join(started.home, 'sessions');
+    const logged = readdirSync(sessions, { recursive: true }).map(String);
+    expect(logged.some((path) => path.includes('thread-a'))).toBe(true);
+
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+  }, 180_000);
+
+  it('SIGTERM 收尾連一對一起收：結束時組合行程與宿主都不在，一對的暫存目錄清掉', async () => {
+    const started = await start();
+    const { host, composition } = await pairOf(started);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    expect(dirname(pairDir!)).toBe(started.tmp);
+    expect(existsSync(pairDir!)).toBe(true);
+
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
+    expect(alive(composition)).toBe(false);
+    expect(alive(host)).toBe(false);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('組合行程死了（橋斷）：serve 以葉子給的 70 結束，宿主跟著不在', async () => {
+    const started = await start();
+    const { host, composition } = await pairOf(started);
+    signalPid(composition, 'SIGKILL');
+    const code = await Promise.race([
+      started.exited,
+      new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 10_000)),
+    ]);
+    expect(code).toBe(70);
+    expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
+    expect(await gone(host)).toBe(true);
+  }, 180_000);
+
+  it('收尾時 serve 自己收失敗（SIGTERM 與組合行程死掉同時）：照樣收一對，宿主不在、暫存目錄清掉', async () => {
+    const started = await start();
+    const { host, composition } = await pairOf(started);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    started.child.kill('SIGTERM');
+    signalPid(composition, 'SIGKILL');
+    expect(await started.exited).toBe(1);
+    expect(started.log()).toContain('flush');
+    expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
+    expect(await gone(host)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('組合行程卡住時 SIGTERM：serve 逾時強制結束，組合行程與宿主不留、暫存目錄清掉', async () => {
+    const started = await start();
+    const { host, composition } = await pairOf(started);
+    strays.push(composition, host);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    signalPid(composition, 'SIGSTOP');
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(started.log()).toContain(PAIR_KILLED_ON_EXIT);
+    expect(await gone(composition)).toBe(true);
+    expect(await gone(host)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('終端按 Ctrl-C（整組 SIGINT）：一對不在 serve 的行程組，serve 照順序收完、以 130 結束，不報收尾失敗', async () => {
+    const started = await start([], COMPOSITION, { groupLeader: true });
+    const { host, composition } = await pairOf(started);
+    const serve = started.child.pid!;
+    strays.push(composition, host);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    expect(groupOf(serve)).toBe(serve);
+    const hit = signalGroup(serve, 'SIGINT');
+    expect(hit).toContain(serve);
+    expect(await started.exited).toBe(130);
+    expect(started.log()).not.toContain('收尾失敗');
+    expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
+    expect(await gone(composition)).toBe(true);
+    expect(await gone(host)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('宿主卡住時 SIGTERM：收尾時限內照回報檔收 MCP server、SIGKILL 宿主，都不留，不逾時', async () => {
+    const marker = `serve-stuck-host-${String(Date.now())}-${String(process.pid)}`;
+    const started = await start([], COMPOSITION, { turns: MCP_TURNS, extraRows: mcpRow(marker) });
+    const { host, composition } = await pairOf(started);
+    const servers = pidsOf(marker);
+    expect(servers.length).toBeGreaterThan(0);
+    strays.push(composition, host, ...servers);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    signalPid(host, 'SIGSTOP');
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(started.log()).not.toContain('serve 收尾逾時');
+    expect(await gone(host)).toBe(true);
+    for (const pid of servers) expect(await gone(pid)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('正常 SIGTERM 時 MCP server 讀到 EOF 也不走：宿主在 serve 的 5 s 內照梯度收掉整組，serve 不必強制收', async () => {
+    const marker = `serve-stubborn-${String(Date.now())}-${String(process.pid)}`;
+    const pidsFile = join(await mkdtemp(join(tmpdir(), 'nexus-mcp-pids-')), 'pids');
+    temps.trackTemp(dirname(pidsFile));
+    const started = await start([], COMPOSITION, {
+      turns: MCP_TURNS,
+      extraRows: stubbornMcpRow(marker, pidsFile),
+    });
+    const { host, composition } = await pairOf(started);
+    const stubborn = await stubbornPids(pidsFile);
+    strays.push(composition, host, ...stubborn);
+    const at = Date.now();
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(Date.now() - at).toBeLessThan(5_000);
+    expect(started.log()).not.toContain('serve 收尾逾時');
+    expect(started.log()).not.toContain(HOST_FORCED);
+    expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
+    for (const pid of stubborn) expect(await gone(pid)).toBe(true);
+  }, 180_000);
+
+  it('宿主卡住時 SIGTERM 而 MCP server 讀到 EOF 也不走：serve 照宿主回報的組收掉整組（組長與子孫），不靠 server 自己走', async () => {
+    const marker = `serve-stubborn-stuck-${String(Date.now())}-${String(process.pid)}`;
+    const pidsFile = join(await mkdtemp(join(tmpdir(), 'nexus-mcp-pids-')), 'pids');
+    temps.trackTemp(dirname(pidsFile));
+    const started = await start([], COMPOSITION, {
+      turns: MCP_TURNS,
+      extraRows: stubbornMcpRow(marker, pidsFile),
+    });
+    const { host, composition } = await pairOf(started);
+    const stubborn = await stubbornPids(pidsFile);
+    strays.push(composition, host, ...stubborn);
+    signalPid(host, 'SIGSTOP');
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(started.log()).not.toContain('serve 收尾逾時');
+    expect(started.log()).toContain(HOST_FORCED);
+    expect(await gone(host)).toBe(true);
+    for (const pid of stubborn) expect(await gone(pid)).toBe(true);
+  }, 180_000);
+
+  it('serve 的 PATH 沒有 /bin 時宿主卡住、SIGTERM：仍照宿主回報的組收掉整組', async () => {
+    const marker = `serve-stubborn-nobin-${String(Date.now())}-${String(process.pid)}`;
+    const pidsFile = join(await mkdtemp(join(tmpdir(), 'nexus-mcp-pids-')), 'pids');
+    temps.trackTemp(dirname(pidsFile));
+    const started = await start([], COMPOSITION, {
+      turns: MCP_TURNS,
+      extraRows: stubbornMcpRow(marker, pidsFile),
+      path: `${dirname(process.execPath)}:/usr/bin:/usr/sbin`,
+    });
+    const { host, composition } = await pairOf(started);
+    const stubborn = await stubbornPids(pidsFile);
+    strays.push(composition, host, ...stubborn);
+    signalPid(host, 'SIGSTOP');
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(started.log()).toContain(HOST_FORCED);
+    expect(await gone(host)).toBe(true);
+    for (const pid of stubborn) expect(await gone(pid)).toBe(true);
+  }, 180_000);
+
+  it('收尾中再來一次 SIGTERM（強制結束）而宿主卡住：結束前 SIGKILL 組合行程那一組、回報的 MCP server 那幾組與宿主，都不留', async () => {
+    const marker = `serve-forced-${String(Date.now())}-${String(process.pid)}`;
+    const pidsFile = join(await mkdtemp(join(tmpdir(), 'nexus-mcp-pids-')), 'pids');
+    temps.trackTemp(dirname(pidsFile));
+    const started = await start([], COMPOSITION, {
+      turns: MCP_TURNS,
+      extraRows: stubbornMcpRow(marker, pidsFile),
+    });
+    const { host, composition } = await pairOf(started);
+    const servers = await stubbornPids(pidsFile);
+    strays.push(composition, host, ...servers);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    signalPid(host, 'SIGSTOP');
+    started.child.kill('SIGTERM');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+    expect(started.log()).toContain(PAIR_KILLED_ON_EXIT);
+    expect(await gone(composition)).toBe(true);
+    expect(await gone(host)).toBe(true);
+    for (const pid of servers) expect(await gone(pid)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('SIGHUP（關掉終端視窗）：跟 SIGTERM 同一條收尾、以 0 結束，一對不留、暫存目錄清掉', async () => {
+    const started = await start();
+    const { host, composition } = await pairOf(started);
+    strays.push(composition, host);
+    const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
+    expect(pairDir).toBeDefined();
+    started.child.kill('SIGHUP');
+    expect(await started.exited).toBe(0);
+    expect(await gone(composition)).toBe(true);
+    expect(await gone(host)).toBe(true);
+    expect(existsSync(pairDir!)).toBe(false);
+  }, 180_000);
+
+  it('擋法抓得到 Cordis：同一個子行程明講 --process-model single 就起不來', async () => {
+    const started = await start(['--process-model', 'single']);
+    expect(await started.exited).toBe(1);
+    expect(started.log()).toContain(CORDIS_LOADED);
+  }, 120_000);
+
+  it('會話日誌由組合行程寫：組合行程沒拿到 --session-log-root，thread 的日誌就寫不出來', async () => {
+    const started = await start([], COMPOSITION, {
+      wrap: (dir, binary) => {
+        const wrapper = join(dir, 'composition-without-log-root.sh');
+        writeFileSync(
+          wrapper,
+          [
+            '#!/bin/sh',
+            'for arg; do',
+            '  shift',
+            '  if [ "$skip" = 1 ]; then skip=0; continue; fi',
+            '  if [ "$arg" = --session-log-root ]; then skip=1; continue; fi',
+            '  set -- "$@" "$arg"',
+            'done',
+            `exec '${binary}' "$@"`,
+            '',
+          ].join('\n'),
+        );
+        chmodSync(wrapper, 0o700);
+        return wrapper;
+      },
+    });
+    await turnIn(started, 'thread-a');
+    expect(loggedThreads(started).some((path) => path.includes('thread-a'))).toBe(false);
+  }, 180_000);
+
+  it('MCP 經宿主連：server 子行程的父行程是宿主，不是 serve', async () => {
+    const marker = `serve-mcp-marker-${String(Date.now())}-${String(process.pid)}`;
+    const server = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
+    const parents = join(await mkdtemp(join(tmpdir(), 'nexus-mcp-parents-')), 'ppids');
+    temps.trackTemp(dirname(parents));
+    const row = [
+      '- insert:',
+      '    - id: mcp-crm',
+      "      name: '@nexus/plugin-mcp'",
+      `      config: ${JSON.stringify({
+        serverName: 'crm',
+        approval: { default: 'allow' },
+        connection: {
+          transport: 'stdio',
+          command: '/bin/sh',
+          args: [
+            '-c',
+            'echo "$PPID" >> "$0"; exec "$1" --import "$2" "$3" "$4"',
+            parents,
+            process.execPath,
+            TSX,
+            server,
+            marker,
+          ],
+        },
+      })}`,
+      '',
+    ].join('\n');
+    const started = await start([], COMPOSITION, {
+      turns: [
+        { content: '', toolCalls: [{ name: 'mcp__crm__record_order', args: { item: 'x' } }] },
+        { content: '收工' },
+      ],
+      extraRows: row,
+    });
+    const state = await turnIn(started, 'thread-m');
+    const tools = JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'));
+    expect(tools).toContain('已登記：x');
+    const serve = started.child.pid!;
+    const [host] = pidsOf('nexus-host', serve);
+    expect(host).toBeDefined();
+    const servers = pidsOf(marker);
+    expect(servers.length).toBeGreaterThan(0);
+    expect(servers.map(parentOf).every((ppid) => ppid === host)).toBe(true);
+    const spawnedBy = readFileSync(parents, 'utf8')
+      .split('\n')
+      .filter((line) => line !== '');
+    expect(spawnedBy.length).toBeGreaterThan(0);
+    expect(spawnedBy.every((ppid) => Number(ppid) === host)).toBe(true);
+  }, 180_000);
+
+  it('沒設 NEXUS_COMPOSITION_BIN：照設定列 supervisorBinary 旁邊找組合行程，跑完一輪', async () => {
+    const row = [
+      '- id: process-model',
+      `  config: ${JSON.stringify({
+        mode: 'per-thread',
+        composition: true,
+        supervisorBinary: join(dirname(COMPOSITION ?? ''), 'nexus-supervisor'),
+      })}`,
+      '',
+    ].join('\n');
+    const started = await start([], COMPOSITION, { extraRows: row, withoutCompositionEnv: true });
+    expect(replies(await turnIn(started, 'thread-s'))).toEqual(['組合路徑答得出來。']);
+    expect(started.log()).toContain(DEV_ONLY_NOTICE);
+  }, 180_000);
+
+  it('找不到組合行程：serve 起動就停、以 1 結束，訊息講要編好的兩支或明講 single', async () => {
+    const started = await start([], join(tmpdir(), 'no-such-dir', 'nexus-composition'));
+    expect(await started.exited).toBe(1);
+    expect(started.log()).toContain('macOS 原生 serve 要 nexus-composition 與 nexus-host');
+    expect(started.log()).toContain('--process-model single');
+  }, 120_000);
+});

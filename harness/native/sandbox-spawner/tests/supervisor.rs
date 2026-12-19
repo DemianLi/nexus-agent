@@ -3961,6 +3961,29 @@ fn the_host_is_told_mcp_is_composition_only_exactly_when_the_supervisor_runs_pai
     );
 }
 
+#[test]
+fn the_supervisor_never_passes_the_macos_mcp_stop_flags_to_the_host() {
+    for options in [paired(), Options::default()] {
+        let mut h = Harness::start(Options {
+            host: fake_host(&[]),
+            ..options
+        });
+        h.up("a");
+        assert!(
+            wait_until(|| host_log(&h).iter().any(|l| l.starts_with("grant "))),
+            "{:?}",
+            host_log(&h)
+        );
+        let log = host_log(&h);
+        assert!(log.iter().any(|l| l.starts_with("start ")), "{log:?}");
+        assert!(
+            !log.iter()
+                .any(|l| l == "mcp-groups-file" || l == "mcp-stop-grace-ms"),
+            "{log:?}"
+        );
+    }
+}
+
 /// 起一對：`up` 的 socket 是組合行程的，經它連得到葉子、回得來；`bind` 是經橋到葉子的。
 #[test]
 fn a_pair_is_up_on_the_composition_socket_and_reaches_the_leaf() {
