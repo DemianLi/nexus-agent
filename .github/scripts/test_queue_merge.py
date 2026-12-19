@@ -652,8 +652,8 @@ class Robustness(unittest.TestCase):
         self.assertEqual(listing[listing.index('--base') + 1], 'develop')
 
     def budget_queue(self, gh: FakeGh, run_url: str | None = 'https://example.test/o/r/actions/runs/55') -> Queue:
-        ticks = [0.0, 0.0]
-        return Queue('o/r', gh=gh, patch_id=lambda repo, number: PID, sleep=lambda s: None, clock=lambda: ticks.pop(0) if ticks else 10.0, run_url=run_url, budget=5, ci_timeout=600)
+        ticks = [1000.0, 1000.0]
+        return Queue('o/r', gh=gh, patch_id=lambda repo, number: PID, sleep=lambda s: None, clock=lambda: ticks.pop(0) if ticks else 1010.0, run_url=run_url, budget=5, ci_timeout=600)
 
     def test_run_stops_starting_new_prs_after_the_budget(self) -> None:
         gh = FakeGh()
@@ -718,6 +718,19 @@ class Robustness(unittest.TestCase):
             self.assertEqual(main(['queue_merge.py']), 0)
         self.assertIn('https://gh.example/o/r/actions/runs/4242', gh.ran('pr', 'comment')[0][-1])
         self.assertIn('#9: unprocessed:', out.getvalue())
+
+    def test_main_outside_actions_gives_no_run_link(self) -> None:
+        gh = FakeGh()
+        gh.queue = [7, 9]
+        ticks = [0.0, 0.0]
+
+        def build(repo: str, **kw: object) -> Queue:
+            return Queue(repo, gh=gh, patch_id=lambda r, n: PID, sleep=lambda s: None, clock=lambda: ticks.pop(0) if ticks else 10.0, budget=5, ci_timeout=600, **kw)
+
+        with mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'o/r'}), mock.patch('queue_merge.Queue', build), contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop('GITHUB_RUN_ID', None)
+            main(['queue_merge.py'])
+        self.assertIn('沒有 run 連結', gh.ran('pr', 'comment')[0][-1])
 
 
 class FullCi(unittest.TestCase):
