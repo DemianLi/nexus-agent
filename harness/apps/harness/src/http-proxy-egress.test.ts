@@ -21,6 +21,7 @@ import type { RunningServe } from './serve-run.js';
 import { bodyLog, silentIo } from './fixtures.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { listenHttp } from './fake-openai.testkit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const temps = useTempDirs();
 
@@ -272,29 +273,33 @@ describe('每一條啟動路徑都裝，收尾一定還原', () => {
     expect(errors.join('\n')).not.toContain('secret');
   });
 
-  it('serve 沒帶 --live 也裝；close 之後派送器與環境回到原樣', async () => {
-    cleanProxyEnv();
-    vi.stubEnv('HTTP_PROXY', proxyUrl);
-    const home = privateDir();
-    expect(await proxyIsRouting()).toBe(false);
+  it(
+    'serve 沒帶 --live 也裝；close 之後派送器與環境回到原樣',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      cleanProxyEnv();
+      vi.stubEnv('HTTP_PROXY', proxyUrl);
+      const home = privateDir();
+      expect(await proxyIsRouting()).toBe(false);
 
-    const server = await runServe({
-      argv: ['--port', '0'],
-      log: () => undefined,
-      env: { [HARNESS_HOME_ENV]: home },
-      cwd: home,
-    });
-    running = server;
-    expect(await proxyIsRouting()).toBe(true);
-    // 政策寫回環境：HTTPS 沒指名，退回 HTTP 的代理，兩種大小寫都有。
-    expect(process.env.https_proxy).toBe(proxyUrl);
+      const server = await runServe({
+        argv: ['--port', '0'],
+        log: () => undefined,
+        env: { [HARNESS_HOME_ENV]: home },
+        cwd: home,
+      });
+      running = server;
+      expect(await proxyIsRouting()).toBe(true);
+      // 政策寫回環境：HTTPS 沒指名，退回 HTTP 的代理，兩種大小寫都有。
+      expect(process.env.https_proxy).toBe(proxyUrl);
 
-    await server?.close();
-    running = undefined;
-    expect(await proxyIsRouting()).toBe(false);
-    expect(process.env.https_proxy).toBeUndefined();
-    expect(process.env.HTTP_PROXY).toBe(proxyUrl);
-  });
+      await server?.close();
+      running = undefined;
+      expect(await proxyIsRouting()).toBe(false);
+      expect(process.env.https_proxy).toBeUndefined();
+      expect(process.env.HTTP_PROXY).toBe(proxyUrl);
+    },
+  );
 
   it('serve 起不來：當場還原，不留派送器給後面的啟動', async () => {
     cleanProxyEnv();
@@ -315,22 +320,26 @@ describe('每一條啟動路徑都裝，收尾一定還原', () => {
     expect(await proxyIsRouting()).toBe(false);
   });
 
-  it('用不了的代理值：啟動不失敗，訊息點名變數、不含值，該協定直連', async () => {
-    cleanProxyEnv();
-    vi.stubEnv('HTTPS_PROXY', 'socks5://user:secret@127.0.0.1:1080');
-    const home = privateDir();
-    const lines: string[] = [];
+  it(
+    '用不了的代理值：啟動不失敗，訊息點名變數、不含值，該協定直連',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      cleanProxyEnv();
+      vi.stubEnv('HTTPS_PROXY', 'socks5://user:secret@127.0.0.1:1080');
+      const home = privateDir();
+      const lines: string[] = [];
 
-    running = await runServe({
-      argv: ['--port', '0'],
-      log: bodyLog(lines),
-      env: { [HARNESS_HOME_ENV]: home },
-      cwd: home,
-    });
+      running = await runServe({
+        argv: ['--port', '0'],
+        log: bodyLog(lines),
+        env: { [HARNESS_HOME_ENV]: home },
+        cwd: home,
+      });
 
-    const warning = lines.find((line) => line.startsWith('代理：'));
-    expect(warning).toContain('HTTPS_PROXY');
-    expect(warning).not.toContain('secret');
-    expect(lines.join('\n')).not.toContain('secret');
-  });
+      const warning = lines.find((line) => line.startsWith('代理：'));
+      expect(warning).toContain('HTTPS_PROXY');
+      expect(warning).not.toContain('secret');
+      expect(lines.join('\n')).not.toContain('secret');
+    },
+  );
 });

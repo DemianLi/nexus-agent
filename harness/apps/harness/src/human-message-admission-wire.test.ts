@@ -19,6 +19,7 @@ import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const TOO_LARGE = 'x'.repeat(HUMAN_MESSAGE_LIMIT_CHARS + 1);
 const AT_LIMIT = 'y'.repeat(HUMAN_MESSAGE_LIMIT_CHARS);
@@ -197,29 +198,33 @@ describe('產品路徑上的 serve', () => {
     running = undefined;
   });
 
-  it('沒給 --agent-loop：langgraph 照收；native 套件當成 native、拒收', async () => {
-    running = (await runServe({
-      argv: ['--port', '0'],
-      log: () => undefined,
-      env: {},
-    })) as RunningServe;
-    const client = await serveClient(running);
-    const events = await client.openEvents('serve-size');
-    const outcome = await client.runStart('serve-size', TOO_LARGE);
-    if (process.env.NEXUS_TEST_AGENT_LOOP === 'native') {
-      expect(outcome).toMatchObject({
-        type: 'error',
-        error: 'invalid_argument',
-        message: REJECTION,
-      });
-    } else {
-      expect(outcome.type).toBe('success');
-      await foldTurn(events);
-    }
-    await events.return?.(undefined);
-  });
+  it(
+    '沒給 --agent-loop：langgraph 照收；native 套件當成 native、拒收',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      running = (await runServe({
+        argv: ['--port', '0'],
+        log: () => undefined,
+        env: {},
+      })) as RunningServe;
+      const client = await serveClient(running);
+      const events = await client.openEvents('serve-size');
+      const outcome = await client.runStart('serve-size', TOO_LARGE);
+      if (process.env.NEXUS_TEST_AGENT_LOOP === 'native') {
+        expect(outcome).toMatchObject({
+          type: 'error',
+          error: 'invalid_argument',
+          message: REJECTION,
+        });
+      } else {
+        expect(outcome.type).toBe('success');
+        await foldTurn(events);
+      }
+      await events.return?.(undefined);
+    },
+  );
 
-  it('明給 --agent-loop native：兩個套件都拒收', async () => {
+  it('明給 --agent-loop native：兩個套件都拒收', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     running = (await runServe({
       argv: ['--port', '0', '--agent-loop', 'native'],
       log: () => undefined,

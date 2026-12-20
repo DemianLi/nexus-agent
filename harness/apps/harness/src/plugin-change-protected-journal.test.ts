@@ -24,6 +24,7 @@ import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { bodyLog } from './fixtures.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const temps = useTempDirs();
 
@@ -90,16 +91,20 @@ describe('紀錄裡留著舊的 disable，那一列後來關不掉（#1619）', 
     expect(error.message).not.toContain('把這一列的 `disabled` 拿掉');
   });
 
-  it('enable 寫得進去；寫完 serve 起得來，上限是出廠的 500', async () => {
-    const { dir, env } = await upgradedHome();
-    const result = await changePlugin({ op: 'enable', id: 'thread-capacity' }, { env });
-    expect(result.record?.op).toBe('enable');
-    expect(readJournalText(dir)).toMatch(/"op":"enable","id":"thread-capacity"/u);
+  it(
+    'enable 寫得進去；寫完 serve 起得來，上限是出廠的 500',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { dir, env } = await upgradedHome();
+      const result = await changePlugin({ op: 'enable', id: 'thread-capacity' }, { env });
+      expect(result.record?.op).toBe('enable');
+      expect(readJournalText(dir)).toMatch(/"op":"enable","id":"thread-capacity"/u);
 
-    const lines: string[] = [];
-    await startServe(env, lines);
-    expect(lines).toContainEqual(expect.stringMatching(/^thread 上限：500（/u));
-  });
+      const lines: string[] = [];
+      await startServe(env, lines);
+      expect(lines).toContainEqual(expect.stringMatching(/^thread 上限：500（/u));
+    },
+  );
 
   it('新的 disable 照樣被拒，記成 rejected', async () => {
     const { dir, env } = await upgradedHome();

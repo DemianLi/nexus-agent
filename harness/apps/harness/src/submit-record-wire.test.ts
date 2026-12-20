@@ -56,6 +56,7 @@ import { serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 const CSV_PATH = '/visitors.csv';
 const QUESTIONS = [
   { id: 'name', question: '訪客姓名？', header: '姓名' },
@@ -181,7 +182,7 @@ async function untilApproval(session: Omit<Session, 'root'>) {
 }
 
 describe('問 → 補齊 → 核准 → 寫出 .csv', () => {
-  it('**核准之後檔案真的在磁碟上，內容對得起來**', async () => {
+  it('**核准之後檔案真的在磁碟上，內容對得起來**', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const session = await open('r1');
     const approval = await untilApproval(session);
 
@@ -199,33 +200,41 @@ describe('問 → 補齊 → 核准 → 寫出 .csv', () => {
     await session.close();
   });
 
-  it('**核准卡顯示的是填好的欄位，不是一坨 CSV 字串**', async () => {
-    // 「送出自成一個工具」的三個理由之一。沒有這一條，那個理由就只是散文。
-    const session = await open('r2');
-    const approval = await untilApproval(session);
+  it(
+    '**核准卡顯示的是填好的欄位，不是一坨 CSV 字串**',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      // 「送出自成一個工具」的三個理由之一。沒有這一條，那個理由就只是散文。
+      const session = await open('r2');
+      const approval = await untilApproval(session);
 
-    expect(approval.actions).toHaveLength(1);
-    const action = approval.actions[0];
-    expect(action?.name).toBe(SUBMIT_RECORD_TOOL_NAME);
-    expect(action?.args).toEqual({ file_path: CSV_PATH, record: RECORD });
-    await session.close();
-  });
+      expect(approval.actions).toHaveLength(1);
+      const action = approval.actions[0];
+      expect(action?.name).toBe(SUBMIT_RECORD_TOOL_NAME);
+      expect(action?.args).toEqual({ file_path: CSV_PATH, record: RECORD });
+      await session.close();
+    },
+  );
 
-  it('**拒絕之後檔案不存在**——而上面那條就是它的對照組', async () => {
-    const session = await open('r3');
-    const approval = await untilApproval(session);
+  it(
+    '**拒絕之後檔案不存在**——而上面那條就是它的對照組',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const session = await open('r3');
+      const approval = await untilApproval(session);
 
-    session.state = appendDecision(session.state, approval.interruptId, 'reject');
-    await session.client.inputRespond('r3', {
-      namespace: [...approval.namespace],
-      interrupt_id: approval.interruptId,
-      response: uniformDecisions(approval, 'reject'),
-    });
-    await until(session, settled);
+      session.state = appendDecision(session.state, approval.interruptId, 'reject');
+      await session.client.inputRespond('r3', {
+        namespace: [...approval.namespace],
+        interrupt_id: approval.interruptId,
+        response: uniformDecisions(approval, 'reject'),
+      });
+      await until(session, settled);
 
-    expect(existsSync(join(session.root, 'visitors.csv'))).toBe(false);
-    await session.close();
-  });
+      expect(existsSync(join(session.root, 'visitors.csv'))).toBe(false);
+      await session.close();
+    },
+  );
 });
 
 describe('基座在這條路上的一個不對稱', () => {
@@ -248,36 +257,40 @@ describe('基座在這條路上的一個不對稱', () => {
 });
 
 describe('沒有 --workspace 的那條路（`serve` 的預設）', () => {
-  it('**寫進去的東西下一輪讀得回來**——`filesUpdate` 沒包成 `Command` 的話這裡是空的', async () => {
-    // 這一組不給 backend，走基座的 `StateBackend`。驗收不能讀磁碟（本來就沒有檔案），
-    // 所以讓模型下一輪用基座自己的 `read_file` 去讀——**讀的人與寫的人是兩個不同的
-    // 工具**，中間隔著 state，漏掉 `Command` 那一支就會在這裡露出來。
-    const session = await connect('r4', undefined, [
-      ...ASK_THEN_SUBMIT,
-      {
-        content: '我再確認一次。',
-        toolCalls: [{ name: 'read_file', args: { file_path: CSV_PATH } }],
-      },
-      { content: '收工。' },
-    ]);
-    const approval = await untilApproval(session);
+  it(
+    '**寫進去的東西下一輪讀得回來**——`filesUpdate` 沒包成 `Command` 的話這裡是空的',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      // 這一組不給 backend，走基座的 `StateBackend`。驗收不能讀磁碟（本來就沒有檔案），
+      // 所以讓模型下一輪用基座自己的 `read_file` 去讀——**讀的人與寫的人是兩個不同的
+      // 工具**，中間隔著 state，漏掉 `Command` 那一支就會在這裡露出來。
+      const session = await connect('r4', undefined, [
+        ...ASK_THEN_SUBMIT,
+        {
+          content: '我再確認一次。',
+          toolCalls: [{ name: 'read_file', args: { file_path: CSV_PATH } }],
+        },
+        { content: '收工。' },
+      ]);
+      const approval = await untilApproval(session);
 
-    session.state = appendDecision(session.state, approval.interruptId, 'approve');
-    await session.client.inputRespond('r4', {
-      namespace: [...approval.namespace],
-      interrupt_id: approval.interruptId,
-      response: uniformDecisions(approval, 'approve'),
-    });
-    await until(session, settledAfter(4));
+      session.state = appendDecision(session.state, approval.interruptId, 'approve');
+      await session.client.inputRespond('r4', {
+        namespace: [...approval.namespace],
+        interrupt_id: approval.interruptId,
+        response: uniformDecisions(approval, 'approve'),
+      });
+      await until(session, settledAfter(4));
 
-    const read = session.state.entries.filter(
-      (entry) => entry.kind === 'tool' && entry.name === 'read_file',
-    );
-    expect(read).toHaveLength(1);
-    // `read_file` 會在每一行前面加行號，所以比對的是「這一列在裡面」而不是整份相等。
-    // 讀的是卡上的結果文字（那一格叫 `text`，來源是日誌那顆 `tool/result`）。
-    const card = read[0];
-    expect(card?.kind === 'tool' ? card.text : undefined).toContain('阿明,週二');
-    await session.close();
-  });
+      const read = session.state.entries.filter(
+        (entry) => entry.kind === 'tool' && entry.name === 'read_file',
+      );
+      expect(read).toHaveLength(1);
+      // `read_file` 會在每一行前面加行號，所以比對的是「這一列在裡面」而不是整份相等。
+      // 讀的是卡上的結果文字（那一格叫 `text`，來源是日誌那顆 `tool/result`）。
+      const card = read[0];
+      expect(card?.kind === 'tool' ? card.text : undefined).toContain('阿明,週二');
+      await session.close();
+    },
+  );
 });

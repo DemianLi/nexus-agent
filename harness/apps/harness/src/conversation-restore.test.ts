@@ -45,6 +45,7 @@ import { foldTurn, serveClient } from './fixtures.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { relationshipViolations } from './session-relationships.testkit.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const temps = useTempDirs();
 
@@ -300,24 +301,28 @@ describe('serve 重開之後', () => {
     await events.return?.(undefined);
   }
 
-  it('同一條 thread：重開之後第一次請求帶著上一次的對話，伺服器日誌講得出來', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-restore-serve-'));
-    const first = await start(root);
-    await say(first, 'alpha', '記住暗號是藍鯨');
-    await stop(first);
-    seenRequests.length = 0;
+  it(
+    '同一條 thread：重開之後第一次請求帶著上一次的對話，伺服器日誌講得出來',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'nexus-restore-serve-'));
+      const first = await start(root);
+      await say(first, 'alpha', '記住暗號是藍鯨');
+      await stop(first);
+      seenRequests.length = 0;
 
-    const lines: string[] = [];
-    const second = await start(root, lines);
-    await say(second, 'alpha', '暗號是什麼');
+      const lines: string[] = [];
+      const second = await start(root, lines);
+      await say(second, 'alpha', '暗號是什麼');
 
-    expect(shape(seenRequests[0] ?? [])).toEqual([...REMEMBERED, 'human:暗號是什麼']);
-    expect(lines.join('\n')).toContain(
-      '[會話日誌] thread "alpha" 接回來了：對話照日誌推回模型（6 則）',
-    );
-  });
+      expect(shape(seenRequests[0] ?? [])).toEqual([...REMEMBERED, 'human:暗號是什麼']);
+      expect(lines.join('\n')).toContain(
+        '[會話日誌] thread "alpha" 接回來了：對話照日誌推回模型（6 則）',
+      );
+    },
+  );
 
-  it('對照：沒寫過的 thread 從空的開始', async () => {
+  it('對照：沒寫過的 thread 從空的開始', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-restore-serve-'));
     const server = await start(root);
     await say(server, 'beta', '第一句');

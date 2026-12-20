@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bodyLog } from './fixtures.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 vi.mock('./mcp-sandbox.js', async (importActual) => ({
   ...(await importActual<typeof import('./mcp-sandbox.js')>()),
@@ -22,7 +23,7 @@ afterEach(async () => {
 });
 
 describe('serve 起動', () => {
-  it('包不了 --guard 講一次', async () => {
+  it('包不了 --guard 講一次', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const lines: string[] = [];
     serve = await startScriptedServe([{ content: '好。' }] as never, { log: bodyLog(lines) });
     expect(lines.filter((line) => line.includes('[MCP] 測試用的一句'))).toHaveLength(1);

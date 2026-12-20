@@ -18,7 +18,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { serveClient } from './fixtures.js';
 import { projectKey } from './jsonl-session-store.js';
 import { sessionEventsOf, writeGenerationFile } from './session-files.fixture.js';
-import { startServeUnderTest, driveTurn } from './serve-under-test.fixture.js';
+import {
+  startServeUnderTest,
+  driveTurn,
+  SERVE_TEST_TIMEOUT_MS,
+} from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 
 let running: ServeUnderTest | undefined;
@@ -76,105 +80,117 @@ async function sets(server: ServeUnderTest) {
 }
 
 describe('serve 上的釘選與封存', () => {
-  it('重啟之後集合與順序還在；磁碟上的會話釘得了，不存在的釘不了，封存的不能釘', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-org-'));
-    const first = await start(root);
-    await driveTurn(first, 'alpha', '第一條');
-    await driveTurn(first, 'beta', '第二條');
-    await driveTurn(first, 'gamma', '第三條');
-    const client = await serveClient(first);
-    await client.threadPin('alpha');
-    await client.threadPin('beta');
-    expect(await client.threadArchive('gamma')).toMatchObject({
-      result: { ok: true, value: { archivedThreadIds: ['gamma'] } },
-    });
-    expect(await sets(first)).toEqual({ pinned: ['beta', 'alpha'], archived: ['gamma'] });
-    await stop(first);
+  it(
+    '重啟之後集合與順序還在；磁碟上的會話釘得了，不存在的釘不了，封存的不能釘',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'nexus-serve-org-'));
+      const first = await start(root);
+      await driveTurn(first, 'alpha', '第一條');
+      await driveTurn(first, 'beta', '第二條');
+      await driveTurn(first, 'gamma', '第三條');
+      const client = await serveClient(first);
+      await client.threadPin('alpha');
+      await client.threadPin('beta');
+      expect(await client.threadArchive('gamma')).toMatchObject({
+        result: { ok: true, value: { archivedThreadIds: ['gamma'] } },
+      });
+      expect(await sets(first)).toEqual({ pinned: ['beta', 'alpha'], archived: ['gamma'] });
+      await stop(first);
 
-    const second = await start(root);
-    expect(await sets(second)).toEqual({ pinned: ['beta', 'alpha'], archived: ['gamma'] });
-    const again = await serveClient(second);
-    // 這個行程裡一條 thread 都沒開過：「存在嗎」是問磁碟問出來的。
-    expect(await again.threadUnpin('beta')).toMatchObject({
-      result: { ok: true, value: { pinnedThreadIds: ['alpha'] } },
-    });
-    expect(await again.threadPin('beta')).toMatchObject({
-      result: { ok: true, value: { pinnedThreadIds: ['beta', 'alpha'] } },
-    });
-    expect(await again.threadPin('ghost')).toEqual({
-      kind: 'ok',
-      result: { ok: false, error: { code: 'thread_not_found' } },
-    });
-    expect(await again.threadArchive('ghost')).toEqual({
-      kind: 'ok',
-      result: { ok: false, error: { code: 'thread_not_found' } },
-    });
-    expect(await again.threadPin('gamma')).toEqual({
-      kind: 'ok',
-      result: { ok: false, error: { code: 'thread_archived' } },
-    });
-    expect(await sets(second)).toEqual({ pinned: ['beta', 'alpha'], archived: ['gamma'] });
-  });
+      const second = await start(root);
+      expect(await sets(second)).toEqual({ pinned: ['beta', 'alpha'], archived: ['gamma'] });
+      const again = await serveClient(second);
+      // 這個行程裡一條 thread 都沒開過：「存在嗎」是問磁碟問出來的。
+      expect(await again.threadUnpin('beta')).toMatchObject({
+        result: { ok: true, value: { pinnedThreadIds: ['alpha'] } },
+      });
+      expect(await again.threadPin('beta')).toMatchObject({
+        result: { ok: true, value: { pinnedThreadIds: ['beta', 'alpha'] } },
+      });
+      expect(await again.threadPin('ghost')).toEqual({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'thread_not_found' } },
+      });
+      expect(await again.threadArchive('ghost')).toEqual({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'thread_not_found' } },
+      });
+      expect(await again.threadPin('gamma')).toEqual({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'thread_archived' } },
+      });
+      expect(await sets(second)).toEqual({ pinned: ['beta', 'alpha'], archived: ['gamma'] });
+    },
+  );
 
-  it('列不出來的磁碟會話（別的工作目錄寫的）釘不了；讀不動的 header 是協定層錯誤，不是「沒有這條」', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-org-hidden-'));
-    const first = await start(root);
-    await driveTurn(first, 'alpha', '這台的');
-    await stop(first);
-    // 手寫兩份世代檔：一份 header 的 cwd 是別處（列表不列，所以不能釘），一份 header 壞了。
-    const directory = join(root, projectKey(process.cwd()));
-    await writeGenerationFile(directory, 'elsewhere', 51, '', { cwd: '/somewhere/else' });
-    await mkdir(join(directory, sessionDirectoryName('broken')));
-    await writeFile(
-      join(directory, sessionDirectoryName('broken'), generationLogFilename(51)),
-      '{ 壞掉的 header\n',
-    );
+  it(
+    '列不出來的磁碟會話（別的工作目錄寫的）釘不了；讀不動的 header 是協定層錯誤，不是「沒有這條」',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'nexus-serve-org-hidden-'));
+      const first = await start(root);
+      await driveTurn(first, 'alpha', '這台的');
+      await stop(first);
+      // 手寫兩份世代檔：一份 header 的 cwd 是別處（列表不列，所以不能釘），一份 header 壞了。
+      const directory = join(root, projectKey(process.cwd()));
+      await writeGenerationFile(directory, 'elsewhere', 51, '', { cwd: '/somewhere/else' });
+      await mkdir(join(directory, sessionDirectoryName('broken')));
+      await writeFile(
+        join(directory, sessionDirectoryName('broken'), generationLogFilename(51)),
+        '{ 壞掉的 header\n',
+      );
 
-    const second = await start(root);
-    const client = await serveClient(second);
-    expect(await client.threadPin('alpha')).toMatchObject({ result: { ok: true } });
-    expect(await client.threadPin('elsewhere')).toEqual({
-      kind: 'ok',
-      result: { ok: false, error: { code: 'thread_not_found' } },
-    });
-    expect(await client.threadPin('broken')).toMatchObject({
-      kind: 'rejected',
-      code: 'unknown_error',
-    });
-    expect(await sets(second)).toEqual({ pinned: ['alpha'], archived: [] });
-  });
+      const second = await start(root);
+      const client = await serveClient(second);
+      expect(await client.threadPin('alpha')).toMatchObject({ result: { ok: true } });
+      expect(await client.threadPin('elsewhere')).toEqual({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'thread_not_found' } },
+      });
+      expect(await client.threadPin('broken')).toMatchObject({
+        kind: 'rejected',
+        code: 'unknown_error',
+      });
+      expect(await sets(second)).toEqual({ pinned: ['alpha'], archived: [] });
+    },
+  );
 
-  it('封存的會話冷啟動也不跑模型：新的話開一輪以 blocked 收、模型看不到它；取消封存就恢復', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-org-gate-'));
-    const first = await start(root);
-    await driveTurn(first, 'alpha', '先講一句');
-    expect(await (await serveClient(first)).threadArchive('alpha')).toMatchObject({
-      result: { ok: true },
-    });
-    await stop(first);
-    expect(await turnStarts(root, 'alpha')).toBe(1);
+  it(
+    '封存的會話冷啟動也不跑模型：新的話開一輪以 blocked 收、模型看不到它；取消封存就恢復',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'nexus-serve-org-gate-'));
+      const first = await start(root);
+      await driveTurn(first, 'alpha', '先講一句');
+      expect(await (await serveClient(first)).threadArchive('alpha')).toMatchObject({
+        result: { ok: true },
+      });
+      await stop(first);
+      expect(await turnStarts(root, 'alpha')).toBe(1);
 
-    const second = await start(root);
-    const client = await serveClient(second);
-    const events = await client.openEvents('alpha');
-    await client.runStart('alpha', '封存之後的話');
-    // 正向訊號：日誌上出現 blocked 的 turn/end——等到它，之後才數「模型沒被叫」是真的擋下，而不是還沒輪到。
-    await until(async () => (await blockedEnds(root, 'alpha')) === 1);
-    await events.return?.(undefined);
-    await stop(second);
-    expect(await turnStarts(root, 'alpha')).toBe(2);
-    expect(await blockedEnds(root, 'alpha')).toBe(1);
-    expect((await readEvents(root, 'alpha')).some((event) => event.type === 'turn/failed')).toBe(
-      false,
-    );
+      const second = await start(root);
+      const client = await serveClient(second);
+      const events = await client.openEvents('alpha');
+      await client.runStart('alpha', '封存之後的話');
+      // 正向訊號：日誌上出現 blocked 的 turn/end——等到它，之後才數「模型沒被叫」是真的擋下，而不是還沒輪到。
+      await until(async () => (await blockedEnds(root, 'alpha')) === 1);
+      await events.return?.(undefined);
+      await stop(second);
+      expect(await turnStarts(root, 'alpha')).toBe(2);
+      expect(await blockedEnds(root, 'alpha')).toBe(1);
+      expect((await readEvents(root, 'alpha')).some((event) => event.type === 'turn/failed')).toBe(
+        false,
+      );
 
-    const third = await start(root);
-    expect(await (await serveClient(third)).threadUnarchive('alpha')).toMatchObject({
-      result: { ok: true, value: { archivedThreadIds: [] } },
-    });
-    await driveTurn(third, 'alpha', '恢復之後的話');
-    await stop(third);
-    expect(await turnStarts(root, 'alpha')).toBe(3);
-    expect(await blockedEnds(root, 'alpha')).toBe(1);
-  });
+      const third = await start(root);
+      expect(await (await serveClient(third)).threadUnarchive('alpha')).toMatchObject({
+        result: { ok: true, value: { archivedThreadIds: [] } },
+      });
+      await driveTurn(third, 'alpha', '恢復之後的話');
+      await stop(third);
+      expect(await turnStarts(root, 'alpha')).toBe(3);
+      expect(await blockedEnds(root, 'alpha')).toBe(1);
+    },
+  );
 });

@@ -19,6 +19,7 @@ import { bodyLog } from './fixtures.js';
 import { staleSocketAt } from './proxy-socket.fixture.js';
 import { accountPolicyConfigSchema } from './settings/account-policy.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const POSIX = process.platform !== 'win32';
 const GID = process.getgid?.() ?? 0;
@@ -139,55 +140,61 @@ async function exists(path: string): Promise<boolean> {
 }
 
 describe.runIf(POSIX)('serve 聽 --unix-socket', () => {
-  it('代理會走的面都經 socket 通：沒登入轉到相對的 ./login、帳號登入、網頁、探針、wire、WebSocket；socket 檔是 666', async () => {
-    const socketPath = await socketIn(0o750);
-    const lines: string[] = [];
-    const home = await mkdtemp(join(tmpdir(), 'nexus-serve-home-'));
-    await start(socketPath, home, lines);
+  it(
+    '代理會走的面都經 socket 通：沒登入轉到相對的 ./login、帳號登入、網頁、探針、wire、WebSocket；socket 檔是 666',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const socketPath = await socketIn(0o750);
+      const lines: string[] = [];
+      const home = await mkdtemp(join(tmpdir(), 'nexus-serve-home-'));
+      await start(socketPath, home, lines);
 
-    expect(lines[0]).toBe('nexus-agent 在 https://app.example/nexus/');
-    expect(lines.filter((line) => line.includes('token='))).toEqual([]);
-    expect((await lstat(socketPath)).mode & 0o777).toBe(0o666);
+      expect(lines[0]).toBe('nexus-agent 在 https://app.example/nexus/');
+      expect(lines.filter((line) => line.includes('token='))).toEqual([]);
+      expect((await lstat(socketPath)).mode & 0o777).toBe(0o666);
 
-    // 沒登入：轉到相對的 `./login`，瀏覽器對著公開網址解析回到同一層的登入頁。
-    const toLogin = await socketGet(socketPath, '/', PROXIED);
-    expect(toLogin.status).toBe(303);
-    expect(toLogin.headers['location']).toBe('./login');
-    expect(new URL(String(toLogin.headers['location']), 'https://app.example/nexus/').href).toBe(
-      'https://app.example/nexus/login',
-    );
-    expect(toLogin.headers['set-cookie']).toBeUndefined();
+      // 沒登入：轉到相對的 `./login`，瀏覽器對著公開網址解析回到同一層的登入頁。
+      const toLogin = await socketGet(socketPath, '/', PROXIED);
+      expect(toLogin.status).toBe(303);
+      expect(toLogin.headers['location']).toBe('./login');
+      expect(new URL(String(toLogin.headers['location']), 'https://app.example/nexus/').href).toBe(
+        'https://app.example/nexus/login',
+      );
+      expect(toLogin.headers['set-cookie']).toBeUndefined();
 
-    await addAccount(home);
-    const login = await socketRequest(
-      socketPath,
-      '/auth/login',
-      { ...PROXIED, origin: 'https://app.example', 'content-type': 'application/json' },
-      { method: 'POST', body: JSON.stringify({ id: ACCOUNT, password: PASSWORD }) },
-    );
-    expect(login.status).toBe(200);
-    const cookie = String(login.headers['set-cookie']).split(';', 1)[0]!;
+      await addAccount(home);
+      const login = await socketRequest(
+        socketPath,
+        '/auth/login',
+        { ...PROXIED, origin: 'https://app.example', 'content-type': 'application/json' },
+        { method: 'POST', body: JSON.stringify({ id: ACCOUNT, password: PASSWORD }) },
+      );
+      expect(login.status).toBe(200);
+      const cookie = String(login.headers['set-cookie']).split(';', 1)[0]!;
 
-    const page = await socketGet(socketPath, '/', { ...PROXIED, cookie });
-    expect({ status: page.status, body: page.body }).toEqual({ status: 200, body: INDEX });
-    expect((await socketGet(socketPath, '/livez', PROXIED)).status).toBe(200);
-    // 營運者在主機上直接打探針：`curl --unix-socket … http://localhost/livez` 的 Host 是 localhost。
-    expect((await socketGet(socketPath, '/livez', { host: 'localhost' })).status).toBe(200);
-    const sameOrigin = {
-      ...PROXIED,
-      cookie,
-      origin: 'https://app.example',
-      'content-type': 'application/json',
-    };
-    expect((await socketGet(socketPath, THREADS_PATH, sameOrigin)).status).toBe(200);
-    expect(
-      (await socketGet(socketPath, THREADS_PATH, { ...sameOrigin, host: 'evil.example' })).status,
-    ).toBe(403);
+      const page = await socketGet(socketPath, '/', { ...PROXIED, cookie });
+      expect({ status: page.status, body: page.body }).toEqual({ status: 200, body: INDEX });
+      expect((await socketGet(socketPath, '/livez', PROXIED)).status).toBe(200);
+      // 營運者在主機上直接打探針：`curl --unix-socket … http://localhost/livez` 的 Host 是 localhost。
+      expect((await socketGet(socketPath, '/livez', { host: 'localhost' })).status).toBe(200);
+      const sameOrigin = {
+        ...PROXIED,
+        cookie,
+        origin: 'https://app.example',
+        'content-type': 'application/json',
+      };
+      expect((await socketGet(socketPath, THREADS_PATH, sameOrigin)).status).toBe(200);
+      expect(
+        (await socketGet(socketPath, THREADS_PATH, { ...sameOrigin, host: 'evil.example' })).status,
+      ).toBe(403);
 
-    expect(await muxOver(socketPath, sameOrigin)).toBe('open');
-    expect(await muxOver(socketPath, { ...sameOrigin, origin: 'https://evil.example' })).toBe(403);
-    expect(await muxOver(socketPath, { ...PROXIED, origin: 'https://app.example' })).toBe(401);
-  });
+      expect(await muxOver(socketPath, sameOrigin)).toBe('open');
+      expect(await muxOver(socketPath, { ...sameOrigin, origin: 'https://evil.example' })).toBe(
+        403,
+      );
+      expect(await muxOver(socketPath, { ...PROXIED, origin: 'https://app.example' })).toBe(401);
+    },
+  );
 
   it('目錄權限不合就起不來，home 一個檔都沒寫', async () => {
     for (const [mode, gid] of [
@@ -241,36 +248,44 @@ describe.runIf(POSIX)('serve 聽 --unix-socket', () => {
     ).rejects.toThrow(/對話行程不收 --unix-socket/);
   });
 
-  it('上一次被 SIGKILL 留下的 socket 檔不擋重啟；正常收尾會把檔清掉', async () => {
-    const socketPath = await socketIn(0o750);
-    await staleSocketAt(socketPath);
-    expect((await lstat(socketPath)).isSocket()).toBe(true);
+  it(
+    '上一次被 SIGKILL 留下的 socket 檔不擋重啟；正常收尾會把檔清掉',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const socketPath = await socketIn(0o750);
+      await staleSocketAt(socketPath);
+      expect((await lstat(socketPath)).isSocket()).toBe(true);
 
-    await start(socketPath, await mkdtemp(join(tmpdir(), 'nexus-serve-home-')));
-    expect((await socketGet(socketPath, '/livez', PROXIED)).status).toBe(200);
-    await running?.close();
-    running = undefined;
-    expect(await exists(socketPath)).toBe(false);
-  });
+      await start(socketPath, await mkdtemp(join(tmpdir(), 'nexus-serve-home-')));
+      expect((await socketGet(socketPath, '/livez', PROXIED)).status).toBe(200);
+      await running?.close();
+      running = undefined;
+      expect(await exists(socketPath)).toBe(false);
+    },
+  );
 
-  it('另一個 serve 還在聽同一個 socket：第二個起不來，第一個照跑', async () => {
-    const socketPath = await socketIn(0o750);
-    await start(socketPath, await mkdtemp(join(tmpdir(), 'nexus-serve-home-')));
-    await expect(
-      runServe({
-        argv: [
-          '--unix-socket',
-          socketPath,
-          '--socket-group',
-          String(GID),
-          '--public-url',
-          'https://app.example/nexus',
-        ],
-        log: () => undefined,
-        env: { [HARNESS_HOME_ENV]: await mkdtemp(join(tmpdir(), 'nexus-serve-home-')) },
-        webDist: await builtDist(),
-      }),
-    ).rejects.toThrow(/已經有行程在聽/);
-    expect((await socketGet(socketPath, '/livez', PROXIED)).status).toBe(200);
-  });
+  it(
+    '另一個 serve 還在聽同一個 socket：第二個起不來，第一個照跑',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const socketPath = await socketIn(0o750);
+      await start(socketPath, await mkdtemp(join(tmpdir(), 'nexus-serve-home-')));
+      await expect(
+        runServe({
+          argv: [
+            '--unix-socket',
+            socketPath,
+            '--socket-group',
+            String(GID),
+            '--public-url',
+            'https://app.example/nexus',
+          ],
+          log: () => undefined,
+          env: { [HARNESS_HOME_ENV]: await mkdtemp(join(tmpdir(), 'nexus-serve-home-')) },
+          webDist: await builtDist(),
+        }),
+      ).rejects.toThrow(/已經有行程在聽/);
+      expect((await socketGet(socketPath, '/livez', PROXIED)).status).toBe(200);
+    },
+  );
 });

@@ -45,6 +45,7 @@ import {
 } from './session-title-llm.js';
 import type { TitleModel } from './session-title-llm.js';
 import { threadTitleLlmConfigSchema } from './settings/thread-title-llm.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 /** 超過 40 個位元組，所以退回標題是截過的。 */
 const FIRST = '請幫我把登入頁面的錯誤訊息改成中文並補上測試';
@@ -1020,15 +1021,19 @@ describe('那一列寫壞了：起動期就講，照樣起來、沒有模型標�
   });
   const { track } = useCleanup();
 
-  it('serve：起得來，伺服器日誌的警告指名那一列——沒帶 --live 也一樣', async () => {
-    const logged: string[] = [];
-    running = (await runServe({
-      argv: ['--port', '0', '--patch', await writePatch(BAD)],
-      log: bodyLog(logged),
-      env: {},
-    })) as RunningServe;
-    expect(logged.filter((line) => DROPPED.test(line))).toHaveLength(1);
-  });
+  it(
+    'serve：起得來，伺服器日誌的警告指名那一列——沒帶 --live 也一樣',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const logged: string[] = [];
+      running = (await runServe({
+        argv: ['--port', '0', '--patch', await writePatch(BAD)],
+        log: bodyLog(logged),
+        env: {},
+      })) as RunningServe;
+      expect(logged.filter((line) => DROPPED.test(line))).toHaveLength(1);
+    },
+  );
 
   it('CLI：跑得完，標準錯誤的警告指名那一列', async () => {
     const errors: string[] = [];
