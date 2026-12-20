@@ -97,8 +97,6 @@ def check_request_baseline(changed: list[str], body: str) -> None:
         if path.startswith(REQUEST_BASELINE_DIR)
         and path.removeprefix(REQUEST_BASELINE_DIR) not in REQUEST_BASELINE_DOCS
     ]
-    if not touched:
-        return
     text = section(body, REQUEST_BASELINE_HEADING)
     missing = touched if text is None else [name for name in touched if name not in text]
     if not missing:
@@ -114,7 +112,7 @@ def check_request_baseline(changed: list[str], body: str) -> None:
 def changed_files() -> list[str] | None:
     try:
         with open(CHANGED_FILES, encoding='utf-8') as f:
-            return [line.strip() for line in f if line.strip()]
+            return [line.strip() for line in f]
     except FileNotFoundError:
         return None
 

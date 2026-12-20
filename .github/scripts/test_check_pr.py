@@ -34,13 +34,14 @@ class RequestBaselineTest(unittest.TestCase):
     def test_動了基準檔而內文沒有小節就擋(self) -> None:
         check_pr.check_request_baseline([DIR + CASE], body(f'`{CASE}`：工具表多一個工具'))
         self.assertEqual(len(check_pr.errors), 1)
-        self.assertIn('## 基準檔變更', check_pr.errors[0])
+        self.assertIn('內文沒有 ## 基準檔變更 一節', check_pr.errors[0])
         self.assertIn(CASE, check_pr.errors[0])
 
     def test_小節沒點名動到的檔就擋並列出漏的(self) -> None:
         section = f'## 基準檔變更\n\n- `{CASE}`：工具表多一個工具\n'
         check_pr.check_request_baseline([DIR + CASE, DIR + TOOLS], body(section))
         self.assertEqual(len(check_pr.errors), 1)
+        self.assertIn('## 基準檔變更 一節沒點名', check_pr.errors[0])
         self.assertIn(TOOLS, check_pr.errors[0])
         self.assertNotIn(CASE, check_pr.errors[0].split('\n')[0])
 
