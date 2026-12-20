@@ -623,9 +623,9 @@ function replaceInCommand(
 }
 
 const COMMAND_WITHOUT_BODY =
-  'tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來（偏離 2）';
+  'tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來';
 const COMMAND_NOT_FROM_BODY =
-  'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來（偏離 2）';
+  'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來';
 
 const ALLOW: PipelinePreDecision = Object.freeze({ kind: 'allow' });
 const ACCEPT: PipelinePostDecision = Object.freeze({ kind: 'accept' });

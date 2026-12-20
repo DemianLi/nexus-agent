@@ -1710,7 +1710,7 @@ async function loadPluginConfigOnce(
     if (jsExpr !== undefined) {
       throw new PluginConfigError(
         `${jsExpr} 帶了 \`__jsExpr\`：樹上的設定不接受表達式（Loader 會把它 eval 掉，` +
-          '這裡刻意不接，同 cordis.yml 檔頭對 `disabled` 的偏離標註 #104）。',
+          '這裡刻意不接）。',
       );
     }
     bridged.push({

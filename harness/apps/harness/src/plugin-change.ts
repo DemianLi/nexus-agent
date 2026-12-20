@@ -463,7 +463,7 @@ export async function changePlugin(
             return reject(
               `${JSON.stringify(change.id)} 的設定被 --patch 蓋掉了` +
                 `${coveredBy.length > 0 ? `（${coveredBy.join('、')}）` : ''}，` +
-                '寫進紀錄也不會生效，所以沒寫（照 dsh：config-editor/src/index.ts:140-143）。要改就改那個 --patch 檔。',
+                '寫進紀錄也不會生效，所以沒寫。要改就改那個 --patch 檔。',
             );
           }
         }
