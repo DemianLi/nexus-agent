@@ -24,10 +24,10 @@ type：`feat` `fix` `refactor` `perf` `test` `docs` `ci` `chore`，`develop → 
 
 ## PR 內文
 
-- **feature → develop**：照 [`.github/pull_request_template.md`](../.github/pull_request_template.md)，段落標題與欄位名用英文、內文寫中文，用語照 [`GLOSSARY-MAP.md`](../GLOSSARY-MAP.md)。Summary 的圖優先用文字樹或 diff 草圖。第一行 `Refs #N`，不寫 Closes。`gh pr create --body` 不會套模板，要自己照填。Evidence **寫實際跑過的，沒跑過就寫沒跑過**。一般功能 PR 的內文 gate 只查個人絕對路徑（見下一條）與請求基準檔的點名（見下下一條），別的不查，而且改內文不會重跑 CI：被擋後改了內文要推一個 commit 才會重驗；清掉註解裡 dsh 對照的 PR（階段 1，見下面〈對照 dsh〉）例外，內文要附逐句證據，本機跑 `python3 .github/scripts/check_dsh_cleanup.py` 印出要填的列。
+- **feature → develop**：照 [`.github/pull_request_template.md`](../.github/pull_request_template.md)，段落標題與欄位名用英文、內文寫中文，用語照 [`GLOSSARY-MAP.md`](../GLOSSARY-MAP.md)。Summary 的圖優先用文字樹或 diff 草圖。第一行 `Refs #N`，不寫 Closes。`gh pr create --body` 不會套模板，要自己照填。Evidence **寫實際跑過的，沒跑過就寫沒跑過**。一般功能 PR 的內文 gate 只查個人絕對路徑與請求基準檔的點名（見下面〈不寫個人絕對路徑〉〈請求基準檔〉兩條），別的不查，而且改內文不會重跑 CI：被擋後改了內文要推一個 commit 才會重驗；清掉註解裡 dsh 對照的 PR（階段 1，見下面〈對照 dsh〉）例外，內文要附逐句證據，本機跑 `python3 .github/scripts/check_dsh_cleanup.py` 印出要填的列。
 - 開 PR 與每次推更新之前，對 diff 找出變更敘事的註解並刪掉（見〈註解〉），刪掉的列進內文。
 - **不寫個人絕對路徑**：進版控的檔與 PR 內文不寫 `/Users/<名字>/`、`/home/<名字>/`、`/private/tmp/claude-<數字>/`、真的 `/var/folders/…` 暫存根；範例用佔位名。gate 檢查（[`.github/scripts/check_personal_paths.py`](../.github/scripts/check_personal_paths.py)，佔位名清單只在那支裡）。只擋路徑，不擋 `darwin-arm64` 這類平台名。
-- **請求基準檔**：動到 `harness/apps/harness/src/fixtures/request-baseline/` 底下的檔（`README.md` 除外）時，內文要有 `## 基準檔變更` 一節，逐一寫出動到的檔（那個目錄底下的相對路徑）與為什麼變，基準檔才不會悄悄跟著改。gate 檢查（[`.github/scripts/check_pr.py`](../.github/scripts/check_pr.py)），develop → main 不查。
+- **請求基準檔**：動到 `harness/apps/harness/src/fixtures/request-baseline/` 底下的檔（`README.md` 除外）時，內文要有 `## 基準檔變更` 一節，逐一用反引號寫出動到的檔（那個目錄底下的相對路徑，例如 `` `_tools.json` ``）與為什麼變，基準檔才不會悄悄跟著改。gate 查每個動到的檔都在這一節點名（[`.github/scripts/check_pr.py`](../.github/scripts/check_pr.py)），不查原因；develop → main 不查。
 - **develop → main**：內文要有 `## 變更內容` 與 `## 驗證方式`（gate 檢查）；驗證方式同樣只寫實際跑過的。
 
 ## 技術實現標準

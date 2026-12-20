@@ -3,6 +3,8 @@
 標題與內文是外部輸入，一律從環境變數讀取，不經 shell 展開。
 """
 
+from __future__ import annotations
+
 import os
 import re
 import sys
@@ -29,11 +31,9 @@ VAGUE_RE = re.compile(
 MIN_LEN, MAX_LEN = 8, 50
 REQUIRED_SECTIONS = ('## 變更內容', '## 驗證方式')
 
-# 請求基準檔（#2362）：動到的檔要在內文這一節逐一點名，基準檔才不會悄悄跟著改。
 REQUEST_BASELINE_DIR = 'harness/apps/harness/src/fixtures/request-baseline/'
 REQUEST_BASELINE_DOCS = frozenset({'README.md'})
 REQUEST_BASELINE_HEADING = '## 基準檔變更'
-# 異動檔清單：同一個 job 前一步（.github/actions/plan-checks「計算異動檔案」）寫在工作目錄的。
 CHANGED_FILES = 'changed.txt'
 
 errors: list[str] = []
@@ -80,7 +80,6 @@ def check_personal_paths(body: str) -> None:
 
 
 def section(body: str, heading: str) -> str | None:
-    """`heading` 那一行之後、下一個 `#`／`##` 標題之前的字；沒有這一節回 None。"""
     lines = body.splitlines()
     for start, line in enumerate(lines):
         if line.strip() == heading:
@@ -98,13 +97,13 @@ def check_request_baseline(changed: list[str], body: str) -> None:
         and path.removeprefix(REQUEST_BASELINE_DIR) not in REQUEST_BASELINE_DOCS
     ]
     text = section(body, REQUEST_BASELINE_HEADING)
-    missing = touched if text is None else [name for name in touched if name not in text]
+    missing = touched if text is None else [name for name in touched if f'`{name}`' not in text]
     if not missing:
         return
     where = f'內文沒有 {REQUEST_BASELINE_HEADING} 一節' if text is None else f'{REQUEST_BASELINE_HEADING} 一節沒點名'
     fail(
         f'動到請求基準檔，{where}：{"、".join(missing)}',
-        f'在內文加 {REQUEST_BASELINE_HEADING} 一節，逐一寫出動到的檔（{REQUEST_BASELINE_DIR} 底下的相對路徑）與為什麼變；'
+        f'在內文加 {REQUEST_BASELINE_HEADING} 一節，逐一用反引號寫出動到的檔（{REQUEST_BASELINE_DIR} 底下的相對路徑，例如 `_tools.json`）與為什麼變；'
         '規則見 docs/contributing.md〈PR 內文〉。改內文不會重跑 CI，改完要推一個 commit。',
     )
 

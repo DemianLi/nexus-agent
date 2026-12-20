@@ -51,6 +51,11 @@ class RequestBaselineTest(unittest.TestCase):
         check_pr.check_request_baseline([DIR + CASE], text)
         self.assertEqual(len(check_pr.errors), 1)
 
+    def test_點名要整個檔名在反引號裡_較長的檔名不算(self) -> None:
+        section = f'## 基準檔變更\n\n- `x{TOOLS}`：別的檔\n- {TOOLS} 沒括反引號\n'
+        check_pr.check_request_baseline([DIR + TOOLS], body(section))
+        self.assertEqual(len(check_pr.errors), 1)
+
     def test_小節逐一點名就放行(self) -> None:
         section = f'## 基準檔變更\n\n- `{CASE}`：工具表多一個工具\n- `{TOOLS}`：同上\n'
         check_pr.check_request_baseline([DIR + CASE, DIR + TOOLS], body(section))
@@ -63,8 +68,6 @@ class RequestBaselineTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-    """經 main 跑一次：讀 changed.txt 的是 main，base 是 main 時不看。"""
-
     def run_main(self, changed: str | None, text: str, base: str = 'develop') -> subprocess.CompletedProcess[str]:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
