@@ -43,6 +43,7 @@ import { DEFAULT_THREAD_TITLE_MAX_WORDS, threadTitlePlugin } from './thread-titl
 import { threadSearchPlugin } from './thread-search.js';
 import { threadTitleLlmPlugin } from './thread-title-llm.js';
 import { LIVE_MODEL_ID, liveModelConfigSchema } from '@nexus/model';
+import { SERVE_TEST_TIMEOUT_MS } from '../serve-under-test.fixture.js';
 
 const OVERRIDE_PATCH = 'src/settings/settings-override.patch.yml';
 const DISABLED_PATCH = 'src/settings/settings-disabled.patch.yml';
@@ -97,77 +98,85 @@ async function countPersistedEvents(root: string): Promise<number> {
 }
 
 describe('設定覆寫在真的 serve 上生效（#529）', () => {
-  it('標題上限：帶 patch 的那台寫進日誌的標題裁到 6 個位元組，不帶的是完整的第一句話', async () => {
-    // **寫的那一台先收掉再列。** 落盤是排空的（`DEFAULT_PERSISTENCE_WINDOW_MS`），同一台 server
-    // 上跑完一輪就馬上列，機器忙的時候讀到的是還沒寫進去的空標題——量過：單跑綠、整包紅。
-    // 關掉那一台才是「那一輪真的落地了」的判準，同 `serve-session-list.test.ts`。
-    async function write(root: string, args: readonly string[]): Promise<void> {
-      const writer = await start(['--session-log', root, ...args]);
-      await driveTurn(writer, 'alpha');
-      await stop(writer);
-    }
-    async function listedTitle(root: string, args: readonly string[]): Promise<string> {
-      const reader = await start(['--session-log', root, ...args]);
-      const list = await (await serveClient(reader)).listThreads();
-      await stop(reader);
-      if (list.kind !== 'ok') throw new Error('列不出來');
-      return list.result.items[0]?.title ?? '';
-    }
+  it(
+    '標題上限：帶 patch 的那台寫進日誌的標題裁到 6 個位元組，不帶的是完整的第一句話',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      // **寫的那一台先收掉再列。** 落盤是排空的（`DEFAULT_PERSISTENCE_WINDOW_MS`），同一台 server
+      // 上跑完一輪就馬上列，機器忙的時候讀到的是還沒寫進去的空標題——量過：單跑綠、整包紅。
+      // 關掉那一台才是「那一輪真的落地了」的判準，同 `serve-session-list.test.ts`。
+      async function write(root: string, args: readonly string[]): Promise<void> {
+        const writer = await start(['--session-log', root, ...args]);
+        await driveTurn(writer, 'alpha');
+        await stop(writer);
+      }
+      async function listedTitle(root: string, args: readonly string[]): Promise<string> {
+        const reader = await start(['--session-log', root, ...args]);
+        const list = await (await serveClient(reader)).listThreads();
+        await stop(reader);
+        if (list.kind !== 'ok') throw new Error('列不出來');
+        return list.result.items[0]?.title ?? '';
+      }
 
-    // 標題在第一句開跑時就寫進日誌，截的是**寫的那一台**的上限：兩臂各寫各的，只差那份 patch。
-    const bareRoot = await mkdtemp(join(tmpdir(), 'nexus-settings-bare-'));
-    await write(bareRoot, []);
-    const bareTitle = await listedTitle(bareRoot, []);
-    // 前提：預設上限（40 位元組）底下這句話是**完整**的。不然兩臂的差別證不了是 patch 造成的。
-    expect(bareTitle).toBe(PROMPT);
+      // 標題在第一句開跑時就寫進日誌，截的是**寫的那一台**的上限：兩臂各寫各的，只差那份 patch。
+      const bareRoot = await mkdtemp(join(tmpdir(), 'nexus-settings-bare-'));
+      await write(bareRoot, []);
+      const bareTitle = await listedTitle(bareRoot, []);
+      // 前提：預設上限（40 位元組）底下這句話是**完整**的。不然兩臂的差別證不了是 patch 造成的。
+      expect(bareTitle).toBe(PROMPT);
 
-    const patchedRoot = await mkdtemp(join(tmpdir(), 'nexus-settings-patched-'));
-    await write(patchedRoot, ['--patch', OVERRIDE_PATCH]);
-    const patchedTitle = await listedTitle(patchedRoot, ['--patch', OVERRIDE_PATCH]);
-    expect(Buffer.byteLength(patchedTitle, 'utf8')).toBeLessThanOrEqual(6);
-    expect(patchedTitle).not.toBe(bareTitle);
+      const patchedRoot = await mkdtemp(join(tmpdir(), 'nexus-settings-patched-'));
+      await write(patchedRoot, ['--patch', OVERRIDE_PATCH]);
+      const patchedTitle = await listedTitle(patchedRoot, ['--patch', OVERRIDE_PATCH]);
+      expect(Buffer.byteLength(patchedTitle, 'utf8')).toBeLessThanOrEqual(6);
+      expect(patchedTitle).not.toBe(bareTitle);
 
-    // **記下的標題不會被讀的那一台重截**：latest-wins。帶 patch 的那台列不帶 patch
-    // 寫的日誌，拿到的仍是完整的那句。上限只管還沒有標題的舊日誌（當場推的那一支，見 `session-title.ts`）。
-    expect(await listedTitle(bareRoot, ['--patch', OVERRIDE_PATCH])).toBe(PROMPT);
-  });
+      // **記下的標題不會被讀的那一台重截**：latest-wins。帶 patch 的那台列不帶 patch
+      // 寫的日誌，拿到的仍是完整的那句。上限只管還沒有標題的舊日誌（當場推的那一支，見 `session-title.ts`）。
+      expect(await listedTitle(bareRoot, ['--patch', OVERRIDE_PATCH])).toBe(PROMPT);
+    },
+  );
 
-  it('落盤窗口：帶 patch 的那台等 300 毫秒還沒寫，不帶的早就寫完了', async () => {
-    // **這一條量的是時序，不是回傳值**，所以兩臂各要一個乾淨的根：判準是「這個目錄裡有沒有
-    // 事件」。同一個根會讓第一臂寫的東西變成第二臂的假陽性。
-    //
-    // **窗口從第一顆事件開始算，不是從這一輪結束開始算**（協調器的檔頭：第一顆待處理事件開窗、
-    // 後續事件不重置截止時間）。所以安全邊際是 3000 減掉 `driveTurn` 自己花的時間再減 300
-    // ——實測一輪的事件在 50 毫秒內就落盤完畢，邊際約十倍。
-    const bareRoot = await mkdtemp(join(tmpdir(), 'nexus-window-bare-'));
-    //
-    // **兩臂都關掉檢查點**：它在模型請求之前就排空，開著的話帶 patch 那臂一樣早就寫了。
-    const bare = await start(['--session-log', bareRoot, '--patch', CHECKPOINT_OFF_PATCH]);
-    await driveTurn(bare, 'alpha');
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const bareEvents = await countPersistedEvents(bareRoot);
-    await stop(bare);
-    // 前提：預設窗口（10 毫秒）底下這段等待**綽綽有餘**。沒有這一行，下面那句「另一臂是 0」
-    // 可能只是因為根本沒有人在寫。
-    expect(bareEvents).toBeGreaterThan(0);
+  it(
+    '落盤窗口：帶 patch 的那台等 300 毫秒還沒寫，不帶的早就寫完了',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      // **這一條量的是時序，不是回傳值**，所以兩臂各要一個乾淨的根：判準是「這個目錄裡有沒有
+      // 事件」。同一個根會讓第一臂寫的東西變成第二臂的假陽性。
+      //
+      // **窗口從第一顆事件開始算，不是從這一輪結束開始算**（協調器的檔頭：第一顆待處理事件開窗、
+      // 後續事件不重置截止時間）。所以安全邊際是 3000 減掉 `driveTurn` 自己花的時間再減 300
+      // ——實測一輪的事件在 50 毫秒內就落盤完畢，邊際約十倍。
+      const bareRoot = await mkdtemp(join(tmpdir(), 'nexus-window-bare-'));
+      //
+      // **兩臂都關掉檢查點**：它在模型請求之前就排空，開著的話帶 patch 那臂一樣早就寫了。
+      const bare = await start(['--session-log', bareRoot, '--patch', CHECKPOINT_OFF_PATCH]);
+      await driveTurn(bare, 'alpha');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const bareEvents = await countPersistedEvents(bareRoot);
+      await stop(bare);
+      // 前提：預設窗口（10 毫秒）底下這段等待**綽綽有餘**。沒有這一行，下面那句「另一臂是 0」
+      // 可能只是因為根本沒有人在寫。
+      expect(bareEvents).toBeGreaterThan(0);
 
-    const patchedRoot = await mkdtemp(join(tmpdir(), 'nexus-window-patched-'));
-    const patched = await start([
-      '--session-log',
-      patchedRoot,
-      '--patch',
-      CHECKPOINT_OFF_PATCH,
-      '--patch',
-      OVERRIDE_PATCH,
-    ]);
-    await driveTurn(patched, 'alpha');
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const patchedEvents = await countPersistedEvents(patchedRoot);
-    // **讀完才收。** `close()` 會 dispose 每一份協調器，而 dispose 排空——收掉之後再讀，
-    // 兩臂都會是滿的，這條測試就廢了。
-    await stop(patched);
-    expect(patchedEvents).toBe(0);
-  });
+      const patchedRoot = await mkdtemp(join(tmpdir(), 'nexus-window-patched-'));
+      const patched = await start([
+        '--session-log',
+        patchedRoot,
+        '--patch',
+        CHECKPOINT_OFF_PATCH,
+        '--patch',
+        OVERRIDE_PATCH,
+      ]);
+      await driveTurn(patched, 'alpha');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const patchedEvents = await countPersistedEvents(patchedRoot);
+      // **讀完才收。** `close()` 會 dispose 每一份協調器，而 dispose 排空——收掉之後再讀，
+      // 兩臂都會是滿的，這條測試就廢了。
+      await stop(patched);
+      expect(patchedEvents).toBe(0);
+    },
+  );
 
   it('把只講設定的那一列關掉：載入期就失敗，不是一行警告', async () => {
     await expect(start(['--patch', DISABLED_PATCH])).rejects.toThrow(/thread-title/u);

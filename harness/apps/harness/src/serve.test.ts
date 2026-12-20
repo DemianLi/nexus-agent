@@ -25,6 +25,7 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 const OPTIONAL_ARGV = ['--patch', OPTIONAL_ROWS_PATCH] as const;
 import { DEFAULT_PORT, parseServeArgs, runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 /**
  * 進入點。
@@ -169,29 +170,33 @@ describe('serve 的旗標', () => {
 });
 
 describe('起起來之後', () => {
-  it('port 被佔住時說得出原因，而不是行程莫名其妙地死掉', async () => {
-    running = await runServe({
-      argv: ['--port', '0', ...OPTIONAL_ARGV],
-      log: () => undefined,
-      env: {},
-    });
-    const taken = Number(new URL((running as RunningServe).url).port);
-    // 第二台要有自己的 home：同一個 home 在綁 port 之前就被 home 鎖擋下，這一條量的是 port 那一關。
-    const otherHome = await mkdtemp(join(tmpdir(), 'nexus-serve-port-'));
-    try {
-      await expect(
-        runServe({
-          argv: ['--port', String(taken)],
-          log: () => undefined,
-          env: { [HARNESS_HOME_ENV]: otherHome },
-        }),
-      ).rejects.toThrow(/EADDRINUSE|address already in use/);
-    } finally {
-      await rm(otherHome, { recursive: true, force: true });
-    }
-  });
+  it(
+    'port 被佔住時說得出原因，而不是行程莫名其妙地死掉',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      running = await runServe({
+        argv: ['--port', '0', ...OPTIONAL_ARGV],
+        log: () => undefined,
+        env: {},
+      });
+      const taken = Number(new URL((running as RunningServe).url).port);
+      // 第二台要有自己的 home：同一個 home 在綁 port 之前就被 home 鎖擋下，這一條量的是 port 那一關。
+      const otherHome = await mkdtemp(join(tmpdir(), 'nexus-serve-port-'));
+      try {
+        await expect(
+          runServe({
+            argv: ['--port', String(taken)],
+            log: () => undefined,
+            env: { [HARNESS_HOME_ENV]: otherHome },
+          }),
+        ).rejects.toThrow(/EADDRINUSE|address already in use/);
+      } finally {
+        await rm(otherHome, { recursive: true, force: true });
+      }
+    },
+  );
 
-  it('瀏覽器端連得上，而且一路折得出對話', async () => {
+  it('瀏覽器端連得上，而且一路折得出對話', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const lines: string[] = [];
     running = await runServe({
       argv: ['--port', '0', ...OPTIONAL_ARGV],
@@ -237,13 +242,13 @@ describe('gzip 壓縮接上了 serve（#1570）', () => {
     return response.headers.get('content-encoding');
   }
 
-  it('--compression gzip：JSON 回應壓縮再送', async () => {
+  it('--compression gzip：JSON 回應壓縮再送', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     expect(await listEncoding(['--compression', 'gzip', '--compression-threshold', '0'])).toBe(
       'gzip',
     );
   });
 
-  it('不給旗標：不壓', async () => {
+  it('不給旗標：不壓', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     expect(await listEncoding([])).toBeNull();
   });
 });
@@ -255,42 +260,46 @@ describe('gzip 壓縮接上了 serve（#1570）', () => {
  * 「同一條 thread 再送一句、另一條 thread 也送一句都跑得完」那一半。
  */
 describe('serve 上的工具拋錯', () => {
-  it('同一條 thread 再送一句、另一條 thread 也送一句都跑得完，沒有未處理的 rejection', async () => {
-    const unhandled: unknown[] = [];
-    const record = (reason: unknown): void => {
-      unhandled.push(reason);
-    };
-    process.on('unhandledRejection', record);
-    try {
-      running = await runServe({
-        argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', 'src/tool-throw.patch.yml'],
-        log: () => undefined,
-        env: {},
-      });
-      const client = await serveClient(running as RunningServe);
-
-      const converse = async (threadId: string, sentences: readonly string[]) => {
-        const events = await client.openEvents(threadId);
-        let state: ConversationState = emptyConversation();
-        for (const sentence of sentences) {
-          await client.runStart(threadId, sentence);
-          state = await foldTurn(events, state);
-          expect(state.status).toBe('idle');
-        }
-        return state;
+  it(
+    '同一條 thread 再送一句、另一條 thread 也送一句都跑得完，沒有未處理的 rejection',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const unhandled: unknown[] = [];
+      const record = (reason: unknown): void => {
+        unhandled.push(reason);
       };
+      process.on('unhandledRejection', record);
+      try {
+        running = await runServe({
+          argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', 'src/tool-throw.patch.yml'],
+          log: () => undefined,
+          env: {},
+        });
+        const client = await serveClient(running as RunningServe);
 
-      // 腳本第一句就叫那顆一律拋錯的 `echo`；第二句落在腳本的第四輪。
-      await converse('first', ['把這句話回聲一次。', '再說一句。']);
-      // 另一條 thread 有自己的一份假模型，又撞一次拋錯。
-      await converse('second', ['把這句話回聲一次。']);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+        const converse = async (threadId: string, sentences: readonly string[]) => {
+          const events = await client.openEvents(threadId);
+          let state: ConversationState = emptyConversation();
+          for (const sentence of sentences) {
+            await client.runStart(threadId, sentence);
+            state = await foldTurn(events, state);
+            expect(state.status).toBe('idle');
+          }
+          return state;
+        };
 
-      expect(unhandled.map(String)).toEqual([]);
-    } finally {
-      process.off('unhandledRejection', record);
-    }
-  });
+        // 腳本第一句就叫那顆一律拋錯的 `echo`；第二句落在腳本的第四輪。
+        await converse('first', ['把這句話回聲一次。', '再說一句。']);
+        // 另一條 thread 有自己的一份假模型，又撞一次拋錯。
+        await converse('second', ['把這句話回聲一次。']);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        expect(unhandled.map(String)).toEqual([]);
+      } finally {
+        process.off('unhandledRejection', record);
+      }
+    },
+  );
 });
 
 /**
@@ -301,7 +310,7 @@ describe('serve 上的工具拋錯', () => {
  * 紅了而 `slash-wire.test.ts` 還綠著，代表發派面是好的、`serve-run.ts` 沒接上。
  */
 describe('serve 的命令面', () => {
-  it('預設清單起的 server 上，瀏覽器打得到 /plan', async () => {
+  it('預設清單起的 server 上，瀏覽器打得到 /plan', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     running = await runServe({
       argv: ['--port', '0', ...OPTIONAL_ARGV],
       log: () => undefined,
@@ -323,54 +332,62 @@ describe('serve 的命令面', () => {
     });
   });
 
-  it('**每條 thread 各有各的目標**——`/goal` 在真的 serve 上找得到自己那一份', async () => {
-    // 這一條同時是 `/goal` 那個「一份 registry 只接一份日誌」假設的實地驗收：
-    // `serve-run.ts` 每個 thread 呼叫一次 `createCliAgent`，所以各自一份 registry 一份日誌。
-    // 假設破掉的話這裡不會靜靜串台，會直接收到 `goalAmbiguousMessage` 那句錯誤。
-    //
-    // **續行關掉**：開著的話 `/goal 把測試修綠` 之後 alpha 自己會開一輪，第三次問 alpha 撞上就回「正在跑」。
-    // 開著的話這條是賭第二、三次請求搶在那一輪的耐久檢查點（`flush()`）寫完之前，第三次之前多等 80ms 就紅。
-    // 這一條驗的是目標各自一份，續行有下面兩條專門的測試。
-    running = await runServe({
-      argv: ['--port', '0', ...OPTIONAL_ARGV, '--no-goal-driver'],
-      log: () => undefined,
-      env: {},
-    });
-    const started = running as RunningServe;
-    const client = await serveClient(started);
-    await client.openEvents('alpha');
-    await client.openEvents('beta');
+  it(
+    '**每條 thread 各有各的目標**——`/goal` 在真的 serve 上找得到自己那一份',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      // 這一條同時是 `/goal` 那個「一份 registry 只接一份日誌」假設的實地驗收：
+      // `serve-run.ts` 每個 thread 呼叫一次 `createCliAgent`，所以各自一份 registry 一份日誌。
+      // 假設破掉的話這裡不會靜靜串台，會直接收到 `goalAmbiguousMessage` 那句錯誤。
+      //
+      // **續行關掉**：開著的話 `/goal 把測試修綠` 之後 alpha 自己會開一輪，第三次問 alpha 撞上就回「正在跑」。
+      // 開著的話這條是賭第二、三次請求搶在那一輪的耐久檢查點（`flush()`）寫完之前，第三次之前多等 80ms 就紅。
+      // 這一條驗的是目標各自一份，續行有下面兩條專門的測試。
+      running = await runServe({
+        argv: ['--port', '0', ...OPTIONAL_ARGV, '--no-goal-driver'],
+        log: () => undefined,
+        env: {},
+      });
+      const started = running as RunningServe;
+      const client = await serveClient(started);
+      await client.openEvents('alpha');
+      await client.openEvents('beta');
 
-    const created = await client.slashRun('alpha', `/${GOAL_COMMAND_NAME} 把測試修綠`);
-    if (created.kind !== 'success') throw new Error(JSON.stringify(created));
-    expect(created.text).toContain('目標建好了');
-    expect(created.text).toContain('目標：把測試修綠');
+      const created = await client.slashRun('alpha', `/${GOAL_COMMAND_NAME} 把測試修綠`);
+      if (created.kind !== 'success') throw new Error(JSON.stringify(created));
+      expect(created.text).toContain('目標建好了');
+      expect(created.text).toContain('目標：把測試修綠');
 
-    // beta 看不到 alpha 的目標。
-    const other = await client.slashRun('beta', `/${GOAL_COMMAND_NAME}`);
-    if (other.kind !== 'success') throw new Error(JSON.stringify(other));
-    expect(other.text).toBe(GOAL_NONE_MESSAGE);
+      // beta 看不到 alpha 的目標。
+      const other = await client.slashRun('beta', `/${GOAL_COMMAND_NAME}`);
+      if (other.kind !== 'success') throw new Error(JSON.stringify(other));
+      expect(other.text).toBe(GOAL_NONE_MESSAGE);
 
-    // 而 alpha 自己再問一次還在。
-    const again = await client.slashRun('alpha', `/${GOAL_COMMAND_NAME}`);
-    if (again.kind !== 'success') throw new Error(JSON.stringify(again));
-    expect(again.text).toContain('目標：把測試修綠');
-  });
+      // 而 alpha 自己再問一次還在。
+      const again = await client.slashRun('alpha', `/${GOAL_COMMAND_NAME}`);
+      if (again.kind !== 'success') throw new Error(JSON.stringify(again));
+      expect(again.text).toContain('目標：把測試修綠');
+    },
+  );
 
-  it('**沒先訂事件流就打 `/goal` 也接得上**——服務是 lazy 的，不依賴任何接線步驟', async () => {
-    // 服務在第一次被問到時才建，建的時候就讀 `log.events` 重播，所以「先發派」與「先 `openEvents`」是同一條路。
-    running = await runServe({
-      argv: ['--port', '0', ...OPTIONAL_ARGV],
-      log: () => undefined,
-      env: {},
-    });
-    const started = running as RunningServe;
-    const client = await serveClient(started);
+  it(
+    '**沒先訂事件流就打 `/goal` 也接得上**——服務是 lazy 的，不依賴任何接線步驟',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      // 服務在第一次被問到時才建，建的時候就讀 `log.events` 重播，所以「先發派」與「先 `openEvents`」是同一條路。
+      running = await runServe({
+        argv: ['--port', '0', ...OPTIONAL_ARGV],
+        log: () => undefined,
+        env: {},
+      });
+      const started = running as RunningServe;
+      const client = await serveClient(started);
 
-    const created = await client.slashRun('gamma', `/${GOAL_COMMAND_NAME} 把測試修綠`);
-    if (created.kind !== 'success') throw new Error(JSON.stringify(created));
-    expect(created.text).toContain('目標建好了');
-  });
+      const created = await client.slashRun('gamma', `/${GOAL_COMMAND_NAME} 把測試修綠`);
+      if (created.kind !== 'success') throw new Error(JSON.stringify(created));
+      expect(created.text).toContain('目標建好了');
+    },
+  );
 });
 
 /**
@@ -405,7 +422,7 @@ describe('/goal 之後的續行', () => {
     expect(JSON.stringify(state.entries)).toContain('回聲：');
   }, 15000);
 
-  it('--no-goal-driver：打 /goal 之後一輪都不排', async () => {
+  it('--no-goal-driver：打 /goal 之後一輪都不排', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     running = await runServe({
       argv: ['--port', '0', ...OPTIONAL_ARGV, '--no-goal-driver'],
       log: () => undefined,
@@ -432,83 +449,91 @@ describe('/goal 之後的續行', () => {
  * 它紅了而 `cli.test.ts` 的「CLI 的核准政策」還綠著，代表關錯了入口。
  */
 describe('核准那份清單', () => {
-  it('docs/operations.md 寫的那道指令真的停得下來，也接得回去', async () => {
-    running = await runServe({
-      // **fixture 是從 `docs/operations.md` 讀進來的，不是抄的**——文件教人跑的那道
-      // 指令改了路徑，這一條會當場紅。預設清單不觸發
-      // 任何中斷，少了它「核准工具」那半句在瀏覽器裡跑不出來。
-      argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', documentedFixture()],
-      log: () => undefined,
-      env: {},
-    });
-    const started = running as RunningServe;
-    const client = await serveClient(started);
-    const events = await client.openEvents('gated');
-    await client.runStart('gated', '把這句話回聲一次。');
+  it(
+    'docs/operations.md 寫的那道指令真的停得下來，也接得回去',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      running = await runServe({
+        // **fixture 是從 `docs/operations.md` 讀進來的，不是抄的**——文件教人跑的那道
+        // 指令改了路徑，這一條會當場紅。預設清單不觸發
+        // 任何中斷，少了它「核准工具」那半句在瀏覽器裡跑不出來。
+        argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', documentedFixture()],
+        log: () => undefined,
+        env: {},
+      });
+      const started = running as RunningServe;
+      const client = await serveClient(started);
+      const events = await client.openEvents('gated');
+      await client.runStart('gated', '把這句話回聲一次。');
 
-    let state: ConversationState = emptyConversation();
-    const drainUntil = async (done: (current: ConversationState) => boolean) => {
-      while (!done(state)) {
-        const next = await events.next();
-        if (next.done === true) {
-          break;
+      let state: ConversationState = emptyConversation();
+      const drainUntil = async (done: (current: ConversationState) => boolean) => {
+        while (!done(state)) {
+          const next = await events.next();
+          if (next.done === true) {
+            break;
+          }
+          state = reduceConversation(state, next.value);
         }
+      };
+
+      await drainUntil((current) => current.status === 'awaiting-input');
+      const pending = approvalAt(state.pendings);
+      expect(pending.actions.map((action) => action.name)).toEqual(['echo']);
+      expect(pending.allowedDecisions).toEqual(['approve', 'reject']);
+      // 停住的時候工具還沒跑——不然這條驗的只是「畫面上有張卡片」。卡本身是有的：`tool/call`
+      // 在核准之前就記，pump 照它開卡；還沒跑的樣子是執行中、沒有結果文字。
+      expect(
+        state.entries
+          .filter((entry) => entry.kind === 'tool')
+          .map((entry) => (entry.kind === 'tool' ? [entry.name, entry.status, entry.text] : [])),
+      ).toEqual([['echo', 'running', undefined]]);
+
+      state = appendDecision(state, pending.interruptId, 'approve');
+      await client.inputRespond('gated', {
+        namespace: [...pending.namespace],
+        interrupt_id: pending.interruptId,
+        response: uniformDecisions(pending, 'approve'),
+      });
+
+      // 核准之後 echo 真的跑了。**不能只等 idle**：中斷那一輪自己也發 completed。
+      await drainUntil((current) =>
+        current.entries.some((entry) => entry.kind === 'tool' && entry.status === 'done'),
+      );
+      expect(
+        state.entries
+          .filter((entry) => entry.kind === 'tool')
+          .map((entry) => (entry.kind === 'tool' ? [entry.name, entry.status] : [])),
+      ).toEqual([['echo', 'done']]);
+    },
+  );
+
+  it(
+    'serve 的每條對話都掛了插話：停在核准點時送的插話進 next-step（#710）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      running = await runServe({
+        argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', documentedFixture()],
+        log: () => undefined,
+        env: {},
+      });
+      const client = await serveClient(running as RunningServe);
+      const events = await client.openEvents('steer');
+      await client.runStart('steer', '把這句話回聲一次。');
+      let state = await foldTurn(events);
+      expect(state.status).toBe('awaiting-input');
+
+      expect((await client.runStart('steer', '回聲完順便說聲好', { mode: 'steer' })).type).toBe(
+        'success',
+      );
+      // 沒掛的話它退成排隊，落在 `inbox`：兩個都等，才分得出是哪一條。
+      while (state.inboxNextStep.length === 0 && state.inbox.length === 0) {
+        const next = await events.next();
+        if (next.done === true) throw new Error('下行斷了');
         state = reduceConversation(state, next.value);
       }
-    };
-
-    await drainUntil((current) => current.status === 'awaiting-input');
-    const pending = approvalAt(state.pendings);
-    expect(pending.actions.map((action) => action.name)).toEqual(['echo']);
-    expect(pending.allowedDecisions).toEqual(['approve', 'reject']);
-    // 停住的時候工具還沒跑——不然這條驗的只是「畫面上有張卡片」。卡本身是有的：`tool/call`
-    // 在核准之前就記，pump 照它開卡；還沒跑的樣子是執行中、沒有結果文字。
-    expect(
-      state.entries
-        .filter((entry) => entry.kind === 'tool')
-        .map((entry) => (entry.kind === 'tool' ? [entry.name, entry.status, entry.text] : [])),
-    ).toEqual([['echo', 'running', undefined]]);
-
-    state = appendDecision(state, pending.interruptId, 'approve');
-    await client.inputRespond('gated', {
-      namespace: [...pending.namespace],
-      interrupt_id: pending.interruptId,
-      response: uniformDecisions(pending, 'approve'),
-    });
-
-    // 核准之後 echo 真的跑了。**不能只等 idle**：中斷那一輪自己也發 completed。
-    await drainUntil((current) =>
-      current.entries.some((entry) => entry.kind === 'tool' && entry.status === 'done'),
-    );
-    expect(
-      state.entries
-        .filter((entry) => entry.kind === 'tool')
-        .map((entry) => (entry.kind === 'tool' ? [entry.name, entry.status] : [])),
-    ).toEqual([['echo', 'done']]);
-  });
-
-  it('serve 的每條對話都掛了插話：停在核准點時送的插話進 next-step（#710）', async () => {
-    running = await runServe({
-      argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', documentedFixture()],
-      log: () => undefined,
-      env: {},
-    });
-    const client = await serveClient(running as RunningServe);
-    const events = await client.openEvents('steer');
-    await client.runStart('steer', '把這句話回聲一次。');
-    let state = await foldTurn(events);
-    expect(state.status).toBe('awaiting-input');
-
-    expect((await client.runStart('steer', '回聲完順便說聲好', { mode: 'steer' })).type).toBe(
-      'success',
-    );
-    // 沒掛的話它退成排隊，落在 `inbox`：兩個都等，才分得出是哪一條。
-    while (state.inboxNextStep.length === 0 && state.inbox.length === 0) {
-      const next = await events.next();
-      if (next.done === true) throw new Error('下行斷了');
-      state = reduceConversation(state, next.value);
-    }
-    expect(state.inboxNextStep.map((item) => item.text)).toEqual(['回聲完順便說聲好']);
-    expect(state.inbox).toEqual([]);
-  });
+      expect(state.inboxNextStep.map((item) => item.text)).toEqual(['回聲完順便說聲好']);
+      expect(state.inbox).toEqual([]);
+    },
+  );
 });

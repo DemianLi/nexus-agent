@@ -1070,7 +1070,7 @@ class SandboxSpawner(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑內容搜尋')
         name = re.search(r"-t '([^']+)'", step['run']).group(1)
         source = (ROOT / 'harness/apps/harness/src/serve-thread-search.test.ts').read_text(encoding='utf-8')
-        titles = re.findall(r"^\s*it\('([^']*)'", source, re.MULTILINE)
+        titles = re.findall(r"^\s*it\(\s*'([^']*)'", source, re.MULTILINE)
         matched = [title for title in titles if name in title]
         self.assertEqual(len(matched), 1, matched)
 

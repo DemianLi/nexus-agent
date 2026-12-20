@@ -21,6 +21,7 @@ import type { SessionLogLink } from './composition-session-store.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { runServe } from './serve-run.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 
 const entry = (value: PreToolListener) => ({ value, origin: { name: 'x', id: 'x' } as never });
@@ -210,7 +211,7 @@ describe('只有 native 會要組合行程的核准連線', () => {
   it.each([
     { loop: 'langgraph', opened: 0 },
     { loop: 'native', opened: 1 },
-  ])('$loop：要了 $opened 次', async ({ loop, opened }) => {
+  ])('$loop：要了 $opened 次', { timeout: SERVE_TEST_TIMEOUT_MS }, async ({ loop, opened }) => {
     const dir = await mkdtemp(join(tmpdir(), 'nca-'));
     const approval = vi.fn(() => fakeLink(allowing).link);
     const running = await runServe({

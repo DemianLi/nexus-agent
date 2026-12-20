@@ -36,6 +36,7 @@ import {
   StartupError,
   startupWarning,
 } from './startup-audit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const temporary: string[] = [];
 let running: RunningServe | undefined;
@@ -116,7 +117,7 @@ describe('必掛的列掉了：兩個入口都起不來', () => {
     expect(existsSync(join(env[HARNESS_HOME_ENV] ?? '', BROWSER_SESSION_SECRET_FILE))).toBe(false);
   });
 
-  it('對照：只有 todo 壞，兩個入口都起得來', async () => {
+  it('對照：只有 todo 壞，兩個入口都起得來', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const env = homeWith(BAD_TODO);
     expect((await cli(env)).error).toBeUndefined();
     running = await runServe({ argv: ['--port', '0'], log: () => undefined, env });
@@ -146,7 +147,7 @@ describe('goal-round-cap 寫壞：兩個入口都起不來；關掉照常起來'
     },
   );
 
-  it('對照：disabled: true，兩個入口都起得來', async () => {
+  it('對照：disabled: true，兩個入口都起得來', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const env = homeWith('- id: goal-round-cap\n  disabled: true\n');
     expect((await cli(env)).error).toBeUndefined();
     running = await runServe({ argv: ['--port', '0'], log: () => undefined, env });
@@ -174,7 +175,7 @@ describe('turn-timeout 寫壞：兩個入口都起不來；關掉照常起來', 
     },
   );
 
-  it('對照：disabled: true，兩個入口都起得來', async () => {
+  it('對照：disabled: true，兩個入口都起得來', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const env = homeWith('- id: turn-timeout\n  disabled: true\n');
     expect((await cli(env)).error).toBeUndefined();
     running = await runServe({ argv: ['--port', '0'], log: () => undefined, env });
@@ -217,13 +218,17 @@ describe('system-prompt 的前後綴寫壞：兩個入口都在起動時起不�
     },
   );
 
-  it('對照：前後綴引用的是登記過的 {{model}}、{{cwd}}，兩個入口都起得來', async () => {
-    const env = homeWith(
-      "- id: system-prompt\n  config:\n    personaPrefix: '你是 {{model}}，在 {{cwd}}。'\n",
-    );
-    expect((await cli(env)).error).toBeUndefined();
-    running = await runServe({ argv: ['--port', '0'], log: () => undefined, env });
-  });
+  it(
+    '對照：前後綴引用的是登記過的 {{model}}、{{cwd}}，兩個入口都起得來',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const env = homeWith(
+        "- id: system-prompt\n  config:\n    personaPrefix: '你是 {{model}}，在 {{cwd}}。'\n",
+      );
+      expect((await cli(env)).error).toBeUndefined();
+      running = await runServe({ argv: ['--port', '0'], log: () => undefined, env });
+    },
+  );
 });
 
 /**
@@ -336,27 +341,31 @@ describe('沒有設定格式卻寫了 config：照樣掛，警告講那份設定
   const EXTRA = '- id: session-checkpoint-policy\n  config:\n    anything: 1\n';
   const LINE = '  session-checkpoint-policy（@nexus/core/session-checkpoint-policy）';
 
-  it('CLI 與 serve 都起得來，同一段警告指名它；那一列照樣掛著（耐久檢查點照樣在）', async () => {
-    const env = homeWith(EXTRA);
-    const fromCli = await cli(env);
-    expect(fromCli.error).toBeUndefined();
-    expect(fromCli.errors).toEqual([
-      '警告：1 列寫的 config 沒有作用——那顆 plugin 沒有設定格式，那一列照樣掛：',
-      LINE,
-    ]);
+  it(
+    'CLI 與 serve 都起得來，同一段警告指名它；那一列照樣掛著（耐久檢查點照樣在）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const env = homeWith(EXTRA);
+      const fromCli = await cli(env);
+      expect(fromCli.error).toBeUndefined();
+      expect(fromCli.errors).toEqual([
+        '警告：1 列寫的 config 沒有作用——那顆 plugin 沒有設定格式，那一列照樣掛：',
+        LINE,
+      ]);
 
-    const logged: string[] = [];
-    running = await runServe({ argv: ['--port', '0'], log: bodyLog(logged), env });
-    expect(logged).toContain(LINE);
+      const logged: string[] = [];
+      running = await runServe({ argv: ['--port', '0'], log: bodyLog(logged), env });
+      expect(logged).toContain(LINE);
 
-    const { plugins } = await loadDefaultPlugins({ env });
-    const { registry, dispose } = await loadPlugins(
-      withSystemPromptVariables(plugins),
-      createRegistry({ adaptTool: toLangChainTool }),
-    );
-    await dispose();
-    expect(registry.disabledEntries.has('session-checkpoint-policy')).toBe(false);
-  });
+      const { plugins } = await loadDefaultPlugins({ env });
+      const { registry, dispose } = await loadPlugins(
+        withSystemPromptVariables(plugins),
+        createRegistry({ adaptTool: toLangChainTool }),
+      );
+      await dispose();
+      expect(registry.disabledEntries.has('session-checkpoint-policy')).toBe(false);
+    },
+  );
 });
 
 describe('判定的幾支函式', () => {
@@ -481,35 +490,43 @@ describe('serve：組裝時掉了的列', () => {
 
   const COUNTED = /^ {2}counted（file:[^）]+\/counted\.ts）掛上時失敗：.*故意在 apply 裡壞掉/u;
 
-  it('試組時 `apply` 拋錯：起得來、警告只印一次，之後兩條對話都不再跑它的 `apply`', async () => {
-    const { env, witness } = homeWithCountingModule(1);
-    const lines = await serveTwoThreads(env);
-    expect(lines.filter((line) => COUNTED.test(line))).toHaveLength(1);
-    expect(lines).toContain('警告：1 列沒有掛上，其餘照樣起來：');
-    expect(lines.filter((line) => line.startsWith('[組裝]'))).toEqual([]);
-    expect(readFileSync(witness, 'utf8')).toBe('x');
-    const listed = lines.find((line) => line.startsWith('plugin：'));
-    expect(listed).not.toMatch(/[：、]counted(、|$)/u);
-  });
+  it(
+    '試組時 `apply` 拋錯：起得來、警告只印一次，之後兩條對話都不再跑它的 `apply`',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { env, witness } = homeWithCountingModule(1);
+      const lines = await serveTwoThreads(env);
+      expect(lines.filter((line) => COUNTED.test(line))).toHaveLength(1);
+      expect(lines).toContain('警告：1 列沒有掛上，其餘照樣起來：');
+      expect(lines.filter((line) => line.startsWith('[組裝]'))).toEqual([]);
+      expect(readFileSync(witness, 'utf8')).toBe('x');
+      const listed = lines.find((line) => line.startsWith('plugin：'));
+      expect(listed).not.toMatch(/[：、]counted(、|$)/u);
+    },
+  );
 
   /**
    * **啟動時沒掉、某一條對話組裝時才掉的列**：同一套規則只作用在那一條——那條對話照樣建得起來、伺服器日誌記一筆。
    * 對照組是上一條：試組就掉的列，對話組裝時一筆都不記。
    */
-  it('試組時沒掉、對話組裝時才掉：那一條照樣建得起來，伺服器日誌逐條記一筆', async () => {
-    const { env, witness } = homeWithCountingModule(2);
-    const raw: string[] = [];
-    const lines = await serveTwoThreads(env, raw);
-    expect(lines.filter((line) => line.startsWith('警告：'))).toEqual([]);
-    // 等級：部署方把門檻調到 warn 時，這一行不能掉（#1534 驗收 1）。
-    expect(levelsOf(raw, '[組裝] thread')).toEqual(['W', 'W']);
-    const perThread = lines.filter((line) => line.startsWith('[組裝]'));
-    expect(perThread).toHaveLength(2);
-    expect(perThread[0]).toMatch(
-      /^\[組裝\] thread "a" 這一條沒掛上：counted（file:[^）]+\/counted\.ts）掛上時失敗：/u,
-    );
-    expect(readFileSync(witness, 'utf8')).toBe('xxx');
-  });
+  it(
+    '試組時沒掉、對話組裝時才掉：那一條照樣建得起來，伺服器日誌逐條記一筆',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { env, witness } = homeWithCountingModule(2);
+      const raw: string[] = [];
+      const lines = await serveTwoThreads(env, raw);
+      expect(lines.filter((line) => line.startsWith('警告：'))).toEqual([]);
+      // 等級：部署方把門檻調到 warn 時，這一行不能掉（#1534 驗收 1）。
+      expect(levelsOf(raw, '[組裝] thread')).toEqual(['W', 'W']);
+      const perThread = lines.filter((line) => line.startsWith('[組裝]'));
+      expect(perThread).toHaveLength(2);
+      expect(perThread[0]).toMatch(
+        /^\[組裝\] thread "a" 這一條沒掛上：counted（file:[^）]+\/counted\.ts）掛上時失敗：/u,
+      );
+      expect(readFileSync(witness, 'utf8')).toBe('xxx');
+    },
+  );
 });
 
 describe('formatActivationError（#1560 N0053）', () => {
@@ -571,7 +588,7 @@ describe('session-reference 寫壞：兩個入口都起不來；關不掉', () =
     expect((fromCli.error as Error).message).toContain('關不掉');
   });
 
-  it('對照：改成合法的值，兩個入口都起得來', async () => {
+  it('對照：改成合法的值，兩個入口都起得來', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const env = homeWith(
       '- id: session-reference\n  config:\n    maxReferences: 2\n    candidateLimit: 5\n    referenceContextFraction: 0.3\n',
     );

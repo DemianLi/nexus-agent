@@ -32,6 +32,7 @@ import type { RunningServe } from './serve-run.js';
 import { findSession, sessionEvents } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { THREAD_ORGANIZATION_FILE } from './thread-organization.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const probePatch = fileURLToPath(new URL('./home-lock-probe.patch.yml', import.meta.url));
 const { tempDir } = useTempDirs();
@@ -146,17 +147,21 @@ async function say(server: RunningServe, threadId: string): Promise<void> {
 }
 
 describe('同一個 home 起兩台 serve', () => {
-  it('第二台丟 HomeInUseError，訊息講出 home、鎖檔、lsof', async () => {
-    const { dir, env } = newHome();
-    await start(env);
+  it(
+    '第二台丟 HomeInUseError，訊息講出 home、鎖檔、lsof',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { dir, env } = newHome();
+      await start(env);
 
-    const second = start(env);
-    await expect(second).rejects.toThrow(HomeInUseError);
-    const lockPath = join(dir, HOME_LOCK_FILE_NAME);
-    await expect(second).rejects.toThrow(dir);
-    await expect(second).rejects.toThrow(`lsof ${lockPath}`);
-    await expect(second).rejects.toThrow(HARNESS_HOME_ENV);
-  });
+      const second = start(env);
+      await expect(second).rejects.toThrow(HomeInUseError);
+      const lockPath = join(dir, HOME_LOCK_FILE_NAME);
+      await expect(second).rejects.toThrow(dir);
+      await expect(second).rejects.toThrow(`lsof ${lockPath}`);
+      await expect(second).rejects.toThrow(HARNESS_HOME_ENV);
+    },
+  );
 
   it('第二台被拒之後，home 底下一個位元組、一個 mtime 都沒動（釘選與插件快照都在）', async () => {
     const { dir, env } = newHome();
@@ -193,41 +198,53 @@ describe('同一個 home 起兩台 serve', () => {
     expect(tree(dir)).toEqual(settled);
   }, 60000);
 
-  it('第二台被拒之前，連變更紀錄都沒建（鎖排在 prepareJournal 之前）', async () => {
-    const { dir, env } = newHome();
-    await start(env);
-    // 沒有紀錄檔的狀態：沒擋住的第二台會在 prepareJournal 建一個空的。
-    const journal = join(dir, PLUGIN_JOURNAL_FILE_NAME);
-    rmSync(journal, { force: true });
+  it(
+    '第二台被拒之前，連變更紀錄都沒建（鎖排在 prepareJournal 之前）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { dir, env } = newHome();
+      await start(env);
+      // 沒有紀錄檔的狀態：沒擋住的第二台會在 prepareJournal 建一個空的。
+      const journal = join(dir, PLUGIN_JOURNAL_FILE_NAME);
+      rmSync(journal, { force: true });
 
-    await expect(start(env)).rejects.toThrow(HomeInUseError);
+      await expect(start(env)).rejects.toThrow(HomeInUseError);
 
-    expect(existsSync(journal)).toBe(false);
-  });
+      expect(existsSync(journal)).toBe(false);
+    },
+  );
 
-  it('第一台 close() 之後，同一個 home 第二台起得來', async () => {
-    const { env } = newHome();
-    const first = await start(env);
-    await first.close();
-    servers.length = 0;
+  it(
+    '第一台 close() 之後，同一個 home 第二台起得來',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { env } = newHome();
+      const first = await start(env);
+      await first.close();
+      servers.length = 0;
 
-    const second = await start(env);
-    await say(second, 'a');
-  });
+      const second = await start(env);
+      await say(second, 'a');
+    },
+  );
 
-  it('第一台在拿鎖之後起不來，也放鎖：修好之後同一個行程裡再起一台，起得來', async () => {
-    const { dir, env } = newHome();
-    // 權限過寬的整理檔：`ThreadOrganization.open` 拒絕，發生在拿鎖之後、綁 port 之前。
-    const organization = join(dir, THREAD_ORGANIZATION_FILE);
-    writeFileSync(organization, '{"version":1,"pinnedThreadIds":[],"archivedThreadIds":[]}');
-    chmodSync(organization, 0o644);
-    await expect(start(env)).rejects.toThrow(/其他使用者讀得到/u);
+  it(
+    '第一台在拿鎖之後起不來，也放鎖：修好之後同一個行程裡再起一台，起得來',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { dir, env } = newHome();
+      // 權限過寬的整理檔：`ThreadOrganization.open` 拒絕，發生在拿鎖之後、綁 port 之前。
+      const organization = join(dir, THREAD_ORGANIZATION_FILE);
+      writeFileSync(organization, '{"version":1,"pinnedThreadIds":[],"archivedThreadIds":[]}');
+      chmodSync(organization, 0o644);
+      await expect(start(env)).rejects.toThrow(/其他使用者讀得到/u);
 
-    chmodSync(organization, 0o600);
-    await say(await start(env), 'a');
-  });
+      chmodSync(organization, 0o600);
+      await say(await start(env), 'a');
+    },
+  );
 
-  it('不同的 home 互不影響', async () => {
+  it('不同的 home 互不影響', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     await start(newHome().env);
     await start(newHome().env);
   });
@@ -273,12 +290,16 @@ describe('放鎖是 close() 的最後一步', () => {
 });
 
 describe('一次性的 CLI 與 plugin-change 不被 serve 的鎖擋', () => {
-  it('serve 跑著時，同一個 home 的 plugin-change 照常寫進變更紀錄', async () => {
-    const { env } = newHome();
-    await start(env);
-    const result = await changePlugin({ op: 'disable', id: 'todo' }, { env });
-    expect(result).toMatchObject({ outcome: 'recorded' });
-  });
+  it(
+    'serve 跑著時，同一個 home 的 plugin-change 照常寫進變更紀錄',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { env } = newHome();
+      await start(env);
+      const result = await changePlugin({ op: 'disable', id: 'todo' }, { env });
+      expect(result).toMatchObject({ outcome: 'recorded' });
+    },
+  );
 });
 
 describe('平台拿不到 flock 與其他錯誤分得開', () => {
@@ -286,17 +307,21 @@ describe('平台拿不到 flock 與其他錯誤分得開', () => {
     throw Object.assign(new Error(`boom ${code}`), { code });
   };
 
-  it('ERR_FLOCK_UNAVAILABLE：照常起來，伺服器日誌講一行；第二台也不被擋', async () => {
-    const { env } = newHome();
-    const lines: string[] = [];
-    await start(env, { lines, homeLock: failing('ERR_FLOCK_UNAVAILABLE') });
-    const notice = lines.filter((line) => line.includes('[home 鎖]'));
-    expect(notice).toHaveLength(1);
-    expect(notice[0]).toContain('不擋第二個 serve');
-    expect(notice[0]).toContain('boom ERR_FLOCK_UNAVAILABLE');
+  it(
+    'ERR_FLOCK_UNAVAILABLE：照常起來，伺服器日誌講一行；第二台也不被擋',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { env } = newHome();
+      const lines: string[] = [];
+      await start(env, { lines, homeLock: failing('ERR_FLOCK_UNAVAILABLE') });
+      const notice = lines.filter((line) => line.includes('[home 鎖]'));
+      expect(notice).toHaveLength(1);
+      expect(notice[0]).toContain('不擋第二個 serve');
+      expect(notice[0]).toContain('boom ERR_FLOCK_UNAVAILABLE');
 
-    await start(env, { homeLock: failing('ERR_FLOCK_UNAVAILABLE') });
-  });
+      await start(env, { homeLock: failing('ERR_FLOCK_UNAVAILABLE') });
+    },
+  );
 
   it('EACCES：serve 起不來，錯誤原樣，不是 HomeInUseError，也不吞成「退到不鎖」', async () => {
     const { env } = newHome();

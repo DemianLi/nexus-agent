@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveProcessModel } from './process-launcher.js';
 import { processModelPatch, StepLaps } from './serve-under-test.fixture.js';
@@ -70,4 +70,26 @@ describe('processModelPatch：照產品讀設定列的方式解', () => {
       expect(model).not.toHaveProperty('composition');
     },
   );
+});
+
+describe('SERVE_TEST_TIMEOUT_MS：照這一輪的行程模型給時限', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  async function timeoutUnder(model: string | undefined): Promise<number | undefined> {
+    vi.stubEnv('NEXUS_E2E_PROCESS_MODEL', model);
+    vi.resetModules();
+    const fixture = await import('./serve-under-test.fixture.js');
+    return fixture.SERVE_TEST_TIMEOUT_MS;
+  }
+
+  it('single 底下是 15000 ms', async () => {
+    expect(await timeoutUnder(undefined)).toBe(15_000);
+  });
+
+  it('per-thread 底下是 undefined，交回 --testTimeout', async () => {
+    expect(await timeoutUnder('per-thread')).toBeUndefined();
+  });
 });

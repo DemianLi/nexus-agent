@@ -33,6 +33,18 @@ export const PROCESS_MODEL_UNDER_TEST: 'single' | 'per-thread' =
 export const COMPOSITION_UNDER_TEST =
   PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.env.NEXUS_E2E_COMPOSITION === '1';
 
+/**
+ * 在 `it` 裡起 serve 的測試逐支帶的時限：vitest 預設 5000 ms 在慢的 CI runner 上不夠它們起完 serve、跑完。
+ *
+ * 15 s 從 CI 量到的耗時推算（#4249）：吃預設時限、起過 serve 的測試，`post-merge.yml` 三輪（50586827031、50586840325、
+ * 50588871975）裡最慢的一支 3445 ms；撞逾時那幾輪整台 runner 慢約 3.35 倍（48996107157 的 `test-harness (3/4)` tests 1205 s，
+ * 同一片在上面三輪最快 360 s），3445 × 3.35 ≈ 11.5 s，進位到 15 s。
+ *
+ * per-thread 底下是 `undefined`，交回 `ci.yml` per-thread 那幾步的 `--testTimeout`（30–90 s）；給數字會蓋過它、縮回 15 s。
+ */
+export const SERVE_TEST_TIMEOUT_MS: number | undefined =
+  PROCESS_MODEL_UNDER_TEST === 'per-thread' ? undefined : 15_000;
+
 /** per-thread 底下 fixture 自己那一層 `--patch`（切 `process-model`）放在這個前綴的暫存目錄；日誌裡提到它的行是 fixture 的，不是產品的。 */
 export const FIXTURE_PATCH_DIR_PREFIX = 'nexus-serve-under-test-';
 

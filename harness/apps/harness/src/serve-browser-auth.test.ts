@@ -24,7 +24,11 @@ import {
 import { listenHttp } from './fake-openai.testkit.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { bodyLog, rawRequest } from './fixtures.js';
-import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from './serve-under-test.fixture.js';
+import {
+  PROCESS_MODEL_UNDER_TEST,
+  startServeUnderTest,
+  SERVE_TEST_TIMEOUT_MS,
+} from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 import { accountPolicyConfigSchema } from './settings/account-policy.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -193,6 +197,7 @@ const itWithWebDist = it.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread');
 describe('serve 的瀏覽器身分', () => {
   itWithWebDist(
     '沒有啟動 token：輸出不帶 token，/?token= 換不到 cookie，沒登入就轉登入頁',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       const home = tempDir('nexus-serve-home-');
       const lines: string[] = [];
@@ -225,6 +230,7 @@ describe('serve 的瀏覽器身分', () => {
 
   itWithWebDist(
     '沒登入：wire 401、index 轉登入頁；偽造 loopback Host 沒用；登入頁與資產公開',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       const home = tempDir('nexus-serve-home-');
       const server = await start({ home, webDist: await builtDist() });
@@ -249,6 +255,7 @@ describe('serve 的瀏覽器身分', () => {
 
   itWithWebDist(
     '帳號登入之後 wire 通、index 給畫面且不快取；登出之後同一顆 cookie 打 index 轉登入頁、打 wire 401',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       const home = tempDir('nexus-serve-home-');
       const server = await start({ home, webDist: await builtDist() });
@@ -276,6 +283,7 @@ describe('serve 的瀏覽器身分', () => {
 
   itWithWebDist(
     '重設符記登入的會話必須先改密碼：改之前 index 轉登入頁、wire 401；改完都通',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       const home = tempDir('nexus-serve-home-');
       const server = await start({ home, webDist: await builtDist() });
@@ -304,6 +312,7 @@ describe('serve 的瀏覽器身分', () => {
 
   itWithWebDist(
     '同一個 home、同一個 port 重啟：帳號 cookie 要重登；用 home 的密鑰簽的舊 token cookie 也不是擁有者',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       const home = tempDir('nexus-serve-home-');
       const port = await freePort();
@@ -341,6 +350,7 @@ describe('serve 的瀏覽器身分', () => {
 
   itWithWebDist(
     '放在反向代理後面：指名的 Host 過得了圍欄、印的是公開網址；沒指名的照樣 403（#2369）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       const home = tempDir('nexus-serve-home-');
       const lines: string[] = [];
@@ -410,25 +420,29 @@ describe('serve 的瀏覽器身分', () => {
     }
   });
 
-  it('密鑰檔落在 home：目錄 0700、檔案 0600；沒設 home 就在家目錄底下', async () => {
-    const home = join(tempDir('nexus-serve-home-'), 'nested', 'home');
-    await start({ home });
-    const file = join(home, BROWSER_SESSION_SECRET_FILE);
-    if (POSIX) {
-      expect((await stat(file)).mode & 0o777).toBe(0o600);
-      expect((await stat(home)).mode & 0o777).toBe(0o700);
-    } else {
-      expect((await stat(file)).isFile()).toBe(true);
-    }
-    await running?.close();
-    running = undefined;
+  it(
+    '密鑰檔落在 home：目錄 0700、檔案 0600；沒設 home 就在家目錄底下',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const home = join(tempDir('nexus-serve-home-'), 'nested', 'home');
+      await start({ home });
+      const file = join(home, BROWSER_SESSION_SECRET_FILE);
+      if (POSIX) {
+        expect((await stat(file)).mode & 0o777).toBe(0o600);
+        expect((await stat(home)).mode & 0o777).toBe(0o700);
+      } else {
+        expect((await stat(file)).isFile()).toBe(true);
+      }
+      await running?.close();
+      running = undefined;
 
-    // `env: {}`：退回 `~/.nexus-agent`。這裡的家目錄是 setup 換過的暫存目錄（`test-home.setup.ts`）。
-    await start({});
-    expect(
-      (await stat(join(homedir(), '.nexus-agent', BROWSER_SESSION_SECRET_FILE))).isFile(),
-    ).toBe(true);
-  });
+      // `env: {}`：退回 `~/.nexus-agent`。這裡的家目錄是 setup 換過的暫存目錄（`test-home.setup.ts`）。
+      await start({});
+      expect(
+        (await stat(join(homedir(), '.nexus-agent', BROWSER_SESSION_SECRET_FILE))).isFile(),
+      ).toBe(true);
+    },
+  );
 
   it.skipIf(!POSIX)('密鑰檔別人讀得到或內容認不得：serve 起不來，也沒有在聽', async () => {
     const port = await freePort();
@@ -450,6 +464,7 @@ describe('serve 的瀏覽器身分', () => {
 
   itWithWebDist(
     '同機的人送畸形請求打不掉 serve：absolute-form、壞掉的百分比編碼都只收在那個請求上',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       const home = tempDir('nexus-serve-home-');
       const lines: string[] = [];
@@ -482,16 +497,20 @@ describe('serve 的瀏覽器身分', () => {
     },
   );
 
-  itWithWebDist('沒 build 過的 dist：照樣起得來，畫面上講得出要先 build', async () => {
-    const home = tempDir('nexus-serve-home-');
-    const lines: string[] = [];
-    const server = await start({ home, webDist: join(tempDir('nexus-no-dist-'), 'dist') }, lines);
-    expect(lines.some((line) => line.startsWith('網頁：') && line.includes('pnpm build'))).toBe(
-      true,
-    );
-    await addAccount(home);
-    const cookie = await login(server);
-    expect((await index(server, cookie)).status).toBe(404);
-    expect((await fetch(`${server.url}/login`)).status).toBe(404);
-  });
+  itWithWebDist(
+    '沒 build 過的 dist：照樣起得來，畫面上講得出要先 build',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const home = tempDir('nexus-serve-home-');
+      const lines: string[] = [];
+      const server = await start({ home, webDist: join(tempDir('nexus-no-dist-'), 'dist') }, lines);
+      expect(lines.some((line) => line.startsWith('網頁：') && line.includes('pnpm build'))).toBe(
+        true,
+      );
+      await addAccount(home);
+      const cookie = await login(server);
+      expect((await index(server, cookie)).status).toBe(404);
+      expect((await fetch(`${server.url}/login`)).status).toBe(404);
+    },
+  );
 });

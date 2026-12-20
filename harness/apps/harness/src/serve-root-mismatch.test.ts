@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { foldTurn, serveClient } from './fixtures.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const TURNS = [{ content: '好。' }] as const;
 
@@ -71,40 +72,48 @@ async function refusedAfterHandover(
 }
 
 describe('日誌記的可寫根這台 serve 接不上（#2222）', () => {
-  it('不同 home 接手：專用碼，訊息講回原本的 home、不帶路徑；兩個根進 serve 的日誌', async () => {
-    const homed =
-      (home: string) =>
-      (dir: string): Options => ({
-        workspace: join(dir, 'work'),
-        env: { NEXUS_AGENT_HOME: join(dir, home) },
-      });
+  it(
+    '不同 home 接手：專用碼，訊息講回原本的 home、不帶路徑；兩個根進 serve 的日誌',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const homed =
+        (home: string) =>
+        (dir: string): Options => ({
+          workspace: join(dir, 'work'),
+          env: { NEXUS_AGENT_HOME: join(dir, home) },
+        });
 
-    const { refused, logged } = await refusedAfterHandover(homed('home-a'), homed('home-b'));
-    expect(refused.code).toBe(THREAD_ROOT_MISMATCH);
-    expect(refused.serverMessage).toContain('alpha');
-    expect(refused.serverMessage).toContain('多半在另一個 harness home 底下');
-    expect(refused.serverMessage).toContain('要回原本的 home');
-    expect(refused.serverMessage).not.toContain(root);
-    expect(refused.serverMessage).not.toContain('建不起來');
-    expect(logged).toContain(join(root, 'home-a', 'thread-roots'));
-    expect(logged).toContain(join(root, 'work'));
-  });
+      const { refused, logged } = await refusedAfterHandover(homed('home-a'), homed('home-b'));
+      expect(refused.code).toBe(THREAD_ROOT_MISMATCH);
+      expect(refused.serverMessage).toContain('alpha');
+      expect(refused.serverMessage).toContain('多半在另一個 harness home 底下');
+      expect(refused.serverMessage).toContain('要回原本的 home');
+      expect(refused.serverMessage).not.toContain(root);
+      expect(refused.serverMessage).not.toContain('建不起來');
+      expect(logged).toContain(join(root, 'home-a', 'thread-roots'));
+      expect(logged).toContain(join(root, 'work'));
+    },
+  );
 
-  it('換了可寫根：同一個專用碼，出路是原本的 --workspace，不叫人回 home', async () => {
-    // 要的是舊 thread「--workspace 就是可寫根」的形狀：產品預設配私有根，只換 --workspace 接得回來。
-    const rooted =
-      (name: string) =>
-      (dir: string): Options => ({
-        workspace: join(dir, 'work'),
-        workspaceRootOf: () => join(dir, name),
-      });
+  it(
+    '換了可寫根：同一個專用碼，出路是原本的 --workspace，不叫人回 home',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      // 要的是舊 thread「--workspace 就是可寫根」的形狀：產品預設配私有根，只換 --workspace 接得回來。
+      const rooted =
+        (name: string) =>
+        (dir: string): Options => ({
+          workspace: join(dir, 'work'),
+          workspaceRootOf: () => join(dir, name),
+        });
 
-    const { refused, logged } = await refusedAfterHandover(rooted('old'), rooted('new'));
-    expect(refused.code).toBe(THREAD_ROOT_MISMATCH);
-    expect(refused.serverMessage).toContain('--workspace');
-    expect(refused.serverMessage).not.toContain('home');
-    expect(refused.serverMessage).not.toContain(root);
-    expect(logged).toContain(join(root, 'old'));
-    expect(logged).toContain(join(root, 'new'));
-  });
+      const { refused, logged } = await refusedAfterHandover(rooted('old'), rooted('new'));
+      expect(refused.code).toBe(THREAD_ROOT_MISMATCH);
+      expect(refused.serverMessage).toContain('--workspace');
+      expect(refused.serverMessage).not.toContain('home');
+      expect(refused.serverMessage).not.toContain(root);
+      expect(logged).toContain(join(root, 'old'));
+      expect(logged).toContain(join(root, 'new'));
+    },
+  );
 });
