@@ -29,6 +29,13 @@ VAGUE_RE = re.compile(
 MIN_LEN, MAX_LEN = 8, 50
 REQUIRED_SECTIONS = ('## 變更內容', '## 驗證方式')
 
+# 請求基準檔（#2362）：動到的檔要在內文這一節逐一點名，基準檔才不會悄悄跟著改。
+REQUEST_BASELINE_DIR = 'harness/apps/harness/src/fixtures/request-baseline/'
+REQUEST_BASELINE_DOCS = frozenset({'README.md'})
+REQUEST_BASELINE_HEADING = '## 基準檔變更'
+# 異動檔清單：同一個 job 前一步（.github/actions/plan-checks「計算異動檔案」）寫在工作目錄的。
+CHANGED_FILES = 'changed.txt'
+
 errors: list[str] = []
 
 
@@ -72,6 +79,46 @@ def check_personal_paths(body: str) -> None:
         fail(violation, '規則與佔位名清單見 .github/scripts/check_personal_paths.py，docs/contributing.md〈PR 內文〉。')
 
 
+def section(body: str, heading: str) -> str | None:
+    """`heading` 那一行之後、下一個 `#`／`##` 標題之前的字；沒有這一節回 None。"""
+    lines = body.splitlines()
+    for start, line in enumerate(lines):
+        if line.strip() == heading:
+            rest = lines[start + 1:]
+            end = next((i for i, l in enumerate(rest) if re.match(r'#{1,2} ', l)), len(rest))
+            return '\n'.join(rest[:end])
+    return None
+
+
+def check_request_baseline(changed: list[str], body: str) -> None:
+    touched = [
+        path.removeprefix(REQUEST_BASELINE_DIR)
+        for path in changed
+        if path.startswith(REQUEST_BASELINE_DIR)
+        and path.removeprefix(REQUEST_BASELINE_DIR) not in REQUEST_BASELINE_DOCS
+    ]
+    if not touched:
+        return
+    text = section(body, REQUEST_BASELINE_HEADING)
+    missing = touched if text is None else [name for name in touched if name not in text]
+    if not missing:
+        return
+    where = f'內文沒有 {REQUEST_BASELINE_HEADING} 一節' if text is None else f'{REQUEST_BASELINE_HEADING} 一節沒點名'
+    fail(
+        f'動到請求基準檔，{where}：{"、".join(missing)}',
+        f'在內文加 {REQUEST_BASELINE_HEADING} 一節，逐一寫出動到的檔（{REQUEST_BASELINE_DIR} 底下的相對路徑）與為什麼變；'
+        '規則見 docs/contributing.md〈PR 內文〉。改內文不會重跑 CI，改完要推一個 commit。',
+    )
+
+
+def changed_files() -> list[str] | None:
+    try:
+        with open(CHANGED_FILES, encoding='utf-8') as f:
+            return [line.strip() for line in f if line.strip()]
+    except FileNotFoundError:
+        return None
+
+
 def main() -> int:
     actor = os.environ.get('ACTOR', '')
     if actor in BOT_ACTORS:
@@ -82,6 +129,12 @@ def main() -> int:
     body = os.environ.get('BODY') or ''
     if os.environ.get('BASE') == 'main':
         check_body(body)
+    else:
+        changed = changed_files()
+        if changed is None:
+            fail(f'找不到 {CHANGED_FILES}，判不了這張 PR 有沒有動到請求基準檔', '這支要在 plan-checks 算完異動檔之後、在同一個工作目錄跑。')
+        else:
+            check_request_baseline(changed, body)
     check_personal_paths(body)
 
     for error in errors:
