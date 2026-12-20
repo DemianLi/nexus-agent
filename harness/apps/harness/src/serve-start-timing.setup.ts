@@ -38,6 +38,7 @@ afterEach((context) => {
     file,
     test: context.task.name,
     testMs: Math.round(performance.now() - test.t0),
+    timeout: context.task.timeout,
     state: context.task.result?.state ?? 'unknown',
     starts: test.starts,
   });
