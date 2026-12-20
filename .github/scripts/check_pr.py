@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
 
 from check_personal_paths import text_violations
@@ -34,7 +35,7 @@ REQUIRED_SECTIONS = ('## 變更內容', '## 驗證方式')
 REQUEST_BASELINE_DIR = 'harness/apps/harness/src/fixtures/request-baseline/'
 REQUEST_BASELINE_DOCS = frozenset({'README.md'})
 REQUEST_BASELINE_HEADING = '## 基準檔變更'
-CHANGED_FILES = 'changed.txt'
+FENCE_RE = re.compile(r' {0,3}(`{3,}|~{3,})')
 
 errors: list[str] = []
 
@@ -79,13 +80,29 @@ def check_personal_paths(body: str) -> None:
         fail(violation, '規則與佔位名清單見 .github/scripts/check_personal_paths.py，docs/contributing.md〈PR 內文〉。')
 
 
+def code_lines(lines: list[str]) -> list[bool]:
+    fence = ''
+    flags = []
+    for line in lines:
+        mark = FENCE_RE.match(line)
+        if not fence:
+            flags.append(bool(mark))
+            if mark:
+                fence = mark.group(1)
+        else:
+            flags.append(True)
+            if mark and mark.group(1).startswith(fence) and not line[mark.end():].strip():
+                fence = ''
+    return flags
+
+
 def section(body: str, heading: str) -> str | None:
     lines = body.splitlines()
+    prose = [not code for code in code_lines(lines)]
     for start, line in enumerate(lines):
-        if line.strip() == heading:
-            rest = lines[start + 1:]
-            end = next((i for i, l in enumerate(rest) if re.match(r'#{1,2} ', l)), len(rest))
-            return '\n'.join(rest[:end])
+        if prose[start] and line.strip() == heading:
+            end = next((i for i in range(start + 1, len(lines)) if prose[i] and re.match(r'#{1,2} ', lines[i])), len(lines))
+            return '\n'.join(lines[start + 1:end])
     return None
 
 
@@ -108,12 +125,14 @@ def check_request_baseline(changed: list[str], body: str) -> None:
     )
 
 
-def changed_files() -> list[str] | None:
-    try:
-        with open(CHANGED_FILES, encoding='utf-8') as f:
-            return [line.strip() for line in f]
-    except FileNotFoundError:
+def changed_files(base: str) -> list[str] | None:
+    result = subprocess.run(
+        ['git', 'diff', '--no-renames', '-z', '--name-only', f'origin/{base}...HEAD'],
+        capture_output=True, text=True, encoding='utf-8',
+    )
+    if result.returncode != 0:
         return None
+    return result.stdout.split('\0')[:-1]
 
 
 def main() -> int:
@@ -124,12 +143,13 @@ def main() -> int:
         check_title(os.environ.get('TITLE', ''))
 
     body = os.environ.get('BODY') or ''
-    if os.environ.get('BASE') == 'main':
+    base = os.environ.get('BASE', '')
+    if base == 'main':
         check_body(body)
     else:
-        changed = changed_files()
+        changed = changed_files(base)
         if changed is None:
-            fail(f'找不到 {CHANGED_FILES}，判不了這張 PR 有沒有動到請求基準檔', '這支要在 plan-checks 算完異動檔之後、在同一個工作目錄跑。')
+            fail(f'算不出 origin/{base}...HEAD 的異動檔，判不了這張 PR 有沒有動到請求基準檔', '這支要在 checkout 帶 fetch-depth: 0、且已 fetch base 分支的工作目錄跑。')
         else:
             check_request_baseline(changed, body)
     check_personal_paths(body)

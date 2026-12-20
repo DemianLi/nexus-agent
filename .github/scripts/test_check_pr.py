@@ -66,34 +66,98 @@ class RequestBaselineTest(unittest.TestCase):
         check_pr.check_request_baseline([DIR + CASE], text)
         self.assertEqual(check_pr.errors, [])
 
+    def test_小節裡程式碼區塊的井號行不截斷小節(self) -> None:
+        section = f'## 基準檔變更\n\n```bash\n# 重錄\ngit diff --stat\n```\n\n- `{TOOLS}`：多一個工具\n'
+        check_pr.check_request_baseline([DIR + TOOLS], body(section))
+        self.assertEqual(check_pr.errors, [])
+
+    def test_波浪號與較長的圍欄也算程式碼區塊(self) -> None:
+        section = f'## 基準檔變更\n\n~~~\n# 重錄\n~~~\n````md\n```\n## 不是標題\n````\n- `{TOOLS}`：多一個工具\n'
+        check_pr.check_request_baseline([DIR + TOOLS], body(section))
+        self.assertEqual(check_pr.errors, [])
+
+    def test_程式碼區塊收尾之後的標題照常結束小節(self) -> None:
+        section = '## 基準檔變更\n\n```\nx\n```\n'
+        text = body(section) + f'\n`{TOOLS}`\n'
+        check_pr.check_request_baseline([DIR + TOOLS], text)
+        self.assertEqual(len(check_pr.errors), 1)
+        self.assertIn('一節沒點名', check_pr.errors[0])
+
+    def test_只出現在程式碼區塊裡的標題不算小節(self) -> None:
+        text = f'Refs #1\n\n## Summary\n\n```md\n## 基準檔變更\n`{TOOLS}`\n```\n'
+        check_pr.check_request_baseline([DIR + TOOLS], text)
+        self.assertEqual(len(check_pr.errors), 1)
+        self.assertIn('內文沒有 ## 基準檔變更 一節', check_pr.errors[0])
+
 
 class MainTest(unittest.TestCase):
-    def run_main(self, changed: str | None, text: str, base: str = 'develop') -> subprocess.CompletedProcess[str]:
+    def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        if changed is not None:
-            Path(tmp.name, 'changed.txt').write_text(changed, encoding='utf-8')
-        env = {**os.environ, 'TITLE': 'ci: 基準檔變更要在內文點名', 'BODY': text, 'BASE': base, 'ACTOR': 'someone'}
-        script = Path(__file__).with_name('check_pr.py')
-        return subprocess.run([sys.executable, str(script)], cwd=tmp.name, env=env, capture_output=True, text=True)
+        self.repo = Path(tmp.name)
+        self.env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1',
+                    'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@example.invalid',
+                    'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.invalid'}
+        self.git('init', '-q')
+        self.write(DIR + CASE, '{}')
+        self.write(DIR + TOOLS, '[]')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'base')
+        self.git('update-ref', 'refs/remotes/origin/develop', 'HEAD')
 
-    def test_changed_txt裡有基準檔而內文沒點名就紅(self) -> None:
-        result = self.run_main(DIR + CASE + '\n', 'Refs #1')
+    def git(self, *args: str) -> str:
+        return subprocess.run(['git', *args], cwd=self.repo, env=self.env, check=True, capture_output=True, text=True).stdout
+
+    def write(self, path: str, text: str) -> None:
+        target = self.repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding='utf-8')
+
+    def commit(self) -> None:
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'change')
+
+    def run_main(self, text: str, base: str = 'develop') -> subprocess.CompletedProcess[str]:
+        env = {**self.env, 'TITLE': 'ci: 基準檔變更要在內文點名', 'BODY': text, 'BASE': base, 'ACTOR': 'someone'}
+        script = Path(__file__).with_name('check_pr.py')
+        return subprocess.run([sys.executable, str(script)], cwd=self.repo, env=env, capture_output=True, text=True)
+
+    def test_git預設會跳脫中文檔名(self) -> None:
+        self.write(DIR + CASE, '{"a": 1}')
+        self.commit()
+        self.assertTrue(self.git('diff', '--name-only', 'origin/develop...HEAD').startswith('"'))
+
+    def test_改了中文檔名的基準檔而內文沒點名就紅(self) -> None:
+        self.write(DIR + CASE, '{"a": 1}')
+        self.commit()
+        result = self.run_main('Refs #1')
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn('基準檔變更', result.stdout)
+        self.assertIn(CASE, result.stdout)
 
     def test_點名了就綠(self) -> None:
-        result = self.run_main(DIR + CASE + '\n', f'Refs #1\n\n## 基準檔變更\n\n- `{CASE}`：原因\n')
+        self.write(DIR + CASE, '{"a": 1}')
+        self.commit()
+        result = self.run_main(f'Refs #1\n\n## 基準檔變更\n\n- `{CASE}`：原因\n')
         self.assertEqual(result.returncode, 0, result.stdout)
 
-    def test_沒有changed_txt就紅不靜默放行(self) -> None:
-        result = self.run_main(None, 'Refs #1')
+    def test_把基準檔搬出目錄也要點名(self) -> None:
+        (self.repo / 'old').mkdir()
+        self.git('mv', DIR + TOOLS, 'old/' + TOOLS)
+        self.commit()
+        result = self.run_main('Refs #1')
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn('changed.txt', result.stdout)
+        self.assertIn(TOOLS, result.stdout)
+
+    def test_算不出異動檔就紅不靜默放行(self) -> None:
+        result = self.run_main('Refs #1', base='nope')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn('origin/nope...HEAD', result.stdout)
 
     def test_develop到main不看基準檔(self) -> None:
+        self.write(DIR + CASE, '{"a": 1}')
+        self.commit()
         text = 'Refs #1\n\n## 變更內容\n\nx\n\n## 驗證方式\n\ny\n'
-        result = self.run_main(DIR + CASE + '\n', text, base='main')
+        result = self.run_main(text, base='main')
         self.assertEqual(result.returncode, 0, result.stdout)
 
 
