@@ -27,7 +27,7 @@
  *      在這種組合下重現。所以這種 thread 的可寫根是虛擬檔案系統（跟沒給 `--workspace` 時一樣，`root` 是 `undefined`），
  *      `--workspace` 照樣以唯讀共用區掛上。先例：落盤關掉時工具結果暫存退回記憶體（`serve-run.ts`）、這種 thread 不逐出（`serve-run.ts` 的閒置逐出）。
  *      代價：**重啟就沒了**；這種 thread 沒有磁碟上的可寫根，所以沒有圍堵（`--sandbox`、`/permission` 的檔案政策、`present`、`@` 列檔、改動摘要都跟沒給
- *      `--workspace` 一樣不適用）。啟動 warn 與 `docs/operations.md` 都寫「偏離 2 的延伸」。
+ *      `--workspace` 一樣不適用）。`docs/operations.md` 寫作「偏離 2 的延伸」。
  *
  * ## 基底寫死
  *
