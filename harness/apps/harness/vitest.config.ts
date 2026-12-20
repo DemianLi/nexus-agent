@@ -18,7 +18,9 @@ export default defineConfig({
       './src/test-home.setup.ts',
       './src/request-baseline.setup.ts',
       './src/channel-frame-tap.setup.ts',
+      './src/serve-start-timing.setup.ts',
     ],
+    globalSetup: ['./src/serve-start-timing.global.ts'],
     sequence: { sequencer: DurationSequencer },
   },
 });

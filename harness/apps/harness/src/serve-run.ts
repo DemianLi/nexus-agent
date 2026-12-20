@@ -294,6 +294,7 @@ import { formatTelemetryDisclosure } from './telemetry-disclosure.js';
 import { sessionLogBudgetFromSetting } from './session-log-budget.js';
 import type { SessionLogBudget } from './session-log-budget.js';
 import { formatTracingDisclosure, readTracingDisclosure } from './tracing.js';
+import { beginServeStartTiming } from './serve-start-timing.js';
 
 /** 預設 port。挑一個不常撞的，`--port` 蓋得掉。 */
 export const DEFAULT_PORT = 8787;
@@ -906,6 +907,7 @@ async function resumeThread(
  * @returns 它的位址與收掉它的方法；`--help` 時回 undefined（只印用法）。
  */
 export async function runServe(options: RunServeOptions): Promise<RunningServe | undefined> {
+  const lap = beginServeStartTiming();
   if (
     [options.front, options.conversation, options.composition].filter((mode) => mode !== undefined)
       .length > 1
@@ -1010,12 +1012,14 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
         : (await import('./cordis-root.js')).createCordisRoot(rootOptions);
     serverLog = createServerLog(log);
     await root.attachLog(serverLog);
+    lap('root');
     if ('unavailable' in homeLock && options.conversation === undefined) {
       serverLog.serve.warn(
         `[home 鎖] 這個平台拿不到 home 鎖，不擋第二個 serve：${homeLock.unavailable}`,
       );
     }
     started = await startUnderHomeLock(options, invocation, env, cwd, serverLog, root);
+    lap('listen');
   } catch (error) {
     // 根在這裡收掉（`dispose` 冪等，`startUnderHomeLock` 自己收過也沒關係）；收之前先掛 exporter，收尾拋的錯才印得出來。
     serverLog?.mountDefault();
