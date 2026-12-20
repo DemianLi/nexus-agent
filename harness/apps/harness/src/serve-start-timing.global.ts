@@ -15,7 +15,7 @@ export default function setup(): (() => void) | undefined {
   const dir = process.env.NX4249_TIMING_DIR;
   return () => {
     const lines = readdirSync(dir)
-      .filter((name) => name.endsWith('.jsonl'))
+      .filter((name) => name.endsWith('.ndjson.txt'))
       .flatMap((name) => readFileSync(join(dir, name), 'utf8').split('\n'))
       .filter((line) => line !== '');
     console.log(`[nx4249] records=${String(lines.length)}`);

@@ -16,7 +16,7 @@ let file = '';
 
 function write(record: Record<string, unknown>): void {
   if (dir === undefined) return;
-  appendFileSync(join(dir, `${String(process.pid)}.jsonl`), `${JSON.stringify(record)}\n`);
+  appendFileSync(join(dir, `${String(process.pid)}.ndjson.txt`), `${JSON.stringify(record)}\n`);
 }
 
 (globalThis as Record<string, unknown>).__nx4249ServeStart = {
