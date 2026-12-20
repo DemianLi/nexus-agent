@@ -72,7 +72,7 @@ class RequestBaselineTest(unittest.TestCase):
         self.assertEqual(check_pr.errors, [])
 
     def test_波浪號與較長的圍欄也算程式碼區塊(self) -> None:
-        section = f'## 基準檔變更\n\n~~~\n# 重錄\n~~~\n````md\n```\n## 不是標題\n````\n- `{TOOLS}`：多一個工具\n'
+        section = f'## 基準檔變更\n\n~~~\n~~~text\n# 重錄\n~~~\n````md\n```\n## 不是標題\n````\n- `{TOOLS}`：多一個工具\n'
         check_pr.check_request_baseline([DIR + TOOLS], body(section))
         self.assertEqual(check_pr.errors, [])
 
