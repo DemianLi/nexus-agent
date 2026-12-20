@@ -299,7 +299,7 @@ export const ROW_RULES: readonly RowRule[] = [
     pluginName: 'tool-fs',
     reload: 'next-thread',
     protectedReason:
-      '這一列不裝任何東西，只講檔案工具的組態：`write`／`edit` 開關與讀檔的四個上限。關掉它確實會讓那個服務消失，但組裝點接著就落回「所有檔案工具全開、上限用內建常數」——原本寫了 `write: false` 的部署，關掉這一列反而把寫檔放回來，讀起來像把檔案工具關了，實際相反。要只讀，寫 `write: false`／`edit: false`。（dsh 關掉 `tool-fs` 是連讀寫檔工具都不註冊，方向相反；基座要求 `read_file` 一定在工具清單，表達不出來，偏離理由 1。）',
+      '這一列不裝任何東西，只講檔案工具的組態：`write`／`edit` 開關與讀檔的四個上限。關掉它確實會讓那個服務消失，但組裝點接著就落回「所有檔案工具全開、上限用內建常數」——原本寫了 `write: false` 的部署，關掉這一列反而把寫檔放回來，讀起來像把檔案工具關了，實際相反。要只讀，寫 `write: false`／`edit: false`。',
   },
   {
     id: 'background-subagents',
