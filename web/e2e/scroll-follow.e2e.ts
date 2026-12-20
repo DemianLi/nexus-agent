@@ -103,14 +103,16 @@ function focusedLabel(page: Page): Promise<string> {
   );
 }
 
-async function expectStaysUp(page: Page): Promise<void> {
-  // 負載下自動貼底跟不上時，貼底中的離底也會超過 300；鈕只在停止貼底後亮起，兩個一起看。
+// 負載下自動貼底跟不上時，貼底中的離底也會超過 300；鈕只在停止貼底後亮起，兩個一起看。
+async function leftBottom(page: Page): Promise<{ active: string | null; far: boolean }> {
   const button = page.getByRole('button', { name: '捲到最新的訊息' });
+  const dist = await distanceFromBottom(page);
+  return { active: await button.getAttribute('data-active'), far: dist > 300 };
+}
+
+async function expectStaysUp(page: Page): Promise<void> {
   await expect
-    .poll(async () => {
-      const dist = await distanceFromBottom(page);
-      return { active: await button.getAttribute('data-active'), far: dist > 300 };
-    }, SCROLL_SETTLE_TIMEOUT)
+    .poll(() => leftBottom(page), SCROLL_SETTLE_TIMEOUT)
     .toEqual({ active: 'true', far: true });
   // 拖曳與聚焦帶出的 scroll 事件晚一兩格才到。
   await page.waitForTimeout(300);
@@ -184,7 +186,9 @@ describe('串流中往上捲停止貼底', () => {
   test('Shift+Tab 把焦點帶到上面', async () => {
     const page = await streaming();
     await page.getByRole('textbox', { name: '要說的話' }).focus();
-    for (let i = 0; i < 40 && (await distanceFromBottom(page)) <= 300; i += 1) {
+    for (let i = 0; i < 40; i += 1) {
+      const { active, far } = await leftBottom(page);
+      if (active === 'true' && far) break;
       await page.keyboard.press('Shift+Tab');
     }
     await expectStaysUp(page);
