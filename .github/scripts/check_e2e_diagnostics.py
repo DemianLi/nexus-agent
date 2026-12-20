@@ -8,8 +8,8 @@ from project_paths import tracked
 
 ROOT = Path(__file__).resolve().parents[2]
 CI_YAML_RE = re.compile(r'^\.github/(workflows|actions)/.*\.ya?ml$')
-PROBE_FILE_RE = re.compile(r'^web/e2e/(.*/)?zz-probe')
-PROBE_TEXT_RE = re.compile(r'zz-probe')
+PROBE_FILE_RE = re.compile(r'^web/e2e/(.*/)?zz-probe', re.IGNORECASE)
+PROBE_TEXT_RE = re.compile(r'zz-probe', re.IGNORECASE)
 LONG_LIVED = frozenset({'develop', 'main'})
 _REF = r'github\.(?:head_ref|event\.pull_request\.head\.ref)\b'
 _LITERAL = r"'([^']*)'"
@@ -28,7 +28,7 @@ def text_violations(path: str, text: str) -> list[tuple[int, str]]:
     line_of = lambda match: body.count('\n', 0, match.start()) + 1
     found = [(line_of(m), '跑探針') for m in PROBE_TEXT_RE.finditer(body)]
     for rx in BRANCH_RES:
-        found += [(line_of(m), f'認分支名 `{m[1]}` 的條件') for m in rx.finditer(body) if m[1] not in LONG_LIVED]
+        found += [(line_of(m), f'認分支名 `{m[1]}` 的條件') for m in rx.finditer(body) if m[1] and m[1] not in LONG_LIVED]
     return sorted(found)
 
 
