@@ -23,7 +23,7 @@ import {
 } from './composition-session-store.js';
 import { approvalAt, foldTurn } from './fixtures.js';
 import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
-import { BIN, Composition, joinAsLeaf } from './kernel-composition-testkit.js';
+import { BIN, Composition, joinAsLeaf, until } from './kernel-composition-testkit.js';
 import { startPaired, type Paired } from './kernel-paired.testkit.js';
 import { kernelTreeDocument } from './kernel-tree.js';
 import { childForkSeed } from './thread-fork.js';
@@ -187,7 +187,13 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
       release();
       const pending = approvalAt(state.pendings);
       expect(JSON.stringify(pending)).toContain('這一列要寫出去，先讓人看過');
-      expect(paired.compositionLog().includes('收到核准閘門鏈')).toBe(bridged);
+      if (bridged)
+        await until(
+          '組合行程收到核准閘門鏈',
+          () => paired.compositionLog().includes('收到核准閘門鏈'),
+          () => paired.compositionLog(),
+        );
+      else expect(paired.compositionLog()).not.toContain('收到核准閘門鏈');
       expect(paired.leafLog()).not.toContain('有函式閘門');
 
       await paired.composition.approve(pending.interruptId);
