@@ -23,4 +23,6 @@ GitHub 會自行為 ruleset 增加新的參數欄位。實測（2026-08）線上
 | 允許的合併方式 | 僅 squash | 僅 merge commit |
 | strict（分支需與 base 同步） | 否 | 否 |
 
+`develop` 的 ruleset 不分合併是不是經過排隊合併（`queue.yml`）：`gate` 綠就能手動 `gh pr merge --squash`。手動合的 PR 不會在合併前跑完整一輪；而且排隊那張正在跑完整一輪的話，`develop` 一前進，那一輪就被取消、PR 被退回（[`queue_merge.py`](../scripts/queue_merge.py)）。
+
 `main` 刻意不開 strict：`develop → main` 的 merge commit 只存在於 `main`，開了 strict 會讓第二次發版的 PR 永遠處於 out-of-date 而無法合併。`main` 也不啟用 linear history：`develop → main` 用 merge commit 保留可追溯性。
