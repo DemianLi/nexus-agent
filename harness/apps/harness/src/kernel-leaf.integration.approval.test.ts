@@ -34,6 +34,27 @@ afterEach(async () => {
   for (const close of closing.splice(0).reverse()) await close();
 });
 
+/**
+ * 組合行程的 stderr 與葉子的 SSE 是兩條 fd，到這個行程沒有先後保證：組合行程先寫的那一行，可能排在 pending 之後才收到。
+ * 含 `marker` 的那一段先壓著，呼叫回傳的 `release` 之後才在下一個 macrotask 收進日誌，固定走「pending 先到」那一邊。
+ */
+function holdBack(composition: Composition, marker: string): () => void {
+  const stderr = composition.stderr;
+  const push = stderr.push.bind(stderr);
+  const held: string[] = [];
+  stderr.push = (...chunks: string[]): number => {
+    if (chunks.some((chunk) => chunk.includes(marker))) held.push(...chunks);
+    else push(...chunks);
+    return stderr.length;
+  };
+  return () => {
+    setTimeout(() => {
+      stderr.push = push;
+      push(...held.splice(0));
+    }, 0);
+  };
+}
+
 interface Vector {
   readonly name: string;
   readonly gates: readonly ToolGateRuleSet[];
@@ -154,6 +175,7 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
         approvalLedger: bridged,
       });
       closing.push(() => paired.close());
+      const release = holdBack(paired.composition, '收到核准閘門鏈');
       const events = await paired.client.openEvents(paired.thread);
       await paired.client.runStart(paired.thread, '送出去');
       let state = emptyConversation();
@@ -162,6 +184,7 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
         if (next.done === true) throw new Error(`沒停下來問人\n${paired.leafLog()}`);
         state = reduceConversation(state, next.value);
       }
+      release();
       const pending = approvalAt(state.pendings);
       expect(JSON.stringify(pending)).toContain('這一列要寫出去，先讓人看過');
       expect(paired.compositionLog().includes('收到核准閘門鏈')).toBe(bridged);
