@@ -60,9 +60,10 @@ fn temp_dir(tag: &str) -> PathBuf {
     fresh_dir(temp_name(tag))
 }
 
+static NEXT_TEMP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 fn temp_name(tag: &str) -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let n = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     std::env::temp_dir().join(format!("nexus-spawner-{tag}-{}-{n}", common::me()))
 }
 
@@ -75,6 +76,7 @@ fn fresh_dir(dir: PathBuf) -> PathBuf {
 
 #[test]
 fn temp_names_are_counted_and_never_repeat() {
+    let before = NEXT_TEMP.load(std::sync::atomic::Ordering::SeqCst);
     let threads: Vec<_> = (0..8)
         .map(|_| std::thread::spawn(|| (0..100).map(|_| temp_name("uniq")).collect::<Vec<_>>()))
         .collect();
@@ -82,11 +84,16 @@ fn temp_names_are_counted_and_never_repeat() {
         .into_iter()
         .flat_map(|t| t.join().unwrap())
         .collect();
+    let after = NEXT_TEMP.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(after - before >= 800, "計數只前進了 {}", after - before);
     for name in &all {
         let last = name.to_str().unwrap().rsplit('-').next().unwrap();
+        let n: u32 = last
+            .parse()
+            .unwrap_or_else(|_| panic!("{} 的結尾不是數字", name.display()));
         assert!(
-            last.parse::<u32>().is_ok(),
-            "{} 的結尾不是計數",
+            (before..after).contains(&n),
+            "{} 的結尾不是這段期間取的號（{before}..{after}）",
             name.display()
         );
     }
