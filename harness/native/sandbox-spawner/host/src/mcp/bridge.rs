@@ -67,7 +67,7 @@ pub enum Command {
     /// 取消一次還在跑的請求：它照樣交一則 `Done`（`Err("cancelled")`）；已經結束的不理。
     Cancel { id: u64 },
     /// 對池裡叫 `server` 這個名字的每一份做 `action`，交一則 `Done`：成功是 `[{"label","status","attempt","maxAttempts"}]` 的 JSON 文字。
-    /// 給宿主自己用；`mcp/client` 服務沒有對應的方法，對話行程叫不到。
+    /// `mcp/client` 的 `control` 送它，宿主只放行前台（`crate::host::calls::FRONT_ONLY`）。
     Control {
         id: u64,
         server: String,
@@ -439,6 +439,9 @@ fn control(pool: &Pool<Http>, server: &str, action: Action) -> Result<String, St
         .into_iter()
         .filter(|shared| shared.server.name == server)
         .collect();
+    if targets.is_empty() && action == Action::Status {
+        return Ok("[]".to_string());
+    }
     if targets.is_empty() {
         return Err(format!("沒有叫 {server} 的 MCP 連線"));
     }

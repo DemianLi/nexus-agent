@@ -167,7 +167,7 @@ export interface MemoryPressureWatchOptions {
   /** serve 現況，警告時才讀。拋了就不寫那一句，不影響警告本身。 */
   readonly context?: () => PressureContext;
   /**
-   * 這個行程是不是 `per-thread` 的前台或對話行程。`per-thread` 下名額由監督行程照記憶體上限算、不吃 `maxThreads`，
+   * 這個行程是不是 `per-thread` 的前台或對話行程。`per-thread` 下名額在監督行程（`maxProcesses`，沒寫照記憶體上限算）、不吃 `maxThreads`，
    * 警告的下一步改講在那邊有用的事（各來源的 {@link PressureSource.perThreadNextStep}）；省略就是 `single`。
    */
   readonly perThread?: boolean;
@@ -194,7 +194,7 @@ interface SourceState {
 const SINGLE_NEXT_STEP =
   '調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）';
 const PER_THREAD_NEXT_STEP =
-  '縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads';
+  '調低 thread-capacity 的 maxProcesses、縮短 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額沒寫 maxProcesses 時由監督行程照記憶體上限算，不吃 maxThreads';
 
 function contextSentence(read: (() => PressureContext) | undefined): string {
   if (read === undefined) return '';

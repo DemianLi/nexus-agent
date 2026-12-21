@@ -8,6 +8,7 @@
 //! | --- | --- | --- | --- |
 //! | `open` | 串流 | `{ "server": <一台 server 的設定> 或 "name": <`servers` 表裡的名字>, "elicitation"?: bool }`（兩個只能給一個；`namesOnly` 時只收 `name`） | 向池取這份設定的連線，送清單，之後一直掛著當綁定 |
 //! | `call` | 串流 | `{ "open": <同一條連線上 open 的呼叫編號>, "method": <方法>, "params": <JSON 文字> }` | 送一次請求到那份連線，送回結果 |
+//! | `control` | 單次 | `{ "server": <serverName>, "action": "status" \| "reconnect" \| "disable" \| "enable" }` | 對池裡叫這個名字的每一份做那個動作（[`Command::Control`]），回 `[{"label","status","attempt","maxAttempts"}]`。宿主只放行前台（`crate::host::calls::FRONT_ONLY`） |
 //!
 //! **MCP 的酬載一律是 JSON 文字**，切成字串塊送：宿主的框有巢狀與大小上限，MCP 的酬載不受它們限。
 //!
@@ -27,7 +28,7 @@ use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use super::bridge::{Bridge, Command, Opened, Outcome, REQUEST_METHODS};
+use super::bridge::{Action, Bridge, Command, Opened, Outcome, REQUEST_METHODS};
 use super::config::{Connection, Server};
 use super::connection::MAX_RESPONSE_BYTES;
 use super::named::{self, Entry, Table};
@@ -133,6 +134,11 @@ struct Request {
     phase: CallPhase,
 }
 
+struct Control {
+    bridge: u64,
+    result: Option<Result<String, String>>,
+}
+
 /// 過橋的服務：`open`／`call` 對到橋上的綁定與請求。
 pub struct Client {
     bridge: Bridge,
@@ -150,6 +156,7 @@ pub struct Client {
     next: u64,
     opens: HashMap<CallKey, Open>,
     requests: HashMap<CallKey, Request>,
+    controls: HashMap<CallKey, Control>,
     /// 橋上的編號對回宿主那一次呼叫。
     by_bridge: HashMap<u64, CallKey>,
 }
@@ -171,6 +178,7 @@ impl Client {
             next: 0,
             opens: HashMap::new(),
             requests: HashMap::new(),
+            controls: HashMap::new(),
             by_bridge: HashMap::new(),
         }
     }
@@ -316,6 +324,59 @@ impl Client {
         Progress::Pending
     }
 
+    fn start_control(&mut self, key: CallKey, payload: &Value) -> Progress {
+        if let Some(extra) = unknown_field(payload, &["server", "action"]) {
+            return Progress::Err(Fault::BadPayload, format!("control 不認得的欄位 {extra}"));
+        }
+        let Some(server) = payload.get("server").and_then(Value::as_str) else {
+            return Progress::Err(Fault::BadPayload, "server 要是字串".into());
+        };
+        let action = match payload.get("action").and_then(Value::as_str) {
+            Some("status") => Action::Status,
+            Some("reconnect") => Action::Reconnect,
+            Some("disable") => Action::Disable,
+            Some("enable") => Action::Enable,
+            _ => {
+                return Progress::Err(
+                    Fault::BadPayload,
+                    "action 要是 status、reconnect、disable 或 enable".into(),
+                )
+            }
+        };
+        let id = self.next_id(key);
+        self.bridge.send(Command::Control {
+            id,
+            server: server.to_string(),
+            action,
+        });
+        self.controls.insert(
+            key,
+            Control {
+                bridge: id,
+                result: None,
+            },
+        );
+        Progress::Pending
+    }
+
+    fn poll_control(&mut self, key: CallKey) -> Progress {
+        if self.controls.get(&key).is_some_and(|c| c.result.is_none()) {
+            return Progress::Pending;
+        }
+        let Some(Control {
+            bridge,
+            result: Some(result),
+        }) = self.controls.remove(&key)
+        else {
+            return Progress::Err(Fault::Failed, "不認得這一次呼叫".into());
+        };
+        self.by_bridge.remove(&bridge);
+        match result.and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string())) {
+            Ok(report) => Progress::Ok(report),
+            Err(error) => Progress::Err(Fault::Failed, error),
+        }
+    }
+
     fn poll_open(&mut self, key: CallKey, chunks: &mut Vec<Value>) -> Progress {
         let Some(open) = self.opens.get_mut(&key) else {
             return Progress::Err(Fault::Failed, "不認得這一次呼叫".into());
@@ -407,9 +468,13 @@ impl Client {
                 }
             }
             Outcome::Done { id, result } => {
-                let target = self.by_bridge.get(&id).copied();
-                if let Some(request) = target.and_then(|key| self.requests.get_mut(&key)) {
+                let Some(key) = self.by_bridge.get(&id).copied() else {
+                    return;
+                };
+                if let Some(request) = self.requests.get_mut(&key) {
                     request.phase = CallPhase::Arrived(result);
+                } else if let Some(control) = self.controls.get_mut(&key) {
+                    control.result = Some(result);
                 }
             }
             Outcome::Log { error, line } => {
@@ -441,7 +506,11 @@ fn unknown_field<'a>(payload: &'a Value, known: &[&str]) -> Option<&'a str> {
 
 impl Remote for Client {
     fn method(&self, name: &str) -> Option<MethodKind> {
-        matches!(name, "open" | "call").then_some(MethodKind::Stream)
+        match name {
+            "open" | "call" => Some(MethodKind::Stream),
+            "control" => Some(MethodKind::Unary),
+            _ => None,
+        }
     }
 
     fn start(
@@ -458,6 +527,7 @@ impl Remote for Client {
         match method {
             "open" => self.start_open(key, &payload),
             "call" => self.start_call(key, &payload),
+            "control" => self.start_control(key, &payload),
             _ => Progress::Err(Fault::Failed, "沒有這個方法".into()),
         }
     }
@@ -465,6 +535,8 @@ impl Remote for Client {
     fn poll(&mut self, key: CallKey, _now: Instant, chunks: &mut Vec<Value>) -> Progress {
         if self.opens.contains_key(&key) {
             self.poll_open(key, chunks)
+        } else if self.controls.contains_key(&key) {
+            self.poll_control(key)
         } else {
             self.poll_call(key, chunks)
         }
@@ -477,6 +549,9 @@ impl Remote for Client {
         if let Some(request) = self.requests.get(&key) {
             self.bridge.send(Command::Cancel { id: request.bridge });
             self.forget_request(key);
+        }
+        if let Some(control) = self.controls.remove(&key) {
+            self.by_bridge.remove(&control.bridge);
         }
     }
 
