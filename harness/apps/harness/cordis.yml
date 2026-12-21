@@ -475,6 +475,10 @@
 # 要關逐出（例如要在整段對話裡釘住組裝它的那一版），設 `idleEvictAfterMs: 0`。寫法、推法與代價見 docs/operations.md。起動期讀一次、改了要重啟。
 # **偏離登記：thread 數上限與閒置逐出都是產品需求**，逐點見 `src/settings/thread-capacity.ts` 的檔頭。
 # **這一列關不掉**：兩格都有 schema 預設，關掉只會回到同一組值，讀起來卻像拆了保險絲，所以在 `PROTECTED_ENTRY_NAMES` 上（同 `downlink`）。
+# **`maxThreads` 只管 `single`**。`per-thread` 下名額在監督行程、數的是對話行程，出廠照記憶體上限算（2 GiB 的容器 4 個，含一個預熱的）；
+# `config` 另有三格蓋掉它（#4286），**不寫就照監督行程的**，沒有 schema 預設：`maxProcesses` 同時活著的對話行程數（不沿用 500，小容器會 OOM）、
+# `warmProcesses` 預熱池大小（算進 `maxProcesses`，不寫是 1）、`readOnlyIdleEvictAfterMs` 只讀開啟的閒置多久收（不寫是 5 分鐘，0 不收）。
+# 公式、各記憶體的條數與滿了怎麼騰見 docs/operations.md〈行程模型〉。
 - id: thread-capacity
   name: '#settings/thread-capacity'
   config:

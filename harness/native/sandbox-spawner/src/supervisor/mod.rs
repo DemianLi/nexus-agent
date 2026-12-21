@@ -511,7 +511,10 @@ fn start(args: args::Args) -> Result<Supervisor, String> {
     let audit = Audit::open(&args.audit)
         .map_err(|err| format!("稽核紀錄 {}：{err}", args.audit.display()))?;
     let capacity = match args.capacity {
-        Some(capacity) => capacity,
+        Some(capacity) => {
+            say!("容量 {capacity} 個對話行程（--capacity 給的，不照記憶體算）");
+            capacity
+        }
         None => {
             let (capacity, limit) = memory::auto_capacity();
             match limit {
