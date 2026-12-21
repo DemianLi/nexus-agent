@@ -3361,18 +3361,26 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：管理者覆寫容量（
       expect(running.log()).toContain('容量 2 個對話行程（--capacity 給的，不照記憶體算）');
       expect(running.log()).not.toMatch(/容量 \d+ 個對話行程（記憶體上限/u);
 
-      expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['好']);
-      const b = await client.openEvents('thread-b');
+      const aLine = new AbortController();
+      const a = await client.openEvents('thread-a', { signal: aLine.signal });
+      await client.runStart('thread-a', '你好');
+      expect(replies(await foldTurn(a))).toEqual(['好']);
+      aLine.abort();
+      const bLine = new AbortController();
+      const b = await client.openEvents('thread-b', { signal: bLine.signal });
       await client.runStart('thread-b', '你好');
       expect(replies(await foldTurn(b))).toEqual(['好']);
       const before = await settled(supervisor, 'conversation-process', 2);
       expect(before).toHaveLength(2);
 
+      const cLine = new AbortController();
       let c: Events | undefined;
       await expect
         .poll(
           async () => {
-            c = await client.openEvents('thread-c').catch(() => undefined);
+            c = await client
+              .openEvents('thread-c', { signal: cLine.signal })
+              .catch(() => undefined);
             return c !== undefined;
           },
           { timeout: 30_000, interval: 500 },
@@ -3401,8 +3409,8 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：管理者覆寫容量（
       expect(childrenRunning(supervisor, 'conversation-process').toSorted()).toEqual(
         after.toSorted(),
       );
-      await b.return?.(undefined);
-      await c!.return?.(undefined);
+      bLine.abort();
+      cLine.abort();
     },
     180_000,
   );
