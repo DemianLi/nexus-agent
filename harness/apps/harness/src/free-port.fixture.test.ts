@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   bindable,
@@ -79,13 +79,39 @@ describe('freePort', () => {
     const server = await listenOn(await freePort());
     await closeServer(server);
   });
+
+  describe('沒有真 worker 的最後一段', () => {
+    const lastPool = String(SLICES);
+    const lastBase = sliceBase(lastPool);
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('照 VITEST_POOL_ID 分段：交出的號碼落在這個 worker 的段裡', async () => {
+      vi.stubEnv('VITEST_POOL_ID', lastPool);
+      expect((await ports(3)).filter((port) => !inSlice(lastBase)(port))).toEqual([]);
+    });
+
+    it('有人在聽的號碼不交：繞完整段也不會交出它', async () => {
+      vi.stubEnv('VITEST_POOL_ID', lastPool);
+      const server = await listenOn(await freePort());
+      const { port: held } = server.address() as { port: number };
+      try {
+        expect((await ports(PORTS_PER_WORKER)).filter((port) => port === held)).toEqual([]);
+      } finally {
+        await closeServer(server);
+      }
+    });
+  });
 });
 
 describe('sliceBase', () => {
   it('每個 worker 一段，段與段不重疊，全在臨時範圍之下', () => {
+    expect(SLICES).toBe(24);
     const bases = Array.from({ length: SLICES }, (_, i) => sliceBase(String(i + 1)));
     expect(bases[0]).toBe(20_000);
-    for (let i = 1; i < SLICES; i++) expect(bases[i]! - bases[i - 1]!).toBe(PORTS_PER_WORKER);
+    for (let i = 1; i < SLICES; i++) expect(bases[i]! - bases[i - 1]!).toBe(512);
     expect(bases.at(-1)! + PORTS_PER_WORKER).toBeLessThanOrEqual(32_768);
   });
 
