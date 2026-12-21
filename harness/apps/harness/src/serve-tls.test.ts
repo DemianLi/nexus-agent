@@ -3,7 +3,7 @@ import type { ChildProcess } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { connect, createServer as createTcpServer } from 'node:net';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ACCOUNTS_FILE } from './accounts/account-file.js';
 import { AccountStore } from './accounts/account-store.js';
 import { testLoginSessions } from './fixtures.js';
+import { freePort } from './free-port.fixture.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { createOpsEndpoints } from './ops-endpoints.js';
 import { parseServeArgs, runServe } from './serve-run.js';
@@ -117,14 +118,6 @@ function httpGet(url: string): Promise<Reply> {
 
 function portOf(url: string): number {
   return Number(new URL(url).port);
-}
-
-async function freePort(): Promise<number> {
-  const probe = createTcpServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const { port } = probe.address() as { port: number };
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
 }
 
 function connectionError(port: number): Promise<string> {
