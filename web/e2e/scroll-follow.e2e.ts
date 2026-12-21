@@ -114,9 +114,17 @@ async function expectStaysUp(page: Page): Promise<void> {
   await expect
     .poll(() => leftBottom(page), SCROLL_SETTLE_TIMEOUT)
     .toEqual({ active: 'true', far: true });
-  // 拖曳與聚焦帶出的 scroll 事件晚一兩格才到。
-  await page.waitForTimeout(300);
-  const at = await top(page);
+  // 負載下使用者自己的捲動（滾輪、拖曳、聚焦）會比停止貼底晚落地：隔 300ms 讀兩次一樣才記。
+  let at = await top(page);
+  await expect
+    .poll(async () => {
+      await page.waitForTimeout(300);
+      const now = await top(page);
+      const still = now === at;
+      at = now;
+      return still;
+    }, SCROLL_SETTLE_TIMEOUT)
+    .toBe(true);
   const before = await height(page);
   await page.waitForTimeout(1500);
   expect(await height(page)).toBeGreaterThan(before);
