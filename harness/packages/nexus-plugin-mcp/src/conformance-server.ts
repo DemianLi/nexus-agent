@@ -13,7 +13,7 @@
  *   官方不支援的 `2099-01-01`，由官方 handler 自己回 -32022（`UnsupportedProtocolVersion`，`data.supported` 是它支援的版本）。
  *   宿主只送 `2026-07-28`，官方 2.x 也只支援這一版，不改就量不到這條路。
  * - `modern-discover-capability`：每一則請求都回官方 `MissingRequiredClientCapabilityError` 的 -32021（官方 2.x 的
- *   discover 沒有必備能力，自己不會回）。client 若退回舊協定，送的 `initialize` 在請求記錄裡看得到。
+ *   discover 沒有必備能力，自己不會回）。
  * - `modern-ask`：同 `modern`，另多一支 `ask`：回 `inputRequired`，問一個 elicitation 表單題。client 沒宣告 elicitation 時，
  *   官方 SDK 對這一則 `tools/call` 回 -32021。
  *
@@ -147,7 +147,6 @@ function createModern(): McpServer {
   return server;
 }
 
-/** `modern` 加一支 `ask`：每次都回 `inputRequired`，要 client 回答一個 elicitation 表單題。 */
 function createModernAsking(): McpServer {
   const server = createModern();
   server.registerTool('ask', { description: '要先問使用者才做事。', inputSchema: {} }, () =>
@@ -244,14 +243,12 @@ function handwritten(body: unknown): { status: number; json?: unknown } {
 /** 官方 2.x 不支援的新協議版本（比 `2026-07-28` 新，算新協議）。 */
 const UNSUPPORTED_VERSION = '2099-01-01';
 
-/** 把這一則請求宣稱的協議版本（標頭與 `_meta`）都改成 `version`。 */
 function claimVersion(request: IncomingMessage, body: unknown, version: string): void {
   request.headers['mcp-protocol-version'] = version;
   const meta = (body as { params: { _meta: Record<string, unknown> } }).params._meta;
   meta[PROTOCOL_VERSION_META_KEY] = version;
 }
 
-/** 記下這一則回應的 HTTP 狀態與內容（`discover-rejected`）。 */
 function recordRejection(response: ServerResponse): void {
   const chunks: Buffer[] = [];
   const write = response.write.bind(response);
@@ -277,7 +274,6 @@ function recordRejection(response: ServerResponse): void {
   });
 }
 
-/** 官方 2.x 的 handler（新協議，舊協議的 `initialize` 也服務）；`before` 在每則請求交給它之前先看一眼。 */
 function modernHandler(
   factory: () => McpServer,
   before: (request: IncomingMessage, response: ServerResponse, body: unknown) => void,

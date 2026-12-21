@@ -1,5 +1,5 @@
 //! 宿主的 MCP 對官方 server 的符合性：真的起 `harness/packages/nexus-plugin-mcp/src/conformance-server.ts`（node 行程，
-//! 對手的種類見該檔檔頭），經宿主的橋連上去，斷言 **server 那一側收到的東西**：握手走哪一條、封套鍵、標頭、分頁、取消，與官方 2.x 的兩個錯誤碼（-32022、-32021）宿主怎麼接。
+//! 對手的種類見該檔檔頭），經宿主的橋連上去，斷言 **server 那一側收到的東西**：握手走哪一條、封套鍵、標頭、分頁、取消。
 //! 手寫的假 server（`tests/common/fake_mcp.rs`）不檢查這些，綠的測試證明不了宿主照規格送。
 //!
 //! 全部標 `#[ignore]`：要 node 與 `pnpm install` 過的相依，CI 在 `./.github/actions/setup` 之後另跑一步帶 `--ignored`
@@ -506,7 +506,6 @@ fn 舊協定_server_回_2025_06_18_分頁走完() {
     assert_legacy(&node, "2025-06-18");
 }
 
-/// 連不上時要拿到原因：設 `failOnStartupError`，`Opened` 才回 `Err`（不設時照樣回 `Ok`、原因在 `warning`）。
 fn open_failing(bridge: &Bridge, node: &Node) -> String {
     let mut config = node.config.clone();
     config["failOnStartupError"] = json!(true);
@@ -523,7 +522,6 @@ fn open_failing(bridge: &Bridge, node: &Node) -> String {
     result.expect_err("連不上")
 }
 
-/// server 回錯的那一則 `server/discover`：HTTP 狀態與回應的 JSON-RPC 錯誤。
 fn discover_rejected(node: &Node) -> Value {
     node.wait_event(5, |e| e["event"] == "discover-rejected")
 }
