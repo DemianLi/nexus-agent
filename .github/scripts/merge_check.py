@@ -4,8 +4,10 @@
     merge_check.py --replay <PR>...   對已合併的 PR，逐次重算「每一次實際同步當下會說什麼」，並列出那次同步後第一輪 CI 的結論
 
 結論只有兩種：
-  merge-check: 要同步（<理由>）：develop 的異動跟 PR 的檔交在 `.md` 以外的檔，或 GitHub 回報這張 PR 有衝突。
+  merge-check: 要同步（<理由>）：分支落後 develop（排隊合併不收落後的分支，#4295），或 develop 的異動跟 PR 的檔交在 `.md` 以外的檔，或 GitHub 回報這張 PR 有衝突。
   merge-check: 免同步（develop 異動 N 檔，程式檔交集 0）：其餘情況，包括只交在 `.md`。
+落後數是本機 origin/develop 有、PR head 沒有的 commit 數；本機 origin/develop 舊了會少算，所以先 `git fetch origin develop` 再跑。
+不落後時 merge-base 就是 develop 的頂端，develop 異動是 0 檔，所以開著的 PR 不落後時只剩衝突會判要同步；交集那條在 --replay 落後數為 0 的同步才用得到。
 結論那行之後另印 develop 最新一輪「合併後完整一輪」的結論與 run id，只是告知，查不到也不影響前面那行。
 
 用 `gh api`（compare、commits、runs）與本機 git；develop 那邊的檔案清單用本機 `git diff`，所以 origin/develop 要在本機（這支不 fetch）。
@@ -57,7 +59,9 @@ def is_doc(path: str) -> bool:
     return path.lower().endswith('.md')
 
 
-def classify(develop_files: list[str], pr_files: list[str], conflict: bool) -> Verdict:
+def classify(develop_files: list[str], pr_files: list[str], conflict: bool, behind: int) -> Verdict:
+    if behind > 0:
+        return Verdict(True, f'落後 {BASE} {behind} 個 commit，排隊合併不收落後的分支')
     if conflict:
         return Verdict(True, 'GitHub 回報這張 PR 有衝突')
     mine = set(pr_files)
@@ -72,21 +76,23 @@ def line_of(verdict: Verdict) -> str:
     return f'merge-check: {"要同步" if verdict.sync else "免同步"}（{verdict.reason}）'
 
 
-def compare(gh: Run, base: str, head: str) -> tuple[str, list[str]]:
-    """GitHub 的 `base...head`：回 (merge-base, head 這一側動過的檔，改名的新舊兩個名字都算)。"""
+def compare(gh: Run, base: str, head: str) -> tuple[str, list[str], int]:
+    """GitHub 的 `base...head`：回 (merge-base, head 這一側動過的檔，改名的新舊兩個名字都算, head 落後 base 幾個 commit)。"""
     files: list[str] = []
     merge_base = ''
+    behind = 0
     page = 1
     while True:
         data = json.loads(gh(['api', f'repos/{{owner}}/{{repo}}/compare/{base}...{head}?per_page=100&page={page}']))
         merge_base = data['merge_base_commit']['sha']
+        behind = int(data['behind_by'])
         batch = data.get('files') or []
         for entry in batch:
             files.append(entry['filename'])
             if entry.get('previous_filename'):
                 files.append(entry['previous_filename'])
         if len(batch) < 100:
-            return merge_base, files
+            return merge_base, files, behind
         page += 1
 
 
@@ -102,9 +108,9 @@ def check(number: int, gh: Run = gh_cli, git: Run = git_cli) -> str:
     if pr['baseRefName'] != BASE:
         raise RuntimeError(f'#{number} 的 base 是 {pr["baseRefName"]}，這支只管 {BASE}')
     tip = git(['rev-parse', f'origin/{BASE}']).strip()
-    merge_base, pr_files = compare(gh, tip, pr['headRefOid'])
+    merge_base, pr_files, behind = compare(gh, tip, pr['headRefOid'])
     changed = develop_files(git, merge_base, tip)
-    return line_of(classify(changed, pr_files, pr['mergeable'] == 'CONFLICTING'))
+    return line_of(classify(changed, pr_files, pr['mergeable'] == 'CONFLICTING', behind))
 
 
 def post_merge_note(gh: Run = gh_cli) -> str:
@@ -184,9 +190,10 @@ def replay(number: int, gh: Run = gh_cli, git: Run = git_cli) -> list[Replayed]:
         raise RuntimeError(f'#{number} 的 base 是 {pr["baseRefName"]}，這支只管 {BASE}')
     out = []
     for index, sync in enumerate(sync_points(pr_commits(gh, number)), 1):
-        _, pr_files = compare(gh, sync.old_base, sync.pr_side)
+        _, pr_files, _ = compare(gh, sync.old_base, sync.pr_side)
         changed = develop_files(git, sync.old_base, sync.new_base)
-        out.append(Replayed(number, index, sync, classify(changed, pr_files, False), first_round(gh, sync)))
+        behind = int(git(['rev-list', '--count', f'{sync.old_base}..{sync.new_base}']))
+        out.append(Replayed(number, index, sync, classify(changed, pr_files, False, behind), first_round(gh, sync)))
     return out
 
 
