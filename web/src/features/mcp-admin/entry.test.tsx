@@ -2,8 +2,10 @@ import type { McpConnection, McpServerState } from '@nexus/wire';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { badgeVariants } from '@/components/ui/badge';
 import { FAILURE_TEXT, MCP_ADMIN_COPY } from '@/features/mcp-admin/copy';
 import { McpAdminEntry, useMcpAdminAccess } from '@/features/mcp-admin/entry';
+import { cn } from '@/lib/utils';
 import { axeViolations } from '@/test/axe';
 
 type Fetch = typeof globalThis.fetch;
@@ -28,7 +30,7 @@ function fakeServe(
     head?: number;
     servers?: McpServerState[];
     post?: (server: string, action: string) => Response | undefined;
-    get?: () => Response | undefined;
+    get?: () => Response | Promise<Response> | undefined;
   } = {},
 ) {
   const servers: McpServerState[] = options.servers ?? [
@@ -188,7 +190,120 @@ describe('清單', () => {
   });
 });
 
+describe('清單的細節', () => {
+  it('讀取中先說一聲，讀到就收起來', async () => {
+    let release = () => undefined as void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const serve = fakeServe({
+      get: () => gate.then(() => Response.json({ servers: [] })),
+    });
+    const dialog = await open(serve);
+    expect(await within(dialog).findByText(MCP_ADMIN_COPY.loading)).toBeTruthy();
+    release();
+    await within(dialog).findByRole('list', { name: MCP_ADMIN_COPY.list });
+    expect(within(dialog).queryByText(MCP_ADMIN_COPY.loading)).toBeNull();
+  });
+
+  it.each([
+    ['servers 不是陣列', { servers: 'docs' }],
+    ['少了 connections', { servers: [{ name: 'docs' }] }],
+    ['少了 name', { servers: [{ connections: [] }] }],
+    ['有一台不對', { servers: [{ name: 'docs', connections: [] }, { name: 'x' }] }],
+  ])('清單的形狀不對（%s）：說讀不到', async (_, body) => {
+    const dialog = await open(fakeServe({ get: () => Response.json(body) }));
+    expect(await within(dialog).findByText(FAILURE_TEXT.failed)).toBeTruthy();
+    expect(within(dialog).queryByRole('list', { name: MCP_ADMIN_COPY.list })).toBeNull();
+  });
+
+  it('已連線的 Badge 用 outline、其他用 secondary；同一台有好幾份才帶標籤', async () => {
+    const serve = fakeServe({
+      servers: [
+        {
+          name: 'docs',
+          connections: [
+            connected('docs#1'),
+            { label: 'docs#2', status: 'reconnecting', attempt: 2, maxAttempts: 5 },
+          ],
+        },
+        { name: 'wiki', connections: [connected('wiki#1')] },
+      ],
+    });
+    const dialog = await open(serve);
+    await within(dialog).findByRole('list', { name: MCP_ADMIN_COPY.list });
+    const live = within(rowOf('docs')).getByText('已連線');
+    const retrying = within(rowOf('docs')).getByText(/^重連中/);
+    expect(live.className).toBe(cn(badgeVariants({ variant: 'outline' })));
+    expect(retrying.className).toBe(cn(badgeVariants({ variant: 'secondary' })));
+    expect([live.title, retrying.title]).toEqual(['docs#1', 'docs#2']);
+    expect(within(rowOf('wiki')).getByText('已連線').hasAttribute('title')).toBe(false);
+  });
+
+  it('還沒連線的那一列只有名字與狀態，沒有放按鈕的格子', async () => {
+    const dialog = await open(fakeServe());
+    await within(dialog).findByRole('list', { name: MCP_ADMIN_COPY.list });
+    expect(rowOf('tickets').children).toHaveLength(1);
+    expect(rowOf('docs').children).toHaveLength(2);
+  });
+});
+
 describe('操作', () => {
+  it('做成了 alert 是空的', async () => {
+    const serve = fakeServe();
+    const dialog = await open(serve);
+    await within(dialog).findByRole('list', { name: MCP_ADMIN_COPY.list });
+    fireEvent.click(within(dialog).getByRole('button', { name: '停用 docs' }));
+    await waitFor(() => expect(actionButtons()).toEqual(['啟用 docs']));
+    expect(within(dialog).getByRole('alert').textContent).toBe('');
+  });
+
+  it('還沒回來之前再按，不再送', async () => {
+    const serve = fakeServe();
+    const dialog = await open(serve);
+    await within(dialog).findByRole('list', { name: MCP_ADMIN_COPY.list });
+    const button = within(dialog).getByRole('button', { name: '重連 docs' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(serve.calls.at(-1)?.method).toBe('GET'));
+    expect(serve.calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      '不是宿主的錯，帶了 message 也用通用的那句',
+      403,
+      { error: 'forbidden', message: 'x' },
+      FAILURE_TEXT.forbidden,
+    ],
+    ['宿主拒絕但沒帶原因', 409, { error: 'refused' }, FAILURE_TEXT.refused],
+    [
+      '連不上宿主，帶原因',
+      503,
+      { error: 'unavailable', message: '連不上宿主：y' },
+      '連不上宿主：y',
+    ],
+    ['認不得的錯', 500, { error: 'boom' }, FAILURE_TEXT.failed],
+  ])('%s', async (_, status, body, text) => {
+    const serve = fakeServe({ post: () => Response.json(body, { status }) });
+    const dialog = await open(serve);
+    await within(dialog).findByRole('list', { name: MCP_ADMIN_COPY.list });
+    fireEvent.click(within(dialog).getByRole('button', { name: '停用 docs' }));
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe(text));
+  });
+
+  it('連不上伺服器：說離線', async () => {
+    const serve = fakeServe();
+    const fetch: Fetch = (input, init) =>
+      init?.method === 'POST' ? Promise.reject(new TypeError('offline')) : serve.fetch(input, init);
+    const dialog = await open({ ...serve, fetch });
+    await within(dialog).findByRole('list', { name: MCP_ADMIN_COPY.list });
+    fireEvent.click(within(dialog).getByRole('button', { name: '停用 docs' }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert').textContent).toBe(FAILURE_TEXT.offline),
+    );
+  });
+
   it('停用送 POST、做完重讀；啟用之後回到重連與停用', async () => {
     const serve = fakeServe();
     const dialog = await open(serve);

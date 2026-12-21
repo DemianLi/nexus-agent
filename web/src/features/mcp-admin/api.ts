@@ -97,13 +97,12 @@ export async function listMcpServers(
   return value === undefined ? { kind: 'failed', failure: 'failed' } : { kind: 'ok', value };
 }
 
+/** 做完的狀態不讀：面板做完一律重讀清單。 */
 export async function controlMcpServer(
   server: string,
   action: McpServerActionName,
   fetch: Fetch = globalThis.fetch,
-): Promise<Result<McpServerState>> {
+): Promise<Result<undefined>> {
   const response = await send(fetch, 'POST', { server, action });
-  if (response?.ok !== true) return failed(response);
-  const value = readState(await jsonOf(response));
-  return value === undefined ? { kind: 'failed', failure: 'failed' } : { kind: 'ok', value };
+  return response?.ok === true ? { kind: 'ok', value: undefined } : failed(response);
 }
