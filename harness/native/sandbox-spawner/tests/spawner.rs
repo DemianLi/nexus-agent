@@ -1288,7 +1288,6 @@ fn send_true(stdin: &mut ChildStdin, id: u32, ws: &Path) {
     let _ = stdin.write_all(&protocol::frame(&protocol::encode_request(&spawn)));
 }
 
-/// 每 100ms 送一筆新的 Spawn，直到 spawner 結束；`limit` 內沒結束就殺掉、回 `None`。
 /// 一直送是因為讀端可能還有副本：同一個測試行程裡別的執行緒 fork 之後、exec 之前，子行程握著它，那段期間事件照樣寫得出去。
 fn spawns_until_it_exits(
     child: &mut Child,
