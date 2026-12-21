@@ -11,31 +11,54 @@ import { LABEL_BACKFILL_DIR, startBackfillSpool } from './label-backfill-spool.j
 
 const heartbeatPause = vi.hoisted(() => {
   const state = {
-    beatsToLetThrough: undefined as number | undefined,
-    reached: () => undefined as void,
+    armed: false,
+    holdLater: false,
+    holding: false,
     gate: Promise.resolve(),
-    release: () => undefined as void,
+    openGate: () => undefined as void,
+    reached: () => undefined as void,
+    finished: () => undefined as void,
+  };
+  const settled = (): { promise: Promise<void>; resolve: () => void } => {
+    let resolve = (): void => undefined;
+    const promise = new Promise<void>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
   };
   return {
+    pauseNextHeartbeatWrite(options: { holdLater?: boolean } = {}): {
+      reached: Promise<void>;
+      finished: Promise<void>;
+    } {
+      const gate = settled();
+      const reached = settled();
+      const finished = settled();
+      Object.assign(state, {
+        armed: true,
+        holdLater: options.holdLater === true,
+        holding: false,
+        gate: gate.promise,
+        openGate: gate.resolve,
+        reached: reached.resolve,
+        finished: finished.resolve,
+      });
+      return { reached: reached.promise, finished: finished.promise };
+    },
+    decide(path: unknown): 'pass' | 'pause' | 'hold' {
+      if (typeof path !== 'string' || !path.endsWith('serve.alive')) return 'pass';
+      if (state.armed) {
+        state.armed = false;
+        state.holding = true;
+        return 'pause';
+      }
+      return state.holding && state.holdLater ? 'hold' : 'pass';
+    },
     state,
-    pauseNextHeartbeatWrite(): Promise<void> {
-      state.beatsToLetThrough = 0;
-      state.gate = new Promise<void>((resolve) => {
-        state.release = resolve;
-      });
-      return new Promise<void>((resolve) => {
-        state.reached = resolve;
-      });
-    },
-    shouldPause(path: unknown): boolean {
-      if (typeof path !== 'string' || !path.endsWith('serve.alive')) return false;
-      if (state.beatsToLetThrough === undefined) return false;
-      state.beatsToLetThrough = undefined;
-      return true;
-    },
-    stop(): void {
-      state.beatsToLetThrough = undefined;
-      state.release();
+    release(): void {
+      state.armed = false;
+      state.holding = false;
+      state.openGate();
     },
   };
 });
@@ -45,17 +68,23 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...actual,
     writeFile: async function pauseAfterTruncate(...args: Parameters<typeof actual.writeFile>) {
-      if (!heartbeatPause.shouldPause(args[0])) return actual.writeFile(...args);
-      await actual.writeFile(args[0], '');
-      heartbeatPause.state.reached();
+      const decision = heartbeatPause.decide(args[0]);
+      if (decision === 'pass') return actual.writeFile(...args);
+      if (decision === 'pause') {
+        await actual.writeFile(args[0], '');
+        heartbeatPause.state.reached();
+      }
       await heartbeatPause.state.gate;
-      return actual.writeFile(...args);
+      await actual.writeFile(...args);
+      if (decision === 'pause') heartbeatPause.state.finished();
     },
     rename: async function pauseBeforeRename(...args: Parameters<typeof actual.rename>) {
-      if (!heartbeatPause.shouldPause(args[1])) return actual.rename(...args);
-      heartbeatPause.state.reached();
+      const decision = heartbeatPause.decide(args[1]);
+      if (decision === 'pass') return actual.rename(...args);
+      if (decision === 'pause') heartbeatPause.state.reached();
       await heartbeatPause.state.gate;
-      return actual.rename(...args);
+      await actual.rename(...args);
+      if (decision === 'pause') heartbeatPause.state.finished();
     },
   };
 });
@@ -69,6 +98,10 @@ const EMPTY_STORE = {
     throw new Error('不該讀');
   },
 } as unknown as SessionStore;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 async function until(predicate: () => Promise<boolean>, ms = 5000): Promise<void> {
   const end = Date.now() + ms;
@@ -85,11 +118,11 @@ async function untilSubmittedOrDone(dir: string, done: () => boolean): Promise<v
   }
 }
 
-async function serve(home: string) {
+async function serve(home: string, store: SessionStore = EMPTY_STORE) {
   const warnings: string[] = [];
   const stop = await startBackfillSpool({
     home,
-    store: EMPTY_STORE,
+    store,
     writer: {
       correct: () => Promise.reject(new Error('不該更正')),
       backfill: () => Promise.reject(new Error('不該補')),
@@ -99,18 +132,18 @@ async function serve(home: string) {
     pollMs: POLL_MS,
   });
   const halt = async (): Promise<void> => {
-    heartbeatPause.stop();
+    heartbeatPause.release();
     await stop();
   };
   onTestFinished(halt);
-  return { warnings, halt };
+  return { warnings, halt, stop };
 }
 
 describe('交件匣的心跳', () => {
   it('serve 在收件、心跳重寫到一半：命令列照樣看得到 serve 在', async () => {
     const home = tempDir('nx-backfill-');
     await serve(home);
-    await heartbeatPause.pauseNextHeartbeatWrite();
+    await heartbeatPause.pauseNextHeartbeatWrite({ holdLater: true }).reached;
     const err: string[] = [];
     let done = false;
     const run = runLabelBackfillCli({
@@ -122,7 +155,7 @@ describe('交件匣的心跳', () => {
       done = true;
     });
     await untilSubmittedOrDone(join(home, LABEL_BACKFILL_DIR), () => done);
-    heartbeatPause.state.release();
+    heartbeatPause.release();
     const code = await run;
     expect(err).toEqual([]);
     expect(code).toBe(0);
@@ -141,5 +174,33 @@ describe('交件匣的心跳', () => {
     expect((await readdir(dir)).sort()).toEqual([stray, 'x.result.json'].sort());
     expect(await readFile(join(dir, stray), 'utf8')).toBe(request);
     expect(warnings).toEqual([]);
+  });
+
+  it('掃描還在做時較早的心跳還沒寫完就停止收件：停下之後心跳檔不會再出現，也不留暫存檔', async () => {
+    const home = tempDir('nx-backfill-');
+    const dir = join(home, LABEL_BACKFILL_DIR);
+    let openListing = (): void => undefined;
+    const listing = new Promise<void>((resolve) => {
+      openListing = resolve;
+    });
+    const slowStore = {
+      ...EMPTY_STORE,
+      list: async () => {
+        await listing;
+        return EMPTY_STORE.list();
+      },
+    } as unknown as SessionStore;
+    const { stop } = await serve(home, slowStore);
+    await writeFile(join(dir, 'x.request.json'), JSON.stringify({ from: 0, to: 1, dryRun: true }));
+    await until(async () => (await readdir(dir)).includes('x.running.json'));
+    const { reached, finished } = heartbeatPause.pauseNextHeartbeatWrite();
+    await reached;
+    await sleep(POLL_MS * 5);
+    const stopping = stop();
+    openListing();
+    await Promise.race([stopping, sleep(500)]);
+    heartbeatPause.release();
+    await Promise.all([stopping, finished]);
+    expect(await readdir(dir)).toEqual(['x.result.json']);
   });
 });
