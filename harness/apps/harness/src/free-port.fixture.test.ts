@@ -80,6 +80,27 @@ describe('freePort', () => {
     }
   });
 
+  it('一段全被占著：丟錯，不交被占著的號碼', async () => {
+    vi.stubEnv('VITEST_POOL_ID', '4');
+    const slice = await ports(PORTS_PER_WORKER);
+    const held = await Promise.all(slice.map((port) => listenOn(port)));
+    try {
+      await expect(freePort()).rejects.toThrow(/第 4 段的 512 個 port 都被占著/u);
+    } finally {
+      await Promise.all(held.map(closeServer));
+    }
+  });
+
+  it('沒有或認不得 VITEST_POOL_ID：用第一段', async () => {
+    vi.stubEnv('VITEST_POOL_ID', '1');
+    const first = new Set(await ports(PORTS_PER_WORKER));
+    for (const id of [undefined, '0', '-2', 'x']) {
+      vi.stubEnv('VITEST_POOL_ID', id);
+      const outside = (await ports(3)).filter((port) => !first.has(port));
+      expect({ id, outside }).toEqual({ id, outside: [] });
+    }
+  });
+
   it('同一個 worker 連著拿不重複；不同 worker 拿的號碼不重疊', async () => {
     vi.stubEnv('VITEST_POOL_ID', '1');
     const first = await ports(100);
