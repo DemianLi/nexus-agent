@@ -33,6 +33,8 @@ import {
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
+const FRONT_UNDER_TEST = PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.platform === 'linux';
+
 const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
 
@@ -265,7 +267,7 @@ describe('指標打開（驗收 5、6）', () => {
   );
 
   it(
-    'thread 數與上限（出廠 500）跟著開 thread 變',
+    'thread 數跟著開 thread 變；上限 single 是出廠 500，per-thread 的前台不匯出',
     { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       const where = layout(METRICS_ON);
@@ -279,7 +281,11 @@ describe('指標打開（驗收 5、6）', () => {
       await events.return?.(undefined);
       const after = await scrape(server, token);
       expect(after.get('nexus_threads')).toBe(1);
-      expect(after.get('nexus_threads_max')).toBe(500);
+      if (FRONT_UNDER_TEST) {
+        expect(after.has('nexus_threads_max')).toBe(false);
+      } else {
+        expect(after.get('nexus_threads_max')).toBe(500);
+      }
       expect(after.get('nexus_threads_closing')).toBe(0);
     },
   );
