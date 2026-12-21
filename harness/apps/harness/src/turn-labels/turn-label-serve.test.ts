@@ -116,13 +116,19 @@ async function until(condition: () => boolean | Promise<boolean>, what: string):
   }
 }
 
+/** serve 一面寫一面被輪詢：最後一段沒有換行結尾，就是還沒寫完的行，不算進來。 */
 async function threadLogs(home: string): Promise<string[][]> {
   const files = await readdir(home, { recursive: true }).catch(() => [] as string[]);
   const logs: string[][] = [];
   for (const file of files) {
     if (!file.endsWith('.jsonl') || file.includes('audit')) continue;
     const text = await readFile(join(home, file), 'utf8').catch(() => '');
-    logs.push(text.split('\n').filter((line) => line.length > 0));
+    logs.push(
+      text
+        .split('\n')
+        .slice(0, -1)
+        .filter((line) => line.length > 0),
+    );
   }
   return logs;
 }
