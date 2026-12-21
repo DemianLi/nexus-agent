@@ -1,0 +1,9 @@
+# 壞樣本：G-1 的期望值取自被測物，oracle 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+desc = "用實作算出期望值再比對實作"
+at = "x"
+view = "內"
+goal = "g"
+oracle = "被測物"

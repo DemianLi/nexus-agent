@@ -1,0 +1,22 @@
+# 壞樣本：FM-b 沒有任何護欄，coverage 必須紅。
+[[failure_mode]]
+id = "FM-a"
+source = "實作"
+reversible = true
+desc = "有人擋"
+
+[[failure_mode]]
+id = "FM-b"
+source = "環境"
+reversible = true
+desc = "沒人擋"
+
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+desc = "只擋 FM-a"
+at = "x"
+view = "內"
+goal = "g"
+covers = ["FM-a"]

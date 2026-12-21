@@ -1,0 +1,202 @@
+//! 命令列：
+//!
+//! ```text
+//! standard-check [--release] [--ratchet <檔> [--write-ratchet]] <模型.toml>…
+//! ```
+//!
+//! - 沒有 `--ratchet`：任何一份模型有發現就以 1 結束。
+//! - 有 `--ratchet`：只有計數超過記錄才以 1 結束；`schema` 與發布模式的 `plan` 一律不准有發現。
+//!   `--write-ratchet` 把較低的計數寫回檔案，不會調高已有的記錄。
+//! - `--release`：還有期限是「發布前」的計畫護欄就紅。發布流程用這個模式。
+//!
+//! 以 2 結束代表用法錯誤或讀不到模型。
+
+use std::process::ExitCode;
+
+use standard_check::{
+    check, parse, ratchet_compare, ratchet_tighten, Check, Date, Options, Ratchet,
+};
+
+struct Args {
+    release: bool,
+    ratchet: Option<String>,
+    write_ratchet: bool,
+    models: Vec<String>,
+}
+
+fn args() -> Result<Args, String> {
+    let mut out = Args {
+        release: false,
+        ratchet: None,
+        write_ratchet: false,
+        models: Vec::new(),
+    };
+    let mut it = std::env::args().skip(1);
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--release" => out.release = true,
+            "--write-ratchet" => out.write_ratchet = true,
+            "--ratchet" => out.ratchet = Some(it.next().ok_or("--ratchet 後面要接檔名")?),
+            s if s.starts_with("--") => return Err(format!("不認得的選項 {s}")),
+            _ => out.models.push(a),
+        }
+    }
+    if out.models.is_empty() {
+        return Err(
+            "用法：standard-check [--release] [--ratchet <檔> [--write-ratchet]] <模型.toml>…"
+                .into(),
+        );
+    }
+    if out.write_ratchet && out.ratchet.is_none() {
+        return Err("--write-ratchet 要和 --ratchet 一起用".into());
+    }
+    Ok(out)
+}
+
+fn main() -> ExitCode {
+    let args = match args() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    let options = Options {
+        release: args.release,
+        today: Date::today(),
+    };
+    let mut recorded: Ratchet = match &args.ratchet {
+        None => Ratchet::new(),
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(text) => match toml::from_str(&text) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("{path}：格式不對：{e}");
+                    return ExitCode::from(2);
+                }
+            },
+            Err(_) if args.write_ratchet => Ratchet::new(),
+            Err(e) => {
+                eprintln!("{path}：讀不到：{e}");
+                return ExitCode::from(2);
+            }
+        },
+    };
+
+    let mut failed = false;
+    for path in &args.models {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("{path}：讀不到：{e}");
+                return ExitCode::from(2);
+            }
+        };
+        let model = match parse(&text) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("{path}：格式不對：{e}");
+                return ExitCode::from(2);
+            }
+        };
+        let report = check(&model, options);
+        print_report(path, &model, &report, options);
+
+        if args.ratchet.is_some() {
+            let counts = report.counts();
+            let (over, lower) = ratchet_compare(&recorded, path, &counts);
+            for line in &over {
+                println!("!! ratchet 超過：{line}");
+            }
+            for line in &lower {
+                println!("-- ratchet 可以下調：{line}");
+            }
+            let absolute =
+                report.failed(Check::Schema) || (args.release && report.failed(Check::Plan));
+            failed |= !over.is_empty() || absolute;
+            if args.write_ratchet {
+                ratchet_tighten(&mut recorded, path, &counts);
+            }
+        } else {
+            failed |= !report.ok();
+        }
+    }
+
+    if args.write_ratchet {
+        if let Some(path) = &args.ratchet {
+            let text = match toml::to_string(&recorded) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("寫不出 ratchet：{e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let header = "# standard-check 的 ratchet：每份模型、每項檢查的發現數，只准下降。\n# 用 --write-ratchet 下調；調高要手改，會出現在 diff 中。\n\n";
+            if let Err(e) = std::fs::write(path, format!("{header}{text}")) {
+                eprintln!("{path}：寫不進去：{e}");
+                return ExitCode::from(2);
+            }
+            println!("-- 已寫回 {path}");
+        }
+    }
+
+    if failed {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn print_report(
+    path: &str,
+    model: &standard_check::Model,
+    report: &standard_check::Report,
+    options: Options,
+) {
+    println!("== {path}");
+    if !model.meta.title.is_empty() {
+        println!("   {}（{}）", model.meta.title, model.meta.basis);
+    }
+    let built = model.guardrail.iter().filter(|g| g.is_built()).count();
+    println!(
+        "   今天 {}{}；失效模式 {}、護欄 {}（已建 {built}、計畫 {}）、要求 {}、條文 {}、規則 {}",
+        options.today,
+        if options.release {
+            "，發布模式"
+        } else {
+            ""
+        },
+        model.failure_mode.len(),
+        model.guardrail.len(),
+        model.guardrail.len() - built,
+        model.requirement.len(),
+        model.clause.len(),
+        model.rule.len()
+    );
+    for check in Check::ALL {
+        let items: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.check == check)
+            .collect();
+        let mark = if items.is_empty() { "通過" } else { "紅" };
+        println!("-- {}：{mark}（{} 項）", check.name(), items.len());
+        for f in items {
+            println!("   - {}", f.message);
+        }
+    }
+    if !report.built_counts.is_empty() {
+        println!("-- 每個失效模式的護欄數（已建＋計畫）");
+        for (f, n) in &report.built_counts {
+            let p = report.planned_counts.get(f).copied().unwrap_or(0);
+            println!("   {f}: {n} + {p}");
+        }
+    }
+    if let Some(example) = &report.model_example {
+        let shown: Vec<String> = example
+            .iter()
+            .map(|(v, b)| format!("{v}={}", if *b { "真" } else { "假" }))
+            .collect();
+        println!("-- 規則可以同時成立，例如：{}", shown.join("、"));
+    }
+}

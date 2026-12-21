@@ -1,0 +1,887 @@
+# nexus-agent Rust 核心底座的護欄模型
+#
+# 範圍：harness/native/sandbox-spawner/host/src/ 的 kernel/、composition/、session_log/。
+# 規範本文：docs/guardrails.md。審視紀錄：docs/design/guardrails-review-2026-12-21.md。
+#
+# 護欄的 status：
+# - 已建：倉庫裡已經有，而且會在 CI 中執行。只有已建的護欄算進覆蓋。
+# - 計畫：有 issue 與期限。擋不可撤銷後果的，期限是「發布前」，發布流程用 --release 擋下；其餘用日期，過期就紅。
+#
+# 規則（[[rule]]）描述的是文件與程式碼現在各自斷言什麼。標有 snapshot 的文件記錄的是當時，不寫進規則。
+
+[meta]
+title = "nexus-agent Rust 核心底座的護欄"
+basis = "develop 69e3870e 加上本 PR"
+
+# ─────────────────────────────────────────────
+# 失效模式：失誤從哪裡來 × 後果能不能撤銷
+# ─────────────────────────────────────────────
+
+[[failure_mode]]
+id = "FM-D1"
+source = "設計"
+reversible = true
+desc = "文件描述與程式碼不符，agent 照錯誤的描述做設計"
+
+[[failure_mode]]
+id = "FM-D2"
+source = "設計"
+reversible = true
+desc = "引用的參考實作（Cordis、rutis）錯誤或過時，設計建立在錯的理解上"
+
+[[failure_mode]]
+id = "FM-D3"
+source = "設計"
+reversible = true
+desc = "實作偏離已定案的決策，卻沒有登記成偏離"
+
+[[failure_mode]]
+id = "FM-I1"
+source = "實作"
+reversible = false
+desc = "工具副作用做到一半時 leaf 被殺，續接後模型重做不可冪等的副作用"
+
+[[failure_mode]]
+id = "FM-I2"
+source = "實作"
+reversible = false
+desc = "兩個寫入者同時寫同一份 session log，日誌損壞"
+
+[[failure_mode]]
+id = "FM-I3"
+source = "實作"
+reversible = false
+desc = "session log 格式改變，舊日誌讀不回來或被誤判"
+
+[[failure_mode]]
+id = "FM-I4"
+source = "實作"
+reversible = false
+desc = "核准判斷有兩套實作，應擋下的工具被放行"
+
+[[failure_mode]]
+id = "FM-I5"
+source = "實作"
+reversible = false
+desc = "權限邊界（authorize、政策表、委派、封住）放錯，越權的呼叫通過"
+
+[[failure_mode]]
+id = "FM-I6"
+source = "實作"
+reversible = true
+desc = "內核狀態機、卸載順序或葉子協定錯，清理漏做、順序錯或過期的回報改了狀態"
+
+[[failure_mode]]
+id = "FM-I7"
+source = "實作"
+reversible = false
+desc = "unsafe 區塊的安全前提沒有寫明，後來的改動破壞了它（記憶體錯誤可能寫壞日誌）"
+
+[[failure_mode]]
+id = "FM-I8"
+source = "實作"
+reversible = false
+desc = "tool/call 還沒落盤，工具本體就開始執行；行程在中間掛掉，續接時被當成沒開始而重做副作用"
+
+[[failure_mode]]
+id = "FM-I9"
+source = "實作"
+reversible = true
+desc = "對話結束後留下行程、檔案描述符或 socket 檔"
+
+[[failure_mode]]
+id = "FM-G1"
+source = "護欄"
+reversible = true
+desc = "護欄沒有在規範說的時機執行，錯誤比預期晚才被發現"
+
+[[failure_mode]]
+id = "FM-G2"
+source = "護欄"
+reversible = false
+desc = "擋不可撤銷後果的護欄後來被改壞、被拿掉或被跳過，悄悄失效"
+
+[[failure_mode]]
+id = "FM-G3"
+source = "護欄"
+reversible = true
+desc = "測試的期望值取自被測物，錯的實作也會通過"
+
+[[failure_mode]]
+id = "FM-E1"
+source = "環境"
+reversible = false
+desc = "Rust 依賴升級引入漏洞或惡意程式碼"
+
+[[failure_mode]]
+id = "FM-E2"
+source = "環境"
+reversible = false
+desc = "開發與 PR 上測的環境（single）和出貨的環境（per-thread 加組合行程）不同，問題只在出貨後出現"
+
+# ─────────────────────────────────────────────
+# 已建的護欄
+# ─────────────────────────────────────────────
+
+[[guardrail]]
+id = "G-vec-session-log"
+status = "已建"
+desc = "Rust 與 TS 讀同一份 session-log-vectors.json，判定要逐位元組相同"
+at = "harness/native/sandbox-spawner/session-log-vectors.json"
+view = "跨實作向量"
+goal = "Rust 與 TS 對同一份日誌的判定一致"
+covers = ["FM-I3"]
+canary = "session-log-vectors.json 中的拒收案例"
+oracle = "共用向量檔（Rust 與 TS 讀同一份）"
+
+[[guardrail]]
+id = "G-fmt-checks"
+status = "已建"
+desc = "格式升版的程式檢查：少一條邊模組就拋；readerBranch 規則測試；升版要紀錄的驗證器；session-log-spec.test.ts 檢查 Rust 規格檔沒有落後"
+at = "harness/packages/nexus-core/src/session-format.ts 與 session-format.test.ts；harness/apps/harness/src/session-log-spec.test.ts"
+view = "程式檢查"
+goal = "格式升級不破壞舊日誌，Rust 規格檔同步"
+covers = ["FM-I3"]
+canary = "session-format.test.ts 的四種壞目錄，每一種都必須拋"
+oracle = "手寫的壞版本目錄與 fixture"
+
+[[guardrail]]
+id = "G-lease"
+status = "已建"
+desc = "session.lock 上的 flock 寫租約；被別人握著回 Locked"
+at = "host/src/session_log/writer.rs 的 LOCK_FILE；host/tests/session_log.rs"
+view = "程式"
+goal = "同一份會話只有一個寫入者"
+covers = ["FM-I2"]
+canary = "host/tests/session_log.rs：only_one_writer_holds_a_session 的第二個寫入者"
+oracle = "手寫期望值：第二個寫入者必須拿到 Locked"
+
+[[guardrail]]
+id = "G-vec-approval"
+status = "已建"
+desc = "Rust 的核准判斷與 TS 讀同一份 approval-vectors.json"
+at = "harness/native/sandbox-spawner/approval-vectors.json"
+view = "跨實作向量"
+goal = "兩套核准判斷的結果一致"
+covers = ["FM-I4"]
+canary = "approval-vectors.json 中的拒絕案例"
+oracle = "共用向量檔"
+
+[[guardrail]]
+id = "G-vec-pair"
+status = "已建"
+desc = "組合行程與葉子之間的協定由 pair-vectors.json 釘住，Rust 與 TS 都讀"
+at = "harness/native/sandbox-spawner/pair-vectors.json"
+view = "跨實作向量"
+goal = "葉子協定的兩端對同一則訊息的解讀一致"
+covers = ["FM-I6"]
+oracle = "共用向量檔"
+
+[[guardrail]]
+id = "G-kernel-tests"
+status = "已建"
+desc = "內核的政策表、委派、封住的整合測試"
+at = "host/tests/kernel_grant.rs 等 kernel_*.rs"
+view = "程式"
+goal = "權限規則照文件運作"
+covers = ["FM-I5"]
+canary = "host/tests/kernel_grant.rs 的拒絕案例（方法不在表上、委派放寬、冒充提供者）"
+oracle = "手寫期望值"
+
+[[guardrail]]
+id = "G-kernel-sim"
+status = "已建"
+desc = "固定種子的確定性模擬，不變量 I1–I5"
+at = "host/tests/common/leaf_sim.rs"
+view = "內核模擬"
+goal = "內核狀態機的不變量成立"
+covers = ["FM-I6"]
+oracle = "不變量 I1–I5"
+
+[[guardrail]]
+id = "G-ts-closers"
+status = "已建"
+desc = "續接時為沒配到結果的呼叫補一顆「結果不明」的錯誤結果；組合模式下讀與續接也在 TS"
+at = "harness/packages/nexus-core/src/conversation-replay.ts、interrupted-turn.ts"
+view = "TS 讀取端"
+goal = "續接時讓模型知道上一輪的呼叫結果不明"
+covers = ["FM-I1"]
+canary = "interrupted-turn.test.ts、conversation-replay.test.ts 的中斷日誌"
+oracle = "手寫的中斷日誌與期望歷史"
+
+[[guardrail]]
+id = "G-standard-check"
+status = "已建"
+desc = "本工具檢查覆蓋、條文去向、互斥、壞樣本、期望值來源、計畫期限、無矛盾，計數用 ratchet；PR 改到規範時與每次完整一輪在 plan 裡跑，發版用 --release"
+at = "tools/standard-check；.github/actions/standard-check；ci.yml 的 plan；release.yml 的護欄期限"
+view = "形式化檢查"
+goal = "規範本身的覆蓋、互斥、無矛盾"
+covers = ["FM-G2", "FM-G3"]
+canary = "tools/standard-check/canaries/"
+oracle = "模型與手寫的壞樣本"
+
+[[guardrail]]
+id = "G-snapshot-headers"
+status = "已建"
+desc = "記錄某個時間點的文件開頭標 snapshot@<commit>；ADR 的狀態欄寫現況"
+at = "docs/design/*.md、docs/adr/*.md"
+view = "文件分類"
+goal = "讀者分得出現況與快照"
+covers = ["FM-D1"]
+oracle = "文件分類規則"
+
+# ─────────────────────────────────────────────
+# 計畫中的護欄：擋不可撤銷後果的，期限是「發布前」
+# ─────────────────────────────────────────────
+
+[[guardrail]]
+id = "G-durable-before-run"
+status = "計畫"
+issue = "#4314"
+due = "發布前"
+desc = "不可重播的工具等 tool/call 寫進磁碟（log_flush 回覆）才執行"
+at = "containment 與 composition-session-store"
+view = "寫入順序"
+goal = "不可重播的副作用之前一定有落盤的紀錄"
+covers = ["FM-I8"]
+canary = "在 append 與寫進磁碟之間殺掉組合行程，續接後不可重播的工具沒有被重做"
+oracle = "手寫期望：組合行程在寫盤前死掉時，不可重播的工具沒有執行"
+
+[[guardrail]]
+id = "G-interrupt-mark"
+status = "計畫"
+issue = "#4315"
+due = "發布前"
+desc = "Rust 端回合標中斷，加上在 write_file 中途殺 leaf 的事前驗屍測試"
+at = "composition/"
+view = "Rust 硬護欄"
+goal = "leaf 中途被殺時日誌記下中斷"
+covers = ["FM-I1"]
+canary = "在 write_file 中途殺掉 leaf 再續接"
+oracle = "事前驗屍情境的手寫期望日誌"
+
+[[guardrail]]
+id = "G-tool-replay"
+status = "計畫"
+issue = "#4316"
+due = "發布前"
+desc = "工具宣告可否重播；不可重播的在結果不明時由 Rust 擋下重試，改問使用者"
+at = "composition/ 與工具宣告"
+view = "工具宣告"
+goal = "結果不明的不可重播工具不會被自動重試"
+covers = ["FM-I1"]
+canary = "結果不明的不可重播工具，模型要求重試時被擋下"
+oracle = "工具的可否重播宣告"
+
+[[guardrail]]
+id = "G-lease-cross"
+status = "計畫"
+issue = "#4317"
+due = "發布前"
+desc = "TS 寫入者握著租約時 Rust 拿不到，反過來也一樣"
+at = "host/tests/session_log.rs"
+view = "跨實作測試"
+goal = "兩套寫入者真的互斥"
+covers = ["FM-I2"]
+canary = "TS 寫入者先握租約，Rust 寫入者必須回 Locked"
+oracle = "手寫期望值：另一套實作握租約時必須拿到 Locked"
+
+[[guardrail]]
+id = "G-dev-per-thread"
+status = "計畫"
+issue = "#4325"
+due = "發布前"
+desc = "pnpm run dev 先編譯原生執行檔，開發也走 per-thread；刪除 single 與相關文件"
+at = "dev 腳本與 process-model"
+view = "開發流程"
+goal = "開發時跑的就是出貨的那一套"
+covers = ["FM-E2", "FM-I4"]
+canary = "原始碼樹沒有原生執行檔時，pnpm run dev 先編譯，不退回 single"
+oracle = "出貨清單的行程模型"
+
+[[guardrail]]
+id = "G-e2e-per-thread-pr"
+status = "計畫"
+issue = "#4326"
+due = "發布前"
+desc = "每個 PR 的瀏覽器 e2e 跑 per-thread；只改 TS 的 PR 用 develop 每日快取的原生執行檔"
+at = ".github/workflows/ci.yml 與 develop-cache.yml"
+view = "CI e2e"
+goal = "PR 上測的就是出貨的那一套"
+covers = ["FM-E2"]
+canary = "行程模型不是 per-thread 加組合行程時，e2e 的啟動檢查必須失敗"
+oracle = "瀏覽器上可見的結果"
+
+[[guardrail]]
+id = "G-perm-vectors"
+status = "計畫"
+issue = "#4321"
+due = "發布前"
+desc = "求解器在小範圍內窮舉政策表與委派鏈，獨立算出允許或拒絕，產生向量給 Rust 測試讀"
+at = "tools/standard-check 產生、host/tests 讀"
+view = "求解器向量"
+goal = "權限判斷與獨立算出的期望值一致"
+covers = ["FM-I5"]
+canary = "向量中應拒絕的委派放寬案例"
+oracle = "求解器獨立算出的允許或拒絕"
+
+[[guardrail]]
+id = "G-perm-sim"
+status = "計畫"
+issue = "#4322"
+due = "發布前"
+desc = "確定性模擬加上不變量 I6（委派只縮小）與 I7（封住後不放寬）"
+at = "host/tests/common/leaf_sim.rs"
+view = "內核模擬"
+goal = "權限不變量在隨機操作序列下成立"
+covers = ["FM-I5"]
+canary = "突變：讓委派可以放寬權限"
+oracle = "不變量 I6、I7"
+
+[[guardrail]]
+id = "G-unsafe-eliminate"
+status = "計畫"
+issue = "#4323"
+due = "發布前"
+desc = "能用標準函式庫的就換掉，其餘改用 rustix；換不掉的集中到一個 sys 模組；其他地方 #![forbid(unsafe_code)]"
+at = "kernel/、composition/、session_log/"
+view = "編譯期禁止"
+goal = "sys 模組以外不可能出現 unsafe"
+covers = ["FM-I7"]
+canary = "在 sys 模組以外加一行 unsafe，編譯必須失敗"
+oracle = "編譯器的 forbid 檢查"
+
+[[guardrail]]
+id = "G-unsafe-doc"
+status = "計畫"
+issue = "#4324"
+due = "發布前"
+desc = "clippy undocumented_unsafe_blocks：每個 unsafe 都寫明安全前提"
+at = "Cargo.toml 的 [lints]"
+view = "lint"
+goal = "unsafe 的安全前提寫在它旁邊"
+covers = ["FM-I7"]
+canary = "沒有 SAFETY 註解的 unsafe 樣本"
+oracle = "clippy 規則"
+
+[[guardrail]]
+id = "G-cargo-deny"
+status = "計畫"
+issue = "#4318"
+due = "發布前"
+desc = "cargo-deny 檢查漏洞、授權、禁用的 crate、來源"
+at = "gate"
+view = "供應鏈掃描"
+goal = "已知有漏洞或不允許的 Rust 依賴進不來"
+covers = ["FM-E1"]
+canary = "含已知漏洞版本的 Cargo.lock 樣本"
+oracle = "RustSec 漏洞資料庫與授權清單"
+
+[[guardrail]]
+id = "G-crate-min-age"
+status = "計畫"
+issue = "#4319"
+due = "發布前"
+desc = "Cargo.lock 中發布未滿 24 小時的 crate 讓 CI 紅，與 pnpm 同一條規則"
+at = "gate"
+view = "供應鏈時間"
+goal = "剛發布的 Rust 依賴先等一天"
+covers = ["FM-E1"]
+canary = "發布未滿 24 小時的 crate 樣本"
+oracle = "crates.io 的發布時間"
+
+[[guardrail]]
+id = "G-exact-pin-check"
+status = "計畫"
+issue = "#4320"
+due = "發布前"
+desc = "Rust 依賴沒有用 = 精確鎖版本就紅"
+at = "gate"
+view = "依賴設定"
+goal = "Rust 依賴不會在不知情時改變"
+covers = ["FM-E1"]
+canary = "含 ^ 版本範圍的 Cargo.toml 樣本"
+oracle = "Cargo.toml 的版本寫法"
+
+[[guardrail]]
+id = "G-config-why"
+status = "計畫"
+issue = "#4327"
+due = "發布前"
+desc = "Rust 規則只存在於設定檔，每條旁邊一行理由；standard-check 檢查每條都有理由"
+at = "clippy.toml、deny.toml、Cargo.toml [lints]"
+view = "設定理由"
+goal = "沒有人在不知道理由時拿掉一條規則"
+covers = ["FM-G2"]
+canary = "沒有理由註解的 clippy 設定樣本"
+oracle = "設定檔中的理由註解"
+
+# ─────────────────────────────────────────────
+# 計畫中的護欄：後果可撤銷，用日期
+# ─────────────────────────────────────────────
+
+[[guardrail]]
+id = "G-residue-check"
+status = "計畫"
+issue = "#4328"
+due = "2027-01-18"
+desc = "對話結束後檢查沒有留下行程、檔案描述符與 socket 檔；併入事前驗屍測試"
+at = "host/tests"
+view = "殘留檢查"
+goal = "結束後回到基線"
+covers = ["FM-I9"]
+oracle = "結束前記下的基線"
+
+[[guardrail]]
+id = "G-doc-anchors"
+status = "計畫"
+issue = "#4329"
+due = "2027-02-15"
+desc = "文件中的「已合併／設計」標記指向程式符號或 issue，由 standard-check 檢查"
+at = "tools/standard-check"
+view = "形式化檢查"
+goal = "文件中的狀態標記由程式符號決定"
+covers = ["FM-D1"]
+oracle = "程式符號與 issue 狀態"
+
+[[guardrail]]
+id = "G-facts-near-code"
+status = "計畫"
+issue = "#4330"
+due = "2027-02-15"
+desc = "數字只在常數，行為寫在模組註解；kernel-semantics 等文件只寫「為什麼」並連結符號"
+at = "kernel-semantics.md、沙箱 README、operations.md 與對應的模組檔頭"
+view = "單一來源"
+goal = "每個事實只有一個出處"
+covers = ["FM-D1"]
+oracle = "程式符號"
+
+[[guardrail]]
+id = "G-ref-pin"
+status = "計畫"
+issue = "#4331"
+due = "2027-02-15"
+desc = "參考實作清單固定 Cordis 與 rutis 的 commit SHA；CI 取得那個版本，檢查每一處引用的檔案與符號存在"
+at = "參考實作清單與 standard-check"
+view = "引用檢查"
+goal = "對參考實作的引用可以驗證"
+covers = ["FM-D2"]
+oracle = "固定 SHA 的參考實作原始碼"
+
+[[guardrail]]
+id = "G-deviation-inline"
+status = "計畫"
+issue = "#4332"
+due = "2027-02-15"
+desc = "偏離寫在決策那一列；求解器把「決策加偏離宣告」當一條規則"
+at = "決策文件與 standard-check"
+view = "偏離登記"
+goal = "決策與實作的偏離有登記"
+covers = ["FM-D3"]
+oracle = "決策文件中的偏離宣告"
+
+[[guardrail]]
+id = "G-ci-test-presence"
+status = "計畫"
+issue = "#4333"
+due = "2027-02-15"
+desc = "輕模式也檢查改動到的套件有沒有測試檔"
+at = ".github/scripts/plan_ci.py"
+view = "CI 設定"
+goal = "在 PR 上檢查改動的套件有測試檔"
+covers = ["FM-G1"]
+oracle = "套件目錄中的測試檔"
+
+[[guardrail]]
+id = "G-ci-plan-model"
+status = "計畫"
+issue = "#4334"
+due = "2027-02-15"
+desc = "CI 的觸發規則寫進模型，與規範宣稱的時機一起求解"
+at = "tools/standard-check/model"
+view = "觸發規則"
+goal = "規範說的護欄時機與 CI 的觸發規則一致"
+covers = ["FM-G1"]
+oracle = "CI 觸發規則與規範條文"
+
+# ─────────────────────────────────────────────
+# 對護欄的要求：流程規則不是護欄，它規定護欄必須怎麼寫
+# ─────────────────────────────────────────────
+
+[[requirement]]
+id = "REQ-oracle"
+desc = "期望值不取自被測物"
+enforced_by = "standard-check 的 oracle 檢查；審查"
+
+[[requirement]]
+id = "REQ-prove-red"
+desc = "護欄要證明會紅；擋不可撤銷後果的，壞樣本在 CI 中每次重跑"
+enforced_by = "standard-check 的 canary 檢查；其餘在 PR 中證明"
+
+[[requirement]]
+id = "REQ-two-views"
+desc = "後果不可撤銷的失效模式，要有兩個視角不同的已建護欄"
+enforced_by = "standard-check 的 coverage 檢查"
+
+[[requirement]]
+id = "REQ-no-coverage-gate"
+desc = "不設覆蓋率門檻"
+enforced_by = "審查"
+
+[[requirement]]
+id = "REQ-contract-tests"
+desc = "契約的每個擴充點都有測試"
+enforced_by = "審查"
+
+[[requirement]]
+id = "REQ-repro-first"
+desc = "修 bug 先寫重現的測試"
+enforced_by = "審查"
+
+[[requirement]]
+id = "REQ-judgment-table"
+desc = "判定表：每個決定、分支、語法形式各一列，各有擋下與放行的測試"
+enforced_by = "審查（審查者是沒看過實作的另一個 agent）"
+
+[[requirement]]
+id = "REQ-blocked-vs-absent"
+desc = "斷言要分得出「擋下」與「沒發生」"
+enforced_by = "審查"
+
+[[requirement]]
+id = "REQ-error-kind"
+desc = "錯誤路徑斷言錯誤的種類，不斷言訊息，除非訊息是對使用者的契約"
+enforced_by = "審查"
+
+[[requirement]]
+id = "REQ-comment-current"
+desc = "註解只寫 HEAD 的現況"
+enforced_by = "審查"
+
+[[requirement]]
+id = "REQ-deterministic"
+desc = "測試不用固定的 sleep；用固定種子或可控的時鐘；失敗時印出種子並能重播"
+enforced_by = "審查"
+
+[[requirement]]
+id = "REQ-no-retry"
+desc = "不自動重試失敗的測試；時好時壞就是缺陷"
+enforced_by = "審查；CI 設定中沒有重試"
+
+[[requirement]]
+id = "REQ-ref-impl"
+desc = "設計與 PR 對照參考實作；各範圍對照哪一份，見 docs/contributing.md〈技術實現標準〉"
+enforced_by = "審查"
+
+[[requirement]]
+id = "REQ-snapshot-docs"
+desc = "現況文件只寫現況；記錄某個時間點的文件標 snapshot@<commit>；決策寫 ADR"
+enforced_by = "審查"
+
+# ─────────────────────────────────────────────
+# 原條文的去向
+# ─────────────────────────────────────────────
+
+[[clause]]
+id = "nexus:standards:L9"
+desc = "不設覆蓋率門檻"
+maps_to = ["REQ-no-coverage-gate"]
+
+[[clause]]
+id = "nexus:standards:L13"
+desc = "plugin 契約的每個擴充點都有測試"
+maps_to = ["REQ-contract-tests"]
+
+[[clause]]
+id = "nexus:standards:L14"
+desc = "修 bug 先寫重現的測試"
+maps_to = ["REQ-repro-first"]
+
+[[clause]]
+id = "nexus:standards:L15"
+desc = "沒有測試的套件不得通過 gate"
+maps_to = ["G-ci-test-presence"]
+
+[[clause]]
+id = "nexus:standards:L19"
+desc = "期望值不取自被測物"
+maps_to = ["REQ-oracle"]
+
+[[clause]]
+id = "nexus:standards:L20"
+desc = "護欄要證明會紅"
+maps_to = ["REQ-prove-red"]
+
+[[clause]]
+id = "nexus:standards:L21-22"
+desc = "判定表與驗證者的退件條件"
+maps_to = ["REQ-judgment-table"]
+
+[[clause]]
+id = "nexus:standards:L23"
+desc = "斷言要分得出「擋下」與「沒發生」"
+maps_to = ["REQ-blocked-vs-absent"]
+
+[[clause]]
+id = "nexus:standards:L27"
+desc = "錯誤路徑斷言錯誤類別，不斷言訊息"
+maps_to = ["REQ-error-kind"]
+
+[[clause]]
+id = "nexus:standards:L29"
+desc = "Phase 1 之後重看量化門檻"
+withdrawn = "「Phase 1」已經沒有明確的意思，觸發條件不存在"
+
+[[clause]]
+id = "nexus:standards:L33"
+desc = "註解只寫現況"
+maps_to = ["REQ-comment-current"]
+
+[[clause]]
+id = "nexus:standards:L39-41"
+desc = "祕密只放環境變數；沒有預設值與退路"
+out_of_scope = "屬於憑證模組，不在 kernel、composition、session_log 內"
+
+[[clause]]
+id = "nexus:standards:L45"
+desc = "session log 格式升版程序"
+maps_to = ["G-fmt-checks"]
+
+[[clause]]
+id = "nexus:standards:L49"
+desc = "home 狀態檔保留 v1 fixture"
+out_of_scope = "home 狀態檔由 TS 讀寫"
+
+[[clause]]
+id = "nexus:standards:L51-73"
+desc = "跨套件型別收緊要原子落地"
+out_of_scope = "屬於 TS 套件之間的型別"
+
+[[clause]]
+id = "rutis:Q2.1"
+desc = "功能正確性"
+maps_to = ["G-kernel-sim", "G-kernel-tests", "G-perm-vectors", "G-perm-sim"]
+
+[[clause]]
+id = "rutis:Q2.2-2.3"
+desc = "故障行為與故障隔離"
+maps_to = ["G-interrupt-mark", "G-durable-before-run", "G-kernel-sim"]
+
+[[clause]]
+id = "rutis:Q2.4"
+desc = "資源完整性"
+maps_to = ["G-kernel-sim", "G-residue-check"]
+
+[[clause]]
+id = "rutis:Q2.5"
+desc = "資料完整性"
+maps_to = ["G-lease", "G-lease-cross", "G-fmt-checks", "G-vec-session-log", "G-durable-before-run"]
+
+[[clause]]
+id = "rutis:Q2.7"
+desc = "演進穩定性"
+maps_to = ["G-fmt-checks", "G-vec-pair"]
+
+[[clause]]
+id = "rutis:Q2.8"
+desc = "安全"
+maps_to = ["G-perm-vectors", "G-perm-sim", "G-cargo-deny", "G-crate-min-age", "G-exact-pin-check", "G-unsafe-eliminate", "G-unsafe-doc"]
+
+[[clause]]
+id = "rutis:Q2.10"
+desc = "可診斷性"
+maps_to = ["REQ-error-kind"]
+
+[[clause]]
+id = "rutis:Q2.13"
+desc = "文件一致性"
+maps_to = ["G-doc-anchors", "G-snapshot-headers", "G-facts-near-code", "G-ref-pin"]
+
+[[clause]]
+id = "rutis:Q7"
+desc = "測試本身的規則"
+maps_to = ["REQ-oracle", "REQ-prove-red", "REQ-deterministic", "REQ-no-retry", "REQ-blocked-vs-absent"]
+
+[[clause]]
+id = "rutis:Q8"
+desc = "驗證的獨立性與層次"
+maps_to = ["REQ-two-views"]
+
+[[clause]]
+id = "rutis:Q9"
+desc = "變更流程"
+maps_to = ["G-deviation-inline", "REQ-repro-first", "REQ-snapshot-docs"]
+
+# ─────────────────────────────────────────────
+# 文件與程式碼現在各自斷言什麼
+# ─────────────────────────────────────────────
+
+[[var]]
+id = "lease_is_session_lock"
+desc = "寫租約的鎖檔是會話目錄裡的 session.lock"
+
+[[var]]
+id = "lease_is_base_lock"
+desc = "寫租約的鎖檔是日誌旁邊的 <base>.lock"
+
+[[var]]
+id = "single_available"
+desc = "--process-model single 仍然可以用"
+
+[[var]]
+id = "fingerprint_has_version"
+desc = "失敗指紋包含程式版本"
+
+[[var]]
+id = "pkg_tests_on_pr"
+desc = "功能 PR 上就會跑套件的全套測試"
+
+[[var]]
+id = "leaf_bridge_authorize"
+desc = "葉子橋上的呼叫會經過內核的 authorize"
+
+[[var]]
+id = "approval_eval_in_rust"
+desc = "宣告式的核准規則在 Rust 中判斷"
+
+[[var]]
+id = "tree_deadline_built"
+desc = "整棵樹的期限已經實作"
+
+[[var]]
+id = "shipped_container_rust"
+desc = "出貨的 serve 用 Rust 組合行程當對話容器"
+
+[[var]]
+id = "docs_current_only"
+desc = "docs/ 底下的每份文件只寫現況"
+
+[[var]]
+id = "snapshot_docs_in_docs"
+desc = "docs/ 底下有記錄某個時間點的設計稿與比較表"
+
+[[rule]]
+id = "R-code-lock"
+desc = "writer.rs：LOCK_FILE = session.lock"
+at = "code: host/src/session_log/writer.rs 的 LOCK_FILE"
+clauses = ["lease_is_session_lock"]
+
+[[rule]]
+id = "R-ops-lease"
+desc = "operations.md：寫租約是會話目錄裡的鎖檔，名稱見 session_log::writer::LOCK_FILE"
+at = "docs/operations.md〈會話日誌〉"
+clauses = ["lease_is_session_lock"]
+
+[[rule]]
+id = "R-def-one-lease"
+desc = "一份會話只有一種寫租約的鎖檔"
+at = "定義"
+clauses = ["!lease_is_session_lock | !lease_is_base_lock"]
+
+[[rule]]
+id = "R-guide-single"
+desc = "升級指南：--process-model single 照舊走 single"
+at = "docs/upgrade-guide/v0.6.5/serve-per-thread-composition/guide.md"
+clauses = ["single_available"]
+
+[[rule]]
+id = "R-readme-single"
+desc = "README：沒有原生執行檔的開發環境用 --process-model single"
+at = "README.md"
+clauses = ["single_available"]
+
+[[rule]]
+id = "R-code-fingerprint"
+desc = "retry.rs：程式版本不在指紋裡"
+at = "code: host/src/kernel/retry.rs"
+clauses = ["!fingerprint_has_version"]
+
+[[rule]]
+id = "R-ks-fingerprint"
+desc = "kernel-semantics：指紋不含程式版本"
+at = "docs/kernel-semantics.md"
+clauses = ["!fingerprint_has_version"]
+
+[[rule]]
+id = "R-K16-deviation"
+desc = "K16 的決策列加註偏離：實作不含程式版本，決策跟著實作"
+at = "docs/design/plugin-contract-and-kernel.md K16"
+clauses = ["!fingerprint_has_version"]
+
+[[rule]]
+id = "R-std-L15"
+desc = "standards.md：套件的全套測試在完整一輪跑；功能 PR 只跑改動的測試檔"
+at = "docs/standards.md〈測試〉"
+clauses = ["!pkg_tests_on_pr"]
+
+[[rule]]
+id = "R-ci-light"
+desc = "ci.yml：套件全套測試只在完整模式跑，功能 PR 走輕模式"
+at = "code: .github/workflows/ci.yml 的 test-packages"
+clauses = ["!pkg_tests_on_pr"]
+
+[[rule]]
+id = "R-ks-authorize"
+desc = "kernel-semantics：葉子橋的 take 經過 authorize"
+at = "docs/kernel-semantics.md"
+clauses = ["leaf_bridge_authorize"]
+
+[[rule]]
+id = "R-code-authorize"
+desc = "kernel_host.rs 呼叫 kernel().authorize(fiber, service, \"take\")"
+at = "code: host/src/composition/kernel_host.rs"
+clauses = ["leaf_bridge_authorize"]
+
+[[rule]]
+id = "R-ks-approval"
+desc = "kernel-semantics：宣告式核准規則由組合行程在 Rust 判斷"
+at = "docs/kernel-semantics.md"
+clauses = ["approval_eval_in_rust"]
+
+[[rule]]
+id = "R-code-approval"
+desc = "approval.rs：宣告式閘門規則在組合行程中判斷"
+at = "code: host/src/approval.rs"
+clauses = ["approval_eval_in_rust"]
+
+[[rule]]
+id = "R-ks-deadline"
+desc = "kernel-semantics：整棵樹 30 秒的期限已合併"
+at = "docs/kernel-semantics.md"
+clauses = ["tree_deadline_built"]
+
+[[rule]]
+id = "R-code-deadline"
+desc = "deadline.rs：Limits.tree = 30 秒（#4180）"
+at = "code: host/src/kernel/deadline.rs 的 Limits"
+clauses = ["tree_deadline_built"]
+
+[[rule]]
+id = "R-adr-0008-status"
+desc = "ADR 0008 的狀態：已實作，serve 的出貨清單用組合行程（#4146）"
+at = "docs/adr/0008-conversation-container-in-rust.md"
+clauses = ["shipped_container_rust"]
+
+[[rule]]
+id = "R-code-manifest"
+desc = "cordis.serve.yml：mode: per-thread、composition: true"
+at = "code: harness/apps/harness/cordis.serve.yml"
+clauses = ["shipped_container_rust"]
+
+[[rule]]
+id = "R-contrib-docs"
+desc = "contributing.md：現況文件只寫現況；標有 snapshot 的文件保留當時內容；決策寫 ADR"
+at = "docs/contributing.md〈文件〉"
+clauses = ["!docs_current_only"]
+
+[[rule]]
+id = "R-code-design-docs"
+desc = "docs/design/ 底下有設計稿與比較表"
+at = "code: docs/design/"
+clauses = ["snapshot_docs_in_docs"]
+
+[[rule]]
+id = "R-def-snapshot"
+desc = "快照文件不是只寫現況"
+at = "定義"
+clauses = ["!snapshot_docs_in_docs | !docs_current_only"]

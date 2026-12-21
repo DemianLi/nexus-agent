@@ -1,0 +1,12 @@
+# standard-check 的 ratchet：每份模型、每項檢查的發現數，只准下降。
+# 用 --write-ratchet 下調；調高要手改，會出現在 diff 中。
+
+["model/nexus-core.toml"]
+canary = 0
+clauses = 0
+consistency = 0
+coverage = 13
+mece = 0
+oracle = 0
+plan = 0
+schema = 0

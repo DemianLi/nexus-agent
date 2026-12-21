@@ -8,7 +8,7 @@ HARNESS_DIR = 'harness'
 WEB_DIR = 'web'
 
 LEGACY_SOURCE_ROOTS = ('apps', 'packages', 'native', 'vendor', 'scripts')
-OTHER_ROOTS = ('docs', 'licenses', '.github', '.agents', '.claude', 'references')
+OTHER_ROOTS = ('docs', 'licenses', '.github', '.agents', '.claude', 'references', 'tools')
 SOURCE_SUFFIXES = ('.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.rs')
 
 

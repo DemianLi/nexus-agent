@@ -1,7 +1,7 @@
 # nexus-agent
 
-**萬物皆可插件的 Deep Agents Harness**，全 TypeScript——LangChain JS ＋ LangGraph JS ＋
-deepagents，零 Python 基座。
+**萬物皆可插件的 Deep Agents Harness**。agent、插件與網頁是 TypeScript（LangChain JS ＋ LangGraph JS ＋
+deepagents），零 Python 基座；行程監督、沙箱，以及每條對話的插件容器與會話日誌寫入是 Rust（`harness/native/sandbox-spawner`）。
 
 要解決的問題：deepagents 的擴充入口原本分散在 `tools`、`middleware`、`backend`、`subagents`、
 `permissions`、`interruptOn` 各自的參數裡，各傳各的。nexus 把它們**收斂成單一的 `NexusPlugin`
@@ -24,6 +24,8 @@ plugin 清單 ──fold──▶ agent ──┬──▶ CLI（一次性／REP
 | `harness/packages/nexus-plugin-*` | 各項能力，一個能力一個套件 |
 | `harness/packages/nexus-wire` | harness 與 web 之間的傳輸型別 |
 | `harness/apps/harness` | 組裝點：agent 工廠、訊息標準化、CLI 與 serve |
+| `harness/packages/nexus-sdk` | 插件的 v2 契約（`contract: 'v2'`） |
+| `harness/native/sandbox-spawner` | Rust：沙箱 spawner、監督行程、宿主，以及每條對話的組合行程（內核、會話日誌的寫入）；護欄見 [`docs/guardrails.md`](docs/guardrails.md) |
 | `web` | Vite ＋ React 19 ＋ Tailwind v4 ＋ shadcn/ui |
 
 pnpm workspace，Node 要 22.19 以上的 22.x，或 24 以上（23 已 EOL，不支援），以 `package.json` 的 `engines` 為準。

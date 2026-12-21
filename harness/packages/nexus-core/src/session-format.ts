@@ -34,9 +34,13 @@
  * 3. 讀方為舊形狀留了分支的，填 `readerBranch`，並讓 `harness/apps/harness/src/fixtures/session-format/` 裡某一份比 `to` 舊的夾具
  *    含觸發它的事件（夾具的 `expected.json` 的 `triggers` 登記這條邊；規則測試檢查每條 `readerBranch` 都有），並在
  *    規則測試的錨點表登記那一整行（去頭尾空白；縮排也要分辨時保留縮排）。那一行在檔內只能出現一次，註解裡寫了同一句也算；兩條邊不能登記同一個檔、去頭尾空白後相同的錨點。
- * 4. 要發的版本格式版本是新的，**發版前**另開一張進 `develop` 的 PR，把它加進 {@link RELEASED_SESSION_FORMAT_VERSIONS}，
- *    並用當下 `develop` 那個 commit 的寫入器凍一份夾具（產生器在 `harness/scripts/session-format-fixtures/`；細節見
- *    `docs/standards.md`〈會話日誌格式〉）。`develop → main` 的 PR 不另加 commit、tag 要發完才有，所以不能留到那一步。
+ * 4. 要發的版本格式版本是新的，**發版前**另開一張進 `develop` 的 PR：把它加進 {@link RELEASED_SESSION_FORMAT_VERSIONS}，
+ *    在 `harness/scripts/session-format-fixtures/generate.ts` 的 `TARGETS` 加一筆，`rev` 填當下 `develop` 的 commit
+ *    （版號 PR 只改版號、不動格式，用它之前或之後的 commit 都一樣），以那一版的寫入器凍一份夾具到
+ *    `harness/apps/harness/src/fixtures/session-format/v<N>/`。`develop → main` 的 PR 不另加 commit、tag 要 Release 跑完才有，
+ *    所以不能留到那一步。這張合進去之後到 Release 發出之前，若又升了格式版本，就照新的版本重做一次。
+ * 5. 跑 `pnpm --filter @nexus/harness run gen-known-event-types` 重產 Rust 寫入者讀的
+ *    `harness/native/sandbox-spawner/session-log-spec.json`（版號、header 鍵、種類表）；`session-log-spec.test.ts` 檢查它沒有落後。
  *
  * ## 同一版之內新增、沒有升版的欄位
  *

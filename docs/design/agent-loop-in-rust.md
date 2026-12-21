@@ -1,5 +1,7 @@
 # agent loop 搬進每條對話的 Rust 組合行程（#2573）
 
+> **snapshot@2407c88e（2026-12-16）**：本文記錄這個時間點的設計與決定，內文不跟著程式碼更新；現況以程式碼、ADR 與 [guardrails.md](../guardrails.md) 為準。偏離只在決策那一列加註。
+
 **狀態：決定已拍板（demian 2026-12-15，#2573〈決定〉1–12）。** 實作還沒開始：今天 loop 仍在葉子（Node）裡跑，組合行程的 `hello` 帶 `runs_loop: false`（`harness/native/sandbox-spawner/host/src/composition/mod.rs:305`）。實作拆成子卡 S1–S11，正文在這份合進去之後照它開。
 
 | 項目 | 值 |

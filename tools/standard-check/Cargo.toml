@@ -1,0 +1,16 @@
+[package]
+name = "standard-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "對護欄規範做形式化檢查：覆蓋、條文去向、互斥、金絲雀、無矛盾"
+
+# 獨立 workspace：不併入 harness/native，不影響產品建置。
+[workspace]
+
+[dependencies]
+ascent = "=0.8.1"
+rustsat = "=0.7.5"
+rustsat-batsat = "=0.7.5"
+serde = { version = "=1.0.230", features = ["derive"] }
+toml = "=0.8.23"

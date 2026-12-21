@@ -1,6 +1,6 @@
 # 企業功能：自管身分、三種角色、對話隔離與可驗證的稽核
 
-2026-10-14 的決定（類別：項目），取代 [`decisions-2026-10-14-enterprise.md`](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/decisions-2026-10-14-enterprise.md)；地圖是 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428)，到今天還沒動工。這一塊 dsh 沒有基準（沒有登入、角色或稽核），屬於「產品需求超出 dsh 的射程」，需求來自客戶與《資通安全責任等級分級辦法》，系統防護需求等級取中級。
+2026-10-14 的決定（類別：項目），取代 [`decisions-2026-10-14-enterprise.md`](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/decisions-2026-10-14-enterprise.md)；地圖是 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428)。**現況（2026-12-21）：角色與對話擁有者已實作；session log 的雜湊鏈還沒做。**這一塊 dsh 沒有基準（沒有登入、角色或稽核），屬於「產品需求超出 dsh 的射程」，需求來自客戶與《資通安全責任等級分級辦法》，系統防護需求等級取中級。
 
 決定的要點：
 

@@ -1,0 +1,8 @@
+# 壞樣本：G-1 沒有寫期望值從哪裡來，oracle 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+desc = "沒寫期望值來源"
+at = "x"
+view = "內"
+goal = "g"

@@ -4,7 +4,7 @@ Refs #
 
 <!-- 最小的一張圖：虛擬碼、呼叫樹、元件樹、檔案樹或 diff 草圖，配一兩句話。挑一種就好。 -->
 
-**對照 dsh：** <!-- dsh 怎麼做與為什麼（path:line＋SHA）、比較了哪些做法、選了哪個與好在哪。做法跟 dsh 一樣的寫一行出處；寫成 ADR 的只放一行連結（docs/contributing.md〈ADR〉）。沒有涉及技術實現就刪掉這一段。 -->
+**對照參考實作：** <!-- harness 對 dsh，內核對 Cordis 與 rutis（docs/contributing.md〈技術實現標準〉）。它怎麼做與為什麼（path:line＋SHA）、比較了哪些做法、選了哪個與好在哪。做法跟參考實作一樣的寫一行出處；寫成 ADR 的只放一行連結（docs/contributing.md〈ADR〉）。沒有涉及技術實現就刪掉這一段。 -->
 
 ## Evidence
 

@@ -1,0 +1,18 @@
+# 壞樣本：可撤銷的計畫護欄已過期，plan 必須紅。
+[[failure_mode]]
+id = "FM-a"
+source = "設計"
+reversible = true
+desc = "可撤銷"
+
+[[guardrail]]
+id = "G-1"
+status = "計畫"
+issue = "#1"
+due = "2000-01-01"
+desc = "過期"
+at = "x"
+view = "內"
+goal = "g"
+covers = ["FM-a"]
+oracle = "手寫"

@@ -1,0 +1,67 @@
+# rutis 質量規範內部的矛盾（學習用）。出處：arcships/rutis 44112611 的 docs/quality-standard.en.md 與 docs/release.en.md。
+
+[meta]
+title = "rutis 質量規範：內部矛盾"
+basis = "arcships/rutis 44112611（2026-12-20）"
+
+[[var]]
+id = "p0_all_os_before_merge"
+desc = "P0 驗證在合併前覆蓋所有宣告的平台"
+
+[[var]]
+id = "check_is_p0"
+desc = "這項與作業系統無關的核心驗證是 P0"
+
+[[var]]
+id = "check_os_independent"
+desc = "這項驗證的邏輯與作業系統無關"
+
+[[var]]
+id = "nightly_before_release"
+desc = "發布前要等最近的每日驗證通過"
+
+[[var]]
+id = "q9_4_4_has_contract_clause"
+desc = "Q9.4.4 仍含「未驗證的契約行為不多於上次」"
+
+[[rule]]
+id = "rutis:Q4.4"
+desc = "P0：受影響時在合併前跑，覆蓋所有宣告的平台"
+at = "docs/quality-standard.en.md Q4.4"
+clauses = ["!check_is_p0 | p0_all_os_before_merge"]
+
+[[rule]]
+id = "rutis:Q12.2.3"
+desc = "與作業系統無關的邏輯只在 Linux 跑一次"
+at = "docs/quality-standard.en.md Q12.2(3)"
+clauses = ["!check_os_independent | !p0_all_os_before_merge"]
+
+[[rule]]
+id = "fact:kernel-state-machine"
+desc = "內核狀態機的驗證是 P0，而且與作業系統無關"
+at = "Q3.1、Q6.1"
+clauses = ["check_is_p0", "check_os_independent"]
+
+[[rule]]
+id = "rutis:Q13.1.1"
+desc = "發布前最近幾次每日驗證全部通過"
+at = "docs/quality-standard.en.md Q13.1(1)"
+clauses = ["nightly_before_release"]
+
+[[rule]]
+id = "rutis:release.md-step2"
+desc = "發布流程：不必等 main 或 nightly 的那一輪"
+at = "docs/release.en.md step 2"
+clauses = ["!nightly_before_release"]
+
+[[rule]]
+id = "rutis:Q13.1.3"
+desc = "引用 Q9.4.4 的「未驗證的契約行為不多於上次」"
+at = "docs/quality-standard.en.md Q13.1(3)"
+clauses = ["q9_4_4_has_contract_clause"]
+
+[[rule]]
+id = "rutis:Q9.4.4"
+desc = "#1375 之後只剩「未驗證的核心承諾為 0」"
+at = "docs/quality-standard.en.md Q9.4.4（b325caf7）"
+clauses = ["!q9_4_4_has_contract_clause"]

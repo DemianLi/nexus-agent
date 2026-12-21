@@ -1,6 +1,6 @@
 # 對話級插件容器進 Rust 組合行程，推翻 Q21
 
-2026-11-27 demian 定方向，2026-11-30 由 #3381 對照表的逐列拍板補齊細節（設計在 [`docs/design/plugin-contract-and-kernel.md`](../design/plugin-contract-and-kernel.md)，地圖 #3024，設計卡 #3026）。**demian 2026-11-30 拍板（第 7、11 題與 A10 全照設計的傾向），這份 ADR 隨設計合併生效。**實作還沒做，今天出貨的容器仍是 TypeScript。
+2026-11-27 demian 定方向，2026-11-30 由 #3381 對照表的逐列拍板補齊細節（設計在 [`docs/design/plugin-contract-and-kernel.md`](../design/plugin-contract-and-kernel.md)，地圖 #3024，設計卡 #3026）。**demian 2026-11-30 拍板（第 7、11 題與 A10 全照設計的傾向），這份 ADR 隨設計合併生效。****現況（2026-12-21）：已實作。serve 的出貨清單自 #4146 起用組合行程；`single` 模式仍走 TypeScript 容器。**
 
 對話行程裡的插件樹原本照舊是 TS Cordis、插件寫法不變（#1948 的 Q21，見 [ADR 0001](0001-vendor-cordis-and-plugin-contract.md) 〈過渡狀態〉）。出貨物裡不留 Cordis 與它帶進來的 `cosmokit`（所有權政策，#3024）之後，這條站不住：插件不能再拿 Cordis 的 `Context`。決定：用 Rust 寫 nexus 自己的容器，只對齊 Cordis 與 rutis 的演算法與語意、不引用它們的程式碼；對話級的容器進每條對話的 Rust 組合行程，用 #2569 的共用內核，由 Rust 管插件列、生命週期、依賴解析、順序與服務表；葉子行程只留一層 nexus 自己寫的 TS，照 Rust 的指令執行插件的 `apply` 與 `dispose` 並保管過不了橋的 JS 值，葉子裡不另寫一份 TS 容器。插件本體仍是 TS，寫法從「拿 `Context`」改成「manifest 加 codegen 型別的單一 `apply(handles, config, signal)`」。
 

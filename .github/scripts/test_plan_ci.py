@@ -45,6 +45,7 @@ class CanonicalTest(unittest.TestCase):
         self.assertFalse(unknown_source('harness/packages/nexus-core/src/a.ts'))
         self.assertFalse(unknown_source('web/src/a.tsx'))
         self.assertFalse(unknown_source('docs/a.md'))
+        self.assertFalse(unknown_source('tools/standard-check/src/lib.rs'))
 
 
 class PlanShapesTest(unittest.TestCase):
@@ -74,6 +75,13 @@ class PlanShapesTest(unittest.TestCase):
     def test_known_source_path_in_a_feature_pr_stays_light(self) -> None:
         for path in ('harness/packages/nexus-core/src/a.ts', 'packages/nexus-core/src/a.ts', 'web/src/a.tsx'):
             self.assertEqual(self.plan([path])['mode'], 'light', path)
+
+    def test_the_standard_checker_is_a_known_root_that_stays_light(self) -> None:
+        # tools/standard-check 的檢查在 plan 那一步跑（GuardrailsCheck），不必為它全跑，也不碰 Rust 那一條。
+        self.assertEqual(
+            self.plan(['tools/standard-check/src/lib.rs']),
+            {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'},
+        )
 
 
 class LightShapesTest(unittest.TestCase):

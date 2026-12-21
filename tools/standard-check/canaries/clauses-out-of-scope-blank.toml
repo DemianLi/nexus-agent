@@ -1,0 +1,5 @@
+# 壞樣本：範圍外卻沒寫理由，clauses 必須紅。
+[[clause]]
+id = "C-1"
+desc = "範圍外但理由空白"
+out_of_scope = "  "

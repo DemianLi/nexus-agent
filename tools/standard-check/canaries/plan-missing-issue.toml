@@ -1,0 +1,17 @@
+# 壞樣本：計畫護欄沒有 issue，plan 必須紅。
+[[failure_mode]]
+id = "FM-a"
+source = "設計"
+reversible = true
+desc = "可撤銷"
+
+[[guardrail]]
+id = "G-1"
+status = "計畫"
+due = "2999-01-01"
+desc = "沒有 issue"
+at = "x"
+view = "內"
+goal = "g"
+covers = ["FM-a"]
+oracle = "手寫"

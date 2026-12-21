@@ -1,0 +1,27 @@
+# 壞樣本：G-2 擋不可撤銷的後果，卻沒有壞樣本，canary 必須紅。
+[[failure_mode]]
+id = "FM-a"
+source = "護欄"
+reversible = false
+desc = "不可撤銷"
+
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+desc = "有壞樣本"
+at = "x"
+view = "內"
+goal = "g1"
+covers = ["FM-a"]
+canary = "c1"
+
+[[guardrail]]
+id = "G-2"
+status = "已建"
+oracle = "手寫"
+desc = "沒有壞樣本"
+at = "y"
+view = "外"
+goal = "g2"
+covers = ["FM-a"]

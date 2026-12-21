@@ -1,0 +1,36 @@
+# 壞樣本：R-1、R-2、R-3 不能同時成立；R-9 無關，不能出現在最小衝突組合裡。consistency 必須紅。
+[[var]]
+id = "p0"
+desc = "這項檢查是 P0"
+
+[[var]]
+id = "all_os"
+desc = "合併前在所有平台跑"
+
+[[var]]
+id = "x"
+desc = "無關"
+
+[[rule]]
+id = "R-1"
+desc = "P0 在所有平台跑"
+at = "a"
+clauses = ["!p0 | all_os"]
+
+[[rule]]
+id = "R-2"
+desc = "只在 Linux 跑"
+at = "b"
+clauses = ["!all_os"]
+
+[[rule]]
+id = "R-3"
+desc = "它是 P0"
+at = "c"
+clauses = ["p0"]
+
+[[rule]]
+id = "R-9"
+desc = "無關"
+at = "d"
+clauses = ["x"]

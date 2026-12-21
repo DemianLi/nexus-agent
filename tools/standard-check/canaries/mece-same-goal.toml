@@ -1,0 +1,18 @@
+# 壞樣本：兩條護欄目標相同，沒有登記刻意重疊，mece 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+desc = "一"
+at = "x"
+view = "內"
+goal = "同一個目標"
+
+[[guardrail]]
+id = "G-2"
+status = "已建"
+oracle = "手寫"
+desc = "二"
+at = "y"
+view = "外"
+goal = "同一個目標"

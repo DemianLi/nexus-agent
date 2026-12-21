@@ -1,5 +1,7 @@
 # Cordis 與 rutis 的機制對照表（#3381）
 
+> **snapshot@4ca7b03c（2026-12-06）**：本文記錄這個時間點的設計與決定，內文不跟著程式碼更新；現況以程式碼、ADR 與 [guardrails.md](../guardrails.md) 為準。偏離只在決策那一列加註。
+
 地圖 #3024，供 #3026（新契約）與 #3382（底座範圍）引用列號。研究卡，不改程式。
 
 - **對照對象**：Cordis 在 `references/cordis`，`01b39624`（`v4.0.0-rc.12`）；rutis 在 `references/rutis`，`921892d9`（核心 crate 0.19.2）。兩份都是外層的唯讀本機 clone。出處的 `references/…:行` 都以這兩個 SHA 為準。nexus 這一側對 `origin/develop` `9c1f7018`。

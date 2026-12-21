@@ -1,6 +1,6 @@
 # 不為熱插拔而以 Rust 重寫容器
 
-2026-10-08 的決定（類別：項目），取代 [`decisions-2026-10-08.md`](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/decisions-2026-10-08.md)，並限縮成它真正回答的那一題：**不為了熱插拔而用 Rust 重寫 Cordis 或 plugin 載入與註冊那一層**。理由：Rust 化容器帶不來熱插拔（dsh 的熱重載靠 Node 內部的模組快取，Rust 沒有對應物）；新舊並存（新版放版本目錄、絕對路徑 `import()`、新 thread 載入新版）已驗證可行；量到的效能熱點都是 JS 層的演算法與資料保留問題，而且已用 TypeScript 修掉。
+2026-10-08 的決定（類別：項目），取代 [`decisions-2026-10-08.md`](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/decisions-2026-10-08.md)，並限縮成它真正回答的那一題：**不為了熱插拔而用 Rust 重寫 Cordis 或 plugin 載入與註冊那一層**。理由：Rust 化容器帶不來熱插拔（dsh 的熱重載靠 Node 內部的模組快取，Rust 沒有對應物）；新舊並存（新版放版本目錄、絕對路徑 `import()`、新 thread 載入新版）已驗證可行；量到的效能熱點都是 JS 層的演算法與資料保留問題，而且已用 TypeScript 修掉。 **現況（2026-12-21）：serve 的出貨清單自 #4146 起用 Rust 組合行程當對話容器（[ADR 0008](0008-conversation-container-in-rust.md)）；`single` 模式仍是 TypeScript 容器。下面〈與 Rust 宿主行程的分界〉一節寫的是 2026-11 的狀態。**
 
 ## 與 Rust 宿主行程（#2568）的分界
 

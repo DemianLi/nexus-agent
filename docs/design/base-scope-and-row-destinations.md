@@ -1,5 +1,7 @@
 # 底座範圍與清單上每一列的去處（#3382）
 
+> **snapshot@f356d2d1（2026-12-08）**：本文記錄這個時間點的設計與決定，內文不跟著程式碼更新；現況以程式碼、ADR 與 [guardrails.md](../guardrails.md) 為準。偏離只在決策那一列加註。
+
 **狀態：已拍板（demian 2026-11-30，第 2 節 T1–T12 全照傾向）。** 必答 1–3 的去處與理由以這份為準；必答 4 的兩件開放題（manifest 的 `reload`、`REQUIRED_TREE_ENTRY_IDS` 與 `ROW_RULES`）demian 開放給設計，已照 T8、T9 定案。T11、T12 修改已合的契約文件，同一個 PR 已改 [`plugin-contract-and-kernel.md`](plugin-contract-and-kernel.md)。#2571、#2572、#2573、#3029 的正文依第 9 節補寫，#3027–#3029 與 #3383 的實作仍凍結，等 demian 說解。
 
 | 項目 | 值 |

@@ -34,6 +34,8 @@ type：`feat` `fix` `refactor` `perf` `test` `docs` `ci` `chore`，`develop → 
 
 技術實現以 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）為參照：先讀懂它怎麼做、為什麼，再比過至少一種別的做法，選對 nexus 最好的；目標是超越，不是複製。原始碼 clone 在 `references/deepseek-harness`（唯讀，不進版控）。web 的 UI/UX 照 [`web-ui.md`](web-ui.md)，會動到執行語意的介面行為仍照這一節。
 
+內核（`harness/native/sandbox-spawner/host/src/kernel/` 與組合行程）的參照是 Cordis 與 rutis（[對照表](design/cordis-rutis-comparison.md)），照下面同一套步驟對照，PR 內文寫在「對照參考實作」；參照的版本固定在參考實作清單（建立中，見 [guardrails.md](guardrails.md) 的 FM-D2）。
+
 ### 對照 dsh
 
 **先讀原始碼，不要靠搜尋或記憶回答。**
@@ -42,7 +44,7 @@ type：`feat` `fix` `refactor` `perf` `test` `docs` `ci` `chore`，`develop → 
 2. **深度**：對關鍵點讀原始碼，引用寫 `path:line` 並註明 SHA。說出 dsh 在解決什麼問題、付出什麼代價；講不出來，就還不能選。
 3. **選**：至少比一種別的做法，用同一組標準比：正確性、失敗與恢復、效能、維護成本、nexus 的產品需求（企業內部聊天機器人、完全內網、多人共用主機、稽核、幾百人並行開發）、現有基座做不做得到。選比較好的那一個；比不出高下就照 dsh，因為它的做法已經在實際使用中驗證過。
 
-比較結果寫在 PR 內文 Summary 的「對照 dsh」；符合下面 ADR 條件的寫成 ADR，「對照 dsh」只放一行連結。不寫進程式碼與註解。
+比較結果寫在 PR 內文 Summary 的「對照參考實作」；符合下面 ADR 條件的寫成 ADR，那一段只放一行連結。不寫進程式碼與註解。
 
 **清掉程式碼註解裡的 dsh 對照的 PR**（階段 1：dsh 計數下降，而且除了註解與字串內容，程式碼沒變）有三條規則，gate 會讀這張 PR 的內文（[`.github/scripts/check_dsh_cleanup.py`](../.github/scripts/check_dsh_cleanup.py)）：
 
@@ -70,7 +72,7 @@ gh workflow run e2e-manual.yml --ref <分支> -f file=scroll-follow.e2e.ts -f re
 
 - 全系統的決策放 [`adr/`](adr/)，單一 app 的放 `<app>/docs/adr/`（harness 是 `harness/apps/harness/docs/adr/`）；`harness/packages/*` 的歸到根目錄。
 - 檔名 `NNNN-<kebab-slug>.md`，四位數編號從 `0001` 起依序遞增、不跳號。第一行 `# <標題>`，正文一段話說清楚情境、決定與理由就夠；有價值時才加「Considered Options」與「Consequences」。位置、檔名、編號與標題行由 gate 檢查（[`.github/scripts/check_adrs.py`](../.github/scripts/check_adrs.py)）。
-- `docs/` 只寫現況；決策與取捨寫 ADR。
+- `docs/` 的現況文件只寫現況；記錄某個時間點的文件（`docs/design/` 的設計稿與比較表）開頭標 `snapshot@<commit>`，保留當時的內容，偏離只在決策那一列加註；決策與取捨寫 ADR。
 
 ## 註解
 

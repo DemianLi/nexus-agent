@@ -610,7 +610,7 @@ banner 那一行改印「只在記憶體裡」並點名是這一列關的。**�
 
 **其他沒有專用碼的內部失敗**（技能清單、評分沒存成、上傳、讀圖、圖存不下、叫醒子代理、釘選封存、改名、分叉的來源、列 thread、搜尋、軌跡、列檔、列會話；[#2230](https://github.com/DemianLi/nexus-agent/issues/2230)）同一個做法：`unknown_error` 的 message 是「<做什麼>，原因記在 serve 的日誌」，完整原因在 serve 的日誌，警告等級，開頭是 `[上傳]`、`[讀圖]`、`[附件]`、`[技能]`、`[回饋]`、`[子代理]`、`[thread]`、`[列表]`、`[搜尋]`、`[軌跡]`、`[檔案]`、`[會話]` 這類標籤。「評分紀錄壞了：…」例外，訊息只有事件序號與欄位規則，照舊上線。
 
-**同一份會話同時只能有一個寫入者**（寫租約：跟日誌並排的 `<base>.lock` 上的 `flock`）。續接一條 thread 時，它的寫租約如果被別的行程握著
+**同一份會話同時只能有一個寫入者**（寫租約：會話目錄裡那個鎖檔上的 `flock`，檔名見 Rust 寫入者的 [`LOCK_FILE`](../harness/native/sandbox-spawner/host/src/session_log/writer.rs)，TS 寫入者用同一個檔）。續接一條 thread 時，它的寫租約如果被別的行程握著
 （另一個 serve 行程用同一個 `--session-log` 目錄與工作目錄、但不同的 home，還開著它；同一個 home 起不了第二台 serve），serve 不開這條 thread、
 不碰日誌，回專用碼 **`thread_writer_held`**（[#2031](https://github.com/DemianLi/nexus-agent/issues/2031)），message 寫明是哪一份會話。
 那個行程關掉這條 thread 或結束之後，再送就不會再因為寫租約被拒。但兩台用的是不同 home 時，對話的私有根在另一台的 home 底下，這條 thread 接著回

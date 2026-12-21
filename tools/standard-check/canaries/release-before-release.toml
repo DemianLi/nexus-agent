@@ -1,0 +1,19 @@
+# 壞樣本：發布模式下，還有期限是「發布前」的計畫護欄，plan 必須紅；平常模式下 plan 不紅。
+[[failure_mode]]
+id = "FM-a"
+source = "實作"
+reversible = false
+desc = "不可撤銷"
+
+[[guardrail]]
+id = "G-1"
+status = "計畫"
+issue = "#1"
+due = "發布前"
+desc = "還沒建"
+at = "x"
+view = "內"
+goal = "g"
+covers = ["FM-a"]
+canary = "c"
+oracle = "手寫"

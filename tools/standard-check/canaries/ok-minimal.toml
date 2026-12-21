@@ -1,0 +1,82 @@
+# 對照組：全部檢查都要通過。用來證明檢查程式不是永遠紅。
+[[failure_mode]]
+id = "FM-a"
+source = "實作"
+reversible = false
+desc = "不可撤銷的失效"
+
+[[failure_mode]]
+id = "FM-b"
+source = "設計"
+reversible = true
+desc = "可撤銷的失效"
+
+[[guardrail]]
+id = "G-1"
+status = "已建"
+desc = "視角一"
+at = "x"
+view = "內"
+goal = "擋 FM-a（內）"
+covers = ["FM-a", "FM-b"]
+canary = "canaries/x"
+oracle = "手寫"
+
+[[guardrail]]
+id = "G-2"
+status = "已建"
+desc = "視角二"
+at = "y"
+view = "外"
+goal = "擋 FM-a（外）"
+covers = ["FM-a"]
+canary = "canaries/y"
+oracle = "共用向量"
+
+[[clause]]
+id = "C-1"
+desc = "有去向"
+maps_to = ["G-1"]
+
+[[clause]]
+id = "C-2"
+desc = "撤回"
+withdrawn = "環境不成立"
+
+[[var]]
+id = "p"
+desc = "命題"
+
+[[rule]]
+id = "R-1"
+desc = "p 成立"
+at = "x"
+clauses = ["p"]
+
+# 計畫中的護欄：可撤銷的失效模式、期限是未來的日期、有 issue，不會紅。
+[[guardrail]]
+id = "G-3"
+status = "計畫"
+issue = "#1"
+due = "2999-01-01"
+desc = "計畫中"
+at = "z"
+view = "外"
+goal = "擋 FM-b（計畫）"
+covers = ["FM-b"]
+oracle = "手寫"
+
+[[requirement]]
+id = "REQ-1"
+desc = "對護欄的要求"
+enforced_by = "審查"
+
+[[clause]]
+id = "C-3"
+desc = "對應到要求"
+maps_to = ["REQ-1"]
+
+[[clause]]
+id = "C-4"
+desc = "範圍外"
+out_of_scope = "屬於別的元件"

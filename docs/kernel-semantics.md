@@ -54,12 +54,12 @@
 
 - **政策表**（`Kernel::set_policy`）：誰（插件名加主體前綴，或宿主）能對哪個服務（可再限定提供者那一列）做什麼。沒裝時綁定與讀服務只看擁有者；裝了之後沒列到的一律拒絕，同一組有多列時取最前面那一列。只能在掛任何插件之前裝。綁定時、宿主讀服務時與每次 `authorize` 都查。
 - **綁定參數**：範圍 `Scope` 是方法、路徑前綴與具名配額，取代 `intercept`。`authorize(消費者, 服務名, 方法)` 通過時把這次呼叫的範圍交回呼叫它的人；把範圍送到提供者手上還沒接。方法在範圍外回 `Denied`、送一筆 `AccessDenied`。
-- **比到哪裡**：只有走 `authorize` 的呼叫比到方法。`Cx::service` 與宿主的 `Kernel::service_for` 拿到的是型別值，授權單位是整個服務；宿主的 `Remote` 呼叫分派與葉子橋還沒接 `authorize`。
+- **比到哪裡**：只有走 `authorize` 的呼叫比到方法。`Cx::service` 與宿主的 `Kernel::service_for` 拿到的是型別值，授權單位是整個服務；葉子在取宿主服務之前經橋問內核，走 `authorize`（`KernelHost::on_take`，#3730）；宿主的 `Remote` 呼叫分派還沒接 `authorize`。
 - **子插件**：政策表只認宿主組出來的列（往上每一層都是根或 group）。插件掛的子插件（包括它 `load` 的列）只有父用 `Cx::delegate` 明確給它的授權；它自己宣告的 `inject` 在裝了政策表時綁不到；`authorize` 對它不論有沒有裝政策表都只看委派。
 - **委派**：只給直接的子 fiber，範圍必須整個落在委派者的範圍裡，超出就整個拒絕、不取交集，回 `Denied` 並送 `AccessDenied`；成功送 `Delegated`。子的主體也要過擁有者檢查。每次使用沿委派鏈往上查：父的綁定沒了回 `Expired`。換掉給某個子 fiber 的委派時，它往下委派出去的一併失效，不會復活。
 - **封住與撤銷**（`Kernel::seal(主體前綴)`；空路徑是整棵樹）：立即生效、不能解開，不等 `run`，也不走提交（提交可能回 `Busy`；設計 K12 說封住是期望樹的屬性，這裡先收成內核的狀態）。前綴底下持有的與指向它們的授權回 `Expired`；登記、接線、委派回 `Expired`；fiber 在之後的 `run` 卸載、不再 apply，進行中的 apply 取消。狀態分得開：重起中是 `Loading`／`Unloading`，已封住是 `Health::Sealed`。子插件與 group 的列是父的 effect，隨父收掉，所以留在樹上的是封住範圍裡最上層的列。晚到的葉子回報照版號丟棄（第 12 節）。
 - 稽核走 `KernelEvent`（`AccessDenied`、`Delegated`、`Sealed`），不在只增紀錄裡。
-- 葉子的工具閘門只有 `gate(listener)`（#3465）：授權名單在 TS 宿主，不在這張政策表，答案只能讓判定更嚴；宣告式規則表與 Rust 求值屬 #3415。C9 的易變欄位還沒做，改欄位的能力可以用同一套 `authorize` 表達。
+- 葉子的工具閘門只有 `gate(listener)`（#3465）：授權名單在 TS 宿主，不在這張政策表，答案只能讓判定更嚴；工具核准的宣告式閘門規則由葉子交來、在組合行程的 Rust 中判斷（`approval` 模組，#3586、#3597、#3600）；把閘門併進這張政策表仍屬 #3415。C9 的易變欄位還沒做，改欄位的能力可以用同一套 `authorize` 表達。
 
 
 **設計（B10、B14）**：服務鍵改成「介面 id＋版本＋schema 雜湊」；服務是方法集合，沒有共用可變值。
@@ -103,7 +103,7 @@
 
 **葉子的時限（已合併；列 A5；程式在 `kernel/leaf.rs`）**：葉子上一列的 apply 逾時（[`Limits::apply`](../harness/native/sandbox-spawner/host/src/kernel/deadline.rs)）或收尾逾時（`Limits::dispose`），內核照上面的規則處理（apply 逾時算失敗、回滾；收尾逾時記 `DisposeFailed`，照樣卸完），另外向擁有橋的一方請求殺葉子（`LeafLink::take_kill`）；殺了之後換世代（第 12 節）。被取代（期望樹換了）不算逾時，也沒有另外的取消指令：在途的 apply 等它的回報，再發 dispose；這段等待算在收尾的時限裡，葉子一直不回報照樣請求殺葉子。數字沿用同一份 `Limits`，不另開一組。
 
-**設計（A5、A7、A11）**：葉子 SDK 每次 apply 給專屬 `AbortSignal`（TS 這一側還沒做）；每筆 effect 一個時限加整棵樹一個時限，逾時輸出卡住的樹。
+**設計（A5、A7、A11）**：葉子 SDK 每次 apply 給專屬 `AbortSignal`（TS 這一側還沒做）；每筆 effect 一個時限加整棵樹一個時限，逾時輸出卡住的樹。其中整棵樹的時限與卡住的樹已合併（[`Limits::tree`](../harness/native/sandbox-spawner/host/src/kernel/deadline.rs)，#4180）。
 
 ## 9. 錯誤與 panic（已合併；列 A12）
 

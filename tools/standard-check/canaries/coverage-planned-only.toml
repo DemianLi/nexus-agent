@@ -1,0 +1,18 @@
+# 壞樣本：FM-a 只有計畫中的護欄，已建的一條都沒有，coverage 必須紅。
+[[failure_mode]]
+id = "FM-a"
+source = "設計"
+reversible = true
+desc = "只有計畫"
+
+[[guardrail]]
+id = "G-1"
+status = "計畫"
+issue = "#1"
+due = "2999-01-01"
+desc = "計畫中"
+at = "x"
+view = "內"
+goal = "g"
+covers = ["FM-a"]
+oracle = "手寫"

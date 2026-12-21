@@ -108,6 +108,12 @@ jobs:
           python3 .github/scripts/check_audit.py --out ".release-out/$report"
           (cd .release-out && sha256sum "$report" > "$report.sha256")
 
+      # 護欄的期限（docs/guardrails.md 第七節）：擋不可撤銷後果的計畫護欄，期限是「發布前」；還有沒建好的就不打包。
+      - name: 護欄期限
+        uses: ./.github/actions/standard-check
+        with:
+          release: 'true'
+
       - uses: actions/download-artifact@v8
         with:
           name: sandbox-spawner-linux-x64

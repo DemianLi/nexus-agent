@@ -1,0 +1,28 @@
+# 壞樣本：不可撤銷的 FM-a 只有一個視角的護欄（兩條都是「內」），coverage 必須紅。
+[[failure_mode]]
+id = "FM-a"
+source = "實作"
+reversible = false
+desc = "不可撤銷"
+
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+desc = "內一"
+at = "x"
+view = "內"
+goal = "g1"
+covers = ["FM-a"]
+canary = "c1"
+
+[[guardrail]]
+id = "G-2"
+status = "已建"
+oracle = "手寫"
+desc = "內二"
+at = "y"
+view = "內"
+goal = "g2"
+covers = ["FM-a"]
+canary = "c2"
