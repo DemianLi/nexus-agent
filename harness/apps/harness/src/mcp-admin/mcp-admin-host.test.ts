@@ -6,7 +6,12 @@ import { join } from 'node:path';
 import { FrameReader, PROTOCOL_VERSION, frame } from '@nexus/host-bridge';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { McpControlError, createMcpAdminHost, type McpAdminHost } from './mcp-admin-host.js';
+import {
+  McpControlError,
+  createMcpAdminHost,
+  frontMcpAdminHost,
+  type McpAdminHost,
+} from './mcp-admin-host.js';
 
 type Reply = { ok: unknown } | { error: { code: string; message: string } };
 
@@ -116,5 +121,17 @@ describe('createMcpAdminHost', () => {
       kind: 'unavailable',
       message: '宿主回的狀態讀不懂',
     });
+  });
+});
+
+describe('frontMcpAdminHost', () => {
+  it('single（沒有前台）沒有宿主；有前台就用前台的 token 連', async () => {
+    expect(frontMcpAdminHost(undefined, '/nowhere')).toBeUndefined();
+    const host = await fakeHost(() => ({ ok: [LIVE] }));
+    const admin = frontMcpAdminHost({ supervisor: { hostToken: 'front-tok' } }, host.path);
+    if (admin === undefined) throw new Error('有前台卻沒有宿主');
+    cleanups.unshift(async () => admin.close());
+    expect(await admin.control('docs', 'status')).toEqual([LIVE]);
+    expect(host.hellos).toEqual([{ type: 'hello', version: PROTOCOL_VERSION, token: 'front-tok' }]);
   });
 });

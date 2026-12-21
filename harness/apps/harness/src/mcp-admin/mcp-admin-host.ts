@@ -86,3 +86,20 @@ export function createMcpAdminHost(options: McpAdminHostOptions): McpAdminHost {
     },
   };
 }
+
+/**
+ * 前台用的那一台：`single` 沒有前台、也沒有宿主，回 `undefined`，路由據此回 unsupported。
+ *
+ * @param front - per-thread 的前台；`single` 是 `undefined`。`hostToken` 叫的當下才讀。
+ */
+export function frontMcpAdminHost(
+  front: { readonly supervisor: { readonly hostToken: string | undefined } } | undefined,
+  hostSocket: string,
+): McpAdminHost | undefined {
+  if (front === undefined) return undefined;
+  return createMcpAdminHost({
+    hostSocket,
+    token: () => front.supervisor.hostToken,
+    log: () => undefined,
+  });
+}

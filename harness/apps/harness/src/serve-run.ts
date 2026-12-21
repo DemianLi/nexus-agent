@@ -238,7 +238,7 @@ import { startBackfillSpool } from './turn-labels/label-backfill-spool.js';
 import { turnLabelRegistry } from './turn-labels/turn-label-llm.js';
 import { createTurnLabelRoutes, isTurnLabelPath } from './turn-labels/turn-label-routes.js';
 import type { TurnLabelRoutes } from './turn-labels/turn-label-routes.js';
-import { createMcpAdminHost, type McpAdminHost } from './mcp-admin/mcp-admin-host.js';
+import { frontMcpAdminHost, type McpAdminHost } from './mcp-admin/mcp-admin-host.js';
 import {
   createMcpAdminRoutes,
   isMcpAdminPath,
@@ -2578,14 +2578,10 @@ async function startServer(
           warn,
         });
       }
-      mcpAdminHost =
-        front === undefined
-          ? undefined
-          : createMcpAdminHost({
-              hostSocket: join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
-              token: () => front.supervisor.hostToken,
-              log: () => undefined,
-            });
+      mcpAdminHost = frontMcpAdminHost(
+        front,
+        join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
+      );
       mcpAdminRoutes = createMcpAdminRoutes({
         authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
         host: mcpAdminHost,
