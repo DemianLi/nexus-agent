@@ -15,8 +15,9 @@ import type { RefObject } from 'react';
  *   Chrome 開始拖曳時記的範圍才跟夾住的一樣。
  * - 放開聽在 `window`：拖到 viewport 外才放開、或切走視窗時，事件不一定送到 viewport。
  *
- * 剩下的：上一幀畫出了新長的內容、貼底還沒跟上時按下去，primitive 接著把位置捲到底，Chrome 會丟掉按下後的第一次移動，
- * 之後照常。浮層捲軸（不佔寬，例如 mac 沒接滑鼠）沒有捲軸那一條可按，這裡不管。
+ * 剩下的：按下前最後一幀之後，捲動範圍或位置又變了（內容又長了一截、或貼底還沒跟上，primitive 接著捲到底），
+ * Chrome 會丟掉緊接著的一次移動，之後照常。通常丟的是第一次；負載很高時曾丟過第二次（PR #4305 的 loop_run）。
+ * 浮層捲軸（不佔寬，例如 mac 沒接滑鼠）沒有捲軸那一條可按，這裡不管。
  */
 
 const CONTENT = '[data-slot="message-scroller-content"]';

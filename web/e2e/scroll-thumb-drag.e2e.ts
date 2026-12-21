@@ -86,7 +86,7 @@ describe('串流中拖捲軸 thumb（#4292）', () => {
       tops.push(await top(page));
     }
     await page.mouse.up();
-    // 第一步不算：按下時貼底還沒跟上最新一幀的話，primitive 接著捲到底，Chrome 丟掉這一次移動（`use-thumb-drag-hold.ts` 檔頭）。
+    // 第一步不算：按下前最後一幀之後範圍或位置又變了的話（內容又長、或貼底接著捲到底），Chrome 丟掉這一次移動（`use-thumb-drag-hold.ts` 檔頭）。
     const stalled = tops.filter((at, i) => i > 0 && at >= tops[i - 1]!).length;
     expect(stalled, `起點 ${String(start)}，每步之後 ${tops.join(',')}`).toBe(0);
   });
