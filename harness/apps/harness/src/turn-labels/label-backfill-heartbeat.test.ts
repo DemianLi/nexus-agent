@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { SessionStore } from '@nexus/core';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { runLabelBackfillCli } from '../label-backfill-cli.js';
@@ -107,6 +107,11 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 const { tempDir } = useTempDirs();
+// 註冊在 `useTempDirs()` 之後，比它的 afterEach 先跑：這個案例起的 serve 都停完，才收它們的 home。
+const started: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  await Promise.all(started.splice(0).map((halt) => halt()));
+});
 const POLL_MS = 20;
 
 const EMPTY_STORE = {
@@ -157,7 +162,7 @@ async function serve(home: string, store: SessionStore = EMPTY_STORE) {
     heartbeatPause.release();
     await stopped();
   };
-  onTestFinished(halt);
+  started.push(halt);
   return { warnings, halt, stop: stopped };
 }
 
