@@ -56,8 +56,7 @@ function fakeProbe(free: (port: number) => boolean) {
   return { probed, isFree };
 }
 
-const inSlice = (base: number) => (port: number) =>
-  port >= base && port < base + PORTS_PER_WORKER;
+const inSlice = (base: number) => (port: number) => port >= base && port < base + PORTS_PER_WORKER;
 
 describe('freePort', () => {
   const range = ephemeralRange();
