@@ -46,6 +46,7 @@ import {
   uniformDecisions,
   WIRE_CHANNELS,
   WIRE_MUX_PATH,
+  WireRejectedError,
 } from '@nexus/wire';
 import type { AiEntry, ConversationState, MuxSocket, WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it, onTestFailed, onTestFinished, vi } from 'vitest';
@@ -1175,6 +1176,11 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', 
       });
       const supervisor = running.child.pid!;
       const client = await clientOf(await running.loginUrl(1));
+      // 沒寫 maxProcesses：啟動器不交 --capacity，監督行程照記憶體上限算（#4286）。
+      expect(readFileSync(`/proc/${String(supervisor)}/cmdline`, 'utf8').split('\0')).not.toContain(
+        '--capacity',
+      );
+      expect(running.log()).toMatch(/容量 \d+ 個對話行程（記憶體上限 \d+ MiB）/u);
       expect(replies(await turn(client, 'thread-h', '你好'))).toEqual(['第一輪。']);
       const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
       const compositions = composition
@@ -3316,6 +3322,102 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：落盤關掉時起動後
           .filter((line) => line.includes('有未稽核的覆蓋層') && line.includes('todo')).length,
       ];
       await expect.poll(counts, { timeout: 30_000 }).toEqual([1, 1, 1]);
+    },
+    180_000,
+  );
+});
+
+/**
+ * 管理者覆寫對話行程數（[#4286](https://github.com/DemianLi/nexus-agent/issues/4286)）：`thread-capacity` 的 `maxProcesses` 由啟動器交成 `--capacity`。
+ * 容量 2、預熱照預設 1：A 講完、下行關了就閒置；B 講完下行開著。第三條 C 要先逐出閒置的 A 才起得來；之後 B、C 下行都開著，第四條回 `thread_at_capacity`。
+ */
+describe.skipIf(SUPERVISOR === undefined)('per-thread：管理者覆寫容量（#4286）', () => {
+  type Events = Awaited<ReturnType<WireClient['openEvents']>>;
+
+  function evictedRecord(home: string, thread: string): Record<string, unknown> | undefined {
+    let text: string;
+    try {
+      text = readFileSync(join(home, SUPERVISOR_AUDIT_FILE), 'utf8');
+    } catch {
+      return undefined;
+    }
+    for (const line of text.split('\n')) {
+      try {
+        const record = JSON.parse(line) as Record<string, unknown>;
+        if (record['event'] === undefined && record['thread'] === thread) return record;
+      } catch {
+        // 還沒寫完的殘行。
+      }
+    }
+    return undefined;
+  }
+
+  it.each(COMPOSITION_MODES)(
+    '組合模式 %s——maxProcesses: 2：第 3 條先逐出閒置的，沒有閒置的就回 thread_at_capacity',
+    async (composition) => {
+      const running = await start(
+        [{ content: '好' }],
+        '- id: thread-capacity\n  config:\n    maxProcesses: 2\n',
+        undefined,
+        [],
+        { composition },
+      );
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const supervisor = running.child.pid!;
+      const client = await clientOf(await running.loginUrl(1));
+      const argv = readFileSync(`/proc/${String(supervisor)}/cmdline`, 'utf8').split('\0');
+      expect(argv.slice(argv.indexOf('--capacity'), argv.indexOf('--capacity') + 2)).toEqual([
+        '--capacity',
+        '2',
+      ]);
+      expect(running.log()).toContain('容量 2 個對話行程（--capacity 給的，不照記憶體算）');
+      expect(running.log()).not.toMatch(/容量 \d+ 個對話行程（記憶體上限/u);
+
+      expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['好']);
+      const b = await client.openEvents('thread-b');
+      await client.runStart('thread-b', '你好');
+      expect(replies(await foldTurn(b))).toEqual(['好']);
+      const before = await settled(supervisor, 'conversation-process', 2);
+      expect(before).toHaveLength(2);
+
+      // A 回報閒置之前，C 照樣回 `thread_at_capacity`；回報之後監督行程收掉 A、起 C。
+      let c: Events | undefined;
+      await expect
+        .poll(
+          async () => {
+            c = await client.openEvents('thread-c').catch(() => undefined);
+            return c !== undefined;
+          },
+          { timeout: 30_000, interval: 500 },
+        )
+        .toBe(true);
+      await client.runStart('thread-c', '你好');
+      expect(replies(await foldTurn(c!))).toEqual(['好']);
+      const after = childrenRunning(supervisor, 'conversation-process');
+      expect(after).toHaveLength(2);
+      expect(before.filter((pid) => !after.includes(pid))).toHaveLength(1);
+      await expect
+        .poll(() => evictedRecord(running.home, 'thread-a'), { timeout: 15_000 })
+        .toMatchObject({ cause: 'evicted' });
+      expect(evictedRecord(running.home, 'thread-b')).toBeUndefined();
+
+      const refused: unknown = await client.openEvents('thread-d').then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+      expect(refused).toBeInstanceOf(WireRejectedError);
+      expect((refused as WireRejectedError).code).toBe('thread_at_capacity');
+      expect(await client.runStart('thread-d', '你好')).toMatchObject({
+        type: 'error',
+        error: 'thread_at_capacity',
+      });
+      expect(childrenRunning(supervisor, 'conversation-process').toSorted()).toEqual(
+        after.toSorted(),
+      );
+      await b.return?.(undefined);
+      await c!.return?.(undefined);
     },
     180_000,
   );

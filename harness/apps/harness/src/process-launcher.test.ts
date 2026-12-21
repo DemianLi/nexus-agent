@@ -183,6 +183,26 @@ describe('supervisorLaunch 的 startTimeoutMs', () => {
   });
 });
 
+describe('supervisorLaunch 的容量、預熱池與只讀閒置時間（#4286）', () => {
+  it('沒給就不傳旗標，給了（含 0）原樣傳', () => {
+    const plain = supervisorLaunch(LAUNCH_INPUT).args;
+    for (const flag of ['--capacity', '--warm', '--read-only-idle-ms']) {
+      expect(plain).not.toContain(flag);
+    }
+    const args = supervisorLaunch({
+      ...LAUNCH_INPUT,
+      capacity: 2,
+      warm: 0,
+      readOnlyIdleMs: 0,
+    }).args;
+    const pair = (flag: string) => args.slice(args.indexOf(flag), args.indexOf(flag) + 2);
+    expect(pair('--capacity')).toEqual(['--capacity', '2']);
+    expect(pair('--warm')).toEqual(['--warm', '0']);
+    expect(pair('--read-only-idle-ms')).toEqual(['--read-only-idle-ms', '0']);
+    expect(args.indexOf('--read-only-idle-ms')).toBeLessThan(args.indexOf('--front'));
+  });
+});
+
 describe('childExecArgv', () => {
   it('supervisorLaunch：前台照原樣帶 inspector 旗標，對話行程不帶', () => {
     const { args } = supervisorLaunch({
@@ -551,6 +571,67 @@ describe('resolveProcessModel', () => {
     expect(() =>
       resolveProcessModel({ ...base, argv: ['--patch', broken], flag: undefined }),
     ).toThrow('#settings/thread-capacity 的設定不合');
+  });
+
+  it('per-thread 把 thread-capacity 的 maxProcesses、warmProcesses、readOnlyIdleEvictAfterMs 交給監督行程；沒寫不交，single 不交（#4286）', async () => {
+    const set = await patchFile(
+      '- id: thread-capacity\n  config:\n    maxProcesses: 2\n    warmProcesses: 0\n    readOnlyIdleEvictAfterMs: 0\n',
+    );
+    for (const flag of ['per-thread', undefined] as const) {
+      expect(resolveProcessModel({ ...base, argv: ['--patch', set], flag })).toMatchObject({
+        mode: 'per-thread',
+        capacity: 2,
+        warm: 0,
+        readOnlyIdleMs: 0,
+      });
+    }
+    expect(resolveProcessModel({ ...base, argv: ['--patch', set], flag: 'single' })).toEqual({
+      mode: 'single',
+    });
+    const unset = resolveProcessModel({ ...base, argv: [], flag: 'per-thread' });
+    for (const key of ['capacity', 'warm', 'readOnlyIdleMs']) expect(unset).not.toHaveProperty(key);
+    const top = await patchFile(
+      '- id: thread-capacity\n  config:\n    maxProcesses: 4294967295\n    warmProcesses: 4294967295\n    readOnlyIdleEvictAfterMs: 9007199254740991\n',
+    );
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', top], flag: 'per-thread' }),
+    ).toMatchObject({
+      capacity: 4_294_967_295,
+      warm: 4_294_967_295,
+      readOnlyIdleMs: Number.MAX_SAFE_INTEGER,
+    });
+  });
+
+  it('maxProcesses 不沿用 maxThreads：只寫 maxThreads 時不交 --capacity（#4286）', async () => {
+    const patch = await patchFile('- id: thread-capacity\n  config:\n    maxThreads: 500\n');
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', patch], flag: 'per-thread' }),
+    ).not.toHaveProperty('capacity');
+  });
+
+  it('三格寫壞了：per-thread 不論落盤開關都在啟動器拋、指名那一列；single 照樣是 single（#4286）', async () => {
+    const persistenceOff = '- id: session-persistence\n  disabled: true\n';
+    for (const bad of [
+      'maxProcesses: 0',
+      'maxProcesses: 1.5',
+      'maxProcesses: 4294967296',
+      'warmProcesses: -1',
+      'warmProcesses: 4294967296',
+      'readOnlyIdleEvictAfterMs: -1',
+      "readOnlyIdleEvictAfterMs: '300000'",
+    ]) {
+      for (const extra of ['', persistenceOff]) {
+        const broken = await patchFile(`- id: thread-capacity\n  config:\n    ${bad}\n${extra}`);
+        for (const flag of ['per-thread', undefined] as const) {
+          expect(() => resolveProcessModel({ ...base, argv: ['--patch', broken], flag })).toThrow(
+            '#settings/thread-capacity 的設定不合',
+          );
+        }
+        expect(resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' })).toEqual(
+          { mode: 'single' },
+        );
+      }
+    }
   });
 
   it('process-model 那一列寫壞了：旗標明講 single 照樣是 single，per-thread 在啟動器就拋，沒給旗標交給 runServe 報', async () => {
