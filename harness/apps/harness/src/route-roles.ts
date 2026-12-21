@@ -3,6 +3,7 @@ import {
   ACCOUNTS_PATH,
   DELETED_THREADS_PATH,
   isRpcMethod,
+  MCP_SERVERS_PATH,
   parseAccountActionPath,
   THREAD_FEED_PATH,
   THREAD_SEARCH_PATH,
@@ -29,7 +30,8 @@ export type RouteKey =
   | 'accounts.collection'
   | `accounts.${AccountAction}`
   | 'admin.turn-topics'
-  | 'admin.turn-label-corrections';
+  | 'admin.turn-label-corrections'
+  | 'admin.mcp-servers';
 
 const EVERYONE: readonly AccountRole[] = ['user', 'buyer-admin', 'developer-admin'];
 const ADMINS: readonly AccountRole[] = ['buyer-admin', 'developer-admin'];
@@ -94,6 +96,7 @@ export const ROUTE_ROLES: Readonly<Record<RouteKey, readonly AccountRole[]>> = {
   'accounts.reset-token': ADMINS,
   'admin.turn-topics': ADMINS,
   'admin.turn-label-corrections': ADMINS,
+  'admin.mcp-servers': DEVELOPER_ADMIN,
 };
 
 const GLOBAL_ROUTES: ReadonlyMap<string, RouteKey> = new Map<string, RouteKey>([
@@ -106,6 +109,7 @@ const GLOBAL_ROUTES: ReadonlyMap<string, RouteKey> = new Map<string, RouteKey>([
   [ACCOUNTS_PATH, 'accounts.collection'],
   [TURN_TOPICS_PATH, 'admin.turn-topics'],
   [TURN_LABEL_CORRECTIONS_PATH, 'admin.turn-label-corrections'],
+  [MCP_SERVERS_PATH, 'admin.mcp-servers'],
 ]);
 
 export function routeKeyOf(pathname: string): RouteKey | undefined {

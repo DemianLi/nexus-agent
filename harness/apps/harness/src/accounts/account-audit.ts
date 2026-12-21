@@ -1,7 +1,13 @@
 import { open, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 
-import type { AccountRole, TurnLabelStatus, TurnTopic } from '@nexus/wire';
+import type {
+  AccountRole,
+  McpConnection,
+  McpServerActionName,
+  TurnLabelStatus,
+  TurnTopic,
+} from '@nexus/wire';
 
 import { assertOwnerOnlyMode, PRIVATE_FILE_MODE } from '../owner-only.js';
 
@@ -62,7 +68,27 @@ export type AccountAuditRecord =
       readonly threads: number;
       readonly requests: number;
     }
-  | LogDownloadRecord;
+  | LogDownloadRecord
+  | McpControlRecord;
+
+/**
+ * MCP 連線管理（#3608）：每一次先記 `mcp_control`（誰要對哪台做什麼），記進去了才叫宿主；叫完再記 `mcp_control_result`（結果）。
+ * 查狀態（`status`）也記。`by`、`byLoginId` 同 {@link AccountChangeActor}。
+ */
+export type McpControlRecord =
+  | ({ readonly event: 'mcp_control' } & McpControlTarget)
+  | ({ readonly event: 'mcp_control_result' } & McpControlTarget &
+      (
+        | { readonly outcome: 'ok'; readonly connections: readonly McpConnection[] }
+        | { readonly outcome: 'refused' | 'unavailable'; readonly message: string }
+      ));
+
+interface McpControlTarget {
+  readonly server: string;
+  readonly action: 'status' | McpServerActionName;
+  readonly by: string;
+  readonly byLoginId: string;
+}
 
 /** 下載一條 thread 的會話日誌（`GET /threads/:id/log`）：哪條、多少位元組、誰。主機擁有者沒有帳號，記 `byHostOwner`。 */
 export type LogDownloadRecord = {
