@@ -9,6 +9,13 @@
  * - `legacy-1x`：單包 SDK 1.x 的 `StreamableHTTPServerTransport`，代表外面還在跑的 1.x server。
  * - `handwritten`：手寫的最小回應器，`initialize` 回 `2025-06-18`；`tools/list` 分兩頁。官方的 `McpServer` 兩代都不分頁，
  *   分頁只能在這一台量。
+ * - `modern-version-retry`：同 `modern`，但第一則請求（宿主的第一則是 `server/discover`）在交給官方 handler 之前，標頭與 `_meta` 的版本都改成
+ *   官方不支援的 `2099-01-01`，由官方 handler 自己回 -32022（`UnsupportedProtocolVersion`，`data.supported` 是它支援的版本）。
+ *   宿主只送 `2026-07-28`，官方 2.x 也只支援這一版，不改就量不到這條路。
+ * - `modern-discover-capability`：每一則請求都回官方 `MissingRequiredClientCapabilityError` 的 -32021（官方 2.x 的
+ *   discover 沒有必備能力，自己不會回）。
+ * - `modern-ask`：同 `modern`，另多一支 `ask`：回 `inputRequired`，問一個 elicitation 表單題。client 沒宣告 elicitation 時，
+ *   官方 SDK 對這一則 `tools/call` 回 -32021。
  *
  * - `stdio-modern`：同一個 2.x 套件的 `serveStdio`，在 stdio 上講新協議（對方先送 `initialize` 也照舊協議服務）。
  * - `stdio-legacy-2x`：2.x 的 `McpServer` 手接 `StdioServerTransport`，**只講舊協議**。
@@ -16,8 +23,10 @@
  *
  * 三台官方 server 掛同一組工具與資源：`echo`、`fail`（回 `isError`）、`hang`（等到請求被中止）；文字資源、二進位資源、一個模板。
  *
- * HTTP 那四種的 **stdout 是記錄通道**，一行一則 JSON：`{"event":"listening","url":…}`、每個請求 `{"event":"request",…}`（欄位同
- * {@link RecordedRequest}）、每個請求的回應連線關掉時 `{"event":"response-closed","rpcMethods":…,"finished":…}`（`finished` 為假＝client 在回應寫完之前中止了那一則請求的串流）、`hang` 被呼叫與被中止時 `{"event":"hang-started"}`／`{"event":"hang-aborted"}`。stdin 關閉就收線。
+ * HTTP 那七種的 **stdout 是記錄通道**，一行一則 JSON：`{"event":"listening","url":…}`、每個請求 `{"event":"request",…}`（欄位同
+ * {@link RecordedRequest}）、每個請求的回應連線關掉時 `{"event":"response-closed","rpcMethods":…,"finished":…}`（`finished` 為假＝client 在回應寫完之前中止了那一則請求的串流）、`hang` 被呼叫與被中止時 `{"event":"hang-started"}`／`{"event":"hang-aborted"}`。`modern-version-retry` 被拒的那一則與
+ * `modern-discover-capability` 的每一則另記 `{"event":"discover-rejected","status":…,"body":…}`（HTTP 狀態與回應的 JSON）。
+ * stdin 關閉就收線。
  *
  * stdio 那三種的 stdout 是協議通道，記錄改成一行一則附加到環境變數 `NEXUS_CONFORMANCE_LOG` 指的檔：stdin 收到的每一則
  * JSON-RPC 訊息 `{"event":"request","messages":[…]}`，與 `hang-started`／`hang-aborted`。stdin 關閉時由各 transport 收線。
@@ -33,8 +42,11 @@ import { StdioServerTransport as LegacyStdioServerTransport } from '@modelcontex
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
   createMcpHandler,
+  inputRequired,
   legacyStatelessFallback,
   McpServer,
+  MissingRequiredClientCapabilityError,
+  PROTOCOL_VERSION_META_KEY,
   ResourceTemplate,
 } from '@modelcontextprotocol/server';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
@@ -52,10 +64,25 @@ import {
   noteText,
 } from './resource-fixtures.js';
 
-type HttpKind = 'modern' | 'legacy-2x' | 'legacy-1x' | 'handwritten';
+type HttpKind =
+  | 'modern'
+  | 'legacy-2x'
+  | 'legacy-1x'
+  | 'handwritten'
+  | 'modern-version-retry'
+  | 'modern-discover-capability'
+  | 'modern-ask';
 type StdioKind = 'stdio-modern' | 'stdio-legacy-2x' | 'stdio-legacy-1x';
 
-const HTTP_KINDS: readonly string[] = ['modern', 'legacy-2x', 'legacy-1x', 'handwritten'];
+const HTTP_KINDS: readonly string[] = [
+  'modern',
+  'legacy-2x',
+  'legacy-1x',
+  'handwritten',
+  'modern-version-retry',
+  'modern-discover-capability',
+  'modern-ask',
+];
 const STDIO_KINDS: readonly string[] = ['stdio-modern', 'stdio-legacy-2x', 'stdio-legacy-1x'];
 
 const kind = process.argv[2] ?? '';
@@ -115,6 +142,21 @@ function createModern(): McpServer {
     { mimeType: 'text/plain' },
     (uri, variables) => ({
       contents: [{ uri: uri.href, text: noteText(String(variables['id'])) }],
+    }),
+  );
+  return server;
+}
+
+function createModernAsking(): McpServer {
+  const server = createModern();
+  server.registerTool('ask', { description: '要先問使用者才做事。', inputSchema: {} }, () =>
+    inputRequired({
+      inputRequests: {
+        confirm: inputRequired.elicit({
+          message: '要不要繼續？',
+          requestedSchema: z.object({ confirm: z.boolean() }),
+        }),
+      },
     }),
   );
   return server;
@@ -198,18 +240,59 @@ function handwritten(body: unknown): { status: number; json?: unknown } {
   }
 }
 
+/** 官方 2.x 不支援的新協議版本（比 `2026-07-28` 新，算新協議）。 */
+const UNSUPPORTED_VERSION = '2099-01-01';
+
+function claimVersion(request: IncomingMessage, body: unknown, version: string): void {
+  request.headers['mcp-protocol-version'] = version;
+  const meta = (body as { params: { _meta: Record<string, unknown> } }).params._meta;
+  meta[PROTOCOL_VERSION_META_KEY] = version;
+}
+
+function recordRejection(response: ServerResponse): void {
+  const chunks: Buffer[] = [];
+  const write = response.write.bind(response);
+  const end = response.end.bind(response);
+  const keep = (chunk: unknown): void => {
+    if (typeof chunk === 'string' || chunk instanceof Uint8Array) chunks.push(Buffer.from(chunk));
+  };
+  response.write = ((chunk: unknown, ...rest: never[]) => {
+    keep(chunk);
+    return write(chunk as never, ...rest);
+  }) as typeof response.write;
+  response.end = ((chunk?: unknown, ...rest: never[]) => {
+    keep(chunk);
+    return end(chunk as never, ...rest);
+  }) as typeof response.end;
+  response.on('finish', () => {
+    const text = Buffer.concat(chunks).toString('utf8');
+    emit({
+      event: 'discover-rejected',
+      status: response.statusCode,
+      body: JSON.parse(text) as unknown,
+    });
+  });
+}
+
+function modernHandler(
+  factory: () => McpServer,
+  before: (request: IncomingMessage, response: ServerResponse, body: unknown) => void,
+): { dispatch: Dispatch; close: () => Promise<void> } {
+  const handler = createMcpHandler(() => factory());
+  const handle = toNodeHandler(handler);
+  return {
+    dispatch: async (request, response, body) => {
+      before(request, response, body);
+      await handle(request as NodeIncomingMessageLike, response, body);
+    },
+    close: () => handler.close(),
+  };
+}
+
 function dispatchFor(kind: HttpKind): { dispatch: Dispatch; close: () => Promise<void> } {
   switch (kind) {
-    case 'modern': {
-      const handler = createMcpHandler(() => createModern());
-      const handle = toNodeHandler(handler);
-      return {
-        dispatch: async (request, response, body) => {
-          await handle(request as NodeIncomingMessageLike, response, body);
-        },
-        close: () => handler.close(),
-      };
-    }
+    case 'modern':
+      return modernHandler(createModern, () => undefined);
     case 'legacy-2x': {
       const handle = toNodeHandler({ fetch: legacyStatelessFallback(() => createModern()) });
       return {
@@ -233,6 +316,36 @@ function dispatchFor(kind: HttpKind): { dispatch: Dispatch; close: () => Promise
         },
         close: () => Promise.resolve(),
       };
+    case 'modern-version-retry': {
+      let rejected = false;
+      return modernHandler(createModern, (request, response, body) => {
+        if (rejected) return;
+        rejected = true;
+        claimVersion(request, body, UNSUPPORTED_VERSION);
+        recordRejection(response);
+      });
+    }
+    case 'modern-discover-capability':
+      return {
+        dispatch: (_request: IncomingMessage, response: ServerResponse, body: unknown) => {
+          const error = new MissingRequiredClientCapabilityError({
+            requiredCapabilities: { roots: {} },
+          });
+          recordRejection(response);
+          response.writeHead(400, { 'content-type': 'application/json' });
+          response.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: (body as { id?: unknown }).id,
+              error: { code: error.code, message: error.message, data: error.data },
+            }),
+          );
+          return Promise.resolve();
+        },
+        close: () => Promise.resolve(),
+      };
+    case 'modern-ask':
+      return modernHandler(createModernAsking, () => undefined);
     case 'handwritten':
       return {
         dispatch: (_request: IncomingMessage, response: ServerResponse, body: unknown) => {
