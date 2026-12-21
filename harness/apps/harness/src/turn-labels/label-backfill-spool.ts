@@ -20,7 +20,7 @@
  * @module
  */
 
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { SessionStore } from '@nexus/core';
@@ -140,7 +140,7 @@ export async function startBackfillSpool(
 
   const heartbeat = async (): Promise<void> => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    await writeFile(join(dir, BACKFILL_ALIVE_FILE), String(process.pid), { mode: 0o600 });
+    await writeAtomic(join(dir, BACKFILL_ALIVE_FILE), String(process.pid));
   };
 
   const requeue = async (): Promise<void> => {
@@ -198,12 +198,16 @@ export async function startBackfillSpool(
 
   // 上一輪還在做（補標一次可能很久）就不疊下一輪，只寫心跳：命令列照樣看得到 serve 還在。
   let busy = false;
-  let beating: Promise<void> = Promise.resolve();
+  let beating: Promise<void> | undefined;
   const tick = (first = false): void => {
     if (stopped) return;
-    beating = (first ? heartbeat().then(requeue) : heartbeat()).catch((error: unknown) =>
-      options.warn(`[補標] 交件匣的心跳寫不進去：${String(error)}`),
-    );
+    if (beating === undefined) {
+      beating = (first ? heartbeat().then(requeue) : heartbeat())
+        .catch((error: unknown) => options.warn(`[補標] 交件匣的心跳寫不進去：${String(error)}`))
+        .finally(() => {
+          beating = undefined;
+        });
+    }
     if (busy) return;
     busy = true;
     running = beating
