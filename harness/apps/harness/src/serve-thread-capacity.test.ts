@@ -319,7 +319,11 @@ describe('起動日誌的 thread 上限，照行程模型印', () => {
     const warn = (): void => undefined;
     const forwarder = new FrontForwarder();
     return {
-      supervisor: new SupervisorClient({ input: new PassThrough(), output: new PassThrough(), warn }),
+      supervisor: new SupervisorClient({
+        input: new PassThrough(),
+        output: new PassThrough(),
+        warn,
+      }),
       forwarder,
       feed: new FrontFeed({ forwarder, warn }),
       plugins: new FrontPluginBindings({ forwarder, warn }),
@@ -329,12 +333,16 @@ describe('起動日誌的 thread 上限，照行程模型印', () => {
     };
   }
 
-  it('single：印 thread 上限那一行，數字是設定的 7', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
-    const lines = await startCapacityServe(undefined);
-    expect(lines.filter((line) => line.startsWith('thread 上限：'))).toEqual([
-      expect.stringMatching(/^thread 上限：7（/u),
-    ]);
-  });
+  it(
+    'single：印 thread 上限那一行，數字是設定的 7',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const lines = await startCapacityServe(undefined);
+      expect(lines.filter((line) => line.startsWith('thread 上限：'))).toEqual([
+        expect.stringMatching(/^thread 上限：7（/u),
+      ]);
+    },
+  );
 
   it(
     'per-thread 的前台：沒有 thread 上限那一行，閒置逐出那一行照印',
