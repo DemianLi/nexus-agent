@@ -139,18 +139,17 @@ describe('mcpServerNames', () => {
 });
 
 describe('MCP 管理路由的權限', () => {
-  it.each(['alice', 'buyer'])(
-    '%s（非 developer-admin）查與操作都 403，不叫宿主也不記',
-    async (who) => {
+  it('user、buyer-admin 查與操作都 403，不叫宿主也不記', async () => {
+    for (const who of ['alice', 'buyer']) {
       const { call, calls, audits } = setup();
-      expect((await call(who)).status).toBe(403);
+      expect((await call(who)).status, who).toBe(403);
       expect(
         (await call(who, { method: 'POST', body: { server: 'docs', action: 'disable' } })).status,
       ).toBe(403);
       expect(calls.host).toEqual([]);
       expect(audits).toEqual([]);
-    },
-  );
+    }
+  });
 
   it('沒登入 401', async () => {
     const { call, calls } = setup();
@@ -206,16 +205,15 @@ describe('MCP 管理路由的 HEAD', () => {
 });
 
 describe('MCP 管理路由的操作', () => {
-  it.each(['reconnect', 'disable', 'enable'] as const)(
-    '%s 叫宿主並回做完的狀態',
-    async (action) => {
+  it('重連、停用、啟用都叫宿主並回做完的狀態', async () => {
+    for (const action of ['reconnect', 'disable', 'enable'] as const) {
       const { call, calls } = setup();
       const response = await call('dev', { method: 'POST', body: { server: 'docs', action } });
-      expect(response.status).toBe(200);
+      expect(response.status, action).toBe(200);
       expect(await response.json()).toEqual({ name: 'docs', connections: [LIVE] });
       expect(calls.host).toEqual([{ server: 'docs', action }]);
-    },
-  );
+    }
+  });
 
   it('不在清單上的名字 404，不叫宿主', async () => {
     const { call, calls, audits } = setup();
@@ -229,17 +227,23 @@ describe('MCP 管理路由的操作', () => {
     expect(audits).toEqual([]);
   });
 
-  it.each([
-    { server: 'docs', action: 'status' },
-    { server: 'docs', action: 'disable', extra: 1 },
-    { server: 'bad name', action: 'disable' },
-    { action: 'disable' },
-  ])('本文不合宣告 400：%j', async (body) => {
-    const { call, calls } = setup();
-    const response = await call('dev', { method: 'POST', body });
-    expect(response.status).toBe(400);
-    expect(((await response.json()) as { error: string }).error).toBe('invalid');
-    expect(calls.host).toEqual([]);
+  it('本文不合宣告或讀不了 400，不叫宿主', async () => {
+    for (const body of [
+      { server: 'docs', action: 'status' },
+      { server: 'docs', action: 'disable', extra: 1 },
+      { server: 'bad name', action: 'disable' },
+      { action: 'disable' },
+      '{"server":',
+      '[]',
+    ]) {
+      const { call, calls } = setup();
+      const response = await call('dev', { method: 'POST', body });
+      expect(response.status, JSON.stringify(body)).toBe(400);
+      const answer = (await response.json()) as { error: string; message: string };
+      expect(answer.error).toBe('invalid');
+      expect(answer.message.length).toBeGreaterThan(0);
+      expect(calls.host).toEqual([]);
+    }
   });
 
   it('不是 JSON 415；不是 GET、POST 405', async () => {
@@ -269,29 +273,50 @@ describe('MCP 管理路由的操作', () => {
     });
   });
 
-  it.each([
-    ['McpControlError', new McpControlError('unavailable', '還沒拿到連宿主的 token')],
-    ['其他錯', new Error('socket 斷了')],
-  ])('叫不到宿主（%s）回 503 unavailable', async (_, error) => {
+  it('叫不到宿主（McpControlError 或其他錯）回 503 unavailable', async () => {
+    for (const error of [
+      new McpControlError('unavailable', '還沒拿到連宿主的 token'),
+      new Error('socket 斷了'),
+      'socket 斷了（不是 Error）',
+    ]) {
+      const host: McpAdminHost = {
+        control: () => Promise.reject(error),
+        close: () => undefined,
+      };
+      const { call, audits } = setup({ host });
+      const response = await call('dev', {
+        method: 'POST',
+        body: { server: 'docs', action: 'enable' },
+      });
+      const message = error instanceof Error ? error.message : error;
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({
+        error: 'unavailable',
+        message: `連不上宿主：${message}`,
+      });
+      expect(audits.at(-1)).toMatchObject({
+        event: 'mcp_control_result',
+        outcome: 'unavailable',
+        message,
+      });
+    }
+  });
+
+  it('查狀態時有一台叫不到宿主：整個回那一台的錯，後面的不查', async () => {
+    const calls: Calls = { host: [], order: [] };
     const host: McpAdminHost = {
-      control: () => Promise.reject(error),
+      async control(server, action) {
+        calls.host.push({ server, action });
+        if (server === 'docs') throw new McpControlError('refused', '宿主不收');
+        return [LIVE];
+      },
       close: () => undefined,
     };
-    const { call, audits } = setup({ host });
-    const response = await call('dev', {
-      method: 'POST',
-      body: { server: 'docs', action: 'enable' },
-    });
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({
-      error: 'unavailable',
-      message: `連不上宿主：${error.message}`,
-    });
-    expect(audits.at(-1)).toMatchObject({
-      event: 'mcp_control_result',
-      outcome: 'unavailable',
-      message: error.message,
-    });
+    const { call } = setup({ host, servers: ['docs', 'tickets'] });
+    const response = await call('dev');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'refused', message: '宿主不收' });
+    expect(calls.host).toEqual([{ server: 'docs', action: 'status' }]);
   });
 });
 

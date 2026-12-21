@@ -126,16 +126,17 @@ describe('入口：看不看得到照 serve 的 HEAD', () => {
     ]);
   });
 
-  it.each([
-    ['其他角色（403）', 403],
-    ['single（409）', 409],
-  ])('%s：不畫入口', async (_, head) => {
+  async function hiddenFor(head: number) {
     const serve = fakeServe({ head });
     render(<Header fetch={serve.fetch} />);
     await waitFor(() => expect(serve.calls).toHaveLength(1));
     await act(async () => undefined);
     expect(screen.queryByRole('button', { name: MCP_ADMIN_COPY.open })).toBeNull();
-  });
+  }
+
+  it('其他角色（403）：不畫入口', () => hiddenFor(403));
+
+  it('single（409）：不畫入口', () => hiddenFor(409));
 
   it('連不上伺服器：不畫入口', async () => {
     render(<Header fetch={() => Promise.reject(new TypeError('network'))} />);
@@ -200,22 +201,28 @@ describe('清單的細節', () => {
       get: () => gate.then(() => Response.json({ servers: [] })),
     });
     const dialog = await open(serve);
-    expect(await within(dialog).findByText(MCP_ADMIN_COPY.loading)).toBeTruthy();
+    await waitFor(() => expect(serve.calls.at(-1)?.method).toBe('GET'));
+    expect(within(dialog).getByText(MCP_ADMIN_COPY.loading)).toBeTruthy();
     release();
     await within(dialog).findByRole('list', { name: MCP_ADMIN_COPY.list });
     expect(within(dialog).queryByText(MCP_ADMIN_COPY.loading)).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: MCP_ADMIN_COPY.retry })).toBeNull();
   });
 
-  it.each([
-    ['servers 不是陣列', { servers: 'docs' }],
-    ['少了 connections', { servers: [{ name: 'docs' }] }],
-    ['少了 name', { servers: [{ connections: [] }] }],
-    ['有一台不對', { servers: [{ name: 'docs', connections: [] }, { name: 'x' }] }],
-  ])('清單的形狀不對（%s）：說讀不到', async (_, body) => {
+  async function unreadable(body: unknown) {
     const dialog = await open(fakeServe({ get: () => Response.json(body) }));
     expect(await within(dialog).findByText(FAILURE_TEXT.failed)).toBeTruthy();
     expect(within(dialog).queryByRole('list', { name: MCP_ADMIN_COPY.list })).toBeNull();
-  });
+  }
+
+  it('清單的 servers 不是陣列：說讀不到', () => unreadable({ servers: 'docs' }));
+
+  it('清單有一台少了 connections：說讀不到', () => unreadable({ servers: [{ name: 'docs' }] }));
+
+  it('清單有一台少了 name：說讀不到', () => unreadable({ servers: [{ connections: [] }] }));
+
+  it('清單只有一台不對也算讀不到', () =>
+    unreadable({ servers: [{ name: 'docs', connections: [] }, { name: 'x' }] }));
 
   it('已連線的 Badge 用 outline、其他用 secondary；同一台有好幾份才帶標籤', async () => {
     const serve = fakeServe({
@@ -269,28 +276,28 @@ describe('操作', () => {
     expect(serve.calls.filter((call) => call.method === 'POST')).toHaveLength(1);
   });
 
-  it.each([
-    [
-      '不是宿主的錯，帶了 message 也用通用的那句',
-      403,
-      { error: 'forbidden', message: 'x' },
-      FAILURE_TEXT.forbidden,
-    ],
-    ['宿主拒絕但沒帶原因', 409, { error: 'refused' }, FAILURE_TEXT.refused],
-    [
-      '連不上宿主，帶原因',
-      503,
-      { error: 'unavailable', message: '連不上宿主：y' },
-      '連不上宿主：y',
-    ],
-    ['認不得的錯', 500, { error: 'boom' }, FAILURE_TEXT.failed],
-  ])('%s', async (_, status, body, text) => {
+  async function alertAfterDisable(status: number, body: unknown, text: string) {
     const serve = fakeServe({ post: () => Response.json(body, { status }) });
     const dialog = await open(serve);
     await within(dialog).findByRole('list', { name: MCP_ADMIN_COPY.list });
     fireEvent.click(within(dialog).getByRole('button', { name: '停用 docs' }));
     await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe(text));
-  });
+  }
+
+  it('不是宿主的錯，帶了 message 也用通用的那句', () =>
+    alertAfterDisable(403, { error: 'forbidden', message: 'x' }, FAILURE_TEXT.forbidden));
+
+  it('宿主拒絕但沒帶原因：用通用的那句', () =>
+    alertAfterDisable(409, { error: 'refused' }, FAILURE_TEXT.refused));
+
+  it('連不上宿主，帶原因：用宿主的原因', () =>
+    alertAfterDisable(503, { error: 'unavailable', message: '連不上宿主：y' }, '連不上宿主：y'));
+
+  it('認不得的錯碼、認不得的狀態碼：說失敗', () =>
+    alertAfterDisable(500, { error: 'boom' }, FAILURE_TEXT.failed));
+
+  it('錯誤碼認不得時照狀態碼（403 沒有本文）', () =>
+    alertAfterDisable(403, null, FAILURE_TEXT.forbidden));
 
   it('連不上伺服器：說離線', async () => {
     const serve = fakeServe();
@@ -355,18 +362,26 @@ describe('操作', () => {
     );
   });
 
-  it.each([
-    ['讀清單', { get: () => new Response('x', { status: 401 }) }],
-    ['操作', { post: () => new Response('x', { status: 401 }) }],
-  ])('%s回 401：走登入失效', async (what, options) => {
+  it('讀清單回 401：走登入失效，不寫錯誤', async () => {
     const onSignedOut = vi.fn();
-    const serve = fakeServe(options);
-    const dialog = await open(serve, onSignedOut);
-    if (what === '操作') {
-      await within(dialog).findByRole('list', { name: MCP_ADMIN_COPY.list });
-      fireEvent.click(within(dialog).getByRole('button', { name: '停用 docs' }));
-    }
+    const dialog = await open(
+      fakeServe({ get: () => new Response('x', { status: 401 }) }),
+      onSignedOut,
+    );
     await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
+    expect(within(dialog).queryByRole('button', { name: MCP_ADMIN_COPY.retry })).toBeNull();
+  });
+
+  it('操作回 401：走登入失效，不寫錯誤', async () => {
+    const onSignedOut = vi.fn();
+    const dialog = await open(
+      fakeServe({ post: () => new Response('x', { status: 401 }) }),
+      onSignedOut,
+    );
+    await within(dialog).findByRole('list', { name: MCP_ADMIN_COPY.list });
+    fireEvent.click(within(dialog).getByRole('button', { name: '停用 docs' }));
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
+    expect(within(dialog).getByRole('alert').textContent).toBe('');
   });
 });
 
