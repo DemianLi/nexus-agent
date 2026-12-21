@@ -15,6 +15,7 @@
  * ## 稽核
  *
  * 每一次對一台的操作（查狀態也算）**先記再做**（記進 `account-audit.jsonl`）：記不進去就不叫宿主、回 503。叫完再記一筆結果。
+ `HEAD` 只回這個登入用不用得了入口（204），不叫宿主、不記：web 拿它決定畫不畫入口鈕。
  *
  * @module
  */
@@ -186,6 +187,7 @@ export function createMcpAdminRoutes(options: McpAdminRoutesOptions): McpAdminRo
       }
       const { host } = options;
       if (host === undefined) return routeError(409, { error: 'unsupported' });
+      if (request.method === 'HEAD') return new Response(null, { status: 204 });
       if (request.method === 'GET') return list(host, actor);
       if (request.method === 'POST') return act(request, host, actor);
       return plain(405, 'method not allowed');

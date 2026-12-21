@@ -10,7 +10,10 @@
 
 import { z } from 'zod';
 
-/** 讀每台的狀態（`GET`，要帶 `content-type: application/json`）與對一台做一個動作（`POST`，本文 {@link McpServerAction}）。 */
+/**
+ * 讀每台的狀態（`GET`）與對一台做一個動作（`POST`，本文 {@link McpServerAction}）；都要帶 `content-type: application/json`。
+ * `HEAD` 只回這個登入用不用得了（204），不碰宿主、不記稽核。
+ */
 export const MCP_SERVERS_PATH = '/admin/mcp-servers';
 
 /** `POST` 能做的動作。查狀態走 `GET`。 */

@@ -94,9 +94,10 @@ function setup(
           ...(who !== undefined && { 'x-who': who }),
           ...init.headers,
         },
-        ...(method !== 'GET' && {
-          body: typeof init.body === 'string' ? init.body : JSON.stringify(init.body ?? {}),
-        }),
+        ...(method !== 'GET' &&
+          method !== 'HEAD' && {
+            body: typeof init.body === 'string' ? init.body : JSON.stringify(init.body ?? {}),
+          }),
       }),
     );
   };
@@ -186,6 +187,21 @@ describe('MCP 管理路由的權限', () => {
     const response = await call('dev');
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: 'unsupported' });
+  });
+});
+
+describe('MCP 管理路由的 HEAD', () => {
+  it('developer-admin 204，不叫宿主也不記', async () => {
+    const { call, calls, audits } = setup();
+    expect((await call('dev', { method: 'HEAD' })).status).toBe(204);
+    expect(calls.host).toEqual([]);
+    expect(audits).toEqual([]);
+  });
+
+  it('其他角色 403、single 409', async () => {
+    expect((await setup().call('alice', { method: 'HEAD' })).status).toBe(403);
+    expect((await setup().call('buyer', { method: 'HEAD' })).status).toBe(403);
+    expect((await setup({ host: 'single' }).call('dev', { method: 'HEAD' })).status).toBe(409);
   });
 });
 

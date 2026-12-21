@@ -192,24 +192,32 @@ describe('頂列的登出鈕', () => {
   });
 });
 
-describe('頂列的帳號管理鈕', () => {
-  const listAnswer = (status: number) => async () =>
-    status === 200
-      ? Response.json({ accounts: [], creatableRoles: ['user'] })
-      : Response.json({ error: 'forbidden' }, { status });
+describe('頂列的帳號管理鈕與 MCP 連線鈕', () => {
+  /** 帳號清單回 `accounts`，MCP 的 `HEAD` 回 `mcp`（204 是 developer-admin）。 */
+  const answer =
+    (accounts: number, mcp = 403) =>
+    async (input: RequestInfo | URL, _init?: RequestInit) =>
+      String(input) === 'admin/mcp-servers'
+        ? new Response(null, { status: mcp })
+        : accounts === 200
+          ? Response.json({ accounts: [], creatableRoles: ['user'] })
+          : Response.json({ error: 'forbidden' }, { status: accounts });
+  const accountCalls = (adminFetch: ReturnType<typeof vi.fn>) =>
+    adminFetch.mock.calls.filter(([input]) => String(input) === 'auth/accounts').length;
 
-  it('一般使用者（清單 403）：頂列沒有這顆鈕', async () => {
-    const adminFetch = vi.fn(listAnswer(403));
+  it('一般使用者（清單 403、MCP 403）：頂列沒有這兩顆鈕', async () => {
+    const adminFetch = vi.fn(answer(403));
     const { client } = fakeClient([]);
     const { container } = render(<App client={client} adminFetch={adminFetch} />);
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('就緒'));
-    await waitFor(() => expect(adminFetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(adminFetch).toHaveBeenCalledTimes(2));
     const header = container.querySelector('header')!;
     expect(within(header).queryByRole('button', { name: '帳號管理' })).toBeNull();
+    expect(within(header).queryByRole('button', { name: 'MCP 連線' })).toBeNull();
   });
 
   it('管理員：在主題鈕左邊，尺寸同頂列其他圖示鈕', async () => {
-    const adminFetch = vi.fn(listAnswer(200));
+    const adminFetch = vi.fn(answer(200));
     const { client } = fakeClient([]);
     const { container } = render(<App client={client} adminFetch={adminFetch} />);
     const header = container.querySelector('header')!;
@@ -219,6 +227,25 @@ describe('頂列的帳號管理鈕', () => {
     expect(entry.className.split(' ')).toEqual(
       expect.arrayContaining(['size-11', 'rounded-md', 'lg:size-9']),
     );
-    expect(adminFetch).toHaveBeenCalledTimes(1);
+    expect(accountCalls(adminFetch)).toBe(1);
+    expect(within(header).queryByRole('button', { name: 'MCP 連線' })).toBeNull();
+  });
+
+  it('developer-admin（MCP 204）：MCP 連線鈕在帳號管理鈕左邊，尺寸相同；載入時只送 HEAD', async () => {
+    const adminFetch = vi.fn(answer(200, 204));
+    const { client } = fakeClient([]);
+    const { container } = render(<App client={client} adminFetch={adminFetch} />);
+    const header = container.querySelector('header')!;
+    const mcp = await within(header).findByRole('button', { name: 'MCP 連線' });
+    const accounts = await within(header).findByRole('button', { name: '帳號管理' });
+    expect(mcp.nextElementSibling).toBe(accounts);
+    expect(mcp.className.split(' ')).toEqual(
+      expect.arrayContaining(['size-11', 'rounded-md', 'lg:size-9']),
+    );
+    expect(
+      adminFetch.mock.calls
+        .filter(([input]) => String(input) === 'admin/mcp-servers')
+        .map(([, init]) => (init as RequestInit | undefined)?.method),
+    ).toEqual(['HEAD']);
   });
 });
