@@ -164,6 +164,19 @@ async function warmReady(home: string): Promise<void> {
   );
 }
 
+/**
+ * 客戶端拿到回覆、跟 serve 寫進日誌的那幾行是兩條路，後者可能晚到（per-thread 下要經子行程的輸出管線才進 `lines`）：
+ * 讀日誌的斷言等到對得上再往下，最多等 10 秒。
+ */
+async function untilLogged(check: () => void): Promise<void> {
+  await vi.waitFor(check, { timeout: 10_000, interval: 50 });
+}
+
+/** `from` 之後進來的日誌。啟動那幾行列了每一列 plugin 的 id，只看某一步之後的要從那一步記下的位置切。 */
+function logSince(lines: readonly string[], from: number): string {
+  return lines.slice(from).join('\n');
+}
+
 async function header(dir: string, thread: string): Promise<{ configHash?: string }> {
   return (await sessionHeaderOf(join(dir, 'sessions', projectKey(process.cwd())), thread)).header;
 }
@@ -260,11 +273,14 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
     const good = h.text();
     // 紀錄中間壞了一行（後面還有合法的一筆）：讀端拋、指名第幾行。
     h.text(`${good}{這不是 JSON\n${good.split('\n')[0] ?? ''}\n`);
+    const mark = lines.length;
     const refused = await say(server, 'a');
     expect(refused).toContain('原因記在 serve 的日誌');
     expect(refused).not.toContain('plugin-journal.jsonl');
-    expect(lines.join('\n')).toContain('plugin-journal.jsonl');
-    expect(lines.join('\n')).toMatch(/第 \d+ 行/u);
+    await untilLogged(() => {
+      expect(logSince(lines, mark)).toContain('plugin-journal.jsonl');
+      expect(logSince(lines, mark)).toMatch(/第 \d+ 行/u);
+    });
     // 救援：備份、把壞行拿掉。
     h.text(good);
     await h.change({ op: 'config-set', id: 'probe', config: { tag: 'two' } });
@@ -290,10 +306,13 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
       before: null,
       after: { maxAgeDays: 0 },
     });
+    const mark = lines.length;
     const refused = await say(server, 'a');
     expect(refused).toContain('原因記在 serve 的日誌');
-    expect(lines.join('\n')).toMatch(/起不來/u);
-    expect(lines.join('\n')).toContain('browser-session');
+    await untilLogged(() => {
+      expect(logSince(lines, mark)).toMatch(/起不來/u);
+      expect(logSince(lines, mark)).toContain('browser-session');
+    });
     // 恢復成繼承值之後，下一條建得起來。
     expect(await h.change({ op: 'config-reset', id: 'browser-session' })).toMatchObject({
       outcome: 'recorded',
@@ -315,11 +334,13 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
     expect(written).toMatchObject({ outcome: 'recorded', effect: 'restart' });
     expect(await say(server, 'b')).toBeUndefined();
     expect(await say(server, 'c')).toBeUndefined();
-    expect(listLines(lines)).toEqual([
-      PER_THREAD
-        ? '[清單] 「thread-title」改了，已儲存，待重啟：這一列在每個對話行程起動時讀一次：之後起來的對話行程用新值，已經起著的（含預熱池）照舊，要全部生效就重啟 serve'
-        : '[清單] 「thread-title」改了，已儲存，待重啟：這一列在啟動時讀一次，新對話照舊用啟動時的值',
-    ]);
+    await untilLogged(() =>
+      expect(listLines(lines)).toEqual([
+        PER_THREAD
+          ? '[清單] 「thread-title」改了，已儲存，待重啟：這一列在每個對話行程起動時讀一次：之後起來的對話行程用新值，已經起著的（含預熱池）照舊，要全部生效就重啟 serve'
+          : '[清單] 「thread-title」改了，已儲存，待重啟：這一列在啟動時讀一次，新對話照舊用啟動時的值',
+      ]),
+    );
   }, 60000);
 
   it('兩條對話之間把一列可少掛的設定寫壞：那一列不掛，伺服器日誌只記一次', async () => {
@@ -335,9 +356,11 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
     });
     expect(await say(server, 'a')).toBeUndefined();
     expect(await say(server, 'b')).toBeUndefined();
-    const dropped = lines.filter((line) => line.startsWith('[清單] 這一列沒掛上'));
-    expect(dropped).toHaveLength(1);
-    expect(dropped[0]).toContain('todo');
+    await untilLogged(() => {
+      const dropped = lines.filter((line) => line.startsWith('[清單] 這一列沒掛上'));
+      expect(dropped).toHaveLength(1);
+      expect(dropped[0]).toContain('todo');
+    });
   }, 60000);
 
   it('試組掉了的列：設定沒變就不再試，設定一改下一條重新試它', async () => {
@@ -405,9 +428,11 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
     await h.raw({ op: 'disable', id: 'no-such-row', name: 'x', before: false, after: true });
     expect(await say(server, 'a')).toBeUndefined();
     expect(await say(server, 'b')).toBeUndefined();
-    expect(lines.filter((line) => line.includes('no-such-row'))).toEqual([
-      '[清單] patch：找不到 id 為 "no-such-row" 的條目，這一條跳過。',
-    ]);
+    await untilLogged(() =>
+      expect(lines.filter((line) => line.includes('no-such-row'))).toEqual([
+        '[清單] patch：找不到 id 為 "no-such-row" 的條目，這一條跳過。',
+      ]),
+    );
   }, 60000);
 
   it('重讀時關核准閘門：那一條建不起來', async () => {
@@ -421,7 +446,8 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
       before: false,
       after: true,
     });
+    const mark = lines.length;
     expect(await say(server, 'a')).toContain('原因記在 serve 的日誌');
-    expect(lines.join('\n')).toContain('approval-gate');
+    await untilLogged(() => expect(logSince(lines, mark)).toContain('approval-gate'));
   }, 60000);
 });
