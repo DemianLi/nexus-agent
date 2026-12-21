@@ -1846,7 +1846,7 @@ async function startServer(
             closingCount: () => handler.closingCount(),
             maxThreads: threadCapacity.maxThreads,
           },
-          front?.supervisor,
+          front,
         ),
         storageFull: storageProbe.full,
       }))

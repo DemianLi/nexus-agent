@@ -83,7 +83,7 @@ export interface OpsGauges {
  *   不帶上限：名額在監督行程，`maxThreads` 在這裡不管用。
  *
  * @param single - `single` 的現況：自己行程裡的 thread 數（含撤到一半的）、撤到一半的數、`maxThreads`。
- * @param front - `per-thread` 前台的監督行程（問得到活著的對話行程）；不是前台就不給。
+ * @param front - `per-thread` 的前台（它的監督行程問得到活著的對話行程）；不是前台就不給。
  */
 export function opsThreadGauges(
   single: {
@@ -91,9 +91,11 @@ export function opsThreadGauges(
     readonly closingCount: () => number;
     readonly maxThreads: number;
   },
-  front: { readonly liveThreads: () => readonly unknown[] } | undefined,
+  front: { readonly supervisor: { readonly liveThreads: () => readonly unknown[] } } | undefined,
 ): Pick<OpsGauges, 'threads' | 'threadsClosing' | 'maxThreads'> {
-  if (front !== undefined) return { threads: front.liveThreads().length, threadsClosing: 0 };
+  if (front !== undefined) {
+    return { threads: front.supervisor.liveThreads().length, threadsClosing: 0 };
+  }
   const closing = single.closingCount();
   return {
     threads: single.threadCount() - closing,

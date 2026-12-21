@@ -378,7 +378,9 @@ describe('thread 數與上限照行程的角色分（#4304）', () => {
   });
 
   it('per-thread 的前台數活著的對話行程，撤到一半的記 0，不帶上限', () => {
-    expect(opsThreadGauges(single, { liveThreads: () => ['a', 'b', 'c', 'd'] })).toStrictEqual({
+    expect(
+      opsThreadGauges(single, { supervisor: { liveThreads: () => ['a', 'b', 'c', 'd'] } }),
+    ).toStrictEqual({
       threads: 4,
       threadsClosing: 0,
     });
