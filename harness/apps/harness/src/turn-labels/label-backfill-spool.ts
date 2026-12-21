@@ -197,13 +197,20 @@ export async function startBackfillSpool(
   };
 
   // 上一輪還在做（補標一次可能很久）就不疊下一輪，只寫心跳：命令列照樣看得到 serve 還在。
+  // 心跳也不疊：上一次還沒寫完就跳過這一輪，停止收件時等的 `beating` 就是唯一沒寫完的那一次。
   let busy = false;
+  let beatPending = false;
   let beating: Promise<void> = Promise.resolve();
   const tick = (first = false): void => {
     if (stopped) return;
-    beating = (first ? heartbeat().then(requeue) : heartbeat()).catch((error: unknown) =>
-      options.warn(`[補標] 交件匣的心跳寫不進去：${String(error)}`),
-    );
+    if (!beatPending) {
+      beatPending = true;
+      beating = (first ? heartbeat().then(requeue) : heartbeat())
+        .catch((error: unknown) => options.warn(`[補標] 交件匣的心跳寫不進去：${String(error)}`))
+        .finally(() => {
+          beatPending = false;
+        });
+    }
     if (busy) return;
     busy = true;
     running = beating
