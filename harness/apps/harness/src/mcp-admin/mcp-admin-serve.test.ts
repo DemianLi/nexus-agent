@@ -1,4 +1,4 @@
-import { ACCOUNTS_PATH, MCP_SERVERS_PATH } from '@nexus/wire';
+import { MCP_SERVERS_PATH, THREADS_PATH } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { fetchWithCookie, loginToServe } from '../fixtures.js';
@@ -35,7 +35,7 @@ describe('serve 掛上 MCP 管理路由', () => {
       );
       expect((await user(url, { headers })).status).toBe(403);
 
-      const other = await dev(new URL(ACCOUNTS_PATH, `${running.url}/`), { headers });
+      const other = await dev(new URL(THREADS_PATH, `${running.url}/`), { headers });
       expect(other.status).toBe(200);
     },
     SERVE_TEST_TIMEOUT_MS,
