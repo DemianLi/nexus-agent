@@ -94,6 +94,19 @@ describe('useThumbDragHold', () => {
     expect(held(content)).toEqual(['']);
   });
 
+  it('按住時再按一次：不重夾，留在第一次的高度', () => {
+    const { viewport, content } = mount();
+    press(viewport, 607);
+    content.getBoundingClientRect = () =>
+      DOMRect.fromRect({ x: 0, y: 0, width: 600, height: 2500 });
+    press(viewport, 607);
+    expect(held(content)).toEqual(['2400px']);
+  });
+
+  it('viewport 還沒掛上：什麼都不做', () => {
+    expect(() => renderHook(() => useThumbDragHold({ current: null }))).not.toThrow();
+  });
+
   it.each(['pointerup', 'pointercancel', 'blur'])('window 收到 %s 就放開', (type) => {
     const { viewport, content } = mount();
     press(viewport, 607);
