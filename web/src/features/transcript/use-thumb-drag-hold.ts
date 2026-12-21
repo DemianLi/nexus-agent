@@ -63,7 +63,6 @@ export function useThumbDragHold(viewportRef: RefObject<HTMLElement | null>): vo
       window.removeEventListener('pointerup', release, true);
       window.removeEventListener('pointercancel', release, true);
       window.removeEventListener('blur', release);
-      if (!held) return;
       content.style.maxHeight = '';
       held = false;
     };

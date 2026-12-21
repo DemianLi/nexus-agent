@@ -25,6 +25,7 @@ describe('onScrollbar', () => {
     expect(onScrollbar(border, client, 599, 300)).toBe(false);
     expect(onScrollbar(border, client, 615, 300)).toBe(false);
     expect(onScrollbar(border, client, 607, 600)).toBe(false);
+    expect(onScrollbar(border, client, 607, -1)).toBe(false);
   });
 
   it('捲軸在左邊（RTL）也認得', () => {
@@ -101,6 +102,21 @@ describe('useThumbDragHold', () => {
       DOMRect.fromRect({ x: 0, y: 0, width: 600, height: 2500 });
     press(viewport, 607);
     expect(held(content)).toEqual(['2400px']);
+  });
+
+  it('viewport 裡還沒有內容元素：不量也不聽', () => {
+    const observe = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = observe;
+        disconnect() {}
+      },
+    );
+    const viewport = document.createElement('div');
+    document.body.append(viewport);
+    renderHook(() => useThumbDragHold({ current: viewport }));
+    expect(observe).not.toHaveBeenCalled();
   });
 
   it('viewport 還沒掛上：什麼都不做', () => {
