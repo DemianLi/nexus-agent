@@ -21,9 +21,9 @@ import {
   BROWSER_SESSION_SECRET_FILE,
   loadOrCreateBrowserSessionSecret,
 } from './browser-session-secret.js';
-import { listenHttp } from './fake-openai.testkit.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { bodyLog, rawRequest } from './fixtures.js';
+import { freePort } from './free-port.fixture.js';
 import {
   PROCESS_MODEL_UNDER_TEST,
   startServeUnderTest,
@@ -56,12 +56,6 @@ async function builtDist(): Promise<string> {
   await writeFile(join(dist, 'login.html'), LOGIN);
   await writeFile(join(dist, 'assets', 'app.js'), 'console.log(1);');
   return dist;
-}
-
-async function freePort(): Promise<number> {
-  const { port, close } = await listenHttp();
-  await close();
-  return port;
 }
 
 async function start(

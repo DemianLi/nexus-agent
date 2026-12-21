@@ -1,7 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { HOST_FORCED } from './cli-composition.js';
 import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
+import { freePort } from './free-port.fixture.js';
 import { DEV_ONLY_NOTICE } from './process-launcher.js';
 import { PAIR_KILLED_ON_EXIT } from './serve-composition.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -51,19 +51,6 @@ afterEach(async () => {
     }
   }
 });
-
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      server.close(() =>
-        resolve(typeof address === 'object' && address !== null ? address.port : 0),
-      );
-    });
-  });
-}
 
 interface Started {
   readonly child: ChildProcess;

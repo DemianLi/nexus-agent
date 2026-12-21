@@ -9,7 +9,6 @@
 
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +20,7 @@ import type { ConversationEntry, WireClient } from '@nexus/wire';
 import { expect, onTestFailed, onTestFinished } from 'vitest';
 
 import { foldTurn, serveClient } from './fixtures.js';
+import { freePort } from './free-port.fixture.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { runServe } from './serve-run.js';
@@ -58,19 +58,6 @@ const PORTABLE = new Set(['argv', 'cwd', 'log', 'env']);
 
 /** per-thread 底下拿得到的那幾樣。 */
 export type ServeUnderTest = Pick<RunningServe, 'url' | 'home' | 'close'> & Partial<RunningServe>;
-
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      server.close(() =>
-        resolve(typeof address === 'object' && address !== null ? address.port : 0),
-      );
-    });
-  });
-}
 
 export function processModelPatch(
   supervisor: string,
