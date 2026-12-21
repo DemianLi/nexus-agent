@@ -3573,6 +3573,35 @@ mod tests {
         assert_eq!(walk_shutdown(&mut supervisor), PAIRED_SHUTDOWN_LADDER);
     }
 
+    /// 組合行程只等自己的葉子：別對的葉子還在收，沒有葉子的組合行程第一輪就開始收；有葉子的那一個等。
+    #[test]
+    fn a_composition_without_a_leaf_does_not_wait_for_other_pairs_leaves() {
+        let (mut supervisor, ..) = with_a_pair("ladder-leafless", PairState::Bound);
+        let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut starting = Composition::staged(
+            Proc::new(
+                libc::pid_t::MAX - 5,
+                process::Chan::from_fds(
+                    std::os::fd::OwnedFd::from(read),
+                    std::os::fd::OwnedFd::from(write),
+                    1024,
+                ),
+            ),
+            None,
+            PairState::Starting {
+                since: Instant::now(),
+            },
+        );
+        starting.serial = 2;
+        supervisor.compositions.push(starting);
+        supervisor.check_pairs();
+        supervisor.begin_shutdown(0);
+        assert!(supervisor.advance_shutdown(Instant::now()).is_none());
+        assert!(supervisor.conversations[0].proc.stop.is_some());
+        assert!(supervisor.compositions[0].proc.stop.is_none());
+        assert!(supervisor.compositions[1].proc.stop.is_some());
+    }
+
     #[test]
     fn an_unpaired_shutdown_walks_the_unpaired_ladder() {
         let dir = temp("ladder-unpaired");
