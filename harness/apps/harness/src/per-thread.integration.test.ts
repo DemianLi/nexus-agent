@@ -1176,7 +1176,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', 
       });
       const supervisor = running.child.pid!;
       const client = await clientOf(await running.loginUrl(1));
-      // 沒寫 maxProcesses：啟動器不交 --capacity，監督行程照記憶體上限算（#4286）。
       expect(readFileSync(`/proc/${String(supervisor)}/cmdline`, 'utf8').split('\0')).not.toContain(
         '--capacity',
       );
@@ -1950,25 +1949,8 @@ describe.skipIf(SUPERVISOR === undefined)(
       await unpersistedSurvivesIdle(['--idle-ms', '1500']);
     }, 240_000);
 
-    /** 監督行程的稽核紀錄裡這個 pid 結束的那一行（事件行與還沒寫完的殘行不算）；還沒寫就是 `undefined`。 */
-    function auditOf(home: string, pid: number): Record<string, unknown> | undefined {
-      let text: string;
-      try {
-        text = readFileSync(join(home, SUPERVISOR_AUDIT_FILE), 'utf8');
-      } catch {
-        return undefined;
-      }
-      for (const line of text.split('\n')) {
-        let record: Record<string, unknown>;
-        try {
-          record = JSON.parse(line) as Record<string, unknown>;
-        } catch {
-          continue;
-        }
-        if (record.event === undefined && record.pid === pid) return record;
-      }
-      return undefined;
-    }
+    const auditOf = (home: string, pid: number): Record<string, unknown> | undefined =>
+      exitRecord(home, (record) => record.pid === pid);
 
     const argvOf = (pid: number): string[] =>
       readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').split('\0');
@@ -3327,30 +3309,34 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：落盤關掉時起動後
   );
 });
 
-/**
- * 管理者覆寫對話行程數（[#4286](https://github.com/DemianLi/nexus-agent/issues/4286)）：`thread-capacity` 的 `maxProcesses` 由啟動器交成 `--capacity`。
- * 容量 2、預熱照預設 1：A 講完、下行關了就閒置；B 講完下行開著。第三條 C 要先逐出閒置的 A 才起得來；之後 B、C 下行都開著，第四條回 `thread_at_capacity`。
- */
+/** 監督行程的稽核紀錄裡第一個對得上的行程結束行（事件行與還沒寫完的殘行不算）；還沒寫就是 `undefined`。 */
+function exitRecord(
+  home: string,
+  matches: (record: Record<string, unknown>) => boolean,
+): Record<string, unknown> | undefined {
+  let text: string;
+  try {
+    text = readFileSync(join(home, SUPERVISOR_AUDIT_FILE), 'utf8');
+  } catch {
+    return undefined;
+  }
+  for (const line of text.split('\n')) {
+    let record: Record<string, unknown>;
+    try {
+      record = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (record.event === undefined && matches(record)) return record;
+  }
+  return undefined;
+}
+
 describe.skipIf(SUPERVISOR === undefined)('per-thread：管理者覆寫容量（#4286）', () => {
   type Events = Awaited<ReturnType<WireClient['openEvents']>>;
 
-  function evictedRecord(home: string, thread: string): Record<string, unknown> | undefined {
-    let text: string;
-    try {
-      text = readFileSync(join(home, SUPERVISOR_AUDIT_FILE), 'utf8');
-    } catch {
-      return undefined;
-    }
-    for (const line of text.split('\n')) {
-      try {
-        const record = JSON.parse(line) as Record<string, unknown>;
-        if (record['event'] === undefined && record['thread'] === thread) return record;
-      } catch {
-        // 還沒寫完的殘行。
-      }
-    }
-    return undefined;
-  }
+  const evictedRecord = (home: string, thread: string): Record<string, unknown> | undefined =>
+    exitRecord(home, (record) => record.thread === thread);
 
   it.each(COMPOSITION_MODES)(
     '組合模式 %s——maxProcesses: 2：第 3 條先逐出閒置的，沒有閒置的就回 thread_at_capacity',
@@ -3382,7 +3368,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：管理者覆寫容量（
       const before = await settled(supervisor, 'conversation-process', 2);
       expect(before).toHaveLength(2);
 
-      // A 回報閒置之前，C 照樣回 `thread_at_capacity`；回報之後監督行程收掉 A、起 C。
       let c: Events | undefined;
       await expect
         .poll(

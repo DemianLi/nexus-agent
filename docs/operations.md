@@ -3660,7 +3660,7 @@ pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-0
   - `maxProcesses` 是正整數，`warmProcesses` 是非負整數，兩格上限都是 4294967295（監督行程收的 32 位元無號整數）；`readOnlyIdleEvictAfterMs` 是非負整數毫秒。
   - 調大 `maxProcesses` 之前先算記憶體：每個對話行程峰值約 209 MiB（還沒照出貨形狀重量，見〈行程模型〉），超過容器上限時核心先殺對話行程。
   - 預熱池算進 `maxProcesses`：`maxProcesses: 2` 配預熱 1：有一條對話時是它加一個預熱的，第二條對話拿走預熱的之後就滿了，第三條要先騰出閒置的。設 `warmProcesses: 0` 每條新對話都要現起行程，第一句會慢一次行程起動。
-  - 要確認生效：起動時監督行程那一行是 `容量 N 個對話行程（--capacity 給的，不照記憶體算）`；`ps` 看監督行程的命令列有 `--capacity`、`--warm`、`--read-only-idle-ms`。
+  - 要確認生效：寫了 `maxProcesses` 的，起動時監督行程那一行是 `容量 N 個對話行程（--capacity 給的，不照記憶體算）`；`ps` 看監督行程的命令列，寫了的那幾格各有 `--capacity`、`--warm`、`--read-only-idle-ms`。
   - `single` 與 macOS 原生的開發路徑（不起監督行程）不讀這三格；寫壞了在 `single` 下同上，整列回到出廠值。
   - 起動時讀一次，改了要重啟。
 - **偏離 dsh（登記）**：dsh 沒有 thread 數上限；這是 serve 跑在多人共用主機上才有的產品需求。形狀借的是 dsh 背景工作的准入
