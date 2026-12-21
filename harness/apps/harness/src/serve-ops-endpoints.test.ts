@@ -26,6 +26,7 @@ import { installServeProcessLifecycle } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import type { ServeProcess } from './serve-run.js';
 import {
+  FRONT_UNDER_TEST,
   PROCESS_MODEL_UNDER_TEST,
   startServeUnderTest,
   SERVE_TEST_TIMEOUT_MS,
@@ -265,7 +266,7 @@ describe('指標打開（驗收 5、6）', () => {
   );
 
   it(
-    'thread 數跟著開 thread 變；上限 single 是出廠 500，per-thread 不匯出',
+    'thread 數跟著開 thread 變；上限 single 是出廠 500，per-thread 的前台不匯出',
     { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       const where = layout(METRICS_ON);
@@ -279,9 +280,7 @@ describe('指標打開（驗收 5、6）', () => {
       await events.return?.(undefined);
       const after = await scrape(server, token);
       expect(after.get('nexus_threads')).toBe(1);
-      // per-thread 的名額在監督行程，前台沒寫 `maxProcesses` 時不知道它，所以不匯出。前台只在 Linux 起：macOS 的 per-thread
-      // 走單一組合行程（`resolveProcessModel` 的 `composition`），沒有前台，上限同 single。
-      if (PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.platform === 'linux') {
+      if (FRONT_UNDER_TEST) {
         expect(after.has('nexus_threads_max')).toBe(false);
       } else {
         expect(after.get('nexus_threads_max')).toBe(500);

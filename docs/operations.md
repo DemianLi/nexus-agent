@@ -1818,7 +1818,7 @@ jq -c 'select(.seq == N)' ~/.nexus-agent/sessions/<專案目錄>/t1~002Fbg-1/ses
   - 最多每 5 秒查一次，舊的一次還沒回來不發新的；1 秒沒回來就沿用上一次的狀態並記一行 warn，探針不因此回 503。
   - **配額滿（`EDQUOT`）看不到**：`statfs` 不知道配額，這時 `/readyz` 回 200，工具與輪次仍會回報空間用完。
   - 使用者看到的字不講是哪一區（多人共用主機不帶路徑）。管理者看 `nexus_storage_full{area="home|thread-roots"}` 與日誌的 `[儲存]`、`[輪次]` 行。指標不受 `probes.enabled` 影響。
-- **thread 數到上限不算沒就緒。** 已經開著的 thread 照樣服務，而且同一個 home 只有一台 serve（[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)），沒有別台可以分流；到上限要看指標，不看探針。`single` 拿 `nexus_threads` 對 `nexus_threads_max` 看；`per-thread` 沒有 `nexus_threads_max`（名額在監督行程，見下面 `thread-capacity` 那一段裡的「`per-thread` 的覆寫」）。
+- **thread 數到上限不算沒就緒。** 已經開著的 thread 照樣服務，而且同一個 home 只有一台 serve（[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)），沒有別台可以分流；到上限要看指標，不看探針。`single` 與 macOS 原生的開發路徑拿 `nexus_threads` 對 `nexus_threads_max` 看；Linux 出貨的 `per-thread` 沒有 `nexus_threads_max`（名額在監督行程，見下面 `thread-capacity` 那一段裡的「`per-thread` 的覆寫」）。
 - **探針語意取 Kubernetes 的分法**：`livez` 失敗＝該被重啟；`readyz` 失敗＝先別送新請求。systemd 用得上的是 `livez`（接 watchdog 或外面的監控腳本）；`readyz` 給外面的監控判斷這台能不能接新請求。serve 聽 Unix socket 時探針怎麼打，見〈[放在反向代理後面](#放在反向代理後面)〉。
 
 ### 打開指標
@@ -1884,7 +1884,7 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 | --- | --- | --- |
 | `nexus_threads` | gauge | 行程裡的 thread 數（含建構中的，不含撤到一半的）。 |
 | `nexus_threads_closing` | gauge | 撤到一半、還佔著名額的 thread 數。 |
-| `nexus_threads_max` | gauge | thread 數上限（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)），只有 `single` 匯出：`threads + closing` 到這個數就拒收新 thread。`per-thread` 的前台不匯出這一項，名額在監督行程（見 `thread-capacity` 那一段裡的「`per-thread` 的覆寫」）。 |
+| `nexus_threads_max` | gauge | thread 數上限（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)），`single` 與 macOS 原生的開發路徑（不起監督行程）匯出：`threads + closing` 到這個數就拒收新 thread。`per-thread` 的前台不匯出這一項，名額在監督行程（見 `thread-capacity` 那一段裡的「`per-thread` 的覆寫」）。 |
 | `nexus_storage_full{area}` | gauge | `area` 是 `home` 或 `thread-roots`，這一區寫資料的地方滿了是 1（[#2195](https://github.com/DemianLi/nexus-agent/issues/2195)）。查法同 `/readyz`，不帶路徑。 |
 | `nexus_http_requests_total{surface,code_class}` | counter | 回完的請求數。`surface` 是 `wire`（`/threads`）、`web`（網頁與其他）、`ops`（這三個路徑）；`code_class` 是 `2xx`…`5xx`。 |
 | `nexus_turn_failures_total{code}` | counter | 失敗收場的回合數（含背景子代理），`code` 是失敗分類的碼，跟伺服器日誌 `[回合]` 那一行同一個。 |

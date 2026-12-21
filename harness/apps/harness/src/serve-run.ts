@@ -1832,7 +1832,7 @@ async function startServer(
   });
   // 指標的計數與取樣：只有打開才建（關著的時候不起事件圈取樣、不計數）。thread 數與上限抓取當下才現算。
   // per-thread 的前台手上沒有 thread：thread 數是監督行程講過還活著的對話行程（重起的前台由監督行程重送 `up` 補齊），
-  // 撤到一半的前台看不到，記 0。上限不給：名額在監督行程，前台沒寫 `maxProcesses` 時不知道。回合失敗由對話行程推過來（`front-turn-failures.ts`）。
+  // 撤到一半的前台看不到，記 0。
   const front = options.front;
   const opsMetrics = metricsEnabled
     ? new OpsMetrics(() => ({

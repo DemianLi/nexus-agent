@@ -33,6 +33,10 @@ export const PROCESS_MODEL_UNDER_TEST: 'single' | 'per-thread' =
 export const COMPOSITION_UNDER_TEST =
   PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.env.NEXUS_E2E_COMPOSITION === '1';
 
+/** 這一輪起的是 per-thread 的前台：只有 Linux；macOS 的 per-thread 走單一組合行程（`resolveProcessModel` 的 `composition`），沒有前台。 */
+export const FRONT_UNDER_TEST =
+  PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.platform === 'linux';
+
 /**
  * 在 `it` 裡起 serve 的測試逐支帶的時限：vitest 預設 5000 ms 在慢的 CI runner 上不夠它們起完 serve、跑完。
  *
