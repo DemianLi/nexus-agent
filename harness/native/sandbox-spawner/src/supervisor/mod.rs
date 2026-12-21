@@ -372,10 +372,8 @@ const FRONT_START_FAILURES: u32 = 5;
 /// 撤銷寫進宿主控制通道最多等這麼久；收屍會等它，所以要短。
 const REVOKE_WRITE_LIMIT: Duration = Duration::from_millis(500);
 
-/// 停機梯度的一段：這一段的行程各走一次拆除梯度（EOF 寬限、TERM 寬限）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ShutdownStage {
-    /// 對話行程；成對時就是葉子。
     Conversation,
     Composition,
     Host,
@@ -383,20 +381,16 @@ enum ShutdownStage {
 }
 
 impl ShutdownStage {
-    /// 前面的段還有行程沒收完時，這一段整段等。組合行程不整段等：每個組合行程只等自己的葉子
-    /// （這裡跳過還有葉子的，葉子收完由 [`Supervisor::on_leaf_gone`] 接著收）。
-    fn waits_for_earlier(self) -> bool {
-        self != Self::Composition
+    fn waits_per_pair(self) -> bool {
+        self == Self::Composition
     }
 }
 
-/// 不成對時停機依序走的段，[`Supervisor::advance_shutdown`] 照它走。`systemd-unit.test.ts` 讀這裡的段數算最壞停機。
 const SHUTDOWN_LADDER: [ShutdownStage; 3] = [
     ShutdownStage::Conversation,
     ShutdownStage::Host,
     ShutdownStage::Front,
 ];
-/// 成對（`--composition`）時停機依序走的段：每一對先葉子後組合行程。用法同 [`SHUTDOWN_LADDER`]。
 const PAIRED_SHUTDOWN_LADDER: [ShutdownStage; 4] = [
     ShutdownStage::Conversation,
     ShutdownStage::Composition,
@@ -2541,10 +2535,10 @@ impl Supervisor {
         };
         let mut earlier_left = false;
         for &stage in ladder {
-            if earlier_left && stage.waits_for_earlier() {
+            if earlier_left && !stage.waits_per_pair() {
                 return None;
             }
-            earlier_left |= self.begin_shutdown_stage(stage, now);
+            earlier_left |= self.begin_shutdown_stage_has_left(stage, now);
         }
         if earlier_left {
             None
@@ -2553,8 +2547,7 @@ impl Supervisor {
         }
     }
 
-    /// 這一段還沒開始收的開始收；回這一段還有沒有行程。
-    fn begin_shutdown_stage(&mut self, stage: ShutdownStage, now: Instant) -> bool {
+    fn begin_shutdown_stage_has_left(&mut self, stage: ShutdownStage, now: Instant) -> bool {
         match stage {
             ShutdownStage::Conversation => {
                 for conversation in &mut self.conversations {
@@ -3490,8 +3483,6 @@ mod tests {
             .collect()
     }
 
-    /// 從頭停到結束：每一輪 [`Supervisor::advance_shutdown`] 之後記下在收的是哪一段，讓那一段的行程結束再走下一輪。
-    /// 回走過的段；一輪同時在收兩段就失敗。
     fn walk_shutdown(supervisor: &mut Supervisor) -> Vec<ShutdownStage> {
         const HOST: libc::pid_t = libc::pid_t::MAX - 4;
         const CLEAN: Exit = Exit {
@@ -3573,7 +3564,6 @@ mod tests {
         assert_eq!(walk_shutdown(&mut supervisor), PAIRED_SHUTDOWN_LADDER);
     }
 
-    /// 組合行程只等自己的葉子：別對的葉子還在收，沒有葉子的組合行程第一輪就開始收；有葉子的那一個等。
     #[test]
     fn a_composition_without_a_leaf_does_not_wait_for_other_pairs_leaves() {
         let (mut supervisor, ..) = with_a_pair("ladder-leafless", PairState::Bound);
@@ -3602,7 +3592,6 @@ mod tests {
         assert!(supervisor.compositions[1].proc.stop.is_some());
     }
 
-    /// 停機之前就在連帶收的組合行程（`peer`、沒有死因）：停機不再開始收它，也不替它記 `shutdown`。
     #[test]
     fn shutdown_leaves_the_cause_of_a_composition_already_collected() {
         let (mut supervisor, ..) = with_a_pair(

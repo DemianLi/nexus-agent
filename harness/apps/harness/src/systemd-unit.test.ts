@@ -31,7 +31,6 @@ function supervisorDefaultMs(name: string): number {
   return Number(match[1].replaceAll('_', ''));
 }
 
-/** 監督行程 `mod.rs` 停機梯度的段數（陣列型別上的長度，編譯器保證等於列出的段數）。讀不到就丟錯。 */
 function supervisorLadderLength(name: string): number {
   const match = new RegExp(`const ${name}: \\[ShutdownStage; (\\d+)\\]`, 'u').exec(
     readFileSync(supervisorMod, 'utf8'),
