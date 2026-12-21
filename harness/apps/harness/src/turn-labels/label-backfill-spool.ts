@@ -197,7 +197,6 @@ export async function startBackfillSpool(
   };
 
   // 上一輪還在做（補標一次可能很久）就不疊下一輪，只寫心跳：命令列照樣看得到 serve 還在。
-  // 心跳也不疊：上一次還沒寫完就跳過這一輪，停止收件時等的 `beating` 就是唯一沒寫完的那一次。
   let busy = false;
   let beatPending = false;
   let beating: Promise<void> = Promise.resolve();
