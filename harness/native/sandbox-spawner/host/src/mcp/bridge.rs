@@ -67,7 +67,7 @@ pub enum Command {
     /// 取消一次還在跑的請求：它照樣交一則 `Done`（`Err("cancelled")`）；已經結束的不理。
     Cancel { id: u64 },
     /// 對池裡叫 `server` 這個名字的每一份做 `action`，交一則 `Done`：成功是 `[{"label","status","attempt","maxAttempts"}]` 的 JSON 文字。
-    /// 給宿主自己用；`mcp/client` 服務沒有對應的方法，對話行程叫不到。
+    /// `mcp/client` 的 `control` 送它，宿主只放行前台（`crate::host::calls::FRONT_ONLY`）。
     Control {
         id: u64,
         server: String,
@@ -433,12 +433,16 @@ async fn watch_visibility(
 }
 
 /// 對叫 `server` 的每一份做 `action`，回做完之後的狀態。任一份拒絕就整次回錯（其餘照做）。
+/// 池裡還沒有這個名字（還沒有人 `open` 過）：查狀態回空陣列，其餘回錯。
 fn control(pool: &Pool<Http>, server: &str, action: Action) -> Result<String, String> {
     let targets: Vec<_> = pool
         .connections()
         .into_iter()
         .filter(|shared| shared.server.name == server)
         .collect();
+    if targets.is_empty() && action == Action::Status {
+        return Ok("[]".to_string());
+    }
     if targets.is_empty() {
         return Err(format!("沒有叫 {server} 的 MCP 連線"));
     }

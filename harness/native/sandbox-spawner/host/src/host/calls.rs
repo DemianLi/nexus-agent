@@ -30,8 +30,41 @@ pub fn reported(count: u32) -> bool {
     count.is_power_of_two()
 }
 
-/// 宿主帶 `--mcp-composition-only` 時只收組合行程的服務（#2699）：其他角色叫它的任何方法，回 `denied`、回報監督行程寫稽核，連線不斷。
+/// 宿主帶 `--mcp-composition-only` 時只收組合行程的服務（#2699）：其他角色叫它的方法（[`FRONT_ONLY`] 的除外），回 `denied`、回報監督行程寫稽核，連線不斷。
 pub const COMPOSITION_ONLY: &[&str] = &["mcp/client"];
+
+/// 只收前台的方法（#3608）：管理整台主機共用的 MCP 連線，帶不帶 `--mcp-composition-only` 都一樣。其他角色叫它回 `denied`，同 [`COMPOSITION_ONLY`] 的拒絕路徑。
+pub const FRONT_ONLY: &[(&str, &str)] = &[("mcp/client", "control")];
+
+/// 一次呼叫被角色檢查拒絕的原因。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// 被擋的對象：整個服務，或服務／方法。
+    pub subject: String,
+    /// 只收哪個角色的呼叫。
+    pub only: Role,
+}
+
+/// 這條連線（驗過的角色是 `role`，沒有身分是 `None`）能不能叫 `service` 的 `method`。`composition_only` 是這台宿主只收組合行程的服務。
+pub fn admit(
+    service: &str,
+    method: &str,
+    role: Option<Role>,
+    composition_only: &[&str],
+) -> Result<(), Refusal> {
+    let (only, subject) = if FRONT_ONLY.contains(&(service, method)) {
+        (Role::Front, format!("{service}/{method}"))
+    } else if composition_only.contains(&service) {
+        (Role::Composition, service.to_string())
+    } else {
+        return Ok(());
+    };
+    if role == Some(only) {
+        Ok(())
+    } else {
+        Err(Refusal { subject, only })
+    }
+}
 
 pub const MAX_CALLS: usize = 64;
 /// 一條連線排著沒寫出去的位元組到了這麼多，先不讀它、不 poll 它的呼叫；一步推的塊加起來也不能超過這麼多。
@@ -84,20 +117,20 @@ impl Host {
         true
     }
 
-    /// 這條連線驗過的身分是組合行程（表上那一筆的角色，不是連線自己說的）。
-    fn is_composition(&self, i: usize) -> bool {
+    /// 這條連線驗過的角色（表上那一筆的，不是連線自己說的）；沒有身分是 `None`。
+    fn role_of(&self, i: usize) -> Option<Role> {
         self.conns
             .get(i)
             .and_then(|conn| conn.pid)
             .and_then(|pid| self.grants.get(&pid))
-            .is_some_and(|grant| grant.role == Role::Composition)
+            .map(|grant| grant.role)
     }
 
     /// 回 `denied`，並報給監督行程。
     ///
     /// 回覆每次都送，稽核與 log 有上限：同一條連線反覆被拒時只在第 1、2、4、8… 次寫一行（[`reported`]），
     /// 否則一個壞掉或惡意的對話行程能用這條路灌滿控制管道與不輪替的稽核檔。連線斷了計數跟著沒，表不會長。
-    fn deny(&mut self, i: usize, id: u64, service: &str, method: &str) {
+    fn deny(&mut self, i: usize, id: u64, service: &str, method: &str, refusal: &Refusal) {
         let Some(conn) = self.conns.get_mut(i) else {
             return;
         };
@@ -106,12 +139,23 @@ impl Host {
         self.reply(
             i,
             id,
-            failure(ErrorCode::Denied, &format!("{service} 只收組合行程的呼叫")),
+            failure(
+                ErrorCode::Denied,
+                &format!(
+                    "{} 只收{}的呼叫",
+                    refusal.subject,
+                    super::role_name(refusal.only)
+                ),
+            ),
         );
         if !reported(count) {
             return;
         }
-        say!("拒絕 pid {pid} 叫 {service}/{method}：這個服務只收組合行程（這條連線第 {count} 次）");
+        let only = super::role_name(refusal.only);
+        say!(
+            "拒絕 pid {pid} 叫 {service}/{method}：{} 只收{only}（這條連線第 {count} 次）",
+            refusal.subject
+        );
         self.report(&HostReport::Denied {
             pid,
             generation,
@@ -146,8 +190,8 @@ impl Host {
             return true;
         }
         let key = CallKey { conn: conn.id, id };
-        if self.composition_only.contains(&service.as_str()) && !self.is_composition(i) {
-            self.deny(i, id, &service, method);
+        if let Err(refusal) = admit(&service, method, self.role_of(i), self.composition_only) {
+            self.deny(i, id, &service, method, &refusal);
             return true;
         }
         let Some((uid, remote)) = self.kernel.remote(&service) else {

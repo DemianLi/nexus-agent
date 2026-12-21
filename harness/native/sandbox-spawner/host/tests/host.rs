@@ -1961,6 +1961,128 @@ mod calls {
             result_of(&mut stream, 3);
         }
 
+        /// 掛著 `mcp`、沒帶 `--mcp-composition-only` 的宿主，表上本測試行程的角色是 `role`。
+        fn host_as(tag: &str, role: Role) -> (HostProc, PathBuf) {
+            let dir = temp_dir("nhost", tag);
+            let plugins = dir.join("host-plugins.json");
+            let list = json!([{ "name": "mcp", "config": { "roots": fixture("ca-a.pem") } }]);
+            std::fs::write(&plugins, list.to_string()).unwrap();
+            let socket = dir.join("host.sock");
+            let mut host = HostProc::start_with_plugins(&socket, &plugins);
+            host.grant(me(), TOKEN, role, "a");
+            (host, socket)
+        }
+
+        /// 一次 `control`（單次，不送塊）的結果。
+        fn control(
+            stream: &mut UnixStream,
+            id: u64,
+            server: &str,
+            action: &str,
+        ) -> Result<Value, CallError> {
+            let payload = json!({ "server": server, "action": action }).to_string();
+            call_to(stream, id, SERVICE, "control", &payload);
+            let (pieces, outcome) = read_pieces(stream, id, |_| false);
+            assert!(pieces.is_empty(), "control 不送塊：{pieces:?}");
+            outcome.expect("要收尾")
+        }
+
+        #[test]
+        fn 前台叫_control_停用與啟用_掛著的_open_收到藏起與放回_狀態照池回() {
+            let fake = fake(&["a"]);
+            let (_host, socket) = host_as("mcp-control-front", Role::Front);
+            let mut admin = connect(&socket);
+            assert_eq!(
+                control(&mut admin, 1, "fake", "status"),
+                Ok(json!([])),
+                "還沒開過：空的"
+            );
+            let mut stream = connect(&socket);
+            assert_eq!(open(&mut stream, 1, fake.port)["hidden"], false);
+            let state = |stream: &mut UnixStream| {
+                let (pieces, outcome) = read_pieces(stream, 1, |p| p.get("state").is_some());
+                assert_eq!(outcome, None, "open 不收尾");
+                pieces.last().expect("有一塊").1.clone()
+            };
+            let report = control(&mut admin, 2, "fake", "status").expect("查得到");
+            assert_eq!(report[0]["status"], "connected", "{report}");
+            assert_eq!(report.as_array().map(Vec::len), Some(1), "{report}");
+
+            let report = control(&mut admin, 3, "fake", "disable").expect("停用");
+            assert_eq!(report[0]["status"], "disabled", "{report}");
+            assert_eq!(state(&mut stream), json!({ "state": { "hidden": true } }));
+            call_tool(&mut stream, 2, 1, "a", json!({}));
+            let (_, outcome) = read_pieces(&mut stream, 2, |_| false);
+            let refused = outcome.expect("要收尾").expect_err("停用中");
+            assert!(refused.message.contains("disabled"), "{refused:?}");
+
+            control(&mut admin, 4, "fake", "enable").expect("啟用");
+            assert_eq!(state(&mut stream), json!({ "state": { "hidden": false } }));
+            call_tool(&mut stream, 3, 1, "a", json!({}));
+            result_of(&mut stream, 3);
+            control(&mut admin, 5, "fake", "reconnect").expect("重連");
+
+            let refused = control(&mut admin, 6, "nobody", "disable").expect_err("沒有這台");
+            assert!(refused.message.contains("nobody"), "{refused:?}");
+            let refused = control(&mut admin, 7, "fake", "pause").expect_err("沒有這個動作");
+            assert_eq!(refused.code, ErrorCode::BadPayload, "{refused:?}");
+            call_to(
+                &mut admin,
+                8,
+                SERVICE,
+                "control",
+                r#"{"server":"fake","action":"status","extra":1}"#,
+            );
+            let (_, outcome) = read_pieces(&mut admin, 8, |_| false);
+            assert_eq!(
+                outcome.expect("要收尾").expect_err("多的欄位").code,
+                ErrorCode::BadPayload
+            );
+        }
+
+        #[test]
+        fn control_只收前台_帶不帶_mcp_composition_only_都一樣_被拒的寫稽核() {
+            for (tag, role, only) in [
+                ("mcp-control-conv", Role::Conversation, false),
+                ("mcp-control-conv-only", Role::Conversation, true),
+                ("mcp-control-comp", Role::Composition, false),
+                ("mcp-control-comp-only", Role::Composition, true),
+            ] {
+                let (mut host, socket) = if only {
+                    composition_only_host(tag, role)
+                } else {
+                    host_as(tag, role)
+                };
+                let mut stream = connect(&socket);
+                let refused = control(&mut stream, 1, "fake", "status").expect_err(tag);
+                assert_eq!(refused.code, ErrorCode::Denied, "{tag}：{refused:?}");
+                assert_eq!(
+                    refused.message, "mcp/client/control 只收前台的呼叫",
+                    "{tag}"
+                );
+                match host.report() {
+                    Some(HostReport::Denied {
+                        service, method, ..
+                    }) => {
+                        assert_eq!(service, SERVICE.as_bytes(), "{tag}");
+                        assert_eq!(method, b"control", "{tag}");
+                    }
+                    other => panic!("{tag}：要 denied，收到 {other:?}"),
+                }
+            }
+        }
+
+        #[test]
+        fn 帶_mcp_composition_only_時前台叫得到_control_叫不到_open() {
+            let fake = fake(&["a"]);
+            let (_host, socket) = composition_only_host("mcp-control-front-only", Role::Front);
+            let mut stream = connect(&socket);
+            assert_eq!(control(&mut stream, 1, "fake", "status"), Ok(json!([])));
+            let refused = open_refused(&mut stream, 2, &server(fake.port));
+            assert_eq!(refused.code, ErrorCode::Denied, "{refused:?}");
+            assert_eq!(refused.message, "mcp/client 只收組合行程的呼叫");
+        }
+
         #[test]
         fn open_送清單_call_的大結果分多步送_拼得回來() {
             let fake = fake(&["a", "big"]);
