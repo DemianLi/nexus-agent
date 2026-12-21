@@ -1578,7 +1578,17 @@ mod http {
                 server: "nobody".into(),
                 action: Action::Status,
             });
-            assert!(held.done(25).is_err_and(|e| e.contains("nobody")));
+            assert_eq!(
+                held.done(25).as_deref(),
+                Ok("[]"),
+                "還沒開過的名字查狀態是空的"
+            );
+            bridge.send(Command::Control {
+                id: 26,
+                server: "nobody".into(),
+                action: Action::Disable,
+            });
+            assert!(held.done(26).is_err_and(|e| e.contains("nobody")));
             bridge.send(Command::Shutdown);
             wait_for(&bridge, |o| *o == Outcome::Closed);
         }

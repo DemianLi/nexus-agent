@@ -25,7 +25,11 @@ import { METRICS_TOKEN_FILE } from './metrics-token.js';
 import { installServeProcessLifecycle } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import type { ServeProcess } from './serve-run.js';
-import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from './serve-under-test.fixture.js';
+import {
+  PROCESS_MODEL_UNDER_TEST,
+  startServeUnderTest,
+  SERVE_TEST_TIMEOUT_MS,
+} from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -120,71 +124,83 @@ async function scrape(server: ServeUnderTest, token: string): Promise<Map<string
 }
 
 describe('出廠（指標預設關）', () => {
-  it('探針免登入回 200 ok；/metrics 是 404；home 底下沒有 token 檔；啟動披露講清楚', async () => {
-    const where = layout();
-    const lines: string[] = [];
-    const server = await start(where, lines);
+  it(
+    '探針免登入回 200 ok；/metrics 是 404；home 底下沒有 token 檔；啟動披露講清楚',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout();
+      const lines: string[] = [];
+      const server = await start(where, lines);
 
-    expect(await (await fetch(`${server.url}/livez`)).text()).toBe('ok');
-    const readyz = await fetch(`${server.url}/readyz`);
-    expect(readyz.status).toBe(200);
-    expect(await readyz.text()).toBe('ok');
-    expect((await fetch(`${server.url}/metrics`)).status).toBe(404);
-    // 帶什麼都一樣：指標沒打開。
-    expect(
-      (await fetch(`${server.url}/metrics`, { headers: { authorization: 'Bearer x' } })).status,
-    ).toBe(404);
-    await expect(stat(join(where.home, METRICS_TOKEN_FILE))).rejects.toMatchObject({
-      code: 'ENOENT',
-    });
-    expect(lines).toContain('探針：/livez、/readyz（免登入、只回狀態字）；指標：關');
-  });
-
-  it('三個路徑在真的 socket 上帶 Host: evil.example → 403（驗收 1）', async () => {
-    const where = layout(METRICS_ON);
-    const server = await start(where);
-    const token = await tokenOf(where);
-    for (const path of ['/livez', '/readyz', '/metrics']) {
-      const response = await rawGet(`${server.url}${path}`, {
-        host: 'evil.example:80',
-        authorization: `Bearer ${token}`,
+      expect(await (await fetch(`${server.url}/livez`)).text()).toBe('ok');
+      const readyz = await fetch(`${server.url}/readyz`);
+      expect(readyz.status).toBe(200);
+      expect(await readyz.text()).toBe('ok');
+      expect((await fetch(`${server.url}/metrics`)).status).toBe(404);
+      // 帶什麼都一樣：指標沒打開。
+      expect(
+        (await fetch(`${server.url}/metrics`, { headers: { authorization: 'Bearer x' } })).status,
+      ).toBe(404);
+      await expect(stat(join(where.home, METRICS_TOKEN_FILE))).rejects.toMatchObject({
+        code: 'ENOENT',
       });
-      expect(response.status).toBe(403);
-      expect(response.body).toBe('forbidden');
-    }
-  });
+      expect(lines).toContain('探針：/livez、/readyz（免登入、只回狀態字）；指標：關');
+    },
+  );
+
+  it(
+    '三個路徑在真的 socket 上帶 Host: evil.example → 403（驗收 1）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(METRICS_ON);
+      const server = await start(where);
+      const token = await tokenOf(where);
+      for (const path of ['/livez', '/readyz', '/metrics']) {
+        const response = await rawGet(`${server.url}${path}`, {
+          host: 'evil.example:80',
+          authorization: `Bearer ${token}`,
+        });
+        expect(response.status).toBe(403);
+        expect(response.body).toBe('forbidden');
+      }
+    },
+  );
 });
 
 describe('指標打開（驗收 5、6）', () => {
-  it('token 檔在 home 底下 0600；披露印路徑、不印 token；bearer 200、cookie 401', async () => {
-    const where = layout(METRICS_ON);
-    const lines: string[] = [];
-    const server = await start(where, lines);
-    const token = await tokenOf(where);
+  it(
+    'token 檔在 home 底下 0600；披露印路徑、不印 token；bearer 200、cookie 401',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(METRICS_ON);
+      const lines: string[] = [];
+      const server = await start(where, lines);
+      const token = await tokenOf(where);
 
-    expect((await stat(join(where.home, METRICS_TOKEN_FILE))).mode & 0o777).toBe(0o600);
-    const disclosure = lines.find((line) => line.startsWith('探針：'));
-    expect(disclosure).toContain(join(where.home, METRICS_TOKEN_FILE));
-    expect(disclosure).toContain('指標：開');
-    expect(lines.join('\n')).not.toContain(token);
+      expect((await stat(join(where.home, METRICS_TOKEN_FILE))).mode & 0o777).toBe(0o600);
+      const disclosure = lines.find((line) => line.startsWith('探針：'));
+      expect(disclosure).toContain(join(where.home, METRICS_TOKEN_FILE));
+      expect(disclosure).toContain('指標：開');
+      expect(lines.join('\n')).not.toContain(token);
 
-    expect((await fetch(`${server.url}/metrics`)).status).toBe(401);
-    // 會話 cookie 換不到指標。
-    const cookie = await loginToServe(server);
-    expect((await fetch(`${server.url}/metrics`, { headers: { cookie } })).status).toBe(401);
-    const ok = await fetch(`${server.url}/metrics`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(ok.status).toBe(200);
-    expect(ok.headers.get('content-type')).toBe('text/plain; version=0.0.4; charset=utf-8');
-    // 反過來：指標的 token 換不到 wire。
-    const wire = await fetch(`${server.url}/threads/t1/history`, {
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    });
-    expect(wire.status).toBe(401);
-  });
+      expect((await fetch(`${server.url}/metrics`)).status).toBe(401);
+      // 會話 cookie 換不到指標。
+      const cookie = await loginToServe(server);
+      expect((await fetch(`${server.url}/metrics`, { headers: { cookie } })).status).toBe(401);
+      const ok = await fetch(`${server.url}/metrics`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get('content-type')).toBe('text/plain; version=0.0.4; charset=utf-8');
+      // 反過來：指標的 token 換不到 wire。
+      const wire = await fetch(`${server.url}/threads/t1/history`, {
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      });
+      expect(wire.status).toBe(401);
+    },
+  );
 
-  it('tokenFile 可以指到別的地方', async () => {
+  it('tokenFile 可以指到別的地方', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const where = layout();
     const file = join(where.base, 'elsewhere', 'tok');
     writeFileSync(where.patch, [...METRICS_ON, `      tokenFile: '${file}'`, ''].join('\n'));
@@ -218,47 +234,55 @@ describe('指標打開（驗收 5、6）', () => {
     expect(await readFile(file, 'utf8')).toBe(`${token}\n`);
   });
 
-  it('請求計數是真的：兩次 401 讓 wire 4xx 加 2；抓取本身算在 ops', async () => {
-    const where = layout(METRICS_ON);
-    const server = await start(where);
-    const token = await tokenOf(where);
-    const before = await scrape(server, token);
-    const key = 'nexus_http_requests_total{surface="wire",code_class="4xx"}';
-    for (let i = 0; i < 2; i += 1) {
-      const response = await fetch(`${server.url}/threads/x/history`, {
-        headers: { 'content-type': 'application/json' },
-      });
-      expect(response.status).toBe(401);
-    }
-    const after = await scrape(server, token);
-    expect((after.get(key) ?? 0) - (before.get(key) ?? 0)).toBe(2);
-    // 第一次抓取（200）在第二次抓取時已經算進 ops。
-    expect(
-      after.get('nexus_http_requests_total{surface="ops",code_class="2xx"}') ?? 0,
-    ).toBeGreaterThanOrEqual(1);
-    // 網頁那一面的 404 也算（不存在的檔）。
-    await fetch(`${server.url}/no-such-file.js`);
-    const web = await scrape(server, token);
-    expect(
-      web.get('nexus_http_requests_total{surface="web",code_class="4xx"}') ?? 0,
-    ).toBeGreaterThanOrEqual(1);
-  });
+  it(
+    '請求計數是真的：兩次 401 讓 wire 4xx 加 2；抓取本身算在 ops',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(METRICS_ON);
+      const server = await start(where);
+      const token = await tokenOf(where);
+      const before = await scrape(server, token);
+      const key = 'nexus_http_requests_total{surface="wire",code_class="4xx"}';
+      for (let i = 0; i < 2; i += 1) {
+        const response = await fetch(`${server.url}/threads/x/history`, {
+          headers: { 'content-type': 'application/json' },
+        });
+        expect(response.status).toBe(401);
+      }
+      const after = await scrape(server, token);
+      expect((after.get(key) ?? 0) - (before.get(key) ?? 0)).toBe(2);
+      // 第一次抓取（200）在第二次抓取時已經算進 ops。
+      expect(
+        after.get('nexus_http_requests_total{surface="ops",code_class="2xx"}') ?? 0,
+      ).toBeGreaterThanOrEqual(1);
+      // 網頁那一面的 404 也算（不存在的檔）。
+      await fetch(`${server.url}/no-such-file.js`);
+      const web = await scrape(server, token);
+      expect(
+        web.get('nexus_http_requests_total{surface="web",code_class="4xx"}') ?? 0,
+      ).toBeGreaterThanOrEqual(1);
+    },
+  );
 
-  it('thread 數與上限（出廠 500）跟著開 thread 變', async () => {
-    const where = layout(METRICS_ON);
-    const server = await start(where);
-    const token = await tokenOf(where);
-    expect((await scrape(server, token)).get('nexus_threads')).toBe(0);
-    const client = await serveClient(server);
-    const events = await client.openEvents('t1');
-    await client.runStart('t1', '嗨');
-    await foldTurn(events);
-    await events.return?.(undefined);
-    const after = await scrape(server, token);
-    expect(after.get('nexus_threads')).toBe(1);
-    expect(after.get('nexus_threads_max')).toBe(500);
-    expect(after.get('nexus_threads_closing')).toBe(0);
-  });
+  it(
+    'thread 數與上限（出廠 500）跟著開 thread 變',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(METRICS_ON);
+      const server = await start(where);
+      const token = await tokenOf(where);
+      expect((await scrape(server, token)).get('nexus_threads')).toBe(0);
+      const client = await serveClient(server);
+      const events = await client.openEvents('t1');
+      await client.runStart('t1', '嗨');
+      await foldTurn(events);
+      await events.return?.(undefined);
+      const after = await scrape(server, token);
+      expect(after.get('nexus_threads')).toBe(1);
+      expect(after.get('nexus_threads_max')).toBe(500);
+      expect(after.get('nexus_threads_closing')).toBe(0);
+    },
+  );
 });
 
 describe('回合失敗計數（驗收 6）', () => {
@@ -279,35 +303,39 @@ describe('回合失敗計數（驗收 6）', () => {
     };
   });
 
-  it('一輪以供應商 429 收場 → nexus_turn_failures_total{code="RATE_LIMIT"} 加 1', async () => {
-    const where = layout([
-      ...METRICS_ON,
-      '- id: live-model',
-      '  config:',
-      `    baseUrl: '${upstream!.baseUrl}'`,
-      '    retryPolicy:',
-      '      mode: normal',
-      '      maxRetries: 0',
-      '- id: thread-title-llm',
-      '  disabled: true',
-    ]);
-    // 行程內讀 `process.env`；per-thread 的 serve 是子行程，同一把假 key 也經 `env` 帶進去。
-    vi.stubEnv(LIVE_API_KEY_ENV, 'fake-key-for-loopback');
-    const server = await start(where, [], ['--live'], {
-      [LIVE_API_KEY_ENV]: 'fake-key-for-loopback',
-    });
-    const token = await tokenOf(where);
-    const key = 'nexus_turn_failures_total{code="RATE_LIMIT"}';
-    expect((await scrape(server, token)).get(key)).toBeUndefined();
+  it(
+    '一輪以供應商 429 收場 → nexus_turn_failures_total{code="RATE_LIMIT"} 加 1',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout([
+        ...METRICS_ON,
+        '- id: live-model',
+        '  config:',
+        `    baseUrl: '${upstream!.baseUrl}'`,
+        '    retryPolicy:',
+        '      mode: normal',
+        '      maxRetries: 0',
+        '- id: thread-title-llm',
+        '  disabled: true',
+      ]);
+      // 行程內讀 `process.env`；per-thread 的 serve 是子行程，同一把假 key 也經 `env` 帶進去。
+      vi.stubEnv(LIVE_API_KEY_ENV, 'fake-key-for-loopback');
+      const server = await start(where, [], ['--live'], {
+        [LIVE_API_KEY_ENV]: 'fake-key-for-loopback',
+      });
+      const token = await tokenOf(where);
+      const key = 'nexus_turn_failures_total{code="RATE_LIMIT"}';
+      expect((await scrape(server, token)).get(key)).toBeUndefined();
 
-    const client = await serveClient(server);
-    const events = await client.openEvents('t1');
-    await client.runStart('t1', '嗨');
-    await foldTurn(events);
-    await events.return?.(undefined);
+      const client = await serveClient(server);
+      const events = await client.openEvents('t1');
+      await client.runStart('t1', '嗨');
+      await foldTurn(events);
+      await events.return?.(undefined);
 
-    expect((await scrape(server, token)).get(key)).toBe(1);
-  });
+      expect((await scrape(server, token)).get(key)).toBe(1);
+    },
+  );
 });
 
 describe('收尾時間窗：close() 開始後 listener 還在聽，/readyz 回 503（#1777）', () => {
@@ -318,40 +346,45 @@ describe('收尾時間窗：close() 開始後 listener 還在聽，/readyz 回 5
     `      drainMs: ${String(drainMs)}`,
   ];
 
-  it('抓過 /readyz → close() 一開始看得到 503 closing；時間窗過了 listener 才關', async () => {
-    const where = layout(DRAIN(400));
-    const server = await start(where);
-    expect((await fetch(`${server.url}/readyz`)).status).toBe(200);
+  it(
+    '抓過 /readyz → close() 一開始看得到 503 closing；時間窗過了 listener 才關',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(DRAIN(400));
+      const server = await start(where);
+      expect((await fetch(`${server.url}/readyz`)).status).toBe(200);
 
-    const startedAt = Date.now();
-    const closing = server.close();
-    if (PROCESS_MODEL_UNDER_TEST === 'per-thread') {
-      await expect
-        .poll(
-          async () =>
-            (await fetch(`${server.url}/readyz`, { headers: { connection: 'close' } })).status,
-        )
-        .toBe(503);
-    }
-    // 真的新連線（不是 keep-alive 的舊連線），在時間窗裡打。
-    const during = await fetch(`${server.url}/readyz`, { headers: { connection: 'close' } });
-    expect(during.status).toBe(503);
-    expect(await during.text()).toBe('closing');
-    // /livez 不受影響：活著就是活著。
-    expect((await fetch(`${server.url}/livez`, { headers: { connection: 'close' } })).status).toBe(
-      200,
-    );
+      const startedAt = Date.now();
+      const closing = server.close();
+      if (PROCESS_MODEL_UNDER_TEST === 'per-thread') {
+        await expect
+          .poll(
+            async () =>
+              (await fetch(`${server.url}/readyz`, { headers: { connection: 'close' } })).status,
+          )
+          .toBe(503);
+      }
+      // 真的新連線（不是 keep-alive 的舊連線），在時間窗裡打。
+      const during = await fetch(`${server.url}/readyz`, { headers: { connection: 'close' } });
+      expect(during.status).toBe(503);
+      expect(await during.text()).toBe('closing');
+      // /livez 不受影響：活著就是活著。
+      expect(
+        (await fetch(`${server.url}/livez`, { headers: { connection: 'close' } })).status,
+      ).toBe(200);
 
-    await closing;
-    // 下限：時間窗真的等過了（拿掉等待，這裡紅）。
-    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(380);
-    // 時間窗過了，listener 關了。
-    await expect(fetch(`${server.url}/readyz`)).rejects.toThrow();
-    running = undefined;
-  });
+      await closing;
+      // 下限：時間窗真的等過了（拿掉等待，這裡紅）。
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(380);
+      // 時間窗過了，listener 關了。
+      await expect(fetch(`${server.url}/readyz`)).rejects.toThrow();
+      running = undefined;
+    },
+  );
 
   it.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')(
     'closeListener() 等過時間窗、listener 關了才回；之後的 close() 不再等一次',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       const where = layout(DRAIN(600));
       const server = (await start(where)) as RunningServe;
@@ -372,45 +405,53 @@ describe('收尾時間窗：close() 開始後 listener 還在聽，/readyz 回 5
     },
   );
 
-  it('窗內 run.start 回 server_closing（#1787）：close() 一開始就停准入，窗前與沒收尾時照常', async () => {
-    const where = layout(DRAIN(600));
-    const server = await start(where);
-    const client = await serveClient(server);
-    expect((await fetch(`${server.url}/readyz`)).status).toBe(200);
-    // 對照組：還沒收尾，run.start 成功。
-    const events = await client.openEvents('closing-before');
-    expect(await client.runStart('closing-before', '窗前')).toMatchObject({ type: 'success' });
-    await foldTurn(events);
+  it(
+    '窗內 run.start 回 server_closing（#1787）：close() 一開始就停准入，窗前與沒收尾時照常',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(DRAIN(600));
+      const server = await start(where);
+      const client = await serveClient(server);
+      expect((await fetch(`${server.url}/readyz`)).status).toBe(200);
+      // 對照組：還沒收尾，run.start 成功。
+      const events = await client.openEvents('closing-before');
+      expect(await client.runStart('closing-before', '窗前')).toMatchObject({ type: 'success' });
+      await foldTurn(events);
 
-    const closing = server.close();
-    // 立了旗才算進了窗：per-thread 下 `close()` 是送訊號給子行程，前台收到之前送的話是窗前的一句。
-    await expect
-      .poll(
-        async () =>
-          (await fetch(`${server.url}/readyz`, { headers: { connection: 'close' } })).status,
-      )
-      .toBe(503);
-    const refused = await client.runStart('closing-window', '窗內');
-    expect(refused).toMatchObject({ type: 'error', error: 'server_closing' });
-    // 已開的 thread 送新的一句一樣擋（per-thread 下它有行程，前台照轉、對話行程照前台的標頭擋）。
-    expect(await client.runStart('closing-before', '窗內')).toMatchObject({
-      type: 'error',
-      error: 'server_closing',
-    });
-    await closing;
-    running = undefined;
-  });
+      const closing = server.close();
+      // 立了旗才算進了窗：per-thread 下 `close()` 是送訊號給子行程，前台收到之前送的話是窗前的一句。
+      await expect
+        .poll(
+          async () =>
+            (await fetch(`${server.url}/readyz`, { headers: { connection: 'close' } })).status,
+        )
+        .toBe(503);
+      const refused = await client.runStart('closing-window', '窗內');
+      expect(refused).toMatchObject({ type: 'error', error: 'server_closing' });
+      // 已開的 thread 送新的一句一樣擋（per-thread 下它有行程，前台照轉、對話行程照前台的標頭擋）。
+      expect(await client.runStart('closing-before', '窗內')).toMatchObject({
+        type: 'error',
+        error: 'server_closing',
+      });
+      await closing;
+      running = undefined;
+    },
+  );
 
-  it('沒有人抓過 /readyz → 不等：關得比時間窗快很多', async () => {
-    const where = layout(DRAIN(2000));
-    const server = await start(where);
-    const startedAt = Date.now();
-    await server.close();
-    running = undefined;
-    expect(Date.now() - startedAt).toBeLessThan(1500);
-  });
+  it(
+    '沒有人抓過 /readyz → 不等：關得比時間窗快很多',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(DRAIN(2000));
+      const server = await start(where);
+      const startedAt = Date.now();
+      await server.close();
+      running = undefined;
+      expect(Date.now() - startedAt).toBeLessThan(1500);
+    },
+  );
 
-  it('時間窗長度跟著 drainMs 走，不是寫死的數字', async () => {
+  it('時間窗長度跟著 drainMs 走，不是寫死的數字', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const where = layout(DRAIN(1200));
     const server = await start(where);
     expect((await fetch(`${server.url}/readyz`)).status).toBe(200);

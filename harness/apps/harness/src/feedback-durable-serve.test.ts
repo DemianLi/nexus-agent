@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { foldTurn, serveClient } from './fixtures.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const cleanups: (() => Promise<void>)[] = [];
 
@@ -57,54 +58,66 @@ async function answered(
 }
 
 describe('serve：落盤開著', () => {
-  it('E：put 回 ok、list 讀得到（入口把 store 交給了樹、樹上掛著落盤確認）', async () => {
-    const { client, messageId } = await answered('t-on', { persistence: true });
-    const put = await client.feedbackPut('t-on', {
-      messageId,
-      rating: 'positive',
-      ifVersion: null,
-    });
-    expect(put).toMatchObject({ kind: 'ok', result: { ok: true, value: { messageId } } });
-    const listed = await client.feedbackList('t-on');
-    expect(listed).toMatchObject({ kind: 'ok', result: { ok: true } });
-    expect(listed.kind === 'ok' && listed.result.ok && listed.result.value.items).toHaveLength(1);
-  });
+  it(
+    'E：put 回 ok、list 讀得到（入口把 store 交給了樹、樹上掛著落盤確認）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { client, messageId } = await answered('t-on', { persistence: true });
+      const put = await client.feedbackPut('t-on', {
+        messageId,
+        rating: 'positive',
+        ifVersion: null,
+      });
+      expect(put).toMatchObject({ kind: 'ok', result: { ok: true, value: { messageId } } });
+      const listed = await client.feedbackList('t-on');
+      expect(listed).toMatchObject({ kind: 'ok', result: { ok: true } });
+      expect(listed.kind === 'ok' && listed.result.ok && listed.result.value.items).toHaveLength(1);
+    },
+  );
 
-  it('D：同一則兩個 ifVersion: null 同時送，恰好一個 ok、一個 version_conflict', async () => {
-    const { client, messageId } = await answered('t-race', { persistence: true });
-    const results = await Promise.all(
-      (['positive', 'negative'] as const).map((rating) =>
-        client.feedbackPut('t-race', { messageId, rating, ifVersion: null }),
-      ),
-    );
-    const outcomes = results.map((result) => {
-      if (result.kind !== 'ok') throw new Error(`被拒了：${result.message}`);
-      return result.result.ok ? 'ok' : result.result.error.code;
-    });
-    expect(outcomes.sort()).toEqual(['ok', 'version_conflict']);
-  });
+  it(
+    'D：同一則兩個 ifVersion: null 同時送，恰好一個 ok、一個 version_conflict',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { client, messageId } = await answered('t-race', { persistence: true });
+      const results = await Promise.all(
+        (['positive', 'negative'] as const).map((rating) =>
+          client.feedbackPut('t-race', { messageId, rating, ifVersion: null }),
+        ),
+      );
+      const outcomes = results.map((result) => {
+        if (result.kind !== 'ok') throw new Error(`被拒了：${result.message}`);
+        return result.result.ok ? 'ok' : result.result.error.code;
+      });
+      expect(outcomes.sort()).toEqual(['ok', 'version_conflict']);
+    },
+  );
 });
 
 describe('serve：清單把落盤關掉', () => {
-  it('E：put／list／delete 回 not_supported（拍板那一句），評語與 /feedback 照常', async () => {
-    const { client, messageId } = await answered('t-off', { persistence: false });
-    const refused = {
-      kind: 'rejected',
-      code: 'not_supported',
-      message: '這個組裝沒有掛落盤，評分存不住',
-    };
-    expect(
-      await client.feedbackPut('t-off', { messageId, rating: 'positive', ifVersion: null }),
-    ).toEqual(refused);
-    expect(await client.feedbackList('t-off')).toEqual(refused);
-    expect(await client.feedbackDelete('t-off', { messageId, ifVersion: 'v' })).toEqual(refused);
+  it(
+    'E：put／list／delete 回 not_supported（拍板那一句），評語與 /feedback 照常',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { client, messageId } = await answered('t-off', { persistence: false });
+      const refused = {
+        kind: 'rejected',
+        code: 'not_supported',
+        message: '這個組裝沒有掛落盤，評分存不住',
+      };
+      expect(
+        await client.feedbackPut('t-off', { messageId, rating: 'positive', ifVersion: null }),
+      ).toEqual(refused);
+      expect(await client.feedbackList('t-off')).toEqual(refused);
+      expect(await client.feedbackDelete('t-off', { messageId, ifVersion: 'v' })).toEqual(refused);
 
-    expect(await client.feedbackRecord('t-off', { text: '還行' })).toMatchObject({
-      kind: 'ok',
-      result: { ok: true },
-    });
-    const listed = await client.slashList('t-off');
-    if (listed.kind !== 'ok') throw new Error(`slash.list 失敗：${JSON.stringify(listed)}`);
-    expect(listed.commands.map((command) => command.name)).toContain('feedback');
-  });
+      expect(await client.feedbackRecord('t-off', { text: '還行' })).toMatchObject({
+        kind: 'ok',
+        result: { ok: true },
+      });
+      const listed = await client.slashList('t-off');
+      if (listed.kind !== 'ok') throw new Error(`slash.list 失敗：${JSON.stringify(listed)}`);
+      expect(listed.commands.map((command) => command.name)).toContain('feedback');
+    },
+  );
 });

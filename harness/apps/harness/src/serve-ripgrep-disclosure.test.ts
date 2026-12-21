@@ -13,6 +13,7 @@ import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { bodyLog } from './fixtures.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 // 讓「內附的不見了」那一條能換掉解析：`ripgrepStatus` 綁的是模組內部的 `resolveRgPath`，所以換的是它並餵一個會失敗的解析函式。
 vi.mock('./rg-path.js', async (importOriginal) => {
@@ -39,36 +40,48 @@ const grepLines = (lines: readonly string[]): string[] =>
   lines.filter((line) => line.startsWith('搜尋（grep）：'));
 
 describe('啟動日誌講出 grep 的 ripgrep', () => {
-  it('內附的在：印出它的絕對路徑，而且跟 grep 實際用的是同一支', async () => {
-    const lines: string[] = [];
-    serve = await startScriptedServe(TURNS, { log: bodyLog(lines) });
+  it(
+    '內附的在：印出它的絕對路徑，而且跟 grep 實際用的是同一支',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const lines: string[] = [];
+      serve = await startScriptedServe(TURNS, { log: bodyLog(lines) });
 
-    expect(grepLines(lines)).toEqual([`搜尋（grep）：內附 ripgrep ${await realResolveRgPath()}`]);
-  });
+      expect(grepLines(lines)).toEqual([`搜尋（grep）：內附 ripgrep ${await realResolveRgPath()}`]);
+    },
+  );
 
-  it('PATH 上沒有 rg 也一樣：講的是內附那一支，不是「找不到」', async () => {
-    process.env['PATH'] = tempDir('nexus-no-rg-');
-    const lines: string[] = [];
-    serve = await startScriptedServe(TURNS, { log: bodyLog(lines) });
+  it(
+    'PATH 上沒有 rg 也一樣：講的是內附那一支，不是「找不到」',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      process.env['PATH'] = tempDir('nexus-no-rg-');
+      const lines: string[] = [];
+      serve = await startScriptedServe(TURNS, { log: bodyLog(lines) });
 
-    expect(grepLines(lines)).toEqual([`搜尋（grep）：內附 ripgrep ${await realResolveRgPath()}`]);
-  });
+      expect(grepLines(lines)).toEqual([`搜尋（grep）：內附 ripgrep ${await realResolveRgPath()}`]);
+    },
+  );
 
-  it('內附的解析不到：照樣啟動（不讓組裝失敗），印「不可用」並講明每次 grep 都失敗、沒有退路', async () => {
-    vi.mocked(ripgrepStatus).mockImplementation(() =>
-      actualModule.ripgrepStatus(() =>
-        Promise.reject(new Error('Cannot find module @vscode/ripgrep-x')),
-      ),
-    );
-    const lines: string[] = [];
-    serve = await startScriptedServe(TURNS, { log: bodyLog(lines) });
+  it(
+    '內附的解析不到：照樣啟動（不讓組裝失敗），印「不可用」並講明每次 grep 都失敗、沒有退路',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      vi.mocked(ripgrepStatus).mockImplementation(() =>
+        actualModule.ripgrepStatus(() =>
+          Promise.reject(new Error('Cannot find module @vscode/ripgrep-x')),
+        ),
+      );
+      const lines: string[] = [];
+      serve = await startScriptedServe(TURNS, { log: bodyLog(lines) });
 
-    const [line] = grepLines(lines);
-    expect(grepLines(lines)).toHaveLength(1);
-    expect(line).toContain('不可用');
-    expect(line).toContain('Cannot find module @vscode/ripgrep-x');
-    expect(line).toContain('SEARCH_FAILED');
-    expect(line).toContain('沒有退路');
-    expect(serve.running.url).toMatch(/^http/);
-  });
+      const [line] = grepLines(lines);
+      expect(grepLines(lines)).toHaveLength(1);
+      expect(line).toContain('不可用');
+      expect(line).toContain('Cannot find module @vscode/ripgrep-x');
+      expect(line).toContain('SEARCH_FAILED');
+      expect(line).toContain('沒有退路');
+      expect(serve.running.url).toMatch(/^http/);
+    },
+  );
 });

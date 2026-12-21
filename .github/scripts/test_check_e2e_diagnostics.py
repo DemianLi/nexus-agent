@@ -43,12 +43,21 @@ class BranchConditionTest(unittest.TestCase):
             with self.subTest(expression=expression):
                 self.assertEqual(lines(f'    if: {expression}\n'), [1])
 
+    def test_the_probe_is_reported_in_any_case(self) -> None:
+        for text in ('run: pnpm run test:e2e ZZ-Probe', 'run: pnpm run test:e2e ZZ-PROBE-1'):
+            with self.subTest(text=text):
+                self.assertEqual(lines(text), [1])
+
     def test_conditions_a_normal_change_writes_pass(self) -> None:
         for text in (
             "if: github.base_ref == 'main'",
             "if: github.event_name == 'pull_request' && github.base_ref != 'main'",
             "if: github.head_ref == 'develop'",
             "if: github.head_ref != 'main'",
+            "if: github.head_ref != ''",
+            "if: github.head_ref == ''",
+            "if: '' != github.head_ref",
+            "if: github.event.pull_request.head.ref != ''",
             "if: github.ref == 'refs/heads/main'",
             "if: github.ref_name == 'develop'",
             'HEAD_REF: ${{ github.head_ref }}',
@@ -63,7 +72,13 @@ class BranchConditionTest(unittest.TestCase):
 
 class TreeTest(unittest.TestCase):
     def test_a_probe_file_under_web_e2e_is_reported(self) -> None:
-        for path in ('web/e2e/zz-probe-4066.e2e.ts', 'web/e2e/zz-probe/a.ts', 'web/e2e/a/zz-probe.ts'):
+        for path in (
+            'web/e2e/zz-probe-4066.e2e.ts',
+            'web/e2e/zz-probe/a.ts',
+            'web/e2e/a/zz-probe.ts',
+            'web/e2e/ZZ-PROBE-1.e2e.ts',
+            'web/e2e/a/Zz-Probe.ts',
+        ):
             with self.subTest(path=path):
                 self.assertEqual([p for p, _, _ in violations(ROOT, [path])], [path])
 

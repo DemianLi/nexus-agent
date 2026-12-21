@@ -24,6 +24,7 @@ vi.mock('./agent-factory.js', async (importOriginal) => {
 import { runCli } from './cli.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 let running: RunningServe | undefined;
 afterEach(async () => {
@@ -74,13 +75,17 @@ describe('serve 讀 toolFilter', () => {
       env: {},
     });
 
-  it('patch 填了：試裝配與每條 thread 的組裝都收到', async () => {
-    running = await start(DENY);
-    expect(seen.filters.length).toBeGreaterThan(0);
-    expect(seen.filters.every((each) => JSON.stringify(each) === '{"deny":["write_file"]}')).toBe(
-      true,
-    );
-  });
+  it(
+    'patch 填了：試裝配與每條 thread 的組裝都收到',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      running = await start(DENY);
+      expect(seen.filters.length).toBeGreaterThan(0);
+      expect(seen.filters.every((each) => JSON.stringify(each) === '{"deny":["write_file"]}')).toBe(
+        true,
+      );
+    },
+  );
 
   it('寫錯名字：server 起不來（起動時的試裝配就拋，不等第一條 thread）', async () => {
     await expect(start(UNKNOWN)).rejects.toThrow(/"writte_file"/);

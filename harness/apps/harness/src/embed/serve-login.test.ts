@@ -21,7 +21,7 @@ import { EMBED_SESSION_PATH } from './session.js';
 import { principalHeaders } from '../forwarded-principal.js';
 import { bodyLog, loginToServe } from '../fixtures.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
-import { startServeUnderTest } from '../serve-under-test.fixture.js';
+import { startServeUnderTest, SERVE_TEST_TIMEOUT_MS } from '../serve-under-test.fixture.js';
 import type { ServeUnderTest } from '../serve-under-test.fixture.js';
 
 const { tempDir } = useTempDirs();
@@ -102,56 +102,64 @@ async function streamLines(home: string, count: number): Promise<Record<string, 
 }
 
 describe('出廠（沒有嵌入方）', () => {
-  it('沒有換票的路由、不建憑證檔與稽核檔；啟動披露講關', async () => {
-    const where = layout();
-    const lines: string[] = [];
-    const server = await start(where, lines);
-    const response = await post(server, { authorization: `Bearer ${'x'.repeat(43)}` });
-    expect(response.status).not.toBe(200);
-    expect(response.headers.get('content-type') ?? '').not.toContain('application/json');
-    expect(() => statSync(join(where.home, EMBED_AUDIT_FILE))).toThrow();
-    expect(() => statSync(join(where.home, 'embed-credential-crm'))).toThrow();
-    expect(lines).toContain('嵌入換票：關（embed-login 沒有嵌入方）');
-  });
+  it(
+    '沒有換票的路由、不建憑證檔與稽核檔；啟動披露講關',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout();
+      const lines: string[] = [];
+      const server = await start(where, lines);
+      const response = await post(server, { authorization: `Bearer ${'x'.repeat(43)}` });
+      expect(response.status).not.toBe(200);
+      expect(response.headers.get('content-type') ?? '').not.toContain('application/json');
+      expect(() => statSync(join(where.home, EMBED_AUDIT_FILE))).toThrow();
+      expect(() => statSync(join(where.home, 'embed-credential-crm'))).toThrow();
+      expect(lines).toContain('嵌入換票：關（embed-login 沒有嵌入方）');
+    },
+  );
 });
 
 describe('有嵌入方', () => {
-  it('憑證檔沒有就建 0600；憑證對、表上有的人發票，表上沒有的 403，都記進稽核', async () => {
-    const where = layout(CRM_ROW);
-    const lines: string[] = [];
-    const server = await start(where, lines);
-    const credentialFile = join(where.home, 'embed-credential-crm');
-    if (process.platform !== 'win32') expect(statSync(credentialFile).mode & 0o777).toBe(0o600);
-    const credential = (await readFile(credentialFile, 'utf8')).trim();
-    expect(
-      lines.some((line) => line.startsWith('嵌入換票：開 POST /embed/exchange（嵌入方 crm')),
-    ).toBe(true);
-    expect(
-      lines.some((line) =>
-        line.endsWith(`身分對應表 ${join(where.home, EMBED_IDENTITIES_FILE)}（1 筆）`),
-      ),
-    ).toBe(true);
-    expect(lines.join('\n')).not.toContain(credential);
+  it(
+    '憑證檔沒有就建 0600；憑證對、表上有的人發票，表上沒有的 403，都記進稽核',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(CRM_ROW);
+      const lines: string[] = [];
+      const server = await start(where, lines);
+      const credentialFile = join(where.home, 'embed-credential-crm');
+      if (process.platform !== 'win32') expect(statSync(credentialFile).mode & 0o777).toBe(0o600);
+      const credential = (await readFile(credentialFile, 'utf8')).trim();
+      expect(
+        lines.some((line) => line.startsWith('嵌入換票：開 POST /embed/exchange（嵌入方 crm')),
+      ).toBe(true);
+      expect(
+        lines.some((line) =>
+          line.endsWith(`身分對應表 ${join(where.home, EMBED_IDENTITIES_FILE)}（1 筆）`),
+        ),
+      ).toBe(true);
+      expect(lines.join('\n')).not.toContain(credential);
 
-    expect((await post(server, { authorization: `Bearer ${'x'.repeat(43)}` })).status).toBe(401);
-    const issued = await post(server, { authorization: `Bearer ${credential}` });
-    expect(issued.status).toBe(200);
-    expect(await issued.json()).toMatchObject({ ticket: expect.any(String) });
-    const rejected = await post(server, { authorization: `Bearer ${credential}` }, 'mallory');
-    expect(rejected.status).toBe(403);
+      expect((await post(server, { authorization: `Bearer ${'x'.repeat(43)}` })).status).toBe(401);
+      const issued = await post(server, { authorization: `Bearer ${credential}` });
+      expect(issued.status).toBe(200);
+      expect(await issued.json()).toMatchObject({ ticket: expect.any(String) });
+      const rejected = await post(server, { authorization: `Bearer ${credential}` }, 'mallory');
+      expect(rejected.status).toBe(403);
 
-    await running!.close();
-    running = undefined;
-    const written = await embedAuditLines(where.home);
-    expect(written.map((line) => line.outcome)).toEqual([
-      'unauthenticated',
-      'issued',
-      'identity_rejected',
-    ]);
-    expect(written[1]).toMatchObject({ embedder: 'crm', subject: 'alice', userId: 'alice' });
-    expect(written[2]).toMatchObject({ embedder: 'crm', subject: 'mallory' });
-    expect(JSON.stringify(written)).not.toContain(credential);
-  });
+      await running!.close();
+      running = undefined;
+      const written = await embedAuditLines(where.home);
+      expect(written.map((line) => line.outcome)).toEqual([
+        'unauthenticated',
+        'issued',
+        'identity_rejected',
+      ]);
+      expect(written[1]).toMatchObject({ embedder: 'crm', subject: 'alice', userId: 'alice' });
+      expect(written[2]).toMatchObject({ embedder: 'crm', subject: 'mallory' });
+      expect(JSON.stringify(written)).not.toContain(credential);
+    },
+  );
 
   it('有嵌入方、沒有對應表：起不來，訊息指名表檔，不替管理者建', async () => {
     const where = layout(CRM_ROW, null);
@@ -177,7 +185,7 @@ describe('有嵌入方', () => {
     await expect(start(where)).rejects.toThrow(file);
   });
 
-  it('獨立頁面的會話 cookie 換不到票', async () => {
+  it('獨立頁面的會話 cookie 換不到票', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const where = layout(CRM_ROW);
     const server = await start(where);
     const cookie = await loginToServe(server);
@@ -269,41 +277,49 @@ describe('兌換成嵌入 cookie（POST /embed/session）', () => {
 
   const EMBED_HISTORY = '/embed/threads/t-none/history';
 
-  it('嵌入 cookie 只打得到 /embed/…：獨立頁面、列表、非嵌入的 mux 都是 401', async () => {
-    const where = layout(CRM_ROW);
-    const lines: string[] = [];
-    const server = await start(where, lines);
-    expect(
-      lines.some((line) => line.includes(`兌換 POST ${EMBED_SESSION_PATH}，嵌入 cookie 900 秒`)),
-    ).toBe(true);
-    const cookie = await embedCookie(server, where.home);
+  it(
+    '嵌入 cookie 只打得到 /embed/…：獨立頁面、列表、非嵌入的 mux 都是 401',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(CRM_ROW);
+      const lines: string[] = [];
+      const server = await start(where, lines);
+      expect(
+        lines.some((line) => line.includes(`兌換 POST ${EMBED_SESSION_PATH}，嵌入 cookie 900 秒`)),
+      ).toBe(true);
+      const cookie = await embedCookie(server, where.home);
 
-    expect((await get(server, EMBED_HISTORY)).status).toBe(401);
-    expect((await get(server, EMBED_HISTORY, cookie)).status).not.toBe(401);
-    expect(await upgrade(server, '/embed/threads/mux', cookie)).toBe(101);
+      expect((await get(server, EMBED_HISTORY)).status).toBe(401);
+      expect((await get(server, EMBED_HISTORY, cookie)).status).not.toBe(401);
+      expect(await upgrade(server, '/embed/threads/mux', cookie)).toBe(101);
 
-    expect((await get(server, '/threads', cookie)).status).toBe(401);
-    // 沒有帳號登入：index 只是被轉到登入頁，嵌入 cookie 不算登入。
-    expect((await get(server, '/', cookie)).status).toBe(303);
-    expect((await get(server, '/index.html', cookie)).status).toBe(303);
-    expect(await upgrade(server, '/threads/mux', cookie)).toBe(401);
-  });
+      expect((await get(server, '/threads', cookie)).status).toBe(401);
+      // 沒有帳號登入：index 只是被轉到登入頁，嵌入 cookie 不算登入。
+      expect((await get(server, '/', cookie)).status).toBe(303);
+      expect((await get(server, '/index.html', cookie)).status).toBe(303);
+      expect(await upgrade(server, '/threads/mux', cookie)).toBe(401);
+    },
+  );
 
-  it('single 的 TCP 入口不信 per-thread 的內部身分標頭（#2341）：沒有 cookie 只帶標頭是 401', async () => {
-    const where = layout(CRM_ROW);
-    const server = await start(where);
-    const forged = principalHeaders({
-      kind: 'embed',
-      embedder: 'crm',
-      subject: 'alice',
-      userId: 'alice',
-      sessionIdSha256: 'a'.repeat(64),
-    });
-    const response = await fetch(`${server.url}${EMBED_HISTORY}`, {
-      headers: { origin: server.url, 'content-type': 'application/json', ...forged },
-    });
-    expect(response.status).toBe(401);
-  });
+  it(
+    'single 的 TCP 入口不信 per-thread 的內部身分標頭（#2341）：沒有 cookie 只帶標頭是 401',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(CRM_ROW);
+      const server = await start(where);
+      const forged = principalHeaders({
+        kind: 'embed',
+        embedder: 'crm',
+        subject: 'alice',
+        userId: 'alice',
+        sessionIdSha256: 'a'.repeat(64),
+      });
+      const response = await fetch(`${server.url}${EMBED_HISTORY}`, {
+        headers: { origin: server.url, 'content-type': 'application/json', ...forged },
+      });
+      expect(response.status).toBe(401);
+    },
+  );
 
   /** 開一條嵌入版 SSE 下行，讀掉開線那一行。 */
   async function openDownlink(server: ServeUnderTest, cookie: string, thread: string) {
@@ -339,21 +355,25 @@ describe('兌換成嵌入 cookie（POST /embed/session）', () => {
     ]);
   }, 15_000);
 
-  it('接線（#2489）：serve 收尾時還開著的下行記一筆 closed by server', async () => {
-    const where = layout(CRM_ROW);
-    const server = await start(where);
-    const cookie = await embedCookie(server, where.home);
-    const reader = await openDownlink(server, cookie, 'e-shutdown');
-    await server.close();
-    running = undefined;
-    await reader.read().catch(() => undefined);
+  it(
+    '接線（#2489）：serve 收尾時還開著的下行記一筆 closed by server',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(CRM_ROW);
+      const server = await start(where);
+      const cookie = await embedCookie(server, where.home);
+      const reader = await openDownlink(server, cookie, 'e-shutdown');
+      await server.close();
+      running = undefined;
+      await reader.read().catch(() => undefined);
 
-    const streams = (await embedAuditLines(where.home)).filter((line) => line.event === 'stream');
-    expect(streams).toEqual([
-      expect.objectContaining({ outcome: 'opened', threadId: 'e-shutdown' }),
-      expect.objectContaining({ outcome: 'closed', threadId: 'e-shutdown', by: 'server' }),
-    ]);
-  });
+      const streams = (await embedAuditLines(where.home)).filter((line) => line.event === 'stream');
+      expect(streams).toEqual([
+        expect.objectContaining({ outcome: 'opened', threadId: 'e-shutdown' }),
+        expect.objectContaining({ outcome: 'closed', threadId: 'e-shutdown', by: 'server' }),
+      ]);
+    },
+  );
 
   /** 在 `/embed/threads/mux` 上開一條下行；回收到的每則訊息（已解析）與 socket。 */
   async function openMuxDownlink(server: ServeUnderTest, cookie: string, thread: string) {
@@ -423,45 +443,57 @@ describe('兌換成嵌入 cookie（POST /embed/session）', () => {
     ]);
   }, 15_000);
 
-  it('接線（#2489）：serve 收尾時多工連線上還開著的下行記一筆 closed', async () => {
-    const where = layout(CRM_ROW);
-    const server = await start(where);
-    const cookie = await embedCookie(server, where.home);
-    await openMuxDownlink(server, cookie, 'e-mux-shutdown');
-    await server.close();
-    running = undefined;
+  it(
+    '接線（#2489）：serve 收尾時多工連線上還開著的下行記一筆 closed',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(CRM_ROW);
+      const server = await start(where);
+      const cookie = await embedCookie(server, where.home);
+      await openMuxDownlink(server, cookie, 'e-mux-shutdown');
+      await server.close();
+      running = undefined;
 
-    const streams = (await embedAuditLines(where.home)).filter((line) => line.event === 'stream');
-    expect(streams).toEqual([
-      expect.objectContaining({ outcome: 'opened', threadId: 'e-mux-shutdown' }),
-      expect.objectContaining({ outcome: 'closed', threadId: 'e-mux-shutdown', by: 'client' }),
-    ]);
-  });
+      const streams = (await embedAuditLines(where.home)).filter((line) => line.event === 'stream');
+      expect(streams).toEqual([
+        expect.objectContaining({ outcome: 'opened', threadId: 'e-mux-shutdown' }),
+        expect.objectContaining({ outcome: 'closed', threadId: 'e-mux-shutdown', by: 'client' }),
+      ]);
+    },
+  );
 
-  it('獨立頁面的 cookie 照舊：獨立頁面與嵌入路由都打得到', async () => {
-    const where = layout(CRM_ROW);
-    const server = await start(where);
-    const cookie = await loginToServe(server);
-    expect((await get(server, '/threads', cookie)).status).not.toBe(401);
-    expect((await get(server, EMBED_HISTORY, cookie)).status).not.toBe(401);
-  });
+  it(
+    '獨立頁面的 cookie 照舊：獨立頁面與嵌入路由都打得到',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(CRM_ROW);
+      const server = await start(where);
+      const cookie = await loginToServe(server);
+      expect((await get(server, '/threads', cookie)).status).not.toBe(401);
+      expect((await get(server, EMBED_HISTORY, cookie)).status).not.toBe(401);
+    },
+  );
 
-  it('續期：再換一張票兌換，同名 cookie 換新值，新的那顆打得到', async () => {
-    const where = layout(CRM_ROW);
-    const server = await start(where);
-    const first = await embedCookie(server, where.home);
-    const second = await embedCookie(server, where.home);
-    expect(second.split('=', 1)[0]).toBe(first.split('=', 1)[0]);
-    expect((await get(server, EMBED_HISTORY, second)).status).not.toBe(401);
+  it(
+    '續期：再換一張票兌換，同名 cookie 換新值，新的那顆打得到',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const where = layout(CRM_ROW);
+      const server = await start(where);
+      const first = await embedCookie(server, where.home);
+      const second = await embedCookie(server, where.home);
+      expect(second.split('=', 1)[0]).toBe(first.split('=', 1)[0]);
+      expect((await get(server, EMBED_HISTORY, second)).status).not.toBe(401);
 
-    await running!.close();
-    running = undefined;
-    expect(
-      (await embedAuditLines(where.home)).filter((line) => line.event === 'redeem'),
-    ).toHaveLength(2);
-  });
+      await running!.close();
+      running = undefined;
+      expect(
+        (await embedAuditLines(where.home)).filter((line) => line.event === 'redeem'),
+      ).toHaveLength(2);
+    },
+  );
 
-  it('沒有嵌入方：沒有兌換的路由', async () => {
+  it('沒有嵌入方：沒有兌換的路由', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const where = layout();
     const server = await start(where);
     const response = await fetch(`${server.url}${EMBED_SESSION_PATH}`, {

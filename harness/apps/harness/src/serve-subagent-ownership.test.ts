@@ -25,6 +25,7 @@ import { rewriteSessionHeader, sessionEvents, sessionsUnder } from './session-fi
 import type { SessionOnDisk } from './session-files.fixture.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 /** 第一台 serve 的腳本：根對話派一個背景子代理，之後都是普通回覆（子代理與根對話共用同一顆腳本模型，輪到誰誰吃）。 */
 const DISPATCH_TURNS = [
@@ -165,165 +166,201 @@ function expectSubagentRefusal(caught: unknown): void {
 }
 
 describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
-  it('重啟之後：下行、run.start、run.cancel 都回 thread_is_subagent，子代理的日誌一個位元組都不動，之後 subagent 的路照常', async () => {
-    const subagent = await dispatchRealSubagent();
-    await serve?.close();
-    serve = undefined;
-    await leaveInterruptedTurn(subagent);
-    const before = await digest(subagent);
+  it(
+    '重啟之後：下行、run.start、run.cancel 都回 thread_is_subagent，子代理的日誌一個位元組都不動，之後 subagent 的路照常',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const subagent = await dispatchRealSubagent();
+      await serve?.close();
+      serve = undefined;
+      await leaveInterruptedTurn(subagent);
+      const before = await digest(subagent);
 
-    const second = await start(subagent.root, PLAIN_TURNS);
-    const client = await serveClient(second.running);
+      const second = await start(subagent.root, PLAIN_TURNS);
+      const client = await serveClient(second.running);
 
-    expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
-    expect(await client.runStart(subagent.sessionId, '冒名')).toMatchObject({
-      type: 'error',
-      error: THREAD_IS_SUBAGENT,
-    });
-    // run.cancel 不經 `threadFor`，另外閘。
-    expect(await client.runCancel(subagent.sessionId)).toMatchObject({
-      type: 'error',
-      error: THREAD_IS_SUBAGENT,
-    });
+      expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
+      expect(await client.runStart(subagent.sessionId, '冒名')).toMatchObject({
+        type: 'error',
+        error: THREAD_IS_SUBAGENT,
+      });
+      // run.cancel 不經 `threadFor`，另外閘。
+      expect(await client.runCancel(subagent.sessionId)).toMatchObject({
+        type: 'error',
+        error: THREAD_IS_SUBAGENT,
+      });
 
-    // 一個位元組都不動：補結沒寫（本文 sha1 不變）、header 沒被取代、沒有多出檔（暫存檔、孫代理）。
-    expect(await digest(subagent)).toEqual(before);
+      // 一個位元組都不動：補結沒寫（本文 sha1 不變）、header 沒被取代、沒有多出檔（暫存檔、孫代理）。
+      expect(await digest(subagent)).toEqual(before);
 
-    // 冒名的請求沒有留下租約：這個會話還拿得到寫把手（之後父對話叫醒它才不會撞上）。
-    const probe = await openJsonlSessionStore({ directory: subagent.directory }).resume(
-      subagent.sessionId,
-    );
-    await probe.stored.close();
+      // 冒名的請求沒有留下租約：這個會話還拿得到寫把手（之後父對話叫醒它才不會撞上）。
+      const probe = await openJsonlSessionStore({ directory: subagent.directory }).resume(
+        subagent.sessionId,
+      );
+      await probe.stored.close();
 
-    // 子代理自己的路照常：父對話載入之後，`subagent.send` 回受理。
-    const parentEvents = await client.openEvents('alpha');
-    expect(await client.subagentSend('alpha', subagent.runId, '叫醒你')).toMatchObject({
-      type: 'success',
-      result: { ok: true, value: { accepted: true } },
-    });
-    await parentEvents.return?.(undefined);
-  });
+      // 子代理自己的路照常：父對話載入之後，`subagent.send` 回受理。
+      const parentEvents = await client.openEvents('alpha');
+      expect(await client.subagentSend('alpha', subagent.runId, '叫醒你')).toMatchObject({
+        type: 'success',
+        result: { ok: true, value: { accepted: true } },
+      });
+      await parentEvents.return?.(undefined);
+    },
+  );
 
-  it('同一台 serve、父 thread 還在記憶體（子代理的租約由父對話握著）：回專屬碼，不是 unknown_error', async () => {
-    const subagent = await dispatchRealSubagent();
-    const before = await digest(subagent);
-    const client = await serveClient(serve!.running);
+  it(
+    '同一台 serve、父 thread 還在記憶體（子代理的租約由父對話握著）：回專屬碼，不是 unknown_error',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const subagent = await dispatchRealSubagent();
+      const before = await digest(subagent);
+      const client = await serveClient(serve!.running);
 
-    expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
-    expect(await client.runStart(subagent.sessionId, '冒名')).toMatchObject({
-      type: 'error',
-      error: THREAD_IS_SUBAGENT,
-    });
-    expect(await digest(subagent)).toEqual(before);
-  });
+      expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
+      expect(await client.runStart(subagent.sessionId, '冒名')).toMatchObject({
+        type: 'error',
+        error: THREAD_IS_SUBAGENT,
+      });
+      expect(await digest(subagent)).toEqual(before);
+    },
+  );
 
-  it('租約被另一個行程握著：回的是專屬碼，不是「多半是另一個行程還開著它」（拿掉冷讀、只留續接後的核對就紅）', async () => {
-    const subagent = await dispatchRealSubagent();
-    await serve?.close();
-    serve = undefined;
-    const holder = await openJsonlSessionStore({ directory: subagent.directory }).resume(
-      subagent.sessionId,
-    );
-    defer(() => holder.stored.close());
-    const second = await start(subagent.root, PLAIN_TURNS);
-    const client = await serveClient(second.running);
-    expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
-  });
+  it(
+    '租約被另一個行程握著：回的是專屬碼，不是「多半是另一個行程還開著它」（拿掉冷讀、只留續接後的核對就紅）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const subagent = await dispatchRealSubagent();
+      await serve?.close();
+      serve = undefined;
+      const holder = await openJsonlSessionStore({ directory: subagent.directory }).resume(
+        subagent.sessionId,
+      );
+      defer(() => holder.stored.close());
+      const second = await start(subagent.root, PLAIN_TURNS);
+      const client = await serveClient(second.running);
+      expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
+    },
+  );
 
-  it('拒絕子代理 id 不占 thread 名額：上限 1 的 serve 拒絕之後，普通 thread 照樣開得起來', async () => {
-    const subagent = await dispatchRealSubagent();
-    await serve?.close();
-    serve = undefined;
-    const second = await start(
-      subagent.root,
-      PLAIN_TURNS,
-      '- id: thread-capacity\n  config:\n    maxThreads: 1\n',
-    );
-    const client = await serveClient(second.running);
+  it(
+    '拒絕子代理 id 不占 thread 名額：上限 1 的 serve 拒絕之後，普通 thread 照樣開得起來',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const subagent = await dispatchRealSubagent();
+      await serve?.close();
+      serve = undefined;
+      const second = await start(
+        subagent.root,
+        PLAIN_TURNS,
+        '- id: thread-capacity\n  config:\n    maxThreads: 1\n',
+      );
+      const client = await serveClient(second.running);
 
-    expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
-    const events = await client.openEvents('beta');
-    await events.return?.(undefined);
-    expect(await client.runStart('beta', '照常')).toMatchObject({ type: 'success' });
-  });
+      expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
+      const events = await client.openEvents('beta');
+      await events.return?.(undefined);
+      expect(await client.runStart('beta', '照常')).toMatchObject({ type: 'success' });
+    },
+  );
 
-  it('反例：沒有 parentSession 的 `alpha/…` 是一條普通的新 thread，照常開；對不存在的 id 取消仍回受理', async () => {
-    const subagent = await dispatchRealSubagent();
-    await serve?.close();
-    serve = undefined;
-    const second = await start(subagent.root, PLAIN_TURNS);
-    const client = await serveClient(second.running);
+  it(
+    '反例：沒有 parentSession 的 `alpha/…` 是一條普通的新 thread，照常開；對不存在的 id 取消仍回受理',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const subagent = await dispatchRealSubagent();
+      await serve?.close();
+      serve = undefined;
+      const second = await start(subagent.root, PLAIN_TURNS);
+      const client = await serveClient(second.running);
 
-    const events = await client.openEvents('alpha/not-a-subagent');
-    await events.return?.(undefined);
-    expect(await client.runStart('alpha/not-a-subagent', '照常')).toMatchObject({
-      type: 'success',
-    });
-    expect(await client.runCancel('no-such-thread')).toMatchObject({
-      type: 'success',
-      result: { ok: true, value: { accepted: true } },
-    });
-  });
+      const events = await client.openEvents('alpha/not-a-subagent');
+      await events.return?.(undefined);
+      expect(await client.runStart('alpha/not-a-subagent', '照常')).toMatchObject({
+        type: 'success',
+      });
+      expect(await client.runCancel('no-such-thread')).toMatchObject({
+        type: 'success',
+        result: { ok: true, value: { accepted: true } },
+      });
+    },
+  );
 
-  it('反例：以前寫過的普通 thread 照常接回來（閘不誤擋）', async () => {
-    const subagent = await dispatchRealSubagent();
-    await serve?.close();
-    serve = undefined;
-    const second = await start(subagent.root, PLAIN_TURNS);
-    const client = await serveClient(second.running);
+  it(
+    '反例：以前寫過的普通 thread 照常接回來（閘不誤擋）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const subagent = await dispatchRealSubagent();
+      await serve?.close();
+      serve = undefined;
+      const second = await start(subagent.root, PLAIN_TURNS);
+      const client = await serveClient(second.running);
 
-    const events = await client.openEvents('alpha');
-    await client.runStart('alpha', '第二句');
-    await foldTurn(events);
-    await events.return?.(undefined);
-    expect(await client.runCancel('alpha')).toMatchObject({ type: 'success' });
-  });
+      const events = await client.openEvents('alpha');
+      await client.runStart('alpha', '第二句');
+      await foldTurn(events);
+      await events.return?.(undefined);
+      expect(await client.runCancel('alpha')).toMatchObject({ type: 'success' });
+    },
+  );
 
-  it('run.cancel 的冷讀拋錯（header 壞了）：帳號的閘門讀不出擁有者，照拒，不放行', async () => {
-    const subagent = await dispatchRealSubagent();
-    await serve?.close();
-    serve = undefined;
-    // 找不到 root 那一份就拋錯：前提（它在）照樣成立才寫壞。
-    await rewriteSessionHeader(subagent.directory, 'alpha', () => '{壞掉');
+  it(
+    'run.cancel 的冷讀拋錯（header 壞了）：帳號的閘門讀不出擁有者，照拒，不放行',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const subagent = await dispatchRealSubagent();
+      await serve?.close();
+      serve = undefined;
+      // 找不到 root 那一份就拋錯：前提（它在）照樣成立才寫壞。
+      await rewriteSessionHeader(subagent.directory, 'alpha', () => '{壞掉');
 
-    const second = await start(subagent.root, PLAIN_TURNS);
-    const client = await serveClient(second.running);
+      const second = await start(subagent.root, PLAIN_TURNS);
+      const client = await serveClient(second.running);
 
-    expect(await client.runCancel('alpha')).toMatchObject({ type: 'error' });
-  });
+      expect(await client.runCancel('alpha')).toMatchObject({ type: 'error' });
+    },
+  );
 
-  it('子代理自己那條路（subagent.history）不受影響：照樣讀得到', async () => {
-    const subagent = await dispatchRealSubagent();
-    await serve?.close();
-    serve = undefined;
-    const second = await start(subagent.root, PLAIN_TURNS);
-    const client = await serveClient(second.running);
+  it(
+    '子代理自己那條路（subagent.history）不受影響：照樣讀得到',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const subagent = await dispatchRealSubagent();
+      await serve?.close();
+      serve = undefined;
+      const second = await start(subagent.root, PLAIN_TURNS);
+      const client = await serveClient(second.running);
 
-    const found = await client.subagentHistory('alpha', subagent.runId);
-    expect(JSON.stringify(found)).toContain('幹活');
-  });
+      const found = await client.subagentHistory('alpha', subagent.runId);
+      expect(JSON.stringify(found)).toContain('幹活');
+    },
+  );
 });
 
 describe('子代理的會話照父會話判擁有者（#3790）', () => {
-  it('真的子代理 header 不記擁有者、parentSession 指向父會話；storedAccessOf 回父會話的擁有者', async () => {
-    const subagent = await dispatchRealSubagent();
-    await serve?.close();
-    serve = undefined;
-    await rewriteSessionHeader(subagent.directory, 'alpha', (header) => ({
-      ...header,
-      owner: { userId: 'acc-a' },
-    }));
-    const store = openJsonlSessionStore({ directory: subagent.directory });
-    const readHeader = async (id: string) => (await store.open(id, 'read')).header;
+  it(
+    '真的子代理 header 不記擁有者、parentSession 指向父會話；storedAccessOf 回父會話的擁有者',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const subagent = await dispatchRealSubagent();
+      await serve?.close();
+      serve = undefined;
+      await rewriteSessionHeader(subagent.directory, 'alpha', (header) => ({
+        ...header,
+        owner: { userId: 'acc-a' },
+      }));
+      const store = openJsonlSessionStore({ directory: subagent.directory });
+      const readHeader = async (id: string) => (await store.open(id, 'read')).header;
 
-    const header = await readHeader(subagent.sessionId);
-    expect(header).toMatchObject({ parentSession: 'alpha', origin: 'subagent' });
-    expect(header.owner).toBeUndefined();
-    expect(header.profile).toBeUndefined();
+      const header = await readHeader(subagent.sessionId);
+      expect(header).toMatchObject({ parentSession: 'alpha', origin: 'subagent' });
+      expect(header.owner).toBeUndefined();
+      expect(header.profile).toBeUndefined();
 
-    expect(await storedAccessOf(subagent.sessionId, readHeader)).toEqual({
-      profile: 'full',
-      owner: { kind: 'account', userId: 'acc-a' },
-    });
-  });
+      expect(await storedAccessOf(subagent.sessionId, readHeader)).toEqual({
+        profile: 'full',
+        owner: { kind: 'account', userId: 'acc-a' },
+      });
+    },
+  );
 });

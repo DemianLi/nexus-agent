@@ -238,6 +238,13 @@ import { startBackfillSpool } from './turn-labels/label-backfill-spool.js';
 import { turnLabelRegistry } from './turn-labels/turn-label-llm.js';
 import { createTurnLabelRoutes, isTurnLabelPath } from './turn-labels/turn-label-routes.js';
 import type { TurnLabelRoutes } from './turn-labels/turn-label-routes.js';
+import { frontMcpAdminHost, type McpAdminHost } from './mcp-admin/mcp-admin-host.js';
+import {
+  createMcpAdminRoutes,
+  isMcpAdminPath,
+  mcpServerNames,
+  type McpAdminRoutes,
+} from './mcp-admin/mcp-admin-routes.js';
 import { downlinkPlugin } from './settings/downlink.js';
 import { startMemoryGauge } from './memory-gauge.js';
 import { memorySourceWarnings } from './memory-source-check.js';
@@ -859,6 +866,7 @@ function routeBySurface(
   embed?: { readonly login: EmbedLogin; readonly session: EmbedSession },
   accounts?: AccountRoutes,
   turnLabels?: TurnLabelRoutes,
+  mcpAdmin?: McpAdminRoutes,
 ): WireHandler {
   return {
     handle: (request) => {
@@ -866,6 +874,7 @@ function routeBySurface(
       if (isOpsPath(pathname)) return ops.handle(request);
       if (accounts !== undefined && isAccountAuthPath(pathname)) return accounts.handle(request);
       if (turnLabels !== undefined && isTurnLabelPath(pathname)) return turnLabels.handle(request);
+      if (mcpAdmin !== undefined && isMcpAdminPath(pathname)) return mcpAdmin.handle(request);
       if (embed !== undefined && pathname === EMBED_EXCHANGE_PATH)
         return embed.login.handle(request);
       if (embed !== undefined && pathname === EMBED_SESSION_PATH)
@@ -1583,6 +1592,7 @@ async function startServer(
   let accountAudit: AccountAudit | undefined;
   // 補標交件匣（#3950）：只在有帳號稽核的前台、帶 `--live`、`turn-label-llm` 掛著、有落盤時收件。
   let stopBackfillSpool: (() => Promise<void>) | undefined;
+  let mcpAdminHost: McpAdminHost | undefined;
   // 這台所有還掛著的每輪標籤：收尾一開始一次停下，不等 handler 關掉時各自 `detach`。
   const liveTurnLabels = turnLabelRegistry();
   let accountRoutes: AccountRoutes | undefined;
@@ -1692,7 +1702,7 @@ async function startServer(
       }
       warn(
         '[私有根] 會話日誌落盤關掉（沒有 header、不能續接）：每條 thread 的可寫根只在記憶體裡，重啟就沒了；--workspace 以唯讀共用區掛在 ' +
-          `${SHARED_WORKSPACE_PREFIX}（偏離 2 的延伸，#1775）。檔案不落磁碟、沒有圍堵：present、@ 列檔、改動摘要與檔案政策（--sandbox、/permission）跟沒給 --workspace 一樣不適用。`,
+          `${SHARED_WORKSPACE_PREFIX}。檔案不落磁碟、沒有圍堵：present、@ 列檔、改動摘要與檔案政策（--sandbox、/permission）跟沒給 --workspace 一樣不適用。`,
       );
     }
   }
@@ -2542,6 +2552,7 @@ async function startServer(
     servedHandler = served;
     // 每輪標籤的管理路由（#3950）：跟帳號管理一樣只在有帳號的前台，寫日誌交給 `served.turnLabels`（per-thread 時轉給對話行程）。
     let turnLabelRoutes: TurnLabelRoutes | undefined;
+    let mcpAdminRoutes: McpAdminRoutes | undefined;
     if (listening.kind === 'front' && accountAudit !== undefined) {
       turnLabelRoutes = createTurnLabelRoutes({
         authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
@@ -2567,6 +2578,18 @@ async function startServer(
           warn,
         });
       }
+      mcpAdminHost = frontMcpAdminHost(
+        front,
+        join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
+      );
+      mcpAdminRoutes = createMcpAdminRoutes({
+        authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
+        host: mcpAdminHost,
+        servers: () => mcpServerNames(loaded),
+        audit: accountAudit,
+        ...wireTrustOptions(invocation),
+        warn,
+      });
     }
     const started = await startWireServer({
       ...(listening.kind === 'front'
@@ -2582,6 +2605,7 @@ async function startServer(
               embedRoutes,
               accountRoutes,
               turnLabelRoutes,
+              mcpAdminRoutes,
             ),
             mux: served,
             ...(proxySocket === undefined
@@ -2640,6 +2664,7 @@ async function startServer(
     await threadSearch?.close();
     await threadIndex?.close();
     await stopBackfillSpool?.();
+    mcpAdminHost?.close();
     try {
       await embedAudit?.close();
       await accountAudit?.close();
@@ -2867,6 +2892,7 @@ async function startServer(
       liveTurnLabels.haltAll();
       await attempt(() => spoolStopped);
       await attempt(() => mcpHostReport?.close());
+      await attempt(() => mcpAdminHost?.close());
       await attempt(() => memoryGauge?.stop());
       await attempt(() => opsMetrics?.stop());
       await attempt(() => server.close());

@@ -63,6 +63,7 @@ import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { createWireHandler } from './wire-handler.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const temps = useTempDirs();
 
@@ -835,12 +836,16 @@ describe('真的 serve 上，錨從組裝點傳到方法', () => {
     return refusedOf(read.result).message;
   }
 
-  it('給了 --workspace：錨到得了方法，拒絕的理由是座標而不是沒錨', async () => {
-    const root = temps.tempDir('nexus-deliverable-serve-');
-    expect(await refusalText(['--workspace', root])).toContain('沒有交付宣告');
-  });
+  it(
+    '給了 --workspace：錨到得了方法，拒絕的理由是座標而不是沒錨',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = temps.tempDir('nexus-deliverable-serve-');
+      expect(await refusalText(['--workspace', root])).toContain('沒有交付宣告');
+    },
+  );
 
-  it('沒給 --workspace：拒絕的理由就是沒有錨', async () => {
+  it('沒給 --workspace：拒絕的理由就是沒有錨', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     expect(await refusalText([])).toContain('--workspace');
   });
 });

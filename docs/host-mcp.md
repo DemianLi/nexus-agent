@@ -22,12 +22,15 @@ per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-h
 ## 插件與服務
 
 `--plugins` 的一列 `{ "name": "mcp", "config": { "roots": <PEM 檔路徑>, "proxy"?: <代理政策>, "servers"?: <名字表>, "credentials"?: <受管憑證檔路徑>, "stdioHost"?: <起 stdio server 的主機事實> } }`。apply 時讀根憑證、建 HTTP 客戶端、
-起橋；expose 服務 `mcp/client`，兩個方法都是串流：
+起橋；expose 服務 `mcp/client`，`open`、`call` 是串流，`control` 是單次：
 
 | 方法 | payload | 塊 | 收尾 |
 | --- | --- | --- | --- |
 | `open` | `{ server: <下面〈設定〉的一列> 或 name: <servers 表裡的名字>, elicitation?: bool }`（兩個只能給一個） | 清單文件 `{"tools":[...],"instructions":"...","warning":...,"hidden":bool}` 切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`；之後工具要藏或放回來時送 `{"state":{"hidden":bool}}`，還沒送出去的只留最新的值 | 不收尾：一直掛著當綁定，取消或斷線時放掉 |
 | `call` | `{ open: <同一條連線上 open 的呼叫編號>, method, params: <JSON 文字> }` | server 回的結果切成的字串塊 | `{"chunks":n,"bytes":b}` |
+| `control` | `{ server: <serverName>, action: "status" \| "reconnect" \| "disable" \| "enable" }` | 無 | 做完之後池裡叫這個名字的每一份 `[{label, status, attempt, maxAttempts}]`（見〈連線池〉） |
+
+**`control` 只收前台**（`host/src/host/calls.rs` 的 `FRONT_ONLY`）：連線是整台主機共用的，誰能管由前台的角色閘決定（只給 `developer-admin`，見 [`operations.md`〈MCP 連線管理〉](operations.md#mcp-連線管理)）。對話行程、組合行程叫它回 `denied`、回報監督行程寫稽核，帶不帶 `--mcp-composition-only` 都一樣；`--mcp-composition-only` 擋的是 `open`、`call`，前台叫得到 `control`、叫不到 `open`。
 
 **只收名字（`servers` 表，#2699）**：`open{ name }` 由宿主查 `servers` 表，組合行程送不進任意的 command、網址或憑證。表是 `名字 → { server: <範本>, wrap?: "sandbox" | "guard", sandbox?: { readable?, writable? } }`（`sandbox` 只跟 `wrap: "sandbox"` 一起），名字照 `serverName` 的規則。
 
@@ -185,7 +188,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 斷線空窗裡沒有活著的一代（`Shared::current` 是 `None`），清單照最近一代的（`Shared::listed`）。
 - 放棄重連之後，下一次取用在**同一份**上重起監督者、重新起算預算；先前握著這一份的綁定跟著恢復。
 - 每一份可以查狀態（`Shared::status`：`connecting`／`reconnecting` 帶第幾次、`connected`、`gave-up`、`unclosed`、`disabled`），以及 `reconnect`、`disable`、`enable`。
-  橋收 `Command::Control`（照 `serverName` 對池裡每一份做）；**`mcp/client` 服務沒有對應的方法**，對話行程叫不到，管理者的入口還沒做（[#3608](https://github.com/DemianLi/nexus-agent/issues/3608)）。
+  `mcp/client` 的 `control` 送 `Command::Control`，橋照 `serverName` 對池裡每一份做。池裡還沒有這個名字時，`status` 回空陣列，其餘三個回錯。
   - `reconnect`：丟掉現在的監督者（連著的那一代照常收掉）起一個新的，預算重新起算；`failOnStartupError` 的列也照退避重試。停用中回錯。
   - `disable`：回來時已經沒有可呼叫的一代、工具標成藏；那一代在背景照常收掉。停用中的那一份取用照樣交出（有清單就不帶 `warning`），不啟用它。
   - `enable`：起新的監督者；連上一代之前工具仍藏著。沒停用的不動。

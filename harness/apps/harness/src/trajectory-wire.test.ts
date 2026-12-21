@@ -29,7 +29,7 @@ import type { RequestSnapshotsView, TrajectoryView } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { serveClient } from './fixtures.js';
-import { startServeUnderTest } from './serve-under-test.fixture.js';
+import { startServeUnderTest, SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 
 const DISABLED = fileURLToPath(new URL('./trajectory-disabled.patch.yml', import.meta.url));
@@ -142,57 +142,61 @@ const withoutProjections = (frames: readonly Event[]) =>
     );
 
 describe('軌跡投影走產品路徑', () => {
-  it('即時與重新整理長出同一份，而且回答得出這一輪發生了什麼', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-trajectory-'));
-    const server = await start(root);
-    const client = await serveClient(server);
-    const prompt = `記住暗號是藍鯨。${'很長的一句話'.repeat(80)}`;
-    const live = await sayAndCollect(client, 't', prompt);
+  it(
+    '即時與重新整理長出同一份，而且回答得出這一輪發生了什麼',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'nexus-trajectory-'));
+      const server = await start(root);
+      const client = await serveClient(server);
+      const prompt = `記住暗號是藍鯨。${'很長的一句話'.repeat(80)}`;
+      const live = await sayAndCollect(client, 't', prompt);
 
-    const liveState = reduceAll(emptyConversation(), live);
-    const refreshed = reduceAll(emptyConversation(), await historyFrames(client, 't'));
+      const liveState = reduceAll(emptyConversation(), live);
+      const refreshed = reduceAll(emptyConversation(), await historyFrames(client, 't'));
 
-    // 1. 即時 = 歷史。
-    const liveTrajectory = liveState.projections[TRAJECTORY_PROJECTION];
-    expect(liveTrajectory).toBeDefined();
-    expect(refreshed.projections[TRAJECTORY_PROJECTION]).toEqual(liveTrajectory);
-    expect(refreshed.projections[REQUEST_SNAPSHOTS_PROJECTION]).toEqual(
-      liveState.projections[REQUEST_SNAPSHOTS_PROJECTION],
-    );
+      // 1. 即時 = 歷史。
+      const liveTrajectory = liveState.projections[TRAJECTORY_PROJECTION];
+      expect(liveTrajectory).toBeDefined();
+      expect(refreshed.projections[TRAJECTORY_PROJECTION]).toEqual(liveTrajectory);
+      expect(refreshed.projections[REQUEST_SNAPSHOTS_PROJECTION]).toEqual(
+        liveState.projections[REQUEST_SNAPSHOTS_PROJECTION],
+      );
 
-    // 2. 回答得出問題。
-    const view = liveTrajectory?.view as TrajectoryView;
-    expect(view.turns).toHaveLength(1);
-    const turn = view.turns[0]!;
-    expect(turn.end).toBe('completed');
-    expect(turn.logical).toBe(true);
-    expect(turn.callCount).toBeGreaterThanOrEqual(1);
-    expect(turn.toolCount).toBeGreaterThanOrEqual(1);
-    expect(turn.unattributed).toBe(0);
-    expect(turn.looseTools).toEqual([]);
-    for (const each of turn.calls) {
-      expect(each.reply).toBeDefined();
-      expect(each.endTime).toBeDefined();
-      expect(each.durationMs).toBeGreaterThanOrEqual(0);
-    }
-    const tools = turn.calls.flatMap((each) => each.tools);
-    expect(tools.length).toBe(turn.toolCount);
-    for (const tool of tools) expect(['ok', 'error']).toContain(tool.status);
+      // 2. 回答得出問題。
+      const view = liveTrajectory?.view as TrajectoryView;
+      expect(view.turns).toHaveLength(1);
+      const turn = view.turns[0]!;
+      expect(turn.end).toBe('completed');
+      expect(turn.logical).toBe(true);
+      expect(turn.callCount).toBeGreaterThanOrEqual(1);
+      expect(turn.toolCount).toBeGreaterThanOrEqual(1);
+      expect(turn.unattributed).toBe(0);
+      expect(turn.looseTools).toEqual([]);
+      for (const each of turn.calls) {
+        expect(each.reply).toBeDefined();
+        expect(each.endTime).toBeDefined();
+        expect(each.durationMs).toBeGreaterThanOrEqual(0);
+      }
+      const tools = turn.calls.flatMap((each) => each.tools);
+      expect(tools.length).toBe(turn.toolCount);
+      for (const tool of tools) expect(['ok', 'error']).toContain(tool.status);
 
-    // 呼叫上記的快照位置，在 `request-snapshots` 投影裡找得到內容（兩個投影靠 `seq` 接起來）。
-    const snapshots = liveState.projections[REQUEST_SNAPSHOTS_PROJECTION]
-      ?.view as RequestSnapshotsView;
-    expect(snapshots.system.length).toBeGreaterThanOrEqual(1);
-    for (const each of turn.calls) {
-      expect(snapshots.system.map((snapshot) => snapshot.seq)).toContain(each.system);
-      expect(snapshots.header.map((snapshot) => snapshot.seq)).toContain(each.header);
-    }
+      // 呼叫上記的快照位置，在 `request-snapshots` 投影裡找得到內容（兩個投影靠 `seq` 接起來）。
+      const snapshots = liveState.projections[REQUEST_SNAPSHOTS_PROJECTION]
+        ?.view as RequestSnapshotsView;
+      expect(snapshots.system.length).toBeGreaterThanOrEqual(1);
+      for (const each of turn.calls) {
+        expect(snapshots.system.map((snapshot) => snapshot.seq)).toContain(each.system);
+        expect(snapshots.header.map((snapshot) => snapshot.seq)).toContain(each.header);
+      }
 
-    // 4. 沒有整份內文：預覽有上限，而且整份 view 裡找不到原話後半段。
-    expect(turn.preview?.length).toBeLessThanOrEqual(TRAJECTORY_PREVIEW_CHARS);
-    expect(turn.chars).toBe(prompt.length);
-    expect(JSON.stringify(view)).not.toContain('很長的一句話'.repeat(30));
-  });
+      // 4. 沒有整份內文：預覽有上限，而且整份 view 裡找不到原話後半段。
+      expect(turn.preview?.length).toBeLessThanOrEqual(TRAJECTORY_PREVIEW_CHARS);
+      expect(turn.chars).toBe(prompt.length);
+      expect(JSON.stringify(view)).not.toContain('很長的一句話'.repeat(30));
+    },
+  );
 
   it(
     '超過窗口的長會話：即時與重新整理仍是同一份，更早的輪退成摘要',
