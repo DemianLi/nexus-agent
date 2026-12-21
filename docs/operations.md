@@ -1024,7 +1024,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
   對話中途登入失效（逾時、被登出、serve 重啟），畫面導回登入頁並說一聲；同一個帳號登回來，回到原本那則對話、輸入框裡打到一半的字放回（這個分頁要在登入頁登入過，才認得出是同一個帳號），
   換別的帳號登入則不帶草稿；附件不會跟著留。右上角的登出鈕登出並回登入頁，之後按上一頁看不到對話內容。嵌入版沒有登出鈕。
 - **速率限制**：登入與符記登入端點全站共用一個桶，預設每 60 秒最多 60 次嘗試，超過回 `429`。不分來源位址（走 unix socket 或反向代理時看不到可靠的來源位址）；單一帳號另有鎖定。
-- **稽核**：`$NEXUS_AGENT_HOME/account-audit.jsonl`（`0600`，只增不改，寫好才回應），記登入成功、登入失敗（帶原因）、登出、鎖定、解鎖、改密碼，以及帳號管理（下面〈帳號管理與角色〉）與下載會話日誌（下面〈原始事件與會話日誌下載〉）；每輪標籤的改主題清單、人工更正與補標也記在這裡（見〈每輪標籤〉）。
+- **稽核**：`$NEXUS_AGENT_HOME/account-audit.jsonl`（`0600`，只增不改，寫好才回應），記登入成功、登入失敗（帶原因）、登出、鎖定、解鎖、改密碼，以及帳號管理（下面〈帳號管理與角色〉）、MCP 連線管理（下面〈MCP 連線管理〉）與下載會話日誌（下面〈原始事件與會話日誌下載〉）；每輪標籤的改主題清單、人工更正與補標也記在這裡（見〈每輪標籤〉）。
   不記密碼、符記、cookie 值；登入失敗只在帳號真的存在時記帳號 id（打錯欄位把密碼打進帳號欄是常見的事）。寫不進稽核，登入回 500、不發 cookie。
   速率限制擋住的那一段只記第一次。這一版不帶雜湊鏈（第二段補）。
 - **對話按人隔離**（[#3755](https://github.com/DemianLi/nexus-agent/issues/3755)）：帳號開的對話，session log header 記 `owner:{userId:<帳號 id>}`（帳號沒有 `embedOrigin`、`profile`）；每個帳號只看得到、打得開自己的：列表、搜尋、`@` 引用、全域下行、開對話／歷史／下行／送話、fork、改名、釘選與封存、刪除與還原、子代理與軌跡、附件，都先過這一道，不是自己的回 `thread_not_owned`，列表上直接不出現。
@@ -1055,6 +1055,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 | `/auth/password`（改自己的密碼）                                          | 可         | 可         | 可           |
 | `/auth/accounts` 與它底下（帳號管理）                                     | 不可       | 可         | 可           |
 | `/admin/turn-topics`、`/admin/turn-label-corrections`（每輪標籤，見〈每輪標籤〉）| 不可       | 可         | 可           |
+| `/admin/mcp-servers`（MCP 連線管理，見〈MCP 連線管理〉）                  | 不可       | 不可       | 可           |
 | `/threads` 與 `/auth/accounts` 底下不在表上的路由                         | 不可       | 不可       | 可           |
 
 - **被角色擋下回 `403 forbidden`**，不是 401：登入還有效，網頁不把它當成登入失效。對話是誰的另外照〈對話按人隔離〉判，表上的「可」不代表打得開別人的對話。
@@ -1076,6 +1077,24 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 - **不能自己升權**：沒有改角色的端點；本文多出欄位（例如 `role`）回 400；對自己停用、啟用或發符記回 403。
 - **稽核**：建立、停用、啟用、發符記各記一筆（`account_create`、`account_disable`、`account_enable`、`reset_token_issue`），帶被動的帳號、動手的帳號與那一次登入的 id；
   不記密碼與符記。稽核在帳號簿改完之後才寫：寫不進去回 500，但改動已經生效（帳號已建好、已停用或啟用、符記已換新），稽核裡少這一筆；發符記時不交出符記，再發一次就好。
+
+### MCP 連線管理
+
+[#3608](https://github.com/DemianLi/nexus-agent/issues/3608)。`per-thread` 下 MCP 連線在宿主的連線池裡，整台主機共用（[`host-mcp.md`](host-mcp.md)〈連線池〉）。開發者管理員可以看每台 server 的狀態、重連、停用、啟用；開著的對話不用重開：停用時工具從模型請求裡藏起來，啟用、連上之後放回來。網頁的入口在頂列（[`web-ui.md`](web-ui.md) §15〈MCP 連線〉）。
+
+端點（過信任圍欄；要登入；只給開發者管理員，其他角色 `403 forbidden`；都要帶 `content-type: application/json`；型別在 `@nexus/wire` 的 `mcp-admin.ts`）：
+
+| 方法與路徑 | 本文 | 做什麼 |
+| --- | --- | --- |
+| `HEAD /admin/mcp-servers` | 無 | 這個登入用不用得了：`204`。不碰宿主、不記稽核；網頁拿它決定畫不畫入口 |
+| `GET /admin/mcp-servers` | 無 | 清單上沒停用的每一列 MCP（照 `serverName`、清單順序）逐台向宿主查狀態，回 `{ servers: [{ name, connections: [{ label, status, attempt, maxAttempts }] }] }`。池裡還沒有的 `connections` 是空的：還沒有人 `open` 過，或寫了 `failOnStartupError` 的列第一次連不上、池裡不留 |
+| `POST /admin/mcp-servers` | `{ server, action }`，`action` 是 `reconnect`、`disable`、`enable` | 對池裡叫這個名字的每一份做，回做完之後的 `{ name, connections }` |
+
+- `status` 是 `connecting`、`reconnecting`（這兩個帶第幾次 `attempt`）、`connected`、`gave-up`、`unclosed`、`disabled`。各動作做什麼、什麼時候回錯，見 [`host-mcp.md`](host-mcp.md)〈連線池〉。停用只在記憶體裡：宿主重起就沒了。
+- **失敗**：本文不合 `400 invalid`；清單上沒有這台 `404 server_not_found`；宿主拒絕（例如停用中重連、池裡還沒有這台）`409 refused`，`message` 是宿主的原因；稽核寫不進去或連不上宿主 `503 unavailable`。
+- **`process-model: single` 回 `409 unsupported`**：沒有宿主，連線在各自的行程裡。網頁不畫入口。角色閘照樣先擋。
+- **前台直接連宿主**：用監督行程給前台的 token，叫 `mcp/client` 的 `control`。宿主只收前台叫這個方法（對話行程、組合行程叫它回 `denied`、寫進監督行程的稽核），組合模式（宿主帶 `--mcp-composition-only`）也一樣。
+- **稽核先記再做**（`$NEXUS_AGENT_HOME/account-audit.jsonl`，跟帳號管理同一個檔，每一行帶 `at`）：每一次對一台的操作（查狀態也算，`GET` 逐台各一次）先記 `mcp_control`（`server`、`action`、`by`、`byLoginId`），寫不進去就不叫宿主、回 503；叫完再記 `mcp_control_result`，加上 `outcome`：`ok` 帶做完的 `connections`，`refused`、`unavailable` 帶 `message`。結果那一筆寫不進去只記伺服器日誌，回應照常。
 
 ## 嵌入方換票登入
 
@@ -2055,7 +2074,7 @@ nexus-agent serve --process-model single
   - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。宿主的取用最多等 5 秒，起得慢的 server 報 `still connecting after <ms>ms`；`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）才報，沒有自己的上限。
   - 一個前台報一次，對話行程不報；前台被監督行程重起時再報一次。thread 組裝時的 `[組裝] thread … 警告：` 兩種模式都照舊。
   - 宿主的連線不回收（[`host-mcp.md`](host-mcp.md)〈stdio〉的「池不回收」），所以這一次 `open` 會讓 stdio server 在起動時就起在宿主底下（連得上的也是），之後的對話共用它。
-  - **組合模式（`composition` 開著）改由組合行程代開**：宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的呼叫，所以前台不自己 `open`。
+  - **組合模式（`composition` 開著）改由組合行程代開**：宿主帶 `--mcp-composition-only`，`mcp/client` 的 `open`、`call` 只收組合行程的呼叫，所以前台不自己 `open`（前台只叫得到管理用的 `control`，見〈MCP 連線管理〉）。
     - 起動時：前台開始聽之後照樣組一次、排版同上，只是每一列的 `open` 經監督行程請一個組合行程向宿主 `open` 那一列的名字，等到 `ready` 或錯誤就放掉，結果原樣帶回前台（[#3814](https://github.com/DemianLi/nexus-agent/issues/3814)）。名字與原因句同組合模式關著時（宿主給的字）；一台 serve 只報一次，前台被重起時再報一次，對話行程與組合行程不報。
     - 還沒有組合行程可交時（預熱池是 0，或還在起），監督行程排著，等第一個組合行程起來才交；交出去的那個在回答之前就沒了，改交下一個。所以預熱池是 0 時，要等第一條對話開起來才報。不擋起動。
     - stdio 的列由宿主照表包守衛或沙箱起 server（[#3915](https://github.com/DemianLi/nexus-agent/issues/3915)），連不上時報的名字與原因句同組合模式關著時。宣告了 `sandbox` 的列，前台這一次組裝先用前台自己的沙箱包裝包一次（`assembly-root.ts` 的 `createMcpSandboxWrapper`）：包不起來的在前台就掉、不經組合行程，報的是前台包沙箱的那句，同組合模式關著時（`這台主機沒有沙箱，…`、`找不到可執行的 …`、`sandbox 的路徑不存在：…`、`sandbox 不能開這個路徑：…`）；包得起來的照樣只送名字，由宿主再包一次。
@@ -2637,7 +2656,7 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `.env` | 代理設定等環境變數 | **秘密**（可能有 key） |
 | `browser-session.json` | 瀏覽器登入的簽章密鑰 | **秘密** |
 | `accounts.json` | 帳號簿（帳號、角色、密碼雜湊、鎖定狀態；〈帳號密碼登入〉） | **秘密**（含密碼雜湊）；`nexus-account add` 建，serve 登入時也寫 |
-| `account-audit.jsonl` | 帳號登入、帳號管理與會話日誌下載的稽核紀錄 | 只追加；serve 起來就有（前台） |
+| `account-audit.jsonl` | 帳號登入、帳號管理、MCP 連線管理與會話日誌下載的稽核紀錄 | 只追加；serve 起來就有（前台） |
 | `config-hash-key.json` | 會話日誌 header 設定雜湊的鍵 | **秘密** |
 | `metrics-token` | 指標的 bearer token | **秘密**；打開指標才有，`tokenFile` 有設就在那個位置、不在 home |
 | `embed-credential-<id>` | 嵌入方 `<id>` 換票用的服務憑證 | **秘密**；`embed-login` 列了嵌入方才有，`credentialFile` 有設就在那個位置、不在 home |

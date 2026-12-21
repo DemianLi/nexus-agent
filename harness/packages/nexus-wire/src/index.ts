@@ -525,6 +525,22 @@ export {
   TURN_TIMEOUT_REASON,
 } from './harness-facts.js';
 export type {
+  McpAdminRouteError,
+  McpConnection,
+  McpConnectionStatus,
+  McpServerAction,
+  McpServerActionName,
+  McpServerList,
+  McpServerState,
+} from './mcp-admin.js';
+export {
+  MCP_CONNECTION_STATUSES,
+  MCP_SERVER_ACTIONS,
+  MCP_SERVERS_PATH,
+  McpConnectionSchema,
+  McpServerActionSchema,
+} from './mcp-admin.js';
+export type {
   TurnLabelCorrect,
   TurnLabelCorrectionResponse,
   TurnLabelRouteError,

@@ -41,6 +41,7 @@ import {
   EMBED_PATH_PREFIX,
   emptyConversation,
   isApprovalPending,
+  MCP_SERVERS_PATH,
   QUESTION_PENDING_KIND,
   reduceConversation,
   uniformDecisions,
@@ -52,6 +53,7 @@ import type { AiEntry, ConversationState, MuxSocket, WireClient } from '@nexus/w
 import { afterEach, describe, expect, it, onTestFailed, onTestFinished, vi } from 'vitest';
 import WebSocket from 'ws';
 
+import { ACCOUNT_AUDIT_FILE } from './accounts/account-audit.js';
 import { embedAuditLines, redeemEmbedCookie } from './embed/embed-redeem.fixture.js';
 import { EMBED_IDENTITIES_FILE } from './embed/identities.js';
 import { CREDENTIALS_FILE } from './credentials.js';
@@ -1783,6 +1785,149 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(toolCalls()).toBe(before + 1);
   }, 180_000);
 });
+
+describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
+  'per-thread：MCP 連線管理入口（組合模式）',
+  () => {
+    const toolTextOf = (state: ConversationState): string =>
+      JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'));
+
+    it('developer-admin 停用、啟用：同一個對話行程的工具藏起、放回；user、buyer-admin 被拒；每次都記稽核', async () => {
+      const NAME = 'mcp__notes__fetch_release_note';
+      const fixture = await startSessionHttp();
+      onTestFinished(() => fixture.close());
+      let calls = 0;
+      const model = await fakeEndpoint((_index, body) => {
+        if (!isMainCall(body)) return { content: '【輔助呼叫】' };
+        const last = body.messages.at(-1);
+        if (last?.role !== 'user' || !textOf(last).includes('叫工具')) return { content: '收工' };
+        calls += 1;
+        return {
+          tools: [
+            {
+              id: `call-admin-${String(calls)}`,
+              name: NAME,
+              args: { topic: `第${String(calls)}次` },
+            },
+          ],
+        };
+      }, true);
+      onTestFinished(() => model.close());
+      const row = [
+        '- insert:',
+        '    - id: mcp-notes',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify({
+          serverName: 'notes',
+          approval: { default: 'allow' },
+          connection: { transport: 'http', url: fixture.url },
+        })}`,
+        '',
+      ].join('\n');
+      const running = await start([], row, undefined, [], {
+        liveBaseUrl: model.baseURL,
+        composition: true,
+      });
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const url = await running.loginUrl(1);
+      const origin = new URL(url).origin;
+      const supervisor = running.child.pid!;
+      const [host] = childrenRunning(supervisor, 'nexus-host');
+      expect(readFileSync(`/proc/${String(host)}/cmdline`, 'utf8').split('\0')).toContain(
+        '--mcp-composition-only',
+      );
+      expect(await settled(supervisor, 'nexus-composition', WARM)).toHaveLength(WARM);
+
+      const cookie = await loginTo(url);
+      const client = createWireClient({ baseUrl: origin, fetch: fetchWithCookie(cookie) });
+      const admin = (cookieOf: string, body?: unknown): Promise<Response> =>
+        fetch(`${origin}${MCP_SERVERS_PATH}`, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: { cookie: cookieOf, 'content-type': 'application/json' },
+          ...(body !== undefined && { body: JSON.stringify(body) }),
+        });
+      let asked = 0;
+      const offered = async (thread: string): Promise<boolean> => {
+        asked += 1;
+        const prompt = `看看-${String(asked)}`;
+        await turn(client, thread, prompt);
+        const body = model.bodies.findLast(
+          (candidate) =>
+            isMainCall(candidate) && textOf(candidate.messages.at(-1)!).includes(prompt),
+        );
+        if (body === undefined) throw new Error(`模型沒收到「${prompt}」那一次`);
+        return JSON.stringify(body.tools ?? []).includes(NAME);
+      };
+
+      expect(toolTextOf(await turn(client, 'thread-admin', '叫工具'))).toContain('第1次｜');
+      const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
+      expect(conversations).toHaveLength(1 + WARM);
+
+      const listed = await admin(cookie);
+      expect(listed.status).toBe(200);
+      expect(await listed.json()).toEqual({
+        servers: [
+          {
+            name: 'notes',
+            connections: [expect.objectContaining({ status: 'connected' })],
+          },
+        ],
+      });
+
+      for (const role of ['user', 'buyer-admin'] as const) {
+        const other = await loginToServe(
+          { url: origin, home: running.home },
+          { fresh: true, as: { id: `mcp-${role}`, role } },
+        );
+        expect((await admin(other)).status).toBe(403);
+        expect((await admin(other, { server: 'notes', action: 'disable' })).status).toBe(403);
+      }
+
+      const disabled = await admin(cookie, { server: 'notes', action: 'disable' });
+      expect(disabled.status).toBe(200);
+      expect(await disabled.json()).toEqual({
+        name: 'notes',
+        connections: [expect.objectContaining({ status: 'disabled' })],
+      });
+      await expect.poll(() => offered('thread-admin'), { timeout: 30_000 }).toBe(false);
+
+      const enabled = await admin(cookie, { server: 'notes', action: 'enable' });
+      expect(enabled.status).toBe(200);
+      await expect.poll(() => offered('thread-admin'), { timeout: 30_000 }).toBe(true);
+      expect(toolTextOf(await turn(client, 'thread-admin', '叫工具'))).toContain('第2次｜');
+      expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
+
+      const audit = (await readFile(join(running.home, ACCOUNT_AUDIT_FILE), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((entry) => String(entry.event).startsWith('mcp_control'));
+      const done = (action: string) =>
+        audit
+          .filter((entry) => entry.action === action)
+          .map(({ event, outcome }) => ({ event, outcome }));
+      expect(done('disable')).toEqual([
+        { event: 'mcp_control', outcome: undefined },
+        { event: 'mcp_control_result', outcome: 'ok' },
+      ]);
+      expect(done('enable')).toEqual([
+        { event: 'mcp_control', outcome: undefined },
+        { event: 'mcp_control_result', outcome: 'ok' },
+      ]);
+      expect(audit).toContainEqual(
+        expect.objectContaining({
+          event: 'mcp_control',
+          server: 'notes',
+          action: 'disable',
+          at: expect.any(String),
+        }),
+      );
+      expect(audit.every((entry) => entry.by === 'serve-test')).toBe(true);
+    }, 180_000);
+  },
+);
 
 /**
  * native 下對話只從日誌推（[#2360](https://github.com/DemianLi/nexus-agent/issues/2360)），per-thread 那一半：single 的在 `native-log-restore.test.ts`。
