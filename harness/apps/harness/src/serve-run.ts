@@ -2578,7 +2578,6 @@ async function startServer(
           warn,
         });
       }
-      // MCP 連線管理（#3608）：前台自己連宿主叫 `mcp/client` 的 `control`；`single` 沒有宿主，路由回 unsupported。
       mcpAdminHost =
         front === undefined
           ? undefined

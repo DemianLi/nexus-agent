@@ -20,7 +20,7 @@ const McpAdminPanel = lazy(() =>
 
 /**
  * 這個登入能不能管 MCP 連線。**由 serve 決定**：`HEAD` 回 204（developer-admin，且有宿主）才是 `true`；
- * 其他角色 403、`single` 409。這一下不碰宿主、不記稽核。讀到之前、讀不到都是 `false`。
+ * 讀到之前、讀不到都是 `false`。
  */
 export function useMcpAdminAccess(fetch?: Fetch): boolean {
   const [allowed, setAllowed] = useState(false);
@@ -31,8 +31,7 @@ export function useMcpAdminAccess(fetch?: Fetch): boolean {
 }
 
 /**
- * 頂列的 MCP 連線鈕（帳號管理鈕左邊，圖示鈕），按下去開對話框。只在 {@link useMcpAdminAccess} 是 `true` 時掛。
- * 對話框每次打開都重讀每台的狀態，關掉就整個卸載。
+ * 頂列的 MCP 連線鈕，按下去開對話框。只在 {@link useMcpAdminAccess} 是 `true` 時掛。
  */
 export function McpAdminEntry({
   className,

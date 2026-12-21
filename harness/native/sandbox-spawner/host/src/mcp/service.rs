@@ -134,7 +134,6 @@ struct Request {
     phase: CallPhase,
 }
 
-/// 一次 `control`：橋回之前 `result` 是 `None`。
 struct Control {
     bridge: u64,
     result: Option<Result<String, String>>,

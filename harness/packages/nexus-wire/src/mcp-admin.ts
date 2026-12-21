@@ -1,9 +1,5 @@
 /**
- * MCP 連線管理（[#3608](https://github.com/DemianLi/nexus-agent/issues/3608)）：管理者看每台 MCP server 在宿主連線池裡的狀態、重連、停用、啟用。
- * server 在前台回答（`harness` 的 `mcp-admin/mcp-admin-routes.ts`），web 只透過這裡拿。只給 `developer-admin`。
- *
- * - **路徑在 `/admin/` 底下**：連線是整台主機共用的，不屬於任何一條 thread；稽核檔與帳號簿只在前台。
- * - **本文用嚴格的 zod 宣告解析**：多一格、少一格、型別不對都整顆不收。
+ * MCP 連線管理：管理者看每台 MCP server 在宿主連線池裡的狀態、重連、停用、啟用。只給 `developer-admin`。
  *
  * @module
  */
@@ -21,11 +17,8 @@ export const MCP_SERVER_ACTIONS = ['reconnect', 'disable', 'enable'] as const;
 
 export type McpServerActionName = (typeof MCP_SERVER_ACTIONS)[number];
 
-/** `serverName` 的規則（同 `@nexus/plugin-mcp`）：1 到 32 個 `[A-Za-z0-9_-]`。 */
-const ServerNameSchema = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/u);
-
 export const McpServerActionSchema = z
-  .strictObject({ server: ServerNameSchema, action: z.enum(MCP_SERVER_ACTIONS) })
+  .strictObject({ server: z.string().min(1), action: z.enum(MCP_SERVER_ACTIONS) })
   .readonly();
 
 export type McpServerAction = z.infer<typeof McpServerActionSchema>;
@@ -54,7 +47,7 @@ export const McpConnectionSchema = z
 /** 池裡的一份連線：同一台 server 可以有好幾份（設定不同，例如換過憑證）。 */
 export type McpConnection = z.infer<typeof McpConnectionSchema>;
 
-/** 一台 server：`connections` 是空的，表示池裡還沒有它（還沒有對話用過）。 */
+/** 一台 server：`connections` 是空的，表示池裡還沒有它。 */
 export interface McpServerState {
   readonly name: string;
   readonly connections: readonly McpConnection[];

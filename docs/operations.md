@@ -1087,7 +1087,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 | 方法與路徑 | 本文 | 做什麼 |
 | --- | --- | --- |
 | `HEAD /admin/mcp-servers` | 無 | 這個登入用不用得了：`204`。不碰宿主、不記稽核；網頁拿它決定畫不畫入口 |
-| `GET /admin/mcp-servers` | 無 | 清單上沒停用的每一列 MCP（照 `serverName`、清單順序）逐台向宿主查狀態，回 `{ servers: [{ name, connections: [{ label, status, attempt, maxAttempts }] }] }`。池裡還沒有的（還沒有對話用過）`connections` 是空的 |
+| `GET /admin/mcp-servers` | 無 | 清單上沒停用的每一列 MCP（照 `serverName`、清單順序）逐台向宿主查狀態，回 `{ servers: [{ name, connections: [{ label, status, attempt, maxAttempts }] }] }`。池裡還沒有的 `connections` 是空的：還沒有人 `open` 過，或寫了 `failOnStartupError` 的列第一次連不上、池裡不留 |
 | `POST /admin/mcp-servers` | `{ server, action }`，`action` 是 `reconnect`、`disable`、`enable` | 對池裡叫這個名字的每一份做，回做完之後的 `{ name, connections }` |
 
 - `status` 是 `connecting`、`reconnecting`（這兩個帶第幾次 `attempt`）、`connected`、`gave-up`、`unclosed`、`disabled`。各動作做什麼、什麼時候回錯，見 [`host-mcp.md`](host-mcp.md)〈連線池〉。停用只在記憶體裡：宿主重起就沒了。

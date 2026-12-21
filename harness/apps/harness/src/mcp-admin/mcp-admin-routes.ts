@@ -1,25 +1,3 @@
-/**
- * 前台的 MCP 連線管理路由（[#3608](https://github.com/DemianLi/nexus-agent/issues/3608)）：`GET MCP_SERVERS_PATH` 列每台在宿主連線池裡的狀態，
- * `POST` 對一台重連、停用、啟用（宿主的池操作，`docs/host-mcp.md`〈連線池〉）。開著的對話不用重開：宿主把藏起、放回推給掛著的綁定。
- *
- * ## 誰能做什麼
- *
- * 只給 `developer-admin`（`route-roles.ts`）：連線是整台主機共用的，一般使用者或買方管理員按了會影響別人。
- * `process-model: single` 沒有宿主，回 `unsupported`（角色閘照樣先擋）。
- *
- * ## 列哪幾台
- *
- * 清單上沒停用的 `@nexus/plugin-mcp` 列，照 `serverName`（{@link mcpServerNames}），跟啟動器寫給宿主的 `servers` 表同一個來源。
- * 池裡還沒有的（還沒有對話用過）`connections` 是空的。
- *
- * ## 稽核
- *
- * 每一次對一台的操作（查狀態也算）**先記再做**（記進 `account-audit.jsonl`）：記不進去就不叫宿主、回 503。叫完再記一筆結果。
- `HEAD` 只回這個登入用不用得了入口（204），不叫宿主、不記：web 拿它決定畫不畫入口鈕。
- *
- * @module
- */
-
 import { MCP_SERVERS_PATH, McpServerActionSchema } from '@nexus/wire';
 import type { McpAdminRouteError, McpServerList, McpServerState } from '@nexus/wire';
 
@@ -55,7 +33,6 @@ export function isMcpAdminPath(pathname: string): boolean {
   return pathname === MCP_SERVERS_PATH;
 }
 
-/** 清單上沒停用的 MCP 列的 `serverName`，照清單順序，同名的只留第一個（同 `host-mcp-servers.ts`）。 */
 export function mcpServerNames(
   loaded: Pick<LoadedPluginConfig, 'plugins' | 'rows'>,
 ): readonly string[] {
@@ -73,7 +50,6 @@ function routeError(status: number, body: McpAdminRouteError): Response {
   return json(status, body);
 }
 
-/** 一次控制失敗時回什麼。 */
 class Failed {
   constructor(readonly response: Response) {}
 }
@@ -91,7 +67,6 @@ export function createMcpAdminRoutes(options: McpAdminRoutesOptions): McpAdminRo
     }
   }
 
-  /** 先記、叫宿主、再記結果。 */
   async function control(
     host: McpAdminHost,
     actor: AccountPrincipal,

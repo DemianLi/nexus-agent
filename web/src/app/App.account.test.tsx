@@ -193,7 +193,6 @@ describe('頂列的登出鈕', () => {
 });
 
 describe('頂列的帳號管理鈕與 MCP 連線鈕', () => {
-  /** 帳號清單回 `accounts`，MCP 的 `HEAD` 回 `mcp`（204 是 developer-admin）。 */
   const answer =
     (accounts: number, mcp = 403) =>
     async (input: RequestInfo | URL, _init?: RequestInit) =>

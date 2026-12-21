@@ -1793,10 +1793,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
   }, 180_000);
 });
 
-/**
- * MCP 連線管理入口（[#3608](https://github.com/DemianLi/nexus-agent/issues/3608)）：組合模式（出貨的樣子，宿主帶 `--mcp-composition-only`），
- * 真的對話行程接真的宿主，developer-admin 經前台的 `MCP_SERVERS_PATH` 停用、啟用，開著的 thread 不重開，工具從模型請求裡藏起、放回。
- */
 describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
   'per-thread：MCP 連線管理入口（組合模式）',
   () => {

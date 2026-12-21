@@ -433,7 +433,6 @@ async fn watch_visibility(
 }
 
 /// 對叫 `server` 的每一份做 `action`，回做完之後的狀態。任一份拒絕就整次回錯（其餘照做）。
-/// 池裡還沒有這個名字（還沒有人 `open` 過）：查狀態回空陣列，其餘回錯。
 fn control(pool: &Pool<Http>, server: &str, action: Action) -> Result<String, String> {
     let targets: Vec<_> = pool
         .connections()

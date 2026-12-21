@@ -16,14 +16,12 @@ type Loaded =
   | { readonly kind: 'ready'; readonly list: McpServerList }
   | { readonly kind: 'failed'; readonly text: string };
 
-/** 宿主的原因（`refused`、`unavailable` 帶的 `message`）比通用的那句具體，有就用它。 */
 function failureText(failure: McpAdminFailure, message: string | undefined): string {
   return (failure === 'refused' || failure === 'unavailable') && message !== undefined
     ? message
     : FAILURE_TEXT[failure];
 }
 
-/** 這台能做的動作：池裡還沒有它就沒有；全部停用了只能啟用；其他是重連與停用。 */
 function actionsOf(server: McpServerState): readonly McpServerActionName[] {
   if (server.connections.length === 0) return [];
   return server.connections.every((connection) => connection.status === 'disabled')

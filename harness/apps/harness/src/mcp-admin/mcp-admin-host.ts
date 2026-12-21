@@ -1,9 +1,5 @@
 /**
- * 前台對宿主的 MCP 連線控制（[#3608](https://github.com/DemianLi/nexus-agent/issues/3608)）：叫宿主 `mcp/client` 的 `control`。
- * 宿主只放行前台這個角色（`docs/host-mcp.md`〈連線池〉），所以用前台自己的宿主連線，不經監督行程或組合行程。
- *
- * - 第一次叫才連，之後留著這條連線；斷了由連線自己重連。
- * - token 在監督行程的 `hello` 裡給，叫的當下才讀：還沒拿到就回 `unavailable`。
+ * 宿主 `mcp/client` 的 `control` 只放行前台這個角色（`docs/host-mcp.md`〈插件與服務〉），所以用前台自己的宿主連線，不經監督行程或組合行程。
  *
  * @module
  */

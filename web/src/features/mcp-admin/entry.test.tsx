@@ -24,7 +24,6 @@ interface Call {
   readonly body: unknown;
 }
 
-/** 一台假的前台：`head` 是 `HEAD` 回的狀態碼（204 是 developer-admin）。 */
 function fakeServe(
   options: {
     head?: number;

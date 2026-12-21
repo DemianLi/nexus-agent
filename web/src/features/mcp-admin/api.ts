@@ -83,7 +83,6 @@ function readList(body: unknown): McpServerList | undefined {
   return servers.every((state) => state !== undefined) ? { servers } : undefined;
 }
 
-/** 這個登入用不用得了 MCP 連線管理：`HEAD`，不碰宿主、不記稽核。 */
 export async function canManageMcp(fetch: Fetch = globalThis.fetch): Promise<boolean> {
   return (await send(fetch, 'HEAD'))?.status === 204;
 }
@@ -97,7 +96,6 @@ export async function listMcpServers(
   return value === undefined ? { kind: 'failed', failure: 'failed' } : { kind: 'ok', value };
 }
 
-/** 做完的狀態不讀：面板做完一律重讀清單。 */
 export async function controlMcpServer(
   server: string,
   action: McpServerActionName,

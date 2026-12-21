@@ -222,22 +222,24 @@ describe('MCP 管理路由的操作', () => {
   });
 
   it('不在清單上的名字 404，不叫宿主', async () => {
-    const { call, calls, audits } = setup();
-    const response = await call('dev', {
-      method: 'POST',
-      body: { server: 'ghost', action: 'disable' },
-    });
-    expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: 'server_not_found' });
-    expect(calls.host).toEqual([]);
-    expect(audits).toEqual([]);
+    for (const server of ['ghost', 'bad name', 'x'.repeat(40)]) {
+      const { call, calls, audits } = setup();
+      const response = await call('dev', {
+        method: 'POST',
+        body: { server, action: 'disable' },
+      });
+      expect(response.status, server).toBe(404);
+      expect(await response.json()).toEqual({ error: 'server_not_found' });
+      expect(calls.host).toEqual([]);
+      expect(audits).toEqual([]);
+    }
   });
 
   it('本文不合宣告或讀不了 400，不叫宿主', async () => {
     for (const body of [
       { server: 'docs', action: 'status' },
       { server: 'docs', action: 'disable', extra: 1 },
-      { server: 'bad name', action: 'disable' },
+      { server: '', action: 'disable' },
       { action: 'disable' },
     ]) {
       const { call, calls } = setup();

@@ -1961,7 +1961,6 @@ mod calls {
             result_of(&mut stream, 3);
         }
 
-        /// 掛著 `mcp`、沒帶 `--mcp-composition-only` 的宿主，表上本測試行程的角色是 `role`。
         fn host_as(tag: &str, role: Role) -> (HostProc, PathBuf) {
             let dir = temp_dir("nhost", tag);
             let plugins = dir.join("host-plugins.json");
@@ -1973,7 +1972,6 @@ mod calls {
             (host, socket)
         }
 
-        /// 一次 `control`（單次，不送塊）的結果。
         fn control(
             stream: &mut UnixStream,
             id: u64,

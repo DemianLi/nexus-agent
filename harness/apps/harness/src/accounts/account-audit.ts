@@ -72,8 +72,7 @@ export type AccountAuditRecord =
   | McpControlRecord;
 
 /**
- * MCP 連線管理（#3608）：每一次先記 `mcp_control`（誰要對哪台做什麼），記進去了才叫宿主；叫完再記 `mcp_control_result`（結果）。
- * 查狀態（`status`）也記。`by`、`byLoginId` 同 {@link AccountChangeActor}。
+ * MCP 連線管理：`mcp_control`（誰要對哪台做什麼）與 `mcp_control_result`（結果）。`by`、`byLoginId` 同 {@link AccountChangeActor}。
  */
 export type McpControlRecord =
   | ({ readonly event: 'mcp_control' } & McpControlTarget)

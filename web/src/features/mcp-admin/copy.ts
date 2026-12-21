@@ -27,7 +27,6 @@ const STATUS_LABEL: Readonly<Record<McpConnectionStatus, string>> = {
   disabled: '已停用',
 };
 
-/** 一份連線的狀態字；連線中、重連中帶第幾次。 */
 export function statusText(connection: McpConnection): string {
   const label = STATUS_LABEL[connection.status];
   return connection.attempt === null
