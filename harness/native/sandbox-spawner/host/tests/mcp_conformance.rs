@@ -1,5 +1,5 @@
 //! 宿主的 MCP 對官方 server 的符合性：真的起 `harness/packages/nexus-plugin-mcp/src/conformance-server.ts`（node 行程，
-//! 對手的種類見該檔檔頭），經宿主的橋連上去，斷言 **server 那一側收到的東西**：握手走哪一條、封套鍵、標頭、分頁、取消。
+//! 對手的種類見該檔檔頭），經宿主的橋連上去，斷言 **server 那一側收到的東西**：握手走哪一條、封套鍵、標頭、分頁、取消，與官方 2.x 的兩個錯誤碼（-32022、-32021）宿主怎麼接。
 //! 手寫的假 server（`tests/common/fake_mcp.rs`）不檢查這些，綠的測試證明不了宿主照規格送。
 //!
 //! 全部標 `#[ignore]`：要 node 與 `pnpm install` 過的相依，CI 在 `./.github/actions/setup` 之後另跑一步帶 `--ignored`
@@ -504,6 +504,97 @@ fn 舊協定_server_回_2025_06_18_分頁走完() {
         "第二頁帶上一頁給的 cursor"
     );
     assert_legacy(&node, "2025-06-18");
+}
+
+/// 連不上時要拿到原因：設 `failOnStartupError`，`Opened` 才回 `Err`（不設時照樣回 `Ok`、原因在 `warning`）。
+fn open_failing(bridge: &Bridge, node: &Node) -> String {
+    let mut config = node.config.clone();
+    config["failOnStartupError"] = json!(true);
+    let server = Server::parse(&config).expect("設定");
+    bridge.send(Command::Open {
+        open: 1,
+        server: Box::new(server),
+        elicitation: false,
+    });
+    let outcome = wait_for(bridge, |o| matches!(o, Outcome::Opened { open: 1, .. }));
+    let Outcome::Opened { result, .. } = outcome else {
+        unreachable!()
+    };
+    result.expect_err("連不上")
+}
+
+/// server 回錯的那一則 `server/discover`：HTTP 狀態與回應的 JSON-RPC 錯誤。
+fn discover_rejected(node: &Node) -> Value {
+    node.wait_event(5, |e| e["event"] == "discover-rejected")
+}
+
+#[test]
+#[ignore = "要 node 與裝好的相依，CI 另一步帶 --ignored 跑"]
+fn 新協定_server_回_32022_宿主照它支援的版本重試後連上() {
+    let node = Node::start_http("modern-version-retry");
+    let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+    assert_eq!(exercise(&node, &bridge), OFFICIAL_TOOLS);
+    let rejected = discover_rejected(&node);
+    let ctx = node.dump();
+    assert_eq!(rejected["status"], 400, "{ctx}");
+    assert_eq!(rejected["body"]["error"]["code"], -32022, "{ctx}");
+    assert_eq!(
+        rejected["body"]["error"]["data"]["supported"],
+        json!(["2026-07-28"]),
+        "{ctx}"
+    );
+    let discovers = node
+        .methods()
+        .iter()
+        .filter(|m| *m == "server/discover")
+        .count();
+    assert_eq!(discovers, 2, "被拒之後再 discover 一次：{ctx}");
+    assert_modern(&node);
+}
+
+#[test]
+#[ignore = "要 node 與裝好的相依，CI 另一步帶 --ignored 跑"]
+fn 新協定_server_在_discover_回_32021_宿主不退回舊協定() {
+    let node = Node::start_http("modern-discover-capability");
+    let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+    let error = open_failing(&bridge, &node);
+    let rejected = discover_rejected(&node);
+    assert_eq!(rejected["body"]["error"]["code"], -32021, "{}", node.dump());
+    assert!(error.contains("-32021"), "{error}");
+    // 否定斷言：退回舊協定的 `initialize` 若晚一點才送，馬上斷言會空過，多等一下再看。
+    std::thread::sleep(Duration::from_secs(1));
+    let methods = node.methods();
+    assert!(
+        methods.iter().all(|m| m == "server/discover"),
+        "-32021 是新協定的拒絕，不退回 initialize：{methods:?}"
+    );
+}
+
+#[test]
+#[ignore = "要 node 與裝好的相依，CI 另一步帶 --ignored 跑"]
+fn 新協定_tools_call_回_32021_錯誤看得出原因() {
+    let node = Node::start_http("modern-ask");
+    let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+    assert!(open(&bridge, &node).contains(&"ask".to_string()));
+    send(
+        &bridge,
+        40,
+        "tools/call",
+        json!({ "name": "ask", "arguments": {} }),
+    );
+    let error = done(&bridge, 40).expect_err("server 拒絕這一輪");
+    assert!(error.contains("-32021"), "{error}");
+    assert!(error.contains("capabilit"), "{error}");
+    let call = node
+        .messages()
+        .into_iter()
+        .find(|(_, m)| m["method"] == "tools/call")
+        .map(|(_, m)| m)
+        .expect("server 收到 tools/call");
+    assert!(
+        call["params"]["_meta"][CAPABILITIES_KEY]["elicitation"].is_null(),
+        "這一列沒開反問，呼叫不宣告 elicitation：{call}"
+    );
 }
 
 /// 對 `hang` 發一次呼叫，等 server 開始處理，再取消。
