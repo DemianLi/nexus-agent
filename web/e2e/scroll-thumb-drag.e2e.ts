@@ -75,20 +75,36 @@ async function pressThumb(page: Page): Promise<{ x: number; y: number; endY: num
 }
 
 describe('串流中拖捲軸 thumb（#4292）', () => {
-  test(`拖 ${String(STEPS)} 步、每步停 ${String(PAUSE_MS)}ms：第二步起每一步都往上捲`, async () => {
+  test(`拖 ${String(STEPS)} 步、每步停 ${String(PAUSE_MS)}ms：按住期間捲動範圍不變，拖曳不卡住`, async () => {
     const page = await streaming();
     const { x, y, endY } = await pressThumb(page);
     const start = await top(page);
+    const held = await height(page);
     const tops: number[] = [];
+    const heights: number[] = [];
     for (let i = 1; i <= STEPS; i += 1) {
       await page.mouse.move(x, y + ((endY - y) * i) / STEPS);
       await page.waitForTimeout(PAUSE_MS);
       tops.push(await top(page));
+      heights.push(await height(page));
     }
     await page.mouse.up();
-    // 第一步不算：按下前最後一幀之後範圍或位置又變了的話（內容又長、或貼底接著捲到底），Chrome 丟掉這一次移動（`use-thumb-drag-hold.ts` 檔頭）。
-    const stalled = tops.filter((at, i) => i > 0 && at >= tops[i - 1]!).length;
-    expect(stalled, `起點 ${String(start)}，每步之後 ${tops.join(',')}`).toBe(0);
+    const trace = `起點 ${String(start)}，每步之後 ${tops.join(',')}；範圍 ${String(held)}，每步之後 ${heights.join(',')}`;
+
+    // 機制：按住時範圍一變，Chrome 就丟掉下一次移動（`use-thumb-drag-hold.ts` 檔頭）。
+    expect
+      .soft(
+        heights.filter((at) => at !== held),
+        `機制層：${trace}`,
+      )
+      .toEqual([]);
+
+    // 使用者看得到的：停一下之後不會再也拖不動。按下前範圍剛變過時 Chrome 仍可能丟掉一步，丟了下一步就要接上。
+    const moved = tops.map((at, i) => at < (i === 0 ? start : tops[i - 1]!));
+    const stuck = moved.filter((ok, i) => !ok && (i === STEPS - 1 || !moved[i + 1])).length;
+    expect.soft(stuck, `使用者層：${trace}`).toBe(0);
+
+    await expect.poll(() => height(page), { timeout: 5_000 }).toBeGreaterThan(held);
   });
 
   // 按住時內容夾在當下的高度（`use-thumb-drag-hold.ts`），放開沒解開的話新內容就一直看不到。
