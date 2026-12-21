@@ -2703,11 +2703,14 @@ async function startServer(
   );
   disclose(formatGoalDriverDisclosure(invocation.goalDriver, goalRoundCap, 'serve', hasGoals));
   // 上限講出來：一律印數字（出廠就有值），管理者從這一行分得出出廠值和自己改過的值。
-  disclose(
-    `thread 上限：${String(threadCapacity.maxThreads)}（到了拒收新 thread，${
-      idleEvictMs === undefined ? '要重啟 serve 才釋放' : '閒置的 thread 被撤掉才釋放名額'
-    }）`,
-  );
+  // per-thread 的前台不印：`maxThreads` 只管 single，那裡的名額由監督行程講。
+  if (options.front === undefined) {
+    disclose(
+      `thread 上限：${String(threadCapacity.maxThreads)}（到了拒收新 thread，${
+        idleEvictMs === undefined ? '要重啟 serve 才釋放' : '閒置的 thread 被撤掉才釋放名額'
+      }）`,
+    );
+  }
   // 轉碼併發講出來：讀的是附件儲存手上那一份限流器，不是設定值。
   disclose(`圖片轉碼併發：${String(attachmentStore.compression.concurrency)} 張（超過的排隊）`);
   // 一輪的時鐘講出來：出廠就有值，關掉那一列是管理者明著拿掉的，兩種都印。
