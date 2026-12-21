@@ -26,13 +26,15 @@ import { installServeProcessLifecycle } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import type { ServeProcess } from './serve-run.js';
 import {
-  FRONT_UNDER_TEST,
   PROCESS_MODEL_UNDER_TEST,
   startServeUnderTest,
   SERVE_TEST_TIMEOUT_MS,
 } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+
+/** 這一輪起的是 per-thread 的前台：只有 Linux；macOS 的 per-thread 走單一組合行程（`resolveProcessModel` 的 `composition`），沒有前台。 */
+const FRONT_UNDER_TEST = PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.platform === 'linux';
 
 const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
