@@ -164,15 +164,10 @@ async function warmReady(home: string): Promise<void> {
   );
 }
 
-/**
- * 客戶端拿到回覆、跟 serve 寫進日誌的那幾行是兩條路，後者可能晚到（per-thread 下要經子行程的輸出管線才進 `lines`）：
- * 讀日誌的斷言等到對得上再往下，最多等 10 秒。
- */
 async function untilLogged(check: () => void): Promise<void> {
   await vi.waitFor(check, { timeout: 10_000, interval: 50 });
 }
 
-/** `from` 之後進來的日誌。啟動那幾行列了每一列 plugin 的 id，只看某一步之後的要從那一步記下的位置切。 */
 function logSince(lines: readonly string[], from: number): string {
   return lines.slice(from).join('\n');
 }
