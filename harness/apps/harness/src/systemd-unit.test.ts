@@ -19,6 +19,7 @@ import { parseServeArgs } from './serve-run.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const operationsDoc = join(here, '../../../../docs/operations.md');
 const supervisorArgs = join(here, '../../../native/sandbox-spawner/src/supervisor/args.rs');
+const supervisorMod = join(here, '../../../native/sandbox-spawner/src/supervisor/mod.rs');
 
 /** 監督行程 `args.rs` 的預設寬限（毫秒）。讀不到就丟錯，不回預設值，免得正規式失效時拿舊數字比過。 */
 function supervisorDefaultMs(name: string): number {
@@ -28,6 +29,14 @@ function supervisorDefaultMs(name: string): number {
   ).exec(readFileSync(supervisorArgs, 'utf8'));
   if (match?.[1] === undefined) throw new Error(`args.rs 找不到 ${name}`);
   return Number(match[1].replaceAll('_', ''));
+}
+
+function supervisorLadderLength(name: string): number {
+  const match = new RegExp(`const ${name}: \\[ShutdownStage; (\\d+)\\]`, 'u').exec(
+    readFileSync(supervisorMod, 'utf8'),
+  );
+  if (match?.[1] === undefined) throw new Error(`mod.rs 找不到 ${name}`);
+  return Number(match[1]);
 }
 
 type Unit = Record<string, Record<string, string[]>>;
@@ -90,14 +99,16 @@ describe('operations.md 的 systemd 單元檔範本', () => {
     expect(seconds * 1000).toBeGreaterThan(PROCESS_SHUTDOWN_TIMEOUT_MS);
   });
 
-  it('TimeoutStopSec 大於 per-thread 監督行程成對時照預設旗標的最壞停機', () => {
-    const pairedShutdownLadders = ['葉子', '組合行程', '宿主', '前台'];
-    const worstMs =
-      supervisorDefaultMs('DEFAULT_ADMISSION_TIMEOUT') +
-      pairedShutdownLadders.length *
-        (supervisorDefaultMs('DEFAULT_EOF_GRACE') + supervisorDefaultMs('DEFAULT_TERM_GRACE'));
-    expect(Number(one(unit, 'Service', 'TimeoutStopSec')) * 1000).toBeGreaterThan(worstMs);
-  });
+  it.each(['SHUTDOWN_LADDER', 'PAIRED_SHUTDOWN_LADDER'])(
+    'TimeoutStopSec 大於 per-thread 監督行程照 %s 與預設旗標的最壞停機',
+    (ladder) => {
+      const worstMs =
+        supervisorDefaultMs('DEFAULT_ADMISSION_TIMEOUT') +
+        supervisorLadderLength(ladder) *
+          (supervisorDefaultMs('DEFAULT_EOF_GRACE') + supervisorDefaultMs('DEFAULT_TERM_GRACE'));
+      expect(Number(one(unit, 'Service', 'TimeoutStopSec')) * 1000).toBeGreaterThan(worstMs);
+    },
+  );
 
   it('KillMode 是 mixed：SIGTERM 只給主行程，監督行程照自己的順序收', () => {
     // 預設的 control-group 會對 cgroup 裡每個行程同時送 SIGTERM，繞過監督行程的停機順序。

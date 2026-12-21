@@ -72,6 +72,7 @@ import {
   mainOnly,
 } from './log-derived-history.fixture.js';
 import type { Body, FakeEndpoint, Reply, WireMessage } from './log-derived-history.fixture.js';
+import { freePort } from './free-port.fixture.js';
 import { FrontForwarder } from './front-forward.js';
 import { SLOW_QUERY, SLOW_QUERY_MS } from './mcp-fixture-server.js';
 import { HARNESS_HOME_ENV, harnessSessionsDir } from './harness-home.js';
@@ -132,19 +133,6 @@ afterEach(async () => {
     }
   }
 });
-
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      server.close(() =>
-        resolve(typeof address === 'object' && address !== null ? address.port : 0),
-      );
-    });
-  });
-}
 
 /** {@link start} 的其餘選項。 */
 interface StartOptions {
