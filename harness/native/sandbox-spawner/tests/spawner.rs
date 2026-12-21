@@ -2000,7 +2000,7 @@ fn flock_mode_leaves_the_lock_with_the_caller() {
     let other = std::fs::File::create(&path).unwrap();
     assert_eq!(flock_on(Some(&other)).status.code(), Some(10));
 
-    // 別的測試執行緒 fork 出的子行程在 exec 之前也握著 held 的副本，只關自己的 fd 不放鎖。
+    // 別的測試執行緒 fork 出、還沒 exec 的子行程也會握著 held 的副本；這裡自己 fork 一個，只關自己的 fd 就放不掉鎖。
     let copy = ForkedCopy::new();
     assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_UN) }, 0);
     drop(held);
