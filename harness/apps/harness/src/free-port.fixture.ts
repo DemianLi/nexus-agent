@@ -1,7 +1,7 @@
 import { createServer } from 'node:net';
 
 export const PORTS_PER_WORKER = 512;
-// 整段 20000–32767 在作業系統臨時 port 範圍之下（Linux 預設 32768–60999，macOS 與 Windows 49152–65535），
+// 整段 20000–32767 在作業系統臨時 port 範圍之下（Linux 預設 32768–60999，macOS 49152–65535），
 // `listen(0)` 與對外連線都不會取到這段的號碼。
 const FIRST_PORT = 20_000;
 const LINUX_EPHEMERAL_FIRST = 32_768;
