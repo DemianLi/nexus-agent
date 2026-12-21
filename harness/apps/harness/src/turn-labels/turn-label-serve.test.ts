@@ -116,7 +116,6 @@ async function until(condition: () => boolean | Promise<boolean>, what: string):
   }
 }
 
-/** serve 一面寫一面被輪詢：最後一段沒有換行結尾，就是還沒寫完的行，不算進來。 */
 async function threadLogs(home: string): Promise<string[][]> {
   const files = await readdir(home, { recursive: true }).catch(() => [] as string[]);
   const logs: string[][] = [];
