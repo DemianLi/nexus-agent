@@ -3602,6 +3602,28 @@ mod tests {
         assert!(supervisor.compositions[1].proc.stop.is_some());
     }
 
+    /// 停機之前就在連帶收的組合行程（`peer`、沒有死因）：停機不再開始收它，也不替它記 `shutdown`。
+    #[test]
+    fn shutdown_leaves_the_cause_of_a_composition_already_collected() {
+        let (mut supervisor, ..) = with_a_pair(
+            "ladder-collected",
+            PairState::Starting {
+                since: Instant::now(),
+            },
+        );
+        supervisor.conversations.clear();
+        let earlier = Instant::now();
+        supervisor.compositions[0].collect(earlier, supervisor.args.eof_grace);
+        supervisor.begin_shutdown(0);
+        assert!(supervisor.advance_shutdown(Instant::now()).is_none());
+        let composition = &supervisor.compositions[0];
+        assert!(composition.peer && composition.cause.is_none());
+        assert_eq!(
+            composition.proc.stop,
+            Some((Step::Eof, Some(earlier + supervisor.args.eof_grace)))
+        );
+    }
+
     #[test]
     fn an_unpaired_shutdown_walks_the_unpaired_ladder() {
         let dir = temp("ladder-unpaired");
