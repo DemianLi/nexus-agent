@@ -1849,7 +1849,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(readFileSync(`/proc/${String(host)}/cmdline`, 'utf8').split('\0')).toContain(
         '--mcp-composition-only',
       );
-      expect(await settled(supervisor, 'nexus-composition', 1 + WARM)).toHaveLength(1 + WARM);
+      expect(await settled(supervisor, 'nexus-composition', WARM)).toHaveLength(WARM);
 
       const cookie = await loginTo(url);
       const client = createWireClient({ baseUrl: origin, fetch: fetchWithCookie(cookie) });
@@ -1873,7 +1873,8 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       };
 
       expect(toolTextOf(await turn(client, 'thread-admin', '叫工具'))).toContain('第1次｜');
-      const conversations = childrenRunning(supervisor, 'conversation-process');
+      const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
+      expect(conversations).toHaveLength(1 + WARM);
 
       const listed = await admin(cookie);
       expect(listed.status).toBe(200);
