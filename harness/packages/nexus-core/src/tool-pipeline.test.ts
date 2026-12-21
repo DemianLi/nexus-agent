@@ -366,7 +366,7 @@ describe('tools/execute 的生產者', () => {
     const failure = wrap(requestFor(), handler);
     await expect(failure).rejects.toBeInstanceOf(TypeError);
     await expect(failure).rejects.toThrow(
-      'tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來（偏離 2）',
+      new TypeError('tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來'),
     );
     expect(handler).not.toHaveBeenCalled();
   });
@@ -387,7 +387,7 @@ describe('tools/execute 的生產者', () => {
     const handler = vi.fn(async () => 'x');
     const failure = wrap(requestFor(), handler);
     await expect(failure).rejects.toThrow(
-      'tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來（偏離 2）',
+      new TypeError('tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來'),
     );
     expect(order).toEqual(['外層', '內層']);
     expect(handler).not.toHaveBeenCalled();
@@ -406,7 +406,9 @@ describe('tools/execute 的生產者', () => {
     const failure = wrap(requestFor(), async () => command);
     await expect(failure).rejects.toBeInstanceOf(TypeError);
     await expect(failure).rejects.toThrow(
-      'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來（偏離 2）',
+      new TypeError(
+        'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來',
+      ),
     );
   });
 
@@ -421,7 +423,9 @@ describe('tools/execute 的生產者', () => {
     const failure = wrap(requestFor(), handler);
     await expect(failure).rejects.toBeInstanceOf(TypeError);
     await expect(failure).rejects.toThrow(
-      'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來（偏離 2）',
+      new TypeError(
+        'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來',
+      ),
     );
     expect(handler).toHaveBeenCalledTimes(1);
   });
@@ -443,7 +447,9 @@ describe('tools/execute 的生產者', () => {
     const failure = wrap(requestFor(), handler);
     await expect(failure).rejects.toBeInstanceOf(TypeError);
     await expect(failure).rejects.toThrow(
-      'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來（偏離 2）',
+      new TypeError(
+        'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來',
+      ),
     );
     expect(handler).toHaveBeenCalledTimes(1);
   });
@@ -716,7 +722,7 @@ describe('tools/execute 交回帶內容的 `command` 結果：只換 `Command` �
     );
     const wrap = wrapperOf(createToolExecuteMiddleware(bus));
     await expect(wrap(requestFor(), async () => bodyCommand())).rejects.toThrow(
-      'tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來（偏離 2）',
+      new TypeError('tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來'),
     );
   });
 });

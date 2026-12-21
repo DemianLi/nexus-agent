@@ -185,7 +185,7 @@ export const ROW_RULES: readonly RowRule[] = [
     pluginName: 'session-reference',
     reload: 'startup-read',
     protectedReason:
-      '這一列不裝任何東西，只講用 `@` 引用別的會話時的四個上限（引用條數、候選筆數、每條來源的位元組、占模型窗口的比例）。關掉它不會讓引用停下來——`startupSetting` 把關掉的那一列當成沒有那一列，四個值於是回到 schema 的預設，其中比例是 dsh 的 0.2，對中文三條來源逼近摘要門檻，等於靜靜拿掉出廠調低的 0.1，只會讓這份設定讀起來像關掉了引用。要放寬，把數值調大。',
+      '這一列不裝任何東西，只講用 `@` 引用別的會話時的四個上限（引用條數、候選筆數、每條來源的位元組、占模型窗口的比例）。關掉它不會讓引用停下來——`startupSetting` 把關掉的那一列當成沒有那一列，四個值於是回到 schema 的預設，其中比例是 0.2，對中文三條來源逼近摘要門檻，等於靜靜拿掉出廠調低的 0.1，只會讓這份設定讀起來像關掉了引用。要放寬，把數值調大。',
     startupFailure: 'always',
   },
   {
@@ -299,7 +299,7 @@ export const ROW_RULES: readonly RowRule[] = [
     pluginName: 'tool-fs',
     reload: 'next-thread',
     protectedReason:
-      '這一列不裝任何東西，只講檔案工具的組態：`write`／`edit` 開關與讀檔的四個上限。關掉它確實會讓那個服務消失，但組裝點接著就落回「所有檔案工具全開、上限用內建常數」——原本寫了 `write: false` 的部署，關掉這一列反而把寫檔放回來，讀起來像把檔案工具關了，實際相反。要只讀，寫 `write: false`／`edit: false`。（dsh 關掉 `tool-fs` 是連讀寫檔工具都不註冊，方向相反；基座要求 `read_file` 一定在工具清單，表達不出來，偏離理由 1。）',
+      '這一列不裝任何東西，只講檔案工具的組態：`write`／`edit` 開關與讀檔的四個上限。關掉它確實會讓那個服務消失，但組裝點接著就落回「所有檔案工具全開、上限用內建常數」——原本寫了 `write: false` 的部署，關掉這一列反而把寫檔放回來，讀起來像把檔案工具關了，實際相反。要只讀，寫 `write: false`／`edit: false`。',
   },
   {
     id: 'background-subagents',

@@ -2414,10 +2414,11 @@ sudo systemctl stop nexus-agent; systemctl status nexus-agent    # inactive (dea
 
 | 主機 | 狀態 | 紀錄 |
 | --- | --- | --- |
-| Linux x86-64，核心有開 Landlock | 支援 | 每次打包的 CI（`ci.yml` 的 `packed-install`，GitHub 的 `ubuntu-latest` runner）建映像、跑〈驗證沙箱〉；runner 的 Docker 版本沒有固定 |
+| Linux x86-64，核心的 Landlock ABI 6 以上 | 支援 | 每次打包的 CI（`ci.yml` 的 `packed-install`，GitHub 的 `ubuntu-latest` runner）建映像、跑〈驗證沙箱〉；runner 的 Docker 版本沒有固定 |
 | Mac（Apple 晶片），Docker Desktop，用模擬跑 `linux/amd64` | 不支援 | [#4152](https://github.com/DemianLi/nexus-agent/issues/4152)：〈驗證沙箱〉不通過：spawner 裝不上 seccomp 過濾器，對話行程那一行報沒有 Landlock |
 | Windows，Docker Desktop（WSL2） | 還沒驗過 | [#4152](https://github.com/DemianLi/nexus-agent/issues/4152) |
 
+- 「支援」要的是 ABI 6：〈驗證沙箱〉只認「沙箱：Landlock ABI N，完整強制」，ABI 1 到 5 印的是「只有部分強制」、沒有 Landlock 印的是「這台主機沒有 Landlock」，都判不通過。ABI 6 要核心 6.12 以上，核心與開機 LSM 清單的條件見〈[這道 fence 管不到的](#這道-fence-管不到的)〉第 4 條的「主機條件」。
 - 還沒驗過的主機，先跑〈驗證沙箱〉，看結果再決定。
 - Apple 晶片的 Mac 模擬 `linux/amd64` 只實測過一次，環境是 Docker Desktop，server 29.9.3。
   - 那一次 spawner 裝 seccomp 過濾器拿到 `Invalid argument`，起不來；對話行程那一行報沒有 Landlock。
@@ -2512,7 +2513,7 @@ docker network create --subnet 172.30.65.0/24 nexus-net
 ```
 
 ```bash
-docker run -d --name nexus-agent --init --restart on-failure \
+docker run -d --name nexus-agent --init --stop-timeout 45 --restart on-failure \
   --network nexus-net --ip 172.30.65.10 \
   -p 8787:8787 \
   -v nexus-home:/var/lib/nexus-agent \
@@ -2531,7 +2532,8 @@ docker run -d --name nexus-agent --init --restart on-failure \
 - 容器裡的 uid 10001 要讀得到憑證與私鑰。
 - 換憑證要重啟容器。
 - 要加 `--init`。
-- 加了 `--init`，`docker stop` 幾秒內就會停好。
+- 要加 `--stop-timeout 45`。出貨組態（per-thread 加組合模式）停機最壞要 41 秒（照程式算、沒量過，見〈用 systemd 常駐〉的已知限制）；沒設的話，`docker stop` 不會等到 41 秒就送 SIGKILL，會切斷收尾。45 跟 systemd 的 `TimeoutStopSec=45` 一樣。
+- 已經在跑、沒加 `--stop-timeout` 的容器，用 `docker stop -t 45 nexus-agent` 停。
 - 在 `docker run` 後面給參數會蓋掉映像的 `CMD`，所以 `--workspace` 與 `--port` 要再寫一次。
 
 ### 接真實模型
