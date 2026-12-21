@@ -9,17 +9,17 @@ import { runLabelBackfillCli } from '../label-backfill-cli.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import { LABEL_BACKFILL_DIR, startBackfillSpool } from './label-backfill-spool.js';
 
-const pause = vi.hoisted(() => {
+const heartbeatPause = vi.hoisted(() => {
   const state = {
-    skip: -1,
-    reached: undefined as (() => void) | undefined,
+    beatsToLetThrough: undefined as number | undefined,
+    reached: () => undefined as void,
     gate: Promise.resolve(),
     release: () => undefined as void,
   };
   return {
     state,
-    arm(skip: number): Promise<void> {
-      state.skip = skip;
+    pauseNextHeartbeatWrite(): Promise<void> {
+      state.beatsToLetThrough = 0;
       state.gate = new Promise<void>((resolve) => {
         state.release = resolve;
       });
@@ -27,14 +27,15 @@ const pause = vi.hoisted(() => {
         state.reached = resolve;
       });
     },
-    hit(path: unknown): boolean {
-      if (typeof path !== 'string' || !path.endsWith('serve.alive') || state.skip < 0) return false;
-      if (state.skip > 0) {
-        state.skip -= 1;
-        return false;
-      }
-      state.skip = -1;
+    shouldPause(path: unknown): boolean {
+      if (typeof path !== 'string' || !path.endsWith('serve.alive')) return false;
+      if (state.beatsToLetThrough === undefined) return false;
+      state.beatsToLetThrough = undefined;
       return true;
+    },
+    stop(): void {
+      state.beatsToLetThrough = undefined;
+      state.release();
     },
   };
 });
@@ -43,17 +44,17 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return {
     ...actual,
-    writeFile: async (...args: Parameters<typeof actual.writeFile>) => {
-      if (!pause.hit(args[0])) return actual.writeFile(...args);
+    writeFile: async function pauseAfterTruncate(...args: Parameters<typeof actual.writeFile>) {
+      if (!heartbeatPause.shouldPause(args[0])) return actual.writeFile(...args);
       await actual.writeFile(args[0], '');
-      pause.state.reached?.();
-      await pause.state.gate;
+      heartbeatPause.state.reached();
+      await heartbeatPause.state.gate;
       return actual.writeFile(...args);
     },
-    rename: async (...args: Parameters<typeof actual.rename>) => {
-      if (!pause.hit(args[1])) return actual.rename(...args);
-      pause.state.reached?.();
-      await pause.state.gate;
+    rename: async function pauseBeforeRename(...args: Parameters<typeof actual.rename>) {
+      if (!heartbeatPause.shouldPause(args[1])) return actual.rename(...args);
+      heartbeatPause.state.reached();
+      await heartbeatPause.state.gate;
       return actual.rename(...args);
     },
   };
@@ -69,6 +70,21 @@ const EMPTY_STORE = {
   },
 } as unknown as SessionStore;
 
+async function until(predicate: () => Promise<boolean>, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await predicate()) && Date.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+async function untilSubmittedOrDone(dir: string, done: () => boolean): Promise<void> {
+  const submitted = async (): Promise<boolean> =>
+    (await readdir(dir)).some((name) => /\.(request|running|result)\.json$/u.test(name));
+  while (!done() && !(await submitted())) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 async function serve(home: string) {
   const warnings: string[] = [];
   const stop = await startBackfillSpool({
@@ -83,8 +99,7 @@ async function serve(home: string) {
     pollMs: POLL_MS,
   });
   const halt = async (): Promise<void> => {
-    pause.state.skip = -1;
-    pause.state.release();
+    heartbeatPause.stop();
     await stop();
   };
   onTestFinished(halt);
@@ -95,7 +110,7 @@ describe('交件匣的心跳', () => {
   it('serve 在收件、心跳重寫到一半：命令列照樣看得到 serve 在', async () => {
     const home = tempDir('nx-backfill-');
     await serve(home);
-    await pause.arm(0);
+    await heartbeatPause.pauseNextHeartbeatWrite();
     const err: string[] = [];
     let done = false;
     const run = runLabelBackfillCli({
@@ -106,14 +121,8 @@ describe('交件匣的心跳', () => {
     }).finally(() => {
       done = true;
     });
-    const dir = join(home, LABEL_BACKFILL_DIR);
-    while (
-      !done &&
-      !(await readdir(dir)).some((name) => /\.(request|running|result)\.json$/u.test(name))
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    pause.state.release();
+    await untilSubmittedOrDone(join(home, LABEL_BACKFILL_DIR), () => done);
+    heartbeatPause.state.release();
     const code = await run;
     expect(err).toEqual([]);
     expect(code).toBe(0);
@@ -126,9 +135,10 @@ describe('交件匣的心跳', () => {
     const stray = '.00000000-0000-4000-8000-000000000000.tmp';
     const request = JSON.stringify({ from: 0, to: 1, dryRun: true });
     await writeFile(join(dir, stray), request);
-    await pause.arm(2);
+    await writeFile(join(dir, 'x.request.json'), request);
+    await until(async () => (await readdir(dir)).includes('x.result.json'));
     await halt();
-    expect(await readdir(dir)).toEqual([stray]);
+    expect((await readdir(dir)).sort()).toEqual([stray, 'x.result.json'].sort());
     expect(await readFile(join(dir, stray), 'utf8')).toBe(request);
     expect(warnings).toEqual([]);
   });
