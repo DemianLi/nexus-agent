@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { AIMessage } from '@langchain/core/messages';
 import { SessionLog, toLoggedMessage } from '@nexus/core';
 import type { SessionEvent, SessionStore } from '@nexus/core';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountAuditRecord } from '../accounts/account-audit.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
@@ -225,6 +225,12 @@ describe('parseBackfillRequest', () => {
 });
 
 describe('交件匣與命令列', () => {
+  // 這一層的 afterEach 比檔頂層 `useTempDirs()` 的先跑：這個案例起的 serve 都停完，才收它們的 home。
+  const started: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    await Promise.all(started.splice(0).map((stop) => stop()));
+  });
+
   async function serve(
     home: string,
     override: { store?: SessionStore; writer?: TurnLabelWriter } = {},
@@ -248,7 +254,7 @@ describe('交件匣與命令列', () => {
       await stop();
       liveHomes.delete(home);
     };
-    onTestFinished(stopped);
+    started.push(stopped);
     return { calls, audits, warnings, stop: stopped };
   }
 
