@@ -171,7 +171,7 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
         approvalLedger: bridged,
       });
       closing.push(() => paired.close());
-      const release = holdBack(paired.composition, '收到核准閘門鏈');
+      const release = bridged ? holdBack(paired.composition, '收到核准閘門鏈') : () => undefined;
       const events = await paired.client.openEvents(paired.thread);
       await paired.client.runStart(paired.thread, '送出去');
       let state = emptyConversation();
