@@ -222,22 +222,30 @@ export function processModelSetting(entries: readonly ConfigEntry[]): ProcessMod
   return parsed.data;
 }
 
+/** `#settings/thread-capacity` 交給監督行程的那幾格，見 {@link supervisorThreadCapacity}。 */
+export interface SupervisorThreadCapacity {
+  /** `--idle-ms`（`0` 是不照時間收）。 */
+  readonly idleMs: number;
+  /** `--capacity`；省略是監督行程照記憶體算。 */
+  readonly capacity?: number;
+  /** `--warm`；省略是監督行程的預設。 */
+  readonly warm?: number;
+  /** `--read-only-idle-ms`（`0` 是不照時間收）；省略是監督行程的預設。 */
+  readonly readOnlyIdleMs?: number;
+}
+
 /**
- * 疊完的清單上 `#settings/thread-capacity` 的閒置逐出時間，交給監督行程當 `--idle-ms`（`0` 同樣是不照時間收）。
- * 落盤那一列（`@nexus/core/session-persistence`）關著、不在或設定驗不過時回 `0`：對話行程不會掛上它（驗不過的列 `loadPluginConfig` 標成停用），
+ * 疊完的清單上 `#settings/thread-capacity` 交給監督行程的值：`idleEvictAfterMs` 當 `--idle-ms`，有寫的 `maxProcesses`、`warmProcesses`、
+ * `readOnlyIdleEvictAfterMs` 當 `--capacity`、`--warm`、`--read-only-idle-ms`（沒寫的不交，照監督行程的）。
+ * 落盤那一列（`@nexus/core/session-persistence`）關著、不在或設定驗不過時 `idleMs` 是 `0`：對話行程不會掛上它（驗不過的列 `loadPluginConfig` 標成停用），
  * 收掉的行程不留日誌，同 single 沒落盤時不逐出。
- * `maxThreads` 不交：監督行程的容量照記憶體算。
+ * `maxThreads` 不交：那是 `single` 數 thread 的上限，出廠 500 當成對話行程數交給小容器會 OOM。
  *
- * @throws 這一列寫壞了：由啟動器報，不讓前台起不來、被監督行程一直重起。
+ * @throws 這一列寫壞了（不論落盤開關）：由啟動器報，不讓前台起不來、被監督行程一直重起。
  */
-export function idleEvictAfterMs(entries: readonly ConfigEntry[]): number {
-  const persistence = entries.find((entry) => entry.name === SESSION_PERSISTENCE_ENTRY_NAME);
-  if (
-    persistence === undefined ||
-    persistence.disabled === true ||
-    !sessionPersistenceConfigSchema.safeParse(persistence.config ?? {}).success
-  )
-    return 0;
+export function supervisorThreadCapacity(
+  entries: readonly ConfigEntry[],
+): SupervisorThreadCapacity {
   const found = entries.find((entry) => entry.name === THREAD_CAPACITY_ENTRY_NAME);
   const parsed = threadCapacityConfigSchema.safeParse(found?.config ?? {});
   if (!parsed.success) {
@@ -245,7 +253,18 @@ export function idleEvictAfterMs(entries: readonly ConfigEntry[]): number {
       `${THREAD_CAPACITY_ENTRY_NAME} 的設定不合：${parsed.error.issues.map((issue) => issue.message).join('；')}`,
     );
   }
-  return parsed.data.idleEvictAfterMs;
+  const persistence = entries.find((entry) => entry.name === SESSION_PERSISTENCE_ENTRY_NAME);
+  const persisted =
+    persistence !== undefined &&
+    persistence.disabled !== true &&
+    sessionPersistenceConfigSchema.safeParse(persistence.config ?? {}).success;
+  const { maxProcesses, warmProcesses, readOnlyIdleEvictAfterMs } = parsed.data;
+  return {
+    idleMs: persisted ? parsed.data.idleEvictAfterMs : 0,
+    ...(maxProcesses !== undefined && { capacity: maxProcesses }),
+    ...(warmProcesses !== undefined && { warm: warmProcesses }),
+    ...(readOnlyIdleEvictAfterMs !== undefined && { readOnlyIdleMs: readOnlyIdleEvictAfterMs }),
+  };
 }
 
 /**
@@ -340,6 +359,12 @@ export interface SupervisorLaunchInput {
   readonly approvalLedger?: boolean;
   /** 對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
   readonly idleMs?: number;
+  /** 傳給 `--capacity`：同時活著的對話行程數上限；省略是監督行程照記憶體算。 */
+  readonly capacity?: number;
+  /** 傳給 `--warm`：預熱池大小；省略用監督行程的預設。 */
+  readonly warm?: number;
+  /** 傳給 `--read-only-idle-ms`：只讀開啟的對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
+  readonly readOnlyIdleMs?: number;
   /** 傳給 `--start-timeout-ms`：對話行程（成對的是組合行程）從起到回 `ready` 的上限（毫秒，`0` 不判）；省略用監督行程的預設。 */
   readonly startTimeoutMs?: number;
   /** 組合行程執行檔的路徑；給了就帶 `--composition`，省略就不帶。 */
@@ -398,6 +423,11 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
       '--audit',
       join(input.home, SUPERVISOR_AUDIT_FILE),
       ...(input.idleMs === undefined ? [] : ['--idle-ms', String(input.idleMs)]),
+      ...(input.capacity === undefined ? [] : ['--capacity', String(input.capacity)]),
+      ...(input.warm === undefined ? [] : ['--warm', String(input.warm)]),
+      ...(input.readOnlyIdleMs === undefined
+        ? []
+        : ['--read-only-idle-ms', String(input.readOnlyIdleMs)]),
       ...(input.startTimeoutMs === undefined
         ? []
         : ['--start-timeout-ms', String(input.startTimeoutMs)]),
@@ -557,12 +587,15 @@ function unsupportedPlatform(platform: NodeJS.Platform): Error {
  *
  * @throws 旗標明講 `per-thread` 但不是 Linux；旗標明講 `per-thread` 而疊層或 `process-model` 那一列寫壞了；
  *   沒給旗標而平台不是 Linux 也不是 macOS；macOS 沒給旗標而 `process-model` 那一列寫壞了，或是 `per-thread` 而 `composition` 關著；
- *   模式是 `per-thread` 而 `thread-capacity` 那一列寫壞了（{@link idleEvictAfterMs}）。
+ *   模式是 `per-thread` 而 `thread-capacity` 那一列寫壞了（{@link supervisorThreadCapacity}）。
  */
 export function resolveProcessModel(context: LaunchContext): {
   readonly mode: LaunchMode;
   readonly supervisorBinary?: string;
   readonly idleMs?: number;
+  readonly capacity?: number;
+  readonly warm?: number;
+  readonly readOnlyIdleMs?: number;
   readonly startTimeoutMs?: number;
   readonly composition?: true;
   readonly modelRequests?: { readonly limit: number; readonly waitMs: number };
@@ -620,12 +653,12 @@ export function resolveProcessModel(context: LaunchContext): {
       `--process-model per-thread 只在 Linux 起得來（監督行程要 signalfd、/proc 與 PR_SET_PDEATHSIG），這台是 ${context.platform}；改用 single`,
     );
   }
-  const idleMs = mode !== 'per-thread' ? undefined : idleEvictAfterMs(entries);
+  const capacity = mode !== 'per-thread' ? undefined : supervisorThreadCapacity(entries);
   const modelRequests = mode !== 'per-thread' ? undefined : modelRequestLimit(entries);
   return {
     mode,
     ...(setting.supervisorBinary !== undefined && { supervisorBinary: setting.supervisorBinary }),
-    ...(mode === 'per-thread' && idleMs !== undefined && { idleMs }),
+    ...capacity,
     ...(mode === 'per-thread' &&
       setting.startTimeoutMs !== undefined && { startTimeoutMs: setting.startTimeoutMs }),
     ...(mode === 'per-thread' && setting.composition && { composition: true as const }),
@@ -800,6 +833,9 @@ export function launchProcessModel(context: LaunchContext): false | CompositionL
     conversationEntry: sibling(PER_THREAD_ENTRIES.conversation),
     serveArgv: context.argv,
     ...(model.idleMs !== undefined && { idleMs: model.idleMs }),
+    ...(model.capacity !== undefined && { capacity: model.capacity }),
+    ...(model.warm !== undefined && { warm: model.warm }),
+    ...(model.readOnlyIdleMs !== undefined && { readOnlyIdleMs: model.readOnlyIdleMs }),
     ...(model.startTimeoutMs !== undefined && { startTimeoutMs: model.startTimeoutMs }),
     ...(model.modelRequests !== undefined && { modelRequests: model.modelRequests }),
     ...(composition !== undefined && { composition }),
