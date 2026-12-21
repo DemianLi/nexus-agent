@@ -239,8 +239,6 @@ describe('MCP 管理路由的操作', () => {
       { server: 'docs', action: 'disable', extra: 1 },
       { server: 'bad name', action: 'disable' },
       { action: 'disable' },
-      '{"server":',
-      '[]',
     ]) {
       const { call, calls } = setup();
       const response = await call('dev', { method: 'POST', body });
@@ -252,8 +250,22 @@ describe('MCP 管理路由的操作', () => {
     }
   });
 
+  it('本文不是 JSON 400，說讀不了', async () => {
+    for (const body of ['{"server":', '[]']) {
+      const { call, calls } = setup();
+      const response = await call('dev', { method: 'POST', body });
+      expect(response.status, body).toBe(400);
+      const answer = (await response.json()) as { error: string; message: string };
+      expect(answer.error).toBe('invalid');
+      expect(answer.message.startsWith('本文讀不了：')).toBe(true);
+      expect(calls.host).toEqual([]);
+    }
+  });
+
   it('不是 JSON 415；不是 GET、POST 405', async () => {
-    const { call } = setup();
+    const { call, calls } = setup();
+    expect((await call('dev', { headers: { 'content-type': 'text/plain' } })).status).toBe(415);
+    expect(calls.host).toEqual([]);
     expect(
       (await call('dev', { method: 'POST', headers: { 'content-type': 'text/plain' } })).status,
     ).toBe(415);
