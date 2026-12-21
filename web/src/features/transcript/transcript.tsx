@@ -103,6 +103,7 @@ import {
 import { RetryNotice } from '@/features/transcript/retry-notice';
 import { handOffFocus, useFocusHandoff } from '@/shared/lib/use-focus-handoff';
 import { useScrollButtonClearance } from '@/features/transcript/use-scroll-button-clearance';
+import { useThumbDragHold } from '@/features/transcript/use-thumb-drag-hold';
 import {
   STOPPED_FOOTER_TEXT,
   TIMED_OUT_FOOTER_TEXT,
@@ -767,6 +768,7 @@ export function Transcript({
   const autoLoad = useEarlierAutoLoad(earlier);
   const viewport = useRef<HTMLDivElement>(null);
   useScrollButtonClearance(viewport);
+  useThumbDragHold(viewport);
   // 按往前翻讀完：最後一頁的鈕收掉、焦點掉了，就落在對話的 viewport（region「對話訊息」）；鈕還在就不動。
   const handoff = useFocusHandoff<true>();
   const loadingEarlier = earlier?.loading === true;
@@ -790,9 +792,10 @@ export function Transcript({
           {earlier?.hasMore === true && (
             <EarlierPager earlier={earlier} onArm={(button) => handoff.arm(true, button)} />
           )}
+          {/* 常駐 `overflow-y-clip`：按住捲軸時夾住高度要它，按下時才切換的話 Chrome 會丟掉一次拖曳（`use-thumb-drag-hold.ts`）。 */}
           <MessageScrollerContent
             aria-live="off"
-            className="mx-auto w-full max-w-2xl gap-4 px-6 pt-4 pb-10"
+            className="mx-auto w-full max-w-2xl gap-4 overflow-y-clip px-6 pt-4 pb-10"
           >
             {items.map((item) => (
               <MessageScrollerItem

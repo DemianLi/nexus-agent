@@ -1,0 +1,103 @@
+import { renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { onScrollbar, useThumbDragHold } from '@/features/transcript/use-thumb-drag-hold';
+
+/** 捲軸判斷與夾住、放開的接線。真的拖 thumb 在 `e2e/scroll-thumb-drag.e2e.ts`。 */
+
+const box = (left: number, top: number, width: number, height: number) => ({
+  left,
+  top,
+  right: left + width,
+  bottom: top + height,
+});
+
+describe('onScrollbar', () => {
+  const border = box(0, 0, 615, 600);
+  const client = box(0, 0, 600, 600);
+
+  it('client 區外、border box 裡算捲軸', () => {
+    expect(onScrollbar(border, client, 607, 300)).toBe(true);
+    expect(onScrollbar(border, client, 600, 599)).toBe(true);
+  });
+
+  it('client 區裡、border box 外都不算', () => {
+    expect(onScrollbar(border, client, 599, 300)).toBe(false);
+    expect(onScrollbar(border, client, 615, 300)).toBe(false);
+    expect(onScrollbar(border, client, 607, 600)).toBe(false);
+  });
+
+  it('捲軸在左邊（RTL）也認得', () => {
+    expect(onScrollbar(border, box(15, 0, 600, 600), 7, 300)).toBe(true);
+  });
+});
+
+/** jsdom 沒有版面：border box 與 client 寬由這裡指定，跟上面那組同一個形狀（捲軸 15px 在右）。 */
+function mount(): { viewport: HTMLElement; content: HTMLElement } {
+  const viewport = document.createElement('div');
+  const content = document.createElement('div');
+  content.dataset.slot = 'message-scroller-content';
+  viewport.append(content);
+  document.body.append(viewport);
+  viewport.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 615, height: 600 });
+  Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+  Object.defineProperty(viewport, 'clientHeight', { value: 600 });
+  content.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 600, height: 2400 });
+  renderHook(() => useThumbDragHold({ current: viewport }));
+  return { viewport, content };
+}
+
+const press = (target: HTMLElement, clientX: number, button = 0) =>
+  target.dispatchEvent(
+    new MouseEvent('pointerdown', { bubbles: true, clientX, clientY: 300, button }),
+  );
+
+const held = (content: HTMLElement) => [content.style.maxHeight];
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+});
+
+describe('useThumbDragHold', () => {
+  it('有 ResizeObserver：夾在上一次排版量到的高度，不是按下這一刻的', () => {
+    let report: ResizeObserverCallback = () => undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          report = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const { viewport, content } = mount();
+    report(
+      [{ borderBoxSize: [{ blockSize: 2300 }] } as unknown as ResizeObserverEntry],
+      {} as ResizeObserver,
+    );
+    press(viewport, 607);
+    expect(held(content)).toEqual(['2300px']);
+  });
+
+  it('主鍵按在捲軸上：夾住當下的高度（沒有 ResizeObserver 時）', () => {
+    const { viewport, content } = mount();
+    press(viewport, 607);
+    expect(held(content)).toEqual(['2400px']);
+  });
+
+  it('按在內容上、或不是主鍵：不夾', () => {
+    const { viewport, content } = mount();
+    press(viewport, 300);
+    press(viewport, 607, 2);
+    expect(held(content)).toEqual(['']);
+  });
+
+  it.each(['pointerup', 'pointercancel', 'blur'])('window 收到 %s 就放開', (type) => {
+    const { viewport, content } = mount();
+    press(viewport, 607);
+    window.dispatchEvent(new Event(type));
+    expect(held(content)).toEqual(['']);
+  });
+});
