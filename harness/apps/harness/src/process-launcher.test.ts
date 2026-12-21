@@ -185,13 +185,19 @@ describe('supervisorLaunch 的 startTimeoutMs', () => {
 });
 
 describe('supervisorLaunch 的容量、預熱池與只讀閒置時間（#4286）', () => {
-  it('supervisorThreadCapacity：清單沒有落盤那一列也不拋，不照時間收', () => {
+  it('supervisorThreadCapacity：清單沒有落盤那一列不拋、不照時間收；那一列沒寫 config 照出廠值落盤、照時間收', () => {
     expect(supervisorThreadCapacity([])).toEqual({ idleMs: 0 });
     expect(
       supervisorThreadCapacity([
         { name: '#settings/thread-capacity', config: { maxProcesses: 3 } },
       ]),
     ).toEqual({ idleMs: 0, capacity: 3 });
+    expect(
+      supervisorThreadCapacity([
+        { name: '@nexus/core/session-persistence' },
+        { name: '#settings/thread-capacity', config: { idleEvictAfterMs: 60_000 } },
+      ]),
+    ).toEqual({ idleMs: 60_000 });
   });
 
   it('沒給就不傳旗標，給了（含 0）原樣傳', () => {
