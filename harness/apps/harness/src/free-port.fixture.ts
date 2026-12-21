@@ -16,7 +16,6 @@ export function sliceBase(poolId: string | undefined): number {
   return FIRST_PORT + slice * PORTS_PER_WORKER;
 }
 
-/** 從 `base` 起的那段裡，`isFree` 說空著的下一個號碼；整段都不空時丟錯。 */
 export async function pickPort(
   base: number,
   isFree: (port: number) => Promise<boolean>,
@@ -29,7 +28,6 @@ export async function pickPort(
   throw new Error(`從 ${String(base)} 起的 ${String(PORTS_PER_WORKER)} 個 port 都被占著`);
 }
 
-/** 只有 EADDRINUSE 算被占著，其他 listen 錯誤照丟。 */
 export function bindable(port: number, host = '127.0.0.1'): Promise<boolean> {
   return new Promise((resolve, reject) => {
     const server = createServer();

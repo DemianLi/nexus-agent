@@ -46,7 +46,6 @@ async function ports(count: number): Promise<number[]> {
   return out;
 }
 
-// 下面的段與取號只用假的 `isFree`，不綁真的 port：並行的 worker 怎麼占 port 都碰不到這幾條，這幾條也不占別人的 port。
 function fakeProbe(free: (port: number) => boolean) {
   const probed: number[] = [];
   const isFree = (port: number) => {
