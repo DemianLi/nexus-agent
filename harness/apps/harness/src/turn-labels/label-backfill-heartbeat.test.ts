@@ -14,7 +14,11 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { runLabelBackfillCli } from '../label-backfill-cli.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
-import { BACKFILL_ALIVE_FILE, LABEL_BACKFILL_DIR, startBackfillSpool } from './label-backfill-spool.js';
+import {
+  BACKFILL_ALIVE_FILE,
+  LABEL_BACKFILL_DIR,
+  startBackfillSpool,
+} from './label-backfill-spool.js';
 
 const pause = vi.hoisted(() => {
   const state = {
@@ -110,16 +114,27 @@ describe('交件匣的心跳', () => {
     // 第一次心跳在 startBackfillSpool 回來前寫完；停住的是之後某一輪的重寫。
     await pause.arm(0);
     const err: string[] = [];
-    const code = await runLabelBackfillCli({
-      argv: ['--from', '1970-01-01', '--to', '1970-01-02', '--dry-run', '--timeout-ms', '200'],
+    let done = false;
+    const run = runLabelBackfillCli({
+      argv: ['--from', '1970-01-01', '--to', '1970-01-02', '--dry-run', '--timeout-ms', '10000'],
       env: { [HARNESS_HOME_ENV]: home },
       printer: { log: () => undefined, error: (line) => void err.push(line) },
       pollMs: 2000,
+    }).finally(() => {
+      done = true;
     });
-    // 心跳停在半路、scan 排在它後面，這份請求等不到結果；要看的是命令列有沒有過開頭的存活檢查。
-    expect(err.join('\n')).not.toContain('先用同一個 home 起 serve');
-    expect(err.join('\n')).toContain('還沒做完');
-    expect(code).toBe(1);
+    // 命令列過了開頭的存活檢查才會交件；交出去（或已經結束）之後才讓心跳寫完，好讓 scan 接著做。
+    const dir = join(home, LABEL_BACKFILL_DIR);
+    while (
+      !done &&
+      !(await readdir(dir)).some((name) => /\.(request|running|result)\.json$/u.test(name))
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    pause.state.release();
+    const code = await run;
+    expect(err).toEqual([]);
+    expect(code).toBe(0);
   });
 
   it('交件匣裡的 `.<uuid>.tmp`（寫到一半的心跳或請求）serve 不撿、不動', async () => {
