@@ -248,4 +248,27 @@ describe('頂列的帳號管理鈕與 MCP 連線鈕', () => {
         .map(([, init]) => (init as RequestInit | undefined)?.method),
     ).toEqual(['HEAD']);
   });
+
+  it('兩個對話框打開後的請求都走 App 拿到的 adminFetch', async () => {
+    const adminFetch = vi.fn(answer(200, 204));
+    const globalFetch = vi.spyOn(globalThis, 'fetch');
+    const { client } = fakeClient([]);
+    const { container } = render(<App client={client} adminFetch={adminFetch} />);
+    const header = container.querySelector('header')!;
+    fireEvent.click(await within(header).findByRole('button', { name: 'MCP 連線' }));
+    await waitFor(() =>
+      expect(
+        adminFetch.mock.calls.filter(
+          ([input, init]) =>
+            String(input) === 'admin/mcp-servers' && (init as RequestInit).method === 'GET',
+        ),
+      ).toHaveLength(1),
+    );
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(within(header).getByRole('button', { name: '帳號管理' }));
+    await waitFor(() => expect(accountCalls(adminFetch)).toBe(2));
+    expect(globalFetch).not.toHaveBeenCalled();
+    globalFetch.mockRestore();
+  });
 });
