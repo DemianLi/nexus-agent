@@ -125,8 +125,11 @@ describe('createMcpAdminHost', () => {
 });
 
 describe('frontMcpAdminHost', () => {
-  it('single（沒有前台）沒有宿主；有前台就用前台的 token 連', async () => {
+  it('single（沒有前台）沒有宿主；有前台就用前台的 token 連，沒連過也關得掉', async () => {
     expect(frontMcpAdminHost(undefined, '/nowhere')).toBeUndefined();
+    expect(() =>
+      frontMcpAdminHost({ supervisor: { hostToken: undefined } }, '/nowhere')?.close(),
+    ).not.toThrow();
     const host = await fakeHost(() => ({ ok: [LIVE] }));
     const admin = frontMcpAdminHost({ supervisor: { hostToken: 'front-tok' } }, host.path);
     if (admin === undefined) throw new Error('有前台卻沒有宿主');
