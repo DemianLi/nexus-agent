@@ -36,7 +36,6 @@ async function until(predicate: () => Promise<boolean>, ms = 5000): Promise<void
   }
 }
 
-/** 交件匣的檔名，扣掉 serve 正在寫的心跳暫存檔（`writeAtomic` 的 `.<uuid>.tmp`，改名前會短暫出現）。 */
 async function spoolNames(dir: string): Promise<string[]> {
   return (await readdir(dir)).filter((name) => !/^\.[0-9a-f-]{36}\.tmp$/u.test(name));
 }
