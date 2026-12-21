@@ -20,7 +20,7 @@
  * @module
  */
 
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { SessionStore } from '@nexus/core';
@@ -140,7 +140,7 @@ export async function startBackfillSpool(
 
   const heartbeat = async (): Promise<void> => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    await writeFile(join(dir, BACKFILL_ALIVE_FILE), String(process.pid), { mode: 0o600 });
+    await writeAtomic(join(dir, BACKFILL_ALIVE_FILE), String(process.pid));
   };
 
   const requeue = async (): Promise<void> => {

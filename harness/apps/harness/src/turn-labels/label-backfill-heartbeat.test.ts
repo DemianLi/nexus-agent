@@ -14,11 +14,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { runLabelBackfillCli } from '../label-backfill-cli.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
-import {
-  BACKFILL_ALIVE_FILE,
-  LABEL_BACKFILL_DIR,
-  startBackfillSpool,
-} from './label-backfill-spool.js';
+import { LABEL_BACKFILL_DIR, startBackfillSpool } from './label-backfill-spool.js';
 
 const pause = vi.hoisted(() => {
   const state = {
@@ -144,7 +140,7 @@ describe('交件匣的心跳', () => {
     const stray = '.00000000-0000-4000-8000-000000000000.tmp';
     const request = JSON.stringify({ from: 0, to: 1, dryRun: true });
     await writeFile(join(dir, stray), request);
-    // 等它掃過幾輪：心跳每輪重寫，看到第 3 次重寫時至少掃過 2 輪。
+    // 每輪先寫心跳再掃：停住第 3 次重寫時，前兩輪的掃描都已排上，停止收件會等它們做完。
     await pause.arm(2);
     // 停止收件會等手上的心跳與掃描做完、撤掉心跳，剩下的就是 serve 沒動的。
     await halt();
