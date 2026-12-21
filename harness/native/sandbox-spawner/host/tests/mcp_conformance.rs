@@ -584,7 +584,10 @@ fn 新協定_tools_call_回_32021_錯誤看得出原因() {
     );
     let error = done(&bridge, 40).expect_err("server 拒絕這一輪");
     assert!(error.contains("-32021"), "{error}");
-    assert!(error.contains("capabilit"), "{error}");
+    assert!(
+        error.contains("elicitation"),
+        "缺的能力要寫在錯誤裡：{error}"
+    );
     let call = node
         .messages()
         .into_iter()
