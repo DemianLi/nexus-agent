@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +11,7 @@ import { afterEach, describe, expect, it, onTestFailed, onTestFinished } from 'v
 import { startModernHttp } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import type { HttpFixture } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
+import { freePort } from './free-port.fixture.js';
 import { appendRaw, seedHomePatch } from './plugin-journal.fixture.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -39,19 +39,6 @@ afterEach(async () => {
     }
   }
 });
-
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      server.close(() =>
-        resolve(typeof address === 'object' && address !== null ? address.port : 0),
-      );
-    });
-  });
-}
 
 const mcpConfig = (url: string): Record<string, unknown> => ({
   serverName: 'notes',

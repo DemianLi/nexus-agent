@@ -372,6 +372,32 @@ const FRONT_START_FAILURES: u32 = 5;
 /// 撤銷寫進宿主控制通道最多等這麼久；收屍會等它，所以要短。
 const REVOKE_WRITE_LIMIT: Duration = Duration::from_millis(500);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShutdownStage {
+    Conversation,
+    Composition,
+    Host,
+    Front,
+}
+
+impl ShutdownStage {
+    fn waits_per_pair(self) -> bool {
+        self == Self::Composition
+    }
+}
+
+const SHUTDOWN_LADDER: [ShutdownStage; 3] = [
+    ShutdownStage::Conversation,
+    ShutdownStage::Host,
+    ShutdownStage::Front,
+];
+const PAIRED_SHUTDOWN_LADDER: [ShutdownStage; 4] = [
+    ShutdownStage::Conversation,
+    ShutdownStage::Composition,
+    ShutdownStage::Host,
+    ShutdownStage::Front,
+];
+
 /// 一條 thread 最近的連續失敗，見 [`Supervisor::thread_backoff`]。
 struct ThreadBackoff {
     /// 連續第幾次。
@@ -485,7 +511,10 @@ fn start(args: args::Args) -> Result<Supervisor, String> {
     let audit = Audit::open(&args.audit)
         .map_err(|err| format!("稽核紀錄 {}：{err}", args.audit.display()))?;
     let capacity = match args.capacity {
-        Some(capacity) => capacity,
+        Some(capacity) => {
+            say!("容量 {capacity} 個對話行程（--capacity 給的，不照記憶體算）");
+            capacity
+        }
         None => {
             let (capacity, limit) = memory::auto_capacity();
             match limit {
@@ -2502,33 +2531,64 @@ impl Supervisor {
             return None;
         }
         self.admission_until = None;
-        if !self.conversations.is_empty() || !self.compositions.is_empty() {
-            for conversation in &mut self.conversations {
-                conversation.cause.get_or_insert(DeathCause::Shutdown);
-                conversation.begin_shutdown_stop(now, self.args.eof_grace, self.args.term_grace);
+        let ladder: &[ShutdownStage] = if self.args.composition.is_some() {
+            &PAIRED_SHUTDOWN_LADDER
+        } else {
+            &SHUTDOWN_LADDER
+        };
+        let mut earlier_left = false;
+        for &stage in ladder {
+            if earlier_left && !stage.waits_per_pair() {
+                return None;
             }
-            // 先葉子後組合行程：還有葉子的，等葉子收完才收（[`Self::on_leaf_gone`]）。
-            for index in 0..self.compositions.len() {
-                if !self.has_leaf(self.compositions[index].serial) {
-                    let composition = &mut self.compositions[index];
-                    if composition.proc.stop.is_none() {
-                        composition.cause.get_or_insert(DeathCause::Shutdown);
-                        composition.proc.begin_stop(now, self.args.eof_grace);
+            earlier_left |= self.begin_shutdown_stage_has_left(stage, now);
+        }
+        if earlier_left {
+            None
+        } else {
+            Some(self.exit_code)
+        }
+    }
+
+    fn begin_shutdown_stage_has_left(&mut self, stage: ShutdownStage, now: Instant) -> bool {
+        match stage {
+            ShutdownStage::Conversation => {
+                for conversation in &mut self.conversations {
+                    conversation.cause.get_or_insert(DeathCause::Shutdown);
+                    conversation.begin_shutdown_stop(
+                        now,
+                        self.args.eof_grace,
+                        self.args.term_grace,
+                    );
+                }
+                !self.conversations.is_empty()
+            }
+            ShutdownStage::Composition => {
+                for index in 0..self.compositions.len() {
+                    if !self.has_leaf(self.compositions[index].serial) {
+                        let composition = &mut self.compositions[index];
+                        if composition.proc.stop.is_none() {
+                            composition.cause.get_or_insert(DeathCause::Shutdown);
+                            composition.proc.begin_stop(now, self.args.eof_grace);
+                        }
                     }
                 }
+                !self.compositions.is_empty()
             }
-            return None;
-        }
-        if let Some(host) = self.host.as_mut() {
-            host.proc.begin_stop(now, self.args.eof_grace);
-            return None;
-        }
-        match self.front.as_mut() {
-            None => Some(self.exit_code),
-            Some(front) => {
-                front.begin_stop(now, self.args.eof_grace);
-                None
-            }
+            ShutdownStage::Host => match self.host.as_mut() {
+                None => false,
+                Some(host) => {
+                    host.proc.begin_stop(now, self.args.eof_grace);
+                    true
+                }
+            },
+            ShutdownStage::Front => match self.front.as_mut() {
+                None => false,
+                Some(front) => {
+                    front.begin_stop(now, self.args.eof_grace);
+                    true
+                }
+            },
         }
     }
 
@@ -3424,6 +3484,144 @@ mod tests {
             .lines()
             .map(String::from)
             .collect()
+    }
+
+    fn walk_shutdown(supervisor: &mut Supervisor) -> Vec<ShutdownStage> {
+        const HOST: libc::pid_t = libc::pid_t::MAX - 4;
+        const CLEAN: Exit = Exit {
+            code: Some(0),
+            signal: None,
+        };
+        front_events(supervisor);
+        let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
+        supervisor.host = Some(Host {
+            proc: Proc::new(
+                HOST,
+                process::Chan::from_fds(
+                    std::os::fd::OwnedFd::from(read),
+                    std::os::fd::OwnedFd::from(write),
+                    1024,
+                ),
+            ),
+            ready: true,
+            started: Instant::now(),
+            timed_out: false,
+            config_broken: None,
+        });
+        supervisor.begin_shutdown(0);
+        let after_admission = Instant::now() + supervisor.args.admission_timeout * 2;
+        let mut walked = Vec::new();
+        for _ in 0..8 {
+            if let Some(code) = supervisor.advance_shutdown(after_admission) {
+                assert_eq!(code, 0);
+                assert!(
+                    supervisor.conversations.is_empty()
+                        && supervisor.compositions.is_empty()
+                        && supervisor.host.is_none()
+                        && supervisor.front.is_none(),
+                    "還有行程沒收就結束：已走 {walked:?}"
+                );
+                return walked;
+            }
+            let mut stopping: Vec<(ShutdownStage, Vec<libc::pid_t>)> = Vec::new();
+            let conversations: Vec<_> = supervisor
+                .conversations
+                .iter()
+                .filter(|c| c.proc.stop.is_some())
+                .map(|c| c.proc.pid)
+                .collect();
+            let compositions: Vec<_> = supervisor
+                .compositions
+                .iter()
+                .filter(|c| c.proc.stop.is_some())
+                .map(|c| c.proc.pid)
+                .collect();
+            for (stage, pids) in [
+                (ShutdownStage::Conversation, conversations),
+                (ShutdownStage::Composition, compositions),
+            ] {
+                if !pids.is_empty() {
+                    stopping.push((stage, pids));
+                }
+            }
+            if let Some(host) = supervisor.host.as_ref().filter(|h| h.proc.stop.is_some()) {
+                stopping.push((ShutdownStage::Host, vec![host.proc.pid]));
+            }
+            if let Some(front) = supervisor.front.as_ref().filter(|f| f.stop.is_some()) {
+                stopping.push((ShutdownStage::Front, vec![front.pid]));
+            }
+            let [(stage, pids)] = stopping.as_slice() else {
+                panic!("一輪要剛好在收一段：{stopping:?}，已走 {walked:?}");
+            };
+            walked.push(*stage);
+            for &pid in pids {
+                supervisor.on_exit(pid, CLEAN);
+            }
+        }
+        panic!("停不完：已走 {walked:?}");
+    }
+
+    #[test]
+    fn a_paired_shutdown_walks_the_paired_ladder() {
+        let (mut supervisor, ..) = with_a_pair("ladder-paired", PairState::Bound);
+        assert_eq!(walk_shutdown(&mut supervisor), PAIRED_SHUTDOWN_LADDER);
+    }
+
+    #[test]
+    fn a_composition_without_a_leaf_does_not_wait_for_other_pairs_leaves() {
+        let (mut supervisor, ..) = with_a_pair("ladder-leafless", PairState::Bound);
+        let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut starting = Composition::staged(
+            Proc::new(
+                libc::pid_t::MAX - 5,
+                process::Chan::from_fds(
+                    std::os::fd::OwnedFd::from(read),
+                    std::os::fd::OwnedFd::from(write),
+                    1024,
+                ),
+            ),
+            None,
+            PairState::Starting {
+                since: Instant::now(),
+            },
+        );
+        starting.serial = 2;
+        supervisor.compositions.push(starting);
+        supervisor.check_pairs();
+        supervisor.begin_shutdown(0);
+        assert!(supervisor.advance_shutdown(Instant::now()).is_none());
+        assert!(supervisor.conversations[0].proc.stop.is_some());
+        assert!(supervisor.compositions[0].proc.stop.is_none());
+        assert!(supervisor.compositions[1].proc.stop.is_some());
+    }
+
+    #[test]
+    fn shutdown_leaves_the_cause_of_a_composition_already_collected() {
+        let (mut supervisor, ..) = with_a_pair(
+            "ladder-collected",
+            PairState::Starting {
+                since: Instant::now(),
+            },
+        );
+        supervisor.conversations.clear();
+        let earlier = Instant::now();
+        supervisor.compositions[0].collect(earlier, supervisor.args.eof_grace);
+        supervisor.begin_shutdown(0);
+        assert!(supervisor.advance_shutdown(Instant::now()).is_none());
+        let composition = &supervisor.compositions[0];
+        assert!(composition.peer && composition.cause.is_none());
+        assert_eq!(
+            composition.proc.stop,
+            Some((Step::Eof, Some(earlier + supervisor.args.eof_grace)))
+        );
+    }
+
+    #[test]
+    fn an_unpaired_shutdown_walks_the_unpaired_ladder() {
+        let dir = temp("ladder-unpaired");
+        let mut supervisor = assembled("r", "/bin/true", &[], &dir.join("audit.jsonl"));
+        supervisor.conversations.push(conversation(LEAF, 1, false));
+        assert_eq!(walk_shutdown(&mut supervisor), SHUTDOWN_LADDER);
     }
 
     #[test]
