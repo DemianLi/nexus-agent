@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { freePort, PORTS_PER_WORKER } from './free-port.fixture.js';
 
-/** 這台機器 `listen(0)` 與對外連線取號的範圍（含兩端）。 */
 function ephemeralRange(): readonly [number, number] | undefined {
   if (process.platform === 'linux') {
     const [low, high] = readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8')
