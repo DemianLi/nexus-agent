@@ -57,8 +57,9 @@ function setup(
   options: {
     host?: McpAdminHost | 'single';
     audit?: AccountAudit;
-    auditFails?: boolean;
+    auditFails?: boolean | ((event: string) => boolean);
     servers?: readonly string[];
+    warn?: (line: string) => void;
   } = {},
 ) {
   const calls: Calls = { host: [], order: [] };
@@ -66,7 +67,11 @@ function setup(
   const audit: AccountAudit = options.audit ?? {
     async record(entry) {
       calls.order.push(`audit:${entry.event}`);
-      if (options.auditFails === true) throw new Error('磁碟滿了');
+      const fails =
+        typeof options.auditFails === 'function'
+          ? options.auditFails(entry.event)
+          : options.auditFails === true;
+      if (fails) throw new Error('磁碟滿了');
       audits.push(entry);
     },
     close: async () => undefined,
@@ -79,6 +84,7 @@ function setup(
     host: options.host === 'single' ? undefined : (options.host ?? fakeHost(calls)),
     servers: () => options.servers ?? ['docs', 'tickets'],
     audit,
+    ...(options.warn !== undefined && { warn: options.warn }),
   });
   const call = (
     who: string | undefined,
@@ -359,6 +365,26 @@ describe('MCP 管理路由的稽核', () => {
       message: '稽核紀錄寫不進去，沒有做',
     });
     expect(calls.host).toEqual([]);
+  });
+
+  it('結果那一筆寫不進去：回應照常，記一行伺服器日誌', async () => {
+    const lines: string[] = [];
+    const { call, calls } = setup({
+      auditFails: (event) => event === 'mcp_control_result',
+      warn: (line) => lines.push(line),
+    });
+    const response = await call('dev', {
+      method: 'POST',
+      body: { server: 'docs', action: 'disable' },
+    });
+    expect(response.status).toBe(200);
+    expect(calls.host).toEqual([{ server: 'docs', action: 'disable' }]);
+    expect(lines).toEqual(['[MCP 管理] 稽核紀錄寫不進去：Error: 磁碟滿了']);
+  });
+
+  it('沒給 warn 時稽核寫不進去照樣回 503', async () => {
+    const { call } = setup({ auditFails: true });
+    expect((await call('dev')).status).toBe(503);
   });
 
   it('寫進 account-audit.jsonl 的每一行帶時間', async () => {
