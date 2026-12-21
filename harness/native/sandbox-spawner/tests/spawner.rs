@@ -57,13 +57,57 @@ fn readable() -> Vec<Vec<u8>> {
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "nexus-spawner-{tag}-{}-{:?}",
-        std::process::id(),
-        Instant::now()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    fresh_dir(temp_name(tag))
+}
+
+static NEXT_TEMP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn temp_name(tag: &str) -> PathBuf {
+    let n = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    std::env::temp_dir().join(format!("nexus-spawner-{tag}-{}-{n}", common::me()))
+}
+
+fn fresh_dir(dir: PathBuf) -> PathBuf {
+    if let Err(e) = std::fs::create_dir(&dir) {
+        panic!("暫存目錄 {} 建不起來：{e}", dir.display());
+    }
     dir
+}
+
+#[test]
+fn temp_names_are_counted_and_never_repeat() {
+    let before = NEXT_TEMP.load(std::sync::atomic::Ordering::SeqCst);
+    let threads: Vec<_> = (0..8)
+        .map(|_| std::thread::spawn(|| (0..100).map(|_| temp_name("uniq")).collect::<Vec<_>>()))
+        .collect();
+    let mut all: Vec<PathBuf> = threads
+        .into_iter()
+        .flat_map(|t| t.join().unwrap())
+        .collect();
+    let after = NEXT_TEMP.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(after - before >= 800, "計數只前進了 {}", after - before);
+    for name in &all {
+        let last = name.to_str().unwrap().rsplit('-').next().unwrap();
+        let n: u32 = last
+            .parse()
+            .unwrap_or_else(|_| panic!("{} 的結尾不是數字", name.display()));
+        assert!(
+            (before..after).contains(&n),
+            "{} 的結尾不是這段期間取的號（{before}..{after}）",
+            name.display()
+        );
+    }
+    let total = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), total, "有兩次 temp_name 拿到同一個名字");
+}
+
+#[test]
+#[should_panic(expected = "建不起來")]
+fn a_temp_dir_that_already_exists_is_an_error() {
+    let dir = temp_dir("exists");
+    fresh_dir(dir);
 }
 
 /// 一個跑著的 spawner。
