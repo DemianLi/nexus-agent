@@ -53,6 +53,13 @@ const VIEWPORT = '[data-slot="message-scroller-viewport"]';
 
 const SCROLL_SETTLE_TIMEOUT = { timeout: 10_000 };
 
+interface Drag {
+  deepest: number;
+  rise: number;
+  onThumb: boolean;
+  thumb: () => { top: number; bottom: number };
+}
+
 async function streaming(): Promise<Page> {
   serve = await startE2eServe([
     { content: paragraphs('舊訊息', 40) },
@@ -149,34 +156,55 @@ describe('串流中往上捲停止貼底', () => {
   test('拖捲軸', async () => {
     const page = await streaming();
     const box = (await page.locator(VIEWPORT).boundingBox())!;
-    // 串流中自動貼底跟不上內容，thumb 離底的距離一直在變：按點取按下前一刻 thumb 的中心。
-    const bar = await page.locator(VIEWPORT).evaluate((el) => {
+    const width = await page.locator(VIEWPORT).evaluate((el) => {
       const view = el as HTMLElement;
-      // 按下到拖曳的捲動事件到達之間，自動貼底還會往下捲：往上捲了多少從那之後最深的位置量。
-      const seen = window as unknown as { deepest: number; rise: number };
-      seen.deepest = view.scrollTop;
-      seen.rise = 0;
+      const seen = window as unknown as Drag;
+      seen.thumb = () => {
+        const track = view.clientHeight;
+        const thumb = (track * track) / view.scrollHeight;
+        const top = (view.scrollTop / (view.scrollHeight - track)) * (track - thumb);
+        return { top, bottom: top + thumb };
+      };
       view.addEventListener('scroll', () => {
         seen.deepest = Math.max(seen.deepest, view.scrollTop);
         seen.rise = Math.max(seen.rise, seen.deepest - view.scrollTop);
       });
-      const track = view.clientHeight;
-      const thumb = (track * track) / view.scrollHeight;
-      const range = view.scrollHeight - track;
-      return {
-        width: view.offsetWidth - view.clientWidth,
-        thumbCenter: (view.scrollTop / range) * (track - thumb) + thumb / 2,
-      };
+      window.addEventListener(
+        'pointerdown',
+        (event) => {
+          const y = event.clientY - view.getBoundingClientRect().top;
+          const { top, bottom } = seen.thumb();
+          seen.onThumb = y >= top && y <= bottom;
+        },
+        { capture: true },
+      );
+      return view.offsetWidth - view.clientWidth;
     });
-    expect(bar.width).toBeGreaterThan(0);
-    const x = box.x + box.width - bar.width / 2;
-    await page.mouse.move(x, box.y + bar.thumbCenter);
-    await page.mouse.down();
+    expect(width).toBeGreaterThan(0);
+    const x = box.x + box.width - width / 2;
+    // 串流中 thumb 一直在動，按點取按下前一刻 thumb 的中心；負載下按下那一刻 thumb 已經移開、按到軌道，就放開重按。
+    let onThumb = false;
+    for (let i = 0; i < 5 && !onThumb; i += 1) {
+      const center = await page.locator(VIEWPORT).evaluate((el) => {
+        const seen = window as unknown as Drag;
+        // 按下到拖曳的捲動事件到達之間，自動貼底還會往下捲：往上捲了多少從那之後最深的位置量。
+        seen.deepest = el.scrollTop;
+        seen.rise = 0;
+        seen.onThumb = false;
+        const { top, bottom } = seen.thumb();
+        return (top + bottom) / 2;
+      });
+      await page.mouse.move(x, box.y + center);
+      await page.mouse.down();
+      onThumb = await page.evaluate(() => (window as unknown as Drag).onThumb);
+      if (!onThumb) await page.mouse.up();
+    }
+    expect(onThumb, '按下時沒按在 thumb 上').toBe(true);
     await page.mouse.move(x, box.y + box.height / 4, { steps: 10 });
     await page.mouse.up();
     await page.waitForTimeout(1500);
     await shot(page, 'scroll-follow-dragged');
-    const rise = await page.evaluate(() => (window as unknown as { rise: number }).rise);
+    const rise = await page.evaluate(() => (window as unknown as Drag).rise);
     expect(rise, '拖曳沒有讓對話往上捲').toBeGreaterThan(300);
     await expectStaysUp(page);
   });
