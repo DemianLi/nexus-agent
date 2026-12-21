@@ -1280,6 +1280,40 @@ fn an_undecodable_frame_ends_the_spawner_and_its_tools() {
     assert!(dies_soon(&pid), "工具還在");
 }
 
+fn send_true(stdin: &mut ChildStdin, id: u32, ws: &Path) {
+    let spawn = Request::Spawn(Spawn {
+        pipes: 0,
+        ..request(id, ws, &["/bin/true"])
+    });
+    let _ = stdin.write_all(&protocol::frame(&protocol::encode_request(&spawn)));
+}
+
+/// 每 100ms 送一筆新的 Spawn，直到 spawner 結束；`limit` 內沒結束就殺掉、回 `None`。
+/// 一直送是因為讀端可能還有副本：同一個測試行程裡別的執行緒 fork 之後、exec 之前，子行程握著它，那段期間事件照樣寫得出去。
+fn spawns_until_it_exits(
+    child: &mut Child,
+    stdin: &mut ChildStdin,
+    ws: &Path,
+    first_id: u32,
+    limit: Duration,
+) -> Option<i32> {
+    let deadline = Instant::now() + limit;
+    let mut id = first_id;
+    while Instant::now() < deadline {
+        send_true(stdin, id, ws);
+        id += 1;
+        let step = Instant::now() + Duration::from_millis(100);
+        while Instant::now() < step {
+            if let Some(status) = child.try_wait().unwrap() {
+                return Some(status.code().unwrap_or(-1));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    child.kill().ok();
+    None
+}
+
 #[test]
 fn losing_the_event_channel_ends_the_spawner() {
     let Spawner {
@@ -1290,15 +1324,32 @@ fn losing_the_event_channel_ends_the_spawner() {
     } = spawner!();
     drop(stdout);
     let ws = temp_dir("ws");
-    // 下一筆事件寫不出去：stdin 還開著，spawner 也要自己收尾。
-    let spawn = Request::Spawn(Spawn {
-        pipes: 0,
-        ..request(1, &ws, &["/bin/true"])
-    });
-    stdin
-        .write_all(&protocol::frame(&protocol::encode_request(&spawn)))
-        .unwrap();
-    assert_eq!(exits_within(&mut child, Duration::from_secs(5)), Some(0));
+    assert_eq!(
+        spawns_until_it_exits(&mut child, &mut stdin, &ws, 1, Duration::from_secs(5)),
+        Some(0)
+    );
+}
+
+#[test]
+fn a_reader_gone_after_the_last_event_ends_the_spawner_at_the_next_one() {
+    let Spawner {
+        mut child,
+        mut stdin,
+        stdout,
+        ..
+    } = spawner!();
+    let ws = temp_dir("ws");
+    send_true(&mut stdin, 1, &ws);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "讀端還在時 spawner 就結束了"
+    );
+    drop(stdout);
+    assert_eq!(
+        spawns_until_it_exits(&mut child, &mut stdin, &ws, 2, Duration::from_secs(5)),
+        Some(0)
+    );
 }
 
 #[test]
