@@ -26,8 +26,8 @@ function bindable(port: number): Promise<boolean> {
  * 同一輪平行的 worker 不會挑到同號，同一個 worker 繞完一段才回頭；被占著的跳過。
  */
 export async function freePort(): Promise<number> {
-  const pool = Number.parseInt(process.env.VITEST_POOL_ID ?? '1', 10);
-  const slice = Number.isInteger(pool) && pool > 0 ? (pool - 1) % SLICES : 0;
+  const pool = Number.parseInt(String(process.env.VITEST_POOL_ID), 10);
+  const slice = pool > 0 ? (pool - 1) % SLICES : 0;
   const base = FIRST_PORT + slice * PORTS_PER_WORKER;
   for (let tried = 0; tried < PORTS_PER_WORKER; tried++) {
     const port = base + (cursor % PORTS_PER_WORKER);

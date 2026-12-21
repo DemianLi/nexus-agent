@@ -101,13 +101,13 @@ describe('freePort', () => {
     }
   });
 
-  it('同一個 worker 連著拿不重複；不同 worker 拿的號碼不重疊', async () => {
+  it('同一個 worker 繞完一段才回頭；不同 worker 的段不重疊', async () => {
     vi.stubEnv('VITEST_POOL_ID', '1');
-    const first = await ports(100);
+    const first = await ports(PORTS_PER_WORKER);
     vi.stubEnv('VITEST_POOL_ID', '2');
-    const second = await ports(100);
-    expect(new Set(first).size).toBe(100);
-    expect(new Set(second).size).toBe(100);
+    const second = await ports(PORTS_PER_WORKER);
+    expect(new Set(first).size).toBe(PORTS_PER_WORKER);
+    expect(new Set(second).size).toBe(PORTS_PER_WORKER);
     expect(first.filter((port) => second.includes(port))).toEqual([]);
   });
 });
