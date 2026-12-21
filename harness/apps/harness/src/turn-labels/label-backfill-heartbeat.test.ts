@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { SessionStore } from '@nexus/core';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { runLabelBackfillCli } from '../label-backfill-cli.js';
@@ -89,7 +89,26 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
+const liveHomes = vi.hoisted(() => new Set<string>());
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...actual,
+    rmSync: (...args: Parameters<typeof actual.rmSync>): void => {
+      if (liveHomes.has(String(args[0]))) {
+        throw new Error(`收暫存目錄時 serve 還在收件：${String(args[0])}`);
+      }
+      actual.rmSync(...args);
+    },
+  };
+});
+
 const { tempDir } = useTempDirs();
+const started: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  await Promise.all(started.splice(0).map((halt) => halt()));
+});
 const POLL_MS = 20;
 
 const EMPTY_STORE = {
@@ -131,12 +150,17 @@ async function serve(home: string, store: SessionStore = EMPTY_STORE) {
     warn: (line) => void warnings.push(line),
     pollMs: POLL_MS,
   });
+  liveHomes.add(home);
+  const stopped = async (): Promise<void> => {
+    await stop();
+    liveHomes.delete(home);
+  };
   const halt = async (): Promise<void> => {
     heartbeatPause.release();
-    await stop();
+    await stopped();
   };
-  onTestFinished(halt);
-  return { warnings, halt, stop };
+  started.push(halt);
+  return { warnings, halt, stop: stopped };
 }
 
 describe('交件匣的心跳', () => {
