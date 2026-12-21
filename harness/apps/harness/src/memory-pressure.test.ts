@@ -260,7 +260,7 @@ describe('警告的內容（驗收 E）', () => {
     const [line] = w.observe(reading(cgroupAt(80)));
     expect(line).toContain('serve 現在有 12 條 thread。');
     expect(line).toContain(
-      '下一步：縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads；門檻是 memory-gauge 那一列的 warnAtPercent。',
+      '下一步：調低 thread-capacity 的 maxProcesses、縮短 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額沒寫 maxProcesses 時由監督行程照記憶體上限算，不吃 maxThreads；門檻是 memory-gauge 那一列的 warnAtPercent。',
     );
     expect(line).not.toContain('調低 thread-capacity 的 maxThreads');
     expect(line).not.toContain('（上限');

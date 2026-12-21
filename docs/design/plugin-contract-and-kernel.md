@@ -422,7 +422,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 
 跑法、組態與要多久寫在 #3980。基準在切換 PR 合併前、`develop` 還是 `single` 時量，切換之後用同一支再量一次（#3383 第 3 項）。
 
-**名額的限制**：`per-thread` 的監督行程照記憶體算名額（`harness/native/sandbox-spawner/src/supervisor/memory.rs` 的 `capacity_for`：記憶體 M MiB 時是 ⌊（M／2 − 169）÷ 209⌋），serve 沒有傳 `--capacity` 的路。7.6 GiB 的主機是 17 條，N＝50、100 會有一部分被拒（`thread_at_capacity`），量具記被拒的條數與出現過的錯誤碼，每個 N 另記每回合真的跑起來的條數 `admitted` 與 `full`（每回合都 N 條全跑起來）。`full` 是 `false` 的那一列是少於 N 條的數字，不能跟另一臂的同一個 N 直接比；要兩臂對照，NS 裡放一個不超過名額的 N。要量到 N 條全部跑起來，主機記憶體要約 2 ×（N × 209 + 169）MiB 以上。
+**名額的限制**：`per-thread` 的監督行程照記憶體算名額（`harness/native/sandbox-spawner/src/supervisor/memory.rs` 的 `capacity_for`：記憶體 M MiB 時是 ⌊（M／2 − 169）÷ 209⌋），`thread-capacity` 那一列沒寫 `maxProcesses` 時 serve 不傳 `--capacity`（寫了就照它，[#4286](https://github.com/DemianLi/nexus-agent/issues/4286)）。7.6 GiB 的主機是 17 條，N＝50、100 會有一部分被拒（`thread_at_capacity`），量具記被拒的條數與出現過的錯誤碼，每個 N 另記每回合真的跑起來的條數 `admitted` 與 `full`（每回合都 N 條全跑起來）。`full` 是 `false` 的那一列是少於 N 條的數字，不能跟另一臂的同一個 N 直接比；要兩臂對照，NS 裡放一個不超過名額的 N。要量到 N 條全部跑起來，主機記憶體要約 2 ×（N × 209 + 169）MiB 以上。
 
 ## 14. 出貨切換的形狀（給 #3383 的三樣東西）
 
