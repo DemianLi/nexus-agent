@@ -546,6 +546,13 @@ describe('resolveProcessModel', () => {
     });
   });
 
+  it('Linux 沒給旗標（出貨走 per-thread）、落盤開著、thread-capacity 寫壞了：在啟動器就拋、指名那一列，不退回 single（#4151）', async () => {
+    const broken = await patchFile('- id: thread-capacity\n  config:\n    idleEvictAfterMs: -1\n');
+    expect(() =>
+      resolveProcessModel({ ...base, argv: ['--patch', broken], flag: undefined }),
+    ).toThrow('#settings/thread-capacity 的設定不合');
+  });
+
   it('process-model 那一列寫壞了：旗標明講 single 照樣是 single，per-thread 在啟動器就拋，沒給旗標交給 runServe 報', async () => {
     const broken = await patchFile('- id: process-model\n  config:\n    mode: forked\n');
     const argv = ['--patch', broken];
