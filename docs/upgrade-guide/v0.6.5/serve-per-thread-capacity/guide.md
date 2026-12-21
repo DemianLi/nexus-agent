@@ -1,0 +1,36 @@
+---
+kind: upgrade-guide
+description: serve 出貨改成 `per-thread` 之後，同時開著的對話數從 `maxThreads` 的 500 條改成照記憶體算，2 GiB 的容器只剩 4 條；名額可以用 `thread-capacity` 的 `maxProcesses` 蓋掉。
+---
+
+# `per-thread` 的名額改成照記憶體算
+
+## 變更
+
+- **舊行為：** serve 出貨走 `single`，`thread-capacity` 那一列的 `maxThreads`（出廠 500）是一個行程裡同時開著的 thread 上限。
+- **新行為**（[#3383](https://github.com/DemianLi/nexus-agent/issues/3383) 的出貨切換、[#4286](https://github.com/DemianLi/nexus-agent/issues/4286)）：Linux 出貨走 `per-thread`，每條對話一個對話行程（組合模式下一對），名額在監督行程，`maxThreads` 不管用。
+  - 名額出廠照記憶體上限算：⌊（上限 MiB − 上限的一半 − 19 − 150）÷ 209⌋，最少 1；上限取 cgroup 的 `memory.max`（含上層）與主機 `MemTotal` 的最小值。2 GiB 是 4、4 GiB 是 8、8 GiB 是 18，讀不到上限是 1，都含一個預熱的空行程。小容器比原本的 500 少很多。
+  - 只數行程，不看每個行程實際用了多少記憶體；常數還沒照出貨形狀重量（[#2342](https://github.com/DemianLi/nexus-agent/issues/2342)）。
+  - 名額滿時先騰再拒收：先收預熱池裡還沒綁對話的（組合模式下先收沒有葉子的組合行程），再請一個閒置的對話行程收掉（只讀打開的先、閒置最久的先），都沒有才回 `thread_at_capacity`。開著頁籤（下行開著）的對話不算閒置。
+  - 新增三格蓋掉監督行程的值，都在 `thread-capacity` 那一列、都沒有出廠值：`maxProcesses`（同時活著的對話行程數）、`warmProcesses`（預熱池大小，算進 `maxProcesses`，不寫是 1）、`readOnlyIdleEvictAfterMs`（只讀打開的閒置多久收，不寫是 5 分鐘，`0` 不收）。`single` 與 macOS 原生的開發路徑不讀。
+  - `per-thread` 下這一列寫壞了（任何一格，例如 `maxProcesses: 0`），不論落盤開關，起動就停、以 1 結束，訊息指名那一列。
+
+受影響的：在 Linux 上跑 serve、走出貨 `per-thread` 的部署，尤其是容器記憶體小、同時在線的人多的；調過 `maxThreads`、以為它還管得到 `per-thread` 名額的部署。
+
+## 遷移
+
+1. 照 [`operations.md`](../../../operations.md)〈行程模型：`single` 與 `per-thread`〉的「名額」那一條，用容器（或主機）的記憶體上限算出新版的條數，對照同時在線、開著頁籤的人數。
+2. 不夠的，擇一：
+   - 調高容器的記憶體上限（照公式，每多一條約要多 418 MiB 的上限：209 MiB 再加上保留的一半）；
+   - 或在自己的 `--patch <檔>`（或 `plugin config set thread-capacity --file -`）寫 `maxProcesses`。`config` 是整份替換，`maxThreads` 與 `idleEvictAfterMs` 沒寫的由 schema 補出廠值：
+
+     ```yaml
+     - id: thread-capacity
+       config:
+         maxProcesses: 6
+     ```
+
+     調大之前先算記憶體：每個對話行程峰值約 209 MiB，超過容器上限時核心先殺對話行程。不要照抄 `maxThreads` 的 500。
+3. 要改預熱池或只讀打開的閒置時間，同一列加 `warmProcesses`、`readOnlyIdleEvictAfterMs`。
+4. 改完重啟 serve。
+5. 確認：起動時監督行程在標準錯誤印一行容量。沒寫 `maxProcesses` 的是 `容量 N 個對話行程（記憶體上限 M MiB）`，寫了的是 `容量 N 個對話行程（--capacity 給的，不照記憶體算）`；`ps` 看 `nexus-supervisor` 的命令列，寫了的三格各有 `--capacity`、`--warm`、`--read-only-idle-ms`。

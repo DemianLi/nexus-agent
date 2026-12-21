@@ -108,6 +108,7 @@ import {
   useBfcacheReload,
 } from '@/features/account';
 import { AccountAdminEntry, useAccountAdminAccess } from '@/features/account-admin';
+import { McpAdminEntry, useMcpAdminAccess } from '@/features/mcp-admin';
 import { createChangesStores } from '@/features/changes';
 import { createDeliverableDownloader, createDeliverableFileStore } from '@/features/deliverable';
 import { createThreadEventsSource, createTrajectoryPuller } from '@/features/trace';
@@ -198,13 +199,25 @@ export function App({
     [client, connect, signOut],
   );
   const adminAccess = useAccountAdminAccess(adminFetch);
-  const adminEntry = adminAccess ? (
-    <AccountAdminEntry
-      className="size-11 rounded-md lg:size-9"
-      {...(adminFetch === undefined ? {} : { fetch: adminFetch })}
-      onSignedOut={signOut}
-    />
-  ) : null;
+  const mcpAccess = useMcpAdminAccess(adminFetch);
+  const adminEntry = (
+    <>
+      {mcpAccess && (
+        <McpAdminEntry
+          className="size-11 rounded-md lg:size-9"
+          {...(adminFetch === undefined ? {} : { fetch: adminFetch })}
+          onSignedOut={signOut}
+        />
+      )}
+      {adminAccess && (
+        <AccountAdminEntry
+          className="size-11 rounded-md lg:size-9"
+          {...(adminFetch === undefined ? {} : { fetch: adminFetch })}
+          onSignedOut={signOut}
+        />
+      )}
+    </>
+  );
   const wire = connection.client;
   // 登出之後按上一頁：bfcache 端回來的整頁重新載入，serve 再轉去登入頁。
   useBfcacheReload();
