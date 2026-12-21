@@ -166,6 +166,21 @@ async function patchFor(baseUrl: string, labels: boolean, persistence = true): P
   return path;
 }
 
+describe('輪詢讀 serve 正在寫的日誌', () => {
+  it('最後一行只寫了一半：還沒寫完的那行不算，寫完了才算', async () => {
+    const home = tempDir('nexus-turn-label-log-');
+    const log = join(home, 'session.jsonl');
+    const end = (seq: number): string => JSON.stringify({ type: 'turn/end', seq });
+    const second = end(2);
+    await writeFile(log, `${end(1)}\n${second.slice(0, 10)}`, 'utf8');
+    expect(ofType(await logLines(home), 'turn/end')).toHaveLength(1);
+    await writeFile(log, `${end(1)}\n${second}`, 'utf8');
+    expect(ofType(await logLines(home), 'turn/end')).toHaveLength(1);
+    await writeFile(log, `${end(1)}\n${second}\n`, 'utf8');
+    await until(async () => ofType(await logLines(home), 'turn/end').length >= 2, '第二行寫完');
+  });
+});
+
 describe('管理路由的信任圍欄', () => {
   it('綁了 --host 才帶綁定位址，帶了 TLS 才是 https:', () => {
     const tls = { certFile: 'c.pem', keyFile: 'k.pem' };
