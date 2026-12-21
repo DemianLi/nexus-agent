@@ -21,6 +21,7 @@ import {
   isOpsPath,
   METRICS_CONTENT_TYPE,
   OpsMetrics,
+  opsThreadGauges,
   surfaceOf,
 } from './ops-endpoints.js';
 import type { OpsEndpoints } from './ops-endpoints.js';
@@ -362,6 +363,25 @@ describe('驗收 4：到上限仍就緒，要看指標', () => {
     const parsed = parseExposition(await (await r.ops.handle(get('/metrics', bearer))).text());
     expect(valueOf(parsed, 'nexus_threads_max')).toBeUndefined();
     expect(parsed.types.has('nexus_threads_max')).toBe(false);
+  });
+});
+
+describe('thread 數與上限照行程的角色分（#4304）', () => {
+  const single = { threadCount: () => 3, closingCount: () => 1, maxThreads: 500 };
+
+  it('single 數自己的 thread，撤到一半的另算，帶上限', () => {
+    expect(opsThreadGauges(single, undefined)).toStrictEqual({
+      threads: 2,
+      threadsClosing: 1,
+      maxThreads: 500,
+    });
+  });
+
+  it('per-thread 的前台數活著的對話行程，撤到一半的記 0，不帶上限', () => {
+    expect(opsThreadGauges(single, { liveThreads: () => ['a', 'b', 'c', 'd'] })).toStrictEqual({
+      threads: 4,
+      threadsClosing: 0,
+    });
   });
 });
 

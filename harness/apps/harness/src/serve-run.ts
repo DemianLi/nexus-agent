@@ -257,7 +257,13 @@ import { createEmbedLogin, EMBED_EXCHANGE_PATH, EmbedTicketStore } from './embed
 import type { EmbedderCredential, EmbedLogin } from './embed/login.js';
 import { createEmbedSession, EMBED_SESSION_PATH, EmbedSessionCookies } from './embed/session.js';
 import type { EmbedSession } from './embed/session.js';
-import { createOpsEndpoints, isOpsPath, OpsMetrics, surfaceOf } from './ops-endpoints.js';
+import {
+  createOpsEndpoints,
+  isOpsPath,
+  OpsMetrics,
+  opsThreadGauges,
+  surfaceOf,
+} from './ops-endpoints.js';
 import { StorageProbe } from './storage-probe.js';
 import type { OpsEndpoints } from './ops-endpoints.js';
 import type { MemoryGaugeDeps } from './memory-gauge.js';
@@ -1830,18 +1836,18 @@ async function startServer(
     },
     warn,
   });
-  // 指標的計數與取樣：只有打開才建（關著的時候不起事件圈取樣、不計數）。thread 數與上限抓取當下才現算。
-  // per-thread 的前台手上沒有 thread：thread 數是監督行程講過還活著的對話行程（重起的前台由監督行程重送 `up` 補齊），
-  // 撤到一半的前台看不到，記 0。
+  // 指標的計數與取樣：只有打開才建（關著的時候不起事件圈取樣、不計數）。
   const front = options.front;
   const opsMetrics = metricsEnabled
     ? new OpsMetrics(() => ({
-        threads:
-          front === undefined
-            ? handler.threadCount() - handler.closingCount()
-            : front.supervisor.liveThreads().length,
-        threadsClosing: front === undefined ? handler.closingCount() : 0,
-        ...(front === undefined ? { maxThreads: threadCapacity.maxThreads } : {}),
+        ...opsThreadGauges(
+          {
+            threadCount: () => handler.threadCount(),
+            closingCount: () => handler.closingCount(),
+            maxThreads: threadCapacity.maxThreads,
+          },
+          front?.supervisor,
+        ),
         storageFull: storageProbe.full,
       }))
     : undefined;
