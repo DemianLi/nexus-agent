@@ -56,14 +56,41 @@ fn readable() -> Vec<Vec<u8>> {
     roots
 }
 
+/// 同一個行程裡每次呼叫都拿到新目錄：用行程內遞增的計數命名，不用時鐘；平行的測試讀到的 `Instant` 可能相同，就會共用同一個 socket 路徑。
+/// 用 `create_dir`：目錄已經存在就紅在這裡，不讓兩條測試悄悄共用。
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "nexus-spawner-{tag}-{}-{:?}",
-        std::process::id(),
-        Instant::now()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    fresh_dir(std::env::temp_dir().join(format!("nexus-spawner-{tag}-{}-{n}", common::me())))
+}
+
+fn fresh_dir(dir: PathBuf) -> PathBuf {
+    if let Err(e) = std::fs::create_dir(&dir) {
+        panic!("暫存目錄 {} 建不起來：{e}", dir.display());
+    }
     dir
+}
+
+#[test]
+fn parallel_temp_dirs_never_share_a_directory() {
+    let threads: Vec<_> = (0..8)
+        .map(|_| std::thread::spawn(|| (0..100).map(|_| temp_dir("uniq")).collect::<Vec<_>>()))
+        .collect();
+    let mut all: Vec<PathBuf> = threads
+        .into_iter()
+        .flat_map(|t| t.join().unwrap())
+        .collect();
+    let total = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), total, "有兩次 temp_dir 拿到同一個目錄");
+}
+
+#[test]
+#[should_panic(expected = "建不起來")]
+fn a_temp_dir_that_already_exists_is_an_error() {
+    let dir = temp_dir("exists");
+    fresh_dir(dir);
 }
 
 /// 一個跑著的 spawner。
