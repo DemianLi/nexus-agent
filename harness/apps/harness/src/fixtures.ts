@@ -26,6 +26,7 @@ import type {
   StoredSession,
 } from '@nexus/core';
 import type {
+  AccountRole,
   ConversationState,
   Event,
   InboxPayload,
@@ -473,13 +474,18 @@ const serveCookies = new Map<string, Promise<string>>();
  *
  * @param running - `runServe` 回的那台（要有 `url` 與 `home`）。
  * @param options - `fresh`：不用記著的那一顆、重新登入。serve 重啟過之後登入的狀態都沒了（住在記憶體），要用它。
+ *   `as`：改用這個帳號與角色登入（省略是 `developer-admin` 的測試帳號）。
  * @returns `名字=值`。
  */
 export function loginToServe(
   running: { readonly url: string; readonly home: string },
-  options: { readonly fresh?: boolean } = {},
+  options: {
+    readonly fresh?: boolean;
+    readonly as?: { readonly id: string; readonly role: AccountRole };
+  } = {},
 ): Promise<string> {
-  const key = `${running.url}|${running.home}`;
+  const account = options.as ?? { id: SERVE_TEST_ACCOUNT, role: 'developer-admin' };
+  const key = `${running.url}|${running.home}|${account.id}`;
   let cookie = options.fresh === true ? undefined : serveCookies.get(key);
   if (cookie === undefined) {
     cookie = (async () => {
@@ -487,8 +493,8 @@ export function loginToServe(
         policy: accountPolicyConfigSchema.parse({}),
       });
       const created = await store.create({
-        id: SERVE_TEST_ACCOUNT,
-        role: 'developer-admin',
+        id: account.id,
+        role: account.role,
         password: SERVE_TEST_PASSWORD,
       });
       if (!created.ok && created.reason !== 'exists') {
@@ -497,7 +503,7 @@ export function loginToServe(
       const response = await fetch(new URL('auth/login', `${running.url}/`), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id: SERVE_TEST_ACCOUNT, password: SERVE_TEST_PASSWORD }),
+        body: JSON.stringify({ id: account.id, password: SERVE_TEST_PASSWORD }),
       });
       const setCookie = response.headers.get('set-cookie');
       if (response.status !== 200 || setCookie === null) {

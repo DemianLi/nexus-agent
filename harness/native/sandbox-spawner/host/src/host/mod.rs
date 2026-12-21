@@ -134,7 +134,7 @@ struct Host {
     synced: bool,
     /// 表還沒到齊、已經有連線等滿 [`HELLO_TIMEOUT`] 被斷，而且記過 log：每個宿主行程只記一次。
     unsynced_drop_logged: bool,
-    /// 只收組合行程的服務（空是不分角色）。
+    /// 只收組合行程的服務（空是不分角色；[`calls::FRONT_ONLY`] 的方法不在此列）。
     composition_only: &'static [&'static str],
     kernel: Kernel,
 }
