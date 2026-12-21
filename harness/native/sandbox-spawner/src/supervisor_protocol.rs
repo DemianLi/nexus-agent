@@ -313,7 +313,7 @@ pub enum HostReport {
         conn: u32,
         reason: Vec<u8>,
     },
-    /// 一個 `call` 被宿主的角色檢查拒絕（宿主帶 `--mcp-composition-only` 時，`mcp/client` 只收組合行程）：連線沒斷、身分沒撤，只是這一次被擋，
+    /// 一個 `call` 被宿主的角色檢查拒絕（`mcp/client` 的 `control` 只收前台；宿主帶 `--mcp-composition-only` 時，`mcp/client` 的其餘方法只收組合行程）：連線沒斷、身分沒撤，只是這一次被擋，
     /// 呼叫方收到錯誤碼 `denied`。`pid` 與 `generation` 同 [`HostReport::Violation`]（那條連線所屬那一筆的序號），`service`、`method` 是被叫的（UTF-8）。
     /// 監督行程照 pid 與序號找到現在的行程、寫一行稽核；對不上現在的行程的（上一個同號行程的回報）只寫稽核、`role` 記 `unknown`。
     Denied {

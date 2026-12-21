@@ -2,7 +2,7 @@
  * per-thread 的前台開始聽之後，經宿主把清單上的 MCP 列各 `open` 一次，連不上的印進伺服器日誌，再收掉。
  *
  * - 組合模式關著（{@link startMcpHostReport}）：前台用自己在宿主上的連線 `open`。
- * - 組合模式開著（{@link startCompositionMcpReport}）：宿主的 `mcp/client` 只收組合行程，前台改經監督行程請一個組合行程代開，只送名字
+ * - 組合模式開著（{@link startCompositionMcpReport}）：宿主的 `mcp/client` 只收組合行程開連線（`open`），前台改經監督行程請一個組合行程代開，只送名字
  *   （{@link compositionProbeBridge}）。只報一次由前台保證：前台只組這一次，監督行程不對每個組合行程廣播。
  *
  * **跟 single 的差別**：single 在開始聽之前報，這裡在之後；宿主的取用最多等 5 秒，慢起的 server 報的是 `still connecting`。
