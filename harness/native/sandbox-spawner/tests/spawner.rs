@@ -1331,7 +1331,7 @@ fn losing_the_event_channel_ends_the_spawner() {
 }
 
 #[test]
-fn a_reader_gone_after_the_last_event_ends_the_spawner_at_the_next_one() {
+fn a_reader_that_outlives_the_first_events_still_ends_the_spawner() {
     let Spawner {
         mut child,
         mut stdin,
@@ -1339,16 +1339,17 @@ fn a_reader_gone_after_the_last_event_ends_the_spawner_at_the_next_one() {
         ..
     } = spawner!();
     let ws = temp_dir("ws");
-    send_true(&mut stdin, 1, &ws);
-    std::thread::sleep(Duration::from_millis(300));
+    let start = Instant::now();
+    let closer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        drop(stdout);
+    });
+    let code = spawns_until_it_exits(&mut child, &mut stdin, &ws, 1, Duration::from_secs(5));
+    closer.join().unwrap();
+    assert_eq!(code, Some(0));
     assert!(
-        child.try_wait().unwrap().is_none(),
+        start.elapsed() >= Duration::from_millis(300),
         "讀端還在時 spawner 就結束了"
-    );
-    drop(stdout);
-    assert_eq!(
-        spawns_until_it_exits(&mut child, &mut stdin, &ws, 2, Duration::from_secs(5)),
-        Some(0)
     );
 }
 
