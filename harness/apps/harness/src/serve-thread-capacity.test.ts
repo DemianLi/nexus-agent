@@ -285,10 +285,6 @@ describe('出廠打開（#1619）', () => {
   );
 });
 
-/**
- * `maxThreads` 只管 single：per-thread 的前台手上沒有 thread，名額由監督行程講，serve 不印 `thread 上限：…`（#4294）。
- * 兩台用同一份 patch、同一個 `runServe`，只差有沒有給 `front`。
- */
 describe('起動日誌的 thread 上限，照行程模型印', () => {
   let running: RunningServe | undefined;
 
@@ -313,6 +309,10 @@ describe('起動日誌的 thread 上限，照行程模型印', () => {
       ...(front !== undefined && { front }),
     })) as RunningServe;
     return lines;
+  }
+
+  function expectStartupDisclosurePrinted(lines: readonly string[]): void {
+    expect(lines.some((line) => line.startsWith('模型：'))).toBe(true);
   }
 
   function frontMode(): FrontProcessMode {
@@ -349,8 +349,7 @@ describe('起動日誌的 thread 上限，照行程模型印', () => {
     { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       const lines = await startCapacityServe(frontMode());
-      // 前提：起動披露真的印了（前台是印披露的那一個），不然「沒有那一行」是空的。
-      expect(lines.some((line) => line.startsWith('模型：'))).toBe(true);
+      expectStartupDisclosurePrinted(lines);
       expect(lines.filter((line) => line.includes('thread 上限'))).toEqual([]);
       expect(lines.filter((line) => line.startsWith('thread 閒置逐出：'))).toHaveLength(1);
     },

@@ -2703,8 +2703,8 @@ async function startServer(
   );
   disclose(formatGoalDriverDisclosure(invocation.goalDriver, goalRoundCap, 'serve', hasGoals));
   // 上限講出來：一律印數字（出廠就有值），管理者從這一行分得出出廠值和自己改過的值。
-  // per-thread 的前台不印：`maxThreads` 只管 single，那裡的名額由監督行程講。
-  if (options.front === undefined) {
+  const maxThreadsApplies = options.front === undefined;
+  if (maxThreadsApplies) {
     disclose(
       `thread 上限：${String(threadCapacity.maxThreads)}（到了拒收新 thread，${
         idleEvictMs === undefined ? '要重啟 serve 才釋放' : '閒置的 thread 被撤掉才釋放名額'
