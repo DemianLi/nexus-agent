@@ -24,6 +24,23 @@ import {
 } from './label-backfill-spool.js';
 import type { TurnLabelWriter } from './turn-label-writer.js';
 
+// 還沒停止收件的 serve 的 home。收暫存目錄時它還在，心跳與結果檔可能正寫進那個目錄，`rmSync` 刪到一半又被寫入就是 ENOTEMPTY：
+// 不等碰上那一刻，收目錄時 serve 還在就當場紅。
+const liveHomes = vi.hoisted(() => new Set<string>());
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...actual,
+    rmSync: (...args: Parameters<typeof actual.rmSync>): void => {
+      if (liveHomes.has(String(args[0]))) {
+        throw new Error(`收暫存目錄時 serve 還在收件：${String(args[0])}`);
+      }
+      actual.rmSync(...args);
+    },
+  };
+});
+
 const { tempDir } = useTempDirs();
 const POLL_MS = 20;
 // 命令列看心跳舊過 `pollMs` 的 5 倍才當 serve 不在：給它寬的那一個，主機忙時交件匣晚一點重寫心跳也不會被誤判。
@@ -226,8 +243,13 @@ describe('交件匣與命令列', () => {
       warn: (line) => void warnings.push(line),
       pollMs: POLL_MS,
     });
-    onTestFinished(() => stop());
-    return { calls, audits, warnings, stop };
+    liveHomes.add(home);
+    const stopped = async (): Promise<void> => {
+      await stop();
+      liveHomes.delete(home);
+    };
+    onTestFinished(stopped);
+    return { calls, audits, warnings, stop: stopped };
   }
 
   async function cli(home: string, argv: string[]) {
