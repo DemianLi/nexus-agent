@@ -1836,7 +1836,6 @@ async function startServer(
     },
     warn,
   });
-  // 指標的計數與取樣：只有打開才建（關著的時候不起事件圈取樣、不計數）。
   const front = options.front;
   const opsMetrics = metricsEnabled
     ? new OpsMetrics(() => ({
