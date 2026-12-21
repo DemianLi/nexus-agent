@@ -47,25 +47,25 @@ function clientBox(element: HTMLElement): Box {
 export function useThumbDragHold(viewportRef: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const viewport = viewportRef.current;
-    if (!viewport) return;
-    let held: HTMLElement | null = null;
-    const content = viewport.querySelector<HTMLElement>(CONTENT);
+    const content = viewport?.querySelector<HTMLElement>(CONTENT);
+    if (!viewport || !content) return;
+    let held = false;
     let painted: number | undefined;
     const sizes =
-      typeof ResizeObserver === 'undefined' || !content
+      typeof ResizeObserver === 'undefined'
         ? undefined
         : new ResizeObserver((entries) => {
             painted = entries.at(-1)?.borderBoxSize[0]?.blockSize;
           });
-    if (content) sizes?.observe(content);
+    sizes?.observe(content);
 
     const release = () => {
       window.removeEventListener('pointerup', release, true);
       window.removeEventListener('pointercancel', release, true);
       window.removeEventListener('blur', release);
       if (!held) return;
-      held.style.maxHeight = '';
-      held = null;
+      content.style.maxHeight = '';
+      held = false;
     };
 
     const press = (event: PointerEvent) => {
@@ -79,8 +79,7 @@ export function useThumbDragHold(viewportRef: RefObject<HTMLElement | null>): vo
         )
       )
         return;
-      if (!content) return;
-      held = content;
+      held = true;
       content.style.maxHeight = `${String(painted ?? content.getBoundingClientRect().height)}px`;
       window.addEventListener('pointerup', release, true);
       window.addEventListener('pointercancel', release, true);
