@@ -89,8 +89,6 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
-// 還沒停止收件的 serve 的 home。收暫存目錄時它還在，心跳可能正寫進那個目錄，`rmSync` 刪到一半又被寫入就是 ENOTEMPTY：
-// 不等碰上那一刻，收目錄時 serve 還在就當場紅。
 const liveHomes = vi.hoisted(() => new Set<string>());
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -107,7 +105,6 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 const { tempDir } = useTempDirs();
-// 註冊在 `useTempDirs()` 之後，比它的 afterEach 先跑：這個案例起的 serve 都停完，才收它們的 home。
 const started: (() => Promise<void>)[] = [];
 afterEach(async () => {
   await Promise.all(started.splice(0).map((halt) => halt()));

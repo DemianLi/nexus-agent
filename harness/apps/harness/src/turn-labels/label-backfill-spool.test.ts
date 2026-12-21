@@ -24,8 +24,6 @@ import {
 } from './label-backfill-spool.js';
 import type { TurnLabelWriter } from './turn-label-writer.js';
 
-// 還沒停止收件的 serve 的 home。收暫存目錄時它還在，心跳與結果檔可能正寫進那個目錄，`rmSync` 刪到一半又被寫入就是 ENOTEMPTY：
-// 不等碰上那一刻，收目錄時 serve 還在就當場紅。
 const liveHomes = vi.hoisted(() => new Set<string>());
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -229,7 +227,6 @@ describe('parseBackfillRequest', () => {
 });
 
 describe('交件匣與命令列', () => {
-  // 這一層的 afterEach 比檔頂層 `useTempDirs()` 的先跑：這個案例起的 serve 都停完，才收它們的 home。
   const started: (() => Promise<void>)[] = [];
   afterEach(async () => {
     await Promise.all(started.splice(0).map((stop) => stop()));
