@@ -34,10 +34,6 @@ afterEach(async () => {
   for (const close of closing.splice(0).reverse()) await close();
 });
 
-/**
- * 組合行程的 stderr 與葉子的 SSE 是兩條 fd，到這個行程沒有先後保證：組合行程先寫的那一行，可能排在 pending 之後才收到。
- * 含 `marker` 的那一段先壓著，呼叫回傳的 `release` 之後才在下一個 macrotask 收進日誌，固定走「pending 先到」那一邊。
- */
 function holdBack(composition: Composition, marker: string): () => void {
   const stderr = composition.stderr;
   const push = stderr.push.bind(stderr);
