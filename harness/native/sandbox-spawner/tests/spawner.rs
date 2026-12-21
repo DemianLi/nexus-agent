@@ -59,9 +59,13 @@ fn readable() -> Vec<Vec<u8>> {
 /// 同一個行程裡每次呼叫都拿到新目錄：用行程內遞增的計數命名，不用時鐘；平行的測試讀到的 `Instant` 可能相同，就會共用同一個 socket 路徑。
 /// 用 `create_dir`：目錄已經存在就紅在這裡，不讓兩條測試悄悄共用。
 fn temp_dir(tag: &str) -> PathBuf {
+    fresh_dir(temp_name(tag))
+}
+
+fn temp_name(tag: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    fresh_dir(std::env::temp_dir().join(format!("nexus-spawner-{tag}-{}-{n}", common::me())))
+    std::env::temp_dir().join(format!("nexus-spawner-{tag}-{}-{n}", common::me()))
 }
 
 fn fresh_dir(dir: PathBuf) -> PathBuf {
@@ -71,19 +75,28 @@ fn fresh_dir(dir: PathBuf) -> PathBuf {
     dir
 }
 
+/// 名字結尾是行程內的計數，不是時間：時鐘的刻度可能比兩次呼叫的間隔粗，平行的測試會讀到同一個值。
 #[test]
-fn parallel_temp_dirs_never_share_a_directory() {
+fn temp_names_are_counted_and_never_repeat() {
     let threads: Vec<_> = (0..8)
-        .map(|_| std::thread::spawn(|| (0..100).map(|_| temp_dir("uniq")).collect::<Vec<_>>()))
+        .map(|_| std::thread::spawn(|| (0..100).map(|_| temp_name("uniq")).collect::<Vec<_>>()))
         .collect();
     let mut all: Vec<PathBuf> = threads
         .into_iter()
         .flat_map(|t| t.join().unwrap())
         .collect();
+    for name in &all {
+        let last = name.to_str().unwrap().rsplit('-').next().unwrap();
+        assert!(
+            last.parse::<u32>().is_ok(),
+            "{} 的結尾不是計數",
+            name.display()
+        );
+    }
     let total = all.len();
     all.sort();
     all.dedup();
-    assert_eq!(all.len(), total, "有兩次 temp_dir 拿到同一個目錄");
+    assert_eq!(all.len(), total, "有兩次 temp_name 拿到同一個名字");
 }
 
 #[test]
