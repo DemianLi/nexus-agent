@@ -89,6 +89,23 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
+// 還沒停止收件的 serve 的 home。收暫存目錄時它還在，心跳可能正寫進那個目錄，`rmSync` 刪到一半又被寫入就是 ENOTEMPTY：
+// 不等碰上那一刻，收目錄時 serve 還在就當場紅。
+const liveHomes = vi.hoisted(() => new Set<string>());
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...actual,
+    rmSync: (...args: Parameters<typeof actual.rmSync>): void => {
+      if (liveHomes.has(String(args[0]))) {
+        throw new Error(`收暫存目錄時 serve 還在收件：${String(args[0])}`);
+      }
+      actual.rmSync(...args);
+    },
+  };
+});
+
 const { tempDir } = useTempDirs();
 const POLL_MS = 20;
 
@@ -131,12 +148,17 @@ async function serve(home: string, store: SessionStore = EMPTY_STORE) {
     warn: (line) => void warnings.push(line),
     pollMs: POLL_MS,
   });
+  liveHomes.add(home);
+  const stopped = async (): Promise<void> => {
+    await stop();
+    liveHomes.delete(home);
+  };
   const halt = async (): Promise<void> => {
     heartbeatPause.release();
-    await stop();
+    await stopped();
   };
   onTestFinished(halt);
-  return { warnings, halt, stop };
+  return { warnings, halt, stop: stopped };
 }
 
 describe('交件匣的心跳', () => {
