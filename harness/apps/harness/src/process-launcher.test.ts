@@ -32,6 +32,7 @@ import {
   resolveProcessModel,
   splitServeArgv,
   supervisorLaunch,
+  supervisorThreadCapacity,
   type PdeathsigProbe,
   DEV_ONLY_NOTICE,
 } from './process-launcher.js';
@@ -184,6 +185,15 @@ describe('supervisorLaunch 的 startTimeoutMs', () => {
 });
 
 describe('supervisorLaunch 的容量、預熱池與只讀閒置時間（#4286）', () => {
+  it('supervisorThreadCapacity：清單沒有落盤那一列也不拋，不照時間收', () => {
+    expect(supervisorThreadCapacity([])).toEqual({ idleMs: 0 });
+    expect(
+      supervisorThreadCapacity([
+        { name: '#settings/thread-capacity', config: { maxProcesses: 3 } },
+      ]),
+    ).toEqual({ idleMs: 0, capacity: 3 });
+  });
+
   it('沒給就不傳旗標，給了（含 0）原樣傳', () => {
     const plain = supervisorLaunch(LAUNCH_INPUT).args;
     for (const flag of ['--capacity', '--warm', '--read-only-idle-ms']) {
@@ -790,6 +800,24 @@ describe('宿主', () => {
     for (const root of roots) {
       expect(statSync(root).mode & 0o777).toBe(0o700);
     }
+  });
+
+  it('launchProcessModel：thread-capacity 的三格照原樣帶給監督行程，沒寫就不帶（#4286）', async () => {
+    const flagOf = (args: readonly string[], flag: string): string | undefined =>
+      args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
+    const set = await launchOnce({
+      patch:
+        '- id: thread-capacity\n  config:\n    maxProcesses: 2\n    warmProcesses: 0\n    readOnlyIdleEvictAfterMs: 0\n',
+    });
+    expect(set.thrown).toBeUndefined();
+    expect(flagOf(set.args, '--capacity')).toBe('2');
+    expect(flagOf(set.args, '--warm')).toBe('0');
+    expect(flagOf(set.args, '--read-only-idle-ms')).toBe('0');
+    const unset = await launchOnce({});
+    expect(unset.thrown).toBeUndefined();
+    expect(unset.args).not.toContain('--capacity');
+    expect(unset.args).not.toContain('--warm');
+    expect(unset.args).not.toContain('--read-only-idle-ms');
   });
 
   it('launchProcessModel：--workspace 指到不存在的目錄就不列也不建；沒給 --workspace 也不列', async () => {
