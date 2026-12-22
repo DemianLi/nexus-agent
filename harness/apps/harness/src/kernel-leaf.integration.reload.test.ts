@@ -41,7 +41,6 @@ interface Booted {
   list(rows: Readonly<Record<string, object>>): Promise<LoadedPluginConfig>;
   holdDispose(plugin: string): { readonly reached: Promise<void>; release(): void };
   flushReplies(): Promise<void>;
-  /** 葉子回報成功送達幾次。 */
   reported(plugin: string, outcome: 'applied' | 'disposed'): number;
   treesSent(): number;
 }
@@ -192,8 +191,7 @@ const rows = (label: string, onDispose: 'none' | 'hold' | 'never' | 'throw' = 'n
   [RELOAD_ROW_ID]: { label, onDispose },
 });
 
-/** 讀清單，並記下它回來那一刻 `look` 看到的樣子；沒回來是 `undefined`。 */
-function watch<T>(reading: Promise<LoadedPluginConfig>, look: () => T) {
+function snapshotOnReturn<T>(reading: Promise<LoadedPluginConfig>, look: () => T) {
   let seen: { value: T } | undefined;
   const done = reading.then((list) => {
     seen = { value: look() };
@@ -202,13 +200,11 @@ function watch<T>(reading: Promise<LoadedPluginConfig>, look: () => T) {
   return { done, seen: () => seen?.value };
 }
 
-/** 等組合行程處理完：葉子回報到了、它能回的回覆也到了。 */
-async function handled(one: Booted, ready: () => boolean): Promise<void> {
+async function reportedAndFlushed(one: Booted, ready: () => boolean): Promise<void> {
   await until('葉子回報送達', ready, () => one.composition.log());
   await one.flushReplies();
 }
 
-/** 佈一次被退回的提交：`rows` 裡 `plugin` 掛上之後，另一列才拋錯。 */
 async function rejectAfterApplied(
   one: Booted,
   list: Readonly<Record<string, object>>,
@@ -217,7 +213,7 @@ async function rejectAfterApplied(
   const before = one.reported(plugin, 'applied');
   const bad = failNextApply();
   const reading = one.list({ ...list, [RELOAD_BAD_ID]: {} });
-  await handled(one, () => one.reported(plugin, 'applied') > before);
+  await reportedAndFlushed(one, () => one.reported(plugin, 'applied') > before);
   bad.release();
   const rejected = await reading;
   expect(rejected.dropped.find((row) => row.id === RELOAD_BAD_ID)?.message).toContain(
@@ -371,9 +367,9 @@ describe.skipIf(BIN === undefined)(
         await stall.reached;
         const applied = one.reported(RELOAD_ROW_ID, 'applied');
         const gone = one.reported(RELOAD_ROW_ID, 'disposed');
-        const fixed = watch(one.list(rows('c')), () => registered(one, RELOAD_ROW_ID));
+        const fixed = snapshotOnReturn(one.list(rows('c')), () => registered(one, RELOAD_ROW_ID));
         const replaced = RELOAD_ROW_ID in initial ? 1 : 0;
-        await handled(
+        await reportedAndFlushed(
           one,
           () =>
             one.reported(RELOAD_ROW_ID, 'applied') > applied &&
@@ -397,8 +393,8 @@ describe.skipIf(BIN === undefined)(
       await rejectAfterApplied(one, both('1'), RELOAD_PROVIDER_ID);
       await apply.reached;
       const applied = one.reported(RELOAD_CONSUMER_ID, 'applied');
-      const fixed = watch(one.list(both('2')), () => toolsOf(one));
-      await handled(one, () => one.reported(RELOAD_CONSUMER_ID, 'applied') > applied);
+      const fixed = snapshotOnReturn(one.list(both('2')), () => toolsOf(one));
+      await reportedAndFlushed(one, () => one.reported(RELOAD_CONSUMER_ID, 'applied') > applied);
       apply.release();
       expect((await fixed.done).dropped).toEqual([]);
       const wanted = { provider: [providerTool('2')], consumer: [RELOAD_CONSUMER_TOOL] };
@@ -421,8 +417,10 @@ describe.skipIf(BIN === undefined)(
       bad.release();
       await rejected;
       const applied = one.reported(RELOAD_PROVIDER_ID, 'applied');
-      const fixed = watch(one.list({ [RELOAD_PROVIDER_ID]: { label: '2' } }), () => toolsOf(one));
-      await handled(one, () => one.reported(RELOAD_PROVIDER_ID, 'applied') > applied);
+      const fixed = snapshotOnReturn(one.list({ [RELOAD_PROVIDER_ID]: { label: '2' } }), () =>
+        toolsOf(one),
+      );
+      await reportedAndFlushed(one, () => one.reported(RELOAD_PROVIDER_ID, 'applied') > applied);
       expect(fixed.seen()).toBeUndefined();
       apply.release();
       expect((await fixed.done).dropped).toEqual([]);
@@ -436,10 +434,10 @@ describe.skipIf(BIN === undefined)(
       await rejectAfterApplied(one, rejectedRow, RELOAD_ROW_ID);
       await stall.reached;
       const sent = one.treesSent();
-      const removed = watch(one.list({ [RELOAD_STALL_ID]: {} }), () =>
+      const removed = snapshotOnReturn(one.list({ [RELOAD_STALL_ID]: {} }), () =>
         registered(one, RELOAD_ROW_ID),
       );
-      await handled(one, () => one.treesSent() > sent);
+      await reportedAndFlushed(one, () => one.treesSent() > sent);
       stall.release();
       await removed.done;
       expect(removed.seen()).toEqual({ tools: [], gates: 0, commands: [] });
@@ -456,8 +454,8 @@ describe.skipIf(BIN === undefined)(
       bad.release();
       await rejected;
       const sent = one.treesSent();
-      const removed = watch(one.list(base), () => toolsOf(one));
-      await handled(one, () => one.treesSent() > sent);
+      const removed = snapshotOnReturn(one.list(base), () => toolsOf(one));
+      await reportedAndFlushed(one, () => one.treesSent() > sent);
       expect(removed.seen()).toBeUndefined();
       apply.release();
       await removed.done;

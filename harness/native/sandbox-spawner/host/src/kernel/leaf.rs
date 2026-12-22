@@ -100,12 +100,10 @@ pub struct Report {
     pub outcome: Outcome,
 }
 
-/// 一列在葉子那一側走到哪。
 #[derive(Debug, Clone, Copy)]
 pub struct LeafHold {
     /// 葉子回報 `apply` 成功、還沒回報收完：它的登記可能在樹上，或之後接得上。
     pub applied: bool,
-    /// 最近一次 `apply` 指令的 `seq`。
     pub apply_seq: u64,
 }
 
@@ -176,8 +174,7 @@ struct Exec {
     credential: Option<String>,
     next_seq: u64,
     rows: HashMap<RowKey, Slot>,
-    /// 每一列最近一次 `apply` 指令的 `seq`。
-    applies: HashMap<RowKey, u64>,
+    last_apply_seq: HashMap<RowKey, u64>,
     /// 每一列最近一次 apply 時沒綁到的選配依賴（[`Cx::unbound`]）。
     unbound: HashMap<RowKey, Vec<String>>,
     bound: HashMap<RowKey, Vec<(String, RowKey)>>,
@@ -217,7 +214,7 @@ impl LeafLink {
             credential: Some(fresh_credential()),
             next_seq: 1,
             rows: HashMap::new(),
-            applies: HashMap::new(),
+            last_apply_seq: HashMap::new(),
             unbound: HashMap::new(),
             bound: HashMap::new(),
             outbox: VecDeque::new(),
@@ -420,7 +417,6 @@ impl LeafLink {
         self.lock().bound.get(&row).cloned().unwrap_or_default()
     }
 
-    /// 下一個指令的 `seq`：現在記下它，之後就分得出哪些 `apply` 是這之後才發的。
     pub fn next_seq(&self) -> u64 {
         self.lock().next_seq
     }
@@ -432,7 +428,7 @@ impl LeafLink {
                 x.rows.get(&row),
                 Some(Slot::Active { .. } | Slot::Disposing(_))
             ),
-            apply_seq: x.applies.get(&row).copied().unwrap_or(0),
+            apply_seq: x.last_apply_seq.get(&row).copied().unwrap_or(0),
         }
     }
 
@@ -443,7 +439,7 @@ impl LeafLink {
             x.next_seq += 1;
             let era = x.era;
             x.rows.insert(row, Slot::Applying(seq));
-            x.applies.insert(row, seq);
+            x.last_apply_seq.insert(row, seq);
             x.outbox.push_back(Command {
                 verb: Verb::Apply,
                 row,

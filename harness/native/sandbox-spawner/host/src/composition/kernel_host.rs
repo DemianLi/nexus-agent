@@ -331,9 +331,7 @@ impl Rows {
 
 struct PendingTree {
     id: u64,
-    /// 提交那一刻的 [`LeafLink::next_seq`]：`apply` 的 `seq` 比它小的列，這次提交沒有讓它重掛。
-    mark: u64,
-    /// 提交的結果；成功的還要等列收斂。
+    seq_at_commit: u64,
     committed: Option<Result<Value, CallError>>,
 }
 
@@ -615,12 +613,12 @@ impl KernelHost {
                 return;
             }
         };
-        let mark = self.link.next_seq();
+        let seq_at_commit = self.link.next_seq();
         match self.core.kernel().commit(&Tree::new(rows)) {
             Ok(_) => {
                 self.tree_call = Some(PendingTree {
                     id,
-                    mark,
+                    seq_at_commit,
                     committed: None,
                 });
                 self.tree_since = Some(now);
@@ -791,14 +789,14 @@ impl KernelHost {
     fn reply_settled_tree(&mut self) {
         let Some(PendingTree {
             id,
-            mark,
+            seq_at_commit,
             committed: Some(outcome),
         }) = &self.tree_call
         else {
             return;
         };
         if outcome.is_ok()
-            && !self.rows_settled(|report, row| self.out_of_reach(report, row, *mark))
+            && !self.rows_settled(|report, row| self.out_of_reach(report, row, *seq_at_commit))
         {
             return;
         }
@@ -847,7 +845,7 @@ impl KernelHost {
 
     /// `row` 是失敗的提交留下的候選，而且葉子現在與之後都不會讓它持有登記：同一個插件有一列 `Active` 的正式列，
     /// 而候選還沒從 `apply` 回來（正式列先拿到），或那一列在這次提交裡沒有重掛過（一直持有著）。
-    fn out_of_reach(&self, report: &[FiberReport], row: &FiberReport, mark: u64) -> bool {
+    fn out_of_reach(&self, report: &[FiberReport], row: &FiberReport, seq_at_commit: u64) -> bool {
         let kernel = self.core.view();
         if !kernel.left_by_failed_commit(row.id) {
             return false;
@@ -860,7 +858,7 @@ impl KernelHost {
                 && (!applied
                     || kernel
                         .leaf_hold(other.id)
-                        .is_some_and(|hold| hold.apply_seq < mark))
+                        .is_some_and(|hold| hold.apply_seq < seq_at_commit))
         })
     }
 
