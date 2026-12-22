@@ -138,8 +138,7 @@ describe('串流中拖捲軸 thumb（#4292）', () => {
     await expect.poll(() => distanceFromBottom(page), { timeout: 10_000 }).toBeLessThan(10);
   });
 
-  /** 往上捲 500px，再按住 thumb 正中往下拖；`part` 是拖到底所需距離的幾倍。回傳按住時離底多遠。 */
-  async function scrollUpThenDragDown(page: Page, part: number): Promise<number> {
+  async function scrollUpThenDragDown(page: Page, ratioToEnd: number): Promise<number> {
     const box = (await page.locator(VIEWPORT).boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, -500);
@@ -158,7 +157,7 @@ describe('串流中拖捲軸 thumb（#4292）', () => {
     await page.mouse.move(x, y);
     await page.mouse.down();
     for (let i = 1; i <= 20; i += 1) {
-      await page.mouse.move(x, y + (toEnd * part * i) / 20);
+      await page.mouse.move(x, y + (toEnd * ratioToEnd * i) / 20);
       await page.waitForTimeout(15);
     }
     await page.waitForTimeout(100);
