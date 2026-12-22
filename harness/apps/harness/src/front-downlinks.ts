@@ -185,7 +185,6 @@ export class FrontDownlinks {
     return new Response(body, { status: response.status, headers: response.headers });
   }
 
-  /** 還登記著、等監督行程 `down` 的下行條數。 */
   get size(): number {
     let size = 0;
     for (const set of this.#bySocket.values()) size += set.size;

@@ -73,7 +73,6 @@ function front(
     waitMs?: number;
     principal?: WirePrincipal;
     records?: StreamRecord[];
-    /** 寫 `opened` 這一筆時做什麼；給了它就不必給 `records`。 */
     opened?: () => Promise<void>;
     refused?: () => boolean;
   } = {},
