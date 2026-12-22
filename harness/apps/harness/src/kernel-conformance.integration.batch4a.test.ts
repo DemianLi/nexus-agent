@@ -41,7 +41,11 @@ import { kernelTreeDocument } from './kernel-tree.js';
 import { toAgentInvocation } from './messages.js';
 import { loadPluginConfig } from './plugin-config.js';
 import type { ScriptedChatModel, ScriptedTurn } from './scripted-model.js';
-import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
+import {
+  closedSessionEvents,
+  sessionsUnder,
+  settledSessionEvents,
+} from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -240,7 +244,13 @@ describe.skipIf(BIN === undefined)(
           { timeout: 20_000, interval: 200 },
         )
         .toEqual([{ active: true }, { active: false }, { active: true }, { active: false }]);
-      const log = await rootLog(one);
+      const endedTurns = (soFar: readonly LogEvent[]): number =>
+        soFar.filter((event) => event.type === 'turn/end').length;
+      const log = await settledSessionEvents(
+        join(one.home, 'sessions'),
+        (soFar) => endedTurns(soFar) >= 3,
+      );
+      expect(endedTurns(log)).toBe(3);
       const types = log.map((event) => event.type);
       expect(types.lastIndexOf('plan/mode')).toBeGreaterThan(types.lastIndexOf('tool/result'));
     });
