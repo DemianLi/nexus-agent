@@ -68,6 +68,8 @@ describe('splitServeArgv', () => {
       '0',
       '--process-model',
       'per-thread',
+      '--agent-loop',
+      'langgraph',
       '--live',
       '--patch=/a.yml',
       '--patch',
@@ -81,6 +83,8 @@ describe('splitServeArgv', () => {
       front: [
         '--port',
         '0',
+        '--agent-loop',
+        'langgraph',
         '--live',
         '--patch=/a.yml',
         '--patch',
@@ -90,7 +94,16 @@ describe('splitServeArgv', () => {
         '--trusted-host',
         'nexus.example',
       ],
-      conversation: ['--live', '--patch=/a.yml', '--patch', '/b.yml', '--workspace', '/w'],
+      conversation: [
+        '--agent-loop',
+        'langgraph',
+        '--live',
+        '--patch=/a.yml',
+        '--patch',
+        '/b.yml',
+        '--workspace',
+        '/w',
+      ],
     });
   });
 });

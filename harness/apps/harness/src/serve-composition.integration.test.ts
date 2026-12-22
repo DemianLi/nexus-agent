@@ -1,6 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,7 @@ import { HOST_FORCED } from './cli-composition.js';
 import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
 import { freePort } from './free-port.fixture.js';
 import { DEV_ONLY_NOTICE } from './process-launcher.js';
+import { PROCESS_SHUTDOWN_TIMEOUT_MS } from './process-shutdown.js';
 import { PAIR_KILLED_ON_EXIT } from './serve-composition.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
@@ -205,6 +207,27 @@ async function gone(pid: number): Promise<boolean> {
   return true;
 }
 
+async function listenerClosed(url: string): Promise<void> {
+  const { hostname, port } = new URL(url);
+  const waitMs = PROCESS_SHUTDOWN_TIMEOUT_MS - 1_000;
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const open = await new Promise<boolean>((resolve) => {
+      const socket = connect(Number(port), hostname);
+      socket.once('connect', () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.once('error', (error: NodeJS.ErrnoException) =>
+        resolve(error.code !== 'ECONNREFUSED'),
+      );
+    });
+    if (!open) return;
+    if (Date.now() > deadline) throw new Error(`${String(waitMs)} 毫秒內 listener 沒關：${url}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 async function pairOf(started: Started): Promise<{ host: number; composition: number }> {
   await turnIn(started, 'thread-p');
   const serve = started.child.pid!;
@@ -344,12 +367,18 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     expect(await gone(host)).toBe(true);
   }, 180_000);
 
-  it('收尾時 serve 自己收失敗（SIGTERM 與組合行程死掉同時）：照樣收一對，宿主不在、暫存目錄清掉', async () => {
+  it('收尾時 serve 自己收失敗（收尾途中組合行程死掉）：照樣收一對，宿主不在、暫存目錄清掉', async () => {
     const started = await start();
+    const url = await urlOf(started);
     const { host, composition } = await pairOf(started);
+    strays.push(composition, host);
     const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
     expect(pairDir).toBeDefined();
+    // 先停住組合行程：serve 收尾時的日誌 flush 等不到回覆，不會搶在它死掉之前收完。
+    signalPid(composition, 'SIGSTOP');
     started.child.kill('SIGTERM');
+    // listener 關了才殺：此時收尾確實開始了。橋斷 `BRIDGE_LOST_POLL_MS` 之後葉子仍會以 70 結束，除非那之前收尾已失敗、走到收一對。
+    await listenerClosed(url);
     signalPid(composition, 'SIGKILL');
     expect(await started.exited).toBe(1);
     expect(started.log()).toContain('flush');

@@ -224,7 +224,6 @@ describe('對它說話', () => {
   it.each([
     ['subagent_at_capacity', '背景子代理同時執行的數量已滿，等其他子代理結束後再送。'],
     ['subagent_closed', '正在關閉'],
-    ['invalid_argument', '不能是空白'],
     ['unknown_error', '叫醒失敗：被拒。可以再送一次。'],
     [SERVER_CLOSING, SERVER_CLOSING_TEXT],
   ])('被拒（%s）：卡內一行紅字，輸入的話還在', async (code, snippet) => {
@@ -239,6 +238,27 @@ describe('對它說話', () => {
     expect(document.querySelector('[data-subagent-echo]')).toBeNull();
     fireEvent.change(input(), { target: { value: '嗨嗨' } });
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    [
+      '太長',
+      'message-too-large: 這則訊息有 7,001 字，超過上限 7,000 字',
+      '這則訊息有 7,001 字，超過上限 7,000 字。請刪短，或拆成幾則再送。',
+    ],
+    ['空白', 'subagent.send 要有非空白的 text', '內容不能是空白。'],
+    ['其他原因', 'subagent.send 不收這些欄位："x"', '沒送出去：subagent.send 不收這些欄位："x"'],
+  ])('invalid_argument（%s）：講對原因，輸入的話還在', async (_kind, message, shown) => {
+    const { client } = fakeClient({
+      subagentSend: vi.fn(async () => refused('invalid_argument', message)),
+    });
+    render(<Harness client={client} status={{ 'bg-1': 'running' }} />);
+    open();
+    fireEvent.change(input(), { target: { value: '很長的話' } });
+    fireEvent.submit(input().closest('form')!);
+    expect((await screen.findByRole('alert')).textContent).toBe(shown);
+    expect(input().value).toBe('很長的話');
+    expect(document.body.textContent).not.toContain('message-too-large');
   });
 
   it('叫不醒（subagent_not_found）：講一句，接著照收線畫——輸入框停用、標頭寫已收線，話不再能送（#1271）', async () => {
