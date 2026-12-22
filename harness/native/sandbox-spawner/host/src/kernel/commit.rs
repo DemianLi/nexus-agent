@@ -406,6 +406,14 @@ impl Kernel {
         Ok(uid)
     }
 
+    /// 失敗的提交留下、還沒收完的候選。切換成功的候選不再是候選。
+    pub(crate) fn abandoned(&self, id: FiberId) -> bool {
+        let running = self.commit.as_ref().map(|c| c.id);
+        self.fiber(id)
+            .and_then(|f| f.candidate)
+            .is_some_and(|c| Some(c) != running)
+    }
+
     fn under_doomed(&self, id: FiberId) -> bool {
         let Some(commit) = &self.commit else {
             return false;

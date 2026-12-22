@@ -16,6 +16,7 @@ use nexus_sandbox_spawner::supervisor_protocol::{
 };
 use rig::{me, Leaf, Rig, GUARD};
 use serde_json::json;
+use std::collections::HashSet;
 use std::io::{ErrorKind, Read};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -829,6 +830,17 @@ impl Leaf {
         held
     }
 
+    fn report_applied(&mut self, command: &Value) {
+        self.send_call(
+            METHOD_REPORT,
+            encode_report(&applied(
+                command["row"].as_u64().unwrap(),
+                command["era"].as_u64().unwrap(),
+                command["seq"].as_u64().unwrap(),
+            )),
+        );
+    }
+
     fn report_disposed(&mut self, command: &Value) {
         self.send_call(
             METHOD_REPORT,
@@ -934,6 +946,128 @@ fn a_tree_whose_old_row_times_out_in_dispose_is_cut_without_a_reply() {
         );
     }
     panic!("收尾逾時沒有斷橋：{}", rig.stderr_text());
+}
+
+impl Leaf {
+    /// 回指令直到 `wait` 內沒有下一則：`apply` 照 `outcome` 回報（`None` 是扣著不報），`dispose` 一律回報收完，
+    /// 除非這一次扣著那一列的 `apply`。回 `id` 那一則的結果與扣下的 `apply`。
+    fn drive_rows(
+        &mut self,
+        id: u64,
+        outcome: impl Fn(&str) -> Option<Outcome>,
+    ) -> (Option<Result<Value, String>>, Vec<Value>) {
+        let mut unreported = HashSet::new();
+        let mut held = Vec::new();
+        let mut result = None;
+        let mut wait = GUARD;
+        while let Some(message) = self.read_for(wait) {
+            match message.expect("橋斷了") {
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_APPLY || method == METHOD_DISPOSE => {
+                    self.answer(call, Value::Null);
+                    let row = payload["row"].as_u64().unwrap() as u32;
+                    let outcome = if method == METHOD_APPLY {
+                        outcome(payload["plugin"].as_str().unwrap())
+                    } else {
+                        (!unreported.contains(&row)).then_some(Outcome::Disposed)
+                    };
+                    match outcome {
+                        Some(outcome) => {
+                            self.send_call(
+                                METHOD_REPORT,
+                                encode_report(&Report {
+                                    row,
+                                    era: payload["era"].as_u64().unwrap(),
+                                    seq: payload["seq"].as_u64().unwrap(),
+                                    outcome,
+                                }),
+                            );
+                        }
+                        None => {
+                            unreported.insert(row);
+                            held.push(payload);
+                        }
+                    }
+                    wait = QUIET;
+                }
+                PairMessage::Result { call, outcome } if call.id == id => {
+                    result = Some(outcome.map_err(|err| err.message));
+                    wait = QUIET;
+                }
+                _ => {}
+            }
+        }
+        (result, held)
+    }
+}
+
+fn greeting_rows(prefix: &str) -> Value {
+    json!({ "rows": [
+        { "manifest": { "name": "greeting", "provides": [{ "name": "greet", "version": "1.0.0" }] }, "config": { "prefix": prefix } },
+        { "manifest": { "name": "greeted", "inject": [{ "service": "greet", "range": "^1.0.0" }] }, "config": {} },
+    ] })
+}
+
+#[test]
+fn a_tree_is_answered_only_after_the_dependent_row_is_applied_again() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-waits-reapply", 30_000);
+    let id = leaf.send_call(METHOD_TREE, greeting_rows("甲"));
+    let (first, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
+    assert_eq!(first, Some(Ok(Value::Null)), "{}", rig.stderr_text());
+
+    // 提供者的候選照回；依賴它的那一列在切換之後重掛，扣著不報。
+    let id = leaf.send_call(METHOD_TREE, greeting_rows("乙"));
+    let (early, held) =
+        leaf.drive_rows(id, |name| (name == "greeting").then_some(Outcome::Applied));
+    assert_eq!(early, None, "依賴列還在掛就回了");
+    assert_eq!(held.len(), 1, "{held:?}");
+    leaf.report_applied(&held[0]);
+    let (second, _) = leaf.drive_tree(id, GUARD);
+    assert_eq!(second, Some(Ok(Value::Null)), "{}", rig.stderr_text());
+}
+
+#[test]
+fn a_failed_commit_is_answered_at_once_and_the_next_one_does_not_wait_for_its_leftover() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-failed", 30_000);
+    let rows = |names: &[&str]| json!({ "rows": names.iter().map(|name| json!({ "manifest": { "name": name }, "config": {} })).collect::<Vec<_>>() });
+    let id = leaf.send_call(METHOD_TREE, rows(&["bad", "slow"]));
+    let (failed, held) = leaf.drive_rows(id, |name| {
+        (name == "bad").then(|| Outcome::Failed("壞了".to_string()))
+    });
+    let Some(Err(message)) = failed else {
+        panic!("失敗的提交要當場回：{failed:?}\n{}", rig.stderr_text());
+    };
+    assert!(message.contains("bad"), "{message}");
+    assert!(!held.is_empty(), "slow 的 apply 還扣著");
+
+    let id = leaf.send_call(METHOD_TREE, rows(&["slow"]));
+    let (next, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
+    assert_eq!(next, Some(Ok(Value::Null)), "{}", rig.stderr_text());
+}
+
+#[test]
+fn a_tree_still_waiting_when_shutdown_starts_is_answered_with_an_error() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-shutdown", 30_000);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(first, Some(Ok(Value::Null)));
+    let id = leaf.send_call(METHOD_TREE, sited_rows(&[json!({ "prefix": "乙" })]));
+    let (early, _) = leaf.drive_tree(id, QUIET);
+    assert_eq!(early, None);
+    let pid = rig.child.id().to_string();
+    assert!(Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .unwrap()
+        .success());
+    let (reply, _) = leaf.drive_tree(id, QUIET);
+    let Some(Err(message)) = reply else {
+        panic!("收尾中要回錯：{reply:?}\n{}", rig.stderr_text());
+    };
+    assert!(message.contains("關機"), "{message}");
 }
 
 #[test]

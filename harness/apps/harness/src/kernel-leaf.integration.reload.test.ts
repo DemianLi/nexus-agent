@@ -7,9 +7,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
+import {
+  holdNextApply,
+  RELOAD_CONSUMER_ID,
+  RELOAD_CONSUMER_TOOL,
+} from './kernel-reload-consumer.fixture.js';
 import { armStall, RELOAD_STALL_ID } from './kernel-reload-stall.fixture.js';
 import { RELOAD_ROW_ID, reloadCommand, reloadTool } from './kernel-reload-row.fixture.js';
-import { SERVICE_CONSUMER_ID } from './kernel-service-consumer.fixture.js';
 import { SERVICE_PROVIDER_ID } from './kernel-service-provider.fixture.js';
 import { kernelTreeDocument } from './kernel-tree.js';
 import { createLeafRoot } from './leaf-root.js';
@@ -21,8 +25,8 @@ const ROW_MODULE = import.meta.resolve('./kernel-reload-row.fixture.ts');
 const MODULES: Readonly<Record<string, string>> = {
   [RELOAD_STALL_ID]: import.meta.resolve('./kernel-reload-stall.fixture.ts'),
   [RELOAD_ROW_ID]: ROW_MODULE,
+  [RELOAD_CONSUMER_ID]: import.meta.resolve('./kernel-reload-consumer.fixture.ts'),
   [SERVICE_PROVIDER_ID]: import.meta.resolve('./kernel-service-provider.fixture.ts'),
-  [SERVICE_CONSUMER_ID]: import.meta.resolve('./kernel-service-consumer.fixture.ts'),
   goal: '@nexus/plugin-goal',
 };
 
@@ -257,15 +261,45 @@ describe.skipIf(BIN === undefined)(
       held.release();
     });
 
-    it('改了提供者的設定：依賴它、設定沒變的那一列也掛回來了才回', async () => {
+    it('改了提供者的設定：依賴它、設定沒變的那一列重掛完了才回', async () => {
       const one = await boot();
-      const both = (omit: object) => ({
-        [SERVICE_PROVIDER_ID]: omit,
-        [SERVICE_CONSUMER_ID]: {},
+      const both = (provider: object) => ({
+        [SERVICE_PROVIDER_ID]: provider,
+        [RELOAD_CONSUMER_ID]: {},
       });
       await one.list(both({}));
-      const list = await one.list(both({ omit: false }));
-      expect(listed(list, SERVICE_CONSUMER_ID)).toEqual({ disabled: false, dropped: [] });
+      const apply = holdNextApply();
+      const reading = one.list(both({ omit: false }));
+      expect(
+        await listReturnedWhileHeld(one, reading, apply.reached, RELOAD_CONSUMER_ID),
+      ).toBeUndefined();
+      apply.release();
+      expect(listed(await reading, RELOAD_CONSUMER_ID)).toEqual({ disabled: false, dropped: [] });
+      expect(registered(one, RELOAD_CONSUMER_ID).tools).toEqual([RELOAD_CONSUMER_TOOL]);
+    });
+
+    it('一列掛上就失敗、另一列還沒回：當場回、指名失敗那一列；改好再讀也不等被放棄的那一列', async () => {
+      const one = await boot();
+      const base = (row: object) => ({
+        [SERVICE_PROVIDER_ID]: {},
+        [RELOAD_STALL_ID]: {},
+        [RELOAD_ROW_ID]: row,
+      });
+      await one.list(base({ label: 'a' }));
+      const apply = holdNextApply();
+      const failed = await one.list({
+        ...base({ label: 'b', fail: true }),
+        [RELOAD_CONSUMER_ID]: {},
+      });
+      expect(failed.dropped.find((row) => row.id === RELOAD_ROW_ID)?.message).toContain(
+        `${RELOAD_ROW_ID}：掛上時拋錯`,
+      );
+      await apply.reached;
+      const fixed = await one.list({ ...base({ label: 'c' }), [RELOAD_CONSUMER_ID]: {} });
+      expect(fixed.dropped).toEqual([]);
+      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('c'));
+      expect(registered(one, RELOAD_CONSUMER_ID).tools).toEqual([RELOAD_CONSUMER_TOOL]);
+      apply.release();
     });
   },
 );

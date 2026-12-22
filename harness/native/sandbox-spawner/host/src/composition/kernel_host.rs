@@ -18,7 +18,8 @@
 //! 起來之後換列（啟停、改設定、熱換）一律經葉子對組合行程呼叫橋上的 `tree`（[`METHOD_TREE`]），payload 是 `{ "rows": [...], "host": [...] }`，
 //! `rows` 的形狀同檔裡的 `rows`。`host` 選填，形狀同檔裡的 `host`，但只放**隨清單有無**的宿主服務（今天是 `sessionDurability`）：
 //! 它是整份期望的一部分，這次沒帶就是撤掉。檔裡的 `host` 在起來時定，不受 `tree` 影響。組合行程把兩者轉成 [`crate::kernel::Tree`]
-//! 交給 [`crate::kernel::Kernel::commit`]，**提交有結果、而且每一列都收斂了才回**（收斂：Active、失敗、自我停用，或停在等待依賴的服務）：切換只讓舊列
+//! 交給 [`crate::kernel::Kernel::commit`]，**提交有結果、而且每一列都收斂了才回**（收斂：Active、失敗、自我停用，或停在等待依賴的服務；
+//! 失敗的提交留下、還沒收完的候選不算，所以被退回的那一則當場就回）：切換只讓舊列
 //! 開始收、讓依賴換了的列開始重掛，葉子要等舊列收完才把登記交給新列，提早回的話葉子照這一份清單組出來的 thread 會少那一列。
 //! 收不完的列由它自己的 `apply`、`dispose` 時限與整棵樹的時限處理（逾時斷橋，那一則 `tree` 不回）。`null` 是切換成功；錯是被拒或候選沒能穩定成 ACTIVE
 //! （`service_error`，訊息是內核的原因），沒有任何一列被動到。一次只處理一則，上一則沒回之前再來的回 `busy`。
@@ -782,6 +783,7 @@ impl KernelHost {
         }
     }
 
+    /// 等這次換上來、重掛與換下的列收斂。失敗的提交留下的候選不等，所以被退回的那一則當場就回。
     fn reply_settled_tree(&mut self) {
         let Some(PendingTree {
             id,
@@ -790,7 +792,8 @@ impl KernelHost {
         else {
             return;
         };
-        if !self.rows_settled() {
+        let kernel = self.core.view();
+        if !self.rows_settled(|id| kernel.abandoned(id)) {
             return;
         }
         self.reply = Some((*id, outcome.clone()));
@@ -799,6 +802,11 @@ impl KernelHost {
 
     /// 開始收尾。葉子握過手而且還連著才有東西要卸；回 `true` 表示之後要等 [`KernelHost::quiet`]。
     pub fn start_shutdown(&mut self) -> bool {
+        // 收尾把整棵樹收掉，收完的樹看起來也是收斂的：還沒回的 `tree` 不能回成功。
+        if let Some(pending) = self.tree_call.take() {
+            let why = "組合行程正在關機，這一次的清單沒有套用完".to_string();
+            self.reply = Some((pending.id, Err(service_error(why))));
+        }
         if !self.loaded || !self.link.alive() {
             return false;
         }
@@ -826,15 +834,18 @@ impl KernelHost {
 
     /// 第一次握手之後，每一列都不在「還要動」的狀態：Active、失敗、自我停用，或停在等待依賴的服務；而且沒有一則 `tree` 還沒回。
     pub fn settled(&self) -> bool {
-        self.loaded && self.tree_call.is_none() && self.reply.is_none() && self.rows_settled()
+        self.loaded
+            && self.tree_call.is_none()
+            && self.reply.is_none()
+            && self.rows_settled(|_| false)
     }
 
-    fn rows_settled(&self) -> bool {
+    fn rows_settled(&self, skip: impl Fn(FiberId) -> bool) -> bool {
         let report = self.core.view().report();
         self.names.iter().all(|name| {
             report
                 .iter()
-                .filter(|fiber| &fiber.name == name)
+                .filter(|fiber| &fiber.name == name && !skip(fiber.id))
                 .all(|fiber| row_settled(&fiber.health))
         })
     }

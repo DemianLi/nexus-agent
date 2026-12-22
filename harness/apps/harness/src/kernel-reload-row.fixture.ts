@@ -14,6 +14,7 @@ export const reloadCommand = (label: string): string => `reload-${label}`;
 export const configSchema = z.strictObject({
   label: z.string().default('a'),
   onDispose: z.enum(['none', 'hold', 'never', 'throw']).default('none'),
+  fail: z.boolean().default(false),
 });
 
 const stall = defineHandle<ReloadStall>()('kernelReloadStall', '^1.0.0');
@@ -35,6 +36,7 @@ export const manifest = defineManifestV2({
 export const { apply } = definePluginV2({
   manifest,
   apply(handles, config) {
+    if (config.fail) throw new Error('掛上時拋錯');
     handles.kernelReloadStall.disposer(config.onDispose);
     handles.tools.register({ ...createEchoTool(config.label), name: reloadTool(config.label) });
     handles.tools.gate!(async () => ({ kind: 'allow' }));
