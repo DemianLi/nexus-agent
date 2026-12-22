@@ -15,7 +15,7 @@
  *   推導本身的檢驗是每個場景對整份日誌逐呼叫比的那一步（`expectAllSame`）。
  */
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   aiDone,
@@ -48,11 +48,45 @@ import { uniformDecisions } from '@nexus/wire';
 import type { ConversationState } from '@nexus/wire';
 import { join } from 'node:path';
 
+const LATE_MAIN_CALLS = new Map(
+  (process.env['NEXUS_LDH_LATE_MAIN_CALLS'] ?? '')
+    .split(',')
+    .filter((entry) => entry !== '')
+    .map((entry): [number, number] => {
+      const [, nth, ms] = /^(\d+):(\d+)$/.exec(entry) ?? [];
+      if (nth === undefined || ms === undefined) {
+        throw new Error(
+          `NEXUS_LDH_LATE_MAIN_CALLS 的每一筆是「每支測試的第幾次主呼叫，從 0 起:晚幾毫秒才送出」，多筆用逗號隔開，例如 2:900,3:3500；收到 ${entry}`,
+        );
+      }
+      return [Number(nth), Number(ms)];
+    }),
+);
+let mainCallsSentInTest = 0;
+
+function sendMainCallsLate(): void {
+  const send = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    if (typeof init?.body === 'string') {
+      const body = JSON.parse(init.body) as Partial<Body>;
+      if (body.messages !== undefined && isMainCall(body as Body)) {
+        await settle(LATE_MAIN_CALLS.get(mainCallsSentInTest++) ?? 0);
+      }
+    }
+    return send(input, init);
+  });
+}
+
 beforeAll(() => {
   vi.stubEnv('NVIDIA_API_KEY', 'nvapi-fake-for-log-derived-history');
+  if (LATE_MAIN_CALLS.size > 0) sendMainCallsLate();
+});
+beforeEach(() => {
+  mainCallsSentInTest = 0;
 });
 afterAll(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 const explain = (verdicts: readonly Verdict[]): string =>
@@ -789,7 +823,9 @@ describe('核准', () => {
         await ctx.client.runCancel('alpha');
         await settle(1000);
         await ctx.client.runStart('alpha', '算了，改問別的');
-        await ctx.fold(aiDone(1));
+        await ctx.fold(aiDone(2)).catch((cause: unknown) => {
+          throw new Error('缺事件：按停之後那一句的回覆（ROOT 第 2 次主呼叫）沒有完成', { cause });
+        });
       },
       mainOnly((k) => (k === 0 ? { tools: [echo('call_e1', '卡在核准')] } : {})),
       APPROVAL_PATCH,
@@ -819,21 +855,39 @@ describe('中止與插話', () => {
         await ctx.client.runStart('alpha', '先做一步');
         await ctx.fold(aiDone(1));
         await ctx.client.runStart('alpha', '再來一個慢的');
-        await settle(600);
+        expect(
+          await waitForMainCalls(ctx.bodies, { ROOT: 3 }, markerOf, BACKGROUND_WAIT_MS),
+          '缺事件：第二句的請求（ROOT 第 3 次主呼叫）沒到假端點',
+        ).toBe(true);
         await ctx.client.runCancel('alpha');
         await settle(1500);
         await ctx.client.runStart('alpha', '算了，講個字');
-        await settle(2500);
+        expect(
+          await waitForMainCalls(ctx.bodies, { ROOT: 4 }, markerOf, BACKGROUND_WAIT_MS),
+          '缺事件：第三句的請求（ROOT 第 4 次主呼叫）沒到假端點',
+        ).toBe(true);
+        await ctx.fold(aiDone(3)).catch((cause: unknown) => {
+          throw new Error('缺事件：第三句的回覆沒有完成', { cause });
+        });
       },
       mainOnly((k) =>
         k === 0
           ? { tools: [echo('call_e1', '一步')] }
           : k === 2
-            ? { delay: 2000, content: '慢慢說的很長的話。' }
+            ? { delay: BACKGROUND_WAIT_MS + 10_000, content: '慢慢說的很長的話。' }
             : {},
       ),
     );
     await expectRootSame('ST2', run, 4);
+    const events = rootLogOf(run).events;
+    const stopped = events.filter((e) => e.type === 'model/start')[2]!.seq;
+    const ofStopped = events.filter(
+      (e) => (e.data as { modelCall?: number }).modelCall === stopped,
+    );
+    expect(
+      ofStopped.map((e) => [e.type, (e.data as { outcome?: string }).outcome]),
+      'ST2 前提：按停止落在第二句的呼叫進行中，那一次被中止、沒有回覆',
+    ).toEqual([['model/end', 'aborted']]);
   }, 90_000);
 
   /**
