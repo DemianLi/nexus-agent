@@ -31,7 +31,7 @@ describe('onScrollbar', () => {
   });
 });
 
-function mount(): { viewport: HTMLElement; content: HTMLElement } {
+function mount(): { viewport: HTMLElement; content: HTMLElement; unmount: () => void } {
   const viewport = document.createElement('div');
   const content = document.createElement('div');
   content.dataset.slot = 'message-scroller-content';
@@ -41,8 +41,8 @@ function mount(): { viewport: HTMLElement; content: HTMLElement } {
   Object.defineProperty(viewport, 'clientWidth', { value: 600 });
   Object.defineProperty(viewport, 'clientHeight', { value: 600 });
   content.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 600, height: 2400 });
-  renderHook(() => useThumbDragHold({ current: viewport }));
-  return { viewport, content };
+  const { unmount } = renderHook(() => useThumbDragHold({ current: viewport }));
+  return { viewport, content, unmount };
 }
 
 const press = (target: HTMLElement, clientX: number, button = 0) =>
@@ -124,6 +124,15 @@ describe('useThumbDragHold', () => {
     const { viewport, content } = mount();
     press(viewport, 607);
     window.dispatchEvent(new Event(type));
+    expect(held(content)).toEqual(['']);
+  });
+
+  it('按住時卸載：放開，之後再按不夾', () => {
+    const { viewport, content, unmount } = mount();
+    press(viewport, 607);
+    unmount();
+    expect(held(content)).toEqual(['']);
+    press(viewport, 607);
     expect(held(content)).toEqual(['']);
   });
 });
