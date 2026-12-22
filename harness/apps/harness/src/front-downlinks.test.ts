@@ -798,7 +798,6 @@ async function collectGarbage(): Promise<void> {
 }
 
 describe('收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收', () => {
-  /** 前台收到的、對話行程的回應（最後一個是這一格的）。 */
   const arrived: IncomingMessage[] = [];
   const keep = (message: unknown): void => {
     arrived.push((message as { response: IncomingMessage }).response);
