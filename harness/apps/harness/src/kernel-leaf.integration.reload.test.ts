@@ -190,6 +190,12 @@ describe.skipIf(BIN === undefined)(
       stall.release();
       expect(listed(await reading, RELOAD_ROW_ID)).toEqual({ disabled: false, dropped: [] });
       expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('b'));
+      // 停點只攔 `hold` 的列：佈好新的停點、收 `none` 的列，不用放行就收得完。
+      armStall();
+      expect(listed(await one.list(rows('c')), RELOAD_ROW_ID)).toEqual({
+        disabled: false,
+        dropped: [],
+      });
     });
 
     it('goal：舊列還沒開始收，讀清單也不先回來', async () => {
