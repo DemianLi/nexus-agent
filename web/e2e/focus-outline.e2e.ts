@@ -108,6 +108,14 @@ function expectVisible(measured: Outline, when: string): void {
   }
 }
 
+// 送出後狀態字要一會兒才離開「就緒」：只等「就緒」會在回覆出現前就往下走（#4066）。
+async function replied(page: Page, last: string): Promise<void> {
+  await page.getByText(last).first().waitFor();
+  await expect
+    .poll(() => page.getByRole('main').getByRole('status').textContent(), { timeout: 30_000 })
+    .toBe('就緒');
+}
+
 const focused = (page: Page): Promise<string | null> =>
   page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null);
 
@@ -122,9 +130,7 @@ describe('對話捲動區的焦點外框（#4039）', () => {
     const composer = page.getByRole('textbox', { name: '要說的話' });
     await composer.fill('說一段長的');
     await page.getByRole('button', { name: '送出', exact: true }).click();
-    await expect
-      .poll(() => page.getByRole('main').getByRole('status').textContent(), { timeout: 30_000 })
-      .toBe('就緒');
+    await replied(page, '回覆第 59 段。');
 
     const viewport = page.locator(VIEWPORT);
     const button = page.getByRole('button', { name: '捲到最新的訊息' });
@@ -180,11 +186,8 @@ describe('對話捲動區的焦點外框（#4039）', () => {
     await page.goto(codeServe.url);
     await page.getByRole('textbox', { name: '要說的話' }).fill('給我指令');
     await page.getByRole('button', { name: '送出', exact: true }).click();
+    await replied(page, 'npm run build');
     const code = page.locator('.md-code pre');
-    await code.waitFor();
-    await expect
-      .poll(() => page.getByRole('main').getByRole('status').textContent(), { timeout: 30_000 })
-      .toBe('就緒');
     // 先按一次鍵盤，程式聚焦才算 `:focus-visible`。
     await page.keyboard.press('Shift');
     await code.focus();
