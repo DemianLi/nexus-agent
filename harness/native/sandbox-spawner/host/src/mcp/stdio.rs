@@ -8,6 +8,8 @@
 //!   子行程不是 session 長，也就不會因為開終端裝置而取得控制終端。
 //! - 收線：transport 關了（stdin 跟著關）之後，領頭 [`STDIN_GRACE`] 內自己結束就收；沒有就對整組 SIGTERM，再等領頭最多 [`TERM_GRACE`]，之後對整組 SIGKILL（領頭已結束也送，收掉剩下的子孫），最後一定把領頭 `wait` 掉（SIGKILL 後最多等 [`KILL_WAIT`]，等不到就放手、由阻塞執行緒自己 `wait` 完）。
 //!   兩段等待都只看領頭：領頭一結束，組裡剩下的子孫沒有收尾的機會，立刻 SIGKILL。子孫只收到訊號，不等它們結束，也不是宿主的子行程。三段加起來是 [`REAP_BUDGET`]，編譯期斷言小於監督者的 `GENERATION_CLOSE_TIMEOUT`。領頭不留殭屍。連線的 future 被丟下（握手或列工具中途停掉）時，[`ChildGuard`] 的 drop 對整組 SIGKILL 並在另一條執行緒 `wait`。
+//! - 記憶體：Linux 上監督行程起的宿主，exec 之前把子行程的 `oom_score_adj` 調到跟對話行程同一個值（`supervisor::process` 的常數與函式），子孫繼承；
+//!   繼承的值已經更高就不往下調，寫不進去照起、宿主記一行。帶 `--mcp-groups-file` 起的宿主（下一條）不調：那條路上對話行程沒有調高。沒有硬上限。
 //! - 宿主死了的後備：子行程設 `PR_SET_PDEATHSIG` 為 SIGKILL，起它的那條執行緒（橋的執行緒）結束時領頭跟著死。只殺領頭：子孫靠監督行程掃 session；setuid／setgid 或帶 capability 的執行檔在 exec 時會清掉這個設定；自己 daemonize 的不是宿主的直接子行程，也不受保護。
 //! - 不經監督行程起宿主的（CLI 的 `--composition`、macOS 原生 serve，#3958）帶選用參數，交給 [`configure`]；監督行程兩個都不帶。
 //!   `--mcp-groups-file`（CLI `--composition` 在任何平台都帶，macOS 原生 serve 也帶）把每台還沒收屍的領頭 pid（也是組號）一行一個寫進那個檔，
@@ -20,9 +22,16 @@ use std::io;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio as Pipe};
+#[cfg(target_os = "linux")]
+use std::sync::Once;
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+use std::ffi::CString;
+
+#[cfg(target_os = "linux")]
+use nexus_sandbox_spawner::supervisor::process;
 use rmcp::transport::async_rw::AsyncRwTransport;
 use rmcp::RoleClient;
 use tokio::net::unix::pipe::{Receiver, Sender};
@@ -44,30 +53,35 @@ pub const REAP_BUDGET: Duration = Duration::from_millis(
 );
 const POLL: Duration = Duration::from_millis(20);
 
-struct StopSettings {
+struct Settings {
     stdin_grace: Duration,
     term_grace: Duration,
     groups: Groups,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    raise_oom_score_adj: bool,
 }
 
-static SETTINGS: OnceLock<StopSettings> = OnceLock::new();
+static SETTINGS: OnceLock<Settings> = OnceLock::new();
 
 /// 宿主起來時呼叫一次（`--mcp-groups-file`、`--mcp-stop-grace-ms`，見檔頭）；之後再呼叫不生效。
 pub fn configure(groups_file: Option<PathBuf>, stop_grace: Option<Duration>) {
-    let (stdin_grace, term_grace) = grace(stop_grace);
-    let _ = SETTINGS.set(StopSettings {
-        stdin_grace,
-        term_grace,
-        groups: Groups::new(groups_file),
-    });
+    let _ = SETTINGS.set(Settings::new(groups_file, stop_grace));
 }
 
-fn settings() -> &'static StopSettings {
-    SETTINGS.get_or_init(|| StopSettings {
-        stdin_grace: STDIN_GRACE,
-        term_grace: TERM_GRACE,
-        groups: Groups::new(None),
-    })
+fn settings() -> &'static Settings {
+    SETTINGS.get_or_init(|| Settings::new(None, None))
+}
+
+impl Settings {
+    fn new(groups_file: Option<PathBuf>, stop_grace: Option<Duration>) -> Settings {
+        let (stdin_grace, term_grace) = grace(stop_grace);
+        Settings {
+            raise_oom_score_adj: groups_file.is_none(),
+            stdin_grace,
+            term_grace,
+            groups: Groups::new(groups_file),
+        }
+    }
 }
 
 fn grace(requested: Option<Duration>) -> (Duration, Duration) {
@@ -177,9 +191,20 @@ pub fn spawn(spec: &Stdio, stderr: &StderrTail) -> io::Result<Spawned> {
     // 被 spawner 的 `--exec` 包起來的 server：spawner 是組長但不是 session 長，`setsid` 回 `EPERM`，它在沒有控制終端時留在這個 session 裡跑。
     command.process_group(0);
     let parent = std::process::id() as libc::pid_t;
-    // SAFETY：`die_with_parent` 在 fork 之後的子行程裡跑，只做系統呼叫，不配置記憶體。
+    #[cfg(target_os = "linux")]
+    let oom_score_adj = settings()
+        .raise_oom_score_adj
+        .then(announced_oom_score_adj_path);
+    // SAFETY：`die_with_parent` 與 `raise_oom_score_adj` 在 fork 之後的子行程裡跑，只做系統呼叫，不配置記憶體。
     unsafe {
-        command.pre_exec(move || die_with_parent(parent));
+        command.pre_exec(move || {
+            die_with_parent(parent)?;
+            #[cfg(target_os = "linux")]
+            if let Some(path) = &oom_score_adj {
+                process::raise_oom_score_adj(path);
+            }
+            Ok(())
+        });
     }
     if let Some(cwd) = &spec.cwd {
         command.current_dir(cwd);
@@ -193,6 +218,20 @@ pub fn spawn(spec: &Stdio, stderr: &StderrTail) -> io::Result<Spawned> {
     let transport = pipes(process)?;
     stderr.attach(process.stderr.take().ok_or_else(missing)?)?;
     Ok(Spawned { child, transport })
+}
+
+#[cfg(target_os = "linux")]
+fn announced_oom_score_adj_path() -> CString {
+    static ANNOUNCED: Once = Once::new();
+    let path = process::oom_score_adj_path();
+    if let Err(errno) = process::probe_oom_score_adj(&path) {
+        ANNOUNCED.call_once(|| {
+            errln!(
+                "nexus-host: mcp 錯誤：stdio server 的 oom_score_adj 寫不進去（errno {errno}），記憶體不夠時核心不會先挑它，照起"
+            );
+        });
+    }
+    path
 }
 
 /// exec 之前：Linux 設 `PR_SET_PDEATHSIG`＝SIGKILL（起它的執行緒結束就收到；非 Linux 不設，宿主死了 server 不會跟著死），之後再核父行程還是 `parent`。fork 之後、`prctl` 之前宿主若已經死了，訊號不會補發，只能自己看。

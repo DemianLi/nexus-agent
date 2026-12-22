@@ -2030,10 +2030,16 @@ nexus-agent serve --process-model single
     監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-landlock","abi":3,"status":"partial"}`（沒有 Landlock 是 `"abi":0,"status":"none"`）。解析監督行程稽核的腳本要放過這一種 `event`。
   - 寫根有一個打不開（例如起動後被刪掉），新的對話行程起不來（稽核的 `error` 是「對話行程的 Landlock 規則建不起來」），不會不設限地照起。
   - 各對話在核心層還沒分開：對話行程寫得到別條對話的私有根（行程內的圍堵仍分開），`single` 與 CLI 沒有這一層。
-- **記憶體不夠時核心先殺對話行程**（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)）：監督行程起每個對話行程（成對時是葉子，預熱的與補起的都算）時，在 exec 之前、上 Landlock 之前把它的 `oom_score_adj` 調到 800；監督行程、宿主、前台與組合行程不動，照 serve 的。
-  核心挑要殺的行程時，分數約是「RSS 佔記憶體的千分比」加 `oom_score_adj`，所以主機或容器記憶體不夠時先死的是一條對話（對話之間吃最多的那條先死），不是讓所有對話一起斷的監督行程、宿主或前台；沒調過的行程要佔掉八成以上的記憶體才會排到對話行程前面。對話行程起的工具子行程繼承這個值，跟著它的對話一起先被挑。
-  - 部署方自己對 serve 調了 `oom_score_adj`（例如 systemd 的 `OOMScoreAdjust=`）：對話行程設成 800，不是相加；部署方的值已經是 800 以上時，對話行程照繼承的值，不往下調。監督行程、宿主、前台與組合行程照部署方的值。
-  - 寫不進去（例如 `/proc` 沒掛）時對話行程**照起**，起動時多一行「對話行程：oom_score_adj 寫不進去（errno 2），記憶體不夠時核心不會先挑對話行程，照起」，
+- **記憶體不夠時核心先挑對話行程與 stdio MCP server**（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)）：監督行程起每個對話行程（成對時是葉子，預熱的與補起的都算）時，在 exec 之前、上 Landlock 之前把它的 `oom_score_adj` 調到 800；宿主起的 stdio MCP server 也在 exec 之前調到 800（[#4275](https://github.com/DemianLi/nexus-agent/issues/4275)）；監督行程、宿主、前台與組合行程不動，照 serve 的。CLI `--composition` 與 macOS 原生 serve 起的宿主不調 server（那兩條路上對話行程沒有調高）。
+  核心挑要殺的行程時，分數約是「RSS 佔記憶體的千分比」加 `oom_score_adj`，所以主機或容器記憶體不夠時先死的是對話行程、它的工具與 stdio MCP server 裡吃最多的那一個，不是讓所有對話一起斷的監督行程、宿主或前台；沒調過的行程要佔掉八成以上的記憶體才會排到對話行程前面。對話行程起的工具子行程、stdio server 起的子行程都繼承這個值。
+  - **沒有硬上限**：吃記憶體的 stdio server 沒有任何一層在記憶體用完之前擋它。在 2 GiB 的容器裡量過（對話行程約 260–280 MiB）：
+    一個行程一直吃的 server 被核心殺掉，正在叫它的那一次呼叫回錯，宿主重連後可用（不會重連的情況見下面）。量了三次。前兩次（作者一次、PR 驗收一次）死的都只有那台 server，對話行程、監督行程、宿主與前台都活著；兩次都有一輪是另一條對話在串流、它照跑完，作者另外連續六次被殺、重連、又吃滿，每次死的也只有那台 server。第三次（PR 驗收）有時對話行程也跟著被殺（下一條）。
+  - **已知限制：server 吃滿時，對話正在忙的話，有時會跟著一起被殺**（[#4375](https://github.com/DemianLi/nexus-agent/issues/4375)）。每次都是 server 先被殺，1 到 20 ms 之後才是對話行程。2 GiB、2 CPU 的容器、主機負載 30 到 55 下量的（只算真的殺到 server 的次數）：兩條對話都閒著，殺 11 次，沒有對話被殺；兩條對話都在串流（兩輪），殺 21 次，其中 4 次連對話也被殺（有一次兩個對話行程都死了）；一條在串流、一條正在叫它，這次量 1 次，對話也被殺（同樣情境前兩次量沒有）。次數少、負載高，這些數字不是機率。原因推論是 Linux 核心的錯。上游修正 [`ff056011e9f7`](https://github.com/torvalds/linux/commit/ff056011e9f7604683694c9c4a3daf102c785921)（2026-11-23）的說明：從 [`a72f73c4dd9b`](https://github.com/torvalds/linux/commit/a72f73c4dd9b209c53cf8b03b6e97fcefad4262c)（標給 6.19 以上）起，cgroup 記憶體上限觸發的 OOM 掃描可能漏掉已經被殺、記憶體還沒放完的行程，於是再殺一個。上面量到的那幾次就是這個原因，是推論：量測用的核心是 7.0.14、有這個錯，順序與時間吻合，但沒有拿沒這個錯的核心對照過。發行版的核心有沒有帶進這個錯、有沒有補上修正，部署方要自己查。
+  - **已知限制：單一 server 還沒長到比最大的對話大時，先被殺的仍可能是對話。** 值同級時核心大致挑 RSS 最大的；server 還沒超過最大的對話行程、記憶體就用完的話，先被殺的是當時同級裡最大的那一個，通常是對話（照分數公式推的，先後沒有量過）。
+  - **已知限制：很多個小行程一起吃時，先死的是對話**（[#4375](https://github.com/DemianLi/nexus-agent/issues/4375)）。核心一次殺一個行程、挑分數最高的；server 起的每個子行程（量的那次約 89 MiB）都比對話行程小，分數同樣是 800 加 RSS，所以對話行程先被殺，被殺的那條對話之後可能以 `host-oom` 起不來（量過一次），吃記憶體的 server 與它的子行程留著。
+  - 被核心殺掉的 server 照 `reconnect` 設定重連，退避與放棄條件見 [`host-mcp.md`](host-mcp.md)〈stdio〉。例外：被殺的是主行程、它的子行程還握著 stdout 但沒握著 stdin 時不會重連，狀態仍是 `connected`，要按管理端的 `reconnect`（[#4374](https://github.com/DemianLi/nexus-agent/issues/4374)）。
+  - 部署方自己對 serve 調了 `oom_score_adj`（例如 systemd 的 `OOMScoreAdjust=`）：對話行程與 stdio server 設成 800，不是相加；部署方的值已經是 800 以上時照繼承的值，不往下調。監督行程、宿主、前台與組合行程照部署方的值。
+  - 寫不進去（例如 `/proc` 沒掛）時對話行程**照起**，起動時多一行「對話行程：oom_score_adj 寫不進去（errno 2），記憶體不夠時核心不會先挑對話行程，照起」（stdio server 同樣照起，宿主在起第一台時記一行 `mcp 錯誤：stdio server 的 oom_score_adj 寫不進去`），
     監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-oom-score-adj","errno":2}`。解析監督行程稽核的腳本要放過這一種 `event`。
 - `thread-capacity` 的 `idleEvictAfterMs` 交給監督行程：對話行程閒置這麼久就收掉（`0` 不收）。
   只讀打開（開了 thread 沒講話、看歷史、附件）的行程閒置 5 分鐘就收，不吃這一格，名額滿時閒置的只讀行程也先收；開著的下行不算閒置，最後一條下行關掉時前台請監督行程先收，行程一回報閒置（約 1 秒內）就收，不等 5 分鐘。落盤那一列關掉或設定驗不過（對話只在記憶體裡）時，啟動器交給監督行程的是 `0`（不照時間收），記憶體裡有對話內容的行程也不回報閒置：不照時間收，名額滿時也不挑它（收掉的行程不留日誌，同 `single` 沒落盤時不逐出），名額滿又沒有別的可收時新對話開不起來；只讀打開、還沒有內容的照上面的時間收。只讀打開的閒置時間可以用同一列的 `readOnlyIdleEvictAfterMs` 改（見下一條的「覆寫」）。`maxThreads` 在 `per-thread` 下不管用，名額見下一條。
@@ -2051,7 +2057,7 @@ nexus-agent serve --process-model single
     再挑一個閒置的對話行程請它收：只讀打開的先，同類裡閒置最久的先（閒置從回報閒置與最後一次被要到這條 thread 兩者較晚的算）。
     它收完才起新的；它回忙、或 5 秒內沒回答，這次不收，等它下次回報閒置。都挑不到，新對話回 `thread_at_capacity`（排著的不只一條時，從最晚排進來的起回）。
     開著下行的、有輪在跑的、落盤關著而記憶體裡有對話內容的，都不算閒置。預熱池要等排著的都起完、名額有空才補。
-  - **已知限制**：只數行程、不看實際記憶體。長對話的行程可能吃超過 209 MiB，條數還沒到記憶體就先滿了（這時核心先殺對話行程，見上面〈記憶體不夠時核心先殺對話行程〉那一條）；反過來，記憶體還很空也照樣拒收。
+  - **已知限制**：只數行程、不看實際記憶體。長對話的行程可能吃超過 209 MiB，條數還沒到記憶體就先滿了（這時核心先殺對話行程，見上面〈記憶體不夠時核心先挑對話行程與 stdio MCP server〉那一條）；反過來，記憶體還很空也照樣拒收。
   - **覆寫**：`thread-capacity` 那一列的 `maxProcesses`（同時活著的對話行程數，交 `--capacity`）、`warmProcesses`（預熱池大小，交 `--warm`，算進 `maxProcesses`）、
     `readOnlyIdleEvictAfterMs`（只讀打開的閒置多久收，交 `--read-only-idle-ms`，`0` 不收）。三格都沒有出廠值，不寫就照上面（照記憶體算、1 個、5 分鐘）。寫法與上下界見本檔後面以 **`thread-capacity`** 開頭的那一段（設定列的說明）裡的「`per-thread` 的覆寫」。
 - 前台掛了監督行程會重起它，對話行程不斷（那一輪照跑）；登入的狀態住在前台的記憶體，所以網頁要重新登入（畫面導回登入頁，草稿暫存，同一個帳號登回來放回），登入後重連就接得回。
@@ -2309,6 +2315,8 @@ WorkingDirectory=/var/lib/nexus-agent
 # 記憶體上限（整個 cgroup：serve、MCP 子行程、rg 都算在內）與 V8 heap 上限成對：
 # --max-old-space-size（MiB）取 MemoryMax 的 70%，改一個要一起改另一個，算法與依據見下面〈記憶體上限〉。
 MemoryMax=4G
+# 單元裡有行程被 OOM killer 殺掉時，服務繼續跑。不寫的話照 systemd 的預設 stop 停掉整個服務，所有對話一起斷（見下面〈OOMPolicy=continue〉）。
+OOMPolicy=continue
 
 # 直接 exec node，不經 pnpm：經 pnpm run 起的話，收到 SIGTERM 之後 pnpm 自己以 SIGTERM 結束，serve 收尾失敗的退出碼 1
 # 傳不出來，systemd 把它當成正常停止（#4011，pnpm 12.29.0 在 macOS 實測，Linux 未測）。
@@ -2354,8 +2362,18 @@ WantedBy=multi-user.target
     `systemctl stop` 時，收尾逾時（5 秒）、serve 強制結束後還沒收掉的子行程，靠上面 systemd 的 SIGKILL 收。有包 spawner `--guard` 的 stdio 子行程，另外靠 `PR_SET_PDEATHSIG` 跟著 serve 死（沒包的情況見 `harness/apps/harness/src/mcp-sandbox.ts`）。
   - systemd 在 `KillSignal` 之後一定緊接著送 SIGCONT，`mixed` 下只有主行程收到。harness 的 TypeScript 沒有任何行程註冊 SIGCONT。監督行程只用 signalfd 收 SIGINT、SIGTERM、SIGHUP、SIGCHLD；SIGCONT 落回預設處置，行程沒被停住時就忽略。
     監督行程自己送給對話行程的 SIGCONT（用來壓住吃滿 CPU 的行程，#2496）是另一回事。
-  - **沒有在真的 systemd 底下跑過。** 手冊 `systemd.service` 只讀到前半，`Restart=` 那一節沒讀。
-    主行程自己結束（不是被要求停止）時，cgroup 裡剩下的行程怎麼處理，手冊沒有明寫。監督行程直接起的行程另外帶 `PR_SET_PDEATHSIG`，監督行程被殺時它們跟著死；更下一層的行程不一定有。
+  - **沒有在真的 systemd 底下跑過。**
+    主行程自己結束（不是被要求停止）時，cgroup 裡剩下的行程怎麼處理，`systemd.service` 的 `Restart=`、`OOMPolicy=` 兩節沒有講，`systemd.kill` 沒有為這一點查。監督行程直接起的行程另外帶 `PR_SET_PDEATHSIG`，監督行程被殺時它們跟著死；更下一層的行程不一定有。
+- **`OOMPolicy=continue`：一個行程被 OOM 殺掉時服務不停**（[#4376](https://github.com/DemianLi/nexus-agent/issues/4376)）。
+  - 記憶體不夠時，監督行程讓核心先挑對話行程（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)，它起的工具子行程跟著一起先被挑），其他對話照常。這要單元繼續跑才成立。
+  - **不寫這一行時**，服務照 systemd 的 `DefaultOOMPolicy=` 走，內建值是 `stop`（主機可以在 `system.conf` 改）。單元裡任何一個行程被 OOM killer 殺掉，整個服務就被停掉，結果記成 `oom-kill`，所有對話一起斷。範本有 `Restart=on-failure`，所以之後會重新拉起（受 `StartLimitBurst` 限制）。
+  - **單元檔沒有這一行的部署，自己補**：在 `[Service]` 加 `OOMPolicy=continue`，然後 `sudo systemctl daemon-reload`、`sudo systemctl restart nexus-agent`（重啟會斷開進行中的對話）。用 `systemctl show -p OOMPolicy nexus-agent` 確認印出 `OOMPolicy=continue`。Docker 部署不用。
+  - **主行程（監督行程，`single` 時是 serve）自己被 OOM 殺掉時，照 v257 原始碼會重啟**（手冊沒有明寫，沒有實測），同樣受 `StartLimitBurst` 限制。根據分三層：
+    - 手冊 `systemd.service` 的 `Restart=`：`on-failure` 在行程被訊號終止時重啟，排除 `SIGHUP`、`SIGINT`、`SIGTERM`、`SIGPIPE` 四個。OOM killer 送的是 `SIGKILL`。
+    - 手冊沒有明寫 OOM 殺掉主行程、又設了 `OOMPolicy=continue` 時的行為。
+    - 原始碼 `src/core/service.c`：`continue` 時 OOM 事件不改單元狀態（`service_notify_cgroup_oom_event` 直接返回）；主行程被訊號殺掉的結果是 `signal`（`service_sigchld_event`），`on-failure` 對這個結果會重啟（`service_shall_restart`）。cgroup 裡剩下的行程怎麼收，沒有查。
+  - 單元裡有行程被 OOM 殺掉時，systemd 在日誌記一行 `A process of this unit has been killed by the OOM killer.`（notice 層級，`journalctl -u nexus-agent`；`src/core/cgroup.c` 的 `unit_check_oom`，不看 `OOMPolicy`）。這一行不講是哪個行程，要查看核心日誌（`journalctl -k`）。
+  - 依據是 systemd v257 的手冊與原始碼。**沒有在真的 systemd 上跑過**：對話行程被殺後服務與其他對話是否照常，還沒有實測。
 - **收尾失敗之後**（[#2196](https://github.com/DemianLi/nexus-agent/issues/2196)）：serve 以 1 結束，原因印在標準錯誤。下面照 systemd 的語意推論，**沒有實跑過**：
   - 上面這份 `Restart=on-failure` 的單元，`systemctl stop` 時不重啟，單元進 `failed`。排除原因後，`systemctl reset-failed nexus-agent` 再啟動。
   - 不是 `systemctl stop` 送的 `SIGTERM` 會重啟；連續失敗滿 `StartLimitBurst` 後，單元進 `failed`。
