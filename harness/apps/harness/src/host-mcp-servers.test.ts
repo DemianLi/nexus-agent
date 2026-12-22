@@ -36,6 +36,15 @@ describe('writeMcpApprovalFile', () => {
       closeSync(reader);
     }
   });
+
+  it('暫存名是每個行程自己的：不寫到沒帶 pid 的共用名字上（#4261）', () => {
+    const home = temps.tempDir('mcp-approval-');
+    const approvals = { docs: { default: 'allow', exempt: [] } } as const;
+    const shared = `${writeMcpApprovalFile(home, approvals)}.tmp`;
+    writeFileSync(shared, 'another launch');
+    writeMcpApprovalFile(home, approvals);
+    expect(readFileSync(shared, 'utf8')).toBe('another launch');
+  });
 });
 
 describe('hostMcpApprovals', () => {
