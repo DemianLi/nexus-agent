@@ -337,9 +337,8 @@ pub struct KernelHost {
     loaded: bool,
     leaf_pid: Option<u32>,
     begun: bool,
-    tree_call: Option<u64>,
-    /// `tree_call` 的提交已經有結果、還在等每一列收斂。
-    outcome: Option<Result<Value, CallError>>,
+    /// 還沒回的 `tree`；第二格是提交的結果，有了之後還要等每一列收斂。
+    tree_call: Option<(u64, Option<Result<Value, CallError>>)>,
     reply: Option<(u64, Result<Value, CallError>)>,
     /// 握手還沒完成就到的 `tree`：橋上的呼叫與 `begin` 的回覆各走各的，葉子一登記好就能送，不等 `begin` 回完。留著，第一次填樹之後再處理。
     early_tree: Option<(u64, Value)>,
@@ -456,7 +455,6 @@ impl KernelHost {
             leaf_pid: None,
             begun: false,
             tree_call: None,
-            outcome: None,
             reply: None,
             early_tree: None,
             tree_limit: limits.tree,
@@ -498,7 +496,6 @@ impl KernelHost {
             PairEvent::Disconnected { .. } => {
                 self.begun = false;
                 self.tree_call = None;
-                self.outcome = None;
                 self.reply = None;
                 self.early_tree = None;
                 self.tree_since = None;
@@ -611,7 +608,7 @@ impl KernelHost {
         };
         match self.core.kernel().commit(&Tree::new(rows)) {
             Ok(_) => {
-                self.tree_call = Some(id);
+                self.tree_call = Some((id, None));
                 self.tree_since = Some(now);
             }
             Err(err) => refuse(pair, ErrorCode::ServiceError, err.to_string()),
@@ -773,18 +770,20 @@ impl KernelHost {
     }
 
     fn settle_tree(&mut self, outcome: Result<Value, CallError>) {
-        if self.tree_call.is_some() {
-            self.outcome = Some(outcome);
+        if let Some((_, slot)) = &mut self.tree_call {
+            *slot = Some(outcome);
         }
     }
 
     fn reply_settled_tree(&mut self) {
-        if self.outcome.is_none() || !self.rows_settled() {
+        let Some((id, Some(outcome))) = &self.tree_call else {
+            return;
+        };
+        if !self.rows_settled() {
             return;
         }
-        if let (Some(id), Some(outcome)) = (self.tree_call.take(), self.outcome.take()) {
-            self.reply = Some((id, outcome));
-        }
+        self.reply = Some((*id, outcome.clone()));
+        self.tree_call = None;
     }
 
     /// 開始收尾。葉子握過手而且還連著才有東西要卸；回 `true` 表示之後要等 [`KernelHost::quiet`]。
