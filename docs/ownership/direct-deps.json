@@ -126,6 +126,25 @@
     },
     {
       "ecosystem": "cargo",
+      "name": "ring",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.17.14",
+      "license": "Apache-2.0 AND ISC",
+      "repository": "https://github.com/briansmith/ring",
+      "owner": "briansmith",
+      "owner_source": "crate 的 Cargo.toml 的 repository 欄位（本機 cargo registry 的原始碼）",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "cargo",
       "name": "rmcp",
       "kind": "external",
       "ships": true,
