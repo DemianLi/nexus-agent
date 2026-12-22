@@ -1953,8 +1953,44 @@ fn flock_on(lock: Option<&std::fs::File>) -> std::process::Output {
     command.output().unwrap()
 }
 
+struct ForkedCopy {
+    pid: libc::pid_t,
+    release: Option<std::io::PipeWriter>,
+}
+
+impl ForkedCopy {
+    fn new() -> Self {
+        use std::os::fd::AsRawFd;
+        let (reader, writer) = std::io::pipe().unwrap();
+        let (r, w) = (reader.as_raw_fd(), writer.as_raw_fd());
+        // SAFETY：fork 之後子行程只呼叫 async-signal-safe 的 close、read、_exit。
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0, "fork: {}", std::io::Error::last_os_error());
+        if pid == 0 {
+            unsafe {
+                libc::close(w);
+                let mut byte = 0u8;
+                libc::read(r, (&raw mut byte).cast(), 1);
+                libc::_exit(0);
+            }
+        }
+        ForkedCopy {
+            pid,
+            release: Some(writer),
+        }
+    }
+}
+
+impl Drop for ForkedCopy {
+    fn drop(&mut self) {
+        self.release.take();
+        unsafe { libc::waitpid(self.pid, std::ptr::null_mut(), 0) };
+    }
+}
+
 #[test]
 fn flock_mode_leaves_the_lock_with_the_caller() {
+    use std::os::fd::AsRawFd;
     let path = std::env::temp_dir().join(format!("spawner-flock-{}", std::process::id()));
     let held = std::fs::File::create(&path).unwrap();
     assert_eq!(flock_on(Some(&held)).status.code(), Some(0));
@@ -1963,8 +1999,12 @@ fn flock_mode_leaves_the_lock_with_the_caller() {
     let other = std::fs::File::create(&path).unwrap();
     assert_eq!(flock_on(Some(&other)).status.code(), Some(10));
 
+    // 別的測試執行緒 fork 出、還沒 exec 的子行程也會握著 held 的副本；這裡自己 fork 一個，只關自己的 fd 就放不掉鎖。
+    let copy = ForkedCopy::new();
+    assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_UN) }, 0);
     drop(held);
     assert_eq!(flock_on(Some(&other)).status.code(), Some(0));
+    drop(copy);
     std::fs::remove_file(&path).unwrap();
 }
 
