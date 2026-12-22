@@ -19,9 +19,14 @@ const SPAWNER_STEP_SUITES = [
   'serve-composition.integration',
 ];
 
-if (process.env.NEXUS_TEST_SPAWNER_SUITES === 'skip') {
-  const file = expect.getState().testPath ?? '';
-  if (SPAWNER_STEP_SUITES.some((suite) => file.includes(`/src/${suite}.`))) {
-    delete process.env.NEXUS_COMPOSITION_BIN;
-  }
+/** 這支測試檔是不是要拿掉組合行程：環境要求跳過，而且它在上面的清單裡。 */
+export function leftToSpawnerStep(env: NodeJS.ProcessEnv, testPath: string): boolean {
+  return (
+    env.NEXUS_TEST_SPAWNER_SUITES === 'skip' &&
+    SPAWNER_STEP_SUITES.some((suite) => testPath.includes(`/src/${suite}.`))
+  );
+}
+
+if (leftToSpawnerStep(process.env, expect.getState().testPath ?? '')) {
+  delete process.env.NEXUS_COMPOSITION_BIN;
 }

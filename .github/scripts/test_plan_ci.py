@@ -361,6 +361,10 @@ class SplitTestsTest(unittest.TestCase):
         self.assertEqual(plan_ci.split_tests(other), [])
         self.assertEqual(plan_ci.split_tests({}), [])
 
+    def test_other_packages_are_sharded_from_the_threshold_on(self) -> None:
+        other = {'harness/packages/nexus-core': [f'src/t{i:04}.test.ts' for i in range(plan_ci.SHARD_THRESHOLD)]}
+        self.assertEqual(len(plan_ci.split_tests(other)), plan_ci.SHARD_COUNT)
+
     def test_harness_tests_are_sharded_however_few(self) -> None:
         """harness 的行程內測試要組合行程，只有 test-light 下載得到。"""
         shards = plan_ci.split_tests({plan_ci.NEEDS_COMPOSITION_DIR: ['src/a.test.ts']})

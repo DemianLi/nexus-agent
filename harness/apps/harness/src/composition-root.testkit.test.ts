@@ -3,7 +3,7 @@
  * `goal` 那一列一個工具都不會登記，這裡就紅。
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { compositionRoots, requireCompositionBinary } from './composition-root.testkit.js';
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
@@ -26,6 +26,23 @@ describe('組合模式的測試根', () => {
     );
     expect(loaded.dropped).toEqual([]);
     expect(root.tree.kernelTools('goal')).toContain('create_goal');
+  }, 60_000);
+
+  it('收根出錯時 close 拋出來，不吞掉', async () => {
+    const own = compositionRoots();
+    const root = await own.open();
+    const dispose = root.dispose.bind(root);
+    vi.spyOn(root, 'dispose').mockImplementation(async () => {
+      await dispose();
+      throw new Error('卸根壞了');
+    });
+    await expect(own.close()).rejects.toThrow('收組合模式的根失敗');
+  }, 60_000);
+
+  it('沒有錯誤時 close 正常結束', async () => {
+    const own = compositionRoots();
+    await own.open();
+    await expect(own.close()).resolves.toBeUndefined();
   }, 60_000);
 
   it.each([undefined, ''])('缺組合行程（%j）直接拋，不跳過', (binary) => {
