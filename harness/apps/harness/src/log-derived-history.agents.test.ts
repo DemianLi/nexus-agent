@@ -15,7 +15,7 @@
  *   推導本身的檢驗是每個場景對整份日誌逐呼叫比的那一步（`expectAllSame`）。
  */
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   aiDone,
@@ -48,25 +48,29 @@ import { uniformDecisions } from '@nexus/wire';
 import type { ConversationState } from '@nexus/wire';
 import { join } from 'node:path';
 
-/**
- * 固定「`model/start` 已落盤、請求還沒送出」的時序用：`2:900,3:3500` 是第 2、3 次主呼叫（從 0 起，整份檔案累計，所以配 `-t` 只跑一支）
- * 各晚 900、3500 毫秒才送。沒設就不晚。
- */
 const LATE_MAIN_CALLS = new Map(
   (process.env['NEXUS_LDH_LATE_MAIN_CALLS'] ?? '')
     .split(',')
     .filter((entry) => entry !== '')
-    .map((entry) => entry.split(':').map(Number) as [number, number]),
+    .map((entry): [number, number] => {
+      const [, nth, ms] = /^(\d+):(\d+)$/.exec(entry) ?? [];
+      if (nth === undefined || ms === undefined) {
+        throw new Error(
+          `NEXUS_LDH_LATE_MAIN_CALLS 的每一筆是「每支測試的第幾次主呼叫，從 0 起:晚幾毫秒才送出」，多筆用逗號隔開，例如 2:900,3:3500；收到 ${entry}`,
+        );
+      }
+      return [Number(nth), Number(ms)];
+    }),
 );
+let mainCallsSentInTest = 0;
 
 function sendMainCallsLate(): void {
   const send = globalThis.fetch;
-  let k = 0;
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     if (typeof init?.body === 'string') {
       const body = JSON.parse(init.body) as Partial<Body>;
       if (body.messages !== undefined && isMainCall(body as Body)) {
-        await settle(LATE_MAIN_CALLS.get(k++) ?? 0);
+        await settle(LATE_MAIN_CALLS.get(mainCallsSentInTest++) ?? 0);
       }
     }
     return send(input, init);
@@ -76,6 +80,9 @@ function sendMainCallsLate(): void {
 beforeAll(() => {
   vi.stubEnv('NVIDIA_API_KEY', 'nvapi-fake-for-log-derived-history');
   if (LATE_MAIN_CALLS.size > 0) sendMainCallsLate();
+});
+beforeEach(() => {
+  mainCallsSentInTest = 0;
 });
 afterAll(() => {
   vi.unstubAllEnvs();
@@ -816,7 +823,6 @@ describe('核准', () => {
         await ctx.client.runCancel('alpha');
         await settle(1000);
         await ctx.client.runStart('alpha', '算了，改問別的');
-        // 停在核准點的那則工具呼叫是第 1 則。
         await ctx.fold(aiDone(2)).catch((cause: unknown) => {
           throw new Error('缺事件：按停之後那一句的回覆（ROOT 第 2 次主呼叫）沒有完成', { cause });
         });
@@ -873,15 +879,15 @@ describe('中止與插話', () => {
       ),
     );
     await expectRootSame('ST2', run, 4);
-    // 前提：按停止落在第二句的呼叫進行中，那一次被中止、沒有回覆。
     const events = rootLogOf(run).events;
     const stopped = events.filter((e) => e.type === 'model/start')[2]!.seq;
     const ofStopped = events.filter(
       (e) => (e.data as { modelCall?: number }).modelCall === stopped,
     );
-    expect(ofStopped.map((e) => [e.type, (e.data as { outcome?: string }).outcome])).toEqual([
-      ['model/end', 'aborted'],
-    ]);
+    expect(
+      ofStopped.map((e) => [e.type, (e.data as { outcome?: string }).outcome]),
+      'ST2 前提：按停止落在第二句的呼叫進行中，那一次被中止、沒有回覆',
+    ).toEqual([['model/end', 'aborted']]);
   }, 90_000);
 
   /**
