@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { HOME_LOCK_FILE_NAME, HomeInUseError } from './home-lock.js';
+import type { TryLock } from './kernel-file-lock.js';
 import { changePlugin } from './plugin-change.js';
 import { PLUGIN_JOURNAL_FILE_NAME } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
@@ -51,7 +52,7 @@ function newHome(): { readonly dir: string; readonly env: NodeJS.ProcessEnv } {
 
 async function start(
   env: NodeJS.ProcessEnv,
-  extra: { readonly lines?: string[]; readonly homeLock?: (fd: number) => Promise<void> } = {},
+  extra: { readonly lines?: string[]; readonly homeLock?: TryLock } = {},
 ): Promise<RunningServe> {
   const server = await runServe({
     argv: ['--port', '0'],
@@ -303,7 +304,7 @@ describe('一次性的 CLI 與 plugin-change 不被 serve 的鎖擋', () => {
 });
 
 describe('平台拿不到 flock 與其他錯誤分得開', () => {
-  const failing = (code: string) => async (): Promise<void> => {
+  const failing = (code: string) => async (): Promise<never> => {
     throw Object.assign(new Error(`boom ${code}`), { code });
   };
 

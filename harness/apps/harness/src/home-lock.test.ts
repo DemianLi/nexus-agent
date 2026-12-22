@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { acquireHomeLock, HOME_LOCK_FILE_NAME, HomeInUseError, HomeLock } from './home-lock.js';
+import { spawnerFlock } from './kernel-file-lock.js';
+import { lockWithFdCopy, perlFlock } from './test-flock.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -55,6 +57,20 @@ describe('acquireHomeLock', () => {
     await lock.release();
     await lock.release();
     expect((await stat(join(dir, HOME_LOCK_FILE_NAME))).isFile()).toBe(true);
+  });
+
+  it('別的行程握著鎖 fd 的副本：release 之後仍拿得到', async () => {
+    const copy = lockWithFdCopy(perlFlock(spawnerFlock));
+    try {
+      const first = held(await acquireHomeLock(dir, copy.lock));
+      await expect(acquireHomeLock(dir)).rejects.toThrow(HomeInUseError);
+      await first.release();
+      const again = held(await acquireHomeLock(dir));
+      expect(copy.alive()).toBe(true);
+      await again.release();
+    } finally {
+      await copy.stop();
+    }
   });
 
   it('不同 home 互不影響', async () => {

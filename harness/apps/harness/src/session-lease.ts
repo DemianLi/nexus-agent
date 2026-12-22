@@ -1,7 +1,7 @@
 /**
  * 一份會話的跨行程寫租約。
  *
- * **仲裁者是 kernel**：對鎖檔拿一顆非阻塞的 `flock(2)`，握到把手關掉為止。行程死了 kernel
+ * **仲裁者是 kernel**：對鎖檔拿一顆非阻塞的 `flock(2)`，握到 `release()` 為止。行程死了 kernel
  * 就放鎖，所以當掉的持有者擋不住下一個；**刻意沒有逾期**——卡住但還活著的持有者不會被搶，
  * 搶了的話它醒來續寫就把日誌撕開。flock 鎖的是 inode 不是路徑，所以鎖到之後驗一次路徑上
  * 那個檔還是鎖到的那個，不是就重來（上限三次）。釋放不刪鎖檔：留著的檔保住
@@ -29,31 +29,30 @@
  * @module
  */
 
-import type { FileHandle } from 'node:fs/promises';
 import { SessionAlreadyOwnedError } from '@nexus/core';
 import { lockFileExclusive } from './kernel-file-lock.js';
-import type { LockUnavailable, TryLock } from './kernel-file-lock.js';
+import type { LockHeld, LockUnavailable, TryLock } from './kernel-file-lock.js';
 
 export type { TryLock };
 
 /** 這個平台拿不到鎖：照常寫，由呼叫端講一聲。 */
 export type LeaseUnavailable = LockUnavailable;
 
-/** 一顆握著的鎖。只由 {@link acquireSessionLease} 造；{@link release} 關掉 fd 就是放鎖。 */
+/** 一顆握著的鎖。只由 {@link acquireSessionLease} 造；{@link release} 放鎖（先 `LOCK_UN` 再關 fd，見 `kernel-file-lock.ts`）。 */
 export class SessionWriteLease {
   #released = false;
-  readonly #handle: FileHandle;
+  readonly #lock: LockHeld;
 
-  /** @param handle - 已經鎖到、而且驗過 inode 的那個 fd。 */
-  constructor(handle: FileHandle) {
-    this.#handle = handle;
+  /** @param lock - 已經鎖到、而且驗過 inode 的那把鎖。 */
+  constructor(lock: LockHeld) {
+    this.#lock = lock;
   }
 
   /** 放鎖。鎖檔不刪（見模組說明）。呼叫第二次是 no-op。 */
   async release(): Promise<void> {
     if (this.#released) return;
     this.#released = true;
-    await this.#handle.close();
+    await this.#lock.release();
   }
 }
 
@@ -75,7 +74,7 @@ export async function acquireSessionLease(
 ): Promise<SessionWriteLease | LeaseUnavailable> {
   // 開檔、flock、驗 inode、最多三次、四種失敗的分類：和 home 鎖共用（`kernel-file-lock.ts`）。
   const outcome = await lockFileExclusive(path, lock);
-  if ('held' in outcome) return new SessionWriteLease(outcome.held);
+  if ('held' in outcome) return new SessionWriteLease(outcome);
   if ('contended' in outcome) throw new SessionAlreadyOwnedError(id);
   return outcome;
 }

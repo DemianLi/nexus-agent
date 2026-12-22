@@ -18,9 +18,11 @@ import {
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 
 import { openJsonlSessionStore } from './jsonl-session-store.js';
+import { spawnerFlock } from './kernel-file-lock.js';
 import { rewriteSessionHeader } from './session-files.fixture.js';
 import { acquireSessionLease } from './session-lease.js';
 import type { TryLock } from './session-lease.js';
+import { lockWithFdCopy, perlFlock } from './test-flock.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
@@ -95,6 +97,56 @@ describe('兩個把手搶同一份', () => {
     await restore();
     const resumed = await openJsonlSessionStore({ directory: dir }).resume('cli');
     await resumed.stored.close();
+  });
+});
+
+describe('放鎖不靠最後一個 fd 關掉', () => {
+  it('別的行程握著鎖 fd 的副本：release 之後仍拿得到', async () => {
+    const path = join(dir, 'x.lock');
+    const copy = lockWithFdCopy(perlFlock(spawnerFlock));
+    try {
+      const first = await acquireSessionLease(path, 'x', copy.lock);
+      await expect(acquireSessionLease(path, 'x')).rejects.toThrow(SessionAlreadyOwnedError);
+      if (!('release' in first)) throw new Error('沒拿到鎖');
+      await first.release();
+      const again = await acquireSessionLease(path, 'x');
+      expect(copy.alive()).toBe(true);
+      if (!('release' in again)) throw new Error('放了還拿不到');
+      await again.release();
+    } finally {
+      await copy.stop();
+    }
+  });
+});
+
+describe('放鎖失敗', () => {
+  /** 真的鎖到、放鎖那一下丟錯。 */
+  function failingUnlock(): TryLock {
+    const real = perlFlock(spawnerFlock);
+    return async (fd) => {
+      await real(fd);
+      return async () => {
+        throw Object.assign(new Error('unlock boom'), { code: 'EIO' });
+      };
+    };
+  }
+
+  it('release 拋放鎖的錯，fd 照樣關掉', async () => {
+    const path = join(dir, 'x.lock');
+    const first = await acquireSessionLease(path, 'x', failingUnlock());
+    if (!('release' in first)) throw new Error('沒拿到鎖');
+    await expect(first.release()).rejects.toThrow('unlock boom');
+    const again = await acquireSessionLease(path, 'x');
+    if (!('release' in again)) throw new Error('fd 沒關');
+    await again.release();
+  });
+
+  it('會話把手的 close 把放鎖的錯報出來', async () => {
+    const stored = openJsonlSessionStore({ directory: dir, lock: failingUnlock() }).create(
+      header('cli'),
+    );
+    await stored.append([event(0)]);
+    await expect(stored.close()).rejects.toThrow('unlock boom');
   });
 });
 

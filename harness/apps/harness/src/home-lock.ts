@@ -33,11 +33,10 @@
  */
 
 import { mkdir } from 'node:fs/promises';
-import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { lockFileExclusive } from './kernel-file-lock.js';
-import type { LockUnavailable, TryLock } from './kernel-file-lock.js';
+import type { LockHeld, LockUnavailable, TryLock } from './kernel-file-lock.js';
 
 export const HOME_LOCK_FILE_NAME = 'serve.lock';
 
@@ -57,21 +56,21 @@ export class HomeInUseError extends Error {
   }
 }
 
-/** 一顆握著的 home 鎖。只由 {@link acquireHomeLock} 造；{@link release} 關掉 fd 就是放鎖。 */
+/** 一顆握著的 home 鎖。只由 {@link acquireHomeLock} 造；{@link release} 放鎖（先 `LOCK_UN` 再關 fd，見 `kernel-file-lock.ts`）。 */
 export class HomeLock {
   #released = false;
-  readonly #handle: FileHandle;
+  readonly #lock: LockHeld;
 
-  /** @param handle - 已經鎖到、而且驗過 inode 的那個 fd。 */
-  constructor(handle: FileHandle) {
-    this.#handle = handle;
+  /** @param lock - 已經鎖到、而且驗過 inode 的那把鎖。 */
+  constructor(lock: LockHeld) {
+    this.#lock = lock;
   }
 
   /** 放鎖。鎖檔不刪（保住後來的人要驗的那個 inode）。呼叫第二次是 no-op。 */
   async release(): Promise<void> {
     if (this.#released) return;
     this.#released = true;
-    await this.#handle.close();
+    await this.#lock.release();
   }
 }
 
@@ -93,7 +92,7 @@ export async function acquireHomeLock(
   await mkdir(home, { recursive: true, mode: 0o700 });
   const lockPath = join(home, HOME_LOCK_FILE_NAME);
   const outcome = await lockFileExclusive(lockPath, lock);
-  if ('held' in outcome) return new HomeLock(outcome.held);
+  if ('held' in outcome) return new HomeLock(outcome);
   if ('contended' in outcome) throw new HomeInUseError(home, lockPath);
   return outcome;
 }
