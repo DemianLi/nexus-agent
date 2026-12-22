@@ -1470,6 +1470,8 @@ class CompositionBinaries(unittest.TestCase):
         action = load(SPAWNER_ACTION)
         pack = next(s for s in action['runs']['steps'] if s.get('name') == '打包組合行程與宿主')
         self.assertEqual(pack['if'], "inputs.binaries != ''")
+        upload = action['runs']['steps'][action['runs']['steps'].index(pack) + 1]
+        self.assertEqual((upload['if'], upload['with']['name']), ("inputs.binaries != ''", '${{ inputs.binaries }}'))
         self.assertIn('nexus-composition nexus-host', pack['run'])
 
     def test_builder_runs_whenever_a_consumer_does(self) -> None:
@@ -1496,6 +1498,31 @@ class CompositionBinaries(unittest.TestCase):
         for result in ('skipped', 'failure', 'cancelled'):
             with self.subTest(result=result):
                 self.assertNotEqual(run(SHARDED='true', TEST_LIGHT='success', COMPOSITION_BIN=result), 0)
+
+    def test_gate_requires_it_in_a_full_run_that_scans(self) -> None:
+        step = next(s for s in load(CI)['jobs']['gate']['steps'] if s.get('name') == '彙總')
+
+        def run(composition_bin: str) -> int:
+            base = {key: 'skipped' for key in step['env']}
+            base.update(PLAN='success', MODE='full', TS='true', RUST='true', PACK='true', FULL='false', SHARDED='false',
+                        STATIC='success', TYPECHECK='success', TEST_PACKAGES='success', TEST_WEB='success',
+                        TEST_HARNESS='success', NODE_COMPAT='success', SANDBOX_SPAWNER='success', PACKED_INSTALL='success',
+                        COMPOSITION_BIN=composition_bin, GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
+            return subprocess.run(['bash', '-c', step['run']], env=base, capture_output=True).returncode
+
+        self.assertEqual(run('success'), 0)
+        for result in ('skipped', 'failure', 'cancelled'):
+            with self.subTest(result=result):
+                self.assertNotEqual(run(result), 0)
+
+    def test_the_spawner_job_never_skips_its_own_suites(self) -> None:
+        self.assertNotIn('NEXUS_TEST_SPAWNER_SUITES', str(load(CI)['jobs']['sandbox-spawner']))
+
+    def test_the_skip_setup_is_wired_to_the_real_environment(self) -> None:
+        app = ROOT / 'harness/apps/harness'
+        self.assertIn("'./src/spawner-suites.setup.ts',", (app / 'vitest.config.ts').read_text(encoding='utf-8'))
+        self.assertIn('\ndropCompositionForSpawnerSuites(process.env, expect.getState().testPath);\n',
+                      (app / 'src/spawner-suites.setup.ts').read_text(encoding='utf-8'))
 
     def test_skip_list_matches_the_spawner_step(self) -> None:
         setup = (ROOT / 'harness/apps/harness/src/spawner-suites.setup.ts').read_text(encoding='utf-8')

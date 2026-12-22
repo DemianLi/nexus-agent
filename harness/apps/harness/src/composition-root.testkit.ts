@@ -12,6 +12,8 @@ import type { LeafRoot } from './leaf-root.js';
 import type { LeafTreeOptions } from './leaf-tree.js';
 
 const THREAD = 'test';
+/** `startCliPair` 在宿主自己結束時寫進 `log` 的那一行開頭。 */
+const HOST_ENDED = '[宿主] 結束了';
 
 export function requireCompositionBinary(env: NodeJS.ProcessEnv = process.env): string {
   const binary = env[COMPOSITION_BIN_ENV];
@@ -26,41 +28,65 @@ export function requireCompositionBinary(env: NodeJS.ProcessEnv = process.env): 
 export interface CompositionRoots {
   /** 起一個接好一對的葉子根；{@link CompositionRoots.close} 收掉。 */
   open(options?: LeafTreeOptions): Promise<LeafRoot>;
-  /** 收掉 {@link CompositionRoots.open} 開過的每一個根與它的一對。`afterEach` 叫。 */
+  /**
+   * 收掉 {@link CompositionRoots.open} 開過的每一個根與它的一對；還在開的先等它開完。先收一對、再卸根。`afterEach` 叫。
+   *
+   * @throws 收的途中任一步失敗，或宿主在收之前就自己結束了。
+   */
   close(): Promise<void>;
 }
 
-export function compositionRoots(): CompositionRoots {
-  const opened: { readonly root: LeafRoot; readonly pair: CliPair }[] = [];
+export function compositionRoots({
+  createRoot = createLeafRoot,
+  start = startCliPair,
+}: {
+  readonly createRoot?: typeof createLeafRoot;
+  readonly start?: typeof startCliPair;
+} = {}): CompositionRoots {
+  const opened: { readonly root: LeafRoot; readonly pair: CliPair; readonly broken: string[] }[] =
+    [];
+  const opening = new Set<Promise<LeafRoot>>();
+
+  async function openOne(options: LeafTreeOptions): Promise<LeafRoot> {
+    const binary = requireCompositionBinary();
+    const root = createRoot(options);
+    const broken: string[] = [];
+    let pair: CliPair;
+    try {
+      pair = await start({
+        tree: root.tree,
+        threadId: THREAD,
+        env: process.env,
+        binary,
+        hostPlugins: [],
+        log: (line) => broken.push(line),
+        exit: (code) => {
+          throw new Error(`組合行程的橋斷了（${String(code)}）：${broken.join('\n')}`);
+        },
+      });
+    } catch (error) {
+      await root.dispose();
+      throw error;
+    }
+    opened.push({ root, pair, broken });
+    return root;
+  }
+
   return {
-    async open(options = {}) {
-      const binary = requireCompositionBinary();
-      const root = createLeafRoot(options);
-      const broken: string[] = [];
-      let pair: CliPair;
-      try {
-        pair = await startCliPair({
-          tree: root.tree,
-          threadId: THREAD,
-          env: process.env,
-          binary,
-          hostPlugins: [],
-          log: (line) => broken.push(line),
-          exit: (code) => {
-            throw new Error(`組合行程的橋斷了（${String(code)}）：${broken.join('\n')}`);
-          },
-        });
-      } catch (error) {
-        await root.dispose();
-        throw error;
-      }
-      opened.push({ root, pair });
-      return root;
+    open(options = {}) {
+      const promise = openOne(options);
+      opening.add(promise);
+      void promise.catch(() => {}).finally(() => opening.delete(promise));
+      return promise;
     },
     async close() {
-      // 先收一對（它收到 stdin 的 EOF 會對葉子發 `dispose`），再卸根，順序同 `cli.ts`。
+      await Promise.allSettled(opening);
       const errors: unknown[] = [];
-      for (const { root, pair } of opened.splice(0).reverse()) {
+      for (const { root, pair, broken } of opened.splice(0).reverse()) {
+        errors.push(
+          ...broken.filter((line) => line.startsWith(HOST_ENDED)).map((line) => new Error(line)),
+        );
+        // 一對收到 stdin 的 EOF 會對葉子發 `dispose`，所以根要還在。
         for (const step of [() => pair.close(), () => root.dispose()]) {
           await step().catch((error: unknown) => errors.push(error));
         }

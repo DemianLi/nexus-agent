@@ -1,8 +1,14 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { startCliPair } from './cli-composition.js';
 
 import { compositionRoots, requireCompositionBinary } from './composition-root.testkit.js';
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
+import { createLeafRoot } from './leaf-root.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -10,6 +16,36 @@ const temps = useTempDirs();
 const roots = compositionRoots();
 
 afterEach(() => roots.close());
+
+/** 本行程起的組合行程與宿主；平行的 worker 各看各的。 */
+function pairProcesses(): { pid: number; command: string }[] {
+  return execFileSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' })
+    .split('\n')
+    .flatMap((line) => {
+      const [, pid, ppid, command] = /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line) ?? [];
+      return Number(ppid) === process.pid && /nexus-(composition|host)/u.test(command ?? '')
+        ? [{ pid: Number(pid), command: command ?? '' }]
+        : [];
+    });
+}
+
+/** 一對的暫存目錄，從組合行程的參數讀。 */
+function pairDirs(): string[] {
+  return pairProcesses().flatMap(({ command }) => {
+    const [, dir] = /--socket (\S*\/nxc-[^/\s]+)\/front\.sock/u.exec(command) ?? [];
+    return dir === undefined ? [] : [dir];
+  });
+}
+
+/** `close` 拋出的那一包裡各條錯誤的訊息。 */
+async function closeErrors(own: ReturnType<typeof compositionRoots>): Promise<string[]> {
+  const error: unknown = await own.close().then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+  expect(error).toBeInstanceOf(AggregateError);
+  return (error as AggregateError).errors.map((one: Error) => one.message);
+}
 
 describe('組合模式的測試根', () => {
   it('v2 的列經橋掛上', async () => {
@@ -38,6 +74,94 @@ describe('組合模式的測試根', () => {
     const own = compositionRoots();
     await own.open();
     await expect(own.close()).resolves.toBeUndefined();
+  }, 60_000);
+
+  it('close 之後那一對的行程結束、暫存目錄不在，而且收完一對才卸根', async () => {
+    const own = compositionRoots();
+    const root = await own.open();
+    const dirs = pairDirs();
+    expect(pairProcesses()).toHaveLength(2);
+    expect(dirs).toHaveLength(1);
+    const dispose = root.dispose.bind(root);
+    const leftAtDispose: number[] = [];
+    vi.spyOn(root, 'dispose').mockImplementation(async () => {
+      leftAtDispose.push(pairProcesses().length);
+      await dispose();
+    });
+    await own.close();
+    expect(leftAtDispose).toEqual([0]);
+    expect(pairProcesses()).toEqual([]);
+    expect(dirs.filter((dir) => existsSync(dir))).toEqual([]);
+  }, 60_000);
+
+  it('還在開的時候就 close，等它開完再收掉', async () => {
+    const own = compositionRoots();
+    const opening = own.open();
+    await own.close();
+    expect(pairProcesses()).toEqual([]);
+    await opening;
+  }, 60_000);
+
+  it('收一對出錯時 close 拋出來，根照樣卸', async () => {
+    let disposed = 0;
+    const own = compositionRoots({
+      createRoot: (options) => {
+        const root = createLeafRoot(options);
+        const dispose = root.dispose.bind(root);
+        vi.spyOn(root, 'dispose').mockImplementation(async () => {
+          disposed += 1;
+          await dispose();
+        });
+        return root;
+      },
+      start: async (options) => {
+        const pair = await startCliPair(options);
+        return {
+          ...pair,
+          close: async () => {
+            await pair.close();
+            throw new Error('收一對壞了');
+          },
+        };
+      },
+    });
+    await own.open();
+    expect(await closeErrors(own)).toEqual(['收一對壞了']);
+    expect(disposed).toBe(1);
+  }, 60_000);
+
+  it('一對起不來時把根卸掉', async () => {
+    const dispose = vi.fn(async () => {});
+    const own = compositionRoots({
+      createRoot: (options) => {
+        const root = createLeafRoot(options);
+        vi.spyOn(root, 'dispose').mockImplementation(dispose);
+        return root;
+      },
+      start: () => Promise.reject(new Error('起不來')),
+    });
+    await expect(own.open()).rejects.toThrow('起不來');
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('宿主中途結束，close 時拋出來', async () => {
+    const lines: string[] = [];
+    const own = compositionRoots({
+      start: (options) =>
+        startCliPair({
+          ...options,
+          log: (line) => {
+            lines.push(line);
+            options.log(line);
+          },
+        }),
+    });
+    await own.open();
+    const host = pairProcesses().find(({ command }) => command.includes('nexus-host '));
+    expect(host).toBeDefined();
+    process.kill(host!.pid, 'SIGKILL');
+    await vi.waitFor(() => expect(lines.join('\n')).toContain('[宿主] 結束了'), 10_000);
+    expect(await closeErrors(own)).toEqual([expect.stringContaining('[宿主] 結束了')]);
   }, 60_000);
 
   it.each([undefined, ''])('缺組合行程（%j）直接拋，不跳過', (binary) => {
