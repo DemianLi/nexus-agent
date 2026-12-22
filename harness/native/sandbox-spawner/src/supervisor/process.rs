@@ -43,7 +43,7 @@ pub struct Confine<'a> {
     pub oom_score_adj: Option<&'a CStr>,
 }
 
-/// 對話行程（葉子）exec 之前把自己的 `oom_score_adj` 調到這個值：記憶體不夠時核心先挑葉子，不挑監督行程、宿主、前台與組合行程。
+/// 對話行程（葉子）與宿主起的 stdio MCP server exec 之前把自己的 `oom_score_adj` 調到這個值：記憶體不夠時核心先挑它們，不挑監督行程、宿主、前台與組合行程。
 /// 核心的分數約是「RSS 佔可用記憶體的千分比加 `oom_score_adj`」，加 800 之後，沒調過的行程要佔掉八成以上的記憶體才排得到葉子前面；
 /// 葉子之間仍照 RSS 比，吃最多的先死。葉子底下的工具子行程繼承這個值，跟著它的對話一起先被挑。
 pub const CONVERSATION_OOM_SCORE_ADJ: i32 = 800;
@@ -85,9 +85,13 @@ fn parse_oom_score_adj(bytes: &[u8]) -> Option<i32> {
     Some(if negative { -value } else { value })
 }
 
-/// 只做系統呼叫、讀進堆疊上的緩衝區，不配置記憶體。
+/// 把自己的 `oom_score_adj` 調到 [`CONVERSATION_OOM_SCORE_ADJ`]；繼承的值已經到了就不寫。寫不進去什麼都不做，要講的人另用 [`probe_oom_score_adj`]。
+///
+/// # Safety
+///
+/// 在 fork 之後、exec 之前呼叫：只做系統呼叫、讀進堆疊上的緩衝區，不配置記憶體。
 #[cfg(target_os = "linux")]
-unsafe fn raise_oom_score_adj(path: &CStr) {
+pub unsafe fn raise_oom_score_adj(path: &CStr) {
     let fd = libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
     if fd < 0 {
         return;
@@ -106,6 +110,18 @@ unsafe fn raise_oom_score_adj(path: &CStr) {
         );
     }
     libc::close(fd);
+}
+
+/// `path` 開不開得了寫；開不了回 errno。給起子行程的那一方在 fork 之前講一聲：子行程裡寫不進去沒有地方講。
+#[cfg(target_os = "linux")]
+pub fn probe_oom_score_adj(path: &CStr) -> Result<(), i32> {
+    // SAFETY：`path` 以 NUL 結尾；開成功的 fd 立刻關掉。
+    let fd = unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
+    }
+    unsafe { libc::close(fd) };
+    Ok(())
 }
 
 /// 同 [`spawn`]，stderr 接到監督行程，另照 `confine` 加限制。給對話行程用。

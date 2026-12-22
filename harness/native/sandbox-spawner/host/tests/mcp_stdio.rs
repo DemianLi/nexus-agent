@@ -1575,14 +1575,7 @@ mod group {
             .expect("數字")
     }
 
-    fn parent_of(pid: i32) -> i32 {
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("讀得到 stat");
-        stat.rsplit_once(')')
-            .and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse().ok())
-            .expect("ppid")
-    }
-
-    /// 直接起、經 `--guard`、經 `--exec`：包裝行程、server 與 server 起的子行程都是 800，宿主（這個測試行程）不動。
+    /// 直接起、經 `--guard`、經 `--exec`：server 與 server 起的子行程都是 800，宿主（這個測試行程）不動。
     #[test]
     fn 三種起法的_server_與子行程都調高_oom_score_adj_宿主不動() {
         if has_controlling_terminal() {
@@ -1622,6 +1615,11 @@ mod group {
             ]);
             if let Some(how) = &how {
                 config = wrap::apply(&config, Some(how), Some(&facts)).expect("包得了");
+                assert_eq!(
+                    config["connection"]["command"],
+                    facts.spawner.as_deref().expect("spawner"),
+                    "{tag}：真的包了"
+                );
             }
             let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
             open(&bridge, &config).expect("連得上");
@@ -1633,17 +1631,6 @@ mod group {
                 STDIO_OOM_SCORE_ADJ,
                 "{tag}：server 起的子行程"
             );
-            let leader = parent_of(server);
-            if how.is_some() {
-                assert_ne!(leader, me, "{tag}：中間要有包裝行程");
-                assert_eq!(
-                    oom_score_adj(leader),
-                    STDIO_OOM_SCORE_ADJ,
-                    "{tag}：包裝行程"
-                );
-            } else {
-                assert_eq!(leader, me, "{tag}：直接起的");
-            }
             assert_eq!(oom_score_adj(me), baseline, "{tag}：宿主被動到了");
             bridge.send(Command::Shutdown);
             wait_for(&bridge, |o| matches!(o, Outcome::Closed));
