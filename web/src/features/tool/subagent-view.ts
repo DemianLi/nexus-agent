@@ -156,14 +156,11 @@ export function canStopSubagent(state: SubagentRunState): boolean {
   return state === 'running' || state === 'unknown';
 }
 
-/** 伺服器對空白 `text` 那一句的尾巴（`harness/apps/harness/src/wire-handler.ts` 的 `handleSubagentCommand`）。 */
 const BLANK_TEXT_SUFFIX = '要有非空白的 text';
 
 /**
  * `subagent.send` 被拒時講給人聽的一句（#869 Q1；冷叫醒的三句是 #1271 PM 定的文案）。不認得的碼退回伺服器的 `message`。
  *
- * - `invalid_argument`：不只一種原因。太長（`message-too-large:`）同主對話的說明（{@link messageTooLargeText}）；
- *   空白說不能是空白；其餘照伺服器的 `message`，不猜原因。
  * - `subagent_not_found`：叫不醒（伺服器重開後舊格式、檔案不在或壞了），呼叫端接著把這張卡當收線。
  * - `unknown_error`：`subagent.send` 只有「叫醒本身失敗」會回它（子代理自己的租約被別的行程握著、日誌壞了），原因只進 serve 的日誌，可以再送。
  * - `thread_at_capacity`、`thread_history_too_deep`：同上，主對話打不開。
