@@ -1818,7 +1818,7 @@ jq -c 'select(.seq == N)' ~/.nexus-agent/sessions/<專案目錄>/t1~002Fbg-1/ses
   - 最多每 5 秒查一次，舊的一次還沒回來不發新的；1 秒沒回來就沿用上一次的狀態並記一行 warn，探針不因此回 503。
   - **配額滿（`EDQUOT`）看不到**：`statfs` 不知道配額，這時 `/readyz` 回 200，工具與輪次仍會回報空間用完。
   - 使用者看到的字不講是哪一區（多人共用主機不帶路徑）。管理者看 `nexus_storage_full{area="home|thread-roots"}` 與日誌的 `[儲存]`、`[輪次]` 行。指標不受 `probes.enabled` 影響。
-- **thread 數到上限不算沒就緒。** 已經開著的 thread 照樣服務，而且同一個 home 只有一台 serve（[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)），沒有別台可以分流；到上限要看指標（`nexus_threads` 對 `nexus_threads_max`），不看探針。
+- **thread 數到上限不算沒就緒。** 已經開著的 thread 照樣服務，而且同一個 home 只有一台 serve（[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)），沒有別台可以分流；到上限要看指標，不看探針。`single` 與 macOS 原生的開發路徑拿 `nexus_threads` 對 `nexus_threads_max` 看；Linux 出貨的 `per-thread` 沒有 `nexus_threads_max`（名額在監督行程，見下面 `thread-capacity` 那一段裡的「`per-thread` 的覆寫」）。
 - **探針語意取 Kubernetes 的分法**：`livez` 失敗＝該被重啟；`readyz` 失敗＝先別送新請求。systemd 用得上的是 `livez`（接 watchdog 或外面的監控腳本）；`readyz` 給外面的監控判斷這台能不能接新請求。serve 聽 Unix socket 時探針怎麼打，見〈[放在反向代理後面](#放在反向代理後面)〉。
 
 ### 打開指標
@@ -1884,7 +1884,7 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 | --- | --- | --- |
 | `nexus_threads` | gauge | 行程裡的 thread 數（含建構中的，不含撤到一半的）。 |
 | `nexus_threads_closing` | gauge | 撤到一半、還佔著名額的 thread 數。 |
-| `nexus_threads_max` | gauge | thread 數上限（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)）；`threads + closing` 到這個數就拒收新 thread。 |
+| `nexus_threads_max` | gauge | thread 數上限（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)），`single` 與 macOS 原生的開發路徑（不起監督行程）匯出：`threads + closing` 到這個數就拒收新 thread。`per-thread` 的前台不匯出這一項，名額在監督行程（見 `thread-capacity` 那一段裡的「`per-thread` 的覆寫」）。 |
 | `nexus_storage_full{area}` | gauge | `area` 是 `home` 或 `thread-roots`，這一區寫資料的地方滿了是 1（[#2195](https://github.com/DemianLi/nexus-agent/issues/2195)）。查法同 `/readyz`，不帶路徑。 |
 | `nexus_http_requests_total{surface,code_class}` | counter | 回完的請求數。`surface` 是 `wire`（`/threads`）、`web`（網頁與其他）、`ops`（這三個路徑）；`code_class` 是 `2xx`…`5xx`。 |
 | `nexus_turn_failures_total{code}` | counter | 失敗收場的回合數（含背景子代理），`code` 是失敗分類的碼，跟伺服器日誌 `[回合]` 那一行同一個。 |
@@ -3656,9 +3656,9 @@ pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-0
   定得寬是刻意的：讀歷史也佔名額，定太低的話，一個人在側欄連點很多舊對話就能把其他人擋在外面。
 - **數的是行程裡的 thread 數，含還在組裝中的**。到了上限，**新的** thread 一律拒收：送訊息、開下行、讀歷史、續聊磁碟上的舊
   thread 都算（它們都要為那條 thread 組一份 agent）。**已經在行程裡的 thread 不受影響**，列表、停止、回饋這些不新建 thread 的路也不經過這一道。
-- **拒收回專用錯誤碼 `thread_at_capacity`**，message 寫出上限與下一步；serve 日誌每次拒收記一行，含目前數量與上限。起動時一律印兩行：
+- **拒收回專用錯誤碼 `thread_at_capacity`**，message 寫出上限與下一步；serve 日誌每次拒收記一行，含目前數量與上限。起動時印兩行：
   `thread 上限：N（…）`，以及 `thread 閒置逐出：…`（閒置 T 毫秒後撤出／`idleEvictAfterMs` 是 0，不逐出／沒有落盤，不逐出 三種之一），
-  不確定是出廠值還是自己改過的值，看這兩行。
+  不確定是出廠值還是自己改過的值，看這兩行。`per-thread` 下 serve 不印 `thread 上限：…` 那一行（`maxThreads` 在那裡不管用，名額見〈行程模型〉），閒置逐出那一行照印。
 - **名額會自己回來**：閒置的 thread 被撤掉就還名額（下一段）。逐出關掉（`idleEvictAfterMs: 0`）或沒有落盤時，名額要**重啟 serve** 才會清空（建構失敗的那條會當場釋放）。
   沒有排隊、搶占，也不會因為滿了就自動關掉最舊的。**正在撤的 thread 也佔名額**，撤完才還；撤的當中有人要同一條 thread，會等它撤完、重新組一份。
 - **起動時讀一次，改了要重啟**。
@@ -3803,7 +3803,7 @@ pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-0
     - `single`：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread（上限 500）。下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；門檻是 memory-gauge 那一列的 warnAtPercent。`
     - `per-thread`（出貨）：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread。下一步：調低 thread-capacity 的 maxProcesses、縮短 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額沒寫 maxProcesses 時由監督行程照記憶體上限算，不吃 maxThreads；門檻是 memory-gauge 那一列的 warnAtPercent。`
     - `per-thread` 的 heap 那一行（前台與對話行程各量各自的 heap）：`[記憶體] 警告：V8 heap 用量（V8 heap_size_limit）90.0%，超過門檻 75%（900.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread。下一步：調高 --max-old-space-size（per-thread 下前台與每個對話行程各有自己的 heap 上限，與 systemd 的 MemoryMax 成對，改了要重啟 serve）；idleEvictAfterMs 與 maxThreads 動不到這個行程自己的 heap；門檻是 memory-gauge 那一列的 warnAtPercent。`（對話行程那一行不寫「serve 現在有 … 條 thread」。）
-      `per-thread` 下哪個行程講哪一行：前台兩個來源都看；每個對話行程只看 heap（cgroup 是前台與它們共用的一個，前台講了，不重複），讀數那一行各行程照寫。前台現在幾條 thread 數的是監督行程講過還活著的對話行程，不寫「上限」，因為 `maxThreads` 在 `per-thread` 下不管用（`serve-run.ts:2711-2715` 傳給 `memory-pressure.ts:223-242` 的 `pressureServeShape`，與 `opsMetrics` 的 `:1778` 同一個來源）。`--max-old-space-size` 會原樣帶給前台與每個對話行程，見〈用 systemd 常駐〉〈記憶體上限〉。
+      `per-thread` 下哪個行程講哪一行：前台兩個來源都看；每個對話行程只看 heap（cgroup 是前台與它們共用的一個，前台講了，不重複），讀數那一行各行程照寫。前台現在幾條 thread 數的是監督行程講過還活著的對話行程，不寫「上限」，因為 `maxThreads` 在 `per-thread` 下不管用（`serve-run.ts` 傳給 `memory-pressure.ts` 的 `pressureServeShape`，與 `serve-run.ts` 的 `opsMetrics` 同一個來源）。`--max-old-space-size` 會原樣帶給前台與每個對話行程，見〈用 systemd 常駐〉〈記憶體上限〉。
   - **讀不到就不判斷、不警告，也不當成 0%**：容器與主機兩邊都讀不到時（heap 來源各算各的，見上），講一次原因，之後不重複；不可讀期間狀態保持不變（讀不到不算恢復），回來時接續。從可讀變成不可讀才再講一次。
   - **只警告，不做任何動作**：不拒收、不逐出、不下架。web 看不到這一行（等管理員身分，[#1428](https://github.com/DemianLi/nexus-agent/issues/1428)）。
   - **偏離 dsh（登記，理由 2：產品需求超出 dsh）**：dsh（`687f282e`）沒有執行期記憶體監看；heap 上限這個量取自 dsh 的 `scripts/run-memory-pressure-bench.ts:114-115`（`getHeapStatistics().heap_size_limit` 當一級量測值），拿它來警告是我們的；「讀不到就不警告」借 dsh 終端回收的形狀（`packages/api/terminal-controller/src/retention.ts:119`、`:122`：檢查失敗記成 `state: 'unknown'`、不是 `idle` 就不收）。

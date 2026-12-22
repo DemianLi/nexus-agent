@@ -75,6 +75,34 @@ export interface OpsGauges {
   readonly storageFull?: readonly StorageArea[];
 }
 
+/**
+ * 這個行程的 thread 數與上限。
+ *
+ * `per-thread` 的前台數監督行程講過還活著的對話行程（重起的前台由監督行程重送 `up` 補齊）；撤到一半的前台看不到，記 0；
+ * 不帶上限：名額在監督行程，`maxThreads` 在這裡不管用。
+ *
+ * @param single - `single` 的現況：自己行程裡的 thread 數（含撤到一半的）、撤到一半的數、`maxThreads`。
+ * @param front - `per-thread` 的前台（它的監督行程問得到活著的對話行程）；不是前台就不給。
+ */
+export function opsThreadGauges(
+  single: {
+    readonly threadCount: () => number;
+    readonly closingCount: () => number;
+    readonly maxThreads: number;
+  },
+  front: { readonly supervisor: { readonly liveThreads: () => readonly unknown[] } } | undefined,
+): Pick<OpsGauges, 'threads' | 'threadsClosing' | 'maxThreads'> {
+  if (front !== undefined) {
+    return { threads: front.supervisor.liveThreads().length, threadsClosing: 0 };
+  }
+  const closing = single.closingCount();
+  return {
+    threads: single.threadCount() - closing,
+    threadsClosing: closing,
+    maxThreads: single.maxThreads,
+  };
+}
+
 /** 轉成 Prometheus 標籤值：`\`、`"`、換行要跳脫。 */
 function labelValue(value: string): string {
   return value.replace(/\\/gu, '\\\\').replace(/"/gu, '\\"').replace(/\n/gu, '\\n');
