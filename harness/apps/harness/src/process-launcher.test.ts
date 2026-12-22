@@ -1298,9 +1298,9 @@ describe('組合行程開關（#3419）', () => {
     expect(supervisorLaunch({ ...input, composition, mcpApprovals }).args).not.toContain(
       '--mcp-approval',
     );
-    expect(
-      supervisorLaunch({ ...input, composition, sessionLogRoot: '/logs' }).args,
-    ).not.toContain('--mcp-approval');
+    expect(supervisorLaunch({ ...input, composition, sessionLogRoot: '/logs' }).args).not.toContain(
+      '--mcp-approval',
+    );
     expect(
       supervisorLaunch({ ...input, sessionLogRoot: '/logs', mcpApprovals }).args,
     ).not.toContain('--mcp-approval');
