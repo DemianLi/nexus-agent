@@ -513,14 +513,16 @@ def light_scope(changed: list[str], root: Path = ROOT) -> dict:
 
 
 # 選到的檔數是兩極的（近 30 天要跑測試的 485 張 PR，248 張到 200 個，其中 227 張在 400 以上；150～199 個的只有 5 張）；
-# 200 個 harness 測試依序跑約 5 分鐘。
+# 200 個 harness 測試依序跑約 5 分鐘。這個門檻只管非 harness 的選取：選到 harness 就分片（見 NEEDS_COMPOSITION_DIR）。
 SHARD_THRESHOLD = 200
 SHARD_COUNT = 2
+# 這個目錄的行程內測試要真的組合行程（#3030），只有 test-light 與 test-harness 下載得到，所以選到它就分片、不看檔數。
+NEEDS_COMPOSITION_DIR = 'harness/apps/harness'
 
 
 def split_tests(tests: dict[str, list[str]], count: int = SHARD_COUNT, threshold: int = SHARD_THRESHOLD) -> list[dict[str, list[str]]]:
     rows = [(d, f) for d, files in sorted(tests.items()) for f in files]
-    if len(rows) < threshold:
+    if len(rows) < threshold and not tests.get(NEEDS_COMPOSITION_DIR):
         return []
     shards: list[dict[str, list[str]]] = [{} for _ in range(count)]
     for i, (d, f) in enumerate(rows):
@@ -577,7 +579,7 @@ def main(argv: list[str]) -> int:
                 fh.write(f"typecheck={'true' if scope['typecheck'] else 'false'}\n")
                 fh.write(f"e2e={'true' if scope['e2e'] else 'false'}\n")
                 fh.write(f"sharded={'true' if shards else 'false'}\n")
-                fh.write(f'test_shards={json.dumps([tsv(shard) for shard in shards])}\n')
+                fh.write(f'test_shards={json.dumps([tsv(shard) or "-" for shard in shards])}\n')
         return 0
     print(__doc__, file=sys.stderr)
     return 2

@@ -18,7 +18,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { entryApprovalChannel } from './assembly-host.js';
 import { compositionRoots } from './composition-root.testkit.js';
 import type { NexusAssembly } from './cordis-root.js';
-import type { LeafRoot } from './leaf-root.js';
 import { withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';

@@ -66,11 +66,23 @@ jobs:
           restore-keys: native-durations-4-
           lookup-only: true
 
+  # native-loop 的 harness 測試要的組合行程與宿主（#3030）。自己編一份、不等 full 那一輪的 composition-bin：等它的話 native 要排在整輪後面。
+  native-composition-bin:
+    name: native agent loop 的組合行程
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/sandbox-spawner
+        with:
+          test: 'false'
+          binaries: composition-bin-native-linux-x64
+
   # harness 全套在 native agent loop 下再跑一輪（#2356）：登記過的已知差異照登記跑（`harness/apps/harness/native-loop.runner.ts`），其餘要跟
   # LangGraph 一樣綠。只在這裡跑，不進 PR 上的 gate；紅了排隊合併就不合，跟完整一輪一樣。切四片照耗時分，同 ci.yml 的 test-harness。
   native-loop:
     name: native agent loop (${{ matrix.shard }}/4)
-    needs: native-durations
+    needs: [native-durations, native-composition-bin]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -80,6 +92,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v8
+        with:
+          name: composition-bin-native-linux-x64
+          path: ${{ runner.temp }}/composition-bin
+      - name: 指到組合行程
+        run: |
+          tar -xf "$RUNNER_TEMP/composition-bin/composition-bin.tar" -C "$RUNNER_TEMP/composition-bin"
+          echo "NEXUS_COMPOSITION_BIN=$RUNNER_TEMP/composition-bin/nexus-composition" >> "$GITHUB_ENV"
+          echo "NEXUS_TEST_SPAWNER_SUITES=skip" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@v6
         if: needs.native-durations.outputs.key_1 != ''
         with:

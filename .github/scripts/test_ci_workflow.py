@@ -261,6 +261,7 @@ class Gate(unittest.TestCase):
             'sandbox-spawner',
             'packed-install',
             'test-light',
+            'composition-bin',
             'sandbox-spawner-arm64',
             'e2e-single',
             'e2e-native',
@@ -350,6 +351,8 @@ class TestLight(unittest.TestCase):
 
     def run_gate(self, **env: str) -> int:
         base = {key: 'skipped' for key in self.gate['env']}
+        if env.get('SHARDED') == 'true':
+            base['COMPOSITION_BIN'] = 'success'
         base.update(PLAN='success', MODE='light', TS='false', RUST='false', PACK='false', FULL='false',
                     GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
         base.update(env)
@@ -370,6 +373,7 @@ class TestLight(unittest.TestCase):
         self.assertEqual(step['env']['TESTS'], '${{ fromJSON(needs.plan.outputs.test_shards)[matrix.index] }}')
         self.assertIn('.github/scripts/per_dir.sh "$RUNNER_TEMP/tests.tsv" vitest run', step['run'])
         self.assertNotEqual(self.run_step(step, ''), 0)
+        self.assertEqual(self.run_step(step, '-'), 0)
         self.assertEqual(self.run_step(step, 'harness/apps/harness\tsrc/a.test.ts\n'), 0)
 
     def run_step(self, step: dict, tests: str) -> int:
@@ -451,6 +455,9 @@ class PerDir(unittest.TestCase):
 # 接在中間那一段某個 job 後面跑的：跟它依序，不另外佔一格。
 CHAINED = {'packed-install': 'sandbox-spawner', 'e2e-native': 'e2e-single'}
 LIGHT_ONLY = ('test-light',)
+# 先跑完、下游才開始的：跟下游不同時，峰值算人多的下游那一格。
+FEEDS = {'composition-bin': 'test-harness'}
+COMPOSITION_NEEDS = ['plan', 'composition-bin']
 
 
 def full_peak(jobs: dict) -> int:
@@ -459,11 +466,15 @@ def full_peak(jobs: dict) -> int:
     for name, job in jobs.items():
         if name in ('plan', 'gate', *LIGHT_ONLY):
             continue
+        if name in FEEDS:
+            if job.get('needs') != 'plan' or job.get('strategy') is not None or FEEDS[name] not in jobs:
+                raise AssertionError(f'{name} 沒有單純餵給 {FEEDS[name]}，算式要重寫')
+            continue
         if name in CHAINED:
             if job.get('needs') != ['plan', CHAINED[name]] or job.get('strategy') is not None:
                 raise AssertionError(f'{name} 沒有單純接在 {CHAINED[name]} 後面，算式要重寫')
             continue
-        if job.get('needs') != 'plan':
+        if job.get('needs') != ('plan' if name != 'test-harness' else COMPOSITION_NEEDS):
             raise AssertionError(f'{name} 不在中間那一段，算式要重寫')
         strategy = job.get('strategy')
         if strategy is None:
@@ -493,16 +504,17 @@ class Budget(unittest.TestCase):
             self.assertEqual(jobs[name]['if'], 'inputs.full', name)
         self.assertIn('&& inputs.full &&', jobs['e2e-native']['if'])
         for name, job in jobs.items():
-            if name not in ('plan', 'gate', 'sandbox-spawner', 'packed-install', 'e2e-native', *LIGHT_ONLY, *post_merge_only):
+            if name not in ('plan', 'gate', 'sandbox-spawner', 'packed-install', 'e2e-native', 'composition-bin', *LIGHT_ONLY, *post_merge_only):
                 self.assertTrue(job['if'].startswith("needs.plan.outputs.mode == 'full'"), name)
-        self.assertEqual(jobs['test-light']['needs'], 'plan')
+        self.assertEqual(jobs['test-light']['needs'], COMPOSITION_NEEDS)
         sharded = len(jobs['test-light']['strategy']['matrix']['include'])
         post_merge = load(POST_MERGE)['jobs']
         native = post_merge['native-loop']['strategy']['matrix']['shard']
-        self.assertEqual(post_merge['native-loop']['needs'], 'native-durations')
+        self.assertEqual(post_merge['native-loop']['needs'], ['native-durations', 'native-composition-bin'])
+        self.assertNotIn('needs', post_merge['native-composition-bin'])
         self.assertNotIn('needs', post_merge['native-durations'])
         self.assertEqual(post_merge['report']['needs'], ['full', 'native-loop'])
-        self.assertEqual(set(post_merge), {'full', 'native-durations', 'native-loop', 'report'})
+        self.assertEqual(set(post_merge), {'full', 'native-durations', 'native-composition-bin', 'native-loop', 'report'})
         queue = len(load(QUEUE)['jobs'])
         self.assertEqual(queue, 1)
         self.assertEqual(queue + full_peak(jobs) + len(native) + sharded, 20)
@@ -829,7 +841,7 @@ class PostMerge(unittest.TestCase):
     def test_native_loop_runs_the_native_config(self) -> None:
         """native agent loop 的全套（#2356）只在這裡跑：四片都跑 native 的設定，不靠完整一輪；只等查耗時的那個 job（#2498）。"""
         job = self.wf['jobs']['native-loop']
-        self.assertEqual(job['needs'], 'native-durations')
+        self.assertEqual(job['needs'], ['native-durations', 'native-composition-bin'])
         self.assertEqual(job['strategy']['matrix']['shard'], [1, 2, 3, 4])
         run = next(s for s in job['steps'] if s.get('name') == 'Test')['run']
         self.assertIn('--config vitest.native.config.ts', run)
@@ -1138,14 +1150,14 @@ class SandboxSpawner(unittest.TestCase):
             ],
         )
         users = {}
-        for path in (CI, ROOT / '.github' / 'workflows' / 'release.yml'):
+        for path in (CI, ROOT / '.github' / 'workflows' / 'release.yml', POST_MERGE):
             for name, job in load(path)['jobs'].items():
                 for step in job.get('steps', []):
                     if step.get('uses') == './.github/actions/sandbox-spawner':
                         users[(path.name, name)] = step.get('with', {}).get('test', 'true')
         self.assertEqual(
             {key for key, value in users.items() if value != 'true'},
-            {('ci.yml', 'e2e-per-thread')},
+            {('ci.yml', 'e2e-per-thread'), ('ci.yml', 'composition-bin'), ('post-merge.yml', 'native-composition-bin')},
         )
         self.assertEqual(users[('ci.yml', 'e2e-per-thread')], 'false')
 
@@ -1430,6 +1442,71 @@ class TypecheckCache(unittest.TestCase):
         self.assertEqual(
             manifest['scripts']['typecheck'], ".github/scripts/typecheck.sh '--filter=./**/packages/*' '--filter=./**/apps/*' '--filter=./web'"
         )
+
+
+class CompositionBinaries(unittest.TestCase):
+    """跑整套 harness 測試的 job 要拿得到組合行程與宿主（#3030），缺了遷過的測試會紅。"""
+
+    CONSUMERS = (
+        (CI, 'test-harness', 'composition-bin-linux-x64', 'composition-bin'),
+        (CI, 'test-light', 'composition-bin-linux-x64', 'composition-bin'),
+        (POST_MERGE, 'native-loop', 'composition-bin-native-linux-x64', 'native-composition-bin'),
+    )
+
+    def test_each_consumer_downloads_what_its_builder_uploads(self) -> None:
+        for path, name, artifact, builder in self.CONSUMERS:
+            with self.subTest(job=name):
+                jobs = load(path)['jobs']
+                self.assertIn(builder, jobs[name]['needs'])
+                use = next(s for s in jobs[builder]['steps'] if s.get('uses') == './.github/actions/sandbox-spawner')
+                self.assertEqual(use['with'], {'test': 'false', 'binaries': artifact})
+                steps = jobs[name]['steps']
+                download = next(s for s in steps if str(s.get('uses', '')).startswith('actions/download-artifact@'))
+                self.assertEqual(download['with']['name'], artifact)
+                point = next(s for s in steps if s.get('name') == '指到組合行程')
+                self.assertIn('NEXUS_COMPOSITION_BIN=', point['run'])
+                self.assertIn('NEXUS_TEST_SPAWNER_SUITES=skip', point['run'])
+                test = next(i for i, s in enumerate(steps) if s.get('name') == 'Test')
+                self.assertLess(steps.index(point), test)
+
+    def test_action_packs_both_binaries_side_by_side(self) -> None:
+        action = load(SPAWNER_ACTION)
+        pack = next(s for s in action['runs']['steps'] if s.get('name') == '打包組合行程與宿主')
+        self.assertEqual(pack['if'], "inputs.binaries != ''")
+        self.assertIn('nexus-composition nexus-host', pack['run'])
+
+    def test_builder_runs_whenever_a_consumer_does(self) -> None:
+        job = load(CI)['jobs']['composition-bin']
+        self.assertEqual(
+            job['if'],
+            "(needs.plan.outputs.mode == 'full' && needs.plan.outputs.ts == 'true') || needs.plan.outputs.sharded == 'true'",
+        )
+
+    def test_gate_requires_it_exactly_when_it_runs(self) -> None:
+        step = next(s for s in load(CI)['jobs']['gate']['steps'] if s.get('name') == '彙總')
+        self.assertEqual(step['env']['COMPOSITION_BIN'], '${{ needs.composition-bin.result }}')
+
+        def run(**env: str) -> int:
+            base = {key: 'skipped' for key in step['env']}
+            base.update(PLAN='success', MODE='light', TS='false', RUST='false', PACK='false', FULL='false',
+                        SHARDED='false', GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
+            base.update(env)
+            return subprocess.run(['bash', '-c', step['run']], env=base, capture_output=True).returncode
+
+        self.assertEqual(run(), 0)
+        self.assertNotEqual(run(COMPOSITION_BIN='success'), 0)
+        self.assertEqual(run(SHARDED='true', TEST_LIGHT='success', COMPOSITION_BIN='success'), 0)
+        for result in ('skipped', 'failure', 'cancelled'):
+            with self.subTest(result=result):
+                self.assertNotEqual(run(SHARDED='true', TEST_LIGHT='success', COMPOSITION_BIN=result), 0)
+
+    def test_skip_list_matches_the_spawner_step(self) -> None:
+        """整套 harness 的 job 跳過的整合測試，要剛好是 sandbox-spawner 那一步在跑的那幾支。"""
+        setup = (ROOT / 'harness/apps/harness/src/spawner-suites.setup.ts').read_text(encoding='utf-8')
+        block = setup[setup.index('SPAWNER_STEP_SUITES = [') : setup.index('];')]
+        listed = re.findall(r"'([^']+)'", block)
+        step = next(s for s in load(CI)['jobs']['sandbox-spawner']['steps'] if s.get('name') == '真的 spawner 跑整合測試')
+        self.assertEqual(listed, re.findall(r'src/([\w.-]+)', step['run'].split('| tee')[0]))
 
 
 class HarnessDurations(unittest.TestCase):

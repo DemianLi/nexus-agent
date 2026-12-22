@@ -17,7 +17,6 @@ import { createNexusAgent, HEADLESS_APPROVALS } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { entryApprovalChannel } from './assembly-host.js';
 import { compositionRoots } from './composition-root.testkit.js';
-import type { LeafRoot } from './leaf-root.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LoopingChatModel } from './looping-model.js';
