@@ -160,10 +160,11 @@ async function listReturnedWhileHeld(
   id: string,
 ): Promise<ReturnType<typeof registered> | undefined> {
   let seen: ReturnType<typeof registered> | undefined;
-  void reading.then(() => {
+  const returned = reading.then(() => {
     seen = registered(one, id);
   });
-  await reached;
+  // 讀清單先回來、舊列根本沒停住時，也要當場走到斷言。
+  await Promise.race([reached, returned]);
   await one.flushReplies();
   return seen;
 }
