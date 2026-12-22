@@ -837,10 +837,10 @@ impl KernelHost {
 
     /// 第一次握手之後，每一列都不在「還要動」的狀態：Active、失敗、自我停用，或停在等待依賴的服務；而且沒有一則 `tree` 還沒回。
     pub fn settled(&self) -> bool {
-        self.loaded
-            && self.tree_call.is_none()
-            && self.reply.is_none()
-            && self.rows_settled(|_, _| false)
+        if !self.loaded || self.tree_call.is_some() || self.reply.is_some() {
+            return false;
+        }
+        self.rows_settled(|_, _| false)
     }
 
     /// 葉子現在與之後都不會讓 `row` 持有登記：同一個插件有另一列 `Active`，而 `row` 還沒從 `apply` 回來
