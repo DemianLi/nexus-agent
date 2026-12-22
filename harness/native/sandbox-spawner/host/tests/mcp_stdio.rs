@@ -1564,7 +1564,7 @@ mod group {
         let _ = std::fs::remove_file(&file);
     }
 
-    /// 卡上定的值（#4275，跟對話行程同級）。照卡寫在這裡，不從被測的 crate 取。
+    /// 照抄一份，不從被測的 crate 取。
     const STDIO_OOM_SCORE_ADJ: i32 = 800;
 
     fn oom_score_adj(pid: i32) -> i32 {
@@ -1575,7 +1575,6 @@ mod group {
             .expect("數字")
     }
 
-    /// 直接起、經 `--guard`、經 `--exec`：server 與 server 起的子行程都是 800，宿主（這個測試行程）不動。
     #[test]
     fn 三種起法的_server_與子行程都調高_oom_score_adj_宿主不動() {
         if has_controlling_terminal() {
@@ -1645,15 +1644,18 @@ mod group {
     }
 
     /// 在另一個行程裡只跑 `group::{name}`：`oom_score_adj`、環境變數與 [`stdio::configure`] 都是整個行程的，不能在平行跑的測試行程裡改。
-    /// `inherit` 是那個行程 exec 之前先調成的值。回它的 stderr。
-    fn run_alone(name: &str, inherit: Option<&'static str>, env: &[(&str, &str)]) -> String {
+    fn run_alone(
+        name: &str,
+        inherit_oom_score_adj: Option<&'static str>,
+        env: &[(&str, &str)],
+    ) -> String {
         use std::os::unix::process::CommandExt;
         let mut command = std::process::Command::new(std::env::current_exe().expect("測試執行檔"));
         command
             .args(["--exact", &format!("group::{name}"), "--nocapture"])
             .env(OOM_CHILD, "1")
             .envs(env.iter().copied());
-        if let Some(value) = inherit {
+        if let Some(value) = inherit_oom_score_adj {
             // SAFETY：pre_exec 裡只做系統呼叫。
             unsafe {
                 command.pre_exec(move || {
@@ -1674,7 +1676,6 @@ mod group {
         stderr
     }
 
-    /// 起 `count` 個 server，回每個的 `oom_score_adj`。
     fn spawned_oom_score_adj(count: usize) -> Vec<i32> {
         reap_runtime().block_on(async {
             let mut values = Vec::new();
@@ -1723,7 +1724,6 @@ mod group {
         );
     }
 
-    /// 監督行程起的宿主也呼叫 [`stdio::configure`]，兩個選用參數都不帶。
     #[test]
     fn 監督行程起的宿主_server_調高_oom_score_adj() {
         if in_oom_child() {

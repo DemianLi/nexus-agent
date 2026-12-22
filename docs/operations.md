@@ -2030,11 +2030,11 @@ nexus-agent serve --process-model single
     監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-landlock","abi":3,"status":"partial"}`（沒有 Landlock 是 `"abi":0,"status":"none"`）。解析監督行程稽核的腳本要放過這一種 `event`。
   - 寫根有一個打不開（例如起動後被刪掉），新的對話行程起不來（稽核的 `error` 是「對話行程的 Landlock 規則建不起來」），不會不設限地照起。
   - 各對話在核心層還沒分開：對話行程寫得到別條對話的私有根（行程內的圍堵仍分開），`single` 與 CLI 沒有這一層。
-- **記憶體不夠時核心先殺對話行程**（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)）：監督行程起每個對話行程（成對時是葉子，預熱的與補起的都算）時，在 exec 之前、上 Landlock 之前把它的 `oom_score_adj` 調到 800；宿主起的 stdio MCP server 也在 exec 之前調到 800（[#4275](https://github.com/DemianLi/nexus-agent/issues/4275)）；監督行程、宿主、前台與組合行程不動，照 serve 的。
+- **記憶體不夠時核心先挑對話行程與 stdio MCP server**（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)）：監督行程起每個對話行程（成對時是葉子，預熱的與補起的都算）時，在 exec 之前、上 Landlock 之前把它的 `oom_score_adj` 調到 800；宿主起的 stdio MCP server 也在 exec 之前調到 800（[#4275](https://github.com/DemianLi/nexus-agent/issues/4275)）；監督行程、宿主、前台與組合行程不動，照 serve 的。
   核心挑要殺的行程時，分數約是「RSS 佔記憶體的千分比」加 `oom_score_adj`，所以主機或容器記憶體不夠時先死的是對話行程、它的工具與 stdio MCP server 裡吃最多的那一個，不是讓所有對話一起斷的監督行程、宿主或前台；沒調過的行程要佔掉八成以上的記憶體才會排到對話行程前面。對話行程起的工具子行程、stdio server 起的子行程都繼承這個值。
   - **沒有硬上限**：吃記憶體的 stdio server 沒有任何一層在記憶體用完之前擋它。在 2 GiB 的容器裡量過（對話行程約 260–280 MiB）：
     一個行程一直吃的 server 被核心殺掉，對話行程、監督行程、宿主與前台都活著，沒在叫它的那一輪照跑完，正在叫它的那一次呼叫回錯，宿主重連後可用；連續六次被殺、重連、又吃滿，每次死的都只有那台 server。
-  - **已知限制：很多個小行程一起吃時，先死的是對話。** 核心一次殺一個行程、挑分數最高的；server 起的每個子行程（量的那次約 89 MiB）都比對話行程小，分數同樣是 800 加 RSS，所以對話行程先被殺，之後新對話可能以 `host-oom` 起不來，吃記憶體的 server 與它的子行程留著。
+  - **已知限制：很多個小行程一起吃時，先死的是對話。** 核心一次殺一個行程、挑分數最高的；server 起的每個子行程（量的那次約 89 MiB）都比對話行程小，分數同樣是 800 加 RSS，所以對話行程先被殺，被殺的那條對話之後可能以 `host-oom` 起不來（量過一次），吃記憶體的 server 與它的子行程留著。
   - 被核心殺掉的 server 照 `reconnect` 重連，退避與放棄條件見 [`host-mcp.md`](host-mcp.md)〈stdio〉。
   - 部署方自己對 serve 調了 `oom_score_adj`（例如 systemd 的 `OOMScoreAdjust=`）：對話行程與 stdio server 設成 800，不是相加；部署方的值已經是 800 以上時照繼承的值，不往下調。監督行程、宿主、前台與組合行程照部署方的值。
   - 寫不進去（例如 `/proc` 沒掛）時對話行程**照起**，起動時多一行「對話行程：oom_score_adj 寫不進去（errno 2），記憶體不夠時核心不會先挑對話行程，照起」（stdio server 同樣照起，宿主在起第一台時記一行 `mcp 錯誤：stdio server 的 oom_score_adj 寫不進去`），
@@ -2055,7 +2055,7 @@ nexus-agent serve --process-model single
     再挑一個閒置的對話行程請它收：只讀打開的先，同類裡閒置最久的先（閒置從回報閒置與最後一次被要到這條 thread 兩者較晚的算）。
     它收完才起新的；它回忙、或 5 秒內沒回答，這次不收，等它下次回報閒置。都挑不到，新對話回 `thread_at_capacity`（排著的不只一條時，從最晚排進來的起回）。
     開著下行的、有輪在跑的、落盤關著而記憶體裡有對話內容的，都不算閒置。預熱池要等排著的都起完、名額有空才補。
-  - **已知限制**：只數行程、不看實際記憶體。長對話的行程可能吃超過 209 MiB，條數還沒到記憶體就先滿了（這時核心先殺對話行程，見上面〈記憶體不夠時核心先殺對話行程〉那一條）；反過來，記憶體還很空也照樣拒收。
+  - **已知限制**：只數行程、不看實際記憶體。長對話的行程可能吃超過 209 MiB，條數還沒到記憶體就先滿了（這時核心先殺對話行程，見上面〈記憶體不夠時核心先挑對話行程與 stdio MCP server〉那一條）；反過來，記憶體還很空也照樣拒收。
   - **覆寫**：`thread-capacity` 那一列的 `maxProcesses`（同時活著的對話行程數，交 `--capacity`）、`warmProcesses`（預熱池大小，交 `--warm`，算進 `maxProcesses`）、
     `readOnlyIdleEvictAfterMs`（只讀打開的閒置多久收，交 `--read-only-idle-ms`，`0` 不收）。三格都沒有出廠值，不寫就照上面（照記憶體算、1 個、5 分鐘）。寫法與上下界見本檔後面以 **`thread-capacity`** 開頭的那一段（設定列的說明）裡的「`per-thread` 的覆寫」。
 - 前台掛了監督行程會重起它，對話行程不斷（那一輪照跑）；登入的狀態住在前台的記憶體，所以網頁要重新登入（畫面導回登入頁，草稿暫存，同一個帳號登回來放回），登入後重連就接得回。

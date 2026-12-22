@@ -57,7 +57,6 @@ struct Settings {
     stdin_grace: Duration,
     term_grace: Duration,
     groups: Groups,
-    /// 子行程要不要調高 `oom_score_adj`：只有監督行程起的宿主要，它底下的對話行程也調了。
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     raise_oom_score_adj: bool,
 }
@@ -66,22 +65,23 @@ static SETTINGS: OnceLock<Settings> = OnceLock::new();
 
 /// 宿主起來時呼叫一次（`--mcp-groups-file`、`--mcp-stop-grace-ms`，見檔頭）；之後再呼叫不生效。
 pub fn configure(groups_file: Option<PathBuf>, stop_grace: Option<Duration>) {
-    let (stdin_grace, term_grace) = grace(stop_grace);
-    let _ = SETTINGS.set(Settings {
-        raise_oom_score_adj: groups_file.is_none(),
-        stdin_grace,
-        term_grace,
-        groups: Groups::new(groups_file),
-    });
+    let _ = SETTINGS.set(Settings::new(groups_file, stop_grace));
 }
 
 fn settings() -> &'static Settings {
-    SETTINGS.get_or_init(|| Settings {
-        raise_oom_score_adj: true,
-        stdin_grace: STDIN_GRACE,
-        term_grace: TERM_GRACE,
-        groups: Groups::new(None),
-    })
+    SETTINGS.get_or_init(|| Settings::new(None, None))
+}
+
+impl Settings {
+    fn new(groups_file: Option<PathBuf>, stop_grace: Option<Duration>) -> Settings {
+        let (stdin_grace, term_grace) = grace(stop_grace);
+        Settings {
+            raise_oom_score_adj: groups_file.is_none(),
+            stdin_grace,
+            term_grace,
+            groups: Groups::new(groups_file),
+        }
+    }
 }
 
 fn grace(requested: Option<Duration>) -> (Duration, Duration) {
@@ -191,9 +191,10 @@ pub fn spawn(spec: &Stdio, stderr: &StderrTail) -> io::Result<Spawned> {
     // 被 spawner 的 `--exec` 包起來的 server：spawner 是組長但不是 session 長，`setsid` 回 `EPERM`，它在沒有控制終端時留在這個 session 裡跑。
     command.process_group(0);
     let parent = std::process::id() as libc::pid_t;
-    // 路徑在 fork 之前取好：子行程裡不配置記憶體。
     #[cfg(target_os = "linux")]
-    let oom_score_adj = settings().raise_oom_score_adj.then(oom_score_adj_to_raise);
+    let oom_score_adj = settings()
+        .raise_oom_score_adj
+        .then(announced_oom_score_adj_path);
     // SAFETY：`die_with_parent` 與 `raise_oom_score_adj` 在 fork 之後的子行程裡跑，只做系統呼叫，不配置記憶體。
     unsafe {
         command.pre_exec(move || {
@@ -219,9 +220,8 @@ pub fn spawn(spec: &Stdio, stderr: &StderrTail) -> io::Result<Spawned> {
     Ok(Spawned { child, transport })
 }
 
-/// 子行程要寫的 `oom_score_adj` 檔；開不了寫時記一行（整個宿主行程一次，重連不重複記），server 照起。
 #[cfg(target_os = "linux")]
-fn oom_score_adj_to_raise() -> CString {
+fn announced_oom_score_adj_path() -> CString {
     static ANNOUNCED: Once = Once::new();
     let path = process::oom_score_adj_path();
     if let Err(errno) = process::probe_oom_score_adj(&path) {
