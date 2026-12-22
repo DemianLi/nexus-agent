@@ -4,13 +4,13 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer, request as httpRequest, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import { decodeSseStream, THREAD_DEATH_CAUSES, WIRE_MUX_PATH, type Event } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import type { StreamRecord } from './embed/audit.js';
@@ -26,7 +26,7 @@ import {
   takeFrames,
   type DeathCause,
 } from './supervisor-protocol.js';
-import { startWireServer } from './wire-server.js';
+import { MAX_MISSED_HEARTBEATS, startWireServer } from './wire-server.js';
 import type { IdleSweepingWireHandler } from './wire-handler.js';
 import { OWNER_PRINCIPAL, type WirePrincipal } from './wire-principal.js';
 
@@ -384,7 +384,10 @@ describe('對話行程死掉時的下行', () => {
     expect(await response.text()).toBe(`: connected\n\n${FIRST.slice(0, 40)}`);
   });
 
-  /** 開一條真的 HTTP 下行、拿到回應就不讀，對話行程灌到寫不出去。 */
+  /**
+   * 開一條真的 HTTP 下行、拿到回應就不讀，對話行程灌到寫不出去。回來的時候前台往客戶端那條回應一定塞著：
+   * 沒塞住就送 `down`，剩下的量 kernel 吃得下，線會正常收完，心跳沒東西可淘汰。
+   */
   async function stuckClient(heartbeatIntervalMs: number) {
     const upstream = await conversation();
     const { handler, down } = front(() => upstream.socket);
@@ -395,11 +398,13 @@ describe('對話行程死掉時的下行', () => {
       heartbeatIntervalMs,
       warnDisconnect: (message) => disconnects.push(message),
     });
+    const writes = vi.spyOn(ServerResponse.prototype, 'write');
     const client = httpRequest(`${server.url}/threads/t1/stream`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
     });
     cleanups.push(async () => {
+      writes.mockRestore();
       client.destroy();
       await server.close();
     });
@@ -410,19 +415,20 @@ describe('對話行程死掉時的下行', () => {
     });
     client.end('{}');
     await expect.poll(() => upstream.responses.length).toBe(1);
+    const source = upstream.responses[0]!;
     const big = `event: x\ndata: "${'x'.repeat(64 * 1024)}"\n\n`;
-    for (let sent = 0; sent < 256; sent += 1) upstream.responses[0]!.write(big);
-    // 整條線塞住才算數：上游排著的位元組不是零、也不再變少。沒等到就送 `down`，剩下的量 kernel 吃得下，線會正常收完。
-    let queued = -1;
+    for (let sent = 0; sent < 256; sent += 1) source.write(big);
+    // 連續三次看到同一個位元組數、而且在等 `'drain'`，才算塞住。
+    const seen: number[] = [];
     await expect
       .poll(
         () => {
-          const now = upstream.responses[0]!.writableLength;
-          const stuck = now > 0 && now === queued;
-          queued = now;
-          return stuck;
+          const outgoing = (writes.mock.contexts as ServerResponse[]).find((one) => one !== source);
+          seen.push(outgoing?.writableNeedDrain === true ? outgoing.writableLength : -seen.length);
+          const [first, ...rest] = seen.slice(-3);
+          return rest.length === 2 && first! > 0 && rest.every((one) => one === first);
         },
-        { interval: 100, timeout: 10_000 },
+        { interval: 100, timeout: 4_000 },
       )
       .toBe(true);
     return { upstream, down, disconnects };
@@ -435,14 +441,23 @@ describe('對話行程死掉時的下行', () => {
     down('t1', 'memory');
     await expect.poll(() => upstream.closed.length, { timeout: 2_000 }).toBe(1);
     expect(disconnects).toEqual([]);
-  }, 30_000);
+  });
 
   it('客戶端不讀：卡住的那條線由心跳淘汰收掉', async () => {
-    const { down, disconnects } = await stuckClient(1_000);
-    expect(disconnects).toEqual([]);
+    // 心跳的鐘由測試推：拍子什麼時候來跟機器快慢無關。
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    cleanups.push(() => {
+      vi.useRealTimers();
+    });
+    const { upstream, down, disconnects } = await stuckClient(1_000);
     down('t1', 'memory');
-    await expect.poll(() => disconnects.length, { timeout: 15_000 }).toBeGreaterThan(0);
-  }, 30_000);
+    await expect.poll(() => upstream.closed.length).toBe(1);
+    // 漏滿 `MAX_MISSED_HEARTBEATS` 拍之後的那一拍淘汰。
+    await vi.advanceTimersByTimeAsync(MAX_MISSED_HEARTBEATS * 1_000);
+    expect(disconnects).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(disconnects).toHaveLength(1);
+  });
 
   it('WebSocket mux 的客戶端用光額度：上游照樣當下放掉；給了額度先收到框、再收到 end', async () => {
     const upstream = await conversation();
