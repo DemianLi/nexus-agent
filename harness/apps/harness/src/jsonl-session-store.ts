@@ -120,6 +120,7 @@ import type { BigIntStats, Dirent } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
+  errorChain,
   assertSessionEventEnvelope,
   classifyStoredFormatVersion,
   FIRST_GENERATION_FORMAT_VERSION,
@@ -383,6 +384,14 @@ class ColdLogMemo {
   delete(id: string): void {
     this.#entries.delete(id);
   }
+}
+
+/**
+ * 收尾步驟的錯併成一行。手上有原錯時原錯原樣拋（呼叫端照型別認碼、只印外層訊息），這一行進 `warn`；
+ * 只有收尾的錯時嵌進拋出的訊息。
+ */
+function reasonsOf(failures: readonly unknown[]): string {
+  return failures.map(errorChain).join('; ');
 }
 
 /** 拿租約；拿不到的平台講一聲、回 `undefined`。搶不到與其餘的錯照常拋。 */
@@ -747,7 +756,7 @@ class JsonlStoredSession implements StoredSession {
     if (failures.length > 1) {
       throw new AggregateError(
         failures,
-        `會話 "${this.#header.id}" 收尾有 ${failures.length} 步失敗`,
+        `會話 "${this.#header.id}" 收尾有 ${failures.length} 步失敗：${reasonsOf(failures)}`,
       );
     }
     if (failures.length === 1) throw failures[0];
@@ -920,7 +929,7 @@ class JsonlStoredSession implements StoredSession {
 
   /**
    * 新會話發佈之前就失敗：放租約，`ownFootprint` 時先握著租約刪掉鎖檔、會話目錄是空的就刪掉，再拋原錯。
-   * 刪不掉的步驟收進 `AggregateError`（原錯在第一個）。順序的理由：先放再刪的話，別的行程可能在中間鎖到舊 inode、驗過路徑，接著
+   * 刪不掉的步驟寫進 `warn`，拋的仍是原錯。順序的理由：先放再刪的話，別的行程可能在中間鎖到舊 inode、驗過路徑，接著
    * 路徑被我們刪掉，它握著的就是一個沒人看得到的檔；握著刪，後來的人驗 inode 對不上會自己重來（`session-lease.ts`）。
    *
    * @param ownFootprint - 鎖檔與會話目錄是這一次留下的（`link` 撞上別人的世代檔時不是）。
@@ -939,10 +948,9 @@ class JsonlStoredSession implements StoredSession {
       await attempt(failures, () => removeEmptyDirectory(this.#sessionDirectory));
     }
     if (failures.length > 0) {
-      throw new AggregateError(
-        [error, ...failures],
-        `會話 "${this.#header.id}" 第一次寫入失敗，收回這次實體化也有 ${failures.length} 步失敗：` +
-          `${this.#sessionDirectory} 可能還留著 ${SESSION_LOCK_FILENAME}`,
+      this.#context.warn(
+        `會話 "${this.#header.id}" 第一次寫入失敗，收回這次實體化也有 ${failures.length} 步失敗，` +
+          `${this.#sessionDirectory} 可能還留著 ${SESSION_LOCK_FILENAME}：${reasonsOf(failures)}`,
       );
     }
     throw error;
@@ -2312,14 +2320,16 @@ async function resumeLocked(
   await attempt(failures, async () => legacyLease?.release());
   if (failure === undefined) {
     if (failures.length > 0) {
-      throw new AggregateError(failures, `會話 "${id}" 放掉租約重來時有 ${failures.length} 步失敗`);
+      throw new AggregateError(
+        failures,
+        `會話 "${id}" 放掉租約重來時有 ${failures.length} 步失敗：${reasonsOf(failures)}`,
+      );
     }
     return undefined;
   }
   if (failures.length > 0) {
-    throw new AggregateError(
-      [failure.error, ...failures],
-      `會話 "${id}" 續接失敗，收尾也有 ${failures.length} 步失敗`,
+    context.warn(
+      `會話 "${id}" 續接失敗，收尾也有 ${failures.length} 步失敗：${reasonsOf(failures)}`,
     );
   }
   throw failure.error;

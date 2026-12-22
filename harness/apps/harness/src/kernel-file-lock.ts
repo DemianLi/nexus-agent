@@ -34,6 +34,8 @@ import { open, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { constants } from 'node:os';
 
+import { errorChain } from '@nexus/core';
+
 import { findSpawnerBinary } from './tool-launcher.js';
 
 export type Unlock = (fd: number) => Promise<void>;
@@ -186,7 +188,10 @@ export async function lockFileExclusive(
             const failures: unknown[] = [];
             await unlock(handle.fd).catch((error: unknown) => failures.push(error));
             await handle.close().catch((error: unknown) => failures.push(error));
-            if (failures.length > 1) throw new AggregateError(failures, '放鎖與關檔都失敗');
+            if (failures.length > 1) {
+              const reasons = failures.map(errorChain).join('; ');
+              throw new AggregateError(failures, `放鎖與關檔都失敗：${reasons}`);
+            }
             if (failures.length === 1) throw failures[0];
           },
         };

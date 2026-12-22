@@ -12,12 +12,17 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   SESSION_LOG_FORMAT_VERSION,
+  SessionAlreadyExistsError,
   SessionAlreadyOwnedError,
   SessionCorruptionError,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 
-import { handOverSessionWriter, openJsonlSessionStore } from './jsonl-session-store.js';
+import {
+  handOverSessionWriter,
+  openJsonlSessionStore,
+  sessionPathsIn,
+} from './jsonl-session-store.js';
 import { spawnerFlock } from './kernel-file-lock.js';
 import { rewriteSessionHeader } from './session-files.fixture.js';
 import { createSessionLogBudget } from './session-log-budget.js';
@@ -165,6 +170,45 @@ describe('放鎖失敗', () => {
     await expect(store.resume('cli')).rejects.toThrow('unlock boom');
     const again = await store.resume('cli');
     await again.stored.close();
+  });
+
+  it('第一次寫入失敗、收回時放鎖又失敗：拋原本的錯，放鎖的錯進日誌', async () => {
+    const warnings: string[] = [];
+    const stored = openJsonlSessionStore({
+      directory: dir,
+      lock: failFirstUnlock(perlFlock(spawnerFlock)),
+      warn: (message) => warnings.push(message),
+      openLog: async () => {
+        throw new Error('ENOSPC: no space left');
+      },
+    }).create(header('cli'));
+    await expect(stored.append([event(0)])).rejects.toThrow(/^ENOSPC/);
+    expect(warnings.join('\n')).toContain('unlock boom');
+    await stored.close();
+  });
+
+  it('撞名收回之後租約放掉了，別人接得了', async () => {
+    const stored = openJsonlSessionStore({ directory: dir }).create(header('cli'));
+    await written();
+    await expect(stored.append([event(0)])).rejects.toThrow(SessionAlreadyExistsError);
+    const theirs = await openJsonlSessionStore({ directory: dir }).resume('cli');
+    await theirs.stored.close();
+    await stored.close();
+  });
+
+  it('放掉租約重來時放鎖失敗：原因寫在錯誤訊息裡', async () => {
+    await written();
+    const tombstone = sessionPathsIn(dir, 'cli').tombstone;
+    const inner = failFirstUnlock(perlFlock(spawnerFlock));
+    // 拿到 `session.lock` 之後墓碑才不見：那一輪放掉租約，連舊路徑的鎖一起重來。
+    const lock: TryLock = async (fd) => {
+      const unlock = await inner(fd);
+      await rm(tombstone, { force: true });
+      return unlock;
+    };
+    await expect(openJsonlSessionStore({ directory: dir, lock }).resume('cli')).rejects.toThrow(
+      /放掉租約重來.*unlock boom/,
+    );
   });
 
   it('會話把手的 close 把放鎖的錯報出來', async () => {

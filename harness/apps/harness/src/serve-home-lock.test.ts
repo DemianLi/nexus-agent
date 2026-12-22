@@ -316,6 +316,23 @@ describe('收尾時放鎖失敗', () => {
       await start(env);
     },
   );
+
+  it(
+    '起不來時放鎖又失敗：拋起動的錯，日誌看得到放鎖的錯',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const taken = await start(newHome().env);
+      const lines: string[] = [];
+      const attempt = runServe({
+        argv: ['--port', new URL(taken.url).port],
+        log: (line) => lines.push(line),
+        env: newHome().env,
+        homeLock: failFirstUnlock(perlFlock(spawnerFlock)),
+      });
+      await expect(attempt).rejects.toThrow('EADDRINUSE');
+      expect(lines.join('\n')).toContain('unlock boom');
+    },
+  );
 });
 
 describe('平台拿不到 flock 與其他錯誤分得開', () => {
