@@ -13,13 +13,16 @@ const SPAWNER_STEP_SUITES = [
   'serve-composition.integration',
 ];
 
-export function leftToSpawnerStep(env: NodeJS.ProcessEnv, testPath: string): boolean {
-  return (
+export function dropCompositionForSpawnerSuites(
+  env: NodeJS.ProcessEnv,
+  testPath: string | undefined,
+): void {
+  if (
     env.NEXUS_TEST_SPAWNER_SUITES === 'skip' &&
-    SPAWNER_STEP_SUITES.some((suite) => testPath.includes(`/src/${suite}.`))
-  );
+    SPAWNER_STEP_SUITES.some((suite) => testPath?.includes(`/src/${suite}.`))
+  ) {
+    delete env.NEXUS_COMPOSITION_BIN;
+  }
 }
 
-if (leftToSpawnerStep(process.env, expect.getState().testPath ?? '')) {
-  delete process.env.NEXUS_COMPOSITION_BIN;
-}
+dropCompositionForSpawnerSuites(process.env, expect.getState().testPath);
