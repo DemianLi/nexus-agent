@@ -1137,6 +1137,29 @@ fn a_tree_still_waiting_when_shutdown_starts_is_answered_with_an_error() {
     assert!(message.contains("關機"), "{message}");
 }
 
+/// 提交還沒有結果就關機：拆樹會讓提交失敗，回的仍是關機那一句，不是拆樹引出的提交錯誤。
+#[test]
+fn a_tree_still_committing_when_shutdown_starts_keeps_the_shutdown_error() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-shutdown-early", 30_000);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(first, Some(Ok(Value::Null)));
+    let id = leaf.send_call(METHOD_TREE, sited_rows(&[json!({ "prefix": "乙" })]));
+    let (early, held) = leaf.drive_rows(id, |_| None);
+    assert_eq!(early, None);
+    assert_eq!(held.len(), 1, "{held:?}");
+    let pid = rig.child.id().to_string();
+    assert!(Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .unwrap()
+        .success());
+    let (reply, _) = leaf.drive_rows(id, |_| None);
+    let Some(Err(message)) = reply else {
+        panic!("收尾中要回錯：{reply:?}\n{}", rig.stderr_text());
+    };
+    assert!(message.contains("關機"), "{message}");
+}
+
 #[test]
 fn a_new_tree_before_the_limit_restarts_the_clock() {
     const LIMIT: u64 = 2000;

@@ -566,5 +566,17 @@ describe.skipIf(BIN === undefined)(
       await one.list(rows('b'));
       expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('b'));
     });
+
+    it('接手的那一列第二筆登記失敗：第一筆也收回，那一列判停用', async () => {
+      const one = await boot();
+      await one.list(rows('a'));
+      const loaded = await one.list({
+        [RELOAD_STALL_ID]: {},
+        [RELOAD_ROW_ID]: { label: 'b', registers: 'clash' },
+      });
+      expect(listed(loaded, RELOAD_ROW_ID).disabled).toBe(true);
+      expect(registered(one, RELOAD_ROW_ID)).toEqual({ tools: [], gates: 0, commands: [] });
+      expect(one.logs.join('\n')).toContain('接手的那一列登記失敗');
+    });
   },
 );

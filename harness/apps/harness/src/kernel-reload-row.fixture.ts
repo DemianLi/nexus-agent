@@ -16,7 +16,7 @@ export const configSchema = z.strictObject({
   onDispose: z.enum(['none', 'hold', 'never', 'throw']).default('none'),
   fail: z.boolean().default(false),
   onDisposeLate: z.enum(['none', 'hold']).default('none'),
-  registers: z.enum(['none', 'tools', 'all']).default('all'),
+  registers: z.enum(['none', 'tools', 'all', 'clash']).default('all'),
 });
 
 const stall = defineHandle<ReloadStall>()('kernelReloadStall', '^1.0.0');
@@ -55,6 +55,11 @@ export const { apply } = definePluginV2({
       handles.kernelReloadStall.disposer(config.onDispose);
       handles.tools.register({ ...createEchoTool(config.label), name: reloadTool(config.label) });
       if (config.registers === 'tools') return;
+      // 同名再登記一次：登記延到接手時才進樹，第二筆在那時拋錯。
+      if (config.registers === 'clash') {
+        handles.tools.register({ ...createEchoTool(config.label), name: reloadTool(config.label) });
+        return;
+      }
       handles.tools.gate!(async () => ({ kind: 'allow' }));
       handles.commands.register({
         name: reloadCommand(config.label),
