@@ -764,7 +764,7 @@ export interface FrontProcessMode {
   readonly turnFailures: FrontTurnFailures;
   /** 對話行程推來的「掛不上的列」與「插件自己停用」，前台代記進變更紀錄（`front-plugin-failures.ts`）；無條件開。 */
   readonly pluginFailures: FrontPluginFailures;
-  /** 監督行程帶 `--approval-ledger` 起組合行程（`process-launcher.ts` 的 `takeFrontArgv`）。 */
+  /** 組合行程有會話日誌根，前台要送核准回條（`process-launcher.ts` 的 `takeFrontArgv`）。 */
   readonly recordApprovals: boolean;
 }
 

@@ -1283,6 +1283,41 @@ describe('組合行程開關（#3419）', () => {
     expect(value).toBe(join(launchDir, 'nexus-composition'));
   });
 
+  it('supervisorLaunch：MCP 的核准設定只給組合行程，沒有會話日誌根就不帶（#4261）', () => {
+    const composition = '/opt/nexus/native/nexus-composition';
+    const mcpApprovals = { crm: { default: 'ask' as const, exempt: ['search'] } };
+    const full = { ...input, composition, sessionLogRoot: '/logs', mcpApprovals };
+    const on = supervisorLaunch(full).args;
+    const at = on.indexOf('--mcp-approval');
+    expect(on.slice(at - 1, at + 3)).toEqual([
+      '--composition-arg',
+      '--mcp-approval',
+      '--composition-arg',
+      '{"crm":{"default":"ask","exempt":["search"]}}',
+    ]);
+    expect(supervisorLaunch({ ...input, composition, mcpApprovals }).args).not.toContain(
+      '--mcp-approval',
+    );
+    expect(
+      supervisorLaunch({ ...input, sessionLogRoot: '/logs', mcpApprovals }).args,
+    ).not.toContain('--mcp-approval');
+  });
+
+  it('launchProcessModel：預設（langgraph）把清單上的 MCP 核准設定交給組合行程，前台也記核准（#4261）', async () => {
+    const insert = `- insert:
+    - id: mcp-web
+      name: '@nexus/plugin-mcp'
+      config: { serverName: web, connection: { transport: http, url: 'https://x.test/mcp' }, approval: { exempt: [get] } }
+`;
+    const root = () => join(temps.tempDir('process-launcher-logs-'), 'logs');
+    const argv = (await launchWith(`    composition: true\n${insert}`, true, root)) as string[];
+    expect(JSON.parse(argv[argv.indexOf('--mcp-approval') + 2]!)).toEqual({
+      web: { default: 'ask', exempt: ['get'] },
+    });
+    expect(argv).toContain(RECORD_APPROVALS_ARG);
+    expect(argv).not.toContain('--approval-ledger');
+  });
+
   it('launchProcessModel：只有 native 讓組合行程對核准紀錄（#2572）', async () => {
     const on = '    composition: true\n';
     const logs = join(temps.tempDir('process-launcher-logs-'), 'logs');
@@ -1306,16 +1341,15 @@ describe('組合行程開關（#3419）', () => {
     ).not.toContain('--approval-ledger');
   });
 
-  it('supervisorLaunch：前台記核准跟組合行程的對帳旗標同進同出（#2572）', () => {
+  it('supervisorLaunch：有組合行程的會話日誌根，前台就記核准，不看對帳旗標（#4261）', () => {
     const composition = '/opt/nexus/native/nexus-composition';
-    const full = { ...input, composition, sessionLogRoot: '/logs', approvalLedger: true };
+    const full = { ...input, composition, sessionLogRoot: '/logs' };
     const front = (args: readonly string[]) =>
       args.flatMap((value, at) => (args[at - 1] === '--front-arg' ? [value] : []));
     const on = front(supervisorLaunch(full).args);
     expect(on[on.indexOf(input.frontEntry) + 1]).toBe(RECORD_APPROVALS_ARG);
     for (const off of [
       { ...input, composition, approvalLedger: true },
-      { ...input, composition, sessionLogRoot: '/logs' },
       { ...input, sessionLogRoot: '/logs', approvalLedger: true },
     ]) {
       expect(front(supervisorLaunch(off).args)).not.toContain(RECORD_APPROVALS_ARG);

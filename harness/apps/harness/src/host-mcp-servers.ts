@@ -19,24 +19,58 @@ const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
+ * 進表的列：沒停用、`config` 是物件且 `serverName` 是字串的，同名的只留第一列（外掛那邊第二列本來就會因名字重複掛不上），照清單順序。
+ */
+function mcpRows(entries: readonly ConfigEntry[]): Map<string, Fields> {
+  const rows = new Map<string, Fields>();
+  for (const entry of entries) {
+    if (entry.name !== MCP_PLUGIN_NAME || entry.disabled === true) continue;
+    const { config } = entry;
+    if (!isFields(config) || typeof config['serverName'] !== 'string') continue;
+    if (!rows.has(config['serverName'])) rows.set(config['serverName'], config);
+  }
+  return rows;
+}
+
+/**
  * @param entries - 疊好的清單（`composeDefaultEntries` 的結果）。
  * @param cwd - stdio 相對的 `command`／`cwd` 照它解：宿主的工作目錄不是啟動器的。
- * @returns 名字 → 表的一列，照清單順序。沒停用、`config` 是物件且 `serverName` 是字串的才進表；同名的只留第一列（外掛那邊第二列本來就會
- *   因名字重複掛不上）。
+ * @returns 名字 → 表的一列，收哪些列見 {@link mcpRows}。
  */
 export function hostMcpServers(
   entries: readonly ConfigEntry[],
   cwd: string = process.cwd(),
 ): Readonly<Record<string, HostMcpServer>> {
-  const table: Record<string, HostMcpServer> = {};
-  for (const entry of entries) {
-    if (entry.name !== MCP_PLUGIN_NAME || entry.disabled === true) continue;
-    const { config } = entry;
-    if (!isFields(config) || typeof config['serverName'] !== 'string') continue;
-    if (Object.hasOwn(table, config['serverName'])) continue;
-    table[config['serverName']] = hostMcpServer(config, cwd);
-  }
-  return table;
+  return Object.fromEntries(
+    [...mcpRows(entries)].map(([name, config]) => [name, hostMcpServer(config, cwd)]),
+  );
+}
+
+/** 一台 server 的核准設定，形狀同 `@nexus/plugin-mcp` 的 `approval`；組合行程照它收（`composition/mcp_approval.rs`）。 */
+export interface HostMcpApproval {
+  readonly default: 'ask' | 'allow';
+  readonly exempt: readonly string[];
+}
+
+/**
+ * @returns 名字 → 核准設定，收的列同 {@link hostMcpServers}。沒寫或認不得的照 `ask`、沒有豁免（外掛那邊認不得的整列掛不上）。
+ */
+export function hostMcpApprovals(
+  entries: readonly ConfigEntry[],
+): Readonly<Record<string, HostMcpApproval>> {
+  return Object.fromEntries(
+    [...mcpRows(entries)].map(([name, config]) => {
+      const approval = isFields(config['approval']) ? config['approval'] : {};
+      const exempt = Array.isArray(approval['exempt']) ? approval['exempt'] : [];
+      return [
+        name,
+        {
+          default: approval['default'] === 'allow' ? 'allow' : 'ask',
+          exempt: exempt.filter((tool): tool is string => typeof tool === 'string'),
+        },
+      ];
+    }),
+  );
 }
 
 function hostMcpServer(config: Fields, cwd: string): HostMcpServer {

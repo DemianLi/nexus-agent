@@ -4,7 +4,7 @@
 //! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶）。監督行程帶 `--host` 時（見 `--host-socket`）連宿主。
 //!
 //! ```text
-//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]
+//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger] [--mcp-approval <JSON>]
 //! ```
 //!
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
@@ -47,6 +47,7 @@ pub mod host_link;
 pub mod kernel_host;
 pub mod leaf_exec;
 mod log_port;
+mod mcp_approval;
 mod mcp_port;
 mod mcp_probe;
 
@@ -81,7 +82,7 @@ pub const EXIT_PROTOCOL: i32 = 3;
 pub const EXIT_ATTACH: i32 = 4;
 
 const USAGE: &str =
-    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]";
+    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger] [--mcp-approval <JSON>]";
 
 /// SIGTERM 的 handler 往這個 fd 寫一個 byte 叫醒迴圈。
 static TERM_FD: AtomicI32 = AtomicI32::new(-1);
@@ -153,6 +154,7 @@ struct Args {
     session_log_root: Option<PathBuf>,
     host_socket: Option<PathBuf>,
     approval_ledger: bool,
+    mcp_approval: mcp_approval::Approvals,
 }
 
 fn parse(args: Vec<OsString>) -> Result<Args, String> {
@@ -161,9 +163,15 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut session_log_root = None;
     let mut host_socket = None;
     let mut approval_ledger = false;
+    let mut approvals = mcp_approval::Approvals::default();
     while let Some(arg) = args.next() {
         if arg == "--approval-ledger" {
             approval_ledger = true;
+            continue;
+        }
+        if arg == "--mcp-approval" {
+            let text = args.next().ok_or("--mcp-approval 要一段 JSON")?;
+            approvals = mcp_approval::parse(text.to_str().ok_or("--mcp-approval 要是 UTF-8")?)?;
             continue;
         }
         let slot = match arg.to_str() {
@@ -188,6 +196,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         session_log_root,
         host_socket,
         approval_ledger,
+        mcp_approval: approvals,
     })
 }
 
@@ -316,7 +325,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             ApprovalPort::default()
         },
         host: args.host_socket.clone().map(HostLink::new),
-        mcp: McpPort::default(),
+        mcp: McpPort::with_approvals(args.mcp_approval),
         probe: McpProbe::default(),
         term,
         hello: false,
@@ -680,7 +689,26 @@ impl Composition {
 
 #[cfg(test)]
 mod tests {
-    use super::confinement_notice;
+    use super::{confinement_notice, mcp_approval, parse};
+    use std::ffi::OsString;
+
+    fn args(extra: &[&str]) -> Vec<OsString> {
+        let base = ["--socket", "a", "--pair-socket", "b", "--leaf-socket", "c"];
+        base.iter()
+            .chain(extra)
+            .map(|arg| OsString::from(*arg))
+            .collect()
+    }
+
+    #[test]
+    fn the_mcp_approval_argument_is_read_whole_or_the_process_does_not_start() {
+        let given = parse(args(&["--mcp-approval", r#"{"a":{"default":"allow"}}"#])).unwrap();
+        let expected = mcp_approval::parse(r#"{"a":{"default":"allow"}}"#).unwrap();
+        assert_eq!(given.mcp_approval, expected);
+        assert!(parse(args(&[])).unwrap().mcp_approval.is_empty());
+        assert!(parse(args(&["--mcp-approval", "{"])).is_err());
+        assert!(parse(args(&["--mcp-approval"])).is_err());
+    }
 
     #[test]
     #[cfg(target_os = "linux")]

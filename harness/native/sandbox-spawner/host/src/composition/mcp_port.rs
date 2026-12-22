@@ -4,7 +4,7 @@
 //! | method | 方向 | payload | 塊 | 結果 |
 //! | --- | --- | --- | --- | --- |
 //! | `mcp_open` | 葉子 → 組合行程 | `{ name, elicitation? }` | 宿主 `open` 的字串塊（清單文件的 JSON 文字，照宿主切好的塊原樣轉） | `{ binding, ready: { chunks, bytes } }` |
-//! | `mcp_call` | 葉子 → 組合行程 | `{ binding, method, params }`（`params` 是 JSON 文字） | 結果的 JSON 文字，宿主切好的塊原樣轉 | 宿主 `call` 收尾的 `{ chunks, bytes }` |
+//! | `mcp_call` | 葉子 → 組合行程 | `{ binding, method, params, callId? }`（`params` 是 JSON 文字；`callId` 是發起它的那顆工具呼叫，不轉給宿主） | 結果的 JSON 文字，宿主切好的塊原樣轉 | 宿主 `call` 收尾的 `{ chunks, bytes }` |
 //! | `mcp_watch` | 葉子 → 組合行程 | `{ binding }` | 工具藏起來或放回來時一塊 `"hidden"` 或 `"shown"` | 綁定結束時 `null` |
 //! | `mcp_release` | 葉子 → 組合行程 | `{ binding }` | 無 | `null` |
 //!
@@ -20,6 +20,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use super::host_link::{HostEvent, HostLink, HostSendError};
+use super::mcp_approval::Approvals;
 use crate::host_protocol::{CallError, ErrorCode};
 use crate::json::Value;
 use crate::mcp::service::SERVICE;
@@ -48,6 +49,9 @@ enum Route {
 }
 
 struct Binding {
+    /// `mcp_open` 要的 server 名。
+    #[expect(dead_code, reason = "#4261 的檢查讀它")]
+    server: String,
     /// 宿主那一次 `open` 的呼叫編號；`call` 要指到它。
     host_open: u64,
     ready: bool,
@@ -65,6 +69,8 @@ pub struct McpPort {
     bindings: HashMap<u64, Binding>,
     next_binding: u64,
     out: VecDeque<Out>,
+    /// 啟動器給的核准設定：跟著行程走，不隨葉子斷線清掉。
+    approvals: Approvals,
 }
 
 /// payload 要是物件，而且只有 `allowed` 裡的欄位。
@@ -109,6 +115,13 @@ fn send_error(err: HostSendError) -> CallError {
 }
 
 impl McpPort {
+    pub fn with_approvals(approvals: Approvals) -> McpPort {
+        McpPort {
+            approvals,
+            ..McpPort::default()
+        }
+    }
+
     /// 葉子發來的一次呼叫（`id` 是本地代號）。回覆與塊都排進 [`McpPort::pump`]。
     pub fn call(&mut self, id: u64, method: &str, payload: &Value, link: &mut HostLink) {
         let result = match method {
@@ -157,6 +170,7 @@ impl McpPort {
         self.bindings.insert(
             binding,
             Binding {
+                server: name.to_string(),
                 host_open: host_id,
                 ready: false,
                 states: VecDeque::new(),
@@ -180,7 +194,7 @@ impl McpPort {
         payload: &Value,
         link: &mut HostLink,
     ) -> Option<Result<Value, CallError>> {
-        let fields = match fields(payload, &["binding", "method", "params"]) {
+        let fields = match fields(payload, &["binding", "method", "params", "callId"]) {
             Ok(fields) => fields,
             Err(err) => return Some(Err(err)),
         };
@@ -194,6 +208,9 @@ impl McpPort {
         let Some(params) = fields.get("params").and_then(Value::as_str) else {
             return Some(Err(error(ErrorCode::BadPayload, "params 要是 JSON 文字")));
         };
+        if !matches!(fields.get("callId"), None | Some(Value::String(_))) {
+            return Some(Err(error(ErrorCode::BadPayload, "callId 要是字串")));
+        }
         let host_open = match self.bindings.get(&binding) {
             Some(Binding {
                 ready: true,
@@ -330,6 +347,7 @@ impl McpPort {
         }
         *self = McpPort {
             next_binding: self.next_binding,
+            approvals: std::mem::take(&mut self.approvals),
             ..McpPort::default()
         };
     }
@@ -633,6 +651,11 @@ mod tests {
             ),
             (
                 METHOD_CALL,
+                json!({ "binding": 1, "method": "m", "params": "{}", "callId": 5 }),
+                "callId 要是字串",
+            ),
+            (
+                METHOD_CALL,
                 json!({ "binding": 1, "method": "m", "params": "{}", "url": "x" }),
                 "不認得的欄位 url",
             ),
@@ -686,10 +709,11 @@ mod tests {
             &mut link,
             100,
             METHOD_CALL,
-            json!({ "binding": 1, "method": "tools/list", "params": "{}" }),
+            json!({ "binding": 1, "method": "tools/list", "params": "{}", "callId": "c1" }),
         );
         let (_, sent) = expect_call(&mut host, "call");
         assert_eq!(sent["method"], "tools/list");
+        assert_eq!(sent.get("callId"), None, "宿主的 call 不收 callId");
         call(
             &mut port,
             &mut link,

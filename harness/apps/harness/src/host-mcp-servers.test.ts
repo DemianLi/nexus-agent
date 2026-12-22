@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { hostMcpServers } from './host-mcp-servers.js';
+import { hostMcpApprovals, hostMcpServers } from './host-mcp-servers.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -14,6 +14,25 @@ const MCP = '@nexus/plugin-mcp';
 const http = (serverName: string, extra: object = {}) => ({
   serverName,
   connection: { transport: 'http', url: `https://${serverName}.test/mcp`, ...extra },
+});
+
+describe('hostMcpApprovals', () => {
+  it('收的列同 servers 表；沒寫或認不得的照 ask、沒有豁免', () => {
+    const entries: ConfigEntry[] = [
+      { name: MCP, config: http('bare') },
+      { name: MCP, config: { ...http('open'), approval: { default: 'allow' } } },
+      { name: MCP, config: { ...http('some'), approval: { exempt: ['get', 7] } } },
+      { name: MCP, config: { ...http('odd'), approval: { default: 'never', exempt: 'get' } } },
+      { name: MCP, config: { ...http('off'), approval: { default: 'allow' } }, disabled: true },
+      { name: MCP, config: { ...http('bare'), approval: { default: 'allow' } } },
+    ];
+    expect(hostMcpApprovals(entries)).toEqual({
+      bare: { default: 'ask', exempt: [] },
+      open: { default: 'allow', exempt: [] },
+      some: { default: 'ask', exempt: ['get'] },
+      odd: { default: 'ask', exempt: [] },
+    });
+  });
 });
 
 describe('hostMcpServers', () => {

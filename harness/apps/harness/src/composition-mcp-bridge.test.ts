@@ -196,6 +196,26 @@ describe('createCompositionMcpLink', () => {
     expect(pieces).toEqual(['{"content":[]}']);
   });
 
+  it('call 帶的 callId 放進 mcp_call（#4261）', async () => {
+    const { bridge, host } = opened();
+    const { id } = await openReady(host, bridge);
+    void host
+      .call(
+        'mcp/client',
+        'call',
+        { open: id, method: 'tools/call', params: '{}' },
+        { callId: 'call-1' },
+      )
+      .catch(() => undefined);
+    const sent = await sentAt(bridge, 2);
+    expect(sent.payload).toEqual({
+      binding: 7,
+      method: 'tools/call',
+      params: '{}',
+      callId: 'call-1',
+    });
+  });
+
   it('call 的 signal 交給橋（取消由橋送 cancel）；沒有 onChunk 也送得出去', async () => {
     const { bridge, host } = opened();
     const { id } = await openReady(host, bridge);

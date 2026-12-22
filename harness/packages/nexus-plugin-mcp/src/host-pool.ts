@@ -51,6 +51,7 @@ export interface HostCallOptionsLike {
   readonly onChunk?: (chunk: unknown) => void;
   /** 呼叫編號配好、送出之前叫一次：`call` 的 `open` 欄位要指到 `open` 那一個的編號。 */
   readonly onId?: (id: number) => void;
+  readonly callId?: string;
 }
 
 /**
@@ -145,6 +146,8 @@ interface CallOptions {
   readonly signal?: AbortSignal;
   readonly toolDefinition?: Tool;
   readonly allowInputRequired?: boolean;
+  /** `tools/call` 是哪一顆工具呼叫（`toolCallOf` 帶的）。 */
+  readonly callId?: string;
 }
 
 /** W 到期時 abort 的 reason，據此回 `server is disconnected`。錯誤文字不含 `Not connected` 之類 {@link isConnectionLost} 認的字：宿主那邊的 server 照舊由宿主重連，這一側不算掉線。 */
@@ -409,7 +412,12 @@ export class HostMcpClient {
             MCP_HOST_SERVICE,
             'call',
             { open: current, method, params: JSON.stringify(params) },
-            { signal: abort.signal, onChunk: (chunk) => text.push(chunk), onId: sent },
+            {
+              signal: abort.signal,
+              onChunk: (chunk) => text.push(chunk),
+              onId: sent,
+              ...(options.callId !== undefined && { callId: options.callId }),
+            },
           );
         } catch (error) {
           if (abort.signal.aborted) {

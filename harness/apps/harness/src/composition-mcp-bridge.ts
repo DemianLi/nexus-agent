@@ -176,11 +176,16 @@ export function createCompositionMcpLink(): CompositionMcpLink {
     }
     options.onId?.((nextId += 1));
     const client = await connected;
-    const { signal, onChunk } = options;
+    const { signal, onChunk, callId } = options;
     try {
       return await client.call(
         MCP_CALL_METHOD,
-        { binding, method: fields.method as Json, params: fields.params as Json },
+        {
+          binding,
+          method: fields.method as Json,
+          params: fields.params as Json,
+          ...(callId !== undefined && { callId }),
+        },
         {
           ...(signal !== undefined && { signal }),
           ...(onChunk !== undefined && { onChunk: (piece: string) => onChunk(piece) }),
