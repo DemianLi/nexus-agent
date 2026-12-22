@@ -816,7 +816,10 @@ describe('核准', () => {
         await ctx.client.runCancel('alpha');
         await settle(1000);
         await ctx.client.runStart('alpha', '算了，改問別的');
-        await ctx.fold(aiDone(1));
+        // 停在核准點的那則工具呼叫是第 1 則。
+        await ctx.fold(aiDone(2)).catch((cause: unknown) => {
+          throw new Error('缺事件：按停之後那一句的回覆（ROOT 第 2 次主呼叫）沒有完成', { cause });
+        });
       },
       mainOnly((k) => (k === 0 ? { tools: [echo('call_e1', '卡在核准')] } : {})),
       APPROVAL_PATCH,
@@ -846,21 +849,39 @@ describe('中止與插話', () => {
         await ctx.client.runStart('alpha', '先做一步');
         await ctx.fold(aiDone(1));
         await ctx.client.runStart('alpha', '再來一個慢的');
-        await settle(600);
+        expect(
+          await waitForMainCalls(ctx.bodies, { ROOT: 3 }, markerOf, BACKGROUND_WAIT_MS),
+          '缺事件：第二句的請求（ROOT 第 3 次主呼叫）沒到假端點',
+        ).toBe(true);
         await ctx.client.runCancel('alpha');
         await settle(1500);
         await ctx.client.runStart('alpha', '算了，講個字');
-        await settle(2500);
+        expect(
+          await waitForMainCalls(ctx.bodies, { ROOT: 4 }, markerOf, BACKGROUND_WAIT_MS),
+          '缺事件：第三句的請求（ROOT 第 4 次主呼叫）沒到假端點',
+        ).toBe(true);
+        await ctx.fold(aiDone(3)).catch((cause: unknown) => {
+          throw new Error('缺事件：第三句的回覆沒有完成', { cause });
+        });
       },
       mainOnly((k) =>
         k === 0
           ? { tools: [echo('call_e1', '一步')] }
           : k === 2
-            ? { delay: 2000, content: '慢慢說的很長的話。' }
+            ? { delay: BACKGROUND_WAIT_MS + 10_000, content: '慢慢說的很長的話。' }
             : {},
       ),
     );
     await expectRootSame('ST2', run, 4);
+    // 前提：按停止落在第二句的呼叫進行中，那一次被中止、沒有回覆。
+    const events = rootLogOf(run).events;
+    const stopped = events.filter((e) => e.type === 'model/start')[2]!.seq;
+    const ofStopped = events.filter(
+      (e) => (e.data as { modelCall?: number }).modelCall === stopped,
+    );
+    expect(ofStopped.map((e) => [e.type, (e.data as { outcome?: string }).outcome])).toEqual([
+      ['model/end', 'aborted'],
+    ]);
   }, 90_000);
 
   /**
