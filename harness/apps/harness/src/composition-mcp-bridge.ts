@@ -18,8 +18,10 @@
 
 import {
   HostCallError,
+  PAIR_MAX_FRAME,
   PairCallError,
   PairPeerGoneError,
+  PairProtocolError,
   PairSendError,
   type HostBridge,
   type Json,
@@ -27,7 +29,6 @@ import {
 } from '@nexus/host-bridge';
 import { MCP_HTTP_URL_PATTERN } from '@nexus/mcp-pool';
 import type { McpHostRowBuilder } from '@nexus/plugin-mcp';
-import { LONE_SURROGATE } from './host-mcp-servers.js';
 import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/tools';
 
 const MCP_SERVICE = 'mcp/client';
@@ -81,6 +82,14 @@ function hostErrorOf(error: unknown): unknown {
     return new HostCallError(error.code, error.message);
   }
   return error;
+}
+
+/** 這一框因為自己的內容沒送出去（整框太大、有值過不了橋）；組合行程回的 `too_large` 是 {@link PairCallError}，不算。 */
+function unsentForItsContent(error: unknown): boolean {
+  return (
+    (error instanceof PairSendError && error.reason === 'too_large') ||
+    error instanceof PairProtocolError
+  );
 }
 
 function openedOf(value: Json): { readonly binding: number; readonly ready: Json } {
@@ -178,20 +187,29 @@ export function createCompositionMcpLink(): CompositionMcpLink {
     options.onId?.((nextId += 1));
     const client = await connected;
     const { signal, onChunk, callId } = options;
-    try {
-      return await client.call(
+    const send = (extra: { readonly callId?: string }) =>
+      client.call(
         MCP_CALL_METHOD,
         {
           binding,
           method: fields.method as Json,
           params: fields.params as Json,
-          ...(callId !== undefined && !LONE_SURROGATE.test(callId) && { callId }),
+          ...extra,
         },
         {
           ...(signal !== undefined && { signal }),
           ...(onChunk !== undefined && { onChunk: (piece: string) => onChunk(piece) }),
         },
       );
+    try {
+      // `callId` 只給組合行程對核准用，不能讓呼叫送不出去。組合行程只收字串；長過一框位元組數的必然放不下，編它還可能撐破字串上限。
+      if (typeof callId !== 'string' || callId.length > PAIR_MAX_FRAME) return await send({});
+      try {
+        return await send({ callId });
+      } catch (error: unknown) {
+        if (!unsentForItsContent(error)) throw error;
+        return await send({});
+      }
     } catch (error: unknown) {
       throw hostErrorOf(error);
     }

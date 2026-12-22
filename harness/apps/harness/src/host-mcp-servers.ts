@@ -52,7 +52,7 @@ export interface HostMcpApproval {
 }
 
 /** 落單的代理對：`JSON.stringify` 寫得出、過橋的編碼與組合行程都不收。 */
-export const LONE_SURROGATE = /\p{Surrogate}/u;
+const LONE_SURROGATE = /\p{Surrogate}/u;
 
 const ASK_ALL: HostMcpApproval = { default: 'ask', exempt: [] };
 

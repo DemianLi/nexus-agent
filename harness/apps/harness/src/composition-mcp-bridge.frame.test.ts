@@ -12,6 +12,7 @@ import {
   decodePairMessage,
   encodePairMessage,
   frame,
+  PAIR_MAX_FRAME,
   PAIR_PROTOCOL_VERSION,
   PairClient,
   PairFrameReader,
@@ -26,8 +27,7 @@ import {
   MCP_OPEN_METHOD,
 } from './composition-mcp-bridge.js';
 
-/** 同 `PAIR_MAX_FRAME`；下面「剛好一框」那幾格在常數不同時會紅。 */
-const FRAME = 1024 * 1024;
+const FRAME = PAIR_MAX_FRAME;
 
 type CallMessage = Extract<PairMessage, { type: 'call' }>;
 

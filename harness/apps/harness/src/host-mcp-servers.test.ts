@@ -1,10 +1,11 @@
+import { closeSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { mcpApprovalSchema } from '@nexus/plugin-mcp';
 import { describe, expect, it } from 'vitest';
 
-import { hostMcpApprovals, hostMcpServers } from './host-mcp-servers.js';
+import { hostMcpApprovals, hostMcpServers, writeMcpApprovalFile } from './host-mcp-servers.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -15,6 +16,26 @@ const MCP = '@nexus/plugin-mcp';
 const http = (serverName: string, extra: object = {}) => ({
   serverName,
   connection: { transport: 'http', url: `https://${serverName}.test/mcp`, ...extra },
+});
+
+describe('writeMcpApprovalFile', () => {
+  it('同名檔已經在時換掉整份，不就地改寫：開著舊檔的讀者讀不到半份（#4261）', () => {
+    const home = temps.tempDir('mcp-approval-');
+    const approvals = { docs: { default: 'ask', exempt: [] } } as const;
+    const file = writeMcpApprovalFile(home, approvals);
+    const content = readFileSync(file, 'utf8');
+    writeFileSync(file, 'sentinel');
+    const reader = openSync(file, 'r');
+    try {
+      const before = statSync(file).ino;
+      expect(writeMcpApprovalFile(home, approvals)).toBe(file);
+      expect(readFileSync(reader, 'utf8')).toBe('sentinel');
+      expect(readFileSync(file, 'utf8')).toBe(content);
+      expect(statSync(file).ino).not.toBe(before);
+    } finally {
+      closeSync(reader);
+    }
+  });
 });
 
 describe('hostMcpApprovals', () => {
