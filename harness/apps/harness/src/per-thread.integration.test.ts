@@ -2010,7 +2010,6 @@ describe.skipIf(SUPERVISOR === undefined)(
           ...(dir !== undefined && { dir }),
         });
       let step = '起 native 那一台';
-      // 逾時之後 `afterEach` 收掉行程，等著的那一步會回來：這裡擋下，步驟不往前走、也不再多起一台。
       const at = (next: string): void => {
         signal.throwIfAborted();
         step = next;
@@ -2019,7 +2018,6 @@ describe.skipIf(SUPERVISOR === undefined)(
       const first = await boot(NATIVE);
       onTestFailed(() => console.log(first.log().slice(-20_000)));
       const client = await clientOf(await first.loginUrl(1));
-      // 兩個 loop 只有這裡看得出是哪一個：太大的人話 `native` 在收下之前拒收，`langgraph` 照收。
       const oversized = (target: WireClient) =>
         target.runStart('thread-oversized', 'x'.repeat(200_001));
       at('驗第一台是 native');
@@ -2040,7 +2038,6 @@ describe.skipIf(SUPERVISOR === undefined)(
           onTestFailed(() => console.log(second.log().slice(-20_000)));
           return clientOf(await second.loginUrl(1));
         },
-        // 收下就會開一輪、用掉假端點的一個回覆：放在測試最後。
         expectLanggraph: async (target: WireClient): Promise<void> => {
           at('驗第二台是 langgraph');
           const events = await target.openEvents('thread-oversized');
@@ -2156,7 +2153,6 @@ describe.skipIf(SUPERVISOR === undefined)(
         ).toMatchObject({ type: 'error', error: 'no_such_interrupt' });
 
         run.at('說下一句');
-        // 下行先開：掛著的詢問若補送，排在這一輪的事件之前；折完的 `pendings` 會被 `running` 清掉，看不到。
         const downlink = await client.openEvents('thread-ask-switch');
         await client.runStart('thread-ask-switch', '下一句');
         const methods: string[] = [];
