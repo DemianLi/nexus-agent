@@ -377,28 +377,38 @@ fn closers_match_the_shared_vectors_byte_for_byte() {
 
 #[test]
 fn closers_refuse_what_they_cannot_reproduce() {
-    let ai = |data: &str| {
-        format!("\"type\":\"assistant/message\",\"data\":{{\"message\":{{\"type\":\"ai\",\"data\":{data}}}}}")
-    };
     let cases = [
-        ("callId 是數字", "\"type\":\"tool/call\",\"data\":{\"callId\":7}".to_owned()),
-        ("tool/call 沒有 callId", "\"type\":\"tool/call\",\"data\":{}".to_owned()),
-        ("tool/call 的 data 不是物件", "\"type\":\"tool/call\",\"data\":1".to_owned()),
-        ("待結呼叫沒有工具名", ai("{\"tool_calls\":[{\"id\":\"a\"}]}")),
-        ("tool_calls 裡有 null", ai("{\"tool_calls\":[null]}")),
-        ("內容區塊裡有 null", ai("{\"contentBlocks\":[null]}")),
-        ("message 沒有 data", "\"type\":\"assistant/message\",\"data\":{\"message\":{\"type\":\"ai\"}}".to_owned()),
-        ("沒有 message", "\"type\":\"assistant/message\",\"data\":{}".to_owned()),
+        ("tool/call 沒有 callId", r#""type":"tool/call","data":{}"#.to_owned(), 1, "tool/call 沒有 callId"),
+        ("tool/call 的 data 不是物件", r#""type":"tool/call","data":1"#.to_owned(), 1, "data 不是物件"),
+        ("tool/result 沒有 data", r#""type":"tool/result""#.to_owned(), 1, "data 不是物件"),
+        ("待結呼叫沒有工具名", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":"a"}]}}}"#.to_owned(), 1, "待結的呼叫沒有工具名"),
+        ("tool_calls 裡有 null", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[null]}}}"#.to_owned(), 1, "tool_calls 裡有 null"),
+        ("內容區塊裡有 null", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"contentBlocks":[null]}}}"#.to_owned(), 1, "內容區塊裡有 null"),
+        ("message 沒有 data", r#""type":"assistant/message","data":{"message":{"type":"ai"}}"#.to_owned(), 1, "message 沒有 data"),
+        ("沒有 message", r#""type":"assistant/message","data":{}"#.to_owned(), 1, "沒有 message"),
+        ("function.arguments 是物件", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"additional_kwargs":{"tool_calls":[{"id":"a","function":{"name":"n","arguments":{}}}]}}}}"#.to_owned(), 1, "function.arguments 不是字串"),
+        ("id 是溢位數字", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":1e999,"name":"n"}]}}}"#.to_owned(), 1, "數字超出範圍"),
+        ("名字是溢位數字", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":"a","name":-1e999}]}}}"#.to_owned(), 1, "數字超出範圍"),
+        ("名字是 -0", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":"a","name":-0}]}}}"#.to_owned(), 1, "-0 寫不出"),
+        ("id 裡有 -0", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":{"a":[-0.0]},"name":"n"}]}}}"#.to_owned(), 1, "-0 寫不出"),
+        ("id 裡有溢位數字", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":[1e999],"name":"n"}]}}}"#.to_owned(), 1, "數字超出範圍"),
         (
-            "function.arguments 是物件",
-            ai("{\"additional_kwargs\":{\"tool_calls\":[{\"id\":\"a\",\"function\":{\"name\":\"n\",\"arguments\":{}}}]}}"),
+            "id 巢狀超過寫入上限",
+            format!(
+                r#""type":"tool/call","data":{{"name":"n","callId":{}{}}}"#,
+                "[".repeat(598),
+                "]".repeat(598)
+            ),
+            1,
+            "巢狀超過上限",
         ),
     ];
-    for (name, event) in cases {
+    for (name, event, seq, why) in cases {
         let body = format!(
             "{{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{{}}}}\n{{\"seq\":1,\"time\":1,{event}}}\n"
         );
-        assert!(interrupted_turn_closers(body.as_bytes()).is_err(), "{name}");
+        let got = interrupted_turn_closers(body.as_bytes()).unwrap_err();
+        assert_eq!((got.seq, got.why), (seq, why), "{name}");
     }
 }
 

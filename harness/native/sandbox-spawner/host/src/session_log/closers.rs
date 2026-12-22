@@ -1,6 +1,7 @@
 //! 續接時的補結，照 `interrupted-turn.ts` 的 `interruptedTurnClosers`：同一份日誌算出的位元組相同。
 //! 句子與錯誤碼讀 `session-log-spec.json`，兩邊一起對的案例在 `session-log-closers-vectors.json`。
 
+use std::collections::HashMap;
 use std::io::Write as _;
 
 use super::scan::{scan, Scanned, Val};
@@ -83,21 +84,153 @@ impl<'a> Js<'a> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `callId` 或工具名的值。物件與陣列照 JS 比參照：出現兩次就是兩個，內容一樣也不相等。
+#[derive(Debug, Clone, PartialEq)]
 enum Ident {
     Null,
+    Bool(bool),
+    Num(f64),
     Text(Vec<u8>),
+    Object {
+        at: (u64, usize),
+        json: Result<Vec<u8>, &'static str>,
+    },
 }
 
-fn ident(value: Option<Js<'_>>) -> Result<Option<Ident>, &'static str> {
-    Ok(match value {
-        None => None,
-        Some(js) => Some(match js.val {
-            Val::Null => Ident::Null,
-            Val::AsciiComparable(text) => Ident::Text(joined_pairs(text)),
-            _ => return Err("呼叫 id 或工具名不是字串"),
-        }),
+fn ident(value: Option<Js<'_>>, seq: u64) -> Option<Ident> {
+    value.map(|js| match js.val {
+        Val::Null => Ident::Null,
+        Val::Bool(value) => Ident::Bool(*value),
+        Val::Num(value) => Ident::Num(*value),
+        Val::AsciiComparable(text) => Ident::Text(joined_pairs(text)),
+        Val::Container(range) => {
+            let mut json = Vec::new();
+            Ident::Object {
+                at: (seq, js.src[range.clone()].as_ptr() as usize),
+                json: render(&mut json, js).map(|()| json),
+            }
+        }
     })
+}
+
+/// 同 `JSON.stringify` 一個 `JSON.parse` 出來的值；TS 寫入時拒收的回錯。
+fn render(out: &mut Vec<u8>, value: Js<'_>) -> Result<(), &'static str> {
+    match value.val {
+        Val::Null => out.extend_from_slice(b"null"),
+        Val::Bool(true) => out.extend_from_slice(b"true"),
+        Val::Bool(false) => out.extend_from_slice(b"false"),
+        Val::Num(value) if *value == 0.0 && value.is_sign_negative() => return Err("-0 寫不出"),
+        Val::Num(value) => number(out, *value)?,
+        Val::AsciiComparable(text) => quote(out, &joined_pairs(text)),
+        Val::Container(_) => {
+            let node = value.node().ok_or("不是 JSON")?;
+            // 外面還有 `data`、`message`、`data` 三層。
+            if node.scanned.depth + 3 > spec().max_depth {
+                return Err("巢狀超過上限");
+            }
+            if node.scanned.object {
+                out.push(b'{');
+                for (at, (key, member)) in properties(&node).into_iter().enumerate() {
+                    if at > 0 {
+                        out.push(b',');
+                    }
+                    quote(out, &key);
+                    out.push(b':');
+                    render(out, member)?;
+                }
+                out.push(b'}');
+            } else {
+                out.push(b'[');
+                for (at, item) in node.items().enumerate() {
+                    if at > 0 {
+                        out.push(b',');
+                    }
+                    render(out, item)?;
+                }
+                out.push(b']');
+            }
+        }
+    }
+    Ok(())
+}
+
+/// JS 物件的屬性順序：重複鍵留第一次的位置、最後一次的值；陣列索引形狀的鍵照數值排在最前面。
+fn properties<'n>(node: &'n Node<'_>) -> Vec<(Vec<u8>, Js<'n>)> {
+    let mut seen = HashMap::new();
+    let mut out: Vec<(Vec<u8>, Js<'n>)> = Vec::new();
+    for (key, val) in &node.scanned.members {
+        let key = joined_pairs(key);
+        let value = Js { src: node.src, val };
+        match seen.get(&key) {
+            Some(&at) => {
+                let slot: &mut (Vec<u8>, Js<'n>) = &mut out[at];
+                slot.1 = value;
+            }
+            None => {
+                seen.insert(key.clone(), out.len());
+                out.push((key, value));
+            }
+        }
+    }
+    out.sort_by_key(|(key, _)| array_index(key).map_or(u64::from(u32::MAX), u64::from));
+    out
+}
+
+fn array_index(key: &[u8]) -> Option<u32> {
+    let canonical = key == b"0" || key.first().is_some_and(|&first| first != b'0');
+    if !canonical || !key.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    std::str::from_utf8(key)
+        .ok()?
+        .parse()
+        .ok()
+        .filter(|&index| index != u32::MAX)
+}
+
+/// 同 JS 的 `Number::toString`。非有限數 TS 寫入時拒收。
+fn number(out: &mut Vec<u8>, value: f64) -> Result<(), &'static str> {
+    if !value.is_finite() {
+        return Err("數字超出範圍");
+    }
+    if value == 0.0 {
+        out.push(b'0');
+        return Ok(());
+    }
+    if value < 0.0 {
+        out.push(b'-');
+    }
+    let size = value.abs();
+    let shortest = format!("{size:e}");
+    let length = shortest
+        .split('e')
+        .next()
+        .unwrap_or_default()
+        .replace('.', "")
+        .len();
+    // 兩個最短寫法離真值一樣近時 JS 取末位偶數，`{:e}` 不一定；定長格式化是取偶數的。
+    let nearest = format!("{size:.*e}", length.saturating_sub(1));
+    let scientific = if nearest.parse() == Ok(size) {
+        nearest
+    } else {
+        shortest
+    };
+    let (mantissa, exponent) = scientific.split_once('e').ok_or("不是數字")?;
+    let digits = mantissa.replace('.', "");
+    let count = digits.len() as i32;
+    let point = exponent.parse::<i32>().map_err(|_| "不是數字")? + 1;
+    let text = if count <= point && point <= 21 {
+        format!("{digits}{}", "0".repeat((point - count) as usize))
+    } else if 0 < point && point <= 21 {
+        let (whole, rest) = digits.split_at(point as usize);
+        format!("{whole}.{rest}")
+    } else if -6 < point && point <= 0 {
+        format!("0.{}{digits}", "0".repeat((-point) as usize))
+    } else {
+        format!("{mantissa}e{:+}", point - 1)
+    };
+    out.extend_from_slice(text.as_bytes());
+    Ok(())
 }
 
 /// 掃描器把跳脫的代理對留成兩個單位；接成一個碼點，才和原樣寫出的同一個字相等。
@@ -155,11 +288,16 @@ fn quote(out: &mut Vec<u8>, value: &[u8]) {
     out.push(b'"');
 }
 
-fn json(out: &mut Vec<u8>, value: &Ident) {
+fn json(out: &mut Vec<u8>, value: &Ident) -> Result<(), &'static str> {
     match value {
         Ident::Null => out.extend_from_slice(b"null"),
+        Ident::Bool(true) => out.extend_from_slice(b"true"),
+        Ident::Bool(false) => out.extend_from_slice(b"false"),
+        Ident::Num(value) => number(out, *value)?,
         Ident::Text(text) => quote(out, text),
+        Ident::Object { json, .. } => out.extend_from_slice(json.as_ref().map_err(|why| *why)?),
     }
+    Ok(())
 }
 
 struct Call {
@@ -230,22 +368,22 @@ impl OpenTurn {
             b"assistant/message" if self.open => {
                 let data = data()?;
                 let message = data.get("message").and_then(Js::node);
-                for (id, name) in requested_calls(&message.ok_or("沒有 message")?)? {
+                for (id, name) in requested_calls(&message.ok_or("沒有 message")?, seq)? {
                     self.request(id, name);
                 }
             }
             b"tool/call" if self.open => {
                 let data = data()?;
-                let id = ident(data.get("callId"))?.ok_or("tool/call 沒有 callId")?;
+                let id = ident(data.get("callId"), seq).ok_or("tool/call 沒有 callId")?;
                 if !self.calls.iter().any(|call| call.id == id) {
-                    self.request(id.clone(), ident(data.get("name"))?);
+                    self.request(id.clone(), ident(data.get("name"), seq));
                 }
                 for call in self.calls.iter_mut().filter(|call| call.id == id) {
                     call.started = true;
                 }
             }
-            b"tool/result" => {
-                if let Some(id) = ident(data()?.get("callId"))? {
+            b"tool/result" if self.open => {
+                if let Some(id) = ident(data()?.get("callId"), seq) {
                     self.settle(&id);
                 }
             }
@@ -259,7 +397,7 @@ type Requested = Vec<(Ident, Option<Ident>)>;
 type Unfiltered = Vec<(Option<Ident>, Option<Ident>)>;
 
 /// 照 `nexus-message.ts` 的 `constructedAi`（`AIMessage` 建構子補過的工具呼叫），再去掉沒有 id 的。
-fn requested_calls(message: &Node<'_>) -> Result<Requested, &'static str> {
+fn requested_calls(message: &Node<'_>, seq: u64) -> Result<Requested, &'static str> {
     if message.get("type").and_then(Js::text).as_deref() != Some(b"ai") {
         return Ok(Vec::new());
     }
@@ -273,7 +411,7 @@ fn requested_calls(message: &Node<'_>) -> Result<Requested, &'static str> {
     match (raw, data.get("tool_calls")) {
         (Some(raw), None) => {
             if let Some(entries) = raw.array() {
-                calls = raw_calls(&entries)?;
+                calls = raw_calls(&entries, seq)?;
             }
         }
         (_, Some(listed)) => {
@@ -284,13 +422,13 @@ fn requested_calls(message: &Node<'_>) -> Result<Requested, &'static str> {
                     }
                     let entry = entry.node();
                     let field = |key| entry.as_ref().and_then(|entry| entry.get(key));
-                    calls.push((ident(field("id"))?, ident(field("name"))?));
+                    calls.push((ident(field("id"), seq), ident(field("name"), seq)));
                 }
             }
         }
         (None, None) => {}
     }
-    add_block_calls(&data, &mut calls)?;
+    add_block_calls(&data, &mut calls, seq)?;
     Ok(calls
         .into_iter()
         .filter_map(|(id, name)| Some((id?, name)))
@@ -298,7 +436,7 @@ fn requested_calls(message: &Node<'_>) -> Result<Requested, &'static str> {
 }
 
 /// 舊格式的 `additional_kwargs.tool_calls`：參數是合法 JSON 的才算。有一格是 `null` 就整批當沒有（TS 那邊整段拋、被接住）。
-fn raw_calls(entries: &Node<'_>) -> Result<Unfiltered, &'static str> {
+fn raw_calls(entries: &Node<'_>, seq: u64) -> Result<Unfiltered, &'static str> {
     let mut calls = Unfiltered::new();
     for entry in entries.items() {
         if *entry.val == Val::Null {
@@ -315,7 +453,8 @@ fn raw_calls(entries: &Node<'_>) -> Result<Unfiltered, &'static str> {
         };
         let parses = match function.get("arguments").map(|js| js.val) {
             Some(Val::AsciiComparable(arguments)) => scan(arguments).is_some(),
-            Some(Val::Null | Val::Bool(_) | Val::Num(_)) => true,
+            Some(Val::Null | Val::Bool(_)) => true,
+            Some(Val::Num(value)) => value.is_finite(),
             Some(Val::Container(_)) => return Err("function.arguments 不是字串"),
             None => false,
         };
@@ -324,14 +463,14 @@ fn raw_calls(entries: &Node<'_>) -> Result<Unfiltered, &'static str> {
         }
         let name = match function.get("name").filter(|name| name.truthy()) {
             None => Some(Ident::Text(Vec::new())),
-            named => ident(named)?,
+            named => ident(named, seq),
         };
-        calls.push((ident(entry.get("id"))?, name));
+        calls.push((ident(entry.get("id"), seq), name));
     }
     Ok(calls)
 }
 
-fn add_block_calls(data: &Node<'_>, calls: &mut Unfiltered) -> Result<(), &'static str> {
+fn add_block_calls(data: &Node<'_>, calls: &mut Unfiltered, seq: u64) -> Result<(), &'static str> {
     let v1 = data
         .get("response_metadata")
         .and_then(Js::node)
@@ -365,7 +504,7 @@ fn add_block_calls(data: &Node<'_>, calls: &mut Unfiltered) -> Result<(), &'stat
         if block.get("type").and_then(Js::text).as_deref() != Some(b"tool_call") {
             continue;
         }
-        let call = (ident(block.get("id"))?, ident(block.get("name"))?);
+        let call = (ident(block.get("id"), seq), ident(block.get("name"), seq));
         if !calls[..listed].contains(&call) {
             calls.push(call);
         }
@@ -421,7 +560,11 @@ pub fn interrupted_turn_closers(body: &[u8]) -> Result<Vec<u8>, Unrepairable> {
                 why: "待結的呼叫沒有工具名",
             });
         };
-        line("tool/result", &result_data(&call.id, name, result));
+        let data = result_data(&call.id, name, result).map_err(|why| Unrepairable {
+            seq: events - 1,
+            why,
+        })?;
+        line("tool/result", &data);
     }
     for start in &turn.model_starts {
         let data = format!("{{\"modelCall\":{start},\"outcome\":\"error\"}}");
@@ -431,9 +574,13 @@ pub fn interrupted_turn_closers(body: &[u8]) -> Result<Vec<u8>, Unrepairable> {
     Ok(out)
 }
 
-fn result_data(id: &Ident, name: &Ident, result: &CloserResult) -> Vec<u8> {
+fn result_data(id: &Ident, name: &Ident, result: &CloserResult) -> Result<Vec<u8>, &'static str> {
+    // `Map` 的鍵把 -0 存成 0，工具名照原值、TS 寫入時拒收。
+    if matches!(name, Ident::Num(value) if *value == 0.0 && value.is_sign_negative()) {
+        return Err("-0 寫不出");
+    }
     let mut out = b"{\"callId\":".to_vec();
-    json(&mut out, id);
+    json(&mut out, id)?;
     out.extend_from_slice(b",\"isError\":true,\"error\":{\"name\":");
     quote(&mut out, result.name.as_bytes());
     out.extend_from_slice(b",\"code\":");
@@ -441,11 +588,11 @@ fn result_data(id: &Ident, name: &Ident, result: &CloserResult) -> Vec<u8> {
     out.extend_from_slice(b"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":");
     quote(&mut out, result.text.as_bytes());
     out.extend_from_slice(b",\"tool_call_id\":");
-    json(&mut out, id);
+    json(&mut out, id)?;
     out.extend_from_slice(b",\"name\":");
-    json(&mut out, name);
+    json(&mut out, name)?;
     out.extend_from_slice(
         b",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}",
     );
-    out
+    Ok(out)
 }
