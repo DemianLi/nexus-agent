@@ -1004,7 +1004,6 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     options.conversation === undefined
       ? await acquireHomeLock(resolveHarnessHome(env), options.homeLock)
       : { unavailable: '對話行程不拿 home 鎖' };
-  // 丟錯先寫一行再拋：呼叫端手上已經有別的錯時，這一份不往外走。
   const releaseHomeLock = async (): Promise<void> => {
     if ('unavailable' in homeLock) return;
     try {

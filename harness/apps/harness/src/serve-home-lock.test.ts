@@ -1,8 +1,7 @@
 /**
  * 同一個 home 只能起一個 serve：量的是產品路徑
  * （`runServe` 加真的 wire client），鎖本身是真的 kernel flock（拿鎖的是系統 perl，`test-flock.fixture.ts`）——同一個行程對同一個鎖檔開兩次，
- * flock 一樣互斥（以 open file description 為單位），兩台 `runServe` 就是兩個行程的縮影。只有「這個平台拿不到」與
- * `EACCES` 兩條路換了拿鎖的那一下（`RunServeOptions.homeLock`）：perl 走不到它們。
+ * flock 一樣互斥（以 open file description 為單位），兩台 `runServe` 就是兩個行程的縮影。
  * 行程死了 kernel 放鎖要真的有另一個行程，在 `kernel-file-lock.integration.test.ts` 與 `verify-packed-install` 的步驟 4。
  */
 

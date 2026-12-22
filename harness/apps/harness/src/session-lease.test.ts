@@ -2,8 +2,7 @@
  * 寫租約。
  *
  * **搶鎖那幾條測的是真的 kernel 鎖**，沒有替身：同一個行程開兩次同一個鎖檔，flock 一樣互斥
- * （以 open file description 為單位），所以兩個把手就是兩個行程的縮影。拿鎖或放鎖的那一下換掉的，只有真鎖走不到的路
- * （平台拿不到、各種 errno、放鎖失敗）與需要鎖 fd 副本的那條。
+ * （以 open file description 為單位），所以兩個把手就是兩個行程的縮影。
  */
 
 import { readdir, rm, stat } from 'node:fs/promises';
@@ -200,7 +199,6 @@ describe('放鎖失敗', () => {
     await written();
     const tombstone = sessionPathsIn(dir, 'cli').tombstone;
     const inner = failFirstUnlock(perlFlock(spawnerFlock));
-    // 拿到 `session.lock` 之後墓碑才不見：那一輪放掉租約，連舊路徑的鎖一起重來。
     const lock: TryLock = async (fd) => {
       const unlock = await inner(fd);
       await rm(tombstone, { force: true });
