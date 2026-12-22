@@ -103,11 +103,43 @@ function focusedLabel(page: Page): Promise<string> {
   );
 }
 
+// 負載下自動貼底跟不上時，貼底中的離底也會超過 300；鈕只在停止貼底後亮起，兩個一起看。
+async function leftBottom(
+  page: Page,
+): Promise<{ active: string | null; far: boolean; at: number }> {
+  const button = await page.getByRole('button', { name: '捲到最新的訊息' }).elementHandle();
+  return page.locator(VIEWPORT).evaluate(
+    (el, follow) => ({
+      active: follow!.getAttribute('data-active'),
+      far: el.scrollHeight - el.clientHeight - el.scrollTop > 300,
+      at: el.scrollTop,
+    }),
+    button,
+  );
+}
+
 async function expectStaysUp(page: Page): Promise<void> {
-  await expect.poll(() => distanceFromBottom(page), SCROLL_SETTLE_TIMEOUT).toBeGreaterThan(300);
-  // 拖曳與聚焦帶出的 scroll 事件晚一兩格才到。
-  await page.waitForTimeout(300);
-  const at = await top(page);
+  let at = 0;
+  await expect
+    .poll(async () => {
+      const { active, far, at: now } = await leftBottom(page);
+      at = now;
+      return { active, far };
+    }, SCROLL_SETTLE_TIMEOUT)
+    .toEqual({ active: 'true', far: true });
+  // 使用者自己的捲動會比停止貼底晚落地，只會往上；往下移就是又被拉回去。
+  let pushedDown = 0;
+  await expect
+    .poll(async () => {
+      await page.waitForTimeout(300);
+      const now = await top(page);
+      pushedDown = Math.max(pushedDown, now - at);
+      const still = now === at;
+      at = now;
+      return still;
+    }, SCROLL_SETTLE_TIMEOUT)
+    .toBe(true);
+  expect(pushedDown, '停止貼底之後又往下捲').toBe(0);
   const before = await height(page);
   await page.waitForTimeout(1500);
   expect(await height(page)).toBeGreaterThan(before);
@@ -132,29 +164,35 @@ describe('串流中往上捲停止貼底', () => {
   test('拖捲軸', async () => {
     const page = await streaming();
     const box = (await page.locator(VIEWPORT).boundingBox())!;
+    // 串流中自動貼底跟不上內容，thumb 離底的距離一直在變：按點取按下前一刻 thumb 的中心。
     const bar = await page.locator(VIEWPORT).evaluate((el) => {
       const view = el as HTMLElement;
-      const seen = window as unknown as { highestTop: number };
-      seen.highestTop = view.scrollTop;
+      // 按下到拖曳的捲動事件到達之間，自動貼底還會往下捲：往上捲了多少從那之後最深的位置量。
+      const seen = window as unknown as { deepest: number; rise: number };
+      seen.deepest = view.scrollTop;
+      seen.rise = 0;
       view.addEventListener('scroll', () => {
-        seen.highestTop = Math.min(seen.highestTop, view.scrollTop);
+        seen.deepest = Math.max(seen.deepest, view.scrollTop);
+        seen.rise = Math.max(seen.rise, seen.deepest - view.scrollTop);
       });
-      return { width: view.offsetWidth - view.clientWidth, top: view.scrollTop };
+      const track = view.clientHeight;
+      const thumb = (track * track) / view.scrollHeight;
+      const range = view.scrollHeight - track;
+      return {
+        width: view.offsetWidth - view.clientWidth,
+        thumbCenter: (view.scrollTop / range) * (track - thumb) + thumb / 2,
+      };
     });
     expect(bar.width).toBeGreaterThan(0);
     const x = box.x + box.width - bar.width / 2;
-    // 有些平台的捲軸下端有一顆跟捲軸一樣高的箭頭鈕，thumb 在它上面。
-    const y = box.y + box.height - bar.width - 20;
-    await page.mouse.move(x, y);
+    await page.mouse.move(x, box.y + bar.thumbCenter);
     await page.mouse.down();
-    await page.mouse.move(x, box.y + box.height / 2, { steps: 10 });
+    await page.mouse.move(x, box.y + box.height / 4, { steps: 10 });
     await page.mouse.up();
     await page.waitForTimeout(1500);
     await shot(page, 'scroll-follow-dragged');
-    const highestTop = await page.evaluate(
-      () => (window as unknown as { highestTop: number }).highestTop,
-    );
-    expect(highestTop, '拖曳沒有讓對話往上捲').toBeLessThan(bar.top - 300);
+    const rise = await page.evaluate(() => (window as unknown as { rise: number }).rise);
+    expect(rise, '拖曳沒有讓對話往上捲').toBeGreaterThan(300);
     await expectStaysUp(page);
   });
 
@@ -171,7 +209,9 @@ describe('串流中往上捲停止貼底', () => {
   test('Shift+Tab 把焦點帶到上面', async () => {
     const page = await streaming();
     await page.getByRole('textbox', { name: '要說的話' }).focus();
-    for (let i = 0; i < 40 && (await distanceFromBottom(page)) <= 300; i += 1) {
+    for (let i = 0; i < 40; i += 1) {
+      const { active, far } = await leftBottom(page);
+      if (active === 'true' && far) break;
       await page.keyboard.press('Shift+Tab');
     }
     await expectStaysUp(page);
