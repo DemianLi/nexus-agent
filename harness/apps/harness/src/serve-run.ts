@@ -1042,7 +1042,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     ...started,
     close: async (options) => {
       // 放鎖是 `close()` 的最後一步，排在 server、thread、日誌、根、代理都收完之後：鎖放掉之後，
-      // 下一台才可以碰這些檔。收尾失敗也要放；兩邊都失敗時以收尾的為主（放鎖只動鎖檔自己）。
+      // 下一台才可以碰這些檔。收尾失敗也要放；兩邊都失敗時以收尾的為主。
       let closeFailure: { readonly error: unknown } | undefined;
       try {
         await started.close(options);

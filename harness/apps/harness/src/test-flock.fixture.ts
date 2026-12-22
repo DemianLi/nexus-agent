@@ -38,8 +38,7 @@ export function perlFlock(flock: typeof spawnerFlock): TryLock {
 }
 
 /**
- * 拿鎖的同時把鎖的 fd 交給一個活著的子行程（fork 之後、exec 之前的那段空窗的替身）：子行程握著同一個
- * open file description 的副本，卡在 stdin 的 pipe 上直到 `stop()`。
+ * 拿鎖的同時把鎖的 fd 交給一個活著的子行程（fork 之後、exec 之前的那段空窗的替身）。
  */
 export function lockWithFdCopy(lock: TryLock): {
   readonly lock: TryLock;

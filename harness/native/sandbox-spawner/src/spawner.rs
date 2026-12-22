@@ -888,10 +888,10 @@ fn exec_guarded(args: &[OsString]) -> ! {
 
 /// `--flock` 的結束碼：別的 open file description 握著這把鎖。
 const FLOCK_CONTENDED: i32 = 10;
-/// `--flock` 的結束碼：其他失敗，errno 的數字印在 stdout。
+/// `--flock` 與 `--funlock` 的結束碼：其他失敗，errno 的數字印在 stdout。
 const FLOCK_FAILED: i32 = 11;
 
-/// 單次模式：對繼承來的 fd 3 做 `flock(2)` 就結束，不上沙箱。`--flock` 拿非阻塞的排他鎖，`--funlock` 放鎖。
+/// 單次模式：對繼承來的 fd 3 做 `flock(2)` 就結束，不上沙箱。
 /// 鎖屬於 open file description，由開檔的呼叫端與這個行程共用：拿了之後這個行程結束鎖還在；放的時候
 /// 別的行程握著的副本也一起放，只關 fd 的話要等最後一個副本關掉。
 fn flock_inherited(operation: libc::c_int) -> ! {

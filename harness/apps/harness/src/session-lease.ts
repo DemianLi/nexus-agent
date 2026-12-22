@@ -38,12 +38,11 @@ export type { TryLock };
 /** 這個平台拿不到鎖：照常寫，由呼叫端講一聲。 */
 export type LeaseUnavailable = LockUnavailable;
 
-/** 一顆握著的鎖。只由 {@link acquireSessionLease} 造；{@link release} 放鎖（先 `LOCK_UN` 再關 fd，見 `kernel-file-lock.ts`）。 */
+/** 一顆握著的鎖。只由 {@link acquireSessionLease} 造。 */
 export class SessionWriteLease {
   #released = false;
   readonly #lock: LockHeld;
 
-  /** @param lock - 已經鎖到、而且驗過 inode 的那把鎖。 */
   constructor(lock: LockHeld) {
     this.#lock = lock;
   }

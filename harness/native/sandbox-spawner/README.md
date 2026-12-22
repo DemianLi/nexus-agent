@@ -11,7 +11,7 @@
 
 單次模式 `--guard`：不上沙箱，只設 `PR_SET_PDEATHSIG` 再 `execvp`，給沒宣告沙箱的 MCP server 用（#2197）。
 
-單次模式 `--flock`：對繼承來的 fd 3 拿 `flock(LOCK_EX | LOCK_NB)` 就結束，不上沙箱，給 harness 的 home 鎖與會話寫租約用（#2253）。鎖屬於 open file description，所以這個行程結束之後還在，呼叫端用 `--funlock`（同樣傳 fd 3，做 `LOCK_UN`）放、關掉最後一個副本或死掉才放；只關自己的把手不夠，fork 出、還沒 exec 的子行程握著副本時鎖還在。結束碼：0 拿到或放掉、10 別人握著、11 其他失敗（errno 的數字印在 stdout）。
+單次模式 `--flock`：對繼承來的 fd 3 拿 `flock(LOCK_EX | LOCK_NB)` 就結束，不上沙箱，給 harness 的 home 鎖與會話寫租約用（#2253）。鎖屬於 open file description，所以這個行程結束之後還在，呼叫端用 `--funlock`（同樣傳 fd 3，做 `LOCK_UN`）放鎖；沒放的話，要等最後一個副本關掉（含握著它的行程結束），只關自己的把手不夠：fork 出、還沒 exec 的子行程握著副本時鎖還在。結束碼：0 拿到或放掉、10 別人握著、11 其他失敗（errno 的數字印在 stdout）。
 
 協定（控制通道與 stdio 怎麼接）在 `src/protocol.rs` 與 `src/main.rs` 的檔頭。
 

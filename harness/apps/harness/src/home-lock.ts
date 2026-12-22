@@ -56,12 +56,11 @@ export class HomeInUseError extends Error {
   }
 }
 
-/** 一顆握著的 home 鎖。只由 {@link acquireHomeLock} 造；{@link release} 放鎖（先 `LOCK_UN` 再關 fd，見 `kernel-file-lock.ts`）。 */
+/** 一顆握著的 home 鎖。只由 {@link acquireHomeLock} 造。 */
 export class HomeLock {
   #released = false;
   readonly #lock: LockHeld;
 
-  /** @param lock - 已經鎖到、而且驗過 inode 的那把鎖。 */
   constructor(lock: LockHeld) {
     this.#lock = lock;
   }

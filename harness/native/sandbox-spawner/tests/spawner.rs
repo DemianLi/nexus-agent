@@ -1924,7 +1924,6 @@ fn guard_mode_reports_exec_failures_and_bad_usage() {
     assert_eq!(code(&["--guard", "true"]), Some(125));
 }
 
-/// 起 `--flock` 或 `--funlock`，把 `lock` 接成它的 fd 3；`None` 就讓 fd 3 關著。
 fn flock_on(lock: Option<&std::fs::File>) -> std::process::Output {
     lock_mode("--flock", lock)
 }
@@ -2012,7 +2011,6 @@ fn flock_mode_leaves_the_lock_with_the_caller() {
     std::fs::remove_file(&path).unwrap();
 }
 
-/// `held` 全程不關：放鎖靠的是 `LOCK_UN`，不是最後一個 fd 關掉。
 #[test]
 fn funlock_mode_releases_while_the_fd_stays_open() {
     let path = std::env::temp_dir().join(format!("spawner-funlock-{}", std::process::id()));

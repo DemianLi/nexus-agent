@@ -2,8 +2,8 @@
  * 寫租約。
  *
  * **搶鎖那幾條測的是真的 kernel 鎖**，沒有替身：同一個行程開兩次同一個鎖檔，flock 一樣互斥
- * （以 open file description 為單位），所以兩個把手就是兩個行程的縮影。只有「這個平台拿不到」
- * 那兩條路換了拿鎖的那一下——macOS 與 CI 的 Linux 上都走不到它們，不換就是沒驗過就出貨。
+ * （以 open file description 為單位），所以兩個把手就是兩個行程的縮影。拿鎖或放鎖的那一下換掉的，只有真鎖走不到的路
+ * （平台拿不到、各種 errno、放鎖失敗）與需要鎖 fd 副本的那條。
  */
 
 import { readdir } from 'node:fs/promises';
@@ -120,7 +120,6 @@ describe('放鎖不靠最後一個 fd 關掉', () => {
 });
 
 describe('放鎖失敗', () => {
-  /** 真的鎖到、放鎖那一下丟錯。 */
   function failingUnlock(): TryLock {
     const real = perlFlock(spawnerFlock);
     return async (fd) => {
