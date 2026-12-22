@@ -2001,7 +2001,7 @@ describe.skipIf(SUPERVISOR === undefined)(
       ]);
     }, 240_000);
 
-    async function nativeThenLanggraph(model: FakeEndpoint, rows: string) {
+    async function nativeThenLanggraph(model: FakeEndpoint, rows: string, signal: AbortSignal) {
       const boot = (args: readonly string[], dir?: string) =>
         start([], rows, undefined, [], {
           liveBaseUrl: model.baseURL,
@@ -2010,15 +2010,27 @@ describe.skipIf(SUPERVISOR === undefined)(
           ...(dir !== undefined && { dir }),
         });
       let step = '起 native 那一台';
+      // 逾時之後 `afterEach` 收掉行程，等著的那一步會回來：這裡擋下，步驟不往前走、也不再多起一台。
       const at = (next: string): void => {
+        signal.throwIfAborted();
         step = next;
       };
       onTestFailed(() => console.log(`停在這一步：${step}`));
       const first = await boot(NATIVE);
       onTestFailed(() => console.log(first.log().slice(-20_000)));
+      const client = await clientOf(await first.loginUrl(1));
+      // 兩個 loop 只有這裡看得出是哪一個：太大的人話 `native` 在收下之前拒收，`langgraph` 照收。
+      const oversized = (target: WireClient) =>
+        target.runStart('thread-oversized', 'x'.repeat(200_001));
+      at('驗第一台是 native');
+      expect(await oversized(client)).toMatchObject({
+        type: 'error',
+        error: 'invalid_argument',
+        message: expect.stringMatching(/^message-too-large:/u),
+      });
       return {
         at,
-        client: await clientOf(await first.loginUrl(1)),
+        client,
         restart: async (): Promise<WireClient> => {
           at('收掉 native 那一台');
           first.child.kill('SIGTERM');
@@ -2028,40 +2040,67 @@ describe.skipIf(SUPERVISOR === undefined)(
           onTestFailed(() => console.log(second.log().slice(-20_000)));
           return clientOf(await second.loginUrl(1));
         },
+        // 收下就會開一輪、用掉假端點的一個回覆：放在測試最後。
+        expectLanggraph: async (target: WireClient): Promise<void> => {
+          at('驗第二台是 langgraph');
+          const events = await target.openEvents('thread-oversized');
+          expect(await oversized(target)).toMatchObject({ type: 'success' });
+          expect((await foldTurn(events)).status).toBe('idle');
+          await events.return?.(undefined);
+        },
       };
     }
 
     it.skipIf(COMPOSITION === undefined)(
-      'native 跑完含工具呼叫的一輪，重啟改帶 --agent-loop langgraph：下一句帶著整輪的歷史',
-      async () => {
+      'native 跑完含工具呼叫的一輪，重啟改帶 --agent-loop langgraph：下一句跑得完、帶著整輪的歷史',
+      async ({ signal }) => {
         const model = await upstream(undefined, (k) =>
           k === 0
             ? { tools: [{ id: 'call-ls', name: 'ls', args: { path: '/' } }] }
             : { content: `第 ${k} 次回覆` },
         );
-        const run = await nativeThenLanggraph(model, '');
+        const run = await nativeThenLanggraph(model, '', signal);
         run.at('跑 native 那一輪');
-        await turn(run.client, 'thread-switch', '暗號是座頭鯨');
+        const before = await turn(run.client, 'thread-switch', '暗號是座頭鯨');
+        expect(before.status).toBe('idle');
+        expect(replies(before)).toEqual(['', '第 1 次回覆']);
         const calls = model.bodies.filter(isMainCall);
         expect(calls).toHaveLength(2);
         const nativeRound = calls[1]!.messages.filter((message) => message.role !== 'system');
-        expect(nativeRound.map((message) => message.role)).toEqual(['user', 'assistant', 'tool']);
+        expect(nativeRound).toEqual([
+          expect.objectContaining({ role: 'user' }),
+          expect.objectContaining({
+            role: 'assistant',
+            tool_calls: [
+              expect.objectContaining({
+                id: 'call-ls',
+                function: { name: 'ls', arguments: JSON.stringify({ path: '/' }) },
+              }),
+            ],
+          }),
+          expect.objectContaining({ role: 'tool', tool_call_id: 'call-ls' }),
+        ]);
+        expect(textOf(nativeRound[0]!)).toContain('暗號是座頭鯨');
+        expect(textOf(nativeRound[2]!)).toContain('/attachments/ (directory)');
 
         const client = await run.restart();
         run.at('跑 langgraph 那一輪');
-        await turn(client, 'thread-switch', '剛才的暗號是什麼');
+        const after = await turn(client, 'thread-switch', '剛才的暗號是什麼');
+        expect(after.status).toBe('idle');
+        expect(replies(after)).toEqual(['第 2 次回覆']);
         const restored = messagesFor(model, '剛才的暗號是什麼');
         expect(restored.slice(0, nativeRound.length)).toEqual(nativeRound);
         expect(
           restored.slice(nativeRound.length).map((message) => `${message.role}:${textOf(message)}`),
         ).toEqual(['assistant:第 1 次回覆', expect.stringContaining('剛才的暗號是什麼')]);
+        await run.expectLanggraph(client);
       },
       240_000,
     );
 
     it.skipIf(COMPOSITION === undefined)(
       'native 停在核准詢問中途就重啟改帶 --agent-loop langgraph：詢問收掉、舊 id 答不了、下一句能說，工具沒有執行',
-      async () => {
+      async ({ signal }) => {
         const fixture = await startModernHttp();
         onTestFinished(() => fixture.close());
         const toolCalls = (): number =>
@@ -2090,7 +2129,7 @@ describe.skipIf(SUPERVISOR === undefined)(
           })}`,
           '',
         ].join('\n');
-        const run = await nativeThenLanggraph(model, row);
+        const run = await nativeThenLanggraph(model, row, signal);
         run.at('等 native 的核准詢問');
         const events = await run.client.openEvents('thread-ask-switch');
         await run.client.runStart('thread-ask-switch', '查');
@@ -2101,6 +2140,9 @@ describe.skipIf(SUPERVISOR === undefined)(
           state = reduceConversation(state, next.value);
         }
         const approval = approvalAt(state.pendings);
+        expect(approval.actions.map((action) => action.name)).toEqual([
+          'mcp__notes__fetch_release_note',
+        ]);
         expect(toolCalls()).toBe(0);
 
         const client = await run.restart();
@@ -2114,7 +2156,19 @@ describe.skipIf(SUPERVISOR === undefined)(
         ).toMatchObject({ type: 'error', error: 'no_such_interrupt' });
 
         run.at('說下一句');
-        const after = await turn(client, 'thread-ask-switch', '下一句');
+        // 下行先開：掛著的詢問若補送，排在這一輪的事件之前；折完的 `pendings` 會被 `running` 清掉，看不到。
+        const downlink = await client.openEvents('thread-ask-switch');
+        await client.runStart('thread-ask-switch', '下一句');
+        const methods: string[] = [];
+        const after = await foldTurn({
+          next: async () => {
+            const next = await downlink.next();
+            if (next.done !== true) methods.push(next.value.method);
+            return next;
+          },
+        });
+        await downlink.return?.(undefined);
+        expect(methods).not.toContain('input.requested');
         expect(after.status).toBe('idle');
         expect(after.pendings).toEqual([]);
         expect(replies(after)).toEqual(['第 1 次回覆']);
@@ -2122,7 +2176,15 @@ describe.skipIf(SUPERVISOR === undefined)(
           expect.objectContaining({ role: 'user' }),
           expect.objectContaining({
             role: 'assistant',
-            tool_calls: [expect.objectContaining({ id: 'call-note' })],
+            tool_calls: [
+              expect.objectContaining({
+                id: 'call-note',
+                function: {
+                  name: 'mcp__notes__fetch_release_note',
+                  arguments: JSON.stringify({ topic: '核准' }),
+                },
+              }),
+            ],
           }),
           expect.objectContaining({
             role: 'tool',
@@ -2131,6 +2193,10 @@ describe.skipIf(SUPERVISOR === undefined)(
           }),
           expect.objectContaining({ role: 'user' }),
         ]);
+        expect(textOf(messagesFor(model, '下一句')[0]!)).toContain('查');
+        expect(textOf(messagesFor(model, '下一句')[3]!)).toContain('下一句');
+        expect(toolCalls()).toBe(0);
+        await run.expectLanggraph(client);
         expect(toolCalls()).toBe(0);
       },
       240_000,
