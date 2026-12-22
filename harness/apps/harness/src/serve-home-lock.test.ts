@@ -345,13 +345,14 @@ describe('平台拿不到 flock 與其他錯誤分得開', () => {
     async () => {
       const { env } = newHome();
       const lines: string[] = [];
-      await start(env, { lines, homeLock: failing('ERR_FLOCK_UNAVAILABLE') });
+      const first = await start(env, { lines, homeLock: failing('ERR_FLOCK_UNAVAILABLE') });
       const notice = lines.filter((line) => line.includes('[home 鎖]'));
       expect(notice).toHaveLength(1);
       expect(notice[0]).toContain('不擋第二個 serve');
       expect(notice[0]).toContain('boom ERR_FLOCK_UNAVAILABLE');
 
       await start(env, { homeLock: failing('ERR_FLOCK_UNAVAILABLE') });
+      await expect(first.close()).resolves.toBeUndefined();
     },
   );
 
