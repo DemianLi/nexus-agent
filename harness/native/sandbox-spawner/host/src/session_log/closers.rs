@@ -1,7 +1,5 @@
 //! 續接時的補結，照 `interrupted-turn.ts` 的 `interruptedTurnClosers`：同一份日誌算出的位元組相同。
 //! 句子與錯誤碼讀 `session-log-spec.json`，兩邊一起對的案例在 `session-log-closers-vectors.json`。
-//!
-//! 只認字串與 `null` 的呼叫 id、工具名；其他形狀回 [`Unrepairable`]，不猜一份和 TS 不同的補結。
 
 use std::io::Write as _;
 
@@ -11,7 +9,6 @@ use super::spec::{spec, CloserResult};
 /// 本文裡有這一支算不出和 TS 相同結果的資料。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unrepairable {
-    /// 第幾顆事件。
     pub seq: u64,
     pub why: &'static str,
 }
@@ -24,14 +21,13 @@ impl std::fmt::Display for Unrepairable {
 
 impl std::error::Error for Unrepairable {}
 
-/// JS 的一個值，只分出這裡要分的幾種。`None` 是 `undefined`（沒有這一格）。
+/// `Option<Js>` 的 `None` 是 JS 的 `undefined`，和 [`Val::Null`] 不同。
 #[derive(Clone, Copy)]
 struct Js<'a> {
     src: &'a [u8],
     val: &'a Val,
 }
 
-/// 掃過的一個物件或陣列。
 struct Node<'a> {
     src: &'a [u8],
     scanned: Scanned,
@@ -87,7 +83,6 @@ impl<'a> Js<'a> {
     }
 }
 
-/// 呼叫 id 或工具名。
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Ident {
     Null,
@@ -170,15 +165,14 @@ fn json(out: &mut Vec<u8>, value: &Ident) {
 struct Call {
     id: Ident,
     name: Option<Ident>,
+    started: bool,
 }
 
-/// 最後一輪還沒結清的東西。`calls` 照 JS `Map` 的順序：重設留在原位，刪掉再加排到最後。
+/// `calls` 照 JS `Map` 的順序：重設留在原位，刪掉再加排到最後。
 #[derive(Default)]
 struct OpenTurn {
     open: bool,
     calls: Vec<Call>,
-    /// 記過 `tool/call` 的 id；和 `calls` 分開，晚到的回覆重列同一個呼叫時仍算開始了。
-    started: Vec<Ident>,
     model_starts: Vec<u64>,
 }
 
@@ -193,13 +187,16 @@ impl OpenTurn {
     fn request(&mut self, id: Ident, name: Option<Ident>) {
         match self.calls.iter_mut().find(|call| call.id == id) {
             Some(call) => call.name = name,
-            None => self.calls.push(Call { id, name }),
+            None => self.calls.push(Call {
+                id,
+                name,
+                started: false,
+            }),
         }
     }
 
     fn settle(&mut self, id: &Ident) {
         self.calls.retain(|call| call.id != *id);
-        self.started.retain(|started| started != id);
     }
 
     fn take(&mut self, seq: u64, line: &Node<'_>) -> Result<(), &'static str> {
@@ -210,7 +207,6 @@ impl OpenTurn {
             b"turn/end" | b"turn/failed" => self.reset(false),
             b"model/start" => {
                 self.calls.clear();
-                self.started.clear();
                 self.model_starts.push(seq);
             }
             b"model/end" if self.open => {
@@ -244,7 +240,9 @@ impl OpenTurn {
                 if !self.calls.iter().any(|call| call.id == id) {
                     self.request(id.clone(), ident(data.get("name"))?);
                 }
-                self.started.push(id);
+                for call in self.calls.iter_mut().filter(|call| call.id == id) {
+                    call.started = true;
+                }
             }
             b"tool/result" => {
                 if let Some(id) = ident(data()?.get("callId"))? {
@@ -258,8 +256,7 @@ impl OpenTurn {
 }
 
 type Requested = Vec<(Ident, Option<Ident>)>;
-/// 去掉沒有 id 的之前。
-type Raw = Vec<(Option<Ident>, Option<Ident>)>;
+type Unfiltered = Vec<(Option<Ident>, Option<Ident>)>;
 
 /// 照 `nexus-message.ts` 的 `constructedAi`（`AIMessage` 建構子補過的工具呼叫），再去掉沒有 id 的。
 fn requested_calls(message: &Node<'_>) -> Result<Requested, &'static str> {
@@ -272,7 +269,7 @@ fn requested_calls(message: &Node<'_>) -> Result<Requested, &'static str> {
         .ok_or("message 沒有 data")?;
     let kwargs = data.get("additional_kwargs").and_then(Js::node);
     let raw = kwargs.as_ref().and_then(|kwargs| kwargs.get("tool_calls"));
-    let mut calls = Raw::new();
+    let mut calls = Unfiltered::new();
     match (raw, data.get("tool_calls")) {
         (Some(raw), None) => {
             if let Some(entries) = raw.array() {
@@ -301,8 +298,8 @@ fn requested_calls(message: &Node<'_>) -> Result<Requested, &'static str> {
 }
 
 /// 舊格式的 `additional_kwargs.tool_calls`：參數是合法 JSON 的才算。有一格是 `null` 就整批當沒有（TS 那邊整段拋、被接住）。
-fn raw_calls(entries: &Node<'_>) -> Result<Raw, &'static str> {
-    let mut calls = Raw::new();
+fn raw_calls(entries: &Node<'_>) -> Result<Unfiltered, &'static str> {
+    let mut calls = Unfiltered::new();
     for entry in entries.items() {
         if *entry.val == Val::Null {
             return Ok(Vec::new());
@@ -334,8 +331,7 @@ fn raw_calls(entries: &Node<'_>) -> Result<Raw, &'static str> {
     Ok(calls)
 }
 
-/// v1 的 `content` 或 `contentBlocks` 裡有、`calls` 沒有的 `tool_call` 區塊接在後面。
-fn add_block_calls(data: &Node<'_>, calls: &mut Raw) -> Result<(), &'static str> {
+fn add_block_calls(data: &Node<'_>, calls: &mut Unfiltered) -> Result<(), &'static str> {
     let v1 = data
         .get("response_metadata")
         .and_then(Js::node)
@@ -349,7 +345,6 @@ fn add_block_calls(data: &Node<'_>, calls: &mut Raw) -> Result<(), &'static str>
     let Some(source) = source else {
         return Ok(());
     };
-    // 字串轉成的是文字區塊，不會是呼叫。
     let Some(node) = source.node() else {
         return Ok(());
     };
@@ -412,7 +407,7 @@ pub fn interrupted_turn_closers(body: &[u8]) -> Result<Vec<u8>, Unrepairable> {
         seq += 1;
     };
     for call in &turn.calls {
-        let result = if turn.started.contains(&call.id) {
+        let result = if call.started {
             &spec().outcome_unknown
         } else {
             &spec().not_started
@@ -420,7 +415,7 @@ pub fn interrupted_turn_closers(body: &[u8]) -> Result<Vec<u8>, Unrepairable> {
         // TS 那邊寫入時拒收 `name: undefined`，續接整個失敗。
         let Some(name) = &call.name else {
             return Err(Unrepairable {
-                seq: events,
+                seq: events - 1,
                 why: "待結的呼叫沒有工具名",
             });
         };

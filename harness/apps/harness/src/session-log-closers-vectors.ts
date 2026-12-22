@@ -27,7 +27,6 @@ export interface ClosersVectors {
 
 const SHAPE_PREFIX = '形狀：';
 
-/** 每一輪開頭插一次模型呼叫、兩個呼叫、其中一個記到 `tool/call`：開著的輪才有得補。 */
 function withPendingCalls(round: number): readonly ExtraEvent[] {
   const call = (id: string) => ({ id, name: 'write_file', args: {}, type: 'tool_call' });
   return [

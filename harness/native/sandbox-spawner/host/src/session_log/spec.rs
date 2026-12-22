@@ -21,7 +21,6 @@ pub(super) struct Spec {
     pub not_started: CloserResult,
 }
 
-/// 補結的一顆錯誤結果用的句子與錯誤資訊。
 pub(super) struct CloserResult {
     pub text: String,
     pub name: String,

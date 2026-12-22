@@ -21,7 +21,6 @@ describe('和 Rust 補結共用的向量', () => {
   });
 
   it.each(vectors.cases)('$name：補完再算一次是空的', ({ body, closers }) => {
-    // 撕裂的尾巴續接時先截掉。
     const accepted = body.slice(0, body.lastIndexOf('\n') + 1);
     expect(closersOf(accepted + closers)).toBe('');
   });
