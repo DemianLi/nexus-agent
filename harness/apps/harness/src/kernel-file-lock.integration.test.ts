@@ -45,7 +45,7 @@ describe.skipIf(BINARY === undefined)('真的 spawner', () => {
       if (!('held' in first)) throw new Error('沒拿到鎖');
       await first.release();
       const again = await lockFileExclusive(path, lock);
-      expect(copy.alive()).toBe(true);
+      expect(copy.children.map((child) => child.exitCode)).toEqual([null]);
       if (!('held' in again)) throw new Error('放了還拿不到');
       await again.release();
     } finally {

@@ -66,7 +66,7 @@ describe('acquireHomeLock', () => {
       await expect(acquireHomeLock(dir)).rejects.toThrow(HomeInUseError);
       await first.release();
       const again = held(await acquireHomeLock(dir));
-      expect(copy.alive()).toBe(true);
+      expect(copy.children.map((child) => child.exitCode)).toEqual([null]);
       await again.release();
     } finally {
       await copy.stop();

@@ -43,7 +43,7 @@ export function perlFlock(flock: typeof spawnerFlock): TryLock {
  */
 export function lockWithFdCopy(lock: TryLock): {
   readonly lock: TryLock;
-  readonly alive: () => boolean;
+  readonly children: readonly ReturnType<typeof spawn>[];
   readonly stop: () => Promise<void>;
 } {
   const copies: ReturnType<typeof spawn>[] = [];
@@ -53,10 +53,9 @@ export function lockWithFdCopy(lock: TryLock): {
       copies.push(spawn('cat', [], { stdio: ['pipe', 'ignore', 'ignore', fd] }));
       return taken;
     },
-    alive: () =>
-      copies.length > 0 && copies.every((c) => c.exitCode === null && c.signalCode === null),
+    children: copies,
     stop: async () => {
-      for (const child of copies.splice(0)) {
+      for (const child of copies) {
         const exited = once(child, 'exit');
         child.stdin?.end();
         await exited;
