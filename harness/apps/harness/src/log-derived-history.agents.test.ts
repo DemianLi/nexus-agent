@@ -48,11 +48,38 @@ import { uniformDecisions } from '@nexus/wire';
 import type { ConversationState } from '@nexus/wire';
 import { join } from 'node:path';
 
+/**
+ * 固定「`model/start` 已落盤、請求還沒送出」的時序用：`2:900,3:3500` 是第 2、3 次主呼叫（從 0 起，整份檔案累計，所以配 `-t` 只跑一支）
+ * 各晚 900、3500 毫秒才送。沒設就不晚。
+ */
+const LATE_MAIN_CALLS = new Map(
+  (process.env['NEXUS_LDH_LATE_MAIN_CALLS'] ?? '')
+    .split(',')
+    .filter((entry) => entry !== '')
+    .map((entry) => entry.split(':').map(Number) as [number, number]),
+);
+
+function sendMainCallsLate(): void {
+  const send = globalThis.fetch;
+  let k = 0;
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    if (typeof init?.body === 'string') {
+      const body = JSON.parse(init.body) as Partial<Body>;
+      if (body.messages !== undefined && isMainCall(body as Body)) {
+        await settle(LATE_MAIN_CALLS.get(k++) ?? 0);
+      }
+    }
+    return send(input, init);
+  });
+}
+
 beforeAll(() => {
   vi.stubEnv('NVIDIA_API_KEY', 'nvapi-fake-for-log-derived-history');
+  if (LATE_MAIN_CALLS.size > 0) sendMainCallsLate();
 });
 afterAll(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 const explain = (verdicts: readonly Verdict[]): string =>
