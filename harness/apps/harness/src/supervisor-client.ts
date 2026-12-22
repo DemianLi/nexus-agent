@@ -21,6 +21,7 @@ import {
   decodeFrontEvent,
   encodeFrontRequest,
   frame,
+  MAX_FRAME,
   PROTOCOL_VERSION,
   takeFrames,
   type DeathCause,
@@ -209,7 +210,9 @@ export class SupervisorClient {
         resolve: () => settle(resolve),
         reject: (error) => settle(() => reject(error)),
       });
-      this.#send({ type: 'approve', request, threadId, interruptId });
+      if (!this.#send({ type: 'approve', request, threadId, interruptId })) {
+        settle(() => reject(new Error('這顆核准編出來超過一框')));
+      }
     });
   }
 
@@ -244,8 +247,17 @@ export class SupervisorClient {
     if (!this.#gone) this.#send({ type: 'release', threadId });
   }
 
-  #send(request: Parameters<typeof encodeFrontRequest>[0]): void {
-    this.#output.write(frame(encodeFrontRequest(request)));
+  /** 監督行程收到超過 `MAX_FRAME` 的框會殺掉前台，所以超過的不送、回 `false`。欄位裡沒有上限的只有請求本文來的 `interruptId`；thread id 走網址，受 Node 的標頭上限擋。 */
+  #send(request: Parameters<typeof encodeFrontRequest>[0]): boolean {
+    const payload = encodeFrontRequest(request);
+    if (payload.length > MAX_FRAME) {
+      this.#warn(
+        `[supervisor] ${request.type} 編出來 ${String(payload.length)} 位元組，超過一框，不送`,
+      );
+      return false;
+    }
+    this.#output.write(frame(payload));
+    return true;
   }
 
   #receive(chunk: Buffer): void {

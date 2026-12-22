@@ -6,7 +6,9 @@ import { SupervisorClient, SupervisorGoneError } from './supervisor-client.js';
 import {
   decodeFrontRequest,
   encodeFrontEvent,
+  encodeFrontRequest,
   frame,
+  MAX_FRAME,
   PROTOCOL_VERSION,
   takeFrames,
   type DeathCause,
@@ -326,6 +328,30 @@ describe('SupervisorClient', () => {
     expect(settled).toEqual(['second']);
     h.emit({ type: 'approved', request: 1, recorded: true });
     await first;
+  });
+
+  it('編出來超過一框的 approve 不送、丟錯；剛好一框的照送（超框的監督行程會殺掉前台）', async () => {
+    const h = harness();
+    const overhead = encodeFrontRequest({
+      type: 'approve',
+      request: 1,
+      threadId: 't1',
+      interruptId: '',
+    }).length;
+    await expect(h.client.approve('t1', 'x'.repeat(MAX_FRAME - overhead + 1))).rejects.toThrow(
+      '超過一框',
+    );
+    // 長的是 thread id 也一樣；量的是位元組不是字數。
+    await expect(h.client.approve('長'.repeat(MAX_FRAME / 2), 'i')).rejects.toThrow('超過一框');
+    await tick();
+    expect(h.sent).toEqual([]);
+    expect(h.warnings).toHaveLength(2);
+    expect(h.warnings.join('')).not.toContain('xx');
+
+    const fits = 'x'.repeat(MAX_FRAME - overhead);
+    void h.client.approve('t1', fits).catch(() => undefined);
+    await tick();
+    expect(h.sent.map((request) => request.type)).toEqual(['approve']);
   });
 
   it('那條 thread 先 down 的 approve 丟錯，別條的照等', async () => {
