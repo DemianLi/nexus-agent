@@ -673,6 +673,48 @@ describe('單獨停止', () => {
     expect(hint().textContent).toBe('');
   });
 
+  /** 每按一次停留下自己的回應把手，由測試決定哪一次、何時回來。 */
+  const heldInterrupts = () => {
+    const releases: ((value: ControlResult) => void)[] = [];
+    const { client } = fakeClient({
+      subagentInterrupt: vi.fn(
+        () => new Promise<ControlResult>((resolve) => releases.push(resolve)),
+      ),
+    });
+    return { client, releases };
+  };
+
+  it('前一次按停的受理晚到：新的這次還沒受理就不說已要求停止', async () => {
+    vi.useFakeTimers();
+    const { client, releases } = heldInterrupts();
+    render(<Harness client={client} status={running} />);
+    open();
+    await press();
+    await advance(10_000);
+    await press();
+    await act(async () => releases[0]!(ok));
+    await advance(10_000);
+    expect(hint().textContent).toBe('');
+    await act(async () => releases[1]!(ok));
+    expect(hint().textContent).toBe(HINT);
+  });
+
+  it('前一次按停的失敗晚到：不蓋掉新的這次，也不報錯', async () => {
+    vi.useFakeTimers();
+    const { client, releases } = heldInterrupts();
+    render(<Harness client={client} status={running} />);
+    open();
+    await press();
+    await advance(10_000);
+    await press();
+    await act(async () => releases[1]!(ok));
+    await act(async () => releases[0]!(refused('internal_error', '壞了')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(stopButton().textContent).toContain('停止中…');
+    await advance(10_000);
+    expect(hint().textContent).toBe(HINT);
+  });
+
   it.each([
     ['被拒', async () => refused('internal_error', '壞了')],
     [
