@@ -43,7 +43,7 @@ import type {
 } from './log-derived-history.fixture.js';
 import { approvalAt } from './fixtures.js';
 import { TOOL_OUTCOME_UNKNOWN_TEXT } from '@nexus/core';
-import type { SessionEvent } from '@nexus/core';
+import type { InboxSplice, SessionEvent } from '@nexus/core';
 import { uniformDecisions } from '@nexus/wire';
 import type { ConversationState } from '@nexus/wire';
 import { join } from 'node:path';
@@ -788,9 +788,13 @@ describe('核准', () => {
           await ctx.fold((s) => s.pendings.length > 0);
         },
         async (ctx) => {
-          await settle(1500);
-          expect(ctx.state().pendings, '重啟後核准卡不在').toHaveLength(0);
           await ctx.client.runStart('alpha', '重啟後說一句');
+          await ctx
+            .fold((s) => queued(s) > 0)
+            .catch((cause: unknown) => {
+              throw new Error('缺事件：重啟後說的那一句沒有進送出佇列', { cause });
+            });
+          expect(ctx.state().pendings, '重啟後核准卡不在').toHaveLength(0);
           await ctx.fold(aiDone(1));
         },
       ],
@@ -836,17 +840,47 @@ describe('核准', () => {
 
 describe('中止與插話', () => {
   it('ST1 跑著時 steer 插話', async () => {
+    const steer = '插話：改成只回一個字';
+    let releaseFirstReply = () => {};
+    const steerSent = new Promise<void>((resolve) => {
+      releaseFirstReply = resolve;
+    });
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '先做第一步');
-        await settle(400);
-        await ctx.client.runStart('alpha', '插話：改成只回一個字', { mode: 'steer' });
+        try {
+          expect(
+            await waitForMainCalls(ctx.bodies, { ROOT: 1 }, markerOf, BACKGROUND_WAIT_MS),
+            '缺事件：第一次主呼叫沒到假端點',
+          ).toBe(true);
+          await ctx.client.runStart('alpha', steer, { mode: 'steer' });
+        } finally {
+          releaseFirstReply();
+        }
         await ctx.fold(aiDone(2));
       },
-      mainOnly((k) => (k === 0 ? { delay: 1000, tools: [echo('call_e1', '第一步')] } : {})),
+      mainOnly((k) =>
+        k === 0 ? { delayUntil: steerSent, tools: [echo('call_e1', '第一步')] } : {},
+      ),
+    );
+    const events = rootLogOf(run).events;
+    const splices = events.flatMap((e, at) =>
+      e.type === 'inbox/spliced' ? [{ at, splice: e.data as InboxSplice }] : [],
+    );
+    const inserted = splices.find(({ splice }) => splice.inserted.some((i) => i.text === steer));
+    expect(inserted?.splice.target, '插話排進進行中那一輪的下一步').toBe('next-step');
+    const claimed = splices.find(
+      ({ at, splice }) =>
+        at > inserted!.at &&
+        splice.target === 'next-step' &&
+        (splice.removedCount ?? 0) > 0 &&
+        splice.outcome === undefined,
+    );
+    expect(claimed, '插話被領走').toBeDefined();
+    expect(claimed!.at, '插話在第一輪收掉之前被領走').toBeLessThan(
+      events.findIndex((e) => e.type === 'turn/end'),
     );
     await expectRootSame('ST1', run, 2);
-    expect(rootLogOf(run).events.some((e) => e.type === 'inbox/spliced')).toBe(true);
   }, 90_000);
 
   it('ST2 模型呼叫進行中按停止，再說一句', async () => {
