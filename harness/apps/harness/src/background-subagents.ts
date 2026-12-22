@@ -1017,11 +1017,12 @@ export class BackgroundSubagentHost {
    * - 它**排著還沒領走的輪次不丟**，但暫停到下一次 `submit`。
    * - 沒有輪次在跑、但有排著的，或上一輪還在做收尾：暫停到下一次 `submit`，起跑前就不跑，回 `true`。收尾中沒領走的插話
    *   退回成排著的輪次時一樣不開跑。
+   * - 這一輪已經中止、還在收尾時再按：再叫一次 `abort()` 沒有作用，但這段期間送來而排著的輪次一併暫停到下一次 `submit`，回 `true`。
    * - 重啟之前派出、有話正等著接回來的：那幾句接回後排著但暫停到下一次 `submit`（按停之後才送的那句就是），回 `true`。
    *   接回期間沒有話在等的冷子代理沒有可停的。
    * - 不存在的編號、已結算的、已經暫停而沒在跑的：被接受的 no-op，回 `false`（不是錯誤）。
    *
-   * @returns 有舉起一輪的中止、或把還沒起跑的暫停就是 `true`。
+   * @returns 有舉起一輪的中止、把還沒起跑的暫停、或這一輪已中止還在收尾，就是 `true`。
    */
   interrupt(runId: string): boolean {
     if (this.#holdWaiting(runId)) return true;
@@ -1033,7 +1034,6 @@ export class BackgroundSubagentHost {
       this.#publishStatus();
       return true;
     }
-    if (round.controller.signal.aborted) return true;
     this.#paused.add(runId);
     round.controller.abort();
     this.#publishStatus();
