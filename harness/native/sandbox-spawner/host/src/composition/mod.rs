@@ -733,6 +733,11 @@ mod tests {
             dir.join("absent").to_str().unwrap()
         ]))
         .is_err());
+        // 檔不在：檔名對得上空設定的雜湊也不能當成空設定。
+        let gone = dir.join(
+            "mcp-approval-44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a.json",
+        );
+        assert!(parse(args(&["--mcp-approval", gone.to_str().unwrap()])).is_err());
         assert!(parse(args(&["--mcp-approval"])).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
