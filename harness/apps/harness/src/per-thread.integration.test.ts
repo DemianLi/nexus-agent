@@ -2001,7 +2001,6 @@ describe.skipIf(SUPERVISOR === undefined)(
       ]);
     }, 240_000);
 
-    /** 邊讀下行邊記：`model_request:<uuid>` 的 uuid 版本（認不得的整段照記，斷言就紅）與每一顆的 `method`。 */
     function tap(events: Parameters<typeof foldTurn>[0]) {
       // 版本認得出 loop：`native` 的號是 `randomUUID`（v4），LangGraph 的 task id 是 `uuid5`。
       const loops = new Set<string>();
@@ -2023,7 +2022,6 @@ describe.skipIf(SUPERVISOR === undefined)(
       };
     }
 
-    /** {@link turn} 加上 {@link tap} 記到的東西。 */
     async function tappedTurn(client: WireClient, thread: string, text: string) {
       const events = await client.openEvents(thread);
       const seen = tap(events);
@@ -2196,7 +2194,6 @@ describe.skipIf(SUPERVISOR === undefined)(
         ).toMatchObject({ type: 'error', error: 'no_such_interrupt' });
 
         run.at('說下一句');
-        // 掛著的詢問若補送，排在這一輪的事件之前；折完的 `pendings` 會被 `running` 清掉，看不到。
         const {
           state: after,
           loops,
