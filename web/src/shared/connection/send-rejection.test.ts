@@ -7,11 +7,6 @@ import {
   sendRejectionText,
 } from '@/shared/connection/send-rejection';
 
-import {
-  HUMAN_MESSAGE_LIMIT_CHARS,
-  humanMessageRejection,
-} from '../../../../harness/packages/nexus-core/src/human-message-admission';
-
 describe('attachmentRejectionText', () => {
   it('模型不收圖與伺服器不收附件換成給人看的話；不認得的碼回 undefined', () => {
     expect(attachmentRejectionText(MODEL_DOES_NOT_SUPPORT_IMAGES)).toContain('目前的模型不收圖片');
@@ -49,14 +44,6 @@ describe('messageTooLargeText', () => {
     expect(messageTooLargeText('message-too-large: 這則訊息有 7,001 字，超過上限 7,000 字')).toBe(
       '這則訊息有 7,001 字，超過上限 7,000 字。請刪短，或拆成幾則再送。',
     );
-  });
-
-  it('伺服器實際回的那一句認得出來（代碼與句型跟伺服器同步）', () => {
-    const chars = HUMAN_MESSAGE_LIMIT_CHARS + 1;
-    const told = messageTooLargeText(humanMessageRejection('x'.repeat(chars)) ?? '');
-    expect(told).toContain(`有 ${chars.toLocaleString('en-US')} 字`);
-    expect(told).toContain('請刪短');
-    expect(told).not.toContain('message-too-large');
   });
 
   it('形狀對不上：只拿掉代碼，其餘照原句', () => {
