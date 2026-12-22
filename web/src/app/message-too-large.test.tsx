@@ -7,10 +7,6 @@ import { fakeClient, toastWith } from '@/test/app-harness.fixture';
 import { frame, setSeq } from '@/test/frame';
 import { submitPrompt } from '@/test/submit-prompt';
 
-/**
- * 訊息太長被拒（[#4341](https://github.com/DemianLi/nexus-agent/issues/4341)）：畫面上是一句說明，沒有代碼。
- * 假伺服器用的上限不是正式的那一個，web 寫死上限的話這裡看得出來。
- */
 const REJECTION = 'message-too-large: 這則訊息有 1,234 字，超過上限 1,200 字';
 const TOLD = '這則訊息有 1,234 字，超過上限 1,200 字。請刪短，或拆成幾則再送。';
 
@@ -18,15 +14,13 @@ const refused = <M extends 'run.start' | 'queue.update' = 'run.start'>(
   message: string,
 ): UplinkResult<M> => ({ type: 'error', id: 1, error: 'invalid_argument', message });
 
-/** 一輪跑著的假 client：送出的排進佇列、不領走。 */
-function running() {
+function runningClient() {
   setSeq(0);
   return fakeClient([frame('lifecycle', [], { event: 'running', graph_name: 'root' })]);
 }
 
 const composer = () => screen.getByLabelText<HTMLTextAreaElement>('要說的話');
 
-/** 跑著時主按鈕叫「排隊送出」，用 Enter 送。 */
 function queuePrompt(text: string): void {
   fireEvent.change(composer(), { target: { value: text } });
   fireEvent.keyDown(composer(), { key: 'Enter' });
@@ -51,7 +45,7 @@ describe('訊息太長被拒', () => {
   });
 
   it('插話：帶著 steer 送出被拒，同一句說明、草稿還在', async () => {
-    const fake = running();
+    const fake = runningClient();
     const modes: unknown[] = [];
     render(
       <App
@@ -75,7 +69,7 @@ describe('訊息太長被拒', () => {
   });
 
   it('改排隊裡的那一件：停靠列的錯誤提示講同一句，編輯框的字還在', async () => {
-    const fake = running();
+    const fake = runningClient();
     const client: WireClient = {
       ...fake.client,
       runStart: async (threadId, text) => ({
@@ -125,7 +119,7 @@ describe('訊息太長被拒', () => {
   });
 
   it('別的 invalid_argument 照原句顯示：改排隊', async () => {
-    const fake = running();
+    const fake = runningClient();
     const client: WireClient = {
       ...fake.client,
       runStart: async (threadId, text) => ({

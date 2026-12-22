@@ -115,7 +115,7 @@
 | 36 | Toast | SG `Toaster`（`sonner.tsx`）。`theme` 由呼叫端給，不靠 `next-themes`（vendor README 第 49、50 條） | — |
 | — | 頂列的資訊與用量鈕 | SG `Popover`。收著寫總量（Coins 圖示），名稱「這條對話的資訊與用量：…，點開看明細」，popover 叫「這條對話的資訊與用量」。點開由上而下：「這條對話」區塊（Session ID 配共用的複製鈕、建立時間、工作目錄。後兩格來自列表那一列的 `ThreadSummary.createdAt`／`cwd`。這一頁新開的那條不在清單上，打開時照 id 補抓一次（`features/cost/use-session-identity.ts`）。舊 server 沒送就不畫那一列）、累計總數、「到成本分頁」。不放逐項用量與金額；還沒有用量時整顆不畫 | `features/cost/session-usage.tsx`、`features/cost/use-session-identity.ts`、`shared/lib/usage-view.ts` |
 
-**訊息太長被拒**（[#4341](https://github.com/DemianLi/nexus-agent/issues/4341)）：伺服器回 `message-too-large: …` 時，畫面上換成「這則訊息有 N 字，超過上限 M 字。請刪短，或拆成幾則再送。」，代碼不出現。N、M 取自伺服器的訊息，web 不另寫上限；訊息的形狀對不上時只拿掉代碼、其餘照原句。送出與插話走「這一句沒送出去」那一條（嵌入版講在輸入框底下），改排隊裡的那一件走停靠列的錯誤提示，斜線命令接著送的話太長時走狀態列。換字只在 `shared/connection/send-rejection.ts` 一份。
+**訊息太長被拒**（[#4341](https://github.com/DemianLi/nexus-agent/issues/4341)）：對主對話說的話被伺服器以 `message-too-large: …` 拒收時，畫面上換成「這則訊息有 N 字，超過上限 M 字。請刪短，或拆成幾則再送。」，代碼不出現。N、M 取自伺服器的訊息，web 不另寫上限；訊息的形狀對不上時只拿掉代碼、其餘照原句。送出與插話走「這一句沒送出去」那一條（嵌入版講在輸入框底下），改排隊裡的那一件走停靠列的錯誤提示，斜線命令接著送的話太長時走狀態列，命令帶了附件時也走「這一句沒送出去」那一條。換字只在 `shared/connection/send-rejection.ts` 一份。
 
 ### 4.3 核准與提問
 

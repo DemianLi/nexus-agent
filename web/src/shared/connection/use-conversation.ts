@@ -902,7 +902,6 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
         return refuse(message);
       }
       if (outcome.kind === 'error') {
-        // 命令接著要送的話太大時，命令回錯誤、文字就是伺服器那一句。
         const text = messageTooLargeText(outcome.text) ?? outcome.text;
         setSlashError(text);
         return refuse(text);
