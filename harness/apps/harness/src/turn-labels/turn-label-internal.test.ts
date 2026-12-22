@@ -131,9 +131,13 @@ describe('對話行程的 label-correct', () => {
   });
 
   it('handler 關掉之後到的更正與補標：不再載回 thread，當找不到', async () => {
+    let read = 0;
     const r = rig({
       boundThread: () => 't',
-      storedAccess: async (threadId) => (threadId === 't' ? { profile: 'full' } : undefined),
+      storedAccess: async (threadId) => {
+        read += 1;
+        return threadId === 't' ? { profile: 'full' } : undefined;
+      },
     });
     r.extras.set('t', { script: PLAIN_SCRIPT });
     await r.handler.close();
@@ -142,7 +146,47 @@ describe('對話行程的 label-correct', () => {
     const backfill = await post(r, 't', 'label-backfill', { from: 0, to: Date.now() + 1 });
     expect(await backfill.json()).toEqual({ ok: false, error: 'thread_not_found' });
     expect(r.created).toEqual([]);
+    expect(read).toBe(0);
   });
+
+  it.each([
+    ['label-correct', { ...CORRECTION, turnSeq: 0 }],
+    ['label-backfill', { from: 0, to: 1 }],
+  ] as const)(
+    '%s 讀擁有者途中 handler 關了：不再載回 thread，當找不到',
+    async (action, body) => {
+      const reading = gate();
+      let entered = 0;
+      let backfilled = 0;
+      const r = rig({
+        boundThread: () => 't',
+        storedAccess: async () => {
+          entered += 1;
+          await reading.promise;
+          return { profile: 'full' };
+        },
+      });
+      r.extras.set('t', {
+        script: PLAIN_SCRIPT,
+        attachTurnLabels: () => ({
+          detach: Object.assign(() => Promise.resolve(), { busy: () => false }),
+          halt: () => undefined,
+          backfill: async () => {
+            backfilled += 1;
+            return { labeled: 0, skipped: 0, failed: 0 };
+          },
+        }),
+      });
+      const response = post(r, 't', action, body);
+      await until(() => entered === 1);
+      await r.handler.close();
+      reading.open();
+      expect(await (await response).json()).toEqual({ ok: false, error: 'thread_not_found' });
+      expect(r.created).toEqual([]);
+      expect(backfilled).toBe(0);
+    },
+    60_000,
+  );
 
   it('同一條 thread 兩次補標重疊：先做完的那次不撤，另一次還在用', async () => {
     const r = rig({
