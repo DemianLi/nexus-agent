@@ -204,10 +204,9 @@ describe('宣告要問的工具', () => {
     expect(entry.text).toContain('已登記：螺絲');
   }, 30_000);
 
-  it('J：langgraph 下核准回條帶的 id 就是 approval/asked 的 id，工具名與 callId 對得上這一次呼叫', async () => {
-    const session = await open([callRecord, done]);
+  it('J：langgraph 下 input.respond 要帶的 interrupt_id 就是 approval/asked 的 id，工具名與 callId 對得上這一次呼叫', async () => {
+    const session = await open([callRecord, done], '', ['--agent-loop', 'langgraph']);
     await until(session, awaitingApproval);
-    // 前台照 `input.respond` 的 `interrupt_id` 送回條。
     const receipt = session.state.pendings.find(isApprovalPending)!.interruptId;
     await decide(session, 'approve');
     await until(session, settledAfter(2));

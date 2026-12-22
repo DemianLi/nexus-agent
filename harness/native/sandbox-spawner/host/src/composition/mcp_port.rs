@@ -49,8 +49,7 @@ enum Route {
 }
 
 struct Binding {
-    /// `mcp_open` 要的 server 名。
-    #[expect(dead_code, reason = "#4261 的檢查讀它")]
+    #[expect(dead_code, reason = "尚無讀取端，#4261 的檢查會讀")]
     server: String,
     /// 宿主那一次 `open` 的呼叫編號；`call` 要指到它。
     host_open: u64,
@@ -69,7 +68,6 @@ pub struct McpPort {
     bindings: HashMap<u64, Binding>,
     next_binding: u64,
     out: VecDeque<Out>,
-    /// 啟動器給的核准設定：跟著行程走，不隨葉子斷線清掉。
     approvals: Approvals,
 }
 
@@ -1008,6 +1006,15 @@ mod tests {
             ErrorCode::BadPayload,
             "那個綁定沒了"
         );
+    }
+
+    #[test]
+    fn a_disconnected_leaf_does_not_take_the_approval_settings_with_it() {
+        let (mut link, _host) = up("mcp-approval-kept");
+        let given = crate::composition::mcp_approval::parse(r#"{"a":{}}"#).unwrap();
+        let mut port = McpPort::with_approvals(given);
+        port.disconnected(&mut link);
+        assert!(port.approvals.contains_key("a"));
     }
 
     #[test]

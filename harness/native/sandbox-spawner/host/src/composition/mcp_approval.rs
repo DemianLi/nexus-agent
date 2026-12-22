@@ -1,5 +1,5 @@
 //! 啟動器給的每台 MCP server 的核准設定（`--mcp-approval <JSON>`）：`{ "<server>": { "default": "ask" | "allow", "exempt": ["<server 的原工具名>"] } }`。
-//! 走 argv，葉子改不到；沒寫到的欄位照 `ask`、沒有豁免。解不開或形狀不對整份拒收，行程不起來：留一半讀下去會變成少問。
+//! 走 argv，葉子改不到。
 
 use std::collections::{BTreeMap, BTreeSet};
 

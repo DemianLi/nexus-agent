@@ -146,7 +146,6 @@ interface CallOptions {
   readonly signal?: AbortSignal;
   readonly toolDefinition?: Tool;
   readonly allowInputRequired?: boolean;
-  /** `tools/call` 是哪一顆工具呼叫（`toolCallOf` 帶的）。 */
   readonly callId?: string;
 }
 

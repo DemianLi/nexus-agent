@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { mcpApprovalSchema } from '@nexus/plugin-mcp';
 import { describe, expect, it } from 'vitest';
 
 import { hostMcpApprovals, hostMcpServers } from './host-mcp-servers.js';
@@ -17,21 +18,55 @@ const http = (serverName: string, extra: object = {}) => ({
 });
 
 describe('hostMcpApprovals', () => {
-  it('收的列同 servers 表；沒寫或認不得的照 ask、沒有豁免', () => {
-    const entries: ConfigEntry[] = [
-      { name: MCP, config: http('bare') },
-      { name: MCP, config: { ...http('open'), approval: { default: 'allow' } } },
-      { name: MCP, config: { ...http('some'), approval: { exempt: ['get', 7] } } },
-      { name: MCP, config: { ...http('odd'), approval: { default: 'never', exempt: 'get' } } },
-      { name: MCP, config: { ...http('off'), approval: { default: 'allow' } }, disabled: true },
-      { name: MCP, config: { ...http('bare'), approval: { default: 'allow' } } },
-    ];
-    expect(hostMcpApprovals(entries)).toEqual({
-      bare: { default: 'ask', exempt: [] },
-      open: { default: 'allow', exempt: [] },
-      some: { default: 'ask', exempt: ['get'] },
-      odd: { default: 'ask', exempt: [] },
+  const approvalsOf = (...approvals: unknown[]) =>
+    hostMcpApprovals(
+      approvals.map((approval) => ({
+        name: MCP,
+        config: { ...http('s'), ...(approval !== undefined && { approval }) },
+      })),
+    )['s'];
+  const askAll = { default: 'ask', exempt: [] };
+
+  it('外掛收得下的照寫的；收不下的整格當 ask、沒有豁免', () => {
+    for (const written of [
+      undefined,
+      {},
+      { default: 'allow' },
+      { default: 'ask', exempt: ['get'] },
+      { exempt: [] },
+      { default: 'never' },
+      { default: 'allow', exempt: ['get'] },
+      { default: 'allow', exempt: [] },
+      { default: 'allow', extra: 1 },
+      { exempt: 'get' },
+      { exempt: ['get', 7] },
+      { exempt: [''] },
+      'allow',
+      [],
+    ]) {
+      const parsed = mcpApprovalSchema.safeParse(written ?? {});
+      const expected = parsed.success
+        ? { default: parsed.data.default, exempt: parsed.data.exempt ?? [] }
+        : askAll;
+      expect(approvalsOf(written), JSON.stringify(written)).toEqual(expected);
+    }
+  });
+
+  it('同名的列取最嚴的，停用的列不算', () => {
+    const allow = { default: 'allow' };
+    expect(approvalsOf(allow, {})).toEqual(askAll);
+    expect(approvalsOf({}, allow)).toEqual(askAll);
+    expect(approvalsOf(allow, { exempt: ['get'] })).toEqual({ default: 'ask', exempt: ['get'] });
+    expect(approvalsOf({ exempt: ['get', 'put'] }, { exempt: ['put'] })).toEqual({
+      default: 'ask',
+      exempt: ['put'],
     });
+    expect(
+      hostMcpApprovals([
+        { name: MCP, config: { ...http('s'), approval: allow } },
+        { name: MCP, config: http('s'), disabled: true },
+      ])['s'],
+    ).toEqual({ default: 'allow', exempt: [] });
   });
 });
 
