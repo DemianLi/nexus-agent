@@ -2410,6 +2410,416 @@
       "closers": "{\"type\":\"model/end\",\"seq\":4,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":5,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
     },
     {
+      "name": "不讀：tool/result isError = null",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":null}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = true",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":true}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = false",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":false}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = 0",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":0}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = -0",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":-0}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = -1",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":-1}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = 1.5",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":1.5}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = 1e999",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":1e999}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = \"\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":\"\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = \"x\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":\"x\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = \"\\udbff\\udfff\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":\"\\udbff\\udfff\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = []",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":[]}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = {}",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":{}}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = [null]",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":[null]}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = {\"b\":1,\"+1\":-1}",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":{\"b\":1,\"+1\":-1}}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = 5e-324",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":5e-324}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = 1e-320",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\",\"isError\":1e-320}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：tool/result isError = @OMIT",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":7,\"data\":{\"callId\":\"a\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = null",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":null}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = true",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":true}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = false",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":false}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = 0",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":0}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = -0",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":-0}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = -1",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":-1}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = 1.5",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":1.5}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = 1e999",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":1e999}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = \"\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":\"\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = \"x\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":\"x\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = \"\\udbff\\udfff\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":\"\\udbff\\udfff\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = []",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":[]}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = {}",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":{}}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = [null]",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":[null]}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = {\"b\":1,\"+1\":-1}",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":{\"b\":1,\"+1\":-1}}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = 5e-324",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":5e-324}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = 1e-320",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":1e-320}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = @OMIT",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = \"error\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":\"error\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：model/end outcome = \"aborted\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":\"aborted\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = null",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":null}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = true",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":true}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = false",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":false}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = 0",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":0}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = -0",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":-0}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = -1",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":-1}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = 1.5",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":1.5}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = 1e999",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":1e999}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = \"\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":\"\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = \"x\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":\"x\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = \"\\udbff\\udfff\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":\"\\udbff\\udfff\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = []",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":[]}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = {}",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":{}}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = [null]",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":[null]}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = {\"b\":1,\"+1\":-1}",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":{\"b\":1,\"+1\":-1}}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = 5e-324",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":5e-324}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = 1e-320",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":1e-320}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = @OMIT",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = \"message\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":\"message\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = \"resume\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":\"resume\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = \"goal\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":\"goal\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：開著時 turn/start kind = \"subagent-settled\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":7,\"data\":{\"kind\":\"subagent-settled\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = null",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":null}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = true",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":true}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = false",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":false}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = 0",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":0}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = -0",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":-0}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = -1",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":-1}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = 1.5",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":1.5}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = 1e999",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":1e999}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = \"\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":\"\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = \"x\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":\"x\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = \"\\udbff\\udfff\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":\"\\udbff\\udfff\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = []",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":[]}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = {}",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":{}}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = [null]",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":[null]}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = {\"b\":1,\"+1\":-1}",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":{\"b\":1,\"+1\":-1}}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = 5e-324",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":5e-324}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = 1e-320",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":1e-320}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = @OMIT",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = \"message\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":\"message\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = \"resume\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":\"resume\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = \"goal\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":\"goal\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：收了之後 turn/start kind = \"subagent-settled\"",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":7,\"data\":{\"kind\":\"subagent-settled\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
       "name": "開著的輪 assistant/message data = null",
       "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"assistant/message\",\"seq\":3,\"time\":7,\"data\":null}\n",
       "closers": null
@@ -3538,6 +3948,261 @@
       "name": "待結時來了 turn/label-correction",
       "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":2,\"time\":7,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":3,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":4,\"time\":7,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"},{\"id\":\"b\",\"name\":\"n\"},{\"id\":\"c\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":5,\"time\":7,\"data\":{\"callId\":\"a\",\"name\":\"n\"}}\n{\"type\":\"tool/call\",\"seq\":6,\"time\":7,\"data\":{\"callId\":\"b\",\"name\":\"n\"}}\n{\"type\":\"tool/result\",\"seq\":7,\"time\":7,\"data\":{\"callId\":\"a\"}}\n{\"type\":\"turn/label-correction\",\"seq\":8,\"time\":7,\"data\":{}}\n",
       "closers": "{\"type\":\"tool/result\",\"seq\":9,\"time\":7,\"data\":{\"callId\":\"b\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@U\",\"tool_call_id\":\"b\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":10,\"time\":7,\"data\":{\"callId\":\"c\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"c\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"model/end\",\"seq\":11,\"time\":7,\"data\":{\"modelCall\":1,\"outcome\":\"error\"}}\n{\"type\":\"model/end\",\"seq\":12,\"time\":7,\"data\":{\"modelCall\":2,\"outcome\":\"error\"}}\n{\"type\":\"model/end\",\"seq\":13,\"time\":7,\"data\":{\"modelCall\":3,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":14,\"time\":7,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable command/run",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"command/run\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable command/done",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"command/done\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable turn/start",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":3,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable turn/end",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": ""
+    },
+    {
+      "name": "不讀：ignorable turn/failed",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/failed\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": ""
+    },
+    {
+      "name": "不讀：ignorable interrupt/raised",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"interrupt/raised\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable interrupt/system-answered",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"interrupt/system-answered\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable approval/asked",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"approval/asked\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable approval/decided",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"approval/decided\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable sandbox/mode",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"sandbox/mode\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable approval/policy",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"approval/policy\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable permission/preset",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"permission/preset\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable model/usage",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"model/usage\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable model/start",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"model/start\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"model/end\",\"seq\":3,\"time\":9,\"data\":{\"modelCall\":2,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable model/selection",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"model/selection\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable model/end",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"model/end\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable request/header",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"request/header\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable request/system",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"request/system\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable llm/retry",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"llm/retry\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable llm/retry-started",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"llm/retry-started\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable assistant/message",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":9,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{}}},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable assistant/attempt",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"assistant/attempt\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable user/message",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"user/message\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable image/offload",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"image/offload\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable compaction/prune",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"compaction/prune\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable compaction/truncate-args",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"compaction/truncate-args\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable compaction/summary",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"compaction/summary\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable context/measure",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"context/measure\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable subagent/model-selection-policy",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"subagent/model-selection-policy\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable subagent/catalog",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"subagent/catalog\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable subagent/descriptor",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"subagent/descriptor\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable tool/call",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":4,\"time\":9,\"data\":{\"callId\":\"b\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@U\",\"tool_call_id\":\"b\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":5,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable tool/result",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable feedback/message-put",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"feedback/message-put\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable feedback/message-delete",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"feedback/message-delete\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable feedback/record",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"feedback/record\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable goal/change",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"goal/change\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable todo/write",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"todo/write\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable deliverables/presented",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"deliverables/presented\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable inbox/spliced",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"inbox/spliced\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable session/end-seed",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"session/end-seed\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable session/resumed",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"session/resumed\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable plan/mode",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"plan/mode\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable workspace/changes",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"workspace/changes\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable host-tools/declared",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"host-tools/declared\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable session/title",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"session/title\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable session/title-llm-request",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"session/title-llm-request\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable session/title-llm-response",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"session/title-llm-response\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable turn/label-request",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/label-request\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable turn/label",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/label\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不讀：ignorable turn/label-correction",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":7,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":8,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"tool_calls\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"n\"}]}}}}\n{\"type\":\"turn/label-correction\",\"seq\":2,\"time\":9,\"data\":{\"callId\":\"b\",\"name\":\"n\"},\"ignorable\":true}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":9,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"@N\",\"tool_call_id\":\"a\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":9,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
     },
     {
       "name": "time = 0",

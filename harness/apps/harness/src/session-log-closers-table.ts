@@ -1,4 +1,8 @@
-import { TOOL_NOT_STARTED_TEXT, TOOL_OUTCOME_UNKNOWN_TEXT } from '@nexus/core';
+import {
+  SESSION_EVENT_ENVELOPE_KEYS,
+  TOOL_NOT_STARTED_TEXT,
+  TOOL_OUTCOME_UNKNOWN_TEXT,
+} from '@nexus/core';
 
 import { closersOf } from './session-log-closers-vectors.js';
 
@@ -111,6 +115,30 @@ const SLOTS: Record<string, Slot> = {
 };
 
 const PENDING = ai(`{"tool_calls":[${CALL}]}`);
+const ASKED: readonly Event[] = [START, PENDING];
+
+// 補結不該讀、但真的日誌會帶的 `data` 欄位。只存在於型別、執行期取不到，所以手列。
+const KINDS = ['"message"', '"resume"', '"goal"', '"subagent-settled"'];
+SLOTS['不讀：tool/result isError'] = {
+  at: (v) => [...ASKED, ['tool/result', `{"callId":"a","isError":${v}}`]],
+};
+SLOTS['不讀：model/end outcome'] = {
+  at: (v) => [START, MODEL, ['model/end', `{"modelCall":1,"outcome":${v}}`]],
+  more: ['"error"', '"aborted"'],
+};
+SLOTS['不讀：開著時 turn/start kind'] = {
+  at: (v) => [...ASKED, ['turn/start', `{"kind":${v}}`]],
+  more: KINDS,
+};
+SLOTS['不讀：收了之後 turn/start kind'] = {
+  at: (v) => [...ASKED, ['turn/end', '{}'], ['turn/start', `{"kind":${v}}`]],
+  more: KINDS,
+};
+
+/** 信封上補結不讀的鍵。 */
+const UNREAD_ENVELOPE_KEYS = [...SESSION_EVENT_ENVELOPE_KEYS].filter(
+  (key) => !['type', 'seq', 'time', 'data'].includes(key),
+);
 for (const kind of ['assistant/message', 'tool/call', 'tool/result', 'model/end', 'model/start']) {
   SLOTS[`開著的輪 ${kind} data`] = {
     at: (v) => [START, MODEL, PENDING, [kind, v]],
@@ -165,12 +193,17 @@ function withoutOmitted(data: string): string {
   return data.replace(/"[^"]+":@OMIT,?/g, '').replace(/,}/g, '}');
 }
 
-function tableCase(name: string, events: readonly Event[], time = '7'): TableCase {
+function tableCase(
+  name: string,
+  events: readonly Event[],
+  timeAt: (seq: number) => string = () => '7',
+  lastKey?: string,
+): TableCase {
   const body = events
-    .map(
-      ([type, data], seq) =>
-        `{"type":"${type}","seq":${seq},"time":${time},"data":${withoutOmitted(data)}}\n`,
-    )
+    .map(([type, data], seq) => {
+      const extra = lastKey !== undefined && seq === events.length - 1 ? `,"${lastKey}":true` : '';
+      return `{"type":"${type}","seq":${seq},"time":${timeAt(seq)},"data":${withoutOmitted(data)}${extra}}\n`;
+    })
     .join('');
   let closers: string | null;
   try {
@@ -181,6 +214,28 @@ function tableCase(name: string, events: readonly Event[], time = '7'): TableCas
     closers = null;
   }
   return { name, body, closers, rustCloses: RUST_CLOSES[name] };
+}
+
+/** 每顆 `time` 不同：不讀的鍵被拿來跳過事件時，`seq` 或 `time` 會差。 */
+function unreadKeys(knownEventTypes: readonly string[]) {
+  return UNREAD_ENVELOPE_KEYS.flatMap((key) =>
+    knownEventTypes.map((type) =>
+      tableCase(
+        `不讀：${key} ${type}`,
+        [
+          ...ASKED,
+          [
+            type,
+            type === 'assistant/message'
+              ? '{"message":{"type":"ai","data":{}}}'
+              : '{"callId":"b","name":"n"}',
+          ],
+        ],
+        (seq) => String(7 + seq),
+        key,
+      ),
+    ),
+  );
 }
 
 function arrivals(knownEventTypes: readonly string[]) {
@@ -209,7 +264,8 @@ export function renderClosersTable(knownEventTypes: readonly string[]): string {
       }),
     ),
     ...arrivals(knownEventTypes),
-    ...TIMES.map((time) => tableCase(`time = ${time}`, [START], time)),
+    ...unreadKeys(knownEventTypes),
+    ...TIMES.map((time) => tableCase(`time = ${time}`, [START], () => time)),
   ];
   const note = '由 session-log-closers-table.ts 產生，不手改。';
   return `${JSON.stringify({ note, cases }, null, 2)}\n`;
