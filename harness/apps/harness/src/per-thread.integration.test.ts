@@ -2001,7 +2001,7 @@ describe.skipIf(SUPERVISOR === undefined)(
       ]);
     }, 240_000);
 
-    // 切回 `langgraph` 那條退路（#2362 第 4 項）。組合模式是出貨組態；兩次啟動都明寫 `--agent-loop`，預設換了這兩支量的還是同一件事。
+    // 切回 `langgraph` 那條退路（#2362 第 4 項）。兩次啟動都明寫 `--agent-loop` 並開 `composition`：Linux 起的是出貨的 per-thread 加組合行程，macOS 起的是單一行程的開發路徑。
     /** 用 native 起第一台，收掉它之後同一個 home 改用 `langgraph` 起第二台。 */
     async function nativeThenLanggraph(model: FakeEndpoint, rows: string) {
       const boot = (args: readonly string[], dir?: string) =>
