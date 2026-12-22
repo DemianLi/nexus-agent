@@ -245,6 +245,11 @@ pub trait Plugin {
     /// apply 超過 [`Limits::apply`] 沒回結果：內核先呼叫 [`Plugin::cancel`]，再呼叫這個，之後算失敗並回滾。預設什麼都不做；
     /// 要分辨「被取代」與「逾時」的插件（例如要殺葉子的，見 [`leaf`]）覆寫它。
     fn timed_out(&mut self) {}
+
+    /// 葉子上一列的插件回報它在葉子那一側走到哪；其他插件回 `None`。
+    fn leaf_hold(&self) -> Option<leaf::LeafHold> {
+        None
+    }
 }
 
 type DynBuild = Arc<dyn Fn(&Value) -> Result<Box<dyn Plugin>, ConfigError> + Send + Sync>;

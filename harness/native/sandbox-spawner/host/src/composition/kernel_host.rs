@@ -50,8 +50,8 @@ use crate::json::{self, Value};
 use crate::kernel::leaf::Mutation;
 use crate::kernel::leaf::{LeafLink, LeafRow};
 use crate::kernel::{
-    Applied, Booting, Build, Cx, FiberId, Health, Kernel, KernelEvent, Limits, Plugin, PluginError,
-    Row, Service, Spec, StuckFiber, Tree, Version,
+    Applied, Booting, Build, Cx, FiberId, FiberReport, Health, Kernel, KernelEvent, Limits, Plugin,
+    PluginError, Row, Service, Spec, StuckFiber, Tree, Version,
 };
 use crate::pair::{Pair, PairEvent};
 
@@ -330,7 +330,9 @@ impl Rows {
 
 struct PendingTree {
     id: u64,
-    /// 提交的結果；有了之後還要等每一列收斂。
+    /// 提交那一刻的 [`LeafLink::next_seq`]：`apply` 的 `seq` 比它小的列，這次提交沒有讓它重掛。
+    mark: u64,
+    /// 提交的結果；成功的還要等列收斂。
     committed: Option<Result<Value, CallError>>,
 }
 
@@ -612,10 +614,12 @@ impl KernelHost {
                 return;
             }
         };
+        let mark = self.link.next_seq();
         match self.core.kernel().commit(&Tree::new(rows)) {
             Ok(_) => {
                 self.tree_call = Some(PendingTree {
                     id,
+                    mark,
                     committed: None,
                 });
                 self.tree_since = Some(now);
@@ -786,13 +790,15 @@ impl KernelHost {
     fn reply_settled_tree(&mut self) {
         let Some(PendingTree {
             id,
+            mark,
             committed: Some(outcome),
         }) = &self.tree_call
         else {
             return;
         };
-        let kernel = self.core.view();
-        if !self.rows_settled(|id| kernel.left_by_failed_commit(id)) {
+        if outcome.is_ok()
+            && !self.rows_settled(|report, row| self.out_of_reach(report, row, *mark))
+        {
             return;
         }
         self.reply = Some((*id, outcome.clone()));
@@ -835,15 +841,34 @@ impl KernelHost {
         self.loaded
             && self.tree_call.is_none()
             && self.reply.is_none()
-            && self.rows_settled(|_| false)
+            && self.rows_settled(|_, _| false)
     }
 
-    fn rows_settled(&self, skip: impl Fn(FiberId) -> bool) -> bool {
+    /// `row` 是失敗的提交留下的候選，而且葉子現在與之後都不會讓它持有登記：同一個插件有一列 `Active` 的正式列，
+    /// 而候選還沒從 `apply` 回來（正式列先拿到），或那一列在這次提交裡沒有重掛過（一直持有著）。
+    fn out_of_reach(&self, report: &[FiberReport], row: &FiberReport, mark: u64) -> bool {
+        let kernel = self.core.view();
+        if !kernel.left_by_failed_commit(row.id) {
+            return false;
+        }
+        let applied = kernel.leaf_hold(row.id).is_none_or(|hold| hold.applied);
+        report.iter().any(|other| {
+            other.name == row.name
+                && other.health == Health::Active
+                && !kernel.left_by_failed_commit(other.id)
+                && (!applied
+                    || kernel
+                        .leaf_hold(other.id)
+                        .is_some_and(|hold| hold.apply_seq < mark))
+        })
+    }
+
+    fn rows_settled(&self, skip: impl Fn(&[FiberReport], &FiberReport) -> bool) -> bool {
         let report = self.core.view().report();
         self.names.iter().all(|name| {
             report
                 .iter()
-                .filter(|fiber| &fiber.name == name && !skip(fiber.id))
+                .filter(|fiber| &fiber.name == name && !skip(&report, fiber))
                 .all(|fiber| row_settled(&fiber.health))
         })
     }

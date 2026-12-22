@@ -29,6 +29,7 @@
 //!
 //! 候選在切換之前登記的 listener 與計時器照常運作，並存期間兩邊都會被叫到；事件的呼叫順序見 [`super::event`]。
 
+use super::leaf::LeafHold;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
@@ -411,6 +412,10 @@ impl Kernel {
         self.fiber(id)
             .and_then(|f| f.candidate)
             .is_some_and(|c| Some(c) != running)
+    }
+
+    pub(crate) fn leaf_hold(&self, id: FiberId) -> Option<LeafHold> {
+        self.fiber(id)?.plugin.as_ref()?.leaf_hold()
     }
 
     fn under_doomed(&self, id: FiberId) -> bool {

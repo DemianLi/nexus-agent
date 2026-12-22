@@ -7,11 +7,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
+import { failNextApply, RELOAD_BAD_ID } from './kernel-reload-bad.fixture.js';
 import {
   holdNextApply,
   RELOAD_CONSUMER_ID,
   RELOAD_CONSUMER_TOOL,
 } from './kernel-reload-consumer.fixture.js';
+import { providerTool, RELOAD_PROVIDER_ID } from './kernel-reload-provider.fixture.js';
 import { armStall, RELOAD_STALL_ID } from './kernel-reload-stall.fixture.js';
 import { RELOAD_ROW_ID, reloadCommand, reloadTool } from './kernel-reload-row.fixture.js';
 import { SERVICE_PROVIDER_ID } from './kernel-service-provider.fixture.js';
@@ -26,6 +28,8 @@ const MODULES: Readonly<Record<string, string>> = {
   [RELOAD_STALL_ID]: import.meta.resolve('./kernel-reload-stall.fixture.ts'),
   [RELOAD_ROW_ID]: ROW_MODULE,
   [RELOAD_CONSUMER_ID]: import.meta.resolve('./kernel-reload-consumer.fixture.ts'),
+  [RELOAD_BAD_ID]: import.meta.resolve('./kernel-reload-bad.fixture.ts'),
+  [RELOAD_PROVIDER_ID]: import.meta.resolve('./kernel-reload-provider.fixture.ts'),
   [SERVICE_PROVIDER_ID]: import.meta.resolve('./kernel-service-provider.fixture.ts'),
   goal: '@nexus/plugin-goal',
 };
@@ -37,6 +41,9 @@ interface Booted {
   list(rows: Readonly<Record<string, object>>): Promise<LoadedPluginConfig>;
   holdDispose(plugin: string): { readonly reached: Promise<void>; release(): void };
   flushReplies(): Promise<void>;
+  /** 葉子回報成功送達幾次。 */
+  reported(plugin: string, outcome: 'applied' | 'disposed'): number;
+  treesSent(): number;
 }
 
 const dirs: string[] = [];
@@ -52,18 +59,23 @@ async function boot(): Promise<Booted> {
   const root = createLeafRoot({ toolGateGrants: new Set([ROW_MODULE]) });
   const logs: string[] = [];
   const holder: { client?: PairClient } = {};
+  const mounted = new Map<number, string>();
+  const reports: string[] = [];
+  let trees = 0;
   const leaf = createKernelLeaf(
     root.tree,
     async (body) => {
       await holder.client?.call('report', { ...body });
+      reports.push(`${mounted.get(body.row) ?? ''}:${body.outcome}`);
     },
     async (rows, host) => {
-      await holder.client?.call('tree', { rows: rows as never, host: host as never });
+      const sent = holder.client?.call('tree', { rows: rows as never, host: host as never });
+      trees += 1;
+      await sent;
     },
     (line) => logs.push(line),
   );
   const methods = leaf.methods();
-  const mounted = new Map<number, string>();
   const holds = new Map<string, (deliver: () => void) => void>();
   const client = await PairClient.connect({
     socketPath: composition.pairSocket,
@@ -107,6 +119,8 @@ async function boot(): Promise<Booted> {
     composition,
     root,
     logs,
+    reported: (plugin, outcome) => reports.filter((one) => one === `${plugin}:${outcome}`).length,
+    treesSent: () => trees,
     list(rows) {
       const yaml = Object.entries(rows)
         .map(
@@ -176,6 +190,49 @@ async function listReturnedWhileHeld(
 const rows = (label: string, onDispose: 'none' | 'hold' | 'never' | 'throw' = 'none') => ({
   [RELOAD_STALL_ID]: {},
   [RELOAD_ROW_ID]: { label, onDispose },
+});
+
+/** 讀清單，並記下它回來那一刻 `look` 看到的樣子；沒回來是 `undefined`。 */
+function watch<T>(reading: Promise<LoadedPluginConfig>, look: () => T) {
+  let seen: { value: T } | undefined;
+  const done = reading.then((list) => {
+    seen = { value: look() };
+    return list;
+  });
+  return { done, seen: () => seen?.value };
+}
+
+/** 等組合行程處理完：葉子回報到了、它能回的回覆也到了。 */
+async function handled(one: Booted, ready: () => boolean): Promise<void> {
+  await until('葉子回報送達', ready, () => one.composition.log());
+  await one.flushReplies();
+}
+
+/** 佈一次被退回的提交：`rows` 裡 `plugin` 掛上之後，另一列才拋錯。 */
+async function rejectAfterApplied(
+  one: Booted,
+  list: Readonly<Record<string, object>>,
+  plugin: string,
+): Promise<void> {
+  const before = one.reported(plugin, 'applied');
+  const bad = failNextApply();
+  const reading = one.list({ ...list, [RELOAD_BAD_ID]: {} });
+  await handled(one, () => one.reported(plugin, 'applied') > before);
+  bad.release();
+  const rejected = await reading;
+  expect(rejected.dropped.find((row) => row.id === RELOAD_BAD_ID)?.message).toContain(
+    `${RELOAD_BAD_ID}：掛上時拋錯`,
+  );
+}
+
+const rejectedRow = {
+  [RELOAD_STALL_ID]: {},
+  [RELOAD_ROW_ID]: { label: 'b', onDisposeLate: 'hold' },
+};
+
+const toolsOf = (one: Booted) => ({
+  provider: one.root.tree.kernelTools(RELOAD_PROVIDER_ID),
+  consumer: one.root.tree.kernelTools(RELOAD_CONSUMER_ID),
 });
 
 describe.skipIf(BIN === undefined)(
@@ -300,6 +357,125 @@ describe.skipIf(BIN === undefined)(
       expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('c'));
       expect(registered(one, RELOAD_CONSUMER_ID).tools).toEqual([RELOAD_CONSUMER_TOOL]);
       apply.release();
+    });
+
+    for (const [name, initial] of [
+      ['原本就有的列換設定被退回', rows('a')],
+      ['新加的列被退回', { [RELOAD_STALL_ID]: {} }],
+    ] as const) {
+      it(`${name}、候選停在登記之後的收回：改好那次等它收完，回來是新的`, async () => {
+        const one = await boot();
+        await one.list(initial);
+        const stall = armStall();
+        await rejectAfterApplied(one, rejectedRow, RELOAD_ROW_ID);
+        await stall.reached;
+        const applied = one.reported(RELOAD_ROW_ID, 'applied');
+        const gone = one.reported(RELOAD_ROW_ID, 'disposed');
+        const fixed = watch(one.list(rows('c')), () => registered(one, RELOAD_ROW_ID));
+        const replaced = RELOAD_ROW_ID in initial ? 1 : 0;
+        await handled(
+          one,
+          () =>
+            one.reported(RELOAD_ROW_ID, 'applied') > applied &&
+            one.reported(RELOAD_ROW_ID, 'disposed') >= gone + replaced,
+        );
+        stall.release();
+        expect(listed(await fixed.done, RELOAD_ROW_ID)).toEqual({ disabled: false, dropped: [] });
+        expect(fixed.seen()).toEqual(ofLabel('c'));
+        await one.flushReplies();
+        expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('c'));
+      });
+    }
+
+    it('被放棄的提供者已掛上、依賴它的列還在 `apply`：改好那次等兩列收完', async () => {
+      const one = await boot();
+      const both = (label: string) => ({
+        [RELOAD_PROVIDER_ID]: { label },
+        [RELOAD_CONSUMER_ID]: {},
+      });
+      const apply = holdNextApply();
+      await rejectAfterApplied(one, both('1'), RELOAD_PROVIDER_ID);
+      await apply.reached;
+      const applied = one.reported(RELOAD_CONSUMER_ID, 'applied');
+      const fixed = watch(one.list(both('2')), () => toolsOf(one));
+      await handled(one, () => one.reported(RELOAD_CONSUMER_ID, 'applied') > applied);
+      apply.release();
+      expect((await fixed.done).dropped).toEqual([]);
+      const wanted = { provider: [providerTool('2')], consumer: [RELOAD_CONSUMER_TOOL] };
+      expect(fixed.seen()).toEqual(wanted);
+      await one.flushReplies();
+      expect(toolsOf(one)).toEqual(wanted);
+    });
+
+    it('被放棄的列依賴這次要換掉的提供者：改好那次要等它的 `apply` 回來', async () => {
+      const one = await boot();
+      await one.list({ [RELOAD_PROVIDER_ID]: { label: '0' } });
+      const apply = holdNextApply();
+      const bad = failNextApply();
+      const rejected = one.list({
+        [RELOAD_PROVIDER_ID]: { label: '0' },
+        [RELOAD_CONSUMER_ID]: {},
+        [RELOAD_BAD_ID]: {},
+      });
+      await apply.reached;
+      bad.release();
+      await rejected;
+      const applied = one.reported(RELOAD_PROVIDER_ID, 'applied');
+      const fixed = watch(one.list({ [RELOAD_PROVIDER_ID]: { label: '2' } }), () => toolsOf(one));
+      await handled(one, () => one.reported(RELOAD_PROVIDER_ID, 'applied') > applied);
+      expect(fixed.seen()).toBeUndefined();
+      apply.release();
+      expect((await fixed.done).dropped).toEqual([]);
+      expect(fixed.seen()).toEqual({ provider: [providerTool('2')], consumer: [] });
+    });
+
+    it('退回之後把那一列拿掉：等候選收完，回來時沒有它的登記', async () => {
+      const one = await boot();
+      await one.list({ [RELOAD_STALL_ID]: {} });
+      const stall = armStall();
+      await rejectAfterApplied(one, rejectedRow, RELOAD_ROW_ID);
+      await stall.reached;
+      const sent = one.treesSent();
+      const removed = watch(one.list({ [RELOAD_STALL_ID]: {} }), () =>
+        registered(one, RELOAD_ROW_ID),
+      );
+      await handled(one, () => one.treesSent() > sent);
+      stall.release();
+      await removed.done;
+      expect(removed.seen()).toEqual({ tools: [], gates: 0, commands: [] });
+    });
+
+    it('退回之後拿掉的列還停在 `apply`：也等它回來', async () => {
+      const one = await boot();
+      const base = { [SERVICE_PROVIDER_ID]: {} };
+      await one.list(base);
+      const apply = holdNextApply();
+      const bad = failNextApply();
+      const rejected = one.list({ ...base, [RELOAD_CONSUMER_ID]: {}, [RELOAD_BAD_ID]: {} });
+      await apply.reached;
+      bad.release();
+      await rejected;
+      const sent = one.treesSent();
+      const removed = watch(one.list(base), () => toolsOf(one));
+      await handled(one, () => one.treesSent() > sent);
+      expect(removed.seen()).toBeUndefined();
+      apply.release();
+      await removed.done;
+      expect(removed.seen()).toEqual({ provider: [], consumer: [] });
+    });
+
+    it('退回後改回原設定：那一列一直持有登記，不等被放棄的候選', async () => {
+      const one = await boot();
+      await one.list(rows('a'));
+      const stall = armStall();
+      await rejectAfterApplied(one, rejectedRow, RELOAD_ROW_ID);
+      await stall.reached;
+      expect(listed(await one.list(rows('a')), RELOAD_ROW_ID)).toEqual({
+        disabled: false,
+        dropped: [],
+      });
+      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('a'));
+      stall.release();
     });
   },
 );
