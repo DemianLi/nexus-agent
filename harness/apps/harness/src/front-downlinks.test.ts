@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
 import type { StreamRecord } from './embed/audit.js';
-import { FrontDownlinks } from './front-downlinks.js';
+import { FrontDownlinks, frameCutter, threadDeathCause } from './front-downlinks.js';
 import { FrontForwarder } from './front-forward.js';
 import { createFrontWireHandler } from './front-wire.js';
 import { SupervisorClient } from './supervisor-client.js';
@@ -480,5 +480,33 @@ describe('開線時對話行程沒起來', () => {
     const body = (await (await open(handler)).json()) as Record<string, unknown>;
     expect(body).toMatchObject({ type: 'error', error: 'server_closing' });
     expect(body).not.toHaveProperty('cause');
+  });
+});
+
+describe('切框', () => {
+  const text = (bytes: Uint8Array | undefined) =>
+    bytes === undefined ? undefined : Buffer.from(bytes).toString();
+
+  it.each([
+    ['沒有框尾：整塊留著', ['xy'], [undefined], 'xy'],
+    ['剛好一顆框：沒有尾巴', ['a\n\n'], ['a\n\n'], undefined],
+    ['框尾之後還有字：留到下一塊', ['a\n\nb'], ['a\n\n'], 'b'],
+    ['兩個換行拆在兩塊', ['a\n', '\nb'], [undefined, 'a\n\n'], 'b'],
+    ['前一塊停在換行、下一塊不是換行', ['a\n', 'b'], [undefined, undefined], 'a\nb'],
+    ['下一塊以換行開頭、前一塊不是停在換行', ['a', '\nb'], [undefined, undefined], 'a\nb'],
+  ])('%s', (_name, chunks, taken, rest) => {
+    const frames = frameCutter();
+    expect(chunks.map((chunk) => text(frames.take(Buffer.from(chunk))))).toEqual(taken);
+    expect(text(frames.rest())).toBe(rest);
+  });
+});
+
+describe('哪些死因要讓客戶端知道', () => {
+  it.each(['evicted', 'shutdown'] as const)('%s 不讓', (cause) => {
+    expect(threadDeathCause(cause)).toBeUndefined();
+  });
+
+  it.each(THREAD_DEATH_CAUSES)('%s 原樣交出', (cause) => {
+    expect(threadDeathCause(cause)).toBe(cause);
   });
 });

@@ -42,7 +42,7 @@ const FRAME_END = Buffer.from('\n\n');
 const NEWLINE = 0x0a;
 
 /** 把位元組流切在最後一個框尾：回整顆框，沒寫完的尾巴留到下一塊。 */
-function frameCutter() {
+export function frameCutter() {
   let held: Uint8Array[] = [];
   return {
     take(chunk: Uint8Array): Uint8Array | undefined {
