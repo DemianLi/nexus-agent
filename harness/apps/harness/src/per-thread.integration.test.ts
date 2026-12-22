@@ -2001,8 +2001,6 @@ describe.skipIf(SUPERVISOR === undefined)(
       ]);
     }, 240_000);
 
-    // 切回 `langgraph` 那條退路（#2362 第 4 項）。兩次啟動都明寫 `--agent-loop` 並開 `composition`：Linux 起的是出貨的 per-thread 加組合行程，macOS 起的是單一行程的開發路徑。
-    /** 用 native 起第一台，收掉它之後同一個 home 改用 `langgraph` 起第二台。 */
     async function nativeThenLanggraph(model: FakeEndpoint, rows: string) {
       const boot = (args: readonly string[], dir?: string) =>
         start([], rows, undefined, [], {
@@ -2035,7 +2033,6 @@ describe.skipIf(SUPERVISOR === undefined)(
         );
         const run = await nativeThenLanggraph(model, '');
         await turn(run.client, 'thread-switch', '暗號是座頭鯨');
-        // native 送出的最後一次：人話、要工具的回覆、工具結果。
         const calls = model.bodies.filter(isMainCall);
         expect(calls).toHaveLength(2);
         const nativeRound = calls[1]!.messages.filter((message) => message.role !== 'system');
@@ -2043,7 +2040,6 @@ describe.skipIf(SUPERVISOR === undefined)(
 
         const client = await run.restart();
         await turn(client, 'thread-switch', '剛才的暗號是什麼');
-        // 整輪連工具呼叫與結果逐欄相同；答覆灌回去之後 content 換成區塊陣列，比文字。
         const restored = messagesFor(model, '剛才的暗號是什麼');
         expect(restored.slice(0, nativeRound.length)).toEqual(nativeRound);
         expect(
@@ -2109,7 +2105,6 @@ describe.skipIf(SUPERVISOR === undefined)(
         expect(after.status).toBe('idle');
         expect(after.pendings).toEqual([]);
         expect(replies(after)).toEqual(['第 1 次回覆']);
-        // 掛著的那次呼叫要有配對的結果，請求才送得出去。
         expect(messagesFor(model, '下一句')).toEqual([
           expect.objectContaining({ role: 'user' }),
           expect.objectContaining({
