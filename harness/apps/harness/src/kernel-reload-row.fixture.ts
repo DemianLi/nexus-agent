@@ -1,10 +1,3 @@
-/**
- * 只在測試用的 `v2` 插件：登記一個以設定命名的工具、一道閘門與一個命令；最先交出去的那一筆收回來自 `reload-stall`，
- * 收回是倒序做的，所以它停住時前面那幾筆登記已經撤掉了。
- *
- * @module
- */
-
 import type { CommandRegistry } from '@nexus/commands';
 import { createEchoTool } from '@nexus/plugin-echo';
 import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
@@ -42,7 +35,6 @@ export const manifest = defineManifestV2({
 export const { apply } = definePluginV2({
   manifest,
   apply(handles, config) {
-    // 最先交出去的收回最後做。
     handles.kernelReloadStall.disposer(config.onDispose);
     handles.tools.register({ ...createEchoTool(config.label), name: reloadTool(config.label) });
     handles.tools.gate!(async () => ({ kind: 'allow' }));

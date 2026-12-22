@@ -764,7 +764,6 @@ impl Leaf {
         self.drive_tree(id, GUARD)
     }
 
-    /// 照 [`Leaf::tree_settling`] 回 `apply`、扣住 `dispose`；`wait` 內沒有下一則就停，`tree` 還沒回的話結果是 `None`。
     fn drive_tree(
         &mut self,
         id: u64,
@@ -915,6 +914,26 @@ fn a_tree_is_answered_only_after_the_old_row_is_disposed() {
     leaf.report_disposed(&held[0]);
     let (second, _) = leaf.drive_tree(id, GUARD);
     assert_eq!(second, Some(Ok(Value::Null)), "{}", rig.stderr_text());
+}
+
+#[test]
+fn a_tree_whose_old_row_times_out_in_dispose_is_cut_without_a_reply() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-dispose-timeout", 30_000);
+    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
+    assert_eq!(first, Some(Ok(Value::Null)));
+    let id = leaf.send_call(METHOD_TREE, sited_rows(&[json!({ "prefix": "乙" })]));
+    let (early, held) = leaf.drive_tree(id, QUIET);
+    assert_eq!(early, None);
+    assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
+    while let Some(message) = leaf.read_for(GUARD) {
+        let Some(message) = message else { return };
+        assert!(
+            !matches!(message, PairMessage::Result { ref call, .. } if call.id == id),
+            "收尾逾時要斷橋，不能回成功：{}",
+            rig.stderr_text()
+        );
+    }
+    panic!("收尾逾時沒有斷橋：{}", rig.stderr_text());
 }
 
 #[test]

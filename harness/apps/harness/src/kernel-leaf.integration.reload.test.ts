@@ -31,10 +31,8 @@ interface Booted {
   readonly root: LeafRoot;
   readonly logs: string[];
   list(rows: Readonly<Record<string, object>>): Promise<LoadedPluginConfig>;
-  /** 讓這一列下一次的 `dispose` 指令停在葉子門口，回放行的函式。 */
   holdDispose(plugin: string): { readonly reached: Promise<void>; release(): void };
-  /** 在同一條橋上走一個來回：組合行程在這之前送出的回覆都到了葉子手上。 */
-  roundTrip(): Promise<void>;
+  flushReplies(): Promise<void>;
 }
 
 const dirs: string[] = [];
@@ -129,7 +127,7 @@ async function boot(): Promise<Booted> {
       });
       return { reached, release: () => deliver?.() };
     },
-    async roundTrip() {
+    async flushReplies() {
       await client
         .call('take_service', { row: '沒有這一列', service: 'hostPool' })
         .catch(() => undefined);
@@ -155,8 +153,7 @@ const listed = (list: LoadedPluginConfig, id: string) => ({
   dropped: list.dropped.map((row) => row.id),
 });
 
-/** 重讀、在舊列停住的那一刻看讀清單回來了沒有；回來了就交出那一刻樹上登記著什麼。 */
-async function whileHeld(
+async function listReturnedWhileHeld(
   one: Booted,
   reading: Promise<LoadedPluginConfig>,
   reached: Promise<void>,
@@ -167,7 +164,7 @@ async function whileHeld(
     seen = registered(one, id);
   });
   await reached;
-  await one.roundTrip();
+  await one.flushReplies();
   return seen;
 }
 
@@ -186,11 +183,18 @@ describe.skipIf(BIN === undefined)(
       expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('a'));
       const stall = armStall();
       const reading = one.list(rows('b'));
-      expect(await whileHeld(one, reading, stall.reached, RELOAD_ROW_ID)).toBeUndefined();
+      expect(
+        await listReturnedWhileHeld(one, reading, stall.reached, RELOAD_ROW_ID),
+      ).toBeUndefined();
+      expect(registered(one, RELOAD_ROW_ID)).toEqual({ tools: [], gates: 0, commands: [] });
       stall.release();
       expect(listed(await reading, RELOAD_ROW_ID)).toEqual({ disabled: false, dropped: [] });
       expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('b'));
-      // 停點只攔 `hold` 的列：佈好新的停點、收 `none` 的列，不用放行就收得完。
+    });
+
+    it('停點只攔 `hold` 的列：佈好停點、收 `none` 的列，不用放行就收得完', async () => {
+      const one = await boot();
+      await one.list(rows('a'));
       armStall();
       expect(listed(await one.list(rows('c')), RELOAD_ROW_ID)).toEqual({
         disabled: false,
@@ -203,7 +207,7 @@ describe.skipIf(BIN === undefined)(
       await one.list({ goal: {} });
       const held = one.holdDispose('goal');
       const reading = one.list({ goal: { defaultMaxGoalRounds: 3 } });
-      expect(await whileHeld(one, reading, held.reached, 'goal')).toBeUndefined();
+      expect(await listReturnedWhileHeld(one, reading, held.reached, 'goal')).toBeUndefined();
       held.release();
       expect(listed(await reading, 'goal')).toEqual({ disabled: false, dropped: [] });
       expect(registered(one, 'goal').commands).toEqual(['goal']);
@@ -230,7 +234,6 @@ describe.skipIf(BIN === undefined)(
       const one = await boot();
       await one.list(rows('a', 'never'));
       const list = await one.list(rows('b'));
-      // 斷橋讓整份提交失敗：v2 的列全掉、訊息是斷線；是哪一列收不完只寫在組合行程的日誌。
       expect(list.dropped.map((row) => row.id)).toEqual([RELOAD_STALL_ID, RELOAD_ROW_ID]);
       expect(list.dropped[1]?.message).toContain('連線斷了');
       await until(

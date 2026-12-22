@@ -1,16 +1,9 @@
-/**
- * 只在測試用的 `v2` 插件：提供 `kernelReloadStall`，讓取用它的那一列在收回途中停住或拋錯，停住的時間由測試決定。
- *
- * @module
- */
-
 import { defineManifestV2, defineProvide } from '@nexus/sdk/v2';
 import { z } from 'zod';
 
 export const RELOAD_STALL_ID = 'reload-stall';
 export const RELOAD_STALL_SERVICE = 'kernelReloadStall';
 
-/** 收回這一筆時做什麼：等測試放行、永遠不回、或拋錯。 */
 export type StallMode = 'none' | 'hold' | 'never' | 'throw';
 
 export interface ReloadStall {
@@ -31,7 +24,6 @@ export const manifest = defineManifestV2({
   contract: 'v2',
 });
 
-/** 測試的控制面：停住的那一筆收回開始時 `reached` 解析，`release` 之後才做完。 */
 export function armStall(): { readonly reached: Promise<void>; release(): void } {
   let reach!: () => void;
   let release!: () => void;
