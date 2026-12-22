@@ -204,6 +204,22 @@ describe('宣告要問的工具', () => {
     expect(entry.text).toContain('已登記：螺絲');
   }, 30_000);
 
+  it('J：langgraph 下核准回條帶的 id 就是 approval/asked 的 id，工具名與 callId 對得上這一次呼叫', async () => {
+    const session = await open([callRecord, done]);
+    await until(session, awaitingApproval);
+    // 前台照 `input.respond` 的 `interrupt_id` 送回條。
+    const receipt = session.state.pendings.find(isApprovalPending)!.interruptId;
+    await decide(session, 'approve');
+    await until(session, settledAfter(2));
+
+    const log = await session.log();
+    const asked = log.filter((event) => event.type === 'approval/asked');
+    expect(asked).toHaveLength(1);
+    const call = log.find((event) => event.type === 'tool/call')!.data as { callId: string };
+    expect(call.callId).not.toBe('');
+    expect(asked[0]!.data).toMatchObject({ id: receipt, toolName: RECORD, callId: call.callId });
+  }, 30_000);
+
   it('C：按不允許，server 一次都沒收到，碼是 APPROVAL_REJECTED_BY_USER', async () => {
     const session = await open([callRecord, done]);
     await until(session, awaitingApproval);
