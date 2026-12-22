@@ -15,6 +15,7 @@ import { HOST_FORCED } from './cli-composition.js';
 import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
 import { freePort } from './free-port.fixture.js';
 import { DEV_ONLY_NOTICE } from './process-launcher.js';
+import { PROCESS_SHUTDOWN_TIMEOUT_MS } from './process-shutdown.js';
 import { PAIR_KILLED_ON_EXIT } from './serve-composition.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
@@ -206,10 +207,10 @@ async function gone(pid: number): Promise<boolean> {
   return true;
 }
 
-/** 等到 `url` 的埠連不上（listener 關了）。上限短於 serve 的 5 秒收尾上限。 */
-async function refused(url: string): Promise<void> {
+async function listenerClosed(url: string): Promise<void> {
   const { hostname, port } = new URL(url);
-  const deadline = Date.now() + 4_000;
+  const waitMs = PROCESS_SHUTDOWN_TIMEOUT_MS - 1_000;
+  const deadline = Date.now() + waitMs;
   for (;;) {
     const open = await new Promise<boolean>((resolve) => {
       const socket = connect(Number(port), hostname);
@@ -222,7 +223,7 @@ async function refused(url: string): Promise<void> {
       );
     });
     if (!open) return;
-    if (Date.now() > deadline) throw new Error(`4 秒內 listener 沒關：${url}`);
+    if (Date.now() > deadline) throw new Error(`${String(waitMs)} 毫秒內 listener 沒關：${url}`);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
@@ -373,11 +374,11 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     strays.push(composition, host);
     const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
     expect(pairDir).toBeDefined();
-    // 先停住組合行程：serve 收尾時寫日誌的最後一步等不到回覆，不會搶在它死掉之前收完。
+    // 先停住組合行程：serve 收尾時的日誌 flush 等不到回覆，不會搶在它死掉之前收完。
     signalPid(composition, 'SIGSTOP');
     started.child.kill('SIGTERM');
-    // listener 關了才殺：此時收尾確實開始了。橋斷 500 毫秒後葉子仍會以 70 結束，除非那之前收尾已失敗、走到收一對。
-    await refused(url);
+    // listener 關了才殺：此時收尾確實開始了。橋斷 `BRIDGE_LOST_POLL_MS` 之後葉子仍會以 70 結束，除非那之前收尾已失敗、走到收一對。
+    await listenerClosed(url);
     signalPid(composition, 'SIGKILL');
     expect(await started.exited).toBe(1);
     expect(started.log()).toContain('flush');
