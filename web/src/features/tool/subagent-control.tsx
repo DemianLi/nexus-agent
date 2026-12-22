@@ -217,10 +217,6 @@ export function SubagentStateLabel({ runId }: { readonly runId: string }) {
   );
 }
 
-/**
- * 委派卡展開後的子代理面板：頂端狀態列（跑著時的 glyph、重新讀取、只停這個子代理）、停止後工具還在收尾的那一行、子代理自己的對話與本地回聲、輸入框。
- * 沒有提供者就不畫。
- */
 export function SubagentPanel({ runId }: { readonly runId: string }) {
   const control = useContext(SubagentControlContext);
   if (control === null) return null;
@@ -234,7 +230,6 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   // 對閒著的送話受理之後、快照翻成跑著之前鎖住送出。
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState<string>();
-  // `accepted`：停止要求已受理；`overdue`：過了上限、鈕已放手。
   const [stopRequest, setStopRequest] = useState<{ accepted: boolean; overdue: boolean }>();
   const stopping = stopRequest !== undefined && !stopRequest.overdue;
   // 冷的要接回來才受理：受理前按過停的那句不會起跑，受理後不必等它翻成跑著。
@@ -261,7 +256,6 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
     return () => clearTimeout(timer);
   }, [stopping, state]);
 
-  // 叫醒：看到跑著（或收線）就完成；一直沒翻就在上限之後放手。
   useEffect(() => {
     if (!waking) return;
     if (state === 'running' || state === 'closed') {

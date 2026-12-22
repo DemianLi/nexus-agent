@@ -673,7 +673,6 @@ describe('單獨停止', () => {
     expect(hint().textContent).toBe('');
   });
 
-  /** 每按一次停留下自己的回應把手，由測試決定哪一次、何時回來。 */
   const heldInterrupts = () => {
     const releases: ((value: ControlResult) => void)[] = [];
     const { client } = fakeClient({
