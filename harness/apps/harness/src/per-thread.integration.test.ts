@@ -2001,6 +2001,133 @@ describe.skipIf(SUPERVISOR === undefined)(
       ]);
     }, 240_000);
 
+    // 切回 `langgraph` 那條退路（#2362 第 4 項）。組合模式是出貨組態；兩次啟動都明寫 `--agent-loop`，預設換了這兩支量的還是同一件事。
+    /** 用 native 起第一台，收掉它之後同一個 home 改用 `langgraph` 起第二台。 */
+    async function nativeThenLanggraph(model: FakeEndpoint, rows: string) {
+      const boot = (args: readonly string[], dir?: string) =>
+        start([], rows, undefined, [], {
+          liveBaseUrl: model.baseURL,
+          serveArgs: args,
+          composition: true,
+          ...(dir !== undefined && { dir }),
+        });
+      const first = await boot(NATIVE);
+      onTestFailed(() => console.log(first.log().slice(-20_000)));
+      return {
+        client: await clientOf(await first.loginUrl(1)),
+        restart: async (): Promise<WireClient> => {
+          first.child.kill('SIGTERM');
+          await new Promise((resolve) => first.child.once('exit', resolve));
+          const second = await boot(['--agent-loop', 'langgraph'], dirname(dirname(first.home)));
+          onTestFailed(() => console.log(second.log().slice(-20_000)));
+          return clientOf(await second.loginUrl(1));
+        },
+      };
+    }
+
+    it.skipIf(COMPOSITION === undefined)(
+      'native 跑完含工具呼叫的一輪，重啟改帶 --agent-loop langgraph：下一句帶著整輪的歷史',
+      async () => {
+        const model = await upstream(undefined, (k) =>
+          k === 0
+            ? { tools: [{ id: 'call-ls', name: 'ls', args: { path: '/' } }] }
+            : { content: `第 ${k} 次回覆` },
+        );
+        const run = await nativeThenLanggraph(model, '');
+        await turn(run.client, 'thread-switch', '暗號是座頭鯨');
+        // native 送出的最後一次：人話、要工具的回覆、工具結果。
+        const calls = model.bodies.filter(isMainCall);
+        expect(calls).toHaveLength(2);
+        const nativeRound = calls[1]!.messages.filter((message) => message.role !== 'system');
+        expect(nativeRound.map((message) => message.role)).toEqual(['user', 'assistant', 'tool']);
+
+        const client = await run.restart();
+        await turn(client, 'thread-switch', '剛才的暗號是什麼');
+        // 整輪連工具呼叫與結果逐欄相同；答覆灌回去之後 content 換成區塊陣列，比文字。
+        const restored = messagesFor(model, '剛才的暗號是什麼');
+        expect(restored.slice(0, nativeRound.length)).toEqual(nativeRound);
+        expect(
+          restored.slice(nativeRound.length).map((message) => `${message.role}:${textOf(message)}`),
+        ).toEqual(['assistant:第 1 次回覆', expect.stringContaining('剛才的暗號是什麼')]);
+      },
+      240_000,
+    );
+
+    it.skipIf(COMPOSITION === undefined)(
+      'native 停在核准詢問中途就重啟改帶 --agent-loop langgraph：詢問收掉、舊 id 答不了、下一句能說，工具沒有執行',
+      async () => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const toolCalls = (): number =>
+          fixture.requests.filter((request) => request.rpcMethods.includes('tools/call')).length;
+        const model = await upstream(undefined, (k) =>
+          k === 0
+            ? {
+                tools: [
+                  {
+                    id: 'call-note',
+                    name: 'mcp__notes__fetch_release_note',
+                    args: { topic: '核准' },
+                  },
+                ],
+              }
+            : { content: `第 ${k} 次回覆` },
+        );
+        const row = [
+          '- insert:',
+          '    - id: mcp-notes',
+          "      name: '@nexus/plugin-mcp'",
+          `      config: ${JSON.stringify({
+            serverName: 'notes',
+            approval: { default: 'ask' },
+            connection: { transport: 'http', url: fixture.url },
+          })}`,
+          '',
+        ].join('\n');
+        const run = await nativeThenLanggraph(model, row);
+        const events = await run.client.openEvents('thread-ask-switch');
+        await run.client.runStart('thread-ask-switch', '查');
+        let state = emptyConversation();
+        while (!state.pendings.some(isApprovalPending)) {
+          const next = await events.next();
+          if (next.done === true) throw new Error('下行斷了，還沒走到核准詢問');
+          state = reduceConversation(state, next.value);
+        }
+        const approval = approvalAt(state.pendings);
+        expect(toolCalls()).toBe(0);
+
+        const client = await run.restart();
+        expect(
+          await client.inputRespond('thread-ask-switch', {
+            namespace: [...approval.namespace],
+            interrupt_id: approval.interruptId,
+            response: uniformDecisions(approval, 'approve'),
+          }),
+        ).toMatchObject({ type: 'error', error: 'no_such_interrupt' });
+
+        const after = await turn(client, 'thread-ask-switch', '下一句');
+        expect(after.status).toBe('idle');
+        expect(after.pendings).toEqual([]);
+        expect(replies(after)).toEqual(['第 1 次回覆']);
+        // 掛著的那次呼叫要有配對的結果，請求才送得出去。
+        expect(messagesFor(model, '下一句')).toEqual([
+          expect.objectContaining({ role: 'user' }),
+          expect.objectContaining({
+            role: 'assistant',
+            tool_calls: [expect.objectContaining({ id: 'call-note' })],
+          }),
+          expect.objectContaining({
+            role: 'tool',
+            tool_call_id: 'call-note',
+            content: TOOL_OUTCOME_UNKNOWN_TEXT,
+          }),
+          expect.objectContaining({ role: 'user' }),
+        ]);
+        expect(toolCalls()).toBe(0);
+      },
+      240_000,
+    );
+
     it('閒置逐出後回來：監督行程照 idleEvictAfterMs 收掉對話行程，再開起新的一個，從日誌灌回', async () => {
       const model = await upstream();
       const running = await start(
