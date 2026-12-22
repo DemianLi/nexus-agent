@@ -1,8 +1,3 @@
-/**
- * `composition-root.testkit.ts` 給的根真的接著組合行程：清單上 `v2` 的列經橋掛上。只建葉子的根、不接一對的話
- * `goal` 那一列一個工具都不會登記，這裡就紅。
- */
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { compositionRoots, requireCompositionBinary } from './composition-root.testkit.js';

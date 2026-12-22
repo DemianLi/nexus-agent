@@ -2,8 +2,6 @@
  * 組合模式的根給行程內測試用：`createLeafRoot` 加一對（組合行程加宿主，`cli-composition.ts` 的 `startCliPair`），
  * 測試行程自己當葉子。接上橋之後讀清單（`{ tree: root.tree }`），`contract: 'v2'` 的列就照 CLI 組合模式那條路掛上。
  *
- * 只建 `createLeafRoot` 不接一對的話，v2 列一律推不進內核、判掉或留著沒掛，測試會假綠。
- *
  * @module
  */
 
@@ -15,11 +13,6 @@ import type { LeafTreeOptions } from './leaf-tree.js';
 
 const THREAD = 'test';
 
-/**
- * 缺組合行程時直接拋錯、不跳過：要用它的測試檔在沒有執行檔的地方要紅。
- *
- * @throws `NEXUS_COMPOSITION_BIN` 沒設。
- */
 export function requireCompositionBinary(env: NodeJS.ProcessEnv = process.env): string {
   const binary = env[COMPOSITION_BIN_ENV];
   if (binary === undefined || binary === '') {

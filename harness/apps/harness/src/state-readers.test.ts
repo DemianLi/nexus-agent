@@ -250,7 +250,7 @@ describe('量具自檢：每一種寫法都抓得到，沒讀的不算', () => {
  * TODO(#2336): 清空。
  */
 const ALLOWED: Readonly<Record<string, number>> = {
-  // 不是 LangGraph 的 state：vitest 的 `expect.getState()`，拿正在跑的測試檔路徑。語法上分不開，登記在這裡，不在要清空之列。
+  // vitest 的 `expect.getState()`（取測試檔路徑），不是 agent 的 state；掃描認 `.getState(...)` 不分接收者。
   'harness/apps/harness/src/spawner-suites.setup.ts › (模組頂層) getState()': 1,
   'harness/apps/harness/src/pre-step-middleware.ts › createPreStepMiddleware 掛鉤的 state 參數': 1,
   'harness/packages/nexus-core/src/langgraph-agent.ts › LangGraphLoopAgent getState()': 3,

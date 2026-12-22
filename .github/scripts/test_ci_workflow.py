@@ -455,7 +455,6 @@ class PerDir(unittest.TestCase):
 # 接在中間那一段某個 job 後面跑的：跟它依序，不另外佔一格。
 CHAINED = {'packed-install': 'sandbox-spawner', 'e2e-native': 'e2e-single'}
 LIGHT_ONLY = ('test-light',)
-# 先跑完、下游才開始的：跟下游不同時，峰值算人多的下游那一格。
 FEEDS = {'composition-bin': 'test-harness'}
 COMPOSITION_NEEDS = ['plan', 'composition-bin']
 
@@ -839,7 +838,7 @@ class PostMerge(unittest.TestCase):
 
 
     def test_native_loop_runs_the_native_config(self) -> None:
-        """native agent loop 的全套（#2356）只在這裡跑：四片都跑 native 的設定，不靠完整一輪；只等查耗時的那個 job（#2498）。"""
+        """native agent loop 的全套（#2356）只在這裡跑：四片都跑 native 的設定，不靠完整一輪。"""
         job = self.wf['jobs']['native-loop']
         self.assertEqual(job['needs'], ['native-durations', 'native-composition-bin'])
         self.assertEqual(job['strategy']['matrix']['shard'], [1, 2, 3, 4])
@@ -1445,8 +1444,6 @@ class TypecheckCache(unittest.TestCase):
 
 
 class CompositionBinaries(unittest.TestCase):
-    """跑整套 harness 測試的 job 要拿得到組合行程與宿主（#3030），缺了遷過的測試會紅。"""
-
     CONSUMERS = (
         (CI, 'test-harness', 'composition-bin-linux-x64', 'composition-bin'),
         (CI, 'test-light', 'composition-bin-linux-x64', 'composition-bin'),
@@ -1501,7 +1498,6 @@ class CompositionBinaries(unittest.TestCase):
                 self.assertNotEqual(run(SHARDED='true', TEST_LIGHT='success', COMPOSITION_BIN=result), 0)
 
     def test_skip_list_matches_the_spawner_step(self) -> None:
-        """整套 harness 的 job 跳過的整合測試，要剛好是 sandbox-spawner 那一步在跑的那幾支。"""
         setup = (ROOT / 'harness/apps/harness/src/spawner-suites.setup.ts').read_text(encoding='utf-8')
         block = setup[setup.index('SPAWNER_STEP_SUITES = [') : setup.index('];')]
         listed = re.findall(r"'([^']+)'", block)

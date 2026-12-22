@@ -35,7 +35,7 @@ permissions:
 #       動到 web 的 tsx、css 或顏色 token 的產生器時加跑 web 的設計護欄測試（#2757）；動到 web 的 ts、tsx 時加跑結構護欄測試（#2883）；
 #       動到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 .ts 時加跑全樹掃描守衛（#3480）；改到某支守衛另外讀的檔
 #       （見 plan_ci.py 的 HARNESS_SCAN_INPUTS）時加跑那一支（#3489）。改到 web、wire、serve 的登入與路由時（plan_ci.py 的 E2E_TRIGGER_RE），
-#       同一個 job 接著跑 e2e (single) 那一組指令（#3821）。選到的測試檔多到 plan_ci.py 的 SHARD_THRESHOLD，或選到任何 harness 測試檔（要組合行程，#3030）時，
+#       同一個 job 接著跑 e2e (single) 那一組指令（#3821）。選到的測試檔多到 plan_ci.py 的 SHARD_THRESHOLD，或選到任何 harness/apps/harness 的測試檔（要組合行程，#3030）時，
 #       測試不在 plan 裡跑，交給 test-light 分兩片平行跑（#3821），先由 composition-bin 編好組合行程與宿主。動到打包讀的檔時（plan 的 pack），另外跑 sandbox-spawner 與 packed-install。
 #   - 全跑：develop → main 的 PR、main 的 push、post-merge.yml 的完整一輪，以及動到 `.github/workflows|scripts|actions` 的功能 PR
 #     （改壞了 CI 自己，合併前只有全跑驗得出來）。排隊合併的完整一輪（#4101）由 post-merge.yml 帶 `full: true` 呼叫這支，
@@ -51,7 +51,7 @@ permissions:
 #         ├─ test-web ─────────┼─► gate
 #         ├─ composition-bin ──┤   編組合行程與宿主上傳（#3030），下面兩個下載
 #         │  ├ test-harness ───┤   四片
-#         │  └ test-light ─────┤   只在輕的模式、選到的測試多或選到 harness 測試時：兩片（#3821）
+#         │  └ test-light ─────┤   只在輕的模式、選到的測試多或含 harness/apps/harness 時：兩片（#3821）
 #         ├─ node-compat ──────┤   Node 下限 22.19 與下一版 26 各跑一輪相容冒煙，依序跑（#1546）
 #         ├─ sandbox-spawner ──┤   Rust 的沙箱 spawner（#1946）。不看模式，看 plan 的 rust：輕的模式也會跑
 #         │  └ packed-install ─┤   接在 spawner 後面：打成 tarball（帶 spawner 的 bundle）、在 repo 外解開、用純 node 起 single 與 per-thread（#1502 刀 2＋3、#2657）
@@ -67,7 +67,7 @@ permissions:
 # 排隊的完整一輪由 post-merge.yml 呼叫，它另有 native agent loop 4 片（前面接自己的 native-composition-bin，不同時），跟這一段同時跑；排隊合併（queue.yml）自己那一個 job
 # 在旁邊等這一輪跑完，也佔一格。
 # 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate（rust 為 true 時中間多一個 sandbox-spawner，pack 為 true 時再接 packed-install），依序跑，同時只有 1 個；
-# 選到的測試多或含 harness 時 plan 之後是 composition-bin 接 test-light 兩片（rust 也為 true 時再加 sandbox-spawner，三個）。
+# 選到的測試多或含 harness/apps/harness 時 plan 之後是 composition-bin 接 test-light 兩片（rust 也為 true 時再加 sandbox-spawner，三個）。
 # 算式取一張分片的功能 PR：排隊 1 ＋ 完整一輪 13 ＋ native 4 ＋ 功能 PR 2 ＝ 20，在 20 之內。
 # 第二張功能 PR、兩張都分片（或分片又動到 spawner），以及合併後 develop-cache.yml 的那一個 job，超出時排隊等空位，不會失敗，只是那一輪慢。
 # 這兩個算式由 .github/scripts/test_ci_workflow.py 釘住：ci.yml 加 job、加矩陣格、native agent loop 加片，或 post-merge.yml、queue.yml
@@ -222,7 +222,7 @@ jobs:
             pnpm run build:lib && .github/scripts/per_dir.sh "$L/lint.tsv" eslint --no-warn-ignored
           }
           tests() {
-            [ "$SHARDED" = "true" ] && { echo "選到的測試檔多，分片交給 test-light"; return 0; }
+            [ "$SHARDED" = "true" ] && { echo "測試分片交給 test-light"; return 0; }
             [ -s "$L/tests.tsv" ] || { echo "沒有要跑的測試檔"; return 0; }
             .github/scripts/per_dir.sh "$L/tests.tsv" vitest run
           }
@@ -474,7 +474,6 @@ jobs:
       - name: Test
         run: pnpm --filter @nexus/web --fail-if-no-match run test
 
-  # harness 的行程內測試要真的組合行程與宿主（#3030）：編一次上傳，test-harness 與 test-light 下載。只編不測，Rust 的 lint 與測試由 sandbox-spawner 負責。
   composition-bin:
     name: composition-bin
     needs: plan
@@ -968,7 +967,6 @@ jobs:
             fail "plan 輸出的 sharded 是 '$SHARDED'，無法判斷 test-light 該不該跑。"
           fi
 
-          # composition-bin 給 test-harness（全跑且要掃）與 test-light（分片）用。
           if { [ "$MODE" = "full" ] && [ "$TS" = "true" ]; } || [ "$SHARDED" = "true" ]; then
             [ "$COMPOSITION_BIN" = "success" ] || fail "composition-bin 的結果是 '$COMPOSITION_BIN'，需要 success。"
           else

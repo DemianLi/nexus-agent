@@ -513,10 +513,9 @@ def light_scope(changed: list[str], root: Path = ROOT) -> dict:
 
 
 # 選到的檔數是兩極的（近 30 天要跑測試的 485 張 PR，248 張到 200 個，其中 227 張在 400 以上；150～199 個的只有 5 張）；
-# 200 個 harness 測試依序跑約 5 分鐘。這個門檻只管非 harness 的選取：選到 harness 就分片（見 NEEDS_COMPOSITION_DIR）。
+# 200 個 harness 測試依序跑約 5 分鐘。
 SHARD_THRESHOLD = 200
 SHARD_COUNT = 2
-# 這個目錄的行程內測試要真的組合行程（#3030），只有 test-light 與 test-harness 下載得到，所以選到它就分片、不看檔數。
 NEEDS_COMPOSITION_DIR = 'harness/apps/harness'
 
 

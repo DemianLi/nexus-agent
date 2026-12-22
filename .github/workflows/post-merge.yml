@@ -66,7 +66,7 @@ jobs:
           restore-keys: native-durations-4-
           lookup-only: true
 
-  # native-loop 的 harness 測試要的組合行程與宿主（#3030）。自己編一份、不等 full 那一輪的 composition-bin：等它的話 native 要排在整輪後面。
+  # 自己編一份、不等 full 那一輪的 composition-bin：等它的話 native 要排在整輪後面。
   native-composition-bin:
     name: native agent loop 的組合行程
     runs-on: ubuntu-latest

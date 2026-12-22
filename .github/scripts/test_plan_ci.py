@@ -366,7 +366,6 @@ class SplitTestsTest(unittest.TestCase):
         self.assertEqual(len(plan_ci.split_tests(other)), plan_ci.SHARD_COUNT)
 
     def test_harness_tests_are_sharded_however_few(self) -> None:
-        """harness 的行程內測試要組合行程，只有 test-light 下載得到。"""
         shards = plan_ci.split_tests({plan_ci.NEEDS_COMPOSITION_DIR: ['src/a.test.ts']})
         self.assertEqual(shards, [{plan_ci.NEEDS_COMPOSITION_DIR: ['src/a.test.ts']}, {}])
 
