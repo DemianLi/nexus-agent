@@ -1070,7 +1070,6 @@ fn a_leftover_still_applying_is_waited_for_when_the_row_of_its_name_is_not_activ
     let (first, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
     assert_eq!(first, Some(Ok(Value::Null)), "{}", rig.stderr_text());
 
-    // 被退回的那一次換了 `greeted` 的 manifest（不依賴任何服務），候選停在 `apply`。
     let id = leaf.send_call(
         METHOD_TREE,
         json!({ "rows": [provider, row("greeted", json!({})), row("bad", json!({}))] }),
@@ -1109,7 +1108,6 @@ fn a_leftover_still_applying_is_waited_for_when_the_row_of_its_name_is_not_activ
     assert!(matches!(failed, Some(Err(_))), "{failed:?}");
     let leftover = leftover.unwrap();
 
-    // 拿掉提供者：`greeted` 的正式列缺依賴。
     let id = leaf.send_call(METHOD_TREE, json!({ "rows": [kept] }));
     let (early, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
     assert_eq!(early, None, "候選還掛著就回了");
