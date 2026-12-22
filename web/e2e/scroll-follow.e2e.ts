@@ -104,27 +104,42 @@ function focusedLabel(page: Page): Promise<string> {
 }
 
 // 負載下自動貼底跟不上時，貼底中的離底也會超過 300；鈕只在停止貼底後亮起，兩個一起看。
-async function leftBottom(page: Page): Promise<{ active: string | null; far: boolean }> {
-  const button = page.getByRole('button', { name: '捲到最新的訊息' });
-  const dist = await distanceFromBottom(page);
-  return { active: await button.getAttribute('data-active'), far: dist > 300 };
+async function leftBottom(
+  page: Page,
+): Promise<{ active: string | null; far: boolean; at: number }> {
+  const button = await page.getByRole('button', { name: '捲到最新的訊息' }).elementHandle();
+  return page.locator(VIEWPORT).evaluate(
+    (el, follow) => ({
+      active: follow!.getAttribute('data-active'),
+      far: el.scrollHeight - el.clientHeight - el.scrollTop > 300,
+      at: el.scrollTop,
+    }),
+    button,
+  );
 }
 
 async function expectStaysUp(page: Page): Promise<void> {
+  let at = 0;
   await expect
-    .poll(() => leftBottom(page), SCROLL_SETTLE_TIMEOUT)
+    .poll(async () => {
+      const { active, far, at: now } = await leftBottom(page);
+      at = now;
+      return { active, far };
+    }, SCROLL_SETTLE_TIMEOUT)
     .toEqual({ active: 'true', far: true });
-  // 負載下使用者自己的捲動（滾輪、拖曳、聚焦）會比停止貼底晚落地：隔 300ms 讀兩次一樣才記。
-  let at = await top(page);
+  // 使用者自己的捲動會比停止貼底晚落地，只會往上；往下移就是又被拉回去。
+  let pushedDown = 0;
   await expect
     .poll(async () => {
       await page.waitForTimeout(300);
       const now = await top(page);
+      pushedDown = Math.max(pushedDown, now - at);
       const still = now === at;
       at = now;
       return still;
     }, SCROLL_SETTLE_TIMEOUT)
     .toBe(true);
+  expect(pushedDown, '停止貼底之後又往下捲').toBe(0);
   const before = await height(page);
   await page.waitForTimeout(1500);
   expect(await height(page)).toBeGreaterThan(before);
