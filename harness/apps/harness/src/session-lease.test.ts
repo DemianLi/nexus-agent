@@ -6,7 +6,7 @@
  * （平台拿不到、各種 errno、放鎖失敗）與需要鎖 fd 副本的那條。
  */
 
-import { readdir } from 'node:fs/promises';
+import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -20,9 +20,10 @@ import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 import { handOverSessionWriter, openJsonlSessionStore } from './jsonl-session-store.js';
 import { spawnerFlock } from './kernel-file-lock.js';
 import { rewriteSessionHeader } from './session-files.fixture.js';
+import { createSessionLogBudget } from './session-log-budget.js';
 import { acquireSessionLease, SessionWriteLease } from './session-lease.js';
 import type { TryLock } from './session-lease.js';
-import { lockWithFdCopy, perlFlock } from './test-flock.fixture.js';
+import { failFirstUnlock, lockWithFdCopy, perlFlock } from './test-flock.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
@@ -148,6 +149,22 @@ describe('放鎖失敗', () => {
     await expect(handOverSessionWriter(resumed.stored)).rejects.toThrow('unlock boom');
     await expect(resumed.stored.append([event(1)])).rejects.toThrow('已經交出去');
     await resumed.stored.close();
+  });
+
+  it('續接放舊路徑的鎖失敗：這次拒絕、不留把手與額度，同一條馬上接得回來', async () => {
+    await written();
+    const names = await readdir(dir, { recursive: true });
+    await rm(join(dir, names.find((name) => name.endsWith('.header.json')) as string));
+    const log = join(dir, names.find((name) => name.endsWith('.jsonl')) as string);
+    // 額度只夠一份：第一次的沒還，第二次就佔不到。
+    const store = openJsonlSessionStore({
+      directory: dir,
+      lock: failFirstUnlock(perlFlock(spawnerFlock)),
+      logBudget: createSessionLogBudget((await stat(log)).size * 1.5),
+    });
+    await expect(store.resume('cli')).rejects.toThrow('unlock boom');
+    const again = await store.resume('cli');
+    await again.stored.close();
   });
 
   it('會話把手的 close 把放鎖的錯報出來', async () => {

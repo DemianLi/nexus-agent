@@ -62,3 +62,16 @@ export function lockWithFdCopy(lock: TryLock): {
     },
   };
 }
+
+/** 第一次放鎖失敗（不送 `LOCK_UN`，關 fd 才放），之後照 `lock` 原本的做。 */
+export function failFirstUnlock(lock: TryLock): TryLock {
+  let failed = false;
+  return async (fd) => {
+    const unlock = await lock(fd);
+    return async (held) => {
+      if (failed) return unlock(held);
+      failed = true;
+      throw Object.assign(new Error('unlock boom'), { code: 'EIO' });
+    };
+  };
+}

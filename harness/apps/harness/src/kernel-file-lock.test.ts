@@ -55,6 +55,19 @@ describe('放鎖與關檔都失敗', () => {
 });
 
 describe('spawnerFlock', () => {
+  it('放鎖的 helper 起不來：release 拋那個錯，fd 照關', async () => {
+    const start = ((_binary: string, args: readonly string[]) => {
+      if (args[0] === '--funlock') return spawnFails('EAGAIN')('', []);
+      const child = new EventEmitter();
+      queueMicrotask(() => child.emit('close', 0, null));
+      return child;
+    }) as unknown as typeof spawn;
+    const outcome = await lockFileExclusive(lockFile(), spawnerFlock('helper', start));
+    if (!('held' in outcome)) throw new Error('沒拿到鎖');
+    await expect(outcome.release()).rejects.toMatchObject({ code: 'ERR_FLOCK_SPAWN' });
+    expect(outcome.held.fd).toBe(-1);
+  });
+
   it('結束碼 0：拿到，把手留著', async () => {
     const outcome = await lockFileExclusive(lockFile(), spawnerFlock(await helper('exit 0')));
     if (!('held' in outcome)) throw new Error('沒拿到鎖');

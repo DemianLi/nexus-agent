@@ -511,6 +511,8 @@ export interface SessionHandOver {
  * 把一個還沒寫過的把手的寫入交給別的行程：續接的先截掉撕裂的尾巴，然後放掉寫租約。把手仍佔著位元組額度與這個 id，
  * 照舊要 `close()`；之後不能再 `append`／`flush`。
  *
+ * 放租約丟錯時這一次 reject，把手照樣算交出去了；再叫一次回同一份，不碰檔案。
+ *
  * @throws `TypeError` 這個把手不是這個後端的。
  */
 export function handOverSessionWriter(stored: StoredSession): Promise<SessionHandOver> {
@@ -606,7 +608,8 @@ class JsonlStoredSession implements StoredSession {
   #publish: PublishProgress = {};
   /** 這個把手講過日誌長過額度了沒（{@link #warnIfOverBudget}）。 */
   #overBudgetWarned = false;
-  #handedOver = false;
+  /** 交出去的那一份；有了它就不再寫、也不再截。 */
+  #handedOver: SessionHandOver | undefined;
 
   /**
    * @param directory - 後端的目錄（CLI 的 run 目錄，或 serve 的專案目錄）。
@@ -666,16 +669,14 @@ class JsonlStoredSession implements StoredSession {
     this.#assertOpen();
     return this.#enqueue(async () => {
       if (this.#opened) throw new Error(`會話 "${this.#header.id}" 已經由這個行程寫過，不能交出去`);
+      // 上一次放租約那一步丟錯，手上已經沒有租約：回同一份，別的寫入者這段時間寫的由接手方核顆數擋下。
+      if (this.#handedOver !== undefined) return this.#handedOver;
       const id = this.#header.id;
       if (this.#resume === undefined) this.#context.coldLogs.delete(id);
       else await this.#prepareResumed(this.#resume);
-      const lease = this.#lease;
-      this.#lease = undefined;
-      this.#handedOver = true;
-      await lease?.release();
       const { isSeeded, parentSession } = this.#header;
       const forkedFrom = isSeeded === true ? parentSession : undefined;
-      return {
+      const handOver: SessionHandOver = {
         open: {
           id,
           root: dirname(this.#directory),
@@ -697,6 +698,11 @@ class JsonlStoredSession implements StoredSession {
           this.#warnIfOverBudget(logBytes);
         },
       };
+      this.#handedOver = handOver;
+      const lease = this.#lease;
+      this.#lease = undefined;
+      await lease?.release();
+      return handOver;
     });
   }
 
@@ -836,7 +842,8 @@ class JsonlStoredSession implements StoredSession {
    * 呼叫端已經串行（{@link #enqueue}），所以不會同時進來兩次；失敗了下一次重來——協調器靠的正是「失敗保留、下次再送」。
    */
   async #materialize(first: readonly SessionEvent[]): Promise<LogFileHandle> {
-    if (this.#handedOver) throw new Error(`會話 "${this.#header.id}" 的寫入已經交出去了`);
+    if (this.#handedOver !== undefined)
+      throw new Error(`會話 "${this.#header.id}" 的寫入已經交出去了`);
     if (this.#handle !== undefined) return this.#handle;
     if (!this.#opened) {
       if (this.#resume === undefined) await this.#publishFresh(first);
@@ -2281,18 +2288,18 @@ async function resumeLocked(
     const site = await locateSession(directory, id, fs);
     if (site === undefined) throw notFoundIn(directory, id);
     if (legacyLock || !touchesLegacyPath(site)) {
-      resumed = await resumeSite(directory, id, site, context, sessionLease, (held) => {
+      const opened = await resumeSite(directory, id, site, context, sessionLease, (held) => {
         reservation = held;
       });
+      // 舊路徑的鎖到這裡就用完了。放它丟錯就不交把手，走下面的失敗路徑把租約與額度收掉。
+      await legacyLease?.release();
+      resumed = opened;
     }
   } catch (error: unknown) {
     failure = { error };
   }
-  if (resumed !== undefined) {
-    // 把手握著 `session.lock` 與額度；舊路徑的鎖到這裡就用完了。
-    await legacyLease?.release();
-    return resumed;
-  }
+  // 把手握著 `session.lock` 與額度。
+  if (resumed !== undefined) return resumed;
   const failures: unknown[] = [];
   reservation?.release();
   if (createdDirectory && sessionLease !== undefined) {

@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { HOME_LOCK_FILE_NAME, HomeInUseError } from './home-lock.js';
+import { spawnerFlock } from './kernel-file-lock.js';
 import type { TryLock } from './kernel-file-lock.js';
 import { changePlugin } from './plugin-change.js';
 import { PLUGIN_JOURNAL_FILE_NAME } from './plugin-journal.js';
@@ -31,6 +32,7 @@ import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { findSession, sessionEvents } from './session-files.fixture.js';
+import { failFirstUnlock, perlFlock } from './test-flock.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { THREAD_ORGANIZATION_FILE } from './thread-organization.js';
 import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
@@ -299,6 +301,19 @@ describe('一次性的 CLI 與 plugin-change 不被 serve 的鎖擋', () => {
       await start(env);
       const result = await changePlugin({ op: 'disable', id: 'todo' }, { env });
       expect(result).toMatchObject({ outcome: 'recorded' });
+    },
+  );
+});
+
+describe('收尾時放鎖失敗', () => {
+  it(
+    'close 把放鎖的錯拋出來，同一個 home 之後起得來',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { env } = newHome();
+      const server = await start(env, { homeLock: failFirstUnlock(perlFlock(spawnerFlock)) });
+      await expect(server.close()).rejects.toThrow('unlock boom');
+      await start(env);
     },
   );
 });

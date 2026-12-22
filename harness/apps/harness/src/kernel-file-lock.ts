@@ -55,7 +55,10 @@ export interface LockUnavailable {
 
 export interface LockHeld {
   readonly held: FileHandle;
-  /** 先放鎖、再關 `held`。放鎖失敗也關；一步失敗拋那個錯，兩步都失敗拋 `AggregateError`。 */
+  /**
+   * 先放鎖、再關 `held`。放鎖失敗也關；一步失敗拋那個錯，兩步都失敗拋 `AggregateError`。
+   * resolve 或 reject 之後這把鎖都不算握著了。
+   */
   readonly release: () => Promise<void>;
 }
 
