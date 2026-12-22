@@ -48,11 +48,16 @@ function finishedIn(value: unknown): Finished[] {
   return Object.values(record).flatMap(finishedIn);
 }
 
-/** @returns 即時與重新載入各自看到的卡片文字。 */
+/** @returns 即時與重新載入各自看到的卡片文字，以及暫存那一側的警告。 */
 async function run(
   calls: readonly ScriptedToolCall[],
   spill?: { readonly stashRoot: string; readonly maxInlineTokens: number },
-): Promise<{ readonly live: (string | undefined)[]; readonly reloaded: (string | undefined)[] }> {
+): Promise<{
+  readonly live: (string | undefined)[];
+  readonly reloaded: (string | undefined)[];
+  readonly warnings: readonly string[];
+}> {
+  const warnings: string[] = [];
   const model = new ScriptedChatModel({
     turns: [{ content: '', toolCalls: calls }, { content: '收工。' }],
   });
@@ -61,7 +66,11 @@ async function run(
     checkpointer: new PrunedMemorySaver(),
     ...(spill !== undefined && {
       spillPolicy: { maxInlineTokens: spill.maxInlineTokens },
-      toolResultStash: { rootDir: spill.stashRoot, session: 'tool-card-text' },
+      toolResultStash: {
+        rootDir: spill.stashRoot,
+        session: 'tool-card-text',
+        warn: (message: string) => warnings.push(message),
+      },
     }),
     plugins: [
       ...(await mcpRows({
@@ -94,7 +103,7 @@ async function run(
       }
     }
     const page = await client.threadHistory(thread);
-    return { live: cardTexts(live), reloaded: cardTexts(finishedIn(page)) };
+    return { live: cardTexts(live), reloaded: cardTexts(finishedIn(page)), warnings };
   } finally {
     void handler.close();
     await built.dispose();
@@ -129,11 +138,12 @@ describe('MCP 結果的文字到得了工具卡（#2174）', () => {
   it('多塊結果外溢之後，前綴後面仍是空一行', async () => {
     const stashRoot = await mkdtemp(join(tmpdir(), 'nexus-tool-card-text-'));
     try {
-      const { live, reloaded } = await run([call('two_texts', { kb: 64 })], {
+      const { live, reloaded, warnings } = await run([call('two_texts', { kb: 64 })], {
         stashRoot,
         maxInlineTokens: 400,
       });
-      expect(live[0]?.length).toBeLessThan(64 * 1024);
+      // 沒換成預覽時，警告講得出是存檔失敗還是算預覽逾時。
+      expect(live[0]?.length, warnings.join('\n')).toBeLessThan(64 * 1024);
       expect(live[0]?.startsWith(PREFIX)).toBe(true);
       expect(reloaded).toEqual(live);
     } finally {

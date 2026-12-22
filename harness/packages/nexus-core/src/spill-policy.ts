@@ -106,7 +106,7 @@ export interface SpillPolicyOptions {
   readonly store: SpillStore;
   /** 保留原結果時講一聲。缺席就不講。 */
   readonly warn?: (message: string) => void;
-  /** 算預覽最多花多久（毫秒），超過就保留原結果。預設 3000；測試用它逼出那條路。 */
+  /** 算預覽最多花多久（毫秒，不含存檔），超過就保留原結果。預設 3000；測試用它逼出那條路。 */
   readonly timeBudgetMs?: number;
 }
 
@@ -195,6 +195,8 @@ function retain(text: string, budget: number, density: number, deadline: Deadlin
 /**
  * 一場外溢最多花多久算預覽。o200k 對某些病態內容（幾十萬字元的空白、代理對）是平方級的慢（見 `token-estimate.ts` 的
  * `MAX_RUN`），這一層在工具呼叫的路徑上，不能讓一則怪結果把整輪卡住：超過就拋，呼叫端照 dsh 保留原結果。
+ *
+ * 只管算的時間，等存檔的那一段不算：存得慢而放棄預覽，過大的原文就整份進模型的上下文（#4265）。
  */
 const DEFAULT_TIME_BUDGET_MS = 3_000;
 
@@ -202,12 +204,19 @@ const DEFAULT_TIME_BUDGET_MS = 3_000;
 const SAMPLE_CHARS = 20_000;
 
 class Deadline {
-  readonly #until: number;
+  #until: number;
   constructor(budgetMs: number) {
     this.#until = performance.now() + budgetMs;
   }
   check(): void {
     if (performance.now() > this.#until) throw new Error('算預覽花太久');
+  }
+  /** 等 `work` 的時間不計進預算。 */
+  async excluding<T>(work: () => Promise<T>): Promise<T> {
+    const started = performance.now();
+    const value = await work();
+    this.#until += performance.now() - started;
+    return value;
   }
 }
 
@@ -241,7 +250,7 @@ async function spill(
   const { tokens, density } = measure(text);
   if (tokens <= max) return undefined;
   deadline.check();
-  const ref = await options.store.saveText(request);
+  const ref = await deadline.excluding(() => options.store.saveText(request));
   const totalBytes = Buffer.byteLength(text, 'utf8');
   const worstNotice = formatSpillNotice(totalBytes, ref);
   const reserved = estimateTextTokens(GAP + worstNotice);
