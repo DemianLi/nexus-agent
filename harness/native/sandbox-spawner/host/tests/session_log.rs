@@ -355,6 +355,8 @@ fn the_header_line_is_checked_before_anything_is_written() {
 }
 
 const CLOSERS: &str = include_str!("../../session-log-closers-vectors.json");
+const CLOSERS_TABLE: &str = include_str!("../../session-log-closers-table.json");
+const SPEC: &str = include_str!("../../session-log-spec.json");
 
 #[test]
 fn closers_match_the_shared_vectors_byte_for_byte() {
@@ -376,12 +378,43 @@ fn closers_match_the_shared_vectors_byte_for_byte() {
 }
 
 #[test]
+fn closers_match_the_generated_table() {
+    let spec: Value = serde_json::from_str(SPEC).unwrap();
+    let text = |key: &str| spec["closers"][key]["text"].as_str().unwrap();
+    let table: Value = serde_json::from_str(CLOSERS_TABLE).unwrap();
+    let mut wrong = Vec::new();
+    for case in table["cases"].as_array().unwrap() {
+        let body = case["body"].as_str().unwrap().as_bytes();
+        let accepted = scan_body(body, 2).unwrap().valid_bytes as usize;
+        let got = interrupted_turn_closers(&body[..accepted])
+            .map(|out| String::from_utf8(out).unwrap())
+            .map_err(|refused| refused.why);
+        let same = match (case["refuses"].as_str(), case["closers"].as_str()) {
+            (Some(why), _) => got == Err(why),
+            (None, Some(expected)) => {
+                let expected = expected
+                    .replace("@U", text("outcomeUnknown"))
+                    .replace("@N", text("notStarted"));
+                got == Ok(expected)
+            }
+            (None, None) => got.is_err(),
+        };
+        if !same {
+            wrong.push(format!("{}: {got:?}", case["name"].as_str().unwrap()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
 fn closers_refuse_what_they_cannot_reproduce() {
     let cases = [
         ("tool/call 沒有 callId", r#""type":"tool/call","data":{}"#.to_owned(), 1, "tool/call 沒有 callId"),
         ("tool/call 的 data 不是物件", r#""type":"tool/call","data":1"#.to_owned(), 1, "data 不是物件"),
         ("tool/result 沒有 data", r#""type":"tool/result""#.to_owned(), 1, "data 不是物件"),
         ("待結呼叫沒有工具名", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":"a"}]}}}"#.to_owned(), 1, "待結的呼叫沒有工具名"),
+        ("本文有一行不是 JSON", "?".to_owned(), 1, "不是 JSON"),
+        ("time 是字串", r#""type":"turn/end","time":"1","data":{}"#.to_owned(), 1, "沒有 time"),
         ("tool_calls 裡有 null", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[null]}}}"#.to_owned(), 1, "tool_calls 裡有 null"),
         ("內容區塊裡有 null", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"contentBlocks":[null]}}}"#.to_owned(), 1, "內容區塊裡有 null"),
         ("message 沒有 data", r#""type":"assistant/message","data":{"message":{"type":"ai"}}"#.to_owned(), 1, "message 沒有 data"),

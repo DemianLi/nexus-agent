@@ -21,6 +21,7 @@ import {
   renderClosersVectors,
   type ClosersVectors,
 } from './session-log-closers-vectors.js';
+import { CLOSERS_TABLE_PATH, renderClosersTable } from './session-log-closers-table.js';
 import { renderSessionLogSpec, SESSION_LOG_SPEC_PATH } from './session-log-spec.js';
 
 const root = repositoryRoot();
@@ -44,5 +45,9 @@ const vectorsPath = join(root, CLOSERS_VECTORS_PATH);
 writeFileSync(
   vectorsPath,
   renderClosersVectors(JSON.parse(readFileSync(vectorsPath, 'utf8')) as ClosersVectors),
+);
+writeFileSync(
+  join(root, CLOSERS_TABLE_PATH),
+  renderClosersTable(events.map((event) => event.name)),
 );
 console.log(`gen-known-event-types：寫入 ${KNOWN_EVENT_TYPES_PATH}（${events.length} 種事件）。`);
