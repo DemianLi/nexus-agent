@@ -88,7 +88,6 @@ export class FrontDownlinks {
     const reader = source.getReader();
     const frames = frameCutter();
     let finished = false;
-    let downSeen = false;
     let stopWaiting: (() => void) | undefined;
     let controller!: ReadableStreamDefaultController<Uint8Array>;
 
@@ -102,15 +101,14 @@ export class FrontDownlinks {
 
     const entry: Downlink = {
       down: (cause) => {
-        downSeen = true;
-        if (finished || cause === undefined) {
+        if (cause === undefined) {
           stopWaiting?.();
           return;
         }
         const event: ProcessDownEvent = {
           type: 'event',
           method: PROCESS_DOWN_METHOD,
-          params: { namespace: [], timestamp: Date.now(), data: { cause } },
+          params: { namespace: [], data: { cause } },
         };
         finish();
         // 要用 `close`：`error` 會把佇列裡還沒送出的框一起丟掉。
@@ -122,7 +120,7 @@ export class FrontDownlinks {
     };
 
     const awaitDown = (): Promise<void> => {
-      if (downSeen || this.#closed || signal.aborted || this.#socketOf(threadId) !== socket) {
+      if (this.#closed || signal.aborted || this.#socketOf(threadId) !== socket) {
         return Promise.resolve();
       }
       return new Promise<void>((resolve) => {

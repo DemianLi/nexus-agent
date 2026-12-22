@@ -9,8 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { decodeSseStream, THREAD_DEATH_CAUSES, type Event } from '@nexus/wire';
+import { decodeSseStream, THREAD_DEATH_CAUSES, WIRE_MUX_PATH, type Event } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
 
 import type { StreamRecord } from './embed/audit.js';
 import { FrontDownlinks } from './front-downlinks.js';
@@ -211,12 +212,11 @@ describe('對話行程死掉時的下行', () => {
     await line.done;
     expect(line.failure()).toBeUndefined();
     expect(methods(line.events)).toEqual(['lifecycle', 'process/down']);
-    expect(line.events[1]).toMatchObject({
+    expect(line.events[1]).toEqual({
       type: 'event',
+      method: 'process/down',
       params: { namespace: [], data: { cause: 'memory' } },
     });
-    expect(line.events[1]).not.toHaveProperty('seq');
-    expect(line.events[1]).not.toHaveProperty('event_id');
   });
 
   it.each(THREAD_DEATH_CAUSES)(
@@ -348,20 +348,55 @@ describe('對話行程死掉時的下行', () => {
     expect(line.events).toEqual([]);
   });
 
-  it('客戶端不讀：`down` 當下就放掉上游，卡住的那條線由心跳淘汰收掉', async () => {
+  it('客戶端斷線時上游還開著：扣不住，馬上收掉', async () => {
+    const upstream = await conversation();
+    const { handler } = front(() => upstream.socket);
+    const gone = new AbortController();
+    const line = follow(await open(handler, 't1', { signal: gone.signal }));
+    await expect.poll(() => upstream.responses.length).toBe(1);
+    gone.abort();
+    await line.done;
+    expect(line.events).toEqual([]);
+  });
+
+  it('前台停機之後上游才結束：不扣', async () => {
+    const upstream = await conversation();
+    const { handler } = front(() => upstream.socket);
+    const line = follow(await open(handler));
+    await expect.poll(() => upstream.responses.length).toBe(1);
+    await handler.close();
+    upstream.responses[0]!.end();
+    await line.done;
+    expect(line.events).toEqual([]);
+  });
+
+  it('等不到 `down` 的乾淨結束：沒寫完的尾巴照樣交出去', async () => {
+    const upstream = await conversation();
+    const { handler } = front(() => upstream.socket, { waitMs: 100 });
+    const response = await open(handler);
+    await expect.poll(() => upstream.responses.length).toBe(1);
+    upstream.responses[0]!.end(FIRST.slice(0, 40));
+    expect(await response.text()).toBe(`: connected\n\n${FIRST.slice(0, 40)}`);
+  });
+
+  /** 開一條真的 HTTP 下行、拿到回應就不讀，對話行程灌到寫不出去。 */
+  async function stuckClient(heartbeatIntervalMs: number) {
     const upstream = await conversation();
     const { handler, down } = front(() => upstream.socket);
     const disconnects: string[] = [];
     const server = await startWireServer({
       handler,
       port: 0,
-      heartbeatIntervalMs: 100,
+      heartbeatIntervalMs,
       warnDisconnect: (message) => disconnects.push(message),
     });
-    cleanups.push(() => server.close());
     const client = httpRequest(`${server.url}/threads/t1/stream`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
+    });
+    cleanups.push(async () => {
+      client.destroy();
+      await server.close();
     });
     client.on('error', () => undefined);
     client.on('response', (response) => {
@@ -369,17 +404,65 @@ describe('對話行程死掉時的下行', () => {
       response.pause();
     });
     client.end('{}');
-    cleanups.push(() => {
-      client.destroy();
-    });
     await expect.poll(() => upstream.responses.length).toBe(1);
     const big = `event: x\ndata: "${'x'.repeat(64 * 1024)}"\n\n`;
     for (let sent = 0; sent < 256; sent += 1) upstream.responses[0]!.write(big);
     await pause(20);
+    return { upstream, down, disconnects };
+  }
+
+  it('客戶端不讀：`down` 當下就放掉上游，不等客戶端', async () => {
+    // 心跳拉到很長：這段時間裡能收掉上游的只有 `down`。
+    const { upstream, down, disconnects } = await stuckClient(600_000);
+    expect(upstream.closed).toEqual([]);
+    down('t1', 'memory');
+    await expect.poll(() => upstream.closed.length, { timeout: 2_000 }).toBe(1);
+    expect(disconnects).toEqual([]);
+  });
+
+  it('客戶端不讀：卡住的那條線由心跳淘汰收掉', async () => {
+    const { down, disconnects } = await stuckClient(100);
+    down('t1', 'memory');
+    await expect.poll(() => disconnects.length, { timeout: 5_000 }).toBeGreaterThan(0);
+  });
+
+  it('WebSocket mux 的客戶端用光額度：上游照樣當下放掉；給了額度先收到框、再收到 end', async () => {
+    const upstream = await conversation();
+    const { handler, down } = front(() => upstream.socket);
+    const server = await startWireServer({
+      handler,
+      port: 0,
+      mux: handler,
+      muxLimits: { windowChars: 1 },
+    });
+    const socket = new WebSocket(`${server.url.replace('http:', 'ws:')}${WIRE_MUX_PATH}`, {
+      headers: { origin: server.url },
+    });
+    cleanups.push(async () => {
+      socket.terminate();
+      await server.close();
+    });
+    const messages: { t: string; text?: string }[] = [];
+    socket.on('message', (raw) => messages.push(JSON.parse(String(raw)) as { t: string }));
+    await new Promise((resolve) => socket.once('open', resolve));
+    socket.send(
+      JSON.stringify({
+        t: 'open',
+        id: 'a',
+        method: 'POST',
+        path: '/threads/t1/stream',
+        body: '{}',
+      }),
+    );
+    // 第一塊就把額度用完。
+    await expect.poll(() => messages.map(({ t }) => t)).toEqual(['head', 'data']);
 
     down('t1', 'memory');
     await expect.poll(() => upstream.closed.length, { timeout: 2_000 }).toBe(1);
-    await expect.poll(() => disconnects.length, { timeout: 5_000 }).toBeGreaterThan(0);
+    expect(messages).toHaveLength(2);
+    socket.send(JSON.stringify({ t: 'credit', id: 'a', chars: 10_000 }));
+    await expect.poll(() => messages.map(({ t }) => t)).toEqual(['head', 'data', 'data', 'end']);
+    expect(messages[2]!.text).toContain('event: process/down');
   });
 });
 

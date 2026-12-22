@@ -12,7 +12,7 @@ const down = (cause: string): Event =>
   ({
     type: 'event',
     method: PROCESS_DOWN_METHOD,
-    params: { namespace: [], timestamp: 1, data: { cause } },
+    params: { namespace: [], data: { cause } },
   }) as Event;
 
 const running: Event = {
