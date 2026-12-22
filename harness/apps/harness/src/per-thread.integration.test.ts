@@ -2001,6 +2001,38 @@ describe.skipIf(SUPERVISOR === undefined)(
       ]);
     }, 240_000);
 
+    /** 邊讀下行邊記：`model_request:<uuid>` 的 uuid 版本（認不得的整段照記，斷言就紅）與每一顆的 `method`。 */
+    function tap(events: Parameters<typeof foldTurn>[0]) {
+      // 版本認得出 loop：`native` 的號是 `randomUUID`（v4），LangGraph 的 task id 是 `uuid5`。
+      const loops = new Set<string>();
+      const methods: string[] = [];
+      return {
+        loops,
+        methods,
+        next: async () => {
+          const next = await events.next();
+          if (next.done === true) return next;
+          methods.push(next.value.method);
+          for (const segment of next.value.params.namespace) {
+            if (!segment.startsWith('model_request:')) continue;
+            const uuid = /^model_request:[0-9a-f]{8}-[0-9a-f]{4}-([0-9a-f])[0-9a-f-]{21}$/u;
+            loops.add(uuid.exec(segment)?.[1] ?? segment);
+          }
+          return next;
+        },
+      };
+    }
+
+    /** {@link turn} 加上 {@link tap} 記到的東西。 */
+    async function tappedTurn(client: WireClient, thread: string, text: string) {
+      const events = await client.openEvents(thread);
+      const seen = tap(events);
+      await client.runStart(thread, text);
+      const state = await foldTurn(seen);
+      await events.return?.(undefined);
+      return { state, loops: [...seen.loops], methods: seen.methods };
+    }
+
     async function nativeThenLanggraph(model: FakeEndpoint, rows: string, signal: AbortSignal) {
       const boot = (args: readonly string[], dir?: string) =>
         start([], rows, undefined, [], {
@@ -2058,7 +2090,12 @@ describe.skipIf(SUPERVISOR === undefined)(
         );
         const run = await nativeThenLanggraph(model, '', signal);
         run.at('跑 native 那一輪');
-        const before = await turn(run.client, 'thread-switch', '暗號是座頭鯨');
+        const { state: before, loops: firstLoops } = await tappedTurn(
+          run.client,
+          'thread-switch',
+          '暗號是座頭鯨',
+        );
+        expect(firstLoops).toEqual(['4']);
         expect(before.status).toBe('idle');
         expect(replies(before)).toEqual(['', '第 1 次回覆']);
         const calls = model.bodies.filter(isMainCall);
@@ -2082,7 +2119,12 @@ describe.skipIf(SUPERVISOR === undefined)(
 
         const client = await run.restart();
         run.at('跑 langgraph 那一輪');
-        const after = await turn(client, 'thread-switch', '剛才的暗號是什麼');
+        const { state: after, loops: secondLoops } = await tappedTurn(
+          client,
+          'thread-switch',
+          '剛才的暗號是什麼',
+        );
+        expect(secondLoops).toEqual(['5']);
         expect(after.status).toBe('idle');
         expect(replies(after)).toEqual(['第 2 次回覆']);
         const restored = messagesFor(model, '剛才的暗號是什麼');
@@ -2128,7 +2170,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         ].join('\n');
         const run = await nativeThenLanggraph(model, row, signal);
         run.at('等 native 的核准詢問');
-        const events = await run.client.openEvents('thread-ask-switch');
+        const events = tap(await run.client.openEvents('thread-ask-switch'));
         await run.client.runStart('thread-ask-switch', '查');
         let state = emptyConversation();
         while (!state.pendings.some(isApprovalPending)) {
@@ -2136,6 +2178,7 @@ describe.skipIf(SUPERVISOR === undefined)(
           if (next.done === true) throw new Error('下行斷了，還沒走到核准詢問');
           state = reduceConversation(state, next.value);
         }
+        expect([...events.loops]).toEqual(['4']);
         const approval = approvalAt(state.pendings);
         expect(approval.actions.map((action) => action.name)).toEqual([
           'mcp__notes__fetch_release_note',
@@ -2153,17 +2196,13 @@ describe.skipIf(SUPERVISOR === undefined)(
         ).toMatchObject({ type: 'error', error: 'no_such_interrupt' });
 
         run.at('說下一句');
-        const downlink = await client.openEvents('thread-ask-switch');
-        await client.runStart('thread-ask-switch', '下一句');
-        const methods: string[] = [];
-        const after = await foldTurn({
-          next: async () => {
-            const next = await downlink.next();
-            if (next.done !== true) methods.push(next.value.method);
-            return next;
-          },
-        });
-        await downlink.return?.(undefined);
+        // 掛著的詢問若補送，排在這一輪的事件之前；折完的 `pendings` 會被 `running` 清掉，看不到。
+        const {
+          state: after,
+          loops,
+          methods,
+        } = await tappedTurn(client, 'thread-ask-switch', '下一句');
+        expect(loops).toEqual(['5']);
         expect(methods).not.toContain('input.requested');
         expect(after.status).toBe('idle');
         expect(after.pendings).toEqual([]);
