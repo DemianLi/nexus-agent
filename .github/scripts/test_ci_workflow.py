@@ -372,19 +372,28 @@ class TestLight(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'Test')
         self.assertEqual(step['env']['TESTS'], '${{ fromJSON(needs.plan.outputs.test_shards)[matrix.index] }}')
         self.assertIn('.github/scripts/per_dir.sh "$RUNNER_TEMP/tests.tsv" vitest run', step['run'])
-        self.assertNotEqual(self.run_step(step, ''), 0)
-        self.assertEqual(self.run_step(step, '-'), 0)
-        self.assertEqual(self.run_step(step, 'harness/apps/harness\tsrc/a.test.ts\n'), 0)
+        one = 'harness/apps/harness\tsrc/a.test.ts\n'
+        ran = ['exec vitest run src/a.test.ts']
+        self.assertEqual(self.run_step(step, one), (0, ran))
+        rc, calls = self.run_step(step, one, vitest=1)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(calls, ran)
+        self.assertEqual(self.run_step(step, '-'), (0, []))
+        rc, calls = self.run_step(step, '')
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(calls, [])
 
-    def run_step(self, step: dict, tests: str) -> int:
-        """拿假的 pnpm 跑 test-light 的 Test 那一步。"""
+    def run_step(self, step: dict, tests: str, vitest: int = 0) -> tuple[int, list[str]]:
+        """拿假的 pnpm 跑 test-light 的 Test 那一步，回結束碼與 pnpm 收到的參數。"""
         with tempfile.TemporaryDirectory() as name:
             tmp = Path(name)
             fake = tmp / 'pnpm'
-            fake.write_text('#!/bin/sh\nexit 0\n')
+            fake.write_text(f'#!/bin/sh\necho "$@" >> "{tmp}/calls"\nexit {vitest}\n')
             fake.chmod(0o755)
             env = {**os.environ, 'TESTS': tests, 'RUNNER_TEMP': str(tmp), 'PATH': f'{tmp}:{os.environ["PATH"]}'}
-            return subprocess.run(['bash', '-c', step['run']], env=env, cwd=ROOT, capture_output=True).returncode
+            rc = subprocess.run(['bash', '-c', step['run']], env=env, cwd=ROOT, capture_output=True).returncode
+            calls = tmp / 'calls'
+            return rc, calls.read_text().splitlines() if calls.exists() else []
 
     def test_plan_leaves_the_tests_to_it_when_sharded(self) -> None:
         step = next(s for s in self.ci['jobs']['plan']['steps'] if s.get('name') == '型別檢查、format、lint、測試')

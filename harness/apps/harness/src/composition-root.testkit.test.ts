@@ -19,15 +19,25 @@ const roots = compositionRoots();
 
 afterEach(() => roots.close());
 
+/** 只問本行程的子行程：輸出量不隨機器上別的行程變。`pgrep`、`ps` 查不到任何行程時以 1 結束。 */
+function lines(command: string, args: string[]): string[] {
+  try {
+    return execFileSync(command, args, { encoding: 'utf8' }).split('\n').filter(Boolean);
+  } catch (error) {
+    if ((error as { status?: number }).status === 1) return [];
+    throw error;
+  }
+}
+
 function pairProcesses(): { pid: number; command: string }[] {
-  return execFileSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' })
-    .split('\n')
-    .flatMap((line) => {
-      const [, pid, ppid, command] = /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line) ?? [];
-      return Number(ppid) === process.pid && /nexus-(composition|host)/u.test(command ?? '')
-        ? [{ pid: Number(pid), command: command ?? '' }]
-        : [];
-    });
+  const children = lines('pgrep', ['-P', String(process.pid)]);
+  if (children.length === 0) return [];
+  return lines('ps', ['-ww', '-o', 'pid=,command=', '-p', children.join(',')]).flatMap((line) => {
+    const [, pid, command] = /^\s*(\d+)\s+(.*)$/u.exec(line) ?? [];
+    return /nexus-(composition|host)/u.test(command ?? '')
+      ? [{ pid: Number(pid), command: command ?? '' }]
+      : [];
+  });
 }
 
 function pairDirs(): string[] {
@@ -91,6 +101,44 @@ describe('組合模式的測試根', () => {
     expect(leftAtDispose).toEqual([0]);
     expect(pairProcesses()).toEqual([]);
     expect(dirs.filter((dir) => existsSync(dir))).toEqual([]);
+  }, 60_000);
+
+  it('開過兩個根，close 把兩對都收掉、兩個根都卸，再 close 一次不重收', async () => {
+    const own = compositionRoots();
+    const disposed = [await own.open(), await own.open()].map((root) => vi.spyOn(root, 'dispose'));
+    expect(pairProcesses()).toHaveLength(4);
+    await own.close();
+    expect(pairProcesses()).toEqual([]);
+    await own.close();
+    expect(disposed.map((spy) => spy.mock.calls.length)).toEqual([1, 1]);
+  }, 60_000);
+
+  it('組合行程中途結束，拋出橋斷了', async () => {
+    const thrown: unknown[] = [];
+    const own = compositionRoots({
+      start: (options) =>
+        startCliPair({
+          ...options,
+          // 真的那一支從事件回呼裡拋，沒人接得住；這裡接下來看它拋了什麼。
+          exit: (code) => {
+            try {
+              return options.exit(code);
+            } catch (error) {
+              thrown.push(error);
+              return undefined as never;
+            }
+          },
+        }),
+    });
+    await own.open();
+    const composition = pairProcesses().find(({ command }) =>
+      command.includes('nexus-composition '),
+    );
+    expect(composition).toBeDefined();
+    signalPid(composition!.pid, 'SIGKILL');
+    await vi.waitFor(() => expect(thrown).toHaveLength(1), 10_000);
+    expect(String(thrown[0])).toContain('組合行程的橋斷了');
+    await own.close();
   }, 60_000);
 
   it('還在開的時候就 close，等它開完再收掉', async () => {
