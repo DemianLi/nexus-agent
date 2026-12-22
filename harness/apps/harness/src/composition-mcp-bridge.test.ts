@@ -220,6 +220,23 @@ describe('createCompositionMcpLink', () => {
     });
   });
 
+  it('跟內容無關的送不出去（暫停）不拿掉 callId 重送（#4261）', async () => {
+    const { bridge, host } = opened();
+    const { id } = await openReady(host, bridge);
+    const failed = host
+      .call(
+        'mcp/client',
+        'call',
+        { open: id, method: 'tools/call', params: '{}' },
+        { callId: 'call-1' },
+      )
+      .catch((error: unknown) => error);
+    (await sentAt(bridge, 2)).reject(new PairSendError('paused', '暫停'));
+    await tick();
+    expect(bridge.sent).toHaveLength(3);
+    expect(codeOf(await failed)).toBe('host_unavailable');
+  });
+
   it('call 的 signal 交給橋（取消由橋送 cancel）；沒有 onChunk 也送得出去', async () => {
     const { bridge, host } = opened();
     const { id } = await openReady(host, bridge);
