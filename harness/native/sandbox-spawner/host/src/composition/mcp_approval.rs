@@ -1,5 +1,5 @@
-//! 啟動器給的每台 MCP server 的核准設定（`--mcp-approval <JSON>`）：`{ "<server>": { "default": "ask" | "allow", "exempt": ["<server 的原工具名>"] } }`。
-//! 走 argv，葉子改不到。
+//! 啟動器給的每台 MCP server 的核准設定（`--mcp-approval <路徑>` 指的檔）：`{ "<server>": { "default": "ask" | "allow", "exempt": ["<server 的原工具名>"] } }`。
+//! 檔在 harness home 底下、不在對話行程的可寫根裡。
 
 use std::collections::{BTreeMap, BTreeSet};
 

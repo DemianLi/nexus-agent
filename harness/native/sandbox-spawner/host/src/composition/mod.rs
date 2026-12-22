@@ -4,13 +4,13 @@
 //! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶）。監督行程帶 `--host` 時（見 `--host-socket`）連宿主。
 //!
 //! ```text
-//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger] [--mcp-approval <JSON>]
+//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger] [--mcp-approval <路徑>]
 //! ```
 //!
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
 //! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
 //! 沒給就沒有內核。`--host-socket` 選填：給了就連宿主（[`host_link`]），宿主不在只記一行、退避重連。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（`log_port.rs`），葉子只能寫在它底下。
-//! `--mcp-approval` 選填：每台 MCP server 的核准設定（[`mcp_approval`]），目前只收下。
+//! `--mcp-approval` 選填：每台 MCP server 的核准設定檔（[`mcp_approval`]），起動時讀一次，目前只收下。
 //! 橋上一直收核准的兩個 method（`approval_port.rs`）。`--approval-ledger`（不收值）加上 `--session-log-root` 時，
 //! 另外拿日誌裡的核准事件對判過的紀錄；監督行程只在葉子的判斷走橋時帶它。
 //!
@@ -83,7 +83,7 @@ pub const EXIT_PROTOCOL: i32 = 3;
 pub const EXIT_ATTACH: i32 = 4;
 
 const USAGE: &str =
-    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger] [--mcp-approval <JSON>]";
+    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger] [--mcp-approval <路徑>]";
 
 /// SIGTERM 的 handler 往這個 fd 寫一個 byte 叫醒迴圈。
 static TERM_FD: AtomicI32 = AtomicI32::new(-1);
@@ -155,7 +155,7 @@ struct Args {
     session_log_root: Option<PathBuf>,
     host_socket: Option<PathBuf>,
     approval_ledger: bool,
-    mcp_approval: mcp_approval::Approvals,
+    mcp: McpPort,
 }
 
 fn parse(args: Vec<OsString>) -> Result<Args, String> {
@@ -171,8 +171,10 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
             continue;
         }
         if arg == "--mcp-approval" {
-            let text = args.next().ok_or("--mcp-approval 要一段 JSON")?;
-            approvals = mcp_approval::parse(text.to_str().ok_or("--mcp-approval 要是 UTF-8")?)?;
+            let path = PathBuf::from(args.next().ok_or("--mcp-approval 要一個路徑")?);
+            let text = std::fs::read_to_string(&path)
+                .map_err(|err| format!("--mcp-approval 讀不到 {}：{err}", path.display()))?;
+            approvals = mcp_approval::parse(&text)?;
             continue;
         }
         let slot = match arg.to_str() {
@@ -197,7 +199,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         session_log_root,
         host_socket,
         approval_ledger,
-        mcp_approval: approvals,
+        mcp: McpPort::with_approvals(approvals),
     })
 }
 
@@ -326,7 +328,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             ApprovalPort::default()
         },
         host: args.host_socket.clone().map(HostLink::new),
-        mcp: McpPort::with_approvals(args.mcp_approval),
+        mcp: args.mcp,
         probe: McpProbe::default(),
         term,
         hello: false,
@@ -702,13 +704,27 @@ mod tests {
     }
 
     #[test]
-    fn the_mcp_approval_argument_is_read_whole_or_the_process_does_not_start() {
-        let given = parse(args(&["--mcp-approval", r#"{"a":{"default":"allow"}}"#])).unwrap();
-        let expected = mcp_approval::parse(r#"{"a":{"default":"allow"}}"#).unwrap();
-        assert_eq!(given.mcp_approval, expected);
-        assert!(parse(args(&[])).unwrap().mcp_approval.is_empty());
-        assert!(parse(args(&["--mcp-approval", "{"])).is_err());
+    fn the_mcp_approval_file_is_read_whole_into_the_mcp_port_or_the_process_does_not_start() {
+        let dir = std::env::temp_dir().join(format!("nx-mcp-approval-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let with = |name: &str, content: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, content).unwrap();
+            parse(args(&["--mcp-approval", path.to_str().unwrap()]))
+        };
+        let text = r#"{"a":{"default":"allow"}}"#;
+        let given = with("given", text.as_bytes()).unwrap();
+        assert_eq!(given.mcp.approvals(), &mcp_approval::parse(text).unwrap());
+        assert!(parse(args(&[])).unwrap().mcp.approvals().is_empty());
+        assert!(with("broken", b"{").is_err());
+        assert!(with("not-utf8", b"{\"a\xff\":{}}").is_err());
+        assert!(parse(args(&[
+            "--mcp-approval",
+            dir.join("absent").to_str().unwrap()
+        ]))
+        .is_err());
         assert!(parse(args(&["--mcp-approval"])).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

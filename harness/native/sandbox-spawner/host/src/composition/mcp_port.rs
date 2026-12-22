@@ -49,7 +49,7 @@ enum Route {
 }
 
 struct Binding {
-    #[expect(dead_code, reason = "尚無讀取端，#4261 的檢查會讀")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "尚無讀取端，#4261 的檢查會讀"))]
     server: String,
     /// 宿主那一次 `open` 的呼叫編號；`call` 要指到它。
     host_open: u64,
@@ -118,6 +118,11 @@ impl McpPort {
             approvals,
             ..McpPort::default()
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn approvals(&self) -> &Approvals {
+        &self.approvals
     }
 
     /// 葉子發來的一次呼叫（`id` 是本地代號）。回覆與塊都排進 [`McpPort::pump`]。
@@ -1006,6 +1011,14 @@ mod tests {
             ErrorCode::BadPayload,
             "那個綁定沒了"
         );
+    }
+
+    #[test]
+    fn a_binding_remembers_which_server_it_was_opened_on() {
+        let (mut link, mut host) = up("mcp-binding-server");
+        let mut port = McpPort::default();
+        let (binding, _) = open_ready(&mut port, &mut link, &mut host, 1);
+        assert_eq!(port.bindings[&binding].server, "docs");
     }
 
     #[test]

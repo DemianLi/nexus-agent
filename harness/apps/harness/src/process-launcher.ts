@@ -37,8 +37,8 @@ import { CREDENTIALS_FILE } from './credentials.js';
 import {
   hostMcpApprovals,
   hostMcpServers,
-  type HostMcpApproval,
   type HostMcpServer,
+  writeMcpApprovalFile,
 } from './host-mcp-servers.js';
 import { mcpStdioHost } from './mcp-sandbox.js';
 import {
@@ -362,8 +362,8 @@ export interface SupervisorLaunchInput {
   readonly sessionLogRoot?: string;
   /** 帶 `--composition-arg --approval-ledger`；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。 */
   readonly approvalLedger?: boolean;
-  /** 組合行程拿到的每台 MCP 核准設定（`--composition-arg --mcp-approval`）；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。 */
-  readonly mcpApprovals?: Readonly<Record<string, HostMcpApproval>>;
+  /** 每台 MCP 的核准設定檔（`writeMcpApprovalFile`；`--composition-arg --mcp-approval`）；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。 */
+  readonly mcpApprovalFile?: string;
   /** 對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
   readonly idleMs?: number;
   /** 傳給 `--capacity`：同時活著的對話行程數上限；省略是監督行程照記憶體算。 */
@@ -461,9 +461,9 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
         : each('--composition-arg', ['--tree', input.kernelTree.file])),
       ...(logRoot === undefined ? [] : each('--composition-arg', ['--session-log-root', logRoot])),
       ...(ledger ? each('--composition-arg', ['--approval-ledger']) : []),
-      ...(logRoot === undefined || input.mcpApprovals === undefined
+      ...(logRoot === undefined || input.mcpApprovalFile === undefined
         ? []
-        : each('--composition-arg', ['--mcp-approval', JSON.stringify(input.mcpApprovals)])),
+        : each('--composition-arg', ['--mcp-approval', input.mcpApprovalFile])),
       '--front',
       input.execPath,
       ...each('--front-arg', [
@@ -852,7 +852,9 @@ export function launchProcessModel(context: LaunchContext): false | CompositionL
     ...(composition !== undefined && { kernelTree }),
     ...(sessionLogRoot !== undefined && { sessionLogRoot }),
     ...(context.agentLoop === 'native' && { approvalLedger: true }),
-    mcpApprovals: hostMcpApprovals(launchEntries(context)),
+    ...(sessionLogRoot !== undefined && {
+      mcpApprovalFile: writeMcpApprovalFile(home, hostMcpApprovals(launchEntries(context))),
+    }),
     conversationWrite,
     ...(sharedWrite !== undefined && { sharedWrite }),
   });

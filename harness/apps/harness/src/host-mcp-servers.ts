@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { renameSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 import { resolveOnPath } from './mcp-host-row-service.js';
 import type { ConfigEntry } from './plugin-config.js';
@@ -70,6 +72,25 @@ function stricter(one: HostMcpApproval, other: HostMcpApproval): HostMcpApproval
   if (one.default === 'allow') return other;
   if (other.default === 'allow') return one;
   return { default: 'ask', exempt: one.exempt.filter((tool) => other.exempt.includes(tool)) };
+}
+
+/**
+ * 寫成 `<home>/mcp-approval-<內容雜湊>.json`，回它的路徑。組合行程一條對話起一次、到起的時候才讀，而啟動器寫檔時還沒拿
+ * home 鎖：固定檔名會讓另一次啟動（就算隨後被鎖擋下）換掉跑著那台讀到的設定，所以內容不同就是另一個檔，舊的留著。
+ */
+export function writeMcpApprovalFile(
+  home: string,
+  approvals: Readonly<Record<string, HostMcpApproval>>,
+): string {
+  const content = `${JSON.stringify(approvals)}\n`;
+  const file = join(
+    home,
+    `mcp-approval-${createHash('sha256').update(content).digest('hex')}.json`,
+  );
+  const staged = `${file}.${String(process.pid)}.tmp`;
+  writeFileSync(staged, content, { mode: 0o600 });
+  renameSync(staged, file);
+  return file;
 }
 
 /**
