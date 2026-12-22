@@ -26,6 +26,7 @@ import {
   SERVER_CLOSING,
   SUBAGENT_SEND_METHOD,
   THREAD_AT_CAPACITY,
+  THREAD_PROCESS_DOWN,
   type ThreadActivityKind,
 } from '@nexus/wire';
 
@@ -41,6 +42,7 @@ import {
   FRONT_CLOSING_HEADER,
   principalHeaders,
 } from './forwarded-principal.js';
+import { threadDeathCause, type FrontDownlinks } from './front-downlinks.js';
 import type { FrontForwarder } from './front-forward.js';
 import { isRecord } from './is-record.js';
 import type { StoredThreadAccess } from './session-list.js';
@@ -85,6 +87,8 @@ export interface FrontWireOptions {
   readonly local: IdleSweepingWireHandler;
   readonly supervisor: SupervisorClient;
   readonly forwarder: FrontForwarder;
+  /** 轉送中的 thread 下行；監督行程的 `down` 要接到它（{@link FrontDownlinks.down}）。 */
+  readonly downlinks: FrontDownlinks;
   /** 前台的驗證（會話 cookie 與嵌入 cookie）；`admit` 過了之後拿它取身分往下傳。 */
   readonly auth: WireAuth;
   /** 同本地那支的 `embedStreams`；缺席就是沒有嵌入方，嵌入身分不會出現。 */
@@ -168,14 +172,17 @@ function outcomeFailure(
       ),
     );
   }
-  if (outcome.cause === 'shutdown') return serverClosing(id);
-  return json(
-    errorResponse(
+  // `evicted` 不會回給 `ensure`（`supervisor-client.ts`），所以沒有死因可帶的只有停機。
+  const cause = threadDeathCause(outcome.cause);
+  if (cause === undefined) return serverClosing(id);
+  return json({
+    ...errorResponse(
       id,
-      'unknown_error',
-      `thread "${threadId}" 的對話行程沒起來（${outcome.cause}），原因記在監督行程的稽核檔。`,
+      THREAD_PROCESS_DOWN,
+      `thread "${threadId}" 的對話行程沒起來（${cause}）。行程結束前印的錯誤在 serve 的日誌；監督行程的稽核檔記死因與結束碼。`,
     ),
-  );
+    cause,
+  });
 }
 
 /**
@@ -183,7 +190,7 @@ function outcomeFailure(
  * 轉送器由入口收。
  */
 export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingWireHandler {
-  const { local, supervisor, forwarder, auth, embedStreams: guard } = options;
+  const { local, supervisor, forwarder, downlinks: held, auth, embedStreams: guard } = options;
   const warn = options.warn ?? (() => {});
   const streams = new Set<ForwardedEmbedStream>();
   let scan: ReturnType<typeof setInterval> | undefined;
@@ -566,16 +573,20 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         errorResponse(id, 'unknown_error', `thread "${route.threadId}" 的對話行程連不上，請重試。`),
       );
     }
+    const eventStream =
+      route.kind === 'stream' &&
+      response.body !== null &&
+      (response.headers.get('content-type') ?? '').startsWith('text/event-stream');
+    // 緊接著轉送回來就包（中間沒有 `await`），嵌入版的那一層包在外面，稽核照常記 `closed`。
+    if (eventStream) {
+      response = held.wrap(route.threadId, outcome.socket, response, outgoing.signal);
+    }
     options.onForwarded?.(route.threadId);
     const refused = response.headers.get(EMBED_REFUSED_HEADER);
     if (refused !== null) {
       response.headers.delete(EMBED_REFUSED_HEADER);
       if (principal.kind === 'embed') await recordAccess(principal, route.threadId, route, refused);
     }
-    const eventStream =
-      route.kind === 'stream' &&
-      response.body !== null &&
-      (response.headers.get('content-type') ?? '').startsWith('text/event-stream');
     if (!eventStream) return response;
     return countDownlink(
       route.threadId,
@@ -635,6 +646,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     },
     close: async () => {
       closed = true;
+      held.close();
       for (const entry of [...streams]) entry.close();
       await local.close();
     },

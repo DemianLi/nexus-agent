@@ -84,7 +84,42 @@ export interface CustomEvent {
   readonly event_id?: string;
 }
 
-export type Event = ChannelEvent | CustomEvent;
+/**
+ * 一條 thread 的對話行程死掉的原因，送給客戶端的那幾類（per-thread）。`evicted`、`shutdown` 是預期中的收線，不送，所以不在這裡。
+ * 意思見 `docs/operations.md`。
+ */
+export const THREAD_DEATH_CAUSES = [
+  'heap',
+  'memory',
+  'host-oom',
+  'stalled',
+  'crash',
+  'protocol',
+] as const;
+
+export type ThreadDeathCause = (typeof THREAD_DEATH_CAUSES)[number];
+
+/** {@link ProcessDownEvent} 的 `method`。 */
+export const PROCESS_DOWN_METHOD = 'process/down';
+
+/**
+ * 下行上的最後一顆框：這條 thread 的對話行程死了（per-thread 的前台送，接著收線）。**nexus 加的**，協定沒有這個 channel。
+ * 沒有 `seq`、`event_id`，不寫進會話日誌，重抓歷史拿不到。
+ */
+export interface ProcessDownEvent {
+  readonly type: 'event';
+  readonly method: typeof PROCESS_DOWN_METHOD;
+  readonly params: {
+    readonly namespace: readonly string[];
+    readonly timestamp: number;
+    readonly data: { readonly cause: ThreadDeathCause };
+  };
+  /** 前台不帶；型別留著是讓讀任何一顆框的 `seq`、`event_id` 的地方照常編得過。 */
+  readonly seq?: number;
+  readonly event_id?: string;
+}
+
+export type Event = ChannelEvent | CustomEvent | ProcessDownEvent;
 
 /**
  * `POST /threads/:thread_id/stream` 的 body：要哪幾個 channel。
@@ -530,6 +565,13 @@ export const THREAD_DELETED = 'thread_deleted';
 export const SERVER_CLOSING = 'server_closing';
 
 /**
+ * 這條 thread 的對話行程沒起來或死了（per-thread），回應帶 `cause`（{@link ThreadDeathCause}）。
+ * **暫時性的**：重試會再起一個行程，監督行程對連續失敗的 thread 有退避。
+ * message 給管理者與接 wire 的人看。
+ */
+export const THREAD_PROCESS_DOWN = 'thread_process_down';
+
+/**
  * 回應讀不懂：信封不對、`id` 對不上送出去的那一個，或結果不照結果表上那一格。**client 自己產生**，server 不送；
  * 呼叫端照命令失敗處理。見 `wire-parse.ts` 的 `readCommandResponse`。
  */
@@ -556,6 +598,7 @@ export type WireErrorCode =
   | typeof THREAD_LOG_BUSY
   | typeof THREAD_DELETED
   | typeof SERVER_CLOSING
+  | typeof THREAD_PROCESS_DOWN
   | typeof INVALID_RESPONSE
   | typeof MODEL_DOES_NOT_SUPPORT_IMAGES
   | typeof ATTACHMENT_NOT_FOUND;
@@ -575,6 +618,8 @@ export type WireErrorResponse = Extensible & {
   message: string;
   stacktrace?: string;
   meta?: ErrorResponse['meta'];
+  /** 只有 {@link THREAD_PROCESS_DOWN} 帶。 */
+  cause?: ThreadDeathCause;
 };
 
 /**
