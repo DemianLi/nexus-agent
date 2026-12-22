@@ -357,8 +357,29 @@ class SplitTestsTest(unittest.TestCase):
         return {'harness/apps/harness': [f'src/t{i:04}.test.ts' for i in range(n - 1)], 'web': ['src/w.test.ts']}
 
     def test_below_the_threshold_stays_in_plan(self) -> None:
-        self.assertEqual(plan_ci.split_tests(self.selection(plan_ci.SHARD_THRESHOLD - 1)), [])
+        other = {'harness/packages/nexus-core': [f'src/t{i:04}.test.ts' for i in range(plan_ci.SHARD_THRESHOLD - 1)]}
+        self.assertEqual(plan_ci.split_tests(other), [])
         self.assertEqual(plan_ci.split_tests({}), [])
+
+    def test_other_packages_are_sharded_from_the_threshold_on(self) -> None:
+        other = {'harness/packages/nexus-core': [f'src/t{i:04}.test.ts' for i in range(plan_ci.SHARD_THRESHOLD)]}
+        self.assertEqual(len(plan_ci.split_tests(other)), plan_ci.SHARD_COUNT)
+
+    def test_harness_tests_are_sharded_however_few(self) -> None:
+        shards = plan_ci.split_tests({plan_ci.NEEDS_COMPOSITION_DIR: ['src/a.test.ts']})
+        self.assertEqual(shards, [{plan_ci.NEEDS_COMPOSITION_DIR: ['src/a.test.ts']}, {}])
+
+    def test_an_empty_shard_is_marked_so_the_job_does_not_fail(self) -> None:
+        scope = {'typecheck': [], 'format': [], 'lint': {}, 'tests': {plan_ci.NEEDS_COMPOSITION_DIR: ['src/a.test.ts']}, 'e2e': False}
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'output'
+            with mock.patch.object(plan_ci, 'light_scope', return_value=scope), \
+                    mock.patch.object(plan_ci, 'read_changed', return_value=[]), \
+                    mock.patch.dict(os.environ, {'GITHUB_OUTPUT': str(output)}), \
+                    mock.patch('sys.stdout'):
+                self.assertEqual(plan_ci.main(['plan_ci.py', 'light', str(Path(tmp) / 'light')]), 0)
+            lines = dict(line.split('=', 1) for line in output.read_text().splitlines())
+        self.assertEqual(json.loads(lines['test_shards']), ['harness/apps/harness\tsrc/a.test.ts\n', '-'])
 
     def test_shards_partition_the_selection(self) -> None:
         tests = self.selection(plan_ci.SHARD_THRESHOLD)

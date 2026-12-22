@@ -35,22 +35,23 @@ permissions:
 #       動到 web 的 tsx、css 或顏色 token 的產生器時加跑 web 的設計護欄測試（#2757）；動到 web 的 ts、tsx 時加跑結構護欄測試（#2883）；
 #       動到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 .ts 時加跑全樹掃描守衛（#3480）；改到某支守衛另外讀的檔
 #       （見 plan_ci.py 的 HARNESS_SCAN_INPUTS）時加跑那一支（#3489）。改到 web、wire、serve 的登入與路由時（plan_ci.py 的 E2E_TRIGGER_RE），
-#       同一個 job 接著跑 e2e (single) 那一組指令（#3821）。選到的測試檔多到 plan_ci.py 的 SHARD_THRESHOLD 時，測試不在 plan 裡跑，
-#       交給 test-light 分兩片平行跑（#3821）。動到打包讀的檔時（plan 的 pack），另外跑 sandbox-spawner 與 packed-install。
+#       同一個 job 接著跑 e2e (single) 那一組指令（#3821）。選到的測試檔多到 plan_ci.py 的 SHARD_THRESHOLD，或選到任何 harness/apps/harness 的測試檔（要組合行程，#3030）時，
+#       測試不在 plan 裡跑，交給 test-light 分兩片平行跑（#3821），先由 composition-bin 編好組合行程與宿主。動到打包讀的檔時（plan 的 pack），另外跑 sandbox-spawner 與 packed-install。
 #   - 全跑：develop → main 的 PR、main 的 push、post-merge.yml 的完整一輪，以及動到 `.github/workflows|scripts|actions` 的功能 PR
 #     （改壞了 CI 自己，合併前只有全跑驗得出來）。排隊合併的完整一輪（#4101）由 post-merge.yml 帶 `full: true` 呼叫這支，
 #     在合併前對 PR 的分支跑（PR 不落後 develop，那棵樹就是合進去之後的樹），綠了才合；每輪不被同一個分支的下一輪取消；
 #     check 名稱帶呼叫端前綴 `完整一輪 / gate`，跟 required 的 `gate` 不同名。
 #
 # 全跑的結構：plan 算出模式與要不要掃，各項檢查平行跑，最後由 gate 收斂成單一 required check。
-# 輕的模式，中間那一段除了 sandbox-spawner、packed-install 與 test-light（看 plan 的 rust、pack、sharded）整排 skipped；plan 成功、rust 為 false、其餘全是 skipped 時 gate 不起 job（skipped 的 gate 算通過），其餘情況 gate 照跑、照判。
+# 輕的模式，中間那一段除了 sandbox-spawner、packed-install、composition-bin 與 test-light（看 plan 的 rust、pack、sharded）整排 skipped；plan 成功、rust 為 false、其餘全是 skipped 時 gate 不起 job（skipped 的 gate 算通過），其餘情況 gate 照跑、照判。
 #
 #   plan ─┬─ static ───────────┐   CI 腳本的測試、format、lint、web build、web 的瀏覽器護欄
 #         ├─ typecheck ────────┤
 #         ├─ test-packages ────┤
 #         ├─ test-web ─────────┼─► gate
-#         ├─ test-harness ─────┤   四片
-#         ├─ test-light ───────┤   只在輕的模式、選到的測試多時：兩片（#3821）
+#         ├─ composition-bin ──┤   編組合行程與宿主上傳（#3030），下面兩個下載
+#         │  ├ test-harness ───┤   四片
+#         │  └ test-light ─────┤   只在輕的模式、選到的測試多或含 harness/apps/harness 時：兩片（#3821）
 #         ├─ node-compat ──────┤   Node 下限 22.19 與下一版 26 各跑一輪相容冒煙，依序跑（#1546）
 #         ├─ sandbox-spawner ──┤   Rust 的沙箱 spawner（#1946）。不看模式，看 plan 的 rust：輕的模式也會跑
 #         │  └ packed-install ─┤   接在 spawner 後面：打成 tarball（帶 spawner 的 bundle）、在 repo 外解開、用純 node 起 single 與 per-thread（#1502 刀 2＋3、#2657）
@@ -59,14 +60,14 @@ permissions:
 #         │  └ e2e-native ─────┤   接在 e2e-single 後面：同一套換成 native agent loop 再跑一輪、上傳截圖（#2358）。e2e-single 紅了照跑
 #         └─ e2e-per-thread ───┘   只在完整一輪：真瀏覽器 e2e 換成 per-thread 行程模型再跑一輪，接著跑代表檔的 per-thread 步（#2341）
 #
-# job 數是有代價的：免費額度同時只跑 20 個 job。全跑一輪的峰值是中間那一段：
+# job 數是有代價的（composition-bin 跑完 test-harness 才開始，兩者不同時，算人多的那一邊）：免費額度同時只跑 20 個 job。全跑一輪的峰值是中間那一段：
 # static 1 ＋ typecheck 1 ＋ test-packages 1 ＋ test-web 1 ＋ test-harness 4 ＋ node-compat 1（`max-parallel: 1`，兩格依序跑）
 # ＋ sandbox-spawner 接 packed-install 1（依序，同時只有一個）＋ sandbox-spawner-arm64 1 ＋ e2e-single 接 e2e-native 1（依序）
 # ＋ e2e-per-thread 1 ＝ 13。plan 在它之前、gate 在它之後，不同時。
-# 排隊的完整一輪由 post-merge.yml 呼叫，它另有 native agent loop 4 片，跟這一段同時跑；排隊合併（queue.yml）自己那一個 job
+# 排隊的完整一輪由 post-merge.yml 呼叫，它另有 native agent loop 4 片（前面接自己的 native-composition-bin，不同時），跟這一段同時跑；排隊合併（queue.yml）自己那一個 job
 # 在旁邊等這一輪跑完，也佔一格。
 # 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate（rust 為 true 時中間多一個 sandbox-spawner，pack 為 true 時再接 packed-install），依序跑，同時只有 1 個；
-# 選到的測試多時 plan 之後是 test-light 兩片（rust 也為 true 時再加 sandbox-spawner，三個）。近 30 天要跑測試的功能 PR 約一半會分片，
+# 選到的測試多或含 harness/apps/harness 時 plan 之後是 composition-bin 接 test-light 兩片（rust 也為 true 時再加 sandbox-spawner，三個）。
 # 算式取一張分片的功能 PR：排隊 1 ＋ 完整一輪 13 ＋ native 4 ＋ 功能 PR 2 ＝ 20，在 20 之內。
 # 第二張功能 PR、兩張都分片（或分片又動到 spawner），以及合併後 develop-cache.yml 的那一個 job，超出時排隊等空位，不會失敗，只是那一輪慢。
 # 這兩個算式由 .github/scripts/test_ci_workflow.py 釘住：ci.yml 加 job、加矩陣格、native agent loop 加片，或 post-merge.yml、queue.yml
@@ -221,7 +222,7 @@ jobs:
             pnpm run build:lib && .github/scripts/per_dir.sh "$L/lint.tsv" eslint --no-warn-ignored
           }
           tests() {
-            [ "$SHARDED" = "true" ] && { echo "選到的測試檔多，分片交給 test-light"; return 0; }
+            [ "$SHARDED" = "true" ] && { echo "測試分片交給 test-light"; return 0; }
             [ -s "$L/tests.tsv" ] || { echo "沒有要跑的測試檔"; return 0; }
             .github/scripts/per_dir.sh "$L/tests.tsv" vitest run
           }
@@ -473,12 +474,25 @@ jobs:
       - name: Test
         run: pnpm --filter @nexus/web --fail-if-no-match run test
 
+  composition-bin:
+    name: composition-bin
+    needs: plan
+    if: (needs.plan.outputs.mode == 'full' && needs.plan.outputs.ts == 'true') || needs.plan.outputs.sharded == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/sandbox-spawner
+        with:
+          test: 'false'
+          binaries: composition-bin-linux-x64
+
   # harness 是關鍵路徑，切四片平行跑（#2498）；web 一片就比 harness 的一片短，不分。
   # 分片看上一輪的耗時（#2093，`harness/apps/harness/src/test-shard-sequencer.ts`）：plan 查到幾份就取幾份，跑完各片把自己這一份上傳成 artifact，合併後由 develop-cache.yml 存進 develop 的快取。
   # 四份都沒查到時四片退回 vitest 的雜湊切法；plan 查到了、這一片卻取不到就紅，不會一片看耗時、一片看雜湊而漏跑檔。
   test-harness:
     name: test-harness (${{ matrix.shard }}/4)
-    needs: plan
+    needs: [plan, composition-bin]
     if: needs.plan.outputs.mode == 'full' && needs.plan.outputs.ts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -489,6 +503,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v8
+        with:
+          name: composition-bin-linux-x64
+          path: ${{ runner.temp }}/composition-bin
+      - name: 指到組合行程
+        run: |
+          tar -xf "$RUNNER_TEMP/composition-bin/composition-bin.tar" -C "$RUNNER_TEMP/composition-bin"
+          echo "NEXUS_COMPOSITION_BIN=$RUNNER_TEMP/composition-bin/nexus-composition" >> "$GITHUB_ENV"
+          echo "NEXUS_TEST_SPAWNER_SUITES=skip" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@v6
         if: needs.plan.outputs.durations_key_1 != ''
         with:
@@ -535,7 +558,7 @@ jobs:
 
   test-light:
     name: test-light (${{ matrix.shard }}/2)
-    needs: plan
+    needs: [plan, composition-bin]
     if: needs.plan.outputs.sharded == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -548,10 +571,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v8
+        with:
+          name: composition-bin-linux-x64
+          path: ${{ runner.temp }}/composition-bin
+      - name: 指到組合行程
+        run: |
+          tar -xf "$RUNNER_TEMP/composition-bin/composition-bin.tar" -C "$RUNNER_TEMP/composition-bin"
+          echo "NEXUS_COMPOSITION_BIN=$RUNNER_TEMP/composition-bin/nexus-composition" >> "$GITHUB_ENV"
+          echo "NEXUS_TEST_SPAWNER_SUITES=skip" >> "$GITHUB_ENV"
       - name: Test
         env:
           TESTS: ${{ fromJSON(needs.plan.outputs.test_shards)[matrix.index] }}
         run: |
+          [ "$TESTS" = "-" ] && { echo "選到的檔比片數少，這一片沒有分到"; exit 0; }
           printf '%s' "$TESTS" > "$RUNNER_TEMP/tests.tsv"
           [ -s "$RUNNER_TEMP/tests.tsv" ] || { echo "::error::這一片沒有測試檔：per_dir.sh 會一個目錄都不跑就綠"; exit 1; }
           .github/scripts/per_dir.sh "$RUNNER_TEMP/tests.tsv" vitest run
@@ -830,6 +863,7 @@ jobs:
         typecheck,
         test-packages,
         test-web,
+        composition-bin,
         test-harness,
         test-light,
         packed-install,
@@ -845,6 +879,7 @@ jobs:
         needs.plan.result == 'success' && needs.plan.outputs.mode == 'light' && needs.plan.outputs.rust == 'false'
         && needs.static.result == 'skipped' && needs.typecheck.result == 'skipped'
         && needs.test-packages.result == 'skipped' && needs.test-web.result == 'skipped'
+        && needs.composition-bin.result == 'skipped'
         && needs.test-harness.result == 'skipped' && needs.test-light.result == 'skipped'
         && needs.packed-install.result == 'skipped'
         && needs.node-compat.result == 'skipped' && needs.sandbox-spawner.result == 'skipped'
@@ -864,6 +899,7 @@ jobs:
           TYPECHECK: ${{ needs.typecheck.result }}
           TEST_PACKAGES: ${{ needs.test-packages.result }}
           TEST_WEB: ${{ needs.test-web.result }}
+          COMPOSITION_BIN: ${{ needs.composition-bin.result }}
           TEST_HARNESS: ${{ needs.test-harness.result }}
           SHARDED: ${{ needs.plan.outputs.sharded }}
           TEST_LIGHT: ${{ needs.test-light.result }}
@@ -894,6 +930,7 @@ jobs:
             echo "| typecheck | $TYPECHECK |"
             echo "| test-packages | $TEST_PACKAGES |"
             echo "| test-web | $TEST_WEB |"
+            echo "| composition-bin | $COMPOSITION_BIN |"
             echo "| test-harness | $TEST_HARNESS |"
             echo "| test-light | $TEST_LIGHT |"
             echo "| packed-install | $PACKED_INSTALL |"
@@ -928,6 +965,12 @@ jobs:
             [ "$TEST_LIGHT" = "skipped" ] || fail "不需要跑，test-light 卻是 '$TEST_LIGHT'。"
           else
             fail "plan 輸出的 sharded 是 '$SHARDED'，無法判斷 test-light 該不該跑。"
+          fi
+
+          if { [ "$MODE" = "full" ] && [ "$TS" = "true" ]; } || [ "$SHARDED" = "true" ]; then
+            [ "$COMPOSITION_BIN" = "success" ] || fail "composition-bin 的結果是 '$COMPOSITION_BIN'，需要 success。"
+          else
+            [ "$COMPOSITION_BIN" = "skipped" ] || fail "不需要跑，composition-bin 卻是 '$COMPOSITION_BIN'。"
           fi
 
           if [ "$PACK" = "true" ]; then
