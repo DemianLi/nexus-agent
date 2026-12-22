@@ -1696,7 +1696,8 @@ mod group {
             assert_eq!(spawned_oom_score_adj(1), [900]);
             return;
         }
-        run_alone("繼承的_oom_score_adj_更高時不往下調", Some("900"), &[]);
+        let stderr = run_alone("繼承的_oom_score_adj_更高時不往下調", Some("900"), &[]);
+        assert!(!stderr.contains("寫不進去"), "寫得進去不記：{stderr}");
     }
 
     #[cfg(feature = "test-hooks")]
@@ -1720,6 +1721,17 @@ mod group {
             1,
             "{stderr}"
         );
+    }
+
+    /// 監督行程起的宿主也呼叫 [`stdio::configure`]，兩個選用參數都不帶。
+    #[test]
+    fn 監督行程起的宿主_server_調高_oom_score_adj() {
+        if in_oom_child() {
+            stdio::configure(None, None);
+            assert_eq!(spawned_oom_score_adj(1), [STDIO_OOM_SCORE_ADJ]);
+            return;
+        }
+        run_alone("監督行程起的宿主_server_調高_oom_score_adj", None, &[]);
     }
 
     /// `--mcp-groups-file` 只有不經監督行程起的宿主會帶（CLI `--composition`、macOS 原生 serve）：那條路上對話行程沒有調高，server 也不調，
