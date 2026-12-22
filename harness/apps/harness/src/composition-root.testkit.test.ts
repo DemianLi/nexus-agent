@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
+
 import { startCliPair } from './cli-composition.js';
 
 import { compositionRoots, requireCompositionBinary } from './composition-root.testkit.js';
@@ -156,7 +158,7 @@ describe('組合模式的測試根', () => {
     await own.open();
     const host = pairProcesses().find(({ command }) => command.includes('nexus-host '));
     expect(host).toBeDefined();
-    process.kill(host!.pid, 'SIGKILL');
+    signalPid(host!.pid, 'SIGKILL');
     await vi.waitFor(() => expect(lines.join('\n')).toContain('[宿主] 結束了'), 10_000);
     expect(await closeErrors(own)).toEqual([expect.stringContaining('[宿主] 結束了')]);
   }, 60_000);
