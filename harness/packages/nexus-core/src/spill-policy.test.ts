@@ -21,16 +21,15 @@ function createSpillPolicyMiddleware(options: SpillPolicyOptions): unknown {
 }
 import { estimateTextTokens } from './token-estimate.js';
 
-/** 假時鐘：只有下面那一塊會接上 `performance.now`。`nextEstimateMs` 是下一次估算「花掉」的時間，用完歸零。 */
-const clock = vi.hoisted(() => ({ now: 0, nextEstimateMs: 0 }));
+const clock = vi.hoisted(() => ({ now: 0, nextEstimateCostMs: 0 }));
 
 vi.mock('./token-estimate.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./token-estimate.js')>();
   return {
     ...actual,
     estimateTextTokens: (text: string) => {
-      clock.now += clock.nextEstimateMs;
-      clock.nextEstimateMs = 0;
+      clock.now += clock.nextEstimateCostMs;
+      clock.nextEstimateCostMs = 0;
       return actual.estimateTextTokens(text);
     },
   };
@@ -216,15 +215,14 @@ describe('算預覽的時間預算（假時鐘）', () => {
 
   beforeEach(() => {
     clock.now = 0;
-    clock.nextEstimateMs = 0;
+    clock.nextEstimateCostMs = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
   });
   afterEach(() => {
     vi.restoreAllMocks();
-    clock.nextEstimateMs = 0;
+    clock.nextEstimateCostMs = 0;
   });
 
-  /** 預算 100 ms 跑一次；`duringSave` 在存檔完成前撥時鐘。 */
   async function timed(duringSave: () => void) {
     const warnings: string[] = [];
     const inner = fakeStore();
@@ -260,7 +258,7 @@ describe('算預覽的時間預算（假時鐘）', () => {
 
   it('存完之後算預覽超過預算：保留原結果並講一聲', async () => {
     const { result, out, warnings, requests } = await timed(() => {
-      clock.nextEstimateMs = 1_000;
+      clock.nextEstimateCostMs = 1_000;
     });
     expect(requests).toHaveLength(1);
     expect(out).toBe(result);
@@ -269,10 +267,10 @@ describe('算預覽的時間預算（假時鐘）', () => {
   });
 
   it('存檔前後的計算時間合計：各自沒超過、加起來超過就保留原結果', async () => {
-    clock.nextEstimateMs = 60;
+    clock.nextEstimateCostMs = 60;
     const { result, out, warnings, requests } = await timed(() => {
       clock.now += 10_000;
-      clock.nextEstimateMs = 60;
+      clock.nextEstimateCostMs = 60;
     });
     expect(requests).toHaveLength(1);
     expect(out).toBe(result);

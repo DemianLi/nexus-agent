@@ -48,7 +48,6 @@ function finishedIn(value: unknown): Finished[] {
   return Object.values(record).flatMap(finishedIn);
 }
 
-/** @returns 即時與重新載入各自看到的卡片文字，以及暫存那一側的警告。 */
 async function run(
   calls: readonly ScriptedToolCall[],
   spill?: { readonly stashRoot: string; readonly maxInlineTokens: number },
@@ -142,7 +141,6 @@ describe('MCP 結果的文字到得了工具卡（#2174）', () => {
         stashRoot,
         maxInlineTokens: 400,
       });
-      // 沒換成預覽時，警告講得出是存檔失敗還是算預覽逾時。
       expect(live[0]?.length, warnings.join('\n')).toBeLessThan(64 * 1024);
       expect(live[0]?.startsWith(PREFIX)).toBe(true);
       expect(reloaded).toEqual(live);
