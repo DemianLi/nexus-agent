@@ -2365,8 +2365,8 @@ WantedBy=multi-user.target
   - **主行程（監督行程，`single` 時是 serve）自己被 OOM 殺掉時照樣重啟**，根據分三層：
     - 手冊 `systemd.service` 的 `Restart=`：`on-failure` 在行程被訊號終止時重啟，排除 `SIGHUP`、`SIGINT`、`SIGTERM`、`SIGPIPE` 四個。OOM killer 送的是 `SIGKILL`。
     - 手冊沒有明寫 OOM 殺掉主行程、又設了 `OOMPolicy=continue` 時的行為。
-    - 原始碼 `src/core/service.c`：`continue` 時 OOM 事件只記一行 debug 就返回（`service_notify_cgroup_oom_event`）；主行程被訊號殺掉的結果是 `signal`（`service_sigchld_event`），`on-failure` 對這個結果會重啟（`service_shall_restart`）。cgroup 裡剩下的行程怎麼收，沒有查。
-  - 要查是誰被殺，看核心日誌（`journalctl -k`）：systemd 在 `continue` 下只用 debug 層級記。
+    - 原始碼 `src/core/service.c`：`continue` 時 OOM 事件不改單元狀態（`service_notify_cgroup_oom_event` 直接返回）；主行程被訊號殺掉的結果是 `signal`（`service_sigchld_event`），`on-failure` 對這個結果會重啟（`service_shall_restart`）。cgroup 裡剩下的行程怎麼收，沒有查。
+  - 單元裡有行程被 OOM 殺掉時，systemd 在日誌記一行 `A process of this unit has been killed by the OOM killer.`（notice 層級，`journalctl -u nexus-agent`；`src/core/cgroup.c` 的 `unit_check_oom`，不看 `OOMPolicy`）。這一行不講是哪個行程，要查看核心日誌（`journalctl -k`）。
   - 依據是 systemd v257 的手冊與原始碼。**沒有在真的 systemd 上跑過**：對話行程被殺後服務與其他對話是否照常，還沒有實測。
 - **收尾失敗之後**（[#2196](https://github.com/DemianLi/nexus-agent/issues/2196)）：serve 以 1 結束，原因印在標準錯誤。下面照 systemd 的語意推論，**沒有實跑過**：
   - 上面這份 `Restart=on-failure` 的單元，`systemctl stop` 時不重啟，單元進 `failed`。排除原因後，`systemctl reset-failed nexus-agent` 再啟動。
