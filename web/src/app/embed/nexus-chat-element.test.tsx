@@ -453,6 +453,20 @@ describe('<nexus-chat> 的複製回饋：不掛 toast', () => {
     expect(view.getByRole('alert').textContent).toBe('這一句沒送出去：伺服器沒收下');
   });
 
+  test('訊息太長被拒：輸入框底下講字數與上限，代碼不出現、字還在', async () => {
+    const { view } = await replied();
+    rejectStart = 'message-too-large: 這則訊息有 1,234 字，超過上限 1,200 字';
+    await send(view, '很長的一段');
+    await waitFor(() =>
+      expect(view.getByRole('alert').textContent).toBe(
+        '這一句沒送出去：這則訊息有 1,234 字，超過上限 1,200 字。請刪短，或拆成幾則再送。',
+      ),
+    );
+    expect(view.getByRole<HTMLTextAreaElement>('textbox', { name: '要說的話' }).value).toBe(
+      '很長的一段',
+    );
+  });
+
   test('沒複製成之後送出：送出去了就收掉那句，沒送出去就換成送出的原因', async () => {
     const { view, button } = await replied();
     writeText.mockRejectedValue(new Error('denied'));

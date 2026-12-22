@@ -1,9 +1,3 @@
-/**
- * `run.start` 被伺服器拒絕時，給使用者看的那一句：附件與點名子代理兩類錯誤碼換成人話。
- *
- * @module
- */
-
 import { MODEL_DOES_NOT_SUPPORT_IMAGES } from '@nexus/wire';
 
 /** 伺服器收下那一句之後回的錯誤碼，換成給人看的話；不認得的碼回 `undefined`（用伺服器自己的訊息）。 */
@@ -28,4 +22,16 @@ export function sendRejectionText(
     return hasAttachments ? undefined : '這個伺服器不收點名子代理：取消標記再送。';
   }
   return attachmentRejectionText(code);
+}
+
+const TOO_LARGE_PREFIX = 'message-too-large:';
+
+const TOO_LARGE_SHAPE = /^這則訊息有 ([\d,]+) 字，超過上限 ([\d,]+) 字$/u;
+
+export function messageTooLargeText(message: string): string | undefined {
+  if (!message.startsWith(TOO_LARGE_PREFIX)) return undefined;
+  const rest = message.slice(TOO_LARGE_PREFIX.length).trim();
+  const shape = TOO_LARGE_SHAPE.exec(rest);
+  if (shape === null) return rest === '' ? '訊息太長，請刪短或拆開再送。' : rest;
+  return `這則訊息有 ${shape[1]} 字，超過上限 ${shape[2]} 字。請刪短，或拆成幾則再送。`;
 }
