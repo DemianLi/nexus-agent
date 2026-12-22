@@ -374,10 +374,27 @@ fn closers_match_the_shared_vectors_byte_for_byte() {
 
 #[test]
 fn closers_refuse_what_they_cannot_reproduce() {
-    let body = concat!(
-        "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{}}\n",
-        "{\"type\":\"tool/call\",\"seq\":1,\"time\":1,\"data\":{\"callId\":7}}\n",
-    );
-    let refused = interrupted_turn_closers(body.as_bytes()).unwrap_err();
-    assert_eq!(refused.seq, 1);
+    let ai = |data: &str| {
+        format!("\"type\":\"assistant/message\",\"data\":{{\"message\":{{\"type\":\"ai\",\"data\":{data}}}}}")
+    };
+    let cases = [
+        ("callId 是數字", "\"type\":\"tool/call\",\"data\":{\"callId\":7}".to_owned()),
+        ("tool/call 沒有 callId", "\"type\":\"tool/call\",\"data\":{}".to_owned()),
+        ("tool/call 的 data 不是物件", "\"type\":\"tool/call\",\"data\":1".to_owned()),
+        ("待結呼叫沒有工具名", ai("{\"tool_calls\":[{\"id\":\"a\"}]}")),
+        ("tool_calls 裡有 null", ai("{\"tool_calls\":[null]}")),
+        ("內容區塊裡有 null", ai("{\"contentBlocks\":[null]}")),
+        ("message 沒有 data", "\"type\":\"assistant/message\",\"data\":{\"message\":{\"type\":\"ai\"}}".to_owned()),
+        ("沒有 message", "\"type\":\"assistant/message\",\"data\":{}".to_owned()),
+        (
+            "function.arguments 是物件",
+            ai("{\"additional_kwargs\":{\"tool_calls\":[{\"id\":\"a\",\"function\":{\"name\":\"n\",\"arguments\":{}}}]}}"),
+        ),
+    ];
+    for (name, event) in cases {
+        let body = format!(
+            "{{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{{}}}}\n{{\"seq\":1,\"time\":1,{event}}}\n"
+        );
+        assert!(interrupted_turn_closers(body.as_bytes()).is_err(), "{name}");
+    }
 }

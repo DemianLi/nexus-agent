@@ -407,6 +407,7 @@ pub fn interrupted_turn_closers(body: &[u8]) -> Result<Vec<u8>, Unrepairable> {
     }
     // 信封收的 `time` 是安全整數，寫成整數就和 JS 一樣。
     let time = time as i64;
+    let events = seq;
     let mut line = |kind: &str, data: &[u8]| {
         let _ = write!(
             out,
@@ -422,7 +423,14 @@ pub fn interrupted_turn_closers(body: &[u8]) -> Result<Vec<u8>, Unrepairable> {
         } else {
             &spec().not_started
         };
-        line("tool/result", &result_data(call, result));
+        // TS 那邊寫入時拒收 `name: undefined`，續接整個失敗。
+        let Some(name) = &call.name else {
+            return Err(Unrepairable {
+                seq: events,
+                why: "待結的呼叫沒有工具名",
+            });
+        };
+        line("tool/result", &result_data(&call.id, name, result));
     }
     for start in &turn.model_starts {
         let data = format!("{{\"modelCall\":{start},\"outcome\":\"error\"}}");
@@ -432,9 +440,9 @@ pub fn interrupted_turn_closers(body: &[u8]) -> Result<Vec<u8>, Unrepairable> {
     Ok(out)
 }
 
-fn result_data(call: &Call, result: &CloserResult) -> Vec<u8> {
+fn result_data(id: &Ident, name: &Ident, result: &CloserResult) -> Vec<u8> {
     let mut out = b"{\"callId\":".to_vec();
-    json(&mut out, &call.id);
+    json(&mut out, id);
     out.extend_from_slice(b",\"isError\":true,\"error\":{\"name\":");
     quote(&mut out, result.name.as_bytes());
     out.extend_from_slice(b",\"code\":");
@@ -442,11 +450,9 @@ fn result_data(call: &Call, result: &CloserResult) -> Vec<u8> {
     out.extend_from_slice(b"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":");
     quote(&mut out, result.text.as_bytes());
     out.extend_from_slice(b",\"tool_call_id\":");
-    json(&mut out, &call.id);
-    if let Some(name) = &call.name {
-        out.extend_from_slice(b",\"name\":");
-        json(&mut out, name);
-    }
+    json(&mut out, id);
+    out.extend_from_slice(b",\"name\":");
+    json(&mut out, name);
     out.extend_from_slice(
         b",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}",
     );
