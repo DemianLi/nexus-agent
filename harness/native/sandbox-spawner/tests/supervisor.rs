@@ -5986,23 +5986,29 @@ fn an_inherited_oom_score_adj_above_the_constant_is_not_lowered() {
 
 #[test]
 fn an_unwritable_oom_score_adj_is_announced_once_and_conversations_still_start() {
-    let missing = temp_dir("nsup", "oom").join("missing/oom_score_adj");
-    let mut h = Harness::start(Options {
-        env: vec![("NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH", missing)],
-        ..Options::default()
-    });
-    let line = h.audit_line("conversation-oom-score-adj");
-    assert!(line.contains("\"errno\":2"), "{line}");
-    let baseline = oom_score_adj(h.pid());
-    h.up("a");
-    h.up("b");
-    assert_oom_score_adj(&h, 2, &["fake_front"], baseline, baseline);
-    let announced = h
-        .audit()
-        .iter()
-        .filter(|line| line.contains("conversation-oom-score-adj"))
-        .count();
-    assert_eq!(announced, 1, "{:?}", h.audit());
-    let err = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
-    assert_eq!(err.matches("oom_score_adj 寫不進去").count(), 1, "{err}");
+    // 目錄讀得開、寫不開：只有不存在的路徑的話，探測開成唯讀也看不出來。
+    let dir = temp_dir("nsup", "oom");
+    for (path, errno) in [
+        (dir.join("missing/oom_score_adj"), libc::ENOENT),
+        (dir, libc::EISDIR),
+    ] {
+        let mut h = Harness::start(Options {
+            env: vec![("NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH", path)],
+            ..Options::default()
+        });
+        let line = h.audit_line("conversation-oom-score-adj");
+        assert!(line.contains(&format!("\"errno\":{errno}")), "{line}");
+        let baseline = oom_score_adj(h.pid());
+        h.up("a");
+        h.up("b");
+        assert_oom_score_adj(&h, 2, &["fake_front"], baseline, baseline);
+        let announced = h
+            .audit()
+            .iter()
+            .filter(|line| line.contains("conversation-oom-score-adj"))
+            .count();
+        assert_eq!(announced, 1, "{:?}", h.audit());
+        let err = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
+        assert_eq!(err.matches("oom_score_adj 寫不進去").count(), 1, "{err}");
+    }
 }

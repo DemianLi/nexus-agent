@@ -1709,19 +1709,25 @@ mod group {
             assert_eq!(spawned_oom_score_adj(2), [own, own]);
             return;
         }
-        let stderr = run_alone(
-            "oom_score_adj_寫不進去照起_只記一行",
-            None,
-            &[(
-                "NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH",
-                "/nonexistent/oom_score_adj",
-            )],
-        );
-        assert_eq!(
-            stderr.matches("oom_score_adj 寫不進去（errno 2）").count(),
-            1,
-            "{stderr}"
-        );
+        // 目錄讀得開、寫不開：只有不存在的路徑的話，探測開成唯讀也看不出來。
+        let dir = std::env::temp_dir();
+        for (path, errno) in [
+            ("/nonexistent/oom_score_adj", libc::ENOENT),
+            (dir.to_str().expect("UTF-8"), libc::EISDIR),
+        ] {
+            let stderr = run_alone(
+                "oom_score_adj_寫不進去照起_只記一行",
+                None,
+                &[("NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH", path)],
+            );
+            assert_eq!(
+                stderr
+                    .matches(&format!("oom_score_adj 寫不進去（errno {errno}）"))
+                    .count(),
+                1,
+                "{stderr}"
+            );
+        }
     }
 
     #[test]
