@@ -12,7 +12,7 @@
  * @module
  */
 
-import { FrontDownlinks } from './front-downlinks.js';
+import { closeDownedProcess, FrontDownlinks } from './front-downlinks.js';
 import { FrontFeed } from './front-feed.js';
 import { FrontPluginBindings } from './front-plugins.js';
 import { FrontPluginFailures } from './front-plugin-failures.js';
@@ -50,9 +50,7 @@ async function main(): Promise<void> {
       plugins.down(threadId);
       turnFailures.down(threadId);
       pluginFailures.down(threadId, cause);
-      if (socket === undefined) return;
-      downlinks.down(socket, cause);
-      forwarder.forget(socket);
+      closeDownedProcess({ downlinks, forwarder }, socket, cause);
     },
     onStopAdmission: () => stopAdmission?.(),
     warn,

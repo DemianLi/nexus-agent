@@ -15,6 +15,7 @@ import {
   type ThreadDeathCause,
 } from '@nexus/wire';
 
+import type { FrontForwarder } from './front-forward.js';
 import type { DeathCause } from './supervisor-protocol.js';
 
 export const DOWN_WAIT_MS = 3_000;
@@ -188,4 +189,15 @@ export class FrontDownlinks {
       for (const entry of set) entry.release();
     }
   }
+}
+
+/** 監督行程的 `down` 到了前台：收掉往那個行程的下行與連線。`socket` 是 `undefined` 代表那條 thread 本來就沒有活著的行程。 */
+export function closeDownedProcess(
+  { downlinks, forwarder }: { downlinks: FrontDownlinks; forwarder: FrontForwarder },
+  socket: string | undefined,
+  cause: DeathCause,
+): void {
+  if (socket === undefined) return;
+  downlinks.down(socket, cause);
+  forwarder.forget(socket);
 }

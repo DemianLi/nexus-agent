@@ -9,7 +9,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import type { StreamRecord } from './embed/audit.js';
-import { FrontDownlinks, frameCutter, threadDeathCause } from './front-downlinks.js';
+import {
+  closeDownedProcess,
+  FrontDownlinks,
+  frameCutter,
+  threadDeathCause,
+} from './front-downlinks.js';
 import { FrontForwarder } from './front-forward.js';
 import { createFrontWireHandler } from './front-wire.js';
 import { SupervisorClient } from './supervisor-client.js';
@@ -76,11 +81,8 @@ function front(
   const supervisor: SupervisorClient = new SupervisorClient({
     input,
     output,
-    onDown: (_threadId, cause, socket) => {
-      if (socket === undefined) return;
-      downlinks.down(socket, cause);
-      forwarder.forget(socket);
-    },
+    onDown: (_threadId, cause, socket) =>
+      closeDownedProcess({ downlinks, forwarder }, socket, cause),
   });
   let pending = Buffer.alloc(0);
   output.on('data', (chunk: Buffer) => {
