@@ -790,6 +790,32 @@ describe('單獨停止', () => {
     expect(hint().textContent).toBe(HINT);
   });
 
+  it('按停後別的子代理動了、它還跑著：之後送的話照樣算', async () => {
+    vi.useFakeTimers();
+    const { client } = fakeClient();
+    const view = render(<Harness client={client} status={running} />);
+    open();
+    await press();
+    view.rerender(<Harness client={client} status={{ ...running, 'bg-2': 'running' }} />);
+    await say('改做別的');
+    await advance(10_000);
+    expect(hint().textContent).toBe('');
+  });
+
+  it('按停後快照暫時沒有（重連中）：不清記號', async () => {
+    vi.useFakeTimers();
+    const { client } = fakeClient();
+    const view = render(<Harness client={client} status={running} />);
+    open();
+    await press();
+    await say('改做別的');
+    view.rerender(<Harness client={client} status={null} />);
+    view.rerender(<Harness client={client} status={running} />);
+    await press();
+    await advance(10_000);
+    expect(hint().textContent).toBe('');
+  });
+
   it('按停之前送的話不算：照樣說', async () => {
     vi.useFakeTimers();
     render(<Harness client={fakeClient().client} status={running} />);
