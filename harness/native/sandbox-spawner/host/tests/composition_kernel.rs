@@ -1028,7 +1028,7 @@ fn a_tree_is_answered_only_after_the_dependent_row_is_applied_again() {
 }
 
 #[test]
-fn a_failed_commit_is_answered_at_once_and_the_next_one_does_not_wait_for_its_leftover() {
+fn a_failed_commit_is_answered_at_once_and_a_leftover_still_applying_is_not_waited_for() {
     let (rig, mut leaf) = started_with_tree_limit("tree-failed", 30_000);
     let rows = |names: &[&str]| json!({ "rows": names.iter().map(|name| json!({ "manifest": { "name": name }, "config": {} })).collect::<Vec<_>>() });
     let id = leaf.send_call(METHOD_TREE, rows(&["bad", "slow"]));
