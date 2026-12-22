@@ -628,6 +628,19 @@ describe('下行登記本身', () => {
     expect((await reader.read()).done).toBe(true);
   });
 
+  it('上游一塊資料跟 `down` 同時到：那塊丟掉，框照樣交到', async () => {
+    const { downlinks, upstream, response } = wrapped('s', 60_000);
+    const reader = response.body!.getReader();
+    await pause(20);
+    // 同一段同步執行裡先給資料、再給 `down`：讀上游的那一次已經兌現，接手時線已經收了。
+    upstream.enqueue(Buffer.from(FIRST));
+    downlinks.down('s', 'memory');
+    // 等那一次接手跑完才讀：先讀的話，框在它動手之前就被拿走了。
+    await pause(20);
+    expect(Buffer.from((await reader.read()).value!).toString()).toContain('event: process/down');
+    expect((await reader.read()).done).toBe(true);
+  });
+
   it('上游出錯、一直沒有 `down`：錯誤照樣往下傳', async () => {
     const { upstream, response } = wrapped('s', 50);
     const read = chunksOf(response);
