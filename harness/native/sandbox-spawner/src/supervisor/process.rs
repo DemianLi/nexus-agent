@@ -43,13 +43,13 @@ pub struct Confine<'a> {
     pub oom_score_adj: Option<&'a CStr>,
 }
 
-/// 對話行程（葉子）exec 之前把自己的 `oom_score_adj` 調到這個值：記憶體不夠時核心先挑葉子，不挑監督行程、宿主、前台與組合行程。
-/// 核心的分數約是「RSS 佔可用記憶體的千分比加 `oom_score_adj`」，加 800 之後，沒調過的行程要佔掉八成以上的記憶體才排得到葉子前面；
-/// 葉子之間仍照 RSS 比，吃最多的先死。葉子底下的工具子行程繼承這個值，跟著它的對話一起先被挑。
-pub const CONVERSATION_OOM_SCORE_ADJ: i32 = 800;
-/// [`CONVERSATION_OOM_SCORE_ADJ`] 寫進檔的樣子：`pre_exec` 裡不配置記憶體，不能當場轉字串。
+/// 對話行程（葉子）與宿主起的 stdio MCP server exec 之前把自己的 `oom_score_adj` 調到這個值：記憶體不夠時核心先挑它們，不挑監督行程、宿主、前台與組合行程。
+/// 核心的分數約是「RSS 佔可用記憶體的千分比加 `oom_score_adj`」，加 800 之後，沒調過的行程要佔掉八成以上的記憶體才排得到調過的前面。
+/// 調過的（葉子、stdio server 與它們的子行程）之間仍照 RSS 比，吃最多的先死。
+pub const KILL_FIRST_OOM_SCORE_ADJ: i32 = 800;
+/// [`KILL_FIRST_OOM_SCORE_ADJ`] 寫進檔的樣子：`pre_exec` 裡不配置記憶體，不能當場轉字串。
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-const CONVERSATION_OOM_SCORE_ADJ_BYTES: &[u8] = b"800";
+const KILL_FIRST_OOM_SCORE_ADJ_BYTES: &[u8] = b"800";
 pub const OOM_SCORE_ADJ_PATH: &CStr = c"/proc/self/oom_score_adj";
 
 /// 調高 `oom_score_adj` 寫的檔。測試建置可用 `NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH` 換成寫不進去的路徑。
@@ -85,9 +85,13 @@ fn parse_oom_score_adj(bytes: &[u8]) -> Option<i32> {
     Some(if negative { -value } else { value })
 }
 
-/// 只做系統呼叫、讀進堆疊上的緩衝區，不配置記憶體。
+/// 把自己的 `oom_score_adj` 調到 [`KILL_FIRST_OOM_SCORE_ADJ`]；繼承的值已經到了就不寫。寫不進去什麼都不做，要講的人另用 [`probe_oom_score_adj`]。
+///
+/// # Safety
+///
+/// 在 fork 之後、exec 之前呼叫：只做系統呼叫、讀進堆疊上的緩衝區，不配置記憶體。
 #[cfg(target_os = "linux")]
-unsafe fn raise_oom_score_adj(path: &CStr) {
+pub unsafe fn raise_oom_score_adj(path: &CStr) {
     let fd = libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
     if fd < 0 {
         return;
@@ -97,15 +101,27 @@ unsafe fn raise_oom_score_adj(path: &CStr) {
     let inherited = usize::try_from(n)
         .ok()
         .and_then(|n| parse_oom_score_adj(&buf[..n]));
-    if !inherited.is_some_and(|value| value >= CONVERSATION_OOM_SCORE_ADJ) {
+    if !inherited.is_some_and(|value| value >= KILL_FIRST_OOM_SCORE_ADJ) {
         libc::pwrite(
             fd,
-            CONVERSATION_OOM_SCORE_ADJ_BYTES.as_ptr().cast(),
-            CONVERSATION_OOM_SCORE_ADJ_BYTES.len(),
+            KILL_FIRST_OOM_SCORE_ADJ_BYTES.as_ptr().cast(),
+            KILL_FIRST_OOM_SCORE_ADJ_BYTES.len(),
             0,
         );
     }
     libc::close(fd);
+}
+
+/// `path` 開不開得了寫；開不了回 errno。
+#[cfg(target_os = "linux")]
+pub fn probe_oom_score_adj(path: &CStr) -> Result<(), i32> {
+    // SAFETY：`path` 以 NUL 結尾；開成功的 fd 立刻關掉。
+    let fd = unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
+    }
+    unsafe { libc::close(fd) };
+    Ok(())
 }
 
 /// 同 [`spawn`]，stderr 接到監督行程，另照 `confine` 加限制。給對話行程用。
@@ -572,8 +588,8 @@ mod tests {
     #[test]
     fn the_written_bytes_are_the_constant() {
         assert_eq!(
-            CONVERSATION_OOM_SCORE_ADJ_BYTES,
-            CONVERSATION_OOM_SCORE_ADJ.to_string().as_bytes(),
+            KILL_FIRST_OOM_SCORE_ADJ_BYTES,
+            KILL_FIRST_OOM_SCORE_ADJ.to_string().as_bytes(),
             "改常數要連同寫進檔的位元組一起改"
         );
     }
