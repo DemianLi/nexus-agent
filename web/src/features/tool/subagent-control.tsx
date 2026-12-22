@@ -218,7 +218,7 @@ export function SubagentStateLabel({ runId }: { readonly runId: string }) {
 }
 
 /**
- * 委派卡展開後的子代理面板：頂端狀態列（跑著時的 glyph、重新讀取、只停這個子代理）、子代理自己的對話與本地回聲、輸入框。
+ * 委派卡展開後的子代理面板：頂端狀態列（跑著時的 glyph、重新讀取、只停這個子代理）、停止後工具還在收尾的那一行、子代理自己的對話與本地回聲、輸入框。
  * 沒有提供者就不畫。
  */
 export function SubagentPanel({ runId }: { readonly runId: string }) {
@@ -234,9 +234,9 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   // 對閒著的送話受理之後、快照翻成跑著之前鎖住送出。
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState<string>();
-  const [stopping, setStopping] = useState(false);
-  const [stopAccepted, setStopAccepted] = useState(false);
-  const [stopOverdue, setStopOverdue] = useState(false);
+  // `accepted`：停止要求已受理；`overdue`：過了上限、鈕已放手。
+  const [stopRequest, setStopRequest] = useState<{ accepted: boolean; overdue: boolean }>();
+  const stopping = stopRequest !== undefined && !stopRequest.overdue;
   // 冷的要接回來才受理：受理前按過停的那句不會起跑，受理後不必等它翻成跑著。
   const stoppedSinceSend = useRef(false);
   const alive = useRef(true);
@@ -247,23 +247,20 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
     };
   }, []);
 
-  // 狀態翻成閒著或收線，停止就完成了；一直沒翻就在上限之後放手，受理過的話改講工具還在收尾。
   useEffect(() => {
     if (!canStopSubagent(state)) {
-      setStopping(false);
-      setStopAccepted(false);
-      setStopOverdue(false);
+      setStopRequest(undefined);
       return;
     }
     if (!stopping) return;
-    const timer = setTimeout(() => {
-      setStopping(false);
-      setStopOverdue(true);
-    }, STOPPING_MAX_MS);
+    const timer = setTimeout(
+      () => setStopRequest((request) => request && { ...request, overdue: true }),
+      STOPPING_MAX_MS,
+    );
     return () => clearTimeout(timer);
   }, [stopping, state]);
 
-  // 叫醒：看到跑著（或收線）就完成；一直沒翻就在上限之後放手，跟停止同一個理由。
+  // 叫醒：看到跑著（或收線）就完成；一直沒翻就在上限之後放手。
   useEffect(() => {
     if (!waking) return;
     if (state === 'running' || state === 'closed') {
@@ -303,7 +300,8 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
       : unmatchedEchoes(control.echoesOf(runId).slice(settled), history.conversation.entries);
 
   const busy = sending || waking;
-  const stopWaiting = stopAccepted && stopOverdue && canStopSubagent(state);
+  const stopWaiting =
+    stopRequest?.accepted === true && stopRequest.overdue && canStopSubagent(state);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const body = text.trim();
@@ -326,17 +324,15 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   const stop = () => {
     stoppedSinceSend.current = true;
     setWaking(false);
-    setStopping(true);
-    setStopAccepted(false);
-    setStopOverdue(false);
+    setStopRequest({ accepted: false, overdue: false });
     setError(undefined);
     void control.interrupt(runId).then((failure) => {
       if (!alive.current) return;
       if (failure === undefined) {
-        setStopAccepted(true);
+        setStopRequest((request) => request && { ...request, accepted: true });
         return;
       }
-      setStopping(false);
+      setStopRequest(undefined);
       setError(failure);
     });
   };
@@ -372,7 +368,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
           {stopping ? '停止中…' : '只停這個子代理'}
         </Button>
       </div>
-      {/* 常駐、內容之後才填，報讀器才唸得到（`docs/web-ui.md` §8）；空著時 `sr-only` 不佔版面間距。 */}
+      {/* 常駐、內容之後才填，報讀器才唸得到（`docs/web-ui.md` §8）。 */}
       <p
         aria-live="polite"
         className={stopWaiting ? 'text-muted-foreground text-right text-tip' : 'sr-only'}

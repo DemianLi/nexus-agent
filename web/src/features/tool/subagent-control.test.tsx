@@ -584,7 +584,16 @@ describe('單獨停止', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     view.rerender(<Harness client={client} status={{ 'bg-1': 'idle' }} />);
     expect(hint().textContent).toBe('');
-    // 之後又跑起來是新的一輪，上一次的停止不跟著回來。
+  });
+
+  it('翻成閒著之後又跑起來：上一次停止的那一行不回來', async () => {
+    vi.useFakeTimers();
+    const { client } = fakeClient();
+    const view = render(<Harness client={client} status={running} />);
+    open();
+    await press();
+    await advance(10_000);
+    view.rerender(<Harness client={client} status={{ 'bg-1': 'idle' }} />);
     view.rerender(<Harness client={client} status={running} />);
     await advance(20_000);
     expect(hint().textContent).toBe('');
@@ -601,7 +610,7 @@ describe('單獨停止', () => {
     expect(hint().textContent).toBe('');
   });
 
-  it('那一行是常駐的 polite live region，重畫與重新按停都不換節點', async () => {
+  it('那一行是常駐的 polite live region，填字與重畫都不換節點', async () => {
     vi.useFakeTimers();
     const { client } = fakeClient();
     const view = render(<Harness client={client} status={running} />);
