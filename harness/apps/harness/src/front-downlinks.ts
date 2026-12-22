@@ -76,7 +76,7 @@ export class FrontDownlinks {
   /**
    * 包住對話行程回的下行本文。**要在拿到回應的當下就包**：晚一步，中間到的 `down` 就沒有人收。
    *
-   * @param signal - 這一側主動收線（客戶端斷線、嵌入版切掉）：中止後不再等 `down`。
+   * @param signal - 這一側主動收線（客戶端斷線、嵌入版切掉或不開）：中止就收掉這條線與它的登記，沒人讀也一樣。
    */
   wrap(threadId: string, socket: string, response: Response, signal: AbortSignal): Response {
     const source = response.body;
@@ -92,7 +92,15 @@ export class FrontDownlinks {
       const set = this.#bySocket.get(socket);
       set?.delete(entry);
       if (set?.size === 0) this.#bySocket.delete(socket);
+      signal.removeEventListener('abort', drop);
       stopWaiting?.();
+    };
+
+    const drop = (): void => {
+      finish();
+      reader.cancel().catch(() => undefined);
+      // 要用 `close`：包在外面的那一層收線時還會 `cancel` 這一條，`error` 過的串流會讓它拒絕。
+      controller.close();
     };
 
     const entry: Downlink = {
@@ -116,19 +124,17 @@ export class FrontDownlinks {
     };
 
     const awaitDown = (): Promise<void> => {
-      if (this.#closed || signal.aborted || this.#socketOf(threadId) !== socket) {
+      if (this.#closed || this.#socketOf(threadId) !== socket) {
         return Promise.resolve();
       }
       return new Promise<void>((resolve) => {
         const done = (): void => {
           stopWaiting = undefined;
           clearTimeout(timer);
-          signal.removeEventListener('abort', done);
           resolve();
         };
         const timer = setTimeout(done, this.#waitMs);
         timer.unref();
-        signal.addEventListener('abort', done, { once: true });
         stopWaiting = done;
       });
     };
@@ -174,7 +180,16 @@ export class FrontDownlinks {
         return reader.cancel(reason);
       },
     });
+    if (signal.aborted) drop();
+    else signal.addEventListener('abort', drop, { once: true });
     return new Response(body, { status: response.status, headers: response.headers });
+  }
+
+  /** 還登記著、等監督行程 `down` 的下行條數。 */
+  get size(): number {
+    let size = 0;
+    for (const set of this.#bySocket.values()) size += set.size;
+    return size;
   }
 
   /** 監督行程說 `socket` 上的行程沒了。**要在收掉往那裡的連線之前叫。** */

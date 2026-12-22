@@ -69,7 +69,14 @@ async function conversation(
 
 function front(
   socketFor: (threadId: string) => string | { readonly down: DeathCause },
-  options: { waitMs?: number; principal?: WirePrincipal; records?: StreamRecord[] } = {},
+  options: {
+    waitMs?: number;
+    principal?: WirePrincipal;
+    records?: StreamRecord[];
+    /** 寫 `opened` 這一筆時做什麼；給了它就不必給 `records`。 */
+    opened?: () => Promise<void>;
+    refused?: () => boolean;
+  } = {},
 ) {
   const input = new PassThrough();
   const output = new PassThrough();
@@ -128,13 +135,17 @@ function front(
     forwarder,
     downlinks,
     auth: { authenticate: () => principal },
-    ...(records !== undefined && {
+    ...((records !== undefined || options.opened !== undefined) && {
       embedStreams: {
-        recheck: () => ({ ok: true as const, principal: principal as never }),
-        intervalMs: 60_000,
+        recheck: () =>
+          options.refused?.() === true
+            ? { ok: false as const, reason: 'revoked' as never }
+            : { ok: true as const, principal: principal as never },
+        intervalMs: options.refused === undefined ? 60_000 : 10,
         audit: () => ({
           recordStream: async (record: StreamRecord) => {
-            records.push(record);
+            if (record.outcome === 'opened') await options.opened?.();
+            records?.push(record);
           },
           recordAccess: async () => {},
         }),
@@ -246,6 +257,21 @@ describe('對話行程死掉時的下行', () => {
     // 比原始位元組：認不得死因的框解碼端會丟掉，看事件看不出來。
     expect(await read).toBe(': connected\n\n');
   });
+
+  it.each(['evicted', 'shutdown'] as const)(
+    '`down`（%s）、上游還開著：由前台收掉往那個行程的連線',
+    async (cause) => {
+      const upstream = await conversation();
+      const { handler, down } = front(() => upstream.socket);
+      const line = follow(await open(handler));
+      await expect.poll(() => upstream.responses.length).toBe(1);
+
+      down('t1', cause);
+      await expect.poll(() => line.ended()).toBe(true);
+      await expect.poll(() => upstream.closed.length).toBe(1);
+      expect(line.events).toEqual([]);
+    },
+  );
 
   it('一直沒有 `down`（行程還活著、自己斷了下行）：等到上限就收線，不送框', async () => {
     const upstream = await conversation();
@@ -660,4 +686,84 @@ describe('不是事件流的回應', () => {
     expect(await read).toBe('{"error":"x"}');
     expect(response.status).toBe(409);
   });
+});
+
+describe('嵌入版的線收掉就移除登記，不等 `down`', () => {
+  const principal: WirePrincipal = {
+    kind: 'embed',
+    embedder: 'crm',
+    subject: 'alice',
+    userId: 'u-alice',
+    sessionIdSha256: 'a'.repeat(64),
+  };
+
+  it('寫 `opened` 期間客戶端走掉（503）', async () => {
+    const upstream = await conversation();
+    let write!: () => void;
+    const writing = new Promise<void>((resolve) => {
+      write = resolve;
+    });
+    let asked = false;
+    const { handler, downlinks } = front(() => upstream.socket, {
+      principal,
+      opened: () => {
+        asked = true;
+        return writing;
+      },
+    });
+    const client = new AbortController();
+    const response = open(handler, 't1', { embed: true, signal: client.signal });
+    await expect.poll(() => asked).toBe(true);
+    expect(downlinks.size).toBe(1);
+
+    client.abort();
+    write();
+    expect((await response).status).toBe(503);
+    expect(downlinks.size).toBe(0);
+    await expect.poll(() => upstream.closed.length).toBe(1);
+  });
+
+  it('`opened` 晚一點才寫失敗（500）', async () => {
+    const upstream = await conversation();
+    const { handler, downlinks } = front(() => upstream.socket, {
+      principal,
+      opened: async () => {
+        await pause(20);
+        throw new Error('寫不進去');
+      },
+    });
+    expect((await open(handler, 't1', { embed: true })).status).toBe(500);
+    expect(downlinks.size).toBe(0);
+    await expect.poll(() => upstream.closed.length).toBe(1);
+  });
+
+  it('重驗沒過被切掉，客戶端沒在讀又有積壓', async () => {
+    const upstream = await conversation();
+    let refused = false;
+    const { handler, downlinks } = front(() => upstream.socket, {
+      principal,
+      records: [],
+      refused: () => refused,
+    });
+    await open(handler, 't1', { embed: true });
+    await expect.poll(() => upstream.responses.length).toBe(1);
+    for (let n = 0; n < 5; n += 1) {
+      upstream.responses[0]!.write(FIRST);
+      await pause(5);
+    }
+    expect(downlinks.size).toBe(1);
+
+    refused = true;
+    await expect.poll(() => downlinks.size).toBe(0);
+    await expect.poll(() => upstream.closed.length).toBe(1);
+  });
+});
+
+it('包的時候就已經中止：不登記，線直接收掉', async () => {
+  const downlinks = new FrontDownlinks({ socketOf: () => 's' });
+  const aborted = new AbortController();
+  aborted.abort();
+  const response = downlinks.wrap('t1', 's', new Response(new ReadableStream()), aborted.signal);
+  expect(downlinks.size).toBe(0);
+  expect(await response.text()).toBe('');
 });
