@@ -659,6 +659,7 @@ function handoffSubagents(state: 'running' | 'idle'): SubagentControl {
     history: async () => ({ ok: true, conversation: { entries: HANDOFF_HISTORY, hasMore: false } }),
     stateOf: () => state,
     echoesOf: () => ['先看部署那段'],
+    resumedOf: () => false,
     send: async () => ({ ok: true }),
     interrupt: async () => undefined,
   };
@@ -1633,6 +1634,7 @@ const GUARD_SUBAGENTS: SubagentControl = {
   history: async () => ({ ok: false, message: '' }),
   stateOf: () => 'running',
   echoesOf: () => [],
+  resumedOf: () => false,
   send: async () => ({ ok: true }),
   interrupt: async () => undefined,
 };

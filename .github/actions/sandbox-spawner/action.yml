@@ -15,6 +15,11 @@ inputs:
     description: bundle 上傳成的 artifact 名；空的就不打 bundle
     required: false
     default: ''
+  binaries:
+    description: >-
+      組合行程與宿主兩支 release 執行檔上傳成的 artifact 名（`composition-bin.tar`）；空的就不上傳。給跑 harness 測試的 job 下載（#3030）
+    required: false
+    default: ''
   test:
     description: >-
       'false' 就只編 release 版：略過 fmt、clippy 與兩輪測試，並且只還原 cargo 快取、不存。給只要執行檔的 job 用（#2809），
@@ -122,3 +127,15 @@ runs:
         path: ${{ runner.temp }}/spawner-bundle.tar
         if-no-files-found: error
         retention-days: 7
+    - name: 打包組合行程與宿主
+      if: inputs.binaries != ''
+      shell: bash
+      working-directory: harness/native/sandbox-spawner
+      run: tar -cf "$RUNNER_TEMP/composition-bin.tar" -C "target/$SPAWNER_TARGET/release" nexus-composition nexus-host
+    - if: inputs.binaries != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.binaries }}
+        path: ${{ runner.temp }}/composition-bin.tar
+        if-no-files-found: error
+        retention-days: 1
