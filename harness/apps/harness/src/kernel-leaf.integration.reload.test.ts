@@ -224,7 +224,6 @@ async function rejectAfterApplied(
   expect(rejected.dropped.find((row) => row.id === RELOAD_BAD_ID)?.message).toContain(
     `${RELOAD_BAD_ID}：掛上時拋錯`,
   );
-  // 被退回那一次的清單不掛任何 `v2` 列，候選還掛著的登記進不了對話。
   expect(listed(rejected, plugin).disabled).toBe(true);
 }
 

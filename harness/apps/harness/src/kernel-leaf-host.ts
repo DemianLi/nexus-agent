@@ -66,7 +66,7 @@ interface Registration {
 interface RowTools {
   readonly registrations: Registration[];
   applied: boolean;
-  /** 這一列的登記現在在樹上（同一個插件同時只有一列持有）。 */
+  /** 這一列現在持有：它的登記在樹上，可能一筆都沒有（同一個插件同時只有一列持有）。 */
   holding: boolean;
 }
 
@@ -145,7 +145,6 @@ export function createKernelLeaf(
   };
   const promote = (stage: PluginTools): void => {
     if ([...stage.rows.values()].some((row) => row.holding)) return;
-    // 一筆登記都沒有的列照樣要持有，不然之後掛上的另一列（例如被退回、還沒收掉的那一列）會接手。
     const next = [...stage.rows.values()].find((row) => row.applied);
     if (next === undefined) return;
     next.holding = true;
