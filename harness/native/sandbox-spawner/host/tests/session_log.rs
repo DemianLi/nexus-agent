@@ -2,7 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use nexus_host::session_log::{
-    format_version, read_log, scan_body, Layout, ReadError, Writer, WriterError,
+    format_version, interrupted_turn_closers, read_log, scan_body, Layout, ReadError, Writer,
+    WriterError,
 };
 use serde_json::Value;
 
@@ -351,4 +352,32 @@ fn the_header_line_is_checked_before_anything_is_written() {
         ));
     }
     assert!(!layout.store_dir.exists());
+}
+
+const CLOSERS: &str = include_str!("../../session-log-closers-vectors.json");
+
+#[test]
+fn closers_match_the_shared_vectors_byte_for_byte() {
+    let vectors: Value = serde_json::from_str(CLOSERS).unwrap();
+    for case in vectors["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let body = case["body"].as_str().unwrap().as_bytes();
+        let accepted = scan_body(body, 2).unwrap().valid_bytes as usize;
+        let got = interrupted_turn_closers(&body[..accepted]).unwrap();
+        assert_eq!(
+            String::from_utf8(got).unwrap(),
+            case["closers"].as_str().unwrap(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn closers_refuse_what_they_cannot_reproduce() {
+    let body = concat!(
+        "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{}}\n",
+        "{\"type\":\"tool/call\",\"seq\":1,\"time\":1,\"data\":{\"callId\":7}}\n",
+    );
+    let refused = interrupted_turn_closers(body.as_bytes()).unwrap_err();
+    assert_eq!(refused.seq, 1);
 }

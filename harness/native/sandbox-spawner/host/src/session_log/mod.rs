@@ -5,11 +5,13 @@
 //!
 //! 和 TS 的差別：續接的撕裂尾巴在 [`Writer::open`] 就截（TS 等到第一次寫），所以只在確定要寫時才開。
 
+mod closers;
 mod scan;
 mod spec;
 mod verdict;
 mod writer;
 
+pub use closers::{interrupted_turn_closers, Unrepairable};
 pub use spec::{format_version, is_approval_policy, is_sandbox_mode};
 pub use verdict::{
     closes_turn_line, gated_event, is_approval_audit_line, scan_body, GatedEvent, Prefix, ReadError,

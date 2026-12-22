@@ -1,0 +1,245 @@
+{
+  "note": "TS（session-log-closers-vectors.test.ts）與 Rust（host/tests/session_log.rs）讀同一份。body 是 header 之後的本文；closers 是要接在後面的行。改完輸入跑 gen-known-event-types。",
+  "cases": [
+    {
+      "name": "空本文",
+      "body": "",
+      "closers": ""
+    },
+    {
+      "name": "只開了一輪",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":1,\"time\":10,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "沒有任何輪",
+      "body": "{\"type\":\"model/start\",\"seq\":0,\"time\":10,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"write_file\",\"args\":{}}]}}}}\n{\"type\":\"tool/call\",\"seq\":2,\"time\":12,\"data\":{\"callId\":\"a\",\"name\":\"write_file\",\"args\":{}}}\n",
+      "closers": ""
+    },
+    {
+      "name": "記過與沒記過 tool/call 的各一句，照回覆要的順序",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":11,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":12,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"write_file\",\"args\":{}},{\"id\":\"b\",\"name\":\"write_file\",\"args\":{}},{\"id\":\"c\",\"name\":\"write_file\",\"args\":{}}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":13,\"data\":{\"callId\":\"b\",\"name\":\"write_file\",\"args\":{}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":4,\"time\":13,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"a\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":5,\"time\":13,\"data\":{\"callId\":\"b\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"b\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":6,\"time\":13,\"data\":{\"callId\":\"c\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"c\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"model/end\",\"seq\":7,\"time\":13,\"data\":{\"modelCall\":1,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":8,\"time\":13,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "部分已有結果",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":11,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":12,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"write_file\",\"args\":{}},{\"id\":\"b\",\"name\":\"write_file\",\"args\":{}}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":13,\"data\":{\"callId\":\"a\",\"name\":\"write_file\",\"args\":{}}}\n{\"type\":\"tool/result\",\"seq\":4,\"time\":14,\"data\":{\"callId\":\"a\"}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":5,\"time\":14,\"data\":{\"callId\":\"b\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"b\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"model/end\",\"seq\":6,\"time\":14,\"data\":{\"modelCall\":1,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":7,\"time\":14,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "新的 model/start 清掉上一批待結",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":11,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":12,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"write_file\",\"args\":{}}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":13,\"data\":{\"callId\":\"a\",\"name\":\"write_file\",\"args\":{}}}\n{\"type\":\"model/start\",\"seq\":4,\"time\":14,\"data\":{}}\n",
+      "closers": "{\"type\":\"model/end\",\"seq\":5,\"time\":14,\"data\":{\"modelCall\":1,\"outcome\":\"error\"}}\n{\"type\":\"model/end\",\"seq\":6,\"time\":14,\"data\":{\"modelCall\":4,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":7,\"time\":14,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "model/end 不帶 modelCall：收最後一顆",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":11,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":2,\"time\":12,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":3,\"time\":13,\"data\":{}}\n",
+      "closers": "{\"type\":\"model/end\",\"seq\":4,\"time\":13,\"data\":{\"modelCall\":1,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":5,\"time\":13,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "model/end 帶 modelCall：收指到的那一顆",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":11,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":2,\"time\":12,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":3,\"time\":13,\"data\":{\"modelCall\":1}}\n",
+      "closers": "{\"type\":\"model/end\",\"seq\":4,\"time\":13,\"data\":{\"modelCall\":2,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":5,\"time\":13,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "model/end 指到不存在的：兩顆都還開著",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":11,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":2,\"time\":12,\"data\":{}}\n{\"type\":\"model/end\",\"seq\":3,\"time\":13,\"data\":{\"modelCall\":99}}\n",
+      "closers": "{\"type\":\"model/end\",\"seq\":4,\"time\":13,\"data\":{\"modelCall\":1,\"outcome\":\"error\"}}\n{\"type\":\"model/end\",\"seq\":5,\"time\":13,\"data\":{\"modelCall\":2,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":6,\"time\":13,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "舊格式只有 tool/call",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"tool/call\",\"seq\":1,\"time\":11,\"data\":{\"callId\":\"a\",\"name\":\"write_file\",\"args\":{}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"a\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "重複要同一個 id：名稱換新、順序不動",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"one\",\"args\":{}},{\"id\":\"b\",\"name\":\"write_file\",\"args\":{}},{\"id\":\"a\",\"name\":\"two\",\"args\":{}}]}}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"a\",\"name\":\"two\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":3,\"time\":11,\"data\":{\"callId\":\"b\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"b\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "結掉再要：排到最後",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"write_file\",\"args\":{}},{\"id\":\"b\",\"name\":\"write_file\",\"args\":{}}]}}}}\n{\"type\":\"tool/result\",\"seq\":2,\"time\":12,\"data\":{\"callId\":\"a\"}}\n{\"type\":\"assistant/message\",\"seq\":3,\"time\":13,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"write_file\",\"args\":{}}]}}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":4,\"time\":13,\"data\":{\"callId\":\"b\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"b\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":5,\"time\":13,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"a\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":6,\"time\":13,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "重列已開始的呼叫仍算開始",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"tool/call\",\"seq\":1,\"time\":11,\"data\":{\"callId\":\"a\",\"name\":\"one\",\"args\":{}}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":12,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"two\",\"args\":{}}]}}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":12,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"a\",\"name\":\"two\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":12,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "沒有 id 的不算",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"name\":\"x\",\"args\":{}},{\"id\":\"b\",\"name\":\"write_file\",\"args\":{}}]}}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"b\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"b\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "id 是 null",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":null,\"name\":\"x\",\"args\":{}}]}}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":null,\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":null,\"name\":\"x\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "舊格式的 additional_kwargs.tool_calls",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"additional_kwargs\":{\"tool_calls\":[{\"id\":\"a\",\"function\":{\"name\":\"one\",\"arguments\":\"{}\"}},{\"id\":\"bad\",\"function\":{\"name\":\"two\",\"arguments\":\"{壞\"}},{\"id\":\"nofn\"},{\"id\":\"b\",\"function\":{\"arguments\":\"null\"}}]}}}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"a\",\"name\":\"one\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":3,\"time\":11,\"data\":{\"callId\":\"b\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"b\",\"name\":\"\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "舊格式的一格是 null：整批不算",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"additional_kwargs\":{\"tool_calls\":[{\"id\":\"a\",\"function\":{\"name\":\"one\",\"arguments\":\"{}\"}},null]}}}}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":2,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "tool_calls 在時不讀舊格式",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"new\",\"name\":\"write_file\",\"args\":{}}],\"additional_kwargs\":{\"tool_calls\":[{\"id\":\"old\",\"function\":{\"name\":\"one\",\"arguments\":\"{}\"}}]}}}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"new\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"new\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "v1 的 content 區塊補在 tool_calls 後面、不重複",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"x\"},{\"type\":\"tool_call\",\"id\":\"b\",\"name\":\"two\",\"args\":{}},{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"one\",\"args\":{}}],\"tool_calls\":[{\"id\":\"a\",\"name\":\"one\",\"args\":{}}],\"response_metadata\":{\"output_version\":\"v1\"}}}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"a\",\"name\":\"one\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":3,\"time\":11,\"data\":{\"callId\":\"b\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"b\",\"name\":\"two\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "contentBlocks 的 tool_call 也算",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"contentBlocks\":[{\"type\":\"tool_call\",\"id\":\"a\",\"name\":\"one\",\"args\":{}}]}}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"a\",\"name\":\"one\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "不是 ai 的訊息不算呼叫",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"human\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"write_file\",\"args\":{}}]}}}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":2,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "interrupt 後的 resume 輪開著",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"turn/end\",\"seq\":1,\"time\":11,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":2,\"time\":12,\"data\":{\"kind\":\"resume\"}}\n{\"type\":\"assistant/message\",\"seq\":3,\"time\":13,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"write_file\",\"args\":{}}]}}}}\n{\"type\":\"tool/call\",\"seq\":4,\"time\":14,\"data\":{\"callId\":\"a\",\"name\":\"write_file\",\"args\":{}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":5,\"time\":14,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"a\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":6,\"time\":14,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "turn/failed 收掉的不補",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"write_file\",\"args\":{}}]}}}}\n{\"type\":\"turn/failed\",\"seq\":2,\"time\":12,\"data\":{\"message\":\"壞\"}}\n",
+      "closers": ""
+    },
+    {
+      "name": "end-seed 不重設",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"write_file\",\"args\":{}}]}}}}\n{\"type\":\"session/end-seed\",\"seq\":2,\"time\":12,\"data\":{}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":12,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"a\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":12,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "巢狀很深的參數",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":11,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"a\",\"name\":\"x\",\"args\":{\"d\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}]}}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"a\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"a\",\"name\":\"x\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "跳脫的代理對和原文是同一個 id、落單代理與控制字元、time 寫成指數",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"assistant/message\",\"seq\":1,\"time\":2,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"\\ud83d\\ude00\",\"name\":\"\\ud800 \\u0001\\b\\f\\n\\r\\t\\\"\\\\\\/\\u007f\\u2028中\",\"args\":{}},{\"id\":\"\\udc00\\ud800\",\"name\":\"x\",\"args\":{}}]}}}}\n{\"type\":\"tool/call\",\"seq\":2,\"time\":1e3,\"data\":{\"callId\":\"😀\",\"name\":\"other\",\"args\":{}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":3,\"time\":1000,\"data\":{\"callId\":\"😀\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"😀\",\"name\":\"\\ud800 \\u0001\\b\\f\\n\\r\\t\\\"\\\\/ 中\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":4,\"time\":1000,\"data\":{\"callId\":\"\\udc00\\ud800\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"\\udc00\\ud800\",\"name\":\"x\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":5,\"time\":1000,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "重複的鍵取最後一個",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"tool/call\",\"seq\":1,\"time\":5,\"data\":{\"callId\":\"x\",\"callId\":\"y\",\"name\":\"n\"}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":5,\"data\":{\"callId\":\"y\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"y\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":5,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "撕裂尾巴之前的部分才算",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"turn/end\",\"seq\":1",
+      "closers": "{\"type\":\"turn/end\",\"seq\":1,\"time\":10,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "形狀：completed",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"turn/end\",\"seq\":1,\"time\":10,\"data\":{}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：completed＋待結呼叫",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":20,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c1b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":30,\"data\":{\"callId\":\"c1a\",\"name\":\"write_file\",\"args\":{}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":40,\"data\":{}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：aborted",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":20,\"data\":{\"reason\":{\"kind\":\"aborted\",\"cause\":{\"kind\":\"user\"}}}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：aborted＋待結呼叫",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":20,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c1b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":30,\"data\":{\"callId\":\"c1a\",\"name\":\"write_file\",\"args\":{}}}\n{\"type\":\"model/start\",\"seq\":4,\"time\":40,\"data\":{}}\n{\"type\":\"turn/end\",\"seq\":5,\"time\":50,\"data\":{\"reason\":{\"kind\":\"aborted\",\"cause\":{\"kind\":\"user\"}}}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：failed",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"turn/failed\",\"seq\":1,\"time\":10,\"data\":{\"message\":\"壞了\"}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：failed＋待結呼叫",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":20,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c1b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":30,\"data\":{\"callId\":\"c1a\",\"name\":\"write_file\",\"args\":{}}}\n{\"type\":\"turn/failed\",\"seq\":4,\"time\":40,\"data\":{\"message\":\"壞了\"}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：parked-then-resume",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"interrupt/raised\",\"seq\":1,\"time\":10,\"data\":{\"interruptId\":\"i-1\"}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":20,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":30,\"data\":{\"kind\":\"resume\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":30,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "形狀：parked-then-resume＋待結呼叫",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":20,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c1b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":30,\"data\":{\"callId\":\"c1a\",\"name\":\"write_file\",\"args\":{}}}\n{\"type\":\"interrupt/raised\",\"seq\":4,\"time\":40,\"data\":{\"interruptId\":\"i-1\"}}\n{\"type\":\"turn/end\",\"seq\":5,\"time\":50,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":6,\"time\":60,\"data\":{\"kind\":\"resume\"}}\n{\"type\":\"model/start\",\"seq\":7,\"time\":70,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":8,\"time\":80,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c2a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c2b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":9,\"time\":90,\"data\":{\"callId\":\"c2a\",\"name\":\"write_file\",\"args\":{}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":10,\"time\":90,\"data\":{\"callId\":\"c2a\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"c2a\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":11,\"time\":90,\"data\":{\"callId\":\"c2b\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"c2b\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"model/end\",\"seq\":12,\"time\":90,\"data\":{\"modelCall\":7,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":13,\"time\":90,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "形狀：crash-repaired-before-seed",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"turn/end\",\"seq\":2,\"time\":20,\"data\":{\"reason\":{\"kind\":\"interrupted\",\"cause\":{\"kind\":\"user\"}}}}\n{\"type\":\"session/end-seed\",\"seq\":3,\"time\":30,\"data\":{}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：crash-repaired-before-seed＋待結呼叫",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":20,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c1b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":30,\"data\":{\"callId\":\"c1a\",\"name\":\"write_file\",\"args\":{}}}\n{\"type\":\"model/start\",\"seq\":4,\"time\":40,\"data\":{}}\n{\"type\":\"turn/end\",\"seq\":5,\"time\":50,\"data\":{\"reason\":{\"kind\":\"interrupted\",\"cause\":{\"kind\":\"user\"}}}}\n{\"type\":\"session/end-seed\",\"seq\":6,\"time\":60,\"data\":{}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：legacy-open-seed-then-repair",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"session/end-seed\",\"seq\":2,\"time\":20,\"data\":{}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":30,\"data\":{\"reason\":{\"kind\":\"interrupted\",\"cause\":{\"kind\":\"user\"}}}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：legacy-open-seed-then-repair＋待結呼叫",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":20,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c1b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":30,\"data\":{\"callId\":\"c1a\",\"name\":\"write_file\",\"args\":{}}}\n{\"type\":\"model/start\",\"seq\":4,\"time\":40,\"data\":{}}\n{\"type\":\"session/end-seed\",\"seq\":5,\"time\":50,\"data\":{}}\n{\"type\":\"turn/end\",\"seq\":6,\"time\":60,\"data\":{\"reason\":{\"kind\":\"interrupted\",\"cause\":{\"kind\":\"user\"}}}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：open-seed-new-turn",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"session/end-seed\",\"seq\":2,\"time\":20,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":30,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":30,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "形狀：open-seed-new-turn＋待結呼叫",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":20,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c1b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":30,\"data\":{\"callId\":\"c1a\",\"name\":\"write_file\",\"args\":{}}}\n{\"type\":\"model/start\",\"seq\":4,\"time\":40,\"data\":{}}\n{\"type\":\"session/end-seed\",\"seq\":5,\"time\":50,\"data\":{}}\n{\"type\":\"turn/start\",\"seq\":6,\"time\":60,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":7,\"time\":70,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":8,\"time\":80,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c2a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c2b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":9,\"time\":90,\"data\":{\"callId\":\"c2a\",\"name\":\"write_file\",\"args\":{}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":10,\"time\":90,\"data\":{\"callId\":\"c2a\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"c2a\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":11,\"time\":90,\"data\":{\"callId\":\"c2b\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"c2b\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"model/end\",\"seq\":12,\"time\":90,\"data\":{\"modelCall\":7,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":13,\"time\":90,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "形狀：unclosed-then-start",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"turn/start\",\"seq\":1,\"time\":10,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":2,\"time\":10,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "形狀：unclosed-then-start＋待結呼叫",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":20,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c1b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":30,\"data\":{\"callId\":\"c1a\",\"name\":\"write_file\",\"args\":{}}}\n{\"type\":\"turn/start\",\"seq\":4,\"time\":40,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":5,\"time\":50,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":6,\"time\":60,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c2a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c2b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":7,\"time\":70,\"data\":{\"callId\":\"c2a\",\"name\":\"write_file\",\"args\":{}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":8,\"time\":70,\"data\":{\"callId\":\"c2a\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"c2a\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":9,\"time\":70,\"data\":{\"callId\":\"c2b\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"c2b\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"model/end\",\"seq\":10,\"time\":70,\"data\":{\"modelCall\":5,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":11,\"time\":70,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "形狀：no-turns",
+      "body": "{\"type\":\"todo/write\",\"seq\":0,\"time\":0,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：no-turns＋待結呼叫",
+      "body": "{\"type\":\"todo/write\",\"seq\":0,\"time\":0,\"data\":{}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n",
+      "closers": ""
+    },
+    {
+      "name": "形狀：fork-inherited-prefix",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"turn/end\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"session/end-seed\",\"seq\":2,\"time\":20,\"data\":{\"inherited\":true}}\n{\"type\":\"turn/start\",\"seq\":3,\"time\":30,\"data\":{\"kind\":\"resume\"}}\n",
+      "closers": "{\"type\":\"turn/end\",\"seq\":4,\"time\":30,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "形狀：fork-inherited-prefix＋待結呼叫",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"model/start\",\"seq\":1,\"time\":10,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":2,\"time\":20,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c1b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":3,\"time\":30,\"data\":{\"callId\":\"c1a\",\"name\":\"write_file\",\"args\":{}}}\n{\"type\":\"turn/end\",\"seq\":4,\"time\":40,\"data\":{}}\n{\"type\":\"session/end-seed\",\"seq\":5,\"time\":50,\"data\":{\"inherited\":true}}\n{\"type\":\"turn/start\",\"seq\":6,\"time\":60,\"data\":{\"kind\":\"resume\"}}\n{\"type\":\"model/start\",\"seq\":7,\"time\":70,\"data\":{}}\n{\"type\":\"assistant/message\",\"seq\":8,\"time\":80,\"data\":{\"message\":{\"type\":\"ai\",\"data\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c2a\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"},{\"id\":\"c2b\",\"name\":\"write_file\",\"args\":{},\"type\":\"tool_call\"}]}}}}\n{\"type\":\"tool/call\",\"seq\":9,\"time\":90,\"data\":{\"callId\":\"c2a\",\"name\":\"write_file\",\"args\":{}}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":10,\"time\":90,\"data\":{\"callId\":\"c2a\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"c2a\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"tool/result\",\"seq\":11,\"time\":90,\"data\":{\"callId\":\"c2b\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"c2b\",\"name\":\"write_file\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"model/end\",\"seq\":12,\"time\":90,\"data\":{\"modelCall\":7,\"outcome\":\"error\"}}\n{\"type\":\"turn/end\",\"seq\":13,\"time\":90,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    }
+  ]
+}
