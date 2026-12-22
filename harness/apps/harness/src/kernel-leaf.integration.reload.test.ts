@@ -1,0 +1,259 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { PairClient } from '@nexus/host-bridge';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { BIN, Composition, until } from './kernel-composition-testkit.js';
+import { createKernelLeaf } from './kernel-leaf-host.js';
+import { armStall, RELOAD_STALL_ID } from './kernel-reload-stall.fixture.js';
+import { RELOAD_ROW_ID, reloadCommand, reloadTool } from './kernel-reload-row.fixture.js';
+import { SERVICE_CONSUMER_ID } from './kernel-service-consumer.fixture.js';
+import { SERVICE_PROVIDER_ID } from './kernel-service-provider.fixture.js';
+import { kernelTreeDocument } from './kernel-tree.js';
+import { createLeafRoot } from './leaf-root.js';
+import type { LeafRoot } from './leaf-root.js';
+import { loadPluginConfig } from './plugin-config.js';
+import type { LoadedPluginConfig } from './plugin-config.js';
+
+const ROW_MODULE = import.meta.resolve('./kernel-reload-row.fixture.ts');
+const MODULES: Readonly<Record<string, string>> = {
+  [RELOAD_STALL_ID]: import.meta.resolve('./kernel-reload-stall.fixture.ts'),
+  [RELOAD_ROW_ID]: ROW_MODULE,
+  [SERVICE_PROVIDER_ID]: import.meta.resolve('./kernel-service-provider.fixture.ts'),
+  [SERVICE_CONSUMER_ID]: import.meta.resolve('./kernel-service-consumer.fixture.ts'),
+  goal: '@nexus/plugin-goal',
+};
+
+interface Booted {
+  readonly composition: Composition;
+  readonly root: LeafRoot;
+  readonly logs: string[];
+  list(rows: Readonly<Record<string, object>>): Promise<LoadedPluginConfig>;
+  /** 讓這一列下一次的 `dispose` 指令停在葉子門口，回放行的函式。 */
+  holdDispose(plugin: string): { readonly reached: Promise<void>; release(): void };
+  /** 在同一條橋上走一個來回：組合行程在這之前送出的回覆都到了葉子手上。 */
+  roundTrip(): Promise<void>;
+}
+
+const dirs: string[] = [];
+const booted: { close(): Promise<void> }[] = [];
+
+afterEach(async () => {
+  for (const one of booted.splice(0)) await one.close();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+async function boot(): Promise<Booted> {
+  const composition = await Composition.start(kernelTreeDocument());
+  const root = createLeafRoot({ toolGateGrants: new Set([ROW_MODULE]) });
+  const logs: string[] = [];
+  const holder: { client?: PairClient } = {};
+  const leaf = createKernelLeaf(
+    root.tree,
+    async (body) => {
+      await holder.client?.call('report', { ...body });
+    },
+    async (rows, host) => {
+      await holder.client?.call('tree', { rows: rows as never, host: host as never });
+    },
+    (line) => logs.push(line),
+  );
+  const methods = leaf.methods();
+  const mounted = new Map<number, string>();
+  const holds = new Map<string, (deliver: () => void) => void>();
+  const client = await PairClient.connect({
+    socketPath: composition.pairSocket,
+    startupDeadlineMs: 20_000,
+    register: { tools: [], hooks: [] },
+    methods: {
+      begin: methods.begin,
+      apply: (payload) => {
+        const { row, plugin } = payload as { row: number; plugin: string };
+        mounted.set(row, plugin);
+        return methods.apply(payload);
+      },
+      dispose: (payload) => {
+        const plugin = mounted.get((payload as { row: number }).row) ?? '';
+        const hold = holds.get(plugin);
+        if (hold === undefined) return methods.dispose(payload);
+        holds.delete(plugin);
+        hold(() => methods.dispose(payload));
+        return null;
+      },
+    },
+  });
+  holder.client = client;
+  await until(
+    '葉子握手成功',
+    () => composition.log().includes('葉子握手成功'),
+    () => composition.log(),
+  );
+  const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-reload-'));
+  dirs.push(dir);
+  chmodSync(dir, 0o700);
+  const shipped = join(dir, 'cordis.yml');
+  booted.push({
+    async close() {
+      client.close();
+      await root.dispose().catch(() => undefined);
+      await composition.stop();
+    },
+  });
+  return {
+    composition,
+    root,
+    logs,
+    list(rows) {
+      const yaml = Object.entries(rows)
+        .map(
+          ([id, config]) =>
+            `- id: ${id}\n  name: '${MODULES[id]!}'\n  config: ${JSON.stringify(config)}\n`,
+        )
+        .join('');
+      writeFileSync(shipped, yaml, { mode: 0o600 });
+      chmodSync(shipped, 0o600);
+      return loadPluginConfig(
+        { shipped, overlays: [], warn: () => undefined },
+        { tree: root.tree },
+      );
+    },
+    holdDispose(plugin) {
+      let reach!: () => void;
+      let deliver: (() => void) | undefined;
+      const reached = new Promise<void>((resolve) => (reach = resolve));
+      holds.set(plugin, (send) => {
+        deliver = send;
+        reach();
+      });
+      return { reached, release: () => deliver?.() };
+    },
+    async roundTrip() {
+      await client
+        .call('take_service', { row: '沒有這一列', service: 'hostPool' })
+        .catch(() => undefined);
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  };
+}
+
+const registered = (one: Booted, id: string) => ({
+  tools: one.root.tree.kernelTools(id),
+  gates: one.root.tree.kernelGates(id),
+  commands: one.root.tree.kernelRegistrations(id).commands,
+});
+
+const ofLabel = (label: string) => ({
+  tools: [reloadTool(label)],
+  gates: 1,
+  commands: [reloadCommand(label)],
+});
+
+const listed = (list: LoadedPluginConfig, id: string) => ({
+  disabled: list.plugins.find((entry) => list.rows.get(entry)?.id === id)?.disabled === true,
+  dropped: list.dropped.map((row) => row.id),
+});
+
+/** 重讀、在舊列停住的那一刻看讀清單回來了沒有；回來了就交出那一刻樹上登記著什麼。 */
+async function whileHeld(
+  one: Booted,
+  reading: Promise<LoadedPluginConfig>,
+  reached: Promise<void>,
+  id: string,
+): Promise<ReturnType<typeof registered> | undefined> {
+  let seen: ReturnType<typeof registered> | undefined;
+  void reading.then(() => {
+    seen = registered(one, id);
+  });
+  await reached;
+  await one.roundTrip();
+  return seen;
+}
+
+const rows = (label: string, onDispose: 'none' | 'hold' | 'never' | 'throw' = 'none') => ({
+  [RELOAD_STALL_ID]: {},
+  [RELOAD_ROW_ID]: { label, onDispose },
+});
+
+describe.skipIf(BIN === undefined)(
+  '重讀清單回來時舊列已經交接完（真的樹、真的葉子薄層、真的內核，#4353）',
+  { timeout: 60_000 },
+  () => {
+    it('舊列停在收回途中：讀清單等它收完，回來時是新設定的工具、閘門與命令', async () => {
+      const one = await boot();
+      await one.list(rows('a', 'hold'));
+      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('a'));
+      const stall = armStall();
+      const reading = one.list(rows('b'));
+      expect(await whileHeld(one, reading, stall.reached, RELOAD_ROW_ID)).toBeUndefined();
+      stall.release();
+      expect(listed(await reading, RELOAD_ROW_ID)).toEqual({ disabled: false, dropped: [] });
+      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('b'));
+    });
+
+    it('goal：舊列還沒開始收，讀清單也不先回來', async () => {
+      const one = await boot();
+      await one.list({ goal: {} });
+      const held = one.holdDispose('goal');
+      const reading = one.list({ goal: { defaultMaxGoalRounds: 3 } });
+      expect(await whileHeld(one, reading, held.reached, 'goal')).toBeUndefined();
+      held.release();
+      expect(listed(await reading, 'goal')).toEqual({ disabled: false, dropped: [] });
+      expect(registered(one, 'goal').commands).toEqual(['goal']);
+      expect(one.root.tree.kernelServices('goal')).toEqual(['goals']);
+    });
+
+    it('舊列收回時拋錯：新列照樣接手', async () => {
+      const one = await boot();
+      await one.list(rows('a', 'throw'));
+      expect(listed(await one.list(rows('b')), RELOAD_ROW_ID)).toEqual({
+        disabled: false,
+        dropped: [],
+      });
+      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('b'));
+      // 組合行程的 stderr 跟橋是兩條管子，回覆到了日誌未必到了。
+      await until(
+        '收回的錯寫進組合行程的日誌',
+        () => one.composition.log().includes('收回時拋錯'),
+        () => one.composition.log(),
+      );
+    });
+
+    it('舊列永遠收不完：內核到時限指名那一列，讀清單把它列在掉了的裡面', async () => {
+      const one = await boot();
+      await one.list(rows('a', 'never'));
+      const list = await one.list(rows('b'));
+      expect(list.dropped.map((row) => row.id)).toContain(RELOAD_ROW_ID);
+      await until(
+        '時限寫進組合行程的日誌',
+        () => /reload-row[^\n]*收尾超過時限/.test(one.composition.log()),
+        () => one.composition.log(),
+      );
+    });
+
+    it('設定沒變的重讀：不重掛，也不等', async () => {
+      const one = await boot();
+      await one.list(rows('a'));
+      const held = one.holdDispose(RELOAD_ROW_ID);
+      expect(listed(await one.list(rows('a')), RELOAD_ROW_ID)).toEqual({
+        disabled: false,
+        dropped: [],
+      });
+      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('a'));
+      expect(one.logs.filter((line) => line.includes('收掉'))).toEqual([]);
+      held.release();
+    });
+
+    it('改了提供者的設定：依賴它、設定沒變的那一列也掛回來了才回', async () => {
+      const one = await boot();
+      const both = (omit: object) => ({
+        [SERVICE_PROVIDER_ID]: omit,
+        [SERVICE_CONSUMER_ID]: {},
+      });
+      await one.list(both({}));
+      const list = await one.list(both({ omit: false }));
+      expect(listed(list, SERVICE_CONSUMER_ID)).toEqual({ disabled: false, dropped: [] });
+    });
+  },
+);

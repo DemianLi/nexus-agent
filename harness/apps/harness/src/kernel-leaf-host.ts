@@ -103,7 +103,7 @@ function listedPlugins(tree: LeafTree): LeafPluginLookup {
 /**
  * @param tree - 葉子薄層把列掛進去的那棵樹（開了 `--kernel` 的對話行程）。
  * @param report - 把 `report` 送上橋。
- * @param commit - 把清單上 `v2` 的列整份送上橋（`tree`），提交完成才回、被拒就拋；接到樹的 {@link LeafTree.bindKernelSink}。
+ * @param commit - 把清單上 `v2` 的列整份送上橋（`tree`），每一列都收斂了才回、被拒就拋；接到樹的 {@link LeafTree.bindKernelSink}。
  * @param log - 行程的日誌。
  * @param plugins - 這個葉子認得的插件；省略就是照清單查：只認這一份清單上 `contract: 'v2'` 的列（{@link LeafTree.kernelModuleOf}），
  *   取它模組的 v2 入口（`manifest` 加 `apply`）經 `leafShapeOf` 轉成葉子收的形狀；不是 v2 入口就拋，那一列報 `failed`。

@@ -18,7 +18,9 @@
 //! 起來之後換列（啟停、改設定、熱換）一律經葉子對組合行程呼叫橋上的 `tree`（[`METHOD_TREE`]），payload 是 `{ "rows": [...], "host": [...] }`，
 //! `rows` 的形狀同檔裡的 `rows`。`host` 選填，形狀同檔裡的 `host`，但只放**隨清單有無**的宿主服務（今天是 `sessionDurability`）：
 //! 它是整份期望的一部分，這次沒帶就是撤掉。檔裡的 `host` 在起來時定，不受 `tree` 影響。組合行程把兩者轉成 [`crate::kernel::Tree`]
-//! 交給 [`crate::kernel::Kernel::commit`]，**提交完成才回**：`null` 是切換成功；錯是被拒或候選沒能穩定成 ACTIVE
+//! 交給 [`crate::kernel::Kernel::commit`]，**提交有結果、而且每一列都收斂了才回**（收斂的判準同 [`KernelHost::settled`]）：切換只讓舊列
+//! 開始收、讓依賴換了的列開始重掛，葉子要等舊列收完才把登記交給新列，提早回的話葉子照這一份清單組出來的 thread 會少那一列。
+//! 收不完的列由它自己的 `apply`、`dispose` 時限與整棵樹的時限處理（逾時斷橋，那一則 `tree` 不回）。`null` 是切換成功；錯是被拒或候選沒能穩定成 ACTIVE
 //! （`service_error`，訊息是內核的原因），沒有任何一列被動到。一次只處理一則，上一則沒回之前再來的回 `busy`。
 //! 提交是整棵原子的：同一次裡有一列沒起來，整次退回。
 //!
@@ -336,6 +338,8 @@ pub struct KernelHost {
     leaf_pid: Option<u32>,
     begun: bool,
     tree_call: Option<u64>,
+    /// `tree_call` 的提交已經有結果、還在等每一列收斂。
+    outcome: Option<Result<Value, CallError>>,
     reply: Option<(u64, Result<Value, CallError>)>,
     /// 握手還沒完成就到的 `tree`：橋上的呼叫與 `begin` 的回覆各走各的，葉子一登記好就能送，不等 `begin` 回完。留著，第一次填樹之後再處理。
     early_tree: Option<(u64, Value)>,
@@ -452,6 +456,7 @@ impl KernelHost {
             leaf_pid: None,
             begun: false,
             tree_call: None,
+            outcome: None,
             reply: None,
             early_tree: None,
             tree_limit: limits.tree,
@@ -493,6 +498,7 @@ impl KernelHost {
             PairEvent::Disconnected { .. } => {
                 self.begun = false;
                 self.tree_call = None;
+                self.outcome = None;
                 self.reply = None;
                 self.early_tree = None;
                 self.tree_since = None;
@@ -692,6 +698,8 @@ impl KernelHost {
         }
         self.port.pump(pair);
         self.drain_events();
+        // 要殺葉子的那一輪，斷橋排在下面送回覆之前：收尾逾時的列在內核裡已經算收掉，那一則回覆不能到葉子手上。
+        self.reply_settled_tree();
         self.watch_tree(now);
         if let Some(kill) = self.link.take_kill() {
             say!("內核要殺世代 {} 的葉子（{}），斷橋", kill.era, kill.why);
@@ -765,7 +773,16 @@ impl KernelHost {
     }
 
     fn settle_tree(&mut self, outcome: Result<Value, CallError>) {
-        if let Some(id) = self.tree_call.take() {
+        if self.tree_call.is_some() {
+            self.outcome = Some(outcome);
+        }
+    }
+
+    fn reply_settled_tree(&mut self) {
+        if self.outcome.is_none() || !self.rows_settled() {
+            return;
+        }
+        if let (Some(id), Some(outcome)) = (self.tree_call.take(), self.outcome.take()) {
             self.reply = Some((id, outcome));
         }
     }
@@ -799,9 +816,10 @@ impl KernelHost {
 
     /// 第一次握手之後，每一列都不在「還要動」的狀態：Active、失敗、自我停用，或停在等待依賴的服務；而且沒有一則 `tree` 還在提交。
     pub fn settled(&self) -> bool {
-        if !self.loaded || self.tree_call.is_some() || self.reply.is_some() {
-            return false;
-        }
+        self.loaded && self.tree_call.is_none() && self.reply.is_none() && self.rows_settled()
+    }
+
+    fn rows_settled(&self) -> bool {
         let report = self.core.view().report();
         self.names.iter().all(|name| {
             report

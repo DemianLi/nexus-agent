@@ -761,9 +761,17 @@ fn started_with_tree_limit(tag: &str, tree_ms: u64) -> (Rig, Leaf) {
 impl Leaf {
     fn tree_settling(&mut self, payload: Value) -> (Option<Result<Value, String>>, Vec<Value>) {
         let id = self.send_call(METHOD_TREE, payload);
+        self.drive_tree(id, GUARD)
+    }
+
+    /// 照 [`Leaf::tree_settling`] 回 `apply`、扣住 `dispose`；`wait` 內沒有下一則就停，`tree` 還沒回的話結果是 `None`。
+    fn drive_tree(
+        &mut self,
+        id: u64,
+        mut wait: Duration,
+    ) -> (Option<Result<Value, String>>, Vec<Value>) {
         let mut held = Vec::new();
         let mut result = None;
-        let mut wait = GUARD;
         while let Some(message) = self.read_for(wait) {
             match message.expect("橋斷了") {
                 PairMessage::Call {
@@ -896,37 +904,17 @@ fn a_tree_that_settles_in_time_is_left_alone() {
 }
 
 #[test]
-fn a_new_tree_before_the_limit_restarts_the_clock() {
-    const LIMIT: u64 = 2000;
-    let (rig, mut leaf) = started_with_tree_limit("tree-superseded", LIMIT);
+fn a_tree_is_answered_only_after_the_old_row_is_disposed() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-waits-dispose", 20_000);
     let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
     assert_eq!(first, Some(Ok(Value::Null)));
-    let sent = Instant::now();
-    let (second, held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "乙" })]));
-    assert_eq!(second, Some(Ok(Value::Null)));
+    let id = leaf.send_call(METHOD_TREE, sited_rows(&[json!({ "prefix": "乙" })]));
+    let (early, held) = leaf.drive_tree(id, QUIET);
+    assert_eq!(early, None, "甲還沒收完就回了");
     assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
-    std::thread::sleep(Duration::from_millis(LIMIT / 2).saturating_sub(sent.elapsed()));
-    let (third, also_held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "丙" })]));
-    assert_eq!(third, Some(Ok(Value::Null)));
-    let watch = Duration::from_millis(LIMIT * 5 / 4).saturating_sub(sent.elapsed());
-    assert!(
-        !leaf.cut_within(watch),
-        "照乙起算的時限到了就斷：沒有重新起算"
-    );
-    assert!(
-        !rig.stderr_text().contains("還沒收斂"),
-        "{}",
-        rig.stderr_text()
-    );
-    for command in held.iter().chain(also_held.iter()) {
-        leaf.report_disposed(command);
-    }
-    assert!(!leaf.cut_within(Duration::from_millis(LIMIT + 500)));
-    assert!(
-        !rig.stderr_text().contains("還沒收斂"),
-        "{}",
-        rig.stderr_text()
-    );
+    leaf.report_disposed(&held[0]);
+    let (second, _) = leaf.drive_tree(id, GUARD);
+    assert_eq!(second, Some(Ok(Value::Null)), "{}", rig.stderr_text());
 }
 
 fn stuck_line(rig: &Rig) -> String {
@@ -992,8 +980,9 @@ fn a_row_stuck_in_dispose_lists_the_effect_it_is_still_disposing() {
     let (rig, mut leaf) = started_with_tree_limit("tree-disposing", 600);
     let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
     assert_eq!(first, Some(Ok(Value::Null)));
-    let (second, held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "乙" })]));
-    assert_eq!(second, Some(Ok(Value::Null)));
+    let id = leaf.send_call(METHOD_TREE, sited_rows(&[json!({ "prefix": "乙" })]));
+    let (second, held) = leaf.drive_tree(id, QUIET);
+    assert_eq!(second, None, "甲還沒收完就回了");
     assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
     assert!(leaf.cut_within(GUARD), "甲一直收不完，過了時限橋該斷");
     let stuck = stuck_line(&rig);
