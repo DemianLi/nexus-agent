@@ -223,11 +223,13 @@ describe('算預覽的時間預算（假時鐘）', () => {
     clock.nextEstimateCostMs = 0;
   });
 
-  async function timed(duringSave: () => void) {
+  async function timed(duringSave: () => void, beforeFirstAwait: () => void = () => {}) {
     const warnings: string[] = [];
     const inner = fakeStore();
     const store: SpillStore = {
       saveText: async (request) => {
+        beforeFirstAwait();
+        await Promise.resolve();
         duringSave();
         return inner.saveText(request);
       },
@@ -247,9 +249,10 @@ describe('算預覽的時間預算（假時鐘）', () => {
   }
 
   it('存檔慢於預算：照樣換成預覽，存下去的是全文', async () => {
-    const { out, warnings, requests } = await timed(() => {
+    const slow = () => {
       clock.now += 10_000;
-    });
+    };
+    const { out, warnings, requests } = await timed(slow, slow);
     expect(out.content).toContain('Full formatted result stored at: /large_tool_results/');
     expect(estimateTextTokens(out.content as string)).toBeLessThanOrEqual(500);
     expect(requests[0]?.content).toBe(big);
