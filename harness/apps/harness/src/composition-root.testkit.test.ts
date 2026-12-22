@@ -19,12 +19,13 @@ const roots = compositionRoots();
 
 afterEach(() => roots.close());
 
-/** 只問本行程的子行程：輸出量不隨機器上別的行程變。`pgrep`、`ps` 查不到任何行程時以 1 結束。 */
+/** `pgrep`、`ps` 查不到任何行程時以 1 結束。 */
 function lines(command: string, args: string[]): string[] {
   try {
     return execFileSync(command, args, { encoding: 'utf8' }).split('\n').filter(Boolean);
   } catch (error) {
-    if ((error as { status?: number }).status === 1) return [];
+    const { status, stderr } = error as { status?: number; stderr?: string };
+    if (status === 1 && stderr === '') return [];
     throw error;
   }
 }
@@ -119,13 +120,12 @@ describe('組合模式的測試根', () => {
       start: (options) =>
         startCliPair({
           ...options,
-          // 真的那一支從事件回呼裡拋，沒人接得住；這裡接下來看它拋了什麼。
           exit: (code) => {
             try {
               return options.exit(code);
             } catch (error) {
               thrown.push(error);
-              return undefined as never;
+              return undefined;
             }
           },
         }),

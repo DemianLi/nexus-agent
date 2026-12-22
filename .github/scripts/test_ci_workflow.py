@@ -384,7 +384,6 @@ class TestLight(unittest.TestCase):
         self.assertEqual(calls, [])
 
     def run_step(self, step: dict, tests: str, vitest: int = 0) -> tuple[int, list[str]]:
-        """拿假的 pnpm 跑 test-light 的 Test 那一步，回結束碼與 pnpm 收到的參數。"""
         with tempfile.TemporaryDirectory() as name:
             tmp = Path(name)
             fake = tmp / 'pnpm'
