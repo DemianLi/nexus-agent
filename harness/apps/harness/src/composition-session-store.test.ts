@@ -344,8 +344,7 @@ describe('寫入交給組合行程', () => {
 });
 
 describe('交出時放鎖失敗之後的重送', () => {
-  /** 一份尾端有撕裂的會話，經組合行程的 store 接回來並接上真的持久化層，交出時那一次放鎖失敗。 */
-  async function resumedWithTornTail() {
+  async function resumedAfterFailedHandOver() {
     const seed = local().create(header());
     await seed.append([event(0)]);
     await seed.close();
@@ -371,14 +370,14 @@ describe('交出時放鎖失敗之後的重送', () => {
   }
 
   it('沒人插寫：下一次 flush 交接成功，留著的那一批送得出去', async () => {
-    const { calls, persistence } = await resumedWithTornTail();
+    const { calls, persistence } = await resumedAfterFailedHandOver();
     await persistence.flush();
     expect(calls.map((call) => call.method)).toEqual(['log_open', 'log_append', 'log_flush']);
     await persistence.dispose();
   });
 
   it('別人接手寫過：重送不再動檔案，帶的是原本的顆數', async () => {
-    const { log, calls, persistence } = await resumedWithTornTail();
+    const { log, calls, persistence } = await resumedAfterFailedHandOver();
     const other = await local().resume(ID);
     await other.stored.append([event(1), event(2)]);
     await other.stored.close();

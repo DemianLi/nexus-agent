@@ -608,7 +608,6 @@ class JsonlStoredSession implements StoredSession {
   #publish: PublishProgress = {};
   /** 這個把手講過日誌長過額度了沒（{@link #warnIfOverBudget}）。 */
   #overBudgetWarned = false;
-  /** 交出去的那一份；有了它就不再寫、也不再截。 */
   #handedOver: SessionHandOver | undefined;
 
   /**
@@ -2291,14 +2290,12 @@ async function resumeLocked(
       const opened = await resumeSite(directory, id, site, context, sessionLease, (held) => {
         reservation = held;
       });
-      // 舊路徑的鎖到這裡就用完了。放它丟錯就不交把手，走下面的失敗路徑把租約與額度收掉。
       await legacyLease?.release();
       resumed = opened;
     }
   } catch (error: unknown) {
     failure = { error };
   }
-  // 把手握著 `session.lock` 與額度。
   if (resumed !== undefined) return resumed;
   const failures: unknown[] = [];
   reservation?.release();

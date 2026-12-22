@@ -156,11 +156,11 @@ describe('放鎖失敗', () => {
     const names = await readdir(dir, { recursive: true });
     await rm(join(dir, names.find((name) => name.endsWith('.header.json')) as string));
     const log = join(dir, names.find((name) => name.endsWith('.jsonl')) as string);
-    // 額度只夠一份：第一次的沒還，第二次就佔不到。
+    const roomForOneLog = (await stat(log)).size * 1.5;
     const store = openJsonlSessionStore({
       directory: dir,
       lock: failFirstUnlock(perlFlock(spawnerFlock)),
-      logBudget: createSessionLogBudget((await stat(log)).size * 1.5),
+      logBudget: createSessionLogBudget(roomForOneLog),
     });
     await expect(store.resume('cli')).rejects.toThrow('unlock boom');
     const again = await store.resume('cli');
