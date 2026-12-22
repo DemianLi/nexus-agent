@@ -2309,6 +2309,8 @@ WorkingDirectory=/var/lib/nexus-agent
 # 記憶體上限（整個 cgroup：serve、MCP 子行程、rg 都算在內）與 V8 heap 上限成對：
 # --max-old-space-size（MiB）取 MemoryMax 的 70%，改一個要一起改另一個，算法與依據見下面〈記憶體上限〉。
 MemoryMax=4G
+# 單元裡有行程被 OOM killer 殺掉時，服務繼續跑。不寫的話照 systemd 的預設 stop 停掉整個服務，所有對話一起斷（見下面〈OOMPolicy=continue〉）。
+OOMPolicy=continue
 
 # 直接 exec node，不經 pnpm：經 pnpm run 起的話，收到 SIGTERM 之後 pnpm 自己以 SIGTERM 結束，serve 收尾失敗的退出碼 1
 # 傳不出來，systemd 把它當成正常停止（#4011，pnpm 12.29.0 在 macOS 實測，Linux 未測）。
@@ -2354,8 +2356,18 @@ WantedBy=multi-user.target
     `systemctl stop` 時，收尾逾時（5 秒）、serve 強制結束後還沒收掉的子行程，靠上面 systemd 的 SIGKILL 收。有包 spawner `--guard` 的 stdio 子行程，另外靠 `PR_SET_PDEATHSIG` 跟著 serve 死（沒包的情況見 `harness/apps/harness/src/mcp-sandbox.ts`）。
   - systemd 在 `KillSignal` 之後一定緊接著送 SIGCONT，`mixed` 下只有主行程收到。harness 的 TypeScript 沒有任何行程註冊 SIGCONT。監督行程只用 signalfd 收 SIGINT、SIGTERM、SIGHUP、SIGCHLD；SIGCONT 落回預設處置，行程沒被停住時就忽略。
     監督行程自己送給對話行程的 SIGCONT（用來壓住吃滿 CPU 的行程，#2496）是另一回事。
-  - **沒有在真的 systemd 底下跑過。** 手冊 `systemd.service` 只讀到前半，`Restart=` 那一節沒讀。
+  - **沒有在真的 systemd 底下跑過。**
     主行程自己結束（不是被要求停止）時，cgroup 裡剩下的行程怎麼處理，手冊沒有明寫。監督行程直接起的行程另外帶 `PR_SET_PDEATHSIG`，監督行程被殺時它們跟著死；更下一層的行程不一定有。
+- **`OOMPolicy=continue`：一個行程被 OOM 殺掉時服務不停**（[#4376](https://github.com/DemianLi/nexus-agent/issues/4376)）。
+  - 記憶體不夠時，監督行程讓核心先挑對話行程（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)，它起的工具子行程跟著一起先被挑），其他對話照常。這要單元繼續跑才成立。
+  - **不寫這一行時**，服務照 systemd 的 `DefaultOOMPolicy=` 走，內建值是 `stop`（主機可以在 `system.conf` 改）。單元裡任何一個行程被 OOM killer 殺掉，整個服務就被停掉，結果記成 `oom-kill`，所有對話一起斷。範本有 `Restart=on-failure`，所以之後會重新拉起（受 `StartLimitBurst` 限制）。
+  - **單元檔沒有這一行的部署，自己補**：在 `[Service]` 加 `OOMPolicy=continue`，然後 `sudo systemctl daemon-reload`、`sudo systemctl restart nexus-agent`（重啟會斷開進行中的對話）。用 `systemctl show -p OOMPolicy nexus-agent` 確認印出 `OOMPolicy=continue`。Docker 部署不用。
+  - **主行程（監督行程，`single` 時是 serve）自己被 OOM 殺掉時照樣重啟**，根據分三層：
+    - 手冊 `systemd.service` 的 `Restart=`：`on-failure` 在行程被訊號終止時重啟，排除 `SIGHUP`、`SIGINT`、`SIGTERM`、`SIGPIPE` 四個。OOM killer 送的是 `SIGKILL`。
+    - 手冊沒有明寫 OOM 殺掉主行程、又設了 `OOMPolicy=continue` 時的行為。
+    - 原始碼 `src/core/service.c`：`continue` 時 OOM 事件只記一行 debug 就返回（`service_notify_cgroup_oom_event`）；主行程被訊號殺掉的結果是 `signal`（`service_sigchld_event`），`on-failure` 對這個結果會重啟（`service_shall_restart`）。cgroup 裡剩下的行程怎麼收，沒有查。
+  - 要查是誰被殺，看核心日誌（`journalctl -k`）：systemd 在 `continue` 下只用 debug 層級記。
+  - 依據是 systemd v257 的手冊與原始碼。**沒有在真的 systemd 上跑過**：對話行程被殺後服務與其他對話是否照常，還沒有實測。
 - **收尾失敗之後**（[#2196](https://github.com/DemianLi/nexus-agent/issues/2196)）：serve 以 1 結束，原因印在標準錯誤。下面照 systemd 的語意推論，**沒有實跑過**：
   - 上面這份 `Restart=on-failure` 的單元，`systemctl stop` 時不重啟，單元進 `failed`。排除原因後，`systemctl reset-failed nexus-agent` 再啟動。
   - 不是 `systemctl stop` 送的 `SIGTERM` 會重啟；連續失敗滿 `StartLimitBurst` 後，單元進 `failed`。

@@ -1,11 +1,12 @@
 /**
  * `docs/operations.md`〈用 systemd 常駐〉那份單元檔範本的紅燈。
  *
- * 範本是文件裡的一段文字，沒人跑它就沒人知道它跟程式碼脫鉤了。這裡把它讀出來，釘住六件會靜靜壞掉的事：
+ * 範本是文件裡的一段文字，沒人跑它就沒人知道它跟程式碼脫鉤了。這裡把它讀出來，釘住七件會靜靜壞掉的事：
  * `TimeoutStopSec` 要比 serve 自己的收尾上限與 per-thread 監督行程的最壞停機都大、`KillMode` 是 `mixed`、
  * `ExecStart` 直接 exec node 且旗標是 serve 真的收的、
  * home 與工作區不重疊（重疊會讓 serve 起不來）、key 不寫進單元檔、
- * `MemoryMax` 與 node 的 `--max-old-space-size` 成對（改了一個沒改另一個，上限就不是量過的那個比例）。
+ * `MemoryMax` 與 node 的 `--max-old-space-size` 成對（改了一個沒改另一個，上限就不是量過的那個比例）、
+ * `OOMPolicy` 是 `continue`（預設的 `stop` 會讓一個行程被 OOM 殺掉時停掉整個服務）。
  */
 
 import { readFileSync } from 'node:fs';
@@ -154,6 +155,10 @@ describe('operations.md 的 systemd 單元檔範本', () => {
     expect(flags).toHaveLength(1);
     expect(nodeFlags).toHaveLength(1);
     expect(Number(flags[0]?.split('=')[1])).toBe(Math.floor(memoryMaxMiB * 0.7));
+  });
+
+  it('OOMPolicy 是 continue：一個行程被 OOM 殺掉時單元繼續跑', () => {
+    expect(one(unit, 'Service', 'OOMPolicy')).toBe('continue');
   });
 
   it('只在失敗時重啟，並限制重啟次數', () => {
