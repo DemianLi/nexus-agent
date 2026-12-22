@@ -1,6 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -205,6 +206,27 @@ async function gone(pid: number): Promise<boolean> {
   return true;
 }
 
+/** 等到 `url` 的埠連不上（listener 關了）。上限短於 serve 的 5 秒收尾上限。 */
+async function refused(url: string): Promise<void> {
+  const { hostname, port } = new URL(url);
+  const deadline = Date.now() + 4_000;
+  for (;;) {
+    const open = await new Promise<boolean>((resolve) => {
+      const socket = connect(Number(port), hostname);
+      socket.once('connect', () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.once('error', (error: NodeJS.ErrnoException) =>
+        resolve(error.code !== 'ECONNREFUSED'),
+      );
+    });
+    if (!open) return;
+    if (Date.now() > deadline) throw new Error(`4 秒內 listener 沒關：${url}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 async function pairOf(started: Started): Promise<{ host: number; composition: number }> {
   await turnIn(started, 'thread-p');
   const serve = started.child.pid!;
@@ -344,12 +366,18 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     expect(await gone(host)).toBe(true);
   }, 180_000);
 
-  it('收尾時 serve 自己收失敗（SIGTERM 與組合行程死掉同時）：照樣收一對，宿主不在、暫存目錄清掉', async () => {
+  it('收尾時 serve 自己收失敗（收尾途中組合行程死掉）：照樣收一對，宿主不在、暫存目錄清掉', async () => {
     const started = await start();
+    const url = await urlOf(started);
     const { host, composition } = await pairOf(started);
+    strays.push(composition, host);
     const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
     expect(pairDir).toBeDefined();
+    // 先停住組合行程：serve 收尾時寫日誌的最後一步等不到回覆，不會搶在它死掉之前收完。
+    signalPid(composition, 'SIGSTOP');
     started.child.kill('SIGTERM');
+    // listener 關了才殺：此時收尾確實開始了。橋斷 500 毫秒後葉子仍會以 70 結束，除非那之前收尾已失敗、走到收一對。
+    await refused(url);
     signalPid(composition, 'SIGKILL');
     expect(await started.exited).toBe(1);
     expect(started.log()).toContain('flush');
