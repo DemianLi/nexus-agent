@@ -436,6 +436,7 @@ export type {
   UnreplayableReason,
 } from './conversation-replay.js';
 export {
+  closerError,
   deriveConversation,
   isBlankContent,
   isBlankContentArray,
