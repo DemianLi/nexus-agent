@@ -51,6 +51,9 @@ export interface HostMcpApproval {
   readonly exempt: readonly string[];
 }
 
+/** 落單的代理對：`JSON.stringify` 寫得出、過橋的編碼與組合行程都不收。 */
+export const LONE_SURROGATE = /\p{Surrogate}/u;
+
 const ASK_ALL: HostMcpApproval = { default: 'ask', exempt: [] };
 
 function approvalOf(config: Fields): HostMcpApproval {
@@ -63,7 +66,7 @@ function approvalOf(config: Fields): HostMcpApproval {
   if (fallback !== 'ask' || !(exempt === undefined || Array.isArray(exempt))) return ASK_ALL;
   const names: unknown[] = exempt ?? [];
   return names.every((tool): tool is string => typeof tool === 'string' && tool !== '')
-    ? { default: 'ask', exempt: names }
+    ? { default: 'ask', exempt: names.filter((tool) => !LONE_SURROGATE.test(tool)) }
     : ASK_ALL;
 }
 
@@ -101,10 +104,10 @@ export function hostMcpApprovals(
   entries: readonly ConfigEntry[],
 ): Readonly<Record<string, HostMcpApproval>> {
   return Object.fromEntries(
-    [...mcpRows(entries)].map(([name, configs]) => [
-      name,
-      configs.map(approvalOf).reduce(stricter),
-    ]),
+    [...mcpRows(entries)]
+      // 一個解不開的名字會讓組合行程整份讀不進去。
+      .filter(([name]) => !LONE_SURROGATE.test(name))
+      .map(([name, configs]) => [name, configs.map(approvalOf).reduce(stricter)]),
   );
 }
 

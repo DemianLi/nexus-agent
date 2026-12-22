@@ -220,6 +220,21 @@ describe('createCompositionMcpLink', () => {
     });
   });
 
+  it('callId 有落單代理對（過橋的編碼會拒）就不帶，呼叫照送；不換成別的字（#4261）', async () => {
+    const { bridge, host } = opened();
+    const { id } = await openReady(host, bridge);
+    void host
+      .call(
+        'mcp/client',
+        'call',
+        { open: id, method: 'tools/call', params: '{}' },
+        { callId: 'call-\ud800' },
+      )
+      .catch(() => undefined);
+    const sent = await sentAt(bridge, 2);
+    expect(sent.payload).toStrictEqual({ binding: 7, method: 'tools/call', params: '{}' });
+  });
+
   it('call 的 signal 交給橋（取消由橋送 cancel）；沒有 onChunk 也送得出去', async () => {
     const { bridge, host } = opened();
     const { id } = await openReady(host, bridge);

@@ -27,6 +27,7 @@ import {
 } from '@nexus/host-bridge';
 import { MCP_HTTP_URL_PATTERN } from '@nexus/mcp-pool';
 import type { McpHostRowBuilder } from '@nexus/plugin-mcp';
+import { LONE_SURROGATE } from './host-mcp-servers.js';
 import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/tools';
 
 const MCP_SERVICE = 'mcp/client';
@@ -184,7 +185,8 @@ export function createCompositionMcpLink(): CompositionMcpLink {
           binding,
           method: fields.method as Json,
           params: fields.params as Json,
-          ...(callId !== undefined && { callId }),
+          // 編不過橋的不帶，不替換：替換後不同的 id 可能撞成一個。
+          ...(callId !== undefined && !LONE_SURROGATE.test(callId) && { callId }),
         },
         {
           ...(signal !== undefined && { signal }),

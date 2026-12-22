@@ -54,6 +54,17 @@ describe('hostMcpApprovals', () => {
     }
   });
 
+  it('有落單代理對的名字不寫進設定：組合行程解不開整份，每條對話都起不來', () => {
+    const bad = 'get\ud800';
+    expect(approvalsOf({ exempt: [bad, 'put'] })).toEqual({ default: 'ask', exempt: ['put'] });
+    expect(
+      hostMcpApprovals([
+        { name: MCP, config: http('s') },
+        { name: MCP, config: http(bad) },
+      ]),
+    ).toEqual({ s: askAll });
+  });
+
   it('同名的列取最嚴的，停用的列不算', () => {
     const allow = { default: 'allow' };
     expect(approvalsOf(allow, {})).toEqual(askAll);
