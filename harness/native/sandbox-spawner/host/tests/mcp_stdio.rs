@@ -1676,7 +1676,7 @@ mod group {
         stderr
     }
 
-    /// 等到 `pid` 真的換成 `cmdline` 那支程式：`exec` 之前就死掉的子行程，`spawn` 照樣回成功，殭屍的 `oom_score_adj` 也照樣讀得到。
+    /// 等到 `pid` 真的換成 `cmdline` 那支程式：沒回報錯誤就死在 `exec` 之前的子行程，`spawn` 照樣回成功，殭屍的 `oom_score_adj` 也照樣讀得到。
     fn wait_until_exec(pid: i32, cmdline: &[u8]) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
@@ -1727,7 +1727,7 @@ mod group {
             assert_eq!(spawned_oom_score_adj(1), [STDIO_OOM_SCORE_ADJ]);
             return;
         }
-        // 只往上調：一般使用者調不到 `oom_score_adj_min` 以下，而那個值讀不到。
+        // 只往上調：沒有 `CAP_SYS_RESOURCE` 的行程調不到 `oom_score_adj_min` 以下，而那個值讀不到。
         let inherit = (oom_score_adj(std::process::id() as i32) < 100).then_some("100");
         run_alone("繼承的_oom_score_adj_較低時調高", inherit, &[]);
     }
