@@ -407,13 +407,6 @@ impl Kernel {
         Ok(uid)
     }
 
-    pub(crate) fn left_by_failed_commit(&self, id: FiberId) -> bool {
-        let running = self.commit.as_ref().map(|c| c.id);
-        self.fiber(id)
-            .and_then(|f| f.candidate)
-            .is_some_and(|c| Some(c) != running)
-    }
-
     pub(crate) fn leaf_hold(&self, id: FiberId) -> Option<LeafHold> {
         self.fiber(id)?.plugin.as_ref()?.leaf_hold()
     }

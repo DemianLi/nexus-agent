@@ -1047,6 +1047,78 @@ fn a_failed_commit_is_answered_at_once_and_a_leftover_still_applying_is_not_wait
 }
 
 #[test]
+fn a_leftover_still_applying_is_waited_for_when_the_row_of_its_name_is_not_active() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-kept-waiting", 30_000);
+    let row = |name: &str, extra: Value| {
+        let mut manifest = json!({ "name": name });
+        manifest
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!({ "manifest": manifest, "config": {} })
+    };
+    let provider = row(
+        "greeting",
+        json!({ "provides": [{ "name": "greet", "version": "1.0.0" }] }),
+    );
+    let kept = row(
+        "greeted",
+        json!({ "inject": [{ "service": "greet", "range": "^1.0.0" }] }),
+    );
+
+    let id = leaf.send_call(METHOD_TREE, json!({ "rows": [provider, kept] }));
+    let (first, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
+    assert_eq!(first, Some(Ok(Value::Null)), "{}", rig.stderr_text());
+
+    // 被退回的那一次換了 `greeted` 的 manifest（不依賴任何服務），候選停在 `apply`。
+    let id = leaf.send_call(
+        METHOD_TREE,
+        json!({ "rows": [provider, row("greeted", json!({})), row("bad", json!({}))] }),
+    );
+    let mut leftover = None;
+    let mut bad = None;
+    while leftover.is_none() || bad.is_none() {
+        let Some(Some(PairMessage::Call {
+            call,
+            method,
+            payload,
+            ..
+        })) = leaf.read_for(GUARD)
+        else {
+            panic!("沒收到兩個候選的 apply：{}", rig.stderr_text());
+        };
+        leaf.answer(call, Value::Null);
+        assert_eq!(method, METHOD_APPLY);
+        if payload["plugin"] == "greeted" {
+            leftover = Some(payload);
+        } else {
+            bad = Some(payload);
+        }
+    }
+    let bad = bad.unwrap();
+    leaf.send_call(
+        METHOD_REPORT,
+        encode_report(&Report {
+            row: bad["row"].as_u64().unwrap() as u32,
+            era: bad["era"].as_u64().unwrap(),
+            seq: bad["seq"].as_u64().unwrap(),
+            outcome: Outcome::Failed("壞了".to_string()),
+        }),
+    );
+    let (failed, _) = leaf.drive_tree(id, QUIET);
+    assert!(matches!(failed, Some(Err(_))), "{failed:?}");
+    let leftover = leftover.unwrap();
+
+    // 拿掉提供者：`greeted` 的正式列缺依賴。
+    let id = leaf.send_call(METHOD_TREE, json!({ "rows": [kept] }));
+    let (early, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
+    assert_eq!(early, None, "候選還掛著就回了");
+    leaf.report_applied(&leftover);
+    let (reply, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
+    assert_eq!(reply, Some(Ok(Value::Null)), "{}", rig.stderr_text());
+}
+
+#[test]
 fn a_tree_still_waiting_when_shutdown_starts_is_answered_with_an_error() {
     let (rig, mut leaf) = started_with_tree_limit("tree-shutdown", 30_000);
     let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));

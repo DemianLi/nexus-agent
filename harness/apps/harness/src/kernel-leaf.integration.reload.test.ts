@@ -543,6 +543,22 @@ describe.skipIf(BIN === undefined)(
       }
     }
 
+    it('正式列的依賴被拿掉、被退回的候選停在收回途中：讀清單等它收完，那一列判停用', async () => {
+      const one = await boot();
+      await one.list(rows('a'));
+      const stall = armStall();
+      await rejectAfterApplied(one, rejectedRow, RELOAD_ROW_ID);
+      await stall.reached;
+      const sent = one.treesSent();
+      const reading = one.list({ [RELOAD_ROW_ID]: { label: 'a' } });
+      const returned = snapshotOnReturn(reading, () => registered(one, RELOAD_ROW_ID));
+      await reportedAndFlushed(one, () => one.treesSent() > sent);
+      expect(returned.seen()).toBeUndefined();
+      stall.release();
+      expect(listed(await returned.done, RELOAD_ROW_ID).disabled).toBe(true);
+      expect(returned.seen()).toEqual({ tools: [], gates: 0, commands: [] });
+    });
+
     it('沒有任何登記的列換成有登記的設定：新的接手', async () => {
       const one = await boot();
       await one.list({ [RELOAD_STALL_ID]: {}, [RELOAD_ROW_ID]: { registers: 'none' } });

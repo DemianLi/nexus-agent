@@ -843,18 +843,14 @@ impl KernelHost {
             && self.rows_settled(|_, _| false)
     }
 
-    /// `row` 是失敗的提交留下的候選，而且葉子現在與之後都不會讓它持有登記：同一個插件有一列 `Active` 的正式列，
-    /// 而候選還沒從 `apply` 回來（正式列先拿到），或那一列在這次提交裡沒有重掛過（一直持有著）。
+    /// 葉子現在與之後都不會讓 `row` 持有登記：同一個插件有另一列 `Active`，而 `row` 還沒從 `apply` 回來
+    /// （`Active` 那一列先拿到），或 `Active` 那一列在這次提交裡沒有重掛過（一直持有著）。`Active` 的只會是正式列。
     fn out_of_reach(&self, report: &[FiberReport], row: &FiberReport, seq_at_commit: u64) -> bool {
         let kernel = self.core.view();
-        if !kernel.left_by_failed_commit(row.id) {
-            return false;
-        }
         let applied = kernel.leaf_hold(row.id).is_none_or(|hold| hold.applied);
         report.iter().any(|other| {
             other.name == row.name
                 && other.health == Health::Active
-                && !kernel.left_by_failed_commit(other.id)
                 && (!applied
                     || kernel
                         .leaf_hold(other.id)
