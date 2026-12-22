@@ -577,10 +577,12 @@ describe('單獨停止', () => {
     await advance(9_900);
     expect(stopButton().textContent).toContain('停止中…');
     expect(hint().textContent).toBe('');
+    expect(hint().classList).toContain('sr-only');
     await advance(200);
     expect(stopButton().textContent).toBe('只停這個子代理');
     expect(stopButton().disabled).toBe(false);
     expect(hint().textContent).toBe(HINT);
+    expect(hint().classList).not.toContain('sr-only');
     expect(screen.queryByRole('alert')).toBeNull();
     view.rerender(<Harness client={client} status={{ 'bg-1': 'idle' }} />);
     expect(hint().textContent).toBe('');
@@ -651,6 +653,24 @@ describe('單獨停止', () => {
     expect(hint().textContent).toBe('');
     await act(async () => release(ok));
     expect(hint().textContent).toBe(HINT);
+  });
+
+  it('上一輪的受理晚到、子代理已經又跑起來：鈕不鎖、不說工具還在收尾', async () => {
+    vi.useFakeTimers();
+    let release: (value: ControlResult) => void = () => undefined;
+    const { client } = fakeClient({
+      subagentInterrupt: vi.fn(() => new Promise<ControlResult>((resolve) => (release = resolve))),
+    });
+    const view = render(<Harness client={client} status={running} />);
+    open();
+    await press();
+    view.rerender(<Harness client={client} status={{ 'bg-1': 'idle' }} />);
+    view.rerender(<Harness client={client} status={running} />);
+    await act(async () => release(ok));
+    expect(stopButton().textContent).toBe('只停這個子代理');
+    expect(stopButton().disabled).toBe(false);
+    await advance(20_000);
+    expect(hint().textContent).toBe('');
   });
 
   it.each([

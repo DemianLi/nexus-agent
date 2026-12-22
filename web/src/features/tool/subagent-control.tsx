@@ -300,8 +300,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
       : unmatchedEchoes(control.echoesOf(runId).slice(settled), history.conversation.entries);
 
   const busy = sending || waking;
-  const stopWaiting =
-    stopRequest?.accepted === true && stopRequest.overdue && canStopSubagent(state);
+  const stopWaiting = stopRequest?.accepted === true && stopRequest.overdue;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const body = text.trim();
