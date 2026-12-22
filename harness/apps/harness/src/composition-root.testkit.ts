@@ -12,7 +12,6 @@ import type { LeafRoot } from './leaf-root.js';
 import type { LeafTreeOptions } from './leaf-tree.js';
 
 const THREAD = 'test';
-/** `startCliPair` 在宿主自己結束時寫進 `log` 的那一行開頭。 */
 const HOST_ENDED = '[宿主] 結束了';
 
 export function requireCompositionBinary(env: NodeJS.ProcessEnv = process.env): string {
@@ -86,7 +85,6 @@ export function compositionRoots({
         errors.push(
           ...broken.filter((line) => line.startsWith(HOST_ENDED)).map((line) => new Error(line)),
         );
-        // 一對收到 stdin 的 EOF 會對葉子發 `dispose`，所以根要還在。
         for (const step of [() => pair.close(), () => root.dispose()]) {
           await step().catch((error: unknown) => errors.push(error));
         }

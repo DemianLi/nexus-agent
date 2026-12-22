@@ -62,11 +62,12 @@ pnpm --filter @nexus/harness run cli:live "..."             # 換成真實供應
 
 **預設走寫死腳本的假模型，不需要任何 key**——那條路徑驗的是接線，不是模型。
 
-跑 `@nexus/harness` 的測試要先編 Rust 的組合行程與宿主，再用 `NEXUS_COMPOSITION_BIN` 指到組合行程（宿主要在它旁邊），沒設的話要用到它的測試會紅：
+跑 `@nexus/harness` 的測試要先編 Rust 的組合行程與宿主，再用 `NEXUS_COMPOSITION_BIN` 指到組合行程（宿主要在它旁邊）。沒設的話，起組合行程的行程內測試會紅，`*.integration` 的會跳過。`NEXUS_TEST_SPAWNER_SUITES=skip` 讓 CI 在 `sandbox-spawner` job 跑的那幾支整合測試跳過：
 
 ```bash
-cargo build --manifest-path harness/native/sandbox-spawner/Cargo.toml -p nexus-host
+(cd harness/native/sandbox-spawner && cargo build -p nexus-host)
 export NEXUS_COMPOSITION_BIN="$PWD/harness/native/sandbox-spawner/target/debug/nexus-composition"
+export NEXUS_TEST_SPAWNER_SUITES=skip
 ```
 
 TypeScript 開發時不必先建置：`tsx` 與 `vitest` 照 `tsconfig.base.json`／`tsconfig.runtime.json` 的 `paths` 把 `@nexus/*` 解到 `src/`。

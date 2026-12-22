@@ -17,7 +17,6 @@ const roots = compositionRoots();
 
 afterEach(() => roots.close());
 
-/** 本行程起的組合行程與宿主；平行的 worker 各看各的。 */
 function pairProcesses(): { pid: number; command: string }[] {
   return execFileSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' })
     .split('\n')
@@ -29,7 +28,6 @@ function pairProcesses(): { pid: number; command: string }[] {
     });
 }
 
-/** 一對的暫存目錄，從組合行程的參數讀。 */
 function pairDirs(): string[] {
   return pairProcesses().flatMap(({ command }) => {
     const [, dir] = /--socket (\S*\/nxc-[^/\s]+)\/front\.sock/u.exec(command) ?? [];
@@ -37,7 +35,6 @@ function pairDirs(): string[] {
   });
 }
 
-/** `close` 拋出的那一包裡各條錯誤的訊息。 */
 async function closeErrors(own: ReturnType<typeof compositionRoots>): Promise<string[]> {
   const error: unknown = await own.close().then(
     () => undefined,
