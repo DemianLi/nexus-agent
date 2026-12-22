@@ -1,17 +1,9 @@
-/**
- * 補結的展開表：（欄位 × 一組固定的 JSON 值）與（待結時 × 每一種已知事件）。預期值由 TS 算，
- * Rust 讀同一份 JSON 比。表只涵蓋列在這裡的欄位與值。
- *
- * @module
- */
-
 import { TOOL_NOT_STARTED_TEXT, TOOL_OUTCOME_UNKNOWN_TEXT } from '@nexus/core';
 
 import { closersOf } from './session-log-closers-vectors.js';
 
 export const CLOSERS_TABLE_PATH = 'harness/native/sandbox-spawner/session-log-closers-table.json';
 
-/** 整個成員不寫進去。 */
 const OMIT = '@OMIT';
 
 const VALUES = [
@@ -32,15 +24,14 @@ const VALUES = [
   '{"b":1,"+1":-1}',
   '5e-324',
   '1e-320',
-  OMIT,
 ];
 
 type Event = readonly [type: string, data: string];
 
 interface Slot {
   readonly at: (value: string) => readonly Event[];
-  /** 只有這一格才試的值。 */
   readonly more?: readonly string[];
+  readonly omittable?: false;
 }
 
 const CALL = '{"type":"tool_call","id":"a","name":"n"}';
@@ -58,7 +49,7 @@ const rawCall = (id: string, fn: string) => raw(`{"id":${id},"function":${fn}}`)
 const SLOTS: Record<string, Slot> = {
   '呼叫 id': { at: (v) => reply(`{"tool_calls":[{"id":${v},"name":"n"}]}`) },
   '呼叫 name': { at: (v) => reply(`{"tool_calls":[{"id":"a","name":${v}}]}`) },
-  呼叫一格: { at: (v) => reply(`{"tool_calls":[${v},${CALL}]}`) },
+  呼叫一格: { at: (v) => reply(`{"tool_calls":[${v},${CALL}]}`), omittable: false },
   tool_calls: {
     at: (v) => reply(`{"tool_calls":${v},"additional_kwargs":{"tool_calls":[${RAW}]}}`),
     more: [CALL, `{"x":${CALL}}`],
@@ -68,7 +59,7 @@ const SLOTS: Record<string, Slot> = {
     at: (v) => reply(`{"additional_kwargs":{"tool_calls":${v}}}`),
     more: [RAW, `{"x":${RAW}}`],
   },
-  舊格式一格: { at: (v) => raw(`${RAW},${v}`) },
+  舊格式一格: { at: (v) => raw(`${RAW},${v}`), omittable: false },
   '舊格式 id': { at: (v) => rawCall(v, '{"name":"n","arguments":"{}"}') },
   function: { at: (v) => rawCall('"a"', v) },
   'function.name': { at: (v) => rawCall('"a"', `{"name":${v},"arguments":"{}"}`) },
@@ -81,7 +72,7 @@ const SLOTS: Record<string, Slot> = {
     at: (v) => reply(`{"contentBlocks":${v}}`),
     more: [CALL, `{"x":${CALL}}`],
   },
-  區塊一格: { at: (v) => reply(`{"contentBlocks":[${v},${CALL}]}`) },
+  區塊一格: { at: (v) => reply(`{"contentBlocks":[${v},${CALL}]}`), omittable: false },
   '區塊 type': { at: (v) => reply(`{"contentBlocks":[{"type":${v},"id":"a","name":"n"}]}`) },
   '區塊 id': {
     at: (v) =>
@@ -121,11 +112,16 @@ const SLOTS: Record<string, Slot> = {
 
 const PENDING = ai(`{"tool_calls":[${CALL}]}`);
 for (const kind of ['assistant/message', 'tool/call', 'tool/result', 'model/end', 'model/start']) {
-  SLOTS[`開著的輪 ${kind} data`] = { at: (v) => [START, MODEL, PENDING, [kind, v]] };
-  SLOTS[`收了的輪 ${kind} data`] = { at: (v) => [START, ['turn/end', '{}'], [kind, v]] };
+  SLOTS[`開著的輪 ${kind} data`] = {
+    at: (v) => [START, MODEL, PENDING, [kind, v]],
+    omittable: false,
+  };
+  SLOTS[`收了的輪 ${kind} data`] = {
+    at: (v) => [START, ['turn/end', '{}'], [kind, v]],
+    omittable: false,
+  };
 }
 
-/** TS 收而 Rust 拒收的格子，照原因分。寫入者寫不出這些形狀。 */
 const SCALARS = [
   'true',
   'false',
@@ -153,36 +149,31 @@ const RUST_REFUSES: Readonly<
   '開著的輪 model/end data': { why: 'data 不是物件', values: SCALARS },
 };
 
-/** TS 拋而 Rust 回空的唯一一格：收了的輪之後 Rust 不讀 `tool/result`。寫入者寫不出 `data: null`。 */
-const RUST_IGNORES = '收了的輪 tool/result data = null';
+const RUST_CLOSES: Readonly<Record<string, string>> = { '收了的輪 tool/result data = null': '' };
 
 const TIMES = ['0', '-5', '1766400000456', '-9007199254740991', '9007199254740991'];
 
-export interface TableCase {
+interface TableCase {
   readonly name: string;
   readonly body: string;
-  /** 兩句固定的句子寫成 `@U`、`@N`；TS 拋的是 `null`。 */
   readonly closers: string | null;
-  /** 有值時 Rust 要以這個原因拒收。 */
   readonly refuses?: string;
-  /** 只有 Rust 回空那一格寫：TS 是否仍然拋。 */
-  readonly tsThrows?: boolean;
+  readonly rustCloses?: string;
 }
 
-function withoutOmitted(data: string): string | undefined {
-  if (data === OMIT || data.includes(`[${OMIT}`) || data.includes(`,${OMIT}`)) return undefined;
-  return data.replace(/"[^"]+":@OMIT,?/g, '').replace(/,}/g, '}');
+function withoutOmitted(data: string): string {
+  const kept = data.replace(/"[^"]+":@OMIT,?/g, '').replace(/,}/g, '}');
+  if (kept.includes(OMIT)) throw new Error(`這一格的值不是物件成員，不能省略：${data}`);
+  return kept;
 }
 
-function tableCase(name: string, events: readonly Event[], time = '7'): TableCase | undefined {
-  const lines = events.map(([type, data], seq) => {
-    const kept = withoutOmitted(data);
-    return kept === undefined
-      ? undefined
-      : `{"type":"${type}","seq":${seq},"time":${time},"data":${kept}}\n`;
-  });
-  if (lines.includes(undefined)) return undefined;
-  const body = lines.join('');
+function tableCase(name: string, events: readonly Event[], time = '7'): TableCase {
+  const body = events
+    .map(
+      ([type, data], seq) =>
+        `{"type":"${type}","seq":${seq},"time":${time},"data":${withoutOmitted(data)}}\n`,
+    )
+    .join('');
   let closers: string | null;
   try {
     closers = closersOf(Buffer.from(body))
@@ -191,11 +182,10 @@ function tableCase(name: string, events: readonly Event[], time = '7'): TableCas
   } catch {
     closers = null;
   }
-  if (name === RUST_IGNORES) return { name, body, closers: '', tsThrows: closers === null };
-  return { name, body, closers };
+  const rustCloses = RUST_CLOSES[name];
+  return { name, body, closers, ...(rustCloses === undefined ? {} : { rustCloses }) };
 }
 
-/** 待結兩個（一個開始了）、結掉一個、開著三顆 `model/start`，再來一顆指定種類的事件。 */
 function arrivals(knownEventTypes: readonly string[]) {
   return knownEventTypes.map((type) =>
     tableCase(`待結時來了 ${type}`, [
@@ -214,18 +204,16 @@ function arrivals(knownEventTypes: readonly string[]) {
 
 export function renderClosersTable(knownEventTypes: readonly string[]): string {
   const cases = [
-    ...Object.entries(SLOTS).flatMap(([slot, { at, more = [] }]) =>
-      [...VALUES, ...more].map((value) => {
+    ...Object.entries(SLOTS).flatMap(([slot, { at, more = [], omittable = true }]) =>
+      [...VALUES, ...(omittable ? [OMIT] : []), ...more].map((value) => {
         const entry = tableCase(`${slot} = ${value}`, at(value));
         const refused = RUST_REFUSES[slot];
-        return entry && refused?.values.includes(value)
-          ? { ...entry, refuses: refused.why }
-          : entry;
+        return refused?.values.includes(value) ? { ...entry, refuses: refused.why } : entry;
       }),
     ),
     ...arrivals(knownEventTypes),
     ...TIMES.map((time) => tableCase(`time = ${time}`, [START], time)),
-  ].filter((entry) => entry !== undefined);
+  ];
   const note = '由 session-log-closers-table.ts 產生，不手改。';
   return `${JSON.stringify({ note, cases }, null, 2)}\n`;
 }

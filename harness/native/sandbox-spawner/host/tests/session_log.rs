@@ -389,7 +389,8 @@ fn closers_match_the_generated_table() {
         let got = interrupted_turn_closers(&body[..accepted])
             .map(|out| String::from_utf8(out).unwrap())
             .map_err(|refused| refused.why);
-        let same = match (case["refuses"].as_str(), case["closers"].as_str()) {
+        let expected = case["rustCloses"].as_str().or(case["closers"].as_str());
+        let same = match (case["refuses"].as_str(), expected) {
             (Some(why), _) => got == Err(why),
             (None, Some(expected)) => {
                 let expected = expected
