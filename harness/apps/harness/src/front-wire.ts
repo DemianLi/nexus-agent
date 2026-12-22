@@ -548,11 +548,10 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       embedded && route.kind === 'stream' && principal.kind === 'embed' && guard !== undefined;
     // 嵌入版下行要能從這一側切：另開一支 signal，客戶端斷線或掃描切掉都中止往對話行程的那條。
     const upstream = new AbortController();
+    // 這條線收掉的訊號。下行登記要聽它本身，不能聽 `outgoing.signal`：Request 用弱參照轉來源的中止，回收之後就傳不到了。
+    const severed = guarded ? AbortSignal.any([request.signal, upstream.signal]) : request.signal;
     const outgoing = guarded
-      ? new Request(request, {
-          signal: AbortSignal.any([request.signal, upstream.signal]),
-          duplex: 'half',
-        } as RequestInit)
+      ? new Request(request, { signal: severed, duplex: 'half' } as RequestInit)
       : request;
     let response: Response;
     try {
@@ -578,7 +577,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       (response.headers.get('content-type') ?? '').startsWith('text/event-stream');
     // 緊接著轉送回來就包（中間沒有 `await`），嵌入版的那一層包在外面，稽核照常記 `closed`。
     if (eventStream) {
-      response = held.wrap(route.threadId, outcome.socket, response, outgoing.signal);
+      response = held.wrap(route.threadId, outcome.socket, response, severed);
     }
     options.onForwarded?.(route.threadId);
     const refused = response.headers.get(EMBED_REFUSED_HEADER);

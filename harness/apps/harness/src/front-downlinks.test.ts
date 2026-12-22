@@ -2,6 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, request as httpRequest, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
 
 import { decodeSseStream, THREAD_DEATH_CAUSES, WIRE_MUX_PATH, type Event } from '@nexus/wire';
@@ -370,6 +372,23 @@ describe('對話行程死掉時的下行', () => {
     else await handler.close();
     await line.done;
     expect(line.events).toEqual([]);
+  });
+
+  it('扣著的時候客戶端斷線、上游是被斷掉的：沒有沒人接的例外', async () => {
+    const upstream = await conversation();
+    const { handler, downlinks } = front(() => upstream.socket);
+    const gone = new AbortController();
+    const line = follow(await open(handler, 't1', { signal: gone.signal }));
+    await expect.poll(() => upstream.responses.length).toBe(1);
+    upstream.responses[0]!.destroy();
+    await pause();
+    expect(line.ended()).toBe(false);
+
+    // 取消一條出錯的串流會回拒絕；沒人接的話 vitest 會讓整輪紅。
+    gone.abort();
+    await line.done;
+    await pause();
+    expect(downlinks.size).toBe(0);
   });
 
   it('客戶端斷線時上游還開著：扣不住，馬上收掉', async () => {
@@ -765,4 +784,104 @@ it('包的時候就已經中止：不登記，線直接收掉', async () => {
   const response = downlinks.wrap('t1', 's', new Response(new ReadableStream()), aborted.signal);
   expect(downlinks.size).toBe(0);
   expect(await response.text()).toBe('');
+});
+
+/** 強制幾輪完整回收。`new Request(base, { signal })` 用弱參照轉中止，回收掉 Request 那條轉接就斷。 */
+async function collectGarbage(): Promise<void> {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  for (let round = 0; round < 5; round += 1) {
+    gc();
+    await pause(0);
+  }
+}
+
+describe('收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收', () => {
+  const embed: WirePrincipal = {
+    kind: 'embed',
+    embedder: 'crm',
+    subject: 'alice',
+    userId: 'u-alice',
+    sessionIdSha256: 'a'.repeat(64),
+  };
+  const PATHS = [
+    '503',
+    '500',
+    'cut',
+    'close',
+    'abort-embed',
+    'abort',
+    'mux-cancel-embed',
+    'mux-cancel',
+  ] as const;
+
+  it.each(PATHS.flatMap((path) => ['open', 'ended', 'broken'].map((state) => [path, state])))(
+    '%s，上游 %s',
+    async (path, state) => {
+      const upstream = await conversation();
+      const embedded = !(path === 'abort' || path === 'mux-cancel');
+      let settle!: (failure?: Error) => void;
+      const writing = new Promise<void>((resolve, reject) => {
+        settle = (failure) => (failure === undefined ? resolve() : reject(failure));
+      });
+      writing.catch(() => undefined);
+      let refused = false;
+      const { handler, downlinks } = front(() => upstream.socket, {
+        ...(embedded && {
+          principal: embed,
+          records: [],
+          refused: () => refused,
+          ...((path === '503' || path === '500') && { opened: () => writing }),
+        }),
+      });
+      const client = new AbortController();
+      const url = `${embedded ? 'embed/' : ''}threads/t1/stream`;
+      // 同 `wire-server.ts`：Request 活到這條線收掉。
+      const request = new Request(`http://nexus.test/${url}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+        signal: client.signal,
+      });
+      let cancelMux = (): void => {};
+      if (path.startsWith('mux')) {
+        const server = await startWireServer({ handler, port: 0, mux: handler });
+        const socket = new WebSocket(`${server.url.replace('http:', 'ws:')}${WIRE_MUX_PATH}`, {
+          headers: { origin: server.url },
+        });
+        cleanups.push(async () => {
+          socket.terminate();
+          await server.close();
+        });
+        await new Promise((resolve) => socket.once('open', resolve));
+        socket.send(
+          JSON.stringify({ t: 'open', id: 'a', method: 'POST', path: `/${url}`, body: '{}' }),
+        );
+        cancelMux = () => socket.send(JSON.stringify({ t: 'cancel', id: 'a' }));
+      }
+      const response = path.startsWith('mux') ? undefined : handler.handle(request);
+      // 客戶端一直不讀。
+      await expect.poll(() => downlinks.size).toBe(1);
+      for (let n = 0; n < 5; n += 1) upstream.responses[0]!.write(FIRST);
+      if (state === 'ended') upstream.responses[0]!.end();
+      if (state === 'broken') upstream.responses[0]!.destroy();
+      await pause(30);
+      await collectGarbage();
+
+      if (path === '503') {
+        client.abort();
+        settle();
+      } else if (path === '500') settle(new Error('寫不進去'));
+      else {
+        await response;
+        if (path === 'cut') refused = true;
+        else if (path === 'close') await handler.close();
+        else if (path.startsWith('abort')) client.abort();
+        else cancelMux();
+      }
+
+      await expect.poll(() => downlinks.size).toBe(0);
+      expect(request.url).toContain(url);
+    },
+  );
 });
