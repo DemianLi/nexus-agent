@@ -163,7 +163,6 @@ const BLANK_TEXT_SUFFIX = '要有非空白的 text';
  *
  * - `subagent_not_found`：叫不醒（伺服器重開後舊格式、檔案不在或壞了），呼叫端接著把這張卡當收線。
  * - `unknown_error`：`subagent.send` 只有「叫醒本身失敗」會回它（子代理自己的租約被別的行程握著、日誌壞了），原因只進 serve 的日誌，可以再送。
- * - `thread_process_down`：per-thread 的前台起不來這條 thread 的行程，同上。
  * - `thread_at_capacity`、`thread_history_too_deep`：同上，主對話打不開。
  * - `thread_log_too_large`、`thread_log_busy`：冷叫醒要先把主對話開起來，主對話的日誌放不進額度。
  * - `thread_writer_held`：同上，主對話被別的寫入者握著。

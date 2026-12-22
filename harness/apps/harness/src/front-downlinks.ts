@@ -4,8 +4,6 @@
  * - **上游先斷是常態**：行程死的當下 socket 就關了，監督行程收屍之後才送 `down`。所以上游結束（乾淨結束或出錯）而監督行程
  *   還沒說這條行程沒了時，扣住下行等 `down`，最多 {@link DOWN_WAIT_MS}。行程還活著、自己收掉下行的情形等不到，上限就是客戶端
  *   重連多等的時間。
- * - **只往下交整顆框**：行程可能死在一顆框寫到一半，殘段跟 `process/down` 黏在一起會是解不開的框。
- * - **不等客戶端**：框排進佇列就放掉上游。客戶端不讀的線由 `wire-server.ts` 的心跳淘汰收。
  *
  * @module
  */
@@ -19,16 +17,13 @@ import {
 
 import type { DeathCause } from './supervisor-protocol.js';
 
-/** 上游結束之後等監督行程 `down` 的上限。 */
 export const DOWN_WAIT_MS = 3_000;
 
-/** 要讓客戶端知道的死因；`evicted`、`shutdown` 是預期中的收線，回 `undefined`。 */
 export function threadDeathCause(cause: DeathCause): ThreadDeathCause | undefined {
   return cause === 'evicted' || cause === 'shutdown' ? undefined : cause;
 }
 
 export interface FrontDownlinksOptions {
-  /** 監督行程說這條 thread 現在在哪個 socket 上（`SupervisorClient.socketOf`）。 */
   readonly socketOf: (threadId: string) => string | undefined;
   readonly waitMs?: number;
 }
@@ -41,7 +36,7 @@ interface Downlink {
 const FRAME_END = Buffer.from('\n\n');
 const NEWLINE = 0x0a;
 
-/** 把位元組流切在最後一個框尾：回整顆框，沒寫完的尾巴留到下一塊。 */
+/** `take` 只回到最後一個框尾為止的整顆框，沒寫完的留到下一塊；`rest` 取走那段尾巴。 */
 export function frameCutter() {
   let held: Uint8Array[] = [];
   return {
@@ -187,7 +182,6 @@ export class FrontDownlinks {
     for (const entry of [...(this.#bySocket.get(socket) ?? [])]) entry.down(death);
   }
 
-  /** 前台停機：扣住的下行立刻放，之後的也不扣。 */
   close(): void {
     this.#closed = true;
     for (const set of this.#bySocket.values()) {

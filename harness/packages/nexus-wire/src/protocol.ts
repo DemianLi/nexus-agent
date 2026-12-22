@@ -86,7 +86,7 @@ export interface CustomEvent {
 
 /**
  * 一條 thread 的對話行程死掉的原因，送給客戶端的那幾類（per-thread）。`evicted`、`shutdown` 是預期中的收線，不送，所以不在這裡。
- * 意思見 `docs/operations.md`。
+ * 判法見 `harness/native/sandbox-spawner/README.md`。
  */
 export const THREAD_DEATH_CAUSES = [
   'heap',
@@ -99,7 +99,6 @@ export const THREAD_DEATH_CAUSES = [
 
 export type ThreadDeathCause = (typeof THREAD_DEATH_CAUSES)[number];
 
-/** {@link ProcessDownEvent} 的 `method`。 */
 export const PROCESS_DOWN_METHOD = 'process/down';
 
 /**
@@ -113,7 +112,6 @@ export interface ProcessDownEvent {
     readonly namespace: readonly string[];
     readonly data: { readonly cause: ThreadDeathCause };
   };
-  /** 前台不帶；型別留著是讓讀任何一顆框的 `seq`、`event_id` 的地方照常編得過。 */
   readonly seq?: number;
   readonly event_id?: string;
 }
@@ -564,7 +562,7 @@ export const THREAD_DELETED = 'thread_deleted';
 export const SERVER_CLOSING = 'server_closing';
 
 /**
- * 這條 thread 的對話行程沒起來或死了（per-thread），回應帶 `cause`（{@link ThreadDeathCause}）。
+ * 這條 thread 的對話行程沒起來（per-thread），回應帶 `cause`（{@link ThreadDeathCause}）。
  * 再開一次會起一個新行程（監督行程對連續失敗的 thread 有退避），但客戶端**不要自動重連下行**：行程很可能照原樣再死，交給使用者決定。
  * 下行上收到 {@link ProcessDownEvent} 也一樣。
  * message 給管理者與接 wire 的人看。

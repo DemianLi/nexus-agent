@@ -1,7 +1,3 @@
-/**
- * `process/down` 在客戶端這一側：解得開、折進對話不改任何東西、認不得的死因丟掉而不是拋。
- */
-
 import { describe, expect, it, vi } from 'vitest';
 
 import { createWireClient } from './client.js';

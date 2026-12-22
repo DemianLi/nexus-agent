@@ -1036,7 +1036,6 @@ export function reduceConversation(state: ConversationState, event: Event): Conv
 }
 
 function reduceFrame(state: ConversationState, event: Event): ConversationState {
-  // 行程死了：對話內容沒有變。要怎麼呈現是客戶端的事。
   if (event.method === PROCESS_DOWN_METHOD) return state;
   const seq = event.seq;
   if (seq !== undefined && seq <= state.lastSeq) {

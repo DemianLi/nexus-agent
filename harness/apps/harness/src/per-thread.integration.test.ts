@@ -3826,7 +3826,6 @@ describe.skipIf(SUPERVISOR === undefined)(
           method: 'process/down',
           params: { namespace: [], data: { cause: 'crash' } },
         });
-        // 收線是監督行程的 `down` 帶來的，不是等到上限。
         console.log(`[量測] 從殺行程到下行結束：${String(endedAt! - killedAt)} ms`);
         expect(endedAt! - killedAt).toBeLessThan(DOWN_WAIT_MS);
         const logs = await readdir(join(running.home, 'sessions'), { recursive: true });
@@ -3869,7 +3868,6 @@ describe.skipIf(SUPERVISOR === undefined)(
         await expect
           .poll(() => running.log().slice(mark), { timeout: 30_000 })
           .toMatch(/script\.patch\.yml 不是合法的 YAML：YAMLParseError: .+ at line \d+/);
-        // 稽核那一邊只有結束碼，所以訊息不能只指它。
         const audit = await readFile(join(running.home, SUPERVISOR_AUDIT_FILE), 'utf8');
         expect(audit).not.toContain('script.patch.yml');
       },

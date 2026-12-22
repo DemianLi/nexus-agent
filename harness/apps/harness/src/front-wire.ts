@@ -172,7 +172,6 @@ function outcomeFailure(
       ),
     );
   }
-  // `evicted` 不會回給 `ensure`（`supervisor-client.ts`），所以沒有死因可帶的只有停機。
   const cause = threadDeathCause(outcome.cause);
   if (cause === undefined) return serverClosing(id);
   return json({

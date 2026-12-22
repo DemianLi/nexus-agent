@@ -63,7 +63,6 @@ const ALICE: EmbedPrincipal = {
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
-/** 不扣下行的那一份：跟轉送行為無關的測試用。 */
 const noHold = () => new FrontDownlinks({ socketOf: () => undefined });
 
 afterEach(async () => {

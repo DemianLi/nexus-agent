@@ -1,8 +1,3 @@
-/**
- * 對話行程死掉時，前台對轉送中的下行做什麼。對話行程換成 Unix socket 上的假 HTTP 伺服器、監督行程的 `down` 由測試決定什麼時候餵，
- * 所以「上游先斷、`down` 後到」這類順序是定死的，不靠運氣。`createFrontWireHandler`、轉送器、下行登記與控制面解碼都是真的。
- */
-
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, request as httpRequest, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -43,7 +38,6 @@ const FIRST = `event: lifecycle\ndata: ${JSON.stringify({
   params: { namespace: [], timestamp: 1, data: { event: 'running', graph_name: 'root' } },
 })}\n\n`;
 
-/** 假的對話行程：每條下行開線就寫 `: connected`，之後要寫什麼、怎麼收由測試拿 `responses` 決定。 */
 async function conversation(
   respond = (response: ServerResponse) => {
     response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -68,7 +62,6 @@ async function conversation(
   return { socket, responses, closed };
 }
 
-/** 前台那一套，接法同 `front-process.ts`。`socketFor` 決定每條 thread 在哪個 socket 上，回 `DeathCause` 就是沒起來。 */
 function front(
   socketFor: (threadId: string) => string | { readonly down: DeathCause },
   options: { waitMs?: number; principal?: WirePrincipal; records?: StreamRecord[] } = {},
@@ -178,7 +171,6 @@ async function open(
   );
 }
 
-/** 背景讀整條下行；`events` 邊收邊長，`done` 在線收掉時兌現（出錯也算收掉）。 */
 function follow(response: Response) {
   const events: Event[] = [];
   let ended = false;
@@ -418,7 +410,6 @@ describe('對話行程死掉時的下行', () => {
     const source = upstream.responses[0]!;
     const big = `event: x\ndata: "${'x'.repeat(64 * 1024)}"\n\n`;
     for (let sent = 0; sent < 256; sent += 1) source.write(big);
-    // 連續三次看到同一個位元組數、而且在等 `'drain'`，才算塞住。
     const seen: number[] = [];
     await expect
       .poll(
@@ -435,7 +426,6 @@ describe('對話行程死掉時的下行', () => {
   }
 
   it('客戶端不讀：`down` 當下就放掉上游，不等客戶端', async () => {
-    // 心跳拉到很長：這段時間裡能收掉上游的只有 `down`。
     const { upstream, down, disconnects } = await stuckClient(600_000);
     expect(upstream.closed).toEqual([]);
     down('t1', 'memory');
@@ -444,7 +434,6 @@ describe('對話行程死掉時的下行', () => {
   });
 
   it('客戶端不讀：卡住的那條線由心跳淘汰收掉', async () => {
-    // 心跳的鐘由測試推：拍子什麼時候來跟機器快慢無關。
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     cleanups.push(() => {
       vi.useRealTimers();
@@ -452,7 +441,6 @@ describe('對話行程死掉時的下行', () => {
     const { upstream, down, disconnects } = await stuckClient(1_000);
     down('t1', 'memory');
     await expect.poll(() => upstream.closed.length).toBe(1);
-    // 漏滿 `MAX_MISSED_HEARTBEATS` 拍之後的那一拍淘汰。
     await vi.advanceTimersByTimeAsync(MAX_MISSED_HEARTBEATS * 1_000);
     expect(disconnects).toEqual([]);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -487,7 +475,6 @@ describe('對話行程死掉時的下行', () => {
         body: '{}',
       }),
     );
-    // 第一塊就把額度用完。
     await expect.poll(() => messages.map(({ t }) => t)).toEqual(['head', 'data']);
 
     down('t1', 'memory');
@@ -544,7 +531,6 @@ describe('哪些死因要讓客戶端知道', () => {
   });
 });
 
-/** 直接包一條手上拿得到上游的下行，順序與讀取時機都由測試決定。 */
 function wrapped(socketOf = 's', waitMs?: number) {
   const downlinks = new FrontDownlinks({
     socketOf: () => socketOf,
@@ -566,7 +552,6 @@ function wrapped(socketOf = 's', waitMs?: number) {
   return { downlinks, upstream, response };
 }
 
-/** 讀到收線，回每一塊的字。 */
 async function chunksOf(response: Response): Promise<string[]> {
   const chunks: string[] = [];
   for await (const chunk of response.body!) chunks.push(Buffer.from(chunk).toString());

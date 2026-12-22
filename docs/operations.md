@@ -2016,10 +2016,10 @@ nexus-agent serve --process-model single
   - `--front-restart-ms` 小於 100 毫秒（含 0）時，退避的起點是 100 毫秒，不是沒有退避；前台重起的間隔仍是旗標本身（0 就是馬上重起）。
   - 稽核紀錄多一種：`{"ts_ms":…,"event":"backoff","thread":"…","cause":"memory","failures":3,"wait_ms":2000}`。**每個窗一行**，寫在窗內第一個被擋的請求上；它不是被擋請求的次數，監督行程不記被擋了幾次。`cause` 是回給前台的死因，`failures` 是連續第幾次，`wait_ms` 是這個窗的長度。解析監督行程稽核的腳本要放過這一種 `event`。
 - **對話行程死掉時客戶端收到什麼**。死因是下面六類之一：`heap`、`memory`、`host-oom`、`stalled`、`crash`、`protocol`。`evicted`（閒置逐出）與 `shutdown`（停機）是預期中的收線，不送。
-  - **下行開著時死掉**：前台往這條 thread 每一條轉送中的下行（含嵌入版的）寫最後一顆框，再收線：`{"type":"event","method":"process/down","params":{"namespace":[],"data":{"cause":"memory"}}}`。沒有 `seq`、`event_id` 與時刻，不寫進會話日誌，重抓歷史拿不到；不認得這個 `method` 的客戶端照常跳過。
-  - **客戶端收到之後不要自動重連下行**：重連會再起一個行程，很可能照原樣再死。
-  - **開線或下指令時沒起來**：回錯誤碼 `thread_process_down`，多帶一欄 `cause`。`shutdown` 照舊回 `server_closing`。訊息指向兩處：serve 的日誌記對話行程結束前印出的錯誤（例如清單哪一行壞了），`supervisor-audit.jsonl` 記死因、結束碼與訊號。
-  - 對話行程的下行斷了、監督行程還沒回報它死了的時候，前台最多扣住下行 3 秒等回報。行程其實還活著（下行超過上限被它自己斷開）時，客戶端晚這麼久才看到斷線。
+  - **下行開著時死掉**：前台往這條 thread 每一條轉送中的下行（含嵌入版的）寫最後一顆框，再收線（監督行程來不及回報的例外見下面 3 秒那一點）：`{"type":"event","method":"process/down","params":{"namespace":[],"data":{"cause":"memory"}}}`。沒有 `seq`、`event_id` 與時刻，不寫進會話日誌，重抓歷史拿不到；`@nexus/wire` 的解碼端遇到不認得的 `method` 記一行警告、跳過那一框。
+  - **客戶端收到之後不要自動重連下行**：重連會再起一個行程，很可能照原樣再死；連續失敗的在退避窗內先不起，只回 `thread_process_down`。這是給接 wire 的客戶端的建議，隨附的網頁目前照舊自動重連。
+  - **開線、讀取或下指令時沒起來**：回錯誤碼 `thread_process_down`，多帶一欄 `cause`。`shutdown` 照舊回 `server_closing`。訊息指向兩處：serve 的日誌記對話行程結束前印出的錯誤（例如清單哪一行壞了），`supervisor-audit.jsonl` 記死因、結束碼與訊號。
+  - 對話行程的下行斷了、監督行程還沒回報它死了的時候，前台最多扣住下行 3 秒等回報；等不到就收線，不送 `process/down`。行程其實還活著（例如下行積壓超過上限、事件無法序列化，被它自己斷開）時，客戶端晚這麼久才看到斷線。
   - 行程死的當下客戶端剛好沒連著，之後不補送。
 - 前台與對話行程之間走 home 底下 `run/` 的 Unix socket，目錄權限 0700；監督行程的稽核紀錄寫在 home 的 `supervisor-audit.jsonl`。
 - **對話行程只准寫進幾個目錄**（[#2698](https://github.com/DemianLi/nexus-agent/issues/2698)）：監督行程起每個對話行程時，在 exec 之前替它上一份 Landlock，只管寫、不管讀與網路。准寫的是：
