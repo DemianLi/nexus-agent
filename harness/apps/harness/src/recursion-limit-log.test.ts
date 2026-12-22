@@ -15,8 +15,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createNexusAgent, HEADLESS_APPROVALS } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
-import type { CordisRoot } from './cordis-root.js';
+import { entryApprovalChannel } from './assembly-host.js';
+import { compositionRoots } from './composition-root.testkit.js';
+import type { LeafRoot } from './leaf-root.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LoopingChatModel } from './looping-model.js';
@@ -25,11 +26,11 @@ import { loadDefaultPlugins } from './plugin-config.js';
 import { ScriptedChatModel } from './scripted-model.js';
 
 const temporary: string[] = [];
-const roots: CordisRoot[] = [];
+const roots = compositionRoots();
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  for (const root of roots.splice(0)) await root.dispose().catch(() => {});
+  await roots.close();
   for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -74,11 +75,10 @@ describe('log 下預設上限的輪數', () => {
       vi.spyOn(ScriptedChatModel.prototype, '_generate').mockImplementation((messages) =>
         looping._generate(messages),
       );
-      const root = createCordisRoot({
+      const root = await roots.open({
         channel: entryApprovalChannel(entry === 'cli' ? HEADLESS_APPROVALS : undefined),
         contained: true,
       });
-      roots.push(root);
       const loaded = await loadDefaultPlugins(
         { env: { [HARNESS_HOME_ENV]: scratch() }, warn: () => {} },
         { tree: root.tree },
