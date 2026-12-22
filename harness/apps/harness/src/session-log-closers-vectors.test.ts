@@ -7,6 +7,7 @@ import { KNOWN_EVENT_TYPES_REGENERATE } from './known-event-types-catalog.js';
 import { repositoryRoot } from './repository-root.js';
 import {
   CLOSERS_VECTORS_PATH,
+  bodyOf,
   closersOf,
   renderClosersVectors,
   type ClosersVectors,
@@ -20,8 +21,9 @@ describe('和 Rust 補結共用的向量', () => {
     expect(text).toBe(renderClosersVectors(vectors));
   });
 
-  it.each(vectors.cases)('$name：補完再算一次是空的', ({ body, closers }) => {
-    const accepted = body.slice(0, body.lastIndexOf('\n') + 1);
-    expect(closersOf(accepted + closers)).toBe('');
+  it.each(vectors.cases)('$name：補完再算一次是空的', (vector) => {
+    const body = bodyOf(vector);
+    const accepted = body.subarray(0, body.lastIndexOf('\n') + 1);
+    expect(closersOf(Buffer.concat([accepted, Buffer.from(vector.closers)]))).toBe('');
   });
 });

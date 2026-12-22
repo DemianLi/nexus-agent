@@ -217,6 +217,21 @@
       "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"한\",\"isError\":true,\"error\":{\"name\":\"ToolNotStartedError\",\"code\":\"TOOL_NOT_STARTED\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.\",\"tool_call_id\":\"한\",\"name\":\"퟿\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
     },
     {
+      "name": "不是 UTF-8 的位元組照解碼後的字補",
+      "bodyHex": "7b2274797065223a227475726e2f7374617274222c22736571223a302c2274696d65223a31302c2264617461223a7b7d7d0a7b2274797065223a22746f6f6c2f63616c6c222c22736571223a312c2274696d65223a31312c2264617461223a7b2263616c6c4964223a2261ff222c226e616d65223a226efe227d7d0a",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"a�\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"a�\",\"name\":\"n�\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "字串尾端是代理字元的前兩個原始位元組",
+      "bodyHex": "7b2274797065223a227475726e2f7374617274222c22736571223a302c2274696d65223a31302c2264617461223a7b7d7d0a7b2274797065223a22746f6f6c2f63616c6c222c22736571223a312c2274696d65223a31312c2264617461223a7b2263616c6c4964223a2261eda0222c226e616d65223a22eda0227d7d0a",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"a��\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"a��\",\"name\":\"��\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "原始位元組寫的代理對不接成一個字",
+      "bodyHex": "7b2274797065223a227475726e2f7374617274222c22736571223a302c2274696d65223a31302c2264617461223a7b7d7d0a7b2274797065223a22746f6f6c2f63616c6c222c22736571223a312c2274696d65223a31312c2264617461223a7b2263616c6c4964223a22eda0bdedb880222c226e616d65223a226e227d7d0a",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"������\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"������\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
       "name": "形狀：completed",
       "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"turn/end\",\"seq\":1,\"time\":10,\"data\":{}}\n",
       "closers": ""

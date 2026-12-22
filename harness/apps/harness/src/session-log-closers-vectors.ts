@@ -16,7 +16,9 @@ export const CLOSERS_VECTORS_PATH =
 
 export interface ClosersCase {
   readonly name: string;
-  readonly body: string;
+  /** 二擇一；`bodyHex` 給不是 UTF-8 的位元組。 */
+  readonly body?: string;
+  readonly bodyHex?: string;
   readonly closers: string;
 }
 
@@ -54,8 +56,12 @@ function shapeInputs(): readonly { readonly name: string; readonly body: string 
   ]).map(({ name, events }) => ({ name, body: encodeAppendBatch('v', events, 0) }));
 }
 
-export function closersOf(body: string): string {
-  const { events } = parseJsonlSessionBody('v', Buffer.from(body, 'utf8'), {
+export function bodyOf({ body, bodyHex }: Pick<ClosersCase, 'body' | 'bodyHex'>): Buffer {
+  return bodyHex === undefined ? Buffer.from(body!, 'utf8') : Buffer.from(bodyHex, 'hex');
+}
+
+export function closersOf(body: Buffer): string {
+  const { events } = parseJsonlSessionBody('v', body, {
     version: SESSION_LOG_FORMAT_VERSION,
     recovery: 'recoverable',
   });
@@ -64,10 +70,12 @@ export function closersOf(body: string): string {
 
 export function renderClosersVectors(current: ClosersVectors): string {
   const handWritten = current.cases.filter((entry) => !entry.name.startsWith(SHAPE_PREFIX));
-  const cases = [...handWritten, ...shapeInputs()].map(({ name, body }) => ({
+  const inputs: readonly Omit<ClosersCase, 'closers'>[] = [...handWritten, ...shapeInputs()];
+  const cases = inputs.map(({ name, body, bodyHex }) => ({
     name,
     body,
-    closers: closersOf(body),
+    bodyHex,
+    closers: closersOf(bodyOf({ body, bodyHex })),
   }));
   return `${JSON.stringify({ note: current.note, cases }, null, 2)}\n`;
 }

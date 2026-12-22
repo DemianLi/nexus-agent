@@ -382,7 +382,9 @@ pub fn interrupted_turn_closers(body: &[u8]) -> Result<Vec<u8>, Unrepairable> {
     for line in body.split_inclusive(|&byte| byte == b'\n') {
         let fail = |why| Unrepairable { seq, why };
         let line = line.strip_suffix(b"\n").unwrap_or(line);
-        let line = Node::parse(line).ok_or_else(|| fail("不是 JSON"))?;
+        // TS 讀方先解碼成字串再解析，非法 UTF-8 變成 U+FFFD。
+        let line = String::from_utf8_lossy(line);
+        let line = Node::parse(line.as_bytes()).ok_or_else(|| fail("不是 JSON"))?;
         time = match line.get("time").map(|js| js.val) {
             Some(Val::Num(time)) => *time,
             _ => return Err(fail("沒有 time")),

@@ -361,8 +361,11 @@ fn closers_match_the_shared_vectors_byte_for_byte() {
     let vectors: Value = serde_json::from_str(CLOSERS).unwrap();
     for case in vectors["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let body = case["body"].as_str().unwrap().as_bytes();
-        let accepted = scan_body(body, 2).unwrap().valid_bytes as usize;
+        let body = match case["bodyHex"].as_str() {
+            Some(hex) => unhex(hex),
+            None => case["body"].as_str().unwrap().as_bytes().to_vec(),
+        };
+        let accepted = scan_body(&body[..], 2).unwrap().valid_bytes as usize;
         let got = interrupted_turn_closers(&body[..accepted]).unwrap();
         assert_eq!(
             String::from_utf8(got).unwrap(),
