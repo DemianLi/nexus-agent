@@ -792,7 +792,6 @@ export function Transcript({
           {earlier?.hasMore === true && (
             <EarlierPager earlier={earlier} onArm={(button) => handoff.arm(true, button)} />
           )}
-          {/* 常駐 `overflow-y-clip`：按住捲軸時夾住高度要它，按下時才切換的話 Chrome 會丟掉一次拖曳（`use-thumb-drag-hold.ts`）。 */}
           <MessageScrollerContent
             aria-live="off"
             className="mx-auto w-full max-w-2xl gap-4 overflow-y-clip px-6 pt-4 pb-10"

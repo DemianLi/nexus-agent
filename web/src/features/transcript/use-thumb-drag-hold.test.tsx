@@ -3,8 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { onScrollbar, useThumbDragHold } from '@/features/transcript/use-thumb-drag-hold';
 
-/** 捲軸判斷與夾住、放開的接線。真的拖 thumb 在 `e2e/scroll-thumb-drag.e2e.ts`。 */
-
 const box = (left: number, top: number, width: number, height: number) => ({
   left,
   top,
@@ -33,7 +31,6 @@ describe('onScrollbar', () => {
   });
 });
 
-/** jsdom 沒有版面：border box 與 client 寬由這裡指定，跟上面那組同一個形狀（捲軸 15px 在右）。 */
 function mount(): { viewport: HTMLElement; content: HTMLElement } {
   const viewport = document.createElement('div');
   const content = document.createElement('div');

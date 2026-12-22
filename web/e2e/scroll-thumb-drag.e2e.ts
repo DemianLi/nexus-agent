@@ -91,7 +91,6 @@ describe('串流中拖捲軸 thumb（#4292）', () => {
     await page.mouse.up();
     const trace = `起點 ${String(start)}，每步之後 ${tops.join(',')}；範圍 ${String(held)}，每步之後 ${heights.join(',')}`;
 
-    // 機制：按住時範圍一變，Chrome 就丟掉下一次移動（`use-thumb-drag-hold.ts` 檔頭）。
     expect
       .soft(
         heights.filter((at) => at !== held),
@@ -99,7 +98,7 @@ describe('串流中拖捲軸 thumb（#4292）', () => {
       )
       .toEqual([]);
 
-    // 使用者看得到的：停一下之後不會再也拖不動。按下前範圍剛變過時 Chrome 仍可能丟掉一步，丟了下一步就要接上。
+    // 按下前範圍剛變過時 Chrome 仍可能丟掉一步，丟了下一步就要接上。
     const moved = tops.map((at, i) => at < (i === 0 ? start : tops[i - 1]!));
     const stuck = moved.filter((ok, i) => !ok && (i === STEPS - 1 || !moved[i + 1])).length;
     expect.soft(stuck, `使用者層：${trace}`).toBe(0);
@@ -107,7 +106,6 @@ describe('串流中拖捲軸 thumb（#4292）', () => {
     await expect.poll(() => height(page), { timeout: 5_000 }).toBeGreaterThan(held);
   });
 
-  // 按住時內容夾在當下的高度（`use-thumb-drag-hold.ts`），放開沒解開的話新內容就一直看不到。
   test('拖到對話區外才放開：放開後內容照常長高，位置留在拖到的地方', async () => {
     const page = await streaming();
     const { x, y, endY } = await pressThumb(page);
