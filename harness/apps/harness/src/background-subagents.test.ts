@@ -2476,11 +2476,7 @@ describe('結算通知（#840）', () => {
       await host.close();
     });
 
-    /**
-     * 第二次按停（#4366）：第一次按停之後工具還在收尾（這裡是卡住而不理中止的腳本），送一句話把暫停解了，
-     * 再按一次要連排著的那一句一起暫停。
-     */
-    function stuck(options: { readonly turnClock?: TurnClock } = {}) {
+    function startRoundIgnoringAbort(options: { readonly turnClock?: TurnClock } = {}) {
       const entered = gate();
       const release = gate();
       const scripted: string[] = [];
@@ -2499,18 +2495,17 @@ describe('結算通知（#840）', () => {
         .get({ kind: 'subagent', runId })!
         .events.filter((event) => event.type === 'turn/end')
         .map((event) => event.data);
-    /** 手動的時鐘：`expire()` 讓最早起的那一顆（第一輪的到點）響。 */
     function manualClock() {
       const callbacks: (() => void)[] = [];
       const turnClock: TurnClock = {
         timeoutMs: 1000,
         timers: { set: (callback) => callbacks.push(callback), clear: () => {} },
       };
-      return { turnClock, expire: () => callbacks[0]!() };
+      return { turnClock, expireFirstRound: () => callbacks[0]!() };
     }
 
     it('按停、送話、再按停（#4366）：排著的那一句不開跑、狀態翻成閒著；再送一句，兩句照順序跑', async () => {
-      const { host, scripted, entered, release, first, runId } = stuck();
+      const { host, scripted, entered, release, first, runId } = startRoundIgnoringAbort();
       await entered.opened;
       expect(host.interrupt(runId)).toBe(true);
       const queued = host.submit({ runId, subagent: 'worker', text: 'B' });
@@ -2528,7 +2523,7 @@ describe('結算通知（#840）', () => {
     });
 
     it('第一次按停前沒領走的插話，退回佇列後也停得住（#4366）', async () => {
-      const { host, scripted, entered, release, first, runId } = stuck();
+      const { host, scripted, entered, release, first, runId } = startRoundIgnoringAbort();
       await entered.opened;
       void host.send({ runId, message: '插話' });
       host.interrupt(runId);
@@ -2545,7 +2540,7 @@ describe('結算通知（#840）', () => {
     });
 
     it('按停、送話、不再按停：那一句照樣開跑', async () => {
-      const { host, scripted, entered, release, runId } = stuck();
+      const { host, scripted, entered, release, runId } = startRoundIgnoringAbort();
       await entered.opened;
       host.interrupt(runId);
       const queued = host.submit({ runId, subagent: 'worker', text: 'B' });
@@ -2556,7 +2551,8 @@ describe('結算通知（#840）', () => {
     });
 
     it('連按兩次停、中間沒送話：第二次是 no-op，不多送狀態', async () => {
-      const { host, sessions, published, entered, release, first, runId } = stuck();
+      const { host, sessions, published, entered, release, first, runId } =
+        startRoundIgnoringAbort();
       await entered.opened;
       host.interrupt(runId);
       const before = [...published];
@@ -2572,11 +2568,11 @@ describe('結算通知（#840）', () => {
 
     it('按停、送話之後時鐘到點：什麼都不做，那一句照跑、原因仍是 parent', async () => {
       const clock = manualClock();
-      const { host, sessions, scripted, entered, release, runId } = stuck(clock);
+      const { host, sessions, scripted, entered, release, runId } = startRoundIgnoringAbort(clock);
       await entered.opened;
       host.interrupt(runId);
       const queued = host.submit({ runId, subagent: 'worker', text: 'B' });
-      clock.expire();
+      clock.expireFirstRound();
       release.open();
       expect(await queued).toEqual({ ok: true });
       expect(scripted).toEqual(['A1', 'B']);
@@ -2588,9 +2584,10 @@ describe('結算通知（#840）', () => {
 
     it('時鐘到點之後送話、再按停：那一句停得住，原因仍是 hook（#4366）', async () => {
       const clock = manualClock();
-      const { host, sessions, scripted, entered, release, first, runId } = stuck(clock);
+      const { host, sessions, scripted, entered, release, first, runId } =
+        startRoundIgnoringAbort(clock);
       await entered.opened;
-      clock.expire();
+      clock.expireFirstRound();
       void host.submit({ runId, subagent: 'worker', text: 'B' });
       expect(host.interrupt(runId)).toBe(true);
       release.open();
