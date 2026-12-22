@@ -82,7 +82,7 @@ export interface SubagentControl {
   stateOf(runId: string): SubagentRunState;
   /** 這條對話裡人對它說過的話（本地回聲，依序）。 */
   echoesOf(runId: string): readonly string[];
-  /** 按停之後又對它送話受理過：host 把那句排成下一輪、狀態全程跑著，分不出還在收尾或是新的一輪。 */
+  /** 按停之後又對它送話受理過：那句可能已排成下一輪、狀態全程跑著，分不出還在收尾或是新的一輪。 */
   resumedOf(runId: string): boolean;
   send(runId: string, text: string): Promise<SubagentSendOutcome>;
   /** 回 `undefined` 是受理；失敗回一句話。 */
@@ -132,20 +132,17 @@ export function useSubagentControl({
     readonly runs: ReadonlySet<string>;
   }>({ threadId, runs: new Set() });
   const goneRuns = gone.threadId === threadId ? gone.runs : NO_RUNS;
-  // 鍵帶 thread：切到別條對話時，它的快照裡沒有這邊的子代理，不能當成收完了。
   const stoppedRuns = useRef(new Set<string>());
   const [resumed, setResumed] = useState<ReadonlySet<string>>(NO_RUNS);
   useEffect(() => {
     if (status === null) return;
-    const prefix = `${threadId}/`;
-    const over = (key: string) =>
-      key.startsWith(prefix) && status[key.slice(prefix.length)] !== 'running';
-    for (const key of stoppedRuns.current) if (over(key)) stoppedRuns.current.delete(key);
+    const over = (runId: string) => status[runId] !== 'running';
+    for (const runId of stoppedRuns.current) if (over(runId)) stoppedRuns.current.delete(runId);
     setResumed((previous) => {
-      const next = [...previous].filter((key) => !over(key));
+      const next = [...previous].filter((runId) => !over(runId));
       return next.length === previous.size ? previous : new Set(next);
     });
-  }, [status, threadId]);
+  }, [status]);
 
   const send = useCallback(
     async (runId: string, text: string): Promise<SubagentSendOutcome> => {
@@ -163,8 +160,7 @@ export function useSubagentControl({
       } catch {
         return { ok: false, message: NETWORK_FAILED };
       }
-      const key = `${threadId}/${runId}`;
-      if (stoppedRuns.current.has(key)) setResumed((previous) => new Set(previous).add(key));
+      if (stoppedRuns.current.has(runId)) setResumed((previous) => new Set(previous).add(runId));
       setEchoes((previous) => {
         const base = previous.threadId === threadId ? previous.byRun : EMPTY;
         const next = new Map(base);
@@ -178,7 +174,7 @@ export function useSubagentControl({
 
   const interrupt = useCallback(
     async (runId: string): Promise<string | undefined> => {
-      stoppedRuns.current.add(`${threadId}/${runId}`);
+      stoppedRuns.current.add(runId);
       try {
         const result = await client.subagentInterrupt(threadId, runId);
         return result.type === 'error' ? `停止沒送出去：${result.message}` : undefined;
@@ -213,23 +209,11 @@ export function useSubagentControl({
       history,
       stateOf: (runId) => (goneRuns.has(runId) ? 'closed' : subagentRunState(status, runId)),
       echoesOf: (runId) => current.get(runId) ?? NONE,
-      resumedOf: (runId) => resumed.has(`${threadId}/${runId}`),
+      resumedOf: (runId) => resumed.has(runId),
       send,
       interrupt,
     }),
-    [
-      connected,
-      stall,
-      renderEntry,
-      history,
-      status,
-      goneRuns,
-      current,
-      send,
-      interrupt,
-      resumed,
-      threadId,
-    ],
+    [connected, stall, renderEntry, history, status, goneRuns, current, send, interrupt, resumed],
   );
 }
 
