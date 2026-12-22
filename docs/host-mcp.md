@@ -242,6 +242,11 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - **args 與 env 在主機上看得到**：同一台主機上的其他使用者看得到 `/proc/<pid>/cmdline`（args），同 uid 的看得到 `/proc/<pid>/environ`（整份 env，含憑證值）。憑證不要放進 `args`。宿主只遮 `credentialEnv` 的值；父環境裡本來就有的值照舊不遮。
 - **多條 thread 共用一個子行程的前提是交出的 server 一模一樣**：stdio 的 env 由對話行程的 `scrubbedParentEnv()` 加設定裡的 env 組成。監督行程起對話行程時不設環境（`supervisor/process.rs` 的 `spawn_with` 沒有 `env`／`env_clear`），所有對話行程繼承同一份；對話行程執行期只有 HTTP 代理安裝會改 `process.env`，也是行程層級、各 thread 相同。所以今天沒有「每條 thread 不同、又過得了清洗」的環境變數，不同 thread 交出同一份設定就落在同一個池鍵。日後若有 per-thread 的環境變數要進 `scrubbedParentEnv()`，這個前提就破了，要在交出之前排除。
 - **池不回收**：池的鍵含整份成品（env 含憑證值），每組「憑證 × server」各起一個常駐子行程，活到橋關閉；憑證輪替之後舊行程帶著舊值繼續活。這跟 TS 那條路（子行程跟著對話行程死）不同，宿主是整台主機共用的。處理列在 #2570 (b)：最後一個使用者放掉時收掉 stdio 那一份，或給上限。
+- **記憶體**（Linux，監督行程起的宿主）：宿主在 exec 之前把子行程的 `oom_score_adj` 調到 800，跟對話行程同一個值（函式與常數在 `supervisor/process.rs`，兩邊共用），`--guard`、`--exec` 包的與 server 起的子行程都繼承。
+  繼承的值已經是 800 以上就不往下調；寫不進去照起，宿主記一行（整個宿主行程一次）。宿主自己的值不動。帶 `--mcp-groups-file` 起的宿主（CLI `--composition`、macOS 原生 serve）不調：那條路上對話行程沒有調高。
+  **沒有硬上限**：server 吃記憶體沒有任何一層在 OOM 之前擋它。很多個小行程一起吃時先死的是對話行程（量測與限制見 [`operations.md`](operations.md)〈行程模型：`single` 與 `per-thread`〉的「記憶體不夠時核心先殺對話行程」）。
+- **被殺之後的重連**：照 `reconnect`（預設啟用）。領頭被核心殺掉走斷線那條路，在跑的那一次呼叫回錯、不重送；第一次等 500 ms，之後倍增、最多 30 秒；連上滿 30 秒（`maxDelayMs`）才把連續失敗數歸零，
+  連續失敗超過 10 次（`maxAttempts`）就放棄，工具持續失敗直到重新組裝（下一條 thread 或重啟 serve）。
 - 子孫行程：子行程自成一個行程群組（pgid 是它的 pid），**留在宿主的 session 裡**，不自己開 session。收線的訊號與連線被丟下時的 SIGKILL 送整組，`npx` 底下的 `node` 一起收；查不到領頭狀態時只殺領頭。被 spawner 的 `--exec` 包起來的 server：spawner 是組長但不是 session 長，它的 `setsid` 回 `EPERM`，沒有控制終端時留在這個 session 裡繼續跑；呼叫端的 session 有控制終端就拒絕（結束碼 125，訊息寫明原因），因為留在裡面的 server 與它的子孫讀寫得到那個終端。判斷讀 `/proc/self/stat` 的 `tty_nr`（0 是沒有），讀不到或解不開也拒絕（另一則訊息），不開 `/dev/tty`。經監督行程起的宿主沒有控制終端；從終端機直接起宿主、再包 `--exec` 會被拒絕，要手動起請用 `setsid` 起宿主。
   - 從終端機直接跑 `cargo test` 時，`reap_收掉被_spawner_exec_包起來的整組` 會因為測試行程有控制終端而跳過（印原因）；`CI` 環境變數有設時不跳過、直接紅。要在終端機跑它：`setsid cargo test`。
   - 兩段等待都只看領頭：領頭一結束（例如讀到 EOF 就退出），組裡剩下的子孫立刻 SIGKILL，不給寬限：沒有人能再跟它們溝通，等也沒用。代價是這條路上的子孫沒有收尾的機會。
