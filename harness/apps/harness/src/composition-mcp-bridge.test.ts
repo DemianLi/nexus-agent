@@ -188,7 +188,11 @@ describe('createCompositionMcpLink', () => {
     );
     const sent = await sentAt(bridge, 2);
     expect(sent.method).toBe(MCP_CALL_METHOD);
-    expect(sent.payload).toEqual({ binding: 7, method: 'tools/call', params: '{"name":"x"}' });
+    expect(sent.payload).toStrictEqual({
+      binding: 7,
+      method: 'tools/call',
+      params: '{"name":"x"}',
+    });
     expect(callId).toBeGreaterThan(id);
     sent.options?.onChunk?.('{"content":[]}');
     sent.resolve({ chunks: 1, bytes: 14 });
