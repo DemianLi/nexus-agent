@@ -786,7 +786,6 @@ it('包的時候就已經中止：不登記，線直接收掉', async () => {
   expect(await response.text()).toBe('');
 });
 
-/** 強制幾輪完整回收。`new Request(base, { signal })` 用弱參照轉中止，回收掉 Request 那條轉接就斷。 */
 async function collectGarbage(): Promise<void> {
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc') as () => void;
@@ -860,7 +859,6 @@ describe('收線就移除登記：每條收線路徑、上游三種狀態，中�
         cancelMux = () => socket.send(JSON.stringify({ t: 'cancel', id: 'a' }));
       }
       const response = path.startsWith('mux') ? undefined : handler.handle(request);
-      // 客戶端一直不讀。
       await expect.poll(() => downlinks.size).toBe(1);
       for (let n = 0; n < 5; n += 1) upstream.responses[0]!.write(FIRST);
       if (state === 'ended') upstream.responses[0]!.end();
