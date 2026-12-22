@@ -2009,13 +2009,21 @@ describe.skipIf(SUPERVISOR === undefined)(
           composition: true,
           ...(dir !== undefined && { dir }),
         });
+      let step = '起 native 那一台';
+      const at = (next: string): void => {
+        step = next;
+      };
+      onTestFailed(() => console.log(`停在這一步：${step}`));
       const first = await boot(NATIVE);
       onTestFailed(() => console.log(first.log().slice(-20_000)));
       return {
+        at,
         client: await clientOf(await first.loginUrl(1)),
         restart: async (): Promise<WireClient> => {
+          at('收掉 native 那一台');
           first.child.kill('SIGTERM');
           await new Promise((resolve) => first.child.once('exit', resolve));
+          at('起 langgraph 那一台');
           const second = await boot(['--agent-loop', 'langgraph'], dirname(dirname(first.home)));
           onTestFailed(() => console.log(second.log().slice(-20_000)));
           return clientOf(await second.loginUrl(1));
@@ -2032,6 +2040,7 @@ describe.skipIf(SUPERVISOR === undefined)(
             : { content: `第 ${k} 次回覆` },
         );
         const run = await nativeThenLanggraph(model, '');
+        run.at('跑 native 那一輪');
         await turn(run.client, 'thread-switch', '暗號是座頭鯨');
         const calls = model.bodies.filter(isMainCall);
         expect(calls).toHaveLength(2);
@@ -2039,6 +2048,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         expect(nativeRound.map((message) => message.role)).toEqual(['user', 'assistant', 'tool']);
 
         const client = await run.restart();
+        run.at('跑 langgraph 那一輪');
         await turn(client, 'thread-switch', '剛才的暗號是什麼');
         const restored = messagesFor(model, '剛才的暗號是什麼');
         expect(restored.slice(0, nativeRound.length)).toEqual(nativeRound);
@@ -2081,6 +2091,7 @@ describe.skipIf(SUPERVISOR === undefined)(
           '',
         ].join('\n');
         const run = await nativeThenLanggraph(model, row);
+        run.at('等 native 的核准詢問');
         const events = await run.client.openEvents('thread-ask-switch');
         await run.client.runStart('thread-ask-switch', '查');
         let state = emptyConversation();
@@ -2093,6 +2104,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         expect(toolCalls()).toBe(0);
 
         const client = await run.restart();
+        run.at('答舊的詢問');
         expect(
           await client.inputRespond('thread-ask-switch', {
             namespace: [...approval.namespace],
@@ -2101,6 +2113,7 @@ describe.skipIf(SUPERVISOR === undefined)(
           }),
         ).toMatchObject({ type: 'error', error: 'no_such_interrupt' });
 
+        run.at('說下一句');
         const after = await turn(client, 'thread-ask-switch', '下一句');
         expect(after.status).toBe('idle');
         expect(after.pendings).toEqual([]);
