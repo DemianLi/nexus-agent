@@ -1283,6 +1283,10 @@ describe('組合行程開關（#3419）', () => {
     const list = argv as string[];
     const value = list[list.indexOf('--composition') + 1]!;
     expect(value).toBe(join(launchDir, 'nexus-composition'));
+    // 解不出會話日誌根，MCP 核准設定檔就不寫。
+    expect(
+      readdirSync(join(launchDir, 'home')).filter((name) => name.startsWith('mcp-approval-')),
+    ).toEqual([]);
   });
 
   it('supervisorLaunch：MCP 的核准設定檔只給組合行程，沒有會話日誌根就不帶（#4261）', () => {
