@@ -22,6 +22,9 @@ impl std::fmt::Display for Unrepairable {
 
 impl std::error::Error for Unrepairable {}
 
+/// 補結事件裡 `data.message.data.tool_call_id` 與 `name` 外面的容器數。
+const CONTAINERS_AROUND_CALL_FIELD: usize = 3;
+
 /// `Option<Js>` 的 `None` 是 JS 的 `undefined`，和 [`Val::Null`] 不同。
 #[derive(Clone, Copy)]
 struct Js<'a> {
@@ -84,7 +87,7 @@ impl<'a> Js<'a> {
     }
 }
 
-/// `callId` 或工具名的值。物件與陣列照 JS 比參照：出現兩次就是兩個，內容一樣也不相等。
+/// 物件與陣列照 JS 比參照：出現兩次就是兩個，內容一樣也不相等。
 #[derive(Debug, Clone, PartialEq)]
 enum Ident {
     Null,
@@ -107,14 +110,13 @@ fn ident(value: Option<Js<'_>>, seq: u64) -> Option<Ident> {
             let mut json = Vec::new();
             Ident::Object {
                 at: (seq, js.src[range.clone()].as_ptr() as usize),
-                json: render(&mut json, js).map(|()| json),
+                json: stringify_writable(&mut json, js).map(|()| json),
             }
         }
     })
 }
 
-/// 同 `JSON.stringify` 一個 `JSON.parse` 出來的值；TS 寫入時拒收的回錯。
-fn render(out: &mut Vec<u8>, value: Js<'_>) -> Result<(), &'static str> {
+fn stringify_writable(out: &mut Vec<u8>, value: Js<'_>) -> Result<(), &'static str> {
     match value.val {
         Val::Null => out.extend_from_slice(b"null"),
         Val::Bool(true) => out.extend_from_slice(b"true"),
@@ -124,8 +126,7 @@ fn render(out: &mut Vec<u8>, value: Js<'_>) -> Result<(), &'static str> {
         Val::AsciiComparable(text) => quote(out, &joined_pairs(text)),
         Val::Container(_) => {
             let node = value.node().ok_or("不是 JSON")?;
-            // 外面還有 `data`、`message`、`data` 三層。
-            if node.scanned.depth + 3 > spec().max_depth {
+            if node.scanned.depth + CONTAINERS_AROUND_CALL_FIELD > spec().max_depth {
                 return Err("巢狀超過上限");
             }
             if node.scanned.object {
@@ -136,7 +137,7 @@ fn render(out: &mut Vec<u8>, value: Js<'_>) -> Result<(), &'static str> {
                     }
                     quote(out, &key);
                     out.push(b':');
-                    render(out, member)?;
+                    stringify_writable(out, member)?;
                 }
                 out.push(b'}');
             } else {
@@ -145,7 +146,7 @@ fn render(out: &mut Vec<u8>, value: Js<'_>) -> Result<(), &'static str> {
                     if at > 0 {
                         out.push(b',');
                     }
-                    render(out, item)?;
+                    stringify_writable(out, item)?;
                 }
                 out.push(b']');
             }
@@ -188,7 +189,7 @@ fn array_index(key: &[u8]) -> Option<u32> {
         .filter(|&index| index != u32::MAX)
 }
 
-/// 同 JS 的 `Number::toString`。非有限數 TS 寫入時拒收。
+/// 同 JS 的 `Number::toString`。
 fn number(out: &mut Vec<u8>, value: f64) -> Result<(), &'static str> {
     if !value.is_finite() {
         return Err("數字超出範圍");
