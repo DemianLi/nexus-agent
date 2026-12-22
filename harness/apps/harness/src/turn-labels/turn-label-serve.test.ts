@@ -122,7 +122,12 @@ async function threadLogs(home: string): Promise<string[][]> {
   for (const file of files) {
     if (!file.endsWith('.jsonl') || file.includes('audit')) continue;
     const text = await readFile(join(home, file), 'utf8').catch(() => '');
-    logs.push(text.split('\n').filter((line) => line.length > 0));
+    logs.push(
+      text
+        .split('\n')
+        .slice(0, -1)
+        .filter((line) => line.length > 0),
+    );
   }
   return logs;
 }
@@ -165,6 +170,21 @@ async function patchFor(baseUrl: string, labels: boolean, persistence = true): P
   await writeFile(path, lines.join('\n') + '\n' + TIME_CONTEXT_OFF_PATCH_ROWS, 'utf8');
   return path;
 }
+
+describe('輪詢讀 serve 正在寫的日誌', () => {
+  it('最後一行只寫了一半：還沒寫完的那行不算，寫完了才算', async () => {
+    const home = tempDir('nexus-turn-label-log-');
+    const log = join(home, 'session.jsonl');
+    const end = (seq: number): string => JSON.stringify({ type: 'turn/end', seq });
+    const second = end(2);
+    await writeFile(log, `${end(1)}\n${second.slice(0, 10)}`, 'utf8');
+    expect(ofType(await logLines(home), 'turn/end')).toHaveLength(1);
+    await writeFile(log, `${end(1)}\n${second}`, 'utf8');
+    expect(ofType(await logLines(home), 'turn/end')).toHaveLength(1);
+    await writeFile(log, `${end(1)}\n${second}\n`, 'utf8');
+    await until(async () => ofType(await logLines(home), 'turn/end').length >= 2, '第二行寫完');
+  });
+});
 
 describe('管理路由的信任圍欄', () => {
   it('綁了 --host 才帶綁定位址，帶了 TLS 才是 https:', () => {

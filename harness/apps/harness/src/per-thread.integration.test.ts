@@ -2001,6 +2001,239 @@ describe.skipIf(SUPERVISOR === undefined)(
       ]);
     }, 240_000);
 
+    function tap(events: Parameters<typeof foldTurn>[0]) {
+      // 版本認得出 loop：`native` 的號是 `randomUUID`（v4），LangGraph 的 task id 是 `uuid5`。
+      const loops = new Set<string>();
+      const methods: string[] = [];
+      return {
+        loops,
+        methods,
+        next: async () => {
+          const next = await events.next();
+          if (next.done === true) return next;
+          methods.push(next.value.method);
+          for (const segment of next.value.params.namespace) {
+            if (!segment.startsWith('model_request:')) continue;
+            const uuid = /^model_request:[0-9a-f]{8}-[0-9a-f]{4}-([0-9a-f])[0-9a-f-]{21}$/u;
+            loops.add(uuid.exec(segment)?.[1] ?? segment);
+          }
+          return next;
+        },
+      };
+    }
+
+    async function tappedTurn(client: WireClient, thread: string, text: string) {
+      const events = await client.openEvents(thread);
+      const seen = tap(events);
+      await client.runStart(thread, text);
+      const state = await foldTurn(seen);
+      await events.return?.(undefined);
+      return { state, loops: [...seen.loops], methods: seen.methods };
+    }
+
+    async function nativeThenLanggraph(model: FakeEndpoint, rows: string, signal: AbortSignal) {
+      const boot = (args: readonly string[], dir?: string) =>
+        start([], rows, undefined, [], {
+          liveBaseUrl: model.baseURL,
+          serveArgs: args,
+          composition: true,
+          ...(dir !== undefined && { dir }),
+        });
+      let step = '起 native 那一台';
+      const at = (next: string): void => {
+        signal.throwIfAborted();
+        step = next;
+      };
+      onTestFailed(() => console.log(`停在這一步：${step}`));
+      const first = await boot(NATIVE);
+      onTestFailed(() => console.log(first.log().slice(-20_000)));
+      const client = await clientOf(await first.loginUrl(1));
+      const oversized = (target: WireClient) =>
+        target.runStart('thread-oversized', 'x'.repeat(200_001));
+      at('驗第一台是 native');
+      expect(await oversized(client)).toMatchObject({
+        type: 'error',
+        error: 'invalid_argument',
+        message: expect.stringMatching(/^message-too-large:/u),
+      });
+      return {
+        at,
+        client,
+        restart: async (): Promise<WireClient> => {
+          at('收掉 native 那一台');
+          first.child.kill('SIGTERM');
+          await new Promise((resolve) => first.child.once('exit', resolve));
+          at('起 langgraph 那一台');
+          const second = await boot(['--agent-loop', 'langgraph'], dirname(dirname(first.home)));
+          onTestFailed(() => console.log(second.log().slice(-20_000)));
+          return clientOf(await second.loginUrl(1));
+        },
+        expectLanggraph: async (target: WireClient): Promise<void> => {
+          at('驗第二台是 langgraph');
+          const events = await target.openEvents('thread-oversized');
+          expect(await oversized(target)).toMatchObject({ type: 'success' });
+          expect((await foldTurn(events)).status).toBe('idle');
+          await events.return?.(undefined);
+        },
+      };
+    }
+
+    it.skipIf(COMPOSITION === undefined)(
+      'native 跑完含工具呼叫的一輪，重啟改帶 --agent-loop langgraph：下一句跑得完、帶著整輪的歷史',
+      async ({ signal }) => {
+        const model = await upstream(undefined, (k) =>
+          k === 0
+            ? { tools: [{ id: 'call-ls', name: 'ls', args: { path: '/' } }] }
+            : { content: `第 ${k} 次回覆` },
+        );
+        const run = await nativeThenLanggraph(model, '', signal);
+        run.at('跑 native 那一輪');
+        const { state: before, loops: firstLoops } = await tappedTurn(
+          run.client,
+          'thread-switch',
+          '暗號是座頭鯨',
+        );
+        expect(firstLoops).toEqual(['4']);
+        expect(before.status).toBe('idle');
+        expect(replies(before)).toEqual(['', '第 1 次回覆']);
+        const calls = model.bodies.filter(isMainCall);
+        expect(calls).toHaveLength(2);
+        const nativeRound = calls[1]!.messages.filter((message) => message.role !== 'system');
+        expect(nativeRound).toEqual([
+          expect.objectContaining({ role: 'user' }),
+          expect.objectContaining({
+            role: 'assistant',
+            tool_calls: [
+              expect.objectContaining({
+                id: 'call-ls',
+                function: { name: 'ls', arguments: JSON.stringify({ path: '/' }) },
+              }),
+            ],
+          }),
+          expect.objectContaining({ role: 'tool', tool_call_id: 'call-ls' }),
+        ]);
+        expect(textOf(nativeRound[0]!)).toContain('暗號是座頭鯨');
+        expect(textOf(nativeRound[2]!)).toContain('/attachments/ (directory)');
+
+        const client = await run.restart();
+        run.at('跑 langgraph 那一輪');
+        const { state: after, loops: secondLoops } = await tappedTurn(
+          client,
+          'thread-switch',
+          '剛才的暗號是什麼',
+        );
+        expect(secondLoops).toEqual(['5']);
+        expect(after.status).toBe('idle');
+        expect(replies(after)).toEqual(['第 2 次回覆']);
+        const restored = messagesFor(model, '剛才的暗號是什麼');
+        expect(restored.slice(0, nativeRound.length)).toEqual(nativeRound);
+        expect(
+          restored.slice(nativeRound.length).map((message) => `${message.role}:${textOf(message)}`),
+        ).toEqual(['assistant:第 1 次回覆', expect.stringContaining('剛才的暗號是什麼')]);
+        await run.expectLanggraph(client);
+      },
+      240_000,
+    );
+
+    it.skipIf(COMPOSITION === undefined)(
+      'native 停在核准詢問中途就重啟改帶 --agent-loop langgraph：詢問收掉、舊 id 答不了、下一句能說，工具沒有執行',
+      async ({ signal }) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const toolCalls = (): number =>
+          fixture.requests.filter((request) => request.rpcMethods.includes('tools/call')).length;
+        const model = await upstream(undefined, (k) =>
+          k === 0
+            ? {
+                tools: [
+                  {
+                    id: 'call-note',
+                    name: 'mcp__notes__fetch_release_note',
+                    args: { topic: '核准' },
+                  },
+                ],
+              }
+            : { content: `第 ${k} 次回覆` },
+        );
+        const row = [
+          '- insert:',
+          '    - id: mcp-notes',
+          "      name: '@nexus/plugin-mcp'",
+          `      config: ${JSON.stringify({
+            serverName: 'notes',
+            approval: { default: 'ask' },
+            connection: { transport: 'http', url: fixture.url },
+          })}`,
+          '',
+        ].join('\n');
+        const run = await nativeThenLanggraph(model, row, signal);
+        run.at('等 native 的核准詢問');
+        const events = tap(await run.client.openEvents('thread-ask-switch'));
+        await run.client.runStart('thread-ask-switch', '查');
+        let state = emptyConversation();
+        while (!state.pendings.some(isApprovalPending)) {
+          const next = await events.next();
+          if (next.done === true) throw new Error('下行斷了，還沒走到核准詢問');
+          state = reduceConversation(state, next.value);
+        }
+        expect([...events.loops]).toEqual(['4']);
+        const approval = approvalAt(state.pendings);
+        expect(approval.actions.map((action) => action.name)).toEqual([
+          'mcp__notes__fetch_release_note',
+        ]);
+        expect(toolCalls()).toBe(0);
+
+        const client = await run.restart();
+        run.at('答舊的詢問');
+        expect(
+          await client.inputRespond('thread-ask-switch', {
+            namespace: [...approval.namespace],
+            interrupt_id: approval.interruptId,
+            response: uniformDecisions(approval, 'approve'),
+          }),
+        ).toMatchObject({ type: 'error', error: 'no_such_interrupt' });
+
+        run.at('說下一句');
+        const {
+          state: after,
+          loops,
+          methods,
+        } = await tappedTurn(client, 'thread-ask-switch', '下一句');
+        expect(loops).toEqual(['5']);
+        expect(methods).not.toContain('input.requested');
+        expect(after.status).toBe('idle');
+        expect(after.pendings).toEqual([]);
+        expect(replies(after)).toEqual(['第 1 次回覆']);
+        expect(messagesFor(model, '下一句')).toEqual([
+          expect.objectContaining({ role: 'user' }),
+          expect.objectContaining({
+            role: 'assistant',
+            tool_calls: [
+              expect.objectContaining({
+                id: 'call-note',
+                function: {
+                  name: 'mcp__notes__fetch_release_note',
+                  arguments: JSON.stringify({ topic: '核准' }),
+                },
+              }),
+            ],
+          }),
+          expect.objectContaining({
+            role: 'tool',
+            tool_call_id: 'call-note',
+            content: TOOL_OUTCOME_UNKNOWN_TEXT,
+          }),
+          expect.objectContaining({ role: 'user' }),
+        ]);
+        expect(textOf(messagesFor(model, '下一句')[0]!)).toContain('查');
+        expect(textOf(messagesFor(model, '下一句')[3]!)).toContain('下一句');
+        expect(toolCalls()).toBe(0);
+        await run.expectLanggraph(client);
+        expect(toolCalls()).toBe(0);
+      },
+      240_000,
+    );
+
     it('閒置逐出後回來：監督行程照 idleEvictAfterMs 收掉對話行程，再開起新的一個，從日誌灌回', async () => {
       const model = await upstream();
       const running = await start(
