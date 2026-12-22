@@ -3868,7 +3868,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         expect(serverMessage).toContain('serve 的日誌');
         await expect
           .poll(() => running.log().slice(mark), { timeout: 30_000 })
-          .toContain('script.patch.yml');
+          .toMatch(/script\.patch\.yml 不是合法的 YAML：YAMLParseError: .+ at line \d+/);
         // 稽核那一邊只有結束碼，所以訊息不能只指它。
         const audit = await readFile(join(running.home, SUPERVISOR_AUDIT_FILE), 'utf8');
         expect(audit).not.toContain('script.patch.yml');
