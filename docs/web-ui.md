@@ -513,8 +513,8 @@
   - 可以捲動的區塊一律用細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`），顏色用 `--scrollbar-thumb`（§5）。SG 的 `.scrollbar-thin` 畫的是 `--border`，同一檔在 utilities layer 把它蓋成 `--scrollbar-thumb`（vendor README 本地修改第 89 條）。
   - nexus 的元件不另外寫捲軸，也不藏捲軸。vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有一個：對話區自動捲動時，捲軸換成透明。
   - **開對話落在最新一則**。定位好之前不顯示（vendor `message-scroller` 的 `data-pending-scroll:invisible`），不先閃一下頂端。
-  - **串流中貼底時，任何讓位置往上移的操作（滾輪、觸控、按鍵、拖捲軸、頁內尋找、焦點帶動）都停止貼底**；捲回底部或按「捲到最新」才重新貼底。`web/e2e/scroll-follow.e2e.ts` 守著滾輪、按鍵、拖捲軸、頁內尋找（以 `scrollIntoView` 代替）、焦點帶動，以及按「捲到最新」重新貼底。觸控與手動捲回底部沒有測試。
-  - **按住對話捲軸的 thumb 時，捲動範圍不變**：Chrome 原生的 thumb 拖曳在捲動範圍變了之後，會丟掉下一次移動；串流中拖到一半停一下，之後就拖不動（[#4292](https://github.com/DemianLi/nexus-agent/issues/4292)）。按在捲軸那一條時，內容元素夾在上一次排版的高度，放開才解開；這段時間新長出來的內容先不畫。內容元素常駐 `overflow-y: clip`，按下時只改 `max-height`（`features/transcript/use-thumb-drag-hold.ts`）。`web/e2e/scroll-thumb-drag.e2e.ts` 守著串流中每步停 300ms 的拖曳、拖到外面放開、按住不動放開。
+  - **串流中貼底時，任何讓位置往上移的操作（滾輪、觸控、按鍵、拖捲軸、頁內尋找、焦點帶動）都停止貼底**；捲回底部或按「捲到最新」才重新貼底。`web/e2e/scroll-follow.e2e.ts` 守著滾輪、按鍵、拖捲軸、頁內尋找（以 `scrollIntoView` 代替）、焦點帶動，以及按「捲到最新」重新貼底；`web/e2e/scroll-thumb-drag.e2e.ts` 守著用捲軸拖回底部重新貼底。觸控、用滾輪或按鍵捲回底部沒有測試。
+  - **按住對話捲軸的 thumb 時，捲動範圍不變**：Chrome 原生的 thumb 拖曳在捲動範圍變了之後，會丟掉下一次移動；串流中拖到一半停一下，之後就拖不動（[#4292](https://github.com/DemianLi/nexus-agent/issues/4292)）。按在捲軸那一條時，內容元素夾在上一次排版的高度，放開才解開；這段時間新長出來的內容先不畫。拖到夾住的底才放開時，解開後捲到真正的底，重新貼底；沒拖到底就停在放開的地方。內容元素常駐 `overflow-y: clip`，按下時只改 `max-height`（`features/transcript/use-thumb-drag-hold.ts`）。`web/e2e/scroll-thumb-drag.e2e.ts` 守著串流中每步停 300ms 的拖曳、拖到外面放開、按住不動放開、拖回底部放開、沒到底就放開。
   - **程式捲動一律瞬間到位、捲完才標示與聚焦**。聚焦帶 `preventScroll`，不再捲一次：定位訊息（`features/transcript/locate.ts`）、觀測分頁（`features/trace/panel.tsx`、`groups.tsx`）。smooth 的例外見 §7。
   - **閱讀中不移動內容**：往前翻接上更早的內容時，保住原本的位置（`features/transcript/earlier-pager.tsx`）。圖片與圖表先帶寬高留位（`features/figure/card.tsx`）。
   - **捲動觸發的動作要有同等的按鈕**：往前翻在往上捲到頂端附近時自動載入；同一個位置一直有看得見的「載入更早的對話」鈕，失敗換成「再試一次」。自動載入只認往上的滾輪、手指或按鍵；捲軸位置本身不算（`earlier-pager.tsx`）。

@@ -11,9 +11,13 @@ import type { RefObject } from 'react';
  * - 裁切靠內容元素常駐的 `overflow-y: clip`（`transcript.tsx`）。按下時才切換 `overflow` 的話，Chrome 一樣會丟掉下一次移動。
  * - 夾在上一次排版量到的高度（`ResizeObserver`），不是按下這一刻重排出來的：這一幀剛長出來、還沒畫的那段不算進去，
  *   Chrome 開始拖曳時記的範圍才跟夾住的一樣。
+ * - 拖到夾住的底才放開時，解開後要自己捲到底：primitive 用每一則訊息的底邊判斷到底了沒，裁掉的內容也算，
+ *   按住時拖到底它不會回到貼底。
  */
 
 const CONTENT = '[data-slot="message-scroller-content"]';
+/** 離底多近算到底：同 `@shadcn/react` message-scroller 的 `scrollEdgeThreshold` 預設值。 */
+const AT_END = 8;
 
 interface Box {
   readonly left: number;
@@ -55,8 +59,11 @@ export function useThumbDragHold(viewportRef: RefObject<HTMLElement | null>): vo
       window.removeEventListener('pointerup', release, true);
       window.removeEventListener('pointercancel', release, true);
       window.removeEventListener('blur', release);
+      const atEnd =
+        held && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= AT_END;
       content.style.maxHeight = '';
       held = false;
+      if (atEnd) viewport.scrollTop = viewport.scrollHeight;
     };
 
     const press = (event: PointerEvent) => {

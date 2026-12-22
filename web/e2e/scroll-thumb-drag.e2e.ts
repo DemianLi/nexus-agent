@@ -41,10 +41,10 @@ const top = (page: Page): Promise<number> => page.locator(VIEWPORT).evaluate((el
 const height = (page: Page): Promise<number> =>
   page.locator(VIEWPORT).evaluate((el) => el.scrollHeight);
 
-async function streaming(): Promise<Page> {
+async function streaming({ tokenDelayMs = 4, until = 30 } = {}): Promise<Page> {
   serve = await startE2eServe([
     { content: paragraphs('舊訊息', 40) },
-    { content: paragraphs('串流', 600), tokenDelayMs: 4 },
+    { content: paragraphs('串流', 600), tokenDelayMs },
   ]);
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await serve.signIn(page);
@@ -55,7 +55,10 @@ async function streaming(): Promise<Page> {
     .poll(() => page.getByRole('main').getByRole('status').textContent(), { timeout: 30_000 })
     .toBe('就緒');
   await send(page, '再說一段長的');
-  await page.getByText('串流 第 30 段。').first().waitFor();
+  await page
+    .getByText(`串流 第 ${String(until)} 段。`)
+    .first()
+    .waitFor();
   await expect.poll(() => distanceFromBottom(page), { timeout: 10_000 }).toBeLessThan(10);
   return page;
 }
@@ -133,5 +136,53 @@ describe('串流中拖捲軸 thumb（#4292）', () => {
     await page.waitForTimeout(1500);
     expect(await height(page)).toBeGreaterThan(before);
     await expect.poll(() => distanceFromBottom(page), { timeout: 10_000 }).toBeLessThan(10);
+  });
+
+  /** 往上捲 500px，再按住 thumb 正中往下拖；`part` 是拖到底所需距離的幾倍。回傳按住時離底多遠。 */
+  async function scrollUpThenDragDown(page: Page, part: number): Promise<number> {
+    const box = (await page.locator(VIEWPORT).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -500);
+    await expect.poll(() => distanceFromBottom(page)).toBeGreaterThan(400);
+    await page.waitForTimeout(500);
+    const { x, y, toEnd } = await page.locator(VIEWPORT).evaluate((node) => {
+      const el = node as HTMLElement;
+      const rect = el.getBoundingClientRect();
+      const scale = rect.height / el.scrollHeight;
+      return {
+        x: rect.right - (el.offsetWidth - el.clientWidth) / 2,
+        y: rect.top + (el.scrollTop + el.clientHeight / 2) * scale,
+        toEnd: (el.scrollHeight - el.clientHeight - el.scrollTop) * scale,
+      };
+    });
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 20; i += 1) {
+      await page.mouse.move(x, y + (toEnd * part * i) / 20);
+      await page.waitForTimeout(15);
+    }
+    await page.waitForTimeout(100);
+    return distanceFromBottom(page);
+  }
+
+  test('往上捲之後拖回底部再放開：重新貼底', async () => {
+    const page = await streaming({ tokenDelayMs: 30, until: 10 });
+    expect(await scrollUpThenDragDown(page, 1.5)).toBeLessThan(1);
+    await page.mouse.up();
+    const before = await height(page);
+    await page.waitForTimeout(1500);
+    expect(await height(page)).toBeGreaterThan(before);
+    await expect.poll(() => distanceFromBottom(page), { timeout: 2_000 }).toBeLessThan(10);
+  });
+
+  test('往下拖但沒到底就放開：停在放開的地方', async () => {
+    const page = await streaming({ tokenDelayMs: 30, until: 10 });
+    expect(await scrollUpThenDragDown(page, 0.6)).toBeGreaterThan(50);
+    const at = await top(page);
+    await page.mouse.up();
+    const before = await height(page);
+    await page.waitForTimeout(1500);
+    expect(await height(page)).toBeGreaterThan(before);
+    expect(await top(page)).toBe(at);
   });
 });

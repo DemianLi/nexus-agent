@@ -135,4 +135,26 @@ describe('useThumbDragHold', () => {
     press(viewport, 607);
     expect(held(content)).toEqual(['']);
   });
+
+  it.each([
+    { from: 8, to: 2600 },
+    { from: 9, to: 1791 },
+  ])('離夾住的底 $from px 放開：捲到 $to', ({ from, to }) => {
+    const { viewport, content } = mount();
+    Object.defineProperty(viewport, 'scrollHeight', {
+      get: () => (content.style.maxHeight === '' ? 2600 : 2400),
+    });
+    press(viewport, 607);
+    viewport.scrollTop = 2400 - 600 - from;
+    window.dispatchEvent(new Event('pointerup'));
+    expect(viewport.scrollTop).toBe(to);
+  });
+
+  it('沒按著就卸載：在底也不捲', () => {
+    const { viewport, unmount } = mount();
+    Object.defineProperty(viewport, 'scrollHeight', { value: 2400 });
+    viewport.scrollTop = 1800;
+    unmount();
+    expect(viewport.scrollTop).toBe(1800);
+  });
 });
