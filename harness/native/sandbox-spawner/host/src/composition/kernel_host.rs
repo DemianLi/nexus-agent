@@ -22,7 +22,7 @@
 //! 失敗的提交留下、還沒收完的候選不算，所以被退回的那一則當場就回）：切換只讓舊列
 //! 開始收、讓依賴換了的列開始重掛，葉子要等舊列收完才把登記交給新列，提早回的話葉子照這一份清單組出來的 thread 會少那一列。
 //! 收不完的列由它自己的 `apply`、`dispose` 時限與整棵樹的時限處理（逾時斷橋，那一則 `tree` 不回）。`null` 是切換成功；錯是被拒或候選沒能穩定成 ACTIVE
-//! （`service_error`，訊息是內核的原因），沒有任何一列被動到。一次只處理一則，上一則沒回之前再來的回 `busy`。
+//! （`service_error`，訊息是內核的原因），沒有任何一列被動到。還沒回就開始關機的那一則也回 `service_error`，列可能已經切換。一次只處理一則，上一則沒回之前再來的回 `busy`。
 //! 提交是整棵原子的：同一次裡有一列沒起來，整次退回。
 //!
 //! # 順序
@@ -783,7 +783,6 @@ impl KernelHost {
         }
     }
 
-    /// 等這次換上來、重掛與換下的列收斂。失敗的提交留下的候選不等，所以被退回的那一則當場就回。
     fn reply_settled_tree(&mut self) {
         let Some(PendingTree {
             id,
@@ -793,7 +792,7 @@ impl KernelHost {
             return;
         };
         let kernel = self.core.view();
-        if !self.rows_settled(|id| kernel.abandoned(id)) {
+        if !self.rows_settled(|id| kernel.left_by_failed_commit(id)) {
             return;
         }
         self.reply = Some((*id, outcome.clone()));
@@ -802,7 +801,6 @@ impl KernelHost {
 
     /// 開始收尾。葉子握過手而且還連著才有東西要卸；回 `true` 表示之後要等 [`KernelHost::quiet`]。
     pub fn start_shutdown(&mut self) -> bool {
-        // 收尾把整棵樹收掉，收完的樹看起來也是收斂的：還沒回的 `tree` 不能回成功。
         if let Some(pending) = self.tree_call.take() {
             let why = "組合行程正在關機，這一次的清單沒有套用完".to_string();
             self.reply = Some((pending.id, Err(service_error(why))));

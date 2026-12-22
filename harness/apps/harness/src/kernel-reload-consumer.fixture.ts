@@ -1,9 +1,3 @@
-/**
- * 只在測試用的 `v2` 插件：依賴 `kernelGreeter`、登記一個工具；下一次 `apply` 可以讓測試停住再放行。
- *
- * @module
- */
-
 import { createEchoTool } from '@nexus/plugin-echo';
 import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
 import type { ToolRegistry } from '@nexus/tools';
@@ -33,7 +27,6 @@ export const manifest = defineManifestV2({
 
 let armed: { reach: () => void; gate: Promise<void> } | undefined;
 
-/** 只停下一次 `apply`：它開始時 `reached` 解析，`release` 之後才做完。 */
 export function holdNextApply(): { readonly reached: Promise<void>; release(): void } {
   let reach!: () => void;
   let release!: () => void;

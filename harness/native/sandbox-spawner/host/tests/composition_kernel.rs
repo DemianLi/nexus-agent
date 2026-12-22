@@ -949,8 +949,6 @@ fn a_tree_whose_old_row_times_out_in_dispose_is_cut_without_a_reply() {
 }
 
 impl Leaf {
-    /// 回指令直到 `wait` 內沒有下一則：`apply` 照 `outcome` 回報（`None` 是扣著不報），`dispose` 一律回報收完，
-    /// 除非這一次扣著那一列的 `apply`。回 `id` 那一則的結果與扣下的 `apply`。
     fn drive_rows(
         &mut self,
         id: u64,
@@ -1019,7 +1017,6 @@ fn a_tree_is_answered_only_after_the_dependent_row_is_applied_again() {
     let (first, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
     assert_eq!(first, Some(Ok(Value::Null)), "{}", rig.stderr_text());
 
-    // 提供者的候選照回；依賴它的那一列在切換之後重掛，扣著不報。
     let id = leaf.send_call(METHOD_TREE, greeting_rows("乙"));
     let (early, held) =
         leaf.drive_rows(id, |name| (name == "greeting").then_some(Outcome::Applied));

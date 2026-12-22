@@ -406,8 +406,7 @@ impl Kernel {
         Ok(uid)
     }
 
-    /// 失敗的提交留下、還沒收完的候選。切換成功的候選不再是候選。
-    pub(crate) fn abandoned(&self, id: FiberId) -> bool {
+    pub(crate) fn left_by_failed_commit(&self, id: FiberId) -> bool {
         let running = self.commit.as_ref().map(|c| c.id);
         self.fiber(id)
             .and_then(|f| f.candidate)
