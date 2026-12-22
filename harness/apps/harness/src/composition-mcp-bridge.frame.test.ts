@@ -1,7 +1,3 @@
-/**
- * `callId` 只是給組合行程對核准用的：帶上它不能讓原本送得出去的呼叫送不出去（#4261）。這裡接真的 `PairClient`，
- * 「送不送得出去」由真的編碼器判，不由假的橋判。
- */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -41,7 +37,6 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-/** 假的組合行程：`mcp_open` 回 ready、`mcp_watch` 掛著、`mcp_call` 記下來再照 `answer` 回。 */
 async function rig(answer: 'ok' | 'too_large' = 'ok'): Promise<Rig> {
   const calls: CallMessage[] = [];
   const sockets: Socket[] = [];
@@ -114,12 +109,13 @@ async function rig(answer: 'ok' | 'too_large' = 'ok'): Promise<Rig> {
   };
 }
 
-/** `mcp_call` 是這條橋上第三次呼叫（open、watch 之後），編號 2。 */
+const MCP_CALL_ID = 2;
+
 function frameBytes(params: string, callId?: string): number {
   return encodePairMessage({
     type: 'call',
     side: 'l',
-    id: 2,
+    id: MCP_CALL_ID,
     parent: null,
     method: MCP_CALL_METHOD,
     payload: {
@@ -131,7 +127,6 @@ function frameBytes(params: string, callId?: string): number {
   }).length;
 }
 
-/** 在 JSON 裡編成幾個位元組各不相同的字。 */
 const UNITS = [
   ['ASCII', 'a'],
   ['NUL（編成 6 bytes）', '\u0000'],
@@ -141,7 +136,6 @@ const UNITS = [
   ['emoji（4 bytes）', '😀'],
 ] as const;
 
-/** 由 `unit` 組成、帶上它整框剛好 `FRAME + over` 個位元組的 `callId`。 */
 function callIdFor(unit: string, params: string, over: number): string {
   const empty = frameBytes(params, '');
   const width = frameBytes(params, unit) - empty;
@@ -156,7 +150,7 @@ async function deliveredWith(callId: unknown, params?: string) {
   return calls[0]!.payload as Record<string, Json>;
 }
 
-describe('callId 與一框的上限', () => {
+describe('callId 與一框的上限（#4261）', () => {
   it.each(UNITS)('%s：剛好一框時照帶', async (_name, unit) => {
     const callId = callIdFor(unit, '{}', 0);
     expect(frameBytes('{}', callId)).toBe(FRAME);

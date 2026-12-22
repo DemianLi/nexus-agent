@@ -84,7 +84,6 @@ function hostErrorOf(error: unknown): unknown {
   return error;
 }
 
-/** 這一框因為自己的內容沒送出去（整框太大、有值過不了橋）；組合行程回的 `too_large` 是 {@link PairCallError}，不算。 */
 function unsentForItsContent(error: unknown): boolean {
   return (
     (error instanceof PairSendError && error.reason === 'too_large') ||
@@ -202,7 +201,6 @@ export function createCompositionMcpLink(): CompositionMcpLink {
         },
       );
     try {
-      // `callId` 只給組合行程對核准用，不能讓呼叫送不出去。組合行程只收字串；長過一框位元組數的必然放不下，編它還可能撐破字串上限。
       if (typeof callId !== 'string' || callId.length > PAIR_MAX_FRAME) return await send({});
       try {
         return await send({ callId });
