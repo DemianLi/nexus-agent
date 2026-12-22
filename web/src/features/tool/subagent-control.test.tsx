@@ -784,6 +784,7 @@ describe('單獨停止', () => {
     await say('改做別的');
     view.rerender(<Harness client={client} status={{ 'bg-1': 'idle' }} />);
     view.rerender(<Harness client={client} status={running} />);
+    await say('先看 A');
     await press();
     await advance(10_000);
     expect(hint().textContent).toBe(HINT);
