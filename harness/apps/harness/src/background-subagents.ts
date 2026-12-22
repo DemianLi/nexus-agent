@@ -1021,7 +1021,7 @@ export class BackgroundSubagentHost {
    *   接回期間沒有話在等的冷子代理沒有可停的。
    * - 不存在的編號、已結算的、已經暫停而沒在跑的：被接受的 no-op，回 `false`（不是錯誤）。
    *
-   * @returns 有舉起一輪的中止、或把還沒起跑的暫停就是 `true`。
+   * @returns 有舉起一輪的中止、把還沒起跑的暫停、或這一輪已中止還在收尾，就是 `true`。
    */
   interrupt(runId: string): boolean {
     if (this.#holdWaiting(runId)) return true;
@@ -1033,7 +1033,6 @@ export class BackgroundSubagentHost {
       this.#publishStatus();
       return true;
     }
-    if (round.controller.signal.aborted) return true;
     this.#paused.add(runId);
     round.controller.abort();
     this.#publishStatus();
