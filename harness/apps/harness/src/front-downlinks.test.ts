@@ -1,13 +1,15 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, request as httpRequest, ServerResponse } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
 
 import { decodeSseStream, THREAD_DEATH_CAUSES, WIRE_MUX_PATH, type Event } from '@nexus/wire';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import type { StreamRecord } from './embed/audit.js';
@@ -796,7 +798,17 @@ async function collectGarbage(): Promise<void> {
 }
 
 describe('收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收', () => {
+  /** 前台收到的、對話行程的回應（最後一個是這一格的）。 */
+  const arrived: IncomingMessage[] = [];
+  const keep = (message: unknown): void => {
+    arrived.push((message as { response: IncomingMessage }).response);
+  };
+  beforeEach(() => {
+    subscribe('http.client.response.finish', keep);
+  });
   afterEach(() => {
+    unsubscribe('http.client.response.finish', keep);
+    arrived.length = 0;
     vi.unstubAllGlobals();
   });
 
@@ -877,6 +889,17 @@ describe('收線就移除登記：每條收線路徑、上游三種狀態，中�
       for (let n = 0; n < 5; n += 1) upstream.responses[0]!.write(FIRST);
       if (state === 'ended') upstream.responses[0]!.end();
       if (state === 'broken') upstream.responses[0]!.destroy();
+      // 收線之前要等前台這一側真的收到結束或中斷，不然這一格其實是在上游開著時收的線。
+      await expect
+        .poll(
+          () => {
+            const response = arrived.at(-1);
+            if (response === undefined) return 'none';
+            return response.complete ? 'ended' : response.aborted ? 'broken' : 'open';
+          },
+          { message: `${path}，上游 ${state}：前台沒收到` },
+        )
+        .toBe(state);
       // 前台另開的那個 Request（嵌入版最後建的一個）要真的被回收掉，才看得出收線訊號有沒有靠它轉。回收不掉的不等：
       // 上游開著時轉送器抓著它；503、500 收線時 handler 還停在寫 `opened`，自己抓著它。
       const collectable = embedded && state !== 'open' && path !== '503' && path !== '500';
