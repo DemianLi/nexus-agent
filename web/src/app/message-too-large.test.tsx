@@ -1,11 +1,16 @@
 import type { UplinkResult, WireClient } from '@nexus/wire';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/App';
-import { fakeClient, toastWith } from '@/test/app-harness.fixture';
+import { attachmentGate, fakeClient, toastWith } from '@/test/app-harness.fixture';
 import { frame, setSeq } from '@/test/frame';
 import { submitPrompt } from '@/test/submit-prompt';
+
+vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/attachments/attachments')>()),
+  serverSupportsAttachments: () => attachmentGate.on,
+}));
 
 const REJECTION = 'message-too-large: 這則訊息有 1,234 字，超過上限 1,200 字';
 const TOLD = '這則訊息有 1,234 字，超過上限 1,200 字。請刪短，或拆成幾則再送。';
@@ -109,6 +114,30 @@ describe('訊息太長被拒', () => {
     );
     expect(document.body.textContent).not.toContain('message-too-large');
     expect(composer().value).toBe('/plan 很長的一段');
+  });
+
+  it('帶附件的斜線命令被拒：toast 講同一句，代碼不出現，草稿與附件都還在', async () => {
+    attachmentGate.on = true;
+    URL.createObjectURL = vi.fn(() => 'blob:preview');
+    URL.revokeObjectURL = vi.fn();
+    setSeq(0);
+    const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })], {
+      commands: [{ name: 'plan', description: '計劃模式', input: { hint: '[說明]' } }],
+      run: () => ({ kind: 'error', text: REJECTION.replace('1,234', '1,238') }),
+    });
+    render(<App client={fake.client} />);
+    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
+    fireEvent.change(screen.getByTestId('attachment-input'), {
+      target: { files: [new File(['PNG'], 'a.png', { type: 'image/png' })] },
+    });
+    submitPrompt('/plan 很長的一段');
+
+    const card = await toastWith(TOLD.replace('1,234', '1,238'));
+    expect(card.textContent).toContain('這一句沒送出去');
+    expect(fake.slashed).toEqual(['/plan 很長的一段']);
+    expect(document.body.textContent).not.toContain('message-too-large');
+    await waitFor(() => expect(composer().value).toBe('/plan 很長的一段'));
+    expect(screen.getAllByTestId('draft-attachment')).toHaveLength(1);
   });
 
   it('別的 invalid_argument 照原句顯示：送出', async () => {
