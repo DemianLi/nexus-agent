@@ -402,6 +402,16 @@
       "closers": ""
     },
     {
+      "name": "呼叫 id 是物件，裡面有 false、小數、true、null",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{}}\n{\"type\":\"tool/call\",\"seq\":1,\"time\":11,\"data\":{\"callId\":{\"a\":[false,1.5,true,null]},\"name\":\"n\"}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":{\"a\":[false,1.5,true,null]},\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":{\"a\":[false,1.5,true,null]},\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
+      "name": "呼叫 id 是兩個連續的低位代理",
+      "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":10,\"data\":{}}\n{\"type\":\"tool/call\",\"seq\":1,\"time\":11,\"data\":{\"callId\":\"\\udc00\\udc00\",\"name\":\"n\"}}\n",
+      "closers": "{\"type\":\"tool/result\",\"seq\":2,\"time\":11,\"data\":{\"callId\":\"\\udc00\\udc00\",\"isError\":true,\"error\":{\"name\":\"ToolOutcomeUnknownError\",\"code\":\"TOOL_OUTCOME_UNKNOWN\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.\",\"tool_call_id\":\"\\udc00\\udc00\",\"name\":\"n\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":11,\"data\":{\"reason\":{\"kind\":\"interrupted\"}}}\n"
+    },
+    {
       "name": "形狀：completed",
       "body": "{\"type\":\"turn/start\",\"seq\":0,\"time\":0,\"data\":{\"kind\":\"message\",\"text\":\"問\"}}\n{\"type\":\"turn/end\",\"seq\":1,\"time\":10,\"data\":{}}\n",
       "closers": ""
