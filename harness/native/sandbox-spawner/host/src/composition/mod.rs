@@ -172,9 +172,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         }
         if arg == "--mcp-approval" {
             let path = PathBuf::from(args.next().ok_or("--mcp-approval 要一個路徑")?);
-            let text = std::fs::read_to_string(&path)
-                .map_err(|err| format!("--mcp-approval 讀不到 {}：{err}", path.display()))?;
-            approvals = mcp_approval::parse(&text)?;
+            approvals = mcp_approval::load(&path)?;
             continue;
         }
         let slot = match arg.to_str() {
@@ -712,12 +710,24 @@ mod tests {
             std::fs::write(&path, content).unwrap();
             parse(args(&["--mcp-approval", path.to_str().unwrap()]))
         };
-        let text = r#"{"a":{"default":"allow"}}"#;
-        let given = with("given", text.as_bytes()).unwrap();
+        // 雜湊跟 `process-launcher.test.ts` 的同一份內容一樣。
+        let name =
+            "mcp-approval-b1fd2633512ffa37b9046fb2a9b82b07308b5dd5335038315f21d1f6cda2c25b.json";
+        let text = "{\"a\":{\"default\":\"allow\",\"exempt\":[]}}\n";
+        let given = with(name, text.as_bytes()).unwrap();
         assert_eq!(given.mcp.approvals(), &mcp_approval::parse(text).unwrap());
         assert!(parse(args(&[])).unwrap().mcp.approvals().is_empty());
-        assert!(with("broken", b"{").is_err());
-        assert!(with("not-utf8", b"{\"a\xff\":{}}").is_err());
+        assert!(with(name, b"{}").is_err(), "內容改過，檔名沒變");
+        assert!(with(
+            "mcp-approval-021fb596db81e6d02bf3d2586ee3981fe519f275c0ac9ca76bbcf2ebb4097d96.json",
+            b"{"
+        )
+        .is_err());
+        assert!(with(
+            "mcp-approval-523bd773be6cf7d993ec162864e9cf1b3218442f6ed35ed83a3e449e4e787531.json",
+            b"{\"a\xff\":{}}"
+        )
+        .is_err());
         assert!(parse(args(&[
             "--mcp-approval",
             dir.join("absent").to_str().unwrap()

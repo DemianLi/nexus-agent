@@ -1332,9 +1332,14 @@ describe('組合行程開關（#3419）', () => {
     const first = writeMcpApprovalFile(home, asks);
     const second = writeMcpApprovalFile(home, { web: { default: 'allow', exempt: [] } });
     expect(second).not.toBe(first);
+    // 組合行程拿檔名核內容；這個值跟 `composition/mod.rs` 的測試同一份。
+    expect(basename(writeMcpApprovalFile(home, { a: { default: 'allow', exempt: [] } }))).toBe(
+      'mcp-approval-b1fd2633512ffa37b9046fb2a9b82b07308b5dd5335038315f21d1f6cda2c25b.json',
+    );
     expect(JSON.parse(readFileSync(first, 'utf8'))).toEqual(asks);
     expect(writeMcpApprovalFile(home, asks)).toBe(first);
-    expect(readdirSync(home).sort()).toEqual([basename(first), basename(second)].sort());
+    expect(readdirSync(home).sort()).toContain(basename(first));
+    expect(readdirSync(home).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
   it('launchProcessModel：只有 native 讓組合行程對核准紀錄（#2572）', async () => {

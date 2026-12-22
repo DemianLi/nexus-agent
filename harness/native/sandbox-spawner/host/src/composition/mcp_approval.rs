@@ -1,7 +1,7 @@
 //! 啟動器給的每台 MCP server 的核准設定（`--mcp-approval <路徑>` 指的檔）：`{ "<server>": { "default": "ask" | "allow", "exempt": ["<server 的原工具名>"] } }`。
-//! 檔在 harness home 底下、不在對話行程的可寫根裡。
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use serde_json::Value;
 
@@ -12,6 +12,25 @@ pub struct ServerApproval {
 }
 
 pub type Approvals = BTreeMap<String, ServerApproval>;
+
+/// 讀 `--mcp-approval` 指的檔。檔名要是 `mcp-approval-<內容的 SHA-256>.json`：路徑走 argv，所以檔被改寫就起不來。
+pub fn load(path: &Path) -> Result<Approvals, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|err| format!("--mcp-approval 讀不到 {}：{err}", path.display()))?;
+    let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
+    let hex: String = digest
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if path.file_name() != Some(format!("mcp-approval-{hex}.json").as_ref()) {
+        return Err(format!(
+            "--mcp-approval 的內容跟檔名的雜湊對不上：{}",
+            path.display()
+        ));
+    }
+    parse(&text)
+}
 
 pub fn parse(text: &str) -> Result<Approvals, String> {
     let document: Value =

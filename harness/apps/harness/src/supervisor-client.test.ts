@@ -341,7 +341,6 @@ describe('SupervisorClient', () => {
     await expect(h.client.approve('t1', 'x'.repeat(MAX_FRAME - overhead + 1))).rejects.toThrow(
       '超過一框',
     );
-    // 長的是 thread id 也一樣；量的是位元組不是字數。
     await expect(h.client.approve('長'.repeat(MAX_FRAME / 2), 'i')).rejects.toThrow('超過一框');
     await tick();
     expect(h.sent).toEqual([]);

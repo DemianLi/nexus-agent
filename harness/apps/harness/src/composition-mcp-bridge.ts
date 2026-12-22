@@ -185,7 +185,6 @@ export function createCompositionMcpLink(): CompositionMcpLink {
           binding,
           method: fields.method as Json,
           params: fields.params as Json,
-          // 編不過橋的不帶，不替換：替換後不同的 id 可能撞成一個。
           ...(callId !== undefined && !LONE_SURROGATE.test(callId) && { callId }),
         },
         {

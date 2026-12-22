@@ -191,7 +191,7 @@ export class SupervisorClient {
   /**
    * 告訴監督行程人核准了這條 thread 的一顆中斷，等到回條。
    *
-   * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；沒記到或那條 thread 先 `down` 丟 `Error`；`signal` 中止時以 `signal.reason` 拒絕。
+   * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；沒記到、那條 thread 先 `down` 或編出來超過一框丟 `Error`；`signal` 中止時以 `signal.reason` 拒絕。
    */
   approve(threadId: string, interruptId: string, signal?: AbortSignal): Promise<void> {
     if (this.#gone) return Promise.reject(new SupervisorGoneError());
@@ -247,7 +247,7 @@ export class SupervisorClient {
     if (!this.#gone) this.#send({ type: 'release', threadId });
   }
 
-  /** 監督行程收到超過 `MAX_FRAME` 的框會殺掉前台，所以超過的不送、回 `false`。欄位裡沒有上限的只有請求本文來的 `interruptId`；thread id 走網址，受 Node 的標頭上限擋。 */
+  /** 監督行程收到超過 `MAX_FRAME` 的框會殺掉前台，所以超過的不送、回 `false`。 */
   #send(request: Parameters<typeof encodeFrontRequest>[0]): boolean {
     const payload = encodeFrontRequest(request);
     if (payload.length > MAX_FRAME) {
