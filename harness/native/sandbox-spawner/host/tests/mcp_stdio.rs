@@ -1722,11 +1722,14 @@ mod group {
     #[test]
     fn 繼承的_oom_score_adj_較低時調高() {
         if in_oom_child() {
-            assert_eq!(oom_score_adj(std::process::id() as i32), 100);
+            let own = oom_score_adj(std::process::id() as i32);
+            assert!((1..STDIO_OOM_SCORE_ADJ).contains(&own), "{own}");
             assert_eq!(spawned_oom_score_adj(1), [STDIO_OOM_SCORE_ADJ]);
             return;
         }
-        run_alone("繼承的_oom_score_adj_較低時調高", Some("100"), &[]);
+        // 只往上調：一般使用者調不到 `oom_score_adj_min` 以下，而那個值讀不到。
+        let inherit = (oom_score_adj(std::process::id() as i32) < 100).then_some("100");
+        run_alone("繼承的_oom_score_adj_較低時調高", inherit, &[]);
     }
 
     #[cfg(feature = "test-hooks")]
