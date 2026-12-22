@@ -796,6 +796,10 @@ async function collectGarbage(): Promise<void> {
 }
 
 describe('收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   const embed: WirePrincipal = {
     kind: 'embed',
     embedder: 'crm',
@@ -842,6 +846,16 @@ describe('收線就移除登記：每條收線路徑、上游三種狀態，中�
         body: '{}',
         signal: client.signal,
       });
+      const built: WeakRef<Request>[] = [];
+      vi.stubGlobal(
+        'Request',
+        class extends Request {
+          constructor(...args: ConstructorParameters<typeof Request>) {
+            super(...args);
+            built.push(new WeakRef(this));
+          }
+        },
+      );
       let cancelMux = (): void => {};
       if (path.startsWith('mux')) {
         const server = await startWireServer({ handler, port: 0, mux: handler });
@@ -863,8 +877,17 @@ describe('收線就移除登記：每條收線路徑、上游三種狀態，中�
       for (let n = 0; n < 5; n += 1) upstream.responses[0]!.write(FIRST);
       if (state === 'ended') upstream.responses[0]!.end();
       if (state === 'broken') upstream.responses[0]!.destroy();
-      await pause(30);
-      await collectGarbage();
+      // 前台另開的那個 Request（嵌入版最後建的一個）要真的被回收掉，才看得出收線訊號有沒有靠它轉。回收不掉的不等：
+      // 上游開著時轉送器抓著它；503、500 收線時 handler 還停在寫 `opened`，自己抓著它。
+      const collectable = embedded && state !== 'open' && path !== '503' && path !== '500';
+      const outgoing = collectable ? built.at(-1) : undefined;
+      if (collectable) expect(outgoing).toBeDefined();
+      await expect
+        .poll(async () => {
+          await collectGarbage();
+          return outgoing?.deref();
+        })
+        .toBeUndefined();
 
       if (path === '503') {
         client.abort();
