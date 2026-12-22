@@ -8,7 +8,7 @@ import { EventEmitter } from 'node:events';
 import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { lockFileExclusive, spawnerFlock } from './kernel-file-lock.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -38,6 +38,21 @@ function spawnFails(code: string): typeof spawn {
     return child;
   }) as unknown as typeof spawn;
 }
+
+describe('放鎖與關檔都失敗', () => {
+  it('兩個錯都在 AggregateError 裡', async () => {
+    const outcome = await lockFileExclusive(lockFile(), async () => async () => {
+      throw new Error('unlock boom');
+    });
+    if (!('held' in outcome)) throw new Error('沒拿到鎖');
+    const close = vi.spyOn(outcome.held, 'close').mockRejectedValueOnce(new Error('close boom'));
+    await expect(outcome.release()).rejects.toMatchObject({
+      errors: [{ message: 'unlock boom' }, { message: 'close boom' }],
+    });
+    close.mockRestore();
+    await outcome.held.close();
+  });
+});
 
 describe('spawnerFlock', () => {
   it('結束碼 0：拿到，把手留著', async () => {

@@ -671,8 +671,8 @@ class JsonlStoredSession implements StoredSession {
       else await this.#prepareResumed(this.#resume);
       const lease = this.#lease;
       this.#lease = undefined;
-      await lease?.release();
       this.#handedOver = true;
+      await lease?.release();
       const { isSeeded, parentSession } = this.#header;
       const forkedFrom = isSeeded === true ? parentSession : undefined;
       return {

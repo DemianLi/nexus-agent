@@ -73,6 +73,20 @@ describe('acquireHomeLock', () => {
     }
   });
 
+  it('放鎖失敗：release 拋那個錯，之後仍拿得到', async () => {
+    const real = perlFlock(spawnerFlock);
+    const first = held(
+      await acquireHomeLock(dir, async (fd) => {
+        await real(fd);
+        return async () => {
+          throw new Error('unlock boom');
+        };
+      }),
+    );
+    await expect(first.release()).rejects.toThrow('unlock boom');
+    await held(await acquireHomeLock(dir)).release();
+  });
+
   it('不同 home 互不影響', async () => {
     const a = held(await acquireHomeLock(join(dir, 'a')));
     const b = held(await acquireHomeLock(join(dir, 'b')));

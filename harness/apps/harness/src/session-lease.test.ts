@@ -17,7 +17,7 @@ import {
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 
-import { openJsonlSessionStore } from './jsonl-session-store.js';
+import { handOverSessionWriter, openJsonlSessionStore } from './jsonl-session-store.js';
 import { spawnerFlock } from './kernel-file-lock.js';
 import { rewriteSessionHeader } from './session-files.fixture.js';
 import { acquireSessionLease, SessionWriteLease } from './session-lease.js';
@@ -138,6 +138,16 @@ describe('放鎖失敗', () => {
     const again = await acquireSessionLease(path, 'x');
     if (!(again instanceof SessionWriteLease)) throw new Error('fd 沒關');
     await again.release();
+  });
+
+  it('交出失敗的把手不再寫（它手上已經沒有租約）', async () => {
+    await written();
+    const resumed = await openJsonlSessionStore({ directory: dir, lock: failingUnlock() }).resume(
+      'cli',
+    );
+    await expect(handOverSessionWriter(resumed.stored)).rejects.toThrow('unlock boom');
+    await expect(resumed.stored.append([event(1)])).rejects.toThrow('已經交出去');
+    await resumed.stored.close();
   });
 
   it('會話把手的 close 把放鎖的錯報出來', async () => {

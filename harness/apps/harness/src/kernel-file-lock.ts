@@ -55,7 +55,7 @@ export interface LockUnavailable {
 
 export interface LockHeld {
   readonly held: FileHandle;
-  /** 先放鎖、再關 `held`。放鎖失敗也關，然後拋放鎖的錯。 */
+  /** 先放鎖、再關 `held`。放鎖失敗也關；一步失敗拋那個錯，兩步都失敗拋 `AggregateError`。 */
   readonly release: () => Promise<void>;
 }
 
@@ -183,11 +183,11 @@ export async function lockFileExclusive(
         return {
           held: handle,
           release: async () => {
-            try {
-              await unlock(handle.fd);
-            } finally {
-              await handle.close();
-            }
+            const failures: unknown[] = [];
+            await unlock(handle.fd).catch((error: unknown) => failures.push(error));
+            await handle.close().catch((error: unknown) => failures.push(error));
+            if (failures.length > 1) throw new AggregateError(failures, '放鎖與關檔都失敗');
+            if (failures.length === 1) throw failures[0];
           },
         };
       }
