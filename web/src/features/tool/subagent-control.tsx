@@ -239,6 +239,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   const stopping = stopRequest !== undefined && !stopRequest.overdue;
   // 冷的要接回來才受理：受理前按過停的那句不會起跑，受理後不必等它翻成跑著。
   const stoppedSinceSend = useRef(false);
+  const stopAttempts = useRef(0);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -322,11 +323,12 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
 
   const stop = () => {
     stoppedSinceSend.current = true;
+    const attempt = ++stopAttempts.current;
     setWaking(false);
     setStopRequest({ accepted: false, overdue: false });
     setError(undefined);
     void control.interrupt(runId).then((failure) => {
-      if (!alive.current) return;
+      if (!alive.current || attempt !== stopAttempts.current) return;
       if (failure === undefined) {
         setStopRequest((request) => request && { ...request, accepted: true });
         return;
