@@ -46,9 +46,6 @@ impl<'a> Node<'a> {
     }
 
     fn get(&self, key: &str) -> Option<Js<'_>> {
-        if !self.scanned.object {
-            return None;
-        }
         self.scanned.get(key).map(|val| Js { src: self.src, val })
     }
 
@@ -211,7 +208,7 @@ impl OpenTurn {
         match &kind[..] {
             b"turn/start" => self.reset(true),
             b"turn/end" | b"turn/failed" => self.reset(false),
-            b"model/start" if self.open => {
+            b"model/start" => {
                 self.calls.clear();
                 self.started.clear();
                 self.model_starts.push(seq);
@@ -274,10 +271,7 @@ fn requested_calls(message: &Node<'_>) -> Result<Requested, &'static str> {
         .and_then(Js::node)
         .ok_or("message 沒有 data")?;
     let kwargs = data.get("additional_kwargs").and_then(Js::node);
-    let raw = kwargs
-        .as_ref()
-        .and_then(|kwargs| kwargs.get("tool_calls"))
-        .filter(|raw| *raw.val != Val::Null);
+    let raw = kwargs.as_ref().and_then(|kwargs| kwargs.get("tool_calls"));
     let mut calls = Raw::new();
     match (raw, data.get("tool_calls")) {
         (Some(raw), None) => {

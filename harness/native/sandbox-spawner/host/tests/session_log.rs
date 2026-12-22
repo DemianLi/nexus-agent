@@ -398,3 +398,15 @@ fn closers_refuse_what_they_cannot_reproduce() {
         assert!(interrupted_turn_closers(body.as_bytes()).is_err(), "{name}");
     }
 }
+
+#[test]
+fn closers_do_not_read_what_a_closed_turn_left_behind() {
+    let body = concat!(
+        "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{}}\n",
+        "{\"type\":\"turn/end\",\"seq\":1,\"time\":1,\"data\":{}}\n",
+        "{\"type\":\"model/end\",\"seq\":2,\"time\":1,\"data\":1}\n",
+        "{\"type\":\"assistant/message\",\"seq\":3,\"time\":1,\"data\":1}\n",
+        "{\"type\":\"tool/call\",\"seq\":4,\"time\":1,\"data\":1}\n",
+    );
+    assert_eq!(interrupted_turn_closers(body.as_bytes()).unwrap(), b"");
+}
