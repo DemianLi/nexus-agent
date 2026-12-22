@@ -5,10 +5,10 @@
  * 提醒門檻 3 改 2、剪刀門檻壓到 50 讓量到的工具結果 token 變少、摘要門檻壓到 3 則讓多輪出現摘要。
  */
 
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REPEAT_REMINDER_MARKER } from '@nexus/core';
+import type { SessionEvent } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { foldTurn } from './fixtures.js';
@@ -16,7 +16,7 @@ import { BIN } from './kernel-composition-testkit.js';
 import { startPaired } from './kernel-paired.testkit.js';
 import type { Paired } from './kernel-paired.testkit.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
+import { settledSessionEvents } from './session-files.fixture.js';
 
 const ECHO_ROW = '- id: echo\n  disabled: false\n';
 const SAME_CALL = { name: 'echo', args: { message: '重複' } };
@@ -26,14 +26,8 @@ afterEach(async () => {
   for (const one of opened.splice(0)) await one.close();
 });
 
-async function logTextOf(paired: Paired): Promise<string> {
-  const sessions = join(paired.home, 'sessions');
-  if (!existsSync(sessions)) return '';
-  const parts: string[] = [];
-  for (const session of await sessionsUnder(sessions)) {
-    for (const event of await closedSessionEvents(session)) parts.push(JSON.stringify(event.data));
-  }
-  return parts.join('\n');
+function textOf(events: readonly SessionEvent[]): string {
+  return events.map((event) => JSON.stringify(event.data)).join('\n');
 }
 
 async function runScript(
@@ -50,16 +44,16 @@ async function runScript(
     await foldTurn(events);
   }
   await events.return?.(undefined);
-  let log = await logTextOf(paired);
-  for (
-    let waited = 0;
-    settledOn !== undefined && !log.includes(settledOn) && waited < 20;
-    waited++
-  ) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    log = await logTextOf(paired);
-  }
-  return log;
+  const ended = (logged: readonly SessionEvent[]): number =>
+    logged.filter((event) => event.type === 'turn/end').length;
+  const logged = await settledSessionEvents(
+    join(paired.home, 'sessions'),
+    (soFar) =>
+      ended(soFar) >= messages.length &&
+      (settledOn === undefined || textOf(soFar).includes(settledOn)),
+  );
+  expect(ended(logged)).toBe(messages.length);
+  return textOf(logged);
 }
 
 function repeatTwice(extraRows: string): Promise<string> {
