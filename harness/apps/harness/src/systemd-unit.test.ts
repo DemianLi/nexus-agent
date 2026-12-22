@@ -156,6 +156,10 @@ describe('operations.md 的 systemd 單元檔範本', () => {
     expect(Number(flags[0]?.split('=')[1])).toBe(Math.floor(memoryMaxMiB * 0.7));
   });
 
+  it('OOMPolicy 是 continue：一個行程被 OOM 殺掉時單元繼續跑', () => {
+    expect(one(unit, 'Service', 'OOMPolicy')).toBe('continue');
+  });
+
   it('只在失敗時重啟，並限制重啟次數', () => {
     expect(one(unit, 'Service', 'Restart')).toBe('on-failure');
     expect(one(unit, 'Unit', 'StartLimitBurst')).toBe('5');
