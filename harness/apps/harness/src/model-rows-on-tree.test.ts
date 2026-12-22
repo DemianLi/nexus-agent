@@ -11,28 +11,25 @@ import type { ScriptModelProvider, ScriptTurn } from '@nexus/plugin-model-script
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { HEADLESS_APPROVALS } from './agent-factory.js';
-import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
-import type { CordisRoot } from './cordis-root.js';
+import { entryApprovalChannel } from './assembly-host.js';
+import { compositionRoots } from './composition-root.testkit.js';
 import { withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins, modelRowOf } from './plugin-config.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
-const roots: CordisRoot[] = [];
+const roots = compositionRoots();
 
-afterEach(async () => {
-  for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-});
+afterEach(() => roots.close());
 
 const warnNothing = (): void => {};
 
 async function loadOnTree(): Promise<readonly PluginEntry[]> {
-  const root = createCordisRoot({
+  const root = await roots.open({
     channel: entryApprovalChannel(HEADLESS_APPROVALS),
     contained: true,
   });
-  roots.push(root);
   const env = { [HARNESS_HOME_ENV]: temps.tempDir('nexus-model-rows-tree-', { mode: 0o700 }) };
   const loaded = await loadDefaultPlugins({ env, warn: warnNothing }, { tree: root.tree });
   return loaded.plugins;

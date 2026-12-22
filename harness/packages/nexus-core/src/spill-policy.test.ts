@@ -4,7 +4,7 @@
  */
 
 import { ToolMessage } from '@langchain/core/messages';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createSpillPolicyListener,
   formatSpillNotice,
@@ -20,6 +20,20 @@ function createSpillPolicyMiddleware(options: SpillPolicyOptions): unknown {
   });
 }
 import { estimateTextTokens } from './token-estimate.js';
+
+const clock = vi.hoisted(() => ({ now: 0, nextEstimateCostMs: 0 }));
+
+vi.mock('./token-estimate.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./token-estimate.js')>();
+  return {
+    ...actual,
+    estimateTextTokens: (text: string) => {
+      clock.now += clock.nextEstimateCostMs;
+      clock.nextEstimateCostMs = 0;
+      return actual.estimateTextTokens(text);
+    },
+  };
+});
 
 const HEAD = 'HEAD-9931';
 const TAIL = 'TAIL-4407';
@@ -193,6 +207,77 @@ describe('原樣交出的情形', () => {
     const store = fakeStore();
     const result = message(big);
     expect(await through(store, 20, result)).toBe(result);
+  });
+});
+
+describe('算預覽的時間預算（假時鐘）', () => {
+  const big = `${HEAD}\n${SHAPES[0]![1]}`;
+
+  beforeEach(() => {
+    clock.now = 0;
+    clock.nextEstimateCostMs = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clock.nextEstimateCostMs = 0;
+  });
+
+  async function timed(duringSave: () => void, beforeFirstAwait: () => void = () => {}) {
+    const warnings: string[] = [];
+    const inner = fakeStore();
+    const store: SpillStore = {
+      saveText: async (request) => {
+        beforeFirstAwait();
+        await Promise.resolve();
+        duringSave();
+        return inner.saveText(request);
+      },
+    };
+    const listener = createSpillPolicyMiddleware({
+      maxInlineTokens: 500,
+      store,
+      timeBudgetMs: 100,
+      warn: (m) => warnings.push(m),
+    });
+    const wrap = (listener as unknown as { wrapToolCall: Wrap }).wrapToolCall;
+    const result = message(big);
+    const out = (await wrap({ toolCall: { name: 'bulk', id: 'call_1', args: {} } }, () =>
+      Promise.resolve(result),
+    )) as ToolMessage;
+    return { result, out, warnings, requests: inner.requests };
+  }
+
+  it('存檔慢於預算：照樣換成預覽，存下去的是全文', async () => {
+    const slow = () => {
+      clock.now += 10_000;
+    };
+    const { out, warnings, requests } = await timed(slow, slow);
+    expect(out.content).toContain('Full formatted result stored at: /large_tool_results/');
+    expect(estimateTextTokens(out.content as string)).toBeLessThanOrEqual(500);
+    expect(requests[0]?.content).toBe(big);
+    expect(warnings).toEqual([]);
+  });
+
+  it('存完之後算預覽超過預算：保留原結果並講一聲', async () => {
+    const { result, out, warnings, requests } = await timed(() => {
+      clock.nextEstimateCostMs = 1_000;
+    });
+    expect(requests).toHaveLength(1);
+    expect(out).toBe(result);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('算預覽花太久');
+  });
+
+  it('存檔前後的計算時間合計：各自沒超過、加起來超過就保留原結果', async () => {
+    clock.nextEstimateCostMs = 60;
+    const { result, out, warnings, requests } = await timed(() => {
+      clock.now += 10_000;
+      clock.nextEstimateCostMs = 60;
+    });
+    expect(requests).toHaveLength(1);
+    expect(out).toBe(result);
+    expect(warnings[0]).toContain('算預覽花太久');
   });
 });
 
