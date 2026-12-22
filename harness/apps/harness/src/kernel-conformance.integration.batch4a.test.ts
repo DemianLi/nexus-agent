@@ -252,6 +252,7 @@ describe.skipIf(BIN === undefined)(
       );
       expect(endedTurns(log)).toBe(3);
       const types = log.map((event) => event.type);
+      expect(types).toContain('tool/result');
       expect(types.lastIndexOf('plan/mode')).toBeGreaterThan(types.lastIndexOf('tool/result'));
     });
 

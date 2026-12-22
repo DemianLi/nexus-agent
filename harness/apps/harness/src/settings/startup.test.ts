@@ -157,9 +157,9 @@ describe('設定覆寫在真的 serve 上生效（#529）', () => {
       const bare = await start(['--session-log', bareRoot, '--patch', CHECKPOINT_OFF_PATCH]);
       await driveTurn(bare, 'alpha');
       await new Promise((resolve) => setTimeout(resolve, 300));
-      const bareEvents = (
-        await settledSessionEvents(bareRoot, (events) => events.length > 0, 1_000)
-      ).length;
+      // 只等尾巴寫完、不等筆數：等到有事件才回的話，這一臂讀得比另一臂晚，serve 沒接上設定、
+      // 兩臂共用幾百毫秒的窗口時也會雙綠。
+      const bareEvents = (await settledSessionEvents(bareRoot, () => true, 1_000)).length;
       await stop(bare);
       // 前提：預設窗口（10 毫秒）底下這段等待**綽綽有餘**。沒有這一行，下面那句「另一臂是 0」
       // 可能只是因為根本沒有人在寫。
