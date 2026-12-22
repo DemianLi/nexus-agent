@@ -44,7 +44,12 @@ const FIRST = `event: lifecycle\ndata: ${JSON.stringify({
 })}\n\n`;
 
 /** 假的對話行程：每條下行開線就寫 `: connected`，之後要寫什麼、怎麼收由測試拿 `responses` 決定。 */
-async function conversation() {
+async function conversation(
+  respond = (response: ServerResponse) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write(': connected\n\n');
+  },
+) {
   const dir = await mkdtemp(join(tmpdir(), 'fd-'));
   const socket = join(dir, 'c.sock');
   const responses: ServerResponse[] = [];
@@ -52,8 +57,7 @@ async function conversation() {
   const server = createServer((_request, response) => {
     responses.push(response);
     response.once('close', () => closed.push(response));
-    response.writeHead(200, { 'content-type': 'text/event-stream' });
-    response.write(': connected\n\n');
+    respond(response);
   });
   await new Promise<void>((resolve) => server.listen(socket, resolve));
   cleanups.push(async () => {
@@ -238,14 +242,15 @@ describe('對話行程死掉時的下行', () => {
   it.each(['evicted', 'shutdown'] as const)('`down`（%s）：不送框，線照樣收掉', async (cause) => {
     const upstream = await conversation();
     const { handler, down } = front(() => upstream.socket);
-    const line = follow(await open(handler));
+    const response = await open(handler);
     await expect.poll(() => upstream.responses.length).toBe(1);
-    upstream.responses[0]!.destroy();
+    const read = response.text();
+    upstream.responses[0]!.end();
     await pause();
 
     down('t1', cause);
-    await line.done;
-    expect(line.events).toEqual([]);
+    // 比原始位元組：認不得死因的框解碼端會丟掉，看事件看不出來。
+    expect(await read).toBe(': connected\n\n');
   });
 
   it('一直沒有 `down`（行程還活著、自己斷了下行）：等到上限就收線，不送框', async () => {
@@ -407,7 +412,19 @@ describe('對話行程死掉時的下行', () => {
     await expect.poll(() => upstream.responses.length).toBe(1);
     const big = `event: x\ndata: "${'x'.repeat(64 * 1024)}"\n\n`;
     for (let sent = 0; sent < 256; sent += 1) upstream.responses[0]!.write(big);
-    await pause(20);
+    // 整條線塞住才算數：上游排著的位元組不是零、也不再變少。沒等到就送 `down`，剩下的量 kernel 吃得下，線會正常收完。
+    let queued = -1;
+    await expect
+      .poll(
+        () => {
+          const now = upstream.responses[0]!.writableLength;
+          const stuck = now > 0 && now === queued;
+          queued = now;
+          return stuck;
+        },
+        { interval: 100, timeout: 10_000 },
+      )
+      .toBe(true);
     return { upstream, down, disconnects };
   }
 
@@ -418,13 +435,14 @@ describe('對話行程死掉時的下行', () => {
     down('t1', 'memory');
     await expect.poll(() => upstream.closed.length, { timeout: 2_000 }).toBe(1);
     expect(disconnects).toEqual([]);
-  });
+  }, 30_000);
 
   it('客戶端不讀：卡住的那條線由心跳淘汰收掉', async () => {
-    const { down, disconnects } = await stuckClient(100);
+    const { down, disconnects } = await stuckClient(1_000);
+    expect(disconnects).toEqual([]);
     down('t1', 'memory');
-    await expect.poll(() => disconnects.length, { timeout: 5_000 }).toBeGreaterThan(0);
-  });
+    await expect.poll(() => disconnects.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  }, 30_000);
 
   it('WebSocket mux 的客戶端用光額度：上游照樣當下放掉；給了額度先收到框、再收到 end', async () => {
     const upstream = await conversation();
@@ -508,5 +526,123 @@ describe('哪些死因要讓客戶端知道', () => {
 
   it.each(THREAD_DEATH_CAUSES)('%s 原樣交出', (cause) => {
     expect(threadDeathCause(cause)).toBe(cause);
+  });
+});
+
+/** 直接包一條手上拿得到上游的下行，順序與讀取時機都由測試決定。 */
+function wrapped(socketOf = 's', waitMs?: number) {
+  const downlinks = new FrontDownlinks({
+    socketOf: () => socketOf,
+    ...(waitMs !== undefined && { waitMs }),
+  });
+  let upstream!: ReadableStreamDefaultController<Uint8Array>;
+  const response = downlinks.wrap(
+    't1',
+    's',
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          upstream = controller;
+        },
+      }),
+    ),
+    new AbortController().signal,
+  );
+  return { downlinks, upstream, response };
+}
+
+/** 讀到收線，回每一塊的字。 */
+async function chunksOf(response: Response): Promise<string[]> {
+  const chunks: string[] = [];
+  for await (const chunk of response.body!) chunks.push(Buffer.from(chunk).toString());
+  return chunks;
+}
+
+const settled = (promise: Promise<unknown>) =>
+  Promise.race([promise.then(() => true), pause(200).then(() => false)]);
+
+describe('下行登記本身', () => {
+  it('沒給上限：用預設值，不會一收到上游結束就收線', async () => {
+    const { downlinks, upstream, response } = wrapped();
+    const read = chunksOf(response);
+    upstream.close();
+    expect(await settled(read)).toBe(false);
+    downlinks.down('s', 'memory');
+    expect((await read).join('')).toContain('event: process/down');
+  });
+
+  it('沒有本文的回應原樣交回', () => {
+    const downlinks = new FrontDownlinks({ socketOf: () => 's' });
+    const response = new Response(null);
+    expect(downlinks.wrap('t1', 's', response, new AbortController().signal)).toBe(response);
+  });
+
+  it('監督行程已經不說這條 thread 在這個 socket 上：上游結束就收，不等', async () => {
+    const { upstream, response } = wrapped('換掉了', 60_000);
+    const read = chunksOf(response);
+    upstream.close();
+    expect(await settled(read)).toBe(true);
+  });
+
+  it('沒有下行的 socket 收到 `down`：什麼都不做', () => {
+    const downlinks = new FrontDownlinks({ socketOf: () => 's' });
+    expect(() => downlinks.down('s', 'crash')).not.toThrow();
+  });
+
+  it('同一個 socket 上有一條先收掉，剩下的照樣收得到', async () => {
+    const downlinks = new FrontDownlinks({ socketOf: () => 's' });
+    const open = () =>
+      downlinks.wrap('t1', 's', new Response(new ReadableStream()), new AbortController().signal);
+    const gone = open();
+    const kept = chunksOf(open());
+    await gone.body!.cancel();
+    downlinks.down('s', 'memory');
+    expect((await kept).join('')).toContain('event: process/down');
+  });
+
+  it('上游出錯後扣著、客戶端還沒讀走框時 `down` 到：框不能被丟掉', async () => {
+    const { downlinks, upstream, response } = wrapped('s', 60_000);
+    const reader = response.body!.getReader();
+    upstream.enqueue(Buffer.from(FIRST));
+    await reader.read();
+    upstream.error(new Error('斷了'));
+    await pause(20);
+    downlinks.down('s', 'memory');
+    await pause(20);
+    expect(Buffer.from((await reader.read()).value!).toString()).toContain('event: process/down');
+    expect((await reader.read()).done).toBe(true);
+  });
+
+  it('上游出錯、一直沒有 `down`：錯誤照樣往下傳', async () => {
+    const { upstream, response } = wrapped('s', 50);
+    const read = chunksOf(response);
+    upstream.error(new Error('斷了'));
+    await expect(read).rejects.toThrow('斷了');
+  });
+
+  it('乾淨結束、沒有尾巴：交出去的每一塊都是位元組', async () => {
+    const { upstream, response } = wrapped('s', 50);
+    const read = chunksOf(response);
+    upstream.enqueue(Buffer.from(FIRST));
+    upstream.close();
+    expect(await read).toEqual([FIRST]);
+  });
+});
+
+describe('不是事件流的回應', () => {
+  it.each([
+    ['JSON', { 'content-type': 'application/json' }],
+    ['沒有 content-type', {}],
+  ])('下行路由回 %s：不扣，原樣交出', async (_name, headers) => {
+    const upstream = await conversation((response) => {
+      response.writeHead(409, headers);
+      response.end('{"error":"x"}');
+    });
+    const { handler } = front(() => upstream.socket);
+    const response = await open(handler);
+    const read = response.text();
+    expect(await settled(read)).toBe(true);
+    expect(await read).toBe('{"error":"x"}');
+    expect(response.status).toBe(409);
   });
 });

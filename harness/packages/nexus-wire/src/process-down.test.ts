@@ -4,8 +4,15 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { createWireClient } from './client.js';
 import { emptyConversation, reduceConversation } from './conversation.js';
-import { PROCESS_DOWN_METHOD, THREAD_DEATH_CAUSES, type Event } from './protocol.js';
+import type { WireRejectedError } from './rejected-error.js';
+import {
+  PROCESS_DOWN_METHOD,
+  THREAD_DEATH_CAUSES,
+  THREAD_PROCESS_DOWN,
+  type Event,
+} from './protocol.js';
 import { decodeSseStream, encodeSseFrame } from './sse.js';
 
 const down = (cause: string): Event =>
@@ -51,4 +58,28 @@ describe('process/down', () => {
       warn.mockRestore();
     },
   );
+});
+
+describe('下行被拒時的死因', () => {
+  it.each([
+    ['字串', 'memory', 'memory'],
+    ['不是字串', 7, undefined],
+  ])('`cause` 是%s', async (_name, cause, expected) => {
+    const client = createWireClient({
+      baseUrl: 'http://agent.test/',
+      fetch: async () =>
+        Response.json({
+          type: 'error',
+          id: null,
+          error: THREAD_PROCESS_DOWN,
+          message: '沒起來',
+          cause,
+        }),
+    });
+    const refused = await client.openEvents('t1').then(
+      () => undefined,
+      (error: unknown) => error as WireRejectedError,
+    );
+    expect(refused).toMatchObject({ code: THREAD_PROCESS_DOWN, deathCause: expected });
+  });
 });
