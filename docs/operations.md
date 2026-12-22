@@ -2033,10 +2033,11 @@ nexus-agent serve --process-model single
 - **記憶體不夠時核心先挑對話行程與 stdio MCP server**（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)）：監督行程起每個對話行程（成對時是葉子，預熱的與補起的都算）時，在 exec 之前、上 Landlock 之前把它的 `oom_score_adj` 調到 800；宿主起的 stdio MCP server 也在 exec 之前調到 800（[#4275](https://github.com/DemianLi/nexus-agent/issues/4275)）；監督行程、宿主、前台與組合行程不動，照 serve 的。CLI `--composition` 與 macOS 原生 serve 起的宿主不調 server（那兩條路上對話行程沒有調高）。
   核心挑要殺的行程時，分數約是「RSS 佔記憶體的千分比」加 `oom_score_adj`，所以主機或容器記憶體不夠時先死的是對話行程、它的工具與 stdio MCP server 裡吃最多的那一個，不是讓所有對話一起斷的監督行程、宿主或前台；沒調過的行程要佔掉八成以上的記憶體才會排到對話行程前面。對話行程起的工具子行程、stdio server 起的子行程都繼承這個值。
   - **沒有硬上限**：吃記憶體的 stdio server 沒有任何一層在記憶體用完之前擋它。在 2 GiB 的容器裡量過（對話行程約 260–280 MiB）：
-    一個行程一直吃的 server 被核心殺掉，對話行程、監督行程、宿主與前台都活著，沒在叫它的那一輪照跑完，正在叫它的那一次呼叫回錯，宿主重連後可用；連續六次被殺、重連、又吃滿，每次死的都只有那台 server。
+    一個行程一直吃的 server 被核心殺掉，正在叫它的那一次呼叫回錯，宿主重連後可用（不會重連的情況見下面）。量了兩次：第一次（單次一輪，加上連續六次被殺、重連、又吃滿的一輪）每次死的都只有那台 server，對話行程、監督行程、宿主與前台都活著，沒在叫它的那一輪照跑完；第二次在對話忙著時，有時對話行程也跟著被殺（下一條）。
+  - **已知限制：server 吃滿時，對話正在忙的話，有時會跟著一起被殺。** 每次都是 server 先被殺，1 到 20 ms 之後才是對話行程。2 GiB、2 CPU 的容器、主機負載 30 到 55 下量的（只算真的殺到 server 的次數）：兩條對話都閒著，殺 11 次，沒有對話被殺；兩條對話都在串流（兩輪），殺 21 次，其中 4 次連對話也被殺（有一次兩個對話行程都死了）；一條在串流、一條正在叫它，量 1 次，對話也被殺。次數少、負載高，這些數字不是機率。原因是推的：server 的記憶體還沒放完，別的行程又要記憶體，核心就挑下一個 800 的。
   - **已知限制：單一 server 還沒長到比最大的對話大時，先被殺的仍可能是對話。** 值同級時核心大致挑 RSS 最大的；server 還沒超過最大的對話行程、記憶體就用完的話，先被殺的是當時同級裡最大的那一個，通常是對話（照分數公式推的，先後沒有量過）。
   - **已知限制：很多個小行程一起吃時，先死的是對話。** 核心一次殺一個行程、挑分數最高的；server 起的每個子行程（量的那次約 89 MiB）都比對話行程小，分數同樣是 800 加 RSS，所以對話行程先被殺，被殺的那條對話之後可能以 `host-oom` 起不來（量過一次），吃記憶體的 server 與它的子行程留著。
-  - 被核心殺掉的 server 照 `reconnect` 重連，退避與放棄條件見 [`host-mcp.md`](host-mcp.md)〈stdio〉。
+  - 被核心殺掉的 server 照 `reconnect` 設定重連，退避與放棄條件見 [`host-mcp.md`](host-mcp.md)〈stdio〉。例外：被殺的是主行程、它的子行程還握著 stdout 但沒握著 stdin 時不會重連，狀態仍是 `connected`，要按管理端的 `reconnect`（[#4374](https://github.com/DemianLi/nexus-agent/issues/4374)）。
   - 部署方自己對 serve 調了 `oom_score_adj`（例如 systemd 的 `OOMScoreAdjust=`）：對話行程與 stdio server 設成 800，不是相加；部署方的值已經是 800 以上時照繼承的值，不往下調。監督行程、宿主、前台與組合行程照部署方的值。
   - 寫不進去（例如 `/proc` 沒掛）時對話行程**照起**，起動時多一行「對話行程：oom_score_adj 寫不進去（errno 2），記憶體不夠時核心不會先挑對話行程，照起」（stdio server 同樣照起，宿主在起第一台時記一行 `mcp 錯誤：stdio server 的 oom_score_adj 寫不進去`），
     監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-oom-score-adj","errno":2}`。解析監督行程稽核的腳本要放過這一種 `event`。

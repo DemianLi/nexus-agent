@@ -1676,12 +1676,30 @@ mod group {
         stderr
     }
 
+    /// 等到 `pid` 真的換成 `cmdline` 那支程式：`exec` 之前就死掉的子行程，`spawn` 照樣回成功，殭屍的 `oom_score_adj` 也照樣讀得到。
+    fn wait_until_exec(pid: i32, cmdline: &[u8]) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let now = std::fs::read(format!("/proc/{pid}/cmdline")).expect("讀得到 cmdline");
+            if now == cmdline {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "server 沒跑起來：cmdline 是 {:?}",
+                String::from_utf8_lossy(&now)
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     fn spawned_oom_score_adj(count: usize) -> Vec<i32> {
         reap_runtime().block_on(async {
             let mut values = Vec::new();
             for _ in 0..count {
                 let (stdio::Spawned { child, transport }, pid) =
                     spawn_for_reap("/bin/sleep", &["30"]);
+                wait_until_exec(pid, b"/bin/sleep\x0030\x00");
                 values.push(oom_score_adj(pid));
                 drop(transport);
                 drop(child);
@@ -1699,6 +1717,16 @@ mod group {
         }
         let stderr = run_alone("繼承的_oom_score_adj_更高時不往下調", Some("900"), &[]);
         assert!(!stderr.contains("寫不進去"), "寫得進去不記：{stderr}");
+    }
+
+    #[test]
+    fn 繼承的_oom_score_adj_較低時調高() {
+        if in_oom_child() {
+            assert_eq!(oom_score_adj(std::process::id() as i32), 100);
+            assert_eq!(spawned_oom_score_adj(1), [STDIO_OOM_SCORE_ADJ]);
+            return;
+        }
+        run_alone("繼承的_oom_score_adj_較低時調高", Some("100"), &[]);
     }
 
     #[cfg(feature = "test-hooks")]
