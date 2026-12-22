@@ -852,9 +852,7 @@ export function launchProcessModel(context: LaunchContext): false | CompositionL
     ...(composition !== undefined && { kernelTree }),
     ...(sessionLogRoot !== undefined && { sessionLogRoot }),
     ...(context.agentLoop === 'native' && { approvalLedger: true }),
-    ...(composition !== undefined && {
-      mcpApprovals: hostMcpApprovals(launchEntries(context)),
-    }),
+    mcpApprovals: hostMcpApprovals(launchEntries(context)),
     conversationWrite,
     ...(sharedWrite !== undefined && { sharedWrite }),
   });

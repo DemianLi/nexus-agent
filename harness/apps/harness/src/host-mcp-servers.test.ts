@@ -35,6 +35,8 @@ describe('hostMcpApprovals', () => {
       { default: 'ask', exempt: ['get'] },
       { exempt: [] },
       { default: 'never' },
+      { default: 'never', exempt: ['get'] },
+      null,
       { default: 'allow', exempt: ['get'] },
       { default: 'allow', exempt: [] },
       { default: 'allow', extra: 1 },
@@ -57,6 +59,7 @@ describe('hostMcpApprovals', () => {
     expect(approvalsOf(allow, {})).toEqual(askAll);
     expect(approvalsOf({}, allow)).toEqual(askAll);
     expect(approvalsOf(allow, { exempt: ['get'] })).toEqual({ default: 'ask', exempt: ['get'] });
+    expect(approvalsOf({ exempt: ['get'] }, allow)).toEqual({ default: 'ask', exempt: ['get'] });
     expect(approvalsOf({ exempt: ['get', 'put'] }, { exempt: ['put'] })).toEqual({
       default: 'ask',
       exempt: ['put'],

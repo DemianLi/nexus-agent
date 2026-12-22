@@ -52,7 +52,7 @@ export interface HostMcpApproval {
 const ASK_ALL: HostMcpApproval = { default: 'ask', exempt: [] };
 
 function approvalOf(config: Fields): HostMcpApproval {
-  const declared = config['approval'] ?? {};
+  const declared = config['approval'];
   if (!isFields(declared)) return ASK_ALL;
   const { default: fallback = 'ask', exempt, ...unknown } = declared;
   if (Object.keys(unknown).length > 0) return ASK_ALL;
