@@ -1,5 +1,5 @@
 /**
- * `run.start` 被伺服器拒絕時，給使用者看的那一句：附件與點名子代理兩類錯誤碼換成人話。
+ * 伺服器不收送上去的東西時，給使用者看的那一句：`run.start` 的附件與點名子代理兩類錯誤碼，以及訊息太長，換成人話。
  *
  * @module
  */
@@ -28,4 +28,21 @@ export function sendRejectionText(
     return hasAttachments ? undefined : '這個伺服器不收點名子代理：取消標記再送。';
   }
   return attachmentRejectionText(code);
+}
+
+/** 伺服器拒收太長的訊息時，說法前面那個代碼（`@nexus/core` 的 `HUMAN_MESSAGE_TOO_LARGE`，web 不依賴它）。 */
+const TOO_LARGE_PREFIX = 'message-too-large:';
+
+const TOO_LARGE_SHAPE = /^這則訊息有 ([\d,]+) 字，超過上限 ([\d,]+) 字$/u;
+
+/**
+ * 訊息太長被拒時的話；`message` 不是那個代碼開頭的回 `undefined`（照原句顯示）。字數與上限取自伺服器的訊息，web 不寫死上限。
+ * 訊息的形狀對不上時只拿掉代碼；拿掉後什麼都不剩就用一句通用的。
+ */
+export function messageTooLargeText(message: string): string | undefined {
+  if (!message.startsWith(TOO_LARGE_PREFIX)) return undefined;
+  const rest = message.slice(TOO_LARGE_PREFIX.length).trim();
+  const shape = TOO_LARGE_SHAPE.exec(rest);
+  if (shape === null) return rest === '' ? '訊息太長，請刪短或拆開再送。' : rest;
+  return `這則訊息有 ${shape[1]} 字，超過上限 ${shape[2]} 字。請刪短，或拆成幾則再送。`;
 }

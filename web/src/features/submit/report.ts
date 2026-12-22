@@ -14,7 +14,7 @@
  */
 export interface SubmitReport {
   readonly kind: 'rejected' | 'uncertain' | 'cancelled';
-  /** 原因，原樣取自伺服器或上傳那一端。 */
+  /** 原因，取自伺服器或上傳那一端；訊息太長的那一種在連線層換成說明（`shared/connection/send-rejection.ts`）。 */
   readonly message: string;
 }
 
