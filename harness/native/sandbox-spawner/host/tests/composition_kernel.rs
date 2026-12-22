@@ -917,6 +917,26 @@ fn a_tree_is_answered_only_after_the_old_row_is_disposed() {
     assert_eq!(second, Some(Ok(Value::Null)), "{}", rig.stderr_text());
 }
 
+#[test]
+fn a_new_tree_before_the_limit_restarts_the_clock() {
+    const LIMIT: u64 = 2000;
+    let mut rig = Rig::start_with_tree_limit("tree-superseded", Some(echo_tree(true)), Some(LIMIT));
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    leaf.begin();
+    expect_apply(&mut leaf);
+    let filled = Instant::now();
+    std::thread::sleep(Duration::from_millis(LIMIT / 2));
+    leaf.send_call(METHOD_TREE, rows_of(&[json!({ "prefix": "乙" })]));
+    let watch = Duration::from_millis(LIMIT * 5 / 4).saturating_sub(filled.elapsed());
+    assert!(
+        !leaf.cut_within(watch),
+        "照第一次填樹起算的時限到了就斷：沒有重新起算"
+    );
+    assert!(leaf.cut_within(GUARD), "照新的那一則起算的時限到了該斷");
+}
+
 fn stuck_line(rig: &Rig) -> String {
     let err = rig.stderr_text();
     err.lines()

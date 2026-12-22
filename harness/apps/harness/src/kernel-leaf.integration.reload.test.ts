@@ -220,11 +220,13 @@ describe.skipIf(BIN === undefined)(
       );
     });
 
-    it('舊列永遠收不完：內核到時限指名那一列，讀清單把它列在掉了的裡面', async () => {
+    it('舊列永遠收不完：內核到時限斷橋、日誌指名那一列，讀清單回來是整份掉了，不是靜默少一列', async () => {
       const one = await boot();
       await one.list(rows('a', 'never'));
       const list = await one.list(rows('b'));
-      expect(list.dropped.map((row) => row.id)).toContain(RELOAD_ROW_ID);
+      // 斷橋讓整份提交失敗：v2 的列全掉、訊息是斷線；是哪一列收不完只寫在組合行程的日誌。
+      expect(list.dropped.map((row) => row.id)).toEqual([RELOAD_STALL_ID, RELOAD_ROW_ID]);
+      expect(list.dropped[1]?.message).toContain('連線斷了');
       await until(
         '時限寫進組合行程的日誌',
         () => /reload-row[^\n]*收尾超過時限/.test(one.composition.log()),
