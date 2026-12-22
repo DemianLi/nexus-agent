@@ -2,7 +2,7 @@
  * 注入源放不下時在產品路徑上的樣子（[#2929](https://github.com/DemianLi/nexus-agent/issues/2929)）：技能目錄、記憶檔的延後，
  * 與必要來源超過上限時的失敗。
  *
- * 用真的 `createCordisRoot`、真的 `loadDefaultPlugins`、真的 `root.boot`，只有模型是照稿回話的替身；記憶插件不在出貨清單上，那一格由測試另外掛。各源自己的算法在各自套件的
+ * 各源自己的算法在各自套件的
  * 單元測試；這裡量的是它們接上出貨清單之後，送給模型的那一份與 `context/measure` 記下的那一筆。
  * agent-instructions 與技能叫用正文的同一件事在 `skill-invocation-on-tree.test.ts`。
  */
@@ -15,8 +15,9 @@ import type { PluginEntry } from '@nexus/core';
 import { createMemoryPlugin } from '@nexus/plugin-memory';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
-import type { CordisRoot, NexusAssembly } from './cordis-root.js';
+import { entryApprovalChannel } from './assembly-host.js';
+import { compositionRoots } from './composition-root.testkit.js';
+import type { NexusAssembly } from './cordis-root.js';
 import { withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
@@ -29,10 +30,10 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
 
-const roots: CordisRoot[] = [];
+const roots = compositionRoots();
 
 afterEach(async () => {
-  for (const root of roots.splice(0)) await root.dispose().catch(() => {});
+  await roots.close();
 });
 
 function scratch(): string {
@@ -61,8 +62,7 @@ interface Booted {
 }
 
 async function boot(env: NodeJS.ProcessEnv): Promise<Booted> {
-  const root = createCordisRoot({ channel: entryApprovalChannel(undefined), contained: true });
-  roots.push(root);
+  const root = await roots.open({ channel: entryApprovalChannel(undefined), contained: true });
   const loaded = await loadDefaultPlugins({ env, warn: () => {} }, { tree: root.tree });
   return { loaded, assembly: await root.boot('serve', { plugins: loaded.plugins }) };
 }
@@ -190,8 +190,7 @@ describe('必要來源超過上限：不截斷也不延後，失敗並說出是�
 
   it('讀清單：計劃模式的 guidance 超過 16384 位元組，那一列掉了，訊息說出上限', async () => {
     const patch = `- id: plan-mode\n  config:\n    guidance: '${'g'.repeat(16_385)}'\n`;
-    const root = createCordisRoot({ channel: entryApprovalChannel(undefined), contained: true });
-    roots.push(root);
+    const root = await roots.open({ channel: entryApprovalChannel(undefined), contained: true });
     const loaded = await loadDefaultPlugins(
       { env: home(patch), warn: () => {} },
       { tree: root.tree },

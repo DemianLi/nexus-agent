@@ -82,6 +82,8 @@ export interface SubagentControl {
   stateOf(runId: string): SubagentRunState;
   /** 這條對話裡人對它說過的話（本地回聲，依序）。 */
   echoesOf(runId: string): readonly string[];
+  /** 按停之後又對它送話受理過：那句可能已排成下一輪、狀態全程跑著，分不出還在收尾或是新的一輪。 */
+  resumedOf(runId: string): boolean;
   send(runId: string, text: string): Promise<SubagentSendOutcome>;
   /** 回 `undefined` 是受理；失敗回一句話。 */
   interrupt(runId: string): Promise<string | undefined>;
@@ -130,6 +132,17 @@ export function useSubagentControl({
     readonly runs: ReadonlySet<string>;
   }>({ threadId, runs: new Set() });
   const goneRuns = gone.threadId === threadId ? gone.runs : NO_RUNS;
+  const stoppedRuns = useRef(new Set<string>());
+  const [resumed, setResumed] = useState<ReadonlySet<string>>(NO_RUNS);
+  useEffect(() => {
+    if (status === null) return;
+    const over = (runId: string) => status[runId] !== 'running';
+    for (const runId of stoppedRuns.current) if (over(runId)) stoppedRuns.current.delete(runId);
+    setResumed((previous) => {
+      const next = [...previous].filter((runId) => !over(runId));
+      return next.length === previous.size ? previous : new Set(next);
+    });
+  }, [status]);
 
   const send = useCallback(
     async (runId: string, text: string): Promise<SubagentSendOutcome> => {
@@ -147,6 +160,7 @@ export function useSubagentControl({
       } catch {
         return { ok: false, message: NETWORK_FAILED };
       }
+      if (stoppedRuns.current.has(runId)) setResumed((previous) => new Set(previous).add(runId));
       setEchoes((previous) => {
         const base = previous.threadId === threadId ? previous.byRun : EMPTY;
         const next = new Map(base);
@@ -160,6 +174,7 @@ export function useSubagentControl({
 
   const interrupt = useCallback(
     async (runId: string): Promise<string | undefined> => {
+      stoppedRuns.current.add(runId);
       try {
         const result = await client.subagentInterrupt(threadId, runId);
         return result.type === 'error' ? `停止沒送出去：${result.message}` : undefined;
@@ -194,10 +209,11 @@ export function useSubagentControl({
       history,
       stateOf: (runId) => (goneRuns.has(runId) ? 'closed' : subagentRunState(status, runId)),
       echoesOf: (runId) => current.get(runId) ?? NONE,
+      resumedOf: (runId) => resumed.has(runId),
       send,
       interrupt,
     }),
-    [connected, stall, renderEntry, history, status, goneRuns, current, send, interrupt],
+    [connected, stall, renderEntry, history, status, goneRuns, current, send, interrupt, resumed],
   );
 }
 
@@ -217,14 +233,10 @@ export function SubagentStateLabel({ runId }: { readonly runId: string }) {
   );
 }
 
-/**
- * 委派卡展開後的子代理面板：頂端狀態列（跑著時的 glyph、重新讀取、只停這個子代理）、子代理自己的對話與本地回聲、輸入框。
- * 沒有提供者就不畫。
- */
 export function SubagentPanel({ runId }: { readonly runId: string }) {
   const control = useContext(SubagentControlContext);
   if (control === null) return null;
-  return <Panel runId={runId} control={control} />;
+  return <Panel key={runId} runId={runId} control={control} />;
 }
 
 function Panel({ runId, control }: { readonly runId: string; readonly control: SubagentControl }) {
@@ -234,9 +246,11 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   // 對閒著的送話受理之後、快照翻成跑著之前鎖住送出。
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState<string>();
-  const [stopping, setStopping] = useState(false);
+  const [stopRequest, setStopRequest] = useState<{ accepted: boolean; overdue: boolean }>();
+  const stopping = stopRequest !== undefined && !stopRequest.overdue;
   // 冷的要接回來才受理：受理前按過停的那句不會起跑，受理後不必等它翻成跑著。
   const stoppedSinceSend = useRef(false);
+  const stopAttempts = useRef(0);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -245,18 +259,19 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
     };
   }, []);
 
-  // 狀態翻成閒著或收線，停止就完成了；一直沒翻就在上限之後放手。
   useEffect(() => {
-    if (!stopping) return;
     if (!canStopSubagent(state)) {
-      setStopping(false);
+      setStopRequest(undefined);
       return;
     }
-    const timer = setTimeout(() => setStopping(false), STOPPING_MAX_MS);
+    if (!stopping) return;
+    const timer = setTimeout(
+      () => setStopRequest((request) => request && { ...request, overdue: true }),
+      STOPPING_MAX_MS,
+    );
     return () => clearTimeout(timer);
   }, [stopping, state]);
 
-  // 叫醒：看到跑著（或收線）就完成；一直沒翻就在上限之後放手，跟停止同一個理由。
   useEffect(() => {
     if (!waking) return;
     if (state === 'running' || state === 'closed') {
@@ -296,6 +311,8 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
       : unmatchedEchoes(control.echoesOf(runId).slice(settled), history.conversation.entries);
 
   const busy = sending || waking;
+  const stopWaiting =
+    stopRequest?.accepted === true && stopRequest.overdue && !sending && !control.resumedOf(runId);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const body = text.trim();
@@ -317,12 +334,17 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
 
   const stop = () => {
     stoppedSinceSend.current = true;
+    const attempt = ++stopAttempts.current;
     setWaking(false);
-    setStopping(true);
+    setStopRequest({ accepted: false, overdue: false });
     setError(undefined);
     void control.interrupt(runId).then((failure) => {
-      if (!alive.current || failure === undefined) return;
-      setStopping(false);
+      if (!alive.current || attempt !== stopAttempts.current) return;
+      if (failure === undefined) {
+        setStopRequest((request) => request && { ...request, accepted: true });
+        return;
+      }
+      setStopRequest(undefined);
       setError(failure);
     });
   };
@@ -358,6 +380,14 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
           {stopping ? '停止中…' : '只停這個子代理'}
         </Button>
       </div>
+      {/* 常駐、內容之後才填，報讀器才唸得到（`docs/web-ui.md` §8）。 */}
+      <p
+        aria-live="polite"
+        className={stopWaiting ? 'text-muted-foreground text-right text-tip' : 'sr-only'}
+        data-subagent-stop-wait
+      >
+        {stopWaiting ? '已要求停止，工具還在收尾' : null}
+      </p>
       <Conversation
         history={history}
         closed={state === 'closed'}
