@@ -59,7 +59,7 @@ import type { ConversationStore } from '@/shared/connection/conversation-store';
 import { goalPauseFailureText } from '@/shared/connection/goal-pause';
 import { FramePublisher, publicationOf } from '@/shared/connection/frame-publisher';
 import type { Publication } from '@/shared/connection/frame-publisher';
-import { sendRejectionText } from '@/shared/connection/send-rejection';
+import { messageTooLargeText, sendRejectionText } from '@/shared/connection/send-rejection';
 import {
   FEEDBACK_COMMAND_LINE,
   PLAN_EXIT_LINE,
@@ -902,8 +902,9 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
         return refuse(message);
       }
       if (outcome.kind === 'error') {
-        setSlashError(outcome.text);
-        return refuse(outcome.text);
+        const text = messageTooLargeText(outcome.text) ?? outcome.text;
+        setSlashError(text);
+        return refuse(text);
       }
       // 命令回來之前伺服器已經排了一輪開跑（`/goal` 建好就自己續行）：那一輪的結果才是現況，回應晚到
       // 也不畫，否則它在那一輪收尾後留在狀態列。
@@ -1045,6 +1046,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
           message:
             refusalText(result.error, 'sending') ??
             sendRejectionText(result.error, hasAttachments, mention !== undefined) ??
+            messageTooLargeText(result.message) ??
             result.message,
         };
       }
@@ -1073,7 +1075,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
       return {
         gone: result.error === QUEUE_ITEM_NOT_FOUND,
         unavailable: result.error === STEER_UNAVAILABLE,
-        message: result.message,
+        message: messageTooLargeText(result.message) ?? result.message,
       };
     },
     [threadId],
