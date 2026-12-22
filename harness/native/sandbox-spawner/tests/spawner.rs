@@ -1953,7 +1953,6 @@ fn flock_on(lock: Option<&std::fs::File>) -> std::process::Output {
     command.output().unwrap()
 }
 
-/// fork 出來、停在 exec 之前的子行程：握著 fork 當下這個行程所有 fd 的副本，drop 時才放它結束。
 struct ForkedCopy {
     pid: libc::pid_t,
     release: Option<std::io::PipeWriter>,
