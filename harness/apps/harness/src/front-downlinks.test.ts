@@ -883,10 +883,13 @@ describe('收線就移除登記：每條收線路徑、上游三種狀態，中�
       const outgoing = collectable ? built.at(-1) : undefined;
       if (collectable) expect(outgoing).toBeDefined();
       await expect
-        .poll(async () => {
-          await collectGarbage();
-          return outgoing?.deref();
-        })
+        .poll(
+          async () => {
+            await collectGarbage();
+            return outgoing?.deref();
+          },
+          { message: `${path}，上游 ${state}：outgoing 沒被回收` },
+        )
         .toBeUndefined();
 
       if (path === '503') {
