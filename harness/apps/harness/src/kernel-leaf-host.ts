@@ -145,9 +145,8 @@ export function createKernelLeaf(
   };
   const promote = (stage: PluginTools): void => {
     if ([...stage.rows.values()].some((row) => row.holding)) return;
-    const next = [...stage.rows.values()].find(
-      (row) => row.applied && row.registrations.length > 0,
-    );
+    // 一筆登記都沒有的列照樣要持有，不然之後掛上的另一列（例如被退回、還沒收掉的那一列）會接手。
+    const next = [...stage.rows.values()].find((row) => row.applied);
     if (next === undefined) return;
     next.holding = true;
     try {

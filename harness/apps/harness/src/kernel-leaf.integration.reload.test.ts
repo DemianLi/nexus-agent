@@ -15,7 +15,12 @@ import {
 } from './kernel-reload-consumer.fixture.js';
 import { providerTool, RELOAD_PROVIDER_ID } from './kernel-reload-provider.fixture.js';
 import { armStall, RELOAD_STALL_ID } from './kernel-reload-stall.fixture.js';
-import { RELOAD_ROW_ID, reloadCommand, reloadTool } from './kernel-reload-row.fixture.js';
+import {
+  holdNextRowApply,
+  RELOAD_ROW_ID,
+  reloadCommand,
+  reloadTool,
+} from './kernel-reload-row.fixture.js';
 import { SERVICE_PROVIDER_ID } from './kernel-service-provider.fixture.js';
 import { kernelTreeDocument } from './kernel-tree.js';
 import { createLeafRoot } from './leaf-root.js';
@@ -219,6 +224,8 @@ async function rejectAfterApplied(
   expect(rejected.dropped.find((row) => row.id === RELOAD_BAD_ID)?.message).toContain(
     `${RELOAD_BAD_ID}：掛上時拋錯`,
   );
+  // 被退回那一次的清單不掛任何 `v2` 列，候選還掛著的登記進不了對話。
+  expect(listed(rejected, plugin).disabled).toBe(true);
 }
 
 const rejectedRow = {
@@ -474,6 +481,75 @@ describe.skipIf(BIN === undefined)(
       });
       expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('a'));
       stall.release();
+    });
+
+    for (const registers of ['none', 'tools', 'all'] as const) {
+      const config = (label: string) => ({
+        [RELOAD_STALL_ID]: {},
+        [RELOAD_ROW_ID]: { label, registers },
+      });
+      const wanted = (label: string) => ({
+        tools: registers === 'none' ? [] : [reloadTool(label)],
+        gates: registers === 'all' ? 1 : 0,
+        commands: registers === 'all' ? [reloadCommand(label)] : [],
+      });
+      for (const [official, label] of [
+        ['沒重掛（改回原設定）', 'a'],
+        ['重掛（改成另一份）', 'c'],
+      ] as const) {
+        it(`正式列登記 ${registers}、${official}，候選已 \`applied\`：讀到正式列那一份`, async () => {
+          const one = await boot();
+          await one.list(config('a'));
+          const stall = armStall();
+          await rejectAfterApplied(one, rejectedRow, RELOAD_ROW_ID);
+          await stall.reached;
+          const applied = one.reported(RELOAD_ROW_ID, 'applied');
+          const gone = one.reported(RELOAD_ROW_ID, 'disposed');
+          const fixed = snapshotOnReturn(one.list(config(label)), () =>
+            registered(one, RELOAD_ROW_ID),
+          );
+          if (label === 'c') {
+            await reportedAndFlushed(
+              one,
+              () =>
+                one.reported(RELOAD_ROW_ID, 'applied') > applied &&
+                one.reported(RELOAD_ROW_ID, 'disposed') > gone,
+            );
+            stall.release();
+          }
+          expect((await fixed.done).dropped).toEqual([]);
+          expect(fixed.seen()).toEqual(wanted(label));
+          stall.release();
+          await one.flushReplies();
+          expect(registered(one, RELOAD_ROW_ID)).toEqual(wanted(label));
+        });
+
+        it(`正式列登記 ${registers}、${official}，候選還在 \`apply\`：讀到正式列那一份`, async () => {
+          const one = await boot();
+          await one.list(config('a'));
+          const stall = armStall();
+          const apply = holdNextRowApply();
+          const bad = failNextApply();
+          const rejected = one.list({ ...rejectedRow, [RELOAD_BAD_ID]: {} });
+          await apply.reached;
+          bad.release();
+          expect(listed(await rejected, RELOAD_ROW_ID).disabled).toBe(true);
+          expect((await one.list(config(label))).dropped).toEqual([]);
+          expect(registered(one, RELOAD_ROW_ID)).toEqual(wanted(label));
+          apply.release();
+          await stall.reached;
+          expect(registered(one, RELOAD_ROW_ID)).toEqual(wanted(label));
+          stall.release();
+        });
+      }
+    }
+
+    it('沒有任何登記的列換成有登記的設定：新的接手', async () => {
+      const one = await boot();
+      await one.list({ [RELOAD_STALL_ID]: {}, [RELOAD_ROW_ID]: { registers: 'none' } });
+      expect(registered(one, RELOAD_ROW_ID)).toEqual({ tools: [], gates: 0, commands: [] });
+      await one.list(rows('b'));
+      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('b'));
     });
   },
 );
