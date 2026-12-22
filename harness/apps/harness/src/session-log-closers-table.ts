@@ -158,13 +158,11 @@ interface TableCase {
   readonly body: string;
   readonly closers: string | null;
   readonly refuses?: string;
-  readonly rustCloses?: string;
+  readonly rustCloses: string | undefined;
 }
 
 function withoutOmitted(data: string): string {
-  const kept = data.replace(/"[^"]+":@OMIT,?/g, '').replace(/,}/g, '}');
-  if (kept.includes(OMIT)) throw new Error(`這一格的值不是物件成員，不能省略：${data}`);
-  return kept;
+  return data.replace(/"[^"]+":@OMIT,?/g, '').replace(/,}/g, '}');
 }
 
 function tableCase(name: string, events: readonly Event[], time = '7'): TableCase {
@@ -182,8 +180,7 @@ function tableCase(name: string, events: readonly Event[], time = '7'): TableCas
   } catch {
     closers = null;
   }
-  const rustCloses = RUST_CLOSES[name];
-  return { name, body, closers, ...(rustCloses === undefined ? {} : { rustCloses }) };
+  return { name, body, closers, rustCloses: RUST_CLOSES[name] };
 }
 
 function arrivals(knownEventTypes: readonly string[]) {

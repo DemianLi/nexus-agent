@@ -34,6 +34,13 @@ describe('和 Rust 補結共用的向量', () => {
     );
   });
 
+  it('展開表裡沒有省略不掉的缺欄位記號', () => {
+    const table = JSON.parse(readFileSync(join(repositoryRoot(), CLOSERS_TABLE_PATH), 'utf8')) as {
+      cases: { body: string }[];
+    };
+    expect(table.cases.filter(({ body }) => body.includes('@OMIT'))).toEqual([]);
+  });
+
   it.each(vectors.cases)('$name：補完再算一次是空的', (vector) => {
     const body = bodyOf(vector);
     const accepted = body.subarray(0, body.lastIndexOf('\n') + 1);
