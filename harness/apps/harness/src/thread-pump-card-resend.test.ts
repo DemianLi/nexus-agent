@@ -104,7 +104,7 @@ async function open(options: {
         );
         registry.tools.register(
           tool(async () => `答了 ${String(interrupt({ q: '?' }))}`, {
-            name: 'ask',
+            name: 'raw_ask',
             description: '停下來問。',
             schema: z.object({}),
             metadata: { concurrencySafe: true },
@@ -139,7 +139,6 @@ async function open(options: {
             },
           }),
         );
-        // `exec.interrupt` 是兩個 loop 都接得住的停住路徑；上面的 `ask` 直接呼叫 LangGraph 的 `interrupt()`，native 不支援。
         registry.tools.register(
           zodTool({
             name: 'question',
@@ -185,7 +184,6 @@ async function open(options: {
   };
   const built = await createNexusAgent({
     model: new ScriptedChatModel({ turns: options.root }),
-    // 沒指定 loop 的照環境的預設（完整一輪另以 native 整套跑一次）；指定了的釘死。
     ...(options.loop !== undefined && { agentLoop: options.loop }),
     ...(options.loop !== 'native' && { checkpointer: new MemorySaver() }),
     plugins: [plugin],
@@ -261,6 +259,12 @@ const shown = (state: ReturnType<ReturnType<typeof reload>>, callId: string) =>
       ? [{ status: entry.status, attribution: entry.attribution.kind }]
       : [],
   );
+
+const questionReachedTheWire = (loop: 'langgraph' | 'native') => (frame: Event) =>
+  frame.method === 'tools' &&
+  (loop === 'native'
+    ? frame.params.data.tool_call_id === 'q1'
+    : frame.params.data.event === 'tool-suspended');
 
 function cards(frames: readonly Event[]): Record<string, readonly string[]> {
   return Object.fromEntries(
@@ -560,7 +564,7 @@ describe('開線時補送子代理還開著的工具卡', () => {
     const rig = await open({
       background: true,
       root: [delegation('a', true), { content: '派好了。' }, { content: '收到。' }],
-      workers: { a: [{ content: '問。', toolCalls: [{ name: 'ask', id: 'q1', args: {} }] }] },
+      workers: { a: [{ content: '問。', toolCalls: [{ name: 'raw_ask', id: 'q1', args: {} }] }] },
     });
     rig.say();
     await until(() => statusOf(rig.first, 'q1').includes('failed'), 5000);
@@ -609,17 +613,8 @@ describe('開線時補送子代理還開著的工具卡', () => {
         },
       });
       rig.say();
-      // native 要等整批呼叫都回來才發 `tool-suspended`，另一個子代理還在跑時線上沒有那一顆。
       await until(
-        () =>
-          rig.entered.includes('x1') &&
-          rig.first.some(
-            (frame) =>
-              frame.method === 'tools' &&
-              (loop === 'native'
-                ? frame.params.data.tool_call_id === 'q1'
-                : frame.params.data.event === 'tool-suspended'),
-          ),
+        () => rig.entered.includes('x1') && rig.first.some(questionReachedTheWire(loop)),
         5000,
       );
       expect(Object.keys(cards(await seeded(rig.pump))).sort()).toEqual(['q1', 'x1']);
@@ -769,7 +764,7 @@ describe('開線時補送子代理還開著的工具卡', () => {
 
   it.each([
     ['langgraph', 'nag'],
-    ['langgraph', 'ask'],
+    ['langgraph', 'raw_ask'],
     ['langgraph', 'question'],
     ['native', 'nag'],
     ['native', 'question'],
