@@ -11,16 +11,18 @@
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry } from '@nexus/core';
-import { emptyConversation, reduceAll } from '@nexus/wire';
+import { emptyConversation, reduceAll, reduceConversation } from '@nexus/wire';
 import type { Event, ToolEntry } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
-import { until, useCleanup } from './fixtures.js';
+import { historyFrames } from './conversation-history.js';
+import { isRootDone, until, useCleanup } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 
 const { track } = useCleanup();
 
@@ -154,9 +156,12 @@ async function open(options: {
 }
 
 /** 這一刻新開一條下行，它被補送的那一批。 */
-async function seeded(pump: ThreadPump): Promise<Event[]> {
+async function seeded(
+  pump: ThreadPump,
+  channels: Parameters<ThreadPump['subscribe']>[0] = CHANNELS,
+): Promise<Event[]> {
   const line = new AbortController();
-  const stream = pump.subscribe(CHANNELS, line.signal);
+  const stream = pump.subscribe(channels, line.signal);
   const frames: Event[] = [];
   const drained = (async () => {
     for await (const frame of stream) frames.push(frame);
@@ -165,6 +170,24 @@ async function seeded(pump: ThreadPump): Promise<Event[]> {
   await drained;
   return frames;
 }
+
+/**
+ * 重新整理：新開一條下行、讀主對話歷史，照 web 的順序折（先歷史、再線上排著的）。回目前的畫面，每次呼叫都重折到最新。
+ */
+function reload(rig: Awaited<ReturnType<typeof open>>) {
+  const history = historyFrames(rig.pump.sessionLog.events, DEFAULT_TOOL_TEXT_MAX_BYTES, {
+    gatedTools: rig.pump.gatedTools,
+  });
+  const live = rig.connect();
+  return () => live.reduce(reduceConversation, reduceAll(emptyConversation(), history));
+}
+
+const shown = (state: ReturnType<ReturnType<typeof reload>>, callId: string) =>
+  state.entries.flatMap((entry) =>
+    entry.kind === 'tool' && entry.callId === callId
+      ? [{ status: entry.status, attribution: entry.attribution.kind }]
+      : [],
+  );
 
 /** 那一批裡的工具卡：`callId` → 掛的 namespace。 */
 function cards(frames: readonly Event[]): Record<string, readonly string[]> {
@@ -200,6 +223,12 @@ describe('開線時補送子代理還開著的工具卡', () => {
     });
     rig.say();
     await started(rig.first, 'a1');
+    // root 那一輪先收掉：背景子代理不屬於它，卡要留著。
+    await until(
+      () => rig.pump.sessions.root.events.some((event) => event.type === 'turn/end'),
+      5000,
+    );
+    await rig.pump.whenIdle();
 
     const batch = await seeded(rig.pump);
     const liveStart = rig.first.find(
@@ -222,6 +251,89 @@ describe('開線時補送子代理還開著的工具卡', () => {
 
     // 剛收掉：之後開的線不補它。
     expect(cards(await seeded(rig.pump))).toEqual({});
+  }, 20000);
+
+  it.each([true, false])(
+    '重新整理（歷史＋補送，照 web 的順序折）：卡回到主對話、執行中，收完翻成完成、只有一張（背景=%s）',
+    async (background) => {
+      const rig = await open({
+        background,
+        root: [delegation('a', background), { content: '根收工。' }],
+        workers: { a: [{ content: '等。', toolCalls: [gateCall('a1')] }, { content: '做完了。' }] },
+      });
+      rig.say();
+      await started(rig.first, 'a1');
+
+      const screen = reload(rig);
+      // 前景子代理的歸屬靠即時那顆帶 namespace 的 `task` 開卡，歷史沒有，重新整理後是「未歸屬」。
+      const attribution = background ? 'subagent' : 'unattributed';
+      await until(() => shown(screen(), 'a1').length > 0, 5000);
+      expect(shown(screen(), 'a1')).toEqual([{ status: 'running', attribution }]);
+
+      rig.gate('a1').open();
+      await until(() => shown(screen(), 'a1')[0]?.status !== 'running', 5000);
+      expect(shown(screen(), 'a1')).toEqual([{ status: 'done', attribution }]);
+    },
+    20000,
+  );
+
+  it('重新整理時停在核准點（前景）：卡是執行中；核准後翻成完成、只有一張', async () => {
+    const rig = await open({
+      root: [delegation('a', false), { content: '根收工。' }],
+      workers: {
+        a: [
+          { content: '動手。', toolCalls: [{ name: 'danger', id: 'd1', args: {} }] },
+          { content: '做完了。' },
+        ],
+      },
+    });
+    rig.say();
+    await until(() => rig.pump.awaitingInput, 5000);
+    await rig.pump.whenIdle();
+
+    const screen = reload(rig);
+    await until(() => shown(screen(), 'd1').length > 0, 5000);
+    expect(shown(screen(), 'd1')).toEqual([{ status: 'running', attribution: 'unattributed' }]);
+
+    await rig.pump.submit({
+      kind: 'resume',
+      interruptId: rig.pump.pendings[0]!.interruptId,
+      response: { decisions: [{ type: 'approve' }] },
+    });
+    await rig.pump.whenIdle();
+    await until(() => shown(screen(), 'd1')[0]?.status !== 'running', 5000);
+    expect(shown(screen(), 'd1')).toEqual([{ status: 'done', attribution: 'unattributed' }]);
+  }, 20000);
+
+  it('委派卡不在載入的那一頁：補送的背景卡是未歸屬，root 之後的輪收尾不把它收掉', async () => {
+    const rig = await open({
+      background: true,
+      root: [delegation('a', true), { content: '派出去了。' }, { content: '又一輪。' }],
+      workers: { a: [{ content: '等。', toolCalls: [gateCall('a1')] }, { content: '做完了。' }] },
+    });
+    rig.say();
+    await started(rig.first, 'a1');
+    await rig.pump.whenIdle();
+
+    const live = rig.connect();
+    await rig.pump.submit({ kind: 'message', text: '再來' });
+    await until(() => live.filter(isRootDone).length === 1, 5000);
+    expect(shown(reduceAll(emptyConversation(), live), 'a1')).toEqual([
+      { status: 'running', attribution: 'unattributed' },
+    ]);
+  }, 20000);
+
+  it('不訂 `tools` 的下行不拿補送的卡', async () => {
+    const rig = await open({
+      background: true,
+      root: [delegation('a', true), { content: '派出去了。' }],
+      workers: { a: [{ content: '等。', toolCalls: [gateCall('a1')] }, { content: '做完了。' }] },
+    });
+    rig.say();
+    await started(rig.first, 'a1');
+    expect(cards(await seeded(rig.pump))).not.toEqual({});
+    const narrow = await seeded(rig.pump, ['messages', 'lifecycle', 'custom']);
+    expect(narrow.filter((frame) => frame.method === 'tools')).toEqual([]);
   }, 20000);
 
   it('root 自己在跑的卡不補：歷史裡已經有', async () => {

@@ -205,10 +205,15 @@ export function useSubagentControl({
       stateOf: (runId) => (goneRuns.has(runId) ? 'closed' : subagentRunState(status, runId)),
       echoesOf: (runId) => current.get(runId) ?? NONE,
       // 委派卡在更早、還沒載入的那一頁時歸屬表查不到它，卡是「未歸屬」，認掛載的那一段編號。
-      runningToolsOf: (runId) =>
-        running
-          .filter((tool) => tool.run === runId || tool.delegation === subagents[runId]?.callId)
-          .map((tool) => tool.id),
+      runningToolsOf: (runId) => {
+        const delegation = subagents[runId]?.callId;
+        return running
+          .filter(
+            (tool) =>
+              tool.run === runId || (delegation !== undefined && tool.delegation === delegation),
+          )
+          .map((tool) => tool.id);
+      },
       send,
       interrupt,
     }),

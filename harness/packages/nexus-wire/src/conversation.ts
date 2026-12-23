@@ -2380,6 +2380,9 @@ function markMaxTokens(
   return entries;
 }
 
+/** 背景子代理編號的前綴，同 `@nexus/core` 的 `BACKGROUND_RUN_PREFIX`：這個套件不在執行期載入 core。 */
+const BACKGROUND_RUN_PREFIX = 'bg-';
+
 /** 一輪收掉時還沒有結果的那次呼叫，卡上的紅字。 */
 export const UNFINISHED_TOOL_TEXT = '這一輪已經結束，這次呼叫沒有結果';
 
@@ -2401,7 +2404,7 @@ export const UNFINISHED_TOOL_CODE = 'interrupted';
  *
  * 收掉的那幾張的 {@link ToolEntry.settledAt} 是收尾那顆 `lifecycle` 的時刻，同 dsh 合成的那則用收尾邊界的 `time`。
  *
- * 背景子代理的卡不收：它不在 root 這一輪裡。
+ * 背景子代理的卡不收：它不在 root 這一輪裡。委派卡沒載入時（在更早那一頁）它是「未歸屬」，改認掛載那一段的背景編號前綴。
  */
 function settleUnfinishedTools(
   entries: readonly ConversationEntry[],
@@ -2417,7 +2420,11 @@ function settleUnfinishedTools(
   return entries.map((entry) =>
     entry.kind === 'tool' &&
     (entry.status === 'running' || entry.status === 'suspended') &&
-    !(entry.attribution.kind === 'subagent' && background.has(entry.attribution.callId))
+    !(entry.attribution.kind === 'subagent' && background.has(entry.attribution.callId)) &&
+    !(
+      entry.attribution.kind === 'unattributed' &&
+      entry.attribution.namespace[0]?.startsWith(BACKGROUND_RUN_PREFIX) === true
+    )
       ? {
           ...entry,
           status: 'failed',

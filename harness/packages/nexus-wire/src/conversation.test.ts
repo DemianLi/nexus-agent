@@ -1212,6 +1212,32 @@ describe('背景子代理的歸屬（#832）', () => {
     });
   });
 
+  it.each(['completed', 'failed', 'aborted'] as const)(
+    '委派卡沒載入的背景卡（未歸屬）：root 這一輪 %s 不把它收掉，前景的未歸屬卡照收',
+    (ending) => {
+      const card = (callId: string, runId: string) =>
+        frame('tools', [runId, 'tools'], {
+          event: 'tool-started',
+          tool_call_id: callId,
+          tool_name: 'look',
+          input: '{}',
+        });
+      const state = reduceAll(emptyConversation(), [
+        frame('lifecycle', [], { event: 'running', graph_name: 'root' }),
+        card('back', 'bg-abc123def456'),
+        card('front', 'tools:1234'),
+        frame('lifecycle', [], {
+          event: ending === 'aborted' ? 'failed' : ending,
+          graph_name: 'root',
+          ...(ending === 'aborted' ? { aborted: true } : {}),
+        }),
+      ]);
+      expect(
+        state.entries.map((entry) => (entry.kind === 'tool' ? entry.status : entry.kind)),
+      ).toEqual(['running', 'failed']);
+    },
+  );
+
   it('被選的模型與推理等級（#889）是選填的字串：有或沒有都認得，型別不對就整顆不認', () => {
     expect(isBackgroundSubagentMeta(key)).toBe(true);
     expect(isBackgroundSubagentMeta({ ...key, model: 'cheap' })).toBe(true);

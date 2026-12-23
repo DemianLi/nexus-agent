@@ -865,6 +865,17 @@ describe('單獨停止', () => {
     expect(hint().textContent).toBe('');
   });
 
+  it('歸屬表查不到這個子代理：別的子代理那張未歸屬的卡不算', async () => {
+    vi.useFakeTimers();
+    const others = [
+      childTool('o2', 'running', { kind: 'unattributed', namespace: ['bg-2', 'tools'] }),
+    ];
+    render(<Harness client={fakeClient().client} status={running} tools={others} subagents={{}} />);
+    open();
+    await stopAndWait();
+    expect(hint().textContent).toBe('');
+  });
+
   it('委派卡在還沒載入的那一頁（歸屬表查不到）：認卡掛的那一段編號', async () => {
     vi.useFakeTimers();
     const { client } = fakeClient();
