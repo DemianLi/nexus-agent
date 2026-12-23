@@ -801,6 +801,40 @@ impl Leaf {
         (result, held)
     }
 
+    /// 送出的 `tree` 裡設定等於 `fail` 的列掛失敗；收掉候選的 dispose 不回報。
+    fn fail_and_hold(&mut self, payload: Value, fail: &Value) -> Vec<Value> {
+        let id = self.send_call(METHOD_TREE, payload);
+        let mut held = Vec::new();
+        let mut wait = GUARD;
+        while let Some(message) = self.read_for(wait) {
+            match message.expect("橋斷了") {
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_APPLY => {
+                    self.serve_command(call, &method, &payload, Some(fail));
+                }
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_DISPOSE => {
+                    self.answer(call, Value::Null);
+                    held.push(payload);
+                }
+                PairMessage::Result { call, outcome } if call.id == id => {
+                    assert!(outcome.is_err(), "{outcome:?}");
+                    wait = QUIET;
+                }
+                _ => {}
+            }
+        }
+        held
+    }
+
     fn tree_unanswered(&mut self, payload: Value, wait: Duration) -> Vec<Value> {
         self.send_call(METHOD_TREE, payload);
         let mut held = Vec::new();
@@ -1292,4 +1326,96 @@ fn a_long_chain_outlives_the_tree_limit_while_each_row_is_new() {
     assert_eq!((cut, result), (false, Some(true)), "{}", rig.stderr_text());
     assert_eq!(commands.len(), 8, "{commands:?}");
     assert!(started.elapsed() > LIMIT * 2, "{:?}", started.elapsed());
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Cut {
+    Loading,
+    Switched,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Resend {
+    Same,
+    Good,
+    OtherBad,
+}
+
+fn pair_rows(top: u64, end: u64) -> Value {
+    json!({ "host": [], "rows": [
+        linked_row("top", "x", None, top),
+        linked_row("end", "y", Some(("x", false)), end),
+    ] })
+}
+
+/// 葉子在 `cut` 那個階段斷線，新葉子送 `resend`：回覆成不成、之後現行清單是哪一份。
+fn resend_after_a_cut(cut: Cut, resend: Resend) {
+    let at = format!("{cut:?}-{resend:?}");
+    let (mut rig, mut leaf) = started_empty(&format!("tree-cut-{at}"));
+    let first = leaf.tree(pair_rows(1, 1), None, QUIET);
+    assert_eq!(first.result, Ok(Value::Null), "{at}");
+    let good = (pair_rows(1, 1), None);
+    let other_bad = (pair_rows(3, 8), Some(json!({ "n": 8 })));
+    let sent = match cut {
+        Cut::Loading => {
+            leaf.send_call(METHOD_TREE, pair_rows(2, 2));
+            assert!(leaf.read_for(GUARD).is_some(), "{at}：等不到候選的 apply");
+            (pair_rows(2, 2), None)
+        }
+        Cut::Switched => {
+            let (result, held) = leaf.tree_settling(pair_rows(2, 2));
+            assert_eq!(result, Some(Ok(Value::Null)), "{at}");
+            assert!(!held.is_empty(), "{at}：舊列還沒收完");
+            (pair_rows(2, 2), None)
+        }
+        Cut::Failed => {
+            let held = leaf.fail_and_hold(pair_rows(2, 7), &json!({ "n": 7 }));
+            assert!(!held.is_empty(), "{at}：候選還沒收完");
+            (pair_rows(2, 7), Some(json!({ "n": 7 })))
+        }
+    };
+    drop(leaf);
+    let mut next = rejoin(&mut rig);
+    let (rows, fail) = match resend {
+        Resend::Same => sent.clone(),
+        Resend::Good => good.clone(),
+        Resend::OtherBad => other_bad,
+    };
+    let talk = next.tree(rows.clone(), fail.as_ref(), QUIET);
+    let official = match (&talk.result, fail.is_some()) {
+        (Ok(_), false) => rows,
+        (Err((_, message)), true) => {
+            assert!(message.contains("end"), "{at}：{message}");
+            match cut {
+                Cut::Switched => sent.0,
+                Cut::Loading | Cut::Failed => good.0,
+            }
+        }
+        (other, _) => panic!("{at}：{other:?}\n{}", rig.stderr_text()),
+    };
+    let after = next.tree(official, None, QUIET);
+    assert_eq!(after.result, Ok(Value::Null), "{at}");
+    assert_eq!(after.commands, vec![], "{at}：現行清單不是這一份");
+}
+
+#[test]
+fn a_new_leaf_gets_an_answer_after_a_cut_while_candidates_load() {
+    for resend in [Resend::Same, Resend::Good, Resend::OtherBad] {
+        resend_after_a_cut(Cut::Loading, resend);
+    }
+}
+
+#[test]
+fn a_new_leaf_gets_an_answer_after_a_cut_while_old_rows_drain() {
+    for resend in [Resend::Same, Resend::Good, Resend::OtherBad] {
+        resend_after_a_cut(Cut::Switched, resend);
+    }
+}
+
+#[test]
+fn a_new_leaf_gets_an_answer_after_a_cut_while_failed_candidates_drain() {
+    for resend in [Resend::Same, Resend::Good, Resend::OtherBad] {
+        resend_after_a_cut(Cut::Failed, resend);
+    }
 }
