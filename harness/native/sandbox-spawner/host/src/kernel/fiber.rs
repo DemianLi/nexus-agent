@@ -249,7 +249,6 @@ impl Kernel {
         }
     }
 
-    /// `id` 這個 fiber 解析名字時看到的實體：名字表指著的（每個主體一個），加上它所屬的提交暫存的。
     fn providers_of(&self, id: FiberId, name: &str) -> Vec<u64> {
         let mut by_subject: HashMap<Subject, u64> = self
             .store

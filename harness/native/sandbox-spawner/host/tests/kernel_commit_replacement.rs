@@ -648,3 +648,26 @@ fn a_bad_provider_seen_before_is_still_charged_after_another_bad_one() {
     let again = commit(&mut k, &mut now, fan(-1, 1)).expect_err("回到試過的壞設定");
     assert!(again.contains("重試預算用完"), "{again}");
 }
+
+#[test]
+fn every_providers_config_tells_attempts_apart() {
+    for order in [
+        [Counter::NAME, Relayed::NAME],
+        [Relayed::NAME, Counter::NAME],
+    ] {
+        let rows = |give: i64| {
+            let mut consumer = node("c", None, Some((order[0], false)), r#"{"need":"counter"}"#);
+            if let Row::Plugin { spec, .. } = &mut consumer {
+                std::sync::Arc::get_mut(spec).unwrap().inject =
+                    Cow::Owned(order.map(Inject::new).to_vec());
+            }
+            let relay = node("r", Some(Relayed::NAME), None, r#"{"relay":true}"#);
+            vec![provider(give), relay, consumer]
+        };
+        let (mut k, mut now) = booted(&rows(1));
+        for _ in 0..7 {
+            let _ = commit(&mut k, &mut now, rows(-1));
+        }
+        assert_eq!(commit(&mut k, &mut now, rows(1)), Ok(()), "{order:?}");
+    }
+}

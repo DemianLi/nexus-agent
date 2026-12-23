@@ -939,8 +939,9 @@ fn a_new_tree_before_the_limit_restarts_the_clock() {
     assert_eq!(second, Some(Ok(Value::Null)));
     assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
     std::thread::sleep(Duration::from_millis(LIMIT / 2).saturating_sub(sent.elapsed()));
-    let (third, also_held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "丙" })]));
+    let (third, also_held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "乙" })]));
     assert_eq!(third, Some(Ok(Value::Null)));
+    assert_eq!(also_held, Vec::<Value>::new());
     let watch = Duration::from_millis(LIMIT * 5 / 4).saturating_sub(sent.elapsed());
     assert!(
         !leaf.cut_within(watch),
@@ -951,7 +952,7 @@ fn a_new_tree_before_the_limit_restarts_the_clock() {
         "{}",
         rig.stderr_text()
     );
-    for command in held.iter().chain(also_held.iter()) {
+    for command in &held {
         leaf.report_disposed(command);
     }
     assert!(!leaf.cut_within(Duration::from_millis(LIMIT + 500)));
@@ -1055,17 +1056,19 @@ fn the_first_fill_of_a_new_composition_starts_the_clock() {
 #[test]
 fn a_leaf_that_goes_away_stops_the_clock() {
     let (rig, mut leaf) = started_with_tree_limit("tree-leaf-gone", 600);
+    let first = leaf.tree(sited_rows(&[json!({ "prefix": "甲" })]), None, QUIET);
+    assert_eq!(first.result, Ok(Value::Null));
     let held = leaf.tree_unanswered(
-        sited_rows(&[json!({ "prefix": "甲" })]),
+        sited_rows(&[json!({ "prefix": "乙" })]),
         Duration::from_millis(100),
     );
     assert_eq!(held.len(), 1, "{held:?}");
     drop(leaf);
     std::thread::sleep(Duration::from_millis(1500));
+    let log = rig.stderr_text();
     assert!(
-        !rig.stderr_text().contains("還沒收斂"),
-        "葉子走了不算樹逾時：{}",
-        rig.stderr_text()
+        !log.contains("還沒收斂") && !log.contains("整棵樹逾時"),
+        "葉子走了不算樹逾時：{log}"
     );
 }
 
@@ -1416,4 +1419,30 @@ fn a_new_leaf_gets_an_answer_after_a_cut_while_failed_candidates_drain() {
     for resend in [Resend::Same, Resend::Good, Resend::OtherBad] {
         resend_after_a_cut(Cut::Failed, resend);
     }
+}
+
+#[test]
+fn a_chain_being_removed_outlives_the_tree_limit_while_rows_keep_going() {
+    const LIMIT: Duration = Duration::from_millis(1500);
+    let (rig, mut leaf) = started_with_tree_limit("tree-long-removal", 1500);
+    let services = ["s0", "s1", "s2", "s3", "s4", "s5"];
+    let rows: Vec<Value> = (0..services.len())
+        .map(|i| {
+            let needs = i.checked_sub(1).map(|below| (services[below], false));
+            linked_row(&format!("row{i}"), services[i], needs, 0)
+        })
+        .collect();
+    let (cut, _, first) = serve_slowly(&rig, &mut leaf, rows, Duration::ZERO, GUARD);
+    assert_eq!((cut, first), (false, Some(true)), "{}", rig.stderr_text());
+    let started = Instant::now();
+    let (cut, commands, second) = serve_slowly(
+        &rig,
+        &mut leaf,
+        Vec::new(),
+        Duration::from_millis(400),
+        GUARD,
+    );
+    assert_eq!((cut, second), (false, Some(true)), "{}", rig.stderr_text());
+    assert_eq!(commands.len(), 6, "{commands:?}");
+    assert!(started.elapsed() > LIMIT, "{:?}", started.elapsed());
 }
