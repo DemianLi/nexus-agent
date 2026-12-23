@@ -19,8 +19,10 @@ export {
 } from './pair-client.js';
 export {
   PAIR_ATTACH_METHOD,
+  PAIR_MAX_FRAME,
   PAIR_PROTOCOL_VERSION,
   PairFrameReader,
+  PairProtocolError,
   decodePairMessage,
   encodePairMessage,
   type PairMessage,

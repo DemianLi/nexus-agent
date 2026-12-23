@@ -156,6 +156,7 @@ import {
   threadAccessOverSocket,
   threadActivityOverSocket,
 } from './front-wire.js';
+import type { FrontDownlinks } from './front-downlinks.js';
 import type { FrontForwarder } from './front-forward.js';
 import type { FrontFeed } from './front-feed.js';
 import {
@@ -758,13 +759,14 @@ export interface ServeCompositionMode {
 export interface FrontProcessMode {
   readonly supervisor: SupervisorClient;
   readonly forwarder: FrontForwarder;
+  readonly downlinks: FrontDownlinks;
   readonly feed: FrontFeed;
   readonly plugins: FrontPluginBindings;
   /** 對話行程推來的回合失敗（`/metrics` 的 `nexus_turn_failures_total`）；指標關著就不接。 */
   readonly turnFailures: FrontTurnFailures;
   /** 對話行程推來的「掛不上的列」與「插件自己停用」，前台代記進變更紀錄（`front-plugin-failures.ts`）；無條件開。 */
   readonly pluginFailures: FrontPluginFailures;
-  /** 監督行程帶 `--approval-ledger` 起組合行程（`process-launcher.ts` 的 `takeFrontArgv`）。 */
+  /** 組合行程有會話日誌根，前台要送核准回條（`process-launcher.ts` 的 `takeFrontArgv`）。 */
   readonly recordApprovals: boolean;
 }
 

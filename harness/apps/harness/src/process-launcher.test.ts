@@ -5,11 +5,12 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  readdirSync,
   writeFileSync,
 } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -36,6 +37,7 @@ import {
   type PdeathsigProbe,
   DEV_ONLY_NOTICE,
 } from './process-launcher.js';
+import { writeMcpApprovalFile } from './host-mcp-servers.js';
 import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
 import { composeDefaultEntries } from './plugin-config.js';
 import { PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
@@ -1281,6 +1283,67 @@ describe('組合行程開關（#3419）', () => {
     const list = argv as string[];
     const value = list[list.indexOf('--composition') + 1]!;
     expect(value).toBe(join(launchDir, 'nexus-composition'));
+    // 解不出會話日誌根，MCP 核准設定檔就不寫。
+    expect(
+      readdirSync(join(launchDir, 'home')).filter((name) => name.startsWith('mcp-approval-')),
+    ).toEqual([]);
+  });
+
+  it('supervisorLaunch：MCP 的核准設定檔只給組合行程，沒有會話日誌根就不帶（#4261）', () => {
+    const composition = '/opt/nexus/native/nexus-composition';
+    const mcpApprovalFile = '/h/mcp-approval-0.json';
+    const full = { ...input, composition, sessionLogRoot: '/logs', mcpApprovalFile };
+    const on = supervisorLaunch(full).args;
+    const at = on.indexOf('--mcp-approval');
+    expect(on.slice(at - 1, at + 3)).toEqual([
+      '--composition-arg',
+      '--mcp-approval',
+      '--composition-arg',
+      mcpApprovalFile,
+    ]);
+    expect(supervisorLaunch({ ...input, composition, mcpApprovalFile }).args).not.toContain(
+      '--mcp-approval',
+    );
+    expect(supervisorLaunch({ ...input, composition, sessionLogRoot: '/logs' }).args).not.toContain(
+      '--mcp-approval',
+    );
+    expect(
+      supervisorLaunch({ ...input, sessionLogRoot: '/logs', mcpApprovalFile }).args,
+    ).not.toContain('--mcp-approval');
+  });
+
+  it('launchProcessModel：預設（langgraph）把清單上的 MCP 核准設定寫成檔交給組合行程，前台也記核准（#4261）', async () => {
+    const insert = `- insert:
+    - id: mcp-web
+      name: '@nexus/plugin-mcp'
+      config: { serverName: web, connection: { transport: http, url: 'https://x.test/mcp' }, approval: { exempt: [get] } }
+`;
+    const root = () => join(temps.tempDir('process-launcher-logs-'), 'logs');
+    const argv = (await launchWith(`    composition: true\n${insert}`, true, root)) as string[];
+    const file = argv[argv.indexOf('--mcp-approval') + 2]!;
+    expect(dirname(file)).toBe(join(launchDir, 'home'));
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      web: { default: 'ask', exempt: ['get'] },
+    });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(argv).toContain(RECORD_APPROVALS_ARG);
+    expect(argv).not.toContain('--approval-ledger');
+  });
+
+  it('writeMcpApprovalFile：設定不同就是另一個檔，先寫的那份不被換掉（#4261）', () => {
+    const home = temps.tempDir('mcp-approval-file-');
+    const asks = { web: { default: 'ask' as const, exempt: [] } };
+    const first = writeMcpApprovalFile(home, asks);
+    const second = writeMcpApprovalFile(home, { web: { default: 'allow', exempt: [] } });
+    expect(second).not.toBe(first);
+    // 組合行程拿檔名核內容；這個值跟 `composition/mod.rs` 的測試同一份。
+    expect(basename(writeMcpApprovalFile(home, { a: { default: 'allow', exempt: [] } }))).toBe(
+      'mcp-approval-b1fd2633512ffa37b9046fb2a9b82b07308b5dd5335038315f21d1f6cda2c25b.json',
+    );
+    expect(JSON.parse(readFileSync(first, 'utf8'))).toEqual(asks);
+    expect(writeMcpApprovalFile(home, asks)).toBe(first);
+    expect(readdirSync(home).sort()).toContain(basename(first));
+    expect(readdirSync(home).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
   it('launchProcessModel：只有 native 讓組合行程對核准紀錄（#2572）', async () => {
@@ -1306,16 +1369,15 @@ describe('組合行程開關（#3419）', () => {
     ).not.toContain('--approval-ledger');
   });
 
-  it('supervisorLaunch：前台記核准跟組合行程的對帳旗標同進同出（#2572）', () => {
+  it('supervisorLaunch：有組合行程的會話日誌根，前台就記核准，不看對帳旗標（#4261）', () => {
     const composition = '/opt/nexus/native/nexus-composition';
-    const full = { ...input, composition, sessionLogRoot: '/logs', approvalLedger: true };
+    const full = { ...input, composition, sessionLogRoot: '/logs' };
     const front = (args: readonly string[]) =>
       args.flatMap((value, at) => (args[at - 1] === '--front-arg' ? [value] : []));
     const on = front(supervisorLaunch(full).args);
     expect(on[on.indexOf(input.frontEntry) + 1]).toBe(RECORD_APPROVALS_ARG);
     for (const off of [
       { ...input, composition, approvalLedger: true },
-      { ...input, composition, sessionLogRoot: '/logs' },
       { ...input, sessionLogRoot: '/logs', approvalLedger: true },
     ]) {
       expect(front(supervisorLaunch(off).args)).not.toContain(RECORD_APPROVALS_ARG);

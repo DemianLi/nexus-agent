@@ -597,7 +597,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.rust == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 慢的託管機器上這個 job 要約 30 分鐘（#4387）。
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/sandbox-spawner

@@ -1,19 +1,197 @@
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { mcpApprovalSchema } from '@nexus/plugin-mcp';
+import { describe, expect, it, vi } from 'vitest';
 
-import { hostMcpServers } from './host-mcp-servers.js';
+import { hostMcpApprovals, hostMcpServers, writeMcpApprovalFile } from './host-mcp-servers.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
+
+const disk = vi.hoisted(() => ({
+  written: [] as string[],
+  failWith: undefined as Error | undefined,
+}));
+
+vi.mock('node:fs', async (load) => {
+  const fs = await load<typeof import('node:fs')>();
+  return {
+    ...fs,
+    writeFileSync: (...[path, data, options]: Parameters<typeof fs.writeFileSync>) => {
+      disk.written.push(String(path));
+      if (disk.failWith === undefined) {
+        fs.writeFileSync(path, data, options);
+        return;
+      }
+      fs.writeFileSync(path, String(data).slice(0, 1), options);
+      throw disk.failWith;
+    },
+  };
+});
 
 const MCP = '@nexus/plugin-mcp';
 
 const http = (serverName: string, extra: object = {}) => ({
   serverName,
   connection: { transport: 'http', url: `https://${serverName}.test/mcp`, ...extra },
+});
+
+describe('writeMcpApprovalFile', () => {
+  it('同名檔已經在時換掉整份，不就地改寫：開著舊檔的讀者讀不到半份（#4261）', () => {
+    const home = temps.tempDir('mcp-approval-');
+    const approvals = { docs: { default: 'ask', exempt: [] } } as const;
+    const file = writeMcpApprovalFile(home, approvals);
+    const content = readFileSync(file, 'utf8');
+    writeFileSync(file, 'sentinel');
+    const reader = openSync(file, 'r');
+    try {
+      const before = statSync(file).ino;
+      expect(writeMcpApprovalFile(home, approvals)).toBe(file);
+      expect(readFileSync(reader, 'utf8')).toBe('sentinel');
+      expect(readFileSync(file, 'utf8')).toBe(content);
+      expect(statSync(file).ino).not.toBe(before);
+    } finally {
+      closeSync(reader);
+    }
+  });
+
+  it('暫存名帶寫它的行程的 pid：兩個行程寫同一份設定不共用暫存檔（#4261）', () => {
+    const home = temps.tempDir('mcp-approval-');
+    const approvals = { docs: { default: 'allow', exempt: [] } } as const;
+    const pid = vi.spyOn(process, 'pid', 'get');
+    disk.written.length = 0;
+    try {
+      pid.mockReturnValue(111);
+      const file = writeMcpApprovalFile(home, approvals);
+      pid.mockReturnValue(222);
+      writeMcpApprovalFile(home, approvals);
+      expect(disk.written).toEqual([`${file}.111.tmp`, `${file}.222.tmp`]);
+    } finally {
+      pid.mockRestore();
+    }
+  });
+
+  it('改名失敗：丟帶檔名的錯，不留暫存檔（#4261）', () => {
+    const home = temps.tempDir('mcp-approval-');
+    const approvals = { docs: { default: 'ask', exempt: [] } } as const;
+    const file = writeMcpApprovalFile(home, approvals);
+    rmSync(file);
+    mkdirSync(file);
+    expect(() => writeMcpApprovalFile(home, approvals)).toThrow(
+      expect.objectContaining({
+        message: expect.stringMatching(`^寫不了 MCP 核准檔 ${file}：.*EISDIR`) as unknown,
+        cause: expect.objectContaining({ code: 'EISDIR' }) as unknown,
+      }),
+    );
+    expect(readdirSync(home)).toEqual([basename(file)]);
+  });
+
+  it('寫到一半磁碟滿：丟帶檔名的錯，寫了一半的暫存檔不留（#4261）', () => {
+    const home = temps.tempDir('mcp-approval-');
+    const full = new Error('ENOSPC: no space left on device, write');
+    disk.failWith = full;
+    try {
+      expect(() => writeMcpApprovalFile(home, {})).toThrow(
+        expect.objectContaining({
+          message: expect.stringMatching(
+            `^寫不了 MCP 核准檔 ${home}/mcp-approval-[0-9a-f]{64}\\.json：.*ENOSPC`,
+          ) as unknown,
+          cause: full,
+        }),
+      );
+    } finally {
+      disk.failWith = undefined;
+    }
+    expect(readdirSync(home)).toEqual([]);
+  });
+
+  it('暫存檔還沒建出來就失敗：丟的是寫檔的錯，不是清理的錯（#4261）', () => {
+    const home = join(temps.tempDir('mcp-approval-'), 'missing');
+    expect(() => writeMcpApprovalFile(home, {})).toThrow(
+      expect.objectContaining({
+        message: expect.stringMatching('^寫不了 MCP 核准檔 .*ENOENT.*open') as unknown,
+      }),
+    );
+  });
+});
+
+describe('hostMcpApprovals', () => {
+  const approvalsOf = (...approvals: unknown[]) =>
+    hostMcpApprovals(
+      approvals.map((approval) => ({
+        name: MCP,
+        config: { ...http('s'), ...(approval !== undefined && { approval }) },
+      })),
+    )['s'];
+  const askAll = { default: 'ask', exempt: [] };
+
+  it('外掛收得下的照寫的；收不下的整格當 ask、沒有豁免', () => {
+    for (const written of [
+      undefined,
+      {},
+      { default: 'allow' },
+      { default: 'ask', exempt: ['get'] },
+      { exempt: [] },
+      { default: 'never' },
+      { default: 'never', exempt: ['get'] },
+      null,
+      { default: 'allow', exempt: ['get'] },
+      { default: 'allow', exempt: [] },
+      { default: 'allow', extra: 1 },
+      { exempt: 'get' },
+      { exempt: ['get', 7] },
+      { exempt: [''] },
+      'allow',
+      [],
+    ]) {
+      const parsed = mcpApprovalSchema.safeParse(written ?? {});
+      const expected = parsed.success
+        ? { default: parsed.data.default, exempt: parsed.data.exempt ?? [] }
+        : askAll;
+      expect(approvalsOf(written), JSON.stringify(written)).toEqual(expected);
+    }
+  });
+
+  it('有落單代理對的名字不寫進設定：組合行程解不開整份，每條對話都起不來', () => {
+    const bad = 'get\ud800';
+    expect(approvalsOf({ exempt: [bad, 'put'] })).toEqual({ default: 'ask', exempt: ['put'] });
+    expect(
+      hostMcpApprovals([
+        { name: MCP, config: http('s') },
+        { name: MCP, config: http(bad) },
+      ]),
+    ).toEqual({ s: askAll });
+  });
+
+  it('同名的列取最嚴的，停用的列不算', () => {
+    const allow = { default: 'allow' };
+    expect(approvalsOf(allow, {})).toEqual(askAll);
+    expect(approvalsOf({}, allow)).toEqual(askAll);
+    expect(approvalsOf(allow, { exempt: ['get'] })).toEqual({ default: 'ask', exempt: ['get'] });
+    expect(approvalsOf({ exempt: ['get'] }, allow)).toEqual({ default: 'ask', exempt: ['get'] });
+    expect(approvalsOf({ exempt: ['get', 'put'] }, { exempt: ['put'] })).toEqual({
+      default: 'ask',
+      exempt: ['put'],
+    });
+    expect(
+      hostMcpApprovals([
+        { name: MCP, config: { ...http('s'), approval: allow } },
+        { name: MCP, config: http('s'), disabled: true },
+      ])['s'],
+    ).toEqual({ default: 'allow', exempt: [] });
+  });
 });
 
 describe('hostMcpServers', () => {
