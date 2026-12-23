@@ -287,6 +287,17 @@ impl<'a> Scan<'a> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_public_names_are_the_ones_typescript_computes() {
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../../mcp-tool-name-vectors.json")).unwrap();
+        for case in vectors.as_array().unwrap() {
+            let [server, raw, name] =
+                ["server", "raw", "name"].map(|key| case[key].as_str().unwrap());
+            assert_eq!(public_tool_name(server, raw), name, "{server} {raw}");
+        }
+    }
+
     fn asked(id: &str, call: &str) -> String {
         format!(
             "{{\"type\":\"approval/asked\",\"data\":{{\"id\":\"{id}\",\"toolName\":\"mcp__docs__write\",\"callId\":\"{call}\"}}}}"

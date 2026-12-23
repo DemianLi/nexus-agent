@@ -1,0 +1,67 @@
+[
+  {
+    "server": "crm",
+    "raw": "record_order",
+    "name": "mcp__crm__record_order"
+  },
+  {
+    "server": "crm",
+    "raw": "orders.search",
+    "name": "mcp__crm__orders_search_9953ebbe2aa5"
+  },
+  {
+    "server": "crm",
+    "raw": "a b/c:d",
+    "name": "mcp__crm__a_b_c_d_81f9ea0628d9"
+  },
+  {
+    "server": "crm",
+    "raw": "查詢訂單",
+    "name": "mcp__crm_______459063c43421"
+  },
+  {
+    "server": "crm",
+    "raw": "ok😀",
+    "name": "mcp__crm__ok___7b4892481473"
+  },
+  {
+    "server": "crm",
+    "raw": "",
+    "name": "mcp__crm__"
+  },
+  {
+    "server": "crm",
+    "raw": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "name": "mcp__crm__xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+    "server": "crm",
+    "raw": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "name": "mcp__crm__xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_3bf9552640c8"
+  },
+  {
+    "server": "a-b_c",
+    "raw": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong.tail",
+    "name": "mcp__a-b_c__longlonglonglonglonglonglonglonglonglon_b3953bc9c614"
+  },
+  {
+    "server": "crm",
+    "raw": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "name": "mcp__crm____________________________________________c3bedd616496"
+  },
+  {
+    "server": "crm",
+    "raw": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "name": "mcp__crm____________________________________________bee624295a08"
+  },
+  {
+    "server": "a",
+    "raw": "b__c",
+    "name": "mcp__a__b__c"
+  },
+  {
+    "server": "a__b",
+    "raw": "c",
+    "name": "mcp__a__b__c"
+  }
+]
