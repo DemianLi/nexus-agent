@@ -19,6 +19,7 @@ import {
   holdNextRowApply,
   RELOAD_ROW_ID,
   reloadCommand,
+  reloadEarlyTool,
   reloadTool,
 } from './kernel-reload-row.fixture.js';
 import { SERVICE_PROVIDER_ID } from './kernel-service-provider.fixture.js';
@@ -698,6 +699,20 @@ describe.skipIf(BIN === undefined)(
       expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('c'));
       apply.release();
     });
+
+    for (const early of [true, false])
+      it(`\`apply\` 停住前後登記的，回來才一起上樹（early=${early}）`, async () => {
+        const one = await boot();
+        const apply = holdNextRowApply();
+        const listing = one.list(row({ label: 'a', early }));
+        await apply.reached;
+        expect(registered(one, RELOAD_ROW_ID).tools).toEqual([]);
+        apply.release();
+        expect((await listing).dropped).toEqual([]);
+        expect([...registered(one, RELOAD_ROW_ID).tools].sort()).toEqual(
+          [...(early ? [reloadEarlyTool('a')] : []), reloadTool('a')].sort(),
+        );
+      });
 
     it('換提供者後正式列重掛失敗、候選晚回來：原因照講，改好就清掉', async () => {
       const one = await boot();
