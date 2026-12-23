@@ -1730,6 +1730,95 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(readFileSync(callLog, 'utf8')).toBe('record_order\n');
   }, 180_000);
 
+  it.skipIf(COMPOSITION === undefined)(
+    '組合模式 langgraph：回答送出之前，組合行程寫的日誌已經有這次呼叫的 approval/asked（#4261）',
+    async () => {
+      const callLog = join(temps.tempDir('nexus-mcp-asked-'), 'calls.log');
+      const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
+      const running = await start(
+        callOnce(),
+        rowFor(marker, { FIXTURE_CALL_LOG: callLog }, 'ask'),
+        undefined,
+        [],
+        { composition: true, serveArgs: ['--agent-loop', 'langgraph'] },
+      );
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const client = await clientOf(await running.loginUrl(1));
+      const thread = 'thread-asked';
+      const events = await client.openEvents(thread);
+      await client.runStart(thread, '動手');
+      let state = emptyConversation();
+      const until = async (done: (state: ConversationState) => boolean): Promise<void> => {
+        while (!done(state)) {
+          const next = await events.next();
+          if (next.done === true) throw new Error('下行斷了，還沒走到');
+          state = reduceConversation(state, next.value);
+        }
+      };
+      const finished = (now: ConversationState): boolean =>
+        now.status === 'idle' && replies(now).includes('收工');
+      await until((now) => now.pendings.some(isApprovalPending) || finished(now));
+      const approval = approvalAt(state.pendings);
+
+      const sessions = join(running.home, 'sessions');
+      const logged = async (): Promise<{ file: string; type: string; data: unknown }[]> => {
+        const names = (await readdir(sessions, { recursive: true })).filter((name) =>
+          name.endsWith('.jsonl'),
+        );
+        const files = await Promise.all(
+          names.map(async (name) => {
+            const file = join(sessions, name);
+            const lines = (await readFile(file, 'utf8')).split('\n').filter(Boolean);
+            return lines.map((line) => ({
+              ...(JSON.parse(line) as { type: string; data: unknown }),
+              file,
+            }));
+          }),
+        );
+        return files.flat();
+      };
+      await expect
+        .poll(async () => (await logged()).map((event) => event.type), { timeout: 30_000 })
+        .toContain('approval/asked');
+      const written = await logged();
+      const call = written.find((event) => event.type === 'tool/call')!;
+      const asked = written.filter((event) => event.type === 'approval/asked');
+      expect(asked.map((event) => event.data)).toEqual([
+        expect.objectContaining({
+          id: approval.interruptId,
+          toolName: 'mcp__crm__record_order',
+          callId: (call.data as { callId: string }).callId,
+        }),
+      ]);
+      // 寫這一份的是組合行程：它握著這個檔。
+      const held = childrenRunning(running.child.pid!, 'nexus-composition').flatMap((pid) =>
+        readdirSync(`/proc/${String(pid)}/fd`).map((fd) => {
+          try {
+            return readlinkSync(`/proc/${String(pid)}/fd/${fd}`);
+          } catch {
+            return '';
+          }
+        }),
+      );
+      expect(held).toContain(realpathSync(asked[0]!.file));
+      expect(existsSync(callLog)).toBe(false);
+
+      expect(
+        await client.inputRespond(thread, {
+          namespace: [...approval.namespace],
+          interrupt_id: approval.interruptId,
+          response: uniformDecisions(approval, 'approve'),
+        }),
+      ).not.toHaveProperty('error');
+      await until(finished);
+      await events.return?.(undefined);
+      expect(readFileSync(callLog, 'utf8')).toBe('record_order\n');
+    },
+    180_000,
+  );
+
   it('宿主放棄重連：掛著的 thread 的工具從模型請求裡藏起來；server 回來、別的 thread 取用同一份重起之後，原 thread 的工具放回來、叫得到', async () => {
     const NAME = 'mcp__notes__fetch_release_note';
     const fixture = await startSessionHttp();
