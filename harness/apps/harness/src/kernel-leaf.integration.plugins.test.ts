@@ -544,7 +544,7 @@ describe.skipIf(BIN === undefined)(
         );
         expect(missing?.text, '可寫根裡沒有這個檔').toContain('ENOENT');
         expect(shared?.text).toContain('部署方放的報告');
-        expect(refused?.error).toContain('it is not on the workspace disk');
+        expect(refused?.error).toContain('Copy it into your workspace with copy_file');
         expect(copied?.status).toBe('done');
         expect(presented?.text).toBe(`Presented ${WORKSPACE_FILE}`);
         const delivered = (

@@ -87,19 +87,25 @@ async function mount(
     offWorkspace?: readonly string[];
     /** plugin 用 `backend.mount()` 掛的路由（fold 併進 `offWorkspacePrefixes()`）。 */
     mounts?: readonly string[];
+    /** 這條 thread 的唯讀共用區前綴；跟組裝點一樣，同時併進 `offWorkspacePrefixes()`。 */
+    shared?: string;
   } = {},
 ): Promise<Mounted> {
   const backend =
     options.root === undefined
       ? undefined
       : new FilesystemBackend({ rootDir: options.root, virtualMode: true });
-  const prefixes = [...(options.offWorkspace ?? []), ...(options.mounts ?? [])];
+  const prefixes = [
+    ...(options.offWorkspace ?? []),
+    ...(options.mounts ?? []),
+    ...(options.shared === undefined ? [] : [options.shared]),
+  ];
   const handle: FsService = {
     backend: () => backend,
     offWorkspacePrefixes: () => prefixes,
     hasWorkspace: () => options.workspace ?? true,
     workspaceRoot: () => undefined,
-    sharedWorkspacePrefix: () => undefined,
+    sharedWorkspacePrefix: () => options.shared,
     skillSources: () => [],
   };
   const sessions = new SessionRegistry('unit');
@@ -494,6 +500,59 @@ describe('拒絕', () => {
       expect(refusal.text).toBe(`Error: ${presentOffWorkspaceMessage('/stash/a.md')}`);
       expect(deliveries(log)).toEqual([]);
     });
+
+    it('共用區的路徑叫模型先 copy_file，不叫它用 write_file 重寫', async () => {
+      const root = await workspace();
+      await mkdir(join(root, 'shared'));
+      await writeFile(join(root, 'shared', 'a.md'), 'a');
+      const mounted = await mount({ root, shared: '/shared' });
+      const log = mounted.sessions.root;
+      const paths = [
+        '/shared/a.md',
+        'shared/a.md', // 相對路徑
+        '/x/../shared/a.md', // `..` 夾掉之後落在共用區
+        '/shared', // 前綴本身
+        '/shared/nope.md', // 不存在的也先判前綴
+      ];
+      for (const [index, path] of paths.entries()) {
+        const refusal = refusalOf(
+          await callThrough(mounted, log, [{ path }], rootConfig(`c${index}`), 'error'),
+        );
+        expect(refusal.text, path).toBe(
+          `Error: Cannot present ${path}: it is in the read-only shared area. Copy it into your workspace with copy_file, then present the copy.`,
+        );
+        expect(refusal.code, path).toBeUndefined();
+      }
+      expect(deliveries(log)).toEqual([]);
+    });
+
+    it('有共用區時，其他不在磁碟上的路由仍是原訊息，名字只是以 shared 開頭的目錄照收', async () => {
+      const root = await workspace();
+      await mkdir(join(root, 'sharedx'));
+      await writeFile(join(root, 'sharedx', 'a.md'), 'a');
+      const mounted = await mount({ root, shared: '/shared', offWorkspace: ['/stash/'] });
+      const log = mounted.sessions.root;
+      const refusal = refusalOf(
+        await callThrough(mounted, log, [{ path: '/stash/a.md' }], rootConfig('a'), 'error'),
+      );
+      expect(refusal.text).toBe(
+        'Error: Cannot present /stash/a.md: it is not on the workspace disk. Write the file into the workspace with write_file, then present that path.',
+      );
+      expect(
+        textOf(await callThrough(mounted, log, [{ path: '/sharedx/a.md' }], rootConfig('b'))),
+      ).toBe('Presented /sharedx/a.md');
+    });
+
+    it('這條 thread 沒有共用區時，`/shared/` 只是工作區裡的一般目錄', async () => {
+      const root = await workspace();
+      await mkdir(join(root, 'shared'));
+      await writeFile(join(root, 'shared', 'a.md'), 'a');
+      const mounted = await mount({ root });
+      const log = mounted.sessions.root;
+      expect(
+        textOf(await callThrough(mounted, log, [{ path: '/shared/a.md' }], rootConfig('a'))),
+      ).toBe('Presented /shared/a.md');
+    });
   });
 
   it('檔數要在 1 到 maxFiles 之間', async () => {
@@ -620,12 +679,12 @@ describe('設定（#453）', () => {
 });
 
 describe('樹上這一列（#1469、#3410）', () => {
-  it('manifest 標 v2，宣告三個必要依賴：tools（^2.0.0）、sessionLookup（^1.0.0）、fs（^2.0.0）；沒有 default 匯出', () => {
+  it('manifest 標 v2，宣告三個必要依賴：tools（^2.0.0）、sessionLookup（^1.0.0）、fs（^2.1.0）；沒有 default 匯出', () => {
     expect(present.manifest.contract).toBe('v2');
     expect(present.manifest.consumes).toEqual([
       { token: 'tools', range: '^2.0.0' },
       { token: 'sessionLookup', range: '^1.0.0' },
-      { token: 'fs', range: '^2.0.0' },
+      { token: 'fs', range: '^2.1.0' },
     ]);
     expect(present.manifest.provides).toEqual([]);
     expect('default' in present).toBe(false);
