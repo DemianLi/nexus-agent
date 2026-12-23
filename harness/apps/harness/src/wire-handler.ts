@@ -2487,6 +2487,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         // **沒開落盤時 `flush` 就整個缺席**，而不是一個假裝成功的 no-op：`late.flush?.()`
         // 的缺席語意就是「這條路上沒有耐久檢查點」，同 `attachPersistence` 自己的規矩。
         late.flush = persistence === undefined ? undefined : () => persistence.flush();
+        pump.setFlushBeforeResume(async () => persistence?.flush());
         // **LLM 標題接在落盤之後**，同 `cli.ts`：它寫的兩顆照常落地。只接 root，子代理的日誌不排。
         attached.detachTitle = threadAgent.attachTitle?.(pump.sessionLog, (message) =>
           options.warn?.(`[標題] thread ${threadId} ${message}`),

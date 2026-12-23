@@ -258,11 +258,7 @@ export function supervisorThreadCapacity(
       `${THREAD_CAPACITY_ENTRY_NAME} 的設定不合：${parsed.error.issues.map((issue) => issue.message).join('；')}`,
     );
   }
-  const persistence = entries.find((entry) => entry.name === SESSION_PERSISTENCE_ENTRY_NAME);
-  const persisted =
-    persistence !== undefined &&
-    persistence.disabled !== true &&
-    sessionPersistenceConfigSchema.safeParse(persistence.config ?? {}).success;
+  const persisted = persistenceRowMounted(entries);
   const { maxProcesses, warmProcesses, readOnlyIdleEvictAfterMs } = parsed.data;
   return {
     idleMs: persisted ? parsed.data.idleEvictAfterMs : 0,
@@ -270,6 +266,19 @@ export function supervisorThreadCapacity(
     ...(warmProcesses !== undefined && { warm: warmProcesses }),
     ...(readOnlyIdleEvictAfterMs !== undefined && { readOnlyIdleMs: readOnlyIdleEvictAfterMs }),
   };
+}
+
+/**
+ * 對話行程掛不掛得上落盤：有一列 `@nexus/core/session-persistence` 啟用而且設定驗得過（驗不過的列 `loadPluginConfig` 標成停用）。
+ * 任何一列符合就算，同 `startupEntryMounted`。
+ */
+function persistenceRowMounted(entries: readonly ConfigEntry[]): boolean {
+  return entries.some(
+    (entry) =>
+      entry.name === SESSION_PERSISTENCE_ENTRY_NAME &&
+      entry.disabled !== true &&
+      sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success,
+  );
 }
 
 /**
@@ -362,7 +371,7 @@ export interface SupervisorLaunchInput {
   readonly sessionLogRoot?: string;
   /** 帶 `--composition-arg --approval-ledger`；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。 */
   readonly approvalLedger?: boolean;
-  /** 每台 MCP 的核准設定檔（`writeMcpApprovalFile`；`--composition-arg --mcp-approval`）；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。 */
+  /** 每台 MCP 的核准設定檔（`writeMcpApprovalFile`；`--composition-arg --mcp-approval`）；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。落盤沒掛時啟動器不給。 */
   readonly mcpApprovalFile?: string;
   /** 對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
   readonly idleMs?: number;
@@ -833,6 +842,7 @@ export function launchProcessModel(context: LaunchContext): false | CompositionL
     sessionLog: resolvedSessionLog,
   });
   const sharedWrite = sharedWriteRoot(workspaceOf(context.argv, context.cwd ?? process.cwd()));
+  const entries = launchEntries(context);
   const launch = supervisorLaunch({
     supervisor,
     host,
@@ -852,9 +862,10 @@ export function launchProcessModel(context: LaunchContext): false | CompositionL
     ...(composition !== undefined && { kernelTree }),
     ...(sessionLogRoot !== undefined && { sessionLogRoot }),
     ...(context.agentLoop === 'native' && { approvalLedger: true }),
-    ...(sessionLogRoot !== undefined && {
-      mcpApprovalFile: writeMcpApprovalFile(home, hostMcpApprovals(launchEntries(context))),
-    }),
+    ...(sessionLogRoot !== undefined &&
+      persistenceRowMounted(entries) && {
+        mcpApprovalFile: writeMcpApprovalFile(home, hostMcpApprovals(entries)),
+      }),
     conversationWrite,
     ...(sharedWrite !== undefined && { sharedWrite }),
   });

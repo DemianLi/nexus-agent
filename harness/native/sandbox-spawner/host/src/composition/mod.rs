@@ -10,7 +10,7 @@
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
 //! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
 //! 沒給就沒有內核。`--host-socket` 選填：給了就連宿主（[`host_link`]），宿主不在只記一行、退避重連。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（`log_port.rs`），葉子只能寫在它底下。
-//! `--mcp-approval` 選填：每台 MCP server 的核准設定檔（[`mcp_approval`]），起動時讀一次，目前只收下。
+//! `--mcp-approval` 選填：每台 MCP server 的核准設定檔（[`mcp_approval`]），起動時讀一次；加上 `--session-log-root` 時 `mcp_call` 先查核准（[`mcp_check`]）。
 //! 橋上一直收核准的兩個 method（`approval_port.rs`）。`--approval-ledger`（不收值）加上 `--session-log-root` 時，
 //! 另外拿日誌裡的核准事件對判過的紀錄；監督行程只在葉子的判斷走橋時帶它。
 //!
@@ -30,7 +30,7 @@
 //!   - 葉子回之前斷線（或要送時已經不在橋上）：記一行，不送 `bound`，照活；那則 `bind` 不替下一個葉子重試。
 //! - 心跳：收到第一則 `bind` 起每 [`HEARTBEAT`] 送一次，之後不停。
 //! - `drain`：不該送到這裡（只有宣告 loop 的行程回答），記一行、不理。
-//! - `approve`：開了核准帳本才記下，回 `approved`。
+//! - `approve`：開了核准帳本或 MCP 核准檢查才記下，回 `approved`。
 //! - 葉子斷線：照活，等下一則 `leaf{pid}`。
 //! - 協定錯誤（回 3）：第一框不是同一版的 `hello`；解不開的框或訊息；第一則 `ready` 之前的 `bind`；thread 不同或不是 UTF-8 的 `bind`；
 //!   現在的葉子已經綁了、`attach` 還沒回、或已經有一則留著時又來的 `bind`。
@@ -49,6 +49,7 @@ pub mod kernel_host;
 pub mod leaf_exec;
 mod log_port;
 mod mcp_approval;
+mod mcp_check;
 mod mcp_port;
 mod mcp_probe;
 
@@ -165,12 +166,14 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut host_socket = None;
     let mut approval_ledger = false;
     let mut approvals = mcp_approval::Approvals::default();
+    let mut checked = false;
     while let Some(arg) = args.next() {
         if arg == "--approval-ledger" {
             approval_ledger = true;
             continue;
         }
         if arg == "--mcp-approval" {
+            checked = true;
             let path = PathBuf::from(args.next().ok_or("--mcp-approval 要一個路徑")?);
             approvals = mcp_approval::load(&path)?;
             continue;
@@ -189,6 +192,10 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
             .ok_or_else(|| format!("{} 要一個路徑", arg.to_string_lossy()))?;
         *slot = Some(PathBuf::from(path));
     }
+    let mut mcp = McpPort::with_approvals(approvals);
+    if checked && session_log_root.is_some() {
+        mcp.enable_check();
+    }
     Ok(Args {
         socket: socket.ok_or("少了 --socket")?,
         pair_socket: pair_socket.ok_or("少了 --pair-socket")?,
@@ -197,7 +204,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         session_log_root,
         host_socket,
         approval_ledger,
-        mcp: McpPort::with_approvals(approvals),
+        mcp,
     })
 }
 
@@ -282,7 +289,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         let log = args
             .session_log_root
             .clone()
-            .map(|root| LogPort::start(root, args.approval_ledger))
+            .map(|root| LogPort::start(root, args.approval_ledger, args.mcp.checks()))
             .transpose()?;
         let mut methods: Vec<&str> = approval_port::METHODS.to_vec();
         if kernel.is_some() {
@@ -518,6 +525,7 @@ impl Composition {
                 if let Some(log) = self.log.as_mut() {
                     log.approved(&interrupt_id);
                 }
+                self.mcp.approved(&interrupt_id);
                 self.report(&ConversationReport::Approved { request });
             }
             ConversationCommand::McpProbe { request, name } => match self.host.as_mut() {
@@ -673,6 +681,7 @@ impl Composition {
         if let Some(log) = self.log.as_mut() {
             log.pump(&mut self.pair);
             for line in log.audit_lines() {
+                self.mcp.record_audit_line(&line);
                 self.approvals.record(&line);
             }
         }
