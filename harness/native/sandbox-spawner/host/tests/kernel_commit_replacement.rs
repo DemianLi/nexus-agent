@@ -550,3 +550,59 @@ fn a_replacement_the_policy_denies_does_not_make_the_candidate_wait() {
     assert_eq!(commit(&mut k, &mut now, vec![other("{}"), team(2)]), Ok(()));
     assert_eq!(value_seen(2), 9);
 }
+
+fn fan(give: i64, consumers: usize) -> Vec<Row> {
+    const NAMES: [&str; 6] = ["c1", "c2", "c3", "c4", "c5", "c6"];
+    let mut rows = vec![provider(give)];
+    rows.extend(NAMES[..consumers].iter().map(|name| {
+        node(
+            name,
+            None,
+            Some(("counter", false)),
+            r#"{"need":"counter"}"#,
+        )
+    }));
+    rows
+}
+
+#[test]
+fn a_good_provider_is_taken_back_by_six_consumers() {
+    let (mut k, mut now) = booted(&fan(1, 6));
+    let _ = commit(&mut k, &mut now, fan(-1, 6));
+    assert_eq!(commit(&mut k, &mut now, fan(1, 6)), Ok(()));
+}
+
+#[test]
+fn a_good_provider_is_taken_back_after_the_bad_one_was_reopened() {
+    let (mut k, mut now) = booted(&fan(1, 1));
+    for _ in 0..6 {
+        let _ = commit(&mut k, &mut now, fan(-1, 1));
+    }
+    assert_eq!(commit(&mut k, &mut now, fan(1, 1)), Ok(()));
+}
+
+#[test]
+fn the_same_bad_provider_still_runs_out_of_retries() {
+    let (mut k, mut now) = booted(&fan(1, 1));
+    let results: Vec<Result<(), String>> = (0..8)
+        .map(|_| commit(&mut k, &mut now, fan(-1, 1)))
+        .collect();
+    for late in &results[6..] {
+        assert!(
+            late.as_ref().is_err_and(|e| e.contains("重試預算用完")),
+            "{results:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bad_provider_seen_before_is_still_charged_after_another_bad_one() {
+    let (mut k, mut now) = booted(&fan(1, 1));
+    for _ in 0..7 {
+        let _ = commit(&mut k, &mut now, fan(-1, 1));
+    }
+    let other = commit(&mut k, &mut now, fan(-2, 1)).expect_err("另一份壞設定照試");
+    assert!(!other.contains("重試預算用完"), "{other}");
+    let again = commit(&mut k, &mut now, fan(-1, 1)).expect_err("回到試過的壞設定");
+    assert!(again.contains("重試預算用完"), "{again}");
+}
