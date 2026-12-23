@@ -49,6 +49,7 @@ pub mod kernel_host;
 pub mod leaf_exec;
 mod log_port;
 mod mcp_approval;
+mod mcp_check;
 mod mcp_port;
 mod mcp_probe;
 
@@ -165,12 +166,14 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut host_socket = None;
     let mut approval_ledger = false;
     let mut approvals = mcp_approval::Approvals::default();
+    let mut checked = false;
     while let Some(arg) = args.next() {
         if arg == "--approval-ledger" {
             approval_ledger = true;
             continue;
         }
         if arg == "--mcp-approval" {
+            checked = true;
             let path = PathBuf::from(args.next().ok_or("--mcp-approval 要一個路徑")?);
             approvals = mcp_approval::load(&path)?;
             continue;
@@ -189,6 +192,11 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
             .ok_or_else(|| format!("{} 要一個路徑", arg.to_string_lossy()))?;
         *slot = Some(PathBuf::from(path));
     }
+    let mut mcp = McpPort::with_approvals(approvals);
+    // 兩個都有才查：CLI 組合模式寫日誌但沒有前台給的回條，啟動器只在 per-thread 帶 `--mcp-approval`。
+    if checked && session_log_root.is_some() {
+        mcp.enable_check();
+    }
     Ok(Args {
         socket: socket.ok_or("少了 --socket")?,
         pair_socket: pair_socket.ok_or("少了 --pair-socket")?,
@@ -197,7 +205,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         session_log_root,
         host_socket,
         approval_ledger,
-        mcp: McpPort::with_approvals(approvals),
+        mcp,
     })
 }
 
@@ -282,7 +290,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         let log = args
             .session_log_root
             .clone()
-            .map(|root| LogPort::start(root, args.approval_ledger))
+            .map(|root| LogPort::start(root, args.approval_ledger, args.mcp.checks()))
             .transpose()?;
         let mut methods: Vec<&str> = approval_port::METHODS.to_vec();
         if kernel.is_some() {
@@ -518,6 +526,7 @@ impl Composition {
                 if let Some(log) = self.log.as_mut() {
                     log.approved(&interrupt_id);
                 }
+                self.mcp.approved(&interrupt_id);
                 self.report(&ConversationReport::Approved { request });
             }
             ConversationCommand::McpProbe { request, name } => match self.host.as_mut() {
@@ -673,6 +682,7 @@ impl Composition {
         if let Some(log) = self.log.as_mut() {
             log.pump(&mut self.pair);
             for line in log.audit_lines() {
+                self.mcp.record(&line);
                 self.approvals.record(&line);
             }
         }

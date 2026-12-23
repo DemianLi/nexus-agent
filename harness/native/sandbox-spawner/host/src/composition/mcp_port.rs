@@ -21,6 +21,7 @@ use std::collections::{HashMap, VecDeque};
 
 use super::host_link::{HostEvent, HostLink, HostSendError};
 use super::mcp_approval::Approvals;
+use super::mcp_check::Check;
 use crate::host_protocol::{CallError, ErrorCode};
 use crate::json::Value;
 use crate::mcp::service::SERVICE;
@@ -49,7 +50,6 @@ enum Route {
 }
 
 struct Binding {
-    #[cfg_attr(not(test), expect(dead_code, reason = "尚無讀取端，#4261 的檢查會讀"))]
     server: String,
     /// 宿主那一次 `open` 的呼叫編號；`call` 要指到它。
     host_open: u64,
@@ -69,6 +69,8 @@ pub struct McpPort {
     next_binding: u64,
     out: VecDeque<Out>,
     approvals: Approvals,
+    /// 開著核准檢查才有。
+    check: Option<Check>,
 }
 
 /// payload 要是物件，而且只有 `allowed` 裡的欄位。
@@ -117,6 +119,28 @@ impl McpPort {
         McpPort {
             approvals,
             ..McpPort::default()
+        }
+    }
+
+    pub fn enable_check(&mut self) {
+        self.check = Some(Check::default());
+    }
+
+    pub fn checks(&self) -> bool {
+        self.check.is_some()
+    }
+
+    /// 人核准了中斷 `id`。
+    pub fn approved(&mut self, id: &[u8]) {
+        if let (Some(check), Ok(id)) = (self.check.as_mut(), std::str::from_utf8(id)) {
+            check.approved(id);
+        }
+    }
+
+    /// 會話日誌收到的一行稽核事件。
+    pub fn record(&mut self, line: &[u8]) {
+        if let Some(check) = self.check.as_mut() {
+            check.record(line);
         }
     }
 
@@ -214,12 +238,13 @@ impl McpPort {
         if !matches!(fields.get("callId"), None | Some(Value::String(_))) {
             return Some(Err(error(ErrorCode::BadPayload, "callId 要是字串")));
         }
-        let host_open = match self.bindings.get(&binding) {
+        let (host_open, server) = match self.bindings.get(&binding) {
             Some(Binding {
                 ready: true,
                 host_open,
+                server,
                 ..
-            }) => *host_open,
+            }) => (*host_open, server),
             _ => {
                 return Some(Err(error(
                     ErrorCode::BadPayload,
@@ -227,6 +252,17 @@ impl McpPort {
                 )))
             }
         };
+        if let Some(check) = self.check.as_mut() {
+            let call = fields.get("callId").and_then(Value::as_str);
+            if let Err(why) = check.admit(&self.approvals, server, method, params, call) {
+                say!("拒絕 mcp_call（{server:?}）：{why}");
+                // 不能用 `bad_payload`、`unavailable`：葉子收到那兩種會重送。
+                return Some(Err(error(
+                    ErrorCode::ServiceError,
+                    format!("組合行程拒絕這次 MCP 呼叫：{why}。核准設定照 serve 啟動時的值判，改過 `approval` 要重啟才生效"),
+                )));
+            }
+        }
         let host_id = match link.call(
             SERVICE,
             "call",
@@ -351,6 +387,8 @@ impl McpPort {
         *self = McpPort {
             next_binding: self.next_binding,
             approvals: std::mem::take(&mut self.approvals),
+            // 回條與 asked 屬於剛斷的那個葉子；檢查照開。
+            check: self.check.is_some().then(Check::default),
             ..McpPort::default()
         };
     }

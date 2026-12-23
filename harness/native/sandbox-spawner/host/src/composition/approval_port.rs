@@ -34,7 +34,7 @@ pub const METHOD_JUDGE: &str = "approval_judge";
 pub const METHODS: [&str; 2] = [METHOD_GATES, METHOD_JUDGE];
 
 const MAX_CHAINS: usize = 32;
-const MAX_PENDING: usize = 256;
+pub(super) const MAX_PENDING: usize = 256;
 const UNGATED_TOOL: &str = "request_sandbox_escalation";
 
 struct Judged {

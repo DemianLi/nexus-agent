@@ -21,6 +21,8 @@ use rig::{me, Leaf, Rig, GUARD};
 use serde_json::json;
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 const TOKEN: &[u8] = b"0123456789abcdef0123456789abcdef";
@@ -96,8 +98,13 @@ struct World {
 }
 
 fn world(tag: &str) -> World {
+    world_with(tag, |_, _| {})
+}
+
+fn world_with(tag: &str, configure: impl FnOnce(&Path, &mut Command)) -> World {
     let mut rig = Rig::launch("ncmcp", tag, "front.sock", |dir, command| {
         command.arg("--host-socket").arg(dir.join("host.sock"));
+        configure(dir, command);
     });
 
     let listener = UnixListener::bind(rig.dir.join("host.sock")).unwrap();
@@ -592,4 +599,453 @@ fn the_thirty_third_binding_is_refused_as_busy_the_thirty_second_is_let_through(
     let id = world.leaf_call("mcp_open", json!({ "name": "one-too-many" }));
     let (_, outcome) = world.leaf_result(id);
     assert_eq!(outcome.expect_err("太多綁定").code, ErrorCode::Busy);
+}
+
+// ── MCP 呼叫的核准檢查（#4261）──
+// 開檢查＝有 `--session-log-root`。拒絕類用哨兵斷言「宿主沒收到」：該拒的呼叫後面緊跟一個一定放行的
+// `resources/list`，宿主收到的下一框要是哨兵。
+
+/// server `docs`：整台要問，只有原名 `search` 免問。server `free`：整台放行。
+const APPROVAL: &str = r#"{"docs":{"exempt":["search"]},"free":{"default":"allow"}}"#;
+const LOG_HEADER: &str = "{\"type\":\"session\",\"version\":57,\"id\":\"t\",\"createdAt\":1}\n";
+const WRITE: &str = "mcp__docs__write";
+/// 放在參數裡的記號：拒絕的訊息與 stderr 都不該出現它。
+const SECRET: &str = "do-not-echo-7f3a";
+
+struct Guarded {
+    world: World,
+    binding: u64,
+    host_open: u64,
+    log: Value,
+    seq: u64,
+    request: u32,
+    refusals: usize,
+}
+
+fn approval_file(dir: &Path, text: &str) -> std::path::PathBuf {
+    let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
+    let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    let path = dir.join(format!("mcp-approval-{hex}.json"));
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+fn guarded(tag: &str) -> Guarded {
+    guarded_on(tag, "docs", Some(APPROVAL))
+}
+
+fn guarded_on(tag: &str, server: &str, approval: Option<&str>) -> Guarded {
+    let mut world = world_with(tag, |dir, command| {
+        command.arg("--session-log-root").arg(dir.join("logs"));
+        if let Some(text) = approval {
+            command.arg("--mcp-approval").arg(approval_file(dir, text));
+        }
+    });
+    let (binding, host_open) = world.open_binding(server);
+    let mut guarded = Guarded {
+        world,
+        binding,
+        host_open,
+        log: Value::Null,
+        seq: 0,
+        request: 0,
+        refusals: 0,
+    };
+    guarded.open_log("t");
+    guarded
+}
+
+/// `tools/call` 的 `params` 文字。`arguments` 照原文放進去。
+fn params(name: &str, arguments: &str) -> String {
+    format!("{{\"name\":\"{name}\",\"arguments\":{arguments}}}")
+}
+
+fn write_params() -> String {
+    params("write", &format!("{{\"item\":\"{SECRET}\"}}"))
+}
+
+impl Guarded {
+    fn open_log(&mut self, name: &str) {
+        let header = LOG_HEADER.replace("\"t\"", &format!("\"{name}\""));
+        let id = self.world.leaf_call(
+            "log_open",
+            json!({
+                "root": self.world.rig.dir.join("logs"), "id": name, "project": "p",
+                "directory": name, "log": "session.v57.jsonl",
+                "tombstone": format!("{name}.header.json"), "header": header
+            }),
+        );
+        let (_, outcome) = self.world.leaf_result(id);
+        self.log = outcome.expect("log_open")["log"].clone();
+        self.seq = 0;
+    }
+
+    fn line(&mut self, kind: &str, data: Value) -> String {
+        let line = json!({
+            "type": kind, "seq": self.seq, "time": 1, "data": data, "ignorable": true
+        });
+        self.seq += 1;
+        format!("{line}\n")
+    }
+
+    fn append(&mut self, text: &str, more: bool) {
+        let id = self.world.leaf_call(
+            "log_append",
+            json!({ "log": self.log, "lines": text, "more": more }),
+        );
+        let (_, outcome) = self.world.leaf_result(id);
+        outcome.expect("log_append");
+    }
+
+    fn asked(&mut self, id: &str, tool: &str, call: Option<&str>) {
+        let mut data = json!({ "id": id, "toolName": tool });
+        if let Some(call) = call {
+            data["callId"] = json!(call);
+        }
+        let line = self.line("approval/asked", data);
+        self.append(&line, false);
+    }
+
+    fn approve(&mut self, interrupt: &str) {
+        self.request += 1;
+        let request = self.request;
+        self.world.rig.command(&ConversationCommand::Approve {
+            request,
+            interrupt_id: interrupt.as_bytes().to_vec(),
+        });
+        assert_eq!(
+            self.world.rig.next_but_heartbeats(),
+            ConversationReport::Approved { request }
+        );
+    }
+
+    /// 人核准了一次 `mcp__docs__write`。
+    fn approved(&mut self, interrupt: &str, call: &str) {
+        self.asked(interrupt, WRITE, Some(call));
+        self.approve(interrupt);
+    }
+
+    fn send(&mut self, call: Option<&str>, method: &str, params: &str) -> u64 {
+        let mut payload = json!({ "binding": self.binding, "method": method, "params": params });
+        if let Some(call) = call {
+            payload["callId"] = json!(call);
+        }
+        self.world.leaf_call("mcp_call", payload)
+    }
+
+    /// 宿主收到這一次呼叫（原文不動），回結果，葉子收到。
+    fn arrives(&mut self, id: u64, method: &str, params: &str) {
+        let (host_id, payload) = self.world.host.expect_call("call");
+        assert_eq!(
+            payload,
+            json!({ "open": self.host_open, "method": method, "params": params })
+        );
+        self.world
+            .host
+            .result(host_id, Ok(json!({ "chunks": 0, "bytes": 0 })));
+        let (_, outcome) = self.world.leaf_result(id);
+        outcome.expect("放行的呼叫要成功");
+    }
+
+    fn passes(&mut self, call: Option<&str>, params: &str) {
+        let id = self.send(call, "tools/call", params);
+        self.arrives(id, "tools/call", params);
+    }
+
+    fn refused(&mut self, call: Option<&str>, params: &str) -> String {
+        let id = self.send(call, "tools/call", params);
+        let sentinel = self.send(None, "resources/list", "{\"sentinel\":true}");
+        let (host_id, payload) = self.world.host.expect_call("call");
+        assert_eq!(
+            payload["method"], "resources/list",
+            "宿主收到了該拒的呼叫：{params}"
+        );
+        let (_, outcome) = self.world.leaf_result(id);
+        let error = outcome.expect_err("要被拒");
+        // 不能是 `bad_payload`／`unavailable`：宿主池收到那兩種會重送。
+        assert_eq!(error.code, ErrorCode::ServiceError, "{}", error.message);
+        assert!(error.message.contains("重啟"), "{}", error.message);
+        assert!(!error.message.contains(SECRET), "{}", error.message);
+        self.world
+            .host
+            .result(host_id, Ok(json!({ "chunks": 0, "bytes": 0 })));
+        let (_, outcome) = self.world.leaf_result(sentinel);
+        outcome.expect("哨兵要成功");
+        self.refusals += 1;
+        let until = Instant::now() + GUARD;
+        while self
+            .world
+            .rig
+            .stderr_text()
+            .matches("拒絕 mcp_call")
+            .count()
+            < self.refusals
+        {
+            assert!(Instant::now() < until, "{}", self.world.rig.stderr_text());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let stderr = self.world.rig.stderr_text();
+        assert_eq!(stderr.matches("拒絕 mcp_call").count(), self.refusals);
+        assert!(!stderr.contains(SECRET), "{stderr}");
+        error.message
+    }
+}
+
+#[test]
+fn an_asking_tool_nobody_approved_never_reaches_the_host() {
+    let mut g = guarded("ck-none");
+    g.refused(Some("c1"), &write_params());
+    g.asked("i1", WRITE, Some("c1"));
+    g.refused(Some("c1"), &write_params());
+}
+
+#[test]
+fn an_approval_for_one_tool_does_not_let_another_through() {
+    let mut g = guarded("ck-other");
+    g.approved("i1", "c1");
+    g.refused(Some("c1"), &params("delete", "{}"));
+}
+
+#[test]
+fn a_leaf_that_hands_in_empty_rules_and_gets_run_is_still_refused() {
+    let mut g = guarded("ck-empty");
+    let gates = g
+        .world
+        .leaf_call("approval_gates", json!({ "chain": 1, "gates": [] }));
+    g.world.leaf_result(gates).1.expect("收下空規則");
+    let judge = g.world.leaf_call(
+        "approval_judge",
+        json!({
+            "chain": 1, "name": WRITE, "owner": "mcp", "channel": "human",
+            "humanUnavailable": false, "policy": "ask", "callId": "c1", "recheck": false
+        }),
+    );
+    let answer = g.world.leaf_result(judge).1.expect("判得出來");
+    assert_eq!(answer["kind"], "run");
+    g.refused(Some("c1"), &write_params());
+}
+
+#[test]
+fn every_way_of_not_matching_the_approval_is_refused() {
+    let mut g = guarded("ck-match");
+    // 有回條、沒收到 asked。
+    g.approve("lonely");
+    g.refused(Some("c1"), &write_params());
+    // 回條的 id 沒有對應的 asked，另一個 id 的 asked 相符。
+    g.asked("unapproved", WRITE, Some("c1"));
+    g.refused(Some("c1"), &write_params());
+    // 只有葉子寫的 `approval/decided`，沒有回條。
+    let line = g.line(
+        "approval/decided",
+        json!({ "id": "unapproved", "outcome": "allowed-once" }),
+    );
+    g.append(&line, false);
+    g.refused(Some("c1"), &write_params());
+    // callId：沒帶、不同；asked 沒有 callId。
+    g.approved("i2", "c2");
+    let why = g.refused(None, &write_params());
+    assert!(why.contains("識別碼沒送到"), "{why}");
+    g.refused(Some("c3"), &write_params());
+    g.asked("i4", WRITE, None);
+    g.approve("i4");
+    g.refused(Some("c4"), &write_params());
+    g.refused(None, &write_params());
+}
+
+#[test]
+fn an_approval_that_lands_after_the_call_only_helps_the_next_one() {
+    let mut g = guarded("ck-late");
+    g.asked("i1", WRITE, Some("c1"));
+    g.refused(Some("c1"), &write_params());
+    g.approve("i1");
+    g.passes(Some("c1"), &write_params());
+}
+
+#[test]
+fn an_allowed_server_an_exempt_tool_and_resources_are_not_checked() {
+    let mut g = guarded("ck-exempt");
+    g.passes(None, &params("search", "{}"));
+    for method in [
+        "resources/list",
+        "resources/templates/list",
+        "resources/read",
+    ] {
+        let id = g.send(None, method, "{}");
+        g.arrives(id, method, "{}");
+    }
+    let mut free = guarded_on("ck-allow", "free", Some(APPROVAL));
+    free.passes(None, &write_params());
+}
+
+#[test]
+fn an_approved_call_goes_through_and_so_do_its_follow_ups() {
+    let mut g = guarded("ck-pass");
+    g.approved("i1", "c1");
+    let first = write_params();
+    g.passes(Some("c1"), &first);
+    let follow_up = format!(
+        "{{\"name\":\"write\",\"arguments\":{{\"item\":\"{SECRET}\"}},\"inputResponses\":{{}},\"requestState\":\"s1\"}}"
+    );
+    g.passes(Some("c1"), &follow_up);
+    g.passes(Some("c1"), &first);
+    g.passes(Some("c1"), &first);
+}
+
+#[test]
+fn a_receipt_that_arrives_before_its_asked_line_still_counts() {
+    let mut g = guarded("ck-early");
+    g.approve("i1");
+    let line = g.line(
+        "approval/asked",
+        json!({ "id": "i1", "toolName": WRITE, "callId": "c1" }),
+    );
+    let (head, tail) = line.split_at(line.len() / 2);
+    g.append(head, true);
+    g.append(tail, false);
+    g.passes(Some("c1"), &write_params());
+}
+
+#[test]
+fn an_approval_binds_the_tool_and_arguments_it_was_first_used_with() {
+    let mut g = guarded("ck-bind");
+    g.approved("i1", "c1");
+    g.passes(Some("c1"), &write_params());
+    g.refused(Some("c1"), &params("write", "{\"item\":\"other\"}"));
+    g.refused(
+        Some("c1"),
+        &params("delete", &format!("{{\"item\":\"{SECRET}\"}}")),
+    );
+    // 同一個 `id` 再核准一次，不會多出一顆沒綁的。
+    g.approve("i1");
+    g.refused(Some("c1"), &params("write", "{\"item\":\"other\"}"));
+    // 同一個 callId 重新問過人，新的那顆綁新參數。
+    g.approved("i2", "c1");
+    g.passes(Some("c1"), &params("write", "{\"item\":\"other\"}"));
+}
+
+#[test]
+fn arguments_that_only_a_float_would_call_equal_are_a_change() {
+    for (tag, first, second) in [
+        ("ck-int", "18446744073709551616", "18446744073709551617"),
+        ("ck-float", "0.1", "0.1000000000000000000001"),
+    ] {
+        let mut g = guarded(tag);
+        g.approved("i1", "c1");
+        g.passes(Some("c1"), &params("write", &format!("{{\"n\":{first}}}")));
+        g.refused(Some("c1"), &params("write", &format!("{{\"n\":{second}}}")));
+    }
+}
+
+#[test]
+fn params_it_cannot_read_one_way_are_refused_even_with_an_approval() {
+    let mut g = guarded("ck-params");
+    g.approved("i1", "c1");
+    for bad in [
+        "not json",
+        "[]",
+        "{\"arguments\":{}}",
+        "{\"name\":5}",
+        "{\"name\":\"search\",\"name\":\"write\"}",
+        "{\"name\":\"write\",\"name\":\"search\"}",
+        "{\"name\":\"write\",\"\\u006eame\":\"search\"}",
+        "{\"name\":\"search\",\"arguments\":{\"a\":[{\"k\":1,\"k\":2}]}}",
+    ] {
+        g.refused(Some("c1"), bad);
+    }
+}
+
+#[test]
+fn two_asked_lines_that_disagree_void_the_approval() {
+    for (tag, before) in [("ck-clash-before", true), ("ck-clash-after", false)] {
+        let mut g = guarded(tag);
+        g.asked("i1", WRITE, Some("c1"));
+        if before {
+            g.asked("i1", WRITE, Some("c2"));
+        }
+        g.approve("i1");
+        if !before {
+            g.asked("i1", "mcp__docs__delete", Some("c1"));
+        }
+        g.refused(Some("c1"), &write_params());
+        g.refused(Some("c2"), &write_params());
+    }
+}
+
+#[test]
+fn an_asked_line_that_disagrees_after_use_voids_the_approval_for_good() {
+    let mut g = guarded("ck-clash-used");
+    g.approved("i1", "c1");
+    g.passes(Some("c1"), &write_params());
+    g.asked("i1", WRITE, Some("c2"));
+    g.refused(Some("c1"), &write_params());
+    g.asked("i1", WRITE, Some("c1"));
+    g.refused(Some("c1"), &write_params());
+}
+
+#[test]
+fn a_method_it_does_not_know_is_not_forwarded() {
+    let mut g = guarded("ck-method");
+    let id = g.send(Some("c1"), "tools/call ", &write_params());
+    let (_, outcome) = g.world.leaf_result(id);
+    assert_eq!(outcome.expect_err("要被拒").code, ErrorCode::ServiceError);
+}
+
+#[test]
+fn a_server_the_file_does_not_name_asks() {
+    let mut unnamed = guarded_on("ck-unnamed", "other", Some(APPROVAL));
+    unnamed.refused(Some("c1"), &params("search", "{}"));
+}
+
+/// CLI 與 macOS 原生 serve 寫會話日誌但啟動時沒帶 `--mcp-approval`：不檢查。
+#[test]
+fn without_an_approval_file_nothing_is_checked() {
+    let mut g = guarded_on("ck-nofile", "docs", None);
+    g.passes(Some("c1"), &write_params());
+}
+
+#[test]
+fn a_new_leaf_starts_with_no_receipts() {
+    let mut g = guarded("ck-newleaf");
+    g.approved("i1", "c1");
+    g.world
+        .leaf
+        .stream
+        .shutdown(std::net::Shutdown::Both)
+        .unwrap();
+    g.world
+        .rig
+        .command(&ConversationCommand::Leaf { pid: me() });
+    let mut leaf = Leaf::join_with(&g.world.rig, rig::Accept::SameVersionOrRetryLater);
+    leaf.send(&PairMessage::Register {
+        tools: vec!["tool".into()],
+        hooks: Vec::new(),
+    });
+    assert_eq!(g.world.rig.next_but_heartbeats(), ConversationReport::Ready);
+    g.world.leaf = leaf;
+    // 舊葉子那個綁定的 `open` 先在宿主那邊被取消。
+    assert!(matches!(
+        g.world.host.read(),
+        Some(ClientMessage::Cancel { .. })
+    ));
+    (g.binding, g.host_open) = g.world.open_binding("docs");
+    g.open_log("t2");
+    g.asked("i1", WRITE, Some("c1"));
+    g.refused(Some("c1"), &write_params());
+}
+
+#[test]
+fn without_a_session_log_nothing_is_checked() {
+    let mut world = world_with("ck-off", |dir, command| {
+        command
+            .arg("--mcp-approval")
+            .arg(approval_file(dir, APPROVAL));
+    });
+    let (binding, host_open) = world.open_binding("docs");
+    let id = world.leaf_call(
+        "mcp_call",
+        json!({ "binding": binding, "method": "tools/call", "params": write_params() }),
+    );
+    let (_, payload) = world.host.expect_call("call");
+    assert_eq!(payload["open"], host_open);
+    assert!(id > 0);
 }
