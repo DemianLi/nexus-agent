@@ -208,3 +208,64 @@ describe('子代理叫宣告要問的 MCP 工具', () => {
     }
   }, 60_000);
 });
+
+describe('接回前先把日誌寫出去', () => {
+  it.each(['寫完才接回', '寫不出去照樣接回'] as const)(
+    '%s',
+    async (scenario) => {
+      const crm = await crmRow();
+      const built = await createNexusAgent({
+        model: new ScriptedChatModel({
+          turns: [
+            { content: '登記。', toolCalls: [{ name: RECORD, args: { item: '螺絲' } }] },
+            { content: '收工。' },
+          ],
+        }),
+        checkpointer: new MemorySaver(),
+        plugins: [crm.row],
+      });
+      const warnings: string[] = [];
+      const pump = new ThreadPump(
+        built.agent,
+        'flush-before-resume',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (message) => warnings.push(message),
+      );
+      const detach = built.attachSession(pump.sessions);
+      let flushed = 0;
+      let release = (): void => undefined;
+      pump.setFlushBeforeResume(() => {
+        flushed += 1;
+        return new Promise<void>((resolve, reject) => {
+          release = scenario === '寫完才接回' ? resolve : () => reject(new Error('磁碟滿了'));
+        });
+      });
+      await pump.submit({ kind: 'message', text: '登記' });
+      await poll(() => pump.awaitingInput);
+      await pump.whenIdle();
+      expect(flushed).toBe(0);
+
+      const resumed = pump.submit({
+        kind: 'resume',
+        interruptId: pump.pendings[0]!.interruptId,
+        response: { decisions: [{ type: 'approve' }] },
+      });
+      await poll(() => flushed === 1);
+      // 落盤沒回來：工具還沒被呼叫。
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(crm.calls()).toEqual([]);
+      release();
+      await resumed;
+      await pump.whenIdle();
+      expect(crm.calls()).toEqual(['record_order']);
+      expect(warnings.filter((message) => message.includes('磁碟滿了'))).toHaveLength(
+        scenario === '寫不出去照樣接回' ? 1 : 0,
+      );
+      detach();
+    },
+    60_000,
+  );
+});

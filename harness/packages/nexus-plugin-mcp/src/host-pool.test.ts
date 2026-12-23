@@ -298,6 +298,22 @@ describe('宿主連線斷了又連上', () => {
     expect(host.calls.filter((c) => c.method === 'call')).toHaveLength(1);
   });
 
+  it('組合行程拒絕（service_error）：不重送，原因原樣傳上去', async () => {
+    const host = fakeHost({
+      onCall: (call) => {
+        call.reject(
+          new HostError('service_error', '組合行程拒絕這次 MCP 呼叫：沒有對得上的人工核准'),
+        );
+        return undefined;
+      },
+    });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
+    await expect(client.callTool({ name: 'pay', arguments: {} })).rejects.toThrow(
+      '沒有對得上的人工核准',
+    );
+    expect(host.calls.filter((c) => c.method === 'call')).toHaveLength(1);
+  });
+
   it('空窗裡的呼叫等重新 open 的綁定，用新的編號送', async () => {
     const host = fakeHost({ onCall: (call) => answer(call, { ok: true }) });
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
