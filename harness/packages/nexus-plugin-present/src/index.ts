@@ -74,7 +74,8 @@
  *    而讀端（`harness/apps/harness` 的 `deliverable-files.ts`）只對工作區磁碟做 `realpath`；組裝點包的會話歷史與工具
  *    結果暫存兩條路由、plugin 用 `backend.mount()` 掛的路由，檢查端看得到、讀端永遠讀不到，於是 `present`
  *    記下一筆沒人下載得了的交付。**退到什麼**：路徑落在這些路由的前綴底下就拒，回話叫模型先 `write_file`
- *    到工作區再交付（{@link presentOffWorkspaceMessage}，沒有 dsh 對應，句型接 `Cannot present <path>: …`）。
+ *    到工作區再交付（{@link presentOffWorkspaceMessage}，沒有 dsh 對應，句型接 `Cannot present <path>: …`）；
+ *    其中唯讀共用區（把手的 `sharedWorkspacePrefix()`）底下的改叫模型 `copy_file`（{@link presentSharedMessage}）。
  *    不帶 `FS_NOT_FOUND`：檔案是在的，只是不在磁碟那一側，帶那個碼會讓讀它的人以為是「不存在」。
  *    前綴由兩處合併而來，**#1469 起都在 fs 把手的 `offWorkspacePrefixes()` 裡**（fold 填 backend 的同一處併進去）：組裝點明著交的
  *    （折後的 backend 是巢狀的，裡面兩層的前綴在 private 欄位裡讀不到）與 plugin 用 `backend.mount()` 掛的路由。
@@ -174,7 +175,7 @@ export function presentNotFileMessage(path: string): string {
 }
 
 /**
- * 路徑落在不在工作區磁碟上的路由時回的話。**沒有 dsh 對應**，見檔頭偏離 6。
+ * 路徑落在不在工作區磁碟上的路由時回的話（共用區除外，見 {@link presentSharedMessage}）。**沒有 dsh 對應**，見檔頭偏離 6。
  *
  * 句型照上一句（`Cannot present <path>: …`），後半告訴模型下一步：交付的檔要在工作區裡，先 `write_file` 寫過去。
  * @param path - 模型給的路徑，原樣。
@@ -182,6 +183,16 @@ export function presentNotFileMessage(path: string): string {
  */
 export function presentOffWorkspaceMessage(path: string): string {
   return `Cannot present ${path}: it is not on the workspace disk. Write the file into the workspace with write_file, then present that path.`;
+}
+
+/**
+ * 路徑落在唯讀共用區時回的話。
+ * @param path - 模型給的路徑，原樣。
+ * @param copySource - 給 `copy_file` 用的來源：`virtualPathOf` 換出的絕對路徑。
+ * @returns 模型看到的那一句。
+ */
+export function presentSharedMessage(path: string, copySource: string): string {
+  return `Cannot present ${path}: it is in the read-only shared area. Copy ${copySource} into your workspace with copy_file, then present the copy.`;
 }
 
 /**
@@ -346,11 +357,18 @@ export function createPresentDelivery(maxFiles: number, lookups: PresentLookups)
         return refusal(PRESENT_NO_WORKSPACE_MESSAGE);
       }
       const offWorkspace = handle.offWorkspacePrefixes();
+      const shared = handle.sharedWorkspacePrefix();
+      const sharedPrefixes = shared === undefined ? [] : [shared];
       const files: PresentedFile[] = [];
       for (const file of requested) {
         if (file.path.trim().length === 0) return refusal(PRESENT_EMPTY_PATH_MESSAGE);
-        if (isUnderAnyPrefix(virtualPathOf(file.path), offWorkspace)) {
-          return refusal(presentOffWorkspaceMessage(file.path));
+        const target = virtualPathOf(file.path);
+        if (isUnderAnyPrefix(target, offWorkspace)) {
+          return refusal(
+            isUnderAnyPrefix(target, sharedPrefixes)
+              ? presentSharedMessage(file.path, target)
+              : presentOffWorkspaceMessage(file.path),
+          );
         }
         const kind = await inspect(backend, file.path);
         if (kind === 'missing') return refusal(presentNotFoundMessage(file.path), NOT_FOUND);
@@ -394,7 +412,7 @@ export type PresentFsHandle = Pick<FsLookupService, 'forCall'>;
 
 const tools = defineHandle<PresentToolsHandle>()('tools', '^2.0.0');
 const sessionLookup = defineHandle<PresentSessionHandle>()('sessionLookup', '^1.0.0');
-const fs = defineHandle<PresentFsHandle>()('fs', '^2.0.0');
+const fs = defineHandle<PresentFsHandle>()('fs', '^2.1.0');
 
 /** 這個插件的設定（manifest 的 `config`）：見 {@link presentConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
 export const Config = presentConfigSchema;
