@@ -1095,7 +1095,6 @@ function wireTime(timestamp: unknown): number | undefined {
     : undefined;
 }
 
-/** 有時刻才帶那一格：沒有時刻不留一個值是 `undefined` 的鍵。 */
 function timeField<K extends 'startedAt' | 'reopenedAt' | 'settledAt' | 'approvedAt'>(
   key: K,
   time: number | undefined,
@@ -2257,7 +2256,7 @@ function reduceTool(
     };
     // **同一個 `tool_call_id` 會來第二次**：人回答了中斷之後圖從 tools 節點重跑，基座
     // 再發一顆 `tool-started`（實測）。無條件 append 的話，畫面上同一顆呼叫長出兩個條目
-    // ——而 `id` 是一樣的，所以連「哪一個是真的」都分不出來。第二次是**同一次呼叫的續行**，
+    // ——而 `id` 是一樣的，所以連「哪一個是真的」都分不出來。第二次是**同一次呼叫的續行**，或落定之後供應商重用了編號（記在 `reopenedAt`）；兩種都
     // 更新那一格；`error` 要一起清掉，不然中斷那段留下的字會跟著新狀態一起顯示。`text`、`meta` 同理。
     // 時刻：`startedAt` 留第一顆的，`settledAt` 拿掉——卡又在跑了（見 {@link ToolEntry.startedAt}）。
     if (state.entries.some((existing) => existing.id === id)) {

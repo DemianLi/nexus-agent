@@ -742,7 +742,6 @@ describe('單獨停止', () => {
     expect(hint().textContent).toBe(HINT);
   });
 
-  /** 背景子代理 `bg-1` 的 `w` 那張卡，照真的折疊器走。 */
   const folded = (...steps: readonly (readonly ['started' | 'finished', number])[]) =>
     reduceAll(
       emptyConversation(),

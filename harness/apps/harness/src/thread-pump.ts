@@ -4007,7 +4007,6 @@ export class ThreadPump {
     return card === undefined ? [] : cardNamespace(card.address);
   }
 
-  /** 由 pump 自己收一張卡：合成一顆 `tool-finished`，掛在開卡時那個 namespace 上。 */
   #closeCard(
     callId: string,
     verdict: ToolVerdict,
