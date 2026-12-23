@@ -2,7 +2,13 @@ import { tool } from '@langchain/core/tools';
 import { interrupt, MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry } from '@nexus/core';
 import { zodTool } from '@nexus/tools';
-import { APPROVAL_INTERRUPT_KIND, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH } from '@nexus/core';
+import {
+  APPROVAL_INTERRUPT_KIND,
+  TOOL_ABORTED,
+  TOOL_ABORTED_BEFORE_DISPATCH,
+  TOOL_ABORTED_BEFORE_DISPATCH_TEXT,
+  TOOL_ABORTED_TEXT,
+} from '@nexus/core';
 import {
   emptyConversation,
   reduceAll,
@@ -203,10 +209,7 @@ async function open(options: {
     ...(options.background === true && { backgroundSubagents: {} }),
   });
   const pump = new ThreadPump(built.agent, 'card-resend');
-  const detach =
-    options.detached === true
-      ? Object.assign(() => undefined, {})
-      : built.attachSession(pump.sessions);
+  const detach = built.attachSession(pump.sessions);
   const lines: AbortController[] = [];
   const draining: Promise<void>[] = [];
   const connect = () => {
@@ -1070,7 +1073,10 @@ describe('開線時補送子代理還開著的工具卡', () => {
       TOOL_ABORTED,
       TOOL_ABORTED_BEFORE_DISPATCH,
     ]);
-    expect(card('call-a').error).not.toBe(card('r1').error);
+    expect([card('call-a').error, card('r1').error]).toEqual([
+      TOOL_ABORTED_TEXT,
+      TOOL_ABORTED_BEFORE_DISPATCH_TEXT,
+    ]);
   }, 20000);
 
   it('背景同一輪兩張卡都沒有結果：兩張都收成失敗、都不補', async () => {
