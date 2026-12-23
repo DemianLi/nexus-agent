@@ -2221,7 +2221,7 @@ nexus-agent serve --process-model single
 - **組合行程對核准紀錄**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在 `--agent-loop native` 且會話日誌經組合行程寫時。葉子寫的 `approval/asked` 要有組合行程判過的紀錄、`approval/decided` 要對得上開著的詢問，對不上時組合行程的 stderr 記一行 `核准對不上：…`，那一行照樣寫進日誌、工具照原樣收。葉子重起後補寫的、函式閘門那條鏈問的、分叉出來的日誌抄來的也會被記到。
 - **沒核准的 `allowed-once` 寫不進日誌**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在上一條的對帳開著時。`approval/decided` 的結局是 `allowed-once` 時，組合行程要收過那一顆的核准（見下面〈人的核准另送組合行程〉），而且還沒被同一個 `id` 的任何一顆 `approval/decided` 用掉。不符的整批不寫；那一批不是以換行結尾、裡面的 `approval/decided` 解不開、`allowed-once` 沒有字串的 `id` 時也一樣。組合行程的 stderr 記一行 `拒收一批日誌：…`、回 `approval_refused`，那份日誌的寫入器從此停用，之後的寫入與排空都回錯（讀照舊）。分叉出來的日誌第一批抄來的核准，由組合行程讀來源日誌核對（同一個專案目錄下、同一個 `seq` 與 `id`）；抄來的裡有 `allowed-once` 而來源讀不到（含只有舊兩檔或舊版世代檔）時這次分叉失敗。第一批裡跟抄來的 `allowed-once` 同 `id` 的 `approval/asked`，`seq`、`toolName`、`callId` 也要和來源記的相同；不同、或這一批裡有 `approval/asked` 解不開時整批不寫。只比第一批：之後才寫的 `asked` 照上一條只記；組合行程也不要求抄來的 `decided` 一定配著 `asked`。
 - **值域外的政策事件寫不進日誌**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在上面〈組合行程對核准紀錄〉的對帳開著時。`sandbox/mode` 的 `mode`、`approval/policy` 的 `policy` 要在值域裡；這兩種的 `source` 只能缺席或是 `delegation`，帶 `delegation` 的 `approval/policy` 只能是 `never`；`permission/preset` 的 `preset` 要是非空字串（組名不對部署的組合表）。不符或那一行解不開的，照上一條整批不寫、停用那份日誌的寫入器。只擋「寫進日誌」：組合行程的判斷不讀日誌裡的這些值。
-- **人的核准另送組合行程**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在上面〈組合行程對核准紀錄〉的對帳開著時。回答是核准的 `input.respond`，前台先經監督行程告訴組合行程，拿到「記到了」的回條才轉給對話行程。拿不到（監督行程不在、那條 thread 的行程在這之間結束、它的組合行程正在收或還沒起好）回 `unknown_error`、回答沒有送出去，重送即可。沒開對帳（含 `--agent-loop langgraph` 與不成對）的前台不走這一步。拒絕與其他回答不經這一步。
+- **人的核准另送組合行程**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：組合模式且會話日誌經組合行程寫時，不看 `--agent-loop`。回答是核准的 `input.respond`，前台先經監督行程告訴組合行程，拿到「記到了」的回條才轉給對話行程。拿不到（監督行程不在、那條 thread 的行程在這之間結束、它的組合行程正在收或還沒起好）回 `unknown_error`、回答沒有送出去，重送即可。不成對與沒有會話日誌根的前台不走這一步。組合行程沒開對帳時收到了也回「記到了」，不留下。拒絕與其他回答不經這一步。
 - **前台的連線不走橋**：組合行程聽前台的 `--socket`，原樣轉到對話行程自己聽的 `--socket`。橋斷了，前台流量照通。
 - **橋斷了，對話行程自己結束**：組合行程在葉子斷線後不收同一個葉子重連，留著沒有路能恢復。
   - 還沒 `attach` 成功（沒綁，或 `handler.open` 還在跑）：立刻結束。
@@ -2688,6 +2688,7 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `embed-identities.json` | 嵌入方的身分對應表（對方帳號 → nexus 使用者） | **管理者寫**；`embed-login` 列了嵌入方就要有，serve 不建 |
 | `plugin-snapshot.json` | 已儲存與執行中的清單對照 | 每次啟動重寫，還原時不必在意 |
 | `host-plugins.json` | 宿主的插件清單（主機級，見〈宿主 `nexus-host`〉） | **harness 產生，不手改**；`per-thread` 啟動時照環境整份重寫；宿主重起才讀到 |
+| `mcp-approval-<雜湊>.json` | 組合行程讀的每台 MCP 核准設定 | **harness 產生，不手改**；`per-thread` 加組合模式、啟動器解得出會話日誌根時才有；設定不同就是另一個檔、舊的不自動清；還原時不必在意 |
 | `serve.lock` | 「一個 home 一個 serve」的鎖檔 | 備份可以帶，還原時不必 |
 
 備份檔裡有秘密。要用跟 home 一樣的權限保管（擁有者是跑 serve 的那個使用者、`0600`），不要放進別人讀得到的地方。

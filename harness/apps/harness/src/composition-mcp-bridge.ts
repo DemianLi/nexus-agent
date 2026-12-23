@@ -18,8 +18,10 @@
 
 import {
   HostCallError,
+  PAIR_MAX_FRAME,
   PairCallError,
   PairPeerGoneError,
+  PairProtocolError,
   PairSendError,
   type HostBridge,
   type Json,
@@ -80,6 +82,13 @@ function hostErrorOf(error: unknown): unknown {
     return new HostCallError(error.code, error.message);
   }
   return error;
+}
+
+function unsentForItsContent(error: unknown): boolean {
+  return (
+    (error instanceof PairSendError && error.reason === 'too_large') ||
+    error instanceof PairProtocolError
+  );
 }
 
 function openedOf(value: Json): { readonly binding: number; readonly ready: Json } {
@@ -176,16 +185,29 @@ export function createCompositionMcpLink(): CompositionMcpLink {
     }
     options.onId?.((nextId += 1));
     const client = await connected;
-    const { signal, onChunk } = options;
-    try {
-      return await client.call(
+    const { signal, onChunk, callId } = options;
+    const send = (extra: { readonly callId?: string }) =>
+      client.call(
         MCP_CALL_METHOD,
-        { binding, method: fields.method as Json, params: fields.params as Json },
+        {
+          binding,
+          method: fields.method as Json,
+          params: fields.params as Json,
+          ...extra,
+        },
         {
           ...(signal !== undefined && { signal }),
           ...(onChunk !== undefined && { onChunk: (piece: string) => onChunk(piece) }),
         },
       );
+    try {
+      if (typeof callId !== 'string' || callId.length > PAIR_MAX_FRAME) return await send({});
+      try {
+        return await send({ callId });
+      } catch (error: unknown) {
+        if (!unsentForItsContent(error)) throw error;
+        return await send({});
+      }
     } catch (error: unknown) {
       throw hostErrorOf(error);
     }

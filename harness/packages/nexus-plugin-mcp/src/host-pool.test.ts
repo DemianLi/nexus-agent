@@ -197,6 +197,17 @@ describe('HostMcpClient 的呼叫', () => {
     });
   });
 
+  it('callTool 的 callId 走呼叫選項，不進宿主的 call payload；沒給就不帶（#4261）', async () => {
+    const host = fakeHost({ onCall: (call) => answer(call, { content: [] }) });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
+    await client.callTool({ name: 'echo' }, { callId: 'call-1' });
+    await client.callTool({ name: 'echo' });
+    const [first, second] = host.calls.filter((item) => item.method === 'call');
+    expect(first?.options.callId).toBe('call-1');
+    expect(first?.payload).not.toHaveProperty('callId');
+    expect(second?.options).not.toHaveProperty('callId');
+  });
+
   it('resources 三個方法各走自己的 method', async () => {
     const host = fakeHost({ onCall: (call) => answer(call, { ok: call.payload.method }) });
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });

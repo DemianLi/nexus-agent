@@ -34,7 +34,12 @@ import {
   resolveHarnessHome,
 } from './harness-home.js';
 import { CREDENTIALS_FILE } from './credentials.js';
-import { hostMcpServers, type HostMcpServer } from './host-mcp-servers.js';
+import {
+  hostMcpApprovals,
+  hostMcpServers,
+  type HostMcpServer,
+  writeMcpApprovalFile,
+} from './host-mcp-servers.js';
 import { mcpStdioHost } from './mcp-sandbox.js';
 import {
   hostPluginRows,
@@ -70,7 +75,7 @@ export const PER_THREAD_ENTRIES = {
   conversation: 'conversation-process',
 } as const;
 
-/** 前台入口的第一個參數：回答是核准時先告訴組合行程（`front-wire.ts`）。{@link supervisorLaunch} 帶它的條件跟組合行程的 `--approval-ledger` 相同。 */
+/** 前台入口的第一個參數：回答是核准時先告訴組合行程（`front-wire.ts`）。{@link supervisorLaunch} 在組合行程有會話日誌根時帶它。 */
 export const RECORD_APPROVALS_ARG = '--record-approvals';
 
 /** 把 {@link RECORD_APPROVALS_ARG} 從前台的參數裡拿掉，剩下的是 serve 的旗標。 */
@@ -357,6 +362,8 @@ export interface SupervisorLaunchInput {
   readonly sessionLogRoot?: string;
   /** 帶 `--composition-arg --approval-ledger`；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。 */
   readonly approvalLedger?: boolean;
+  /** 每台 MCP 的核准設定檔（`writeMcpApprovalFile`；`--composition-arg --mcp-approval`）；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。 */
+  readonly mcpApprovalFile?: string;
   /** 對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
   readonly idleMs?: number;
   /** 傳給 `--capacity`：同時活著的對話行程數上限；省略是監督行程照記憶體算。 */
@@ -454,12 +461,15 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
         : each('--composition-arg', ['--tree', input.kernelTree.file])),
       ...(logRoot === undefined ? [] : each('--composition-arg', ['--session-log-root', logRoot])),
       ...(ledger ? each('--composition-arg', ['--approval-ledger']) : []),
+      ...(logRoot === undefined || input.mcpApprovalFile === undefined
+        ? []
+        : each('--composition-arg', ['--mcp-approval', input.mcpApprovalFile])),
       '--front',
       input.execPath,
       ...each('--front-arg', [
         ...input.execArgv,
         input.frontEntry,
-        ...(ledger ? [RECORD_APPROVALS_ARG] : []),
+        ...(logRoot === undefined ? [] : [RECORD_APPROVALS_ARG]),
         ...front,
       ]),
       '--conversation',
@@ -842,6 +852,9 @@ export function launchProcessModel(context: LaunchContext): false | CompositionL
     ...(composition !== undefined && { kernelTree }),
     ...(sessionLogRoot !== undefined && { sessionLogRoot }),
     ...(context.agentLoop === 'native' && { approvalLedger: true }),
+    ...(sessionLogRoot !== undefined && {
+      mcpApprovalFile: writeMcpApprovalFile(home, hostMcpApprovals(launchEntries(context))),
+    }),
     conversationWrite,
     ...(sharedWrite !== undefined && { sharedWrite }),
   });
