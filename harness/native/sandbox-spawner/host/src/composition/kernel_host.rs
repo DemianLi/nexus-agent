@@ -521,7 +521,6 @@ impl KernelHost {
                     self.cut(pair);
                 }
                 PortEvent::LeafLost => {
-                    // 候選等的葉子不在了；留著的話新葉子的 `tree` 一直回忙碌，也不再起算時限。
                     self.core.kernel().fail_commit("葉子斷線".to_string());
                     let ids = self.row_fibers();
                     let era = self.link.revoke(self.core.kernel(), &ids).era;

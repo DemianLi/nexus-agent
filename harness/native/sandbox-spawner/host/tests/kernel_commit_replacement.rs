@@ -33,6 +33,7 @@ struct Node {
     boom: bool,
     version: Option<String>,
     share: Option<String>,
+    early: bool,
 }
 
 fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
@@ -50,13 +51,17 @@ fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         boom: f.opt_bool("boom")?.unwrap_or(false),
         version: f.opt_str("version")?.map(str::to_string),
         share: f.opt_str("share")?.map(str::to_string),
+        early: f.opt_bool("early")?.unwrap_or(false),
     };
     f.finish()?;
     Ok(Box::new(node))
 }
 
 impl Plugin for Node {
-    fn apply(&mut self, _cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
+    fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
+        if let (true, Some(v), Some(share)) = (self.early, self.give, &self.share) {
+            cx.provide_shared(Counter(v), &Subject::parse(share).unwrap())?;
+        }
         Ok(Applied::Pending)
     }
 
@@ -75,7 +80,7 @@ impl Plugin for Node {
         if self.boom || (!self.relay && seen.is_some_and(|v| v < 0)) {
             return Err("讀到壞值或設定叫它失敗".into());
         }
-        if let Some(v) = self.give {
+        if let Some(v) = self.give.filter(|_| !self.early) {
             match (&self.version, &self.share) {
                 (Some(version), _) => cx.provide_versioned(Counter(v), version)?,
                 (None, Some(share)) => {
@@ -484,6 +489,44 @@ fn waiting_for_a_replacement_does_not_pick_the_other_of_two_providers() {
 }
 
 #[test]
+fn a_replacement_that_provides_before_it_is_active_is_still_waited_for() {
+    let shared = |give: i64| {
+        node(
+            "p",
+            Some("counter"),
+            None,
+            &format!(r#"{{"give":{give},"share":"tenant/a","early":true}}"#),
+        )
+    };
+    let team = |tag: i64| {
+        owned(
+            "g",
+            "tenant/a",
+            vec![
+                node("q", Some("counter"), None, r#"{"give":9}"#),
+                consumer(&format!(r#"{{"need":"counter","tag":{tag}}}"#)),
+            ],
+        )
+    };
+    let (mut k, mut now) = booted(&[shared(1), team(1)]);
+    k.commit(&Tree::new(vec![shared(2), team(2)])).unwrap();
+    settle(&mut k, &mut now);
+    let events = k.drain_events();
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, KernelEvent::Ambiguous { .. })),
+        "{events:?}"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, KernelEvent::CommitFailed { error, .. } if blames(error, "c"))),
+        "{events:?}"
+    );
+}
+
+#[test]
 fn a_replacement_the_candidate_cannot_bind_does_not_make_it_wait() {
     let other = |config: &str| {
         owned(
@@ -503,7 +546,6 @@ fn a_replacement_the_candidate_cannot_bind_does_not_make_it_wait() {
         )
     };
     let (mut k, mut now) = booted(&[other(r#"{"give":1}"#), team(1)]);
-    // 新的那一列宣告提供、實際不提供：等它的人永遠等不到。
     assert_eq!(commit(&mut k, &mut now, vec![other("{}"), team(2)]), Ok(()));
     assert_eq!(value_seen(2), 9);
 }
