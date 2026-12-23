@@ -12,6 +12,7 @@
  * @module
  */
 
+import { closeDownedProcess, FrontDownlinks } from './front-downlinks.js';
 import { FrontFeed } from './front-feed.js';
 import { FrontPluginBindings } from './front-plugins.js';
 import { FrontPluginFailures } from './front-plugin-failures.js';
@@ -34,7 +35,8 @@ async function main(): Promise<void> {
   const turnFailures = new FrontTurnFailures({ forwarder, warn });
   const pluginFailures = new FrontPluginFailures({ forwarder, warn });
   let stopAdmission: (() => Promise<void>) | undefined;
-  const supervisor = new SupervisorClient({
+  const downlinks = new FrontDownlinks({ socketOf: (threadId) => supervisor.socketOf(threadId) });
+  const supervisor: SupervisorClient = new SupervisorClient({
     input: process.stdin,
     output: frames,
     onUp: (threadId, socket) => {
@@ -48,7 +50,7 @@ async function main(): Promise<void> {
       plugins.down(threadId);
       turnFailures.down(threadId);
       pluginFailures.down(threadId, cause);
-      if (socket !== undefined) forwarder.forget(socket);
+      closeDownedProcess({ downlinks, forwarder }, socket, cause);
     },
     onStopAdmission: () => stopAdmission?.(),
     warn,
@@ -61,6 +63,7 @@ async function main(): Promise<void> {
       front: {
         supervisor,
         forwarder,
+        downlinks,
         feed,
         plugins,
         turnFailures,

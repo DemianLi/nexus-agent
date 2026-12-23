@@ -190,6 +190,9 @@ describe('背景子代理的狀態與輸入框（#869）', () => {
     expect(subagentSendError('unknown_error', '日誌壞了。')).toBe(
       '叫醒失敗：日誌壞了。可以再送一次。',
     );
+    expect(subagentSendError('thread_process_down', '對話行程沒起來')).toBe(
+      '叫醒失敗：對話行程沒起來。可以再送一次。',
+    );
   });
 });
 
