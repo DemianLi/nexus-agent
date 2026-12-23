@@ -4,8 +4,7 @@
 //! `approval/asked` 與 `approval/decided`。葉子交的閘門規則與 `approval_judge` 的結果不看。
 //!
 //! - 回條與還沒等到回條的 asked 各留 [`MAX_PENDING`] 顆。回條滿了依序丟：不是 MCP 工具的（前台對所有核准都送回條，
-//!   那些這裡永遠用不到）、用過的、最舊的。asked 滿了先丟不是 MCP 工具的與回絕過的，沒有才丟最舊的。
-//! - `decided` 只讓還沒配上回條的 asked 失效，不能當回條。
+//!   那些這裡永遠用不到）、用過的、最舊的。
 
 use std::collections::{BTreeSet, VecDeque};
 
@@ -158,7 +157,7 @@ impl Check {
             return Ok(());
         }
         let (name, arguments) = tool_call(params)
-            .ok_or("params 要有唯一的 name、物件的 arguments，不能帶不認得的鍵")?;
+            .ok_or("params 要有唯一的 name，arguments 有給要是物件，不能帶不認得的鍵")?;
         if settings.is_some_and(|server| server.exempt.contains(&name)) {
             return Ok(());
         }
