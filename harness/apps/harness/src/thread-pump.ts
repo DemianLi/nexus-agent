@@ -1972,7 +1972,6 @@ export class ThreadPump {
       : this.#schedule(() => this.#runOnce(input), false);
   }
 
-  /** 接回（`resume`）交給圖之前要等的落盤。沒接落盤就不叫。 */
   setFlushBeforeResume(flush: () => Promise<void>): void {
     this.#flushBeforeResume = flush;
   }
@@ -3187,7 +3186,6 @@ export class ThreadPump {
         }
       }
       // 回答交給圖之前先等日誌寫出去：組合行程拿 `approval/asked` 對核准，它要在接回後的 `mcp_call` 之前收到。
-      // 寫不出去只講一聲、照樣接回。
       if (input.kind === 'resume') {
         try {
           await this.#flushBeforeResume?.();

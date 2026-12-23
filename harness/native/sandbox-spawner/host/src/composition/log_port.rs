@@ -325,7 +325,6 @@ fn wait_after(arrived: Instant, written: Option<Instant>) -> Duration {
 }
 
 struct Ledger {
-    /// `native` 的對帳（拒收沒人核准的 `allowed-once`）；只為了交稽核行時沒有。
     gate: Option<Gate>,
     audit: Sender<(u64, Vec<u8>)>,
 }

@@ -220,7 +220,6 @@ describe.skipIf(SUPERVISOR === undefined)(
       240_000,
     );
 
-    // 組合行程照啟動時寫的核准檔判；葉子照新對話讀到的那一份判。兩份對不上就拒（#4261）。
     it.skipIf(COMPOSITION === undefined)(
       '組合模式開著（出貨）：啟動時要問、執行期改成放行而沒重啟，新 thread 的呼叫被拒，server 收不到',
       async () => {

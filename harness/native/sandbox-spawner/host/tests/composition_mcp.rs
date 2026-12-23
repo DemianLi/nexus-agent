@@ -601,15 +601,9 @@ fn the_thirty_third_binding_is_refused_as_busy_the_thirty_second_is_let_through(
     assert_eq!(outcome.expect_err("太多綁定").code, ErrorCode::Busy);
 }
 
-// ── MCP 呼叫的核准檢查（#4261）──
-// 開檢查＝有 `--session-log-root`。拒絕類用哨兵斷言「宿主沒收到」：該拒的呼叫後面緊跟一個一定放行的
-// `resources/list`，宿主收到的下一框要是哨兵。
-
-/// server `docs`：整台要問，只有原名 `search` 免問。server `free`：整台放行。
 const APPROVAL: &str = r#"{"docs":{"exempt":["search"]},"free":{"default":"allow"}}"#;
 const LOG_HEADER: &str = "{\"type\":\"session\",\"version\":57,\"id\":\"t\",\"createdAt\":1}\n";
 const WRITE: &str = "mcp__docs__write";
-/// 放在參數裡的記號：拒絕的訊息與 stderr 都不該出現它。
 const SECRET: &str = "do-not-echo-7f3a";
 
 struct Guarded {
@@ -655,7 +649,6 @@ fn guarded_on(tag: &str, server: &str, approval: Option<&str>) -> Guarded {
     guarded
 }
 
-/// `tools/call` 的 `params` 文字。`arguments` 照原文放進去。
 fn params(name: &str, arguments: &str) -> String {
     format!("{{\"name\":\"{name}\",\"arguments\":{arguments}}}")
 }
@@ -719,7 +712,6 @@ impl Guarded {
         );
     }
 
-    /// 人核准了一次 `mcp__docs__write`。
     fn approved(&mut self, interrupt: &str, call: &str) {
         self.asked(interrupt, WRITE, Some(call));
         self.approve(interrupt);
@@ -733,7 +725,6 @@ impl Guarded {
         self.world.leaf_call("mcp_call", payload)
     }
 
-    /// 宿主收到這一次呼叫（原文不動），回結果，葉子收到。
     fn arrives(&mut self, id: u64, method: &str, params: &str) {
         let (host_id, payload) = self.world.host.expect_call("call");
         assert_eq!(
@@ -762,7 +753,6 @@ impl Guarded {
         );
         let (_, outcome) = self.world.leaf_result(id);
         let error = outcome.expect_err("要被拒");
-        // 不能是 `bad_payload`／`unavailable`：宿主池收到那兩種會重送。
         assert_eq!(error.code, ErrorCode::ServiceError, "{}", error.message);
         assert!(error.message.contains("重啟"), "{}", error.message);
         assert!(!error.message.contains(SECRET), "{}", error.message);
@@ -828,20 +818,16 @@ fn a_leaf_that_hands_in_empty_rules_and_gets_run_is_still_refused() {
 #[test]
 fn every_way_of_not_matching_the_approval_is_refused() {
     let mut g = guarded("ck-match");
-    // 有回條、沒收到 asked。
     g.approve("lonely");
     g.refused(Some("c1"), &write_params());
-    // 回條的 id 沒有對應的 asked，另一個 id 的 asked 相符。
     g.asked("unapproved", WRITE, Some("c1"));
     g.refused(Some("c1"), &write_params());
-    // 只有葉子寫的 `approval/decided`，沒有回條。
     let line = g.line(
         "approval/decided",
         json!({ "id": "unapproved", "outcome": "allowed-once" }),
     );
     g.append(&line, false);
     g.refused(Some("c1"), &write_params());
-    // callId：沒帶、不同；asked 沒有 callId。
     g.approved("i2", "c2");
     let why = g.refused(None, &write_params());
     assert!(why.contains("識別碼沒送到"), "{why}");
@@ -915,10 +901,8 @@ fn an_approval_binds_the_tool_and_arguments_it_was_first_used_with() {
         Some("c1"),
         &params("delete", &format!("{{\"item\":\"{SECRET}\"}}")),
     );
-    // 同一個 `id` 再核准一次，不會多出一顆沒綁的。
     g.approve("i1");
     g.refused(Some("c1"), &params("write", "{\"item\":\"other\"}"));
-    // 同一個 callId 重新問過人，新的那顆綁新參數。
     g.approved("i2", "c1");
     g.passes(Some("c1"), &params("write", "{\"item\":\"other\"}"));
 }
@@ -1003,7 +987,6 @@ fn a_server_the_file_does_not_name_asks() {
     unnamed.refused(Some("c1"), &params("search", "{}"));
 }
 
-/// CLI 與 macOS 原生 serve 寫會話日誌但啟動時沒帶 `--mcp-approval`：不檢查。
 #[test]
 fn without_an_approval_file_nothing_is_checked() {
     let mut g = guarded_on("ck-nofile", "docs", None);
@@ -1029,7 +1012,6 @@ fn a_new_leaf_starts_with_no_receipts() {
     });
     assert_eq!(g.world.rig.next_but_heartbeats(), ConversationReport::Ready);
     g.world.leaf = leaf;
-    // 舊葉子那個綁定的 `open` 先在宿主那邊被取消。
     assert!(matches!(
         g.world.host.read(),
         Some(ClientMessage::Cancel { .. })
@@ -1057,7 +1039,6 @@ fn without_a_session_log_nothing_is_checked() {
     assert!(id > 0);
 }
 
-/// 宿主斷線後組合行程退避重連；收下那一條、答 `hello`。
 impl World {
     fn reconnect_host(&mut self) {
         self.host.stream.shutdown(std::net::Shutdown::Both).unwrap();
@@ -1098,7 +1079,6 @@ fn an_approved_call_still_goes_through_on_a_new_binding() {
     let mut g = guarded("ck-rebind");
     g.approved("i1", "c1");
     g.passes(Some("c1"), &write_params());
-    // 放掉再開。
     let id = g
         .world
         .leaf_call("mcp_release", json!({ "binding": g.binding }));
@@ -1110,7 +1090,6 @@ fn an_approved_call_still_goes_through_on_a_new_binding() {
     (g.binding, g.host_open) = g.world.open_binding("docs");
     g.passes(Some("c1"), &write_params());
     g.refused(Some("c1"), &params("write", "{}"));
-    // 宿主斷線、重連、重新開。
     g.world.reconnect_host();
     (g.binding, g.host_open) = g.world.open_binding("docs");
     g.refusals = g.world.rig.stderr_text().matches("拒絕 mcp_call").count();

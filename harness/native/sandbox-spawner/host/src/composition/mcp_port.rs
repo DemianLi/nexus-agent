@@ -69,7 +69,6 @@ pub struct McpPort {
     next_binding: u64,
     out: VecDeque<Out>,
     approvals: Approvals,
-    /// 開著核准檢查才有。
     check: Option<Check>,
 }
 
@@ -130,15 +129,13 @@ impl McpPort {
         self.check.is_some()
     }
 
-    /// 人核准了中斷 `id`。
     pub fn approved(&mut self, id: &[u8]) {
         if let (Some(check), Ok(id)) = (self.check.as_mut(), std::str::from_utf8(id)) {
             check.approved(id);
         }
     }
 
-    /// 會話日誌收到的一行稽核事件。
-    pub fn record(&mut self, line: &[u8]) {
+    pub fn record_audit_line(&mut self, line: &[u8]) {
         if let Some(check) = self.check.as_mut() {
             check.record(line);
         }
@@ -256,7 +253,6 @@ impl McpPort {
             let call = fields.get("callId").and_then(Value::as_str);
             if let Err(why) = check.admit(&self.approvals, server, method, params, call) {
                 say!("拒絕 mcp_call（{server:?}）：{why}");
-                // 不能用 `bad_payload`、`unavailable`：葉子收到那兩種會重送。
                 return Some(Err(error(
                     ErrorCode::ServiceError,
                     format!("組合行程拒絕這次 MCP 呼叫：{why}。核准設定照 serve 啟動時的值判，改過 `approval` 要重啟才生效"),
@@ -387,7 +383,6 @@ impl McpPort {
         *self = McpPort {
             next_binding: self.next_binding,
             approvals: std::mem::take(&mut self.approvals),
-            // 回條與 asked 屬於剛斷的那個葉子；檢查照開。
             check: self.check.is_some().then(Check::default),
             ..McpPort::default()
         };

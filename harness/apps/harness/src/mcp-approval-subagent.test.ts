@@ -268,7 +268,6 @@ describe('接回前先把日誌寫出去', () => {
         response: { decisions: [{ type: 'approve' }] },
       });
       await poll(() => flushed === 1);
-      // 落盤沒回來：工具還沒被呼叫。
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(crm.calls()).toEqual([]);
       release();

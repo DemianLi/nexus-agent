@@ -30,7 +30,7 @@
 //!   - 葉子回之前斷線（或要送時已經不在橋上）：記一行，不送 `bound`，照活；那則 `bind` 不替下一個葉子重試。
 //! - 心跳：收到第一則 `bind` 起每 [`HEARTBEAT`] 送一次，之後不停。
 //! - `drain`：不該送到這裡（只有宣告 loop 的行程回答），記一行、不理。
-//! - `approve`：開了核准帳本才記下，回 `approved`。
+//! - `approve`：開了核准帳本或 MCP 核准檢查才記下，回 `approved`。
 //! - 葉子斷線：照活，等下一則 `leaf{pid}`。
 //! - 協定錯誤（回 3）：第一框不是同一版的 `hello`；解不開的框或訊息；第一則 `ready` 之前的 `bind`；thread 不同或不是 UTF-8 的 `bind`；
 //!   現在的葉子已經綁了、`attach` 還沒回、或已經有一則留著時又來的 `bind`。
@@ -193,7 +193,6 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         *slot = Some(PathBuf::from(path));
     }
     let mut mcp = McpPort::with_approvals(approvals);
-    // 兩個都有才查：CLI 組合模式寫日誌但沒有前台給的回條，啟動器只在 per-thread 帶 `--mcp-approval`。
     if checked && session_log_root.is_some() {
         mcp.enable_check();
     }
@@ -682,7 +681,7 @@ impl Composition {
         if let Some(log) = self.log.as_mut() {
             log.pump(&mut self.pair);
             for line in log.audit_lines() {
-                self.mcp.record(&line);
+                self.mcp.record_audit_line(&line);
                 self.approvals.record(&line);
             }
         }

@@ -3,9 +3,6 @@
 //! 只看三樣：啟動器給的核准設定（[`Approvals`]）、監督行程交來的回條（人核准了哪個中斷 `id`）、葉子寫進會話日誌的
 //! `approval/asked`。葉子交的閘門規則與 `approval_judge` 的結果不看。
 //!
-//! - 回條與 asked 同 `id`，而 asked 的工具名（公開名）與 `callId` 都跟這次呼叫相同，才算對上。順序不拘。
-//! - 一顆核准綁住第一次用它的原工具名與 `arguments` 原文；之後同一組照放，換了就拒。
-//! - 同一個 `id` 的兩行 asked 對不起來：那顆作廢。
 //! - 回條與還沒等到回條的 asked 各留 [`MAX_PENDING`] 顆。回條滿了依序丟：不是 MCP 工具的（前台對所有核准都送回條，
 //!   那些這裡永遠用不到）、用過的、最舊的。
 
@@ -17,8 +14,7 @@ use serde_json::Value;
 use super::approval_port::{keep, parse_line, MAX_PENDING};
 use super::mcp_approval::Approvals;
 
-/// 不帶工具呼叫、不問人的方法。
-const UNCHECKED: [&str; 3] = [
+const NEVER_ASKED: [&str; 3] = [
     "resources/list",
     "resources/templates/list",
     "resources/read",
@@ -47,8 +43,7 @@ struct Entry {
 }
 
 impl Entry {
-    /// asked 的工具名說它不是 MCP 工具。還沒收到 asked 的不算。
-    fn not_mcp(&self) -> bool {
+    fn asked_non_mcp(&self) -> bool {
         self.asked
             .as_ref()
             .is_some_and(|asked| !asked.tool.starts_with("mcp__"))
@@ -69,7 +64,6 @@ pub struct Check {
 }
 
 impl Check {
-    /// 人核准了 `id`。
     pub fn approved(&mut self, id: &str) {
         if self.receipts.iter().any(|entry| entry.id == id) {
             return;
@@ -85,14 +79,13 @@ impl Check {
             let spent = self
                 .receipts
                 .iter()
-                .position(Entry::not_mcp)
+                .position(Entry::asked_non_mcp)
                 .or_else(|| self.receipts.iter().position(|entry| entry.bound.is_some()));
             self.receipts.remove(spent.unwrap_or(0));
         }
         self.receipts.push_back(entry);
     }
 
-    /// 會話日誌收到的一行。不是 `approval/asked` 的不看。
     pub fn record(&mut self, line: &[u8]) {
         let Ok(event) = parse_line(line) else { return };
         if event["type"] != "approval/asked" {
@@ -124,7 +117,6 @@ impl Check {
         }
     }
 
-    /// 這一次呼叫能不能轉給宿主；不能時回給人看的原因（不含參數內容）。
     pub fn admit(
         &mut self,
         approvals: &Approvals,
@@ -133,7 +125,7 @@ impl Check {
         params: &str,
         call: Option<&str>,
     ) -> Result<(), &'static str> {
-        if UNCHECKED.contains(&method) {
+        if NEVER_ASKED.contains(&method) {
             return Ok(());
         }
         if method != "tools/call" {
@@ -180,7 +172,6 @@ impl Check {
     }
 }
 
-/// 模型面的工具名，跟 `@nexus/plugin-mcp` 的 `publicToolName` 同一條規則（向量檔 `mcp-tool-name-vectors.json`）。
 /// TS 那邊的長度與換字都以 UTF-16 單位算。
 pub fn public_tool_name(server: &str, raw: &str) -> String {
     let candidate = format!("mcp__{server}__{raw}");
@@ -203,8 +194,6 @@ pub fn public_tool_name(server: &str, raw: &str) -> String {
     format!("{replaced}_{}", &hex[..FINGERPRINT])
 }
 
-/// `tools/call` 的 `params`：工具名，與 `arguments` 的原文（沒有就是 `None`）。不是物件、沒有字串 `name`、
-/// 任何一層有重複的鍵都回 `None`。
 fn tool_call(params: &str) -> Option<(String, Option<&str>)> {
     // 先整份解過：下面的掃描只走合法的 JSON，巢狀也就有了上限（`serde_json` 的，跟宿主解 `params` 用的同一個）。
     let value: Value = serde_json::from_str(params).ok()?;
@@ -233,7 +222,6 @@ impl<'a> Scan<'a> {
         bytes.get(self.at).copied()
     }
 
-    /// 從開頭的引號走到結尾的引號之後，回含引號的原文。
     fn string(&mut self) -> Option<&'a str> {
         let start = self.at;
         self.at += 1;
@@ -248,7 +236,6 @@ impl<'a> Scan<'a> {
         self.text.get(start..self.at)
     }
 
-    /// 走過一個值；物件裡有重複的鍵（解掉跳脫之後比）回 `None`。
     fn value(&mut self, depth: usize) -> Option<()> {
         match self.peek()? {
             b'"' => {
@@ -343,7 +330,6 @@ mod tests {
     #[test]
     fn approvals_of_other_tools_are_dropped_before_a_used_mcp_receipt() {
         let mut check = Check::default();
-        // asked 還沒到的那一顆不知道是誰的，不當成別的工具；放在最舊的位置。
         check.approved("unknown");
         for n in 1000..1000 + MAX_PENDING - 2 {
             let line = asked(&format!("i{n}"), "x").replace("mcp__docs__write", "memory_write");

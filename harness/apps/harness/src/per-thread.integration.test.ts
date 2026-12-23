@@ -3334,8 +3334,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
             {
               content: '',
               toolCalls: [
-                // 公開名帶指紋：原名有句點。
-                { name: 'mcp__crm__orders_search_9953ebbe2aa5', args: { query: '查' } },
+                { name: publicToolName('crm', 'orders.search'), args: { query: '查' } },
                 record('一'),
                 record('二'),
               ],
@@ -3366,7 +3365,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         const client = await clientOf(await running.loginUrl(1));
         const thread = 'thread-checked';
         const run = await drive(client, thread, '動手');
-        // 反問沿用那次呼叫的中斷 `id`，所以要連種類一起認。
         const answered = new Set<string>();
         const keyOf = (each: { kind: string; interruptId: string }) =>
           `${each.kind} ${each.interruptId}`;
