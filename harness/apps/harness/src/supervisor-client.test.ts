@@ -357,9 +357,9 @@ describe('SupervisorClient', () => {
   it('超框而拒絕的 approve 收掉自己：abort 監聽拆了，之後的 down 找不到它（#4261）', async () => {
     const h = harness();
     const controller = new AbortController();
-    await expect(
-      h.client.approve('t1', 'x'.repeat(MAX_FRAME), controller.signal),
-    ).rejects.toThrow('超過一框');
+    await expect(h.client.approve('t1', 'x'.repeat(MAX_FRAME), controller.signal)).rejects.toThrow(
+      '超過一框',
+    );
     expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
 
     const removed = vi.spyOn(controller.signal, 'removeEventListener');
