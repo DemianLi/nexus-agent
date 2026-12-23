@@ -284,6 +284,43 @@ describe('接回前先把日誌寫出去', () => {
   );
 });
 
+describe('接回前等落盤的那段時間按停止', () => {
+  it('放開之後工具不執行，那一輪以中止收尾', async () => {
+    const crm = await crmRow();
+    const built = await createNexusAgent({
+      model: new ScriptedChatModel({
+        turns: [
+          { content: '登記。', toolCalls: [{ name: RECORD, args: { item: '螺絲' } }] },
+          { content: '收工。' },
+        ],
+      }),
+      checkpointer: new MemorySaver(),
+      plugins: [crm.row],
+    });
+    const pump = new ThreadPump(built.agent, 'stop-during-flush');
+    const detach = built.attachSession(pump.sessions);
+    let release: (() => void) | undefined;
+    pump.setFlushBeforeResume(() => new Promise<void>((resolve) => (release = resolve)));
+    await pump.submit({ kind: 'message', text: '登記' });
+    await poll(() => pump.awaitingInput);
+    await pump.whenIdle();
+    const resumed = pump.submit({
+      kind: 'resume',
+      interruptId: pump.pendings[0]!.interruptId,
+      response: { decisions: [{ type: 'approve' }] },
+    });
+    await poll(() => release !== undefined);
+    expect(pump.cancel()).toBe('run');
+    release!();
+    await resumed.catch(() => undefined);
+    await pump.whenIdle();
+    expect(crm.calls()).toEqual([]);
+    const end = pump.sessions.root.events.filter((event) => event.type === 'turn/end').at(-1);
+    expect(end?.data).toMatchObject({ reason: { kind: 'aborted' } });
+    detach();
+  }, 60_000);
+});
+
 describe('serve 的接線：掛了落盤的 thread，接回前先 flush', () => {
   it('flush 沒回來之前，核准過的工具不會被呼叫', async () => {
     const crm = await crmRow();

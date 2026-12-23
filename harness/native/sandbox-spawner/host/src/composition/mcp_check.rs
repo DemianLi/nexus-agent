@@ -6,7 +6,8 @@
 //! - 回條與 asked 同 `id`，而 asked 的工具名（公開名）與 `callId` 都跟這次呼叫相同，才算對上。順序不拘。
 //! - 一顆核准綁住第一次用它的原工具名與 `arguments` 原文；之後同一組照放，換了就拒。
 //! - 同一個 `id` 的兩行 asked 對不起來：那顆作廢。
-//! - 回條與還沒等到回條的 asked 各留 [`MAX_PENDING`] 顆。回條滿了先丟用過的，沒有才丟最舊的。
+//! - 回條與還沒等到回條的 asked 各留 [`MAX_PENDING`] 顆。回條滿了依序丟：不是 MCP 工具的（前台對所有核准都送回條，
+//!   那些這裡永遠用不到）、用過的、最舊的。
 
 use std::collections::{BTreeSet, VecDeque};
 
@@ -46,6 +47,13 @@ struct Entry {
 }
 
 impl Entry {
+    /// asked 的工具名說它不是 MCP 工具。還沒收到 asked 的不算。
+    fn not_mcp(&self) -> bool {
+        self.asked
+            .as_ref()
+            .is_some_and(|asked| !asked.tool.starts_with("mcp__"))
+    }
+
     fn note(&mut self, asked: Asked) {
         match &self.asked {
             None => self.asked = Some(asked),
@@ -74,8 +82,12 @@ impl Check {
             },
         };
         if self.receipts.len() >= MAX_PENDING {
-            let used = self.receipts.iter().position(|entry| entry.bound.is_some());
-            self.receipts.remove(used.unwrap_or(0));
+            let spent = self
+                .receipts
+                .iter()
+                .position(Entry::not_mcp)
+                .or_else(|| self.receipts.iter().position(|entry| entry.bound.is_some()));
+            self.receipts.remove(spent.unwrap_or(0));
         }
         self.receipts.push_back(entry);
     }
@@ -326,6 +338,24 @@ mod tests {
         approve(&mut check, MAX_PENDING);
         assert!(!write(&mut check, "c5", 1), "用過的先丟");
         assert!(write(&mut check, "c0", 1), "最舊但還沒用的留著");
+    }
+
+    #[test]
+    fn approvals_of_other_tools_are_dropped_before_a_used_mcp_receipt() {
+        let mut check = Check::default();
+        for n in 1000..1000 + MAX_PENDING - 2 {
+            let line = asked(&format!("i{n}"), "x").replace("mcp__docs__write", "execute");
+            check.record(line.as_bytes());
+            check.approved(&format!("i{n}"));
+        }
+        // asked 還沒到的那一顆不知道是誰的，不當成別的工具。
+        check.approved("unknown");
+        approve(&mut check, 1);
+        assert!(write(&mut check, "c1", 1));
+        approve(&mut check, 2);
+        assert!(write(&mut check, "c1", 1), "用過的 MCP 回條還在");
+        check.record(asked("unknown", "c3").as_bytes());
+        assert!(write(&mut check, "c3", 1), "還沒收到 asked 的回條還在");
     }
 
     #[test]

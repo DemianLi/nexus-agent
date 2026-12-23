@@ -1056,3 +1056,90 @@ fn without_a_session_log_nothing_is_checked() {
     assert_eq!(payload["open"], host_open);
     assert!(id > 0);
 }
+
+/// 宿主斷線後組合行程退避重連；收下那一條、答 `hello`。
+impl World {
+    fn reconnect_host(&mut self) {
+        self.host.stream.shutdown(std::net::Shutdown::Both).unwrap();
+        self._listener.set_nonblocking(true).unwrap();
+        let until = Instant::now() + GUARD;
+        let stream = loop {
+            match self._listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(_) => {
+                    assert!(Instant::now() < until, "組合行程一直沒重連宿主");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream.set_read_timeout(Some(GUARD)).unwrap();
+        self.host = Host {
+            stream,
+            buf: Vec::new(),
+        };
+        assert!(matches!(
+            self.host.read(),
+            Some(ClientMessage::Hello { .. })
+        ));
+        self.host.send(&HostMessage::Hello {
+            version: HOST_PROTOCOL_VERSION,
+        });
+        assert!(
+            self.rig.wait_stderr("連上宿主（第 2 次）"),
+            "{}",
+            self.rig.stderr_text()
+        );
+    }
+}
+
+#[test]
+fn an_approved_call_still_goes_through_on_a_new_binding() {
+    let mut g = guarded("ck-rebind");
+    g.approved("i1", "c1");
+    g.passes(Some("c1"), &write_params());
+    // 放掉再開。
+    let id = g
+        .world
+        .leaf_call("mcp_release", json!({ "binding": g.binding }));
+    g.world.leaf_result(id).1.expect("release");
+    assert!(matches!(
+        g.world.host.read(),
+        Some(ClientMessage::Cancel { .. })
+    ));
+    (g.binding, g.host_open) = g.world.open_binding("docs");
+    g.passes(Some("c1"), &write_params());
+    g.refused(Some("c1"), &params("write", "{}"));
+    // 宿主斷線、重連、重新開。
+    g.world.reconnect_host();
+    (g.binding, g.host_open) = g.world.open_binding("docs");
+    g.refusals = g.world.rig.stderr_text().matches("拒絕 mcp_call").count();
+    g.passes(Some("c1"), &write_params());
+    g.refused(Some("c1"), &params("write", "{}"));
+}
+
+/// 認組合行程收到的那一行，不等落盤。唯讀檔擋得住寫入要靠不是 root。
+#[test]
+fn an_asked_line_that_could_not_be_written_still_counts() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut g = guarded("ck-disk");
+    let first = g.line("turn/start", json!({}));
+    g.append(&first, false);
+    let log = g.world.rig.dir.join("logs/p/t/session.v57.jsonl");
+    std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o400)).unwrap();
+    let write = |g: &mut Guarded, line: &str| {
+        let id = g
+            .world
+            .leaf_call("log_append", json!({ "log": g.log, "lines": line }));
+        g.world.leaf_result(id).1
+    };
+    let next = g.line("turn/end", json!({}));
+    write(&mut g, &next).expect_err("寫不進去");
+    let asked = g.line(
+        "approval/asked",
+        json!({ "id": "i1", "toolName": WRITE, "callId": "c1" }),
+    );
+    write(&mut g, &asked).expect_err("寫不進去");
+    g.approve("i1");
+    g.passes(Some("c1"), &write_params());
+}

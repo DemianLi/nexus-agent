@@ -92,7 +92,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 放行、不用核准：那台 server `default: allow`、工具原名在 `exempt`、`resources/list`、`resources/templates/list`、`resources/read`。其他方法一律拒。
 - 其餘的 `tools/call` 要有一顆核准：監督行程交來的回條（人按了允許的中斷 `id`），加上葉子寫進會話日誌、同一個 `id` 的 `approval/asked`，而且工具名（公開名，換算規則兩邊共用 `mcp-tool-name-vectors.json`）與 `callId` 都跟這次呼叫相同。回條與 asked 誰先到都可以。組合行程不看葉子交的閘門規則，也不看 `approval_judge` 的結果。
 - 一顆核准綁住第一次用它的工具名與 `arguments` 原文；同一次呼叫的反問後續、換綁定重送照放，換了就拒。同一個 `id` 的兩行 asked 對不起來時那顆作廢。`params` 不是物件、沒有字串 `name` 或任何一層有重複的鍵，一律拒。
-- 回條與還沒等到回條的 asked 各留 256 顆；回條滿了先丟用過的。葉子斷線時全部清掉。
+- 回條與還沒等到回條的 asked 各留 256 顆；回條滿了依序丟：asked 說不是 MCP 工具的（前台對所有核准都送回條）、用過的、最舊的。葉子斷線時全部清掉。
 - 拒絕回 `service_error`（葉子不重送），訊息講原因與「改過 `approval` 要重啟才生效」，不帶參數；組合行程的 stderr 記一行「拒絕 mcp_call」。
 - 葉子在接回核准之前先把會話日誌 flush 出去，所以 asked 在 `mcp_call` 之前到。`callId` 沒送到組合行程（太長、落單代理對、不是字串）的呼叫，要問的工具即使人核准過也會被拒。
 
