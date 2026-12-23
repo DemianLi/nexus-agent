@@ -1,7 +1,15 @@
 import { tool } from '@langchain/core/tools';
-import { MemorySaver } from '@langchain/langgraph';
+import { interrupt, MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry } from '@nexus/core';
-import { emptyConversation, reduceAll, reduceConversation } from '@nexus/wire';
+import { zodTool } from '@nexus/tools';
+import { APPROVAL_INTERRUPT_KIND } from '@nexus/core';
+import {
+  emptyConversation,
+  reduceAll,
+  reduceConversation,
+  UNFINISHED_TOOL_CODE,
+  UNFINISHED_TOOL_TEXT,
+} from '@nexus/wire';
 import type { Event, ToolEntry } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -50,6 +58,7 @@ async function open(options: {
   readonly root: readonly ScriptedTurn[];
   readonly workers?: Readonly<Record<string, readonly ScriptedTurn[]>>;
   readonly background?: boolean;
+  readonly loop?: 'langgraph' | 'native';
 }) {
   const gates = new Map<string, Latch>();
   const entered: string[] = [];
@@ -85,13 +94,67 @@ async function open(options: {
             schema: z.object({}),
           }),
         );
+        registry.tools.register(
+          tool(
+            () => {
+              throw new Error('壞了');
+            },
+            { name: 'boom', description: '一定失敗。', schema: z.object({}) },
+          ),
+        );
+        registry.tools.register(
+          tool(async () => `答了 ${String(interrupt({ q: '?' }))}`, {
+            name: 'ask',
+            description: '停下來問。',
+            schema: z.object({}),
+          }),
+        );
+        const asked = {
+          type: 'mcp_elicitation',
+          server: 's',
+          tool: 't',
+          requests: { k: { mode: 'form', message: '?', requestedSchema: {} } },
+        };
+        registry.tools.register(
+          zodTool({
+            name: 'elicit',
+            description: '反問一次。',
+            schema: z.object({}),
+            run: async (_args, exec) => {
+              await exec.interrupt(asked);
+              entered.push('elicited');
+              await gate('elicited').wait;
+              return { ok: true, content: '問完了' };
+            },
+          }),
+        );
+        registry.tools.register(
+          zodTool({
+            name: 'nag',
+            description: '一直反問。',
+            schema: z.object({}),
+            run: async (_args, exec) => {
+              for (;;) await exec.interrupt(asked);
+            },
+          }),
+        );
+        registry.tools.register(
+          tool(async () => String(interrupt({ kind: APPROVAL_INTERRUPT_KIND })), {
+            name: 'escalate',
+            description: '本體裡問核准。',
+            schema: z.object({}),
+            metadata: { concurrencySafe: true },
+          }),
+        );
         registry.approvals.gate((exec, next) =>
           exec.name === 'danger' ? { kind: 'ask', reason: '危險' } : next(),
         );
         registry.events.on('tools/execute', async (exec, next) => {
-          const result = await next();
-          if (exec.callId === 'held') await heldResult.wait;
-          return result;
+          try {
+            return await next();
+          } finally {
+            if (exec.callId === 'held') await heldResult.wait;
+          }
         });
         for (const [name, turns] of Object.entries(options.workers ?? {})) {
           registry.subagents.register({
@@ -106,7 +169,9 @@ async function open(options: {
   };
   const built = await createNexusAgent({
     model: new ScriptedChatModel({ turns: options.root }),
-    checkpointer: new MemorySaver(),
+    ...(options.loop === 'native'
+      ? { agentLoop: 'native' as const }
+      : { checkpointer: new MemorySaver() }),
     plugins: [plugin],
     ...(options.background === true && { backgroundSubagents: {} }),
   });
@@ -133,6 +198,8 @@ async function open(options: {
     connect,
     gate: (key: string) => gate(key),
     entered,
+    held: heldResult,
+    say2: (runId: string, text: string) => detach.background!.sendFromUser(runId, text),
     say() {
       void pump.submit({ kind: 'message', text: '開始' }).catch(() => undefined);
     },
@@ -418,6 +485,302 @@ describe('開線時補送子代理還開著的工具卡', () => {
     await until(() => rig.entered.length === 2, 5000);
     rig.gate('same').open();
     await until(() => finished().length === 2, 5000);
+  }, 20000);
+
+  const childLog = (rig: Awaited<ReturnType<typeof open>>, callId: string) =>
+    rig.pump.sessions
+      .list()
+      .find(
+        (entry) =>
+          entry.address.kind === 'subagent' &&
+          entry.log.events.some(
+            (event) => event.type === 'tool/call' && event.data.callId === callId,
+          ),
+      )!.log;
+
+  it.each(['turn/end', 'turn/failed'] as const)(
+    '背景子代理那一輪寫下 %s、工具沒有結果：開著的頁收到失敗、之後不再補；別的子代理不受影響',
+    async (ending) => {
+      const worker = (key: string): readonly ScriptedTurn[] => [
+        { content: '等。', toolCalls: [gateCall(key)] },
+        { content: '做完了。' },
+      ];
+      const rig = await open({
+        background: true,
+        root: [
+          {
+            content: '委派。',
+            toolCalls: [...delegation('a', true).toolCalls!, ...delegation('b', true).toolCalls!],
+          },
+          { content: '派好了。' },
+        ],
+        workers: { a: worker('a1'), b: worker('b1') },
+      });
+      rig.say();
+      await until(() => rig.entered.length === 2, 5000);
+      await started(rig.first, 'a1', 'b1');
+
+      // 工具本體還卡著，日誌先收輪：結果寫不進去、輪次照收的那一種。
+      const log = childLog(rig, 'a1');
+      if (ending === 'turn/end') log.append('turn/end', {});
+      else log.append('turn/failed', { message: '壞了' });
+
+      await until(() => statusOf(rig.first, 'a1').includes('failed'), 5000);
+      expect(toolEntries(rig.first).find((entry) => entry.callId === 'a1')).toMatchObject({
+        error: UNFINISHED_TOOL_TEXT,
+        errorCode: UNFINISHED_TOOL_CODE,
+      });
+      expect(statusOf(rig.first, 'b1')).toEqual(['running']);
+      expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['b1']);
+
+      // 真的結果晚到：以日誌的 `tool/result` 為準；中途才開的那一頁沒拿到這張卡，不長出來。
+      const between = rig.connect();
+      rig.gate('a1').open();
+      await until(() => statusOf(rig.first, 'a1').includes('done'), 5000);
+      expect(statusOf(between, 'a1')).toEqual([]);
+    },
+    20000,
+  );
+
+  it('背景子代理停在不是 MCP 反問的中斷、那一輪收掉：卡收成失敗，之後不再補', async () => {
+    const rig = await open({
+      background: true,
+      root: [delegation('a', true), { content: '派好了。' }, { content: '收到。' }],
+      workers: { a: [{ content: '問。', toolCalls: [{ name: 'ask', id: 'q1', args: {} }] }] },
+    });
+    rig.say();
+    await until(() => statusOf(rig.first, 'q1').includes('failed'), 5000);
+    expect(cards(await seeded(rig.pump))).toEqual({});
+  }, 20000);
+
+  it.each([
+    ['完成', { name: 'gate', id: 'x1', args: { key: 'x1' } }],
+    ['失敗', { name: 'boom', id: 'x1', args: {} }],
+  ])(
+    '前景子代理已經%s的卡不補，同一個子代理停在核准點的那張照補',
+    async (_ending, call) => {
+      const rig = await open({
+        root: [delegation('a', false), { content: '根收工。' }],
+        workers: {
+          a: [
+            { content: '先做。', toolCalls: [call] },
+            { content: '再做。', toolCalls: [{ name: 'danger', id: 'd1', args: {} }] },
+          ],
+        },
+      });
+      rig.gate('x1').open();
+      rig.say();
+      await until(() => rig.pump.awaitingInput, 5000);
+      await rig.pump.whenIdle();
+      expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['d1']);
+    },
+    20000,
+  );
+
+  it('前景子代理停在本體的反問：卡照補', async () => {
+    const rig = await open({
+      root: [delegation('a', false), { content: '根收工。' }],
+      workers: { a: [{ content: '問。', toolCalls: [{ name: 'ask', id: 'q1', args: {} }] }] },
+    });
+    rig.say();
+    await until(() => rig.pump.awaitingInput, 5000);
+    await rig.pump.whenIdle();
+    expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['q1']);
+  }, 20000);
+
+  it.each(['langgraph', 'native'] as const)(
+    '%s：`tool-error` 已經上線、日誌的結果還沒到：不補，開著的那一頁錯誤字不變',
+    async (loop) => {
+      const rig = await open({
+        loop,
+        root: [delegation('a', false), { content: '根收工。' }],
+        workers: {
+          a: [
+            { content: '做。', toolCalls: [{ name: 'boom', id: 'held', args: {} }] },
+            { content: '好。' },
+          ],
+        },
+      });
+      rig.say();
+      await until(() => statusOf(rig.first, 'held').includes('failed'), 5000);
+      const shownError = () =>
+        toolEntries(rig.first).find((entry) => entry.callId === 'held')!.error;
+      const before = shownError();
+      expect(before).toContain('壞了');
+      expect(cards(await seeded(rig.pump))).toEqual({});
+
+      rig.held.open();
+      await until(() => isRootDone(rig.first.at(-1)!), 5000);
+      expect(shownError()).toBe(before);
+      expect(cards(await seeded(rig.pump))).toEqual({});
+    },
+    20000,
+  );
+
+  it('基座的收尾已經上線的前景卡，結果到了之後同一個子代理停在核准點：只補停著的那張', async () => {
+    const rig = await open({
+      root: [delegation('a', false), { content: '根收工。' }],
+      workers: {
+        a: [
+          { content: '先做。', toolCalls: [gateCall('held')] },
+          { content: '再做。', toolCalls: [{ name: 'danger', id: 'd1', args: {} }] },
+        ],
+      },
+    });
+    rig.say();
+    await started(rig.first, 'held');
+    rig.gate('held').open();
+    await settled(rig.first, 'held');
+    rig.held.open();
+    await until(() => rig.pump.awaitingInput, 5000);
+    await rig.pump.whenIdle();
+    expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['d1']);
+  }, 20000);
+
+  it('`tool-error` 之後同一個 callId 又開一次（模型重用編號）：補得出來', async () => {
+    const rig = await open({
+      root: [delegation('a', false), { content: '根收工。' }],
+      workers: {
+        a: [
+          { content: '先做。', toolCalls: [{ name: 'boom', id: 'retry', args: {} }] },
+          { content: '再做。', toolCalls: [{ name: 'gate', id: 'retry', args: { key: 'retry' } }] },
+          { content: '好。' },
+        ],
+      },
+    });
+    rig.say();
+    await until(() => rig.entered.includes('retry'), 5000);
+    await started(rig.first, 'retry');
+    expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['retry']);
+  }, 20000);
+
+  it('上一輪 `tool-error` 過的 callId，之後背景子代理拿同一個編號：補得出來', async () => {
+    const rig = await open({
+      background: true,
+      root: [
+        delegation('a', false),
+        { content: '第一輪收工。' },
+        delegation('b', true),
+        { content: '派好了。' },
+      ],
+      workers: {
+        a: [
+          { content: '做。', toolCalls: [{ name: 'boom', id: 'dup', args: {} }] },
+          { content: '好。' },
+        ],
+        b: [{ content: '等。', toolCalls: [{ name: 'gate', id: 'dup', args: { key: 'dup' } }] }],
+      },
+    });
+    rig.say();
+    await until(() => statusOf(rig.first, 'dup').includes('failed'), 5000);
+    await rig.pump.whenIdle();
+    rig.say();
+    await until(() => rig.entered.includes('dup'), 5000);
+    expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['dup']);
+  }, 20000);
+
+  const runIdOf = (rig: Awaited<ReturnType<typeof open>>, callId: string) => {
+    const found = rig.pump.sessions
+      .list()
+      .find(
+        (entry) =>
+          entry.address.kind === 'subagent' &&
+          entry.log.events.some(
+            (event) => event.type === 'tool/call' && event.data.callId === callId,
+          ),
+      )!.address;
+    return found.kind === 'subagent' ? found.runId : '';
+  };
+
+  it.each(['langgraph', 'native'] as const)(
+    '%s：背景子代理的 MCP 反問被代答、那一輪還在跑：卡照補，開著的頁不收成失敗',
+    async (loop) => {
+      const rig = await open({
+        loop,
+        background: true,
+        root: [delegation('a', true), { content: '派好了。' }, { content: '收到。' }],
+        workers: {
+          a: [
+            { content: '問。', toolCalls: [{ name: 'elicit', id: 'e1', args: {} }] },
+            { content: '好。' },
+          ],
+        },
+      });
+      rig.say();
+      await until(() => rig.entered.includes('elicited'), 5000);
+      expect(childLog(rig, 'e1').events.map((event) => event.type)).toContain(
+        'interrupt/system-answered',
+      );
+      expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['e1']);
+      // 不看折疊後的狀態：收掉又重開的卡最後也是 `running`。
+      expect(
+        rig.first.filter(
+          (frame) =>
+            frame.method === 'tools' &&
+            frame.params.data.event === 'tool-finished' &&
+            frame.params.data.tool_call_id === 'e1',
+        ),
+      ).toEqual([]);
+      rig.gate('elicited').open();
+      await settled(rig.first, 'e1');
+      expect(cards(await seeded(rig.pump))).toEqual({});
+    },
+    20000,
+  );
+
+  it.each([
+    ['langgraph', 'nag'],
+    ['langgraph', 'ask'],
+    ['native', 'nag'],
+  ] as const)(
+    '%s：背景子代理那一輪停在 %s 收掉、工具沒有結果，同一個子代理再跑一輪：補送只有新卡',
+    async (loop, name) => {
+      const rig = await open({
+        loop,
+        background: true,
+        root: [delegation('a', true), { content: '派好了。' }, { content: '收到。' }],
+        workers: {
+          a: [
+            { content: '問。', toolCalls: [{ name, id: 'q1', args: {} }] },
+            { content: '再做。', toolCalls: [gateCall('x1')] },
+            { content: '好。' },
+          ],
+        },
+      });
+      rig.say();
+      await until(() => statusOf(rig.first, 'q1').includes('failed'), 5000);
+      expect(cards(await seeded(rig.pump))).toEqual({});
+      const between = rig.connect();
+
+      void rig.say2(runIdOf(rig, 'q1'), '再來').catch(() => undefined);
+      await until(() => rig.entered.includes('x1'), 5000);
+      expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['x1']);
+      rig.gate('x1').open();
+      await settled(rig.first, 'x1');
+      expect(cards(await seeded(rig.pump))).toEqual({});
+      // 中途才開的那一頁沒拿到 q1 的卡：就算日誌這時才寫下它的結果，也不長出一張。
+      expect(statusOf(between, 'q1')).toEqual([]);
+    },
+    20000,
+  );
+
+  it('前景子代理在工具本體裡停在核准種類的中斷、同批另一顆還在跑：`tool-error` 沒上線，卡照補', async () => {
+    const rig = await open({
+      root: [delegation('a', false), { content: '根收工。' }],
+      workers: {
+        a: [
+          {
+            content: '升權。',
+            toolCalls: [{ name: 'escalate', id: 'p1', args: {} }, gateCall('x1')],
+          },
+        ],
+      },
+    });
+    rig.say();
+    await until(() => rig.entered.includes('x1'), 5000);
+    await until(() => childLog(rig, 'p1').events.some((event) => event.type === 'tool/call'), 5000);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(Object.keys(cards(await seeded(rig.pump))).sort()).toEqual(['p1', 'x1']);
   }, 20000);
 
   it('基座的收尾已經上線、日誌的結果還沒到：不補', async () => {

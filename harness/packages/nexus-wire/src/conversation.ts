@@ -2411,6 +2411,7 @@ function settleUnfinishedTools(
 ): readonly ConversationEntry[] {
   // 背景子代理的卡不屬於 root 這一輪：它照自己的輪次跑，root 收尾不代表它停了。認法是卡的歸屬指回一張帶背景 meta 的委派卡；
   // 委派卡的 `tool-finished` 在 root 這一輪裡、早於 root 收尾，那時 {@link attributeBackground} 已把先到的卡補上歸屬。
+  // 委派卡沒載入時卡是「未歸屬」，認掛載那一段的背景編號前綴。
   const background = new Set(
     entries.flatMap((entry) =>
       entry.kind === 'tool' && isBackgroundSubagentMeta(entry.meta) ? [entry.callId] : [],

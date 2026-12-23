@@ -133,6 +133,8 @@ import {
   replyDigest,
   SessionReferenceError,
   SUBAGENT_STATUS,
+  UNFINISHED_TOOL_CODE,
+  UNFINISHED_TOOL_TEXT,
 } from '@nexus/wire';
 import type {
   CustomFrameData,
@@ -1339,6 +1341,8 @@ export class ThreadPump {
    * 不在這裡的，落定時由 pump 自己收卡。
    */
   readonly #bodyStarted = new Set<string>();
+  /** 這一輪轉發過 `tool-error` 的 callId：線上已經收了，只給 {@link ThreadPump.#needsResend} 看。 */
+  readonly #forwardedErrors = new Set<string>();
   /** 收掉日誌的訂閱：註冊表那一層，與每一份日誌那一層。 */
   readonly #unobserveLogs: () => void;
   /**
@@ -3336,6 +3340,7 @@ export class ThreadPump {
       this.#forwardedFinishes.clear();
       this.#earlyVerdicts.clear();
       this.#bodyStarted.clear();
+      this.#forwardedErrors.clear();
     }
   }
 
@@ -3797,7 +3802,9 @@ export class ThreadPump {
   #toolData(namespace: readonly string[], data: unknown): ToolsData | undefined {
     const shaped = toolsDataOf(classifyToolData(data));
     if (shaped?.event === 'tool-finished') return this.#settleFinish(namespace, shaped);
+    if (shaped?.event === 'tool-error') this.#forwardedErrors.add(shaped.tool_call_id);
     if (shaped?.event !== 'tool-started') return shaped;
+    this.#forwardedErrors.delete(shaped.tool_call_id);
     if (this.#current !== undefined) this.#bodyStarted.add(shaped.tool_call_id);
     // 從日誌開的卡已經帶著原字串（圍堵記的就是它），折疊器對重複的 `tool-started` 也不換 `input`；
     // 這一支留給沒接日誌、只有基座 frame 的組裝。
@@ -3874,6 +3881,12 @@ export class ThreadPump {
       this.#current !== undefined
     ) {
       markReplyLogged(this.#current, event.data.message);
+    }
+    if (
+      entry.address.kind === 'subagent' &&
+      (event.type === 'turn/end' || event.type === 'turn/failed')
+    ) {
+      this.#failUnfinishedCards(entry.address.runId);
     }
     if (event.type === 'tool/call') this.#openCard(entry.address, event.data);
     else if (event.type === 'tool/result') this.#noteVerdict(event, entry.address);
@@ -3958,7 +3971,24 @@ export class ThreadPump {
   }
 
   #needsResend(callId: string, { address }: OpenCard): boolean {
-    return address.kind !== 'root' && !this.#forwardedFinishes.has(callId);
+    return (
+      address.kind !== 'root' &&
+      !this.#forwardedFinishes.has(callId) &&
+      !this.#forwardedErrors.has(callId)
+    );
+  }
+
+  /** 背景子代理那一輪收掉、卡還開著：`tool/result` 不會從這一輪來了，root 的收尾又不管背景的卡。 */
+  #failUnfinishedCards(runId: string): void {
+    for (const [callId, { address }] of this.#openCards) {
+      if (address.kind === 'subagent' && address.runId === runId) {
+        this.#closeCard(callId, {
+          failed: true,
+          text: UNFINISHED_TOOL_TEXT,
+          code: UNFINISHED_TOOL_CODE,
+        });
+      }
+    }
   }
 
   #dropForegroundSubagentCards(): void {

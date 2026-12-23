@@ -729,6 +729,25 @@ describe('一輪收掉時還沒有結果的工具卡（#297）', () => {
         ['fg-1', 'failed', UNFINISHED_TOOL_TEXT, UNFINISHED_TOOL_CODE],
       ]);
     });
+
+    it('歸屬到前景委派的卡照樣收：停在核准點、root 被中止', () => {
+      const delegation = {
+        event: 'tool-started' as const,
+        tool_call_id: 'task-1',
+        tool_name: 'task',
+        input: JSON.stringify({ description: '幹活', subagent_type: 'worker' }),
+      };
+      const state = reduceAll(emptyConversation(), [
+        frame('tools', [], delegation),
+        // 子日誌開的同一張委派卡帶著 namespace：折疊器從這一顆認得歸屬。
+        frame('tools', ['tools:task-1'], delegation),
+        open('fg-1', ['tools:task-1', 'tools']),
+        frame('lifecycle', [], { event: 'completed', graph_name: 'root', aborted: true }),
+      ]);
+      expect(
+        state.entries.find((entry) => entry.kind === 'tool' && entry.callId === 'fg-1'),
+      ).toMatchObject({ status: 'failed', attribution: { kind: 'subagent', callId: 'task-1' } });
+    });
   });
 
   it('子代理那一層的收尾不算：只有 root 那顆在講「這一輪」', () => {
