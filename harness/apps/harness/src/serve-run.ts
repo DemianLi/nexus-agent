@@ -1006,6 +1006,15 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     options.conversation === undefined
       ? await acquireHomeLock(resolveHarnessHome(env), options.homeLock)
       : { unavailable: '對話行程不拿 home 鎖' };
+  const releaseHomeLock = async (): Promise<void> => {
+    if ('unavailable' in homeLock) return;
+    try {
+      await homeLock.release();
+    } catch (error: unknown) {
+      log(`[home 鎖] 放鎖失敗：${errorChain(error)}`);
+      throw error;
+    }
+  };
   // **根由這裡持有**。Cordis 根的 logger 是伺服器日誌的出口，所以 `attachLog` **在第一行日誌之前**呼叫：
   // exporter 要讀完清單才知道設定，晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理）一樣印得出來；
   // 起不來的路徑掛出廠設定（`mountDefault`）。
@@ -1037,14 +1046,14 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     // 根在這裡收掉（`dispose` 冪等，`startUnderHomeLock` 自己收過也沒關係）；收之前先掛 exporter，收尾拋的錯才印得出來。
     serverLog?.mountDefault();
     await root?.dispose().catch(() => {});
-    if (!('unavailable' in homeLock)) await homeLock.release().catch(() => undefined);
+    await releaseHomeLock().catch(() => undefined);
     throw error;
   }
   return {
     ...started,
     close: async (options) => {
       // 放鎖是 `close()` 的最後一步，排在 server、thread、日誌、根、代理都收完之後：鎖放掉之後，
-      // 下一台才可以碰這些檔。收尾失敗也要放；兩邊都失敗時以收尾的為主（放鎖只是關一個 fd）。
+      // 下一台才可以碰這些檔。收尾失敗也要放；兩邊都失敗時以收尾的為主。
       let closeFailure: { readonly error: unknown } | undefined;
       try {
         await started.close(options);
@@ -1052,7 +1061,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
         closeFailure = { error };
       }
       try {
-        if (!('unavailable' in homeLock)) await homeLock.release();
+        await releaseHomeLock();
       } catch (error: unknown) {
         closeFailure ??= { error };
       }

@@ -206,7 +206,10 @@ mod bridge {
     use super::common::{client, wait_for};
     use super::*;
 
-    fn open(bridge: &Bridge, config: &Value) -> Result<nexus_host::mcp::bridge::Opened, String> {
+    pub(super) fn open(
+        bridge: &Bridge,
+        config: &Value,
+    ) -> Result<nexus_host::mcp::bridge::Opened, String> {
         bridge.send(Command::Open {
             open: 1,
             server: Box::new(Server::parse(config).expect("設定")),
@@ -272,7 +275,7 @@ mod bridge {
         let _ = std::fs::remove_file(&pid_file);
     }
 
-    fn read_pid(pid_file: &str) -> i32 {
+    pub(super) fn read_pid(pid_file: &str) -> i32 {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if let Some(pid) = std::fs::read_to_string(pid_file)
@@ -331,28 +334,9 @@ mod bridge {
             .to_string()
     }
 
-    /// 核心沒有 Landlock 時 `--exec` 起不來，這裡紅，不跳過；有控制終端時的處理同 `reap_收掉被_spawner_exec_包起來的整組`。
     #[cfg(target_os = "linux")]
-    #[test]
-    fn 宿主包過的_server_經真的_spawner_沙箱擋住讀根外的檔_守衛不擋() {
-        if super::group::has_controlling_terminal() {
-            assert!(
-                std::env::var_os("CI").is_none(),
-                "CI 環境的測試行程有控制終端：spawner 會拒絕包 --exec 的 server，這一支測不了"
-            );
-            eprintln!("跳過：測試行程有控制終端（用 `setsid cargo test` 跑）");
-            return;
-        }
-        let root = std::env::temp_dir().join(format!("nexus-host-wrap-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        for dir in ["allowed", "outside", "work", "home", "serve"] {
-            std::fs::create_dir_all(root.join(dir)).expect("目錄");
-        }
-        let root = std::fs::canonicalize(root).expect("realpath");
-        let path = |name: &str| root.join(name).to_str().expect("UTF-8").to_string();
-        std::fs::write(root.join("allowed/f"), "inside").expect("寫");
-        std::fs::write(root.join("outside/f"), "secret").expect("寫");
-        let facts = wrap::HostFacts {
+    pub(super) fn host_facts(path: &dyn Fn(&str) -> String) -> wrap::HostFacts {
+        wrap::HostFacts {
             linux: true,
             spawner: Some(
                 spawner_common::built("nexus-sandbox-spawner")
@@ -374,7 +358,31 @@ mod bridge {
             serve_home: path("serve"),
             user_homes: vec![path("home")],
             parent_env: Default::default(),
-        };
+        }
+    }
+
+    /// 核心沒有 Landlock 時 `--exec` 起不來，這裡紅，不跳過；有控制終端時的處理同 `reap_收掉被_spawner_exec_包起來的整組`。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn 宿主包過的_server_經真的_spawner_沙箱擋住讀根外的檔_守衛不擋() {
+        if super::group::has_controlling_terminal() {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "CI 環境的測試行程有控制終端：spawner 會拒絕包 --exec 的 server，這一支測不了"
+            );
+            eprintln!("跳過：測試行程有控制終端（用 `setsid cargo test` 跑）");
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("nexus-host-wrap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["allowed", "outside", "work", "home", "serve"] {
+            std::fs::create_dir_all(root.join(dir)).expect("目錄");
+        }
+        let root = std::fs::canonicalize(root).expect("realpath");
+        let path = |name: &str| root.join(name).to_str().expect("UTF-8").to_string();
+        std::fs::write(root.join("allowed/f"), "inside").expect("寫");
+        std::fs::write(root.join("outside/f"), "secret").expect("寫");
+        let facts = host_facts(&path);
         let template = fake_config_with(
             &path("work/pid"),
             &[
@@ -1179,6 +1187,8 @@ fn reap_收掉忽略_sigterm_的子行程() {
 /// 整組收線的測試：用 `/proc` 與 `setsid`，只在 Linux 上編。
 #[cfg(target_os = "linux")]
 mod group {
+    use super::bridge::{host_facts, open, read_pid};
+    use super::common::{client, wait_for};
     use super::*;
 
     /// 這個行程有沒有控制終端：`/proc/self/stat` 的 `tty_nr` 不是 0。讀不到也當成有（保守，不跳過）。
@@ -1552,6 +1562,234 @@ mod group {
             );
         });
         let _ = std::fs::remove_file(&file);
+    }
+
+    /// 照抄一份，不從被測的 crate 取。
+    const STDIO_OOM_SCORE_ADJ: i32 = 800;
+
+    fn oom_score_adj(pid: i32) -> i32 {
+        std::fs::read_to_string(format!("/proc/{pid}/oom_score_adj"))
+            .expect("讀得到 oom_score_adj")
+            .trim()
+            .parse()
+            .expect("數字")
+    }
+
+    #[test]
+    fn 三種起法的_server_與子行程都調高_oom_score_adj_宿主不動() {
+        if has_controlling_terminal() {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "CI 環境的測試行程有控制終端：spawner 會拒絕包 --exec 的 server，這一支測不了"
+            );
+            eprintln!("跳過：測試行程有控制終端（用 `setsid cargo test` 跑）");
+            return;
+        }
+        let me = std::process::id() as i32;
+        let baseline = oom_score_adj(me);
+        assert!(baseline < STDIO_OOM_SCORE_ADJ, "{baseline}");
+        let root = std::env::temp_dir().join(format!("nexus-host-oom-{me}"));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["work", "home", "serve"] {
+            std::fs::create_dir_all(root.join(dir)).expect("目錄");
+        }
+        let root = std::fs::canonicalize(root).expect("realpath");
+        let path = |name: &str| root.join(name).to_str().expect("UTF-8").to_string();
+        let facts = host_facts(&path);
+        let sandbox = wrap::Wrap::Sandbox {
+            readable: vec![],
+            writable: vec![path("work")],
+        };
+        for (tag, how) in [
+            ("direct", None),
+            ("guard", Some(wrap::Wrap::Guard)),
+            ("exec", Some(sandbox)),
+        ] {
+            let server_file = path(&format!("work/{tag}.pid"));
+            let child_file = path(&format!("work/{tag}-child.pid"));
+            let mut config = fake_config(&server_file);
+            config["connection"]["args"] = json!([
+                "-c",
+                format!("{}{FAKE_SERVER}", grandchild_script(&child_file, ""))
+            ]);
+            if let Some(how) = &how {
+                config = wrap::apply(&config, Some(how), Some(&facts)).expect("包得了");
+                assert_eq!(
+                    config["connection"]["command"],
+                    facts.spawner.as_deref().expect("spawner"),
+                    "{tag}：真的包了"
+                );
+            }
+            let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+            open(&bridge, &config).expect("連得上");
+            let server = read_pid(&server_file);
+            let grandchild = read_grandchild(&child_file);
+            assert_eq!(oom_score_adj(server), STDIO_OOM_SCORE_ADJ, "{tag}：server");
+            assert_eq!(
+                oom_score_adj(grandchild),
+                STDIO_OOM_SCORE_ADJ,
+                "{tag}：server 起的子行程"
+            );
+            assert_eq!(oom_score_adj(me), baseline, "{tag}：宿主被動到了");
+            bridge.send(Command::Shutdown);
+            wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    const OOM_CHILD: &str = "NEXUS_STDIO_TEST_OOM_CHILD";
+
+    fn in_oom_child() -> bool {
+        std::env::var_os(OOM_CHILD).is_some()
+    }
+
+    /// 在另一個行程裡只跑 `group::{name}`：`oom_score_adj`、環境變數與 [`stdio::configure`] 都是整個行程的，不能在平行跑的測試行程裡改。
+    fn run_alone(
+        name: &str,
+        inherit_oom_score_adj: Option<&'static str>,
+        env: &[(&str, &str)],
+    ) -> String {
+        use std::os::unix::process::CommandExt;
+        let mut command = std::process::Command::new(std::env::current_exe().expect("測試執行檔"));
+        command
+            .args(["--exact", &format!("group::{name}"), "--nocapture"])
+            .env(OOM_CHILD, "1")
+            .envs(env.iter().copied());
+        if let Some(value) = inherit_oom_score_adj {
+            // SAFETY：pre_exec 裡只做系統呼叫。
+            unsafe {
+                command.pre_exec(move || {
+                    let fd = libc::open(c"/proc/self/oom_score_adj".as_ptr(), libc::O_WRONLY);
+                    if fd < 0 || libc::write(fd, value.as_ptr().cast(), value.len()) < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    libc::close(fd);
+                    Ok(())
+                });
+            }
+        }
+        let output = command.output().expect("起得來");
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(output.status.success(), "{stdout}{stderr}");
+        assert!(stdout.contains("1 passed"), "沒跑到那一支：{stdout}");
+        stderr
+    }
+
+    /// 等到 `pid` 真的換成 `cmdline` 那支程式：沒回報錯誤就死在 `exec` 之前的子行程，`spawn` 照樣回成功，殭屍的 `oom_score_adj` 也照樣讀得到。
+    fn wait_until_exec(pid: i32, cmdline: &[u8]) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let now = std::fs::read(format!("/proc/{pid}/cmdline")).expect("讀得到 cmdline");
+            if now == cmdline {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "server 沒跑起來：cmdline 是 {:?}",
+                String::from_utf8_lossy(&now)
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    fn spawned_oom_score_adj(count: usize) -> Vec<i32> {
+        reap_runtime().block_on(async {
+            let mut values = Vec::new();
+            for _ in 0..count {
+                let (stdio::Spawned { child, transport }, pid) =
+                    spawn_for_reap("/bin/sleep", &["30"]);
+                wait_until_exec(pid, b"/bin/sleep\x0030\x00");
+                values.push(oom_score_adj(pid));
+                drop(transport);
+                drop(child);
+            }
+            values
+        })
+    }
+
+    #[test]
+    fn 繼承的_oom_score_adj_更高時不往下調() {
+        if in_oom_child() {
+            assert_eq!(oom_score_adj(std::process::id() as i32), 900);
+            assert_eq!(spawned_oom_score_adj(1), [900]);
+            return;
+        }
+        let stderr = run_alone("繼承的_oom_score_adj_更高時不往下調", Some("900"), &[]);
+        assert!(!stderr.contains("寫不進去"), "寫得進去不記：{stderr}");
+    }
+
+    #[test]
+    fn 繼承的_oom_score_adj_較低時調高() {
+        if in_oom_child() {
+            let own = oom_score_adj(std::process::id() as i32);
+            assert!((1..STDIO_OOM_SCORE_ADJ).contains(&own), "{own}");
+            assert_eq!(spawned_oom_score_adj(1), [STDIO_OOM_SCORE_ADJ]);
+            return;
+        }
+        // 只往上調：沒有 `CAP_SYS_RESOURCE` 的行程調不到 `oom_score_adj_min` 以下，而那個值讀不到。
+        let inherit = (oom_score_adj(std::process::id() as i32) < 100).then_some("100");
+        run_alone("繼承的_oom_score_adj_較低時調高", inherit, &[]);
+    }
+
+    #[cfg(feature = "test-hooks")]
+    #[test]
+    fn oom_score_adj_寫不進去照起_只記一行() {
+        if in_oom_child() {
+            let own = oom_score_adj(std::process::id() as i32);
+            assert_eq!(spawned_oom_score_adj(2), [own, own]);
+            return;
+        }
+        // 目錄讀得開、寫不開：只有不存在的路徑的話，探測開成唯讀也看不出來。
+        let dir = std::env::temp_dir();
+        for (path, errno) in [
+            ("/nonexistent/oom_score_adj", libc::ENOENT),
+            (dir.to_str().expect("UTF-8"), libc::EISDIR),
+        ] {
+            let stderr = run_alone(
+                "oom_score_adj_寫不進去照起_只記一行",
+                None,
+                &[("NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH", path)],
+            );
+            assert_eq!(
+                stderr
+                    .matches(&format!("oom_score_adj 寫不進去（errno {errno}）"))
+                    .count(),
+                1,
+                "{stderr}"
+            );
+        }
+    }
+
+    #[test]
+    fn 監督行程起的宿主_server_調高_oom_score_adj() {
+        if in_oom_child() {
+            stdio::configure(None, None);
+            assert_eq!(spawned_oom_score_adj(1), [STDIO_OOM_SCORE_ADJ]);
+            return;
+        }
+        run_alone("監督行程起的宿主_server_調高_oom_score_adj", None, &[]);
+    }
+
+    /// `--mcp-groups-file` 只有不經監督行程起的宿主會帶（CLI `--composition`、macOS 原生 serve）：那條路上對話行程沒有調高，server 也不調，
+    /// 不然沒吃記憶體的 server 會排在吃記憶體的對話前面。
+    #[test]
+    fn 不經監督行程起的宿主_server_的_oom_score_adj_照繼承的() {
+        if in_oom_child() {
+            let own = oom_score_adj(std::process::id() as i32);
+            assert!(own < STDIO_OOM_SCORE_ADJ, "{own}");
+            let groups =
+                std::env::temp_dir().join(format!("nexus-host-oom-groups-{}", std::process::id()));
+            stdio::configure(Some(groups.clone()), None);
+            assert_eq!(spawned_oom_score_adj(1), [own]);
+            let _ = std::fs::remove_file(groups);
+            return;
+        }
+        run_alone(
+            "不經監督行程起的宿主_server_的_oom_score_adj_照繼承的",
+            None,
+            &[],
+        );
     }
 }
 
