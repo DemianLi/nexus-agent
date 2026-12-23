@@ -1,4 +1,3 @@
-//! 提交換掉提供者時，同一次的候選綁哪一份（`Kernel::awaits_replacement`，#4405）。
 //! 提供者的 `apply` 回 `Pending`、下一次 `poll` 才提供，跟葉子列一樣非同步。
 
 #[path = "common/kernel_support.rs"]
@@ -25,7 +24,6 @@ impl Service for Relayed {
     const NAME: &'static str = "relayed";
 }
 
-/// `give`：`poll` 時提供 [`Counter`]。`need`：讀哪一個服務，讀到負數就掛失敗。`relay`：改成把讀到的值轉成 [`Relayed`]，不判正負。
 struct Node {
     tag: i64,
     give: Option<i64>,
@@ -88,7 +86,6 @@ impl Plugin for Node {
     }
 }
 
-/// `name` 列：宣告依賴 `needs`（名字與是否可選），manifest 宣告提供 `provides`。
 fn node(
     name: &'static str,
     provides: Option<&'static str>,
@@ -138,7 +135,6 @@ fn consumer(config: &str) -> Row {
 const READ: &str = r#"{"need":"counter","tag":1}"#;
 const READ_2: &str = r#"{"need":"counter","tag":2}"#;
 
-/// 推進到穩定；`apply` 永不回的列靠把時間推過時限收掉。
 fn settle(k: &mut Kernel, now: &mut Instant) {
     for round in 0..50 {
         k.run(*now);
@@ -162,7 +158,6 @@ fn booted(rows: &[Row]) -> (Booting, Instant) {
     (k, now)
 }
 
-/// 提交並推進到穩定；失敗回原因。
 fn commit(k: &mut Kernel, now: &mut Instant, rows: Vec<Row>) -> Result<(), String> {
     k.commit(&Tree::new(rows)).expect("這棵樹應該被接受");
     settle(k, now);
@@ -186,9 +181,15 @@ thread_local! {
     static SEEN: RefCell<HashMap<i64, i64>> = RefCell::default();
 }
 
-/// 設定裡帶 `tag` 的列最後一次 `apply` 讀到的值。
 fn value_seen(tag: i64) -> i64 {
     SEEN.with(|s| *s.borrow().get(&tag).expect("這一列讀過值"))
+}
+
+fn blames(error: &str, row: &str) -> bool {
+    error.starts_with(&format!("{row}："))
+        || error
+            .strip_prefix("沒有穩定成 ACTIVE：")
+            .is_some_and(|rows| rows.split('、').any(|name| name == row))
 }
 
 #[test]
@@ -239,7 +240,6 @@ fn an_optional_dependency_is_reloaded_with_the_replacement() {
 
 #[test]
 fn a_chain_of_changed_rows_waits_link_by_link() {
-    // 改回時三列的設定都換過（`tag`），中間那一列也是候選。改壞那一次只改提供者。
     let rows = |give, round: i64| {
         vec![
             provider(give),
@@ -311,7 +311,7 @@ fn a_replacement_that_cannot_start_fails_the_commit_and_nothing_waits_forever() 
         let before = k.report();
         let changed = vec![broken, consumer(r#"{"need":"counter","hang":false}"#)];
         let error = commit(&mut k, &mut now, changed).expect_err("新提供者起不來");
-        assert!(error.contains(names), "{error}");
+        assert!(blames(&error, names), "{error}");
         assert_eq!(k.report(), before);
     }
 }
@@ -360,7 +360,6 @@ fn a_provider_nobody_replaces_is_still_bound() {
     }
 }
 
-/// 要收掉的舊提供者自己宣告、也自己要讀的那一列：替代它的是別人，不是自己，不能等自己。
 #[test]
 fn a_candidate_does_not_wait_for_itself() {
     let wrapper = |give| {
@@ -399,7 +398,6 @@ fn a_row_outside_the_commit_keeps_seeing_the_old_provider_while_it_runs() {
     settle(&mut k, &mut now);
 }
 
-/// 提供者帶版本、消費者限 `^1.0.0`。
 fn ranged(give: i64, version: &str, consumer_config: &str) -> Vec<Row> {
     let Row::Plugin { spec, config, .. } = consumer(consumer_config) else {
         unreachable!("consumer 是插件列")
@@ -421,8 +419,6 @@ fn ranged(give: i64, version: &str, consumer_config: &str) -> Vec<Row> {
     ]
 }
 
-/// 提供者與消費者同一次都換、新提供者成功、消費者在新的上面起不來：整份退回並指名消費者，不是切過去之後只掉它。
-/// 退回之後正式的仍是舊兩列，下一次改好就好。
 #[test]
 fn a_changed_consumer_that_cannot_start_on_the_replacement_rejects_the_whole_tree() {
     for (what, next) in [
@@ -437,7 +433,7 @@ fn a_changed_consumer_that_cannot_start_on_the_replacement_rejects_the_whole_tre
         assert_eq!(health(&k, "c"), Health::Active, "{what}");
         let before = k.report();
         let error = commit(&mut k, &mut now, next).expect_err(what);
-        assert!(error.contains('c'), "{what}：{error}");
+        assert!(blames(&error, "c"), "{what}：{error}");
         assert_eq!(k.report(), before, "{what}");
         commit(&mut k, &mut now, ranged(3, "1.0.0", READ_2)).expect(what);
         assert_eq!(value_seen(2), 3, "{what}");

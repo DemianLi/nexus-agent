@@ -341,7 +341,6 @@ pub struct KernelHost {
     early_tree: Option<(u64, Value)>,
     tree_limit: Duration,
     tree_since: Option<Instant>,
-    /// 這一次換樹到現在，每一列進過哪些狀態。反覆起落的列只有第一輪算往前走。
     tree_reached: HashSet<(FiberId, State)>,
     tree_moved: bool,
     sites: HashMap<String, String>,
@@ -748,7 +747,6 @@ impl KernelHost {
         self.tree_reached.clear();
     }
 
-    /// [`crate::kernel::Limits::tree`] 量的是多久沒有任何一列往前走，不是整次換樹花多久。
     fn watch_tree(&mut self, now: Instant) {
         let Some(mut since) = self.tree_since else {
             return;

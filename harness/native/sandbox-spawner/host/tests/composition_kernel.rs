@@ -378,7 +378,7 @@ struct Conversation {
 
 impl Leaf {
     fn read_for(&mut self, wait: Duration) -> Option<Option<PairMessage>> {
-        self.stream.set_read_timeout(Some(wait)).unwrap();
+        let _ = self.stream.set_read_timeout(Some(wait));
         let mut chunk = [0u8; 4096];
         let outcome = loop {
             if let Some(payload) = take_frame_within(&mut self.buf, MAX_FRAME).unwrap() {
@@ -393,10 +393,8 @@ impl Leaf {
                 Err(err) => panic!("讀橋失敗：{err}"),
             }
         };
-        // 對方關掉的連線，macOS 對它設逾時回 EINVAL；那時已經讀到 EOF，不用再設。
-        if !matches!(outcome, Some(None)) {
-            self.stream.set_read_timeout(Some(GUARD)).unwrap();
-        }
+        // 對方關掉的連線，macOS 對它設逾時回 EINVAL。
+        let _ = self.stream.set_read_timeout(Some(GUARD));
         outcome
     }
 
@@ -1110,7 +1108,6 @@ fn linked_row(name: &str, provides: &str, needs: Option<(&str, bool)>, config: u
     })
 }
 
-/// 送一則 `tree`，之後每個 apply／dispose 隔 `delay` 才回報，直到安靜一秒或橋斷。回 `(橋有沒有斷, 指令, tree 的結果)`。
 fn serve_slowly(
     rig: &Rig,
     leaf: &mut Leaf,
@@ -1196,7 +1193,6 @@ fn rows_that_keep_flapping_still_hit_the_tree_limit() {
     assert!(stuck_line(&rig).contains("卡住"));
 }
 
-/// 葉子列的停點：新提供者的 `apply` 還沒回報之前，消費者的候選不掛（#4405）。
 #[test]
 fn a_leaf_consumer_is_not_applied_until_the_replacement_reports() {
     let (rig, mut leaf) = started_empty("tree-wait-replacement");
