@@ -2,7 +2,7 @@ import { tool } from '@langchain/core/tools';
 import { interrupt, MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry } from '@nexus/core';
 import { zodTool } from '@nexus/tools';
-import { APPROVAL_INTERRUPT_KIND } from '@nexus/core';
+import { APPROVAL_INTERRUPT_KIND, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH } from '@nexus/core';
 import {
   emptyConversation,
   reduceAll,
@@ -1008,6 +1008,32 @@ describe('開線時補送子代理還開著的工具卡', () => {
     },
     20000,
   );
+
+  it('按停收回：本體開始過的委派卡與沒起跑的卡，碼與紅字各照各的', async () => {
+    const rig = await open({
+      root: [
+        {
+          content: '委派並動手。',
+          toolCalls: [...delegation('a', false).toolCalls!, { name: 'danger', id: 'r1', args: {} }],
+        },
+        { content: '根收工。' },
+      ],
+      workers: { a: [{ content: '動手。', toolCalls: [{ name: 'danger', id: 'd1', args: {} }] }] },
+    });
+    rig.say();
+    await until(() => rig.pump.awaitingInput, 5000);
+    await rig.pump.whenIdle();
+    await rig.pump.cancel();
+    await rig.pump.whenIdle();
+    const card = (callId: string) =>
+      toolEntries(rig.first).find((entry) => entry.callId === callId)!;
+    await until(() => card('call-a').status === 'failed' && card('r1').status === 'failed', 5000);
+    expect([card('call-a').errorCode, card('r1').errorCode]).toEqual([
+      TOOL_ABORTED,
+      TOOL_ABORTED_BEFORE_DISPATCH,
+    ]);
+    expect(card('call-a').error).not.toBe(card('r1').error);
+  }, 20000);
 
   it('背景同一輪兩張卡都沒有結果：兩張都收成失敗、都不補', async () => {
     const rig = await open({
