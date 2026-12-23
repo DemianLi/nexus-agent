@@ -152,6 +152,8 @@ export function createKernelLeaf(
       for (const registration of next.registrations) registration.release = registration.adopt();
     } catch (error) {
       releaseRow(next);
+      // 仍算持有：登記全撤了，但它收掉之前不換人接手，也不再挑它。
+      next.holding = true;
       throw error;
     }
   };
@@ -264,7 +266,9 @@ export function createKernelLeaf(
       } catch (error) {
         // 接手的那一列早就報了 applied，內核不會再問它；這裡不記，它在樹上看起來起著、卻什麼都沒登記。
         const message = error instanceof Error ? error.message : String(error);
-        for (const key of stage.rows.keys()) tree.markKernelRow(plugin, key, false);
+        for (const [key, row] of stage.rows) {
+          if (row.holding) tree.markKernelRow(plugin, key, false);
+        }
         tree.failKernelRow(plugin, message);
         log(`[葉子薄層] ${plugin} 接手的那一列登記失敗：${message}`);
       }

@@ -9,6 +9,7 @@ import type { ReloadStall } from './kernel-reload-stall.fixture.js';
 export const RELOAD_ROW_ID = 'reload-row';
 
 export const reloadTool = (label: string): string => `reload_tool_${label}`;
+export const reloadEarlyTool = (label: string): string => `reload_early_${label}`;
 export const reloadCommand = (label: string): string => `reload-${label}`;
 
 export const configSchema = z.strictObject({
@@ -17,18 +18,21 @@ export const configSchema = z.strictObject({
   fail: z.boolean().default(false),
   onDisposeLate: z.enum(['none', 'hold']).default('none'),
   registers: z.enum(['none', 'tools', 'all', 'clash']).default('all'),
+  early: z.boolean().default(false),
 });
 
 const stall = defineHandle<ReloadStall>()('kernelReloadStall', '^1.0.0');
 const tools = defineHandle<ToolRegistry>()('tools', '^2.5.0');
 const commands = defineHandle<CommandRegistry>()('commands', '^1.0.0');
+// 只用來讓清單切換落盤時這一列就地重掛（同一個實例）。
+const durability = defineHandle<object>()('sessionDurability', '^1.0.0', { optional: true });
 
 export const manifest = defineManifestV2({
   id: RELOAD_ROW_ID,
   version: '0.1.0',
   owner: '平台團隊',
   provides: [],
-  consumes: [stall, tools, commands],
+  consumes: [stall, tools, commands, durability],
   config: configSchema,
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
@@ -58,6 +62,7 @@ export const { apply } = definePluginV2({
       // 同名再登記一次：登記延到接手時才進樹，第二筆在那時拋錯。
       if (config.registers === 'clash') {
         handles.tools.register({ ...createEchoTool(config.label), name: reloadTool(config.label) });
+        handles.kernelReloadStall.disposer(config.onDisposeLate);
         return;
       }
       handles.tools.gate!(async () => ({ kind: 'allow' }));
@@ -73,6 +78,12 @@ export const { apply } = definePluginV2({
     const held = armed;
     if (held === undefined) return register();
     armed = undefined;
+    if (config.early) {
+      handles.tools.register({
+        ...createEchoTool(config.label),
+        name: reloadEarlyTool(config.label),
+      });
+    }
     held.reach();
     return held.gate.then(register);
   },

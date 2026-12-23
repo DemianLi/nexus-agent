@@ -414,7 +414,6 @@ export class LeafTree implements FunctionPluginHost {
     const keys = this.#kernelApplied.get(rowId) ?? new Set<number>();
     if (applied) {
       keys.add(row);
-      this.#kernelFailed.delete(rowId);
     } else keys.delete(row);
     this.#kernelApplied.set(rowId, keys);
   }
@@ -659,6 +658,10 @@ export class LeafTree implements FunctionPluginHost {
         live.length === 0 ? [] : host,
       );
       this.#kernelCommitted = true;
+      // 整份收斂了才清：回報當下就清，晚到的被放棄候選會蓋掉正式列的失敗原因。
+      for (const [id, keys] of this.#kernelApplied) {
+        if (keys.size > 0) this.#kernelFailed.delete(id);
+      }
     } catch (error) {
       reject(error instanceof Error ? error.message : String(error));
     }

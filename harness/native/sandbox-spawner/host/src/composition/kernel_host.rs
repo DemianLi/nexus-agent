@@ -333,6 +333,8 @@ struct PendingTree {
     id: u64,
     seq_at_commit: u64,
     committed: Option<Result<Value, CallError>>,
+    /// 這一次清單上的插件名。
+    listed: HashSet<String>,
 }
 
 pub struct KernelHost {
@@ -599,15 +601,16 @@ impl KernelHost {
                 .collect();
             rows.extend(self.rows.rows(&defs)?);
             note_sites(&mut self.sites, &defs);
-            let names = defs
+            let listed: HashSet<String> = defs
                 .iter()
                 .filter_map(|def| field(&def.manifest, "name").and_then(Value::as_str))
-                .map(String::from);
-            self.names.extend(names);
-            Ok(rows)
+                .map(String::from)
+                .collect();
+            self.names.extend(listed.iter().cloned());
+            Ok((rows, listed))
         });
-        let rows = match rows {
-            Ok(rows) => rows,
+        let (rows, listed) = match rows {
+            Ok(parsed) => parsed,
             Err(why) => {
                 refuse(pair, ErrorCode::BadPayload, why);
                 return;
@@ -620,6 +623,7 @@ impl KernelHost {
                     id,
                     seq_at_commit,
                     committed: None,
+                    listed,
                 });
                 self.tree_since = Some(now);
             }
@@ -791,12 +795,14 @@ impl KernelHost {
             id,
             seq_at_commit,
             committed: Some(outcome),
+            listed,
         }) = &self.tree_call
         else {
             return;
         };
         if outcome.is_ok()
-            && !self.rows_settled(|report, row| self.out_of_reach(report, row, *seq_at_commit))
+            && !self
+                .rows_settled(|report, row| self.out_of_reach(report, row, *seq_at_commit, listed))
         {
             return;
         }
@@ -843,11 +849,21 @@ impl KernelHost {
         self.rows_settled(|_, _| false)
     }
 
-    /// 葉子現在與之後都不會讓 `row` 持有登記：同一個插件有另一列 `Active`，而 `row` 還沒從 `apply` 回來
-    /// （`Active` 那一列先拿到），或 `Active` 那一列在這次提交裡沒有重掛過（一直持有著）。`Active` 的只會是正式列。
-    fn out_of_reach(&self, report: &[FiberReport], row: &FiberReport, seq_at_commit: u64) -> bool {
+    /// 葉子現在與之後都不會讓 `row` 持有登記。`row` 還沒從 `apply` 回來時：清單上沒有它（葉子上沒有它的登記可撤），
+    /// 或同一個插件有另一列 `Active`（那一列先拿到）。回來了的：`Active` 那一列在這次提交裡沒有重掛過（一直持有著）。
+    /// `Active` 的只會是正式列。
+    fn out_of_reach(
+        &self,
+        report: &[FiberReport],
+        row: &FiberReport,
+        seq_at_commit: u64,
+        listed: &HashSet<String>,
+    ) -> bool {
         let kernel = self.core.view();
         let applied = kernel.leaf_hold(row.id).is_none_or(|hold| hold.applied);
+        if !applied && !listed.contains(&row.name) {
+            return true;
+        }
         report.iter().any(|other| {
             other.name == row.name
                 && other.health == Health::Active
