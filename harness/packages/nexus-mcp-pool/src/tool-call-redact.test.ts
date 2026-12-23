@@ -206,3 +206,21 @@ describe('connectGeneration／openClient：連線階段的錯誤遮掉憑證值'
     expect((thrown.cause as Error).stack).not.toContain('scrubbedCopy');
   }, 30_000);
 });
+
+describe('toolCallOf：呼叫的身分', () => {
+  it('callId 交給 callTool 的選項；空字串（取不到）不帶（#4261）', async () => {
+    const seen: object[] = [];
+    const client = {
+      getProtocolEra: () => 'legacy',
+      callTool: (_params: unknown, sent: object) => {
+        seen.push(sent);
+        return Promise.resolve({ content: [] });
+      },
+    } as unknown as Client;
+    const call = toolCallOf(client, 'srv', descriptor, options(NO_REDACTION));
+    await call({}, exec);
+    await call({}, { ...exec, callId: '' });
+    expect(seen[0]).toMatchObject({ callId: 'call_1' });
+    expect(seen[1]).not.toHaveProperty('callId');
+  });
+});
