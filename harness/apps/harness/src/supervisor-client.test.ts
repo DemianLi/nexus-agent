@@ -1,12 +1,15 @@
+import { getEventListeners } from 'node:events';
 import { PassThrough } from 'node:stream';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SupervisorClient, SupervisorGoneError } from './supervisor-client.js';
 import {
   decodeFrontRequest,
   encodeFrontEvent,
+  encodeFrontRequest,
   frame,
+  MAX_FRAME,
   PROTOCOL_VERSION,
   takeFrames,
   type DeathCause,
@@ -326,6 +329,43 @@ describe('SupervisorClient', () => {
     expect(settled).toEqual(['second']);
     h.emit({ type: 'approved', request: 1, recorded: true });
     await first;
+  });
+
+  it('編出來超過一框的 approve 不送、丟錯；剛好一框的照送（超框的監督行程會殺掉前台）', async () => {
+    const h = harness();
+    const overhead = encodeFrontRequest({
+      type: 'approve',
+      request: 1,
+      threadId: 't1',
+      interruptId: '',
+    }).length;
+    await expect(h.client.approve('t1', 'x'.repeat(MAX_FRAME - overhead + 1))).rejects.toThrow(
+      '超過一框',
+    );
+    await expect(h.client.approve('長'.repeat(MAX_FRAME / 2), 'i')).rejects.toThrow('超過一框');
+    await tick();
+    expect(h.sent).toEqual([]);
+    expect(h.warnings).toHaveLength(2);
+    expect(h.warnings.join('')).not.toContain('xx');
+
+    const fits = 'x'.repeat(MAX_FRAME - overhead);
+    void h.client.approve('t1', fits).catch(() => undefined);
+    await tick();
+    expect(h.sent.map((request) => request.type)).toEqual(['approve']);
+  });
+
+  it('超框而拒絕的 approve 收掉自己：abort 監聽拆了，之後的 down 找不到它（#4261）', async () => {
+    const h = harness();
+    const controller = new AbortController();
+    await expect(h.client.approve('t1', 'x'.repeat(MAX_FRAME), controller.signal)).rejects.toThrow(
+      '超過一框',
+    );
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+
+    const removed = vi.spyOn(controller.signal, 'removeEventListener');
+    h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
+    await tick();
+    expect(removed).not.toHaveBeenCalled();
   });
 
   it('那條 thread 先 down 的 approve 丟錯，別條的照等', async () => {

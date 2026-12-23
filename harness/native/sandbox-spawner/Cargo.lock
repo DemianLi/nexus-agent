@@ -685,6 +685,7 @@ dependencies = [
  "libc",
  "nexus-sandbox-spawner",
  "reqwest",
+ "ring",
  "rmcp",
  "rustls",
  "saphyr-parser",

@@ -184,7 +184,12 @@ describe('子代理叫宣告要問的 MCP 工具', () => {
       expect(requests[0]?.params.namespace[0]).toMatch(/^tools:/);
       const asked = pump.sessions.root.events.filter((event) => event.type === 'approval/asked');
       expect(asked.map((event) => event.data)).toMatchObject([
-        { toolName: RECORD, reason: REASON },
+        {
+          id: pump.pendings[0]!.interruptId,
+          toolName: RECORD,
+          callId: 'sub-call',
+          reason: REASON,
+        },
       ]);
       expect(crm.calls()).toEqual([]);
 

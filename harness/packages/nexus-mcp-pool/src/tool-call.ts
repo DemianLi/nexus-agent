@@ -123,6 +123,7 @@ export function toolCallOf(
           {
             timeout: options.timeoutMs,
             ...(signal !== undefined && { signal }),
+            ...(exec.callId !== '' && { callId: exec.callId }),
             toolDefinition: roundDefinition,
             ...(inBand && { allowInputRequired: true }),
           } as never,

@@ -14,6 +14,7 @@ reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-n
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["rt", "net", "io-util", "time", "sync", "macros"] }
 saphyr-parser = { version = "=0.3.3", default-features = false }
+ring = "=0.17.14"
 
 [features]
 # 只給整合測試：把 `test-echo` 插件編進 `--plugins` 認得的清單、認 `NEXUS_HOST_TEST_NO_PEER_PID`（讓連線的 pid 讀不到，A⁰），並打開 spawner 那邊的 test-hooks。出貨的建置不帶它。

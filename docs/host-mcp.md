@@ -60,7 +60,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 | method | payload | 塊 | 收尾 |
 | --- | --- | --- | --- |
 | `mcp_open` | `{ name, elicitation? }` | 宿主 `open` 的清單文件字串塊，原樣轉 | `{ binding, ready: {chunks, bytes} }` |
-| `mcp_call` | `{ binding, method, params }`（`params` 是 JSON 文字） | 結果的字串塊，原樣轉 | 宿主 `call` 收尾的 `{chunks, bytes}` |
+| `mcp_call` | `{ binding, method, params, callId? }`（`params` 是 JSON 文字；`callId` 是發起它的工具呼叫，不轉給宿主） | 結果的字串塊，原樣轉 | 宿主 `call` 收尾的 `{chunks, bytes}` |
 | `mcp_watch` | `{ binding }` | 工具藏起來或放回來時一塊 `hidden` 或 `shown` | 綁定結束時 `null` |
 | `mcp_release` | `{ binding }` | 無 | `null` |
 

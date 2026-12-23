@@ -21,6 +21,7 @@ import {
   decodeFrontEvent,
   encodeFrontRequest,
   frame,
+  MAX_FRAME,
   PROTOCOL_VERSION,
   takeFrames,
   type DeathCause,
@@ -190,7 +191,7 @@ export class SupervisorClient {
   /**
    * 告訴監督行程人核准了這條 thread 的一顆中斷，等到回條。
    *
-   * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；沒記到或那條 thread 先 `down` 丟 `Error`；`signal` 中止時以 `signal.reason` 拒絕。
+   * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；沒記到、那條 thread 先 `down` 或編出來超過一框丟 `Error`；`signal` 中止時以 `signal.reason` 拒絕。
    */
   approve(threadId: string, interruptId: string, signal?: AbortSignal): Promise<void> {
     if (this.#gone) return Promise.reject(new SupervisorGoneError());
@@ -209,7 +210,9 @@ export class SupervisorClient {
         resolve: () => settle(resolve),
         reject: (error) => settle(() => reject(error)),
       });
-      this.#send({ type: 'approve', request, threadId, interruptId });
+      if (!this.#send({ type: 'approve', request, threadId, interruptId })) {
+        settle(() => reject(new Error('這顆核准編出來超過一框')));
+      }
     });
   }
 
@@ -244,8 +247,17 @@ export class SupervisorClient {
     if (!this.#gone) this.#send({ type: 'release', threadId });
   }
 
-  #send(request: Parameters<typeof encodeFrontRequest>[0]): void {
-    this.#output.write(frame(encodeFrontRequest(request)));
+  /** 監督行程收到超過 `MAX_FRAME` 的框會殺掉前台，所以超過的不送、回 `false`。 */
+  #send(request: Parameters<typeof encodeFrontRequest>[0]): boolean {
+    const payload = encodeFrontRequest(request);
+    if (payload.length > MAX_FRAME) {
+      this.#warn(
+        `[supervisor] ${request.type} 編出來 ${String(payload.length)} 位元組，超過一框，不送`,
+      );
+      return false;
+    }
+    this.#output.write(frame(payload));
+    return true;
   }
 
   #receive(chunk: Buffer): void {

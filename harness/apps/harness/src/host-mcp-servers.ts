@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 import { resolveOnPath } from './mcp-host-row-service.js';
 import type { ConfigEntry } from './plugin-config.js';
@@ -18,25 +20,101 @@ type Fields = Readonly<Record<string, unknown>>;
 const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+function mcpRows(entries: readonly ConfigEntry[]): Map<string, Fields[]> {
+  const rows = new Map<string, Fields[]>();
+  for (const entry of entries) {
+    if (entry.name !== MCP_PLUGIN_NAME || entry.disabled === true) continue;
+    const { config } = entry;
+    if (!isFields(config) || typeof config['serverName'] !== 'string') continue;
+    rows.set(config['serverName'], [...(rows.get(config['serverName']) ?? []), config]);
+  }
+  return rows;
+}
+
 /**
  * @param entries - 疊好的清單（`composeDefaultEntries` 的結果）。
  * @param cwd - stdio 相對的 `command`／`cwd` 照它解：宿主的工作目錄不是啟動器的。
- * @returns 名字 → 表的一列，照清單順序。沒停用、`config` 是物件且 `serverName` 是字串的才進表；同名的只留第一列（外掛那邊第二列本來就會
- *   因名字重複掛不上）。
+ * @returns 名字 → 表的一列，照清單順序。沒停用、`config` 是物件且 `serverName` 是字串的才進表；同名的只取第一列。
  */
 export function hostMcpServers(
   entries: readonly ConfigEntry[],
   cwd: string = process.cwd(),
 ): Readonly<Record<string, HostMcpServer>> {
-  const table: Record<string, HostMcpServer> = {};
-  for (const entry of entries) {
-    if (entry.name !== MCP_PLUGIN_NAME || entry.disabled === true) continue;
-    const { config } = entry;
-    if (!isFields(config) || typeof config['serverName'] !== 'string') continue;
-    if (Object.hasOwn(table, config['serverName'])) continue;
-    table[config['serverName']] = hostMcpServer(config, cwd);
+  return Object.fromEntries(
+    [...mcpRows(entries)].map(([name, [config]]) => [name, hostMcpServer(config!, cwd)]),
+  );
+}
+
+/** 一台 server 的核准設定；組合行程照它收（`composition/mcp_approval.rs`）。 */
+export interface HostMcpApproval {
+  readonly default: 'ask' | 'allow';
+  readonly exempt: readonly string[];
+}
+
+/** 落單的代理對：`JSON.stringify` 寫得出、過橋的編碼與組合行程都不收。 */
+const LONE_SURROGATE = /\p{Surrogate}/u;
+
+const ASK_ALL: HostMcpApproval = { default: 'ask', exempt: [] };
+
+function approvalOf(config: Fields): HostMcpApproval {
+  const declared = config['approval'];
+  if (!isFields(declared)) return ASK_ALL;
+  const { default: fallback = 'ask', exempt, ...unknown } = declared;
+  if (Object.keys(unknown).length > 0) return ASK_ALL;
+  if (fallback === 'allow')
+    return exempt === undefined ? { default: 'allow', exempt: [] } : ASK_ALL;
+  if (fallback !== 'ask' || !(exempt === undefined || Array.isArray(exempt))) return ASK_ALL;
+  const names: unknown[] = exempt ?? [];
+  return names.every((tool): tool is string => typeof tool === 'string' && tool !== '')
+    ? { default: 'ask', exempt: names.filter((tool) => !LONE_SURROGATE.test(tool)) }
+    : ASK_ALL;
+}
+
+/** 同名兩列時哪一列掛得上，要到外掛驗過才知道：取兩邊都不問的。 */
+function stricter(one: HostMcpApproval, other: HostMcpApproval): HostMcpApproval {
+  if (one.default === 'allow') return other;
+  if (other.default === 'allow') return one;
+  return { default: 'ask', exempt: one.exempt.filter((tool) => other.exempt.includes(tool)) };
+}
+
+/**
+ * 寫成 `<home>/mcp-approval-<內容雜湊>.json`，回它的路徑。組合行程到起的時候才讀，而啟動器寫檔時還沒拿
+ * home 鎖：固定檔名會讓另一次啟動（就算隨後被鎖擋下）換掉跑著那台讀到的設定，所以內容不同就是另一個檔，舊的留著。
+ *
+ * @throws 寫不進去（磁碟滿、目標是目錄）：訊息以「寫不了 MCP 核准檔」開頭並指名檔案。暫存檔不留。
+ */
+export function writeMcpApprovalFile(
+  home: string,
+  approvals: Readonly<Record<string, HostMcpApproval>>,
+): string {
+  const content = `${JSON.stringify(approvals)}\n`;
+  const file = join(
+    home,
+    `mcp-approval-${createHash('sha256').update(content).digest('hex')}.json`,
+  );
+  const staged = `${file}.${String(process.pid)}.tmp`;
+  try {
+    writeFileSync(staged, content, { mode: 0o600 });
+    renameSync(staged, file);
+  } catch (error) {
+    rmSync(staged, { force: true });
+    throw new Error(`寫不了 MCP 核准檔 ${file}：${String(error)}`, { cause: error });
   }
-  return table;
+  return file;
+}
+
+/**
+ * @returns 名字 → 核准設定，收的列同 {@link hostMcpServers}，名字有落單代理對的 server 與豁免名不收。`@nexus/plugin-mcp` 的 `approval` 收不下的寫法整格當成 `ask`、沒有豁免；
+ *   同名的列取最嚴的。
+ */
+export function hostMcpApprovals(
+  entries: readonly ConfigEntry[],
+): Readonly<Record<string, HostMcpApproval>> {
+  return Object.fromEntries(
+    [...mcpRows(entries)]
+      .filter(([name]) => !LONE_SURROGATE.test(name))
+      .map(([name, configs]) => [name, configs.map(approvalOf).reduce(stricter)]),
+  );
 }
 
 function hostMcpServer(config: Fields, cwd: string): HostMcpServer {
