@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -12,6 +12,9 @@ import {
   SessionAlreadyExistsError,
   SessionAlreadyOwnedError,
   SessionHandleClosedError,
+  attachSessionPersistence,
+  SessionLogOffset,
+  SessionRegistry,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 import { PairSendError, type Json } from '@nexus/host-bridge';
@@ -30,7 +33,9 @@ import {
   openJsonlSessionStore,
   sessionPathsIn,
 } from './jsonl-session-store.js';
+import { spawnerFlock } from './kernel-file-lock.js';
 import { createSessionLogBudget } from './session-log-budget.js';
+import { failFirstUnlock, perlFlock } from './test-flock.fixture.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 import { scriptedPatchText } from './scripted-serve.js';
@@ -335,6 +340,53 @@ describe('寫入交給組合行程', () => {
   it('splitAtCodePoints 不超過上限、不拆代理對', () => {
     expect(splitAtCodePoints('ab𠮷cd', 3)).toEqual(['ab', '𠮷c', 'd']);
     expect(splitAtCodePoints('abc', 3)).toEqual(['abc']);
+  });
+});
+
+describe('交出時放鎖失敗之後的重送', () => {
+  async function resumedAfterFailedHandOver() {
+    const seed = local().create(header());
+    await seed.append([event(0)]);
+    await seed.close();
+    const names = await readdir(dir, { recursive: true });
+    const log = join(dir, names.find((name) => name.endsWith('.jsonl')) as string);
+    await appendFile(log, '{"torn');
+
+    const { link, calls } = fakeLink();
+    const store = createCompositionSessionStore(
+      openJsonlSessionStore({ directory: dir, lock: failFirstUnlock(perlFlock(spawnerFlock)) }),
+      link,
+    );
+    const mine = await store.resume(ID);
+    const sessions = new SessionRegistry(ID, { rootSeed: mine.events });
+    const persistence = attachSessionPersistence(sessions, store, {
+      resumedRoot: { stored: mine.stored, storedCount: SessionLogOffset(mine.events.length) },
+      windowMs: MAX_PERSISTENCE_WINDOW_MS,
+      warn: (message) => warnings.push(message),
+    });
+    sessions.root.append('turn/start', { kind: 'message', text: 'p' } as never);
+    await expect(persistence.flush()).rejects.toThrow('flush 失敗');
+    return { log, calls, persistence };
+  }
+
+  it('沒人插寫：下一次 flush 交接成功，留著的那一批送得出去', async () => {
+    const { calls, persistence } = await resumedAfterFailedHandOver();
+    await persistence.flush();
+    expect(calls.map((call) => call.method)).toEqual(['log_open', 'log_append', 'log_flush']);
+    await persistence.dispose();
+  });
+
+  it('別人接手寫過：重送不再動檔案，帶的是原本的顆數', async () => {
+    const { log, calls, persistence } = await resumedAfterFailedHandOver();
+    const other = await local().resume(ID);
+    await other.stored.append([event(1), event(2)]);
+    await other.stored.close();
+    const before = await readFile(log, 'utf8');
+
+    await persistence.flush();
+    expect(await readFile(log, 'utf8')).toBe(before);
+    expect(calls[0]).toMatchObject({ method: 'log_open', payload: { events: 1 } });
+    await persistence.dispose();
   });
 });
 

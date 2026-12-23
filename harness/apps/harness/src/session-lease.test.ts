@@ -2,25 +2,32 @@
  * 寫租約。
  *
  * **搶鎖那幾條測的是真的 kernel 鎖**，沒有替身：同一個行程開兩次同一個鎖檔，flock 一樣互斥
- * （以 open file description 為單位），所以兩個把手就是兩個行程的縮影。只有「這個平台拿不到」
- * 那兩條路換了拿鎖的那一下——macOS 與 CI 的 Linux 上都走不到它們，不換就是沒驗過就出貨。
+ * （以 open file description 為單位），所以兩個把手就是兩個行程的縮影。
  */
 
-import { readdir } from 'node:fs/promises';
+import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   SESSION_LOG_FORMAT_VERSION,
+  SessionAlreadyExistsError,
   SessionAlreadyOwnedError,
   SessionCorruptionError,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 
-import { openJsonlSessionStore } from './jsonl-session-store.js';
+import {
+  handOverSessionWriter,
+  openJsonlSessionStore,
+  sessionPathsIn,
+} from './jsonl-session-store.js';
+import { spawnerFlock } from './kernel-file-lock.js';
 import { rewriteSessionHeader } from './session-files.fixture.js';
-import { acquireSessionLease } from './session-lease.js';
+import { createSessionLogBudget } from './session-log-budget.js';
+import { acquireSessionLease, SessionWriteLease } from './session-lease.js';
 import type { TryLock } from './session-lease.js';
+import { failFirstUnlock, lockWithFdCopy, perlFlock } from './test-flock.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
@@ -95,6 +102,119 @@ describe('兩個把手搶同一份', () => {
     await restore();
     const resumed = await openJsonlSessionStore({ directory: dir }).resume('cli');
     await resumed.stored.close();
+  });
+});
+
+describe('放鎖不靠最後一個 fd 關掉', () => {
+  it('別的行程握著鎖 fd 的副本：release 之後仍拿得到', async () => {
+    const path = join(dir, 'x.lock');
+    const copy = lockWithFdCopy(perlFlock(spawnerFlock));
+    try {
+      const first = await acquireSessionLease(path, 'x', copy.lock);
+      await expect(acquireSessionLease(path, 'x')).rejects.toThrow(SessionAlreadyOwnedError);
+      if (!(first instanceof SessionWriteLease)) throw new Error('沒拿到鎖');
+      await first.release();
+      const again = await acquireSessionLease(path, 'x');
+      expect(copy.children.map((child) => child.exitCode)).toEqual([null]);
+      if (!(again instanceof SessionWriteLease)) throw new Error('放了還拿不到');
+      await again.release();
+    } finally {
+      await copy.stop();
+    }
+  });
+});
+
+describe('放鎖失敗', () => {
+  function failingUnlock(): TryLock {
+    const real = perlFlock(spawnerFlock);
+    return async (fd) => {
+      await real(fd);
+      return async () => {
+        throw Object.assign(new Error('unlock boom'), { code: 'EIO' });
+      };
+    };
+  }
+
+  it('release 拋放鎖的錯，fd 照樣關掉', async () => {
+    const path = join(dir, 'x.lock');
+    const first = await acquireSessionLease(path, 'x', failingUnlock());
+    if (!(first instanceof SessionWriteLease)) throw new Error('沒拿到鎖');
+    await expect(first.release()).rejects.toThrow('unlock boom');
+    const again = await acquireSessionLease(path, 'x');
+    if (!(again instanceof SessionWriteLease)) throw new Error('fd 沒關');
+    await again.release();
+  });
+
+  it('交出失敗的把手不再寫（它手上已經沒有租約）', async () => {
+    await written();
+    const resumed = await openJsonlSessionStore({ directory: dir, lock: failingUnlock() }).resume(
+      'cli',
+    );
+    await expect(handOverSessionWriter(resumed.stored)).rejects.toThrow('unlock boom');
+    await expect(resumed.stored.append([event(1)])).rejects.toThrow('已經交出去');
+    await resumed.stored.close();
+  });
+
+  it('續接放舊路徑的鎖失敗：這次拒絕、不留把手與額度，同一條馬上接得回來', async () => {
+    await written();
+    const names = await readdir(dir, { recursive: true });
+    await rm(join(dir, names.find((name) => name.endsWith('.header.json')) as string));
+    const log = join(dir, names.find((name) => name.endsWith('.jsonl')) as string);
+    const roomForOneLog = (await stat(log)).size * 1.5;
+    const store = openJsonlSessionStore({
+      directory: dir,
+      lock: failFirstUnlock(perlFlock(spawnerFlock)),
+      logBudget: createSessionLogBudget(roomForOneLog),
+    });
+    await expect(store.resume('cli')).rejects.toThrow('unlock boom');
+    const again = await store.resume('cli');
+    await again.stored.close();
+  });
+
+  it('第一次寫入失敗、收回時放鎖又失敗：拋原本的錯，放鎖的錯進日誌', async () => {
+    const warnings: string[] = [];
+    const stored = openJsonlSessionStore({
+      directory: dir,
+      lock: failFirstUnlock(perlFlock(spawnerFlock)),
+      warn: (message) => warnings.push(message),
+      openLog: async () => {
+        throw new Error('ENOSPC: no space left');
+      },
+    }).create(header('cli'));
+    await expect(stored.append([event(0)])).rejects.toThrow(/^ENOSPC/);
+    expect(warnings.join('\n')).toContain('unlock boom');
+    await stored.close();
+  });
+
+  it('撞名收回之後租約放掉了，別人接得了', async () => {
+    const stored = openJsonlSessionStore({ directory: dir }).create(header('cli'));
+    await written();
+    await expect(stored.append([event(0)])).rejects.toThrow(SessionAlreadyExistsError);
+    const theirs = await openJsonlSessionStore({ directory: dir }).resume('cli');
+    await theirs.stored.close();
+    await stored.close();
+  });
+
+  it('放掉租約重來時放鎖失敗：原因寫在錯誤訊息裡', async () => {
+    await written();
+    const tombstone = sessionPathsIn(dir, 'cli').tombstone;
+    const inner = failFirstUnlock(perlFlock(spawnerFlock));
+    const lock: TryLock = async (fd) => {
+      const unlock = await inner(fd);
+      await rm(tombstone, { force: true });
+      return unlock;
+    };
+    await expect(openJsonlSessionStore({ directory: dir, lock }).resume('cli')).rejects.toThrow(
+      /放掉租約重來.*unlock boom/,
+    );
+  });
+
+  it('會話把手的 close 把放鎖的錯報出來', async () => {
+    const stored = openJsonlSessionStore({ directory: dir, lock: failingUnlock() }).create(
+      header('cli'),
+    );
+    await stored.append([event(0)]);
+    await expect(stored.close()).rejects.toThrow('unlock boom');
   });
 });
 
