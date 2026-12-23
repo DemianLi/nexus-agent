@@ -1,5 +1,12 @@
+import type { ChildProcess } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { parseProcStatCpu, parseProcStatHostBusy, parseProcStatusRss } from './ws-deflate.js';
+import {
+  hostCpu,
+  parseProcStatCpu,
+  parseProcStatHostBusy,
+  parseProcStatusRss,
+  serveUsage,
+} from './ws-deflate.js';
 
 const STATUS = [
   'Name:\tnode',
@@ -40,5 +47,20 @@ describe('ws-deflate 的 /proc 解析', () => {
   it('整機忙碌秒只加第一行的 user nice system irq softirq steal', () => {
     expect(parseProcStatHostBusy(HOST_STAT, 100)).toBe(16.17);
     expect(parseProcStatHostBusy(HOST_STAT, 250)).toBe(6.468);
+  });
+});
+
+// 上面比的是固定內容；這裡讓 Linux 上讀 `/proc` 的兩條路對真的行程跑一次。
+describe.runIf(process.platform === 'linux')('ws-deflate 讀真的 /proc', () => {
+  const self = { pid: process.pid } as ChildProcess;
+
+  it('RSS 與 CPU 秒跟這個行程自己回報的同一個量級', async () => {
+    const usage = await serveUsage(self);
+    const rss = process.memoryUsage().rss;
+    expect(usage.memoryBytes).toBeGreaterThan(rss / 2);
+    expect(usage.memoryBytes).toBeLessThan(rss * 2);
+    expect(usage.cpuSeconds).toBeGreaterThan(0);
+    const cpu = await hostCpu(self);
+    expect(cpu!.host).toBeGreaterThan(cpu!.viewerProcess);
   });
 });
