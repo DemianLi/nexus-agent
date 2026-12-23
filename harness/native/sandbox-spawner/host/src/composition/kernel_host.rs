@@ -333,7 +333,6 @@ struct PendingTree {
     id: u64,
     seq_at_commit: u64,
     committed: Option<Result<Value, CallError>>,
-    /// 這一次清單上的插件名。
     listed: HashSet<String>,
 }
 
@@ -849,9 +848,8 @@ impl KernelHost {
         self.rows_settled(|_, _| false)
     }
 
-    /// 葉子現在與之後都不會讓 `row` 持有登記。`row` 還沒從 `apply` 回來時：清單上沒有它（葉子上沒有它的登記可撤），
-    /// 或同一個插件有另一列 `Active`（那一列先拿到）。回來了的：`Active` 那一列在這次提交裡沒有重掛過（一直持有著）。
-    /// `Active` 的只會是正式列。
+    /// 回覆不用等 `row`：清單上沒有它而它還沒從 `apply` 回來，或葉子現在與之後都不會讓它持有登記
+    /// （同一個插件的 `Active` 正式列先拿到，或一直持有著）。
     fn out_of_reach(
         &self,
         report: &[FiberReport],

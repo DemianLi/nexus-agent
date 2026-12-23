@@ -465,9 +465,31 @@ describe.skipIf(BIN === undefined)(
       const applied = one.reported(RELOAD_CONSUMER_ID, 'applied');
       expect((await one.list(base)).dropped).toEqual([]);
       expect(toolsOf(one)).toEqual({ provider: [], consumer: [] });
+      const dispose = one.holdDispose(RELOAD_CONSUMER_ID);
       apply.release();
+      await dispose.reached;
       await reportedAndFlushed(one, () => one.reported(RELOAD_CONSUMER_ID, 'applied') > applied);
       expect(toolsOf(one)).toEqual({ provider: [], consumer: [] });
+      dispose.release();
+    });
+
+    it('只在被退回的清單上的插件，晚回來也不接手', async () => {
+      const one = await boot();
+      const base = { [SERVICE_PROVIDER_ID]: {} };
+      await one.list(base);
+      const apply = holdNextApply();
+      const bad = failNextApply();
+      const rejected = one.list({ ...base, [RELOAD_CONSUMER_ID]: {}, [RELOAD_BAD_ID]: {} });
+      await apply.reached;
+      bad.release();
+      await rejected;
+      const applied = one.reported(RELOAD_CONSUMER_ID, 'applied');
+      const dispose = one.holdDispose(RELOAD_CONSUMER_ID);
+      apply.release();
+      await dispose.reached;
+      await reportedAndFlushed(one, () => one.reported(RELOAD_CONSUMER_ID, 'applied') > applied);
+      expect(toolsOf(one)).toEqual({ provider: [], consumer: [] });
+      dispose.release();
     });
 
     it('拿掉的正式列還沒收完：等它收完才回', async () => {

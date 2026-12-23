@@ -418,6 +418,13 @@ export class LeafTree implements FunctionPluginHost {
     this.#kernelApplied.set(rowId, keys);
   }
 
+  /** 清單收斂了才清：回報當下就清，晚到的被放棄候選會蓋掉正式列的失敗原因。 */
+  #forgetRecoveredFailures(): void {
+    for (const [id, keys] of this.#kernelApplied) {
+      if (keys.size > 0) this.#kernelFailed.delete(id);
+    }
+  }
+
   /** 葉子報這一列 `apply` 失敗：訊息留著，這一列沒有任何 key 起著時，下一次推樹它掉在 `apply`。 */
   failKernelRow(rowId: string, message: string): void {
     this.#kernelFailed.set(rowId, message);
@@ -658,10 +665,7 @@ export class LeafTree implements FunctionPluginHost {
         live.length === 0 ? [] : host,
       );
       this.#kernelCommitted = true;
-      // 整份收斂了才清：回報當下就清，晚到的被放棄候選會蓋掉正式列的失敗原因。
-      for (const [id, keys] of this.#kernelApplied) {
-        if (keys.size > 0) this.#kernelFailed.delete(id);
-      }
+      this.#forgetRecoveredFailures();
     } catch (error) {
       reject(error instanceof Error ? error.message : String(error));
     }

@@ -68,9 +68,16 @@ interface RowTools {
   applied: boolean;
   /** 這一列現在持有：它的登記在樹上，可能一筆都沒有（同一個插件同時只有一列持有）。 */
   holding: boolean;
+  /** 接手時登記失敗過：收掉之前不再挑它，也不換別列接手。 */
+  failed: boolean;
 }
 
-const newRow = (): RowTools => ({ registrations: [], applied: false, holding: false });
+const newRow = (): RowTools => ({
+  registrations: [],
+  applied: false,
+  holding: false,
+  failed: false,
+});
 
 function releaseRow(row: RowTools): void {
   row.holding = false;
@@ -117,7 +124,20 @@ export function createKernelLeaf(
   take: (row: string, service: string) => Promise<void> = () =>
     Promise.reject(new Error('denied: 這個葉子沒有接上內核的授權，不給宿主介面')),
 ): KernelLeaf {
-  tree.bindKernelSink({ commit });
+  // 最後一次送出、沒被退回的清單上的插件名；還沒送過就不擋。
+  let listed: ReadonlySet<string> | undefined;
+  tree.bindKernelSink({
+    async commit(rows, host) {
+      const before = listed;
+      listed = new Set(rows.map((row) => row.manifest.name));
+      try {
+        await commit(rows, host);
+      } catch (error) {
+        listed = before;
+        throw error;
+      }
+    },
+  });
   const staged = new Map<string, PluginTools>();
   const stageOf = (plugin: string): PluginTools => {
     const found = staged.get(plugin);
@@ -143,8 +163,10 @@ export function createKernelLeaf(
       registration.release?.();
     };
   };
-  const promote = (stage: PluginTools): void => {
-    if ([...stage.rows.values()].some((row) => row.holding)) return;
+  const promote = (plugin: string, stage: PluginTools): void => {
+    // 清單已拿掉的插件晚回來的列不接手：它馬上會被收掉。
+    if (listed !== undefined && !listed.has(plugin)) return;
+    if ([...stage.rows.values()].some((row) => row.holding || row.failed)) return;
     const next = [...stage.rows.values()].find((row) => row.applied);
     if (next === undefined) return;
     next.holding = true;
@@ -152,8 +174,7 @@ export function createKernelLeaf(
       for (const registration of next.registrations) registration.release = registration.adopt();
     } catch (error) {
       releaseRow(next);
-      // 仍算持有：登記全撤了，但它收掉之前不換人接手，也不再挑它。
-      next.holding = true;
+      next.failed = true;
       throw error;
     }
   };
@@ -252,7 +273,7 @@ export function createKernelLeaf(
       const mine = stage.rows.get(row) ?? newRow();
       stage.rows.set(row, mine);
       mine.applied = true;
-      promote(stage);
+      promote(plugin, stage);
       tree.markKernelRow(plugin, row, true);
     },
     onDisposed: (plugin, row) => tree.markKernelRow(plugin, row, false),
@@ -262,12 +283,12 @@ export function createKernelLeaf(
       if (gone !== undefined) releaseRow(gone);
       stage.rows.delete(row);
       try {
-        promote(stage);
+        promote(plugin, stage);
       } catch (error) {
         // 接手的那一列早就報了 applied，內核不會再問它；這裡不記，它在樹上看起來起著、卻什麼都沒登記。
         const message = error instanceof Error ? error.message : String(error);
-        for (const [key, row] of stage.rows) {
-          if (row.holding) tree.markKernelRow(plugin, key, false);
+        for (const [key, staged] of stage.rows) {
+          if (staged.failed) tree.markKernelRow(plugin, key, false);
         }
         tree.failKernelRow(plugin, message);
         log(`[葉子薄層] ${plugin} 接手的那一列登記失敗：${message}`);
