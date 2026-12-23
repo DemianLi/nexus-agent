@@ -20,7 +20,6 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
 
-/** 記下寫了哪些路徑；`failWith` 有值時寫下前半段就丟它（磁碟滿的樣子）。 */
 const disk = vi.hoisted(() => ({
   written: [] as string[],
   failWith: undefined as Error | undefined,
