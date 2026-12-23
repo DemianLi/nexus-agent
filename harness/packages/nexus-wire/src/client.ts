@@ -875,7 +875,13 @@ async function rejectedStreamError(label: string, response: Response): Promise<E
   if (typeof parsed !== 'object' || parsed === null) return new Error(message);
   const packet = parsed as RejectedSource & { readonly type?: unknown };
   if (packet.type !== 'error' || typeof packet.error !== 'string') return new Error(message);
-  return new WireRejectedError(packet.error, serverMessageOf(packet), message);
+  const cause = (parsed as { readonly cause?: unknown }).cause;
+  return new WireRejectedError(
+    packet.error,
+    serverMessageOf(packet),
+    message,
+    typeof cause === 'string' ? cause : undefined,
+  );
 }
 
 /** 全域有 `XMLHttpRequest`（瀏覽器）就給工廠，沒有（Node）就是 `undefined`。 */

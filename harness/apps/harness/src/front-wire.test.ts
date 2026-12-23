@@ -20,6 +20,7 @@ import {
   forwardedPrincipal,
   PRINCIPAL_HEADER,
 } from './forwarded-principal.js';
+import { FrontDownlinks } from './front-downlinks.js';
 import { FrontForwarder } from './front-forward.js';
 import { loopbackRequest } from './fixtures.js';
 import {
@@ -61,6 +62,8 @@ const ALICE: EmbedPrincipal = {
 };
 
 const cleanups: (() => Promise<void> | void)[] = [];
+
+const noHold = () => new FrontDownlinks({ socketOf: () => undefined });
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -140,6 +143,7 @@ function front(
     stopAdmission: () => {},
   } as unknown as IdleSweepingWireHandler;
   const handler = createFrontWireHandler({
+    downlinks: noHold(),
     local,
     supervisor: supervisorAnswering(socket, ensured, modes, released),
     forwarder,
@@ -259,6 +263,7 @@ describe('createFrontWireHandler 的可寫根', () => {
     const forwarder = new FrontForwarder();
     cleanups.push(() => forwarder.close());
     const handler = createFrontWireHandler({
+      downlinks: noHold(),
       local: {
         admit: () => undefined,
         embedRefusal: async () => undefined,
@@ -286,6 +291,7 @@ describe('createFrontWireHandler 的可寫根', () => {
     const forwarder = new FrontForwarder();
     cleanups.push(() => forwarder.close());
     const handler = createFrontWireHandler({
+      downlinks: noHold(),
       local: {
         admit: () => undefined,
         embedRefusal: async () => undefined,
@@ -440,6 +446,7 @@ describe('createFrontWireHandler 的分叉（設計 §4-3）', () => {
     } as unknown as IdleSweepingWireHandler;
     const onForwarded: string[] = [];
     const handler = createFrontWireHandler({
+      downlinks: noHold(),
       local,
       supervisor: supervisorAnswering(socket, ensured, modes, [], shared),
       ...(usesSharedRoot !== undefined && { usesSharedRoot }),
@@ -651,6 +658,7 @@ describe('createFrontWireHandler 的收尾（#1787）', () => {
     const forwarder = new FrontForwarder();
     cleanups.push(() => forwarder.close());
     const handler = createFrontWireHandler({
+      downlinks: noHold(),
       local: {
         admit: () => undefined,
         stopAdmission: () => {},
@@ -929,6 +937,7 @@ describe('createFrontWireHandler 的核准', () => {
       return forwarder.close();
     });
     const handler = createFrontWireHandler({
+      downlinks: noHold(),
       local: { admit: () => undefined } as unknown as IdleSweepingWireHandler,
       supervisor,
       forwarder,
@@ -1041,6 +1050,7 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
       stopAdmission: () => {},
     } as unknown as IdleSweepingWireHandler;
     return createFrontWireHandler({
+      downlinks: noHold(),
       local,
       supervisor: supervisorAnswering(socket, ensured),
       forwarder,
@@ -1151,7 +1161,13 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
       threadOrganization: org,
       threadAccessElsewhere: threadAccessOverSocket(client, forwarder),
     });
-    const handler = createFrontWireHandler({ local, supervisor: client, forwarder, auth });
+    const handler = createFrontWireHandler({
+      downlinks: noHold(),
+      local,
+      supervisor: client,
+      forwarder,
+      auth,
+    });
     cleanups.push(() => handler.close());
     const run = async (method: string) =>
       (
@@ -1368,6 +1384,7 @@ describe('createFrontWireHandler 的會話日誌下載與原始事件（#3946）
       stopAdmission: () => {},
     } as unknown as IdleSweepingWireHandler;
     const handler = createFrontWireHandler({
+      downlinks: noHold(),
       local,
       supervisor: supervisorAnswering(socket, ensured, modes),
       forwarder,

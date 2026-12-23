@@ -72,6 +72,7 @@ import { TODOS } from './todos.js';
 import type { WireTodoItem } from './todos.js';
 import type { WirePresentedFile } from './deliverables.js';
 import { WORKSPACE_CHANGES } from './workspace-changes.js';
+import { PROCESS_DOWN_METHOD } from './protocol.js';
 import type { Event } from './protocol.js';
 import type {
   InputRequestedData,
@@ -1035,6 +1036,7 @@ export function reduceConversation(state: ConversationState, event: Event): Conv
 }
 
 function reduceFrame(state: ConversationState, event: Event): ConversationState {
+  if (event.method === PROCESS_DOWN_METHOD) return state;
   const seq = event.seq;
   if (seq !== undefined && seq <= state.lastSeq) {
     // 重複或亂序——線上的 seq 是單調的，退回去的那些沒有新東西。

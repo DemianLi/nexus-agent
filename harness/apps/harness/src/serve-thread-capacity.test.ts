@@ -19,6 +19,7 @@ import { THREAD_AT_CAPACITY, WireRejectedError } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { FrontDownlinks } from './front-downlinks.js';
 import { FrontFeed } from './front-feed.js';
 import { FrontForwarder } from './front-forward.js';
 import { FrontPluginFailures } from './front-plugin-failures.js';
@@ -325,6 +326,7 @@ describe('起動日誌的 thread 上限，照行程模型印', () => {
         warn,
       }),
       forwarder,
+      downlinks: new FrontDownlinks({ socketOf: () => undefined }),
       feed: new FrontFeed({ forwarder, warn }),
       plugins: new FrontPluginBindings({ forwarder, warn }),
       turnFailures: new FrontTurnFailures({ forwarder, warn }),
