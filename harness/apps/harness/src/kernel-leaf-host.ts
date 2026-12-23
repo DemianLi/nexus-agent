@@ -68,7 +68,6 @@ interface RowTools {
   applied: boolean;
   /** 這一列現在持有：它的登記在樹上，可能一筆都沒有（同一個插件同時只有一列持有）。 */
   holding: boolean;
-  /** 接手時登記失敗過：收掉之前不再挑它，也不換別列接手。 */
   failed: boolean;
 }
 
@@ -124,7 +123,6 @@ export function createKernelLeaf(
   take: (row: string, service: string) => Promise<void> = () =>
     Promise.reject(new Error('denied: 這個葉子沒有接上內核的授權，不給宿主介面')),
 ): KernelLeaf {
-  // 最後一次送出、沒被退回的清單上的插件名；還沒送過就不擋。
   let listed: ReadonlySet<string> | undefined;
   tree.bindKernelSink({
     async commit(rows, host) {
@@ -164,7 +162,6 @@ export function createKernelLeaf(
     };
   };
   const promote = (plugin: string, stage: PluginTools): void => {
-    // 清單已拿掉的插件晚回來的列不接手：它馬上會被收掉。
     if (listed !== undefined && !listed.has(plugin)) return;
     if ([...stage.rows.values()].some((row) => row.holding || row.failed)) return;
     const next = [...stage.rows.values()].find((row) => row.applied);

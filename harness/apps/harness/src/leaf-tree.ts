@@ -418,7 +418,6 @@ export class LeafTree implements FunctionPluginHost {
     this.#kernelApplied.set(rowId, keys);
   }
 
-  /** 清單收斂了才清：回報當下就清，晚到的被放棄候選會蓋掉正式列的失敗原因。 */
   #forgetRecoveredFailures(): void {
     for (const [id, keys] of this.#kernelApplied) {
       if (keys.size > 0) this.#kernelFailed.delete(id);
