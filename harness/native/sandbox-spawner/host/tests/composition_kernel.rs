@@ -801,7 +801,6 @@ impl Leaf {
         (result, held)
     }
 
-    /// 送出的 `tree` 裡設定等於 `fail` 的列掛失敗；收掉候選的 dispose 不回報。
     fn fail_and_hold(&mut self, payload: Value, fail: &Value) -> Vec<Value> {
         let id = self.send_call(METHOD_TREE, payload);
         let mut held = Vec::new();
@@ -1349,7 +1348,6 @@ fn pair_rows(top: u64, end: u64) -> Value {
     ] })
 }
 
-/// 葉子在 `cut` 那個階段斷線，新葉子送 `resend`：回覆成不成、之後現行清單是哪一份。
 fn resend_after_a_cut(cut: Cut, resend: Resend) {
     let at = format!("{cut:?}-{resend:?}");
     let (mut rig, mut leaf) = started_empty(&format!("tree-cut-{at}"));

@@ -260,7 +260,6 @@ impl Kernel {
         if let (Some(c), Some(commit)) = (self.fiber(id).and_then(|f| f.candidate), &self.commit) {
             if commit.id == c {
                 for ((n, subject), uid) in &commit.staged {
-                    // 還沒 ACTIVE 的替代不蓋掉要等的舊提供者，否則等待提早結束。
                     let ready = self.store.get(*uid).is_some_and(|i| self.serving(i.owner));
                     let old = by_subject.get(subject);
                     if *n == name
