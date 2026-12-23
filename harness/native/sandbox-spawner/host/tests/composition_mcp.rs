@@ -997,11 +997,13 @@ fn without_an_approval_file_nothing_is_checked() {
 fn a_new_leaf_starts_with_no_receipts() {
     let mut g = guarded("ck-newleaf");
     g.approved("i1", "c1");
+    // 測試裡兩個葉子是同一個 pid：等組合行程收掉舊連線（讀到 EOF 就是見證），新的才不會被當成連了兩次。
     g.world
         .leaf
         .stream
-        .shutdown(std::net::Shutdown::Both)
+        .shutdown(std::net::Shutdown::Write)
         .unwrap();
+    assert_eq!(g.world.leaf.read(), None);
     g.world
         .rig
         .command(&ConversationCommand::Leaf { pid: me() });
