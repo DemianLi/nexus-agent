@@ -56,7 +56,7 @@ declare const authorized: unique symbol;
 export type AuthorizedGate = ToolGate & { readonly [authorized]: true };
 
 /**
- * 組合行程那一側的出口：把這一份清單上 `v2` 的列整份交進內核的 `commit`，切換成功、每一列都收斂了才回；被拒或沒能穩定就拋，
+ * 組合行程那一側的出口：把這一份清單上 `v2` 的列整份交進內核的 `commit`，提交完成（切換成功）才回；被拒或沒能穩定就拋，
  * 訊息是內核的原因。提交是整棵原子的：一列沒起來，同一次裡的每一列都退回。
  */
 export interface KernelSink {
@@ -414,14 +414,9 @@ export class LeafTree implements FunctionPluginHost {
     const keys = this.#kernelApplied.get(rowId) ?? new Set<number>();
     if (applied) {
       keys.add(row);
+      this.#kernelFailed.delete(rowId);
     } else keys.delete(row);
     this.#kernelApplied.set(rowId, keys);
-  }
-
-  #forgetRecoveredFailures(): void {
-    for (const [id, keys] of this.#kernelApplied) {
-      if (keys.size > 0) this.#kernelFailed.delete(id);
-    }
   }
 
   /** 葉子報這一列 `apply` 失敗：訊息留著，這一列沒有任何 key 起著時，下一次推樹它掉在 `apply`。 */
@@ -664,7 +659,6 @@ export class LeafTree implements FunctionPluginHost {
         live.length === 0 ? [] : host,
       );
       this.#kernelCommitted = true;
-      this.#forgetRecoveredFailures();
     } catch (error) {
       reject(error instanceof Error ? error.message : String(error));
     }

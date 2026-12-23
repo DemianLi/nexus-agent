@@ -19,8 +19,7 @@
 //! `rows` 的形狀同檔裡的 `rows`。`host` 選填，形狀同檔裡的 `host`，但只放**隨清單有無**的宿主服務（今天是 `sessionDurability`）：
 //! 它是整份期望的一部分，這次沒帶就是撤掉。檔裡的 `host` 在起來時定，不受 `tree` 影響。組合行程把兩者轉成 [`crate::kernel::Tree`]
 //! 交給 [`crate::kernel::Kernel::commit`]，被退回的提交當場回，成功的要等每一列都收斂了才回（收斂：Active、失敗、自我停用，
-//! 或停在等待依賴的服務）。被退回的提交留下、還沒收完的候選，成功的那一則通常也要等（含清單已拿掉的插件）；只有同一個插件有一列
-//! `Active` 的正式列，而候選還沒從 `apply` 回來、或那一列在這次提交裡沒有重掛過，才不等。
+//! 或停在等待依賴的服務）。先前被退回的提交留下、還沒收完的候選不在裡面。
 //! 切換只讓舊列開始收、讓依賴換了的列開始重掛，葉子要等舊列收完才把登記交給新列，提早回的話葉子照這一份清單組出來的 thread 會少那一列。
 //! 收不完的列由它自己的 `apply`、`dispose` 時限與整棵樹的時限處理（逾時斷橋，那一則 `tree` 不回）。`null` 是切換成功；錯是被拒或候選沒能穩定成 ACTIVE
 //! （`service_error`，訊息是內核的原因），沒有任何一列被動到。還沒回就開始關機的那一則也回 `service_error`，列可能已經切換。一次只處理一則，上一則沒回之前再來的回 `busy`。
@@ -51,8 +50,8 @@ use crate::json::{self, Value};
 use crate::kernel::leaf::Mutation;
 use crate::kernel::leaf::{LeafLink, LeafRow};
 use crate::kernel::{
-    Applied, Booting, Build, Cx, FiberId, FiberReport, Health, Kernel, KernelEvent, Limits, Plugin,
-    PluginError, Row, Service, Spec, StuckFiber, Tree, Version,
+    Applied, Booting, Build, Cx, FiberId, Health, Kernel, KernelEvent, Limits, Plugin, PluginError,
+    Row, Service, Spec, StuckFiber, Tree, Version,
 };
 use crate::pair::{Pair, PairEvent};
 
@@ -331,9 +330,7 @@ impl Rows {
 
 struct PendingTree {
     id: u64,
-    seq_at_commit: u64,
     committed: Option<Result<Value, CallError>>,
-    listed: HashSet<String>,
 }
 
 pub struct KernelHost {
@@ -600,29 +597,25 @@ impl KernelHost {
                 .collect();
             rows.extend(self.rows.rows(&defs)?);
             note_sites(&mut self.sites, &defs);
-            let listed: HashSet<String> = defs
+            let names = defs
                 .iter()
                 .filter_map(|def| field(&def.manifest, "name").and_then(Value::as_str))
-                .map(String::from)
-                .collect();
-            self.names.extend(listed.iter().cloned());
-            Ok((rows, listed))
+                .map(String::from);
+            self.names.extend(names);
+            Ok(rows)
         });
-        let (rows, listed) = match rows {
-            Ok(parsed) => parsed,
+        let rows = match rows {
+            Ok(rows) => rows,
             Err(why) => {
                 refuse(pair, ErrorCode::BadPayload, why);
                 return;
             }
         };
-        let seq_at_commit = self.link.next_seq();
         match self.core.kernel().commit(&Tree::new(rows)) {
             Ok(_) => {
                 self.tree_call = Some(PendingTree {
                     id,
-                    seq_at_commit,
                     committed: None,
-                    listed,
                 });
                 self.tree_since = Some(now);
             }
@@ -792,17 +785,13 @@ impl KernelHost {
     fn reply_settled_tree(&mut self) {
         let Some(PendingTree {
             id,
-            seq_at_commit,
             committed: Some(outcome),
-            listed,
         }) = &self.tree_call
         else {
             return;
         };
-        if outcome.is_ok()
-            && !self
-                .rows_settled(|report, row| self.out_of_reach(report, row, *seq_at_commit, listed))
-        {
+        let kernel = self.core.view();
+        if outcome.is_ok() && !self.rows_settled(|row| kernel.is_candidate(row)) {
             return;
         }
         self.reply = Some((*id, outcome.clone()));
@@ -845,39 +834,15 @@ impl KernelHost {
         if !self.loaded || self.tree_call.is_some() || self.reply.is_some() {
             return false;
         }
-        self.rows_settled(|_, _| false)
+        self.rows_settled(|_| false)
     }
 
-    /// 回覆不用等 `row`：清單上沒有它而它還沒從 `apply` 回來，或葉子現在與之後都不會讓它持有登記
-    /// （同一個插件的 `Active` 正式列先拿到，或一直持有著）。
-    fn out_of_reach(
-        &self,
-        report: &[FiberReport],
-        row: &FiberReport,
-        seq_at_commit: u64,
-        listed: &HashSet<String>,
-    ) -> bool {
-        let kernel = self.core.view();
-        let applied = kernel.leaf_hold(row.id).is_none_or(|hold| hold.applied);
-        if !applied && !listed.contains(&row.name) {
-            return true;
-        }
-        report.iter().any(|other| {
-            other.name == row.name
-                && other.health == Health::Active
-                && (!applied
-                    || kernel
-                        .leaf_hold(other.id)
-                        .is_some_and(|hold| hold.apply_seq < seq_at_commit))
-        })
-    }
-
-    fn rows_settled(&self, skip: impl Fn(&[FiberReport], &FiberReport) -> bool) -> bool {
+    fn rows_settled(&self, skip: impl Fn(FiberId) -> bool) -> bool {
         let report = self.core.view().report();
         self.names.iter().all(|name| {
             report
                 .iter()
-                .filter(|fiber| &fiber.name == name && !skip(&report, fiber))
+                .filter(|fiber| &fiber.name == name && !skip(fiber.id))
                 .all(|fiber| row_settled(&fiber.health))
         })
     }

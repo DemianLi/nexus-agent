@@ -100,13 +100,6 @@ pub struct Report {
     pub outcome: Outcome,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct LeafHold {
-    /// 葉子回報 `apply` 成功、還沒回報收完：它的登記可能在樹上，或之後接得上。
-    pub applied: bool,
-    pub apply_seq: u64,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Slot {
     Idle,
@@ -174,7 +167,6 @@ struct Exec {
     credential: Option<String>,
     next_seq: u64,
     rows: HashMap<RowKey, Slot>,
-    last_apply_seq: HashMap<RowKey, u64>,
     /// 每一列最近一次 apply 時沒綁到的選配依賴（[`Cx::unbound`]）。
     unbound: HashMap<RowKey, Vec<String>>,
     bound: HashMap<RowKey, Vec<(String, RowKey)>>,
@@ -214,7 +206,6 @@ impl LeafLink {
             credential: Some(fresh_credential()),
             next_seq: 1,
             rows: HashMap::new(),
-            last_apply_seq: HashMap::new(),
             unbound: HashMap::new(),
             bound: HashMap::new(),
             outbox: VecDeque::new(),
@@ -417,21 +408,6 @@ impl LeafLink {
         self.lock().bound.get(&row).cloned().unwrap_or_default()
     }
 
-    pub fn next_seq(&self) -> u64 {
-        self.lock().next_seq
-    }
-
-    fn hold(&self, row: RowKey) -> LeafHold {
-        let x = self.lock();
-        LeafHold {
-            applied: matches!(
-                x.rows.get(&row),
-                Some(Slot::Active { .. } | Slot::Disposing(_))
-            ),
-            apply_seq: x.last_apply_seq.get(&row).copied().unwrap_or(0),
-        }
-    }
-
     fn request_apply(&self, row: RowKey) {
         let mut x = self.lock();
         if matches!(x.rows.get(&row), None | Some(Slot::Idle)) {
@@ -439,7 +415,6 @@ impl LeafLink {
             x.next_seq += 1;
             let era = x.era;
             x.rows.insert(row, Slot::Applying(seq));
-            x.last_apply_seq.insert(row, seq);
             x.outbox.push_back(Command {
                 verb: Verb::Apply,
                 row,
@@ -554,10 +529,6 @@ impl Plugin for LeafRow {
 
     fn timed_out(&mut self) {
         self.link.ask_kill("apply 逾時");
-    }
-
-    fn leaf_hold(&self) -> Option<LeafHold> {
-        Some(self.link.hold(self.row))
     }
 }
 

@@ -15,13 +15,7 @@ import {
 } from './kernel-reload-consumer.fixture.js';
 import { providerTool, RELOAD_PROVIDER_ID } from './kernel-reload-provider.fixture.js';
 import { armStall, RELOAD_STALL_ID } from './kernel-reload-stall.fixture.js';
-import {
-  holdNextRowApply,
-  RELOAD_ROW_ID,
-  reloadCommand,
-  reloadEarlyTool,
-  reloadTool,
-} from './kernel-reload-row.fixture.js';
+import { RELOAD_ROW_ID, reloadCommand, reloadTool } from './kernel-reload-row.fixture.js';
 import { SERVICE_PROVIDER_ID } from './kernel-service-provider.fixture.js';
 import { kernelTreeDocument } from './kernel-tree.js';
 import { createLeafRoot } from './leaf-root.js';
@@ -38,9 +32,6 @@ const MODULES: Readonly<Record<string, string>> = {
   [RELOAD_PROVIDER_ID]: import.meta.resolve('./kernel-reload-provider.fixture.ts'),
   [SERVICE_PROVIDER_ID]: import.meta.resolve('./kernel-service-provider.fixture.ts'),
   goal: '@nexus/plugin-goal',
-  memory: '@nexus/plugin-memory',
-  skills: '@nexus/plugin-skills',
-  'session-persistence': '@nexus/core/session-persistence',
 };
 
 interface Booted {
@@ -365,54 +356,6 @@ describe.skipIf(BIN === undefined)(
       apply.release();
     });
 
-    for (const [name, initial] of [
-      ['原本就有的列換設定被退回', rows('a')],
-      ['新加的列被退回', { [RELOAD_STALL_ID]: {} }],
-    ] as const) {
-      it(`${name}、候選停在登記之後的收回：改好那次等它收完，回來是新的`, async () => {
-        const one = await boot();
-        await one.list(initial);
-        const stall = armStall();
-        await rejectAfterApplied(one, rejectedRow, RELOAD_ROW_ID);
-        await stall.reached;
-        const applied = one.reported(RELOAD_ROW_ID, 'applied');
-        const gone = one.reported(RELOAD_ROW_ID, 'disposed');
-        const fixed = snapshotOnReturn(one.list(rows('c')), () => registered(one, RELOAD_ROW_ID));
-        const replaced = RELOAD_ROW_ID in initial ? 1 : 0;
-        await reportedAndFlushed(
-          one,
-          () =>
-            one.reported(RELOAD_ROW_ID, 'applied') > applied &&
-            one.reported(RELOAD_ROW_ID, 'disposed') >= gone + replaced,
-        );
-        stall.release();
-        expect(listed(await fixed.done, RELOAD_ROW_ID)).toEqual({ disabled: false, dropped: [] });
-        expect(fixed.seen()).toEqual(ofLabel('c'));
-        await one.flushReplies();
-        expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('c'));
-      });
-    }
-
-    it('被放棄的提供者已掛上、依賴它的列還在 `apply`：改好那次等兩列收完', async () => {
-      const one = await boot();
-      const both = (label: string) => ({
-        [RELOAD_PROVIDER_ID]: { label },
-        [RELOAD_CONSUMER_ID]: {},
-      });
-      const apply = holdNextApply();
-      await rejectAfterApplied(one, both('1'), RELOAD_PROVIDER_ID);
-      await apply.reached;
-      const applied = one.reported(RELOAD_CONSUMER_ID, 'applied');
-      const fixed = snapshotOnReturn(one.list(both('2')), () => toolsOf(one));
-      await reportedAndFlushed(one, () => one.reported(RELOAD_CONSUMER_ID, 'applied') > applied);
-      apply.release();
-      expect((await fixed.done).dropped).toEqual([]);
-      const wanted = { provider: [providerTool('2')], consumer: [RELOAD_CONSUMER_TOOL] };
-      expect(fixed.seen()).toEqual(wanted);
-      await one.flushReplies();
-      expect(toolsOf(one)).toEqual(wanted);
-    });
-
     it('被放棄的列依賴這次要換掉的提供者：改好那次要等它的 `apply` 回來', async () => {
       const one = await boot();
       await one.list({ [RELOAD_PROVIDER_ID]: { label: '0' } });
@@ -437,62 +380,6 @@ describe.skipIf(BIN === undefined)(
       expect(fixed.seen()).toEqual({ provider: [providerTool('2')], consumer: [] });
     });
 
-    it('退回之後把那一列拿掉：等候選收完，回來時沒有它的登記', async () => {
-      const one = await boot();
-      await one.list({ [RELOAD_STALL_ID]: {} });
-      const stall = armStall();
-      await rejectAfterApplied(one, rejectedRow, RELOAD_ROW_ID);
-      await stall.reached;
-      const sent = one.treesSent();
-      const removed = snapshotOnReturn(one.list({ [RELOAD_STALL_ID]: {} }), () =>
-        registered(one, RELOAD_ROW_ID),
-      );
-      await reportedAndFlushed(one, () => one.treesSent() > sent);
-      stall.release();
-      await removed.done;
-      expect(removed.seen()).toEqual({ tools: [], gates: 0, commands: [] });
-    });
-
-    it('退回之後拿掉的列還停在 `apply`：不等它，它晚回來讀到的也不變', async () => {
-      const one = await boot();
-      const base = { [SERVICE_PROVIDER_ID]: {} };
-      await one.list(base);
-      const apply = holdNextApply();
-      const bad = failNextApply();
-      const rejected = one.list({ ...base, [RELOAD_CONSUMER_ID]: {}, [RELOAD_BAD_ID]: {} });
-      await apply.reached;
-      bad.release();
-      await rejected;
-      const applied = one.reported(RELOAD_CONSUMER_ID, 'applied');
-      expect((await one.list(base)).dropped).toEqual([]);
-      expect(toolsOf(one)).toEqual({ provider: [], consumer: [] });
-      const dispose = one.holdDispose(RELOAD_CONSUMER_ID);
-      apply.release();
-      await dispose.reached;
-      await reportedAndFlushed(one, () => one.reported(RELOAD_CONSUMER_ID, 'applied') > applied);
-      expect(toolsOf(one)).toEqual({ provider: [], consumer: [] });
-      dispose.release();
-    });
-
-    it('只在被退回的清單上的插件，晚回來也不接手', async () => {
-      const one = await boot();
-      const base = { [SERVICE_PROVIDER_ID]: {} };
-      await one.list(base);
-      const apply = holdNextApply();
-      const bad = failNextApply();
-      const rejected = one.list({ ...base, [RELOAD_CONSUMER_ID]: {}, [RELOAD_BAD_ID]: {} });
-      await apply.reached;
-      bad.release();
-      await rejected;
-      const applied = one.reported(RELOAD_CONSUMER_ID, 'applied');
-      const dispose = one.holdDispose(RELOAD_CONSUMER_ID);
-      apply.release();
-      await dispose.reached;
-      await reportedAndFlushed(one, () => one.reported(RELOAD_CONSUMER_ID, 'applied') > applied);
-      expect(toolsOf(one)).toEqual({ provider: [], consumer: [] });
-      dispose.release();
-    });
-
     it('拿掉的正式列還沒收完：等它收完才回', async () => {
       const one = await boot();
       await one.list(rows('a'));
@@ -505,81 +392,6 @@ describe.skipIf(BIN === undefined)(
       await reading;
       expect(registered(one, RELOAD_ROW_ID)).toEqual({ tools: [], gates: 0, commands: [] });
     });
-
-    it('退回後改回原設定：那一列一直持有登記，不等被放棄的候選', async () => {
-      const one = await boot();
-      await one.list(rows('a'));
-      const stall = armStall();
-      await rejectAfterApplied(one, rejectedRow, RELOAD_ROW_ID);
-      await stall.reached;
-      expect(listed(await one.list(rows('a')), RELOAD_ROW_ID)).toEqual({
-        disabled: false,
-        dropped: [],
-      });
-      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('a'));
-      stall.release();
-    });
-
-    for (const registers of ['none', 'tools', 'all'] as const) {
-      const config = (label: string) => ({
-        [RELOAD_STALL_ID]: {},
-        [RELOAD_ROW_ID]: { label, registers },
-      });
-      const wanted = (label: string) => ({
-        tools: registers === 'none' ? [] : [reloadTool(label)],
-        gates: registers === 'all' ? 1 : 0,
-        commands: registers === 'all' ? [reloadCommand(label)] : [],
-      });
-      for (const [official, label] of [
-        ['沒重掛（改回原設定）', 'a'],
-        ['重掛（改成另一份）', 'c'],
-      ] as const) {
-        it(`正式列登記 ${registers}、${official}，候選已 \`applied\`：讀到正式列那一份`, async () => {
-          const one = await boot();
-          await one.list(config('a'));
-          const stall = armStall();
-          await rejectAfterApplied(one, rejectedRow, RELOAD_ROW_ID);
-          await stall.reached;
-          const applied = one.reported(RELOAD_ROW_ID, 'applied');
-          const gone = one.reported(RELOAD_ROW_ID, 'disposed');
-          const fixed = snapshotOnReturn(one.list(config(label)), () =>
-            registered(one, RELOAD_ROW_ID),
-          );
-          if (label === 'c') {
-            await reportedAndFlushed(
-              one,
-              () =>
-                one.reported(RELOAD_ROW_ID, 'applied') > applied &&
-                one.reported(RELOAD_ROW_ID, 'disposed') > gone,
-            );
-            stall.release();
-          }
-          expect((await fixed.done).dropped).toEqual([]);
-          expect(fixed.seen()).toEqual(wanted(label));
-          stall.release();
-          await one.flushReplies();
-          expect(registered(one, RELOAD_ROW_ID)).toEqual(wanted(label));
-        });
-
-        it(`正式列登記 ${registers}、${official}，候選還在 \`apply\`：讀到正式列那一份`, async () => {
-          const one = await boot();
-          await one.list(config('a'));
-          const stall = armStall();
-          const apply = holdNextRowApply();
-          const bad = failNextApply();
-          const rejected = one.list({ ...rejectedRow, [RELOAD_BAD_ID]: {} });
-          await apply.reached;
-          bad.release();
-          expect(listed(await rejected, RELOAD_ROW_ID).disabled).toBe(true);
-          expect((await one.list(config(label))).dropped).toEqual([]);
-          expect(registered(one, RELOAD_ROW_ID)).toEqual(wanted(label));
-          apply.release();
-          await stall.reached;
-          expect(registered(one, RELOAD_ROW_ID)).toEqual(wanted(label));
-          stall.release();
-        });
-      }
-    }
 
     it('正式列的依賴被拿掉、被退回的候選停在收回途中：讀清單等它收完，那一列判停用', async () => {
       const one = await boot();
@@ -596,163 +408,5 @@ describe.skipIf(BIN === undefined)(
       expect(listed(await returned.done, RELOAD_ROW_ID).disabled).toBe(true);
       expect(returned.seen()).toEqual({ tools: [], gates: 0, commands: [] });
     });
-
-    it('沒有任何登記的列換成有登記的設定：新的接手', async () => {
-      const one = await boot();
-      await one.list({ [RELOAD_STALL_ID]: {}, [RELOAD_ROW_ID]: { registers: 'none' } });
-      expect(registered(one, RELOAD_ROW_ID)).toEqual({ tools: [], gates: 0, commands: [] });
-      await one.list(rows('b'));
-      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('b'));
-    });
-
-    it('接手的那一列第二筆登記失敗：第一筆也收回，那一列判停用', async () => {
-      const one = await boot();
-      await one.list(rows('a'));
-      const loaded = await one.list({
-        [RELOAD_STALL_ID]: {},
-        [RELOAD_ROW_ID]: { label: 'b', registers: 'clash' },
-      });
-      expect(listed(loaded, RELOAD_ROW_ID).disabled).toBe(true);
-      expect(registered(one, RELOAD_ROW_ID)).toEqual({ tools: [], gates: 0, commands: [] });
-      expect(one.logs.join('\n')).toContain('接手的那一列登記失敗');
-    });
-
-    const row = (config: object) => ({ [RELOAD_STALL_ID]: {}, [RELOAD_ROW_ID]: config });
-    const clash = { label: 'b', registers: 'clash' };
-    const nothing = { tools: [], gates: 0, commands: [] };
-
-    it('沒有登記的列換成接手失敗的設定：之後改好、改回沒有登記都收得下', async () => {
-      const one = await boot();
-      await one.list(row({ registers: 'none' }));
-      expect(listed(await one.list(row(clash)), RELOAD_ROW_ID).disabled).toBe(true);
-      expect(listed(await one.list(row(clash)), RELOAD_ROW_ID).disabled).toBe(true);
-      expect((await one.list(row({ label: 'c' }))).dropped).toEqual([]);
-      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('c'));
-      expect((await one.list(row({ registers: 'none' }))).dropped).toEqual([]);
-      expect(registered(one, RELOAD_ROW_ID)).toEqual(nothing);
-    });
-
-    it('接手失敗之後，被退回的候選晚回來也不接手', async () => {
-      const one = await boot();
-      await one.list(row({ label: 'a' }));
-      await one.list(row(clash));
-      const apply = holdNextRowApply();
-      const bad = failNextApply();
-      const rejected = one.list({ ...row({ label: 'z' }), [RELOAD_BAD_ID]: {} });
-      await apply.reached;
-      bad.release();
-      await rejected;
-      expect(listed(await one.list(row(clash)), RELOAD_ROW_ID).disabled).toBe(true);
-      const dispose = one.holdDispose(RELOAD_ROW_ID);
-      apply.release();
-      await dispose.reached;
-      await one.flushReplies();
-      expect(registered(one, RELOAD_ROW_ID)).toEqual(nothing);
-      dispose.release();
-    });
-
-    it('舊候選接手失敗：之後接手成功的正式列不算掉了', async () => {
-      const one = await boot();
-      await one.list(row({ label: 'a' }));
-      const stall = armStall();
-      await rejectAfterApplied(one, row({ ...clash, onDisposeLate: 'hold' }), RELOAD_ROW_ID);
-      await stall.reached;
-      const official = one.holdDispose(RELOAD_ROW_ID);
-      const reading = one.list(row({ label: 'c' }));
-      await official.reached;
-      const gone = one.reported(RELOAD_ROW_ID, 'disposed');
-      official.release();
-      await reportedAndFlushed(one, () => one.reported(RELOAD_ROW_ID, 'disposed') > gone);
-      expect(one.logs.join('\n')).toContain('接手的那一列登記失敗');
-      stall.release();
-      expect((await reading).dropped).toEqual([]);
-      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('c'));
-    });
-
-    it('清單切換落盤、設定沒變的正式列就地重掛：仍等被放棄的候選收完', async () => {
-      const one = await boot();
-      await one.list(row({ label: 'a' }));
-      const stall = armStall();
-      await rejectAfterApplied(one, rejectedRow, RELOAD_ROW_ID);
-      await stall.reached;
-      const applied = one.reported(RELOAD_ROW_ID, 'applied');
-      const switched = snapshotOnReturn(
-        one.list({ 'session-persistence': {}, ...row({ label: 'a' }) }),
-        () => registered(one, RELOAD_ROW_ID),
-      );
-      await reportedAndFlushed(one, () => one.reported(RELOAD_ROW_ID, 'applied') > applied);
-      stall.release();
-      expect((await switched.done).dropped).toEqual([]);
-      expect(switched.seen()).toEqual(ofLabel('a'));
-    });
-
-    it('候選登記了一部分還停在 `apply`：改好那次讀到新的，不是那一部分', async () => {
-      const one = await boot();
-      await one.list(row({ label: 'a' }));
-      const apply = holdNextRowApply();
-      const bad = failNextApply();
-      const rejected = one.list({ ...row({ label: 'b', early: true }), [RELOAD_BAD_ID]: {} });
-      await apply.reached;
-      bad.release();
-      await rejected;
-      expect((await one.list(row({ label: 'c' }))).dropped).toEqual([]);
-      expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('c'));
-      apply.release();
-    });
-
-    for (const early of [true, false])
-      it(`\`apply\` 停住前後登記的，回來才一起上樹（early=${early}）`, async () => {
-        const one = await boot();
-        const apply = holdNextRowApply();
-        const listing = one.list(row({ label: 'a', early }));
-        await apply.reached;
-        expect(registered(one, RELOAD_ROW_ID).tools).toEqual([]);
-        apply.release();
-        expect((await listing).dropped).toEqual([]);
-        expect([...registered(one, RELOAD_ROW_ID).tools].sort()).toEqual(
-          [...(early ? [reloadEarlyTool('a')] : []), reloadTool('a')].sort(),
-        );
-      });
-
-    it('換提供者後正式列重掛失敗、候選晚回來：原因照講，改好就清掉', async () => {
-      const one = await boot();
-      const both = (label: string, failOn: string) => ({
-        [RELOAD_PROVIDER_ID]: { label },
-        [RELOAD_CONSUMER_ID]: { failOn },
-      });
-      await one.list(both('1', '2'));
-      const apply = holdNextApply();
-      const bad = failNextApply();
-      const rejected = one.list({ ...both('1', '9'), [RELOAD_BAD_ID]: {} });
-      await apply.reached;
-      bad.release();
-      await rejected;
-      const failing = snapshotOnReturn(one.list(both('2', '2')), () => toolsOf(one));
-      await reportedAndFlushed(one, () => one.reported(RELOAD_PROVIDER_ID, 'applied') > 1);
-      apply.release();
-      const reason = (list: LoadedPluginConfig) =>
-        list.dropped.find((entry) => entry.id === RELOAD_CONSUMER_ID)?.message;
-      expect(reason(await failing.done)).toContain('遇到提供者 2 就拋錯');
-      expect(reason(await one.list(both('2', '2')))).toContain('遇到提供者 2 就拋錯');
-      expect((await one.list(both('2', ''))).dropped).toEqual([]);
-      const without = await one.list({ [RELOAD_CONSUMER_ID]: {} });
-      expect(listed(without, RELOAD_CONSUMER_ID)).toEqual({ disabled: true, dropped: [] });
-    });
-
-    for (const [plugin, broken] of [
-      ['memory', ['relative/AGENTS.md']],
-      ['skills', ['/nexus-test/skills', '/nexus-test/skills']],
-    ] as const) {
-      it(`${plugin} 的設定登記失敗之後改好：收得下`, async () => {
-        const one = await boot();
-        const sources = (list: readonly string[]) => ({ [plugin]: { sources: list } });
-        expect((await one.list(sources(['/nexus-test/a']))).dropped).toEqual([]);
-        expect(listed(await one.list(sources(broken)), plugin).disabled).toBe(true);
-        expect(listed(await one.list(sources(['/nexus-test/b'])), plugin)).toEqual({
-          disabled: false,
-          dropped: [],
-        });
-      });
-    }
   },
 );

@@ -66,17 +66,11 @@ interface Registration {
 interface RowTools {
   readonly registrations: Registration[];
   applied: boolean;
-  /** 這一列現在持有：它的登記在樹上，可能一筆都沒有（同一個插件同時只有一列持有）。 */
+  /** 這一列的登記現在在樹上（同一個插件同時只有一列持有）。 */
   holding: boolean;
-  failed: boolean;
 }
 
-const newRow = (): RowTools => ({
-  registrations: [],
-  applied: false,
-  holding: false,
-  failed: false,
-});
+const newRow = (): RowTools => ({ registrations: [], applied: false, holding: false });
 
 function releaseRow(row: RowTools): void {
   row.holding = false;
@@ -109,7 +103,7 @@ function listedPlugins(tree: LeafTree): LeafPluginLookup {
 /**
  * @param tree - 葉子薄層把列掛進去的那棵樹（開了 `--kernel` 的對話行程）。
  * @param report - 把 `report` 送上橋。
- * @param commit - 把清單上 `v2` 的列整份送上橋（`tree`），每一列都收斂了才回、被拒就拋；接到樹的 {@link LeafTree.bindKernelSink}。
+ * @param commit - 把清單上 `v2` 的列整份送上橋（`tree`），提交完成才回、被拒就拋；接到樹的 {@link LeafTree.bindKernelSink}。
  * @param log - 行程的日誌。
  * @param plugins - 這個葉子認得的插件；省略就是照清單查：只認這一份清單上 `contract: 'v2'` 的列（{@link LeafTree.kernelModuleOf}），
  *   取它模組的 v2 入口（`manifest` 加 `apply`）經 `leafShapeOf` 轉成葉子收的形狀；不是 v2 入口就拋，那一列報 `failed`。
@@ -123,19 +117,7 @@ export function createKernelLeaf(
   take: (row: string, service: string) => Promise<void> = () =>
     Promise.reject(new Error('denied: 這個葉子沒有接上內核的授權，不給宿主介面')),
 ): KernelLeaf {
-  let listed: ReadonlySet<string> | undefined;
-  tree.bindKernelSink({
-    async commit(rows, host) {
-      const before = listed;
-      listed = new Set(rows.map((row) => row.manifest.name));
-      try {
-        await commit(rows, host);
-      } catch (error) {
-        listed = before;
-        throw error;
-      }
-    },
-  });
+  tree.bindKernelSink({ commit });
   const staged = new Map<string, PluginTools>();
   const stageOf = (plugin: string): PluginTools => {
     const found = staged.get(plugin);
@@ -161,17 +143,17 @@ export function createKernelLeaf(
       registration.release?.();
     };
   };
-  const promote = (plugin: string, stage: PluginTools): void => {
-    if (listed !== undefined && !listed.has(plugin)) return;
-    if ([...stage.rows.values()].some((row) => row.holding || row.failed)) return;
-    const next = [...stage.rows.values()].find((row) => row.applied);
+  const promote = (stage: PluginTools): void => {
+    if ([...stage.rows.values()].some((row) => row.holding)) return;
+    const next = [...stage.rows.values()].find(
+      (row) => row.applied && row.registrations.length > 0,
+    );
     if (next === undefined) return;
     next.holding = true;
     try {
       for (const registration of next.registrations) registration.release = registration.adopt();
     } catch (error) {
       releaseRow(next);
-      next.failed = true;
       throw error;
     }
   };
@@ -270,7 +252,7 @@ export function createKernelLeaf(
       const mine = stage.rows.get(row) ?? newRow();
       stage.rows.set(row, mine);
       mine.applied = true;
-      promote(plugin, stage);
+      promote(stage);
       tree.markKernelRow(plugin, row, true);
     },
     onDisposed: (plugin, row) => tree.markKernelRow(plugin, row, false),
@@ -280,13 +262,11 @@ export function createKernelLeaf(
       if (gone !== undefined) releaseRow(gone);
       stage.rows.delete(row);
       try {
-        promote(plugin, stage);
+        promote(stage);
       } catch (error) {
         // 接手的那一列早就報了 applied，內核不會再問它；這裡不記，它在樹上看起來起著、卻什麼都沒登記。
         const message = error instanceof Error ? error.message : String(error);
-        for (const [key, staged] of stage.rows) {
-          if (staged.failed) tree.markKernelRow(plugin, key, false);
-        }
+        for (const key of stage.rows.keys()) tree.markKernelRow(plugin, key, false);
         tree.failKernelRow(plugin, message);
         log(`[葉子薄層] ${plugin} 接手的那一列登記失敗：${message}`);
       }

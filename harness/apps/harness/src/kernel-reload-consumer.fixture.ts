@@ -8,7 +8,7 @@ import type { Greeter } from './kernel-service-provider.fixture.js';
 export const RELOAD_CONSUMER_ID = 'reload-consumer';
 export const RELOAD_CONSUMER_TOOL = 'reload_consumer';
 
-export const configSchema = z.strictObject({ failOn: z.string().default('') });
+export const configSchema = z.strictObject({});
 
 const greeter = defineHandle<Greeter>()('kernelGreeter', '^1.0.0');
 const tools = defineHandle<ToolRegistry>()('tools', '^2.5.0');
@@ -38,10 +38,7 @@ export function holdNextApply(): { readonly reached: Promise<void>; release(): v
 
 export const { apply } = definePluginV2({
   manifest,
-  async apply(handles, config) {
-    if (config.failOn !== '' && handles.kernelGreeter.greet('') === `${config.failOn} `) {
-      throw new Error(`遇到提供者 ${config.failOn} 就拋錯`);
-    }
+  async apply(handles) {
     const held = armed;
     armed = undefined;
     held?.reach();

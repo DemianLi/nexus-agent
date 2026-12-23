@@ -1047,53 +1047,22 @@ fn a_failed_commit_is_answered_at_once_and_a_leftover_still_applying_is_not_wait
 }
 
 #[test]
-fn a_leftover_still_applying_is_waited_for_when_the_row_of_its_name_is_not_active() {
-    let (rig, mut leaf) = started_with_tree_limit("tree-kept-waiting", 30_000);
-    let row = |name: &str, extra: Value| {
-        let mut manifest = json!({ "name": name });
-        manifest
-            .as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
-        json!({ "manifest": manifest, "config": {} })
-    };
-    let provider = row(
-        "greeting",
-        json!({ "provides": [{ "name": "greet", "version": "1.0.0" }] }),
-    );
-    let kept = row(
-        "greeted",
-        json!({ "inject": [{ "service": "greet", "range": "^1.0.0" }] }),
-    );
-
-    let id = leaf.send_call(METHOD_TREE, json!({ "rows": [provider, kept] }));
-    let (first, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
-    assert_eq!(first, Some(Ok(Value::Null)), "{}", rig.stderr_text());
-
-    let id = leaf.send_call(
-        METHOD_TREE,
-        json!({ "rows": [provider, row("greeted", json!({})), row("bad", json!({}))] }),
-    );
-    let mut leftover = None;
+fn a_leftover_still_disposing_is_not_waited_for() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-leftover-dispose", 30_000);
+    let rows = |names: &[&str]| json!({ "rows": names.iter().map(|name| json!({ "manifest": { "name": name }, "config": {} })).collect::<Vec<_>>() });
+    let id = leaf.send_call(METHOD_TREE, rows(&["bad", "slow"]));
+    let mut slow = None;
     let mut bad = None;
-    while leftover.is_none() || bad.is_none() {
-        let Some(Some(PairMessage::Call {
-            call,
-            method,
-            payload,
-            ..
-        })) = leaf.read_for(GUARD)
-        else {
-            panic!("沒收到兩個候選的 apply：{}", rig.stderr_text());
-        };
+    while slow.is_none() || bad.is_none() {
+        let (call, payload) = leaf.call(METHOD_APPLY);
         leaf.answer(call, Value::Null);
-        assert_eq!(method, METHOD_APPLY);
-        if payload["plugin"] == "greeted" {
-            leftover = Some(payload);
+        if payload["plugin"] == "slow" {
+            slow = Some(payload);
         } else {
             bad = Some(payload);
         }
     }
+    leaf.report_applied(&slow.unwrap());
     let bad = bad.unwrap();
     leaf.send_call(
         METHOD_REPORT,
@@ -1104,16 +1073,35 @@ fn a_leftover_still_applying_is_waited_for_when_the_row_of_its_name_is_not_activ
             outcome: Outcome::Failed("壞了".to_string()),
         }),
     );
-    let (failed, _) = leaf.drive_tree(id, QUIET);
+    let (failed, held) = leaf.drive_tree(id, QUIET);
     assert!(matches!(failed, Some(Err(_))), "{failed:?}");
-    let leftover = leftover.unwrap();
+    assert!(!held.is_empty(), "slow 的 dispose 還扣著");
 
-    let id = leaf.send_call(METHOD_TREE, json!({ "rows": [kept] }));
-    let (early, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
-    assert_eq!(early, None, "候選還掛著就回了");
-    leaf.report_applied(&leftover);
-    let (reply, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
-    assert_eq!(reply, Some(Ok(Value::Null)), "{}", rig.stderr_text());
+    let id = leaf.send_call(METHOD_TREE, rows(&["slow"]));
+    let (next, _) = leaf.drive_rows(id, |_| Some(Outcome::Applied));
+    assert_eq!(next, Some(Ok(Value::Null)), "{}", rig.stderr_text());
+}
+
+#[test]
+fn a_failed_commit_is_answered_while_a_row_is_still_applying_on_a_new_leaf() {
+    let (mut rig, mut first) = started_with_tree_limit("tree-failed-reapply", 30_000);
+    let rows = |names: &[&str]| json!({ "rows": names.iter().map(|name| json!({ "manifest": { "name": name }, "config": {} })).collect::<Vec<_>>() });
+    let id = first.send_call(METHOD_TREE, rows(&["kept"]));
+    let (filled, _) = first.drive_rows(id, |_| Some(Outcome::Applied));
+    assert_eq!(filled, Some(Ok(Value::Null)), "{}", rig.stderr_text());
+    drop(first);
+
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    leaf.begin();
+    let (call, _) = leaf.call(METHOD_APPLY);
+    leaf.answer(call, Value::Null);
+
+    let id = leaf.send_call(METHOD_TREE, rows(&["kept", "bad"]));
+    let (failed, _) = leaf.drive_rows(id, |_| Some(Outcome::Failed("壞了".to_string())));
+    assert!(matches!(failed, Some(Err(_))), "{failed:?}");
 }
 
 #[test]
