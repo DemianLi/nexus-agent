@@ -593,4 +593,33 @@ mod tests {
         assert!(!write(&mut check, "i1", 1));
         assert!(!write(&mut check, "other", 1), "兩次問的不一樣就作廢");
     }
+
+    #[test]
+    fn answered_asked_lines_leave_the_waiting_table() {
+        let mut check = Check::default();
+        check.record(asked("human", "h").as_bytes());
+        for n in 0..MAX_PENDING + 5 {
+            approve(&mut check, n);
+        }
+        check.approved("human");
+        assert!(write(&mut check, "h", 1));
+    }
+
+    #[test]
+    fn an_approval_binds_the_tool_name_not_only_the_public_name() {
+        let mut check = Check::default();
+        let public = public_tool_name("docs", "x.y");
+        let line = asked("i1", "c1").replace("mcp__docs__write", &public);
+        check.record(line.as_bytes());
+        check.approved("i1");
+        let other = public.strip_prefix("mcp__docs__").unwrap();
+        let mut call = |name: &str| {
+            let params = format!("{{\"name\":\"{name}\",\"arguments\":{{}}}}");
+            check
+                .admit(&Approvals::new(), "docs", "tools/call", &params, Some("c1"))
+                .is_ok()
+        };
+        assert!(call("x.y"));
+        assert!(!call(other), "公開名相同的另一支工具");
+    }
 }
