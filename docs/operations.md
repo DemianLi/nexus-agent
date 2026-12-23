@@ -205,7 +205,7 @@ connection:
   根的路徑記在會話 header 的 `workspaceRoot`，續接**照 header 記的**，不用 thread id 重算。
 - **基底寫死在 `<home>/thread-roots`，不是設定列**：它跟 `--workspace`、工具結果暫存根、附件根、會話日誌目錄**四個都不能重疊**（兩個方向、解開
   符號連結再比），任何一個重疊 serve 當場起不來，訊息點名是哪一個。要換位置，換 `NEXUS_AGENT_HOME`。啟動時另外驗一次：基底（還沒建就驗 home）不屬於目前使用者、或群組／其他人可寫（或上層目錄別人換得掉）時，serve **起不來**，不等到第一條新對話才拋。
-- **`--workspace` 變成 `/shared`**：唯讀、所有 thread 共用、不接受升級（`danger-full-access` 也一樣）；模型對 `/shared` 底下的路徑呼叫 `request_sandbox_escalation`，工具直接回「共用區唯讀、不能升級」，**不掛核准卡**（[#1800](https://github.com/DemianLi/nexus-agent/issues/1800)）；`present` 與 `@` 搜尋不到它。
+- **`--workspace` 變成 `/shared`**：唯讀、所有 thread 共用、不接受升級（`danger-full-access` 也一樣）；模型對 `/shared` 底下的路徑呼叫 `request_sandbox_escalation`，工具直接回「共用區唯讀、不能升級」，**不掛核准卡**（[#1800](https://github.com/DemianLi/nexus-agent/issues/1800)）；`present` 與 `@` 搜尋不到它。要交付共用區的檔，先 `copy_file` 進可寫根，再 `present` 那一份。
   agent 指示檔（`AGENTS.md` 之類）改從這個共用區讀，所以部署方放在 `--workspace` 根目錄的規則檔照樣生效。**只讀共用區**：thread 私有根裡的
   `AGENTS.md` 不會被注入（模型自己寫的檔不該變成下一輪的指令；有測試釘住）。技能同理（[#1928](https://github.com/DemianLi/nexus-agent/issues/1928)）：
   `skills` 那一列的來源（出廠 `/skills/`）在新 thread 上換成共用區底下的 `/shared/skills/`，模型的清單、人打的 `/名字`、`skill.list` 都讀
@@ -1942,7 +1942,7 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 | 每輪重連（300×20；EPYC 9V45）                    | 18.9／34.3 s    | 14.4／48.7          | 24.9／86.8         | 744／655 MiB    |
 | 每輪重連、回覆短（60×80；EPYC 9V74）             | 4.3／7.8 s      | 3.2／11.9           | 5.8／21.0          | 583／506 MiB    |
 
-「末輪 RSS」在重連的兩組是全部斷線之後，連線留著那組是末輪送完 3 秒後。80 輪那一組，開與關的 RSS 都隨輪數往上走，開壓縮那組在後 40 輪沒有比不壓的高，所以看不出 deflate 造成的累積；「每輪重連」20 輪的兩次 run，末輪開減關一次 +234、一次 −89 MiB，不拿單次比。連線留著那組開減關從約 80 MiB 走到約 164 MiB，但同一條 thread 一輪接一輪、每輪下行量也在增加。重跑：`.github/workflows/measure-ws-deflate.yml`（手動觸發）。
+「末輪 RSS」在重連的兩組是全部斷線之後，連線留著那組是末輪送完 3 秒後。80 輪那一組，開與關的 RSS（各輪全部斷線之後）都隨輪數往上走，開壓縮那組在後 40 輪沒有比不壓的高，所以看不出 deflate 造成的累積；「每輪重連」20 輪的兩次 run，末輪開減關一次 +234、一次 −89 MiB，不拿單次比。連線留著那組開減關（各輪送完 3 秒後）第 1 輪約 253 MiB、第 2 輪約 79 MiB、第 20 輪約 164 MiB，但同一條 thread 一輪接一輪、首條連線的下行量大致逐輪增加。重跑：`.github/workflows/measure-ws-deflate.yml`（手動觸發）。
 
 **macOS 量測**（macOS arm64、12 核、36 GB，2026-12-05；`node lib/serve.js` 單行程，模型是腳本，一個中文字一顆增量，是顆數最多的情況。位元組、記憶體與 CPU 的量具是 `harness/apps/harness/src/measure/ws-deflate-cli.ts`，「`ws` 原廠視窗」那幾列是暫時把 `MUX_DEFLATE` 改成只剩 `level: 1` 量的。這幾張表記憶體是 `footprint`，不能跟上面 Linux 的 RSS 直接比）：
 
