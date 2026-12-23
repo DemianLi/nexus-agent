@@ -145,7 +145,6 @@ export function parseCpuTime(text: string): number {
   return Number(days) * 86_400 + seconds;
 }
 
-/** `/proc/<pid>/status` 的 `VmRSS`（單位是 KiB），換成 byte。 */
 export function parseProcStatusRss(status: string): number {
   return kbField(status, 'VmRSS') * 1024;
 }

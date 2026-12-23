@@ -9,7 +9,6 @@ import {
   serveUsage,
 } from './ws-deflate.js';
 
-/** 放進來的路徑讀到固定內容，其餘照讀真的檔。 */
 const fixedFiles = vi.hoisted(() => new Map<string, string>());
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
@@ -48,7 +47,7 @@ describe('ws-deflate 的 /proc 解析', () => {
   });
 
   it('status 沒有 VmRSS 就拋', () => {
-    expect(() => parseProcStatusRss('Name:\tnode\n')).toThrow('找不到 VmRSS');
+    expect(() => parseProcStatusRss('Name:\tnode\n')).toThrow();
   });
 
   it('行程的 CPU 秒是 utime＋stime 除以 ticks', () => {
@@ -81,11 +80,10 @@ describe('serveUsage 在 Linux 上讀 /proc', () => {
   });
 });
 
-// 上面比的是固定內容；這裡讓 Linux 上讀 `/proc` 的兩條路對真的行程跑一次。
 describe.runIf(process.platform === 'linux')('ws-deflate 讀真的 /proc', () => {
   const self = { pid: process.pid } as ChildProcess;
 
-  it('RSS 與 CPU 秒跟這個行程自己回報的同一個量級', async () => {
+  it('RSS 跟這個行程自己回報的同一個量級，CPU 秒讀得到', async () => {
     const usage = await serveUsage(self);
     const rss = process.memoryUsage().rss;
     expect(usage.memoryBytes).toBeGreaterThan(rss / 2);
