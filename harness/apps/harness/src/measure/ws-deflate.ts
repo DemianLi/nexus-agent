@@ -24,6 +24,7 @@ import type { MuxSocket, WireClient } from '@nexus/wire';
 import WebSocket from 'ws';
 
 import { loginToServe } from '../fixtures.js';
+import { kbField } from './switch-footprint-3980.js';
 
 const run = promisify(execFile);
 
@@ -144,6 +145,11 @@ export function parseCpuTime(text: string): number {
   return Number(days) * 86_400 + seconds;
 }
 
+/** `/proc/<pid>/status` 的 `VmRSS`，換成 byte。沒有那一欄就拋。 */
+export function parseProcStatusRss(status: string): number {
+  return kbField(status, 'VmRSS') * 1024;
+}
+
 async function processMemory(pid: number): Promise<number> {
   if (process.platform === 'darwin') {
     // macOS 會把閒置的頁壓縮掉，RSS 跟著變小；`footprint` 的數字含壓縮掉的頁。
@@ -151,6 +157,9 @@ async function processMemory(pid: number): Promise<number> {
     const found = /Footprint: ([\d.]+) (KB|MB|GB)/u.exec(stdout);
     if (found === null) throw new Error(`看不懂 footprint 的輸出：${stdout}`);
     return Number(found[1]) * 1024 ** ({ KB: 1, MB: 2, GB: 3 }[found[2] as 'KB'] ?? 0);
+  }
+  if (process.platform === 'linux') {
+    return parseProcStatusRss(await readFile(`/proc/${pid}/status`, 'utf8'));
   }
   const { stdout } = await run('ps', ['-o', 'rss=', '-p', String(pid)]);
   return Number(stdout.trim()) * 1024;
@@ -160,6 +169,13 @@ async function processMemory(pid: number): Promise<number> {
 export function parseProcStatCpu(stat: string, ticksPerSecond: number): number {
   const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
   return (Number(fields[11]) + Number(fields[12])) / ticksPerSecond;
+}
+
+/** `/proc/stat` 第一行（user nice system idle iowait irq softirq steal …）的忙碌秒：不含 idle、iowait 與 guest 兩欄。 */
+export function parseProcStatBusy(stat: string, ticksPerSecond: number): number {
+  const total = stat.split('\n')[0]!.trim().split(/\s+/);
+  const busy = [1, 2, 3, 6, 7, 8].reduce((sum, index) => sum + Number(total[index]), 0);
+  return busy / ticksPerSecond;
 }
 
 async function ticksPerSecond(): Promise<number> {
@@ -176,14 +192,11 @@ export async function hostCpu(child: ChildProcess): Promise<HostCpu | undefined>
   const ticks = await ticksPerSecond();
   const serve = child.pid!;
   const self = process.pid;
-  // `/proc/stat` 第一行：user nice system idle iowait irq softirq steal …
-  const total = (await readFile('/proc/stat', 'utf8')).split('\n')[0]!.trim().split(/\s+/);
-  const busy = [1, 2, 3, 6, 7, 8].reduce((sum, index) => sum + Number(total[index]), 0);
   return {
     serveMainThread: await procStatCpu(`/proc/${serve}/task/${serve}/stat`, ticks),
     viewerProcess: await procStatCpu(`/proc/${self}/stat`, ticks),
     viewerMainThread: await procStatCpu(`/proc/${self}/task/${self}/stat`, ticks),
-    host: busy / ticks,
+    host: parseProcStatBusy(await readFile('/proc/stat', 'utf8'), ticks),
   };
 }
 
