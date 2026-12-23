@@ -2575,7 +2575,6 @@ describe('背景子代理的輸入框接線（#869）', () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });
     await waitFor(() => expect(calls).toBe(2));
-    // 歷史折完、補送還沒到：卡不在條目裡。
     expect(hint()).toBe('');
     await act(async () => resend());
     await waitFor(() => expect(hint()).toBe('已要求停止，工具還在收尾'));

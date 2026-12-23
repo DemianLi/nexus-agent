@@ -121,7 +121,6 @@ export function useSubagentControl({
   /** 必填：漏傳的話面板在停住、被拒時又會講「連線中…」。 */
   readonly stall: ConnectionStall | undefined;
   readonly renderEntry: (entry: ConversationEntry) => ReactNode;
-  /** 主對話的條目與歸屬表：子代理的工具卡從這裡認。 */
   readonly entries: ConversationState['entries'];
   readonly subagents: ConversationState['subagents'];
 }): SubagentControl {
@@ -137,9 +136,7 @@ export function useSubagentControl({
     readonly runs: ReadonlySet<string>;
   }>({ threadId, runs: new Set() });
   const goneRuns = gone.threadId === threadId ? gone.runs : NO_RUNS;
-  // `entries` 每一格串流都換新的，執行中的子代理卡卻很少變：先串成字串再解開，內容沒變就是同一份，context 不跟著換。
-  const runningKey = JSON.stringify(runningSubagentTools(entries));
-  const running = useMemo(() => JSON.parse(runningKey) as RunningTool[], [runningKey]);
+  const running = useRunningSubagentTools(entries);
 
   const send = useCallback(
     async (runId: string, text: string): Promise<SubagentSendOutcome> => {
@@ -204,13 +201,11 @@ export function useSubagentControl({
       history,
       stateOf: (runId) => (goneRuns.has(runId) ? 'closed' : subagentRunState(status, runId)),
       echoesOf: (runId) => current.get(runId) ?? NONE,
-      // 委派卡在更早、還沒載入的那一頁時歸屬表查不到它，卡是「未歸屬」，認掛載的那一段編號。
       runningToolsOf: (runId) => {
         const delegation = subagents[runId]?.callId;
         return running
-          .filter(
-            (tool) =>
-              tool.run === runId || (delegation !== undefined && tool.delegation === delegation),
+          .filter((tool) =>
+            tool.by === 'run' ? tool.run === runId : tool.delegation === delegation,
           )
           .map((tool) => tool.id);
       },
@@ -237,21 +232,26 @@ const EMPTY: ReadonlyMap<string, readonly string[]> = new Map();
 const NONE: readonly string[] = [];
 const NO_RUNS: ReadonlySet<string> = new Set();
 
-/** 一張執行中的子代理工具卡：有歸屬的記派它的那顆呼叫，沒有的記掛載的那一段。 */
-interface RunningTool {
-  readonly id: string;
-  readonly delegation?: string;
-  readonly run?: string;
-}
+type RunningTool = { readonly id: string } & (
+  | { readonly by: 'delegation'; readonly delegation: string }
+  | { readonly by: 'run'; readonly run: string | undefined }
+);
 
 function runningSubagentTools(entries: ConversationState['entries']): RunningTool[] {
   return entries.flatMap<RunningTool>((entry) => {
     if (entry.kind !== 'tool' || entry.status !== 'running') return [];
     const { callId: id, attribution } = entry;
-    if (attribution.kind === 'subagent') return [{ id, delegation: attribution.callId }];
-    if (attribution.kind === 'unattributed') return [{ id, run: attribution.namespace[0] }];
+    if (attribution.kind === 'subagent')
+      return [{ id, by: 'delegation', delegation: attribution.callId }];
+    if (attribution.kind === 'unattributed')
+      return [{ id, by: 'run', run: attribution.namespace[0] }];
     return [];
   });
+}
+
+function useRunningSubagentTools(entries: ConversationState['entries']): readonly RunningTool[] {
+  const key = JSON.stringify(runningSubagentTools(entries));
+  return useMemo(() => JSON.parse(key) as RunningTool[], [key]);
 }
 
 /** 委派卡標頭上的小狀態字（跑著／閒著／已收線）。沒有提供者或還不知道就不畫。 */
@@ -279,11 +279,10 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   // 對閒著的送話受理之後、快照翻成跑著之前鎖住送出。
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState<string>();
-  // `tools` 是按停那一刻還在跑的工具卡：收尾說的是這幾張，之後新的一輪叫的不算。
   const [stopRequest, setStopRequest] = useState<{
     accepted: boolean;
     overdue: boolean;
-    tools: readonly string[];
+    runningAtStop: readonly string[];
   }>();
   const stopping = stopRequest !== undefined && !stopRequest.overdue;
   // 冷的要接回來才受理：受理前按過停的那句不會起跑，受理後不必等它翻成跑著。
@@ -349,11 +348,10 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
       : unmatchedEchoes(control.echoesOf(runId).slice(settled), history.conversation.entries);
 
   const busy = sending || waking;
-  // 只算不鎖存：斷線重連重折時卡會短暫不在，補送回來就接著算。
   const stopWaiting =
     stopRequest?.accepted === true &&
     stopRequest.overdue &&
-    control.runningToolsOf(runId).some((id) => stopRequest.tools.includes(id));
+    control.runningToolsOf(runId).some((id) => stopRequest.runningAtStop.includes(id));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const body = text.trim();
@@ -377,7 +375,11 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
     stoppedSinceSend.current = true;
     const attempt = ++stopAttempts.current;
     setWaking(false);
-    setStopRequest({ accepted: false, overdue: false, tools: control.runningToolsOf(runId) });
+    setStopRequest({
+      accepted: false,
+      overdue: false,
+      runningAtStop: control.runningToolsOf(runId),
+    });
     setError(undefined);
     void control.interrupt(runId).then((failure) => {
       if (!alive.current || attempt !== stopAttempts.current) return;

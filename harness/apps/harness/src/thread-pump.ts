@@ -773,15 +773,12 @@ function cardNamespace(address: SessionAddress): readonly string[] {
   return address.kind === 'root' ? [] : [address.runId, 'tools'];
 }
 
-/** 一張從日誌開、還沒收的卡：開線時照它補送（{@link ThreadPump.subscribe}）。 */
 interface OpenCard {
   readonly address: SessionAddress;
   readonly call: SessionEventMap['tool/call'];
-  /** 開卡那一刻；補送沿用它，卡上的起始時刻不因重新整理而改。 */
   readonly timestamp: number;
 }
 
-/** 開卡那顆 `tool-started` 的內容。 */
 function cardStarted({ address, call, timestamp }: OpenCard) {
   return {
     method: 'tools' as const,
@@ -1331,7 +1328,7 @@ export class ThreadPump {
   /** 開著的卡的工具名（呼叫 id → 名字）：圖只認畫圖工具自己的結果，別的工具（MCP）的 `artifact` 長得像圖也不畫。 */
   readonly #callNames = new Map<string, string>();
   /**
-   * 從日誌 `tool/call` 開過、還沒收的卡：callId → 它的 namespace。
+   * 從日誌 `tool/call` 開過、還沒收的卡：callId → 開在哪個會話、那次呼叫與開卡時刻。
    *
    * **活在 thread 上、不是 run 上**，理由同 {@link ThreadPump.#invalidArguments}：被核准閘門中斷的那顆，
    * `tool/call` 在第一個 run 記一次，resume 之後圍堵再進一次、再記一次。第二次不再開卡。
@@ -1759,7 +1756,7 @@ export class ThreadPump {
    *
    * 沒有重播——訂閱之前發生的事這條線上看不到，接回來的方式是重開 ＋ 重抓歷史。
    *
-   * **例外有三種現況，都是歷史折不出來的「現在」**：
+   * **例外是下面幾種，都是歷史折不出來的「現在」**：
    * - 還掛著的中斷：註冊當下把它們那幾顆
    *   `input.requested` 先放進這條線的佇列。歷史折不出它們——酬載不在日誌上。**號是原本那顆的**：歷史的 frame 不帶號，從空重折的一頁收得下它，
    *   之後的即時 frame 號都比它大。答掉或收回的那一刻就從 `#pending` 拿掉，之後接上的不會再拿到。
@@ -1830,12 +1827,9 @@ export class ThreadPump {
           for (const frame of frames) seed(this.#seal(frame));
         }
       }
-      // **子代理還開著的卡也補送**：歷史只折 root 日誌，不補的話重新整理之後卡就不見、收完也不回來。
-      // root 的不補：歷史裡已經有，再送一顆 `tool-started` 會把收掉的卡翻回執行中。基座的 `tool-finished` 已經轉發的
-      // 也不補：線上看它收完了，只差日誌的結果，補出去的卡等不到第二顆收尾。蓋新號，理由同上面那段回覆。
       for (const [callId, card] of this.#openCards) {
         if (subscriber.done) break;
-        if (card.address.kind === 'root' || this.#forwardedFinishes.has(callId)) continue;
+        if (!this.#needsResend(callId, card)) continue;
         const frame = this.#seal(cardStarted(card));
         if (accepts(subscriber, frame)) seed(frame);
       }
@@ -3873,15 +3867,7 @@ export class ThreadPump {
     }
     // 一輪收尾（root 的 `turn/end` 或 `turn/failed`，輪的 fold 都算收輪）：合併視窗裡待送的當場全送，下行看到的就是最終值。
     if (rootTurnEnd !== null) this.#projectionOut.flush();
-    // 停在核准點時按停止，前景子代理那幾顆沒有 `tool/result`（收回只寫 root 的），這一輪真的收掉時從表上拿掉，
-    // 不然之後開線會把它們當成還在跑的補出去。還掛著中斷的那次收尾不算：卡在等人。背景子代理不屬於 root 的輪。
-    if (rootTurnEnd !== null && this.#pending.size === 0) {
-      for (const [callId, { address }] of this.#openCards) {
-        if (address.kind === 'subagent' && !isBackgroundAddress(address)) {
-          this.#openCards.delete(callId);
-        }
-      }
-    }
+    if (rootTurnEnd !== null && this.#pending.size === 0) this.#dropForegroundSubagentCards();
     if (
       event.type === 'assistant/message' &&
       entry.address.kind === 'root' &&
@@ -3971,7 +3957,18 @@ export class ThreadPump {
     this.#broadcast(this.#seal(cardStarted(card)));
   }
 
-  /** 那張卡掛在哪；沒開過的掛 root。 */
+  #needsResend(callId: string, { address }: OpenCard): boolean {
+    return address.kind !== 'root' && !this.#forwardedFinishes.has(callId);
+  }
+
+  #dropForegroundSubagentCards(): void {
+    for (const [callId, { address }] of this.#openCards) {
+      if (address.kind === 'subagent' && !isBackgroundAddress(address)) {
+        this.#openCards.delete(callId);
+      }
+    }
+  }
+
   #cardNamespaceOf(callId: string): readonly string[] {
     const card = this.#openCards.get(callId);
     return card === undefined ? [] : cardNamespace(card.address);

@@ -1,13 +1,3 @@
-/**
- * 開線時補送子代理還開著的工具卡（#4371）：真的組裝、真的 `ThreadPump`。
- *
- * 主對話歷史只折 root 日誌，子代理的卡只在即時那一刻廣播；不補的話重新整理之後卡就不見、收完也不回來。
- *
- * 開線補送的那一批是同步排進佇列的，抽線之前就中止訊號，讀到的恰好是那一批，不靠時間。
- *
- * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
- */
-
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry } from '@nexus/core';
@@ -62,15 +52,13 @@ async function open(options: {
   readonly background?: boolean;
 }) {
   const gates = new Map<string, Latch>();
-  /** 進到 `gate` 本體的呼叫。 */
   const entered: string[] = [];
   const gate = (key: string) => {
     const found = gates.get(key) ?? latch();
     gates.set(key, found);
     return found;
   };
-  /** 本體回了、日誌的 `tool/result` 還沒寫的那一段：只有 key 是 `held` 的呼叫會停在這裡。 */
-  const held = latch();
+  const heldResult = latch();
   const plugin: PluginEntry = {
     plugin: {
       name: 'cards',
@@ -86,7 +74,6 @@ async function open(options: {
               name: 'gate',
               description: '等放行。',
               schema: z.object({ key: z.string() }),
-              // 同一步兩顆要能同時在跑，「同一個子代理多張卡」才擺得出來。
               metadata: { concurrencySafe: true },
             },
           ),
@@ -103,7 +90,7 @@ async function open(options: {
         );
         registry.events.on('tools/execute', async (exec, next) => {
           const result = await next();
-          if (exec.callId === 'held') await held.wait;
+          if (exec.callId === 'held') await heldResult.wait;
           return result;
         });
         for (const [name, turns] of Object.entries(options.workers ?? {})) {
@@ -127,7 +114,6 @@ async function open(options: {
   const detach = built.attachSession(pump.sessions);
   const lines: AbortController[] = [];
   const draining: Promise<void>[] = [];
-  /** 開一條一直抽著的下行。 */
   const connect = () => {
     const frames: Event[] = [];
     const line = new AbortController();
@@ -147,14 +133,12 @@ async function open(options: {
     connect,
     gate: (key: string) => gate(key),
     entered,
-    held,
-    /** 不等這一輪跑完：卡在工具上的輪要放行才收。 */
     say() {
       void pump.submit({ kind: 'message', text: '開始' }).catch(() => undefined);
     },
     close: async () => {
       for (const one of gates.values()) one.open();
-      held.open();
+      heldResult.open();
       pump.close();
       for (const line of lines) line.abort();
       await Promise.all(draining);
@@ -165,7 +149,6 @@ async function open(options: {
   return running;
 }
 
-/** 這一刻新開一條下行，它被補送的那一批。 */
 async function seeded(
   pump: ThreadPump,
   channels: Parameters<ThreadPump['subscribe']>[0] = CHANNELS,
@@ -181,9 +164,6 @@ async function seeded(
   return frames;
 }
 
-/**
- * 重新整理：新開一條下行、讀主對話歷史，照 web 的順序折（先歷史、再線上排著的）。回目前的畫面，每次呼叫都重折到最新。
- */
 function reload(rig: Awaited<ReturnType<typeof open>>) {
   const history = historyFrames(rig.pump.sessionLog.events, DEFAULT_TOOL_TEXT_MAX_BYTES, {
     gatedTools: rig.pump.gatedTools,
@@ -199,7 +179,6 @@ const shown = (state: ReturnType<ReturnType<typeof reload>>, callId: string) =>
       : [],
   );
 
-/** 那一批裡的工具卡：`callId` → 掛的 namespace。 */
 function cards(frames: readonly Event[]): Record<string, readonly string[]> {
   return Object.fromEntries(
     frames.flatMap((frame) =>
@@ -233,7 +212,6 @@ describe('開線時補送子代理還開著的工具卡', () => {
     });
     rig.say();
     await started(rig.first, 'a1');
-    // root 那一輪先收掉：背景子代理不屬於它，卡要留著。
     await until(
       () => rig.pump.sessions.root.events.some((event) => event.type === 'turn/end'),
       5000,
@@ -247,18 +225,15 @@ describe('開線時補送子代理還開著的工具卡', () => {
     const resent = batch.filter((frame) => frame.method === 'tools');
     expect(resent).toHaveLength(1);
     expect(resent[0]!.params).toEqual(liveStart.params);
-    // 蓋的是新號：比同一批裡排在前面的都大，折疊器照號丟的規則不會丟掉它。
     const seqs = batch.map((frame) => frame.seq!);
     expect(seqs.every(Number.isInteger)).toBe(true);
     expect(seqs.every((seq, index) => index === 0 || seq > seqs[index - 1]!)).toBe(true);
 
-    // 開線之後、client 折之前工具就收掉了：補送那顆先到、收尾那顆後到，結果是收掉、一張。
     const late = rig.connect();
     rig.gate('a1').open();
     await settled(rig.first, 'a1');
     await settled(late, 'a1');
     expect(statusOf(late, 'a1')).toEqual(['done']);
-    // 收尾那顆掛在開卡的同一個地方。
     const finished = late.find(
       (frame) =>
         frame.method === 'tools' &&
@@ -267,7 +242,6 @@ describe('開線時補送子代理還開著的工具卡', () => {
     )!;
     expect(finished.params).toMatchObject({ namespace: liveStart.params.namespace });
 
-    // 剛收掉：之後開的線不補它。
     expect(cards(await seeded(rig.pump))).toEqual({});
   }, 20000);
 
@@ -283,7 +257,6 @@ describe('開線時補送子代理還開著的工具卡', () => {
       await started(rig.first, 'a1');
 
       const screen = reload(rig);
-      // 前景子代理的歸屬靠即時那顆帶 namespace 的 `task` 開卡，歷史沒有，重新整理後是「未歸屬」。
       const attribution = background ? 'subagent' : 'unattributed';
       await until(() => shown(screen(), 'a1').length > 0, 5000);
       expect(shown(screen(), 'a1')).toEqual([{ status: 'running', attribution }]);
@@ -339,10 +312,8 @@ describe('開線時補送子代理還開著的工具卡', () => {
     expect(shown(reduceAll(emptyConversation(), live), 'a1')).toEqual([
       { status: 'running', attribution: 'unattributed' },
     ]);
-    // root 收掉之後開的線照樣拿得到：背景子代理不屬於 root 的輪。
     expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['a1']);
 
-    // pump 關掉之後開的線不補。
     rig.pump.close();
     expect(cards(await seeded(rig.pump))).toEqual({});
   }, 20000);
@@ -397,7 +368,6 @@ describe('開線時補送子代理還開著的工具卡', () => {
     expect(other).toEqual(one);
     expect(one['b1']).toEqual(one['b2']);
     expect(one['a2']).not.toEqual(one['b1']);
-    // 每一張都認得回自己那個子代理。
     const folded = reduceAll(emptyConversation(), rig.first);
     for (const [callId, namespace] of Object.entries(one)) {
       expect(folded.subagents[namespace[0]!]?.callId).toBe(`call-${callId[0]}`);
@@ -450,7 +420,7 @@ describe('開線時補送子代理還開著的工具卡', () => {
     await until(() => finished().length === 2, 5000);
   }, 20000);
 
-  it('基座的收尾已經上線、日誌的結果還沒到：不補，不然那張卡永遠停在執行中', async () => {
+  it('基座的收尾已經上線、日誌的結果還沒到：不補', async () => {
     const rig = await open({
       root: [delegation('a', false), { content: '根收工。' }],
       workers: {
@@ -462,7 +432,6 @@ describe('開線時補送子代理還開著的工具卡', () => {
     expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['held']);
     rig.gate('held').open();
     await settled(rig.first, 'held');
-    // 本體回了、`tool/result` 還卡在外層：線上已經看它收完。
     expect(cards(await seeded(rig.pump))).toEqual({});
   }, 20000);
 });

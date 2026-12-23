@@ -105,7 +105,6 @@ function fakeClient(over: Partial<WireClient> = {}) {
 
 type Status = Readonly<Record<string, 'running' | 'idle'>> | null;
 
-/** 子代理自己叫的一張工具卡，歸屬指回委派卡 `call-d`。 */
 const childTool = (
   callId: string,
   status: ToolEntry['status'] = 'running',
@@ -140,7 +139,6 @@ function Harness({
   connected?: boolean;
   stall?: ConnectionStall;
   entry?: ToolEntry;
-  /** 主對話裡除了委派卡之外的條目：只交給控制面，不畫。 */
   tools?: readonly ToolEntry[];
   subagents?: Readonly<Record<string, { readonly name: string; readonly callId: string }>>;
 }) {
@@ -750,7 +748,6 @@ describe('單獨停止', () => {
     await act(async () => undefined);
   };
 
-  /** 按停、等滿十秒。 */
   const stopAndWait = async () => {
     await press();
     await advance(10_000);

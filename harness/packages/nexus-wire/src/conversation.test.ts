@@ -570,6 +570,16 @@ describe('停下的原因（#1624）', () => {
     const wire = readFileSync(new URL('./conversation.ts', import.meta.url), 'utf8');
     expect(union(wire, 'TurnStopCause')).toBe(union(core, 'TurnAbortCause'));
   });
+
+  it('背景子代理編號的前綴與 `@nexus/core` 的 `BACKGROUND_RUN_PREFIX` 同一個字', () => {
+    const prefix = (path: string) => {
+      const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+      const match = /const BACKGROUND_RUN_PREFIX = '([^']*)';/.exec(source);
+      if (match === null) throw new Error(`找不到 ${path} 的 BACKGROUND_RUN_PREFIX`);
+      return match[1];
+    };
+    expect(prefix('./conversation.ts')).toBe(prefix('../../nexus-core/src/session-address.ts'));
+  });
 });
 
 /**

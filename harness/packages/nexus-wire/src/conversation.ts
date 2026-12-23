@@ -2380,7 +2380,6 @@ function markMaxTokens(
   return entries;
 }
 
-/** 背景子代理編號的前綴，同 `@nexus/core` 的 `BACKGROUND_RUN_PREFIX`：這個套件不在執行期載入 core。 */
 const BACKGROUND_RUN_PREFIX = 'bg-';
 
 /** 一輪收掉時還沒有結果的那次呼叫，卡上的紅字。 */
@@ -2404,7 +2403,7 @@ export const UNFINISHED_TOOL_CODE = 'interrupted';
  *
  * 收掉的那幾張的 {@link ToolEntry.settledAt} 是收尾那顆 `lifecycle` 的時刻，同 dsh 合成的那則用收尾邊界的 `time`。
  *
- * 背景子代理的卡不收：它不在 root 這一輪裡。委派卡沒載入時（在更早那一頁）它是「未歸屬」，改認掛載那一段的背景編號前綴。
+ * 背景子代理的卡不收：它不在 root 這一輪裡。
  */
 function settleUnfinishedTools(
   entries: readonly ConversationEntry[],
