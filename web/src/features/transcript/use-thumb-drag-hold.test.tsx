@@ -124,6 +124,18 @@ describe('useThumbDragHold', () => {
     expect(heights()).toEqual(['', '400px', '400px']);
   });
 
+  it('只夾一則一則的訊息：裡面的元素、訊息以外的子元素不夾', () => {
+    const { viewport, items, add, heights } = mount();
+    const inner = document.createElement('div');
+    inner.dataset.messageId = 'inner';
+    items[1]!.element.append(inner);
+    inner.getBoundingClientRect = () => DOMRect.fromRect({ width: 600, height: 100 });
+    delete add(800).element.dataset.messageId;
+    press(viewport);
+    expect(heights()).toEqual(['', '400px', '400px', '']);
+    expect(inner.style.maxHeight).toBe('');
+  });
+
   it('按在內容上、或不是主鍵：不夾', () => {
     const { viewport, heights } = mount();
     press(viewport, 300);
@@ -198,6 +210,12 @@ describe('useThumbDragHold', () => {
     expect(heights()).toEqual(['', '', '']);
   });
 
+  it('沒按著時重畫：不夾', () => {
+    const { heights, rerender } = mount();
+    rerender();
+    expect(heights()).toEqual(['', '', '']);
+  });
+
   it('按住時夾住的那一則換掉：新的那一則照它的高度夾', () => {
     const { viewport, items, add, heights, rerender } = mount();
     press(viewport);
@@ -239,6 +257,15 @@ describe('useThumbDragHold', () => {
     expect(heights()).toEqual(['', '', '']);
     expect(resize.disconnected).toBe(true);
     press(viewport);
+    expect(heights()).toEqual(['', '', '']);
+  });
+
+  it('沒有 ResizeObserver：照樣夾，卸載也放開', () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    const { viewport, heights, unmount } = mount();
+    press(viewport);
+    expect(heights()).toEqual(['', '400px', '400px']);
+    unmount();
     expect(heights()).toEqual(['', '', '']);
   });
 
