@@ -1124,3 +1124,97 @@ fn an_asked_line_that_could_not_be_written_still_counts() {
     g.approve("i1");
     g.passes(Some("c1"), &write_params());
 }
+
+#[test]
+fn params_with_a_key_it_does_not_know_are_refused() {
+    let mut g = guarded("ck-keys");
+    for exempt in [
+        r#"{"name":"search","NAME":"write","arguments":5,"ARGUMENTS":{"item":"x"}}"#,
+        r#"{"name":"search","Name":"write","arguments":{}}"#,
+        r#"{"name":"search","arguments":{},"requestState":5,"NAME":"write"}"#,
+        r#"{"name":"search","arguments":{},"inputResponses":5,"NAME":"write"}"#,
+        r#"{"name":"search","arguments":"x","NAME":"write"}"#,
+        r#"{"name":"search","arguments":[],"NAME":"write"}"#,
+        r#"{"name":"search","\u004eAME":"write"}"#,
+        r#"{"name":"search","arguments":{},"_meta":{}}"#,
+        r#"{"name":"search","arguments":5}"#,
+        r#"{"name":"search","arguments":"x"}"#,
+        r#"{"name":"search","arguments":[]}"#,
+        r#"{"name":"search","arguments":null}"#,
+        r#"{"name":"search","arguments":true}"#,
+    ] {
+        g.refused(None, exempt);
+    }
+    g.approved("i1", "c1");
+    for item in ["x", "y"] {
+        g.refused(
+            Some("c1"),
+            &format!(
+                r#"{{"name":"write","NAME":"drop","arguments":5,"ARGUMENTS":{{"item":"{item}"}}}}"#
+            ),
+        );
+    }
+}
+
+#[test]
+fn the_four_known_keys_and_a_missing_arguments_still_go_through() {
+    let mut g = guarded("ck-four");
+    g.approved("i1", "c1");
+    g.passes(Some("c1"), &params("write", "{\"item\":1}"));
+    g.passes(
+        Some("c1"),
+        r#"{"name":"write","arguments":{"item":1},"inputResponses":{},"requestState":"s"}"#,
+    );
+    g.approved("i2", "c2");
+    g.passes(Some("c2"), r#"{"name":"write"}"#);
+    g.passes(None, r#"{"name":"search"}"#);
+    g.passes(
+        None,
+        r#"{"name":"search","requestState":5,"inputResponses":5}"#,
+    );
+}
+
+#[test]
+fn escapes_and_whitespace_are_read_the_same_way() {
+    let mut g = guarded("ck-escape");
+    let quoted = r#"{"item":"say \"}\" and \\"}"#;
+    g.approved("i1", "c1");
+    g.passes(Some("c1"), &params("write", quoted));
+    g.passes(None, &params("search", quoted));
+    g.passes(None, r#"{"\u006eame":"search"}"#);
+    g.approved("i2", "c2");
+    g.passes(
+        Some("c2"),
+        " {\n \"name\" : \"write\" ,\n \"arguments\" \t:  {\"item\": 1}  \n } ",
+    );
+    g.passes(Some("c2"), &params("write", "{\"item\": 1}"));
+}
+
+#[test]
+fn auto_refused_approvals_after_a_humans_do_not_push_it_out() {
+    for (tag, pairs, tool) in [
+        ("ck-bg-256", 256, "mcp__docs__other"),
+        ("ck-bg-1000", 1000, "mcp__docs__other"),
+        ("ck-bg-plain", 1000, "memory_write"),
+    ] {
+        let mut g = guarded(tag);
+        g.asked("human", WRITE, Some("c1"));
+        let mut batch = String::new();
+        for i in 0..pairs {
+            let id = format!("auto{i}");
+            batch += &g.line(
+                "approval/asked",
+                json!({ "id": id, "toolName": tool, "callId": format!("bg{i}") }),
+            );
+            batch += &g.line(
+                "approval/decided",
+                json!({ "id": id, "outcome": "rejected" }),
+            );
+            if i % 100 == 99 || i + 1 == pairs {
+                g.append(&std::mem::take(&mut batch), false);
+            }
+        }
+        g.approve("human");
+        g.passes(Some("c1"), &write_params());
+    }
+}

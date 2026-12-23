@@ -1,17 +1,18 @@
 //! `mcp_call` 的核准檢查：要問的 `tools/call` 要有一顆人給的核准才轉給宿主。
 //!
 //! 只看三樣：啟動器給的核准設定（[`Approvals`]）、監督行程交來的回條（人核准了哪個中斷 `id`）、葉子寫進會話日誌的
-//! `approval/asked`。葉子交的閘門規則與 `approval_judge` 的結果不看。
+//! `approval/asked` 與 `approval/decided`。葉子交的閘門規則與 `approval_judge` 的結果不看。
 //!
 //! - 回條與還沒等到回條的 asked 各留 [`MAX_PENDING`] 顆。回條滿了依序丟：不是 MCP 工具的（前台對所有核准都送回條，
-//!   那些這裡永遠用不到）、用過的、最舊的。
+//!   那些這裡永遠用不到）、用過的、最舊的。asked 滿了先丟不是 MCP 工具的與回絕過的，沒有才丟最舊的。
+//! - `decided` 只讓還沒配上回條的 asked 失效，不能當回條。
 
 use std::collections::{BTreeSet, VecDeque};
 
 use ring::digest::{digest, SHA256};
 use serde_json::Value;
 
-use super::approval_port::{keep, parse_line, MAX_PENDING};
+use super::approval_port::{parse_line, MAX_PENDING};
 use super::mcp_approval::Approvals;
 
 const NEVER_ASKED: [&str; 3] = [
@@ -19,6 +20,8 @@ const NEVER_ASKED: [&str; 3] = [
     "resources/templates/list",
     "resources/read",
 ];
+/// 宿主解不成認得的 `tools/call` 時把整份 `params` 原樣上線，多出的鍵（例如 `NAME`）server 可能當成 `name` 收。
+const CALL_KEYS: [&str; 4] = ["name", "arguments", "inputResponses", "requestState"];
 const MAX_TOOL_NAME: usize = 64;
 const FINGERPRINT: usize = 12;
 
@@ -39,6 +42,7 @@ struct Entry {
     id: String,
     asked: Option<Asked>,
     void: bool,
+    refused: bool,
     bound: Option<Bound>,
 }
 
@@ -49,11 +53,16 @@ impl Entry {
             .is_some_and(|asked| !asked.tool.starts_with("mcp__"))
     }
 
+    fn expendable(&self) -> bool {
+        self.refused || self.asked_non_mcp()
+    }
+
     fn note(&mut self, asked: Asked) {
         match &self.asked {
             None => self.asked = Some(asked),
             Some(first) => self.void |= *first != asked,
         }
+        self.refused = false;
     }
 }
 
@@ -68,13 +77,14 @@ impl Check {
         if self.receipts.iter().any(|entry| entry.id == id) {
             return;
         }
-        let entry = match self.waiting.iter().position(|entry| entry.id == id) {
+        let mut entry = match self.waiting.iter().position(|entry| entry.id == id) {
             Some(at) => self.waiting.remove(at).unwrap_or_default(),
             None => Entry {
                 id: id.to_string(),
                 ..Entry::default()
             },
         };
+        entry.void |= entry.refused;
         if self.receipts.len() >= MAX_PENDING {
             let spent = self
                 .receipts
@@ -88,11 +98,21 @@ impl Check {
 
     pub fn record(&mut self, line: &[u8]) {
         let Ok(event) = parse_line(line) else { return };
-        if event["type"] != "approval/asked" {
-            return;
-        }
         let data = &event["data"];
-        let (Some(id), Some(tool)) = (data["id"].as_str(), data["toolName"].as_str()) else {
+        let Some(id) = data["id"].as_str() else {
+            return;
+        };
+        if event["type"] == "approval/asked" {
+            self.asked(id, data);
+        } else if event["type"] == "approval/decided" && data["outcome"] != "allowed-once" {
+            if let Some(entry) = self.waiting.iter_mut().find(|entry| entry.id == id) {
+                entry.refused = true;
+            }
+        }
+    }
+
+    fn asked(&mut self, id: &str, data: &Value) {
+        let Some(tool) = data["toolName"].as_str() else {
             return;
         };
         let asked = Asked {
@@ -104,16 +124,18 @@ impl Check {
             .iter_mut()
             .chain(self.waiting.iter_mut())
             .find(|entry| entry.id == id);
-        match known {
-            Some(entry) => entry.note(asked),
-            None => keep(
-                &mut self.waiting,
-                Entry {
-                    id: id.to_string(),
-                    asked: Some(asked),
-                    ..Entry::default()
-                },
-            ),
+        if let Some(entry) = known {
+            entry.note(asked);
+            return;
+        }
+        self.waiting.push_back(Entry {
+            id: id.to_string(),
+            asked: Some(asked),
+            ..Entry::default()
+        });
+        if self.waiting.len() > MAX_PENDING {
+            let spent = self.waiting.iter().position(Entry::expendable);
+            self.waiting.remove(spent.unwrap_or(0));
         }
     }
 
@@ -135,7 +157,8 @@ impl Check {
         if settings.is_some_and(|server| server.allow) {
             return Ok(());
         }
-        let (name, arguments) = tool_call(params).ok_or("params 讀不出唯一的工具名與參數")?;
+        let (name, arguments) = tool_call(params)
+            .ok_or("params 要有唯一的 name、物件的 arguments，不能帶不認得的鍵")?;
         if settings.is_some_and(|server| server.exempt.contains(&name)) {
             return Ok(());
         }
@@ -197,7 +220,14 @@ pub fn public_tool_name(server: &str, raw: &str) -> String {
 fn tool_call(params: &str) -> Option<(String, Option<&str>)> {
     // 先整份解過：下面的掃描只走合法的 JSON，巢狀也就有了上限（`serde_json` 的，跟宿主解 `params` 用的同一個）。
     let value: Value = serde_json::from_str(params).ok()?;
-    let name = value.as_object()?.get("name")?.as_str()?.to_string();
+    let object = value.as_object()?;
+    if object.keys().any(|key| !CALL_KEYS.contains(&key.as_str())) {
+        return None;
+    }
+    if object.get("arguments").is_some_and(|a| !a.is_object()) {
+        return None;
+    }
+    let name = object.get("name")?.as_str()?.to_string();
     let mut scan = Scan {
         text: params,
         at: 0,
@@ -272,7 +302,7 @@ impl<'a> Scan<'a> {
                 let bytes = self.text.as_bytes();
                 while bytes
                     .get(self.at)
-                    .is_some_and(|b| !matches!(b, b',' | b'}' | b']') && !b.is_ascii_whitespace())
+                    .is_some_and(|b| !matches!(b, b',' | b'}' | b']'))
                 {
                     self.at += 1;
                 }
@@ -410,9 +440,9 @@ mod tests {
     fn only_the_top_level_arguments_are_bound() {
         let mut check = Check::default();
         approve(&mut check, 0);
-        let mut call = |item: u32, meta: u32| {
+        let mut call = |item: u32, state: u32| {
             let params = format!(
-                "{{\"name\":\"write\",\"arguments\":{{\"item\":{item}}},\"_meta\":{{\"arguments\":{meta}}}}}"
+                "{{\"name\":\"write\",\"arguments\":{{\"item\":{item}}},\"requestState\":{{\"arguments\":{state}}}}}"
             );
             check
                 .admit(&Approvals::new(), "docs", "tools/call", &params, Some("c0"))
@@ -421,5 +451,137 @@ mod tests {
         assert!(call(1, 1));
         assert!(call(1, 2), "頂層以外的 arguments 不在綁定裡");
         assert!(!call(2, 2), "頂層換了就是換了");
+    }
+
+    fn decided(id: &str, outcome: &str) -> String {
+        format!(
+            "{{\"type\":\"approval/decided\",\"data\":{{\"id\":\"{id}\",\"outcome\":{outcome}}}}}"
+        )
+    }
+
+    const ALLOWED: &str = "\"allowed-once\"";
+    const REJECTED: &str = "\"rejected\"";
+
+    fn refused_pair(check: &mut Check, id: &str) {
+        check.record(asked(id, id).as_bytes());
+        check.record(decided(id, REJECTED).as_bytes());
+    }
+
+    #[test]
+    fn refused_asked_lines_give_up_their_place_before_a_pending_one() {
+        for n in [MAX_PENDING, 1000] {
+            let mut check = Check::default();
+            check.record(asked("human", "c0").as_bytes());
+            for i in 0..n {
+                refused_pair(&mut check, &format!("auto{i}"));
+            }
+            assert!(check.waiting.len() <= MAX_PENDING);
+            check.approved("human");
+            assert!(write(&mut check, "c0", 1), "{n}");
+        }
+    }
+
+    #[test]
+    fn other_tools_asked_lines_take_no_place_from_mcp_ones() {
+        for n in [MAX_PENDING, 1000] {
+            let mut check = Check::default();
+            check.record(asked("human", "c0").as_bytes());
+            for i in 0..n {
+                let line = asked(&format!("o{i}"), "x").replace("mcp__docs__write", "memory_write");
+                check.record(line.as_bytes());
+            }
+            assert!(check.waiting.len() <= MAX_PENDING);
+            check.approved("human");
+            assert!(write(&mut check, "c0", 1), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_flood_of_undecided_asked_lines_stays_capped_and_approves_nothing() {
+        let mut check = Check::default();
+        check.record(asked("human", "c0").as_bytes());
+        for i in 0..1000 {
+            check.record(asked(&format!("f{i}"), &format!("f{i}")).as_bytes());
+        }
+        assert_eq!(check.waiting.len(), MAX_PENDING);
+        assert!(!write(&mut check, "f999", 1), "沒有回條");
+        check.approved("human");
+        assert!(!write(&mut check, "c0", 1), "被擠掉只會多擋");
+    }
+
+    #[test]
+    fn an_allowed_once_that_beats_the_receipt_changes_nothing() {
+        let mut check = Check::default();
+        check.record(asked("i0", "c0").as_bytes());
+        check.record(decided("i0", ALLOWED).as_bytes());
+        assert!(!write(&mut check, "c0", 1), "decided 不是回條");
+        check.approved("i0");
+        assert!(write(&mut check, "c0", 1));
+    }
+
+    #[test]
+    fn a_refused_asked_line_does_not_count_even_if_a_receipt_follows() {
+        for outcome in [
+            "\"rejected\"",
+            "\"cancelled\"",
+            "\"unavailable\"",
+            "7",
+            "null",
+        ] {
+            let mut check = Check::default();
+            check.record(asked("i0", "c0").as_bytes());
+            check.record(decided("i0", outcome).as_bytes());
+            assert!(!write(&mut check, "c0", 1), "{outcome}");
+            check.approved("i0");
+            assert!(!write(&mut check, "c0", 1), "{outcome}");
+        }
+    }
+
+    #[test]
+    fn a_decided_after_the_receipt_changes_nothing() {
+        for outcome in [ALLOWED, REJECTED] {
+            let mut check = Check::default();
+            approve(&mut check, 0);
+            check.record(decided("i0", outcome).as_bytes());
+            assert!(write(&mut check, "c0", 1), "{outcome}");
+        }
+    }
+
+    #[test]
+    fn a_decided_before_its_asked_line_is_ignored() {
+        let mut check = Check::default();
+        check.record(decided("i0", REJECTED).as_bytes());
+        approve(&mut check, 0);
+        assert!(write(&mut check, "c0", 1));
+    }
+
+    #[test]
+    fn contradicting_decisions_before_the_receipt_only_ever_block() {
+        for order in [[ALLOWED, REJECTED], [REJECTED, ALLOWED]] {
+            let mut check = Check::default();
+            check.record(asked("i0", "c0").as_bytes());
+            for outcome in order {
+                check.record(decided("i0", outcome).as_bytes());
+            }
+            check.approved("i0");
+            assert!(!write(&mut check, "c0", 1), "{order:?}");
+        }
+    }
+
+    #[test]
+    fn asking_the_same_id_again_after_a_refusal_waits_for_a_receipt_again() {
+        let mut check = Check::default();
+        refused_pair(&mut check, "i0");
+        check.record(asked("i0", "i0").as_bytes());
+        assert!(!write(&mut check, "i0", 1), "沒有回條");
+        check.approved("i0");
+        assert!(write(&mut check, "i0", 1));
+
+        refused_pair(&mut check, "i1");
+        check.record(asked("i1", "other").as_bytes());
+        check.record(decided("i1", ALLOWED).as_bytes());
+        check.approved("i1");
+        assert!(!write(&mut check, "i1", 1));
+        assert!(!write(&mut check, "other", 1), "兩次問的不一樣就作廢");
     }
 }
