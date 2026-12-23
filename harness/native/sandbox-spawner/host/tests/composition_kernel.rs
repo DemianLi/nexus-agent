@@ -390,6 +390,8 @@ impl Leaf {
                 Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                     break None
                 }
+                // 對方斷橋時還有沒讀走的資料，Linux 回 ECONNRESET 而不是 EOF。
+                Err(err) if err.kind() == ErrorKind::ConnectionReset => break Some(None),
                 Err(err) => panic!("讀橋失敗：{err}"),
             }
         };
