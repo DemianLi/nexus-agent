@@ -103,6 +103,11 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     literals: ['turn/start'],
     why: '會話清單讀 `turn/start` 的內容與時間',
   },
+  'apps/harness/src/session-log-closers-table.ts': {
+    identity: 'WRITER',
+    literals: ['turn/start', 'turn/end'],
+    why: '夾具產生器寫出日誌本文；補什麼由 `closersOf` 算，自己不推輪界',
+  },
   'apps/harness/src/session-log-validation.ts': {
     identity: 'DECLARATION',
     literals: ['turn/start', 'session/end-seed'],

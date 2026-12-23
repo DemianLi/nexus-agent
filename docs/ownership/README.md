@@ -21,7 +21,7 @@
 - 「未知」：不准有。`direct-deps.json` 的 `status` 全是「查到」，`--check` 遇到標「未知」的列就失敗；新的直接相依要查到 `owner` 與 `owner_source` 才能加。
 
 <!-- direct-deps:counts:begin -->
-數字：npm 出貨且非 `@nexus/*` 的外部套件 29 個；只在開發用的 17 個；vendor 進來的 `@nexus/cordis*` 4 個；Rust 8 個；`direct-deps.json` 共 58 列。
+數字：npm 出貨且非 `@nexus/*` 的外部套件 29 個；只在開發用的 17 個；vendor 進來的 `@nexus/cordis*` 4 個；Rust 9 個；`direct-deps.json` 共 59 列。
 <!-- direct-deps:counts:end -->
 
 「解析版本」是這份基準的 `node_modules` 裡該 manifest 實際解到的版本（兩個版本都裝時各取自己解到的）；`--check` 不比版本範圍與解析版本，只比相依名字、所在 manifest 與段落。
@@ -85,6 +85,7 @@
 | `landlock` | 0.4.7 | MIT OR Apache-2.0 | landlock-lsm | — |
 | `libc` | 0.2.191 | MIT OR Apache-2.0 | rust-lang | — |
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | seanmonstar | Sean McArthur |
+| `ring` | 0.17.14 | Apache-2.0 AND ISC | briansmith | — |
 | `rmcp` | 3.9.0 | Apache-2.0 | modelcontextprotocol | — |
 | `rustls` | 0.23.46 | Apache-2.0 OR ISC OR MIT | rustls | — |
 | `saphyr-parser` | 0.3.3 | MIT OR Apache-2.0 | saphyr-rs | Ethiraric、David Aguilar、Yuheng Chen |

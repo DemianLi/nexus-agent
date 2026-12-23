@@ -13,14 +13,23 @@
 
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 
 import { THREAD_AT_CAPACITY, WireRejectedError } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { FrontDownlinks } from './front-downlinks.js';
+import { FrontFeed } from './front-feed.js';
+import { FrontForwarder } from './front-forward.js';
+import { FrontPluginFailures } from './front-plugin-failures.js';
+import { FrontPluginBindings } from './front-plugins.js';
+import { FrontTurnFailures } from './front-turn-failures.js';
 import { scriptedPatchText, startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
+import type { FrontProcessMode, RunningServe } from './serve-run.js';
+import { SupervisorClient } from './supervisor-client.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import type { WireHandlerOptions } from './wire-handler.js';
 import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
@@ -273,6 +282,78 @@ describe('出廠打開（#1619）', () => {
         SHIPPED_EVICT_LINE,
       ]);
       expect(handlerOptions.map((options) => options.maxThreads)).toEqual([500]);
+    },
+  );
+});
+
+describe('起動日誌的 thread 上限，照行程模型印', () => {
+  let running: RunningServe | undefined;
+
+  afterEach(async () => {
+    await running?.close();
+    running = undefined;
+  });
+
+  async function startCapacityServe(front: FrontProcessMode | undefined): Promise<string[]> {
+    const dir = tempDir('nexus-thread-capacity-model-');
+    const patch = join(dir, 'scripted.patch.yml');
+    await writeFile(
+      patch,
+      scriptedPatchText(TURNS, '- id: thread-capacity\n  config:\n    maxThreads: 7\n'),
+      'utf8',
+    );
+    const lines: string[] = [];
+    running = (await runServe({
+      argv: ['--port', '0', '--patch', patch],
+      log: bodyLog(lines),
+      env: {},
+      ...(front !== undefined && { front }),
+    })) as RunningServe;
+    return lines;
+  }
+
+  function expectStartupDisclosurePrinted(lines: readonly string[]): void {
+    expect(lines.some((line) => line.startsWith('模型：'))).toBe(true);
+  }
+
+  function frontMode(): FrontProcessMode {
+    const warn = (): void => undefined;
+    const forwarder = new FrontForwarder();
+    return {
+      supervisor: new SupervisorClient({
+        input: new PassThrough(),
+        output: new PassThrough(),
+        warn,
+      }),
+      forwarder,
+      downlinks: new FrontDownlinks({ socketOf: () => undefined }),
+      feed: new FrontFeed({ forwarder, warn }),
+      plugins: new FrontPluginBindings({ forwarder, warn }),
+      turnFailures: new FrontTurnFailures({ forwarder, warn }),
+      pluginFailures: new FrontPluginFailures({ forwarder, warn }),
+      recordApprovals: false,
+    };
+  }
+
+  it(
+    'single：印 thread 上限那一行，數字是設定的 7',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const lines = await startCapacityServe(undefined);
+      expect(lines.filter((line) => line.startsWith('thread 上限：'))).toEqual([
+        expect.stringMatching(/^thread 上限：7（/u),
+      ]);
+    },
+  );
+
+  it(
+    'per-thread 的前台：沒有 thread 上限那一行，閒置逐出那一行照印',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const lines = await startCapacityServe(frontMode());
+      expectStartupDisclosurePrinted(lines);
+      expect(lines.filter((line) => line.includes('thread 上限'))).toEqual([]);
+      expect(lines.filter((line) => line.startsWith('thread 閒置逐出：'))).toHaveLength(1);
     },
   );
 });

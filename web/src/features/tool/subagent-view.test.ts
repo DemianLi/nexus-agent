@@ -148,14 +148,11 @@ describe('背景子代理的狀態與輸入框（#869）', () => {
     expect(canStopSubagent('closed')).toBe(false);
   });
 
-  it('四個錯誤碼各一句，認不得的碼帶伺服器的話', () => {
-    const lines = [
-      'subagent_not_found',
-      'subagent_at_capacity',
-      'subagent_closed',
-      'invalid_argument',
-    ].map((code) => subagentSendError(code, 'x'));
-    expect(new Set(lines).size).toBe(4);
+  it('三個錯誤碼各一句，認不得的碼帶伺服器的話', () => {
+    const lines = ['subagent_not_found', 'subagent_at_capacity', 'subagent_closed'].map((code) =>
+      subagentSendError(code, 'x'),
+    );
+    expect(new Set(lines).size).toBe(3);
     expect(lines.join('')).not.toContain('x');
     expect(subagentSendError('internal_error', '壞了')).toContain('壞了');
   });
@@ -192,6 +189,9 @@ describe('背景子代理的狀態與輸入框（#869）', () => {
     );
     expect(subagentSendError('unknown_error', '日誌壞了。')).toBe(
       '叫醒失敗：日誌壞了。可以再送一次。',
+    );
+    expect(subagentSendError('thread_process_down', '對話行程沒起來')).toBe(
+      '叫醒失敗：對話行程沒起來。可以再送一次。',
     );
   });
 });

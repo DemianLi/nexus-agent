@@ -516,11 +516,12 @@ def light_scope(changed: list[str], root: Path = ROOT) -> dict:
 # 200 個 harness 測試依序跑約 5 分鐘。
 SHARD_THRESHOLD = 200
 SHARD_COUNT = 2
+NEEDS_COMPOSITION_DIR = 'harness/apps/harness'
 
 
 def split_tests(tests: dict[str, list[str]], count: int = SHARD_COUNT, threshold: int = SHARD_THRESHOLD) -> list[dict[str, list[str]]]:
     rows = [(d, f) for d, files in sorted(tests.items()) for f in files]
-    if len(rows) < threshold:
+    if len(rows) < threshold and not tests.get(NEEDS_COMPOSITION_DIR):
         return []
     shards: list[dict[str, list[str]]] = [{} for _ in range(count)]
     for i, (d, f) in enumerate(rows):
@@ -577,7 +578,7 @@ def main(argv: list[str]) -> int:
                 fh.write(f"typecheck={'true' if scope['typecheck'] else 'false'}\n")
                 fh.write(f"e2e={'true' if scope['e2e'] else 'false'}\n")
                 fh.write(f"sharded={'true' if shards else 'false'}\n")
-                fh.write(f'test_shards={json.dumps([tsv(shard) for shard in shards])}\n')
+                fh.write(f'test_shards={json.dumps([tsv(shard) or "-" for shard in shards])}\n')
         return 0
     print(__doc__, file=sys.stderr)
     return 2

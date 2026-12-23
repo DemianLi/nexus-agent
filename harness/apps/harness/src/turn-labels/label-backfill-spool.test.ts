@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { AIMessage } from '@langchain/core/messages';
 import { SessionLog, toLoggedMessage } from '@nexus/core';
 import type { SessionEvent, SessionStore } from '@nexus/core';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountAuditRecord } from '../accounts/account-audit.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
@@ -24,6 +24,21 @@ import {
 } from './label-backfill-spool.js';
 import type { TurnLabelWriter } from './turn-label-writer.js';
 
+const liveHomes = vi.hoisted(() => new Set<string>());
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...actual,
+    rmSync: (...args: Parameters<typeof actual.rmSync>): void => {
+      if (liveHomes.has(String(args[0]))) {
+        throw new Error(`收暫存目錄時 serve 還在收件：${String(args[0])}`);
+      }
+      actual.rmSync(...args);
+    },
+  };
+});
+
 const { tempDir } = useTempDirs();
 const POLL_MS = 20;
 // 命令列看心跳舊過 `pollMs` 的 5 倍才當 serve 不在：給它寬的那一個，主機忙時交件匣晚一點重寫心跳也不會被誤判。
@@ -34,6 +49,10 @@ async function until(predicate: () => Promise<boolean>, ms = 5000): Promise<void
   while (!(await predicate()) && Date.now() < end) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
+}
+
+async function spoolNames(dir: string): Promise<string[]> {
+  return (await readdir(dir)).filter((name) => !/^\.[0-9a-f-]{36}\.tmp$/u.test(name));
 }
 
 function threadEvents(times: readonly number[], labeledFirst = false): SessionEvent[] {
@@ -208,6 +227,11 @@ describe('parseBackfillRequest', () => {
 });
 
 describe('交件匣與命令列', () => {
+  const started: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    await Promise.all(started.splice(0).map((stop) => stop()));
+  });
+
   async function serve(
     home: string,
     override: { store?: SessionStore; writer?: TurnLabelWriter } = {},
@@ -226,8 +250,13 @@ describe('交件匣與命令列', () => {
       warn: (line) => void warnings.push(line),
       pollMs: POLL_MS,
     });
-    onTestFinished(() => stop());
-    return { calls, audits, warnings, stop };
+    liveHomes.add(home);
+    const stopped = async (): Promise<void> => {
+      await stop();
+      liveHomes.delete(home);
+    };
+    started.push(stopped);
+    return { calls, audits, warnings, stop: stopped };
   }
 
   async function cli(home: string, argv: string[]) {
@@ -295,7 +324,7 @@ describe('交件匣與命令列', () => {
     expect(s.audits).toEqual([
       { event: 'turn_label_backfill', from: 100, to: 300, dryRun: true, threads: 1, requests: 2 },
     ]);
-    const left = (await readdir(join(home, LABEL_BACKFILL_DIR))).filter(
+    const left = (await spoolNames(join(home, LABEL_BACKFILL_DIR))).filter(
       (name) => name !== BACKFILL_ALIVE_FILE,
     );
     expect(left).toEqual([]);
@@ -326,7 +355,7 @@ describe('交件匣與命令列', () => {
     while (!(await settled()) && Date.now() < end) {
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
-    expect((await readdir(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
+    expect((await spoolNames(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
     expect(JSON.parse(await readFile(join(dir, 'x.result.json'), 'utf8'))).toEqual({
       error: '請求的形狀不對',
     });
@@ -488,7 +517,7 @@ describe('交件匣與命令列', () => {
       return names.includes('x.result.json') && !names.includes('x.running.json');
     });
     expect(s.calls.sort()).toEqual(['a 0 86400000', 'outside 0 86400000']);
-    expect((await readdir(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
+    expect((await spoolNames(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
   });
 
   it('做得比好幾個掃描間隔還久：後面的心跳不把手上那份放回交件匣、也不重做', async () => {
@@ -516,7 +545,7 @@ describe('交件匣與命令列', () => {
     await serve(home, { store, writer });
     await until(async () => calls.length === 1);
     await new Promise((resolve) => setTimeout(resolve, POLL_MS * 5));
-    expect((await readdir(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.running.json']);
+    expect((await spoolNames(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.running.json']);
     release();
     await until(async () => (await readdir(dir)).includes('x.result.json'));
     expect(calls).toEqual(['a']);
@@ -571,7 +600,7 @@ describe('交件匣與命令列', () => {
       const names = await readdir(dir);
       return names.includes('x.result.json') && !names.includes('x.running.json');
     });
-    expect((await readdir(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
+    expect((await spoolNames(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
     expect(JSON.parse(await readFile(join(dir, 'x.result.json'), 'utf8'))).toEqual({
       error: '請求的形狀不對',
     });

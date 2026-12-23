@@ -16,6 +16,7 @@ export default defineConfig({
     setupFiles: [
       tracingEnvSetup,
       './src/test-home.setup.ts',
+      './src/spawner-suites.setup.ts',
       './src/request-baseline.setup.ts',
       './src/channel-frame-tap.setup.ts',
     ],

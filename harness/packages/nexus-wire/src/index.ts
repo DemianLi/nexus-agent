@@ -25,6 +25,8 @@ export type {
   CommandResponse,
   CustomEvent,
   Event,
+  ProcessDownEvent,
+  ThreadDeathCause,
   EventStreamRequest,
   FeedbackDeleteCommand,
   FeedbackDeleteResult,
@@ -315,6 +317,9 @@ export {
   SUBAGENT_SEND_METHOD,
   THREAD_AT_CAPACITY,
   SERVER_CLOSING,
+  PROCESS_DOWN_METHOD,
+  THREAD_DEATH_CAUSES,
+  THREAD_PROCESS_DOWN,
   INVALID_RESPONSE,
   THREAD_HISTORY_TOO_DEEP,
   THREAD_IS_SUBAGENT,
@@ -524,6 +529,22 @@ export {
   SUBAGENT_MAX_TOKENS_REASON,
   TURN_TIMEOUT_REASON,
 } from './harness-facts.js';
+export type {
+  McpAdminRouteError,
+  McpConnection,
+  McpConnectionStatus,
+  McpServerAction,
+  McpServerActionName,
+  McpServerList,
+  McpServerState,
+} from './mcp-admin.js';
+export {
+  MCP_CONNECTION_STATUSES,
+  MCP_SERVER_ACTIONS,
+  MCP_SERVERS_PATH,
+  McpConnectionSchema,
+  McpServerActionSchema,
+} from './mcp-admin.js';
 export type {
   TurnLabelCorrect,
   TurnLabelCorrectionResponse,

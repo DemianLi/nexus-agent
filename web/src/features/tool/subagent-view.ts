@@ -1,7 +1,8 @@
-import { DELEGATION_TOOL_NAMES, isBackgroundSubagentMeta } from '@nexus/wire';
+import { DELEGATION_TOOL_NAMES, isBackgroundSubagentMeta, THREAD_PROCESS_DOWN } from '@nexus/wire';
 import type { Attribution, BackgroundSubagentMeta, ConversationEntry } from '@nexus/wire';
 
 import { refusalText } from '@/shared/connection/refusal-text';
+import { messageTooLargeText } from '@/shared/connection/send-rejection';
 import { firstLine } from '@/features/tool/view';
 import { SEND_LEAD } from '@/features/tool/tools';
 
@@ -155,6 +156,8 @@ export function canStopSubagent(state: SubagentRunState): boolean {
   return state === 'running' || state === 'unknown';
 }
 
+const BLANK_TEXT_SUFFIX = '要有非空白的 text';
+
 /**
  * `subagent.send` 被拒時講給人聽的一句（#869 Q1；冷叫醒的三句是 #1271 PM 定的文案）。不認得的碼退回伺服器的 `message`。
  *
@@ -176,8 +179,12 @@ export function subagentSendError(code: string, message: string): string {
     case 'subagent_closed':
       return '這條對話正在關閉，沒辦法再送話。';
     case 'invalid_argument':
-      return '內容不能是空白。';
+      return (
+        messageTooLargeText(message) ??
+        (message.endsWith(BLANK_TEXT_SUFFIX) ? '內容不能是空白。' : `沒送出去：${message}`)
+      );
     case 'unknown_error':
+    case THREAD_PROCESS_DOWN:
       return `叫醒失敗：${message.replace(/[。.]\s*$/, '')}。可以再送一次。`;
     default:
       return `沒送出去：${message}`;

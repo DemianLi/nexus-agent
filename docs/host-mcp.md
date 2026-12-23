@@ -22,12 +22,15 @@ per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-h
 ## 插件與服務
 
 `--plugins` 的一列 `{ "name": "mcp", "config": { "roots": <PEM 檔路徑>, "proxy"?: <代理政策>, "servers"?: <名字表>, "credentials"?: <受管憑證檔路徑>, "stdioHost"?: <起 stdio server 的主機事實> } }`。apply 時讀根憑證、建 HTTP 客戶端、
-起橋；expose 服務 `mcp/client`，兩個方法都是串流：
+起橋；expose 服務 `mcp/client`，`open`、`call` 是串流，`control` 是單次：
 
 | 方法 | payload | 塊 | 收尾 |
 | --- | --- | --- | --- |
 | `open` | `{ server: <下面〈設定〉的一列> 或 name: <servers 表裡的名字>, elicitation?: bool }`（兩個只能給一個） | 清單文件 `{"tools":[...],"instructions":"...","warning":...,"hidden":bool}` 切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`；之後工具要藏或放回來時送 `{"state":{"hidden":bool}}`，還沒送出去的只留最新的值 | 不收尾：一直掛著當綁定，取消或斷線時放掉 |
 | `call` | `{ open: <同一條連線上 open 的呼叫編號>, method, params: <JSON 文字> }` | server 回的結果切成的字串塊 | `{"chunks":n,"bytes":b}` |
+| `control` | `{ server: <serverName>, action: "status" \| "reconnect" \| "disable" \| "enable" }` | 無 | 做完之後池裡叫這個名字的每一份 `[{label, status, attempt, maxAttempts}]`（見〈連線池〉） |
+
+**`control` 只收前台**（`host/src/host/calls.rs` 的 `FRONT_ONLY`）：連線是整台主機共用的，誰能管由前台的角色閘決定（只給 `developer-admin`，見 [`operations.md`〈MCP 連線管理〉](operations.md#mcp-連線管理)）。對話行程、組合行程叫它回 `denied`、回報監督行程寫稽核，帶不帶 `--mcp-composition-only` 都一樣；`--mcp-composition-only` 擋的是 `open`、`call`，前台叫得到 `control`、叫不到 `open`。
 
 **只收名字（`servers` 表，#2699）**：`open{ name }` 由宿主查 `servers` 表，組合行程送不進任意的 command、網址或憑證。表是 `名字 → { server: <範本>, wrap?: "sandbox" | "guard", sandbox?: { readable?, writable? } }`（`sandbox` 只跟 `wrap: "sandbox"` 一起），名字照 `serverName` 的規則。
 
@@ -57,7 +60,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 | method | payload | 塊 | 收尾 |
 | --- | --- | --- | --- |
 | `mcp_open` | `{ name, elicitation? }` | 宿主 `open` 的清單文件字串塊，原樣轉 | `{ binding, ready: {chunks, bytes} }` |
-| `mcp_call` | `{ binding, method, params }`（`params` 是 JSON 文字） | 結果的字串塊，原樣轉 | 宿主 `call` 收尾的 `{chunks, bytes}` |
+| `mcp_call` | `{ binding, method, params, callId? }`（`params` 是 JSON 文字；`callId` 是發起它的工具呼叫，不轉給宿主） | 結果的字串塊，原樣轉 | 宿主 `call` 收尾的 `{chunks, bytes}` |
 | `mcp_watch` | `{ binding }` | 工具藏起來或放回來時一塊 `hidden` 或 `shown` | 綁定結束時 `null` |
 | `mcp_release` | `{ binding }` | 無 | `null` |
 
@@ -185,7 +188,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 斷線空窗裡沒有活著的一代（`Shared::current` 是 `None`），清單照最近一代的（`Shared::listed`）。
 - 放棄重連之後，下一次取用在**同一份**上重起監督者、重新起算預算；先前握著這一份的綁定跟著恢復。
 - 每一份可以查狀態（`Shared::status`：`connecting`／`reconnecting` 帶第幾次、`connected`、`gave-up`、`unclosed`、`disabled`），以及 `reconnect`、`disable`、`enable`。
-  橋收 `Command::Control`（照 `serverName` 對池裡每一份做）；**`mcp/client` 服務沒有對應的方法**，對話行程叫不到，管理者的入口還沒做（[#3608](https://github.com/DemianLi/nexus-agent/issues/3608)）。
+  `mcp/client` 的 `control` 送 `Command::Control`，橋照 `serverName` 對池裡每一份做。池裡還沒有這個名字時，`status` 回空陣列，其餘三個回錯。
   - `reconnect`：丟掉現在的監督者（連著的那一代照常收掉）起一個新的，預算重新起算；`failOnStartupError` 的列也照退避重試。停用中回錯。
   - `disable`：回來時已經沒有可呼叫的一代、工具標成藏；那一代在背景照常收掉。停用中的那一份取用照樣交出（有清單就不帶 `warning`），不啟用它。
   - `enable`：起新的監督者；連上一代之前工具仍藏著。沒停用的不動。
@@ -239,6 +242,11 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - **args 與 env 在主機上看得到**：同一台主機上的其他使用者看得到 `/proc/<pid>/cmdline`（args），同 uid 的看得到 `/proc/<pid>/environ`（整份 env，含憑證值）。憑證不要放進 `args`。宿主只遮 `credentialEnv` 的值；父環境裡本來就有的值照舊不遮。
 - **多條 thread 共用一個子行程的前提是交出的 server 一模一樣**：stdio 的 env 由對話行程的 `scrubbedParentEnv()` 加設定裡的 env 組成。監督行程起對話行程時不設環境（`supervisor/process.rs` 的 `spawn_with` 沒有 `env`／`env_clear`），所有對話行程繼承同一份；對話行程執行期只有 HTTP 代理安裝會改 `process.env`，也是行程層級、各 thread 相同。所以今天沒有「每條 thread 不同、又過得了清洗」的環境變數，不同 thread 交出同一份設定就落在同一個池鍵。日後若有 per-thread 的環境變數要進 `scrubbedParentEnv()`，這個前提就破了，要在交出之前排除。
 - **池不回收**：池的鍵含整份成品（env 含憑證值），每組「憑證 × server」各起一個常駐子行程，活到橋關閉；憑證輪替之後舊行程帶著舊值繼續活。這跟 TS 那條路（子行程跟著對話行程死）不同，宿主是整台主機共用的。處理列在 #2570 (b)：最後一個使用者放掉時收掉 stdio 那一份，或給上限。
+- **記憶體**（Linux，監督行程起的宿主）：宿主在 exec 之前把子行程的 `oom_score_adj` 調到 800，跟對話行程同一個值（函式與常數在 `supervisor/process.rs`，兩邊共用），`--guard`、`--exec` 包的與 server 起的子行程都繼承。
+  繼承的值已經是 800 以上就不往下調；寫不進去照起，宿主記一行（整個宿主行程一次）。宿主自己的值不動。帶 `--mcp-groups-file` 起的宿主（CLI `--composition`、macOS 原生 serve）不調：那條路上對話行程沒有調高。
+  **沒有硬上限**：server 吃記憶體沒有任何一層在 OOM 之前擋它。單一 server 還沒長到比最大的對話大時、或很多個小行程一起吃時，先死的可能是對話行程；單一大 server 先被殺之後，正在忙的對話有時也跟著被殺（推論是 cgroup 記憶體上限觸發的 OOM 掃描裡的一個 Linux 核心錯，[#4375](https://github.com/DemianLi/nexus-agent/issues/4375)；量測與限制見 [`operations.md`](operations.md)〈行程模型：`single` 與 `per-thread`〉的「記憶體不夠時核心先挑對話行程與 stdio MCP server」）。
+- **被殺之後的重連**：transport 關了才算掉線，在跑的那一次呼叫回錯、不重送，之後照〈監督者〉的退避重連與放棄（預設等 500 ms 起倍增到 30 秒、連續 10 次）；放棄之後，重新組裝（下一條 thread 或重啟 serve）或管理端的 `reconnect` 才再試。
+  例外：server 的主行程死了、它的子行程還握著 stdout 但沒握著 stdin 時，**不會重連**。當時在跑的呼叫逾時，之後每次呼叫回 `Transport send error`（Broken pipe），狀態仍是 `connected`，要按管理端的 `reconnect`（[#4374](https://github.com/DemianLi/nexus-agent/issues/4374)）。子行程連 stdin 也握著時，要等某一次呼叫逾時、探活也逾時才判掉線重連（預設 60 秒加 15 秒；沒有呼叫就不會觸發）；沒有子行程時 stdout 有 EOF，直接重連。
 - 子孫行程：子行程自成一個行程群組（pgid 是它的 pid），**留在宿主的 session 裡**，不自己開 session。收線的訊號與連線被丟下時的 SIGKILL 送整組，`npx` 底下的 `node` 一起收；查不到領頭狀態時只殺領頭。被 spawner 的 `--exec` 包起來的 server：spawner 是組長但不是 session 長，它的 `setsid` 回 `EPERM`，沒有控制終端時留在這個 session 裡繼續跑；呼叫端的 session 有控制終端就拒絕（結束碼 125，訊息寫明原因），因為留在裡面的 server 與它的子孫讀寫得到那個終端。判斷讀 `/proc/self/stat` 的 `tty_nr`（0 是沒有），讀不到或解不開也拒絕（另一則訊息），不開 `/dev/tty`。經監督行程起的宿主沒有控制終端；從終端機直接起宿主、再包 `--exec` 會被拒絕，要手動起請用 `setsid` 起宿主。
   - 從終端機直接跑 `cargo test` 時，`reap_收掉被_spawner_exec_包起來的整組` 會因為測試行程有控制終端而跳過（印原因）；`CI` 環境變數有設時不跳過、直接紅。要在終端機跑它：`setsid cargo test`。
   - 兩段等待都只看領頭：領頭一結束（例如讀到 EOF 就退出），組裡剩下的子孫立刻 SIGKILL，不給寬限：沒有人能再跟它們溝通，等也沒用。代價是這條路上的子孫沒有收尾的機會。

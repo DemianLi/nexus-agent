@@ -7,7 +7,16 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
-import { appendFile, mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -41,16 +50,19 @@ import {
   EMBED_PATH_PREFIX,
   emptyConversation,
   isApprovalPending,
+  MCP_SERVERS_PATH,
   QUESTION_PENDING_KIND,
   reduceConversation,
   uniformDecisions,
   WIRE_CHANNELS,
   WIRE_MUX_PATH,
+  WireRejectedError,
 } from '@nexus/wire';
-import type { AiEntry, ConversationState, MuxSocket, WireClient } from '@nexus/wire';
+import type { AiEntry, ConversationState, Event, MuxSocket, WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it, onTestFailed, onTestFinished, vi } from 'vitest';
 import WebSocket from 'ws';
 
+import { ACCOUNT_AUDIT_FILE } from './accounts/account-audit.js';
 import { embedAuditLines, redeemEmbedCookie } from './embed/embed-redeem.fixture.js';
 import { EMBED_IDENTITIES_FILE } from './embed/identities.js';
 import { CREDENTIALS_FILE } from './credentials.js';
@@ -83,6 +95,7 @@ import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixtur
 import { readJournal } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import { HARNESS_CACHE_DIR_NAME } from './harness-home.js';
+import { DOWN_WAIT_MS } from './front-downlinks.js';
 import { HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
@@ -1163,6 +1176,10 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', 
       });
       const supervisor = running.child.pid!;
       const client = await clientOf(await running.loginUrl(1));
+      expect(readFileSync(`/proc/${String(supervisor)}/cmdline`, 'utf8').split('\0')).not.toContain(
+        '--capacity',
+      );
+      expect(running.log()).toMatch(/容量 \d+ 個對話行程（記憶體上限 \d+ MiB）/u);
       expect(replies(await turn(client, 'thread-h', '你好'))).toEqual(['第一輪。']);
       const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
       const compositions = composition
@@ -1779,6 +1796,149 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
   }, 180_000);
 });
 
+describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
+  'per-thread：MCP 連線管理入口（組合模式）',
+  () => {
+    const toolTextOf = (state: ConversationState): string =>
+      JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'));
+
+    it('developer-admin 停用、啟用：同一個對話行程的工具藏起、放回；user、buyer-admin 被拒；每次都記稽核', async () => {
+      const NAME = 'mcp__notes__fetch_release_note';
+      const fixture = await startSessionHttp();
+      onTestFinished(() => fixture.close());
+      let calls = 0;
+      const model = await fakeEndpoint((_index, body) => {
+        if (!isMainCall(body)) return { content: '【輔助呼叫】' };
+        const last = body.messages.at(-1);
+        if (last?.role !== 'user' || !textOf(last).includes('叫工具')) return { content: '收工' };
+        calls += 1;
+        return {
+          tools: [
+            {
+              id: `call-admin-${String(calls)}`,
+              name: NAME,
+              args: { topic: `第${String(calls)}次` },
+            },
+          ],
+        };
+      }, true);
+      onTestFinished(() => model.close());
+      const row = [
+        '- insert:',
+        '    - id: mcp-notes',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify({
+          serverName: 'notes',
+          approval: { default: 'allow' },
+          connection: { transport: 'http', url: fixture.url },
+        })}`,
+        '',
+      ].join('\n');
+      const running = await start([], row, undefined, [], {
+        liveBaseUrl: model.baseURL,
+        composition: true,
+      });
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const url = await running.loginUrl(1);
+      const origin = new URL(url).origin;
+      const supervisor = running.child.pid!;
+      const [host] = childrenRunning(supervisor, 'nexus-host');
+      expect(readFileSync(`/proc/${String(host)}/cmdline`, 'utf8').split('\0')).toContain(
+        '--mcp-composition-only',
+      );
+      expect(await settled(supervisor, 'nexus-composition', WARM)).toHaveLength(WARM);
+
+      const cookie = await loginTo(url);
+      const client = createWireClient({ baseUrl: origin, fetch: fetchWithCookie(cookie) });
+      const admin = (cookieOf: string, body?: unknown): Promise<Response> =>
+        fetch(`${origin}${MCP_SERVERS_PATH}`, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: { cookie: cookieOf, 'content-type': 'application/json' },
+          ...(body !== undefined && { body: JSON.stringify(body) }),
+        });
+      let asked = 0;
+      const offered = async (thread: string): Promise<boolean> => {
+        asked += 1;
+        const prompt = `看看-${String(asked)}`;
+        await turn(client, thread, prompt);
+        const body = model.bodies.findLast(
+          (candidate) =>
+            isMainCall(candidate) && textOf(candidate.messages.at(-1)!).includes(prompt),
+        );
+        if (body === undefined) throw new Error(`模型沒收到「${prompt}」那一次`);
+        return JSON.stringify(body.tools ?? []).includes(NAME);
+      };
+
+      expect(toolTextOf(await turn(client, 'thread-admin', '叫工具'))).toContain('第1次｜');
+      const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
+      expect(conversations).toHaveLength(1 + WARM);
+
+      const listed = await admin(cookie);
+      expect(listed.status).toBe(200);
+      expect(await listed.json()).toEqual({
+        servers: [
+          {
+            name: 'notes',
+            connections: [expect.objectContaining({ status: 'connected' })],
+          },
+        ],
+      });
+
+      for (const role of ['user', 'buyer-admin'] as const) {
+        const other = await loginToServe(
+          { url: origin, home: running.home },
+          { fresh: true, as: { id: `mcp-${role}`, role } },
+        );
+        expect((await admin(other)).status).toBe(403);
+        expect((await admin(other, { server: 'notes', action: 'disable' })).status).toBe(403);
+      }
+
+      const disabled = await admin(cookie, { server: 'notes', action: 'disable' });
+      expect(disabled.status).toBe(200);
+      expect(await disabled.json()).toEqual({
+        name: 'notes',
+        connections: [expect.objectContaining({ status: 'disabled' })],
+      });
+      await expect.poll(() => offered('thread-admin'), { timeout: 30_000 }).toBe(false);
+
+      const enabled = await admin(cookie, { server: 'notes', action: 'enable' });
+      expect(enabled.status).toBe(200);
+      await expect.poll(() => offered('thread-admin'), { timeout: 30_000 }).toBe(true);
+      expect(toolTextOf(await turn(client, 'thread-admin', '叫工具'))).toContain('第2次｜');
+      expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
+
+      const audit = (await readFile(join(running.home, ACCOUNT_AUDIT_FILE), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((entry) => String(entry.event).startsWith('mcp_control'));
+      const done = (action: string) =>
+        audit
+          .filter((entry) => entry.action === action)
+          .map(({ event, outcome }) => ({ event, outcome }));
+      expect(done('disable')).toEqual([
+        { event: 'mcp_control', outcome: undefined },
+        { event: 'mcp_control_result', outcome: 'ok' },
+      ]);
+      expect(done('enable')).toEqual([
+        { event: 'mcp_control', outcome: undefined },
+        { event: 'mcp_control_result', outcome: 'ok' },
+      ]);
+      expect(audit).toContainEqual(
+        expect.objectContaining({
+          event: 'mcp_control',
+          server: 'notes',
+          action: 'disable',
+          at: expect.any(String),
+        }),
+      );
+      expect(audit.every((entry) => entry.by === 'serve-test')).toBe(true);
+    }, 180_000);
+  },
+);
+
 /**
  * native 下對話只從日誌推（[#2360](https://github.com/DemianLi/nexus-agent/issues/2360)），per-thread 那一半：single 的在 `native-log-restore.test.ts`。
  *
@@ -1850,6 +2010,239 @@ describe.skipIf(SUPERVISOR === undefined)(
         expect.stringContaining('剛才的暗號是什麼'),
       ]);
     }, 240_000);
+
+    function tap(events: Parameters<typeof foldTurn>[0]) {
+      // 版本認得出 loop：`native` 的號是 `randomUUID`（v4），LangGraph 的 task id 是 `uuid5`。
+      const loops = new Set<string>();
+      const methods: string[] = [];
+      return {
+        loops,
+        methods,
+        next: async () => {
+          const next = await events.next();
+          if (next.done === true) return next;
+          methods.push(next.value.method);
+          for (const segment of next.value.params.namespace) {
+            if (!segment.startsWith('model_request:')) continue;
+            const uuid = /^model_request:[0-9a-f]{8}-[0-9a-f]{4}-([0-9a-f])[0-9a-f-]{21}$/u;
+            loops.add(uuid.exec(segment)?.[1] ?? segment);
+          }
+          return next;
+        },
+      };
+    }
+
+    async function tappedTurn(client: WireClient, thread: string, text: string) {
+      const events = await client.openEvents(thread);
+      const seen = tap(events);
+      await client.runStart(thread, text);
+      const state = await foldTurn(seen);
+      await events.return?.(undefined);
+      return { state, loops: [...seen.loops], methods: seen.methods };
+    }
+
+    async function nativeThenLanggraph(model: FakeEndpoint, rows: string, signal: AbortSignal) {
+      const boot = (args: readonly string[], dir?: string) =>
+        start([], rows, undefined, [], {
+          liveBaseUrl: model.baseURL,
+          serveArgs: args,
+          composition: true,
+          ...(dir !== undefined && { dir }),
+        });
+      let step = '起 native 那一台';
+      const at = (next: string): void => {
+        signal.throwIfAborted();
+        step = next;
+      };
+      onTestFailed(() => console.log(`停在這一步：${step}`));
+      const first = await boot(NATIVE);
+      onTestFailed(() => console.log(first.log().slice(-20_000)));
+      const client = await clientOf(await first.loginUrl(1));
+      const oversized = (target: WireClient) =>
+        target.runStart('thread-oversized', 'x'.repeat(200_001));
+      at('驗第一台是 native');
+      expect(await oversized(client)).toMatchObject({
+        type: 'error',
+        error: 'invalid_argument',
+        message: expect.stringMatching(/^message-too-large:/u),
+      });
+      return {
+        at,
+        client,
+        restart: async (): Promise<WireClient> => {
+          at('收掉 native 那一台');
+          first.child.kill('SIGTERM');
+          await new Promise((resolve) => first.child.once('exit', resolve));
+          at('起 langgraph 那一台');
+          const second = await boot(['--agent-loop', 'langgraph'], dirname(dirname(first.home)));
+          onTestFailed(() => console.log(second.log().slice(-20_000)));
+          return clientOf(await second.loginUrl(1));
+        },
+        expectLanggraph: async (target: WireClient): Promise<void> => {
+          at('驗第二台是 langgraph');
+          const events = await target.openEvents('thread-oversized');
+          expect(await oversized(target)).toMatchObject({ type: 'success' });
+          expect((await foldTurn(events)).status).toBe('idle');
+          await events.return?.(undefined);
+        },
+      };
+    }
+
+    it.skipIf(COMPOSITION === undefined)(
+      'native 跑完含工具呼叫的一輪，重啟改帶 --agent-loop langgraph：下一句跑得完、帶著整輪的歷史',
+      async ({ signal }) => {
+        const model = await upstream(undefined, (k) =>
+          k === 0
+            ? { tools: [{ id: 'call-ls', name: 'ls', args: { path: '/' } }] }
+            : { content: `第 ${k} 次回覆` },
+        );
+        const run = await nativeThenLanggraph(model, '', signal);
+        run.at('跑 native 那一輪');
+        const { state: before, loops: firstLoops } = await tappedTurn(
+          run.client,
+          'thread-switch',
+          '暗號是座頭鯨',
+        );
+        expect(firstLoops).toEqual(['4']);
+        expect(before.status).toBe('idle');
+        expect(replies(before)).toEqual(['', '第 1 次回覆']);
+        const calls = model.bodies.filter(isMainCall);
+        expect(calls).toHaveLength(2);
+        const nativeRound = calls[1]!.messages.filter((message) => message.role !== 'system');
+        expect(nativeRound).toEqual([
+          expect.objectContaining({ role: 'user' }),
+          expect.objectContaining({
+            role: 'assistant',
+            tool_calls: [
+              expect.objectContaining({
+                id: 'call-ls',
+                function: { name: 'ls', arguments: JSON.stringify({ path: '/' }) },
+              }),
+            ],
+          }),
+          expect.objectContaining({ role: 'tool', tool_call_id: 'call-ls' }),
+        ]);
+        expect(textOf(nativeRound[0]!)).toContain('暗號是座頭鯨');
+        expect(textOf(nativeRound[2]!)).toContain('/attachments/ (directory)');
+
+        const client = await run.restart();
+        run.at('跑 langgraph 那一輪');
+        const { state: after, loops: secondLoops } = await tappedTurn(
+          client,
+          'thread-switch',
+          '剛才的暗號是什麼',
+        );
+        expect(secondLoops).toEqual(['5']);
+        expect(after.status).toBe('idle');
+        expect(replies(after)).toEqual(['第 2 次回覆']);
+        const restored = messagesFor(model, '剛才的暗號是什麼');
+        expect(restored.slice(0, nativeRound.length)).toEqual(nativeRound);
+        expect(
+          restored.slice(nativeRound.length).map((message) => `${message.role}:${textOf(message)}`),
+        ).toEqual(['assistant:第 1 次回覆', expect.stringContaining('剛才的暗號是什麼')]);
+        await run.expectLanggraph(client);
+      },
+      240_000,
+    );
+
+    it.skipIf(COMPOSITION === undefined)(
+      'native 停在核准詢問中途就重啟改帶 --agent-loop langgraph：詢問收掉、舊 id 答不了、下一句能說，工具沒有執行',
+      async ({ signal }) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const toolCalls = (): number =>
+          fixture.requests.filter((request) => request.rpcMethods.includes('tools/call')).length;
+        const model = await upstream(undefined, (k) =>
+          k === 0
+            ? {
+                tools: [
+                  {
+                    id: 'call-note',
+                    name: 'mcp__notes__fetch_release_note',
+                    args: { topic: '核准' },
+                  },
+                ],
+              }
+            : { content: `第 ${k} 次回覆` },
+        );
+        const row = [
+          '- insert:',
+          '    - id: mcp-notes',
+          "      name: '@nexus/plugin-mcp'",
+          `      config: ${JSON.stringify({
+            serverName: 'notes',
+            approval: { default: 'ask' },
+            connection: { transport: 'http', url: fixture.url },
+          })}`,
+          '',
+        ].join('\n');
+        const run = await nativeThenLanggraph(model, row, signal);
+        run.at('等 native 的核准詢問');
+        const events = tap(await run.client.openEvents('thread-ask-switch'));
+        await run.client.runStart('thread-ask-switch', '查');
+        let state = emptyConversation();
+        while (!state.pendings.some(isApprovalPending)) {
+          const next = await events.next();
+          if (next.done === true) throw new Error('下行斷了，還沒走到核准詢問');
+          state = reduceConversation(state, next.value);
+        }
+        expect([...events.loops]).toEqual(['4']);
+        const approval = approvalAt(state.pendings);
+        expect(approval.actions.map((action) => action.name)).toEqual([
+          'mcp__notes__fetch_release_note',
+        ]);
+        expect(toolCalls()).toBe(0);
+
+        const client = await run.restart();
+        run.at('答舊的詢問');
+        expect(
+          await client.inputRespond('thread-ask-switch', {
+            namespace: [...approval.namespace],
+            interrupt_id: approval.interruptId,
+            response: uniformDecisions(approval, 'approve'),
+          }),
+        ).toMatchObject({ type: 'error', error: 'no_such_interrupt' });
+
+        run.at('說下一句');
+        const {
+          state: after,
+          loops,
+          methods,
+        } = await tappedTurn(client, 'thread-ask-switch', '下一句');
+        expect(loops).toEqual(['5']);
+        expect(methods).not.toContain('input.requested');
+        expect(after.status).toBe('idle');
+        expect(after.pendings).toEqual([]);
+        expect(replies(after)).toEqual(['第 1 次回覆']);
+        expect(messagesFor(model, '下一句')).toEqual([
+          expect.objectContaining({ role: 'user' }),
+          expect.objectContaining({
+            role: 'assistant',
+            tool_calls: [
+              expect.objectContaining({
+                id: 'call-note',
+                function: {
+                  name: 'mcp__notes__fetch_release_note',
+                  arguments: JSON.stringify({ topic: '核准' }),
+                },
+              }),
+            ],
+          }),
+          expect.objectContaining({
+            role: 'tool',
+            tool_call_id: 'call-note',
+            content: TOOL_OUTCOME_UNKNOWN_TEXT,
+          }),
+          expect.objectContaining({ role: 'user' }),
+        ]);
+        expect(textOf(messagesFor(model, '下一句')[0]!)).toContain('查');
+        expect(textOf(messagesFor(model, '下一句')[3]!)).toContain('下一句');
+        expect(toolCalls()).toBe(0);
+        await run.expectLanggraph(client);
+        expect(toolCalls()).toBe(0);
+      },
+      240_000,
+    );
 
     it('閒置逐出後回來：監督行程照 idleEvictAfterMs 收掉對話行程，再開起新的一個，從日誌灌回', async () => {
       const model = await upstream();
@@ -1932,25 +2325,8 @@ describe.skipIf(SUPERVISOR === undefined)(
       await unpersistedSurvivesIdle(['--idle-ms', '1500']);
     }, 240_000);
 
-    /** 監督行程的稽核紀錄裡這個 pid 結束的那一行（事件行與還沒寫完的殘行不算）；還沒寫就是 `undefined`。 */
-    function auditOf(home: string, pid: number): Record<string, unknown> | undefined {
-      let text: string;
-      try {
-        text = readFileSync(join(home, SUPERVISOR_AUDIT_FILE), 'utf8');
-      } catch {
-        return undefined;
-      }
-      for (const line of text.split('\n')) {
-        let record: Record<string, unknown>;
-        try {
-          record = JSON.parse(line) as Record<string, unknown>;
-        } catch {
-          continue;
-        }
-        if (record.event === undefined && record.pid === pid) return record;
-      }
-      return undefined;
-    }
+    const auditOf = (home: string, pid: number): Record<string, unknown> | undefined =>
+      exitRecord(home, (record) => record.pid === pid);
 
     const argvOf = (pid: number): string[] =>
       readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').split('\0');
@@ -3308,3 +3684,194 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：落盤關掉時起動後
     180_000,
   );
 });
+
+/** 監督行程的稽核紀錄裡第一個對得上的行程結束行（事件行與還沒寫完的殘行不算）；還沒寫就是 `undefined`。 */
+function exitRecord(
+  home: string,
+  matches: (record: Record<string, unknown>) => boolean,
+): Record<string, unknown> | undefined {
+  let text: string;
+  try {
+    text = readFileSync(join(home, SUPERVISOR_AUDIT_FILE), 'utf8');
+  } catch {
+    return undefined;
+  }
+  for (const line of text.split('\n')) {
+    let record: Record<string, unknown>;
+    try {
+      record = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (record.event === undefined && matches(record)) return record;
+  }
+  return undefined;
+}
+
+describe.skipIf(SUPERVISOR === undefined)('per-thread：管理者覆寫容量（#4286）', () => {
+  type Events = Awaited<ReturnType<WireClient['openEvents']>>;
+
+  const evictedRecord = (home: string, thread: string): Record<string, unknown> | undefined =>
+    exitRecord(home, (record) => record.thread === thread);
+
+  it.each(COMPOSITION_MODES)(
+    '組合模式 %s——maxProcesses: 2：第 3 條先逐出閒置的，沒有閒置的就回 thread_at_capacity',
+    async (composition) => {
+      const running = await start(
+        [{ content: '好' }],
+        '- id: thread-capacity\n  config:\n    maxProcesses: 2\n',
+        undefined,
+        [],
+        { composition },
+      );
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const supervisor = running.child.pid!;
+      const client = await clientOf(await running.loginUrl(1));
+      const argv = readFileSync(`/proc/${String(supervisor)}/cmdline`, 'utf8').split('\0');
+      expect(argv.slice(argv.indexOf('--capacity'), argv.indexOf('--capacity') + 2)).toEqual([
+        '--capacity',
+        '2',
+      ]);
+      expect(running.log()).toContain('容量 2 個對話行程（--capacity 給的，不照記憶體算）');
+      expect(running.log()).not.toMatch(/容量 \d+ 個對話行程（記憶體上限/u);
+
+      const aLine = new AbortController();
+      const a = await client.openEvents('thread-a', { signal: aLine.signal });
+      await client.runStart('thread-a', '你好');
+      expect(replies(await foldTurn(a))).toEqual(['好']);
+      aLine.abort();
+      const bLine = new AbortController();
+      const b = await client.openEvents('thread-b', { signal: bLine.signal });
+      await client.runStart('thread-b', '你好');
+      expect(replies(await foldTurn(b))).toEqual(['好']);
+      const before = await settled(supervisor, 'conversation-process', 2);
+      expect(before).toHaveLength(2);
+
+      const cLine = new AbortController();
+      let c: Events | undefined;
+      await expect
+        .poll(
+          async () => {
+            c = await client
+              .openEvents('thread-c', { signal: cLine.signal })
+              .catch(() => undefined);
+            return c !== undefined;
+          },
+          { timeout: 30_000, interval: 500 },
+        )
+        .toBe(true);
+      await client.runStart('thread-c', '你好');
+      expect(replies(await foldTurn(c!))).toEqual(['好']);
+      const after = childrenRunning(supervisor, 'conversation-process');
+      expect(after).toHaveLength(2);
+      expect(before.filter((pid) => !after.includes(pid))).toHaveLength(1);
+      await expect
+        .poll(() => evictedRecord(running.home, 'thread-a'), { timeout: 15_000 })
+        .toMatchObject({ cause: 'evicted' });
+      expect(evictedRecord(running.home, 'thread-b')).toBeUndefined();
+
+      const refused: unknown = await client.openEvents('thread-d').then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+      expect(refused).toBeInstanceOf(WireRejectedError);
+      expect((refused as WireRejectedError).code).toBe('thread_at_capacity');
+      expect(await client.runStart('thread-d', '你好')).toMatchObject({
+        type: 'error',
+        error: 'thread_at_capacity',
+      });
+      expect(childrenRunning(supervisor, 'conversation-process').toSorted()).toEqual(
+        after.toSorted(),
+      );
+      bLine.abort();
+      cLine.abort();
+    },
+    180_000,
+  );
+});
+
+describe.skipIf(SUPERVISOR === undefined)(
+  'per-thread：對話行程死掉時客戶端收到什麼（#4278）',
+  () => {
+    it.each(
+      COMPOSITION_MODES.flatMap((composition) =>
+        [clientOf, muxClientOf].map((connect) => ({ composition, connect, name: connect.name })),
+      ),
+    )(
+      '下行開著時行程被殺（組合模式 $composition、$name）：先收到 process/down 才結束，不寫進會話日誌',
+      async ({ composition, connect }) => {
+        const running = await start([{ content: '好' }], '', undefined, [], { composition });
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const supervisor = running.child.pid!;
+        const client = await connect(await running.loginUrl(1));
+        expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['好']);
+        const stream = await client.openEvents('thread-a');
+        const events: Event[] = [];
+        let endedAt: number | undefined;
+        const done = (async () => {
+          for await (const event of stream) events.push(event);
+          endedAt = Date.now();
+        })();
+
+        const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
+        const killedAt = Date.now();
+        for (const pid of conversations) signalPid(pid, 'SIGKILL');
+        await done;
+
+        expect(events.at(-1)).toMatchObject({
+          method: 'process/down',
+          params: { namespace: [], data: { cause: 'crash' } },
+        });
+        console.log(`[量測] 從殺行程到下行結束：${String(endedAt! - killedAt)} ms`);
+        expect(endedAt! - killedAt).toBeLessThan(DOWN_WAIT_MS);
+        const logs = await readdir(join(running.home, 'sessions'), { recursive: true });
+        const written = await Promise.all(
+          logs
+            .filter((name) => name.endsWith('.jsonl'))
+            .map((name) => readFile(join(running.home, 'sessions', name), 'utf8')),
+        );
+        expect(written.join('')).toContain('你好');
+        expect(written.join('')).not.toContain('process/down');
+      },
+      180_000,
+    );
+
+    it.each(COMPOSITION_MODES)(
+      '清單在 serve 起好之後才寫壞（組合模式 %s）：開線回 thread_process_down 帶 cause，訊息指到的 serve 日誌查得到原因',
+      async (composition) => {
+        const dir = await mkdtemp(join(tmpdir(), 'nexus-per-thread-broken-'));
+        temps.trackTemp(dir);
+        const running = await start([{ content: '好' }], '', undefined, [], { dir, composition });
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const supervisor = running.child.pid!;
+        const client = await clientOf(await running.loginUrl(1));
+        const warm = await settled(supervisor, 'conversation-process', WARM);
+        expect(warm).toHaveLength(WARM);
+        const mark = running.log().length;
+        await appendFile(join(dir, 'script.patch.yml'), '- id: [\n');
+        for (const pid of warm) signalPid(pid, 'SIGKILL');
+
+        const refused = await client.openEvents('thread-b').then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        expect(refused).toBeInstanceOf(WireRejectedError);
+        const { code, deathCause, serverMessage } = refused as WireRejectedError;
+        expect({ code, deathCause }).toEqual({ code: 'thread_process_down', deathCause: 'crash' });
+        expect(serverMessage).toContain('serve 的日誌');
+        await expect
+          .poll(() => running.log().slice(mark), { timeout: 30_000 })
+          .toMatch(/script\.patch\.yml 不是合法的 YAML：YAMLParseError: .+ at line \d+/);
+        const audit = await readFile(join(running.home, SUPERVISOR_AUDIT_FILE), 'utf8');
+        expect(audit).not.toContain('script.patch.yml');
+      },
+      180_000,
+    );
+  },
+);

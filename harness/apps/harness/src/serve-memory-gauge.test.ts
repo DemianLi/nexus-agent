@@ -15,6 +15,7 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { FrontDownlinks } from './front-downlinks.js';
 import { FrontFeed } from './front-feed.js';
 import { FrontForwarder } from './front-forward.js';
 import { FrontPluginFailures } from './front-plugin-failures.js';
@@ -370,6 +371,7 @@ describe('記憶體警告，per-thread 的前台與對話行程各自接線', ()
         warn,
       }),
       forwarder,
+      downlinks: new FrontDownlinks({ socketOf: () => undefined }),
       feed: new FrontFeed({ forwarder, warn }),
       plugins: new FrontPluginBindings({ forwarder, warn }),
       turnFailures: new FrontTurnFailures({ forwarder, warn }),
@@ -390,7 +392,7 @@ describe('記憶體警告，per-thread 的前台與對話行程各自接線', ()
     const warning = lines.find((line) => WARNING.test(line));
     expect(warning).toContain('記憶體用量（cgroup v2 /）80.0%');
     expect(warning).toContain('serve 現在有 0 條 thread。');
-    expect(warning).toContain('縮短 thread-capacity 的 idleEvictAfterMs');
+    expect(warning).toContain('調低 thread-capacity 的 maxProcesses、縮短 idleEvictAfterMs');
     expect(warning).not.toContain('（上限');
     expect(warning).not.toContain('調低 thread-capacity 的 maxThreads');
   }, 20_000);
@@ -409,7 +411,7 @@ describe('記憶體警告，per-thread 的前台與對話行程各自接線', ()
     const warning = lines.find((line) => WARNING.test(line));
     expect(warning).toContain('V8 heap 用量（V8 heap_size_limit）90.0%');
     expect(warning).toContain('調高 --max-old-space-size');
-    expect(warning).not.toContain('縮短 thread-capacity 的 idleEvictAfterMs');
+    expect(warning).not.toContain('調低 thread-capacity 的 maxProcesses');
   }, 20_000);
 
   it('對話行程：cgroup 80% 不警告（前台講了），heap 90% 警告、不寫 thread 現況', async () => {

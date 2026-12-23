@@ -24,6 +24,7 @@
 | 實作必須帶的測試 | 13 條絆索 | §11 |
 | 登入與登出 | 獨立的 `login.html`；失敗只有一句、429 與連不上各一句；可改用重設符記登入；中途失效導回登入頁、同帳號登回來草稿放回；登出鈕在主題鈕旁 | §15 |
 | 帳號管理 | 頂列主題鈕左邊的圖示鈕，只有拿得到帳號清單的管理員看得到；對話框裡列全部帳號，操作鈕只照 serve 的 `canManage` 畫；重設符記只顯示一次 | §15 |
+| MCP 連線 | 帳號管理鈕左邊的圖示鈕，只有開發者管理員、而且有宿主時看得到；對話框裡每台一列、每份連線一個狀態，操作後重讀 | §15 |
 | 模型輸出、效能、日期 | 模型的 markdown 不執行 HTML、不自動發請求；串流按幀合併、只重畫最後一段；看不到的不載、不高亮；日期照當地日曆日 | §16 |
 
 ## 1. 怎麼用這份文件
@@ -113,6 +114,8 @@
 | 35 | 讚踩＋回饋框 | 框換 SG `Dialog`，表單邏輯留；讚踩按鈕留在 `features/transcript/transcript.tsx` | `features/feedback/dialog.tsx` 換外殼 |
 | 36 | Toast | SG `Toaster`（`sonner.tsx`）。`theme` 由呼叫端給，不靠 `next-themes`（vendor README 第 49、50 條） | — |
 | — | 頂列的資訊與用量鈕 | SG `Popover`。收著寫總量（Coins 圖示），名稱「這條對話的資訊與用量：…，點開看明細」，popover 叫「這條對話的資訊與用量」。點開由上而下：「這條對話」區塊（Session ID 配共用的複製鈕、建立時間、工作目錄。後兩格來自列表那一列的 `ThreadSummary.createdAt`／`cwd`。這一頁新開的那條不在清單上，打開時照 id 補抓一次（`features/cost/use-session-identity.ts`）。舊 server 沒送就不畫那一列）、累計總數、「到成本分頁」。不放逐項用量與金額；還沒有用量時整顆不畫 | `features/cost/session-usage.tsx`、`features/cost/use-session-identity.ts`、`shared/lib/usage-view.ts` |
+
+**訊息太長被拒**（[#4341](https://github.com/DemianLi/nexus-agent/issues/4341)、[#4346](https://github.com/DemianLi/nexus-agent/issues/4346)）：對主對話或背景子代理說的話被伺服器以 `message-too-large: …` 拒收時，畫面上換成「這則訊息有 N 字，超過上限 M 字。請刪短，或拆成幾則再送。」，代碼不出現。N、M 取自伺服器的訊息，web 不另寫上限；訊息的形狀對不上時只拿掉代碼、其餘照原句。送出與插話走「這一句沒送出去」那一條（嵌入版講在輸入框底下），改排隊裡的那一件走停靠列的錯誤提示，斜線命令接著送的話太長時走狀態列，命令帶了附件時也走「這一句沒送出去」那一條，對子代理說的話走委派卡裡輸入框底下那一行。換字只在 `shared/connection/send-rejection.ts` 一份。
 
 ### 4.3 核准與提問
 
@@ -474,6 +477,7 @@
 - 換題：進度條的 `aria-live` 關掉，legend 前放 sr-only「第 2 題，共 3 題」。
 - AI 回覆：`role="log"` 設 `aria-live="off"`，串流不逐字唸。結束時把全文丟進 polite 區唸一次。
 - 往前翻讀完：另一格 polite 唸「載入了較早的 N 則。」。N 數人打的字與模型的回覆，同 wire 一頁的單位。**不唸接上來的內容**，也不跟上一條共用一格。
+- 停背景子代理十秒後狀態還沒翻成閒著或收線、而且停止要求已受理、按停之後也沒有從這個畫面對它送話成功（送了話就分不出收尾與下一輪）：停止鈕下面另一格常駐的 polite 區寫「已要求停止，工具還在收尾」，狀態翻成閒著或收線就清掉。`subagent-control.test.tsx` 守著。
 - 工具卡狀態變化不唸。
 - 狀態列的 glyph（SG `StatusGlyph`）旁已有同義文字時，glyph `aria-hidden`。glyph 是裝飾，非文字對比以裝飾性豁免：WCAG 1.4.11 只管辨識內容所需的圖形；這一刻在做什麼由狀態列的字與工具列的字講，不靠 glyph。
 - `DotLoader` 本身沒有名稱。它旁邊要有同義的字，或者放在停用（`aria-disabled`）的鈕裡，由停用狀態表達讀取中。
@@ -798,6 +802,16 @@
   - 複製成了，鈕上的字換成「已複製」。焦點還在鈕上，不另開 live region。
   - `navigator.clipboard` 只在安全來源有。用 http 開的內網拿不到時：焦點移到欄位、字選好，欄位 `aria-describedby` 指的說明換成請人自己按複製鍵的那一句。
 - **登入失效**：帳號管理對話框裡任何一個請求回 401，走上面〈對話中途登入失效〉同一條路（`App` 的 `onSignedOut`）。
+
+**MCP 連線**（程式在 `web/src/features/mcp-admin/`；serve 那一側的端點、稽核與 `single` 見 [`operations.md`〈MCP 連線管理〉](operations.md#mcp-連線管理)）：
+
+- **入口**：頂列帳號管理鈕左邊的圖示鈕（lucide `Server`，`aria-label="MCP 連線"`，尺寸同登出鈕）。對話頁載入時送一次 `HEAD admin/mcp-servers`；回 204（開發者管理員，而且有宿主）才畫這顆鈕。其他角色 403、`single` 409，頂列上沒有它。這一下不碰宿主、不記稽核。
+- **對話框**：同帳號管理（SG `Dialog`，寬到 `sm:max-w-2xl`，清單在裡面捲）。每次打開讀一次狀態（serve 逐台查、逐台記稽核），不自動輪詢；關掉就整個卸載。說明一句：連線整台主機共用，操作會影響所有對話。
+- **清單**：`<ul aria-label="MCP server 清單">`，一列一台。
+  - 每列寫名字，名字下面每一份連線一個狀態 `Badge`（已連線、連線中、重連中、放棄重連、沒關乾淨、已停用；連線中、重連中帶「第 n／m 次」）。池裡還沒有的寫「還沒連線」。同一台有好幾份時，`Badge` 的 `title` 是那一份的標籤。
+  - 操作鈕：還沒連線的沒有；全部停用了只有「啟用」；其他是「重連」「停用」。名稱是「動作 名字」，例如「停用 docs」。窄螢幕排到資訊下面，`sm` 以上排在同一列右邊。
+  - 每次操作之後重讀，狀態以 serve 回的為準。失敗時在常駐的 `role="alert"` 說一聲：宿主拒絕或連不上宿主，照 serve 回的 `message` 寫原因。
+- **登入失效**：對話框裡任何一個請求回 401，同帳號管理走 `App` 的 `onSignedOut`。載入時那一下 `HEAD` 回 401 只是不畫入口。
 
 ## 16. 渲染、安全與效能
 

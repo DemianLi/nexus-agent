@@ -165,7 +165,9 @@ describe('投影 frame 的合併（#1071）', () => {
         if (value.key === TRAJECTORY_PROJECTION) uncoalesced.push(JSON.stringify(value.view));
       }
     }
-    const liveFrames = outcome.live.filter(isTrajectory);
+    const liveFrames = outcome.live
+      .filter((event) => event.method !== 'process/down')
+      .filter(isTrajectory);
     const liveBytes = liveFrames.reduce((sum, frame) => sum + JSON.stringify(frame).length, 0);
     const uncoalescedBytes = uncoalesced.reduce((sum, view) => sum + view.length, 0);
     await report({

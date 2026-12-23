@@ -511,7 +511,10 @@ fn start(args: args::Args) -> Result<Supervisor, String> {
     let audit = Audit::open(&args.audit)
         .map_err(|err| format!("稽核紀錄 {}：{err}", args.audit.display()))?;
     let capacity = match args.capacity {
-        Some(capacity) => capacity,
+        Some(capacity) => {
+            say!("容量 {capacity} 個對話行程（--capacity 給的，不照記憶體算）");
+            capacity
+        }
         None => {
             let (capacity, limit) = memory::auto_capacity();
             match limit {
@@ -1974,17 +1977,9 @@ impl Supervisor {
 
     #[cfg(target_os = "linux")]
     fn announce_conversation_oom_score_adj(&mut self) {
-        let fd = unsafe {
-            libc::open(
-                self.oom_score_adj_path.as_ptr(),
-                libc::O_WRONLY | libc::O_CLOEXEC,
-            )
-        };
-        if fd >= 0 {
-            unsafe { libc::close(fd) };
+        let Err(errno) = process::probe_oom_score_adj(&self.oom_score_adj_path) else {
             return;
-        }
-        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        };
         say!(
             "對話行程：oom_score_adj 寫不進去（errno {errno}），記憶體不夠時核心不會先挑對話行程，照起"
         );

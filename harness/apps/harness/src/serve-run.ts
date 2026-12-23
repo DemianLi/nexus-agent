@@ -156,6 +156,7 @@ import {
   threadAccessOverSocket,
   threadActivityOverSocket,
 } from './front-wire.js';
+import type { FrontDownlinks } from './front-downlinks.js';
 import type { FrontForwarder } from './front-forward.js';
 import type { FrontFeed } from './front-feed.js';
 import {
@@ -238,6 +239,13 @@ import { startBackfillSpool } from './turn-labels/label-backfill-spool.js';
 import { turnLabelRegistry } from './turn-labels/turn-label-llm.js';
 import { createTurnLabelRoutes, isTurnLabelPath } from './turn-labels/turn-label-routes.js';
 import type { TurnLabelRoutes } from './turn-labels/turn-label-routes.js';
+import { frontMcpAdminHost, type McpAdminHost } from './mcp-admin/mcp-admin-host.js';
+import {
+  createMcpAdminRoutes,
+  isMcpAdminPath,
+  mcpServerNames,
+  type McpAdminRoutes,
+} from './mcp-admin/mcp-admin-routes.js';
 import { downlinkPlugin } from './settings/downlink.js';
 import { startMemoryGauge } from './memory-gauge.js';
 import { memorySourceWarnings } from './memory-source-check.js';
@@ -250,7 +258,13 @@ import { createEmbedLogin, EMBED_EXCHANGE_PATH, EmbedTicketStore } from './embed
 import type { EmbedderCredential, EmbedLogin } from './embed/login.js';
 import { createEmbedSession, EMBED_SESSION_PATH, EmbedSessionCookies } from './embed/session.js';
 import type { EmbedSession } from './embed/session.js';
-import { createOpsEndpoints, isOpsPath, OpsMetrics, surfaceOf } from './ops-endpoints.js';
+import {
+  createOpsEndpoints,
+  isOpsPath,
+  OpsMetrics,
+  opsThreadGauges,
+  surfaceOf,
+} from './ops-endpoints.js';
 import { StorageProbe } from './storage-probe.js';
 import type { OpsEndpoints } from './ops-endpoints.js';
 import type { MemoryGaugeDeps } from './memory-gauge.js';
@@ -745,13 +759,14 @@ export interface ServeCompositionMode {
 export interface FrontProcessMode {
   readonly supervisor: SupervisorClient;
   readonly forwarder: FrontForwarder;
+  readonly downlinks: FrontDownlinks;
   readonly feed: FrontFeed;
   readonly plugins: FrontPluginBindings;
   /** 對話行程推來的回合失敗（`/metrics` 的 `nexus_turn_failures_total`）；指標關著就不接。 */
   readonly turnFailures: FrontTurnFailures;
   /** 對話行程推來的「掛不上的列」與「插件自己停用」，前台代記進變更紀錄（`front-plugin-failures.ts`）；無條件開。 */
   readonly pluginFailures: FrontPluginFailures;
-  /** 監督行程帶 `--approval-ledger` 起組合行程（`process-launcher.ts` 的 `takeFrontArgv`）。 */
+  /** 組合行程有會話日誌根，前台要送核准回條（`process-launcher.ts` 的 `takeFrontArgv`）。 */
   readonly recordApprovals: boolean;
 }
 
@@ -859,6 +874,7 @@ function routeBySurface(
   embed?: { readonly login: EmbedLogin; readonly session: EmbedSession },
   accounts?: AccountRoutes,
   turnLabels?: TurnLabelRoutes,
+  mcpAdmin?: McpAdminRoutes,
 ): WireHandler {
   return {
     handle: (request) => {
@@ -866,6 +882,7 @@ function routeBySurface(
       if (isOpsPath(pathname)) return ops.handle(request);
       if (accounts !== undefined && isAccountAuthPath(pathname)) return accounts.handle(request);
       if (turnLabels !== undefined && isTurnLabelPath(pathname)) return turnLabels.handle(request);
+      if (mcpAdmin !== undefined && isMcpAdminPath(pathname)) return mcpAdmin.handle(request);
       if (embed !== undefined && pathname === EMBED_EXCHANGE_PATH)
         return embed.login.handle(request);
       if (embed !== undefined && pathname === EMBED_SESSION_PATH)
@@ -989,6 +1006,15 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     options.conversation === undefined
       ? await acquireHomeLock(resolveHarnessHome(env), options.homeLock)
       : { unavailable: '對話行程不拿 home 鎖' };
+  const releaseHomeLock = async (): Promise<void> => {
+    if ('unavailable' in homeLock) return;
+    try {
+      await homeLock.release();
+    } catch (error: unknown) {
+      log(`[home 鎖] 放鎖失敗：${errorChain(error)}`);
+      throw error;
+    }
+  };
   // **根由這裡持有**。Cordis 根的 logger 是伺服器日誌的出口，所以 `attachLog` **在第一行日誌之前**呼叫：
   // exporter 要讀完清單才知道設定，晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理）一樣印得出來；
   // 起不來的路徑掛出廠設定（`mountDefault`）。
@@ -1020,14 +1046,14 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     // 根在這裡收掉（`dispose` 冪等，`startUnderHomeLock` 自己收過也沒關係）；收之前先掛 exporter，收尾拋的錯才印得出來。
     serverLog?.mountDefault();
     await root?.dispose().catch(() => {});
-    if (!('unavailable' in homeLock)) await homeLock.release().catch(() => undefined);
+    await releaseHomeLock().catch(() => undefined);
     throw error;
   }
   return {
     ...started,
     close: async (options) => {
       // 放鎖是 `close()` 的最後一步，排在 server、thread、日誌、根、代理都收完之後：鎖放掉之後，
-      // 下一台才可以碰這些檔。收尾失敗也要放；兩邊都失敗時以收尾的為主（放鎖只是關一個 fd）。
+      // 下一台才可以碰這些檔。收尾失敗也要放；兩邊都失敗時以收尾的為主。
       let closeFailure: { readonly error: unknown } | undefined;
       try {
         await started.close(options);
@@ -1035,7 +1061,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
         closeFailure = { error };
       }
       try {
-        if (!('unavailable' in homeLock)) await homeLock.release();
+        await releaseHomeLock();
       } catch (error: unknown) {
         closeFailure ??= { error };
       }
@@ -1583,6 +1609,7 @@ async function startServer(
   let accountAudit: AccountAudit | undefined;
   // 補標交件匣（#3950）：只在有帳號稽核的前台、帶 `--live`、`turn-label-llm` 掛著、有落盤時收件。
   let stopBackfillSpool: (() => Promise<void>) | undefined;
+  let mcpAdminHost: McpAdminHost | undefined;
   // 這台所有還掛著的每輪標籤：收尾一開始一次停下，不等 handler 關掉時各自 `detach`。
   const liveTurnLabels = turnLabelRegistry();
   let accountRoutes: AccountRoutes | undefined;
@@ -1820,18 +1847,17 @@ async function startServer(
     },
     warn,
   });
-  // 指標的計數與取樣：只有打開才建（關著的時候不起事件圈取樣、不計數）。thread 數與上限抓取當下才現算。
-  // per-thread 的前台手上沒有 thread：thread 數是監督行程講過還活著的對話行程（重起的前台由監督行程重送 `up` 補齊），
-  // 撤到一半的前台看不到，記 0。回合失敗由對話行程推過來（`front-turn-failures.ts`）。
   const front = options.front;
   const opsMetrics = metricsEnabled
     ? new OpsMetrics(() => ({
-        threads:
-          front === undefined
-            ? handler.threadCount() - handler.closingCount()
-            : front.supervisor.liveThreads().length,
-        threadsClosing: front === undefined ? handler.closingCount() : 0,
-        maxThreads: threadCapacity.maxThreads,
+        ...opsThreadGauges(
+          {
+            threadCount: () => handler.threadCount(),
+            closingCount: () => handler.closingCount(),
+            maxThreads: threadCapacity.maxThreads,
+          },
+          front,
+        ),
         storageFull: storageProbe.full,
       }))
     : undefined;
@@ -2542,6 +2568,7 @@ async function startServer(
     servedHandler = served;
     // 每輪標籤的管理路由（#3950）：跟帳號管理一樣只在有帳號的前台，寫日誌交給 `served.turnLabels`（per-thread 時轉給對話行程）。
     let turnLabelRoutes: TurnLabelRoutes | undefined;
+    let mcpAdminRoutes: McpAdminRoutes | undefined;
     if (listening.kind === 'front' && accountAudit !== undefined) {
       turnLabelRoutes = createTurnLabelRoutes({
         authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
@@ -2567,6 +2594,18 @@ async function startServer(
           warn,
         });
       }
+      mcpAdminHost = frontMcpAdminHost(
+        front,
+        join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
+      );
+      mcpAdminRoutes = createMcpAdminRoutes({
+        authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
+        host: mcpAdminHost,
+        servers: () => mcpServerNames(loaded),
+        audit: accountAudit,
+        ...wireTrustOptions(invocation),
+        warn,
+      });
     }
     const started = await startWireServer({
       ...(listening.kind === 'front'
@@ -2582,6 +2621,7 @@ async function startServer(
               embedRoutes,
               accountRoutes,
               turnLabelRoutes,
+              mcpAdminRoutes,
             ),
             mux: served,
             ...(proxySocket === undefined
@@ -2640,6 +2680,7 @@ async function startServer(
     await threadSearch?.close();
     await threadIndex?.close();
     await stopBackfillSpool?.();
+    mcpAdminHost?.close();
     try {
       await embedAudit?.close();
       await accountAudit?.close();
@@ -2703,11 +2744,14 @@ async function startServer(
   );
   disclose(formatGoalDriverDisclosure(invocation.goalDriver, goalRoundCap, 'serve', hasGoals));
   // 上限講出來：一律印數字（出廠就有值），管理者從這一行分得出出廠值和自己改過的值。
-  disclose(
-    `thread 上限：${String(threadCapacity.maxThreads)}（到了拒收新 thread，${
-      idleEvictMs === undefined ? '要重啟 serve 才釋放' : '閒置的 thread 被撤掉才釋放名額'
-    }）`,
-  );
+  const maxThreadsApplies = options.front === undefined;
+  if (maxThreadsApplies) {
+    disclose(
+      `thread 上限：${String(threadCapacity.maxThreads)}（到了拒收新 thread，${
+        idleEvictMs === undefined ? '要重啟 serve 才釋放' : '閒置的 thread 被撤掉才釋放名額'
+      }）`,
+    );
+  }
   // 轉碼併發講出來：讀的是附件儲存手上那一份限流器，不是設定值。
   disclose(`圖片轉碼併發：${String(attachmentStore.compression.concurrency)} 張（超過的排隊）`);
   // 一輪的時鐘講出來：出廠就有值，關掉那一列是管理者明著拿掉的，兩種都印。
@@ -2867,6 +2911,7 @@ async function startServer(
       liveTurnLabels.haltAll();
       await attempt(() => spoolStopped);
       await attempt(() => mcpHostReport?.close());
+      await attempt(() => mcpAdminHost?.close());
       await attempt(() => memoryGauge?.stop());
       await attempt(() => opsMetrics?.stop());
       await attempt(() => server.close());

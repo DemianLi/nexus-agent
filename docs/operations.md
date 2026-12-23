@@ -1024,7 +1024,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
   對話中途登入失效（逾時、被登出、serve 重啟），畫面導回登入頁並說一聲；同一個帳號登回來，回到原本那則對話、輸入框裡打到一半的字放回（這個分頁要在登入頁登入過，才認得出是同一個帳號），
   換別的帳號登入則不帶草稿；附件不會跟著留。右上角的登出鈕登出並回登入頁，之後按上一頁看不到對話內容。嵌入版沒有登出鈕。
 - **速率限制**：登入與符記登入端點全站共用一個桶，預設每 60 秒最多 60 次嘗試，超過回 `429`。不分來源位址（走 unix socket 或反向代理時看不到可靠的來源位址）；單一帳號另有鎖定。
-- **稽核**：`$NEXUS_AGENT_HOME/account-audit.jsonl`（`0600`，只增不改，寫好才回應），記登入成功、登入失敗（帶原因）、登出、鎖定、解鎖、改密碼，以及帳號管理（下面〈帳號管理與角色〉）與下載會話日誌（下面〈原始事件與會話日誌下載〉）；每輪標籤的改主題清單、人工更正與補標也記在這裡（見〈每輪標籤〉）。
+- **稽核**：`$NEXUS_AGENT_HOME/account-audit.jsonl`（`0600`，只增不改，寫好才回應），記登入成功、登入失敗（帶原因）、登出、鎖定、解鎖、改密碼，以及帳號管理（下面〈帳號管理與角色〉）、MCP 連線管理（下面〈MCP 連線管理〉）與下載會話日誌（下面〈原始事件與會話日誌下載〉）；每輪標籤的改主題清單、人工更正與補標也記在這裡（見〈每輪標籤〉）。
   不記密碼、符記、cookie 值；登入失敗只在帳號真的存在時記帳號 id（打錯欄位把密碼打進帳號欄是常見的事）。寫不進稽核，登入回 500、不發 cookie。
   速率限制擋住的那一段只記第一次。這一版不帶雜湊鏈（第二段補）。
 - **對話按人隔離**（[#3755](https://github.com/DemianLi/nexus-agent/issues/3755)）：帳號開的對話，session log header 記 `owner:{userId:<帳號 id>}`（帳號沒有 `embedOrigin`、`profile`）；每個帳號只看得到、打得開自己的：列表、搜尋、`@` 引用、全域下行、開對話／歷史／下行／送話、fork、改名、釘選與封存、刪除與還原、子代理與軌跡、附件，都先過這一道，不是自己的回 `thread_not_owned`，列表上直接不出現。
@@ -1055,6 +1055,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 | `/auth/password`（改自己的密碼）                                          | 可         | 可         | 可           |
 | `/auth/accounts` 與它底下（帳號管理）                                     | 不可       | 可         | 可           |
 | `/admin/turn-topics`、`/admin/turn-label-corrections`（每輪標籤，見〈每輪標籤〉）| 不可       | 可         | 可           |
+| `/admin/mcp-servers`（MCP 連線管理，見〈MCP 連線管理〉）                  | 不可       | 不可       | 可           |
 | `/threads` 與 `/auth/accounts` 底下不在表上的路由                         | 不可       | 不可       | 可           |
 
 - **被角色擋下回 `403 forbidden`**，不是 401：登入還有效，網頁不把它當成登入失效。對話是誰的另外照〈對話按人隔離〉判，表上的「可」不代表打得開別人的對話。
@@ -1076,6 +1077,24 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 - **不能自己升權**：沒有改角色的端點；本文多出欄位（例如 `role`）回 400；對自己停用、啟用或發符記回 403。
 - **稽核**：建立、停用、啟用、發符記各記一筆（`account_create`、`account_disable`、`account_enable`、`reset_token_issue`），帶被動的帳號、動手的帳號與那一次登入的 id；
   不記密碼與符記。稽核在帳號簿改完之後才寫：寫不進去回 500，但改動已經生效（帳號已建好、已停用或啟用、符記已換新），稽核裡少這一筆；發符記時不交出符記，再發一次就好。
+
+### MCP 連線管理
+
+[#3608](https://github.com/DemianLi/nexus-agent/issues/3608)。`per-thread` 下 MCP 連線在宿主的連線池裡，整台主機共用（[`host-mcp.md`](host-mcp.md)〈連線池〉）。開發者管理員可以看每台 server 的狀態、重連、停用、啟用；開著的對話不用重開：停用時工具從模型請求裡藏起來，啟用、連上之後放回來。網頁的入口在頂列（[`web-ui.md`](web-ui.md) §15〈MCP 連線〉）。
+
+端點（過信任圍欄；要登入；只給開發者管理員，其他角色 `403 forbidden`；都要帶 `content-type: application/json`；型別在 `@nexus/wire` 的 `mcp-admin.ts`）：
+
+| 方法與路徑 | 本文 | 做什麼 |
+| --- | --- | --- |
+| `HEAD /admin/mcp-servers` | 無 | 這個登入用不用得了：`204`。不碰宿主、不記稽核；網頁拿它決定畫不畫入口 |
+| `GET /admin/mcp-servers` | 無 | 清單上沒停用的每一列 MCP（照 `serverName`、清單順序）逐台向宿主查狀態，回 `{ servers: [{ name, connections: [{ label, status, attempt, maxAttempts }] }] }`。池裡還沒有的 `connections` 是空的：還沒有人 `open` 過，或寫了 `failOnStartupError` 的列第一次連不上、池裡不留 |
+| `POST /admin/mcp-servers` | `{ server, action }`，`action` 是 `reconnect`、`disable`、`enable` | 對池裡叫這個名字的每一份做，回做完之後的 `{ name, connections }` |
+
+- `status` 是 `connecting`、`reconnecting`（這兩個帶第幾次 `attempt`）、`connected`、`gave-up`、`unclosed`、`disabled`。各動作做什麼、什麼時候回錯，見 [`host-mcp.md`](host-mcp.md)〈連線池〉。停用只在記憶體裡：宿主重起就沒了。
+- **失敗**：本文不合 `400 invalid`；清單上沒有這台 `404 server_not_found`；宿主拒絕（例如停用中重連、池裡還沒有這台）`409 refused`，`message` 是宿主的原因；稽核寫不進去或連不上宿主 `503 unavailable`。
+- **`process-model: single` 回 `409 unsupported`**：沒有宿主，連線在各自的行程裡。網頁不畫入口。角色閘照樣先擋。
+- **前台直接連宿主**：用監督行程給前台的 token，叫 `mcp/client` 的 `control`。宿主只收前台叫這個方法（對話行程、組合行程叫它回 `denied`、寫進監督行程的稽核），組合模式（宿主帶 `--mcp-composition-only`）也一樣。
+- **稽核先記再做**（`$NEXUS_AGENT_HOME/account-audit.jsonl`，跟帳號管理同一個檔，每一行帶 `at`）：每一次對一台的操作（查狀態也算，`GET` 逐台各一次）先記 `mcp_control`（`server`、`action`、`by`、`byLoginId`），寫不進去就不叫宿主、回 503；叫完再記 `mcp_control_result`，加上 `outcome`：`ok` 帶做完的 `connections`，`refused`、`unavailable` 帶 `message`。結果那一筆寫不進去只記伺服器日誌，回應照常。
 
 ## 嵌入方換票登入
 
@@ -1799,7 +1818,7 @@ jq -c 'select(.seq == N)' ~/.nexus-agent/sessions/<專案目錄>/t1~002Fbg-1/ses
   - 最多每 5 秒查一次，舊的一次還沒回來不發新的；1 秒沒回來就沿用上一次的狀態並記一行 warn，探針不因此回 503。
   - **配額滿（`EDQUOT`）看不到**：`statfs` 不知道配額，這時 `/readyz` 回 200，工具與輪次仍會回報空間用完。
   - 使用者看到的字不講是哪一區（多人共用主機不帶路徑）。管理者看 `nexus_storage_full{area="home|thread-roots"}` 與日誌的 `[儲存]`、`[輪次]` 行。指標不受 `probes.enabled` 影響。
-- **thread 數到上限不算沒就緒。** 已經開著的 thread 照樣服務，而且同一個 home 只有一台 serve（[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)），沒有別台可以分流；到上限要看指標（`nexus_threads` 對 `nexus_threads_max`），不看探針。
+- **thread 數到上限不算沒就緒。** 已經開著的 thread 照樣服務，而且同一個 home 只有一台 serve（[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)），沒有別台可以分流；到上限要看指標，不看探針。`single` 與 macOS 原生的開發路徑拿 `nexus_threads` 對 `nexus_threads_max` 看；Linux 出貨的 `per-thread` 沒有 `nexus_threads_max`（名額在監督行程，見下面 `thread-capacity` 那一段裡的「`per-thread` 的覆寫」）。
 - **探針語意取 Kubernetes 的分法**：`livez` 失敗＝該被重啟；`readyz` 失敗＝先別送新請求。systemd 用得上的是 `livez`（接 watchdog 或外面的監控腳本）；`readyz` 給外面的監控判斷這台能不能接新請求。serve 聽 Unix socket 時探針怎麼打，見〈[放在反向代理後面](#放在反向代理後面)〉。
 
 ### 打開指標
@@ -1865,7 +1884,7 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 | --- | --- | --- |
 | `nexus_threads` | gauge | 行程裡的 thread 數（含建構中的，不含撤到一半的）。 |
 | `nexus_threads_closing` | gauge | 撤到一半、還佔著名額的 thread 數。 |
-| `nexus_threads_max` | gauge | thread 數上限（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)）；`threads + closing` 到這個數就拒收新 thread。 |
+| `nexus_threads_max` | gauge | thread 數上限（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)），`single` 與 macOS 原生的開發路徑（不起監督行程）匯出：`threads + closing` 到這個數就拒收新 thread。`per-thread` 的前台不匯出這一項，名額在監督行程（見 `thread-capacity` 那一段裡的「`per-thread` 的覆寫」）。 |
 | `nexus_storage_full{area}` | gauge | `area` 是 `home` 或 `thread-roots`，這一區寫資料的地方滿了是 1（[#2195](https://github.com/DemianLi/nexus-agent/issues/2195)）。查法同 `/readyz`，不帶路徑。 |
 | `nexus_http_requests_total{surface,code_class}` | counter | 回完的請求數。`surface` 是 `wire`（`/threads`）、`web`（網頁與其他）、`ops`（這三個路徑）；`code_class` 是 `2xx`…`5xx`。 |
 | `nexus_turn_failures_total{code}` | counter | 失敗收場的回合數（含背景子代理），`code` 是失敗分類的碼，跟伺服器日誌 `[回合]` 那一行同一個。 |
@@ -1996,6 +2015,12 @@ nexus-agent serve --process-model single
 - **一條 thread 一直死會被放慢重起**（#2815）：同一條 thread 的行程（成對是一對）連續死在 60 秒內（`--front-restart-ms` 大過 30 秒時是實際上限的兩倍），第一次照常重起，第二次起前台再要它時監督行程先不起，只回上一次的死因（`down`），等一個窗過了才又起；窗從退避起點（`--front-restart-ms` 與 100 毫秒的較大者，預設 1 秒）起、每連續失敗一次加倍、最多 30 秒（起點比 30 秒大就用它），不放棄。別的 thread 不受影響。逐出（`evicted`）與停機不算失敗。
   - `--front-restart-ms` 小於 100 毫秒（含 0）時，退避的起點是 100 毫秒，不是沒有退避；前台重起的間隔仍是旗標本身（0 就是馬上重起）。
   - 稽核紀錄多一種：`{"ts_ms":…,"event":"backoff","thread":"…","cause":"memory","failures":3,"wait_ms":2000}`。**每個窗一行**，寫在窗內第一個被擋的請求上；它不是被擋請求的次數，監督行程不記被擋了幾次。`cause` 是回給前台的死因，`failures` 是連續第幾次，`wait_ms` 是這個窗的長度。解析監督行程稽核的腳本要放過這一種 `event`。
+- **對話行程死掉時客戶端收到什麼**。死因是下面六類之一：`heap`、`memory`、`host-oom`、`stalled`、`crash`、`protocol`。`evicted`（閒置逐出）與 `shutdown`（停機）是預期中的收線，不送。
+  - **下行開著時死掉**：前台往這條 thread 每一條轉送中的下行（含嵌入版的）寫最後一顆框，再收線（監督行程來不及回報的例外見下面 3 秒那一點）：`{"type":"event","method":"process/down","params":{"namespace":[],"data":{"cause":"memory"}}}`。沒有 `seq`、`event_id` 與時刻，不寫進會話日誌，重抓歷史拿不到；`@nexus/wire` 的解碼端遇到不認得的 `method` 記一行警告、跳過那一框。
+  - **客戶端收到之後不要自動重連下行**：重連會再起一個行程，很可能照原樣再死；連續失敗的在退避窗內先不起，只回 `thread_process_down`。這是給接 wire 的客戶端的建議，隨附的網頁目前照舊自動重連。
+  - **開線、讀取或下指令時沒起來**：回錯誤碼 `thread_process_down`，多帶一欄 `cause`。`shutdown` 照舊回 `server_closing`。訊息指向兩處：serve 的日誌記對話行程結束前印出的錯誤（例如清單哪一行壞了），`supervisor-audit.jsonl` 記死因、結束碼與訊號。
+  - 對話行程的下行斷了、監督行程還沒回報它死了的時候，前台最多扣住下行 3 秒等回報；等不到就收線，不送 `process/down`。行程其實還活著（例如下行積壓超過上限、事件無法序列化，被它自己斷開）時，客戶端晚這麼久才看到斷線。
+  - 行程死的當下客戶端剛好沒連著，之後不補送。
 - 前台與對話行程之間走 home 底下 `run/` 的 Unix socket，目錄權限 0700；監督行程的稽核紀錄寫在 home 的 `supervisor-audit.jsonl`。
 - **對話行程只准寫進幾個目錄**（[#2698](https://github.com/DemianLi/nexus-agent/issues/2698)）：監督行程起每個對話行程時，在 exec 之前替它上一份 Landlock，只管寫、不管讀與網路。准寫的是：
   home 底下的 `thread-roots/`（各對話的私有根）、會話日誌的根（預設 home 底下的 `sessions/`，`--session-log` 可改）、
@@ -2011,14 +2036,36 @@ nexus-agent serve --process-model single
     監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-landlock","abi":3,"status":"partial"}`（沒有 Landlock 是 `"abi":0,"status":"none"`）。解析監督行程稽核的腳本要放過這一種 `event`。
   - 寫根有一個打不開（例如起動後被刪掉），新的對話行程起不來（稽核的 `error` 是「對話行程的 Landlock 規則建不起來」），不會不設限地照起。
   - 各對話在核心層還沒分開：對話行程寫得到別條對話的私有根（行程內的圍堵仍分開），`single` 與 CLI 沒有這一層。
-- **記憶體不夠時核心先殺對話行程**（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)）：監督行程起每個對話行程（成對時是葉子，預熱的與補起的都算）時，在 exec 之前、上 Landlock 之前把它的 `oom_score_adj` 調到 800；監督行程、宿主、前台與組合行程不動，照 serve 的。
-  核心挑要殺的行程時，分數約是「RSS 佔記憶體的千分比」加 `oom_score_adj`，所以主機或容器記憶體不夠時先死的是一條對話（對話之間吃最多的那條先死），不是讓所有對話一起斷的監督行程、宿主或前台；沒調過的行程要佔掉八成以上的記憶體才會排到對話行程前面。對話行程起的工具子行程繼承這個值，跟著它的對話一起先被挑。
-  - 部署方自己對 serve 調了 `oom_score_adj`（例如 systemd 的 `OOMScoreAdjust=`）：對話行程設成 800，不是相加；部署方的值已經是 800 以上時，對話行程照繼承的值，不往下調。監督行程、宿主、前台與組合行程照部署方的值。
-  - 寫不進去（例如 `/proc` 沒掛）時對話行程**照起**，起動時多一行「對話行程：oom_score_adj 寫不進去（errno 2），記憶體不夠時核心不會先挑對話行程，照起」，
+- **記憶體不夠時核心先挑對話行程與 stdio MCP server**（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)）：監督行程起每個對話行程（成對時是葉子，預熱的與補起的都算）時，在 exec 之前、上 Landlock 之前把它的 `oom_score_adj` 調到 800；宿主起的 stdio MCP server 也在 exec 之前調到 800（[#4275](https://github.com/DemianLi/nexus-agent/issues/4275)）；監督行程、宿主、前台與組合行程不動，照 serve 的。CLI `--composition` 與 macOS 原生 serve 起的宿主不調 server（那兩條路上對話行程沒有調高）。
+  核心挑要殺的行程時，分數約是「RSS 佔記憶體的千分比」加 `oom_score_adj`，所以主機或容器記憶體不夠時先死的是對話行程、它的工具與 stdio MCP server 裡吃最多的那一個，不是讓所有對話一起斷的監督行程、宿主或前台；沒調過的行程要佔掉八成以上的記憶體才會排到對話行程前面。對話行程起的工具子行程、stdio server 起的子行程都繼承這個值。
+  - **沒有硬上限**：吃記憶體的 stdio server 沒有任何一層在記憶體用完之前擋它。在 2 GiB 的容器裡量過（對話行程約 260–280 MiB）：
+    一個行程一直吃的 server 被核心殺掉，正在叫它的那一次呼叫回錯，宿主重連後可用（不會重連的情況見下面）。量了三次。前兩次（作者一次、PR 驗收一次）死的都只有那台 server，對話行程、監督行程、宿主與前台都活著；兩次都有一輪是另一條對話在串流、它照跑完，作者另外連續六次被殺、重連、又吃滿，每次死的也只有那台 server。第三次（PR 驗收）有時對話行程也跟著被殺（下一條）。
+  - **已知限制：server 吃滿時，對話正在忙的話，有時會跟著一起被殺**（[#4375](https://github.com/DemianLi/nexus-agent/issues/4375)）。每次都是 server 先被殺，1 到 20 ms 之後才是對話行程。2 GiB、2 CPU 的容器、主機負載 30 到 55 下量的（只算真的殺到 server 的次數）：兩條對話都閒著，殺 11 次，沒有對話被殺；兩條對話都在串流（兩輪），殺 21 次，其中 4 次連對話也被殺（有一次兩個對話行程都死了）；一條在串流、一條正在叫它，這次量 1 次，對話也被殺（同樣情境前兩次量沒有）。次數少、負載高，這些數字不是機率。原因推論是 Linux 核心的錯。上游修正 [`ff056011e9f7`](https://github.com/torvalds/linux/commit/ff056011e9f7604683694c9c4a3daf102c785921)（2026-11-23）的說明：從 [`a72f73c4dd9b`](https://github.com/torvalds/linux/commit/a72f73c4dd9b209c53cf8b03b6e97fcefad4262c)（標給 6.19 以上）起，cgroup 記憶體上限觸發的 OOM 掃描可能漏掉已經被殺、記憶體還沒放完的行程，於是再殺一個。上面量到的那幾次就是這個原因，是推論：量測用的核心是 7.0.14、有這個錯，順序與時間吻合，但沒有拿沒這個錯的核心對照過。發行版的核心有沒有帶進這個錯、有沒有補上修正，部署方要自己查。
+  - **已知限制：單一 server 還沒長到比最大的對話大時，先被殺的仍可能是對話。** 值同級時核心大致挑 RSS 最大的；server 還沒超過最大的對話行程、記憶體就用完的話，先被殺的是當時同級裡最大的那一個，通常是對話（照分數公式推的，先後沒有量過）。
+  - **已知限制：很多個小行程一起吃時，先死的是對話**（[#4375](https://github.com/DemianLi/nexus-agent/issues/4375)）。核心一次殺一個行程、挑分數最高的；server 起的每個子行程（量的那次約 89 MiB）都比對話行程小，分數同樣是 800 加 RSS，所以對話行程先被殺，被殺的那條對話之後可能以 `host-oom` 起不來（量過一次），吃記憶體的 server 與它的子行程留著。
+  - 被核心殺掉的 server 照 `reconnect` 設定重連，退避與放棄條件見 [`host-mcp.md`](host-mcp.md)〈stdio〉。例外：被殺的是主行程、它的子行程還握著 stdout 但沒握著 stdin 時不會重連，狀態仍是 `connected`，要按管理端的 `reconnect`（[#4374](https://github.com/DemianLi/nexus-agent/issues/4374)）。
+  - 部署方自己對 serve 調了 `oom_score_adj`（例如 systemd 的 `OOMScoreAdjust=`）：對話行程與 stdio server 設成 800，不是相加；部署方的值已經是 800 以上時照繼承的值，不往下調。監督行程、宿主、前台與組合行程照部署方的值。
+  - 寫不進去（例如 `/proc` 沒掛）時對話行程**照起**，起動時多一行「對話行程：oom_score_adj 寫不進去（errno 2），記憶體不夠時核心不會先挑對話行程，照起」（stdio server 同樣照起，宿主在起第一台時記一行 `mcp 錯誤：stdio server 的 oom_score_adj 寫不進去`），
     監督行程的稽核紀錄另記一筆：`{"ts_ms":…,"event":"conversation-oom-score-adj","errno":2}`。解析監督行程稽核的腳本要放過這一種 `event`。
 - `thread-capacity` 的 `idleEvictAfterMs` 交給監督行程：對話行程閒置這麼久就收掉（`0` 不收）。
-  只讀打開（開了 thread 沒講話、看歷史、附件）的行程閒置 5 分鐘就收，不吃這一格，名額滿時閒置的只讀行程也先收；開著的下行不算閒置，最後一條下行關掉時前台請監督行程先收，行程一回報閒置（約 1 秒內）就收，不等 5 分鐘。落盤那一列關掉或設定驗不過（對話只在記憶體裡）時，啟動器交給監督行程的是 `0`（不照時間收），記憶體裡有對話內容的行程也不回報閒置：不照時間收，名額滿時也不挑它（收掉的行程不留日誌，同 `single` 沒落盤時不逐出），名額滿又沒有別的可收時新對話開不起來；只讀打開、還沒有內容的照上面的時間收。`maxThreads` 在 `per-thread` 下不管用：
-  同時活著的對話行程數由監督行程照記憶體上限算（含一個預熱的空行程）。
+  只讀打開（開了 thread 沒講話、看歷史、附件）的行程閒置 5 分鐘就收，不吃這一格，名額滿時閒置的只讀行程也先收；開著的下行不算閒置，最後一條下行關掉時前台請監督行程先收，行程一回報閒置（約 1 秒內）就收，不等 5 分鐘。落盤那一列關掉或設定驗不過（對話只在記憶體裡）時，啟動器交給監督行程的是 `0`（不照時間收），記憶體裡有對話內容的行程也不回報閒置：不照時間收，名額滿時也不挑它（收掉的行程不留日誌，同 `single` 沒落盤時不逐出），名額滿又沒有別的可收時新對話開不起來；只讀打開、還沒有內容的照上面的時間收。只讀打開的閒置時間可以用同一列的 `readOnlyIdleEvictAfterMs` 改（見下一條的「覆寫」）。`maxThreads` 在 `per-thread` 下不管用，名額見下一條。
+- **名額：同時活著的對話行程數**（[#4286](https://github.com/DemianLi/nexus-agent/issues/4286)）：
+  - 數的是對話行程，組合模式下一對（組合行程加葉子）算一個；含預熱池、起動中與正在收的，只讀打開的也佔一個。**只數行程，不看每個行程實際用了多少記憶體。**
+  - **出廠照記憶體上限算**：上限取 `/proc/self/cgroup` 指到的 cgroup v2 那一層與它每一層上層的 `memory.max`，加上 `/proc/meminfo` 的 `MemTotal`，取最小的（沒給 `-m` 的 Docker 容器就是主機的總量）。
+    公式是 ⌊（上限 MiB − 上限的一半 − 19 − 150）÷ 209⌋，最少 1（`harness/native/sandbox-spawner/src/supervisor/memory.rs` 的 `capacity_for`）：留一半給主機上的其他人（**假設**，不是量的，同 `single` 的 500），
+    19 MiB 是監督行程、150 MiB 是前台（估的；量到最小的轉送前台 68–69 MB），209 MiB 是每個對話行程的峰值。
+  - **常數的出處**：11 月量 Node 單一對話行程的數字，**還沒照出貨形狀重量**（組合模式一對兩個行程、連著宿主）；照出貨形狀重量、重定常數與對話行程的 heap／RSS 上限在 [#2342](https://github.com/DemianLi/nexus-agent/issues/2342)。
+  - **條數**（含一個預熱的空行程）：2 GiB 是 4、4 GiB 是 8、8 GiB 是 18；讀不到記憶體上限時是 1。預熱的被新對話拿走之後，名額滿了就不再補，所以這也是同時有行程的對話數的上限。
+    跟 `single` 出廠的 500 條比，小容器少很多。
+  - **起動時監督行程印一行**：照記憶體算的是 `容量 N 個對話行程（記憶體上限 M MiB）`，讀不到上限是 `讀不到記憶體上限，容量用 1`，設了 `maxProcesses` 是 `容量 N 個對話行程（--capacity 給的，不照記憶體算）`。
+  - **滿了先騰、再拒收**（`harness/native/sandbox-spawner/src/supervisor/mod.rs` 的 `make_room`）：新對話要起行程而名額滿時，監督行程照這個順序騰：
+    先收組合模式下沒有葉子的組合行程，再收預熱池裡還沒綁對話的（新對話平常直接拿預熱的；拿不了的，例如上得了 Landlock 時的舊對話，才走到這一步），
+    再挑一個閒置的對話行程請它收：只讀打開的先，同類裡閒置最久的先（閒置從回報閒置與最後一次被要到這條 thread 兩者較晚的算）。
+    它收完才起新的；它回忙、或 5 秒內沒回答，這次不收，等它下次回報閒置。都挑不到，新對話回 `thread_at_capacity`（排著的不只一條時，從最晚排進來的起回）。
+    開著下行的、有輪在跑的、落盤關著而記憶體裡有對話內容的，都不算閒置。預熱池要等排著的都起完、名額有空才補。
+  - **已知限制**：只數行程、不看實際記憶體。長對話的行程可能吃超過 209 MiB，條數還沒到記憶體就先滿了（這時核心先殺對話行程，見上面〈記憶體不夠時核心先挑對話行程與 stdio MCP server〉那一條）；反過來，記憶體還很空也照樣拒收。
+  - **覆寫**：`thread-capacity` 那一列的 `maxProcesses`（同時活著的對話行程數，交 `--capacity`）、`warmProcesses`（預熱池大小，交 `--warm`，算進 `maxProcesses`）、
+    `readOnlyIdleEvictAfterMs`（只讀打開的閒置多久收，交 `--read-only-idle-ms`，`0` 不收）。三格都沒有出廠值，不寫就照上面（照記憶體算、1 個、5 分鐘）。寫法與上下界見本檔後面以 **`thread-capacity`** 開頭的那一段（設定列的說明）裡的「`per-thread` 的覆寫」。
 - 前台掛了監督行程會重起它，對話行程不斷（那一輪照跑）；登入的狀態住在前台的記憶體，所以網頁要重新登入（畫面導回登入頁，草稿暫存，同一個帳號登回來放回），登入後重連就接得回。
 - **設定錯起不來，跟 `single` 一樣報錯、結束**（[#3851](https://github.com/DemianLi/nexus-agent/issues/3851)）：嵌入方的對應表或憑證檔、指標 token 檔、TLS 憑證、home 鎖、port 被佔這類錯，在前台起動時才驗得到。
   前台把錯照 `single` 的字印在啟動的終端機上，以 78 結束；這是監督行程起的第一個前台（剛起 serve 就碰上設定錯）時，就不重起，整台停機，結束碼 6。修好設定再起 serve。
@@ -2039,7 +2086,7 @@ nexus-agent serve --process-model single
   - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。宿主的取用最多等 5 秒，起得慢的 server 報 `still connecting after <ms>ms`；`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）才報，沒有自己的上限。
   - 一個前台報一次，對話行程不報；前台被監督行程重起時再報一次。thread 組裝時的 `[組裝] thread … 警告：` 兩種模式都照舊。
   - 宿主的連線不回收（[`host-mcp.md`](host-mcp.md)〈stdio〉的「池不回收」），所以這一次 `open` 會讓 stdio server 在起動時就起在宿主底下（連得上的也是），之後的對話共用它。
-  - **組合模式（`composition` 開著）改由組合行程代開**：宿主帶 `--mcp-composition-only`，`mcp/client` 只收組合行程的呼叫，所以前台不自己 `open`。
+  - **組合模式（`composition` 開著）改由組合行程代開**：宿主帶 `--mcp-composition-only`，`mcp/client` 的 `open`、`call` 只收組合行程的呼叫，所以前台不自己 `open`（前台只叫得到管理用的 `control`，見〈MCP 連線管理〉）。
     - 起動時：前台開始聽之後照樣組一次、排版同上，只是每一列的 `open` 經監督行程請一個組合行程向宿主 `open` 那一列的名字，等到 `ready` 或錯誤就放掉，結果原樣帶回前台（[#3814](https://github.com/DemianLi/nexus-agent/issues/3814)）。名字與原因句同組合模式關著時（宿主給的字）；一台 serve 只報一次，前台被重起時再報一次，對話行程與組合行程不報。
     - 還沒有組合行程可交時（預熱池是 0，或還在起），監督行程排著，等第一個組合行程起來才交；交出去的那個在回答之前就沒了，改交下一個。所以預熱池是 0 時，要等第一條對話開起來才報。不擋起動。
     - stdio 的列由宿主照表包守衛或沙箱起 server（[#3915](https://github.com/DemianLi/nexus-agent/issues/3915)），連不上時報的名字與原因句同組合模式關著時。宣告了 `sandbox` 的列，前台這一次組裝先用前台自己的沙箱包裝包一次（`assembly-root.ts` 的 `createMcpSandboxWrapper`）：包不起來的在前台就掉、不經組合行程，報的是前台包沙箱的那句，同組合模式關著時（`這台主機沒有沙箱，…`、`找不到可執行的 …`、`sandbox 的路徑不存在：…`、`sandbox 不能開這個路徑：…`）；包得起來的照樣只送名字，由宿主再包一次。
@@ -2055,7 +2102,7 @@ nexus-agent serve --process-model single
   改了之後才起來的對話行程用新值；已經起著的（含預熱池裡還沒綁 thread 的）照舊用舊值；要全部生效就重啟 serve。
 - **分叉（從某一輪開一條新 thread）**：前台向來源 thread 的對話行程要分出去的那一段（來源沒有行程就照只讀打開起一個），
   分得出去才替新 thread 起一個對話行程、由它寫檔；來源開得起來時，回給客戶端的碼同 `single`。只讀打開的行程也佔一格名額，名額滿時閒置的先被收；
-  名額滿又沒有閒置的行程可收時，來源或新 thread 那一個開不起來，分叉回 `thread_at_capacity`（出廠的名額與這個碼在 [#2342](https://github.com/DemianLi/nexus-agent/issues/2342) 定）。
+  名額滿又沒有閒置的行程可收時，來源或新 thread 那一個開不起來，分叉回 `thread_at_capacity`（名額怎麼算、滿了怎麼騰，見上面〈名額：同時活著的對話行程數〉那一條）。
   分出去的那一段經行程之間的 socket 傳兩次：交給新行程那一次是請求本文，受 serve 收請求本文的上限（300 MiB）管，超過回 `unknown_error`，
   已經起好的新行程照閒置時間收；來源交回前台那一次是回應，不設上限。
 - 帶 `--inspect` 這類旗標起 serve，inspector 開在前台；對話行程不帶。
@@ -2174,7 +2221,7 @@ nexus-agent serve --process-model single
 - **組合行程對核准紀錄**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在 `--agent-loop native` 且會話日誌經組合行程寫時。葉子寫的 `approval/asked` 要有組合行程判過的紀錄、`approval/decided` 要對得上開著的詢問，對不上時組合行程的 stderr 記一行 `核准對不上：…`，那一行照樣寫進日誌、工具照原樣收。葉子重起後補寫的、函式閘門那條鏈問的、分叉出來的日誌抄來的也會被記到。
 - **沒核准的 `allowed-once` 寫不進日誌**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在上一條的對帳開著時。`approval/decided` 的結局是 `allowed-once` 時，組合行程要收過那一顆的核准（見下面〈人的核准另送組合行程〉），而且還沒被同一個 `id` 的任何一顆 `approval/decided` 用掉。不符的整批不寫；那一批不是以換行結尾、裡面的 `approval/decided` 解不開、`allowed-once` 沒有字串的 `id` 時也一樣。組合行程的 stderr 記一行 `拒收一批日誌：…`、回 `approval_refused`，那份日誌的寫入器從此停用，之後的寫入與排空都回錯（讀照舊）。分叉出來的日誌第一批抄來的核准，由組合行程讀來源日誌核對（同一個專案目錄下、同一個 `seq` 與 `id`）；抄來的裡有 `allowed-once` 而來源讀不到（含只有舊兩檔或舊版世代檔）時這次分叉失敗。第一批裡跟抄來的 `allowed-once` 同 `id` 的 `approval/asked`，`seq`、`toolName`、`callId` 也要和來源記的相同；不同、或這一批裡有 `approval/asked` 解不開時整批不寫。只比第一批：之後才寫的 `asked` 照上一條只記；組合行程也不要求抄來的 `decided` 一定配著 `asked`。
 - **值域外的政策事件寫不進日誌**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在上面〈組合行程對核准紀錄〉的對帳開著時。`sandbox/mode` 的 `mode`、`approval/policy` 的 `policy` 要在值域裡；這兩種的 `source` 只能缺席或是 `delegation`，帶 `delegation` 的 `approval/policy` 只能是 `never`；`permission/preset` 的 `preset` 要是非空字串（組名不對部署的組合表）。不符或那一行解不開的，照上一條整批不寫、停用那份日誌的寫入器。只擋「寫進日誌」：組合行程的判斷不讀日誌裡的這些值。
-- **人的核准另送組合行程**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：只在上面〈組合行程對核准紀錄〉的對帳開著時。回答是核准的 `input.respond`，前台先經監督行程告訴組合行程，拿到「記到了」的回條才轉給對話行程。拿不到（監督行程不在、那條 thread 的行程在這之間結束、它的組合行程正在收或還沒起好）回 `unknown_error`、回答沒有送出去，重送即可。沒開對帳（含 `--agent-loop langgraph` 與不成對）的前台不走這一步。拒絕與其他回答不經這一步。
+- **人的核准另送組合行程**（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）：組合模式且會話日誌經組合行程寫時，不看 `--agent-loop`。回答是核准的 `input.respond`，前台先經監督行程告訴組合行程，拿到「記到了」的回條才轉給對話行程。拿不到（監督行程不在、那條 thread 的行程在這之間結束、它的組合行程正在收或還沒起好）回 `unknown_error`、回答沒有送出去，重送即可。不成對與沒有會話日誌根的前台不走這一步。組合行程沒開對帳時收到了也回「記到了」，不留下。拒絕與其他回答不經這一步。
 - **前台的連線不走橋**：組合行程聽前台的 `--socket`，原樣轉到對話行程自己聽的 `--socket`。橋斷了，前台流量照通。
 - **橋斷了，對話行程自己結束**：組合行程在葉子斷線後不收同一個葉子重連，留著沒有路能恢復。
   - 還沒 `attach` 成功（沒綁，或 `handler.open` 還在跑）：立刻結束。
@@ -2274,6 +2321,8 @@ WorkingDirectory=/var/lib/nexus-agent
 # 記憶體上限（整個 cgroup：serve、MCP 子行程、rg 都算在內）與 V8 heap 上限成對：
 # --max-old-space-size（MiB）取 MemoryMax 的 70%，改一個要一起改另一個，算法與依據見下面〈記憶體上限〉。
 MemoryMax=4G
+# 單元裡有行程被 OOM killer 殺掉時，服務繼續跑。不寫的話照 systemd 的預設 stop 停掉整個服務，所有對話一起斷（見下面〈OOMPolicy=continue〉）。
+OOMPolicy=continue
 
 # 直接 exec node，不經 pnpm：經 pnpm run 起的話，收到 SIGTERM 之後 pnpm 自己以 SIGTERM 結束，serve 收尾失敗的退出碼 1
 # 傳不出來，systemd 把它當成正常停止（#4011，pnpm 12.29.0 在 macOS 實測，Linux 未測）。
@@ -2319,8 +2368,18 @@ WantedBy=multi-user.target
     `systemctl stop` 時，收尾逾時（5 秒）、serve 強制結束後還沒收掉的子行程，靠上面 systemd 的 SIGKILL 收。有包 spawner `--guard` 的 stdio 子行程，另外靠 `PR_SET_PDEATHSIG` 跟著 serve 死（沒包的情況見 `harness/apps/harness/src/mcp-sandbox.ts`）。
   - systemd 在 `KillSignal` 之後一定緊接著送 SIGCONT，`mixed` 下只有主行程收到。harness 的 TypeScript 沒有任何行程註冊 SIGCONT。監督行程只用 signalfd 收 SIGINT、SIGTERM、SIGHUP、SIGCHLD；SIGCONT 落回預設處置，行程沒被停住時就忽略。
     監督行程自己送給對話行程的 SIGCONT（用來壓住吃滿 CPU 的行程，#2496）是另一回事。
-  - **沒有在真的 systemd 底下跑過。** 手冊 `systemd.service` 只讀到前半，`Restart=` 那一節沒讀。
-    主行程自己結束（不是被要求停止）時，cgroup 裡剩下的行程怎麼處理，手冊沒有明寫。監督行程直接起的行程另外帶 `PR_SET_PDEATHSIG`，監督行程被殺時它們跟著死；更下一層的行程不一定有。
+  - **沒有在真的 systemd 底下跑過。**
+    主行程自己結束（不是被要求停止）時，cgroup 裡剩下的行程怎麼處理，`systemd.service` 的 `Restart=`、`OOMPolicy=` 兩節沒有講，`systemd.kill` 沒有為這一點查。監督行程直接起的行程另外帶 `PR_SET_PDEATHSIG`，監督行程被殺時它們跟著死；更下一層的行程不一定有。
+- **`OOMPolicy=continue`：一個行程被 OOM 殺掉時服務不停**（[#4376](https://github.com/DemianLi/nexus-agent/issues/4376)）。
+  - 記憶體不夠時，監督行程讓核心先挑對話行程（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)，它起的工具子行程跟著一起先被挑），其他對話照常。這要單元繼續跑才成立。
+  - **不寫這一行時**，服務照 systemd 的 `DefaultOOMPolicy=` 走，內建值是 `stop`（主機可以在 `system.conf` 改）。單元裡任何一個行程被 OOM killer 殺掉，整個服務就被停掉，結果記成 `oom-kill`，所有對話一起斷。範本有 `Restart=on-failure`，所以之後會重新拉起（受 `StartLimitBurst` 限制）。
+  - **單元檔沒有這一行的部署，自己補**：在 `[Service]` 加 `OOMPolicy=continue`，然後 `sudo systemctl daemon-reload`、`sudo systemctl restart nexus-agent`（重啟會斷開進行中的對話）。用 `systemctl show -p OOMPolicy nexus-agent` 確認印出 `OOMPolicy=continue`。Docker 部署不用。
+  - **主行程（監督行程，`single` 時是 serve）自己被 OOM 殺掉時，照 v257 原始碼會重啟**（手冊沒有明寫，沒有實測），同樣受 `StartLimitBurst` 限制。根據分三層：
+    - 手冊 `systemd.service` 的 `Restart=`：`on-failure` 在行程被訊號終止時重啟，排除 `SIGHUP`、`SIGINT`、`SIGTERM`、`SIGPIPE` 四個。OOM killer 送的是 `SIGKILL`。
+    - 手冊沒有明寫 OOM 殺掉主行程、又設了 `OOMPolicy=continue` 時的行為。
+    - 原始碼 `src/core/service.c`：`continue` 時 OOM 事件不改單元狀態（`service_notify_cgroup_oom_event` 直接返回）；主行程被訊號殺掉的結果是 `signal`（`service_sigchld_event`），`on-failure` 對這個結果會重啟（`service_shall_restart`）。cgroup 裡剩下的行程怎麼收，沒有查。
+  - 單元裡有行程被 OOM 殺掉時，systemd 在日誌記一行 `A process of this unit has been killed by the OOM killer.`（notice 層級，`journalctl -u nexus-agent`；`src/core/cgroup.c` 的 `unit_check_oom`，不看 `OOMPolicy`）。這一行不講是哪個行程，要查看核心日誌（`journalctl -k`）。
+  - 依據是 systemd v257 的手冊與原始碼。**沒有在真的 systemd 上跑過**：對話行程被殺後服務與其他對話是否照常，還沒有實測。
 - **收尾失敗之後**（[#2196](https://github.com/DemianLi/nexus-agent/issues/2196)）：serve 以 1 結束，原因印在標準錯誤。下面照 systemd 的語意推論，**沒有實跑過**：
   - 上面這份 `Restart=on-failure` 的單元，`systemctl stop` 時不重啟，單元進 `failed`。排除原因後，`systemctl reset-failed nexus-agent` 再啟動。
   - 不是 `systemctl stop` 送的 `SIGTERM` 會重啟；連續失敗滿 `StartLimitBurst` 後，單元進 `failed`。
@@ -2621,7 +2680,7 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `.env` | 代理設定等環境變數 | **秘密**（可能有 key） |
 | `browser-session.json` | 瀏覽器登入的簽章密鑰 | **秘密** |
 | `accounts.json` | 帳號簿（帳號、角色、密碼雜湊、鎖定狀態；〈帳號密碼登入〉） | **秘密**（含密碼雜湊）；`nexus-account add` 建，serve 登入時也寫 |
-| `account-audit.jsonl` | 帳號登入、帳號管理與會話日誌下載的稽核紀錄 | 只追加；serve 起來就有（前台） |
+| `account-audit.jsonl` | 帳號登入、帳號管理、MCP 連線管理與會話日誌下載的稽核紀錄 | 只追加；serve 起來就有（前台） |
 | `config-hash-key.json` | 會話日誌 header 設定雜湊的鍵 | **秘密** |
 | `metrics-token` | 指標的 bearer token | **秘密**；打開指標才有，`tokenFile` 有設就在那個位置、不在 home |
 | `embed-credential-<id>` | 嵌入方 `<id>` 換票用的服務憑證 | **秘密**；`embed-login` 列了嵌入方才有，`credentialFile` 有設就在那個位置、不在 home |
@@ -2629,6 +2688,7 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `embed-identities.json` | 嵌入方的身分對應表（對方帳號 → nexus 使用者） | **管理者寫**；`embed-login` 列了嵌入方就要有，serve 不建 |
 | `plugin-snapshot.json` | 已儲存與執行中的清單對照 | 每次啟動重寫，還原時不必在意 |
 | `host-plugins.json` | 宿主的插件清單（主機級，見〈宿主 `nexus-host`〉） | **harness 產生，不手改**；`per-thread` 啟動時照環境整份重寫；宿主重起才讀到 |
+| `mcp-approval-<雜湊>.json` | 組合行程讀的每台 MCP 核准設定 | **harness 產生，不手改**；`per-thread` 加組合模式、啟動器解得出會話日誌根時才有；設定不同就是另一個檔、舊的不自動清；還原時不必在意 |
 | `serve.lock` | 「一個 home 一個 serve」的鎖檔 | 備份可以帶，還原時不必 |
 
 備份檔裡有秘密。要用跟 home 一樣的權限保管（擁有者是跑 serve 的那個使用者、`0600`），不要放進別人讀得到的地方。
@@ -3267,7 +3327,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 | `turn-label-llm`            | `--live` 時每一題收尾後由旁路模型貼「主題」與「答了沒」標籤；**出廠關著**，見〈每輪標籤〉 | 有（三格，另有選配的 `modelId`、`maxOutputTokens`、`reasoningEffort`） | 關得掉（＝不貼標籤） |
 | `thread-search`             | 按內容搜尋以前的會話（側欄的搜尋框）；**出廠不開**                                                                             | 有（一格）                       | 關得掉（＝搜尋一律失敗） |
 | `session-reference`         | 引用別的會話：一則訊息最多引幾條、候選清單上限、每條來源最多留幾個位元組（照模型窗口算）；**出廠 3 條、候選 50、窗口的 10%**，見〈引用別的會話〉 | 有（四格，`maxReferenceBytes` 選配） | **關不掉**               |
-| `thread-capacity`           | `single` 下 serve 行程裡最多同時有幾條 thread（`per-thread` 下名額由監督行程照記憶體算，不吃這一格），與閒置的 thread 多久之後撤出記憶體（兩種模式都生效）；**出廠開著**（500 條、2 小時） | 有（兩格）                       | **關不掉**               |
+| `thread-capacity`           | `single` 下 serve 行程裡最多同時有幾條 thread（`per-thread` 下名額由監督行程照記憶體算，不吃這一格，另有三格可蓋掉），與閒置的 thread 多久之後撤出記憶體（兩種模式都生效）；**出廠開著**（500 條、2 小時） | 有（兩格；另有選配的 `sessionLogBudgetMiB` 與 `per-thread` 的 `maxProcesses`、`warmProcesses`、`readOnlyIdleEvictAfterMs`） | **關不掉**               |
 | `downlink`                  | 下行串流的心跳間隔、每條下行線排著等送的位元組上限（**出廠開著**）、瀏覽器 WebSocket 的壓縮（出廠關） | 有（三格）                       | **關不掉**               |
 | `logger-console`            | 伺服器日誌的等級門檻與格式（文字／一行一筆 JSON）；**只有 `serve` 載**，見〈伺服器日誌的等級與格式〉；**出廠 info、文字**           | 有（五格）                       | **關不掉**               |
 | `attachment-images`         | 圖片轉碼（落盤前規範化）同時最多幾張；**只有 `serve` 載**；**出廠 2**（1 到 8），見〈送出時帶附件〉                                | 有（一格）                       | **關不掉**               |
@@ -3599,7 +3659,7 @@ pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-0
 **`thread-capacity`**（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)、[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)、[#1619](https://github.com/DemianLi/nexus-agent/issues/1619)）給 serve 行程裡的 thread 數設上限（第 2 級），
 並讓閒置的 thread 被撤出記憶體（第 1 級，見下面「閒置逐出」），是逐級降載的「底座保險絲」（每條 thread 常駐約 1.2 MB heap，#1983 用短對話量的；只讀歷史也會組一份 agent、佔記憶體，#1464）。
 **出廠兩格都開著**：上限 500 條、閒置 2 小時撤出。出貨清單那一列寫的就是這一組，值的家在 schema（`harness/apps/harness/src/settings/thread-capacity.ts`）。
-`maxThreads` 只管 `single`；Linux 出貨的 `per-thread` 下名額由監督行程照記憶體算，閒置逐出照樣生效（見〈行程模型〉）。
+`maxThreads` 只管 `single`；Linux 出貨的 `per-thread` 下名額由監督行程照記憶體算（要蓋掉用 `maxProcesses`，見下面「`per-thread` 的覆寫」），閒置逐出照樣生效（見〈行程模型〉）。
 這一節下面講的上限、拒收的計數、計時方式與撤的順序，都是 `single` 一個行程裡數 thread 的行為。`per-thread` 下 `idleEvictAfterMs` 交給監督行程：對話行程照同一組閒置條件判自己閒不閒、回報監督行程，閒置這麼久就收掉；名額、預熱與只讀行程怎麼收，見〈行程模型〉。
 要放寬就把數值調大，放進自己的 `--patch <檔>`（或 `plugin config set thread-capacity --file -`）：
 
@@ -3611,7 +3671,7 @@ pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-0
 ```
 
 - **`config` 是整份替換，但只寫一格不會丟掉另一格**：沒寫的那一格由 schema 補上出廠值。上面兩格都寫出來，是為了讀的人一眼看得到現在是多少。
-- **500 怎麼來的**（這個數字 dsh 沒有，登記為「產品需求超出 dsh」）：dsh 記憶體量測最小的機型是 4 GB；**假設**留一半給主機上的其他人（這是假設，不是量的），
+- **500 怎麼來的**（只管 `single`；`per-thread` 的名額照記憶體算，公式、常數出處與各記憶體的條數見〈行程模型〉的「名額」那一條。這個數字 dsh 沒有，登記為「產品需求超出 dsh」）：dsh 記憶體量測最小的機型是 4 GB；**假設**留一半給主機上的其他人（這是假設，不是量的），
   serve 約有 2 GB。thread 一直開下去，**先用完的是 V8 heap，不是容器記憶體**：死點約等於 heap 上限 ÷ 每條約 1.2 MB（#1983）。
   2 GB 的容器 heap 上限約 1 GB，死在 800–826 條；4 GB 約 2 GB，死在 1725–1750 條；兩種都是 heap 先到，容器記憶體只用到約 64%。
   500 對 2 GB 留約四成餘裕，**這四成只對短 thread 成立**。量測條件：Linux aarch64、Node 22、發版包用 `node` 直接起、develop `1cd7606c`；
@@ -3621,15 +3681,32 @@ pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-0
   定得寬是刻意的：讀歷史也佔名額，定太低的話，一個人在側欄連點很多舊對話就能把其他人擋在外面。
 - **數的是行程裡的 thread 數，含還在組裝中的**。到了上限，**新的** thread 一律拒收：送訊息、開下行、讀歷史、續聊磁碟上的舊
   thread 都算（它們都要為那條 thread 組一份 agent）。**已經在行程裡的 thread 不受影響**，列表、停止、回饋這些不新建 thread 的路也不經過這一道。
-- **拒收回專用錯誤碼 `thread_at_capacity`**，message 寫出上限與下一步；serve 日誌每次拒收記一行，含目前數量與上限。起動時一律印兩行：
+- **拒收回專用錯誤碼 `thread_at_capacity`**，message 寫出上限與下一步；serve 日誌每次拒收記一行，含目前數量與上限。起動時印兩行：
   `thread 上限：N（…）`，以及 `thread 閒置逐出：…`（閒置 T 毫秒後撤出／`idleEvictAfterMs` 是 0，不逐出／沒有落盤，不逐出 三種之一），
-  不確定是出廠值還是自己改過的值，看這兩行。
+  不確定是出廠值還是自己改過的值，看這兩行。`per-thread` 下 serve 不印 `thread 上限：…` 那一行（`maxThreads` 在那裡不管用，名額見〈行程模型〉），閒置逐出那一行照印。
 - **名額會自己回來**：閒置的 thread 被撤掉就還名額（下一段）。逐出關掉（`idleEvictAfterMs: 0`）或沒有落盤時，名額要**重啟 serve** 才會清空（建構失敗的那條會當場釋放）。
   沒有排隊、搶占，也不會因為滿了就自動關掉最舊的。**正在撤的 thread 也佔名額**，撤完才還；撤的當中有人要同一條 thread，會等它撤完、重新組一份。
 - **起動時讀一次，改了要重啟**。
 - **這一列關不掉**：寫 `disabled: true` 啟動當場拋錯。兩格都有出廠值，關掉只會回到同一組值，讀起來卻像拆了保險絲（同 `downlink` 那一列）。
   **要放寬，把數值調大；要關閒置逐出，設 `idleEvictAfterMs: 0`**。`maxThreads` 沒有「不限」，最小是 1；寫 0 會被 schema 擋下：**壞設定回到預設、不拒絕啟動**——這一列照「設定驗不過」掉列、
-  啟動警告指名它，值回到出廠的 500，到了 500 照樣拒收。這是 `single` 的行為；`per-thread` 下落盤那一列開著時，這一列寫壞了起動就停、以 1 結束，訊息指名這一列（[#4151](https://github.com/DemianLi/nexus-agent/issues/4151)）。
+  啟動警告指名它，值回到出廠的 500，到了 500 照樣拒收。這是 `single` 的行為；`per-thread` 下這一列寫壞了（任何一格，落盤開著或關著都一樣）起動就停、以 1 結束，訊息指名這一列（[#4151](https://github.com/DemianLi/nexus-agent/issues/4151)、[#4286](https://github.com/DemianLi/nexus-agent/issues/4286)）。
+- **`per-thread` 的覆寫**（[#4286](https://github.com/DemianLi/nexus-agent/issues/4286)）：`per-thread` 下名額在監督行程、數的是對話行程，出廠照記憶體上限算（公式、各記憶體的條數、滿了怎麼騰見〈行程模型〉的「名額」那一條）。同一列另有三格蓋掉監督行程的值：
+
+  ```yaml
+  - id: thread-capacity
+    config:
+      maxProcesses: 6                 # 同時活著的對話行程數（含預熱的），交 --capacity；不寫就照記憶體算
+      warmProcesses: 1                # 預熱池大小，算進 maxProcesses，交 --warm；不寫是 1，0 是不預熱
+      readOnlyIdleEvictAfterMs: 300000  # 只讀打開的閒置多久收，交 --read-only-idle-ms；不寫是 5 分鐘，0 是不照時間收
+  ```
+
+  - **三格都沒有出廠值**：不寫就不交，監督行程照它自己的。**不沿用 `maxThreads` 的 500**：那是 `single` 一個行程裡數 thread 的數字，當成對話行程數交給小容器會 OOM。
+  - `maxProcesses` 是正整數，`warmProcesses` 是非負整數，兩格上限都是 4294967295（監督行程收的 32 位元無號整數）；`readOnlyIdleEvictAfterMs` 是非負整數毫秒。
+  - 調大 `maxProcesses` 之前先算記憶體：每個對話行程峰值約 209 MiB（還沒照出貨形狀重量，見〈行程模型〉），超過容器上限時核心先殺對話行程。
+  - 預熱池算進 `maxProcesses`：`maxProcesses: 2` 配預熱 1：有一條對話時是它加一個預熱的，第二條對話拿走預熱的之後就滿了，第三條要先騰出閒置的。設 `warmProcesses: 0` 每條新對話都要現起行程，第一句會慢一次行程起動。
+  - 要確認生效：寫了 `maxProcesses` 的，起動時監督行程那一行是 `容量 N 個對話行程（--capacity 給的，不照記憶體算）`；`ps` 看監督行程的命令列，寫了的那幾格各有 `--capacity`、`--warm`、`--read-only-idle-ms`。
+  - `single` 與 macOS 原生的開發路徑（不起監督行程）不讀這三格；寫壞了在 `single` 下同上，整列回到出廠值。
+  - 起動時讀一次，改了要重啟。
 - **偏離 dsh（登記）**：dsh 沒有 thread 數上限；這是 serve 跑在多人共用主機上才有的產品需求。形狀借的是 dsh 背景工作的准入
   （`jobs-local` 的 `maxConcurrentJobsPerOwner`），逐點見 `harness/apps/harness/src/settings/thread-capacity.ts` 的檔頭。「有上限就出廠打開、給有限的預設值、
   沒有『不限』」照 dsh 各入口的上限（背景工作、終端數、背景子代理都是這樣）。
@@ -3749,9 +3826,9 @@ pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-0
   - **講幾次**：**嚴格超過**門檻講一次，之後不重複；降到「門檻 − 5」**以下**（嚴格小於）才講一次「已恢復」。在門檻附近來回不會洗版。
   - **警告長這樣**（固定前綴 `[記憶體]`，只寫 serve 日誌；下一步照行程模型分兩種，`memory-pressure.ts` 的 `SINGLE_NEXT_STEP`、`PER_THREAD_NEXT_STEP` 與 heap 來源的 `perThreadNextStep`）：
     - `single`：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread（上限 500）。下一步：調低 thread-capacity 的 maxThreads，或縮短 idleEvictAfterMs（改了要重啟 serve）；門檻是 memory-gauge 那一列的 warnAtPercent。`
-    - `per-thread`（出貨）：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread。下一步：縮短 thread-capacity 的 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額由監督行程照記憶體上限算，不吃 maxThreads；門檻是 memory-gauge 那一列的 warnAtPercent。`
+    - `per-thread`（出貨）：`[記憶體] 警告：記憶體用量（cgroup v2 /）80.0%，超過門檻 75%（800.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread。下一步：調低 thread-capacity 的 maxProcesses、縮短 idleEvictAfterMs（改了要重啟 serve），或調高這台機器（容器）的記憶體上限：per-thread 的名額沒寫 maxProcesses 時由監督行程照記憶體上限算，不吃 maxThreads；門檻是 memory-gauge 那一列的 warnAtPercent。`
     - `per-thread` 的 heap 那一行（前台與對話行程各量各自的 heap）：`[記憶體] 警告：V8 heap 用量（V8 heap_size_limit）90.0%，超過門檻 75%（900.0 MiB／1000.0 MiB）。serve 現在有 37 條 thread。下一步：調高 --max-old-space-size（per-thread 下前台與每個對話行程各有自己的 heap 上限，與 systemd 的 MemoryMax 成對，改了要重啟 serve）；idleEvictAfterMs 與 maxThreads 動不到這個行程自己的 heap；門檻是 memory-gauge 那一列的 warnAtPercent。`（對話行程那一行不寫「serve 現在有 … 條 thread」。）
-      `per-thread` 下哪個行程講哪一行：前台兩個來源都看；每個對話行程只看 heap（cgroup 是前台與它們共用的一個，前台講了，不重複），讀數那一行各行程照寫。前台現在幾條 thread 數的是監督行程講過還活著的對話行程，不寫「上限」，因為 `maxThreads` 在 `per-thread` 下不管用（`serve-run.ts:2711-2715` 傳給 `memory-pressure.ts:223-242` 的 `pressureServeShape`，與 `opsMetrics` 的 `:1778` 同一個來源）。`--max-old-space-size` 會原樣帶給前台與每個對話行程，見〈用 systemd 常駐〉〈記憶體上限〉。
+      `per-thread` 下哪個行程講哪一行：前台兩個來源都看；每個對話行程只看 heap（cgroup 是前台與它們共用的一個，前台講了，不重複），讀數那一行各行程照寫。前台現在幾條 thread 數的是監督行程講過還活著的對話行程，不寫「上限」，因為 `maxThreads` 在 `per-thread` 下不管用（`serve-run.ts` 傳給 `memory-pressure.ts` 的 `pressureServeShape`，與 `serve-run.ts` 的 `opsMetrics` 同一個來源）。`--max-old-space-size` 會原樣帶給前台與每個對話行程，見〈用 systemd 常駐〉〈記憶體上限〉。
   - **讀不到就不判斷、不警告，也不當成 0%**：容器與主機兩邊都讀不到時（heap 來源各算各的，見上），講一次原因，之後不重複；不可讀期間狀態保持不變（讀不到不算恢復），回來時接續。從可讀變成不可讀才再講一次。
   - **只警告，不做任何動作**：不拒收、不逐出、不下架。web 看不到這一行（等管理員身分，[#1428](https://github.com/DemianLi/nexus-agent/issues/1428)）。
   - **偏離 dsh（登記，理由 2：產品需求超出 dsh）**：dsh（`687f282e`）沒有執行期記憶體監看；heap 上限這個量取自 dsh 的 `scripts/run-memory-pressure-bench.ts:114-115`（`getHeapStatistics().heap_size_limit` 當一級量測值），拿它來警告是我們的；「讀不到就不警告」借 dsh 終端回收的形狀（`packages/api/terminal-controller/src/retention.ts:119`、`:122`：檢查失敗記成 `state: 'unknown'`、不是 `idle` 就不收）。
