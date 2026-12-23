@@ -1792,17 +1792,20 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
           callId: (call.data as { callId: string }).callId,
         }),
       ]);
-      // 寫這一份的是組合行程：它握著這個檔。
-      const held = childrenRunning(running.child.pid!, 'nexus-composition').flatMap((pid) =>
-        readdirSync(`/proc/${String(pid)}/fd`).map((fd) => {
-          try {
-            return readlinkSync(`/proc/${String(pid)}/fd/${fd}`);
-          } catch {
-            return '';
-          }
-        }),
-      );
-      expect(held).toContain(realpathSync(asked[0]!.file));
+      // 寫這一份的是組合行程：寫入者整段握著會話目錄的租約鎖（`flock`），日誌檔本身寫完就關，看不出是誰寫的。
+      const holds = (entry: string): boolean =>
+        childrenRunning(running.child.pid!, entry)
+          .flatMap((pid) =>
+            readdirSync(`/proc/${String(pid)}/fd`).map((fd) => {
+              try {
+                return readlinkSync(`/proc/${String(pid)}/fd/${fd}`);
+              } catch {
+                return '';
+              }
+            }),
+          )
+          .includes(realpathSync(join(dirname(asked[0]!.file), 'session.lock')));
+      expect(holds('nexus-composition')).toBe(true);
       expect(existsSync(callLog)).toBe(false);
 
       expect(
