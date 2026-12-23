@@ -13,8 +13,8 @@ use nexus_host::json::Value;
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::Service;
 use nexus_host::kernel::{
-    Applied, Booting, ConfigError, Cx, Health, Inject, Kernel, KernelEvent, Limits, Plugin,
-    PluginError, Provision, Row, Spec, Subject, Tree, Version,
+    Applied, Booting, ConfigError, Consumer, Cx, Health, Inject, Kernel, KernelEvent, Limits,
+    Plugin, PluginError, Policy, Provision, Row, Rule, Scope, Spec, Subject, Tree, Version,
 };
 
 use support::{cfg, find, owned, Counter};
@@ -466,8 +466,21 @@ fn waiting_for_a_replacement_does_not_pick_the_other_of_two_providers() {
         )
     };
     let (mut k, mut now) = booted(&[shared(1), team(1)]);
-    let error = commit(&mut k, &mut now, vec![shared(2), team(2)]).expect_err("兩個提供者不綁");
-    assert!(blames(&error, "c"), "{error}");
+    k.commit(&Tree::new(vec![shared(2), team(2)])).unwrap();
+    settle(&mut k, &mut now);
+    let events = k.drain_events();
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, KernelEvent::Ambiguous { .. })),
+        "{events:?}"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, KernelEvent::CommitFailed { error, .. } if blames(error, "c"))),
+        "{events:?}"
+    );
 }
 
 #[test]
@@ -491,6 +504,49 @@ fn a_replacement_the_candidate_cannot_bind_does_not_make_it_wait() {
     };
     let (mut k, mut now) = booted(&[other(r#"{"give":1}"#), team(1)]);
     // 新的那一列宣告提供、實際不提供：等它的人永遠等不到。
+    assert_eq!(commit(&mut k, &mut now, vec![other("{}"), team(2)]), Ok(()));
+    assert_eq!(value_seen(2), 9);
+}
+
+#[test]
+fn a_replacement_the_policy_denies_does_not_make_the_candidate_wait() {
+    let other = |config: &str| {
+        owned(
+            "other",
+            "tenant/b",
+            vec![node("p", Some("counter"), None, config)],
+        )
+    };
+    let team = |tag: i64| {
+        owned(
+            "g",
+            "tenant/a",
+            vec![
+                node("q", Some("counter"), None, r#"{"give":9}"#),
+                consumer(&format!(r#"{{"need":"counter","tag":{tag}}}"#)),
+            ],
+        )
+    };
+    let mut now = Instant::now();
+    let mut k = Booting::new(Limits::default(), now);
+    k.set_log(|_| {});
+    k.set_policy(Policy {
+        rules: vec![Rule {
+            consumer: Consumer::Plugin {
+                name: "c".to_string(),
+                subject: Subject::root(),
+            },
+            service: Counter::NAME.to_string(),
+            provider: Some("q".to_string()),
+            scope: Scope::all(),
+        }],
+    })
+    .unwrap();
+    let root = k.root();
+    k.load(root, &[other(r#"{"give":1,"share":"tenant/a"}"#), team(1)])
+        .unwrap();
+    settle(&mut k, &mut now);
+    k.drain_events();
     assert_eq!(commit(&mut k, &mut now, vec![other("{}"), team(2)]), Ok(()));
     assert_eq!(value_seen(2), 9);
 }

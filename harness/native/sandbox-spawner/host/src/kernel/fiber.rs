@@ -269,14 +269,9 @@ impl Kernel {
             }
         }
         let mut uids: Vec<u64> = by_subject.into_values().collect();
-        let waiting = self.fiber(id).is_some_and(|consumer| {
-            uids.iter().any(|uid| {
-                self.awaits_replacement(id, name, *uid)
-                    && self.store.get(*uid).is_some_and(|i| {
-                        super::binding::may_bind(&consumer.subject, &i.subject, i.share.as_ref())
-                    })
-            })
-        });
+        let waiting = uids
+            .iter()
+            .any(|uid| self.may_bind_uid(id, *uid) && self.awaits_replacement(id, name, *uid));
         if waiting {
             return Vec::new();
         }
