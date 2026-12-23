@@ -124,7 +124,7 @@ describe('串流中拖捲軸 thumb（#4292）', () => {
       )
       .toEqual([]);
 
-    // 按下前範圍剛變過時 Chrome 仍可能丟掉一步，丟了下一步就要接上。
+    // 內容長高和按下落在同一格畫面時，Chrome 仍會丟掉一步；丟了，下一步就要接上。
     const moved = tops.map((at, i) => at < (i === 0 ? start : tops[i - 1]!));
     const stuck = moved.filter((ok, i) => !ok && (i === STEPS - 1 || !moved[i + 1])).length;
     expect.soft(stuck, `使用者層：${trace}`).toBe(0);
