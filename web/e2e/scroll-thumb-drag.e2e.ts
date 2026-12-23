@@ -86,7 +86,6 @@ async function pressThumb(page: Page): Promise<{ x: number; y: number; endY: num
   return { x, y, endY: box.y + box.height / 4 };
 }
 
-/** thumb 現在的中心，與拖到底還要往下幾 px。 */
 function thumbAt(page: Page): Promise<{ x: number; y: number; toEnd: number }> {
   return page.locator(VIEWPORT).evaluate((node) => {
     const el = node as HTMLElement;
@@ -211,7 +210,7 @@ describe('串流中拖捲軸 thumb（#4292）', () => {
 });
 
 describe('按住 thumb 時版面變了（#4292）', () => {
-  /** 按住 thumb 之後滑鼠不能再動，所以從 DOM 按鈕。 */
+  /** 按住 thumb 時不能用 Playwright 的點擊：它會移動滑鼠再放開主鍵。所以從 DOM 按鈕。 */
   const clickInPage = (page: Page, name: string): Promise<void> =>
     page.evaluate((wanted) => {
       const button = [...document.querySelectorAll('button')].findLast((each) =>
@@ -221,7 +220,6 @@ describe('按住 thumb 時版面變了（#4292）', () => {
       button.click();
     }, name);
 
-  /** 這段字的上緣離對話區頂端多遠。 */
   const offsetOf = (page: Page, text: string): Promise<number> =>
     page
       .getByText(text, { exact: true })

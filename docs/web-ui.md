@@ -518,9 +518,9 @@
   - nexus 的元件不另外寫捲軸，也不藏捲軸。vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有一個：對話區自動捲動時，捲軸換成透明。
   - **開對話落在最新一則**。定位好之前不顯示（vendor `message-scroller` 的 `data-pending-scroll:invisible`），不先閃一下頂端。
   - **串流中貼底時，任何讓位置往上移的操作（滾輪、觸控、按鍵、拖捲軸、頁內尋找、焦點帶動）都停止貼底**；捲回底部或按「捲到最新」才重新貼底。`web/e2e/scroll-follow.e2e.ts` 守著滾輪、按鍵、拖捲軸、頁內尋找（以 `scrollIntoView` 代替）、焦點帶動，以及按「捲到最新」重新貼底；`web/e2e/scroll-thumb-drag.e2e.ts` 守著用捲軸拖回底部重新貼底。觸控、用滾輪或按鍵捲回底部沒有測試。
-  - **按住對話捲軸的 thumb 時，下面長出來的內容先不佔高度，放開才長出來**：Chrome 原生的 thumb 拖曳在捲動範圍變了之後，會丟掉下一次移動；串流中拖到一半停一下，之後就拖不動（[#4292](https://github.com/DemianLi/nexus-agent/issues/4292)）。
-    - 按在捲軸那一條時，看得見的那幾則到最後一則各自夾在原高，之後接上的先不顯示（`features/transcript/use-thumb-drag-hold.ts`、`web/src/styles/scrollbar.css`）。夾每一則而不夾整個內容元素：貼底判斷、接上更早一頁與上面長高時補位置，都要訊息的位置跟捲動範圍對得上。
-    - 按住時程式要捲到別處（觀測分頁定位訊息），先解開、捲完再夾回去。
+  - **按住對話捲軸的 thumb 時，下面長出來的內容先不佔高度**：Chrome 原生的 thumb 拖曳在捲動範圍變了之後，會丟掉下一次移動；串流中拖到一半停一下，之後就拖不動（[#4292](https://github.com/DemianLi/nexus-agent/issues/4292)）。
+    - 按在捲軸那一條時，看得見的那幾則到最後一則各自夾在原高，之後接上的先不顯示，放開就解開（`features/transcript/use-thumb-drag-hold.ts`、`web/src/styles/scrollbar.css`）。夾每一則而不夾整個內容元素：貼底判斷、接上更早一頁與上面長高時補位置，都要訊息的位置跟捲動範圍對得上。
+    - 按住時從觀測分頁定位訊息，先解開、捲完再夾回去；夾住的那一則被換掉、或對話區寬度變了，也會解開重夾。重夾照那一刻的高度，按住後才長高、接上的也算進去。
     - 內容元素常駐 `overflow-y: clip`，按下時不切換 `overflow`。
     - `web/e2e/scroll-thumb-drag.e2e.ts` 守著串流中每步停 300ms 的拖曳、拖到外面放開、按住不動放開、拖回底部放開、沒到底就放開，以及按住時接上更早一頁、上面的工具段展開、觀測分頁定位、核准卡換成結果、接上新的一則。
   - **程式捲動一律瞬間到位、捲完才標示與聚焦**。聚焦帶 `preventScroll`，不再捲一次：定位訊息（`features/transcript/locate.ts`）、觀測分頁（`features/trace/panel.tsx`、`groups.tsx`）。smooth 的例外見 §7。

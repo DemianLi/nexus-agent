@@ -37,7 +37,6 @@ interface Item {
   height: number;
 }
 
-/** 三則，各 400 高：第一則整個在畫面上面（底邊剛好貼齊畫面頂），第二、三則看得見。畫面寬 615、捲軸 15。 */
 function mount({ clientLeft = 0, clientTop = 0 } = {}) {
   const viewport = document.createElement('div');
   const content = document.createElement('div');

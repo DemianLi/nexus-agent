@@ -8,16 +8,14 @@ import type { RefObject } from 'react';
  * 串流時內容一直長高，拖到一半停一下，之後每一次移動都落在範圍變過之後，畫面就停在原地。
  *
  * 主鍵按在 viewport 的捲軸那一條時，看得見的那幾則到最後一則各自夾在原高，之後接上的先不顯示（`styles/scrollbar.css`），
- * `window` 收到放開才解開。
- * - 夾每一則，不夾整個內容元素：訊息的位置要跟捲動範圍對得上。primitive 用訊息的底邊判斷到底了沒、接上更早一頁時補位置，
- *   瀏覽器在上面的內容長高時也補位置；範圍單獨夾住的話，這幾個都會被截掉。
- * - 看得見的上面那幾則不夾：它們長高時照平常補位置。
+ * `window` 收到放開就解開。
+ * - 夾每一則，不夾整個內容元素：訊息的位置要跟捲動範圍對得上。範圍單獨夾住的話，primitive 用訊息的底邊判斷到底了沒，
+ *   拖到底也當成還沒到底；接上更早一頁時 primitive 補位置、上面的內容長高時瀏覽器補位置，都會被截掉。
  * - 裁切靠內容元素常駐的 `overflow-y: clip`（`transcript.tsx`）與夾住那幾則的 `clip-path`，按下時不切換 `overflow`：
  *   那樣 Chrome 一樣會丟掉下一次移動。
  */
 
 const CONTENT = '[data-slot="message-scroller-content"]';
-/** 夾住的那幾則帶的屬性，`styles/scrollbar.css` 用它裁切、藏起後面接上的。 */
 const HOLD = 'data-thumb-hold';
 
 interface Box {
