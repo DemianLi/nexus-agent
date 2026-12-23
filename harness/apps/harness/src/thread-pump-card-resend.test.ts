@@ -139,12 +139,27 @@ async function open(options: {
             },
           }),
         );
+        // `exec.interrupt` 是兩個 loop 都接得住的停住路徑；上面的 `ask` 直接呼叫 LangGraph 的 `interrupt()`，native 不支援。
         registry.tools.register(
-          tool(async () => String(interrupt({ kind: APPROVAL_INTERRUPT_KIND })), {
+          zodTool({
+            name: 'question',
+            description: '在本體裡問。',
+            schema: z.object({}),
+            run: async (_args, exec) => {
+              await exec.interrupt({ q: '?' });
+              return { ok: true, content: '答了' };
+            },
+          }),
+        );
+        registry.tools.register(
+          zodTool({
             name: 'escalate',
             description: '本體裡問核准。',
             schema: z.object({}),
-            metadata: { concurrencySafe: true },
+            run: async (_args, exec) => {
+              await exec.interrupt({ kind: APPROVAL_INTERRUPT_KIND });
+              return { ok: true, content: '核准了' };
+            },
           }),
         );
         registry.approvals.gate((exec, next) =>
@@ -170,9 +185,9 @@ async function open(options: {
   };
   const built = await createNexusAgent({
     model: new ScriptedChatModel({ turns: options.root }),
-    ...(options.loop === 'native'
-      ? { agentLoop: 'native' as const }
-      : { checkpointer: new MemorySaver() }),
+    // 沒指定 loop 的照環境的預設（完整一輪另以 native 整套跑一次）；指定了的釘死。
+    ...(options.loop !== undefined && { agentLoop: options.loop }),
+    ...(options.loop !== 'native' && { checkpointer: new MemorySaver() }),
     plugins: [plugin],
     ...(options.background === true && { backgroundSubagents: {} }),
   });
@@ -576,23 +591,41 @@ describe('開線時補送子代理還開著的工具卡', () => {
     20000,
   );
 
-  it('前景子代理停在本體的反問、同批另一顆還在跑：卡照補', async () => {
-    const rig = await open({
-      root: [delegation('a', false), { content: '根收工。' }],
-      workers: {
-        a: [{ content: '問。', toolCalls: [{ name: 'ask', id: 'q1', args: {} }, gateCall('x1')] }],
-      },
-    });
-    rig.say();
-    await until(
-      () =>
-        rig.first.some(
-          (frame) => frame.method === 'tools' && frame.params.data.event === 'tool-suspended',
-        ) && rig.entered.includes('x1'),
-      5000,
-    );
-    expect(Object.keys(cards(await seeded(rig.pump))).sort()).toEqual(['q1', 'x1']);
-  }, 20000);
+  it.each(['langgraph', 'native'] as const)(
+    '%s：前景子代理停在本體的反問、另一個子代理還在跑：卡照補',
+    async (loop) => {
+      const rig = await open({
+        loop,
+        root: [
+          {
+            content: '委派。',
+            toolCalls: [...delegation('a', false).toolCalls!, ...delegation('b', false).toolCalls!],
+          },
+          { content: '根收工。' },
+        ],
+        workers: {
+          a: [{ content: '問。', toolCalls: [{ name: 'question', id: 'q1', args: {} }] }],
+          b: [{ content: '等。', toolCalls: [gateCall('x1')] }],
+        },
+      });
+      rig.say();
+      // native 要等整批呼叫都回來才發 `tool-suspended`，另一個子代理還在跑時線上沒有那一顆。
+      await until(
+        () =>
+          rig.entered.includes('x1') &&
+          rig.first.some(
+            (frame) =>
+              frame.method === 'tools' &&
+              (loop === 'native'
+                ? frame.params.data.tool_call_id === 'q1'
+                : frame.params.data.event === 'tool-suspended'),
+          ),
+        5000,
+      );
+      expect(Object.keys(cards(await seeded(rig.pump))).sort()).toEqual(['q1', 'x1']);
+    },
+    20000,
+  );
 
   it.each(['langgraph', 'native'] as const)(
     '%s：`tool-error` 已經上線、日誌的結果還沒到：不補，開著的那一頁錯誤字不變',
@@ -737,7 +770,9 @@ describe('開線時補送子代理還開著的工具卡', () => {
   it.each([
     ['langgraph', 'nag'],
     ['langgraph', 'ask'],
+    ['langgraph', 'question'],
     ['native', 'nag'],
+    ['native', 'question'],
   ] as const)(
     '%s：背景子代理那一輪停在 %s 收掉、工具沒有結果，同一個子代理再跑一輪：補送只有新卡',
     async (loop, name) => {
@@ -769,24 +804,34 @@ describe('開線時補送子代理還開著的工具卡', () => {
     20000,
   );
 
-  it('前景子代理在工具本體裡停在核准種類的中斷、同批另一顆還在跑：`tool-error` 沒上線，卡照補', async () => {
-    const rig = await open({
-      root: [delegation('a', false), { content: '根收工。' }],
-      workers: {
-        a: [
+  it.each(['langgraph', 'native'] as const)(
+    '%s：前景子代理在工具本體裡停在核准種類的中斷、另一個子代理還在跑：`tool-error` 沒上線，卡照補',
+    async (loop) => {
+      const rig = await open({
+        loop,
+        root: [
           {
-            content: '升權。',
-            toolCalls: [{ name: 'escalate', id: 'p1', args: {} }, gateCall('x1')],
+            content: '委派。',
+            toolCalls: [...delegation('a', false).toolCalls!, ...delegation('b', false).toolCalls!],
           },
+          { content: '根收工。' },
         ],
-      },
-    });
-    rig.say();
-    await until(() => rig.entered.includes('x1'), 5000);
-    await until(() => childLog(rig, 'p1').events.some((event) => event.type === 'tool/call'), 5000);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(Object.keys(cards(await seeded(rig.pump))).sort()).toEqual(['p1', 'x1']);
-  }, 20000);
+        workers: {
+          a: [{ content: '升權。', toolCalls: [{ name: 'escalate', id: 'p1', args: {} }] }],
+          b: [{ content: '等。', toolCalls: [gateCall('x1')] }],
+        },
+      });
+      rig.say();
+      await until(() => rig.entered.includes('x1'), 5000);
+      await until(
+        () => childLog(rig, 'p1').events.some((event) => event.type === 'tool/call'),
+        5000,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(Object.keys(cards(await seeded(rig.pump))).sort()).toEqual(['p1', 'x1']);
+    },
+    20000,
+  );
 
   it('基座的收尾已經上線、日誌的結果還沒到：不補', async () => {
     const rig = await open({
