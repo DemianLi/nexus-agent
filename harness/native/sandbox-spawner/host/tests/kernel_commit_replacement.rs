@@ -33,6 +33,7 @@ struct Node {
     need: Option<&'static str>,
     hang: bool,
     boom: bool,
+    version: Option<String>,
 }
 
 fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
@@ -48,6 +49,7 @@ fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         },
         hang: f.opt_bool("hang")?.unwrap_or(false),
         boom: f.opt_bool("boom")?.unwrap_or(false),
+        version: f.opt_str("version")?.map(str::to_string),
     };
     f.finish()?;
     Ok(Box::new(node))
@@ -74,7 +76,10 @@ impl Plugin for Node {
             return Err("讀到壞值或設定叫它失敗".into());
         }
         if let Some(v) = self.give {
-            cx.provide(Counter(v))?;
+            match &self.version {
+                Some(version) => cx.provide_versioned(Counter(v), version)?,
+                None => cx.provide(Counter(v))?,
+            }
         }
         if self.relay {
             cx.provide(Relayed(seen.unwrap_or(0)))?;
@@ -392,4 +397,49 @@ fn a_row_outside_the_commit_keeps_seeing_the_old_provider_while_it_runs() {
     k.run(now);
     assert_eq!(value_seen(1), 1);
     settle(&mut k, &mut now);
+}
+
+/// 提供者帶版本、消費者限 `^1.0.0`。
+fn ranged(give: i64, version: &str, consumer_config: &str) -> Vec<Row> {
+    let Row::Plugin { spec, config, .. } = consumer(consumer_config) else {
+        unreachable!("consumer 是插件列")
+    };
+    let mut spec = Spec::clone(&spec);
+    spec.inject.to_mut()[0].range = Some(Cow::Borrowed("^1.0.0"));
+    vec![
+        node(
+            "p",
+            Some("counter"),
+            None,
+            &format!(r#"{{"give":{give},"version":"{version}"}}"#),
+        ),
+        Row::Plugin {
+            spec: std::sync::Arc::new(spec),
+            config,
+            disabled: false,
+        },
+    ]
+}
+
+/// 提供者與消費者同一次都換、新提供者成功、消費者在新的上面起不來：整份退回並指名消費者，不是切過去之後只掉它。
+/// 退回之後正式的仍是舊兩列，下一次改好就好。
+#[test]
+fn a_changed_consumer_that_cannot_start_on_the_replacement_rejects_the_whole_tree() {
+    for (what, next) in [
+        ("讀到新值就拋錯", ranged(-1, "1.0.0", READ_2)),
+        ("版本不合範圍", ranged(2, "2.0.0", READ_2)),
+        (
+            "永不回",
+            ranged(2, "1.0.0", r#"{"need":"counter","hang":true}"#),
+        ),
+    ] {
+        let (mut k, mut now) = booted(&ranged(1, "1.0.0", READ));
+        assert_eq!(health(&k, "c"), Health::Active, "{what}");
+        let before = k.report();
+        let error = commit(&mut k, &mut now, next).expect_err(what);
+        assert!(error.contains('c'), "{what}：{error}");
+        assert_eq!(k.report(), before, "{what}");
+        commit(&mut k, &mut now, ranged(3, "1.0.0", READ_2)).expect(what);
+        assert_eq!(value_seen(2), 3, "{what}");
+    }
 }
