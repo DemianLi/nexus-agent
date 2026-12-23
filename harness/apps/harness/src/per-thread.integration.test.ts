@@ -7,7 +7,16 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
-import { appendFile, mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -49,7 +58,7 @@ import {
   WIRE_MUX_PATH,
   WireRejectedError,
 } from '@nexus/wire';
-import type { AiEntry, ConversationState, MuxSocket, WireClient } from '@nexus/wire';
+import type { AiEntry, ConversationState, Event, MuxSocket, WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it, onTestFailed, onTestFinished, vi } from 'vitest';
 import WebSocket from 'ws';
 
@@ -86,6 +95,7 @@ import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixtur
 import { readJournal } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import { HARNESS_CACHE_DIR_NAME } from './harness-home.js';
+import { DOWN_WAIT_MS } from './front-downlinks.js';
 import { HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
@@ -3781,3 +3791,87 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：管理者覆寫容量（
     180_000,
   );
 });
+
+describe.skipIf(SUPERVISOR === undefined)(
+  'per-thread：對話行程死掉時客戶端收到什麼（#4278）',
+  () => {
+    it.each(
+      COMPOSITION_MODES.flatMap((composition) =>
+        [clientOf, muxClientOf].map((connect) => ({ composition, connect, name: connect.name })),
+      ),
+    )(
+      '下行開著時行程被殺（組合模式 $composition、$name）：先收到 process/down 才結束，不寫進會話日誌',
+      async ({ composition, connect }) => {
+        const running = await start([{ content: '好' }], '', undefined, [], { composition });
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const supervisor = running.child.pid!;
+        const client = await connect(await running.loginUrl(1));
+        expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['好']);
+        const stream = await client.openEvents('thread-a');
+        const events: Event[] = [];
+        let endedAt: number | undefined;
+        const done = (async () => {
+          for await (const event of stream) events.push(event);
+          endedAt = Date.now();
+        })();
+
+        const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
+        const killedAt = Date.now();
+        for (const pid of conversations) signalPid(pid, 'SIGKILL');
+        await done;
+
+        expect(events.at(-1)).toMatchObject({
+          method: 'process/down',
+          params: { namespace: [], data: { cause: 'crash' } },
+        });
+        console.log(`[量測] 從殺行程到下行結束：${String(endedAt! - killedAt)} ms`);
+        expect(endedAt! - killedAt).toBeLessThan(DOWN_WAIT_MS);
+        const logs = await readdir(join(running.home, 'sessions'), { recursive: true });
+        const written = await Promise.all(
+          logs
+            .filter((name) => name.endsWith('.jsonl'))
+            .map((name) => readFile(join(running.home, 'sessions', name), 'utf8')),
+        );
+        expect(written.join('')).toContain('你好');
+        expect(written.join('')).not.toContain('process/down');
+      },
+      180_000,
+    );
+
+    it.each(COMPOSITION_MODES)(
+      '清單在 serve 起好之後才寫壞（組合模式 %s）：開線回 thread_process_down 帶 cause，訊息指到的 serve 日誌查得到原因',
+      async (composition) => {
+        const dir = await mkdtemp(join(tmpdir(), 'nexus-per-thread-broken-'));
+        temps.trackTemp(dir);
+        const running = await start([{ content: '好' }], '', undefined, [], { dir, composition });
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const supervisor = running.child.pid!;
+        const client = await clientOf(await running.loginUrl(1));
+        const warm = await settled(supervisor, 'conversation-process', WARM);
+        expect(warm).toHaveLength(WARM);
+        const mark = running.log().length;
+        await appendFile(join(dir, 'script.patch.yml'), '- id: [\n');
+        for (const pid of warm) signalPid(pid, 'SIGKILL');
+
+        const refused = await client.openEvents('thread-b').then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        expect(refused).toBeInstanceOf(WireRejectedError);
+        const { code, deathCause, serverMessage } = refused as WireRejectedError;
+        expect({ code, deathCause }).toEqual({ code: 'thread_process_down', deathCause: 'crash' });
+        expect(serverMessage).toContain('serve 的日誌');
+        await expect
+          .poll(() => running.log().slice(mark), { timeout: 30_000 })
+          .toMatch(/script\.patch\.yml 不是合法的 YAML：YAMLParseError: .+ at line \d+/);
+        const audit = await readFile(join(running.home, SUPERVISOR_AUDIT_FILE), 'utf8');
+        expect(audit).not.toContain('script.patch.yml');
+      },
+      180_000,
+    );
+  },
+);

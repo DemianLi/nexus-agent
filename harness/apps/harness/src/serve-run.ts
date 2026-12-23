@@ -156,6 +156,7 @@ import {
   threadAccessOverSocket,
   threadActivityOverSocket,
 } from './front-wire.js';
+import type { FrontDownlinks } from './front-downlinks.js';
 import type { FrontForwarder } from './front-forward.js';
 import type { FrontFeed } from './front-feed.js';
 import {
@@ -758,6 +759,7 @@ export interface ServeCompositionMode {
 export interface FrontProcessMode {
   readonly supervisor: SupervisorClient;
   readonly forwarder: FrontForwarder;
+  readonly downlinks: FrontDownlinks;
   readonly feed: FrontFeed;
   readonly plugins: FrontPluginBindings;
   /** 對話行程推來的回合失敗（`/metrics` 的 `nexus_turn_failures_total`）；指標關著就不接。 */

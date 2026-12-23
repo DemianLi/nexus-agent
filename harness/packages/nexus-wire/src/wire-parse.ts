@@ -9,7 +9,7 @@
  * @module
  */
 
-import type { z } from 'zod';
+import { z } from 'zod';
 
 import {
   InputRequestedDataSchema,
@@ -25,7 +25,7 @@ import {
 import type { CustomFrameSchemaName } from './custom-frame-schema.js';
 import type { CommandResponse } from './envelope.js';
 import type { WireErrorResponse } from './protocol.js';
-import { INVALID_RESPONSE } from './protocol.js';
+import { INVALID_RESPONSE, PROCESS_DOWN_METHOD, THREAD_DEATH_CAUSES } from './protocol.js';
 import type { Event, RpcMethod } from './protocol.js';
 import { LOOSE_THREAD_SUMMARY_SCHEMA, ThreadSummarySchema } from './thread-summary-schema.js';
 import type { ThreadSummary } from './thread-summary-schema.js';
@@ -61,6 +61,10 @@ const CHANNEL_DATA = {
   tools: [ToolsDataSchema, LOOSE_CHANNELS.ToolsDataSchema],
   lifecycle: [LifecycleDataSchema, LOOSE_CHANNELS.LifecycleDataSchema],
   'input.requested': [InputRequestedDataSchema, LOOSE_CHANNELS.InputRequestedDataSchema],
+  [PROCESS_DOWN_METHOD]: [
+    z.strictObject({ cause: z.enum(THREAD_DEATH_CAUSES) }),
+    z.object({ cause: z.enum(THREAD_DEATH_CAUSES) }),
+  ],
 } as const;
 
 /**

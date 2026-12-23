@@ -1,4 +1,4 @@
-import { DELEGATION_TOOL_NAMES, isBackgroundSubagentMeta } from '@nexus/wire';
+import { DELEGATION_TOOL_NAMES, isBackgroundSubagentMeta, THREAD_PROCESS_DOWN } from '@nexus/wire';
 import type { Attribution, BackgroundSubagentMeta, ConversationEntry } from '@nexus/wire';
 
 import { refusalText } from '@/shared/connection/refusal-text';
@@ -184,6 +184,7 @@ export function subagentSendError(code: string, message: string): string {
         (message.endsWith(BLANK_TEXT_SUFFIX) ? '內容不能是空白。' : `沒送出去：${message}`)
       );
     case 'unknown_error':
+    case THREAD_PROCESS_DOWN:
       return `叫醒失敗：${message.replace(/[。.]\s*$/, '')}。可以再送一次。`;
     default:
       return `沒送出去：${message}`;
