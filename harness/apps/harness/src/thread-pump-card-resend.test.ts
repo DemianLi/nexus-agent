@@ -239,8 +239,8 @@ describe('開線時補送子代理還開著的工具卡', () => {
     expect(resent[0]!.params).toEqual(liveStart.params);
     // 蓋的是新號：比同一批裡排在前面的都大，折疊器照號丟的規則不會丟掉它。
     const seqs = batch.map((frame) => frame.seq!);
-    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
-    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(seqs.every(Number.isInteger)).toBe(true);
+    expect(seqs.every((seq, index) => index === 0 || seq > seqs[index - 1]!)).toBe(true);
 
     // 開線之後、client 折之前工具就收掉了：補送那顆先到、收尾那顆後到，結果是收掉、一張。
     const late = rig.connect();
@@ -248,6 +248,14 @@ describe('開線時補送子代理還開著的工具卡', () => {
     await settled(rig.first, 'a1');
     await settled(late, 'a1');
     expect(statusOf(late, 'a1')).toEqual(['done']);
+    // 收尾那顆掛在開卡的同一個地方。
+    const finished = late.find(
+      (frame) =>
+        frame.method === 'tools' &&
+        frame.params.data.event === 'tool-finished' &&
+        frame.params.data.tool_call_id === 'a1',
+    )!;
+    expect(finished.params).toMatchObject({ namespace: liveStart.params.namespace });
 
     // 剛收掉：之後開的線不補它。
     expect(cards(await seeded(rig.pump))).toEqual({});
@@ -321,6 +329,12 @@ describe('開線時補送子代理還開著的工具卡', () => {
     expect(shown(reduceAll(emptyConversation(), live), 'a1')).toEqual([
       { status: 'running', attribution: 'unattributed' },
     ]);
+    // root 收掉之後開的線照樣拿得到：背景子代理不屬於 root 的輪。
+    expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['a1']);
+
+    // pump 關掉之後開的線不補。
+    rig.pump.close();
+    expect(cards(await seeded(rig.pump))).toEqual({});
   }, 20000);
 
   it('不訂 `tools` 的下行不拿補送的卡', async () => {
