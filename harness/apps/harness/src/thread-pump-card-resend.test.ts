@@ -62,6 +62,8 @@ async function open(options: {
   readonly background?: boolean;
 }) {
   const gates = new Map<string, Latch>();
+  /** 進到 `gate` 本體的呼叫。 */
+  const entered: string[] = [];
   const gate = (key: string) => {
     const found = gates.get(key) ?? latch();
     gates.set(key, found);
@@ -74,13 +76,20 @@ async function open(options: {
       name: 'cards',
       apply(registry) {
         registry.tools.register(
-          tool(async ({ key }: { key: string }) => (await gate(key).wait, `放行了 ${key}`), {
-            name: 'gate',
-            description: '等放行。',
-            schema: z.object({ key: z.string() }),
-            // 同一步兩顆要能同時在跑，「同一個子代理多張卡」才擺得出來。
-            metadata: { concurrencySafe: true },
-          }),
+          tool(
+            async ({ key }: { key: string }) => (
+              entered.push(key),
+              await gate(key).wait,
+              `放行了 ${key}`
+            ),
+            {
+              name: 'gate',
+              description: '等放行。',
+              schema: z.object({ key: z.string() }),
+              // 同一步兩顆要能同時在跑，「同一個子代理多張卡」才擺得出來。
+              metadata: { concurrencySafe: true },
+            },
+          ),
         );
         registry.tools.register(
           tool(() => '危險的事做完了', {
@@ -137,6 +146,7 @@ async function open(options: {
     first,
     connect,
     gate: (key: string) => gate(key),
+    entered,
     held,
     /** 不等這一輪跑完：卡在工具上的輪要放行才收。 */
     say() {
@@ -409,6 +419,35 @@ describe('開線時補送子代理還開著的工具卡', () => {
     await rig.pump.cancel();
     await rig.pump.whenIdle();
     expect(cards(await seeded(rig.pump))).toEqual({});
+  }, 20000);
+
+  it('兩個背景子代理撞同一個 callId：只開得出一張卡，第二顆收尾照樣上線', async () => {
+    const worker: readonly ScriptedTurn[] = [
+      { content: '等。', toolCalls: [gateCall('same')] },
+      { content: '做完了。' },
+    ];
+    const rig = await open({
+      background: true,
+      root: [
+        {
+          content: '委派。',
+          toolCalls: [...delegation('a', true).toolCalls!, ...delegation('b', true).toolCalls!],
+        },
+        { content: '派好了。' },
+      ],
+      workers: { a: worker, b: worker },
+    });
+    const finished = () =>
+      rig.first.filter(
+        (frame) =>
+          frame.method === 'tools' &&
+          frame.params.data.event === 'tool-finished' &&
+          frame.params.data.tool_call_id === 'same',
+      );
+    rig.say();
+    await until(() => rig.entered.length === 2, 5000);
+    rig.gate('same').open();
+    await until(() => finished().length === 2, 5000);
   }, 20000);
 
   it('基座的收尾已經上線、日誌的結果還沒到：不補，不然那張卡永遠停在執行中', async () => {
