@@ -739,7 +739,6 @@ describe('一輪收掉時還沒有結果的工具卡（#297）', () => {
       };
       const state = reduceAll(emptyConversation(), [
         frame('tools', [], delegation),
-        // 子日誌開的同一張委派卡帶著 namespace：折疊器從這一顆認得歸屬。
         frame('tools', ['tools:task-1'], delegation),
         open('fg-1', ['tools:task-1', 'tools']),
         frame('lifecycle', [], { event: 'completed', graph_name: 'root', aborted: true }),

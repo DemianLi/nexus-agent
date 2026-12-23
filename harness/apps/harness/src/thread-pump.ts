@@ -1341,7 +1341,6 @@ export class ThreadPump {
    * 不在這裡的，落定時由 pump 自己收卡。
    */
   readonly #bodyStarted = new Set<string>();
-  /** 這一輪轉發過 `tool-error` 的 callId：線上已經收了，只給 {@link ThreadPump.#needsResend} 看。 */
   readonly #forwardedErrors = new Set<string>();
   /** 收掉日誌的訂閱：註冊表那一層，與每一份日誌那一層。 */
   readonly #unobserveLogs: () => void;
@@ -3978,7 +3977,6 @@ export class ThreadPump {
     );
   }
 
-  /** 背景子代理那一輪收掉、卡還開著：`tool/result` 不會從這一輪來了，root 的收尾又不管背景的卡。 */
   #failUnfinishedCards(runId: string): void {
     for (const [callId, { address }] of this.#openCards) {
       if (address.kind === 'subagent' && address.runId === runId) {

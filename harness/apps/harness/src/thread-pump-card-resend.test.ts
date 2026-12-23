@@ -520,7 +520,6 @@ describe('開線時補送子代理還開著的工具卡', () => {
       await until(() => rig.entered.length === 2, 5000);
       await started(rig.first, 'a1', 'b1');
 
-      // 工具本體還卡著，日誌先收輪：結果寫不進去、輪次照收的那一種。
       const log = childLog(rig, 'a1');
       if (ending === 'turn/end') log.append('turn/end', {});
       else log.append('turn/failed', { message: '壞了' });
@@ -533,11 +532,10 @@ describe('開線時補送子代理還開著的工具卡', () => {
       expect(statusOf(rig.first, 'b1')).toEqual(['running']);
       expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['b1']);
 
-      // 真的結果晚到：以日誌的 `tool/result` 為準；中途才開的那一頁沒拿到這張卡，不長出來。
-      const between = rig.connect();
+      const openedAfterFailure = rig.connect();
       rig.gate('a1').open();
       await until(() => statusOf(rig.first, 'a1').includes('done'), 5000);
-      expect(statusOf(between, 'a1')).toEqual([]);
+      expect(statusOf(openedAfterFailure, 'a1')).toEqual([]);
     },
     20000,
   );
@@ -750,7 +748,7 @@ describe('開線時補送子代理還開著的工具卡', () => {
       rig.say();
       await until(() => statusOf(rig.first, 'q1').includes('failed'), 5000);
       expect(cards(await seeded(rig.pump))).toEqual({});
-      const between = rig.connect();
+      const openedAfterFailure = rig.connect();
 
       void rig.say2(runIdOf(rig, 'q1'), '再來').catch(() => undefined);
       await until(() => rig.entered.includes('x1'), 5000);
@@ -758,8 +756,7 @@ describe('開線時補送子代理還開著的工具卡', () => {
       rig.gate('x1').open();
       await settled(rig.first, 'x1');
       expect(cards(await seeded(rig.pump))).toEqual({});
-      // 中途才開的那一頁沒拿到 q1 的卡：就算日誌這時才寫下它的結果，也不長出一張。
-      expect(statusOf(between, 'q1')).toEqual([]);
+      expect(statusOf(openedAfterFailure, 'q1')).toEqual([]);
     },
     20000,
   );
