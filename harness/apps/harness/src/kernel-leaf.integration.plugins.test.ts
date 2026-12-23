@@ -544,7 +544,9 @@ describe.skipIf(BIN === undefined)(
         );
         expect(missing?.text, '可寫根裡沒有這個檔').toContain('ENOENT');
         expect(shared?.text).toContain('部署方放的報告');
-        expect(refused?.error).toContain('it is not on the workspace disk');
+        expect(refused?.error).toContain(
+          `Cannot present /shared/${WORKSPACE_FILE}: it is in the read-only shared area. Copy it into the workspace with copy_file, then present the copy.`,
+        );
         expect(copied?.status).toBe('done');
         expect(presented?.text).toBe(`Presented ${WORKSPACE_FILE}`);
         const delivered = (

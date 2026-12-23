@@ -21,11 +21,7 @@ import { join } from 'node:path';
 
 import { tool } from '@langchain/core/tools';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
-import {
-  PRESENT_NO_WORKSPACE_MESSAGE,
-  PRESENT_TOOL_NAME,
-  presentOffWorkspaceMessage,
-} from '@nexus/plugin-present';
+import { PRESENT_NO_WORKSPACE_MESSAGE, PRESENT_TOOL_NAME } from '@nexus/plugin-present';
 import type { DeliverablesPresentedPayload, Event } from '@nexus/wire';
 import {
   CONTEXT_MEASURE,
@@ -383,7 +379,7 @@ describe('present 在真的圖上', () => {
       expectSucceeded(outcome.live, 'write_file');
       expect(finishedOf(outcome.live, PRESENT_TOOL_NAME)).toMatchObject({
         failed: true,
-        message: `Error: ${presentOffWorkspaceMessage(path)}`,
+        message: `Error: Cannot present ${path}: it is not on the workspace disk. Write the file into the workspace with write_file, then present that path.`,
       });
       expect(deliveriesIn(outcome.live)).toEqual([]);
       expect(deliveriesIn(outcome.history)).toEqual([]);
