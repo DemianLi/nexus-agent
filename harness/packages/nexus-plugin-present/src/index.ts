@@ -188,10 +188,11 @@ export function presentOffWorkspaceMessage(path: string): string {
 /**
  * 路徑落在唯讀共用區時回的話。
  * @param path - 模型給的路徑，原樣。
+ * @param copySource - 給 `copy_file` 用的來源：`virtualPathOf` 換出的絕對路徑。
  * @returns 模型看到的那一句。
  */
-export function presentSharedMessage(path: string): string {
-  return `Cannot present ${path}: it is in the read-only shared area. Copy it into your workspace with copy_file, then present the copy.`;
+export function presentSharedMessage(path: string, copySource: string): string {
+  return `Cannot present ${path}: it is in the read-only shared area. Copy ${copySource} into your workspace with copy_file, then present the copy.`;
 }
 
 /**
@@ -363,10 +364,11 @@ export function createPresentDelivery(maxFiles: number, lookups: PresentLookups)
         if (file.path.trim().length === 0) return refusal(PRESENT_EMPTY_PATH_MESSAGE);
         const target = virtualPathOf(file.path);
         if (isUnderAnyPrefix(target, offWorkspace)) {
-          const message = isUnderAnyPrefix(target, sharedPrefixes)
-            ? presentSharedMessage
-            : presentOffWorkspaceMessage;
-          return refusal(message(file.path));
+          return refusal(
+            isUnderAnyPrefix(target, sharedPrefixes)
+              ? presentSharedMessage(file.path, target)
+              : presentOffWorkspaceMessage(file.path),
+          );
         }
         const kind = await inspect(backend, file.path);
         if (kind === 'missing') return refusal(presentNotFoundMessage(file.path), NOT_FOUND);

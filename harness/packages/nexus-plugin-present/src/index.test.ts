@@ -506,19 +506,19 @@ describe('拒絕', () => {
       await writeFile(join(root, 'shared', 'a.md'), 'a');
       const mounted = await mount({ root, shared: '/shared' });
       const log = mounted.sessions.root;
-      const paths = [
-        '/shared/a.md',
-        'shared/a.md',
-        '/x/../shared/a.md',
-        '/shared',
-        '/shared/nope.md',
+      const cases = [
+        { path: '/shared/a.md', copySource: '/shared/a.md' },
+        { path: 'shared/a.md', copySource: '/shared/a.md' },
+        { path: '/x/../shared/a.md', copySource: '/shared/a.md' },
+        { path: '/shared', copySource: '/shared' },
+        { path: '/shared/nope.md', copySource: '/shared/nope.md' },
       ];
-      for (const [index, path] of paths.entries()) {
+      for (const [index, { path, copySource }] of cases.entries()) {
         const refusal = refusalOf(
           await callThrough(mounted, log, [{ path }], rootConfig(`c${index}`), 'error'),
         );
         expect(refusal.text, path).toBe(
-          `Error: Cannot present ${path}: it is in the read-only shared area. Copy it into your workspace with copy_file, then present the copy.`,
+          `Error: Cannot present ${path}: it is in the read-only shared area. Copy ${copySource} into your workspace with copy_file, then present the copy.`,
         );
         expect(refusal.code, path).toBeUndefined();
       }
@@ -540,6 +540,40 @@ describe('拒絕', () => {
       expect(
         textOf(await callThrough(mounted, log, [{ path: '/sharedx/a.md' }], rootConfig('b'))),
       ).toBe('Presented /sharedx/a.md');
+    });
+
+    it('沒有共用區時，plugin 掛在 `/shared/` 的路由回原訊息', async () => {
+      const root = await workspace();
+      const mounted = await mount({ root, mounts: ['/shared/'] });
+      const refusal = refusalOf(
+        await callThrough(
+          mounted,
+          mounted.sessions.root,
+          [{ path: '/shared/a.md' }],
+          rootConfig('a'),
+          'error',
+        ),
+      );
+      expect(refusal.text).toBe(
+        'Error: Cannot present /shared/a.md: it is not on the workspace disk. Write the file into the workspace with write_file, then present that path.',
+      );
+    });
+
+    it('有共用區時，掛在 `/shared-docs/` 的路由不算共用區', async () => {
+      const root = await workspace();
+      const mounted = await mount({ root, shared: '/shared', mounts: ['/shared-docs/'] });
+      const refusal = refusalOf(
+        await callThrough(
+          mounted,
+          mounted.sessions.root,
+          [{ path: '/shared-docs/a.md' }],
+          rootConfig('a'),
+          'error',
+        ),
+      );
+      expect(refusal.text).toBe(
+        'Error: Cannot present /shared-docs/a.md: it is not on the workspace disk. Write the file into the workspace with write_file, then present that path.',
+      );
     });
 
     it('這條 thread 沒有共用區時，`/shared/` 只是工作區裡的一般目錄', async () => {
