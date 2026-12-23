@@ -343,13 +343,13 @@ mod tests {
     #[test]
     fn approvals_of_other_tools_are_dropped_before_a_used_mcp_receipt() {
         let mut check = Check::default();
+        // asked 還沒到的那一顆不知道是誰的，不當成別的工具；放在最舊的位置。
+        check.approved("unknown");
         for n in 1000..1000 + MAX_PENDING - 2 {
-            let line = asked(&format!("i{n}"), "x").replace("mcp__docs__write", "execute");
+            let line = asked(&format!("i{n}"), "x").replace("mcp__docs__write", "memory_write");
             check.record(line.as_bytes());
             check.approved(&format!("i{n}"));
         }
-        // asked 還沒到的那一顆不知道是誰的，不當成別的工具。
-        check.approved("unknown");
         approve(&mut check, 1);
         assert!(write(&mut check, "c1", 1));
         approve(&mut check, 2);
