@@ -15,6 +15,7 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { FrontDownlinks } from './front-downlinks.js';
 import { FrontFeed } from './front-feed.js';
 import { FrontForwarder } from './front-forward.js';
 import { FrontPluginFailures } from './front-plugin-failures.js';
@@ -370,6 +371,7 @@ describe('記憶體警告，per-thread 的前台與對話行程各自接線', ()
         warn,
       }),
       forwarder,
+      downlinks: new FrontDownlinks({ socketOf: () => undefined }),
       feed: new FrontFeed({ forwarder, warn }),
       plugins: new FrontPluginBindings({ forwarder, warn }),
       turnFailures: new FrontTurnFailures({ forwarder, warn }),
