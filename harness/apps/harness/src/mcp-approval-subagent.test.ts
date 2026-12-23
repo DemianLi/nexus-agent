@@ -18,13 +18,27 @@ import { MemorySaver } from '@langchain/langgraph';
 import { APPROVAL_POLICY_NEVER, createHostServicesPlugin } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { publicToolName } from '@nexus/plugin-mcp';
+import {
+  emptyConversation,
+  isApprovalPending,
+  reduceConversation,
+  uniformDecisions,
+} from '@nexus/wire';
 import type { Event } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { until, wireHandlerOver, wireClientOver } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  TEST_OWNER_AUTH,
+  until,
+  wireHandlerOver,
+  wireClientOver,
+} from './fixtures.js';
+import { composeAttachSessions } from './session-attach.js';
+import { createWireHandler } from './wire-handler.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -268,4 +282,65 @@ describe('接回前先把日誌寫出去', () => {
     },
     60_000,
   );
+});
+
+describe('serve 的接線：掛了落盤的 thread，接回前先 flush', () => {
+  it('flush 沒回來之前，核准過的工具不會被呼叫', async () => {
+    const crm = await crmRow();
+    const built = await createNexusAgent({
+      model: new ScriptedChatModel({
+        turns: [
+          { content: '登記。', toolCalls: [{ name: RECORD, args: { item: '螺絲' } }] },
+          { content: '收工。' },
+        ],
+      }),
+      checkpointer: new MemorySaver(),
+      plugins: [crm.row],
+    });
+    let held = false;
+    let release = (): void => undefined;
+    let flushing = false;
+    const handler = createWireHandler({
+      auth: TEST_OWNER_AUTH,
+      createAgent: async () => ({
+        agent: built.agent,
+        commands: emptyCommandPoint(),
+        attachSessions: composeAttachSessions(built),
+        attachPersistence: () => ({
+          flush: () => {
+            if (!held) return Promise.resolve();
+            flushing = true;
+            return new Promise<void>((resolve) => (release = resolve));
+          },
+          dispose: () => Promise.resolve(),
+        }),
+        dispose: built.dispose,
+      }),
+    });
+    const client = wireClientOver(handler, 'http://mcp-flush-wire.test');
+    const events = await client.openEvents('flush-wire');
+    let state = emptyConversation();
+    try {
+      await client.runStart('flush-wire', '登記');
+      while (!state.pendings.some(isApprovalPending)) {
+        state = reduceConversation(state, (await events.next()).value!);
+      }
+      const approval = state.pendings.find(isApprovalPending)!;
+      held = true;
+      await client.inputRespond('flush-wire', {
+        namespace: [...approval.namespace],
+        interrupt_id: approval.interruptId,
+        response: uniformDecisions(approval, 'approve'),
+      });
+      await poll(() => flushing);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(crm.calls()).toEqual([]);
+      held = false;
+      release();
+      await poll(() => crm.calls().length === 1);
+    } finally {
+      await events.return?.(undefined);
+      await handler.close();
+    }
+  }, 60_000);
 });
