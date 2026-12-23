@@ -14,7 +14,7 @@ use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::Service;
 use nexus_host::kernel::{
     Applied, Booting, ConfigError, Cx, Health, Inject, Kernel, KernelEvent, Limits, Plugin,
-    PluginError, Provision, Row, Spec, Tree, Version,
+    PluginError, Provision, Row, Spec, Subject, Tree, Version,
 };
 
 use support::{cfg, find, owned, Counter};
@@ -32,6 +32,7 @@ struct Node {
     hang: bool,
     boom: bool,
     version: Option<String>,
+    share: Option<String>,
 }
 
 fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
@@ -48,6 +49,7 @@ fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         hang: f.opt_bool("hang")?.unwrap_or(false),
         boom: f.opt_bool("boom")?.unwrap_or(false),
         version: f.opt_str("version")?.map(str::to_string),
+        share: f.opt_str("share")?.map(str::to_string),
     };
     f.finish()?;
     Ok(Box::new(node))
@@ -74,9 +76,12 @@ impl Plugin for Node {
             return Err("讀到壞值或設定叫它失敗".into());
         }
         if let Some(v) = self.give {
-            match &self.version {
-                Some(version) => cx.provide_versioned(Counter(v), version)?,
-                None => cx.provide(Counter(v))?,
+            match (&self.version, &self.share) {
+                (Some(version), _) => cx.provide_versioned(Counter(v), version)?,
+                (None, Some(share)) => {
+                    cx.provide_shared(Counter(v), &Subject::parse(share).unwrap())?
+                }
+                (None, None) => cx.provide(Counter(v))?,
             }
         }
         if self.relay {
@@ -438,4 +443,54 @@ fn a_changed_consumer_that_cannot_start_on_the_replacement_rejects_the_whole_tre
         commit(&mut k, &mut now, ranged(3, "1.0.0", READ_2)).expect(what);
         assert_eq!(value_seen(2), 3, "{what}");
     }
+}
+
+#[test]
+fn waiting_for_a_replacement_does_not_pick_the_other_of_two_providers() {
+    let shared = |give: i64| {
+        node(
+            "p",
+            Some("counter"),
+            None,
+            &format!(r#"{{"give":{give},"share":"tenant/a"}}"#),
+        )
+    };
+    let team = |tag: i64| {
+        owned(
+            "g",
+            "tenant/a",
+            vec![
+                node("q", Some("counter"), None, r#"{"give":9}"#),
+                consumer(&format!(r#"{{"need":"counter","tag":{tag}}}"#)),
+            ],
+        )
+    };
+    let (mut k, mut now) = booted(&[shared(1), team(1)]);
+    let error = commit(&mut k, &mut now, vec![shared(2), team(2)]).expect_err("兩個提供者不綁");
+    assert!(blames(&error, "c"), "{error}");
+}
+
+#[test]
+fn a_replacement_the_candidate_cannot_bind_does_not_make_it_wait() {
+    let other = |config: &str| {
+        owned(
+            "other",
+            "tenant/b",
+            vec![node("p", Some("counter"), None, config)],
+        )
+    };
+    let team = |tag: i64| {
+        owned(
+            "g",
+            "tenant/a",
+            vec![
+                node("q", Some("counter"), None, r#"{"give":9}"#),
+                consumer(&format!(r#"{{"need":"counter","tag":{tag}}}"#)),
+            ],
+        )
+    };
+    let (mut k, mut now) = booted(&[other(r#"{"give":1}"#), team(1)]);
+    // 新的那一列宣告提供、實際不提供：等它的人永遠等不到。
+    assert_eq!(commit(&mut k, &mut now, vec![other("{}"), team(2)]), Ok(()));
+    assert_eq!(value_seen(2), 9);
 }

@@ -250,12 +250,13 @@ impl Kernel {
     }
 
     /// `id` 這個 fiber 解析名字時看到的實體：名字表指著的（每個主體一個），加上它所屬的提交暫存的。
+    /// 它綁得到的提供者裡有一個在等替代（[`Kernel::awaits_replacement`]）、替代還沒暫存進來時，一個都看不到：
+    /// 只濾掉那一個的話，原本該是多個候選的會變成剛好一個。
     fn providers_of(&self, id: FiberId, name: &str) -> Vec<u64> {
         let mut by_subject: HashMap<Subject, u64> = self
             .store
             .published(name)
             .into_iter()
-            .filter(|uid| !self.awaits_replacement(id, name, *uid))
             .filter_map(|uid| Some((self.store.get(uid)?.subject.clone(), uid)))
             .collect();
         if let (Some(c), Some(commit)) = (self.fiber(id).and_then(|f| f.candidate), &self.commit) {
@@ -268,6 +269,17 @@ impl Kernel {
             }
         }
         let mut uids: Vec<u64> = by_subject.into_values().collect();
+        let waiting = self.fiber(id).is_some_and(|consumer| {
+            uids.iter().any(|uid| {
+                self.awaits_replacement(id, name, *uid)
+                    && self.store.get(*uid).is_some_and(|i| {
+                        super::binding::may_bind(&consumer.subject, &i.subject, i.share.as_ref())
+                    })
+            })
+        });
+        if waiting {
+            return Vec::new();
+        }
         uids.sort_unstable();
         uids
     }

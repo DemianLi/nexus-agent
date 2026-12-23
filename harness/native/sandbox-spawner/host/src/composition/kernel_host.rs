@@ -521,6 +521,8 @@ impl KernelHost {
                     self.cut(pair);
                 }
                 PortEvent::LeafLost => {
+                    // 候選等的葉子不在了；留著的話新葉子的 `tree` 一直回忙碌，也不再起算時限。
+                    self.core.kernel().fail_commit("葉子斷線".to_string());
                     let ids = self.row_fibers();
                     let era = self.link.revoke(self.core.kernel(), &ids).era;
                     say!("葉子斷線，換到世代 {era}，撤掉 {} 列", ids.len());
@@ -748,13 +750,14 @@ impl KernelHost {
     }
 
     fn watch_tree(&mut self, now: Instant) {
-        let Some(mut since) = self.tree_since else {
+        let moved = std::mem::take(&mut self.tree_moved);
+        let Some(since) = self.tree_since.as_mut() else {
             return;
         };
-        if std::mem::take(&mut self.tree_moved) {
-            since = now;
-            self.tree_since = Some(now);
+        if moved {
+            *since = now;
         }
+        let since = *since;
         if self.settled() {
             self.tree_since = None;
             return;

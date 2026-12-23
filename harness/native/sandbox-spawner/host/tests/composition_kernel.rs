@@ -1230,3 +1230,66 @@ fn a_leaf_consumer_is_not_applied_until_the_replacement_reports() {
     let plugins: Vec<&Value> = held.iter().map(|command| &command["plugin"]).collect();
     assert_eq!(plugins, vec!["top"], "消費者要等新的回報");
 }
+
+fn rejoin(rig: &mut Rig) -> Leaf {
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut leaf = Leaf::join(rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    leaf.begin();
+    leaf
+}
+
+fn knot() -> Vec<Value> {
+    vec![
+        linked_row("left", "x", Some(("y", true)), 1),
+        linked_row("right", "y", Some(("x", true)), 1),
+    ]
+}
+
+#[test]
+fn a_new_leaf_can_send_a_tree_right_after_the_old_one_left_mid_commit() {
+    let (mut rig, mut leaf) = started_empty("tree-rejoin-good");
+    let rows = |n| vec![linked_row("top", "x", None, n)];
+    let step = Duration::from_millis(10);
+    let (cut, _, first) = serve_slowly(&rig, &mut leaf, rows(1), step, GUARD);
+    assert_eq!((cut, first), (false, Some(true)), "{}", rig.stderr_text());
+    leaf.send_call(METHOD_TREE, json!({ "host": [], "rows": rows(2) }));
+    assert!(leaf.read_for(GUARD).is_some(), "等不到候選的 apply");
+    drop(leaf);
+    let mut next = rejoin(&mut rig);
+    let (cut, _, second) = serve_slowly(&rig, &mut next, rows(1), step, GUARD);
+    assert_eq!((cut, second), (false, Some(true)), "{}", rig.stderr_text());
+}
+
+#[test]
+fn a_tree_that_never_settles_still_expires_when_a_new_leaf_sends_it_again() {
+    let (mut rig, mut leaf) = started_with_tree_limit("tree-rejoin-knot", 1000);
+    leaf.send_call(METHOD_TREE, json!({ "host": [], "rows": knot() }));
+    assert!(leaf.read_for(GUARD).is_some(), "等不到第一個指令");
+    drop(leaf);
+    let mut next = rejoin(&mut rig);
+    let (cut, commands, result) =
+        serve_slowly(&rig, &mut next, knot(), Duration::from_millis(50), GUARD);
+    assert_eq!((cut, result), (true, None), "{commands:?}");
+    assert!(stuck_line(&rig).contains("卡住"));
+}
+
+#[test]
+fn a_long_chain_outlives_the_tree_limit_while_each_row_is_new() {
+    const LIMIT: Duration = Duration::from_millis(1500);
+    let (rig, mut leaf) = started_with_tree_limit("tree-long-chain", 1500);
+    let services = ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7"];
+    let rows: Vec<Value> = (0..services.len())
+        .map(|i| {
+            let needs = i.checked_sub(1).map(|below| (services[below], false));
+            linked_row(&format!("row{i}"), services[i], needs, 0)
+        })
+        .collect();
+    let started = Instant::now();
+    let (cut, commands, result) =
+        serve_slowly(&rig, &mut leaf, rows, Duration::from_millis(400), GUARD);
+    assert_eq!((cut, result), (false, Some(true)), "{}", rig.stderr_text());
+    assert_eq!(commands.len(), 8, "{commands:?}");
+    assert!(started.elapsed() > LIMIT * 2, "{:?}", started.elapsed());
+}
