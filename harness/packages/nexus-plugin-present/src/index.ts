@@ -75,8 +75,7 @@
  *    結果暫存兩條路由、plugin 用 `backend.mount()` 掛的路由，檢查端看得到、讀端永遠讀不到，於是 `present`
  *    記下一筆沒人下載得了的交付。**退到什麼**：路徑落在這些路由的前綴底下就拒，回話叫模型先 `write_file`
  *    到工作區再交付（{@link presentOffWorkspaceMessage}，沒有 dsh 對應，句型接 `Cannot present <path>: …`）；
- *    唯讀共用區（把手的 `sharedWorkspacePrefix()`）底下的改叫模型 `copy_file`（{@link presentSharedMessage}）：
- *    檔已經在，重寫一份只會轉抄壞內容。
+ *    其中唯讀共用區（把手的 `sharedWorkspacePrefix()`）底下的改叫模型 `copy_file`（{@link presentSharedMessage}）。
  *    不帶 `FS_NOT_FOUND`：檔案是在的，只是不在磁碟那一側，帶那個碼會讓讀它的人以為是「不存在」。
  *    前綴由兩處合併而來，**#1469 起都在 fs 把手的 `offWorkspacePrefixes()` 裡**（fold 填 backend 的同一處併進去）：組裝點明著交的
  *    （折後的 backend 是巢狀的，裡面兩層的前綴在 private 欄位裡讀不到）與 plugin 用 `backend.mount()` 掛的路由。
@@ -187,7 +186,7 @@ export function presentOffWorkspaceMessage(path: string): string {
 }
 
 /**
- * 路徑落在唯讀共用區時回的話。見檔頭偏離 6。
+ * 路徑落在唯讀共用區時回的話。
  * @param path - 模型給的路徑，原樣。
  * @returns 模型看到的那一句。
  */
@@ -357,18 +356,17 @@ export function createPresentDelivery(maxFiles: number, lookups: PresentLookups)
         return refusal(PRESENT_NO_WORKSPACE_MESSAGE);
       }
       const offWorkspace = handle.offWorkspacePrefixes();
-      // 共用區也在上面那份清單裡，所以要先判它。
       const shared = handle.sharedWorkspacePrefix();
       const sharedPrefixes = shared === undefined ? [] : [shared];
       const files: PresentedFile[] = [];
       for (const file of requested) {
         if (file.path.trim().length === 0) return refusal(PRESENT_EMPTY_PATH_MESSAGE);
         const target = virtualPathOf(file.path);
-        if (isUnderAnyPrefix(target, sharedPrefixes)) {
-          return refusal(presentSharedMessage(file.path));
-        }
         if (isUnderAnyPrefix(target, offWorkspace)) {
-          return refusal(presentOffWorkspaceMessage(file.path));
+          const message = isUnderAnyPrefix(target, sharedPrefixes)
+            ? presentSharedMessage
+            : presentOffWorkspaceMessage;
+          return refusal(message(file.path));
         }
         const kind = await inspect(backend, file.path);
         if (kind === 'missing') return refusal(presentNotFoundMessage(file.path), NOT_FOUND);

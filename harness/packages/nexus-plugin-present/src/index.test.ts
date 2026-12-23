@@ -87,7 +87,6 @@ async function mount(
     offWorkspace?: readonly string[];
     /** plugin 用 `backend.mount()` 掛的路由（fold 併進 `offWorkspacePrefixes()`）。 */
     mounts?: readonly string[];
-    /** 這條 thread 的唯讀共用區前綴；跟組裝點一樣，同時併進 `offWorkspacePrefixes()`。 */
     shared?: string;
   } = {},
 ): Promise<Mounted> {
@@ -509,10 +508,10 @@ describe('拒絕', () => {
       const log = mounted.sessions.root;
       const paths = [
         '/shared/a.md',
-        'shared/a.md', // 相對路徑
-        '/x/../shared/a.md', // `..` 夾掉之後落在共用區
-        '/shared', // 前綴本身
-        '/shared/nope.md', // 不存在的也先判前綴
+        'shared/a.md',
+        '/x/../shared/a.md',
+        '/shared',
+        '/shared/nope.md',
       ];
       for (const [index, path] of paths.entries()) {
         const refusal = refusalOf(
