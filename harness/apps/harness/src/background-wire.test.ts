@@ -110,12 +110,16 @@ async function run(
 }
 
 const statusOf = (state: ConversationState, callId: string): string | undefined => {
-  const entry = state.entries.find((candidate) => candidate.id === `tool-${callId}`);
+  const entry = state.entries.find(
+    (candidate) => candidate.kind === 'tool' && candidate.callId === callId,
+  );
   return entry?.kind === 'tool' ? entry.status : undefined;
 };
 
 const toolEntry = (state: ConversationState, callId: string): ToolEntry => {
-  const entry = state.entries.find((candidate) => candidate.id === `tool-${callId}`);
+  const entry = state.entries.find(
+    (candidate) => candidate.kind === 'tool' && candidate.callId === callId,
+  );
   if (entry?.kind !== 'tool') throw new Error(`折出來的對話裡沒有 ${callId} 這顆工具`);
   return entry;
 };

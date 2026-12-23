@@ -1209,7 +1209,9 @@ describe('背景子代理的歸屬（#832）', () => {
     });
 
   const attributionOf = (state: ConversationState, callId: string) => {
-    const entry = state.entries.find((candidate) => candidate.id === `tool-${callId}`);
+    const entry = state.entries.find(
+      (candidate) => candidate.kind === 'tool' && candidate.callId === callId,
+    );
     if (entry?.kind !== 'tool') throw new Error(`沒有 ${callId} 這顆工具`);
     return entry.attribution;
   };
@@ -1800,5 +1802,62 @@ describe('失敗的錯誤碼（#1844）', () => {
     expect(stopped.errorCode).toBeUndefined();
     const uncoded = reduceConversation(emptyConversation(), lifecycle({ event: 'failed' }));
     expect(uncoded.errorCode).toBeUndefined();
+  });
+});
+
+describe('工具編號被重用', () => {
+  const at = (timestamp: number, namespace: readonly string[], data: object): Event => {
+    const sealed = frame('tools', namespace, data);
+    return { ...sealed, params: { ...sealed.params, timestamp } } as Event;
+  };
+  const started = (timestamp: number, namespace: readonly string[] = ['bg-a', 'tools']) =>
+    at(timestamp, namespace, {
+      event: 'tool-started',
+      tool_call_id: 'c',
+      tool_name: 'gate',
+      input: '{}',
+    });
+  const then = (
+    timestamp: number,
+    data: object,
+    namespace: readonly string[] = ['bg-a', 'tools'],
+  ) => at(timestamp, namespace, { tool_call_id: 'c', ...data });
+  const cardsOf = (...frames: Event[]) =>
+    reduceAll(emptyConversation(), frames).entries.flatMap((entry) =>
+      entry.kind === 'tool' ? [entry] : [],
+    );
+
+  it('root 與各個子代理各自一張卡，收尾只收自己那張', () => {
+    const cards = cardsOf(
+      started(1, []),
+      then(2, { event: 'tool-finished', message: '好' }, []),
+      started(3),
+      started(4, ['bg-b', 'tools']),
+      then(5, { event: 'tool-finished', message: '乙好了' }, ['bg-b', 'tools:x']),
+    );
+    expect(cards.map((card) => [card.id, card.status, card.text])).toEqual([
+      ['tool-c', 'done', '好'],
+      ['tool-c@bg-a', 'running', undefined],
+      ['tool-c@bg-b', 'done', '乙好了'],
+    ]);
+  });
+
+  it.each(['done', 'failed'] as const)(
+    '落定（%s）之後又開：startedAt 不換，另記這次開跑',
+    (status) => {
+      const [card] = cardsOf(
+        started(1),
+        then(2, { event: 'tool-finished', failed: status === 'failed', message: '好' }),
+        started(3),
+      );
+      expect(card).toMatchObject({ status: 'running', startedAt: 1, reopenedAt: 3 });
+    },
+  );
+
+  it('還沒落定又收到同一張的 tool-started：不記重開', () => {
+    const running = cardsOf(started(1), started(2));
+    expect(running[0]!.reopenedAt).toBeUndefined();
+    const suspended = cardsOf(started(1), then(2, { event: 'tool-suspended' }), started(3));
+    expect(suspended[0]!.reopenedAt).toBeUndefined();
   });
 });

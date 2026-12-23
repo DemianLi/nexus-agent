@@ -110,6 +110,19 @@ async function open(options: {
             metadata: { concurrencySafe: true },
           }),
         );
+        registry.tools.register(
+          tool(
+            () => {
+              throw new Error('也壞了');
+            },
+            {
+              name: 'crash',
+              description: '一定失敗、可並行。',
+              schema: z.object({}),
+              metadata: { concurrencySafe: true },
+            },
+          ),
+        );
         const asked = {
           type: 'mcp_elicitation',
           server: 's',
@@ -168,7 +181,7 @@ async function open(options: {
           try {
             return await next();
           } finally {
-            if (exec.callId === 'held') await heldResult.wait;
+            if (exec.callId?.startsWith('held')) await heldResult.wait;
           }
         });
         for (const [name, turns] of Object.entries(options.workers ?? {})) {
@@ -842,4 +855,224 @@ describe('開線時補送子代理還開著的工具卡', () => {
     await settled(rig.first, 'held');
     expect(cards(await seeded(rig.pump))).toEqual({});
   }, 20000);
+
+  const shapes = (frames: () => ReturnType<ReturnType<typeof reload>>, callId: string) =>
+    frames().entries.flatMap((entry) =>
+      entry.kind === 'tool' && entry.callId === callId
+        ? [[entry.name, entry.status, entry.attribution.kind]]
+        : [],
+    );
+
+  it.each(['langgraph', 'native'] as const)(
+    '%s：背景子代理的工具跟委派卡同編號：重新整理與開著的頁，委派卡仍完成、面板的 meta 還在',
+    async (loop) => {
+      const rig = await open({
+        loop,
+        background: true,
+        root: [delegation('a', true), { content: '派出去了。' }],
+        workers: {
+          a: [
+            { content: '等。', toolCalls: [{ name: 'gate', id: 'call-a', args: { key: 'w' } }] },
+            { content: '做完了。' },
+          ],
+        },
+      });
+      rig.say();
+      await until(() => rig.entered.includes('w'), 5000);
+      await rig.pump.whenIdle();
+      const screen = reload(rig);
+      const expected = [
+        ['subagent', 'done', 'root'],
+        ['gate', 'running', 'subagent'],
+      ];
+      await until(() => shapes(screen, 'call-a').length === 2, 5000);
+      expect(shapes(screen, 'call-a')).toEqual(expected);
+      expect(screen().entries.find((entry) => entry.id === 'tool-call-a')).toMatchObject({
+        meta: { kind: 'background-subagent' },
+      });
+      expect(shapes(() => reduceAll(emptyConversation(), rig.first), 'call-a')).toEqual(expected);
+      rig.gate('w').open();
+      await until(() => shapes(screen, 'call-a')[1]![1] === 'done', 5000);
+      expect(shapes(screen, 'call-a')[0]).toEqual(expected[0]);
+    },
+    20000,
+  );
+
+  it.each(['langgraph', 'native'] as const)(
+    '%s：前景子代理的工具跟 root 做完的工具同編號：重新整理後 root 那張仍是完成',
+    async (loop) => {
+      const rig = await open({
+        loop,
+        root: [
+          { content: '先做。', toolCalls: [{ name: 'gate', id: 'same', args: { key: 'r' } }] },
+          delegation('a', false),
+          { content: '根收工。' },
+        ],
+        workers: {
+          a: [
+            { content: '等。', toolCalls: [{ name: 'gate', id: 'same', args: { key: 'w' } }] },
+            { content: '做完了。' },
+          ],
+        },
+      });
+      rig.gate('r').open();
+      rig.say();
+      await until(() => rig.entered.includes('w'), 5000);
+      const screen = reload(rig);
+      await until(() => shapes(screen, 'same').length === 2, 5000);
+      expect(shapes(screen, 'same').map(([, status]) => status)).toEqual(['done', 'running']);
+    },
+    20000,
+  );
+
+  it.each(['langgraph', 'native'] as const)(
+    '%s：前景子代理的工具完成之後同一個編號又在跑：補得出來',
+    async (loop) => {
+      const rig = await open({
+        loop,
+        root: [delegation('a', false), { content: '根收工。' }],
+        workers: {
+          a: [
+            { content: '先做。', toolCalls: [{ name: 'gate', id: 'held', args: { key: 'h1' } }] },
+            { content: '再做。', toolCalls: [{ name: 'gate', id: 'held', args: { key: 'h2' } }] },
+            { content: '好。' },
+          ],
+        },
+      });
+      rig.say();
+      await until(() => rig.entered.includes('h1'), 5000);
+      rig.gate('h1').open();
+      await settled(rig.first, 'held');
+      rig.held.open();
+      await until(() => rig.entered.includes('h2'), 5000);
+      expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['held']);
+    },
+    20000,
+  );
+
+  it.each(['langgraph', 'native'] as const)(
+    '%s：前景子代理的工具拋錯後同編號停在提問上、另一個子代理還在跑：卡照補',
+    async (loop) => {
+      const rig = await open({
+        loop,
+        root: [
+          {
+            content: '委派。',
+            toolCalls: [...delegation('a', false).toolCalls!, ...delegation('b', false).toolCalls!],
+          },
+          { content: '根收工。' },
+        ],
+        workers: {
+          a: [
+            { content: '先做。', toolCalls: [{ name: 'boom', id: 'x', args: {} }] },
+            { content: '再做。', toolCalls: [{ name: 'question', id: 'x', args: {} }] },
+          ],
+          b: [{ content: '等。', toolCalls: [gateCall('b1')] }],
+        },
+      });
+      rig.say();
+      const opened = () =>
+        rig.pump.sessions
+          .list()
+          .flatMap((entry) => entry.log.events)
+          .filter((event) => event.type === 'tool/call' && event.data.callId === 'x').length;
+      await until(() => opened() === 2 && rig.entered.includes('b1'), 5000);
+      expect(Object.keys(cards(await seeded(rig.pump))).sort()).toEqual(['b1', 'x']);
+    },
+    20000,
+  );
+
+  it.each(['langgraph', 'native'] as const)(
+    '%s：root 的工具拋錯、同一輪背景子代理用同編號在跑：補得出來',
+    async (loop) => {
+      const rig = await open({
+        loop,
+        background: true,
+        root: [
+          { content: '先做。', toolCalls: [{ name: 'boom', id: 'x', args: {} }] },
+          delegation('b', true),
+          { content: '等。', toolCalls: [gateCall('r')] },
+          { content: '好。' },
+          { content: '收到。' },
+        ],
+        workers: {
+          b: [
+            { content: '等。', toolCalls: [{ name: 'gate', id: 'x', args: { key: 'x' } }] },
+            { content: '好。' },
+          ],
+        },
+      });
+      rig.say();
+      await until(() => rig.entered.includes('x') && rig.entered.includes('r'), 5000);
+      expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['x']);
+    },
+    20000,
+  );
+
+  it('背景同一輪兩張卡都沒有結果：兩張都收成失敗、都不補', async () => {
+    const rig = await open({
+      background: true,
+      root: [delegation('a', true), { content: '派好了。' }],
+      workers: {
+        a: [{ content: '等。', toolCalls: [gateCall('a1'), gateCall('a2')] }, { content: '完。' }],
+      },
+    });
+    rig.say();
+    await started(rig.first, 'a1', 'a2');
+    await until(() => rig.entered.length === 2, 5000);
+    childLog(rig, 'a1').append('turn/end', {});
+    await until(() => ['a1', 'a2'].every((id) => statusOf(rig.first, id).includes('failed')), 5000);
+    expect(cards(await seeded(rig.pump))).toEqual({});
+  }, 20000);
+
+  it('兩個前景子代理停在核准點、按停：兩張都不再補', async () => {
+    const worker = (id: string): readonly ScriptedTurn[] => [
+      { content: '動手。', toolCalls: [{ name: 'danger', id, args: {} }] },
+    ];
+    const rig = await open({
+      root: [
+        {
+          content: '委派。',
+          toolCalls: [...delegation('a', false).toolCalls!, ...delegation('b', false).toolCalls!],
+        },
+        { content: '根收工。' },
+      ],
+      workers: { a: worker('d1'), b: worker('d2') },
+    });
+    rig.say();
+    await until(() => rig.pump.pendings.length === 2, 5000);
+    await rig.pump.whenIdle();
+    expect(Object.keys(cards(await seeded(rig.pump))).sort()).toEqual(['d1', 'd2']);
+    await rig.pump.cancel();
+    await rig.pump.whenIdle();
+    expect(cards(await seeded(rig.pump))).toEqual({});
+  }, 20000);
+
+  it.each([
+    ['langgraph', 'gate', 'done'],
+    ['langgraph', 'crash', 'failed'],
+    ['native', 'gate', 'done'],
+    ['native', 'crash', 'failed'],
+  ] as const)(
+    '%s：兩張卡的收尾（%s）都上線了、結果都還沒到：兩張都不補',
+    async (loop, name, status) => {
+      const call = (id: string) => ({ name, id, args: name === 'gate' ? { key: id } : {} });
+      const rig = await open({
+        loop,
+        root: [delegation('a', false), { content: '根收工。' }],
+        workers: {
+          a: [{ content: '做。', toolCalls: [call('held1'), call('held2')] }, { content: '好。' }],
+        },
+      });
+      rig.gate('held1').open();
+      rig.gate('held2').open();
+      rig.say();
+      await until(
+        () => ['held1', 'held2'].every((id) => statusOf(rig.first, id).includes(status)),
+        5000,
+      );
+      expect(cards(await seeded(rig.pump))).toEqual({});
+    },
+    20000,
+  );
 });

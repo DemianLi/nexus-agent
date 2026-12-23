@@ -51,6 +51,18 @@ describe('pendingAsker', () => {
     });
   });
 
+  it('更早有子代理的卡用了同一個編號：說明仍取 root 的委派卡', () => {
+    const earlier = () => {
+      const event = script.started('c1', 'gate', { description: '別人的' });
+      return {
+        ...event,
+        params: { ...event.params, namespace: ['tools:u0', 'tools'] },
+      } as typeof event;
+    };
+    const state = foldWith(earlier, () => delegated('c1', 'tools:u1', SUB_A));
+    expect(pendingAsker(state, pendingOf(['tools:u1']))?.description).toBe('整理 README');
+  });
+
   it('對不到委派卡（例如重新整理後即時那條線沒有重播）：只說「子代理」，不編名字也不編在做的事', () => {
     const state = foldWith(() => delegated('c1', 'tools:u1', SUB_A));
     expect(pendingAsker(state, pendingOf(['tools:unknown']))).toEqual({ label: '子代理' });

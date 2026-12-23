@@ -6,7 +6,7 @@ import type {
   UplinkResult,
   WireClient,
 } from '@nexus/wire';
-import { emptyConversation, SERVER_CLOSING } from '@nexus/wire';
+import { emptyConversation, reduceAll, SERVER_CLOSING } from '@nexus/wire';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -739,6 +739,103 @@ describe('單獨停止', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(stopButton().textContent).toContain('停止中…');
     await advance(10_000);
+    expect(hint().textContent).toBe(HINT);
+  });
+
+  /** 背景子代理 `bg-1` 的 `w` 那張卡，照真的折疊器走。 */
+  const folded = (...steps: readonly (readonly ['started' | 'finished', number])[]) =>
+    reduceAll(
+      emptyConversation(),
+      steps.map(([kind, timestamp], seq) => ({
+        type: 'event' as const,
+        seq,
+        event_id: `t:${String(seq)}`,
+        method: 'tools' as const,
+        params: {
+          namespace: ['bg-1', 'tools'],
+          timestamp,
+          data:
+            kind === 'started'
+              ? {
+                  event: 'tool-started' as const,
+                  tool_call_id: 'w',
+                  tool_name: 'gate',
+                  input: '{}',
+                }
+              : { event: 'tool-finished' as const, tool_call_id: 'w', message: '好' },
+        },
+      })),
+    ).entries as readonly ToolEntry[];
+
+  it.each([
+    ['同一次更新裡換手', folded(['started', 1], ['finished', 2], ['started', 3]), ''],
+    ['重建過、只剩新的那一次', folded(['started', 3]), ''],
+    ['重建過、仍是同一次', folded(['started', 1]), HINT],
+    ['同一次又收到一顆 tool-started', folded(['started', 1], ['started', 2]), HINT],
+  ])('編號重用，按停之後%s：那一行照那一次呼叫', async (_name, after, text) => {
+    vi.useFakeTimers();
+    const { client } = fakeClient();
+    const view = render(
+      <Harness client={client} status={running} tools={folded(['started', 1])} />,
+    );
+    open();
+    await stopAndWait();
+    expect(hint().textContent).toBe(HINT);
+    view.rerender(<Harness client={client} status={running} tools={after} />);
+    expect(hint().textContent).toBe(text);
+  });
+
+  it('第二次按停記的是當下的卡，不沿用第一次的', async () => {
+    vi.useFakeTimers();
+    const { client } = fakeClient();
+    const view = render(<Harness client={client} status={running} />);
+    open();
+    await stopAndWait();
+    view.rerender(<Harness client={client} status={running} tools={[childTool('w2')]} />);
+    await stopAndWait();
+    expect(hint().textContent).toBe(HINT);
+  });
+
+  it('第二次按停還沒受理：過十秒也不說，不沿用第一次的受理', async () => {
+    vi.useFakeTimers();
+    const { client, releases } = heldInterrupts();
+    render(<Harness client={client} status={running} />);
+    open();
+    await press();
+    await act(async () => releases[0]!(ok));
+    await advance(10_000);
+    await press();
+    await advance(10_000);
+    expect(hint().textContent).toBe('');
+  });
+
+  it('按停時沒有工具、受理前才開始的那顆不算', async () => {
+    vi.useFakeTimers();
+    const { client, releases } = heldInterrupts();
+    const view = render(<Harness client={client} status={running} tools={[]} />);
+    open();
+    await press();
+    view.rerender(<Harness client={client} status={running} />);
+    await act(async () => releases[0]!(ok));
+    await advance(10_000);
+    expect(hint().textContent).toBe('');
+  });
+
+  it('兩張卡、後面那張先收完：那一行還在', async () => {
+    vi.useFakeTimers();
+    const { client } = fakeClient();
+    const view = render(
+      <Harness client={client} status={running} tools={[childTool('w1'), childTool('w2')]} />,
+    );
+    open();
+    await stopAndWait();
+    view.rerender(
+      <Harness
+        client={client}
+        status={running}
+        tools={[childTool('w1'), childTool('w2', 'done')]}
+      />,
+    );
     expect(hint().textContent).toBe(HINT);
   });
 

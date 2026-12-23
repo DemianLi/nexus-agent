@@ -2358,11 +2358,15 @@ export class ThreadPump {
     // 見 `#noteVerdict`。文字就是寫進對話的那一句，模型看到的也是它。
     // 碼跟寫進日誌的那個一樣：畫面比碼判「停在提問時被停止」，不比紅字的結尾。
     for (const call of dangling) {
-      this.#closeCard(call.id, {
-        failed: true,
-        text: started(call) ? TOOL_ABORTED_TEXT : TOOL_ABORTED_BEFORE_DISPATCH_TEXT,
-        code: started(call) ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH,
-      });
+      this.#closeCard(
+        call.id,
+        {
+          failed: true,
+          text: started(call) ? TOOL_ABORTED_TEXT : TOOL_ABORTED_BEFORE_DISPATCH_TEXT,
+          code: started(call) ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH,
+        },
+        [],
+      );
     }
     // 看得到那張核准卡的每一條下行都要知道「不必再問了、這一輪停了」。這一顆是合成的：
     // 沒有 run，就沒有基座發的收尾 frame。
@@ -3964,6 +3968,7 @@ export class ThreadPump {
   #openCard(address: SessionAddress, call: SessionEventMap['tool/call']): void {
     this.#callNames.set(call.callId, call.name);
     if (this.#openCards.has(call.callId)) return;
+    this.#forwardedErrors.delete(call.callId);
     const card: OpenCard = { address, call, timestamp: Date.now() };
     this.#openCards.set(call.callId, card);
     this.#broadcast(this.#seal(cardStarted(card)));
@@ -4003,8 +4008,11 @@ export class ThreadPump {
   }
 
   /** 由 pump 自己收一張卡：合成一顆 `tool-finished`，掛在開卡時那個 namespace 上。 */
-  #closeCard(callId: string, verdict: ToolVerdict): void {
-    const namespace = this.#cardNamespaceOf(callId);
+  #closeCard(
+    callId: string,
+    verdict: ToolVerdict,
+    namespace: readonly string[] = this.#cardNamespaceOf(callId),
+  ): void {
     this.#openCards.delete(callId);
     this.#broadcast(
       this.#seal({
@@ -4060,14 +4068,14 @@ export class ThreadPump {
       ...(error?.code === undefined ? {} : { code: error.code }),
     };
     if (background) {
-      this.#closeCard(callId, verdict);
+      this.#closeCard(callId, verdict, cardNamespace(address));
       return;
     }
     const forwarded = this.#forwardedFinishes.get(callId);
     if (forwarded === undefined) {
       this.#earlyVerdicts.set(callId, verdict);
       if (this.#bodyStarted.has(callId)) this.#openCards.delete(callId);
-      else this.#closeCard(callId, verdict);
+      else this.#closeCard(callId, verdict, cardNamespace(address));
       return;
     }
     this.#openCards.delete(callId);

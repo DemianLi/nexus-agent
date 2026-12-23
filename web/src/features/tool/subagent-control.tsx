@@ -82,7 +82,7 @@ export interface SubagentControl {
   stateOf(runId: string): SubagentRunState;
   /** 這條對話裡人對它說過的話（本地回聲，依序）。 */
   echoesOf(runId: string): readonly string[];
-  /** 主對話裡這個子代理還在執行中的工具卡（`callId`）。 */
+  /** 主對話裡這個子代理還在執行中的那幾次工具呼叫，一次一個鑰匙。 */
   runningToolsOf(runId: string): readonly string[];
   send(runId: string, text: string): Promise<SubagentSendOutcome>;
   /** 回 `undefined` 是受理；失敗回一句話。 */
@@ -240,7 +240,8 @@ type RunningTool = { readonly id: string } & (
 function runningSubagentTools(entries: ConversationState['entries']): RunningTool[] {
   return entries.flatMap<RunningTool>((entry) => {
     if (entry.kind !== 'tool' || entry.status !== 'running') return [];
-    const { callId: id, attribution } = entry;
+    const { attribution } = entry;
+    const id = `${entry.id}:${String(entry.reopenedAt ?? entry.startedAt)}`;
     if (attribution.kind === 'subagent')
       return [{ id, by: 'delegation', delegation: attribution.callId }];
     if (attribution.kind === 'unattributed')

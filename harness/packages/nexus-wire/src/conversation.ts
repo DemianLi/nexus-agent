@@ -377,6 +377,8 @@ export interface ToolEntry {
    * `callTime` 就是那一顆 `tool/call` 的時刻，等核准、等回答的時間算在裡面；這裡取第一顆，意思相同。
    */
   readonly startedAt?: number;
+  /** 落定之後同一個 id 又開跑的時刻；沒重開過就沒有。 */
+  readonly reopenedAt?: number;
   /**
    * 這張卡落定的時刻：最後一顆 `tool-finished`（pump 的更正幀照這一顆換掉，同 {@link ToolEntry.text}）、`tool-error`，或
    * 一輪關掉時還沒有結果、由收尾那顆 `lifecycle` 收成失敗的時刻（同 dsh 替沒結果的卡合成的那則用收尾邊界的時刻）。
@@ -1094,7 +1096,7 @@ function wireTime(timestamp: unknown): number | undefined {
 }
 
 /** 有時刻才帶那一格：沒有時刻不留一個值是 `undefined` 的鍵。 */
-function timeField<K extends 'startedAt' | 'settledAt' | 'approvedAt'>(
+function timeField<K extends 'startedAt' | 'reopenedAt' | 'settledAt' | 'approvedAt'>(
   key: K,
   time: number | undefined,
 ): Partial<Record<K, number>> {
@@ -2221,13 +2223,18 @@ function attributeBackground(
   };
 }
 
+/** 子代理底下的卡 id 帶上 namespace 首段：供應商重用 `tool_call_id` 時，不能認到 root 或別的子代理那一張。 */
+function toolEntryId(namespace: readonly string[], callId: string): string {
+  return namespace.length > 1 ? `tool-${callId}@${String(namespace[0])}` : `tool-${callId}`;
+}
+
 function reduceTool(
   state: ConversationState,
   namespace: readonly string[],
   data: ToolsData,
   time: number | undefined,
 ): ConversationState {
-  const id = `tool-${data.tool_call_id}`;
+  const id = toolEntryId(namespace, data.tool_call_id);
 
   if (data.event === 'tool-started') {
     const name = data.tool_name ?? '(未指名的工具)';
@@ -2260,8 +2267,10 @@ function reduceTool(
         entries: replace(state.entries, id, (existing) => {
           if (existing.kind !== 'tool') return existing;
           const { settledAt: _settled, ...rest } = existing;
+          const reopened = existing.status === 'done' || existing.status === 'failed';
           return {
             ...rest,
+            ...(reopened ? timeField('reopenedAt', time) : {}),
             status: 'running',
             error: undefined,
             errorCode: undefined,
