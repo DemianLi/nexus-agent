@@ -381,7 +381,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     await listenerClosed(url);
     signalPid(composition, 'SIGKILL');
     expect(await started.exited).toBe(1);
-    expect(started.log()).toContain('flush');
+    expect(started.log()).toContain('會話日誌 flush 與 close 都失敗了');
     expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
     expect(await gone(host)).toBe(true);
     expect(existsSync(pairDir!)).toBe(false);
