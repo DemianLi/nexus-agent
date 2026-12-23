@@ -514,6 +514,8 @@ function ConversationView({
     connected: conversation.connected,
     stall: connectionStall(conversation),
     renderEntry: renderSubagentEntry,
+    entries: conversation.state.entries,
+    subagents: conversation.state.subagents,
   });
   // 這條在別處被刪了：重抓列表，側欄的那一列跟著消失，「最近刪除」跟著列表重讀，拒絕文字指的復原入口才在。
   const { refresh: refreshDirectory } = directory;

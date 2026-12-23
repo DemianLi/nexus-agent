@@ -1296,7 +1296,7 @@ describe('換成 SG 之後每一項資訊都還在（#1682 B2）', () => {
     history: () => new Promise(() => {}),
     stateOf: () => 'running',
     echoesOf: () => [],
-    resumedOf: () => false,
+    runningToolsOf: () => [],
     send: () => new Promise(() => {}),
     interrupt: () => new Promise(() => {}),
   };

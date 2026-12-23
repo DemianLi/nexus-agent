@@ -773,6 +773,31 @@ function cardNamespace(address: SessionAddress): readonly string[] {
   return address.kind === 'root' ? [] : [address.runId, 'tools'];
 }
 
+/** 一張從日誌開、還沒收的卡：開線時照它補送（{@link ThreadPump.subscribe}）。 */
+interface OpenCard {
+  readonly address: SessionAddress;
+  readonly call: SessionEventMap['tool/call'];
+  /** 開卡那一刻；補送沿用它，卡上的起始時刻不因重新整理而改。 */
+  readonly timestamp: number;
+}
+
+/** 開卡那顆 `tool-started` 的內容。 */
+function cardStarted({ address, call, timestamp }: OpenCard) {
+  return {
+    method: 'tools' as const,
+    params: {
+      namespace: cardNamespace(address),
+      timestamp,
+      data: {
+        event: 'tool-started' as const,
+        tool_call_id: call.callId,
+        tool_name: call.name,
+        input: call.arguments,
+      },
+    },
+  };
+}
+
 /** 一次輸入在日誌上的那顆頭。**三種各自對應一個 `kind`**，見 `session-log.ts`。 */
 function turnStartOf(input: PumpInput): SessionEventMap['turn/start'] {
   switch (input.kind) {
@@ -1311,7 +1336,7 @@ export class ThreadPump {
    * **活在 thread 上、不是 run 上**，理由同 {@link ThreadPump.#invalidArguments}：被核准閘門中斷的那顆，
    * `tool/call` 在第一個 run 記一次，resume 之後圍堵再進一次、再記一次。第二次不再開卡。
    */
-  readonly #openCards = new Map<string, readonly string[]>();
+  readonly #openCards = new Map<string, OpenCard>();
   /**
    * 這一輪轉發過基座 `tool-started` 的 callId：本體被呼叫到了，它那顆 `tool-finished` 會來。
    * 不在這裡的，落定時由 pump 自己收卡。
@@ -1740,6 +1765,7 @@ export class ThreadPump {
    *   之後的即時 frame 號都比它大。答掉或收回的那一刻就從 `#pending` 拿掉，之後接上的不會再拿到。
    * - 背景子代理現況。
    * - 還沒落盤的 root 回覆，見 {@link CurrentRun.replies}。
+   * - 子代理還開著的工具卡。
    */
   subscribe(
     channels: readonly WireChannel[],
@@ -1803,6 +1829,15 @@ export class ThreadPump {
         if (first !== undefined && accepts(subscriber, first)) {
           for (const frame of frames) seed(this.#seal(frame));
         }
+      }
+      // **子代理還開著的卡也補送**：歷史只折 root 日誌，不補的話重新整理之後卡就不見、收完也不回來。
+      // root 的不補：歷史裡已經有，再送一顆 `tool-started` 會把收掉的卡翻回執行中。基座的 `tool-finished` 已經轉發的
+      // 也不補：線上看它收完了，只差日誌的結果，補出去的卡等不到第二顆收尾。蓋新號，理由同上面那段回覆。
+      for (const [callId, card] of this.#openCards) {
+        if (subscriber.done) break;
+        if (card.address.kind === 'root' || this.#forwardedFinishes.has(callId)) continue;
+        const frame = this.#seal(cardStarted(card));
+        if (accepts(subscriber, frame)) seed(frame);
       }
     } catch (error: unknown) {
       // 補送的某一顆序列化不了：這條線送不出完整的「現在」，收掉它（它會重連），記一行。
@@ -3510,7 +3545,7 @@ export class ThreadPump {
         this.#seal({
           method: 'tools',
           params: {
-            namespace: this.#openCards.get(callId) ?? [],
+            namespace: this.#cardNamespaceOf(callId),
             timestamp: decided.time,
             data: { event: 'tool-approved', tool_call_id: callId },
           },
@@ -3838,6 +3873,15 @@ export class ThreadPump {
     }
     // 一輪收尾（root 的 `turn/end` 或 `turn/failed`，輪的 fold 都算收輪）：合併視窗裡待送的當場全送，下行看到的就是最終值。
     if (rootTurnEnd !== null) this.#projectionOut.flush();
+    // 停在核准點時按停止，前景子代理那幾顆沒有 `tool/result`（收回只寫 root 的），這一輪真的收掉時從表上拿掉，
+    // 不然之後開線會把它們當成還在跑的補出去。還掛著中斷的那次收尾不算：卡在等人。背景子代理不屬於 root 的輪。
+    if (rootTurnEnd !== null && this.#pending.size === 0) {
+      for (const [callId, { address }] of this.#openCards) {
+        if (address.kind === 'subagent' && !isBackgroundAddress(address)) {
+          this.#openCards.delete(callId);
+        }
+      }
+    }
     if (
       event.type === 'assistant/message' &&
       entry.address.kind === 'root' &&
@@ -3922,28 +3966,20 @@ export class ThreadPump {
   #openCard(address: SessionAddress, call: SessionEventMap['tool/call']): void {
     this.#callNames.set(call.callId, call.name);
     if (this.#openCards.has(call.callId)) return;
-    const namespace = cardNamespace(address);
-    this.#openCards.set(call.callId, namespace);
-    this.#broadcast(
-      this.#seal({
-        method: 'tools',
-        params: {
-          namespace,
-          timestamp: Date.now(),
-          data: {
-            event: 'tool-started',
-            tool_call_id: call.callId,
-            tool_name: call.name,
-            input: call.arguments,
-          },
-        },
-      }),
-    );
+    const card: OpenCard = { address, call, timestamp: Date.now() };
+    this.#openCards.set(call.callId, card);
+    this.#broadcast(this.#seal(cardStarted(card)));
+  }
+
+  /** 那張卡掛在哪；沒開過的掛 root。 */
+  #cardNamespaceOf(callId: string): readonly string[] {
+    const card = this.#openCards.get(callId);
+    return card === undefined ? [] : cardNamespace(card.address);
   }
 
   /** 由 pump 自己收一張卡：合成一顆 `tool-finished`，掛在開卡時那個 namespace 上。 */
   #closeCard(callId: string, verdict: ToolVerdict): void {
-    const namespace = this.#openCards.get(callId) ?? [];
+    const namespace = this.#cardNamespaceOf(callId);
     this.#openCards.delete(callId);
     this.#broadcast(
       this.#seal({
