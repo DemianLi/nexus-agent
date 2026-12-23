@@ -8,12 +8,14 @@ pub(super) enum Val {
     Bool(bool),
     Num(f64),
     AsciiComparable(Vec<u8>),
-    Container,
+    /// 物件或陣列在掃描來源裡的位元組範圍，要往下讀再 [`scan`] 這一段。
+    Container(std::ops::Range<usize>),
 }
 
 #[derive(Debug, Default)]
 pub(super) struct Scanned {
     pub object: bool,
+    /// 頂層的成員；頂層是陣列時每個元素一格、鍵是空的。
     pub members: Vec<(Vec<u8>, Val)>,
     pub depth: usize,
 }
@@ -36,16 +38,18 @@ pub(super) fn scan(src: &[u8]) -> Option<Scanned> {
     let mut key: Option<Vec<u8>> = None;
     'value: loop {
         cursor.ws();
-        let member = stack.len() == 1 && out.object;
+        let member = stack.len() == 1;
         let value = match cursor.peek()? {
             open @ (b'{' | b'[') => {
-                cursor.at += 1;
                 if stack.is_empty() {
                     out.object = open == b'{';
                 }
                 if member {
-                    out.members.push((key.take()?, Val::Container));
+                    let name = member_key(out.object, &mut key)?;
+                    out.members
+                        .push((name, Val::Container(cursor.at..cursor.at)));
                 }
+                cursor.at += 1;
                 stack.push(open);
                 out.depth = out.depth.max(stack.len());
                 cursor.ws();
@@ -67,7 +71,8 @@ pub(super) fn scan(src: &[u8]) -> Option<Scanned> {
             _ => Some(Val::Num(cursor.number()?)),
         };
         if let (true, Some(value)) = (member, value) {
-            out.members.push((key.take()?, value));
+            let name = member_key(out.object, &mut key)?;
+            out.members.push((name, value));
         }
         loop {
             cursor.ws();
@@ -78,6 +83,11 @@ pub(super) fn scan(src: &[u8]) -> Option<Scanned> {
             cursor.at += 1;
             if next == close_of(open) {
                 stack.pop();
+                if stack.len() == 1 {
+                    if let Some((_, Val::Container(range))) = out.members.last_mut() {
+                        range.end = cursor.at;
+                    }
+                }
             } else if next == b',' {
                 if open == b'{' {
                     cursor.ws();
@@ -91,6 +101,14 @@ pub(super) fn scan(src: &[u8]) -> Option<Scanned> {
                 return None;
             }
         }
+    }
+}
+
+fn member_key(object: bool, key: &mut Option<Vec<u8>>) -> Option<Vec<u8>> {
+    if object {
+        key.take()
+    } else {
+        Some(Vec::new())
     }
 }
 

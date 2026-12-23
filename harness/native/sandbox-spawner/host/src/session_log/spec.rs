@@ -17,6 +17,14 @@ pub(super) struct Spec {
     pub header_keys: Vec<String>,
     pub approval_policies: Vec<String>,
     pub sandbox_modes: Vec<String>,
+    pub outcome_unknown: CloserResult,
+    pub not_started: CloserResult,
+}
+
+pub(super) struct CloserResult {
+    pub text: String,
+    pub name: String,
+    pub code: String,
 }
 
 pub(super) fn spec() -> &'static Spec {
@@ -32,6 +40,19 @@ pub(super) fn spec() -> &'static Spec {
                 .map(|item| item.as_str().expect("spec 的字串").to_owned())
                 .collect()
         };
+        let closer = |key: &str| {
+            let field = |name: &str| {
+                value["closers"][key][name]
+                    .as_str()
+                    .expect("spec 的補結格")
+                    .to_owned()
+            };
+            CloserResult {
+                text: field("text"),
+                name: field("name"),
+                code: field("code"),
+            }
+        };
         Spec {
             format_version: number("formatVersion") as f64,
             first_generation_format_version: number("firstGenerationFormatVersion") as f64,
@@ -43,6 +64,8 @@ pub(super) fn spec() -> &'static Spec {
             header_keys: strings("headerKeys"),
             approval_policies: strings("approvalPolicies"),
             sandbox_modes: strings("sandboxModes"),
+            outcome_unknown: closer("outcomeUnknown"),
+            not_started: closer("notStarted"),
         }
     })
 }

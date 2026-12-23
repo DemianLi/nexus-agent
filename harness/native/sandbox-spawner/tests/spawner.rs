@@ -1924,13 +1924,16 @@ fn guard_mode_reports_exec_failures_and_bad_usage() {
     assert_eq!(code(&["--guard", "true"]), Some(125));
 }
 
-/// 起 `--flock`，把 `lock` 接成它的 fd 3；`None` 就讓 fd 3 關著。
 fn flock_on(lock: Option<&std::fs::File>) -> std::process::Output {
+    lock_mode("--flock", lock)
+}
+
+fn lock_mode(mode: &str, lock: Option<&std::fs::File>) -> std::process::Output {
     use std::os::fd::AsRawFd;
     use std::os::unix::process::CommandExt;
     let raw = lock.map(AsRawFd::as_raw_fd);
     let mut command = Command::new(SPAWNER);
-    command.arg("--flock").stdin(Stdio::null());
+    command.arg(mode).stdin(Stdio::null());
     // SAFETY：fork 之後只呼叫 async-signal-safe 的 dup2、fcntl、close。
     unsafe {
         command.pre_exec(move || {
@@ -2006,6 +2009,28 @@ fn flock_mode_leaves_the_lock_with_the_caller() {
     assert_eq!(flock_on(Some(&other)).status.code(), Some(0));
     drop(copy);
     std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn funlock_mode_releases_while_the_fd_stays_open() {
+    let path = std::env::temp_dir().join(format!("spawner-funlock-{}", std::process::id()));
+    let held = std::fs::File::create(&path).unwrap();
+    let other = std::fs::File::create(&path).unwrap();
+    assert_eq!(flock_on(Some(&held)).status.code(), Some(0));
+    assert_eq!(flock_on(Some(&other)).status.code(), Some(10));
+    assert_eq!(lock_mode("--funlock", Some(&held)).status.code(), Some(0));
+    assert_eq!(flock_on(Some(&other)).status.code(), Some(0));
+    std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn funlock_mode_reports_errors_as_errno() {
+    let out = lock_mode("--funlock", None);
+    assert_eq!(out.status.code(), Some(11));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        libc::EBADF.to_string()
+    );
 }
 
 #[test]

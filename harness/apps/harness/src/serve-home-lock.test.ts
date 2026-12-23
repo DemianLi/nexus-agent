@@ -1,8 +1,7 @@
 /**
  * 同一個 home 只能起一個 serve：量的是產品路徑
  * （`runServe` 加真的 wire client），鎖本身是真的 kernel flock（拿鎖的是系統 perl，`test-flock.fixture.ts`）——同一個行程對同一個鎖檔開兩次，
- * flock 一樣互斥（以 open file description 為單位），兩台 `runServe` 就是兩個行程的縮影。只有「這個平台拿不到」與
- * `EACCES` 兩條路換了拿鎖的那一下（`RunServeOptions.homeLock`）：perl 走不到它們。
+ * flock 一樣互斥（以 open file description 為單位），兩台 `runServe` 就是兩個行程的縮影。
  * 行程死了 kernel 放鎖要真的有另一個行程，在 `kernel-file-lock.integration.test.ts` 與 `verify-packed-install` 的步驟 4。
  */
 
@@ -24,12 +23,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { HOME_LOCK_FILE_NAME, HomeInUseError } from './home-lock.js';
+import { spawnerFlock } from './kernel-file-lock.js';
+import type { TryLock } from './kernel-file-lock.js';
 import { changePlugin } from './plugin-change.js';
 import { PLUGIN_JOURNAL_FILE_NAME } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { findSession, sessionEvents } from './session-files.fixture.js';
+import { failFirstUnlock, perlFlock } from './test-flock.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { THREAD_ORGANIZATION_FILE } from './thread-organization.js';
 import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
@@ -51,7 +53,7 @@ function newHome(): { readonly dir: string; readonly env: NodeJS.ProcessEnv } {
 
 async function start(
   env: NodeJS.ProcessEnv,
-  extra: { readonly lines?: string[]; readonly homeLock?: (fd: number) => Promise<void> } = {},
+  extra: { readonly lines?: string[]; readonly homeLock?: TryLock } = {},
 ): Promise<RunningServe> {
   const server = await runServe({
     argv: ['--port', '0'],
@@ -302,8 +304,38 @@ describe('一次性的 CLI 與 plugin-change 不被 serve 的鎖擋', () => {
   );
 });
 
+describe('收尾時放鎖失敗', () => {
+  it(
+    'close 把放鎖的錯拋出來，同一個 home 之後起得來',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { env } = newHome();
+      const server = await start(env, { homeLock: failFirstUnlock(perlFlock(spawnerFlock)) });
+      await expect(server.close()).rejects.toThrow('unlock boom');
+      await start(env);
+    },
+  );
+
+  it(
+    '起不來時放鎖又失敗：拋起動的錯，日誌看得到放鎖的錯',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const taken = await start(newHome().env);
+      const lines: string[] = [];
+      const attempt = runServe({
+        argv: ['--port', new URL(taken.url).port],
+        log: (line) => lines.push(line),
+        env: newHome().env,
+        homeLock: failFirstUnlock(perlFlock(spawnerFlock)),
+      });
+      await expect(attempt).rejects.toThrow('EADDRINUSE');
+      expect(lines.join('\n')).toContain('unlock boom');
+    },
+  );
+});
+
 describe('平台拿不到 flock 與其他錯誤分得開', () => {
-  const failing = (code: string) => async (): Promise<void> => {
+  const failing = (code: string) => async (): Promise<never> => {
     throw Object.assign(new Error(`boom ${code}`), { code });
   };
 
@@ -313,13 +345,14 @@ describe('平台拿不到 flock 與其他錯誤分得開', () => {
     async () => {
       const { env } = newHome();
       const lines: string[] = [];
-      await start(env, { lines, homeLock: failing('ERR_FLOCK_UNAVAILABLE') });
+      const first = await start(env, { lines, homeLock: failing('ERR_FLOCK_UNAVAILABLE') });
       const notice = lines.filter((line) => line.includes('[home 鎖]'));
       expect(notice).toHaveLength(1);
       expect(notice[0]).toContain('不擋第二個 serve');
       expect(notice[0]).toContain('boom ERR_FLOCK_UNAVAILABLE');
 
       await start(env, { homeLock: failing('ERR_FLOCK_UNAVAILABLE') });
+      await expect(first.close()).resolves.toBeUndefined();
     },
   );
 
