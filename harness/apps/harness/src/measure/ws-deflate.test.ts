@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import type * as FsPromises from 'node:fs/promises';
+import { describe, expect, it, vi } from 'vitest';
 import {
   hostCpu,
   parseProcStatCpu,
@@ -7,6 +8,17 @@ import {
   parseProcStatusRss,
   serveUsage,
 } from './ws-deflate.js';
+
+/** 放進來的路徑讀到固定內容，其餘照讀真的檔。 */
+const fixedFiles = vi.hoisted(() => new Map<string, string>());
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof FsPromises>();
+  return {
+    ...actual,
+    readFile: async (path: string, encoding: BufferEncoding) =>
+      fixedFiles.get(path) ?? actual.readFile(path, encoding),
+  };
+});
 
 const STATUS = [
   'Name:\tnode',
@@ -47,6 +59,25 @@ describe('ws-deflate 的 /proc 解析', () => {
   it('整機忙碌秒只加第一行的 user nice system irq softirq steal', () => {
     expect(parseProcStatHostBusy(HOST_STAT, 100)).toBe(16.17);
     expect(parseProcStatHostBusy(HOST_STAT, 250)).toBe(6.468);
+  });
+});
+
+describe('serveUsage 在 Linux 上讀 /proc', () => {
+  it('RSS 與 CPU 秒照 status、stat 的內容算', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
+    fixedFiles.set('/proc/4242/status', STATUS);
+    fixedFiles.set('/proc/4242/stat', PID_STAT);
+    try {
+      // `getconf CLK_TCK` 是真的跑，Linux 與 macOS 都回 100。
+      await expect(serveUsage({ pid: 4242 } as ChildProcess)).resolves.toEqual({
+        memoryBytes: 750_256_128,
+        cpuSeconds: 18.01,
+      });
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+      fixedFiles.clear();
+    }
   });
 });
 
