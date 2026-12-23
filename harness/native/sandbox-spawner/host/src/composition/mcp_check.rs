@@ -359,4 +359,51 @@ mod tests {
         assert!(!write(&mut check, "c0", 1));
         assert!(write(&mut check, "c1", 1));
     }
+
+    #[test]
+    fn approving_the_same_id_again_takes_no_more_room() {
+        let mut check = Check::default();
+        approve(&mut check, 0);
+        for n in 0..MAX_PENDING * 2 {
+            check.approved(if n % 2 == 0 { "dup-a" } else { "dup-b" });
+        }
+        assert!(write(&mut check, "c0", 1));
+    }
+
+    #[test]
+    fn a_receipt_takes_the_asked_line_of_its_own_id() {
+        let mut check = Check::default();
+        check.record(asked("first", "c1").as_bytes());
+        check.record(asked("second", "c2").as_bytes());
+        check.approved("second");
+        assert!(!write(&mut check, "c1", 1));
+        assert!(write(&mut check, "c2", 1));
+    }
+
+    #[test]
+    fn only_an_asked_line_counts_as_asked() {
+        let mut check = Check::default();
+        for kind in ["approval/decided", "tool/call", "approval/asked2"] {
+            check.record(asked("i0", "c0").replace("approval/asked", kind).as_bytes());
+        }
+        check.approved("i0");
+        assert!(!write(&mut check, "c0", 1));
+    }
+
+    #[test]
+    fn only_the_top_level_arguments_are_bound() {
+        let mut check = Check::default();
+        approve(&mut check, 0);
+        let mut call = |item: u32, meta: u32| {
+            let params = format!(
+                "{{\"name\":\"write\",\"arguments\":{{\"item\":{item}}},\"_meta\":{{\"arguments\":{meta}}}}}"
+            );
+            check
+                .admit(&Approvals::new(), "docs", "tools/call", &params, Some("c0"))
+                .is_ok()
+        };
+        assert!(call(1, 1));
+        assert!(call(1, 2), "頂層以外的 arguments 不在綁定裡");
+        assert!(!call(2, 2), "頂層換了就是換了");
+    }
 }

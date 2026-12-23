@@ -983,11 +983,18 @@ fn an_asked_line_that_disagrees_after_use_voids_the_approval_for_good() {
 }
 
 #[test]
-fn a_method_it_does_not_know_is_not_forwarded() {
-    let mut g = guarded("ck-method");
-    let id = g.send(Some("c1"), "tools/call ", &write_params());
-    let (_, outcome) = g.world.leaf_result(id);
-    assert_eq!(outcome.expect_err("要被拒").code, ErrorCode::ServiceError);
+fn a_method_it_does_not_know_is_not_forwarded_even_for_an_allowed_server() {
+    // 整台放行的 server：拿掉方法那一道判斷的話，這裡沒有別的檢查接得住。
+    let mut g = guarded_on("ck-method", "free", Some(APPROVAL));
+    for method in ["tools/call ", "tools/calls", "prompts/get", ""] {
+        let id = g.send(Some("c1"), method, &write_params());
+        let (_, outcome) = g.world.leaf_result(id);
+        assert_eq!(
+            outcome.expect_err("要被拒").code,
+            ErrorCode::ServiceError,
+            "{method:?}"
+        );
+    }
 }
 
 #[test]
