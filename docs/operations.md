@@ -3205,6 +3205,10 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   （背後沒有人）、**CLI 叫到也一律回絕**（一次性與 REPL 都沒有核准管道），都是 `APPROVAL_POLICY_NEVER`；前景子代理問主對話的人。
   所以要在 CLI 或背景子代理裡用的工具，得列進 `exempt` 或整台 `default: allow`。核准卡的理由寫伺服器名與工具名，進日誌的
   `approval/asked`，web 的面板今天還不畫它（[#1628](https://github.com/DemianLi/nexus-agent/issues/1628)）。
+  `per-thread` 加組合模式、有會話日誌時，組合行程在代發前自己再查一次（[#4261](https://github.com/DemianLi/nexus-agent/issues/4261)，
+  [host-mcp.md](host-mcp.md)〈核准檢查〉）。它照 serve **啟動時**的 `approval` 判：執行期改了要重啟才生效。放寬（`ask` 改 `allow`）
+  而沒重啟時，新對話不問就送的呼叫會被拒，訊息講明要重啟；收緊（`allow` 改 `ask`）而沒重啟時，對話照新設定問人，但組合行程擋不住
+  不問就送的呼叫。
   三支資源工具（`list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource`）不經這個閘門，`approval` 管不到讀資源。
   **這是行為改變**：升上來之前插了 MCP 列的部署方，見升級指南
   [`mcp-tools-need-approval`](upgrade-guide/v0.5.19/mcp-tools-need-approval/guide.md)。寫法細節見

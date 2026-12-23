@@ -3308,6 +3308,104 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       180_000,
     );
 
+    it.skipIf(COMPOSITION === undefined).each(['langgraph', 'native'])(
+      '開關開、%s：人核准之後照常完成——免問、同一批兩顆核准、反問接回、前景子代理（#4261）',
+      async (loop) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const callLog = join(temps.tempDir('nexus-mcp-checked-'), 'calls.log');
+        const record = (item: string) => ({ name: 'mcp__crm__record_order', args: { item } });
+        const crm = {
+          serverName: 'crm',
+          approval: { exempt: ['orders.search'] },
+          connection: {
+            transport: 'stdio',
+            command: process.execPath,
+            args: [
+              '--import',
+              TSX,
+              fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url)),
+            ],
+            env: { FIXTURE_CALL_LOG: callLog },
+          },
+        };
+        const running = await start(
+          [
+            {
+              content: '',
+              toolCalls: [
+                // 公開名帶指紋：原名有句點。
+                { name: 'mcp__crm__orders_search_9953ebbe2aa5', args: { query: '查' } },
+                record('一'),
+                record('二'),
+              ],
+            },
+            { content: '', toolCalls: [{ name: 'mcp__notes__ask_form', args: {} }] },
+            {
+              content: '',
+              toolCalls: [
+                { name: 'task', args: { description: '登記', subagent_type: 'general-purpose' } },
+              ],
+            },
+            { content: '', toolCalls: [record('子')] },
+            { content: '子代理收工' },
+            { content: '收工' },
+          ],
+          `${notesRow(fixture.url, { default: 'ask' })}- insert:
+    - id: mcp-crm
+      name: '@nexus/plugin-mcp'
+      config: ${JSON.stringify(crm)}
+`,
+          undefined,
+          [],
+          { composition: true, serveArgs: ['--agent-loop', loop] },
+        );
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const client = await clientOf(await running.loginUrl(1));
+        const thread = 'thread-checked';
+        const run = await drive(client, thread, '動手');
+        // 反問沿用那次呼叫的中斷 `id`，所以要連種類一起認。
+        const answered = new Set<string>();
+        const keyOf = (each: { kind: string; interruptId: string }) =>
+          `${each.kind} ${each.interruptId}`;
+        for (;;) {
+          await run.until(
+            (now) => finished(now) || now.pendings.some((each) => !answered.has(keyOf(each))),
+          );
+          const pending = run.session.state.pendings.find((each) => !answered.has(keyOf(each)));
+          if (pending === undefined) break;
+          answered.add(keyOf(pending));
+          const response = isApprovalPending(pending)
+            ? uniformDecisions(pending, 'approve')
+            : answerResponse([
+                { id: 'profile/name', selected: [], custom: '阿明' },
+                { id: 'profile/color', selected: ['藍'] },
+                { id: 'profile/age', selected: [], custom: '7' },
+                { id: 'profile/vip', selected: ['是'] },
+              ]);
+          expect(
+            await client.inputRespond(thread, {
+              namespace: [...pending.namespace],
+              interrupt_id: pending.interruptId,
+              response,
+            }),
+          ).not.toHaveProperty('error');
+        }
+        await run.close();
+        expect(running.log()).not.toContain('拒絕 mcp_call');
+        expect(toolText(run.session.state)).toContain('profile=accept');
+        expect(readFileSync(callLog, 'utf8').split('\n').filter(Boolean).sort()).toEqual([
+          'orders.search',
+          'record_order',
+          'record_order',
+          'record_order',
+        ]);
+      },
+      180_000,
+    );
+
     it.each(MODES)(
       '%s：server 反問（elicitation）出成問答卡，答了之後 server 收到 accept 與答案',
       async (_label, composition) => {

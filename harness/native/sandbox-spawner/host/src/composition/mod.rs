@@ -10,7 +10,7 @@
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
 //! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
 //! 沒給就沒有內核。`--host-socket` 選填：給了就連宿主（[`host_link`]），宿主不在只記一行、退避重連。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（`log_port.rs`），葉子只能寫在它底下。
-//! `--mcp-approval` 選填：每台 MCP server 的核准設定檔（[`mcp_approval`]），起動時讀一次，目前只收下。
+//! `--mcp-approval` 選填：每台 MCP server 的核准設定檔（[`mcp_approval`]），起動時讀一次；加上 `--session-log-root` 時 `mcp_call` 先查核准（[`mcp_check`]）。
 //! 橋上一直收核准的兩個 method（`approval_port.rs`）。`--approval-ledger`（不收值）加上 `--session-log-root` 時，
 //! 另外拿日誌裡的核准事件對判過的紀錄；監督行程只在葉子的判斷走橋時帶它。
 //!
