@@ -3309,6 +3309,56 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
     );
 
     it.skipIf(COMPOSITION === undefined).each(['langgraph', 'native'])(
+      '開關開、%s：會話日誌那一列停用，人核准一次，server 收到一次（#4261）',
+      async (loop) => {
+        const callLog = join(temps.tempDir('nexus-mcp-nolog-'), 'calls.log');
+        const crm = {
+          serverName: 'crm',
+          connection: {
+            transport: 'stdio',
+            command: process.execPath,
+            args: [
+              '--import',
+              TSX,
+              fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url)),
+            ],
+            env: { FIXTURE_CALL_LOG: callLog },
+          },
+        };
+        const running = await start(
+          [
+            { content: '', toolCalls: [{ name: 'mcp__crm__record_order', args: { item: '一' } }] },
+            { content: '收工' },
+          ],
+          `- insert:
+    - id: mcp-crm
+      name: '@nexus/plugin-mcp'
+      config: ${JSON.stringify(crm)}
+- id: session-persistence
+  disabled: true
+`,
+          undefined,
+          [],
+          { composition: true, serveArgs: ['--agent-loop', loop] },
+        );
+        const client = await clientOf(await running.loginUrl(1));
+        const run = await drive(client, 'thread-nolog', '動手');
+        await run.until((now) => now.pendings.some(isApprovalPending));
+        const pending = run.session.state.pendings.find(isApprovalPending)!;
+        await client.inputRespond('thread-nolog', {
+          namespace: [...pending.namespace],
+          interrupt_id: pending.interruptId,
+          response: uniformDecisions(pending, 'approve'),
+        });
+        await run.until(finished);
+        await run.close();
+        expect(readFileSync(callLog, 'utf8').split('\n').filter(Boolean)).toHaveLength(1);
+        expect(running.log()).not.toContain('拒絕 mcp_call');
+      },
+      120_000,
+    );
+
+    it.skipIf(COMPOSITION === undefined).each(['langgraph', 'native'])(
       '開關開、%s：人核准之後照常完成——免問、同一批兩顆核准、反問接回、前景子代理（#4261）',
       async (loop) => {
         const fixture = await startModernHttp();

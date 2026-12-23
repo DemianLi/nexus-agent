@@ -2688,7 +2688,7 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `embed-identities.json` | 嵌入方的身分對應表（對方帳號 → nexus 使用者） | **管理者寫**；`embed-login` 列了嵌入方就要有，serve 不建 |
 | `plugin-snapshot.json` | 已儲存與執行中的清單對照 | 每次啟動重寫，還原時不必在意 |
 | `host-plugins.json` | 宿主的插件清單（主機級，見〈宿主 `nexus-host`〉） | **harness 產生，不手改**；`per-thread` 啟動時照環境整份重寫；宿主重起才讀到 |
-| `mcp-approval-<雜湊>.json` | 組合行程讀的每台 MCP 核准設定 | **harness 產生，不手改**；`per-thread` 加組合模式、啟動器解得出會話日誌根時才有；設定不同就是另一個檔、舊的不自動清；還原時不必在意 |
+| `mcp-approval-<雜湊>.json` | 組合行程讀的每台 MCP 核准設定 | **harness 產生，不手改**；`per-thread` 加組合模式、啟動器解得出會話日誌根且 `session-persistence` 掛著時才有；設定不同就是另一個檔、舊的不自動清；還原時不必在意 |
 | `serve.lock` | 「一個 home 一個 serve」的鎖檔 | 備份可以帶，還原時不必 |
 
 備份檔裡有秘密。要用跟 home 一樣的權限保管（擁有者是跑 serve 的那個使用者、`0600`），不要放進別人讀得到的地方。

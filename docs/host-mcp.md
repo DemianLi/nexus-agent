@@ -87,7 +87,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 
 ### 核准檢查
 
-組合行程同時帶 `--session-log-root` 與 `--mcp-approval`（啟動器在 `per-thread` 加組合模式、解得出會話日誌根時給，不看 `--agent-loop`）時，`mcp_call` 轉給宿主之前先查（`composition/mcp_check.rs`）。沒開會話日誌、macOS 原生 serve、CLI、單行程都**不查**。
+組合行程同時帶 `--session-log-root` 與 `--mcp-approval`（啟動器在 `per-thread` 加組合模式、解得出會話日誌根，而且啟動時 `session-persistence` 那一列真的掛著（啟用且設定合格）才給 `--mcp-approval`，不看 `--agent-loop`）時，`mcp_call` 轉給宿主之前先查（`composition/mcp_check.rs`）。沒開會話日誌（含那一列停用或設定不合）、macOS 原生 serve、CLI、單行程都**不查**。執行中關掉日誌而沒重啟，新起的對話不寫日誌，要問的呼叫會被拒，重啟就好；啟動時沒掛、執行中才打開的，重啟後才開始查。
 
 - 放行、不用核准：那台 server `default: allow`、工具原名在 `exempt`、`resources/list`、`resources/templates/list`、`resources/read`。其他方法一律拒。
 - 其餘的 `tools/call` 要有一顆核准：監督行程交來的回條（人按了允許的中斷 `id`），加上葉子寫進會話日誌、同一個 `id` 的 `approval/asked`，而且工具名（公開名，換算規則兩邊共用 `mcp-tool-name-vectors.json`）與 `callId` 都跟這次呼叫相同。回條與 asked 誰先到都可以。組合行程不看葉子交的閘門規則，也不看 `approval_judge` 的結果。
