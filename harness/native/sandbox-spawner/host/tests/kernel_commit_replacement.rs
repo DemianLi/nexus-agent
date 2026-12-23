@@ -1,0 +1,395 @@
+//! 提交換掉提供者時，同一次的候選綁哪一份（`Kernel::awaits_replacement`，#4405）。
+//! 提供者的 `apply` 回 `Pending`、下一次 `poll` 才提供，跟葉子列一樣非同步。
+
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use nexus_host::json::Value;
+use nexus_host::kernel::config::Fields;
+use nexus_host::kernel::Service;
+use nexus_host::kernel::{
+    Applied, Booting, ConfigError, Cx, Health, Inject, Kernel, KernelEvent, Limits, Plugin,
+    PluginError, Provision, Row, Spec, Tree, Version,
+};
+
+use support::{cfg, find, owned, Counter};
+
+struct Relayed(i64);
+impl Service for Relayed {
+    const NAME: &'static str = "relayed";
+}
+
+/// `give`：`poll` 時提供 [`Counter`]。`need`：讀哪一個服務，讀到負數就掛失敗。`relay`：改成把讀到的值轉成 [`Relayed`]，不判正負。
+struct Node {
+    tag: i64,
+    give: Option<i64>,
+    relay: bool,
+    need: Option<&'static str>,
+    hang: bool,
+    boom: bool,
+}
+
+fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
+    let mut f = Fields::new(value)?;
+    let node = Node {
+        tag: f.opt_int("tag")?.unwrap_or(0),
+        give: f.opt_int("give")?,
+        relay: f.opt_bool("relay")?.unwrap_or(false),
+        need: match f.opt_str("need")? {
+            Some("counter") => Some(Counter::NAME),
+            Some("relayed") => Some(Relayed::NAME),
+            _ => None,
+        },
+        hang: f.opt_bool("hang")?.unwrap_or(false),
+        boom: f.opt_bool("boom")?.unwrap_or(false),
+    };
+    f.finish()?;
+    Ok(Box::new(node))
+}
+
+impl Plugin for Node {
+    fn apply(&mut self, _cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
+        Ok(Applied::Pending)
+    }
+
+    fn poll(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
+        if self.hang {
+            return Ok(Applied::Pending);
+        }
+        let seen = match self.need {
+            Some(Counter::NAME) => cx.service::<Counter>().ok().map(|c| c.0),
+            Some(Relayed::NAME) => cx.service::<Relayed>().ok().map(|c| c.0),
+            _ => None,
+        };
+        if let Some(v) = seen {
+            SEEN.with(|s| s.borrow_mut().insert(self.tag, v));
+        }
+        if self.boom || (!self.relay && seen.is_some_and(|v| v < 0)) {
+            return Err("讀到壞值或設定叫它失敗".into());
+        }
+        if let Some(v) = self.give {
+            cx.provide(Counter(v))?;
+        }
+        if self.relay {
+            cx.provide(Relayed(seen.unwrap_or(0)))?;
+        }
+        Ok(Applied::Done)
+    }
+}
+
+/// `name` 列：宣告依賴 `needs`（名字與是否可選），manifest 宣告提供 `provides`。
+fn node(
+    name: &'static str,
+    provides: Option<&'static str>,
+    needs: Option<(&'static str, bool)>,
+    config: &str,
+) -> Row {
+    let inject: Vec<Inject> = needs
+        .into_iter()
+        .map(|(service, optional)| {
+            let mut inject = Inject::new(service);
+            inject.optional = optional;
+            inject
+        })
+        .collect();
+    let spec = Spec {
+        inject: Cow::Owned(inject),
+        provides: Cow::Owned(
+            provides
+                .into_iter()
+                .map(|name| Provision {
+                    name,
+                    version: Version {
+                        major: 1,
+                        minor: 0,
+                        patch: 0,
+                    },
+                })
+                .collect(),
+        ),
+        ..Spec::fixed(name, &[], false, build)
+    };
+    Row::Plugin {
+        spec: std::sync::Arc::new(spec),
+        config: cfg(config),
+        disabled: false,
+    }
+}
+
+fn provider(give: i64) -> Row {
+    node("p", Some("counter"), None, &format!(r#"{{"give":{give}}}"#))
+}
+
+fn consumer(config: &str) -> Row {
+    node("c", None, Some(("counter", false)), config)
+}
+
+const READ: &str = r#"{"need":"counter","tag":1}"#;
+const READ_2: &str = r#"{"need":"counter","tag":2}"#;
+
+/// 推進到穩定；`apply` 永不回的列靠把時間推過時限收掉。
+fn settle(k: &mut Kernel, now: &mut Instant) {
+    for round in 0..50 {
+        k.run(*now);
+        if k.is_settled() {
+            return;
+        }
+        if round >= 10 {
+            *now += Limits::default().apply + Duration::from_millis(1);
+        }
+    }
+    panic!("50 次 run 之內沒有穩定");
+}
+
+fn booted(rows: &[Row]) -> (Booting, Instant) {
+    let mut now = Instant::now();
+    let mut k = Booting::new(Limits::default(), now);
+    k.set_log(|_| {});
+    k.load(k.root(), rows).unwrap();
+    settle(&mut k, &mut now);
+    k.drain_events();
+    (k, now)
+}
+
+/// 提交並推進到穩定；失敗回原因。
+fn commit(k: &mut Kernel, now: &mut Instant, rows: Vec<Row>) -> Result<(), String> {
+    k.commit(&Tree::new(rows)).expect("這棵樹應該被接受");
+    settle(k, now);
+    k.drain_events()
+        .into_iter()
+        .find_map(|e| match e {
+            KernelEvent::Committed { .. } => Some(Ok(())),
+            KernelEvent::CommitFailed { error, .. } => Some(Err(error)),
+            _ => None,
+        })
+        .expect("提交要有結果")
+}
+
+fn health(k: &Kernel, name: &str) -> Health {
+    let id = find(k, name);
+    let row = k.report().into_iter().find(|r| r.id == id);
+    row.expect("樹上有這一列").health
+}
+
+thread_local! {
+    static SEEN: RefCell<HashMap<i64, i64>> = RefCell::default();
+}
+
+/// 設定裡帶 `tag` 的列最後一次 `apply` 讀到的值。
+fn value_seen(tag: i64) -> i64 {
+    SEEN.with(|s| *s.borrow().get(&tag).expect("這一列讀過值"))
+}
+
+#[test]
+fn a_candidate_waits_for_the_replacement_of_its_provider() {
+    let rows = |give| {
+        vec![
+            provider(give),
+            consumer(READ),
+            node("d", None, Some(("counter", false)), READ_2),
+        ]
+    };
+    let (mut k, mut now) = booted(&rows(1));
+    commit(&mut k, &mut now, rows(-1)).unwrap();
+    assert!(matches!(health(&k, "c"), Health::Failed(_)));
+    commit(&mut k, &mut now, rows(2)).expect("改回好設定");
+    for name in ["c", "d"] {
+        assert_eq!(health(&k, name), Health::Active, "{name}");
+    }
+    for tag in [1, 2] {
+        assert_eq!(value_seen(tag), 2, "{tag}");
+    }
+    commit(&mut k, &mut now, rows(-1)).unwrap();
+    commit(&mut k, &mut now, rows(3)).expect("再改壞再改回");
+    assert_eq!(value_seen(1), 3);
+}
+
+#[test]
+fn a_replacement_under_another_name_is_waited_for() {
+    let (mut k, mut now) = booted(&[provider(1), consumer(READ)]);
+    commit(&mut k, &mut now, vec![provider(-1), consumer(READ)]).unwrap();
+    let swapped = vec![
+        node("q", Some("counter"), None, r#"{"give":2}"#),
+        consumer(READ),
+    ];
+    commit(&mut k, &mut now, swapped).expect("改回時換了列名");
+    assert_eq!(value_seen(1), 2);
+}
+
+#[test]
+fn an_optional_dependency_is_reloaded_with_the_replacement() {
+    let optional = |config| node("c", None, Some(("counter", true)), config);
+    let (mut k, mut now) = booted(&[provider(1), optional(READ)]);
+    commit(&mut k, &mut now, vec![provider(-1), optional(READ)]).unwrap();
+    commit(&mut k, &mut now, vec![provider(2), optional(READ)]).expect("改回好設定");
+    assert_eq!(health(&k, "c"), Health::Active);
+    assert_eq!(value_seen(1), 2);
+}
+
+#[test]
+fn a_chain_of_changed_rows_waits_link_by_link() {
+    // 改回時三列的設定都換過（`tag`），中間那一列也是候選。改壞那一次只改提供者。
+    let rows = |give, round: i64| {
+        vec![
+            provider(give),
+            node(
+                "m",
+                Some("relayed"),
+                Some(("counter", false)),
+                &format!(r#"{{"need":"counter","relay":true,"tag":{}}}"#, 10 + round),
+            ),
+            node(
+                "e",
+                None,
+                Some(("relayed", false)),
+                &format!(r#"{{"need":"relayed","tag":{}}}"#, 20 + round),
+            ),
+        ]
+    };
+    let (mut k, mut now) = booted(&rows(1, 0));
+    commit(&mut k, &mut now, rows(-1, 0)).unwrap();
+    commit(&mut k, &mut now, rows(2, 2)).expect("三列都有變");
+    assert_eq!(health(&k, "e"), Health::Active);
+    assert_eq!(value_seen(22), 2);
+}
+
+/// 記錄現況，不是想要的樣子：中間那一列沒變、仍綁舊提供者，它下游的候選讀到舊值（#4406）。
+#[test]
+fn a_dependency_one_row_removed_still_fails_the_commit() {
+    let rows = |give| {
+        vec![
+            provider(give),
+            node(
+                "m",
+                Some("relayed"),
+                Some(("counter", false)),
+                r#"{"need":"counter","relay":true}"#,
+            ),
+            node("e", None, Some(("relayed", false)), r#"{"need":"relayed"}"#),
+        ]
+    };
+    let (mut k, mut now) = booted(&rows(1));
+    commit(&mut k, &mut now, rows(-1)).unwrap();
+    let error = commit(&mut k, &mut now, rows(2)).expect_err("#4406 修好後改這一條");
+    assert!(error.starts_with("e："), "{error}");
+}
+
+#[test]
+fn a_replacement_that_cannot_start_fails_the_commit_and_nothing_waits_forever() {
+    let base = [provider(1), consumer(READ)];
+    for (broken, names) in [
+        (
+            node("p", Some("counter"), None, r#"{"give":2,"boom":true}"#),
+            "p",
+        ),
+        (
+            node("p", Some("counter"), None, r#"{"give":2,"hang":true}"#),
+            "p",
+        ),
+        (
+            node(
+                "p",
+                Some("counter"),
+                Some(("relayed", false)),
+                r#"{"give":2}"#,
+            ),
+            "p",
+        ),
+    ] {
+        let (mut k, mut now) = booted(&base);
+        let before = k.report();
+        let changed = vec![broken, consumer(r#"{"need":"counter","hang":false}"#)];
+        let error = commit(&mut k, &mut now, changed).expect_err("新提供者起不來");
+        assert!(error.contains(names), "{error}");
+        assert_eq!(k.report(), before);
+    }
+}
+
+#[test]
+fn a_provider_nobody_replaces_is_still_bound() {
+    let changed = consumer(r#"{"need":"counter","tag":1,"hang":false}"#);
+    let cases: [(&str, Vec<Row>); 5] = [
+        ("提供者拿掉", vec![changed.clone()]),
+        (
+            "替代列不再宣告提供它",
+            vec![node("p", None, None, "{}"), changed.clone()],
+        ),
+        (
+            "替代列宣告的是別的服務",
+            vec![node("p", Some("relayed"), None, "{}"), changed.clone()],
+        ),
+        (
+            "別的主體底下加了同名的提供者",
+            vec![
+                changed.clone(),
+                owned(
+                    "g",
+                    "tenant/a",
+                    vec![node("q", Some("counter"), None, r#"{"give":9}"#)],
+                ),
+            ],
+        ),
+        (
+            "新加的列宣告提供它，但舊提供者沒有要收掉",
+            vec![
+                provider(1),
+                changed.clone(),
+                node("q", Some("counter"), None, "{}"),
+            ],
+        ),
+    ];
+    for (what, rows) in cases {
+        let (mut k, mut now) = booted(&[provider(1), consumer(READ)]);
+        SEEN.with(|s| s.borrow_mut().clear());
+        k.commit(&Tree::new(rows)).unwrap();
+        k.run(now);
+        k.run(now);
+        assert_eq!(value_seen(1), 1, "{what}");
+        settle(&mut k, &mut now);
+    }
+}
+
+/// 要收掉的舊提供者自己宣告、也自己要讀的那一列：替代它的是別人，不是自己，不能等自己。
+#[test]
+fn a_candidate_does_not_wait_for_itself() {
+    let wrapper = |give| {
+        node(
+            "w",
+            Some("counter"),
+            Some(("counter", false)),
+            &format!(r#"{{"need":"counter","give":{give}}}"#),
+        )
+    };
+    let (mut k, mut now) = booted(&[provider(1)]);
+    k.commit(&Tree::new(vec![wrapper(5)])).unwrap();
+    settle(&mut k, &mut now);
+    let events = k.drain_events();
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, KernelEvent::Committed { .. })),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_row_outside_the_commit_keeps_seeing_the_old_provider_while_it_runs() {
+    let outside = node("o", None, Some(("counter", false)), READ);
+    let (mut k, mut now) = booted(&[provider(1), outside.clone()]);
+    let stuck = node("p", Some("counter"), None, r#"{"give":2,"hang":true}"#);
+    k.commit(&Tree::new(vec![stuck, outside])).unwrap();
+    k.run(now);
+    let id = find(&k, "o");
+    SEEN.with(|s| s.borrow_mut().clear());
+    k.revoke(&[id]);
+    k.run(now);
+    k.run(now);
+    assert_eq!(value_seen(1), 1);
+    settle(&mut k, &mut now);
+}

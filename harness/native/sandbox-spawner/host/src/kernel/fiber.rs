@@ -255,6 +255,7 @@ impl Kernel {
             .store
             .published(name)
             .into_iter()
+            .filter(|uid| !self.awaits_replacement(id, name, *uid))
             .filter_map(|uid| Some((self.store.get(uid)?.subject.clone(), uid)))
             .collect();
         if let (Some(c), Some(commit)) = (self.fiber(id).and_then(|f| f.candidate), &self.commit) {

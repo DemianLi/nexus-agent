@@ -1195,3 +1195,40 @@ fn rows_that_keep_flapping_still_hit_the_tree_limit() {
     assert!(commands.len() > 8, "沒有起落：{commands:?}");
     assert!(stuck_line(&rig).contains("卡住"));
 }
+
+/// 葉子列的停點：新提供者的 `apply` 還沒回報之前，消費者的候選不掛（#4405）。
+#[test]
+fn a_leaf_consumer_is_not_applied_until_the_replacement_reports() {
+    let (rig, mut leaf) = started_empty("tree-wait-replacement");
+    let rows = |provider, consumer| {
+        vec![
+            linked_row("top", "x", None, provider),
+            linked_row("end", "y", Some(("x", false)), consumer),
+        ]
+    };
+    let (cut, _, first) = serve_slowly(
+        &rig,
+        &mut leaf,
+        rows(1, 1),
+        Duration::from_millis(10),
+        GUARD,
+    );
+    assert_eq!((cut, first), (false, Some(true)), "{}", rig.stderr_text());
+    leaf.send_call(METHOD_TREE, json!({ "host": [], "rows": rows(2, 2) }));
+    let mut held = Vec::new();
+    while let Some(message) = leaf.read_for(QUIET) {
+        if let PairMessage::Call {
+            call,
+            method,
+            payload,
+            ..
+        } = message.expect("橋斷了")
+        {
+            assert_eq!(method, METHOD_APPLY, "{payload}");
+            leaf.answer(call, Value::Null);
+            held.push(payload);
+        }
+    }
+    let plugins: Vec<&Value> = held.iter().map(|command| &command["plugin"]).collect();
+    assert_eq!(plugins, vec!["top"], "消費者要等新的回報");
+}
