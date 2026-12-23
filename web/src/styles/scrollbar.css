@@ -25,3 +25,15 @@
     background-color: var(--scrollbar-thumb);
   }
 }
+
+/*
+ * 按住對話捲軸的 thumb 時（`features/transcript/use-thumb-drag-hold.ts`）：夾住的那幾則只裁下緣，左右與上緣的陰影、外框照畫；
+ * 之後接上的先不顯示，放開才出現。
+ */
+[data-thumb-hold] {
+  clip-path: inset(-100vh -100vw 0);
+}
+
+[data-thumb-hold] ~ [data-message-id]:not([data-thumb-hold]) {
+  display: none;
+}

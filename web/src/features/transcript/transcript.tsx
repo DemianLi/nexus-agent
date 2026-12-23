@@ -103,7 +103,7 @@ import {
 import { RetryNotice } from '@/features/transcript/retry-notice';
 import { handOffFocus, useFocusHandoff } from '@/shared/lib/use-focus-handoff';
 import { useScrollButtonClearance } from '@/features/transcript/use-scroll-button-clearance';
-import { useThumbDragHold } from '@/features/transcript/use-thumb-drag-hold';
+import { useThumbDragHold, type AroundHold } from '@/features/transcript/use-thumb-drag-hold';
 import {
   STOPPED_FOOTER_TEXT,
   TIMED_OUT_FOOTER_TEXT,
@@ -617,14 +617,14 @@ function scrollBehavior(): ScrollBehavior {
  * `MessageScrollerProvider` 裡，而串流中直接 `scrollIntoView` 靠近底部的目標，仍會被自動捲到底拉回去（`locate.ts` 檔頭）。
  * 不畫任何東西。
  */
-function ScrollerRegistration() {
+function ScrollerRegistration({ aroundHold }: { aroundHold: AroundHold }) {
   const { scrollToMessage } = useMessageScroller();
   useEffect(
     () =>
       registerTranscriptScroller((id) =>
-        scrollToMessage(id, { align: 'center', behavior: 'auto' }),
+        aroundHold(() => scrollToMessage(id, { align: 'center', behavior: 'auto' })),
       ),
-    [scrollToMessage],
+    [scrollToMessage, aroundHold],
   );
   return null;
 }
@@ -768,7 +768,7 @@ export function Transcript({
   const autoLoad = useEarlierAutoLoad(earlier);
   const viewport = useRef<HTMLDivElement>(null);
   useScrollButtonClearance(viewport);
-  useThumbDragHold(viewport);
+  const aroundHold = useThumbDragHold(viewport);
   // 按往前翻讀完：最後一頁的鈕收掉、焦點掉了，就落在對話的 viewport（region「對話訊息」）；鈕還在就不動。
   const handoff = useFocusHandoff<true>();
   const loadingEarlier = earlier?.loading === true;
@@ -778,7 +778,7 @@ export function Transcript({
 
   return (
     <MessageScrollerProvider autoScroll>
-      <ScrollerRegistration />
+      <ScrollerRegistration aroundHold={aroundHold} />
       <MessageScroller className={cn('min-h-0 flex-1', OUTLINE_WHEN_VIEWPORT_FOCUSED)}>
         <MessageScrollerViewport
           ref={viewport}
