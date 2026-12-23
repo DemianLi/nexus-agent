@@ -1,6 +1,7 @@
+import { getEventListeners } from 'node:events';
 import { PassThrough } from 'node:stream';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SupervisorClient, SupervisorGoneError } from './supervisor-client.js';
 import {
@@ -351,6 +352,20 @@ describe('SupervisorClient', () => {
     void h.client.approve('t1', fits).catch(() => undefined);
     await tick();
     expect(h.sent.map((request) => request.type)).toEqual(['approve']);
+  });
+
+  it('超框而拒絕的 approve 收掉自己：abort 監聽拆了，之後的 down 找不到它（#4261）', async () => {
+    const h = harness();
+    const controller = new AbortController();
+    await expect(
+      h.client.approve('t1', 'x'.repeat(MAX_FRAME), controller.signal),
+    ).rejects.toThrow('超過一框');
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+
+    const removed = vi.spyOn(controller.signal, 'removeEventListener');
+    h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
+    await tick();
+    expect(removed).not.toHaveBeenCalled();
   });
 
   it('那條 thread 先 down 的 approve 丟錯，別條的照等', async () => {

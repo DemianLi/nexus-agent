@@ -1,15 +1,46 @@
-import { closeSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { mcpApprovalSchema } from '@nexus/plugin-mcp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { hostMcpApprovals, hostMcpServers, writeMcpApprovalFile } from './host-mcp-servers.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
+
+/** 記下寫了哪些路徑；`failWith` 有值時寫下前半段就丟它（磁碟滿的樣子）。 */
+const disk = vi.hoisted(() => ({
+  written: [] as string[],
+  failWith: undefined as Error | undefined,
+}));
+
+vi.mock('node:fs', async (load) => {
+  const fs = await load<typeof import('node:fs')>();
+  return {
+    ...fs,
+    writeFileSync: (...[path, data, options]: Parameters<typeof fs.writeFileSync>) => {
+      disk.written.push(String(path));
+      if (disk.failWith === undefined) {
+        fs.writeFileSync(path, data, options);
+        return;
+      }
+      fs.writeFileSync(path, String(data).slice(0, 1), options);
+      throw disk.failWith;
+    },
+  };
+});
 
 const MCP = '@nexus/plugin-mcp';
 
@@ -37,13 +68,63 @@ describe('writeMcpApprovalFile', () => {
     }
   });
 
-  it('暫存名是每個行程自己的：不寫到沒帶 pid 的共用名字上（#4261）', () => {
+  it('暫存名帶寫它的行程的 pid：兩個行程寫同一份設定不共用暫存檔（#4261）', () => {
     const home = temps.tempDir('mcp-approval-');
     const approvals = { docs: { default: 'allow', exempt: [] } } as const;
-    const shared = `${writeMcpApprovalFile(home, approvals)}.tmp`;
-    writeFileSync(shared, 'another launch');
-    writeMcpApprovalFile(home, approvals);
-    expect(readFileSync(shared, 'utf8')).toBe('another launch');
+    const pid = vi.spyOn(process, 'pid', 'get');
+    disk.written.length = 0;
+    try {
+      pid.mockReturnValue(111);
+      const file = writeMcpApprovalFile(home, approvals);
+      pid.mockReturnValue(222);
+      writeMcpApprovalFile(home, approvals);
+      expect(disk.written).toEqual([`${file}.111.tmp`, `${file}.222.tmp`]);
+    } finally {
+      pid.mockRestore();
+    }
+  });
+
+  it('改名失敗：丟帶檔名的錯，不留暫存檔（#4261）', () => {
+    const home = temps.tempDir('mcp-approval-');
+    const approvals = { docs: { default: 'ask', exempt: [] } } as const;
+    const file = writeMcpApprovalFile(home, approvals);
+    rmSync(file);
+    mkdirSync(file);
+    expect(() => writeMcpApprovalFile(home, approvals)).toThrow(
+      expect.objectContaining({
+        message: expect.stringMatching(`^寫不了 MCP 核准檔 ${file}：.*EISDIR`) as unknown,
+        cause: expect.objectContaining({ code: 'EISDIR' }) as unknown,
+      }),
+    );
+    expect(readdirSync(home)).toEqual([basename(file)]);
+  });
+
+  it('寫到一半磁碟滿：丟帶檔名的錯，寫了一半的暫存檔不留（#4261）', () => {
+    const home = temps.tempDir('mcp-approval-');
+    const full = new Error('ENOSPC: no space left on device, write');
+    disk.failWith = full;
+    try {
+      expect(() => writeMcpApprovalFile(home, {})).toThrow(
+        expect.objectContaining({
+          message: expect.stringMatching(
+            `^寫不了 MCP 核准檔 ${home}/mcp-approval-[0-9a-f]{64}\\.json：.*ENOSPC`,
+          ) as unknown,
+          cause: full,
+        }),
+      );
+    } finally {
+      disk.failWith = undefined;
+    }
+    expect(readdirSync(home)).toEqual([]);
+  });
+
+  it('暫存檔還沒建出來就失敗：丟的是寫檔的錯，不是清理的錯（#4261）', () => {
+    const home = join(temps.tempDir('mcp-approval-'), 'missing');
+    expect(() => writeMcpApprovalFile(home, {})).toThrow(
+      expect.objectContaining({
+        message: expect.stringMatching('^寫不了 MCP 核准檔 .*ENOENT.*open') as unknown,
+      }),
+    );
   });
 });
 
