@@ -1125,7 +1125,6 @@ fn a_tree_still_waiting_when_shutdown_starts_is_answered_with_an_error() {
     assert!(message.contains("關機"), "{message}");
 }
 
-/// 提交還沒有結果就關機：拆樹會讓提交失敗，回的仍是關機那一句，不是拆樹引出的提交錯誤。
 #[test]
 fn a_tree_still_committing_when_shutdown_starts_keeps_the_shutdown_error() {
     let (rig, mut leaf) = started_with_tree_limit("tree-shutdown-early", 30_000);

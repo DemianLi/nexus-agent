@@ -180,7 +180,6 @@ async function listReturnedWhileHeld(
   const returned = reading.then(() => {
     seen = registered(one, id);
   });
-  // 讀清單先回來、舊列根本沒停住時，也要當場走到斷言。
   await Promise.race([reached, returned]);
   await one.flushReplies();
   return seen;
@@ -224,7 +223,7 @@ async function rejectAfterApplied(
 
 const rejectedRow = {
   [RELOAD_STALL_ID]: {},
-  [RELOAD_ROW_ID]: { label: 'b', onDisposeLate: 'hold' },
+  [RELOAD_ROW_ID]: { label: 'b', onFirstDispose: 'hold' },
 };
 
 const toolsOf = (one: Booted) => ({
@@ -281,7 +280,6 @@ describe.skipIf(BIN === undefined)(
         dropped: [],
       });
       expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('b'));
-      // 組合行程的 stderr 跟橋是兩條管子，回覆到了日誌未必到了。
       await until(
         '收回的錯寫進組合行程的日誌',
         () => one.composition.log().includes('收回時拋錯'),

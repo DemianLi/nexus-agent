@@ -406,8 +406,7 @@ impl Kernel {
         Ok(uid)
     }
 
-    /// 這一列是被退回的提交留下、還沒收完的候選。只在沒有提交在途時問：在途的候選也算。
-    pub(crate) fn is_candidate(&self, id: FiberId) -> bool {
+    pub(crate) fn is_leftover_candidate(&self, id: FiberId) -> bool {
         self.fiber(id).is_some_and(|f| f.candidate.is_some())
     }
 

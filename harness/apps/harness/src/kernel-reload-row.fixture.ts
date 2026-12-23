@@ -15,7 +15,7 @@ export const configSchema = z.strictObject({
   label: z.string().default('a'),
   onDispose: z.enum(['none', 'hold', 'never', 'throw']).default('none'),
   fail: z.boolean().default(false),
-  onDisposeLate: z.enum(['none', 'hold']).default('none'),
+  onFirstDispose: z.enum(['none', 'hold']).default('none'),
 });
 
 const stall = defineHandle<ReloadStall>()('kernelReloadStall', '^1.0.0');
@@ -47,7 +47,6 @@ export const { apply } = definePluginV2({
       recordInput: false,
       handler: () => Promise.resolve({ kind: 'success', text: config.label }),
     });
-    // 最後登記的最先收：停在這裡時，這一列的工具與指令還在樹上。
-    handles.kernelReloadStall.disposer(config.onDisposeLate);
+    handles.kernelReloadStall.disposer(config.onFirstDispose);
   },
 });

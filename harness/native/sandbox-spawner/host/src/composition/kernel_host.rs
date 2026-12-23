@@ -19,7 +19,7 @@
 //! `rows` 的形狀同檔裡的 `rows`。`host` 選填，形狀同檔裡的 `host`，但只放**隨清單有無**的宿主服務（今天是 `sessionDurability`）：
 //! 它是整份期望的一部分，這次沒帶就是撤掉。檔裡的 `host` 在起來時定，不受 `tree` 影響。組合行程把兩者轉成 [`crate::kernel::Tree`]
 //! 交給 [`crate::kernel::Kernel::commit`]，被退回的提交當場回，成功的要等每一列都收斂了才回（收斂：Active、失敗、自我停用，
-//! 或停在等待依賴的服務）。先前被退回的提交留下、還沒收完的候選不在裡面。
+//! 或停在等待依賴的服務）。先前被退回的提交留下、還沒收完的候選不算在內；這次要收的列得等它先卸載時，才會間接等到它。
 //! 切換只讓舊列開始收、讓依賴換了的列開始重掛，葉子要等舊列收完才把登記交給新列，提早回的話葉子照這一份清單組出來的 thread 會少那一列。
 //! 收不完的列由它自己的 `apply`、`dispose` 時限與整棵樹的時限處理（逾時斷橋，那一則 `tree` 不回）。`null` 是切換成功；錯是被拒或候選沒能穩定成 ACTIVE
 //! （`service_error`，訊息是內核的原因），沒有任何一列被動到。還沒回就開始關機的那一則也回 `service_error`，列可能已經切換。一次只處理一則，上一則沒回之前再來的回 `busy`。
@@ -791,7 +791,7 @@ impl KernelHost {
             return;
         };
         let kernel = self.core.view();
-        if outcome.is_ok() && !self.rows_settled(|row| kernel.is_candidate(row)) {
+        if outcome.is_ok() && !self.rows_settled(|row| kernel.is_leftover_candidate(row)) {
             return;
         }
         self.reply = Some((*id, outcome.clone()));
