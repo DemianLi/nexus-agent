@@ -519,13 +519,14 @@ describe.skipIf(BIN === undefined)(
           content: name,
           toolCalls: [{ name, args }],
         });
+        const copySource = `/shared/${WORKSPACE_FILE}`;
         const paired = await startPaired({
           turns: [
             call('read_file', { file_path: `/${WORKSPACE_FILE}` }),
             call('read_file', { file_path: `/shared/${WORKSPACE_FILE}` }),
-            call(PRESENT_TOOL_NAME, { files: [{ path: `/shared/${WORKSPACE_FILE}` }] }),
+            call(PRESENT_TOOL_NAME, { files: [{ path: `x/../shared/${WORKSPACE_FILE}` }] }),
             call('copy_file', {
-              source_path: `/shared/${WORKSPACE_FILE}`,
+              source_path: copySource,
               destination_path: `/${WORKSPACE_FILE}`,
             }),
             call(PRESENT_TOOL_NAME, { files: [{ path: WORKSPACE_FILE }] }),
@@ -544,7 +545,7 @@ describe.skipIf(BIN === undefined)(
         );
         expect(missing?.text, '可寫根裡沒有這個檔').toContain('ENOENT');
         expect(shared?.text).toContain('部署方放的報告');
-        expect(refused?.error).toContain('it is not on the workspace disk');
+        expect(refused?.error).toContain(`Copy ${copySource} into your workspace with copy_file`);
         expect(copied?.status).toBe('done');
         expect(presented?.text).toBe(`Presented ${WORKSPACE_FILE}`);
         const delivered = (
