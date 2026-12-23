@@ -255,7 +255,6 @@ function offWorkspaceText(path: string): string {
   return `Error: Cannot present ${path}: it is not on the workspace disk. Write the file into the workspace with write_file, then present that path.`;
 }
 
-/** 共用區的檔的拒絕字句，同上寫成字面字串。 */
 function sharedText(path: string): string {
   return `Error: Cannot present ${path}: it is in the read-only shared area. Copy it into the workspace with copy_file, then present the copy.`;
 }
@@ -512,7 +511,7 @@ describe('拒絕', () => {
   });
 
   describe('唯讀共用區的路由', () => {
-    /** 工作區裡放一個檔。共用區在 backend 上是看得到的，拒絕的理由只可能是前綴。 */
+    /** 工作區裡放這幾個檔。共用區在 backend 上是看得到的，拒絕的理由只可能是前綴。 */
     async function rootWith(...files: string[]): Promise<string> {
       const root = await workspace();
       for (const file of files) {
