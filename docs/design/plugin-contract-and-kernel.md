@@ -176,7 +176,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 - **A5**：葉子 SDK 每次 apply 給一個專屬的 `AbortSignal`。被取代（期望樹換了）不算失敗，這條規則從 apply 擴到 dispose 與 restart；宿主保留 cancel。**逾時不理會就殺葉子**，所以 JS 這一側的 effect 不可能無限期卡住整棵樹。
 - **A7**：葉子 SDK 登記 effect 與 plugin 時記下 TS 呼叫位置（`<套件名>/<套件內相對路徑>:<行>`），進葉子回報與卡住診斷；Rust 這一側維持標籤。plugin 的位置是 `defineManifestV2` 被呼叫的那一行，隨 `tree` 的列送；effect 的位置是 `defer` 的呼叫者，隨那一列的回報送；組合行程按列在內核裡的名字留最近一則回報帶的位置。
 - **A11**：每筆 effect 一個時限，加整棵樹一個時限；逾時時輸出卡住的樹（fiber、effect 標籤、登記位置），收不完就殺葉子。crash-only 資源規則：插件的外部資源只開在葉子行程群組裡，組合行程的 effect 限記憶體內且有上限；所以殺葉子等於收掉外部資源，不必靠 effect 一個個收乾淨。
-- 時限的數字：Rust 內核已有（`kernel/deadline.rs` 的 `Limits`）；葉子那一側沿用，不另開一組數字。整棵樹的時限是 `Limits::tree`：從組合行程第一次填樹或內核接受一則 `tree`（含補上的葉子啟動時送的那一則）起算到收斂，被新的 `tree` 取代就重新起算；逾時送一筆 `KernelEvent::TreeStuck`、寫到組合行程的 stderr，再殺葉子（出廠值與日誌格式見 [`operations.md`](../operations.md)〈插件樹的時限：整棵樹一個上限〉）。
+- 時限的數字：Rust 內核已有（`kernel/deadline.rs` 的 `Limits`）；葉子那一側沿用，不另開一組數字。整棵樹的時限是 `Limits::tree`：從組合行程第一次填樹或內核接受一則 `tree`（含補上的葉子啟動時送的那一則）起算到收斂，量的是其中多久沒有任何一列第一次進到某個狀態，有進展就重新起算、被新的 `tree` 取代也重新起算；逾時送一筆 `KernelEvent::TreeStuck`、寫到組合行程的 stderr，再殺葉子（出廠值與日誌格式見 [`operations.md`](../operations.md)〈插件樹的時限：整棵樹一個上限〉）。
 
 ## 7. 改寫量與 #3029 的拆法（第 5 題）
 
