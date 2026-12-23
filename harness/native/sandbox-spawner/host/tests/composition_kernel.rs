@@ -1092,3 +1092,106 @@ fn the_sites_a_name_shows_are_those_of_its_latest_report() {
         "乙的回報沒帶位置，蓋掉甲那一則：{stuck}"
     );
 }
+
+fn linked_row(name: &str, provides: &str, needs: Option<(&str, bool)>, config: u64) -> Value {
+    let inject: Vec<Value> = needs
+        .iter()
+        .map(|(service, optional)| {
+            json!({ "service": service, "range": "^1.0.0", "optional": optional })
+        })
+        .collect();
+    json!({
+        "manifest": {
+            "name": name,
+            "provides": [{ "name": provides, "version": "1.0.0" }],
+            "inject": inject,
+        },
+        "config": { "n": config }
+    })
+}
+
+/// 送一則 `tree`，之後每個 apply／dispose 隔 `delay` 才回報，直到安靜一秒或橋斷。回 `(橋有沒有斷, 指令, tree 的結果)`。
+fn serve_slowly(
+    rig: &Rig,
+    leaf: &mut Leaf,
+    rows: Vec<Value>,
+    delay: Duration,
+    give_up: Duration,
+) -> (bool, Vec<String>, Option<bool>) {
+    let id = leaf.send_call(METHOD_TREE, json!({ "host": [], "rows": rows }));
+    let started = Instant::now();
+    let mut commands = Vec::new();
+    let mut result = None;
+    while started.elapsed() < give_up {
+        let Some(message) = leaf.read_for(Duration::from_secs(1)) else {
+            return (false, commands, result);
+        };
+        let Some(message) = message else {
+            return (true, commands, result);
+        };
+        match message {
+            PairMessage::Call {
+                call,
+                method,
+                payload,
+                ..
+            } if method == METHOD_APPLY || method == METHOD_DISPOSE => {
+                commands.push(format!("{method} {}", payload["row"]));
+                std::thread::sleep(delay);
+                // 睡的時候橋可能已經斷了，寫不出去。
+                if rig.stderr_text().contains("整棵樹逾時") {
+                    return (true, commands, result);
+                }
+                leaf.serve_command(call, &method, &payload, None);
+            }
+            PairMessage::Result { call, outcome } if call.id == id => {
+                result = Some(outcome.is_ok());
+            }
+            _ => {}
+        }
+    }
+    (false, commands, result)
+}
+
+#[test]
+fn a_chain_whose_rows_keep_moving_outlives_the_tree_limit() {
+    const LIMIT: Duration = Duration::from_millis(1500);
+    const STEP: Duration = Duration::from_millis(500);
+    let (rig, mut leaf) = started_with_tree_limit("tree-chain", 1500);
+    let chain = |n| {
+        vec![
+            linked_row("top", "x", None, n),
+            linked_row("mid", "y", Some(("x", false)), 0),
+            linked_row("end", "z", Some(("y", false)), 0),
+        ]
+    };
+    let (cut, _, first) =
+        serve_slowly(&rig, &mut leaf, chain(1), Duration::from_millis(100), GUARD);
+    assert_eq!((cut, first), (false, Some(true)), "{}", rig.stderr_text());
+    let started = Instant::now();
+    let (cut, commands, second) = serve_slowly(&rig, &mut leaf, chain(2), STEP, GUARD);
+    assert_eq!((cut, second), (false, Some(true)), "{}", rig.stderr_text());
+    assert_eq!(commands.len(), 6, "{commands:?}");
+    assert!(started.elapsed() > LIMIT * 2, "{:?}", started.elapsed());
+    // 下一次換樹從頭算：`mid`、`end` 是同一批 fiber，上一次進過的狀態不能讓這一次不算往前走。
+    let (cut, _, third) = serve_slowly(&rig, &mut leaf, chain(3), STEP, GUARD);
+    assert_eq!((cut, third), (false, Some(true)), "{}", rig.stderr_text());
+    assert!(
+        !rig.stderr_text().contains("還沒收斂"),
+        "{}",
+        rig.stderr_text()
+    );
+}
+
+#[test]
+fn rows_that_keep_flapping_still_hit_the_tree_limit() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-flap", 1000);
+    let rows = vec![
+        linked_row("left", "x", Some(("y", true)), 0),
+        linked_row("right", "y", Some(("x", true)), 0),
+    ];
+    let (cut, commands, _) = serve_slowly(&rig, &mut leaf, rows, Duration::from_millis(50), GUARD);
+    assert!(cut, "一直起落也要到期：{} 個指令", commands.len());
+    assert!(commands.len() > 8, "沒有起落：{commands:?}");
+    assert!(stuck_line(&rig).contains("卡住"));
+}
