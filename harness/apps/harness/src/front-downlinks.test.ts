@@ -290,6 +290,23 @@ describe('對話行程死掉時的下行', () => {
     expect(line.events).toEqual([]);
   });
 
+  it('等到上限收線之後，客戶端才斷、`down` 才到：登記已經移除，沒有例外', async () => {
+    const upstream = await conversation();
+    const { handler, downlinks, down } = front(() => upstream.socket, { waitMs: 100 });
+    const gone = new AbortController();
+    const line = follow(await open(handler, 't1', { signal: gone.signal }));
+    await expect.poll(() => upstream.responses.length).toBe(1);
+    upstream.responses[0]!.end();
+    await line.done;
+    expect(downlinks.size).toBe(0);
+
+    gone.abort();
+    down('t1', 'crash');
+    await pause();
+    expect(line.failure()).toBeUndefined();
+    expect(line.events).toEqual([]);
+  });
+
   it('死在一顆框寫到一半（分隔的兩個換行也拆在兩塊）：殘段丟掉，最後一顆是 process/down', async () => {
     const upstream = await conversation();
     const { handler, down } = front(() => upstream.socket);
@@ -820,6 +837,7 @@ describe('收線就移除登記：每條收線路徑、上游三種狀態，中�
   };
   const PATHS = [
     '503',
+    '503-close',
     '500',
     'cut',
     'close',
@@ -845,7 +863,7 @@ describe('收線就移除登記：每條收線路徑、上游三種狀態，中�
           principal: embed,
           records: [],
           refused: () => refused,
-          ...((path === '503' || path === '500') && { opened: () => writing }),
+          ...((path.startsWith('503') || path === '500') && { opened: () => writing }),
         }),
       });
       const client = new AbortController();
@@ -901,7 +919,7 @@ describe('收線就移除登記：每條收線路徑、上游三種狀態，中�
         .toBe(state);
       // 前台另開的那個 Request（嵌入版最後建的一個）要真的被回收掉，才看得出收線訊號有沒有靠它轉。回收不掉的不等：
       // 上游開著時轉送器抓著它；503、500 收線時 handler 還停在寫 `opened`，自己抓著它。
-      const collectable = embedded && state !== 'open' && path !== '503' && path !== '500';
+      const collectable = embedded && state !== 'open' && !path.startsWith('503') && path !== '500';
       const outgoing = collectable ? built.at(-1) : undefined;
       if (collectable) expect(outgoing).toBeDefined();
       await expect
@@ -917,6 +935,11 @@ describe('收線就移除登記：每條收線路徑、上游三種狀態，中�
       if (path === '503') {
         client.abort();
         settle();
+      } else if (path === '503-close') {
+        await handler.close();
+        settle();
+        expect((await response!).status).toBe(503);
+        await expect.poll(() => upstream.closed.length).toBe(1);
       } else if (path === '500') settle(new Error('寫不進去'));
       else {
         await response;
