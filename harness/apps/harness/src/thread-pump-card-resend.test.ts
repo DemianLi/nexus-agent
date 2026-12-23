@@ -1075,4 +1075,46 @@ describe('開線時補送子代理還開著的工具卡', () => {
     },
     20000,
   );
+
+  it.each([
+    ['做完', 'boom'],
+    ['沒被呼叫到', 'nope'],
+    ['停在核准點被按停收回', 'danger'],
+  ])(
+    '背景的卡在跑、root 同編號的呼叫%s：開著的頁背景那張不被收掉，做完照樣翻成完成',
+    async (_ending, name) => {
+      const rig = await open({
+        background: true,
+        root: [
+          delegation('a', true),
+          { content: '等。', toolCalls: [gateCall('r')] },
+          { content: '撞。', toolCalls: [{ name, id: 'x', args: {} }] },
+          { content: '好。' },
+          { content: '收到。' },
+        ],
+        workers: {
+          a: [
+            { content: '等。', toolCalls: [{ name: 'gate', id: 'x', args: { key: 'x' } }] },
+            { content: '好。' },
+          ],
+        },
+      });
+      const inner = () =>
+        toolEntries(rig.first)
+          .filter((entry) => entry.attribution.kind === 'subagent')
+          .map((entry) => entry.status);
+      rig.say();
+      await until(() => rig.entered.includes('x') && rig.entered.includes('r'), 5000);
+      rig.gate('r').open();
+      if (name === 'danger') {
+        await until(() => rig.pump.awaitingInput, 5000);
+        await rig.pump.cancel();
+      }
+      await rig.pump.whenIdle();
+      expect(inner()).toEqual(['running']);
+      rig.gate('x').open();
+      await until(() => inner()[0] === 'done', 5000);
+    },
+    20000,
+  );
 });
