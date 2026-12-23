@@ -107,6 +107,7 @@ async function open(options: {
             name: 'ask',
             description: '停下來問。',
             schema: z.object({}),
+            metadata: { concurrencySafe: true },
           }),
         );
         const asked = {
@@ -575,15 +576,22 @@ describe('開線時補送子代理還開著的工具卡', () => {
     20000,
   );
 
-  it('前景子代理停在本體的反問：卡照補', async () => {
+  it('前景子代理停在本體的反問、同批另一顆還在跑：卡照補', async () => {
     const rig = await open({
       root: [delegation('a', false), { content: '根收工。' }],
-      workers: { a: [{ content: '問。', toolCalls: [{ name: 'ask', id: 'q1', args: {} }] }] },
+      workers: {
+        a: [{ content: '問。', toolCalls: [{ name: 'ask', id: 'q1', args: {} }, gateCall('x1')] }],
+      },
     });
     rig.say();
-    await until(() => rig.pump.awaitingInput, 5000);
-    await rig.pump.whenIdle();
-    expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['q1']);
+    await until(
+      () =>
+        rig.first.some(
+          (frame) => frame.method === 'tools' && frame.params.data.event === 'tool-suspended',
+        ) && rig.entered.includes('x1'),
+      5000,
+    );
+    expect(Object.keys(cards(await seeded(rig.pump))).sort()).toEqual(['q1', 'x1']);
   }, 20000);
 
   it.each(['langgraph', 'native'] as const)(
