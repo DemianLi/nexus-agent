@@ -555,6 +555,16 @@ mod tests {
     }
 
     #[test]
+    fn only_a_decided_line_refuses_an_asked_one() {
+        let mut check = Check::default();
+        check.record(asked("i0", "c0").as_bytes());
+        let other = decided("i0", REJECTED).replace("approval/decided", "interrupt/raised");
+        check.record(other.as_bytes());
+        check.approved("i0");
+        assert!(write(&mut check, "c0", 1));
+    }
+
+    #[test]
     fn contradicting_decisions_before_the_receipt_only_ever_block() {
         for order in [[ALLOWED, REJECTED], [REJECTED, ALLOWED]] {
             let mut check = Check::default();
