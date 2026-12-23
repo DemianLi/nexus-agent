@@ -252,8 +252,13 @@ describe.skipIf(BIN === undefined)(
       );
       expect(endedTurns(log)).toBe(3);
       const types = log.map((event) => event.type);
-      expect(types).toContain('tool/result');
-      expect(types.lastIndexOf('plan/mode')).toBeGreaterThan(types.lastIndexOf('tool/result'));
+      const lastTurn = types.slice(types.lastIndexOf('turn/start'));
+      const result = lastTurn.lastIndexOf('tool/result');
+      expect(lastTurn.slice(result, result + 3)).toEqual([
+        'tool/result',
+        'plan/mode',
+        'request/system',
+      ]);
     });
 
     it('關掉審核那一題：這一輪在工具之後收掉，不再叫模型', async () => {
