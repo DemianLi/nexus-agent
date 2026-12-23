@@ -203,7 +203,10 @@ async function open(options: {
     ...(options.background === true && { backgroundSubagents: {} }),
   });
   const pump = new ThreadPump(built.agent, 'card-resend');
-  const detach = built.attachSession(pump.sessions);
+  const detach =
+    options.detached === true
+      ? Object.assign(() => undefined, {})
+      : built.attachSession(pump.sessions);
   const lines: AbortController[] = [];
   const draining: Promise<void>[] = [];
   const connect = () => {
@@ -1008,6 +1011,41 @@ describe('開線時補送子代理還開著的工具卡', () => {
     },
     20000,
   );
+
+  it('背景同編號的卡先收掉、root 的呼叫才被核准：核准那一顆照樣掛在 root', async () => {
+    const rig = await open({
+      background: true,
+      root: [
+        delegation('a', true),
+        { content: '等。', toolCalls: [gateCall('r')] },
+        { content: '撞。', toolCalls: [{ name: 'danger', id: 'x', args: {} }] },
+        { content: '好。' },
+        { content: '收到。' },
+      ],
+      workers: {
+        a: [
+          { content: '等。', toolCalls: [{ name: 'gate', id: 'x', args: { key: 'x' } }] },
+          { content: '好。' },
+        ],
+      },
+    });
+    rig.say();
+    await until(() => rig.entered.includes('x') && rig.entered.includes('r'), 5000);
+    rig.gate('r').open();
+    await until(() => rig.pump.awaitingInput, 5000);
+    rig.gate('x').open();
+    await settled(rig.first, 'x');
+    await rig.pump.submit({
+      kind: 'resume',
+      interruptId: rig.pump.pendings[0]!.interruptId,
+      response: { decisions: [{ type: 'approve' }] },
+    });
+    await rig.pump.whenIdle();
+    const approved = rig.first.find(
+      (frame) => frame.method === 'tools' && frame.params.data.event === 'tool-approved',
+    );
+    expect(approved?.params.namespace).toEqual([]);
+  }, 20000);
 
   it('按停收回：本體開始過的委派卡與沒起跑的卡，碼與紅字各照各的', async () => {
     const rig = await open({

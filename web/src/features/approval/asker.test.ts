@@ -63,6 +63,15 @@ describe('pendingAsker', () => {
     expect(pendingAsker(state, pendingOf(['tools:u1']))?.description).toBe('整理 README');
   });
 
+  it('對話裡有人話與回覆：照樣只從工具卡裡找委派卡', () => {
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.human('h1', '開始'),
+      delegated('c1', 'tools:u1', SUB_A),
+    ]);
+    expect(pendingAsker(state, pendingOf(['tools:u1']))?.description).toBe('整理 README');
+  });
+
   it('對不到委派卡（例如重新整理後即時那條線沒有重播）：只說「子代理」，不編名字也不編在做的事', () => {
     const state = foldWith(() => delegated('c1', 'tools:u1', SUB_A));
     expect(pendingAsker(state, pendingOf(['tools:unknown']))).toEqual({ label: '子代理' });
