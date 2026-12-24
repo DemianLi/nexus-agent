@@ -139,8 +139,10 @@ function Harness({
   entry = delegation(BACKGROUND),
   tools = RUNNING_CHILD,
   pending = {},
+  threadId = 't1',
 }: {
   client: WireClient;
+  threadId?: string;
   status: Status;
   pending?: ConversationState['subagentPending'];
   connected?: boolean;
@@ -150,7 +152,7 @@ function Harness({
 }) {
   const control = useSubagentControl({
     client,
-    threadId: 't1',
+    threadId,
     status,
     pending,
     connected,
@@ -1755,5 +1757,15 @@ describe('按停後暫停著的話（#4372）', () => {
     view.rerender(<Harness client={client} status={IDLE} />);
     await act(async () => release());
     expect(echoTexts()).toEqual(['剛送的']);
+  });
+
+  it('換到別條 thread 再換回來：別條的快照不收掉這一條的回聲', async () => {
+    const { client } = setup();
+    const view = render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('還沒跑');
+    view.rerender(<Harness client={client} status={{}} threadId="t2" />);
+    view.rerender(<Harness client={client} status={RUNNING} />);
+    await waitFor(() => expect(echoTexts()).toEqual(['還沒跑']));
   });
 });

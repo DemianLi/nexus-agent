@@ -157,18 +157,19 @@ export function useSubagentControl({
 
   // 回聲只管「還沒寫進日誌」的那幾句。子代理停下來時，除了快照說還暫停著的人話，送出的都領走、寫進日誌了；不收的話，
   // 對話長到它們掉出最近 40 則，回聲會永遠留在底下。放在這裡而不是面板：收合著的那段時間也要收。
-  const seen = useRef({ threadId, status, pending, goneRuns });
+  const seen = useRef({ status, pending, goneRuns });
   useEffect(() => {
     const before = seen.current;
-    const now = { threadId, status, pending, goneRuns };
+    const now = { status, pending, goneRuns };
     seen.current = now;
-    if (before.threadId !== threadId) return;
     const stateIn = (at: typeof now, runId: string) =>
       at.goneRuns.has(runId) ? 'closed' : subagentRunState(at.status, runId);
     // 比值不比物件：別的子代理一變，整份快照就是新物件。
     const key = (at: typeof now, runId: string) =>
       `${stateIn(at, runId)} ${String(at.pending[runId]?.total)} ${String(at.pending[runId]?.fromUser)}`;
     setEchoes((previous) => {
+      // 換了 thread：手上的回聲是另一條的，不拿這條的快照收。
+      if (previous.threadId !== threadId) return previous;
       const settled = [...previous.byRun].flatMap(([runId, run]) => {
         if (canStopSubagent(stateIn(now, runId)) || key(before, runId) === key(now, runId))
           return [];
