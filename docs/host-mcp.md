@@ -85,6 +85,31 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 葉子（`conversation-process.ts`）的 MCP 插件拿到的宿主列只帶名字、憑證解析器只給佔位字串，`hostBridge` 的 `mcp/client` 換成經橋叫上面四個 method 的轉接（`composition-mcp-bridge.ts`）：葉子照舊讀清單上那一列的設定，但送出去的只有名字；憑證值不經葉子，葉子也不會退回自己直連。網址也不在葉子：葉子讀清單時（`plugin-config.ts` 的 `loadPluginConfig`，樹是 `LeafTree` 的那一次），`@nexus/plugin-mcp` 列的 `connection.url` 就換成占位值 `https://url-held-by-the-host.invalid/`（`composition-mcp-bridge.ts` 的 `withMcpUrlsHeldByHost`，#3865），之後留著的條目、插件與送進內核的列都是換過的；過不了外掛 schema 的網址換成照樣過不了的值，設定錯誤的判定不變。真網址只在啟動器寫給宿主的 `servers` 表裡。讀檔與解析的那一刻原文還在行程裡，換完就不留。開關關時不換。這幾個值跟 thread 物件無關，所以 `LeafTree` 換了 thread 物件也取得到。
 - 轉接的錯誤對照：橋寫不出去、組合行程沒連上宿主、`busy` → `host_unavailable`（`call` 遇到它在等待期內重試）；橋斷、`宿主斷線…` → `host_lost`（在跑的 `call` 不重送、結果不明；綁定由插件重新 `open`）；組合行程回 `unknown_method`（它沒帶 `--host-socket`，沒有這四個 method）→ `host_absent`（不重試）；綁定的 `mcp_watch` 收尾也當 `host_lost`。
 
+### 核准檢查
+
+組合行程同時帶 `--session-log-root` 與 `--mcp-approval`（啟動器在 `per-thread` 加組合模式、解得出會話日誌根，而且啟動時 `session-persistence` 那一列真的掛著（啟用且設定合格）才給 `--mcp-approval`，不看 `--agent-loop`）時，`mcp_call` 轉給宿主之前先查（`composition/mcp_check.rs`）。沒開會話日誌（含那一列停用或設定不合）、macOS 原生 serve、CLI、單行程都**不查**。執行中關掉日誌而沒重啟，新起的對話不寫日誌，要問的呼叫會被拒，重啟就好；啟動時沒掛、執行中才打開的，重啟後才開始查。
+
+- 放行、不用核准：那台 server `default: allow`、工具原名在 `exempt`、`resources/list`、`resources/templates/list`、`resources/read`。其他方法一律拒。
+- 其餘的 `tools/call` 要有一顆核准：監督行程交來的回條（人按了允許的中斷 `id`），加上葉子寫進會話日誌、同一個 `id` 的 `approval/asked`，而且工具名（公開名，換算規則兩邊共用 `mcp-tool-name-vectors.json`）與 `callId` 都跟這次呼叫相同。回條與 asked 誰先到都可以。組合行程不看葉子交的閘門規則，也不看 `approval_judge` 的結果。
+- 一顆核准綁住第一次用它的工具名與 `arguments` 原文；同一次呼叫的反問後續、換綁定重送照放，換了就拒。同一個 `id` 的兩行 asked 對不起來時那顆作廢。不是整台放行的 server，`tools/call` 的 `params` 不是物件、沒有字串 `name`、任何一層有重複的鍵、頂層出現 `name`、`arguments`、`inputResponses`、`requestState` 以外的鍵（大小寫不同也算），或 `arguments` 有給卻不是物件，就拒（`exempt` 的工具也一樣）。
+- `approval/decided` 不是回條。它的 `outcome` 不是 `allowed-once` 時，同 `id` 還沒配上回條的 asked 失效（之後只來回條仍拒；回條來之前同樣內容再問一次才重新等回條）；已配上回條的不受影響。
+- 同一個 `serverName` 寫了兩列時，組合行程照最嚴的那一列判（任一列要問就要核准；`exempt` 取交集），對話行程卻只掛第一列：第一列放行、第二列要問時，那台的呼叫會被拒。多的那列本來就掛不上（啟動警告與 serve 日誌寫「同一個 serverName 不能掛兩次」），拿掉就好。
+- 回條與還沒等到回條的 asked 各留 256 顆；回條滿了依序丟：asked 說不是 MCP 工具的（前台對所有核准都送回條）、用過的、最舊的。asked 滿了先丟不是 MCP 工具的與失效的，沒有才丟最舊的，所以背景子代理被自動回絕的那些擠不掉等人回答的那顆；256 顆全是還在等的 MCP 詢問時最舊的仍會被擠掉（多擋）。葉子斷線時全部清掉。
+- 拒絕回 `service_error`（葉子不重送），訊息講原因與「改過 `approval` 要重啟才生效」，不帶參數；組合行程的 stderr 記一行「拒絕 mcp_call」。
+- 葉子在接回核准之前先把會話日誌 flush 出去，flush 成功時 asked 在 `mcp_call` 之前到；寫不出去只記一行警告、照樣接回。`callId` 沒送到組合行程（空字串、太長、落單代理對、不是字串）的呼叫，要問的工具即使人核准過也會被拒。
+
+#### 仍擋不住的
+
+被攻破的葉子仍做得到：
+
+1. 寫假的詢問說明，或拿給人看的參數跟實際送出的不同。
+2. 畫面上問工具 A，日誌的 `approval/asked` 卻寫工具 B；人按核准後送 B 會放行。
+3. 兩台 server、或同一台 server 的兩支工具，公開工具名相同時（server `a` 的 `b__c` 與 server `a__b` 的 `c`；同一台的 `x.y` 與名字恰好是前者雜湊名的另一支），拿一支的核准送另一支。`approval/asked` 只有公開名，分不出來。
+4. 把人核准過的同一個呼叫（工具與參數都相同）重送任意次。`langgraph` 的前景子代理會合法重跑已經做完的呼叫（[#4397](https://github.com/DemianLi/nexus-agent/issues/4397)），所以有最後結果之後不能就把核准用掉。
+5. 送別的插件判成拒絕的 MCP 呼叫，條件是那次呼叫在這裡不用核准、或有對得上的核准（規則仍由葉子交，[#3623](https://github.com/DemianLi/nexus-agent/issues/3623)）。
+6. 不經 MCP、自己執行工具本體。
+7. 在核准過的呼叫上自己填反問的回答（`inputResponses` 不在綁定裡）。
+
 ## 橋
 
 `bridge.rs`：連線池、監督者與每一次請求跑在自己的執行緒（tokio current_thread）。宿主那一側送命令不會卡；結果排進收件匣、
