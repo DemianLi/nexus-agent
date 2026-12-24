@@ -1474,22 +1474,48 @@ mod http {
             (port, log, sessions)
         }
 
-        /// 包一層的 client 要把 GET 串流照樣交給 `reqwest`。
+        /// 包一層的 client 要把 GET 串流與 `DELETE` 照原樣交給 `reqwest`：server 在 GET 串流上送 `ping`，客戶端要答得回來。
         #[test]
-        fn 舊協定帶_session_的_server_照樣開_get_串流() {
-            let (port, log, _sessions) = with_sessions();
+        fn 舊協定帶_session_的_server_get_串流與_delete_照原樣交出去() {
+            let log: Arc<Mutex<Vec<Request>>> = Arc::default();
+            let mut fake = FakeMcp::with_tools(false, &["echo"]);
+            fake.sessions = Some(Arc::default());
+            let inner = handler(fake, Arc::clone(&log));
+            let seen = Arc::clone(&log);
+            let tls = TlsServer::start(Arc::new(move |request: &Request| {
+                if request.method != "GET" {
+                    return inner(request);
+                }
+                seen.lock().expect("鎖").push(request.clone());
+                let ping = r#"{"jsonrpc":"2.0","id":"srv-ping","method":"ping"}"#;
+                let body = format!("event: message\ndata: {ping}\n\n");
+                Response::new(200, "text/event-stream", body)
+            }));
             let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
             bridge.send(Command::Open {
                 open: 1,
-                server: Box::new(server(port, json!({}))),
+                server: Box::new(server(tls.port, json!({}))),
                 elicitation: false,
             });
             opened(&bridge, 1).expect("連得上");
+            let answered = |r: &Request| {
+                serde_json::from_slice::<serde_json::Value>(&r.body).unwrap_or_default()["id"]
+                    == "srv-ping"
+            };
             let got = (0..200).any(|_| {
                 std::thread::sleep(Duration::from_millis(10));
-                log.lock().expect("鎖").iter().any(|r| r.method == "GET")
+                log.lock().expect("鎖").iter().any(answered)
             });
-            assert!(got, "沒送 GET");
+            assert!(got, "GET 串流上的 ping 沒被回答");
+
+            bridge.send(Command::Shutdown);
+            wait_for(&bridge, |o| *o == Outcome::Closed);
+            let log = log.lock().expect("鎖");
+            for method in ["GET", "DELETE"] {
+                let request = log.iter().find(|r| r.method == method).expect(method);
+                assert_eq!(request.header("mcp-session-id"), Some("fake-session-1"));
+                assert_eq!(request.header("authorization"), Some("Bearer s3cret-token"));
+            }
         }
 
         /// 收過、還沒被挑走的結果。`Done` 與 `Visibility` 常在同一批 `take()` 裡，[`wait_for`] 會把沒挑中的丟掉。
