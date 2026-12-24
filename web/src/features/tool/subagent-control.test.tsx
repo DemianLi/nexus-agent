@@ -1629,4 +1629,19 @@ describe('按停後暫停著的話（#4372）', () => {
     await act(async () => {});
     expect(echoTexts()).toEqual(['還沒領走']);
   });
+
+  it('閒著時收合再展開：跑完而掉出那一頁的回聲不再冒出來', async () => {
+    const { client } = fakeClient({
+      subagentHistory: vi.fn(async () => historyOf(said('human', 'h9', '很後面的一句'), true)),
+    });
+    const view = render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('很早的一句');
+    view.rerender(<Harness client={client} status={IDLE} />);
+    const toggle = within(screen.getByTestId('tool-entry')).getAllByRole('button')[0]!;
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(entryKinds()).toEqual(['human']));
+    expect(echoTexts()).toEqual([]);
+  });
 });
