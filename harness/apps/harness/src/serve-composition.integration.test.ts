@@ -1,7 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +71,7 @@ interface StartOptions {
   /** serve 自己當組長（模擬終端的前景行程組），送給「整組」的訊號才不會打到 vitest。 */
   readonly groupLeader?: boolean;
   readonly path?: string;
+  readonly port?: number;
 }
 
 async function start(
@@ -94,7 +95,7 @@ async function start(
   await mkdir(home, { recursive: true, mode: 0o700 });
   const tmp = await mkdtemp(join(tmpdir(), 'ns-'));
   temps.trackTemp(tmp);
-  const port = await freePort();
+  const port = options.port ?? (await freePort());
   const child = spawn(
     process.execPath,
     ['--import', TSX, FIXTURE, '--port', String(port), '--patch', patch, ...serveArgs],
@@ -121,6 +122,40 @@ async function start(
   child.stderr?.on('data', (chunk: Buffer) => (log += chunk.toString('utf8')));
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   return { child, home, dir, tmp, log: () => log, exited };
+}
+
+function script(dir: string, lines: readonly string[]): string {
+  const wrapper = join(dir, 'composition-wrapper.sh');
+  writeFileSync(wrapper, ['#!/bin/sh', ...lines, ''].join('\n'));
+  chmodSync(wrapper, 0o700);
+  return wrapper;
+}
+
+/**
+ * 組合行程的轉送檔：stdio 原樣轉給真的那支；看到 `bound`（回報裡唯一帶 thread 標籤 `serve` 的那一則）就先殺掉真的組合行程
+ * （橋跟著斷），等 `holdMs` 再轉給 serve。轉送檔自己活到轉完，serve 才不會判成組合行程在綁好之前結束。
+ */
+function killBeforeBound(dir: string, binary: string, holdMs: number): string {
+  const relay = join(dir, 'relay.mjs');
+  writeFileSync(
+    relay,
+    [
+      "import { spawn } from 'node:child_process';",
+      `const child = spawn(${JSON.stringify(binary)}, process.argv.slice(2), { stdio: ['pipe', 'pipe', 'inherit'] });`,
+      "child.stdin.on('error', () => {});",
+      'process.stdin.pipe(child.stdin);',
+      "const exited = new Promise((resolve) => child.once('exit', resolve));",
+      "child.stdout.on('data', async (chunk) => {",
+      "  if (!chunk.includes('serve')) return void process.stdout.write(chunk);",
+      "  child.kill('SIGKILL');",
+      '  await exited;',
+      `  await new Promise((resolve) => setTimeout(resolve, ${String(holdMs)}));`,
+      '  process.stdout.write(chunk, () => setTimeout(() => process.exit(9), 50));',
+      '});',
+      '',
+    ].join('\n'),
+  );
+  return script(dir, [`exec '${process.execPath}' '${relay}' "$@"`]);
 }
 
 async function urlOf(started: Started): Promise<string> {
@@ -336,6 +371,79 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
 
     started.child.kill('SIGTERM');
     expect(await started.exited).toBe(0);
+  }, 180_000);
+
+  it('組合行程起得慢：看到網址時它已經起來了，第一條對話用得到 v2 的工具（#4369）', async () => {
+    let marker = '';
+    const started = await start([], COMPOSITION, {
+      turns: [
+        { content: '', toolCalls: [{ name: 'echo', args: { message: '甲' } }] },
+        { content: '收工' },
+      ],
+      extraRows: '- id: echo\n  disabled: false\n',
+      wrap: (dir, binary) => {
+        marker = join(dir, 'composition-started');
+        return script(dir, ['/bin/sleep 2', `: > '${marker}'`, `exec '${binary}' "$@"`]);
+      },
+    });
+    await urlOf(started);
+    expect(existsSync(marker)).toBe(true);
+    const state = await turnIn(started, 'thread-first');
+    expect(
+      state.entries
+        .filter((entry) => entry.kind === 'tool')
+        .map((entry) => [entry.name, entry.status]),
+    ).toEqual([['echo', 'done']]);
+  }, 180_000);
+
+  it('組合行程起到一半死掉：以 1 結束、沒印過網址，宿主與暫存目錄不留（#4369）', async () => {
+    let marker = '';
+    const started = await start([], COMPOSITION, {
+      wrap: (dir) => {
+        marker = join(dir, 'composition-started');
+        return script(dir, [`: > '${marker}'`, '/bin/sleep 1', 'exit 3']);
+      },
+    });
+    expect(await started.exited).toBe(1);
+    expect(existsSync(marker)).toBe(true);
+    expect(started.log()).not.toMatch(LISTENING_URL);
+    // 宿主的命令列帶著這個暫存目錄；serve 已經結束，不能照父行程找。
+    expect(pidsOf(started.tmp)).toEqual([]);
+    expect(readdirSync(started.tmp).filter((name) => name.startsWith('nxc-'))).toEqual([]);
+  }, 180_000);
+
+  it.each([
+    ['立刻轉', 0],
+    ['等 1 秒才轉', 1_000],
+  ])(
+    '橋在一對起好之前就斷（bound %s）：是平常的橋斷了，以 70 結束，宿主與暫存目錄不留（#4369）',
+    async (_, holdMs) => {
+      const started = await start([], COMPOSITION, {
+        wrap: (dir, binary) => killBeforeBound(dir, binary, holdMs),
+      });
+      expect(await started.exited).toBe(70);
+      expect(started.log()).toContain('[組合行程] 橋斷了，serve 結束（70）');
+      for (const pid of pidsOf(started.tmp)) expect(await gone(pid)).toBe(true);
+      expect(readdirSync(started.tmp).filter((name) => name.startsWith('nxc-'))).toEqual([]);
+    },
+    180_000,
+  );
+
+  it('埠被佔：以 1 結束，訊息不怪組合行程，起好的一對收掉（#4369）', async () => {
+    const holder = createServer();
+    await new Promise<void>((resolve) => holder.listen(0, '127.0.0.1', resolve));
+    const address = holder.address();
+    if (address === null || typeof address === 'string') throw new Error('拿不到埠');
+    try {
+      const started = await start([], COMPOSITION, { port: address.port });
+      expect(await started.exited).toBe(1);
+      expect(started.log()).toContain('EADDRINUSE');
+      expect(started.log()).not.toContain('要 nexus-composition 與 nexus-host');
+      expect(pidsOf(started.tmp)).toEqual([]);
+      expect(readdirSync(started.tmp).filter((name) => name.startsWith('nxc-'))).toEqual([]);
+    } finally {
+      await new Promise((resolve) => holder.close(resolve));
+    }
   }, 180_000);
 
   it('SIGTERM 收尾連一對一起收：結束時組合行程與宿主都不在，一對的暫存目錄清掉', async () => {
