@@ -230,7 +230,9 @@ describe('對它說話', () => {
     fireEvent.change(input(), { target: { value: '  先看 A  ' } });
     fireEvent.click(screen.getByRole('button', { name: '送出給背景子代理' }));
     await waitFor(() => expect(document.querySelector('[data-subagent-echo]')).not.toBeNull());
-    expect(send).toHaveBeenCalledExactlyOnceWith('t1', 'bg-1', '先看 A');
+    expect(send).toHaveBeenCalledExactlyOnceWith('t1', 'bg-1', '先看 A', {
+      messageId: expect.any(String),
+    });
     expect(input().value).toBe('');
     const echo = document.querySelector('[data-subagent-echo]') as HTMLElement;
     expect(echo.textContent).toContain('你：');
@@ -1139,7 +1141,11 @@ describe('面板的長相（#1694）', () => {
     expect(button.type).toBe('submit');
     fireEvent.change(input(), { target: { value: '先看 A' } });
     fireEvent.click(button);
-    await waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith('t1', 'bg-1', '先看 A'));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledExactlyOnceWith('t1', 'bg-1', '先看 A', {
+        messageId: expect.any(String),
+      }),
+    );
   });
 });
 
@@ -1898,6 +1904,16 @@ describe('按停後暫停著的話（#4372）', () => {
     await say('繼續');
     await say('繼續');
     expect(new Set(idsOf(client)).size).toBe(2);
+  });
+
+  it('對閒著的剛送出、別的子代理的快照一變：這一句不收', async () => {
+    const { client } = setup();
+    const view = render(<Harness client={client} status={IDLE} />);
+    open();
+    await say('剛送的');
+    view.rerender(<Harness client={client} status={{ ...IDLE, 'bg-2': 'running' }} />);
+    view.rerender(<Harness client={client} status={{ ...IDLE, 'bg-2': 'idle' }} />);
+    expect(echoTexts()).toEqual(['剛送的']);
   });
 
   it('換了 thread 再送話：上一條的回聲不帶過來', async () => {

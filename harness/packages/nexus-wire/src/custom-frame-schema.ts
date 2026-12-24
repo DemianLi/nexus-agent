@@ -214,7 +214,7 @@ function declareCustomFrames(object: typeof z.strictObject) {
           runId: z.string(),
           status: z.enum(['running', 'idle']),
           pending: z.number().int().positive().optional(),
-          pendingFromUser: z.number().int().positive().optional(),
+          pendingMessageIds: list(z.string()).optional(),
         }),
       ),
     }),

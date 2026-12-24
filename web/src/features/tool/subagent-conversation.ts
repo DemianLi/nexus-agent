@@ -50,18 +50,16 @@ export function foldSubagentHistory(result: ThreadHistoryResult): SubagentConver
 /**
  * 本地回聲裡**歷史還沒有的**那幾句。歷史讀回來之後人話就在裡面了，再畫一次是重複；但送出到寫進子代理日誌之間有空檔，
  * 那段時間讀到的歷史還沒有它，所以按文字、依序一對一消掉：有就不畫回聲，還沒有的才畫。
- *
- * @param hidden - 前幾句已知寫進日誌、一律不畫。它們照樣先消掉歷史裡同字的那幾句，後面同字而還沒跑的才不會被舊的消掉。
  */
 export function unmatchedEchoes(
   echoes: readonly string[],
   entries: readonly ConversationEntry[],
-  hidden = 0,
 ): readonly string[] {
   const spoken = entries.flatMap((entry) => (entry.kind === 'human' ? [entry.text.trim()] : []));
-  return echoes.filter((echo, index) => {
+  return echoes.filter((echo) => {
     const at = spoken.indexOf(echo.trim());
-    if (at >= 0) spoken.splice(at, 1);
-    return at < 0 && index >= hidden;
+    if (at < 0) return true;
+    spoken.splice(at, 1);
+    return false;
   });
 }

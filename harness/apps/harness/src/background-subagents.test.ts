@@ -621,25 +621,26 @@ describe('載體本身（假 agent）', () => {
             await Promise.race([waitAbort(signal), release.opened]);
           }
         });
+        const sessions = new SessionRegistry('root-1');
         const host = new BackgroundSubagentHost({
-          sessions: new SessionRegistry('root-1'),
+          sessions,
           compile: () => agent,
           onStatus: (items) => published.push(items),
         });
-        return { host, entered, release, order, published };
+        return { host, sessions, entered, release, order, published };
       }
 
       it('沒領走的插話（人的、主代理的）按停後算進 pending，收完才跟 idle 一起送；再送話就照順序跑、pending 消失', async () => {
-        const { host, entered, order, published } = watched();
+        const { host, sessions, entered, order, published } = watched();
         const first = host.start({ subagent: 'worker', text: 'A1' });
         await entered.opened;
-        host.control.sendFromUser(first.runId, '人的');
+        host.control.sendFromUser(first.runId, '人的', undefined, 'id-human');
         void host.send({ runId: first.runId, message: '主代理的' });
         host.interrupt(first.runId);
         await first.outcome;
         await settle();
         expect(JSON.stringify(published.at(-1))).toBe(
-          `[{"runId":"${first.runId}","status":"idle","pending":2,"pendingFromUser":1}]`,
+          `[{"runId":"${first.runId}","status":"idle","pending":2,"pendingMessageIds":["id-human"]}]`,
         );
         expect(
           published.flat().filter((item) => item.status === 'running' && 'pending' in item),
@@ -649,6 +650,9 @@ describe('載體本身（假 agent）', () => {
         expect(JSON.stringify(published.at(-1))).toBe(
           `[{"runId":"${first.runId}","status":"idle"}]`,
         );
+        // 編號只在記憶體裡。
+        const log = sessions.get({ kind: 'subagent', runId: first.runId })!;
+        expect(JSON.stringify(log.events)).not.toContain('id-human');
         await host.close();
       });
 
@@ -705,7 +709,7 @@ describe('載體本身（假 agent）', () => {
         const { host, entered, release, published } = watched();
         const first = host.start({ subagent: 'worker', text: 'A1' });
         await entered.opened;
-        host.control.sendFromUser(first.runId, '人的');
+        host.control.sendFromUser(first.runId, '人的', undefined, 'id-human');
         host.interrupt(first.runId);
         await first.outcome;
         release.open();
@@ -713,7 +717,7 @@ describe('載體本身（假 agent）', () => {
         await other.outcome;
         await settle();
         expect(published.at(-1)).toEqual([
-          { runId: first.runId, status: 'idle', pending: 1, pendingFromUser: 1 },
+          { runId: first.runId, status: 'idle', pending: 1, pendingMessageIds: ['id-human'] },
           { runId: other.runId, status: 'idle' },
         ]);
         await host.close();
@@ -1435,13 +1439,13 @@ describe('載體本身（假 agent）', () => {
       const first = host.start({ subagent: 'worker', text: '開工' });
       await running(ran);
       // 排一輪在後面，再中斷：那一輪還在收的時候是 running，收完因為暫停所以是 idle，排著的不開跑。
-      void host.sendFromUser({ runId: first.runId, text: '之後的話' });
+      void host.sendFromUser({ runId: first.runId, text: '之後的話', messageId: 'id-later' });
       host.interrupt(first.runId);
       expect(host.statuses()).toEqual([{ runId: first.runId, status: 'running' }]);
       hold.open();
       await first.outcome;
       expect(host.statuses()).toEqual([
-        { runId: first.runId, status: 'idle', pending: 1, pendingFromUser: 1 },
+        { runId: first.runId, status: 'idle', pending: 1, pendingMessageIds: ['id-later'] },
       ]);
       expect(seen.at(-1)).toBe(`${first.runId}:idle`);
       // 下一次送話喚醒它。

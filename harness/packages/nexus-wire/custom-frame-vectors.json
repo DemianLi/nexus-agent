@@ -585,7 +585,7 @@
                   "runId": "bg-2",
                   "status": "idle",
                   "pending": 2,
-                  "pendingFromUser": 1
+                  "pendingMessageIds": ["id-1"]
                 }
               ]
             }

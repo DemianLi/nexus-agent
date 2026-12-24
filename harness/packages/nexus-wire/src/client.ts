@@ -355,6 +355,8 @@ export interface WireClient {
     options?: {
       /** 使用者的時區（[#1734](https://github.com/DemianLi/nexus-agent/issues/1734)），見 `SubagentSendCommand` 的 `client_time_zone`。 */
       readonly clientTimeZone?: string;
+      /** 這一句的編號，見 `SubagentSendCommand` 的 `message_id`。 */
+      readonly messageId?: string;
     },
   ): Promise<UplinkResult<'subagent.send'>>;
   /**
@@ -1157,6 +1159,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
           ...(options?.clientTimeZone === undefined
             ? {}
             : { client_time_zone: options.clientTimeZone }),
+          ...(options?.messageId === undefined ? {} : { message_id: options.messageId }),
         },
       });
     },

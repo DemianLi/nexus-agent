@@ -207,8 +207,8 @@ export interface BackgroundSubagentStatus {
    * 暫停著還沒跑的有幾句：排著被暫停的輪次，加上被按停、等著接回的話。只在 `idle` 時帶，是 0 就不帶。
    */
   readonly pending?: number;
-  /** `pending` 裡人說的句數；是 0 就不帶。 */
-  readonly pendingFromUser?: number;
+  /** `pending` 那幾句裡帶了編號的；沒有就不帶。 */
+  readonly pendingMessageIds?: readonly string[];
 }
 
 /**
@@ -432,7 +432,12 @@ export interface BackgroundSubagentControl {
    * {@link BackgroundSubagentHost.resume} 之後 {@link BackgroundSubagentHost.sendFromUser}：冷的先接回來。接受或拋
    * {@link BackgroundSubagentError}，不等那一輪跑完。
    */
-  readonly sendFromUser: (runId: string, text: string, clientTimeZone?: string) => Promise<void>;
+  readonly sendFromUser: (
+    runId: string,
+    text: string,
+    clientTimeZone?: string,
+    messageId?: string,
+  ) => Promise<void>;
   /** {@link BackgroundSubagentHost.interrupt}。 */
   readonly interrupt: (runId: string) => boolean;
   /** {@link BackgroundSubagentHost.hasRunning}（封存要問「還有沒有背景子代理在跑」）。 */
@@ -464,8 +469,8 @@ interface Job {
   readonly choice?: ModelChoice;
   /** 送進模型的那串字。 */
   readonly text: string;
-  /** 人說的（`sendFromUser`）。派出的任務與 agent 傳的話是 `false`。 */
-  readonly fromUser: boolean;
+  /** 送話的人給這一句的編號（`sendFromUser` 的 `messageId`）。只在記憶體裡，不寫進日誌。 */
+  readonly messageId?: string;
   /** 這一輪開頭寫進日誌的 `turn/start`；`text` 與它裡面的 `text` 是同一個值。 */
   readonly turn: SessionEventMap['turn/start'];
   readonly settle: (outcome: BackgroundRoundOutcome) => void;
@@ -483,6 +488,8 @@ interface Steer {
   readonly senderSessionId?: string;
   /** 人說的才有：使用者的時區，邊界上已驗證並正規化；記在這句話的日誌來源上。 */
   readonly clientTimeZone?: string;
+  /** 同 {@link Job.messageId}。 */
+  readonly messageId?: string;
 }
 
 /**
@@ -586,7 +593,7 @@ export class BackgroundSubagentHost {
    * 被中斷之後暫停的：它排著的輪次不丟、也不開跑，等下一次 `submit` 才恢復。
    */
   readonly #paused = new Set<string>();
-  readonly #waiting = new Map<string, Set<{ stopped: boolean; readonly fromUser: boolean }>>();
+  readonly #waiting = new Map<string, Set<{ stopped: boolean; readonly messageId?: string }>>();
   /**
    * 這個子代理這一次結算的一段。結算（確定沒有輪次排著）時刪掉，被中斷而暫停的不刪（那一段還沒收）。
    * 撤回（{@link BackgroundSubagentHost.#retract}）、關閉時丟掉的輪次與 `close()` 也清。
@@ -712,7 +719,6 @@ export class BackgroundSubagentHost {
       subagent: input.subagent,
       ...(input.choice !== undefined && { choice: input.choice }),
       text: input.text,
-      fromUser: false,
       turn: { kind: 'message', text: input.text },
     });
   }
@@ -774,9 +780,13 @@ export class BackgroundSubagentHost {
       readonly text: string;
       readonly senderSessionId?: string;
       readonly clientTimeZone?: string;
+      readonly messageId?: string;
     },
   ): Promise<void> {
-    const ticket = { stopped: false, fromUser: body.senderSessionId === undefined };
+    const ticket = {
+      stopped: false,
+      ...(body.messageId !== undefined && { messageId: body.messageId }),
+    };
     const tickets = this.#waiting.get(runId) ?? new Set<typeof ticket>();
     if (!this.#known.has(runId)) {
       this.#waiting.set(runId, tickets.add(ticket));
@@ -825,23 +835,26 @@ export class BackgroundSubagentHost {
     readonly text: string;
     /** 使用者的時區，邊界上已驗證並正規化；記在這句話的日誌來源上。 */
     readonly clientTimeZone?: string;
+    /** 送話的人給這一句的編號：暫停著時列在現況的 `pendingMessageIds`。不去重。 */
+    readonly messageId?: string;
   }): Promise<BackgroundRoundOutcome> {
     return this.#deliver(input.runId, {
       text: input.text,
       ...(input.clientTimeZone !== undefined && { clientTimeZone: input.clientTimeZone }),
+      ...(input.messageId !== undefined && { messageId: input.messageId }),
     });
   }
 
   /** 控制面（給 wire 用）：兩個動作都不回那一輪的下場，也不 reject。 */
   get control(): BackgroundSubagentControl {
     return {
-      sendFromUser: (runId, text, clientTimeZone) => {
-        const deliver = (): void =>
-          void this.sendFromUser({
-            runId,
-            text,
-            ...(clientTimeZone !== undefined && { clientTimeZone }),
-          });
+      sendFromUser: (runId, text, clientTimeZone, messageId) => {
+        const body = {
+          text,
+          ...(clientTimeZone !== undefined && { clientTimeZone }),
+          ...(messageId !== undefined && { messageId }),
+        };
+        const deliver = (): void => void this.sendFromUser({ runId, ...body });
         // 常駐的（以及沒有冷復活的）**同步受理**，不多等一拍：插話與中斷的先後照呼叫的先後。只有冷的要等接回來。
         if (this.#cold === undefined || this.#known.has(runId)) {
           try {
@@ -851,10 +864,7 @@ export class BackgroundSubagentHost {
             return Promise.reject(error);
           }
         }
-        return this.#wakeThenDeliver(runId, {
-          text,
-          ...(clientTimeZone !== undefined && { clientTimeZone }),
-        });
+        return this.#wakeThenDeliver(runId, body);
       },
       interrupt: (runId) => this.interrupt(runId),
       hasRunning: () => this.hasRunning(),
@@ -870,6 +880,7 @@ export class BackgroundSubagentHost {
       readonly text: string;
       readonly senderSessionId?: string;
       readonly clientTimeZone?: string;
+      readonly messageId?: string;
     },
     startPaused = false,
   ): Promise<BackgroundRoundOutcome> {
@@ -896,7 +907,7 @@ export class BackgroundSubagentHost {
       subagent,
       ...(choice !== undefined && { choice }),
       text: body.text,
-      fromUser: body.senderSessionId === undefined,
+      ...(body.messageId !== undefined && { messageId: body.messageId }),
       turn: turnOf(body),
     });
   }
@@ -1190,12 +1201,14 @@ export class BackgroundSubagentHost {
         ? [...this.#queue.filter((job) => job.runId === runId), ...(this.#waiting.get(runId) ?? [])]
         : [];
     const pending = paused.length;
-    const pendingFromUser = paused.filter((one) => one.fromUser).length;
+    const pendingMessageIds = paused.flatMap(({ messageId }) =>
+      messageId === undefined ? [] : [messageId],
+    );
     return {
       runId,
       status,
       ...(pending > 0 && { pending }),
-      ...(pendingFromUser > 0 && { pendingFromUser }),
+      ...(pendingMessageIds.length > 0 && { pendingMessageIds }),
     };
   }
 
@@ -1474,7 +1487,7 @@ export class BackgroundSubagentHost {
         subagent: job.subagent,
         ...(job.choice !== undefined && { choice: job.choice }),
         text: steer.text,
-        fromUser: steer.senderSessionId === undefined,
+        ...(steer.messageId !== undefined && { messageId: steer.messageId }),
         turn: turnOf(steer),
       }),
     );

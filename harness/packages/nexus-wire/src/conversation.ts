@@ -1333,10 +1333,10 @@ function reduceContextMeasure(state: ConversationState, payload: object): Conver
   return { ...state, contextPressure: { ...state.contextPressure, measure } };
 }
 
-/** 一個背景子代理暫停著還沒跑的句數：`total` 是全部（正整數），`fromUser` 是其中人說的。 */
+/** 一個背景子代理暫停著還沒跑的話：`total` 是全部句數（正整數），`messageIds` 是其中帶了編號的。 */
 export interface SubagentPending {
   readonly total: number;
-  readonly fromUser: number;
+  readonly messageIds: readonly string[];
 }
 
 const isPendingCount = (value: unknown): value is number =>
@@ -1351,11 +1351,11 @@ function reduceSubagentStatus(state: ConversationState, payload: object): Conver
   const subagentStatus: Record<string, SubagentRunStatus> = {};
   const subagentPending: Record<string, SubagentPending> = {};
   for (const item of items) {
-    const { runId, status, pending, pendingFromUser } = (item ?? {}) as {
+    const { runId, status, pending, pendingMessageIds } = (item ?? {}) as {
       runId?: unknown;
       status?: unknown;
       pending?: unknown;
-      pendingFromUser?: unknown;
+      pendingMessageIds?: unknown;
     };
     if (typeof runId !== 'string' || runId === '') continue;
     if (status !== 'running' && status !== 'idle') continue;
@@ -1363,7 +1363,9 @@ function reduceSubagentStatus(state: ConversationState, payload: object): Conver
     if (isPendingCount(pending)) {
       subagentPending[runId] = {
         total: pending,
-        fromUser: isPendingCount(pendingFromUser) ? pendingFromUser : 0,
+        messageIds: Array.isArray(pendingMessageIds)
+          ? pendingMessageIds.filter((id): id is string => typeof id === 'string')
+          : [],
       };
     } else {
       delete subagentPending[runId];

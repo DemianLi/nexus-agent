@@ -1,4 +1,4 @@
-import type { ConversationEntry, Event, ThreadHistoryResult } from '@nexus/wire';
+import type { Event, ThreadHistoryResult } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -95,18 +95,5 @@ describe('背景子代理自己那份對話（#861）', () => {
     expect(unmatchedEchoes(['先看 A', '先看 A'], entries)).toEqual(['先看 A']);
     expect(unmatchedEchoes(['  先看 A '], entries)).toEqual([]);
     expect(unmatchedEchoes(['先看 A'], [])).toEqual(['先看 A']);
-  });
-});
-
-describe('unmatchedEchoes 與收掉的那幾句（#4372）', () => {
-  const human = (text: string) => ({ kind: 'human', id: text, text }) as ConversationEntry;
-
-  it('歷史裡沒有的回聲不會用掉別句的歷史', () => {
-    expect(unmatchedEchoes(['甲', '乙'], [human('乙')])).toEqual(['甲']);
-  });
-
-  it('前 hidden 句不畫，但照樣先用掉同字的歷史', () => {
-    expect(unmatchedEchoes(['甲', '甲'], [human('甲')], 1)).toEqual(['甲']);
-    expect(unmatchedEchoes(['甲', '乙'], [], 1)).toEqual(['乙']);
   });
 });

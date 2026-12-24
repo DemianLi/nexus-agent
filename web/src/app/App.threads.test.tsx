@@ -2489,7 +2489,9 @@ describe('背景子代理的輸入框接線（#869）', () => {
     fireEvent.change(screen.getByLabelText('對背景子代理說話'), { target: { value: '先看 A' } });
     fireEvent.click(screen.getByRole('button', { name: '送出給背景子代理' }));
     await waitFor(() => expect(document.querySelector('[data-subagent-echo]')).not.toBeNull());
-    expect(send).toHaveBeenCalledExactlyOnceWith(fake.opened[0], 'bg-1', '先看 A');
+    expect(send).toHaveBeenCalledExactlyOnceWith(fake.opened[0], 'bg-1', '先看 A', {
+      messageId: expect.any(String),
+    });
 
     fireEvent.click(screen.getByRole('button', { name: '只停這個子代理' }));
     expect(interrupt).toHaveBeenCalledExactlyOnceWith(fake.opened[0], 'bg-1');
