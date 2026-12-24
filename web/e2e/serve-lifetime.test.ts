@@ -122,6 +122,16 @@ describe('啟動失敗', () => {
   }, 30_000);
 });
 
+describe('收掉之後', () => {
+  it('不在行程上留下監聽', async () => {
+    const before = process.listenerCount('disconnect');
+    const serve = fake(true);
+    const server = await startE2eServe(TURNS, '', undefined, serve.entry);
+    await server.close();
+    expect(process.listenerCount('disconnect')).toBe(before);
+  }, 30_000);
+});
+
 describe('呼叫端不在了', () => {
   /**
    * 另起一個 node 行程當呼叫端（自成一組、帶 IPC），它起一台聽得到的假 serve。IPC 斷了就再起一次，回報成不成。

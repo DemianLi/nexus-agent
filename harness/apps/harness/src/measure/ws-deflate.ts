@@ -92,8 +92,6 @@ export async function startMeasuredServe(options: {
     },
   );
   const serve = servePid(child);
-  // 起不來時 pid 可能沒送到；那條路由下面等網址的那一段報。
-  serve.catch(() => {});
   const close = async (): Promise<void> => {
     await stopServe(child);
     await rm(dir, { recursive: true, force: true });

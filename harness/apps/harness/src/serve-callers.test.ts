@@ -14,6 +14,7 @@ import { startEmbedServe } from './eval/embed-serve.js';
 import { startMeasuredServe } from './measure/ws-deflate.js';
 import { listening, useFakes } from './serve-leash.fixture.js';
 import { startPerThread } from './serve-under-test.fixture.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
 
 const fakes = useFakes();
 const WAIT_MS = 4_000;
@@ -37,6 +38,21 @@ describe('startPerThread', () => {
       await expect(started).rejects.toThrow();
       expect(isAlive(await serve.pid())).toBe(false);
       vi.unstubAllEnvs();
+    },
+    TEST_MS,
+  );
+});
+
+describe('stopServe', () => {
+  it(
+    '收掉之後不在行程上留下監聽；已經結束的再收一次立刻回來',
+    async () => {
+      const before = process.listenerCount('disconnect');
+      const serve = fakes.fake('process.exit(2);');
+      const leash = spawnServe([serve.script], { cwd: serve.dir, env: {} });
+      await new Promise((resolve) => leash.once('exit', resolve));
+      await stopServe(leash);
+      expect(process.listenerCount('disconnect')).toBe(before);
     },
     TEST_MS,
   );

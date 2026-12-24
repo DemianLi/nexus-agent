@@ -30,11 +30,13 @@ export function spawnServe(
   return child;
 }
 
-/** serve 本身的 pid。要在 {@link spawnServe} 之後同一輪事件迴圈裡呼叫，訊息才接得到。 */
+/**
+ * serve 本身的 pid。要在 {@link spawnServe} 之後同一輪事件迴圈裡呼叫，訊息才接得到。看守程式沒送到就結束時不會
+ * resolve，呼叫端要另外等 serve 起動的結果。
+ */
 export function servePid(leash: ChildProcess): Promise<number> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     leash.once('message', (message) => resolve((message as { pid: number }).pid));
-    leash.once('exit', () => reject(new Error('serve 的 pid 沒送到看守程式就結束了')));
   });
 }
 
