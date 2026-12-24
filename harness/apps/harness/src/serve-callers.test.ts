@@ -171,15 +171,15 @@ describe('spawnServe：呼叫端不在了', () => {
     callers.push(caller);
     let output = '';
     caller.stdout!.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
-    return { caller, again, pid: await serve.pid(), output: () => output };
+    return { caller, again, serve: await serve.pid(), output: () => output };
   }
 
   it(
     '呼叫端被 SIGKILL',
     async () => {
-      const { caller, pid } = await callerOf();
+      const { caller, serve } = await callerOf();
       caller.kill('SIGKILL');
-      await fakes.gone(pid);
+      await fakes.gone(serve);
     },
     TEST_MS,
   );
@@ -187,10 +187,10 @@ describe('spawnServe：呼叫端不在了', () => {
   it(
     '呼叫端整組被 SIGKILL',
     async () => {
-      const { caller, pid } = await callerOf();
-      const group = caller.pid!;
-      if (Number.isInteger(group) && group > 1) process.kill(-group, 'SIGKILL');
-      await fakes.gone(pid);
+      const { caller, serve } = await callerOf();
+      const pid = caller.pid!;
+      if (Number.isInteger(pid) && pid > 1) process.kill(-pid, 'SIGKILL');
+      await fakes.gone(serve);
     },
     TEST_MS,
   );
@@ -198,9 +198,9 @@ describe('spawnServe：呼叫端不在了', () => {
   it(
     '呼叫端的父行程不在了、呼叫端還活著：收掉，之後也不再起',
     async () => {
-      const { caller, again, pid, output } = await callerOf();
+      const { caller, again, serve, output } = await callerOf();
       caller.disconnect();
-      await fakes.gone(pid);
+      await fakes.gone(serve);
       await expect.poll(output, { timeout: 20_000 }).toMatch(/^again (up|refused)$/m);
       expect(output()).toBe('again refused\n');
       expect(existsSync(join(again.dir, 'pid'))).toBe(false);

@@ -174,7 +174,9 @@ describe('serve 自己結束', () => {
   it(
     '被訊號結束是 128+訊號',
     async () => {
-      const serve = fakes.fake("process.kill(process.pid, 'SIGKILL');");
+      const serve = fakes.fake(`
+        const pid = process.pid;
+        if (Number.isInteger(pid) && pid > 1) process.kill(pid, 'SIGKILL');`);
       expect(await start(serve.script).exit).toBe(128 + 9);
     },
     TEST_MS,
@@ -215,8 +217,7 @@ describe('造不出真行程的情況', () => {
       import { EventEmitter } from 'node:events';
       import { writeSync } from 'node:fs';
       import { syncBuiltinESMExports } from 'node:module';
-      const realKill = process.kill.bind(process);
-      process.kill = (pid, signal) => {
+      const record = (pid, signal) => {
         writeSync(1, 'kill ' + pid + ' ' + signal + '\\n');
         if (process.env.STUB_MODE === 'eperm') throw Object.assign(new Error('x'), { code: 'EPERM' });
         return true;
@@ -230,8 +231,12 @@ describe('造不出真行程的情況', () => {
           exit();
         };
         // 'signal'：起指令的當下送到訊號。
-        if (process.env.STUB_MODE === 'signal') realKill(process.pid, 'SIGTERM');
-        else exit();
+        if (process.env.STUB_MODE === 'signal') {
+          const pid = process.pid;
+          if (Number.isInteger(pid) && pid > 1) process.kill(pid, 'SIGTERM');
+        } else exit();
+        // 真的訊號送完才換掉：之後看守程式的每一個訊號都只記下來。
+        process.kill = record;
         return child;
       };
       syncBuiltinESMExports();`,
