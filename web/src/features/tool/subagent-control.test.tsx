@@ -1891,6 +1891,8 @@ describe('按停後暫停著的話（#4372）', () => {
     open();
     await submitText('沒送到');
     await say('跑過的');
+    // 沒受理的那一句不因為後一句受理了就畫出來。
+    expect(echoTexts()).toEqual(['跑過的']);
     page.push(...said('human', 'h9', '很後面的一句'));
     view.rerender(<Harness client={client} status={IDLE} />);
     await waitFor(() => expect(entryKinds()).toEqual(['human']));
