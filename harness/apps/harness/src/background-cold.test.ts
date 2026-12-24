@@ -701,7 +701,7 @@ describe('接回期間按停（#4077）', () => {
     await m.host.close();
   });
 
-  it('人的、主代理的各一句在接回中被按停：接回、投遞的每一顆都清單只有人那句的編號', async () => {
+  it('人的、主代理的各一句在接回中被按停：接回、投遞的每一顆清單都只有人那句的編號', async () => {
     const m = make(['bg-1'], [fixture('bg-1')]);
     const release = holdResume(m);
     const first = m.host.control.sendFromUser('bg-1', '甲', undefined, 'id-a');
